@@ -675,7 +675,7 @@ def SBWriteResGroup18 : SchedWriteRes<[SBPort5,SBPort015]> {
   let NumMicroOps = 2;
   let ReleaseAtCycles = [1,1];
 }
-def: InstRW<[SBWriteResGroup18], (instrs JCXZ, JECXZ, JRCXZ,
+def: InstRW<[SBWriteResGroup18], (instrs JECXZ, JRCXZ,
                                          MMX_MOVDQ2Qrr)>;
 
 def SBWriteResGroup21 : SchedWriteRes<[SBPort1]> {
@@ -719,7 +719,7 @@ def SBWriteResGroup25_1 : SchedWriteRes<[SBPort23,SBPort015]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,2];
 }
-def: InstRW<[SBWriteResGroup25_1], (instrs LEAVE, LEAVE64)>;
+def: InstRW<[SBWriteResGroup25_1], (instrs LEAVE64)>;
 
 def SBWriteResGroup26_2 : SchedWriteRes<[SBPort0,SBPort1,SBPort5]> {
   let Latency = 3;

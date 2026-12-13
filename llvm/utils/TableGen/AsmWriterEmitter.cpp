@@ -1301,9 +1301,11 @@ void AsmWriterEmitter::EmitPrintAliasInstruction(raw_ostream &O) {
   O.indent(2) << "static const AliasPattern Patterns[] = {\n";
   O << Patterns;
   O.indent(2) << "};\n\n";
-  O.indent(2) << "static const AliasPatternCond Conds[] = {\n";
-  O << Conds;
-  O.indent(2) << "};\n\n";
+  if (CondCount) {
+    O.indent(2) << "static const AliasPatternCond Conds[] = {\n";
+    O << Conds;
+    O.indent(2) << "};\n\n";
+  }
   O.indent(2) << "static const char AsmStrings[] =\n";
   for (const auto &P : AsmStrings) {
     O.indent(4) << "/* " << P.first << " */ \"" << P.second << "\\0\"\n";
@@ -1330,7 +1332,8 @@ void AsmWriterEmitter::EmitPrintAliasInstruction(raw_ostream &O) {
   O.indent(2) << "AliasMatchingData M {\n";
   O.indent(2) << "  ArrayRef(OpToPatterns),\n";
   O.indent(2) << "  ArrayRef(Patterns),\n";
-  O.indent(2) << "  ArrayRef(Conds),\n";
+  O.indent(2) << (CondCount ? "  ArrayRef(Conds),\n"
+                            : "  ArrayRef<AliasPatternCond>(),\n");
   O.indent(2) << "  StringRef(AsmStrings, std::size(AsmStrings)),\n";
   if (MCOpPredicates.empty())
     O.indent(2) << "  nullptr,\n";

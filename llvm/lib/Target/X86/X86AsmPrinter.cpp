@@ -15,7 +15,6 @@
 #include "MCTargetDesc/X86ATTInstPrinter.h"
 #include "MCTargetDesc/X86BaseInfo.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
-#include "MCTargetDesc/X86TargetStreamer.h"
 #include "TargetInfo/X86TargetInfo.h"
 #include "X86.h"
 #include "X86InstrInfo.h"
@@ -351,13 +350,11 @@ static bool isSimpleReturn(const MachineInstr &MI) {
 static bool isIndirectBranchOrTailCall(const MachineInstr &MI) {
   unsigned Opc = MI.getOpcode();
   return MI.getDesc().isIndirectBranch() /*Make below code in a good shape*/ ||
-         Opc == X86::TAILJMPr || Opc == X86::TAILJMPm ||
          Opc == X86::TAILJMPr64 || Opc == X86::TAILJMPm64 ||
-         Opc == X86::TCRETURNri || Opc == X86::TCRETURN_WIN64ri ||
-         Opc == X86::TCRETURN_HIPE32ri || Opc == X86::TCRETURNmi ||
-         Opc == X86::TCRETURN_WINmi64 || Opc == X86::TCRETURNri64 ||
-         Opc == X86::TCRETURNmi64 || Opc == X86::TCRETURNri64_ImpCall ||
-         Opc == X86::TAILJMPr64_REX || Opc == X86::TAILJMPm64_REX;
+         Opc == X86::TCRETURN_WIN64ri || Opc == X86::TCRETURN_WINmi64 ||
+         Opc == X86::TCRETURNri64 || Opc == X86::TCRETURNmi64 ||
+         Opc == X86::TCRETURNri64_ImpCall || Opc == X86::TAILJMPr64_REX ||
+         Opc == X86::TAILJMPm64_REX;
 }
 
 void X86AsmPrinter::emitBasicBlockEnd(const MachineBasicBlock &MBB) {
@@ -467,7 +464,7 @@ void X86AsmPrinter::emitMachOIFuncStubBody(Module &M, const GlobalIFunc &GI,
   //   jmpq *lazy_pointer(%rip)
 
   OutStreamer->emitInstruction(
-      MCInstBuilder(X86::JMP32m)
+      MCInstBuilder(X86::JMP64m)
           .addReg(X86::RIP)
           .addImm(1)
           .addReg(0)
@@ -526,7 +523,7 @@ void X86AsmPrinter::emitMachOIFuncStubHelperBody(Module &M,
                                  *Subtarget);
 
   OutStreamer->emitInstruction(
-      MCInstBuilder(X86::JMP32m)
+      MCInstBuilder(X86::JMP64m)
           .addReg(X86::RIP)
           .addImm(1)
           .addReg(0)

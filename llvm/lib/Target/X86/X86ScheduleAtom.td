@@ -534,12 +534,11 @@ def AtomWrite0_1_1 : SchedWriteRes<[AtomPort0, AtomPort1]> {
   let Latency = 1;
   let ReleaseAtCycles = [1, 1];
 }
-def : InstRW<[AtomWrite0_1_1], (instrs POP32r, POP64r,
-                                       POP16rmr, POP32rmr, POP64rmr,
-                                       PUSH16r, PUSH32r, PUSH64r,
-                                       PUSH16i, PUSH32i,
-                                       PUSH16rmr, PUSH32rmr, PUSH64rmr,
-                                       PUSH16i8, PUSH32i8, PUSH64i8, PUSH64i32,
+def : InstRW<[AtomWrite0_1_1], (instrs POP64r,
+                                       POP16rmr, POP64rmr,
+                                       PUSH16r, PUSH64r,
+                                       PUSH16i, PUSH16rmr, PUSH64rmr,
+                                       PUSH16i8, PUSH64i8, PUSH64i32,
                                        XCH_F)>;
 def : InstRW<[AtomWrite0_1_1], (instregex "RETI(16|32|64)$",
                                           "IRET(16|32|64)?")>;
@@ -592,8 +591,8 @@ def AtomWrite01_2 : SchedWriteRes<[AtomPort01]> {
   let Latency = 2;
   let ReleaseAtCycles = [2];
 }
-def : InstRW<[AtomWrite01_2], (instrs LEAVE, LEAVE64, POP16r,
-                                      PUSH16rmm, PUSH32rmm, PUSH64rmm,
+def : InstRW<[AtomWrite01_2], (instrs LEAVE64, POP16r,
+                                      PUSH16rmm, PUSH64rmm,
                                       LODSB, LODSL, LODSQ, LODSW,
                                       SCASB, SCASL, SCASQ, SCASW)>;
 def : InstRW<[AtomWrite01_2], (instregex "PUSH(CS|DS|ES|FS|GS|SS)(16|32|64)",
@@ -612,7 +611,7 @@ def AtomWrite01_3 : SchedWriteRes<[AtomPort01]> {
 def : InstRW<[AtomWrite01_3], (instrs CLD, LDDQUrm,
                                       CMPSB, CMPSL, CMPSQ, CMPSW,
                                       MOVSB, MOVSL, MOVSQ, MOVSW,
-                                      POP16rmm, POP32rmm, POP64rmm)>;
+                                      POP16rmm, POP64rmm)>;
 def : InstRW<[AtomWrite01_3], (instregex "XADD(8|16|32|64)rm",
                                          "XCHG(8|16|32|64)rm",
                                          "PH(ADD|SUB)Drr",
@@ -626,7 +625,7 @@ def AtomWrite01_4 : SchedWriteRes<[AtomPort01]> {
   let ReleaseAtCycles = [4];
 }
 def : InstRW<[AtomWrite01_4], (instrs CBW, CWD, CWDE, CDQ, CDQE, CQO,
-                                      JCXZ, JECXZ, JRCXZ,
+                                      JECXZ, JRCXZ,
                                       LD_F80m)>;
 def : InstRW<[AtomWrite01_4], (instregex "PH(ADD|SUB)Drm",
                                          "(MMX_)?PEXTRWrr(_REV)?")>;
@@ -642,7 +641,7 @@ def AtomWrite01_6 : SchedWriteRes<[AtomPort01]> {
   let Latency = 6;
   let ReleaseAtCycles = [6];
 }
-def : InstRW<[AtomWrite01_6], (instrs CMPXCHG8rm, INTO, XLAT,
+def : InstRW<[AtomWrite01_6], (instrs CMPXCHG8rm, XLAT,
                                       SHLD16rrCL, SHRD16rrCL,
                                       SHLD16rri8, SHRD16rri8,
                                       SHLD16mrCL, SHRD16mrCL,
@@ -650,18 +649,11 @@ def : InstRW<[AtomWrite01_6], (instrs CMPXCHG8rm, INTO, XLAT,
 def : InstRW<[AtomWrite01_6], (instregex "IST_F(P)?(16|32|64)?m",
                                          "MMX_PH(ADD|SUB)S?Wrm")>;
 
-def AtomWrite01_7 : SchedWriteRes<[AtomPort01]> {
-  let Latency = 7;
-  let ReleaseAtCycles = [7];
-}
-def : InstRW<[AtomWrite01_7], (instrs AAD8i8)>;
-
 def AtomWrite01_8 : SchedWriteRes<[AtomPort01]> {
   let Latency = 8;
   let ReleaseAtCycles = [8];
 }
 def : InstRW<[AtomWrite01_8], (instrs LOOPE,
-                                      PUSHA16, PUSHA32,
                                       SHLD64rrCL, SHRD64rrCL,
                                       FNSTCW16m)>;
 
@@ -669,8 +661,7 @@ def AtomWrite01_9 : SchedWriteRes<[AtomPort01]> {
   let Latency = 9;
   let ReleaseAtCycles = [9];
 }
-def : InstRW<[AtomWrite01_9], (instrs POPA16, POPA32,
-                                      PUSHF16, PUSHF32, PUSHF64,
+def : InstRW<[AtomWrite01_9], (instrs PUSHF16, PUSHF64,
                                       SHLD64mrCL, SHRD64mrCL,
                                       SHLD64mri8, SHRD64mri8,
                                       SHLD64rri8, SHRD64rri8,
@@ -687,14 +678,7 @@ def AtomWrite01_11 : SchedWriteRes<[AtomPort01]> {
   let Latency = 11;
   let ReleaseAtCycles = [11];
 }
-def : InstRW<[AtomWrite01_11], (instrs BOUNDS16rm, BOUNDS32rm)>;
 def : SchedAlias<WriteBitTestSetRegRMW, AtomWrite01_11>;
-
-def AtomWrite01_13 : SchedWriteRes<[AtomPort01]> {
-  let Latency = 13;
-  let ReleaseAtCycles = [13];
-}
-def : InstRW<[AtomWrite01_13], (instrs AAA, AAS)>;
 
 def AtomWrite01_14 : SchedWriteRes<[AtomPort01]> {
   let Latency = 14;
@@ -712,31 +696,19 @@ def AtomWrite01_18 : SchedWriteRes<[AtomPort01]> {
   let Latency = 18;
   let ReleaseAtCycles = [18];
 }
-def : InstRW<[AtomWrite01_18], (instrs CMPXCHG8B, DAA, LOOP)>;
-
-def AtomWrite01_20 : SchedWriteRes<[AtomPort01]> {
-  let Latency = 20;
-  let ReleaseAtCycles = [20];
-}
-def : InstRW<[AtomWrite01_20], (instrs DAS)>;
+def : InstRW<[AtomWrite01_18], (instrs CMPXCHG8B, LOOP)>;
 
 def AtomWrite01_21 : SchedWriteRes<[AtomPort01]> {
   let Latency = 21;
   let ReleaseAtCycles = [21];
 }
-def : InstRW<[AtomWrite01_21], (instrs AAM8i8, STD)>;
+def : InstRW<[AtomWrite01_21], (instrs STD)>;
 
 def AtomWrite01_22 : SchedWriteRes<[AtomPort01]> {
   let Latency = 22;
   let ReleaseAtCycles = [22];
 }
 def : InstRW<[AtomWrite01_22], (instrs CMPXCHG16B)>;
-
-def AtomWrite01_23 : SchedWriteRes<[AtomPort01]> {
-  let Latency = 23;
-  let ReleaseAtCycles = [23];
-}
-def : InstRW<[AtomWrite01_23], (instrs ARPL16mr, ARPL16rr)>;
 
 def AtomWrite01_25 : SchedWriteRes<[AtomPort01]> {
   let Latency = 25;
@@ -748,7 +720,7 @@ def AtomWrite01_26 : SchedWriteRes<[AtomPort01]> {
   let Latency = 26;
   let ReleaseAtCycles = [26];
 }
-def : InstRW<[AtomWrite01_26], (instrs POPF32, POPF64)>;
+def : InstRW<[AtomWrite01_26], (instrs POPF64)>;
 
 def AtomWrite01_29 : SchedWriteRes<[AtomPort01]> {
   let Latency = 29;
@@ -772,19 +744,13 @@ def AtomWrite01_45 : SchedWriteRes<[AtomPort01]> {
   let Latency = 45;
   let ReleaseAtCycles = [45];
 }
-def : InstRW<[AtomWrite01_45], (instrs MONITOR32rrr, MONITOR64rrr)>;
+def : InstRW<[AtomWrite01_45], (instrs MONITOR64rrr)>;
 
 def AtomWrite01_46 : SchedWriteRes<[AtomPort01]> {
   let Latency = 46;
   let ReleaseAtCycles = [46];
 }
 def : InstRW<[AtomWrite01_46], (instrs FRNDINT, MWAITrr, RDPMC)>;
-
-def AtomWrite01_48 : SchedWriteRes<[AtomPort01]> {
-  let Latency = 48;
-  let ReleaseAtCycles = [48];
-}
-def : InstRW<[AtomWrite01_48], (instrs POPSS16, POPSS32)>;
 
 def AtomWrite01_55 : SchedWriteRes<[AtomPort01]> {
   let Latency = 55;
@@ -815,7 +781,7 @@ def AtomWrite01_71 : SchedWriteRes<[AtomPort01]> {
   let ReleaseAtCycles = [71];
 }
 def : InstRW<[AtomWrite01_71], (instrs FPREM1,
-                                       INVLPG, INVLPGA32, INVLPGA64)>;
+                                       INVLPG, INVLPGA64)>;
 
 def AtomWrite01_72 : SchedWriteRes<[AtomPort01]> {
   let Latency = 72;

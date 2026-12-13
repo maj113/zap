@@ -750,7 +750,7 @@ def SKLWriteResGroup23 : SchedWriteRes<[SKLPort06,SKLPort0156]> {
   let ReleaseAtCycles = [1,1];
 }
 def: InstRW<[SKLWriteResGroup23], (instrs CWD,
-                                          JCXZ, JECXZ, JRCXZ,
+                                          JECXZ, JRCXZ,
                                           ADC8i8, SBB8i8,
                                           ADC16i16, SBB16i16,
                                           ADC32i32, SBB32i32,
@@ -775,7 +775,7 @@ def SKLWriteResGroup28 : SchedWriteRes<[SKLPort4,SKLPort237,SKLPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,1,1];
 }
-def: InstRW<[SKLWriteResGroup28], (instrs PUSH16r, PUSH32r, PUSH64r, PUSH64i8,
+def: InstRW<[SKLWriteResGroup28], (instrs PUSH16r, PUSH64r, PUSH64i8,
                                           STOSB, STOSL, STOSQ, STOSW)>;
 def: InstRW<[SKLWriteResGroup28], (instregex "PUSH(16|32|64)rmr")>;
 
@@ -1013,7 +1013,7 @@ def SKLWriteResGroup76 : SchedWriteRes<[SKLPort23,SKLPort0156]> {
   let NumMicroOps = 2;
   let ReleaseAtCycles = [1,1];
 }
-def: InstRW<[SKLWriteResGroup76], (instrs POP16r, POP32r, POP64r)>;
+def: InstRW<[SKLWriteResGroup76], (instrs POP16r, POP64r)>;
 def: InstRW<[SKLWriteResGroup76], (instregex "POP(16|32|64)rmr")>;
 
 def SKLWriteResGroup78 : SchedWriteRes<[SKLPort5,SKLPort01]> {
@@ -1108,7 +1108,7 @@ def SKLWriteResGroup94 : SchedWriteRes<[SKLPort23,SKLPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,2];
 }
-def: InstRW<[SKLWriteResGroup94], (instrs LEAVE, LEAVE64,
+def: InstRW<[SKLWriteResGroup94], (instrs LEAVE64,
                                           SCASB, SCASL, SCASQ, SCASW)>;
 
 def SKLWriteResGroup95 : SchedWriteRes<[SKLPort0,SKLPort5,SKLPort01]> {

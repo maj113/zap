@@ -26,36 +26,32 @@ multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator
         def 32ri : BinOpRI8U_R<m, RegMRM, Xi32, node>, Sched<[ri]>, DefEFLAGS, OpSize32;
         def 64ri : BinOpRI8U_R<m, RegMRM, Xi64, node>, Sched<[ri]>, DefEFLAGS;
       }
-      let Predicates = [HasNDD, In64BitMode] in {
+      let Predicates = [HasNDD] in {
         def 8ri_ND  : BinOpRI8U_R<m, RegMRM, Xi8, node, 1>, Sched<[ri]>, DefEFLAGS;
         def 16ri_ND : BinOpRI8U_R<m, RegMRM, Xi16, node, 1>, Sched<[ri]>, DefEFLAGS, PD;
         def 32ri_ND : BinOpRI8U_R<m, RegMRM, Xi32, node, 1>, Sched<[ri]>, DefEFLAGS;
         def 64ri_ND : BinOpRI8U_R<m, RegMRM, Xi64, node, 1>, Sched<[ri]>, DefEFLAGS;
       }
-      let Predicates = [In64BitMode] in {
         def 8ri_EVEX  : BinOpRI8U_R<m, RegMRM, Xi8>, Sched<[ri]>, DefEFLAGS, PL;
         def 16ri_EVEX : BinOpRI8U_R<m, RegMRM, Xi16>, Sched<[ri]>, DefEFLAGS, PL, PD;
         def 32ri_EVEX : BinOpRI8U_R<m, RegMRM, Xi32>, Sched<[ri]>, DefEFLAGS, PL;
         def 64ri_EVEX : BinOpRI8U_R<m, RegMRM, Xi64>, Sched<[ri]>, DefEFLAGS, PL;
-      }
     }
 
     def 8mi  : BinOpMI8U_M<m, MemMRM, Xi8, node>, Sched<[mi, WriteRMW]>, DefEFLAGS;
     def 16mi : BinOpMI8U_M<m, MemMRM, Xi16, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, OpSize16;
     def 32mi : BinOpMI8U_M<m, MemMRM, Xi32, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, OpSize32;
-    def 64mi : BinOpMI8U_M<m, MemMRM, Xi64, node>, Sched<[mi, WriteRMW]>, DefEFLAGS, Requires<[In64BitMode]>;
-    let Predicates = [HasNDD, In64BitMode] in {
+    def 64mi : BinOpMI8U_M<m, MemMRM, Xi64, node>, Sched<[mi, WriteRMW]>, DefEFLAGS;
+    let Predicates = [HasNDD] in {
       def 8mi_ND  : BinOpMI8U_R<m, MemMRM, Xi8, node>, Sched<[mi, ri]>, DefEFLAGS;
       def 16mi_ND : BinOpMI8U_R<m, MemMRM, Xi16, node>, Sched<[mi, ri]>, DefEFLAGS, PD;
       def 32mi_ND : BinOpMI8U_R<m, MemMRM, Xi32, node>, Sched<[mi, ri]>, DefEFLAGS;
       def 64mi_ND : BinOpMI8U_R<m, MemMRM, Xi64, node>, Sched<[mi, ri]>, DefEFLAGS;
     }
-    let Predicates = [In64BitMode] in {
       def 8mi_EVEX  : BinOpMI8U_M<m, MemMRM, Xi8>, Sched<[mi, WriteRMW]>, DefEFLAGS, PL;
       def 16mi_EVEX : BinOpMI8U_M<m, MemMRM, Xi16>, Sched<[mi, WriteRMW]>, DefEFLAGS, PL, PD;
       def 32mi_EVEX : BinOpMI8U_M<m, MemMRM, Xi32>, Sched<[mi, WriteRMW]>, DefEFLAGS, PL;
       def 64mi_EVEX : BinOpMI8U_M<m, MemMRM, Xi64>, Sched<[mi, WriteRMW]>, DefEFLAGS, PL;
-    }
 
     let SchedRW = [ri] in {
       def 8r1  : UnaryOpR_RF<0xD1, RegMRM, m, Xi8>;
@@ -69,7 +65,6 @@ multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator
       //
       // GNU binutils distinguish them by adding an explicit $1 to asm string of 8r1_ND. But we haven't support
       // constant immediate in asm string for X86 in TD. So we add DisassembleOnly for 8r1_ND for the time being.
-      let Predicates = [In64BitMode] in {
         def 8r1_ND  : UnaryOpR_RF<0xD1, RegMRM, m, Xi8, null_frag, 1>, DisassembleOnly;
         def 16r1_ND : UnaryOpR_RF<0xD1, RegMRM, m, Xi16, null_frag, 1>, PD;
         def 32r1_ND : UnaryOpR_RF<0xD1, RegMRM, m, Xi32, null_frag, 1>;
@@ -79,23 +74,20 @@ multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator
         def 16r1_EVEX : UnaryOpR_RF<0xD1, RegMRM, m, Xi16>, PL, PD;
         def 32r1_EVEX : UnaryOpR_RF<0xD1, RegMRM, m, Xi32>, PL;
         def 64r1_EVEX : UnaryOpR_RF<0xD1, RegMRM, m, Xi64>, PL;
-      }
     }
 
     let SchedRW = [mi, WriteRMW] in {
       def 8m1  : UnaryOpM_MF<0xD1, MemMRM, m, Xi8>;
       def 16m1 : UnaryOpM_MF<0xD1, MemMRM, m, Xi16>, OpSize16;
       def 32m1 : UnaryOpM_MF<0xD1, MemMRM, m, Xi32>, OpSize32;
-      def 64m1 : UnaryOpM_MF<0xD1, MemMRM, m, Xi64>, Requires<[In64BitMode]>;
+      def 64m1 : UnaryOpM_MF<0xD1, MemMRM, m, Xi64>;
 
-      let Predicates = [In64BitMode] in {
         def 8m1_EVEX  : UnaryOpM_MF<0xD1, MemMRM, m, Xi8>, PL;
         def 16m1_EVEX : UnaryOpM_MF<0xD1, MemMRM, m, Xi16>, PL, PD;
         def 32m1_EVEX : UnaryOpM_MF<0xD1, MemMRM, m, Xi32>, PL;
         def 64m1_EVEX : UnaryOpM_MF<0xD1, MemMRM, m, Xi64>, PL;
-      }
     }
-    let SchedRW = [mi, ri], Predicates = [In64BitMode] in {
+    let SchedRW = [mi, ri] in {
       def 8m1_ND  : UnaryOpM_RF<0xD1, MemMRM, m, Xi8>;
       def 16m1_ND : UnaryOpM_RF<0xD1, MemMRM, m, Xi16>, PD;
       def 32m1_ND : UnaryOpM_RF<0xD1, MemMRM, m, Xi32>;
@@ -110,43 +102,38 @@ multiclass ShiftRotate<string m, Format RegMRM, Format MemMRM, SDPatternOperator
       def 32rCL : BinOpRC_R<m, RegMRM, Xi32, node>, Sched<[rCL]>, OpSize32;
       def 64rCL : BinOpRC_R<m, RegMRM, Xi64, node>, Sched<[rCL]>;
     }
-    let Predicates = [HasNDD, In64BitMode] in {
+    let Predicates = [HasNDD] in {
       def 8rCL_ND  : BinOpRC_R<m, RegMRM, Xi8, node, 1>, Sched<[rCL]>;
       def 16rCL_ND : BinOpRC_R<m, RegMRM, Xi16, node, 1>, Sched<[rCL]>, PD;
       def 32rCL_ND : BinOpRC_R<m, RegMRM, Xi32, node, 1>, Sched<[rCL]>;
       def 64rCL_ND : BinOpRC_R<m, RegMRM, Xi64, node, 1>, Sched<[rCL]>;
     }
-    let Predicates = [In64BitMode] in {
       def 8rCL_EVEX  : BinOpRC_R<m, RegMRM, Xi8>, Sched<[rCL]>, PL;
       def 16rCL_EVEX : BinOpRC_R<m, RegMRM, Xi16>, Sched<[rCL]>, PL, PD;
       def 32rCL_EVEX : BinOpRC_R<m, RegMRM, Xi32>, Sched<[rCL]>, PL;
       def 64rCL_EVEX : BinOpRC_R<m, RegMRM, Xi64>, Sched<[rCL]>, PL;
-    }
 
     def 8mCL  : BinOpMC_M<m, MemMRM, Xi8, node>, Sched<[mCL, WriteRMW]>;
     def 16mCL : BinOpMC_M<m, MemMRM, Xi16, node>, Sched<[mCL, WriteRMW]>, OpSize16;
     def 32mCL : BinOpMC_M<m, MemMRM, Xi32, node>, Sched<[mCL, WriteRMW]>, OpSize32;
-    def 64mCL : BinOpMC_M<m, MemMRM, Xi64, node>, Sched<[mCL, WriteRMW]>, Requires<[In64BitMode]>;
+    def 64mCL : BinOpMC_M<m, MemMRM, Xi64, node>, Sched<[mCL, WriteRMW]>;
 
-    let Predicates = [HasNDD, In64BitMode] in {
+    let Predicates = [HasNDD] in {
       def 8mCL_ND  : BinOpMC_R<m, MemMRM, Xi8, node>, Sched<[mCL, rCL]>;
       def 16mCL_ND : BinOpMC_R<m, MemMRM, Xi16, node>, Sched<[mCL, rCL]>, PD;
       def 32mCL_ND : BinOpMC_R<m, MemMRM, Xi32, node>, Sched<[mCL, rCL]>;
       def 64mCL_ND : BinOpMC_R<m, MemMRM, Xi64, node>, Sched<[mCL, rCL]>;
     }
 
-    let Predicates = [In64BitMode] in {
       def 8mCL_EVEX  : BinOpMC_M<m, MemMRM, Xi8>, Sched<[mCL, WriteRMW]>, PL;
       def 16mCL_EVEX : BinOpMC_M<m, MemMRM, Xi16>, Sched<[mCL, WriteRMW]>, PL, PD;
       def 32mCL_EVEX : BinOpMC_M<m, MemMRM, Xi32>, Sched<[mCL, WriteRMW]>, PL;
       def 64mCL_EVEX : BinOpMC_M<m, MemMRM, Xi64>, Sched<[mCL, WriteRMW]>, PL;
-    }
   }
 }
 
 multiclass ShiftRotate_NF<string m, Format RegMRM, Format MemMRM, SchedReadWrite rCL,
                           SchedReadWrite ri, SchedReadWrite mCL, SchedReadWrite mi> {
-  let Predicates = [In64BitMode] in {
     let isConvertibleToThreeAddress = !if(!eq(m, "shl"), 1, 0) in {
       def 8ri_NF  : BinOpRI8U_R<m, RegMRM, Xi8>, Sched<[ri]>, NF;
       def 16ri_NF : BinOpRI8U_R<m, RegMRM, Xi16>, Sched<[ri]>, NF, PD;
@@ -221,7 +208,6 @@ multiclass ShiftRotate_NF<string m, Format RegMRM, Format MemMRM, SchedReadWrite
       def 32mCL_NF_ND : BinOpMC_R<m, MemMRM, Xi32>, Sched<[mCL, rCL]>, EVEX_NF;
       def 64mCL_NF_ND : BinOpMC_R<m, MemMRM, Xi64>, Sched<[mCL, rCL]>, EVEX_NF;
     }
-  }
 }
 defm SHL: ShiftRotate<"shl", MRM4r, MRM4m, shl, WriteShiftCL, WriteShift, WriteShiftCLLd, WriteShiftLd>;
 defm SHR: ShiftRotate<"shr", MRM5r, MRM5m, srl, WriteShiftCL, WriteShift, WriteShiftCLLd, WriteShiftLd>;
@@ -268,7 +254,7 @@ def : Pat<(store (rotl (loadi16 addr:$dst), (i8 15)), addr:$dst),
 def : Pat<(store (rotl (loadi32 addr:$dst), (i8 31)), addr:$dst),
           (ROR32m1 addr:$dst)>;
 def : Pat<(store (rotl (loadi64 addr:$dst), (i8 63)), addr:$dst),
-          (ROR64m1 addr:$dst)>, Requires<[In64BitMode]>;
+          (ROR64m1 addr:$dst)>;
 
 def : Pat<(store (rotr (loadi8 addr:$dst), (i8 7)), addr:$dst),
           (ROL8m1 addr:$dst)>;
@@ -277,7 +263,7 @@ def : Pat<(store (rotr (loadi16 addr:$dst), (i8 15)), addr:$dst),
 def : Pat<(store (rotr (loadi32 addr:$dst), (i8 31)), addr:$dst),
           (ROL32m1 addr:$dst)>;
 def : Pat<(store (rotr (loadi64 addr:$dst), (i8 63)), addr:$dst),
-          (ROL64m1 addr:$dst)>, Requires<[In64BitMode]>;
+          (ROL64m1 addr:$dst)>;
 
 let Predicates = [HasNDD] in {
 def : Pat<(rotl (loadi8 ndd_addr:$src), (i8 7)),
@@ -416,7 +402,7 @@ multiclass Shlrd<bits<8> o1, bits<8> o2, bits<8> o3, string m, SDPatternOperator
     def 32rrCL : ShlrdOpRRC_R<o2, m, Xi32, node>, TB, DefEFLAGS, OpSize32;
     def 64rrCL : ShlrdOpRRC_R<o2, m, Xi64, node>, TB, DefEFLAGS;
   }
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 16rri8_ND : ShlrdOpRRI8U_R<o3, m, Xi16, t_node, 1>, DefEFLAGS, PD;
     def 32rri8_ND : ShlrdOpRRI8U_R<o3, m, Xi32, node, 1>, DefEFLAGS;
     def 64rri8_ND : ShlrdOpRRI8U_R<o3, m, Xi64, node, 1>, DefEFLAGS;
@@ -426,7 +412,6 @@ multiclass Shlrd<bits<8> o1, bits<8> o2, bits<8> o3, string m, SDPatternOperator
     def 64rrCL_ND : ShlrdOpRRC_R<o2, m, Xi64, node, 1>, DefEFLAGS;
   }
 
-  let Predicates = [In64BitMode] in {
     def 16rri8_NF : ShlrdOpRRI8U_R<o3, m, Xi16>, NF, PD;
     def 32rri8_NF : ShlrdOpRRI8U_R<o3, m, Xi32>, NF;
     def 64rri8_NF : ShlrdOpRRI8U_R<o3, m, Xi64>, NF;
@@ -450,7 +435,6 @@ multiclass Shlrd<bits<8> o1, bits<8> o2, bits<8> o3, string m, SDPatternOperator
     def 16rrCL_EVEX : ShlrdOpRRC_R<o2, m, Xi16>, DefEFLAGS, PL, PD;
     def 32rrCL_EVEX : ShlrdOpRRC_R<o2, m, Xi32>, DefEFLAGS, PL;
     def 64rrCL_EVEX : ShlrdOpRRC_R<o2, m, Xi64>, DefEFLAGS, PL;
-  }
 
   def 16mri8 : ShlrdOpMRI8U_M<o1, m, Xi16, t_node>, DefEFLAGS, OpSize16;
   def 32mri8 : ShlrdOpMRI8U_M<o1, m, Xi32, node>, DefEFLAGS, OpSize32;
@@ -460,7 +444,7 @@ multiclass Shlrd<bits<8> o1, bits<8> o2, bits<8> o3, string m, SDPatternOperator
   def 32mrCL : ShlrdOpMRC_M<o2, m, Xi32, node>, DefEFLAGS, OpSize32;
   def 64mrCL : ShlrdOpMRC_M<o2, m, Xi64, node>, DefEFLAGS;
 
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 16mri8_ND : ShlrdOpMRI8U_R<o3, m, Xi16, t_node>, DefEFLAGS, PD;
     def 32mri8_ND : ShlrdOpMRI8U_R<o3, m, Xi32, node>, DefEFLAGS;
     def 64mri8_ND : ShlrdOpMRI8U_R<o3, m, Xi64, node>, DefEFLAGS;
@@ -470,7 +454,6 @@ multiclass Shlrd<bits<8> o1, bits<8> o2, bits<8> o3, string m, SDPatternOperator
     def 64mrCL_ND : ShlrdOpMRC_R<o2, m, Xi64, node>, DefEFLAGS;
   }
 
-  let Predicates = [In64BitMode] in {
     def 16mri8_NF : ShlrdOpMRI8U_M<o3, m, Xi16>, NF, PD;
     def 32mri8_NF : ShlrdOpMRI8U_M<o3, m, Xi32>, NF;
     def 64mri8_NF : ShlrdOpMRI8U_M<o3, m, Xi64>, NF;
@@ -494,7 +477,6 @@ multiclass Shlrd<bits<8> o1, bits<8> o2, bits<8> o3, string m, SDPatternOperator
     def 16mrCL_EVEX : ShlrdOpMRC_M<o2, m, Xi16>, DefEFLAGS, PL, PD;
     def 32mrCL_EVEX : ShlrdOpMRC_M<o2, m, Xi32>, DefEFLAGS, PL;
     def 64mrCL_EVEX : ShlrdOpMRC_M<o2, m, Xi64>, DefEFLAGS, PL;
-  }
 }
 
 defm SHLD : Shlrd<0xA4, 0xA5, 0x24, "shld", fshl, X86fshl>;
@@ -555,7 +537,7 @@ multiclass RorX<X86TypeInfo t> {
     def ri : RorXri<t>, VEX;
     def mi : RorXmi<t>, VEX;
   }
-  let Predicates = [HasBMI2, HasEGPR, In64BitMode] in {
+  let Predicates = [HasBMI2, HasEGPR] in {
     def ri_EVEX : RorXri<t>, EVEX;
     def mi_EVEX : RorXmi<t>, EVEX;
   }
@@ -586,7 +568,7 @@ multiclass ShiftX<string m, X86TypeInfo t> {
     def rr : ShiftXrr<m, t>, VEX;
     def rm : ShiftXrm<m, t>, VEX;
   }
-  let Predicates = [HasBMI2, HasEGPR, In64BitMode] in {
+  let Predicates = [HasBMI2, HasEGPR] in {
     def rr_EVEX : ShiftXrr<m, t>, EVEX;
     def rm_EVEX : ShiftXrm<m, t>, EVEX;
   }

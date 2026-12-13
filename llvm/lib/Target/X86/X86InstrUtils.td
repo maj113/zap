@@ -948,7 +948,7 @@ class MMXI<bits<8> o, Format F, dag outs, dag ins, string asm,
 class MMXRI<bits<8> o, Format F, dag outs, dag ins, string asm,
             list<dag> pattern>
       : I<o, F, outs, ins, asm, pattern>, TB, REX_W,
-        Requires<[HasMMX,In64BitMode]>;
+        Requires<[HasMMX]>;
 class MMXIi8<bits<8> o, Format F, dag outs, dag ins, string asm,
              list<dag> pattern>
       : Ii8<o, F, outs, ins, asm, pattern>, TB, Requires<[HasMMX]>;

@@ -4132,7 +4132,7 @@ let ExeDomain = SSEPackedInt, SchedRW = [SchedWriteVecMoveLS.XMM.MR] in {
 // As VEX does not have separate instruction contexts for address size
 // overrides, VMASKMOVDQU and VMASKMOVDQU64 would have a decode conflict.
 // Prefer VMASKMODDQU64.
-let Uses = [RDI], Predicates = [HasAVX,In64BitMode] in
+let Uses = [RDI], Predicates = [HasAVX] in
 def VMASKMOVDQU64 : VPDI<0xF7, MRMSrcReg, (outs),
            (ins VR128:$src, VR128:$mask),
            "maskmovdqu\t{$mask, $src|$src, $mask}",
@@ -4145,7 +4145,7 @@ def VMASKMOVDQU : VPDI<0xF7, MRMSrcReg, (outs),
            [(int_x86_sse2_maskmov_dqu VR128:$src, VR128:$mask, EDI)]>,
            VEX, WIG;
 
-let Uses = [RDI], Predicates = [UseSSE2,In64BitMode] in
+let Uses = [RDI], Predicates = [UseSSE2] in
 def MASKMOVDQU64 : PDI<0xF7, MRMSrcReg, (outs), (ins VR128:$src, VR128:$mask),
            "maskmovdqu\t{$mask, $src|$src, $mask}",
            [(int_x86_sse2_maskmov_dqu VR128:$src, VR128:$mask, RDI)]>;
@@ -5042,25 +5042,18 @@ let Constraints = "$src1 = $dst", Predicates = [UseSSSE3] in
 //===---------------------------------------------------------------------===//
 
 let SchedRW = [WriteSystem] in {
-let Uses = [EAX, ECX, EDX] in
-def MONITOR32rrr : I<0x01, MRM_C8, (outs), (ins), "monitor", []>,
-                     TB, Requires<[HasSSE3, Not64BitMode]>;
 let Uses = [RAX, ECX, EDX] in
 def MONITOR64rrr : I<0x01, MRM_C8, (outs), (ins), "monitor", []>,
-                     TB, Requires<[HasSSE3, In64BitMode]>;
+                     TB, Requires<[HasSSE3]>;
 
 let Uses = [ECX, EAX] in
 def MWAITrr   : I<0x01, MRM_C9, (outs), (ins), "mwait",
                   [(int_x86_sse3_mwait ECX, EAX)]>, TB, Requires<[HasSSE3]>;
 } // SchedRW
 
-def : InstAlias<"mwait\t{%eax, %ecx|ecx, eax}", (MWAITrr)>, Requires<[Not64BitMode]>;
-def : InstAlias<"mwait\t{%rax, %rcx|rcx, rax}", (MWAITrr)>, Requires<[In64BitMode]>;
+def : InstAlias<"mwait\t{%rax, %rcx|rcx, rax}", (MWAITrr)>;
 
-def : InstAlias<"monitor\t{%eax, %ecx, %edx|edx, ecx, eax}", (MONITOR32rrr)>,
-      Requires<[Not64BitMode]>;
-def : InstAlias<"monitor\t{%rax, %rcx, %rdx|rdx, rcx, rax}", (MONITOR64rrr)>,
-      Requires<[In64BitMode]>;
+def : InstAlias<"monitor\t{%rax, %rcx, %rdx|rdx, rcx, rax}", (MONITOR64rrr)>;
 
 //===----------------------------------------------------------------------===//
 // SSE4.1 - Packed Move with Sign/Zero Extend
@@ -6732,9 +6725,9 @@ let Defs = [XMM0, EFLAGS], Uses = [EAX, EDX], hasSideEffects = 0 in {
 }
 
 let Defs = [XMM0, EFLAGS], Uses = [RAX, RDX], hasSideEffects = 0 in {
-  let Predicates = [HasAVX, In64BitMode] in
+  let Predicates = [HasAVX] in
   defm VPCMPESTRMQ : SS42AI_pcmpestrm<"vpcmpestrmq">, VEX, REX_W;
-  let Predicates = [UseSSE42, In64BitMode] in
+  let Predicates = [UseSSE42] in
   defm PCMPESTRMQ :  SS42AI_pcmpestrm<"pcmpestrmq">, REX_W;
 }
 
@@ -6784,9 +6777,9 @@ let Defs = [ECX, EFLAGS], Uses = [EAX, EDX], hasSideEffects = 0 in {
 }
 
 let Defs = [ECX, EFLAGS], Uses = [RAX, RDX], hasSideEffects = 0 in {
-  let Predicates = [HasAVX, In64BitMode] in
+  let Predicates = [HasAVX] in
   defm VPCMPESTRIQ : SS42AI_pcmpestri<"vpcmpestriq">, VEX, REX_W;
-  let Predicates = [UseSSE42, In64BitMode] in
+  let Predicates = [UseSSE42] in
   defm PCMPESTRIQ  : SS42AI_pcmpestri<"pcmpestriq">, REX_W;
 }
 
@@ -6836,7 +6829,7 @@ let Predicates = [HasCRC32, NoEGPR], OpMap = T8, OpPrefix = XD in {
     def CRC32r64m8 : Crc32m<Xi8, GR64, null_frag>, REX_W;
 }
 
-let Predicates = [HasCRC32, HasEGPR, In64BitMode], OpMap = T_MAP4, OpEnc = EncEVEX in {
+let Predicates = [HasCRC32, HasEGPR], OpMap = T_MAP4, OpEnc = EncEVEX in {
   def CRC32r32r8_EVEX  : Crc32r<Xi8, GR32, int_x86_sse42_crc32_32_8>;
   def CRC32r32m8_EVEX  : Crc32m<Xi8, GR32, int_x86_sse42_crc32_32_8>;
   def CRC32r32r16_EVEX : Crc32r<Xi16, GR32, int_x86_sse42_crc32_32_16>, PD;

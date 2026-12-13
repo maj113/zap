@@ -377,7 +377,7 @@ void X86CallFrameOptimizationImpl::collectCallInfo(
   // Skip over DEBUG_VALUE.
   // For globals in PIC mode, we can have some LEAs here. Skip them as well.
   // TODO: Extend this to something that covers more cases.
-  while (I->getOpcode() == X86::LEA32r || I->isDebugInstr())
+  while (I->isDebugInstr())
     ++I;
 
   Register StackPtr = RegInfo.getStackRegister();

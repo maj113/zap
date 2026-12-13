@@ -206,20 +206,14 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   switch (Opcode) {
   default:
     return false;
-  case X86::TCRETURNdi:
-  case X86::TCRETURNdicc:
-  case X86::TCRETURNri:
   case X86::TCRETURN_WIN64ri:
-  case X86::TCRETURN_HIPE32ri:
-  case X86::TCRETURNmi:
   case X86::TCRETURNdi64:
   case X86::TCRETURNdi64cc:
   case X86::TCRETURNri64:
   case X86::TCRETURNri64_ImpCall:
   case X86::TCRETURNmi64:
   case X86::TCRETURN_WINmi64: {
-    bool isMem = Opcode == X86::TCRETURNmi || Opcode == X86::TCRETURNmi64 ||
-                 Opcode == X86::TCRETURN_WINmi64;
+    bool isMem = Opcode == X86::TCRETURNmi64 || Opcode == X86::TCRETURN_WINmi64;
     MachineOperand &JumpTarget = MBBI->getOperand(0);
     MachineOperand &StackAdjust = MBBI->getOperand(isMem ? X86::AddrNumOperands
                                                          : 1);
@@ -235,9 +229,8 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     Offset = StackAdj - MaxTCDelta;
     assert(Offset >= 0 && "Offset should never be negative");
 
-    if (Opcode == X86::TCRETURNdicc || Opcode == X86::TCRETURNdi64cc) {
+    if (Opcode == X86::TCRETURNdi64cc)
       assert(Offset == 0 && "Conditional tail call cannot adjust the stack.");
-    }
 
     if (Offset) {
       // Check for possible merge with preceding ADD instruction.
@@ -248,16 +241,9 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // Use this predicate to set REX prefix for X86_64 targets.
     bool IsX64 = STI->isTargetWin64();
     // Jump to label or value in register.
-    if (Opcode == X86::TCRETURNdi || Opcode == X86::TCRETURNdicc ||
-        Opcode == X86::TCRETURNdi64 || Opcode == X86::TCRETURNdi64cc) {
+    if (Opcode == X86::TCRETURNdi64 || Opcode == X86::TCRETURNdi64cc) {
       unsigned Op;
       switch (Opcode) {
-      case X86::TCRETURNdi:
-        Op = X86::TAILJMPd;
-        break;
-      case X86::TCRETURNdicc:
-        Op = X86::TAILJMPd_CC;
-        break;
       case X86::TCRETURNdi64cc:
         assert(!MBB.getParent()->hasWinCFI() &&
                "Conditional tail calls confuse "
@@ -279,29 +265,18 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
         MIB.addExternalSymbol(JumpTarget.getSymbolName(),
                               JumpTarget.getTargetFlags());
       }
-      if (Op == X86::TAILJMPd_CC || Op == X86::TAILJMPd64_CC) {
+      if (Op == X86::TAILJMPd64_CC)
         MIB.addImm(MBBI->getOperand(2).getImm());
-      }
 
-    } else if (Opcode == X86::TCRETURNmi || Opcode == X86::TCRETURNmi64 ||
-               Opcode == X86::TCRETURN_WINmi64) {
-      unsigned Op = (Opcode == X86::TCRETURNmi)
-                        ? X86::TAILJMPm
-                        : (IsX64 ? X86::TAILJMPm64_REX : X86::TAILJMPm64);
+    } else if (Opcode == X86::TCRETURNmi64 || Opcode == X86::TCRETURN_WINmi64) {
+      unsigned Op = IsX64 ? X86::TAILJMPm64_REX : X86::TAILJMPm64;
       MachineInstrBuilder MIB = BuildMI(MBB, MBBI, DL, TII->get(Op));
       for (unsigned i = 0; i != X86::AddrNumOperands; ++i)
         MIB.add(MBBI->getOperand(i));
-    } else if (Opcode == X86::TCRETURNri64 ||
-               Opcode == X86::TCRETURNri64_ImpCall ||
-               Opcode == X86::TCRETURN_WIN64ri) {
+    } else {
       JumpTarget.setIsKill();
       BuildMI(MBB, MBBI, DL,
               TII->get(IsX64 ? X86::TAILJMPr64_REX : X86::TAILJMPr64))
-          .add(JumpTarget);
-    } else {
-      assert(!IsX64 && "Win64 requires REX for indirect jumps.");
-      JumpTarget.setIsKill();
-      BuildMI(MBB, MBBI, DL, TII->get(X86::TAILJMPr))
           .add(JumpTarget);
     }
 
@@ -317,7 +292,6 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
 
     return true;
   }
-  case X86::EH_RETURN:
   case X86::EH_RETURN64: {
     MachineOperand &DestAddr = MBBI->getOperand(0);
     assert(DestAddr.isReg() && "Offset should be in register!");
@@ -325,15 +299,14 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV64rr), StackPtr)
         .addReg(DestAddr.getReg());
     if (STI->hasSHSTK()) {
-      unsigned PopOpcode = X86::POP64r;
-      unsigned JumpOpcode = X86::JMP32r;
-      JumpOpcode = STI->isTargetWin64() ? X86::JMP64r_REX : X86::JMP64r;
-      BuildMI(MBB, MBBI, DL, TII->get(PopOpcode))
+      unsigned JumpOpcode =
+          STI->isTargetWin64() ? X86::JMP64r_REX : X86::JMP64r;
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POP64r))
           .addReg(DestAddr.getReg(), RegState::Define);
       BuildMI(MBB, MBBI, DL, TII->get(JumpOpcode)).addReg(DestAddr.getReg());
       MBB.erase(MBBI);
     }
-    // The EH_RETURN pseudo is really removed during the MC Lowering.
+    // The EH_RETURN64 pseudo is really removed during the MC Lowering.
     return true;
   }
   case X86::IRET: {

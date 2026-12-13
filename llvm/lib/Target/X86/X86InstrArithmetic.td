@@ -18,12 +18,6 @@ let SchedRW = [WriteLEA] in {
     def LEA16r   : I<0x8D, MRMSrcMem,
                      (outs GR16:$dst), (ins anymem:$src),
                      "lea{w}\t{$src|$dst}, {$dst|$src}", []>, OpSize16;
-  let isReMaterializable = 1 in
-    def LEA32r   : I<0x8D, MRMSrcMem,
-                     (outs GR32:$dst), (ins anymem:$src),
-                     "lea{l}\t{$src|$dst}, {$dst|$src}",
-                     [(set GR32:$dst, lea32addr:$src)]>,
-                     OpSize32, Requires<[Not64BitMode]>;
 
   let isCodeGenOnly = 1 in {
     def LEA64_8r : I<0x8D, MRMSrcMem, (outs GR32:$dst), (ins lea64_8mem:$src),
@@ -36,8 +30,7 @@ let SchedRW = [WriteLEA] in {
   def LEA64_32r : I<0x8D, MRMSrcMem, (outs GR32:$dst), (ins lea64_32mem:$src),
                     "lea{l}\t{$src|$dst}, {$dst|$src}",
                     [(set GR32:$dst, lea64_iaddr:$src)]>,
-                  OpSize32,
-                  Requires<[In64BitMode]>;
+                  OpSize32;
 
   let isReMaterializable = 1 in
     def LEA64r   : RI<0x8D, MRMSrcMem, (outs GR64:$dst), (ins lea64mem:$src),
@@ -101,9 +94,8 @@ multiclass Mul<bits<8> o, string m, Format RegMRM, Format MemMRM, SDPatternOpera
   let Defs = [EAX, EDX, EFLAGS], Uses = [EAX] in
     def 32m : MulDivOpM<o, MemMRM, m, Xi32, WriteIMul32, []>, OpSize32;
   let Defs = [RAX, RDX, EFLAGS], Uses = [RAX] in
-    def 64m : MulDivOpM<o, MemMRM, m, Xi64, WriteIMul64, []>, Requires<[In64BitMode]>;
+    def 64m : MulDivOpM<o, MemMRM, m, Xi64, WriteIMul64, []>;
 
-  let Predicates = [In64BitMode] in {
     let Defs = [AL, AX], Uses = [AL] in
       def 8r_NF : MulDivOpR<o, RegMRM, m, Xi8, WriteIMul8, []>, NF;
     let Defs = [AX, DX], Uses = [AX] in
@@ -137,7 +129,6 @@ multiclass Mul<bits<8> o, string m, Format RegMRM, Format MemMRM, SDPatternOpera
       def 32m_EVEX : MulDivOpM<o, MemMRM, m, Xi32, WriteIMul32, []>, PL;
     let Defs = [RAX, RDX, EFLAGS], Uses = [RAX] in
       def 64m_EVEX : MulDivOpM<o, MemMRM, m, Xi64, WriteIMul64, []>, PL;
-  }
 }
 
 defm MUL : Mul<0xF7, "mul", MRM4r, MRM4m, mul>;
@@ -163,9 +154,8 @@ multiclass Div<bits<8> o, string m, Format RegMRM, Format MemMRM> {
   let Defs = [EAX, EDX, EFLAGS], Uses = [EAX, EDX] in
     def 32m : MulDivOpM<o, MemMRM, m, Xi32, sched32, []>, OpSize32;
   let Defs = [RAX, RDX, EFLAGS], Uses = [RAX, RDX] in
-    def 64m : MulDivOpM<o, MemMRM, m, Xi64, sched64, []>, Requires<[In64BitMode]>;
+    def 64m : MulDivOpM<o, MemMRM, m, Xi64, sched64, []>;
 
-  let Predicates = [In64BitMode] in {
     let Defs = [AL, AH], Uses = [AX] in
       def 8r_NF  : MulDivOpR<o, RegMRM, m, Xi8, sched8, []>, NF;
     let Defs = [AX, DX], Uses = [AX, DX] in
@@ -199,7 +189,6 @@ multiclass Div<bits<8> o, string m, Format RegMRM, Format MemMRM> {
       def 32m_EVEX : MulDivOpM<o, MemMRM, m, Xi32, sched32, []>, PL;
     let Defs = [RAX, RDX, EFLAGS], Uses = [RAX, RDX] in
       def 64m_EVEX : MulDivOpM<o, MemMRM, m, Xi64, sched64, []>, PL;
-  }
 }
 
 let hasSideEffects = 1 in { // so that we don't speculatively execute
@@ -240,7 +229,7 @@ let Predicates = [NoNDD] in {
   def IMUL32rm : IMulOpRM_RF<Xi32, WriteIMul32Reg>, TB, OpSize32;
   def IMUL64rm : IMulOpRM_RF<Xi64, WriteIMul64Reg>, TB;
 }
-let Predicates = [HasNDD, In64BitMode] in {
+let Predicates = [HasNDD] in {
   def IMUL16rr_ND : IMulOpRR_RF<Xi16, WriteIMul16Reg, 1>, PD;
   def IMUL32rr_ND : IMulOpRR_RF<Xi32, WriteIMul32Reg, 1>;
   def IMUL64rr_ND : IMulOpRR_RF<Xi64, WriteIMul64Reg, 1>;
@@ -249,7 +238,7 @@ let Predicates = [HasNDD, In64BitMode] in {
   def IMUL64rm_ND : IMulOpRM_RF<Xi64, WriteIMul64Reg, 1>;
 }
 
-let Predicates = [In64BitMode], Pattern = [(null_frag)] in {
+let Pattern = [(null_frag)] in {
   def IMUL16rr_NF : IMulOpRR_R<Xi16, WriteIMul16Reg>, NF, PD;
   def IMUL32rr_NF : IMulOpRR_R<Xi32, WriteIMul32Reg>, NF;
   def IMUL64rr_NF : IMulOpRR_R<Xi64, WriteIMul64Reg>, NF;
@@ -320,7 +309,6 @@ def IMUL16rmi  : IMulOpMI_RF<Xi16, WriteIMul16Imm>, OpSize16;
 def IMUL32rmi  : IMulOpMI_RF<Xi32, WriteIMul32Imm>, OpSize32;
 def IMUL64rmi32 : IMulOpMI_RF<Xi64, WriteIMul64Imm>;
 
-let Predicates = [In64BitMode] in {
   def IMUL16rri8_NF : IMulOpRI8_R<Xi16, WriteIMul16Imm>, NF, PD;
   def IMUL32rri8_NF : IMulOpRI8_R<Xi32, WriteIMul32Imm>, NF;
   def IMUL64rri8_NF : IMulOpRI8_R<Xi64, WriteIMul64Imm>, NF;
@@ -346,7 +334,6 @@ let Predicates = [In64BitMode] in {
   def IMUL16rmi_EVEX  : IMulOpMI_RF<Xi16, WriteIMul16Imm>, PL, PD;
   def IMUL32rmi_EVEX  : IMulOpMI_RF<Xi32, WriteIMul32Imm>, PL;
   def IMUL64rmi32_EVEX : IMulOpMI_RF<Xi64, WriteIMul64Imm>, PL;
-}
 
 // IMULZU instructions
 class IMulZUOpRI8_R<X86TypeInfo t, X86FoldableSchedWrite sched>
@@ -370,7 +357,7 @@ class IMulZUOpMI_R<X86TypeInfo t, X86FoldableSchedWrite sched>
   let SchedRW = [sched.Folded];
 }
 
-let Defs = [EFLAGS], Predicates = [HasEGPR, In64BitMode] in {
+let Defs = [EFLAGS], Predicates = [HasEGPR] in {
   def IMULZU16rri8 : IMulZUOpRI8_R<Xi16, WriteIMul16Imm>, ZU, PD;
   def IMULZU16rmi8 : IMulZUOpMI8_R<Xi16, WriteIMul16Imm>, ZU, PD;
   def IMULZU16rri : IMulZUOpRI_R<Xi16, WriteIMul16Imm>, ZU, PD;
@@ -417,14 +404,8 @@ class DecOpM_R<X86TypeInfo t> : UnaryOpM_R<0xFF, MRM1m, "dec", t, null_frag>;
 
 // IncDec_Alt - Instructions like "inc reg" short forms.
 // Short forms only valid in 32-bit mode. Selected during MCInst lowering.
-class IncDec_Alt<bits<8> o, string m, X86TypeInfo t>
-  : UnaryOpR_RF<o, AddRegFrm, m, t, null_frag>, Requires<[Not64BitMode]>;
 
 let isConvertibleToThreeAddress = 1 in {
-  def INC16r_alt : IncDec_Alt<0x40, "inc", Xi16>, OpSize16;
-  def INC32r_alt : IncDec_Alt<0x40, "inc", Xi32>, OpSize32;
-  def DEC16r_alt : IncDec_Alt<0x48, "dec", Xi16>, OpSize16;
-  def DEC32r_alt : IncDec_Alt<0x48, "dec", Xi32>, OpSize32;
   let Predicates = [NoNDD] in {
     def INC8r  : IncOpR_RF<Xi8>;
     def INC16r : IncOpR_RF<Xi16>, OpSize16;
@@ -437,7 +418,7 @@ let isConvertibleToThreeAddress = 1 in {
     def INC64r : IncOpR_RF<Xi64>;
     def DEC64r : DecOpR_RF<Xi64>;
   }
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def INC8r_ND  : IncOpR_RF<Xi8, 1>;
     def INC16r_ND : IncOpR_RF<Xi16, 1>, PD;
     def INC32r_ND : IncOpR_RF<Xi32, 1>;
@@ -445,11 +426,11 @@ let isConvertibleToThreeAddress = 1 in {
     def DEC16r_ND : DecOpR_RF<Xi16, 1>, PD;
     def DEC32r_ND : DecOpR_RF<Xi32, 1>;
   }
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def INC64r_ND : IncOpR_RF<Xi64, 1>;
     def DEC64r_ND : DecOpR_RF<Xi64, 1>;
   }
-  let Predicates = [In64BitMode], Pattern = [(null_frag)] in {
+  let Pattern = [(null_frag)] in {
     def INC8r_NF  : IncOpR_R<Xi8>, NF;
     def INC16r_NF : IncOpR_R<Xi16>, NF, PD;
     def INC32r_NF : IncOpR_R<Xi32>, NF;
@@ -484,11 +465,11 @@ let Predicates = [UseIncDec] in {
   def DEC16m : DecOpM_MF<Xi16>, OpSize16;
   def DEC32m : DecOpM_MF<Xi32>, OpSize32;
 }
-let Predicates = [UseIncDec, In64BitMode] in {
+let Predicates = [UseIncDec] in {
   def INC64m : IncOpM_MF<Xi64>;
   def DEC64m : DecOpM_MF<Xi64>;
 }
-let Predicates = [HasNDD, In64BitMode, UseIncDec] in {
+let Predicates = [HasNDD, UseIncDec] in {
   def INC8m_ND  : IncOpM_RF<Xi8>;
   def INC16m_ND : IncOpM_RF<Xi16>, PD;
   def INC32m_ND : IncOpM_RF<Xi32>;
@@ -498,7 +479,7 @@ let Predicates = [HasNDD, In64BitMode, UseIncDec] in {
   def INC64m_ND : IncOpM_RF<Xi64>;
   def DEC64m_ND : DecOpM_RF<Xi64>;
 }
-let Predicates = [In64BitMode], Pattern = [(null_frag)] in {
+let Pattern = [(null_frag)] in {
   def INC8m_NF  : IncOpM_M<Xi8>, NF;
   def INC16m_NF : IncOpM_M<Xi16>, NF, PD;
   def INC32m_NF : IncOpM_M<Xi32>, NF;
@@ -553,7 +534,7 @@ def NOT32r : NotOpR_R<Xi32>, OpSize32;
 def NOT64r : NotOpR_R<Xi64>;
 }
 
-let Predicates = [HasNDD, In64BitMode] in {
+let Predicates = [HasNDD] in {
 def NEG8r_ND  : NegOpR_RF<Xi8, 1>;
 def NEG16r_ND : NegOpR_RF<Xi16, 1>, PD;
 def NEG32r_ND : NegOpR_RF<Xi32, 1>;
@@ -573,9 +554,9 @@ def NEG64r_NF_ND : NegOpR_R<Xi64, 1>, EVEX_NF;
 def NEG8m  : NegOpM_MF<Xi8>;
 def NEG16m : NegOpM_MF<Xi16>, OpSize16;
 def NEG32m : NegOpM_MF<Xi32>, OpSize32;
-def NEG64m : NegOpM_MF<Xi64>, Requires<[In64BitMode]>;
+def NEG64m : NegOpM_MF<Xi64>;
 
-let Predicates = [HasNDD, In64BitMode] in {
+let Predicates = [HasNDD] in {
 def NEG8m_ND  : NegOpM_RF<Xi8>;
 def NEG16m_ND : NegOpM_RF<Xi16>, PD;
 def NEG32m_ND : NegOpM_RF<Xi32>;
@@ -590,16 +571,16 @@ def NEG64m_NF_ND : NegOpM_R<Xi64>, EVEX_NF;
 def NOT8m  : NotOpM_M<Xi8>;
 def NOT16m : NotOpM_M<Xi16>, OpSize16;
 def NOT32m : NotOpM_M<Xi32>, OpSize32;
-def NOT64m : NotOpM_M<Xi64>, Requires<[In64BitMode]>;
+def NOT64m : NotOpM_M<Xi64>;
 
-let Predicates = [HasNDD, In64BitMode] in {
+let Predicates = [HasNDD] in {
 def NOT8m_ND  : NotOpM_R<Xi8>;
 def NOT16m_ND : NotOpM_R<Xi16>, PD;
 def NOT32m_ND : NotOpM_R<Xi32>;
 def NOT64m_ND : NotOpM_R<Xi64>;
 }
 
-let Predicates = [In64BitMode], Pattern = [(null_frag)] in {
+let Pattern = [(null_frag)] in {
 def NEG8r_NF  : NegOpR_R<Xi8>, NF;
 def NEG16r_NF : NegOpR_R<Xi16>, NF, PD;
 def NEG32r_NF : NegOpR_R<Xi32>, NF;
@@ -648,7 +629,7 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 32rr : BinOpRR_RF<BaseOpc, mnemonic, Xi32, opnodeflag>, OpSize32;
       def 64rr : BinOpRR_RF<BaseOpc, mnemonic, Xi64, opnodeflag>;
     }
-    let Predicates = [HasNDD, In64BitMode] in {
+    let Predicates = [HasNDD] in {
       def 8rr_ND  : BinOpRR_RF<BaseOpc, mnemonic, Xi8 , opnodeflag, 1>;
       def 16rr_ND : BinOpRR_RF<BaseOpc, mnemonic, Xi16, opnodeflag, 1>, PD;
       def 32rr_ND : BinOpRR_RF<BaseOpc, mnemonic, Xi32, opnodeflag, 1>;
@@ -658,7 +639,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 32rr_NF_ND : BinOpRR_R<BaseOpc, mnemonic, Xi32, 1>, EVEX_NF;
       def 64rr_NF_ND : BinOpRR_R<BaseOpc, mnemonic, Xi64, 1>, EVEX_NF;
     }
-    let Predicates = [In64BitMode] in {
       def 8rr_NF  : BinOpRR_R<BaseOpc, mnemonic, Xi8>, NF;
       def 16rr_NF : BinOpRR_R<BaseOpc, mnemonic, Xi16>, NF, PD;
       def 32rr_NF : BinOpRR_R<BaseOpc, mnemonic, Xi32>, NF;
@@ -667,14 +647,12 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 16rr_EVEX : BinOpRR_RF<BaseOpc, mnemonic, Xi16, null_frag>, PL, PD;
       def 32rr_EVEX : BinOpRR_RF<BaseOpc, mnemonic, Xi32, null_frag>, PL;
       def 64rr_EVEX : BinOpRR_RF<BaseOpc, mnemonic, Xi64, null_frag>, PL;
-    }
   }
 
   def 8rr_REV  : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi8>;
   def 16rr_REV : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi16>, OpSize16;
   def 32rr_REV : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi32>, OpSize32;
   def 64rr_REV : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi64>;
-  let Predicates = [In64BitMode] in {
     def 8rr_EVEX_REV  : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi8>, PL;
     def 16rr_EVEX_REV : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi16>, PL, PD;
     def 32rr_EVEX_REV : BinOpRR_RF_Rev<BaseOpc2, mnemonic, Xi32>, PL;
@@ -691,7 +669,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16rr_NF_ND_REV : BinOpRR_R_Rev<BaseOpc2, mnemonic, Xi16, 1>, EVEX_NF, PD;
     def 32rr_NF_ND_REV : BinOpRR_R_Rev<BaseOpc2, mnemonic, Xi32, 1>, EVEX_NF;
     def 64rr_NF_ND_REV : BinOpRR_R_Rev<BaseOpc2, mnemonic, Xi64, 1>, EVEX_NF;
-  }
 
   let Predicates = [NoNDD] in {
     def 8rm   : BinOpRM_RF<BaseOpc2, mnemonic, Xi8 , opnodeflag>;
@@ -699,7 +676,7 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 32rm  : BinOpRM_RF<BaseOpc2, mnemonic, Xi32, opnodeflag>, OpSize32;
     def 64rm  : BinOpRM_RF<BaseOpc2, mnemonic, Xi64, opnodeflag>;
   }
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 8rm_ND  : BinOpRM_RF<BaseOpc2, mnemonic, Xi8 , opnodeflag, 1>;
     def 16rm_ND : BinOpRM_RF<BaseOpc2, mnemonic, Xi16, opnodeflag, 1>, PD;
     def 32rm_ND : BinOpRM_RF<BaseOpc2, mnemonic, Xi32, opnodeflag, 1>;
@@ -709,7 +686,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 32rm_NF_ND : BinOpRM_R<BaseOpc2, mnemonic, Xi32, 1>, EVEX_NF;
     def 64rm_NF_ND : BinOpRM_R<BaseOpc2, mnemonic, Xi64, 1>, EVEX_NF;
   }
-  let Predicates = [In64BitMode] in {
     def 8rm_NF  : BinOpRM_R<BaseOpc2, mnemonic, Xi8>, NF;
     def 16rm_NF : BinOpRM_R<BaseOpc2, mnemonic, Xi16>, NF, PD;
     def 32rm_NF : BinOpRM_R<BaseOpc2, mnemonic, Xi32>, NF;
@@ -718,7 +694,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16rm_EVEX : BinOpRM_RF<BaseOpc2, mnemonic, Xi16, null_frag>, PL, PD;
     def 32rm_EVEX : BinOpRM_RF<BaseOpc2, mnemonic, Xi32, null_frag>, PL;
     def 64rm_EVEX : BinOpRM_RF<BaseOpc2, mnemonic, Xi64, null_frag>, PL;
-  }
 
   let isConvertibleToThreeAddress = ConvertibleToThreeAddress in {
     let Predicates = [NoNDD] in {
@@ -732,7 +707,7 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 64ri8 : BinOpRI8_RF<0x83, mnemonic, Xi64, RegMRM>;
       def 64ri32: BinOpRI_RF<0x81, mnemonic, Xi64, opnodeflag, RegMRM>;
     }
-    let Predicates = [HasNDD, In64BitMode] in {
+    let Predicates = [HasNDD] in {
       def 16ri8_ND : BinOpRI8_RF<0x83, mnemonic, Xi16, RegMRM, 1>, PD;
       def 32ri8_ND : BinOpRI8_RF<0x83, mnemonic, Xi32, RegMRM, 1>;
       def 64ri8_ND : BinOpRI8_RF<0x83, mnemonic, Xi64, RegMRM, 1>;
@@ -748,7 +723,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 32ri_NF_ND : BinOpRI_R<0x81, mnemonic, Xi32, RegMRM, 1>, EVEX_NF;
       def 64ri32_NF_ND : BinOpRI_R<0x81, mnemonic, Xi64, RegMRM, 1>, EVEX_NF;
     }
-    let Predicates = [In64BitMode] in {
       def 16ri8_NF : BinOpRI8_R<0x83, mnemonic, Xi16, RegMRM>, NF, PD;
       def 32ri8_NF : BinOpRI8_R<0x83, mnemonic, Xi32, RegMRM>, NF;
       def 64ri8_NF : BinOpRI8_R<0x83, mnemonic, Xi64, RegMRM>, NF;
@@ -763,14 +737,13 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 16ri_EVEX  : BinOpRI_RF<0x81, mnemonic, Xi16, null_frag, RegMRM>, PL, PD;
       def 32ri_EVEX  : BinOpRI_RF<0x81, mnemonic, Xi32, null_frag, RegMRM>, PL;
       def 64ri32_EVEX: BinOpRI_RF<0x81, mnemonic, Xi64, null_frag, RegMRM>, PL;
-    }
   }
 
   def 8mr    : BinOpMR_MF<BaseOpc, mnemonic, Xi8 , opnode>;
   def 16mr   : BinOpMR_MF<BaseOpc, mnemonic, Xi16, opnode>, OpSize16;
   def 32mr   : BinOpMR_MF<BaseOpc, mnemonic, Xi32, opnode>, OpSize32;
   def 64mr   : BinOpMR_MF<BaseOpc, mnemonic, Xi64, opnode>;
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     defvar node = !if(!eq(CommutableRR, 0), opnode, null_frag);
     def 8mr_ND    : BinOpMR_RF<BaseOpc, mnemonic, Xi8 , node>;
     def 16mr_ND   : BinOpMR_RF<BaseOpc, mnemonic, Xi16, node>, PD;
@@ -781,7 +754,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 32mr_NF_ND   : BinOpMR_R<BaseOpc, mnemonic, Xi32>, EVEX_NF;
     def 64mr_NF_ND   : BinOpMR_R<BaseOpc, mnemonic, Xi64>, EVEX_NF;
   }
-  let Predicates = [In64BitMode] in {
     def 8mr_NF    : BinOpMR_M<BaseOpc, mnemonic, Xi8>, NF;
     def 16mr_NF   : BinOpMR_M<BaseOpc, mnemonic, Xi16>, NF, PD;
     def 32mr_NF   : BinOpMR_M<BaseOpc, mnemonic, Xi32>, NF;
@@ -790,20 +762,17 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16mr_EVEX   : BinOpMR_MF<BaseOpc, mnemonic, Xi16, null_frag>, PL, PD;
     def 32mr_EVEX   : BinOpMR_MF<BaseOpc, mnemonic, Xi32, null_frag>, PL;
     def 64mr_EVEX   : BinOpMR_MF<BaseOpc, mnemonic, Xi64, null_frag>, PL;
-  }
 
   // NOTE: These are order specific, we want the mi8 forms to be listed
   // first so that they are slightly preferred to the mi forms.
   def 16mi8  : BinOpMI8_MF<mnemonic, Xi16, MemMRM>, OpSize16;
   def 32mi8  : BinOpMI8_MF<mnemonic, Xi32, MemMRM>, OpSize32;
-  let Predicates = [In64BitMode] in
     def 64mi8  : BinOpMI8_MF<mnemonic, Xi64, MemMRM>;
   def 8mi    : BinOpMI_MF<0x80, mnemonic, Xi8 , opnode, MemMRM>;
   def 16mi   : BinOpMI_MF<0x81, mnemonic, Xi16, opnode, MemMRM>, OpSize16;
   def 32mi   : BinOpMI_MF<0x81, mnemonic, Xi32, opnode, MemMRM>, OpSize32;
-  let Predicates = [In64BitMode] in
     def 64mi32 : BinOpMI_MF<0x81, mnemonic, Xi64, opnode, MemMRM>;
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 16mi8_ND  : BinOpMI8_RF<mnemonic, Xi16, MemMRM>, PD;
     def 32mi8_ND  : BinOpMI8_RF<mnemonic, Xi32, MemMRM>;
     def 64mi8_ND  : BinOpMI8_RF<mnemonic, Xi64, MemMRM>;
@@ -819,7 +788,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 32mi_NF_ND   : BinOpMI_R<0x81, mnemonic, Xi32, MemMRM>, NF;
     def 64mi32_NF_ND : BinOpMI_R<0x81, mnemonic, Xi64, MemMRM>, NF;
   }
-  let Predicates = [In64BitMode] in {
     def 16mi8_NF  : BinOpMI8_M<mnemonic, Xi16, MemMRM>, NF, PD;
     def 32mi8_NF  : BinOpMI8_M<mnemonic, Xi32, MemMRM>, NF;
     def 64mi8_NF  : BinOpMI8_M<mnemonic, Xi64, MemMRM>, NF;
@@ -834,14 +802,6 @@ multiclass ArithBinOp_RF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16mi_EVEX   : BinOpMI_MF<0x81, mnemonic, Xi16, null_frag, MemMRM>, PL, PD;
     def 32mi_EVEX   : BinOpMI_MF<0x81, mnemonic, Xi32, null_frag, MemMRM>, PL;
     def 64mi32_EVEX : BinOpMI_MF<0x81, mnemonic, Xi64, null_frag, MemMRM>, PL;
-  }
-
-  // These are for the disassembler since 0x82 opcode behaves like 0x80, but
-  // not in 64-bit mode.
-  let Predicates = [Not64BitMode] in {
-    def 8ri8 : BinOpRI8_RF<0x82, mnemonic, Xi8, RegMRM>, DisassembleOnly;
-    def 8mi8 : BinOpMI8_MF<mnemonic, Xi8, MemMRM>, DisassembleOnly;
-  }
 
   def 8i8 : BinOpAI_AF<BaseOpc4, mnemonic, Xi8 , AL, "{$src, %al|al, $src}">;
   def 16i16 : BinOpAI_AF<BaseOpc4, mnemonic, Xi16, AX, "{$src, %ax|ax, $src}">, OpSize16;
@@ -868,7 +828,7 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
         def 64rr : BinOpRRF_RF<BaseOpc, mnemonic, Xi64, opnode>;
       }
     }
-    let Predicates = [HasNDD, In64BitMode] in {
+    let Predicates = [HasNDD] in {
       def 8rr_ND  : BinOpRRF_RF<BaseOpc, mnemonic, Xi8 , opnode, 1>;
       let isConvertibleToThreeAddress = ConvertibleToThreeAddress in {
         def 16rr_ND : BinOpRRF_RF<BaseOpc, mnemonic, Xi16, opnode, 1>, PD;
@@ -878,18 +838,15 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     }
   } // isCommutable
 
-  let Predicates = [In64BitMode] in {
     def 8rr_EVEX  : BinOpRRF_RF<BaseOpc, mnemonic, Xi8 , null_frag>, PL;
     def 16rr_EVEX : BinOpRRF_RF<BaseOpc, mnemonic, Xi16, null_frag>, PL, PD;
     def 32rr_EVEX : BinOpRRF_RF<BaseOpc, mnemonic, Xi32, null_frag>, PL;
     def 64rr_EVEX : BinOpRRF_RF<BaseOpc, mnemonic, Xi64, null_frag>, PL;
-  }
 
   def 8rr_REV  : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi8>;
   def 16rr_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi16>, OpSize16;
   def 32rr_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi32>, OpSize32;
   def 64rr_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi64>;
-  let Predicates = [In64BitMode] in {
     def 8rr_ND_REV  : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi8, 1>;
     def 16rr_ND_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi16, 1>, PD;
     def 32rr_ND_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi32, 1>;
@@ -898,7 +855,6 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16rr_EVEX_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi16>, PL, PD;
     def 32rr_EVEX_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi32>, PL;
     def 64rr_EVEX_REV : BinOpRRF_RF_Rev<BaseOpc2, mnemonic, Xi64>, PL;
-  }
 
   let Predicates = [NoNDD] in {
     def 8rm   : BinOpRMF_RF<BaseOpc2, mnemonic, Xi8 , opnode>;
@@ -906,18 +862,16 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 32rm  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi32, opnode>, OpSize32;
     def 64rm  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi64, opnode>;
   }
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 8rm_ND   : BinOpRMF_RF<BaseOpc2, mnemonic, Xi8 , opnode, 1>;
     def 16rm_ND  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi16, opnode, 1>, PD;
     def 32rm_ND  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi32, opnode, 1>;
     def 64rm_ND  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi64, opnode, 1>;
   }
-  let Predicates = [In64BitMode] in {
     def 8rm_EVEX   : BinOpRMF_RF<BaseOpc2, mnemonic, Xi8 , null_frag>, PL;
     def 16rm_EVEX  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi16, null_frag>, PL, PD;
     def 32rm_EVEX  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi32, null_frag>, PL;
     def 64rm_EVEX  : BinOpRMF_RF<BaseOpc2, mnemonic, Xi64, null_frag>, PL;
-  }
 
   let Predicates = [NoNDD] in {
     def 8ri   : BinOpRIF_RF<0x80, mnemonic, Xi8 , opnode, RegMRM>;
@@ -934,7 +888,7 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     }
   }
 
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 8ri_ND   : BinOpRIF_RF<0x80, mnemonic, Xi8 , opnode, RegMRM, 1>;
     let isConvertibleToThreeAddress = ConvertibleToThreeAddress in {
       def 16ri8_ND : BinOpRI8F_RF<0x83, mnemonic, Xi16, RegMRM, 1>, PD;
@@ -945,7 +899,6 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
       def 64ri32_ND: BinOpRIF_RF<0x81, mnemonic, Xi64, opnode, RegMRM, 1>;
     }
   }
-  let Predicates = [In64BitMode] in {
     def 8ri_EVEX   : BinOpRIF_RF<0x80, mnemonic, Xi8 , null_frag, RegMRM>, PL;
     def 16ri8_EVEX : BinOpRI8F_RF<0x83, mnemonic, Xi16, RegMRM>, PL, PD;
     def 32ri8_EVEX : BinOpRI8F_RF<0x83, mnemonic, Xi32, RegMRM>, PL;
@@ -953,39 +906,34 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16ri_EVEX  : BinOpRIF_RF<0x81, mnemonic, Xi16, null_frag, RegMRM>, PL, PD;
     def 32ri_EVEX  : BinOpRIF_RF<0x81, mnemonic, Xi32, null_frag, RegMRM>, PL;
     def 64ri32_EVEX: BinOpRIF_RF<0x81, mnemonic, Xi64, null_frag, RegMRM>, PL;
-  }
 
   def 8mr    : BinOpMRF_MF<BaseOpc, mnemonic, Xi8 , opnode>;
   def 16mr   : BinOpMRF_MF<BaseOpc, mnemonic, Xi16, opnode>, OpSize16;
   def 32mr   : BinOpMRF_MF<BaseOpc, mnemonic, Xi32, opnode>, OpSize32;
   def 64mr   : BinOpMRF_MF<BaseOpc, mnemonic, Xi64, opnode>;
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     defvar node = !if(!eq(CommutableRR, 0), opnode, null_frag);
     def 8mr_ND    : BinOpMRF_RF<BaseOpc, mnemonic, Xi8 , node>;
     def 16mr_ND   : BinOpMRF_RF<BaseOpc, mnemonic, Xi16, node>, PD;
     def 32mr_ND   : BinOpMRF_RF<BaseOpc, mnemonic, Xi32, node>;
     def 64mr_ND   : BinOpMRF_RF<BaseOpc, mnemonic, Xi64, node>;
   }
-  let Predicates = [In64BitMode] in {
     def 8mr_EVEX    : BinOpMRF_MF<BaseOpc, mnemonic, Xi8 , null_frag>, PL;
     def 16mr_EVEX   : BinOpMRF_MF<BaseOpc, mnemonic, Xi16, null_frag>, PL, PD;
     def 32mr_EVEX   : BinOpMRF_MF<BaseOpc, mnemonic, Xi32, null_frag>, PL;
     def 64mr_EVEX   : BinOpMRF_MF<BaseOpc, mnemonic, Xi64, null_frag>, PL;
-  }
 
   // NOTE: These are order specific, we want the mi8 forms to be listed
   // first so that they are slightly preferred to the mi forms.
   def 8mi    : BinOpMIF_MF<0x80, mnemonic, Xi8 , opnode, MemMRM>;
   def 16mi8  : BinOpMI8F_MF<mnemonic, Xi16, MemMRM>, OpSize16;
   def 32mi8  : BinOpMI8F_MF<mnemonic, Xi32, MemMRM>, OpSize32;
-  let Predicates = [In64BitMode] in
     def 64mi8  : BinOpMI8F_MF<mnemonic, Xi64, MemMRM>;
   def 16mi   : BinOpMIF_MF<0x81, mnemonic, Xi16, opnode, MemMRM>, OpSize16;
   def 32mi   : BinOpMIF_MF<0x81, mnemonic, Xi32, opnode, MemMRM>, OpSize32;
-  let Predicates = [In64BitMode] in
     def 64mi32 : BinOpMIF_MF<0x81, mnemonic, Xi64, opnode, MemMRM>;
 
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     def 8mi_ND    : BinOpMIF_RF<0x80, mnemonic, Xi8 , opnode, MemMRM>;
     def 16mi8_ND  : BinOpMI8F_RF<mnemonic, Xi16, MemMRM>, PD;
     def 32mi8_ND  : BinOpMI8F_RF<mnemonic, Xi32, MemMRM>;
@@ -994,7 +942,6 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 32mi_ND   : BinOpMIF_RF<0x81, mnemonic, Xi32, opnode, MemMRM>;
     def 64mi32_ND : BinOpMIF_RF<0x81, mnemonic, Xi64, opnode, MemMRM>;
   }
-  let Predicates = [In64BitMode] in {
     def 8mi_EVEX    : BinOpMIF_MF<0x80, mnemonic, Xi8 , null_frag, MemMRM>, PL;
     def 16mi8_EVEX  : BinOpMI8F_MF<mnemonic, Xi16, MemMRM>, PL, PD;
     def 32mi8_EVEX  : BinOpMI8F_MF<mnemonic, Xi32, MemMRM>, PL;
@@ -1002,14 +949,6 @@ multiclass ArithBinOp_RFF<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
     def 16mi_EVEX   : BinOpMIF_MF<0x81, mnemonic, Xi16, null_frag, MemMRM>, PL, PD;
     def 32mi_EVEX   : BinOpMIF_MF<0x81, mnemonic, Xi32, null_frag, MemMRM>, PL;
     def 64mi32_EVEX : BinOpMIF_MF<0x81, mnemonic, Xi64, null_frag, MemMRM>, PL;
-  }
-
-  // These are for the disassembler since 0x82 opcode behaves like 0x80, but
-  // not in 64-bit mode.
-  let Predicates = [Not64BitMode]  in {
-    def 8ri8 : BinOpRI8F_RF<0x82, mnemonic, Xi8, RegMRM>, DisassembleOnly;
-    def 8mi8 : BinOpMI8F_MF<mnemonic, Xi8, MemMRM>, DisassembleOnly;
-  }
 
   def 8i8 : BinOpAIF_AF<BaseOpc4, mnemonic, Xi8 , AL, "{$src, %al|al, $src}">;
   def 16i16 : BinOpAIF_AF<BaseOpc4, mnemonic, Xi16, AX, "{$src, %ax|ax, $src}">, OpSize16;
@@ -1067,22 +1006,12 @@ multiclass ArithBinOp_F<bits<8> BaseOpc, bits<8> BaseOpc2, bits<8> BaseOpc4,
   // first so that they are slightly preferred to the mi forms.
   def 16mi8  : BinOpMI8_F<mnemonic, Xi16, MemMRM>, OpSize16;
   def 32mi8  : BinOpMI8_F<mnemonic, Xi32, MemMRM>, OpSize32;
-  let Predicates = [In64BitMode] in
   def 64mi8  : BinOpMI8_F<mnemonic, Xi64, MemMRM>;
 
   def 8mi    : BinOpMI_F<0x80, mnemonic, Xi8 , opnode, MemMRM>;
   def 16mi   : BinOpMI_F<0x81, mnemonic, Xi16, opnode, MemMRM>, OpSize16;
   def 32mi   : BinOpMI_F<0x81, mnemonic, Xi32, opnode, MemMRM>, OpSize32;
-  let Predicates = [In64BitMode] in
     def 64mi32 : BinOpMI_F<0x81, mnemonic, Xi64, opnode, MemMRM>;
-
-  // These are for the disassembler since 0x82 opcode behaves like 0x80, but
-  // not in 64-bit mode.
-  let Predicates = [Not64BitMode] in {
-    def 8ri8 : BinOpRI8_F<0x82, mnemonic, Xi8, RegMRM>, DisassembleOnly;
-    let mayLoad = 1 in
-      def 8mi8 : BinOpMI8_F<mnemonic, Xi8, MemMRM>;
-  }
 
   def 8i8 : BinOpAI_F<BaseOpc4, mnemonic, Xi8 , AL, "{$src, %al|al, $src}">;
   def 16i16 : BinOpAI_F<BaseOpc4, mnemonic, Xi16, AX, "{$src, %ax|ax, $src}">, OpSize16;
@@ -1336,7 +1265,6 @@ let isCompare = 1 in {
   def TEST16mi   : BinOpMI_F<0xF7, "test", Xi16, X86testpat, MRM0m>, OpSize16;
   def TEST32mi   : BinOpMI_F<0xF7, "test", Xi32, X86testpat, MRM0m>, OpSize32;
 
-  let Predicates = [In64BitMode] in
     def TEST64mi32 : BinOpMI_F<0xF7, "test", Xi64, X86testpat, MRM0m>;
 
   def TEST8i8 : BinOpAI_F<0xA8, "test", Xi8 , AL, "{$src, %al|al, $src}">;
@@ -1387,10 +1315,10 @@ multiclass AndN<X86TypeInfo t, SDPatternOperator node, string suffix = ""> {
 let AddedComplexity = -6 in {
 defm ANDN32 : AndN<Xi32, X86and_flag>, VEX, Requires<[HasBMI, NoEGPR]>, DefEFLAGS;
 defm ANDN64 : AndN<Xi64, X86and_flag>, VEX, Requires<[HasBMI, NoEGPR]>, DefEFLAGS;
-defm ANDN32 : AndN<Xi32, X86and_flag, "_EVEX">, EVEX, Requires<[HasBMI, HasEGPR, In64BitMode]>, DefEFLAGS;
-defm ANDN64 : AndN<Xi64, X86and_flag, "_EVEX">, EVEX, Requires<[HasBMI, HasEGPR, In64BitMode]>, DefEFLAGS;
-defm ANDN32 : AndN<Xi32, null_frag, "_NF">, EVEX, EVEX_NF, Requires<[In64BitMode]>;
-defm ANDN64 : AndN<Xi64, null_frag, "_NF">, EVEX, EVEX_NF, Requires<[In64BitMode]>;
+defm ANDN32 : AndN<Xi32, X86and_flag, "_EVEX">, EVEX, Requires<[HasBMI, HasEGPR]>, DefEFLAGS;
+defm ANDN64 : AndN<Xi64, X86and_flag, "_EVEX">, EVEX, Requires<[HasBMI, HasEGPR]>, DefEFLAGS;
+defm ANDN32 : AndN<Xi32, null_frag, "_NF">, EVEX, EVEX_NF;
+defm ANDN64 : AndN<Xi64, null_frag, "_NF">, EVEX, EVEX_NF;
 }
 
 multiclass Andn_Pats<string suffix> {
@@ -1430,7 +1358,6 @@ multiclass MulX<X86TypeInfo t, X86FoldableSchedWrite sched> {
                  (ins t.MemOperand:$src), "mulx", mulx_args, []>, T8, XD, VEX,
                  VVVV, Sched<mulx_rm_sched>;
 
-  let Predicates = [In64BitMode] in {
     def rr_EVEX : ITy<0xF6, MRMSrcReg, t,
                       (outs t.RegClass:$dst1, t.RegClass:$dst2),
                       (ins t.RegClass:$src), "mulx", mulx_args, []>, T8, XD,
@@ -1440,7 +1367,6 @@ multiclass MulX<X86TypeInfo t, X86FoldableSchedWrite sched> {
                         (outs t.RegClass:$dst1, t.RegClass:$dst2),
                         (ins t.MemOperand:$src), "mulx", mulx_args, []>, T8, XD,
                     EVEX, VVVV, Sched<mulx_rm_sched>;
-  }
   // Pseudo instructions to be used when the low result isn't used. The
   // instruction is defined to keep the high if both destinations are the same.
   def Hrr : PseudoI<(outs t.RegClass:$dst), (ins t.RegClass:$src), []>,
@@ -1466,7 +1392,6 @@ let Form = MRMSrcReg in {
   def ADCX64rr : BinOpRRF_RF<0xF6, "adcx", Xi64>, T8, PD;
   def ADOX32rr : BinOpRRF_RF<0xF6, "adox", Xi32>, T8, XS;
   def ADOX64rr : BinOpRRF_RF<0xF6, "adox", Xi64>, T8, XS;
-  let Predicates =[In64BitMode] in {
     def ADCX32rr_EVEX : BinOpRRF_RF<0x66, "adcx", Xi32>, EVEX, T_MAP4, PD;
     def ADCX64rr_EVEX : BinOpRRF_RF<0x66, "adcx", Xi64>, EVEX, T_MAP4, PD;
     def ADOX32rr_EVEX : BinOpRRF_RF<0x66, "adox", Xi32>, EVEX, T_MAP4, XS;
@@ -1475,14 +1400,12 @@ let Form = MRMSrcReg in {
     def ADCX64rr_ND : BinOpRRF_RF<0x66, "adcx", Xi64, null_frag, 1>, PD;
     def ADOX32rr_ND : BinOpRRF_RF<0x66, "adox", Xi32, null_frag, 1>, XS;
     def ADOX64rr_ND : BinOpRRF_RF<0x66, "adox", Xi64, null_frag, 1>, XS;
-  }
 }
 let Form = MRMSrcMem in {
   def ADCX32rm : BinOpRMF_RF<0xF6, "adcx", Xi32>, T8, PD;
   def ADCX64rm : BinOpRMF_RF<0xF6, "adcx", Xi64>, T8, PD;
   def ADOX32rm : BinOpRMF_RF<0xF6, "adox", Xi32>, T8, XS;
   def ADOX64rm : BinOpRMF_RF<0xF6, "adox", Xi64>, T8, XS;
-  let Predicates =[In64BitMode] in {
     def ADCX32rm_EVEX : BinOpRMF_RF<0x66, "adcx", Xi32>, EVEX, T_MAP4, PD;
     def ADCX64rm_EVEX : BinOpRMF_RF<0x66, "adcx", Xi64>, EVEX, T_MAP4, PD;
     def ADOX32rm_EVEX : BinOpRMF_RF<0x66, "adox", Xi32>, EVEX, T_MAP4, XS;
@@ -1491,7 +1414,6 @@ let Form = MRMSrcMem in {
     def ADCX64rm_ND : BinOpRMF_RF<0x66, "adcx", Xi64, null_frag, 1>, PD;
     def ADOX32rm_ND : BinOpRMF_RF<0x66, "adox", Xi32, null_frag, 1>, XS;
     def ADOX64rm_ND : BinOpRMF_RF<0x66, "adox", Xi64, null_frag, 1>, XS;
-  }
 }
 
 // ADOX patterns

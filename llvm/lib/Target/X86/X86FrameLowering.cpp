@@ -436,7 +436,7 @@ int64_t X86FrameLowering::mergeSPUpdates(MachineBasicBlock &MBB,
         PI->getOperand(0).getReg() == StackPtr) {
       assert(PI->getOperand(1).getReg() == StackPtr);
       Offset = PI->getOperand(2).getImm();
-    } else if ((Opc == X86::LEA32r || Opc == X86::LEA64_32r) &&
+    } else if ((Opc == X86::LEA64_32r) &&
                PI->getOperand(0).getReg() == StackPtr &&
                PI->getOperand(1).getReg() == StackPtr &&
                PI->getOperand(2).getImm() == 1 &&
@@ -1245,20 +1245,14 @@ bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
 static bool isOpcodeRep(unsigned Opcode) {
   switch (Opcode) {
   case X86::REPNE_PREFIX:
-  case X86::REP_MOVSB_32:
   case X86::REP_MOVSB_64:
-  case X86::REP_MOVSD_32:
   case X86::REP_MOVSD_64:
   case X86::REP_MOVSQ_64:
-  case X86::REP_MOVSW_32:
   case X86::REP_MOVSW_64:
   case X86::REP_PREFIX:
-  case X86::REP_STOSB_32:
   case X86::REP_STOSB_64:
-  case X86::REP_STOSD_32:
   case X86::REP_STOSD_64:
   case X86::REP_STOSQ_64:
-  case X86::REP_STOSW_32:
   case X86::REP_STOSW_64:
     return true;
   default:
@@ -1765,8 +1759,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     if (MBBI == MBB.end() || !MBBI->getFlag(MachineInstr::FrameSetup))
       return false;
     unsigned Opc = MBBI->getOpcode();
-    return Opc == X86::PUSH32r || Opc == X86::PUSH64r || Opc == X86::PUSHP64r ||
-           Opc == X86::PUSH2 || Opc == X86::PUSH2P;
+    return Opc == X86::PUSH64r || Opc == X86::PUSHP64r || Opc == X86::PUSH2 ||
+           Opc == X86::PUSH2P;
   };
 
   while (IsCSPush(MBBI)) {
@@ -2220,9 +2214,7 @@ X86FrameLowering::getWinEHFuncletFrameSize(const MachineFunction &MF) const {
 }
 
 static bool isTailCallOpcode(unsigned Opc) {
-  return Opc == X86::TCRETURNri || Opc == X86::TCRETURN_WIN64ri ||
-         Opc == X86::TCRETURN_HIPE32ri || Opc == X86::TCRETURNdi ||
-         Opc == X86::TCRETURNmi || Opc == X86::TCRETURNri64 ||
+  return Opc == X86::TCRETURN_WIN64ri || Opc == X86::TCRETURNri64 ||
          Opc == X86::TCRETURNri64_ImpCall || Opc == X86::TCRETURNdi64 ||
          Opc == X86::TCRETURNmi64 || Opc == X86::TCRETURN_WINmi64;
 }
@@ -2261,14 +2253,10 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
   Register ArgBaseReg;
   if (auto *MI = X86FI->getStackPtrSaveMI()) {
-    unsigned Opc = X86::LEA32r;
-    Register StackReg = X86::ESP;
     ArgBaseReg = MI->getOperand(0).getReg();
-    Opc = X86::LEA64r;
-    StackReg = X86::RSP;
-    // leal    -4(%basereg), %esp
-    // .cfi_def_cfa %esp, 4
-    BuildMI(MBB, MBBI, DL, TII.get(Opc), StackReg)
+    // leaq    -8(%basereg), %rsp
+    // .cfi_def_cfa %rsp, 8
+    BuildMI(MBB, MBBI, DL, TII.get(X86::LEA64r), X86::RSP)
         .addUse(ArgBaseReg)
         .addImm(1)
         .addUse(X86::NoRegister)
@@ -2276,7 +2264,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
         .addUse(X86::NoRegister)
         .setMIFlag(MachineInstr::FrameDestroy);
     if (NeedsDwarfCFI) {
-      unsigned DwarfStackPtr = TRI->getDwarfRegNum(StackReg, true);
+      unsigned DwarfStackPtr = TRI->getDwarfRegNum(X86::RSP, true);
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
                MachineInstr::FrameDestroy);
@@ -2360,7 +2348,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
     if (Opc != X86::DBG_VALUE && !PI->isTerminator()) {
       if (!PI->getFlag(MachineInstr::FrameDestroy) ||
-          (Opc != X86::POP32r && Opc != X86::POP64r && Opc != X86::BTR64ri8 &&
+          (Opc != X86::POP64r && Opc != X86::BTR64ri8 &&
            Opc != X86::ADD64ri32 && Opc != X86::POPP64r && Opc != X86::POP2 &&
            Opc != X86::POP2P && Opc != X86::LEA64r && Opc != X86::SEH_PushReg &&
            Opc != X86::SEH_Push2Regs && Opc != X86::SEH_StackAlloc &&
@@ -2503,8 +2491,8 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
       MachineBasicBlock::iterator PI = MBBI;
       unsigned Opc = PI->getOpcode();
       ++MBBI;
-      if (Opc == X86::POP32r || Opc == X86::POP64r || Opc == X86::POPP64r ||
-          Opc == X86::POP2 || Opc == X86::POP2P) {
+      if (Opc == X86::POP64r || Opc == X86::POPP64r || Opc == X86::POP2 ||
+          Opc == X86::POP2P) {
         Offset += SlotSize;
         // Compared to pop, pop2 introduces more stack offset (one more
         // register).

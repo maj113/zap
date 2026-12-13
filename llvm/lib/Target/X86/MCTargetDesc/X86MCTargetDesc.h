@@ -19,12 +19,10 @@
 #include <string>
 
 namespace llvm {
-class formatted_raw_ostream;
 class MCAsmBackend;
 class MCCodeEmitter;
 class MCContext;
 class MCInst;
-class MCInstPrinter;
 class MCInstrInfo;
 class MCObjectStreamer;
 class MCObjectTargetWriter;
@@ -34,7 +32,6 @@ class MCRegisterInfo;
 class MCStreamer;
 class MCSubtargetInfo;
 class MCTargetOptions;
-class MCTargetStreamer;
 class Target;
 class Triple;
 class StringRef;
@@ -107,15 +104,6 @@ MCAsmBackend *createX86_64AsmBackend(const Target &T,
                                      const MCSubtargetInfo &STI,
                                      const MCRegisterInfo &MRI,
                                      const MCTargetOptions &Options);
-
-/// Implements X86-only directives for assembly emission.
-MCTargetStreamer *createX86AsmTargetStreamer(MCStreamer &S,
-                                             formatted_raw_ostream &OS,
-                                             MCInstPrinter *InstPrinter);
-
-/// Implements X86-only directives for object files.
-MCTargetStreamer *createX86ObjectTargetStreamer(MCStreamer &S,
-                                                const MCSubtargetInfo &STI);
 
 /// Construct an X86 Windows COFF machine code streamer which will generate
 /// PE/COFF format object files.

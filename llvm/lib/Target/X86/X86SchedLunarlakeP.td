@@ -1198,15 +1198,9 @@ def LNLPWriteResGroupX40 : SchedWriteRes<[LNLPPort00_01_02_03_04_05]>;
 def : InstRW<[LNLPWriteResGroupX40], (instregex "^(LD|ST)_Frr$",
                                                "^MOV16s(m|r)$",
                                                "^MOV(32|64)sr$")>;
-def : InstRW<[LNLPWriteResGroupX40], (instrs DEC16r_alt,
-                                            SALC,
-                                            ST_FPrr,
+def : InstRW<[LNLPWriteResGroupX40], (instrs ST_FPrr,
                                             SYSCALL)>;
 
-def LNLPWriteResGroupX41 : SchedWriteRes<[LNLPPort00_02_04, LNLPPort20_21_22, LNLPPort10_11, LNLPPort25_26_27]> {
-  let Latency = 7;
-}
-def : InstRW<[LNLPWriteResGroupX41], (instrs DEC32r_alt)>;
 def LNLPWriteResGroupX42 : SchedWriteRes<[LNLPPort00, LNLPPort20_21_22]> {
   let Latency = 27;
   let NumMicroOps = 2;
@@ -1383,16 +1377,6 @@ def LNLPWriteResGroupX69 : SchedWriteRes<[LNLPVPort00_01, LNLPPort20_21_22]> {
   let Latency = 12;
   let NumMicroOps = 2;
 }
-
-def LNLPWriteResGroupX77 : SchedWriteRes<[LNLPPort00_02_04]> {
-  let NumMicroOps = 4;
-}
-def : InstRW<[LNLPWriteResGroupX77], (instrs INC16r_alt)>;
-
-def LNLPWriteResGroupX78 : SchedWriteRes<[LNLPPort20_21_22]> {
-  let Latency = 7;
-}
-def : InstRW<[LNLPWriteResGroupX78], (instrs INC32r_alt)>;
 
 def LNLPWriteResGroupX85 : SchedWriteRes<[LNLPPort00_02_04]>;
 def : InstRW<[LNLPWriteResGroupX85], (instrs JMP64r_REX)>;
@@ -1632,9 +1616,7 @@ def : InstRW<[LNLPWriteResGroupX179], (instregex "^POP(16|32|64)rmm$",
 def LNLPWriteResGroupX180 : SchedWriteRes<[LNLPPort20_21_22]> {
   let Latency = 5;
 }
-def : InstRW<[LNLPWriteResGroupX180], (instregex "^POPA(16|32)$",
-                                                "^PREFETCHIT(0|1)$")>;
-def : InstRW<[LNLPWriteResGroupX180], (instrs POPF32)>;
+def : InstRW<[LNLPWriteResGroupX180], (instregex "^PREFETCHIT(0|1)$")>;
 def LNLPWriteResGroupX181 : SchedWriteRes<[LNLPPort00_01_02_03_04_05, LNLPPort00_02_04, LNLPPort01_03_05, LNLPPort20_21_22]> {
   let ReleaseAtCycles = [6, 2, 1, 1];
   let Latency = 5;
@@ -1661,9 +1643,7 @@ def LNLPWriteResGroupX188 : SchedWriteRes<[LNLPPort20_21_22, LNLPPort10_11, LNLP
 }
 def : InstRW<[LNLPWriteResGroupX188], (instrs PUSH64rmm)>;
 def LNLPWriteResGroupX189 : SchedWriteRes<[LNLPPort20_21_22, LNLPPort10_11]>;
-def : InstRW<[LNLPWriteResGroupX189], (instregex "^PUSHA(16|32)$",
-                                                "^ST_F(32|64)m$")>;
-def : InstRW<[LNLPWriteResGroupX189], (instrs PUSHF32)>;
+def : InstRW<[LNLPWriteResGroupX189], (instregex "^ST_F(32|64)m$")>;
 def LNLPWriteResGroupX190 : SchedWriteRes<[LNLPPort00_02_04, LNLPPort01_03_05, LNLPPort10_11, LNLPPort25_26_27]> {
   let Latency = 4;
   let NumMicroOps = 4;

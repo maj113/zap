@@ -543,9 +543,7 @@ def GR8 : RegisterClass<"X86", [i8], 8,
                              R23B, R24B, R25B, R26B, R27B, R14B, R15B, R12B,
                              R13B, R20B, R21B, R28B, R29B, R30B, R31B)> {
   let AltOrders = [(sub GR8, AH, BH, CH, DH)];
-  let AltOrderSelect = [{
-    return MF.getSubtarget<X86Subtarget>().is64Bit();
-  }];
+  let AltOrderSelect = [{ return 1; }];
 }
 
 let isAllocatable = 0 in
@@ -627,9 +625,7 @@ def GR64_TCW64 : RegisterClass<"X86", [i64], 64, (add RAX, RCX, RDX,
 def GR8_NOREX : RegisterClass<"X86", [i8], 8,
                               (add AL, CL, DL, AH, CH, DH, BL, BH)> {
   let AltOrders = [(sub GR8_NOREX, AH, BH, CH, DH)];
-  let AltOrderSelect = [{
-    return MF.getSubtarget<X86Subtarget>().is64Bit();
-  }];
+  let AltOrderSelect = [{ return 1; }];
 }
 // GR16_NOREX - GR16 registers which do not require a REX prefix.
 def GR16_NOREX : RegisterClass<"X86", [i16], 16,
@@ -647,9 +643,7 @@ let GeneratePressureSet = 0 in {
 def GR8_NOREX2 : RegisterClass<"X86", [i8], 8,
                                (sub GR8,  (sequence "R%uB", 16, 31))> {
   let AltOrders = [(sub GR8_NOREX2, AH, BH, CH, DH)];
-  let AltOrderSelect = [{
-    return MF.getSubtarget<X86Subtarget>().is64Bit();
-  }];
+  let AltOrderSelect = [{ return 1; }];
 }
 // GR16_NOREX2 - GR16 registers which do not require a REX2 prefix.
 def GR16_NOREX2 : RegisterClass<"X86", [i16], 16,

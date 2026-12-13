@@ -611,7 +611,7 @@ def Zn4WriteLEA : SchedWriteVariant<[
     SchedVar<NoSchedPred,         [WriteLEA]>
 ]>;
 
-def : InstRW<[Zn4WriteLEA], (instrs LEA32r, LEA64r, LEA64_32r)>;
+def : InstRW<[Zn4WriteLEA], (instrs LEA64r, LEA64_32r)>;
 
 // values from uops.info
 def Zn4SlowLEA16r : SchedWriteRes<[Zn4ALU0123]> {

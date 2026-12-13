@@ -30,7 +30,7 @@ let SchedRW = [WriteCMOV.Folded, WriteCMOV.ReadAfterFold] in
 
 multiclass Cfcmov<X86TypeInfo t> {
 let isCommutable = 1, SchedRW = [WriteCMOV] in {
-let Predicates = [HasCF, In64BitMode] in {
+let Predicates = [HasCF] in {
   def rr : ITy<0x40, MRMDestRegCC, t, (outs t.RegClass:$dst),
                (ins t.RegClass:$src1, ccode:$cond),
                "cfcmov${cond}", unaryop_ndd_args,
@@ -41,23 +41,23 @@ let Predicates = [HasCF, In64BitMode] in {
                    "cfcmov${cond}", unaryop_ndd_args,
                    []>, UseEFLAGS, EVEX, T_MAP4;
 }
-let Predicates = [HasCF, HasNDD, In64BitMode] in
+let Predicates = [HasCF, HasNDD] in
   def rr_ND : ITy<0x40, MRMSrcRegCC, t, (outs t.RegClass:$dst),
                   (ins t.RegClass:$src1, t.RegClass:$src2, ccode:$cond),
                   "cfcmov${cond}", binop_ndd_args, []>, UseEFLAGS, NDD<1>, NF;
 }
 let SchedRW = [WriteCMOV.Folded, WriteCMOV.ReadAfterFold] in {
-  let Predicates = [HasCF, In64BitMode], mayLoad = 1 in
+  let Predicates = [HasCF], mayLoad = 1 in
     def rm : ITy<0x40, MRMSrcMemCC, t, (outs t.RegClass:$dst),
                  (ins t.MemOperand:$src1, ccode:$cond),
                  "cfcmov${cond}", unaryop_ndd_args, []>, UseEFLAGS, EVEX, T_MAP4;
-  let Predicates = [HasCF, HasNDD, In64BitMode], mayLoad = 1 in
+  let Predicates = [HasCF, HasNDD], mayLoad = 1 in
     def rm_ND : ITy<0x40, MRMSrcMemCC, t, (outs t.RegClass:$dst),
                     (ins t.RegClass:$src1, t.MemOperand:$src2, ccode:$cond),
                     "cfcmov${cond}", binop_ndd_args, []>, UseEFLAGS, NDD<1>, NF;
 }
 let SchedRW = [WriteCMOV, ReadDefault, ReadDefault, ReadDefault, ReadDefault, ReadDefault],
-    Predicates = [HasCF, In64BitMode], mayStore = 1 in
+    Predicates = [HasCF], mayStore = 1 in
   def mr : ITy<0x40, MRMDestMemCC, t, (outs),
                 (ins t.MemOperand:$dst, t.RegClass:$src1, ccode:$cond),
                 "cfcmov${cond}", unaryop_ndd_args, []>, UseEFLAGS, NF;
@@ -70,7 +70,7 @@ let isCodeGenOnly = 1, ForceDisassemble = 1 in {
     defm CMOV64 : Cmov<Xi64, binop_args>, TB;
   }
 
-  let Predicates = [HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD] in {
     defm CMOV16 : Cmov<Xi16, binop_ndd_args, 1, "_ND">, PD;
     defm CMOV32 : Cmov<Xi32, binop_ndd_args, 1, "_ND">;
     defm CMOV64 : Cmov<Xi64, binop_ndd_args, 1, "_ND">;
@@ -151,13 +151,13 @@ let Uses = [EFLAGS], isCodeGenOnly = 1, ForceDisassemble = 1 in
 
 // SetZUCC and promoted SetCC instructions.
 let Uses = [EFLAGS], isCodeGenOnly = 1, ForceDisassemble = 1,
-  hasSideEffects = 0, Predicates = [In64BitMode, PreferNoLegacySetCC] in
+  hasSideEffects = 0, Predicates = [PreferNoLegacySetCC] in
   def SETZUCCr : I<0x40, MRMXrCC, (outs GR8:$dst), (ins ccode:$cond),
                 "setzu${cond}\t$dst",
                 [(set GR8:$dst, (X86setcc timm:$cond, EFLAGS))]>,
                 XD, ZU, NoCD8, Sched<[WriteSETCC]>;
 let Uses = [EFLAGS], isCodeGenOnly = 1, ForceDisassemble = 1,
-  hasSideEffects = 0, Predicates = [In64BitMode] in {
+  hasSideEffects = 0 in {
   def SETCCr_EVEX : I<0x40, MRMXrCC, (outs GR8:$dst), (ins ccode:$cond),
                 "set${cond}\t$dst", []>,
                 XD, PL, Sched<[WriteSETCC]>;
@@ -169,11 +169,4 @@ let Uses = [EFLAGS], isCodeGenOnly = 1, ForceDisassemble = 1,
                   "set${cond}\t$dst", []>,
                   XD, PL, Sched<[WriteSETCCStore]>;
   }
-}
-
-// SALC is an undocumented instruction. Information for this instruction can be found
-// here http://www.rcollins.org/secrets/opcodes/SALC.html
-// Set AL if carry. 
-let Uses = [EFLAGS], Defs = [AL], SchedRW = [WriteALU] in {
-  def SALC : I<0xD6, RawFrm, (outs), (ins), "salc", []>, Requires<[Not64BitMode]>;
 }

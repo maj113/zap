@@ -695,18 +695,6 @@ def HWWriteXLAT : SchedWriteRes<[]> {
 }
 def : InstRW<[HWWriteXLAT], (instrs XLAT)>;
 
-// PUSHA.
-def HWWritePushA : SchedWriteRes<[]> {
-  let NumMicroOps = 19;
-}
-def : InstRW<[HWWritePushA], (instregex "PUSHA(16|32)")>;
-
-// POPA.
-def HWWritePopA : SchedWriteRes<[]> {
-  let NumMicroOps = 18;
-}
-def : InstRW<[HWWritePopA], (instregex "POPA(16|32)")>;
-
 //-- Arithmetic instructions --//
 
 // BTR BTS BTC.
@@ -725,19 +713,6 @@ def HWWriteRETI : SchedWriteRes<[HWPort23, HWPort6, HWPort015]> {
   let ReleaseAtCycles = [1, 2, 1];
 }
 def : InstRW<[HWWriteRETI], (instregex "RETI(16|32|64)", "LRETI(16|32|64)")>;
-
-// BOUND.
-// r,m.
-def HWWriteBOUND : SchedWriteRes<[]> {
-  let NumMicroOps = 15;
-}
-def : InstRW<[HWWriteBOUND], (instregex "BOUNDS(16|32)rm")>;
-
-// INTO.
-def HWWriteINTO : SchedWriteRes<[]> {
-  let NumMicroOps = 4;
-}
-def : InstRW<[HWWriteINTO], (instrs INTO)>;
 
 //-- String instructions --//
 
@@ -1044,7 +1019,7 @@ def HWWriteResGroup18 : SchedWriteRes<[HWPort23,HWPort0156]> {
   let NumMicroOps = 2;
   let ReleaseAtCycles = [1,1];
 }
-def: InstRW<[HWWriteResGroup18], (instrs POP16r, POP32r, POP64r)>;
+def: InstRW<[HWWriteResGroup18], (instrs POP16r, POP64r)>;
 def: InstRW<[HWWriteResGroup18], (instregex "POP(16|32|64)rmr")>;
 
 def HWWriteResGroup21 : SchedWriteRes<[HWPort4,HWPort6,HWPort237]> {
@@ -1073,7 +1048,7 @@ def HWWriteResGroup24 : SchedWriteRes<[HWPort4,HWPort237,HWPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,1,1];
 }
-def: InstRW<[HWWriteResGroup24], (instrs PUSH16r, PUSH32r, PUSH64r, PUSH64i8,
+def: InstRW<[HWWriteResGroup24], (instrs PUSH16r, PUSH64r, PUSH64i8,
                                          STOSB, STOSL, STOSQ, STOSW)>;
 def: InstRW<[HWWriteResGroup24], (instregex "PUSH(16|32|64)rmr")>;
 
@@ -1129,7 +1104,7 @@ def HWWriteResGroup35 : SchedWriteRes<[HWPort06,HWPort0156]> {
   let NumMicroOps = 2;
   let ReleaseAtCycles = [1,1];
 }
-def: InstRW<[HWWriteResGroup35], (instrs CWD, JCXZ, JECXZ, JRCXZ)>;
+def: InstRW<[HWWriteResGroup35], (instrs CWD, JECXZ, JRCXZ)>;
 
 def HWWriteResGroup36_2 : SchedWriteRes<[HWPort5,HWPort23]> {
   let Latency = 7;
@@ -1145,7 +1120,7 @@ def HWWriteResGroup37 : SchedWriteRes<[HWPort23,HWPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,2];
 }
-def: InstRW<[HWWriteResGroup37], (instrs LEAVE, LEAVE64,
+def: InstRW<[HWWriteResGroup37], (instrs LEAVE64,
                                          SCASB, SCASL, SCASQ, SCASW)>;
 
 def HWWriteResGroup39 : SchedWriteRes<[HWPort0,HWPort01,HWPort23]> {
@@ -1160,7 +1135,7 @@ def HWWriteResGroup41 : SchedWriteRes<[HWPort6,HWPort23,HWPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,1,1];
 }
-def: InstRW<[HWWriteResGroup41], (instrs LRET64, RET32, RET64)>;
+def: InstRW<[HWWriteResGroup41], (instrs LRET64, RET64)>;
 
 def HWWriteResGroup44 : SchedWriteRes<[HWPort4,HWPort6,HWPort237,HWPort0156]> {
   let Latency = 3;

@@ -19,7 +19,7 @@ let hasSideEffects = 0 in {
               "{cwtl|cwde}", []>, OpSize32, Sched<[WriteALU]>;
   let Defs = [RAX], Uses = [EAX] in // RAX = signext(EAX)
   def CDQE : RI<0x98, RawFrm, (outs), (ins),
-               "{cltq|cdqe}", []>, Sched<[WriteALU]>, Requires<[In64BitMode]>;
+               "{cltq|cdqe}", []>, Sched<[WriteALU]>;
 
   // FIXME: CWD/CDQ/CQO shouldn't Def the A register, but the fast register
   // allocator crashes if you remove it.
@@ -31,7 +31,7 @@ let hasSideEffects = 0 in {
               "{cltd|cdq}", []>, OpSize32, Sched<[WriteALU]>;
   let Defs = [RAX,RDX], Uses = [RAX] in // RDX:RAX = signext(RAX)
   def CQO  : RI<0x99, RawFrm, (outs), (ins),
-                "{cqto|cqo}", []>, Sched<[WriteALU]>, Requires<[In64BitMode]>;
+                "{cqto|cqo}", []>, Sched<[WriteALU]>;
 }
 
 // Sign/Zero extenders
@@ -155,11 +155,11 @@ def MOVSX64rm16: RI<0xBF, MRMSrcMem, (outs GR64:$dst), (ins i16mem:$src),
 def MOVSX64rr32: RI<0x63, MRMSrcReg, (outs GR64:$dst), (ins GR32:$src),
                     "movs{lq|xd}\t{$src, $dst|$dst, $src}",
                     [(set GR64:$dst, (sext GR32:$src))]>,
-                    Sched<[WriteALU]>, Requires<[In64BitMode]>;
+                    Sched<[WriteALU]>;
 def MOVSX64rm32: RI<0x63, MRMSrcMem, (outs GR64:$dst), (ins i32mem:$src),
                     "movs{lq|xd}\t{$src, $dst|$dst, $src}",
                     [(set GR64:$dst, (sextloadi64i32 addr:$src))]>,
-                    Sched<[WriteLoad]>, Requires<[In64BitMode]>;
+                    Sched<[WriteLoad]>;
 
 // These instructions exist as a consequence of operand size prefix having
 // control of the destination size, but not the input size. Only support them
@@ -167,17 +167,17 @@ def MOVSX64rm32: RI<0x63, MRMSrcMem, (outs GR64:$dst), (ins i32mem:$src),
 let isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0 in {
 def MOVSX16rr32: I<0x63, MRMSrcReg, (outs GR16:$dst), (ins GR32:$src),
                    "movs{lq|xd}\t{$src, $dst|$dst, $src}", []>,
-                   Sched<[WriteALU]>, OpSize16, Requires<[In64BitMode]>;
+                   Sched<[WriteALU]>, OpSize16;
 def MOVSX32rr32: I<0x63, MRMSrcReg, (outs GR32:$dst), (ins GR32:$src),
                    "movs{lq|xd}\t{$src, $dst|$dst, $src}", []>,
-                   Sched<[WriteALU]>, OpSize32, Requires<[In64BitMode]>;
+                   Sched<[WriteALU]>, OpSize32;
 let mayLoad = 1 in {
 def MOVSX16rm32: I<0x63, MRMSrcMem, (outs GR16:$dst), (ins i32mem:$src),
                    "movs{lq|xd}\t{$src, $dst|$dst, $src}", []>,
-                   Sched<[WriteLoad]>, OpSize16, Requires<[In64BitMode]>;
+                   Sched<[WriteLoad]>, OpSize16;
 def MOVSX32rm32: I<0x63, MRMSrcMem, (outs GR32:$dst), (ins i32mem:$src),
                    "movs{lq|xd}\t{$src, $dst|$dst, $src}", []>,
-                   Sched<[WriteLoad]>, OpSize32, Requires<[In64BitMode]>;
+                   Sched<[WriteLoad]>, OpSize32;
 } // mayLoad = 1
 } // isCodeGenOnly = 1, ForceDisassemble = 1, hasSideEffects = 0
 

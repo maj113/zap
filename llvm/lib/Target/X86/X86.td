@@ -16,17 +16,6 @@
 include "llvm/Target/Target.td"
 
 //===----------------------------------------------------------------------===//
-// X86 Subtarget state
-//
-// disregarding specific ABI / programming model
-def Is64Bit : SubtargetFeature<"64bit-mode", "Is64Bit", "true",
-                               "64-bit mode (x86_64)">;
-def Is32Bit : SubtargetFeature<"32bit-mode", "Is32Bit", "true",
-                               "32-bit mode (80386)">;
-def Is16Bit : SubtargetFeature<"16bit-mode", "Is16Bit", "true",
-                               "16-bit mode (i8086)">;
-
-//===----------------------------------------------------------------------===//
 // X86 Subtarget ISA features
 //===----------------------------------------------------------------------===//
 
@@ -928,7 +917,7 @@ include "X86Schedule.td"
 include "X86InstrInfo.td"
 include "X86SchedPredicates.td"
 
-defm : RemapAllTargetPseudoPointerOperands<x86_ptr_rc>;
+defm : RemapAllTargetPseudoPointerOperands<GR64>;
 
 def X86InstrInfo : InstrInfo;
 

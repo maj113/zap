@@ -42,7 +42,6 @@ unsigned X86WinCOFFObjectWriter::getRelocType(MCContext &Ctx,
                                               const MCFixup &Fixup,
                                               bool IsCrossSection,
                                               const MCAsmBackend &MAB) const {
-  const bool Is64Bit = getMachine() == COFF::IMAGE_FILE_MACHINE_AMD64;
   unsigned FixupKind = Fixup.getKind();
   bool PCRel = Fixup.isPCRel();
   if (IsCrossSection) {
@@ -52,7 +51,7 @@ unsigned X86WinCOFFObjectWriter::getRelocType(MCContext &Ctx,
     // needs attention.
     if (!PCRel &&
         (FixupKind == FK_Data_4 || FixupKind == llvm::X86::reloc_signed_4byte ||
-         (FixupKind == FK_Data_8 && Is64Bit))) {
+         FixupKind == FK_Data_8)) {
       FixupKind = FK_Data_4;
       PCRel = true;
     } else {
@@ -62,64 +61,37 @@ unsigned X86WinCOFFObjectWriter::getRelocType(MCContext &Ctx,
   }
 
   auto Spec = Target.getSpecifier();
-  if (Is64Bit) {
-    switch (FixupKind) {
-    case X86::reloc_riprel_4byte:
-    case X86::reloc_riprel_4byte_movq_load:
-    case X86::reloc_riprel_4byte_movq_load_rex2:
-    case X86::reloc_riprel_4byte_relax:
-    case X86::reloc_riprel_4byte_relax_rex:
-    case X86::reloc_riprel_4byte_relax_rex2:
-    case X86::reloc_riprel_4byte_relax_evex:
-    case X86::reloc_branch_4byte_pcrel:
+  switch (FixupKind) {
+  case X86::reloc_riprel_4byte:
+  case X86::reloc_riprel_4byte_movq_load:
+  case X86::reloc_riprel_4byte_movq_load_rex2:
+  case X86::reloc_riprel_4byte_relax:
+  case X86::reloc_riprel_4byte_relax_rex:
+  case X86::reloc_riprel_4byte_relax_rex2:
+  case X86::reloc_riprel_4byte_relax_evex:
+  case X86::reloc_branch_4byte_pcrel:
+    return COFF::IMAGE_REL_AMD64_REL32;
+  case FK_Data_4:
+    if (PCRel)
       return COFF::IMAGE_REL_AMD64_REL32;
-    case FK_Data_4:
-      if (PCRel)
-        return COFF::IMAGE_REL_AMD64_REL32;
-      [[fallthrough]];
-    case X86::reloc_signed_4byte:
-    case X86::reloc_signed_4byte_relax:
-      if (Spec == MCSymbolRefExpr::VK_COFF_IMGREL32)
-        return COFF::IMAGE_REL_AMD64_ADDR32NB;
-      if (Spec == X86::S_COFF_SECREL)
-        return COFF::IMAGE_REL_AMD64_SECREL;
-      return COFF::IMAGE_REL_AMD64_ADDR32;
-    case FK_Data_8:
-      return COFF::IMAGE_REL_AMD64_ADDR64;
-    case FK_SecRel_2:
-      return COFF::IMAGE_REL_AMD64_SECTION;
-    case FK_SecRel_4:
+    [[fallthrough]];
+  case X86::reloc_signed_4byte:
+  case X86::reloc_signed_4byte_relax:
+    if (Spec == MCSymbolRefExpr::VK_COFF_IMGREL32)
+      return COFF::IMAGE_REL_AMD64_ADDR32NB;
+    if (Spec == X86::S_COFF_SECREL)
       return COFF::IMAGE_REL_AMD64_SECREL;
-    default:
-      Ctx.reportError(Fixup.getLoc(), "unsupported relocation type");
-      return COFF::IMAGE_REL_AMD64_ADDR32;
-    }
-  } else if (getMachine() == COFF::IMAGE_FILE_MACHINE_I386) {
-    switch (FixupKind) {
-    case X86::reloc_riprel_4byte:
-    case X86::reloc_riprel_4byte_movq_load:
-      return COFF::IMAGE_REL_I386_REL32;
-    case FK_Data_4:
-      if (PCRel)
-        return COFF::IMAGE_REL_I386_REL32;
-      [[fallthrough]];
-    case X86::reloc_signed_4byte:
-    case X86::reloc_signed_4byte_relax:
-      if (Spec == MCSymbolRefExpr::VK_COFF_IMGREL32)
-        return COFF::IMAGE_REL_I386_DIR32NB;
-      if (Spec == X86::S_COFF_SECREL)
-        return COFF::IMAGE_REL_I386_SECREL;
-      return COFF::IMAGE_REL_I386_DIR32;
-    case FK_SecRel_2:
-      return COFF::IMAGE_REL_I386_SECTION;
-    case FK_SecRel_4:
-      return COFF::IMAGE_REL_I386_SECREL;
-    default:
-      Ctx.reportError(Fixup.getLoc(), "unsupported relocation type");
-      return COFF::IMAGE_REL_I386_DIR32;
-    }
-  } else
-    llvm_unreachable("Unsupported COFF machine type.");
+    return COFF::IMAGE_REL_AMD64_ADDR32;
+  case FK_Data_8:
+    return COFF::IMAGE_REL_AMD64_ADDR64;
+  case FK_SecRel_2:
+    return COFF::IMAGE_REL_AMD64_SECTION;
+  case FK_SecRel_4:
+    return COFF::IMAGE_REL_AMD64_SECREL;
+  default:
+    Ctx.reportError(Fixup.getLoc(), "unsupported relocation type");
+    return COFF::IMAGE_REL_AMD64_ADDR32;
+  }
 }
 
 std::unique_ptr<MCObjectTargetWriter> llvm::createX86WinCOFFObjectWriter() {

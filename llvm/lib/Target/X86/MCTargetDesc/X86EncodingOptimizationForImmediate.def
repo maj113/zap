@@ -25,7 +25,6 @@ ENTRY(CCMP32ri, CCMP32ri8)
 ENTRY(CCMP64mi32, CCMP64mi8)
 ENTRY(CCMP64ri32, CCMP64ri8)
 ENTRY(PUSH16i, PUSH16i8)
-ENTRY(PUSH32i, PUSH32i8)
 ENTRY(PUSH64i32, PUSH64i8)
 #define ENTRYS(LONG, SHORT)                                                    \
   ENTRY(LONG, SHORT)                                                           \

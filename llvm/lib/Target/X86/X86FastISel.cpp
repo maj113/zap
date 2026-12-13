@@ -3582,7 +3582,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   }
 
   // Materialize callee address in a register. FIXME: GV address can be
-  // handled with a CALLpcrel32 instead.
+  // handled with a CALL64pcrel32 instead.
   X86AddressMode CalleeAM;
   if (!X86SelectCallAddress(Callee, CalleeAM))
     return false;
@@ -3932,10 +3932,9 @@ Register X86FastISel::X86MaterializeGV(const GlobalValue *GV, MVT VT) {
               ResultReg)
         .addGlobalAddress(GV);
     } else {
-      unsigned Opc =
-          TLI.getPointerTy(DL) == MVT::i32 ? X86::LEA32r : X86::LEA64r;
       addFullAddress(BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                             TII.get(Opc), ResultReg), AM);
+                             TII.get(X86::LEA64r), ResultReg),
+                     AM);
     }
     return ResultReg;
   }
@@ -4000,11 +3999,11 @@ Register X86FastISel::fastMaterializeAlloca(const AllocaInst *C) {
   X86AddressMode AM;
   if (!X86SelectAddress(C, AM))
     return Register();
-  unsigned Opc = TLI.getPointerTy(DL) == MVT::i32 ? X86::LEA32r : X86::LEA64r;
   const TargetRegisterClass *RC = TLI.getRegClassFor(TLI.getPointerTy(DL));
   Register ResultReg = createResultReg(RC);
   addFullAddress(BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                         TII.get(Opc), ResultReg), AM);
+                         TII.get(X86::LEA64r), ResultReg),
+                 AM);
   return ResultReg;
 }
 

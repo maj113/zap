@@ -571,7 +571,7 @@ def PdWriteLEA : SchedWriteVariant<[
     SchedVar<NoSchedPred,        [WriteLEA]>
 ]>;
 
-def : InstRW<[PdWriteLEA], (instrs LEA32r, LEA64r, LEA64_32r)>;
+def : InstRW<[PdWriteLEA], (instrs LEA64r, LEA64_32r)>;
 
 def PdWriteLEA16r : SchedWriteRes<[PdEX01]> {
   let ReleaseAtCycles = [3];
