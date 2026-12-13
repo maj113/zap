@@ -15,6 +15,7 @@
 #include "llvm/TextAPI/InterfaceFile.h"
 #include "llvm/TextAPI/Record.h"
 #include "llvm/TextAPI/Symbol.h"
+#include <optional>
 #include <utility>
 
 using namespace llvm;
