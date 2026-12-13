@@ -171,7 +171,4 @@ MCRegister getX86SubSuperRegister(MCRegister Reg, unsigned Size,
 #define GET_SUBTARGETINFO_ENUM
 #include "X86GenSubtargetInfo.inc"
 
-#define GET_X86_MNEMONIC_TABLES_H
-#include "X86GenMnemonicTables.inc"
-
 #endif
