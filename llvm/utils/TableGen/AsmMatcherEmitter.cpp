@@ -3371,8 +3371,160 @@ static void emitAsmTiedOperandConstraints(CodeGenTarget &Target,
   OS << "}\n\n";
 }
 
+namespace {
+/// One MatchEntry initializer, split around the Variants field.
+struct MatchTableRow {
+  std::string Prefix; // "  { Mnemonic, Opcode, ConvertFn, Features, "
+  std::string Suffix; // "{ Classes }, },\n"
+  unsigned Variants;  // Bit VC: the row is in asm variant VC's table.
+};
+
+/// The match tables: one per asm variant, or, when the variants share most
+/// rows, a single table whose rows name the variants they belong to.
+struct MatchTableRows {
+  std::vector<std::vector<MatchTableRow>> Tables;
+  bool Merged = false;
+};
+} // end anonymous namespace
+
+/// Merges Rows (one variant's rows of one mnemonic, in matching order) into
+/// Merged, so that both keep their order and the rows of a longest common
+/// subsequence appear once.
+static void mergeMatchRows(std::vector<MatchTableRow> &Merged,
+                           ArrayRef<MatchTableRow> Rows, unsigned Bit) {
+  size_t N = Merged.size(), M = Rows.size();
+  auto Same = [&](size_t I, size_t J) {
+    return Merged[I].Prefix == Rows[J].Prefix &&
+           Merged[I].Suffix == Rows[J].Suffix;
+  };
+  // LCS[I][J]: the longest common subsequence of Merged[I..] and Rows[J..].
+  std::vector<std::vector<unsigned>> LCS(N + 1,
+                                         std::vector<unsigned>(M + 1, 0));
+  for (size_t I = N; I-- > 0;)
+    for (size_t J = M; J-- > 0;)
+      LCS[I][J] = Same(I, J) ? LCS[I + 1][J + 1] + 1
+                             : std::max(LCS[I + 1][J], LCS[I][J + 1]);
+  std::vector<MatchTableRow> Out;
+  size_t I = 0, J = 0;
+  while (I != N || J != M) {
+    if (I != N && J != M && Same(I, J)) {
+      Out.push_back(Merged[I++]);
+      Out.back().Variants |= Bit;
+      ++J;
+    } else if (J == M || (I != N && LCS[I + 1][J] >= LCS[I][J + 1])) {
+      Out.push_back(Merged[I++]);
+    } else {
+      Out.push_back(Rows[J++]);
+      Out.back().Variants = Bit;
+    }
+  }
+  Merged = std::move(Out);
+}
+
+static MatchTableRows
+buildMatchTableRows(CodeGenTarget &Target, const AsmMatcherInfo &Info,
+                    const StringToOffsetTable &StringTable,
+                    unsigned VariantCount, bool ReportMultipleNearMisses) {
+  MatchTableRows Res;
+  // Each variant's rows, grouped by lowercased mnemonic. The tables are sorted
+  // by that mnemonic, so the groups come out in table order.
+  std::vector<std::map<std::string, std::vector<MatchTableRow>>> Groups(
+      VariantCount);
+  for (unsigned VC = 0; VC != VariantCount; ++VC) {
+    int AsmVariantNo = Target.getAsmParserVariant(VC)->getValueAsInt("Variant");
+    std::vector<MatchTableRow> &Table = Res.Tables.emplace_back();
+    for (const auto &MI : Info.Matchables) {
+      if (MI->AsmVariantID != AsmVariantNo)
+        continue;
+
+      MatchTableRow Row;
+      Row.Variants = 1u << VC;
+      raw_string_ostream Prefix(Row.Prefix);
+      // Store a pascal-style length byte in the mnemonic.
+      std::string LenMnemonic =
+          char(MI->Mnemonic.size()) + MI->Mnemonic.lower();
+      Prefix << "  { " << *StringTable.GetStringOffset(LenMnemonic) << " /* "
+             << MI->Mnemonic << " */, " << Target.getInstNamespace()
+             << "::" << MI->getResultInst()->getName() << ", "
+             << MI->ConversionFnKind << ", ";
+
+      // Write the required features mask.
+      Prefix << "AMFBS";
+      if (MI->RequiredFeatures.empty())
+        Prefix << "_None";
+      else
+        for (const auto &F : MI->RequiredFeatures)
+          Prefix << '_' << F->TheDef->getName();
+      Prefix << ", ";
+
+      raw_string_ostream Suffix(Row.Suffix);
+      Suffix << "{ ";
+      ListSeparator LS;
+      for (const MatchableInfo::AsmOperand &Op : MI->AsmOperands)
+        Suffix << LS << Op.Class->Name;
+      Suffix << " }, },\n";
+
+      Groups[VC][MI->Mnemonic.lower()].push_back(Row);
+      Table.push_back(std::move(Row));
+    }
+  }
+
+  // The near-miss reporting looks at every row of the mnemonic, so it keeps
+  // one table per variant.
+  if (VariantCount < 2 || ReportMultipleNearMisses)
+    return Res;
+
+  std::map<std::string, std::vector<MatchTableRow>> Merged = Groups[0];
+  for (unsigned VC = 1; VC != VariantCount; ++VC)
+    for (const auto &[Mnemonic, Rows] : Groups[VC])
+      mergeMatchRows(Merged[Mnemonic], Rows, 1u << VC);
+
+  size_t Separate = 0, Shared = 0;
+  for (const std::vector<MatchTableRow> &Table : Res.Tables)
+    Separate += Table.size();
+  for (const auto &[Mnemonic, Rows] : Merged)
+    Shared += Rows.size();
+  // The Variants field costs a byte per row; share only when that wins
+  // clearly.
+  if (Shared * 4 > Separate * 3)
+    return Res;
+
+  Res.Tables.clear();
+  std::vector<MatchTableRow> &Table = Res.Tables.emplace_back();
+  for (auto &[Mnemonic, Rows] : Merged)
+    llvm::append_range(Table, Rows);
+  Res.Merged = true;
+  return Res;
+}
+
+/// Emits code that points Start and End at the match table of asm variant
+/// VariantID and, for a merged table, sets VariantMask to the variant's bit.
+static void emitMatchTableSelect(raw_ostream &OS, CodeGenTarget &Target,
+                                 unsigned VariantCount, bool Merged) {
+  OS << "  // Find the appropriate table for this asm variant.\n";
+  if (Merged)
+    OS << "  const MatchEntry *Start = std::begin(MatchTable0), "
+          "*End = std::end(MatchTable0);\n"
+       << "  unsigned VariantMask;\n";
+  else
+    OS << "  const MatchEntry *Start, *End;\n";
+  OS << "  switch (VariantID) {\n";
+  OS << "  default: llvm_unreachable(\"invalid variant!\");\n";
+  for (unsigned VC = 0; VC != VariantCount; ++VC) {
+    const Record *AsmVariant = Target.getAsmParserVariant(VC);
+    int AsmVariantNo = AsmVariant->getValueAsInt("Variant");
+    OS << "  case " << AsmVariantNo << ": ";
+    if (Merged)
+      OS << "VariantMask = " << (1u << VC) << "; break;\n";
+    else
+      OS << "Start = std::begin(MatchTable" << VC
+         << "); End = std::end(MatchTable" << VC << "); break;\n";
+  }
+  OS << "  }\n";
+}
+
 static void emitMnemonicSpellChecker(raw_ostream &OS, CodeGenTarget &Target,
-                                     unsigned VariantCount) {
+                                     unsigned VariantCount, bool Merged) {
   OS << "static std::string " << Target.getName()
      << "MnemonicSpellCheck(StringRef S, const FeatureBitset &FBS,"
      << " unsigned VariantID) {\n";
@@ -3383,18 +3535,13 @@ static void emitMnemonicSpellChecker(raw_ostream &OS, CodeGenTarget &Target,
     OS << "  std::vector<StringRef> Candidates;\n";
     OS << "  StringRef Prev = \"\";\n\n";
 
-    OS << "  // Find the appropriate table for this asm variant.\n";
-    OS << "  const MatchEntry *Start, *End;\n";
-    OS << "  switch (VariantID) {\n";
-    OS << "  default: llvm_unreachable(\"invalid variant!\");\n";
-    for (unsigned VC = 0; VC != VariantCount; ++VC) {
-      const Record *AsmVariant = Target.getAsmParserVariant(VC);
-      int AsmVariantNo = AsmVariant->getValueAsInt("Variant");
-      OS << "  case " << AsmVariantNo << ": Start = std::begin(MatchTable" << VC
-         << "); End = std::end(MatchTable" << VC << "); break;\n";
-    }
-    OS << "  }\n\n";
+    emitMatchTableSelect(OS, Target, VariantCount, Merged);
+    OS << "\n";
     OS << "  for (auto I = Start; I < End; I++) {\n";
+    if (Merged) {
+      OS << "    if (!(I->Variants & VariantMask))\n";
+      OS << "      continue;\n";
+    }
     OS << "    // Ignore unsupported instructions.\n";
     OS << "    const FeatureBitset &RequiredFeatures = "
           "FeatureBitsets[I->RequiredFeaturesIdx];\n";
@@ -3427,7 +3574,7 @@ static void emitMnemonicSpellChecker(raw_ostream &OS, CodeGenTarget &Target,
 
 static void emitMnemonicChecker(raw_ostream &OS, CodeGenTarget &Target,
                                 unsigned VariantCount, bool HasMnemonicFirst,
-                                bool HasMnemonicAliases) {
+                                bool HasMnemonicAliases, bool Merged) {
   OS << "static bool " << Target.getName()
      << "CheckMnemonic(StringRef Mnemonic,\n";
   OS << "                                "
@@ -3443,17 +3590,8 @@ static void emitMnemonicChecker(raw_ostream &OS, CodeGenTarget &Target,
       OS << "  applyMnemonicAliases(Mnemonic, AvailableFeatures, VariantID);";
       OS << "\n\n";
     }
-    OS << "  // Find the appropriate table for this asm variant.\n";
-    OS << "  const MatchEntry *Start, *End;\n";
-    OS << "  switch (VariantID) {\n";
-    OS << "  default: llvm_unreachable(\"invalid variant!\");\n";
-    for (unsigned VC = 0; VC != VariantCount; ++VC) {
-      const Record *AsmVariant = Target.getAsmParserVariant(VC);
-      int AsmVariantNo = AsmVariant->getValueAsInt("Variant");
-      OS << "  case " << AsmVariantNo << ": Start = std::begin(MatchTable" << VC
-         << "); End = std::end(MatchTable" << VC << "); break;\n";
-    }
-    OS << "  }\n\n";
+    emitMatchTableSelect(OS, Target, VariantCount, Merged);
+    OS << "\n";
 
     OS << "  // Search the table.\n";
     if (HasMnemonicFirst) {
@@ -3473,6 +3611,10 @@ static void emitMnemonicChecker(raw_ostream &OS, CodeGenTarget &Target,
     OS << "  for (const MatchEntry *it = MnemonicRange.first, "
        << "*ie = MnemonicRange.second;\n";
     OS << "       it != ie; ++it) {\n";
+    if (Merged) {
+      OS << "    if (!(it->Variants & VariantMask))\n";
+      OS << "      continue;\n";
+    }
     OS << "    const FeatureBitset &RequiredFeatures =\n";
     OS << "      FeatureBitsets[it->RequiredFeaturesIdx];\n";
     OS << "    if ((AvailableFeatures & RequiredFeatures) == ";
@@ -3829,13 +3971,23 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   // order the match kinds appropriately (putting mnemonics last), then we
   // should only end up using a few bits for each class, especially the ones
   // following the mnemonic.
+  unsigned VariantCount = Target.getAsmParserVariantCount();
+  MatchTableRows Rows = buildMatchTableRows(Target, Info, StringTable,
+                                            VariantCount,
+                                            ReportMultipleNearMisses);
+
   OS << "namespace {\n";
   OS << "  struct MatchEntry {\n";
   OS << "    " << getMinimalTypeForRange(MaxMnemonicIndex) << " Mnemonic;\n";
-  OS << "    uint32_t Opcode;\n";
+  OS << "    "
+     << getMinimalTypeForRange(Target.getInstructions().size() - 1)
+     << " Opcode;\n";
   OS << "    " << getMinimalTypeForRange(NumConverters) << " ConvertFn;\n";
   OS << "    " << getMinimalTypeForRange(FeatureBitsets.size())
      << " RequiredFeaturesIdx;\n";
+  if (Rows.Merged)
+    OS << "    " << getMinimalTypeForRange((1u << VariantCount) - 1)
+       << " Variants; // Bit VC: in the table of asm variant VC.\n";
   OS << "    "
      << getMinimalTypeForRange(
             std::distance(Info.Classes.begin(), Info.Classes.end()) +
@@ -3862,40 +4014,14 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
 
   OS << "} // end anonymous namespace\n\n";
 
-  unsigned VariantCount = Target.getAsmParserVariantCount();
-  for (unsigned VC = 0; VC != VariantCount; ++VC) {
-    const Record *AsmVariant = Target.getAsmParserVariant(VC);
-    int AsmVariantNo = AsmVariant->getValueAsInt("Variant");
-
-    OS << "static const MatchEntry MatchTable" << VC << "[] = {\n";
-
-    for (const auto &MI : Info.Matchables) {
-      if (MI->AsmVariantID != AsmVariantNo)
-        continue;
-
-      // Store a pascal-style length byte in the mnemonic.
-      std::string LenMnemonic =
-          char(MI->Mnemonic.size()) + MI->Mnemonic.lower();
-      OS << "  { " << *StringTable.GetStringOffset(LenMnemonic) << " /* "
-         << MI->Mnemonic << " */, " << Target.getInstNamespace()
-         << "::" << MI->getResultInst()->getName() << ", "
-         << MI->ConversionFnKind << ", ";
-
-      // Write the required features mask.
-      OS << "AMFBS";
-      if (MI->RequiredFeatures.empty())
-        OS << "_None";
-      else
-        for (const auto &F : MI->RequiredFeatures)
-          OS << '_' << F->TheDef->getName();
-
-      OS << ", { ";
-      ListSeparator LS;
-      for (const MatchableInfo::AsmOperand &Op : MI->AsmOperands)
-        OS << LS << Op.Class->Name;
-      OS << " }, },\n";
+  for (unsigned T = 0; T != Rows.Tables.size(); ++T) {
+    OS << "static const MatchEntry MatchTable" << T << "[] = {\n";
+    for (const MatchTableRow &Row : Rows.Tables[T]) {
+      OS << Row.Prefix;
+      if (Rows.Merged)
+        OS << Row.Variants << ", ";
+      OS << Row.Suffix;
     }
-
     OS << "};\n\n";
   }
 
@@ -3960,17 +4086,7 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
        << MaxNumOperands + HasMnemonicFirst << ");\n";
 
   // Emit code to search the table.
-  OS << "  // Find the appropriate table for this asm variant.\n";
-  OS << "  const MatchEntry *Start, *End;\n";
-  OS << "  switch (VariantID) {\n";
-  OS << "  default: llvm_unreachable(\"invalid variant!\");\n";
-  for (unsigned VC = 0; VC != VariantCount; ++VC) {
-    const Record *AsmVariant = Target.getAsmParserVariant(VC);
-    int AsmVariantNo = AsmVariant->getValueAsInt("Variant");
-    OS << "  case " << AsmVariantNo << ": Start = std::begin(MatchTable" << VC
-       << "); End = std::end(MatchTable" << VC << "); break;\n";
-  }
-  OS << "  }\n";
+  emitMatchTableSelect(OS, Target, VariantCount, Rows.Merged);
 
   OS << "  // Search the table.\n";
   if (HasMnemonicFirst) {
@@ -3989,6 +4105,16 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
      << "  std::distance(MnemonicRange.first, MnemonicRange.second) <<\n"
      << "  \" encodings with mnemonic '\" << Mnemonic << \"'\\n\");\n\n";
 
+  if (Rows.Merged) {
+    OS << "  // Drop the other variants' rows at both ends of the range.\n";
+    OS << "  while (MnemonicRange.first != MnemonicRange.second &&\n";
+    OS << "         !(MnemonicRange.first->Variants & VariantMask))\n";
+    OS << "    ++MnemonicRange.first;\n";
+    OS << "  while (MnemonicRange.first != MnemonicRange.second &&\n";
+    OS << "         !(MnemonicRange.second[-1].Variants & VariantMask))\n";
+    OS << "    --MnemonicRange.second;\n\n";
+  }
+
   OS << "  // Return a more specific error code if no mnemonics match.\n";
   OS << "  if (MnemonicRange.first == MnemonicRange.second)\n";
   OS << "    return Match_MnemonicFail;\n\n";
@@ -4003,6 +4129,10 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   OS << "  for (const MatchEntry *it = MnemonicRange.first, "
      << "*ie = MnemonicRange.second;\n";
   OS << "       it != ie; ++it) {\n";
+  if (Rows.Merged) {
+    OS << "    if (!(it->Variants & VariantMask))\n";
+    OS << "      continue;\n";
+  }
   OS << "    const FeatureBitset &RequiredFeatures = "
         "FeatureBitsets[it->RequiredFeaturesIdx];\n";
   OS << "    bool HasRequiredFeatures =\n";
@@ -4475,7 +4605,7 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   OS << "\n#ifdef GET_MNEMONIC_SPELL_CHECKER\n";
   OS << "#undef GET_MNEMONIC_SPELL_CHECKER\n\n";
 
-  emitMnemonicSpellChecker(OS, Target, VariantCount);
+  emitMnemonicSpellChecker(OS, Target, VariantCount, Rows.Merged);
 
   OS << "#endif // GET_MNEMONIC_SPELL_CHECKER\n\n";
 
@@ -4483,7 +4613,7 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   OS << "#undef GET_MNEMONIC_CHECKER\n\n";
 
   emitMnemonicChecker(OS, Target, VariantCount, HasMnemonicFirst,
-                      HasMnemonicAliases);
+                      HasMnemonicAliases, Rows.Merged);
 
   OS << "#endif // GET_MNEMONIC_CHECKER\n\n";
 }
