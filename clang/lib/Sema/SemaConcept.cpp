@@ -2274,7 +2274,6 @@ bool SubstituteParameterMappings::substitute(ConceptIdConstraint &CC) {
     InstLocEnd = SR.getEnd();
   }
   Sema::NonSFINAEContext _(SemaRef);
-  // This is useful for name lookup across modules; see Sema::getLookupModules.
   Sema::InstantiatingTemplate Inst(
       SemaRef, InstLocBegin,
       Sema::InstantiatingTemplate::ParameterMappingSubstitution{},

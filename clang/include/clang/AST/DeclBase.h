@@ -809,8 +809,7 @@ public:
   /// Determine whether this declaration is definitely visible to name lookup,
   /// independent of whether the owning module is visible.
   /// Note: The declaration may be visible even if this returns \c false if the
-  /// owning module is visible within the query context. This is a low-level
-  /// helper function; most code should be calling Sema::isVisible() instead.
+  /// owning module is visible within the query context.
   bool isUnconditionallyVisible() const {
     return (int)getModuleOwnershipKind() <= (int)ModuleOwnershipKind::Visible;
   }
