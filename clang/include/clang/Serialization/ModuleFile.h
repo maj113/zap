@@ -20,7 +20,6 @@
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ContinuousRangeMap.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PointerIntPair.h"
@@ -281,10 +280,6 @@ public:
 
   /// The first source location in this module.
   SourceLocation FirstLoc;
-
-  /// The list of extension readers that are attached to this module
-  /// file.
-  std::vector<std::unique_ptr<ModuleFileExtensionReader>> ExtensionReaders;
 
   /// The module offset map data for this file. If non-empty, the various
   /// ContinuousRangeMaps described below have not yet been populated.

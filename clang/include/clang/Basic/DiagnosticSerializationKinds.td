@@ -177,10 +177,6 @@ def note_module_odr_violation_possible_decl : Note<
 def err_module_odr_violation_different_instantiations : Error<
   "instantiation of %q0 is different in different modules">;
 
-def warn_duplicate_module_file_extension : Warning<
-  "duplicate module file extension block name '%0'">,
-  InGroup<ModuleFileExtension>;
-
 def warn_module_system_bit_conflict : Warning<
   "module file '%0' was validated as a system module and is now being imported "
   "as a non-system module; any difference in diagnostic options will be ignored">,

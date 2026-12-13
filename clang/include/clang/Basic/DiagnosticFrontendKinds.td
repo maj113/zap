@@ -261,10 +261,6 @@ def err_frontend_action_unsupported_input_format
             "'%select{Source|ModuleMap|Precompiled|Unknown}2'">,
       DefaultFatal;
 
-def err_test_module_file_extension_version : Error<
-  "test module file extension '%0' has different version (%1.%2) than expected "
-  "(%3.%4)">;
-
 def warn_eagerly_load_for_standard_cplusplus_modules : Warning<
   "the form '-fmodule-file=<BMI-path>' is deprecated for standard C++ named modules; "
   "consider to use '-fmodule-file=<module-name>=<BMI-path>' instead">,

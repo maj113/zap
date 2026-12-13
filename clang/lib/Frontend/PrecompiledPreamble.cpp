@@ -294,7 +294,6 @@ public:
                              std::shared_ptr<PCHBuffer> Buffer,
                              const CodeGenOptions &CodeGenOpts)
       : PCHGenerator(PP, ModCache, "", isysroot, std::move(Buffer), CodeGenOpts,
-                     ArrayRef<std::shared_ptr<ModuleFileExtension>>(),
                      /*AllowASTWithErrors=*/true),
         Action(Action) {}
 

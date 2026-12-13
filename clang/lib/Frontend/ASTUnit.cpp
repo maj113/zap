@@ -697,8 +697,7 @@ std::unique_ptr<ASTUnit> ASTUnit::LoadFromASTFile(
                              *AST->LangOpts, *AST->CodeGenOpts,
                              *AST->TargetOpts, Counter);
   if (ASTReader::readASTFileControlBlock(
-          Filename, TmpFileMgr, *AST->ModCache, PCHContainerRdr,
-          /*FindModuleFileExtensions=*/true, Collector,
+          Filename, TmpFileMgr, *AST->ModCache, PCHContainerRdr, Collector,
           /*ValidateDiagnosticOptions=*/true, ASTReader::ARR_None)) {
     AST->getDiagnostics().Report(diag::err_fe_unable_to_load_ast_file);
     return nullptr;
@@ -738,8 +737,7 @@ std::unique_ptr<ASTUnit> ASTUnit::LoadFromASTFile(
     disableValid = DisableValidationForModuleKind::All;
   AST->Reader = llvm::makeIntrusiveRefCnt<ASTReader>(
       *AST->PP, *AST->ModCache, AST->Ctx.get(), PCHContainerRdr,
-      *AST->CodeGenOpts, ArrayRef<std::shared_ptr<ModuleFileExtension>>(),
-      /*isysroot=*/"",
+      *AST->CodeGenOpts, /*isysroot=*/"",
       /*DisableValidationKind=*/disableValid, AllowASTWithCompilerErrors,
       /*AllowConfigurationMismatch=*/false,
       /*ValidateSystemInputs=*/false,
