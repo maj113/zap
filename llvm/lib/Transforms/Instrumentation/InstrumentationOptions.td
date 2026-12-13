@@ -191,13 +191,6 @@ defm : ValueField<"pgo-verify-bfi-ratio", "unsigned", "2",
   "Set the threshold for pgo-verify-bfi:  only print out mismatched BFI if the difference percentage is greater than this value (in percentage)">;
 defm : BoolField<"pgo-verify-hot-bfi", "false",
   "Print out the non-match BFI count if a hot raw profile count becomes non-hot, or a cold raw profile count becomes hot. The print is enabled under -Rpass-analysis=pgo, or internal option -pass-remarks-analysis=pgo">;
-defm : BoolField<"pgo-view-block-coverage-graph", "false",
-  "Create a dot file of CFGs with block coverage inference information">;
-// Command line option to turn on CFG dot or text dump of raw profile counts.
-defm : EnumField<"pgo-view-raw-counts", "PGOViewCountsType", "PGOViewCountsType::None",
-  "none,graph,text",
-  ["PGOViewCountsType::None", "PGOViewCountsType::Graph", "PGOViewCountsType::Text"],
-  "A boolean option to show CFG dag or text with raw profile counts from profile data. See also option -pgo-view-counts. To limit graph display to only one function, use filtering option -view-bfi-func-name">;
 // Command line option to enable/disable the warning about missing profile
 // information.
 defm : BoolField<"pgo-warn-missing-function", "false",
