@@ -22,7 +22,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Stack.h"
 #include "clang/Basic/TokenKinds.h"
-#include "clang/Frontend/ASTUnit.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/MultiplexConsumer.h"
 #include "clang/Frontend/SARIFDiagnosticPrinter.h"
@@ -383,14 +382,8 @@ void FrontendAction::EndSourceFileAction() {
     getCompilerInstance().getPreprocessor().SetEnableMacroExpansion();
 }
 
-void FrontendAction::setCurrentInput(const FrontendInputFile &CurrentInput,
-                                     std::unique_ptr<ASTUnit> AST) {
+void FrontendAction::setCurrentInput(const FrontendInputFile &CurrentInput) {
   this->CurrentInput = CurrentInput;
-  CurrentASTUnit = std::move(AST);
-}
-
-std::unique_ptr<ASTUnit> FrontendAction::takeCurrentASTUnit() {
-  return std::move(CurrentASTUnit);
 }
 
 Module *FrontendAction::getCurrentModule() const {
@@ -799,8 +792,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
   setCompilerInstance(&CI);
 
   bool HasBegunSourceFile = false;
-  bool ReplayASTFile = Input.getKind().getFormat() == InputKind::Precompiled &&
-                       usesPreprocessorOnly();
 
   // If we fail, reset state since the client will not end up calling the
   // matching EndSourceFile(). All paths that return true should release this.
@@ -817,129 +808,10 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
   if (!BeginInvocation(CI))
     return false;
 
-  // The list of module files the input AST file depends on. This is separate
-  // from FrontendOptions::ModuleFiles, because those only represent explicit
-  // modules, while this is capable of representing implicit ones too.
-  SmallVector<ModuleFileName> ModuleFiles;
-
-  // If we're replaying the build of an AST file, import it and set up
-  // the initial state from its build.
-  if (ReplayASTFile) {
-    IntrusiveRefCntPtr<DiagnosticsEngine> Diags = CI.getDiagnosticsPtr();
-
-    // The AST unit populates its own diagnostics engine rather than ours.
-    auto ASTDiags = llvm::makeIntrusiveRefCnt<DiagnosticsEngine>(
-        Diags->getDiagnosticIDs(), Diags->getDiagnosticOptions());
-    ASTDiags->setClient(Diags->getClient(), /*OwnsClient*/false);
-
-    // FIXME: What if the input is a memory buffer?
-    StringRef InputFile = Input.getFile();
-
-    std::unique_ptr<ASTUnit> AST = ASTUnit::LoadFromASTFile(
-        InputFile, CI.getPCHContainerReader(), ASTUnit::LoadPreprocessorOnly,
-        CI.getVirtualFileSystemPtr(), nullptr, ASTDiags, CI.getFileSystemOpts(),
-        CI.getHeaderSearchOpts());
-    if (!AST)
-      return false;
-
-    // Options relating to how we treat the input (but not what we do with it)
-    // are inherited from the AST unit.
-    CI.getHeaderSearchOpts() = AST->getHeaderSearchOpts();
-    CI.getPreprocessorOpts() = AST->getPreprocessorOpts();
-    CI.getLangOpts() = AST->getLangOpts();
-
-    // Set the shared objects, these are reset when we finish processing the
-    // file, otherwise the CompilerInstance will happily destroy them.
-    CI.setVirtualFileSystem(AST->getFileManager().getVirtualFileSystemPtr());
-    CI.setFileManager(AST->getFileManagerPtr());
-    CI.createSourceManager();
-    CI.getSourceManager().initializeForReplay(AST->getSourceManager());
-
-    // Preload all the module files loaded transitively by the AST unit. Also
-    // load all module map files that were parsed as part of building the AST
-    // unit.
-    if (auto ASTReader = AST->getASTReader()) {
-      auto &MM = ASTReader->getModuleManager();
-      auto &PrimaryModule = MM.getPrimaryModule();
-
-      for (serialization::ModuleFile &MF : MM)
-        if (&MF != &PrimaryModule)
-          ModuleFiles.emplace_back(MF.FileName);
-
-      ASTReader->visitTopLevelModuleMaps(PrimaryModule, [&](FileEntryRef FE) {
-        CI.getFrontendOpts().ModuleMapFiles.push_back(
-            std::string(FE.getName()));
-      });
-    }
-
-    // Set up the input file for replay purposes.
-    auto Kind = AST->getInputKind();
-    if (Kind.getFormat() == InputKind::ModuleMap) {
-      Module *ASTModule =
-          AST->getPreprocessor().getHeaderSearchInfo().lookupModule(
-              AST->getLangOpts().CurrentModule, SourceLocation(),
-              /*AllowSearch*/ false);
-      assert(ASTModule && "module file does not define its own module");
-      Input = FrontendInputFile(ASTModule->PresumedModuleMapFile, Kind);
-    } else {
-      auto &OldSM = AST->getSourceManager();
-      FileID ID = OldSM.getMainFileID();
-      if (auto File = OldSM.getFileEntryRefForID(ID))
-        Input = FrontendInputFile(File->getName(), Kind);
-      else
-        Input = FrontendInputFile(OldSM.getBufferOrFake(ID), Kind);
-    }
-    setCurrentInput(Input, std::move(AST));
-  }
-
-  // AST files follow a very different path, since they share objects via the
-  // AST unit.
+  // AST files are not supported as inputs.
   if (Input.getKind().getFormat() == InputKind::Precompiled) {
-    assert(!usesPreprocessorOnly() && "this case was handled above");
-    assert(hasASTFileSupport() &&
-           "This action does not have AST file support!");
-
-    IntrusiveRefCntPtr<DiagnosticsEngine> Diags = CI.getDiagnosticsPtr();
-
-    // FIXME: What if the input is a memory buffer?
-    StringRef InputFile = Input.getFile();
-
-    std::unique_ptr<ASTUnit> AST = ASTUnit::LoadFromASTFile(
-        InputFile, CI.getPCHContainerReader(), ASTUnit::LoadEverything,
-        CI.getVirtualFileSystemPtr(), nullptr, Diags, CI.getFileSystemOpts(),
-        CI.getHeaderSearchOpts(), &CI.getLangOpts());
-
-    if (!AST)
-      return false;
-
-    // Inform the diagnostic client we are processing a source file.
-    CI.getDiagnosticClient().BeginSourceFile(CI.getLangOpts(), nullptr);
-    HasBegunSourceFile = true;
-
-    // Set the shared objects, these are reset when we finish processing the
-    // file, otherwise the CompilerInstance will happily destroy them.
-    CI.setVirtualFileSystem(AST->getVirtualFileSystemPtr());
-    CI.setFileManager(AST->getFileManagerPtr());
-    CI.setSourceManager(AST->getSourceManagerPtr());
-    CI.setPreprocessor(AST->getPreprocessorPtr());
-    Preprocessor &PP = CI.getPreprocessor();
-    PP.getBuiltinInfo().initializeBuiltins(PP.getIdentifierTable(),
-                                           PP.getLangOpts());
-    CI.setASTContext(AST->getASTContextPtr());
-
-    setCurrentInput(Input, std::move(AST));
-
-    // Initialize the action.
-    if (!BeginSourceFileAction(CI))
-      return false;
-
-    // Create the AST consumer.
-    CI.setASTConsumer(CreateWrappedASTConsumer(CI, InputFile));
-    if (!CI.hasASTConsumer())
-      return false;
-
-    FailureCleanup.release();
-    return true;
+    CI.getDiagnostics().Report(diag::err_fe_unable_to_load_ast_file);
+    return false;
   }
 
   // Set up the file system, file and source managers, if needed.
@@ -1268,17 +1140,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
           diag::warn_eagerly_load_for_standard_cplusplus_modules);
   }
 
-  // If we were asked to load any module files by the ASTUnit, do so now.
-  for (const auto &ModuleFile : ModuleFiles) {
-    serialization::ModuleFile *Loaded = nullptr;
-    if (!CI.loadModuleFile(ModuleFile, Loaded))
-      return false;
-
-    if (Loaded && Loaded->StandardCXXModule)
-      CI.getDiagnostics().Report(
-          diag::warn_eagerly_load_for_standard_cplusplus_modules);
-  }
-
   FailureCleanup.release();
   return true;
 }
@@ -1352,22 +1213,6 @@ void FrontendAction::EndSourceFile() {
   // Cleanup the output streams, and erase the output files if instructed by the
   // FrontendAction.
   CI.clearOutputFiles(/*EraseFiles=*/shouldEraseOutputFiles());
-
-  // The resources are owned by AST when the current file is AST.
-  // So we reset the resources here to avoid users accessing it
-  // accidently.
-  if (isCurrentFileAST()) {
-    if (DisableFree) {
-      CI.resetAndLeakPreprocessor();
-      CI.resetAndLeakSourceManager();
-      CI.resetAndLeakFileManager();
-      llvm::BuryPointer(std::move(CurrentASTUnit));
-    } else {
-      CI.setPreprocessor(nullptr);
-      CI.setSourceManager(nullptr);
-      CI.setFileManager(nullptr);
-    }
-  }
 
   setCompilerInstance(nullptr);
   setCurrentInput(FrontendInputFile());
@@ -1453,9 +1298,6 @@ TranslationUnitKind WrapperFrontendAction::getTranslationUnitKind() {
 }
 bool WrapperFrontendAction::hasPCHSupport() const {
   return WrappedAction->hasPCHSupport();
-}
-bool WrapperFrontendAction::hasASTFileSupport() const {
-  return WrappedAction->hasASTFileSupport();
 }
 bool WrapperFrontendAction::hasIRSupport() const {
   return WrappedAction->hasIRSupport();

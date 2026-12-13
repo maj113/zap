@@ -89,11 +89,6 @@ enum ActionKind {
   /// Only execute frontend initialization.
   InitOnly,
 
-  /// Dump information about a module file.
-  ModuleFileInfo,
-
-  /// Load and verify that a PCH file is usable.
-  VerifyPCH,
 
   /// Parse and perform semantic analysis.
   ParseSyntaxOnly,

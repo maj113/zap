@@ -86,8 +86,6 @@ protected:
     return TU_Prefix;
   }
 
-  bool hasASTFileSupport() const override { return false; }
-
   bool shouldEraseOutputFiles() override;
 
   bool SetOnlyIfDifferent;
@@ -135,8 +133,6 @@ protected:
   TranslationUnitKind getTranslationUnitKind() override {
     return TU_ClangModule;
   }
-
-  bool hasASTFileSupport() const override { return false; }
 
   bool shouldEraseOutputFiles() override;
 };
@@ -199,39 +195,6 @@ protected:
 public:
   ~SyntaxOnlyAction() override;
   bool hasCodeCompletionSupport() const override { return true; }
-};
-
-/// Dump information about the given module file, to be used for
-/// basic debugging and discovery.
-class DumpModuleInfoAction : public ASTFrontendAction {
-  // Allow other tools (ex lldb) to direct output for their use.
-  std::shared_ptr<llvm::raw_ostream> OutputStream;
-
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-  bool BeginInvocation(CompilerInstance &CI) override;
-  void ExecuteAction() override;
-
-public:
-  DumpModuleInfoAction() = default;
-  explicit DumpModuleInfoAction(std::shared_ptr<llvm::raw_ostream> Out)
-      : OutputStream(Out) {}
-  bool hasPCHSupport() const override { return false; }
-  bool hasASTFileSupport() const override { return true; }
-  bool hasIRSupport() const override { return false; }
-  bool hasCodeCompletionSupport() const override { return false; }
-};
-
-class VerifyPCHAction : public ASTFrontendAction {
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-  void ExecuteAction() override;
-
-public:
-  bool hasCodeCompletionSupport() const override { return false; }
 };
 
 class PrintPreambleAction : public FrontendAction {

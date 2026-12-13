@@ -29,13 +29,11 @@
 #include <vector>
 
 namespace clang {
-class ASTUnit;
 class CompilerInstance;
 
 /// Abstract base class for actions which can be performed by the frontend.
 class FrontendAction {
   FrontendInputFile CurrentInput;
-  std::unique_ptr<ASTUnit> CurrentASTUnit;
   CompilerInstance *Instance;
   friend class WrapperFrontendAction;
 
@@ -124,11 +122,6 @@ public:
   /// @name Current File Information
   /// @{
 
-  bool isCurrentFileAST() const {
-    assert(!CurrentInput.isEmpty() && "No current file!");
-    return (bool)CurrentASTUnit;
-  }
-
   const FrontendInputFile &getCurrentInput() const {
     return CurrentInput;
   }
@@ -150,17 +143,9 @@ public:
     return CurrentInput.getKind();
   }
 
-  ASTUnit &getCurrentASTUnit() const {
-    assert(CurrentASTUnit && "No current AST unit!");
-    return *CurrentASTUnit;
-  }
-
   Module *getCurrentModule() const;
 
-  std::unique_ptr<ASTUnit> takeCurrentASTUnit();
-
-  void setCurrentInput(const FrontendInputFile &CurrentInput,
-                       std::unique_ptr<ASTUnit> AST = nullptr);
+  void setCurrentInput(const FrontendInputFile &CurrentInput);
 
   /// @}
   /// @name Supported Modes
@@ -184,9 +169,6 @@ public:
 
   /// Does this action support use with PCH?
   virtual bool hasPCHSupport() const { return true; }
-
-  /// Does this action support use with AST files?
-  virtual bool hasASTFileSupport() const { return true; }
 
   /// Does this action support use with IR files?
   virtual bool hasIRSupport() const { return false; }
@@ -289,7 +271,6 @@ public:
   bool usesPreprocessorOnly() const override;
   TranslationUnitKind getTranslationUnitKind() override;
   bool hasPCHSupport() const override;
-  bool hasASTFileSupport() const override;
   bool hasIRSupport() const override;
   bool hasCodeCompletionSupport() const override;
 };

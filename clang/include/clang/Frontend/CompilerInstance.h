@@ -451,11 +451,6 @@ public:
     return FileMgr;
   }
 
-  void resetAndLeakFileManager() {
-    llvm::BuryPointer(FileMgr.get());
-    FileMgr.resetWithoutRelease();
-  }
-
   /// Replace the current file manager.
   void setFileManager(IntrusiveRefCntPtr<FileManager> Value);
 
@@ -492,11 +487,6 @@ public:
     return SourceMgr;
   }
 
-  void resetAndLeakSourceManager() {
-    llvm::BuryPointer(SourceMgr.get());
-    SourceMgr.resetWithoutRelease();
-  }
-
   /// setSourceManager - Replace the current source manager.
   void setSourceManager(llvm::IntrusiveRefCntPtr<SourceManager> Value);
 
@@ -513,10 +503,6 @@ public:
   }
 
   std::shared_ptr<Preprocessor> getPreprocessorPtr() { return PP; }
-
-  void resetAndLeakPreprocessor() {
-    llvm::BuryPointer(new std::shared_ptr<Preprocessor>(PP));
-  }
 
   /// Replace the current preprocessor.
   void setPreprocessor(std::shared_ptr<Preprocessor> Value);
