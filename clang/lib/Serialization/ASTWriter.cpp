@@ -943,7 +943,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(POINTERS_TO_MEMBERS_PRAGMA_OPTIONS);
   RECORD(UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES);
   RECORD(DELETE_EXPRS_TO_ANALYZE);
-  RECORD(PP_UNSAFE_BUFFER_USAGE);
   RECORD(VTABLES_TO_EMIT);
 
   // SourceManager Block.
@@ -2571,12 +2570,6 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
     RecordData::value_type Record[] = {PP.getCounterValue()};
     Stream.EmitRecord(PP_COUNTER_VALUE, Record);
   }
-
-  // Write the safe buffer opt-out region map in PP
-  for (SourceLocation &S : PP.serializeSafeBufferOptOutMap())
-    AddSourceLocation(S, Record);
-  Stream.EmitRecord(PP_UNSAFE_BUFFER_USAGE, Record);
-  Record.clear();
 
   // Enter the preprocessor block.
   Stream.EnterSubblock(PREPROCESSOR_BLOCK_ID, 3);
