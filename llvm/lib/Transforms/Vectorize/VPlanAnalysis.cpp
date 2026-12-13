@@ -242,8 +242,8 @@ llvm::calculateRegisterUsageForPlan(VPlan &Plan, ArrayRef<ElementCount> VFs,
           continue;
 
         if (VFs[J].isScalar() || VPV == CanIV ||
-            isa<VPReplicateRecipe, VPDerivedIVRecipe,
-                VPCurrentIterationPHIRecipe, VPScalarIVStepsRecipe>(VPV) ||
+            isa<VPReplicateRecipe, VPDerivedIVRecipe, VPScalarIVStepsRecipe>(
+                VPV) ||
             (isa<VPInstruction>(VPV) && vputils::onlyScalarValuesUsed(VPV)) ||
             (isa<VPReductionPHIRecipe>(VPV) &&
              (cast<VPReductionPHIRecipe>(VPV))->isInLoop())) {

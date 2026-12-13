@@ -724,13 +724,6 @@ class VFSelectionContext {
   /// collectInLoopReductions.
   SmallPtrSet<PHINode *, 4> InLoopReductions;
 
-  /// Maximum safe number of elements to be processed per vector iteration,
-  /// which do not prevent store-load forwarding and are safe with regard to the
-  /// memory dependencies. Required for EVL-based vectorization, where this
-  /// value is used as the upper bound of the safe AVL. Set by
-  /// computeFeasibleMaxVF.
-  std::optional<unsigned> MaxSafeElements;
-
   /// Map of scalar integer values to the smallest bitwidth they can be legally
   /// represented as. The vector equivalents of these values should be truncated
   /// to this type.
@@ -796,20 +789,11 @@ public:
   /// fixed and scalable vectorization, where the minimum-known number of
   /// elements is a power-of-2 larger than zero. If scalable vectorization is
   /// disabled or unsupported, then the scalable part will be equal to
-  /// ElementCount::getScalable(0). Also sets MaxSafeElements.
+  /// ElementCount::getScalable(0).
   FixedScalableVFPair computeFeasibleMaxVF(unsigned MaxTripCount,
                                            ElementCount UserVF, unsigned UserIC,
                                            bool FoldTailByMasking,
                                            bool RequiresScalarEpilogue);
-
-  /// Return maximum safe number of elements to be processed per vector
-  /// iteration, which do not prevent store-load forwarding and are safe with
-  /// regard to the memory dependencies. Required for EVL-based VPlans to
-  /// correctly calculate AVL (application vector length) as min(remaining AVL,
-  /// MaxSafeElements). Set by computeFeasibleMaxVF.
-  /// TODO: need to consider adjusting cost model to use this value as a
-  /// vectorization factor for EVL-based vectorization.
-  std::optional<unsigned> getMaxSafeElements() const { return MaxSafeElements; }
 
   /// Returns true if we should use strict in-order reductions for the given
   /// RdxDesc. This is true if the -enable-strict-reductions flag is passed,

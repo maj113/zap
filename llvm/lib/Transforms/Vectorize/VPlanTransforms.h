@@ -232,11 +232,6 @@ struct VPlanTransforms {
                                  unsigned BestUF,
                                  PredicatedScalarEvolution &PSE);
 
-  /// Try to simplify VPInstruction::ExplicitVectorLength recipes when the AVL
-  /// is known to be <= VF, replacing them with the AVL directly.
-  static bool simplifyKnownEVL(VPlan &Plan, ElementCount VF,
-                               PredicatedScalarEvolution &PSE);
-
   /// Apply VPlan-to-VPlan optimizations to \p Plan, including induction recipe
   /// optimizations, dead recipe removal, replicate region optimizations and
   /// block merging.
@@ -285,23 +280,6 @@ struct VPlanTransforms {
   ///  * Such a widen memory load/store is masked, but not with the header mask.
   static void dropPoisonGeneratingRecipes(VPlan &Plan);
 
-  /// Add a VPCurrentIterationPHIRecipe and related recipes to \p Plan and
-  /// replaces all uses of the canonical IV except for the canonical IV
-  /// increment with a VPCurrentIterationPHIRecipe. The canonical IV is only
-  /// used to control the loop after this transformation.
-  static void
-  addExplicitVectorLength(VPlan &Plan,
-                          const std::optional<unsigned> &MaxEVLSafeElements);
-
-  /// Optimize recipes which use an EVL-based header mask to VP intrinsics, for
-  /// example:
-  ///
-  /// %mask = icmp ult step-vector, EVL
-  /// %load = load %ptr, %mask
-  /// -->
-  /// %load = vp.load %ptr, EVL
-  static void optimizeEVLMasks(VPlan &Plan);
-
   // For each Interleave Group in \p InterleaveGroups replace the Recipes
   // widening its memory instructions with a single VPInterleaveRecipe at its
   // insertion point.
@@ -349,27 +327,12 @@ struct VPlanTransforms {
   /// Disconnect countable early exits from the loop.
   LLVM_ABI_FOR_TEST static void handleCountableEarlyExits(VPlan &Plan);
 
-  /// Replaces the exit condition from
-  ///   (branch-on-cond eq CanonicalIVInc, VectorTripCount)
-  /// to
-  ///   (branch-on-cond eq AVLNext, 0)
-  static void convertEVLExitCond(VPlan &Plan);
-
   /// Replace loop regions with explicit CFG.
   static void dissolveLoopRegions(VPlan &Plan);
 
   /// Expand BranchOnTwoConds instructions into explicit CFG with
   /// BranchOnCond instructions. Should be called after dissolveLoopRegions.
   static void expandBranchOnTwoConds(VPlan &Plan);
-
-  /// Transform loops with variable-length stepping after region
-  /// dissolution.
-  ///
-  /// Once loop regions are replaced with explicit CFG, loops can step with
-  /// variable vector lengths instead of fixed lengths. This transformation:
-  ///  * Makes CurrentIteration-Phi concrete.
-  //   * Removes CanonicalIV and increment.
-  static void convertToVariableLengthStep(VPlan &Plan);
 
   /// Lower abstract recipes to concrete ones, that can be codegen'd.
   static void convertToConcreteRecipes(VPlan &Plan);
