@@ -51,8 +51,6 @@ void EditedSource::deconstructMacroArgLoc(SourceLocation Loc,
               SourceMgr.getSpellingLoc(DefArgLoc)};
 }
 
-void EditedSource::startingCommit() {}
-
 void EditedSource::finishedCommit() {
   for (auto &ExpArg : CurrCommitMacroArgExps) {
     SourceLocation ExpLoc;
@@ -279,9 +277,7 @@ bool EditedSource::commit(const Commit &commit) {
   struct CommitRAII {
     EditedSource &Editor;
 
-    CommitRAII(EditedSource &Editor) : Editor(Editor) {
-      Editor.startingCommit();
-    }
+    CommitRAII(EditedSource &Editor) : Editor(Editor) {}
 
     ~CommitRAII() {
       Editor.finishedCommit();

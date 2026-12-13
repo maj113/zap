@@ -97,7 +97,6 @@ private:
                               SourceLocation &ExpansionLoc,
                               MacroArgUse &ArgUse);
 
-  void startingCommit();
   void finishedCommit();
 };
 
