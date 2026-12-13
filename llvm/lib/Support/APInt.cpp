@@ -1125,35 +1125,6 @@ APInt APInt::rotr(unsigned rotateAmt) const {
   return lshr(rotateAmt) | shl(BitWidth - rotateAmt);
 }
 
-/// \returns the nearest log base 2 of this APInt. Ties round up.
-///
-/// NOTE: When we have a BitWidth of 1, we define:
-///
-///   log2(0) = UINT32_MAX
-///   log2(1) = 0
-///
-/// to get around any mathematical concerns resulting from
-/// referencing 2 in a space where 2 does no exist.
-unsigned APInt::nearestLogBase2() const {
-  // Special case when we have a bitwidth of 1. If VAL is 1, then we
-  // get 0. If VAL is 0, we get WORDTYPE_MAX which gets truncated to
-  // UINT32_MAX.
-  if (BitWidth == 1)
-    return U.VAL - 1;
-
-  // Handle the zero case.
-  if (isZero())
-    return UINT32_MAX;
-
-  // The non-zero case is handled by computing:
-  //
-  //   nearestLogBase2(x) = logBase2(x) + x[logBase2(x)-1].
-  //
-  // where x[i] is referring to the value of the ith bit of x.
-  unsigned lg = logBase2();
-  return lg + unsigned((*this)[lg - 1]);
-}
-
 // Square Root - this method computes and returns the square root of "this".
 // Three mechanisms are used for computation. For small values (<= 5 bits),
 // a table lookup is done. This gets some performance for common cases. For

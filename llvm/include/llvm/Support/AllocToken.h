@@ -50,11 +50,6 @@ enum class AllocTokenMode {
 inline constexpr AllocTokenMode DefaultAllocTokenMode =
     AllocTokenMode::TypeHashPointerSplit;
 
-/// Returns the AllocTokenMode from its canonical string name; if an invalid
-/// name was provided returns nullopt.
-LLVM_ABI std::optional<AllocTokenMode>
-getAllocTokenModeFromString(StringRef Name);
-
 /// Returns the canonical string name for the given AllocTokenMode.
 LLVM_ABI StringRef getAllocTokenModeAsString(AllocTokenMode Mode);
 
