@@ -2710,8 +2710,10 @@ private:
   /// object that is less aligned than the parameter. This can happen when
   /// creating a typedef with a lower alignment than the original type and then
   /// calling functions defined in terms of the original type.
+  /// ParamNumber is the 1-based argument number, or 0 for 'this'.
   void CheckArgAlignment(SourceLocation Loc, NamedDecl *FDecl,
-                         StringRef ParamName, QualType ArgTy, QualType ParamTy);
+                         unsigned ParamNumber, QualType ArgTy,
+                         QualType ParamTy);
 
   ExprResult CheckOSLogFormatStringArg(Expr *Arg);
 
@@ -7021,10 +7023,13 @@ public:
       const TemplateArgumentListInfo *TemplateArgs = nullptr,
       bool AcceptInvalidDecl = false);
 
-  // ExpandFunctionLocalPredefinedMacros - Returns a new vector of Tokens,
-  // where Tokens representing function local predefined macros (such as
-  // __FUNCTION__) are replaced (expanded) with string-literal Tokens.
-  std::vector<Token> ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks);
+  // ExpandFunctionLocalPredefinedMacros - Returns Toks, or, if they contain
+  // function local predefined macros (such as __FUNCTION__), ExpandedToks
+  // filled with Toks where those are replaced (expanded) with string-literal
+  // Tokens.
+  ArrayRef<Token>
+  ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks,
+                                      SmallVectorImpl<Token> &ExpandedToks);
 
   ExprResult BuildPredefinedExpr(SourceLocation Loc, PredefinedIdentKind IK);
   ExprResult ActOnPredefinedExpr(SourceLocation Loc, tok::TokenKind Kind);

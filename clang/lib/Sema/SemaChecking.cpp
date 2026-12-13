@@ -4334,7 +4334,7 @@ static void CheckNonNullArguments(Sema &S,
 }
 
 void Sema::CheckArgAlignment(SourceLocation Loc, NamedDecl *FDecl,
-                             StringRef ParamName, QualType ArgTy,
+                             unsigned ParamNumber, QualType ArgTy,
                              QualType ParamTy) {
 
   // If a function accepts a pointer or reference type
@@ -4362,10 +4362,16 @@ void Sema::CheckArgAlignment(SourceLocation Loc, NamedDecl *FDecl,
 
   // If the argument is less aligned than the parameter, there is a
   // potential alignment issue.
-  if (ArgAlign < ParamAlign)
+  if (ArgAlign < ParamAlign) {
+    SmallString<16> ParamName;
+    if (ParamNumber)
+      llvm::raw_svector_ostream(ParamName) << ParamNumber;
+    else
+      ParamName = "'this'";
     Diag(Loc, diag::warn_param_mismatched_alignment)
         << (int)ArgAlign.getQuantity() << (int)ParamAlign.getQuantity()
-        << ParamName << (FDecl != nullptr) << FDecl;
+        << ParamName.str() << (FDecl != nullptr) << FDecl;
+  }
 }
 
 void Sema::checkLifetimeCaptureBy(FunctionDecl *FD, bool IsMemberFunction,
@@ -4500,8 +4506,8 @@ void Sema::checkCall(NamedDecl *FDecl, const FunctionProtoType *Proto,
         if (ParamTy->isSizelessVectorType())
           IsScalableArg = true;
         QualType ArgTy = Arg->getType();
-        CheckArgAlignment(Arg->getExprLoc(), FDecl, std::to_string(ArgIdx + 1),
-                          ArgTy, ParamTy);
+        CheckArgAlignment(Arg->getExprLoc(), FDecl, ArgIdx + 1, ArgTy,
+                          ParamTy);
       }
     }
 
@@ -4642,7 +4648,7 @@ void Sema::CheckConstructorCall(FunctionDecl *FDecl, QualType ThisType,
 
   auto *Ctor = cast<CXXConstructorDecl>(FDecl);
   CheckArgAlignment(
-      Loc, FDecl, "'this'", Context.getPointerType(ThisType),
+      Loc, FDecl, /*ParamNumber=*/0, Context.getPointerType(ThisType),
       Context.getPointerType(Ctor->getFunctionObjectParameterType()));
 
   checkCall(FDecl, Proto, /*ThisArg=*/nullptr, Args, /*IsMemberFunction=*/true,
@@ -4685,8 +4691,8 @@ bool Sema::CheckFunctionCall(FunctionDecl *FDecl, CallExpr *TheCall,
     QualType ThisTypeFromDecl = Context.getPointerType(
         cast<CXXMethodDecl>(FDecl)->getFunctionObjectParameterType());
 
-    CheckArgAlignment(TheCall->getRParenLoc(), FDecl, "'this'", ThisType,
-                      ThisTypeFromDecl);
+    CheckArgAlignment(TheCall->getRParenLoc(), FDecl, /*ParamNumber=*/0,
+                      ThisType, ThisTypeFromDecl);
   }
 
   checkCall(FDecl, Proto, ImplicitThis, llvm::ArrayRef(Args, NumArgs),

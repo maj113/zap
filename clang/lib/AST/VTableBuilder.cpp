@@ -3514,8 +3514,8 @@ static bool rebucketPaths(VPtrInfoVector &Paths) {
 MicrosoftVTableContext::~MicrosoftVTableContext() {}
 
 namespace {
-typedef llvm::SetVector<BaseSubobject, std::vector<BaseSubobject>,
-                        llvm::DenseSet<BaseSubobject>> FullPathTy;
+typedef llvm::SetVector<BaseSubobject> FullPathTy;
+typedef SmallVector<FullPathTy, 2> FullPathsTy;
 }
 
 // This recursive function finds all paths from a subobject centered at
@@ -3524,8 +3524,7 @@ static void findPathsToSubobject(ASTContext &Context,
                                  const ASTRecordLayout &MostDerivedLayout,
                                  const CXXRecordDecl *RD, CharUnits Offset,
                                  BaseSubobject IntroducingObject,
-                                 FullPathTy &FullPath,
-                                 std::list<FullPathTy> &Paths) {
+                                 FullPathTy &FullPath, FullPathsTy &Paths) {
   if (BaseSubobject(RD, Offset) == IntroducingObject) {
     Paths.push_back(FullPath);
     return;
@@ -3545,9 +3544,10 @@ static void findPathsToSubobject(ASTContext &Context,
   }
 }
 
-// Return the paths which are not subsets of other paths.
-static void removeRedundantPaths(std::list<FullPathTy> &FullPaths) {
-  FullPaths.remove_if([&](const FullPathTy &SpecificPath) {
+// Return the paths which are not subsets of other paths. A redundant path is
+// removed at once, so the paths checked after it no longer see it.
+static void removeRedundantPaths(FullPathsTy &FullPaths) {
+  auto IsRedundant = [&](const FullPathTy &SpecificPath) {
     for (const FullPathTy &OtherPath : FullPaths) {
       if (&SpecificPath == &OtherPath)
         continue;
@@ -3558,7 +3558,13 @@ static void removeRedundantPaths(std::list<FullPathTy> &FullPaths) {
       }
     }
     return false;
-  });
+  };
+  for (unsigned I = 0; I != FullPaths.size();) {
+    if (IsRedundant(FullPaths[I]))
+      FullPaths.erase(FullPaths.begin() + I);
+    else
+      ++I;
+  }
 }
 
 static CharUnits getOffsetOfFullPath(ASTContext &Context,
@@ -3596,7 +3602,7 @@ static CharUnits getOffsetOfFullPath(ASTContext &Context,
 static const FullPathTy *selectBestPath(ASTContext &Context,
                                         const CXXRecordDecl *RD,
                                         const VPtrInfo &Info,
-                                        std::list<FullPathTy> &FullPaths) {
+                                        FullPathsTy &FullPaths) {
   // Handle some easy cases first.
   if (FullPaths.empty())
     return nullptr;
@@ -3604,7 +3610,7 @@ static const FullPathTy *selectBestPath(ASTContext &Context,
     return &FullPaths.front();
 
   const FullPathTy *BestPath = nullptr;
-  typedef std::set<const CXXMethodDecl *> OverriderSetTy;
+  typedef llvm::SmallSetVector<const CXXMethodDecl *, 4> OverriderSetTy;
   OverriderSetTy LastOverrides;
   for (const FullPathTy &SpecificPath : FullPaths) {
     assert(!SpecificPath.empty());
@@ -3668,7 +3674,7 @@ static void computeFullPathsForVFTables(ASTContext &Context,
                                         VPtrInfoVector &Paths) {
   const ASTRecordLayout &MostDerivedLayout = Context.getASTRecordLayout(RD);
   FullPathTy FullPath;
-  std::list<FullPathTy> FullPaths;
+  FullPathsTy FullPaths;
   for (const std::unique_ptr<VPtrInfo>& Info : Paths) {
     findPathsToSubobject(
         Context, MostDerivedLayout, RD, CharUnits::Zero(),
