@@ -781,7 +781,7 @@ public:
 
   GdbIndexSection(Ctx &);
   template <typename ELFT>
-  static std::unique_ptr<GdbIndexSection> create(Ctx &);
+  static GdbIndexSection *create(Ctx &);
   void writeTo(uint8_t *buf) override;
   size_t getSize() const override { return size; }
   bool isNeeded() const override;

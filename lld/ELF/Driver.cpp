@@ -111,7 +111,7 @@ static void initContext(Ctx &ctx, LinkerScript &script, StringRef arg0) {
                                 "--error-limit=0 to see all errors)";
   ctx.script = &script;
   ctx.symAux.emplace_back();
-  ctx.symtab = std::make_unique<SymbolTable>(ctx);
+  ctx.symtab = make<SymbolTable>(ctx);
   ctx.arg.progName = arg0;
 }
 
@@ -2846,7 +2846,7 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
 
   // Create elfHeader early. We need a dummy section in
   // addReservedSymbols to mark the created symbols as not absolute.
-  ctx.out.elfHeader = std::make_unique<OutputSection>(ctx, "", 0, SHF_ALLOC);
+  ctx.out.elfHeader = make<OutputSection>(ctx, "", 0, SHF_ALLOC);
 
   // We need to create some reserved symbols such as _end. Create them.
   if (!ctx.arg.relocatable)

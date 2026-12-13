@@ -28,7 +28,6 @@ class raw_ostream;
 } // namespace llvm
 
 namespace lld {
-struct SpecificAllocBase;
 class CommonLinkerContext {
 public:
   CommonLinkerContext();
@@ -37,7 +36,6 @@ public:
   llvm::BumpPtrAllocator bAlloc;
   llvm::StringSaver saver{bAlloc};
   llvm::UniqueStringSaver uniqueSaver{bAlloc};
-  llvm::DenseMap<void *, SpecificAllocBase *> instances;
 
   ErrorHandler e;
 };

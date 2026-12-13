@@ -1542,7 +1542,7 @@ void elf::createTaggedSymbols(Ctx &ctx) {
 void elf::setAArch64TargetInfo(Ctx &ctx) {
   if ((ctx.arg.andFeatures & GNU_PROPERTY_AARCH64_FEATURE_1_BTI) ||
       ctx.arg.zPacPlt)
-    ctx.target.reset(new AArch64BtiPac(ctx));
+    ctx.target = make<AArch64BtiPac>(ctx);
   else
-    ctx.target.reset(new AArch64(ctx));
+    ctx.target = make<AArch64>(ctx);
 }

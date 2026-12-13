@@ -669,9 +669,9 @@ static void addRelativeReloc(Ctx &ctx, InputSectionBase &isec,
   //
   // MTE globals may need to store the original addend as well so cannot use
   // relrDyn. TODO: It should be unambiguous when not using R_ADDEND_NEG below?
-  RelrBaseSection *relrDyn = ctx.in.relrDyn.get();
+  RelrBaseSection *relrDyn = ctx.in.relrDyn;
   if (isAArch64Auth)
-    relrDyn = ctx.in.relrAuthDyn.get();
+    relrDyn = ctx.in.relrAuthDyn;
   if (sym.isTagged())
     relrDyn = nullptr;
   if (relrDyn && isec.addralign >= 2 && offsetInSec % 2 == 0) {
@@ -717,7 +717,7 @@ void elf::addGotEntry(Ctx &ctx, Symbol &sym) {
   // If preemptible, emit a GLOB_DAT relocation.
   if (sym.isPreemptible) {
     ctx.in.relaDyn->addReloc(
-        {ctx.target->gotRel, ctx.in.got.get(), off, true, sym, 0, R_ADDEND});
+        {ctx.target->gotRel, ctx.in.got, off, true, sym, 0, R_ADDEND});
     return;
   }
 
@@ -737,7 +737,7 @@ static void addGotAuthEntry(Ctx &ctx, Symbol &sym) {
 
   // If preemptible, emit a GLOB_DAT relocation.
   if (sym.isPreemptible) {
-    ctx.in.relaDyn->addReloc({R_AARCH64_AUTH_GLOB_DAT, ctx.in.got.get(), off,
+    ctx.in.relaDyn->addReloc({R_AARCH64_AUTH_GLOB_DAT, ctx.in.got, off,
                               true, sym, 0, R_ADDEND});
     return;
   }
@@ -746,7 +746,7 @@ static void addGotAuthEntry(Ctx &ctx, Symbol &sym) {
   // non-preemptible and undefined.
   if (!sym.isUndefined())
     ctx.in.relaDyn->addReloc(
-        {R_AARCH64_AUTH_RELATIVE, ctx.in.got.get(), off, false, sym, 0, R_ABS});
+        {R_AARCH64_AUTH_RELATIVE, ctx.in.got, off, false, sym, 0, R_ABS});
 }
 
 static void addTpOffsetGotEntry(Ctx &ctx, Symbol &sym) {
@@ -1162,7 +1162,7 @@ static bool handleNonPreemptibleIfunc(Ctx &ctx, Symbol &sym, uint16_t flags) {
     sym.isInIplt = true;
     sym.allocateAux(ctx);
     ctx.symAux.back().pltIdx = ctx.symAux[irelativeSym->auxIdx].pltIdx;
-    d.section = ctx.in.iplt.get();
+    d.section = ctx.in.iplt;
     d.value = d.getPltIdx(ctx) * ctx.target->ipltEntrySize;
     d.size = 0;
     // It's important to set the symbol type here so that dynamic loaders
@@ -1229,7 +1229,7 @@ void elf::postScanRelocations(Ctx &ctx) {
 
     if (!sym.isTls())
       return;
-    GotSection *got = ctx.in.got.get();
+    GotSection *got = ctx.in.got;
 
     if (flags & (NEEDS_TLSDESC | NEEDS_TLSDESC_AUTH)) {
       if ((flags & NEEDS_TLSDESC) && (flags & NEEDS_TLSDESC_AUTH)) {
@@ -1280,7 +1280,7 @@ void elf::postScanRelocations(Ctx &ctx) {
     }
   };
 
-  GotSection *got = ctx.in.got.get();
+  GotSection *got = ctx.in.got;
   if (ctx.needsTlsLd.load(std::memory_order_relaxed) && got->addTlsIndex()) {
     if (ctx.arg.shared)
       ctx.in.relaDyn->addReloc(
