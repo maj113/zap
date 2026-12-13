@@ -1335,35 +1335,6 @@ private:
 
 } // end of anonymous namespace
 
-double codelayout::calcExtTspScore(ArrayRef<uint64_t> Order,
-                                   ArrayRef<uint64_t> NodeSizes,
-                                   ArrayRef<EdgeCount> EdgeCounts) {
-  // Estimate addresses of the blocks in memory.
-  SmallVector<uint64_t> Addr(NodeSizes.size(), 0);
-  for (uint64_t Idx = 1; Idx < Order.size(); Idx++)
-    Addr[Order[Idx]] = Addr[Order[Idx - 1]] + NodeSizes[Order[Idx - 1]];
-  SmallVector<uint64_t> OutDegree(NodeSizes.size(), 0);
-  for (auto &Edge : EdgeCounts)
-    ++OutDegree[Edge.src];
-
-  // Increase the score for each jump.
-  double Score = 0;
-  for (auto &Edge : EdgeCounts) {
-    bool IsConditional = OutDegree[Edge.src] > 1;
-    Score += ::extTSPScore(Addr[Edge.src], NodeSizes[Edge.src], Addr[Edge.dst],
-                           Edge.count, IsConditional);
-  }
-  return Score;
-}
-
-double codelayout::calcExtTspScore(ArrayRef<uint64_t> NodeSizes,
-                                   ArrayRef<EdgeCount> EdgeCounts) {
-  SmallVector<uint64_t> Order(NodeSizes.size());
-  for (uint64_t Idx = 0; Idx < NodeSizes.size(); Idx++)
-    Order[Idx] = Idx;
-  return calcExtTspScore(Order, NodeSizes, EdgeCounts);
-}
-
 std::vector<uint64_t> codelayout::computeCacheDirectedLayout(
     const CDSortConfig &Config, ArrayRef<uint64_t> FuncSizes,
     ArrayRef<uint64_t> FuncCounts, ArrayRef<EdgeCount> CallCounts,
