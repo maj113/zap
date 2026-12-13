@@ -988,16 +988,14 @@ public:
       /// For construct decls, the naming class is the target type.
       struct F Function;
 
-      /// When Kind = SK_ConversionSequence, the implicit conversion
-      /// sequence.
-      ImplicitConversionSequence *ICS;
+      /// When Kind = SK_ConversionSequence, the index of the implicit
+      /// conversion sequence in the sequence's Conversions.
+      unsigned ConversionIndex;
 
       /// When Kind = SK_RewrapInitList, the syntactic form of the
       /// wrapping list.
       InitListExpr *WrappingSyntacticList;
     };
-
-    void Destroy();
   };
 
 private:
@@ -1006,6 +1004,9 @@ private:
 
   /// Steps taken by this initialization.
   SmallVector<Step, 4> Steps;
+
+  /// The implicit conversion sequences of the SK_ConversionSequence steps.
+  SmallVector<ImplicitConversionSequence, 1> Conversions;
 
 public:
   /// Describes why initialization failed.
@@ -1203,8 +1204,6 @@ public:
   void InitializeFrom(Sema &S, const InitializedEntity &Entity,
                       const InitializationKind &Kind, MultiExprArg Args,
                       bool TopLevelOfInitList, bool TreatUnavailableAsInvalid);
-
-  ~InitializationSequence();
 
   /// Perform the actual initialization of the given entity based on
   /// the computed initialization sequence.
