@@ -35,7 +35,6 @@ Parser::DeclGroupPtrTy Parser::ParseNamespace(DeclaratorContext Context,
                                               SourceLocation InlineLoc) {
   assert(Tok.is(tok::kw_namespace) && "Not a namespace!");
   SourceLocation NamespaceLoc = ConsumeToken(); // eat the 'namespace'.
-  ObjCDeclContextSwitch ObjCDC(*this);
 
   SourceLocation IdentLoc;
   IdentifierInfo *Ident = nullptr;
@@ -415,7 +414,6 @@ Parser::DeclGroupPtrTy Parser::ParseUsingDirectiveOrDeclaration(
     DeclaratorContext Context, const ParsedTemplateInfo &TemplateInfo,
     SourceLocation &DeclEnd, ParsedAttributes &Attrs) {
   assert(Tok.is(tok::kw_using) && "Not using token");
-  ObjCDeclContextSwitch ObjCDC(*this);
 
   // Eat 'using'.
   SourceLocation UsingLoc = ConsumeToken();
@@ -2655,17 +2653,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclaration(
     ParsedTemplateInfo &TemplateInfo, ParsingDeclRAIIObject *TemplateDiags) {
   assert(getLangOpts().CPlusPlus &&
          "ParseCXXClassMemberDeclaration should only be called in C++ mode");
-  if (Tok.is(tok::at)) {
-    if (getLangOpts().ObjC && NextToken().isObjCAtKeyword(tok::objc_defs))
-      Diag(Tok, diag::err_at_defs_cxx);
-    else
-      Diag(Tok, diag::err_at_in_class);
-
-    ConsumeToken();
-    SkipUntil(tok::r_brace, StopAtSemi);
-    return nullptr;
-  }
-
   // Turn on colon protection early, while parsing declspec, although there is
   // nothing to protect there. It prevents from false errors if error recovery
   // incorrectly determines where the declspec ends, as in the example:
@@ -2739,7 +2726,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclaration(
   if (Tok.is(tok::kw_template)) {
     assert(!TemplateInfo.TemplateParams &&
            "Nested template improperly parsed?");
-    ObjCDeclContextSwitch ObjCDC(*this);
     SourceLocation DeclEnd;
     return ParseTemplateDeclarationOrSpecialization(DeclaratorContext::Member,
                                                     DeclEnd, AccessAttrs, AS);

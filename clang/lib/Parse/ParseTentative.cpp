@@ -234,9 +234,6 @@ Parser::TPResult Parser::TryConsumeDeclarationSpecifier() {
     [[fallthrough]];
   default:
     ConsumeAnyToken();
-
-    if (getLangOpts().ObjC && Tok.is(tok::less))
-      return TryParseProtocolQualifiers();
     break;
   }
 
@@ -297,7 +294,7 @@ Parser::TryParseInitDeclaratorList(bool MayHaveTrailingReturnType) {
       // A left-brace here is sufficient to disambiguate the parse; an
       // expression can never be followed directly by a braced-init-list.
       return TPResult::True;
-    } else if (Tok.is(tok::equal) || isTokIdentifier_in()) {
+    } else if (Tok.is(tok::equal)) {
       // MSVC and g++ won't examine the rest of declarators if '=' is
       // encountered; they just conclude that we have a declaration.
       // EDG parses the initializer completely, which is the proper behavior
@@ -614,9 +611,7 @@ bool Parser::isCXXTypeId(TentativeCXXTypeIdContext Context, bool &isAmbiguous) {
   return TPR == TPResult::True;
 }
 
-CXX11AttributeKind
-Parser::isCXX11AttributeSpecifier(bool Disambiguate,
-                                  bool OuterMightBeMessageSend) {
+CXX11AttributeKind Parser::isCXX11AttributeSpecifier(bool Disambiguate) {
   // alignas is an attribute specifier in C++ but not in C23.
   if (Tok.is(tok::kw_alignas) && !getLangOpts().C23)
     return CXX11AttributeKind::AttributeSpecifier;
@@ -627,8 +622,8 @@ Parser::isCXX11AttributeSpecifier(bool Disambiguate,
   if (Tok.isNot(tok::l_square) || NextToken().isNot(tok::l_square))
     return CXX11AttributeKind::NotAttributeSpecifier;
 
-  // No tentative parsing if we don't need to look for ']]' or a lambda.
-  if (!Disambiguate && !getLangOpts().ObjC)
+  // No tentative parsing if we don't need to look for ']]'.
+  if (!Disambiguate)
     return CXX11AttributeKind::AttributeSpecifier;
 
   // '[[using ns: ...]]' is an attribute.
@@ -639,127 +634,13 @@ Parser::isCXX11AttributeSpecifier(bool Disambiguate,
 
   // Opening brackets were checked for above.
   ConsumeBracket();
-
-  if (!getLangOpts().ObjC) {
-    ConsumeBracket();
-
-    bool IsAttribute = SkipUntil(tok::r_square);
-    IsAttribute &= Tok.is(tok::r_square);
-
-    return IsAttribute ? CXX11AttributeKind::AttributeSpecifier
-                       : CXX11AttributeKind::InvalidAttributeSpecifier;
-  }
-
-  // In Obj-C++11, we need to distinguish four situations:
-  //  1a) int x[[attr]];                     C++11 attribute.
-  //  1b) [[attr]];                          C++11 statement attribute.
-  //   2) int x[[obj](){ return 1; }()];     Lambda in array size/index.
-  //  3a) int x[[obj get]];                  Message send in array size/index.
-  //  3b) [[Class alloc] init];              Message send in message send.
-  //   4) [[obj]{ return self; }() doStuff]; Lambda in message send.
-  // (1) is an attribute, (2) is ill-formed, and (3) and (4) are accepted.
-
-  // Check to see if this is a lambda-expression.
-  // FIXME: If this disambiguation is too slow, fold the tentative lambda parse
-  // into the tentative attribute parse below.
-  {
-    RevertingTentativeParsingAction LambdaTPA(*this);
-    LambdaIntroducer Intro;
-    LambdaIntroducerTentativeParse Tentative;
-    if (ParseLambdaIntroducer(Intro, &Tentative)) {
-      // We hit a hard error after deciding this was not an attribute.
-      // FIXME: Don't parse and annotate expressions when disambiguating
-      // against an attribute.
-      return CXX11AttributeKind::NotAttributeSpecifier;
-    }
-
-    switch (Tentative) {
-    case LambdaIntroducerTentativeParse::MessageSend:
-      // Case 3: The inner construct is definitely a message send, so the
-      // outer construct is definitely not an attribute.
-      return CXX11AttributeKind::NotAttributeSpecifier;
-
-    case LambdaIntroducerTentativeParse::Success:
-    case LambdaIntroducerTentativeParse::Incomplete:
-      // This is a lambda-introducer or attribute-specifier.
-      if (Tok.is(tok::r_square))
-        // Case 1: C++11 attribute.
-        return CXX11AttributeKind::AttributeSpecifier;
-
-      if (OuterMightBeMessageSend)
-        // Case 4: Lambda in message send.
-        return CXX11AttributeKind::NotAttributeSpecifier;
-
-      // Case 2: Lambda in array size / index.
-      return CXX11AttributeKind::InvalidAttributeSpecifier;
-
-    case LambdaIntroducerTentativeParse::Invalid:
-      // No idea what this is; we couldn't parse it as a lambda-introducer.
-      // Might still be an attribute-specifier or a message send.
-      break;
-    }
-  }
-
   ConsumeBracket();
 
-  // If we don't have a lambda-introducer, then we have an attribute or a
-  // message-send.
-  bool IsAttribute = true;
-  while (Tok.isNot(tok::r_square)) {
-    if (Tok.is(tok::comma)) {
-      // Case 1: Stray commas can only occur in attributes.
-      return CXX11AttributeKind::AttributeSpecifier;
-    }
+  bool IsAttribute = SkipUntil(tok::r_square);
+  IsAttribute &= Tok.is(tok::r_square);
 
-    // Parse the attribute-token, if present.
-    // C++11 [dcl.attr.grammar]:
-    //   If a keyword or an alternative token that satisfies the syntactic
-    //   requirements of an identifier is contained in an attribute-token,
-    //   it is considered an identifier.
-    SourceLocation Loc;
-    if (!TryParseCXX11AttributeIdentifier(Loc)) {
-      IsAttribute = false;
-      break;
-    }
-    if (Tok.is(tok::coloncolon)) {
-      ConsumeToken();
-      if (!TryParseCXX11AttributeIdentifier(Loc)) {
-        IsAttribute = false;
-        break;
-      }
-    }
-
-    // Parse the attribute-argument-clause, if present.
-    if (Tok.is(tok::l_paren)) {
-      ConsumeParen();
-      if (!SkipUntil(tok::r_paren)) {
-        IsAttribute = false;
-        break;
-      }
-    }
-
-    TryConsumeToken(tok::ellipsis);
-
-    if (!TryConsumeToken(tok::comma))
-      break;
-  }
-
-  // An attribute must end ']]'.
-  if (IsAttribute) {
-    if (Tok.is(tok::r_square)) {
-      ConsumeBracket();
-      IsAttribute = Tok.is(tok::r_square);
-    } else {
-      IsAttribute = false;
-    }
-  }
-
-  if (IsAttribute)
-    // Case 1: C++11 statement attribute.
-    return CXX11AttributeKind::AttributeSpecifier;
-
-  // Case 3: Message send.
-  return CXX11AttributeKind::NotAttributeSpecifier;
+  return IsAttribute ? CXX11AttributeKind::AttributeSpecifier
+                     : CXX11AttributeKind::InvalidAttributeSpecifier;
 }
 
 bool Parser::TrySkipAttributes() {
@@ -1105,8 +986,8 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
       return TPResult::True;
 
     const Token &Next = NextToken();
-    // In 'foo bar', 'foo' is always a type name outside of Objective-C.
-    if (!getLangOpts().ObjC && Next.is(tok::identifier))
+    // In 'foo bar', 'foo' is always a type name.
+    if (Next.is(tok::identifier))
       return TPResult::True;
 
     // If this identifier was reverted from a token ID, and the next token
@@ -1461,28 +1342,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
 
   case tok::annot_typename:
   case_typename:
-    // In Objective-C, we might have a protocol-qualified type.
-    if (getLangOpts().ObjC && NextToken().is(tok::less)) {
-      // Tentatively parse the protocol qualifiers.
-      RevertingTentativeParsingAction PA(*this);
-      ConsumeAnyToken(); // The type token
-
-      TPResult TPR = TryParseProtocolQualifiers();
-      bool isFollowedByParen = Tok.is(tok::l_paren);
-      bool isFollowedByBrace = Tok.is(tok::l_brace);
-
-      if (TPR == TPResult::Error)
-        return TPResult::Error;
-
-      if (isFollowedByParen)
-        return TPResult::Ambiguous;
-
-      if (getLangOpts().CPlusPlus11 && isFollowedByBrace)
-        return BracedCastResult;
-
-      return TPResult::True;
-    }
-
     [[fallthrough]];
 
   case tok::kw_char:
@@ -1534,9 +1393,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
       }
       return BracedCastResult;
     }
-
-    if (isStartOfObjCClassMessageMissingOpenBracket())
-      return TPResult::False;
 
     return TPResult::True;
 
@@ -1677,28 +1533,6 @@ Parser::TPResult Parser::TryParseTypeofSpecifier() {
   return TPResult::Ambiguous;
 }
 
-Parser::TPResult Parser::TryParseProtocolQualifiers() {
-  assert(Tok.is(tok::less) && "Expected '<' for qualifier list");
-  ConsumeToken();
-  do {
-    if (Tok.isNot(tok::identifier))
-      return TPResult::Error;
-    ConsumeToken();
-
-    if (Tok.is(tok::comma)) {
-      ConsumeToken();
-      continue;
-    }
-
-    if (Tok.is(tok::greater)) {
-      ConsumeToken();
-      return TPResult::Ambiguous;
-    }
-  } while (false);
-
-  return TPResult::Error;
-}
-
 bool Parser::isCXXFunctionDeclarator(
     bool *IsAmbiguous, ImplicitTypenameContext AllowImplicitTypename) {
 
@@ -1769,8 +1603,7 @@ Parser::TPResult Parser::TryParseParameterDeclarationClause(
     }
 
     // An attribute-specifier-seq here is a sign of a function declarator.
-    if (isCXX11AttributeSpecifier(/*Disambiguate*/ false,
-                                  /*OuterMightBeMessageSend*/ true) !=
+    if (isCXX11AttributeSpecifier() !=
         CXX11AttributeKind::NotAttributeSpecifier)
       return TPResult::True;
 

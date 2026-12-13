@@ -37,9 +37,7 @@ class ParsingDeclSpec;
 class ParsingDeclarator;
 class ParsingFieldDeclarator;
 class ColonProtectionRAIIObject;
-class InMessageExpressionRAIIObject;
 class PoisonSEHIdentifiersRAIIObject;
-class ObjCTypeParamList;
 
 enum class AnnotatedNameKind {
   /// Annotation has failed and emitted an error.
@@ -75,20 +73,6 @@ enum class ParsedTemplateKind {
 };
 
 enum class CachedInitKind { DefaultArgument, DefaultInitializer };
-
-// Definitions for Objective-c context sensitive keywords recognition.
-enum class ObjCTypeQual {
-  in = 0,
-  out,
-  inout,
-  oneway,
-  bycopy,
-  byref,
-  nonnull,
-  nullable,
-  null_unspecified,
-  NumQuals
-};
 
 /// If a typo should be encountered, should typo correction suggest type names,
 /// non type names, or both?
@@ -259,7 +243,6 @@ class Parser {
   // 5. Expressions (ParseExpr.cpp)
   // 6. C++ Expressions (ParseExprCXX.cpp)
   // 7. Initializers (ParseInit.cpp)
-  // 8. Objective-C Constructs (ParseObjc.cpp)
   // 10. Pragmas (ParsePragma.cpp)
   // 11. Statements (ParseStmt.cpp)
   // 12. `inline asm` Statement (ParseStmtAsm.cpp)
@@ -922,12 +905,6 @@ private:
   ///         declaration
   /// [GNU]   asm-definition
   /// [GNU]   __extension__ external-declaration
-  /// [OBJC]  objc-class-definition
-  /// [OBJC]  objc-class-declaration
-  /// [OBJC]  objc-alias-declaration
-  /// [OBJC]  objc-protocol-definition
-  /// [OBJC]  objc-method-definition
-  /// [OBJC]  @end
   /// [C++]   linkage-specification
   /// [GNU] asm-definition:
   ///         simple-asm-expr ';'
@@ -1074,13 +1051,9 @@ private:
   /// \endverbatim
   DeclGroupPtrTy ParseModuleDecl(Sema::ModuleImportState &ImportState);
 
-  /// Parse a module import declaration. This is essentially the same for
-  /// Objective-C and C++20 except for the leading '@' (in ObjC) and the
-  /// trailing optional attributes (in C++).
+  /// Parse a module import declaration.
   ///
   /// \verbatim
-  /// [ObjC]  @import declaration:
-  ///           '@' 'import' module-name ';'
   /// [ModTS] module-import-declaration:
   ///           'import' module-name attribute-specifier-seq[opt] ';'
   /// [C++20] module-import-declaration:
@@ -1091,8 +1064,7 @@ private:
   ///           'export'[opt] 'import' header-name
   ///                   attribute-specifier-seq[opt] ';'
   /// \endverbatim
-  Decl *ParseModuleImport(SourceLocation AtLoc,
-                          Sema::ModuleImportState &ImportState);
+  Decl *ParseModuleImport(Sema::ModuleImportState &ImportState);
 
   /// Try recover parser when module annotation appears where it must not
   /// be found.
@@ -1503,8 +1475,6 @@ private:
     DSC_template_param,     // template parameter context
     DSC_template_arg,       // template argument context
     DSC_template_type_arg,  // template type argument context
-    DSC_objc_method_result, // ObjC method result context, enables
-                            // 'instancetype'
     DSC_condition,          // condition declaration context
     DSC_association, // A _Generic selection expression's type association
     DSC_new,         // C++ new expression
@@ -1519,7 +1489,6 @@ private:
     case DeclSpecContext::DSC_template_arg:
     case DeclSpecContext::DSC_class:
     case DeclSpecContext::DSC_top_level:
-    case DeclSpecContext::DSC_objc_method_result:
     case DeclSpecContext::DSC_condition:
       return false;
 
@@ -1560,7 +1529,6 @@ private:
     case DeclSpecContext::DSC_class:
     case DeclSpecContext::DSC_top_level:
     case DeclSpecContext::DSC_alias_declaration:
-    case DeclSpecContext::DSC_objc_method_result:
       return AllowDefiningTypeSpec::Yes;
 
     case DeclSpecContext::DSC_condition:
@@ -1593,7 +1561,6 @@ private:
       return true;
 
     case DeclSpecContext::DSC_alias_declaration:
-    case DeclSpecContext::DSC_objc_method_result:
     case DeclSpecContext::DSC_condition:
     case DeclSpecContext::DSC_template_param:
     case DeclSpecContext::DSC_template_type_arg:
@@ -1625,7 +1592,6 @@ private:
     case DeclSpecContext::DSC_new:
       return true;
 
-    case DeclSpecContext::DSC_objc_method_result:
     case DeclSpecContext::DSC_template_type_arg:
     case DeclSpecContext::DSC_trailing:
     case DeclSpecContext::DSC_alias_declaration:
@@ -1650,7 +1616,6 @@ private:
       return ImplicitTypenameContext::Yes;
 
     case DeclSpecContext::DSC_normal:
-    case DeclSpecContext::DSC_objc_method_result:
     case DeclSpecContext::DSC_condition:
     case DeclSpecContext::DSC_template_arg:
     case DeclSpecContext::DSC_association:
@@ -2242,9 +2207,8 @@ private:
     }
   }
 
-  bool MaybeParseCXX11Attributes(ParsedAttributes &Attrs,
-                                 bool OuterMightBeMessageSend = false) {
-    if (isAllowedCXX11AttributeSpecifier(false, OuterMightBeMessageSend)) {
+  bool MaybeParseCXX11Attributes(ParsedAttributes &Attrs) {
+    if (isAllowedCXX11AttributeSpecifier()) {
       ParseCXX11Attributes(Attrs);
       return true;
     }
@@ -2288,6 +2252,12 @@ private:
 
   void ParseBorlandTypeAttributes(ParsedAttributes &attrs);
   void ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs);
+
+  /// Retrieve the underscored keyword (_Nonnull, _Nullable) that corresponds
+  /// to the given nullability kind.
+  IdentifierInfo *getNullabilityKeyword(NullabilityKind nullability) {
+    return Actions.getNullabilityKeyword(nullability);
+  }
 
   /// Parse a version number.
   ///
@@ -2924,10 +2894,9 @@ private:
   /// [[]] attributes are enabled, whereas the latter is true whenever
   /// such a keyword appears.  The arguments are as for
   /// isCXX11AttributeSpecifier.
-  bool isAllowedCXX11AttributeSpecifier(bool Disambiguate = false,
-                                        bool OuterMightBeMessageSend = false) {
+  bool isAllowedCXX11AttributeSpecifier(bool Disambiguate = false) {
     return (Tok.isRegularKeywordAttribute() ||
-            isCXX11AttributeSpecifier(Disambiguate, OuterMightBeMessageSend) !=
+            isCXX11AttributeSpecifier(Disambiguate) !=
                 CXX11AttributeKind::NotAttributeSpecifier);
   }
 
@@ -3758,13 +3727,6 @@ private:
   ExprResult ParseStringLiteralExpression(bool AllowUserDefinedLiteral,
                                           bool Unevaluated);
 
-  /// This routine is called when the '@' is seen and consumed.
-  /// Current token is an Identifier and is not a 'try'. This
-  /// routine is necessary to disambiguate \@try-statement from,
-  /// for example, \@encode-expression.
-  ///
-  ExprResult ParseExpressionWithLeadingAt(SourceLocation AtLoc);
-
   /// This routine is called when a leading '__extension__' is seen and
   /// consumed.  This is necessary because the token gets consumed in the
   /// process of disambiguating between an expression and a declaration.
@@ -3846,11 +3808,6 @@ private:
   /// [GNU]   '__builtin_source_location' '(' ')'
   /// [GNU]   '__builtin_types_compatible_p' '(' type-name ',' type-name ')'
   /// [GNU]   '__null'
-  /// [OBJC]  '[' objc-message-expr ']'
-  /// [OBJC]  '\@selector' '(' objc-selector-arg ')'
-  /// [OBJC]  '\@protocol' '(' identifier ')'
-  /// [OBJC]  '\@encode' '(' type-name ')'
-  /// [OBJC]  objc-string-literal
   /// [C++]   simple-type-specifier '(' expression-list[opt] ')'      [C++ 5.2.3]
   /// [C++11] simple-type-specifier braced-init-list                  [C++11 5.2.3]
   /// [C++]   typename-specifier '(' expression-list[opt] ')'         [C++ 5.2.3]
@@ -4196,12 +4153,6 @@ private:
   /// \endverbatim
   ExprResult ParseGenericSelectionExpression();
 
-  /// ParseObjCBoolLiteral - This handles the objective-c Boolean literals.
-  ///
-  ///         '__objc_yes'
-  ///         '__objc_no'
-  ExprResult ParseObjCBoolLiteral();
-
   /// Parse A C++1z fold-expression after the opening paren and optional
   /// left-hand-side expression.
   ///
@@ -4229,19 +4180,6 @@ private:
   /// [clang]   '(' parameter-list ')'
   /// \endverbatim
   ExprResult ParseBlockLiteralExpression(); // ^{...}
-
-  /// Parse an assignment expression where part of an Objective-C message
-  /// send has already been parsed.
-  ///
-  /// In this case \p LBracLoc indicates the location of the '[' of the message
-  /// send, and either \p ReceiverName or \p ReceiverExpr is non-null indicating
-  /// the receiver of the message.
-  ///
-  /// Since this handles full assignment-expression's, it handles postfix
-  /// expressions and other binary operators for these expressions as well.
-  ExprResult ParseAssignmentExprWithObjCMessageExprStart(
-      SourceLocation LBracloc, SourceLocation SuperLoc, ParsedType ReceiverType,
-      Expr *ReceiverExpr);
 
   /// Return true if we know that we are definitely looking at a
   /// decl-specifier, and isn't part of an expression such as a function-style
@@ -4561,12 +4499,6 @@ private:
   /// \endverbatim
   ///
   ExprResult ParseLambdaExpression();
-
-  /// Use lookahead and potentially tentative parsing to determine if we are
-  /// looking at a C++11 lambda expression, and parse it if we are.
-  ///
-  /// If we are not looking at a lambda expression, returns ExprError().
-  ExprResult TryParseLambdaExpression();
 
   /// Parse a lambda introducer.
   /// \param Intro A LambdaIntroducer filled in with information about the
@@ -5180,10 +5112,6 @@ private:
   ///
   /// We allow the C99 syntax extensions in C++20, but do not allow the C++20
   /// extension (a braced-init-list after the designator with no '=') in C99.
-  ///
-  /// NOTE: [OBC] allows '[ objc-receiver objc-message-args ]' as an
-  /// initializer (because it is an expression).  We need to consider this case
-  /// when parsing array designators.
   ExprResult ParseInitializerWithPotentialDesignator();
 
   ExprResult createEmbedExpr();
@@ -5195,727 +5123,6 @@ private:
   // __if_exists/if_not_exists statement.
   bool ParseMicrosoftIfExistsBraceInitializer(ExprVector &InitExprs,
                                               bool &InitExprsOk);
-
-  ///@}
-
-  //
-  //
-  // -------------------------------------------------------------------------
-  //
-  //
-
-  /// \name Objective-C Constructs
-  /// Implementations are in ParseObjc.cpp
-  ///@{
-
-public:
-  friend class InMessageExpressionRAIIObject;
-  friend class ObjCDeclContextSwitch;
-
-  ObjCContainerDecl *getObjCDeclContext() const {
-    return Actions.ObjC().getObjCDeclContext();
-  }
-
-  /// Retrieve the underscored keyword (_Nonnull, _Nullable) that corresponds
-  /// to the given nullability kind.
-  IdentifierInfo *getNullabilityKeyword(NullabilityKind nullability) {
-    return Actions.getNullabilityKeyword(nullability);
-  }
-
-private:
-  /// Objective-C contextual keywords.
-  IdentifierInfo *Ident_instancetype;
-
-  /// Ident_super - IdentifierInfo for "super", to support fast
-  /// comparison.
-  IdentifierInfo *Ident_super;
-
-  /// When true, we are directly inside an Objective-C message
-  /// send expression.
-  ///
-  /// This is managed by the \c InMessageExpressionRAIIObject class, and
-  /// should not be set directly.
-  bool InMessageExpression;
-
-  /// True if we are within an Objective-C container while parsing C-like decls.
-  ///
-  /// This is necessary because Sema thinks we have left the container
-  /// to parse the C-like decls, meaning Actions.ObjC().getObjCDeclContext()
-  /// will be NULL.
-  bool ParsingInObjCContainer;
-
-  /// Returns true if the current token is the identifier 'instancetype'.
-  ///
-  /// Should only be used in Objective-C language modes.
-  bool isObjCInstancetype() {
-    assert(getLangOpts().ObjC);
-    if (Tok.isAnnotation())
-      return false;
-    if (!Ident_instancetype)
-      Ident_instancetype = PP.getIdentifierInfo("instancetype");
-    return Tok.getIdentifierInfo() == Ident_instancetype;
-  }
-
-  /// ObjCDeclContextSwitch - An object used to switch context from
-  /// an objective-c decl context to its enclosing decl context and
-  /// back.
-  class ObjCDeclContextSwitch {
-    Parser &P;
-    ObjCContainerDecl *DC;
-    SaveAndRestore<bool> WithinObjCContainer;
-
-  public:
-    explicit ObjCDeclContextSwitch(Parser &p)
-        : P(p), DC(p.getObjCDeclContext()),
-          WithinObjCContainer(P.ParsingInObjCContainer, DC != nullptr) {
-      if (DC)
-        P.Actions.ObjC().ActOnObjCTemporaryExitContainerContext(DC);
-    }
-    ~ObjCDeclContextSwitch() {
-      if (DC)
-        P.Actions.ObjC().ActOnObjCReenterContainerContext(DC);
-    }
-  };
-
-  void CheckNestedObjCContexts(SourceLocation AtLoc);
-
-  void ParseLexedObjCMethodDefs(LexedMethod &LM, bool parseMethod);
-
-  // Objective-C External Declarations
-
-  /// Skips attributes after an Objective-C @ directive. Emits a diagnostic.
-  void MaybeSkipAttributes(tok::ObjCKeywordKind Kind);
-
-  /// ParseObjCAtDirectives - Handle parts of the external-declaration
-  /// production:
-  /// \verbatim
-  ///       external-declaration: [C99 6.9]
-  /// [OBJC]  objc-class-definition
-  /// [OBJC]  objc-class-declaration
-  /// [OBJC]  objc-alias-declaration
-  /// [OBJC]  objc-protocol-definition
-  /// [OBJC]  objc-method-definition
-  /// [OBJC]  '@' 'end'
-  /// \endverbatim
-  DeclGroupPtrTy ParseObjCAtDirectives(ParsedAttributes &DeclAttrs,
-                                       ParsedAttributes &DeclSpecAttrs);
-
-  ///
-  /// \verbatim
-  /// objc-class-declaration:
-  ///    '@' 'class' objc-class-forward-decl (',' objc-class-forward-decl)* ';'
-  ///
-  /// objc-class-forward-decl:
-  ///   identifier objc-type-parameter-list[opt]
-  /// \endverbatim
-  ///
-  DeclGroupPtrTy ParseObjCAtClassDeclaration(SourceLocation atLoc);
-
-  ///
-  /// \verbatim
-  ///   objc-interface:
-  ///     objc-class-interface-attributes[opt] objc-class-interface
-  ///     objc-category-interface
-  ///
-  ///   objc-class-interface:
-  ///     '@' 'interface' identifier objc-type-parameter-list[opt]
-  ///       objc-superclass[opt] objc-protocol-refs[opt]
-  ///       objc-class-instance-variables[opt]
-  ///       objc-interface-decl-list
-  ///     @end
-  ///
-  ///   objc-category-interface:
-  ///     '@' 'interface' identifier objc-type-parameter-list[opt]
-  ///       '(' identifier[opt] ')' objc-protocol-refs[opt]
-  ///       objc-interface-decl-list
-  ///     @end
-  ///
-  ///   objc-superclass:
-  ///     ':' identifier objc-type-arguments[opt]
-  ///
-  ///   objc-class-interface-attributes:
-  ///     __attribute__((visibility("default")))
-  ///     __attribute__((visibility("hidden")))
-  ///     __attribute__((deprecated))
-  ///     __attribute__((unavailable))
-  ///     __attribute__((objc_exception)) - used by NSException on 64-bit
-  ///     __attribute__((objc_root_class))
-  /// \endverbatim
-  ///
-  Decl *ParseObjCAtInterfaceDeclaration(SourceLocation AtLoc,
-                                        ParsedAttributes &prefixAttrs);
-
-  /// Class to handle popping type parameters when leaving the scope.
-  class ObjCTypeParamListScope;
-
-  /// Parse an objc-type-parameter-list.
-  ObjCTypeParamList *parseObjCTypeParamList();
-
-  /// Parse an Objective-C type parameter list, if present, or capture
-  /// the locations of the protocol identifiers for a list of protocol
-  /// references.
-  ///
-  /// \verbatim
-  ///   objc-type-parameter-list:
-  ///     '<' objc-type-parameter (',' objc-type-parameter)* '>'
-  ///
-  ///   objc-type-parameter:
-  ///     objc-type-parameter-variance? identifier objc-type-parameter-bound[opt]
-  ///
-  ///   objc-type-parameter-bound:
-  ///     ':' type-name
-  ///
-  ///   objc-type-parameter-variance:
-  ///     '__covariant'
-  ///     '__contravariant'
-  /// \endverbatim
-  ///
-  /// \param lAngleLoc The location of the starting '<'.
-  ///
-  /// \param protocolIdents Will capture the list of identifiers, if the
-  /// angle brackets contain a list of protocol references rather than a
-  /// type parameter list.
-  ///
-  /// \param rAngleLoc The location of the ending '>'.
-  ObjCTypeParamList *parseObjCTypeParamListOrProtocolRefs(
-      ObjCTypeParamListScope &Scope, SourceLocation &lAngleLoc,
-      SmallVectorImpl<IdentifierLoc> &protocolIdents, SourceLocation &rAngleLoc,
-      bool mayBeProtocolList = true);
-
-  void HelperActionsForIvarDeclarations(ObjCContainerDecl *interfaceDecl,
-                                        SourceLocation atLoc,
-                                        BalancedDelimiterTracker &T,
-                                        SmallVectorImpl<Decl *> &AllIvarDecls,
-                                        bool RBraceMissing);
-
-  /// \verbatim
-  ///   objc-class-instance-variables:
-  ///     '{' objc-instance-variable-decl-list[opt] '}'
-  ///
-  ///   objc-instance-variable-decl-list:
-  ///     objc-visibility-spec
-  ///     objc-instance-variable-decl ';'
-  ///     ';'
-  ///     objc-instance-variable-decl-list objc-visibility-spec
-  ///     objc-instance-variable-decl-list objc-instance-variable-decl ';'
-  ///     objc-instance-variable-decl-list static_assert-declaration
-  ///     objc-instance-variable-decl-list ';'
-  ///
-  ///   objc-visibility-spec:
-  ///     @private
-  ///     @protected
-  ///     @public
-  ///     @package [OBJC2]
-  ///
-  ///   objc-instance-variable-decl:
-  ///     struct-declaration
-  /// \endverbatim
-  ///
-  void ParseObjCClassInstanceVariables(ObjCContainerDecl *interfaceDecl,
-                                       tok::ObjCKeywordKind visibility,
-                                       SourceLocation atLoc);
-
-  /// \verbatim
-  ///   objc-protocol-refs:
-  ///     '<' identifier-list '>'
-  /// \endverbatim
-  ///
-  bool ParseObjCProtocolReferences(
-      SmallVectorImpl<Decl *> &P, SmallVectorImpl<SourceLocation> &PLocs,
-      bool WarnOnDeclarations, bool ForObjCContainer, SourceLocation &LAngleLoc,
-      SourceLocation &EndProtoLoc, bool consumeLastToken);
-
-  /// Parse the first angle-bracket-delimited clause for an
-  /// Objective-C object or object pointer type, which may be either
-  /// type arguments or protocol qualifiers.
-  ///
-  /// \verbatim
-  ///   objc-type-arguments:
-  ///     '<' type-name '...'[opt] (',' type-name '...'[opt])* '>'
-  /// \endverbatim
-  ///
-  void parseObjCTypeArgsOrProtocolQualifiers(
-      ParsedType baseType, SourceLocation &typeArgsLAngleLoc,
-      SmallVectorImpl<ParsedType> &typeArgs, SourceLocation &typeArgsRAngleLoc,
-      SourceLocation &protocolLAngleLoc, SmallVectorImpl<Decl *> &protocols,
-      SmallVectorImpl<SourceLocation> &protocolLocs,
-      SourceLocation &protocolRAngleLoc, bool consumeLastToken,
-      bool warnOnIncompleteProtocols);
-
-  /// Parse either Objective-C type arguments or protocol qualifiers; if the
-  /// former, also parse protocol qualifiers afterward.
-  void parseObjCTypeArgsAndProtocolQualifiers(
-      ParsedType baseType, SourceLocation &typeArgsLAngleLoc,
-      SmallVectorImpl<ParsedType> &typeArgs, SourceLocation &typeArgsRAngleLoc,
-      SourceLocation &protocolLAngleLoc, SmallVectorImpl<Decl *> &protocols,
-      SmallVectorImpl<SourceLocation> &protocolLocs,
-      SourceLocation &protocolRAngleLoc, bool consumeLastToken);
-
-  /// Parse a protocol qualifier type such as '<NSCopying>', which is
-  /// an anachronistic way of writing 'id<NSCopying>'.
-  TypeResult parseObjCProtocolQualifierType(SourceLocation &rAngleLoc);
-
-  /// Parse Objective-C type arguments and protocol qualifiers, extending the
-  /// current type with the parsed result.
-  TypeResult parseObjCTypeArgsAndProtocolQualifiers(SourceLocation loc,
-                                                    ParsedType type,
-                                                    bool consumeLastToken,
-                                                    SourceLocation &endLoc);
-
-  /// \verbatim
-  ///   objc-interface-decl-list:
-  ///     empty
-  ///     objc-interface-decl-list objc-property-decl [OBJC2]
-  ///     objc-interface-decl-list objc-method-requirement [OBJC2]
-  ///     objc-interface-decl-list objc-method-proto ';'
-  ///     objc-interface-decl-list declaration
-  ///     objc-interface-decl-list ';'
-  ///
-  ///   objc-method-requirement: [OBJC2]
-  ///     @required
-  ///     @optional
-  /// \endverbatim
-  ///
-  void ParseObjCInterfaceDeclList(tok::ObjCKeywordKind contextKey, Decl *CDecl);
-
-  /// \verbatim
-  ///   objc-protocol-declaration:
-  ///     objc-protocol-definition
-  ///     objc-protocol-forward-reference
-  ///
-  ///   objc-protocol-definition:
-  ///     \@protocol identifier
-  ///       objc-protocol-refs[opt]
-  ///       objc-interface-decl-list
-  ///     \@end
-  ///
-  ///   objc-protocol-forward-reference:
-  ///     \@protocol identifier-list ';'
-  /// \endverbatim
-  ///
-  ///   "\@protocol identifier ;" should be resolved as "\@protocol
-  ///   identifier-list ;": objc-interface-decl-list may not start with a
-  ///   semicolon in the first alternative if objc-protocol-refs are omitted.
-  DeclGroupPtrTy ParseObjCAtProtocolDeclaration(SourceLocation atLoc,
-                                                ParsedAttributes &prefixAttrs);
-
-  struct ObjCImplParsingDataRAII {
-    Parser &P;
-    Decl *Dcl;
-    bool HasCFunction;
-    typedef SmallVector<LexedMethod *, 8> LateParsedObjCMethodContainer;
-    LateParsedObjCMethodContainer LateParsedObjCMethods;
-
-    ObjCImplParsingDataRAII(Parser &parser, Decl *D)
-        : P(parser), Dcl(D), HasCFunction(false),
-          PrevParsedObjCImpl(parser.CurParsedObjCImpl) {
-      P.CurParsedObjCImpl = this;
-      Finished = false;
-    }
-    ~ObjCImplParsingDataRAII();
-
-    void finish(SourceRange AtEnd);
-    bool isFinished() const { return Finished; }
-
-  private:
-    /// The \@implementation that was still open when this one started; made
-    /// current again once this one finishes. Only invalid code has one: an
-    /// \@implementation that starts while a previous \@implementation is
-    /// still open (e.g. through an intervening namespace). For valid code
-    /// this is always null.
-    ObjCImplParsingDataRAII *PrevParsedObjCImpl;
-    bool Finished;
-  };
-  ObjCImplParsingDataRAII *CurParsedObjCImpl;
-
-  /// StashAwayMethodOrFunctionBodyTokens -  Consume the tokens and store them
-  /// for later parsing.
-  void StashAwayMethodOrFunctionBodyTokens(Decl *MDecl);
-
-  /// \verbatim
-  ///   objc-implementation:
-  ///     objc-class-implementation-prologue
-  ///     objc-category-implementation-prologue
-  ///
-  ///   objc-class-implementation-prologue:
-  ///     @implementation identifier objc-superclass[opt]
-  ///       objc-class-instance-variables[opt]
-  ///
-  ///   objc-category-implementation-prologue:
-  ///     @implementation identifier ( identifier )
-  /// \endverbatim
-  DeclGroupPtrTy ParseObjCAtImplementationDeclaration(SourceLocation AtLoc,
-                                                      ParsedAttributes &Attrs);
-  DeclGroupPtrTy ParseObjCAtEndDeclaration(SourceRange atEnd);
-
-  /// \verbatim
-  ///   compatibility-alias-decl:
-  ///     @compatibility_alias alias-name  class-name ';'
-  /// \endverbatim
-  ///
-  Decl *ParseObjCAtAliasDeclaration(SourceLocation atLoc);
-
-  /// \verbatim
-  ///   property-synthesis:
-  ///     @synthesize property-ivar-list ';'
-  ///
-  ///   property-ivar-list:
-  ///     property-ivar
-  ///     property-ivar-list ',' property-ivar
-  ///
-  ///   property-ivar:
-  ///     identifier
-  ///     identifier '=' identifier
-  /// \endverbatim
-  ///
-  Decl *ParseObjCPropertySynthesize(SourceLocation atLoc);
-
-  /// \verbatim
-  ///   property-dynamic:
-  ///     @dynamic  property-list
-  ///
-  ///   property-list:
-  ///     identifier
-  ///     property-list ',' identifier
-  /// \endverbatim
-  ///
-  Decl *ParseObjCPropertyDynamic(SourceLocation atLoc);
-
-  /// \verbatim
-  ///   objc-selector:
-  ///     identifier
-  ///     one of
-  ///       enum struct union if else while do for switch case default
-  ///       break continue return goto asm sizeof typeof __alignof
-  ///       unsigned long const short volatile signed restrict _Complex
-  ///       in out inout bycopy byref oneway int char float double void _Bool
-  /// \endverbatim
-  ///
-  IdentifierInfo *ParseObjCSelectorPiece(SourceLocation &MethodLocation);
-
-  IdentifierInfo *ObjCTypeQuals[llvm::to_underlying(ObjCTypeQual::NumQuals)];
-
-  /// \verbatim
-  ///  objc-for-collection-in: 'in'
-  /// \endverbatim
-  ///
-  bool isTokIdentifier_in() const;
-
-  /// \verbatim
-  ///   objc-type-name:
-  ///     '(' objc-type-qualifiers[opt] type-name ')'
-  ///     '(' objc-type-qualifiers[opt] ')'
-  /// \endverbatim
-  ///
-  ParsedType ParseObjCTypeName(ObjCDeclSpec &DS, DeclaratorContext Ctx,
-                               ParsedAttributes *ParamAttrs);
-
-  /// \verbatim
-  ///   objc-method-proto:
-  ///     objc-instance-method objc-method-decl objc-method-attributes[opt]
-  ///     objc-class-method objc-method-decl objc-method-attributes[opt]
-  ///
-  ///   objc-instance-method: '-'
-  ///   objc-class-method: '+'
-  ///
-  ///   objc-method-attributes:         [OBJC2]
-  ///     __attribute__((deprecated))
-  /// \endverbatim
-  ///
-  Decl *ParseObjCMethodPrototype(
-      tok::ObjCKeywordKind MethodImplKind = tok::objc_not_keyword,
-      bool MethodDefinition = true);
-
-  /// \verbatim
-  ///   objc-method-decl:
-  ///     objc-selector
-  ///     objc-keyword-selector objc-parmlist[opt]
-  ///     objc-type-name objc-selector
-  ///     objc-type-name objc-keyword-selector objc-parmlist[opt]
-  ///
-  ///   objc-keyword-selector:
-  ///     objc-keyword-decl
-  ///     objc-keyword-selector objc-keyword-decl
-  ///
-  ///   objc-keyword-decl:
-  ///     objc-selector ':' objc-type-name objc-keyword-attributes[opt] identifier
-  ///     objc-selector ':' objc-keyword-attributes[opt] identifier
-  ///     ':' objc-type-name objc-keyword-attributes[opt] identifier
-  ///     ':' objc-keyword-attributes[opt] identifier
-  ///
-  ///   objc-parmlist:
-  ///     objc-parms objc-ellipsis[opt]
-  ///
-  ///   objc-parms:
-  ///     objc-parms , parameter-declaration
-  ///
-  ///   objc-ellipsis:
-  ///     , ...
-  ///
-  ///   objc-keyword-attributes:         [OBJC2]
-  ///     __attribute__((unused))
-  /// \endverbatim
-  ///
-  Decl *ParseObjCMethodDecl(
-      SourceLocation mLoc, tok::TokenKind mType,
-      tok::ObjCKeywordKind MethodImplKind = tok::objc_not_keyword,
-      bool MethodDefinition = true);
-
-  ///   Parse property attribute declarations.
-  ///
-  /// \verbatim
-  ///   property-attr-decl: '(' property-attrlist ')'
-  ///   property-attrlist:
-  ///     property-attribute
-  ///     property-attrlist ',' property-attribute
-  ///   property-attribute:
-  ///     getter '=' identifier
-  ///     setter '=' identifier ':'
-  ///     direct
-  ///     readonly
-  ///     readwrite
-  ///     assign
-  ///     retain
-  ///     copy
-  ///     nonatomic
-  ///     atomic
-  ///     strong
-  ///     weak
-  ///     unsafe_unretained
-  ///     nonnull
-  ///     nullable
-  ///     null_unspecified
-  ///     null_resettable
-  ///     class
-  /// \endverbatim
-  ///
-  void ParseObjCPropertyAttribute(ObjCDeclSpec &DS);
-
-  /// \verbatim
-  ///   objc-method-def: objc-method-proto ';'[opt] '{' body '}'
-  /// \endverbatim
-  ///
-  Decl *ParseObjCMethodDefinition();
-
-  //===--------------------------------------------------------------------===//
-  // Objective-C Expressions
-  ExprResult ParseObjCAtExpression(SourceLocation AtLocation);
-  ExprResult ParseObjCStringLiteral(SourceLocation AtLoc);
-
-  /// ParseObjCCharacterLiteral -
-  /// \verbatim
-  /// objc-scalar-literal : '@' character-literal
-  ///                        ;
-  /// \endverbatim
-  ExprResult ParseObjCCharacterLiteral(SourceLocation AtLoc);
-
-  /// ParseObjCNumericLiteral -
-  /// \verbatim
-  /// objc-scalar-literal : '@' scalar-literal
-  ///                        ;
-  /// scalar-literal : | numeric-constant			/* any numeric constant. */
-  ///                    ;
-  /// \endverbatim
-  ExprResult ParseObjCNumericLiteral(SourceLocation AtLoc);
-
-  /// ParseObjCBooleanLiteral -
-  /// \verbatim
-  /// objc-scalar-literal : '@' boolean-keyword
-  ///                        ;
-  /// boolean-keyword: 'true' | 'false' | '__objc_yes' | '__objc_no'
-  ///                        ;
-  /// \endverbatim
-  ExprResult ParseObjCBooleanLiteral(SourceLocation AtLoc, bool ArgValue);
-
-  ExprResult ParseObjCArrayLiteral(SourceLocation AtLoc);
-  ExprResult ParseObjCDictionaryLiteral(SourceLocation AtLoc);
-
-  /// ParseObjCBoxedExpr -
-  /// \verbatim
-  /// objc-box-expression:
-  ///       @( assignment-expression )
-  /// \endverbatim
-  ExprResult ParseObjCBoxedExpr(SourceLocation AtLoc);
-
-  /// \verbatim
-  ///    objc-encode-expression:
-  ///      \@encode ( type-name )
-  /// \endverbatim
-  ExprResult ParseObjCEncodeExpression(SourceLocation AtLoc);
-
-  /// \verbatim
-  ///     objc-selector-expression
-  ///       @selector '(' '('[opt] objc-keyword-selector ')'[opt] ')'
-  /// \endverbatim
-  ExprResult ParseObjCSelectorExpression(SourceLocation AtLoc);
-
-  /// \verbatim
-  ///     objc-protocol-expression
-  ///       \@protocol ( protocol-name )
-  /// \endverbatim
-  ExprResult ParseObjCProtocolExpression(SourceLocation AtLoc);
-
-  /// Determine whether the parser is currently referring to a an
-  /// Objective-C message send, using a simplified heuristic to avoid overhead.
-  ///
-  /// This routine will only return true for a subset of valid message-send
-  /// expressions.
-  bool isSimpleObjCMessageExpression();
-
-  /// \verbatim
-  ///   objc-message-expr:
-  ///     '[' objc-receiver objc-message-args ']'
-  ///
-  ///   objc-receiver: [C]
-  ///     'super'
-  ///     expression
-  ///     class-name
-  ///     type-name
-  /// \endverbatim
-  ///
-  ExprResult ParseObjCMessageExpression();
-
-  /// Parse the remainder of an Objective-C message following the
-  /// '[' objc-receiver.
-  ///
-  /// This routine handles sends to super, class messages (sent to a
-  /// class name), and instance messages (sent to an object), and the
-  /// target is represented by \p SuperLoc, \p ReceiverType, or \p
-  /// ReceiverExpr, respectively. Only one of these parameters may have
-  /// a valid value.
-  ///
-  /// \param LBracLoc The location of the opening '['.
-  ///
-  /// \param SuperLoc If this is a send to 'super', the location of the
-  /// 'super' keyword that indicates a send to the superclass.
-  ///
-  /// \param ReceiverType If this is a class message, the type of the
-  /// class we are sending a message to.
-  ///
-  /// \param ReceiverExpr If this is an instance message, the expression
-  /// used to compute the receiver object.
-  ///
-  /// \verbatim
-  ///   objc-message-args:
-  ///     objc-selector
-  ///     objc-keywordarg-list
-  ///
-  ///   objc-keywordarg-list:
-  ///     objc-keywordarg
-  ///     objc-keywordarg-list objc-keywordarg
-  ///
-  ///   objc-keywordarg:
-  ///     selector-name[opt] ':' objc-keywordexpr
-  ///
-  ///   objc-keywordexpr:
-  ///     nonempty-expr-list
-  ///
-  ///   nonempty-expr-list:
-  ///     assignment-expression
-  ///     nonempty-expr-list , assignment-expression
-  /// \endverbatim
-  ///
-  ExprResult ParseObjCMessageExpressionBody(SourceLocation LBracloc,
-                                            SourceLocation SuperLoc,
-                                            ParsedType ReceiverType,
-                                            Expr *ReceiverExpr);
-
-  /// Parse the receiver of an Objective-C++ message send.
-  ///
-  /// This routine parses the receiver of a message send in
-  /// Objective-C++ either as a type or as an expression. Note that this
-  /// routine must not be called to parse a send to 'super', since it
-  /// has no way to return such a result.
-  ///
-  /// \param IsExpr Whether the receiver was parsed as an expression.
-  ///
-  /// \param TypeOrExpr If the receiver was parsed as an expression (\c
-  /// IsExpr is true), the parsed expression. If the receiver was parsed
-  /// as a type (\c IsExpr is false), the parsed type.
-  ///
-  /// \returns True if an error occurred during parsing or semantic
-  /// analysis, in which case the arguments do not have valid
-  /// values. Otherwise, returns false for a successful parse.
-  ///
-  /// \verbatim
-  ///   objc-receiver: [C++]
-  ///     'super' [not parsed here]
-  ///     expression
-  ///     simple-type-specifier
-  ///     typename-specifier
-  /// \endverbatim
-  bool ParseObjCXXMessageReceiver(bool &IsExpr, void *&TypeOrExpr);
-
-  //===--------------------------------------------------------------------===//
-  // Objective-C Statements
-
-  enum class ParsedStmtContext;
-
-  StmtResult ParseObjCAtStatement(SourceLocation atLoc,
-                                  ParsedStmtContext StmtCtx);
-
-  /// \verbatim
-  ///  objc-try-catch-statement:
-  ///    @try compound-statement objc-catch-list[opt]
-  ///    @try compound-statement objc-catch-list[opt] @finally compound-statement
-  ///
-  ///  objc-catch-list:
-  ///    @catch ( parameter-declaration ) compound-statement
-  ///    objc-catch-list @catch ( catch-parameter-declaration ) compound-statement
-  ///  catch-parameter-declaration:
-  ///     parameter-declaration
-  ///     '...' [OBJC2]
-  /// \endverbatim
-  ///
-  StmtResult ParseObjCTryStmt(SourceLocation atLoc);
-
-  /// \verbatim
-  ///  objc-throw-statement:
-  ///    throw expression[opt];
-  /// \endverbatim
-  ///
-  StmtResult ParseObjCThrowStmt(SourceLocation atLoc);
-
-  /// \verbatim
-  /// objc-synchronized-statement:
-  ///   @synchronized '(' expression ')' compound-statement
-  /// \endverbatim
-  ///
-  StmtResult ParseObjCSynchronizedStmt(SourceLocation atLoc);
-
-  /// \verbatim
-  /// objc-autoreleasepool-statement:
-  ///   @autoreleasepool compound-statement
-  /// \endverbatim
-  ///
-  StmtResult ParseObjCAutoreleasePoolStmt(SourceLocation atLoc);
-
-  /// ParseObjCTypeQualifierList - This routine parses the objective-c's type
-  /// qualifier list and builds their bitmask representation in the input
-  /// argument.
-  ///
-  /// \verbatim
-  ///   objc-type-qualifiers:
-  ///     objc-type-qualifier
-  ///     objc-type-qualifiers objc-type-qualifier
-  ///
-  ///   objc-type-qualifier:
-  ///     'in'
-  ///     'out'
-  ///     'inout'
-  ///     'oneway'
-  ///     'bycopy's
-  ///     'byref'
-  ///     'nonnull'
-  ///     'nullable'
-  ///     'null_unspecified'
-  /// \endverbatim
-  ///
-  void ParseObjCTypeQualifierList(ObjCDeclSpec &DS, DeclaratorContext Context);
-
-  /// Determine whether we are currently at the start of an Objective-C
-  /// class message that appears to be missing the open bracket '['.
-  bool isStartOfObjCClassMessageMissingOpenBracket();
 
   ///@}
 
@@ -6167,9 +5374,6 @@ public:
   /// [C++]   declaration-statement
   /// [C++]   try-block
   /// [MS]    seh-try-block
-  /// [OBC]   objc-throw-statement
-  /// [OBC]   objc-try-catch-statement
-  /// [OBC]   objc-synchronized-statement
   /// [GNU]   asm-statement
   ///
   ///       labeled-statement:
@@ -6195,10 +5399,6 @@ public:
   ///         'break' ';'
   ///         'return' expression[opt] ';'
   /// [GNU]   'goto' '*' expression ';'
-  ///
-  /// [OBC] objc-throw-statement:
-  /// [OBC]   '@' 'throw' expression ';'
-  /// [OBC]   '@' 'throw' ';'
   /// \endverbatim
   ///
   StmtResult
@@ -7147,15 +6347,10 @@ private:
   ///
   /// \param ConsumeLastToken if true, the '>' is consumed.
   ///
-  /// \param ObjCGenericList if true, this is the '>' closing an Objective-C
-  /// type parameter or type argument list, rather than a C++ template parameter
-  /// or argument list.
-  ///
   /// \returns true, if current token does not start with '>', false otherwise.
   bool ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
                                       SourceLocation &RAngleLoc,
-                                      bool ConsumeLastToken,
-                                      bool ObjCGenericList);
+                                      bool ConsumeLastToken);
 
   /// Parses a template-id that after the template name has
   /// already been parsed.
@@ -7685,10 +6880,6 @@ private:
   ///
   TPResult TryParseTypeofSpecifier();
 
-  /// [ObjC] protocol-qualifiers:
-  ///         '<' identifier-list '>'
-  TPResult TryParseProtocolQualifiers();
-
   TPResult TryParsePtrOperatorSeq();
 
   /// \verbatim
@@ -7871,16 +7062,11 @@ private:
 
   /// Returns true if this is a C++11 attribute-specifier. Per
   /// C++11 [dcl.attr.grammar]p6, two consecutive left square bracket tokens
-  /// always introduce an attribute. In Objective-C++11, this rule does not
-  /// apply if either '[' begins a message-send.
+  /// always introduce an attribute.
   ///
   /// If Disambiguate is true, we try harder to determine whether a '[[' starts
   /// an attribute-specifier, and return
   /// CXX11AttributeKind::InvalidAttributeSpecifier if not.
-  ///
-  /// If OuterMightBeMessageSend is true, we assume the outer '[' is either an
-  /// Obj-C message send or the start of an attribute. Otherwise, we assume it
-  /// is not an Obj-C message send.
   ///
   /// C++11 [dcl.attr.grammar]:
   ///
@@ -7906,8 +7092,7 @@ private:
   ///         '(' balanced-token-seq ')'
   /// \endverbatim
   CXX11AttributeKind
-  isCXX11AttributeSpecifier(bool Disambiguate = false,
-                            bool OuterMightBeMessageSend = false);
+  isCXX11AttributeSpecifier(bool Disambiguate = false);
 
   ///@}
 };
