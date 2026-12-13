@@ -666,7 +666,7 @@ static void reportUndefinedSymbol(const Undefined &sym,
            UndefinedSymbolTreatment::warning)
     warn(message);
   else
-    assert(false && "diagnostics make sense for -undefined error|warning only");
+    assert(false && "diagnostics make sense for --undefined-treatment=error|warning only");
 }
 
 void macho::reportPendingUndefinedSymbols() {

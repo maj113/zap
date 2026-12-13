@@ -432,7 +432,7 @@ void macho::writeChainedRebase(uint8_t *buf, uint64_t targetVA,
   uint64_t encodedVA = rebase.target | ((uint64_t)rebase.high8 << 56);
   if (encodedVA != targetVA)
     error("rebase target address 0x" + Twine::utohexstr(targetVA) +
-          " does not fit into chained fixup. Re-link with -no_fixup_chains");
+          " does not fit into chained fixup. Re-link with --no-fixup-chains");
 }
 
 // Bind is dyld_chained_ptr_arm64e_bind or dyld_chained_ptr_arm64e_bind24.
@@ -2865,7 +2865,7 @@ void ChainedFixupsSection::finalizeContents() {
       std::string msg =
           (loc.isec->getLocation(loc.offset) + ": " + problem +
            "; stop packing structs containing pointers" +
-           (canDisableChainedFixups() ? " or link with -no_fixup_chains" : ""))
+           (canDisableChainedFixups() ? " or link with --no-fixup-chains" : ""))
               .str();
       std::string src = loc.isec->getSourceLocation(loc.offset);
       if (!src.empty())
@@ -2899,7 +2899,7 @@ void ChainedFixupsSection::finalizeContents() {
       if (pageIdx >= UINT16_MAX) {
         fatal("page index in " + locations[i].isec->getSegName() + "," +
               locations[i].isec->getName() + " too large for chained fixups" +
-              (canDisableChainedFixups() ? "; use -no_fixup_chains" : ""));
+              (canDisableChainedFixups() ? "; use --no-fixup-chains" : ""));
       }
       fixupSegments.back().pageStarts.emplace_back(
           pageIdx, locations[i].offset % pageSize);

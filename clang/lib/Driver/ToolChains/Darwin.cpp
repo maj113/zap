@@ -480,6 +480,108 @@ static bool isObjCRuntimeLinked(const ArgList &Args) {
   return Args.hasArg(options::OPT_fobjc_link_runtime);
 }
 
+// ld64.lld takes the GNU-style command line lld's linkers share, not ld64's.
+// Respell the ld64 options built above for it.
+static void respellForLD64LLD(const ArgList &Args, ArgStringList &CmdArgs) {
+  ArgStringList Out;
+  for (size_t I = 0, E = CmdArgs.size(); I != E; ++I) {
+    StringRef A = CmdArgs[I];
+    auto Rename = [&](const char *To, unsigned Values) {
+      Out.push_back(To);
+      for (; Values && I + 1 != E; --Values)
+        Out.push_back(CmdArgs[++I]);
+    };
+    auto Next = [&]() { return I + 1 != E ? CmdArgs[++I] : ""; };
+    if (A == "-dynamic" || A == "-no_deduplicate" ||
+        A == "-force_cpusubtype_ALL" || A == "-bitcode_bundle" ||
+        A == "-allow_stack_execute" || A == "-no_new_main")
+      continue;
+    if (A == "-bitcode_process_mode") {
+      ++I;
+      continue;
+    }
+    if (A == "-F" || (A.starts_with("-F") && A.size() > 2)) {
+      Out.push_back("--framework-path");
+      Out.push_back(A.size() > 2 ? Args.MakeArgString(A.drop_front(2))
+                                 : Next());
+      continue;
+    }
+    if (A == "-force_load") {
+      Out.push_back("--whole-archive");
+      Out.push_back(Next());
+      Out.push_back("--no-whole-archive");
+      continue;
+    }
+    if (A == "-object_path_lto") {
+      Out.push_back(Args.MakeArgString(Twine("--lto-obj-path=") + Next()));
+      continue;
+    }
+    if (A.consume_front("--cs-profile-path=")) {
+      Out.push_back(Args.MakeArgString("--lto-cs-profile-file=" + A));
+      continue;
+    }
+    const char *To = llvm::StringSwitch<const char *>(A)
+                         .Case("-demangle", "--demangle")
+                         .Case("-export_dynamic", "--export-dynamic")
+                         .Case("-application_extension",
+                               "--application-extension")
+                         .Case("-dylib", "-shared")
+                         .Case("-bundle", "--bundle")
+                         .Case("-all_load", "--whole-archive")
+                         .Case("-dead_strip", "--gc-sections")
+                         .Case("-headerpad_max_install_names",
+                               "--headerpad-max-install-names")
+                         .Case("-pie", "--pie")
+                         .Case("-no_pie", "--no-pie")
+                         .Case("-flat_namespace", "--flat-namespace")
+                         .Case("-twolevel_namespace", "--twolevel-namespace")
+                         .Case("-ObjC", "--objc")
+                         .Case("-why_load", "--why-load")
+                         .Case("-arch_multiple", "--arch-multiple")
+                         .Case("-Z", "-nostdlib")
+                         .Case("--cs-profile-generate",
+                               "--lto-cs-profile-generate")
+                         .Default(nullptr);
+    if (To) {
+      Out.push_back(To);
+      continue;
+    }
+    To = llvm::StringSwitch<const char *>(A)
+             .Case("-arch", "--arch")
+             .Case("-syslibroot", "--sysroot")
+             .Case("-framework", "--framework")
+             .Case("-final_output", "--final-output")
+             .Case("-exported_symbol", "--exported-symbol")
+             .Case("-exported_symbols_list", "--exported-symbols-list")
+             .Case("-unexported_symbols_list", "--unexported-symbols-list")
+             .Case("-dylib_compatibility_version", "--compatibility-version")
+             .Case("-dylib_current_version", "--current-version")
+             .Case("-dylib_install_name", "--soname")
+             .Case("-bundle_loader", "--bundle-loader")
+             .Case("-client_name", "--client-name")
+             .Case("-allowable_client", "--allowable-client")
+             .Case("-sub_library", "--sub-library")
+             .Case("-sub_umbrella", "--sub-umbrella")
+             .Case("-umbrella", "--umbrella")
+             .Case("-undefined", "--undefined-treatment")
+             .Case("-pagezero_size", "--pagezero-size")
+             .Default(nullptr);
+    if (To) {
+      Rename(To, 1);
+      continue;
+    }
+    if (A == "-platform_version" || A == "-sectcreate" || A == "-segprot" ||
+        A == "-sectalign") {
+      Rename(A == "-platform_version" ? "--platform-version"
+                                      : Args.MakeArgString("-" + A),
+             3);
+      continue;
+    }
+    Out.push_back(CmdArgs[I]);
+  }
+  CmdArgs = std::move(Out);
+}
+
 void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                   const InputInfo &Output,
                                   const InputInfoList &Inputs,
@@ -683,6 +785,9 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       }
     }
   }
+
+  if (LinkerIsLLD)
+    respellForLD64LLD(Args, CmdArgs);
 
   ResponseFileSupport ResponseSupport;
   if (Version >= VersionTuple(705) || LinkerIsLLD) {
