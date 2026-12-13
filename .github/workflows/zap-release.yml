@@ -105,6 +105,22 @@ jobs:
           path: ~\AppData\Local\Zap-toolchain\${{ env.BOOTSTRAP_TAG }}
           key: zap-bootstrap-${{ env.BOOTSTRAP_TAG }}-${{ env.BOOTSTRAP_SHA256 }}
 
+      # The load check runs the tools under cdb. windows-2022's image list names no Debugging Tools for Windows, so
+      # this adds the feature to the newest installed Windows SDK when cdb is missing (actions/runner-images#13465).
+      - name: Install the Debugging Tools for Windows
+        shell: pwsh
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (Test-Path $cdb) { Write-Host "cdb: $cdb"; exit 0 }
+          $sdk = Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* |
+            Where-Object { $_.DisplayName -match 'Windows Software Development Kit' -and $_.BundleCachePath } |
+            Sort-Object { [version]$_.DisplayVersion } -Descending | Select-Object -First 1
+          if (-not $sdk) { throw 'no Windows SDK installer to add the Debugging Tools from' }
+          $p = Start-Process -FilePath $sdk.BundleCachePath -ArgumentList '/features', 'OptionId.WindowsDesktopDebuggers',
+            '/quiet', '/norestart' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path $cdb)) { throw "Debugging Tools install failed ($($p.ExitCode))" }
+          Write-Host "cdb: $cdb"
+
       # The build tool finds Visual Studio and the Windows SDK itself; the build ends with the import audit and the
       # load check (cdb of the SDK's Debugging Tools).
       - name: Build
