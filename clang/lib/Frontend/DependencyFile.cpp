@@ -21,6 +21,7 @@
 #include "clang/Lex/PPCallbacks.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Serialization/ASTReader.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
@@ -203,7 +204,8 @@ bool DependencyCollector::addDependency(StringRef Filename) {
   // Make the search insensitive to case and separators.
   llvm::SmallString<256> TmpPath = Filename;
   llvm::sys::path::native(TmpPath);
-  std::transform(TmpPath.begin(), TmpPath.end(), TmpPath.begin(), ::tolower);
+  std::transform(TmpPath.begin(), TmpPath.end(), TmpPath.begin(),
+                 llvm::toLower);
   SearchPath = TmpPath.str();
 #else
   SearchPath = Filename;
