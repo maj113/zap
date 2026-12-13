@@ -103,7 +103,6 @@ public:
   LLVM_ABI void
   addDebugSubsection(const codeview::DebugSubsectionRecord &SubsectionContents);
 
-  LLVM_ABI uint16_t getStreamIndex() const;
   StringRef getModuleName() const { return ModuleName; }
   StringRef getObjFileName() const { return ObjFileName; }
 

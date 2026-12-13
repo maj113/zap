@@ -76,14 +76,6 @@ public:
   explicit CVTypeVisitor(TypeVisitorCallbacks &Callbacks);
 
   Error visitTypeRecord(CVType &Record, TypeIndex Index);
-  Error visitTypeRecord(CVType &Record);
-
-  /// Visits the type records in Data. Sets the error flag on parse failures.
-  Error visitTypeStream(const CVTypeArray &Types);
-  Error visitTypeStream(CVTypeRange Types);
-  Error visitTypeStream(TypeCollection &Types);
-
-  Error visitMemberRecord(CVMemberRecord Record);
   Error visitFieldListMemberStream(BinaryStreamReader &Stream);
 
 private:
@@ -126,45 +118,6 @@ Error CVTypeVisitor::visitTypeRecord(CVType &Record, TypeIndex Index) {
     return EC;
 
   return finishVisitation(Record);
-}
-
-Error CVTypeVisitor::visitTypeRecord(CVType &Record) {
-  if (auto EC = Callbacks.visitTypeBegin(Record))
-    return EC;
-
-  return finishVisitation(Record);
-}
-
-Error CVTypeVisitor::visitMemberRecord(CVMemberRecord Record) {
-  return ::visitMemberRecord(Record, Callbacks);
-}
-
-/// Visits the type records in Data. Sets the error flag on parse failures.
-Error CVTypeVisitor::visitTypeStream(const CVTypeArray &Types) {
-  for (auto I : Types) {
-    if (auto EC = visitTypeRecord(I))
-      return EC;
-  }
-  return Error::success();
-}
-
-Error CVTypeVisitor::visitTypeStream(CVTypeRange Types) {
-  for (auto I : Types) {
-    if (auto EC = visitTypeRecord(I))
-      return EC;
-  }
-  return Error::success();
-}
-
-Error CVTypeVisitor::visitTypeStream(TypeCollection &Types) {
-  std::optional<TypeIndex> I = Types.getFirst();
-  while (I) {
-    CVType Type = Types.getType(*I);
-    if (auto EC = visitTypeRecord(Type, *I))
-      return EC;
-    I = Types.getNext(*I);
-  }
-  return Error::success();
 }
 
 Error CVTypeVisitor::visitFieldListMemberStream(BinaryStreamReader &Reader) {
@@ -221,51 +174,6 @@ Error llvm::codeview::visitTypeRecord(CVType &Record, TypeIndex Index,
                                       VisitorDataSource Source) {
   VisitHelper V(Callbacks, Source);
   return V.Visitor.visitTypeRecord(Record, Index);
-}
-
-Error llvm::codeview::visitTypeRecord(CVType &Record,
-                                      TypeVisitorCallbacks &Callbacks,
-                                      VisitorDataSource Source) {
-  VisitHelper V(Callbacks, Source);
-  return V.Visitor.visitTypeRecord(Record);
-}
-
-Error llvm::codeview::visitTypeStream(const CVTypeArray &Types,
-                                      TypeVisitorCallbacks &Callbacks,
-                                      VisitorDataSource Source) {
-  VisitHelper V(Callbacks, Source);
-  return V.Visitor.visitTypeStream(Types);
-}
-
-Error llvm::codeview::visitTypeStream(CVTypeRange Types,
-                                      TypeVisitorCallbacks &Callbacks) {
-  VisitHelper V(Callbacks, VDS_BytesPresent);
-  return V.Visitor.visitTypeStream(Types);
-}
-
-Error llvm::codeview::visitTypeStream(TypeCollection &Types,
-                                      TypeVisitorCallbacks &Callbacks) {
-  // When the internal visitor calls Types.getType(Index) the interface is
-  // required to return a CVType with the bytes filled out.  So we can assume
-  // that the bytes will be present when individual records are visited.
-  VisitHelper V(Callbacks, VDS_BytesPresent);
-  return V.Visitor.visitTypeStream(Types);
-}
-
-Error llvm::codeview::visitMemberRecord(CVMemberRecord Record,
-                                        TypeVisitorCallbacks &Callbacks,
-                                        VisitorDataSource Source) {
-  FieldListVisitHelper V(Callbacks, Record.Data, Source);
-  return V.Visitor.visitMemberRecord(Record);
-}
-
-Error llvm::codeview::visitMemberRecord(TypeLeafKind Kind,
-                                        ArrayRef<uint8_t> Record,
-                                        TypeVisitorCallbacks &Callbacks) {
-  CVMemberRecord R;
-  R.Data = Record;
-  R.Kind = Kind;
-  return visitMemberRecord(R, Callbacks, VDS_BytesPresent);
 }
 
 Error llvm::codeview::visitMemberRecordStream(ArrayRef<uint8_t> FieldList,

@@ -14,7 +14,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/Dwarf.h"
-#include "llvm/DebugInfo/DWARF/DWARFAcceleratorTable.h"
 #include "llvm/DebugInfo/DWARF/DWARFCompileUnit.h"
 #include "llvm/DebugInfo/DWARF/DWARFDataExtractor.h"
 #include "llvm/DebugInfo/DWARF/DWARFDebugAbbrev.h"
@@ -182,20 +181,6 @@ void fixupIndex(DWARFContext &C, DWARFUnitIndex &Index) {
     fixupIndexV5(C, Index);
 }
 
-template <typename T>
-static T &getAccelTable(std::unique_ptr<T> &Cache, const DWARFObject &Obj,
-                        const DWARFSection &Section, StringRef StringSection,
-                        bool IsLittleEndian) {
-  if (Cache)
-    return *Cache;
-  DWARFDataExtractor AccelSection(Obj, Section, IsLittleEndian, 0);
-  DataExtractor StrData(StringSection, IsLittleEndian);
-  Cache = std::make_unique<T>(AccelSection, StrData);
-  if (Error E = Cache->extract())
-    llvm::consumeError(std::move(E));
-  return *Cache;
-}
-
 namespace {
 class ThreadUnsafeDWARFContextState : public DWARFContext::DWARFContextState {
 
@@ -204,14 +189,8 @@ class ThreadUnsafeDWARFContextState : public DWARFContext::DWARFContextState {
   std::unique_ptr<DWARFUnitIndex> CUIndex;
   std::unique_ptr<DWARFUnitIndex> TUIndex;
   std::unique_ptr<DWARFDebugAbbrev> Abbrev;
-  std::unique_ptr<DWARFDebugLoc> Loc;
   std::unique_ptr<DWARFDebugAranges> Aranges;
   std::unique_ptr<DWARFDebugLine> Line;
-  std::unique_ptr<DWARFDebugNames> Names;
-  std::unique_ptr<AppleAcceleratorTable> AppleNames;
-  std::unique_ptr<AppleAcceleratorTable> AppleTypes;
-  std::unique_ptr<AppleAcceleratorTable> AppleNamespaces;
-  std::unique_ptr<AppleAcceleratorTable> AppleObjC;
   DWARFUnitVector DWOUnits;
   std::optional<DenseMap<uint64_t, DWARFTypeUnit *>> DWOTypeUnits;
   std::unique_ptr<DWARFDebugAbbrev> AbbrevDWO;
@@ -300,21 +279,6 @@ public:
     return Abbrev.get();
   }
 
-  const DWARFDebugLoc *getDebugLoc() override {
-    if (Loc)
-      return Loc.get();
-
-    const DWARFObject &DObj = D.getDWARFObj();
-    // Assume all units have the same address byte size.
-    auto Data =
-        D.getNumCompileUnits()
-            ? DWARFDataExtractor(DObj, DObj.getLocSection(), D.isLittleEndian(),
-                                 D.getUnitAtIndex(0)->getAddressByteSize())
-            : DWARFDataExtractor("", D.isLittleEndian(), 0);
-    Loc = std::make_unique<DWARFDebugLoc>(std::move(Data));
-    return Loc.get();
-  }
-
   const DWARFDebugAranges *getDebugAranges() override {
     if (Aranges)
       return Aranges.get();
@@ -352,52 +316,6 @@ public:
     return Line->getOrParseLineTable(Data, stmtOffset, U->getContext(), U,
                                      RecoverableErrorHandler);
 
-  }
-
-  void clearLineTableForUnit(DWARFUnit *U) override {
-    if (!Line)
-      return;
-
-    auto UnitDIE = U->getUnitDIE();
-    if (!UnitDIE)
-      return;
-
-    auto Offset = toSectionOffset(UnitDIE.find(DW_AT_stmt_list));
-    if (!Offset)
-      return;
-
-    uint64_t stmtOffset = *Offset + U->getLineTableOffset();
-    Line->clearLineTable(stmtOffset);
-  }
-
-  const DWARFDebugNames &getDebugNames() override {
-    const DWARFObject &DObj = D.getDWARFObj();
-    return getAccelTable(Names, DObj, DObj.getNamesSection(),
-                         DObj.getStrSection(), D.isLittleEndian());
-  }
-  const AppleAcceleratorTable &getAppleNames() override {
-    const DWARFObject &DObj = D.getDWARFObj();
-    return getAccelTable(AppleNames, DObj, DObj.getAppleNamesSection(),
-                         DObj.getStrSection(), D.isLittleEndian());
-
-  }
-  const AppleAcceleratorTable &getAppleTypes() override {
-    const DWARFObject &DObj = D.getDWARFObj();
-    return getAccelTable(AppleTypes, DObj, DObj.getAppleTypesSection(),
-                         DObj.getStrSection(), D.isLittleEndian());
-
-  }
-  const AppleAcceleratorTable &getAppleNamespaces() override {
-    const DWARFObject &DObj = D.getDWARFObj();
-    return getAccelTable(AppleNamespaces, DObj,
-                         DObj.getAppleNamespacesSection(),
-                         DObj.getStrSection(), D.isLittleEndian());
-
-  }
-  const AppleAcceleratorTable &getAppleObjC() override {
-    const DWARFObject &DObj = D.getDWARFObj();
-    return getAccelTable(AppleObjC, DObj, DObj.getAppleObjCSection(),
-                         DObj.getStrSection(), D.isLittleEndian());
   }
 
   std::shared_ptr<DWARFContext>
@@ -525,10 +443,6 @@ public:
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugAbbrev();
   }
-  const DWARFDebugLoc *getDebugLoc() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getDebugLoc();
-  }
   const DWARFDebugAranges *getDebugAranges() override {
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugAranges();
@@ -537,30 +451,6 @@ public:
   getLineTableForUnit(DWARFUnit *U, function_ref<void(Error)> RecoverableErrorHandler) override {
     std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getLineTableForUnit(U, RecoverableErrorHandler);
-  }
-  void clearLineTableForUnit(DWARFUnit *U) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::clearLineTableForUnit(U);
-  }
-  const DWARFDebugNames &getDebugNames() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getDebugNames();
-  }
-  const AppleAcceleratorTable &getAppleNames() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getAppleNames();
-  }
-  const AppleAcceleratorTable &getAppleTypes() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getAppleTypes();
-  }
-  const AppleAcceleratorTable &getAppleNamespaces() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getAppleNamespaces();
-  }
-  const AppleAcceleratorTable &getAppleObjC() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
-    return ThreadUnsafeDWARFContextState::getAppleObjC();
   }
   std::shared_ptr<DWARFContext>
   getDWOContext(StringRef AbsolutePath) override {
@@ -646,12 +536,6 @@ DWARFCompileUnit *DWARFContext::getDWOCompileUnitForHash(uint64_t Hash) {
   return nullptr;
 }
 
-DWARFDie DWARFContext::getDIEForOffset(uint64_t Offset) {
-  if (auto *CU = State->getNormalUnits().getUnitForOffset(Offset))
-    return CU->getDIEForOffset(Offset);
-  return DWARFDie();
-}
-
 const DWARFUnitIndex &DWARFContext::getCUIndex() {
   return State->getCUIndex();
 }
@@ -668,32 +552,8 @@ const DWARFDebugAbbrev *DWARFContext::getDebugAbbrevDWO() {
   return State->getDebugAbbrevDWO();
 }
 
-const DWARFDebugLoc *DWARFContext::getDebugLoc() {
-  return State->getDebugLoc();
-}
-
 const DWARFDebugAranges *DWARFContext::getDebugAranges() {
   return State->getDebugAranges();
-}
-
-const DWARFDebugNames &DWARFContext::getDebugNames() {
-  return State->getDebugNames();
-}
-
-const AppleAcceleratorTable &DWARFContext::getAppleNames() {
-  return State->getAppleNames();
-}
-
-const AppleAcceleratorTable &DWARFContext::getAppleTypes() {
-  return State->getAppleTypes();
-}
-
-const AppleAcceleratorTable &DWARFContext::getAppleNamespaces() {
-  return State->getAppleNamespaces();
-}
-
-const AppleAcceleratorTable &DWARFContext::getAppleObjC() {
-  return State->getAppleObjC();
 }
 
 const DWARFDebugLine::LineTable *
@@ -710,14 +570,6 @@ DWARFContext::getLineTableForUnit(DWARFUnit *U) {
 Expected<const DWARFDebugLine::LineTable *> DWARFContext::getLineTableForUnit(
     DWARFUnit *U, function_ref<void(Error)> RecoverableErrorHandler) {
   return State->getLineTableForUnit(U, RecoverableErrorHandler);
-}
-
-void DWARFContext::clearLineTableForUnit(DWARFUnit *U) {
-  return State->clearLineTableForUnit(U);
-}
-
-DWARFUnitVector &DWARFContext::getDWOUnits(bool Lazy) {
-  return State->getDWOUnits(Lazy);
 }
 
 DWARFUnit *DWARFContext::getUnitForOffset(uint64_t Offset) {
@@ -754,60 +606,6 @@ DWARFCompileUnit *DWARFContext::getCompileUnitForDataAddress(uint64_t Address) {
     }
   }
   return nullptr;
-}
-
-DWARFContext::DIEsForAddress DWARFContext::getDIEsForAddress(uint64_t Address,
-                                                             bool CheckDWO) {
-  DIEsForAddress Result;
-
-  DWARFCompileUnit *CU = getCompileUnitForCodeAddress(Address);
-  if (!CU)
-    return Result;
-
-  if (CheckDWO) {
-    // We were asked to check the DWO file and this debug information is more
-    // complete that any information in the skeleton compile unit, so search the
-    // DWO first to see if we have a match.
-    DWARFDie CUDie = CU->getUnitDIE(false);
-    DWARFDie CUDwoDie = CU->getNonSkeletonUnitDIE(false);
-    if (CheckDWO && CUDwoDie && CUDie != CUDwoDie) {
-      // We have a DWO file, lets search it.
-      DWARFCompileUnit *CUDwo =
-          dyn_cast_or_null<DWARFCompileUnit>(CUDwoDie.getDwarfUnit());
-      if (CUDwo) {
-        Result.FunctionDIE = CUDwo->getSubroutineForAddress(Address);
-        if (Result.FunctionDIE)
-          Result.CompileUnit = CUDwo;
-      }
-    }
-  }
-
-  // Search the normal DWARF if we didn't find a match in the DWO file or if
-  // we didn't check the DWO file above.
-  if (!Result) {
-    Result.CompileUnit = CU;
-    Result.FunctionDIE = CU->getSubroutineForAddress(Address);
-  }
-
-  std::vector<DWARFDie> Worklist;
-  Worklist.push_back(Result.FunctionDIE);
-  while (!Worklist.empty()) {
-    DWARFDie DIE = Worklist.back();
-    Worklist.pop_back();
-
-    if (!DIE.isValid())
-      continue;
-
-    if (DIE.getTag() == DW_TAG_lexical_block &&
-        DIE.addressRangeContainsAddress(Address)) {
-      Result.BlockDIE = DIE;
-      break;
-    }
-
-    append_range(Worklist, DIE);
-  }
-
-  return Result;
 }
 
 /// TODO: change input parameter from "uint64_t Address"
@@ -1224,11 +1022,6 @@ class DWARFObjInMemory final : public DWARFObject {
   DWARFSectionMap RangesDWOSection;
   DWARFSectionMap RnglistsDWOSection;
   DWARFSectionMap AddrSection;
-  DWARFSectionMap AppleNamesSection;
-  DWARFSectionMap AppleTypesSection;
-  DWARFSectionMap AppleNamespacesSection;
-  DWARFSectionMap AppleObjCSection;
-  DWARFSectionMap NamesSection;
   DWARFSectionMap PubnamesSection;
   DWARFSectionMap PubtypesSection;
   DWARFSectionMap GnuPubnamesSection;
@@ -1248,19 +1041,13 @@ class DWARFObjInMemory final : public DWARFObject {
         .Case("debug_rnglists", &RnglistsSection)
         .Case("debug_loc.dwo", &LocDWOSection)
         .Case("debug_line.dwo", &LineDWOSection)
-        .Case("debug_names", &NamesSection)
         .Case("debug_rnglists.dwo", &RnglistsDWOSection)
         .Case("debug_str_offsets.dwo", &StrOffsetsDWOSection)
         .Case("debug_addr", &AddrSection)
-        .Case("apple_names", &AppleNamesSection)
         .Case("debug_pubnames", &PubnamesSection)
         .Case("debug_pubtypes", &PubtypesSection)
         .Case("debug_gnu_pubnames", &GnuPubnamesSection)
         .Case("debug_gnu_pubtypes", &GnuPubtypesSection)
-        .Case("apple_types", &AppleTypesSection)
-        .Case("apple_namespaces", &AppleNamespacesSection)
-        .Case("apple_namespac", &AppleNamespacesSection)
-        .Case("apple_objc", &AppleObjCSection)
         .Case("debug_macro", &MacroSection)
         .Default(nullptr);
   }
@@ -1588,21 +1375,6 @@ public:
   const DWARFSection &getGnuPubtypesSection() const override {
     return GnuPubtypesSection;
   }
-  const DWARFSection &getAppleNamesSection() const override {
-    return AppleNamesSection;
-  }
-  const DWARFSection &getAppleTypesSection() const override {
-    return AppleTypesSection;
-  }
-  const DWARFSection &getAppleNamespacesSection() const override {
-    return AppleNamespacesSection;
-  }
-  const DWARFSection &getAppleObjCSection() const override {
-    return AppleObjCSection;
-  }
-  const DWARFSection &getNamesSection() const override {
-    return NamesSection;
-  }
 
   StringRef getFileName() const override { return FileName; }
   uint8_t getAddressSize() const override { return AddressSize; }
@@ -1657,4 +1429,3 @@ uint8_t DWARFContext::getCUAddrSize() {
   return CUs.empty() ? 0 : (*CUs.begin())->getAddressByteSize();
 }
 
-bool DWARFContext::isDWP() const { return !DObj->getCUIndexSection().empty(); }

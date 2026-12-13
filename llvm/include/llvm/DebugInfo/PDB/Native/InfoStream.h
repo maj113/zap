@@ -30,26 +30,11 @@ public:
 
   LLVM_ABI Error reload();
 
-  LLVM_ABI uint32_t getStreamSize() const;
-
   const InfoStreamHeader *getHeader() const { return Header; }
 
   LLVM_ABI bool containsIdStream() const;
   LLVM_ABI PdbRaw_ImplVer getVersion() const;
-  LLVM_ABI uint32_t getSignature() const;
-  LLVM_ABI uint32_t getAge() const;
   LLVM_ABI codeview::GUID getGuid() const;
-  LLVM_ABI uint32_t getNamedStreamMapByteSize() const;
-
-  LLVM_ABI PdbRaw_Features getFeatures() const;
-  LLVM_ABI ArrayRef<PdbRaw_FeatureSig> getFeatureSignatures() const;
-
-  LLVM_ABI const NamedStreamMap &getNamedStreams() const;
-
-  LLVM_ABI BinarySubstreamRef getNamedStreamsBuffer() const;
-
-  LLVM_ABI Expected<uint32_t> getNamedStreamIndex(llvm::StringRef Name) const;
-  LLVM_ABI StringMap<uint32_t> named_streams() const;
 
 private:
   std::unique_ptr<BinaryStream> Stream;

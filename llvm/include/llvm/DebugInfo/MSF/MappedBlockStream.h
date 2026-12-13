@@ -68,8 +68,6 @@ public:
 
   BumpPtrAllocator &getAllocator() { return Allocator; }
 
-  void invalidateCache();
-
   uint32_t getBlockSize() const { return BlockSize; }
   uint32_t getNumBlocks() const { return StreamLayout.Blocks.size(); }
   uint32_t getStreamLength() const { return StreamLayout.Length; }

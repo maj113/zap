@@ -91,15 +91,9 @@ uint32_t NamedStreamMap::calculateSerializedLength() const {
          + sizeof(uint32_t);                          // NMTNI::niMac.
 }
 
-uint32_t NamedStreamMap::size() const { return OffsetIndexMap.size(); }
-
 StringRef NamedStreamMap::getString(uint32_t Offset) const {
   assert(NamesBuffer.size() > Offset);
   return StringRef(NamesBuffer.data() + Offset);
-}
-
-uint32_t NamedStreamMap::hashString(uint32_t Offset) const {
-  return hashStringV1(getString(Offset));
 }
 
 bool NamedStreamMap::get(StringRef Stream, uint32_t &StreamNo) const {
@@ -108,15 +102,6 @@ bool NamedStreamMap::get(StringRef Stream, uint32_t &StreamNo) const {
     return false;
   StreamNo = (*Iter).second;
   return true;
-}
-
-StringMap<uint32_t> NamedStreamMap::entries() const {
-  StringMap<uint32_t> Result;
-  for (const auto &Entry : OffsetIndexMap) {
-    StringRef Stream(NamesBuffer.data() + Entry.first);
-    Result.try_emplace(Stream, Entry.second);
-  }
-  return Result;
 }
 
 uint32_t NamedStreamMap::appendStringData(StringRef S) {

@@ -58,46 +58,6 @@ Expected<MSFBuilder> MSFBuilder::create(BumpPtrAllocator &Allocator,
                     CanGrow, Allocator);
 }
 
-Error MSFBuilder::setBlockMapAddr(uint32_t Addr) {
-  if (Addr == BlockMapAddr)
-    return Error::success();
-
-  if (Addr >= FreeBlocks.size()) {
-    if (!IsGrowable)
-      return make_error<MSFError>(msf_error_code::insufficient_buffer,
-                                  "Cannot grow the number of blocks");
-    FreeBlocks.resize(Addr + 1, true);
-  }
-
-  if (!isBlockFree(Addr))
-    return make_error<MSFError>(
-        msf_error_code::block_in_use,
-        "Requested block map address is already in use");
-  FreeBlocks[BlockMapAddr] = true;
-  FreeBlocks[Addr] = false;
-  BlockMapAddr = Addr;
-  return Error::success();
-}
-
-void MSFBuilder::setFreePageMap(uint32_t Fpm) { FreePageMap = Fpm; }
-
-void MSFBuilder::setUnknown1(uint32_t Unk1) { Unknown1 = Unk1; }
-
-Error MSFBuilder::setDirectoryBlocksHint(ArrayRef<uint32_t> DirBlocks) {
-  for (auto B : DirectoryBlocks)
-    FreeBlocks[B] = true;
-  for (auto B : DirBlocks) {
-    if (!isBlockFree(B)) {
-      return make_error<MSFError>(msf_error_code::unspecified,
-                                  "Attempt to reuse an allocated block");
-    }
-    FreeBlocks[B] = false;
-  }
-
-  DirectoryBlocks = DirBlocks;
-  return Error::success();
-}
-
 Error MSFBuilder::allocateBlocks(uint32_t NumBlocks,
                                  MutableArrayRef<uint32_t> Blocks) {
   if (NumBlocks == 0)
@@ -139,43 +99,6 @@ Error MSFBuilder::allocateBlocks(uint32_t NumBlocks,
     Block = FreeBlocks.find_next(Block);
   } while (--NumBlocks > 0);
   return Error::success();
-}
-
-uint32_t MSFBuilder::getNumUsedBlocks() const {
-  return getTotalBlockCount() - getNumFreeBlocks();
-}
-
-uint32_t MSFBuilder::getNumFreeBlocks() const { return FreeBlocks.count(); }
-
-uint32_t MSFBuilder::getTotalBlockCount() const { return FreeBlocks.size(); }
-
-bool MSFBuilder::isBlockFree(uint32_t Idx) const { return FreeBlocks[Idx]; }
-
-Expected<uint32_t> MSFBuilder::addStream(uint32_t Size,
-                                         ArrayRef<uint32_t> Blocks) {
-  // Add a new stream mapped to the specified blocks.  Verify that the specified
-  // blocks are both necessary and sufficient for holding the requested number
-  // of bytes, and verify that all requested blocks are free.
-  uint32_t ReqBlocks = bytesToBlocks(Size, BlockSize);
-  if (ReqBlocks != Blocks.size())
-    return make_error<MSFError>(
-        msf_error_code::invalid_format,
-        "Incorrect number of blocks for requested stream size");
-  for (auto Block : Blocks) {
-    if (Block >= FreeBlocks.size())
-      FreeBlocks.resize(Block + 1, true);
-
-    if (!FreeBlocks.test(Block))
-      return make_error<MSFError>(
-          msf_error_code::unspecified,
-          "Attempt to re-use an already allocated block");
-  }
-  // Mark all the blocks occupied by the new stream as not free.
-  for (auto Block : Blocks) {
-    FreeBlocks.reset(Block);
-  }
-  StreamData.push_back(std::make_pair(Size, Blocks));
-  return StreamData.size() - 1;
 }
 
 Expected<uint32_t> MSFBuilder::addStream(uint32_t Size) {
@@ -220,14 +143,8 @@ Error MSFBuilder::setStreamSize(uint32_t Idx, uint32_t Size) {
   return Error::success();
 }
 
-uint32_t MSFBuilder::getNumStreams() const { return StreamData.size(); }
-
 uint32_t MSFBuilder::getStreamSize(uint32_t StreamIdx) const {
   return StreamData[StreamIdx].first;
-}
-
-ArrayRef<uint32_t> MSFBuilder::getStreamBlocks(uint32_t StreamIdx) const {
-  return StreamData[StreamIdx].second;
 }
 
 uint32_t MSFBuilder::computeDirectoryByteSize() const {

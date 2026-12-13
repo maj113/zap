@@ -42,16 +42,11 @@ public:
   LLVM_ABI Error commit(BinaryStreamWriter &Writer) const;
   LLVM_ABI uint32_t calculateSerializedLength() const;
 
-  LLVM_ABI uint32_t size() const;
   LLVM_ABI bool get(StringRef Stream, uint32_t &StreamNo) const;
   LLVM_ABI void set(StringRef Stream, uint32_t StreamNo);
 
   LLVM_ABI uint32_t appendStringData(StringRef S);
   LLVM_ABI StringRef getString(uint32_t Offset) const;
-  LLVM_ABI uint32_t hashString(uint32_t Offset) const;
-
-  LLVM_ABI StringMap<uint32_t> entries() const;
-
 private:
   NamedStreamMapTraits HashTraits;
   /// Closed hash table from Offset -> StreamNumber, where Offset is the offset

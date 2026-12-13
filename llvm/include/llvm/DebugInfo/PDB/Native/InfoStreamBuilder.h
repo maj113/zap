@@ -41,11 +41,6 @@ public:
   // PDB GUID and as Signature. The age is always 1.
   LLVM_ABI void setHashPDBContentsToGUID(bool B);
 
-  // These only have an effect if hashPDBContentsToGUID() is false.
-  LLVM_ABI void setSignature(uint32_t S);
-  LLVM_ABI void setAge(uint32_t A);
-  LLVM_ABI void setGuid(codeview::GUID G);
-
   bool hashPDBContentsToGUID() const { return HashPDBContentsToGUID; }
   uint32_t getAge() const { return Age; }
   codeview::GUID getGuid() const { return Guid; }

@@ -81,19 +81,6 @@ Error InfoStream::reload() {
   return Error::success();
 }
 
-uint32_t InfoStream::getStreamSize() const { return Stream->getLength(); }
-
-Expected<uint32_t> InfoStream::getNamedStreamIndex(llvm::StringRef Name) const {
-  uint32_t Result;
-  if (!NamedStreams.get(Name, Result))
-    return make_error<RawError>(raw_error_code::no_stream);
-  return Result;
-}
-
-StringMap<uint32_t> InfoStream::named_streams() const {
-  return NamedStreams.entries();
-}
-
 bool InfoStream::containsIdStream() const {
   return !!(Features & PdbFeatureContainsIdStream);
 }
@@ -102,28 +89,4 @@ PdbRaw_ImplVer InfoStream::getVersion() const {
   return static_cast<PdbRaw_ImplVer>(uint32_t(Header->Version));
 }
 
-uint32_t InfoStream::getSignature() const {
-  return uint32_t(Header->Signature);
-}
-
-uint32_t InfoStream::getAge() const { return uint32_t(Header->Age); }
-
 GUID InfoStream::getGuid() const { return Header->Guid; }
-
-uint32_t InfoStream::getNamedStreamMapByteSize() const {
-  return NamedStreamMapByteSize;
-}
-
-PdbRaw_Features InfoStream::getFeatures() const { return Features; }
-
-ArrayRef<PdbRaw_FeatureSig> InfoStream::getFeatureSignatures() const {
-  return FeatureSignatures;
-}
-
-const NamedStreamMap &InfoStream::getNamedStreams() const {
-  return NamedStreams;
-}
-
-BinarySubstreamRef InfoStream::getNamedStreamsBuffer() const {
-  return SubNamedStreams;
-}

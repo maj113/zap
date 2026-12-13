@@ -39,32 +39,6 @@ constexpr bool isKnownV5SectionID(uint32_t ID) {
          ID != DW_SECT_EXT_TYPES;
 }
 
-uint32_t llvm::serializeSectionKind(DWARFSectionKind Kind,
-                                    unsigned IndexVersion) {
-  if (IndexVersion == 5) {
-    assert(isKnownV5SectionID(Kind));
-    return static_cast<uint32_t>(Kind);
-  }
-  assert(IndexVersion == 2);
-  switch (Kind) {
-#define CASE(S,T) \
-  case DW_SECT_##S: \
-    return static_cast<uint32_t>(DWARFSectionKindV2::DW_SECT_##T)
-  CASE(INFO, INFO);
-  CASE(EXT_TYPES, TYPES);
-  CASE(ABBREV, ABBREV);
-  CASE(LINE, LINE);
-  CASE(EXT_LOC, LOC);
-  CASE(STR_OFFSETS, STR_OFFSETS);
-  CASE(EXT_MACINFO, MACINFO);
-  CASE(MACRO, MACRO);
-#undef CASE
-  default:
-    // All other section kinds have no corresponding values in v2 indexes.
-    llvm_unreachable("Invalid DWARFSectionKind");
-  }
-}
-
 DWARFSectionKind llvm::deserializeSectionKind(uint32_t Value,
                                               unsigned IndexVersion) {
   if (IndexVersion == 5)

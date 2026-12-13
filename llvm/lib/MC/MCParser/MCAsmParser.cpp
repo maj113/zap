@@ -137,25 +137,6 @@ bool MCAsmParser::parseExpression(const MCExpr *&Res) {
   return parseExpression(Res, L);
 }
 
-bool MCAsmParser::parseGNUAttribute(SMLoc L, int64_t &Tag,
-                                    int64_t &IntegerValue) {
-  // Parse a .gnu_attribute with numerical tag and value.
-  StringRef S(L.getPointer());
-  SMLoc TagLoc;
-  TagLoc = getTok().getLoc();
-  const AsmToken &Tok = getTok();
-  if (Tok.isNot(AsmToken::Integer))
-    return false;
-  Tag = Tok.getIntVal();
-  Lex(); // Eat the Tag
-  Lex(); // Eat the comma
-  if (Tok.isNot(AsmToken::Integer))
-    return false;
-  IntegerValue = Tok.getIntVal();
-  Lex(); // Eat the IntegerValue
-  return true;
-}
-
 bool MCAsmParser::parseSymbol(MCSymbol *&Res) {
   StringRef Name;
   if (parseIdentifier(Name))

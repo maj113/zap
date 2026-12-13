@@ -103,12 +103,6 @@ public:
   /// invalid DWARFDie instance if it doesn't.
   LLVM_ABI DWARFDie getSibling() const;
 
-  /// Get the previous sibling of this DIE object.
-  ///
-  /// \returns a valid DWARFDie instance if this object has a sibling or an
-  /// invalid DWARFDie instance if it doesn't.
-  LLVM_ABI DWARFDie getPreviousSibling() const;
-
   /// Get the first child of this DIE object.
   ///
   /// \returns a valid DWARFDie instance if this object has children or an
@@ -176,10 +170,6 @@ public:
   LLVM_ABI DWARFDie
   getAttributeValueAsReferencedDie(const DWARFFormValue &V) const;
 
-  LLVM_ABI DWARFDie resolveTypeUnitReference() const;
-
-  LLVM_ABI DWARFDie resolveReferencedType(dwarf::Attribute Attr) const;
-  LLVM_ABI DWARFDie resolveReferencedType(const DWARFFormValue &V) const;
   /// Extract the range base attribute from this DIE as absolute section offset.
   ///
   /// This is a utility function that checks for either the DW_AT_rnglists_base
@@ -187,7 +177,6 @@ public:
   ///
   /// \returns anm optional absolute section offset value for the attribute.
   LLVM_ABI std::optional<uint64_t> getRangesBaseAttribute() const;
-  LLVM_ABI std::optional<uint64_t> getLocBaseAttribute() const;
 
   /// Get the DW_AT_high_pc attribute value as an address.
   ///
@@ -217,11 +206,6 @@ public:
   /// \returns a address range vector that might be empty if no address range
   /// information is available.
   LLVM_ABI Expected<DWARFAddressRangesVector> getAddressRanges() const;
-
-  LLVM_ABI bool addressRangeContainsAddress(const uint64_t Address) const;
-
-  /// Returns the DW_LANG_ code for this DIE's DWARF unit, if it exists.
-  LLVM_ABI std::optional<uint64_t> getLanguage() const;
 
   LLVM_ABI Expected<DWARFLocationExpressionsVector>
   getLocations(dwarf::Attribute Attr) const;
@@ -272,13 +256,6 @@ public:
                                uint32_t &CallColumn,
                                uint32_t &CallDiscriminator) const;
 
-  class attribute_iterator;
-
-  /// Get an iterator range to all attributes in the current DIE only.
-  ///
-  /// \returns an iterator range for the attributes of the current DIE.
-  LLVM_ABI iterator_range<attribute_iterator> attributes() const;
-
   /// Gets the type size (in bytes) for this DIE.
   ///
   /// \param PointerSize the pointer size of the containing CU.
@@ -291,51 +268,8 @@ public:
   iterator begin() const;
   iterator end() const;
 
-  std::reverse_iterator<iterator> rbegin() const;
-  std::reverse_iterator<iterator> rend() const;
-
   iterator_range<iterator> children() const;
 };
-
-class DWARFDie::attribute_iterator
-    : public iterator_facade_base<attribute_iterator, std::forward_iterator_tag,
-                                  const DWARFAttribute> {
-  /// The DWARF DIE we are extracting attributes from.
-  DWARFDie Die;
-  /// The value vended to clients via the operator*() or operator->().
-  DWARFAttribute AttrValue;
-  /// The attribute index within the abbreviation declaration in Die.
-  uint32_t Index;
-
-  friend bool operator==(const attribute_iterator &LHS,
-                         const attribute_iterator &RHS);
-
-  /// Update the attribute index and attempt to read the attribute value. If the
-  /// attribute is able to be read, update AttrValue and the Index member
-  /// variable. If the attribute value is not able to be read, an appropriate
-  /// error will be set if the Err member variable is non-NULL and the iterator
-  /// will be set to the end value so iteration stops.
-  void updateForIndex(const DWARFAbbreviationDeclaration &AbbrDecl, uint32_t I);
-
-public:
-  attribute_iterator() = delete;
-  LLVM_ABI explicit attribute_iterator(DWARFDie D, bool End);
-
-  LLVM_ABI attribute_iterator &operator++();
-  LLVM_ABI attribute_iterator &operator--();
-  explicit operator bool() const { return AttrValue.isValid(); }
-  const DWARFAttribute &operator*() const { return AttrValue; }
-};
-
-inline bool operator==(const DWARFDie::attribute_iterator &LHS,
-                       const DWARFDie::attribute_iterator &RHS) {
-  return LHS.Index == RHS.Index;
-}
-
-inline bool operator!=(const DWARFDie::attribute_iterator &LHS,
-                       const DWARFDie::attribute_iterator &RHS) {
-  return !(LHS == RHS);
-}
 
 inline bool operator==(const DWARFDie &LHS, const DWARFDie &RHS) {
   return LHS.getDebugInfoEntry() == RHS.getDebugInfoEntry() &&
@@ -351,11 +285,10 @@ inline bool operator<(const DWARFDie &LHS, const DWARFDie &RHS) {
 }
 
 class DWARFDie::iterator
-    : public iterator_facade_base<iterator, std::bidirectional_iterator_tag,
+    : public iterator_facade_base<iterator, std::forward_iterator_tag,
                                   const DWARFDie> {
   DWARFDie Die;
 
-  friend std::reverse_iterator<llvm::DWARFDie::iterator>;
   friend bool operator==(const DWARFDie::iterator &LHS,
                          const DWARFDie::iterator &RHS);
 
@@ -366,11 +299,6 @@ public:
 
   iterator &operator++() {
     Die = Die.getSibling();
-    return *this;
-  }
-
-  iterator &operator--() {
-    Die = Die.getPreviousSibling();
     return *this;
   }
 
@@ -394,86 +322,6 @@ inline DWARFDie::iterator DWARFDie::end() const {
 
 inline iterator_range<DWARFDie::iterator> DWARFDie::children() const {
   return make_range(begin(), end());
-}
-
-} // end namespace llvm
-
-namespace std {
-
-template <>
-class reverse_iterator<llvm::DWARFDie::iterator>
-    : public llvm::iterator_facade_base<
-          reverse_iterator<llvm::DWARFDie::iterator>,
-          bidirectional_iterator_tag, const llvm::DWARFDie> {
-
-private:
-  llvm::DWARFDie Die;
-  bool AtEnd;
-
-public:
-  reverse_iterator(llvm::DWARFDie::iterator It)
-      : Die(It.Die), AtEnd(!It.Die.getPreviousSibling()) {
-    if (!AtEnd)
-      Die = Die.getPreviousSibling();
-  }
-
-  llvm::DWARFDie::iterator base() const {
-    return llvm::DWARFDie::iterator(AtEnd ? Die : Die.getSibling());
-  }
-
-  reverse_iterator<llvm::DWARFDie::iterator> &operator++() {
-    assert(!AtEnd && "Incrementing rend");
-    llvm::DWARFDie D = Die.getPreviousSibling();
-    if (D)
-      Die = D;
-    else
-      AtEnd = true;
-    return *this;
-  }
-
-  reverse_iterator<llvm::DWARFDie::iterator> &operator--() {
-    if (AtEnd) {
-      AtEnd = false;
-      return *this;
-    }
-    Die = Die.getSibling();
-    assert(!Die.isNULL() && "Decrementing rbegin");
-    return *this;
-  }
-
-  const llvm::DWARFDie &operator*() const {
-    assert(Die.isValid());
-    return Die;
-  }
-
-  // FIXME: We should be able to specify the equals operator as a friend, but
-  //        that causes the compiler to think the operator overload is ambiguous
-  //        with the friend declaration and the actual definition as candidates.
-  bool equals(const reverse_iterator<llvm::DWARFDie::iterator> &RHS) const {
-    return Die == RHS.Die && AtEnd == RHS.AtEnd;
-  }
-};
-
-} // namespace std
-
-namespace llvm {
-
-inline bool operator==(const std::reverse_iterator<DWARFDie::iterator> &LHS,
-                       const std::reverse_iterator<DWARFDie::iterator> &RHS) {
-  return LHS.equals(RHS);
-}
-
-inline bool operator!=(const std::reverse_iterator<DWARFDie::iterator> &LHS,
-                       const std::reverse_iterator<DWARFDie::iterator> &RHS) {
-  return !(LHS == RHS);
-}
-
-inline std::reverse_iterator<DWARFDie::iterator> DWARFDie::rbegin() const {
-  return std::make_reverse_iterator(end());
-}
-
-inline std::reverse_iterator<DWARFDie::iterator> DWARFDie::rend() const {
-  return std::make_reverse_iterator(begin());
 }
 
 } // end namespace llvm

@@ -12,7 +12,6 @@ add_llvm_component_library(LLVMDebugInfoCodeView
   DebugSubsectionRecord.cpp
   EnumTables.cpp
   GlobalTypeTableBuilder.cpp
-  LazyRandomTypeCollection.cpp
   Line.cpp
   MergingTypeTableBuilder.cpp
   RecordName.cpp
@@ -24,7 +23,6 @@ add_llvm_component_library(LLVMDebugInfoCodeView
   TypeIndex.cpp
   TypeIndexDiscovery.cpp
   TypeHashing.cpp
-  TypeRecordHelpers.cpp
   TypeRecordMapping.cpp
   TypeStreamMerger.cpp
   TypeTableCollection.cpp

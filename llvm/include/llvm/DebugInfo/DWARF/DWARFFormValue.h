@@ -68,18 +68,12 @@ public:
   DWARFFormValue(dwarf::Form F = dwarf::Form(0)) : Form(F) {}
 
   LLVM_ABI static DWARFFormValue createFromSValue(dwarf::Form F, int64_t V);
-  LLVM_ABI static DWARFFormValue createFromUValue(dwarf::Form F, uint64_t V);
   LLVM_ABI static DWARFFormValue createFromPValue(dwarf::Form F, const char *V);
-  LLVM_ABI static DWARFFormValue createFromBlockValue(dwarf::Form F,
-                                                      ArrayRef<uint8_t> D);
-  LLVM_ABI static DWARFFormValue
-  createFromUnit(dwarf::Form F, const DWARFUnit *Unit, uint64_t *OffsetPtr);
   LLVM_ABI static std::optional<object::SectionedAddress>
   getAsSectionedAddress(const ValueType &Val, const dwarf::Form Form,
                         const DWARFUnit *U);
 
   dwarf::Form getForm() const { return Form; }
-  uint64_t getRawUValue() const { return Value.uval; }
 
   LLVM_ABI bool isFormClass(FormClass FC) const;
   const DWARFUnit *getUnit() const { return U; }
@@ -103,7 +97,6 @@ public:
   LLVM_ABI std::optional<uint64_t> getAsRelativeReference() const;
   LLVM_ABI std::optional<uint64_t> getAsDebugInfoReference() const;
   LLVM_ABI std::optional<uint64_t> getAsSignatureReference() const;
-  LLVM_ABI std::optional<uint64_t> getAsSupplementaryReference() const;
   LLVM_ABI std::optional<uint64_t> getAsUnsignedConstant() const;
   LLVM_ABI std::optional<int64_t> getAsSignedConstant() const;
   LLVM_ABI Expected<const char *> getAsCString() const;
@@ -112,8 +105,6 @@ public:
   getAsSectionedAddress() const;
   LLVM_ABI std::optional<uint64_t> getAsSectionOffset() const;
   LLVM_ABI std::optional<ArrayRef<uint8_t>> getAsBlock() const;
-  LLVM_ABI std::optional<uint64_t> getAsCStringOffset() const;
-  LLVM_ABI std::optional<uint64_t> getAsReferenceUVal() const;
   /// Correctly extract any file paths from a form value.
   ///
   /// These attributes can be in the from DW_AT_decl_file or DW_AT_call_file
@@ -302,31 +293,6 @@ toSignatureReference(const std::optional<DWARFFormValue> &V) {
 inline uint64_t toSignatureReference(const std::optional<DWARFFormValue> &V,
                                      uint64_t Default) {
   return toSignatureReference(V).value_or(Default);
-}
-
-/// Take an optional DWARFFormValue and try to extract a supplementary debug
-/// info reference.
-///
-/// \param V an optional DWARFFormValue to attempt to extract the value from.
-/// \returns an optional value that contains a value if the form value
-/// was valid and has a supplementary reference form.
-inline std::optional<uint64_t>
-toSupplementaryReference(const std::optional<DWARFFormValue> &V) {
-  if (V)
-    return V->getAsSupplementaryReference();
-  return std::nullopt;
-}
-
-/// Take an optional DWARFFormValue and extract a supplementary debug info
-/// reference.
-///
-/// \param V an optional DWARFFormValue to attempt to extract the value from.
-/// \param Default the default value to return in case of failure.
-/// \returns the extracted reference value or Default if the V doesn't have a
-/// value or the form value's encoding wasn't a supplementary reference form.
-inline uint64_t toSupplementaryReference(const std::optional<DWARFFormValue> &V,
-                                         uint64_t Default) {
-  return toSupplementaryReference(V).value_or(Default);
 }
 
 /// Take an optional DWARFFormValue and try to extract an signed constant.
