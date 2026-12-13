@@ -1030,7 +1030,7 @@ public:
       } else {
         MemRuntimeCheckCond = addRuntimeChecks(
             MemCheckBlock->getTerminator(), L, RtPtrChecking.getChecks(),
-            MemCheckExp, VectorizerParams::HoistRuntimeChecks);
+            MemCheckExp, /*HoistRuntimeChecks=*/true);
       }
       assert(MemRuntimeCheckCond &&
              "no RT checks generated although RtPtrChecking "

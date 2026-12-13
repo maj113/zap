@@ -92,8 +92,7 @@ bool VFSelectionContext::isLegalGatherOrScatter(bool IsLoad, Type *ScalarTy,
 }
 
 bool VFSelectionContext::supportsScalableVectors() const {
-  return TTI.supportsScalableVectors() ||
-         VectorizerParams::VectorizationFactor.isScalable();
+  return TTI.supportsScalableVectors();
 }
 
 bool VFSelectionContext::useMaxBandwidth(bool IsScalable) const {
