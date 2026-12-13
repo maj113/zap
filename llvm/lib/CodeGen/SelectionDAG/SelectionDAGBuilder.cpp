@@ -89,6 +89,7 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/Support/AtomicOrdering.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
@@ -113,7 +114,7 @@ using namespace SwitchCG;
 
 /// LimitFloatPrecision - Generate low-precision inline sequences for
 /// some float libcalls (6, 8 or 12 bits); 0 generates none.
-static constexpr unsigned LimitFloatPrecision = 0;
+static const unsigned &LimitFloatPrecision = BackendOpts.LimitFloatPrecision;
 
 static constexpr bool InsertAssertAlign = true;
 

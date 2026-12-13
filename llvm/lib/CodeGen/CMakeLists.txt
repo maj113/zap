@@ -22,7 +22,6 @@ add_llvm_component_library(LLVMCodeGen
   CodeGenCommonISel.cpp
   CodeGenOptions.cpp
   CodeGenPrepare.cpp
-  CommandFlags.cpp
   ComplexDeinterleavingPass.cpp
   CriticalAntiDepBreaker.cpp
   DeadMachineInstructionElim.cpp

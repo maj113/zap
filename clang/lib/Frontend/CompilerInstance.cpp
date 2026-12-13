@@ -49,6 +49,7 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/AdvisoryLock.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BuryPointer.h"
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/Errc.h"
@@ -997,17 +998,13 @@ void CompilerInstance::printDiagnosticStats() {
 }
 
 void CompilerInstance::parseLLVMArgs() {
-  if (!getFrontendOpts().LLVMArgs.empty()) {
-    unsigned NumArgs = getFrontendOpts().LLVMArgs.size();
-    auto Args = std::make_unique<const char *[]>(NumArgs + 2);
-    Args[0] = "clang (LLVM option parsing)";
-    for (unsigned i = 0; i != NumArgs; ++i)
-      Args[i + 1] = getFrontendOpts().LLVMArgs[i].c_str();
-    Args[NumArgs + 1] = nullptr;
-    llvm::cl::parseCommandLineOptions(LibraryOptions,
-                                      ArrayRef(Args.get(), NumArgs + 1),
-                                      /*Overview=*/"", /*Errs=*/nullptr,
-                                      /*VFS=*/&getVirtualFileSystem());
+  SmallVector<const char *, 16> Args;
+  for (const std::string &Arg : getFrontendOpts().LLVMArgs)
+    Args.push_back(Arg.c_str());
+  if (llvm::Error E = llvm::parseBackendOptions(Args)) {
+    llvm::errs() << "clang (LLVM option parsing): "
+                 << llvm::toString(std::move(E)) << '\n';
+    exit(1);
   }
 }
 

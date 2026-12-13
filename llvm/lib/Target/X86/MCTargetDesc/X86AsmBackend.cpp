@@ -10,7 +10,6 @@
 #include "MCTargetDesc/X86EncodingOptimization.h"
 #include "MCTargetDesc/X86FixupKinds.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
-#include "MCTargetDesc/X86MCOptions.h"
 #include "MCTargetDesc/X86MnemonicTables.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/ELF.h"
@@ -33,6 +32,7 @@
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -96,11 +96,10 @@ class X86AsmBackend : public MCAsmBackend {
   void emitInstructionEndBundle(MCObjectStreamer &OS);
 
 public:
-  X86AsmBackend(const X86MCOptions &CLOpts, const Target &T,
-                const MCSubtargetInfo &STI)
+  X86AsmBackend(const Target &T, const MCSubtargetInfo &STI)
       : MCAsmBackend(llvm::endianness::little), STI(STI),
         MCII(T.createMCInstrInfo()) {
-    if (CLOpts.branches_within_32B_boundaries) {
+    if (BackendOpts.X86BranchesWithin32BBoundaries) {
       // At the moment, this defaults to aligning fused branches, unconditional
       // jumps, and (unfused) conditional jumps with nops.  Both the
       // instructions aligned and the alignment method (nop vs prefix) may
@@ -111,12 +110,12 @@ public:
       AlignBranchType.addKind(X86::AlignBranchJmp);
     }
     // Allow overriding defaults set by main flag
-    if (CLOpts.align_branch_boundary)
-      AlignBoundary = assumeAligned(*CLOpts.align_branch_boundary);
-    if (CLOpts.align_branch)
-      AlignBranchType = X86AlignBranchKind(*CLOpts.align_branch);
-    if (CLOpts.pad_max_prefix_size)
-      TargetPrefixMax = *CLOpts.pad_max_prefix_size;
+    if (BackendOpts.X86AlignBranchBoundary)
+      AlignBoundary = assumeAligned(*BackendOpts.X86AlignBranchBoundary);
+    if (BackendOpts.X86AlignBranch)
+      AlignBranchType = X86AlignBranchKind(*BackendOpts.X86AlignBranch);
+    if (BackendOpts.X86PadMaxPrefixSize)
+      TargetPrefixMax = *BackendOpts.X86PadMaxPrefixSize;
 
     AllowAutoPadding =
         AlignBoundary != Align(1) && AlignBranchType != X86::AlignBranchNone;
@@ -1166,9 +1165,8 @@ namespace {
 class ELFX86AsmBackend : public X86AsmBackend {
 public:
   uint8_t OSABI;
-  ELFX86AsmBackend(const X86MCOptions &CLOpts, const Target &T, uint8_t OSABI,
-                   const MCSubtargetInfo &STI)
-      : X86AsmBackend(CLOpts, T, STI), OSABI(OSABI) {}
+  ELFX86AsmBackend(const Target &T, uint8_t OSABI, const MCSubtargetInfo &STI)
+      : X86AsmBackend(T, STI), OSABI(OSABI) {}
 };
 
 class ELFX86_32AsmBackend : public ELFX86AsmBackend {
@@ -1206,9 +1204,9 @@ class WindowsX86AsmBackend : public X86AsmBackend {
   bool Is64Bit;
 
 public:
-  WindowsX86AsmBackend(const X86MCOptions &CLOpts, const Target &T,
-                       bool is64Bit, const MCSubtargetInfo &STI)
-      : X86AsmBackend(CLOpts, T, STI), Is64Bit(is64Bit) {}
+  WindowsX86AsmBackend(const Target &T, bool is64Bit,
+                       const MCSubtargetInfo &STI)
+      : X86AsmBackend(T, STI), Is64Bit(is64Bit) {}
 
   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override {
     return StringSwitch<std::optional<MCFixupKind>>(Name)
@@ -1398,9 +1396,9 @@ private:
   }
 
 public:
-  DarwinX86AsmBackend(const X86MCOptions &CLOpts, const Target &T,
-                      const MCRegisterInfo &MRI, const MCSubtargetInfo &STI)
-      : X86AsmBackend(CLOpts, T, STI), MRI(MRI), TT(STI.getTargetTriple()),
+  DarwinX86AsmBackend(const Target &T, const MCRegisterInfo &MRI,
+                      const MCSubtargetInfo &STI)
+      : X86AsmBackend(T, STI), MRI(MRI), TT(STI.getTargetTriple()),
         Is64Bit(TT.isX86_64()) {
     memset(SavedRegs, 0, sizeof(SavedRegs));
     OffsetSize = Is64Bit ? 8 : 4;
@@ -1592,16 +1590,15 @@ MCAsmBackend *llvm::createX86_32AsmBackend(const Target &T,
                                            const MCRegisterInfo &MRI,
                                            const MCTargetOptions &Options) {
   const Triple &TheTriple = STI.getTargetTriple();
-  const X86MCOptions &CLOpts = X86_MC::getCLOpts(Options);
   if (TheTriple.isOSBinFormatMachO())
-    return new DarwinX86AsmBackend(CLOpts, T, MRI, STI);
+    return new DarwinX86AsmBackend(T, MRI, STI);
 
   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
-    return new WindowsX86AsmBackend(CLOpts, T, false, STI);
+    return new WindowsX86AsmBackend(T, false, STI);
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 
-  return new ELFX86_32AsmBackend(CLOpts, T, OSABI, STI);
+  return new ELFX86_32AsmBackend(T, OSABI, STI);
 }
 
 MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
@@ -1609,18 +1606,17 @@ MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
                                            const MCRegisterInfo &MRI,
                                            const MCTargetOptions &Options) {
   const Triple &TheTriple = STI.getTargetTriple();
-  const X86MCOptions &CLOpts = X86_MC::getCLOpts(Options);
   if (TheTriple.isOSBinFormatMachO())
-    return new DarwinX86AsmBackend(CLOpts, T, MRI, STI);
+    return new DarwinX86AsmBackend(T, MRI, STI);
 
   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
-    return new WindowsX86AsmBackend(CLOpts, T, true, STI);
+    return new WindowsX86AsmBackend(T, true, STI);
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 
   if (TheTriple.isX32())
-    return new ELFX86_X32AsmBackend(CLOpts, T, OSABI, STI);
-  return new ELFX86_64AsmBackend(CLOpts, T, OSABI, STI);
+    return new ELFX86_X32AsmBackend(T, OSABI, STI);
+  return new ELFX86_64AsmBackend(T, OSABI, STI);
 }
 
 namespace {

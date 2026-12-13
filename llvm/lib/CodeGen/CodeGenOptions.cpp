@@ -11,14 +11,8 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Option/LibraryOptions.h"
-
-#define OPTIONS_STRUCT_DEFS
-#include "CodeGenOptions.inc"
 
 using namespace llvm;
-
-LLVM_REGISTER_LIBRARY_OPTIONS(llvm::CodeGenOptions)
 
 const CodeGenOptions &llvm::getCodeGenOptions(const LLVMContext &C) {
   return C.getLibraryOptions().get<CodeGenOptions>();

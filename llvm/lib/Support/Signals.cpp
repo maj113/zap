@@ -13,13 +13,9 @@
 
 #include "llvm/Support/Signals.h"
 
-#include "DebugOptions.h"
-
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/IOSandbox.h"
-#include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/raw_ostream.h"
 #include <array>
 #include <atomic>
@@ -36,23 +32,6 @@
 using namespace llvm;
 
 // Crash traces are raw addresses: no llvm-symbolizer, no dbghelp, no minidump.
-// -crash-diagnostics-dir, which the clang driver passes for
-// -fcrash-diagnostics-dir, named the directory of the Windows minidumps; it
-// stays accepted.
-namespace {
-struct CreateCrashDiagnosticsDir {
-  static void *call() {
-    return new cl::opt<std::string>(
-        "crash-diagnostics-dir", cl::value_desc("directory"),
-        cl::desc("Directory for crash diagnostic files."), cl::Hidden);
-  }
-};
-} // namespace
-void llvm::initSignalsOptions() {
-  static ManagedStatic<cl::opt<std::string>, CreateCrashDiagnosticsDir>
-      CrashDiagnosticsDir;
-  *CrashDiagnosticsDir;
-}
 
 // Callbacks to run in signal handler must be lock-free because a signal handler
 // could be running as we add new callbacks. We don't add unbounded numbers of

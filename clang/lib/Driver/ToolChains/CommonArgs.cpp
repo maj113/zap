@@ -614,7 +614,7 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   }
 
   // Forward the loop vectorization preference to the LTO backend by toggling
-  // the existing -vectorize-loops cl::opt, which the pass honors directly.
+  // the -vectorize-loops backend option, which the pass honors directly.
   if (Arg *A =
           Args.getLastArg(options::OPT_fvectorize, options::OPT_fno_vectorize))
     CmdArgs.push_back(Args.MakeArgString(
@@ -622,7 +622,7 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
         (A->getOption().matches(options::OPT_fvectorize) ? "1" : "0")));
 
   // Forward the SLP vectorization preference to the LTO backend by toggling
-  // the existing -vectorize-slp cl::opt, which the pass honors directly. This
+  // the -vectorize-slp backend option, which the pass honors directly. This
   // avoids minting dedicated linker options for what is only pipeline tuning.
   if (Arg *A = Args.getLastArg(options::OPT_fslp_vectorize,
                                options::OPT_fno_slp_vectorize))
@@ -723,10 +723,9 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     CmdArgs.push_back(
         Args.MakeArgString(Twine(PluginOptPrefix) + "-call-graph-section"));
 
-  // Setup crash diagnostics dir.
-  if (Arg *A = Args.getLastArg(options::OPT_fcrash_diagnostics_dir))
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine(PluginOptPrefix) + "-crash-diagnostics-dir=" + A->getValue()));
+  // The crash diagnostics directory is the driver's: the LTO backend writes no
+  // diagnostic files.
+  Args.ClaimAllArgs(options::OPT_fcrash_diagnostics_dir);
 
   addX86AlignBranchArgs(D, Args, CmdArgs, /*IsLTO=*/true, PluginOptPrefix);
 

@@ -129,6 +129,7 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
@@ -7189,7 +7190,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // benefit from vectorization, respectively.
 
   if (!Hints.allowVectorization(L, VectorizeOnlyWhenForced ||
-                                       !Opts.vectorize_loops)) {
+                                       !BackendOpts.VectorizeLoops)) {
     return false;
   }
 

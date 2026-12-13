@@ -10,14 +10,8 @@
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Option/LibraryOptions.h"
-
-#define OPTIONS_STRUCT_DEFS
-#include "AnalysisOptions.inc"
 
 using namespace llvm;
-
-LLVM_REGISTER_LIBRARY_OPTIONS(llvm::AnalysisOptions)
 
 const AnalysisOptions &llvm::getAnalysisOptions(const Module &M) {
   return getAnalysisOptions(M.getContext());

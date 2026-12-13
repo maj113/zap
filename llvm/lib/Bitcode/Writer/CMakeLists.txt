@@ -5,7 +5,6 @@ add_public_tablegen_target(BitWriterOptionsTableGen)
 
 add_llvm_component_library(LLVMBitWriter
   BitWriter.cpp
-  BitWriterOptions.cpp
   BitcodeWriter.cpp
   BitcodeWriterPass.cpp
   ValueEnumerator.cpp

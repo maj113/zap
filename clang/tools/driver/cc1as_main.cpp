@@ -41,6 +41,7 @@
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/OptTable.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
@@ -728,17 +729,13 @@ int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
   //
   // FIXME: Remove this, one day.
   cl::LibraryOptionsContext LibraryOptions;
-  if (!Asm.LLVMArgs.empty()) {
-    unsigned NumArgs = Asm.LLVMArgs.size();
-    auto Args = std::make_unique<const char*[]>(NumArgs + 2);
-    Args[0] = "clang (LLVM option parsing)";
-    for (unsigned i = 0; i != NumArgs; ++i)
-      Args[i + 1] = Asm.LLVMArgs[i].c_str();
-    Args[NumArgs + 1] = nullptr;
-    cl::parseCommandLineOptions(LibraryOptions,
-                                ArrayRef(Args.get(), NumArgs + 1),
-                                /*Overview=*/"", /*Errs=*/nullptr,
-                                /*VFS=*/VFS.get());
+  SmallVector<const char *, 16> LLVMArgs;
+  for (const std::string &Arg : Asm.LLVMArgs)
+    LLVMArgs.push_back(Arg.c_str());
+  if (Error E = parseBackendOptions(LLVMArgs)) {
+    errs() << "clang (LLVM option parsing): " << toString(std::move(E))
+           << '\n';
+    return 1;
   }
 
   // Execute the invocation, unless there were parsing errors.
