@@ -814,6 +814,16 @@ SDNodeKey::SDNodeKey(const SDNode &N)
   AddNodeIDCustom(Tail, &N, N.getOpcode());
 }
 
+unsigned SDNodeKeyInfo::getNodeHashValue(const SDNodeKey &Key) {
+  unsigned H = detail::combineHashValue(
+      Key.Opcode, DenseMapInfo<const EVT *>::getHashValue(Key.VTs));
+  for (const SDValue &Op : Key.Node->op_values())
+    H = detail::combineHashValue(H, DenseMapInfo<SDValue>::getHashValue(Op));
+  for (unsigned Word : Key.Tail.getRef())
+    H = detail::combineHashValue(H, Word);
+  return H;
+}
+
 #ifndef NDEBUG
 /// Serialize a node the way SDNodes were uniqued before SDNodeKey, to
 /// cross-check the typed comparison against.  Deliberately reads the node
@@ -832,10 +842,16 @@ static void AddNodeIDNode(FoldingSetNodeID &ID, const SDNode *N) {
 static void AddNodeIDNode(FoldingSetNodeID &ID, const SDNodeKey &Key) {
   ID.AddInteger(Key.Opcode);
   ID.AddPointer(Key.VTs);
-  Key.forEachOp([&ID](const SDValue &Op) {
+  ArrayRef<SDValue> Ops = Key.Ops;
+  SmallVector<SDValue, 8> NodeOps;
+  if (Key.Node) {
+    NodeOps.append(Key.Node->op_begin(), Key.Node->op_end());
+    Ops = NodeOps;
+  }
+  for (const SDValue &Op : Ops) {
     ID.AddPointer(Op.getNode());
     ID.AddInteger(Op.getResNo());
-  });
+  }
   ID.AddNodeID(Key.Tail);
 }
 #endif
