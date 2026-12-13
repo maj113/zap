@@ -39,11 +39,6 @@ void SubtargetFeatures::AddFeature(StringRef String, bool Enable) {
                                        : (Enable ? "+" : "-") + String.lower());
 }
 
-void SubtargetFeatures::addFeaturesVector(
-    const ArrayRef<std::string> OtherFeatures) {
-  llvm::append_range(Features, OtherFeatures);
-}
-
 SubtargetFeatures::SubtargetFeatures(StringRef Initial) {
   // Break up string into separate features
   Split(Features, Initial);
@@ -51,10 +46,4 @@ SubtargetFeatures::SubtargetFeatures(StringRef Initial) {
 
 std::string SubtargetFeatures::getString() const {
   return join(Features.begin(), Features.end(), ",");
-}
-
-void SubtargetFeatures::print(raw_ostream &OS) const {
-  for (const auto &F : Features)
-    OS << F << " ";
-  OS << "\n";
 }

@@ -160,7 +160,6 @@ public:
                        std::vector<std::string> &Duplicates);
   LLVM_ABI Error parse(ResourceSectionRef &RSR, StringRef Filename,
                        std::vector<std::string> &Duplicates);
-  LLVM_ABI void cleanUpManifests(std::vector<std::string> &Duplicates);
   LLVM_ABI void printTree(raw_ostream &OS) const;
   const TreeNode &getTree() const { return Root; }
   ArrayRef<std::vector<uint8_t>> getData() const { return Data; }
@@ -218,7 +217,6 @@ public:
     TreeNode &addIDChild(uint32_t ID);
     TreeNode &addNameChild(ArrayRef<UTF16> NameRef,
                            std::vector<std::vector<UTF16>> &StringTable);
-    void shiftDataIndexDown(uint32_t Index);
 
     bool IsDataNode = false;
     uint32_t StringIndex;

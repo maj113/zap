@@ -39,9 +39,6 @@ struct NewArchiveMember {
                                                      bool Deterministic);
 };
 
-LLVM_ABI Expected<std::string> computeArchiveRelativePath(StringRef From,
-                                                          StringRef To);
-
 enum class SymtabWritingMode {
   NoSymtab,     // Do not write symbol table.
   NormalSymtab  // Write symbol table.
@@ -64,13 +61,6 @@ writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
              std::optional<bool> IsEC = std::nullopt,
              function_ref<void(Error)> Warn = warnToStderr);
 
-// writeArchiveToBuffer is similar to writeArchive but returns the Archive in a
-// buffer instead of writing it out to a file.
-LLVM_ABI Expected<std::unique_ptr<MemoryBuffer>>
-writeArchiveToBuffer(ArrayRef<NewArchiveMember> NewMembers,
-                     SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
-                     bool Deterministic, bool Thin,
-                     function_ref<void(Error)> Warn = warnToStderr);
 }
 
 #endif

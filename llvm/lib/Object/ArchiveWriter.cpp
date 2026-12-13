@@ -864,47 +864,6 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
 
 namespace llvm {
 
-static ErrorOr<SmallString<128>> canonicalizePath(StringRef P) {
-  SmallString<128> Ret = P;
-  std::error_code Err = sys::fs::make_absolute(Ret);
-  if (Err)
-    return Err;
-  sys::path::remove_dots(Ret, /*removedotdot*/ true);
-  return Ret;
-}
-
-// Compute the relative path from From to To.
-Expected<std::string> computeArchiveRelativePath(StringRef From, StringRef To) {
-  ErrorOr<SmallString<128>> PathToOrErr = canonicalizePath(To);
-  ErrorOr<SmallString<128>> DirFromOrErr = canonicalizePath(From);
-  if (!PathToOrErr || !DirFromOrErr)
-    return errorCodeToError(errnoAsErrorCode());
-
-  const SmallString<128> &PathTo = *PathToOrErr;
-  const SmallString<128> &DirFrom = sys::path::parent_path(*DirFromOrErr);
-
-  // Can't construct a relative path between different roots
-  if (sys::path::root_name(PathTo) != sys::path::root_name(DirFrom))
-    return sys::path::convert_to_slash(PathTo);
-
-  // Skip common prefixes
-  auto FromTo =
-      std::mismatch(sys::path::begin(DirFrom), sys::path::end(DirFrom),
-                    sys::path::begin(PathTo));
-  auto FromI = FromTo.first;
-  auto ToI = FromTo.second;
-
-  // Construct relative path
-  SmallString<128> Relative;
-  for (auto FromE = sys::path::end(DirFrom); FromI != FromE; ++FromI)
-    sys::path::append(Relative, sys::path::Style::posix, "..");
-
-  for (auto ToE = sys::path::end(PathTo); ToI != ToE; ++ToI)
-    sys::path::append(Relative, sys::path::Style::posix, *ToI);
-
-  return std::string(Relative);
-}
-
 Error writeArchiveToStream(raw_ostream &Out,
                            ArrayRef<NewArchiveMember> NewMembers,
                            SymtabWritingMode WriteSymtab,
@@ -1074,23 +1033,6 @@ Error writeArchive(StringRef ArcName, ArrayRef<NewArchiveMember> NewMembers,
   OldArchiveBuf.reset();
 
   return Temp->keep(ArcName);
-}
-
-Expected<std::unique_ptr<MemoryBuffer>>
-writeArchiveToBuffer(ArrayRef<NewArchiveMember> NewMembers,
-                     SymtabWritingMode WriteSymtab, object::Archive::Kind Kind,
-                     bool Deterministic, bool Thin,
-                     function_ref<void(Error)> Warn) {
-  SmallVector<char, 0> ArchiveBufferVector;
-  raw_svector_ostream ArchiveStream(ArchiveBufferVector);
-
-  if (Error E =
-          writeArchiveToStream(ArchiveStream, NewMembers, WriteSymtab, Kind,
-                               Deterministic, Thin, std::nullopt, Warn))
-    return std::move(E);
-
-  return std::make_unique<SmallVectorMemoryBuffer>(
-      std::move(ArchiveBufferVector), /*RequiresNullTerminator=*/false);
 }
 
 } // namespace llvm

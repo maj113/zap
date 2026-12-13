@@ -93,8 +93,7 @@ FunctionPass *llvm::createX86DynAllocaExpanderLegacyPass() {
 
 /// Return the allocation amount for a DynAlloca instruction, or -1 if unknown.
 static int64_t getDynAllocaAmount(MachineInstr *MI, MachineRegisterInfo *MRI) {
-  assert(MI->getOpcode() == X86::DYN_ALLOCA_32 ||
-         MI->getOpcode() == X86::DYN_ALLOCA_64);
+  assert(MI->getOpcode() == X86::DYN_ALLOCA_64);
   assert(MI->getOperand(0).isReg());
 
   Register AmountReg = MI->getOperand(0).getReg();
@@ -125,15 +124,10 @@ X86DynAllocaExpander::getLowering(int64_t CurrentOffset,
 
 static bool isPushPop(const MachineInstr &MI) {
   switch (MI.getOpcode()) {
-  case X86::PUSH32r:
-  case X86::PUSH32rmm:
-  case X86::PUSH32rmr:
-  case X86::PUSH32i:
   case X86::PUSH64r:
   case X86::PUSH64rmm:
   case X86::PUSH64rmr:
   case X86::PUSH64i32:
-  case X86::POP32r:
   case X86::POP64r:
     return true;
   default:
@@ -166,8 +160,7 @@ void X86DynAllocaExpander::computeLowerings(MachineFunction &MF,
     if (Offset == -1) Offset = INT32_MAX;
 
     for (MachineInstr &MI : *MBB) {
-      if (MI.getOpcode() == X86::DYN_ALLOCA_32 ||
-          MI.getOpcode() == X86::DYN_ALLOCA_64) {
+      if (MI.getOpcode() == X86::DYN_ALLOCA_64) {
         // A DynAlloca moves StackPtr, and potentially touches it.
         int64_t Amount = getDynAllocaAmount(&MI, MRI);
         Lowering L = getLowering(Offset, Amount);
@@ -186,11 +179,9 @@ void X86DynAllocaExpander::computeLowerings(MachineFunction &MF,
       } else if (MI.isCall() || isPushPop(MI)) {
         // Calls, pushes and pops touch the tip of the stack.
         Offset = 0;
-      } else if (MI.getOpcode() == X86::ADJCALLSTACKUP32 ||
-                 MI.getOpcode() == X86::ADJCALLSTACKUP64) {
+      } else if (MI.getOpcode() == X86::ADJCALLSTACKUP64) {
         Offset -= MI.getOperand(0).getImm();
-      } else if (MI.getOpcode() == X86::ADJCALLSTACKDOWN32 ||
-                 MI.getOpcode() == X86::ADJCALLSTACKDOWN64) {
+      } else if (MI.getOpcode() == X86::ADJCALLSTACKDOWN64) {
         Offset += MI.getOperand(0).getImm();
       } else if (MI.modifiesRegister(StackPtr, TRI)) {
         // Any other modification of SP means we've lost track of it.
@@ -200,12 +191,6 @@ void X86DynAllocaExpander::computeLowerings(MachineFunction &MF,
 
     OutOffset[MBB] = Offset;
   }
-}
-
-static unsigned getSubOpcode(bool Is64Bit) {
-  if (Is64Bit)
-    return X86::SUB64ri32;
-  return X86::SUB32ri;
 }
 
 void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
@@ -221,7 +206,6 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
 
   // These two variables differ on x32, which is a 64-bit target with a
   // 32-bit alloca.
-  bool Is64BitAlloca = MI->getOpcode() == X86::DYN_ALLOCA_64;
   bool DeadEFLAGS = MI->registerDefIsDead(X86::EFLAGS, /*TRI=*/nullptr);
   assert(SlotSize == 4 || SlotSize == 8);
 
@@ -255,7 +239,7 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
     } else {
       // Sub.
       MachineInstrBuilder Sub =
-          BuildMI(*MBB, I, DL, TII->get(getSubOpcode(Is64BitAlloca)), StackPtr)
+          BuildMI(*MBB, I, DL, TII->get(X86::SUB64ri32), StackPtr)
               .addReg(StackPtr)
               .addImm(Amount);
       if (DeadEFLAGS)
@@ -265,7 +249,7 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
   case Probe:
     if (!NoStackArgProbe) {
       // The probe lowering expects the amount in RAX/EAX.
-      unsigned RegA = Is64BitAlloca ? X86::RAX : X86::EAX;
+      unsigned RegA = X86::RAX;
       BuildMI(*MBB, MI, DL, TII->get(TargetOpcode::COPY), RegA)
           .addReg(MI->getOperand(0).getReg());
 
@@ -275,9 +259,7 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
     } else {
       // Sub
       MachineInstrBuilder Sub =
-          BuildMI(*MBB, I, DL,
-                  TII->get(Is64BitAlloca ? X86::SUB64rr : X86::SUB32rr),
-                  StackPtr)
+          BuildMI(*MBB, I, DL, TII->get(X86::SUB64rr), StackPtr)
               .addReg(StackPtr)
               .addReg(MI->getOperand(0).getReg());
       if (DeadEFLAGS)

@@ -554,15 +554,6 @@ toDW_LNAME(SourceLanguage language) {
   return {};
 }
 
-/// Returns a version-independent language name.
-LLVM_ABI llvm::StringRef LanguageDescription(SourceLanguageName name);
-
-/// Returns a language name corresponding to the specified version.
-/// If the version is not recognized for the specified language, returns
-/// the version-independent name.
-LLVM_ABI llvm::StringRef LanguageDescription(SourceLanguageName Name,
-                                             uint32_t Version);
-
 inline bool isCPlusPlus(SourceLanguage S) {
   bool result = false;
   // Deliberately enumerate all the language options so we get a warning when
@@ -1096,67 +1087,24 @@ LLVM_ABI StringRef ChildrenString(unsigned Children);
 LLVM_ABI StringRef AttributeString(unsigned Attribute);
 LLVM_ABI StringRef FormEncodingString(unsigned Encoding);
 LLVM_ABI StringRef OperationEncodingString(unsigned Encoding);
-LLVM_ABI StringRef SubOperationEncodingString(unsigned OpEncoding,
-                                              unsigned SubOpEncoding);
 LLVM_ABI StringRef AttributeEncodingString(unsigned Encoding);
-LLVM_ABI StringRef DecimalSignString(unsigned Sign);
-LLVM_ABI StringRef EndianityString(unsigned Endian);
 LLVM_ABI StringRef AccessibilityString(unsigned Access);
-LLVM_ABI StringRef DefaultedMemberString(unsigned DefaultedEncodings);
-LLVM_ABI StringRef VisibilityString(unsigned Visibility);
-LLVM_ABI StringRef VirtualityString(unsigned Virtuality);
 LLVM_ABI StringRef EnumKindString(unsigned EnumKind);
 LLVM_ABI StringRef LanguageString(unsigned Language);
 LLVM_ABI StringRef SourceLanguageNameString(SourceLanguageName Lang);
 LLVM_ABI StringRef LanguageDialectString(unsigned LanguageDialect);
-LLVM_ABI StringRef CaseString(unsigned Case);
 LLVM_ABI StringRef ConventionString(unsigned Convention);
-LLVM_ABI StringRef InlineCodeString(unsigned Code);
-LLVM_ABI StringRef ArrayOrderString(unsigned Order);
 LLVM_ABI StringRef LNStandardString(unsigned Standard);
-LLVM_ABI StringRef LNExtendedString(unsigned Encoding);
 LLVM_ABI StringRef MacinfoString(unsigned Encoding);
 LLVM_ABI StringRef MacroString(unsigned Encoding);
 LLVM_ABI StringRef GnuMacroString(unsigned Encoding);
 LLVM_ABI StringRef RangeListEncodingString(unsigned Encoding);
 LLVM_ABI StringRef LocListEncodingString(unsigned Encoding);
-LLVM_ABI StringRef ApplePropertyString(unsigned);
-LLVM_ABI StringRef UnitTypeString(unsigned);
 LLVM_ABI StringRef AtomTypeString(unsigned Atom);
 LLVM_ABI StringRef GDBIndexEntryKindString(GDBIndexEntryKind Kind);
 LLVM_ABI StringRef GDBIndexEntryLinkageString(GDBIndexEntryLinkage Linkage);
 LLVM_ABI StringRef IndexString(unsigned Idx);
-LLVM_ABI StringRef FormatString(DwarfFormat Format);
-LLVM_ABI StringRef FormatString(bool IsDWARF64);
 LLVM_ABI StringRef RLEString(unsigned RLE);
-LLVM_ABI StringRef MemorySpaceString(unsigned MS);
-LLVM_ABI StringRef AddressSpaceString(unsigned AS, const llvm::Triple &TT);
-/// @}
-
-/// \defgroup DwarfConstantsParsing Dwarf constants parsing functions
-///
-/// These functions map their strings back to the corresponding enumeration
-/// value or return 0 if there is none, except for these exceptions:
-///
-/// \li \a getTag() returns \a DW_TAG_invalid on invalid input.
-/// \li \a getVirtuality() returns \a DW_VIRTUALITY_invalid on invalid input.
-/// \li \a getMacinfo() returns \a DW_MACINFO_invalid on invalid input.
-///
-/// @{
-LLVM_ABI unsigned getTag(StringRef TagString);
-LLVM_ABI unsigned getOperationEncoding(StringRef OperationEncodingString);
-LLVM_ABI unsigned getSubOperationEncoding(unsigned OpEncoding,
-                                          StringRef SubOperationEncodingString);
-LLVM_ABI unsigned getVirtuality(StringRef VirtualityString);
-LLVM_ABI unsigned getEnumKind(StringRef EnumKindString);
-LLVM_ABI unsigned getLanguage(StringRef LanguageString);
-LLVM_ABI unsigned getMemorySpace(StringRef MSString);
-LLVM_ABI unsigned getSourceLanguageName(StringRef SourceLanguageNameString);
-LLVM_ABI unsigned getLanguageDialect(StringRef LanguageDialectString);
-LLVM_ABI unsigned getCallingConvention(StringRef LanguageString);
-LLVM_ABI unsigned getAttributeEncoding(StringRef EncodingString);
-LLVM_ABI unsigned getMacinfo(StringRef MacinfoString);
-LLVM_ABI unsigned getMacro(StringRef MacroString);
 /// @}
 
 /// \defgroup DwarfConstantsVersioning Dwarf version for constants
@@ -1167,12 +1115,8 @@ LLVM_ABI unsigned getMacro(StringRef MacroString);
 /// Otherwise returns 0.
 ///
 /// @{
-LLVM_ABI unsigned TagVersion(Tag T);
 LLVM_ABI unsigned AttributeVersion(Attribute A);
 LLVM_ABI unsigned FormVersion(Form F);
-LLVM_ABI unsigned OperationVersion(LocationAtom O);
-LLVM_ABI unsigned AttributeEncodingVersion(TypeKind E);
-LLVM_ABI unsigned LanguageVersion(SourceLanguage L);
 /// @}
 
 /// \defgroup DwarfConstantsVendor Dwarf "vendor" for constants
@@ -1181,27 +1125,12 @@ LLVM_ABI unsigned LanguageVersion(SourceLanguage L);
 /// either the DWARF standard itself or the vendor who defined the extension.
 ///
 /// @{
-LLVM_ABI unsigned TagVendor(Tag T);
-LLVM_ABI unsigned AttributeVendor(Attribute A);
 LLVM_ABI unsigned FormVendor(Form F);
-LLVM_ABI unsigned OperationVendor(LocationAtom O);
-LLVM_ABI unsigned AttributeEncodingVendor(TypeKind E);
-LLVM_ABI unsigned LanguageVendor(SourceLanguage L);
 /// @}
-
-/// The number of operands for the given LocationAtom.
-LLVM_ABI std::optional<unsigned> OperationOperands(LocationAtom O);
-
-/// The arity of the given LocationAtom. This is the number of elements on the
-/// stack this operation operates on. Returns -1 if the arity is variable (e.g.
-/// depending on the argument) or unknown.
-LLVM_ABI std::optional<unsigned> OperationArity(LocationAtom O);
 
 inline bool isTlsAddressOp(uint8_t O) {
   return O == DW_OP_form_tls_address || O == DW_OP_GNU_push_tls_address;
 }
-
-LLVM_ABI std::optional<unsigned> LanguageLowerBound(SourceLanguage L);
 
 /// The size of a reference determined by the DWARF 32/64-bit format.
 inline uint8_t getDwarfOffsetByteSize(DwarfFormat Format) {
@@ -1273,14 +1202,6 @@ LLVM_ABI std::optional<uint8_t> getFixedFormByteSize(dwarf::Form Form,
 /// or is an extension if extensions are allowed.
 LLVM_ABI bool isValidFormForVersion(Form F, unsigned Version,
                                     bool ExtensionsOk = true);
-
-/// Returns the symbolic string representing Val when used as a value
-/// for attribute Attr.
-LLVM_ABI StringRef AttributeValueString(uint16_t Attr, unsigned Val);
-
-/// Returns the symbolic string representing Val when used as a value
-/// for atom Atom.
-LLVM_ABI StringRef AtomValueString(uint16_t Atom, unsigned Val);
 
 /// Describes an entry of the various gnu_pub* debug sections.
 ///

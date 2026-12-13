@@ -567,18 +567,6 @@ Expected<MemoryBufferRef> Archive::Child::getMemoryBufferRef() const {
   return MemoryBufferRef(*Buf, Name);
 }
 
-Expected<std::unique_ptr<Binary>>
-Archive::Child::getAsBinary(LLVMContext *Context) const {
-  Expected<MemoryBufferRef> BuffOrErr = getMemoryBufferRef();
-  if (!BuffOrErr)
-    return BuffOrErr.takeError();
-
-  auto BinaryOrErr = createBinary(BuffOrErr.get(), Context);
-  if (BinaryOrErr)
-    return std::move(*BinaryOrErr);
-  return BinaryOrErr.takeError();
-}
-
 Expected<std::unique_ptr<Archive>> Archive::create(MemoryBufferRef Source) {
   Error Err = Error::success();
   std::unique_ptr<Archive> Ret = std::make_unique<Archive>(Source, Err);
@@ -1158,22 +1146,6 @@ uint32_t Archive::getNumberOfECSymbols() const {
   if (ECSymbolTable.size() < sizeof(uint32_t))
     return 0;
   return read32le(ECSymbolTable.begin());
-}
-
-Expected<std::optional<Archive::Child>> Archive::findSym(StringRef name) const {
-  Archive::symbol_iterator bs = symbol_begin();
-  Archive::symbol_iterator es = symbol_end();
-
-  for (; bs != es; ++bs) {
-    StringRef SymName = bs->getName();
-    if (SymName == name) {
-      if (auto MemberOrErr = bs->getMember())
-        return Child(*MemberOrErr);
-      else
-        return MemberOrErr.takeError();
-    }
-  }
-  return std::nullopt;
 }
 
 // Returns true if archive file contains no member file.

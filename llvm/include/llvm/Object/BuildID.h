@@ -15,9 +15,7 @@
 #ifndef LLVM_DEBUGINFO_OBJECT_BUILDID_H
 #define LLVM_DEBUGINFO_OBJECT_BUILDID_H
 
-#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <vector>
 
@@ -26,31 +24,6 @@ namespace object {
 
 /// A build ID in binary form.
 typedef SmallVector<uint8_t, 10> BuildID;
-
-/// A reference to a BuildID in binary form.
-typedef ArrayRef<uint8_t> BuildIDRef;
-
-class ObjectFile;
-
-/// Parses a build ID from a hex string.
-LLVM_ABI BuildID parseBuildID(StringRef Str);
-
-/// Returns the build ID, if any, contained in the given object file.
-LLVM_ABI BuildIDRef getBuildID(const ObjectFile *Obj);
-
-/// BuildIDFetcher searches local cache directories for debug info.
-class LLVM_ABI BuildIDFetcher {
-public:
-  BuildIDFetcher(std::vector<std::string> DebugFileDirectories)
-      : DebugFileDirectories(std::move(DebugFileDirectories)) {}
-  virtual ~BuildIDFetcher() = default;
-
-  /// Returns the path to the debug file with the given build ID.
-  virtual Expected<std::string> fetch(BuildIDRef BuildID) const;
-
-private:
-  const std::vector<std::string> DebugFileDirectories;
-};
 
 } // namespace object
 } // namespace llvm

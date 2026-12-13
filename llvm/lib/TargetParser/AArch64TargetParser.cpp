@@ -120,15 +120,6 @@ StringRef AArch64::resolveCPUAlias(StringRef Name) {
   return Name;
 }
 
-StringRef AArch64::getArchExtFeature(StringRef ArchExt) {
-  bool IsNegated = ArchExt.starts_with("no");
-  StringRef ArchExtBase = IsNegated ? ArchExt.drop_front(2) : ArchExt;
-
-  if (auto AE = parseArchExtension(ArchExtBase))
-    return StrTab[IsNegated ? AE->NegTargetFeature : AE->PosTargetFeature];
-  return StringRef();
-}
-
 void AArch64::fillValidCPUArchList(SmallVectorImpl<StringRef> &Values) {
   for (const auto &C : CpuInfos)
     Values.push_back(StrTab[C.Name]);

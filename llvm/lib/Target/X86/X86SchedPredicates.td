@@ -47,7 +47,7 @@ def IsThreeOperandsLEAPredicate: CheckAll<[
 ]>;
 
 def LEACases : MCOpcodeSwitchCase<
-    [LEA32r, LEA64r, LEA64_32r, LEA16r],
+    [LEA64r, LEA64_32r, LEA16r],
     MCReturnStatement<IsThreeOperandsLEAPredicate>
 >;
 

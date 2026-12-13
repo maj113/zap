@@ -956,7 +956,7 @@ def JWriteLEA : SchedWriteVariant<[
     SchedVar<NoSchedPred,       [WriteLEA]>
 ]>;
 
-def : InstRW<[JWriteLEA], (instrs LEA32r, LEA64r, LEA64_32r)>;
+def : InstRW<[JWriteLEA], (instrs LEA64r, LEA64_32r)>;
 
 def JSlowLEA16r : SchedWriteRes<[JALU01]> {
   let Latency = 3;

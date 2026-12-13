@@ -598,7 +598,7 @@ def Zn3WriteLEA : SchedWriteVariant<[
     SchedVar<NoSchedPred,         [WriteLEA]>
 ]>;
 
-def : InstRW<[Zn3WriteLEA], (instrs LEA32r, LEA64r, LEA64_32r)>;
+def : InstRW<[Zn3WriteLEA], (instrs LEA64r, LEA64_32r)>;
 
 def Zn3SlowLEA16r : SchedWriteRes<[Zn3ALU0123]> {
   let Latency = 2; // FIXME: not from llvm-exegesis

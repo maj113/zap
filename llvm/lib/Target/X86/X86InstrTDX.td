@@ -15,7 +15,7 @@
 // TDX instructions
 
 // 64-bit only instructions
-let SchedRW = [WriteSystem], Predicates = [In64BitMode] in {
+let SchedRW = [WriteSystem] in {
 // SEAMCALL - Call to SEAM VMX-root Operation Module
 def SEAMCALL : I<0x01, MRM_CF, (outs), (ins), "seamcall", []>, TB, PD;
 

@@ -213,15 +213,3 @@ file_magic llvm::identify_magic(StringRef Magic) {
   }
   return file_magic::unknown;
 }
-
-std::error_code llvm::identify_magic(const Twine &Path, file_magic &Result) {
-  auto FileOrError = MemoryBuffer::getFile(Path, /*IsText=*/false,
-                                           /*RequiresNullTerminator=*/false);
-  if (!FileOrError)
-    return FileOrError.getError();
-
-  std::unique_ptr<MemoryBuffer> FileBuffer = std::move(*FileOrError);
-  Result = identify_magic(FileBuffer->getBuffer());
-
-  return std::error_code();
-}

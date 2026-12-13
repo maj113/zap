@@ -665,7 +665,7 @@ def FXSAVE : I<0xAE, MRM0m, (outs), (ins opaquemem:$dst),
              Requires<[HasFXSR]>;
 def FXSAVE64 : RI<0xAE, MRM0m, (outs), (ins opaquemem:$dst),
                "fxsave64\t$dst", [(int_x86_fxsave64 addr:$dst)]>,
-               TB, Requires<[HasFXSR, In64BitMode]>;
+               TB, Requires<[HasFXSR]>;
 } // Uses = [FPSW, FPCW]
 
 let Defs = [FPSW, FPCW] in {
@@ -674,7 +674,7 @@ def FXRSTOR : I<0xAE, MRM1m, (outs), (ins opaquemem:$src),
               TB, Requires<[HasFXSR]>;
 def FXRSTOR64 : RI<0xAE, MRM1m, (outs), (ins opaquemem:$src),
                 "fxrstor64\t$src", [(int_x86_fxrstor64 addr:$src)]>,
-                TB, Requires<[HasFXSR, In64BitMode]>;
+                TB, Requires<[HasFXSR]>;
 } // Defs = [FPSW, FPCW]
 } // SchedRW
 

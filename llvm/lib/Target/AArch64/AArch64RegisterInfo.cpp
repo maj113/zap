@@ -353,11 +353,6 @@ const uint32_t *AArch64RegisterInfo::getSMStartStopCallPreservedMask() const {
   return CSR_AArch64_SMStartStop_RegMask;
 }
 
-const uint32_t *
-AArch64RegisterInfo::SMEABISupportRoutinesCallPreservedMaskFromX0() const {
-  return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0_RegMask;
-}
-
 const uint32_t *AArch64RegisterInfo::getNoPreservedMask() const {
   return CSR_AArch64_NoRegs_RegMask;
 }
@@ -541,16 +536,6 @@ AArch64RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 bool AArch64RegisterInfo::isReservedReg(const MachineFunction &MF,
                                         MCRegister Reg) const {
   return getReservedRegs(MF)[Reg];
-}
-
-bool AArch64RegisterInfo::isUserReservedReg(const MachineFunction &MF,
-                                            MCRegister Reg) const {
-  return getUserReservedRegs(MF)[Reg];
-}
-
-bool AArch64RegisterInfo::isStrictlyReservedReg(const MachineFunction &MF,
-                                                MCRegister Reg) const {
-  return getStrictlyReservedRegs(MF)[Reg];
 }
 
 bool AArch64RegisterInfo::isAnyArgRegReserved(const MachineFunction &MF) const {

@@ -33,12 +33,6 @@ LLVM_ABI StringRef getArchSynonym(StringRef Arch);
 /// If invalid, return empty string.
 LLVM_ABI StringRef getCanonicalArchName(StringRef Arch);
 
-// ARM, Thumb, AArch64
-LLVM_ABI ISAKind parseArchISA(StringRef Arch);
-
-// Little/Big endian
-LLVM_ABI EndianKind parseArchEndian(StringRef Arch);
-
 struct ParsedBranchProtection {
   StringRef Scope;
   StringRef Key;

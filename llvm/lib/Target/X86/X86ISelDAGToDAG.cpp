@@ -3757,7 +3757,7 @@ bool X86DAGToDAGISel::checkTCRetEnoughRegs(SDNode *N) const {
   const X86RegisterInfo *RI = Subtarget->getRegisterInfo();
   unsigned AvailGPRs;
   // The register classes below must stay in sync with what's used for
-  // TCRETURNri, TCRETURN_HIPE32ri, TCRETURN_WIN64ri, etc).
+  // TCRETURNri64, TCRETURN_WIN64ri, etc).
   const TargetRegisterClass *TCGPRs =
       Subtarget->isCallingConvWin64(MF->getFunction().getCallingConv())
           ? &X86::GR64_TCW64RegClass
@@ -5609,31 +5609,28 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     case Intrinsic::x86_sse3_monitor:
     case Intrinsic::x86_monitorx:
     case Intrinsic::x86_clzero: {
-      bool Use64BitPtr = Node->getOperand(2).getValueType() == MVT::i64;
-
       unsigned Opc = 0;
       switch (IntNo) {
       default: llvm_unreachable("Unexpected intrinsic!");
       case Intrinsic::x86_sse3_monitor:
         if (!Subtarget->hasSSE3())
           break;
-        Opc = Use64BitPtr ? X86::MONITOR64rrr : X86::MONITOR32rrr;
+        Opc = X86::MONITOR64rrr;
         break;
       case Intrinsic::x86_monitorx:
         if (!Subtarget->hasMWAITX())
           break;
-        Opc = Use64BitPtr ? X86::MONITORX64rrr : X86::MONITORX32rrr;
+        Opc = X86::MONITORX64rrr;
         break;
       case Intrinsic::x86_clzero:
         if (!Subtarget->hasCLZERO())
           break;
-        Opc = Use64BitPtr ? X86::CLZERO64r : X86::CLZERO32r;
+        Opc = X86::CLZERO64r;
         break;
       }
 
       if (Opc) {
-        unsigned PtrReg = Use64BitPtr ? X86::RAX : X86::EAX;
-        SDValue Chain = CurDAG->getCopyToReg(Node->getOperand(0), dl, PtrReg,
+        SDValue Chain = CurDAG->getCopyToReg(Node->getOperand(0), dl, X86::RAX,
                                              Node->getOperand(2), SDValue());
         SDValue InGlue = Chain.getValue(1);
 

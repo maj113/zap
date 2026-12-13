@@ -11,11 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Object/MachOUniversal.h"
-#include "llvm/Object/Archive.h"
-#include "llvm/Object/IRObjectFile.h"
 #include "llvm/Object/MachO.h"
-#include "llvm/Object/ObjectFile.h"
-#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/SwapByteOrder.h"
 
 using namespace llvm;
@@ -40,80 +36,17 @@ static T getUniversalBinaryStruct(const char *Ptr) {
 
 MachOUniversalBinary::ObjectForArch::ObjectForArch(
     const MachOUniversalBinary *Parent, uint32_t Index)
-    : Parent(Parent), Index(Index) {
-  // The iterators use Parent as a nullptr and an Index+1 == NumberOfObjects.
-  if (!Parent || Index >= Parent->getNumberOfObjects()) {
-    clear();
-  } else {
-    // Parse object header.
-    StringRef ParentData = Parent->getData();
-    if (Parent->getMagic() == MachO::FAT_MAGIC) {
-      const char *HeaderPos = ParentData.begin() + sizeof(MachO::fat_header) +
-                              Index * sizeof(MachO::fat_arch);
-      Header = getUniversalBinaryStruct<MachO::fat_arch>(HeaderPos);
-    } else { // Parent->getMagic() == MachO::FAT_MAGIC_64
-      const char *HeaderPos = ParentData.begin() + sizeof(MachO::fat_header) +
-                              Index * sizeof(MachO::fat_arch_64);
-      Header64 = getUniversalBinaryStruct<MachO::fat_arch_64>(HeaderPos);
-    }
-  }
-}
-
-Expected<std::unique_ptr<MachOObjectFile>>
-MachOUniversalBinary::ObjectForArch::getAsObjectFile() const {
-  if (!Parent)
-    report_fatal_error("MachOUniversalBinary::ObjectForArch::getAsObjectFile() "
-                       "called when Parent is a nullptr");
-
+    : Parent(Parent) {
   StringRef ParentData = Parent->getData();
-  StringRef ObjectData;
-  uint32_t cputype;
   if (Parent->getMagic() == MachO::FAT_MAGIC) {
-    ObjectData = ParentData.substr(Header.offset, Header.size);
-    cputype = Header.cputype;
+    const char *HeaderPos = ParentData.begin() + sizeof(MachO::fat_header) +
+                            Index * sizeof(MachO::fat_arch);
+    Header = getUniversalBinaryStruct<MachO::fat_arch>(HeaderPos);
   } else { // Parent->getMagic() == MachO::FAT_MAGIC_64
-    ObjectData = ParentData.substr(Header64.offset, Header64.size);
-    cputype = Header64.cputype;
+    const char *HeaderPos = ParentData.begin() + sizeof(MachO::fat_header) +
+                            Index * sizeof(MachO::fat_arch_64);
+    Header64 = getUniversalBinaryStruct<MachO::fat_arch_64>(HeaderPos);
   }
-  StringRef ObjectName = Parent->getFileName();
-  MemoryBufferRef ObjBuffer(ObjectData, ObjectName);
-  return ObjectFile::createMachOObjectFile(ObjBuffer, cputype, Index);
-}
-
-Expected<std::unique_ptr<IRObjectFile>>
-MachOUniversalBinary::ObjectForArch::getAsIRObject(LLVMContext &Ctx) const {
-  if (!Parent)
-    report_fatal_error("MachOUniversalBinary::ObjectForArch::getAsIRObject() "
-                       "called when Parent is a nullptr");
-
-  StringRef ParentData = Parent->getData();
-  StringRef ObjectData;
-  if (Parent->getMagic() == MachO::FAT_MAGIC) {
-    ObjectData = ParentData.substr(Header.offset, Header.size);
-  } else { // Parent->getMagic() == MachO::FAT_MAGIC_64
-    ObjectData = ParentData.substr(Header64.offset, Header64.size);
-  }
-  StringRef ObjectName = Parent->getFileName();
-  MemoryBufferRef ObjBuffer(ObjectData, ObjectName);
-
-  return IRObjectFile::create(ObjBuffer, Ctx);
-}
-
-Expected<std::unique_ptr<Archive>>
-MachOUniversalBinary::ObjectForArch::getAsArchive() const {
-  if (!Parent)
-    report_fatal_error("MachOUniversalBinary::ObjectForArch::getAsArchive() "
-                       "called when Parent is a nullptr");
-
-  StringRef ParentData = Parent->getData();
-  StringRef ObjectData;
-  if (Parent->getMagic() == MachO::FAT_MAGIC)
-    ObjectData = ParentData.substr(Header.offset, Header.size);
-  else // Parent->getMagic() == MachO::FAT_MAGIC_64
-    ObjectData = ParentData.substr(Header64.offset, Header64.size);
-  StringRef ObjectName = Parent->getFileName();
-  MemoryBufferRef ObjBuffer(ObjectData, ObjectName);
-  return Archive::create(ObjBuffer);
 }
 
 void MachOUniversalBinary::anchor() { }
@@ -227,45 +160,4 @@ MachOUniversalBinary::MachOUniversalBinary(MemoryBufferRef Source, Error &Err)
     }
   }
   Err = Error::success();
-}
-
-Expected<MachOUniversalBinary::ObjectForArch>
-MachOUniversalBinary::getObjectForArch(StringRef ArchName) const {
-  if (Triple(ArchName).getArch() == Triple::ArchType::UnknownArch)
-    return make_error<GenericBinaryError>("Unknown architecture "
-                                          "named: " +
-                                              ArchName,
-                                          object_error::arch_not_found);
-  for (const auto &Obj : objects())
-    if (Obj.getArchFlagName() == ArchName)
-      return Obj;
-  return make_error<GenericBinaryError>("fat file does not "
-                                        "contain " +
-                                            ArchName,
-                                        object_error::arch_not_found);
-}
-
-Expected<std::unique_ptr<MachOObjectFile>>
-MachOUniversalBinary::getMachOObjectForArch(StringRef ArchName) const {
-  Expected<ObjectForArch> O = getObjectForArch(ArchName);
-  if (!O)
-    return O.takeError();
-  return O->getAsObjectFile();
-}
-
-Expected<std::unique_ptr<IRObjectFile>>
-MachOUniversalBinary::getIRObjectForArch(StringRef ArchName,
-                                         LLVMContext &Ctx) const {
-  Expected<ObjectForArch> O = getObjectForArch(ArchName);
-  if (!O)
-    return O.takeError();
-  return O->getAsIRObject(Ctx);
-}
-
-Expected<std::unique_ptr<Archive>>
-MachOUniversalBinary::getArchiveForArch(StringRef ArchName) const {
-  Expected<ObjectForArch> O = getObjectForArch(ArchName);
-  if (!O)
-    return O.takeError();
-  return O->getAsArchive();
 }

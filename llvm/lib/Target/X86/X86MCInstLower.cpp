@@ -16,7 +16,6 @@
 #include "MCTargetDesc/X86EncodingOptimization.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
 #include "MCTargetDesc/X86ShuffleDecode.h"
-#include "MCTargetDesc/X86TargetStreamer.h"
 #include "X86AsmPrinter.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86RegisterInfo.h"
@@ -335,12 +334,6 @@ MCOperand X86MCInstLower::LowerMachineOperand(const MachineInstr *MI,
 // information.
 static unsigned convertTailJumpOpcode(unsigned Opcode, bool IsLarge = false) {
   switch (Opcode) {
-  case X86::TAILJMPr:
-    Opcode = X86::JMP32r;
-    break;
-  case X86::TAILJMPm:
-    Opcode = X86::JMP32m;
-    break;
   case X86::TAILJMPr64:
     Opcode = X86::JMP64r;
     break;
@@ -357,7 +350,6 @@ static unsigned convertTailJumpOpcode(unsigned Opcode, bool IsLarge = false) {
   case X86::TAILJMPd64:
     Opcode = IsLarge ? X86::JMPABS64i : X86::JMP_1;
     break;
-  case X86::TAILJMPd_CC:
   case X86::TAILJMPd64_CC:
     Opcode = X86::JCC_1;
     break;
@@ -385,7 +377,6 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   case X86::LEA64_32r:
   case X86::LEA64r:
   case X86::LEA16r:
-  case X86::LEA32r:
     // LEA should have a segment register, but it must be empty.
     assert(OutMI.getNumOperands() == 1 + X86::AddrNumOperands &&
            "Unexpected # of LEA operands");
@@ -419,7 +410,6 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   case X86::CALL64pcrel32:
     assert(OutMI.getNumOperands() == 1 && "Unexpected number of operands!");
     break;
-  case X86::EH_RETURN:
   case X86::EH_RETURN64: {
     OutMI = MCInst();
     OutMI.setOpcode(getRetOpcode(AsmPrinter.getSubtarget()));
@@ -442,7 +432,6 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   }
   // TAILJMPd, TAILJMPd64, TailJMPd_cc - Lower to the correct jump
   // instruction.
-  case X86::TAILJMPr:
   case X86::TAILJMPr64:
   case X86::TAILJMPr64_REX:
   case X86::TAILJMPd:
@@ -457,12 +446,10 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     OutMI.setOpcode(convertTailJumpOpcode(OutMI.getOpcode(), IsLarge));
     break;
   }
-  case X86::TAILJMPd_CC:
   case X86::TAILJMPd64_CC:
     assert(OutMI.getNumOperands() == 2 && "Unexpected number of operands!");
     OutMI.setOpcode(convertTailJumpOpcode(OutMI.getOpcode()));
     break;
-  case X86::TAILJMPm:
   case X86::TAILJMPm64:
   case X86::TAILJMPm64_REX:
     assert(OutMI.getNumOperands() == X86::AddrNumOperands &&
@@ -501,17 +488,12 @@ void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
 
   X86::Specifier Specifier;
   switch (MI.getOpcode()) {
-  case X86::TLS_addr32:
   case X86::TLS_addr64:
     Specifier = X86::S_TLSGD;
-    break;
-  case X86::TLS_base_addr32:
-    Specifier = X86::S_TLSLDM;
     break;
   case X86::TLS_base_addr64:
     Specifier = X86::S_TLSLD;
     break;
-  case X86::TLS_desc32:
   case X86::TLS_desc64:
     Specifier = X86::S_TLSDESC;
     break;
@@ -1583,8 +1565,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   //                                     Subtarget->getFeatureBits());
 
   X86MCInstLower MCInstLowering(*MF, *this);
-  const X86RegisterInfo *RI =
-      MF->getSubtarget<X86Subtarget>().getRegisterInfo();
 
   if (MI->getOpcode() == X86::OR64rm) {
     for (auto &Opd : MI->operands()) {
@@ -1616,7 +1596,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case TargetOpcode::DBG_VALUE:
     llvm_unreachable("Should be handled target independently");
 
-  case X86::EH_RETURN:
   case X86::EH_RETURN64: {
     // Lower these as normal, but add some comments.
     Register Reg = MI->getOperand(0).getReg();
@@ -1669,10 +1648,7 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     IsTailJump = true;
     break;
 
-  case X86::TAILJMPr:
-  case X86::TAILJMPm:
   case X86::TAILJMPd:
-  case X86::TAILJMPd_CC:
   case X86::TAILJMPr64:
   case X86::TAILJMPm64:
   case X86::TAILJMPd64_CC:
@@ -1720,10 +1696,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     }
     break;
 
-  case X86::JMP16r:
-  case X86::JMP16m:
-  case X86::JMP32r:
-  case X86::JMP32m:
   case X86::JMP64m:
     if (EnableImportCallOptimization && hasJumpTableInfoInBlock(MI))
       report_fatal_error(
@@ -1731,56 +1703,11 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
           "call optimization was enabled");
     break;
 
-  case X86::TLS_addr32:
   case X86::TLS_addr64:
-  case X86::TLS_base_addr32:
   case X86::TLS_base_addr64:
-  case X86::TLS_desc32:
   case X86::TLS_desc64:
     return LowerTlsAddr(MCInstLowering, *MI);
 
-  case X86::MOVPC32r: {
-    // This is a pseudo op for a two instruction sequence with a label, which
-    // looks like:
-    //     call "L1$pb"
-    // "L1$pb":
-    //     popl %esi
-
-    // Emit the call.
-    MCSymbol *PICBase = MF->getPICBaseSymbol();
-    // FIXME: We would like an efficient form for this, so we don't have to do a
-    // lot of extra uniquing.
-    EmitAndCountInstruction(
-        MCInstBuilder(X86::CALLpcrel32)
-            .addExpr(MCSymbolRefExpr::create(PICBase, OutContext)));
-
-    const X86FrameLowering *FrameLowering =
-        MF->getSubtarget<X86Subtarget>().getFrameLowering();
-    bool hasFP = FrameLowering->hasFP(*MF);
-
-    // TODO: This is needed only if we require precise CFA.
-    bool HasActiveDwarfFrame = OutStreamer->getNumFrameInfos() &&
-                               !OutStreamer->getDwarfFrameInfos().back().End;
-
-    int stackGrowth = -RI->getSlotSize();
-
-    if (HasActiveDwarfFrame && !hasFP) {
-      OutStreamer->emitCFIAdjustCfaOffset(-stackGrowth);
-      MF->getInfo<X86MachineFunctionInfo>()->setHasCFIAdjustCfa(true);
-    }
-
-    // Emit the label.
-    OutStreamer->emitLabel(PICBase);
-
-    // popl $reg
-    EmitAndCountInstruction(
-        MCInstBuilder(X86::POP32r).addReg(MI->getOperand(0).getReg()));
-
-    if (HasActiveDwarfFrame && !hasFP) {
-      OutStreamer->emitCFIAdjustCfaOffset(stackGrowth);
-    }
-    return;
-  }
 
   case X86::ADD32ri: {
     // Lower the MO_GOT_ABSOLUTE_ADDRESS form of ADD32ri.

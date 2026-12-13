@@ -196,8 +196,8 @@ static bool isSimilarDispOp(const MachineOperand &MO1,
 
 static inline bool isLEA(const MachineInstr &MI) {
   unsigned Opcode = MI.getOpcode();
-  return Opcode == X86::LEA16r || Opcode == X86::LEA32r ||
-         Opcode == X86::LEA64r || Opcode == X86::LEA64_32r;
+  return Opcode == X86::LEA16r || Opcode == X86::LEA64r ||
+         Opcode == X86::LEA64_32r;
 }
 
 namespace {

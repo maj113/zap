@@ -251,7 +251,6 @@ LLVM_ABI const ExtensionInfo &getExtensionByID(ArchExtKind(ExtID));
 LLVM_ABI bool getExtensionFeatures(const AArch64::ExtensionBitset &Extensions,
                                    std::vector<StringRef> &Features);
 
-LLVM_ABI StringRef getArchExtFeature(StringRef ArchExt);
 LLVM_ABI StringRef resolveCPUAlias(StringRef CPU);
 
 // Information by Name

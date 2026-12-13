@@ -686,7 +686,7 @@ static bool tryOptimizeLEAtoMOV(MachineBasicBlock::iterator II) {
   MachineInstr &MI = *II;
   unsigned Opc = II->getOpcode();
   // Check if this is a LEA of the form 'lea (%esp), %ebx'
-  if ((Opc != X86::LEA32r && Opc != X86::LEA64r && Opc != X86::LEA64_32r) ||
+  if ((Opc != X86::LEA64r && Opc != X86::LEA64_32r) ||
       MI.getOperand(2).getImm() != 1 ||
       MI.getOperand(3).getReg() != X86::NoRegister ||
       MI.getOperand(4).getImm() != 0 ||
@@ -870,21 +870,14 @@ unsigned X86RegisterInfo::findDeadCallerSavedReg(
   default:
     return 0;
   case X86::RET:
-  case X86::RET32:
   case X86::RET64:
-  case X86::RETI32:
   case X86::RETI64:
-  case X86::TCRETURNdi:
-  case X86::TCRETURNri:
   case X86::TCRETURN_WIN64ri:
-  case X86::TCRETURN_HIPE32ri:
-  case X86::TCRETURNmi:
   case X86::TCRETURNdi64:
   case X86::TCRETURNri64:
   case X86::TCRETURNri64_ImpCall:
   case X86::TCRETURNmi64:
   case X86::TCRETURN_WINmi64:
-  case X86::EH_RETURN:
   case X86::EH_RETURN64: {
     LiveRegUnits LRU(*this);
     LRU.addLiveOuts(MBB);

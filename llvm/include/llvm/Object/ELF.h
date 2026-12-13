@@ -97,26 +97,6 @@ std::string getSecIndexForError(const ELFFile<ELFT> &Obj,
   return "[unknown index]";
 }
 
-template <class ELFT>
-std::string describe(const ELFFile<ELFT> &Obj, const typename ELFT::Shdr &Sec) {
-  unsigned SecNdx = &Sec - &cantFail(Obj.sections()).front();
-  return (object::getELFSectionTypeName(Obj.getHeader().e_machine,
-                                        Sec.sh_type) +
-          " section with index " + Twine(SecNdx))
-      .str();
-}
-
-template <class ELFT>
-std::string getPhdrIndexForError(const ELFFile<ELFT> &Obj,
-                                 const typename ELFT::Phdr &Phdr) {
-  auto Headers = Obj.program_headers();
-  if (Headers)
-    return ("[index " + Twine(&Phdr - &Headers->front()) + "]").str();
-  // See comment in the getSecIndexForError() above.
-  llvm::consumeError(Headers.takeError());
-  return "[unknown index]";
-}
-
 static inline Error defaultWarningHandler(const Twine &Msg) {
   return createError(Msg);
 }
@@ -226,7 +206,6 @@ public:
   using WarningHandler = llvm::function_ref<Error(const Twine &Msg)>;
 
   const uint8_t *base() const { return Buf.bytes_begin(); }
-  const uint8_t *end() const { return base() + getBufSize(); }
 
   size_t getBufSize() const { return Buf.size(); }
 
@@ -309,34 +288,18 @@ public:
   Expected<StringRef>
   getStringTable(const Elf_Shdr &Section,
                  WarningHandler WarnHandler = &defaultWarningHandler) const;
-  Expected<StringRef> getStringTableForSymtab(const Elf_Shdr &Section) const;
   Expected<StringRef> getStringTableForSymtab(const Elf_Shdr &Section,
                                               Elf_Shdr_Range Sections) const;
-  Expected<StringRef> getLinkAsStrtab(const typename ELFT::Shdr &Sec) const;
 
   Expected<ArrayRef<Elf_Word>> getSHNDXTable(const Elf_Shdr &Section) const;
   Expected<ArrayRef<Elf_Word>> getSHNDXTable(const Elf_Shdr &Section,
                                              Elf_Shdr_Range Sections) const;
 
-  Expected<uint64_t> getDynSymtabSize() const;
-
   StringRef getRelocationTypeName(uint32_t Type) const;
   void getRelocationTypeName(uint32_t Type,
                              SmallVectorImpl<char> &Result) const;
-  uint32_t getRelativeRelocationType() const;
-
-  std::string getDynamicTagAsString(unsigned Arch, uint64_t Type) const;
-  std::string getDynamicTagAsString(uint64_t Type) const;
-
-  /// Get the symbol for a given relocation.
-  Expected<const Elf_Sym *> getRelocationSymbol(const Elf_Rel &Rel,
-                                                const Elf_Shdr *SymTab) const;
 
   static Expected<ELFFile> create(StringRef Object);
-
-  bool isLE() const {
-    return getHeader().getDataEncoding() == ELF::ELFDATA2LSB;
-  }
 
   Expected<Elf_Shdr_Range> sections() const;
 
@@ -360,17 +323,9 @@ public:
     return getSectionContentsAsArray<Elf_Rel>(Sec);
   }
 
-  Expected<Elf_Relr_Range> relrs(const Elf_Shdr &Sec) const {
-    return getSectionContentsAsArray<Elf_Relr>(Sec);
-  }
-
-  std::vector<Elf_Rel> decode_relrs(Elf_Relr_Range relrs) const;
-
   using RelsOrRelas = std::pair<std::vector<Elf_Rel>, std::vector<Elf_Rela>>;
   Expected<RelsOrRelas> decodeCrel(ArrayRef<uint8_t> Content) const;
   Expected<RelsOrRelas> crels(const Elf_Shdr &Sec) const;
-
-  Expected<std::vector<Elf_Rela>> android_relas(const Elf_Shdr &Sec) const;
 
   /// Iterate over program header table.
   Expected<Elf_Phdr_Range> program_headers() const {
@@ -396,92 +351,6 @@ public:
     return ArrayRef(Begin, Begin + NumPh);
   }
 
-  /// Get an iterator over notes in a program header.
-  ///
-  /// The program header must be of type \c PT_NOTE.
-  ///
-  /// \param Phdr the program header to iterate over.
-  /// \param Err [out] an error to support fallible iteration, which should
-  ///  be checked after iteration ends.
-  Elf_Note_Iterator notes_begin(const Elf_Phdr &Phdr, Error &Err) const {
-    assert(Phdr.p_type == ELF::PT_NOTE && "Phdr is not of type PT_NOTE");
-    ErrorAsOutParameter ErrAsOutParam(Err);
-    if (Phdr.p_offset + Phdr.p_filesz > getBufSize() ||
-        Phdr.p_offset + Phdr.p_filesz < Phdr.p_offset) {
-      Err =
-          createError("invalid offset (0x" + Twine::utohexstr(Phdr.p_offset) +
-                      ") or size (0x" + Twine::utohexstr(Phdr.p_filesz) + ")");
-      return Elf_Note_Iterator(Err);
-    }
-    // Allow 4, 8, and (for Linux core dumps) 0.
-    // TODO: Disallow 1 after all tests are fixed.
-    if (Phdr.p_align != 0 && Phdr.p_align != 1 && Phdr.p_align != 4 &&
-        Phdr.p_align != 8) {
-      Err =
-          createError("alignment (" + Twine(Phdr.p_align) + ") is not 4 or 8");
-      return Elf_Note_Iterator(Err);
-    }
-    return Elf_Note_Iterator(base() + Phdr.p_offset, Phdr.p_filesz,
-                             std::max<size_t>(Phdr.p_align, 4), Err);
-  }
-
-  /// Get an iterator over notes in a section.
-  ///
-  /// The section must be of type \c SHT_NOTE.
-  ///
-  /// \param Shdr the section to iterate over.
-  /// \param Err [out] an error to support fallible iteration, which should
-  ///  be checked after iteration ends.
-  Elf_Note_Iterator notes_begin(const Elf_Shdr &Shdr, Error &Err) const {
-    assert(Shdr.sh_type == ELF::SHT_NOTE && "Shdr is not of type SHT_NOTE");
-    ErrorAsOutParameter ErrAsOutParam(Err);
-    if (Shdr.sh_offset + Shdr.sh_size > getBufSize() ||
-        Shdr.sh_offset + Shdr.sh_size < Shdr.sh_offset) {
-      Err =
-          createError("invalid offset (0x" + Twine::utohexstr(Shdr.sh_offset) +
-                      ") or size (0x" + Twine::utohexstr(Shdr.sh_size) + ")");
-      return Elf_Note_Iterator(Err);
-    }
-    // TODO: Allow just 4 and 8 after all tests are fixed.
-    if (Shdr.sh_addralign != 0 && Shdr.sh_addralign != 1 &&
-        Shdr.sh_addralign != 4 && Shdr.sh_addralign != 8) {
-      Err = createError("alignment (" + Twine(Shdr.sh_addralign) +
-                        ") is not 4 or 8");
-      return Elf_Note_Iterator(Err);
-    }
-    return Elf_Note_Iterator(base() + Shdr.sh_offset, Shdr.sh_size,
-                             std::max<size_t>(Shdr.sh_addralign, 4), Err);
-  }
-
-  /// Get the end iterator for notes.
-  Elf_Note_Iterator notes_end() const {
-    return Elf_Note_Iterator();
-  }
-
-  /// Get an iterator range over notes of a program header.
-  ///
-  /// The program header must be of type \c PT_NOTE.
-  ///
-  /// \param Phdr the program header to iterate over.
-  /// \param Err [out] an error to support fallible iteration, which should
-  ///  be checked after iteration ends.
-  iterator_range<Elf_Note_Iterator> notes(const Elf_Phdr &Phdr,
-                                          Error &Err) const {
-    return make_range(notes_begin(Phdr, Err), notes_end());
-  }
-
-  /// Get an iterator range over notes of a section.
-  ///
-  /// The section must be of type \c SHT_NOTE.
-  ///
-  /// \param Shdr the section to iterate over.
-  /// \param Err [out] an error to support fallible iteration, which should
-  ///  be checked after iteration ends.
-  iterator_range<Elf_Note_Iterator> notes(const Elf_Shdr &Shdr,
-                                          Error &Err) const {
-    return make_range(notes_begin(Shdr, Err), notes_end());
-  }
-
   Expected<StringRef> getSectionStringTable(
       Elf_Shdr_Range Sections,
       WarningHandler WarnHandler = &defaultWarningHandler) const;
@@ -495,9 +364,6 @@ public:
                                         DataRegion<Elf_Word> ShndxTable) const;
   Expected<const Elf_Shdr *> getSection(uint32_t Index) const;
 
-  Expected<const Elf_Sym *> getSymbol(const Elf_Shdr *Sec,
-                                      uint32_t Index) const;
-
   Expected<StringRef>
   getSectionName(const Elf_Shdr &Section,
                  WarningHandler WarnHandler = &defaultWarningHandler) const;
@@ -506,17 +372,6 @@ public:
   template <typename T>
   Expected<ArrayRef<T>> getSectionContentsAsArray(const Elf_Shdr &Sec) const;
   Expected<ArrayRef<uint8_t>> getSectionContents(const Elf_Shdr &Sec) const;
-  Expected<ArrayRef<uint8_t>> getSegmentContents(const Elf_Phdr &Phdr) const;
-
-  /// Returns a map from every section matching \p IsMatch to its relocation
-  /// section, or \p nullptr if it has no relocation section. This function
-  /// returns an error if any of the \p IsMatch calls fail or if it fails to
-  /// retrieve the content section of any relocation section.
-  Expected<MapVector<const Elf_Shdr *, const Elf_Shdr *>>
-  getSectionAndRelocations(
-      std::function<Expected<bool>(const Elf_Shdr &)> IsMatch) const;
-
-  void createFakeSections();
 };
 
 using ELF32LEFile = ELFFile<ELF32LE>;
@@ -591,21 +446,6 @@ ELFFile<ELFT>::getSection(const Elf_Sym &Sym, Elf_Sym_Range Symbols,
 }
 
 template <class ELFT>
-Expected<const typename ELFT::Sym *>
-ELFFile<ELFT>::getSymbol(const Elf_Shdr *Sec, uint32_t Index) const {
-  auto SymsOrErr = symbols(Sec);
-  if (!SymsOrErr)
-    return SymsOrErr.takeError();
-
-  Elf_Sym_Range Symbols = *SymsOrErr;
-  if (Index >= Symbols.size())
-    return createError("unable to get symbol from section " +
-                       getSecIndexForError(*this, *Sec) +
-                       ": invalid symbol index (" + Twine(Index) + ")");
-  return &Symbols[Index];
-}
-
-template <class ELFT>
 template <typename T>
 Expected<ArrayRef<T>>
 ELFFile<ELFT>::getSectionContentsAsArray(const Elf_Shdr &Sec) const {
@@ -644,26 +484,6 @@ ELFFile<ELFT>::getSectionContentsAsArray(const Elf_Shdr &Sec) const {
 
 template <class ELFT>
 Expected<ArrayRef<uint8_t>>
-ELFFile<ELFT>::getSegmentContents(const Elf_Phdr &Phdr) const {
-  uintX_t Offset = Phdr.p_offset;
-  uintX_t Size = Phdr.p_filesz;
-
-  if (std::numeric_limits<uintX_t>::max() - Offset < Size)
-    return createError("program header " + getPhdrIndexForError(*this, Phdr) +
-                       " has a p_offset (0x" + Twine::utohexstr(Offset) +
-                       ") + p_filesz (0x" + Twine::utohexstr(Size) +
-                       ") that cannot be represented");
-  if (Offset + Size > Buf.size())
-    return createError("program header  " + getPhdrIndexForError(*this, Phdr) +
-                       " has a p_offset (0x" + Twine::utohexstr(Offset) +
-                       ") + p_filesz (0x" + Twine::utohexstr(Size) +
-                       ") that is greater than the file size (0x" +
-                       Twine::utohexstr(Buf.size()) + ")");
-  return ArrayRef(base() + Offset, Size);
-}
-
-template <class ELFT>
-Expected<ArrayRef<uint8_t>>
 ELFFile<ELFT>::getSectionContents(const Elf_Shdr &Sec) const {
   return getSectionContentsAsArray<uint8_t>(Sec);
 }
@@ -678,21 +498,6 @@ void ELFFile<ELFT>::getRelocationTypeName(uint32_t Type,
                                           SmallVectorImpl<char> &Result) const {
   StringRef Name = getRelocationTypeName(Type);
   Result.append(Name.begin(), Name.end());
-}
-
-template <class ELFT>
-uint32_t ELFFile<ELFT>::getRelativeRelocationType() const {
-  return getELFRelativeRelocationType(getHeader().e_machine);
-}
-
-template <class ELFT>
-Expected<const typename ELFT::Sym *>
-ELFFile<ELFT>::getRelocationSymbol(const Elf_Rel &Rel,
-                                   const Elf_Shdr *SymTab) const {
-  uint32_t Index = Rel.getSymbol(false);
-  if (Index == 0)
-    return nullptr;
-  return getEntry<Elf_Sym>(*SymTab, Index);
 }
 
 template <class ELFT>
@@ -715,99 +520,6 @@ ELFFile<ELFT>::getSectionStringTable(Elf_Shdr_Range Sections,
     return createError("section header string table index " + Twine(Index) +
                        " does not exist");
   return getStringTable(Sections[Index], WarnHandler);
-}
-
-/// This function finds the number of dynamic symbols using a GNU hash table.
-///
-/// @param Table The GNU hash table for .dynsym.
-template <class ELFT>
-Expected<uint64_t>
-getDynSymtabSizeFromGnuHash(const typename ELFT::GnuHash &Table,
-                            const void *BufEnd) {
-  using Elf_Word = typename ELFT::Word;
-  if (Table.nbuckets == 0)
-    return Table.symndx + 1;
-  uint64_t LastSymIdx = 0;
-  // Find the index of the first symbol in the last chain.
-  for (Elf_Word Val : Table.buckets())
-    LastSymIdx = std::max(LastSymIdx, (uint64_t)Val);
-  const Elf_Word *It =
-      reinterpret_cast<const Elf_Word *>(Table.values(LastSymIdx).end());
-  // Locate the end of the chain to find the last symbol index.
-  while (It < BufEnd && (*It & 1) == 0) {
-    ++LastSymIdx;
-    ++It;
-  }
-  if (It >= BufEnd) {
-    return createStringError(
-        object_error::parse_failed,
-        "no terminator found for GNU hash section before buffer end");
-  }
-  return LastSymIdx + 1;
-}
-
-/// This function determines the number of dynamic symbols. It reads section
-/// headers first. If section headers are not available, the number of
-/// symbols will be inferred by parsing dynamic hash tables.
-template <class ELFT>
-Expected<uint64_t> ELFFile<ELFT>::getDynSymtabSize() const {
-  // Read .dynsym section header first if available.
-  Expected<Elf_Shdr_Range> SectionsOrError = sections();
-  if (!SectionsOrError)
-    return SectionsOrError.takeError();
-  for (const Elf_Shdr &Sec : *SectionsOrError) {
-    if (Sec.sh_type == ELF::SHT_DYNSYM) {
-      if (Sec.sh_size % Sec.sh_entsize != 0) {
-        return createStringError(object_error::parse_failed,
-                                 "SHT_DYNSYM section has sh_size (" +
-                                     Twine(Sec.sh_size) + ") % sh_entsize (" +
-                                     Twine(Sec.sh_entsize) + ") that is not 0");
-      }
-      return Sec.sh_size / Sec.sh_entsize;
-    }
-  }
-
-  if (!SectionsOrError->empty()) {
-    // Section headers are available but .dynsym header is not found.
-    // Return 0 as .dynsym does not exist.
-    return 0;
-  }
-
-  // Section headers do not exist. Falling back to infer
-  // upper bound of .dynsym from .gnu.hash and .hash.
-  Expected<Elf_Dyn_Range> DynTable = dynamicEntries();
-  if (!DynTable)
-    return DynTable.takeError();
-  std::optional<uint64_t> ElfHash;
-  std::optional<uint64_t> ElfGnuHash;
-  for (const Elf_Dyn &Entry : *DynTable) {
-    switch (Entry.d_tag) {
-    case ELF::DT_HASH:
-      ElfHash = Entry.d_un.d_ptr;
-      break;
-    case ELF::DT_GNU_HASH:
-      ElfGnuHash = Entry.d_un.d_ptr;
-      break;
-    }
-  }
-  if (ElfGnuHash) {
-    Expected<const uint8_t *> TablePtr = toMappedAddr(*ElfGnuHash);
-    if (!TablePtr)
-      return TablePtr.takeError();
-    const Elf_GnuHash *Table =
-        reinterpret_cast<const Elf_GnuHash *>(TablePtr.get());
-    return getDynSymtabSizeFromGnuHash<ELFT>(*Table, this->Buf.bytes_end());
-  }
-
-  // Search SYSV hash table to try to find the upper bound of dynsym.
-  if (ElfHash) {
-    Expected<const uint8_t *> TablePtr = toMappedAddr(*ElfHash);
-    if (!TablePtr)
-      return TablePtr.takeError();
-    const Elf_Hash *Table = reinterpret_cast<const Elf_Hash *>(TablePtr.get());
-    return Table->nchain;
-  }
-  return 0;
 }
 
 template <class ELFT> ELFFile<ELFT>::ELFFile(StringRef Object) : Buf(Object) {}
@@ -864,34 +576,6 @@ Expected<ELFFile<ELFT>> ELFFile<ELFT>::create(StringRef Object) {
                        ") is smaller than an ELF header (" +
                        Twine(sizeof(Elf_Ehdr)) + ")");
   return ELFFile(Object);
-}
-
-/// Used by llvm-objdump -d (which needs sections for disassembly) to
-/// disassemble objects without a section header table (e.g. ET_CORE objects
-/// analyzed by linux perf or ET_EXEC with llvm-strip --strip-sections).
-template <class ELFT> void ELFFile<ELFT>::createFakeSections() {
-  if (!FakeSections.empty())
-    return;
-  auto PhdrsOrErr = program_headers();
-  if (!PhdrsOrErr)
-    return;
-
-  FakeSectionStrings += '\0';
-  for (auto [Idx, Phdr] : llvm::enumerate(*PhdrsOrErr)) {
-    if (Phdr.p_type != ELF::PT_LOAD || !(Phdr.p_flags & ELF::PF_X))
-      continue;
-    Elf_Shdr FakeShdr = {};
-    FakeShdr.sh_type = ELF::SHT_PROGBITS;
-    FakeShdr.sh_flags = ELF::SHF_ALLOC | ELF::SHF_EXECINSTR;
-    FakeShdr.sh_addr = Phdr.p_vaddr;
-    FakeShdr.sh_size = Phdr.p_memsz;
-    FakeShdr.sh_offset = Phdr.p_offset;
-    // Create a section name based on the p_type and index.
-    FakeShdr.sh_name = FakeSectionStrings.size();
-    FakeSectionStrings += ("PT_LOAD#" + Twine(Idx)).str();
-    FakeSectionStrings += '\0';
-    FakeSections.push_back(FakeShdr);
-  }
 }
 
 template <class ELFT>
@@ -1051,15 +735,6 @@ ELFFile<ELFT>::getSHNDXTable(const Elf_Shdr &Section,
 
 template <class ELFT>
 Expected<StringRef>
-ELFFile<ELFT>::getStringTableForSymtab(const Elf_Shdr &Sec) const {
-  auto SectionsOrErr = sections();
-  if (!SectionsOrErr)
-    return SectionsOrErr.takeError();
-  return getStringTableForSymtab(Sec, *SectionsOrErr);
-}
-
-template <class ELFT>
-Expected<StringRef>
 ELFFile<ELFT>::getStringTableForSymtab(const Elf_Shdr &Sec,
                                        Elf_Shdr_Range Sections) const {
 
@@ -1071,23 +746,6 @@ ELFFile<ELFT>::getStringTableForSymtab(const Elf_Shdr &Sec,
   if (!SectionOrErr)
     return SectionOrErr.takeError();
   return getStringTable(**SectionOrErr);
-}
-
-template <class ELFT>
-Expected<StringRef>
-ELFFile<ELFT>::getLinkAsStrtab(const typename ELFT::Shdr &Sec) const {
-  Expected<const typename ELFT::Shdr *> StrTabSecOrErr =
-      getSection(Sec.sh_link);
-  if (!StrTabSecOrErr)
-    return createError("invalid section linked to " + describe(*this, Sec) +
-                       ": " + toString(StrTabSecOrErr.takeError()));
-
-  Expected<StringRef> StrTabOrErr = getStringTable(**StrTabSecOrErr);
-  if (!StrTabOrErr)
-    return createError("invalid string table linked to " +
-                       describe(*this, Sec) + ": " +
-                       toString(StrTabOrErr.takeError()));
-  return *StrTabOrErr;
 }
 
 template <class ELFT>

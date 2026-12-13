@@ -13,7 +13,6 @@
 #include "MCTargetDesc/X86MCExpr.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "MCTargetDesc/X86MnemonicTables.h"
-#include "MCTargetDesc/X86TargetStreamer.h"
 #include "TargetInfo/X86TargetInfo.h"
 #include "X86Operand.h"
 #include "llvm-c/Visibility.h"
@@ -83,8 +82,6 @@ static const char OpPrecedence[] = {
 
 class X86AsmParser : public MCTargetAsmParser {
   ParseInstructionInfo *InstInfo;
-  bool Code16GCC;
-  unsigned ForcedDataPrefix = 0;
 
   enum OpcodePrefix {
     OpcodePrefix_Default,
@@ -123,25 +120,11 @@ private:
     return Token == AsmToken::LCurly;
   }
 
-  X86TargetStreamer &getTargetStreamer() {
-    assert(getParser().getStreamer().getTargetStreamer() &&
-           "do not have a target streamer");
-    MCTargetStreamer &TS = *getParser().getStreamer().getTargetStreamer();
-    return static_cast<X86TargetStreamer &>(TS);
-  }
-
   unsigned MatchInstruction(const OperandVector &Operands, MCInst &Inst,
                             uint64_t &ErrorInfo, FeatureBitset &MissingFeatures,
                             bool matchingInlineAsm, unsigned VariantID = 0) {
-    // In Code16GCC mode, match as 32-bit.
-    if (Code16GCC)
-      SwitchMode(X86::Is32Bit);
-    unsigned rv = MatchInstructionImpl(Operands, Inst, ErrorInfo,
-                                       MissingFeatures, matchingInlineAsm,
-                                       VariantID);
-    if (Code16GCC)
-      SwitchMode(X86::Is16Bit);
-    return rv;
+    return MatchInstructionImpl(Operands, Inst, ErrorInfo, MissingFeatures,
+                                matchingInlineAsm, VariantID);
   }
 
   enum InfixCalculatorTok {
@@ -1087,14 +1070,6 @@ private:
   bool parseDirectiveEven(SMLoc L);
   bool ParseDirectiveCode(StringRef IDVal, SMLoc L);
 
-  /// CodeView FPO data directives.
-  bool parseDirectiveFPOProc(SMLoc L);
-  bool parseDirectiveFPOSetFrame(SMLoc L);
-  bool parseDirectiveFPOPushReg(SMLoc L);
-  bool parseDirectiveFPOStackAlloc(SMLoc L);
-  bool parseDirectiveFPOStackAlign(SMLoc L);
-  bool parseDirectiveFPOEndPrologue(SMLoc L);
-  bool parseDirectiveFPOEndProc(SMLoc L);
 
   /// SEH directives.
   bool parseSEHRegisterNumber(unsigned RegClassID, MCRegister &RegNo);
@@ -1143,17 +1118,6 @@ private:
 
   bool ParseZ(std::unique_ptr<X86Operand> &Z, SMLoc StartLoc);
 
-  void SwitchMode(unsigned mode) {
-    MCSubtargetInfo &STI = copySTI();
-    FeatureBitset AllModes({X86::Is64Bit, X86::Is32Bit, X86::Is16Bit});
-    FeatureBitset OldMode = STI.getFeatureBits() & AllModes;
-    FeatureBitset FB = ComputeAvailableFeatures(
-      STI.ToggleFeature(OldMode.flip(mode)));
-    setAvailableFeatures(FB);
-
-    assert(FeatureBitset({mode}) == (STI.getFeatureBits() & AllModes));
-  }
-
   unsigned getPointerWidth() { return 64; }
 
   bool isParsingIntelSyntax() {
@@ -1177,8 +1141,7 @@ public:
 
   X86AsmParser(const MCSubtargetInfo &sti, MCAsmParser &Parser,
                const MCInstrInfo &mii)
-      : MCTargetAsmParser(sti, mii),
-        InstInfo(nullptr), Code16GCC(false) {
+      : MCTargetAsmParser(sti, mii), InstInfo(nullptr) {
 
     Parser.addAliasForDirective(".word", ".2byte");
 
@@ -3801,19 +3764,11 @@ bool X86AsmParser::matchAndEmitATTInstruction(
     MCStreamer &Out, uint64_t &ErrorInfo, bool MatchingInlineAsm) {
   X86Operand &Op = static_cast<X86Operand &>(*Operands[0]);
   SMRange EmptyRange;
-  // In 16-bit mode, if data32 is specified, temporarily switch to 32-bit mode
-  // when matching the instruction.
-  if (ForcedDataPrefix == X86::Is32Bit)
-    SwitchMode(X86::Is32Bit);
   // First, try a direct match.
   FeatureBitset MissingFeatures;
   unsigned OriginalError = MatchInstruction(Operands, Inst, ErrorInfo,
                                             MissingFeatures, MatchingInlineAsm,
                                             isParsingIntelSyntax());
-  if (ForcedDataPrefix == X86::Is32Bit) {
-    SwitchMode(X86::Is16Bit);
-    ForcedDataPrefix = 0;
-  }
   switch (OriginalError) {
   default: llvm_unreachable("Unexpected match result!");
   case Match_Success:
@@ -4034,18 +3989,6 @@ bool X86AsmParser::matchAndEmitIntelInstruction(
     MCStreamer &Out, uint64_t &ErrorInfo, bool MatchingInlineAsm) {
   X86Operand &Op = static_cast<X86Operand &>(*Operands[0]);
   SMRange EmptyRange;
-  // In 16-bit mode, if data32 is specified, temporarily switch to 32-bit mode
-  // when matching the instruction. The mode must be restored before the
-  // instruction is emitted, or the 32-bit form loses its 0x66 prefix.
-  const bool ForcedData32 = ForcedDataPrefix == X86::Is32Bit;
-  auto RestoreMode = [&] {
-    if (ForcedData32) {
-      SwitchMode(X86::Is16Bit);
-      ForcedDataPrefix = 0;
-    }
-  };
-  if (ForcedData32)
-    SwitchMode(X86::Is32Bit);
   // Find one unsized memory operand, if present.
   X86Operand *UnsizedMemOp = nullptr;
   for (const auto &Op : Operands) {
@@ -4141,7 +4084,6 @@ bool X86AsmParser::matchAndEmitIntelInstruction(
 
   // If it's a bad mnemonic, all results will be the same.
   if (Match.back() == Match_MnemonicFail) {
-    RestoreMode();
     return Error(IDLoc, "invalid instruction mnemonic '" + Mnemonic + "'",
                  Op.getLocRange(), MatchingInlineAsm);
   }
@@ -4165,9 +4107,6 @@ bool X86AsmParser::matchAndEmitIntelInstruction(
         AOK_SizeDirective, UnsizedMemOp->getStartLoc(),
         /*Len=*/0, UnsizedMemOp->getMemFrontendSize());
   }
-
-  // Matching is done, so drop back to 16-bit before anything is emitted.
-  RestoreMode();
 
   // If exactly one matched, then we treat that as a successful match (and the
   // instruction will already have been filled in correctly, since the failing
@@ -4273,20 +4212,6 @@ bool X86AsmParser::ParseDirective(AsmToken DirectiveID) {
     return parseDirectiveNops(DirectiveID.getLoc());
   else if (IDVal == ".even")
     return parseDirectiveEven(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_proc")
-    return parseDirectiveFPOProc(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_setframe")
-    return parseDirectiveFPOSetFrame(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_pushreg")
-    return parseDirectiveFPOPushReg(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_stackalloc")
-    return parseDirectiveFPOStackAlloc(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_stackalign")
-    return parseDirectiveFPOStackAlign(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_endprologue")
-    return parseDirectiveFPOEndPrologue(DirectiveID.getLoc());
-  else if (IDVal == ".cv_fpo_endproc")
-    return parseDirectiveFPOEndProc(DirectiveID.getLoc());
   else if (IDVal == ".seh_pushreg")
     return parseDirectiveSEHPushReg(DirectiveID.getLoc());
   else if (IDVal == ".seh_push2regs")
@@ -4363,101 +4288,15 @@ bool X86AsmParser::parseDirectiveEven(SMLoc L) {
 }
 
 /// ParseDirectiveCode
-///  ::= .code16 | .code32 | .code64
+///  ::= .code64
+/// Only 64-bit code is supported: .code16, .code16gcc and .code32 are errors.
 bool X86AsmParser::ParseDirectiveCode(StringRef IDVal, SMLoc L) {
-  MCAsmParser &Parser = getParser();
-  Code16GCC = false;
-  if (IDVal == ".code16") {
-    Parser.Lex();
-    SwitchMode(X86::Is16Bit);
-    getTargetStreamer().emitCode16();
-  } else if (IDVal == ".code16gcc") {
-    // .code16gcc parses as if in 32-bit mode, but emits code in 16-bit mode.
-    Parser.Lex();
-    Code16GCC = true;
-    SwitchMode(X86::Is16Bit);
-    getTargetStreamer().emitCode16();
-  } else if (IDVal == ".code32") {
-    Parser.Lex();
-    SwitchMode(X86::Is32Bit);
-    getTargetStreamer().emitCode32();
-  } else if (IDVal == ".code64") {
-    Parser.Lex();
-  } else {
-    Error(L, "unknown directive " + IDVal);
+  if (IDVal != ".code64") {
+    Error(L, IDVal + " is not supported: only 64-bit code can be assembled");
     return false;
   }
-
+  getParser().Lex();
   return false;
-}
-
-// .cv_fpo_proc foo
-bool X86AsmParser::parseDirectiveFPOProc(SMLoc L) {
-  MCAsmParser &Parser = getParser();
-  StringRef ProcName;
-  int64_t ParamsSize;
-  if (Parser.parseIdentifier(ProcName))
-    return Parser.TokError("expected symbol name");
-  if (Parser.parseIntToken(ParamsSize, "expected parameter byte count"))
-    return true;
-  if (!isUIntN(32, ParamsSize))
-    return Parser.TokError("parameters size out of range");
-  if (parseEOL())
-    return true;
-  MCSymbol *ProcSym = getContext().getOrCreateSymbol(ProcName);
-  return getTargetStreamer().emitFPOProc(ProcSym, ParamsSize, L);
-}
-
-// .cv_fpo_setframe ebp
-bool X86AsmParser::parseDirectiveFPOSetFrame(SMLoc L) {
-  MCRegister Reg;
-  SMLoc DummyLoc;
-  if (parseRegister(Reg, DummyLoc, DummyLoc) || parseEOL())
-    return true;
-  return getTargetStreamer().emitFPOSetFrame(Reg, L);
-}
-
-// .cv_fpo_pushreg ebx
-bool X86AsmParser::parseDirectiveFPOPushReg(SMLoc L) {
-  MCRegister Reg;
-  SMLoc DummyLoc;
-  if (parseRegister(Reg, DummyLoc, DummyLoc) || parseEOL())
-    return true;
-  return getTargetStreamer().emitFPOPushReg(Reg, L);
-}
-
-// .cv_fpo_stackalloc 20
-bool X86AsmParser::parseDirectiveFPOStackAlloc(SMLoc L) {
-  MCAsmParser &Parser = getParser();
-  int64_t Offset;
-  if (Parser.parseIntToken(Offset, "expected offset") || parseEOL())
-    return true;
-  return getTargetStreamer().emitFPOStackAlloc(Offset, L);
-}
-
-// .cv_fpo_stackalign 8
-bool X86AsmParser::parseDirectiveFPOStackAlign(SMLoc L) {
-  MCAsmParser &Parser = getParser();
-  int64_t Offset;
-  if (Parser.parseIntToken(Offset, "expected offset") || parseEOL())
-    return true;
-  return getTargetStreamer().emitFPOStackAlign(Offset, L);
-}
-
-// .cv_fpo_endprologue
-bool X86AsmParser::parseDirectiveFPOEndPrologue(SMLoc L) {
-  MCAsmParser &Parser = getParser();
-  if (Parser.parseEOL())
-    return true;
-  return getTargetStreamer().emitFPOEndPrologue(L);
-}
-
-// .cv_fpo_endproc
-bool X86AsmParser::parseDirectiveFPOEndProc(SMLoc L) {
-  MCAsmParser &Parser = getParser();
-  if (Parser.parseEOL())
-    return true;
-  return getTargetStreamer().emitFPOEndProc(L);
 }
 
 bool X86AsmParser::parseSEHRegisterNumber(unsigned RegClassID,

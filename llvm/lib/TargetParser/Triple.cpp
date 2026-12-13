@@ -73,19 +73,6 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
   llvm_unreachable("Invalid ArchType!");
 }
 
-StringRef Triple::getVendorTypeName(VendorType Kind) {
-  switch (Kind) {
-  case UnknownVendor:
-    return "unknown";
-#define TRIPLE_VENDOR(Enum, Name)                                              \
-  case Enum:                                                                   \
-    return Name;
-#include "llvm/TargetParser/TripleName.def"
-  }
-
-  llvm_unreachable("Invalid VendorType!");
-}
-
 StringRef Triple::getOSTypeName(OSType Kind) {
   switch (Kind) {
   case UnknownOS:
@@ -259,32 +246,6 @@ Triple::Triple(const Twine &ArchStr, const Twine &VendorStr, const Twine &OSStr,
   if (ObjectFormat == Triple::UnknownObjectFormat)
     ObjectFormat = getDefaultFormat(*this);
 }
-
-Triple::Triple(ArchType A, SubArchType SA, VendorType V, OSType OS)
-    : Data((getArchName(A, SA) + Twine('-') + getVendorTypeName(V) +
-            Twine('-') + getOSTypeName(OS))
-               .str()),
-      Arch(A), SubArch(SA), Vendor(V), OS(OS),
-      ObjectFormat(getDefaultFormat(*this)) {}
-
-Triple::Triple(ArchType A, SubArchType SA, VendorType V, OSType OS,
-               EnvironmentType E)
-    : Data((getArchName(A, SA) + Twine('-') + getVendorTypeName(V) +
-            Twine('-') + getOSTypeName(OS) + Twine('-') +
-            getEnvironmentTypeName(E))
-               .str()),
-      Arch(A), SubArch(SA), Vendor(V), OS(OS), Environment(E),
-      ObjectFormat(getDefaultFormat(*this)) {}
-
-Triple::Triple(ArchType A, SubArchType SA, VendorType V, OSType OS,
-               EnvironmentType E, ObjectFormatType OF)
-    : Data((getArchName(A, SA) + Twine('-') + getVendorTypeName(V) +
-            Twine('-') + getOSTypeName(OS) + Twine('-') +
-            getEnvironmentTypeName(E) + Twine('-') +
-            getObjectFormatTypeName(OF))
-               .str()),
-      Arch(A), SubArch(SA), Vendor(V), OS(OS), Environment(E),
-      ObjectFormat(OF) {}
 
 static VersionTuple parseVersionFromName(StringRef Name);
 
@@ -618,12 +579,6 @@ void Triple::setArch(ArchType Kind, SubArchType SubArch) {
   setArchName(getArchName(Kind, SubArch));
 }
 
-void Triple::setVendor(VendorType Kind) {
-  setVendorName(getVendorTypeName(Kind));
-}
-
-void Triple::setOS(OSType Kind) { setOSName(getOSTypeName(Kind)); }
-
 void Triple::setEnvironment(EnvironmentType Kind) {
   if (ObjectFormat == getDefaultFormat(*this))
     return setEnvironmentName(getEnvironmentTypeName(Kind));
@@ -633,21 +588,8 @@ void Triple::setEnvironment(EnvironmentType Kind) {
                          .str());
 }
 
-void Triple::setObjectFormat(ObjectFormatType Kind) {
-  if (Environment == UnknownEnvironment)
-    return setEnvironmentName(getObjectFormatTypeName(Kind));
-
-  setEnvironmentName((getEnvironmentTypeName(Environment) + Twine("-") +
-                      getObjectFormatTypeName(Kind))
-                         .str());
-}
-
 void Triple::setArchName(StringRef Str) {
   setTriple(Str + "-" + getVendorName() + "-" + getOSAndEnvironmentName());
-}
-
-void Triple::setVendorName(StringRef Str) {
-  setTriple(getArchName() + "-" + Str + "-" + getOSAndEnvironmentName());
 }
 
 void Triple::setOSName(StringRef Str) {
@@ -663,10 +605,6 @@ void Triple::setEnvironmentName(StringRef Str) {
             Str);
 }
 
-void Triple::setOSAndEnvironmentName(StringRef Str) {
-  setTriple(getArchName() + "-" + getVendorName() + "-" + Str);
-}
-
 unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   switch (Arch) {
   case llvm::Triple::UnknownArch:
@@ -678,8 +616,6 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   }
   llvm_unreachable("Invalid architecture value");
 }
-
-unsigned Triple::getTrampolineSize() const { return 32; }
 
 bool Triple::isArch64Bit() const {
   return getArchPointerBitWidth(getArch()) == 64;
@@ -836,8 +772,4 @@ LongDoubleFormat Triple::getDefaultLongDoubleFormat() const {
   default:
     return LongDoubleFormat::IEEEdouble;
   }
-}
-
-DebuggerKind Triple::getDefaultDebuggerTuning() const {
-  return isOSDarwin() ? DebuggerKind::LLDB : DebuggerKind::GDB;
 }

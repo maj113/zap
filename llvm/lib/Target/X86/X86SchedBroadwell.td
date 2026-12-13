@@ -738,7 +738,7 @@ def BWWriteResGroup20 : SchedWriteRes<[BWPort06,BWPort0156]> {
   let ReleaseAtCycles = [1,1];
 }
 def: InstRW<[BWWriteResGroup20], (instrs CWD,
-                                         JCXZ, JECXZ, JRCXZ,
+                                         JECXZ, JRCXZ,
                                          ADC8i8, SBB8i8,
                                          ADC16i16, SBB16i16,
                                          ADC32i32, SBB32i32,
@@ -763,7 +763,7 @@ def BWWriteResGroup25 : SchedWriteRes<[BWPort4,BWPort237,BWPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,1,1];
 }
-def: InstRW<[BWWriteResGroup25], (instrs PUSH16r, PUSH32r, PUSH64r, PUSH64i8,
+def: InstRW<[BWWriteResGroup25], (instrs PUSH16r, PUSH64r, PUSH64i8,
                                          STOSB, STOSL, STOSQ, STOSW)>;
 def: InstRW<[BWWriteResGroup25], (instregex "PUSH(16|32|64)rmr")>;
 
@@ -985,7 +985,7 @@ def BWWriteResGroup66 : SchedWriteRes<[BWPort23,BWPort0156]> {
   let NumMicroOps = 2;
   let ReleaseAtCycles = [1,1];
 }
-def: InstRW<[BWWriteResGroup66], (instrs POP16r, POP32r, POP64r)>;
+def: InstRW<[BWWriteResGroup66], (instrs POP16r, POP64r)>;
 def: InstRW<[BWWriteResGroup66], (instregex "POP(16|32|64)rmr")>;
 
 def BWWriteResGroup68 : SchedWriteRes<[BWPort1,BWPort6,BWPort06,BWPort0156]> {
@@ -1055,7 +1055,7 @@ def BWWriteResGroup80 : SchedWriteRes<[BWPort23,BWPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,2];
 }
-def: InstRW<[BWWriteResGroup80], (instrs LEAVE, LEAVE64,
+def: InstRW<[BWWriteResGroup80], (instrs LEAVE64,
                                          SCASB, SCASL, SCASQ, SCASW)>;
 
 def BWWriteResGroup82 : SchedWriteRes<[BWPort0,BWPort01,BWPort23]> {

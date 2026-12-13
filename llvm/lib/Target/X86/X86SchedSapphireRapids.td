@@ -937,15 +937,8 @@ def SPRWriteResGroup43 : SchedWriteRes<[SPRPort00_01_05_06]>;
 def : InstRW<[SPRWriteResGroup43], (instregex "^(LD|ST)_Frr$",
                                               "^MOV16s(m|r)$",
                                               "^MOV(32|64)sr$")>;
-def : InstRW<[SPRWriteResGroup43], (instrs DEC16r_alt,
-                                           SALC,
-                                           ST_FPrr,
+def : InstRW<[SPRWriteResGroup43], (instrs ST_FPrr,
                                            SYSCALL)>;
-
-def SPRWriteResGroup44 : SchedWriteRes<[SPRPort00_06, SPRPort02_03_10, SPRPort04_09, SPRPort07_08]> {
-  let Latency = 7;
-}
-def : InstRW<[SPRWriteResGroup44], (instrs DEC32r_alt)>;
 
 def SPRWriteResGroup45 : SchedWriteRes<[SPRPort00, SPRPort02_03_10]> {
   let Latency = 27;
@@ -994,9 +987,7 @@ def : InstRW<[SPRWriteResGroup51], (instrs DIV_FST0r)>;
 
 def SPRWriteResGroup52 : SchedWriteRes<[SPRPort04, SPRPort04_09]>;
 def : InstRW<[SPRWriteResGroup52], (instregex "^ENQCMD(S?)(16|32|64)$",
-                                              "^PUSHA(16|32)$",
                                               "^ST_F(32|64)m$")>;
-def : InstRW<[SPRWriteResGroup52], (instrs PUSHF32)>;
 
 def SPRWriteResGroup53 : SchedWriteRes<[SPRPort00, SPRPort00_06, SPRPort01, SPRPort02_03_10, SPRPort04_09, SPRPort05, SPRPort07_08]> {
   let ReleaseAtCycles = [2, 21, 2, 14, 4, 9, 5];
@@ -1253,11 +1244,6 @@ def SPRWriteResGroup80 : SchedWriteRes<[SPRPort00, SPRPort00_01_05_06_11, SPRPor
 }
 def : InstRW<[SPRWriteResGroup80], (instrs IN8rr)>;
 
-def SPRWriteResGroup81 : SchedWriteRes<[SPRPort00_06]> {
-  let NumMicroOps = 4;
-}
-def : InstRW<[SPRWriteResGroup81], (instrs INC16r_alt)>;
-
 def SPRWriteResGroup82 : SchedWriteRes<[SPRPort02_03_10]> {
   let Latency = 7;
 }
@@ -1266,8 +1252,7 @@ def : InstRW<[SPRWriteResGroup82], (instregex "^LD_F(32|64|80)m$",
                                               "^VBROADCASTSS((Z128)?)rm$",
                                               "^VMOV(D|SH|SL)DUPZ128rm$",
                                               "^VPBROADCAST(D|Q)((Z128)?)rm$")>;
-def : InstRW<[SPRWriteResGroup82], (instrs INC32r_alt,
-                                           VBROADCASTI32X2Z128rm)>;
+def : InstRW<[SPRWriteResGroup82], (instrs VBROADCASTI32X2Z128rm)>;
 
 def SPRWriteResGroup83 : SchedWriteRes<[SPRPort00, SPRPort00_01_05_06_11, SPRPort00_06, SPRPort01, SPRPort02_03_10, SPRPort04_09, SPRPort05, SPRPort07_08]> {
   let ReleaseAtCycles = [7, 6, 24, 17, 8, 1, 19, 1];
@@ -1303,12 +1288,6 @@ def SPRWriteResGroup87 : SchedWriteRes<[SPRPort04, SPRPort04_09, SPRPort05]> {
 }
 def : InstRW<[SPRWriteResGroup87], (instregex "^IST(T?)_FP(16|32|64)m$",
                                               "^IST_F(16|32)m$")>;
-
-def SPRWriteResGroup88 : SchedWriteRes<[SPRPort00_01_05_06, SPRPort00_06]> {
-  let Latency = 2;
-  let NumMicroOps = 2;
-}
-def : InstRW<[SPRWriteResGroup88], (instrs JCXZ)>;
 
 def SPRWriteResGroup89 : SchedWriteRes<[SPRPort06]>;
 def : InstRW<[SPRWriteResGroup89], (instrs JMP64r_REX)>;
@@ -1445,7 +1424,6 @@ def SPRWriteResGroup103 : SchedWriteRes<[SPRPort00_01_05_06_11, SPRPort02_03_10]
 }
 def : InstRW<[SPRWriteResGroup103], (instregex "^LODS(B|W)$",
                                                "^SCAS(B|L|Q|W)$")>;
-def : InstRW<[SPRWriteResGroup103], (instrs LEAVE)>;
 
 def SPRWriteResGroup104 : SchedWriteRes<[SPRPort00_01_05_06_11, SPRPort02_03_10]> {
   let ReleaseAtCycles = [2, 1];

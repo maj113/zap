@@ -16,7 +16,6 @@
 #include "X86BaseInfo.h"
 #include "X86IntelInstPrinter.h"
 #include "X86MCAsmInfo.h"
-#include "X86TargetStreamer.h"
 #include "llvm-c/Visibility.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/DebugInfo/CodeView/CodeView.h"
@@ -45,7 +44,7 @@ using namespace llvm;
 std::string X86_MC::ParseX86Triple(const Triple &TT) {
   // SSE2 should default to enabled in 64-bit mode, but can be turned off
   // explicitly.
-  return "+64bit-mode,-32bit-mode,-16bit-mode,+sse2";
+  return "+sse2";
 }
 
 unsigned X86_MC::getDwarfRegFlavour(const Triple &TT, bool isEH) {
@@ -520,6 +519,12 @@ static MCInstPrinter *createX86MCInstPrinter(const Triple &T,
   return nullptr;
 }
 
+// X86 has no target-specific directives; the null streamer (inline asm
+// symbol scanning) still needs a target streamer to exist.
+static MCTargetStreamer *createX86NullTargetStreamer(MCStreamer &S) {
+  return new MCTargetStreamer(S);
+}
+
 // Force static initialization.
 extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
   Target *T = &getTheX86_64Target();
@@ -539,16 +544,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
   // Register the code emitter.
   TargetRegistry::RegisterMCCodeEmitter(*T, createX86MCCodeEmitter);
 
-  // Register the obj target streamer.
-  TargetRegistry::RegisterObjectTargetStreamer(*T,
-                                               createX86ObjectTargetStreamer);
-
-  // Register the asm target streamer.
-  TargetRegistry::RegisterAsmTargetStreamer(*T, createX86AsmTargetStreamer);
-
-  // Register the null streamer.
   TargetRegistry::RegisterNullTargetStreamer(*T, createX86NullTargetStreamer);
-
   TargetRegistry::RegisterCOFFStreamer(*T, createX86WinCOFFStreamer);
   TargetRegistry::RegisterELFStreamer(*T, createX86ELFStreamer);
 

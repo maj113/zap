@@ -14,32 +14,6 @@
 //===----------------------------------------------------------------------===//
 // Random Pseudo Instructions.
 
-// PIC base construction.  This expands to code that looks like this:
-//     call  $next_inst
-//     popl %destreg"
-let hasSideEffects = 0, isNotDuplicable = 1, Uses = [ESP, SSP],
-    SchedRW = [WriteJump] in
-  def MOVPC32r : Ii32<0xE8, Pseudo, (outs GR32:$reg), (ins i32imm:$label),
-                      "", []>;
-
-// ADJCALLSTACKDOWN/UP implicitly use/def ESP because they may be expanded into
-// a stack adjustment and the codegen must know that they may modify the stack
-// pointer before prolog-epilog rewriting occurs.
-// Pessimistically assume ADJCALLSTACKDOWN / ADJCALLSTACKUP will become
-// sub / add which can clobber EFLAGS.
-let Defs = [ESP, EFLAGS, SSP], Uses = [ESP, SSP], SchedRW = [WriteALU] in {
-def ADJCALLSTACKDOWN32 : I<0, Pseudo, (outs),
-                           (ins i32imm:$amt1, i32imm:$amt2, i32imm:$amt3),
-                           "#ADJCALLSTACKDOWN", []>, Requires<[Not64BitMode]>;
-def ADJCALLSTACKUP32   : I<0, Pseudo, (outs), (ins i32imm:$amt1, i32imm:$amt2),
-                           "#ADJCALLSTACKUP",
-                           [(X86callseq_end timm:$amt1, timm:$amt2)]>,
-                           Requires<[Not64BitMode]>;
-}
-def : Pat<(X86callseq_start timm:$amt1, timm:$amt2),
-       (ADJCALLSTACKDOWN32 i32imm:$amt1, i32imm:$amt2, 0)>, Requires<[Not64BitMode]>;
-
-
 // ADJCALLSTACKDOWN/UP implicitly use/def RSP because they may be expanded into
 // a stack adjustment and the codegen must know that they may modify the stack
 // pointer before prolog-epilog rewriting occurs.
@@ -48,14 +22,13 @@ def : Pat<(X86callseq_start timm:$amt1, timm:$amt2),
 let Defs = [RSP, EFLAGS, SSP], Uses = [RSP, SSP], SchedRW = [WriteALU] in {
 def ADJCALLSTACKDOWN64 : I<0, Pseudo, (outs),
                            (ins i32imm:$amt1, i32imm:$amt2, i32imm:$amt3),
-                           "#ADJCALLSTACKDOWN", []>, Requires<[In64BitMode]>;
+                           "#ADJCALLSTACKDOWN", []>;
 def ADJCALLSTACKUP64   : I<0, Pseudo, (outs), (ins i32imm:$amt1, i32imm:$amt2),
                            "#ADJCALLSTACKUP",
-                           [(X86callseq_end timm:$amt1, timm:$amt2)]>,
-                           Requires<[In64BitMode]>;
+                           [(X86callseq_end timm:$amt1, timm:$amt2)]>;
 }
 def : Pat<(X86callseq_start timm:$amt1, timm:$amt2),
-        (ADJCALLSTACKDOWN64 i32imm:$amt1, i32imm:$amt2, 0)>, Requires<[In64BitMode]>;
+        (ADJCALLSTACKDOWN64 i32imm:$amt1, i32imm:$amt2, 0)>;
 
 let SchedRW = [WriteSystem] in {
 
@@ -77,8 +50,7 @@ def VAARG_64 : I<0, Pseudo,
                  (ins i8mem:$ap, i32imm:$size, i8imm:$mode, i32imm:$align),
                  "#VAARG_64 $dst, $ap, $size, $mode, $align",
                  [(set GR64:$dst,
-                    (X86vaarg64 addr:$ap, timm:$size, timm:$mode, timm:$align))]>,
-               Requires<[In64BitMode]>;
+                    (X86vaarg64 addr:$ap, timm:$size, timm:$mode, timm:$align))]>;
 }
 
 // When using segmented stacks these are lowered into instructions which first
@@ -86,36 +58,19 @@ def VAARG_64 : I<0, Pseudo,
 // allocated by bumping the stack pointer. Otherwise memory is allocated from
 // the heap.
 
-let Defs = [EAX, ESP, EFLAGS], Uses = [ESP] in
-def SEG_ALLOCA_32 : I<0, Pseudo, (outs GR32:$dst), (ins GR32:$size),
-                      "# variable sized alloca for segmented stacks",
-                      [(set GR32:$dst,
-                         (X86SegAlloca GR32:$size))]>,
-                    Requires<[Not64BitMode]>;
-
 let Defs = [RAX, RSP, EFLAGS], Uses = [RSP] in
 def SEG_ALLOCA_64 : I<0, Pseudo, (outs GR64:$dst), (ins GR64:$size),
                       "# variable sized alloca for segmented stacks",
                       [(set GR64:$dst,
-                         (X86SegAlloca GR64:$size))]>,
-                    Requires<[In64BitMode]>;
+                         (X86SegAlloca GR64:$size))]>;
 
 // To protect against stack clash, dynamic allocation should perform a memory
 // probe at each page.
-
-let Defs = [EAX, ESP, EFLAGS], Uses = [ESP] in
-def PROBED_ALLOCA_32 : I<0, Pseudo, (outs GR32:$dst), (ins GR32:$size),
-                      "# variable sized alloca with probing",
-                      [(set GR32:$dst,
-                         (X86ProbedAlloca GR32:$size))]>,
-                    Requires<[Not64BitMode]>;
-
 let Defs = [RAX, RSP, EFLAGS], Uses = [RSP] in
 def PROBED_ALLOCA_64 : I<0, Pseudo, (outs GR64:$dst), (ins GR64:$size),
                       "# variable sized alloca with probing",
                       [(set GR64:$dst,
-                         (X86ProbedAlloca GR64:$size))]>,
-                    Requires<[In64BitMode]>;
+                         (X86ProbedAlloca GR64:$size))]>;
 }
 
 let hasNoSchedulingInfo = 1 in
@@ -131,43 +86,24 @@ def STACKALLOC_W_PROBING : I<0, Pseudo, (outs), (ins i64imm:$stacksize),
 // The main point of having separate instruction are extra unmodelled effects
 // (compared to ordinary calls) like stack pointer change.
 
-let Defs = [EAX, ESP, EFLAGS], Uses = [ESP] in
-def DYN_ALLOCA_32 : I<0, Pseudo, (outs), (ins GR32:$size),
-                     "# dynamic stack allocation",
-                     [(X86DynAlloca GR32:$size)]>,
-                     Requires<[Not64BitMode]>;
-
 let Defs = [RAX, RSP, EFLAGS], Uses = [RSP] in
 def DYN_ALLOCA_64 : I<0, Pseudo, (outs), (ins GR64:$size),
                      "# dynamic stack allocation",
-                     [(X86DynAlloca GR64:$size)]>,
-                     Requires<[In64BitMode]>;
+                     [(X86DynAlloca GR64:$size)]>;
 } // SchedRW
 
 // These instructions XOR the frame pointer into a GPR. They are used in some
 // stack protection schemes. These are post-RA pseudos because we only know the
 // frame register after register allocation.
 let Constraints = "$src = $dst", isMoveImm = 1, isPseudo = 1, Defs = [EFLAGS] in {
-  def XOR32_FP : I<0, Pseudo, (outs GR32:$dst), (ins GR32:$src),
-                  "xorl\t$$FP, $src", []>,
-                  Requires<[Not64BitMode]>, Sched<[WriteALU]>;
   def XOR64_FP : I<0, Pseudo, (outs GR64:$dst), (ins GR64:$src),
-                  "xorq\t$$FP $src", []>,
-                  Requires<[In64BitMode]>, Sched<[WriteALU]>;
+                  "xorq\t$$FP $src", []>, Sched<[WriteALU]>;
 }
 
 //===----------------------------------------------------------------------===//
 // EH Pseudo Instructions
 //
 let SchedRW = [WriteSystem] in {
-let isTerminator = 1, isReturn = 1, isBarrier = 1,
-    hasCtrlDep = 1, isCodeGenOnly = 1 in {
-def EH_RETURN   : I<0xC3, RawFrm, (outs), (ins GR32:$addr),
-                    "ret\t#eh_return, addr: $addr",
-                    [(X86ehret GR32:$addr)]>, Sched<[WriteJumpLd]>;
-
-}
-
 let isTerminator = 1, isReturn = 1, isBarrier = 1,
     hasCtrlDep = 1, isCodeGenOnly = 1 in {
 def EH_RETURN64   : I<0xC3, RawFrm, (outs), (ins GR64:$addr),
@@ -190,23 +126,13 @@ let isTerminator = 1, hasSideEffects = 1, isBarrier = 1, hasCtrlDep = 1,
 
 let hasSideEffects = 1, isBarrier = 1, isCodeGenOnly = 1,
     usesCustomInserter = 1 in {
-  def EH_SjLj_SetJmp32  : I<0, Pseudo, (outs GR32:$dst), (ins i32mem:$buf),
-                            "#EH_SJLJ_SETJMP32",
-                            [(set GR32:$dst, (X86eh_sjlj_setjmp addr:$buf))]>,
-                          Requires<[Not64BitMode]>;
   def EH_SjLj_SetJmp64  : I<0, Pseudo, (outs GR32:$dst), (ins i64mem:$buf),
                             "#EH_SJLJ_SETJMP64",
-                            [(set GR32:$dst, (X86eh_sjlj_setjmp addr:$buf))]>,
-                          Requires<[In64BitMode]>;
+                            [(set GR32:$dst, (X86eh_sjlj_setjmp addr:$buf))]>;
   let isTerminator = 1 in {
-  def EH_SjLj_LongJmp32 : I<0, Pseudo, (outs), (ins i32mem:$buf),
-                            "#EH_SJLJ_LONGJMP32",
-                            [(X86eh_sjlj_longjmp addr:$buf)]>,
-                          Requires<[Not64BitMode]>;
   def EH_SjLj_LongJmp64 : I<0, Pseudo, (outs), (ins i64mem:$buf),
                             "#EH_SJLJ_LONGJMP64",
-                            [(X86eh_sjlj_longjmp addr:$buf)]>,
-                          Requires<[In64BitMode]>;
+                            [(X86eh_sjlj_longjmp addr:$buf)]>;
   }
 }
 
@@ -311,24 +237,6 @@ def : Pat<(i16 0), (EXTRACT_SUBREG (MOV32r0), sub_16bit)>;
 def : Pat<(i64 0), (SUBREG_TO_REG (MOV32r0), sub_32bit)>;
 }
 
-let Predicates = [OptForSize, Not64BitMode],
-    AddedComplexity = 10 in {
-  let SchedRW = [WriteALU] in {
-  // Pseudo instructions for materializing 1 and -1 using XOR+INC/DEC,
-  // which only require 3 bytes compared to MOV32ri which requires 5.
-  let Defs = [EFLAGS], isReMaterializable = 1, isPseudo = 1 in {
-    def MOV32r1 : I<0, Pseudo, (outs GR32:$dst), (ins), "",
-                        [(set GR32:$dst, 1)]>;
-    def MOV32r_1 : I<0, Pseudo, (outs GR32:$dst), (ins), "",
-                        [(set GR32:$dst, -1)]>;
-  }
-  } // SchedRW
-
-  // MOV16ri is 4 bytes, so the instructions above are smaller.
-  def : Pat<(i16 1), (EXTRACT_SUBREG (MOV32r1), sub_16bit)>;
-  def : Pat<(i16 -1), (EXTRACT_SUBREG (MOV32r_1), sub_16bit)>;
-}
-
 let isReMaterializable = 1, isPseudo = 1, AddedComplexity = 5,
     SchedRW = [WriteALU] in {
 // AddedComplexity higher than MOV64ri but lower than MOV32r0 and MOV32r1.
@@ -367,81 +275,40 @@ def SETB_C64r : I<0, Pseudo, (outs GR64:$dst), (ins), "", []>;
 // String Pseudo Instructions
 //
 let SchedRW = [WriteMicrocoded] in {
-let Defs = [ECX,EDI,ESI], Uses = [ECX,EDI,ESI], isCodeGenOnly = 1 in {
-def REP_MOVSB_32 : I<0xA4, RawFrm, (outs), (ins),
-                    "{rep;movsb (%esi), %es:(%edi)|rep movsb es:[edi], [esi]}",
-                    [(X86rep_movs i8)]>, REP, AdSize32,
-                   Requires<[Not64BitMode]>;
-def REP_MOVSW_32 : I<0xA5, RawFrm, (outs), (ins),
-                    "{rep;movsw (%esi), %es:(%edi)|rep movsw es:[edi], [esi]}",
-                    [(X86rep_movs i16)]>, REP, AdSize32, OpSize16,
-                   Requires<[Not64BitMode]>;
-def REP_MOVSD_32 : I<0xA5, RawFrm, (outs), (ins),
-                    "{rep;movsl (%esi), %es:(%edi)|rep movsd es:[edi], [esi]}",
-                    [(X86rep_movs i32)]>, REP, AdSize32, OpSize32,
-                   Requires<[Not64BitMode]>;
-}
 
 let Defs = [RCX,RDI,RSI], Uses = [RCX,RDI,RSI], isCodeGenOnly = 1 in {
 def REP_MOVSB_64 : I<0xA4, RawFrm, (outs), (ins),
                     "{rep;movsb (%rsi), %es:(%rdi)|rep movsb es:[rdi], [rsi]}",
-                    [(X86rep_movs i8)]>, REP, AdSize64,
-                   Requires<[In64BitMode]>;
+                    [(X86rep_movs i8)]>, REP, AdSize64;
 def REP_MOVSW_64 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsw (%rsi), %es:(%rdi)|rep movsw es:[rdi], [rsi]}",
-                    [(X86rep_movs i16)]>, REP, AdSize64, OpSize16,
-                   Requires<[In64BitMode]>;
+                    [(X86rep_movs i16)]>, REP, AdSize64, OpSize16;
 def REP_MOVSD_64 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsl (%rsi), %es:(%rdi)|rep movsdi es:[rdi], [rsi]}",
-                    [(X86rep_movs i32)]>, REP, AdSize64, OpSize32,
-                   Requires<[In64BitMode]>;
+                    [(X86rep_movs i32)]>, REP, AdSize64, OpSize32;
 def REP_MOVSQ_64 : RI<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsq (%rsi), %es:(%rdi)|rep movsq es:[rdi], [rsi]}",
-                    [(X86rep_movs i64)]>, REP, AdSize64,
-                   Requires<[In64BitMode]>;
-}
-
-// FIXME: Should use "(X86rep_stos AL)" as the pattern.
-let Defs = [ECX,EDI], isCodeGenOnly = 1 in {
-  let Uses = [AL,ECX,EDI] in
-  def REP_STOSB_32 : I<0xAA, RawFrm, (outs), (ins),
-                       "{rep;stosb %al, %es:(%edi)|rep stosb es:[edi], al}",
-                      [(X86rep_stos i8)]>, REP, AdSize32,
-                     Requires<[Not64BitMode]>;
-  let Uses = [AX,ECX,EDI] in
-  def REP_STOSW_32 : I<0xAB, RawFrm, (outs), (ins),
-                      "{rep;stosw %ax, %es:(%edi)|rep stosw es:[edi], ax}",
-                      [(X86rep_stos i16)]>, REP, AdSize32, OpSize16,
-                     Requires<[Not64BitMode]>;
-  let Uses = [EAX,ECX,EDI] in
-  def REP_STOSD_32 : I<0xAB, RawFrm, (outs), (ins),
-                      "{rep;stosl %eax, %es:(%edi)|rep stosd es:[edi], eax}",
-                      [(X86rep_stos i32)]>, REP, AdSize32, OpSize32,
-                     Requires<[Not64BitMode]>;
+                    [(X86rep_movs i64)]>, REP, AdSize64;
 }
 
 let Defs = [RCX,RDI], isCodeGenOnly = 1 in {
   let Uses = [AL,RCX,RDI] in
   def REP_STOSB_64 : I<0xAA, RawFrm, (outs), (ins),
                        "{rep;stosb %al, %es:(%rdi)|rep stosb es:[rdi], al}",
-                       [(X86rep_stos i8)]>, REP, AdSize64,
-                       Requires<[In64BitMode]>;
+                       [(X86rep_stos i8)]>, REP, AdSize64;
   let Uses = [AX,RCX,RDI] in
   def REP_STOSW_64 : I<0xAB, RawFrm, (outs), (ins),
                        "{rep;stosw %ax, %es:(%rdi)|rep stosw es:[rdi], ax}",
-                       [(X86rep_stos i16)]>, REP, AdSize64, OpSize16,
-                       Requires<[In64BitMode]>;
+                       [(X86rep_stos i16)]>, REP, AdSize64, OpSize16;
   let Uses = [RAX,RCX,RDI] in
   def REP_STOSD_64 : I<0xAB, RawFrm, (outs), (ins),
                       "{rep;stosl %eax, %es:(%rdi)|rep stosd es:[rdi], eax}",
-                       [(X86rep_stos i32)]>, REP, AdSize64, OpSize32,
-                       Requires<[In64BitMode]>;
+                       [(X86rep_stos i32)]>, REP, AdSize64, OpSize32;
 
   let Uses = [RAX,RCX,RDI] in
   def REP_STOSQ_64 : RI<0xAB, RawFrm, (outs), (ins),
                         "{rep;stosq %rax, %es:(%rdi)|rep stosq es:[rdi], rax}",
-                        [(X86rep_stos i64)]>, REP, AdSize64,
-                        Requires<[In64BitMode]>;
+                        [(X86rep_stos i64)]>, REP, AdSize64;
 }
 } // SchedRW
 
@@ -454,21 +321,6 @@ let SchedRW = [WriteSystem] in {
 // All calls clobber the non-callee saved registers. ESP is marked as
 // a use to prevent stack-pointer assignments that appear immediately
 // before calls from potentially appearing dead.
-let Defs = [EAX, ECX, EDX, FP0, FP1, FP2, FP3, FP4, FP5, FP6, FP7,
-            ST0, ST1, ST2, ST3, ST4, ST5, ST6, ST7,
-            MM0, MM1, MM2, MM3, MM4, MM5, MM6, MM7,
-            XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
-            XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, XMM15, EFLAGS, DF],
-    Uses = [ESP, SSP] in {
-def TLS_addr32 : I<0, Pseudo, (outs), (ins i32mem:$sym),
-                  "# TLS_addr32",
-                  [(X86tlsaddr tls32addr:$sym)]>,
-                  Requires<[Not64BitMode]>;
-def TLS_base_addr32 : I<0, Pseudo, (outs), (ins i32mem:$sym),
-                  "# TLS_base_addr32",
-                  [(X86tlsbaseaddr tls32baseaddr:$sym)]>,
-                  Requires<[Not64BitMode]>;
-}
 
 // All calls clobber the non-callee saved registers. RSP is marked as
 // a use to prevent stack-pointer assignments that appear immediately
@@ -482,35 +334,19 @@ let Defs = [RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11,
     Uses = [RSP, SSP] in {
 def TLS_addr64 : I<0, Pseudo, (outs), (ins i64mem:$sym),
                    "# TLS_addr64",
-                  [(X86tlsaddr tls64addr:$sym)]>,
-                  Requires<[In64BitMode]>;
+                  [(X86tlsaddr tls64addr:$sym)]>;
 def TLS_base_addr64 : I<0, Pseudo, (outs), (ins i64mem:$sym),
                    "# TLS_base_addr64",
-                  [(X86tlsbaseaddr tls64baseaddr:$sym)]>,
-                  Requires<[In64BitMode]>;
+                  [(X86tlsbaseaddr tls64baseaddr:$sym)]>;
 }
 
 // TLSDESC only clobbers EAX and EFLAGS. ESP is marked as a use to prevent
 // stack-pointer assignments that appear immediately before calls from
 // potentially appearing dead.
 let Defs = [EAX, EFLAGS], Uses = [RSP, SSP] in {
-  def TLS_desc32 : I<0, Pseudo, (outs), (ins i32mem:$sym),
-                     "# TLS_desc32", [(X86tlsdesc tls32addr:$sym)]>;
   def TLS_desc64 : I<0, Pseudo, (outs), (ins i64mem:$sym),
                      "# TLS_desc64", [(X86tlsdesc tls64addr:$sym)]>;
 }
-
-// Darwin TLS Support
-// For i386, the address of the thunk is passed on the stack, on return the
-// address of the variable is in %eax.  %ecx is trashed during the function
-// call.  All other registers are preserved.
-let Defs = [EAX, ECX, EFLAGS, DF],
-    Uses = [ESP, SSP],
-    usesCustomInserter = 1 in
-def TLSCall_32 : I<0, Pseudo, (outs), (ins i32mem:$sym),
-                "# TLSCall_32",
-                [(X86TLSCall addr:$sym)]>,
-                Requires<[Not64BitMode]>;
 
 // For x86_64, the address of the thunk is passed in %rdi, but the
 // pseudo directly use the symbol, so do not add an implicit use of
@@ -522,8 +358,7 @@ let Defs = [RAX, EFLAGS, DF],
     usesCustomInserter = 1 in
 def TLSCall_64 : I<0, Pseudo, (outs), (ins i64mem:$sym),
                   "# TLSCall_64",
-                  [(X86TLSCall addr:$sym)]>,
-                  Requires<[In64BitMode]>;
+                  [(X86TLSCall addr:$sym)]>;
 } // SchedRW
 
 //===----------------------------------------------------------------------===//
@@ -671,8 +506,7 @@ def : Pat<(v8f64 (X86cmov VR512:$t, VR512:$f, timm:$cond, EFLAGS)),
 let isCodeGenOnly = 1, Defs = [EFLAGS] in
 def OR32mi8Locked  : Ii8<0x83, MRM1m, (outs), (ins i32mem:$dst, i32i8imm:$zero),
                          "or{l}\t{$zero, $dst|$dst, $zero}", []>,
-                         Requires<[Not64BitMode]>, OpSize32, LOCK,
-                         Sched<[WriteALURMW]>;
+                         OpSize32, LOCK, Sched<[WriteALURMW]>;
 
 // RegOpc corresponds to the mr version of the instruction
 // ImmOpc corresponds to the mi version of the instruction
@@ -809,7 +643,7 @@ let Defs = [EFLAGS], mayLoad = 1, mayStore = 1, isCodeGenOnly = 1,
                         OpSize32, LOCK;
   }
 
-  let Predicates = [UseIncDec, In64BitMode] in {
+  let Predicates = [UseIncDec] in {
     def LOCK_INC64m : RI<0xFF, MRM0m, (outs), (ins i64mem:$dst),
                          "inc{q}\t$dst",
                          [(set EFLAGS, (X86lock_add_nocf addr:$dst, (i64 1)))]>,
@@ -831,7 +665,7 @@ let Predicates = [UseIncDec] in {
   def : Pat<(X86lock_sub addr:$dst, (i32 -1)), (LOCK_INC32m addr:$dst)>;
 }
 
-let Predicates = [UseIncDec, In64BitMode] in {
+let Predicates = [UseIncDec] in {
   // Additional patterns for -1 constant.
   def : Pat<(X86lock_add addr:$dst, (i64 -1)), (LOCK_DEC64m addr:$dst)>;
   def : Pat<(X86lock_sub addr:$dst, (i64 -1)), (LOCK_INC64m addr:$dst)>;
@@ -936,7 +770,7 @@ def LCMPXCHG8B : I<0xC7, MRM1m, (outs), (ins i64mem:$ptr),
 }
 
 let Defs = [RAX, RDX, EFLAGS], Uses = [RAX, RBX, RCX, RDX],
-    Predicates = [HasCX16,In64BitMode], SchedRW = [WriteCMPXCHGRMW],
+    Predicates = [HasCX16], SchedRW = [WriteCMPXCHGRMW],
     isCodeGenOnly = 1, mayLoad = 1, mayStore = 1, hasSideEffects = 0 in {
 def LCMPXCHG16B : RI<0xC7, MRM1m, (outs), (ins i128mem:$ptr),
                      "cmpxchg16b\t$ptr",
@@ -963,7 +797,7 @@ def LCMPXCHG16B : RI<0xC7, MRM1m, (outs), (ins i128mem:$ptr),
 // the instruction and we are sure we will have a valid register to restore
 // the value of RBX.
 let Defs = [RAX, RDX, RBX, EFLAGS], Uses = [RAX, RCX, RDX],
-    Predicates = [HasCX16,In64BitMode], SchedRW = [WriteCMPXCHGRMW],
+    Predicates = [HasCX16], SchedRW = [WriteCMPXCHGRMW],
     isCodeGenOnly = 1, isPseudo = 1,
     mayLoad = 1, mayStore = 1, hasSideEffects = 0,
     Constraints = "$rbx_save = $dst" in {
@@ -975,7 +809,7 @@ def LCMPXCHG16B_SAVE_RBX :
 // Pseudo instruction that doesn't read/write RBX. Will be turned into either
 // LCMPXCHG16B_SAVE_RBX or LCMPXCHG16B via a custom inserter.
 let Defs = [RAX, RDX, EFLAGS], Uses = [RAX, RCX, RDX],
-    Predicates = [HasCX16,In64BitMode], SchedRW = [WriteCMPXCHGRMW],
+    Predicates = [HasCX16], SchedRW = [WriteCMPXCHGRMW],
     isCodeGenOnly = 1, isPseudo = 1,
     mayLoad = 1, mayStore = 1, hasSideEffects = 0,
     usesCustomInserter = 1 in {
@@ -1350,41 +1184,9 @@ def : Pat<(X86call (i64 texternalsym:$dst)),
 def : Pat<(X86imp_call (i64 tglobaladdr:$dst)),
           (CALL64pcrel32 tglobaladdr:$dst)>;
 
-// Tailcall stuff. The TCRETURN instructions execute after the epilog, so they
-// can never use callee-saved registers. That is the purpose of the GR64_TC
-// register classes. These (GR32_TC, GR64_TC, ..) need to stay in sync with
-// checkTCRetEnoughRegs.
-//
-// The only volatile register that is never used by the calling convention is
-// %r11. This happens when calling a vararg function with 6 arguments.
-//
-// Match an X86tcret that uses less than 7 volatile registers.
-def : Pat<(X86tcret GR32_TC:$dst, timm:$off),
-          (TCRETURNri GR32_TC:$dst, timm:$off)>,
-          Requires<[Not64BitMode, IsNotHiPECCFunc, NotUseIndirectThunkCalls]>;
-
-def : Pat<(X86tcret GR32:$dst, timm:$off),
-          (TCRETURN_HIPE32ri GR32:$dst, timm:$off)>,
-          Requires<[Not64BitMode, IsHiPECCFunc, NotUseIndirectThunkCalls]>;
-
-// FIXME: This is disabled for 32-bit PIC mode because the global base
-// register which is part of the address mode may be assigned a
-// callee-saved register.
-def : Pat<(X86tcret_enough_regs (i32 (load addr:$dst)), timm:$off),
-          (TCRETURNmi addr:$dst, timm:$off)>,
-          Requires<[Not64BitMode, IsNotPIC, NotUseIndirectThunkCalls]>;
-
-def : Pat<(X86tcret (i32 tglobaladdr:$dst), timm:$off),
-          (TCRETURNdi tglobaladdr:$dst, timm:$off)>,
-          Requires<[Not64BitMode]>;
-
-def : Pat<(X86tcret (i32 texternalsym:$dst), timm:$off),
-          (TCRETURNdi texternalsym:$dst, timm:$off)>,
-          Requires<[Not64BitMode]>;
-
 def : Pat<(X86tcret ptr_rc_tailcall:$dst, timm:$off),
           (TCRETURNri64 ptr_rc_tailcall:$dst, timm:$off)>,
-          Requires<[In64BitMode, IsNotWin64CCFunc, NotUseIndirectThunkCalls, ImportCallOptimizationDisabled]>;
+          Requires<[IsNotWin64CCFunc, NotUseIndirectThunkCalls, ImportCallOptimizationDisabled]>;
 
 def : Pat<(X86tcret GR64_TCW64:$dst, timm:$off),
           (TCRETURN_WIN64ri GR64_TCW64:$dst, timm:$off)>,
@@ -1392,13 +1194,13 @@ def : Pat<(X86tcret GR64_TCW64:$dst, timm:$off),
 
 def : Pat<(X86tcret ptr_rc_tailcall:$dst, timm:$off),
           (TCRETURNri64_ImpCall ptr_rc_tailcall:$dst, timm:$off)>,
-          Requires<[In64BitMode, NotUseIndirectThunkCalls, ImportCallOptimizationEnabled]>;
+          Requires<[NotUseIndirectThunkCalls, ImportCallOptimizationEnabled]>;
 
 // Don't fold loads into X86tcret requiring too many regs.
 // There wouldn't be enough scratch registers for base+index.
 def : Pat<(X86tcret_enough_regs (i64 (load addr:$dst)), timm:$off),
           (TCRETURNmi64 addr:$dst, timm:$off)>,
-          Requires<[In64BitMode, IsNotWin64CCFunc, NotUseIndirectThunkCalls]>;
+          Requires<[IsNotWin64CCFunc, NotUseIndirectThunkCalls]>;
 
 def : Pat<(X86tcret_enough_regs (i64 (load addr:$dst)), timm:$off),
           (TCRETURN_WINmi64 addr:$dst, timm:$off)>,
@@ -1406,7 +1208,7 @@ def : Pat<(X86tcret_enough_regs (i64 (load addr:$dst)), timm:$off),
 
 def : Pat<(X86tcret_globaladdr tglobaladdr:$dst, timm:$off),
           (TCRETURNmi64 RIP, 1, zero_reg, tglobaladdr:$dst, zero_reg, timm:$off)>,
-          Requires<[In64BitMode, IsNotWin64CCFunc]>;
+          Requires<[IsNotWin64CCFunc]>;
 
 def : Pat<(X86tcret_globaladdr tglobaladdr:$dst, timm:$off),
           (TCRETURN_WINmi64 RIP, 1, zero_reg, tglobaladdr:$dst, zero_reg, timm:$off)>,
@@ -1414,19 +1216,13 @@ def : Pat<(X86tcret_globaladdr tglobaladdr:$dst, timm:$off),
 
 def : Pat<(X86tcret ptr_rc_tailcall:$dst, timm:$off),
           (INDIRECT_THUNK_TCRETURN64 ptr_rc_tailcall:$dst, timm:$off)>,
-          Requires<[In64BitMode, UseIndirectThunkCalls]>;
-
-def : Pat<(X86tcret ptr_rc_tailcall:$dst, timm:$off),
-          (INDIRECT_THUNK_TCRETURN32 ptr_rc_tailcall:$dst, timm:$off)>,
-          Requires<[Not64BitMode, UseIndirectThunkCalls]>;
+          Requires<[UseIndirectThunkCalls]>;
 
 def : Pat<(X86tcret (i64 tglobaladdr:$dst), timm:$off),
-          (TCRETURNdi64 tglobaladdr:$dst, timm:$off)>,
-          Requires<[In64BitMode]>;
+          (TCRETURNdi64 tglobaladdr:$dst, timm:$off)>;
 
 def : Pat<(X86tcret (i64 texternalsym:$dst), timm:$off),
-          (TCRETURNdi64 texternalsym:$dst, timm:$off)>,
-          Requires<[In64BitMode]>;
+          (TCRETURNdi64 texternalsym:$dst, timm:$off)>;
 
 def : Pat<(X86tcret (i64 (X86Wrapper tglobaladdr:$dst)), timm:$off),
           (TCRETURNdi64 tglobaladdr:$dst, timm:$off)>,
@@ -1435,14 +1231,6 @@ def : Pat<(X86tcret (i64 (X86Wrapper tglobaladdr:$dst)), timm:$off),
 def : Pat<(X86tcret (i64 (X86Wrapper texternalsym:$dst)), timm:$off),
           (TCRETURNdi64 texternalsym:$dst, timm:$off)>,
           Requires<[IsNotPIC, HasJMPABS]>;
-
-// Normal calls, with various flavors of addresses.
-def : Pat<(X86call (i32 tglobaladdr:$dst)),
-          (CALLpcrel32 tglobaladdr:$dst)>;
-def : Pat<(X86call (i32 texternalsym:$dst)),
-          (CALLpcrel32 texternalsym:$dst)>;
-def : Pat<(X86call (i32 imm:$dst)),
-          (CALLpcrel32 imm:$dst)>, Requires<[CallImmAddr]>;
 
 def : Pat<(X86call_globaladdr tglobaladdr:$dst),
           (CALL64m RIP, 1, zero_reg, tglobaladdr:$dst, zero_reg)>;
@@ -1667,17 +1455,6 @@ def : Pat<(or (and GR64:$dst, -65536),
               (i64 (zextloadi16 addr:$src))),
           (INSERT_SUBREG (i64 (COPY $dst)), (MOV16rm  i16mem:$src), sub_16bit)>;
 
-let Predicates = [Not64BitMode] in {
-  def : Pat<(or (and GR32:$dst, -256),
-                (i32 (zextloadi8 addr:$src))),
-            (INSERT_SUBREG (i32 (COPY $dst)), (MOV8rm  i8mem:$src), sub_8bit)>;
-
-  def : Pat<(or (and GR32:$dst, -65536),
-                (i32 (zextloadi16 addr:$src))),
-            (INSERT_SUBREG (i32 (COPY $dst)), (MOV16rm  i16mem:$src), sub_16bit)>;
-}
-
-let Predicates = [In64BitMode] in {
   def : Pat<(or (and def32:$dst, -256),
                 (i32 (zextloadi8 addr:$src))),
             (INSERT_SUBREG (i32 (COPY $dst)), (MOV8rm  i8mem:$src), sub_8bit)>;
@@ -1694,7 +1471,6 @@ let Predicates = [In64BitMode] in {
   def : Pat<(or (and GR32:$dst, -65536),
                 (i32 (zextloadi16 addr:$src))),
             (MOV32rr (INSERT_SUBREG (i32 (COPY $dst)), (MOV16rm  i16mem:$src), sub_16bit))>;
-}
 
 // To avoid needing to materialize an immediate in a register, use a 32-bit and
 // with implicit zero-extension instead of a 64-bit and if the immediate has at
@@ -1815,14 +1591,6 @@ def: Pat<(zextloadi16i8 addr:$src),
 // trunc patterns
 def : Pat<(i16 (trunc GR32:$src)),
           (EXTRACT_SUBREG GR32:$src, sub_16bit)>;
-def : Pat<(i8 (trunc GR32:$src)),
-          (EXTRACT_SUBREG (i32 (COPY_TO_REGCLASS GR32:$src, GR32_ABCD)),
-                          sub_8bit)>,
-      Requires<[Not64BitMode]>;
-def : Pat<(i8 (trunc GR16:$src)),
-          (EXTRACT_SUBREG (i16 (COPY_TO_REGCLASS GR16:$src, GR16_ABCD)),
-                          sub_8bit)>,
-      Requires<[Not64BitMode]>;
 def : Pat<(i32 (trunc GR64:$src)),
           (EXTRACT_SUBREG GR64:$src, sub_32bit)>;
 def : Pat<(i16 (trunc GR64:$src)),
@@ -1830,26 +1598,15 @@ def : Pat<(i16 (trunc GR64:$src)),
 def : Pat<(i8 (trunc GR64:$src)),
           (EXTRACT_SUBREG GR64:$src, sub_8bit)>;
 def : Pat<(i8 (trunc GR32:$src)),
-          (EXTRACT_SUBREG GR32:$src, sub_8bit)>,
-      Requires<[In64BitMode]>;
+          (EXTRACT_SUBREG GR32:$src, sub_8bit)>;
 def : Pat<(i8 (trunc GR16:$src)),
-          (EXTRACT_SUBREG GR16:$src, sub_8bit)>,
-      Requires<[In64BitMode]>;
+          (EXTRACT_SUBREG GR16:$src, sub_8bit)>;
 
 def immff00_ffff  : ImmLeaf<i32, [{
   return Imm >= 0xff00 && Imm <= 0xffff;
 }]>;
 
 // h-register tricks
-def : Pat<(i8 (trunc (srl_su GR16:$src, (i8 8)))),
-          (EXTRACT_SUBREG GR16:$src, sub_8bit_hi)>,
-      Requires<[Not64BitMode]>;
-def : Pat<(i8 (trunc (srl_su (i32 (anyext GR16:$src)), (i8 8)))),
-          (EXTRACT_SUBREG GR16:$src, sub_8bit_hi)>,
-      Requires<[Not64BitMode]>;
-def : Pat<(i8 (trunc (srl_su GR32:$src, (i8 8)))),
-          (EXTRACT_SUBREG GR32:$src, sub_8bit_hi)>,
-      Requires<[Not64BitMode]>;
 def : Pat<(srl GR16:$src, (i8 8)),
           (EXTRACT_SUBREG
             (MOVZX32rr8_NOREX (EXTRACT_SUBREG GR16:$src, sub_8bit_hi)),
@@ -1895,13 +1652,11 @@ def : Pat<(store (i8 (trunc_su (srl_su GR64:$src, (i8 8)))), addr:$dst),
 def : Pat<(store (i8 (trunc_su (srl_su GR32:$src, (i8 8)))), addr:$dst),
           (MOV8mr_NOREX
             addr:$dst,
-            (EXTRACT_SUBREG GR32:$src, sub_8bit_hi))>,
-      Requires<[In64BitMode]>;
+            (EXTRACT_SUBREG GR32:$src, sub_8bit_hi))>;
 def : Pat<(store (i8 (trunc_su (srl_su GR16:$src, (i8 8)))), addr:$dst),
           (MOV8mr_NOREX
             addr:$dst,
-            (EXTRACT_SUBREG GR16:$src, sub_8bit_hi))>,
-      Requires<[In64BitMode]>;
+            (EXTRACT_SUBREG GR16:$src, sub_8bit_hi))>;
 
 // Special pattern to catch the last step of __builtin_parity handling. Our
 // goal is to use an xor of an h-register with the corresponding l-register.
@@ -1918,8 +1673,7 @@ def : Pat<(store (i8 (trunc_su (srl_su GR16:$src, (i8 8)))), addr:$dst),
 def : Pat<(xor_flag_dead_result (i8 (trunc GR32:$src)),
                                 (i8 (trunc (srl_su GR32:$src, (i8 8))))),
           (XOR8rr_NOREX (EXTRACT_SUBREG GR32:$src, sub_8bit),
-                        (EXTRACT_SUBREG GR32:$src, sub_8bit_hi))>,
-      Requires<[In64BitMode]>;
+                        (EXTRACT_SUBREG GR32:$src, sub_8bit_hi))>;
 
 // (shl x, 1) ==> (add x, x)
 // Note that if x is undef (immediate or otherwise), we could theoretically

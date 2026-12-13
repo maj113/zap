@@ -1484,14 +1484,6 @@ void AArch64InstPrinter::printInverseCondCode(const MCInst *MI, unsigned OpNum,
   O << AArch64CC::getCondCodeName(AArch64CC::getInvertedCondCode(CC));
 }
 
-void AArch64InstPrinter::printAMNoIndex(const MCInst *MI, unsigned OpNum,
-                                        const MCSubtargetInfo &STI,
-                                        raw_ostream &O) {
-  O << '[';
-  printRegName(O, MI->getOperand(OpNum).getReg());
-  O << ']';
-}
-
 template <int Scale>
 void AArch64InstPrinter::printImmScale(const MCInst *MI, unsigned OpNum,
                                        const MCSubtargetInfo &STI,
@@ -1518,22 +1510,6 @@ void AArch64InstPrinter::printUImm12Offset(const MCInst *MI, unsigned OpNum,
     assert(MO.isExpr() && "Unexpected operand type!");
     MAI.printExpr(O, *MO.getExpr());
   }
-}
-
-void AArch64InstPrinter::printAMIndexedWB(const MCInst *MI, unsigned OpNum,
-                                          unsigned Scale, raw_ostream &O) {
-  const MCOperand MO1 = MI->getOperand(OpNum + 1);
-  O << '[';
-  printRegName(O, MI->getOperand(OpNum).getReg());
-  if (MO1.isImm()) {
-    O << ", ";
-    markup(O, Markup::Immediate) << "#" << formatImm(MO1.getImm() * Scale);
-  } else {
-    assert(MO1.isExpr() && "Unexpected operand type!");
-    O << ", ";
-    MAI.printExpr(O, *MO1.getExpr());
-  }
-  O << ']';
 }
 
 void AArch64InstPrinter::printRPRFMOperand(const MCInst *MI, unsigned OpNum,
@@ -1813,14 +1789,6 @@ void AArch64InstPrinter::printVectorList(const MCInst *MI, unsigned OpNum,
     }
   }
   O << " }";
-}
-
-void
-AArch64InstPrinter::printImplicitlyTypedVectorList(const MCInst *MI,
-                                                   unsigned OpNum,
-                                                   const MCSubtargetInfo &STI,
-                                                   raw_ostream &O) {
-  printVectorList(MI, OpNum, STI, O, "");
 }
 
 template <unsigned NumLanes, char LaneKind>

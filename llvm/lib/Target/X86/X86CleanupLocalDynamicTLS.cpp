@@ -102,7 +102,6 @@ static bool VisitNode(MachineDomTreeNode *Node, Register TLSBaseAddrReg) {
   for (MachineBasicBlock::iterator I = BB->begin(), E = BB->end(); I != E;
        ++I) {
     switch (I->getOpcode()) {
-    case X86::TLS_base_addr32:
     case X86::TLS_base_addr64:
       if (TLSBaseAddrReg)
         I = ReplaceTLSBaseAddrCall(*I, TLSBaseAddrReg);

@@ -41,7 +41,7 @@ let Predicates = [HasRAOINT, NoEGPR] in {
   defm AXOR : RaoInt<"xor">, T8, XS;
 }
 
-let Predicates = [HasRAOINT, HasEGPR, In64BitMode] in {
+let Predicates = [HasRAOINT, HasEGPR] in {
   defm AADD : RaoInt<"add", "_EVEX">, EVEX, T_MAP4;
   defm AAND : RaoInt<"and", "_EVEX">, EVEX, T_MAP4, PD;
   defm AOR  : RaoInt<"or",  "_EVEX">, EVEX, T_MAP4, XD;

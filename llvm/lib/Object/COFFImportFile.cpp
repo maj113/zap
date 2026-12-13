@@ -35,25 +35,6 @@ using namespace llvm;
 namespace llvm {
 namespace object {
 
-StringRef COFFImportFile::getFileFormatName() const {
-  switch (getMachine()) {
-  case COFF::IMAGE_FILE_MACHINE_I386:
-    return "COFF-import-file-i386";
-  case COFF::IMAGE_FILE_MACHINE_AMD64:
-    return "COFF-import-file-x86-64";
-  case COFF::IMAGE_FILE_MACHINE_ARMNT:
-    return "COFF-import-file-ARM";
-  case COFF::IMAGE_FILE_MACHINE_ARM64:
-    return "COFF-import-file-ARM64";
-  case COFF::IMAGE_FILE_MACHINE_ARM64EC:
-    return "COFF-import-file-ARM64EC";
-  case COFF::IMAGE_FILE_MACHINE_ARM64X:
-    return "COFF-import-file-ARM64X";
-  default:
-    return "COFF-import-file-<unknown arch>";
-  }
-}
-
 static StringRef applyNameType(ImportNameType Type, StringRef name) {
   auto ltrim1 = [](StringRef s, StringRef chars) {
     return !s.empty() && chars.contains(s[0]) ? s.substr(1) : s;
@@ -70,31 +51,6 @@ static StringRef applyNameType(ImportNameType Type, StringRef name) {
   default:
     break;
   }
-  return name;
-}
-
-StringRef COFFImportFile::getExportName() const {
-  const coff_import_header *hdr = getCOFFImportHeader();
-  StringRef name = Data.getBuffer().substr(sizeof(*hdr)).split('\0').first;
-
-  switch (hdr->getNameType()) {
-  case IMPORT_ORDINAL:
-    name = "";
-    break;
-  case IMPORT_NAME_NOPREFIX:
-  case IMPORT_NAME_UNDECORATE:
-    name = applyNameType(static_cast<ImportNameType>(hdr->getNameType()), name);
-    break;
-  case IMPORT_NAME_EXPORTAS: {
-    // Skip DLL name
-    name = Data.getBuffer().substr(sizeof(*hdr) + name.size() + 1);
-    name = name.split('\0').second.split('\0').first;
-    break;
-  }
-  default:
-    break;
-  }
-
   return name;
 }
 

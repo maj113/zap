@@ -76,13 +76,6 @@ private:
   std::string Msg;
 };
 
-/// isNotObjectErrorInvalidFileType() is used when looping through the children
-/// of an archive after calling getAsBinary() on the child and it returns an
-/// llvm::Error.  In the cases we want to loop through the children and ignore the
-/// non-objects in the archive this is used to test the error to see if an
-/// error() function needs to called on the llvm::Error.
-LLVM_ABI Error isNotObjectErrorInvalidFileType(llvm::Error Err);
-
 inline Error createError(const Twine &Err) {
   return make_error<StringError>(Err, object_error::parse_failed);
 }
