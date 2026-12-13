@@ -111,6 +111,98 @@ constexpr bool operator>=(const ReverseIterator<T> &L,
   return L.base() <= R.base();
 }
 
+/// Iterates backwards over the elements before the bidirectional iterator it
+/// holds, as std::reverse_iterator<It>.
+template <typename It> class ReverseAdaptor {
+  It Current = It();
+  using Traits = detail::IteratorTraits<It>;
+
+public:
+  using iterator_category = typename Traits::iterator_category;
+  using iterator_type = It;
+  using value_type = typename Traits::value_type;
+  using difference_type = typename Traits::difference_type;
+  using pointer = typename Traits::pointer;
+  using reference = typename Traits::reference;
+
+  constexpr ReverseAdaptor() = default;
+  constexpr explicit ReverseAdaptor(It I) : Current(I) {}
+
+  constexpr It base() const { return Current; }
+  constexpr reference operator*() const {
+    It Tmp = Current;
+    return *--Tmp;
+  }
+  constexpr auto operator->() const {
+    It Tmp = Current;
+    --Tmp;
+    if constexpr (__is_pointer(It))
+      return Tmp;
+    else
+      return Tmp.operator->();
+  }
+  constexpr reference operator[](difference_type N) const {
+    return *(*this + N);
+  }
+
+  constexpr ReverseAdaptor &operator++() {
+    --Current;
+    return *this;
+  }
+  constexpr ReverseAdaptor &operator--() {
+    ++Current;
+    return *this;
+  }
+  constexpr ReverseAdaptor operator++(int) {
+    ReverseAdaptor Old = *this;
+    --Current;
+    return Old;
+  }
+  constexpr ReverseAdaptor operator--(int) {
+    ReverseAdaptor Old = *this;
+    ++Current;
+    return Old;
+  }
+  constexpr ReverseAdaptor &operator+=(difference_type N) {
+    Current -= N;
+    return *this;
+  }
+  constexpr ReverseAdaptor &operator-=(difference_type N) {
+    Current += N;
+    return *this;
+  }
+  constexpr ReverseAdaptor operator+(difference_type N) const {
+    return ReverseAdaptor(Current - N);
+  }
+  constexpr ReverseAdaptor operator-(difference_type N) const {
+    return ReverseAdaptor(Current + N);
+  }
+  friend constexpr difference_type operator-(const ReverseAdaptor &L,
+                                             const ReverseAdaptor &R) {
+    return R.Current - L.Current;
+  }
+  friend constexpr bool operator==(const ReverseAdaptor &L,
+                                   const ReverseAdaptor &R) {
+    return L.Current == R.Current;
+  }
+  friend constexpr bool operator!=(const ReverseAdaptor &L,
+                                   const ReverseAdaptor &R) {
+    return !(L.Current == R.Current);
+  }
+  friend constexpr bool operator<(const ReverseAdaptor &L,
+                                  const ReverseAdaptor &R) {
+    return R.Current < L.Current;
+  }
+};
+
+/// A reverse iterator over [.., I), as std::make_reverse_iterator(I).
+template <typename It> constexpr auto makeReverseIterator(It I) {
+  if constexpr (__is_pointer(It))
+    return ReverseIterator<remove_pointer_t<It>>(I);
+  else
+    return ReverseAdaptor<It>(I);
+}
+
 } // namespace llvm
 
 #endif // LLVM_ADT_REVERSEITERATOR_H

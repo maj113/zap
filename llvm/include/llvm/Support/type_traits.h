@@ -69,6 +69,31 @@ template <typename T> struct type_identity {
 /// A non-deduced context, as std::type_identity_t.
 template <typename T> using type_identity_t = typename type_identity<T>::type;
 
+/// The largest value of integral type \p T, as std::numeric_limits<T>::max().
+template <typename T> constexpr T maxValue() {
+  static_assert(__is_integral(T), "maxValue needs an integral type");
+  if constexpr (T(-1) < T(0))
+    return T(static_cast<__make_unsigned(T)>(~0ULL) >> 1);
+  else
+    return T(~T(0));
+}
+
+/// The smallest value of integral type \p T, as std::numeric_limits<T>::min().
+template <typename T> constexpr T minValue() {
+  static_assert(__is_integral(T), "minValue needs an integral type");
+  if constexpr (T(-1) < T(0))
+    return T(-maxValue<T>() - 1);
+  else
+    return T(0);
+}
+
+/// \p T, named so that it depends on \p Dep: a template can then use T before
+/// T is complete, as long as it is complete where the template is
+/// instantiated.
+template <typename Dep, typename T> struct DependentType {
+  using type = T;
+};
+
 template <typename T, typename U>
 inline constexpr bool is_same_v = __is_same(T, U);
 template <typename T, typename U>
@@ -130,7 +155,8 @@ template <typename T, T... Ints> struct integer_sequence {
   using value_type = T;
   static constexpr size_t size() noexcept { return sizeof...(Ints); }
 };
-template <size_t... Ints> using index_sequence = integer_sequence<size_t, Ints...>;
+template <size_t... Ints>
+using index_sequence = integer_sequence<size_t, Ints...>;
 template <typename T, T N>
 using make_integer_sequence = __make_integer_seq<integer_sequence, T, N>;
 template <size_t N>
@@ -153,7 +179,8 @@ inline constexpr bool
 template <typename T, typename = void> inline constexpr bool IsTuple = false;
 template <template <typename...> class Tmpl, typename... Ts>
 inline constexpr bool
-    IsTuple<Tmpl<Ts...>, void_t<decltype(sizeof(std::tuple_size<Tmpl<Ts...>>))>> =
+    IsTuple<Tmpl<Ts...>,
+            void_t<decltype(sizeof(std::tuple_size<Tmpl<Ts...>>))>> =
         std::tuple_size<Tmpl<Ts...>>::value == sizeof...(Ts) &&
         !IsPair<Tmpl<Ts...>>;
 
@@ -178,7 +205,8 @@ inline constexpr bool IsCharStringView<T, void_t<typename T::allocator_type>> =
 template <typename T, typename = void> inline constexpr bool IsOptional = false;
 template <typename T>
 inline constexpr bool IsOptional<
-    T, void_t<typename T::value_type, decltype(declval<const T &>().has_value()),
+    T, void_t<typename T::value_type,
+              decltype(declval<const T &>().has_value()),
               decltype(declval<const T &>().value_or(
                   declval<typename T::value_type>())),
               decltype(declval<T &>().reset())>> = true;
@@ -190,8 +218,33 @@ template <typename T> struct IteratorCategory<T *> {
   using type = std::random_access_iterator_tag;
 };
 template <typename Iterator>
-struct IteratorCategory<Iterator, void_t<typename Iterator::iterator_category>> {
+struct IteratorCategory<Iterator,
+                        void_t<typename Iterator::iterator_category>> {
   using type = typename Iterator::iterator_category;
+};
+
+/// The member types of an iterator, as std::iterator_traits<Iterator>: a
+/// pointer's, or those an iterator class declares (all five, or none).
+template <typename Iterator, typename = void> struct IteratorTraits {};
+template <typename T> struct IteratorTraits<T *> {
+  using iterator_category = std::random_access_iterator_tag;
+  using value_type = remove_cv_t<T>;
+  using difference_type = ptrdiff_t;
+  using pointer = T *;
+  using reference = T &;
+};
+template <typename Iterator>
+struct IteratorTraits<
+    Iterator, void_t<typename Iterator::iterator_category,
+                     typename Iterator::value_type,
+                     typename Iterator::difference_type,
+                     typename Iterator::pointer,
+                     typename Iterator::reference>> {
+  using iterator_category = typename Iterator::iterator_category;
+  using value_type = typename Iterator::value_type;
+  using difference_type = typename Iterator::difference_type;
+  using pointer = typename Iterator::pointer;
+  using reference = typename Iterator::reference;
 };
 
 /// The order of the standard category tags, which may be incomplete here:
@@ -210,7 +263,8 @@ inline constexpr int IteratorTagRank =
 template <class Category, class Tag, int Rank = IteratorTagRank<Category>>
 inline constexpr bool CategoryIs = Rank >= IteratorTagRank<Tag>;
 template <class Category, class Tag>
-inline constexpr bool CategoryIs<Category, Tag, 0> = __is_base_of(Tag, Category);
+inline constexpr bool CategoryIs<Category, Tag, 0> =
+    __is_base_of(Tag, Category);
 
 template <class Iterator, class Tag, typename = void>
 inline constexpr bool HasIteratorTag = false;

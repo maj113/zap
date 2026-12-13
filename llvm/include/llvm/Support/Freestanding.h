@@ -83,14 +83,26 @@ struct bidirectional_iterator_tag;
 struct random_access_iterator_tag;
 } // namespace std
 
-// std::string by name, declared as the standard library (MSVC's STL, the one
-// Zap builds with) declares it, for the interfaces that return one
-// (StringRef::str()). Calling them needs <string>.
+// Standard library types by name, declared as the standard library (MSVC's
+// STL, the one Zap builds with) declares them, without default template
+// arguments, for the interfaces that take or return one (StringRef::str(),
+// raw_fd_ostream's error_code). Using such an interface needs the standard
+// header.
 namespace std {
 template <class Elem> struct char_traits;
 template <class T> class allocator;
 template <class Elem, class Traits, class Alloc> class basic_string;
 using string = basic_string<char, char_traits<char>, allocator<char>>;
+class error_code;
+class error_category;
+enum class errc;
+template <class Enum> struct is_error_code_enum;
+template <class Enum> struct is_error_condition_enum;
+struct nullopt_t;
+template <class T> class optional;
+template <class Signature> class function;
+template <class T> struct default_delete;
+template <class T, class Deleter> class unique_ptr;
 } // namespace std
 
 // Not noexcept, so the compiler adds no null check before the construction.
