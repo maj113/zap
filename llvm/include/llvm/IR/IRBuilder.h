@@ -704,18 +704,6 @@ public:
                                  SrcAlign, Size, isVolatile, AAInfo);
   }
 
-  /// \brief Create and insert an element unordered-atomic memmove between the
-  /// specified pointers.
-  ///
-  /// DstAlign/SrcAlign are the alignments of the Dst/Src pointers,
-  /// respectively.
-  ///
-  /// If the pointers aren't i8*, they will be converted.  If alias metadata is
-  /// specified, it will be added to the instruction.
-  LLVM_ABI CallInst *CreateElementUnorderedAtomicMemMove(
-      Value *Dst, Align DstAlign, Value *Src, Align SrcAlign, Value *Size,
-      uint32_t ElementSize, const AAMDNodes &AAInfo = AAMDNodes());
-
 private:
   Value *getReductionIntrinsic(Intrinsic::ID ID, Value *Src);
 
@@ -735,65 +723,17 @@ public:
   /// Create a vector int add reduction intrinsic of the source vector.
   LLVM_ABI Value *CreateAddReduce(Value *Src);
 
-  /// Create a vector int mul reduction intrinsic of the source vector.
-  LLVM_ABI Value *CreateMulReduce(Value *Src);
-
   /// Create a vector int AND reduction intrinsic of the source vector.
   LLVM_ABI Value *CreateAndReduce(Value *Src);
 
   /// Create a vector int OR reduction intrinsic of the source vector.
   LLVM_ABI Value *CreateOrReduce(Value *Src);
 
-  /// Create a vector int XOR reduction intrinsic of the source vector.
-  LLVM_ABI Value *CreateXorReduce(Value *Src);
-
-  /// Create a vector integer max reduction intrinsic of the source
-  /// vector.
-  LLVM_ABI Value *CreateIntMaxReduce(Value *Src, bool IsSigned = false);
-
-  /// Create a vector integer min reduction intrinsic of the source
-  /// vector.
-  LLVM_ABI Value *CreateIntMinReduce(Value *Src, bool IsSigned = false);
-
-  /// Create a vector float max reduction intrinsic of the source
-  /// vector.
-  LLVM_ABI Value *CreateFPMaxReduce(Value *Src);
-
-  /// Create a vector float min reduction intrinsic of the source
-  /// vector.
-  LLVM_ABI Value *CreateFPMinReduce(Value *Src);
-
-  /// Create a vector float maximum reduction intrinsic of the source
-  /// vector. This variant follows the NaN and signed zero semantic of
-  /// llvm.maximum intrinsic.
-  LLVM_ABI Value *CreateFPMaximumReduce(Value *Src);
-
-  /// Create a vector float minimum reduction intrinsic of the source
-  /// vector. This variant follows the NaN and signed zero semantic of
-  /// llvm.minimum intrinsic.
-  LLVM_ABI Value *CreateFPMinimumReduce(Value *Src);
-
-  /// Create a vector float maximum reduction intrinsic of the source
-  /// vector. This variant follows the NaN and signed zero semantic of
-  /// llvm.maximumnum intrinsic.
-  LLVM_ABI Value *CreateFPMaximumNumReduce(Value *Src);
-
-  /// Create a vector float minimum reduction intrinsic of the source
-  /// vector. This variant follows the NaN and signed zero semantic of
-  /// llvm.minimumnum intrinsic.
-  LLVM_ABI Value *CreateFPMinimumNumReduce(Value *Src);
-
   /// Create a lifetime.start intrinsic.
   LLVM_ABI CallInst *CreateLifetimeStart(Value *Ptr);
 
   /// Create a lifetime.end intrinsic.
   LLVM_ABI CallInst *CreateLifetimeEnd(Value *Ptr);
-
-  /// Create a call to invariant.start intrinsic.
-  ///
-  /// If the pointer isn't i8* it will be converted.
-  LLVM_ABI CallInst *CreateInvariantStart(Value *Ptr,
-                                          ConstantInt *Size = nullptr);
 
   /// Create a call to llvm.threadlocal.address intrinsic.
   LLVM_ABI CallInst *CreateThreadLocalAddress(Value *Ptr);
@@ -904,27 +844,6 @@ public:
                            BasicBlock *UnwindDest, ArrayRef<Use> InvokeArgs,
                            std::optional<ArrayRef<Value *>> DeoptArgs,
                            ArrayRef<Value *> GCArgs, const Twine &Name = "");
-
-  /// Create a call to the experimental.gc.result intrinsic to extract
-  /// the result from a call wrapped in a statepoint.
-  LLVM_ABI CallInst *CreateGCResult(Instruction *Statepoint, Type *ResultType,
-                                    const Twine &Name = "");
-
-  /// Create a call to the experimental.gc.relocate intrinsics to
-  /// project the relocated value of one pointer from the statepoint.
-  LLVM_ABI CallInst *CreateGCRelocate(Instruction *Statepoint, int BaseOffset,
-                                      int DerivedOffset, Type *ResultType,
-                                      const Twine &Name = "");
-
-  /// Create a call to the experimental.gc.pointer.base intrinsic to get the
-  /// base pointer for the specified derived pointer.
-  LLVM_ABI CallInst *CreateGCGetPointerBase(Value *DerivedPtr,
-                                            const Twine &Name = "");
-
-  /// Create a call to the experimental.gc.get.pointer.offset intrinsic to get
-  /// the offset of the specified derived pointer from its base.
-  LLVM_ABI CallInst *CreateGCGetPointerOffset(Value *DerivedPtr,
-                                              const Twine &Name = "");
 
   /// Create a call to llvm.vscale.<Ty>().
   Value *CreateVScale(Type *Ty, const Twine &Name = "") {
@@ -1184,19 +1103,6 @@ public:
 
   /// Create a 'ret <val>' instruction.
   ReturnInst *CreateRet(Value *V) {
-    return Insert(ReturnInst::Create(Context, V));
-  }
-
-  /// Create a sequence of N insertvalue instructions, with one Value from the
-  /// RetVals array each, that build a aggregate return value one value at a
-  /// time, and a ret instruction to return the resulting aggregate value.
-  ///
-  /// This is a convenience function for code that uses aggregate return values
-  /// as a vehicle for having multiple return values.
-  ReturnInst *CreateAggregateRet(ArrayRef<Value *> RetVals) {
-    Value *V = PoisonValue::get(getCurrentFunctionReturnType());
-    for (size_t i = 0, N = RetVals.size(); i != N; ++i)
-      V = CreateInsertValue(V, RetVals[i], i, "mrv");
     return Insert(ReturnInst::Create(Context, V));
   }
 
@@ -2772,13 +2678,6 @@ public:
 
   Value *CreateFreeze(Value *V, const Twine &Name = "") {
     return Insert(new FreezeInst(V), Name);
-  }
-
-  Value *CreateBitInsert(Value *Base, Value *Val, Value *Offset,
-                         const Twine &Name = "") {
-    if (Value *V = Folder.FoldBitInsert(Base, Val, Offset))
-      return V;
-    return Insert(BitInsertInst::Create(Base, Val, Offset), Name);
   }
 
   Value *CreateBitExtract(Type *Ty, Value *Src, Value *Offset,

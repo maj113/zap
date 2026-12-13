@@ -29,12 +29,6 @@ class DominatorTree;
 
 inline constexpr bool EnableKnowledgeRetention = false;
 
-/// Build a call to llvm.assume to preserve informations that can be derived
-/// from the given instruction.
-/// If no information derived from \p I, this call returns null.
-/// The returned instruction is not inserted anywhere.
-LLVM_ABI AssumeInst *buildAssumeFromInst(Instruction *I);
-
 /// Calls BuildAssumeFromInst and if the resulting llvm.assume is valid insert
 /// if before I. This is usually what need to be done to salvage the knowledge
 /// contained in the instruction I.

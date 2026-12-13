@@ -900,10 +900,6 @@ protected:
   friend class GVNHoist;
   friend class MemorySSAWalker;
 
-  // This function should not be used by new passes.
-  LLVM_ABI static bool defClobbersUseOrDef(MemoryDef *MD,
-                                           const MemoryUseOrDef *MU,
-                                           AliasAnalysis &AA);
 };
 
 /// An analysis that produces \c MemorySSA for a function.

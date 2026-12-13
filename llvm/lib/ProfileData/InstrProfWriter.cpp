@@ -167,44 +167,11 @@ void InstrProfWriter::setValueProfDataEndianness(llvm::endianness Endianness) {
   InfoObj->ValueProfDataEndianness = Endianness;
 }
 
-void InstrProfWriter::setOutputSparse(bool Sparse) { this->Sparse = Sparse; }
-
 void InstrProfWriter::addRecord(NamedInstrProfRecord &&I, uint64_t Weight,
                                 function_ref<void(Error)> Warn) {
   auto Name = I.Name;
   auto Hash = I.Hash;
   addRecord(Name, Hash, std::move(I), Weight, Warn);
-}
-
-void InstrProfWriter::overlapRecord(NamedInstrProfRecord &&Other,
-                                    OverlapStats &Overlap,
-                                    OverlapStats &FuncLevelOverlap,
-                                    const OverlapFuncFilters &FuncFilter) {
-  auto Name = Other.Name;
-  auto Hash = Other.Hash;
-  Other.accumulateCounts(FuncLevelOverlap.Test);
-  auto It = FunctionData.find(Name);
-  if (It == FunctionData.end()) {
-    Overlap.addOneUnique(FuncLevelOverlap.Test);
-    return;
-  }
-  if (FuncLevelOverlap.Test.CountSum < 1.0f) {
-    Overlap.Overlap.NumEntries += 1;
-    return;
-  }
-  auto &ProfileDataMap = It->second;
-  auto [Where, NewFunc] = ProfileDataMap.try_emplace(Hash);
-  if (NewFunc) {
-    Overlap.addOneMismatch(FuncLevelOverlap.Test);
-    return;
-  }
-  InstrProfRecord &Dest = Where->second;
-
-  uint64_t ValueCutoff = FuncFilter.ValueCutoff;
-  if (!FuncFilter.NameFilter.empty() && Name.contains(FuncFilter.NameFilter))
-    ValueCutoff = 0;
-
-  Dest.overlap(Other, Overlap, FuncLevelOverlap, ValueCutoff);
 }
 
 void InstrProfWriter::addRecord(StringRef Name, uint64_t Hash,
@@ -554,16 +521,6 @@ Error InstrProfWriter::write(raw_string_ostream &OS) {
   return writeImpl(POS);
 }
 
-std::unique_ptr<MemoryBuffer> InstrProfWriter::writeBuffer() {
-  std::string Data;
-  raw_string_ostream OS(Data);
-  // Write the hash table.
-  if (Error E = write(OS))
-    return nullptr;
-  // Return this in an aligned memory buffer.
-  return MemoryBuffer::getMemBufferCopy(Data);
-}
-
 static const char *ValueProfKindStr[] = {
 #define VALUE_PROF_KIND(Enumerator, Value, Descr) #Enumerator,
 #include "llvm/ProfileData/InstrProfData.inc"
@@ -634,64 +591,6 @@ void InstrProfWriter::writeRecordInText(StringRef Name, uint64_t Hash,
   }
 
   OS << "\n";
-}
-
-Error InstrProfWriter::writeText(raw_fd_ostream &OS) {
-  // Check CS first since it implies an IR level profile.
-  if (static_cast<bool>(ProfileKind & InstrProfKind::ContextSensitive))
-    OS << "# CSIR level Instrumentation Flag\n:csir\n";
-  else if (static_cast<bool>(ProfileKind & InstrProfKind::IRInstrumentation))
-    OS << "# IR level Instrumentation Flag\n:ir\n";
-
-  if (static_cast<bool>(ProfileKind &
-                        InstrProfKind::FunctionEntryInstrumentation))
-    OS << "# Always instrument the function entry block\n:entry_first\n";
-  if (static_cast<bool>(ProfileKind &
-                        InstrProfKind::LoopEntriesInstrumentation))
-    OS << "# Always instrument the loop entry "
-          "blocks\n:instrument_loop_entries\n";
-  if (static_cast<bool>(ProfileKind & InstrProfKind::SingleByteCoverage))
-    OS << "# Instrument block coverage\n:single_byte_coverage\n";
-  InstrProfSymtab Symtab;
-
-  using FuncPair = detail::DenseMapPair<uint64_t, InstrProfRecord>;
-  using RecordType = std::pair<StringRef, FuncPair>;
-  SmallVector<RecordType, 4> OrderedFuncData;
-
-  for (const auto &I : FunctionData) {
-    if (shouldEncodeData(I.getValue())) {
-      if (Error E = Symtab.addFuncName(I.getKey()))
-        return E;
-      for (const auto &Func : I.getValue())
-        OrderedFuncData.push_back(std::make_pair(I.getKey(), Func));
-    }
-  }
-
-  for (const auto &VTableName : VTableNames)
-    if (Error E = Symtab.addVTableName(VTableName.getKey()))
-      return E;
-
-  if (static_cast<bool>(ProfileKind & InstrProfKind::TemporalProfile))
-    writeTextTemporalProfTraceData(OS, Symtab);
-
-  llvm::sort(OrderedFuncData, [](const RecordType &A, const RecordType &B) {
-    return std::tie(A.first, A.second.first) <
-           std::tie(B.first, B.second.first);
-  });
-
-  for (const auto &record : OrderedFuncData) {
-    const StringRef &Name = record.first;
-    const FuncPair &Func = record.second;
-    writeRecordInText(Name, Func.first, Func.second, Symtab, OS);
-  }
-
-  for (const auto &record : OrderedFuncData) {
-    const FuncPair &Func = record.second;
-    if (Error E = validateRecord(Func.second))
-      return E;
-  }
-
-  return Error::success();
 }
 
 void InstrProfWriter::writeTextTemporalProfTraceData(raw_fd_ostream &OS,

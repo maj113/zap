@@ -80,20 +80,6 @@ using namespace lowertypetests;
 
 #define DEBUG_TYPE "lowertypetests"
 
-bool BitSetInfo::containsGlobalOffset(uint64_t Offset) const {
-  if (Offset < ByteOffset)
-    return false;
-
-  if ((Offset - ByteOffset) % (uint64_t(1) << AlignLog2) != 0)
-    return false;
-
-  uint64_t BitOffset = (Offset - ByteOffset) >> AlignLog2;
-  if (BitOffset >= BitSize)
-    return false;
-
-  return Bits.count(BitSize - 1 - BitOffset);
-}
-
 void BitSetInfo::print(raw_ostream &OS) const {
   OS << "offset " << ByteOffset << " size " << BitSize << " align "
      << (1 << AlignLog2);

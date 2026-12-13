@@ -391,31 +391,6 @@ bool llvm::MergeBlockIntoPredecessor(BasicBlock *BB, DomTreeUpdater *DTU,
   return true;
 }
 
-bool llvm::MergeBlockSuccessorsIntoGivenBlocks(
-    SmallPtrSetImpl<BasicBlock *> &MergeBlocks, Loop *L, DomTreeUpdater *DTU,
-    LoopInfo *LI) {
-  assert(!MergeBlocks.empty() && "MergeBlocks should not be empty");
-
-  bool BlocksHaveBeenMerged = false;
-  while (!MergeBlocks.empty()) {
-    BasicBlock *BB = *MergeBlocks.begin();
-    BasicBlock *Dest = BB->getSingleSuccessor();
-    if (Dest && (!L || L->contains(Dest))) {
-      BasicBlock *Fold = Dest->getUniquePredecessor();
-      (void)Fold;
-      if (MergeBlockIntoPredecessor(Dest, DTU, LI)) {
-        assert(Fold == BB &&
-               "Expecting BB to be unique predecessor of the Dest block");
-        MergeBlocks.erase(Dest);
-        BlocksHaveBeenMerged = true;
-      } else
-        MergeBlocks.erase(BB);
-    } else
-      MergeBlocks.erase(BB);
-  }
-  return BlocksHaveBeenMerged;
-}
-
 /// Remove redundant instructions within sequences of consecutive dbg.value
 /// instructions. This is done using a backward scan to keep the last dbg.value
 /// describing a specific variable/fragment.
@@ -996,20 +971,6 @@ void llvm::createPHIsForSplitLoopExit(ArrayRef<BasicBlock *> Preds,
     // Update the original PHI.
     PN.setIncomingValue(Idx, NewPN);
   }
-}
-
-unsigned
-llvm::SplitAllCriticalEdges(Function &F,
-                            const CriticalEdgeSplittingOptions &Options) {
-  unsigned NumBroken = 0;
-  for (BasicBlock &BB : F) {
-    Instruction *TI = BB.getTerminator();
-    if (TI->getNumSuccessors() > 1 && !isa<IndirectBrInst>(TI))
-      for (unsigned i = 0, e = TI->getNumSuccessors(); i != e; ++i)
-        if (SplitCriticalEdge(TI, i, Options))
-          ++NumBroken;
-  }
-  return NumBroken;
 }
 
 static BasicBlock *SplitBlockImpl(BasicBlock *Old, BasicBlock::iterator SplitPt,

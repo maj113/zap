@@ -100,7 +100,6 @@ public:
     PartialProfileRatio = R;
   }
   LLVM_ABI void printSummary(raw_ostream &OS) const;
-  LLVM_ABI void printDetailedSummary(raw_ostream &OS) const;
 };
 
 } // end namespace llvm

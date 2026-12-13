@@ -52,12 +52,6 @@ public:
   static bool arePerfectlyNested(const Loop &OuterLoop, const Loop &InnerLoop,
                                  ScalarEvolution &SE);
 
-  /// Return a vector of instructions that prevent the LoopNest given
-  /// by loops \p OuterLoop and \p InnerLoop from being perfect.
-  static InstrVectorTy getInterveningInstructions(const Loop &OuterLoop,
-                                                  const Loop &InnerLoop,
-                                                  ScalarEvolution &SE);
-
   /// Return the maximum nesting depth of the loop nest rooted by loop \p Root.
   /// For example given the loop nest:
   /// \code
@@ -131,18 +125,6 @@ public:
     }
     return Result;
   }
-
-  /// Retrieve a vector of perfect loop nests contained in the current loop
-  /// nest. For example, given the following  nest containing 4 loops, this
-  /// member function would return {{L1,L2},{L3,L4}}.
-  /// \code
-  ///   for(i) // L1
-  ///     for(j) // L2
-  ///       <code>
-  ///       for(k) // L3
-  ///         for(l) // L4
-  /// \endcode
-  SmallVector<LoopVectorTy, 4> getPerfectLoops(ScalarEvolution &SE) const;
 
   /// Return the loop nest depth (i.e. the loop depth of the 'deepest' loop)
   /// For example given the loop nest:

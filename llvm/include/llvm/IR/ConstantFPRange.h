@@ -50,7 +50,6 @@ class [[nodiscard]] ConstantFPRange {
   }
 
   void makeEmpty();
-  void makeFull();
 
   /// Initialize a full or empty set for the specified semantics.
   LLVM_ABI explicit ConstantFPRange(const fltSemantics &Sem, bool IsFullSet);
@@ -75,9 +74,6 @@ public:
     return ConstantFPRange(Sem, /*IsFullSet=*/true);
   }
 
-  /// Helper for (-inf, inf) to represent all finite values.
-  LLVM_ABI static ConstantFPRange getFinite(const fltSemantics &Sem);
-
   /// Helper for [-inf, inf] to represent all non-NaN values.
   LLVM_ABI static ConstantFPRange getNonNaN(const fltSemantics &Sem);
 
@@ -96,17 +92,6 @@ public:
   /// Create a range which only contains NaNs.
   LLVM_ABI static ConstantFPRange getNaNOnly(const fltSemantics &Sem,
                                              bool MayBeQNaN, bool MayBeSNaN);
-
-  /// Produce the smallest range such that all values that may satisfy the given
-  /// predicate with any value contained within Other is contained in the
-  /// returned range.  Formally, this returns a superset of
-  /// 'union over all y in Other . { x : fcmp op x y is true }'.  If the exact
-  /// answer is not representable as a ConstantFPRange, the return value will be
-  /// a proper superset of the above.
-  ///
-  /// Example: Pred = ole and Other = float [2, 5] returns Result = [-inf, 5]
-  LLVM_ABI static ConstantFPRange
-  makeAllowedFCmpRegion(FCmpInst::Predicate Pred, const ConstantFPRange &Other);
 
   /// Produce the largest range such that all values in the returned range
   /// satisfy the given predicate with all values contained within Other.
@@ -211,10 +196,6 @@ public:
     return ConstantFPRange(Lower, Upper, false, false);
   }
 
-  /// Get the range without infinities. It is useful when we apply ninf flag to
-  /// range of operands/results.
-  LLVM_ABI ConstantFPRange getWithoutInf() const;
-
   /// Return a new range in the specified format with the specified rounding
   /// mode.
   LLVM_ABI ConstantFPRange
@@ -238,9 +219,6 @@ public:
   /// \p Other.
   LLVM_ABI ConstantFPRange div(const ConstantFPRange &Other) const;
 
-  /// Flush denormal values to zero according to the specified mode.
-  /// For dynamic mode, we return the union of all possible results.
-  LLVM_ABI void flushDenormals(DenormalMode::DenormalModeKind Mode);
 };
 
 inline raw_ostream &operator<<(raw_ostream &OS, const ConstantFPRange &CR) {

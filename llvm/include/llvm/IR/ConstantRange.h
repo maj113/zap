@@ -291,9 +291,6 @@ public:
   /// Return true if all values in this range are non-negative.
   LLVM_ABI bool isAllNonNegative() const;
 
-  /// Return true if all values in this range are positive.
-  LLVM_ABI bool isAllPositive() const;
-
   /// Return the largest unsigned value contained in the ConstantRange.
   LLVM_ABI APInt getUnsignedMax() const;
 

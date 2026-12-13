@@ -64,13 +64,6 @@ typedef std::function<void(Metadata **, unsigned, GetTypeByIDTy,
 LLVM_ABI std::error_code errorToErrorCodeAndEmitErrors(LLVMContext &Ctx,
                                                        Error Err);
 
-template <typename T>
-ErrorOr<T> expectedToErrorOrAndEmitErrors(LLVMContext &Ctx, Expected<T> Val) {
-  if (!Val)
-    return errorToErrorCodeAndEmitErrors(Ctx, Val.takeError());
-  return std::move(*Val);
-}
-
 struct ParserCallbacks {
   std::optional<DataLayoutCallbackFuncTy> DataLayout;
   /// The ValueType callback is called for every function definition or
@@ -200,12 +193,6 @@ struct ParserCallbacks {
   /// or class) in it.
   LLVM_ABI Expected<bool>
   isBitcodeContainingObjCCategory(MemoryBufferRef Buffer);
-
-  /// Read the header of the specified bitcode buffer and extract just the
-  /// producer string information. If successful, this returns a string. On
-  /// error, this returns "".
-  LLVM_ABI Expected<std::string>
-  getBitcodeProducerString(MemoryBufferRef Buffer);
 
   /// Read the specified bitcode file, returning the module.
   LLVM_ABI Expected<std::unique_ptr<Module>>

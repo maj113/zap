@@ -318,8 +318,6 @@ INITIALIZE_PASS_DEPENDENCY(LazyBFIPass)
 INITIALIZE_PASS_END(LegacyLICMPass, "licm", "Loop Invariant Code Motion", false,
                     false)
 
-Pass *llvm::createLICMPass() { return new LegacyLICMPass(); }
-
 llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(bool IsSink, Loop &L,
                                                    MemorySSA &MSSA)
     : SinkAndHoistLICMFlags(getScalarOptions(L).licm_mssa_optimization_cap,

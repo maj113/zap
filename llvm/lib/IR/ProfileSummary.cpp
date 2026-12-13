@@ -255,15 +255,3 @@ void ProfileSummary::printSummary(raw_ostream &OS) const {
   OS << "Total number of blocks: " << NumCounts << "\n";
   OS << "Total count: " << TotalCount << "\n";
 }
-
-void ProfileSummary::printDetailedSummary(raw_ostream &OS) const {
-  OS << "Detailed summary:\n";
-  for (const auto &Entry : DetailedSummary) {
-    OS << Entry.NumCounts << " blocks "
-       << format("(%.2f%%)",
-                 NumCounts ? (100.f * Entry.NumCounts / NumCounts) : 0)
-       << " with count >= " << Entry.MinCount << " account for "
-       << format("%0.6g", 100.f * Entry.Cutoff / Scale)
-       << "% of the total counts.\n";
-  }
-}

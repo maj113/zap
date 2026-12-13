@@ -1192,11 +1192,6 @@ public:
   /// Set nowrap flags for GEP instruction.
   LLVM_ABI void setNoWrapFlags(GEPNoWrapFlags NW);
 
-  /// Set or clear the inbounds flag on this GEP instruction.
-  /// See LangRef.html for the meaning of inbounds on a getelementptr.
-  /// TODO: Remove this method in favor of setNoWrapFlags().
-  LLVM_ABI void setIsInBounds(bool b = true);
-
   /// Get the nowrap flags for the GEP instruction.
   LLVM_ABI GEPNoWrapFlags getNoWrapFlags() const;
 
@@ -5315,41 +5310,6 @@ inline Type *getLoadStoreType(const Value *I) {
   if (auto *LI = dyn_cast<LoadInst>(I))
     return LI->getType();
   return cast<StoreInst>(I)->getValueOperand()->getType();
-}
-
-/// A helper function that returns an atomic operation's sync scope; returns
-/// std::nullopt if it is not an atomic operation.
-inline std::optional<SyncScope::ID> getAtomicSyncScopeID(const Instruction *I) {
-  if (!I->isAtomic())
-    return std::nullopt;
-  if (auto *AI = dyn_cast<LoadInst>(I))
-    return AI->getSyncScopeID();
-  if (auto *AI = dyn_cast<StoreInst>(I))
-    return AI->getSyncScopeID();
-  if (auto *AI = dyn_cast<FenceInst>(I))
-    return AI->getSyncScopeID();
-  if (auto *AI = dyn_cast<AtomicCmpXchgInst>(I))
-    return AI->getSyncScopeID();
-  if (auto *AI = dyn_cast<AtomicRMWInst>(I))
-    return AI->getSyncScopeID();
-  llvm_unreachable("unhandled atomic operation");
-}
-
-/// A helper function that sets an atomic operation's sync scope.
-inline void setAtomicSyncScopeID(Instruction *I, SyncScope::ID SSID) {
-  assert(I->isAtomic());
-  if (auto *AI = dyn_cast<LoadInst>(I))
-    AI->setSyncScopeID(SSID);
-  else if (auto *AI = dyn_cast<StoreInst>(I))
-    AI->setSyncScopeID(SSID);
-  else if (auto *AI = dyn_cast<FenceInst>(I))
-    AI->setSyncScopeID(SSID);
-  else if (auto *AI = dyn_cast<AtomicCmpXchgInst>(I))
-    AI->setSyncScopeID(SSID);
-  else if (auto *AI = dyn_cast<AtomicRMWInst>(I))
-    AI->setSyncScopeID(SSID);
-  else
-    llvm_unreachable("unhandled atomic operation");
 }
 
 //===----------------------------------------------------------------------===//

@@ -192,11 +192,6 @@ std::string Intrinsic::getName(ID Id, ArrayRef<Type *> OverloadTys, Module *M,
   return getIntrinsicNameImpl(Id, OverloadTys, M, FT, true);
 }
 
-std::string Intrinsic::getNameNoUnnamedTypes(ID Id,
-                                             ArrayRef<Type *> OverloadTys) {
-  return getIntrinsicNameImpl(Id, OverloadTys, nullptr, nullptr, false);
-}
-
 /// IIT_Info - These are enumerators that describe the entries returned by the
 /// getIntrinsicInfoTableEntries function.
 ///

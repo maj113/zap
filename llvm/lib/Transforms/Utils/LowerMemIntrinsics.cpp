@@ -1667,36 +1667,3 @@ void llvm::expandMemSetPatternAsLoop(MemSetPatternInst *MemSet,
                                      const TargetTransformInfo &TTI) {
   expandMemSetPatternAsLoop(MemSet, &TTI);
 }
-
-void llvm::expandAtomicMemCpyAsLoop(AnyMemCpyInst *AtomicMemcpy,
-                                    const TargetTransformInfo &TTI,
-                                    ScalarEvolution *SE) {
-  assert(AtomicMemcpy->isAtomic());
-  if (ConstantInt *CI = dyn_cast<ConstantInt>(AtomicMemcpy->getLength())) {
-    createMemCpyLoopKnownSize(
-        /*InsertBefore=*/AtomicMemcpy,
-        /*SrcAddr=*/AtomicMemcpy->getRawSource(),
-        /*DstAddr=*/AtomicMemcpy->getRawDest(),
-        /*CopyLen=*/CI,
-        /*SrcAlign=*/AtomicMemcpy->getSourceAlign().valueOrOne(),
-        /*DstAlign=*/AtomicMemcpy->getDestAlign().valueOrOne(),
-        /*SrcIsVolatile=*/AtomicMemcpy->isVolatile(),
-        /*DstIsVolatile=*/AtomicMemcpy->isVolatile(),
-        /*CanOverlap=*/false, // SrcAddr & DstAddr may not overlap by spec.
-        /*TTI=*/TTI,
-        /*AtomicElementSize=*/AtomicMemcpy->getElementSizeInBytes());
-  } else {
-    createMemCpyLoopUnknownSize(
-        /*InsertBefore=*/AtomicMemcpy,
-        /*SrcAddr=*/AtomicMemcpy->getRawSource(),
-        /*DstAddr=*/AtomicMemcpy->getRawDest(),
-        /*CopyLen=*/AtomicMemcpy->getLength(),
-        /*SrcAlign=*/AtomicMemcpy->getSourceAlign().valueOrOne(),
-        /*DstAlign=*/AtomicMemcpy->getDestAlign().valueOrOne(),
-        /*SrcIsVolatile=*/AtomicMemcpy->isVolatile(),
-        /*DstIsVolatile=*/AtomicMemcpy->isVolatile(),
-        /*CanOverlap=*/false, // SrcAddr & DstAddr may not overlap by spec.
-        /*TargetTransformInfo=*/TTI,
-        /*AtomicElementSize=*/AtomicMemcpy->getElementSizeInBytes());
-  }
-}

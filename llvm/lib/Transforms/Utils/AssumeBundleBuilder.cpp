@@ -257,14 +257,6 @@ struct AssumeBuilderState {
 
 } // namespace
 
-AssumeInst *llvm::buildAssumeFromInst(Instruction *I) {
-  if (!EnableKnowledgeRetention)
-    return nullptr;
-  AssumeBuilderState Builder(I->getModule());
-  Builder.addInstruction(I);
-  return Builder.build();
-}
-
 bool llvm::salvageKnowledge(Instruction *I, AssumptionCache *AC,
                             DominatorTree *DT) {
   if (!EnableKnowledgeRetention || I->isTerminator())

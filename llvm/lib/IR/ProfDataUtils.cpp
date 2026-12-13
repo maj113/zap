@@ -300,13 +300,6 @@ bool llvm::isExplicitlyUnknownProfileMetadata(const MDNode &MD) {
   return MD.getOperand(0).equalsStr(MDProfLabels::UnknownBranchWeightsMarker);
 }
 
-bool llvm::hasExplicitlyUnknownBranchWeights(const Instruction &I) {
-  auto *MD = I.getMetadata(LLVMContext::MD_prof);
-  if (!MD)
-    return false;
-  return isExplicitlyUnknownProfileMetadata(*MD);
-}
-
 void llvm::setBranchWeights(Instruction &I, ArrayRef<uint32_t> Weights,
                             bool IsExpected, bool ElideAllZero) {
   if (ElideAllZero && llvm::all_of(Weights, equal_to(0))) {

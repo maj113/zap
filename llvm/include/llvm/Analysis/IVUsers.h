@@ -159,8 +159,6 @@ public:
 
 };
 
-LLVM_ABI Pass *createIVUsersPass();
-
 class LLVM_ABI IVUsersWrapperPass : public LoopPass {
   std::unique_ptr<IVUsers> IU;
 

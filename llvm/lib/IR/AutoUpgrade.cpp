@@ -5015,25 +5015,6 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
   CI->eraseFromParent();
 }
 
-void llvm::UpgradeCallsToIntrinsic(Function *F) {
-  assert(F && "Illegal attempt to upgrade a non-existent intrinsic.");
-
-  // Check if this function should be upgraded and get the replacement function
-  // if there is one.
-  Function *NewFn;
-  if (UpgradeIntrinsicFunction(F, NewFn)) {
-    // Replace all users of the old function with the new function or new
-    // instructions. This is not a range loop because the call is deleted.
-    for (User *U : make_early_inc_range(F->users()))
-      if (CallBase *CB = dyn_cast<CallBase>(U))
-        UpgradeIntrinsicCall(CB, NewFn);
-
-    // Remove old function, no longer used, from the module.
-    if (F != NewFn)
-      F->eraseFromParent();
-  }
-}
-
 MDNode *llvm::UpgradeTBAANode(MDNode &MD) {
   const unsigned NumOperands = MD.getNumOperands();
   if (NumOperands == 0)
@@ -5620,35 +5601,6 @@ bool llvm::UpgradeCFIFunctionsMetadata(Module &M) {
   }
 
   return Changed;
-}
-
-void llvm::UpgradeSectionAttributes(Module &M) {
-  auto TrimSpaces = [](StringRef Section) -> std::string {
-    SmallVector<StringRef, 5> Components;
-    Section.split(Components, ',');
-
-    SmallString<32> Buffer;
-    raw_svector_ostream OS(Buffer);
-
-    for (auto Component : Components)
-      OS << ',' << Component.trim();
-
-    return std::string(OS.str().substr(1));
-  };
-
-  for (auto &GV : M.globals()) {
-    if (!GV.hasSection())
-      continue;
-
-    StringRef Section = GV.getSection();
-
-    if (!Section.starts_with("__DATA, __objc_catlist"))
-      continue;
-
-    // __DATA, __objc_catlist, regular, no_dead_strip
-    // __DATA,__objc_catlist,regular,no_dead_strip
-    GV.setSection(TrimSpaces(Section));
-  }
 }
 
 namespace {

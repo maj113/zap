@@ -691,8 +691,6 @@ public:
   MDString *getRawSource() const { return Source; }
 
   LLVM_ABI static StringRef getChecksumKindAsString(ChecksumKind CSKind);
-  LLVM_ABI static std::optional<ChecksumKind>
-  getChecksumKind(StringRef CSKindStr);
 
   static bool classof(const Metadata *MD) {
     return MD->getMetadataID() == DIFileKind;
@@ -1097,8 +1095,6 @@ public:
     LastFixedPointKind = FixedPointRational,
   };
 
-  LLVM_ABI static std::optional<FixedPointKind>
-  getFixedPointKind(StringRef Str);
   LLVM_ABI static const char *fixedPointKindString(FixedPointKind);
 
   DEFINE_MDNODE_GET(DIFixedPointType,
@@ -1820,27 +1816,6 @@ public:
        BitStride))
 
   TempDICompositeType clone() const { return cloneImpl(); }
-
-  /// Get a DICompositeType with the given ODR identifier.
-  ///
-  /// If \a LLVMContext::isODRUniquingDebugTypes(), gets the mapped
-  /// DICompositeType for the given ODR \c Identifier.  If none exists, creates
-  /// a new node.
-  ///
-  /// Else, returns \c nullptr.
-  LLVM_ABI static DICompositeType *
-  getODRType(LLVMContext &Context, MDString &Identifier, unsigned Tag,
-             MDString *Name, Metadata *File, unsigned Line, Metadata *Scope,
-             Metadata *BaseType, Metadata *SizeInBits, uint32_t AlignInBits,
-             Metadata *OffsetInBits, Metadata *Specification,
-             uint32_t NumExtraInhabitants, DIFlags Flags, Metadata *Elements,
-             unsigned RuntimeLang, std::optional<uint32_t> EnumKind,
-             Metadata *VTableHolder, Metadata *TemplateParams,
-             Metadata *Discriminator, Metadata *DataLocation,
-             Metadata *Associated, Metadata *Allocated, Metadata *Rank,
-             Metadata *Annotations, Metadata *BitStride);
-  LLVM_ABI static DICompositeType *getODRTypeIfExists(LLVMContext &Context,
-                                                      MDString &Identifier);
 
   /// Build a DICompositeType with the given ODR identifier.
   ///
@@ -4050,14 +4025,6 @@ public:
   /// Returns true iff this DIExpression contains at least one instance of
   /// `DW_OP_LLVM_arg, n` for all n in [0, N).
   LLVM_ABI bool hasAllLocationOps(unsigned N) const;
-
-  /// Checks if the expression ends with <DWARF Address Space> DW_OP_swap
-  /// DW_OP_xderef[_size], where the address space is pushed by DW_OP_constu or
-  /// DW_OP_lit<n>, and extracts the <DWARF Address Space>. Returns the
-  /// expression with that sequence removed (nullptr if nothing remains), or
-  /// \p Expr unchanged if the sequence is not present.
-  LLVM_ABI static const DIExpression *
-  extractAddressClass(const DIExpression *Expr, unsigned &AddrClass);
 
   /// Used for DIExpression::prepend.
   enum PrependOps : uint8_t {

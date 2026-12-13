@@ -450,17 +450,6 @@ RuntimeLibcallsInfo::getDefaultFunctionTy(
                              RetAttrs, ArgAttrs)};
 }
 
-Type *
-RuntimeLibcallsInfo::getVariableType(LLVMContext &Ctx, const Triple &TT,
-                                     const DataLayout &DL,
-                                     RTLIB::LibcallImpl LibcallImpl) const {
-  const FuncArgTypeID *ProtoTypes =
-      &SignatureTable[SignatureOffset[LibcallImpl]];
-  if (ProtoTypes[0] != Variable && ProtoTypes[0] != ThreadLocalVariable)
-    return nullptr;
-  return convertToIRType(ProtoTypes[1], Ctx, TT, DL, LongDoubleFmt);
-}
-
 std::pair<FunctionType *, AttributeList>
 RuntimeLibcallsInfo::getFunctionTy(LLVMContext &Ctx, const Triple &TT,
                                    const DataLayout &DL,

@@ -276,11 +276,6 @@ LLVM_ABI GlobalVariable *createPGOFuncNameVar(Module &M,
 /// Return the initializer in string of the PGO name var \c NameVar.
 LLVM_ABI StringRef getPGOFuncNameVarInitializer(GlobalVariable *NameVar);
 
-/// Given a PGO function name, remove the filename prefix and return
-/// the original (static) function name.
-LLVM_ABI StringRef getFuncNameWithoutPrefix(StringRef PGOFuncName,
-                                            StringRef FileName = "<unknown>");
-
 /// Given a vector of strings (names of global objects like functions or,
 /// virtual tables) \c NameStrs, the method generates a combined string \c
 /// Result that is ready to be serialized.  The \c Result string is comprised of
@@ -423,13 +418,6 @@ struct TemporalProfTraceTy {
                       uint64_t Weight = 1)
       : FunctionNameRefs(Trace), Weight(Weight) {}
 
-  /// Use a set of temporal profile traces to create a list of balanced
-  /// partitioning function nodes used by BalancedPartitioning to generate a
-  /// function order that reduces page faults during startup
-  LLVM_ABI static void
-  createBPFunctionNodes(ArrayRef<TemporalProfTraceTy> Traces,
-                        std::vector<BPFunctionNode> &Nodes,
-                        bool RemoveOutlierUNs = true);
 };
 
 inline std::error_code make_error_code(instrprof_error E) {
@@ -727,8 +715,6 @@ public:
   /// Return the name section data.
   inline StringRef getNameData() const { return Data; }
 
-  /// Dump the symbols in this table.
-  LLVM_ABI void dumpNames(raw_ostream &OS) const;
 };
 
 Error InstrProfSymtab::create(StringRef D, uint64_t BaseAddr) {

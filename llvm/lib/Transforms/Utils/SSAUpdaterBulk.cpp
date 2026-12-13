@@ -296,13 +296,3 @@ static void deduplicatePass(ArrayRef<PHINode *> Worklist) {
     EliminateNewDuplicatePHINodes(BB, FirstExistingPN);
   }
 }
-
-void SSAUpdaterBulk::RewriteAndOptimizeAllUses(DominatorTree &DT) {
-  SmallVector<PHINode *, 4> PHIs;
-  RewriteAllUses(&DT, &PHIs);
-  if (PHIs.empty())
-    return;
-
-  simplifyPass(PHIs, PHIs.front()->getParent()->getDataLayout());
-  deduplicatePass(PHIs);
-}

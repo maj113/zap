@@ -161,8 +161,6 @@ public:
     return DL.getTypeAllocSize(ElemTy);
   }
 
-  StructType *getStructType() const { return cast<StructType *>(CurTy); }
-
   StructType *getStructTypeOrNull() const {
     return dyn_cast_if_present<StructType *>(CurTy);
   }

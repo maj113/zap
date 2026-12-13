@@ -33,27 +33,6 @@ class Comdat;
 class CallBase;
 class Module;
 
-/// Check if module has flag attached, if not add the flag.
-LLVM_ABI bool checkIfAlreadyInstrumented(Module &M, StringRef Flag);
-
-/// Instrumentation passes often insert conditional checks into entry blocks.
-/// Call this function before splitting the entry block to move instructions
-/// that must remain in the entry block up before the split point. Static
-/// allocas and llvm.localescape calls, for example, must remain in the entry
-/// block.
-LLVM_ABI BasicBlock::iterator PrepareToSplitEntryBlock(BasicBlock &BB,
-                                                       BasicBlock::iterator IP);
-
-// Create a constant for Str so that we can pass it to the run-time lib.
-LLVM_ABI GlobalVariable *createPrivateGlobalForString(Module &M, StringRef Str,
-                                                      bool AllowMerging,
-                                                      Twine NamePrefix = "");
-
-// Returns F.getComdat() if it exists.
-// Otherwise creates a new comdat, sets F's comdat, and returns it.
-// Returns nullptr on failure.
-LLVM_ABI Comdat *getOrCreateFunctionComdat(Function &F, Triple &T);
-
 // Place global in a large section for x86-64 ELF binaries to mitigate
 // relocation overflow pressure. This can be be used for metadata globals that
 // aren't directly accessed by code, which has no performance impact.

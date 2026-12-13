@@ -81,9 +81,6 @@ public:
   /// Returns information on the memory marked dead_on_return for the argument.
   LLVM_ABI DeadOnReturnInfo getDeadOnReturnInfo() const;
 
-  /// Return true if this argument has the byref attribute.
-  LLVM_ABI bool hasByRefAttr() const;
-
   /// Return true if this argument has the swiftself attribute.
   LLVM_ABI bool hasSwiftSelfAttr() const;
 
@@ -142,9 +139,6 @@ public:
 
   /// Return true if this argument has the inreg attribute.
   LLVM_ABI bool hasInRegAttr() const;
-
-  /// Return true if this argument has the returned attribute.
-  LLVM_ABI bool hasReturnedAttr() const;
 
   /// Return true if this argument has the readonly or readnone attribute.
   LLVM_ABI bool onlyReadsMemory() const;

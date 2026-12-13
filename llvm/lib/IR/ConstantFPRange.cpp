@@ -23,14 +23,6 @@ void ConstantFPRange::makeEmpty() {
   MayBeSNaN = false;
 }
 
-void ConstantFPRange::makeFull() {
-  auto &Sem = Lower.getSemantics();
-  Lower = APFloat::getInf(Sem, /*Negative=*/true);
-  Upper = APFloat::getInf(Sem, /*Negative=*/false);
-  MayBeQNaN = true;
-  MayBeSNaN = true;
-}
-
 bool ConstantFPRange::isNaNOnly() const {
   return Lower.isPosInfinity() && Upper.isNegInfinity();
 }
@@ -88,12 +80,6 @@ ConstantFPRange::ConstantFPRange(APFloat LowerVal, APFloat UpperVal,
   assert(&Lower.getSemantics() == &Upper.getSemantics() &&
          "Should only use the same semantics");
   assert(!isNonCanonicalEmptySet(Lower, Upper) && "Non-canonical form");
-}
-
-ConstantFPRange ConstantFPRange::getFinite(const fltSemantics &Sem) {
-  return ConstantFPRange(APFloat::getLargest(Sem, /*Negative=*/true),
-                         APFloat::getLargest(Sem, /*Negative=*/false),
-                         /*MayBeQNaN=*/false, /*MayBeSNaN=*/false);
 }
 
 ConstantFPRange ConstantFPRange::getNaNOnly(const fltSemantics &Sem,
@@ -159,64 +145,6 @@ static ConstantFPRange setNaNField(const ConstantFPRange &CR,
   bool ContainsNaN = FCmpInst::isUnordered(Pred);
   return ConstantFPRange(CR.getLower(), CR.getUpper(),
                          /*MayBeQNaN=*/ContainsNaN, /*MayBeSNaN=*/ContainsNaN);
-}
-
-ConstantFPRange
-ConstantFPRange::makeAllowedFCmpRegion(FCmpInst::Predicate Pred,
-                                       const ConstantFPRange &Other) {
-  if (Other.isEmptySet())
-    return Other;
-  if (Other.containsNaN() && FCmpInst::isUnordered(Pred))
-    return getFull(Other.getSemantics());
-  if (Other.isNaNOnly() && FCmpInst::isOrdered(Pred))
-    return getEmpty(Other.getSemantics());
-
-  switch (Pred) {
-  case FCmpInst::FCMP_TRUE:
-    return getFull(Other.getSemantics());
-  case FCmpInst::FCMP_FALSE:
-    return getEmpty(Other.getSemantics());
-  case FCmpInst::FCMP_ORD:
-    return getNonNaN(Other.getSemantics());
-  case FCmpInst::FCMP_UNO:
-    return getNaNOnly(Other.getSemantics(), /*MayBeQNaN=*/true,
-                      /*MayBeSNaN=*/true);
-  case FCmpInst::FCMP_OEQ:
-  case FCmpInst::FCMP_UEQ:
-    return setNaNField(extendZeroIfEqual(Other, Pred), Pred);
-  case FCmpInst::FCMP_ONE:
-  case FCmpInst::FCMP_UNE:
-    if (const APFloat *SingleElement =
-            Other.getSingleElement(/*ExcludesNaN=*/true)) {
-      const fltSemantics &Sem = SingleElement->getSemantics();
-      if (SingleElement->isPosInfinity())
-        return setNaNField(
-            getNonNaN(APFloat::getInf(Sem, /*Negative=*/true),
-                      APFloat::getLargest(Sem, /*Negative=*/false)),
-            Pred);
-      if (SingleElement->isNegInfinity())
-        return setNaNField(
-            getNonNaN(APFloat::getLargest(Sem, /*Negative=*/true),
-                      APFloat::getInf(Sem, /*Negative=*/false)),
-            Pred);
-    }
-    return Pred == FCmpInst::FCMP_ONE ? getNonNaN(Other.getSemantics())
-                                      : getFull(Other.getSemantics());
-  case FCmpInst::FCMP_OLT:
-  case FCmpInst::FCMP_OLE:
-  case FCmpInst::FCMP_ULT:
-  case FCmpInst::FCMP_ULE:
-    return setNaNField(
-        extendZeroIfEqual(makeLessThan(Other.getUpper(), Pred), Pred), Pred);
-  case FCmpInst::FCMP_OGT:
-  case FCmpInst::FCMP_OGE:
-  case FCmpInst::FCMP_UGT:
-  case FCmpInst::FCMP_UGE:
-    return setNaNField(
-        extendZeroIfEqual(makeGreaterThan(Other.getLower(), Pred), Pred), Pred);
-  default:
-    llvm_unreachable("Unexpected predicate");
-  }
 }
 
 ConstantFPRange
@@ -428,19 +356,6 @@ static bool removeInf(APFloat &Lower, APFloat &Upper, bool &HasPosInf,
   return strictCompare(Lower, Upper) != APFloat::cmpGreaterThan;
 }
 
-ConstantFPRange ConstantFPRange::getWithoutInf() const {
-  if (isNaNOnly())
-    return *this;
-  APFloat NewLower = Lower;
-  APFloat NewUpper = Upper;
-  bool UnusedFlag;
-  removeInf(NewLower, NewUpper, /*HasPosInf=*/UnusedFlag,
-            /*HasNegInf=*/UnusedFlag);
-  canonicalizeRange(NewLower, NewUpper);
-  return ConstantFPRange(std::move(NewLower), std::move(NewUpper), MayBeQNaN,
-                         MayBeSNaN);
-}
-
 ConstantFPRange ConstantFPRange::cast(const fltSemantics &DstSem,
                                       APFloat::roundingMode RM) const {
   bool LosesInfo;
@@ -502,27 +417,6 @@ ConstantFPRange ConstantFPRange::add(const ConstantFPRange &Other) const {
 ConstantFPRange ConstantFPRange::sub(const ConstantFPRange &Other) const {
   // fsub X, Y = fadd X, (fneg Y)
   return add(Other.negate());
-}
-
-void ConstantFPRange::flushDenormals(DenormalMode::DenormalModeKind Mode) {
-  if (Mode == DenormalMode::IEEE)
-    return;
-  FPClassTest Class = classify();
-  if (!(Class & fcSubnormal))
-    return;
-
-  auto &Sem = getSemantics();
-  // PreserveSign: PosSubnormal -> PosZero, NegSubnormal -> NegZero
-  // PositiveZero: PosSubnormal -> PosZero, NegSubnormal -> PosZero
-  // Dynamic:      PosSubnormal -> PosZero, NegSubnormal -> NegZero/PosZero
-  bool ZeroLowerNegative =
-      Mode != DenormalMode::PositiveZero && (Class & fcNegSubnormal);
-  bool ZeroUpperNegative =
-      Mode == DenormalMode::PreserveSign && !(Class & fcPosSubnormal);
-  assert((ZeroLowerNegative || !ZeroUpperNegative) &&
-         "ZeroLower is greater than ZeroUpper.");
-  Lower = minnum(Lower, APFloat::getZero(Sem, ZeroLowerNegative));
-  Upper = maxnum(Upper, APFloat::getZero(Sem, ZeroUpperNegative));
 }
 
 /// Represent a contiguous range of values sharing the same sign.

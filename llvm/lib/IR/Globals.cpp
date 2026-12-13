@@ -93,13 +93,6 @@ void GlobalValue::assignGUID() {
                                     Type::getInt64Ty(getContext()), G))}));
 }
 
-void GlobalValue::reassignGUID() {
-  if (!getGUIDMetadata())
-    return;
-  eraseMetadata(LLVMContext::MD_guid);
-  assignGUID();
-}
-
 GlobalValue::GUID GlobalValue::getGUID() const {
   auto MaybeGUID = getGUIDIfAssigned();
   assert(MaybeGUID.has_value() &&
@@ -655,15 +648,6 @@ void GlobalVariable::setCodeModel(CodeModel::Model CM) {
                      (CodeModelData << CodeModelShift);
   setGlobalValueSubClassData(NewData);
   assert(getCodeModel() == CM && "Code model representation error!");
-}
-
-void GlobalVariable::clearCodeModel() {
-  unsigned CodeModelData = 0;
-  unsigned OldData = getGlobalValueSubClassData();
-  unsigned NewData = (OldData & ~(CodeModelMask << CodeModelShift)) |
-                     (CodeModelData << CodeModelShift);
-  setGlobalValueSubClassData(NewData);
-  assert(getCodeModel() == std::nullopt && "Code model representation error!");
 }
 
 //===----------------------------------------------------------------------===//

@@ -1124,8 +1124,6 @@ class MDNode : public Metadata {
              sizeof(LargeStorageVector);
     }
 
-    LLVM_ABI void *getSmallPtr();
-
     LargeStorageVector &getLarge() {
       assert(IsLarge);
       return *reinterpret_cast<LargeStorageVector *>(getLargePtr());
@@ -1434,9 +1432,6 @@ public:
 #include "llvm/IR/Metadata.def"
     }
   }
-
-  /// Check whether MDNode is a vtable access.
-  LLVM_ABI bool isTBAAVtableAccess() const;
 
   /// Methods for metadata merging.
   LLVM_ABI static MDNode *concatenate(MDNode *A, MDNode *B);

@@ -586,12 +586,6 @@ void Loop::setLoopAlreadyUnrolled() {
   addStringLoopAttribute("llvm.loop.unroll.disable", {"llvm.loop.unroll."});
 }
 
-void Loop::setLoopMustProgress() {
-  if (findOptionMDForLoop(this, "llvm.loop.mustprogress"))
-    return;
-  addStringLoopAttribute("llvm.loop.mustprogress");
-}
-
 void Loop::addStringLoopAttribute(StringRef Name,
                                   ArrayRef<StringRef> RemovePrefixes) const {
   LLVMContext &Context = getHeader()->getContext();
@@ -1139,11 +1133,6 @@ std::optional<int> llvm::getOptionalIntLoopAttribute(const Loop *TheLoop,
     return std::nullopt;
 
   return IntMD->getSExtValue();
-}
-
-int llvm::getIntLoopAttribute(const Loop *TheLoop, StringRef Name,
-                              int Default) {
-  return getOptionalIntLoopAttribute(TheLoop, Name).value_or(Default);
 }
 
 CallBase *llvm::getLoopConvergenceHeart(const Loop *TheLoop) {

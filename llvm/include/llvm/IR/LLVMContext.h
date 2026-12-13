@@ -164,7 +164,6 @@ public:
   /// identifiers across the context.  Off by default.
   LLVM_ABI bool isODRUniquingDebugTypes() const;
   LLVM_ABI void enableDebugTypeODRUniquing();
-  LLVM_ABI void disableDebugTypeODRUniquing();
 
   /// generateMachineFunctionNum - Get a unique number for MachineFunction
   /// that associated with the given Function.

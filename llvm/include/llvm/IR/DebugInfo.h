@@ -68,18 +68,6 @@ LLVM_ABI DebugLoc getDebugValueLoc(DbgVariableRecord *DVR);
 LLVM_ABI bool StripDebugInfo(Module &M);
 LLVM_ABI bool stripDebugInfo(Function &F);
 
-/// Downgrade the debug info in a module to contain only line table information.
-///
-/// In order to convert debug info to what -gline-tables-only would have
-/// created, this does the following:
-///   1) Delete all debug intrinsics.
-///   2) Delete all non-CU named metadata debug info nodes.
-///   3) Create new DebugLocs for each instruction.
-///   4) Create a new CU debug info, and similarly for every metadata node
-///      that's reachable from the CU debug info.
-///   All debug type metadata nodes are unreachable and garbage collected.
-LLVM_ABI bool stripNonLineTableDebugInfo(Module &M);
-
 /// Update the debug locations contained within the MD_loop metadata attached
 /// to the instruction \p I, if one exists. \p Updater is applied to Metadata
 /// operand in the MD_loop metadata: the returned value is included in the
@@ -87,9 +75,6 @@ LLVM_ABI bool stripNonLineTableDebugInfo(Module &M);
 LLVM_ABI void
 updateLoopMetadataDebugLocations(Instruction &I,
                                  function_ref<Metadata *(Metadata *)> Updater);
-
-/// Return Debug Info Metadata Version by checking module flags.
-LLVM_ABI unsigned getDebugMetadataVersionFromModule(const Module &M);
 
 /// Utility to find all debug info in a module.
 ///

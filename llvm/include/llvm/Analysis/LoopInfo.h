@@ -373,9 +373,6 @@ public:
   /// unrolling pass is run more than once (which it generally is).
   void setLoopAlreadyUnrolled();
 
-  /// Add llvm.loop.mustprogress to this loop's loop id metadata.
-  void setLoopMustProgress();
-
   /// Add a string-only metadata attribute to this loop's loop-ID node.
   ///
   /// Creates an MDNode containing just \p Name (no value operand) and appends
@@ -647,11 +644,6 @@ LLVM_ABI bool getBooleanLoopAttribute(const Loop *TheLoop, StringRef Name);
 /// Find named metadata for a loop with an integer value.
 LLVM_ABI std::optional<int> getOptionalIntLoopAttribute(const Loop *TheLoop,
                                                         StringRef Name);
-
-/// Find named metadata for a loop with an integer value. Return \p Default if
-/// not set.
-LLVM_ABI int getIntLoopAttribute(const Loop *TheLoop, StringRef Name,
-                                 int Default = 0);
 
 /// Find string metadata for loop
 ///

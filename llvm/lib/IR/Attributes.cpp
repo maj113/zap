@@ -228,11 +228,6 @@ Attribute Attribute::getWithAlignment(LLVMContext &Context, Align A) {
   return get(Context, Alignment, A.value());
 }
 
-Attribute Attribute::getWithStackAlignment(LLVMContext &Context, Align A) {
-  assert(A <= 0x100 && "Alignment too large.");
-  return get(Context, StackAlignment, A.value());
-}
-
 Attribute Attribute::getWithDereferenceableBytes(LLVMContext &Context,
                                                 uint64_t Bytes) {
   assert(Bytes && "Bytes must be non-zero.");
@@ -253,14 +248,6 @@ Attribute Attribute::getWithStructRetType(LLVMContext &Context, Type *Ty) {
   return get(Context, StructRet, Ty);
 }
 
-Attribute Attribute::getWithByRefType(LLVMContext &Context, Type *Ty) {
-  return get(Context, ByRef, Ty);
-}
-
-Attribute Attribute::getWithPreallocatedType(LLVMContext &Context, Type *Ty) {
-  return get(Context, Preallocated, Ty);
-}
-
 Attribute Attribute::getWithInAllocaType(LLVMContext &Context, Type *Ty) {
   return get(Context, InAlloca, Ty);
 }
@@ -278,11 +265,6 @@ Attribute Attribute::getWithMemoryEffects(LLVMContext &Context,
 Attribute Attribute::getWithNoFPClass(LLVMContext &Context,
                                       FPClassTest ClassMask) {
   return get(Context, NoFPClass, ClassMask);
-}
-
-Attribute Attribute::getWithDeadOnReturnInfo(LLVMContext &Context,
-                                             DeadOnReturnInfo DI) {
-  return get(Context, DeadOnReturn, DI.toIntValue());
 }
 
 Attribute Attribute::getWithCaptureInfo(LLVMContext &Context, CaptureInfo CI) {
@@ -835,10 +817,6 @@ bool Attribute::canUseAsParamAttr(AttrKind Kind) {
 
 bool Attribute::canUseAsRetAttr(AttrKind Kind) {
   return hasAttributeProperty(Kind, AttributeProperty::RetAttr);
-}
-
-bool Attribute::isABIAttr(AttrKind Kind) {
-  return hasAttributeProperty(Kind, AttributeProperty::ABIAttr);
 }
 
 static bool hasIntersectProperty(Attribute::AttrKind Kind,
@@ -1808,15 +1786,6 @@ AttributeList AttributeList::addAttributesAtIndex(LLVMContext &C,
   return setAttributesAtIndex(C, Index, AttributeSet::get(C, Merged));
 }
 
-AttributeList
-AttributeList::addSortedAttributesAtIndex(LLVMContext &C, unsigned Index,
-                                          ArrayRef<Attribute> Attrs) const {
-  if (Attrs.empty())
-    return *this;
-  return setAttributesAtIndex(
-      C, Index, getAttributes(Index).addSortedAttributes(C, Attrs));
-}
-
 AttributeList AttributeList::addParamAttribute(LLVMContext &C,
                                                ArrayRef<unsigned> ArgNos,
                                                Attribute A) const {
@@ -1905,14 +1874,6 @@ AttributeList AttributeList::addRangeRetAttr(LLVMContext &C,
   AttrBuilder B(C);
   B.addRangeAttr(CR);
   return addRetAttributes(C, B);
-}
-
-AttributeList AttributeList::addAllocSizeParamAttr(
-    LLVMContext &C, unsigned Index, unsigned ElemSizeArg,
-    const std::optional<unsigned> &NumElemsArg) const {
-  AttrBuilder B(C);
-  B.addAllocSizeAttr(ElemSizeArg, NumElemsArg);
-  return addParamAttributes(C, Index, B);
 }
 
 std::optional<AttributeList>
@@ -2029,10 +1990,6 @@ Type *AttributeList::getParamElementType(unsigned Index) const {
 
 MaybeAlign AttributeList::getFnStackAlignment() const {
   return getFnAttrs().getStackAlignment();
-}
-
-MaybeAlign AttributeList::getRetStackAlignment() const {
-  return getRetAttrs().getStackAlignment();
 }
 
 uint64_t AttributeList::getRetDereferenceableBytes() const {
@@ -2266,11 +2223,6 @@ AttrBuilder &AttrBuilder::addAllocSizeAttrFromRawRepr(uint64_t RawArgs) {
   return addRawIntAttr(Attribute::AllocSize, RawArgs);
 }
 
-AttrBuilder &AttrBuilder::addVScaleRangeAttr(unsigned MinValue,
-                                             std::optional<unsigned> MaxValue) {
-  return addVScaleRangeAttrFromRawRepr(packVScaleRangeArgs(MinValue, MaxValue));
-}
-
 AttrBuilder &AttrBuilder::addVScaleRangeAttrFromRawRepr(uint64_t RawArgs) {
   // (0, 0) is not present hence ignore this case
   if (RawArgs == 0)
@@ -2330,10 +2282,6 @@ AttrBuilder &AttrBuilder::addByRefAttr(Type *Ty) {
   return addTypeAttr(Attribute::ByRef, Ty);
 }
 
-AttrBuilder &AttrBuilder::addPreallocatedAttr(Type *Ty) {
-  return addTypeAttr(Attribute::Preallocated, Ty);
-}
-
 AttrBuilder &AttrBuilder::addInAllocaAttr(Type *Ty) {
   return addTypeAttr(Attribute::InAlloca, Ty);
 }
@@ -2354,47 +2302,6 @@ AttrBuilder &
 AttrBuilder::addConstantRangeListAttr(Attribute::AttrKind Kind,
                                       ArrayRef<ConstantRange> Val) {
   return addAttribute(Attribute::get(Ctx, Kind, Val));
-}
-
-AttrBuilder &AttrBuilder::addInitializesAttr(const ConstantRangeList &CRL) {
-  return addConstantRangeListAttr(Attribute::Initializes, CRL.rangesRef());
-}
-
-AttrBuilder &AttrBuilder::addFromEquivalentMetadata(const Instruction &I) {
-  if (I.hasMetadata(LLVMContext::MD_nonnull))
-    addAttribute(Attribute::NonNull);
-
-  if (I.hasMetadata(LLVMContext::MD_noundef))
-    addAttribute(Attribute::NoUndef);
-
-  if (const MDNode *Align = I.getMetadata(LLVMContext::MD_align)) {
-    ConstantInt *CI = mdconst::extract<ConstantInt>(Align->getOperand(0));
-    addAlignmentAttr(CI->getZExtValue());
-  }
-
-  if (const MDNode *Dereferenceable =
-          I.getMetadata(LLVMContext::MD_dereferenceable)) {
-    ConstantInt *CI =
-        mdconst::extract<ConstantInt>(Dereferenceable->getOperand(0));
-    addDereferenceableAttr(CI->getZExtValue());
-  }
-
-  if (const MDNode *DereferenceableOrNull =
-          I.getMetadata(LLVMContext::MD_dereferenceable_or_null)) {
-    ConstantInt *CI =
-        mdconst::extract<ConstantInt>(DereferenceableOrNull->getOperand(0));
-    addDereferenceableAttr(CI->getZExtValue());
-  }
-
-  if (const MDNode *Range = I.getMetadata(LLVMContext::MD_range))
-    addRangeAttr(getConstantRangeFromMetadata(*Range));
-
-  if (const MDNode *NoFPClass = I.getMetadata(LLVMContext::MD_nofpclass)) {
-    ConstantInt *CI = mdconst::extract<ConstantInt>(NoFPClass->getOperand(0));
-    addNoFPClassAttr(static_cast<FPClassTest>(CI->getZExtValue()));
-  }
-
-  return *this;
 }
 
 /// Merge \p B into \p A, both sorted by kind, into \p Merged. An attribute
@@ -2823,27 +2730,9 @@ bool AttributeFuncs::isStrictFPInlineCompatible(const Function &Caller,
   return checkStrictFP(Caller, Callee);
 }
 
-bool AttributeFuncs::areOutlineCompatible(const Function &A,
-                                          const Function &B) {
-  return hasCompatibleFnAttrs(A, B);
-}
-
 void AttributeFuncs::mergeAttributesForInlining(Function &Caller,
                                                 const Function &Callee) {
   mergeFnAttrs(Caller, Callee);
-}
-
-void AttributeFuncs::mergeAttributesForOutlining(Function &Base,
-                                                const Function &ToMerge) {
-
-  // We merge functions so that they meet the most general case.
-  // For example, if the NoNansFPMathAttr is set in one function, but not in
-  // the other, in the merged function we can say that the NoNansFPMathAttr
-  // is not set.
-  // However if we have the SpeculativeLoadHardeningAttr set true in one
-  // function, but not the other, we make sure that the function retains
-  // that aspect in the merged function.
-  mergeFnAttrs(Base, ToMerge);
 }
 
 void AttributeFuncs::updateMinLegalVectorWidthAttr(Function &Fn,

@@ -795,14 +795,6 @@ public:
   /// specified element as an APFloat.
   LLVM_ABI APFloat getElementAsAPFloat(uint64_t i) const;
 
-  /// If this is an sequential container of floats, return the specified element
-  /// as a float.
-  LLVM_ABI float getElementAsFloat(uint64_t i) const;
-
-  /// If this is an sequential container of doubles, return the specified
-  /// element as a double.
-  LLVM_ABI double getElementAsDouble(uint64_t i) const;
-
   /// Return a Constant for a specified index's element.
   /// Note that this has to compute a new constant to return, so it isn't as
   /// efficient as getElementAsInteger/Float/Double.
@@ -1240,10 +1232,6 @@ public:
                                        ConstantInt *Disc, Constant *AddrDisc,
                                        Constant *DeactivationSymbol);
 
-  /// Produce a new ptrauth expression signing the given value using
-  /// the same schema as is stored in one.
-  LLVM_ABI ConstantPtrAuth *getWithSameSchema(Constant *Pointer) const;
-
   /// Transparently provide more efficient getOperand methods.
   DECLARE_TRANSPARENT_OPERAND_ACCESSORS(Constant);
 
@@ -1369,22 +1357,12 @@ public:
   LLVM_ABI static Constant *getAddrSpaceCast(Constant *C, Type *Ty,
                                              bool OnlyIfReduced = false);
 
-  static Constant *getNSWNeg(Constant *C) { return getNeg(C, /*HasNSW=*/true); }
-
   static Constant *getNSWAdd(Constant *C1, Constant *C2) {
     return getAdd(C1, C2, false, true);
   }
 
-  static Constant *getNUWAdd(Constant *C1, Constant *C2) {
-    return getAdd(C1, C2, true, false);
-  }
-
   static Constant *getNSWSub(Constant *C1, Constant *C2) {
     return getSub(C1, C2, false, true);
-  }
-
-  static Constant *getNUWSub(Constant *C1, Constant *C2) {
-    return getSub(C1, C2, true, false);
   }
 
   /// If C is a scalar/fixed width vector of known powers of 2, then this

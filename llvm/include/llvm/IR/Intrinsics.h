@@ -76,11 +76,6 @@ LLVM_ABI StringRef getRequiredTargetFeatures(ID id);
 LLVM_ABI std::string getName(ID Id, ArrayRef<Type *> OverloadTys, Module *M,
                              FunctionType *FT = nullptr);
 
-/// Return the LLVM name for an intrinsic. This is a special version only to
-/// be used by LLVMIntrinsicCopyOverloadedName. It only supports overloads
-/// based on named types.
-LLVM_ABI std::string getNameNoUnnamedTypes(ID Id, ArrayRef<Type *> OverloadTys);
-
 /// Return the function type for an intrinsic.
 LLVM_ABI FunctionType *getType(LLVMContext &Context, ID id,
                                ArrayRef<Type *> OverloadTys = {});

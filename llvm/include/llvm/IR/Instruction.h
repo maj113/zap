@@ -323,9 +323,6 @@ public:
   /// the basic block that MovePos lives in, right after MovePos.
   LLVM_ABI void moveAfter(InstListType::iterator MovePos);
 
-  /// See \ref moveBeforePreserving .
-  LLVM_ABI void moveAfterPreserving(Instruction *MovePos);
-
   /// Given an instruction Other in the same basic block as this instruction,
   /// return true if this instruction comes before Other. In this worst case,
   /// this takes linear time in the number of instructions in the block. The
@@ -553,11 +550,6 @@ public:
 
   /// Return the debug location for this node as a DebugLoc.
   const DebugLoc &getDebugLoc() const { return DbgLoc; }
-
-  /// Fetch the debug location for this node, unless this is a debug intrinsic,
-  /// in which case fetch the debug location of the next non-debug node.
-  LLVM_DEPRECATED_WITH_FIXIT("Use getDebugLoc() instead", "getDebugLoc")
-  LLVM_ABI const DebugLoc &getStableDebugLoc() const;
 
   /// Set or clear the nuw flag on this instruction, which must be an operator
   /// which supports this flag. See LangRef.html for the meaning of this flag.
@@ -866,9 +858,6 @@ public:
   /// Return true if this instruction has an AtomicOrdering of unordered or
   /// higher.
   LLVM_ABI bool isAtomic() const LLVM_READONLY;
-
-  /// Return true if this atomic instruction loads from memory.
-  LLVM_ABI bool hasAtomicLoad() const LLVM_READONLY;
 
   /// Return true if this atomic instruction stores to memory.
   LLVM_ABI bool hasAtomicStore() const LLVM_READONLY;

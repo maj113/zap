@@ -233,52 +233,6 @@ namespace llvm {
                     uint32_t NumExtraInhabitants = 0,
                     uint32_t DataSizeInBits = 0);
 
-    /// Create debugging information entry for a binary fixed-point type.
-    /// \param Name        Type name.
-    /// \param File        File where this type is defined.
-    /// \param LineNo      Line number.
-    /// \param Context     The surrounding context for the typedef.
-    /// \param Encoding    DWARF encoding code, either
-    ///                    dwarf::DW_ATE_signed_fixed or DW_ATE_unsigned_fixed.
-    /// \param Flags       Optional DWARF attributes, e.g., DW_AT_endianity.
-    /// \param Factor      Binary scale factor.
-    LLVM_ABI DIFixedPointType *
-    createBinaryFixedPointType(StringRef Name, DIFile *File, unsigned LineNo,
-                               DIScope *Context, uint64_t SizeInBits,
-                               uint32_t AlignInBits, unsigned Encoding,
-                               DINode::DIFlags Flags, int Factor);
-
-    /// Create debugging information entry for a decimal fixed-point type.
-    /// \param Name        Type name.
-    /// \param File        File where this type is defined.
-    /// \param LineNo      Line number.
-    /// \param Context     The surrounding context for the typedef.
-    /// \param Encoding    DWARF encoding code, either
-    ///                    dwarf::DW_ATE_signed_fixed or DW_ATE_unsigned_fixed.
-    /// \param Flags       Optional DWARF attributes, e.g., DW_AT_endianity.
-    /// \param Factor      Decimal scale factor.
-    LLVM_ABI DIFixedPointType *
-    createDecimalFixedPointType(StringRef Name, DIFile *File, unsigned LineNo,
-                                DIScope *Context, uint64_t SizeInBits,
-                                uint32_t AlignInBits, unsigned Encoding,
-                                DINode::DIFlags Flags, int Factor);
-
-    /// Create debugging information entry for an arbitrary rational
-    /// fixed-point type.
-    /// \param Name        Type name.
-    /// \param File        File where this type is defined.
-    /// \param LineNo      Line number.
-    /// \param Context     The surrounding context for the typedef.
-    /// \param Encoding    DWARF encoding code, either
-    ///                    dwarf::DW_ATE_signed_fixed or DW_ATE_unsigned_fixed.
-    /// \param Flags       Optional DWARF attributes, e.g., DW_AT_endianity.
-    /// \param Numerator   Numerator of scale factor.
-    /// \param Denominator Denominator of scale factor.
-    LLVM_ABI DIFixedPointType *createRationalFixedPointType(
-        StringRef Name, DIFile *File, unsigned LineNo, DIScope *Context,
-        uint64_t SizeInBits, uint32_t AlignInBits, unsigned Encoding,
-        DINode::DIFlags Flags, APInt Numerator, APInt Denominator);
-
     /// Create debugging information entry for a string
     /// type.
     /// \param Name        Type name.
@@ -379,9 +333,6 @@ namespace llvm {
                         uint32_t AlignInBits = 0,
                         DINode::DIFlags Flags = DINode::FlagZero,
                         DINodeArray Annotations = nullptr);
-
-    /// Create debugging information entry for a 'friend'.
-    LLVM_ABI DIDerivedType *createFriend(DIType *Ty, DIType *FriendTy);
 
     /// Create debugging information entry to establish
     /// inheritance relationship between two types.
@@ -640,45 +591,6 @@ namespace llvm {
         DIType *Specification = nullptr, uint32_t NumExtraInhabitants = 0,
         DINodeArray Annotations = nullptr);
 
-    /// Create debugging information entry for an union.
-    /// \param Scope        Scope in which this union is defined.
-    /// \param Name         Union name.
-    /// \param File         File where this member is defined.
-    /// \param LineNumber   Line number.
-    /// \param SizeInBits   Member size.
-    /// \param AlignInBits  Member alignment.
-    /// \param Flags        Flags to encode member attribute, e.g. private
-    /// \param Elements     Union elements.
-    /// \param RunTimeLang  Optional parameter, Objective-C runtime version.
-    /// \param UniqueIdentifier A unique identifier for the union.
-    /// \param Annotations  Attribute annotations, emitted as
-    /// DW_TAG_LLVM_annotation entries.
-    LLVM_ABI DICompositeType *createUnionType(
-        DIScope *Scope, StringRef Name, DIFile *File, unsigned LineNumber,
-        uint64_t SizeInBits, uint32_t AlignInBits, DINode::DIFlags Flags,
-        DINodeArray Elements, unsigned RunTimeLang = 0,
-        StringRef UniqueIdentifier = "", DINodeArray Annotations = nullptr);
-
-    /// Create debugging information entry for a variant part.  A
-    /// variant part normally has a discriminator (though this is not
-    /// required) and a number of variant children.
-    /// \param Scope        Scope in which this union is defined.
-    /// \param Name         Union name.
-    /// \param File         File where this member is defined.
-    /// \param LineNumber   Line number.
-    /// \param SizeInBits   Member size.
-    /// \param AlignInBits  Member alignment.
-    /// \param Flags        Flags to encode member attribute, e.g. private
-    /// \param Discriminator Discriminant member
-    /// \param Elements     Variant elements.
-    /// \param UniqueIdentifier A unique identifier for the union.
-    LLVM_ABI DICompositeType *
-    createVariantPart(DIScope *Scope, StringRef Name, DIFile *File,
-                      unsigned LineNumber, uint64_t SizeInBits,
-                      uint32_t AlignInBits, DINode::DIFlags Flags,
-                      DIDerivedType *Discriminator, DINodeArray Elements,
-                      StringRef UniqueIdentifier = "");
-
     /// Create debugging information for template
     /// type parameter.
     /// \param Scope        Scope in which this type is defined.
@@ -804,18 +716,6 @@ namespace llvm {
         DIType *UnderlyingType, unsigned RunTimeLang = 0,
         StringRef UniqueIdentifier = "", bool IsScoped = false,
         std::optional<uint32_t> EnumKind = std::nullopt);
-    /// Create debugging information entry for a set.
-    /// \param Scope          Scope in which this set is defined.
-    /// \param Name           Set name.
-    /// \param File           File where this set is defined.
-    /// \param LineNo         Line number.
-    /// \param SizeInBits     Set size.
-    /// \param AlignInBits    Set alignment.
-    /// \param Ty             Base type of the set.
-    LLVM_ABI DIDerivedType *createSetType(DIScope *Scope, StringRef Name,
-                                          DIFile *File, unsigned LineNo,
-                                          uint64_t SizeInBits,
-                                          uint32_t AlignInBits, DIType *Ty);
 
     /// Create subroutine type.
     /// \param ParameterTypes  An array of subroutine parameter types. This
@@ -828,35 +728,12 @@ namespace llvm {
                          DINode::DIFlags Flags = DINode::FlagZero,
                          unsigned CC = 0);
 
-    /// Create a distinct clone of \p SP with FlagArtificial set.
-    LLVM_ABI static DISubprogram *createArtificialSubprogram(DISubprogram *SP);
-
     /// Create a uniqued clone of \p Ty with FlagArtificial set.
     LLVM_ABI static DIType *createArtificialType(DIType *Ty);
 
     /// Create a uniqued clone of \p Ty with FlagObjectPointer set.
     /// If \p Implicit is true, also set FlagArtificial.
     LLVM_ABI static DIType *createObjectPointerType(DIType *Ty, bool Implicit);
-
-    /// Create a type describing a subrange of another type.
-    /// \param Scope          Scope in which this set is defined.
-    /// \param Name           Set name.
-    /// \param File           File where this set is defined.
-    /// \param LineNo         Line number.
-    /// \param SizeInBits     Size.
-    /// \param AlignInBits    Alignment.
-    /// \param Flags          Flags to encode attributes.
-    /// \param Ty             Base type.
-    /// \param LowerBound     Lower bound.
-    /// \param UpperBound     Upper bound.
-    /// \param Stride         Stride, if any.
-    /// \param Bias           Bias, if any.
-    LLVM_ABI DISubrangeType *
-    createSubrangeType(StringRef Name, DIFile *File, unsigned LineNo,
-                       DIScope *Scope, uint64_t SizeInBits,
-                       uint32_t AlignInBits, DINode::DIFlags Flags, DIType *Ty,
-                       Metadata *LowerBound, Metadata *UpperBound,
-                       Metadata *Stride, Metadata *Bias);
 
     /// Create a permanent forward-declared type.
     LLVM_ABI DICompositeType *
@@ -900,12 +777,6 @@ namespace llvm {
                                              Metadata *LowerBound,
                                              Metadata *UpperBound,
                                              Metadata *Stride);
-
-    LLVM_ABI DIGenericSubrange *
-    getOrCreateGenericSubrange(DIGenericSubrange::BoundType Count,
-                               DIGenericSubrange::BoundType LowerBound,
-                               DIGenericSubrange::BoundType UpperBound,
-                               DIGenericSubrange::BoundType Stride);
 
     /// Create a new descriptor for the specified variable.
     /// \param Context     Variable scope.
@@ -1057,17 +928,6 @@ namespace llvm {
         DITemplateParameterArray TParams = nullptr,
         DITypeArray ThrownTypes = nullptr, bool UseKeyInstructions = false);
 
-    /// Create common block entry for a Fortran common block.
-    /// \param Scope       Scope of this common block.
-    /// \param decl        Global variable declaration.
-    /// \param Name        The name of this common block.
-    /// \param File        The file this common block is defined.
-    /// \param LineNo      Line number.
-    LLVM_ABI DICommonBlock *createCommonBlock(DIScope *Scope,
-                                              DIGlobalVariable *decl,
-                                              StringRef Name, DIFile *File,
-                                              unsigned LineNo);
-
     /// This creates new descriptor for a namespace with the specified
     /// parent scope.
     /// \param Scope       Namespace scope
@@ -1201,18 +1061,6 @@ namespace llvm {
                                       DILocalVariable *VarInfo,
                                       DIExpression *Expr, const DILocation *DL,
                                       InsertPosition InsertPt);
-
-    /// Insert a new #dbg_declare_value record.
-    /// \param Storage      llvm::Value of the variable
-    /// \param VarInfo      Variable's debug info descriptor.
-    /// \param Expr         A complex location expression.
-    /// \param DL           Debug info location.
-    /// \param InsertPt     Location for the new record.
-    LLVM_ABI DbgRecord *insertDeclareValue(Value *Storage,
-                                           DILocalVariable *VarInfo,
-                                           DIExpression *Expr,
-                                           const DILocation *DL,
-                                           InsertPosition InsertPt);
 
     /// Insert a new #dbg_label record.
     /// \param LabelInfo    Label's debug info descriptor.

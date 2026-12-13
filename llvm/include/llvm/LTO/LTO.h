@@ -132,10 +132,6 @@ public:
     return ComdatTable;
   }
 
-  // Returns the only BitcodeModule from InputFile.
-  LLVM_ABI BitcodeModule &getSingleBitcodeModule();
-  // Returns the primary BitcodeModule from InputFile.
-  LLVM_ABI BitcodeModule &getPrimaryBitcodeModule();
   // Returns the memory buffer reference for this input file.
   MemoryBufferRef getFileBuffer() const { return MbRef; }
 

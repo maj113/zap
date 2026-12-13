@@ -31,26 +31,6 @@ bool llvm::isWidenableBranch(const User *U) {
                               DeoptBB);
 }
 
-bool llvm::isGuardAsWidenableBranch(const User *U) {
-  if (!isWidenableBranch(U))
-    return false;
-  BasicBlock *DeoptBB = cast<CondBrInst>(U)->getSuccessor(1);
-  SmallPtrSet<const BasicBlock *, 2> Visited;
-  Visited.insert(DeoptBB);
-  do {
-    for (auto &Insn : *DeoptBB) {
-      if (match(&Insn, m_Intrinsic<Intrinsic::experimental_deoptimize>()))
-        return true;
-      if (Insn.mayHaveSideEffects())
-        return false;
-    }
-    DeoptBB = DeoptBB->getUniqueSuccessor();
-    if (!DeoptBB)
-      return false;
-  } while (Visited.insert(DeoptBB).second);
-  return false;
-}
-
 bool llvm::parseWidenableBranch(const User *U, Value *&Condition,
                                 Value *&WidenableCondition,
                                 BasicBlock *&IfTrueBB, BasicBlock *&IfFalseBB) {
@@ -134,19 +114,6 @@ static void parseCondition(Value *Condition,
     if (!RecordCheckOrWidenableCond(Check))
       break;
   } while (!Worklist.empty());
-}
-
-void llvm::parseWidenableGuard(const User *U,
-                               llvm::SmallVectorImpl<Value *> &Checks) {
-  assert((isGuard(U) || isWidenableBranch(U)) && "Should be");
-  Value *Condition = isGuard(U) ? cast<IntrinsicInst>(U)->getArgOperand(0)
-                                : cast<CondBrInst>(U)->getCondition();
-
-  parseCondition(Condition, [&](Value *Check) {
-    if (!isWidenableCondition(Check))
-      Checks.push_back(Check);
-    return true;
-  });
 }
 
 Value *llvm::extractWidenableCondition(const User *U) {

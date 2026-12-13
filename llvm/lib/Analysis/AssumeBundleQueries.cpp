@@ -26,35 +26,6 @@ static Value *getValueFromBundleOpInfo(AssumeInst &Assume,
   return (Assume.op_begin() + BOI.Begin + Idx)->get();
 }
 
-void llvm::fillMapFromAssume(AssumeInst &Assume, RetainedKnowledgeMap &Result) {
-  for (auto &Bundles : Assume.bundle_op_infos()) {
-    std::pair<Value *, Attribute::AttrKind> Key{
-        nullptr, Attribute::getAttrKindFromName(Bundles.Tag->getKey())};
-    if (bundleHasArgument(Bundles, ABA_WasOn))
-      Key.first = getValueFromBundleOpInfo(Assume, Bundles, ABA_WasOn);
-
-    if (Key.first == nullptr && Key.second == Attribute::None)
-      continue;
-    if (!bundleHasArgument(Bundles, ABA_Argument)) {
-      Result[Key][&Assume] = {0, 0};
-      continue;
-    }
-    auto *CI = dyn_cast<ConstantInt>(
-        getValueFromBundleOpInfo(Assume, Bundles, ABA_Argument));
-    if (!CI)
-      continue;
-    uint64_t Val = CI->getZExtValue();
-    auto [It, Inserted] = Result[Key].try_emplace(&Assume);
-    if (Inserted) {
-      It->second = {Val, Val};
-      continue;
-    }
-    auto &MinMax = It->second;
-    MinMax.Min = std::min(Val, MinMax.Min);
-    MinMax.Max = std::max(Val, MinMax.Max);
-  }
-}
-
 RetainedKnowledge
 llvm::getKnowledgeFromBundle(AssumeInst &Assume,
                              const CallBase::BundleOpInfo &BOI) {

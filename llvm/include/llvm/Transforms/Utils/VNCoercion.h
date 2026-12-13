@@ -86,10 +86,6 @@ LLVM_ABI int analyzeLoadFromClobberingMemInst(Type *LoadTy, Value *LoadPtr,
 /// value.
 LLVM_ABI Value *getValueForLoad(Value *SrcVal, unsigned Offset, Type *LoadTy,
                                 Instruction *InsertPt, Function *F);
-// This is the same as getValueForLoad, except it performs no insertion.
-// It only allows constant inputs.
-LLVM_ABI Constant *getConstantValueForLoad(Constant *SrcVal, unsigned Offset,
-                                           Type *LoadTy, const DataLayout &DL);
 
 /// If analyzeLoadFromClobberingMemInst returned an offset, this function can be
 /// used to actually perform the extraction of the bits from the memory
@@ -98,11 +94,6 @@ LLVM_ABI Constant *getConstantValueForLoad(Constant *SrcVal, unsigned Offset,
 LLVM_ABI Value *getMemInstValueForLoad(MemIntrinsic *SrcInst, unsigned Offset,
                                        Type *LoadTy, Instruction *InsertPt,
                                        const DataLayout &DL);
-// This is the same as getStoreValueForLoad, except it performs no insertion.
-// It returns nullptr if it cannot produce a constant.
-LLVM_ABI Constant *getConstantMemInstValueForLoad(MemIntrinsic *SrcInst,
-                                                  unsigned Offset, Type *LoadTy,
-                                                  const DataLayout &DL);
 } // namespace VNCoercion
 } // namespace llvm
 
