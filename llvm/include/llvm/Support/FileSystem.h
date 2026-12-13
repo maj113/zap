@@ -26,6 +26,8 @@
 #ifndef LLVM_SUPPORT_FILESYSTEM_H
 #define LLVM_SUPPORT_FILESYSTEM_H
 
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
@@ -1112,6 +1114,27 @@ openFileForWrite(const Twine &Name, int &ResultFD,
                  OpenFlags Flags = OF_None, unsigned Mode = 0666) {
   return openFile(Name, ResultFD, Disp, FA_Write, Flags, Mode);
 }
+
+#ifdef _WIN32
+/// Opens \a Name for writing, created or truncated, as the output itself
+/// rather than a temporary file renamed into place. A file on disk is marked
+/// for deletion when its last handle closes, so a discard, a crash or a kill
+/// leaves no partial output; keepOnClose() clears the mark before the close.
+/// \a DeleteOnClose tells whether the mark is set (false for a device such as
+/// NUL). Fails, leaving no file behind, if the file system can't mark it.
+LLVM_ABI std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
+                                            OpenFlags Flags,
+                                            bool &DeleteOnClose);
+
+/// Keeps the file of \a FD, opened by openOutputForWrite, when it closes.
+LLVM_ABI std::error_code keepOnClose(int FD);
+
+/// Calls \a Fn with the UTF-16 name of each entry of the directory \a Path
+/// but "." and "..", read in large batches (NtQueryDirectoryFile).
+LLVM_ABI std::error_code
+readDirectoryNames(const Twine &Path,
+                   function_ref<void(ArrayRef<wchar_t> Name)> Fn);
+#endif
 
 /// @brief Opens the file with the given name in a write-only or read-write
 /// mode, returning its open file descriptor. If the file does not exist, it

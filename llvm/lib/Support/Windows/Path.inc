@@ -528,9 +528,9 @@ std::error_code is_local(const Twine &path, bool &result) {
   return is_local_internal(WidePath, result);
 }
 
-static std::error_code realPathFromHandle(HANDLE H,
-                                          SmallVectorImpl<wchar_t> &Buffer,
-                                          DWORD flags = VOLUME_NAME_DOS) {
+static std::error_code finalPathFromHandle(HANDLE H,
+                                           SmallVectorImpl<wchar_t> &Buffer,
+                                           DWORD flags) {
   Buffer.resize_for_overwrite(Buffer.capacity());
   DWORD CountChars = ::GetFinalPathNameByHandleW(
       H, Buffer.begin(), Buffer.capacity(), FILE_NAME_NORMALIZED | flags);
@@ -544,6 +544,88 @@ static std::error_code realPathFromHandle(HANDLE H,
   Buffer.truncate(CountChars);
   if (CountChars == 0)
     return mapWindowsError(GetLastError());
+  return std::error_code();
+}
+
+extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryInformationFile(
+    HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
+    ULONG Length, ULONG FileInformationClass);
+
+/// GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) asks the
+/// mount manager for the volume's DOS name on every call (about 100 us). The
+/// result is that name followed by the file's normalized volume-relative path,
+/// which NtQueryInformationFile gives in a few microseconds: the first file of
+/// a volume takes the slow call and leaves its prefix here, keyed by the volume
+/// serial number; later files of the volume reuse it.
+static std::error_code realPathFromHandle(HANDLE H,
+                                          SmallVectorImpl<wchar_t> &Buffer,
+                                          DWORD flags = VOLUME_NAME_DOS) {
+  if (flags != VOLUME_NAME_DOS)
+    return finalPathFromHandle(H, Buffer, flags);
+
+  struct VolumePrefix {
+    DWORD Serial;
+    unsigned Length;
+    wchar_t Prefix[64];
+  };
+  static VolumePrefix Prefixes[8];
+  static unsigned PrefixCount;
+  static SRWLOCK Lock = SRWLOCK_INIT;
+
+  // FILE_FS_VOLUME_INFORMATION's serial number, then FILE_NAME_INFORMATION
+  // for FileNormalizedNameInformation (48).
+  struct {
+    LARGE_INTEGER CreationTime;
+    ULONG Serial;
+    ULONG LabelLength;
+    BOOLEAN SupportsObjects;
+    WCHAR Label[34];
+  } Volume;
+  IO_STATUS_BLOCK IoStatus;
+  alignas(8) char Name[2 * MAX_PATH + 8];
+  ULONG &NameLength = *reinterpret_cast<ULONG *>(Name);
+  const wchar_t *NameChars = reinterpret_cast<const wchar_t *>(Name + 4);
+  bool Fast = NtQueryVolumeInformationFile(H, &IoStatus, &Volume,
+                                           sizeof(Volume),
+                                           FS_INFORMATION_CLASS(1)) >= 0 &&
+              NtQueryInformationFile(H, &IoStatus, Name, sizeof(Name), 48) >= 0;
+  if (Fast) {
+    size_t Chars = NameLength / sizeof(wchar_t);
+    ::AcquireSRWLockShared(&Lock);
+    for (unsigned I = 0; I < PrefixCount; ++I) {
+      const VolumePrefix &P = Prefixes[I];
+      if (P.Serial != Volume.Serial)
+        continue;
+      Buffer.assign(P.Prefix, P.Prefix + P.Length);
+      Buffer.append(NameChars, NameChars + Chars);
+      ::ReleaseSRWLockShared(&Lock);
+      return std::error_code();
+    }
+    ::ReleaseSRWLockShared(&Lock);
+  }
+
+  if (std::error_code EC = finalPathFromHandle(H, Buffer, flags))
+    return EC;
+  // Learn the volume's prefix: what precedes the normalized name.
+  if (Fast) {
+    size_t Chars = NameLength / sizeof(wchar_t);
+    size_t PrefixLength = Buffer.size() - Chars;
+    if (Buffer.size() > Chars && PrefixLength < 64 &&
+        std::equal(NameChars, NameChars + Chars,
+                   Buffer.begin() + PrefixLength)) {
+      ::AcquireSRWLockExclusive(&Lock);
+      bool Known = false;
+      for (unsigned I = 0; I < PrefixCount; ++I)
+        Known |= Prefixes[I].Serial == Volume.Serial;
+      if (!Known && PrefixCount < std::size(Prefixes)) {
+        VolumePrefix &P = Prefixes[PrefixCount++];
+        P.Serial = Volume.Serial;
+        P.Length = PrefixLength;
+        std::copy(Buffer.begin(), Buffer.begin() + PrefixLength, P.Prefix);
+      }
+      ::ReleaseSRWLockExclusive(&Lock);
+    }
+  }
   return std::error_code();
 }
 
@@ -919,29 +1001,16 @@ static std::error_code getStatus(HANDLE FileHandle, file_status &Result) {
   if (!::GetFileInformationByHandle(FileHandle, &Info))
     goto handle_status_error;
 
-  // File indices aren't necessarily stable after closing the file handle;
-  // instead hash a canonicalized path.
-  //
-  // For getting a canonical path to the file, call GetFinalPathNameByHandleW
-  // with VOLUME_NAME_NT. We don't really care exactly what the path looks
-  // like here, as long as it is canonical (e.g. doesn't differentiate between
-  // whether a file was referred to with upper/lower case names originally).
-  // The default format with VOLUME_NAME_DOS doesn't work with all file system
-  // drivers, such as ImDisk. (See
-  // https://github.com/rust-lang/rust/pull/86447.)
+  // The file index identifies the file on its volume: NTFS, ReFS and FAT keep
+  // it while the file exists, which covers the life of a compile or a link,
+  // and it costs nothing more than this call (a canonical path costs several
+  // more system calls per status). A file system that reports no index gets a
+  // hash of the file's canonical NT path instead.
   uint64_t PathHash;
-  if (std::error_code EC =
-          realPathFromHandle(FileHandle, ntPath, VOLUME_NAME_NT)) {
-    // If realPathFromHandle failed, fall back on the fields
-    // nFileIndex{High,Low} instead. They're not necessarily stable on all file
-    // systems as they're only documented as being unique/stable as long as the
-    // file handle is open - but they're a decent fallback if we couldn't get
-    // the canonical path.
-    PathHash = (static_cast<uint64_t>(Info.nFileIndexHigh) << 32ULL) |
-               static_cast<uint64_t>(Info.nFileIndexLow);
-  } else {
+  PathHash = (static_cast<uint64_t>(Info.nFileIndexHigh) << 32ULL) |
+             static_cast<uint64_t>(Info.nFileIndexLow);
+  if (!PathHash && !realPathFromHandle(FileHandle, ntPath, VOLUME_NAME_NT))
     PathHash = hash_combine_range(ntPath);
-  }
 
   Result = file_status(
       file_type_from_attrs(Info.dwFileAttributes),
@@ -1525,6 +1594,100 @@ std::error_code openFile(const Twine &Name, int &ResultFD,
     return errorToErrorCode(Result.takeError());
 
   return nativeFileToFd(std::move(Result), ResultFD, Flags);
+}
+
+std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
+                                   OpenFlags Flags, bool &DeleteOnClose) {
+  sandbox::violationIfEnabled();
+
+  ResultFD = -1;
+  DeleteOnClose = false;
+  Expected<file_t> Result =
+      openNativeFile(Name, CD_CreateAlways, FA_Write, Flags | OF_Delete);
+  if (!Result)
+    return errorToErrorCode(Result.takeError());
+  HANDLE H = Result->get();
+  if (::GetFileType(H) == FILE_TYPE_DISK) {
+    FILE_DISPOSITION_INFO Disposition = {TRUE};
+    if (!::SetFileInformationByHandle(H, FileDispositionInfo, &Disposition,
+                                      sizeof(Disposition))) {
+      // Remove what CREATE_ALWAYS made: delete through a second handle once
+      // this one is closed.
+      std::error_code EC = mapWindowsError(::GetLastError());
+      ::CloseHandle(H);
+      (void)remove(Name);
+      return EC;
+    }
+    DeleteOnClose = true;
+  }
+  return nativeFileToFd(std::move(Result), ResultFD, Flags);
+}
+
+std::error_code keepOnClose(int FD) {
+  FILE_DISPOSITION_INFO Disposition = {FALSE};
+  if (!::SetFileInformationByHandle(
+          reinterpret_cast<HANDLE>(::_get_osfhandle(FD)), FileDispositionInfo,
+          &Disposition, sizeof(Disposition)))
+    return mapWindowsError(::GetLastError());
+  return std::error_code();
+}
+
+// ntdll's directory enumeration (ntifs.h); FileNamesInformation (12) returns
+// FILE_NAMES_INFORMATION records.
+extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryDirectoryFile(
+    HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
+    PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length,
+    ULONG FileInformationClass, BOOLEAN ReturnSingleEntry,
+    PUNICODE_STRING FileName, BOOLEAN RestartScan);
+
+std::error_code readDirectoryNames(const Twine &Path,
+                                   function_ref<void(ArrayRef<wchar_t>)> Fn) {
+  sandbox::violationIfEnabled();
+
+  SmallVector<wchar_t, 128> Path16;
+  if (std::error_code EC = widenPath(Path, Path16))
+    return EC;
+  HANDLE H = ::CreateFileW(
+      Path16.data(), FILE_LIST_DIRECTORY,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (H == INVALID_HANDLE_VALUE)
+    return mapWindowsError(::GetLastError());
+
+  struct FileNamesInformation {
+    ULONG NextEntryOffset;
+    ULONG FileIndex;
+    ULONG FileNameLength;
+    WCHAR FileName[1];
+  };
+  constexpr NTSTATUS NoMoreFiles = NTSTATUS(0x80000006);
+  alignas(8) char Buffer[16384];
+  std::error_code EC;
+  for (BOOLEAN Restart = TRUE;; Restart = FALSE) {
+    IO_STATUS_BLOCK IoStatus;
+    NTSTATUS Status = NtQueryDirectoryFile(H, nullptr, nullptr, nullptr,
+                                           &IoStatus, Buffer, sizeof(Buffer),
+                                           12, FALSE, nullptr, Restart);
+    if (Status == NoMoreFiles)
+      break;
+    if (Status < 0) {
+      EC = mapWindowsError(::RtlNtStatusToDosError(Status));
+      break;
+    }
+    for (char *Entry = Buffer;;) {
+      auto *Info = reinterpret_cast<FileNamesInformation *>(Entry);
+      ArrayRef<wchar_t> Name(Info->FileName,
+                             Info->FileNameLength / sizeof(wchar_t));
+      if (!(Name.size() == 1 && Name[0] == L'.') &&
+          !(Name.size() == 2 && Name[0] == L'.' && Name[1] == L'.'))
+        Fn(Name);
+      if (!Info->NextEntryOffset)
+        break;
+      Entry += Info->NextEntryOffset;
+    }
+  }
+  ::CloseHandle(H);
+  return EC;
 }
 
 static std::error_code directoryRealPath(const Twine &Name,

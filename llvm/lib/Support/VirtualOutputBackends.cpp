@@ -231,6 +231,10 @@ public:
   OutputConfig Config;
   const std::string OutputPath;
   std::optional<std::string> TempPath;
+  /// Windows: the output is written in place and deleted when its handle
+  /// closes unless keep() clears that first (sys::fs::openOutputForWrite).
+  bool DeleteOnClose = false;
+  int DirectFD = -1;
   std::optional<raw_fd_ostream> FileOS;
   std::optional<buffer_ostream> BufferOS;
 };
@@ -300,6 +304,32 @@ Error OnDiskOutputFile::initializeFile(std::optional<int> &FD) {
   auto BypassSandbox = sys::sandbox::scopedDisable();
 
   assert(OutputPath != "-" && "Unexpected request for FD of stdout");
+
+#ifdef _WIN32
+  // Write the output in place: the file is deleted when its handle closes
+  // unless keep() says otherwise, which gives the temporary file's guarantee
+  // (no partial output after a failure, a crash or a kill) without the unique
+  // name, the second file and the rename. Appending and keeping only a
+  // different file need the temporary file.
+  if (Config.getAtomicWrite() && !Config.getAppend() &&
+      !Config.getOnlyIfDifferent()) {
+    bool Direct = false;
+    Error E = createDirectoriesOnDemand(OutputPath, Config, [&]() -> Error {
+      int NewFD;
+      if (std::error_code EC = sys::fs::openOutputForWrite(
+              OutputPath, NewFD, generateFlagsFromConfig(Config),
+              DeleteOnClose))
+        return convertToOutputError(OutputPath, EC);
+      FD.emplace(NewFD);
+      DirectFD = NewFD;
+      Direct = true;
+      return Error::success();
+    });
+    if (Direct)
+      return E;
+    consumeError(std::move(E));
+  }
+#endif
 
   // Disable temporary file for other non-regular files, and if we get a status
   // object, also check if in append mode we can write and disable write-through
@@ -464,6 +494,21 @@ Error OnDiskOutputFile::reset() {
 Error OnDiskOutputFile::keep() {
   auto BypassSandbox = sys::sandbox::scopedDisable();
 
+#ifdef _WIN32
+  if (DeleteOnClose) {
+    // Flush, clear the delete mark, then close; an error before the clear
+    // leaves the mark, so the close removes the file.
+    BufferOS.reset();
+    FileOS->flush();
+    if (!FileOS->has_error())
+      if (std::error_code EC = sys::fs::keepOnClose(DirectFD)) {
+        consumeError(reset());
+        return convertToOutputError(OutputPath, EC);
+      }
+    return reset();
+  }
+#endif
+
   if (auto E = reset())
     return E;
 
@@ -574,8 +619,8 @@ Error OnDiskOutputFile::discard() {
   if (auto E = reset())
     return E;
 
-  // Nothing on the filesystem to remove for stdout.
-  if (OutputPath == "-")
+  // Nothing on the filesystem to remove for stdout, or the close removed it.
+  if (OutputPath == "-" || DeleteOnClose)
     return Error::success();
 
   auto discardPath = [&](StringRef Path) {

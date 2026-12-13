@@ -24,6 +24,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorOr.h"
@@ -124,9 +125,32 @@ class FileManager : public RefCountedBase<FileManager> {
   unsigned NumDirCacheMisses = 0;
   unsigned NumFileCacheMisses = 0;
 
+  /// \param UseListing Whether a cached failure is acceptable: a name missing
+  /// from its directory's listing (see Listings) then fails without a file
+  /// system call.
   std::error_code getStatValue(StringRef Path, llvm::vfs::Status &Status,
                                bool isFile, std::unique_ptr<llvm::vfs::File> *F,
-                               bool IsText = true);
+                               bool IsText = true, bool UseListing = false);
+
+#ifdef _WIN32
+  /// The names in a directory, read in one pass (sys::fs::readDirectoryNames)
+  /// once two lookups in it have missed; header search then answers misses
+  /// without opening the file. Names are ASCII, lowercased: Windows compares
+  /// them without case. A directory with another name isn't used.
+  struct DirectoryListing {
+    unsigned Misses = 0;
+    bool Usable = false;
+    llvm::StringSet<llvm::BumpPtrAllocator &> Names;
+    explicit DirectoryListing(llvm::BumpPtrAllocator &Alloc) : Names(Alloc) {}
+  };
+  llvm::BumpPtrAllocator ListingStorage;
+  llvm::StringMap<std::unique_ptr<DirectoryListing>> Listings;
+
+  /// Whether Path is known not to exist from its directory's listing.
+  bool isListedAbsent(StringRef Path);
+  /// Counts a lookup of Path that missed, and reads its directory after two.
+  void noteMissingPath(StringRef Path);
+#endif
 
   /// Add all ancestors of the given path (pointing to either a file
   /// or a directory) as virtual directories.
