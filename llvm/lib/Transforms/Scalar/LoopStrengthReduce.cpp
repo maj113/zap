@@ -5866,8 +5866,7 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
                          TargetLibraryInfo &TLI, MemorySSAUpdater *MSSAU,
                          bool PreserveLCSSA)
     : Opts(Opts), IU(IU), SE(SE), DT(DT), LI(LI), AC(AC), TLI(TLI), TTI(TTI),
-      L(L), MSSAU(MSSAU), AMK(Opts.lsr_preferred_addressing_mode.value_or(
-                              TTI.getPreferredAddressingMode(L, &SE))),
+      L(L), MSSAU(MSSAU), AMK(TTI.getPreferredAddressingMode(L, &SE)),
       Rewriter(SE, "lsr", PreserveLCSSA), ShouldPreserveLCSSA(PreserveLCSSA),
       BaselineCost(Opts, L, SE, TTI, AMK) {
   // If LoopSimplify form is not available, stay out of trouble.

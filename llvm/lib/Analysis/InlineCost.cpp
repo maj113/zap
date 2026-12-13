@@ -779,8 +779,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
       return false;
 
     // Unless the user requests otherwise, require instrumentation profile.
-    if (!valueOr(Opts.inline_enable_cost_benefit_analysis,
-                 PSI->hasInstrumentationProfile()))
+    if (!PSI->hasInstrumentationProfile())
       return false;
 
     auto *Caller = CandidateCall.getParent()->getParent();
@@ -809,14 +808,12 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
 
   // A helper function to choose between command line override and default.
   unsigned getInliningCostBenefitAnalysisSavingsMultiplier() const {
-    return Opts.inline_savings_multiplier.value_or(
-        TTI.getInliningCostBenefitAnalysisSavingsMultiplier());
+    return TTI.getInliningCostBenefitAnalysisSavingsMultiplier();
   }
 
   // A helper function to choose between command line override and default.
   unsigned getInliningCostBenefitAnalysisProfitableMultiplier() const {
-    return Opts.inline_savings_profitable_multiplier.value_or(
-        TTI.getInliningCostBenefitAnalysisProfitableMultiplier());
+    return TTI.getInliningCostBenefitAnalysisProfitableMultiplier();
   }
 
   void OverrideCycleSavingsAndSizeForTesting(APInt &CycleSavings, int &Size) {
@@ -2707,11 +2704,8 @@ InlineResult CallAnalyzer::analyze() {
 
   // If the callee's stack size exceeds the user-specified threshold,
   // do not let it be inlined.
-  // The command line option overrides a limit set in the function attributes.
   size_t FinalStackSizeThreshold = std::numeric_limits<size_t>::max();
-  if (Opts.inline_max_stacksize)
-    FinalStackSizeThreshold = *Opts.inline_max_stacksize;
-  else if (std::optional<int> AttrMaxStackSize = getStringFnAttrAsInt(
+  if (std::optional<int> AttrMaxStackSize = getStringFnAttrAsInt(
                Caller, InlineConstants::MaxInlineStackSizeAttributeName))
     FinalStackSizeThreshold = *AttrMaxStackSize;
   if (AllocatedSize > FinalStackSizeThreshold)
@@ -3017,13 +3011,9 @@ InlineParams llvm::getInlineParams(const LLVMContext &C, int Threshold) {
   InlineParams Params;
 
   // This field is the threshold to use for a callee by default. This is
-  // derived from one or more of:
-  //  * optimization or size-optimization levels,
-  //  * a value passed to createFunctionInliningPass function, or
-  //  * the -inline-threshold flag.
-  //  If the -inline-threshold flag is explicitly specified, that is used
-  //  irrespective of anything else.
-  Params.DefaultThreshold = Opts.inline_threshold.value_or(Threshold);
+  // derived from the optimization or size-optimization levels or a value
+  // passed to createFunctionInliningPass function.
+  Params.DefaultThreshold = Threshold;
 
   // Set the HintThreshold knob from the -inlinehint-threshold.
   Params.HintThreshold = Opts.inlinehint_threshold;
@@ -3033,34 +3023,13 @@ InlineParams llvm::getInlineParams(const LLVMContext &C, int Threshold) {
   // Set the HotCallSiteThreshold knob from the -hot-callsite-threshold.
   Params.HotCallSiteThreshold = Opts.hot_callsite_threshold;
 
-  // If the -locally-hot-callsite-threshold is explicitly specified, use it to
-  // populate LocallyHotCallSiteThreshold. Later, we populate
-  // Params.LocallyHotCallSiteThreshold from -locally-hot-callsite-threshold if
-  // we know that optimization level is O3 (in the getInlineParams variant that
-  // takes the opt and size levels).
-  // FIXME: Apply the O3 default at all levels after addressing size regression
-  // issues at O2.
-  Params.LocallyHotCallSiteThreshold = Opts.locally_hot_callsite_threshold;
-
   // Set the ColdCallSiteThreshold knob from the
   // -inline-cold-callsite-threshold.
   Params.ColdCallSiteThreshold = Opts.inline_cold_callsite_threshold;
 
-  // Set the OptMinSizeThreshold and OptSizeThreshold params only if the
-  // -inlinehint-threshold commandline option is not explicitly given. If that
-  // option is present, then its value applies even for callees with size and
-  // minsize attributes.
-  // If the -inline-threshold is not specified, set the ColdThreshold from the
-  // -inlinecold-threshold even if it is not explicitly passed. If
-  // -inline-threshold is specified, then -inlinecold-threshold needs to be
-  // explicitly specified to set the ColdThreshold knob
-  if (!Opts.inline_threshold) {
-    Params.OptMinSizeThreshold = InlineConstants::OptMinSizeThreshold;
-    Params.OptSizeThreshold = InlineConstants::OptSizeThreshold;
-    Params.ColdThreshold = Opts.inlinecold_threshold.value_or(45);
-  } else {
-    Params.ColdThreshold = Opts.inlinecold_threshold;
-  }
+  Params.OptMinSizeThreshold = InlineConstants::OptMinSizeThreshold;
+  Params.OptSizeThreshold = InlineConstants::OptSizeThreshold;
+  Params.ColdThreshold = 45;
   return Params;
 }
 
@@ -3073,11 +3042,8 @@ InlineParams llvm::getInlineParamsFromOptLevel(const LLVMContext &C,
   if (OptLevel <= 2)
     return getInlineParams(C);
   auto Params = getInlineParams(C, InlineConstants::OptAggressiveThreshold);
-  // At O3, use the value of -locally-hot-callsite-threshold option to populate
-  // Params.LocallyHotCallSiteThreshold. Below O3, this flag has effect only
-  // when it is specified explicitly.
-  Params.LocallyHotCallSiteThreshold =
-      getAnalysisOptions(C).locally_hot_callsite_threshold.value_or(525);
+  // At O3, populate Params.LocallyHotCallSiteThreshold.
+  Params.LocallyHotCallSiteThreshold = 525;
   return Params;
 }
 

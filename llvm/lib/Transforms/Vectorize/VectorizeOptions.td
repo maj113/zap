@@ -92,8 +92,6 @@ defm : ValueField<"slp-schedule-budget", "int", "200000",
 // each iteration are unlikely to pay off, so they get a tighter bound.
 defm : ValueField<"slp-vec-loop-rt-checks-cost-percent", "unsigned", "10",
   "Maximum SLP runtime alias check cost, as a percentage of the guarded scalar region cost, for blocks of loops already vectorized by the loop vectorizer">;
-defm : BoolField<"slp-vectorize-non-power-of-2", "false",
-  "Try to vectorize with non-power-of-2 number of elements">;
 
 // VectorCombine.cpp
 defm : ValueField<"vector-combine-max-scan-instrs", "unsigned", "30",

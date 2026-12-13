@@ -16,15 +16,6 @@
 #include <limits>
 #include <optional>
 
-namespace llvm {
-enum class LoopInterchangeRule {
-  PerLoopCacheAnalysis,
-  PerInstrOrderCost,
-  ForVectorization,
-  Ignore
-};
-} // namespace llvm
-
 #define OPTIONS_STRUCT_DECL
 #include "ScalarOptions.inc"
 

@@ -27,16 +27,6 @@ defm : ValueField<"iterative-bfi-precision", "double", "1e-12",
 // CallGraphSCCPass.cpp
 defm : ValueField<"max-devirt-iterations", "unsigned", "4", "">;
 
-// Delinearization.cpp
-defm : BoolField<"delinearize-use-fixed-size-array-heuristic", "true",
-  "When printing analysis, use the heuristic for fixed-size arrays if the default delinearization fails">;
-
-// DependenceAnalysis.cpp
-defm : EnumField<"da-enable-dependence-test", "DependenceTestType", "DependenceTestType::Default", "default,all,strong-siv,weak-crossing-siv,exact-siv,weak-zero-siv,exact-rdiv,gcd-miv,banerjee-miv", ["DependenceTestType::Default", "DependenceTestType::All", "DependenceTestType::StrongSIV", "DependenceTestType::WeakCrossingSIV", "DependenceTestType::ExactSIV", "DependenceTestType::WeakZeroSIV", "DependenceTestType::ExactRDIV", "DependenceTestType::GCDMIV", "DependenceTestType::BanerjeeMIV"],
-  "Run only specified dependence test routine and disable others. The purpose is mainly to exclude the influence of other dependence test routines in regression tests. If set to All, all dependence test routines are enabled">;
-defm : ValueField<"da-miv-max-level-threshold", "unsigned", "7",
-  "Maximum depth allowed for the recursive algorithm used to explore MIV direction vectors">;
-
 // IndirectCallPromotionAnalysis.cpp
 // Set the maximum number of targets to promote for a single indirect-call
 // callsite.
@@ -76,45 +66,18 @@ defm : ValueField<"inline-call-penalty", "int", "25",
   "Call penalty that is applied per callsite when inlining">;
 defm : ValueField<"inline-cold-callsite-threshold", "int", "45",
   "Threshold for inlining cold callsites">;
-defm : OptionalBoolField<"inline-enable-cost-benefit-analysis",
-  "Enable the cost-benefit analysis for the inliner">;
 defm : ValueField<"inline-instr-cost", "int", "5",
   "Cost of a single instruction when inlining">;
-defm : OptionalValueField<"inline-max-stacksize", "size_t",
-  "Do not inline functions with a stack size that exceeds the specified limit">;
 defm : ValueField<"inline-memaccess-cost", "int", "0",
   "Cost of load/store instruction when inlining">;
-// -inline-savings-multiplier overrides per TTI multipliers iff it is specified
-// explicitly in command line options. This option is exposed for tuning and
-// testing.
-defm : OptionalValueField<"inline-savings-multiplier", "int",
-  "Multiplier to multiply cycle savings by during inlining">;
-// -inline-savings-profitable-multiplier overrides per TTI multipliers iff it is
-// specified explicitly in command line options. This option is exposed for
-// tuning and testing.
-defm : OptionalValueField<"inline-savings-profitable-multiplier", "int",
-  "A multiplier on top of cycle savings to decide whether the savings won't justify the cost">;
 defm : ValueField<"inline-size-allowance", "int", "100",
   "The maximum size of a callee that get's inlined without sufficient cycle savings">;
-defm : OptionalValueField<"inline-threshold", "int",
-  "Control the amount of inlining to perform">;
-// We introduce this threshold to help performance of instrumentation based
-// PGO before we actually hook up inliner with analysis passes such as BPI and
-// BFI.
-defm : OptionalValueField<"inlinecold-threshold", "int",
-  "Threshold for inlining functions with cold attribute">;
 defm : ValueField<"inlinedefault-threshold", "int", "225",
   "Default amount of inlining to perform">;
 defm : ValueField<"inlinehint-threshold", "int", "325",
   "Threshold for inlining functions with inline hint">;
-defm : OptionalValueField<"locally-hot-callsite-threshold", "int",
-  "Threshold for locally hot callsites">;
 defm : ValueField<"recursive-inline-max-stacksize", "size_t", "1024",
   "Do not inline recursive functions with a stack size that exceeds the specified limit">;
-
-// LazyValueInfo.cpp
-defm : BoolField<"lvi-per-pred-ranges", "false",
-  "Enable tracking of ranges for a value in a block for each block predecessor">;
 
 // LoopAccessAnalysis.cpp
 // We collect dependences up to this threshold.
@@ -125,19 +88,6 @@ defm : ValueField<"max-forked-scev-depth", "unsigned", "5",
 // The maximum iterations used to merge memory checks.
 defm : ValueField<"memory-check-merge-threshold", "unsigned", "100",
   "Maximum number of comparisons done when trying to merge runtime memory checks">;
-defm : ValueField<"stencil-merge-max-groups", "unsigned", "4096",
-  "Skip stencil group merging when the number of runtime checking groups exceeds this limit, to bound compile time">;
-defm : EnumField<"stencil-runtime-check-merge", "StencilMergePolicy", "StencilMergePolicy::Off", "off,auto,force", ["StencilMergePolicy::Off", "StencilMergePolicy::Auto", "StencilMergePolicy::Force"],
-  "Control stencil-pattern merging of runtime memory checks">;
-
-// LoopCacheAnalysis.cpp
-defm : ValueField<"default-trip-count", "unsigned", "100",
-  "Use this to specify the default trip count of a loop">;
-// In this analysis two array references are considered to exhibit temporal
-// reuse if they access either the same memory location, or a memory location
-// with distance smaller than a configurable threshold.
-defm : ValueField<"temporal-reuse-threshold", "unsigned", "2",
-  "Use this to specify the max. distance between array elements accessed in a loop so that the elements are classified to have temporal reuse">;
 
 // MemoryDependenceAnalysis.cpp
 defm : ValueField<"memdep-block-number-limit", "unsigned", "200",
@@ -188,5 +138,3 @@ defm : ValueField<"scev-range-iter-threshold", "unsigned", "32",
 // Maximum factor for an interleaved memory access.
 defm : ValueField<"max-interleave-group-factor", "unsigned", "8",
   "Maximum factor for an interleaved access group">;
-
-

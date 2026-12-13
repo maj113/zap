@@ -234,8 +234,6 @@ private:
 
   OptimizationRemarkEmitter &ORE;
 
-  const DenseSet<StringRef> &IgnoredBaseTypes;
-
   // A struct that records the direct target and it's call count.
   struct PromotionCandidate {
     Function *const TargetFunction;
@@ -286,10 +284,6 @@ private:
   bool isProfitableToCompareVTables(const CallBase &CB,
                                     ArrayRef<PromotionCandidate> Candidates);
 
-  // Return true if the vtable corresponding to VTableGUID should be skipped
-  // for vtable-based comparison.
-  bool shouldSkipVTable(uint64_t VTableGUID);
-
   // Given an indirect callsite and the list of function candidates, compute
   // the following vtable information in output parameters and return vtable
   // pointer if type profiles exist.
@@ -319,12 +313,10 @@ public:
       InstrProfSymtab *Symtab, bool SamplePGO,
       const VirtualCallSiteTypeInfoMap &VirtualCSInfo,
       VTableAddressPointOffsetValMap &VTableAddressPointOffsetVal,
-      const DenseSet<StringRef> &IgnoredBaseTypes,
       OptimizationRemarkEmitter &ORE)
       : Opts(Opts), F(Func), M(M), Symtab(Symtab), SamplePGO(SamplePGO),
         VirtualCSInfo(VirtualCSInfo),
-        VTableAddressPointOffsetVal(VTableAddressPointOffsetVal), ORE(ORE),
-        IgnoredBaseTypes(IgnoredBaseTypes) {}
+        VTableAddressPointOffsetVal(VTableAddressPointOffsetVal), ORE(ORE) {}
   IndirectCallPromoter(const IndirectCallPromoter &) = delete;
   IndirectCallPromoter &operator=(const IndirectCallPromoter &) = delete;
 
@@ -762,12 +754,8 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
 
     uint64_t CandidateVTableCount = 0;
 
-    for (auto &[GUID, Count] : VTableGUIDAndCounts) {
+    for (auto &[GUID, Count] : VTableGUIDAndCounts)
       CandidateVTableCount += Count;
-
-      if (shouldSkipVTable(GUID))
-        return false;
-    }
 
     if (CandidateVTableCount <
         Candidate.Count * Opts.icp_vtable_percentage_threshold) {
@@ -790,25 +778,6 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
   }
 
   return true;
-}
-
-bool IndirectCallPromoter::shouldSkipVTable(uint64_t VTableGUID) {
-  if (IgnoredBaseTypes.empty())
-    return false;
-
-  auto *VTableVar = Symtab->getGlobalVariable(VTableGUID);
-
-  assert(VTableVar && "VTableVar must exist for GUID in VTableGUIDAndCounts");
-
-  SmallVector<MDNode *, 2> Types;
-  VTableVar->getMetadata(LLVMContext::MD_type, Types);
-
-  for (auto *Type : Types)
-    if (auto *TypeId = dyn_cast<MDString>(Type->getOperand(1).get()))
-      if (IgnoredBaseTypes.contains(TypeId->getString())) {
-        return true;
-      }
-  return false;
 }
 
 // For virtual calls in the module, collect per-callsite information which will
@@ -883,13 +852,8 @@ static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
   bool Changed = false;
   VirtualCallSiteTypeInfoMap VirtualCSInfo;
 
-  DenseSet<StringRef> IgnoredBaseTypes;
-
-  if (EnableVTableProfileUse) {
+  if (EnableVTableProfileUse)
     computeVirtualCallSiteTypeInfoMap(M, MAM, VirtualCSInfo);
-
-    IgnoredBaseTypes.insert_range(Opts.icp_ignored_base_types);
-  }
 
   // VTableAddressPointOffsetVal stores the vtable address points. The vtable
   // address point of a given <vtable, address point offset> is static (doesn't
@@ -910,7 +874,7 @@ static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
 
     IndirectCallPromoter CallPromoter(
         Opts, F, M, &Symtab, SamplePGO, VirtualCSInfo,
-        VTableAddressPointOffsetVal, IgnoredBaseTypes, ORE);
+        VTableAddressPointOffsetVal, ORE);
     bool FuncChanged = CallPromoter.processFunction(PSI);
     Changed |= FuncChanged;
   }
