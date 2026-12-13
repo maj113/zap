@@ -54,9 +54,6 @@ using namespace llvm;
 
 namespace {
 
-/// Option to disable the pass
-static constexpr bool DisableInterleavedLoadCombine = false;
-
 struct VectorInfo;
 
 struct InterleavedLoadCombineImpl {
@@ -1361,9 +1358,6 @@ struct InterleavedLoadCombine : public FunctionPass {
   }
 
   bool runOnFunction(Function &F) override {
-    if (DisableInterleavedLoadCombine)
-      return false;
-
     auto *TPC = getAnalysisIfAvailable<TargetPassConfig>();
     if (!TPC)
       return false;

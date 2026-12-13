@@ -48,7 +48,6 @@
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -59,13 +58,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "machinelicm"
-
-// MachineLICM avoids speculation, does not hoist cheap instructions, and
-// hoists invariant stores and loads.
-static constexpr bool AvoidSpeculation = true;
-static constexpr bool HoistCheapInsts = false;
-static constexpr bool HoistConstStores = true;
-static constexpr bool HoistConstLoads = true;
 
 // The default threshold of 100 (i.e. if target block is 100 times hotter)
 // is based on empirical data on a single target and is subject to tuning.
@@ -354,8 +346,7 @@ bool MachineLICMImpl::run(MachineFunction &MF) {
       RegLimit[i] = RegClassInfo->getRegPressureSetLimit(i);
   }
 
-  if (HoistConstLoads)
-    InitializeLoadsHoistableLoops();
+  InitializeLoadsHoistableLoops();
 
   SmallVector<MachineLoop *, 8> Worklist(MLI->begin(), MLI->end());
   while (!Worklist.empty()) {
@@ -1028,9 +1019,8 @@ static bool isCopyFeedingInvariantStore(const MachineInstr &MI,
 /// e.g. If the instruction is a call, then it's obviously not safe to hoist it.
 bool MachineLICMImpl::IsLICMCandidate(MachineInstr &I, MachineLoop *CurLoop) {
   // Check if it's safe to move the instruction.
-  bool DontMoveAcrossStore = !HoistConstLoads || !AllowedToHoistLoads[CurLoop];
-  if ((!I.isSafeToMove(DontMoveAcrossStore)) &&
-      !(HoistConstStores && isInvariantStore(I, TRI, MRI))) {
+  bool DontMoveAcrossStore = !AllowedToHoistLoads[CurLoop];
+  if (!I.isSafeToMove(DontMoveAcrossStore) && !isInvariantStore(I, TRI, MRI)) {
     LLVM_DEBUG(dbgs() << "LICM: Instruction not safe to move.\n");
     return false;
   }
@@ -1173,7 +1163,7 @@ bool MachineLICMImpl::CanCauseHighRegPressure(
 
     // Don't hoist cheap instructions if they would increase register pressure,
     // even if we're under the limit.
-    if (CheapInstr && !HoistCheapInsts)
+    if (CheapInstr)
       return true;
 
     for (const auto &RP : BackTrace)
@@ -1218,7 +1208,7 @@ bool MachineLICMImpl::IsProfitableToHoist(MachineInstr &MI,
   // - When hoisting the last use of a value in the loop, that value no longer
   //   needs to be live in the loop. This lowers register pressure in the loop.
 
-  if (HoistConstStores &&  isCopyFeedingInvariantStore(MI, MRI, TRI))
+  if (isCopyFeedingInvariantStore(MI, MRI, TRI))
     return true;
 
   bool CheapInstr = IsCheapInstruction(MI);
@@ -1275,8 +1265,7 @@ bool MachineLICMImpl::IsProfitableToHoist(MachineInstr &MI,
   // Do not "speculate" in high register pressure situation. If an
   // instruction is not guaranteed to be executed in the loop, it's best to be
   // conservative.
-  if (AvoidSpeculation &&
-      (!IsGuaranteedToExecute(MI.getParent(), CurLoop) && !MayCSE(&MI))) {
+  if (!IsGuaranteedToExecute(MI.getParent(), CurLoop) && !MayCSE(&MI)) {
     LLVM_DEBUG(dbgs() << "Won't speculate: " << MI);
     return false;
   }

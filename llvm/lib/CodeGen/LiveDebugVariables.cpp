@@ -50,7 +50,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -64,8 +63,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "livedebugvars"
-
-static constexpr bool EnableLDV = true;
 
 char LiveDebugVariablesWrapperLegacy::ID = 0;
 
@@ -1334,8 +1331,6 @@ void LiveDebugVariables::releaseMemory() {
 }
 
 void LiveDebugVariables::analyze(MachineFunction &MF, LiveIntervals *LIS) {
-  if (!EnableLDV)
-    return;
   if (!MF.getFunction().getSubprogram()) {
     removeDebugInstrs(MF);
     return;

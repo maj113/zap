@@ -78,7 +78,6 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BackendOptions.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -89,9 +88,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "shrink-wrap"
-
-// Split the restore block if possible.
-static constexpr bool EnablePostShrinkWrapOpt = true;
 
 namespace {
 
@@ -573,9 +569,6 @@ bool ShrinkWrapImpl::checkIfRestoreSplittable(
 
 bool ShrinkWrapImpl::postShrinkWrapping(bool HasCandidate, MachineFunction &MF,
                                         RegScavenger *RS) {
-  if (!EnablePostShrinkWrapOpt)
-    return false;
-
   MachineBasicBlock *InitSave = nullptr;
   MachineBasicBlock *InitRestore = nullptr;
 

@@ -35,15 +35,12 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
 
 #define DEBUG_TYPE "type-promotion"
 #define PASS_NAME "Type Promotion"
 
 using namespace llvm;
-
-static constexpr bool DisablePromotion = false;
 
 // The goal of this pass is to enable more efficient code generation for
 // operations on narrow types (i.e. types with < 32-bits) and this is a
@@ -955,9 +952,6 @@ bool TypePromotionImpl::TryToPromote(Value *V, unsigned PromotedWidth,
 bool TypePromotionImpl::run(Function &F, const TargetMachine *TM,
                             const TargetTransformInfo &TTI,
                             const LoopInfo &LI) {
-  if (DisablePromotion)
-    return false;
-
   LLVM_DEBUG(dbgs() << "IR Promotion: Running on " << F.getName() << "\n");
 
   AllVisited.clear();

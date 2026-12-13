@@ -35,7 +35,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -46,8 +45,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "stack-slot-coloring"
-
-static constexpr bool DisableSharing = false;
 
 namespace {
 
@@ -302,17 +299,14 @@ int StackSlotColoring::ColorSlot(LiveInterval *li) {
   int FI = li->reg().stackSlotIndex();
   uint8_t StackID = MFI->getStackID(FI);
 
-  if (!DisableSharing) {
-
-    // Check if it's possible to reuse any of the used colors.
-    Color = UsedColors[StackID].find_first();
-    while (Color != -1) {
-      if (!Assignments[Color].overlaps(li)) {
-        Share = true;
-        break;
-      }
-      Color = UsedColors[StackID].find_next(Color);
+  // Check if it's possible to reuse any of the used colors.
+  Color = UsedColors[StackID].find_first();
+  while (Color != -1) {
+    if (!Assignments[Color].overlaps(li)) {
+      Share = true;
+      break;
     }
+    Color = UsedColors[StackID].find_next(Color);
   }
 
   if (Color != -1 && MFI->getStackID(Color) != MFI->getStackID(FI)) {

@@ -59,8 +59,6 @@ static constexpr unsigned GainRelativeThreshold = 8;
 // The default mispredict rate (%).
 static constexpr unsigned MispredictDefaultRate = 25;
 
-static constexpr bool DisableLoopLevelHeuristics = false;
-
 namespace {
 
 class SelectOptimizeImpl {
@@ -1144,9 +1142,6 @@ bool SelectOptimizeImpl::checkLoopHeuristics(const Loop *L,
                                              const CostInfo LoopCost[2]) {
   // Loop-level checks to determine if a non-predicated version (with branches)
   // of the loop is more profitable than its predicated version.
-
-  if (DisableLoopLevelHeuristics)
-    return true;
 
   OptimizationRemarkMissed ORmissL(DEBUG_TYPE, "SelectOpti",
                                    &*L->getHeader()->getFirstNonPHIIt());

@@ -135,10 +135,6 @@ using namespace LiveDebugValues;
 #undef DEBUG_TYPE
 #define DEBUG_TYPE "live-debug-values"
 
-// Act more like the VarLoc implementation, by propagating some locations too
-// far and ignoring some transfers.
-static constexpr bool EmulateOldLDV = false;
-
 // Limit for the maximum number of stack slots we should track, past which we
 // will ignore any spills. InstrRefBasedLDV gathers detailed information on all
 // stack slots which leads to high memory consumption, and in some scenarios
@@ -954,11 +950,6 @@ public:
     }
     ActiveMLocs[Src].clear();
     flushDbgValues(Pos, nullptr);
-
-    // XXX XXX XXX "pretend to be old LDV" means dropping all tracking data
-    // about the old location.
-    if (EmulateOldLDV)
-      VarLocs[Src.asU64()] = ValueIDNum::EmptyValue;
   }
 
   MachineInstrBuilder emitMOLoc(const MachineOperand &MO,
@@ -2068,12 +2059,6 @@ InstrRefBasedLDV::isRestoreInstruction(const MachineInstr &MI,
 }
 
 bool InstrRefBasedLDV::transferSpillOrRestoreInst(MachineInstr &MI) {
-  // XXX -- it's too difficult to implement VarLocBasedImpl's  stack location
-  // limitations under the new model. Therefore, when comparing them, compare
-  // versions that don't attempt spills or restores at all.
-  if (EmulateOldLDV)
-    return false;
-
   // Strictly limit ourselves to plain loads and stores, not all instructions
   // that can access the stack.
   int DummyFI = -1;
@@ -2205,15 +2190,6 @@ bool InstrRefBasedLDV::transferRegisterCopy(MachineInstr &MI) {
   // soon. It is more likely that previous register, which is callee saved, is
   // going to stay unclobbered longer, even if it is killed.
   //
-  // For InstrRefBasedImpl, we can track multiple locations per value, so
-  // ignore this condition.
-  if (EmulateOldLDV && !isCalleeSavedReg(DestReg))
-    return false;
-
-  // InstrRefBasedImpl only followed killing copies.
-  if (EmulateOldLDV && !SrcRegOp->isKill())
-    return false;
-
   // Before we update MTracker, remember which values were present in each of
   // the locations about to be overwritten, so that we can recover any
   // potentially clobbered variables.
@@ -2249,10 +2225,6 @@ bool InstrRefBasedLDV::transferRegisterCopy(MachineInstr &MI) {
   if (TTracker && isCalleeSavedReg(DestReg) && SrcRegOp->isKill())
     TTracker->transferMlocs(MTracker->getRegMLoc(SrcReg),
                             MTracker->getRegMLoc(DestReg), MI.getIterator());
-
-  // VarLocBasedImpl would quit tracking the old location after copying.
-  if (EmulateOldLDV && SrcReg != DestReg)
-    MTracker->defReg(SrcReg, CurBB, CurInst);
 
   return true;
 }

@@ -41,7 +41,6 @@
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
@@ -73,10 +72,6 @@ bool LiveIntervalsWrapperPass::runOnMachineFunction(MachineFunction &MF) {
   LLVM_DEBUG(dump());
   return false;
 }
-
-static constexpr bool EnablePrecomputePhysRegs = false;
-
-static constexpr bool UseSegmentSetForPhysRegs = true;
 
 void LiveIntervalsWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
@@ -127,13 +122,6 @@ void LiveIntervals::analyze(MachineFunction &fn) {
   computeVirtRegs();
   computeRegMasks();
   computeLiveInRegUnits();
-
-  if (EnablePrecomputePhysRegs) {
-    // For stress testing, precompute live ranges of all physical register
-    // units, including reserved registers.
-    for (MCRegUnit Unit : TRI->regunits())
-      getRegUnit(Unit);
-  }
 }
 
 unsigned LiveIntervals::removeUnreferencedIntervals() {
@@ -194,7 +182,7 @@ LiveInterval *LiveIntervals::createInterval(Register reg) {
 
 LiveRange *LiveIntervals::createRegUnitRange() {
   // Use segment set to speed-up initial computation of the live range.
-  return new LiveRange(UseSegmentSetForPhysRegs);
+  return new LiveRange(/*UseSegmentSet=*/true);
 }
 
 /// Compute the live interval of a virtual register, based on defs and uses.
@@ -358,8 +346,7 @@ void LiveIntervals::computeRegUnitRange(LiveRange &LR, MCRegUnit Unit) {
   }
 
   // Flush the segment set to the segment vector.
-  if (UseSegmentSetForPhysRegs)
-    LR.flushSegmentSet();
+  LR.flushSegmentSet();
 }
 
 /// Precompute the live ranges of any register units that are live-in to an ABI

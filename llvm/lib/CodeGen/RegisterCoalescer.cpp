@@ -45,7 +45,6 @@
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -61,10 +60,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-static constexpr bool EnableJoining = true;
-static constexpr bool UseTerminalRule = true;
-static constexpr bool VerifyCoalescing = false;
 
 // During rematerialization for a copy, if the def instruction has many other
 // copy uses to be rematerialized, the separate live interval updates are
@@ -4142,8 +4137,6 @@ static bool isTerminalReg(Register DstReg, const MachineInstr &Copy,
 
 bool RegisterCoalescer::applyTerminalRule(const MachineInstr &Copy) const {
   assert(Copy.isCopyLike());
-  if (!UseTerminalRule)
-    return false;
   Register SrcReg, DstReg;
   unsigned SrcSubReg = 0, DstSubReg = 0;
   if (!isMoveInstr(*TRI, &Copy, SrcReg, DstReg, SrcSubReg, DstSubReg))
@@ -4341,15 +4334,11 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
   // splitting optimization.
   JoinSplitEdges = false;
 
-  if (VerifyCoalescing)
-    MF->verify(LIS, SI, "Before register coalescing", &errs());
-
   DbgVRegToValues.clear();
   buildVRegToDbgValueMap(fn);
 
   // Join (coalesce) intervals if requested.
-  if (EnableJoining)
-    joinAllIntervals();
+  joinAllIntervals();
 
   // After deleting a lot of copies, register classes may be less constrained.
   // Removing sub-register operands may allow GR32_ABCD -> GR32 and DPR_VFP2 ->
@@ -4398,8 +4387,5 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
   RegToPHIIdx.clear();
 
   LLVM_DEBUG(LIS->dump());
-
-  if (VerifyCoalescing)
-    MF->verify(LIS, SI, "After register coalescing", &errs());
   return true;
 }

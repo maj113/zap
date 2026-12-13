@@ -43,8 +43,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-static constexpr bool EnableLoopIVHeuristic = true;
-
 //===----------------------------------------------------------------------===//
 //                     Last Insert Point Analysis
 //===----------------------------------------------------------------------===//
@@ -280,7 +278,7 @@ void SplitAnalysis::calcLiveBlockInfo() {
       MFI = LIS.getMBBFromIndex(LVI->start)->getIterator();
   }
 
-  LooksLikeLoopIV = EnableLoopIVHeuristic && UseBlocks.size() == 2 &&
+  LooksLikeLoopIV = UseBlocks.size() == 2 &&
                     any_of(UseBlocks, [this](BlockInfo &BI) {
                       MachineLoop *L = Loops.getLoopFor(BI.MBB);
                       return BI.LiveIn && BI.LiveOut && BI.FirstDef && L &&

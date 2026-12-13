@@ -43,10 +43,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "codegen"
 
-// Printed machine IR annotates instructions and blocks with SlotIndexes when
-// available.
-static constexpr bool PrintSlotIndexes = true;
-
 MachineBasicBlock::MachineBasicBlock(MachineFunction &MF, const BasicBlock *B)
     : BB(B), Number(-1), xParent(&MF) {
   Insts.Parent = this;
@@ -345,7 +341,7 @@ void MachineBasicBlock::print(raw_ostream &OS, ModuleSlotTracker &MST,
     return;
   }
 
-  if (Indexes && PrintSlotIndexes)
+  if (Indexes)
     OS << Indexes->getMBBStartIdx(this) << '\t';
 
   printName(OS, PrintNameIr | PrintNameAttributes, &MST);
@@ -417,7 +413,7 @@ void MachineBasicBlock::print(raw_ostream &OS, ModuleSlotTracker &MST,
 
   bool IsInBundle = false;
   for (const MachineInstr &MI : instrs()) {
-    if (Indexes && PrintSlotIndexes) {
+    if (Indexes) {
       if (Indexes->hasIndex(MI))
         OS << Indexes->getInstructionIndex(MI);
       OS << '\t';
