@@ -19059,12 +19059,16 @@ static void CheckForDuplicateEnumValues(Sema &S, ArrayRef<Decl *> Elements,
     return;
 
   typedef SmallVector<EnumConstantDecl *, 3> ECDVector;
-  typedef SmallVector<std::unique_ptr<ECDVector>, 3> DuplicatesVector;
 
-  typedef llvm::PointerUnion<EnumConstantDecl*, ECDVector*> DeclOrVector;
-
-  // DenseMaps cannot contain the all ones int64_t value, so use unordered_map.
-  typedef std::unordered_map<int64_t, DeclOrVector> ValueToVectorMap;
+  // The first constant without an initializer for each value, and the index
+  // of the value's duplicates in DupVector (or -1). Sorted by value once
+  // filled; a sorted array, because any int64_t (all ones included) can be
+  // a value.
+  struct ValueEntry {
+    int64_t Key;
+    EnumConstantDecl *First;
+    int DupIndex;
+  };
 
   // Use int64_t as a key to avoid needing special handling for map keys.
   auto EnumConstantToKey = [](const EnumConstantDecl *D) {
@@ -19072,8 +19076,8 @@ static void CheckForDuplicateEnumValues(Sema &S, ArrayRef<Decl *> Elements,
     return Val.isSigned() ? Val.getSExtValue() : Val.getZExtValue();
   };
 
-  DuplicatesVector DupVector;
-  ValueToVectorMap EnumMap;
+  SmallVector<ECDVector, 3> DupVector;
+  SmallVector<ValueEntry, 16> EnumMap;
 
   // Populate the EnumMap with all values represented by enum constants without
   // an initializer.
@@ -19091,11 +19095,22 @@ static void CheckForDuplicateEnumValues(Sema &S, ArrayRef<Decl *> Elements,
       continue;
 
     // Duplicate values are handled in the next loop.
-    EnumMap.insert({EnumConstantToKey(ECD), ECD});
+    EnumMap.push_back({(int64_t)EnumConstantToKey(ECD), ECD, -1});
   }
 
   if (EnumMap.size() == 0)
     return;
+
+  // Keep the first constant of each value, as a map insertion would.
+  auto ByKey = [](const ValueEntry &A, const ValueEntry &B) {
+    return A.Key < B.Key;
+  };
+  llvm::stable_sort(EnumMap, ByKey);
+  EnumMap.erase(llvm::unique(EnumMap,
+                             [](const ValueEntry &A, const ValueEntry &B) {
+                               return A.Key == B.Key;
+                             }),
+                EnumMap.end());
 
   // Create vectors for any values that has duplicates.
   for (auto *Element : Elements) {
@@ -19104,51 +19119,46 @@ static void CheckForDuplicateEnumValues(Sema &S, ArrayRef<Decl *> Elements,
     if (!ValidDuplicateEnum(ECD, Enum))
       continue;
 
-    auto Iter = EnumMap.find(EnumConstantToKey(ECD));
-    if (Iter == EnumMap.end())
+    ValueEntry Probe = {(int64_t)EnumConstantToKey(ECD), nullptr, -1};
+    auto Iter = llvm::lower_bound(EnumMap, Probe, ByKey);
+    if (Iter == EnumMap.end() || Iter->Key != Probe.Key)
       continue;
 
-    DeclOrVector& Entry = Iter->second;
-    if (EnumConstantDecl *D = dyn_cast<EnumConstantDecl *>(Entry)) {
+    if (Iter->DupIndex < 0) {
       // Ensure constants are different.
-      if (D == ECD)
+      if (Iter->First == ECD)
         continue;
 
-      // Create new vector and push values onto it.
-      auto Vec = std::make_unique<ECDVector>();
-      Vec->push_back(D);
-      Vec->push_back(ECD);
-
-      // Update entry to point to the duplicates vector.
-      Entry = Vec.get();
-
-      // Store the vector somewhere we can consult later for quick emission of
-      // diagnostics.
-      DupVector.emplace_back(std::move(Vec));
+      // Start the value's duplicates vector, which the diagnostics below
+      // consult.
+      Iter->DupIndex = DupVector.size();
+      ECDVector &Vec = DupVector.emplace_back();
+      Vec.push_back(Iter->First);
+      Vec.push_back(ECD);
       continue;
     }
 
-    ECDVector *Vec = cast<ECDVector *>(Entry);
+    ECDVector &Vec = DupVector[Iter->DupIndex];
     // Make sure constants are not added more than once.
-    if (*Vec->begin() == ECD)
+    if (Vec.front() == ECD)
       continue;
 
-    Vec->push_back(ECD);
+    Vec.push_back(ECD);
   }
 
   // Emit diagnostics.
-  for (const auto &Vec : DupVector) {
-    assert(Vec->size() > 1 && "ECDVector should have at least 2 elements.");
+  for (const ECDVector &Vec : DupVector) {
+    assert(Vec.size() > 1 && "ECDVector should have at least 2 elements.");
 
     // Emit warning for one enum constant.
-    auto *FirstECD = Vec->front();
+    auto *FirstECD = Vec.front();
     S.Diag(FirstECD->getLocation(), diag::warn_duplicate_enum_values)
       << FirstECD << toString(FirstECD->getInitVal(), 10)
       << FirstECD->getSourceRange();
 
     // Emit one note for each of the remaining enum constants with
     // the same value.
-    for (auto *ECD : llvm::drop_begin(*Vec))
+    for (auto *ECD : llvm::drop_begin(Vec))
       S.Diag(ECD->getLocation(), diag::note_duplicate_element)
         << ECD << toString(ECD->getInitVal(), 10)
         << ECD->getSourceRange();
