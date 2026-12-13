@@ -435,6 +435,15 @@
 #define LLVM_REQUIRE_CONSTANT_INITIALIZATION
 #endif
 
+/// LLVM_NO_DESTROY - Apply this to a constant-initialized global whose
+/// destructor only frees memory: it is not destroyed at exit, so the program
+/// registers no exit-time destructor and runs no initializer before main.
+#if LLVM_HAS_CPP_ATTRIBUTE(clang::no_destroy)
+#define LLVM_NO_DESTROY [[clang::no_destroy]]
+#else
+#define LLVM_NO_DESTROY
+#endif
+
 /// LLVM_GSL_OWNER - Apply this to owning classes like SmallVector to enable
 /// lifetime warnings.
 #if LLVM_HAS_CPP_ATTRIBUTE(gsl::Owner)

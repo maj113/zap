@@ -35,7 +35,7 @@ static_assert(sizeof(void *) != 8 || sizeof(ConcatInputSection) ==
               "Try to minimize ConcatInputSection's size, we create many "
               "instances of it");
 
-std::vector<ConcatInputSection *> macho::inputSections;
+LLVM_NO_DESTROY std::vector<ConcatInputSection *> macho::inputSections;
 int macho::inputSectionsOrder = 0;
 
 // Call this function to add a new InputSection and have it routed to the

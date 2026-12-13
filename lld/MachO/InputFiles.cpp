@@ -100,8 +100,8 @@ std::string lld::toString(const Section &sec) {
   return (toString(sec.file) + ":(" + sec.name + ")").str();
 }
 
-SetVector<InputFile *> macho::inputFiles;
-std::unique_ptr<TarWriter> macho::tar;
+LLVM_NO_DESTROY SetVector<InputFile *> macho::inputFiles;
+LLVM_NO_DESTROY std::unique_ptr<TarWriter> macho::tar;
 int InputFile::idCount = 0;
 
 static VersionTuple decodeVersion(uint32_t version) {
@@ -216,7 +216,8 @@ static bool compatWithTargetArch(const InputFile *file, const Header *hdr) {
 // level, and other files like the filelist that are only read once.
 // Theoretically this caching could be more efficient by hoisting it, but that
 // would require altering many callers to track the state.
-DenseMap<CachedHashStringRef, MemoryBufferRef> macho::cachedReads;
+LLVM_NO_DESTROY DenseMap<CachedHashStringRef, MemoryBufferRef>
+    macho::cachedReads;
 // Open a given file path and return it as a memory-mapped file.
 std::optional<MemoryBufferRef> macho::readFile(StringRef path) {
   CachedHashStringRef key(path);
@@ -1049,7 +1050,7 @@ void ObjFile::parseLinkerOptions(SmallVectorImpl<StringRef> &LCLinkerOptions) {
   }
 }
 
-SmallVector<StringRef> macho::unprocessedLCLinkerOptions;
+LLVM_NO_DESTROY SmallVector<StringRef> macho::unprocessedLCLinkerOptions;
 ObjFile::ObjFile(MemoryBufferRef mb, uint32_t modTime, StringRef archiveName,
                  bool lazy, bool forceHidden, bool compatArch,
                  bool builtFromBitcode)
