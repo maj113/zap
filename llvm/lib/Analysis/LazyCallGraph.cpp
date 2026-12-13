@@ -229,53 +229,6 @@ void LazyCallGraph::SCC::verify() {
 }
 #endif
 
-bool LazyCallGraph::SCC::isParentOf(const SCC &C) const {
-  if (this == &C)
-    return false;
-
-  for (Node &N : *this)
-    for (Edge &E : N->calls())
-      if (OuterRefSCC->G->lookupSCC(E.getNode()) == &C)
-        return true;
-
-  // No edges found.
-  return false;
-}
-
-bool LazyCallGraph::SCC::isAncestorOf(const SCC &TargetC) const {
-  if (this == &TargetC)
-    return false;
-
-  LazyCallGraph &G = *OuterRefSCC->G;
-
-  // Start with this SCC.
-  SmallPtrSet<const SCC *, 16> Visited = {this};
-  SmallVector<const SCC *, 16> Worklist = {this};
-
-  // Walk down the graph until we run out of edges or find a path to TargetC.
-  do {
-    const SCC &C = *Worklist.pop_back_val();
-    for (Node &N : C)
-      for (Edge &E : N->calls()) {
-        SCC *CalleeC = G.lookupSCC(E.getNode());
-        if (!CalleeC)
-          continue;
-
-        // If the callee's SCC is the TargetC, we're done.
-        if (CalleeC == &TargetC)
-          return true;
-
-        // If this is the first time we've reached this SCC, put it on the
-        // worklist to recurse through.
-        if (Visited.insert(CalleeC).second)
-          Worklist.push_back(CalleeC);
-      }
-  } while (!Worklist.empty());
-
-  // No paths found.
-  return false;
-}
-
 LazyCallGraph::RefSCC::RefSCC(LazyCallGraph &G) : G(&G) {}
 
 #ifndef NDEBUG
@@ -322,48 +275,6 @@ void LazyCallGraph::RefSCC::verify() {
 
 }
 #endif
-
-bool LazyCallGraph::RefSCC::isParentOf(const RefSCC &RC) const {
-  if (&RC == this)
-    return false;
-
-  // Search all edges to see if this is a parent.
-  for (SCC &C : *this)
-    for (Node &N : C)
-      for (Edge &E : *N)
-        if (G->lookupRefSCC(E.getNode()) == &RC)
-          return true;
-
-  return false;
-}
-
-bool LazyCallGraph::RefSCC::isAncestorOf(const RefSCC &RC) const {
-  if (&RC == this)
-    return false;
-
-  // For each descendant of this RefSCC, see if one of its children is the
-  // argument. If not, add that descendant to the worklist and continue
-  // searching.
-  SmallVector<const RefSCC *, 4> Worklist;
-  SmallPtrSet<const RefSCC *, 4> Visited;
-  Worklist.push_back(this);
-  Visited.insert(this);
-  do {
-    const RefSCC &DescendantRC = *Worklist.pop_back_val();
-    for (SCC &C : DescendantRC)
-      for (Node &N : C)
-        for (Edge &E : *N) {
-          auto *ChildRC = G->lookupRefSCC(E.getNode());
-          if (ChildRC == &RC)
-            return true;
-          if (!ChildRC || !Visited.insert(ChildRC).second)
-            continue;
-          Worklist.push_back(ChildRC);
-        }
-  } while (!Worklist.empty());
-
-  return false;
-}
 
 /// Generic helper that updates a postorder sequence of SCCs for a potentially
 /// cycle-introducing edge insertion.

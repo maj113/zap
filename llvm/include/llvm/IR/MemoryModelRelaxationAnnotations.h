@@ -85,23 +85,9 @@ public:
 
   /// @}
 
-  /// \name Compatibility Helpers
-  /// @{
-
-  /// \returns whether the MMRAs on \p A and \p B are compatible.
-  static bool checkCompatibility(const Instruction &A, const Instruction &B) {
-    return MMRAMetadata(A).isCompatibleWith(B);
-  }
-
-  /// \returns whether this set of tags is compatible with \p Other.
-  LLVM_ABI bool isCompatibleWith(const MMRAMetadata &Other) const;
-
-  /// @}
-
   /// \name Content Queries
   /// @{
 
-  LLVM_ABI bool hasTag(StringRef Prefix, StringRef Suffix) const;
   LLVM_ABI bool hasTagWithPrefix(StringRef Prefix) const;
 
   LLVM_ABI const_iterator begin() const;
