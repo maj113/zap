@@ -24,8 +24,10 @@
 #define LLVM_WINDOWS_PREFER_FORWARD_SLASH 0
 
 /* llvm-pe: define to 1 if LLVM is built without unwind tables, and to 0
-   otherwise. */
+   otherwise (the rules' --option debuginfo defines it 0). */
+#ifndef LLVM_PE_NO_UNWIND_TABLES
 #define LLVM_PE_NO_UNWIND_TABLES 1
+#endif
 
 /* Define to 1 if you have the `backtrace' function. */
 /* #undef HAVE_BACKTRACE */

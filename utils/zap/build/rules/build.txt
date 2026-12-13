@@ -34,18 +34,24 @@ flags /GS- /clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-co
     -Wno-unused-parameter -Wwrite-strings -Wcast-qual -Wmissing-field-initializers -Wimplicit-fallthrough
     -Wcovered-switch-default cxx:-Wno-noexcept-type cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor
     cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported
-    /Gw cxx:-Xclang cxx:-fno-pch-timestamp /clang:-fno-asynchronous-unwind-tables /clang:-fno-unwind-tables /O2 /Ob2
-    /clang:-O3 /DNDEBUG -MT !lto_thin:!lto_full:/Brepro cxx:/EHs-c- cxx:/GR-
+    /Gw cxx:-Xclang cxx:-fno-pch-timestamp !debuginfo:/clang:-fno-asynchronous-unwind-tables
+    !debuginfo:/clang:-fno-unwind-tables /O2 /Ob2 /clang:-O3 /DNDEBUG -MT !lto_thin:!lto_full:/Brepro cxx:/EHs-c- cxx:/GR-
 # Release mode, for comparisons with the pin (its build directory keeps the mode: a new one, or the same one emptied):
 # --option lto_thin (the pin's ThinLTO) or --option lto_full, the LTO back ends at -O3 on 2 threads; --option profile:
 # optimise with the instrumentation profile BUILD/zap.profdata (llvm-profdata merge of a training run's .profraw)
 flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata
+# Measurement modes (utils/zap/profile/variant.py): --option trace, the compiler's -ftime-trace beside each object;
+# --option debuginfo, the binaries a sampling profiler reads: CodeView (/Z7), PDBs, unwind tables (so stacks can be
+# walked, and crash recovery unwinds again) and the release's section folding, without the branch relaxation (lld-link
+# refuses it with /DEBUG)
+flags trace:/clang:-ftime-trace trace:/clang:-ftime-trace-granularity=100 debuginfo:/Z7
 # The links (every program is CRT: the C runtime's entry): rpmalloc replaces the allocator (-INCLUDE:malloc), the
 # fork's code generation and lld's branch relaxation, a 10 MB stack
 link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1
-    /mllvm:-x86-internal-cc /mllvm:-align-loops=1 /OPT:LLDBRANCHRELAX /INCREMENTAL:NO /subsystem:console
+    /mllvm:-x86-internal-cc /mllvm:-align-loops=1 !debuginfo:/OPT:LLDBRANCHRELAX /INCREMENTAL:NO /subsystem:console
     /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3 lto_thin:/opt:lldltojobs=2
-    lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache
+    lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG debuginfo:/OPT:REF
+    debuginfo:/OPT:ICF
 end
 if linux
 set host ${config}/linux
@@ -106,13 +112,17 @@ precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen
     LLVMTableGenCommon LLVMCodeGenTypes llvm-tblgen LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMTextAPI
     LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld clang-tblgen clangLex clangBasic
-    clangParse clangOptions clangFrontendTool clangDriver llvm-profdata-objects lld-objects
+    clangParse clangOptions clangFrontendTool clangDriver llvm-profdata-objects lld-objects EXCLUDE
+    windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
 # ConstantFolding.cpp folds with the host's floating point exceptions, so it compiles without the PCH
 precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMAnalysis
     LLVMTransformUtils LLVMTarget LLVMInstCombine LLVMAggressiveInstCombine LLVMScalarOpts LLVMBitWriter
     LLVMVectorize LLVMLinker LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses LLVMCFGuard lldMachO lldELF lldCOFF
     LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects EXCLUDE llvm/lib/Analysis/ConstantFolding
 options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
+# --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
+# the PCH, built without the definition)
+options windows:debuginfo:/DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
 precompile clangAST clang/AST/pch.h TARGETS clangSerialization clangSema clangEdit clangAnalysisLifetimeSafety
