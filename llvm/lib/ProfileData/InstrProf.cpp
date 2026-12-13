@@ -38,6 +38,7 @@
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Printf.h"
 #include "llvm/Support/SwapByteOrder.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
@@ -1558,7 +1559,7 @@ void OverlapStats::dump(raw_fd_ostream &OS) const {
       strncpy(ProfileKindName, "VTable", 19);
       break;
     default:
-      snprintf(ProfileKindName, 19, "VP[%d]", I);
+      formatToBuffer(ProfileKindName, 19, "VP[%d]", I);
       break;
     }
     OS << "  " << ProfileKindName
