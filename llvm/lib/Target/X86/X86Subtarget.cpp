@@ -268,13 +268,10 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   if (HasEGPR && !hasSSE1() && isTargetWin64())
     reportFatalUsageError("EGPR on Windows x64 requires SSE");
 
-  // Stack alignment is 16 bytes on Darwin, Linux, kFreeBSD, Hurd and for all
-  // 64-bit targets.  On Solaris (32-bit), stack alignment is 4 bytes
-  // following the i386 psABI, while on Illumos it is always 16 bytes.
+  // Stack alignment is 16 bytes on Darwin, Linux and for all 64-bit targets.
   if (StackAlignOverride)
     stackAlignment = *StackAlignOverride;
-  else if (isTargetDarwin() || isTargetLinux() || isTargetKFreeBSD() ||
-           isTargetHurd() || Is64Bit)
+  else if (isTargetDarwin() || isTargetLinux() || Is64Bit)
     stackAlignment = Align(16);
 
   // Consume the vector width attribute or apply any target specific limit.

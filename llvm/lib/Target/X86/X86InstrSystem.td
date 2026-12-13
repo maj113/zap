@@ -78,10 +78,7 @@ let hasSideEffects = 1, Defs = [RSP, EFLAGS] in {
 } // hasSideEffects = 1, Defs = [RSP, EFLAGS]
 } // SchedRW
 
-def : Pat<(debugtrap),
-          (INT3)>, Requires<[NotPS]>;
-def : Pat<(debugtrap),
-          (INT (i8 0x41))>, Requires<[IsPS]>;
+def : Pat<(debugtrap), (INT3)>;
 
 //===----------------------------------------------------------------------===//
 //  Input/Output Instructions.

@@ -248,7 +248,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     }
 
     // Use this predicate to set REX prefix for X86_64 targets.
-    bool IsX64 = STI->isTargetWin64() || STI->isTargetUEFI64();
+    bool IsX64 = STI->isTargetWin64();
     // Jump to label or value in register.
     if (Opcode == X86::TCRETURNdi || Opcode == X86::TCRETURNdicc ||
         Opcode == X86::TCRETURNdi64 || Opcode == X86::TCRETURNdi64cc) {
@@ -301,7 +301,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
               TII->get(IsX64 ? X86::TAILJMPr64_REX : X86::TAILJMPr64))
           .add(JumpTarget);
     } else {
-      assert(!IsX64 && "Win64 and UEFI64 require REX for indirect jumps.");
+      assert(!IsX64 && "Win64 requires REX for indirect jumps.");
       JumpTarget.setIsKill();
       BuildMI(MBB, MBBI, DL, TII->get(X86::TAILJMPr))
           .add(JumpTarget);
@@ -332,9 +332,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       unsigned PopOpcode = STI->is64Bit() ? X86::POP64r : X86::POP32r;
       unsigned JumpOpcode = X86::JMP32r;
       if (Uses64BitFramePtr)
-        JumpOpcode = STI->isTargetWin64() || STI->isTargetUEFI64()
-                         ? X86::JMP64r_REX
-                         : X86::JMP64r;
+        JumpOpcode = STI->isTargetWin64() ? X86::JMP64r_REX : X86::JMP64r;
       BuildMI(MBB, MBBI, DL, TII->get(PopOpcode))
           .addReg(DestAddr.getReg(), RegState::Define);
       BuildMI(MBB, MBBI, DL, TII->get(JumpOpcode)).addReg(DestAddr.getReg());

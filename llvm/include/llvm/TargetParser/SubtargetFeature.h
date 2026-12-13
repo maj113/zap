@@ -31,7 +31,6 @@
 namespace llvm {
 
 class raw_ostream;
-class Triple;
 
 const unsigned MAX_SUBTARGET_WORDS = 7;
 const unsigned MAX_SUBTARGET_FEATURES = MAX_SUBTARGET_WORDS * 64;
@@ -231,9 +230,6 @@ public:
 
   /// Prints feature string.
   LLVM_ABI void print(raw_ostream &OS) const;
-
-  /// Adds the default features for the specified target triple.
-  LLVM_ABI void getDefaultSubtargetFeatures(const Triple &Triple);
 
   /// Determine if a feature has a flag; '+' or '-'
   static bool hasFlag(StringRef Feature) {

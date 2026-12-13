@@ -50,7 +50,6 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
   Is64Bit = TT.isX86_64();
   IsTarget64BitLP64 = Is64Bit && !TT.isX32();
   IsWin64 = Is64Bit && TT.isOSWindows();
-  IsUEFI64 = Is64Bit && TT.isUEFI();
 
   // Use a callee-saved register as the base pointer.  These registers must
   // not conflict with any ABI requirements.  For example, in 32-bit mode PIC
@@ -335,7 +334,7 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   }
 
   if (Is64Bit) {
-    if (IsWin64 || IsUEFI64) {
+    if (IsWin64) {
       if (HasSSE)
         return HasEGPR ? CSR_Win64_APX_SaveList : CSR_Win64_SaveList;
       return CSR_Win64_NoSSE_SaveList;
@@ -475,7 +474,7 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   // Unlike getCalleeSavedRegs(), we don't have MMI so we can't check
   // callsEHReturn().
   if (Is64Bit) {
-    if (IsWin64 || IsUEFI64)
+    if (IsWin64)
       return HasEGPR ? CSR_Win64_APX_RegMask : CSR_Win64_RegMask;
     return CSR_64_RegMask;
   }

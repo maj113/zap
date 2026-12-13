@@ -335,7 +335,7 @@ CCAssignFn *AArch64FastISel::CCAssignFnForCall(CallingConv::ID CC) const {
     return CC_AArch64_Win64_CFGuard_Check;
   if (Subtarget->isTargetDarwin())
     return CC_AArch64_DarwinPCS;
-  if (Subtarget->isTargetWindowsOrUEFI())
+  if (Subtarget->isTargetWindows())
     return CC_AArch64_Win64PCS;
   return CC_AArch64_AAPCS;
 }
@@ -3192,7 +3192,7 @@ bool AArch64FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   // The weak function target may be zero; in that case we must use indirect
   // addressing via a stub on windows as it may be out of range for a
   // PC-relative jump.
-  if (Subtarget->isTargetWindowsOrUEFI() && Addr.getGlobalValue() &&
+  if (Subtarget->isTargetWindows() && Addr.getGlobalValue() &&
       Addr.getGlobalValue()->hasExternalWeakLinkage())
     return false;
 

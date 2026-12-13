@@ -17,7 +17,6 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/raw_ostream.h"
-#include "llvm/TargetParser/Triple.h"
 #include <string>
 #include <vector>
 
@@ -58,20 +57,4 @@ void SubtargetFeatures::print(raw_ostream &OS) const {
   for (const auto &F : Features)
     OS << F << " ";
   OS << "\n";
-}
-
-void SubtargetFeatures::getDefaultSubtargetFeatures(const Triple& Triple) {
-  // FIXME: This is an inelegant way of specifying the features of a
-  // subtarget. It would be better if we could encode this information
-  // into the IR.
-  if (Triple.getVendor() == Triple::Apple) {
-    if (Triple.getArch() == Triple::ppc) {
-      // powerpc-apple-*
-      AddFeature("altivec");
-    } else if (Triple.getArch() == Triple::ppc64) {
-      // powerpc64-apple-*
-      AddFeature("64bit");
-      AddFeature("altivec");
-    }
-  }
 }
