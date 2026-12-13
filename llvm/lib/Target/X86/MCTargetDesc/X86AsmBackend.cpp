@@ -608,8 +608,8 @@ MCFixupKindInfo X86AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
       // clang-format on
   };
 
-  // Fixup kinds from .reloc directive are like R_386_NONE/R_X86_64_NONE. They
-  // do not require any extra processing.
+  // Fixup kinds from .reloc directive are like R_X86_64_NONE. They do not
+  // require any extra processing.
   if (mc::isRelocation(Kind))
     return {};
 
@@ -1124,7 +1124,7 @@ public:
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createX86ELFObjectWriter(/*IsELF64*/ true, OSABI, ELF::EM_X86_64);
+    return createX86ELFObjectWriter(OSABI);
   }
 };
 

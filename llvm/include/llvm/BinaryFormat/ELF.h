@@ -181,11 +181,6 @@ enum {
 #include "ELFRelocs/x86_64.def"
 };
 
-// i386 relocations.
-enum {
-#include "ELFRelocs/i386.def"
-};
-
 // ELF Relocation types for AArch64
 enum {
 #include "ELFRelocs/AArch64.def"

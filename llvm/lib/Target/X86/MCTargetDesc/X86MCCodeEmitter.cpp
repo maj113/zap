@@ -767,7 +767,7 @@ void X86MCCodeEmitter::emitMemModRMByte(
         auto *Sym = dyn_cast<MCSymbolRefExpr>(Disp.getExpr());
         if (Sym && Sym->getSpecifier() == X86::S_TLSCALL) {
           // This is exclusively used by call *a@tlscall(base). The relocation
-          // (R_386_TLSCALL or R_X86_64_TLSCALL) applies to the beginning.
+          // (R_X86_64_TLSCALL) applies to the beginning.
           Fixups.push_back(MCFixup::create(0, Sym, FK_NONE));
           emitByte(modRMByte(0, RegOpcodeField, BaseRegNo), CB);
           return;

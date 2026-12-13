@@ -24,12 +24,11 @@
 using namespace llvm;
 
 namespace {
-enum X86_32RelType { RT32_NONE, RT32_32, RT32_16, RT32_8 };
 enum X86_64RelType { RT64_NONE, RT64_64, RT64_32, RT64_32S, RT64_16, RT64_8 };
 
 class X86ELFObjectWriter : public MCELFObjectTargetWriter {
 public:
-  X86ELFObjectWriter(bool IsELF64, uint8_t OSABI, uint16_t EMachine);
+  explicit X86ELFObjectWriter(uint8_t OSABI);
   ~X86ELFObjectWriter() override = default;
 
 protected:
@@ -39,9 +38,6 @@ protected:
 
   void checkIs32(SMLoc Loc, X86_64RelType Type) const;
   void checkIs64(SMLoc Loc, X86_64RelType Type) const;
-  unsigned getRelocType32(SMLoc Loc, X86::Specifier Specifier,
-                          X86_32RelType Type, bool IsPCRel,
-                          MCFixupKind Kind) const;
   unsigned getRelocType64(SMLoc Loc, X86::Specifier Specifier,
                           X86_64RelType Type, bool IsPCRel,
                           MCFixupKind Kind) const;
@@ -49,12 +45,9 @@ protected:
 
 } // end anonymous namespace
 
-X86ELFObjectWriter::X86ELFObjectWriter(bool IsELF64, uint8_t OSABI,
-                                       uint16_t EMachine)
-    : MCELFObjectTargetWriter(IsELF64, OSABI, EMachine,
-                              // Only i386 uses Rel instead of RelA.
-                              /*HasRelocationAddend*/
-                              EMachine != ELF::EM_386) {}
+X86ELFObjectWriter::X86ELFObjectWriter(uint8_t OSABI)
+    : MCELFObjectTargetWriter(/*Is64Bit=*/true, OSABI, ELF::EM_X86_64,
+                              /*HasRelocationAddend=*/true) {}
 
 static X86_64RelType getType64(MCFixupKind Kind, X86::Specifier &Specifier,
                                bool &IsPCRel) {
@@ -240,97 +233,6 @@ unsigned X86ELFObjectWriter::getRelocType64(SMLoc Loc, X86::Specifier Specifier,
   }
 }
 
-unsigned X86ELFObjectWriter::getRelocType32(SMLoc Loc, X86::Specifier Specifier,
-                                            X86_32RelType Type, bool IsPCRel,
-                                            MCFixupKind Kind) const {
-  switch (Specifier) {
-  default:
-    llvm_unreachable("Unimplemented");
-  case X86::S_None:
-  case X86::S_ABS8:
-    switch (Type) {
-    case RT32_NONE:
-      if (Specifier == X86::S_None)
-        return ELF::R_386_NONE;
-      llvm_unreachable("Unimplemented");
-    case RT32_32:
-      return IsPCRel ? ELF::R_386_PC32 : ELF::R_386_32;
-    case RT32_16:
-      return IsPCRel ? ELF::R_386_PC16 : ELF::R_386_16;
-    case RT32_8:
-      return IsPCRel ? ELF::R_386_PC8 : ELF::R_386_8;
-    }
-    llvm_unreachable("unexpected relocation type!");
-  case X86::S_GOT:
-    if (Type != RT32_32)
-      break;
-    if (IsPCRel)
-      return ELF::R_386_GOTPC;
-    // Older versions of ld.bfd/ld.gold/lld do not support R_386_GOT32X and we
-    // want to maintain compatibility.
-    if (!getContext().getTargetOptions().X86RelaxRelocations)
-      return ELF::R_386_GOT32;
-
-    return Kind == X86::reloc_signed_4byte_relax ? ELF::R_386_GOT32X
-                                                 : ELF::R_386_GOT32;
-  case X86::S_GOTOFF:
-    assert(!IsPCRel);
-    if (Type != RT32_32)
-      break;
-    return ELF::R_386_GOTOFF;
-  case X86::S_TLSCALL:
-    return ELF::R_386_TLS_DESC_CALL;
-  case X86::S_TLSDESC:
-    return ELF::R_386_TLS_GOTDESC;
-  case X86::S_TPOFF:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_LE_32;
-  case X86::S_DTPOFF:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_LDO_32;
-  case X86::S_TLSGD:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_GD;
-  case X86::S_GOTTPOFF:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_IE_32;
-  case X86::S_PLT:
-    if (Type != RT32_32)
-      break;
-    return ELF::R_386_PLT32;
-  case X86::S_INDNTPOFF:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_IE;
-  case X86::S_NTPOFF:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_LE;
-  case X86::S_GOTNTPOFF:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_GOTIE;
-  case X86::S_TLSLDM:
-    if (Type != RT32_32)
-      break;
-    assert(!IsPCRel);
-    return ELF::R_386_TLS_LDM;
-  }
-  reportError(Loc, "unsupported relocation type");
-  return ELF::R_386_NONE;
-}
-
 unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
                                           const MCValue &Target,
                                           bool IsPCRel) const {
@@ -356,30 +258,7 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
   }
 
   X86_64RelType Type = getType64(Kind, Specifier, IsPCRel);
-  if (getEMachine() == ELF::EM_X86_64)
-    return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
-
-  assert(getEMachine() == ELF::EM_386 && "Unsupported ELF machine type.");
-
-  X86_32RelType RelType = RT32_NONE;
-  switch (Type) {
-  case RT64_NONE:
-    break;
-  case RT64_64:
-    reportError(Fixup.getLoc(), "unsupported relocation type");
-    return ELF::R_386_NONE;
-  case RT64_32:
-  case RT64_32S:
-    RelType = RT32_32;
-    break;
-  case RT64_16:
-    RelType = RT32_16;
-    break;
-  case RT64_8:
-    RelType = RT32_8;
-    break;
-  }
-  return getRelocType32(Fixup.getLoc(), Specifier, RelType, IsPCRel, Kind);
+  return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
 }
 
 bool X86ELFObjectWriter::needsRelocateWithSymbol(const MCValue &V,
@@ -396,6 +275,6 @@ bool X86ELFObjectWriter::needsRelocateWithSymbol(const MCValue &V,
 }
 
 std::unique_ptr<MCObjectTargetWriter>
-llvm::createX86ELFObjectWriter(bool IsELF64, uint8_t OSABI, uint16_t EMachine) {
-  return std::make_unique<X86ELFObjectWriter>(IsELF64, OSABI, EMachine);
+llvm::createX86ELFObjectWriter(uint8_t OSABI) {
+  return std::make_unique<X86ELFObjectWriter>(OSABI);
 }

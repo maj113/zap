@@ -1100,12 +1100,6 @@ bool ELFObjectWriter::useSectionSymbol(const MCValue &Val,
     if (Flags & ELF::SHF_MERGE) {
       if (C != 0)
         return false;
-
-      // gold<2.34 incorrectly ignored the addend for R_386_GOTOFF (9)
-      // (http://sourceware.org/PR16794).
-      if (TargetObjectWriter->getEMachine() == ELF::EM_386 &&
-          Type == ELF::R_386_GOTOFF)
-        return false;
     }
 
     // Most TLS relocations use a got, so they need the symbol. Even those that
