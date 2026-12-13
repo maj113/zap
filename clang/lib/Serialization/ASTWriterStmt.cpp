@@ -649,15 +649,6 @@ void ASTStmtWriter::VisitCapturedStmt(CapturedStmt *S) {
   Code = serialization::STMT_CAPTURED;
 }
 
-void ASTStmtWriter::VisitSYCLKernelCallStmt(SYCLKernelCallStmt *S) {
-  VisitStmt(S);
-  Record.AddStmt(S->getOriginalStmt());
-  Record.AddStmt(S->getKernelLaunchStmt());
-  Record.AddDeclRef(S->getOutlinedFunctionDecl());
-
-  Code = serialization::STMT_SYCLKERNELCALL;
-}
-
 void ASTStmtWriter::VisitExpr(Expr *E) {
   VisitStmt(E);
 
@@ -698,27 +689,6 @@ void ASTStmtWriter::VisitOpenACCAsteriskSizeExpr(OpenACCAsteriskSizeExpr *E) {
   VisitExpr(E);
   Record.AddSourceLocation(E->getLocation());
   Code = serialization::EXPR_OPENACC_ASTERISK_SIZE;
-}
-
-void ASTStmtWriter::VisitSYCLUniqueStableNameExpr(SYCLUniqueStableNameExpr *E) {
-  VisitExpr(E);
-
-  Record.AddSourceLocation(E->getLocation());
-  Record.AddSourceLocation(E->getLParenLocation());
-  Record.AddSourceLocation(E->getRParenLocation());
-  Record.AddTypeSourceInfo(E->getTypeSourceInfo());
-
-  Code = serialization::EXPR_SYCL_UNIQUE_STABLE_NAME;
-}
-
-void ASTStmtWriter::VisitUnresolvedSYCLKernelCallStmt(
-    UnresolvedSYCLKernelCallStmt *S) {
-  VisitStmt(S);
-
-  Record.AddStmt(S->getOriginalStmt());
-  Record.AddStmt(S->getKernelLaunchIdExpr());
-
-  Code = serialization::STMT_UNRESOLVED_SYCL_KERNEL_CALL;
 }
 
 void ASTStmtWriter::VisitPredefinedExpr(PredefinedExpr *E) {

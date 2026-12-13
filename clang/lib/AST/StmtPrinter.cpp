@@ -31,7 +31,6 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtOpenMP.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
@@ -631,10 +630,6 @@ void StmtPrinter::VisitMSAsmStmt(MSAsmStmt *Node) {
 
 void StmtPrinter::VisitCapturedStmt(CapturedStmt *Node) {
   PrintStmt(Node->getCapturedDecl()->getBody());
-}
-
-void StmtPrinter::VisitSYCLKernelCallStmt(SYCLKernelCallStmt *Node) {
-  PrintStmt(Node->getOriginalStmt());
 }
 
 void StmtPrinter::VisitObjCAtTryStmt(ObjCAtTryStmt *Node) {
@@ -1532,18 +1527,6 @@ void StmtPrinter::VisitObjCSubscriptRefExpr(ObjCSubscriptRefExpr *Node) {
   OS << "[";
   PrintExpr(Node->getKeyExpr());
   OS << "]";
-}
-
-void StmtPrinter::VisitSYCLUniqueStableNameExpr(
-    SYCLUniqueStableNameExpr *Node) {
-  OS << "__builtin_sycl_unique_stable_name(";
-  Node->getTypeSourceInfo()->getType().print(OS, Policy);
-  OS << ")";
-}
-
-void StmtPrinter::VisitUnresolvedSYCLKernelCallStmt(
-    UnresolvedSYCLKernelCallStmt *Node) {
-  PrintStmt(Node->getOriginalStmt());
 }
 
 void StmtPrinter::VisitPredefinedExpr(PredefinedExpr *Node) {

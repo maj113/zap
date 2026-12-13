@@ -584,16 +584,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   LangOpts.NamedLoops =
       Args.hasFlag(OPT_fnamed_loops, OPT_fno_named_loops, LangOpts.C2y);
 
-  // Prevent the user from specifying both -fsycl-is-device and -fsycl-is-host.
-  if (LangOpts.SYCLIsDevice && LangOpts.SYCLIsHost)
-    Diags.Report(diag::err_drv_argument_not_allowed_with) << "-fsycl-is-device"
-                                                          << "-fsycl-is-host";
-
-  // SYCL requires C++; reject C inputs on both device and host.
-  if ((LangOpts.SYCLIsDevice || LangOpts.SYCLIsHost) && !LangOpts.CPlusPlus)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << GetInputKindName(IK) << "-fsycl";
-
   if (Args.hasArg(OPT_fgnu89_inline) && LangOpts.CPlusPlus)
     Diags.Report(diag::err_drv_argument_not_allowed_with)
         << "-fgnu89-inline" << GetInputKindName(IK);
@@ -3330,16 +3320,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     }
   }
 
-  if ((Args.hasArg(OPT_fsycl_is_device) || Args.hasArg(OPT_fsycl_is_host)) &&
-      !Args.hasArg(OPT_sycl_std_EQ)) {
-    // If the user supplied -fsycl-is-device or -fsycl-is-host, but failed to
-    // provide -sycl-std=, we want to default it to whatever the default SYCL
-    // version is. I could not find a way to express this with the options
-    // tablegen because we still want this value to be SYCL_None when the user
-    // is not in device or host mode.
-    Opts.setSYCLVersion(LangOptions::SYCL_Default);
-  }
-
   if (Opts.ObjC) {
     if (Arg *arg = Args.getLastArg(OPT_fobjc_runtime_EQ)) {
       StringRef value = arg->getValue();
@@ -4192,13 +4172,6 @@ bool CompilerInvocation::CreateFromArgsImpl(
   // Set the triple of the host for OpenMP device compile.
   if (LangOpts.OpenMPIsTargetDevice)
     Res.getTargetOpts().HostTriple = Res.getFrontendOpts().AuxTriple;
-
-  // Set the default and host triples for SYCL device compilation.
-  if (LangOpts.SYCLIsDevice) {
-    if (!Args.hasArg(options::OPT_triple))
-      Res.getTargetOpts().Triple = "spirv64-unknown-unknown";
-    Res.getTargetOpts().HostTriple = Res.getFrontendOpts().AuxTriple;
-  }
 
   ParseCodeGenArgs(Res.getCodeGenOpts(), Args, DashX, Diags, T,
                    Res.getFrontendOpts().OutputFile, LangOpts);

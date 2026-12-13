@@ -23,7 +23,6 @@
 #include "clang/AST/ExternalASTSource.h"
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/AST/RawCommentList.h"
-#include "clang/AST/SYCLKernelInfo.h"
 #include "clang/AST/TemplateName.h"
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeOrdering.h"
@@ -1438,11 +1437,6 @@ public:
 
   /// Functions whose device body should be replaced with a trap stub.
   llvm::SmallPtrSet<const FunctionDecl *, 4> CUDADeviceInvalidFuncs;
-
-  /// Map of SYCL kernels indexed by the unique type used to name the kernel.
-  /// Entries are not serialized but are recreated on deserialization of a
-  /// sycl_kernel_entry_point attributed function declaration.
-  llvm::DenseMap<CanQualType, SYCLKernelInfo> SYCLKernels;
 
   /// For capturing lambdas with an explicit object parameter whose type is
   /// derived from the lambda type, we need to perform derived-to-base
@@ -3732,24 +3726,6 @@ public:
                              const FunctionDecl *) const;
   void getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
                              GlobalDecl GD) const;
-
-  /// Generates and stores SYCL kernel metadata for the provided
-  /// SYCL kernel entry point function. The provided function must have
-  /// an attached sycl_kernel_entry_point attribute that specifies a unique
-  /// type for the name of a SYCL kernel. Callers are required to detect
-  /// conflicting SYCL kernel names and issue a diagnostic prior to calling
-  /// this function.
-  void registerSYCLEntryPointFunction(FunctionDecl *FD);
-
-  /// Given a type used as a SYCL kernel name, returns a reference to the
-  /// metadata generated from the corresponding SYCL kernel entry point.
-  /// Aborts if the provided type is not a registered SYCL kernel name.
-  const SYCLKernelInfo &getSYCLKernelInfo(QualType T) const;
-
-  /// Returns a pointer to the metadata generated from the corresponding
-  /// SYCLkernel entry point if the provided type corresponds to a registered
-  /// SYCL kernel name. Returns a null pointer otherwise.
-  const SYCLKernelInfo *findSYCLKernelInfo(QualType T) const;
 
   //===--------------------------------------------------------------------===//
   //                    Statistics

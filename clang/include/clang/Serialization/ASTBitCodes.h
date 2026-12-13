@@ -1628,12 +1628,6 @@ enum StmtCode {
   /// A CapturedStmt record.
   STMT_CAPTURED,
 
-  /// A SYCLKernelCallStmt record.
-  STMT_SYCLKERNELCALL,
-
-  /// An UnresolvedSYCLKernelCallStmt record.
-  STMT_UNRESOLVED_SYCL_KERNEL_CALL,
-
   /// A GCC-style AsmStmt record.
   STMT_GCCASM,
 
@@ -2070,9 +2064,6 @@ enum StmtCode {
 
   // FixedPointLiteral
   EXPR_FIXEDPOINT_LITERAL,
-
-  // SYCLUniqueStableNameExpr
-  EXPR_SYCL_UNIQUE_STABLE_NAME,
 
   // OpenACC Constructs/Exprs
   STMT_OPENACC_COMPUTE_CONSTRUCT,

@@ -65,7 +65,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenCL.h"
-#include "clang/Sema/SemaSYCL.h"
 #include "clang/Sema/SemaX86.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -4288,14 +4287,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
       assert(Context.getAuxTargetInfo() &&
              "Aux Target Builtin, but not an aux target?");
 
-      // Host target builtins cannot be lowered for a SYCL device. Defer the
-      // diagnostic so that they are still accepted in code that is not
-      // reachable from device code.
-      if (getLangOpts().SYCLIsDevice && !isUnevaluatedContext())
-        SYCL().DiagIfDeviceCode(TheCall->getBeginLoc(),
-                                diag::err_builtin_target_unsupported)
-            << TheCall->getSourceRange();
-
       if (CheckTSBuiltinFunctionCall(
               *Context.getAuxTargetInfo(),
               Context.BuiltinInfo.getAuxBuiltinID(BuiltinID), TheCall))
@@ -4804,11 +4795,6 @@ void Sema::checkCall(NamedDecl *FDecl, const FunctionProtoType *Proto,
       }
     }
   }
-
-  if (FD && FD->isVariadic() && getLangOpts().SYCLIsDevice &&
-      !isUnevaluatedContext())
-    SYCL().DiagIfDeviceCode(Loc, diag::err_variadic_device_fn)
-        << diag::OffloadLang::SYCL;
 
   if (FD)
     diagnoseArgDependentDiagnoseIfAttrs(FD, ThisArg, Args, Loc);

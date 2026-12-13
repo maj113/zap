@@ -4178,10 +4178,6 @@ private:
   /// \endverbatim
   ExprResult ParseBuiltinPrimaryExpression();
 
-  /// Parse a __builtin_sycl_unique_stable_name expression.  Accepts a type-id
-  /// as a parameter.
-  ExprResult ParseSYCLUniqueStableNameExpression();
-
   /// ParseExprAfterUnaryExprOrTypeTrait - We parsed a typeof/sizeof/alignof/
   /// vec_step and we are at the start of an expression or a parenthesized
   /// type-id. OpTok is the operand token (typeof/sizeof/alignof). Returns the

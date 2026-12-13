@@ -3505,9 +3505,8 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   }
   case BuiltinType::BFloat16: {
     const TargetInfo *TI =
-        ((getASTContext().getLangOpts().OpenMP &&
-          getASTContext().getLangOpts().OpenMPIsTargetDevice) ||
-         getASTContext().getLangOpts().SYCLIsDevice)
+        (getASTContext().getLangOpts().OpenMP &&
+         getASTContext().getLangOpts().OpenMPIsTargetDevice)
             ? getASTContext().getAuxTargetInfo()
             : &getASTContext().getTargetInfo();
     Out << TI->getBFloat16Mangling();
@@ -5980,16 +5979,6 @@ recurse:
     Out << "v18co_yield";
     mangleExpression(cast<CoawaitExpr>(E)->getOperand());
     break;
-  case Expr::SYCLUniqueStableNameExprClass: {
-    const auto *USN = cast<SYCLUniqueStableNameExpr>(E);
-    NotPrimaryExpr();
-
-    Out << "u33__builtin_sycl_unique_stable_name";
-    mangleType(USN->getTypeSourceInfo()->getType());
-
-    Out << "E";
-    break;
-  }
   case Expr::OpenACCAsteriskSizeExprClass: {
     // We shouldn't ever be able to get here, but diagnose anyway.
     DiagnosticsEngine &Diags = Context.getDiags();

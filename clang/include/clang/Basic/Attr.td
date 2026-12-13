@@ -347,8 +347,6 @@ def MicrosoftExt : LangOpt<"MicrosoftExt">;
 def Borland : LangOpt<"Borland">;
 def CUDA : LangOpt<"CUDA">;
 def HIP : LangOpt<"HIP">;
-def SYCLHost : LangOpt<"SYCLIsHost">;
-def SYCLDevice : LangOpt<"SYCLIsDevice">;
 def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
 def OpenCL : LangOpt<"OpenCL">;
@@ -1466,12 +1464,6 @@ def CUDAShared : InheritableAttr {
 }
 def : MutualExclusions<[CUDAConstant, CUDAShared, HIPManaged]>;
 
-def SYCLKernel : InheritableAttr {
-  let Spellings = [Clang<"sycl_kernel">];
-  let Subjects = SubjectList<[FunctionTmpl]>;
-  let LangOpts = [SYCLDevice];
-}
-
 def DeviceKernel : InheritableAttr {
   let Spellings = [Clang<"device_kernel">,
                    Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">,
@@ -1508,37 +1500,6 @@ def DeviceKernel : InheritableAttr {
       return isOpenCLSpelling(*A);
     }
 }];
-}
-
-def SYCLExternal : InheritableAttr {
-  let Spellings = [CXX11<"clang", "sycl_external">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLKernelEntryPoint : InheritableAttr {
-  let Spellings = [CXX11<"clang", "sycl_kernel_entry_point">];
-  let Args = [
-    // KernelName is required and specifies the kernel name type.
-    TypeArgument<"KernelName">,
-    // InvalidAttr is a fake argument used to track whether the
-    // semantic requirements of the attribute have been satisified.
-    // A fake argument is used to enable serialization support.
-    DefaultBoolArgument<"Invalid", /*default=*/0, /*fake=*/1>
-  ];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let TemplateDependent = 1;
-  let LangOpts = [SYCLHost, SYCLDevice];
-  let AdditionalMembers = [{
-    void setInvalidAttr() { invalid = true; }
-    bool isInvalidAttr() const { return invalid; }
-  }];
-}
-
-def SYCLSpecialClass: InheritableAttr {
-  let Spellings = [Clang<"sycl_special_class">];
-  let Subjects = SubjectList<[CXXRecord]>;
-  let LangOpts = [SYCLDevice];
 }
 
 def C11NoReturn : InheritableAttr {
@@ -1632,31 +1593,6 @@ def OpenCLConstantAddressSpace : TypeAttr {
 def OpenCLGenericAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__generic">, CustomKeyword<"generic">,
                    Clang<"opencl_generic">];
-}
-
-def SYCLPrivateAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_private">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLGlobalAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_global">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLLocalAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_local">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLConstantAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_constant">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLGenericAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_generic">];
-  let LangOpts = [SYCLHost, SYCLDevice];
 }
 
 def OpenCLNoSVM : Attr {

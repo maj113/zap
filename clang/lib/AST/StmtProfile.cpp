@@ -407,10 +407,6 @@ void StmtProfiler::VisitCapturedStmt(const CapturedStmt *S) {
   VisitStmt(S);
 }
 
-void StmtProfiler::VisitSYCLKernelCallStmt(const SYCLKernelCallStmt *S) {
-  VisitStmt(S);
-}
-
 void StmtProfiler::VisitObjCForCollectionStmt(const ObjCForCollectionStmt *S) {
   VisitStmt(S);
 }
@@ -1464,17 +1460,6 @@ void StmtProfiler::VisitDeclRefExpr(const DeclRefExpr *S) {
     if (S->hasExplicitTemplateArgs())
       VisitTemplateArguments(S->getTemplateArgs(), S->getNumTemplateArgs());
   }
-}
-
-void StmtProfiler::VisitSYCLUniqueStableNameExpr(
-    const SYCLUniqueStableNameExpr *S) {
-  VisitExpr(S);
-  VisitType(S->getTypeSourceInfo()->getType());
-}
-
-void StmtProfiler::VisitUnresolvedSYCLKernelCallStmt(
-    const UnresolvedSYCLKernelCallStmt *S) {
-  VisitStmt(S);
 }
 
 void StmtProfiler::VisitPredefinedExpr(const PredefinedExpr *S) {

@@ -18,8 +18,6 @@ LangAS getGlobalConstantAddressSpace(const LangOptions &LangOpts,
   // OpenCL v1.2 s6.5.3: a string literal is in the constant address space.
   if (LangOpts.OpenCL)
     return LangAS::opencl_constant;
-  if (LangOpts.SYCLIsDevice)
-    return LangAS::sycl_global;
   if (LangOpts.HIP && LangOpts.CUDAIsDevice && Target.getTriple().isSPIRV())
     // For HIPSPV map literals to cuda_device (maps to CrossWorkGroup in SPIR-V)
     // instead of default AS (maps to Generic in SPIR-V). Otherwise, we end up

@@ -37,7 +37,6 @@
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenACC.h"
 #include "clang/Sema/SemaOpenMP.h"
-#include "clang/Sema/SemaSYCL.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/SmallVector.h"
 #include <optional>
@@ -1280,10 +1279,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::kw_this:
     Res = ParseCXXThis();
     break;
-  case tok::kw___builtin_sycl_unique_stable_name:
-    Res = ParseSYCLUniqueStableNameExpression();
-    break;
-
   case tok::annot_typename:
     if (isStartOfObjCClassMessageMissingOpenBracket()) {
       TypeResult Type = getTypeAnnotation(Tok);
@@ -2184,32 +2179,6 @@ Parser::ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
   // If we get here, the operand to the typeof/sizeof/alignof was an expression.
   isCastExpr = false;
   return Operand;
-}
-
-ExprResult Parser::ParseSYCLUniqueStableNameExpression() {
-  assert(Tok.is(tok::kw___builtin_sycl_unique_stable_name) &&
-         "Not __builtin_sycl_unique_stable_name");
-
-  SourceLocation OpLoc = ConsumeToken();
-  BalancedDelimiterTracker T(*this, tok::l_paren);
-
-  // __builtin_sycl_unique_stable_name expressions are always parenthesized.
-  if (T.expectAndConsume(diag::err_expected_lparen_after,
-                         "__builtin_sycl_unique_stable_name"))
-    return ExprError();
-
-  TypeResult Ty = ParseTypeName();
-
-  if (Ty.isInvalid()) {
-    T.skipToEnd();
-    return ExprError();
-  }
-
-  if (T.consumeClose())
-    return ExprError();
-
-  return Actions.SYCL().ActOnUniqueStableNameExpr(
-      OpLoc, T.getOpenLocation(), T.getCloseLocation(), Ty.get());
 }
 
 ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
