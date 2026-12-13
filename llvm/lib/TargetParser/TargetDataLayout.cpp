@@ -39,8 +39,8 @@ static std::string computeX86DataLayout(const Triple &TT) {
   Ret += 'e';
   Ret += getManglingComponent(TT);
 
-  // X86 and x32 have 32 bit pointers.
-  if (!Is64Bit || TT.isX32())
+  // X86 has 32 bit pointers.
+  if (!Is64Bit)
     Ret += "-p:32:32";
 
   // Address spaces for 32 bit signed, 32 bit unsigned, and 64 bit pointers.

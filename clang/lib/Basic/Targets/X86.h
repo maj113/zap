@@ -571,18 +571,17 @@ class LLVM_LIBRARY_VISIBILITY X86_64TargetInfo : public X86TargetInfo {
 public:
   X86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
       : X86TargetInfo(Triple, Opts) {
-    const bool IsX32 = getTriple().isX32();
-    LongWidth = LongAlign = PointerWidth = PointerAlign = IsX32 ? 32 : 64;
+    LongWidth = LongAlign = PointerWidth = PointerAlign = 64;
     LongDoubleWidth = 128;
     LongDoubleAlign = 128;
     LargeArrayMinWidth = 128;
     LargeArrayAlign = 128;
     SuitableAlign = 128;
-    SizeType = IsX32 ? UnsignedInt : UnsignedLong;
-    PtrDiffType = IsX32 ? SignedInt : SignedLong;
-    IntPtrType = IsX32 ? SignedInt : SignedLong;
-    IntMaxType = IsX32 ? SignedLongLong : SignedLong;
-    Int64Type = IsX32 ? SignedLongLong : SignedLong;
+    SizeType = UnsignedLong;
+    PtrDiffType = SignedLong;
+    IntPtrType = SignedLong;
+    IntMaxType = SignedLong;
+    Int64Type = SignedLong;
     RegParmMax = 6;
 
     resetDataLayout();

@@ -48,7 +48,6 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
 
   // Cache some information.
   Is64Bit = TT.isX86_64();
-  IsTarget64BitLP64 = Is64Bit && !TT.isX32();
   IsWin64 = Is64Bit && TT.isOSWindows();
 
   // Use a callee-saved register as the base pointer.  These registers must
@@ -56,13 +55,9 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
   // requires GOT in the EBX register before function calls via PLT GOT pointer.
   if (Is64Bit) {
     SlotSize = 8;
-    // This matches the simplified 32-bit pointer code in the data layout
-    // computation.
-    // FIXME: Should use the data layout?
-    bool Use64BitReg = !TT.isX32();
-    StackPtr = Use64BitReg ? X86::RSP : X86::ESP;
-    FramePtr = Use64BitReg ? X86::RBP : X86::EBP;
-    BasePtr = Use64BitReg ? X86::RBX : X86::EBX;
+    StackPtr = X86::RSP;
+    FramePtr = X86::RBP;
+    BasePtr = X86::RBX;
   } else {
     SlotSize = 4;
     StackPtr = X86::ESP;
@@ -1024,24 +1019,6 @@ unsigned X86RegisterInfo::findDeadCallerSavedReg(
 Register X86RegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   const X86FrameLowering *TFI = getFrameLowering(MF);
   return TFI->hasFP(MF) ? FramePtr : StackPtr;
-}
-
-Register
-X86RegisterInfo::getPtrSizedFrameRegister(const MachineFunction &MF) const {
-  const X86Subtarget &Subtarget = MF.getSubtarget<X86Subtarget>();
-  Register FrameReg = getFrameRegister(MF);
-  if (Subtarget.isTarget64BitILP32())
-    FrameReg = getX86SubSuperRegister(FrameReg, 32);
-  return FrameReg;
-}
-
-Register
-X86RegisterInfo::getPtrSizedStackRegister(const MachineFunction &MF) const {
-  const X86Subtarget &Subtarget = MF.getSubtarget<X86Subtarget>();
-  Register StackReg = getStackRegister();
-  if (Subtarget.isTarget64BitILP32())
-    StackReg = getX86SubSuperRegister(StackReg, 32);
-  return StackReg;
 }
 
 static ShapeT getTileShape(Register VirtReg, VirtRegMap *VRM,

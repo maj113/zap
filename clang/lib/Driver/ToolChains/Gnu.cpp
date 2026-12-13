@@ -532,10 +532,7 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
     CmdArgs.push_back("--32");
     break;
   case llvm::Triple::x86_64:
-    if (getToolChain().getTriple().isX32())
-      CmdArgs.push_back("--x32");
-    else
-      CmdArgs.push_back("--64");
+    CmdArgs.push_back("--64");
     break;
   case llvm::Triple::aarch64: {
     CmdArgs.push_back("-EL");
@@ -630,22 +627,13 @@ static bool findBiarchMultilibs(const Driver &D,
                        .includeSuffix(Suff64)
                        .flag("-m32", /*Disallow=*/true)
                        .flag("-m64")
-                       .flag("-mx32", /*Disallow=*/true)
                        .makeMultilib();
   Multilib Alt32 = MultilibBuilder()
                        .gccSuffix("/32")
                        .includeSuffix("/32")
                        .flag("-m32")
                        .flag("-m64", /*Disallow=*/true)
-                       .flag("-mx32", /*Disallow=*/true)
                        .makeMultilib();
-  Multilib Altx32 = MultilibBuilder()
-                        .gccSuffix("/x32")
-                        .includeSuffix("/x32")
-                        .flag("-m32", /*Disallow=*/true)
-                        .flag("-m64", /*Disallow=*/true)
-                        .flag("-mx32")
-                        .makeMultilib();
   Multilib Alt32sparc = MultilibBuilder()
                             .gccSuffix("/sparcv8plus")
                             .includeSuffix("/sparcv8plus")
@@ -655,41 +643,28 @@ static bool findBiarchMultilibs(const Driver &D,
 
   FilterNonExistent NonExistent(Path, "/crtbegin.o", D.getVFS());
 
-  // Determine default multilib from: 32, 64, x32
+  // Determine default multilib from: 32, 64
   // Also handle cases such as 64 on 32, 32 on 64, etc.
-  enum { UNKNOWN, WANT32, WANT64, WANTX32 } Want = UNKNOWN;
-  const bool IsX32 = TargetTriple.isX32();
+  enum { UNKNOWN, WANT32, WANT64 } Want = UNKNOWN;
   if (TargetTriple.isArch32Bit() && !NonExistent(Alt32))
     Want = WANT64;
   if (TargetTriple.isArch32Bit() && !NonExistent(Alt32sparc))
     Want = WANT64;
-  else if (TargetTriple.isArch64Bit() && IsX32 && !NonExistent(Altx32))
-    Want = WANT64;
-  else if (TargetTriple.isArch64Bit() && !IsX32 && !NonExistent(Alt64))
+  else if (TargetTriple.isArch64Bit() && !NonExistent(Alt64))
     Want = WANT32;
   else if (TargetTriple.isArch64Bit() && !NonExistent(Alt32sparc))
     Want = WANT64;
   else {
     if (TargetTriple.isArch32Bit())
       Want = NeedsBiarchSuffix ? WANT64 : WANT32;
-    else if (IsX32)
-      Want = NeedsBiarchSuffix ? WANT64 : WANTX32;
     else
       Want = NeedsBiarchSuffix ? WANT32 : WANT64;
   }
 
   if (Want == WANT32)
-    DefaultBuilder.flag("-m32")
-        .flag("-m64", /*Disallow=*/true)
-        .flag("-mx32", /*Disallow=*/true);
+    DefaultBuilder.flag("-m32").flag("-m64", /*Disallow=*/true);
   else if (Want == WANT64)
-    DefaultBuilder.flag("-m32", /*Disallow=*/true)
-        .flag("-m64")
-        .flag("-mx32", /*Disallow=*/true);
-  else if (Want == WANTX32)
-    DefaultBuilder.flag("-m32", /*Disallow=*/true)
-        .flag("-m64", /*Disallow=*/true)
-        .flag("-mx32");
+    DefaultBuilder.flag("-m32", /*Disallow=*/true).flag("-m64");
   else
     return false;
 
@@ -698,15 +673,13 @@ static bool findBiarchMultilibs(const Driver &D,
   Result.Multilibs.push_back(Default);
   Result.Multilibs.push_back(Alt64);
   Result.Multilibs.push_back(Alt32);
-  Result.Multilibs.push_back(Altx32);
   Result.Multilibs.push_back(Alt32sparc);
 
   Result.Multilibs.FilterOut(NonExistent);
 
   Multilib::flags_list Flags;
-  addMultilibFlag(TargetTriple.isArch64Bit() && !IsX32, "-m64", Flags);
+  addMultilibFlag(TargetTriple.isArch64Bit(), "-m64", Flags);
   addMultilibFlag(TargetTriple.isArch32Bit(), "-m32", Flags);
-  addMultilibFlag(TargetTriple.isArch64Bit() && IsX32, "-mx32", Flags);
 
   return Result.Multilibs.select(D, Flags, Result.SelectedMultilibs);
 }
@@ -873,8 +846,6 @@ void Generic_GCC::GCCInstallationDetector::init(
   std::string TripleNoVendor, BiarchTripleNoVendor;
   if (TargetTriple.getVendor() == llvm::Triple::UnknownVendor) {
     StringRef OSEnv = TargetTriple.getOSAndEnvironmentName();
-    if (TargetTriple.getEnvironment() == llvm::Triple::GNUX32)
-      OSEnv = "linux-gnu";
     TripleNoVendor = (TargetTriple.getArchName().str() + '-' + OSEnv).str();
     CandidateTripleAliases.push_back(TripleNoVendor);
     if (BiarchVariantTriple.getArch() != llvm::Triple::UnknownArch) {
@@ -1068,9 +1039,6 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
       "x86_64-redhat-linux",    "x86_64-suse-linux",
       "x86_64-manbo-linux-gnu", "x86_64-slackware-linux",
       "x86_64-unknown-linux",   "x86_64-amazon-linux"};
-  static const char *const X32Triples[] = {"x86_64-linux-gnux32",
-                                           "x86_64-pc-linux-gnux32"};
-  static const char *const X32LibDirs[] = {"/libx32", "/lib"};
   static const char *const X86LibDirs[] = {"/lib32", "/lib"};
   static const char *const X86Triples[] = {
       "i586-linux-gnu",      "i686-linux-gnu",        "i686-pc-linux-gnu",
@@ -1124,17 +1092,8 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
     BiarchTripleAliases.append(begin(AArch64Triples), end(AArch64Triples));
     break;
   case llvm::Triple::x86_64:
-    if (TargetTriple.isX32()) {
-      LibDirs.append(begin(X32LibDirs), end(X32LibDirs));
-      TripleAliases.append(begin(X32Triples), end(X32Triples));
-      BiarchLibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
-      BiarchTripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
-    } else {
-      LibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
-      TripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
-      BiarchLibDirs.append(begin(X32LibDirs), end(X32LibDirs));
-      BiarchTripleAliases.append(begin(X32Triples), end(X32Triples));
-    }
+    LibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
+    TripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
     BiarchLibDirs.append(begin(X86LibDirs), end(X86LibDirs));
     BiarchTripleAliases.append(begin(X86Triples), end(X86Triples));
     break;
@@ -1143,8 +1102,6 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
     TripleAliases.append(begin(X86Triples), end(X86Triples));
     BiarchLibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
     BiarchTripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
-    BiarchLibDirs.append(begin(X32LibDirs), end(X32LibDirs));
-    BiarchTripleAliases.append(begin(X32Triples), end(X32Triples));
     break;
   default:
     // By default, just rely on the standard lib directories and the original

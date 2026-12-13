@@ -260,10 +260,6 @@ def X86vaarg64 :
                  SDNode<"X86ISD::VAARG_64", SDT_X86VAARG,
                         [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
                          SDNPMemOperand]>;
-def X86vaargx32 :
-                 SDNode<"X86ISD::VAARG_X32", SDT_X86VAARG,
-                        [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                         SDNPMemOperand]>;
 
 def X86callseq_start :
                  SDNode<"ISD::CALLSEQ_START", SDT_X86CallSeqStart,

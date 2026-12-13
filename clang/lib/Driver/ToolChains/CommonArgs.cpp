@@ -338,8 +338,6 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
       return "aarch64elf";
     return "aarch64linux";
   case llvm::Triple::x86_64:
-    if (T.isX32())
-      return "elf32_x86_64";
     return "elf_x86_64";
   default:
     return nullptr;

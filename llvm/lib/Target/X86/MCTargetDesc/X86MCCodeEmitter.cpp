@@ -1326,17 +1326,6 @@ PrefixKind X86MCCodeEmitter::emitREXPrefix(int MemOperand, const MCInst &MI,
       // If it accesses SPL, BPL, SIL, or DIL, then it requires a REX prefix.
       if (X86II::isX86_64NonExtLowByteReg(Reg))
         Prefix.setLowerBound(REX);
-    } else if (MO.isExpr() && STI.getTargetTriple().isX32()) {
-      // GOTTPOFF and TLSDESC relocations require a REX prefix to allow
-      // linker optimizations: even if the instructions we see may not require
-      // any prefix, they may be replaced by instructions that do. This is
-      // handled as a special case here so that it also works for hand-written
-      // assembly without the user needing to write REX, as with GNU as.
-      const auto *Ref = dyn_cast<MCSymbolRefExpr>(MO.getExpr());
-      if (Ref && (Ref->getSpecifier() == X86::S_GOTTPOFF ||
-                  Ref->getSpecifier() == X86::S_TLSDESC)) {
-        Prefix.setLowerBound(REX);
-      }
     }
   }
   if (MI.getFlags() & X86::IP_USE_REX)

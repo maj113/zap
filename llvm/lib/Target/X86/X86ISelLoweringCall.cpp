@@ -908,9 +908,7 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     SDValue Val = DAG.getCopyFromReg(RetOps[0], dl, SRetReg,
                                      getPointerTy(MF.getDataLayout()));
 
-    Register RetValReg
-        = (Subtarget.is64Bit() && !Subtarget.isTarget64BitILP32()) ?
-          X86::RAX : X86::EAX;
+    Register RetValReg = Subtarget.is64Bit() ? X86::RAX : X86::EAX;
     Chain = DAG.getCopyToReg(Chain, dl, RetValReg, Val, Glue);
     Glue = Chain.getValue(1);
 
@@ -2546,10 +2544,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     // to allow direct calls to be selected without first materializing the
     // address into a register.
     Callee = LowerGlobalOrExternal(Callee, DAG, /*ForCall=*/true, &IsImpCall);
-  } else if (Subtarget.isTarget64BitILP32() &&
-             Callee.getValueType() == MVT::i32) {
-    // Zero-extend the 32-bit Callee address into a 64-bit according to x32 ABI
-    Callee = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i64, Callee);
   } else if (Is64Bit && CB && isCFGuardCall(CB)) {
     // We'll use a specific psuedo instruction for tail calls to control flow
     // guard functions to guarantee the instruction used for the call. To do
@@ -2567,8 +2561,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         GA->getGlobal(), dl, GA->getValueType(0), 0, X86II::MO_NO_FLAG);
   }
 
-  if (Is64Bit && !Subtarget.isTarget64BitILP32() &&
-      Callee.getValueType() == MVT::i32) {
+  if (Is64Bit && Callee.getValueType() == MVT::i32) {
     // On 64-bit targets, extend 32-bit MS __ptr32 callees before the call.
     // Use sign-extension for __sptr and zero-extension for __uptr.
     assert(CB && "CallBase expected for 32-bit callee");

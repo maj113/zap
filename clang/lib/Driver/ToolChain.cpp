@@ -593,9 +593,6 @@ static StringRef getArchNameForCompilerRTLib(const ToolChain &TC,
   if (TC.getArch() == llvm::Triple::x86 && Triple.isAndroid())
     return "i686";
 
-  if (TC.getArch() == llvm::Triple::x86_64 && Triple.isX32())
-    return "x32";
-
   return llvm::Triple::getArchTypeName(TC.getArch());
 }
 
@@ -1371,25 +1368,6 @@ bool ToolChain::addFastMathRuntimeIfAvailable(const ArgList &Args,
   }
 
   return false;
-}
-
-SanitizerMask ToolChain::getSupportedSanitizers() const {
-  // Return sanitizers which don't require runtime support and are not
-  // platform dependent.
-
-  SanitizerMask Res =
-      (SanitizerKind::Undefined & ~SanitizerKind::Vptr) |
-      (SanitizerKind::CFI & ~SanitizerKind::CFIICall) |
-      SanitizerKind::CFICastStrict | SanitizerKind::FloatDivideByZero |
-      SanitizerKind::UnsignedIntegerOverflow |
-      SanitizerKind::UnsignedShiftBase | SanitizerKind::ImplicitConversion |
-      SanitizerKind::Nullability;
-  if (getTriple().getArch() == llvm::Triple::x86 ||
-      getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
-    Res |= SanitizerKind::CFIICall;
-  if (getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
-    Res |= SanitizerKind::ShadowCallStack;
-  return Res;
 }
 
 static VersionTuple separateMSVCFullVersion(unsigned Version) {
