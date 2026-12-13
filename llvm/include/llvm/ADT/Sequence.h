@@ -81,6 +81,7 @@
 #define LLVM_ADT_SEQUENCE_H
 
 #include <cassert>     // assert
+#include <cstdint>     // std::intmax_t, std::uintmax_t
 #include <type_traits> // std::is_integral, std::is_enum, std::underlying_type,
                        // std::enable_if
 

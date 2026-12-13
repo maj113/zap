@@ -19,6 +19,7 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Freestanding.h"
 #include <climits>
+#include <cstdint>
 #include <cstring>
 #include <utility>
 
