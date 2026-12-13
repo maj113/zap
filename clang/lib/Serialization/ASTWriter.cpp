@@ -1607,8 +1607,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
 #define ENUM_LANGOPT(Name, Type, Bits, Default, Compatibility, Description)    \
   static_cast<unsigned>(LangOpts.get##Name()),
 #include "clang/Basic/LangOptions.def"
-#define SANITIZER(NAME, ID) LangOpts.Sanitize.has(SanitizerKind::ID),
-#include "clang/Basic/Sanitizers.def"
   };
   llvm::append_range(Record, LanguageOptionValues);
 

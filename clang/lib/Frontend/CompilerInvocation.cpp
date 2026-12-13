@@ -2026,15 +2026,6 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
   ParseCodeGenArgs(Res.getCodeGenOpts(), Args, DashX, Diags, T,
                    Res.getFrontendOpts().OutputFile, LangOpts);
 
-  // FIXME: Override value name discarding when asan or msan is used because the
-  // backend passes depend on the name of the alloca in order to print out
-  // names.
-  Res.getCodeGenOpts().DiscardValueNames &=
-      !LangOpts.Sanitize.has(SanitizerKind::Address) &&
-      !LangOpts.Sanitize.has(SanitizerKind::KernelAddress) &&
-      !LangOpts.Sanitize.has(SanitizerKind::Memory) &&
-      !LangOpts.Sanitize.has(SanitizerKind::KernelMemory);
-
   ParsePreprocessorArgs(Res.getPreprocessorOpts(), Args, Diags,
                         Res.getFrontendOpts().ProgramAction,
                         Res.getFrontendOpts());
@@ -2045,13 +2036,6 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
   if (!Res.getDependencyOutputOpts().OutputFile.empty() &&
       Res.getDependencyOutputOpts().Targets.empty())
     Diags.Report(diag::err_fe_dependency_file_requires_MT);
-
-  // If sanitizer is enabled, disable OPT_ffine_grained_bitfield_accesses.
-  if (Res.getCodeGenOpts().FineGrainedBitfieldAccesses &&
-      !Res.getLangOpts().Sanitize.empty()) {
-    Res.getCodeGenOpts().FineGrainedBitfieldAccesses = false;
-    Diags.Report(diag::warn_drv_fine_grained_bitfield_accesses_ignored);
-  }
 
   // Store the command-line for using in the CodeView backend.
   if (Res.getCodeGenOpts().CodeViewCommandLine) {
@@ -2205,13 +2189,6 @@ std::string CompilerInvocation::computeContextHash() const {
     HBuilder.add(static_cast<unsigned>(CodeGenOpts->get##Name()));
 #include "clang/Basic/DebugOptions.def"
   }
-
-  // Extend the signature with the enabled sanitizers, if at least one is
-  // enabled. Sanitizers which cannot affect AST generation aren't hashed.
-  SanitizerSet SanHash = getLangOpts().Sanitize;
-  SanHash.clear(getPPTransparentSanitizers());
-  if (!SanHash.empty())
-    HBuilder.add(SanHash.Mask);
 
   llvm::MD5::MD5Result Result;
   HBuilder.getHasher().final(Result);

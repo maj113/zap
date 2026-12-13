@@ -55,7 +55,6 @@
 #include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PragmaKinds.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/SourceManagerInternals.h"
@@ -352,33 +351,6 @@ static bool checkLanguageOptions(const LangOptions &LangOpts,
       LangOpts.CommentOpts.BlockCommandNames) {
     return diagnoseLanguageOptionValueMismatch(Diags, "block command names",
                                                ModuleFilename);
-  }
-
-  // Sanitizer feature mismatches are treated as compatible differences. If
-  // compatible differences aren't allowed, we still only want to check for
-  // mismatches of non-modular sanitizers (the only ones which can affect AST
-  // generation).
-  if (!AllowCompatibleDifferences) {
-    SanitizerMask ModularSanitizers = getPPTransparentSanitizers();
-    SanitizerSet ExistingSanitizers = ExistingLangOpts.Sanitize;
-    SanitizerSet ImportedSanitizers = LangOpts.Sanitize;
-    ExistingSanitizers.clear(ModularSanitizers);
-    ImportedSanitizers.clear(ModularSanitizers);
-    if (ExistingSanitizers.Mask != ImportedSanitizers.Mask) {
-      const std::string Flag = "-fsanitize=";
-      if (Diags) {
-#define SANITIZER(NAME, ID)                                                    \
-  {                                                                            \
-    bool InExistingModule = ExistingSanitizers.has(SanitizerKind::ID);         \
-    bool InImportedModule = ImportedSanitizers.has(SanitizerKind::ID);         \
-    if (InExistingModule != InImportedModule)                                  \
-      Diags->Report(diag::err_ast_file_targetopt_feature_mismatch)             \
-          << InExistingModule << ModuleFilename << (Flag + NAME);              \
-  }
-#include "clang/Basic/Sanitizers.def"
-      }
-      return true;
-    }
   }
 
   return false;
@@ -6298,9 +6270,6 @@ bool ASTReader::ParseLanguageOptions(const RecordData &Record,
 #define ENUM_LANGOPT(Name, Type, Bits, Default, Compatibility, Description)    \
   LangOpts.set##Name(static_cast<LangOptions::Type>(Record[Idx++]));
 #include "clang/Basic/LangOptions.def"
-#define SANITIZER(NAME, ID)                                                    \
-  LangOpts.Sanitize.set(SanitizerKind::ID, Record[Idx++]);
-#include "clang/Basic/Sanitizers.def"
 
   for (unsigned N = Record[Idx++]; N; --N)
     LangOpts.ModuleFeatures.push_back(ReadString(Record, Idx));

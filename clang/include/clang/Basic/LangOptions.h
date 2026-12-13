@@ -19,7 +19,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangStandard.h"
 #include "clang/Basic/ObjCRuntime.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Basic/TargetCXXABI.h"
 #include "clang/Basic/Visibility.h"
 #include "llvm/ADT/FloatingPointMode.h"
@@ -283,23 +282,6 @@ public:
     ExtendTo64
   };
 
-  /// Exclude certain code patterns from being instrumented by arithmetic
-  /// overflow sanitizers
-  enum OverflowPatternExclusionKind {
-    /// Don't exclude any overflow patterns from sanitizers
-    None = 1 << 0,
-    /// Exclude all overflow patterns (below)
-    All = 1 << 1,
-    /// if (a + b < a)
-    AddSignedOverflowTest = 1 << 2,
-    /// if (a + b < a)
-    AddUnsignedOverflowTest = 1 << 3,
-    /// -1UL
-    NegUnsignedConst = 1 << 4,
-    /// while (count--)
-    PostDecrInWhile = 1 << 5,
-  };
-
   enum class DefaultVisiblityExportMapping {
     None,
     /// map only explicit default visibilities to exported
@@ -417,16 +399,6 @@ public:
   /// The used language standard.
   LangStandard::Kind LangStd;
 
-  /// Set of enabled sanitizers.
-  SanitizerSet Sanitize;
-  /// Set of (UBSan) sanitizers that when enabled do not cause
-  /// `__has_feature(undefined_behavior_sanitizer)` to evaluate true.
-  SanitizerSet UBSanFeatureIgnoredSanitize;
-
-  /// Paths to files specifying which objects
-  /// (files, functions, variables) should not be instrumented.
-  std::vector<std::string> NoSanitizeFiles;
-
   /// Paths to special case list files specifying which entities
   /// (files, functions) should or should not be instrumented.
   std::vector<std::string> ProfileListFiles;
@@ -483,11 +455,6 @@ public:
   /// Indicates whether the front-end is explicitly told that the
   /// input is a header file (i.e. -x c-header).
   bool IsHeaderFile = false;
-
-  /// Which overflow patterns should be excluded from sanitizer instrumentation
-  unsigned OverflowPatternExclusionMask = 0;
-
-  std::vector<std::string> OverflowPatternExclusionValues;
 
   /// The seed used by the randomize structure layout feature.
   std::string RandstructSeed;
@@ -575,14 +542,6 @@ public:
 
   bool isCompatibleWithMSVC(MSVCMajorVersion MajorVersion) const {
     return MSCompatibilityVersion >= MajorVersion * 100000U;
-  }
-
-  bool isOverflowPatternExcluded(OverflowPatternExclusionKind Kind) const {
-    if (OverflowPatternExclusionMask & OverflowPatternExclusionKind::None)
-      return false;
-    if (OverflowPatternExclusionMask & OverflowPatternExclusionKind::All)
-      return true;
-    return OverflowPatternExclusionMask & Kind;
   }
 
   /// Reset all of the options that are not considered when building a

@@ -41,9 +41,6 @@ void LangOptions::resetNonModularOptions() {
   NoHonorInfs = FastMath;
   NoHonorNaNs = FastMath;
 
-  // These options do not affect AST generation.
-  NoSanitizeFiles.clear();
-
   CurrentModule.clear();
   IsHeaderFile = false;
 }

@@ -74,9 +74,6 @@ add_clang_library(clangBasic
   ObjCRuntime.cpp
   OperatorPrecedence.cpp
   ProfileList.cpp
-  NoSanitizeList.cpp
-  SanitizerSpecialCaseList.cpp
-  Sanitizers.cpp
   SimpleTypoCorrection.cpp
   SourceLocation.cpp
   SourceManager.cpp
