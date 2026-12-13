@@ -56,6 +56,9 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cmath>
 #include <map>
+#include <memory>
+#include <system_error>
+#include <vector>
 
 namespace llvm {
 namespace json {

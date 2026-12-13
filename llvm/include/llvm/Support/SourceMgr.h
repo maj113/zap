@@ -22,6 +22,7 @@
 #include "llvm/Support/SMLoc.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
 #include <iterator>
+#include <string>
 #include <vector>
 
 namespace llvm {

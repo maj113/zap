@@ -23,6 +23,8 @@
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ExtensibleRTTI.h"
 #include "llvm/Support/raw_ostream.h"
+#include <memory>
+#include <string>
 
 namespace llvm::vfs {
 

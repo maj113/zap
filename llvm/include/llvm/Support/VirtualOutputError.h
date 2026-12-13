@@ -16,6 +16,8 @@
 
 #include "llvm/Support/Error.h"
 #include "llvm/Support/VirtualOutputConfig.h"
+#include <string>
+#include <system_error>
 
 namespace llvm::vfs {
 
