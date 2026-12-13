@@ -166,8 +166,6 @@ defm : OptionalEnumField<"lsr-preferred-addressing-mode", "TargetTransformInfo::
   "A flag that overrides the target's preferred addressing mode">;
 defm : ValueField<"lsr-setupcost-depth-limit", "unsigned", "7",
   "The limit on recursion depth for LSRs setup cost">;
-// Stress test IV chain generation.
-let Condition = AssertsOnly in
 
 // LoopUnrollPass.cpp
 defm : ValueField<"flat-loop-tripcount-threshold", "unsigned", "5",
