@@ -26,7 +26,6 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
 #include "llvm/ADT/STLForwardCompat.h"
-#include "llvm/Support/Path.h"
 using namespace clang;
 
 
