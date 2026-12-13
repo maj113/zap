@@ -299,7 +299,7 @@ bool Context::evaluateCharRange(const EvalSettings &Settings,
 }
 
 bool Context::evaluateString(const EvalSettings &Settings, const Expr *E,
-                             std::string &Result) {
+                             SmallVectorImpl<char> &Result) {
   size_t StackSizeBefore = Stk.size();
   Compiler<EvalEmitter> C(*this, *P, Settings, Stk, FrameAlloc);
 
@@ -319,14 +319,14 @@ bool Context::evaluateString(const EvalSettings &Settings, const Expr *E,
     if (Ptr.elemSize() == 1 /* bytes */) {
       const char *Chars = reinterpret_cast<const char *>(Ptr.getRawAddress());
       if (Ptr.isStringPointer()) {
-        Result.assign(Chars, N - 1);
+        Result.assign(Chars, Chars + N - 1);
         return true;
       }
       unsigned Length = strnlen(Chars, N);
       // Wasn't null terminated.
       if (N == Length)
         return false;
-      Result.assign(Chars, Length);
+      Result.assign(Chars, Chars + Length);
       return true;
     }
 

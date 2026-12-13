@@ -165,12 +165,12 @@ static bool checkBuiltinVerboseTrap(CallExpr *Call, Sema &S) {
     if (Arg->isValueDependent())
       continue;
 
-    std::optional<std::string> ArgString = Arg->tryEvaluateString(S.Context);
+    SmallString<64> ArgString;
     int DiagMsgKind = -1;
     // Arguments must be pointers to constant strings and cannot use '$'.
-    if (!ArgString.has_value())
+    if (!Arg->tryEvaluateString(ArgString, S.Context))
       DiagMsgKind = 0;
-    else if (ArgString->find('$') != std::string::npos)
+    else if (ArgString.str().contains('$'))
       DiagMsgKind = 1;
 
     if (DiagMsgKind >= 0) {

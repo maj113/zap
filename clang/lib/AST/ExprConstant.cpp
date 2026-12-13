@@ -1744,7 +1744,7 @@ static bool EvaluateAtomic(const Expr *E, const LValue *This, APValue &Result,
 static bool EvaluateAsRValue(EvalInfo &Info, const Expr *E, APValue &Result);
 static std::optional<uint64_t>
 EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
-                      std::string *StringResult = nullptr);
+                      SmallVectorImpl<char> *StringResult = nullptr);
 
 /// Evaluate an integer or fixed point expression into an APResult.
 static bool EvaluateFixedPointOrInteger(const Expr *E, APFixedPoint &Result,
@@ -23019,7 +23019,7 @@ bool Expr::tryEvaluateObjectSize(uint64_t &Size, const ASTContext &Ctx,
 
 static std::optional<uint64_t>
 EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
-                      std::string *StringResult) {
+                      SmallVectorImpl<char> *StringResult) {
   if (!E->getType()->hasPointerRepresentation() || !E->isPRValue())
     return std::nullopt;
 
@@ -23038,7 +23038,7 @@ EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
       if (StringResult) {
         if (ZeroIndex)
           Str = Str.substr(Off, *ZeroIndex);
-        *StringResult = Str;
+        StringResult->assign(Str.begin(), Str.end());
       }
 
       return ZeroIndex.value_or(Str.size());
@@ -23062,22 +23062,18 @@ EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
   }
 }
 
-std::optional<std::string> Expr::tryEvaluateString(ASTContext &Ctx) const {
+bool Expr::tryEvaluateString(SmallVectorImpl<char> &Result,
+                             ASTContext &Ctx) const {
   Expr::EvalStatus Status;
-  std::string StringResult;
 
   if (Ctx.getLangOpts().EnableNewConstInterp) {
     interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
                                   /*SProxy=*/nullptr);
-    if (!Ctx.getInterpContext().evaluateString(Settings, this, StringResult))
-      return std::nullopt;
-    return StringResult;
+    return Ctx.getInterpContext().evaluateString(Settings, this, Result);
   }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
-  if (EvaluateBuiltinStrLen(this, Info, &StringResult))
-    return StringResult;
-  return std::nullopt;
+  return EvaluateBuiltinStrLen(this, Info, &Result).has_value();
 }
 
 template <typename T>
