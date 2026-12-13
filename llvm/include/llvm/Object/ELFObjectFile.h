@@ -1132,43 +1132,22 @@ uint8_t ELFObjectFile<ELFT>::getBytesInAddress() const {
 
 template <class ELFT>
 StringRef ELFObjectFile<ELFT>::getFileFormatName() const {
-  constexpr bool IsLittleEndian = ELFT::Endianness == llvm::endianness::little;
-  switch (EF.getHeader().e_ident[ELF::EI_CLASS]) {
-  case ELF::ELFCLASS32:
-    switch (EF.getHeader().e_machine) {
-    case ELF::EM_386:
-      return "elf32-i386";
-    case ELF::EM_IAMCU:
-      return "elf32-iamcu";
-    case ELF::EM_X86_64:
-      return "elf32-x86-64";
-    default:
-      return "elf32-unknown";
-    }
-  case ELF::ELFCLASS64:
-    switch (EF.getHeader().e_machine) {
-    case ELF::EM_386:
-      return "elf64-i386";
-    case ELF::EM_X86_64:
-      return "elf64-x86-64";
-    case ELF::EM_AARCH64:
-      return (IsLittleEndian ? "elf64-littleaarch64" : "elf64-bigaarch64");
-    default:
-      return "elf64-unknown";
-    }
+  switch (EF.getHeader().e_machine) {
+  case ELF::EM_X86_64:
+    return "elf64-x86-64";
+  case ELF::EM_AARCH64:
+    return "elf64-littleaarch64";
   default:
-    // FIXME: Proper error handling.
-    report_fatal_error("Invalid ELFCLASS!");
+    return "elf64-unknown";
   }
 }
 
 template <class ELFT> Triple::ArchType ELFObjectFile<ELFT>::getArch() const {
-  bool IsLittleEndian = ELFT::Endianness == llvm::endianness::little;
   switch (EF.getHeader().e_machine) {
   case ELF::EM_X86_64:
     return Triple::x86_64;
   case ELF::EM_AARCH64:
-    return IsLittleEndian ? Triple::aarch64 : Triple::UnknownArch;
+    return Triple::aarch64;
   default:
     return Triple::UnknownArch;
   }
