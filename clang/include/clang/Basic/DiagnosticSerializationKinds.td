@@ -159,10 +159,6 @@ def err_ast_file_undef : Error<
     "%select{command line contains|precompiled file '%1' was built with}0 "
     "'-undef' but %select{precompiled file '%1' was not built with it|"
     "it is not present on the command line}0">;
-def err_ast_file_pp_detailed_record : Error<
-    "%select{command line contains|precompiled file '%1' was built with}0 "
-    "'-detailed-preprocessing-record' but %select{precompiled file '%1' was not "
-    "built with it|it is not present on the command line}0">;
 
 def err_module_odr_violation_missing_decl : Error<
   "%q0 from module '%1' is not present in definition of %q2"

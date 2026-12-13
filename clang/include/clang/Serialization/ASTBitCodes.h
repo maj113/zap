@@ -169,10 +169,6 @@ using CXXBaseSpecifiersID = uint32_t;
 /// AST file.
 using CXXCtorInitializersID = uint32_t;
 
-/// An ID number that refers to an entity in the detailed
-/// preprocessing record.
-using PreprocessedEntityID = uint64_t;
-
 /// An ID number that refers to a submodule in a module file.
 using SubmoduleID = uint32_t;
 
@@ -197,46 +193,6 @@ public:
   }
 
   uint64_t get() const { return BitLow | (uint64_t(BitHigh) << 32); }
-};
-
-/// Source range/offset of a preprocessed entity.
-class PPEntityOffset {
-  using RawLocEncoding = SourceLocationEncoding::RawLocEncoding;
-
-  /// Raw source location of beginning of range.
-  UnalignedUInt64 Begin;
-
-  /// Raw source location of end of range.
-  UnalignedUInt64 End;
-
-  /// Offset in the AST file relative to ModuleFile::MacroOffsetsBase.
-  uint32_t BitOffset;
-
-public:
-  PPEntityOffset(RawLocEncoding Begin, RawLocEncoding End, uint32_t BitOffset)
-      : Begin(Begin), End(End), BitOffset(BitOffset) {}
-
-  RawLocEncoding getBegin() const { return Begin.get(); }
-  RawLocEncoding getEnd() const { return End.get(); }
-
-  uint32_t getOffset() const { return BitOffset; }
-};
-
-/// Source range of a skipped preprocessor region
-class PPSkippedRange {
-  using RawLocEncoding = SourceLocationEncoding::RawLocEncoding;
-
-  /// Raw source location of beginning of range.
-  UnalignedUInt64 Begin;
-  /// Raw source location of end of range.
-  UnalignedUInt64 End;
-
-public:
-  PPSkippedRange(RawLocEncoding Begin, RawLocEncoding End)
-      : Begin(Begin), End(End) {}
-
-  RawLocEncoding getBegin() const { return Begin.get(); }
-  RawLocEncoding getEnd() const { return End.get(); }
 };
 
 /// Source location and bit offset of a declaration. Keep
@@ -277,8 +233,6 @@ using unaligned_decl_id_t =
         serialization::DeclID, llvm::endianness::native,
         llvm::support::unaligned>;
 
-/// The number of predefined preprocessed entity IDs.
-const unsigned int NUM_PREDEF_PP_ENTITY_IDS = 1;
 
 /// Describes the various kinds of blocks that occur within
 /// an AST file.
@@ -298,9 +252,6 @@ enum BlockIDs {
   /// The block containing the definitions of all of the
   /// types and decls used within the AST file.
   DECLTYPES_BLOCK_ID,
-
-  /// The block containing the detailed preprocessing record.
-  PREPROCESSOR_DETAIL_BLOCK_ID,
 
   /// The block containing the submodule structure.
   SUBMODULE_BLOCK_ID,
@@ -546,9 +497,7 @@ enum ASTRecordTypes {
   /// Record code for the array of unused file scoped decls.
   UNUSED_FILESCOPED_DECLS = 17,
 
-  /// Record code for the table of offsets to entries in the
-  /// preprocessing record.
-  PPD_ENTITIES_OFFSETS = 18,
+  /// ID 18 used to be the preprocessing record entity offsets.
 
   /// Record code for the array of VTable uses.
   VTABLE_USES = 19,
@@ -678,8 +627,7 @@ enum ASTRecordTypes {
 
   /// ID 62 used to be the stack of open #ifs/#ifdefs of a preamble.
 
-  /// A table of skipped ranges within the preprocessing record.
-  PPD_SKIPPED_RANGES = 63,
+  /// ID 63 used to be the preprocessing record skipped ranges.
 
   /// Record code for \#pragma float_control options.
   FLOAT_CONTROL_PRAGMA_OPTIONS = 65,
@@ -772,19 +720,6 @@ enum PreprocessorRecordTypes {
   /// A macro directive exported by a module.
   /// [PP_MODULE_MACRO, SubmoduleID, MacroID, (Overridden SubmoduleID)*]
   PP_MODULE_MACRO = 5,
-};
-
-/// Record types used within a preprocessor detail block.
-enum PreprocessorDetailRecordTypes {
-  /// Describes a macro expansion within the preprocessing record.
-  PPD_MACRO_EXPANSION = 0,
-
-  /// Describes a macro definition within the preprocessing record.
-  PPD_MACRO_DEFINITION = 1,
-
-  /// Describes an inclusion directive within the preprocessing
-  /// record.
-  PPD_INCLUSION_DIRECTIVE = 2
 };
 
 /// Record types used within a submodule description block.

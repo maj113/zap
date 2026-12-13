@@ -74,11 +74,6 @@ LLVM_DUMP_METHOD void ModuleFile::dump() {
                << "  Number of selectors: " << LocalNumSelectors << '\n';
   dumpLocalRemap("Selector ID local -> global map", SelectorRemap);
 
-  llvm::errs() << "  Base preprocessed entity ID: " << BasePreprocessedEntityID
-               << '\n'
-               << "  Number of preprocessed entities: "
-               << NumPreprocessedEntities << '\n';
-
   llvm::errs() << "  Base type index: " << BaseTypeIndex << '\n'
                << "  Number of types: " << LocalNumTypes << '\n';
 

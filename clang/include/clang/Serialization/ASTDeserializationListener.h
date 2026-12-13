@@ -22,7 +22,6 @@ namespace clang {
 class Decl;
 class ASTReader;
 class QualType;
-class MacroDefinitionRecord;
 class MacroInfo;
 class Module;
 class SourceLocation;
@@ -54,9 +53,6 @@ public:
   virtual void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) {}
   /// A selector was read from the AST file.
   virtual void SelectorRead(serialization::SelectorID iD, Selector Sel) {}
-  /// A macro definition was read from the AST file.
-  virtual void MacroDefinitionRead(serialization::PreprocessedEntityID,
-                                   MacroDefinitionRecord *MD) {}
   /// A module definition was read from the AST file.
   virtual void ModuleRead(serialization::SubmoduleID ID, Module *Mod) {}
   /// A module import was read from the AST file.

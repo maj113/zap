@@ -2190,7 +2190,7 @@ std::string CompilerInvocation::computeContextHash() const {
 
   // Extend the signature with preprocessor options.
   const PreprocessorOptions &ppOpts = getPreprocessorOpts();
-  HBuilder.add(ppOpts.UsePredefines, ppOpts.DetailedRecord);
+  HBuilder.add(ppOpts.UsePredefines);
 
   const HeaderSearchOptions &hsOpts = getHeaderSearchOpts();
   for (const auto &Macro : getPreprocessorOpts().Macros) {

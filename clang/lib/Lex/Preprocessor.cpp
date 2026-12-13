@@ -45,7 +45,6 @@
 #include "clang/Lex/ModuleLoader.h"
 #include "clang/Lex/NoTrivialPPDirectiveTracer.h"
 #include "clang/Lex/Pragma.h"
-#include "clang/Lex/PreprocessingRecord.h"
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/ScratchBuffer.h"
@@ -1497,17 +1496,9 @@ CommentHandler::~CommentHandler() = default;
 
 EmptylineHandler::~EmptylineHandler() = default;
 
-void Preprocessor::createPreprocessingRecord() {
-  if (Record)
-    return;
-
-  Record = new PreprocessingRecord(getSourceManager());
-  addPPCallbacks(std::unique_ptr<PPCallbacks>(Record));
-}
-
 void Preprocessor::removePPCallbacks() {
   auto IsPreserved = [&](PPCallbacks *C) {
-    return C == Record || C == DirTracer;
+    return C == DirTracer;
   };
   SmallVector<PPCallbacks *, 2> Released;
   PPCallbacks::releaseIfPreserved(Callbacks, IsPreserved, Released);
