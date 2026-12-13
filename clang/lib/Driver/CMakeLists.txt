@@ -20,7 +20,6 @@ endif()
 add_clang_library(clangDriver
   Action.cpp
   Compilation.cpp
-  CreateASTUnitFromArgs.cpp
   CreateInvocationFromArgs.cpp
   Distro.cpp
   Driver.cpp

@@ -9,7 +9,6 @@ set(LLVM_LINK_COMPONENTS
 
 add_clang_library(clangFrontend
   ASTConsumers.cpp
-  ASTUnit.cpp
   ChainedDiagnosticConsumer.cpp
   ChainedIncludesSource.cpp
   CompilerInstance.cpp
@@ -24,7 +23,6 @@ add_clang_library(clangFrontend
   LogDiagnosticPrinter.cpp
   ModuleDependencyCollector.cpp
   MultiplexConsumer.cpp
-  PrecompiledPreamble.cpp
   PrintPreprocessedOutput.cpp
   SARIFDiagnostic.cpp
   SARIFDiagnosticPrinter.cpp

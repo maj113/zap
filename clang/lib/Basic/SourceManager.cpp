@@ -382,23 +382,6 @@ bool SourceManager::isMainFile(const FileEntry &SourceFile) {
   return false;
 }
 
-void SourceManager::initializeForReplay(const SourceManager &Old) {
-  assert(MainFileID.isInvalid() && "expected uninitialized SourceManager");
-
-  // Ensure all SLocEntries are loaded from the external source.
-  for (unsigned I = 0, N = Old.LoadedSLocEntryTable.size(); I != N; ++I)
-    if (!Old.SLocEntryLoaded[I])
-      Old.loadSLocEntry(I, nullptr);
-
-  // Inherit any content cache data from the old source manager.
-  for (auto &FileInfo : Old.FileInfos) {
-    SrcMgr::ContentCache *&Slot = FileInfos[FileInfo.first];
-    if (Slot)
-      continue;
-    Slot = cloneContentCache(ContentCacheAlloc, *FileInfo.second);
-  }
-}
-
 ContentCache &SourceManager::getOrCreateContentCache(FileEntryRef FileEnt,
                                                      bool isSystemFile) {
   // Do we already have information about this file?

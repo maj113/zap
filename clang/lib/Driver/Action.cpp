@@ -30,7 +30,6 @@ const char *Action::getClassName(ActionClass AC) {
   case LipoJobClass: return "lipo";
   case DsymutilJobClass: return "dsymutil";
   case VerifyDebugInfoJobClass: return "verify-debug-info";
-  case VerifyPCHJobClass: return "verify-pch";
   case StaticLibJobClass:
     return "static-lib-linker";
   case ObjcopyJobClass:
@@ -110,7 +109,7 @@ void VerifyJobAction::anchor() {}
 VerifyJobAction::VerifyJobAction(ActionClass Kind, Action *Input,
                                  types::ID Type)
     : JobAction(Kind, Input, Type) {
-  assert((Kind == VerifyDebugInfoJobClass || Kind == VerifyPCHJobClass) &&
+  assert(Kind == VerifyDebugInfoJobClass &&
          "ActionClass is not a valid VerifyJobAction");
 }
 
@@ -119,11 +118,6 @@ void VerifyDebugInfoJobAction::anchor() {}
 VerifyDebugInfoJobAction::VerifyDebugInfoJobAction(Action *Input,
                                                    types::ID Type)
     : VerifyJobAction(VerifyDebugInfoJobClass, Input, Type) {}
-
-void VerifyPCHJobAction::anchor() {}
-
-VerifyPCHJobAction::VerifyPCHJobAction(Action *Input, types::ID Type)
-    : VerifyJobAction(VerifyPCHJobClass, Input, Type) {}
 
 void StaticLibJobAction::anchor() {}
 

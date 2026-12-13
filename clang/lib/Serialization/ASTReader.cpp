@@ -10417,18 +10417,6 @@ void ASTReader::visitInputFiles(serialization::ModuleFile &MF,
   }
 }
 
-void ASTReader::visitTopLevelModuleMaps(
-    serialization::ModuleFile &MF,
-    llvm::function_ref<void(FileEntryRef FE)> Visitor) {
-  unsigned NumInputs = MF.InputFilesLoaded.size();
-  for (unsigned I = 0; I < NumInputs; ++I) {
-    InputFileInfo IFI = getInputFileInfo(MF, I + 1);
-    if (IFI.TopLevel && IFI.ModuleMap)
-      if (auto FE = getInputFile(MF, I + 1).getFile())
-        Visitor(*FE);
-  }
-}
-
 void ASTReader::finishPendingActions() {
   while (!PendingIdentifierInfos.empty() ||
          !PendingDeducedFunctionTypes.empty() ||

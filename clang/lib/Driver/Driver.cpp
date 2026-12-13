@@ -272,8 +272,6 @@ phases::ID Driver::getFinalPhase(const ArgList &Args,
              (PhaseArg = Args.getLastArg(options::OPT_print_supported_cpus)) ||
              (PhaseArg =
                   Args.getLastArg(options::OPT_print_enabled_extensions)) ||
-             (PhaseArg = Args.getLastArg(options::OPT_module_file_info)) ||
-             (PhaseArg = Args.getLastArg(options::OPT_verify_pch)) ||
              (PhaseArg = Args.getLastArg(options::OPT_emit_ast))) {
     FinalPhase = phases::Compile;
 
@@ -2628,10 +2626,6 @@ Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
       return C.MakeAction<CompileJobAction>(Input, types::TY_Nothing);
     if (Args.hasArg(options::OPT_emit_ast))
       return C.MakeAction<CompileJobAction>(Input, types::TY_AST);
-    if (Args.hasArg(options::OPT_module_file_info))
-      return C.MakeAction<CompileJobAction>(Input, types::TY_ModuleFile);
-    if (Args.hasArg(options::OPT_verify_pch))
-      return C.MakeAction<VerifyPCHJobAction>(Input, types::TY_Nothing);
     return C.MakeAction<CompileJobAction>(Input, types::TY_LLVM_BC);
   }
   case phases::Backend: {
@@ -3313,11 +3307,6 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
 
   // Default to writing to stdout?
   if (AtTopLevel && !CCGenDiagnostics && isa<PreprocessJobAction>(JA)) {
-    return "-";
-  }
-
-  if (JA.getType() == types::TY_ModuleFile &&
-      C.getArgs().getLastArg(options::OPT_module_file_info)) {
     return "-";
   }
 
