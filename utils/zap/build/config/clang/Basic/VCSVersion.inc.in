@@ -1,0 +1,4 @@
+#define LLVM_REVISION R"(@revision@)"
+#define LLVM_REPOSITORY R"(@repository@)"
+#define CLANG_REVISION R"(@revision@)"
+#define CLANG_REPOSITORY R"(@repository@)"

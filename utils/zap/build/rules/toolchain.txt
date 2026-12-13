@@ -1,0 +1,45 @@
+# The toolchain BUILD/toolchain: bin/ with every driver name the reference app and the release use (each driver picks its mode
+# from its name: clang++ is clang, lld-link and ld.lld are lld), clang's resource headers (the release's components
+# core, x86, arm-common, aarch64, windows and utility: every header of clang/lib/Headers and the NEON, SVE and SME
+# tables) and the licences. On Windows, then the import audit and the load check of ZAP.md's Phase 2 rule 1.
+set bin ${out}/toolchain/bin
+set headers ${out}/toolchain/lib/clang/${version}/include
+if windows
+copy ${bin}/clang.exe TO ${bin} OUTPUT clang++.exe
+copy ${out}/lld.exe TO ${bin} OUTPUT lld-link.exe
+copy ${out}/lld.exe TO ${bin} OUTPUT ld.lld.exe
+end
+if linux
+copy ${bin}/clang TO ${bin} OUTPUT clang++
+copy ${out}/lld TO ${bin} OUTPUT lld-link
+copy ${out}/lld TO ${bin} OUTPUT ld.lld
+end
+copy clang/lib/Headers/*.h clang/lib/Headers/meta clang/lib/Headers/module.modulemap
+    ${generated}/clang/lib/Headers/arm_bf16.h ${generated}/clang/lib/Headers/arm_fp16.h
+    ${generated}/clang/lib/Headers/arm_neon.h ${generated}/clang/lib/Headers/arm_sme.h
+    ${generated}/clang/lib/Headers/arm_sve.h ${generated}/clang/lib/Headers/arm_vector_types.h TO ${headers}
+copy llvm/LICENSE.TXT TO ${out}/toolchain
+copy llvm/LICENSE.TXT TO ${out}/toolchain/licenses/llvm
+copy clang/LICENSE.TXT TO ${out}/toolchain/licenses/clang
+copy lld/LICENSE.TXT TO ${out}/toolchain/licenses/lld
+# The build tool itself, compiled by the new clang: a release ships it as bin/zap-build, and the reference app's launchers run it
+set tool_options -Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector
+    -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -fuse-ld=lld -nostdlib -MD -MF $depfile
+    -I ${source}/utils/zap/build/include -o $out $in
+if windows
+generate ${bin}/zap-build.exe FROM utils/zap/build/build.cpp DEPENDS ${bin}/lld-link.exe DEPFILE $out.d TOOL clang
+    RUN ${tool_options} -mno-stack-arg-probe -Wl,--entry=start,--subsystem=console,ntdll.lib,kernel32.lib
+end
+if linux
+generate ${bin}/zap-build FROM utils/zap/build/build.cpp DEPENDS ${bin}/ld.lld DEPFILE $out.d TOOL clang
+    RUN ${tool_options} -fms-extensions -static
+end
+default clang lld llvm-ar llvm-profdata ${copied} windows:${bin}/zap-build.exe linux:${bin}/zap-build
+if windows
+set images ${bin}/clang.exe ${bin}/clang++.exe ${bin}/lld-link.exe ${bin}/ld.lld.exe ${bin}/llvm-ar.exe
+    ${bin}/llvm-profdata.exe
+generate ${tree}/imports.checked FROM ${images} ${bin}/zap-build.exe RUN =stamp $out ${python}
+    ${source}/utils/zap/audit_imports.py ${bin}
+generate ${tree}/loads.checked FROM ${images} RUN =stamp $out ${python} ${source}/utils/zap/check_loads.py ${bin}
+default ${tree}/imports.checked ${tree}/loads.checked
+end
