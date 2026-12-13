@@ -2601,11 +2601,12 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
   if (S && (Corrected =
                 CorrectTypo(R.getLookupNameInfo(), R.getLookupKind(), S, &SS,
                             CCC, CorrectTypoKind::ErrorRecovery, LookupCtx))) {
-    std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
-    SmallString<32> NameStr;
+    SmallString<32> CorrectedStr, NameStr;
+    llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+    Corrected.print(CorrectedOS, getLangOpts());
     llvm::raw_svector_ostream(NameStr) << Name;
-    bool DroppedSpecifier =
-        Corrected.WillReplaceSpecifier() && NameStr.str() == CorrectedStr;
+    bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                            NameStr.str() == CorrectedStr.str();
     R.setLookupName(Corrected.getCorrection());
 
     bool AcceptableWithRecovery = false;

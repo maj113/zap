@@ -554,11 +554,12 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
         AllowFunctionTemplatesInLookup = true;
         Found.setLookupName(Corrected.getCorrection());
         if (LookupCtx) {
-          std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
-          SmallString<32> NameStr;
+          SmallString<32> CorrectedStr, NameStr;
+          llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+          Corrected.print(CorrectedOS, getLangOpts());
           llvm::raw_svector_ostream(NameStr) << Name;
-          bool DroppedSpecifier =
-              Corrected.WillReplaceSpecifier() && NameStr.str() == CorrectedStr;
+          bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                                  NameStr.str() == CorrectedStr.str();
           diagnoseTypo(Corrected, PDiag(diag::err_no_member_template_suggest)
                                     << Name << LookupCtx << DroppedSpecifier
                                     << SS.getRange());
@@ -733,11 +734,12 @@ void Sema::diagnoseExprIntendedAsTemplateName(Scope *S, ExprResult TemplateName,
       ND = getAsTemplateNameDecl(ND);
     if (ND || Corrected.isKeyword()) {
       if (LookupCtx) {
-        std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
-        SmallString<32> NameStr;
+        SmallString<32> CorrectedStr, NameStr;
+        llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+        Corrected.print(CorrectedOS, getLangOpts());
         llvm::raw_svector_ostream(NameStr) << Name;
-        bool DroppedSpecifier =
-            Corrected.WillReplaceSpecifier() && NameStr.str() == CorrectedStr;
+        bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                                NameStr.str() == CorrectedStr.str();
         diagnoseTypo(Corrected,
                      PDiag(diag::err_non_template_in_member_template_id_suggest)
                          << Name << LookupCtx << DroppedSpecifier

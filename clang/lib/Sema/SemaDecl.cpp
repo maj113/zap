@@ -746,9 +746,11 @@ void Sema::DiagnoseUnknownTypeName(IdentifierInfo *&II,
                                           : diag::err_unknown_typename_suggest)
                          << II, CanRecover);
       } else if (DeclContext *DC = computeDeclContext(*SS, false)) {
-        std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
-        bool DroppedSpecifier =
-            Corrected.WillReplaceSpecifier() && II->getName() == CorrectedStr;
+        SmallString<32> CorrectedStr;
+        llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+        Corrected.print(CorrectedOS, getLangOpts());
+        bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                                II->getName() == CorrectedStr.str();
         diagnoseTypo(Corrected,
                      PDiag(IsTemplateName
                                ? diag::err_no_member_template_suggest
@@ -984,9 +986,11 @@ Corrected:
         if (SS.isEmpty()) {
           diagnoseTypo(Corrected, PDiag(UnqualifiedDiag) << Name);
         } else {// FIXME: is this even reachable? Test it.
-          std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
+          SmallString<32> CorrectedStr;
+          llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+          Corrected.print(CorrectedOS, getLangOpts());
           bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
-                                  Name->getName() == CorrectedStr;
+                                  Name->getName() == CorrectedStr.str();
           diagnoseTypo(Corrected, PDiag(QualifiedDiag)
                                     << Name << computeDeclContext(SS, false)
                                     << DroppedSpecifier << SS.getRange());
