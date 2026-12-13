@@ -157,13 +157,6 @@ std::optional<Value *> InstCombiner::targetSimplifyDemandedVectorEltsIntrinsic(
   return std::nullopt;
 }
 
-bool InstCombiner::isValidAddrSpaceCast(unsigned FromAS, unsigned ToAS) const {
-  // Approved exception for TTI use: This queries a legality property of the
-  // target, not an profitability heuristic. Ideally this should be part of
-  // DataLayout instead.
-  return TTIForTargetIntrinsicsOnly.isValidAddrSpaceCast(FromAS, ToAS);
-}
-
 Value *InstCombinerImpl::EmitGEPOffset(GEPOperator *GEP, bool RewriteGEP) {
   if (!RewriteGEP)
     return llvm::emitGEPOffset(&Builder, DL, GEP);

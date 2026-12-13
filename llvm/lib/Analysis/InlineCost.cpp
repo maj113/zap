@@ -708,9 +708,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   void onInitializeSROAArg(AllocaInst *Arg) override {
     assert(Arg != nullptr &&
            "Should not initialize SROA costs for null value.");
-    auto SROAArgCost = TTI.getCallerAllocaCost(&CandidateCall, Arg);
-    SROACostSavings += SROAArgCost;
-    SROAArgCosts[Arg] = SROAArgCost;
+    SROAArgCosts[Arg] = 0;
   }
 
   void onAggregateSROAUse(AllocaInst *SROAArg) override {
@@ -1746,7 +1744,7 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
   // These bonus percentages may be set to 0 based on properties of the caller
   // and the callsite.
   int SingleBBBonusPercent = 50;
-  int VectorBonusPercent = TTI.getInlinerVectorBonusPercent();
+  int VectorBonusPercent = 150;
   int LastCallToStaticBonus = TTI.getInliningLastCallToStaticBonus();
 
   // Lambda to set all the above bonus and bonus percentages to 0.
@@ -1824,12 +1822,6 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
       }
     }
   }
-
-  Threshold += TTI.adjustInliningThreshold(&Call);
-
-  // Finally, take the target-specific inlining threshold multiplier into
-  // account.
-  Threshold *= TTI.getInliningThresholdMultiplier();
 
   SingleBBBonus = Threshold * SingleBBBonusPercent / 100;
   VectorBonus = Threshold * VectorBonusPercent / 100;
