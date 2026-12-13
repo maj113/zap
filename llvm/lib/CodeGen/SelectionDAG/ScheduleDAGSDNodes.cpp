@@ -1106,8 +1106,3 @@ EmitSchedule(MachineBasicBlock::iterator &InsertPos) {
   }
   return InsertBB;
 }
-
-/// Return the basic block label.
-std::string ScheduleDAGSDNodes::getDAGName() const {
-  return "sunit-dag." + BB->getFullName();
-}

@@ -62,10 +62,8 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FormatVariadic.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
@@ -778,62 +776,6 @@ MachineFunction::CallSiteInfo::CallSiteInfo(const CallBase &CB) {
     CalleeTypeIds.push_back(
         ConstantInt::get(Int64Ty, TypeIdVal, /*IsSigned=*/false));
   }
-}
-
-template <>
-struct llvm::DOTGraphTraits<const MachineFunction *>
-    : public DefaultDOTGraphTraits {
-  DOTGraphTraits(bool isSimple = false) : DefaultDOTGraphTraits(isSimple) {}
-
-  static std::string getGraphName(const MachineFunction *F) {
-    return ("CFG for '" + F->getName() + "' function").str();
-  }
-
-  std::string getNodeLabel(const MachineBasicBlock *Node,
-                           const MachineFunction *Graph) {
-    std::string OutStr;
-    {
-      raw_string_ostream OSS(OutStr);
-
-      if (isSimple()) {
-        OSS << printMBBReference(*Node);
-        if (const BasicBlock *BB = Node->getBasicBlock())
-          OSS << ": " << BB->getName();
-      } else
-        Node->print(OSS);
-    }
-
-    if (OutStr[0] == '\n')
-      OutStr.erase(OutStr.begin());
-
-    // Process string output to make it nicer...
-    for (unsigned i = 0; i != OutStr.length(); ++i)
-      if (OutStr[i] == '\n') { // Left justify
-        OutStr[i] = '\\';
-        OutStr.insert(OutStr.begin() + i + 1, 'l');
-      }
-    return OutStr;
-  }
-};
-
-void MachineFunction::viewCFG() const
-{
-#ifndef NDEBUG
-  ViewGraph(this, "mf" + getName());
-#else
-  errs() << "MachineFunction::viewCFG is only available in debug builds on "
-         << "systems with Graphviz or gv!\n";
-#endif // NDEBUG
-}
-
-void MachineFunction::viewCFGOnly() const
-{
-#ifndef NDEBUG
-  ViewGraph(this, "mf" + getName(), true);
-#else
-  errs() << "MachineFunction::viewCFGOnly is only available in debug builds on "
-         << "systems with Graphviz or gv!\n";
-#endif // NDEBUG
 }
 
 /// Add the specified physical register as a live-in value and

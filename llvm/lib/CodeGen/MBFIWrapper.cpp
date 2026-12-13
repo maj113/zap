@@ -43,8 +43,4 @@ MBFIWrapper::getBlockProfileCount(const MachineBasicBlock *MBB) const {
   return MBFI.getBlockProfileCount(MBB);
 }
 
-void MBFIWrapper::view(const Twine &Name, bool isSimple) {
-  MBFI.view(Name, isSimple);
-}
-
 BlockFrequency MBFIWrapper::getEntryFreq() const { return MBFI.getEntryFreq(); }

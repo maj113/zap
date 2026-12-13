@@ -11,20 +11,12 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/EdgeBundles.h"
-#include "llvm/ADT/Twine.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/GraphWriter.h"
-#include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
-
-static cl::opt<bool>
-ViewEdgeBundles("view-edge-bundles", cl::Hidden,
-                cl::desc("Pop up a window to show edge bundle graphs"));
 
 char EdgeBundlesWrapperLegacy::ID = 0;
 
@@ -57,8 +49,6 @@ void EdgeBundles::init() {
       EC.join(OutE, 2 * Succ->getNumber());
   }
   EC.compress();
-  if (ViewEdgeBundles)
-    view();
 
   // Compute the reverse mapping.
   Blocks.clear();
@@ -72,32 +62,3 @@ void EdgeBundles::init() {
       Blocks[b1].push_back(i);
   }
 }
-
-/// Specialize WriteGraph, the standard implementation won't work.
-template <>
-raw_ostream &llvm::WriteGraph<>(raw_ostream &O, const EdgeBundles &G,
-                                bool ShortNames, const Twine &Title) {
-  const MachineFunction *MF = G.getMachineFunction();
-
-  O << "digraph {\n";
-  for (const auto &MBB : *MF) {
-    unsigned BB = MBB.getNumber();
-    O << "\t\"" << printMBBReference(MBB) << "\" [ shape=box, label=\""
-      << printMBBReference(MBB) << "\" ]\n"
-      << '\t' << G.getBundle(BB, false) << " -> \"" << printMBBReference(MBB)
-      << "\"\n"
-      << "\t\"" << printMBBReference(MBB) << "\" -> " << G.getBundle(BB, true)
-      << '\n';
-    for (const MachineBasicBlock *Succ : MBB.successors())
-      O << "\t\"" << printMBBReference(MBB) << "\" -> \""
-        << printMBBReference(*Succ) << "\" [ color=lightgray ]\n";
-  }
-  O << "}\n";
-  return O;
-}
-
-/// view - Visualize the annotated bipartite CFG with Graphviz.
-void EdgeBundles::view() const {
-  ViewGraph(*this, "EdgeBundles");
-}
-

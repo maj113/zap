@@ -126,8 +126,6 @@ class InstrItineraryData;
     void dump() const override;
     void dumpSchedule() const;
 
-    std::string getDAGName() const override;
-
     /// RegDefIter - In place iteration over the values defined by an
     /// SUnit. This does not need copies of the iterator or any other STLisms.
     /// The iterator creates itself, rather than being provided by the SchedDAG.

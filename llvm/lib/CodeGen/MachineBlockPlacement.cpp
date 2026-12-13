@@ -199,18 +199,6 @@ static cl::opt<unsigned> TriangleChainCount(
              "triangle tail duplication heuristic to kick in. 0 to disable."),
     cl::init(2), cl::Hidden);
 
-// Use case: When block layout is visualized after MBP pass, the basic blocks
-// are labeled in layout order; meanwhile blocks could be numbered in a
-// different order. It's hard to map between the graph and pass output.
-// With this option on, the basic blocks are renumbered in function layout
-// order. For debugging only.
-static cl::opt<bool> RenumberBlocksBeforeView(
-    "renumber-blocks-before-view",
-    cl::desc(
-        "If true, basic blocks are re-numbered before MBP layout is printed "
-        "into a dot graph. Only used when a function is being printed."),
-    cl::init(false), cl::Hidden);
-
 static cl::opt<unsigned> ExtTspBlockPlacementMaxBlocks(
     "ext-tsp-block-placement-max-blocks",
     cl::desc("Maximum number of basic blocks in a function to run ext-TSP "
@@ -227,11 +215,6 @@ extern cl::opt<bool> EnableExtTspBlockPlacement;
 extern cl::opt<bool> ApplyExtTspWithoutProfile;
 extern cl::opt<unsigned> StaticLikelyProb;
 extern cl::opt<unsigned> ProfileLikelyProb;
-
-// Internal option used to control BFI display only after MBP pass.
-// Defined in CodeGen/MachineBlockFrequencyInfo.cpp:
-// -view-block-layout-with-bfi=
-extern cl::opt<GVDAGType> ViewBlockLayoutWithBFI;
 
 } // namespace llvm
 
@@ -3619,16 +3602,6 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
   BlockToChain.clear();
   ComputedEdges.clear();
   ChainAllocator.DestroyAll();
-
-  // View the function.
-  StringRef ViewFuncName =
-      getViewBlockFreqFuncName(F->getFunction().getContext());
-  if (ViewBlockLayoutWithBFI != GVDAGType::None &&
-      (ViewFuncName.empty() || F->getFunction().getName() == ViewFuncName)) {
-    if (RenumberBlocksBeforeView)
-      MF.RenumberBlocks();
-    MBFI->view("MBP." + MF.getName(), false);
-  }
 
   // We always return true as we have no way to track whether the final order
   // differs from the original order.

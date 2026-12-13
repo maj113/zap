@@ -22,7 +22,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/GraphWriter.h"
 #include <optional>
 #include <string>
 
@@ -30,125 +29,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-block-freq"
 
-static cl::opt<GVDAGType> ViewMachineBlockFreqPropagationDAG(
-    "view-machine-block-freq-propagation-dags", cl::Hidden,
-    cl::desc("Pop up a window to show a dag displaying how machine block "
-             "frequencies propagate through the CFG."),
-    cl::values(clEnumValN(GVDAGType::None, "none", "do not display graphs."),
-               clEnumValN(GVDAGType::Fraction, "fraction",
-                          "display a graph using the "
-                          "fractional block frequency representation."),
-               clEnumValN(GVDAGType::Integer, "integer",
-                          "display a graph using the raw "
-                          "integer fractional block frequency representation."),
-               clEnumValN(GVDAGType::Count, "count",
-                          "display a graph using the real "
-                          "profile count if available.")));
-
-namespace llvm {
-// Similar option above, but used to control BFI display only after MBP pass
-cl::opt<GVDAGType> ViewBlockLayoutWithBFI(
-    "view-block-layout-with-bfi", cl::Hidden,
-    cl::desc(
-        "Pop up a window to show a dag displaying MBP layout and associated "
-        "block frequencies of the CFG."),
-    cl::values(clEnumValN(GVDAGType::None, "none", "do not display graphs."),
-               clEnumValN(GVDAGType::Fraction, "fraction",
-                          "display a graph using the "
-                          "fractional block frequency representation."),
-               clEnumValN(GVDAGType::Integer, "integer",
-                          "display a graph using the raw "
-                          "integer fractional block frequency representation."),
-               clEnumValN(GVDAGType::Count, "count",
-                          "display a graph using the real "
-                          "profile count if available.")));
-
-} // namespace llvm
-
 static cl::opt<bool>
     PrintMachineBlockFreq("print-machine-bfi", cl::init(false), cl::Hidden,
                           cl::desc("Print the machine block frequency info."));
-
-static GVDAGType getGVDT() {
-  if (ViewBlockLayoutWithBFI != GVDAGType::None)
-    return ViewBlockLayoutWithBFI;
-
-  return ViewMachineBlockFreqPropagationDAG;
-}
-
-template <> struct llvm::GraphTraits<MachineBlockFrequencyInfo *> {
-  using NodeRef = const MachineBasicBlock *;
-  using ChildIteratorType = MachineBasicBlock::const_succ_iterator;
-  using nodes_iterator = pointer_iterator<MachineFunction::const_iterator>;
-
-  static NodeRef getEntryNode(const MachineBlockFrequencyInfo *G) {
-    return &G->getFunction()->front();
-  }
-
-  static ChildIteratorType child_begin(const NodeRef N) {
-    return N->succ_begin();
-  }
-
-  static ChildIteratorType child_end(const NodeRef N) { return N->succ_end(); }
-
-  static nodes_iterator nodes_begin(const MachineBlockFrequencyInfo *G) {
-    return nodes_iterator(G->getFunction()->begin());
-  }
-
-  static nodes_iterator nodes_end(const MachineBlockFrequencyInfo *G) {
-    return nodes_iterator(G->getFunction()->end());
-  }
-};
-
-using MBFIDOTGraphTraitsBase =
-    BFIDOTGraphTraitsBase<MachineBlockFrequencyInfo,
-                          MachineBranchProbabilityInfo>;
-
-template <>
-struct llvm::DOTGraphTraits<MachineBlockFrequencyInfo *>
-    : public MBFIDOTGraphTraitsBase {
-  const MachineFunction *CurFunc = nullptr;
-  DenseMap<const MachineBasicBlock *, int> LayoutOrderMap;
-
-  explicit DOTGraphTraits(bool isSimple = false)
-      : MBFIDOTGraphTraitsBase(isSimple) {}
-
-  std::string getNodeLabel(const MachineBasicBlock *Node,
-                           const MachineBlockFrequencyInfo *Graph) {
-    int layout_order = -1;
-    // Attach additional ordering information if 'isSimple' is false.
-    if (!isSimple()) {
-      const MachineFunction *F = Node->getParent();
-      if (!CurFunc || F != CurFunc) {
-        if (CurFunc)
-          LayoutOrderMap.clear();
-
-        CurFunc = F;
-        int O = 0;
-        for (auto MBI = F->begin(); MBI != F->end(); ++MBI, ++O) {
-          LayoutOrderMap[&*MBI] = O;
-        }
-      }
-      layout_order = LayoutOrderMap[Node];
-    }
-    return MBFIDOTGraphTraitsBase::getNodeLabel(Node, Graph, getGVDT(),
-                                                layout_order);
-  }
-
-  std::string getNodeAttributes(const MachineBasicBlock *Node,
-                                const MachineBlockFrequencyInfo *Graph) {
-    return MBFIDOTGraphTraitsBase::getNodeAttributes(
-        Node, Graph,
-        getViewHotFreqPercent(Node->getParent()->getFunction().getContext()));
-  }
-
-  std::string getEdgeAttributes(const MachineBasicBlock *Node, EdgeIter EI,
-                                const MachineBlockFrequencyInfo *MBFI) {
-    return MBFIDOTGraphTraitsBase::getEdgeAttributes(
-        Node, EI, MBFI, MBFI->getMBPI(),
-        getViewHotFreqPercent(Node->getParent()->getFunction().getContext()));
-  }
-};
 
 INITIALIZE_PASS_BEGIN(MachineBlockFrequencyInfoWrapperPass, DEBUG_TYPE,
                       "Machine Block Frequency Analysis", true, true)
@@ -190,11 +73,6 @@ void MachineBlockFrequencyInfo::calculate(
     MBFI.reset(new ImplType);
   MBFI->calculate(F, MBPI, MCI);
   const LLVMContext &Ctx = F.getFunction().getContext();
-  StringRef ViewFuncName = getViewBlockFreqFuncName(Ctx);
-  if (ViewMachineBlockFreqPropagationDAG != GVDAGType::None &&
-      (ViewFuncName.empty() || F.getName() == ViewFuncName)) {
-    view("MachineBlockFrequencyDAGS." + F.getName());
-  }
   StringRef PrintFuncName = getPrintBFIFuncName(Ctx);
   if (PrintMachineBlockFreq &&
       (PrintFuncName.empty() || F.getName() == PrintFuncName)) {
@@ -215,13 +93,6 @@ bool MachineBlockFrequencyInfoWrapperPass::runOnMachineFunction(
 void MachineBlockFrequencyInfo::print(raw_ostream &OS) { MBFI->print(OS); }
 
 void MachineBlockFrequencyInfo::releaseMemory() { MBFI.reset(); }
-
-/// Pop up a ghostview window with the current block frequency propagation
-/// rendered using dot.
-void MachineBlockFrequencyInfo::view(const Twine &Name, bool isSimple) const {
-  // This code is only for debugging.
-  ViewGraph(const_cast<MachineBlockFrequencyInfo *>(this), Name, isSimple);
-}
 
 BlockFrequency
 MachineBlockFrequencyInfo::getBlockFreq(const MachineBasicBlock *MBB) const {

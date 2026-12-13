@@ -85,10 +85,6 @@ public:
   LLVM_ABI const MachineFunction *getFunction() const;
   LLVM_ABI const MachineBranchProbabilityInfo *getMBPI() const;
 
-  /// Pop up a ghostview window with the current block frequency propagation
-  /// rendered using dot.
-  LLVM_ABI void view(const Twine &Name, bool isSimple = true) const;
-
   /// Divide a block's BlockFrequency::getFrequency() value by this value to
   /// obtain the entry block - relative frequency of said block.
   LLVM_ABI BlockFrequency getEntryFreq() const;

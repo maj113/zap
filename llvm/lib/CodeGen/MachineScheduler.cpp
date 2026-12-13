@@ -56,7 +56,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
@@ -124,9 +123,6 @@ TargetSubtargetInfo::AntiDepBreakMode llvm::getPostRABreakAntiDeps() {
 bool llvm::shouldVerifyScheduling() { return VerifyScheduling; }
 
 #ifndef NDEBUG
-cl::opt<bool> llvm::ViewMISchedDAGs(
-    "view-misched-dags", cl::Hidden,
-    cl::desc("Pop up a window to show MISched dags after they are processed"));
 cl::opt<bool> llvm::PrintDAGs("misched-print-dags", cl::Hidden,
                               cl::desc("Print schedule DAGs"));
 static cl::opt<bool> MISchedDumpReservedCycles(
@@ -136,7 +132,6 @@ static cl::opt<bool> MischedDetailResourceBooking(
     "misched-detail-resource-booking", cl::Hidden, cl::init(false),
     cl::desc("Show details of invoking getNextResoufceCycle."));
 #else
-const bool llvm::ViewMISchedDAGs = false;
 const bool llvm::PrintDAGs = false;
 static const bool MischedDetailResourceBooking = false;
 #ifdef LLVM_ENABLE_DUMP
@@ -145,11 +140,6 @@ static const bool MISchedDumpReservedCycles = false;
 #endif // NDEBUG
 
 #ifndef NDEBUG
-/// In some situations a few uninteresting nodes depend on nearly all other
-/// nodes in the graph, provide a cutoff to hide them.
-static cl::opt<unsigned> ViewMISchedCutoff("view-misched-cutoff", cl::Hidden,
-  cl::desc("Hide nodes with more predecessor/successor than cutoff"));
-
 static cl::opt<unsigned> MISchedCutoff("misched-cutoff", cl::Hidden,
   cl::desc("Stop scheduling after N instructions"), cl::init(~0U));
 
@@ -1143,7 +1133,6 @@ void ScheduleDAGMI::schedule() {
 
   LLVM_DEBUG(dump());
   if (PrintDAGs) dump();
-  if (ViewMISchedDAGs) viewGraph();
 
   // Initialize the strategy before modifying the DAG.
   // This may initialize a DFSResult to be used for queue priority.
@@ -1779,7 +1768,6 @@ void ScheduleDAGMILive::schedule() {
 
   LLVM_DEBUG(dump());
   if (PrintDAGs) dump();
-  if (ViewMISchedDAGs) viewGraph();
 
   // Initialize ready queues now that the DAG and priority data are finalized.
   initQueues(TopRoots, BotRoots);
@@ -4790,95 +4778,6 @@ static MachineSchedRegistry ShufflerRegistry(
   "shuffle", "Shuffle machine instructions alternating directions",
   createInstructionShuffler);
 #endif // !NDEBUG
-
-//===----------------------------------------------------------------------===//
-// GraphWriter support for ScheduleDAGMILive.
-//===----------------------------------------------------------------------===//
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-
-template <>
-struct llvm::GraphTraits<ScheduleDAGMI *> : public GraphTraits<ScheduleDAG *> {
-};
-
-template <>
-struct llvm::DOTGraphTraits<ScheduleDAGMI *> : public DefaultDOTGraphTraits {
-  DOTGraphTraits(bool isSimple = false) : DefaultDOTGraphTraits(isSimple) {}
-
-  static std::string getGraphName(const ScheduleDAG *G) {
-    return std::string(G->MF.getName());
-  }
-
-  static bool renderGraphFromBottomUp() {
-    return true;
-  }
-
-  static bool isNodeHidden(const SUnit *Node, const ScheduleDAG *G) {
-    if (ViewMISchedCutoff == 0)
-      return false;
-    return (Node->Preds.size() > ViewMISchedCutoff
-         || Node->Succs.size() > ViewMISchedCutoff);
-  }
-
-  /// If you want to override the dot attributes printed for a particular
-  /// edge, override this method.
-  static std::string getEdgeAttributes(const SUnit *Node,
-                                       SUnitIterator EI,
-                                       const ScheduleDAG *Graph) {
-    if (EI.isArtificialDep())
-      return "color=cyan,style=dashed";
-    if (EI.isCtrlDep())
-      return "color=blue,style=dashed";
-    return "";
-  }
-
-  static std::string getNodeLabel(const SUnit *SU, const ScheduleDAG *G) {
-    std::string Str;
-    raw_string_ostream SS(Str);
-    const ScheduleDAGMI *DAG = static_cast<const ScheduleDAGMI*>(G);
-    const SchedDFSResult *DFS = DAG->hasVRegLiveness() ?
-      static_cast<const ScheduleDAGMILive*>(G)->getDFSResult() : nullptr;
-    SS << *SU;
-    if (DFS)
-      SS << " I:" << DFS->getNumInstrs(SU);
-    return Str;
-  }
-
-  static std::string getNodeDescription(const SUnit *SU, const ScheduleDAG *G) {
-    return G->getGraphNodeLabel(SU);
-  }
-
-  static std::string getNodeAttributes(const SUnit *N, const ScheduleDAG *G) {
-    std::string Str("shape=Mrecord");
-    const ScheduleDAGMI *DAG = static_cast<const ScheduleDAGMI*>(G);
-    const SchedDFSResult *DFS = DAG->hasVRegLiveness() ?
-      static_cast<const ScheduleDAGMILive*>(G)->getDFSResult() : nullptr;
-    if (DFS) {
-      Str += ",style=filled,fillcolor=\"#";
-      Str += DOT::getColorString(DFS->getSubtreeID(N));
-      Str += '"';
-    }
-    return Str;
-  }
-};
-
-#endif // NDEBUG
-
-/// viewGraph - Pop up a ghostview window with the reachable parts of the DAG
-/// rendered using 'dot'.
-void ScheduleDAGMI::viewGraph(const Twine &Name, const Twine &Title) {
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  ViewGraph(this, Name, false, Title);
-#else
-  errs() << "ScheduleDAGMI::viewGraph is only available in debug builds on "
-         << "systems with Graphviz or gv!\n";
-#endif  // NDEBUG
-}
-
-/// Out-of-line implementation with no arguments is handy for gdb.
-void ScheduleDAGMI::viewGraph() {
-  viewGraph(getDAGName(), "Scheduling-Units Graph for " + getDAGName());
-}
 
 /// Sort predicate for the intervals stored in an instance of
 /// ResourceSegments. Intervals are always disjoint (no intersection
