@@ -6,13 +6,14 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file defines the entry point to initialize the options registered on the
-// command line for libSupport, this is internal to libSupport.
+// This file declares the libSupport internals behind its command-line options.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_SUPPORT_DEBUGOPTIONS_H
 #define LLVM_SUPPORT_DEBUGOPTIONS_H
+
+#include "llvm/ADT/StringRef.h"
 
 namespace llvm {
 
@@ -20,8 +21,10 @@ namespace llvm {
 // This enables lazy-initialization of all the globals in libSupport, instead
 // of eagerly loading everything on program startup.
 void initSignalsOptions();
-void initDebugOptions();
-void initRandomSeedOptions();
+
+/// -debug-only=<type[:level],...>: enable the debug output of the
+/// comma-separated debug types, as if -debug were given for just them.
+void addDebugOnlyTypes(StringRef Types);
 
 } // namespace llvm
 

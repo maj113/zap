@@ -344,9 +344,8 @@ public:
   bool hasModuleInlineAsm() const { return !GlobalScopeAsm.empty(); }
 
   /// Get a RandomNumberGenerator salted for use with this module. The
-  /// RNG can be seeded via -rng-seed=<uint64> and is salted with the
-  /// ModuleID and the provided pass salt. The returned RNG should not
-  /// be shared across threads or passes.
+  /// RNG is salted with the ModuleID and the provided pass salt. The
+  /// returned RNG should not be shared across threads or passes.
   ///
   /// A unique RNG per pass ensures a reproducible random stream even
   /// when other randomness consuming passes are added or removed. In

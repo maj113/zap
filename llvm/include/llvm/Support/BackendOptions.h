@@ -73,6 +73,9 @@ struct BackendOptions {
   bool AArch64OutlinerIPRARegSave = true;
   // -aarch64-ipra-nocsr=<bool>: as -x86-ipra-nocsr.
   bool AArch64IPRANoCSR = true;
+  // -debug-buffer-size=<n>: with assertions, buffer the last n characters of
+  // the -debug output until the program ends (0: print it at once).
+  unsigned DebugBufferSize = 0;
 };
 
 LLVM_ABI extern BackendOptions BackendOpts;

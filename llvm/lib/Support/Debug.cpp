@@ -24,8 +24,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/Debug.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/CommandLine.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/circular_raw_ostream.h"
@@ -115,82 +116,20 @@ void setCurrentDebugTypes(const char **Types, unsigned Count) {
     CurrentDebugType->push_back(parseDebugType(Type));
 }
 
+void addDebugOnlyTypes(StringRef Types) {
+  if (Types.empty())
+    return;
+  DebugFlag = true;
+  SmallVector<StringRef, 8> DbgTypes;
+  Types.split(DbgTypes, ',', -1, false);
+  for (StringRef DbgType : DbgTypes)
+    CurrentDebugType->push_back(parseDebugType(DbgType));
+}
+
 } // namespace llvm
 
 // All Debug.h functionality is a no-op in NDEBUG mode.
 #ifndef NDEBUG
-
-namespace {
-struct CreateDebug {
-  static void *call() {
-    return new cl::opt<bool, true>("debug", cl::desc("Enable debug output"),
-                                   cl::Hidden, cl::location(DebugFlag));
-  }
-};
-
-// -debug-buffer-size - Buffer the last N characters of debug output
-//until program termination.
-struct CreateDebugBufferSize {
-  static void *call() {
-    return new cl::opt<unsigned>(
-        "debug-buffer-size",
-        cl::desc("Buffer the last N characters of debug output "
-                 "until program termination. "
-                 "[default 0 -- immediate print-out]"),
-        cl::Hidden, cl::init(0));
-  }
-};
-} // namespace
-
-// -debug - Command line option to enable the DEBUG statements in the passes.
-// This flag may only be enabled in debug builds.
-static ManagedStatic<cl::opt<bool, true>, CreateDebug> Debug;
-static ManagedStatic<cl::opt<unsigned>, CreateDebugBufferSize> DebugBufferSize;
-
-namespace {
-
-struct DebugOnlyOpt {
-  void operator=(const std::string &Val) const {
-    if (Val.empty())
-      return;
-    DebugFlag = true;
-    SmallVector<StringRef, 8> DbgTypes;
-    StringRef(Val).split(DbgTypes, ',', -1, false);
-    for (auto DbgType : DbgTypes)
-      CurrentDebugType->push_back(parseDebugType(DbgType));
-  }
-};
-} // namespace
-
-static DebugOnlyOpt DebugOnlyOptLoc;
-
-namespace {
-struct CreateDebugOnly {
-  static void *call() {
-    return new cl::opt<DebugOnlyOpt, true, cl::parser<std::string>>(
-        "debug-only",
-        cl::desc(
-            "Enable a specific type of debug output (comma separated list "
-            "of types using the format \"type[:level]\", where the level "
-            "is an optional integer. The level can be set to 1, 2, 3, etc. to "
-            "control the verbosity of the output. Setting a debug-type level "
-            "to zero acts as an opt-out for this specific debug-type without "
-            "affecting the others."),
-        cl::Hidden, cl::value_desc("debug string"),
-        cl::location(DebugOnlyOptLoc), cl::ValueRequired);
-  }
-};
-} // namespace
-
-static ManagedStatic<cl::opt<DebugOnlyOpt, true, cl::parser<std::string>>,
-                     CreateDebugOnly>
-    DebugOnly;
-
-void llvm::initDebugOptions() {
-  *Debug;
-  *DebugBufferSize;
-  *DebugOnly;
-}
 
 static void printDebugLogImpl() {
   // This is a bit sneaky.  Since this is under #ifndef NDEBUG, we
@@ -213,8 +152,10 @@ raw_ostream &llvm::dbgs() {
 
     dbgstream()
         : strm(errs(), "*** Debug Log Output ***\n",
-               (!EnableDebugBuffering || !DebugFlag) ? 0 : *DebugBufferSize) {
-      if (EnableDebugBuffering && DebugFlag && *DebugBufferSize != 0)
+               (!EnableDebugBuffering || !DebugFlag)
+                   ? 0
+                   : BackendOpts.DebugBufferSize) {
+      if (EnableDebugBuffering && DebugFlag && BackendOpts.DebugBufferSize != 0)
         // TODO: Add a handler for SIGUSER1-type signals so the user can
         // force a debug dump.
         sys::AddSignalHandler(&debug_user_sig_handler, nullptr);
@@ -227,7 +168,7 @@ raw_ostream &llvm::dbgs() {
 }
 
 void llvm::printDebugLog() {
-  if (EnableDebugBuffering && DebugFlag && *DebugBufferSize != 0)
+  if (EnableDebugBuffering && DebugFlag && BackendOpts.DebugBufferSize != 0)
     printDebugLogImpl();
 }
 
@@ -239,7 +180,6 @@ namespace llvm {
     return errs();
   }
 }
-void llvm::initDebugOptions() {}
 
 void llvm::printDebugLog() {}
 #endif

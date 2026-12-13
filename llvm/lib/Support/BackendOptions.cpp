@@ -7,6 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/BackendOptions.h"
+#include "DebugOptions.h"
+#include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemAlloc.h"
 #include <cstddef>
@@ -25,6 +27,8 @@ enum class Kind : uint8_t {
   Unsigned,      // -<name>=<n> or -<name> <n>
   Outliner,      // -<name>[=<mode>]
   SymbolList,    // -<name>=<a,b,...> or -<name> <a,b,...>
+  DebugFlag,     // -debug[=<bool>]: DebugFlag
+  DebugOnly,     // -debug-only=<type[:level],...> or -debug-only <...>
 };
 
 struct Entry {
@@ -55,6 +59,13 @@ static constexpr Entry Table[] = {
     ENTRY("homogeneous-prolog-epilog", Bool, HomogeneousPrologEpilog),
     ENTRY("aarch64-outliner-ipra-regsave", Bool, AArch64OutlinerIPRARegSave),
     ENTRY("aarch64-ipra-nocsr", Bool, AArch64IPRANoCSR),
+#ifndef NDEBUG
+    // The LLVM_DEBUG output of builds with assertions; Offset is unused for
+    // the debug kinds.
+    ENTRY("debug", DebugFlag, DebugBufferSize),
+    ENTRY("debug-only", DebugOnly, DebugBufferSize),
+    ENTRY("debug-buffer-size", Unsigned, DebugBufferSize),
+#endif
 };
 
 #undef ENTRY
@@ -119,7 +130,8 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
     return Error::success();
 
   Consumed = 1;
-  if (!HasValue && (E->K == Kind::Unsigned || E->K == Kind::SymbolList)) {
+  if (!HasValue && (E->K == Kind::Unsigned || E->K == Kind::SymbolList ||
+                    E->K == Kind::DebugOnly)) {
     if (Args.size() < 2)
       return createStringError("for the -%s option: requires a value",
                                E->Name.data());
@@ -155,6 +167,14 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
   }
   case Kind::SymbolList:
     appendSymbols(*static_cast<StringRef *>(Member), Value);
+    return Error::success();
+  case Kind::DebugFlag:
+    if (!parseBool(Value, B))
+      break;
+    DebugFlag = B;
+    return Error::success();
+  case Kind::DebugOnly:
+    addDebugOnlyTypes(Value);
     return Error::success();
   }
   return createStringError("for the -%s option: invalid value '%s'",
