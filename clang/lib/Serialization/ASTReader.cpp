@@ -78,7 +78,6 @@
 #include "clang/Serialization/ASTDeserializationListener.h"
 #include "clang/Serialization/ASTRecordReader.h"
 #include "clang/Serialization/ContinuousRangeMap.h"
-#include "clang/Serialization/GlobalModuleIndex.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
@@ -2471,20 +2470,10 @@ void ASTReader::updateOutOfDateIdentifier(const IdentifierInfo &II) {
   if (getContext().getLangOpts().Modules)
     PriorGeneration = IdentifierGeneration[&II];
 
-  // If there is a global index, look there first to determine which modules
-  // provably do not have any results for this identifier.
-  GlobalModuleIndex::HitSet Hits;
-  GlobalModuleIndex::HitSet *HitsPtr = nullptr;
-  if (!loadGlobalIndex()) {
-    if (GlobalIndex->lookupIdentifier(II.getName(), Hits)) {
-      HitsPtr = &Hits;
-    }
-  }
-
   IdentifierLookupVisitor Visitor(II.getName(), PriorGeneration,
                                   NumIdentifierLookups,
                                   NumIdentifierLookupHits);
-  ModuleMgr.visit(Visitor, HitsPtr);
+  ModuleMgr.visit(Visitor);
   markIdentifierUpToDate(&II);
 }
 
@@ -4695,36 +4684,6 @@ void ASTReader::mergeDefinitionVisibility(NamedDecl *Def,
   }
 }
 
-bool ASTReader::loadGlobalIndex() {
-  if (GlobalIndex)
-    return false;
-
-  if (TriedLoadingGlobalIndex || !UseGlobalIndex ||
-      !PP.getLangOpts().Modules)
-    return true;
-
-  // Try to load the global index.
-  TriedLoadingGlobalIndex = true;
-  StringRef SpecificModuleCachePath =
-      getPreprocessor().getHeaderSearchInfo().getSpecificModuleCachePath();
-  std::pair<GlobalModuleIndex *, llvm::Error> Result =
-      GlobalModuleIndex::readIndex(SpecificModuleCachePath);
-  if (llvm::Error Err = std::move(Result.second)) {
-    assert(!Result.first);
-    consumeError(std::move(Err)); // FIXME this drops errors on the floor.
-    return true;
-  }
-
-  GlobalIndex.reset(Result.first);
-  ModuleMgr.setGlobalIndex(GlobalIndex.get());
-  return false;
-}
-
-bool ASTReader::isGlobalIndexUnavailable() const {
-  return PP.getLangOpts().Modules && UseGlobalIndex &&
-         !hasGlobalIndex() && TriedLoadingGlobalIndex;
-}
-
 /// Given a cursor at the start of an AST file, scan ahead and drop the
 /// cursor into the start of the given block ID, returning false on success and
 /// true on failure.
@@ -4797,11 +4756,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
                       /*ImportedBy=*/nullptr, Loaded, 0, 0, ASTFileSignature(),
                       ClientLoadCapabilities)) {
     ModuleMgr.removeModules(ModuleMgr.begin() + NumModules);
-
-    // If we find that any modules are unusable, the global index is going
-    // to be out-of-date. Just remove it.
-    GlobalIndex.reset();
-    ModuleMgr.setGlobalIndex(nullptr);
     return ReadResult;
   }
 
@@ -4893,12 +4847,9 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
     for (auto &Id : PP.getIdentifierTable())
       Id.second->setOutOfDate(true);
 
-  // Setup the import locations and notify the module manager that we've
-  // committed to these module files.
+  // Setup the import locations.
   for (ImportedModule &M : Loaded) {
     ModuleFile &F = *M.Mod;
-
-    ModuleMgr.moduleFileAccepted(&F);
 
     // Set the import location.
     F.DirectImportLoc = ImportLoc;
@@ -8363,11 +8314,6 @@ void ASTReader::PrintStats() {
         NumIdentifierLookupHits, NumIdentifierLookups,
         (double)NumIdentifierLookupHits * 100.0 / NumIdentifierLookups);
 
-  if (GlobalIndex) {
-    llvm::errs() << "\n";
-    GlobalIndex->printStats();
-  }
-
   llvm::errs() << "\n";
   dump();
   llvm::errs() << "\n";
@@ -8576,17 +8522,7 @@ IdentifierInfo *ASTReader::get(StringRef Name) {
       if (Visitor(*F))
         break;
   } else {
-    // If there is a global index, look there first to determine which modules
-    // provably do not have any results for this identifier.
-    GlobalModuleIndex::HitSet Hits;
-    GlobalModuleIndex::HitSet *HitsPtr = nullptr;
-    if (!loadGlobalIndex()) {
-      if (GlobalIndex->lookupIdentifier(Name, Hits)) {
-        HitsPtr = &Hits;
-      }
-    }
-
-    ModuleMgr.visit(Visitor, HitsPtr);
+    ModuleMgr.visit(Visitor);
   }
 
   IdentifierInfo *II = Visitor.getIdentifierInfo();
@@ -8614,22 +8550,16 @@ namespace clang {
     /// the current AST file.
     ASTIdentifierLookupTable::key_iterator End;
 
-    /// Whether to skip any modules in the ASTReader.
-    bool SkipModules;
-
   public:
-    explicit ASTIdentifierIterator(const ASTReader &Reader,
-                                   bool SkipModules = false);
+    explicit ASTIdentifierIterator(const ASTReader &Reader);
 
     StringRef Next() override;
   };
 
 } // namespace clang
 
-ASTIdentifierIterator::ASTIdentifierIterator(const ASTReader &Reader,
-                                             bool SkipModules)
-    : Reader(Reader), Index(Reader.ModuleMgr.size()), SkipModules(SkipModules) {
-}
+ASTIdentifierIterator::ASTIdentifierIterator(const ASTReader &Reader)
+    : Reader(Reader), Index(Reader.ModuleMgr.size()) {}
 
 StringRef ASTIdentifierIterator::Next() {
   while (Current == End) {
@@ -8639,9 +8569,6 @@ StringRef ASTIdentifierIterator::Next() {
 
     --Index;
     ModuleFile &F = Reader.ModuleMgr[Index];
-    if (SkipModules && F.isModule())
-      continue;
-
     ASTIdentifierLookupTable *IdTable =
         (ASTIdentifierLookupTable *)F.IdentifierLookupTable;
     Current = IdTable->key_begin();
@@ -8655,45 +8582,7 @@ StringRef ASTIdentifierIterator::Next() {
   return Result;
 }
 
-namespace {
-
-/// A utility for appending two IdentifierIterators.
-class ChainedIdentifierIterator : public IdentifierIterator {
-  std::unique_ptr<IdentifierIterator> Current;
-  std::unique_ptr<IdentifierIterator> Queued;
-
-public:
-  ChainedIdentifierIterator(std::unique_ptr<IdentifierIterator> First,
-                            std::unique_ptr<IdentifierIterator> Second)
-      : Current(std::move(First)), Queued(std::move(Second)) {}
-
-  StringRef Next() override {
-    if (!Current)
-      return StringRef();
-
-    StringRef result = Current->Next();
-    if (!result.empty())
-      return result;
-
-    // Try the queued iterator, which may itself be empty.
-    Current.reset();
-    std::swap(Current, Queued);
-    return Next();
-  }
-};
-
-} // namespace
-
 IdentifierIterator *ASTReader::getIdentifiers() {
-  if (!loadGlobalIndex()) {
-    std::unique_ptr<IdentifierIterator> ReaderIter(
-        new ASTIdentifierIterator(*this, /*SkipModules=*/true));
-    std::unique_ptr<IdentifierIterator> ModulesIter(
-        GlobalIndex->createIdentifierIterator());
-    return new ChainedIdentifierIterator(std::move(ReaderIter),
-                                         std::move(ModulesIter));
-  }
-
   return new ASTIdentifierIterator(*this);
 }
 
@@ -10390,7 +10279,7 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
                      bool AllowASTWithCompilerErrors,
                      bool AllowConfigurationMismatch, bool ValidateSystemInputs,
                      bool ForceValidateUserInputs,
-                     bool ValidateASTInputFilesContent, bool UseGlobalIndex)
+                     bool ValidateASTInputFilesContent)
     : Listener(bool(DisableValidationKind & DisableValidationForModuleKind::PCH)
                    ? cast<ASTReaderListener>(new SimpleASTReaderListener(PP))
                    : cast<ASTReaderListener>(new PCHValidator(PP, *this))),
@@ -10407,7 +10296,7 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
       ValidateSystemInputs(ValidateSystemInputs),
       ForceValidateUserInputs(ForceValidateUserInputs),
       ValidateASTInputFilesContent(ValidateASTInputFilesContent),
-      UseGlobalIndex(UseGlobalIndex), CurrSwitchCaseStmts(&SwitchCaseStmts) {
+      CurrSwitchCaseStmts(&SwitchCaseStmts) {
   SourceMgr.setExternalSLocEntrySource(this);
 
   PathBuf.reserve(256);

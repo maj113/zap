@@ -103,11 +103,6 @@ class CompilerInstance : public ModuleLoader {
   /// The cache of PCM files.
   std::shared_ptr<ModuleCache> ModCache;
 
-  /// Directory dependencies from the instance that requested this module build.
-  /// An inferred framework is built from printed module map text rather than by
-  /// repeating the inference, so its \c Frameworks listing is only seen there.
-  std::vector<std::string> InheritedDirectoryDependencies;
-
   /// The preprocessor.
   std::shared_ptr<Preprocessor> PP;
 
@@ -135,49 +130,11 @@ class CompilerInstance : public ModuleLoader {
 
   std::vector<std::shared_ptr<DependencyCollector>> DependencyCollectors;
 
-  /// The set of modules that failed to build.
-  ///
-  /// This value will be passed among all of the compiler instances created
-  /// to (re)build modules, so that once a module fails to build anywhere,
-  /// other instances will see that the module has failed and won't try to
-  /// build it again.
-  llvm::StringSet<> FailedModules;
-
-  /// The set of top-level modules that has already been built on the
-  /// fly as part of this overall compilation action.
-  std::map<std::string, std::string, std::less<>> BuiltModules;
-
-  /// Should we delete the BuiltModules when we're done?
-  bool DeleteBuiltModules = true;
-
-  /// Cache of module import results keyed by import location.
-  /// It is important to eliminate redundant diagnostics
-  /// when both the preprocessor and parser see the same import declaration.
-  llvm::SmallDenseMap<SourceLocation, ModuleLoadResult, 4> ModuleImportResults;
-
-  /// Whether we should (re)build the global module index once we
-  /// have finished with this translation unit.
-  bool BuildGlobalModuleIndex = false;
-
-  /// We have a full global module index, with all modules.
-  bool HaveFullGlobalModuleIndex = false;
-
-  /// One or more modules failed to build.
-  bool DisableGeneratingGlobalModuleIndex = false;
-
   /// The list of active output files.
   std::list<llvm::vfs::OutputFile> OutputFiles;
 
   /// Force an output buffer.
   std::unique_ptr<llvm::raw_pwrite_stream> OutputStream;
-
-  using GenModuleActionWrapperFunc =
-      std::function<std::unique_ptr<FrontendAction>(
-          const FrontendOptions &, std::unique_ptr<FrontendAction>)>;
-
-  /// An optional callback function used to wrap all FrontendActions
-  /// produced to generate imported modules before they are executed.
-  GenModuleActionWrapperFunc GenModuleActionWrapper;
 
   CompilerInstance(const CompilerInstance &) = delete;
   void operator=(const CompilerInstance &) = delete;
@@ -186,8 +143,7 @@ public:
       std::shared_ptr<CompilerInvocation> Invocation =
           std::make_shared<CompilerInvocation>(),
       std::shared_ptr<PCHContainerOperations> PCHContainerOps =
-          std::make_shared<PCHContainerOperations>(),
-      std::shared_ptr<ModuleCache> ModCache = nullptr);
+          std::make_shared<PCHContainerOperations>());
   ~CompilerInstance() override;
 
   /// @name High-Level Operations
@@ -246,15 +202,6 @@ public:
   /// @{
 
   CompilerInvocation &getInvocation() { return *Invocation; }
-
-  /// Indicates whether we should (re)build the global module index.
-  bool shouldBuildGlobalModuleIndex() const;
-
-  /// Set the flag indicating whether we should (re)build the global
-  /// module index.
-  void setBuildGlobalModuleIndex(bool Build) {
-    BuildGlobalModuleIndex = Build;
-  }
 
   /// @}
   /// @name Forwarding Methods
@@ -702,88 +649,6 @@ public:
     return std::move(OutputStream);
   }
 
-  void createASTReader();
-
-  bool loadModuleFile(ModuleFileName FileName,
-                      serialization::ModuleFile *&LoadedModuleFile);
-
-  /// Configuration object for making the result of \c cloneForModuleCompile()
-  /// thread-safe.
-  class ThreadSafeCloneConfig {
-    IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS;
-    DiagnosticConsumer &DiagConsumer;
-    std::shared_ptr<ModuleCache> ModCache;
-    std::shared_ptr<ModuleDependencyCollector> ModuleDepCollector;
-
-  public:
-    ThreadSafeCloneConfig(
-        IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
-        DiagnosticConsumer &DiagConsumer, std::shared_ptr<ModuleCache> ModCache,
-        std::shared_ptr<ModuleDependencyCollector> ModuleDepCollector = nullptr)
-        : VFS(std::move(VFS)), DiagConsumer(DiagConsumer),
-          ModCache(std::move(ModCache)),
-          ModuleDepCollector(std::move(ModuleDepCollector)) {
-      assert(this->VFS && "Clone config requires non-null VFS");
-      assert(this->ModCache && "Clone config requires non-null ModuleCache");
-    }
-
-    IntrusiveRefCntPtr<llvm::vfs::FileSystem> getVFS() const { return VFS; }
-    DiagnosticConsumer &getDiagConsumer() const { return DiagConsumer; }
-    std::shared_ptr<ModuleCache> getModuleCache() const { return ModCache; }
-    std::shared_ptr<ModuleDependencyCollector> getModuleDepCollector() const {
-      return ModuleDepCollector;
-    }
-  };
-
-private:
-  /// Find a module, potentially compiling it, before reading its AST.  This is
-  /// the guts of loadModule.
-  ///
-  /// For prebuilt modules, the Module is not expected to exist in
-  /// HeaderSearch's ModuleMap.  If a ModuleFile by that name is in the
-  /// ModuleManager, then it will be loaded and looked up.
-  ///
-  /// For implicit modules, the Module is expected to already be in the
-  /// ModuleMap.  First attempt to load it from the given path on disk.  If that
-  /// fails, defer to compileModuleAndReadAST, which will first build and then
-  /// load it.
-  ModuleLoadResult findOrCompileModuleAndReadAST(StringRef ModuleName,
-                                                 SourceLocation ImportLoc,
-                                                 SourceRange ModuleNameRange,
-                                                 bool IsInclusionDirective);
-
-  /// Creates a \c CompilerInstance for compiling a module.
-  ///
-  /// This expects a properly initialized \c FrontendInputFile. See
-  /// \c InheritedDirectoryDependencies for \p DirectoryDependencies.
-  std::unique_ptr<CompilerInstance> cloneForModuleCompileImpl(
-      SourceLocation ImportLoc, StringRef ModuleName, FrontendInputFile Input,
-      StringRef OriginalModuleMapFile, StringRef ModuleFileName,
-      ArrayRef<std::string> DirectoryDependencies = {},
-      std::optional<ThreadSafeCloneConfig> ThreadSafeConfig = std::nullopt);
-
-public:
-  /// Creates a new \c CompilerInstance for compiling a module.
-  ///
-  /// This takes care of creating appropriate \c FrontendInputFile for
-  /// public/private frameworks, inferred modules and such.
-  ///
-  /// The \c ThreadSafeConfig takes precedence over the \c DiagnosticConsumer
-  /// and \c FileSystem of this instance (and disables \c FileManager sharing).
-  std::unique_ptr<CompilerInstance> cloneForModuleCompile(
-      SourceLocation ImportLoc, const Module *Module, StringRef ModuleFileName,
-      std::optional<ThreadSafeCloneConfig> ThreadSafeConfig = std::nullopt);
-
-  /// Compile a module file for the given module, using the options
-  /// provided by the importing compiler instance. Returns the PCM file in
-  /// a buffer.
-  // FIXME: This should be private, but it's called from static non-member
-  // functions in the implementation file.
-  std::unique_ptr<llvm::MemoryBuffer> compileModule(SourceLocation ImportLoc,
-                                                    StringRef ModuleName,
-                                                    StringRef ModuleFileName,
-                                                    CompilerInstance &Instance);
-
   ModuleLoadResult loadModule(SourceLocation ImportLoc, ModuleIdPath Path,
                               Module::NameVisibilityKind Visibility,
                               bool IsInclusionDirective) override;
@@ -798,14 +663,6 @@ public:
 
   bool lookupMissingImports(StringRef Name, SourceLocation TriggerLoc) override;
 
-  void setGenModuleActionWrapper(GenModuleActionWrapperFunc Wrapper) {
-    GenModuleActionWrapper = Wrapper;
-  }
-
-  GenModuleActionWrapperFunc getGenModuleActionWrapper() const {
-    return GenModuleActionWrapper;
-  }
-
   void addDependencyCollector(std::shared_ptr<DependencyCollector> Listener) {
     DependencyCollectors.push_back(std::move(Listener));
   }
@@ -817,14 +674,6 @@ public:
   }
 
   ModuleCache &getModuleCache() const { return *ModCache; }
-
-  /// See \c InheritedDirectoryDependencies.
-  ArrayRef<std::string> getInheritedDirectoryDependencies() const {
-    return InheritedDirectoryDependencies;
-  }
-  void setInheritedDirectoryDependencies(ArrayRef<std::string> Dirs) {
-    InheritedDirectoryDependencies.assign(Dirs.begin(), Dirs.end());
-  }
 };
 
 } // end namespace clang

@@ -16,7 +16,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/ModuleMap.h"
-#include "clang/Serialization/GlobalModuleIndex.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
@@ -333,35 +332,13 @@ void ModuleManager::returnVisitState(std::unique_ptr<VisitState> State) {
   FirstVisitState = std::move(State);
 }
 
-void ModuleManager::setGlobalIndex(GlobalModuleIndex *Index) {
-  GlobalIndex = Index;
-  if (!GlobalIndex) {
-    ModulesInCommonWithGlobalIndex.clear();
-    return;
-  }
-
-  // Notify the global module index about all of the modules we've already
-  // loaded.
-  for (ModuleFile &M : *this)
-    if (!GlobalIndex->loadedModuleFile(&M))
-      ModulesInCommonWithGlobalIndex.push_back(&M);
-}
-
-void ModuleManager::moduleFileAccepted(ModuleFile *MF) {
-  if (!GlobalIndex || GlobalIndex->loadedModuleFile(MF))
-    return;
-
-  ModulesInCommonWithGlobalIndex.push_back(MF);
-}
-
 ModuleManager::ModuleManager(FileManager &FileMgr, ModuleCache &ModCache,
                              const PCHContainerReader &PCHContainerRdr,
                              const HeaderSearch &HeaderSearchInfo)
     : FileMgr(FileMgr), ModCache(ModCache), PCHContainerRdr(PCHContainerRdr),
       HeaderSearchInfo(HeaderSearchInfo) {}
 
-void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor,
-                          llvm::SmallPtrSetImpl<ModuleFile *> *ModuleFilesHit) {
+void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor) {
   // If the visitation order vector is the wrong size, recompute the order.
   if (VisitOrder.size() != Chain.size()) {
     unsigned N = size();
@@ -408,18 +385,6 @@ void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor,
 
   auto State = allocateVisitState();
   unsigned VisitNumber = State->NextVisitNumber++;
-
-  // If the caller has provided us with a hit-set that came from the global
-  // module index, mark every module file in common with the global module
-  // index that is *not* in that set as 'visited'.
-  if (ModuleFilesHit && !ModulesInCommonWithGlobalIndex.empty()) {
-    for (unsigned I = 0, N = ModulesInCommonWithGlobalIndex.size(); I != N; ++I)
-    {
-      ModuleFile *M = ModulesInCommonWithGlobalIndex[I];
-      if (!ModuleFilesHit->count(M))
-        State->VisitNumber[M->Index] = VisitNumber;
-    }
-  }
 
   for (unsigned I = 0, N = VisitOrder.size(); I != N; ++I) {
     ModuleFile *CurrentModule = VisitOrder[I];

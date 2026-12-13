@@ -35,7 +35,6 @@ namespace clang {
 
 class FileEntry;
 class FileManager;
-class GlobalModuleIndex;
 class HeaderSearch;
 class ModuleCache;
 class PCHContainerReader;
@@ -131,22 +130,6 @@ class ModuleManager {
 
   /// The visitation order.
   SmallVector<ModuleFile *, 4> VisitOrder;
-
-  /// The list of module files that both we and the global module index
-  /// know about.
-  ///
-  /// Either the global index or the module manager may have modules that the
-  /// other does not know about, because the global index can be out-of-date
-  /// (in which case the module manager could have modules it does not) and
-  /// this particular translation unit might not have loaded all of the modules
-  /// known to the global index.
-  SmallVector<ModuleFile *, 4> ModulesInCommonWithGlobalIndex;
-
-  /// The global module index, if one is attached.
-  ///
-  /// The global module index will actually be owned by the ASTReader; this is
-  /// just an non-owning pointer.
-  GlobalModuleIndex *GlobalIndex = nullptr;
 
   bool isModuleFileOutOfDate(off_t Size, time_t ModTime, off_t ExpectedSize,
                              time_t ExpectedModTime, AddModuleResult &Result);
@@ -283,13 +266,6 @@ public:
   /// Remove the modules starting from First (to the end).
   void removeModules(ModuleIterator First);
 
-  /// Set the global module index.
-  void setGlobalIndex(GlobalModuleIndex *Index);
-
-  /// Notification from the AST reader that the given module file
-  /// has been "accepted", and will not (can not) be unloaded.
-  void moduleFileAccepted(ModuleFile *MF);
-
   /// Visit each of the modules.
   ///
   /// This routine visits each of the modules, starting with the
@@ -304,13 +280,7 @@ public:
   /// module. The return value must be convertible to bool; when false, the
   /// visitation continues to modules that the current module depends on. When
   /// true, the visitation skips any modules that the current module depends on.
-  ///
-  /// \param ModuleFilesHit If non-NULL, contains the set of module files
-  /// that we know we need to visit because the global module index told us to.
-  /// Any module that is known to both the global module index and the module
-  /// manager that is *not* in this set can be skipped.
-  void visit(llvm::function_ref<bool(ModuleFile &M)> Visitor,
-             llvm::SmallPtrSetImpl<ModuleFile *> *ModuleFilesHit = nullptr);
+  void visit(llvm::function_ref<bool(ModuleFile &M)> Visitor);
 
   /// Creates the deduplication key for use in \c ModuleManager.
   /// Returns an empty optional if:
