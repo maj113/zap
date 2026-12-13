@@ -167,8 +167,11 @@ public:
        << ". IsDerived: " << isDerivedMember() << ")";
   }
 
-  std::string toDiagnosticString(const ASTContext &Ctx) const {
-    return toAPValue(Ctx).getAsString(Ctx, getDecl()->getType());
+  SmallString<64> toDiagnosticString(const ASTContext &Ctx) const {
+    SmallString<64> Str;
+    llvm::raw_svector_ostream OS(Str);
+    toAPValue(Ctx).printPretty(OS, Ctx, getDecl()->getType());
+    return Str;
   }
 };
 

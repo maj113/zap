@@ -593,7 +593,7 @@ public:
   APValue toAPValue(const ASTContext &ASTCtx) const;
 
   /// Converts the pointer to a string usable in diagnostics.
-  std::string toDiagnosticString(const ASTContext &Ctx) const;
+  SmallString<64> toDiagnosticString(const ASTContext &Ctx) const;
 
   uint64_t getIntegerRepresentation() const {
     if (isIntegralPointer())

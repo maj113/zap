@@ -78,8 +78,10 @@ public:
     return V.convertToInt(BitWidth, Signed, Overflow);
   }
 
-  std::string toDiagnosticString(const ASTContext &Ctx) const {
-    return V.toString();
+  SmallString<64> toDiagnosticString(const ASTContext &Ctx) const {
+    SmallString<64> Str;
+    V.toString(Str);
+    return Str;
   }
 
   ComparisonCategoryResult compare(const FixedPoint &Other) const {

@@ -5869,9 +5869,13 @@ static ExprResult BuildConvertedConstantExpression(Sema &S, Expr *From,
       ReturnPreNarrowingValue = true;
       break;
     }
-    S.Diag(From->getBeginLoc(), diag::ext_cce_narrowing)
-        << CCE << /*Constant*/ 1
-        << PreNarrowingValue.getAsString(S.Context, PreNarrowingType) << T;
+    {
+      SmallString<64> Value;
+      llvm::raw_svector_ostream ValueOS(Value);
+      PreNarrowingValue.printPretty(ValueOS, S.Context, PreNarrowingType);
+      S.Diag(From->getBeginLoc(), diag::ext_cce_narrowing)
+          << CCE << /*Constant*/ 1 << Value.str() << T;
+    }
     // If this is an SFINAE Context, treat the result as invalid so it stops
     // substitution at this point, respecting C++26 [temp.deduct.general]p7.
     // FIXME: Should do this whenever the above diagnostic is an error, but

@@ -565,8 +565,6 @@ public:
   void printPretty(raw_ostream &OS, const PrintingPolicy &Policy, QualType Ty,
                    const ASTContext *Ctx = nullptr) const;
 
-  std::string getAsString(const ASTContext &Ctx, QualType Ty) const;
-
   APSInt &getInt() {
     assert(isInt() && "Invalid accessor");
     return *(APSInt *)(char *)&Data;

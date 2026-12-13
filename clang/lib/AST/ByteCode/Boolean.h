@@ -82,9 +82,9 @@ public:
   }
 
   void print(llvm::raw_ostream &OS) const { OS << (V ? "true" : "false"); }
-  std::string toDiagnosticString(const ASTContext &Ctx) const {
-    std::string NameStr;
-    llvm::raw_string_ostream OS(NameStr);
+  SmallString<64> toDiagnosticString(const ASTContext &Ctx) const {
+    SmallString<64> NameStr;
+    llvm::raw_svector_ostream OS(NameStr);
     print(OS);
     return NameStr;
   }
