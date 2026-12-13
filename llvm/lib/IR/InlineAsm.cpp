@@ -13,6 +13,7 @@
 #include "llvm/IR/InlineAsm.h"
 #include "ConstantsContext.h"
 #include "LLVMContextImpl.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/LLVMContext.h"
@@ -22,8 +23,6 @@
 #include "llvm/Support/Errc.h"
 #include <algorithm>
 #include <cassert>
-#include <cctype>
-#include <cstdlib>
 
 using namespace llvm;
 
@@ -152,15 +151,16 @@ bool InlineAsm::ConstraintInfo::Parse(StringRef Str,
       if (ConstraintEnd == E) return true;  // "{foo"
       pCodes->push_back(std::string(StringRef(I, ConstraintEnd + 1 - I)));
       I = ConstraintEnd+1;
-    } else if (isdigit(static_cast<unsigned char>(*I))) { // Matching Constraint
+    } else if (isDigit(*I)) { // Matching Constraint
       // Maximal munch numbers.
       StringRef::iterator NumStart = I;
-      while (I != E && isdigit(static_cast<unsigned char>(*I)))
+      while (I != E && isDigit(*I))
         ++I;
       pCodes->push_back(std::string(StringRef(NumStart, I - NumStart)));
-      unsigned N = atoi(pCodes->back().c_str());
+      unsigned N;
       // Check that this is a valid matching constraint!
-      if (N >= ConstraintsSoFar.size() || ConstraintsSoFar[N].Type != isOutput||
+      if (StringRef(pCodes->back()).getAsInteger(10, N) ||
+          N >= ConstraintsSoFar.size() || ConstraintsSoFar[N].Type != isOutput||
           Type != isInput)
         return true;  // Invalid constraint number.
 
@@ -198,8 +198,8 @@ bool InlineAsm::ConstraintInfo::Parse(StringRef Str,
     } else if (*I == '@') {
       // Multi-letter constraint
       ++I;
-      unsigned char C = static_cast<unsigned char>(*I);
-      assert(isdigit(C) && "Expected a digit!");
+      char C = *I;
+      assert(isDigit(C) && "Expected a digit!");
       int N = C - '0';
       assert(N > 0 && "Found a zero letter constraint!");
       ++I;
