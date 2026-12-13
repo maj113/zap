@@ -888,18 +888,8 @@ public:
     return EncodedFramePtrReg((uint32_t(Flags) >> 14U) & 0x3U);
   }
 
-  /// Extract the register this frame uses to refer to local variables.
-  RegisterId getLocalFramePtrReg(CPUType CPU) const {
-    return decodeFramePtrReg(getEncodedLocalFramePtrReg(), CPU);
-  }
-
   EncodedFramePtrReg getEncodedParamFramePtrReg() const {
     return EncodedFramePtrReg((uint32_t(Flags) >> 16U) & 0x3U);
-  }
-
-  /// Extract the register this frame uses to refer to parameters.
-  RegisterId getParamFramePtrReg(CPUType CPU) const {
-    return decodeFramePtrReg(getEncodedParamFramePtrReg(), CPU);
   }
 
   uint32_t RecordOffset = 0;

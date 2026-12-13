@@ -69,8 +69,6 @@ public:
   LLVM_ABI void addPublicSymbols(std::vector<BulkPublic> &&PublicsIn);
 
   LLVM_ABI void addGlobalSymbol(const codeview::ProcRefSym &Sym);
-  LLVM_ABI void addGlobalSymbol(const codeview::DataSym &Sym);
-  LLVM_ABI void addGlobalSymbol(const codeview::ConstantSym &Sym);
 
   // Add a pre-serialized global symbol record. The caller must ensure that the
   // symbol data remains alive until the global stream is committed to disk.

@@ -64,15 +64,6 @@ uint32_t MergingTypeTableBuilder::size() { return SeenRecords.size(); }
 
 uint32_t MergingTypeTableBuilder::capacity() { return SeenRecords.size(); }
 
-ArrayRef<ArrayRef<uint8_t>> MergingTypeTableBuilder::records() const {
-  return SeenRecords;
-}
-
-void MergingTypeTableBuilder::reset() {
-  HashedRecords.clear();
-  SeenRecords.clear();
-}
-
 static inline ArrayRef<uint8_t> stabilize(BumpPtrAllocator &Alloc,
                                           ArrayRef<uint8_t> Data) {
   uint8_t *Stable = Alloc.Allocate<uint8_t>(Data.size());
@@ -105,16 +96,6 @@ TypeIndex MergingTypeTableBuilder::insertRecordAs(hash_code Hash,
 TypeIndex
 MergingTypeTableBuilder::insertRecordBytes(ArrayRef<uint8_t> &Record) {
   return insertRecordAs(hash_value(Record), Record);
-}
-
-TypeIndex
-MergingTypeTableBuilder::insertRecord(ContinuationRecordBuilder &Builder) {
-  TypeIndex TI;
-  auto Fragments = Builder.end(nextTypeIndex());
-  assert(!Fragments.empty());
-  for (auto C : Fragments)
-    TI = insertRecordBytes(C.RecordData);
-  return TI;
 }
 
 bool MergingTypeTableBuilder::replaceType(TypeIndex &Index, CVType Data,

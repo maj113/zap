@@ -28,10 +28,6 @@ LLVM_ABI void discoverTypeIndices(ArrayRef<uint8_t> RecordData,
                                   SmallVectorImpl<TiReference> &Refs);
 LLVM_ABI void discoverTypeIndices(const CVType &Type,
                                   SmallVectorImpl<TiReference> &Refs);
-LLVM_ABI void discoverTypeIndices(const CVType &Type,
-                                  SmallVectorImpl<TypeIndex> &Indices);
-LLVM_ABI void discoverTypeIndices(ArrayRef<uint8_t> RecordData,
-                                  SmallVectorImpl<TypeIndex> &Indices);
 
 /// Discover type indices in symbol records. Returns false if this is an unknown
 /// record.
@@ -39,8 +35,6 @@ LLVM_ABI bool discoverTypeIndicesInSymbol(const CVSymbol &Symbol,
                                           SmallVectorImpl<TiReference> &Refs);
 LLVM_ABI bool discoverTypeIndicesInSymbol(ArrayRef<uint8_t> RecordData,
                                           SmallVectorImpl<TiReference> &Refs);
-LLVM_ABI bool discoverTypeIndicesInSymbol(ArrayRef<uint8_t> RecordData,
-                                          SmallVectorImpl<TypeIndex> &Indices);
 }
 }
 

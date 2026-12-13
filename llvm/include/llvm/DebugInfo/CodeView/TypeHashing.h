@@ -35,29 +35,6 @@ namespace codeview {
 struct LocallyHashedType {
   hash_code Hash;
   ArrayRef<uint8_t> RecordData;
-
-  /// Given a type, compute its local hash.
-  LLVM_ABI static LocallyHashedType hashType(ArrayRef<uint8_t> RecordData);
-
-  /// Given a sequence of types, compute all of the local hashes.
-  template <typename Range>
-  static std::vector<LocallyHashedType> hashTypes(Range &&Records) {
-    std::vector<LocallyHashedType> Hashes;
-    Hashes.reserve(std::distance(std::begin(Records), std::end(Records)));
-    for (const auto &R : Records)
-      Hashes.push_back(hashType(R));
-
-    return Hashes;
-  }
-
-  static std::vector<LocallyHashedType>
-  hashTypeCollection(TypeCollection &Types) {
-    std::vector<LocallyHashedType> Hashes;
-    Types.ForEachRecord([&Hashes](TypeIndex TI, const CVType &Type) {
-      Hashes.push_back(hashType(Type.RecordData));
-    });
-    return Hashes;
-  }
 };
 
 enum class GlobalTypeHashAlg : uint16_t {

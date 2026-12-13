@@ -85,8 +85,4 @@ bool InfoStream::containsIdStream() const {
   return !!(Features & PdbFeatureContainsIdStream);
 }
 
-PdbRaw_ImplVer InfoStream::getVersion() const {
-  return static_cast<PdbRaw_ImplVer>(uint32_t(Header->Version));
-}
-
 GUID InfoStream::getGuid() const { return Header->Guid; }

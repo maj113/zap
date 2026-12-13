@@ -211,8 +211,3 @@ void DbiModuleDescriptorBuilder::addDebugSubsection(
   assert(Subsection);
   C13Builders.push_back(DebugSubsectionRecordBuilder(std::move(Subsection)));
 }
-
-void DbiModuleDescriptorBuilder::addDebugSubsection(
-    const DebugSubsectionRecord &SubsectionContents) {
-  C13Builders.push_back(DebugSubsectionRecordBuilder(SubsectionContents));
-}

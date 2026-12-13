@@ -60,7 +60,6 @@ public:
   bool replaceType(TypeIndex &Index, CVType Data, bool Stabilize) override;
 
   // public interface
-  void reset();
   TypeIndex nextTypeIndex() const;
 
   BumpPtrAllocator &getAllocator() { return RecordStorage; }
