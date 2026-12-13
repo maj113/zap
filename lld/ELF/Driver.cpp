@@ -44,6 +44,7 @@
 #include "lld/Common/Strings.h"
 #include "lld/Common/Version.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -55,6 +56,7 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/GlobPattern.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
@@ -120,8 +122,13 @@ namespace lld {
 namespace elf {
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
           llvm::raw_ostream &stderrOS) {
-  // The context is never freed: the process exits through exitLld().
+  // A one-shot process exits through exitLld() without freeing the context; a
+  // process that runs more jobs (Support/Job.h) frees it.
   auto *context = new Ctx;
+  llvm::scope_exit freeContext([context] {
+    if (sys::jobFreesMemory())
+      delete context;
+  });
   Ctx &ctx = *context;
   LinkerScript script(ctx);
   ctx.e.initialize(stdoutOS, stderrOS);

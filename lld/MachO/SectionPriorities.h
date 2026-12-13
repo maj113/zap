@@ -19,6 +19,13 @@ using SectionPair = std::pair<const InputSection *, const InputSection *>;
 
 class PriorityBuilder {
 public:
+  // Forgets the previous link's priorities and profile.
+  void reset() {
+    priorities.clear();
+    cStringPriorities.clear();
+    callGraphProfile.clear();
+  }
+
   // Reads every input section's call graph profile, and combines them into
   // callGraphProfile. If an order file is present, any edges where one or both
   // of the vertices are specified in the order file are discarded.

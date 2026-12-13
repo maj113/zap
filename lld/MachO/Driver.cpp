@@ -33,6 +33,7 @@
 #include "lld/Common/Version.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/MachO.h"
@@ -44,6 +45,7 @@
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
@@ -1599,12 +1601,49 @@ static void computeColdness() {
   }
 }
 
+// Mach-O's link state is global: a process that runs more jobs (Support/Job.h)
+// empties it after each link, before the context its objects live in goes.
+static void resetGlobals() {
+  resolvedFrameworks.clear();
+  resolvedLibraries.clear();
+  cachedReads.clear();
+  concatOutputSections.clear();
+  inputFiles.clear();
+  inputSections.clear();
+  inputSectionsOrder = 0;
+  loadedArchives.clear();
+  loadedObjectFrameworks.clear();
+  missingAutolinkWarnings.clear();
+  syntheticSections.clear();
+  thunkMap.clear();
+  unprocessedLCLinkerOptions.clear();
+  ObjCSelRefsHelper::cleanup();
+  priorityBuilder.reset();
+  firstTLVDataSection = nullptr;
+  tar = nullptr;
+  in = InStruct();
+  symtab = nullptr;
+  depTracker = nullptr;
+  config = nullptr;
+  resetLoadedDylibs();
+  resetOutputSegments();
+  resetWriter();
+  InputFile::resetIdCount();
+}
+
 namespace lld {
 namespace macho {
 bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
           llvm::raw_ostream &stderrOS) {
-  // The context is never freed: the process exits through exitLld().
+  // A one-shot process exits through exitLld() without freeing the context; a
+  // process that runs more jobs (Support/Job.h) frees it.
   auto *ctx = new CommonLinkerContext;
+  llvm::scope_exit freeContext([ctx] {
+    if (sys::jobFreesMemory()) {
+      resetGlobals();
+      delete ctx;
+    }
+  });
 
   ctx->e.initialize(stdoutOS, stderrOS);
 
