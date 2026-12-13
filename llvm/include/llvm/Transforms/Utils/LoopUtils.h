@@ -171,16 +171,9 @@ struct LICMDependencies : SinkAndHoistDependencies {
 /// iteration. Takes DomTreeNode, LICMDependencies, Loop and AliasSet
 /// information for all instructions of the loop as arguments. Diagnostics is
 /// emitted via LICMDependencies::ORE. It returns changed status. \p CurLoop is
-/// a loop to do sinking on. \p OutermostLoop is used only when this function is
-/// called by \p sinkRegionForLoopNest.
+/// a loop to do sinking on.
 LLVM_ABI bool sinkRegion(DomTreeNode *, const LICMDependencies &, Loop *CurLoop,
-                         SinkAndHoistLICMFlags &,
-                         Loop *OutermostLoop = nullptr);
-
-/// Call sinkRegion on loops contained within the specified loop
-/// in order from innermost to outermost.
-LLVM_ABI bool sinkRegionForLoopNest(DomTreeNode *, const LICMDependencies &,
-                                    Loop *, SinkAndHoistLICMFlags &);
+                         SinkAndHoistLICMFlags &);
 
 /// Walk the specified region of the CFG (defined by all blocks
 /// dominated by the specified block, and that are in the current loop) in depth
@@ -192,8 +185,7 @@ LLVM_ABI bool sinkRegionForLoopNest(DomTreeNode *, const LICMDependencies &,
 /// \p AllowSpeculation is whether values should be hoisted even if they are not
 /// guaranteed to execute in the loop, but are safe to speculatively execute.
 LLVM_ABI bool hoistRegion(DomTreeNode *, const LICMDependencies &, Loop *,
-                          SinkAndHoistLICMFlags &, bool LoopNestMode,
-                          bool AllowSpeculation);
+                          SinkAndHoistLICMFlags &, bool AllowSpeculation);
 
 /// Return true if the induction variable \p IV in a Loop whose latch is
 /// \p LatchBlock would become dead if the exit test \p Cond were removed.
