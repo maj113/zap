@@ -702,7 +702,7 @@ GVNValueTable &GVNValueTable::operator=(const GVNValueTable &Arg) = default;
 void GVNValueTable::add(Value *V, uint32_t Num) {
   ValueNumbering.insert(std::make_pair(V, Num));
   if (PHINode *PN = dyn_cast<PHINode>(V))
-    NumberingPhi[Num] = PN;
+    setNumbering(NumberingPhi, Num, PN);
 }
 
 /// Include the incoming memory state into the hash of the expression for the
@@ -899,7 +899,7 @@ uint32_t GVNValueTable::lookupOrAdd(Value *V) {
   if (!I) {
     ValueNumbering[V] = NextValueNumber;
     if (isa<BasicBlock>(V))
-      NumberingBB[NextValueNumber] = cast<BasicBlock>(V);
+      setNumbering(NumberingBB, NextValueNumber, cast<BasicBlock>(V));
     return NextValueNumber++;
   }
 
@@ -961,7 +961,7 @@ uint32_t GVNValueTable::lookupOrAdd(Value *V) {
       break;
     case Instruction::PHI:
       ValueNumbering[V] = NextValueNumber;
-      NumberingPhi[NextValueNumber] = cast<PHINode>(V);
+      setNumbering(NumberingPhi, NextValueNumber, cast<PHINode>(V));
       return NextValueNumber++;
     case Instruction::Load:
     case Instruction::Store:
@@ -1030,10 +1030,13 @@ void GVNValueTable::erase(Value *V) {
   uint32_t Num = ValueNumbering.lookup(V);
   ValueNumbering.erase(V);
   // If V is PHINode, V <--> value number is an one-to-one mapping.
-  if (isa<PHINode>(V))
-    NumberingPhi.erase(Num);
-  else if (isa<BasicBlock>(V))
-    NumberingBB.erase(Num);
+  if (isa<PHINode>(V)) {
+    if (Num < NumberingPhi.size())
+      NumberingPhi[Num] = nullptr;
+  } else if (isa<BasicBlock>(V)) {
+    if (Num < NumberingBB.size())
+      NumberingBB[Num] = nullptr;
+  }
 }
 
 /// verifyRemoved - Verify that the value is removed from all internal data
@@ -3204,7 +3207,7 @@ uint32_t GVNValueTable::phiTranslateImpl(const BasicBlock *Pred,
                                          GVNLeaderMap &LeaderTable) {
   // See if we can refine the value number by looking at the PN incoming value
   // for the given predecessor.
-  if (PHINode *PN = NumberingPhi[Num]) {
+  if (PHINode *PN = getNumbering(NumberingPhi, Num)) {
     if (PN->getParent() != PhiBlock)
       return Num;
     for (unsigned I = 0; I != PN->getNumIncomingValues(); ++I) {
@@ -3216,7 +3219,7 @@ uint32_t GVNValueTable::phiTranslateImpl(const BasicBlock *Pred,
     return Num;
   }
 
-  if (BasicBlock *BB = NumberingBB[Num]) {
+  if (BasicBlock *BB = getNumbering(NumberingBB, Num)) {
     assert(MSSA && "NumberingBB is non-empty only when using MemorySSA");
     // Value numbers of basic blocks are used to represent memory state in
     // load/store instructions and read-only function calls when said state is
