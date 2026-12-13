@@ -148,7 +148,6 @@ add_llvm_component_library(LLVMSupport
   CrashRecoveryContext.cpp
   DataExtractor.cpp
   Debug.cpp
-  DebugCounter.cpp
   DenseMap.cpp
   DivisionByConstantInfo.cpp
   DJB.cpp

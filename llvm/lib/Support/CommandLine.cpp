@@ -2724,7 +2724,6 @@ static ManagedStatic<CommandLineCommonOptions> CommonOptions;
 
 static void initCommonOptions() {
   *CommonOptions;
-  initDebugCounterOptions();
   initGraphWriterOptions();
   initSignalsOptions();
   initStatisticOptions();
