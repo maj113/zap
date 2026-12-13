@@ -728,10 +728,6 @@ public:
     emitDwarfStringOffset(S.getEntry());
   }
 
-  /// Emit something like ".long Label + Offset" or ".quad Label + Offset"
-  /// depending on the DWARF format.
-  void emitDwarfOffset(const MCSymbol *Label, uint64_t Offset) const;
-
   /// Emit 32- or 64-bit value depending on the DWARF format.
   void emitDwarfLengthOrOffset(uint64_t Value) const;
 

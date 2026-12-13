@@ -749,23 +749,12 @@ public:
                                 unsigned TargetFlags = 0) {
     return getConstantPool(C, VT, Align, Offset, true, TargetFlags);
   }
-  LLVM_ABI SDValue getConstantPool(MachineConstantPoolValue *C, EVT VT,
-                                   MaybeAlign Align = std::nullopt,
-                                   int Offs = 0, bool isT = false,
-                                   unsigned TargetFlags = 0);
-  SDValue getTargetConstantPool(MachineConstantPoolValue *C, EVT VT,
-                                MaybeAlign Align = std::nullopt, int Offset = 0,
-                                unsigned TargetFlags = 0) {
-    return getConstantPool(C, VT, Align, Offset, true, TargetFlags);
-  }
   // When generating a branch to a BB, we don't in general know enough
   // to provide debug info for the BB at that time, so keep this one around.
   LLVM_ABI SDValue getBasicBlock(MachineBasicBlock *MBB);
   LLVM_ABI SDValue getExternalSymbol(const char *Sym, EVT VT);
   LLVM_ABI SDValue getExternalSymbol(RTLIB::LibcallImpl LCImpl, EVT VT);
   LLVM_ABI SDValue getTargetExternalSymbol(const char *Sym, EVT VT,
-                                           unsigned TargetFlags = 0);
-  LLVM_ABI SDValue getTargetExternalSymbol(RTLIB::LibcallImpl LCImpl, EVT VT,
                                            unsigned TargetFlags = 0);
 
   LLVM_ABI SDValue getMCSymbol(MCSymbol *Sym, EVT VT);
@@ -1600,11 +1589,7 @@ public:
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT,
                                 ArrayRef<SDValue> Ops);
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
-                                EVT VT2);
-  LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
                                 EVT VT2, ArrayRef<SDValue> Ops);
-  LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
-                                EVT VT2, EVT VT3, ArrayRef<SDValue> Ops);
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
                                 EVT VT2, SDValue Op1, SDValue Op2);
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, SDVTList VTs,
@@ -1760,12 +1745,6 @@ public:
   /// Replace any uses of From with To, leaving
   /// uses of other values produced by From.getNode() alone.
   LLVM_ABI void ReplaceAllUsesOfValueWith(SDValue From, SDValue To);
-
-  /// Like ReplaceAllUsesOfValueWith, but for multiple values at once.
-  /// This correctly handles the case where
-  /// there is an overlap between the From values and the To values.
-  LLVM_ABI void ReplaceAllUsesOfValuesWith(const SDValue *From,
-                                           const SDValue *To, unsigned Num);
 
   /// If an existing load has uses of its chain, create a token factor node with
   /// that chain and the new memory node's chain and update users of the old

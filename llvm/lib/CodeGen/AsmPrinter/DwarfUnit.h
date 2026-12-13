@@ -185,9 +185,6 @@ public:
 
   void addLabel(DIELoc &Die, dwarf::Form Form, const MCSymbol *Label);
 
-  /// Add an offset into a section attribute data and value.
-  void addSectionOffset(DIE &Die, dwarf::Attribute Attribute, uint64_t Integer);
-
   /// Add a dwarf op address data and value using the form given and an
   /// op of either DW_FORM_addr or DW_FORM_GNU_addr_index.
   void addOpAddress(DIELoc &Die, const MCSymbol *Sym);

@@ -379,14 +379,6 @@ protected:
     EnforceNodeIdInvariant(T.getNode());
   }
 
-  /// ReplaceUses - replace all uses of the old nodes F with the use
-  /// of the new nodes T.
-  void ReplaceUses(const SDValue *F, const SDValue *T, unsigned Num) {
-    CurDAG->ReplaceAllUsesOfValuesWith(F, T, Num);
-    for (unsigned i = 0; i < Num; ++i)
-      EnforceNodeIdInvariant(T[i].getNode());
-  }
-
   /// ReplaceUses - replace all uses of the old node F with the use
   /// of the new node T.
   void ReplaceUses(SDNode *F, SDNode *T) {
