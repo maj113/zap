@@ -32,6 +32,7 @@ namespace llvm {
 class Function;
 class Module;
 class Pass;
+class TargetMachine;
 class TargetOptions;
 
 namespace legacy {
@@ -40,16 +41,19 @@ class FunctionPassManager;
 
 namespace pcg {
 
-/// Builds one thread's copy of the parallel part of the pipeline: its own pass
-/// instances, sharing the analyses of the main pipeline's run pass \p Main
-/// that keep state across functions (MachineModuleInfo, IPRA register masks,
-/// assumption caches) and configured with its library info.
+/// Builds one thread's copy of the parallel range \p Range of the pipeline
+/// (TargetPassConfig: 0 is the machine code range, 1 and up the ranges of IR
+/// passes): its own pass instances, sharing the analyses of the main
+/// pipeline's run pass \p Main that keep state across functions
+/// (MachineModuleInfo, IPRA register masks, assumption caches) and configured
+/// with its library info.
 using WorkerFactory = std::function<std::unique_ptr<legacy::FunctionPassManager>(
-    Module &, Pass &Main)>;
+    Module &, Pass &Main, unsigned Range)>;
 
 /// The parallel part of one code generation pipeline.
 struct Pipeline {
   unsigned Threads = 1;
+  const TargetMachine *TM = nullptr;
   WorkerFactory Factory;
   /// The functions in the order in which the serial pipeline compiles them
   /// (bottom-up call graph order with IPRA), filled by the record pass.

@@ -92,21 +92,36 @@ private:
   bool AddingMachinePasses = false;
 
   /// Parallel machine code generation (ParallelMachineCodeGen.h).
-  /// The main pipeline leaves out the passes of the parallel range and runs
-  /// them through PCG; a worker pipeline has only those passes.
+  /// The main pipeline leaves out the passes of the parallel ranges and runs
+  /// them through PCG; a worker pipeline has only the passes of one range:
+  /// range 0 is the machine code range, ranges 1 and up are the runs of
+  /// function passes between the module passes of the IR region (the IR
+  /// passes before the call graph order starts).
   enum class PCGRole { Serial, Main, Worker };
   PCGRole Role = PCGRole::Serial;
   std::shared_ptr<pcg::Pipeline> PCG;
   bool InPCGRange = false;
+  bool InIRRegion = false;
+  bool AddingSerialPass = false;
+  unsigned CurIRRange = 0;
+  unsigned NumIRRanges = 0;
+  unsigned WorkerRange = 0;
 
   /// Whether passes added now stay out of this pipeline.
   bool leavesOutPasses() const {
-    return Role == PCGRole::Main ? InPCGRange
-                                 : Role == PCGRole::Worker && !InPCGRange;
+    unsigned Cur = InPCGRange ? 0 : CurIRRange ? CurIRRange : ~0u;
+    return Role == PCGRole::Main     ? Cur != ~0u
+           : Role == PCGRole::Worker ? Cur != WorkerRange
+                                     : false;
   }
   /// Start and end of the passes that run on several threads.
+  void beginIRRegion();
+  void noteIRRegionPass(Pass *P);
+  void endIRRange();
   void beginPCGRange();
   void endPCGRange();
+  /// Adds \p P outside every parallel range (it needs the whole module).
+  void addSerialPass(Pass *P);
   /// Whether addMachinePasses adds the machine outliner.
   bool addsMachineOutliner() const;
 
@@ -177,8 +192,11 @@ public:
   /// Makes this the main pipeline of parallel machine code generation
   /// \p P, which runs its parallel range on P's threads.
   void setParallelMachineCodeGen(std::shared_ptr<pcg::Pipeline> P);
-  /// Makes this a worker pipeline, with only the parallel range.
-  void setParallelMachineCodeGenWorker() { Role = PCGRole::Worker; }
+  /// Makes this a worker pipeline, with only the parallel range \p Range.
+  void setParallelMachineCodeGenWorker(unsigned Range) {
+    Role = PCGRole::Worker;
+    WorkerRange = Range;
+  }
 
   bool getEnableSSAMachineScheduler() const {
     return EnableSSAMachineScheduler;

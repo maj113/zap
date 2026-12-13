@@ -288,6 +288,8 @@ bool TargetPassConfig::isPassSubstitutedOrOverridden(AnalysisID ID) const {
 void TargetPassConfig::addPass(Pass *P) {
   assert(!Initialized && "PassConfig is immutable");
 
+  noteIRRegionPass(P);
+
   // Parallel machine code generation splits the pipeline. Immutable
   // passes stay in both parts: they are the analyses that the passes of the
   // other part may ask for (the alias analyses addIRPasses adds).
@@ -363,7 +365,7 @@ void TargetPassConfig::addIRPasses() {
   // Before running any passes, run the verifier to determine if the input
   // coming from the front-end and/or optimizer is valid.
   if (!DisableVerify)
-    addPass(createVerifierPass());
+    addSerialPass(createVerifierPass());
 
   if (getOptLevel() != CodeGenOptLevel::None) {
     // Basic AliasAnalysis support.
@@ -535,6 +537,7 @@ bool TargetPassConfig::addISelPasses() {
 
   PM->add(createTargetTransformInfoWrapperPass(TM->getTargetIRAnalysis()));
   addPass(createPreISelIntrinsicLoweringPass());
+  beginIRRegion();
   addPass(createExpandIRInstsPass(getOptLevel()));
   addIRPasses();
 
