@@ -64,7 +64,6 @@
 #include "VPlanPatternMatch.h"
 #include "VPlanTransforms.h"
 #include "VPlanUtils.h"
-#include "VPlanVerifier.h"
 #include "VectorizeOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -4987,7 +4986,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
     replaceVPBBWithIRVPBB(ScalarPH, ScalarPHBB, &BestVPlan);
   RUN_VPLAN_PASS(VPlanTransforms::removeDeadRecipes, BestVPlan);
 
-  assert(verifyVPlanIsValid(BestVPlan) && "final VPlan is invalid");
 
   // After vectorization, the exit blocks of the original loop will have
   // additional predecessors. Invalidate SCEVs for the exit phis in case SE
@@ -5379,7 +5377,6 @@ VPRecipeBuilder::tryToCreateWidenNonPhiRecipe(VPSingleDefRecipe *R,
 
 // To allow RUN_VPLAN_PASS to print the VPlan after VF/UF independent
 // optimizations.
-static void printOptimizedVPlan(VPlan &) {}
 
 #ifndef NDEBUG
 /// Cross-check the execution frequencies recorded in \p Plan against
@@ -5568,8 +5565,6 @@ void LoopVectorizationPlanner::buildVPlans(VPlan &VPlan1, ElementCount MinVF,
                    useActiveLaneMask(Style),
                    useActiveLaneMaskForControlFlow(Style));
 
-    RUN_VPLAN_PASS_NO_VERIFY(printOptimizedVPlan, *Plan);
-    assert(verifyVPlanIsValid(*Plan) && "VPlan is invalid");
     VPlans.push_back(std::move(Plan));
   }
 }
@@ -5791,7 +5786,6 @@ LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
 
   RUN_VPLAN_PASS(VPlanTransforms::dropPoisonGeneratingRecipes, *Plan);
 
-  assert(verifyVPlanIsValid(*Plan) && "VPlan is invalid");
   return Plan;
 }
 

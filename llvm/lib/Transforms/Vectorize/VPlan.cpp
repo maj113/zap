@@ -806,9 +806,6 @@ bool VPlan::isExitBlock(VPBlockBase *VPBB) {
   return is_contained(ExitBlocks, VPBB);
 }
 
-/// To make RUN_VPLAN_PASS print final VPlan.
-static void printFinalVPlan(VPlan &) {}
-
 /// Generate the code inside the preheader and body of the vectorized loop.
 /// Assumes a single pre-header basic-block was created for this. Introduce
 /// additional basic-blocks as needed, and fill them all.
@@ -831,10 +828,6 @@ void VPlan::execute(VPTransformState *State) {
       {{DominatorTree::Delete, VectorPreHeader, State->CFG.ExitBB}});
 
   setName("Final VPlan");
-  // TODO: RUN_VPLAN_PASS/VPlanTransforms::runPass should automatically dump
-  // VPlans after some specific stages when "-debug" is specified, but that
-  // hasn't been implemented yet. For now, just do both:
-  RUN_VPLAN_PASS(printFinalVPlan, *this);
 
   BasicBlock *ScalarPh = State->CFG.ExitBB;
   VPBasicBlock *ScalarPhVPBB = getScalarPreheader();

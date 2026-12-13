@@ -626,7 +626,6 @@ static void addInitialSkeleton(VPlan &Plan, Type *InductionTy,
 }
 
 /// To make RUN_VPLAN_PASS print initial VPlan.
-static void printAfterInitialConstruction(VPlan &) {}
 
 std::unique_ptr<VPlan> VPlanTransforms::buildVPlan0(
     Loop *TheLoop, LoopInfo &LI, Type *InductionTy,
@@ -636,8 +635,6 @@ std::unique_ptr<VPlan> VPlanTransforms::buildVPlan0(
   std::unique_ptr<VPlan> VPlan0 = Builder.buildPlainCFG();
   addInitialSkeleton(*VPlan0, InductionTy, PSE, TheLoop);
   simplifyLiveInsWithSCEV(*VPlan0, PSE);
-
-  RUN_VPLAN_PASS_NO_VERIFY(printAfterInitialConstruction, *VPlan0);
   return VPlan0;
 }
 
