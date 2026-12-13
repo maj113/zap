@@ -219,13 +219,6 @@ Error llvm::createFileError(const Twine &F, std::error_code EC,
   return createFileError(F, std::move(E));
 }
 
-std::string FileError::messageWithoutFileInfo() const {
-  std::string Msg;
-  raw_string_ostream OS(Msg);
-  Err->log(OS);
-  return Msg;
-}
-
 Error FileError::build(const Twine &F, bool HasLine, size_t Line, Error E) {
   ErrorInfoPtr Payload;
   handleAllErrors(std::move(E),
@@ -252,32 +245,4 @@ void llvm::reportFatalInternalError(Error Err) {
 
 void llvm::reportFatalUsageError(Error Err) {
   report_fatal_error(std::move(Err), /*GenCrashDiag=*/false);
-}
-
-LLVMErrorTypeId LLVMGetErrorTypeId(LLVMErrorRef Err) {
-  return reinterpret_cast<ErrorInfoBase *>(Err)->dynamicClassID();
-}
-
-void LLVMConsumeError(LLVMErrorRef Err) { consumeError(unwrap(Err)); }
-
-void LLVMCantFail(LLVMErrorRef Err) {
-  cantFail(unwrap(Err));
-}
-
-char *LLVMGetErrorMessage(LLVMErrorRef Err) {
-  std::string Tmp = toString(unwrap(Err));
-  char *ErrMsg = new char[Tmp.size() + 1];
-  memcpy(ErrMsg, Tmp.data(), Tmp.size());
-  ErrMsg[Tmp.size()] = '\0';
-  return ErrMsg;
-}
-
-void LLVMDisposeErrorMessage(char *ErrMsg) { delete[] ErrMsg; }
-
-LLVMErrorTypeId LLVMGetStringErrorTypeId() {
-  return reinterpret_cast<void *>(&StringError::ID);
-}
-
-LLVMErrorRef LLVMCreateStringError(const char *ErrMsg) {
-  return wrap(make_error<StringError>(ErrMsg, inconvertibleErrorCode()));
 }

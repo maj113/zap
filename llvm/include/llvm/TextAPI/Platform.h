@@ -27,7 +27,6 @@ LLVM_ABI PlatformType mapToPlatformType(PlatformType Platform, bool WantSim);
 LLVM_ABI PlatformType mapToPlatformType(const Triple &Target);
 LLVM_ABI PlatformSet mapToPlatformSet(ArrayRef<Triple> Targets);
 LLVM_ABI StringRef getPlatformName(PlatformType Platform);
-LLVM_ABI PlatformType getPlatformFromName(StringRef Name);
 LLVM_ABI std::string getOSAndEnvironmentName(PlatformType Platform,
                                              std::string Version = "");
 LLVM_ABI VersionTuple mapToSupportedOSVersion(const Triple &Triple);

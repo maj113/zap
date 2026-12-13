@@ -1754,17 +1754,6 @@ public:
     return temp.getActiveBits();
   }
 
-  /// \returns the nearest log base 2 of this APInt. Ties round up.
-  ///
-  /// NOTE: When we have a BitWidth of 1, we define:
-  ///
-  ///   log2(0) = UINT32_MAX
-  ///   log2(1) = 0
-  ///
-  /// to get around any mathematical concerns resulting from
-  /// referencing 2 in a space where 2 does no exist.
-  LLVM_ABI unsigned nearestLogBase2() const;
-
   /// \returns the log base 2 of this APInt if its an exact power of two, -1
   /// otherwise
   int32_t exactLogBase2() const {
