@@ -1713,19 +1713,6 @@ DEF_TRAVERSE_DECL(TranslationUnitDecl, {
   // Code in an unnamed namespace shows up automatically in
   // decls_begin()/decls_end().  Thus we don't need to recurse on
   // D->getAnonymousNamespace().
-
-  // If the traversal scope is set, then consider them to be the children of
-  // the TUDecl, rather than traversing (and loading?) all top-level decls.
-  auto Scope = D->getASTContext().getTraversalScope();
-  bool HasLimitedScope =
-      Scope.size() != 1 || !isa<TranslationUnitDecl>(Scope.front());
-  if (HasLimitedScope) {
-    ShouldVisitChildren = false; // we'll do that here instead
-    for (auto *Child : Scope) {
-      if (!canIgnoreChildDeclWhileTraversingDeclContext(Child))
-        TRY_TO(TraverseDecl(Child));
-    }
-  }
 })
 
 DEF_TRAVERSE_DECL(PragmaCommentDecl, {})
