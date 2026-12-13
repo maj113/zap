@@ -26,6 +26,7 @@
 #include "llvm/Support/Program.h"
 #include <algorithm>
 #include <cerrno>
+#include <cinttypes>
 #include <cstdio>
 #include <sys/stat.h>
 
