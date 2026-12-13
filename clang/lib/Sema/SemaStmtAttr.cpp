@@ -627,38 +627,6 @@ static Attr *handleOpenCLUnrollHint(Sema &S, Stmt *St, const ParsedAttr &A,
   return ::new (S.Context) OpenCLUnrollHintAttr(S.Context, A, UnrollFactor);
 }
 
-static Attr *handleHLSLLoopHintAttr(Sema &S, Stmt *St, const ParsedAttr &A,
-                                    SourceRange Range) {
-
-  if (A.getSemanticSpelling() == HLSLLoopHintAttr::Spelling::Microsoft_loop &&
-      !A.checkAtMostNumArgs(S, 0))
-    return nullptr;
-
-  unsigned UnrollFactor = 0;
-  if (A.getNumArgs() == 1) {
-    Expr *E = A.getArgAsExpr(0);
-
-    if (S.CheckLoopHintExpr(E, St->getBeginLoc(),
-                            /*AllowZero=*/false))
-      return nullptr;
-
-    std::optional<llvm::APSInt> ArgVal = E->getIntegerConstantExpr(S.Context);
-    // CheckLoopHintExpr handles non int const cases
-    assert(ArgVal != std::nullopt && "ArgVal should be an integer constant.");
-    int Val = ArgVal->getSExtValue();
-    // CheckLoopHintExpr handles negative and zero cases
-    assert(Val > 0 && "Val should be a positive integer greater than zero.");
-    UnrollFactor = static_cast<unsigned>(Val);
-  }
-  return ::new (S.Context) HLSLLoopHintAttr(S.Context, A, UnrollFactor);
-}
-
-static Attr *handleHLSLControlFlowHint(Sema &S, Stmt *St, const ParsedAttr &A,
-                                       SourceRange Range) {
-
-  return ::new (S.Context) HLSLControlFlowHintAttr(S.Context, A);
-}
-
 static Attr *handleAtomicAttr(Sema &S, Stmt *St, const ParsedAttr &AL,
                               SourceRange Range) {
   if (!AL.checkAtLeastNumArgs(S, 1))
@@ -728,10 +696,6 @@ static Attr *ProcessStmtAttribute(Sema &S, Stmt *St, const ParsedAttr &A,
     return handleFallThroughAttr(S, St, A, Range);
   case ParsedAttr::AT_LoopHint:
     return handleLoopHintAttr(S, St, A, Range);
-  case ParsedAttr::AT_HLSLLoopHint:
-    return handleHLSLLoopHintAttr(S, St, A, Range);
-  case ParsedAttr::AT_HLSLControlFlowHint:
-    return handleHLSLControlFlowHint(S, St, A, Range);
   case ParsedAttr::AT_OpenCLUnrollHint:
     return handleOpenCLUnrollHint(S, St, A, Range);
   case ParsedAttr::AT_Suppress:

@@ -24,7 +24,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Specifiers.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Frontend/HLSL/HLSLRootSignature.h"
 
 #include <algorithm>
 #include <utility>
@@ -1814,10 +1813,6 @@ void TextNodeDumper::VisitExtVectorElementExpr(
   OS << " " << Node->getAccessor().getNameStart();
 }
 
-void TextNodeDumper::VisitMatrixElementExpr(const MatrixElementExpr *Node) {
-  OS << " " << Node->getAccessor().getNameStart();
-}
-
 void TextNodeDumper::VisitBinaryOperator(const BinaryOperator *Node) {
   OS << " '" << BinaryOperator::getOpcodeStr(Node->getOpcode()) << "'";
   if (Node->hasStoredFPFeatures())
@@ -3295,37 +3290,6 @@ void TextNodeDumper::VisitCompoundStmt(const CompoundStmt *S) {
   VisitStmt(S);
   if (S->hasStoredFPFeatures())
     printFPOptions(S->getStoredFPFeatures());
-}
-
-void TextNodeDumper::VisitHLSLBufferDecl(const HLSLBufferDecl *D) {
-  if (D->isCBuffer())
-    OS << " cbuffer";
-  else
-    OS << " tbuffer";
-  dumpName(D);
-}
-
-void TextNodeDumper::VisitHLSLRootSignatureDecl(
-    const HLSLRootSignatureDecl *D) {
-  dumpName(D);
-  OS << " version: ";
-  switch (D->getVersion()) {
-  case llvm::dxbc::RootSignatureVersion::V1_0:
-    OS << "1.0";
-    break;
-  case llvm::dxbc::RootSignatureVersion::V1_1:
-    OS << "1.1";
-    break;
-  case llvm::dxbc::RootSignatureVersion::V1_2:
-    OS << "1.2";
-    break;
-  }
-  OS << ", ";
-  llvm::hlsl::rootsig::dumpRootElements(OS, D->getRootElements());
-}
-
-void TextNodeDumper::VisitHLSLOutArgExpr(const HLSLOutArgExpr *E) {
-  OS << (E->isInOut() ? " inout" : " out");
 }
 
 void TextNodeDumper::VisitOpenACCConstructStmt(const OpenACCConstructStmt *S) {

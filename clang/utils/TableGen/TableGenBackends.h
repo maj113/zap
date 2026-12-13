@@ -120,7 +120,6 @@ void EmitClangCommentCommandInfo(const llvm::RecordKeeper &Records,
                                  llvm::raw_ostream &OS);
 void EmitClangCommentCommandList(const llvm::RecordKeeper &Records,
                                  llvm::raw_ostream &OS);
-void EmitClangOpcodes(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 
 void EmitNeon(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitFP16(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
@@ -148,29 +147,6 @@ void EmitSmeStreamingAttrs(const llvm::RecordKeeper &Records,
                            llvm::raw_ostream &OS);
 void EmitSmeBuiltinZAState(const llvm::RecordKeeper &Records,
                            llvm::raw_ostream &OS);
-
-void EmitMveHeader(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitMveBuiltinDef(const llvm::RecordKeeper &Records,
-                       llvm::raw_ostream &OS);
-void EmitMveBuiltinSema(const llvm::RecordKeeper &Records,
-                        llvm::raw_ostream &OS);
-void EmitMveBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitMveBuiltinAliases(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
-
-void EmitCdeHeader(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitCdeBuiltinDef(const llvm::RecordKeeper &Records,
-                       llvm::raw_ostream &OS);
-void EmitCdeBuiltinSema(const llvm::RecordKeeper &Records,
-                        llvm::raw_ostream &OS);
-void EmitCdeBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitCdeBuiltinAliases(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
-
-void EmitHLSLAliasIntrinsics(const llvm::RecordKeeper &Records,
-                             llvm::raw_ostream &OS);
-void EmitHLSLInlineIntrinsics(const llvm::RecordKeeper &Records,
-                              llvm::raw_ostream &OS);
 
 void EmitClangOpenCLBuiltins(const llvm::RecordKeeper &Records,
                              llvm::raw_ostream &OS);

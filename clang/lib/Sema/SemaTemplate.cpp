@@ -774,7 +774,7 @@ Sema::ActOnDependentIdExpression(const CXXScopeSpec &SS,
 
     return CXXDependentScopeMemberExpr::Create(
         Context, /*Base=*/nullptr, ThisType,
-        /*IsArrow=*/!Context.getLangOpts().HLSL,
+        /*IsArrow=*/true,
         /*OperatorLoc=*/SourceLocation(),
         /*QualifierLoc=*/NestedNameSpecifierLoc(), TemplateKWLoc,
         /*FirstQualifierFoundInScope=*/nullptr, NameInfo, TemplateArgs);
@@ -2250,8 +2250,6 @@ DeclResult Sema::CheckClassTemplate(
   // Add alignment attributes if necessary; these attributes are checked when
   // the ASTContext lays out the structure.
   if (TUK == TagUseKind::Definition && (!SkipBody || !SkipBody->ShouldSkip)) {
-    if (LangOpts.HLSL)
-      NewClass->addAttr(PackedAttr::CreateImplicit(Context));
     AddAlignmentAttributesForRecord(NewClass);
     AddMsStructLayoutForRecord(NewClass);
   }
@@ -3377,59 +3375,6 @@ static QualType builtinCommonTypeImpl(Sema &S, ElaboratedTypeKeyword Keyword,
   }
 }
 
-static bool isInVkNamespace(const RecordType *RT) {
-  DeclContext *DC = RT->getDecl()->getDeclContext();
-  if (!DC)
-    return false;
-
-  NamespaceDecl *ND = dyn_cast<NamespaceDecl>(DC);
-  if (!ND)
-    return false;
-
-  return ND->getQualifiedNameAsString() == "hlsl::vk";
-}
-
-static SpirvOperand checkHLSLSpirvTypeOperand(Sema &SemaRef,
-                                              QualType OperandArg,
-                                              SourceLocation Loc) {
-  if (auto *RT = OperandArg->getAsCanonical<RecordType>()) {
-    bool Literal = false;
-    SourceLocation LiteralLoc;
-    if (isInVkNamespace(RT) && RT->getDecl()->getName() == "Literal") {
-      auto SpecDecl = dyn_cast<ClassTemplateSpecializationDecl>(RT->getDecl());
-      assert(SpecDecl);
-
-      const TemplateArgumentList &LiteralArgs = SpecDecl->getTemplateArgs();
-      QualType ConstantType = LiteralArgs[0].getAsType();
-      RT = ConstantType->getAsCanonical<RecordType>();
-      Literal = true;
-      LiteralLoc = SpecDecl->getSourceRange().getBegin();
-    }
-
-    if (RT && isInVkNamespace(RT) &&
-        RT->getDecl()->getName() == "integral_constant") {
-      auto SpecDecl = dyn_cast<ClassTemplateSpecializationDecl>(RT->getDecl());
-      assert(SpecDecl);
-
-      const TemplateArgumentList &ConstantArgs = SpecDecl->getTemplateArgs();
-
-      QualType ConstantType = ConstantArgs[0].getAsType();
-      llvm::APInt Value = ConstantArgs[1].getAsIntegral();
-
-      if (Literal)
-        return SpirvOperand::createLiteral(Value);
-      return SpirvOperand::createConstant(ConstantType, Value);
-    } else if (Literal) {
-      SemaRef.Diag(LiteralLoc, diag::err_hlsl_vk_literal_must_contain_constant);
-      return SpirvOperand();
-    }
-  }
-  if (SemaRef.RequireCompleteType(Loc, OperandArg,
-                                  diag::err_call_incomplete_argument))
-    return SpirvOperand();
-  return SpirvOperand::createType(OperandArg);
-}
-
 static QualType sortBuiltinTemplatePack(ASTContext &Context,
                                         ArrayRef<TemplateArgument> InputArgs) {
   // FIXME: cache mangling globally?
@@ -3560,35 +3505,6 @@ static QualType checkBuiltinTemplateIdType(
     return HasNoTypeMember;
   }
 
-  case BTK__hlsl_spirv_type: {
-    assert(Converted.size() == 4);
-
-    if (!Context.getTargetInfo().getTriple().isSPIRV()) {
-      SemaRef.Diag(TemplateLoc, diag::err_hlsl_spirv_only) << BTD;
-    }
-
-    if (llvm::any_of(Converted, [](auto &C) { return C.isDependent(); }))
-      return QualType();
-
-    uint64_t Opcode = Converted[0].getAsIntegral().getZExtValue();
-    uint64_t Size = Converted[1].getAsIntegral().getZExtValue();
-    uint64_t Alignment = Converted[2].getAsIntegral().getZExtValue();
-
-    ArrayRef<TemplateArgument> OperandArgs = Converted[3].getPackAsArray();
-
-    llvm::SmallVector<SpirvOperand> Operands;
-
-    for (auto &OperandTA : OperandArgs) {
-      QualType OperandArg = OperandTA.getAsType();
-      auto Operand = checkHLSLSpirvTypeOperand(SemaRef, OperandArg,
-                                               TemplateArgs[3].getLocation());
-      if (!Operand.isValid())
-        return QualType();
-      Operands.push_back(Operand);
-    }
-
-    return Context.getHLSLInlineSpirvType(Opcode, Size, Alignment, Operands);
-  }
   case BTK__builtin_dedup_pack: {
     assert(Converted.size() == 1 && "__builtin_dedup_pack should be given "
                                     "a parameter pack");
@@ -6584,22 +6500,6 @@ bool UnnamedLocalNoLinkageFinder::VisitNestedNameSpecifier(
   llvm_unreachable("Invalid NestedNameSpecifier::Kind!");
 }
 
-bool UnnamedLocalNoLinkageFinder::VisitHLSLAttributedResourceType(
-    const HLSLAttributedResourceType *T) {
-  if (T->hasContainedType() && Visit(T->getContainedType()))
-    return true;
-  return Visit(T->getWrappedType());
-}
-
-bool UnnamedLocalNoLinkageFinder::VisitHLSLInlineSpirvType(
-    const HLSLInlineSpirvType *T) {
-  for (auto &Operand : T->getOperands())
-    if (Operand.isConstant() && Operand.isLiteral())
-      if (Visit(Operand.getResultType()))
-        return true;
-  return false;
-}
-
 bool Sema::CheckTemplateArgument(TypeSourceInfo *ArgInfo) {
   assert(ArgInfo && "invalid TypeSourceInfo");
   QualType Arg = ArgInfo->getType();
@@ -9164,8 +9064,6 @@ DeclResult Sema::ActOnClassTemplateSpecialization(
   // Add alignment attributes if necessary; these attributes are checked when
   // the ASTContext lays out the structure.
   if (TUK == TagUseKind::Definition && (!SkipBody || !SkipBody->ShouldSkip)) {
-    if (LangOpts.HLSL)
-      Specialization->addAttr(PackedAttr::CreateImplicit(Context));
     AddAlignmentAttributesForRecord(Specialization);
     AddMsStructLayoutForRecord(Specialization);
   }

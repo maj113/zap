@@ -24,8 +24,6 @@ def err_drv_unsupported_option_argument_for_target : Error<
   "unsupported argument '%1' to option '%0' for target '%2'">;
 def err_drv_unknown_stdin_type : Error<
   "-E or -x required when input is from standard input">;
-def err_drv_unknown_stdin_type_clang_cl : Error<
-  "use /Tc or /Tp to set input type for standard input">;
 def err_drv_unknown_language : Error<"language not recognized: '%0'">;
 def err_drv_invalid_arch_name : Error<
   "invalid arch name '%0'">;
@@ -35,9 +33,6 @@ def err_drv_invalid_riscv_cpu_name_for_target : Error<
   "cpu '%0' does not support rv%select{32|64}1">;
 def err_drv_invalid_riscv_mtune_string : Error<
   "invalid %select{-mtune|tune feature}0 string '%1': %2">;
-def warn_drv_invalid_arch_name_with_suggestion : Warning<
-  "ignoring invalid /arch: argument '%0'; for %select{64|32}1-bit expected one of %2">,
-  InGroup<UnusedCommandLineArgument>;
 def warn_drv_avr_mcu_not_specified : Warning<
   "no target microcontroller specified, please pass -mmcu=<mcu name>">,
   InGroup<AVRRtlibLinkingQuirks>;
@@ -99,9 +94,6 @@ def err_drv_sycl_no_rdc_multiple_targets : Error<
   "'%0' is not supported with multiple SYCL offloading targets">;
 
 // SYCL Windows-specific diagnostics
-def err_drv_sycl_requires_dynamic_crt : Error<
-  "SYCL requires dynamic C++ runtime (/MD or /MDd); "
-  "static C++ runtime (/MT or /MTd) is not supported">;
 
 def err_drv_no_spv_tools : Error<"cannot find SPIR-V Tools binary '%0', which "
                                  "is required for SPIR-V compilation. "
@@ -214,8 +206,6 @@ def err_drv_invalid_output_with_multiple_archs : Error<
 def err_drv_no_input_files : Error<"no input files">;
 def err_drv_output_argument_with_multiple_files : Error<
   "cannot specify -o when generating multiple output files">;
-def err_drv_out_file_argument_with_multiple_sources : Error<
-  "cannot specify '%0%1' when compiling multiple source files">;
 def err_no_external_assembler : Error<
   "there is no external assembler that can be used on this platform">;
 def err_drv_unable_to_remove_file : Error<
@@ -226,8 +216,6 @@ def err_drv_command_failure : Error<
   "unable to execute command: %0">;
 def err_drv_invalid_darwin_version : Error<
   "invalid Darwin version number: %0">;
-def err_drv_invalid_diagnotics_hotness_threshold : Error<
-  "invalid argument in '%0', only integer or 'auto' is supported">;
 def err_drv_invalid_diagnotics_misexpect_tolerance : Error<
   "invalid argument in '%0', only integers are supported">;
 def err_drv_missing_argument : Error<
@@ -324,20 +312,8 @@ def err_drv_I_dash_not_supported : Error<
 def err_drv_unknown_argument : Error<"unknown argument: '%0'">;
 def err_drv_unknown_argument_with_suggestion : Error<
   "unknown argument '%0'; did you mean '%1'?">;
-def warn_drv_unknown_argument_clang_cl : Warning<
-  "unknown argument ignored in clang-cl: '%0'">,
-  InGroup<UnknownArgument>;
-def warn_drv_unknown_argument_clang_cl_with_suggestion : Warning<
-  "unknown argument ignored in clang-cl '%0'; did you mean '%1'?">,
-  InGroup<UnknownArgument>;
 def err_drv_unknown_target_triple : Error<"unknown target triple '%0'">;
 
-def warn_drv_ycyu_different_arg_clang_cl : Warning<
-  "support for '/Yc' and '/Yu' with different filenames not implemented yet; flags ignored">,
-  InGroup<ClangClPch>;
-def warn_drv_yc_multiple_inputs_clang_cl : Warning<
-  "support for '/Yc' with more than one source file not implemented yet; flag ignored">,
-  InGroup<ClangClPch>;
 
 def warn_drv_potentially_misspelled_joined_argument : Warning<
   "joined argument treated as '%0'; did you mean '%1'?">, InGroup<UnknownArgument>;
@@ -569,10 +545,6 @@ def warn_drv_math_errno_enabled_after_veclib: Warning<
 
 def note_drv_command_failed_diag_msg : Note<
   "diagnostic msg: %0">;
-def note_drv_t_option_is_global : Note<
-  "the last '/TC' or '/TP' option takes precedence over earlier instances">;
-def note_drv_address_sanitizer_debug_runtime : Note<
-  "AddressSanitizer doesn't support linking with debug runtime libraries yet">;
 def note_drv_use_standard : Note<"use '%0'"
   "%select{| or '%3'|, '%3', or '%4'|, '%3', '%4', or '%5'}2 "
   "for '%1' standard">;
@@ -802,47 +774,13 @@ def err_drv_invalid_or_unsupported_offload_target : Error<
 def err_drv_cuda_offload_only_emit_bc : Error<
   "CUDA offload target is supported only along with --emit-llvm">;
 
-def warn_target_override_arm64ec : Warning<
-  "/arm64EC has been overridden by specified target: %0; option ignored">,
-  InGroup<OptionIgnored>;
 
 def err_drv_target_variant_invalid : Error<
   "unsupported '%0' value '%1'; use 'ios-macabi' instead">;
 
 def err_drv_invalid_directx_shader_module : Error<
   "invalid profile : %0">;
-def err_drv_dxc_invalid_matrix_layout : Error<
-  "cannot specify /Zpr and /Zpc together">;
-def err_drv_dxc_missing_target_profile : Error<
-  "target profile option (-T) is missing">;
-def err_drv_dxc_Fre_requires_Fo_metal
-    : Error<"-Fre option requires -Fo option when targeting Metal">;
-def err_drv_dxc_invalid_shader_hash
-    : Error<"cannot specify both /Zss and /Zsb">;
-def err_drv_hlsl_unsupported_target : Error<
-  "HLSL code generation is unsupported for target '%0'">;
-def err_drv_hlsl_bad_shader_required_in_target : Error<
-  "%select{shader model|Vulkan environment|shader stage}0 is required as %select{OS|environment}1 in target '%2' for HLSL code generation">;
-def err_drv_hlsl_16bit_types_unsupported: Error<
-  "'%0' option requires target HLSL Version >= 2018%select{| and shader model >= 6.2}1, but HLSL Version is '%2'%select{| and shader model is '%3'}1">;
-def err_drv_hlsl_bad_shader_unsupported : Error<
-  "%select{shader model|Vulkan environment|shader stage}0 '%1' in target '%2' is invalid for HLSL code generation">;
-def warn_drv_dxc_missing_dxv : Warning<
-  "dxv not found; resulting DXIL will not be validated or signed for use in "
-  "release environment">, InGroup<DXILValidation>;
-def warn_drv_dxc_missing_spirv_val : Warning<
-  "spirv-val not found; resulting SPIR-V will not be validated">,
-  InGroup<SPIRVValidation>;
 
-def err_drv_invalid_range_dxil_validator_version : Error<
-  "invalid validator version : %0; validator version must be less than or "
-  "equal to current internal version">;
-def err_drv_invalid_format_dxil_validator_version : Error<
-  "invalid validator version : %0; format of validator version is "
-  "\"<major>.<minor>\" (ex:\"1.4\")">;
-def err_drv_invalid_empty_dxil_validator_version : Error<
-  "invalid validator version : %0; if validator major version is 0, minor "
-  "version must also be 0">;
 
 def warn_drv_sarif_format_unstable : Warning<
   "diagnostic formatting in SARIF mode is currently unstable">,

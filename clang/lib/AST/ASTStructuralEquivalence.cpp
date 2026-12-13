@@ -1238,46 +1238,6 @@ bool ASTStructuralEquivalence::isEquivalent(
       return false;
     break;
 
-  case Type::HLSLAttributedResource:
-    if (!IsStructurallyEquivalent(
-            Context, cast<HLSLAttributedResourceType>(T1)->getWrappedType(),
-            cast<HLSLAttributedResourceType>(T2)->getWrappedType()))
-      return false;
-    if (!IsStructurallyEquivalent(
-            Context, cast<HLSLAttributedResourceType>(T1)->getContainedType(),
-            cast<HLSLAttributedResourceType>(T2)->getContainedType()))
-      return false;
-    {
-      const auto *Res1 = cast<HLSLAttributedResourceType>(T1);
-      const auto *Res2 = cast<HLSLAttributedResourceType>(T2);
-      if (!IsStructurallyEquivalent(Context, Res1->getSampleCountExpr(),
-                                    Res2->getSampleCountExpr()))
-        return false;
-      HLSLAttributedResourceType::Attributes Attrs1 = Res1->getAttrs();
-      HLSLAttributedResourceType::Attributes Attrs2 = Res2->getAttrs();
-      Attrs1.SampleCountExpr = Attrs2.SampleCountExpr = nullptr;
-      if (Attrs1 != Attrs2)
-        return false;
-    }
-    break;
-
-  case Type::HLSLInlineSpirv:
-    if (cast<HLSLInlineSpirvType>(T1)->getOpcode() !=
-            cast<HLSLInlineSpirvType>(T2)->getOpcode() ||
-        cast<HLSLInlineSpirvType>(T1)->getSize() !=
-            cast<HLSLInlineSpirvType>(T2)->getSize() ||
-        cast<HLSLInlineSpirvType>(T1)->getAlignment() !=
-            cast<HLSLInlineSpirvType>(T2)->getAlignment())
-      return false;
-    for (size_t I = 0; I < cast<HLSLInlineSpirvType>(T1)->getOperands().size();
-         I++) {
-      if (cast<HLSLInlineSpirvType>(T1)->getOperands()[I] !=
-          cast<HLSLInlineSpirvType>(T2)->getOperands()[I]) {
-        return false;
-      }
-    }
-    break;
-
   case Type::Paren:
     if (!IsStructurallyEquivalent(Context, cast<ParenType>(T1)->getInnerType(),
                                   cast<ParenType>(T2)->getInnerType()))

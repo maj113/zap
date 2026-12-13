@@ -56,8 +56,6 @@ CreateFrontendBaseAction(CompilerInstance &CI) {
   case GenerateHeaderUnit:
     return std::make_unique<GenerateHeaderUnitAction>();
   case GeneratePCH:            return std::make_unique<GeneratePCHAction>();
-  case GenerateInterfaceStubs:
-    return std::make_unique<GenerateInterfaceStubsAction>();
   case InitOnly:               return std::make_unique<InitOnlyAction>();
   case ParseSyntaxOnly:        return std::make_unique<SyntaxOnlyAction>();
   case ModuleFileInfo:         return std::make_unique<DumpModuleInfoAction>();
@@ -78,12 +76,6 @@ std::unique_ptr<FrontendAction>
 CreateFrontendAction(CompilerInstance &CI) {
   // Create the underlying action.
   std::unique_ptr<FrontendAction> Act = CreateFrontendBaseAction(CI);
-  if (!Act)
-    return nullptr;
-
-  if (CI.getLangOpts().HLSL)
-    Act = std::make_unique<HLSLFrontendAction>(std::move(Act));
-
   return Act;
 }
 

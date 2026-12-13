@@ -297,7 +297,7 @@ CODEGENOPT(VirtualFunctionElimination, 1, 0, Benign) ///< Whether to apply the d
                                                      /// optimization.
 
 /// Whether to use public LTO visibility for entities in std and stdext
-/// namespaces. This is enabled by clang-cl's /MT and /MTd flags.
+/// namespaces. This is enabled by -fms-runtime-lib=static and static_dbg.
 CODEGENOPT(LTOVisibilityPublicStd, 1, 0, Benign)
 
 /// The user specified number of registers to be used for integral arguments,
@@ -414,19 +414,6 @@ CODEGENOPT(ImportCallOptimization, 1, 0, Benign)
 /// Controls whether we generate code for static linking of libclosure
 /// (BlocksRuntime) on Windows.
 CODEGENOPT(StaticClosure, 1, 0, Benign)
-
-/// Assume that UAVs/SRVs may alias if enabled
-CODEGENOPT(ResMayAlias, 1, 0, Benign)
-
-/// Assume that all resources are bound if enabled
-CODEGENOPT(AllResourcesBound, 1, 0, Benign)
-
-/// Packing mode for HLSL signatures connecting programmable shader stages.
-ENUM_CODEGENOPT(HLSLSemanticSignaturePacking, HLSLSemanticSignaturePackingMode, 2,
-               HLSLSemanticSignaturePackingMode::Default, Benign)
-
-/// Do not embed dx.source.* metadata in HLSL modules.
-CODEGENOPT(DisableDXSourceMetadata, 1, 0, Benign)
 
 /// Controls the x64 Windows unwind info version.
 ENUM_CODEGENOPT(WinX64EHUnwind, WinX64EHUnwindMode, 3,

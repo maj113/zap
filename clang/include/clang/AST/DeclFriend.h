@@ -82,7 +82,6 @@ protected:
 public:
   friend class ASTDeclReader;
   friend class ASTDeclWriter;
-  friend class ASTNodeImporter;
 
   static FriendDecl *Create(ASTContext &C, DeclContext *DC, SourceLocation L,
                             FriendUnion Friend, SourceLocation FriendL,

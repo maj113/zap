@@ -377,9 +377,6 @@ public:
   /// "deprecated-declarations".
   static StringRef getWarningOptionForGroup(diag::Group);
 
-  /// Given a diagnostic group ID, return its documentation.
-  static StringRef getWarningOptionDocumentation(diag::Group GroupID);
-
   void setGroupSeverity(StringRef Group, diag::Severity);
   void setGroupNoWarningsAsError(StringRef Group, bool);
 

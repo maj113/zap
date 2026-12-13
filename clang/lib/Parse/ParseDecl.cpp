@@ -1113,13 +1113,6 @@ void Parser::ParseOpenCLQualifiers(ParsedAttributes &Attrs) {
                Tok.getKind());
 }
 
-void Parser::ParseHLSLQualifiers(ParsedAttributes &Attrs) {
-  IdentifierInfo *AttrName = Tok.getIdentifierInfo();
-  auto Kind = Tok.getKind();
-  SourceLocation AttrNameLoc = ConsumeToken();
-  Attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0, Kind);
-}
-
 void Parser::ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs) {
   // Treat these like attributes, even though they're type specifiers.
   while (true) {
@@ -1941,10 +1934,6 @@ Parser::DeclGroupPtrTy Parser::ParseDeclaration(DeclaratorContext Context,
     return ParseSimpleDeclaration(Context, DeclEnd, DeclAttrs, DeclSpecAttrs,
                                   true, nullptr, DeclSpecStart);
 
-  case tok::kw_cbuffer:
-  case tok::kw_tbuffer:
-    SingleDecl = ParseHLSLBuffer(DeclEnd, DeclAttrs);
-    break;
   case tok::kw_namespace:
     ProhibitAttributes(DeclAttrs);
     ProhibitAttributes(DeclSpecAttrs);
@@ -2197,10 +2186,6 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
     return nullptr;
   }
 
-  if (getLangOpts().HLSL)
-    while (MaybeParseHLSLAnnotations(D))
-      ;
-
   if (Tok.is(tok::kw_requires)) {
     TemplateParameterDepthRAII CurTemplateDepthTracker(TemplateParameterDepth);
     // With abbreviated function templates - we need to explicitly add depth to
@@ -2447,9 +2432,6 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
       DiagnoseAndSkipExtendedMicrosoftTypeAttributes();
 
     ParseDeclarator(D);
-
-    if (getLangOpts().HLSL)
-      MaybeParseHLSLAnnotations(D);
 
     if (!D.isInvalidType()) {
       // C++2a [dcl.decl]p1
@@ -4255,10 +4237,6 @@ void Parser::ParseDeclarationSpecifiers(
         DiagID = diag::err_openclcxx_virtual_function;
         PrevSpec = Tok.getIdentifierInfo()->getNameStart();
         isInvalid = true;
-      } else if (getLangOpts().HLSL) {
-        DiagID = diag::err_hlsl_virtual_function;
-        PrevSpec = Tok.getIdentifierInfo()->getNameStart();
-        isInvalid = true;
       } else {
         isInvalid = DS.setFunctionSpecVirtual(Loc, PrevSpec, DiagID);
       }
@@ -4339,13 +4317,6 @@ void Parser::ParseDeclarationSpecifiers(
 
     // type-specifier
     case tok::kw_short:
-      if (!getLangOpts().NativeInt16Type) {
-        Diag(Tok, diag::err_unknown_typename) << Tok.getName();
-        DS.SetTypeSpecError();
-        DS.SetRangeEnd(Tok.getLocation());
-        ConsumeToken();
-        goto DoneWithDeclSpec;
-      }
       isInvalid = DS.SetTypeSpecWidth(TypeSpecifierWidth::Short, Loc, PrevSpec,
                                       DiagID, Policy);
       break;
@@ -4702,35 +4673,6 @@ void Parser::ParseDeclarationSpecifiers(
     case tok::kw___read_write:
       ParseOpenCLQualifiers(DS.getAttributes());
       break;
-    case tok::kw_row_major:
-    case tok::kw_column_major:
-    case tok::kw_nointerpolation:
-    case tok::kw_linear:
-    case tok::kw_centroid:
-    case tok::kw_noperspective:
-    case tok::kw_sample:
-    case tok::kw_center:
-    case tok::kw_groupshared:
-    case tok::kw_in:
-    case tok::kw_inout:
-    case tok::kw_out:
-      // NOTE: ParseHLSLQualifiers will consume the qualifier token.
-      ParseHLSLQualifiers(DS.getAttributes());
-      continue;
-
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case tok::kw_##Name:                                                         \
-    isInvalid = DS.SetTypeSpecType(DeclSpec::TST_##Name, Loc, PrevSpec,        \
-                                   DiagID, Policy);                            \
-    break;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case tok::kw_##Name:                                                         \
-    isInvalid = DS.SetTypeSpecType(DeclSpec::TST_##Name, Loc, PrevSpec,        \
-                                   DiagID, Policy);                            \
-    break;
-#include "clang/Basic/HLSLPackedTypes.def"
 
     case tok::less:
       // GCC ObjC supports types like "<SomeProtocol>" as a synonym for
@@ -5712,10 +5654,6 @@ bool Parser::isKnownToBeTypeSpecifier(const Token &Tok) const {
   case tok::kw___vector:
 #define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
 #include "clang/Basic/OpenCLImageTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLPackedTypes.def"
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5804,10 +5742,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw___vector:
 #define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
 #include "clang/Basic/OpenCLImageTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLPackedTypes.def"
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5873,21 +5807,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   // C11 _Atomic
   case tok::kw__Atomic:
     return true;
-
-  // HLSL type qualifiers
-  case tok::kw_nointerpolation:
-  case tok::kw_linear:
-  case tok::kw_centroid:
-  case tok::kw_noperspective:
-  case tok::kw_sample:
-  case tok::kw_center:
-  case tok::kw_groupshared:
-  case tok::kw_in:
-  case tok::kw_inout:
-  case tok::kw_out:
-  case tok::kw_row_major:
-  case tok::kw_column_major:
-    return getLangOpts().HLSL;
   }
 }
 
@@ -6159,24 +6078,9 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw___write_only:
 #define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
 #include "clang/Basic/OpenCLImageTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLPackedTypes.def"
 
   case tok::kw___funcref:
-  case tok::kw_groupshared:
     return true;
-
-  case tok::kw_nointerpolation:
-  case tok::kw_linear:
-  case tok::kw_centroid:
-  case tok::kw_noperspective:
-  case tok::kw_sample:
-  case tok::kw_center:
-  case tok::kw_row_major:
-  case tok::kw_column_major:
-    return getLangOpts().HLSL;
 
   case tok::kw_private:
     return getLangOpts().OpenCL;
@@ -6416,20 +6320,6 @@ void Parser::ParseTypeQualifierListOpt(
     case tok::kw___read_write:
       ParseOpenCLQualifiers(DS.getAttributes());
       break;
-
-    case tok::kw_groupshared:
-    case tok::kw_in:
-    case tok::kw_inout:
-    case tok::kw_out:
-    case tok::kw_nointerpolation:
-    case tok::kw_linear:
-    case tok::kw_centroid:
-    case tok::kw_noperspective:
-    case tok::kw_sample:
-    case tok::kw_center:
-      // NOTE: ParseHLSLQualifiers will consume the qualifier token.
-      ParseHLSLQualifiers(DS.getAttributes());
-      continue;
 
     // __ptrauth qualifier.
     case tok::kw___ptrauth:
@@ -7780,8 +7670,6 @@ void Parser::ParseParameterDeclarationClause(
 
     // Parse GNU attributes, if present.
     MaybeParseGNUAttributes(ParmDeclarator, &LateParamAttrs);
-    if (getLangOpts().HLSL)
-      MaybeParseHLSLAnnotations(DS.getAttributes());
 
     if (Tok.is(tok::kw_requires)) {
       // User tried to define a requires clause in a parameter declaration,

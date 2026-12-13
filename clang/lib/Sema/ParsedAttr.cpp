@@ -225,7 +225,6 @@ bool ParsedAttr::slidesFromDeclToDeclSpecLegacyBehavior() const {
   case AT_OpenCLGenericAddressSpace:
   case AT_NeonPolyVectorType:
   case AT_NeonVectorType:
-  case AT_ArmMveStrictPolymorphism:
   case AT_BTFTypeTag:
   case AT_ObjCGC:
   case AT_MatrixType:

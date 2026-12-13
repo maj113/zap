@@ -26,7 +26,6 @@
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaCUDA.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaSwift.h"
@@ -727,34 +726,6 @@ static bool isRelevantAttr(Sema &S, const Decl *D, const Attr *A) {
   return true;
 }
 
-static void instantiateDependentHLSLParamModifierAttr(
-    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
-    const HLSLParamModifierAttr *Attr, const Decl *Old, Decl *New) {
-  ParmVarDecl *NewParm = cast<ParmVarDecl>(New);
-  NewParm->addAttr(Attr->clone(S.getASTContext()));
-
-  // If this is groupshared don't change the type because it will assert
-  // below. In this case we might have already produced an error but we
-  // must produce one here again because of all the ways templates can
-  // be used.
-  if (const auto *RT = NewParm->getType()->getAs<LValueReferenceType>()) {
-    if (RT->getPointeeType().getAddressSpace() == LangAS::hlsl_groupshared) {
-      S.Diag(Attr->getLoc(), diag::err_hlsl_attr_incompatible)
-          << Attr << "'groupshared'";
-      return;
-    }
-  }
-
-  const Type *OldParmTy = cast<ParmVarDecl>(Old)->getType().getTypePtr();
-  if (OldParmTy->isDependentType() && Attr->isAnyOut())
-    NewParm->setType(S.HLSL().getInoutParameterType(NewParm->getType()));
-
-  assert(
-      (!Attr->isAnyOut() || (NewParm->getType().isRestrictQualified() &&
-                             NewParm->getType()->isReferenceType())) &&
-      "out or inout parameter type must be a reference and restrict qualified");
-}
-
 static void instantiateDependentMallocSpanAttr(Sema &S,
                                                const MallocSpanAttr *Attr,
                                                Decl *New) {
@@ -921,12 +892,6 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
       continue;
     }
 
-    if (const auto *ParamAttr = dyn_cast<HLSLParamModifierAttr>(TmplAttr)) {
-      instantiateDependentHLSLParamModifierAttr(*this, TemplateArgs, ParamAttr,
-                                                Tmpl, New);
-      continue;
-    }
-
     if (const auto *RoutineAttr = dyn_cast<OpenACCRoutineDeclAttr>(TmplAttr)) {
       instantiateDependentOpenACCRoutineDeclAttr(*this, TemplateArgs,
                                                  RoutineAttr, Tmpl, New);
@@ -1056,15 +1021,6 @@ static DeclT *getPreviousDeclForInstantiation(DeclT *D) {
 Decl *
 TemplateDeclInstantiator::VisitTranslationUnitDecl(TranslationUnitDecl *D) {
   llvm_unreachable("Translation units cannot be instantiated");
-}
-
-Decl *TemplateDeclInstantiator::VisitHLSLBufferDecl(HLSLBufferDecl *Decl) {
-  llvm_unreachable("HLSL buffer declarations cannot be instantiated");
-}
-
-Decl *TemplateDeclInstantiator::VisitHLSLRootSignatureDecl(
-    HLSLRootSignatureDecl *Decl) {
-  llvm_unreachable("HLSL root signature declarations cannot be instantiated");
 }
 
 Decl *

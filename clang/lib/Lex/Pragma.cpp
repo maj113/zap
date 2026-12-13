@@ -900,17 +900,6 @@ void Preprocessor::HandlePragmaHdrstop(Token &Tok) {
   if (Tok.isNot(tok::eod))
     Diag(Tok.getLocation(), diag::ext_pp_extra_tokens_at_eol)
         << "pragma hdrstop";
-
-  if (creatingPCHWithPragmaHdrStop() &&
-      SourceMgr.isInMainFile(Tok.getLocation())) {
-    assert(CurLexer && "no lexer for #pragma hdrstop processing");
-    Token &Result = Tok;
-    Result.startToken();
-    CurLexer->FormTokenWithChars(Result, CurLexer->BufferEnd, tok::eof);
-    CurLexer->cutOffLexing();
-  }
-  if (usingPCHWithPragmaHdrStop())
-    SkippingUntilPragmaHdrStop = false;
 }
 
 bool Preprocessor::isPragmaSetPPStateMacro(IdentifierInfo *MacroName) {

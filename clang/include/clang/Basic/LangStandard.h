@@ -39,7 +39,6 @@ enum class Language : uint8_t {
   OpenCLCXX,
   CUDA,
   HIP,
-  HLSL,
   ///@}
 };
 StringRef languageToString(Language L);
@@ -62,8 +61,7 @@ enum LangFeatures {
   Digraphs = (1 << 14),
   GNUMode = (1 << 15),
   HexFloat = (1 << 16),
-  OpenCL = (1 << 17),
-  HLSL = (1 << 18)
+  OpenCL = (1 << 17)
 };
 
 /// LangStandard - Information about the properties of a particular language
@@ -159,7 +157,6 @@ public:
   bool isOpenCL() const { return Flags & OpenCL; }
 
   static Kind getLangKind(StringRef Name);
-  static Kind getHLSLLangKind(StringRef Name);
   static const LangStandard &getLangStandardForKind(Kind K);
   static const LangStandard *getLangStandardForName(StringRef Name);
 };

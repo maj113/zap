@@ -2898,11 +2898,6 @@ CXXBaseSpecifier *Sema::CheckBaseSpecifier(CXXRecordDecl *Class,
     return nullptr;
   }
 
-  // In HLSL, unspecified class access is public rather than private.
-  if (getLangOpts().HLSL && Class->getTagKind() == TagTypeKind::Class &&
-      Access == AS_none)
-    Access = AS_public;
-
   // Create the base specifier.
   return new (Context) CXXBaseSpecifier(
       SpecifierRange, Virtual, Class->getTagKind() == TagTypeKind::Class,
@@ -3555,18 +3550,6 @@ Sema::ActOnCXXMemberDeclarator(Scope *S, AccessSpecifier AS, Declarator &D,
         Diag(Loc, diag::err_invalid_member_in_interface)
           << (InvalidDecl-1) << "";
       return nullptr;
-    }
-  }
-
-  // HLSL prohibits user defined constructors and destructors.
-  if (getLangOpts().HLSL) {
-    switch (Name.getNameKind()) {
-    case DeclarationName::CXXConstructorName:
-    case DeclarationName::CXXDestructorName:
-      Diag(Loc, diag::err_hlsl_cstor_dstor);
-      return nullptr;
-    default:
-      break;
     }
   }
 
@@ -16000,7 +15983,7 @@ void Sema::DefineImplicitCopyAssignment(SourceLocation CurrentLocation,
     ObjectType = getCurrentThisType();
     This.emplace();
     DerefThis.emplace(*This);
-    IsArrow = !LangOpts.HLSL;
+    IsArrow = true;
   }
   ExprBuilder &ObjectParameter =
       ExplicitObject ? static_cast<ExprBuilder &>(*ExplicitObject)
@@ -16135,9 +16118,8 @@ void Sema::DefineImplicitCopyAssignment(SourceLocation CurrentLocation,
   if (!Invalid) {
     // Add a "return *this;"
     Expr *ThisExpr =
-        (ExplicitObject  ? static_cast<ExprBuilder &>(*ExplicitObject)
-         : LangOpts.HLSL ? static_cast<ExprBuilder &>(*This)
-                         : static_cast<ExprBuilder &>(*DerefThis))
+        (ExplicitObject ? static_cast<ExprBuilder &>(*ExplicitObject)
+                        : static_cast<ExprBuilder &>(*DerefThis))
             .build(*this, Loc);
     StmtResult Return = BuildReturnStmt(Loc, ThisExpr);
     if (Return.isInvalid())
@@ -16402,7 +16384,7 @@ void Sema::DefineImplicitMoveAssignment(SourceLocation CurrentLocation,
     ObjectType = getCurrentThisType();
     This.emplace();
     DerefThis.emplace(*This);
-    IsArrow = !getLangOpts().HLSL;
+    IsArrow = true;
   }
   ExprBuilder &ObjectParameter =
       ExplicitObject ? *ExplicitObject : static_cast<ExprBuilder &>(*This);
@@ -16549,9 +16531,8 @@ void Sema::DefineImplicitMoveAssignment(SourceLocation CurrentLocation,
   if (!Invalid) {
     // Add a "return *this;"
     Expr *ThisExpr =
-        (ExplicitObject  ? static_cast<ExprBuilder &>(*ExplicitObject)
-         : LangOpts.HLSL ? static_cast<ExprBuilder &>(*This)
-                         : static_cast<ExprBuilder &>(*DerefThis))
+        (ExplicitObject ? static_cast<ExprBuilder &>(*ExplicitObject)
+                        : static_cast<ExprBuilder &>(*DerefThis))
             .build(*this, Loc);
 
     StmtResult Return = BuildReturnStmt(Loc, ThisExpr);

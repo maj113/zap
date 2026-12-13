@@ -39,7 +39,6 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaDiagnostic.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenACC.h"
@@ -2915,16 +2914,6 @@ public:
                                              RBracketLoc);
   }
 
-  /// Build a new matrix single subscript expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildMatrixSingleSubscriptExpr(Expr *Base, Expr *RowIdx,
-                                              SourceLocation RBracketLoc) {
-    return getSema().CreateBuiltinMatrixSingleSubscriptExpr(Base, RowIdx,
-                                                            RBracketLoc);
-  }
-
   /// Build a new matrix subscript expression.
   ///
   /// By default, performs semantic analysis to build the new expression.
@@ -3148,15 +3137,14 @@ public:
                                               Init);
   }
 
-  /// Build a new extended vector or matrix element access expression.
+  /// Build a new extended vector element access expression.
   ///
   /// By default, performs semantic analysis to build the new expression.
   /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildExtVectorOrMatrixElementExpr(Expr *Base,
-                                                 SourceLocation OpLoc,
-                                                 bool IsArrow,
-                                                 SourceLocation AccessorLoc,
-                                                 IdentifierInfo &Accessor) {
+  ExprResult RebuildExtVectorElementExpr(Expr *Base, SourceLocation OpLoc,
+                                         bool IsArrow,
+                                         SourceLocation AccessorLoc,
+                                         IdentifierInfo &Accessor) {
 
     CXXScopeSpec SS;
     DeclarationNameInfo NameInfo(&Accessor, AccessorLoc);
@@ -7824,15 +7812,6 @@ QualType TreeTransform<Derived>::TransformAttributedType(TypeLocBuilder &TLB,
   if (modifiedType.isNull())
     return QualType();
 
-  // HLSL: re-validate matrix-layout markers after substitution. If the
-  // post-substitution type is no longer a matrix, diagnose now.
-  if (SemaRef.getLangOpts().HLSL &&
-      SemaRef.HLSL().diagnoseMatrixLayoutInstantiation(
-          oldType->getAttrKind(), modifiedType,
-          TL.getAttr() ? TL.getAttr()->getLocation()
-                       : TL.getModifiedLoc().getBeginLoc()))
-    return QualType();
-
   // oldAttr can be null if we started with a QualType rather than a TypeLoc.
   const Attr *oldAttr = TL.getAttr();
   const Attr *newAttr = oldAttr ? getDerived().TransformAttr(oldAttr) : nullptr;
@@ -7864,15 +7843,6 @@ QualType TreeTransform<Derived>::TransformAttributedType(TypeLocBuilder &TLB,
           getDerived().TransformType(AuxiliaryTLB, TL.getEquivalentTypeLoc());
       if (equivalentType.isNull())
         return QualType();
-    }
-
-    if (SemaRef.getLangOpts().HLSL) {
-      if (oldType->getAttrKind() == attr::HLSLRowMajor)
-        equivalentType = SemaRef.Context.getMatrixTypeWithLayout(
-            equivalentType, MatrixType::LayoutKind::RowMajor);
-      else if (oldType->getAttrKind() == attr::HLSLColumnMajor)
-        equivalentType = SemaRef.Context.getMatrixTypeWithLayout(
-            equivalentType, MatrixType::LayoutKind::ColumnMajor);
     }
 
     // Check whether we can add nullability; it is only represented as
@@ -7973,61 +7943,6 @@ QualType TreeTransform<Derived>::TransformOverflowBehaviorType(
   OverflowBehaviorTypeLoc NewTL = TLB.push<OverflowBehaviorTypeLoc>(Result);
   NewTL.initializeLocal(SemaRef.Context, TL.getAttrLoc());
   return Result;
-}
-
-template <typename Derived>
-QualType TreeTransform<Derived>::TransformHLSLAttributedResourceType(
-    TypeLocBuilder &TLB, HLSLAttributedResourceTypeLoc TL) {
-
-  const HLSLAttributedResourceType *oldType = TL.getTypePtr();
-
-  QualType WrappedTy = getDerived().TransformType(TLB, TL.getWrappedLoc());
-  if (WrappedTy.isNull())
-    return QualType();
-
-  QualType ContainedTy = QualType();
-  QualType OldContainedTy = oldType->getContainedType();
-  TypeSourceInfo *ContainedTSI = nullptr;
-  if (!OldContainedTy.isNull()) {
-    TypeSourceInfo *oldContainedTSI = TL.getContainedTypeSourceInfo();
-    if (!oldContainedTSI)
-      oldContainedTSI = getSema().getASTContext().getTrivialTypeSourceInfo(
-          OldContainedTy, SourceLocation());
-    ContainedTSI = getDerived().TransformType(oldContainedTSI);
-    if (!ContainedTSI)
-      return QualType();
-    ContainedTy = ContainedTSI->getType();
-  }
-
-  HLSLAttributedResourceType::Attributes Attrs = oldType->getAttrs();
-  if (Attrs.SampleCountExpr) {
-    ExprResult SampleCountResult =
-        getDerived().TransformExpr(Attrs.SampleCountExpr);
-    if (SampleCountResult.isInvalid())
-      return QualType();
-    Attrs.SampleCountExpr = SampleCountResult.get();
-  }
-
-  QualType Result = TL.getType();
-  if (getDerived().AlwaysRebuild() || WrappedTy != oldType->getWrappedType() ||
-      ContainedTy != oldType->getContainedType() ||
-      Attrs.SampleCountExpr != oldType->getSampleCountExpr()) {
-    Result = SemaRef.Context.getHLSLAttributedResourceType(WrappedTy,
-                                                           ContainedTy, Attrs);
-  }
-
-  HLSLAttributedResourceTypeLoc NewTL =
-      TLB.push<HLSLAttributedResourceTypeLoc>(Result);
-  NewTL.setSourceRange(TL.getLocalSourceRange());
-  NewTL.setContainedTypeSourceInfo(ContainedTSI);
-  return Result;
-}
-
-template <typename Derived>
-QualType TreeTransform<Derived>::TransformHLSLInlineSpirvType(
-    TypeLocBuilder &TLB, HLSLInlineSpirvTypeLoc TL) {
-  // No transformations needed.
-  return TL.getType();
 }
 
 template<typename Derived>
@@ -14092,25 +14007,6 @@ TreeTransform<Derived>::TransformArraySubscriptExpr(ArraySubscriptExpr *E) {
 }
 
 template <typename Derived>
-ExprResult TreeTransform<Derived>::TransformMatrixSingleSubscriptExpr(
-    MatrixSingleSubscriptExpr *E) {
-  ExprResult Base = getDerived().TransformExpr(E->getBase());
-  if (Base.isInvalid())
-    return ExprError();
-
-  ExprResult RowIdx = getDerived().TransformExpr(E->getRowIdx());
-  if (RowIdx.isInvalid())
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() && Base.get() == E->getBase() &&
-      RowIdx.get() == E->getRowIdx())
-    return E;
-
-  return getDerived().RebuildMatrixSingleSubscriptExpr(Base.get(), RowIdx.get(),
-                                                       E->getRBracketLoc());
-}
-
-template <typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
   ExprResult Base = getDerived().TransformExpr(E->getBase());
@@ -14608,26 +14504,8 @@ TreeTransform<Derived>::TransformExtVectorElementExpr(ExtVectorElementExpr *E) {
   // FIXME: Bad source location
   SourceLocation FakeOperatorLoc =
       SemaRef.getLocForEndOfToken(E->getBase()->getEndLoc());
-  return getDerived().RebuildExtVectorOrMatrixElementExpr(
+  return getDerived().RebuildExtVectorElementExpr(
       Base.get(), FakeOperatorLoc, E->isArrow(), E->getAccessorLoc(),
-      E->getAccessor());
-}
-
-template <typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformMatrixElementExpr(MatrixElementExpr *E) {
-  ExprResult Base = getDerived().TransformExpr(E->getBase());
-  if (Base.isInvalid())
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() && Base.get() == E->getBase())
-    return E;
-
-  // FIXME: Bad source location
-  SourceLocation FakeOperatorLoc =
-      SemaRef.getLocForEndOfToken(E->getBase()->getEndLoc());
-  return getDerived().RebuildExtVectorOrMatrixElementExpr(
-      Base.get(), FakeOperatorLoc, /*isArrow*/ false, E->getAccessorLoc(),
       E->getAccessor());
 }
 
@@ -18648,13 +18526,6 @@ TreeTransform<Derived>::TransformSYCLKernelCallStmt(SYCLKernelCallStmt *S) {
   // and will therefore never appear in a dependent context.
   llvm_unreachable("SYCL kernel call statement cannot appear in dependent "
                    "context");
-}
-
-template <typename Derived>
-ExprResult TreeTransform<Derived>::TransformHLSLOutArgExpr(HLSLOutArgExpr *E) {
-  // We can transform the base expression and allow argument resolution to fill
-  // in the rest.
-  return getDerived().TransformExpr(E->getArgLValue());
 }
 
 } // end namespace clang

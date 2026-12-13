@@ -109,8 +109,7 @@ CXXRecordDecl::DefinitionData::DefinitionData(CXXRecordDecl *D)
       ImplicitCopyAssignmentHasConstParam(true),
       HasDeclaredCopyConstructorWithConstParam(false),
       HasDeclaredCopyAssignmentWithConstParam(false),
-      IsAnyDestructorNoReturn(false), IsHLSLIntangible(false),
-      IsHLSLBuiltinRecord(false), IsPFPType(false), IsLambda(false),
+      IsAnyDestructorNoReturn(false), IsPFPType(false), IsLambda(false),
       IsParsingBaseSpecifiers(false), ComputedVisibleConversions(false),
       HasODRHash(false), Definition(D) {}
 
@@ -421,9 +420,6 @@ CXXRecordDecl::setBases(CXXBaseSpecifier const * const *Bases,
 
     if (BaseClassDecl->isAnyDestructorNoReturn())
       data().IsAnyDestructorNoReturn = true;
-
-    if (BaseClassDecl->isHLSLIntangible())
-      data().IsHLSLIntangible = true;
 
     // C++11 [class.copy]p18:
     //   The implicitly-declared copy assignment operator for a class X will
@@ -1455,19 +1451,6 @@ void CXXRecordDecl::addedMember(Decl *D) {
     //   than subobjects of zero size
     if (data().Empty && !IsZeroSize)
       data().Empty = false;
-
-    if (getLangOpts().HLSL) {
-      const Type *Ty = Field->getType()->getUnqualifiedDesugaredType();
-      while (isa<ConstantArrayType>(Ty))
-        Ty = Ty->getArrayElementTypeNoTypeQual();
-
-      Ty = Ty->getUnqualifiedDesugaredType();
-      if (const RecordType *RT = dyn_cast<RecordType>(Ty))
-        data().IsHLSLIntangible |= RT->getAsCXXRecordDecl()->isHLSLIntangible();
-      else
-        data().IsHLSLIntangible |= (Ty->isHLSLAttributedResourceType() ||
-                                    Ty->isHLSLBuiltinIntangibleType());
-    }
   }
 
   // Handle using declarations of conversion functions.
@@ -1491,18 +1474,6 @@ void CXXRecordDecl::addedMember(Decl *D) {
     if (Using->getDeclName().getCXXOverloadedOperator() == OO_Equal)
       data().HasInheritedAssignment = true;
   }
-
-  // HLSL: All user-defined data types are aggregates and use aggregate
-  // initialization, meanwhile most, but not all built-in types behave like
-  // aggregates. Resource types, and some other HLSL types that wrap handles
-  // don't behave like aggregates. We can identify these as different because we
-  // implicitly define "special" member functions, which aren't spellable in
-  // HLSL. This all _needs_ to change in the future. There are two
-  // relevant HLSL feature proposals that will depend on this changing:
-  // * 0005-strict-initializer-lists.md
-  // * https://github.com/microsoft/hlsl-specs/pull/325
-  if (getLangOpts().HLSL)
-    data().Aggregate = data().UserDeclaredSpecialMembers == 0;
 }
 
 bool CXXRecordDecl::isLiteral() const {
@@ -2848,8 +2819,7 @@ QualType CXXMethodDecl::getThisType(const FunctionProtoType *FPT,
   if (Restrict)
     ObjectTy.removeLocalRestrict();
 
-  ObjectTy = C.getLangOpts().HLSL ? C.getLValueReferenceType(ObjectTy)
-                                  : C.getPointerType(ObjectTy);
+  ObjectTy = C.getPointerType(ObjectTy);
 
   if (Restrict)
     ObjectTy.addRestrict();

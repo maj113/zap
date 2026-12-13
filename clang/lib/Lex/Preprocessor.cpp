@@ -165,15 +165,6 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
   // override with `enableIncrementalProcessing` if desired.
   IncrementalProcessing = LangOpts.IncrementalExtensions;
 
-  // If using a PCH where a #pragma hdrstop is expected, start skipping tokens.
-  if (usingPCHWithPragmaHdrStop())
-    SkippingUntilPragmaHdrStop = true;
-
-  // If using a PCH with a through header, start skipping tokens.
-  if (!this->PPOpts.PCHThroughHeader.empty() &&
-      !this->PPOpts.ImplicitPCHInclude.empty())
-    SkippingUntilPCHThroughHeader = true;
-
   if (this->PPOpts.GeneratePreamble)
     PreambleConditionalStack.startRecording();
 
@@ -677,29 +668,6 @@ void Preprocessor::EnterMainSourceFile() {
 
   // Start parsing the predefines.
   EnterSourceFile(FID, nullptr, SourceLocation());
-
-  if (!PPOpts.PCHThroughHeader.empty()) {
-    // Lookup and save the FileID for the through header. If it isn't found
-    // in the search path, it's a fatal error.
-    OptionalFileEntryRef File = LookupFile(
-        SourceLocation(), PPOpts.PCHThroughHeader,
-        /*isAngled=*/false, /*FromDir=*/nullptr, /*FromFile=*/nullptr,
-        /*CurDir=*/nullptr, /*SearchPath=*/nullptr, /*RelativePath=*/nullptr,
-        /*SuggestedModule=*/nullptr, /*IsMapped=*/nullptr,
-        /*IsFrameworkFound=*/nullptr);
-    if (!File) {
-      Diag(SourceLocation(), diag::err_pp_through_header_not_found)
-          << PPOpts.PCHThroughHeader;
-      return;
-    }
-    setPCHThroughHeaderFileID(
-        SourceMgr.createFileID(*File, SourceLocation(), SrcMgr::C_User));
-  }
-
-  // Skip tokens from the Predefines and if needed the main file.
-  if ((usingPCHWithThroughHeader() && SkippingUntilPCHThroughHeader) ||
-      (usingPCHWithPragmaHdrStop() && SkippingUntilPragmaHdrStop))
-    SkipTokensWhileUsingPCH();
 }
 
 void Preprocessor::EnterDeferredGMFInputs(SourceLocation IncludeLoc) {
@@ -714,68 +682,6 @@ void Preprocessor::EnterDeferredGMFInputs(SourceLocation IncludeLoc) {
   DeferredGMFInputsFileID =
       SourceMgr.createFileID(std::move(MB), SrcMgr::C_User, 0, 0, IncludeLoc);
   EnterSourceFile(DeferredGMFInputsFileID, nullptr, IncludeLoc);
-}
-
-void Preprocessor::setPCHThroughHeaderFileID(FileID FID) {
-  assert(PCHThroughHeaderFileID.isInvalid() &&
-         "PCHThroughHeaderFileID already set!");
-  PCHThroughHeaderFileID = FID;
-}
-
-bool Preprocessor::isPCHThroughHeader(const FileEntry *FE) {
-  assert(PCHThroughHeaderFileID.isValid() &&
-         "Invalid PCH through header FileID");
-  return FE == SourceMgr.getFileEntryForID(PCHThroughHeaderFileID);
-}
-
-bool Preprocessor::creatingPCHWithThroughHeader() {
-  return TUKind == TU_Prefix && !PPOpts.PCHThroughHeader.empty() &&
-         PCHThroughHeaderFileID.isValid();
-}
-
-bool Preprocessor::usingPCHWithThroughHeader() {
-  return TUKind != TU_Prefix && !PPOpts.PCHThroughHeader.empty() &&
-         PCHThroughHeaderFileID.isValid();
-}
-
-bool Preprocessor::creatingPCHWithPragmaHdrStop() {
-  return TUKind == TU_Prefix && PPOpts.PCHWithHdrStop;
-}
-
-bool Preprocessor::usingPCHWithPragmaHdrStop() {
-  return TUKind != TU_Prefix && PPOpts.PCHWithHdrStop;
-}
-
-/// Skip tokens until after the #include of the through header or
-/// until after a #pragma hdrstop is seen. Tokens in the predefines file
-/// and the main file may be skipped. If the end of the predefines file
-/// is reached, skipping continues into the main file. If the end of the
-/// main file is reached, it's a fatal error.
-void Preprocessor::SkipTokensWhileUsingPCH() {
-  bool ReachedMainFileEOF = false;
-  bool UsingPCHThroughHeader = SkippingUntilPCHThroughHeader;
-  bool UsingPragmaHdrStop = SkippingUntilPragmaHdrStop;
-  Token Tok;
-  while (true) {
-    bool InPredefines =
-        (CurLexer && CurLexer->getFileID() == getPredefinesFileID());
-    CurLexerCallback(*this, Tok);
-    if (Tok.is(tok::eof) && !InPredefines) {
-      ReachedMainFileEOF = true;
-      break;
-    }
-    if (UsingPCHThroughHeader && !SkippingUntilPCHThroughHeader)
-      break;
-    if (UsingPragmaHdrStop && !SkippingUntilPragmaHdrStop)
-      break;
-  }
-  if (ReachedMainFileEOF) {
-    if (UsingPCHThroughHeader)
-      Diag(SourceLocation(), diag::err_pp_through_header_not_seen)
-          << PPOpts.PCHThroughHeader << 1;
-    else if (!PPOpts.PCHWithHdrStopCreate)
-      Diag(SourceLocation(), diag::err_pp_pragma_hdrstop_not_seen);
-  }
 }
 
 void Preprocessor::replayPreambleConditionalStack() {

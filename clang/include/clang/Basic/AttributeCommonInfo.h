@@ -56,9 +56,6 @@ public:
     /// Context-sensitive version of a keyword attribute.
     AS_ContextSensitiveKeyword,
 
-    /// <vardecl> : <annotation>
-    AS_HLSLAnnotation,
-
     /// The attibute has no source code manifestation and is only created
     /// implicitly.
     AS_Implicit
@@ -72,7 +69,7 @@ public:
     IgnoredAttribute,
     UnknownAttribute,
   };
-  enum class Scope { NONE, CLANG, GNU, MSVC, OMP, HLSL, VK, GSL, RISCV };
+  enum class Scope { NONE, CLANG, GNU, MSVC, OMP, GSL, RISCV };
   enum class AttrArgsInfo {
     None,
     Optional,
@@ -131,7 +128,6 @@ public:
     }
     static Form Pragma() { return AS_Pragma; }
     static Form ContextSensitiveKeyword() { return AS_ContextSensitiveKeyword; }
-    static Form HLSLAnnotation() { return AS_HLSLAnnotation; }
     static Form Implicit() { return AS_Implicit; }
 
   private:

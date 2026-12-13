@@ -119,7 +119,6 @@ namespace {
     void VisitTemplateTypeParmDecl(const TemplateTypeParmDecl *TTP);
     void VisitNonTypeTemplateParmDecl(const NonTypeTemplateParmDecl *NTTP);
     void VisitTemplateTemplateParmDecl(const TemplateTemplateParmDecl *);
-    void VisitHLSLBufferDecl(HLSLBufferDecl *D);
     void VisitCXXExpansionStmtDecl(const CXXExpansionStmtDecl *D);
 
     void VisitOpenACCDeclareDecl(OpenACCDeclareDecl *D);
@@ -549,7 +548,7 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
         Terminator = ";";
     } else if (isa<NamespaceDecl, LinkageSpecDecl, ObjCImplementationDecl,
                    ObjCInterfaceDecl, ObjCProtocolDecl, ObjCCategoryImplDecl,
-                   ObjCCategoryDecl, HLSLBufferDecl>(*D))
+                   ObjCCategoryDecl>(*D))
       Terminator = nullptr;
     else if (isa<EnumConstantDecl>(*D)) {
       DeclContext::decl_iterator Next = D;
@@ -1892,22 +1891,6 @@ void DeclPrinter::VisitOMPThreadPrivateDecl(OMPThreadPrivateDecl *D) {
     }
     Out << ")";
   }
-}
-
-void DeclPrinter::VisitHLSLBufferDecl(HLSLBufferDecl *D) {
-  if (D->isCBuffer())
-    Out << "cbuffer ";
-  else
-    Out << "tbuffer ";
-
-  Out << *D;
-
-  if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
-    Out << ' ' << *Attrs;
-
-  Out << " {\n";
-  VisitDeclContext(D);
-  Indent() << "}";
 }
 
 void DeclPrinter::VisitOMPAllocateDecl(OMPAllocateDecl *D) {

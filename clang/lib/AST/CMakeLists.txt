@@ -2,18 +2,9 @@ set(LLVM_LINK_COMPONENTS
   BinaryFormat
   Core
   FrontendOpenMP
-  FrontendHLSL
   Support
   TargetParser
   )
-
-# FIXME: the entry points to the interpreter should be moved out of clangAST
-# into the parser or Sema in order to allow the interpreter to be moved to
-# another library which depends on clangAST.
-clang_tablegen(Opcodes.inc
-  -gen-clang-opcodes
-  SOURCE ByteCode/Opcodes.td
-  TARGET Opcodes)
 
 add_clang_library(clangAST
   APValue.cpp
@@ -22,8 +13,6 @@ add_clang_library(clangAST
   ASTContext.cpp
   ASTDiagnostic.cpp
   ASTDumper.cpp
-  ASTImporter.cpp
-  ASTImporterLookupTable.cpp
   ASTStructuralEquivalence.cpp
   ASTTypeTraits.cpp
   AttrImpl.cpp
@@ -54,43 +43,14 @@ add_clang_library(clangAST
   ExprClassification.cpp
   ExprConcepts.cpp
   ExprConstant.cpp
+  ExprConstantState.cpp
   ExprCXX.cpp
   ExprObjC.cpp
-  ExternalASTMerger.cpp
   ExternalASTSource.cpp
   FormatString.cpp
   GlobalDecl.cpp
   InferAlloc.cpp
   InheritViz.cpp
-  ByteCode/BitcastBuffer.cpp
-  ByteCode/Block.cpp
-  ByteCode/ByteCodeEmitter.cpp
-  ByteCode/Compiler.cpp
-  ByteCode/Context.cpp
-  ByteCode/Descriptor.cpp
-  ByteCode/Disasm.cpp
-  ByteCode/EvalEmitter.cpp
-  ByteCode/Function.cpp
-  ByteCode/InterpBuiltin.cpp
-  ByteCode/InterpBuiltinBitCast.cpp
-  ByteCode/InterpBuiltinObjectSize.cpp
-  ByteCode/Floating.cpp
-  ByteCode/EvaluationResult.cpp
-  ByteCode/DynamicAllocator.cpp
-  ByteCode/InitMap.cpp
-  ByteCode/Interp.cpp
-  ByteCode/InterpFrame.cpp
-  ByteCode/InterpStack.cpp
-  ByteCode/InterpState.cpp
-  ByteCode/Pointer.cpp
-  ByteCode/PrimType.cpp
-  ByteCode/Program.cpp
-  ByteCode/Record.cpp
-  ByteCode/Source.cpp
-  ByteCode/State.cpp
-  ByteCode/MemberPointer.cpp
-  ByteCode/InterpShared.cpp
-  HLSLResource.cpp
   ItaniumCXXABI.cpp
   ItaniumMangle.cpp
   JSONNodeDumper.cpp
@@ -139,7 +99,6 @@ add_clang_library(clangAST
   clangLex
 
   DEPENDS
-  Opcodes
   omp_gen
   ClangDriverOptions
   intrinsics_gen

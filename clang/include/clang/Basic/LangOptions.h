@@ -24,7 +24,6 @@
 #include "clang/Basic/Visibility.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/BinaryFormat/DXContainer.h"
 #include "llvm/Frontend/OpenMP/OMPVersion.h"
 #include "llvm/Support/AllocToken.h"
 #include "llvm/TargetParser/Triple.h"
@@ -37,29 +36,6 @@ namespace clang {
 /// In the Microsoft ABI, this controls the placement of virtual displacement
 /// members used to implement virtual inheritance.
 enum class MSVtorDispMode { Never, ForVBaseOverride, ForVFTable };
-
-/// Shader programs run in specific pipeline stages.
-/// The order of these values matters, and must be kept in sync with the
-/// Triple Environment enum in llvm::Triple. The ordering is enforced in
-///  static_asserts in Triple.cpp and in clang/Basic/HLSLRuntime.h.
-enum class ShaderStage {
-  Pixel = 0,
-  Vertex,
-  Geometry,
-  Hull,
-  Domain,
-  Compute,
-  Library,
-  RayGeneration,
-  Intersection,
-  AnyHit,
-  ClosestHit,
-  Miss,
-  Callable,
-  Mesh,
-  Amplification,
-  Invalid,
-};
 
 enum class PointerAuthenticationMode : unsigned {
   None,
@@ -193,17 +169,6 @@ public:
     // The "default" SYCL version to be used when none is specified on the
     // frontend command line.
     SYCL_Default = SYCL_2020
-  };
-
-  enum HLSLLangStd {
-    HLSL_Unset = 0,
-    HLSL_2015 = 2015,
-    HLSL_2016 = 2016,
-    HLSL_2017 = 2017,
-    HLSL_2018 = 2018,
-    HLSL_2021 = 2021,
-    HLSL_202x = 2028,
-    HLSL_202y = 2029,
   };
 
   /// Clang versions with different platform ABI conformance.
@@ -586,13 +551,6 @@ public:
   // received as a result of a standard operator new (-fcheck-new)
   bool CheckNew = false;
 
-  /// The HLSL root signature version for dxil.
-  llvm::dxbc::RootSignatureVersion HLSLRootSigVer;
-
-  /// The HLSL root signature that will be used to overide the root signature
-  /// used for the shader entry point.
-  std::string HLSLRootSigOverride;
-
   // Indicates if the wasm-opt binary must be ignored in the case of a
   // WebAssembly target.
   bool NoWasmOpt = false;
@@ -802,8 +760,6 @@ public:
     return getGlobalAllocationFunctionVisibility() ==
            VisibilityForcedKinds::ForceHidden;
   }
-
-  bool allowArrayReturnTypes() const { return HLSL; }
 
   /// Remap path prefix according to -fmacro-prefix-path option.
   void remapPathPrefix(SmallVectorImpl<char> &Path) const;

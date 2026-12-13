@@ -96,10 +96,6 @@ clang_tablegen(BuiltinsAArch64.inc -gen-clang-builtins
   SOURCE BuiltinsAArch64.td
   TARGET ClangBuiltinsAArch64)
 
-clang_tablegen(BuiltinsARM.inc -gen-clang-builtins
-  SOURCE BuiltinsARM.td
-  TARGET ClangBuiltinsARM)
-
 clang_tablegen(BuiltinsX86.inc -gen-clang-builtins
   SOURCE BuiltinsX86.td
   TARGET ClangBuiltinsX86)
@@ -116,7 +112,7 @@ clang_tablegen(BuiltinTraits.inc -gen-clang-builtin-traits
   SOURCE BuiltinTraits.td
   TARGET ClangBuiltinTraits)
 
-# ARM NEON and MVE
+# ARM NEON
 clang_tablegen(arm_neon.inc -gen-arm-neon-sema
   SOURCE arm_neon.td
   TARGET ClangARMNeon)
@@ -126,18 +122,6 @@ clang_tablegen(arm_fp16.inc -gen-arm-neon-sema
 clang_tablegen(arm_immcheck_types.inc -gen-arm-immcheck-types
   SOURCE arm_sve.td
   TARGET ClangARMImmChecks)
-clang_tablegen(arm_mve_builtins.inc -gen-arm-mve-builtin-def
-  SOURCE arm_mve.td
-  TARGET ClangARMMveBuiltinsDef)
-clang_tablegen(arm_mve_builtin_cg.inc -gen-arm-mve-builtin-codegen
-  SOURCE arm_mve.td
-  TARGET ClangARMMveBuiltinCG)
-clang_tablegen(arm_mve_builtin_sema.inc -gen-arm-mve-builtin-sema
-  SOURCE arm_mve.td
-  TARGET ClangARMMveBuiltinSema)
-clang_tablegen(arm_mve_builtin_aliases.inc -gen-arm-mve-builtin-aliases
-  SOURCE arm_mve.td
-  TARGET ClangARMMveBuiltinAliases)
 clang_tablegen(arm_sve_builtins.inc -gen-arm-sve-builtins
   SOURCE arm_sve.td
   TARGET ClangARMSveBuiltins)
@@ -168,15 +152,3 @@ clang_tablegen(arm_sme_streaming_attrs.inc -gen-arm-sme-streaming-attrs
 clang_tablegen(arm_sme_builtins_za_state.inc -gen-arm-sme-builtin-za-state
   SOURCE arm_sme.td
   TARGET ClangARMSmeBuiltinsZAState)
-clang_tablegen(arm_cde_builtins.inc -gen-arm-cde-builtin-def
-  SOURCE arm_cde.td
-  TARGET ClangARMCdeBuiltinsDef)
-clang_tablegen(arm_cde_builtin_cg.inc -gen-arm-cde-builtin-codegen
-  SOURCE arm_cde.td
-  TARGET ClangARMCdeBuiltinCG)
-clang_tablegen(arm_cde_builtin_sema.inc -gen-arm-cde-builtin-sema
-  SOURCE arm_cde.td
-  TARGET ClangARMCdeBuiltinSema)
-clang_tablegen(arm_cde_builtin_aliases.inc -gen-arm-cde-builtin-aliases
-  SOURCE arm_cde.td
-  TARGET ClangARMCdeBuiltinAliases)

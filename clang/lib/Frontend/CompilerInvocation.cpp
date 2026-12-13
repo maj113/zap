@@ -56,7 +56,6 @@
 #include "llvm/Option/OptTable.h"
 #include "llvm/Option/Option.h"
 #include "llvm/ProfileData/InstrProfReader.h"
-#include "llvm/Remarks/HotnessThresholdParser.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
@@ -599,22 +598,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     Diags.Report(diag::err_drv_argument_not_allowed_with)
         << "-fgnu89-inline" << GetInputKindName(IK);
 
-  if (Args.hasArg(OPT_hlsl_entrypoint) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-hlsl-entry" << GetInputKindName(IK);
-
-  if (Args.hasArg(OPT_fdx_rootsignature_version) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-fdx-rootsignature-version" << GetInputKindName(IK);
-
-  if (Args.hasArg(OPT_fdx_rootsignature_define) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-fdx-rootsignature-define" << GetInputKindName(IK);
-
-  if (Args.hasArg(OPT_fdx_semantic_signature_packing_mode_EQ) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-fdx-semantic-signature-packing-mode" << GetInputKindName(IK);
-
   if (Args.hasArg(OPT_fgpu_allow_device_init) && !LangOpts.HIP)
     Diags.Report(diag::warn_ignored_hip_only_option)
         << Args.getLastArg(OPT_fgpu_allow_device_init)->getAsString(Args);
@@ -622,28 +605,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   if (Args.hasArg(OPT_gpu_max_threads_per_block_EQ) && !LangOpts.HIP)
     Diags.Report(diag::warn_ignored_hip_only_option)
         << Args.getLastArg(OPT_gpu_max_threads_per_block_EQ)->getAsString(Args);
-
-  // HLSL invocations should always have -Wconversion, -Wvector-conversion, and
-  // -Wmatrix-conversion by default.
-  if (LangOpts.HLSL) {
-    auto &Warnings = Invocation.getDiagnosticOpts().Warnings;
-    if (!llvm::is_contained(Warnings, "conversion"))
-      Warnings.insert(Warnings.begin(), "conversion");
-    if (!llvm::is_contained(Warnings, "vector-conversion"))
-      Warnings.insert(Warnings.begin(), "vector-conversion");
-    if (!llvm::is_contained(Warnings, "matrix-conversion"))
-      Warnings.insert(Warnings.begin(), "matrix-conversion");
-
-    // HLSL booleans in memory are i32; any non-zero value is true.
-    // Use icmp-ne rather than truncation to avoid InstCombine rewriting
-    // trunc i32 to i1 into an illegal wide <N x i1> bitcast (issue #140824).
-    if (Args.hasArg(OPT_load_bool_from_mem) &&
-        CodeGenOpts.getLoadBoolFromMem() !=
-            CodeGenOptions::BoolFromMem::NonZero)
-      Diags.Report(diag::warn_hlsl_bool_from_mem)
-          << Args.getLastArg(OPT_load_bool_from_mem)->getValue();
-    CodeGenOpts.setLoadBoolFromMem(CodeGenOptions::BoolFromMem::NonZero);
-  }
 
   // When these options are used, the compiler is allowed to apply
   // optimizations that may affect the final result. For example
@@ -1319,11 +1280,6 @@ void CompilerInvocationBase::GenerateCodeGenArgs(const CodeGenOptions &Opts,
   GenerateOptimizationRemark(Consumer, OPT_Rpass_analysis_EQ, "pass-analysis",
                              Opts.OptimizationRemarkAnalysis);
 
-  GenerateArg(Consumer, OPT_fdiagnostics_hotness_threshold_EQ,
-              Opts.DiagnosticsHotnessThreshold
-                  ? Twine(*Opts.DiagnosticsHotnessThreshold)
-                  : "auto");
-
   GenerateArg(Consumer, OPT_fdiagnostics_misexpect_tolerance_EQ,
               Twine(*Opts.DiagnosticsMisExpectTolerance));
 
@@ -1703,25 +1659,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
     Diags.Report(diag::warn_drv_diagnostics_hotness_requires_pgo)
         << "-fdiagnostics-show-hotness";
 
-  // Parse remarks hotness threshold. Valid value is either integer or 'auto'.
-  if (auto *arg =
-          Args.getLastArg(options::OPT_fdiagnostics_hotness_threshold_EQ)) {
-    auto ResultOrErr =
-        llvm::remarks::parseHotnessThresholdOption(arg->getValue());
-
-    if (!ResultOrErr) {
-      Diags.Report(diag::err_drv_invalid_diagnotics_hotness_threshold)
-          << "-fdiagnostics-hotness-threshold=";
-    } else {
-      Opts.DiagnosticsHotnessThreshold = *ResultOrErr;
-      if ((!Opts.DiagnosticsHotnessThreshold ||
-           *Opts.DiagnosticsHotnessThreshold > 0) &&
-          !UsingProfile)
-        Diags.Report(diag::warn_drv_diagnostics_hotness_requires_pgo)
-            << "-fdiagnostics-hotness-threshold=";
-    }
-  }
-
   if (auto *arg =
           Args.getLastArg(options::OPT_fdiagnostics_misexpect_tolerance_EQ)) {
     auto ResultOrErr = parseToleranceOption(arg->getValue());
@@ -1799,16 +1736,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
 
   Opts.StaticClosure = Args.hasArg(options::OPT_static_libclosure);
 
-  if (!Opts.HLSLRecordCommandLine.empty()) {
-    auto ParsedArgs =
-        clang::parseEscapedCommandLine(Opts.HLSLRecordCommandLine.c_str());
-    if (!ParsedArgs)
-      Diags.Report(diag::err_drv_invalid_escaped_command_line)
-          << llvm::toString(ParsedArgs.takeError());
-    else
-      Opts.HLSLParsedCommandLine = std::move(*ParsedArgs);
-  }
-
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
@@ -1819,9 +1746,6 @@ static void GenerateDependencyOutputArgs(const DependencyOutputOptions &Opts,
   GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
-
-  if (Opts.ShowIncludesDest != ShowIncludesDestination::None)
-    GenerateArg(Consumer, OPT_show_includes);
 
   for (const auto &Dep : Opts.ExtraDeps) {
     switch (Dep.second) {
@@ -1844,9 +1768,7 @@ static void GenerateDependencyOutputArgs(const DependencyOutputOptions &Opts,
 }
 
 static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
-                                      ArgList &Args, DiagnosticsEngine &Diags,
-                                      frontend::ActionKind Action,
-                                      bool ShowLineMarkers) {
+                                      ArgList &Args, DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   DependencyOutputOptions &DependencyOutputOpts = Opts;
@@ -1854,18 +1776,6 @@ static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
-
-  if (Args.hasArg(OPT_show_includes)) {
-    // Writing both /showIncludes and preprocessor output to stdout
-    // would produce interleaved output, so use stderr for /showIncludes.
-    // This behaves the same as cl.exe, when /E, /EP or /P are passed.
-    if (Action == frontend::PrintPreprocessedInput || !ShowLineMarkers)
-      Opts.ShowIncludesDest = ShowIncludesDestination::Stderr;
-    else
-      Opts.ShowIncludesDest = ShowIncludesDestination::Stdout;
-  } else {
-    Opts.ShowIncludesDest = ShowIncludesDestination::None;
-  }
 
   // Add sanitizer ignorelists as extra dependencies.
   // They won't be discovered by the regular preprocessor, so
@@ -2246,7 +2156,6 @@ static const auto &getFrontendActionTable() {
        OPT_emit_reduced_module_interface},
       {frontend::GenerateHeaderUnit, OPT_emit_header_unit},
       {frontend::GeneratePCH, OPT_emit_pch},
-      {frontend::GenerateInterfaceStubs, OPT_emit_interface_stubs},
       {frontend::InitOnly, OPT_init_only},
       {frontend::ParseSyntaxOnly, OPT_fsyntax_only},
       {frontend::ModuleFileInfo, OPT_module_file_info},
@@ -2399,9 +2308,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     case Language::LLVM_IR:
       Lang = "ir";
       break;
-    case Language::HLSL:
-      Lang = "hlsl";
-      break;
     }
 
     GenerateArg(Consumer, OPT_x,
@@ -2443,33 +2349,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
         Diags.Report(diag::err_drv_invalid_value)
             << A->getAsString(Args) << A->getValue();
         Opts.ASTDumpFormat = ADOF_Default;
-      }
-    }
-
-    if (ProgramAction == frontend::GenerateInterfaceStubs) {
-      StringRef ArgStr =
-          Args.hasArg(OPT_interface_stub_version_EQ)
-              ? Args.getLastArgValue(OPT_interface_stub_version_EQ)
-              : "ifs-v1";
-      if (ArgStr == "experimental-yaml-elf-v1" ||
-          ArgStr == "experimental-ifs-v1" || ArgStr == "experimental-ifs-v2" ||
-          ArgStr == "experimental-tapi-elf-v1") {
-        std::string ErrorMessage =
-            "Invalid interface stub format: " + ArgStr.str() +
-            " is deprecated.";
-        Diags.Report(diag::err_drv_invalid_value)
-            << "Must specify a valid interface stub format type, ie: "
-               "-interface-stub-version=ifs-v1"
-            << ErrorMessage;
-        ProgramAction = frontend::ParseSyntaxOnly;
-      } else if (!ArgStr.starts_with("ifs-")) {
-        std::string ErrorMessage =
-            "Invalid interface stub format: " + ArgStr.str() + ".";
-        Diags.Report(diag::err_drv_invalid_value)
-            << "Must specify a valid interface stub format type, ie: "
-               "-interface-stub-version=ifs-v1"
-            << ErrorMessage;
-        ProgramAction = frontend::ParseSyntaxOnly;
       }
     }
 
@@ -2568,7 +2447,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
                 .Case("c++", Language::CXX)
                 .Case("objective-c", Language::ObjC)
                 .Case("objective-c++", Language::ObjCXX)
-                .Case("hlsl", Language::HLSL)
                 .Default(Language::Unknown);
 
     // "objc[++]-cpp-output" is an acceptable synonym for
@@ -3017,9 +2895,6 @@ static bool IsInputCompatibleWithStandard(InputKind IK,
     // FIXME: The -std= value is not ignored; it affects the tokenization
     // and preprocessing rules if we're preprocessing this asm input.
     return true;
-
-  case Language::HLSL:
-    return S.getLanguage() == Language::HLSL;
   }
 
   llvm_unreachable("unexpected input language");
@@ -3049,9 +2924,6 @@ static StringRef GetInputKindName(InputKind IK) {
     return "Asm";
   case Language::LLVM_IR:
     return "LLVM IR";
-
-  case Language::HLSL:
-    return "HLSL";
 
   case Language::Unknown:
     break;
@@ -3602,7 +3474,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     && Opts.OpenCLVersion == 200);
 
   bool HasConvergentOperations = Opts.isTargetDevice() || Opts.OpenCL ||
-                                 Opts.HLSL || T.isAMDGPU() || T.isNVPTX();
+                                 T.isAMDGPU() || T.isNVPTX();
   Opts.ConvergentFunctions =
       Args.hasFlag(OPT_fconvergent_functions, OPT_fno_convergent_functions,
                    HasConvergentOperations);
@@ -3971,77 +3843,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     }
   }
 
-  // Validate options for HLSL
-  if (Opts.HLSL) {
-    // TODO: Revisit restricting SPIR-V to logical once we've figured out how to
-    // handle PhysicalStorageBuffer64 memory model
-    if (T.isDXIL() || T.isSPIRVLogical()) {
-      enum { ShaderModel, VulkanEnv, ShaderStage };
-      enum { OS, Environment };
-
-      int ExpectedOS = T.isSPIRVLogical() ? VulkanEnv : ShaderModel;
-
-      if (T.getOSName().empty()) {
-        Diags.Report(diag::err_drv_hlsl_bad_shader_required_in_target)
-            << ExpectedOS << OS << T.str();
-      } else if (T.getEnvironmentName().empty()) {
-        Diags.Report(diag::err_drv_hlsl_bad_shader_required_in_target)
-            << ShaderStage << Environment << T.str();
-      } else if (!T.isShaderStageEnvironment()) {
-        Diags.Report(diag::err_drv_hlsl_bad_shader_unsupported)
-            << ShaderStage << T.getEnvironmentName() << T.str();
-      }
-
-      if (T.isDXIL()) {
-        if (!T.isShaderModelOS() || T.getOSVersion() == VersionTuple(0)) {
-          Diags.Report(diag::err_drv_hlsl_bad_shader_unsupported)
-              << ShaderModel << T.getOSName() << T.str();
-        }
-        // Validate that if fnative-half-type is given, that
-        // the language standard is at least hlsl2018, and that
-        // the target shader model is at least 6.2.
-        if (Args.getLastArg(OPT_fnative_half_type) ||
-            Args.getLastArg(OPT_fnative_int16_type)) {
-          const LangStandard &Std =
-              LangStandard::getLangStandardForKind(Opts.LangStd);
-          if (!(Opts.LangStd >= LangStandard::lang_hlsl2018 &&
-                T.getOSVersion() >= VersionTuple(6, 2)))
-            Diags.Report(diag::err_drv_hlsl_16bit_types_unsupported)
-                << "-enable-16bit-types" << true << Std.getName()
-                << T.getOSVersion().getAsString();
-        }
-      } else if (T.isSPIRVLogical()) {
-        if (!T.isVulkanOS() || T.getVulkanVersion() == VersionTuple(0)) {
-          Diags.Report(diag::err_drv_hlsl_bad_shader_unsupported)
-              << VulkanEnv << T.getOSName() << T.str();
-        }
-        if (Args.getLastArg(OPT_fnative_half_type) ||
-            Args.getLastArg(OPT_fnative_int16_type)) {
-          const char *Str = Args.getLastArg(OPT_fnative_half_type)
-                                ? "-fnative-half-type"
-                                : "-fnative-int16-type";
-          const LangStandard &Std =
-              LangStandard::getLangStandardForKind(Opts.LangStd);
-          if (!(Opts.LangStd >= LangStandard::lang_hlsl2018))
-            Diags.Report(diag::err_drv_hlsl_16bit_types_unsupported)
-                << Str << false << Std.getName();
-        }
-      } else {
-        llvm_unreachable("expected DXIL or SPIR-V target");
-      }
-    } else
-      Diags.Report(diag::err_drv_hlsl_unsupported_target) << T.str();
-
-    if (Opts.LangStd < LangStandard::lang_hlsl202x) {
-      const LangStandard &Requested =
-          LangStandard::getLangStandardForKind(Opts.LangStd);
-      const LangStandard &Recommended =
-          LangStandard::getLangStandardForKind(LangStandard::lang_hlsl202x);
-      Diags.Report(diag::warn_hlsl_langstd_minimal)
-          << Requested.getName() << Recommended.getName();
-    }
-  }
-
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
@@ -4062,7 +3863,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::GenerateReducedModuleInterface:
   case frontend::GenerateHeaderUnit:
   case frontend::GeneratePCH:
-  case frontend::GenerateInterfaceStubs:
   case frontend::ParseSyntaxOnly:
   case frontend::ModuleFileInfo:
   case frontend::VerifyPCH:
@@ -4092,9 +3892,6 @@ static void GeneratePreprocessorArgs(const PreprocessorOptions &Opts,
   GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OPTION_WITH_MARSHALLING
-
-  if (Opts.PCHWithHdrStop && !Opts.PCHWithHdrStopCreate)
-    GenerateArg(Consumer, OPT_pch_through_hdrstop_use);
 
   for (const auto &D : Opts.DeserializedPCHDeclsToErrorOn)
     GenerateArg(Consumer, OPT_error_on_deserialized_pch_decl, D);
@@ -4126,10 +3923,6 @@ static void GeneratePreprocessorArgs(const PreprocessorOptions &Opts,
     if (LangOpts.OpenCL && LangOpts.IncludeDefaultHeader &&
         ((LangOpts.DeclareOpenCLBuiltins && I == "opencl-c-base.h") ||
          I == "opencl-c.h"))
-      continue;
-    // Don't generate HLSL includes. They are implied by other flags that are
-    // generated elsewhere.
-    if (LangOpts.HLSL && I == "hlsl.h")
       continue;
 
     GenerateArg(Consumer, OPT_include, I);
@@ -4166,9 +3959,6 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OPTION_WITH_MARSHALLING
-
-  Opts.PCHWithHdrStop = Args.hasArg(OPT_pch_through_hdrstop_create) ||
-                        Args.hasArg(OPT_pch_through_hdrstop_use);
 
   for (const auto *A : Args.filtered(OPT_error_on_deserialized_pch_decl))
     Opts.DeserializedPCHDeclsToErrorOn.insert(A->getValue());
@@ -4458,9 +4248,7 @@ bool CompilerInvocation::CreateFromArgsImpl(
   ParsePreprocessorOutputArgs(Res.getPreprocessorOutputOpts(), Args, Diags,
                               Res.getFrontendOpts().ProgramAction);
 
-  ParseDependencyOutputArgs(Res.getDependencyOutputOpts(), Args, Diags,
-                            Res.getFrontendOpts().ProgramAction,
-                            Res.getPreprocessorOutputOpts().ShowLineMarkers);
+  ParseDependencyOutputArgs(Res.getDependencyOutputOpts(), Args, Diags);
   if (!Res.getDependencyOutputOpts().OutputFile.empty() &&
       Res.getDependencyOutputOpts().Targets.empty())
     Diags.Report(diag::err_fe_dependency_file_requires_MT);

@@ -28,7 +28,6 @@
 #include "clang/Sema/Initialization.h"
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/Ownership.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaObjC.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
@@ -405,9 +404,6 @@ class InitListChecker {
                           unsigned &Index,
                           InitListExpr *StructuredList,
                           unsigned &StructuredIndex);
-  void CheckMatrixType(const InitializedEntity &Entity, InitListExpr *IList,
-                       QualType DeclType, unsigned &Index,
-                       InitListExpr *StructuredList, unsigned &StructuredIndex);
   void CheckVectorType(const InitializedEntity &Entity,
                        InitListExpr *IList, QualType DeclType, unsigned &Index,
                        InitListExpr *StructuredList,
@@ -1435,8 +1431,7 @@ void InitListChecker::CheckListElementTypes(const InitializedEntity &Entity,
     CheckVectorType(Entity, IList, DeclType, Index,
                     StructuredList, StructuredIndex);
   } else if (DeclType->isMatrixType()) {
-    CheckMatrixType(Entity, IList, DeclType, Index, StructuredList,
-                    StructuredIndex);
+    // Matrix types are not list-initializable; the elements stay unconsumed.
   } else if (const RecordDecl *RD = DeclType->getAsRecordDecl()) {
     auto Bases =
         CXXRecordDecl::base_class_const_range(CXXRecordDecl::base_class_const_iterator(),
@@ -1884,39 +1879,6 @@ void InitListChecker::CheckReferenceType(const InitializedEntity &Entity,
     AggrDeductionCandidateParamTypes->push_back(DeclType);
 }
 
-void InitListChecker::CheckMatrixType(const InitializedEntity &Entity,
-                                      InitListExpr *IList, QualType DeclType,
-                                      unsigned &Index,
-                                      InitListExpr *StructuredList,
-                                      unsigned &StructuredIndex) {
-  if (!SemaRef.getLangOpts().HLSL)
-    return;
-
-  const ConstantMatrixType *MT = DeclType->castAs<ConstantMatrixType>();
-
-  // For HLSL, the error reporting for this case is handled in SemaHLSL's
-  // initializer list diagnostics. That means the execution should require
-  // getNumElementsFlattened to equal getNumInits. In other words the execution
-  // should never reach this point if this condition is not true".
-  assert(IList->getNumInits() == MT->getNumElementsFlattened() &&
-         "Inits must equal Matrix element count");
-
-  QualType ElemTy = MT->getElementType();
-
-  Index = 0;
-  InitializedEntity Element =
-      InitializedEntity::InitializeElement(SemaRef.Context, 0, Entity);
-
-  while (Index < IList->getNumInits()) {
-    // Not a sublist: just consume directly.
-    // Note: In HLSL, elements of the InitListExpr are in row-major order, so no
-    // change is needed to the Index.
-    Element.setElementIndex(Index);
-    CheckSubElementType(Element, IList, ElemTy, Index, StructuredList,
-                        StructuredIndex);
-  }
-}
-
 void InitListChecker::CheckVectorType(const InitializedEntity &Entity,
                                       InitListExpr *IList, QualType DeclType,
                                       unsigned &Index,
@@ -1935,7 +1897,7 @@ void InitListChecker::CheckVectorType(const InitializedEntity &Entity,
     return;
   }
 
-  if (!SemaRef.getLangOpts().OpenCL && !SemaRef.getLangOpts().HLSL ) {
+  if (!SemaRef.getLangOpts().OpenCL) {
     // If the initializing element is a vector, try to copy-initialize
     // instead of breaking it apart (which is doomed to failure anyway).
     Expr *Init = IList->getInit(Index);
@@ -2033,7 +1995,7 @@ void InitListChecker::CheckVectorType(const InitializedEntity &Entity,
   InitializedEntity ElementEntity =
     InitializedEntity::InitializeElement(SemaRef.Context, 0, Entity);
 
-  // OpenCL and HLSL initializers allow vectors to be constructed from vectors.
+  // OpenCL initializers allow vectors to be constructed from vectors.
   for (unsigned i = 0; i < maxElements; ++i) {
     // Don't attempt to go past the end of the init list
     if (Index >= IList->getNumInits())
@@ -2062,7 +2024,7 @@ void InitListChecker::CheckVectorType(const InitializedEntity &Entity,
     }
   }
 
-  // OpenCL and HLSL require all elements to be initialized.
+  // OpenCL requires all elements to be initialized.
   if (numEltsInit != maxElements) {
     if (!VerifyOnly)
       SemaRef.Diag(IList->getBeginLoc(),
@@ -4009,7 +3971,6 @@ void InitializationSequence::Step::Destroy() {
   case SK_OCLSamplerInit:
   case SK_OCLZeroOpaqueType:
   case SK_ParenthesizedListInit:
-  case SK_HLSLBufferConversion:
     break;
 
   case SK_ConversionSequence:
@@ -4071,7 +4032,6 @@ bool InitializationSequence::isAmbiguous() const {
   case FK_AddressOfUnaddressableFunction:
   case FK_ParenthesizedListInitFailed:
   case FK_DesignatedInitForNonAggregate:
-  case FK_HLSLInitListFlatteningFailed:
     return false;
 
   case FK_ReferenceInitOverloadFailed:
@@ -4336,13 +4296,6 @@ void InitializationSequence::RewrapReferenceInitList(QualType T,
   S.Kind = SK_RewrapInitList;
   S.Type = T;
   S.WrappingSyntacticList = Syntactic;
-  Steps.push_back(S);
-}
-
-void InitializationSequence::AddHLSLBufferConversionStep(QualType T) {
-  Step S;
-  S.Kind = SK_HLSLBufferConversion;
-  S.Type = T;
   Steps.push_back(S);
 }
 
@@ -5059,11 +5012,6 @@ static void TryListInitialization(Sema &S,
                                   InitializationSequence &Sequence,
                                   bool TreatUnavailableAsInvalid) {
   QualType DestType = Entity.getType();
-
-  if (S.getLangOpts().HLSL && !S.HLSL().transformInitList(Entity, InitList)) {
-    Sequence.SetFailed(InitializationSequence::FK_HLSLInitListFlatteningFailed);
-    return;
-  }
 
   // C++ doesn't allow scalar initialization with more than one argument.
   // But C99 complex numbers are scalars and it makes sense there.
@@ -6393,13 +6341,6 @@ static void TryUserDefinedConversion(Sema &S,
                                  HadMultipleCandidates);
 
   if (ConvType->isRecordType()) {
-    if (S.getLangOpts().HLSL &&
-        ConvType.getAddressSpace() == LangAS::hlsl_constant &&
-        S.Context.hasSameUnqualifiedType(ConvType, DestType)) {
-      Sequence.AddHLSLBufferConversionStep(ConvType);
-      return;
-    }
-
     //   The call is used to direct-initialize [...] the object that is the
     //   destination of the copy-initialization.
     //
@@ -6859,8 +6800,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
   //       initializer is a string literal, see 8.5.2.
   //     - Otherwise, if the destination type is an array, the program is
   //       ill-formed.
-  //     - Except in HLSL, where non-decaying array parameters behave like
-  //       non-array types for initialization.
   if (DestType->isArrayType() && !DestType->isArrayParameterType()) {
     const ArrayType *DestAT = Context.getAsArrayType(DestType);
     if (Initializer && isa<VariableArrayType>(DestAT)) {
@@ -6890,18 +6829,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
         return;
       case SIF_Other:
         break;
-      }
-    }
-
-    if (S.getLangOpts().HLSL && Initializer && isa<ConstantArrayType>(DestAT)) {
-      QualType SrcType = Entity.getType();
-      if (SrcType->isArrayParameterType())
-        SrcType =
-            cast<ArrayParameterType>(SrcType)->getConstantArrayType(Context);
-      if (S.Context.hasSameUnqualifiedType(DestType, SrcType)) {
-        TryArrayCopy(S, Kind, Entity, Initializer, DestType, *this,
-                     TreatUnavailableAsInvalid);
-        return;
       }
     }
 
@@ -6984,11 +6911,7 @@ void InitializationSequence::InitializeFrom(Sema &S,
   assert(S.getLangOpts().CPlusPlus);
 
   //     - If the destination type is a (possibly cv-qualified) class type:
-  //       (except for HLSL, where user-defined record types do not have
-  //        constructors or conversion functions)
-  if (DestType->isRecordType() &&
-      (!S.getLangOpts().HLSL ||
-       DestType->getAsCXXRecordDecl()->isHLSLBuiltinRecord())) {
+  if (DestType->isRecordType()) {
     //     - If the initialization is direct-initialization, or if it is
     //       copy-initialization where the cv-unqualified version of the
     //       source type is the same class as, or a derived class of, the
@@ -7016,52 +6939,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
 
   assert(Args.size() >= 1 && "Zero-argument case handled above");
 
-  // For HLSL ext vector types we allow list initialization behavior for C++
-  // functional cast expressions which look like constructor syntax. This is
-  // accomplished by converting initialization arguments to InitListExpr.
-  auto ShouldTryListInitialization = [&]() -> bool {
-    // Only try list initialization for HLSL.
-    if (!S.getLangOpts().HLSL)
-      return false;
-
-    bool DestIsVec = DestType->isExtVectorType();
-    bool DestIsMat = DestType->isConstantMatrixType();
-
-    // If the destination type is neither a vector nor a matrix, then don't try
-    // list initialization.
-    if (!DestIsVec && !DestIsMat)
-      return false;
-
-    // If there is only a single source argument, then only try list
-    // initialization if initializing a matrix with a vector or vice versa.
-    if (Args.size() == 1) {
-      assert(!SourceType.isNull() &&
-             "Source QualType should not be null when arg size is exactly 1");
-      bool SourceIsVec = SourceType->isExtVectorType();
-      bool SourceIsMat = SourceType->isConstantMatrixType();
-
-      if (DestIsMat && !SourceIsVec)
-        return false;
-      if (DestIsVec && !SourceIsMat)
-        return false;
-    }
-
-    // Try list initialization if the source type is null or if the
-    // destination and source types differ.
-    return SourceType.isNull() ||
-           !Context.hasSameUnqualifiedType(SourceType, DestType);
-  };
-  if (ShouldTryListInitialization()) {
-    InitListExpr *ILE = new (Context)
-        InitListExpr(S.getASTContext(), Args.front()->getBeginLoc(), Args,
-                     Args.back()->getEndLoc(), /*isExplicit=*/false);
-    ILE->setType(DestType);
-    Args[0] = ILE;
-    TryListInitialization(S, Entity, Kind, ILE, *this,
-                          TreatUnavailableAsInvalid);
-    return;
-  }
-
   // The remaining cases all need a source type.
   if (Args.size() > 1) {
     SetFailed(FK_TooManyInitsForScalar);
@@ -7073,11 +6950,7 @@ void InitializationSequence::InitializeFrom(Sema &S,
 
   //    - Otherwise, if the source type is a (possibly cv-qualified) class
   //      type, conversion functions are considered.
-  //      (except for HLSL, where user-defined record types do not have
-  //      constructors or conversion functions).
-  if (!SourceType.isNull() && SourceType->isRecordType() &&
-      (!S.getLangOpts().HLSL ||
-       SourceType->getAsCXXRecordDecl()->isHLSLBuiltinRecord())) {
+  if (!SourceType.isNull() && SourceType->isRecordType()) {
     assert(Initializer && "Initializer must be non-null");
     // For a conversion to _Atomic(T) from either T or a class type derived
     // from T, initialize the T object then convert to _Atomic type.
@@ -8079,14 +7952,6 @@ ExprResult InitializationSequence::Perform(Sema &S,
   ExprResult CurInit((Expr *)nullptr);
   SmallVector<Expr*, 4> ArrayLoopCommonExprs;
 
-  // HLSL allows vector/matrix initialization to function like list
-  // initialization, but use the syntax of a C++-like constructor.
-  bool IsHLSLVectorOrMatrixInit =
-      S.getLangOpts().HLSL &&
-      (DestType->isExtVectorType() || DestType->isConstantMatrixType()) &&
-      isa<InitListExpr>(Args[0]);
-  (void)IsHLSLVectorOrMatrixInit;
-
   // For initialization steps that start with a single initializer,
   // grab the only argument out the Args and place it into the "current"
   // initializer.
@@ -8123,9 +7988,8 @@ ExprResult InitializationSequence::Perform(Sema &S,
   case SK_ProduceObjCObject:
   case SK_StdInitializerList:
   case SK_OCLSamplerInit:
-  case SK_OCLZeroOpaqueType:
-  case SK_HLSLBufferConversion: {
-    assert(Args.size() == 1 || IsHLSLVectorOrMatrixInit);
+  case SK_OCLZeroOpaqueType: {
+    assert(Args.size() == 1);
     CurInit = Args[0];
     if (!CurInit.get()) return ExprError();
     break;
@@ -8913,13 +8777,6 @@ ExprResult InitializationSequence::Perform(Sema &S,
         CurInit = S.MaybeBindToTemporary(CurInit.get());
       break;
     }
-    case SK_HLSLBufferConversion: {
-      CurInit = ImplicitCastExpr::Create(
-          S.Context, Step->Type.getLocalUnqualifiedType(), CK_LValueToRValue,
-          CurInit.get(),
-          /*BasePath=*/nullptr, VK_PRValue, FPOptionsOverride());
-      break;
-    }
     }
   }
 
@@ -9547,14 +9404,6 @@ bool InitializationSequence::Diagnose(Sema &S,
     break;
   }
 
-  case InitializationSequence::FK_HLSLInitListFlatteningFailed: {
-    // Unlike C/C++ list initialization, there is no fallback if it fails. This
-    // allows us to diagnose the failure when it happens in the
-    // TryListInitialization call instead of delaying the diagnosis, which is
-    // beneficial because the flattening is also expensive.
-    break;
-  }
-
   case FK_ExplicitConstructor: {
     S.Diag(Kind.getLocation(), diag::err_selected_explicit_constructor)
       << Args[0]->getSourceRange();
@@ -9753,10 +9602,6 @@ void InitializationSequence::dump(raw_ostream &OS) const {
     case FK_DesignatedInitForNonAggregate:
       OS << "designated initializer for non-aggregate type";
       break;
-
-    case FK_HLSLInitListFlatteningFailed:
-      OS << "HLSL initialization list flattening failed";
-      break;
     }
     OS << '\n';
     return;
@@ -9932,10 +9777,6 @@ void InitializationSequence::dump(raw_ostream &OS) const {
     case SK_ParenthesizedListInit:
       OS << "initialization from a parenthesized list of values";
       break;
-
-    case SK_HLSLBufferConversion:
-      OS << "HLSL buffer conversion";
-      break;
     }
 
     OS << " [" << S->Type << ']';
@@ -9986,7 +9827,7 @@ static void DiagnoseNarrowingInInitList(Sema &S,
                       unsigned ConstRefDiagID, unsigned WarnDiagID) {
     unsigned DiagID;
     auto &L = S.getLangOpts();
-    if (L.CPlusPlus11 && !L.HLSL &&
+    if (L.CPlusPlus11 &&
         (!L.MicrosoftExt || L.isCompatibleWithMSVC(LangOptions::MSVC2015)))
       DiagID = IsConstRef ? ConstRefDiagID : DefaultDiagID;
     else

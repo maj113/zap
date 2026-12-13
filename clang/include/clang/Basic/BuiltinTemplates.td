@@ -36,8 +36,6 @@ class BuiltinTemplate<list<TemplateArg> template_head> {
 
 class CPlusPlusBuiltinTemplate<list<TemplateArg> template_head> : BuiltinTemplate<template_head>;
 
-class HLSLBuiltinTemplate<list<TemplateArg> template_head> : BuiltinTemplate<template_head>;
-
 // template <template <class T, T... Ints> IntSeq, class T, T N>
 def __make_integer_seq : CPlusPlusBuiltinTemplate<
   [Template<[Class<"T">, NTTP<"T", "Ints", /*is_variadic=*/1>], "IntSeq">, Class<"T">, NTTP<"T", "N">]>;
@@ -55,13 +53,6 @@ def __builtin_common_type : CPlusPlusBuiltinTemplate<
    Template<[Class<"TypeMember">], "HasTypeMember">,
    Class<"HasNoTypeMember">,
    Class<"Ts", /*is_variadic=*/1>]>;
-
-// template <uint32_t Opcode,
-//           uint32_t Size,
-//           uint32_t Alignment,
-//           typename ...Operands>
-def __hlsl_spirv_type : HLSLBuiltinTemplate<
-[Uint32T, Uint32T, Uint32T, Class<"Operands", /*is_variadic=*/1>]>;
 
 // template <class ...Args>
 def __builtin_dedup_pack

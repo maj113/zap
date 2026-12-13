@@ -19,7 +19,6 @@ endif()
 
 add_clang_library(clangDriver
   Action.cpp
-  ClangCLArgs.cpp
   Compilation.cpp
   CreateASTUnitFromArgs.cpp
   CreateInvocationFromArgs.cpp
@@ -40,7 +39,6 @@ add_clang_library(clangDriver
   ToolChains/Gnu.cpp
   ToolChains/Linux.cpp
   ToolChains/MSVC.cpp
-  ToolChains/InterfaceStubs.cpp
   Types.cpp
 
   DEPENDS

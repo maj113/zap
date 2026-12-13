@@ -33,7 +33,6 @@
 #include "clang/Sema/Overload.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaCUDA.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaProxy.h"
@@ -192,34 +191,9 @@ ImplicitConversionRank clang::GetConversionRank(ImplicitConversionKind Kind) {
       ICR_C_Conversion,
       ICR_C_Conversion_Extension,
       ICR_Conversion,
-      ICR_HLSL_Dimension_Reduction,
-      ICR_HLSL_Dimension_Reduction,
-      ICR_Conversion,
-      ICR_HLSL_Scalar_Widening,
-      ICR_HLSL_Scalar_Widening,
-      ICR_Conversion,
   };
   static_assert(std::size(Rank) == (int)ICK_Num_Conversion_Kinds);
   return Rank[(int)Kind];
-}
-
-ImplicitConversionRank
-clang::GetDimensionConversionRank(ImplicitConversionRank Base,
-                                  ImplicitConversionKind Dimension) {
-  ImplicitConversionRank Rank = GetConversionRank(Dimension);
-  if (Rank == ICR_HLSL_Scalar_Widening) {
-    if (Base == ICR_Promotion)
-      return ICR_HLSL_Scalar_Widening_Promotion;
-    if (Base == ICR_Conversion)
-      return ICR_HLSL_Scalar_Widening_Conversion;
-  }
-  if (Rank == ICR_HLSL_Dimension_Reduction) {
-    if (Base == ICR_Promotion)
-      return ICR_HLSL_Dimension_Reduction_Promotion;
-    if (Base == ICR_Conversion)
-      return ICR_HLSL_Dimension_Reduction_Conversion;
-  }
-  return Rank;
 }
 
 /// GetImplicitConversionName - Return the name of this kind of
@@ -257,12 +231,6 @@ static const char *GetImplicitConversionName(ImplicitConversionKind Kind) {
       "C specific type conversion",
       "Incompatible pointer conversion",
       "Fixed point conversion",
-      "HLSL vector truncation",
-      "HLSL matrix truncation",
-      "Non-decaying array conversion",
-      "HLSL vector splat",
-      "HLSL matrix splat",
-      "HLSL packed type conversion",
   };
   static_assert(std::size(Name) == (int)ICK_Num_Conversion_Kinds);
   return Name[Kind];
@@ -273,7 +241,6 @@ static const char *GetImplicitConversionName(ImplicitConversionKind Kind) {
 void StandardConversionSequence::setAsIdentityConversion() {
   First = ICK_Identity;
   Second = ICK_Identity;
-  Dimension = ICK_Identity;
   Third = ICK_Identity;
   DeprecatedStringLiteralToCharPtr = false;
   QualificationIncludesObjCLifetime = false;
@@ -297,8 +264,6 @@ ImplicitConversionRank StandardConversionSequence::getRank() const {
     Rank = GetConversionRank(First);
   if (GetConversionRank(Second) > Rank)
     Rank = GetConversionRank(Second);
-  if (GetDimensionConversionRank(Rank, Dimension) > Rank)
-    Rank = GetDimensionConversionRank(Rank, Dimension);
   if (GetConversionRank(Third) > Rank)
     Rank = GetConversionRank(Third);
   return Rank;
@@ -1876,47 +1841,11 @@ TryImplicitConversion(Sema &S, Expr *From, QualType ToType,
     // appropriate constructor to copy the returned object, if needed.
     ICS.Standard.CopyConstructor = nullptr;
 
-    // In HLSL, a conversion of an expression of class type to the same class
-    // type needs implicit LvaluetoRvalue conversion.
-    if (S.getLangOpts().HLSL)
-      ICS.Standard.First = ICK_Lvalue_To_Rvalue;
-
     // Determine whether this is considered a derived-to-base conversion.
     if (!S.Context.hasSameUnqualifiedType(FromType, ToType))
       ICS.Standard.Second = ICK_Derived_To_Base;
 
     return ICS;
-  }
-
-  if (S.getLangOpts().HLSL) {
-    // Handle conversion of the HLSL resource types.
-    const Type *FromTy = FromType->getUnqualifiedDesugaredType();
-    if (FromTy->isHLSLAttributedResourceType()) {
-      // Attributed resource types can convert to other attributed
-      // resource types with the same attributes and contained types,
-      // or to __hlsl_resource_t without any attributes.
-      bool CanConvert = false;
-      const Type *ToTy = ToType->getUnqualifiedDesugaredType();
-      if (ToTy->isHLSLAttributedResourceType()) {
-        auto *ToResType = cast<HLSLAttributedResourceType>(ToTy);
-        auto *FromResType = cast<HLSLAttributedResourceType>(FromTy);
-        if (S.Context.hasSameUnqualifiedType(ToResType->getWrappedType(),
-                                             FromResType->getWrappedType()) &&
-            S.Context.hasSameUnqualifiedType(ToResType->getContainedType(),
-                                             FromResType->getContainedType()) &&
-            ToResType->getAttrs() == FromResType->getAttrs())
-          CanConvert = true;
-      } else if (ToTy->isHLSLResourceType()) {
-        CanConvert = true;
-      }
-      if (CanConvert) {
-        ICS.setStandard();
-        ICS.Standard.setAsIdentityConversion();
-        ICS.Standard.setFromType(FromType);
-        ICS.Standard.setAllToTypes(ToType);
-        return ICS;
-      }
-    }
   }
 
   return TryUserDefinedConversion(S, From, ToType, SuppressUserConversions,
@@ -2123,115 +2052,13 @@ static bool IsFloatingPointConversion(Sema &S, QualType FromType,
   return true;
 }
 
-static bool IsVectorOrMatrixElementConversion(Sema &S, QualType FromType,
-                                              QualType ToType,
-                                              ImplicitConversionKind &ICK,
-                                              Expr *From) {
-  if (S.Context.hasSameUnqualifiedType(FromType, ToType))
-    return true;
-
-  if (S.IsFloatingPointPromotion(FromType, ToType)) {
-    ICK = ICK_Floating_Promotion;
-    return true;
-  }
-
-  if (IsFloatingPointConversion(S, FromType, ToType)) {
-    ICK = ICK_Floating_Conversion;
-    return true;
-  }
-
-  if (ToType->isBooleanType() && FromType->isArithmeticType()) {
-    ICK = ICK_Boolean_Conversion;
-    return true;
-  }
-
-  if ((FromType->isRealFloatingType() && ToType->isIntegralType(S.Context)) ||
-      (FromType->isIntegralOrUnscopedEnumerationType() &&
-       ToType->isRealFloatingType())) {
-    ICK = ICK_Floating_Integral;
-    return true;
-  }
-
-  if (S.IsIntegralPromotion(From, FromType, ToType)) {
-    ICK = ICK_Integral_Promotion;
-    return true;
-  }
-
-  if (FromType->isIntegralOrUnscopedEnumerationType() &&
-      ToType->isIntegralType(S.Context)) {
-    ICK = ICK_Integral_Conversion;
-    return true;
-  }
-
-  return false;
-}
-
-/// Determine whether the conversion from FromType to ToType is a valid
-/// matrix conversion.
-///
-/// \param ICK Will be set to the matrix conversion kind, if this is a matrix
-/// conversion.
-static bool IsMatrixConversion(Sema &S, QualType FromType, QualType ToType,
-                               ImplicitConversionKind &ICK,
-                               ImplicitConversionKind &ElConv, Expr *From,
-                               bool InOverloadResolution, bool CStyle) {
-  // Implicit conversions for matrices are an HLSL feature not present in C/C++.
-  if (!S.getLangOpts().HLSL)
-    return false;
-
-  auto *ToMatrixType = ToType->getAs<ConstantMatrixType>();
-  auto *FromMatrixType = FromType->getAs<ConstantMatrixType>();
-
-  // If both arguments are matrix, handle possible matrix truncation and
-  // element conversion.
-  if (ToMatrixType && FromMatrixType) {
-    unsigned FromCols = FromMatrixType->getNumColumns();
-    unsigned ToCols = ToMatrixType->getNumColumns();
-    if (FromCols < ToCols)
-      return false;
-
-    unsigned FromRows = FromMatrixType->getNumRows();
-    unsigned ToRows = ToMatrixType->getNumRows();
-    if (FromRows < ToRows)
-      return false;
-
-    if (FromRows == ToRows && FromCols == ToCols)
-      ElConv = ICK_Identity;
-    else
-      ElConv = ICK_HLSL_Matrix_Truncation;
-
-    QualType FromElTy = FromMatrixType->getElementType();
-    QualType ToElTy = ToMatrixType->getElementType();
-    if (S.Context.hasSameUnqualifiedType(FromElTy, ToElTy))
-      return true;
-    return IsVectorOrMatrixElementConversion(S, FromElTy, ToElTy, ICK, From);
-  }
-
-  // Matrix splat from any arithmetic type to a matrix.
-  if (ToMatrixType && FromType->isArithmeticType()) {
-    ElConv = ICK_HLSL_Matrix_Splat;
-    QualType ToElTy = ToMatrixType->getElementType();
-    return IsVectorOrMatrixElementConversion(S, FromType, ToElTy, ICK, From);
-  }
-  if (FromMatrixType && !ToMatrixType) {
-    ElConv = ICK_HLSL_Matrix_Truncation;
-    QualType FromElTy = FromMatrixType->getElementType();
-    if (S.Context.hasSameUnqualifiedType(FromElTy, ToType))
-      return true;
-    return IsVectorOrMatrixElementConversion(S, FromElTy, ToType, ICK, From);
-  }
-
-  return false;
-}
-
 /// Determine whether the conversion from FromType to ToType is a valid
 /// vector conversion.
 ///
 /// \param ICK Will be set to the vector conversion kind, if this is a vector
 /// conversion.
 static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
-                               ImplicitConversionKind &ICK,
-                               ImplicitConversionKind &ElConv, Expr *From,
+                               ImplicitConversionKind &ICK, Expr *From,
                                bool InOverloadResolution, bool CStyle) {
   // We need at least one of these types to be a vector type to have a vector
   // conversion.
@@ -2241,39 +2068,6 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
   // Identical types require no conversions.
   if (S.Context.hasSameUnqualifiedType(FromType, ToType))
     return false;
-
-  // HLSL allows implicit truncation of vector types.
-  if (S.getLangOpts().HLSL) {
-    auto *ToExtType = ToType->getAs<ExtVectorType>();
-    auto *FromExtType = FromType->getAs<ExtVectorType>();
-
-    // If both arguments are vectors, handle possible vector truncation and
-    // element conversion.
-    if (ToExtType && FromExtType) {
-      unsigned FromElts = FromExtType->getNumElements();
-      unsigned ToElts = ToExtType->getNumElements();
-      if (FromElts < ToElts)
-        return false;
-      if (FromElts == ToElts)
-        ElConv = ICK_Identity;
-      else
-        ElConv = ICK_HLSL_Vector_Truncation;
-
-      QualType FromElTy = FromExtType->getElementType();
-      QualType ToElTy = ToExtType->getElementType();
-      if (S.Context.hasSameUnqualifiedType(FromElTy, ToElTy))
-        return true;
-      return IsVectorOrMatrixElementConversion(S, FromElTy, ToElTy, ICK, From);
-    }
-    if (FromExtType && !ToExtType) {
-      ElConv = ICK_HLSL_Vector_Truncation;
-      QualType FromElTy = FromExtType->getElementType();
-      if (S.Context.hasSameUnqualifiedType(FromElTy, ToType))
-        return true;
-      return IsVectorOrMatrixElementConversion(S, FromElTy, ToType, ICK, From);
-    }
-    // Fallthrough for the case where ToType is a vector and FromType is not.
-  }
 
   // There are no conversions between extended vector types, only identity.
   if (auto *ToExtType = ToType->getAs<ExtVectorType>()) {
@@ -2294,12 +2088,6 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
 
     // Vector splat from any arithmetic type to a vector.
     if (FromType->isArithmeticType()) {
-      if (S.getLangOpts().HLSL) {
-        ElConv = ICK_HLSL_Vector_Splat;
-        QualType ToElTy = ToExtType->getElementType();
-        return IsVectorOrMatrixElementConversion(S, FromType, ToElTy, ICK,
-                                                 From);
-      }
       ICK = ICK_Vector_Splat;
       return true;
     }
@@ -2325,13 +2113,9 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
   // 1)vector types are equivalent AltiVec and GCC vector types
   // 2)lax vector conversions are permitted and the vector types are of the
   //   same size
-  // 3)the destination type does not have the ARM MVE strict-polymorphism
-  //   attribute, which inhibits lax vector conversion for overload resolution
-  //   only
   if (ToType->isVectorType() && FromType->isVectorType()) {
     if (S.Context.areCompatibleVectorTypes(FromType, ToType) ||
-        (S.isLaxVectorConversion(FromType, ToType) &&
-         !ToType->hasAttr(attr::ArmMveStrictPolymorphism))) {
+        S.isLaxVectorConversion(FromType, ToType)) {
       if (S.getASTContext().getTargetInfo().getTriple().isPPC() &&
           S.isLaxVectorConversion(FromType, ToType) &&
           S.anyAltivecTypes(FromType, ToType) &&
@@ -2343,45 +2127,6 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
       ICK = ICK_Vector_Conversion;
       return true;
     }
-  }
-
-  return false;
-}
-
-static bool IsHLSLPackedTypeConversion(Sema &S, QualType FromType,
-                                       QualType ToType,
-                                       ImplicitConversionKind &ICK,
-                                       ImplicitConversionKind &DimensionICK,
-                                       Expr *From) {
-  if (!S.getLangOpts().HLSL)
-    return false;
-  if (S.Context.hasSameUnqualifiedType(FromType, ToType))
-    return false;
-
-  const bool FromPacked = FromType->isHLSLBuiltinPackedType();
-  const bool ToPacked = ToType->isHLSLBuiltinPackedType();
-
-  if (FromPacked && ToPacked) {
-    ICK = ICK_Integral_Conversion;
-    DimensionICK = ICK_Identity;
-    return true;
-  }
-
-  // Only convert packed types to and from uint
-  QualType UIntTy = S.Context.UnsignedIntTy;
-  const bool ToIsUint = S.Context.hasSameUnqualifiedType(ToType, UIntTy);
-  if (FromPacked && !ToIsUint)
-    return false;
-
-  const bool FromIsUint = S.Context.hasSameUnqualifiedType(FromType, UIntTy);
-  if (ToPacked && !FromIsUint)
-    return false;
-
-  // Converting to or from uint
-  if (FromIsUint || ToIsUint) {
-    ICK = ICK_HLSL_Packed_Type_Conversion;
-    DimensionICK = ICK_Identity;
-    return true;
   }
 
   return false;
@@ -2477,33 +2222,8 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
   }
 
   bool argIsLValue = From->isGLValue();
-  // To handle conversion from ArrayParameterType to ConstantArrayType
-  // this block must be above the one below because Array parameters
-  // do not decay and when handling HLSLOutArgExprs and
-  // the From expression is an LValue.
-  if (S.getLangOpts().HLSL && FromType->isConstantArrayType() &&
-      ToType->isConstantArrayType()) {
-    // HLSL constant array parameters do not decay, so if the argument is a
-    // constant array and the parameter is an ArrayParameterType we have special
-    // handling here.
-    if (ToType->isArrayParameterType()) {
-      FromType = S.Context.getArrayParameterType(FromType);
-    } else if (FromType->isArrayParameterType()) {
-      const ArrayParameterType *APT = cast<ArrayParameterType>(FromType);
-      FromType = APT->getConstantArrayType(S.Context);
-    }
-
-    SCS.First = ICK_HLSL_Array_RValue;
-
-    // Don't consider qualifiers, which include things like address spaces
-    if (FromType.getCanonicalType().getUnqualifiedType() !=
-        ToType.getCanonicalType().getUnqualifiedType())
-      return false;
-
-    SCS.setAllToTypes(ToType);
-    return true;
-  } else if (argIsLValue && !FromType->canDecayToPointerType() &&
-             S.Context.getCanonicalType(FromType) != S.Context.OverloadTy) {
+  if (argIsLValue && !FromType->canDecayToPointerType() &&
+      S.Context.getCanonicalType(FromType) != S.Context.OverloadTy) {
     // Lvalue-to-rvalue conversion (C++11 4.1):
     //   A glvalue (3.10) of a non-function, non-array type T can
     //   be converted to a prvalue.
@@ -2571,7 +2291,6 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
   // conversion.
   bool IncompatibleObjC = false;
   ImplicitConversionKind SecondICK = ICK_Identity;
-  ImplicitConversionKind DimensionICK = ICK_Identity;
   if (S.Context.hasSameUnqualifiedType(FromType, ToType)) {
     // The unqualified versions of the types are the same: there's no
     // conversion to do.
@@ -2644,20 +2363,9 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
                                          InOverloadResolution, FromType)) {
     // Pointer to member conversions (4.11).
     SCS.Second = ICK_Pointer_Member;
-  } else if (IsVectorConversion(S, FromType, ToType, SecondICK, DimensionICK,
-                                From, InOverloadResolution, CStyle)) {
+  } else if (IsVectorConversion(S, FromType, ToType, SecondICK, From,
+                                InOverloadResolution, CStyle)) {
     SCS.Second = SecondICK;
-    SCS.Dimension = DimensionICK;
-    FromType = ToType.getUnqualifiedType();
-  } else if (IsMatrixConversion(S, FromType, ToType, SecondICK, DimensionICK,
-                                From, InOverloadResolution, CStyle)) {
-    SCS.Second = SecondICK;
-    SCS.Dimension = DimensionICK;
-    FromType = ToType.getUnqualifiedType();
-  } else if (IsHLSLPackedTypeConversion(S, FromType, ToType, SecondICK,
-                                        DimensionICK, From)) {
-    SCS.Second = SecondICK;
-    SCS.Dimension = DimensionICK;
     FromType = ToType.getUnqualifiedType();
   } else if (!S.getLangOpts().CPlusPlus &&
              S.Context.typesAreCompatible(ToType, FromType)) {
@@ -2962,12 +2670,6 @@ bool Sema::IsIntegralPromotion(Expr *From, QualType FromType, QualType ToType) {
     return true;
   }
 
-  // In HLSL an rvalue of integral type can be promoted to an rvalue of a larger
-  // integral type.
-  if (Context.getLangOpts().HLSL && FromType->isIntegerType() &&
-      ToType->isIntegerType())
-    return Context.getTypeSize(FromType) < Context.getTypeSize(ToType);
-
   return false;
 }
 
@@ -2989,13 +2691,6 @@ bool Sema::IsFloatingPointPromotion(QualType FromType, QualType ToType) {
           (ToBuiltin->getKind() == BuiltinType::LongDouble ||
            ToBuiltin->getKind() == BuiltinType::Float128 ||
            ToBuiltin->getKind() == BuiltinType::Ibm128))
-        return true;
-
-      // In HLSL, `half` promotes to `float` or `double`, regardless of whether
-      // or not native half types are enabled.
-      if (getLangOpts().HLSL && FromBuiltin->getKind() == BuiltinType::Half &&
-          (ToBuiltin->getKind() == BuiltinType::Float ||
-           ToBuiltin->getKind() == BuiltinType::Double))
         return true;
 
       // Half can be promoted to float.
@@ -5589,7 +5284,6 @@ TryReferenceInit(Sema &S, Expr *Init, QualType DeclType,
                               : (RefConv & Sema::ReferenceConversions::ObjC)
                                     ? ICK_Compatible_Conversion
                                     : ICK_Identity;
-    ICS.Standard.Dimension = ICK_Identity;
     // FIXME: As a speculative fix to a defect introduced by CWG2352, we rank
     // a reference binding that performs a non-top-level qualification
     // conversion as a qualification conversion, not as an identity conversion.
@@ -6345,26 +6039,6 @@ ExprResult Sema::PerformImplicitObjectArgumentInitialization(
   QualType FromRecordType, DestType;
   QualType ImplicitParamRecordType = Method->getFunctionObjectParameterType();
 
-  LangAS FromAS = From->getType().getAddressSpace();
-  if (getLangOpts().HLSL &&
-      (FromAS == LangAS::hlsl_constant ||
-       (FromAS == LangAS::hlsl_groupshared && Method->isConst()))) {
-    QualType CastType = From->getType().getLocalUnqualifiedType().withConst();
-    From = ImplicitCastExpr::Create(Context, CastType, CK_LValueToRValue, From,
-                                    /*BasePath=*/nullptr, VK_PRValue,
-                                    FPOptionsOverride());
-  } else if (getLangOpts().HLSL && FromAS == LangAS::hlsl_groupshared) {
-    ASTContext &Ctx = SemaRef.getASTContext();
-    QualType Ty = From->getType().getLocalUnqualifiedType();
-    InitializedEntity TempEntity =
-        InitializedEntity::InitializeTemporary(Ty.getNonLValueExprType(Ctx));
-    ExprResult Res = SemaRef.HLSL().CreateOutArgExpr(
-        From, Ty, Ty, TempEntity, From->getBeginLoc(), /*IsInOut=*/true);
-    if (Res.isInvalid())
-      return ExprError();
-    From = Res.get();
-  }
-
   Expr::Classification FromClassification;
   if (const PointerType *PT = From->getType()->getAs<PointerType>()) {
     FromRecordType = PT->getPointeeType();
@@ -6535,8 +6209,6 @@ static bool CheckConvertedConstantConversions(Sema &S,
   case ICK_Vector_Conversion:
   case ICK_SVE_Vector_Conversion:
   case ICK_RVV_Vector_Conversion:
-  case ICK_HLSL_Vector_Splat:
-  case ICK_HLSL_Matrix_Splat:
   case ICK_Vector_Splat:
   case ICK_Complex_Real:
   case ICK_Block_Pointer_Conversion:
@@ -6546,15 +6218,11 @@ static bool CheckConvertedConstantConversions(Sema &S,
   case ICK_C_Only_Conversion:
   case ICK_Incompatible_Pointer_Conversion:
   case ICK_Fixed_Point_Conversion:
-  case ICK_HLSL_Vector_Truncation:
-  case ICK_HLSL_Matrix_Truncation:
-  case ICK_HLSL_Packed_Type_Conversion:
     return false;
 
   case ICK_Lvalue_To_Rvalue:
   case ICK_Array_To_Pointer:
   case ICK_Function_To_Pointer:
-  case ICK_HLSL_Array_RValue:
     llvm_unreachable("found a first conversion kind in Second");
 
   case ICK_Function_Conversion:
@@ -6854,7 +6522,6 @@ Sema::EvaluateConvertedConstantExpression(Expr *E, QualType T, APValue &Value,
 static void dropPointerConversion(StandardConversionSequence &SCS) {
   if (SCS.Second == ICK_Pointer_Conversion) {
     SCS.Second = ICK_Identity;
-    SCS.Dimension = ICK_Identity;
     SCS.Third = ICK_Identity;
     SCS.ToTypePtrs[2] = SCS.ToTypePtrs[1] = SCS.ToTypePtrs[0];
   }
@@ -7610,15 +7277,6 @@ void Sema::AddOverloadCandidate(
       // (13.3.3.1) that converts that argument to the corresponding
       // parameter of F.
       QualType ParamType = Proto->getParamType(ArgIdx);
-      auto ParamABI = Proto->getExtParameterInfo(ArgIdx).getABI();
-      if (ParamABI == ParameterABI::HLSLOut ||
-          ParamABI == ParameterABI::HLSLInOut) {
-        ParamType = ParamType.getNonReferenceType();
-        if (ParamABI == ParameterABI::HLSLInOut &&
-            Args[ArgIdx]->getType().getAddressSpace() ==
-                LangAS::hlsl_groupshared)
-          Diag(Args[ArgIdx]->getBeginLoc(), diag::warn_hlsl_groupshared_inout);
-      }
       Candidate.Conversions[ConvIdx] = TryCopyInitialization(
           *this, Args[ArgIdx], ParamType, SuppressUserConversions,
           /*InOverloadResolution=*/true,
@@ -15737,13 +15395,7 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
   // various built-in candidates, but as DR507 points out, this can lead to
   // problems. So we do it this way, which pretty much follows what GCC does.
   // Note that we go the traditional code path for compound assignment forms.
-  // In HLSL, user-defined structs/classes do not have constructors or
-  // overloadable assignment operators, so we can take this shortcut too.
-  const Type *LHSTy = Args[0]->getType().getTypePtr();
-  if (Opc == BO_Assign &&
-      (!LHSTy->isOverloadableType() ||
-       (getLangOpts().HLSL && LHSTy->isRecordType() &&
-        !LHSTy->getAsCXXRecordDecl()->isHLSLBuiltinRecord())))
+  if (Opc == BO_Assign && !Args[0]->getType()->isOverloadableType())
     return CreateBuiltinBinOp(OpLoc, Opc, Args[0], Args[1]);
 
   // Build the overload set.

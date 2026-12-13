@@ -196,21 +196,15 @@ bool SemaARM::BuiltinARMMemoryTaggingCall(unsigned BuiltinID,
 bool SemaARM::BuiltinARMSpecialReg(unsigned BuiltinID, CallExpr *TheCall,
                                    int ArgNum, unsigned ExpectedFieldNum,
                                    bool AllowName) {
-  bool IsARMBuiltin = BuiltinID == ARM::BI__builtin_arm_rsr64 ||
-                      BuiltinID == ARM::BI__builtin_arm_wsr64 ||
-                      BuiltinID == ARM::BI__builtin_arm_rsr ||
-                      BuiltinID == ARM::BI__builtin_arm_rsrp ||
-                      BuiltinID == ARM::BI__builtin_arm_wsr ||
-                      BuiltinID == ARM::BI__builtin_arm_wsrp;
-  bool IsAArch64Builtin = BuiltinID == AArch64::BI__builtin_arm_rsr64 ||
-                          BuiltinID == AArch64::BI__builtin_arm_wsr64 ||
-                          BuiltinID == AArch64::BI__builtin_arm_rsr128 ||
-                          BuiltinID == AArch64::BI__builtin_arm_wsr128 ||
-                          BuiltinID == AArch64::BI__builtin_arm_rsr ||
-                          BuiltinID == AArch64::BI__builtin_arm_rsrp ||
-                          BuiltinID == AArch64::BI__builtin_arm_wsr ||
-                          BuiltinID == AArch64::BI__builtin_arm_wsrp;
-  assert((IsARMBuiltin || IsAArch64Builtin) && "Unexpected ARM builtin.");
+  assert((BuiltinID == AArch64::BI__builtin_arm_rsr64 ||
+          BuiltinID == AArch64::BI__builtin_arm_wsr64 ||
+          BuiltinID == AArch64::BI__builtin_arm_rsr128 ||
+          BuiltinID == AArch64::BI__builtin_arm_wsr128 ||
+          BuiltinID == AArch64::BI__builtin_arm_rsr ||
+          BuiltinID == AArch64::BI__builtin_arm_rsrp ||
+          BuiltinID == AArch64::BI__builtin_arm_wsr ||
+          BuiltinID == AArch64::BI__builtin_arm_wsrp) &&
+         "Unexpected ARM builtin.");
 
   // We can't check the value of a dependent argument.
   Expr *Arg = TheCall->getArg(ArgNum);
@@ -239,27 +233,9 @@ bool SemaARM::BuiltinARMSpecialReg(unsigned BuiltinID, CallExpr *TheCall,
     bool FiveFields = Fields.size() == 5;
 
     bool ValidString = true;
-    if (IsARMBuiltin) {
-      ValidString &= Fields[0].starts_with_insensitive("cp") ||
-                     Fields[0].starts_with_insensitive("p");
-      if (ValidString)
-        Fields[0] = Fields[0].drop_front(
-            Fields[0].starts_with_insensitive("cp") ? 2 : 1);
-
-      ValidString &= Fields[2].starts_with_insensitive("c");
-      if (ValidString)
-        Fields[2] = Fields[2].drop_front(1);
-
-      if (FiveFields) {
-        ValidString &= Fields[3].starts_with_insensitive("c");
-        if (ValidString)
-          Fields[3] = Fields[3].drop_front(1);
-      }
-    }
-
     SmallVector<int, 5> FieldBitWidths;
     if (FiveFields)
-      FieldBitWidths.append({IsAArch64Builtin ? 2 : 4, 3, 4, 4, 3});
+      FieldBitWidths.append({2, 3, 4, 4, 3});
     else
       FieldBitWidths.append({4, 3, 4});
 
@@ -272,7 +248,7 @@ bool SemaARM::BuiltinARMSpecialReg(unsigned BuiltinID, CallExpr *TheCall,
     if (!ValidString)
       return Diag(TheCall->getBeginLoc(), diag::err_arm_invalid_specialreg)
              << Arg->getSourceRange();
-  } else if (IsAArch64Builtin && Fields.size() == 1) {
+  } else if (Fields.size() == 1) {
     // This code validates writes to PSTATE registers.
 
     // Not a write.
@@ -942,77 +918,16 @@ bool SemaARM::CheckNeonBuiltinFunctionCall(const TargetInfo &TI,
   return PerformNeonImmChecks(TheCall, ImmChecks, TV);
 }
 
-bool SemaARM::CheckMVEBuiltinFunctionCall(unsigned BuiltinID,
-                                          CallExpr *TheCall) {
-  switch (BuiltinID) {
-  default:
-    return false;
-#include "clang/Basic/arm_mve_builtin_sema.inc"
-  }
-}
-
-bool SemaARM::CheckCDEBuiltinFunctionCall(const TargetInfo &TI,
-                                          unsigned BuiltinID,
-                                          CallExpr *TheCall) {
-  bool Err = false;
-  switch (BuiltinID) {
-  default:
-    return false;
-#include "clang/Basic/arm_cde_builtin_sema.inc"
-  }
-
-  if (Err)
-    return true;
-
-  return CheckARMCoprocessorImmediate(TI, TheCall->getArg(0), /*WantCDE*/ true);
-}
-
-bool SemaARM::CheckARMCoprocessorImmediate(const TargetInfo &TI,
-                                           const Expr *CoprocArg,
-                                           bool WantCDE) {
-  ASTContext &Context = getASTContext();
-  if (SemaRef.isConstantEvaluatedContext())
-    return false;
-
-  // We can't check the value of a dependent argument.
-  if (CoprocArg->isTypeDependent() || CoprocArg->isValueDependent())
-    return false;
-
-  llvm::APSInt CoprocNoAP = *CoprocArg->getIntegerConstantExpr(Context);
-  int64_t CoprocNo = CoprocNoAP.getExtValue();
-  assert(CoprocNo >= 0 && "Coprocessor immediate must be non-negative");
-
-  uint32_t CDECoprocMask = TI.getARMCDECoprocMask();
-  bool IsCDECoproc = CoprocNo <= 7 && (CDECoprocMask & (1 << CoprocNo));
-
-  if (IsCDECoproc != WantCDE)
-    return Diag(CoprocArg->getBeginLoc(), diag::err_arm_invalid_coproc)
-           << (int)CoprocNo << (int)WantCDE << CoprocArg->getSourceRange();
-
-  return false;
-}
-
 bool SemaARM::CheckARMBuiltinExclusiveCall(const TargetInfo &TI,
                                            unsigned BuiltinID,
                                            CallExpr *TheCall) {
-  assert((BuiltinID == ARM::BI__builtin_arm_ldrex ||
-          BuiltinID == ARM::BI__builtin_arm_ldrexd ||
-          BuiltinID == ARM::BI__builtin_arm_ldaex ||
-          BuiltinID == ARM::BI__builtin_arm_strex ||
-          BuiltinID == ARM::BI__builtin_arm_strexd ||
-          BuiltinID == ARM::BI__builtin_arm_stlex ||
-          BuiltinID == AArch64::BI__builtin_arm_ldrex ||
+  assert((BuiltinID == AArch64::BI__builtin_arm_ldrex ||
           BuiltinID == AArch64::BI__builtin_arm_ldaex ||
           BuiltinID == AArch64::BI__builtin_arm_strex ||
           BuiltinID == AArch64::BI__builtin_arm_stlex) &&
          "unexpected ARM builtin");
-  bool IsLdrex = BuiltinID == ARM::BI__builtin_arm_ldrex ||
-                 BuiltinID == ARM::BI__builtin_arm_ldrexd ||
-                 BuiltinID == ARM::BI__builtin_arm_ldaex ||
-                 BuiltinID == AArch64::BI__builtin_arm_ldrex ||
+  bool IsLdrex = BuiltinID == AArch64::BI__builtin_arm_ldrex ||
                  BuiltinID == AArch64::BI__builtin_arm_ldaex;
-  bool IsDoubleWord = BuiltinID == ARM::BI__builtin_arm_ldrexd ||
-                      BuiltinID == ARM::BI__builtin_arm_strexd;
 
   ASTContext &Context = getASTContext();
   DeclRefExpr *DRE =
@@ -1074,66 +989,6 @@ bool SemaARM::CheckARMBuiltinExclusiveCall(const TargetInfo &TI,
     return true;
   }
 
-  // Check whether the size of the type can be handled atomically on this
-  // target.
-  if (!TI.getTriple().isAArch64()) {
-    unsigned Mask = TI.getARMLDREXMask();
-    unsigned Bits = Context.getTypeSize(ValType);
-    if (IsDoubleWord) {
-      // Explicit request for ldrexd/strexd means only double word sizes
-      // supported if the target supports them.
-      Mask &= TargetInfo::ARM_LDREX_D;
-    }
-    bool Supported =
-        (llvm::isPowerOf2_64(Bits)) && Bits >= 8 && (Mask & (Bits / 8));
-
-    if (!Supported) {
-      // Emit a diagnostic saying that this size isn't available. If _no_ size
-      // of exclusive access is supported on this target, we emit a diagnostic
-      // with special wording for that case, but otherwise, we emit
-      // err_atomic_exclusive_builtin_pointer_size and loop over `Mask` to
-      // control what subset of sizes it lists as legal.
-      if (Mask) {
-        auto D = Diag(DRE->getBeginLoc(),
-                      diag::err_atomic_exclusive_builtin_pointer_size)
-                 << PointerArg->getType();
-        bool Started = false;
-        for (unsigned Size = 1; Size <= 8; Size <<= 1) {
-          // For each of the sizes 1,2,4,8, pass two integers into the
-          // diagnostic. The first selects a separator from the previous
-          // number: 0 for no separator at all, 1 for a comma, 2 for " or "
-          // which appears before the final number in a list of more than one.
-          // The second integer just indicates whether we print this size in
-          // the message at all.
-          if (!(Mask & Size)) {
-            // This size isn't one of the supported ones, so emit no separator
-            // text and don't print the size itself.
-            D << 0 << 0;
-          } else {
-            // This size is supported, so print it, and an appropriate
-            // separator.
-            Mask &= ~Size;
-            if (!Started)
-              D << 0; // No separator if this is the first size we've printed
-            else if (Mask)
-              D << 1; // "," if there's still another size to come
-            else
-              D << 2; // " or " if the size we're about to print is the last
-            D << 1;   // print the size itself
-            Started = true;
-          }
-        }
-      } else {
-        bool EmitDoubleWordDiagnostic =
-            IsDoubleWord && !Mask && TI.getARMLDREXMask();
-        Diag(DRE->getBeginLoc(),
-             diag::err_atomic_exclusive_builtin_pointer_size_none)
-            << (EmitDoubleWordDiagnostic ? 1 : 0)
-            << PointerArg->getSourceRange();
-      }
-    }
-  }
-
   switch (ValType.getObjCLifetime()) {
   case Qualifiers::OCL_None:
   case Qualifiers::OCL_ExplicitNone:
@@ -1186,88 +1041,6 @@ static bool checkFPMScaleIfConstant(Sema &S, CallExpr *Call, unsigned ArgNum,
            << toString(*Value, 10) << Low << High << Arg->getSourceRange();
 
   return false;
-}
-
-bool SemaARM::CheckARMBuiltinFunctionCall(const TargetInfo &TI,
-                                          unsigned BuiltinID,
-                                          CallExpr *TheCall) {
-  if (BuiltinID == ARM::BI__builtin_arm_ldrex ||
-      BuiltinID == ARM::BI__builtin_arm_ldrexd ||
-      BuiltinID == ARM::BI__builtin_arm_ldaex ||
-      BuiltinID == ARM::BI__builtin_arm_strex ||
-      BuiltinID == ARM::BI__builtin_arm_strexd ||
-      BuiltinID == ARM::BI__builtin_arm_stlex) {
-    return CheckARMBuiltinExclusiveCall(TI, BuiltinID, TheCall);
-  }
-
-  if (BuiltinID == ARM::BI__builtin_arm_prefetch) {
-    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 1) ||
-           SemaRef.BuiltinConstantArgRange(TheCall, 2, 0, 1);
-  }
-
-  if (BuiltinID == ARM::BI__builtin_arm_rsr64 ||
-      BuiltinID == ARM::BI__builtin_arm_wsr64)
-    return BuiltinARMSpecialReg(BuiltinID, TheCall, 0, 3, false);
-
-  if (BuiltinID == ARM::BI__builtin_arm_rsr ||
-      BuiltinID == ARM::BI__builtin_arm_rsrp ||
-      BuiltinID == ARM::BI__builtin_arm_wsr ||
-      BuiltinID == ARM::BI__builtin_arm_wsrp)
-    return BuiltinARMSpecialReg(BuiltinID, TheCall, 0, 5, true);
-
-  if (CheckNeonBuiltinFunctionCall(TI, BuiltinID, TheCall))
-    return true;
-  if (CheckMVEBuiltinFunctionCall(BuiltinID, TheCall))
-    return true;
-  if (CheckCDEBuiltinFunctionCall(TI, BuiltinID, TheCall))
-    return true;
-  // For intrinsics which take an immediate value as part of the instruction,
-  // range check them here.
-  // FIXME: VFP Intrinsics should error if VFP not present.
-  switch (BuiltinID) {
-  default:
-    return false;
-  case ARM::BI__builtin_arm_ssat:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 1, 32);
-  case ARM::BI__builtin_arm_usat:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 31);
-  case ARM::BI__builtin_arm_ssat16:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 1, 16);
-  case ARM::BI__builtin_arm_usat16:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 15);
-  case ARM::BI__builtin_arm_vcvtr_f:
-  case ARM::BI__builtin_arm_vcvtr_d:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 1);
-  case ARM::BI__builtin_arm_dmb:
-  case ARM::BI__dmb:
-  case ARM::BI__builtin_arm_dsb:
-  case ARM::BI__dsb:
-  case ARM::BI__builtin_arm_isb:
-  case ARM::BI__isb:
-  case ARM::BI__builtin_arm_dbg:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 0, 0, 15);
-  case ARM::BI__builtin_arm_cdp:
-  case ARM::BI__builtin_arm_cdp2:
-  case ARM::BI__builtin_arm_mcr:
-  case ARM::BI__builtin_arm_mcr2:
-  case ARM::BI__builtin_arm_mrc:
-  case ARM::BI__builtin_arm_mrc2:
-  case ARM::BI__builtin_arm_mcrr:
-  case ARM::BI__builtin_arm_mcrr2:
-  case ARM::BI__builtin_arm_mrrc:
-  case ARM::BI__builtin_arm_mrrc2:
-  case ARM::BI__builtin_arm_ldc:
-  case ARM::BI__builtin_arm_ldcl:
-  case ARM::BI__builtin_arm_ldc2:
-  case ARM::BI__builtin_arm_ldc2l:
-  case ARM::BI__builtin_arm_stc:
-  case ARM::BI__builtin_arm_stcl:
-  case ARM::BI__builtin_arm_stc2:
-  case ARM::BI__builtin_arm_stc2l:
-    return SemaRef.BuiltinConstantArgRange(TheCall, 0, 0, 15) ||
-           CheckARMCoprocessorImmediate(TI, TheCall->getArg(0),
-                                        /*WantCDE*/ false);
-  }
 }
 
 bool SemaARM::CheckAArch64BuiltinFunctionCall(const TargetInfo &TI,
@@ -1411,46 +1184,6 @@ bool SemaARM::CheckAArch64BuiltinFunctionCall(const TargetInfo &TI,
   return SemaRef.BuiltinConstantArgRange(TheCall, i, l, u + l);
 }
 
-namespace {
-struct IntrinToName {
-  uint32_t Id;
-  int32_t FullName;
-  int32_t ShortName;
-};
-} // unnamed namespace
-
-static bool BuiltinAliasValid(unsigned BuiltinID, StringRef AliasName,
-                              ArrayRef<IntrinToName> Map,
-                              const char *IntrinNames) {
-  AliasName.consume_front("__arm_");
-  const IntrinToName *It =
-      llvm::lower_bound(Map, BuiltinID, [](const IntrinToName &L, unsigned Id) {
-        return L.Id < Id;
-      });
-  if (It == Map.end() || It->Id != BuiltinID)
-    return false;
-  StringRef FullName(&IntrinNames[It->FullName]);
-  if (AliasName == FullName)
-    return true;
-  if (It->ShortName == -1)
-    return false;
-  StringRef ShortName(&IntrinNames[It->ShortName]);
-  return AliasName == ShortName;
-}
-
-bool SemaARM::MveAliasValid(unsigned BuiltinID, StringRef AliasName) {
-#include "clang/Basic/arm_mve_builtin_aliases.inc"
-  // The included file defines:
-  // - ArrayRef<IntrinToName> Map
-  // - const char IntrinNames[]
-  return BuiltinAliasValid(BuiltinID, AliasName, Map, IntrinNames);
-}
-
-bool SemaARM::CdeAliasValid(unsigned BuiltinID, StringRef AliasName) {
-#include "clang/Basic/arm_cde_builtin_aliases.inc"
-  return BuiltinAliasValid(BuiltinID, AliasName, Map, IntrinNames);
-}
-
 bool SemaARM::SveAliasValid(unsigned BuiltinID, StringRef AliasName) {
   if (getASTContext().BuiltinInfo.isAuxBuiltinID(BuiltinID))
     BuiltinID = getASTContext().BuiltinInfo.getAuxBuiltinID(BuiltinID);
@@ -1477,11 +1210,9 @@ void SemaARM::handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL) {
   unsigned BuiltinID = Ident->getBuiltinID();
   StringRef AliasName = cast<FunctionDecl>(D)->getIdentifier()->getName();
 
-  bool IsAArch64 = Context.getTargetInfo().getTriple().isAArch64();
-  if ((IsAArch64 && !SveAliasValid(BuiltinID, AliasName) &&
-       !SmeAliasValid(BuiltinID, AliasName)) ||
-      (!IsAArch64 && !MveAliasValid(BuiltinID, AliasName) &&
-       !CdeAliasValid(BuiltinID, AliasName))) {
+  if (!Context.getTargetInfo().getTriple().isAArch64() ||
+      (!SveAliasValid(BuiltinID, AliasName) &&
+       !SmeAliasValid(BuiltinID, AliasName))) {
     Diag(AL.getLoc(), diag::err_attribute_arm_builtin_alias);
     return;
   }

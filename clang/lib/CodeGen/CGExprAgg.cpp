@@ -12,7 +12,6 @@
 
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
-#include "CGHLSLRuntime.h"
 #include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
@@ -260,10 +259,6 @@ void AggExprEmitter::EmitAggLoadOfLValue(const Expr *E) {
     return;
   }
 
-  if (E->getType().getAddressSpace() == LangAS::hlsl_constant)
-    if (CGF.CGM.getHLSLRuntime().emitBufferCopy(CGF, E, LV, Dest))
-      return;
-
   EmitFinalDestCopy(E->getType(), LV);
 }
 
@@ -489,65 +484,6 @@ void AggExprEmitter::VisitCXXStdInitializerListExpr(
 
   assert(++Field == Record->field_end() &&
          "Expected std::initializer_list to only have two fields");
-}
-
-// emit an elementwise cast where the RHS is a scalar or vector
-// or emit an aggregate splat cast
-static void EmitHLSLScalarElementwiseAndSplatCasts(CodeGenFunction &CGF,
-                                                   LValue DestVal,
-                                                   llvm::Value *SrcVal,
-                                                   QualType SrcTy,
-                                                   SourceLocation Loc) {
-  // Flatten our destination
-  SmallVector<LValue, 16> StoreList;
-  CGF.FlattenAccessAndTypeLValue(DestVal, StoreList);
-
-  bool isVector = false;
-  if (auto *VT = SrcTy->getAs<VectorType>()) {
-    isVector = true;
-    SrcTy = VT->getElementType();
-    assert(StoreList.size() <= VT->getNumElements() &&
-           "Cannot perform HLSL flat cast when vector source \
-           object has less elements than flattened destination \
-           object.");
-  }
-
-  for (unsigned I = 0, Size = StoreList.size(); I < Size; I++) {
-    LValue DestLVal = StoreList[I];
-    llvm::Value *Load =
-        isVector ? CGF.Builder.CreateExtractElement(SrcVal, I, "vec.load")
-                 : SrcVal;
-    llvm::Value *Cast =
-        CGF.EmitScalarConversion(Load, SrcTy, DestLVal.getType(), Loc);
-    CGF.EmitStoreThroughLValue(RValue::get(Cast), DestLVal);
-  }
-}
-
-// emit a flat cast where the RHS is an aggregate
-static void EmitHLSLElementwiseCast(CodeGenFunction &CGF, LValue DestVal,
-                                    LValue SrcVal, SourceLocation Loc) {
-  // Flatten our destination
-  SmallVector<LValue, 16> StoreList;
-  CGF.FlattenAccessAndTypeLValue(DestVal, StoreList);
-  // Flatten our src
-  SmallVector<LValue, 16> LoadList;
-  CGF.FlattenAccessAndTypeLValue(SrcVal, LoadList);
-
-  assert(StoreList.size() <= LoadList.size() &&
-         "Cannot perform HLSL elementwise cast when flattened source object \
-          has less elements than flattened destination object.");
-  // apply casts to what we load from LoadList
-  // and store result in Dest
-  for (unsigned I = 0, E = StoreList.size(); I < E; I++) {
-    LValue DestLVal = StoreList[I];
-    LValue SrcLVal = LoadList[I];
-    RValue RVal = CGF.EmitLoadOfLValue(SrcLVal, Loc);
-    assert(RVal.isScalar() && "All flattened source values should be scalars");
-    llvm::Value *Val = RVal.getScalarVal();
-    llvm::Value *Cast = CGF.EmitScalarConversion(Val, SrcLVal.getType(),
-                                                 DestLVal.getType(), Loc);
-    CGF.EmitStoreThroughLValue(RValue::get(Cast), DestLVal);
-  }
 }
 
 /// Emit initialization of an array from an initializer list. ExprToVisit must
@@ -860,44 +796,7 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
     break;
   }
 
-  case CK_DerivedToBase: {
-    assert(CGF.getLangOpts().HLSL &&
-           "Derived/Base casts in EmitAggExpr are only supported in HLSL");
-
-    // Create a temporary for the derived record, switch it out with the current
-    // Dest slot, and emit the derived value.
-    QualType DerivedTy = E->getSubExpr()->getType();
-    RawAddress DerivedAddr = CGF.CreateMemTempWithoutCast(DerivedTy);
-    AggValueSlot DerivedTmpSlot = AggValueSlot::forAddr(
-        DerivedAddr, DerivedTy.getQualifiers(), AggValueSlot::IsNotDestructed,
-        AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
-        AggValueSlot::DoesNotOverlap);
-
-    AggValueSlot DestBaseSlot = Dest;
-    Dest = DerivedTmpSlot;
-
-    Visit(E->getSubExpr());
-
-    // Perform derived-to-base address conversion to get the address
-    // of the base record within the derived record. In HLSL this should
-    // always be same as the derived because of single inheritance, but let's
-    // do it properly.
-    Address BaseAddrInDerived = CGF.GetAddressOfBaseClass(
-        DerivedTmpSlot.getAddress(), DerivedTy->castAsCXXRecordDecl(),
-        E->path_begin(), E->path_end(),
-        /*NullCheckValue=*/false, E->getExprLoc());
-
-    AggValueSlot SrcBaseSlot = AggValueSlot::forAddr(
-        BaseAddrInDerived, E->getType().getQualifiers(),
-        AggValueSlot::IsNotDestructed, AggValueSlot::DoesNotNeedGCBarriers,
-        AggValueSlot::IsNotAliased, AggValueSlot::DoesNotOverlap);
-
-    // Copy the base class to the original destination slot and restore it.
-    EmitCopy(E->getType(), DestBaseSlot, SrcBaseSlot);
-    Dest = DestBaseSlot;
-    break;
-  }
-
+  case CK_DerivedToBase:
   case CK_BaseToDerived:
   case CK_UncheckedDerivedToBase: {
     llvm_unreachable("cannot perform hierarchy conversion in EmitAggExpr: "
@@ -992,49 +891,8 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
       return;
     }
 
-    [[fallthrough]];
-
-  case CK_HLSLArrayRValue:
-    if (CGF.getLangOpts().HLSL &&
-        E->getSubExpr()->getType()->isHLSLResourceRecordArray())
-      if (CGF.CGM.getHLSLRuntime().emitGlobalResourceArray(CGF, E, Dest))
-        break;
     Visit(E->getSubExpr());
     break;
-  case CK_HLSLAggregateSplatCast: {
-    Expr *Src = E->getSubExpr();
-    QualType SrcTy = Src->getType();
-    RValue RV = CGF.EmitAnyExpr(Src);
-    LValue DestLVal = CGF.MakeAddrLValue(Dest.getAddress(), E->getType());
-    SourceLocation Loc = E->getExprLoc();
-
-    assert(RV.isScalar() && SrcTy->isScalarType() &&
-           "RHS of HLSL splat cast must be a scalar.");
-    llvm::Value *SrcVal = RV.getScalarVal();
-    EmitHLSLScalarElementwiseAndSplatCasts(CGF, DestLVal, SrcVal, SrcTy, Loc);
-    break;
-  }
-  case CK_HLSLElementwiseCast: {
-    Expr *Src = E->getSubExpr();
-    QualType SrcTy = Src->getType();
-    RValue RV = CGF.EmitAnyExpr(Src);
-    LValue DestLVal = CGF.MakeAddrLValue(Dest.getAddress(), E->getType());
-    SourceLocation Loc = E->getExprLoc();
-
-    if (RV.isScalar()) {
-      llvm::Value *SrcVal = RV.getScalarVal();
-      assert(SrcTy->isVectorType() &&
-             "HLSL Elementwise cast doesn't handle splatting.");
-      EmitHLSLScalarElementwiseAndSplatCasts(CGF, DestLVal, SrcVal, SrcTy, Loc);
-    } else {
-      assert(RV.isAggregate() &&
-             "Can't perform HLSL Aggregate cast on a complex type.");
-      Address SrcVal = RV.getAggregateAddress();
-      EmitHLSLElementwiseCast(CGF, DestLVal, CGF.MakeAddrLValue(SrcVal, SrcTy),
-                              Loc);
-    }
-    break;
-  }
   case CK_NoOp:
   case CK_UserDefinedConversion:
   case CK_ConstructorConversion:
@@ -1091,8 +949,6 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_BuiltinFnToFnPtr:
   case CK_ZeroToOCLOpaqueType:
   case CK_MatrixCast:
-  case CK_HLSLVectorTruncation:
-  case CK_HLSLMatrixTruncation:
   case CK_IntToOCLSampler:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
@@ -1549,10 +1405,6 @@ static bool castPreservesZero(const CastExpr *CE) {
   case CK_MatrixCast:
   case CK_NonAtomicToAtomic:
   case CK_AtomicToNonAtomic:
-  case CK_HLSLVectorTruncation:
-  case CK_HLSLMatrixTruncation:
-  case CK_HLSLElementwiseCast:
-  case CK_HLSLAggregateSplatCast:
     return true;
 
   case CK_BaseToDerivedMemberPointer:
@@ -1604,7 +1456,6 @@ static bool castPreservesZero(const CastExpr *CE) {
   case CK_LValueToRValue:
   case CK_LValueToRValueBitCast:
   case CK_UncheckedDerivedToBase:
-  case CK_HLSLArrayRValue:
     return false;
   }
   llvm_unreachable("Unhandled clang::CastKind enum");
@@ -1727,18 +1578,6 @@ void AggExprEmitter::VisitCXXParenListOrInitListExpr(
     return;
   }
 #endif
-
-  // HLSL initialization lists in the AST are an expansion which can contain
-  // side-effecting expressions wrapped in opaque value expressions. To properly
-  // emit these we need to emit the opaque values before we emit the argument
-  // expressions themselves. This is a little hacky, but it prevents us needing
-  // to do a bigger AST-level change for a language feature that we need
-  // deprecate in the near future. See related HLSL language proposals:
-  // * 0005-strict-initializer-lists.md
-  // * https://github.com/microsoft/hlsl-specs/pull/325
-  if (CGF.getLangOpts().HLSL && isa<InitListExpr>(ExprToVisit))
-    CGF.CGM.getHLSLRuntime().emitInitListOpaqueValues(
-        CGF, cast<InitListExpr>(ExprToVisit));
 
   AggValueSlot Dest = EnsureSlot(ExprToVisit->getType());
 
@@ -2258,9 +2097,7 @@ void CodeGenFunction::EmitAggregateCopy(LValue Dest, LValue Src, QualType Ty,
       assert((Record->hasTrivialCopyConstructorForCall() ||
               Record->hasTrivialCopyAssignment() ||
               Record->hasTrivialMoveConstructorForCall() ||
-              Record->hasTrivialMoveAssignment() || Record->isUnion() ||
-              // HLSL uses aggregate-copy for user-defined record types.
-              (getLangOpts().HLSL && !Record->isHLSLBuiltinRecord())) &&
+              Record->hasTrivialMoveAssignment() || Record->isUnion()) &&
              "Trying to aggregate-copy a type without a trivial copy/move "
              "constructor or assignment operator");
       // Ignore empty classes in C++.
@@ -2280,10 +2117,6 @@ void CodeGenFunction::EmitAggregateCopy(LValue Dest, LValue Src, QualType Ty,
         return;
     }
   }
-
-  assert(Ty.getAddressSpace() != LangAS::hlsl_constant &&
-         "copies of aggregates in hlsl_constant address space should be "
-         "handled earlier by the HLSL runtime");
 
   // Aggregate assignment turns into llvm.memcpy.  This is almost valid per
   // C99 6.5.16.1p3, which states "If the value being stored in an object is

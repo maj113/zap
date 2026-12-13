@@ -2832,12 +2832,7 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
     break;
 
   case BuiltinType::Half:
-    if (!getASTContext().getLangOpts().HLSL)
-      mangleArtificialTagType(TagTypeKind::Struct, "_Half", {"__clang"});
-    else if (getASTContext().getLangOpts().NativeHalfType)
-      Out << "$f16@";
-    else
-      Out << "$halff@";
+    mangleArtificialTagType(TagTypeKind::Struct, "_Half", {"__clang"});
     break;
 
   case BuiltinType::BFloat16:
@@ -2856,17 +2851,7 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
 
 #include "clang/Basic/WebAssemblyReferenceTypes.def"
 
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case BuiltinType::Id:                                                        \
-    mangleArtificialTagType(TagTypeKind::Struct, #Name);                       \
-    break;
-#include "clang/Basic/HLSLIntangibleTypes.def"
 
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case BuiltinType::Id:                                                        \
-    mangleArtificialTagType(TagTypeKind::Struct, #Name);                       \
-    break;
-#include "clang/Basic/HLSLPackedTypes.def"
 
   case BuiltinType::SveBool:
     Out << "$_CA";
@@ -4013,16 +3998,6 @@ void MicrosoftCXXNameMangler::mangleType(const BitIntType *T, Qualifiers,
 void MicrosoftCXXNameMangler::mangleType(const DependentBitIntType *T,
                                          Qualifiers, SourceRange Range) {
   Error(Range.getBegin(), "DependentBitInt type") << Range;
-}
-
-void MicrosoftCXXNameMangler::mangleType(const HLSLAttributedResourceType *T,
-                                         Qualifiers, SourceRange Range) {
-  llvm_unreachable("HLSL uses Itanium name mangling");
-}
-
-void MicrosoftCXXNameMangler::mangleType(const HLSLInlineSpirvType *T,
-                                         Qualifiers, SourceRange Range) {
-  llvm_unreachable("HLSL uses Itanium name mangling");
 }
 
 void MicrosoftCXXNameMangler::mangleType(const OverflowBehaviorType *T,

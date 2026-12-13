@@ -35,38 +35,6 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
       return std::string(CPU);
   }
 
-  if (const Arg *A = Args.getLastArg(options::OPT__SLASH_arch)) {
-    // Mapping built by looking at lib/Basic's X86TargetInfo::initFeatureMap().
-    // The keys are case-sensitive; this matches link.exe.
-    // 32-bit and 64-bit /arch: flags.
-    llvm::StringMap<StringRef> ArchMap({
-        {"AVX", "sandybridge"},
-        {"AVX2", "haswell"},
-        {"AVX512F", "knl"},
-        {"AVX512", "skylake-avx512"},
-        {"AVX10.1", "sapphirerapids"},
-        {"AVX10.2", "sapphirerapids"},
-    });
-    if (Triple.getArch() == llvm::Triple::x86) {
-      // 32-bit-only /arch: flags.
-      ArchMap.insert({
-          {"IA32", "i386"},
-          {"SSE", "pentium3"},
-          {"SSE2", "pentium4"},
-      });
-    }
-    StringRef CPU = ArchMap.lookup(A->getValue());
-    if (CPU.empty()) {
-      std::vector<StringRef> ValidArchs{ArchMap.keys().begin(),
-                                        ArchMap.keys().end()};
-      sort(ValidArchs);
-      D.Diag(diag::warn_drv_invalid_arch_name_with_suggestion)
-          << A->getValue() << (Triple.getArch() == llvm::Triple::x86)
-          << join(ValidArchs, ", ");
-    }
-    return std::string(CPU);
-  }
-
   // Select the default CPU if none was given (or detection failed).
 
   if (!Triple.isX86())

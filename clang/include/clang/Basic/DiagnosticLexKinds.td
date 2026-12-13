@@ -564,20 +564,8 @@ def err_pp_unknown_parameter : Error<
 def err_pp_directive_required : Error<
   "%0 must be used within a preprocessing directive">;
 def err_pp_file_not_found : Error<"'%0' file not found">, DefaultFatal;
-def err_pp_through_header_not_found : Error<
-  "'%0' required for precompiled header not found">, DefaultFatal;
-def err_pp_through_header_not_seen : Error<
-  "#include of '%0' not seen while attempting to "
-  "%select{create|use}1 precompiled header">, DefaultFatal;
-def err_pp_pragma_hdrstop_not_seen : Error<
-  "#pragma hdrstop not seen while attempting to use precompiled header">,
-  DefaultFatal;
-def warn_pp_macro_def_mismatch_with_pch : Warning<
-  "definition of macro %0 does not match definition in precompiled header">,
-  InGroup<ClangClPch>;
 def warn_pp_hdrstop_filename_ignored : Warning<
-  "#pragma hdrstop filename not supported, "
-  "/Fp can be used to specify precompiled header filename">,
+  "#pragma hdrstop filename not supported">,
   InGroup<ClangClPch>;
 def remark_pp_search_path_usage : Remark<
   "search path used: '%0'">,

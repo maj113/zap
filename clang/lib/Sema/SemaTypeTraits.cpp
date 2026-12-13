@@ -25,7 +25,6 @@
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/Overload.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "llvm/ADT/STLExtras.h"
 
 using namespace clang;
@@ -368,8 +367,6 @@ static bool CheckUnaryTypeTraitTypeCompleteness(Sema &S, TypeTrait UTT,
   case UTT_IsScalar:
   case UTT_IsCompound:
   case UTT_IsMemberPointer:
-  case UTT_IsTypedResourceElementCompatible:
-  case UTT_IsConstantBufferElementCompatible:
     // Fall-through
 
     // These traits are modeled on type predicates in C++0x [meta.unary.prop]
@@ -464,7 +461,6 @@ static bool CheckUnaryTypeTraitTypeCompleteness(Sema &S, TypeTrait UTT,
   case UTT_IsDestructible:
   case UTT_IsNothrowDestructible:
   case UTT_IsTriviallyDestructible:
-  case UTT_IsIntangibleType:
     if (ArgTy->isIncompleteArrayType() || ArgTy->isVoidType())
       return true;
 
@@ -1136,32 +1132,6 @@ static bool EvaluateUnaryTypeTrait(Sema &Self, TypeTrait UTT,
       return true;
     return false;
   }
-  case UTT_IsIntangibleType:
-    assert(Self.getLangOpts().HLSL && "intangible types are HLSL-only feature");
-    if (!T->isVoidType() && !T->isIncompleteArrayType())
-      if (Self.RequireCompleteType(TInfo->getTypeLoc().getBeginLoc(), T,
-                                   diag::err_incomplete_type))
-        return false;
-    if (DiagnoseVLAInCXXTypeTrait(Self, TInfo,
-                                  tok::kw___builtin_hlsl_is_intangible))
-      return false;
-    return T->isHLSLIntangibleType();
-
-  case UTT_IsTypedResourceElementCompatible:
-    assert(Self.getLangOpts().HLSL &&
-           "typed resource element compatible types are an HLSL-only feature");
-    if (T->isIncompleteType())
-      return false;
-
-    return Self.HLSL().IsTypedResourceElementCompatible(T);
-
-  case UTT_IsConstantBufferElementCompatible:
-    assert(Self.getLangOpts().HLSL &&
-           "constant buffer element compatible types are an HLSL-only feature");
-    if (T->isIncompleteType())
-      return false;
-
-    return Self.HLSL().IsConstantBufferElementCompatible(T);
   }
 }
 
@@ -1813,23 +1783,6 @@ static bool EvaluateBinaryTypeTrait(Sema &Self, TypeTrait BTT,
     return Self.DeduceTemplateArgumentsFromType(
                TSTToBeDeduced->getTemplateName().getAsTemplateDecl(), RhsT,
                Info) == TemplateDeductionResult::Success;
-  }
-  case BTT_IsScalarizedLayoutCompatible: {
-    if (!LhsT->isVoidType() && !LhsT->isIncompleteArrayType() &&
-        Self.RequireCompleteType(Lhs->getTypeLoc().getBeginLoc(), LhsT,
-                                 diag::err_incomplete_type))
-      return true;
-    if (!RhsT->isVoidType() && !RhsT->isIncompleteArrayType() &&
-        Self.RequireCompleteType(Rhs->getTypeLoc().getBeginLoc(), RhsT,
-                                 diag::err_incomplete_type))
-      return true;
-
-    DiagnoseVLAInCXXTypeTrait(
-        Self, Lhs, tok::kw___builtin_hlsl_is_scalarized_layout_compatible);
-    DiagnoseVLAInCXXTypeTrait(
-        Self, Rhs, tok::kw___builtin_hlsl_is_scalarized_layout_compatible);
-
-    return Self.HLSL().IsScalarizedLayoutCompatible(LhsT, RhsT);
   }
   case BTT_LtSynthesizesFromSpaceship:
   case BTT_LeSynthesizesFromSpaceship:

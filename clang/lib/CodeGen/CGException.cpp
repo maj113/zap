@@ -104,13 +104,7 @@ const EHPersonality &getEHPersonality(CodeGenFunction &CGF) {
 
 static llvm::FunctionCallee getPersonalityFn(CodeGenModule &CGM,
                                              const EHPersonality &Personality) {
-  llvm::FunctionType *FTy;
-
-  if (Personality.isWasmPersonality()) {
-    FTy = llvm::FunctionType::get(CGM.Int32Ty, {CGM.VoidPtrTy}, false);
-  } else {
-    FTy = llvm::FunctionType::get(CGM.Int32Ty, true);
-  }
+  llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.Int32Ty, true);
   return CGM.CreateRuntimeFunction(FTy, Personality.PersonalityFn,
                                    llvm::AttributeList(), /*Local=*/true);
 }
@@ -372,18 +366,6 @@ void CodeGenFunction::EmitStartEHSpec(const Decl *D) {
     // encode these in an object file but MSVC doesn't do anything with it.
     if (getTarget().getCXXABI().isMicrosoft())
       return;
-    // In Wasm EH we currently treat 'throw()' in the same way as 'noexcept'. In
-    // case of throw with types, we ignore it and print a warning for now.
-    // TODO Correctly handle exception specification in Wasm EH
-    if (CGM.getCodeGenOpts().hasWasmExceptions()) {
-      if (EST == EST_DynamicNone)
-        EHStack.pushTerminate();
-      else
-        CGM.getDiags().Report(D->getLocation(),
-                              diag::warn_wasm_dynamic_exception_spec_ignored)
-            << FD->getExceptionSpecSourceRange();
-      return;
-    }
     // Currently Emscripten EH only handles 'throw()' but not 'throw' with
     // types. 'throw()' handling will be done in JS glue code so we don't need
     // to do anything in that case. Just print a warning message in case of
@@ -482,14 +464,6 @@ void CodeGenFunction::EmitEndEHSpec(const Decl *D) {
     // encode these in an object file but MSVC doesn't do anything with it.
     if (getTarget().getCXXABI().isMicrosoft())
       return;
-    // In wasm we currently treat 'throw()' in the same way as 'noexcept'. In
-    // case of throw with types, we ignore it and print a warning for now.
-    // TODO Correctly handle exception specification in wasm
-    if (CGM.getCodeGenOpts().hasWasmExceptions()) {
-      if (EST == EST_DynamicNone)
-        EHStack.popTerminate();
-      return;
-    }
     EHFilterScope &filterScope = cast<EHFilterScope>(*EHStack.begin());
     emitFilterDispatchBlock(*this, filterScope);
     EHStack.popFilter();
@@ -901,122 +875,10 @@ static void emitCatchPadBlock(CodeGenFunction &CGF, EHCatchScope &CatchScope) {
   CGF.Builder.restoreIP(SavedIP);
 }
 
-// Wasm uses Windows-style EH instructions, but it merges all catch clauses into
-// one big catchpad, within which we use Itanium's landingpad-style selector
-// comparison instructions.
-static void emitWasmCatchPadBlock(CodeGenFunction &CGF,
-                                  EHCatchScope &CatchScope) {
-  llvm::BasicBlock *DispatchBlock = CatchScope.getCachedEHDispatchBlock();
-  assert(DispatchBlock);
-
-  CGBuilderTy::InsertPoint SavedIP = CGF.Builder.saveIP();
-  CGF.EmitBlockAfterUses(DispatchBlock);
-
-  llvm::Value *ParentPad = CGF.CurrentFuncletPad;
-  if (!ParentPad)
-    ParentPad = llvm::ConstantTokenNone::get(CGF.getLLVMContext());
-  llvm::BasicBlock *UnwindBB =
-      CGF.getEHDispatchBlock(CatchScope.getEnclosingEHScope());
-
-  unsigned NumHandlers = CatchScope.getNumHandlers();
-  llvm::CatchSwitchInst *CatchSwitch =
-      CGF.Builder.CreateCatchSwitch(ParentPad, UnwindBB, NumHandlers);
-
-  // We don't use a landingpad instruction, so generate intrinsic calls to
-  // provide exception and selector values.
-  llvm::BasicBlock *WasmCatchStartBlock = CGF.createBasicBlock("catch.start");
-  CatchSwitch->addHandler(WasmCatchStartBlock);
-  CGF.EmitBlockAfterUses(WasmCatchStartBlock);
-
-  // Create a catchpad instruction.
-  SmallVector<llvm::Value *, 4> CatchTypes;
-  for (unsigned I = 0, E = NumHandlers; I < E; ++I) {
-    const EHCatchScope::Handler &Handler = CatchScope.getHandler(I);
-    CatchTypeInfo TypeInfo = Handler.Type;
-    if (!TypeInfo.RTTI)
-      TypeInfo.RTTI = llvm::Constant::getNullValue(CGF.VoidPtrTy);
-    CatchTypes.push_back(TypeInfo.RTTI);
-  }
-  auto *CPI = CGF.Builder.CreateCatchPad(CatchSwitch, CatchTypes);
-
-  // Create calls to wasm.get.exception and wasm.get.ehselector intrinsics.
-  // Before they are lowered appropriately later, they provide values for the
-  // exception and selector.
-  llvm::Function *GetExnFn =
-      CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_get_exception);
-  llvm::Function *GetSelectorFn =
-      CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_get_ehselector);
-  llvm::CallInst *Exn = CGF.Builder.CreateCall(GetExnFn, CPI);
-  CGF.Builder.CreateStore(Exn, CGF.getExceptionSlot());
-  llvm::CallInst *Selector = CGF.Builder.CreateCall(GetSelectorFn, CPI);
-
-  llvm::Function *TypeIDFn =
-      CGF.CGM.getIntrinsic(llvm::Intrinsic::eh_typeid_for, {CGF.VoidPtrTy});
-
-  // If there's only a single catch-all, branch directly to its handler.
-  if (CatchScope.getNumHandlers() == 1 &&
-      CatchScope.getHandler(0).isCatchAll()) {
-    CGF.Builder.CreateBr(CatchScope.getHandler(0).Block);
-    CGF.Builder.restoreIP(SavedIP);
-    return;
-  }
-
-  // Test against each of the exception types we claim to catch.
-  for (unsigned I = 0, E = NumHandlers;; ++I) {
-    assert(I < E && "ran off end of handlers!");
-    const EHCatchScope::Handler &Handler = CatchScope.getHandler(I);
-    CatchTypeInfo TypeInfo = Handler.Type;
-    if (!TypeInfo.RTTI)
-      TypeInfo.RTTI = llvm::Constant::getNullValue(CGF.VoidPtrTy);
-
-    // Figure out the next block.
-    llvm::BasicBlock *NextBlock;
-
-    bool EmitNextBlock = false, NextIsEnd = false;
-
-    // If this is the last handler, we're at the end, and the next block is a
-    // block that contains a call to the rethrow function, so we can unwind to
-    // the enclosing EH scope. The call itself will be generated later.
-    if (I + 1 == E) {
-      NextBlock = CGF.createBasicBlock("rethrow");
-      EmitNextBlock = true;
-      NextIsEnd = true;
-
-      // If the next handler is a catch-all, we're at the end, and the
-      // next block is that handler.
-    } else if (CatchScope.getHandler(I + 1).isCatchAll()) {
-      NextBlock = CatchScope.getHandler(I + 1).Block;
-      NextIsEnd = true;
-
-      // Otherwise, we're not at the end and we need a new block.
-    } else {
-      NextBlock = CGF.createBasicBlock("catch.fallthrough");
-      EmitNextBlock = true;
-    }
-
-    // Figure out the catch type's index in the LSDA's type table.
-    llvm::CallInst *TypeIndex = CGF.Builder.CreateCall(TypeIDFn, TypeInfo.RTTI);
-    TypeIndex->setDoesNotThrow();
-
-    llvm::Value *MatchesTypeIndex =
-        CGF.Builder.CreateICmpEQ(Selector, TypeIndex, "matches");
-    CGF.Builder.CreateCondBr(MatchesTypeIndex, Handler.Block, NextBlock);
-
-    if (EmitNextBlock)
-      CGF.EmitBlock(NextBlock);
-    if (NextIsEnd)
-      break;
-  }
-
-  CGF.Builder.restoreIP(SavedIP);
-}
-
 /// Emit the structure of the dispatch block for the given catch scope.
 /// It is an invariant that the dispatch block already exists.
 static void emitCatchDispatchBlock(CodeGenFunction &CGF,
                                    EHCatchScope &catchScope) {
-  if (getEHPersonality(CGF).isWasmPersonality())
-    return emitWasmCatchPadBlock(CGF, catchScope);
   if (getEHPersonality(CGF).usesFuncletPads())
     return emitCatchPadBlock(CGF, catchScope);
 
@@ -1103,28 +965,10 @@ void CodeGenFunction::popCatchScope() {
   EHStack.popCatch();
 }
 
-void CodeGenFunction::WasmEmitFallthroughRethrow(
-    llvm::BasicBlock *WasmCatchStartBlock) {
-  assert(WasmCatchStartBlock);
-  // Navigate for the "rethrow" block. For CXX exceptions this was created in
-  // emitWasmCatchPadBlock(). Wasm uses landingpad-style conditional branches
-  // to compare selectors, so we follow the false destination for each of the
-  // cond branches to reach the rethrow block.
-  llvm::BasicBlock *RethrowBlock = WasmCatchStartBlock;
-  while (llvm::Instruction *TI = RethrowBlock->getTerminatorOrNull())
-    RethrowBlock = cast<llvm::CondBrInst>(TI)->getSuccessor(1);
-  assert(RethrowBlock != WasmCatchStartBlock && RethrowBlock->empty());
-  Builder.SetInsertPoint(RethrowBlock);
-  llvm::Function *RethrowInCatchFn =
-      CGM.getIntrinsic(llvm::Intrinsic::wasm_rethrow);
-  EmitNoreturnRuntimeCallOrInvoke(RethrowInCatchFn, {});
-}
-
 void CodeGenFunction::ExitCXXTryStmt(const CXXTryStmt &S, bool IsFnTryBlock) {
   unsigned NumHandlers = S.getNumHandlers();
   EHCatchScope &CatchScope = cast<EHCatchScope>(*EHStack.begin());
   assert(CatchScope.getNumHandlers() == NumHandlers);
-  llvm::BasicBlock *DispatchBlock = CatchScope.getCachedEHDispatchBlock();
 
   // If the catch was not required, bail out now.
   if (!CatchScope.hasEHBranches()) {
@@ -1157,21 +1001,8 @@ void CodeGenFunction::ExitCXXTryStmt(const CXXTryStmt &S, bool IsFnTryBlock) {
     doImplicitRethrow = isa<CXXDestructorDecl>(CurCodeDecl) ||
                         isa<CXXConstructorDecl>(CurCodeDecl);
 
-  // Wasm uses Windows-style EH instructions, but merges all catch clauses into
-  // one big catchpad. So we save the old funclet pad here before we traverse
-  // each catch handler.
+  // Save the old funclet pad here before we traverse each catch handler.
   SaveAndRestore RestoreCurrentFuncletPad(CurrentFuncletPad);
-  llvm::BasicBlock *WasmCatchStartBlock = nullptr;
-  if (getEHPersonality(*this).isWasmPersonality()) {
-    auto *CatchSwitch =
-        cast<llvm::CatchSwitchInst>(DispatchBlock->getFirstNonPHIIt());
-    WasmCatchStartBlock = CatchSwitch->hasUnwindDest()
-                              ? CatchSwitch->getSuccessor(1)
-                              : CatchSwitch->getSuccessor(0);
-    auto *CPI =
-        cast<llvm::CatchPadInst>(WasmCatchStartBlock->getFirstNonPHIIt());
-    CurrentFuncletPad = CPI;
-  }
 
   // Perversely, we emit the handlers backwards precisely because we
   // want them to appear in source order.  In all of these cases, the
@@ -1180,9 +1011,7 @@ void CodeGenFunction::ExitCXXTryStmt(const CXXTryStmt &S, bool IsFnTryBlock) {
   // a catch-all, one of the dispatch blocks will branch to two
   // different handlers, and EmitBlockAfterUses will cause the second
   // handler to be moved before the first.
-  bool HasCatchAll = false;
   for (unsigned I = NumHandlers; I != 0; --I) {
-    HasCatchAll |= Handlers[I - 1].isCatchAll();
     llvm::BasicBlock *CatchBlock = Handlers[I-1].Block;
     EmitBlockAfterUses(CatchBlock);
 
@@ -1227,10 +1056,6 @@ void CodeGenFunction::ExitCXXTryStmt(const CXXTryStmt &S, bool IsFnTryBlock) {
     // Branch out of the try.
     if (HaveInsertPoint())
       Builder.CreateBr(ContBB);
-  }
-
-  if (getEHPersonality(*this).isWasmPersonality() && !HasCatchAll) {
-    WasmEmitFallthroughRethrow(WasmCatchStartBlock);
   }
 
   EmitBlock(ContBB);
@@ -1391,33 +1216,15 @@ void CodeGenFunction::FinallyInfo::exit(CodeGenFunction &CGF) {
   EHCatchScope &catchScope = cast<EHCatchScope>(*CGF.EHStack.begin());
   llvm::BasicBlock *catchBB = catchScope.getHandler(0).Block;
 
-  llvm::BasicBlock *DispatchBlock = nullptr;
-  if (catchScope.hasEHBranches())
-    DispatchBlock = catchScope.getCachedEHDispatchBlock();
   CGF.popCatchScope();
-
-  llvm::CatchPadInst *CPI = nullptr;
 
   // If there are any references to the catch-all block, emit it.
   if (catchBB->use_empty()) {
     delete catchBB;
   } else {
     SaveAndRestore RestoreCurrentFuncletPad(CGF.CurrentFuncletPad);
-    if (getEHPersonality(CGF).isWasmPersonality() && DispatchBlock) {
-      auto *CatchSwitch =
-          cast<llvm::CatchSwitchInst>(DispatchBlock->getFirstNonPHIIt());
-      llvm::BasicBlock *CatchStartBlock = CatchSwitch->hasUnwindDest()
-                                              ? CatchSwitch->getSuccessor(1)
-                                              : CatchSwitch->getSuccessor(0);
-      CPI = cast<llvm::CatchPadInst>(CatchStartBlock->getFirstNonPHIIt());
-      CGF.CurrentFuncletPad = CPI;
-    }
-
     CGBuilderTy::InsertPoint savedIP = CGF.Builder.saveAndClearIP();
     CGF.EmitBlock(catchBB);
-
-    if (CPI)
-      CGF.EHStack.pushCleanup<CatchRetScope>(NormalCleanup, CPI);
 
     llvm::Value *exn = nullptr;
 
@@ -1438,11 +1245,6 @@ void CodeGenFunction::FinallyInfo::exit(CodeGenFunction &CGF) {
 
     // Thread a jump through the finally cleanup.
     CGF.EmitBranchThroughCleanup(RethrowDest);
-
-    // The catchret must be emitted while the catchpad is active. The branch
-    // through the finally cleanup is then resolved after leaving the catchpad.
-    if (CPI)
-      CGF.PopCleanupBlock();
 
     CGF.Builder.restoreIP(savedIP);
   }

@@ -673,62 +673,6 @@ let Class = OverflowBehaviorType in {
   }]>;
 }
 
-let Class = HLSLAttributedResourceType in {
-  def : Property<"resClass", UInt32> {
-    let Read = [{ static_cast<uint32_t>(node->getAttrs().ResourceClass) }];
-  }
-  def : Property<"resDimension", UInt32> {
-    let Read = [{ static_cast<uint32_t>(node->getAttrs().ResourceDimension) }];
-  }
-  def : Property<"isROV", Bool> {
-    let Read = [{ node->getAttrs().IsROV }];
-  }
-  def : Property<"rawBuffer", Bool> {
-    let Read = [{ node->getAttrs().RawBuffer }];
-  }
-  def : Property<"isCounter", Bool> {
-    let Read = [{ node->getAttrs().IsCounter }];
-  }
-  def : Property<"wrappedTy", QualType> {
-    let Read = [{ node->getWrappedType() }];
-  }
-  def : Property<"containedTy", QualType> {
-    let Read = [{ node->getContainedType() }];
-  }
-  def : Property<"isArray", Bool> {
-    let Read = [{ node->getAttrs().IsArray }];
-  }
-  def : Property<"sampleCountExpr", Optional<ExprRef>> {
-    let Read = [{ makeOptionalFromPointer(node->getSampleCountExpr()) }];
-  }
-  def : Creator<[{
-    HLSLAttributedResourceType::Attributes attrs(
-        static_cast<llvm::dxil::ResourceClass>(resClass),
-        static_cast<llvm::dxil::ResourceDimension>(resDimension), isROV,
-        rawBuffer, isCounter, isArray,
-        makePointerFromOptional(sampleCountExpr));
-    return ctx.getHLSLAttributedResourceType(wrappedTy, containedTy, attrs);
-  }]>;
-}
-
-let Class = HLSLInlineSpirvType in {
-  def : Property<"opcode", UInt32> {
-    let Read = [{ node->getOpcode() }];
-  }
-  def : Property<"size", UInt32> {
-    let Read = [{ node->getSize() }];
-  }
-  def : Property<"alignment", UInt32> {
-    let Read = [{ node->getAlignment() }];
-  }
-  def : Property<"operands", Array<HLSLSpirvOperand>> {
-    let Read = [{ node->getOperands() }];
-  }
-  def : Creator<[{
-    return ctx.getHLSLInlineSpirvType(opcode, size, alignment, operands);
-  }]>;
-}
-
 let Class = DependentAddressSpaceType in {
   def : Property<"pointeeType", QualType> {
     let Read = [{ node->getPointeeType() }];
@@ -884,13 +828,7 @@ let Class = BuiltinType in {
       case BuiltinType::ID: return ctx.SINGLETON_ID;
 #include "clang/Basic/AMDGPUTypes.def"
 
-#define HLSL_INTANGIBLE_TYPE(NAME, ID, SINGLETON_ID) \
-      case BuiltinType::ID: return ctx.SINGLETON_ID;
-#include "clang/Basic/HLSLIntangibleTypes.def"
 
-#define HLSL_PACKED_TYPE(NAME, ID, SINGLETON_ID) \
-      case BuiltinType::ID: return ctx.SINGLETON_ID;
-#include "clang/Basic/HLSLPackedTypes.def"
 
 #define SPIRV_TYPE(NAME, ID, SINGLETON_ID) \
       case BuiltinType::ID: return ctx.SINGLETON_ID;

@@ -59,11 +59,9 @@ static void CheckPreprocessingOptions(const Driver &D, const ArgList &Args) {
                                options::OPT_fno_minimize_whitespace,
                                options::OPT_fkeep_system_includes,
                                options::OPT_fno_keep_system_includes)) {
-    if (!Args.hasArg(options::OPT_E) && !Args.hasArg(options::OPT__SLASH_P) &&
-        !Args.hasArg(options::OPT__SLASH_EP) && !D.CCCIsCPP()) {
+    if (!Args.hasArg(options::OPT_E) && !D.CCCIsCPP()) {
       D.Diag(clang::diag::err_drv_argument_only_allowed_with)
-          << A->getBaseArg().getAsString(Args)
-          << (D.IsCLMode() ? "/E, /P or /EP" : "-E");
+          << A->getBaseArg().getAsString(Args) << "-E";
     }
   }
 }
@@ -689,7 +687,7 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
 
       // If user provided -o, that is the dependency target, except
       // when we are only generating a dependency file.
-      Arg *OutputOpt = Args.getLastArg(options::OPT_o, options::OPT__SLASH_Fo);
+      Arg *OutputOpt = Args.getLastArg(options::OPT_o);
       if (OutputOpt && Output.getType() != types::TY_Dependencies) {
         DepTarget = OutputOpt->getValue();
       } else {
@@ -812,38 +810,6 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
   // wonky, but we include looking for .gch so we can support seamless
   // replacement into a build system already set up to be generating
   // .gch files.
-
-  if (getToolChain().getDriver().IsCLMode()) {
-    const Arg *YcArg = Args.getLastArg(options::OPT__SLASH_Yc);
-    const Arg *YuArg = Args.getLastArg(options::OPT__SLASH_Yu);
-    if (YcArg && JA.getKind() >= Action::PrecompileJobClass &&
-        JA.getKind() <= Action::AssembleJobClass) {
-      CmdArgs.push_back(Args.MakeArgString("-building-pch-with-obj"));
-      // -fpch-instantiate-templates is the default when creating
-      // precomp using /Yc
-      if (Args.hasFlag(options::OPT_fpch_instantiate_templates,
-                       options::OPT_fno_pch_instantiate_templates, true))
-        CmdArgs.push_back(Args.MakeArgString("-fpch-instantiate-templates"));
-    }
-    if (YcArg || YuArg) {
-      StringRef ThroughHeader = YcArg ? YcArg->getValue() : YuArg->getValue();
-      if (!isa<PrecompileJobAction>(JA)) {
-        CmdArgs.push_back("-include-pch");
-        CmdArgs.push_back(Args.MakeArgString(D.GetClPchPath(
-            C, !ThroughHeader.empty()
-                   ? ThroughHeader
-                   : llvm::sys::path::filename(Inputs[0].getBaseInput()))));
-      }
-
-      if (ThroughHeader.empty()) {
-        CmdArgs.push_back(Args.MakeArgString(
-            Twine("-pch-through-hdrstop-") + (YcArg ? "create" : "use")));
-      } else {
-        CmdArgs.push_back(
-            Args.MakeArgString(Twine("-pch-through-header=") + ThroughHeader));
-      }
-    }
-  }
 
   bool RenderedImplicitInclude = false;
   for (const Arg *A : Args.filtered(options::OPT_clang_i_Group)) {
@@ -1384,9 +1350,6 @@ void Clang::AddX86TargetArgs(const ArgList &Args,
       D.Diag(diag::err_drv_unsupported_option_argument)
           << A->getSpelling() << Value;
     }
-  } else if (D.IsCLMode()) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("-x86-asm-syntax=intel");
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_mskip_rax_setup,
@@ -2855,62 +2818,6 @@ static void RenderOpenCLOptions(const ArgList &Args, ArgStringList &CmdArgs,
   }
 }
 
-static void RenderHLSLOptions(const Driver &D, const ArgList &Args,
-                              ArgStringList &CmdArgs, types::ID InputType) {
-  const unsigned ForwardedArguments[] = {
-      options::OPT_hlsl_all_resources_bound,
-      options::OPT_dxil_validator_version,
-      options::OPT_res_may_alias,
-      options::OPT_D,
-      options::OPT_I,
-      options::OPT_O,
-      options::OPT_emit_llvm,
-      options::OPT_emit_obj,
-      options::OPT_disable_llvm_passes,
-      options::OPT_fnative_half_type,
-      options::OPT_fnative_int16_type,
-      options::OPT_fmatrix_memory_layout_EQ,
-      options::OPT_hlsl_entrypoint,
-      options::OPT_fdx_rootsignature_define,
-      options::OPT_fdx_rootsignature_version,
-      options::OPT_fdx_semantic_signature_packing_mode_EQ,
-      options::OPT_fhlsl_spv_use_unknown_image_format,
-      options::OPT_fhlsl_spv_use_legacy_buffer_matrix_order,
-      options::OPT_fhlsl_spv_enable_maximal_reconvergence,
-      options::OPT_fhlsl_spv_preserve_interface};
-  if (!types::isHLSL(InputType))
-    return;
-  for (const auto &Arg : ForwardedArguments)
-    if (const auto *A = Args.getLastArg(Arg))
-      A->renderAsInput(Args, CmdArgs);
-  // Add the default headers if dxc_no_stdinc is not set.
-  if (!Args.hasArg(options::OPT_dxc_no_stdinc) &&
-      !Args.hasArg(options::OPT_nostdinc))
-    CmdArgs.push_back("-finclude-default-header");
-
-  if (Args.hasArg(options::OPT_dxc_Zss)) {
-    if (Args.hasArg(options::OPT_dxc_Zsb))
-      D.Diag(diag::err_drv_dxc_invalid_shader_hash);
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("-dx-Zss");
-  }
-  if (Arg *A = Args.getLastArg(options::OPT_dxc_Zsb))
-    A->claim(); // /Zsb is the default behavior, no need to forward it to llc.
-  if (Args.hasArg(options::OPT_dxc_source_in_debug_module)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--dx-source-in-debug-module");
-  }
-  if (Args.hasArg(options::OPT_dxc_Qstrip_debug)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--dx-strip-debug");
-  }
-  if (Args.hasArg(options::OPT_dxc_Qpdb_in_private)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--dx-pdb-in-private");
-  }
-  CmdArgs.push_back("-load-bool-from-mem=nonzero");
-}
-
 static void RenderOpenACCOptions(const Driver &D, const ArgList &Args,
                                  ArgStringList &CmdArgs, types::ID InputType) {
   if (!Args.hasArg(options::OPT_fopenacc))
@@ -3421,31 +3328,9 @@ static void RenderObjCOptions(const ToolChain &TC, const Driver &D,
 
 static void RenderDiagnosticsOptions(const Driver &D, const ArgList &Args,
                                      ArgStringList &CmdArgs) {
-  bool CaretDefault = true;
-  bool ColumnDefault = true;
-
-  if (const Arg *A = Args.getLastArg(options::OPT__SLASH_diagnostics_classic,
-                                     options::OPT__SLASH_diagnostics_column,
-                                     options::OPT__SLASH_diagnostics_caret)) {
-    switch (A->getOption().getID()) {
-    case options::OPT__SLASH_diagnostics_caret:
-      CaretDefault = true;
-      ColumnDefault = true;
-      break;
-    case options::OPT__SLASH_diagnostics_column:
-      CaretDefault = false;
-      ColumnDefault = true;
-      break;
-    case options::OPT__SLASH_diagnostics_classic:
-      CaretDefault = false;
-      ColumnDefault = false;
-      break;
-    }
-  }
-
   // -fcaret-diagnostics is default.
   if (!Args.hasFlag(options::OPT_fcaret_diagnostics,
-                    options::OPT_fno_caret_diagnostics, CaretDefault))
+                    options::OPT_fno_caret_diagnostics, true))
     CmdArgs.push_back("-fno-caret-diagnostics");
 
   Args.addOptOutFlag(CmdArgs, options::OPT_fdiagnostics_fixit_info,
@@ -3464,13 +3349,6 @@ static void RenderDiagnosticsOptions(const Driver &D, const ArgList &Args,
 
   Args.addOptOutFlag(CmdArgs, options::OPT_flifetime_safety_c,
                      options::OPT_fno_lifetime_safety_c);
-
-  if (const Arg *A =
-          Args.getLastArg(options::OPT_fdiagnostics_hotness_threshold_EQ)) {
-    std::string Opt =
-        std::string("-fdiagnostics-hotness-threshold=") + A->getValue();
-    CmdArgs.push_back(Args.MakeArgString(Opt));
-  }
 
   if (const Arg *A =
           Args.getLastArg(options::OPT_fdiagnostics_misexpect_tolerance_EQ)) {
@@ -3521,7 +3399,7 @@ static void RenderDiagnosticsOptions(const Driver &D, const ArgList &Args,
     CmdArgs.push_back("-fdiagnostics-absolute-paths");
 
   if (!Args.hasFlag(options::OPT_fshow_column, options::OPT_fno_show_column,
-                    ColumnDefault))
+                    true))
     CmdArgs.push_back("-fno-show-column");
 
   Args.addOptOutFlag(CmdArgs, options::OPT_fspell_checking,
@@ -3953,55 +3831,39 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
 
 static void ProcessVSRuntimeLibrary(const ToolChain &TC, const ArgList &Args,
                                     ArgStringList &CmdArgs) {
-  unsigned RTOptionID = options::OPT__SLASH_MT;
-
-  if (Args.hasArg(options::OPT__SLASH_LDd))
-    // The /LDd option implies /MTd. The dependent lib part can be overridden,
-    // but defining _DEBUG is sticky.
-    RTOptionID = options::OPT__SLASH_MTd;
-
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_M_Group))
-    RTOptionID = A->getOption().getID();
-
-  if (Arg *A = Args.getLastArg(options::OPT_fms_runtime_lib_EQ)) {
-    RTOptionID = llvm::StringSwitch<unsigned>(A->getValue())
-                     .Case("static", options::OPT__SLASH_MT)
-                     .Case("static_dbg", options::OPT__SLASH_MTd)
-                     .Case("dll", options::OPT__SLASH_MD)
-                     .Case("dll_dbg", options::OPT__SLASH_MDd)
-                     .Default(options::OPT__SLASH_MT);
-  }
+  enum class Runtime { Static, StaticDebug, DLL, DLLDebug };
+  Runtime RT = Runtime::Static;
+  if (Arg *A = Args.getLastArg(options::OPT_fms_runtime_lib_EQ))
+    RT = llvm::StringSwitch<Runtime>(A->getValue())
+             .Case("static_dbg", Runtime::StaticDebug)
+             .Case("dll", Runtime::DLL)
+             .Case("dll_dbg", Runtime::DLLDebug)
+             .Default(Runtime::Static);
 
   StringRef FlagForCRT;
-  switch (RTOptionID) {
-  case options::OPT__SLASH_MD:
-    if (Args.hasArg(options::OPT__SLASH_LDd))
-      CmdArgs.push_back("-D_DEBUG");
+  switch (RT) {
+  case Runtime::DLL:
     CmdArgs.push_back("-D_MT");
     CmdArgs.push_back("-D_DLL");
     FlagForCRT = "--dependent-lib=msvcrt";
     break;
-  case options::OPT__SLASH_MDd:
+  case Runtime::DLLDebug:
     CmdArgs.push_back("-D_DEBUG");
     CmdArgs.push_back("-D_MT");
     CmdArgs.push_back("-D_DLL");
     FlagForCRT = "--dependent-lib=msvcrtd";
     break;
-  case options::OPT__SLASH_MT:
-    if (Args.hasArg(options::OPT__SLASH_LDd))
-      CmdArgs.push_back("-D_DEBUG");
+  case Runtime::Static:
     CmdArgs.push_back("-D_MT");
     CmdArgs.push_back("-flto-visibility-public-std");
     FlagForCRT = "--dependent-lib=libcmt";
     break;
-  case options::OPT__SLASH_MTd:
+  case Runtime::StaticDebug:
     CmdArgs.push_back("-D_DEBUG");
     CmdArgs.push_back("-D_MT");
     CmdArgs.push_back("-flto-visibility-public-std");
     FlagForCRT = "--dependent-lib=libcmtd";
     break;
-  default:
-    llvm_unreachable("Unexpected option ID.");
   }
 
   if (Args.hasArg(options::OPT_fms_omit_default_lib)) {
@@ -4029,13 +3891,6 @@ static void ProcessVSRuntimeLibrary(const ToolChain &TC, const ArgList &Args,
     if (const Arg *A = Args.getLastArg(options::OPT_fms_runtime_lib_EQ)) {
       StringRef RuntimeVal = A->getValue();
       if (RuntimeVal == "dll_dbg")
-        IsDebugBuild = true;
-    }
-
-    // Check for /MDd flag (dynamic debug CRT), use getLastArg to handle
-    // overriding options (e.g., /MDd /MD -> /MD wins)
-    if (const Arg *A = Args.getLastArg(options::OPT__SLASH_M_Group)) {
-      if (A->getOption().matches(options::OPT__SLASH_MDd))
         IsDebugBuild = true;
     }
 
@@ -4338,15 +4193,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       } else {
         CmdArgs.push_back("-emit-llvm-bc");
       }
-    } else if (JA.getType() == types::TY_IFS ||
-               JA.getType() == types::TY_IFS_CPP) {
-      StringRef ArgStr =
-          Args.hasArg(options::OPT_interface_stub_version_EQ)
-              ? Args.getLastArgValue(options::OPT_interface_stub_version_EQ)
-              : "ifs-v1";
-      CmdArgs.push_back("-emit-interface-stubs");
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine("-interface-stub-version=") + ArgStr));
     } else if (JA.getType() == types::TY_PP_Asm) {
       CmdArgs.push_back("-S");
     } else if (JA.getType() == types::TY_AST) {
@@ -5163,10 +5009,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   RenderTargetOptions(Triple, Args, KernelOrKext, CmdArgs);
 
-  // Add clang-cl arguments.
   types::ID InputType = Input.getType();
-  if (D.IsCLMode())
-    AddClangCLArgs(Args, InputType, CmdArgs);
 
   llvm::codegenoptions::DebugInfoKind DebugInfoKind =
       llvm::codegenoptions::NoDebugInfo;
@@ -5345,23 +5188,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddAllArgs(CmdArgs, options::OPT_R_Group);
 
-  for (const Arg *A :
-       Args.filtered(options::OPT_W_Group, options::OPT__SLASH_wd)) {
+  for (const Arg *A : Args.filtered(options::OPT_W_Group)) {
     A->claim();
-    if (A->getOption().getID() == options::OPT__SLASH_wd) {
-      unsigned WarningNumber;
-      if (StringRef(A->getValue()).getAsInteger(10, WarningNumber)) {
-        D.Diag(diag::err_drv_invalid_int_value)
-            << A->getAsString(Args) << A->getValue();
-        continue;
-      }
-
-      if (auto Group = diagGroupFromCLWarningID(WarningNumber)) {
-        CmdArgs.push_back(Args.MakeArgString(
-            "-Wno-" + DiagnosticIDs::getWarningOptionForGroup(*Group)));
-      }
-      continue;
-    }
     A->render(Args, CmdArgs);
   }
 
@@ -5395,7 +5223,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   //
   // If a std is supplied, only add -trigraphs if it follows the
   // option.
-  bool ImplyVCPPCVer = false;
   bool ImplyVCPPCXXVer = false;
   const Arg *Std = Args.getLastArg(options::OPT_std_EQ, options::OPT_ansi);
   if (Std) {
@@ -5434,18 +5261,13 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     // doesn't match. For the time being just ignore this for C++ inputs;
     // eventually we want to do all the standard defaulting here instead of
     // splitting it between the driver and clang -cc1.
-    if (!types::isCXX(InputType)) {
-      if (!Args.hasArg(options::OPT__SLASH_std)) {
-        Args.AddAllArgsTranslated(CmdArgs, options::OPT_std_default_EQ, "-std=",
-                                  /*Joined=*/true);
-      } else
-        ImplyVCPPCVer = true;
-    }
+    if (!types::isCXX(InputType))
+      Args.AddAllArgsTranslated(CmdArgs, options::OPT_std_default_EQ, "-std=",
+                                /*Joined=*/true);
     else if (IsWindowsMSVC)
       ImplyVCPPCXXVer = true;
 
-    if (IsSYCL && types::isCXX(InputType) &&
-        !Args.hasArg(options::OPT__SLASH_std) && !IsWindowsMSVC)
+    if (IsSYCL && types::isCXX(InputType) && !IsWindowsMSVC)
       // For SYCL, we default to -std=c++17 for all compilations. Use of -std
       // on the command line will override. On Windows MSVC, this is handled
       // by the ImplyVCPPCXXVer path below.
@@ -5501,16 +5323,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_fconstexpr_steps_EQ);
 
   Args.AddLastArg(CmdArgs, options::OPT_fexperimental_library);
-
-  if (CLANG_USE_EXPERIMENTAL_CONST_INTERP) {
-    Args.ClaimAllArgs(options::OPT_fexperimental_new_constant_interpreter);
-    Args.AddLastArg(CmdArgs,
-                    options::OPT_fno_experimental_new_constant_interpreter);
-  } else {
-    Args.ClaimAllArgs(options::OPT_fno_experimental_new_constant_interpreter);
-    Args.AddLastArg(CmdArgs,
-                    options::OPT_fexperimental_new_constant_interpreter);
-  }
 
   if (Arg *A = Args.getLastArg(options::OPT_fbracket_depth_EQ)) {
     CmdArgs.push_back("-fbracket-depth");
@@ -6033,9 +5845,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // Forward -cl options to -cc1
   RenderOpenCLOptions(Args, CmdArgs, InputType);
 
-  // Forward hlsl options to -cc1
-  RenderHLSLOptions(D, Args, CmdArgs, InputType);
-
   // Forward OpenACC options to -cc1
   RenderOpenACCOptions(D, Args, CmdArgs, InputType);
 
@@ -6271,7 +6080,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (auto MSAnonOpt = MSAnonymousStructsOptionToUseOrNull(Args))
     CmdArgs.push_back(MSAnonOpt);
 
-  if (Triple.isWindowsMSVCEnvironment() && !D.IsCLMode() &&
+  if (Triple.isWindowsMSVCEnvironment() &&
       Args.hasArg(options::OPT_fms_runtime_lib_EQ))
     ProcessVSRuntimeLibrary(getToolChain(), Args, CmdArgs);
 
@@ -6304,77 +6113,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         Args.MakeArgString("-fms-compatibility-version=" + MSVT.getAsString()));
 
   bool IsMSVC2015Compatible = MSVT.getMajor() >= 19;
-  if (ImplyVCPPCVer) {
-    StringRef LanguageStandard;
-    if (const Arg *StdArg = Args.getLastArg(options::OPT__SLASH_std)) {
-      Std = StdArg;
-      LanguageStandard = llvm::StringSwitch<StringRef>(StdArg->getValue())
-                             .Case("c11", "-std=c11")
-                             .Case("c17", "-std=c17")
-                             // If you add cases below for spellings that are
-                             // not in LangStandards.def, update
-                             // TransferableCommand::tryParseStdArg() in
-                             // lib/Tooling/InterpolatingCompilationDatabase.cpp
-                             // to match.
-                             // TODO: add c23 when MSVC supports it.
-                             .Case("clatest", "-std=c23")
-                             .Default("");
-      if (LanguageStandard.empty())
-        D.Diag(clang::diag::warn_drv_unused_argument)
-            << StdArg->getAsString(Args);
-    }
-    CmdArgs.push_back(LanguageStandard.data());
-  }
   if (ImplyVCPPCXXVer) {
-    StringRef LanguageStandard;
-    if (const Arg *StdArg = Args.getLastArg(options::OPT__SLASH_std)) {
-      Std = StdArg;
-      LanguageStandard = llvm::StringSwitch<StringRef>(StdArg->getValue())
-                             .Case("c++14", "-std=c++14")
-                             .Case("c++17", "-std=c++17")
-                             .Case("c++20", "-std=c++20")
-                             .Case("c++23", "-std=c++23")
-                             // If you add cases below for spellings that are
-                             // not in LangStandards.def, update
-                             // TransferableCommand::tryParseStdArg() in
-                             // lib/Tooling/InterpolatingCompilationDatabase.cpp
-                             // to match.
-                             // TODO add c++26, c++29 when MSVC supports
-                             // it.
-                             .Case("c++23preview", "-std=c++23")
-                             .Case("c++26preview", "-std=c++26")
-                             .Case("c++latest", "-std=c++2d")
-                             .Default("");
-      if (IsSYCL) {
-        const LangStandard *LangStd =
-            LangStandard::getLangStandardForName(StdArg->getValue());
-        if (LangStd) {
-          // Use of /std: with 'C' is not supported for SYCL.
-          if (LangStd->getLanguage() == Language::C)
-            D.Diag(diag::err_drv_argument_not_allowed_with)
-                << StdArg->getAsString(Args) << "-fsycl";
-          // SYCL requires C++17 or later.
-          else if (LangStd->isCPlusPlus() && !LangStd->isCPlusPlus17())
-            D.Diag(diag::err_drv_sycl_requires_cxx17)
-                << StdArg->getAsString(Args);
-        }
-      }
-      if (LanguageStandard.empty())
-        D.Diag(clang::diag::warn_drv_unused_argument)
-            << StdArg->getAsString(Args);
-    }
-
-    if (LanguageStandard.empty()) {
-      if (IsSYCL)
-        // For SYCL, C++17 is the default.
-        LanguageStandard = "-std=c++17";
-      else if (IsMSVC2015Compatible)
-        LanguageStandard = "-std=c++14";
-      else
-        LanguageStandard = "-std=c++11";
-    }
-
-    CmdArgs.push_back(LanguageStandard.data());
+    if (IsSYCL)
+      // For SYCL, C++17 is the default.
+      CmdArgs.push_back("-std=c++17");
+    else if (IsMSVC2015Compatible)
+      CmdArgs.push_back("-std=c++14");
+    else
+      CmdArgs.push_back("-std=c++11");
   }
 
   Args.addOptInFlag(CmdArgs, options::OPT_fborland_extensions,
@@ -6486,17 +6232,13 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("-fapplication-extension");
 
   // Handle GCC-style exception args.
-  bool EH = false;
-  if (!C.getDriver().IsCLMode())
-    EH = addExceptionArgs(Args, InputType, TC, KernelOrKext,
-                          IsDeviceOffloadAction, Runtime, CmdArgs);
+  bool EH = addExceptionArgs(Args, InputType, TC, KernelOrKext,
+                             IsDeviceOffloadAction, Runtime, CmdArgs);
 
-  if (Arg *A = Args.getLastArg(
-          options::OPT_fms_cxx_eh4, options::OPT_fno_ms_cxx_eh4,
-          options::OPT__SLASH_d2FH4, options::OPT__SLASH_d2FH4_)) {
+  if (Arg *A = Args.getLastArg(options::OPT_fms_cxx_eh4,
+                               options::OPT_fno_ms_cxx_eh4)) {
     A->claim();
-    if (A->getOption().matches(options::OPT_fms_cxx_eh4) ||
-        A->getOption().matches(options::OPT__SLASH_d2FH4))
+    if (A->getOption().matches(options::OPT_fms_cxx_eh4))
       CmdArgs.push_back("-fms-cxx-eh4");
     else
       CmdArgs.push_back("-fno-ms-cxx-eh4");
@@ -6505,8 +6247,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // Handle exception personalities
   Arg *A = Args.getLastArg(
       options::OPT_fsjlj_exceptions, options::OPT_fseh_exceptions,
-      options::OPT_fdwarf_exceptions, options::OPT_fwasm_exceptions,
-      options::OPT_femscripten_exceptions);
+      options::OPT_fdwarf_exceptions);
   if (A) {
     const Option &Opt = A->getOption();
     if (Opt.matches(options::OPT_fsjlj_exceptions))
@@ -6515,10 +6256,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-exception-model=seh");
     if (Opt.matches(options::OPT_fdwarf_exceptions))
       CmdArgs.push_back("-exception-model=dwarf");
-    if (Opt.matches(options::OPT_fwasm_exceptions))
-      CmdArgs.push_back("-exception-model=wasm");
-    if (Opt.matches(options::OPT_femscripten_exceptions))
-      CmdArgs.push_back("-exception-model=emscripten");
   } else {
     switch (TC.GetExceptionModel(Args)) {
     default:
@@ -7060,16 +6797,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Output.getType() == types::TY_Dependencies) {
     // Handled with other dependency code.
   } else if (Output.isFilename()) {
-    if (Output.getType() == clang::driver::types::TY_IFS_CPP ||
-        Output.getType() == clang::driver::types::TY_IFS) {
-      SmallString<128> OutputFilename(Output.getFilename());
-      llvm::sys::path::replace_extension(OutputFilename, "ifs");
-      CmdArgs.push_back("-o");
-      CmdArgs.push_back(Args.MakeArgString(OutputFilename));
-    } else {
-      CmdArgs.push_back("-o");
-      CmdArgs.push_back(Output.getFilename());
-    }
+    CmdArgs.push_back("-o");
+    CmdArgs.push_back(Output.getFilename());
   } else {
     assert(Output.isNothing() && "Invalid output.");
   }
@@ -7096,13 +6825,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     C.addCommand(std::make_unique<Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(), Exec, CmdArgs, Inputs,
         Output, D.getPrependArg()));
-  }
-
-  // Make the compile command echo its inputs for /showFilenames.
-  if (Output.getType() == types::TY_Object &&
-      Args.hasFlag(options::OPT__SLASH_showFilenames,
-                   options::OPT__SLASH_showFilenames_, false)) {
-    C.getJobs().getJobs().back()->PrintInputFilenames = true;
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_pg))
@@ -7269,373 +6991,6 @@ ObjCRuntime Clang::AddObjCRuntimeArgs(const ArgList &args,
     cmdArgs.push_back(
         args.MakeArgString("-fobjc-runtime=" + runtime.getAsString()));
   return runtime;
-}
-
-static bool maybeConsumeDash(const std::string &EH, size_t &I) {
-  bool HaveDash = (I + 1 < EH.size() && EH[I + 1] == '-');
-  I += HaveDash;
-  return !HaveDash;
-}
-
-namespace {
-struct EHFlags {
-  bool Synch = false;
-  bool Asynch = false;
-  bool NoUnwindC = false;
-};
-} // end anonymous namespace
-
-/// /EH controls whether to run destructor cleanups when exceptions are
-/// thrown.  There are three modifiers:
-/// - s: Cleanup after "synchronous" exceptions, aka C++ exceptions.
-/// - a: Cleanup after "asynchronous" exceptions, aka structured exceptions.
-///      The 'a' modifier is unimplemented and fundamentally hard in LLVM IR.
-/// - c: Assume that extern "C" functions are implicitly nounwind.
-/// The default is /EHs-c-, meaning cleanups are disabled.
-static EHFlags parseClangCLEHFlags(const Driver &D, const ArgList &Args,
-                                   bool isWindowsMSVC) {
-  EHFlags EH;
-
-  std::vector<std::string> EHArgs =
-      Args.getAllArgValues(options::OPT__SLASH_EH);
-  for (const auto &EHVal : EHArgs) {
-    for (size_t I = 0, E = EHVal.size(); I != E; ++I) {
-      switch (EHVal[I]) {
-      case 'a':
-        EH.Asynch = maybeConsumeDash(EHVal, I);
-        if (EH.Asynch) {
-          // Async exceptions are Windows MSVC only.
-          if (!isWindowsMSVC) {
-            EH.Asynch = false;
-            D.Diag(clang::diag::warn_drv_unused_argument) << "/EHa" << EHVal;
-            continue;
-          }
-          EH.Synch = false;
-        }
-        continue;
-      case 'c':
-        EH.NoUnwindC = maybeConsumeDash(EHVal, I);
-        continue;
-      case 's':
-        EH.Synch = maybeConsumeDash(EHVal, I);
-        if (EH.Synch)
-          EH.Asynch = false;
-        continue;
-      default:
-        break;
-      }
-      D.Diag(clang::diag::err_drv_invalid_value) << "/EH" << EHVal;
-      break;
-    }
-  }
-  // The /GX, /GX- flags are only processed if there are not /EH flags.
-  // The default is that /GX is not specified.
-  if (EHArgs.empty() &&
-      Args.hasFlag(options::OPT__SLASH_GX, options::OPT__SLASH_GX_,
-                   /*Default=*/false)) {
-    EH.Synch = true;
-    EH.NoUnwindC = true;
-  }
-
-  if (Args.hasArg(options::OPT__SLASH_kernel)) {
-    EH.Synch = false;
-    EH.NoUnwindC = false;
-    EH.Asynch = false;
-  }
-
-  return EH;
-}
-
-void Clang::AddClangCLArgs(const ArgList &Args, types::ID InputType,
-                           ArgStringList &CmdArgs) const {
-  bool isNVPTX = getToolChain().getTriple().isNVPTX();
-
-  ProcessVSRuntimeLibrary(getToolChain(), Args, CmdArgs);
-
-  if (Arg *ShowIncludes =
-          Args.getLastArg(options::OPT__SLASH_showIncludes,
-                          options::OPT__SLASH_showIncludes_user)) {
-    CmdArgs.push_back("--show-includes");
-    if (ShowIncludes->getOption().matches(options::OPT__SLASH_showIncludes))
-      CmdArgs.push_back("-sys-header-deps");
-  }
-
-  // This controls whether or not we emit RTTI data for polymorphic types.
-  if (Args.hasFlag(options::OPT__SLASH_GR_, options::OPT__SLASH_GR,
-                   /*Default=*/false))
-    CmdArgs.push_back("-fno-rtti-data");
-
-  // This controls whether or not we emit stack-protector instrumentation.
-  // In MSVC, Buffer Security Check (/GS) is on by default.
-  if (!isNVPTX && Args.hasFlag(options::OPT__SLASH_GS, options::OPT__SLASH_GS_,
-                               /*Default=*/true)) {
-    CmdArgs.push_back("-stack-protector");
-    CmdArgs.push_back(Args.MakeArgString(Twine(LangOptions::SSPStrong)));
-  }
-
-  const Driver &D = getToolChain().getDriver();
-
-  bool IsWindowsMSVC = getToolChain().getTriple().isWindowsMSVCEnvironment();
-  EHFlags EH = parseClangCLEHFlags(D, Args, IsWindowsMSVC);
-  if (!isNVPTX && (EH.Synch || EH.Asynch)) {
-    if (types::isCXX(InputType))
-      CmdArgs.push_back("-fcxx-exceptions");
-    CmdArgs.push_back("-fexceptions");
-    if (EH.Asynch)
-      CmdArgs.push_back("-fasync-exceptions");
-  }
-  if (types::isCXX(InputType) && EH.Synch && EH.NoUnwindC)
-    CmdArgs.push_back("-fexternc-nounwind");
-
-  // /EP should expand to -E -P.
-  if (Args.hasArg(options::OPT__SLASH_EP)) {
-    CmdArgs.push_back("-E");
-    CmdArgs.push_back("-P");
-  }
-
- if (Args.hasFlag(options::OPT__SLASH_Zc_dllexportInlines_,
-                  options::OPT__SLASH_Zc_dllexportInlines,
-                  false)) {
-  CmdArgs.push_back("-fno-dllexport-inlines");
- }
-
- if (Args.hasFlag(options::OPT__SLASH_Zc_wchar_t_,
-                  options::OPT__SLASH_Zc_wchar_t, false)) {
-   CmdArgs.push_back("-fno-wchar");
- }
-
- if (Args.hasArg(options::OPT__SLASH_kernel)) {
-   llvm::Triple::ArchType Arch = getToolChain().getArch();
-   std::vector<std::string> Values =
-       Args.getAllArgValues(options::OPT__SLASH_arch);
-   if (!Values.empty()) {
-     llvm::SmallSet<std::string, 4> SupportedArches;
-     if (Arch == llvm::Triple::x86)
-       SupportedArches.insert("IA32");
-
-     for (auto &V : Values)
-       if (!SupportedArches.contains(V))
-         D.Diag(diag::err_drv_argument_not_allowed_with)
-             << std::string("/arch:").append(V) << "/kernel";
-   }
-
-   CmdArgs.push_back("-fno-rtti");
-   if (Args.hasFlag(options::OPT__SLASH_GR, options::OPT__SLASH_GR_, false))
-     D.Diag(diag::err_drv_argument_not_allowed_with) << "/GR"
-                                                     << "/kernel";
- }
-
-  if (const Arg *A = Args.getLastArg(options::OPT__SLASH_vlen,
-                                     options::OPT__SLASH_vlen_EQ_256,
-                                     options::OPT__SLASH_vlen_EQ_512)) {
-    llvm::Triple::ArchType AT = getToolChain().getArch();
-    StringRef Default = AT == llvm::Triple::x86 ? "IA32" : "SSE2";
-    StringRef Arch = Args.getLastArgValue(options::OPT__SLASH_arch, Default);
-    llvm::SmallSet<StringRef, 4> Arch512 = {"AVX512F", "AVX512", "AVX10.1",
-                                            "AVX10.2"};
-
-    if (A->getOption().matches(options::OPT__SLASH_vlen_EQ_512)) {
-      if (Arch512.contains(Arch))
-        CmdArgs.push_back("-mprefer-vector-width=512");
-      else
-        D.Diag(diag::warn_drv_argument_not_allowed_with)
-            << "/vlen=512" << std::string("/arch:").append(Arch);
-    } else if (A->getOption().matches(options::OPT__SLASH_vlen_EQ_256)) {
-      if (Arch512.contains(Arch))
-        CmdArgs.push_back("-mprefer-vector-width=256");
-      else if (Arch != "AVX" && Arch != "AVX2")
-        D.Diag(diag::warn_drv_argument_not_allowed_with)
-            << "/vlen=256" << std::string("/arch:").append(Arch);
-    } else {
-      if (Arch == "AVX10.1" || Arch == "AVX10.2")
-        CmdArgs.push_back("-mprefer-vector-width=256");
-    }
-  } else {
-    StringRef Arch = Args.getLastArgValue(options::OPT__SLASH_arch);
-    if (Arch == "AVX10.1" || Arch == "AVX10.2") {
-      CmdArgs.push_back("-mprefer-vector-width=256");
-      CmdArgs.push_back("-target-feature");
-      CmdArgs.push_back("-amx-tile");
-    }
-    if (Arch == "AVX10.2") {
-      CmdArgs.push_back("-target-feature");
-      CmdArgs.push_back("+avx10.2");
-    }
-  }
-
-  Arg *MostGeneralArg = Args.getLastArg(options::OPT__SLASH_vmg);
-  Arg *BestCaseArg = Args.getLastArg(options::OPT__SLASH_vmb);
-  if (MostGeneralArg && BestCaseArg)
-    D.Diag(clang::diag::err_drv_argument_not_allowed_with)
-        << MostGeneralArg->getAsString(Args) << BestCaseArg->getAsString(Args);
-
-  if (MostGeneralArg) {
-    Arg *SingleArg = Args.getLastArg(options::OPT__SLASH_vms);
-    Arg *MultipleArg = Args.getLastArg(options::OPT__SLASH_vmm);
-    Arg *VirtualArg = Args.getLastArg(options::OPT__SLASH_vmv);
-
-    Arg *FirstConflict = SingleArg ? SingleArg : MultipleArg;
-    Arg *SecondConflict = VirtualArg ? VirtualArg : MultipleArg;
-    if (FirstConflict && SecondConflict && FirstConflict != SecondConflict)
-      D.Diag(clang::diag::err_drv_argument_not_allowed_with)
-          << FirstConflict->getAsString(Args)
-          << SecondConflict->getAsString(Args);
-
-    if (SingleArg)
-      CmdArgs.push_back("-fms-memptr-rep=single");
-    else if (MultipleArg)
-      CmdArgs.push_back("-fms-memptr-rep=multiple");
-    else
-      CmdArgs.push_back("-fms-memptr-rep=virtual");
-  }
-
-  if (Args.hasArg(options::OPT_regcall4))
-    CmdArgs.push_back("-regcall4");
-
-  // Parse the default calling convention options.
-  if (Arg *CCArg =
-          Args.getLastArg(options::OPT__SLASH_Gd, options::OPT__SLASH_Gr,
-                          options::OPT__SLASH_Gz, options::OPT__SLASH_Gv,
-                          options::OPT__SLASH_Gregcall)) {
-    unsigned DCCOptId = CCArg->getOption().getID();
-    const char *DCCFlag = nullptr;
-    bool ArchSupported = !isNVPTX;
-    llvm::Triple::ArchType Arch = getToolChain().getArch();
-    switch (DCCOptId) {
-    case options::OPT__SLASH_Gd:
-      DCCFlag = "-fdefault-calling-conv=cdecl";
-      break;
-    case options::OPT__SLASH_Gr:
-      ArchSupported = Arch == llvm::Triple::x86;
-      DCCFlag = "-fdefault-calling-conv=fastcall";
-      break;
-    case options::OPT__SLASH_Gz:
-      ArchSupported = Arch == llvm::Triple::x86;
-      DCCFlag = "-fdefault-calling-conv=stdcall";
-      break;
-    case options::OPT__SLASH_Gv:
-      ArchSupported = Arch == llvm::Triple::x86 || Arch == llvm::Triple::x86_64;
-      DCCFlag = "-fdefault-calling-conv=vectorcall";
-      break;
-    case options::OPT__SLASH_Gregcall:
-      ArchSupported = Arch == llvm::Triple::x86 || Arch == llvm::Triple::x86_64;
-      DCCFlag = "-fdefault-calling-conv=regcall";
-      break;
-    }
-
-    // MSVC doesn't warn if /Gr or /Gz is used on x64, so we don't either.
-    if (ArchSupported && DCCFlag)
-      CmdArgs.push_back(DCCFlag);
-  }
-
-  if (Args.hasArg(options::OPT__SLASH_Gregcall4))
-    CmdArgs.push_back("-regcall4");
-
-  Args.AddLastArg(CmdArgs, options::OPT_vtordisp_mode_EQ);
-
-  if (!Args.hasArg(options::OPT_fdiagnostics_format_EQ)) {
-    CmdArgs.push_back("-fdiagnostics-format");
-    CmdArgs.push_back("msvc");
-  }
-
-  if (Args.hasArg(options::OPT__SLASH_kernel))
-    CmdArgs.push_back("-fms-kernel");
-
-  // Unwind v2 (epilog) information for x64 Windows. MSVC's behavior is not
-  // order-dependent: /d2epilogunwindrequirev2 always wins over /d2epilogunwind.
-  if (Args.hasArg(options::OPT__SLASH_d2epilogunwindrequirev2))
-    CmdArgs.push_back("-fwinx64-eh-unwind=v2-required");
-  else if (Args.hasArg(options::OPT__SLASH_d2epilogunwind))
-    CmdArgs.push_back("-fwinx64-eh-unwind=v2-best-effort");
-
-  // Handle the various /guard options. We don't immediately push back clang
-  // args since there are /d2 args that can modify the behavior of /guard:cf.
-  bool HasCFGuard = false;
-  bool HasCFGuardNoChecks = false;
-  for (const Arg *A : Args.filtered(options::OPT__SLASH_guard)) {
-    StringRef GuardArgs = A->getValue();
-    // The only valid options are "cf", "cf,nochecks", "cf-", "ehcont" and
-    // "ehcont-".
-    if (GuardArgs.equals_insensitive("cf")) {
-      // Emit CFG instrumentation and the table of address-taken functions.
-      HasCFGuard = true;
-      HasCFGuardNoChecks = false;
-    } else if (GuardArgs.equals_insensitive("cf,nochecks")) {
-      // Emit only the table of address-taken functions.
-      HasCFGuard = false;
-      HasCFGuardNoChecks = true;
-    } else if (GuardArgs.equals_insensitive("ehcont")) {
-      // Emit EH continuation table.
-      CmdArgs.push_back("-ehcontguard");
-    } else if (GuardArgs.equals_insensitive("cf-") ||
-               GuardArgs.equals_insensitive("ehcont-")) {
-      // Do nothing, but we might want to emit a security warning in future.
-    } else {
-      D.Diag(diag::err_drv_invalid_value) << A->getSpelling() << GuardArgs;
-    }
-    A->claim();
-  }
-
-  // /d2guardnochecks downgrades /guard:cf to /guard:cf,nochecks (table only).
-  // If CFG is not enabled, it is a no-op.
-  if (Args.hasArg(options::OPT__SLASH_d2guardnochecks)) {
-    if (HasCFGuard) {
-      HasCFGuard = false;
-      HasCFGuardNoChecks = true;
-    }
-  }
-
-  if (HasCFGuard)
-    CmdArgs.push_back("-cfguard");
-  else if (HasCFGuardNoChecks)
-    CmdArgs.push_back("-cfguard-no-checks");
-
-  // Control Flow Guard mechanism for Windows.
-  if (Args.hasArg(options::OPT__SLASH_d2guardcfgdispatch_))
-    CmdArgs.push_back("-fwin-cfg-mechanism=check");
-  else if (Args.hasArg(options::OPT__SLASH_d2guardcfgdispatch))
-    CmdArgs.push_back("-fwin-cfg-mechanism=dispatch");
-
-  for (const auto &FuncOverride :
-       Args.getAllArgValues(options::OPT__SLASH_funcoverride)) {
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine("-loader-replaceable-function=") + FuncOverride));
-  }
-
-  if (Args.hasArg(options::OPT__SLASH_experimental_deterministic)) {
-    CmdArgs.push_back("-Wdate-time");
-
-    if (Args.hasArg(options::OPT_mincremental_linker_compatible)) {
-      D.Diag(diag::err_drv_argument_not_allowed_with)
-          << "/experimental:deterministic"
-          << "/Brepro-";
-    }
-    // CL's sets COFF's OBJ timestamp to a hash of the source file path to get
-    // deterministic result, but we force this timestamp to 0, which also
-    // produces deterministic result.
-    CmdArgs.push_back("-mno-incremental-linker-compatible");
-  }
-
-  bool HasNoDateTime = Args.hasFlag(options::OPT__SLASH_d1nodatetime,
-                                    options::OPT__SLASH_d1nodatetime_, false);
-
-  if (HasNoDateTime)
-    CmdArgs.push_back("-init-datetime-macros=undefined");
-
-  // /Brepro is an alias for -mincremental-linker-compatible option.
-  if (!Args.hasFlag(options::OPT_mincremental_linker_compatible,
-                    options::OPT_mno_incremental_linker_compatible,
-                    getToolChain()
-                        .getTriple()
-                        .isDefaultIncrementalLinkerCompatibleByDefault())) {
-    // Redefine the date/time macros only if /d1nodatetime wasn't specified.
-    // This option does not allow the user redefinitions for these macros.
-    if (!HasNoDateTime)
-      CmdArgs.push_back("-init-datetime-macros=literalone");
-    // Omit tool, current workdir and command line in COFF CV debug section.
-    CmdArgs.push_back("-gno-codeview-command-line");
-    CmdArgs.push_back("-gno-codeview-cwd");
-  }
 }
 
 const char *Clang::getBaseInputName(const ArgList &Args,

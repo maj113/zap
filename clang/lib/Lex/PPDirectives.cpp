@@ -1284,33 +1284,6 @@ private:
   bool save;
 };
 
-/// Process a directive while looking for the through header or a #pragma
-/// hdrstop. The following directives are handled:
-/// #include (to check if it is the through header)
-/// #define (to warn about macros that don't match the PCH)
-/// #pragma (to check for pragma hdrstop).
-/// All other directives are completely discarded.
-void Preprocessor::HandleSkippedDirectiveWhileUsingPCH(Token &Result,
-                                                       SourceLocation HashLoc) {
-  if (const IdentifierInfo *II = Result.getIdentifierInfo()) {
-    if (II->getPPKeywordID() == tok::pp_define) {
-      return HandleDefineDirective(Result,
-                                   /*ImmediatelyAfterHeaderGuard=*/false);
-    }
-    if (SkippingUntilPCHThroughHeader &&
-        II->getPPKeywordID() == tok::pp_include) {
-      return HandleIncludeDirective(HashLoc, Result);
-    }
-    if (SkippingUntilPragmaHdrStop && II->getPPKeywordID() == tok::pp_pragma) {
-      Lex(Result);
-      auto *II = Result.getIdentifierInfo();
-      if (II && II->getName() == "hdrstop")
-        return HandlePragmaHdrstop(Result);
-    }
-  }
-  DiscardUntilEndOfDirective();
-}
-
 /// HandleDirective - This callback is invoked when the lexer sees a # token
 /// at the start of a line.  This consumes the directive, modifies the
 /// lexer/preprocessor state, and advances the lexer(s) so that the next token
@@ -1380,10 +1353,6 @@ void Preprocessor::HandleDirective(Token &Result) {
   // Temporarily enable macro expansion if set so
   // and reset to previous state when returning from this function.
   ResetMacroExpansionHelper helper(this);
-
-  if (SkippingUntilPCHThroughHeader || SkippingUntilPragmaHdrStop)
-    return HandleSkippedDirectiveWhileUsingPCH(Result,
-                                               Introducer.getLocation());
 
   switch (Result.getKind()) {
   case tok::eod:
@@ -2432,12 +2401,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
       IsFrameworkFound, IsImportDecl, IsMapped, LookupFrom, LookupFromFile,
       LookupFilename, RelativePath, SearchPath, SuggestedModule, isAngled);
 
-  if (usingPCHWithThroughHeader() && SkippingUntilPCHThroughHeader) {
-    if (File && isPCHThroughHeader(&File->getFileEntry()))
-      SkippingUntilPCHThroughHeader = false;
-    return {ImportAction::None};
-  }
-
   // Should we enter the source file? Set to Skip if either the source file is
   // known to have no effect beyond its effect on module visibility -- that is,
   // if it's got an include guard that is already defined, set to Import if it
@@ -3348,18 +3311,6 @@ void Preprocessor::HandleDefineDirective(
       Diag(MI->getReplacementToken(NumTokens-1), diag::err_paste_at_end);
       return;
     }
-  }
-
-  // When skipping just warn about macros that do not match.
-  if (SkippingUntilPCHThroughHeader) {
-    const MacroInfo *OtherMI = getMacroInfo(MacroNameTok.getIdentifierInfo());
-    if (!OtherMI || !MI->isIdenticalTo(*OtherMI, *this,
-                             /*Syntactic=*/LangOpts.MicrosoftExt))
-      Diag(MI->getDefinitionLoc(), diag::warn_pp_macro_def_mismatch_with_pch)
-          << MacroNameTok.getIdentifierInfo();
-    // Issue the diagnostic but allow the change if msvc extensions are enabled
-    if (!LangOpts.MicrosoftExt)
-      return;
   }
 
   // Finally, if this identifier already had a macro defined for it, verify that

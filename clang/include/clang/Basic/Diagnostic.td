@@ -56,11 +56,10 @@ class DiagCategory<string Name> {
 }
 
 // Diagnostic Groups.
-class DiagGroup<string Name, list<DiagGroup> subgroups = [], code docs = [{}]> {
+class DiagGroup<string Name, list<DiagGroup> subgroups = []> {
   string GroupName = Name;
   list<DiagGroup> SubGroups = subgroups;
   string CategoryName = "";
-  code Documentation = docs;
 }
 class InGroup<DiagGroup G> { DiagGroup Group = G; }
 //class IsGroup<string Name> { DiagGroup Group = DiagGroup<Name>; }
@@ -81,9 +80,6 @@ class StableId<string Id> { string StableId = Id; }
 // of each of the original diagnostics should be added to the LegacyStableIds
 // list of the new (merged) diagnostic.
 class LegacyStableIds<list<string> Ids> { list<string> LegacyStableIds = Ids; }
-
-// This defines documentation for diagnostic groups.
-include "DiagnosticDocs.td"
 
 // This defines all of the named diagnostic categories.
 include "DiagnosticCategories.td"

@@ -1972,11 +1972,6 @@ bool CastExpr::CastConsistency() const {
   case CK_UserDefinedConversion:    // operator bool()
   case CK_BuiltinFnToFnPtr:
   case CK_FixedPointToBoolean:
-  case CK_HLSLArrayRValue:
-  case CK_HLSLVectorTruncation:
-  case CK_HLSLMatrixTruncation:
-  case CK_HLSLElementwiseCast:
-  case CK_HLSLAggregateSplatCast:
   CheckNoBasePath:
     assert(path_empty() && "Cast kind should not have a base path!");
     break;
@@ -2119,7 +2114,7 @@ ImplicitCastExpr *ImplicitCastExpr::Create(const ASTContext &C, QualType T,
   // std::nullptr_t have special semantics not captured by CK_LValueToRValue.
   assert((Kind != CK_LValueToRValue ||
           !(T->isNullPtrType() ||
-            (T->getAsCXXRecordDecl() && !C.getLangOpts().HLSL))) &&
+            T->getAsCXXRecordDecl())) &&
          "invalid type for lvalue-to-rvalue conversion");
   ImplicitCastExpr *E =
       new (Buffer) ImplicitCastExpr(T, Kind, Operand, PathSize, FPO, VK);
@@ -3793,7 +3788,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case RequiresExprClass:
   case SYCLUniqueStableNameExprClass:
   case PackIndexingExprClass:
-  case HLSLOutArgExprClass:
   case OpenACCAsteriskSizeExprClass:
   case CXXReflectExprClass:
     // These never have a side-effect.
@@ -3854,7 +3848,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
 
   case ParenExprClass:
   case ArraySubscriptExprClass:
-  case MatrixSingleSubscriptExprClass:
   case MatrixSubscriptExprClass:
   case ArraySectionExprClass:
   case OMPArrayShapingExprClass:
@@ -3864,7 +3857,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case BinaryConditionalOperatorClass:
   case CompoundLiteralExprClass:
   case ExtVectorElementExprClass:
-  case MatrixElementExprClass:
   case DesignatedInitExprClass:
   case DesignatedInitUpdateExprClass:
   case ArrayInitLoopExprClass:
@@ -4492,12 +4484,6 @@ unsigned ExtVectorElementExpr::getNumElements() const {
   return 1;
 }
 
-unsigned MatrixElementExpr::getNumElements() const {
-  if (const auto *MT = getType()->getAs<ConstantMatrixType>())
-    return MT->getNumElementsFlattened();
-  return 1;
-}
-
 /// containsDuplicateElements - Return true if any Vector element access is
 /// repeated.
 bool ExtVectorElementExpr::containsDuplicateElements() const {
@@ -4518,80 +4504,6 @@ bool ExtVectorElementExpr::containsDuplicateElements() const {
         return true;
 
   return false;
-}
-
-namespace {
-struct MatrixAccessorFormat {
-  bool IsZeroIndexed = false;
-  unsigned ChunkLen = 0;
-};
-
-static MatrixAccessorFormat GetHLSLMatrixAccessorFormat(StringRef Comp) {
-  assert(!Comp.empty() && Comp[0] == '_' && "invalid matrix accessor");
-
-  MatrixAccessorFormat F;
-  if (Comp.size() >= 2 && Comp[0] == '_' && Comp[1] == 'm') {
-    F.IsZeroIndexed = true;
-    F.ChunkLen = 4; // _mRC
-  } else {
-    F.IsZeroIndexed = false;
-    F.ChunkLen = 3; // _RC
-  }
-
-  assert(F.ChunkLen != 0 && "unrecognized matrix swizzle format");
-  assert(Comp.size() % F.ChunkLen == 0 &&
-         "matrix swizzle accessor has invalid length");
-  return F;
-}
-
-template <typename Fn>
-static bool ForEachMatrixAccessorIndex(StringRef Comp,
-                                       const ConstantMatrixType *MT, Fn &&F) {
-  auto Format = GetHLSLMatrixAccessorFormat(Comp);
-
-  for (unsigned I = 0, E = Comp.size(); I < E; I += Format.ChunkLen) {
-    unsigned Row = 0, Col = 0;
-    unsigned ZeroIndexOffset = static_cast<unsigned>(Format.IsZeroIndexed);
-    unsigned OneIndexOffset = static_cast<unsigned>(!Format.IsZeroIndexed);
-    Row = static_cast<unsigned>(Comp[I + ZeroIndexOffset + 1] - '0') -
-          OneIndexOffset;
-    Col = static_cast<unsigned>(Comp[I + ZeroIndexOffset + 2] - '0') -
-          OneIndexOffset;
-
-    assert(Row < MT->getNumRows() && Col < MT->getNumColumns() &&
-           "matrix swizzle index out of bounds");
-    // NOTE: AST layer has no access to LangOptions so we will default to row
-    // major b\c all other AST matrix representations are row major.
-    // However in codegen we need to convert to column major if the flag
-    // requires it.
-    const unsigned Index = MT->getFlattenedIndex(Row, Col, /*IsRowMajor*/ true);
-    // Callback returns true to continue, false to stop early.
-    if (!F(Index))
-      return false;
-  }
-  return true;
-}
-
-} // namespace
-
-/// containsDuplicateElements - Return true if any Matrix element access is
-/// repeated.
-bool MatrixElementExpr::containsDuplicateElements() const {
-  StringRef Comp = Accessor->getName();
-  const auto *MT = getBase()->getType()->castAs<ConstantMatrixType>();
-
-  llvm::BitVector Seen(MT->getNumElementsFlattened(), /*t=*/false);
-  bool HasDup = false;
-  ForEachMatrixAccessorIndex(Comp, MT, [&](unsigned Index) -> bool {
-    if (Seen[Index]) {
-      HasDup = true;
-      return false; // exit early
-    }
-    Seen.set(Index);
-    return true;
-  });
-
-  return HasDup;
 }
 
 /// getEncodedElementAccess - We encode the fields as a llvm ConstantArray.
@@ -4625,16 +4537,6 @@ void ExtVectorElementExpr::getEncodedElementAccess(
 
     Elts.push_back(Index);
   }
-}
-
-void MatrixElementExpr::getEncodedElementAccess(
-    SmallVectorImpl<uint32_t> &Elts) const {
-  StringRef Comp = Accessor->getName();
-  const auto *MT = getBase()->getType()->castAs<ConstantMatrixType>();
-  ForEachMatrixAccessorIndex(Comp, MT, [&](unsigned Index) -> bool {
-    Elts.push_back(Index);
-    return true;
-  });
 }
 
 ShuffleVectorExpr::ShuffleVectorExpr(const ASTContext &C, ArrayRef<Expr *> args,
@@ -5698,17 +5600,6 @@ OMPIteratorExpr *OMPIteratorExpr::CreateEmpty(const ASTContext &Context,
           NumIterators * static_cast<int>(RangeLocOffset::Total), NumIterators),
       alignof(OMPIteratorExpr));
   return new (Mem) OMPIteratorExpr(EmptyShell(), NumIterators);
-}
-
-HLSLOutArgExpr *HLSLOutArgExpr::Create(const ASTContext &C, QualType Ty,
-                                       OpaqueValueExpr *Base,
-                                       OpaqueValueExpr *OpV, Expr *WB,
-                                       bool IsInOut) {
-  return new (C) HLSLOutArgExpr(Ty, Base, OpV, WB, IsInOut);
-}
-
-HLSLOutArgExpr *HLSLOutArgExpr::CreateEmpty(const ASTContext &C) {
-  return new (C) HLSLOutArgExpr(EmptyShell());
 }
 
 OpenACCAsteriskSizeExpr *OpenACCAsteriskSizeExpr::Create(const ASTContext &C,

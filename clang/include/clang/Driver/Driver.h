@@ -98,8 +98,7 @@ class Driver {
   enum DriverMode {
     GCCMode,
     GXXMode,
-    CPPMode,
-    CLMode
+    CPPMode
   } Mode;
 
   enum SaveTempsMode {
@@ -222,9 +221,6 @@ public:
 
   /// Whether the driver should follow gcc like behavior.
   bool CCCIsCC() const { return Mode == GCCMode; }
-
-  /// Whether the driver should follow cl.exe like behavior.
-  bool IsCLMode() const { return Mode == CLMode; }
 
   /// Only print tool bindings, don't build any jobs.
   LLVM_PREFERRED_TYPE(bool)
@@ -454,7 +450,6 @@ public:
   /// ParseArgStrings - Parse the given list of strings into an
   /// ArgList.
   llvm::opt::InputArgList ParseArgStrings(ArrayRef<const char *> Args,
-                                          bool UseDriverMode,
                                           bool &ContainsError) const;
 
   /// BuildInputs - Construct the list of inputs and their types from
@@ -689,9 +684,6 @@ public:
   /// use as part of compilation; the directory will have the given prefix.
   std::string GetTemporaryDirectory(StringRef Prefix) const;
 
-  /// Return the pathname of the pch file in clang-cl mode.
-  std::string GetClPchPath(Compilation &C, StringRef BaseName) const;
-
   /// ShouldUseClangCompiler - Should the clang compiler be used to
   /// handle this action.
   bool ShouldUseClangCompiler(const JobAction &JA) const;
@@ -748,10 +740,8 @@ private:
                                        const llvm::Triple &Target,
                                        const llvm::Triple &AuxTarget) const;
 
-  /// Get bitmasks for which option flags to include and exclude based on
-  /// the driver mode.
-  llvm::opt::Visibility
-  getOptionVisibilityMask(bool UseDriverMode = true) const;
+  /// Get bitmasks for which option flags to include and exclude.
+  llvm::opt::Visibility getOptionVisibilityMask() const;
 
   /// Helper used in BuildJobsForAction.  Doesn't use the cache when building
   /// jobs specifically for the given action, but will use the cache when
@@ -797,21 +787,17 @@ bool isOptimizationLevelFast(const llvm::opt::ArgList &Args);
 /// Returns the driver mode option's value, i.e. `X` in `--driver-mode=X`. If \p
 /// Args doesn't mention one explicitly, tries to deduce from `ProgName`.
 /// Returns empty on failure.
-/// Common values are "gcc", "g++", "cpp", "cl" and "flang". Returned value need
+/// Common values are "gcc", "g++" and "cpp". Returned value need
 /// not be one of these.
 llvm::StringRef getDriverMode(StringRef ProgName, ArrayRef<const char *> Args);
-
-/// Checks whether the value produced by getDriverMode is for CL mode.
-bool IsClangCL(StringRef DriverMode);
 
 /// Expand response files from a clang driver or cc1 invocation.
 ///
 /// \param Args The arguments that will be expanded.
-/// \param ClangCLMode Whether clang is in CL mode.
 /// \param Alloc Allocator for new arguments.
 /// \param FS Filesystem to use when expanding files.
 llvm::Error expandResponseFiles(SmallVectorImpl<const char *> &Args,
-                                bool ClangCLMode, llvm::BumpPtrAllocator &Alloc,
+                                llvm::BumpPtrAllocator &Alloc,
                                 llvm::vfs::FileSystem *FS = nullptr);
 
 /// Apply a space separated list of edits to the input argument lists.

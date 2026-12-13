@@ -606,15 +606,6 @@ void TypeLocWriter::VisitOverflowBehaviorTypeLoc(OverflowBehaviorTypeLoc TL) {
   addSourceLocation(TL.getAttrLoc());
 }
 
-void TypeLocWriter::VisitHLSLAttributedResourceTypeLoc(
-    HLSLAttributedResourceTypeLoc TL) {
-  // Nothing to do.
-}
-
-void TypeLocWriter::VisitHLSLInlineSpirvTypeLoc(HLSLInlineSpirvTypeLoc TL) {
-  // Nothing to do.
-}
-
 void TypeLocWriter::VisitTemplateTypeParmTypeLoc(TemplateTypeParmTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
@@ -1139,7 +1130,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(DECL_PRAGMA_DETECT_MISMATCH);
   RECORD(DECL_OMP_DECLARE_REDUCTION);
   RECORD(DECL_OMP_ALLOCATE);
-  RECORD(DECL_HLSL_BUFFER);
   RECORD(DECL_OPENACC_DECLARE);
   RECORD(DECL_OPENACC_ROUTINE);
 
