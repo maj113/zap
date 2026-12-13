@@ -33,16 +33,16 @@ namespace llvm::slpvectorizer {
 /// meaningful vectorization path such as x86_fp80 and ppc_f128. This just
 /// avoids spending time checking the cost model and realizing that they will
 /// be inevitably scalarized.
-bool isValidElementType(Type *Ty, bool ReVec);
+bool isValidElementType(Type *Ty);
 
 /// Returns the "element type" of the given value/instruction \p V.
-/// For stores, returns the stored value type; for insertelement (when \p ReVec
-/// is off), the inserted operand type. For compares, the default is to return
+/// For stores, returns the stored value type; for insertelement, the inserted
+/// operand type. For compares, the default is to return
 /// the result type (i1); when \p LookThroughCmp is true, returns the type of
 /// the compared operands instead, which is needed for vector width
 /// calculations (the width is determined by the operand type, not the i1
 /// result).
-Type *getValueType(Value *V, bool ReVec, bool LookThroughCmp = false);
+Type *getValueType(Value *V, bool LookThroughCmp = false);
 
 /// \returns the vector type of ScalarTy based on vectorization factor.
 Type *getWidenedType(Type *ScalarTy, unsigned VF);
@@ -51,13 +51,13 @@ Type *getWidenedType(Type *ScalarTy, unsigned VF);
 /// which forms type, which splits by \p TTI into whole vector types during
 /// legalization.
 unsigned getFullVectorNumberOfElements(const TargetTransformInfo &TTI, Type *Ty,
-                                       unsigned Sz, bool ReVec);
+                                       unsigned Sz);
 
 /// Returns the number of elements of the given type \p Ty, not greater than \p
 /// Sz, which forms type, which splits by \p TTI into whole vector types during
 /// legalization.
 unsigned getFloorFullVectorNumberOfElements(const TargetTransformInfo &TTI,
-                                            Type *Ty, unsigned Sz, bool ReVec);
+                                            Type *Ty, unsigned Sz);
 
 /// For a non-power-of-2 \p NumElts-wide integer div/rem \p Opcode, returns the
 /// padded full-register vector type if padding is structurally possible, or
@@ -65,13 +65,13 @@ unsigned getFloorFullVectorNumberOfElements(const TargetTransformInfo &TTI,
 /// div/rem. Does not check profitability.
 FixedVectorType *getMaskedDivRemType(const TargetTransformInfo &TTI,
                                      unsigned Opcode, Type *ScalarTy,
-                                     unsigned NumElts, bool ReVec);
+                                     unsigned NumElts);
 
 /// Returns true if widened type of \p Ty elements with size \p Sz represents
 /// full vector type, i.e. adding extra element results in extra parts upon type
 /// legalization.
 bool hasFullVectorsOrPowerOf2(const TargetTransformInfo &TTI, Type *Ty,
-                              unsigned Sz, bool ReVec);
+                              unsigned Sz);
 
 /// True when \p AllowNonPowerOf2 is set and \p NumElts is a supported
 /// non-power-of-2 width: \p NumElts + 1 must be a power of two (e.g. 3 or 7
@@ -83,7 +83,7 @@ bool isAllowedNonPowerOf2VF(unsigned NumElts, bool AllowNonPowerOf2);
 /// registers, returns 1.
 unsigned
 getNumberOfPartsOrRegs(bool QueryNumParts, const TargetTransformInfo &TTI,
-                       Type *VecTy, Type *ScalarTy, bool ReVec,
+                       Type *VecTy, Type *ScalarTy,
                        unsigned Limit = std::numeric_limits<unsigned>::max());
 
 /// Returns true if the type limit of the smax (\p IsMax) or smin lane \p V

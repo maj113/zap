@@ -261,16 +261,8 @@ protected:
   /// instruction.
   template <typename T, typename ShuffleBuilderTy, typename... Args>
   static T createShuffle(Value *V1, Value *V2, ArrayRef<int> Mask,
-                         ShuffleBuilderTy &Builder, Type *ScalarTy,
-                         [[maybe_unused]] bool ReVec, Args... Arguments) {
+                         ShuffleBuilderTy &Builder, Args... Arguments) {
     assert(V1 && "Expected at least one vector value.");
-    unsigned ScalarTyNumElements = getNumElements(ScalarTy);
-    SmallVector<int> NewMask(Mask);
-    if (ScalarTyNumElements != 1) {
-      assert(ReVec && "FixedVectorType is not expected.");
-      transformScalarShuffleIndiciesToVector(ScalarTyNumElements, NewMask);
-      Mask = NewMask;
-    }
     if (V2)
       Builder.resizeToMatch(V1, V2);
     int VF = Mask.size();

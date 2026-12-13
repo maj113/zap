@@ -78,8 +78,6 @@ defm : ValueField<"slp-recursion-max-depth", "unsigned", "12",
   "Limit the recursion depth when building a vectorizable tree">;
 defm : ValueField<"slp-reduction-budget", "unsigned", "65536",
   "Limit the number of scalars in the rejected trees of the same reduction">;
-defm : BoolField<"slp-revec", "false",
-  "Enable vectorization for wider vector utilization">;
 // The runtime checks and the guard branch execute on both the vector and the
 // scalar fallback path, so they add overhead to the scalar code.
 defm : ValueField<"slp-runtime-alias-checks-max-scalar-cost-percent", "unsigned", "25",

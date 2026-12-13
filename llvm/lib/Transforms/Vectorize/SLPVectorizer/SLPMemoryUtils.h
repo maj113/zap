@@ -118,7 +118,7 @@ bool isMaskedLoadCompress(
     const DataLayout &DL, ScalarEvolution &SE, AssumptionCache &AC,
     const DominatorTree &DT, const TargetLibraryInfo &TLI,
     const TargetTransformInfo::TargetCostKind CostKind,
-    const function_ref<bool(Value *)> AreAllUsersVectorized, bool ReVec,
+    const function_ref<bool(Value *)> AreAllUsersVectorized,
     bool &IsMasked, unsigned &InterleaveFactor,
     SmallVectorImpl<int> &CompressMask, VectorType *&LoadVecTy,
     SLPAnalysisCache &Cache);
@@ -131,7 +131,7 @@ bool isMaskedLoadCompress(
     const DataLayout &DL, ScalarEvolution &SE, AssumptionCache &AC,
     const DominatorTree &DT, const TargetLibraryInfo &TLI,
     const TargetTransformInfo::TargetCostKind CostKind,
-    const function_ref<bool(Value *)> AreAllUsersVectorized, bool ReVec,
+    const function_ref<bool(Value *)> AreAllUsersVectorized,
     SLPAnalysisCache &Cache);
 
 /// Checks if the simple loads of \p VL, mixed with the undef and poison lanes,
