@@ -21,7 +21,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Casting.h"
 #include <cstdint>
-#include <ostream>
 
 namespace clang {
 namespace threadSafety {
