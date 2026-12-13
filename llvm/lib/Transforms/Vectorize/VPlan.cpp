@@ -660,9 +660,7 @@ InstructionCost VPBasicBlock::cost(ElementCount VF, VPCostContext &Ctx) {
   const VPRegionBlock *Region = getParent();
   if (Succ && !Succ->getSinglePredecessor() &&
       (!Region || !Region->isReplicator())) {
-    Cost += Ctx.Opts.force_target_instruction_cost
-                ? InstructionCost(*Ctx.Opts.force_target_instruction_cost)
-                : Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
+    Cost += Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
   }
   return Cost;
 }
@@ -692,11 +690,7 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
     for (VPBlockBase *Block : vp_depth_first_shallow(getEntry()))
       Cost += Block->cost(VF, Ctx);
     // Add the costs of the loop's backedge and canonical IV increment
-    auto AddCost = [&](InstructionCost C, const char *Name) {
-      if (Ctx.Opts.force_target_instruction_cost)
-        C = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-      Cost += C;
-    };
+    auto AddCost = [&](InstructionCost C, const char *Name) { Cost += C; };
     AddCost(Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind),
             "vector loop backedge");
     if (!VPCostContext::executesAtMostOnce(*getPlan(), VF))
@@ -728,16 +722,11 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
 
   InstructionCost Cost = getEntry()->cost(VF, Ctx);
   Cost += Then->cost(VF, Ctx);
-  InstructionCost ThenBranchCost;
-  if (Ctx.Opts.force_target_instruction_cost) {
-    ThenBranchCost = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-  } else {
-    ThenBranchCost =
-        VF.getFixedValue() *
-        Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
-    ThenBranchCost /=
-        Ctx.getCostDivisor(getEntryBranchOnMask()->getExecutionFrequency());
-  }
+  InstructionCost ThenBranchCost =
+      VF.getFixedValue() *
+      Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
+  ThenBranchCost /=
+      Ctx.getCostDivisor(getEntryBranchOnMask()->getExecutionFrequency());
   return Cost + ThenBranchCost;
 }
 
@@ -817,9 +806,6 @@ bool VPlan::isExitBlock(VPBlockBase *VPBB) {
   return is_contained(ExitBlocks, VPBB);
 }
 
-/// To make RUN_VPLAN_PASS print final VPlan.
-static void printFinalVPlan(VPlan &) {}
-
 /// Generate the code inside the preheader and body of the vectorized loop.
 /// Assumes a single pre-header basic-block was created for this. Introduce
 /// additional basic-blocks as needed, and fill them all.
@@ -842,10 +828,6 @@ void VPlan::execute(VPTransformState *State) {
       {{DominatorTree::Delete, VectorPreHeader, State->CFG.ExitBB}});
 
   setName("Final VPlan");
-  // TODO: RUN_VPLAN_PASS/VPlanTransforms::runPass should automatically dump
-  // VPlans after some specific stages when "-debug" is specified, but that
-  // hasn't been implemented yet. For now, just do both:
-  RUN_VPLAN_PASS(printFinalVPlan, *this);
 
   BasicBlock *ScalarPh = State->CFG.ExitBB;
   VPBasicBlock *ScalarPhVPBB = getScalarPreheader();
@@ -968,14 +950,6 @@ VPRegionBlock *VPlan::getVectorLoopRegion() {
 
 const VPRegionBlock *VPlan::getVectorLoopRegion() const {
   return const_cast<VPlan *>(this)->getVectorLoopRegion();
-}
-
-bool VPlan::isOuterLoop() const {
-  const VPRegionBlock *LoopRegion = getVectorLoopRegion();
-  assert(LoopRegion && "expected a vector loop region");
-  return any_of(VPBlockUtils::blocksOnly<const VPRegionBlock>(
-                    vp_depth_first_shallow(LoopRegion->getEntry())),
-                [](const VPRegionBlock *R) { return !R->isReplicator(); });
 }
 
 static void remapOperands(VPBlockBase *Entry, VPBlockBase *NewEntry,

@@ -52,7 +52,6 @@
 
 namespace llvm {
 /// Return -check-bfi-unknown-block-queries.
-LLVM_ABI bool shouldCheckBFIUnknownBlockQueries(const LLVMContext &C);
 
 inline constexpr bool UseIterativeBFIInference = false;
 /// Return -iterative-bfi-max-iterations-per-block.
@@ -956,8 +955,6 @@ void BlockFrequencyInfoImpl<BT>::calculate(const FunctionT &F,
   BlockFrequencyInfoImplBase::clear();
   RPOT.clear();
   Nodes.clear();
-  this->CheckUnknownBlockQueries =
-      shouldCheckBFIUnknownBlockQueries(F.getFunction().getContext());
 
   // Mass flows over a DAG: loops are packaged into pseudo-nodes, and backedges
   // accumulate as loop mass instead of being followed.

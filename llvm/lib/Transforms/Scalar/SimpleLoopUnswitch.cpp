@@ -236,8 +236,7 @@ static void buildPartialUnswitchConditionalBranch(
     const CondBrInst &ComputeProfFrom) {
 
   SmallVector<uint32_t> BranchWeights;
-  bool HasBranchWeights = Opts.simple_loop_unswitch_estimate_profile &&
-                          extractBranchWeights(ComputeProfFrom, BranchWeights);
+  bool HasBranchWeights = extractBranchWeights(ComputeProfFrom, BranchWeights);
   // If Direction is true, that means we had a disjunction and that the "true"
   // case exits. The probability of the disjunction of the subset of terms is at
   // most as high as the original one. So, if the probability is higher than the
@@ -260,8 +259,7 @@ static void buildPartialUnswitchConditionalBranch(
 
   SmallVector<Value *> FrozenInvariants;
   for (Value *Inv : Invariants) {
-    if (Opts.freeze_loop_unswitch_cond &&
-        !isGuaranteedNotToBeUndefOrPoison(Inv, AC, I, &DT))
+    if (!isGuaranteedNotToBeUndefOrPoison(Inv, AC, I, &DT))
       Inv = IRB.CreateFreeze(Inv, Inv->getName() + ".fr");
     FrozenInvariants.push_back(Inv);
   }
@@ -2066,17 +2064,11 @@ static void unswitchNontrivialInvariants(
   // Drop metadata if we may break its semantics by moving this instr into the
   // split block.
   if (TI.getMetadata(LLVMContext::MD_make_implicit)) {
-    if (Opts.simple_loop_unswitch_drop_non_trivial_implicit_null_checks)
-      // Do not spend time trying to understand if we can keep it, just drop it
-      // to save compile time.
+    // It is only legal to preserve make.implicit metadata if we are
+    // guaranteed no reach implicit null check after following this branch.
+    ICFLoopSafetyInfo SafetyInfo(&L);
+    if (!SafetyInfo.isGuaranteedToExecute(TI, &DT))
       TI.setMetadata(LLVMContext::MD_make_implicit, nullptr);
-    else {
-      // It is only legal to preserve make.implicit metadata if we are
-      // guaranteed no reach implicit null check after following this branch.
-      ICFLoopSafetyInfo SafetyInfo(&L);
-      if (!SafetyInfo.isGuaranteedToExecute(TI, &DT))
-        TI.setMetadata(LLVMContext::MD_make_implicit, nullptr);
-    }
   }
 
   // The stitching of the branched code back together depends on whether we're
@@ -2508,10 +2500,7 @@ static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
   // however, that the deopt path is unlikely.
   Instruction *DeoptBlockTerm = SplitBlockAndInsertIfThen(
       GI->getArgOperand(0), GI, true,
-      Opts.simple_loop_unswitch_estimate_profile
-          ? MDBuilder(GI->getContext()).createUnlikelyBranchWeights()
-          : nullptr,
-      &DTU, &LI);
+      MDBuilder(GI->getContext()).createUnlikelyBranchWeights(), &DTU, &LI);
   CondBrInst *CheckBI = cast<CondBrInst>(CheckBB->getTerminator());
   // SplitBlockAndInsertIfThen inserts control flow that branches to
   // DeoptBlockTerm if the condition is true.  We want the opposite.
@@ -2666,13 +2655,9 @@ static bool collectUnswitchCandidates(
   };
 
   // Whether or not we should also collect guards in the loop.
-  bool CollectGuards = false;
-  if (Opts.simple_loop_unswitch_guards) {
-    auto *GuardDecl = Intrinsic::getDeclarationIfExists(
-        L.getHeader()->getParent()->getParent(), Intrinsic::experimental_guard);
-    if (GuardDecl && !GuardDecl->use_empty())
-      CollectGuards = true;
-  }
+  auto *GuardDecl = Intrinsic::getDeclarationIfExists(
+      L.getHeader()->getParent()->getParent(), Intrinsic::experimental_guard);
+  bool CollectGuards = GuardDecl && !GuardDecl->use_empty();
 
   for (auto *BB : L.blocks()) {
     if (LI.getLoopFor(BB) != &L)
@@ -2974,9 +2959,6 @@ static bool collectUnswitchCandidatesWithInjections(
     IVConditionInfo &PartialIVInfo, Instruction *&PartialIVCondBranch, Loop &L,
     const DominatorTree &DT, const LoopInfo &LI, AAResults &AA,
     const MemorySSAUpdater *MSSAU) {
-  if (!Opts.simple_loop_unswitch_inject_invariant_conditions)
-    return false;
-
   if (!DT.isReachableFromEntry(L.getHeader()))
     return false;
   auto *Latch = L.getLoopLatch();
@@ -3183,14 +3165,11 @@ static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
     InstructionCost CandidateCost = ComputeUnswitchedCost(TI, FullUnswitch);
     // Calculate cost multiplier which is a tool to limit potentially
     // exponential behavior of loop-unswitch.
-    if (Opts.enable_unswitch_cost_multiplier) {
-      int CostMultiplier = calculateUnswitchCostMultiplier(Opts, TI, L, LI, DT,
-                                                           UnswitchCandidates);
-      assert(
-          (CostMultiplier > 0 && CostMultiplier <= Opts.unswitch_threshold) &&
-          "cost multiplier needs to be in the range of 1..UnswitchThreshold");
-      CandidateCost *= CostMultiplier;
-    }
+    int CostMultiplier = calculateUnswitchCostMultiplier(Opts, TI, L, LI, DT,
+                                                         UnswitchCandidates);
+    assert((CostMultiplier > 0 && CostMultiplier <= Opts.unswitch_threshold) &&
+           "cost multiplier needs to be in the range of 1..UnswitchThreshold");
+    CandidateCost *= CostMultiplier;
 
     if (!Best || CandidateCost < Best->Cost) {
       Best = Candidate;
@@ -3211,8 +3190,6 @@ static bool shouldInsertFreeze(const ScalarOptions &Opts, Loop &L,
                                Instruction &TI, DominatorTree &DT,
                                AssumptionCache &AC) {
   assert(isa<CondBrInst>(TI) || isa<SwitchInst>(TI));
-  if (!Opts.freeze_loop_unswitch_cond)
-    return false;
 
   ICFLoopSafetyInfo SafetyInfo(&L);
   if (SafetyInfo.isGuaranteedToExecute(TI, &DT))
@@ -3349,8 +3326,7 @@ static bool unswitchLoop(Loop &L, DominatorTree &DT, LoopInfo &LI,
   // transform, we should allow unswitching for non-trivial uniform
   // branches even on targets that have divergence.
   // https://bugs.llvm.org/show_bug.cgi?id=48819
-  bool ContinueWithNonTrivial = Opts.enable_nontrivial_unswitch ||
-                                (NonTrivial && !TTI.hasBranchDivergence(F));
+  bool ContinueWithNonTrivial = NonTrivial && !TTI.hasBranchDivergence(F);
   if (!ContinueWithNonTrivial)
     return false;
 

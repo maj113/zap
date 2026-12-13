@@ -161,7 +161,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
             Calls.push_back(CB);
           else if (!isa<IntrinsicInst>(I)) {
             using namespace ore;
-            setInlineRemark(*CB, "unavailable definition");
             ORE.emit([&]() {
               return OptimizationRemarkMissed(DEBUG_TYPE, "NoDefinition", &I)
                      << NV("Callee", Callee) << " will not be inlined into "
@@ -225,10 +224,8 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
       // and thus hidden from the full inline history.
       LazyCallGraph::Node &CalleeN = *CG.lookup(Callee);
       LazyCallGraph::SCC *CalleeSCC = CG.lookupSCC(CalleeN);
-      if (CalleeSCC == C && UR.InlinedInternalEdges.count({&N, C})) {
-        setInlineRemark(*CB, "recursive SCC split");
+      if (CalleeSCC == C && UR.InlinedInternalEdges.count({&N, C}))
         continue;
-      }
 
       // Store-to-load forwarding, loads can be sometimes simplified to
       // constants from stores introduced by previous inlining

@@ -74,18 +74,13 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
 
   // Decide whether to enable scalable vectorization.
   auto ComputeScalable =
-      [TTI](ScalableForceKind ForceScalableHint,
-            ScalableForceKind ForceScalableOpt, unsigned ForceWidth,
+      [TTI](ScalableForceKind ForceScalableHint, unsigned ForceWidth,
             ElementCount ForceWidthOpt) -> ScalableForceKind {
     // Loop hints have the highest precedence.
     assert(ForceScalableHint != SK_AlwaysScalable && "Unexpected loop hint.");
     if (ForceScalableHint == SK_PreferScalable ||
         ForceScalableHint == SK_FixedWidthOnly)
       return ForceScalableHint;
-
-    // Then, consider -scalable-vectorization=(always|off|on).
-    if (ForceScalableOpt != SK_Unspecified)
-      return ForceScalableOpt;
 
     // Then, infer scalability from a preferred VF.
     if (ForceWidthOpt.isScalable())
@@ -101,8 +96,8 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
     return SK_FixedWidthOnly;
   };
   Scalable =
-      ComputeScalable(ScalableForceKind(Scalable), Opts.scalable_vectorization,
-                      Width.Value, VectorizerParams::VectorizationFactor);
+      ComputeScalable(ScalableForceKind(Scalable), Width.Value,
+                      VectorizerParams::VectorizationFactor);
 
   if (IsVectorized.Value != 1)
     // If the vectorization width and interleaving count are both 1 then
@@ -200,9 +195,8 @@ bool LoopVectorizeHints::allowReordering() const {
   // Allow the vectorizer to change the order of operations if enabling
   // loop hints are provided
   ElementCount EC = getWidth();
-  return Opts.hints_allow_reordering &&
-         (getForce() == LoopVectorizeHints::FK_Enabled ||
-          EC.getKnownMinValue() > 1);
+  return getForce() == LoopVectorizeHints::FK_Enabled ||
+         EC.getKnownMinValue() > 1;
 }
 
 void LoopVectorizeHints::getHintsFromMetadata() {
@@ -553,129 +547,6 @@ static bool canVectorizeOperandBundles(Instruction &I,
   return false;
 }
 
-bool LoopVectorizationLegality::canVectorizeOuterLoop() {
-  assert(!TheLoop->isInnermost() && "We are not vectorizing an outer loop.");
-  // Store the result and return it at the end instead of exiting early, in case
-  // allowExtraAnalysis is used to report multiple reasons for not vectorizing.
-  bool Result = true;
-  bool DoExtraAnalysis = ORE->allowExtraAnalysis(DEBUG_TYPE);
-
-  for (BasicBlock *BB : TheLoop->blocks()) {
-    // Instructions in the loop nest are widened, so the types they produce and
-    // store must be widenable. Struct-returning calls are not supported yet.
-    // Uses of swifterror values must remain scalar. Calls with operand bundles
-    // cannot be widened.
-    for (Instruction &I : *BB) {
-      if (canWidenTypes(I, /*AllowStructCalls=*/false, ORE, TheLoop) &&
-          canVectorizeSwiftErrorUses(I, ORE, TheLoop) &&
-          canVectorizeOperandBundles(I, ORE, TheLoop))
-        continue;
-      if (!DoExtraAnalysis)
-        return false;
-      Result = false;
-    }
-
-    // Don't try to vectorize outer loops with atomic or volatile accesses.
-    for (Instruction &I : *BB) {
-      if (!I.isAtomic() && !I.isVolatile())
-        continue;
-      reportVectorizationFailure(
-          "Unsupported volatile or atomic memory operation",
-          "instruction cannot be vectorized", "CantVectorizeInstruction", ORE,
-          TheLoop, &I);
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
-
-    // Check whether the BB terminator is a branch. Any other terminator is
-    // not supported yet.
-    Instruction *Term = BB->getTerminator();
-    if (!isa<UncondBrInst, CondBrInst>(Term)) {
-      reportVectorizationFailure(
-          "Unsupported basic block terminator",
-          "loop control flow is not understood by vectorizer",
-          "CFGNotUnderstood", ORE, TheLoop);
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
-
-    // Check whether the branch is a supported one. Only unconditional
-    // branches, conditional branches with an outer loop uniform condition or
-    // backedges are supported.
-    // FIXME: We skip these checks when VPlan predication is enabled as we
-    // want to allow divergent branches. This whole check will be removed
-    // once VPlan predication is on by default.
-    auto *Br = dyn_cast<CondBrInst>(Term);
-    if (Br && !TheLoop->isLoopLatch(BB)) {
-      bool IsUniformCondBr = TheLoop->isLoopInvariant(Br->getCondition());
-
-      Value *Lhs = nullptr;
-      Value *Rhs = nullptr;
-      auto *SE = PSE.getSE();
-      if (match(Br->getCondition(), m_c_ICmp(m_Value(Lhs), m_Value(Rhs))) &&
-          !IsUniformCondBr && SE->isSCEVable(Lhs->getType())) {
-        const SCEV *LhsExpr = PSE.getSCEV(Lhs);
-        const SCEV *RhsExpr = PSE.getSCEV(Rhs);
-        IsUniformCondBr |= (SE->isLoopUniform(LhsExpr, TheLoop) &&
-                            SE->isLoopUniform(RhsExpr, TheLoop));
-      }
-
-      // If the condition is not uniform, report a failure. We currently require
-      // uniform conditions to avoid the complexity of vectorizing divergent
-      // control flow in the outer loop.
-      if (!IsUniformCondBr) {
-        reportVectorizationFailure(
-            "Outer loop contains divergent conditional branch",
-            "loop control flow is not understood by vectorizer",
-            "CFGNotUnderstood", ORE, TheLoop);
-        if (DoExtraAnalysis)
-          Result = false;
-        else
-          return false;
-      }
-    }
-  }
-
-  // Each nested loop must exit via its latch only, as a region with the latch
-  // as its only exiting block is created for it. Note that the branch check
-  // rejects divergent exits, but exits with an outer-loop uniform condition
-  // are allowed through.
-  SmallVector<Loop *, 4> LoopNest = TheLoop->getLoopsInPreorder();
-  for (Loop *Lp : drop_begin(LoopNest)) {
-    if (Lp->getExitingBlock() != Lp->getLoopLatch()) {
-      reportVectorizationFailure(
-          "Nested loop does not exit via its latch",
-          "loop control flow is not understood by vectorizer",
-          "CFGNotUnderstood", ORE, TheLoop);
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
-  }
-
-  // Check whether we are able to set up outer loop induction.
-  if (!setupOuterLoopInductions()) {
-    reportVectorizationFailure("Unsupported outer loop Phi(s)",
-                               "UnsupportedPhi", ORE, TheLoop);
-    if (DoExtraAnalysis)
-      Result = false;
-    else
-      return false;
-  }
-
-  // Like for inner loops, the widest induction type is used for the canonical
-  // IV and trip count.
-  if (!canDetermineWidestInductionType())
-    return false;
-
-  return Result;
-}
-
 bool LoopVectorizationLegality::canDetermineWidestInductionType() {
   if (Inductions.empty()) {
     reportVectorizationFailure(
@@ -753,33 +624,9 @@ bool LoopVectorizationLegality::addConditionalInduction(
 /// historical vectorizer behavior after a generalization of the IVDescriptor
 /// code. The intent is to remove this check, but issues around code quality
 /// for such loops have to be fixed first.
-static bool isDisallowedStridedPointerInduction(const InductionDescriptor &ID,
-                                                const VectorizeOptions &Opts) {
-  if (Opts.lv_strided_pointer_ivs)
-    return false;
+static bool isDisallowedStridedPointerInduction(const InductionDescriptor &ID) {
   return ID.getKind() == InductionDescriptor::IK_PtrInduction &&
          !ID.getConstStepValue();
-}
-
-bool LoopVectorizationLegality::setupOuterLoopInductions() {
-  BasicBlock *Header = TheLoop->getHeader();
-
-  // Returns true if a given Phi is a supported induction.
-  auto IsSupportedPhi = [&](PHINode &Phi) -> bool {
-    InductionDescriptor ID;
-    if (InductionDescriptor::isInductionPHI(&Phi, TheLoop, PSE, ID) &&
-        (ID.getKind() == InductionDescriptor::IK_IntInduction ||
-         ID.getKind() == InductionDescriptor::IK_PtrInduction) &&
-        !isDisallowedStridedPointerInduction(ID, Opts)) {
-      addInductionPhi(&Phi, ID);
-      return true;
-    }
-    // Bail out for any Phi in the outer loop header that is not a supported
-    // induction.
-    return false;
-  };
-
-  return llvm::all_of(Header->phis(), IsSupportedPhi);
 }
 
 /// Checks if a function is scalarizable according to the TLI, in
@@ -888,15 +735,14 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
 
     InductionDescriptor ID;
     if (InductionDescriptor::isInductionPHI(Phi, TheLoop, PSE, ID) &&
-        !isDisallowedStridedPointerInduction(ID, Opts)) {
+        !isDisallowedStridedPointerInduction(ID)) {
       addInductionPhi(Phi, ID);
       Requirements->addExactFPMathInst(ID.getExactFPMathInst());
       return true;
     }
 
     ConditionalInductionDescriptor CondID;
-    if (Opts.lv_compressing_patterns &&
-        ConditionalInductionDescriptor::isConditionalInductionPHI(
+    if (ConditionalInductionDescriptor::isConditionalInductionPHI(
             Phi, TheLoop, CondID, *PSE.getSE())) {
       return addConditionalInduction(Phi, CondID);
     }
@@ -909,12 +755,12 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
     // As a last resort, coerce the PHI to a AddRec expression
     // and re-try classifying it a an induction PHI.
     if (InductionDescriptor::isInductionPHI(Phi, TheLoop, PSE, ID, true) &&
-        !isDisallowedStridedPointerInduction(ID, Opts)) {
+        !isDisallowedStridedPointerInduction(ID)) {
       addInductionPhi(Phi, ID);
       return true;
     }
 
-    if (isDisallowedStridedPointerInduction(ID, Opts)) {
+    if (isDisallowedStridedPointerInduction(ID)) {
       reportVectorizationFailure("Found a disallowed pointer induction",
                                  "pointer induction with a non-constant step "
                                  "could not be vectorized",
@@ -1037,148 +883,6 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
   return true;
 }
 
-/// Find histogram operations that match high-level code in loops:
-/// \code
-/// buckets[indices[i]] = UpdateOp(buckets[indices[i]], Val);
-/// \endcode
-/// Where UpdateOp can be add, sub, uadd.sat, umax, or umin.
-///
-/// It matches a pattern starting from \p HSt, which Stores to the 'buckets'
-/// array the computed histogram. It uses an update instruction to update all
-/// counts, storing them using a loop-variant index Load from the 'indices'
-/// input array.
-///
-/// On successful matches it updates the STATISTIC 'HistogramsDetected',
-/// regardless of hardware support. When there is support, it additionally
-/// stores the UpdateOp/Load pairs in \p HistogramCounts, as well the pointers
-/// used to update histogram in \p HistogramPtrs.
-static bool findHistogram(LoadInst *LI, StoreInst *HSt, Loop *TheLoop,
-                          const PredicatedScalarEvolution &PSE,
-                          SmallVectorImpl<HistogramInfo> &Histograms) {
-
-  // Store value must come from an update operation (binary op or intrinsic).
-  Instruction *HPtrInstr = nullptr;
-  Instruction *HUpdateOp = nullptr;
-  if (!match(HSt, m_Store(m_Instruction(HUpdateOp), m_Instruction(HPtrInstr))))
-    return false;
-
-  // The update operation must modify the bucket value by a loop invariant
-  // amount. Supported operations: add, sub, uadd.sat, umax, umin.
-  // FIXME: We assume the loop invariant term is on the RHS.
-  //        Fine for an immediate/constant, but maybe not a generic value?
-  Value *HIncVal = nullptr;
-  HistogramUpdateKind UpdateKind;
-  auto Bucket = m_Load(m_Specific(HPtrInstr));
-  if (match(HUpdateOp, m_Add(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::Add;
-  else if (match(HUpdateOp, m_Sub(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::Sub;
-  else if (match(HUpdateOp,
-                 m_Intrinsic<Intrinsic::uadd_sat>(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::UAddSat;
-  else if (match(HUpdateOp, m_UMax(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::UMax;
-  else if (match(HUpdateOp, m_UMin(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::UMin;
-  else
-    return false;
-
-  // Make sure the increment value is loop invariant.
-  if (!TheLoop->isLoopInvariant(HIncVal))
-    return false;
-
-  // The address to store is calculated through a GEP Instruction.
-  GetElementPtrInst *GEP = dyn_cast<GetElementPtrInst>(HPtrInstr);
-  if (!GEP)
-    return false;
-
-  // Restrict address calculation to constant indices except for the last term.
-  Value *HIdx = nullptr;
-  for (Value *Index : GEP->indices()) {
-    if (HIdx)
-      return false;
-    if (!isa<ConstantInt>(Index))
-      HIdx = Index;
-  }
-
-  if (!HIdx)
-    return false;
-
-  // Check that the index is calculated by loading from another array. Ignore
-  // any extensions.
-  // FIXME: Support indices from other sources than a linear load from memory?
-  //        We're currently trying to match an operation looping over an array
-  //        of indices, but there could be additional levels of indirection
-  //        in place, or possibly some additional calculation to form the index
-  //        from the loaded data.
-  Value *VPtrVal;
-  if (!match(HIdx, m_ZExtOrSExtOrSelf(m_Load(m_Value(VPtrVal)))))
-    return false;
-
-  // Make sure the index address varies in this loop, not an outer loop.
-  const auto *AR = dyn_cast<SCEVAddRecExpr>(PSE.getSE()->getSCEV(VPtrVal));
-  if (!AR || AR->getLoop() != TheLoop)
-    return false;
-
-  // Ensure we'll have the same mask by checking that all parts of the histogram
-  // (gather load, update, scatter store) are in the same block.
-  LoadInst *IndexedLoad = cast<LoadInst>(HUpdateOp->getOperand(0));
-  BasicBlock *LdBB = IndexedLoad->getParent();
-  if (LdBB != HUpdateOp->getParent() || LdBB != HSt->getParent())
-    return false;
-
-  // The bucket value and its update must not be used outside the histogram.
-  if (!IndexedLoad->hasOneUse() || !HUpdateOp->hasOneUse())
-    return false;
-
-  // Store the operations that make up the histogram.
-  Histograms.emplace_back(IndexedLoad, HUpdateOp, HSt, UpdateKind);
-  return true;
-}
-
-bool LoopVectorizationLegality::canVectorizeIndirectUnsafeDependences() {
-  // For now, we only support an IndirectUnsafe dependency that calculates
-  // a histogram
-  if (!Opts.enable_histogram_loop_vectorization)
-    return false;
-
-  // Find a single IndirectUnsafe dependency.
-  const MemoryDepChecker::Dependence *IUDep = nullptr;
-  const MemoryDepChecker &DepChecker = LAI->getDepChecker();
-  const auto *Deps = DepChecker.getDependences();
-  // If there were too many dependences, LAA abandons recording them. We can't
-  // proceed safely if we don't know what the dependences are.
-  if (!Deps)
-    return false;
-
-  for (const MemoryDepChecker::Dependence &Dep : *Deps) {
-    // Ignore dependencies that are either known to be safe or can be
-    // checked at runtime.
-    if (MemoryDepChecker::Dependence::isSafeForVectorization(Dep.Type) !=
-        MemoryDepChecker::VectorizationSafetyStatus::Unsafe)
-      continue;
-
-    // We're only interested in IndirectUnsafe dependencies here, where the
-    // address might come from a load from memory. We also only want to handle
-    // one such dependency, at least for now.
-    if (Dep.Type != MemoryDepChecker::Dependence::IndirectUnsafe || IUDep)
-      return false;
-
-    IUDep = &Dep;
-  }
-  if (!IUDep)
-    return false;
-
-  // For now only normal loads and stores are supported.
-  LoadInst *LI = dyn_cast<LoadInst>(IUDep->getSource(DepChecker));
-  StoreInst *SI = dyn_cast<StoreInst>(IUDep->getDestination(DepChecker));
-
-  if (!LI || !SI)
-    return false;
-
-  return findHistogram(LI, SI, TheLoop, LAI->getPSE(), Histograms);
-}
-
 bool LoopVectorizationLegality::canVectorizeMemory() {
   LAI = &LAIs.getInfo(*TheLoop);
   const OptimizationRemarkAnalysis *LAR = LAI->getReport();
@@ -1276,7 +980,7 @@ bool LoopVectorizationLegality::canVectorizeMemory() {
       return false;
     }
 
-    return canVectorizeIndirectUnsafeDependences();
+    return false;
   }
 
   if (LAI->hasLoadStoreDependenceInvolvingLoopInvariantAddress()) {
@@ -1361,7 +1065,7 @@ bool LoopVectorizationLegality::blockNeedsPredication(
   // return early.
   if (!Latch) {
     assert(ORE->allowExtraAnalysis(DEBUG_TYPE) &&
-           !canVectorizeLoopCFG(TheLoop, /*UseVPlanNativePath=*/false) &&
+           !canVectorizeLoopCFG(TheLoop) &&
            "Loop shape should have been rejected by earlier checks");
     return false;
   }
@@ -1427,12 +1131,6 @@ bool LoopVectorizationLegality::blockCanBePredicated(
 }
 
 bool LoopVectorizationLegality::canVectorizeWithIfConvert() {
-  if (!Opts.enable_if_conversion) {
-    reportVectorizationFailure("If-conversion is disabled",
-                               "IfConversionDisabled", ORE, TheLoop);
-    return false;
-  }
-
   assert(TheLoop->getNumBlocks() > 1 && "Single block loops are vectorizable");
 
   // A list of pointers which are known to be dereferenceable within scope of
@@ -1546,11 +1244,8 @@ bool LoopVectorizationLegality::canVectorizeWithIfConvert() {
   return true;
 }
 
-// Helper function to canVectorizeLoopNestCFG.
-bool LoopVectorizationLegality::canVectorizeLoopCFG(
-    Loop *Lp, bool UseVPlanNativePath) const {
-  assert((UseVPlanNativePath || Lp->isInnermost()) &&
-         "VPlan-native path is not enabled.");
+bool LoopVectorizationLegality::canVectorizeLoopCFG(Loop *Lp) const {
+  assert(Lp->isInnermost() && "VPlan-native path is not enabled.");
 
   // TODO: ORE should be improved to show more accurate information when an
   // outer loop can't be vectorized because a nested loop is not understood or
@@ -1601,32 +1296,6 @@ bool LoopVectorizationLegality::canVectorizeLoopCFG(
     else
       return false;
   }
-
-  return Result;
-}
-
-bool LoopVectorizationLegality::canVectorizeLoopNestCFG(
-    Loop *Lp, bool UseVPlanNativePath) {
-  // Store the result and return it at the end instead of exiting early, in case
-  // allowExtraAnalysis is used to report multiple reasons for not vectorizing.
-  bool Result = true;
-  bool DoExtraAnalysis = ORE->allowExtraAnalysis(DEBUG_TYPE);
-  if (!canVectorizeLoopCFG(Lp, UseVPlanNativePath)) {
-    if (DoExtraAnalysis)
-      Result = false;
-    else
-      return false;
-  }
-
-  // Recursively check whether the loop control flow of nested loops is
-  // understood.
-  for (Loop *SubLp : *Lp)
-    if (!canVectorizeLoopNestCFG(SubLp, UseVPlanNativePath)) {
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
 
   return Result;
 }
@@ -1947,7 +1616,7 @@ bool LoopVectorizationLegality::canUncountableExitConditionLoadBeMoved(
   return true;
 }
 
-bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
+bool LoopVectorizationLegality::canVectorize() {
   // Store the result and return it at the end instead of exiting early, in case
   // allowExtraAnalysis is used to report multiple reasons for not vectorizing.
   bool Result = true;
@@ -1955,7 +1624,7 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   bool DoExtraAnalysis = ORE->allowExtraAnalysis(DEBUG_TYPE);
   // Check whether the loop-related control flow in the loop nest is expected by
   // vectorizer.
-  if (!canVectorizeLoopNestCFG(TheLoop, UseVPlanNativePath)) {
+  if (!canVectorizeLoopCFG(TheLoop)) {
     if (DoExtraAnalysis) {
       Result = false;
     } else {
@@ -1964,22 +1633,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   }
 
   // We need to have a loop header.
-
-  // Specific checks for outer loops. We skip the remaining legal checks at this
-  // point because they don't support outer loops.
-  if (!TheLoop->isInnermost()) {
-    assert(UseVPlanNativePath && "VPlan-native path is not enabled.");
-
-    if (!canVectorizeOuterLoop()) {
-      reportVectorizationFailure("Unsupported outer loop",
-                                 "UnsupportedOuterLoop", ORE, TheLoop);
-      // TODO: Implement DoExtraAnalysis when subsequent legal checks support
-      // outer loops.
-      return false;
-    }
-
-    return Result;
-  }
 
   assert(TheLoop->isInnermost() && "Inner loop expected.");
   // Check if we can if-convert non-single-bb loops.

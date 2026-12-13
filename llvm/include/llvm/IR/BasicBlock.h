@@ -13,7 +13,6 @@
 #ifndef LLVM_IR_BASICBLOCK_H
 #define LLVM_IR_BASICBLOCK_H
 
-#include "llvm-c/Types.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/ilist.h"
@@ -728,9 +727,6 @@ public:
   /// complexity when asserts are enabled as when they are disabled.
   LLVM_ABI void validateInstrOrdering() const;
 };
-
-// Create wrappers for C Binding types (see CBindingWrapping.h).
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(BasicBlock, LLVMBasicBlockRef)
 
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS == 0
 /// In release builds, this is a no-op. For assert builds, the checks are

@@ -361,11 +361,10 @@ public:
         Addr = Builder.CreateIntToPtr(BiasInst,
                                       PointerType::getUnqual(Ty->getContext()));
       }
-      auto *TargetLoop =
-          Opts.iterative_counter_promotion ? LI.getLoopFor(ExitBlock) : nullptr;
+      auto *TargetLoop = LI.getLoopFor(ExitBlock);
       // Generate the relaxed atomic RMW if we've asked for it and no more
       // promotion is possible.
-      if ((IsAtomic && !TargetLoop) || Opts.atomic_counter_update_promoted)
+      if (IsAtomic && !TargetLoop)
         Builder.CreateAtomicRMW(AtomicRMWInst::Add, Addr, LiveInValue,
                                 MaybeAlign(), AtomicOrdering::Monotonic);
       else {
@@ -460,11 +459,9 @@ private:
     // the loop is a long running loop and dump is called in the middle
     // of the loop, the result profile is incomplete.
     // FIXME: add other heuristics to detect long running loops.
-    if (Opts.skip_ret_exit_block) {
-      for (auto *BB : ExitBlocks)
-        if (isa<ReturnInst>(BB->getTerminator()))
-          return false;
-    }
+    for (auto *BB : ExitBlocks)
+      if (isa<ReturnInst>(BB->getTerminator()))
+        return false;
 
     unsigned MaxProm = getMaxNumOfPromotionsInLoop(&L);
     if (MaxProm == 0)
@@ -501,9 +498,6 @@ private:
         break;
 
       (*NumPromoted)++;
-      if (Opts.max_counter_promotions != -1 &&
-          *NumPromoted >= Opts.max_counter_promotions)
-        break;
     }
 
     return Promoted != 0;
@@ -562,10 +556,6 @@ private:
 
     if (ExitingBlocks.size() > Opts.speculative_counter_promotion_max_exiting)
       return 0;
-
-    // Whether the target block is in a loop does not matter:
-    if (Opts.speculative_counter_promotion_to_loop)
-      return Opts.max_counter_promotions_per_loop;
 
     // Now check the target block:
     unsigned MaxProm = Opts.max_counter_promotions_per_loop;
@@ -789,30 +779,15 @@ bool InstrLowerer::isRuntimeCounterRelocationEnabled() const {
 }
 
 bool InstrLowerer::isSamplingEnabled() const {
-  return valueOr(Opts.sampled_instrumentation, Options.Sampling);
+  return Options.Sampling;
 }
 
 bool InstrLowerer::isCounterPromotionEnabled() const {
-  return valueOr(Opts.do_counter_promotion, Options.DoCounterPromotion);
+  return Options.DoCounterPromotion;
 }
 
 bool InstrLowerer::isAtomic() const {
-  return Options.Atomic || Opts.instrprof_atomic_counter_update_all;
-}
-
-static void doAtomicCheck(Function *F) {
-  for (const llvm::Instruction &I : llvm::instructions(F)) {
-    const Value *Addr = nullptr;
-    if (const LoadInst *LI = dyn_cast<LoadInst>(&I))
-      Addr = LI->getOperand(0);
-    else if (const StoreInst *LI = dyn_cast<StoreInst>(&I))
-      Addr = LI->getOperand(1);
-
-    if (Addr && Addr->stripInBoundsOffsets()->getName().starts_with(
-                    getInstrProfCountersVarPrefix())) {
-      report_fatal_error("Candidate load/store not converted to atomic");
-    }
-  }
+  return Options.Atomic;
 }
 
 void InstrLowerer::promoteCounterLoadStores(Function *F) {
@@ -855,8 +830,6 @@ void InstrLowerer::promoteCounterLoadStores(Function *F) {
     Promoter.run(&TotalCountersPromoted);
   }
 
-  if (isAtomic() && Opts.verify_atomic_counter_promoted)
-    doAtomicCheck(F);
 }
 
 /// Check if the module contains uses of any profiling intrinsics.
@@ -1093,17 +1066,6 @@ Value *InstrLowerer::getBitmapAddress(InstrProfMCDCTVBitmapUpdate *I) {
 void InstrLowerer::lowerCover(InstrProfCoverInst *CoverInstruction) {
   auto *Addr = getCounterAddress(CoverInstruction);
   IRBuilder<> Builder(CoverInstruction);
-  if (Opts.conditional_counter_update) {
-    Instruction *SplitBefore = CoverInstruction->getNextNode();
-    auto &Ctx = CoverInstruction->getParent()->getContext();
-    auto *Int8Ty = llvm::Type::getInt8Ty(Ctx);
-    Value *Load = Builder.CreateLoad(Int8Ty, Addr, "pgocount");
-    Value *Cmp = Builder.CreateIsNotNull(Load, "pgocount.ifnonzero");
-    Instruction *ThenBranch =
-        SplitBlockAndInsertIfThen(Cmp, SplitBefore, false);
-    Builder.SetInsertPoint(ThenBranch);
-  }
-
   // We store zero to represent that this block is covered.
   Builder.CreateStore(Builder.getInt8(0), Addr);
   CoverInstruction->eraseFromParent();
@@ -1129,8 +1091,7 @@ void InstrLowerer::lowerIncrement(InstrProfIncrementInst *Inc) {
   auto *Addr = getCounterAddress(Inc);
   // If promotion is enabled then delay generating atomic updates until
   // after promotion is done.
-  if ((!isCounterPromotionEnabled() && isAtomic()) ||
-      (Inc->getIndex()->isNullValue() && Opts.atomic_first_counter)) {
+  if (!isCounterPromotionEnabled() && isAtomic()) {
     Builder.CreateAtomicRMW(AtomicRMWInst::Add, Addr, Inc->getStep(),
                             MaybeAlign(), AtomicOrdering::Monotonic);
   } else {
@@ -1235,8 +1196,7 @@ static std::string getVarName(const InstrumentationOptions &Opts,
   StringRef Name = Inc->getName()->getName().substr(NamePrefix.size());
   Function *F = Inc->getParent()->getParent();
   Module *M = F->getParent();
-  if (!Opts.hash_based_counter_split || !isIRPGOFlagSet(M) ||
-      !canRenameComdatFunc(*F)) {
+  if (!isIRPGOFlagSet(M) || !canRenameComdatFunc(*F)) {
     Renamed = false;
     return (Prefix + Name).str();
   }
@@ -1628,8 +1588,7 @@ void InstrLowerer::createDataVariable(InstrProfCntrInstBase *Inc) {
   uint64_t NS = 0;
   for (uint32_t Kind = IPVK_First; Kind <= IPVK_Last; ++Kind)
     NS += PD.NumValueSites[Kind];
-  if (NS > 0 && Opts.vp_static_alloc &&
-      !needsRuntimeRegistrationOfSectionRange(TT)) {
+  if (NS > 0 && !needsRuntimeRegistrationOfSectionRange(TT)) {
     ArrayType *ValuesTy = ArrayType::get(Type::getInt64Ty(Ctx), NS);
     auto *ValuesVar = new GlobalVariable(
         M, ValuesTy, false, Linkage, Constant::getNullValue(ValuesTy),
@@ -1725,9 +1684,6 @@ void InstrLowerer::createDataVariable(InstrProfCntrInstBase *Inc) {
 }
 
 void InstrLowerer::emitVNodes() {
-  if (!Opts.vp_static_alloc)
-    return;
-
   // For now only support this on platforms that do
   // not require runtime registration to discover
   // named section start/end.

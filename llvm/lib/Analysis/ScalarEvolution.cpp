@@ -2262,10 +2262,7 @@ std::optional<SCEVFlags> ScalarEvolution::getStrengthenedNoWrapFlagsFromBinOp(
     return std::nullopt;
   }
 
-  const Instruction *CtxI =
-      Opts.scalar_evolution_use_context_for_no_wrap_flag_strenghening
-          ? dyn_cast<Instruction>(OBO)
-          : nullptr;
+  const Instruction *CtxI = dyn_cast<Instruction>(OBO);
   if (!OBO->hasNoUnsignedWrap() &&
       willNotOverflow(Opcode, /* Signed */ false, LHS, RHS, CtxI)) {
     Flags = ScalarEvolution::setFlags(Flags, SCEV::FlagNUW);
@@ -6748,19 +6745,6 @@ const ConstantRange &ScalarEvolution::getRangeRef(
         }
       }
 
-      // Now try symbolic BE count and more powerful methods.
-      if (Opts.scalar_evolution_use_expensive_range_sharpening) {
-        const SCEV *SymbolicMaxBECount =
-            getSymbolicMaxBackedgeTakenCount(AddRec->getLoop());
-        if (!isa<SCEVCouldNotCompute>(SymbolicMaxBECount) &&
-            getTypeSizeInBits(MaxBEScev->getType()) <= BitWidth &&
-            AddRec->hasNoSelfWrap()) {
-          auto RangeFromAffineNew = getRangeForAffineNoSelfWrappingAR(
-              AddRec, SymbolicMaxBECount, BitWidth, SignHint);
-          ConservativeResult =
-              ConservativeResult.intersectWith(RangeFromAffineNew, RangeType);
-        }
-      }
     }
 
     return setRange(AddRec, SignHint, std::move(ConservativeResult));
@@ -9386,8 +9370,7 @@ ScalarEvolution::ExitLimit ScalarEvolution::computeExitLimitFromICmp(
   case ICmpInst::ICMP_ULE:
     // Since the loop is finite, an invariant RHS cannot include the boundary
     // value, otherwise it would loop forever.
-    if (!Opts.scalar_evolution_finite_loop || !ControllingFiniteLoop ||
-        !isLoopInvariant(RHS, L)) {
+    if (!ControllingFiniteLoop || !isLoopInvariant(RHS, L)) {
       // Otherwise, perform the addition in a wider type, to avoid overflow.
       // If the LHS is an addrec with the appropriate nowrap flag, the
       // extension will be sunk into it and the exit count can be analyzed.
@@ -9421,8 +9404,7 @@ ScalarEvolution::ExitLimit ScalarEvolution::computeExitLimitFromICmp(
   case ICmpInst::ICMP_UGE:
     // Since the loop is finite, an invariant RHS cannot include the boundary
     // value, otherwise it would loop forever.
-    if (!Opts.scalar_evolution_finite_loop || !ControllingFiniteLoop ||
-        !isLoopInvariant(RHS, L))
+    if (!ControllingFiniteLoop || !isLoopInvariant(RHS, L))
       break;
     RHS = getAddExpr(getMinusOne(RHS->getType()), RHS);
     [[fallthrough]];
@@ -11786,10 +11768,6 @@ bool ScalarEvolution::isLoopBackedgeGuardedByCond(const Loop *L,
   if (!L || !DT.isReachableFromEntry(L->getHeader()))
     return true;
 
-  if (Opts.scev_verify_ir)
-    assert(!verifyFunction(*L->getHeader()->getParent(), &dbgs()) &&
-           "This cannot be done on broken IR!");
-
 
   if (isKnownViaNonRecursiveReasoning(Pred, LHS, RHS))
     return true;
@@ -11881,9 +11859,6 @@ bool ScalarEvolution::isBasicBlockEntryGuardedByCond(const BasicBlock *BB,
   // Do not bother proving facts for unreachable code.
   if (!DT.isReachableFromEntry(BB))
     return true;
-  if (Opts.scev_verify_ir)
-    assert(!verifyFunction(*BB->getParent(), &dbgs()) &&
-           "This cannot be done on broken IR!");
 
   // If we cannot prove strict comparison (e.g. a > b), maybe we can prove
   // the facts (a >= b && a != b) separately. A typical situation is when the
@@ -14211,68 +14186,6 @@ void ScalarEvolution::print(raw_ostream &OS) const {
   // const isn't dangerous.
   ScalarEvolution &SE = *const_cast<ScalarEvolution *>(this);
 
-  if (Opts.scalar_evolution_classify_expressions) {
-    OS << "Classifying expressions for: ";
-    F.printAsOperand(OS, /*PrintType=*/false);
-    OS << "\n";
-    for (Instruction &I : instructions(F))
-      if (isSCEVable(I.getType()) && !isa<CmpInst>(I)) {
-        OS << I << '\n';
-        OS << "  -->  ";
-        const SCEV *SV = SE.getSCEV(&I);
-        SV->print(OS);
-        if (!isa<SCEVCouldNotCompute>(SV)) {
-          OS << " U: ";
-          SE.getUnsignedRange(SV).print(OS);
-          OS << " S: ";
-          SE.getSignedRange(SV).print(OS);
-        }
-
-        const Loop *L = LI.getLoopFor(I.getParent());
-
-        SCEVUse AtUse = SE.getSCEVAtScope(SV, L);
-        if (AtUse != SV) {
-          OS << "  -->  ";
-          OS << AtUse;
-          if (!isa<SCEVCouldNotCompute>(AtUse)) {
-            OS << " U: ";
-            SE.getUnsignedRange(AtUse).print(OS);
-            OS << " S: ";
-            SE.getSignedRange(AtUse).print(OS);
-          }
-        }
-
-        if (L) {
-          OS << "\t\t" "Exits: ";
-          SCEVUse ExitValue = SE.getSCEVAtScope(SV, L->getParentLoop());
-          if (!SE.isLoopInvariant(ExitValue, L)) {
-            OS << "<<Unknown>>";
-          } else {
-            OS << ExitValue;
-          }
-
-          ListSeparator LS(", ", "\t\tLoopDispositions: { ");
-          for (const auto *Iter = L; Iter; Iter = Iter->getParentLoop()) {
-            OS << LS;
-            Iter->getHeader()->printAsOperand(OS, /*PrintType=*/false);
-            OS << ": " << SE.getLoopDisposition(SV, Iter);
-          }
-
-          for (const auto *InnerL : depth_first(L)) {
-            if (InnerL == L)
-              continue;
-            OS << LS;
-            InnerL->getHeader()->printAsOperand(OS, /*PrintType=*/false);
-            OS << ": " << SE.getLoopDisposition(SV, InnerL);
-          }
-
-          OS << " }";
-        }
-
-        OS << "\n";
-      }
-  }
-
   OS << "Determining loop execution counts for: ";
   F.printAsOperand(OS, /*PrintType=*/false);
   OS << "\n";
@@ -14675,9 +14588,9 @@ void ScalarEvolution::verify() const {
       return nullptr;
     }
 
-    // Unless -verify-scev-strict is set, we only compare constant deltas.
+    // Only constant deltas are compared.
     const SCEV *Delta = SE2.getMinusSCEV(Old, New);
-    if (!Opts.verify_scev_strict && !isa<SCEVConstant>(Delta))
+    if (!isa<SCEVConstant>(Delta))
       return nullptr;
 
     return Delta;

@@ -45,7 +45,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/DependenceAnalysis.h"
-#include "AnalysisOptions.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/Delinearization.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -69,7 +68,7 @@ using namespace llvm;
 
 DependenceInfo::DependenceInfo(Function *F, AAResults *AA, ScalarEvolution *SE,
                                LoopInfo *LI)
-    : Opts(getAnalysisOptions(*F)), AA(AA), SE(SE), LI(LI), F(F) {}
+    : AA(AA), SE(SE), LI(LI), F(F) {}
 
 DependenceAnalysis::Result
 DependenceAnalysis::run(Function &F, FunctionAnalysisManager &FAM) {
@@ -710,19 +709,6 @@ static const SCEV *minusSCEVNoSignedOverflow(const SCEV *A, const SCEV *B,
   return nullptr;
 }
 
-/// Returns true iff \p Test is enabled.
-static bool isDependenceTestEnabled(const AnalysisOptions &Opts,
-                                    DependenceTestType Test) {
-  if (Opts.da_enable_dependence_test == DependenceTestType::All)
-    return true;
-  // The Banerjee test is disabled by default because of correctness issues,
-  // but can be enabled with -da-enable-dependence-test=banerjee-miv or
-  // -da-enable-dependence-test=all.
-  if (Opts.da_enable_dependence_test == DependenceTestType::Default)
-    return Test != DependenceTestType::BanerjeeMIV;
-  return Opts.da_enable_dependence_test == Test;
-}
-
 // testZIV -
 // When we have a pair of subscripts of the form [c1] and [c2],
 // where c1 and c2 are both loop invariant, we attack it using
@@ -775,8 +761,6 @@ bool DependenceInfo::strongSIVtest(const SCEVAddRecExpr *Src,
                                    const SCEVAddRecExpr *Dst, unsigned Level,
                                    FullDependence &Result,
                                    bool UnderRuntimeAssumptions) {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::StrongSIV))
-    return false;
 
   const SCEV *Coeff = Src->getStepRecurrence(*SE);
   assert(Coeff == Dst->getStepRecurrence(*SE) &&
@@ -889,8 +873,6 @@ bool DependenceInfo::weakCrossingSIVtest(const SCEVAddRecExpr *Src,
                                          const SCEVAddRecExpr *Dst,
                                          unsigned Level,
                                          FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::WeakCrossingSIV))
-    return false;
 
   const SCEV *Coeff = Src->getStepRecurrence(*SE);
   const SCEV *SrcConst = Src->getStart();
@@ -1102,8 +1084,6 @@ inferDomainOfAffine(OverflowSafeSignedAPInt A, OverflowSafeSignedAPInt B,
 bool DependenceInfo::exactSIVtest(const SCEVAddRecExpr *Src,
                                   const SCEVAddRecExpr *Dst, unsigned Level,
                                   FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::ExactSIV))
-    return false;
 
   assert(0 < Level && Level <= CommonLevels && "Level out of range");
   Level--;
@@ -1197,8 +1177,6 @@ bool DependenceInfo::weakZeroSrcSIVtest(const SCEV *SrcConst,
                                         const SCEVAddRecExpr *Dst,
                                         unsigned Level,
                                         FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::WeakZeroSIV))
-    return false;
 
   // For the WeakSIV test, it's possible the loop isn't common to
   // the Src and Dst loops. If it isn't, then there's no need to
@@ -1251,8 +1229,6 @@ bool DependenceInfo::weakZeroSrcSIVtest(const SCEV *SrcConst,
 bool DependenceInfo::weakZeroDstSIVtest(const SCEVAddRecExpr *Src,
                                         const SCEV *DstConst, unsigned Level,
                                         FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::WeakZeroSIV))
-    return false;
 
   // For the WeakSIV test, it's possible the loop isn't common to the
   // Src and Dst loops. If it isn't, then there's no need to record a direction.
@@ -1273,8 +1249,6 @@ bool DependenceInfo::weakZeroDstSIVtest(const SCEVAddRecExpr *Src,
 bool DependenceInfo::exactRDIVtest(const SCEVAddRecExpr *Src,
                                    const SCEVAddRecExpr *Dst,
                                    FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::ExactRDIV))
-    return false;
 
   bool Res = exactTestImpl(Src, Dst, Result, std::nullopt);
   return Res;
@@ -1467,8 +1441,7 @@ bool DependenceInfo::testRDIV(const SCEV *Src, const SCEV *Dst,
 bool DependenceInfo::testMIV(const SCEV *Src, const SCEV *Dst,
                              const SmallBitVector &Loops,
                              FullDependence &Result) const {
-  return gcdMIVtest(Src, Dst, Result) ||
-         banerjeeMIVtest(Src, Dst, Loops, Result);
+  return gcdMIVtest(Src, Dst, Result);
 }
 
 /// Given a SCEVMulExpr, returns its first operand if its first operand is a
@@ -1537,8 +1510,6 @@ const SCEV *DependenceInfo::accumulateCoefficientsGCD(const SCEV *Expr,
 // to "a common divisor".
 bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
                                 FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::GCDMIV))
-    return false;
 
   unsigned BitWidth = SE->getTypeSizeInBits(Src->getType());
   APInt RunningGCD = APInt::getZero(BitWidth);
@@ -1609,516 +1580,6 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
     }
   }
   return false;
-}
-
-//===----------------------------------------------------------------------===//
-
-namespace {
-/// A closed signed interval containing the possible values of part of the
-/// Banerjee subscript-difference expression.
-/// A null Lower denotes -infinity, and a null Upper denotes +infinity. If
-/// both finite endpoints are in reverse signed order (Lower >s Upper), the
-/// interval is empty.
-struct BanerjeeInterval {
-  const SCEV *Lower;
-  const SCEV *Upper;
-
-  BanerjeeInterval(const SCEV *Lower, const SCEV *Upper)
-      : Lower(Lower), Upper(Upper) {}
-
-  bool isEmpty(ScalarEvolution &SE) const {
-    return Lower && Upper &&
-           SE.isKnownPredicate(CmpInst::ICMP_SGT, Lower, Upper);
-  }
-};
-} // namespace
-
-/// Add two intervals. A missing endpoint propagates the corresponding
-/// infinity.
-static BanerjeeInterval addIntervals(const BanerjeeInterval &A,
-                                     const BanerjeeInterval &B,
-                                     ScalarEvolution &SE) {
-  const SCEV *Lower = nullptr;
-  const SCEV *Upper = nullptr;
-  if (A.Lower && B.Lower)
-    Lower = SE.getAddExpr(A.Lower, B.Lower);
-  if (A.Upper && B.Upper)
-    Upper = SE.getAddExpr(A.Upper, B.Upper);
-  return BanerjeeInterval(Lower, Upper);
-}
-
-/// Intersect two intervals. Both inputs conservatively contain the feasible
-/// values, so their intersection does too and may provide tighter one-sided
-/// bounds.
-static BanerjeeInterval intersectIntervals(const BanerjeeInterval &A,
-                                           const BanerjeeInterval &B,
-                                           ScalarEvolution &SE) {
-  const SCEV *Lower = A.Lower;
-  const SCEV *Upper = A.Upper;
-  if (B.Lower)
-    Lower = Lower ? SE.getSMaxExpr(Lower, B.Lower) : B.Lower;
-  if (B.Upper)
-    Upper = Upper ? SE.getSMinExpr(Upper, B.Upper) : B.Upper;
-  return BanerjeeInterval(Lower, Upper);
-}
-
-/// Return the singleton interval containing \p C.
-static BanerjeeInterval constantInterval(const SCEV *C) {
-  return BanerjeeInterval(C, C);
-}
-
-/// Return the canonical empty interval [1, 0].
-static BanerjeeInterval emptyInterval(Type *Ty, ScalarEvolution &SE) {
-  return BanerjeeInterval(SE.getOne(Ty), SE.getZero(Ty));
-}
-
-/// Compute the range of \p Coeff * X for \p Lower <=s X <=s \p Upper.
-static BanerjeeInterval signedRangeInterval(const SCEV *Coeff,
-                                            const SCEV *Lower,
-                                            const SCEV *Upper,
-                                            ScalarEvolution &SE) {
-  // Coeff and the endpoints have already been extended to WideType. The
-  // width proof in banerjeeMIVtest guarantees that these multiplications do
-  // not wrap, so their SCEV values match mathematical signed integers.
-  const SCEV *LowerValue = SE.getMulExpr(Coeff, Lower);
-  const SCEV *UpperValue = SE.getMulExpr(Coeff, Upper);
-  return BanerjeeInterval(SE.getSMinExpr(LowerValue, UpperValue),
-                          SE.getSMaxExpr(LowerValue, UpperValue));
-}
-
-/// Compute the range of Coeff * X for 0 <= X <= Upper. A null Upper denotes
-/// an unbounded nonnegative X.
-static BanerjeeInterval variableInterval(const SCEV *Coeff, const SCEV *Upper,
-                                         ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(Coeff->getType());
-  if (Coeff->isZero())
-    return constantInterval(Zero);
-  if (!Upper) {
-    if (SE.isKnownNegative(Coeff))
-      return BanerjeeInterval(nullptr, Zero);
-    if (SE.isKnownNonNegative(Coeff))
-      return BanerjeeInterval(Zero, nullptr);
-    return BanerjeeInterval(nullptr, nullptr);
-  }
-  return signedRangeInterval(Coeff, Zero, Upper, SE);
-}
-
-/// Compute any finite one-sided bound on
-///
-///   A * SrcIndex - B * DstIndex
-///
-/// for a strict direction when no upper bound is known for the nonnegative
-/// normalized indices.
-///
-/// For SrcIndex < DstIndex, write DstIndex = SrcIndex + D, where D >= 1:
-///
-///   A * SrcIndex - B * DstIndex
-///     = (A - B) * SrcIndex + (-B) * D.
-///
-/// If A - B >= 0 and B <= 0, both terms increase with their nonnegative
-/// variables (SrcIndex and D), so the expression is bounded below by -B.
-/// If A - B <= 0 and B >= 0, it is bounded above by -B.
-///
-/// For SrcIndex > DstIndex, write SrcIndex = DstIndex + D:
-///
-///   A * SrcIndex - B * DstIndex
-///     = (A - B) * DstIndex + A * D.
-///
-/// If A - B >= 0 and A >= 0, the expression is bounded below by A.
-/// If A - B <= 0 and A <= 0, it is bounded above by A.
-static BanerjeeInterval strictDirectionIntervalWithUnknownUpperBound(
-    const SCEV *ACoeff, const SCEV *BCoeff, unsigned char Direction,
-    ScalarEvolution &SE) {
-  const SCEV *DeltaCoeff = SE.getMinusSCEV(ACoeff, BCoeff);
-
-  switch (Direction) {
-  case Dependence::DVEntry::LT: {
-    const SCEV *Boundary = SE.getNegativeSCEV(BCoeff);
-    const SCEV *Lower = nullptr;
-    const SCEV *Upper = nullptr;
-    if (SE.isKnownNonNegative(DeltaCoeff) && SE.isKnownNonPositive(BCoeff))
-      Lower = Boundary;
-    if (SE.isKnownNonPositive(DeltaCoeff) && SE.isKnownNonNegative(BCoeff))
-      Upper = Boundary;
-    return BanerjeeInterval(Lower, Upper);
-  }
-  case Dependence::DVEntry::GT: {
-    const SCEV *Lower = nullptr;
-    const SCEV *Upper = nullptr;
-    if (SE.isKnownNonNegative(ACoeff) && SE.isKnownNonNegative(DeltaCoeff))
-      Lower = ACoeff;
-    if (SE.isKnownNonPositive(ACoeff) && SE.isKnownNonPositive(DeltaCoeff))
-      Upper = ACoeff;
-    return BanerjeeInterval(Lower, Upper);
-  }
-  default:
-    llvm_unreachable("unexpected direction");
-  }
-}
-
-/// Return the smallest closed interval containing Values.
-static BanerjeeInterval intervalFromValues(ArrayRef<const SCEV *> Values,
-                                           ScalarEvolution &SE) {
-  assert(!Values.empty() && "expected at least one value");
-  const SCEV *Lower = Values.front();
-  const SCEV *Upper = Values.front();
-  for (const SCEV *Value : Values.drop_front()) {
-    Lower = SE.getSMinExpr(Lower, Value);
-    Upper = SE.getSMaxExpr(Upper, Value);
-  }
-  return BanerjeeInterval(Lower, Upper);
-}
-
-/// Evaluate one loop level's contribution A * SrcIndex - B * DstIndex to the
-/// complete source-minus-destination subscript difference.
-static const SCEV *
-evaluateSubscriptDifference(const SCEV *A, const SCEV *SrcIndex, const SCEV *B,
-                            const SCEV *DstIndex, ScalarEvolution &SE) {
-  return SE.getMinusSCEV(SE.getMulExpr(A, SrcIndex),
-                         SE.getMulExpr(B, DstIndex));
-}
-
-/// Return the widest type used by a subscript or by an exact backedge-taken
-/// count of one of its recurrences.
-static Type *getBanerjeeBaseType(const SCEV *Src, const SCEV *Dst,
-                                 ScalarEvolution &SE) {
-  Type *BaseType = SE.getWiderType(Src->getType(), Dst->getType());
-  for (const SCEV *Subscript : {Src, Dst}) {
-    while (const SCEVAddRecExpr *AddRec = dyn_cast<SCEVAddRecExpr>(Subscript)) {
-      const SCEV *MaxIterIndex = SE.getBackedgeTakenCount(AddRec->getLoop());
-      if (!isa<SCEVCouldNotCompute>(MaxIterIndex))
-        BaseType = SE.getWiderType(BaseType, MaxIterIndex->getType());
-      Subscript = AddRec->getStart();
-    }
-  }
-  return BaseType;
-}
-
-/// banerjeeMIVtest -
-/// Use Banerjee's Inequalities to test an MIV subscript pair.
-/// (Wolfe calls this the Extreme Value Test; see Section 2.5.2 of
-/// Optimizing Supercompilers for Supercomputers, Michael Wolfe.)
-///
-/// The original Wolfe formulae are algebraically simplified for normalized
-/// loops (L_k=0, N_k=1); we now evaluate the subscript difference directly
-/// at the vertices of the constraint polytope for each direction (e.g., (0,1),
-/// (0,U), (U-1,U) for <). All operands are extended to a sufficiently wide
-/// SCEV integer type before the arithmetic, so symbolic expressions remain
-/// available to ScalarEvolution without wrapping intermediate results.
-///
-/// Loop bounds are backedge-taken counts (maximum normalized iteration
-/// index). A single-iteration loop has bound 0, making < and > impossible.
-/// Unknown interval endpoints are treated conservatively as infinities.
-///
-/// Return true if dependence disproved.
-bool DependenceInfo::banerjeeMIVtest(const SCEV *Src, const SCEV *Dst,
-                                     const SmallBitVector &Loops,
-                                     FullDependence &Result) const {
-  if (!isDependenceTestEnabled(Opts, DependenceTestType::BanerjeeMIV))
-    return false;
-
-  Type *BaseType = getBanerjeeBaseType(Src, Dst, *SE);
-  unsigned BaseBits = SE->getTypeSizeInBits(BaseType);
-  // Let B be the maximum bit width among the source and destination
-  // subscripts and the exact backedge-taken counts of the loops appearing
-  // in their recurrences. Let L = MaxLevels. A coefficient C is a signed
-  // B-bit value, so |C| <= 2^(B-1). A normalized iteration index I is a
-  // nonnegative B-bit value, so I < 2^B. Therefore |C*I| < 2^(2B-1), and one
-  // level's contribution |A*I-B*J| < 2^(2B). The accumulated
-  // subscript-difference bound across L levels is less than
-  // L*2^(2B) <= 2^(2B+L). One additional bit holds the sign, so 2B+L+1 bits
-  // are sufficient for every intermediate Banerjee computation.
-  unsigned WideBits = 2 * BaseBits + MaxLevels + 1;
-  Type *WideType = IntegerType::get(F->getContext(), WideBits);
-  const SCEV *Zero = SE->getZero(WideType);
-
-  CoefficientInfo EmptyCoeff{Zero, Zero, nullptr};
-  SmallVector<CoefficientInfo, 4> CI(MaxLevels + 1, EmptyCoeff);
-  assert(Loops.size() > MaxLevels && "loop bit vector is too small");
-  assert(Result.Levels >= CommonLevels &&
-         "direction vector is too small for common levels");
-
-  const SCEV *A0 = collectCoeffInfo(Src, true, WideType, CI);
-  const SCEV *B0 = collectCoeffInfo(Dst, false, WideType, CI);
-  const SCEV *Delta = SE->getMinusSCEV(B0, A0);
-
-  SmallVector<BoundInfo, 4> Bound(MaxLevels + 1);
-  for (unsigned K = 0; K <= MaxLevels; ++K) {
-    Bound[K].Direction = Dependence::DVEntry::ALL;
-    Bound[K].DirSet = Dependence::DVEntry::NONE;
-  }
-  for (unsigned K = 1; K <= MaxLevels; ++K) {
-    findBoundsALL(CI, Bound, K);
-    findBoundsLT(CI, Bound, K);
-    findBoundsEQ(CI, Bound, K);
-    findBoundsGT(CI, Bound, K);
-  }
-
-  if (!testBounds(Dependence::DVEntry::ALL, 0, Bound, Delta)) {
-    return true;
-  }
-
-  unsigned NewDeps = exploreDirections(1, Bound, Loops, Delta, Result);
-  if (NewDeps == 0) {
-    return true;
-  }
-
-  for (unsigned K = 1; K <= CommonLevels; ++K) {
-    if (!Loops[K])
-      continue;
-    Result.DV[K - 1].Direction &= Bound[K].DirSet;
-    if (!Result.DV[K - 1].Direction) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/// Walks through the subscript and collects its coefficient at each loop
-/// level. Each level has one maximum iteration index shared by the source and
-/// destination coefficients. All collected values and the returned constant
-/// term are extended to the widened analysis type before Banerjee arithmetic.
-const SCEV *
-DependenceInfo::collectCoeffInfo(const SCEV *Subscript, bool SrcFlag,
-                                 Type *WideType,
-                                 MutableArrayRef<CoefficientInfo> CI) const {
-  SmallBitVector SeenLevels(MaxLevels + 1);
-  while (const SCEVAddRecExpr *AddRec = dyn_cast<SCEVAddRecExpr>(Subscript)) {
-    unsigned K =
-        SrcFlag ? mapSrcLoop(AddRec->getLoop()) : mapDstLoop(AddRec->getLoop());
-    assert(K > 0 && K <= MaxLevels && "invalid mapped loop level");
-    assert(!SeenLevels[K] && "duplicate recurrence for loop level");
-    SeenLevels.set(K);
-
-    const SCEV *Step = AddRec->getStepRecurrence(*SE);
-    const SCEV *&Coeff = SrcFlag ? CI[K].SrcCoeff : CI[K].DstCoeff;
-    Coeff = SE->getNoopOrSignExtend(Step, WideType);
-
-    const SCEV *MaxIterIndex = SE->getBackedgeTakenCount(AddRec->getLoop());
-    if (!isa<SCEVCouldNotCompute>(MaxIterIndex)) {
-      // A backedge-taken count is semantically an unsigned, nonnegative
-      // iteration index. When its signed nonnegativity is also known, sign
-      // extension preserves more symbolic relationships. Otherwise use zero
-      // extension; this fallback does not assume that the value is negative.
-      CI[K].MaxIterIndex =
-          SE->isKnownNonNegative(MaxIterIndex)
-              ? SE->getNoopOrSignExtend(MaxIterIndex, WideType)
-              : SE->getNoopOrZeroExtend(MaxIterIndex, WideType);
-    }
-
-    Subscript = AddRec->getStart();
-  }
-  return SE->getNoopOrSignExtend(Subscript, WideType);
-}
-
-/// Looks through all the bounds info and computes the selected lower bound.
-const SCEV *DependenceInfo::getLowerBound(ArrayRef<BoundInfo> Bound) const {
-  const SCEV *Sum = Bound[1].Lower[Bound[1].Direction];
-  for (unsigned K = 2; Sum && K <= MaxLevels; ++K) {
-    if (!Bound[K].Lower[Bound[K].Direction])
-      return nullptr;
-    Sum = SE->getAddExpr(Sum, Bound[K].Lower[Bound[K].Direction]);
-  }
-  return Sum;
-}
-
-/// Looks through all the bounds info and computes the selected upper bound.
-const SCEV *DependenceInfo::getUpperBound(ArrayRef<BoundInfo> Bound) const {
-  const SCEV *Sum = Bound[1].Upper[Bound[1].Direction];
-  for (unsigned K = 2; Sum && K <= MaxLevels; ++K) {
-    if (!Bound[K].Upper[Bound[K].Direction])
-      return nullptr;
-    Sum = SE->getAddExpr(Sum, Bound[K].Upper[Bound[K].Direction]);
-  }
-  return Sum;
-}
-
-/// Returns false when the selected bounds are proven infeasible. Returns true
-/// when they may be feasible or ScalarEvolution cannot decide.
-bool DependenceInfo::testBounds(unsigned char DirKind, unsigned Level,
-                                MutableArrayRef<BoundInfo> Bound,
-                                const SCEV *Delta) const {
-  Bound[Level].Direction = DirKind;
-  for (unsigned K = 1; K <= MaxLevels; ++K) {
-    unsigned char Direction = Bound[K].Direction;
-    BanerjeeInterval Interval(Bound[K].Lower[Direction],
-                              Bound[K].Upper[Direction]);
-    if (Interval.isEmpty(*SE))
-      return false;
-  }
-  if (const SCEV *Lower = getLowerBound(Bound))
-    if (SE->isKnownPredicate(CmpInst::ICMP_SGT, Lower, Delta))
-      return false;
-  if (const SCEV *Upper = getUpperBound(Bound))
-    if (SE->isKnownPredicate(CmpInst::ICMP_SGT, Delta, Upper))
-      return false;
-  return true;
-}
-
-/// Hierarchically expands the direction-vector search space.
-unsigned DependenceInfo::exploreDirections(unsigned Level,
-                                           MutableArrayRef<BoundInfo> Bound,
-                                           const SmallBitVector &Loops,
-                                           const SCEV *Delta,
-                                           const FullDependence &Result) const {
-  if (CommonLevels > Opts.da_miv_max_level_threshold) {
-    for (unsigned K = 1; K <= CommonLevels; ++K)
-      if (Loops[K])
-        Bound[K].DirSet = Dependence::DVEntry::ALL;
-    return 1;
-  }
-
-  if (Level > CommonLevels) {
-    for (unsigned K = 1; K <= CommonLevels; ++K)
-      if (Loops[K])
-        Bound[K].DirSet |= Bound[K].Direction;
-    return 1;
-  }
-
-  if (!Loops[Level])
-    return exploreDirections(Level + 1, Bound, Loops, Delta, Result);
-
-  unsigned NewDeps = 0;
-  unsigned OldDirections = Result.DV[Level - 1].Direction;
-  for (unsigned char Dir : {Dependence::DVEntry::LT, Dependence::DVEntry::EQ,
-                            Dependence::DVEntry::GT}) {
-    if (!(OldDirections & Dir))
-      continue;
-    if (testBounds(Dir, Level, Bound, Delta))
-      NewDeps += exploreDirections(Level + 1, Bound, Loops, Delta, Result);
-  }
-  Bound[Level].Direction = Dependence::DVEntry::ALL;
-  return NewDeps;
-}
-
-/// Computes the lower and upper bounds for level K using the * direction.
-///
-/// At this level the contribution to the subscript difference is
-///
-///   F_k(i, j) = A_k i - B_k j.
-///
-/// The * direction imposes no relation between i and j, so the feasible domain
-/// is the rectangle [0, U_A] x [0, U_B]. The extrema of this affine expression
-/// occur at its corners. Equivalently, when U_A = U_B = U, Wolfe's normalized
-/// bounds are
-///
-///   LB^*_k = (A^-_k - B^+_k) U
-///   UB^*_k = (A^+_k - B^-_k) U,
-///
-/// where X^+ = max(X, 0) and X^- = min(X, 0).
-void DependenceInfo::findBoundsALL(ArrayRef<CoefficientInfo> CI,
-                                   MutableArrayRef<BoundInfo> Bound,
-                                   unsigned K) const {
-  BanerjeeInterval SrcInterval =
-      variableInterval(CI[K].SrcCoeff, CI[K].MaxIterIndex, *SE);
-  BanerjeeInterval DstInterval = variableInterval(
-      SE->getNegativeSCEV(CI[K].DstCoeff), CI[K].MaxIterIndex, *SE);
-  BanerjeeInterval Interval = addIntervals(SrcInterval, DstInterval, *SE);
-  Bound[K].Lower[Dependence::DVEntry::ALL] = Interval.Lower;
-  Bound[K].Upper[Dependence::DVEntry::ALL] = Interval.Upper;
-}
-
-/// Computes the lower and upper bounds for level K using the = direction.
-///
-/// Here i = j, so F_k(i, i) = (A_k - B_k)i over the common range
-/// [0, min(U_A, U_B)]. The extrema therefore occur at the two endpoints.
-/// When the common upper bound is U, Wolfe's normalized bounds are
-///
-///   LB^=_k = (A_k - B_k)^- U
-///   UB^=_k = (A_k - B_k)^+ U.
-void DependenceInfo::findBoundsEQ(ArrayRef<CoefficientInfo> CI,
-                                  MutableArrayRef<BoundInfo> Bound,
-                                  unsigned K) const {
-  BanerjeeInterval Interval =
-      variableInterval(SE->getMinusSCEV(CI[K].SrcCoeff, CI[K].DstCoeff),
-                       CI[K].MaxIterIndex, *SE);
-  Bound[K].Lower[Dependence::DVEntry::EQ] = Interval.Lower;
-  Bound[K].Upper[Dependence::DVEntry::EQ] = Interval.Upper;
-}
-
-/// Computes the lower and upper bounds for level K using the < direction.
-///
-/// For a known common upper bound U, the feasible domain is
-/// 0 <= i < j <= U. Its vertices are (0, 1), (0, U), and (U - 1, U), so
-/// evaluating F_k at those points gives the exact extrema. Equivalently,
-/// Wolfe's normalized bounds are
-///
-///   LB^<_k = (A^-_k - B_k)^- (U - 1) - B_k
-///   UB^<_k = (A^+_k - B_k)^+ (U - 1) - B_k.
-///
-/// If U is zero the domain is empty. If no common upper bound is known, the
-/// implementation computes any finite one-sided bound it can prove and leaves
-/// the other side unbounded.
-void DependenceInfo::findBoundsLT(ArrayRef<CoefficientInfo> CI,
-                                  MutableArrayRef<BoundInfo> Bound,
-                                  unsigned K) const {
-  const SCEV *ACoeff = CI[K].SrcCoeff;
-  const SCEV *BCoeff = CI[K].DstCoeff;
-  const SCEV *MaxIterIndex = CI[K].MaxIterIndex;
-
-  BanerjeeInterval Interval = strictDirectionIntervalWithUnknownUpperBound(
-      ACoeff, BCoeff, Dependence::DVEntry::LT, *SE);
-  if (MaxIterIndex && MaxIterIndex->isZero()) {
-    Interval = emptyInterval(ACoeff->getType(), *SE);
-  } else if (MaxIterIndex) {
-    const SCEV *Zero = SE->getZero(ACoeff->getType());
-    const SCEV *One = SE->getOne(ACoeff->getType());
-    const SCEV *MaxMinusOne = SE->getMinusSCEV(MaxIterIndex, One);
-    SmallVector<const SCEV *, 3> Values;
-    Values.push_back(
-        evaluateSubscriptDifference(ACoeff, Zero, BCoeff, One, *SE));
-    Values.push_back(
-        evaluateSubscriptDifference(ACoeff, Zero, BCoeff, MaxIterIndex, *SE));
-    Values.push_back(evaluateSubscriptDifference(ACoeff, MaxMinusOne, BCoeff,
-                                                 MaxIterIndex, *SE));
-    Interval =
-        intersectIntervals(Interval, intervalFromValues(Values, *SE), *SE);
-  }
-  Bound[K].Lower[Dependence::DVEntry::LT] = Interval.Lower;
-  Bound[K].Upper[Dependence::DVEntry::LT] = Interval.Upper;
-}
-
-/// Computes the lower and upper bounds for level K using the > direction.
-///
-/// For a known common upper bound U, the feasible domain is
-/// 0 <= j < i <= U. Its vertices are (1, 0), (U, 0), and (U, U - 1), so
-/// evaluating F_k at those points gives the exact extrema. Equivalently,
-/// Wolfe's normalized bounds are
-///
-///   LB^>_k = (A_k - B^+_k)^- (U - 1) + A_k
-///   UB^>_k = (A_k - B^-_k)^+ (U - 1) + A_k.
-///
-/// If U is zero the domain is empty. If no common upper bound is known, the
-/// implementation computes any finite one-sided bound it can prove and leaves
-/// the other side unbounded.
-void DependenceInfo::findBoundsGT(ArrayRef<CoefficientInfo> CI,
-                                  MutableArrayRef<BoundInfo> Bound,
-                                  unsigned K) const {
-  const SCEV *ACoeff = CI[K].SrcCoeff;
-  const SCEV *BCoeff = CI[K].DstCoeff;
-  const SCEV *MaxIterIndex = CI[K].MaxIterIndex;
-
-  BanerjeeInterval Interval = strictDirectionIntervalWithUnknownUpperBound(
-      ACoeff, BCoeff, Dependence::DVEntry::GT, *SE);
-  if (MaxIterIndex && MaxIterIndex->isZero()) {
-    Interval = emptyInterval(ACoeff->getType(), *SE);
-  } else if (MaxIterIndex) {
-    const SCEV *Zero = SE->getZero(ACoeff->getType());
-    const SCEV *One = SE->getOne(ACoeff->getType());
-    const SCEV *MaxMinusOne = SE->getMinusSCEV(MaxIterIndex, One);
-    SmallVector<const SCEV *, 3> Values;
-    Values.push_back(
-        evaluateSubscriptDifference(ACoeff, One, BCoeff, Zero, *SE));
-    Values.push_back(
-        evaluateSubscriptDifference(ACoeff, MaxIterIndex, BCoeff, Zero, *SE));
-    Values.push_back(evaluateSubscriptDifference(ACoeff, MaxIterIndex, BCoeff,
-                                                 MaxMinusOne, *SE));
-    Interval =
-        intersectIntervals(Interval, intervalFromValues(Values, *SE), *SE);
-  }
-  Bound[K].Lower[Dependence::DVEntry::GT] = Interval.Lower;
-  Bound[K].Upper[Dependence::DVEntry::GT] = Interval.Upper;
 }
 
 /// Check if we can delinearize the subscripts. If the SCEVs representing the
@@ -2208,13 +1669,11 @@ bool DependenceInfo::tryDelinearizeFixedSize(
   // impossible to verify this at compile-time. As such we can only delinearize
   // iff the subscripts are positive and are less than the range of the
   // dimension.
-  if (Opts.da_delinearization_checks) {
-    if (!validateDelinearizationResult(*SE, SrcSizes, SrcSubscripts) ||
-        !validateDelinearizationResult(*SE, DstSizes, DstSubscripts)) {
-      SrcSubscripts.clear();
-      DstSubscripts.clear();
-      return false;
-    }
+  if (!validateDelinearizationResult(*SE, SrcSizes, SrcSubscripts) ||
+      !validateDelinearizationResult(*SE, DstSizes, DstSubscripts)) {
+    SrcSubscripts.clear();
+    DstSubscripts.clear();
+    return false;
   }
   return true;
 }
@@ -2267,28 +1726,14 @@ bool DependenceInfo::tryDelinearizeParametricSize(
   // and dst.
   // FIXME: It may be better to record these sizes and add them as constraints
   // to the dependency checks.
-  if (Opts.da_delinearization_checks)
-    if (!validateDelinearizationResult(*SE, Sizes, SrcSubscripts) ||
-        !validateDelinearizationResult(*SE, Sizes, DstSubscripts))
-      return false;
+  if (!validateDelinearizationResult(*SE, Sizes, SrcSubscripts) ||
+      !validateDelinearizationResult(*SE, Sizes, DstSubscripts))
+    return false;
 
   return true;
 }
 
 //===----------------------------------------------------------------------===//
-
-#ifndef NDEBUG
-// For debugging purposes, dump a small bit vector to dbgs().
-static void dumpSmallBitVector(SmallBitVector &BV) {
-  dbgs() << "{";
-  for (unsigned VI : BV.set_bits()) {
-    dbgs() << VI;
-    if (BV.find_next(VI) >= 0)
-      dbgs() << ' ';
-  }
-  dbgs() << "}\n";
-}
-#endif
 
 bool DependenceInfo::invalidate(Function &F, const PreservedAnalyses &PA,
                                 FunctionAnalysisManager::Invalidator &Inv) {
@@ -2401,11 +1846,8 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   SmallVector<Subscript, 2> Pair(Pairs);
   Pair[0].Src = SrcEv;
   Pair[0].Dst = DstEv;
-  if (Opts.da_delinearize) {
-    if (tryDelinearize(Src, Dst, Pair)) {
-      Pairs = Pair.size();
-    }
-  }
+  if (tryDelinearize(Src, Dst, Pair))
+    Pairs = Pair.size();
 
   // Establish loop nesting levels considering SameSD loops as common
   establishNestingLevels(Src, Dst);

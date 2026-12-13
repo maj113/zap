@@ -10,78 +10,22 @@ include "llvm/Option/LibraryOptions.td"
 
 def AnalysisOptions : OptionsStruct;
 
-// AliasAnalysis.cpp
-// Print a trace of alias analysis queries and their results.
-let Condition = AssertsOnly in
-defm : BoolField<"aa-trace", "false", "">;
-// Allow disabling BasicAA from the AA results. This is particularly useful when
-// testing to isolate a single AA implementation.
-defm : BoolField<"disable-basic-aa", "false", "">;
-
 // AssumptionCache.cpp
 defm : ValueField<"max-assumes-per-value", "unsigned", "1024",
   "Maximum number of assumptions to cache for a single value">;
-defm : BoolField<"verify-assumption-cache", "false",
-  "Enable verification of assumption cache">;
-
-// BasicAliasAnalysis.cpp
-// Enable analysis of recursive PHI nodes.
-defm : BoolField<"basic-aa-recphi", "true", "">;
-defm : BoolField<"basic-aa-separate-storage", "true", "">;
 
 // BlockFrequencyInfo.cpp
-defm : BoolField<"print-bfi", "false",
-  "Print the block frequency info">;
 defm : ValueField<"print-bfi-func-name", "StringRef", "",
   "The option to specify the name of the function whose block frequency info is printed">;
 
 // BlockFrequencyInfoImpl.cpp
-defm : BoolField<"check-bfi-unknown-block-queries", "false",
-  "Check if block frequency is queried for an unknown block for debugging missed BFI updates">;
 defm : ValueField<"iterative-bfi-max-iterations-per-block", "unsigned", "1000",
   "Iterative inference: maximum number of update iterations per block">;
 defm : ValueField<"iterative-bfi-precision", "double", "1e-12",
   "Iterative inference: delta convergence precision; smaller values typically lead to better results at the cost of worsen runtime">;
 
-// BranchProbabilityInfo.cpp
-defm : BoolField<"print-bpi", "false",
-  "Print the branch probability info">;
-defm : ValueField<"print-bpi-func-name", "StringRef", "",
-  "The option to specify the name of the function whose branch probability info is printed">;
-
-// CGSCCPassManager.cpp
-defm : BoolField<"abort-on-max-devirt-iterations-reached", "false",
-  "Abort when the max iterations for devirtualization CGSCC repeat pass is reached">;
-
 // CallGraphSCCPass.cpp
 defm : ValueField<"max-devirt-iterations", "unsigned", "4", "">;
-
-// Delinearization.cpp
-defm : BoolField<"delinearize-use-fixed-size-array-heuristic", "true",
-  "When printing analysis, use the heuristic for fixed-size arrays if the default delinearization fails">;
-
-// DependenceAnalysis.cpp
-defm : BoolField<"da-delinearization-checks", "true",
-  "Check that delinearized subscripts are statically valid. Disabling this option may result in incorrect dependence vectors for languages that allow the subscript of one dimension to underflow or overflow into another dimension">;
-defm : BoolField<"da-delinearize", "true",
-  "Try to delinearize array references">;
-defm : EnumField<"da-enable-dependence-test", "DependenceTestType", "DependenceTestType::Default", "default,all,strong-siv,weak-crossing-siv,exact-siv,weak-zero-siv,exact-rdiv,gcd-miv,banerjee-miv", ["DependenceTestType::Default", "DependenceTestType::All", "DependenceTestType::StrongSIV", "DependenceTestType::WeakCrossingSIV", "DependenceTestType::ExactSIV", "DependenceTestType::WeakZeroSIV", "DependenceTestType::ExactRDIV", "DependenceTestType::GCDMIV", "DependenceTestType::BanerjeeMIV"],
-  "Run only specified dependence test routine and disable others. The purpose is mainly to exclude the influence of other dependence test routines in regression tests. If set to All, all dependence test routines are enabled">;
-defm : ValueField<"da-miv-max-level-threshold", "unsigned", "7",
-  "Maximum depth allowed for the recursive algorithm used to explore MIV direction vectors">;
-
-// GlobalsModRef.cpp
-// An option to enable unsafe alias results from the GlobalsModRef analysis.
-// When enabled, GlobalsModRef will provide no-alias results which in extremely
-// rare cases may not be conservatively correct. In particular, in the face of
-// transforms which cause asymmetry between how effective getUnderlyingObject is
-// for two pointers, it may produce incorrect results. These unsafe results
-// have been returned by GMR for many years without causing significant issues
-// in the wild and so we provide a mechanism to re-enable them for users of LLVM
-// that have a particular performance sensitivity and no known issues. The
-// option also makes it easy to evaluate the performance impact of these
-// results.
-defm : BoolField<"enable-unsafe-globalsmodref-alias-results", "false", "">;
 
 // IndirectCallPromotionAnalysis.cpp
 // Set the maximum number of targets to promote for a single indirect-call
@@ -104,113 +48,38 @@ defm : ValueField<"icp-total-percent-threshold", "uint64_t", "5",
   "The percentage threshold against total count for the promotion">;
 
 // InlineAdvisor.cpp
-defm : BoolField<"annotate-inline-phase", "false",
-  "If true, annotate inline advisor remarks with LTO and pass information">;
-defm : BoolField<"inline-deferral", "false",
-  "Enable deferred inlining">;
 // An integer used to limit the cost of inline deferral. The default negative
 // number tells shouldBeDeferred to only take the secondary cost into account.
 defm : ValueField<"inline-deferral-scale", "int", "2",
   "Scale to limit the cost of inline deferral">;
-// Flag to add inline messages as callsite attributes 'inline-remark'.
-defm : BoolField<"inline-remark-attribute", "false",
-  "Enable adding inline-remark attribute to callsites processed by inliner but decided to be not inlined">;
 
 // InlineCost.cpp
 defm : ValueField<"cold-callsite-rel-freq", "int", "2",
   "Maximum block frequency, expressed as a percentage of caller's entry frequency, for a callsite to be cold in the absence of profile information">;
-defm : BoolField<"gep-const-evaluation", "true",
-  "Evaluate GetElementPtr with constant operands">;
 defm : ValueField<"hot-callsite-rel-freq", "uint64_t", "60",
   "Minimum block frequency, expressed as a multiple of caller's entry frequency, for a callsite to be hot in the absence of profile information">;
 defm : ValueField<"hot-callsite-threshold", "int", "3000",
   "Threshold for hot callsites">;
-// We introduce this option since there is a minor compile-time win by avoiding
-// addition of TTI attributes (target-features in particular) to inline
-// candidates when they are guaranteed to be the same as top level methods in
-// some use cases. If we avoid adding the attribute, we need an option to avoid
-// checking these attributes.
-defm : BoolField<"ignore-tti-inline-compatible", "false",
-  "Ignore TTI attributes compatibility check between callee/caller during inline cost calculation">;
-defm : BoolField<"inline-all-viable-calls", "false",
-  "Inline all viable calls, even if they exceed the inlining threshold">;
 defm : ValueField<"inline-asm-instr-cost", "int", "0",
   "Cost of a single inline asm instruction when inlining">;
 defm : ValueField<"inline-call-penalty", "int", "25",
   "Call penalty that is applied per callsite when inlining">;
-defm : BoolField<"inline-caller-superset-nobuiltin", "true",
-  "Allow inlining when caller has a superset of callee's nobuiltin attributes">;
 defm : ValueField<"inline-cold-callsite-threshold", "int", "45",
   "Threshold for inlining cold callsites">;
-defm : BoolField<"inline-cost-full", "false",
-  "Compute the full inline cost of a call site even when the cost exceeds the threshold">;
-defm : OptionalBoolField<"inline-enable-cost-benefit-analysis",
-  "Enable the cost-benefit analysis for the inliner">;
 defm : ValueField<"inline-instr-cost", "int", "5",
   "Cost of a single instruction when inlining">;
-defm : OptionalValueField<"inline-max-stacksize", "size_t",
-  "Do not inline functions with a stack size that exceeds the specified limit">;
 defm : ValueField<"inline-memaccess-cost", "int", "0",
   "Cost of load/store instruction when inlining">;
-// -inline-savings-multiplier overrides per TTI multipliers iff it is specified
-// explicitly in command line options. This option is exposed for tuning and
-// testing.
-defm : OptionalValueField<"inline-savings-multiplier", "int",
-  "Multiplier to multiply cycle savings by during inlining">;
-// -inline-savings-profitable-multiplier overrides per TTI multipliers iff it is
-// specified explicitly in command line options. This option is exposed for
-// tuning and testing.
-defm : OptionalValueField<"inline-savings-profitable-multiplier", "int",
-  "A multiplier on top of cycle savings to decide whether the savings won't justify the cost">;
 defm : ValueField<"inline-size-allowance", "int", "100",
   "The maximum size of a callee that get's inlined without sufficient cycle savings">;
-defm : OptionalValueField<"inline-threshold", "int",
-  "Control the amount of inlining to perform">;
-// We introduce this threshold to help performance of instrumentation based
-// PGO before we actually hook up inliner with analysis passes such as BPI and
-// BFI.
-defm : OptionalValueField<"inlinecold-threshold", "int",
-  "Threshold for inlining functions with cold attribute">;
 defm : ValueField<"inlinedefault-threshold", "int", "225",
   "Default amount of inlining to perform">;
 defm : ValueField<"inlinehint-threshold", "int", "325",
   "Threshold for inlining functions with inline hint">;
-defm : OptionalValueField<"locally-hot-callsite-threshold", "int",
-  "Threshold for locally hot callsites">;
-defm : BoolField<"print-instruction-comments", "false",
-  "Prints comments for instruction based on inline cost analysis">;
 defm : ValueField<"recursive-inline-max-stacksize", "size_t", "1024",
   "Do not inline recursive functions with a stack size that exceeds the specified limit">;
 
-// InstructionPrecedenceTracking.cpp
-let Condition = AssertsOnly in
-defm : BoolField<"ipt-expensive-asserts", "false",
-  "Perform expensive assert validation on every query to Instruction Precedence Tracking">;
-
-// LastRunTrackingAnalysis.cpp
-defm : BoolField<"enable-last-run-tracking", "true",
-  "Enable last run tracking">;
-
-// LazyValueInfo.cpp
-defm : BoolField<"lvi-per-pred-ranges", "false",
-  "Enable tracking of ranges for a value in a block for each block predecessor">;
-
 // LoopAccessAnalysis.cpp
-// This enables versioning on the strides of symbolically striding memory
-// accesses in code like the following.
-//   for (i = 0; i < N; ++i)
-//     A[i * Stride1] += B[i * Stride2] ...
-//
-// Will be roughly translated to
-//    if (Stride1 == 1 && Stride2 == 1) {
-//      for (i = 0; i < N; i+=4)
-//       A[i:i+3] += ...
-//    } else
-//      ...
-defm : BoolField<"enable-mem-access-versioning", "true",
-  "Enable symbolic stride memory access versioning">;
-defm : BoolField<"laa-speculate-unit-stride", "true",
-  "Speculate that non-constant strides are unit in LAA">;
 // We collect dependences up to this threshold.
 defm : ValueField<"max-dependences", "unsigned", "100",
   "Maximum number of dependences collected by loop-access analysis">;
@@ -219,23 +88,6 @@ defm : ValueField<"max-forked-scev-depth", "unsigned", "5",
 // The maximum iterations used to merge memory checks.
 defm : ValueField<"memory-check-merge-threshold", "unsigned", "100",
   "Maximum number of comparisons done when trying to merge runtime memory checks">;
-defm : ValueField<"stencil-merge-max-groups", "unsigned", "4096",
-  "Skip stencil group merging when the number of runtime checking groups exceeds this limit, to bound compile time">;
-defm : EnumField<"stencil-runtime-check-merge", "StencilMergePolicy", "StencilMergePolicy::Off", "off,auto,force", ["StencilMergePolicy::Off", "StencilMergePolicy::Auto", "StencilMergePolicy::Force"],
-  "Control stencil-pattern merging of runtime memory checks">;
-// Enable store-to-load forwarding conflict detection. This option can be
-// disabled for correctness testing.
-defm : BoolField<"store-to-load-forwarding-conflict-detection", "true",
-  "Enable conflict detection in loop-access analysis">;
-
-// LoopCacheAnalysis.cpp
-defm : ValueField<"default-trip-count", "unsigned", "100",
-  "Use this to specify the default trip count of a loop">;
-// In this analysis two array references are considered to exhibit temporal
-// reuse if they access either the same memory location, or a memory location
-// with distance smaller than a configurable threshold.
-defm : ValueField<"temporal-reuse-threshold", "unsigned", "2",
-  "Use this to specify the max. distance between array elements accessed in a loop so that the elements are classified to have temporal reuse">;
 
 // MemoryDependenceAnalysis.cpp
 defm : ValueField<"memdep-block-number-limit", "unsigned", "200",
@@ -250,23 +102,11 @@ defm : ValueField<"memdep-cache-global-limit", "unsigned", "10000",
 defm : ValueField<"memssa-check-limit", "unsigned", "100",
   "The maximum number of stores/phis MemorySSA will consider trying to walk past">;
 
-// PHITransAddr.cpp
-defm : BoolField<"gvn-add-phi-translation", "false",
-  "Enable phi-translation of add instructions">;
-
 // ProfileSummaryInfo.cpp
-defm : BoolField<"scale-partial-sample-profile-working-set-size", "true",
-  "If true, scale the working set size of the partial sample profile by the partial profile ratio to reflect the size of the program being compiled">;
-defm : BoolField<"partial-profile", "false",
-  "Specify the current profile is used as a partial profile">;
 defm : ValueField<"partial-sample-profile-working-set-size-scale-factor", "double", "0.008",
   "The scale factor used to scale the working set size of the partial sample profile along with the partial profile ratio. This includes the factor of the profile counter per block and the factor to scale the working set size to use the same shared thresholds as PGO">;
 
 // ScalarEvolution.cpp
-defm : BoolField<"scalar-evolution-classify-expressions", "true",
-  "When printing analysis, include information on every instruction">;
-defm : BoolField<"scalar-evolution-finite-loop", "true",
-  "Handle <= and >= in finite loops">;
 defm : ValueField<"scalar-evolution-huge-expr-threshold", "unsigned", "4096",
   "Size of the expression which is considered huge">;
 defm : ValueField<"scalar-evolution-max-add-rec-size", "unsigned", "8",
@@ -287,51 +127,14 @@ defm : ValueField<"scalar-evolution-max-scev-operations-implication-depth", "uns
   "Maximum depth of recursive SCEV operations implication analysis">;
 defm : ValueField<"scalar-evolution-max-value-compare-depth", "unsigned", "2",
   "Maximum depth of recursive value complexity comparisons">;
-defm : BoolField<"scalar-evolution-use-context-for-no-wrap-flag-strenghening", "true",
-  "Infer nuw/nsw flags using context where suitable">;
-defm : BoolField<"scalar-evolution-use-expensive-range-sharpening", "false",
-  "Use more powerful methods of sharpening expression ranges. May be costly in terms of compile time">;
 defm : ValueField<"scev-addops-inline-threshold", "unsigned", "500",
   "Threshold for inlining addition operands into a SCEV">;
 defm : ValueField<"scev-mulops-inline-threshold", "unsigned", "32",
   "Threshold for inlining multiplication operands into a SCEV">;
 defm : ValueField<"scev-range-iter-threshold", "unsigned", "32",
   "Threshold for switching to iteratively computing SCEV ranges">;
-defm : BoolField<"scev-verify-ir", "false",
-  "Verify IR correctness when making sensitive SCEV queries (slow)">;
-defm : BoolField<"verify-scev-strict", "false",
-  "Enable stricter verification with -verify-scev is passed">;
-
-// ScopedNoAliasAA.cpp
-// A handy option for disabling scoped no-alias functionality. The same effect
-// can also be achieved by stripping the associated metadata tags from IR, but
-// this option is sometimes more convenient.
-defm : BoolField<"enable-scoped-noalias", "true", "">;
-
-// StaticDataProfileInfo.cpp
-// FIXME: This option is added for incremental rollout purposes.
-// After the option, string literal partitioning should be implied by
-// AnnotateStaticDataSectionPrefix in MemProfUse.cpp and this option should be
-// cleaned up.
-defm : BoolField<"memprof-annotate-string-literal-section-prefix", "true",
-  "If true, annotate the string literal data section prefix">;
-defm : BoolField<"preserve-hot-data-section-prefix", "true",
-  "If true, hot data section prefixes are preserved">;
-
-// TypeBasedAliasAnalysis.cpp
-// A handy option for disabling TBAA functionality. The same effect can also be
-// achieved by stripping the !tbaa tags from IR, but this option is sometimes
-// more convenient.
-defm : BoolField<"enable-tbaa", "true", "">;
 
 // VectorUtils.cpp
 // Maximum factor for an interleaved memory access.
 defm : ValueField<"max-interleave-group-factor", "unsigned", "8",
   "Maximum factor for an interleaved access group">;
-
-// TODO: Remove the old spellings after 2027-04.
-def : AliasOf<"da-disable-delinearization-checks", "da-delinearization-checks=false">;
-def : AliasOf<"disable-gep-const-evaluation", "gep-const-evaluation=false">;
-
-// TODO: Remove the old spellings after 2027-05.
-def : AliasOf<"disable-last-run-tracking", "enable-last-run-tracking=false">;

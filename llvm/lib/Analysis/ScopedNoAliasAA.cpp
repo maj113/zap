@@ -47,7 +47,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/ScopedNoAliasAA.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/SetOperations.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/MemoryLocation.h"
@@ -62,14 +61,8 @@
 
 using namespace llvm;
 
-ScopedNoAliasAAResult::ScopedNoAliasAAResult(const LLVMContext &C)
-    : Opts(getAnalysisOptions(C)) {}
-
 AliasResult ScopedNoAliasAAResult::alias(const MemoryLocation &LocA,
                                          const MemoryLocation &LocB) {
-  if (!Opts.enable_scoped_noalias)
-    return AliasResult::MayAlias;
-
   // Get the attached MDNodes.
   const MDNode *AScopes = LocA.AATags.Scope, *BScopes = LocB.AATags.Scope;
 
@@ -96,9 +89,6 @@ AliasResult ScopedNoAliasAAResult::alias(const MemoryLocation &LocA,
 ModRefInfo ScopedNoAliasAAResult::getModRefInfo(const CallBase *Call,
                                                 const MemoryLocation &Loc,
                                                 AAQueryInfo &AAQI) {
-  if (!Opts.enable_scoped_noalias)
-    return ModRefInfo::ModRef;
-
   if (!mayAliasInScopes(Loc.AATags.Scope,
                         Call->getMetadata(LLVMContext::MD_noalias)))
     return ModRefInfo::NoModRef;
@@ -117,9 +107,6 @@ ModRefInfo ScopedNoAliasAAResult::getModRefInfo(const CallBase *Call,
 ModRefInfo ScopedNoAliasAAResult::getModRefInfo(const FenceInst *F,
                                                 const MemoryLocation &Loc,
                                                 AAQueryInfo &AAQI) {
-  if (!Opts.enable_scoped_noalias)
-    return ModRefInfo::ModRef;
-
   if (!mayAliasInScopes(Loc.AATags.Scope,
                         F->getMetadata(LLVMContext::MD_noalias)))
     return ModRefInfo::NoModRef;
@@ -138,9 +125,6 @@ ModRefInfo ScopedNoAliasAAResult::getModRefInfo(const FenceInst *F,
 ModRefInfo ScopedNoAliasAAResult::getModRefInfo(const CallBase *Call1,
                                                 const CallBase *Call2,
                                                 AAQueryInfo &AAQI) {
-  if (!Opts.enable_scoped_noalias)
-    return ModRefInfo::ModRef;
-
   if (!mayAliasInScopes(Call1->getMetadata(LLVMContext::MD_alias_scope),
                         Call2->getMetadata(LLVMContext::MD_noalias)))
     return ModRefInfo::NoModRef;
@@ -237,7 +221,7 @@ AnalysisKey ScopedNoAliasAA::Key;
 
 ScopedNoAliasAAResult ScopedNoAliasAA::run(Function &F,
                                            FunctionAnalysisManager &AM) {
-  return ScopedNoAliasAAResult(F.getContext());
+  return ScopedNoAliasAAResult();
 }
 
 char ScopedNoAliasAAWrapperPass::ID = 0;
@@ -252,7 +236,7 @@ ImmutablePass *llvm::createScopedNoAliasAAWrapperPass() {
 ScopedNoAliasAAWrapperPass::ScopedNoAliasAAWrapperPass() : ImmutablePass(ID) {}
 
 bool ScopedNoAliasAAWrapperPass::doInitialization(Module &M) {
-  Result.reset(new ScopedNoAliasAAResult(M.getContext()));
+  Result.reset(new ScopedNoAliasAAResult());
   return false;
 }
 

@@ -14,10 +14,8 @@
 #ifndef LLVM_IR_LLVMCONTEXT_H
 #define LLVM_IR_LLVMCONTEXT_H
 
-#include "llvm-c/Types.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/IR/DiagnosticHandler.h"
-#include "llvm/Support/CBindingWrapping.h"
 #include "llvm/Support/Compiler.h"
 #include <cstdint>
 #include <functional>
@@ -352,22 +350,6 @@ private:
   /// removeModule - Unregister a module from this context.
   void removeModule(Module *);
 };
-
-// Create wrappers for C Binding types (see CBindingWrapping.h).
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(LLVMContext, LLVMContextRef)
-
-/* Specialized opaque context conversions.
- */
-inline LLVMContext **unwrap(LLVMContextRef* Tys) {
-  return reinterpret_cast<LLVMContext**>(Tys);
-}
-
-inline LLVMContextRef *wrap(const LLVMContext **Tys) {
-  return reinterpret_cast<LLVMContextRef*>(const_cast<LLVMContext**>(Tys));
-}
-
-/// Get the deprecated global context for use by the C API.
-LLVM_ABI LLVMContextRef getGlobalContextForCAPI();
 
 } // end namespace llvm
 

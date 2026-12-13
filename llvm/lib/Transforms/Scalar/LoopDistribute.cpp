@@ -199,18 +199,6 @@ public:
     }
   }
 
-  void print(raw_ostream &OS) const {
-    OS << (DepCycle ? " (cycle)\n" : "\n");
-    for (auto *I : Set)
-      // Prefix with the block name.
-      OS << "  " << I->getParent()->getName() << ":" << *I << "\n";
-  }
-
-  void printBlocks(raw_ostream &OS) const {
-    for (auto *BB : getDistributedLoop()->getBlocks())
-      OS << *BB;
-  }
-
 private:
   /// Instructions from OrigLoop selected for this partition.
   InstructionSet Set;
@@ -297,10 +285,9 @@ public:
   }
 
   /// Merges the partitions according to various heuristics.
-  void mergeBeforePopulating(const ScalarOptions &Opts) {
+  void mergeBeforePopulating() {
     mergeAdjacentNonCyclic();
-    if (!Opts.loop_distribute_non_if_convertible)
-      mergeNonIfConvertible();
+    mergeNonIfConvertible();
   }
 
   /// Merges partitions in order to ensure that no loads are duplicated.
@@ -481,32 +468,6 @@ public:
     }
 
     return PtrToPartitions;
-  }
-
-  void print(raw_ostream &OS) const {
-    unsigned Index = 0;
-    for (const auto &P : PartitionContainer) {
-      OS << "LDist: Partition " << Index++ << ":";
-      P.print(OS);
-    }
-  }
-
-  void dump() const { print(dbgs()); }
-
-#ifndef NDEBUG
-  friend raw_ostream &operator<<(raw_ostream &OS,
-                                 const InstPartitionContainer &Partitions) {
-    Partitions.print(OS);
-    return OS;
-  }
-#endif
-
-  void printBlocks(raw_ostream &OS) const {
-    unsigned Index = 0;
-    for (const auto &P : PartitionContainer) {
-      OS << "LDist: Partition " << Index++ << ":";
-      P.printBlocks(OS);
-    }
   }
 
 private:
@@ -691,7 +652,7 @@ public:
 
     // Run the merge heuristics: Merge non-cyclic adjacent partitions since we
     // should be able to vectorize these together.
-    Partitions.mergeBeforePopulating(Opts);
+    Partitions.mergeBeforePopulating();
     if (Partitions.getSize() < 2)
       return fail("CantIsolateUnsafeDeps",
                   "cannot isolate unsafe dependencies");
@@ -778,11 +739,6 @@ public:
     // Now, we remove the instruction from each loop that don't belong to that
     // partition.
     Partitions.removeUnusedInsts();
-
-    if (Opts.loop_distribute_verify) {
-      LI->verify();
-      assert(DT->verify(DominatorTree::VerificationLevel::Fast));
-    }
 
     // Report the success.
     ORE->emit([&]() {
@@ -929,7 +885,7 @@ static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
 
     // If distribution was forced for the specific loop to be
     // enabled/disabled, follow that.  Otherwise use the global flag.
-    if (LDL.isForced().value_or(Opts.enable_loop_distribute))
+    if (LDL.isForced().value_or(false))
       Changed |= LDL.processLoop();
   }
 

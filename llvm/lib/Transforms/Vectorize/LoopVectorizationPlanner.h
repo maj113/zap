@@ -848,10 +848,6 @@ public:
   /// for size, returning true here aborts vectorization.
   bool runtimeChecksRequired();
 
-  /// Returns a scalable VF to use for outer-loop vectorization if the target
-  /// supports it and a fixed VF otherwise.
-  FixedScalableVFPair computeVPlanOuterloopVF(ElementCount UserVF);
-
   /// Compute smallest bitwidth each instruction can be represented with.
   /// The vector equivalents of these instructions should be truncated to this
   /// type.
@@ -1061,10 +1057,6 @@ public:
       bool DisableRuntimeUnroll, bool UnrollVectorizedLoop);
 
 private:
-  /// Build VPlan for the forced epilogue VF. If vectorization and tail-folding
-  /// should be avoided up-front, no tail-folded plans are generated.
-  bool planForEpilogueTF();
-
   /// Build an initial VPlan, with HCFG wrapping the original scalar loop and
   /// scalar transformations applied. Returns null if an initial VPlan cannot
   /// be built. \p PlanCM is the cost model to use for decisions made while

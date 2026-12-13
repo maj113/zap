@@ -310,28 +310,7 @@ AssumptionCache &AssumptionCacheTracker::getAssumptionCache(Function &F) {
   return *IP.first->second;
 }
 
-void AssumptionCacheTracker::verifyAnalysis() const {
-  // FIXME: In the long term the verifier should not be controllable with a
-  // flag. We should either fix all passes to correctly update the assumption
-  // cache and enable the verifier unconditionally or somehow arrange for the
-  // assumption list to be updated automatically by passes.
-  for (const auto &I : AssumptionCaches) {
-    const Function &F = cast<Function>(*I.first);
-    if (!getAnalysisOptions(F).verify_assumption_cache)
-      continue;
-
-    SmallPtrSet<const CallInst *, 4> Cached;
-    if (const char *Violation =
-            findCacheViolation(F, I.second->assumptions(), Cached))
-      report_fatal_error(Violation);
-
-    for (const BasicBlock &B : F)
-      for (const Instruction &II : B)
-        if (match(&II, m_Intrinsic<Intrinsic::assume>()) &&
-            !Cached.count(cast<CallInst>(&II)))
-          report_fatal_error("Assumption in scanned function not in cache");
-  }
-}
+void AssumptionCacheTracker::verifyAnalysis() const {}
 
 AssumptionCacheTracker::AssumptionCacheTracker() : ImmutablePass(ID) {}
 

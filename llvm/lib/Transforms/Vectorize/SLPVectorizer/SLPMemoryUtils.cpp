@@ -300,7 +300,7 @@ bool isMaskedLoadCompress(
     const DataLayout &DL, ScalarEvolution &SE, AssumptionCache &AC,
     const DominatorTree &DT, const TargetLibraryInfo &TLI,
     const TargetTransformInfo::TargetCostKind CostKind,
-    const function_ref<bool(Value *)> AreAllUsersVectorized, bool ReVec,
+    const function_ref<bool(Value *)> AreAllUsersVectorized,
     bool &IsMasked, unsigned &InterleaveFactor,
     SmallVectorImpl<int> &CompressMask, VectorType *&LoadVecTy,
     SLPAnalysisCache &Cache) {
@@ -373,7 +373,7 @@ bool isMaskedLoadCompress(
       ScalarGEPCost;
   APInt DemandedElts = APInt::getAllOnes(Sz);
   InstructionCost GatherCost =
-      getScalarizationOverhead(TTI, ReVec, ScalarTy, VecTy, DemandedElts,
+      getScalarizationOverhead(TTI, ScalarTy, VecTy, DemandedElts,
                                /*Insert=*/true,
                                /*Extract=*/false, CostKind) +
       ScalarLoadsCost;
@@ -394,7 +394,7 @@ bool isMaskedLoadCompress(
     // Check for potential segmented(interleaved) loads.
     VectorType *AlignedLoadVecTy = cast<VectorType>(getWidenedType(
         ScalarTy,
-        getFullVectorNumberOfElements(TTI, ScalarTy, *Diff + 1, ReVec)));
+        getFullVectorNumberOfElements(TTI, ScalarTy, *Diff + 1)));
     SimplifyQuery SQ(DL, &TLI, &DT, &AC, cast<LoadInst>(VL.back()));
     if (!isSafeToLoadUnconditionally(Ptr0, AlignedLoadVecTy, CommonAlignment,
                                      SQ))
@@ -447,14 +447,14 @@ bool isMaskedLoadCompress(
     const DataLayout &DL, ScalarEvolution &SE, AssumptionCache &AC,
     const DominatorTree &DT, const TargetLibraryInfo &TLI,
     const TargetTransformInfo::TargetCostKind CostKind,
-    const function_ref<bool(Value *)> AreAllUsersVectorized, bool ReVec,
+    const function_ref<bool(Value *)> AreAllUsersVectorized,
     SLPAnalysisCache &Cache) {
   bool IsMasked;
   unsigned InterleaveFactor;
   SmallVector<int> CompressMask;
   VectorType *LoadVecTy;
   return isMaskedLoadCompress(VL, PointerOps, Order, TTI, DL, SE, AC, DT, TLI,
-                              CostKind, AreAllUsersVectorized, ReVec, IsMasked,
+                              CostKind, AreAllUsersVectorized, IsMasked,
                               InterleaveFactor, CompressMask, LoadVecTy, Cache);
 }
 

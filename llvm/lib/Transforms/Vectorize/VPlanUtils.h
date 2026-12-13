@@ -181,9 +181,6 @@ bool isUsedByLoadStoreAddress(const VPValue *V);
 /// inserted for predicated reductions or tail folding.
 VPInstruction *findComputeReductionResult(VPReductionPHIRecipe *PhiR);
 
-/// Finds the incoming alias-mask within the vector preheader.
-VPValue *findIncomingAliasMask(const VPlan &Plan);
-
 /// Returns the (early exiting block, exit block) pairs of \p Plan, i.e. all
 /// edges to an exit block that do not come from \p MiddleVPBB.
 SmallVector<std::pair<VPBasicBlock *, VPIRBasicBlock *>>

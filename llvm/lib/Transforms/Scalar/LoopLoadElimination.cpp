@@ -121,14 +121,6 @@ struct StoreToLoadForwardingCandidate {
 
   Value *getLoadPtr() const { return Load->getPointerOperand(); }
 
-#ifndef NDEBUG
-  friend raw_ostream &operator<<(raw_ostream &OS,
-                                 const StoreToLoadForwardingCandidate &Cand) {
-    OS << *Cand.Store << " -->\n";
-    OS.indent(2) << *Cand.Load << "\n";
-    return OS;
-  }
-#endif
 };
 
 } // end anonymous namespace

@@ -540,9 +540,6 @@ bool VectorCombine::isExtractExtractCheap(ExtractElementInst *Ext0,
 
   ConvertToShuffle = getShuffleExtract(Ext0, Ext1, PreferredExtractIndex);
   if (ConvertToShuffle) {
-    if (IsBinOp && Opts.disable_binop_extract_shuffle)
-      return true;
-
     // If we are extracting from 2 different indexes, then one operand must be
     // shuffled before performing the vector operation. The shuffle mask is
     // poison except for 1 lane that is being translated to the remaining
@@ -7029,9 +7026,6 @@ bool VectorCombine::shrinkPhiOfShuffles(Instruction &I) {
 /// This is the entry point for all transforms. Pass manager differences are
 /// handled in the callers of this function.
 bool VectorCombine::run() {
-  if (Opts.disable_vector_combine)
-    return false;
-
   // Don't attempt vectorization if the target does not support vectors.
   if (!TTI.getNumberOfRegisters(TTI.getRegisterClassForType(/*Vector*/ true)))
     return false;

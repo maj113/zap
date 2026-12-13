@@ -141,14 +141,6 @@ static const unsigned MaxIVUsers = 200;
 /// the salvaging is not too expensive for the compiler.
 static const unsigned MaxSCEVSalvageExpressionSize = 64;
 
-static bool stressIVChain(const ScalarOptions &Opts) {
-#ifndef NDEBUG
-  return Opts.stress_ivchain;
-#else
-  return false;
-#endif
-}
-
 namespace {
 
 struct MemAccessTy {
@@ -851,8 +843,7 @@ static Immediate extractImmediateOperand(const ScalarOptions &Opts,
 
   // But scalable immediates, which are MulExpr(Vscale, Constant), can appear
   // later in the operand list:
-  if (Opts.lsr_enable_vscale_immediates &&
-      (Result.isZero() || PreferScalable)) {
+  if (Result.isZero() || PreferScalable) {
     for (SCEVUse &S : Ops) {
       // We know anything past scMulExpr will not be a vscale immediate.
       if (S->getSCEVType() > scMulExpr)
@@ -1512,12 +1503,6 @@ void Cost::RateFormula(const Formula &F, SmallPtrSetImpl<const SCEV *> &Regs,
     }
   }
 
-  // If we don't count instruction cost exit here.
-  if (!valueOr(Opts->lsr_insns_cost, true)) {
-    assert(isValid() && "invalid cost");
-    return;
-  }
-
   // Treat every new register that exceeds TTI.getNumberOfRegisters() - 1 as
   // additional instruction (at least fill).
   // TODO: Need distinguish register class?
@@ -1569,8 +1554,6 @@ void Cost::Lose() {
 
 /// Choose the lower cost.
 bool Cost::isLess(const Cost &Other) const {
-  if (Opts->lsr_insns_cost == BoolOrDefault::True && C.Insns != Other.C.Insns)
-    return C.Insns < Other.C.Insns;
   return TTI->isLSRCostLess(C, Other.C);
 }
 
@@ -1889,8 +1872,7 @@ static bool isAlwaysFoldable(const ScalarOptions &Opts,
   // needed later to determine if this should be used more widely than just
   // on scalable types.
   if (HasBaseReg && BaseOffset.isNonZero() && Kind != LSRUse::ICmpZero &&
-      AccessTy.MemTy && AccessTy.MemTy->isScalableTy() &&
-      Opts.lsr_drop_scaled_reg_for_vscale)
+      AccessTy.MemTy && AccessTy.MemTy->isScalableTy())
     Scale = 0;
 
   return isAMCompletelyFolded(TTI, Kind, AccessTy, BaseGV, BaseOffset,
@@ -2131,7 +2113,6 @@ class LSRInstance {
   void NarrowSearchSpaceByFilterFormulaWithSameScaledReg();
   void NarrowSearchSpaceByFilterPostInc();
   void NarrowSearchSpaceByMergingUsesOutsideLoop();
-  void NarrowSearchSpaceByDeletingCostlyFormulas();
   void NarrowSearchSpaceByPickingWinnerRegs();
   void NarrowSearchSpaceUsingHeuristics();
 
@@ -3094,7 +3075,7 @@ void LSRInstance::ChainInstruction(Instruction *UserInst, Instruction *IVOper,
     // are expressions that operate on the same unscaled SCEVUnknown. This
     // "base" will be canceled by the subsequent getMinusSCEV call. Checking
     // first avoids creating extra SCEV expressions.
-    if (!stressIVChain(Opts) && Chain.ExprBase != OperExprBase)
+    if (Chain.ExprBase != OperExprBase)
       continue;
 
     Value *PrevIV = getWideOperand(Chain.Incs.back().IVOperand);
@@ -3111,9 +3092,7 @@ void LSRInstance::ChainInstruction(Instruction *UserInst, Instruction *IVOper,
     if (isa<SCEVCouldNotCompute>(IncExpr) || !SE.isLoopInvariant(IncExpr, L))
       continue;
 
-    // Aggressively form chains when -stress-ivchain.
-    if (stressIVChain(Opts) ||
-        Chain.isProfitableIncrement(OperExpr, IncExpr, SE)) {
+    if (Chain.isProfitableIncrement(OperExpr, IncExpr, SE)) {
       LastIncExpr = IncExpr;
       break;
     }
@@ -3123,7 +3102,7 @@ void LSRInstance::ChainInstruction(Instruction *UserInst, Instruction *IVOper,
   if (ChainIdx == NChains) {
     if (isa<PHINode>(UserInst))
       return;
-    if (NChains >= MaxChains && !stressIVChain(Opts)) {
+    if (NChains >= MaxChains) {
       return;
     }
     LastIncExpr = OperExpr;
@@ -3263,8 +3242,7 @@ void LSRInstance::CollectChains() {
   unsigned ChainIdx = 0;
   for (unsigned UsersIdx = 0, NChains = IVChainVec.size();
        UsersIdx < NChains; ++UsersIdx) {
-    if (!stressIVChain(Opts) &&
-        !isProfitableChain(IVChainVec[UsersIdx],
+    if (!isProfitableChain(IVChainVec[UsersIdx],
                            ChainUsersVec[UsersIdx].FarUsers, SE, TTI))
       continue;
     // Preserve the chain at UsesIdx.
@@ -5067,133 +5045,6 @@ void LSRInstance::NarrowSearchSpaceByMergingUsesOutsideLoop() {
     --NumUses;
   }
 }
-
-/// The function delete formulas with high registers number expectation.
-/// Assuming we don't know the value of each formula (already delete
-/// all inefficient), generate probability of not selecting for each
-/// register.
-/// For example,
-/// Use1:
-///  reg(a) + reg({0,+,1})
-///  reg(a) + reg({-1,+,1}) + 1
-///  reg({a,+,1})
-/// Use2:
-///  reg(b) + reg({0,+,1})
-///  reg(b) + reg({-1,+,1}) + 1
-///  reg({b,+,1})
-/// Use3:
-///  reg(c) + reg(b) + reg({0,+,1})
-///  reg(c) + reg({b,+,1})
-///
-/// Probability of not selecting
-///                 Use1   Use2    Use3
-/// reg(a)         (1/3) *   1   *   1
-/// reg(b)           1   * (1/3) * (1/2)
-/// reg({0,+,1})   (2/3) * (2/3) * (1/2)
-/// reg({-1,+,1})  (2/3) * (2/3) *   1
-/// reg({a,+,1})   (2/3) *   1   *   1
-/// reg({b,+,1})     1   * (2/3) * (2/3)
-/// reg(c)           1   *   1   *   0
-///
-/// Now count registers number mathematical expectation for each formula:
-/// Note that for each use we exclude probability if not selecting for the use.
-/// For example for Use1 probability for reg(a) would be just 1 * 1 (excluding
-/// probabilty 1/3 of not selecting for Use1).
-/// Use1:
-///  reg(a) + reg({0,+,1})          1 + 1/3       -- to be deleted
-///  reg(a) + reg({-1,+,1}) + 1     1 + 4/9       -- to be deleted
-///  reg({a,+,1})                   1
-/// Use2:
-///  reg(b) + reg({0,+,1})          1/2 + 1/3     -- to be deleted
-///  reg(b) + reg({-1,+,1}) + 1     1/2 + 2/3     -- to be deleted
-///  reg({b,+,1})                   2/3
-/// Use3:
-///  reg(c) + reg(b) + reg({0,+,1}) 1 + 1/3 + 4/9 -- to be deleted
-///  reg(c) + reg({b,+,1})          1 + 2/3
-void LSRInstance::NarrowSearchSpaceByDeletingCostlyFormulas() {
-  if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
-    return;
-  // Ok, we have too many of formulae on our hands to conveniently handle.
-  // Use a rough heuristic to thin out the list.
-
-  // Set of Regs wich will be 100% used in final solution.
-  // Used in each formula of a solution (in example above this is reg(c)).
-  // We can skip them in calculations.
-  SmallPtrSet<const SCEV *, 4> UniqRegs;
-
-  // Map each register to probability of not selecting
-  DenseMap <const SCEV *, float> RegNumMap;
-  for (const SCEV *Reg : RegUses) {
-    if (UniqRegs.count(Reg))
-      continue;
-    float PNotSel = 1;
-    for (const LSRUse &LU : Uses) {
-      if (!LU.Regs.count(Reg))
-        continue;
-      float P = LU.getNotSelectedProbability(Reg);
-      if (P != 0.0)
-        PNotSel *= P;
-      else
-        UniqRegs.insert(Reg);
-    }
-    RegNumMap.insert(std::make_pair(Reg, PNotSel));
-  }
-
-  // Delete formulas where registers number expectation is high.
-  for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
-    LSRUse &LU = Uses[LUIdx];
-    // If nothing to delete - continue.
-    if (LU.Formulae.size() < 2)
-      continue;
-    // This is temporary solution to test performance. Float should be
-    // replaced with round independent type (based on integers) to avoid
-    // different results for different target builds.
-    float FMinRegNum = LU.Formulae[0].getNumRegs();
-    float FMinARegNum = LU.Formulae[0].getNumRegs();
-    size_t MinIdx = 0;
-    for (size_t i = 0, e = LU.Formulae.size(); i != e; ++i) {
-      Formula &F = LU.Formulae[i];
-      float FRegNum = 0;
-      float FARegNum = 0;
-      for (const SCEV *BaseReg : F.BaseRegs) {
-        if (UniqRegs.count(BaseReg))
-          continue;
-        FRegNum += RegNumMap[BaseReg] / LU.getNotSelectedProbability(BaseReg);
-        if (isa<SCEVAddRecExpr>(BaseReg))
-          FARegNum +=
-              RegNumMap[BaseReg] / LU.getNotSelectedProbability(BaseReg);
-      }
-      if (const SCEV *ScaledReg = F.ScaledReg) {
-        if (!UniqRegs.count(ScaledReg)) {
-          FRegNum +=
-              RegNumMap[ScaledReg] / LU.getNotSelectedProbability(ScaledReg);
-          if (isa<SCEVAddRecExpr>(ScaledReg))
-            FARegNum +=
-                RegNumMap[ScaledReg] / LU.getNotSelectedProbability(ScaledReg);
-        }
-      }
-      if (FMinRegNum > FRegNum ||
-          (FMinRegNum == FRegNum && FMinARegNum > FARegNum)) {
-        FMinRegNum = FRegNum;
-        FMinARegNum = FARegNum;
-        MinIdx = i;
-      }
-    }
-    if (MinIdx != 0)
-      std::swap(LU.Formulae[MinIdx], LU.Formulae[0]);
-    while (LU.Formulae.size() != 1) {
-      LU.Formulae.pop_back();
-    }
-    LU.RecomputeRegs(LUIdx, RegUses);
-    assert(LU.Formulae.size() == 1 && "Should be exactly 1 min regs formula");
-    Formula &F = LU.Formulae[0];
-    // When we choose the formula, the regs become unique.
-    UniqRegs.insert_range(F.BaseRegs);
-    if (F.ScaledReg)
-      UniqRegs.insert(F.ScaledReg);
-  }
-}
-
 // Check if Best and Reg are SCEVs separated by a constant amount C, and if so
 // would the addressing offset +C would be legal where the negative offset -C is
 // not.
@@ -5299,14 +5150,10 @@ void LSRInstance::NarrowSearchSpaceUsingHeuristics() {
   NarrowSearchSpaceByDetectingSupersets();
   NarrowSearchSpaceByCollapsingUnrolledCode();
   NarrowSearchSpaceByRefilteringUndesirableDedicatedRegisters();
-  if (Opts.lsr_filter_same_scaled_reg)
-    NarrowSearchSpaceByFilterFormulaWithSameScaledReg();
+  NarrowSearchSpaceByFilterFormulaWithSameScaledReg();
   NarrowSearchSpaceByFilterPostInc();
   NarrowSearchSpaceByMergingUsesOutsideLoop();
-  if (Opts.lsr_exp_narrow)
-    NarrowSearchSpaceByDeletingCostlyFormulas();
-  else
-    NarrowSearchSpaceByPickingWinnerRegs();
+  NarrowSearchSpaceByPickingWinnerRegs();
 }
 
 /// This is the recursive solver.
@@ -5406,8 +5253,8 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
 
   assert(Solution.size() == Uses.size() && "Malformed solution!");
 
-  const bool EnableDropUnprofitableSolution = valueOr(
-      Opts.lsr_drop_solution, TTI.shouldDropLSRSolutionIfLessProfitable());
+  const bool EnableDropUnprofitableSolution =
+      TTI.shouldDropLSRSolutionIfLessProfitable();
 
   if (BaselineCost.isLess(SolutionCost) && EnableDropUnprofitableSolution)
     Solution.clear();
@@ -6019,8 +5866,7 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
                          TargetLibraryInfo &TLI, MemorySSAUpdater *MSSAU,
                          bool PreserveLCSSA)
     : Opts(Opts), IU(IU), SE(SE), DT(DT), LI(LI), AC(AC), TLI(TLI), TTI(TTI),
-      L(L), MSSAU(MSSAU), AMK(Opts.lsr_preferred_addressing_mode.value_or(
-                              TTI.getPreferredAddressingMode(L, &SE))),
+      L(L), MSSAU(MSSAU), AMK(TTI.getPreferredAddressingMode(L, &SE)),
       Rewriter(SE, "lsr", PreserveLCSSA), ShouldPreserveLCSSA(PreserveLCSSA),
       BaselineCost(Opts, L, SE, TTI, AMK) {
   // If LoopSimplify form is not available, stay out of trouble.
@@ -6083,7 +5929,7 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
   // registers.
   // FIXME: add profitable chain optimization for other kinds major cost, for
   // example number of instructions.
-  if (TTI.isNumRegsMajorCostOfLSR() || stressIVChain(Opts))
+  if (TTI.isNumRegsMajorCostOfLSR())
     CollectChains();
   CollectInterestingTypesAndFactors();
   CollectFixupsAndInitialFormulae();
@@ -6833,7 +6679,7 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
 
   // Remove any extra phis created by processing inner loops.
   Changed |= DeleteDeadPHIs(L->getHeader(), &TLI, MSSAU.get());
-  if (Opts.enable_lsr_phielim && L->isLoopSimplifyForm()) {
+  if (L->isLoopSimplifyForm()) {
     SmallVector<WeakTrackingVH, 16> DeadInsts;
     SCEVExpander Rewriter(SE, "lsr", false);
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS

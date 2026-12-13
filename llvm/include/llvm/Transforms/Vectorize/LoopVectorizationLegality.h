@@ -237,21 +237,6 @@ private:
   Instruction *ExactFPMathInst = nullptr;
 };
 
-/// This holds details about a histogram operation -- a load -> update -> store
-/// sequence where each lane in a vector might be updating the same element as
-/// another lane.
-struct HistogramInfo {
-  LoadInst *Load;
-  Instruction *Update;
-  StoreInst *Store;
-  /// The update operation applied to the histogram buckets.
-  HistogramUpdateKind UpdateKind;
-
-  HistogramInfo(LoadInst *Load, Instruction *Update, StoreInst *Store,
-                HistogramUpdateKind UpdateKind)
-      : Load(Load), Update(Update), Store(Store), UpdateKind(UpdateKind) {}
-};
-
 /// Holds details about a "compressed" pointer: the conditional induction PHI
 /// used to derive the pointer and the SCEV expression for the pointer.
 struct CompressedPtrInfo {
@@ -312,11 +297,7 @@ public:
   /// Returns true if it is legal to vectorize this loop.
   /// This does not mean that it is profitable to vectorize this
   /// loop, only that it is legal to do so.
-  /// Temporarily taking UseVPlanNativePath parameter. If true, take
-  /// the new code path being implemented for outer loop vectorization
-  /// (should be functional for inner loop vectorization) based on VPlan.
-  /// If false, good old LV code.
-  LLVM_ABI bool canVectorize(bool UseVPlanNativePath);
+  LLVM_ABI bool canVectorize();
 
   /// Returns true if it is legal to vectorize the FP math operations in this
   /// loop. Vectorizing is legal if we allow reordering of FP operations, or if
@@ -480,20 +461,6 @@ public:
   /// has a vectorized variant available.
   bool hasVectorCallVariants() const { return VecCallVariantsFound; }
 
-  /// Returns a HistogramInfo* for the given instruction if it was determined
-  /// to be part of a load -> update -> store sequence where multiple lanes
-  /// may be working on the same memory address.
-  const HistogramInfo *getHistogramInfo(Instruction *I) const {
-    for (const HistogramInfo &HGram : Histograms)
-      if (HGram.Load == I || HGram.Update == I || HGram.Store == I)
-        return &HGram;
-
-    return nullptr;
-  }
-
-  /// Returns a list of all known histogram operations in the loop.
-  bool hasHistograms() const { return !Histograms.empty(); }
-
   /// Returns the CompressedPtrInfo for \p Ptr if the pointer is defined via
   /// a conditional induction PHI, otherwise std::nullopt.
   std::optional<CompressedPtrInfo> getCompressedPtrInfo(Value *Ptr) const {
@@ -533,33 +500,14 @@ public:
   }
 
 private:
-  /// Return true if the pre-header, exiting and latch blocks of \p Lp and all
-  /// its nested loops are considered legal for vectorization. These legal
-  /// checks are common for inner and outer loop vectorization.
-  /// Temporarily taking UseVPlanNativePath parameter. If true, take
-  /// the new code path being implemented for outer loop vectorization
-  /// (should be functional for inner loop vectorization) based on VPlan.
-  /// If false, good old LV code.
-  bool canVectorizeLoopNestCFG(Loop *Lp, bool UseVPlanNativePath);
-
-  /// Set up outer loop inductions by checking Phis in outer loop header for
-  /// supported inductions (int and pointer inductions). Return false if any of
-  /// these Phis is not a supported induction or if we fail to find any
-  /// induction.
-  bool setupOuterLoopInductions();
-
   /// Return true if the widest induction type, used for the canonical IV and
   /// trip count, can be determined, i.e. there is at least one integer or
   /// pointer induction. Otherwise report the reason and return false.
   bool canDetermineWidestInductionType();
 
   /// Return true if the pre-header, exiting and latch blocks of \p Lp
-  /// (non-recursive) are considered legal for vectorization.
-  /// Temporarily taking UseVPlanNativePath parameter. If true, take
-  /// the new code path being implemented for outer loop vectorization
-  /// (should be functional for inner loop vectorization) based on VPlan.
-  /// If false, good old LV code.
-  bool canVectorizeLoopCFG(Loop *Lp, bool UseVPlanNativePath) const;
+  /// are considered legal for vectorization.
+  bool canVectorizeLoopCFG(Loop *Lp) const;
 
   /// Check if a single basic block loop is vectorizable.
   /// At this point we know that this is a loop with a constant trip count
@@ -575,18 +523,9 @@ private:
   /// Returns true if the loop is vectorizable
   bool canVectorizeMemory();
 
-  /// If LAA cannot determine whether all dependences are safe, we may be able
-  /// to further analyse some IndirectUnsafe dependences and if they match a
-  /// certain pattern (like a histogram) then we may still be able to vectorize.
-  bool canVectorizeIndirectUnsafeDependences();
-
   /// Return true if we can vectorize this loop using the IF-conversion
   /// transformation.
   bool canVectorizeWithIfConvert();
-
-  /// Return true if we can vectorize this outer loop. The method performs
-  /// specific checks for outer loop vectorization.
-  bool canVectorizeOuterLoop();
 
   /// Returns true if this is an early exit loop that can be vectorized.
   /// Currently, a loop with an uncountable early exit is considered
@@ -769,11 +708,6 @@ private:
   SmallPtrSet<const Instruction *, 8> ConditionallyExecutedOps;
   /// Instructions that require masking only due to tail-folding predication.
   SmallPtrSet<const Instruction *, 8> TailFoldedMaskedOp;
-
-  /// Contains all identified histogram operations, which are sequences of
-  /// load -> update -> store instructions where multiple lanes in a vector
-  /// may work on the same memory location.
-  SmallVector<HistogramInfo, 1> Histograms;
 
   /// Contains all pointers used in the loop that are defined using an index
   /// derived from a conditional induction PHI. Loads/stores to these pointers

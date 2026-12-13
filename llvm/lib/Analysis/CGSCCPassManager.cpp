@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/CGSCCPassManager.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/PriorityWorklist.h"
 #include "llvm/ADT/STLExtras.h"
@@ -459,12 +458,8 @@ PreservedAnalyses DevirtSCCRepeatedPass::run(LazyCallGraph::SCC &InitialC,
     }
 
     // Otherwise, if we've already hit our max, we're done.
-    if (Iteration >= MaxIterations) {
-      if (getAnalysisOptions(C->begin()->getFunction())
-              .abort_on_max_devirt_iterations_reached)
-        report_fatal_error("Max devirtualization iterations reached");
+    if (Iteration >= MaxIterations)
       break;
-    }
 
     // Move over the new call counts in preparation for iterating.
     CallCounts = std::move(NewCallCounts);

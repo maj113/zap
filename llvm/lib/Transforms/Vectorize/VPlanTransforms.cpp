@@ -48,158 +48,12 @@ using namespace LoopVectorizationUtils;
 using namespace VPlanPatternMatch;
 using namespace SCEVPatternMatch;
 
-void VPlanTransforms::verifyIfRequested(VPlan &Plan) {
-  const VectorizeOptions &Opts = getVectorizeOptions(Plan.getContext());
-  if (Opts.vplan_verify_each && !verifyVPlanIsValid(Plan))
-    report_fatal_error("Broken VPlan found, compilation aborted!");
-}
-
-#ifndef NDEBUG
-bool VPlanTransforms::isPrintingRequested(const VPlan &Plan) {
-  const VectorizeOptions &Opts = getVectorizeOptions(Plan.getContext());
-  return Opts.vplan_print_before_all || Opts.vplan_print_after_all ||
-         !Opts.vplan_print_before.empty() || !Opts.vplan_print_after.empty();
-}
-
-void VPlanTransforms::printIfRequested(VPlan &Plan, Function *Fn,
-                                       StringRef NumberedPassName, bool After) {
-  const VectorizeOptions &Opts = getVectorizeOptions(Plan.getContext());
-  bool All = After ? Opts.vplan_print_after_all : Opts.vplan_print_before_all;
-  ArrayRef<StringRef> Passes =
-      After ? Opts.vplan_print_after : Opts.vplan_print_before;
-  if (!All && none_of(Passes, [&](StringRef Entry) {
-        return Regex(Entry).match(NumberedPassName);
-      }))
-    return;
-  dbgs() << "VPlan for loop in '" << Fn->getName() << "' "
-         << (After ? "after" : "before") << " " << NumberedPassName << '\n';
-  if (Opts.vplan_print_vector_region_scope && Plan.getVectorLoopRegion())
-    Plan.getVectorLoopRegion()->print(dbgs());
-  else
-    dbgs() << Plan << '\n';
-}
-#endif
-
 /// Returns the metadata attached to \p R, or an empty set for a recipe that
 /// does not carry any.
 static VPIRMetadata getMetadataOf(VPRecipeBase *R) {
   if (auto *MD = dyn_cast<VPIRMetadata>(R))
     return *MD;
   return {};
-}
-
-bool VPlanTransforms::tryToConvertVPInstructionsToVPRecipes(
-    VPlan &Plan, const TargetLibraryInfo &TLI, PredicatedScalarEvolution &PSE,
-    Loop *OuterLoop) {
-
-  // Returns true if the access of \p AccessTy at \p Addr can be widened to a
-  // consecutive vector access.
-  auto IsConsecutiveAccess = [&](VPValue *Addr, Type *AccessTy) {
-    return !hasIrregularType(AccessTy, Plan.getDataLayout()) &&
-           vputils::getConstantStride(Addr, AccessTy, PSE, OuterLoop) == 1;
-  };
-
-  ReversePostOrderTraversal<VPBlockDeepTraversalWrapper<VPBlockBase *>> RPOT(
-      Plan.getVectorLoopRegion());
-  for (VPBasicBlock *VPBB : VPBlockUtils::blocksOnly<VPBasicBlock>(RPOT)) {
-    // Skip blocks outside region
-    if (!VPBB->getParent())
-      break;
-    VPRecipeBase *Term = VPBB->getTerminator();
-    auto EndIter = Term ? Term->getIterator() : VPBB->end();
-    // Introduce each ingredient into VPlan.
-    for (VPRecipeBase &Ingredient :
-         make_early_inc_range(make_range(VPBB->begin(), EndIter))) {
-
-      VPValue *VPV = Ingredient.getVPSingleValue();
-      if (!VPV->getUnderlyingValue())
-        continue;
-
-      Instruction *Inst = cast<Instruction>(VPV->getUnderlyingValue());
-
-      VPRecipeBase *NewRecipe = nullptr;
-      if (auto *PhiR = dyn_cast<VPPhi>(&Ingredient)) {
-        auto *Phi = cast<PHINode>(PhiR->getUnderlyingValue());
-        NewRecipe = new VPWidenPHIRecipe(PhiR->operands(), PhiR->getDebugLoc(),
-                                         Phi->getName());
-      } else if (auto *VPI = dyn_cast<VPInstruction>(&Ingredient)) {
-        assert(!isa<PHINode>(Inst) && "phis should be handled above");
-        // Create VPWidenMemoryRecipe for loads and stores.
-        if (LoadInst *Load = dyn_cast<LoadInst>(Inst)) {
-          bool IsConsecutive =
-              IsConsecutiveAccess(VPI->getOperand(0), VPI->getScalarType());
-          NewRecipe = new VPWidenLoadRecipe(
-              *Load, Ingredient.getOperand(0), nullptr /*Mask*/, IsConsecutive,
-              Load->getAlign(), *VPI, Ingredient.getDebugLoc());
-        } else if (StoreInst *Store = dyn_cast<StoreInst>(Inst)) {
-          bool IsConsecutive = IsConsecutiveAccess(
-              VPI->getOperand(1), VPI->getOperand(0)->getScalarType());
-          NewRecipe = new VPWidenStoreRecipe(
-              *Store, Ingredient.getOperand(1), Ingredient.getOperand(0),
-              nullptr /*Mask*/, IsConsecutive, Store->getAlign(), *VPI,
-              Ingredient.getDebugLoc());
-        } else if (GetElementPtrInst *GEP = dyn_cast<GetElementPtrInst>(Inst)) {
-          NewRecipe = new VPWidenGEPRecipe(GEP->getSourceElementType(),
-                                           Ingredient.operands(), *VPI,
-                                           Ingredient.getDebugLoc(), GEP);
-        } else if (CallInst *CI = dyn_cast<CallInst>(Inst)) {
-          Intrinsic::ID VectorID = getVectorIntrinsicIDForCall(CI, &TLI);
-          if (VectorID == Intrinsic::not_intrinsic)
-            return false;
-
-          // The noalias.scope.decl intrinsic declares a noalias scope that
-          // is valid for a single iteration. Emitting it as a single-scalar
-          // replicate would incorrectly extend the scope across multiple
-          // original iterations packed into one vector iteration.
-          // FIXME: If we want to vectorize this loop, then we have to drop
-          // all the associated !alias.scope and !noalias.
-          if (VectorID == Intrinsic::experimental_noalias_scope_decl)
-            return false;
-
-          // These intrinsics are recognized by getVectorIntrinsicIDForCall
-          // but are not widenable. Emit them as replicate instead of widening.
-          if (VectorID == Intrinsic::assume ||
-              VectorID == Intrinsic::lifetime_end ||
-              VectorID == Intrinsic::lifetime_start ||
-              VectorID == Intrinsic::sideeffect) {
-            // If the operand of llvm.assume holds before vectorization, it will
-            // also hold per lane.
-            const bool IsSingleScalar = VectorID != Intrinsic::assume;
-            NewRecipe = new VPReplicateRecipe(CI, Ingredient.operands(),
-                                              /*IsSingleScalar=*/IsSingleScalar,
-                                              /*Mask=*/nullptr, *VPI, *VPI,
-                                              Ingredient.getDebugLoc());
-          } else {
-            assert(!CI->hasOperandBundles() &&
-                   "calls with operand bundles must not be widened");
-            NewRecipe = new VPWidenIntrinsicRecipe(
-                *CI, VectorID, drop_end(Ingredient.operands()), CI->getType(),
-                VPIRFlags(*CI), *VPI, CI->getDebugLoc());
-          }
-        } else if (auto *CI = dyn_cast<CastInst>(Inst)) {
-          NewRecipe = new VPWidenCastRecipe(
-              CI->getOpcode(), Ingredient.getOperand(0), CI->getType(), CI,
-              VPIRFlags(*CI), VPIRMetadata(*CI));
-        } else {
-          NewRecipe = new VPWidenRecipe(*Inst, Ingredient.operands(), *VPI,
-                                        *VPI, Ingredient.getDebugLoc());
-        }
-      } else {
-        assert(isa<VPWidenInductionRecipe>(&Ingredient) &&
-               "inductions must be created earlier");
-        continue;
-      }
-
-      NewRecipe->insertBefore(&Ingredient);
-      if (NewRecipe->getNumDefinedValues() == 1)
-        VPV->replaceAllUsesWith(NewRecipe->getVPSingleValue());
-      else
-        assert(NewRecipe->getNumDefinedValues() == 0 &&
-               "Only recpies with zero or one defined values expected");
-      Ingredient.eraseFromParent();
-    }
-  }
-  return true;
 }
 
 /// Helper for extra no-alias checks via known-safe recipe and SCEV.
@@ -279,7 +133,7 @@ canHoistOrSinkWithNoAliasCheck(const MemoryLocation &MemLoc,
                                VPBasicBlock *FirstBB, VPBasicBlock *LastBB,
                                std::optional<SinkStoreInfo> SinkInfo = {}) {
   bool CheckReads = SinkInfo.has_value();
-  ScopedNoAliasAAResult ScopedNoAlias(FirstBB->getPlan()->getContext());
+  ScopedNoAliasAAResult ScopedNoAlias;
   for (VPBasicBlock *VPBB :
        VPBlockUtils::blocksInSingleSuccessorChainBetween(FirstBB, LastBB)) {
     for (VPRecipeBase &R : *VPBB) {
@@ -5729,54 +5583,9 @@ void VPlanTransforms::createPartialReductions(VPlan &Plan,
        make_isa_range<VPReductionPHIRecipe>(HeaderVPBB->phis())) {
     if (auto Chain = getScaledReductionChain(&RedPhiR))
       PhiToChain.try_emplace(&RedPhiR, std::move(*Chain));
-    else if (CostCtx.Opts.use_partial_reductions_by_default &&
-             (RedPhiR.getRecurrenceKind() == RecurKind::Add ||
-              (RedPhiR.getRecurrenceKind() == RecurKind::FAdd &&
-               !RedPhiR.isOrdered() && !RedPhiR.isInLoop())))
+    else if (false)
       UnorderedReductions.push_back(&RedPhiR);
   }
-
-  // For general unordered reductions which aren't part of a candidate chain for
-  // a scaled partial reduction, we can still use the intrinsic to allow for
-  // more optimization later on.
-  for (auto *Rdx : UnorderedReductions) {
-    auto *Backedge = dyn_cast<VPWidenRecipe>(Rdx->getBackedgeValue());
-    VPValue *OtherOp;
-    if (!Backedge ||
-        !match(Backedge,
-               m_CombineOr(m_c_FAdd(m_Specific(Rdx), m_VPValue(OtherOp)),
-                           m_c_Add(m_Specific(Rdx), m_VPValue(OtherOp)))))
-      continue;
-
-    // If the target indicates that the intrinsic is as cheap as (or cheaper
-    // than) the add, then prefer the intrinsic.
-    if (!LoopVectorizationPlanner::getDecisionAndClampRange(
-            [&CostCtx, Rdx, Backedge](ElementCount VF) {
-              InstructionCost CurrentCost = Backedge->computeCost(VF, CostCtx);
-              Type *ScalarTy = Backedge->getScalarType();
-              auto FMF = ScalarTy->isFloatingPointTy()
-                             ? std::make_optional(Rdx->getFastMathFlagsOrNone())
-                             : std::nullopt;
-
-              InstructionCost PRCost = CostCtx.TTI.getPartialReductionCost(
-                  Backedge->getOpcode(), ScalarTy, /*InputTypeB=*/nullptr,
-                  ScalarTy, VF, TTI::PR_None, TTI::PR_None,
-                  /*BinOp=*/std::nullopt, CostCtx.CostKind, FMF);
-              return PRCost <= CurrentCost;
-            },
-            Range))
-      continue;
-
-    auto *Partial = new VPReductionRecipe(
-        Rdx->getRecurrenceKind(), Rdx->getFastMathFlagsOrNone(),
-        Backedge->getUnderlyingInstr(), Rdx, OtherOp, nullptr,
-        getReductionStyle(/*InLoop=*/false, /*Ordered=*/false,
-                          /*ScaleFactor=*/1));
-    Partial->insertBefore(Backedge);
-    Backedge->replaceAllUsesWith(Partial);
-    Backedge->eraseFromParent();
-  }
-
   if (PhiToChain.empty())
     return;
 
@@ -5914,9 +5723,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   // Few helpers to process different kinds of memory operations.
 
-  // To be used as argument to `VPlanTransforms::runPass` which explicitly
-  // specified pass name, hence `VPlan &` parameter.
-  auto ProcessSubset = [&](VPlan &, auto ProcessVPInst) {
+  auto ProcessSubset = [&](auto ProcessVPInst) {
     SmallVector<VPInstruction *> RemainingMemOps;
     for (VPInstruction *VPI : MemOps) {
       if (!ProcessVPInst(VPI))
@@ -5944,8 +5751,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   VPBasicBlock *MiddleVPBB = Plan.getMiddleBlock();
   VPBuilder FinalRedStoresBuilder(MiddleVPBB->getFirstNonPhi());
-  VPlanTransforms::runPass(
-      "lowerMemoryIdioms", ProcessSubset, Plan, [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
         if (RecipeBuilder.replaceWithFinalIfReductionStore(
                 VPI, FinalRedStoresBuilder))
           return true;
@@ -5954,9 +5760,6 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
         if (LoopVectorizationPlanner::getDecisionAndClampRange(
                 [](ElementCount VF) { return VF.isScalar(); }, Range))
           return false;
-
-        if (VPHistogramRecipe *Histogram = RecipeBuilder.widenIfHistogram(VPI))
-          return ReplaceWith(VPI, VPBuilder(VPI).insert(Histogram));
 
         return false;
       });
@@ -5968,9 +5771,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   // If the instruction's allocated size doesn't equal it's type size, it
   // requires padding and will be scalarized.
-  VPlanTransforms::runPass(
-      "scalarizeMemOpsWithIrregularTypes", ProcessSubset, Plan,
-      [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
         Instruction *I = VPI->getUnderlyingInstr();
         if (hasIrregularType(getLoadStoreType(I), I->getDataLayout()))
           return Scalarize(VPI);
@@ -5979,8 +5780,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
       });
 
   if (!RecipeBuilder.prefersVectorizedAddressing()) {
-    VPlanTransforms::runPass(
-        "makeVPlanMemOpDecision", ProcessSubset, Plan, [&](VPInstruction *VPI) {
+    ProcessSubset([&](VPInstruction *VPI) {
           Instruction *I = VPI->getUnderlyingInstr();
           bool IsLoad = VPI->getOpcode() == Instruction::Load;
           if (RecipeBuilder.isPredicatedInst(I) || !IsLoad ||
@@ -6008,8 +5808,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   // Widen unit-stride consecutive accesses, matching the legacy CM. Both
   // forward (stride +1) and reverse (stride -1) accesses are handled.
-  VPlanTransforms::runPass(
-      "widenConsecutiveMemOps", ProcessSubset, Plan, [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
         Instruction *I = VPI->getUnderlyingInstr();
         bool IsLoad = VPI->getOpcode() == Instruction::Load;
         VPValue *Ptr = VPI->getOperand(!IsLoad);
@@ -6064,8 +5863,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
         return ReplaceWith(VPI, StoreR);
       });
 
-  VPlanTransforms::runPass("delegateMemOpWideningToLegacyCM", ProcessSubset,
-                           Plan, [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
                              if (VPRecipeBase *Recipe =
                                      RecipeBuilder.tryToWidenMemory(VPI, Range))
                                return ReplaceWith(VPI, Recipe);

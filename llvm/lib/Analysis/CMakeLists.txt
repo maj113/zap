@@ -21,7 +21,6 @@ endif()
 add_llvm_component_library(LLVMAnalysis
   AliasAnalysis.cpp
   AliasSetTracker.cpp
-  Analysis.cpp
   AnalysisOptions.cpp
   AssumeBundleQueries.cpp
   AssumptionCache.cpp
@@ -67,7 +66,6 @@ add_llvm_component_library(LLVMAnalysis
   Local.cpp
   LoopAccessAnalysis.cpp
   LoopAnalysisManager.cpp
-  LoopCacheAnalysis.cpp
   LoopNestAnalysis.cpp
   LoopUnrollAnalyzer.cpp
   LoopInfo.cpp

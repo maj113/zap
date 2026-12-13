@@ -71,11 +71,6 @@ void BlockFrequencyInfo::calculate(const Function &F,
   if (!BFI)
     BFI.reset(new ImplType);
   BFI->calculate(F, BPI, CI);
-  const AnalysisOptions &Opts = getAnalysisOptions(F);
-  if (Opts.print_bfi && (Opts.print_bfi_func_name.empty() ||
-                         F.getName() == Opts.print_bfi_func_name)) {
-    print(dbgs());
-  }
 }
 
 BlockFrequency BlockFrequencyInfo::getBlockFreq(const BasicBlock *BB) const {

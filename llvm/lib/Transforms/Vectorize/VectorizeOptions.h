@@ -17,19 +17,6 @@
 namespace llvm {
 enum class LoopIdiomVectorizeStyle;
 enum class TailFoldingStyle;
-
-/// Option tail-folding-policy controls the tail-folding strategy and lists all
-/// available options. The vectorizer will attempt to fold the tail-loop into
-/// the vector loop (main/epilogue loops) and predicate the instructions
-/// accordingly. If tail-folding fails, there are different fallback strategies
-/// depending on these values:
-enum class TailFoldingPolicyTy { None = 0, PreferFoldTail, MustFoldTail };
-
-#ifdef EXPENSIVE_CHECKS
-constexpr bool VPlanVerifyEachDefault = true;
-#else
-constexpr bool VPlanVerifyEachDefault = false;
-#endif
 } // namespace llvm
 
 #define OPTIONS_STRUCT_DECL

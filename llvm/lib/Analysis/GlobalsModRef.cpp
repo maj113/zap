@@ -14,7 +14,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/GlobalsModRef.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/CallGraph.h"
@@ -827,13 +826,6 @@ AliasResult GlobalsAAResult::alias(const MemoryLocation &LocA,
     if (GV1 && GV2 && GV1 != GV2)
       return AliasResult::NoAlias;
 
-    // If one is and the other isn't, it isn't strictly safe but we can fake
-    // this result if necessary for performance. This does not appear to be
-    // a common problem in practice.
-    if ((GV1 || GV2) && GV1 != GV2 &&
-        Opts.enable_unsafe_globalsmodref_alias_results)
-      return AliasResult::NoAlias;
-
     // Check for a special case where a non-escaping global can be used to
     // conclude no-alias.
     if ((GV1 || GV2) && GV1 != GV2) {
@@ -871,13 +863,6 @@ AliasResult GlobalsAAResult::alias(const MemoryLocation &LocA,
   // use this to disambiguate the pointers. If the pointers are based on
   // different indirect globals they cannot alias.
   if (GV1 && GV2 && GV1 != GV2)
-    return AliasResult::NoAlias;
-
-  // If one is based on an indirect global and the other isn't, it isn't
-  // strictly safe but we can fake this result if necessary for performance.
-  // This does not appear to be a common problem in practice.
-  if ((GV1 || GV2) && GV1 != GV2 &&
-      Opts.enable_unsafe_globalsmodref_alias_results)
     return AliasResult::NoAlias;
 
   return AliasResult::MayAlias;
@@ -937,12 +922,12 @@ ModRefInfo GlobalsAAResult::getModRefInfo(const CallBase *Call,
 }
 
 GlobalsAAResult::GlobalsAAResult(
-    const AnalysisOptions &Opts, const DataLayout &DL,
+    const DataLayout &DL,
     std::function<const TargetLibraryInfo &(Function &F)> GetTLI)
-    : Opts(Opts), DL(DL), GetTLI(std::move(GetTLI)) {}
+    : DL(DL), GetTLI(std::move(GetTLI)) {}
 
 GlobalsAAResult::GlobalsAAResult(GlobalsAAResult &&Arg)
-    : AAResultBase(std::move(Arg)), Opts(Arg.Opts), DL(Arg.DL),
+    : AAResultBase(std::move(Arg)), DL(Arg.DL),
       GetTLI(std::move(Arg.GetTLI)),
       NonAddressTakenGlobals(std::move(Arg.NonAddressTakenGlobals)),
       IndirectGlobals(std::move(Arg.IndirectGlobals)),
@@ -961,7 +946,7 @@ GlobalsAAResult::~GlobalsAAResult() = default;
 /*static*/ GlobalsAAResult GlobalsAAResult::analyzeModule(
     Module &M, std::function<const TargetLibraryInfo &(Function &F)> GetTLI,
     CallGraph &CG) {
-  GlobalsAAResult Result(getAnalysisOptions(M), M.getDataLayout(), GetTLI);
+  GlobalsAAResult Result(M.getDataLayout(), GetTLI);
 
   // Discover which functions aren't recursive, to feed into AnalyzeGlobals.
   Result.CollectSCCMembership(CG);

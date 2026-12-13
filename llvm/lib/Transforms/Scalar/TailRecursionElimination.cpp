@@ -50,7 +50,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/TailRecursionElimination.h"
-#include "ScalarOptions.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -61,7 +60,6 @@
 #include "llvm/Analysis/Loads.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/PostDominators.h"
-#include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/CFG.h"
@@ -88,44 +86,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "tailcallelim"
-
-static bool shouldDisableTailCallsForCold(const ScalarOptions &Opts,
-                                          const CallBase *CB,
-                                          const Function *Caller,
-                                          const ProfileSummaryInfo *PSI,
-                                          BlockFrequencyInfo *BFI) {
-  if (!Opts.disable_tail_call_elim_for_cold_calls)
-    return false;
-
-  if (CB && CB->isMustTailCall())
-    return false;
-
-  if (Caller && (Caller->hasFnAttribute(Attribute::Cold) ||
-                 Caller->getCallingConv() == CallingConv::Cold))
-    return true;
-
-  if (!PSI || !PSI->hasProfileSummary())
-    return false;
-
-  // We require both the function entry and the call site/block/callee to be
-  // cold.
-  // 1. Checking that the function entry is cold ensures we don't disable tail
-  //    call elimination in hot functions (with calls on cold conditional
-  //    paths), which would force stack frame setup and teardown on hot paths.
-  // 2. Checking that the call site/block/callee is also cold ensures that if a
-  //    function has a cold entry count but contains a hot loop, we don't
-  //    disable tail call elimination for calls within that hot loop.
-  if (Caller && PSI->isFunctionEntryCold(Caller) && CB) {
-    if (CB->hasFnAttr(Attribute::Cold) ||
-        CB->getCallingConv() == CallingConv::Cold)
-      return true;
-    if (BFI && (PSI->isColdCallSite(*CB, BFI) ||
-                PSI->isColdBlock(CB->getParent(), BFI)))
-      return true;
-  }
-
-  return false;
-}
 
 /// Scan the specified function for alloca instructions.
 /// If it contains any dynamic allocas, returns false.
@@ -253,9 +213,7 @@ static bool returnsCurrentFrameAddress(const IntrinsicInst *II) {
   }
 }
 
-static bool markTails(const ScalarOptions &Opts, Function &F,
-                      OptimizationRemarkEmitter *ORE, ProfileSummaryInfo *PSI,
-                      BlockFrequencyInfo *BFI) {
+static bool markTails(Function &F, OptimizationRemarkEmitter *ORE) {
   if (F.callsFunctionThatReturnsTwice())
     return false;
 
@@ -317,9 +275,7 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
 
       // Special-case operand bundles "clang.arc.attachedcall", "ptrauth", and
       // "kcfi".
-      bool DisableForCold =
-          shouldDisableTailCallsForCold(Opts, CI, &F, PSI, BFI);
-      bool IsNoTail = CI->isNoTailCall() || DisableForCold ||
+      bool IsNoTail = CI->isNoTailCall() ||
                       CI->hasOperandBundlesOtherThan(
                           {LLVMContext::OB_clang_arc_attachedcall,
                            LLVMContext::OB_ptrauth, LLVMContext::OB_kcfi});
@@ -458,14 +414,12 @@ static bool isUnaryAccumulatorRecurrence(Instruction *I) {
 
 namespace {
 class TailRecursionEliminator {
-  const ScalarOptions &Opts;
   Function &F;
   const TargetTransformInfo *TTI;
   AliasAnalysis *AA;
   OptimizationRemarkEmitter *ORE;
   DomTreeUpdater &DTU;
   BlockFrequencyInfo *const BFI;
-  ProfileSummaryInfo *const PSI;
   const bool UpdateFunctionEntryCount;
   const uint64_t OrigEntryBBFreq;
   const uint64_t OrigEntryCount;
@@ -503,13 +457,12 @@ class TailRecursionEliminator {
 
   Constant *AccumulatorInitialValue = nullptr;
 
-  TailRecursionEliminator(const ScalarOptions &Opts, Function &F,
-                          const TargetTransformInfo *TTI, AliasAnalysis *AA,
-                          OptimizationRemarkEmitter *ORE, DomTreeUpdater &DTU,
-                          BlockFrequencyInfo *BFI, ProfileSummaryInfo *PSI,
+  TailRecursionEliminator(Function &F, const TargetTransformInfo *TTI,
+                          AliasAnalysis *AA, OptimizationRemarkEmitter *ORE,
+                          DomTreeUpdater &DTU, BlockFrequencyInfo *BFI,
                           bool UpdateFunctionEntryCount)
-      : Opts(Opts), F(F), TTI(TTI), AA(AA), ORE(ORE), DTU(DTU), BFI(BFI),
-        PSI(PSI), UpdateFunctionEntryCount(UpdateFunctionEntryCount),
+      : F(F), TTI(TTI), AA(AA), ORE(ORE), DTU(DTU), BFI(BFI),
+        UpdateFunctionEntryCount(UpdateFunctionEntryCount),
         OrigEntryBBFreq(
             BFI ? BFI->getBlockFreq(&F.getEntryBlock()).getFrequency() : 0U),
         OrigEntryCount(F.getEntryCount() ? *F.getEntryCount() : 0) {
@@ -546,7 +499,7 @@ public:
   static bool eliminate(Function &F, const TargetTransformInfo *TTI,
                         AliasAnalysis *AA, OptimizationRemarkEmitter *ORE,
                         DomTreeUpdater &DTU, BlockFrequencyInfo *BFI,
-                        ProfileSummaryInfo *PSI, bool UpdateFunctionEntryCount);
+                        bool UpdateFunctionEntryCount);
 };
 } // namespace
 
@@ -679,8 +632,7 @@ CallInst *TailRecursionEliminator::findTRECandidate(BasicBlock *BB) {
 
   assert((!CI->isTailCall() || !CI->isNoTailCall()) &&
          "Incompatible call site attributes(Tail,NoTail)");
-  if (!CI->isTailCall() ||
-      shouldDisableTailCallsForCold(Opts, CI, &F, PSI, BFI))
+  if (!CI->isTailCall())
     return nullptr;
 
   // As a special case, detect code like this:
@@ -951,8 +903,7 @@ bool TailRecursionEliminator::eliminateCall(CallInst *CI) {
   Ret->eraseFromParent();  // Remove return.
   CI->eraseFromParent();   // Remove call.
   DTU.applyUpdates({{DominatorTree::Insert, BB, HeaderBB}});
-  if (!Opts.tre_disable_entrycount_recompute && UpdateFunctionEntryCount &&
-      OrigEntryBBFreq) {
+  if (UpdateFunctionEntryCount && OrigEntryBBFreq) {
     assert(F.getEntryCount().has_value());
     // This pass is not expected to remove BBs, only add an entry BB. For that
     // reason, and because the BB here isn't the new entry BB, the BFI lookup is
@@ -1120,14 +1071,12 @@ bool TailRecursionEliminator::processBlock(BasicBlock &BB) {
 bool TailRecursionEliminator::eliminate(
     Function &F, const TargetTransformInfo *TTI, AliasAnalysis *AA,
     OptimizationRemarkEmitter *ORE, DomTreeUpdater &DTU,
-    BlockFrequencyInfo *BFI, ProfileSummaryInfo *PSI,
-    bool UpdateFunctionEntryCount) {
+    BlockFrequencyInfo *BFI, bool UpdateFunctionEntryCount) {
   if (F.getFnAttribute("disable-tail-calls").getValueAsBool())
     return false;
 
-  const ScalarOptions &Opts = getScalarOptions(F);
   bool MadeChange = false;
-  MadeChange |= markTails(Opts, F, ORE, PSI, BFI);
+  MadeChange |= markTails(F, ORE);
 
   // If this function is a varargs function, we won't be able to PHI the args
   // right, so don't even try to convert it...
@@ -1138,7 +1087,7 @@ bool TailRecursionEliminator::eliminate(
     return MadeChange;
 
   // Change any tail recursive calls to loops.
-  TailRecursionEliminator TRE(Opts, F, TTI, AA, ORE, DTU, BFI, PSI,
+  TailRecursionEliminator TRE(F, TTI, AA, ORE, DTU, BFI,
                               UpdateFunctionEntryCount);
 
   for (BasicBlock &BB : F)
@@ -1161,8 +1110,6 @@ PreservedAnalyses TailCallElimPass::run(Function &F,
   auto *BFI = F.getEntryCount().has_value()
                   ? &AM.getResult<BlockFrequencyAnalysis>(F)
                   : nullptr;
-  auto &MAMProxy = AM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-  auto *PSI = MAMProxy.getCachedResult<ProfileSummaryAnalysis>(*F.getParent());
   auto &ORE = AM.getResult<OptimizationRemarkEmitterAnalysis>(F);
   auto *DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
   auto *PDT = AM.getCachedResult<PostDominatorTreeAnalysis>(F);
@@ -1171,7 +1118,7 @@ PreservedAnalyses TailCallElimPass::run(Function &F,
   // UpdateStrategy to Lazy if we find it profitable later.
   DomTreeUpdater DTU(DT, PDT, DomTreeUpdater::UpdateStrategy::Eager);
   bool Changed = TailRecursionEliminator::eliminate(
-      F, &TTI, &AA, &ORE, DTU, BFI, PSI, UpdateFunctionEntryCount);
+      F, &TTI, &AA, &ORE, DTU, BFI, UpdateFunctionEntryCount);
 
   if (!Changed)
     return PreservedAnalyses::all();

@@ -20,7 +20,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ScalarOptions.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -258,12 +257,8 @@ static bool simplifyFunctionCFGImpl(Function &F, const TargetTransformInfo &TTI,
   return true;
 }
 
-static void applyCommandLineOverridesToOptions(const ScalarOptions &Opts,
-                                               SimplifyCFGOptions &Options);
-
 static bool simplifyFunctionCFG(Function &F, const TargetTransformInfo &TTI,
                                 DominatorTree *DT, SimplifyCFGOptions Options) {
-  applyCommandLineOverridesToOptions(getScalarOptions(F), Options);
   assert((!RequireAndPreserveDomTree ||
           (DT && DT->verify(DominatorTree::VerificationLevel::Full))) &&
          "Original domtree is invalid?");
@@ -275,30 +270,6 @@ static bool simplifyFunctionCFG(Function &F, const TargetTransformInfo &TTI,
          "Failed to maintain validity of domtree!");
 
   return Changed;
-}
-
-// Command-line settings override compile-time settings.
-static void applyCommandLineOverridesToOptions(const ScalarOptions &Opts,
-                                               SimplifyCFGOptions &Options) {
-  if (Opts.bonus_inst_threshold)
-    Options.BonusInstThreshold = *Opts.bonus_inst_threshold;
-  Options.ForwardSwitchCondToPhi =
-      valueOr(Opts.forward_switch_cond, Options.ForwardSwitchCondToPhi);
-  Options.ConvertSwitchRangeToICmp =
-      valueOr(Opts.switch_range_to_icmp, Options.ConvertSwitchRangeToICmp);
-  Options.ConvertSwitchToLookupTable =
-      valueOr(Opts.switch_to_lookup, Options.ConvertSwitchToLookupTable);
-  Options.NeedCanonicalLoop =
-      valueOr(Opts.keep_loops, Options.NeedCanonicalLoop);
-  Options.HoistCommonInsts =
-      valueOr(Opts.hoist_common_insts, Options.HoistCommonInsts);
-  Options.HoistLoadsStoresWithCondFaulting =
-      valueOr(Opts.hoist_loads_stores_with_cond_faulting,
-              Options.HoistLoadsStoresWithCondFaulting);
-  Options.SinkCommonInsts =
-      valueOr(Opts.sink_common_insts, Options.SinkCommonInsts);
-  Options.SpeculateUnpredictables =
-      valueOr(Opts.speculate_unpredictables, Options.SpeculateUnpredictables);
 }
 
 SimplifyCFGPass::SimplifyCFGPass() = default;

@@ -15,7 +15,6 @@ add_llvm_component_library(LLVMCore
   ConstantRangeList.cpp
   Constants.cpp
   ConvergenceVerifier.cpp
-  Core.cpp
   CycleInfo.cpp
   DIBuilder.cpp
   DataLayout.cpp
@@ -59,7 +58,6 @@ add_llvm_component_library(LLVMCore
   ProfDataUtils.cpp
   ProfileSummary.cpp
   ReplaceConstant.cpp
-  Statepoint.cpp
   StructuralHash.cpp
   Type.cpp
   TypedPointerType.cpp

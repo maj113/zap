@@ -13,13 +13,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/LastRunTrackingAnalysis.h"
-#include "AnalysisOptions.h"
 
 using namespace llvm;
 
 bool LastRunTrackingInfo::shouldSkipImpl(PassID ID, OptionPtr Ptr) const {
-  if (!Opts.enable_last_run_tracking)
-    return false;
   auto Iter = TrackedPasses.find(ID);
   if (Iter == TrackedPasses.end())
     return false;
@@ -40,10 +37,10 @@ AnalysisKey LastRunTrackingAnalysis::Key;
 
 LastRunTrackingInfo LastRunTrackingAnalysis::run(Function &F,
                                                  FunctionAnalysisManager &) {
-  return LastRunTrackingInfo(getAnalysisOptions(F));
+  return LastRunTrackingInfo();
 }
 
 LastRunTrackingInfo LastRunTrackingAnalysis::run(Module &M,
                                                  ModuleAnalysisManager &) {
-  return LastRunTrackingInfo(getAnalysisOptions(M));
+  return LastRunTrackingInfo();
 }

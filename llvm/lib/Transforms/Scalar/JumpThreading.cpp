@@ -273,9 +273,7 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
 
   // Reduce the number of instructions duplicated when optimizing strictly for
   // size.
-  if (Opts->jump_threading_threshold)
-    BBDupThreshold = *Opts->jump_threading_threshold;
-  else if (F->hasMinSize())
+  if (F->hasMinSize())
     BBDupThreshold = 3;
   else
     BBDupThreshold = DefaultBBDupThreshold;
@@ -289,8 +287,7 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
     if (!DT.isReachableFromEntry(&BB))
       Unreachable.insert(&BB);
 
-  if (!Opts->jump_threading_across_loop_headers)
-    findLoopHeaders(*F);
+  findLoopHeaders(*F);
 
   bool EverChanged = false;
   bool Changed;

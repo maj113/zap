@@ -147,9 +147,7 @@ static std::optional<TypeSize> getPointerSize(const Value *V,
 namespace {
 
 enum OverwriteResult {
-  OW_Begin,
   OW_Complete,
-  OW_End,
   OW_PartialEarlierWithFullLater,
   OW_MaybePartial,
   OW_None,
@@ -210,17 +208,14 @@ static OverwriteResult isMaskedStoreOverwrite(const Instruction *KillingI,
 }
 
 /// Return 'OW_Complete' if a store to the 'KillingLoc' location completely
-/// overwrites a store to the 'DeadLoc' location, 'OW_End' if the end of the
-/// 'DeadLoc' location is completely overwritten by 'KillingLoc', 'OW_Begin'
-/// if the beginning of the 'DeadLoc' location is overwritten by 'KillingLoc'.
+/// overwrites a store to the 'DeadLoc' location.
 /// 'OW_PartialEarlierWithFullLater' means that a dead (big) store was
 /// overwritten by a killing (smaller) store which doesn't write outside the big
 /// store's memory locations. Returns 'OW_Unknown' if nothing can be determined.
 /// NOTE: This function must only be called if both \p KillingLoc and \p
 /// DeadLoc belong to the same underlying object with valid \p KillingOff and
 /// \p DeadOff.
-static OverwriteResult isPartialOverwrite(const ScalarOptions &Opts,
-                                          const MemoryLocation &KillingLoc,
+static OverwriteResult isPartialOverwrite(const MemoryLocation &KillingLoc,
                                           const MemoryLocation &DeadLoc,
                                           int64_t KillingOff, int64_t DeadOff,
                                           Instruction *DeadI,
@@ -232,8 +227,7 @@ static OverwriteResult isPartialOverwrite(const ScalarOptions &Opts,
   // dead store.
   // Note: The correctness of this logic depends on the fact that this function
   // is not even called providing DepWrite when there are any intervening reads.
-  if (Opts.enable_dse_partial_overwrite_tracking &&
-      KillingOff < int64_t(DeadOff + DeadSize) &&
+  if (KillingOff < int64_t(DeadOff + DeadSize) &&
       int64_t(KillingOff + KillingSize) >= DeadOff) {
 
     // Insert our part of the overlap into the map.
@@ -280,42 +274,13 @@ static OverwriteResult isPartialOverwrite(const ScalarOptions &Opts,
 
   // Check for a dead store which writes to all the memory locations that
   // the killing store writes to.
-  if (Opts.enable_dse_partial_store_merging && KillingOff >= DeadOff &&
+  if (KillingOff >= DeadOff &&
       int64_t(DeadOff + DeadSize) > KillingOff &&
       uint64_t(KillingOff - DeadOff) + KillingSize <= DeadSize) {
     // TODO: Maybe come up with a better name?
     return OW_PartialEarlierWithFullLater;
   }
 
-  // Another interesting case is if the killing store overwrites the end of the
-  // dead store.
-  //
-  //      |--dead--|
-  //                |--   killing   --|
-  //
-  // In this case we may want to trim the size of dead store to avoid
-  // generating stores to addresses which will definitely be overwritten killing
-  // store.
-  if (!Opts.enable_dse_partial_overwrite_tracking &&
-      (KillingOff > DeadOff && KillingOff < int64_t(DeadOff + DeadSize) &&
-       int64_t(KillingOff + KillingSize) >= int64_t(DeadOff + DeadSize)))
-    return OW_End;
-
-  // Finally, we also need to check if the killing store overwrites the
-  // beginning of the dead store.
-  //
-  //                |--dead--|
-  //      |--  killing  --|
-  //
-  // In this case we may want to move the destination address and trim the size
-  // of dead store to avoid generating stores to addresses which will definitely
-  // be overwritten killing store.
-  if (!Opts.enable_dse_partial_overwrite_tracking &&
-      (KillingOff <= DeadOff && int64_t(KillingOff + KillingSize) > DeadOff)) {
-    assert(int64_t(KillingOff + KillingSize) < int64_t(DeadOff + DeadSize) &&
-           "Expect to be handled as OW_Complete");
-    return OW_Begin;
-  }
   // Otherwise, they don't completely overlap.
   return OW_Unknown;
 }
@@ -1104,8 +1069,7 @@ DSEState::DSEState(const ScalarOptions &Opts, Function &F, AliasAnalysis &AA,
       auto *MD = dyn_cast_or_null<MemoryDef>(MA);
       if (MD && MemDefs.size() < Opts.dse_memoryssa_defs_per_block_limit &&
           (getLocForWrite(&I) || isMemTerminatorInst(&I) ||
-           (Opts.enable_dse_initializes_attr_improvement &&
-            hasInitializesAttr(&I))))
+           hasInitializesAttr(&I)))
         MemDefs.push_back(MD);
     }
   }
@@ -1567,8 +1531,7 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
   // the moment we only support instructions with a single write location, so
   // it should be sufficient to disable optimizations for instructions that
   // also read from memory.
-  bool CanOptimize = Opts.dse_optimize_memoryssa &&
-                     KillingDef->getDefiningAccess() == StartAccess &&
+  bool CanOptimize = KillingDef->getDefiningAccess() == StartAccess &&
                      !KillingI->mayReadFromMemory();
 
   // Find the next clobbering Mod access for DefLoc, starting at StartAccess.
@@ -2546,12 +2509,11 @@ DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
                       KillingOffset, DeadOffset);
       if (OR == OW_MaybePartial) {
         auto &IOL = IOLs[DeadLocWrapper.DefInst->getParent()];
-        OR = isPartialOverwrite(Opts, KillingLocWrapper.MemLoc,
+        OR = isPartialOverwrite(KillingLocWrapper.MemLoc,
                                 DeadLocWrapper.MemLoc, KillingOffset,
                                 DeadOffset, DeadLocWrapper.DefInst, IOL);
       }
-      if (Opts.enable_dse_partial_store_merging &&
-          OR == OW_PartialEarlierWithFullLater) {
+      if (OR == OW_PartialEarlierWithFullLater) {
         auto *DeadSI = dyn_cast<StoreInst>(DeadLocWrapper.DefInst);
         auto *KillingSI = dyn_cast<StoreInst>(KillingLocWrapper.DefInst);
         // We are re-using tryToMergePartialOverlappingStores, which requires
@@ -2635,12 +2597,11 @@ static bool eliminateDeadStores(Function &F, AliasAnalysis &AA, MemorySSA &MSSA,
     MemoryDefWrapper KillingDefWrapper(
         KillingDef,
         State.getLocForInst(KillingDef->getMemoryInst(),
-                            Opts.enable_dse_initializes_attr_improvement));
+                            /*ConsiderInitializesAttr=*/true));
     MadeChange |= State.eliminateDeadDefs(KillingDefWrapper);
   }
 
-  if (Opts.enable_dse_partial_overwrite_tracking)
-    for (auto &KV : State.IOLs)
+  for (auto &KV : State.IOLs)
       MadeChange |= State.removePartiallyOverlappedStores(KV.second);
 
   MadeChange |= State.eliminateRedundantStoresOfExistingValues();

@@ -452,8 +452,5 @@ void VPPredicator::run() {
 }
 
 void VPlanTransforms::introduceMasksAndLinearize(VPlan &Plan) {
-  // Nested loop regions (outer-loop vectorization) are not supported yet.
-  if (Plan.isOuterLoop())
-    return;
   VPPredicator(Plan).run();
 }

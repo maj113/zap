@@ -234,8 +234,6 @@ private:
 
   OptimizationRemarkEmitter &ORE;
 
-  const DenseSet<StringRef> &IgnoredBaseTypes;
-
   // A struct that records the direct target and it's call count.
   struct PromotionCandidate {
     Function *const TargetFunction;
@@ -286,10 +284,6 @@ private:
   bool isProfitableToCompareVTables(const CallBase &CB,
                                     ArrayRef<PromotionCandidate> Candidates);
 
-  // Return true if the vtable corresponding to VTableGUID should be skipped
-  // for vtable-based comparison.
-  bool shouldSkipVTable(uint64_t VTableGUID);
-
   // Given an indirect callsite and the list of function candidates, compute
   // the following vtable information in output parameters and return vtable
   // pointer if type profiles exist.
@@ -319,12 +313,10 @@ public:
       InstrProfSymtab *Symtab, bool SamplePGO,
       const VirtualCallSiteTypeInfoMap &VirtualCSInfo,
       VTableAddressPointOffsetValMap &VTableAddressPointOffsetVal,
-      const DenseSet<StringRef> &IgnoredBaseTypes,
       OptimizationRemarkEmitter &ORE)
       : Opts(Opts), F(Func), M(M), Symtab(Symtab), SamplePGO(SamplePGO),
         VirtualCSInfo(VirtualCSInfo),
-        VTableAddressPointOffsetVal(VTableAddressPointOffsetVal), ORE(ORE),
-        IgnoredBaseTypes(IgnoredBaseTypes) {}
+        VTableAddressPointOffsetVal(VTableAddressPointOffsetVal), ORE(ORE) {}
   IndirectCallPromoter(const IndirectCallPromoter &) = delete;
   IndirectCallPromoter &operator=(const IndirectCallPromoter &) = delete;
 
@@ -353,7 +345,7 @@ bool IndirectCallPromoter::isValidTarget(uint64_t Target,
     });
     return false;
   }
-  if (!Opts.icp_allow_decls && TargetFunction->isDeclaration()) {
+  if (TargetFunction->isDeclaration()) {
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "NoTargetDef", &CB)
              << "Do not promote indirect call: target with md5sum "
@@ -392,28 +384,9 @@ IndirectCallPromoter::getPromotionCandidatesForCallSite(
     (void)TotalCount;
     uint64_t Target = ValueDataRef[I].Value;
 
-    if (Opts.icp_invoke_only && isa<CallInst>(CB)) {
-      ORE.emit([&]() {
-        return OptimizationRemarkMissed(DEBUG_TYPE, "UserOptions", &CB)
-               << " Not promote: User options";
-      });
-      break;
-    }
-    if (Opts.icp_call_only && isa<InvokeInst>(CB)) {
-      ORE.emit([&]() {
-        return OptimizationRemarkMissed(DEBUG_TYPE, "UserOptions", &CB)
-               << " Not promote: User options";
-      });
-      break;
-    }
-
     Function *TargetFunction = Symtab->getFunction(Target);
-    if (!isValidTarget(Target, TargetFunction, CB, Count)) {
-      if (Opts.icp_allow_candidate_skip)
-        continue;
-      else
-        break;
-    }
+    if (!isValidTarget(Target, TargetFunction, CB, Count))
+      break;
 
     Ret.push_back(PromotionCandidate(TargetFunction, Count, I));
     TotalCount -= Count;
@@ -744,11 +717,7 @@ bool IndirectCallPromoter::processFunction(ProfileSummaryInfo *PSI) {
       // Only promote hot if -icp-allow-hot-only is true. ICP has its own cutoff
       // threshold for hotness, which defaults to ProfileSummaryCutoffHot if
       // unspecified.
-      if (Opts.icp_allow_hot_only &&
-          !PSI->isHotCountNthPercentile(Opts.hot_func_cutoff_for_icp == -1
-                                            ? ProfileSummaryCutoffHot
-                                            : Opts.hot_func_cutoff_for_icp,
-                                        TotalCount)) {
+      if (!PSI->isHotCountNthPercentile(ProfileSummaryCutoffHot, TotalCount)) {
         continue;
       }
     }
@@ -785,12 +754,8 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
 
     uint64_t CandidateVTableCount = 0;
 
-    for (auto &[GUID, Count] : VTableGUIDAndCounts) {
+    for (auto &[GUID, Count] : VTableGUIDAndCounts)
       CandidateVTableCount += Count;
-
-      if (shouldSkipVTable(GUID))
-        return false;
-    }
 
     if (CandidateVTableCount <
         Candidate.Count * Opts.icp_vtable_percentage_threshold) {
@@ -813,25 +778,6 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
   }
 
   return true;
-}
-
-bool IndirectCallPromoter::shouldSkipVTable(uint64_t VTableGUID) {
-  if (IgnoredBaseTypes.empty())
-    return false;
-
-  auto *VTableVar = Symtab->getGlobalVariable(VTableGUID);
-
-  assert(VTableVar && "VTableVar must exist for GUID in VTableGUIDAndCounts");
-
-  SmallVector<MDNode *, 2> Types;
-  VTableVar->getMetadata(LLVMContext::MD_type, Types);
-
-  for (auto *Type : Types)
-    if (auto *TypeId = dyn_cast<MDString>(Type->getOperand(1).get()))
-      if (IgnoredBaseTypes.contains(TypeId->getString())) {
-        return true;
-      }
-  return false;
 }
 
 // For virtual calls in the module, collect per-callsite information which will
@@ -897,8 +843,6 @@ computeVirtualCallSiteTypeInfoMap(Module &M, ModuleAnalysisManager &MAM,
 static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
                                  ProfileSummaryInfo *PSI, bool InLTO,
                                  bool SamplePGO, ModuleAnalysisManager &MAM) {
-  if (Opts.disable_icp)
-    return false;
   InstrProfSymtab Symtab;
   if (Error E = Symtab.create(M, InLTO)) {
     std::string SymtabFailure = toString(std::move(E));
@@ -908,13 +852,8 @@ static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
   bool Changed = false;
   VirtualCallSiteTypeInfoMap VirtualCSInfo;
 
-  DenseSet<StringRef> IgnoredBaseTypes;
-
-  if (EnableVTableProfileUse) {
+  if (EnableVTableProfileUse)
     computeVirtualCallSiteTypeInfoMap(M, MAM, VirtualCSInfo);
-
-    IgnoredBaseTypes.insert_range(Opts.icp_ignored_base_types);
-  }
 
   // VTableAddressPointOffsetVal stores the vtable address points. The vtable
   // address point of a given <vtable, address point offset> is static (doesn't
@@ -935,7 +874,7 @@ static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
 
     IndirectCallPromoter CallPromoter(
         Opts, F, M, &Symtab, SamplePGO, VirtualCSInfo,
-        VTableAddressPointOffsetVal, IgnoredBaseTypes, ORE);
+        VTableAddressPointOffsetVal, ORE);
     bool FuncChanged = CallPromoter.processFunction(PSI);
     Changed |= FuncChanged;
   }
@@ -947,8 +886,7 @@ PreservedAnalyses PGOIndirectCallPromotion::run(Module &M,
   ProfileSummaryInfo *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
 
   const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  if (!promoteIndirectCalls(Opts, M, PSI, InLTO | Opts.icp_lto,
-                            SamplePGO | Opts.icp_samplepgo, MAM))
+  if (!promoteIndirectCalls(Opts, M, PSI, InLTO, SamplePGO, MAM))
     return PreservedAnalyses::all();
 
   return PreservedAnalyses::none();

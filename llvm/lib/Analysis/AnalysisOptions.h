@@ -13,25 +13,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include <optional>
 
-namespace llvm {
-
-// Types of dependence test routines.
-enum class DependenceTestType {
-  Default, // All tests except BanerjeeMIV
-  All,
-  StrongSIV,
-  WeakCrossingSIV,
-  ExactSIV,
-  WeakZeroSIV,
-  ExactRDIV,
-  GCDMIV,
-  BanerjeeMIV,
-};
-
-enum class StencilMergePolicy { Off, Auto, Force };
-
-} // namespace llvm
-
 #define OPTIONS_STRUCT_DECL
 #include "AnalysisOptions.inc"
 

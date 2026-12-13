@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/BranchProbabilityInfo.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
@@ -1184,12 +1183,6 @@ void BranchProbabilityInfo::calculate(const Function &F,
   Probs.clear();
   EdgeStarts.clear();
   BPIConstruction(*this).calculate(F, CycleI, TLI, DT, PDT);
-
-  const AnalysisOptions &Opts = getAnalysisOptions(F);
-  if (Opts.print_bpi && (Opts.print_bpi_func_name.empty() ||
-                         F.getName() == Opts.print_bpi_func_name)) {
-    print(dbgs());
-  }
 }
 
 void BranchProbabilityInfoWrapperPass::getAnalysisUsage(

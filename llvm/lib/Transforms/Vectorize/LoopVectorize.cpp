@@ -64,7 +64,6 @@
 #include "VPlanPatternMatch.h"
 #include "VPlanTransforms.h"
 #include "VPlanUtils.h"
-#include "VPlanVerifier.h"
 #include "VectorizeOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -251,7 +250,7 @@ static std::optional<ElementCount> getSmallBestKnownTC(
   // not a usable trip count for the profitability decisions below (and would
   // e.g. divide by zero when scaling runtime check cost), so treat it as
   // unknown.
-  if (Opts.loop_vectorize_with_block_frequency && !ComputeUpperBoundOnly)
+  if (!ComputeUpperBoundOnly)
     if (unsigned EstimatedTC = getLoopEstimatedTripCount(L).value_or(0))
       return ElementCount::getFixed(EstimatedTC);
 
@@ -333,7 +332,6 @@ enum EpilogueLowering {
   CM_EpilogueNotAllowedFoldTail
 };
 
-enum class AliasMaskingStatus { NotDecided, Disabled, Enabled };
 
 /// LoopVectorizationCostModel - estimates the expected speedups due to
 /// vectorization.
@@ -567,8 +565,7 @@ public:
   /// option so it is not simply a cost comparison.
   bool isDivRemScalarWithPredication(InstructionCost ScalarCost,
                                      InstructionCost MaskedCost) const {
-    return !valueOr(Opts.force_widen_divrem_via_masked_intrinsic,
-                    !(ScalarCost < MaskedCost));
+    return ScalarCost < MaskedCost;
   }
 
   /// Returns true if \p I is an instruction which requires predication and
@@ -652,8 +649,7 @@ public:
     // If we might exit from anywhere but the latch and early exit vectorization
     // is disabled, we must run the exiting iteration in scalar form.
     if (TheLoop->getExitingBlock() != TheLoop->getLoopLatch() &&
-        !(Opts.enable_early_exit_vectorization &&
-          Legal->hasUncountableEarlyExit())) {
+        !Legal->hasUncountableEarlyExit()) {
       return true;
     }
     if (IsVectorizing && InterleaveInfo.requiresScalarEpilogue()) {
@@ -685,16 +681,14 @@ public:
     }
 
     // Default to TTI preference, but allow command line override.
-    ChosenTailFoldingStyle = Opts.force_tail_folding_style.value_or(
-        TTI.getPreferredTailFoldingStyle());
+    ChosenTailFoldingStyle = TTI.getPreferredTailFoldingStyle();
 
     if (ChosenTailFoldingStyle != TailFoldingStyle::DataWithEVL)
       return;
     // Override EVL styles if needed.
     // FIXME: Investigate opportunity for fixed vector factor.
     bool EVLIsLegal = UserIC <= 1 && IsScalableVF &&
-                      TTI.hasActiveVectorLength() &&
-                      !Opts.enable_vplan_native_path;
+                      TTI.hasActiveVectorLength();
     if (EVLIsLegal)
       return;
     // If for some reason EVL mode is unsupported, fallback to an epilogue
@@ -709,65 +703,6 @@ public:
   /// Returns true if all loop blocks should be masked to fold tail loop.
   bool foldTailByMasking() const {
     return getTailFoldingStyle() != TailFoldingStyle::None;
-  }
-
-  void tryToEnablePartialAliasMasking() {
-    assert(foldTailByMasking() && "Expected tail folding to be enabled!");
-    assert(!foldTailWithEVL() &&
-           "Did not expect to enable alias masking with EVL!");
-    assert(PartialAliasMaskingStatus == AliasMaskingStatus::NotDecided);
-
-    // Assume we fail to enable alias masking (in case we early exit).
-    PartialAliasMaskingStatus = AliasMaskingStatus::Disabled;
-
-    // Note: FixedOrderRecurrences are not supported yet as we cannot handle
-    // the required `splice.right` with the alias-mask.
-    if (!Opts.force_partial_aliasing_vectorization ||
-        !Legal->getFixedOrderRecurrences().empty())
-      return;
-
-    const RuntimePointerChecking *Checks = Legal->getRuntimePointerChecking();
-    if (!Checks)
-      return;
-
-    auto DiffChecks = Checks->getDiffChecks();
-    if (!DiffChecks || DiffChecks->empty())
-      return;
-
-    [[maybe_unused]] auto HasPointerArgs = [](CallBase *CB) {
-      return any_of(CB->args(), [](Value const *Arg) {
-        return Arg->getType()->isPointerTy();
-      });
-    };
-
-    for (BasicBlock *BB : TheLoop->blocks()) {
-      for (Instruction &I : *BB) {
-        if (!isa<LoadInst, StoreInst>(I)) {
-          [[maybe_unused]] auto *Call = dyn_cast<CallInst>(&I);
-          assert(
-              (!I.mayReadOrWriteMemory() || (Call && !HasPointerArgs(Call))) &&
-              "Skipped unexpected memory access");
-          continue;
-        }
-
-        Type *ScalarTy = getLoadStoreType(&I);
-        Value *Ptr = getLoadStorePointerOperand(&I);
-
-        // Currently, we can't handle alias masking in reverse. Reversing the
-        // alias mask is not correct (or necessary). When combined with
-        // tail-folding the active lane mask should only be reversed where the
-        // alias-mask is true.
-        if (Legal->isConsecutivePtr(ScalarTy, Ptr) == -1)
-          return;
-      }
-    }
-
-    PartialAliasMaskingStatus = AliasMaskingStatus::Enabled;
-  }
-
-  /// Returns true if all loop blocks should have partial aliases masked.
-  bool maskPartialAliasing() const {
-    return PartialAliasMaskingStatus == AliasMaskingStatus::Enabled;
   }
 
   /// Returns true if the instructions in this block requires predication
@@ -792,11 +727,6 @@ public:
     if (foldTailWithEVL())
       return true;
 
-    // Force a predicated select with alias-masking to avoid propagating poison
-    // values to the header phi for lanes outside the alias-mask.
-    if (maskPartialAliasing())
-      return true;
-
     // Note: For FindLast recurrences and multi-use reductions we prefer a
     // predicated select to simplify matching in handleFindLastReductions() and
     // handleMultiUseReductions() respectively, rather than handle multiple
@@ -805,8 +735,7 @@ public:
         HasUsesOutsideReductionChain)
       return true;
 
-    return Opts.prefer_predicated_reduction_select ||
-           TTI.preferPredicatedReductionSelect();
+    return TTI.preferPredicatedReductionSelect();
   }
 
   /// Estimate cost of an intrinsic call instruction CI if it were vectorized
@@ -853,33 +782,6 @@ private:
 
   /// VF selection state independent of cost-modeling decisions.
   VFSelectionContext &Config;
-
-  /// Wrapper around LoopVectorizationLegality::isUniform() that takes into
-  /// account if alias-masking is enabled. We consider the VF to be unknown when
-  /// alias masking.
-  bool isUniform(Value *V, ElementCount VF) const {
-    // With alias-masking our runtime VF is [2, VF] (and not necessarily a
-    // power-of-two). Something that is uniform for VF may not be for the full
-    // range.
-    assert(PartialAliasMaskingStatus != AliasMaskingStatus::NotDecided &&
-           "alias-mask status must be decided already");
-    return Legal->isUniform(V, PartialAliasMaskingStatus ==
-                                       AliasMaskingStatus::Disabled
-                                   ? std::optional(VF)
-                                   : std::nullopt);
-  }
-
-  /// Wrapper around LoopVectorizationLegality::isUniformMemOp() that takes into
-  /// account if alias-masking is enabled. We consider the VF to be unknown when
-  /// alias masking.
-  bool isUniformMemOp(Instruction &I, ElementCount VF) const {
-    assert(PartialAliasMaskingStatus != AliasMaskingStatus::NotDecided &&
-           "alias-mask status must be decided already");
-    return Legal->isUniformMemOp(I, PartialAliasMaskingStatus ==
-                                            AliasMaskingStatus::Disabled
-                                        ? std::optional(VF)
-                                        : std::nullopt);
-  }
 
   /// Calculate vectorization cost of memory instruction \p I.
   InstructionCost getMemoryInstructionCost(Instruction *I, ElementCount VF);
@@ -930,9 +832,6 @@ private:
 
   /// Control finally chosen tail folding style.
   TailFoldingStyle ChosenTailFoldingStyle = TailFoldingStyle::None;
-
-  /// If partial alias masking is enabled/disabled or not decided.
-  AliasMaskingStatus PartialAliasMaskingStatus = AliasMaskingStatus::NotDecided;
 
   /// A map holding scalar costs for different vectorization factors. The
   /// presence of a cost for an instruction in the mapping indicates that the
@@ -1103,20 +1002,15 @@ class GeneratedRTChecks {
   /// The kind of cost that we are calculating
   TTI::TargetCostKind CostKind;
 
-  /// True if the loop is alias-masked (which allows us to omit diff checks).
-  bool LoopUsesPartialAliasMasking = false;
-
 public:
   GeneratedRTChecks(const VectorizeOptions &Opts,
                     PredicatedScalarEvolution &PSE, DominatorTree *DT,
                     LoopInfo *LI, TargetTransformInfo *TTI,
-                    TTI::TargetCostKind CostKind,
-                    bool LoopUsesPartialAliasMasking)
+                    TTI::TargetCostKind CostKind)
       : Opts(Opts), DT(DT), LI(LI), TTI(TTI),
         SCEVExp(*PSE.getSE(), "scev.check", /*PreserveLCSSA=*/false),
         MemCheckExp(*PSE.getSE(), "scev.check", /*PreserveLCSSA=*/false),
-        PSE(PSE), CostKind(CostKind),
-        LoopUsesPartialAliasMasking(LoopUsesPartialAliasMasking) {}
+        PSE(PSE), CostKind(CostKind) {}
 
   /// Generate runtime checks in SCEVCheckBlock and MemCheckBlock, so we can
   /// accurately estimate the cost of the runtime checks. The blocks are
@@ -1168,11 +1062,7 @@ public:
       }
     }
 
-    // TODO: We need to estimate the cost of alias-masking in
-    // GeneratedRTChecks::getCost(). We can't check the MemCheckBlock as the
-    // alias-mask is generated later in VPlan.
-    if (LAI && LAI->getRuntimePointerChecking()->Need &&
-        !LoopUsesPartialAliasMasking) {
+    if (LAI && LAI->getRuntimePointerChecking()->Need) {
       const auto &RtPtrChecking = *LAI->getRuntimePointerChecking();
       auto *Pred = SCEVCheckBlock ? SCEVCheckBlock : Preheader;
       MemCheckBlock = SplitBlock(Pred, Pred->getTerminator(), DT, LI, nullptr,
@@ -1369,44 +1259,6 @@ static bool useActiveLaneMask(TailFoldingStyle Style) {
 static bool useActiveLaneMaskForControlFlow(TailFoldingStyle Style) {
   return Style == TailFoldingStyle::DataAndControlFlow;
 }
-
-// Return true if \p OuterLp is an outer loop annotated with hints for explicit
-// vectorization. The loop needs to be annotated with #pragma omp simd
-// simdlen(#) or #pragma clang vectorize(enable) vectorize_width(#). If the
-// vector length information is not provided, vectorization is not considered
-// explicit. Interleave hints are not allowed either. These limitations will be
-// relaxed in the future.
-// Please, note that we are currently forced to abuse the pragma 'clang
-// vectorize' semantics. This pragma provides *auto-vectorization hints*
-// (i.e., LV must check that vectorization is legal) whereas pragma 'omp simd'
-// provides *explicit vectorization hints* (LV can bypass legal checks and
-// assume that vectorization is legal). However, both hints are implemented
-// using the same metadata (llvm.loop.vectorize, processed by
-// LoopVectorizeHints). This will be fixed in the future when the native IR
-// representation for pragma 'omp simd' is introduced.
-static bool isExplicitVecOuterLoop(const VectorizeOptions &Opts, Loop *OuterLp,
-                                   OptimizationRemarkEmitter *ORE) {
-  assert(!OuterLp->isInnermost() && "This is not an outer loop");
-  LoopVectorizeHints Hints(Opts, OuterLp, true /*DisableInterleaving*/, *ORE);
-
-  // Only outer loops with an explicit vectorization hint are supported.
-  // Unannotated outer loops are ignored.
-  if (Hints.getForce() == LoopVectorizeHints::FK_Undefined)
-    return false;
-
-  if (!Hints.allowVectorization(OuterLp, true /*VectorizeOnlyWhenForced*/)) {
-    return false;
-  }
-
-  if (Hints.getInterleave() > 1) {
-    // TODO: Interleave support is future work.
-    Hints.emitRemarkWithHints();
-    return false;
-  }
-
-  return true;
-}
-
 static void collectSupportedLoops(const VectorizeOptions &Opts, Loop &L,
                                   LoopInfo *LI, OptimizationRemarkEmitter *ORE,
                                   SmallVectorImpl<Loop *> &V) {
@@ -1414,9 +1266,7 @@ static void collectSupportedLoops(const VectorizeOptions &Opts, Loop &L,
   // now, only collect outer loops that have explicit vectorization hints. If we
   // are stress testing the VPlan H-CFG construction, we collect the outermost
   // loop of every loop nest.
-  if (L.isInnermost() || Opts.vplan_build_outerloop_stress_test ||
-      (Opts.enable_vplan_native_path &&
-       isExplicitVecOuterLoop(Opts, &L, ORE))) {
+  if (L.isInnermost()) {
     LoopBlocksRPO RPOT(&L);
     RPOT.perform(LI);
     if (!containsIrreducibleCFG<const BasicBlock *>(RPOT, *LI)) {
@@ -1484,8 +1334,7 @@ static bool isIndvarOverflowCheckKnownFalse(
 static bool useMaskedInterleavedAccesses(const VectorizeOptions &Opts,
                                          const TargetTransformInfo &TTI) {
   // If an override option has been passed in for interleaved accesses, use it.
-  return valueOr(Opts.enable_masked_interleaved_mem_accesses,
-                 TTI.enableMaskedInterleavedAccessVectorization());
+  return TTI.enableMaskedInterleavedAccessVectorization();
 }
 
 /// Replace \p VPBB with a VPIRBasicBlock wrapping \p IRBB. All recipes from \p
@@ -1711,8 +1560,7 @@ void LoopVectorizationCostModel::collectLoopScalars(ElementCount VF) {
       return WideningDecision == CM_Scalarize;
     assert(Ptr == getLoadStorePointerOperand(MemAccess) &&
            "Ptr is neither a value or pointer operand");
-    return WideningDecision != CM_GatherScatter &&
-           !(Store && Legal->getHistogramInfo(Store));
+    return WideningDecision != CM_GatherScatter;
   };
 
   // A helper that returns true if the given value is a getelementptr
@@ -2249,7 +2097,7 @@ void LoopVectorizationCostModel::collectLoopUniforms(ElementCount VF) {
       if (Iter != Uniforms.end() && !Iter->second.contains(I))
         return false;
     }
-    if (!isUniformMemOp(*I, VF))
+    if (!Legal->isUniformMemOp(*I, VF))
       return false;
     if (isa<LoadInst>(I))
       // Loading the same address always produces the same result - at least
@@ -2326,7 +2174,7 @@ void LoopVectorizationCostModel::collectLoopUniforms(ElementCount VF) {
 
       // If the pointer can be proven to be uniform, always add it to the
       // worklist.
-      if (isa<Instruction>(Ptr) && isUniform(Ptr, VF))
+      if (isa<Instruction>(Ptr) && Legal->isUniform(Ptr, VF))
         AddToWorklistIfAllowed(cast<Instruction>(Ptr));
 
       if (IsUniformMemOpUse(&I))
@@ -2418,18 +2266,6 @@ void LoopVectorizationCostModel::collectLoopUniforms(ElementCount VF) {
 
 FixedScalableVFPair
 LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
-  // Make sure once we return PartialAliasMaskingStatus is not "NotDecided".
-  scope_exit EnsureAliasMaskingStatusIsDecidedOnReturn([this] {
-    if (PartialAliasMaskingStatus == AliasMaskingStatus::NotDecided)
-      PartialAliasMaskingStatus = AliasMaskingStatus::Disabled;
-  });
-
-  // For outer loops, use simple type-based heuristic VF. No cost model or
-  // memory dependence analysis is available.
-  if (!TheLoop->isInnermost()) {
-    return Config.computeVPlanOuterloopVF(UserVF);
-  }
-
   if (Legal->getRuntimePointerChecking()->Need && TTI.hasBranchDivergence()) {
     // TODO: It may be useful to do since it's still likely to be dynamically
     // uniform if the target can skip.
@@ -2616,8 +2452,6 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
       assert(ContainsScalableVF && "Expected scalable vector factor.");
 
       MaxFactors.FixedVF = ElementCount::getFixed(1);
-    } else {
-      tryToEnablePartialAliasMasking();
     }
     return MaxFactors;
   }
@@ -2819,7 +2653,6 @@ static bool willGenerateVectors(VPlan &Plan, ElementCount VF,
       case VPRecipeBase::VPWidenSC:
       case VPRecipeBase::VPBlendSC:
       case VPRecipeBase::VPFirstOrderRecurrencePHISC:
-      case VPRecipeBase::VPHistogramSC:
       case VPRecipeBase::VPWidenPHISC:
       case VPRecipeBase::VPWidenIntOrFpInductionSC:
       case VPRecipeBase::VPWidenPointerInductionSC:
@@ -2896,125 +2729,6 @@ static bool hasConditionalInductionPhi(VPlan &Plan) {
   return any_of(Plan.getVectorLoopRegion()->getEntryBasicBlock()->phis(),
                 IsaPred<VPConditionalInductionPHIRecipe>);
 }
-
-/// Determine how to lower the epilogue for the vector epilogue loop.
-/// Check if there are any conflicts that prevent tail-folding the epilogue.
-/// \return CM_EpilogueNotNeededFoldTail if epilogue tail-folding is possible,
-/// otherwise CM_EpilogueAllowed.
-static EpilogueLowering getEpilogueTailLowering(
-    const VectorizeOptions &Opts, const LoopVectorizationCostModel &MainCM,
-    const Loop *L, OptimizationRemarkEmitter *ORE,
-    LoopVectorizationLegality &LVL, const LoopVectorizeHints &Hints,
-    const TargetTransformInfo *TTI) {
-  // Epilogue TF is only enabled when explicitly requested via command line.
-  if (Opts.epilogue_tail_folding_policy != TailFoldingPolicyTy::PreferFoldTail)
-    return CM_EpilogueAllowed;
-
-  if (!Opts.enable_epilogue_vectorization) {
-    reportVectorizationInfo(
-        "Options conflict, epilogue vectorization is disallowed while "
-        "epilogue tail-folding allowed!",
-        "UnsupportedEpilogueTailFoldingPolicy", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (!Hints.getWidth() || !hasForcedEpilogueVF()) {
-    reportVectorizationInfo("For now, epilogue tail-folding can't be "
-                            "applied without forced main/epilogue loop VF",
-                            "UnsupportedEpilogueTailFoldingPolicy", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (ElementCount::isKnownLE(Hints.getWidth(), EpilogueVectorizationForceVF)) {
-    reportVectorizationInfo("For now, epilogue tail-folding can't be applied "
-                            "when VF of the main loop <= VF of the epilogue",
-                            "UnsupportedEpilogueTailFoldingPolicy", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (!L->isInnermost()) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding is not supported for outer loop",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  // If scalar epilogue is explicitly required, we can't apply TF.
-  if (MainCM.requiresScalarEpilogue(/*IsVectorizing*/ true)) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding can't be applied because scalar epilogue is "
-        "required. Fall back to a normal epilogue",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  // If having epilogue is NOT allowed, then no epilogue to apply TF for.
-  if (!MainCM.isEpilogueAllowed()) {
-    reportVectorizationInfo("Not applying tail-folding to the epilogue, since "
-                            "no epilogue is allowed.",
-                            "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (L->getExitingBlock() != L->getLoopLatch() ||
-      LVL.hasUncountableEarlyExit()) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding is not supported yet for early-exit loops",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  // The epilogue reuses the main loop's interleave groups, so it can't be
-  // tail-folded if the target can't mask interleaved accesses.
-  // TODO: Add support once the epilogue has its own IAI, separate from the main
-  // loop's.
-  if (MainCM.InterleaveInfo.hasGroups() &&
-      !useMaskedInterleavedAccesses(Opts, *TTI)) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding is not supported with interleaved accesses "
-        "when masking them isn't supported",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (Opts.force_partial_aliasing_vectorization) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding is not supported with alias masking",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (!LVL.getReductionVars().empty()) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding is not supported with reductions",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  if (!LVL.getFixedOrderRecurrences().empty()) {
-    reportVectorizationInfo(
-        "Epilogue tail-folding is not supported with fixed-order recurrence",
-        "InvalidTailFoldedEpilogue", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  // TODO: This is conservative: it rejects any target that prefers EVL, even
-  // for fixed-width epilogue VFs where EVL won't be chosen. Move this check to
-  // where the epilogue's TF style is known once epilogue TF is supported.
-  TailFoldingStyle TFStyle = Opts.force_tail_folding_style.value_or(
-      TTI->getPreferredTailFoldingStyle());
-  // TODO: Remove once EVL recipes support cloning.
-  if (TFStyle == TailFoldingStyle::DataWithEVL) {
-    reportVectorizationInfo("Epilogue tail-folding is not supported yet with "
-                            "EVL-based tail-folding",
-                            "UnsupportedEpilogueTailFoldingPolicy", ORE, L);
-    return CM_EpilogueAllowed;
-  }
-
-  // We can apply tail-folding on the vectorized epilogue loop.
-  return CM_EpilogueNotNeededFoldTail;
-}
-
 bool VFSelectionContext::isEpilogueVectorizationProfitable(
     const ElementCount VF, const unsigned IC) const {
   // FIXME: We need a much better cost-model to take different parameters such
@@ -3026,23 +2740,14 @@ bool VFSelectionContext::isEpilogueVectorizationProfitable(
   if (!TTI.preferEpilogueVectorization(VF * IC))
     return false;
 
-  unsigned MinVFThreshold = Opts.epilogue_vectorization_minimum_VF.value_or(
-      TTI.getEpilogueVectorizationMinVF());
+  unsigned MinVFThreshold = TTI.getEpilogueVectorizationMinVF();
   return estimateElementCount(VF * IC, getVScaleForTuning()) >= MinVFThreshold;
 }
 
 std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
     VPlan &MainPlan, ElementCount MainLoopVF, unsigned IC,
     bool ScalarEpilogueAllowed) {
-  if (!Opts.enable_epilogue_vectorization) {
-    return nullptr;
-  }
-
   if (!ScalarEpilogueAllowed) {
-    return nullptr;
-  }
-
-  if (vputils::findIncomingAliasMask(MainPlan)) {
     return nullptr;
   }
 
@@ -3280,9 +2985,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
 
   for (const auto &Pair : R.MaxLocalUsers) {
     unsigned TargetNumRegisters = TTI.getNumberOfRegisters(Pair.first);
-    TargetNumRegisters = (VF.isScalar() ? Opts.force_target_num_scalar_regs
-                                        : Opts.force_target_num_vector_regs)
-                             .value_or(TargetNumRegisters);
     unsigned MaxLocalUsers = Pair.second;
     unsigned LoopInvariantRegs = 0;
     if (R.LoopInvariantRegs.contains(Pair.first))
@@ -3291,10 +2993,8 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
     unsigned TmpIC = llvm::bit_floor((TargetNumRegisters - LoopInvariantRegs) /
                                      MaxLocalUsers);
     // Don't count the induction variable as interleaved.
-    if (Opts.enable_ind_var_reg_heur) {
-      TmpIC = llvm::bit_floor((TargetNumRegisters - LoopInvariantRegs - 1) /
-                              std::max(1U, (MaxLocalUsers - 1)));
-    }
+    TmpIC = llvm::bit_floor((TargetNumRegisters - LoopInvariantRegs - 1) /
+                            std::max(1U, (MaxLocalUsers - 1)));
 
     IC = std::min(IC, TmpIC);
   }
@@ -3307,11 +3007,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
               [](VPReductionPHIRecipe &RedR) { return RedR.isOrdered(); });
   unsigned MaxInterleaveCount =
       TTI.getMaxInterleaveFactor(VF, HasUnorderedReductions);
-
-  // Check if the user has overridden the max.
-  MaxInterleaveCount = (VF.isScalar() ? Opts.force_target_max_scalar_interleave
-                                      : Opts.force_target_max_vector_interleave)
-                           .value_or(MaxInterleaveCount);
 
   // Try to get the exact trip count, or an estimate based on profiling data or
   // ConstantMax from PSE, failing that.
@@ -3387,47 +3082,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
 
   // FIXME: VF is required to be a vector only because there are several recipes
   // whose computeCost function asserts that the VF is a vector.
-  if (Opts.enable_interleave_to_reduce_stalls && VF.isVector()) {
-    // Interleaving a replicator region means we get extra copies of the blocks
-    // in the region. Vector values used in those blocks are expected to later
-    // be sunk to just before them, negating any reduction in stalls. Therefore
-    // there's no gain to be had from interleaving.
-    if (hasReplicatorRegion(Plan)) {
-      return 1;
-    }
-    VPCostContext LatencyCtx(*TLI, Plan, *CM, Config,
-                             /*ReusePrintingSlotTracker=*/true);
-    LatencyCtx.CostKind = TTI::TCK_Latency;
-    VPCostContext ThroughputCtx(*TLI, Plan, *CM, Config,
-                                /*ReusePrintingSlotTracker=*/true);
-    ThroughputCtx.CostKind = TTI::TCK_RecipThroughput;
-    // Find the largest interleave count that will help with reducing stalls.
-    unsigned StallsIC = 1;
-    for (VPBasicBlock *VPBB : VPBlockUtils::blocksOnly<VPBasicBlock>(
-             vp_depth_first_shallow(Plan.getVectorLoopRegion()->getEntry()))) {
-      for (VPRecipeBase &R : *VPBB) {
-        // Assuming that each value will be needed as soon as it's generated the
-        // number of stall cycles is one less than the latency.
-        InstructionCost StallCycles = R.cost(VF, LatencyCtx) - 1;
-        if (Opts.force_target_load_latency > 0 && R.mayReadFromMemory())
-          StallCycles = Opts.force_target_load_latency - 1;
-        // Each interleaving above 1 will reduce the stalls by RecipThroughput,
-        // so pick the interleaving that will reduce stalls to zero.
-        InstructionCost RecipThroughput = R.cost(VF, ThroughputCtx);
-        if (StallCycles.isValid() && RecipThroughput.isValid() &&
-            StallCycles > 0 && RecipThroughput > 0) {
-          unsigned ThisIC = bit_floor<uint64_t>(
-              1 + (StallCycles / RecipThroughput).getValue());
-          StallsIC = std::max(StallsIC, ThisIC);
-        }
-      }
-    }
-    if (StallsIC <= 1) {
-      return 1;
-    }
-    IC = std::min(IC, StallsIC);
-    return IC;
-  }
 
   // Interleave if we vectorized this loop and there is a reduction that could
   // benefit from interleaving.
@@ -3488,11 +3142,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
           NumStores += isa<StoreInst>(RepR->getUnderlyingInstr());
           continue;
         }
-        if (isa<VPHistogramRecipe>(&R)) {
-          NumLoads++;
-          NumStores++;
-          continue;
-        }
       }
     }
     unsigned StoresIC = IC / (NumStores ? NumStores : 1);
@@ -3536,8 +3185,7 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
       LoadsIC = std::min(LoadsIC, F);
     }
 
-    if (Opts.enable_loadstore_runtime_interleave &&
-        std::max(StoresIC, LoadsIC) > SmallIC) {
+    if (std::max(StoresIC, LoadsIC) > SmallIC) {
       return std::max(StoresIC, LoadsIC);
     }
 
@@ -3764,10 +3412,6 @@ InstructionCost LoopVectorizationCostModel::expectedCost(ElementCount VF) {
 
       InstructionCost C = getInstructionCost(&I, VF);
 
-      // Check if we should override the cost.
-      if (C.isValid() && Opts.force_target_instruction_cost)
-        C = InstructionCost(*Opts.force_target_instruction_cost);
-
       BlockCost += C;
     }
 
@@ -3893,7 +3537,7 @@ InstructionCost LoopVectorizationCostModel::getConsecutiveMemOpCost(
 InstructionCost
 LoopVectorizationCostModel::getUniformMemOpCost(Instruction *I,
                                                 ElementCount VF) const {
-  assert(isUniformMemOp(*I, VF));
+  assert(Legal->isUniformMemOp(*I, VF));
 
   Type *ValTy = getLoadStoreType(I);
   Type *PtrTy = getLoadStorePointerOperand(I)->getType();
@@ -3934,7 +3578,7 @@ LoopVectorizationCostModel::getGatherScatterCost(Instruction *I,
   Value *Ptr = getLoadStorePointerOperand(I);
   Type *PtrTy = Ptr->getType();
 
-  if (!isUniform(Ptr, VF))
+  if (!Legal->isUniform(Ptr, VF))
     PtrTy = toVectorTy(PtrTy, VF);
 
   unsigned IID = I->getOpcode() == Instruction::Load
@@ -4090,7 +3734,7 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
       if (!Ptr || (getWideningDecision(&I, VF) != CM_Unknown))
         continue;
 
-      if (isUniformMemOp(I, VF)) {
+      if (Legal->isUniformMemOp(I, VF)) {
         auto IsLegalToScalarize = [&]() {
           if (!VF.isScalable())
             // Scalarization of fixed length vectors "just works".
@@ -4255,7 +3899,7 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
       InstWidening Decision = getWideningDecision(I, VF);
       if (!isPredicatedInst(I) &&
           (Decision == CM_Widen || Decision == CM_Widen_Reverse ||
-           (!isUniformMemOp(*I, VF) && Decision == CM_Scalarize))) {
+           (!Legal->isUniformMemOp(*I, VF) && Decision == CM_Scalarize))) {
         // Scalarize a widened load of address or update the cost of a scalar
         // load of an address.
         setWideningDecision(
@@ -4488,32 +4132,7 @@ LoopVectorizationCostModel::getInstructionCost(Instruction *I,
     // We've proven all lanes safe to speculate, fall through.
     [[fallthrough]];
   case Instruction::Add:
-  case Instruction::Sub: {
-    const HistogramInfo *HGram = Legal->getHistogramInfo(I);
-    if (HGram && VF.isVector()) {
-      // Assume that a non-constant update value (or a constant != 1) requires
-      // a multiply, and add that into the cost.
-      InstructionCost MulCost = TTI::TCC_Free;
-      ConstantInt *RHS = dyn_cast<ConstantInt>(I->getOperand(1));
-      if (!RHS || RHS->getZExtValue() != 1)
-        MulCost = TTI.getArithmeticInstrCost(Instruction::Mul, VectorTy,
-                                             Config.CostKind);
-
-      // Find the cost of the histogram operation itself.
-      Type *PtrTy = VectorType::get(HGram->Load->getPointerOperandType(), VF);
-      Type *ScalarTy = I->getType();
-      Type *MaskTy = VectorType::get(Type::getInt1Ty(I->getContext()), VF);
-      IntrinsicCostAttributes ICA(Intrinsic::experimental_vector_histogram_add,
-                                  Type::getVoidTy(I->getContext()),
-                                  {PtrTy, ScalarTy, MaskTy});
-
-      // Add the costs together with the add/sub operation.
-      return TTI.getIntrinsicInstrCost(ICA, Config.CostKind) + MulCost +
-             TTI.getArithmeticInstrCost(I->getOpcode(), VectorTy,
-                                        Config.CostKind);
-    }
-    [[fallthrough]];
-  }
+  case Instruction::Sub:
   case Instruction::FAdd:
   case Instruction::FSub:
   case Instruction::Mul:
@@ -4945,15 +4564,11 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
            cost(*VPlans.front(), UserVF, /*RU=*/nullptr, *CM).isValid())) {
         // Plan for epilogue only if we succeeded in building the Vplan for the
         // main loop.
-        // Try to build a tail-folded epilogue Vplan. Otherwise build a regular
-        // plan for the epilogue:
-        if (!planForEpilogueTF()) {
-          ElementCount EpilogueUserVF = EpilogueVectorizationForceVF;
-          if (EpilogueUserVF.isVector() &&
-              ElementCount::isKnownLT(EpilogueUserVF, UserVF)) {
-            CM->collectNonVectorizedAndSetWideningDecisions(EpilogueUserVF);
-            buildVPlans(*VPlan1, EpilogueUserVF, EpilogueUserVF, *CM);
-          }
+        ElementCount EpilogueUserVF = EpilogueVectorizationForceVF;
+        if (EpilogueUserVF.isVector() &&
+            ElementCount::isKnownLT(EpilogueUserVF, UserVF)) {
+          CM->collectNonVectorizedAndSetWideningDecisions(EpilogueUserVF);
+          buildVPlans(*VPlan1, EpilogueUserVF, EpilogueUserVF, *CM);
         }
         return;
       }
@@ -4982,95 +4597,6 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
               *CM);
 }
 
-bool LoopVectorizationPlanner::planForEpilogueTF() {
-  EpilogueLowering EpilogueTailLoweringStatus = getEpilogueTailLowering(
-      Opts, *CM, OrigLoop, ORE, *Legal, Config.getHints(), &TTI);
-  if (EpilogueTailLoweringStatus !=
-      EpilogueLowering::CM_EpilogueNotNeededFoldTail)
-    return false;
-
-  LoopVectorizationCostModel EpilogueTfCM(
-      EpilogueTailLoweringStatus, OrigLoop, PSE, LI, Legal, TTI, TLI, CM->AC,
-      ORE, CM->GetBFI, CM->TheFunction, CM->InterleaveInfo, Config);
-
-  assert(!EpilogueTfCM.isEpilogueAllowed() &&
-         "Epilogue tail-folding is expected to be enabled");
-
-  EpilogueTfCM.ValuesToIgnore.insert_range(CM->ValuesToIgnore);
-  EpilogueTfCM.VecValuesToIgnore.insert_range(CM->VecValuesToIgnore);
-
-  FixedScalableVFPair MaxFactors =
-      EpilogueTfCM.computeMaxVF(EpilogueVectorizationForceVF, /*UserIC*/ 1);
-  // TODO: Validate the epilogue VF against MaxFactors.
-  // That validation is ignored for now because computeMaxVF returns 0 for
-  // max safe scalable VF when UserVF is not scalable, and at that case having
-  // scalable epilogue VF is considered unsafe which is inaccurate.
-  if (!MaxFactors || !EpilogueTfCM.foldTailByMasking()) {
-    // Cases that should not be vectorized or tail-folded.
-    reportVectorizationInfo("This case of epilogue loop can't be tail-folded",
-                            "InvalidTailFoldedEpilogue", ORE, OrigLoop);
-    return false;
-  }
-
-  if (EpilogueTfCM.getTailFoldingStyle() !=
-      TailFoldingStyle::DataAndControlFlow) {
-    reportVectorizationInfo("Right now tail-folded epilogue is supported only "
-                            "for DataAndControlFlow tail-folding style.",
-                            "InvalidTailFoldedEpilogue", ORE, OrigLoop);
-    return false;
-  }
-
-  auto VPlan1 = tryToBuildVPlan1(EpilogueTfCM);
-
-  if (!VPlan1) {
-    reportVectorizationInfo(
-        "Failed to build initial tail-folded epilogue VPlan",
-        "InvalidTailFoldedEpilogue", ORE, OrigLoop);
-    return false;
-  }
-
-  Legal->prepareToFoldTailByMasking();
-
-  // Collect the instructions (and their associated costs) that will be more
-  // profitable to scalarize.
-  EpilogueTfCM.collectNonVectorizedAndSetWideningDecisions(
-      EpilogueVectorizationForceVF);
-
-  [[maybe_unused]] size_t NumPlansBefore = VPlans.size();
-  buildVPlans(*VPlan1, EpilogueVectorizationForceVF,
-              EpilogueVectorizationForceVF, EpilogueTfCM);
-
-  // Check that a Vplan is successfully built:
-  assert(VPlans.size() == NumPlansBefore + 1 &&
-         "Expected to build a single tail-folded VPlan");
-  VPlan &Plan = *VPlans.back();
-  assert(Plan.getSingleVF() == EpilogueVectorizationForceVF &&
-         Plan.hasTailFolded() &&
-         "Expected to build a valid tail-folded VPlan with epilogue VF");
-
-  // Validate that VPlan has a mask to make sure that the epilogue loop
-  // terminates correctly:
-  if (none_of(Plan.getVectorLoopRegion()->getEntryBasicBlock()->phis(),
-              IsaPred<VPActiveLaneMaskPHIRecipe>)) {
-    reportVectorizationInfo(
-        "Tail-folded epilogue has no active-lane-mask exit, so it may not "
-        "terminate, can't apply tail-folded epilogue",
-        "InvalidTailFoldedEpilogue", ORE, OrigLoop);
-    VPlans.pop_back();
-    return false;
-  }
-
-  if (!cost(Plan, EpilogueVectorizationForceVF, /*RU=*/nullptr, EpilogueTfCM)
-           .isValid()) {
-    VPlans.pop_back();
-    reportVectorizationInfo("This case of epilogue loop can't be tail-folded "
-                            "- Invalid costs",
-                            "InvalidTailFoldedEpilogue", ORE, OrigLoop);
-    return false;
-  }
-  return true;
-}
-
 VPCostContext::VPCostContext(const TargetLibraryInfo &TLI, const VPlan &Plan,
                              LoopVectorizationCostModel &CM,
                              VFSelectionContext &Config,
@@ -5082,10 +4608,7 @@ VPCostContext::VPCostContext(const TargetLibraryInfo &TLI, const VPlan &Plan,
 
 InstructionCost VPCostContext::getLegacyCost(Instruction *UI,
                                              ElementCount VF) const {
-  InstructionCost Cost = CM.getInstructionCost(UI, VF);
-  if (Cost.isValid() && Opts.force_target_instruction_cost)
-    return InstructionCost(*Opts.force_target_instruction_cost);
-  return Cost;
+  return CM.getInstructionCost(UI, VF);
 }
 
 bool VPCostContext::skipCostComputation(Instruction *UI, bool IsVector) const {
@@ -5130,11 +4653,6 @@ LoopVectorizationPlanner::precomputeCosts(VPlan &Plan, ElementCount VF,
   if (TC == VF && !Plan.hasTailFolded())
     addFullyUnrolledInstructionsToIgnore(OrigLoop, Legal->getInductionVars(),
                                          CostCtx.SkipCostComputation);
-
-  // Don't apply special costs when instruction cost is forced to make sure the
-  // forced cost is used for each recipe.
-  if (Opts.force_target_instruction_cost)
-    return Cost;
 
   // Pre-compute costs for instructions that are forced-scalar or profitable to
   // scalarize. For most such instructions, their scalarization costs are
@@ -5207,7 +4725,7 @@ LoopVectorizationPlanner::cost(VPlan &Plan, ElementCount VF,
   // Add the cost of spills due to excess register usage
   if (RU && Config.shouldConsiderRegPressureForVF(VF)) {
     InstructionCost SpillCost = RU->spillCost(
-        TTI, Config.CostKind, Opts.force_target_num_vector_regs.value_or(0));
+        TTI, Config.CostKind, 0);
     Cost += SpillCost;
   }
 
@@ -5239,11 +4757,8 @@ LoopVectorizationPlanner::computeBestVF() {
 
   ElementCount UserVF = Config.getHints().getWidth();
   if (VPlans.size() == 1) {
-    // For outer loops, the plan has a single vector VF determined by the
-    // heuristic.
-    assert((FirstPlan.hasScalarVFOnly() || hasPlanWithVF(UserVF) ||
-            FirstPlan.isOuterLoop()) &&
-           "must have a single scalar VF, UserVF or an outer loop");
+    assert((FirstPlan.hasScalarVFOnly() || hasPlanWithVF(UserVF)) &&
+           "must have a single scalar VF or UserVF");
     return {VectorizationFactor(FirstPlan.getSingleVF(), 0, 0), &FirstPlan};
   }
 
@@ -5374,13 +4889,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
                    BestVPlan, BestVF, VScale);
   }
 
-  if (vputils::findIncomingAliasMask(BestVPlan)) {
-    assert(BestVPlan.hasTailFolded() && "Expected tail folding to be enabled");
-    RUN_VPLAN_PASS(VPlanTransforms::materializeAliasMaskCheckBlock, BestVPlan,
-                   *Legal->getRuntimePointerChecking()->getDiffChecks(),
-                   HasBranchWeights);
-  }
-
   // Retrieving VectorPH now when it's easier while VPlan still has Regions.
   VPBasicBlock *VectorPH = cast<VPBasicBlock>(BestVPlan.getVectorPreheader());
 
@@ -5478,7 +4986,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
     replaceVPBBWithIRVPBB(ScalarPH, ScalarPHBB, &BestVPlan);
   RUN_VPLAN_PASS(VPlanTransforms::removeDeadRecipes, BestVPlan);
 
-  assert(verifyVPlanIsValid(BestVPlan) && "final VPlan is invalid");
 
   // After vectorization, the exit blocks of the original loop will have
   // additional predecessors. Invalidate SCEVs for the exit phis in case SE
@@ -5684,30 +5191,6 @@ VPRecipeWithIRFlags *VPRecipeBuilder::tryToWiden(VPInstruction *VPI) {
   };
 }
 
-VPHistogramRecipe *VPRecipeBuilder::widenIfHistogram(VPInstruction *VPI) {
-  if (VPI->getOpcode() != Instruction::Store)
-    return nullptr;
-
-  const HistogramInfo *HistInfo =
-      Legal->getHistogramInfo(cast<StoreInst>(VPI->getUnderlyingInstr()));
-  if (!HistInfo)
-    return nullptr;
-
-  SmallVector<VPValue *, 3> HGramOps;
-  // Bucket address.
-  HGramOps.push_back(VPI->getOperand(1));
-  // Increment value.
-  HGramOps.push_back(Plan.getOrAddLiveIn(HistInfo->Update->getOperand(1)));
-
-  // In case of predicated execution (due to tail-folding, or conditional
-  // execution, or both), pass the relevant mask.
-  if (CM.isMaskRequired(HistInfo->Store))
-    HGramOps.push_back(VPI->getMask());
-
-  return new VPHistogramRecipe(HistInfo->UpdateKind, HGramOps,
-                               cast<VPIRMetadata>(*VPI), VPI->getDebugLoc());
-}
-
 std::optional<CompressedPtrInfo>
 VPRecipeBuilder::getCompressedPtrInfo(VPInstruction *VPI) {
   if (!is_contained({Instruction::Load, Instruction::Store}, VPI->getOpcode()))
@@ -5894,7 +5377,6 @@ VPRecipeBuilder::tryToCreateWidenNonPhiRecipe(VPSingleDefRecipe *R,
 
 // To allow RUN_VPLAN_PASS to print the VPlan after VF/UF independent
 // optimizations.
-static void printOptimizedVPlan(VPlan &) {}
 
 #ifndef NDEBUG
 /// Cross-check the execution frequencies recorded in \p Plan against
@@ -5957,13 +5439,9 @@ static bool verifyExecutionFrequenciesMatchBFI(VPlan &Plan, Loop *OrigLoop,
 
 VPlanPtr
 LoopVectorizationPlanner::tryToBuildVPlan1(LoopVectorizationCostModel &PlanCM) {
-  bool IsInnerLoop = OrigLoop->isInnermost();
-
-  // Set up loop versioning for inner loops with memory runtime checks.
-  // Outer loops don't have LoopAccessInfo since canVectorizeMemory() is not
-  // called for them.
+  // Set up loop versioning for memory runtime checks.
   std::optional<LoopVersioning> LVer;
-  if (IsInnerLoop) {
+  {
     const LoopAccessInfo *LAI = Legal->getLAI();
     LVer.emplace(*LAI, LAI->getRuntimePointerChecking()->getChecks(), OrigLoop,
                  LI, DT, PSE.getSE());
@@ -5987,11 +5465,9 @@ LoopVectorizationPlanner::tryToBuildVPlan1(LoopVectorizationCostModel &PlanCM) {
                    LAI->getSymbolicStrides(), VPDT);
   RUN_VPLAN_PASS(VPlanTransforms::combineRecipes, *VPlan0);
   RUN_VPLAN_PASS(VPlanTransforms::removeDeadRecipes, *VPlan0);
-  if (IsInnerLoop) {
-    RUN_VPLAN_PASS(VPlanTransforms::recordExecutionFrequencies, *VPlan0);
-    assert(verifyExecutionFrequenciesMatchBFI(*VPlan0, OrigLoop, LI, PlanCM) &&
-           "execution frequencies do not match the loop's block frequencies");
-  }
+  RUN_VPLAN_PASS(VPlanTransforms::recordExecutionFrequencies, *VPlan0);
+  assert(verifyExecutionFrequenciesMatchBFI(*VPlan0, OrigLoop, LI, PlanCM) &&
+         "execution frequencies do not match the loop's block frequencies");
 
   // Create recipes for header phis. For outer loops, reductions, recurrences
   // and in-loop reductions are empty since legality doesn't detect them.
@@ -6006,18 +5482,6 @@ LoopVectorizationPlanner::tryToBuildVPlan1(LoopVectorizationCostModel &PlanCM) {
   if (const LoopAccessInfo *LAI = Legal->getLAI())
     RUN_VPLAN_PASS(VPlanTransforms::replaceSymbolicStrides, *VPlan0, PSE,
                    LAI->getSymbolicStrides(), VPDT);
-
-  // Without -vplan-outer-loop-legality-checks, trust the explicit vectorization
-  // pragma that vectorizing the outer loop is safe.
-  if (!IsInnerLoop && Opts.vplan_outer_loop_legality_checks &&
-      !proveOuterLoopMemorySafety(*VPlan0, PSE, *Legal->getAA(), VPDT,
-                                  OrigLoop)) {
-    reportVectorizationFailure(
-        "Cannot prove outer loop memory accesses safe",
-        "cannot prove memory accesses in outer loop are safe to vectorize",
-        "CantProveOuterLoopMemSafety", ORE, OrigLoop);
-    return nullptr;
-  }
 
   // Add surviving induction predicates to PSE and check constraints.
   bool ForceVectorization =
@@ -6101,8 +5565,6 @@ void LoopVectorizationPlanner::buildVPlans(VPlan &VPlan1, ElementCount MinVF,
                    useActiveLaneMask(Style),
                    useActiveLaneMaskForControlFlow(Style));
 
-    RUN_VPLAN_PASS_NO_VERIFY(printOptimizedVPlan, *Plan);
-    assert(verifyVPlanIsValid(*Plan) && "VPlan is invalid");
     VPlans.push_back(std::move(Plan));
   }
 }
@@ -6110,20 +5572,6 @@ void LoopVectorizationPlanner::buildVPlans(VPlan &VPlan1, ElementCount MinVF,
 VPlanPtr
 LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
                                           LoopVectorizationCostModel &PlanCM) {
-
-  // For outer loops, the plan only needs basic recipe conversion and induction
-  // live-out optimization; the full inner-loop recipe building below does not
-  // apply (no widening decisions, interleave groups, reductions, etc.).
-  if (Plan->isOuterLoop()) {
-    for (ElementCount VF : Range)
-      Plan->addVF(VF);
-    if (!RUN_VPLAN_PASS(VPlanTransforms::tryToConvertVPInstructionsToVPRecipes,
-                        *Plan, *TLI, PSE, OrigLoop))
-      return nullptr;
-    RUN_VPLAN_PASS(VPlanTransforms::optimizeInductionLiveOutUsers, *Plan, PSE,
-                   OrigLoop);
-    return Plan;
-  }
 
   using namespace llvm::VPlanPatternMatch;
   SmallPtrSet<const InterleaveGroup<Instruction> *, 1> InterleaveGroups;
@@ -6241,7 +5689,7 @@ LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
                     VPReplicateRecipe, VPWidenLoadRecipe, VPWidenStoreRecipe,
                     VPWidenCallRecipe, VPWidenIntrinsicRecipe,
                     VPVectorPointerRecipe, VPVectorEndPointerRecipe,
-                    VPHistogramRecipe, VPInstruction>) &&
+                    VPInstruction>) &&
         "Unexpected recipe");
     for (VPInstruction &VPI :
          make_early_inc_range(make_isa_range<VPInstruction>(*VPBB))) {
@@ -6338,10 +5786,6 @@ LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
 
   RUN_VPLAN_PASS(VPlanTransforms::dropPoisonGeneratingRecipes, *Plan);
 
-  if (PlanCM.maskPartialAliasing())
-    RUN_VPLAN_PASS(VPlanTransforms::attachAliasMaskToHeaderMask, *Plan);
-
-  assert(verifyVPlanIsValid(*Plan) && "VPlan is invalid");
   return Plan;
 }
 
@@ -6577,11 +6021,6 @@ void LoopVectorizationPlanner::attachRuntimeChecks(
   }
   const auto &[MemCheckCond, MemCheckBlock] = RTChecks.getMemRuntimeChecks();
   if (MemCheckBlock && MemCheckBlock->hasNPredecessors(0)) {
-    // VPlan-native path does not do any analysis for memory runtime checks
-    // currently.
-    assert((!Opts.enable_vplan_native_path || !Plan.isOuterLoop()) &&
-           "Memory runtime checks are not supported for outer loops yet");
-
     if (Config.OptForSize) {
       assert(
           Config.getHints().getForce() == LoopVectorizeHints::FK_Enabled &&
@@ -6642,17 +6081,6 @@ getEpilogueLowering(const VectorizeOptions &Opts, Function *F, Loop *L,
       (OptForSize && Hints.getForce() != LoopVectorizeHints::FK_Enabled))
     return CM_EpilogueNotAllowedOptSize;
 
-  // 2) If set, obey the directives
-  if (Opts.tail_folding_policy) {
-    switch (*Opts.tail_folding_policy) {
-    case TailFoldingPolicyTy::None:
-      return CM_EpilogueAllowed;
-    case TailFoldingPolicyTy::PreferFoldTail:
-      return CM_EpilogueNotNeededFoldTail;
-    case TailFoldingPolicyTy::MustFoldTail:
-      return CM_EpilogueNotAllowedFoldTail;
-    };
-  }
 
   // 3) If set, obey the hints
   switch (Hints.getPredicate()) {
@@ -7172,11 +6600,11 @@ static void preparePlanForEpilogueVectorLoop(
 
 bool LoopVectorizePass::processLoop(Loop *L) {
   const VectorizeOptions &Opts = getVectorizeOptions(*L);
-  assert((Opts.enable_vplan_native_path || L->isInnermost()) &&
+  assert(L->isInnermost() &&
          "VPlan-native path is not enabled. Only process inner loops.");
 
   LoopVectorizeHints Hints(
-      Opts, L, InterleaveOnlyWhenForced || !Opts.interleave_loops, *ORE, TTI);
+      Opts, L, InterleaveOnlyWhenForced, *ORE, TTI);
 
   // Function containing loop
   Function *F = L->getHeader()->getParent();
@@ -7208,40 +6636,22 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   LoopVectorizationLegality LVL(Opts, L, PSE, DT, TTI, TLI, F, *LAIs, LI, ORE,
                                 &Requirements, &Hints, DB, AC,
                                 /*AllowRuntimeSCEVChecks=*/!OptForSize, AA);
-  if (!LVL.canVectorize(Opts.enable_vplan_native_path)) {
+  if (!LVL.canVectorize()) {
     Hints.emitRemarkWithHints();
     return false;
   }
 
-  bool IsInnerLoop = L->isInnermost();
-
-  // Outer loops require a computable trip count.
-  if (!IsInnerLoop && isa<SCEVCouldNotCompute>(PSE.getBackedgeTakenCount())) {
+  if (LVL.hasUncountableEarlyExit() &&
+      LVL.hasUncountableExitWithSideEffects()) {
+    reportVectorizationFailure("Auto-vectorization of loops with uncountable "
+                               "early exit and side effects is not enabled",
+                               "UncountableEarlyExitSideEffectLoopsDisabled",
+                               ORE, L);
     return false;
   }
 
-  if (LVL.hasUncountableEarlyExit()) {
-    if (!Opts.enable_early_exit_vectorization) {
-      reportVectorizationFailure("Auto-vectorization of loops with uncountable "
-                                 "early exit is not enabled",
-                                 "UncountableEarlyExitLoopsDisabled", ORE, L);
-      return false;
-    }
-    if (LVL.hasUncountableExitWithSideEffects() &&
-        !Opts.enable_early_exit_vectorization_with_side_effects) {
-      reportVectorizationFailure("Auto-vectorization of loops with uncountable "
-                                 "early exit and side effects is not enabled",
-                                 "UncountableEarlyExitSideEffectLoopsDisabled",
-                                 ORE, L);
-      return false;
-    }
-  }
-
   InterleavedAccessInfo IAI(PSE, L, DT, LI, LVL.getLAI(), OptForSize);
-  // If an override option has been passed in for interleaved accesses, use it.
-  bool UseInterleaved =
-      IsInnerLoop && valueOr(Opts.enable_interleaved_mem_accesses,
-                             TTI->enableInterleavedAccessVectorization());
+  bool UseInterleaved = TTI->enableInterleavedAccessVectorization();
 
   // Analyze interleaved memory accesses.
   if (UseInterleaved) {
@@ -7323,7 +6733,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
 
   // If the flag is set, use that instead and override the TTI behaviour.
   bool AllowOrderedReductions =
-      valueOr(Opts.force_ordered_reductions, TTI->enableOrderedReductions());
+      TTI->enableOrderedReductions();
   if (!LVL.canVectorizeFPMath(AllowOrderedReductions)) {
     ORE->emit([&]() {
       auto *ExactFPMathInst = Requirements.getExactFPInst();
@@ -7350,11 +6760,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // Get user vectorization factor and interleave count.
   ElementCount UserVF = Hints.getWidth();
   unsigned UserIC = Hints.getInterleave();
-  // Outer loops don't have LoopAccessInfo, so skip the safety check and reset
-  // UserIC (interleaving is not supported for outer loops).
-  if (!IsInnerLoop)
-    UserIC = 0;
-  else if (UserIC > 1 && !LVL.isSafeForAnyVectorWidth())
+  if (UserIC > 1 && !LVL.isSafeForAnyVectorWidth())
     UserIC = 1;
 
   // Plan how to best vectorize.
@@ -7362,23 +6768,13 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   auto [VF, BestPlanPtr] = LVP.computeBestVF();
   unsigned IC = 1;
 
-  // For VPlan build stress testing of outer loops, bail after plan
-  // construction.
-  if (!IsInnerLoop && Opts.vplan_build_outerloop_stress_test)
-    return false;
-
-  if (IsInnerLoop && ORE->allowExtraAnalysis(LV_NAME))
+  if (ORE->allowExtraAnalysis(LV_NAME))
     LVP.emitInvalidCostRemarks(ORE);
 
-  assert((IsInnerLoop || !LVP.getCostModel().maskPartialAliasing()) &&
-         "Did not expect to alias-mask outer loop");
-
-  GeneratedRTChecks Checks(Opts, PSE, DT, LI, TTI, Config.CostKind,
-                           LVP.getCostModel().maskPartialAliasing());
+  GeneratedRTChecks Checks(Opts, PSE, DT, LI, TTI, Config.CostKind);
   if (LVP.hasPlanWithVF(VF.Width)) {
-    // Select the interleave count. Outer loops are not interleaved.
-    if (IsInnerLoop)
-      IC = LVP.selectInterleaveCount(*BestPlanPtr, VF.Width, VF.Cost);
+    // Select the interleave count.
+    IC = LVP.selectInterleaveCount(*BestPlanPtr, VF.Width, VF.Cost);
 
     unsigned SelectedIC = UserIC > 0 ? UserIC : IC;
     //  Optimistically generate runtime checks if they are needed. Drop them if
@@ -7405,8 +6801,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
     // Check if it is profitable to vectorize with runtime checks.
     bool ForceVectorization =
         Hints.getForce() == LoopVectorizeHints::FK_Enabled;
-    assert((IsInnerLoop || ForceVectorization) &&
-           "Outer loops must be forced to vectorize");
     VPCostContext CostCtx(*TLI, *BestPlanPtr, LVP.getCostModel(), Config,
                           /*ReusePrintingSlotTracker=*/true);
     if (!ForceVectorization &&
@@ -7475,27 +6869,8 @@ bool LoopVectorizePass::processLoop(Loop *L) {
     InterleaveLoop = false;
   }
 
-  // If there is a histogram in the loop, do not just interleave without
-  // vectorizing. The order of operations will be incorrect without the
-  // histogram intrinsics, which are only used for recipes with VF > 1.
-  if (!VectorizeLoop && InterleaveLoop && LVL.hasHistograms()) {
-    IntDiagMsg = {
-        "HistogramPreventsScalarInterleaving",
-        "Unable to interleave without vectorization due to constraints on "
-        "the order of histogram operations"};
-    InterleaveLoop = false;
-  }
-
   // Override IC if user provided an interleave count.
   IC = UserIC > 0 ? UserIC : IC;
-
-  if (LVP.getCostModel().maskPartialAliasing()) {
-    IntDiagMsg = {
-        "PartialAliasingVectorization",
-        "Unable to interleave due to partial aliasing vectorization."};
-    InterleaveLoop = false;
-    IC = 1;
-  }
 
   // FIXME: Enable interleaving for EE-with-side-effects.
   if (InterleaveLoop && LVL.hasUncountableExitWithSideEffects()) {

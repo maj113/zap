@@ -91,7 +91,7 @@ getWidenedStridedCastCost(const TargetTransformInfo &TTI, Type *SrcTy,
 /// cheaper than the direct vector op. Returns the cost of the masked
 /// alternative, or an invalid cost if it is not applicable or not cheaper.
 InstructionCost
-getMaskedDivRemCost(const TargetTransformInfo &TTI, bool ReVec, unsigned Opcode,
+getMaskedDivRemCost(const TargetTransformInfo &TTI, unsigned Opcode,
                     Type *ScalarTy, unsigned NumElts,
                     const TargetTransformInfo::TargetCostKind CostKind,
                     FixedVectorType **PaddedTy = nullptr);
@@ -137,7 +137,7 @@ InstructionCost getNarrowedLeafOpsCost(
 /// ScalarTy is a FixedVectorType, a vector will be inserted or extracted
 /// instead of a scalar.
 InstructionCost
-getScalarizationOverhead(const TargetTransformInfo &TTI, bool ReVec,
+getScalarizationOverhead(const TargetTransformInfo &TTI,
                          Type *ScalarTy, VectorType *Ty,
                          const APInt &DemandedElts, bool Insert, bool Extract,
                          const TargetTransformInfo::TargetCostKind CostKind,
@@ -148,7 +148,7 @@ getScalarizationOverhead(const TargetTransformInfo &TTI, bool ReVec,
 /// This is similar to TargetTransformInfo::getVectorInstrCost, but if ScalarTy
 /// is a FixedVectorType, a vector will be extracted instead of a scalar.
 InstructionCost
-getVectorInstrCost(const TargetTransformInfo &TTI, bool ReVec, Type *ScalarTy,
+getVectorInstrCost(const TargetTransformInfo &TTI, Type *ScalarTy,
                    unsigned Opcode, Type *Val,
                    const TargetTransformInfo::TargetCostKind CostKind,
                    unsigned Index, Value *Scalar,
@@ -158,7 +158,7 @@ getVectorInstrCost(const TargetTransformInfo &TTI, bool ReVec, Type *ScalarTy,
 /// This is similar to TargetTransformInfo::getExtractWithExtendCost, but if Dst
 /// is a FixedVectorType, a vector will be extracted instead of a scalar.
 InstructionCost
-getExtractWithExtendCost(const TargetTransformInfo &TTI, bool ReVec,
+getExtractWithExtendCost(const TargetTransformInfo &TTI,
                          unsigned Opcode, Type *Dst, VectorType *VecTy,
                          unsigned Index,
                          const TargetTransformInfo::TargetCostKind CostKind);
@@ -214,7 +214,7 @@ struct PoorThroughputOpCache {
 /// Returns true if \p I is an expensive scalar op whose vector form is cheaper
 /// per lane (e.g. fdiv, frem, fsqrt). If \p MaxVecRegSize is non-zero, the
 /// widest vector fitting into it is checked too.
-bool isPoorThroughputOp(bool ReVec, Instruction *I,
+bool isPoorThroughputOp(Instruction *I,
                         const TargetTransformInfo &TTI,
                         const TargetLibraryInfo &TLI,
                         PoorThroughputOpCache &Cache,
@@ -243,7 +243,7 @@ bool hasHighRegisterPressure(unsigned ScheduleBudget, const BasicBlock &BB,
 /// lane. \returns the mask of the selected gathers.
 SmallBitVector selectBSwapGathers(
     ArrayRef<SmallVector<Value *>> GatheredScalars, const DataLayout &DL,
-    const TargetTransformInfo &TTI, bool ReVec,
+    const TargetTransformInfo &TTI,
     TargetTransformInfo::TargetCostKind CostKind,
     function_ref<std::optional<
         std::tuple<const void *, FixedVectorType *, unsigned>>(Value *)>

@@ -29,21 +29,6 @@ using namespace LoopVectorizationUtils;
 
 #define DEBUG_TYPE "loop-vectorize"
 
-/// Write a \p DebugMsg about vectorization to the debug output stream. If \p I
-/// is passed, the message relates to that particular instruction.
-#ifndef NDEBUG
-static void debugVectorizationMessage(const StringRef Prefix,
-                                      const StringRef DebugMsg,
-                                      Instruction *I) {
-  dbgs() << "LV: " << Prefix << DebugMsg;
-  if (I != nullptr)
-    dbgs() << " " << *I;
-  else
-    dbgs() << '.';
-  dbgs() << '\n';
-}
-#endif
-
 /// Create an analysis remark that explains why vectorization failed
 /// \p RemarkName is the identifier for the remark.  If \p I is passed it is an
 /// instruction that prevents vectorization.  Otherwise \p TheLoop is used for
@@ -94,23 +79,20 @@ void LoopVectorizationUtils::reportVectorization(OptimizationRemarkEmitter *ORE,
 bool VFSelectionContext::isLegalMaskedLoadOrStore(bool IsLoad, Type *ScalarTy,
                                                   Align Alignment,
                                                   unsigned AddressSpace) const {
-  return Opts.force_target_supports_masked_memory_ops ||
-         (IsLoad ? TTI.isLegalMaskedLoad(ScalarTy, Alignment, AddressSpace)
-                 : TTI.isLegalMaskedStore(ScalarTy, Alignment, AddressSpace));
+  return IsLoad ? TTI.isLegalMaskedLoad(ScalarTy, Alignment, AddressSpace)
+                : TTI.isLegalMaskedStore(ScalarTy, Alignment, AddressSpace);
 }
 
 bool VFSelectionContext::isLegalGatherOrScatter(bool IsLoad, Type *ScalarTy,
                                                 Align Alignment,
                                                 ElementCount VF) const {
   Type *VectorTy = toVectorTy(ScalarTy, VF);
-  return Opts.force_target_supports_gather_scatter_ops ||
-         (IsLoad ? TTI.isLegalMaskedGather(VectorTy, Alignment)
-                 : TTI.isLegalMaskedScatter(VectorTy, Alignment));
+  return IsLoad ? TTI.isLegalMaskedGather(VectorTy, Alignment)
+                : TTI.isLegalMaskedScatter(VectorTy, Alignment);
 }
 
 bool VFSelectionContext::supportsScalableVectors() const {
   return TTI.supportsScalableVectors() ||
-         Opts.force_target_supports_scalable_vectors ||
          VectorizerParams::VectorizationFactor.isScalable();
 }
 
@@ -118,16 +100,11 @@ bool VFSelectionContext::useMaxBandwidth(bool IsScalable) const {
   TargetTransformInfo::RegisterKind RegKind =
       IsScalable ? TargetTransformInfo::RGK_ScalableVector
                  : TargetTransformInfo::RGK_FixedWidthVector;
-  return valueOr(Opts.vectorizer_maximize_bandwidth,
-                 TTI.shouldMaximizeVectorBandwidth(RegKind) ||
-                     (Opts.vectorizer_maximize_bandwidth_for_vector_calls &&
-                      Legal->hasVectorCallVariants()));
+  return TTI.shouldMaximizeVectorBandwidth(RegKind) ||
+         Legal->hasVectorCallVariants();
 }
 
 bool VFSelectionContext::shouldConsiderRegPressureForVF(ElementCount VF) const {
-  if (Opts.vectorizer_consider_reg_pressure != BoolOrDefault::Default)
-    return Opts.vectorizer_consider_reg_pressure == BoolOrDefault::True;
-
   // TODO: We should eventually consider register pressure for all targets. The
   // TTI hook is temporary whilst target-specific issues are being fixed.
   if (TTI.shouldConsiderVectorizationRegPressure())
@@ -492,7 +469,7 @@ void VFSelectionContext::collectElementTypesForWidening(
           continue;
         const RecurrenceDescriptor &RdxDesc =
             Legal->getRecurrenceDescriptor(PN);
-        if (Opts.prefer_inloop_reductions || useOrderedReductions(RdxDesc) ||
+        if (useOrderedReductions(RdxDesc) ||
             TTI.preferInLoopReduction(RdxDesc.getRecurrenceKind(),
                                       RdxDesc.getRecurrenceType()))
           continue;
@@ -599,7 +576,7 @@ void VFSelectionContext::collectInLoopReductions() {
 
     // If the target would prefer this reduction to happen "in-loop", then we
     // want to record it as such.
-    if (!Opts.prefer_inloop_reductions && !useOrderedReductions(RdxDesc) &&
+    if (!useOrderedReductions(RdxDesc) &&
         !TTI.preferInLoopReduction(Kind, Phi->getType()))
       continue;
 
@@ -712,49 +689,6 @@ bool LoopVectorizationPlanner::isMoreProfitable(const VectorizationFactor &A,
   const unsigned MaxTripCount = PSE.getSmallConstantMaxTripCount();
   return LoopVectorizationPlanner::isMoreProfitable(A, B, MaxTripCount, HasTail,
                                                     IsEpilogue);
-}
-
-// TODO: we could return a pair of values that specify the max VF and
-// min VF, to be used in `buildVPlans(MinVF, MaxVF)` instead of
-// `buildVPlans(VF, VF)`. We cannot do it because VPLAN at the moment
-// doesn't have a cost model that can choose which plan to execute if
-// more than one is generated.
-FixedScalableVFPair
-VFSelectionContext::computeVPlanOuterloopVF(ElementCount UserVF) {
-  if (UserVF.isScalable() && !supportsScalableVectors()) {
-    reportVectorizationFailure(
-        "Scalable vectorization requested but not supported by the target",
-        "the scalable user-specified vectorization width for outer-loop "
-        "vectorization cannot be used because the target does not support "
-        "scalable vectors.",
-        "ScalableVFUnfeasible", ORE, TheLoop);
-    return FixedScalableVFPair::getNone();
-  }
-
-  ElementCount VF = UserVF;
-  if (VF.isZero()) {
-    auto [_, WidestType] = getSmallestAndWidestTypes();
-
-    auto RegKind = TTI.enableScalableVectorization()
-                       ? TargetTransformInfo::RGK_ScalableVector
-                       : TargetTransformInfo::RGK_FixedWidthVector;
-
-    TypeSize RegSize = TTI.getRegisterBitWidth(RegKind);
-    // The widest type may be wider than the register width and WidestType may
-    // not be a power of two; round the element count down to a power of two.
-    unsigned N = std::max<uint64_t>(
-        1, llvm::bit_floor(RegSize.getKnownMinValue() / WidestType));
-    VF = ElementCount::get(N, RegSize.isScalable());
-
-    // Make sure we have a VF > 1 for stress testing.
-    if (Opts.vplan_build_outerloop_stress_test && VF.isScalar()) {
-      VF = ElementCount::getFixed(4);
-    }
-  }
-  assert(VF.isPowerOf2() && "VF needs to be a power of two");
-  if (VF.isScalar())
-    return FixedScalableVFPair::getNone();
-  return FixedScalableVFPair(VF);
 }
 
 /// \returns true if the VPlan contains header phi recipes that are not

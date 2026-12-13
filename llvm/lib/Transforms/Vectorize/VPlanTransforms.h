@@ -14,7 +14,6 @@
 #define LLVM_TRANSFORMS_VECTORIZE_VPLANTRANSFORMS_H
 
 #include "VPlan.h"
-#include "VPlanVerifier.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -38,61 +37,7 @@ class VPRecipeBuilder;
 struct VFRange;
 
 struct VPlanTransforms {
-  /// Abort if -vplan-verify-each is set and \p Plan is invalid.
-  LLVM_ABI_FOR_TEST static void verifyIfRequested(VPlan &Plan);
-
-#ifndef NDEBUG
-  LLVM_ABI_FOR_TEST static bool isPrintingRequested(const VPlan &Plan);
-
-  /// Print \p Plan of \p Fn before or after the pass \p NumberedPassName if
-  /// requested.
-  LLVM_ABI_FOR_TEST static void printIfRequested(VPlan &Plan, Function *Fn,
-                                                 StringRef NumberedPassName,
-                                                 bool After);
-#endif
-
-  /// Helper to run a VPlan pass \p Pass on \p VPlan, forwarding extra arguments
-  /// to the pass. Performs verification/printing after each VPlan pass if
-  /// requested via command line options.
-  template <bool EnableVerify = true, typename PassTy, typename... ArgsTy>
-  static decltype(auto) runPass(StringRef PassName, PassTy &&Pass, VPlan &Plan,
-                                ArgsTy &&...Args) {
-#ifndef NDEBUG
-    static DenseMap<std::pair<Function *, StringRef /* Pass */>, unsigned>
-        PassCounter;
-    Function *Fn = Plan.getScalarHeader()->getIRBasicBlock()->getParent();
-    // Computing these is expensive, so only do it if any VPlan printing has
-    // been requested.
-    unsigned Instance;
-    std::string NumberedPassName;
-
-    if (isPrintingRequested(Plan)) {
-      Instance = ++PassCounter[{Fn, PassName}];
-
-      NumberedPassName = Instance == 1
-                             ? PassName.str()
-                             : (PassName + "@" + Twine(Instance)).str();
-    }
-
-    printIfRequested(Plan, Fn, NumberedPassName, /*After=*/false);
-#endif
-
-    scope_exit PostTransformActions{[&]() {
-#ifndef NDEBUG
-      // Make sure to print before verification, so that output is more useful
-      // in case of failures:
-      printIfRequested(Plan, Fn, NumberedPassName, /*After=*/true);
-#endif
-      if (EnableVerify)
-        verifyIfRequested(Plan);
-    }};
-
-    return std::forward<PassTy>(Pass)(Plan, std::forward<ArgsTy>(Args)...);
-  }
-#define RUN_VPLAN_PASS(PASS, ...)                                              \
-  llvm::VPlanTransforms::runPass(#PASS, PASS, __VA_ARGS__)
-#define RUN_VPLAN_PASS_NO_VERIFY(PASS, ...)                                    \
-  llvm::VPlanTransforms::runPass<false>(#PASS, PASS, __VA_ARGS__)
+#define RUN_VPLAN_PASS(PASS, ...) PASS(__VA_ARGS__)
 
   /// Create a base VPlan0, serving as the common starting point for all later
   /// candidates. It consists of an initial plain CFG loop with loop blocks from
@@ -235,14 +180,6 @@ struct VPlanTransforms {
   static VPIRBasicBlock *modelGeneratedMainLoopBlocks(VPlan &EpiPlan,
                                                       VPlan &MainPlan,
                                                       VPBasicBlock *MainCheck);
-
-  /// Replaces the VPInstructions in \p Plan with corresponding
-  /// widen recipes. Returns false if any VPInstructions could not be converted
-  /// to a wide recipe if needed. Uses \p PSE to detect contiguous memory
-  /// accesses w.r.t. the \p OuterLoop induction variable.
-  LLVM_ABI_FOR_TEST static bool tryToConvertVPInstructionsToVPRecipes(
-      VPlan &Plan, const TargetLibraryInfo &TLI, PredicatedScalarEvolution &PSE,
-      Loop *OuterLoop);
 
   /// Try to legalize reductions with multiple in-loop uses. Currently only
   /// strict and non-strict min/max reductions used by FindLastIV reductions are
@@ -510,21 +447,6 @@ struct VPlanTransforms {
   /// VPInstructions.
   static void materializeFactors(VPlan &Plan, VPBasicBlock *VectorPH,
                                  ElementCount VF);
-
-  /// Attaches the alias-mask to the existing header-mask.
-  static void attachAliasMaskToHeaderMask(VPlan &Plan);
-
-  /// Materializes within the \p AliasCheckVPBB block. Updates the header mask
-  /// of the loop to use the alias mask. Returns the clamped VF.
-  static VPValue *materializeAliasMask(VPlan &Plan,
-                                       VPBasicBlock *AliasCheckVPBB,
-                                       ArrayRef<PointerDiffInfo> DiffChecks);
-
-  /// Materializes the alias mask within a check block before the loop. The
-  /// vector loop will only be entered if the clamped VF from the alias mask
-  /// is not scalar.
-  static void materializeAliasMaskCheckBlock(
-      VPlan &Plan, ArrayRef<PointerDiffInfo> DiffChecks, bool HasBranchWeights);
 
   /// Expand VPExpandSCEVRecipes in \p Plan's entry block to VPInstructions.
   /// Recipes wrapping a SCEVAddRecExpr are kept for later IR-level expansion.

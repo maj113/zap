@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm-c/Core.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -233,12 +232,4 @@ std::unique_ptr<Module> llvm::CloneModule(
   }
 
   return New;
-}
-
-extern "C" {
-
-LLVMModuleRef LLVMCloneModule(LLVMModuleRef M) {
-  return wrap(CloneModule(*unwrap(M)).release());
-}
-
 }

@@ -41,9 +41,6 @@ using namespace llvm::bfi_detail;
 namespace llvm {
 } // namespace llvm
 
-bool llvm::shouldCheckBFIUnknownBlockQueries(const LLVMContext &C) {
-  return getAnalysisOptions(C).check_bfi_unknown_block_queries;
-}
 unsigned llvm::getIterativeBFIMaxIterationsPerBlock(const LLVMContext &C) {
   return getAnalysisOptions(C).iterative_bfi_max_iterations_per_block;
 }
@@ -306,19 +303,6 @@ void BlockFrequencyInfoImplBase::addToDist(Distribution &Dist,
 
   BlockNode Resolved = Working[Succ.Index].getResolvedNode();
 
-#ifndef NDEBUG
-  auto debugSuccessor = [&](const char *Type) {
-    dbgs() << "  =>"
-           << " [" << Type << "] weight = " << Weight;
-    if (!isLoopHeader(Resolved))
-      dbgs() << ", succ = " << getBlockName(Succ);
-    dbgs() << ", pred = " << getBlockName(Pred);
-    if (Resolved != Succ)
-      dbgs() << ", resolved = " << getBlockName(Resolved);
-    dbgs() << "\n";
-  };
-  (void)debugSuccessor;
-#endif
 
   if (isLoopHeader(Resolved)) {
     Dist.addBackedge(Resolved, Weight);
@@ -380,19 +364,6 @@ void BlockFrequencyInfoImplBase::packageLoop(LoopData &Loop) {
   }
   Loop.IsPackaged = true;
 }
-
-#ifndef NDEBUG
-static void debugAssign(const BlockFrequencyInfoImplBase &BFI,
-                        const DitheringDistributer &D, const BlockNode &T,
-                        const BlockMass &M, const char *Desc) {
-  dbgs() << "  => assign " << M << " (" << D.RemMass << ")";
-  if (Desc)
-    dbgs() << " [" << Desc << "]";
-  if (T.isValid())
-    dbgs() << " to " << BFI.getBlockName(T);
-  dbgs() << "\n";
-}
-#endif
 
 void BlockFrequencyInfoImplBase::distributeMass(const BlockNode &Source,
                                                 LoopData *OuterLoop,

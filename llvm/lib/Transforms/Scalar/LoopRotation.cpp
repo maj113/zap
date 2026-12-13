@@ -60,7 +60,6 @@ PreservedAnalyses LoopRotatePass::run(Loop &L, LoopAnalysisManager &AM,
   // disabled.
   int Threshold = EnableHeaderDuplication &&
                           (!L.getHeader()->getParent()->hasMinSize() ||
-                           Opts.enable_loop_header_duplication_at_minsize ||
                            hasVectorizeTransformation(&L) == TM_ForcedByUser)
                       ? Opts.rotation_max_header_size
                       : 0;
@@ -73,7 +72,7 @@ PreservedAnalyses LoopRotatePass::run(Loop &L, LoopAnalysisManager &AM,
   bool Changed = LoopRotation(
       &L, &AR.LI, &AR.TTI, &AR.AC, &AR.DT, &AR.SE, MSSAU ? &*MSSAU : nullptr,
       SQ, false, Threshold, false,
-      PrepareForLTO || Opts.rotation_prepare_for_lto, CheckExitCount);
+      PrepareForLTO, CheckExitCount);
 
   if (!Changed)
     return PreservedAnalyses::all();

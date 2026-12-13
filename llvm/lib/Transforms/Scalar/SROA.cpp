@@ -23,7 +23,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/SROA.h"
-#include "ScalarOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -6229,10 +6228,7 @@ bool SROA::promoteAllocas() {
   if (PromotableAllocas.empty())
     return false;
 
-  if (getScalarOptions(*C).sroa_skip_mem2reg) {
-  } else {
-    PromoteMemToReg(PromotableAllocas.getArrayRef(), DTU->getDomTree(), AC);
-  }
+  PromoteMemToReg(PromotableAllocas.getArrayRef(), DTU->getDomTree(), AC);
 
   PromotableAllocas.clear();
   return true;

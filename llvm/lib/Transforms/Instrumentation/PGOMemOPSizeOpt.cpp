@@ -177,11 +177,8 @@ static bool isProfitable(const InstrumentationOptions &Opts, uint64_t Count,
   return true;
 }
 
-static inline uint64_t getScaledCount(const InstrumentationOptions &Opts,
-                                      uint64_t Count, uint64_t Num,
+static inline uint64_t getScaledCount(uint64_t Count, uint64_t Num,
                                       uint64_t Denom) {
-  if (!Opts.pgo_memop_scale_count)
-    return Count;
   bool Overflowed;
   uint64_t ScaleCount = SaturatingMultiply(Count, Num, &Overflowed);
   return ScaleCount / Denom;
@@ -191,9 +188,6 @@ bool MemOPSizeOpt::perform(MemOp MO) {
   assert(MO.I);
   if (MO.isMemmove())
     return false;
-  if (!Opts.pgo_memop_optimize_memcmp_bcmp &&
-      (MO.isMemcmp(TLI) || MO.isBcmp(TLI)))
-    return false;
 
   uint32_t MaxNumVals = INSTR_PROF_NUM_BUCKETS;
   uint64_t TotalCount;
@@ -202,14 +196,11 @@ bool MemOPSizeOpt::perform(MemOp MO) {
   if (VDs.empty())
     return false;
 
-  uint64_t ActualCount = TotalCount;
   uint64_t SavedTotalCount = TotalCount;
-  if (Opts.pgo_memop_scale_count) {
-    auto BBEdgeCount = BFI.getBlockProfileCount(MO.I->getParent());
-    if (!BBEdgeCount)
-      return false;
-    ActualCount = *BBEdgeCount;
-  }
+  auto BBEdgeCount = BFI.getBlockProfileCount(MO.I->getParent());
+  if (!BBEdgeCount)
+    return false;
+  uint64_t ActualCount = *BBEdgeCount;
 
   if (ActualCount < Opts.pgo_memop_count_threshold)
     return false;
@@ -233,9 +224,7 @@ bool MemOPSizeOpt::perform(MemOp MO) {
   for (auto I = VDs.begin(), E = VDs.end(); I != E; ++I) {
     auto &VD = *I;
     int64_t V = VD.Value;
-    uint64_t C = VD.Count;
-    if (Opts.pgo_memop_scale_count)
-      C = getScaledCount(Opts, C, ActualCount, SavedTotalCount);
+    uint64_t C = getScaledCount(VD.Count, ActualCount, SavedTotalCount);
 
     if (!InstrProfIsSingleValRange(V) ||
         V > Opts.memop_value_prof_max_opt_size) {
@@ -375,9 +364,6 @@ static bool pgoMemOPSizeOptImpl(const InstrumentationOptions &Opts, Function &F,
                                 BlockFrequencyInfo &BFI,
                                 OptimizationRemarkEmitter &ORE,
                                 DominatorTree *DT, TargetLibraryInfo &TLI) {
-  if (Opts.disable_memop_opt)
-    return false;
-
   if (F.hasOptSize())
     return false;
   MemOPSizeOpt MemOPSizeOpt(Opts, F, BFI, ORE, DT, TLI);

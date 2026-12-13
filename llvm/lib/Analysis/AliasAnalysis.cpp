@@ -24,7 +24,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/AliasAnalysis.h"
-#include "AnalysisOptions.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -96,19 +95,6 @@ AliasResult AAResults::alias(const MemoryLocation &LocA,
          "Can only call alias() on pointers");
   AliasResult Result = AliasResult::MayAlias;
 
-#ifndef NDEBUG
-  const bool EnableAATrace =
-      getAnalysisOptions(LocA.Ptr->getContext()).aa_trace;
-#else
-  constexpr bool EnableAATrace = false;
-#endif
-  if (EnableAATrace) {
-    for (unsigned I = 0; I < AAQI.Depth; ++I)
-      dbgs() << "  ";
-    dbgs() << "Start " << *LocA.Ptr << " @ " << LocA.Size << ", "
-           << *LocB.Ptr << " @ " << LocB.Size << "\n";
-  }
-
   AAQI.Depth++;
   for (const auto &AA : AAs) {
     Result = AA->alias(LocA, LocB, AAQI, CtxI);
@@ -116,13 +102,6 @@ AliasResult AAResults::alias(const MemoryLocation &LocA,
       break;
   }
   AAQI.Depth--;
-
-  if (EnableAATrace) {
-    for (unsigned I = 0; I < AAQI.Depth; ++I)
-      dbgs() << "  ";
-    dbgs() << "End " << *LocA.Ptr << " @ " << LocA.Size << ", "
-           << *LocB.Ptr << " @ " << LocB.Size << " = " << Result << "\n";
-  }
 
   return Result;
 }
@@ -814,9 +793,7 @@ bool AAResultsWrapperPass::runOnFunction(Function &F) {
   // so that it can trump TBAA results when it proves MustAlias.
   // FIXME: TBAA should have an explicit mode to support this and then we
   // should reconsider the ordering here.
-  if (!getAnalysisOptions(F).disable_basic_aa) {
-    AAR->addAAResult(getAnalysis<BasicAAWrapperPass>().getResult());
-  }
+  AAR->addAAResult(getAnalysis<BasicAAWrapperPass>().getResult());
 
   // Populate the results with the currently available AAs.
   if (auto *WrapperPass =

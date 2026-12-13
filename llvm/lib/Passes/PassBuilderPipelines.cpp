@@ -122,8 +122,7 @@ PipelineTuningOptions PipelineTuningOptions::resolve(
     const cl::LibraryOptionsContext &LibraryOptions) const {
   PipelineTuningOptions R = *this;
   R.LoopInterchange = LoopInterchange.value_or(true);
-  R.ForgetAllSCEVInLoopUnroll = ForgetAllSCEVInLoopUnroll.value_or(
-      getForgetSCEVInLoopUnroll(LibraryOptions));
+  R.ForgetAllSCEVInLoopUnroll = ForgetAllSCEVInLoopUnroll.value_or(false);
   R.LicmMssaOptCap = LicmMssaOptCap.value_or(getLicmMssaOptCap(LibraryOptions));
   R.LicmMssaNoAccForPromotionCap = LicmMssaNoAccForPromotionCap.value_or(
       getLicmMssaNoAccForPromotionCap(LibraryOptions));
