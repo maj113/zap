@@ -255,11 +255,6 @@ COFFObjectFile::getSymbolSection(DataRefImpl Ref) const {
   return section_iterator(SectionRef(Ret, this));
 }
 
-unsigned COFFObjectFile::getSymbolSectionID(SymbolRef Sym) const {
-  COFFSymbolRef Symb = getCOFFSymbol(Sym.getRawDataRefImpl());
-  return Symb.getSectionNumber();
-}
-
 void COFFObjectFile::moveSectionNext(DataRefImpl &Ref) const {
   const coff_section *Sec = toSec(Ref);
   Sec += 1;
@@ -332,13 +327,6 @@ bool COFFObjectFile::isDebugSection(DataRefImpl Ref) const {
   }
   StringRef SectionName = SectionNameOrErr.get();
   return SectionName.starts_with(".debug");
-}
-
-unsigned COFFObjectFile::getSectionID(SectionRef Sec) const {
-  uintptr_t Offset =
-      Sec.getRawDataRefImpl().p - reinterpret_cast<uintptr_t>(SectionTable);
-  assert((Offset % sizeof(coff_section)) == 0);
-  return (Offset / sizeof(coff_section)) + 1;
 }
 
 bool COFFObjectFile::isSectionVirtual(DataRefImpl Ref) const {
@@ -456,14 +444,6 @@ uint64_t COFFObjectFile::getImageBase() const {
   return 0;
 }
 
-// Returns the file offset for the given VA.
-Error COFFObjectFile::getVaPtr(uint64_t Addr, uintptr_t &Res) const {
-  uint64_t ImageBase = getImageBase();
-  uint64_t Rva = Addr - ImageBase;
-  assert(Rva <= UINT32_MAX);
-  return getRvaPtr((uint32_t)Rva, Res);
-}
-
 // Returns the file offset for the given RVA.
 Error COFFObjectFile::getRvaPtr(uint32_t Addr, uintptr_t &Res,
                                 const char *ErrorContext) const {
@@ -497,75 +477,6 @@ Error COFFObjectFile::getRvaPtr(uint32_t Addr, uintptr_t &Res,
                              ErrorContext);
   return createStringError(object_error::parse_failed,
                            "RVA 0x%" PRIx32 " not found", Addr);
-}
-
-Error COFFObjectFile::getRvaAndSizeAsBytes(uint32_t RVA, uint32_t Size,
-                                           ArrayRef<uint8_t> &Contents,
-                                           const char *ErrorContext) const {
-  for (const SectionRef &S : sections()) {
-    const coff_section *Section = getCOFFSection(S);
-    uint32_t SectionStart = Section->VirtualAddress;
-    // Check if this RVA is within the section bounds. Be careful about integer
-    // overflow.
-    uint32_t OffsetIntoSection = RVA - SectionStart;
-    if (SectionStart <= RVA && OffsetIntoSection < Section->VirtualSize &&
-        Size <= Section->VirtualSize - OffsetIntoSection) {
-      uintptr_t Begin = reinterpret_cast<uintptr_t>(base()) +
-                        Section->PointerToRawData + OffsetIntoSection;
-      Contents =
-          ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(Begin), Size);
-      return Error::success();
-    }
-  }
-  if (ErrorContext)
-    return createStringError(object_error::parse_failed,
-                             "RVA 0x%" PRIx32 " for %s not found", RVA,
-                             ErrorContext);
-  return createStringError(object_error::parse_failed,
-                           "RVA 0x%" PRIx32 " not found", RVA);
-}
-
-// Returns hint and name fields, assuming \p Rva is pointing to a Hint/Name
-// table entry.
-Error COFFObjectFile::getHintName(uint32_t Rva, uint16_t &Hint,
-                                  StringRef &Name) const {
-  uintptr_t IntPtr = 0;
-  if (Error E = getRvaPtr(Rva, IntPtr))
-    return E;
-  const uint8_t *Ptr = reinterpret_cast<const uint8_t *>(IntPtr);
-  Hint = *reinterpret_cast<const ulittle16_t *>(Ptr);
-  Name = StringRef(reinterpret_cast<const char *>(Ptr + 2));
-  return Error::success();
-}
-
-Error COFFObjectFile::getDebugPDBInfo(const debug_directory *DebugDir,
-                                      const codeview::DebugInfo *&PDBInfo,
-                                      StringRef &PDBFileName) const {
-  ArrayRef<uint8_t> InfoBytes;
-  if (Error E =
-          getRvaAndSizeAsBytes(DebugDir->AddressOfRawData, DebugDir->SizeOfData,
-                               InfoBytes, "PDB info"))
-    return E;
-  if (InfoBytes.size() < sizeof(*PDBInfo) + 1)
-    return createStringError(object_error::parse_failed, "PDB info too small");
-  PDBInfo = reinterpret_cast<const codeview::DebugInfo *>(InfoBytes.data());
-  InfoBytes = InfoBytes.drop_front(sizeof(*PDBInfo));
-  PDBFileName = StringRef(reinterpret_cast<const char *>(InfoBytes.data()),
-                          InfoBytes.size());
-  // Truncate the name at the first null byte. Ignore any padding.
-  PDBFileName = PDBFileName.split('\0').first;
-  return Error::success();
-}
-
-Error COFFObjectFile::getDebugPDBInfo(const codeview::DebugInfo *&PDBInfo,
-                                      StringRef &PDBFileName) const {
-  for (const debug_directory &D : debug_directories())
-    if (D.Type == COFF::IMAGE_DEBUG_TYPE_CODEVIEW)
-      return getDebugPDBInfo(&D, PDBInfo, PDBFileName);
-  // If we get here, there is no PDB info to return.
-  PDBInfo = nullptr;
-  PDBFileName = StringRef();
-  return Error::success();
 }
 
 // Find the import table.
@@ -1035,46 +946,6 @@ basic_symbol_iterator COFFObjectFile::symbol_end() const {
   return basic_symbol_iterator(SymbolRef(Ret, this));
 }
 
-import_directory_iterator COFFObjectFile::import_directory_begin() const {
-  if (!ImportDirectory)
-    return import_directory_end();
-  if (ImportDirectory->isNull())
-    return import_directory_end();
-  return import_directory_iterator(
-      ImportDirectoryEntryRef(ImportDirectory, 0, this));
-}
-
-import_directory_iterator COFFObjectFile::import_directory_end() const {
-  return import_directory_iterator(
-      ImportDirectoryEntryRef(nullptr, -1, this));
-}
-
-delay_import_directory_iterator
-COFFObjectFile::delay_import_directory_begin() const {
-  return delay_import_directory_iterator(
-      DelayImportDirectoryEntryRef(DelayImportDirectory, 0, this));
-}
-
-delay_import_directory_iterator
-COFFObjectFile::delay_import_directory_end() const {
-  return delay_import_directory_iterator(
-      DelayImportDirectoryEntryRef(
-          DelayImportDirectory, NumberOfDelayImportDirectory, this));
-}
-
-export_directory_iterator COFFObjectFile::export_directory_begin() const {
-  return export_directory_iterator(
-      ExportDirectoryEntryRef(ExportDirectory, 0, this));
-}
-
-export_directory_iterator COFFObjectFile::export_directory_end() const {
-  if (!ExportDirectory)
-    return export_directory_iterator(ExportDirectoryEntryRef(nullptr, 0, this));
-  ExportDirectoryEntryRef Ref(ExportDirectory,
-                              ExportDirectory->AddressTableEntries, this);
-  return export_directory_iterator(Ref);
-}
-
 section_iterator COFFObjectFile::section_begin() const {
   DataRefImpl Ret;
   Ret.p = reinterpret_cast<uintptr_t>(SectionTable);
@@ -1087,14 +958,6 @@ section_iterator COFFObjectFile::section_end() const {
       COFFHeader && COFFHeader->isImportLibrary() ? 0 : getNumberOfSections();
   Ret.p = reinterpret_cast<uintptr_t>(SectionTable + NumSections);
   return section_iterator(SectionRef(Ret, this));
-}
-
-base_reloc_iterator COFFObjectFile::base_reloc_begin() const {
-  return base_reloc_iterator(BaseRelocRef(BaseRelocHeader, this));
-}
-
-base_reloc_iterator COFFObjectFile::base_reloc_end() const {
-  return base_reloc_iterator(BaseRelocRef(BaseRelocEnd, this));
 }
 
 dynamic_reloc_iterator COFFObjectFile::dynamic_reloc_begin() const {
@@ -1137,26 +1000,6 @@ StringRef COFFObjectFile::getFileFormatName() const {
 
 Triple::ArchType COFFObjectFile::getArch() const {
   return getMachineArchType(getMachine());
-}
-
-iterator_range<import_directory_iterator>
-COFFObjectFile::import_directories() const {
-  return make_range(import_directory_begin(), import_directory_end());
-}
-
-iterator_range<delay_import_directory_iterator>
-COFFObjectFile::delay_import_directories() const {
-  return make_range(delay_import_directory_begin(),
-                    delay_import_directory_end());
-}
-
-iterator_range<export_directory_iterator>
-COFFObjectFile::export_directories() const {
-  return make_range(export_directory_begin(), export_directory_end());
-}
-
-iterator_range<base_reloc_iterator> COFFObjectFile::base_relocs() const {
-  return make_range(base_reloc_begin(), base_reloc_end());
 }
 
 iterator_range<dynamic_reloc_iterator> COFFObjectFile::dynamic_relocs() const {
@@ -1212,39 +1055,6 @@ COFFObjectFile::getSymbolName(const coff_symbol_generic *Symbol) const {
 
   // Not null terminated, use all 8 bytes.
   return StringRef(Symbol->Name.ShortName, COFF::NameSize);
-}
-
-ArrayRef<uint8_t>
-COFFObjectFile::getSymbolAuxData(COFFSymbolRef Symbol) const {
-  const uint8_t *Aux = nullptr;
-
-  size_t SymbolSize = getSymbolTableEntrySize();
-  if (Symbol.getNumberOfAuxSymbols() > 0) {
-    // AUX data comes immediately after the symbol in COFF
-    Aux = reinterpret_cast<const uint8_t *>(Symbol.getRawPtr()) + SymbolSize;
-#ifndef NDEBUG
-    // Verify that the Aux symbol points to a valid entry in the symbol table.
-    uintptr_t Offset = uintptr_t(Aux) - uintptr_t(base());
-    if (Offset < getPointerToSymbolTable() ||
-        Offset >=
-            getPointerToSymbolTable() + (getNumberOfSymbols() * SymbolSize))
-      report_fatal_error("Aux Symbol data was outside of symbol table.");
-
-    assert((Offset - getPointerToSymbolTable()) % SymbolSize == 0 &&
-           "Aux Symbol data did not point to the beginning of a symbol");
-#endif
-  }
-  return ArrayRef(Aux, Symbol.getNumberOfAuxSymbols() * SymbolSize);
-}
-
-uint32_t COFFObjectFile::getSymbolIndex(COFFSymbolRef Symbol) const {
-  uintptr_t Offset =
-      reinterpret_cast<uintptr_t>(Symbol.getRawPtr()) - getSymbolTable();
-  assert(Offset % getSymbolTableEntrySize() == 0 &&
-         "Symbol did not point to the beginning of a symbol");
-  size_t Index = Offset / getSymbolTableEntrySize();
-  assert(Index < getNumberOfSymbols());
-  return Index;
 }
 
 Expected<StringRef>
@@ -1349,15 +1159,6 @@ COFFSymbolRef COFFObjectFile::getCOFFSymbol(const DataRefImpl &Ref) const {
   llvm_unreachable("no symbol table pointer!");
 }
 
-COFFSymbolRef COFFObjectFile::getCOFFSymbol(const SymbolRef &Symbol) const {
-  return getCOFFSymbol(Symbol.getRawDataRefImpl());
-}
-
-const coff_relocation *
-COFFObjectFile::getCOFFRelocation(const RelocationRef &Reloc) const {
-  return toRel(Reloc.getRawDataRefImpl());
-}
-
 ArrayRef<coff_relocation>
 COFFObjectFile::getRelocations(const coff_section *Sec) const {
   return {getFirstReloc(Sec, Data, base()),
@@ -1439,54 +1240,6 @@ StringRef COFFObjectFile::mapDebugSectionName(StringRef Name) const {
   return StringSwitch<StringRef>(Name)
       .Case("eh_fram", "eh_frame")
       .Default(Name);
-}
-
-std::unique_ptr<MemoryBuffer> COFFObjectFile::getHybridObjectView() const {
-  if (getMachine() != COFF::IMAGE_FILE_MACHINE_ARM64X)
-    return nullptr;
-
-  std::unique_ptr<WritableMemoryBuffer> HybridView;
-
-  for (auto DynReloc : dynamic_relocs()) {
-    if (DynReloc.getType() != COFF::IMAGE_DYNAMIC_RELOCATION_ARM64X)
-      continue;
-
-    for (auto reloc : DynReloc.arm64x_relocs()) {
-      if (!HybridView) {
-        HybridView =
-            WritableMemoryBuffer::getNewUninitMemBuffer(Data.getBufferSize());
-        memcpy(HybridView->getBufferStart(), Data.getBufferStart(),
-               Data.getBufferSize());
-      }
-
-      uint32_t RVA = reloc.getRVA();
-      void *Ptr;
-      uintptr_t IntPtr;
-      if (RVA & ~0xfff) {
-        cantFail(getRvaPtr(RVA, IntPtr));
-        Ptr = HybridView->getBufferStart() + IntPtr -
-              reinterpret_cast<uintptr_t>(base());
-      } else {
-        // PE header relocation.
-        Ptr = HybridView->getBufferStart() + RVA;
-      }
-
-      switch (reloc.getType()) {
-      case COFF::IMAGE_DVRT_ARM64X_FIXUP_TYPE_ZEROFILL:
-        memset(Ptr, 0, reloc.getSize());
-        break;
-      case COFF::IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE: {
-        auto Value = static_cast<ulittle64_t>(reloc.getValue());
-        memcpy(Ptr, &Value, reloc.getSize());
-        break;
-      }
-      case COFF::IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA:
-        *reinterpret_cast<ulittle32_t *>(Ptr) += reloc.getValue();
-        break;
-      }
-    }
-  }
-  return HybridView;
 }
 
 std::optional<MemoryBufferRef> COFFObjectFile::findHybridObjectSection() const {
@@ -1576,375 +1329,9 @@ std::unique_ptr<MemoryBuffer> COFFObjectFile::stripHybridSection() const {
   return nullptr;
 }
 
-bool ImportDirectoryEntryRef::
-operator==(const ImportDirectoryEntryRef &Other) const {
-  return ImportTable == Other.ImportTable && Index == Other.Index;
-}
-
-void ImportDirectoryEntryRef::moveNext() {
-  ++Index;
-  if (ImportTable[Index].isNull()) {
-    Index = -1;
-    ImportTable = nullptr;
-  }
-}
-
-Error ImportDirectoryEntryRef::getImportTableEntry(
-    const coff_import_directory_table_entry *&Result) const {
-  return getObject(Result, OwningObject->Data, ImportTable + Index);
-}
-
-static imported_symbol_iterator
-makeImportedSymbolIterator(const COFFObjectFile *Object,
-                           uintptr_t Ptr, int Index) {
-  if (Object->getBytesInAddress() == 4) {
-    auto *P = reinterpret_cast<const import_lookup_table_entry32 *>(Ptr);
-    return imported_symbol_iterator(ImportedSymbolRef(P, Index, Object));
-  }
-  auto *P = reinterpret_cast<const import_lookup_table_entry64 *>(Ptr);
-  return imported_symbol_iterator(ImportedSymbolRef(P, Index, Object));
-}
-
-static imported_symbol_iterator
-importedSymbolBegin(uint32_t RVA, const COFFObjectFile *Object) {
-  uintptr_t IntPtr = 0;
-  // FIXME: Handle errors.
-  cantFail(Object->getRvaPtr(RVA, IntPtr));
-  return makeImportedSymbolIterator(Object, IntPtr, 0);
-}
-
-static imported_symbol_iterator
-importedSymbolEnd(uint32_t RVA, const COFFObjectFile *Object) {
-  uintptr_t IntPtr = 0;
-  // FIXME: Handle errors.
-  cantFail(Object->getRvaPtr(RVA, IntPtr));
-  // Forward the pointer to the last entry which is null.
-  int Index = 0;
-  if (Object->getBytesInAddress() == 4) {
-    auto *Entry = reinterpret_cast<ulittle32_t *>(IntPtr);
-    while (*Entry++)
-      ++Index;
-  } else {
-    auto *Entry = reinterpret_cast<ulittle64_t *>(IntPtr);
-    while (*Entry++)
-      ++Index;
-  }
-  return makeImportedSymbolIterator(Object, IntPtr, Index);
-}
-
-imported_symbol_iterator
-ImportDirectoryEntryRef::imported_symbol_begin() const {
-  return importedSymbolBegin(ImportTable[Index].ImportAddressTableRVA,
-                             OwningObject);
-}
-
-imported_symbol_iterator
-ImportDirectoryEntryRef::imported_symbol_end() const {
-  return importedSymbolEnd(ImportTable[Index].ImportAddressTableRVA,
-                           OwningObject);
-}
-
-iterator_range<imported_symbol_iterator>
-ImportDirectoryEntryRef::imported_symbols() const {
-  return make_range(imported_symbol_begin(), imported_symbol_end());
-}
-
-imported_symbol_iterator ImportDirectoryEntryRef::lookup_table_begin() const {
-  return importedSymbolBegin(ImportTable[Index].ImportLookupTableRVA,
-                             OwningObject);
-}
-
-imported_symbol_iterator ImportDirectoryEntryRef::lookup_table_end() const {
-  return importedSymbolEnd(ImportTable[Index].ImportLookupTableRVA,
-                           OwningObject);
-}
-
-iterator_range<imported_symbol_iterator>
-ImportDirectoryEntryRef::lookup_table_symbols() const {
-  return make_range(lookup_table_begin(), lookup_table_end());
-}
-
-Error ImportDirectoryEntryRef::getName(StringRef &Result) const {
-  uintptr_t IntPtr = 0;
-  if (Error E = OwningObject->getRvaPtr(ImportTable[Index].NameRVA, IntPtr,
-                                        "import directory name"))
-    return E;
-  Result = StringRef(reinterpret_cast<const char *>(IntPtr));
-  return Error::success();
-}
-
-Error
-ImportDirectoryEntryRef::getImportLookupTableRVA(uint32_t  &Result) const {
-  Result = ImportTable[Index].ImportLookupTableRVA;
-  return Error::success();
-}
-
-Error ImportDirectoryEntryRef::getImportAddressTableRVA(
-    uint32_t &Result) const {
-  Result = ImportTable[Index].ImportAddressTableRVA;
-  return Error::success();
-}
-
-bool DelayImportDirectoryEntryRef::
-operator==(const DelayImportDirectoryEntryRef &Other) const {
-  return Table == Other.Table && Index == Other.Index;
-}
-
-void DelayImportDirectoryEntryRef::moveNext() {
-  ++Index;
-}
-
-imported_symbol_iterator
-DelayImportDirectoryEntryRef::imported_symbol_begin() const {
-  return importedSymbolBegin(Table[Index].DelayImportNameTable,
-                             OwningObject);
-}
-
-imported_symbol_iterator
-DelayImportDirectoryEntryRef::imported_symbol_end() const {
-  return importedSymbolEnd(Table[Index].DelayImportNameTable,
-                           OwningObject);
-}
-
-iterator_range<imported_symbol_iterator>
-DelayImportDirectoryEntryRef::imported_symbols() const {
-  return make_range(imported_symbol_begin(), imported_symbol_end());
-}
-
-Error DelayImportDirectoryEntryRef::getName(StringRef &Result) const {
-  uintptr_t IntPtr = 0;
-  if (Error E = OwningObject->getRvaPtr(Table[Index].Name, IntPtr,
-                                        "delay import directory name"))
-    return E;
-  Result = StringRef(reinterpret_cast<const char *>(IntPtr));
-  return Error::success();
-}
-
-Error DelayImportDirectoryEntryRef::getDelayImportTable(
-    const delay_import_directory_table_entry *&Result) const {
-  Result = &Table[Index];
-  return Error::success();
-}
-
-Error DelayImportDirectoryEntryRef::getImportAddress(int AddrIndex,
-                                                     uint64_t &Result) const {
-  uint32_t RVA = Table[Index].DelayImportAddressTable +
-      AddrIndex * (OwningObject->is64() ? 8 : 4);
-  uintptr_t IntPtr = 0;
-  if (Error E = OwningObject->getRvaPtr(RVA, IntPtr, "import address"))
-    return E;
-  if (OwningObject->is64())
-    Result = *reinterpret_cast<const ulittle64_t *>(IntPtr);
-  else
-    Result = *reinterpret_cast<const ulittle32_t *>(IntPtr);
-  return Error::success();
-}
-
-bool ExportDirectoryEntryRef::
-operator==(const ExportDirectoryEntryRef &Other) const {
-  return ExportTable == Other.ExportTable && Index == Other.Index;
-}
-
-void ExportDirectoryEntryRef::moveNext() {
-  ++Index;
-}
-
-// Returns the name of the current export symbol. If the symbol is exported only
-// by ordinal, the empty string is set as a result.
-Error ExportDirectoryEntryRef::getDllName(StringRef &Result) const {
-  uintptr_t IntPtr = 0;
-  if (Error E =
-          OwningObject->getRvaPtr(ExportTable->NameRVA, IntPtr, "dll name"))
-    return E;
-  Result = StringRef(reinterpret_cast<const char *>(IntPtr));
-  return Error::success();
-}
-
-// Returns the starting ordinal number.
-Error ExportDirectoryEntryRef::getOrdinalBase(uint32_t &Result) const {
-  Result = ExportTable->OrdinalBase;
-  return Error::success();
-}
-
-// Returns the export ordinal of the current export symbol.
-Error ExportDirectoryEntryRef::getOrdinal(uint32_t &Result) const {
-  Result = ExportTable->OrdinalBase + Index;
-  return Error::success();
-}
-
-// Returns the address of the current export symbol.
-Error ExportDirectoryEntryRef::getExportRVA(uint32_t &Result) const {
-  uintptr_t IntPtr = 0;
-  if (Error EC = OwningObject->getRvaPtr(ExportTable->ExportAddressTableRVA,
-                                         IntPtr, "export address"))
-    return EC;
-  const export_address_table_entry *entry =
-      reinterpret_cast<const export_address_table_entry *>(IntPtr);
-  Result = entry[Index].ExportRVA;
-  return Error::success();
-}
-
-// Returns the name of the current export symbol. If the symbol is exported only
-// by ordinal, the empty string is set as a result.
-Error
-ExportDirectoryEntryRef::getSymbolName(StringRef &Result) const {
-  uintptr_t IntPtr = 0;
-  if (Error EC = OwningObject->getRvaPtr(ExportTable->OrdinalTableRVA, IntPtr,
-                                         "export ordinal table"))
-    return EC;
-  const ulittle16_t *Start = reinterpret_cast<const ulittle16_t *>(IntPtr);
-
-  uint32_t NumEntries = ExportTable->NumberOfNamePointers;
-  int Offset = 0;
-  for (const ulittle16_t *I = Start, *E = Start + NumEntries;
-       I < E; ++I, ++Offset) {
-    if (*I != Index)
-      continue;
-    if (Error EC = OwningObject->getRvaPtr(ExportTable->NamePointerRVA, IntPtr,
-                                           "export table entry"))
-      return EC;
-    const ulittle32_t *NamePtr = reinterpret_cast<const ulittle32_t *>(IntPtr);
-    if (Error EC = OwningObject->getRvaPtr(NamePtr[Offset], IntPtr,
-                                           "export symbol name"))
-      return EC;
-    Result = StringRef(reinterpret_cast<const char *>(IntPtr));
-    return Error::success();
-  }
-  Result = "";
-  return Error::success();
-}
-
-Error ExportDirectoryEntryRef::isForwarder(bool &Result) const {
-  const data_directory *DataEntry =
-      OwningObject->getDataDirectory(COFF::EXPORT_TABLE);
-  if (!DataEntry)
-    return createStringError(object_error::parse_failed,
-                             "export table missing");
-  uint32_t RVA;
-  if (auto EC = getExportRVA(RVA))
-    return EC;
-  uint32_t Begin = DataEntry->RelativeVirtualAddress;
-  uint32_t End = DataEntry->RelativeVirtualAddress + DataEntry->Size;
-  Result = (Begin <= RVA && RVA < End);
-  return Error::success();
-}
-
-Error ExportDirectoryEntryRef::getForwardTo(StringRef &Result) const {
-  uint32_t RVA;
-  if (auto EC = getExportRVA(RVA))
-    return EC;
-  uintptr_t IntPtr = 0;
-  if (auto EC = OwningObject->getRvaPtr(RVA, IntPtr, "export forward target"))
-    return EC;
-  Result = StringRef(reinterpret_cast<const char *>(IntPtr));
-  return Error::success();
-}
-
-bool ImportedSymbolRef::
-operator==(const ImportedSymbolRef &Other) const {
-  return Entry32 == Other.Entry32 && Entry64 == Other.Entry64
-      && Index == Other.Index;
-}
-
-void ImportedSymbolRef::moveNext() {
-  ++Index;
-}
-
-Error ImportedSymbolRef::getSymbolName(StringRef &Result) const {
-  uint32_t RVA;
-  if (Entry32) {
-    // If a symbol is imported only by ordinal, it has no name.
-    if (Entry32[Index].isOrdinal())
-      return Error::success();
-    RVA = Entry32[Index].getHintNameRVA();
-  } else {
-    if (Entry64[Index].isOrdinal())
-      return Error::success();
-    RVA = Entry64[Index].getHintNameRVA();
-  }
-  uintptr_t IntPtr = 0;
-  if (Error EC = OwningObject->getRvaPtr(RVA, IntPtr, "import symbol name"))
-    return EC;
-  // +2 because the first two bytes is hint.
-  Result = StringRef(reinterpret_cast<const char *>(IntPtr + 2));
-  return Error::success();
-}
-
-Error ImportedSymbolRef::isOrdinal(bool &Result) const {
-  if (Entry32)
-    Result = Entry32[Index].isOrdinal();
-  else
-    Result = Entry64[Index].isOrdinal();
-  return Error::success();
-}
-
-Error ImportedSymbolRef::getHintNameRVA(uint32_t &Result) const {
-  if (Entry32)
-    Result = Entry32[Index].getHintNameRVA();
-  else
-    Result = Entry64[Index].getHintNameRVA();
-  return Error::success();
-}
-
-Error ImportedSymbolRef::getOrdinal(uint16_t &Result) const {
-  uint32_t RVA;
-  if (Entry32) {
-    if (Entry32[Index].isOrdinal()) {
-      Result = Entry32[Index].getOrdinal();
-      return Error::success();
-    }
-    RVA = Entry32[Index].getHintNameRVA();
-  } else {
-    if (Entry64[Index].isOrdinal()) {
-      Result = Entry64[Index].getOrdinal();
-      return Error::success();
-    }
-    RVA = Entry64[Index].getHintNameRVA();
-  }
-  uintptr_t IntPtr = 0;
-  if (Error EC = OwningObject->getRvaPtr(RVA, IntPtr, "import symbol ordinal"))
-    return EC;
-  Result = *reinterpret_cast<const ulittle16_t *>(IntPtr);
-  return Error::success();
-}
-
 Expected<std::unique_ptr<COFFObjectFile>>
 ObjectFile::createCOFFObjectFile(MemoryBufferRef Object) {
   return COFFObjectFile::create(Object);
-}
-
-bool BaseRelocRef::operator==(const BaseRelocRef &Other) const {
-  return Header == Other.Header && Index == Other.Index;
-}
-
-void BaseRelocRef::moveNext() {
-  // Header->BlockSize is the size of the current block, including the
-  // size of the header itself.
-  uint32_t Size = sizeof(*Header) +
-      sizeof(coff_base_reloc_block_entry) * (Index + 1);
-  if (Size == Header->BlockSize) {
-    // .reloc contains a list of base relocation blocks. Each block
-    // consists of the header followed by entries. The header contains
-    // how many entories will follow. When we reach the end of the
-    // current block, proceed to the next block.
-    Header = reinterpret_cast<const coff_base_reloc_block_header *>(
-        reinterpret_cast<const uint8_t *>(Header) + Size);
-    Index = 0;
-  } else {
-    ++Index;
-  }
-}
-
-Error BaseRelocRef::getType(uint8_t &Type) const {
-  auto *Entry = reinterpret_cast<const coff_base_reloc_block_entry *>(Header + 1);
-  Type = Entry[Index].getType();
-  return Error::success();
-}
-
-Error BaseRelocRef::getRVA(uint32_t &Result) const {
-  auto *Entry = reinterpret_cast<const coff_base_reloc_block_entry *>(Header + 1);
-  Result = Header->PageRVA + Entry[Index].getOffset();
-  return Error::success();
 }
 
 bool DynamicRelocRef::operator==(const DynamicRelocRef &Other) const {
@@ -2129,29 +1516,6 @@ uint8_t Arm64XRelocRef::getSize() const {
     return sizeof(uint32_t);
   }
   llvm_unreachable("Unknown Arm64XFixupType enum");
-}
-
-uint64_t Arm64XRelocRef::getValue() const {
-  auto Ptr = reinterpret_cast<const ulittle16_t *>(Header + 1) + Index + 1;
-
-  switch (getType()) {
-  case COFF::IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE: {
-    ulittle64_t Value(0);
-    memcpy(&Value, Ptr, getSize());
-    return Value;
-  }
-  case COFF::IMAGE_DVRT_ARM64X_FIXUP_TYPE_DELTA: {
-    uint16_t arg = getArg();
-    int delta = *Ptr;
-
-    if (arg & 1)
-      delta = -delta;
-    delta *= (arg & 2) ? 8 : 4;
-    return delta;
-  }
-  default:
-    return 0;
-  }
 }
 
 Error Arm64XRelocRef::validate(const COFFObjectFile *Obj) const {

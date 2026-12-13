@@ -29,16 +29,6 @@ void ObjectFile::anchor() {}
 ObjectFile::ObjectFile(unsigned int Type, MemoryBufferRef Source)
     : SymbolicFile(Type, Source) {}
 
-bool SectionRef::containsSymbol(SymbolRef S) const {
-  Expected<section_iterator> SymSec = S.getSection();
-  if (!SymSec) {
-    // TODO: Actually report errors helpfully.
-    consumeError(SymSec.takeError());
-    return false;
-  }
-  return *this == **SymSec;
-}
-
 Expected<uint64_t> ObjectFile::getSymbolValue(DataRefImpl Ref) const {
   uint32_t Flags;
   if (Error E = getSymbolFlags(Ref).moveInto(Flags))
@@ -82,21 +72,4 @@ bool ObjectFile::hasDebugInfo() const {
 Expected<section_iterator>
 ObjectFile::getRelocatedSection(DataRefImpl Sec) const {
   return section_iterator(SectionRef(Sec, this));
-}
-
-Triple ObjectFile::makeTriple() const {
-  Triple TheTriple;
-  auto Arch = getArch();
-  TheTriple.setArch(Triple::ArchType(Arch));
-
-  auto OS = getOS();
-  if (OS != Triple::UnknownOS)
-    TheTriple.setOS(OS);
-
-  // TheTriple defaults to ELF, and COFF doesn't have an environment:
-  // something we can do here is indicate that it is mach-o.
-  if (isMachO())
-    TheTriple.setObjectFormat(Triple::MachO);
-
-  return TheTriple;
 }

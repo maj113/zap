@@ -117,8 +117,6 @@ public:
   /// Whether this section is a debug section.
   bool isDebugSection() const;
 
-  LLVM_ABI bool containsSymbol(SymbolRef S) const;
-
   relocation_iterator relocation_begin() const;
   relocation_iterator relocation_end() const;
   iterator_range<relocation_iterator> relocations() const {
@@ -323,9 +321,6 @@ public:
   virtual Triple::ArchType getArch() const = 0;
   virtual Triple::OSType getOS() const { return Triple::UnknownOS; }
   virtual Expected<SubtargetFeatures> getFeatures() const = 0;
-
-  /// Create a triple from the data in this object file.
-  Triple makeTriple() const;
 
   /// Maps a debug section name to a standard DWARF section name.
   virtual StringRef mapDebugSectionName(StringRef Name) const { return Name; }

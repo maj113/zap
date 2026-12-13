@@ -411,8 +411,6 @@ public:
 
   unsigned getPlatformFlags() const override { return EF.getHeader().e_flags; }
 
-  const ELFFile<ELFT> &getELFFile() const { return EF; }
-
   bool isDyldType() const { return isDyldELFObject; }
   static bool classof(const Binary *v) {
     return v->getType() ==
@@ -422,8 +420,6 @@ public:
 
 
   bool isRelocatableObject() const override;
-
-  void createFakeSections() { EF.createFakeSections(); }
 
   StringRef getCrelDecodeProblem(DataRefImpl Sec) const;
 };
@@ -1192,15 +1188,6 @@ template <class ELFT> Triple::OSType ELFObjectFile<ELFT>::getOS() const {
 
 template <class ELFT> bool ELFObjectFile<ELFT>::isRelocatableObject() const {
   return EF.getHeader().e_type == ELF::ET_REL;
-}
-
-template <class ELFT>
-StringRef ELFObjectFile<ELFT>::getCrelDecodeProblem(DataRefImpl Sec) const {
-  uintptr_t SHT = reinterpret_cast<uintptr_t>(cantFail(EF.sections()).begin());
-  auto I = (Sec.p - SHT) / EF.getHeader().e_shentsize;
-  if (I < CrelDecodeProblems.size())
-    return CrelDecodeProblems[I];
-  return "";
 }
 
 } // end namespace object
