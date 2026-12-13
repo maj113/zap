@@ -37,7 +37,6 @@
 #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
 #include "clang/Lex/ModuleLoader.h" // TODO: Sema shouldn't depend on Lex
 #include "clang/Lex/Preprocessor.h"
-#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/DelayedDiagnostic.h"
 #include "clang/Sema/Initialization.h"
@@ -5761,7 +5760,7 @@ Decl *Sema::BuildAnonymousStructOrUnion(Scope *S, DeclSpec &DS,
     ProcessDeclAttributes(S, Anon, Dc);
 
     if (getLangOpts().CPlusPlus)
-      FieldCollector->Add(cast<FieldDecl>(Anon));
+      FieldCollector.Add(cast<FieldDecl>(Anon));
   } else {
     DeclSpec::SCS SCSpec = DS.getStorageClassSpec();
     if (SCSpec == DeclSpec::SCS_mutable) {
@@ -17532,7 +17531,7 @@ void Sema::ActOnStartCXXMemberDeclarations(Scope *S, Decl *TagD,
   AdjustDeclIfTemplate(TagD);
   CXXRecordDecl *Record = cast<CXXRecordDecl>(TagD);
 
-  FieldCollector->StartClass();
+  FieldCollector.StartClass();
 
   if (!Record->getIdentifier())
     return;
@@ -17579,7 +17578,7 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
   }
 
   if (isa<CXXRecordDecl>(Tag))
-    FieldCollector->FinishClass();
+    FieldCollector.FinishClass();
 
   // Exit this scope of this tag's definition.
   PopDeclContext();
