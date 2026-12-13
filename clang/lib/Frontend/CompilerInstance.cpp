@@ -369,51 +369,6 @@ void CompilerInstance::createSourceManager() {
                                                        getFileManager());
 }
 
-// Initialize the remapping of files to alternative contents, e.g.,
-// those specified through other files.
-static void InitializeFileRemapping(DiagnosticsEngine &Diags,
-                                    SourceManager &SourceMgr,
-                                    FileManager &FileMgr,
-                                    const PreprocessorOptions &InitOpts) {
-  // Remap files in the source manager (with buffers).
-  for (const auto &RB : InitOpts.RemappedFileBuffers) {
-    // Create the file entry for the file that we're mapping from.
-    FileEntryRef FromFile =
-        FileMgr.getVirtualFileRef(RB.first, RB.second->getBufferSize(), 0);
-
-    // Override the contents of the "from" file with the contents of the
-    // "to" file. If the caller owns the buffers, then pass a MemoryBufferRef;
-    // otherwise, pass as a std::unique_ptr<MemoryBuffer> to transfer ownership
-    // to the SourceManager.
-    if (InitOpts.RetainRemappedFileBuffers)
-      SourceMgr.overrideFileContents(FromFile, RB.second->getMemBufferRef());
-    else
-      SourceMgr.overrideFileContents(
-          FromFile, std::unique_ptr<llvm::MemoryBuffer>(RB.second));
-  }
-
-  // Remap files in the source manager (with other files).
-  for (const auto &RF : InitOpts.RemappedFiles) {
-    // Find the file that we're mapping to.
-    OptionalFileEntryRef ToFile = FileMgr.getOptionalFileRef(RF.second);
-    if (!ToFile) {
-      Diags.Report(diag::err_fe_remap_missing_to_file) << RF.first << RF.second;
-      continue;
-    }
-
-    // Create the file entry for the file that we're mapping from.
-    FileEntryRef FromFile =
-        FileMgr.getVirtualFileRef(RF.first, ToFile->getSize(), 0);
-
-    // Override the contents of the "from" file with the contents of
-    // the "to" file.
-    SourceMgr.overrideFileContents(FromFile, *ToFile);
-  }
-
-  SourceMgr.setOverridenFilesKeepOriginalName(
-      InitOpts.RemappedFilesKeepOriginalName);
-}
-
 // Preprocessor
 
 void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
@@ -436,10 +391,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
 
   if (PPOpts.DetailedRecord)
     PP->createPreprocessingRecord();
-
-  // Apply remappings to the source manager.
-  InitializeFileRemapping(PP->getDiagnostics(), PP->getSourceManager(),
-                          PP->getFileManager(), PPOpts);
 
   // Predefine macros and configure the preprocessor.
   InitializePreprocessor(*PP, PPOpts, getPCHContainerReader(),
@@ -968,9 +919,6 @@ std::unique_ptr<CompilerInstance> CompilerInstance::cloneForModuleCompileImpl(
   // Force implicitly-built modules to hash the content of the module file.
   HSOpts.ModulesHashContent = true;
   FrontendOpts.Inputs = {std::move(Input)};
-
-  // Don't free the remapped file buffers; they are owned by our caller.
-  PPOpts.RetainRemappedFileBuffers = true;
 
   DiagnosticOptions &DiagOpts = Invocation->getDiagnosticOpts();
   assert(getInvocation().computeContextHash() ==
