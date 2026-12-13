@@ -21,7 +21,6 @@
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DOTGraphTraits.h"
@@ -34,9 +33,6 @@
 using namespace clang;
 
 #define DEBUG_TYPE "CallGraph"
-
-STATISTIC(NumObjCCallEdges, "Number of Objective-C method call edges");
-STATISTIC(NumBlockCallEdges, "Number of block call edges");
 
 namespace {
 
@@ -57,10 +53,8 @@ public:
 
     // Simple detection of a call through a block.
     Expr *CEE = CE->getCallee()->IgnoreParenImpCasts();
-    if (BlockExpr *Block = dyn_cast<BlockExpr>(CEE)) {
-      NumBlockCallEdges++;
+    if (BlockExpr *Block = dyn_cast<BlockExpr>(CEE))
       return Block->getBlockDecl();
-    }
 
     return nullptr;
   }
@@ -120,10 +114,8 @@ public:
         D = IDecl->lookupPrivateMethod(Sel);
       else
         D = IDecl->lookupPrivateClassMethod(Sel);
-      if (D) {
+      if (D)
         addCalledDecl(D, ME);
-        NumObjCCallEdges++;
-      }
     }
   }
 

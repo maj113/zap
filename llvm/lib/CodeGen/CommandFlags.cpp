@@ -14,7 +14,6 @@
 
 #include "llvm/CodeGen/CommandFlags.h"
 #include "llvm/ADT/SmallString.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Instructions.h"
@@ -104,7 +103,6 @@ CGOPT(bool, EnableStaticDataPartitioning)
 CGOPT(bool, EnableDebugEntryValues)
 CGOPT(bool, ForceDwarfFrameSection)
 CGOPT(bool, DebugStrictDwarf)
-CGOPT(codegen::SaveStatsMode, SaveStats)
 
 #define CGBINDOPT(NAME)                                                        \
   do {                                                                         \
@@ -407,22 +405,6 @@ codegen::RegisterMTuneFlag::RegisterMTuneFlag() {
   CGBINDOPT(MTune);
 }
 
-codegen::RegisterSaveStatsFlag::RegisterSaveStatsFlag() {
-  static cl::opt<SaveStatsMode> SaveStats(
-      "save-stats",
-      cl::desc(
-          "Save LLVM statistics to a file in the current directory"
-          "(`-save-stats`/`-save-stats=cwd`) or the directory of the output"
-          "file (`-save-stats=obj`). (default: cwd)"),
-      cl::values(clEnumValN(SaveStatsMode::Cwd, "cwd",
-                            "Save to the current working directory"),
-                 clEnumValN(SaveStatsMode::Cwd, "", ""),
-                 clEnumValN(SaveStatsMode::Obj, "obj",
-                            "Save to the output file directory")),
-      cl::init(SaveStatsMode::None), cl::ValueOptional);
-  CGBINDOPT(SaveStats);
-}
-
 // Common utility function tightly tied to the options listed here. Initializes
 // a TargetOptions object with CodeGen options and returns it.
 TargetOptions
@@ -673,43 +655,4 @@ Expected<std::unique_ptr<TargetMachine>> codegen::createTargetMachineForTriple(
                              Twine("could not allocate target machine for ") +
                                  TheTriple.str());
   return std::unique_ptr<TargetMachine>(Target);
-}
-
-void codegen::MaybeEnableStatistics() {
-  if (getSaveStats() == SaveStatsMode::None)
-    return;
-
-  llvm::EnableStatistics(false);
-}
-
-int codegen::MaybeSaveStatistics(StringRef OutputFilename, StringRef ToolName) {
-  auto SaveStatsValue = getSaveStats();
-  if (SaveStatsValue == codegen::SaveStatsMode::None)
-    return 0;
-
-  SmallString<128> StatsFilename;
-  if (SaveStatsValue == codegen::SaveStatsMode::Obj) {
-    StatsFilename = OutputFilename;
-    llvm::sys::path::remove_filename(StatsFilename);
-  } else {
-    assert(SaveStatsValue == codegen::SaveStatsMode::Cwd &&
-           "Should have been a valid --save-stats value");
-  }
-
-  auto BaseName = llvm::sys::path::filename(OutputFilename);
-  llvm::sys::path::append(StatsFilename, BaseName);
-  llvm::sys::path::replace_extension(StatsFilename, "stats");
-
-  auto FileFlags = llvm::sys::fs::OF_TextWithCRLF;
-  std::error_code EC;
-  auto StatsOS =
-      std::make_unique<llvm::raw_fd_ostream>(StatsFilename, EC, FileFlags);
-  if (EC) {
-    WithColor::error(errs(), ToolName)
-        << "Unable to open statistics file: " << EC.message() << "\n";
-    return 1;
-  }
-
-  llvm::PrintStatisticsJSON(*StatsOS);
-  return 0;
 }

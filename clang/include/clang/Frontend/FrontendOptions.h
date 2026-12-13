@@ -261,9 +261,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned ShowStats : 1;
 
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned AppendStats : 1;
-
   /// print the supported cpus for the current target
   LLVM_PREFERRED_TYPE(bool)
   unsigned PrintSupportedCPUs : 1;
@@ -405,9 +402,6 @@ public:
   /// Auxiliary target features for CUDA/HIP compilation.
   std::optional<std::vector<std::string>> AuxTargetFeatures;
 
-  /// Filename to write statistics to.
-  std::string StatsFile;
-
   /// Output Path for module output file.
   std::string ModuleOutputPath;
 
@@ -418,7 +412,7 @@ public:
 public:
   FrontendOptions()
       : DisableFree(false), RelocatablePCH(false), ShowHelp(false),
-        ShowStats(false), AppendStats(false), ShowVersion(false),
+        ShowStats(false), ShowVersion(false),
         SkipFunctionBodies(false), UseGlobalModuleIndex(true),
         GenerateGlobalModuleIndex(true), ASTDumpDecls(false),
         ASTDumpLookups(false), BuildingImplicitModule(false),
