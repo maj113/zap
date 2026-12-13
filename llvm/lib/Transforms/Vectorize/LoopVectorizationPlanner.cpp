@@ -94,23 +94,20 @@ void LoopVectorizationUtils::reportVectorization(OptimizationRemarkEmitter *ORE,
 bool VFSelectionContext::isLegalMaskedLoadOrStore(bool IsLoad, Type *ScalarTy,
                                                   Align Alignment,
                                                   unsigned AddressSpace) const {
-  return Opts.force_target_supports_masked_memory_ops ||
-         (IsLoad ? TTI.isLegalMaskedLoad(ScalarTy, Alignment, AddressSpace)
-                 : TTI.isLegalMaskedStore(ScalarTy, Alignment, AddressSpace));
+  return IsLoad ? TTI.isLegalMaskedLoad(ScalarTy, Alignment, AddressSpace)
+                : TTI.isLegalMaskedStore(ScalarTy, Alignment, AddressSpace);
 }
 
 bool VFSelectionContext::isLegalGatherOrScatter(bool IsLoad, Type *ScalarTy,
                                                 Align Alignment,
                                                 ElementCount VF) const {
   Type *VectorTy = toVectorTy(ScalarTy, VF);
-  return Opts.force_target_supports_gather_scatter_ops ||
-         (IsLoad ? TTI.isLegalMaskedGather(VectorTy, Alignment)
-                 : TTI.isLegalMaskedScatter(VectorTy, Alignment));
+  return IsLoad ? TTI.isLegalMaskedGather(VectorTy, Alignment)
+                : TTI.isLegalMaskedScatter(VectorTy, Alignment);
 }
 
 bool VFSelectionContext::supportsScalableVectors() const {
   return TTI.supportsScalableVectors() ||
-         Opts.force_target_supports_scalable_vectors ||
          VectorizerParams::VectorizationFactor.isScalable();
 }
 
@@ -118,16 +115,11 @@ bool VFSelectionContext::useMaxBandwidth(bool IsScalable) const {
   TargetTransformInfo::RegisterKind RegKind =
       IsScalable ? TargetTransformInfo::RGK_ScalableVector
                  : TargetTransformInfo::RGK_FixedWidthVector;
-  return valueOr(Opts.vectorizer_maximize_bandwidth,
-                 TTI.shouldMaximizeVectorBandwidth(RegKind) ||
-                     (Opts.vectorizer_maximize_bandwidth_for_vector_calls &&
-                      Legal->hasVectorCallVariants()));
+  return TTI.shouldMaximizeVectorBandwidth(RegKind) ||
+         Legal->hasVectorCallVariants();
 }
 
 bool VFSelectionContext::shouldConsiderRegPressureForVF(ElementCount VF) const {
-  if (Opts.vectorizer_consider_reg_pressure != BoolOrDefault::Default)
-    return Opts.vectorizer_consider_reg_pressure == BoolOrDefault::True;
-
   // TODO: We should eventually consider register pressure for all targets. The
   // TTI hook is temporary whilst target-specific issues are being fixed.
   if (TTI.shouldConsiderVectorizationRegPressure())
@@ -492,7 +484,7 @@ void VFSelectionContext::collectElementTypesForWidening(
           continue;
         const RecurrenceDescriptor &RdxDesc =
             Legal->getRecurrenceDescriptor(PN);
-        if (Opts.prefer_inloop_reductions || useOrderedReductions(RdxDesc) ||
+        if (useOrderedReductions(RdxDesc) ||
             TTI.preferInLoopReduction(RdxDesc.getRecurrenceKind(),
                                       RdxDesc.getRecurrenceType()))
           continue;
@@ -599,7 +591,7 @@ void VFSelectionContext::collectInLoopReductions() {
 
     // If the target would prefer this reduction to happen "in-loop", then we
     // want to record it as such.
-    if (!Opts.prefer_inloop_reductions && !useOrderedReductions(RdxDesc) &&
+    if (!useOrderedReductions(RdxDesc) &&
         !TTI.preferInLoopReduction(Kind, Phi->getType()))
       continue;
 
@@ -745,11 +737,6 @@ VFSelectionContext::computeVPlanOuterloopVF(ElementCount UserVF) {
     unsigned N = std::max<uint64_t>(
         1, llvm::bit_floor(RegSize.getKnownMinValue() / WidestType));
     VF = ElementCount::get(N, RegSize.isScalable());
-
-    // Make sure we have a VF > 1 for stress testing.
-    if (Opts.vplan_build_outerloop_stress_test && VF.isScalar()) {
-      VF = ElementCount::getFixed(4);
-    }
   }
   assert(VF.isPowerOf2() && "VF needs to be a power of two");
   if (VF.isScalar())

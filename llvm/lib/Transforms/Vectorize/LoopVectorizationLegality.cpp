@@ -74,18 +74,13 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
 
   // Decide whether to enable scalable vectorization.
   auto ComputeScalable =
-      [TTI](ScalableForceKind ForceScalableHint,
-            ScalableForceKind ForceScalableOpt, unsigned ForceWidth,
+      [TTI](ScalableForceKind ForceScalableHint, unsigned ForceWidth,
             ElementCount ForceWidthOpt) -> ScalableForceKind {
     // Loop hints have the highest precedence.
     assert(ForceScalableHint != SK_AlwaysScalable && "Unexpected loop hint.");
     if (ForceScalableHint == SK_PreferScalable ||
         ForceScalableHint == SK_FixedWidthOnly)
       return ForceScalableHint;
-
-    // Then, consider -scalable-vectorization=(always|off|on).
-    if (ForceScalableOpt != SK_Unspecified)
-      return ForceScalableOpt;
 
     // Then, infer scalability from a preferred VF.
     if (ForceWidthOpt.isScalable())
@@ -101,8 +96,8 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
     return SK_FixedWidthOnly;
   };
   Scalable =
-      ComputeScalable(ScalableForceKind(Scalable), Opts.scalable_vectorization,
-                      Width.Value, VectorizerParams::VectorizationFactor);
+      ComputeScalable(ScalableForceKind(Scalable), Width.Value,
+                      VectorizerParams::VectorizationFactor);
 
   if (IsVectorized.Value != 1)
     // If the vectorization width and interleaving count are both 1 then
@@ -200,9 +195,8 @@ bool LoopVectorizeHints::allowReordering() const {
   // Allow the vectorizer to change the order of operations if enabling
   // loop hints are provided
   ElementCount EC = getWidth();
-  return Opts.hints_allow_reordering &&
-         (getForce() == LoopVectorizeHints::FK_Enabled ||
-          EC.getKnownMinValue() > 1);
+  return getForce() == LoopVectorizeHints::FK_Enabled ||
+         EC.getKnownMinValue() > 1;
 }
 
 void LoopVectorizeHints::getHintsFromMetadata() {
@@ -753,10 +747,7 @@ bool LoopVectorizationLegality::addConditionalInduction(
 /// historical vectorizer behavior after a generalization of the IVDescriptor
 /// code. The intent is to remove this check, but issues around code quality
 /// for such loops have to be fixed first.
-static bool isDisallowedStridedPointerInduction(const InductionDescriptor &ID,
-                                                const VectorizeOptions &Opts) {
-  if (Opts.lv_strided_pointer_ivs)
-    return false;
+static bool isDisallowedStridedPointerInduction(const InductionDescriptor &ID) {
   return ID.getKind() == InductionDescriptor::IK_PtrInduction &&
          !ID.getConstStepValue();
 }
@@ -770,7 +761,7 @@ bool LoopVectorizationLegality::setupOuterLoopInductions() {
     if (InductionDescriptor::isInductionPHI(&Phi, TheLoop, PSE, ID) &&
         (ID.getKind() == InductionDescriptor::IK_IntInduction ||
          ID.getKind() == InductionDescriptor::IK_PtrInduction) &&
-        !isDisallowedStridedPointerInduction(ID, Opts)) {
+        !isDisallowedStridedPointerInduction(ID)) {
       addInductionPhi(&Phi, ID);
       return true;
     }
@@ -888,15 +879,14 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
 
     InductionDescriptor ID;
     if (InductionDescriptor::isInductionPHI(Phi, TheLoop, PSE, ID) &&
-        !isDisallowedStridedPointerInduction(ID, Opts)) {
+        !isDisallowedStridedPointerInduction(ID)) {
       addInductionPhi(Phi, ID);
       Requirements->addExactFPMathInst(ID.getExactFPMathInst());
       return true;
     }
 
     ConditionalInductionDescriptor CondID;
-    if (Opts.lv_compressing_patterns &&
-        ConditionalInductionDescriptor::isConditionalInductionPHI(
+    if (ConditionalInductionDescriptor::isConditionalInductionPHI(
             Phi, TheLoop, CondID, *PSE.getSE())) {
       return addConditionalInduction(Phi, CondID);
     }
@@ -909,12 +899,12 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
     // As a last resort, coerce the PHI to a AddRec expression
     // and re-try classifying it a an induction PHI.
     if (InductionDescriptor::isInductionPHI(Phi, TheLoop, PSE, ID, true) &&
-        !isDisallowedStridedPointerInduction(ID, Opts)) {
+        !isDisallowedStridedPointerInduction(ID)) {
       addInductionPhi(Phi, ID);
       return true;
     }
 
-    if (isDisallowedStridedPointerInduction(ID, Opts)) {
+    if (isDisallowedStridedPointerInduction(ID)) {
       reportVectorizationFailure("Found a disallowed pointer induction",
                                  "pointer induction with a non-constant step "
                                  "could not be vectorized",
@@ -1037,148 +1027,6 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
   return true;
 }
 
-/// Find histogram operations that match high-level code in loops:
-/// \code
-/// buckets[indices[i]] = UpdateOp(buckets[indices[i]], Val);
-/// \endcode
-/// Where UpdateOp can be add, sub, uadd.sat, umax, or umin.
-///
-/// It matches a pattern starting from \p HSt, which Stores to the 'buckets'
-/// array the computed histogram. It uses an update instruction to update all
-/// counts, storing them using a loop-variant index Load from the 'indices'
-/// input array.
-///
-/// On successful matches it updates the STATISTIC 'HistogramsDetected',
-/// regardless of hardware support. When there is support, it additionally
-/// stores the UpdateOp/Load pairs in \p HistogramCounts, as well the pointers
-/// used to update histogram in \p HistogramPtrs.
-static bool findHistogram(LoadInst *LI, StoreInst *HSt, Loop *TheLoop,
-                          const PredicatedScalarEvolution &PSE,
-                          SmallVectorImpl<HistogramInfo> &Histograms) {
-
-  // Store value must come from an update operation (binary op or intrinsic).
-  Instruction *HPtrInstr = nullptr;
-  Instruction *HUpdateOp = nullptr;
-  if (!match(HSt, m_Store(m_Instruction(HUpdateOp), m_Instruction(HPtrInstr))))
-    return false;
-
-  // The update operation must modify the bucket value by a loop invariant
-  // amount. Supported operations: add, sub, uadd.sat, umax, umin.
-  // FIXME: We assume the loop invariant term is on the RHS.
-  //        Fine for an immediate/constant, but maybe not a generic value?
-  Value *HIncVal = nullptr;
-  HistogramUpdateKind UpdateKind;
-  auto Bucket = m_Load(m_Specific(HPtrInstr));
-  if (match(HUpdateOp, m_Add(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::Add;
-  else if (match(HUpdateOp, m_Sub(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::Sub;
-  else if (match(HUpdateOp,
-                 m_Intrinsic<Intrinsic::uadd_sat>(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::UAddSat;
-  else if (match(HUpdateOp, m_UMax(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::UMax;
-  else if (match(HUpdateOp, m_UMin(Bucket, m_Value(HIncVal))))
-    UpdateKind = HistogramUpdateKind::UMin;
-  else
-    return false;
-
-  // Make sure the increment value is loop invariant.
-  if (!TheLoop->isLoopInvariant(HIncVal))
-    return false;
-
-  // The address to store is calculated through a GEP Instruction.
-  GetElementPtrInst *GEP = dyn_cast<GetElementPtrInst>(HPtrInstr);
-  if (!GEP)
-    return false;
-
-  // Restrict address calculation to constant indices except for the last term.
-  Value *HIdx = nullptr;
-  for (Value *Index : GEP->indices()) {
-    if (HIdx)
-      return false;
-    if (!isa<ConstantInt>(Index))
-      HIdx = Index;
-  }
-
-  if (!HIdx)
-    return false;
-
-  // Check that the index is calculated by loading from another array. Ignore
-  // any extensions.
-  // FIXME: Support indices from other sources than a linear load from memory?
-  //        We're currently trying to match an operation looping over an array
-  //        of indices, but there could be additional levels of indirection
-  //        in place, or possibly some additional calculation to form the index
-  //        from the loaded data.
-  Value *VPtrVal;
-  if (!match(HIdx, m_ZExtOrSExtOrSelf(m_Load(m_Value(VPtrVal)))))
-    return false;
-
-  // Make sure the index address varies in this loop, not an outer loop.
-  const auto *AR = dyn_cast<SCEVAddRecExpr>(PSE.getSE()->getSCEV(VPtrVal));
-  if (!AR || AR->getLoop() != TheLoop)
-    return false;
-
-  // Ensure we'll have the same mask by checking that all parts of the histogram
-  // (gather load, update, scatter store) are in the same block.
-  LoadInst *IndexedLoad = cast<LoadInst>(HUpdateOp->getOperand(0));
-  BasicBlock *LdBB = IndexedLoad->getParent();
-  if (LdBB != HUpdateOp->getParent() || LdBB != HSt->getParent())
-    return false;
-
-  // The bucket value and its update must not be used outside the histogram.
-  if (!IndexedLoad->hasOneUse() || !HUpdateOp->hasOneUse())
-    return false;
-
-  // Store the operations that make up the histogram.
-  Histograms.emplace_back(IndexedLoad, HUpdateOp, HSt, UpdateKind);
-  return true;
-}
-
-bool LoopVectorizationLegality::canVectorizeIndirectUnsafeDependences() {
-  // For now, we only support an IndirectUnsafe dependency that calculates
-  // a histogram
-  if (!Opts.enable_histogram_loop_vectorization)
-    return false;
-
-  // Find a single IndirectUnsafe dependency.
-  const MemoryDepChecker::Dependence *IUDep = nullptr;
-  const MemoryDepChecker &DepChecker = LAI->getDepChecker();
-  const auto *Deps = DepChecker.getDependences();
-  // If there were too many dependences, LAA abandons recording them. We can't
-  // proceed safely if we don't know what the dependences are.
-  if (!Deps)
-    return false;
-
-  for (const MemoryDepChecker::Dependence &Dep : *Deps) {
-    // Ignore dependencies that are either known to be safe or can be
-    // checked at runtime.
-    if (MemoryDepChecker::Dependence::isSafeForVectorization(Dep.Type) !=
-        MemoryDepChecker::VectorizationSafetyStatus::Unsafe)
-      continue;
-
-    // We're only interested in IndirectUnsafe dependencies here, where the
-    // address might come from a load from memory. We also only want to handle
-    // one such dependency, at least for now.
-    if (Dep.Type != MemoryDepChecker::Dependence::IndirectUnsafe || IUDep)
-      return false;
-
-    IUDep = &Dep;
-  }
-  if (!IUDep)
-    return false;
-
-  // For now only normal loads and stores are supported.
-  LoadInst *LI = dyn_cast<LoadInst>(IUDep->getSource(DepChecker));
-  StoreInst *SI = dyn_cast<StoreInst>(IUDep->getDestination(DepChecker));
-
-  if (!LI || !SI)
-    return false;
-
-  return findHistogram(LI, SI, TheLoop, LAI->getPSE(), Histograms);
-}
-
 bool LoopVectorizationLegality::canVectorizeMemory() {
   LAI = &LAIs.getInfo(*TheLoop);
   const OptimizationRemarkAnalysis *LAR = LAI->getReport();
@@ -1276,7 +1124,7 @@ bool LoopVectorizationLegality::canVectorizeMemory() {
       return false;
     }
 
-    return canVectorizeIndirectUnsafeDependences();
+    return false;
   }
 
   if (LAI->hasLoadStoreDependenceInvolvingLoopInvariantAddress()) {
@@ -1427,12 +1275,6 @@ bool LoopVectorizationLegality::blockCanBePredicated(
 }
 
 bool LoopVectorizationLegality::canVectorizeWithIfConvert() {
-  if (!Opts.enable_if_conversion) {
-    reportVectorizationFailure("If-conversion is disabled",
-                               "IfConversionDisabled", ORE, TheLoop);
-    return false;
-  }
-
   assert(TheLoop->getNumBlocks() > 1 && "Single block loops are vectorizable");
 
   // A list of pointers which are known to be dereferenceable within scope of

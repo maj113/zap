@@ -344,8 +344,7 @@ void VPRecipeBase::moveBefore(RecipeListTy::iterator I) {
 InstructionCost VPRecipeBase::cost(ElementCount VF, VPCostContext &Ctx) {
   // Get the underlying instruction for the recipe, if there is one. It is used
   // to
-  //   * decide if cost computation should be skipped for this recipe,
-  //   * apply forced target instruction cost.
+  // decide if cost computation should be skipped for this recipe.
   Instruction *UI = nullptr;
   if (auto *S = dyn_cast<VPSingleDefRecipe>(this))
     UI = dyn_cast_or_null<Instruction>(S->getUnderlyingValue());
@@ -354,24 +353,9 @@ InstructionCost VPRecipeBase::cost(ElementCount VF, VPCostContext &Ctx) {
   else if (auto *WidenMem = dyn_cast<VPWidenMemoryRecipe>(this))
     UI = &WidenMem->getIngredient();
 
-  InstructionCost RecipeCost;
-  if (UI && Ctx.skipCostComputation(UI, VF.isVector())) {
-    RecipeCost = 0;
-  } else {
-    RecipeCost = computeCost(VF, Ctx);
-    if (Ctx.Opts.force_target_instruction_cost && RecipeCost.isValid()) {
-      // VPDerivedIVRecipe, VPScalarIVStepsRecipe and VPBranchOnMaskRecipe never
-      // have underlying instructions.
-      if (UI ||
-          isa<VPDerivedIVRecipe, VPScalarIVStepsRecipe, VPBranchOnMaskRecipe>(
-              this))
-        RecipeCost = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-      else
-        RecipeCost = InstructionCost(0);
-    }
-  }
-
-  return RecipeCost;
+  if (UI && Ctx.skipCostComputation(UI, VF.isVector()))
+    return 0;
+  return computeCost(VF, Ctx);
 }
 
 InstructionCost VPRecipeBase::computeCost(ElementCount VF,
@@ -3104,8 +3088,7 @@ InstructionCost VPReductionRecipe::computeCost(ElementCount VF,
 
   // TODO: Support any-of reductions.
   assert(
-      (!RecurrenceDescriptor::isAnyOfRecurrenceKind(RdxKind) ||
-       Ctx.Opts.force_target_instruction_cost) &&
+      !RecurrenceDescriptor::isAnyOfRecurrenceKind(RdxKind) &&
       "Any-of reduction not implemented in VPlan-based cost model currently.");
 
   // Note that TTI should model the cost of moving result to the scalar register

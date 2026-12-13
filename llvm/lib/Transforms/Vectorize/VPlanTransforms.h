@@ -41,48 +41,13 @@ struct VPlanTransforms {
   /// Abort if -vplan-verify-each is set and \p Plan is invalid.
   LLVM_ABI_FOR_TEST static void verifyIfRequested(VPlan &Plan);
 
-#ifndef NDEBUG
-  LLVM_ABI_FOR_TEST static bool isPrintingRequested(const VPlan &Plan);
-
-  /// Print \p Plan of \p Fn before or after the pass \p NumberedPassName if
-  /// requested.
-  LLVM_ABI_FOR_TEST static void printIfRequested(VPlan &Plan, Function *Fn,
-                                                 StringRef NumberedPassName,
-                                                 bool After);
-#endif
-
   /// Helper to run a VPlan pass \p Pass on \p VPlan, forwarding extra arguments
-  /// to the pass. Performs verification/printing after each VPlan pass if
-  /// requested via command line options.
+  /// to the pass. Performs verification after each VPlan pass if requested via
+  /// command line options.
   template <bool EnableVerify = true, typename PassTy, typename... ArgsTy>
-  static decltype(auto) runPass(StringRef PassName, PassTy &&Pass, VPlan &Plan,
+  static decltype(auto) runPass(StringRef, PassTy &&Pass, VPlan &Plan,
                                 ArgsTy &&...Args) {
-#ifndef NDEBUG
-    static DenseMap<std::pair<Function *, StringRef /* Pass */>, unsigned>
-        PassCounter;
-    Function *Fn = Plan.getScalarHeader()->getIRBasicBlock()->getParent();
-    // Computing these is expensive, so only do it if any VPlan printing has
-    // been requested.
-    unsigned Instance;
-    std::string NumberedPassName;
-
-    if (isPrintingRequested(Plan)) {
-      Instance = ++PassCounter[{Fn, PassName}];
-
-      NumberedPassName = Instance == 1
-                             ? PassName.str()
-                             : (PassName + "@" + Twine(Instance)).str();
-    }
-
-    printIfRequested(Plan, Fn, NumberedPassName, /*After=*/false);
-#endif
-
     scope_exit PostTransformActions{[&]() {
-#ifndef NDEBUG
-      // Make sure to print before verification, so that output is more useful
-      // in case of failures:
-      printIfRequested(Plan, Fn, NumberedPassName, /*After=*/true);
-#endif
       if (EnableVerify)
         verifyIfRequested(Plan);
     }};

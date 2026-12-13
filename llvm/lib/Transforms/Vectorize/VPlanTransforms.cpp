@@ -54,32 +54,6 @@ void VPlanTransforms::verifyIfRequested(VPlan &Plan) {
     report_fatal_error("Broken VPlan found, compilation aborted!");
 }
 
-#ifndef NDEBUG
-bool VPlanTransforms::isPrintingRequested(const VPlan &Plan) {
-  const VectorizeOptions &Opts = getVectorizeOptions(Plan.getContext());
-  return Opts.vplan_print_before_all || Opts.vplan_print_after_all ||
-         !Opts.vplan_print_before.empty() || !Opts.vplan_print_after.empty();
-}
-
-void VPlanTransforms::printIfRequested(VPlan &Plan, Function *Fn,
-                                       StringRef NumberedPassName, bool After) {
-  const VectorizeOptions &Opts = getVectorizeOptions(Plan.getContext());
-  bool All = After ? Opts.vplan_print_after_all : Opts.vplan_print_before_all;
-  ArrayRef<StringRef> Passes =
-      After ? Opts.vplan_print_after : Opts.vplan_print_before;
-  if (!All && none_of(Passes, [&](StringRef Entry) {
-        return Regex(Entry).match(NumberedPassName);
-      }))
-    return;
-  dbgs() << "VPlan for loop in '" << Fn->getName() << "' "
-         << (After ? "after" : "before") << " " << NumberedPassName << '\n';
-  if (Opts.vplan_print_vector_region_scope && Plan.getVectorLoopRegion())
-    Plan.getVectorLoopRegion()->print(dbgs());
-  else
-    dbgs() << Plan << '\n';
-}
-#endif
-
 /// Returns the metadata attached to \p R, or an empty set for a recipe that
 /// does not carry any.
 static VPIRMetadata getMetadataOf(VPRecipeBase *R) {
@@ -5729,54 +5703,9 @@ void VPlanTransforms::createPartialReductions(VPlan &Plan,
        make_isa_range<VPReductionPHIRecipe>(HeaderVPBB->phis())) {
     if (auto Chain = getScaledReductionChain(&RedPhiR))
       PhiToChain.try_emplace(&RedPhiR, std::move(*Chain));
-    else if (CostCtx.Opts.use_partial_reductions_by_default &&
-             (RedPhiR.getRecurrenceKind() == RecurKind::Add ||
-              (RedPhiR.getRecurrenceKind() == RecurKind::FAdd &&
-               !RedPhiR.isOrdered() && !RedPhiR.isInLoop())))
+    else if (false)
       UnorderedReductions.push_back(&RedPhiR);
   }
-
-  // For general unordered reductions which aren't part of a candidate chain for
-  // a scaled partial reduction, we can still use the intrinsic to allow for
-  // more optimization later on.
-  for (auto *Rdx : UnorderedReductions) {
-    auto *Backedge = dyn_cast<VPWidenRecipe>(Rdx->getBackedgeValue());
-    VPValue *OtherOp;
-    if (!Backedge ||
-        !match(Backedge,
-               m_CombineOr(m_c_FAdd(m_Specific(Rdx), m_VPValue(OtherOp)),
-                           m_c_Add(m_Specific(Rdx), m_VPValue(OtherOp)))))
-      continue;
-
-    // If the target indicates that the intrinsic is as cheap as (or cheaper
-    // than) the add, then prefer the intrinsic.
-    if (!LoopVectorizationPlanner::getDecisionAndClampRange(
-            [&CostCtx, Rdx, Backedge](ElementCount VF) {
-              InstructionCost CurrentCost = Backedge->computeCost(VF, CostCtx);
-              Type *ScalarTy = Backedge->getScalarType();
-              auto FMF = ScalarTy->isFloatingPointTy()
-                             ? std::make_optional(Rdx->getFastMathFlagsOrNone())
-                             : std::nullopt;
-
-              InstructionCost PRCost = CostCtx.TTI.getPartialReductionCost(
-                  Backedge->getOpcode(), ScalarTy, /*InputTypeB=*/nullptr,
-                  ScalarTy, VF, TTI::PR_None, TTI::PR_None,
-                  /*BinOp=*/std::nullopt, CostCtx.CostKind, FMF);
-              return PRCost <= CurrentCost;
-            },
-            Range))
-      continue;
-
-    auto *Partial = new VPReductionRecipe(
-        Rdx->getRecurrenceKind(), Rdx->getFastMathFlagsOrNone(),
-        Backedge->getUnderlyingInstr(), Rdx, OtherOp, nullptr,
-        getReductionStyle(/*InLoop=*/false, /*Ordered=*/false,
-                          /*ScaleFactor=*/1));
-    Partial->insertBefore(Backedge);
-    Backedge->replaceAllUsesWith(Partial);
-    Backedge->eraseFromParent();
-  }
-
   if (PhiToChain.empty())
     return;
 
