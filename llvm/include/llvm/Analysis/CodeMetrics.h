@@ -59,14 +59,6 @@ struct CodeMetrics {
   /// interleaved devirtualization.
   unsigned NumInlineCandidates = 0;
 
-  /// How many instructions produce vector values.
-  ///
-  /// The inliner is more aggressive with inlining vector kernels.
-  unsigned NumVectorInsts = 0;
-
-  /// How many 'ret' instructions the blocks contain.
-  unsigned NumRets = 0;
-
   /// Add information about a block to the current state.
   LLVM_ABI void
   analyzeBasicBlock(const BasicBlock *BB, const TargetTransformInfo &TTI,
