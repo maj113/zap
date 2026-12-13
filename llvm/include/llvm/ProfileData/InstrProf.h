@@ -836,7 +836,6 @@ struct OverlapStats {
   LLVM_ABI Error accumulateCounts(const std::string &BaseFilename,
                                   const std::string &TestFilename, bool IsCS);
   LLVM_ABI void addOneMismatch(const CountSumOrPercent &MismatchFunc);
-  LLVM_ABI void addOneUnique(const CountSumOrPercent &UniqueFunc);
 
   static inline double score(uint64_t Val1, uint64_t Val2, double Sum1,
                              double Sum2) {

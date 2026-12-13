@@ -472,18 +472,6 @@ m_CheckedInt(const Constant *&V, function_ref<bool(const APInt &)> CheckFn) {
   return cst_pred_ty<custom_checkfn<APInt>>{{CheckFn}, &V};
 }
 
-/// Match a float or vector where CheckFn(ele) for each element is true.
-/// For vectors, poison elements are assumed to match.
-inline cstfp_pred_ty<custom_checkfn<APFloat>>
-m_CheckedFp(function_ref<bool(const APFloat &)> CheckFn) {
-  return cstfp_pred_ty<custom_checkfn<APFloat>>{{CheckFn}};
-}
-
-inline cstfp_pred_ty<custom_checkfn<APFloat>>
-m_CheckedFp(const Constant *&V, function_ref<bool(const APFloat &)> CheckFn) {
-  return cstfp_pred_ty<custom_checkfn<APFloat>>{{CheckFn}, &V};
-}
-
 struct is_any_apint {
   bool isValue(const APInt &C) const { return true; }
 };

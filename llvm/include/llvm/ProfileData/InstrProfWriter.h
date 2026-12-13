@@ -108,17 +108,7 @@ public:
   /// Write the profile to a string output stream \c OS
   LLVM_ABI Error write(raw_string_ostream &OS);
 
-  /// Write temporal profile trace data to the header in text format to \c OS
-  LLVM_ABI void writeTextTemporalProfTraceData(raw_fd_ostream &OS,
-                                               InstrProfSymtab &Symtab);
-
   LLVM_ABI Error validateRecord(const InstrProfRecord &Func);
-
-  /// Write \c Record in text format to \c OS
-  LLVM_ABI static void writeRecordInText(StringRef Name, uint64_t Hash,
-                                         const InstrProfRecord &Counters,
-                                         InstrProfSymtab &Symtab,
-                                         raw_fd_ostream &OS);
 
   /// Update the attributes of the current profile from the attributes
   /// specified. An error is returned if IR and FE profiles are mixed.

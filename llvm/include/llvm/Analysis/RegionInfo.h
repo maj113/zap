@@ -327,12 +327,6 @@ public:
   /// @param BB  The new entry basic block of the region.
   void replaceEntry(BlockT *BB);
 
-  /// Replace the exit basic block of the region with the new basic
-  ///        block.
-  ///
-  /// @param BB  The new exit basic block of the region.
-  void replaceExit(BlockT *BB);
-
   /// Recursively replace the entry basic block of the region.
   ///
   /// This function replaces the entry basic block with a new basic block. It

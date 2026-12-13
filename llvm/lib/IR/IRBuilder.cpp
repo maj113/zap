@@ -57,12 +57,6 @@ GlobalVariable *IRBuilderBase::CreateGlobalString(StringRef Str,
   return GV;
 }
 
-Type *IRBuilderBase::getCurrentFunctionReturnType() const {
-  BasicBlock *BB = GetInsertBlock();
-  assert(BB && BB->getParent() && "No current function!");
-  return BB->getParent()->getReturnType();
-}
-
 DebugLoc IRBuilderBase::getCurrentDebugLocation() const { return StoredDL; }
 void IRBuilderBase::SetInstDebugLocation(Instruction *I) const {
   // We prefer to set our current debug location if any has been set, but if
@@ -397,26 +391,6 @@ CallInst *IRBuilderBase::CreateMalloc(Type *IntPtrTy, Value *AllocSize,
   return CreateMalloc(IntPtrTy, AllocSize, ArraySize, {}, MallocF, Name);
 }
 
-/// CreateFree - Generate the IR for a call to the builtin free function.
-CallInst *IRBuilderBase::CreateFree(Value *Source,
-                                    ArrayRef<OperandBundleDef> Bundles) {
-  assert(Source->getType()->isPointerTy() &&
-         "Can not free something of nonpointer type!");
-
-  Module *M = getModule();
-
-  Type *VoidTy = Type::getVoidTy(M->getContext());
-  Type *VoidPtrTy = PointerType::getUnqual(M->getContext());
-  // prototype free as "void free(void*)"
-  FunctionCallee FreeFunc = M->getOrInsertFunction("free", VoidTy, VoidPtrTy);
-  CallInst *Result = CreateCall(FreeFunc, Source, Bundles, "");
-  Result->setTailCall();
-  if (Function *F = dyn_cast<Function>(FreeFunc.getCallee()))
-    Result->setCallingConv(F->getCallingConv());
-
-  return Result;
-}
-
 Value *IRBuilderBase::getReductionIntrinsic(Intrinsic::ID ID, Value *Src) {
   Value *Ops[] = {Src};
   Type *Tys[] = { Src->getType() };
@@ -663,155 +637,6 @@ CallInst *IRBuilderBase::CreateMaskedCompressStore(Value *Val, Value *Ptr,
   if (Align)
     CI->addParamAttr(1, Attribute::getWithAlignment(CI->getContext(), *Align));
   return CI;
-}
-
-template <typename T0>
-static std::vector<Value *>
-getStatepointArgs(IRBuilderBase &B, uint64_t ID, uint32_t NumPatchBytes,
-                  Value *ActualCallee, uint32_t Flags, ArrayRef<T0> CallArgs) {
-  std::vector<Value *> Args;
-  Args.push_back(B.getInt64(ID));
-  Args.push_back(B.getInt32(NumPatchBytes));
-  Args.push_back(ActualCallee);
-  Args.push_back(B.getInt32(CallArgs.size()));
-  Args.push_back(B.getInt32(Flags));
-  llvm::append_range(Args, CallArgs);
-  // GC Transition and Deopt args are now always handled via operand bundle.
-  // They will be removed from the signature of gc.statepoint shortly.
-  Args.push_back(B.getInt32(0));
-  Args.push_back(B.getInt32(0));
-  // GC args are now encoded in the gc-live operand bundle
-  return Args;
-}
-
-template<typename T1, typename T2, typename T3>
-static std::vector<OperandBundleDef>
-getStatepointBundles(std::optional<ArrayRef<T1>> TransitionArgs,
-                     std::optional<ArrayRef<T2>> DeoptArgs,
-                     ArrayRef<T3> GCArgs) {
-  std::vector<OperandBundleDef> Rval;
-  if (DeoptArgs)
-    Rval.emplace_back("deopt", SmallVector<Value *, 16>(*DeoptArgs));
-  if (TransitionArgs)
-    Rval.emplace_back("gc-transition",
-                      SmallVector<Value *, 16>(*TransitionArgs));
-  if (GCArgs.size())
-    Rval.emplace_back("gc-live", SmallVector<Value *, 16>(GCArgs));
-  return Rval;
-}
-
-template <typename T0, typename T1, typename T2, typename T3>
-static CallInst *CreateGCStatepointCallCommon(
-    IRBuilderBase *Builder, uint64_t ID, uint32_t NumPatchBytes,
-    FunctionCallee ActualCallee, uint32_t Flags, ArrayRef<T0> CallArgs,
-    std::optional<ArrayRef<T1>> TransitionArgs,
-    std::optional<ArrayRef<T2>> DeoptArgs, ArrayRef<T3> GCArgs,
-    const Twine &Name) {
-  Module *M = Builder->getModule();
-  // Fill in the one generic type'd argument (the function is also vararg)
-  Function *FnStatepoint = Intrinsic::getOrInsertDeclaration(
-      M, Intrinsic::experimental_gc_statepoint,
-      {ActualCallee.getCallee()->getType()});
-
-  std::vector<Value *> Args = getStatepointArgs(
-      *Builder, ID, NumPatchBytes, ActualCallee.getCallee(), Flags, CallArgs);
-
-  CallInst *CI = Builder->CreateCall(
-      FnStatepoint, Args,
-      getStatepointBundles(TransitionArgs, DeoptArgs, GCArgs), Name);
-  CI->addParamAttr(2,
-                   Attribute::get(Builder->getContext(), Attribute::ElementType,
-                                  ActualCallee.getFunctionType()));
-  return CI;
-}
-
-CallInst *IRBuilderBase::CreateGCStatepointCall(
-    uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualCallee,
-    ArrayRef<Value *> CallArgs, std::optional<ArrayRef<Value *>> DeoptArgs,
-    ArrayRef<Value *> GCArgs, const Twine &Name) {
-  return CreateGCStatepointCallCommon<Value *, Value *, Value *, Value *>(
-      this, ID, NumPatchBytes, ActualCallee, uint32_t(StatepointFlags::None),
-      CallArgs, std::nullopt /* No Transition Args */, DeoptArgs, GCArgs, Name);
-}
-
-CallInst *IRBuilderBase::CreateGCStatepointCall(
-    uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualCallee,
-    uint32_t Flags, ArrayRef<Value *> CallArgs,
-    std::optional<ArrayRef<Use>> TransitionArgs,
-    std::optional<ArrayRef<Use>> DeoptArgs, ArrayRef<Value *> GCArgs,
-    const Twine &Name) {
-  return CreateGCStatepointCallCommon<Value *, Use, Use, Value *>(
-      this, ID, NumPatchBytes, ActualCallee, Flags, CallArgs, TransitionArgs,
-      DeoptArgs, GCArgs, Name);
-}
-
-CallInst *IRBuilderBase::CreateGCStatepointCall(
-    uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualCallee,
-    ArrayRef<Use> CallArgs, std::optional<ArrayRef<Value *>> DeoptArgs,
-    ArrayRef<Value *> GCArgs, const Twine &Name) {
-  return CreateGCStatepointCallCommon<Use, Value *, Value *, Value *>(
-      this, ID, NumPatchBytes, ActualCallee, uint32_t(StatepointFlags::None),
-      CallArgs, std::nullopt, DeoptArgs, GCArgs, Name);
-}
-
-template <typename T0, typename T1, typename T2, typename T3>
-static InvokeInst *CreateGCStatepointInvokeCommon(
-    IRBuilderBase *Builder, uint64_t ID, uint32_t NumPatchBytes,
-    FunctionCallee ActualInvokee, BasicBlock *NormalDest,
-    BasicBlock *UnwindDest, uint32_t Flags, ArrayRef<T0> InvokeArgs,
-    std::optional<ArrayRef<T1>> TransitionArgs,
-    std::optional<ArrayRef<T2>> DeoptArgs, ArrayRef<T3> GCArgs,
-    const Twine &Name) {
-  Module *M = Builder->getModule();
-  // Fill in the one generic type'd argument (the function is also vararg)
-  Function *FnStatepoint = Intrinsic::getOrInsertDeclaration(
-      M, Intrinsic::experimental_gc_statepoint,
-      {ActualInvokee.getCallee()->getType()});
-
-  std::vector<Value *> Args =
-      getStatepointArgs(*Builder, ID, NumPatchBytes, ActualInvokee.getCallee(),
-                        Flags, InvokeArgs);
-
-  InvokeInst *II = Builder->CreateInvoke(
-      FnStatepoint, NormalDest, UnwindDest, Args,
-      getStatepointBundles(TransitionArgs, DeoptArgs, GCArgs), Name);
-  II->addParamAttr(2,
-                   Attribute::get(Builder->getContext(), Attribute::ElementType,
-                                  ActualInvokee.getFunctionType()));
-  return II;
-}
-
-InvokeInst *IRBuilderBase::CreateGCStatepointInvoke(
-    uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualInvokee,
-    BasicBlock *NormalDest, BasicBlock *UnwindDest,
-    ArrayRef<Value *> InvokeArgs, std::optional<ArrayRef<Value *>> DeoptArgs,
-    ArrayRef<Value *> GCArgs, const Twine &Name) {
-  return CreateGCStatepointInvokeCommon<Value *, Value *, Value *, Value *>(
-      this, ID, NumPatchBytes, ActualInvokee, NormalDest, UnwindDest,
-      uint32_t(StatepointFlags::None), InvokeArgs,
-      std::nullopt /* No Transition Args*/, DeoptArgs, GCArgs, Name);
-}
-
-InvokeInst *IRBuilderBase::CreateGCStatepointInvoke(
-    uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualInvokee,
-    BasicBlock *NormalDest, BasicBlock *UnwindDest, uint32_t Flags,
-    ArrayRef<Value *> InvokeArgs, std::optional<ArrayRef<Use>> TransitionArgs,
-    std::optional<ArrayRef<Use>> DeoptArgs, ArrayRef<Value *> GCArgs,
-    const Twine &Name) {
-  return CreateGCStatepointInvokeCommon<Value *, Use, Use, Value *>(
-      this, ID, NumPatchBytes, ActualInvokee, NormalDest, UnwindDest, Flags,
-      InvokeArgs, TransitionArgs, DeoptArgs, GCArgs, Name);
-}
-
-InvokeInst *IRBuilderBase::CreateGCStatepointInvoke(
-    uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualInvokee,
-    BasicBlock *NormalDest, BasicBlock *UnwindDest, ArrayRef<Use> InvokeArgs,
-    std::optional<ArrayRef<Value *>> DeoptArgs, ArrayRef<Value *> GCArgs,
-    const Twine &Name) {
-  return CreateGCStatepointInvokeCommon<Use, Value *, Value *, Value *>(
-      this, ID, NumPatchBytes, ActualInvokee, NormalDest, UnwindDest,
-      uint32_t(StatepointFlags::None), InvokeArgs, std::nullopt, DeoptArgs,
-      GCArgs, Name);
 }
 
 Value *IRBuilderBase::CreateUnaryIntrinsic(Intrinsic::ID ID, Value *Op,

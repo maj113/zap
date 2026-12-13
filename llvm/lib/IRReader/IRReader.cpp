@@ -31,21 +31,6 @@ static void setError(Error E, StringRef Identifier, SMDiagnostic &Err) {
   });
 }
 
-std::unique_ptr<Module>
-llvm::getLazyIRModule(std::unique_ptr<MemoryBuffer> Buffer, SMDiagnostic &Err,
-                      LLVMContext &Context, bool ShouldLazyLoadMetadata) {
-  if (!checkBitcode(Buffer->getMemBufferRef(), Err))
-    return nullptr;
-  std::string Identifier = Buffer->getBufferIdentifier().str();
-  Expected<std::unique_ptr<Module>> ModuleOrErr = getOwningLazyBitcodeModule(
-      std::move(Buffer), Context, ShouldLazyLoadMetadata);
-  if (Error E = ModuleOrErr.takeError()) {
-    setError(std::move(E), Identifier, Err);
-    return nullptr;
-  }
-  return std::move(ModuleOrErr.get());
-}
-
 std::unique_ptr<Module> llvm::parseIR(MemoryBufferRef Buffer, SMDiagnostic &Err,
                                       LLVMContext &Context,
                                       ParserCallbacks Callbacks) {

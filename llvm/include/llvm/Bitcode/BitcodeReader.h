@@ -61,9 +61,6 @@ typedef std::function<void(Metadata **, unsigned, GetTypeByIDTy,
 // ErrorOr/std::error_code for compatibility with legacy clients. FIXME:
 // Remove these functions once no longer needed by the C and libLTO APIs.
 
-LLVM_ABI std::error_code errorToErrorCodeAndEmitErrors(LLVMContext &Ctx,
-                                                       Error Err);
-
 struct ParserCallbacks {
   std::optional<DataLayoutCallbackFuncTy> DataLayout;
   /// The ValueType callback is called for every function definition or

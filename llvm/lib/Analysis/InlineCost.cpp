@@ -2796,33 +2796,6 @@ InlineCost llvm::getInlineCost(
                        GetEphValuesCache);
 }
 
-std::optional<int> llvm::getInliningCostEstimate(
-    CallBase &Call, TargetTransformInfo &CallerTTI,
-    function_ref<AssumptionCache &(Function &)> GetAssumptionCache,
-    function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
-    function_ref<const TargetLibraryInfo &(Function &)> GetTLI,
-    ProfileSummaryInfo *PSI, OptimizationRemarkEmitter *ORE) {
-  const InlineParams Params = {/* DefaultThreshold*/ 0,
-                               /*HintThreshold*/ {},
-                               /*OptSizeHintThreshold*/ {},
-                               /*ColdThreshold*/ {},
-                               /*OptSizeThreshold*/ {},
-                               /*OptMinSizeThreshold*/ {},
-                               /*HotCallSiteThreshold*/ {},
-                               /*LocallyHotCallSiteThreshold*/ {},
-                               /*ColdCallSiteThreshold*/ {},
-                               /*ComputeFullInlineCost*/ true,
-                               /*EnableDeferral*/ true};
-
-  InlineCostCallAnalyzer CA(*Call.getCalledFunction(), Call, Params, CallerTTI,
-                            GetAssumptionCache, GetBFI, GetTLI, PSI, ORE, true,
-                            /*IgnoreThreshold*/ true);
-  auto R = CA.analyze();
-  if (!R.isSuccess())
-    return std::nullopt;
-  return CA.getCost();
-}
-
 std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
     CallBase &Call, Function *Callee, TargetTransformInfo &CallerTTI,
     function_ref<const TargetLibraryInfo &(Function &)> GetTLI) {

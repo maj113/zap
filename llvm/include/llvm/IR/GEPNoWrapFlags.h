@@ -64,9 +64,6 @@ public:
   bool hasNoUnsignedSignedWrap() const { return Flags & NUSWFlag; }
   bool hasNoUnsignedWrap() const { return Flags & NUWFlag; }
 
-  GEPNoWrapFlags withoutInBounds() const {
-    return GEPNoWrapFlags(Flags & ~InBoundsFlag);
-  }
   GEPNoWrapFlags withoutNoUnsignedSignedWrap() const {
     return GEPNoWrapFlags(Flags & ~(InBoundsFlag | NUSWFlag));
   }

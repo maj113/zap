@@ -779,10 +779,6 @@ public:
   }
   MDNode *mapNode(Metadata *N) { return dyn_cast_or_null<MDNode>(map(N)); }
 
-  /// Recursively remap N and all its referenced children. Does a DF post-order
-  /// traversal, so as to remap bottoms up.
-  void traverseAndRemap(MDNode *N) { traverse(N); }
-
 private:
   // Create a new DISubprogram, to replace the one given.
   DISubprogram *getReplacementSubprogram(DISubprogram *MDS) {

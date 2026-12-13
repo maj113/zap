@@ -775,13 +775,6 @@ public:
   /// about the beginning or end of a block.
   enum InsertionPlace { Beginning, End, BeforeTerminator };
 
-  /// By default, uses are *not* optimized during MemorySSA construction.
-  /// Calling this method will attempt to optimize all MemoryUses, if this has
-  /// not happened yet for this MemorySSA instance. This should be done if you
-  /// plan to query the clobbering access for most uses, or if you walk the
-  /// def-use chain of uses.
-  LLVM_ABI void ensureOptimizedUses();
-
   AliasAnalysis &getAA() { return *AA; }
 
 protected:

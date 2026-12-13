@@ -2134,17 +2134,6 @@ bool MemorySSA::dominates(const MemoryAccess *Dominator,
   return dominates(Dominator, cast<MemoryAccess>(Dominatee.getUser()));
 }
 
-void MemorySSA::ensureOptimizedUses() {
-  if (IsOptimized)
-    return;
-
-  BatchAAResults BatchAA(*AA);
-  ClobberWalkerBase WalkerBase(this, DT);
-  CachingWalker WalkerLocal(this, &WalkerBase);
-  OptimizeUses(this, &WalkerLocal, &BatchAA, DT).optimizeUses();
-  IsOptimized = true;
-}
-
 void MemoryAccess::print(raw_ostream &OS) const {
   switch (getValueID()) {
   case MemoryPhiVal: return static_cast<const MemoryPhi *>(this)->print(OS);

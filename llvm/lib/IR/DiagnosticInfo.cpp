@@ -43,11 +43,6 @@
 
 using namespace llvm;
 
-int llvm::getNextAvailablePluginDiagnosticKind() {
-  static std::atomic<int> PluginKindID(DK_FirstPluginKind);
-  return ++PluginKindID;
-}
-
 const char *OptimizationRemarkAnalysis::AlwaysPrint = "";
 
 void DiagnosticInfoGeneric::print(DiagnosticPrinter &DP) const {

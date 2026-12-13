@@ -215,8 +215,6 @@ getExplicitlyUnknownBranchWeightsIfProfiled(Function &F, StringRef PassName);
 LLVM_ABI void setExplicitlyUnknownFunctionEntryCount(Function &F,
                                                      StringRef PassName);
 
-LLVM_ABI bool isExplicitlyUnknownProfileMetadata(const MDNode &MD);
-
 /// Scaling the profile data attached to 'I' using the ratio of S/T.
 LLVM_ABI void scaleProfData(Instruction &I, uint64_t S, uint64_t T);
 

@@ -54,9 +54,6 @@ LLVM_ABI bool parseWidenableBranch(User *U, Use *&Cond, Use *&WC,
                                    BasicBlock *&IfTrueBB,
                                    BasicBlock *&IfFalseBB);
 
-// Returns widenable_condition if it exists in the expression tree rooting from
-// \p U and has only one use.
-LLVM_ABI Value *extractWidenableCondition(const User *U);
 } // llvm
 
 #endif // LLVM_ANALYSIS_GUARDUTILS_H

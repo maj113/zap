@@ -650,10 +650,6 @@ void Function::addRetAttr(Attribute Attr) {
   AttributeSets = AttributeSets.addRetAttribute(getContext(), Attr);
 }
 
-void Function::addRetAttrs(const AttrBuilder &Attrs) {
-  AttributeSets = AttributeSets.addRetAttributes(getContext(), Attrs);
-}
-
 void Function::addParamAttr(unsigned ArgNo, Attribute::AttrKind Kind) {
   AttributeSets = AttributeSets.addParamAttribute(getContext(), ArgNo, Kind);
 }
@@ -891,9 +887,6 @@ void Function::setOnlyAccessesArgMemory() {
 ///  inaccessible from the IR.
 bool Function::onlyAccessesInaccessibleMemory() const {
   return getMemoryEffects().onlyAccessesInaccessibleMem();
-}
-void Function::setOnlyAccessesInaccessibleMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::inaccessibleMemOnly());
 }
 
 /// Determine if the function may only access memory that is

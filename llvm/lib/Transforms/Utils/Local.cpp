@@ -1896,28 +1896,6 @@ void llvm::insertDebugValuesForPHIs(BasicBlock *BB,
   }
 }
 
-static void updateOneDbgValueForAlloca(const DebugLoc &Loc,
-                                       DILocalVariable *DIVar,
-                                       DIExpression *DIExpr, Value *NewAddress,
-                                       DbgVariableRecord *DVR,
-                                       DIBuilder &Builder, int Offset) {
-  assert(DIVar && "Missing variable");
-
-  // This is an alloca-based dbg.value/DbgVariableRecord. The first thing it
-  // should do with the alloca pointer is dereference it. Otherwise we don't
-  // know how to handle it and give up.
-  if (!DIExpr || DIExpr->getNumElements() < 1 ||
-      DIExpr->getElement(0) != dwarf::DW_OP_deref)
-    return;
-
-  // Insert the offset before the first deref.
-  if (Offset)
-    DIExpr = DIExpression::prepend(DIExpr, 0, Offset);
-
-  DVR->setExpression(DIExpr);
-  DVR->replaceVariableLocationOp(0u, NewAddress);
-}
-
 void llvm::salvageDebugInfo(Instruction &I) {
   SmallVector<DbgVariableRecord *, 1> DbgRecords;
   findDbgUsers(&I, DbgRecords);
