@@ -40,7 +40,6 @@ enum {
   DIAG_SIZE_COMMON = 300,
   DIAG_SIZE_DRIVER = 400,
   DIAG_SIZE_FRONTEND = 300,
-  DIAG_SIZE_CODEGEN = 100,
   DIAG_SIZE_SERIALIZATION = 120,
   DIAG_SIZE_LEX = 500,
   DIAG_SIZE_PARSE = 800,
@@ -48,7 +47,6 @@ enum {
   DIAG_SIZE_COMMENT = 100,
   DIAG_SIZE_SEMA = 6000,
   DIAG_SIZE_ANALYSIS = 100,
-  DIAG_SIZE_TRAP = 100,
 };
 // Start position for diagnostics.
 // clang-format off
@@ -56,16 +54,14 @@ enum {
   DIAG_START_COMMON        =                          0,
   DIAG_START_DRIVER        = DIAG_START_COMMON        + static_cast<int>(DIAG_SIZE_COMMON),
   DIAG_START_FRONTEND      = DIAG_START_DRIVER        + static_cast<int>(DIAG_SIZE_DRIVER),
-  DIAG_START_CODEGEN       = DIAG_START_FRONTEND      + static_cast<int>(DIAG_SIZE_FRONTEND),
-  DIAG_START_SERIALIZATION = DIAG_START_CODEGEN       + static_cast<int>(DIAG_SIZE_CODEGEN),
+  DIAG_START_SERIALIZATION = DIAG_START_FRONTEND      + static_cast<int>(DIAG_SIZE_FRONTEND),
   DIAG_START_LEX           = DIAG_START_SERIALIZATION + static_cast<int>(DIAG_SIZE_SERIALIZATION),
   DIAG_START_PARSE         = DIAG_START_LEX           + static_cast<int>(DIAG_SIZE_LEX),
   DIAG_START_AST           = DIAG_START_PARSE         + static_cast<int>(DIAG_SIZE_PARSE),
   DIAG_START_COMMENT       = DIAG_START_AST           + static_cast<int>(DIAG_SIZE_AST),
   DIAG_START_SEMA          = DIAG_START_COMMENT       + static_cast<int>(DIAG_SIZE_COMMENT),
   DIAG_START_ANALYSIS      = DIAG_START_SEMA          + static_cast<int>(DIAG_SIZE_SEMA),
-  DIAG_START_TRAP          = DIAG_START_ANALYSIS      + static_cast<int>(DIAG_SIZE_ANALYSIS),
-  DIAG_UPPER_LIMIT         = DIAG_START_TRAP          + static_cast<int>(DIAG_SIZE_TRAP)
+  DIAG_UPPER_LIMIT         = DIAG_START_ANALYSIS      + static_cast<int>(DIAG_SIZE_ANALYSIS)
 };
 // clang-format on
 
@@ -190,8 +186,7 @@ public:
     CLASS_REMARK = 0x02,
     CLASS_WARNING = 0x03,
     CLASS_EXTENSION = 0x04,
-    CLASS_ERROR = 0x05,
-    CLASS_TRAP = 0x06
+    CLASS_ERROR = 0x05
   };
 
   static bool IsCustomDiag(diag::kind Diag) {
@@ -331,12 +326,6 @@ public:
   /// Given a diagnostic ID, return a description of the issue.
   StringRef getDescription(unsigned DiagID) const;
 
-  /// Given a diagnostic ID, return the stable ID of the diagnostic.
-  std::string getStableID(unsigned DiagID) const;
-
-  /// Given a diagnostic ID, return the previous stable IDs of the diagnostic.
-  llvm::SmallVector<StringRef, 4> getLegacyStableIDs(unsigned DiagID) const;
-
   /// Return true if the unmapped diagnostic levelof the specified
   /// diagnostic ID is a Warning or Extension.
   ///
@@ -371,17 +360,12 @@ public:
   ///
   bool isExtensionDiag(unsigned DiagID, bool &EnabledByDefault) const;
 
-  bool isTrapDiag(unsigned DiagID) const {
-    return getDiagClass(DiagID) == CLASS_TRAP;
-  }
-
   /// Given a group ID, returns the flag that toggles the group.
   /// For example, for Group::DeprecatedDeclarations, returns
   /// "deprecated-declarations".
   static StringRef getWarningOptionForGroup(diag::Group);
 
   void setGroupSeverity(StringRef Group, diag::Severity);
-  void setGroupNoWarningsAsError(StringRef Group, bool);
 
   /// Given a group ID, returns the flag that toggles the group.
   /// For example, for "deprecated-declarations", returns

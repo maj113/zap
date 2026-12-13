@@ -309,11 +309,6 @@ void Command::setEnvironment(llvm::ArrayRef<const char *> NewEnvironment) {
   Environment.push_back(nullptr);
 }
 
-void Command::setRedirectFiles(
-    const std::vector<std::optional<std::string>> &Redirects) {
-  RedirectFiles = Redirects;
-}
-
 int Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
                      std::string *ErrMsg, bool *ExecutionFailed) const {
 
@@ -357,21 +352,6 @@ int Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
   }
 
   auto Args = llvm::toStringRefArray(Argv.data());
-
-  // Use Job-specific redirect files if they are present.
-  if (!RedirectFiles.empty()) {
-    std::vector<std::optional<StringRef>> RedirectFilesOptional;
-    for (const auto &Ele : RedirectFiles)
-      if (Ele)
-        RedirectFilesOptional.push_back(std::optional<StringRef>(*Ele));
-      else
-        RedirectFilesOptional.push_back(std::nullopt);
-
-    return llvm::sys::ExecuteAndWait(Executable, Args, Env,
-                                     ArrayRef(RedirectFilesOptional),
-                                     /*secondsToWait=*/0, /*memoryLimit=*/0,
-                                     ErrMsg, ExecutionFailed, &ProcStat);
-  }
 
   return llvm::sys::ExecuteAndWait(Executable, Args, Env, Redirects,
                                    /*secondsToWait*/ 0, /*memoryLimit*/ 0,

@@ -162,12 +162,6 @@ public:
 /// FIXME: Perhaps we should change the name of LateParsedDeclaration to
 /// LateParsedTokens.
 struct LateParsedAttribute : public LateParsedDeclaration {
-
-  enum class Kind {
-    Declaration,
-    Type,
-  };
-
   Parser *Self;
   CachedTokens Toks;
   IdentifierInfo &AttrName;
@@ -180,52 +174,13 @@ struct LateParsedAttribute : public LateParsedDeclaration {
   /// one: 'void (*unlock)(struct BDev *bdev) UNLOCK_FUNCTION(bdev->lock)'.
   SmallVector<ParmVarDecl *, 4> ProtoParams;
 
-private:
-  Kind K;
-
-protected:
-  explicit LateParsedAttribute(Parser *P, IdentifierInfo &Name,
-                               SourceLocation Loc, Kind K)
-      : Self(P), AttrName(Name), AttrNameLoc(Loc), K(K) {}
-
-public:
   explicit LateParsedAttribute(Parser *P, IdentifierInfo &Name,
                                SourceLocation Loc)
-      : LateParsedAttribute(P, Name, Loc, Kind::Declaration) {}
+      : Self(P), AttrName(Name), AttrNameLoc(Loc) {}
 
   void ParseLexedAttributes() override;
 
   void addDecl(Decl *D) { Decls.push_back(D); }
-
-  Kind getKind() const { return K; }
-
-  static bool classof(const LateParsedAttribute *LA) { return true; }
-};
-
-/// A late-parsed attribute that will be applied as a type attribute.
-/// Unlike LateParsedAttribute (which applies to declarations via
-/// ActOnFinishDelayedAttribute), this stores cached tokens that are
-/// parsed during type construction when the placeholder LateParsedAttrType
-/// is replaced with a concrete type (e.g., CountAttributedType).
-struct LateParsedTypeAttribute : public LateParsedAttribute {
-
-  /// What Sema reads and fills in during type construction.
-  LateParsedTypeAttrInfo Info;
-
-  LateParsedTypeAttribute(Parser *P, IdentifierInfo &Name, SourceLocation Loc,
-                          ParsedAttr::Kind AttrKind)
-      : LateParsedAttribute(P, Name, Loc, Kind::Type), Info(AttrKind, Loc) {}
-
-  void ParseLexedAttributes() override;
-
-  /// Parse this late-parsed type attribute and store results in OutAttrs.
-  /// This method can be called from Sema during type transformation to
-  /// parse the cached tokens and produce the final attribute.
-  void ParseInto(ParsedAttributes &OutAttrs);
-
-  static bool classof(const LateParsedAttribute *LA) {
-    return LA->getKind() == Kind::Type;
-  }
 };
 
 /// Parser - This implements a parser for the C family of languages.  After
@@ -1106,7 +1061,6 @@ private:
 
 private:
   friend struct LateParsedAttribute;
-  friend struct LateParsedTypeAttribute;
 
   struct ParsingClass;
 
@@ -1353,29 +1307,15 @@ private:
   /// Factory object for creating ParsedAttr objects.
   AttributeFactory AttrFactory;
 
-  void ParseLexedTypeAttribute(LateParsedTypeAttribute &LA,
-                               ParsedAttributes &OutAttrs);
-
-  /// Complete every late-parsed type attribute queued for the record whose body
-  /// just closed. Consumes and clears \p LateTypeAttrs.
-  void CompleteLateParsedTypeAttributes(
-      SmallVectorImpl<LateParsedTypeAttribute *> &LateTypeAttrs);
 
   /// Parse cached tokens for a late-parsed attribute and return the parsed
-  /// attributes. Shared implementation used by both ParseLexedAttribute and
-  /// ParseLexedTypeAttribute.
+  /// attributes.
   ParsedAttributes ParseLexedAttributeTokens(LateParsedAttribute &LPA);
   /// Diagnose a late-parsed attribute naming a parameter that it cannot, and
   /// return true if it must be dropped.
   bool checkLateAttributeParamRefs(const LateParsedAttribute &LPA,
                                    ArrayRef<const DeclRefExpr *> ParamRefs,
                                    bool ReenteredProtoParams);
-
-  /// Helper function to move LateParsedTypeAttribute pointers from one list
-  /// to another. Filters type attributes from \p From and appends them to \p
-  /// To.
-  static void TakeTypeAttrsAppendingFrom(LateParsedAttrList &To,
-                                         LateParsedAttrList &From);
 
   /// Consume tokens and store them in the passed token container until
   /// we've passed the try keyword and constructor initializers and have
@@ -5196,10 +5136,6 @@ private:
   void HandlePragmaAlign();
 
   /// Handle the annotation token produced for
-  /// #pragma clang __debug dump...
-  void HandlePragmaDump();
-
-  /// Handle the annotation token produced for
   /// #pragma weak id...
   void HandlePragmaWeak();
 
@@ -5234,10 +5170,6 @@ private:
   /// \brief Handle the annotation token produced for
   /// #pragma clang fp ...
   void HandlePragmaFP();
-
-  /// Handle the annotation token produced for
-  /// #pragma clang __debug captured
-  StmtResult HandlePragmaCaptured();
 
   /// Handle the annotation token produced for
   /// #pragma clang loop and #pragma unroll.

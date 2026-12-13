@@ -82,12 +82,6 @@ def CC1Option : OptionVisibility;
 // CC1AsOption - This option should be accepted by clang -cc1as.
 def CC1AsOption : OptionVisibility;
 
-// FlangOption - This is considered a "core" Flang option, available in
-// flang mode.
-def FlangOption : OptionVisibility;
-
-// FC1Option - This option should be accepted by flang -fc1.
-def FC1Option : OptionVisibility;
 
 /////////
 // Docs
@@ -167,12 +161,6 @@ def f_clang_Group : OptionGroup<"<f (clang-only) group>">,
 def pedantic_Group : OptionGroup<"<pedantic group>">, Group<f_Group>,
                      DocFlatten;
 
-def offload_Group : OptionGroup<"<offload group>">, Group<f_Group>,
-                   DocName<"Common Offloading options">,
-                   Visibility<[ClangOption]>;
-
-
-
 def m_Group : OptionGroup<"<m group>">, Group<CompileOnly_Group>,
               DocName<"Target-dependent compilation options">,
               Visibility<[ClangOption]>;
@@ -182,47 +170,20 @@ def m_Group : OptionGroup<"<m group>">, Group<CompileOnly_Group>,
 // options.
 def m_aarch64_Features_Group : OptionGroup<"<aarch64 features group>">,
                                Group<m_Group>, DocName<"AARCH64">;
-def m_amdgpu_Features_Group : OptionGroup<"<amdgpu features group>">,
-                              Group<m_Group>, DocName<"AMDGPU">;
 def m_arm_Features_Group : OptionGroup<"<arm features group>">,
                            Group<m_Group>, DocName<"ARM">;
-def m_hexagon_Features_Group : OptionGroup<"<hexagon features group>">,
-                               Group<m_Group>, DocName<"Hexagon">;
-def m_sparc_Features_Group : OptionGroup<"<sparc features group>">,
-                               Group<m_Group>, DocName<"SPARC">;
 // The features added by this group will not be added to target features.
 // These are explicitly handled.
-def m_hexagon_Features_HVX_Group : OptionGroup<"<hexagon features group>">,
-                                   Group<m_Group>, DocName<"Hexagon HVX">;
-def m_m68k_Features_Group: OptionGroup<"<m68k features group>">,
-                           Group<m_Group>, DocName<"M68k">;
-def m_mips_Features_Group : OptionGroup<"<mips features group>">,
-                            Group<m_Group>, DocName<"MIPS">;
-def m_ppc_Features_Group : OptionGroup<"<ppc features group>">,
-                           Group<m_Group>, DocName<"PowerPC">;
-def m_wasm_Features_Group : OptionGroup<"<wasm features group>">,
-                            Group<m_Group>, DocName<"WebAssembly">;
 // The features added by this group will not be added to target features.
 // These are explicitly handled.
-def m_wasm_Features_Driver_Group : OptionGroup<"<wasm driver features group>">,
-                                   Group<m_Group>, DocName<"WebAssembly Driver">;
 def m_x86_Features_Group : OptionGroup<"<x86 features group>">,
                            Group<m_Group>,
-                           Visibility<[ClangOption, FlangOption]>,
-                           DocName<"X86">;
+                           DocName<"X86">,
+                           Visibility<[ClangOption]>;
 def m_x86_AVX10_Features_Group : OptionGroup<"<x86 AVX10 features group>">,
-                                 Group<m_Group>, Visibility<[ClangOption]>,
-                                 DocName<"X86 AVX10">;
-def m_riscv_Features_Group : OptionGroup<"<riscv features group>">,
-                             Group<m_Group>, DocName<"RISC-V">;
-def m_ve_Features_Group : OptionGroup<"<ve features group>">,
-                          Group<m_Group>, DocName<"VE">;
-def m_loongarch_Features_Group : OptionGroup<"<loongarch features group>">,
-                                 Group<m_Group>, DocName<"LoongArch">,
-                                 Visibility<[ClangOption, FlangOption]>;
-
-def m_libc_Group : OptionGroup<"<m libc group>">, Group<m_mips_Features_Group>,
-                   Flags<[HelpHidden]>;
+                                 Group<m_Group>,
+                                 DocName<"X86 AVX10">,
+                                 Visibility<[ClangOption]>;
 
 def O_Group : OptionGroup<"<O group>">, Group<CompileOnly_Group>,
               DocName<"Optimization level">, DocBrief<[{
@@ -242,13 +203,6 @@ def gTune_Group : OptionGroup<"<gTune group>">, Group<g_Group>,
                   DocName<"Debugger to tune debug information for">;
 def g_flags_Group : OptionGroup<"<g flags group>">, Group<DebugInfo_Group>,
                     DocName<"Debug information options">;
-
-// gfortran options that we recognize in the driver and pass along when
-// invoking GCC to compile Fortran code.
-def gfortran_Group : OptionGroup<"<gfortran group>">,
-                     DocName<"Fortran compilation options">, DocBrief<[{
-Flags that will be passed onto the `gfortran` compiler when Clang is given
-a Fortran input.}]>;
 
 def Link_Group : OptionGroup<"<T/e/s/t/u group>">, DocName<"Linker options">,
                  DocBrief<[{Flags that are passed on to the linker}]>;
@@ -286,7 +240,7 @@ def mno_mpx : Flag<["-"], "mno-mpx">, Group<clang_ignored_legacy_options_Group>;
 // Group that ignores all gcc optimizations that won't be implemented
 def clang_ignored_gcc_optimization_f_Group : OptionGroup<
   "<clang_ignored_gcc_optimization_f_Group>">,
-  Group<f_Group>, Flags<[Ignored]>, Visibility<[ClangOption, FlangOption]>;
+  Group<f_Group>, Flags<[Ignored]>, Visibility<[ClangOption]>;
 
 class DiagnosticOpts<string base>
   : KeyPathAndMacro<"DiagnosticOpts->", base, "DIAG_"> {}
@@ -331,29 +285,6 @@ multiclass OptOutCC1FFlag<string name, string pos_prefix, string neg_prefix,
   def f#NAME : Flag<["-"], "f"#name>, Visibility<vis>,
                Group<f_Group>, HelpText<pos_prefix # help>;
   def fno_#NAME : Flag<["-"], "fno-"#name>, Visibility<[CC1Option] # vis>,
-                  Group<f_Group>, HelpText<neg_prefix # help>;
-}
-
-// A boolean option which is opt-in in FC1. The positive option exists in FC1 and
-// Args.hasArg(OPT_ffoo) can be used to check that the flag is enabled.
-// This is useful if the option is usually disabled.
-multiclass OptInFC1FFlag<string name, string pos_prefix, string neg_prefix="",
-                         string help="",
-                         list<OptionVisibility> vis=[ClangOption]> {
-  def f#NAME : Flag<["-"], "f"#name>, Visibility<[FC1Option] # vis>,
-               Group<f_Group>, HelpText<pos_prefix # help>;
-  def fno_#NAME : Flag<["-"], "fno-"#name>, Visibility<vis>,
-                  Group<f_Group>, HelpText<neg_prefix # help>;
-}
-
-// A boolean option which is opt-out in FC1. The negative option exists in FC1 and
-// Args.hasArg(OPT_fno_foo) can be used to check that the flag is disabled.
-multiclass OptOutFC1FFlag<string name, string pos_prefix, string neg_prefix,
-                          string help="",
-                          list<OptionVisibility> vis=[ClangOption]> {
-  def f#NAME : Flag<["-"], "f"#name>, Visibility<vis>,
-               Group<f_Group>, HelpText<pos_prefix # help>;
-  def fno_#NAME : Flag<["-"], "fno-"#name>, Visibility<[FC1Option] # vis>,
                   Group<f_Group>, HelpText<neg_prefix # help>;
 }
 
@@ -638,30 +569,21 @@ class InternalDriverOpt : Group<internal_driver_Group>,
   Flags<[NoXarchOption, HelpHidden]>;
 def driver_mode : Joined<["--"], "driver-mode=">, Group<internal_driver_Group>,
   Flags<[NoXarchOption, HelpHidden]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Set the driver mode to either 'gcc', 'g++', 'cpp', 'cl' or 'flang'">;
 def rsp_quoting : Joined<["--"], "rsp-quoting=">, Group<internal_driver_Group>,
   Flags<[NoXarchOption, HelpHidden]>,
-  Visibility<[ClangOption]>,
   HelpText<"Set the rsp quoting to either 'posix', or 'windows'">;
 def ccc_gcc_name : Separate<["-"], "ccc-gcc-name">, InternalDriverOpt,
   HelpText<"Name for native GCC compiler">,
   MetaVarName<"<gcc-path>">;
 
 class InternalDebugOpt : Group<internal_debug_Group>,
-  Flags<[NoXarchOption, HelpHidden]>,
-  Visibility<[ClangOption]>;
+  Flags<[NoXarchOption, HelpHidden]>;
 def ccc_install_dir : Separate<["-"], "ccc-install-dir">, InternalDebugOpt,
   HelpText<"Simulate installation in the given directory">;
-def ccc_print_phases : Flag<["-"], "ccc-print-phases">,
-  Flags<[NoXarchOption, HelpHidden]>, Visibility<[ClangOption,
-  FlangOption]>,
-  HelpText<"Dump list of actions to perform">;
-def ccc_print_bindings : Flag<["-"], "ccc-print-bindings">, InternalDebugOpt,
-  HelpText<"Show bindings of tools to actions">;
 
 def gen_reproducer_eq: Joined<["-"], "gen-reproducer=">,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption]>,
+  Flags<[NoArgumentUnused]>,
   HelpText<"Emit reproducer on (option: off, crash (default), error, always)">;
 def gen_reproducer: Flag<["-"], "gen-reproducer">, InternalDebugOpt,
   Alias<gen_reproducer_eq>, AliasArgs<["always"]>,
@@ -669,42 +591,27 @@ def gen_reproducer: Flag<["-"], "gen-reproducer">, InternalDebugOpt,
 def gen_cdb_fragment_path: Separate<["-"], "gen-cdb-fragment-path">, InternalDebugOpt,
   HelpText<"Emit a compilation database fragment to the specified directory">;
 
-def round_trip_args : Flag<["-"], "round-trip-args">, Visibility<[CC1Option]>,
-  HelpText<"Enable command line arguments round-trip.">;
-def no_round_trip_args : Flag<["-"], "no-round-trip-args">,
-  Visibility<[CC1Option]>,
-  HelpText<"Disable command line arguments round-trip.">;
-
 // Make sure all other -ccc- options are rejected.
 def ccc_ : Joined<["-"], "ccc-">, Group<internal_Group>, Flags<[Unsupported]>;
 
 // Standard Options
 
 def _HASH_HASH_HASH : Flag<["-"], "###">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>,
     HelpText<"Print (but do not run) the commands to run for this compilation">;
 def _DASH_DASH : Option<["--"], "", KIND_REMAINING_ARGS>,
-    Flags<[NoXarchOption]>, Visibility<[ClangOption]>;
-def A : JoinedOrSeparate<["-"], "A">, Flags<[RenderJoined]>,
-  Group<gfortran_Group>;
+    Flags<[NoXarchOption]>;
+def A : JoinedOrSeparate<["-"], "A">, Flags<[RenderJoined]>;
 def B : JoinedOrSeparate<["-"], "B">, MetaVarName<"<prefix>">,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Search $prefix$file for executables, libraries, and data files. "
     "If $prefix is a directory, search $prefix/$file">;
 def gcc_install_dir_EQ : Joined<["--"], "gcc-install-dir=">,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Use GCC installation in the specified directory. The directory ends with path components like 'lib{,32,64}/gcc{,-cross}/$triple/$version'. "
   "Note: executables (e.g. ld) used by the compiler are not overridden by the selected GCC installation">;
 def gcc_toolchain : Joined<["--"], "gcc-toolchain=">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<
     "Specify a directory where Clang can find 'include' and 'lib{,32,64}/gcc{,-cross}/$triple/$version'. "
-    "Clang will use the GCC installation with the largest version">,
-  HelpTextForVariants<[FlangOption],
-    "Specify a directory where Flang can find 'lib{,32,64}/gcc{,-cross}/$triple/$version'. "
-    "Flang will use the GCC installation with the largest version">;
+    "Clang will use the GCC installation with the largest version">;
 def gcc_triple_EQ : Joined<["--"], "gcc-triple=">,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Search for the GCC installation with the specified triple.">;
 def CC : Flag<["-"], "CC">, Visibility<[ClangOption, CC1Option]>,
   Group<Preprocessor_Group>,
@@ -715,11 +622,11 @@ def C : Flag<["-"], "C">, Visibility<[ClangOption, CC1Option]>,
     HelpText<"Include comments in preprocessed output">,
     MarshallingInfoFlag<PreprocessorOutputOpts<"ShowComments">>;
 def D : JoinedOrSeparate<["-"], "D">, Group<Preprocessor_Group>,
-    Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+    Visibility<[ClangOption, CC1Option]>,
     MetaVarName<"<macro>=<value>">,
     HelpText<"Define <macro> to <value> (or 1 if <value> omitted)">;
 def E : Flag<["-"], "E">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<Action_Group>,
     HelpText<"Only run the preprocessor">;
 def F : JoinedOrSeparate<["-"], "F">, Flags<[RenderJoined]>,
@@ -746,7 +653,7 @@ def I_ : Flag<["-"], "I-">, Group<I_Group>, IgnoredGCCCompat,
     HelpText<"Restrict all prior -I flags to double-quoted inclusion and "
              "remove current directory from include path">;
 def I : JoinedOrSeparate<["-"], "I">, Group<I_Group>,
-    Visibility<[ClangOption, CC1Option, CC1AsOption, FlangOption, FC1Option]>,
+    Visibility<[ClangOption, CC1Option, CC1AsOption]>,
     MetaVarName<"<dir>">,
     HelpText<"Add directory to the end of the list of include search paths">,
     DocBrief<[{Add directory to include search path. For C++ inputs, if
@@ -756,25 +663,19 @@ are searched. If the same directory is in the SYSTEM include search
 paths, for example if also specified with -isystem, the -I option
 will be ignored}]>;
 def L : JoinedOrSeparate<["-"], "L">, Flags<[RenderJoined]>, Group<Link_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     MetaVarName<"<dir>">, HelpText<"Add directory to library search path">;
 def embed_dir_EQ : Joined<["--"], "embed-dir=">, Group<Preprocessor_Group>,
     Visibility<[ClangOption, CC1Option]>, MetaVarName<"<dir>">,
     HelpText<"Add directory to embed search path">;
 def MD : Flag<["-"], "MD">, Group<M_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Write a depfile containing user and system headers">;
 def MMD : Flag<["-"], "MMD">, Group<M_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Write a depfile containing user headers">;
 def M : Flag<["-"], "M">, Group<M_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Like -MD, but also implies -E and writes to stdout by default">;
 def MM : Flag<["-"], "MM">, Group<M_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Like -MMD, but also implies -E and writes to stdout by default">;
 def MF : JoinedOrSeparate<["-"], "MF">, Group<M_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Write depfile output from -MMD, -MD, -MM, or -M to <file>">,
     MetaVarName<"<file>">;
 def MG : Flag<["-"], "MG">, Group<M_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -786,10 +687,10 @@ def MP : Flag<["-"], "MP">, Group<M_Group>, Visibility<[ClangOption, CC1Option]>
     HelpText<"Create phony target for each dependency (other than main file)">,
     MarshallingInfoFlag<DependencyOutputOpts<"UsePhonyTargets">>;
 def MQ : JoinedOrSeparate<["-"], "MQ">, Group<M_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
     HelpText<"Specify name of main file output to quote in depfile">;
 def MT : JoinedOrSeparate<["-"], "MT">, Group<M_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
     HelpText<"Specify name of main file output in depfile">,
     MarshallingInfoStringVector<DependencyOutputOpts<"Targets">>;
 def MV : Flag<["-"], "MV">, Group<M_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -798,22 +699,19 @@ def MV : Flag<["-"], "MV">, Group<M_Group>, Visibility<[ClangOption, CC1Option]>
     Normalizer<"makeFlagToValueNormalizer(DependencyOutputFormat::NMake)">;
 def Mach : Flag<["-"], "Mach">, Group<Link_Group>;
 def O0 : Flag<["-"], "O0">, Group<O_Group>, Flags<[HelpHidden]>,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>;
+  Visibility<[ClangOption, CC1Option]>;
 def O4 : Flag<["-"], "O4">, Group<O_Group>, Flags<[HelpHidden]>,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>;
+  Visibility<[ClangOption, CC1Option]>;
 def O : Joined<["-"], "O">, Group<O_Group>,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>;
-def O_flag : Flag<["-"], "O">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>;
+def O_flag : Flag<["-"], "O">, Visibility<[ClangOption, CC1Option]>,
   Alias<O>, AliasArgs<["1"]>;
 def Ofast : Joined<["-"], "Ofast">, Group<O_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpTextForVariants<[FlangOption, FC1Option],
-    "Deprecated; use '-O3 -ffast-math -fstack-arrays -fno-protect-parens' for the same behavior,"
-    " or '-O3 -fstack-arrays' to enable only conforming optimizations">,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Deprecated; use '-O3 -ffast-math' for the same behavior,"
            " or '-O3' to enable only conforming optimizations">;
 def P : Flag<["-"], "P">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<Preprocessor_Group>,
   HelpText<"Disable linemarker output in -E mode">,
   MarshallingInfoNegativeFlag<PreprocessorOutputOpts<"ShowLineMarkers">>;
@@ -826,17 +724,17 @@ def : Flag<["-"], "fident">, Group<f_Group>, Alias<Qy>,
 def : Flag<["-"], "fno-ident">, Group<f_Group>, Alias<Qn>,
   Visibility<[ClangOption, CC1Option]>;
 def Qunused_arguments : Flag<["-"], "Qunused-arguments">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, FlangOption]>,
+  Flags<[NoXarchOption]>,
   HelpText<"Don't emit warning for unused driver arguments">;
 def Q : Flag<["-"], "Q">, IgnoredGCCCompat;
 def S : Flag<["-"], "S">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<Action_Group>,
   HelpText<"Only run preprocess and compilation steps">;
 def T : JoinedOrSeparate<["-"], "T">, Group<T_Group>,
   MetaVarName<"<script>">, HelpText<"Specify <script> as linker script">;
 def U : JoinedOrSeparate<["-"], "U">, Group<Preprocessor_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   MetaVarName<"<macro>">, HelpText<"Undefine macro <macro>">;
 def V : JoinedOrSeparate<["-"], "V">, Flags<[NoXarchOption, Unsupported]>;
 def Wa_COMMA : CommaJoined<["-"], "Wa,">,
@@ -847,7 +745,7 @@ def warning_suppression_mappings_EQ : Joined<["--"],
   HelpText<"File containing diagnostic suppression mappings. See user manual "
   "for file format.">, Visibility<[ClangOption, CC1Option]>;
 def Wall : Flag<["-"], "Wall">, Group<W_Group>, Flags<[HelpHidden]>,
-  Visibility<[ClangOption, CC1Option, FlangOption]>;
+  Visibility<[ClangOption, CC1Option]>;
 def WCL4 : Flag<["-"], "WCL4">, Group<W_Group>, Flags<[HelpHidden]>,
   Visibility<[ClangOption, CC1Option]>;
 def Wsystem_headers : Flag<["-"], "Wsystem-headers">, Group<W_Group>,
@@ -870,7 +768,7 @@ defm invalid_constexpr : BoolWOption<"invalid-constexpr",
   NegFlag<SetFalse, [HelpHidden], [ClangOption, CC1Option], "Disable">,
   PosFlag<SetTrue, [HelpHidden], [ClangOption, CC1Option], "Enable">,
   BothFlags<[], [ClangOption, CC1Option], " checking of constexpr function bodies for validity within a constant expression context">>;
-def Wl_COMMA : CommaJoined<["-"], "Wl,">, Visibility<[ClangOption, FlangOption]>,
+def Wl_COMMA : CommaJoined<["-"], "Wl,">,
   Flags<[LinkerInput, RenderAsInput]>,
   HelpText<"Pass the comma separated arguments in <arg> to the linker">,
   MetaVarName<"<arg>">, Group<Link_Group>;
@@ -895,7 +793,7 @@ def Wno_write_strings : Flag<["-"], "Wno-write-strings">, Group<W_Group>,
 def Winvalid_gnu_asm_cast : Flag<["-"], "Winvalid-gnu-asm-cast">, Group<W_Group>,
   Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
 def W_Joined : Joined<["-"], "W">, Group<W_Group>,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   MetaVarName<"<warning>">, HelpText<"Enable the specified warning">;
 def Xarch__
     : JoinedAndSeparate<["-"], "Xarch_">,
@@ -920,25 +818,24 @@ def Xassembler : Separate<["-"], "Xassembler">,
   Group<CompileOnly_Group>;
 def Xclang : Separate<["-"], "Xclang">,
   HelpText<"Pass <arg> to clang -cc1">, MetaVarName<"<arg>">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption]>,
+  Flags<[NoXarchOption]>,
   Group<CompileOnly_Group>;
 def Xclangas : Separate<["-"], "Xclangas">,
   HelpText<"Pass <arg> to clang -cc1as">, MetaVarName<"<arg>">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption]>,
+  Flags<[NoXarchOption]>,
   Group<CompileOnly_Group>;
 def : Joined<["-"], "Xclang=">, Group<CompileOnly_Group>,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption]>,
+  Flags<[NoXarchOption]>,
   Alias<Xclang>,
   HelpText<"Alias for -Xclang">, MetaVarName<"<arg>">;
 def : Joined<["-"], "Xclangas=">, Group<CompileOnly_Group>,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption]>,
+  Flags<[NoXarchOption]>,
   Alias<Xclangas>,
   HelpText<"Alias for -Xclangas">, MetaVarName<"<arg>">;
 def z : Separate<["-"], "z">, Flags<[LinkerInput]>,
   HelpText<"Pass -z <arg> to the linker">, MetaVarName<"<arg>">,
   Group<Link_Group>;
 def Xlinker : Separate<["-"], "Xlinker">, Flags<[LinkerInput, RenderAsInput]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Pass <arg> to the linker">, MetaVarName<"<arg>">,
   Group<Link_Group>;
 def Xpreprocessor : Separate<["-"], "Xpreprocessor">, Group<Preprocessor_Group>,
@@ -965,17 +862,16 @@ def bundle__loader : Separate<["-"], "bundle_loader">;
 def bundle : Flag<["-"], "bundle">;
 def b : JoinedOrSeparate<["-"], "b">, Flags<[LinkerInput]>,
   HelpText<"Pass -b <arg> to the linker on AIX">, MetaVarName<"<arg>">,
-  Visibility<[ClangOption, FlangOption]>,
   Group<Link_Group>;
 
 def fcomplex_arithmetic_EQ : Joined<["-"], "fcomplex-arithmetic=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   Values<"full,improved,promoted,basic">, NormalizedValuesScope<"LangOptions">,
   NormalizedValues<["CX_Full", "CX_Improved", "CX_Promoted", "CX_Basic"]>,
   HelpText<"Controls the calculation methods of complex number multiplication and division.">;
 
 def complex_range_EQ : Joined<["-"], "complex-range=">, Group<f_Group>,
-  Visibility<[CC1Option, FC1Option]>,
+  Visibility<[CC1Option]>,
   Values<"full,improved,promoted,basic">, NormalizedValuesScope<"LangOptions">,
   NormalizedValues<["CX_Full", "CX_Improved", "CX_Promoted", "CX_Basic"]>,
   MarshallingInfoEnum<LangOpts<"ComplexRange">, "CX_Full">;
@@ -995,20 +891,17 @@ defm cx_fortran_rules: BoolOptionWithoutMarshalling<"f", "cx-fortran-rules",
 def client__name : JoinedOrSeparate<["-"], "client_name">;
 def combine : Flag<["-", "--"], "combine">, Flags<[NoXarchOption, Unsupported]>;
 def compatibility__version : JoinedOrSeparate<["-"], "compatibility_version">;
-def config : Joined<["--"], "config=">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>, MetaVarName<"<file>">,
+def config : Joined<["--"], "config=">, Flags<[NoXarchOption]>, MetaVarName<"<file>">,
   HelpText<"Specify configuration file">;
-def : Separate<["--"], "config">, Visibility<[ClangOption, FlangOption]>, Alias<config>;
+def : Separate<["--"], "config">, Alias<config>;
 def no_default_config : Flag<["--"], "no-default-config">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, FlangOption]>,
+  Flags<[NoXarchOption]>,
   HelpText<"Disable loading default configuration files">;
 def config_system_dir_EQ : Joined<["--"], "config-system-dir=">,
   Flags<[NoXarchOption, HelpHidden]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"System directory for configuration files">;
 def config_user_dir_EQ : Joined<["--"], "config-user-dir=">,
   Flags<[NoXarchOption, HelpHidden]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"User directory for configuration files">;
 def cpp_precomp : Flag<["-"], "cpp-precomp">, Group<clang_ignored_f_Group>;
 def current__version : JoinedOrSeparate<["-"], "current_version">;
@@ -1016,39 +909,13 @@ def cxx_isystem : JoinedOrSeparate<["-"], "cxx-isystem">, Group<clang_i_Group>,
   HelpText<"Add directory to the C++ SYSTEM include search path">,
   Visibility<[ClangOption, CC1Option]>,
   MetaVarName<"<directory>">;
-def c : Flag<["-"], "c">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>, Group<Action_Group>,
+def c : Flag<["-"], "c">, Flags<[NoXarchOption]>, Group<Action_Group>,
   HelpText<"Only run preprocess, compile, and assemble steps">;
 def fconvergent_functions : Flag<["-"], "fconvergent-functions">,
   Visibility<[ClangOption, CC1Option]>,
   HelpText< "Assume all functions may be convergent.">;
 def fno_convergent_functions : Flag<["-"], "fno-convergent-functions">,
   Visibility<[ClangOption, CC1Option]>;
-
-// Common offloading options
-let Group = offload_Group in {
-def offload_targets_EQ : CommaJoined<["--"], "offload-targets=">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpText<"Specify a list of target architectures to use for offloading.">;
-
-
-def offload_new_driver : Flag<["--"], "offload-new-driver">,
-  Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
-  HelpText<"Deprecated; the new driver is always used for offloading compilation.">;
-def no_offload_new_driver : Flag<["--"], "no-offload-new-driver">,
-  Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
-  HelpText<"Deprecated; the legacy offloading driver has been removed.">;
-
-
-
-
-
-
-
-
-
-}
-
 
 def emit_static_lib : Flag<["--"], "emit-static-lib">,
   HelpText<"Enable linker job to emit a static library.">;
@@ -1057,7 +924,6 @@ def emit_static_lib : Flag<["--"], "emit-static-lib">,
 // to Apple's libtool.
 def static_lib_target_arch_only : Flag<["--"],
   "static-lib-target-arch-only">,
-  Visibility<[ClangOption]>,
   HelpText<"Restrict the static library to the target architecture, ignoring "
            "other architectures present in universal inputs (Darwin only)">;
 defm static_lib_deterministic : BoolOptionWithoutMarshalling<"",
@@ -1072,21 +938,7 @@ defm static_lib_warn_no_symbols : BoolOptionWithoutMarshalling<"",
           "Warn about static library members that define no symbols">,
   NegFlag<SetFalse, [], [ClangOption]>, BothFlags<[]>, ["--"]>;
 def Xstatic_lib_tool : Separate<["-"], "Xstatic-lib-tool">,
-  Visibility<[ClangOption]>,
   HelpText<"Pass <arg> to the static library tool">, MetaVarName<"<arg>">;
-
-def mprintf_kind_EQ : Joined<["-"], "mprintf-kind=">, Group<m_Group>,
-  HelpText<"Specify the printf lowering scheme (AMDGPU only), allowed values are "
-  "\"hostcall\"(printing happens during kernel execution, this scheme "
-  "relies on hostcalls which require system to support pcie atomics) "
-  "and \"buffered\"(printing happens after all kernel threads exit, "
-  "this uses a printf buffer and does not rely on pcie atomic support)">,
-  Visibility<[ClangOption, CC1Option]>,
-  Values<"hostcall,buffered">,
-  NormalizedValuesScope<"TargetOptions::AMDGPUPrintfKind">,
-  NormalizedValues<["Hostcall", "Buffered"]>,
-  MarshallingInfoEnum<TargetOpts<"AMDGPUPrintfKindVal">, "Hostcall">;
-
 
 def dD : Flag<["-"], "dD">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Print macro definitions in -E mode in addition to normal output">;
@@ -1096,11 +948,11 @@ def dI : Flag<["-"], "dI">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>
 def dE : Flag<["-"], "dE">, Group<d_Group>, Visibility<[CC1Option]>,
   HelpText<"Print embed directives in -E mode in addition to normal output">,
   MarshallingInfoFlag<PreprocessorOutputOpts<"ShowEmbedDirectives">>;
-def dM : Flag<["-"], "dM">, Group<d_Group>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+def dM : Flag<["-"], "dM">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Print macro definitions in -E mode instead of normal output">;
 def dead__strip : Flag<["-"], "dead_strip">;
 def dependency_file : Separate<["-"], "dependency-file">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Filename (or -) to write dependency output to">,
   MarshallingInfoString<DependencyOutputOpts<"OutputFile">>;
 def module_dependency_dir : Separate<["-"], "module-dependency-dir">,
@@ -1115,10 +967,8 @@ def dumpdir : Separate<["-"], "dumpdir">, Visibility<[ClangOption, CC1Option]>,
   MetaVarName<"<dumppfx>">,
   HelpText<"Use <dumpfpx> as a prefix to form auxiliary and dump file names">;
 def dumpmachine : Flag<["-"], "dumpmachine">,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Display the compiler's target processor">;
 def dumpversion : Flag<["-"], "dumpversion">,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Display the version of the compiler">;
 def dumpspecs : Flag<["-"], "dumpspecs">, Flags<[Unsupported]>;
 def dylib__file : Separate<["-"], "dylib_file">;
@@ -1129,14 +979,12 @@ def dynamic : Flag<["-"], "dynamic">, Flags<[NoArgumentUnused]>;
 def d_Flag : Flag<["-"], "d">, Group<d_Group>;
 def d_Joined : Joined<["-"], "d">, Group<d_Group>;
 def emit_ast : Flag<["-"], "emit-ast">,
-  Visibility<[ClangOption]>,
   HelpText<"Emit Clang AST files for source inputs">;
 def emit_llvm : Flag<["-"], "emit-llvm">,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<Action_Group>,
   HelpText<"Use the LLVM representation for assembler and object files">;
 def end_no_unused_arguments : Flag<["--"], "end-no-unused-arguments">,
-  Visibility<[ClangOption]>,
   HelpText<"Start emitting warnings for unused driver arguments">;
 def exported__symbols__list : Separate<["-"], "exported_symbols_list">;
 def alias_list : Separate<["-"], "alias_list">, Flags<[LinkerInput]>;
@@ -1189,12 +1037,6 @@ defm apple_pragma_pack : BoolFOption<"apple-pragma-pack",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Enable Apple gcc-compatible #pragma pack handling">,
   NegFlag<SetFalse>>;
-def shared_libsan : Flag<["-"], "shared-libsan">,
-  HelpText<"Dynamically link the sanitizer runtime">;
-def static_libsan : Flag<["-"], "static-libsan">,
-  HelpText<"Statically link the sanitizer runtime (Not supported for ASan, TSan or UBSan on darwin)">;
-def : Flag<["-"], "shared-libasan">, Alias<shared_libsan>;
-def : Flag<["-"], "static-libasan">, Alias<static_libsan>;
 def fasm : Flag<["-"], "fasm">, Group<f_Group>;
 
 defm assume_unique_vtables : BoolFOption<"assume-unique-vtables",
@@ -1273,10 +1115,6 @@ defm experimental_library : BoolFOption<"experimental-library",
           "of features that will ship in the future for experimentation purposes">,
   NegFlag<SetFalse>>;
 
-def foffload_include_binary : Separate<["-"], "foffload-include-binary">,
-  Visibility<[CC1Option]>,
-  HelpText<"Incorporate offloading device-side binary into host object file.">,
-  MarshallingInfoString<CodeGenOpts<"OffloadBinaryToEmbedFile">>;
 def fembed_bitcode_EQ : Joined<["-"], "fembed-bitcode=">,
     Group<f_Group>, Flags<[NoXarchOption]>,
     Visibility<[ClangOption, CC1Option, CC1AsOption]>, MetaVarName<"<option>">,
@@ -1306,13 +1144,12 @@ def fdebug_compilation_dir : Separate<["-"], "fdebug-compilation-dir">,
     Visibility<[ClangOption, CC1Option, CC1AsOption]>,
     Alias<fdebug_compilation_dir_EQ>;
 def ffile_compilation_dir_EQ : Joined<["-"], "ffile-compilation-dir=">, Group<f_Group>,
-    Visibility<[ClangOption]>,
     HelpText<"The compilation directory to embed in the debug info.">;
 defm debug_info_for_profiling : BoolFOption<"debug-info-for-profiling",
   CodeGenOpts<"DebugInfoForProfiling">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Emit extra debug info to make sample profile more accurate">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption]>>;
+  NegFlag<SetFalse, [], [ClangOption]>>;
 defm debug_record_sysroot : BoolFOption<"debug-record-sysroot",
   CodeGenOpts<"DebugRecordSysroot">, DefaultTrue,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
@@ -1321,24 +1158,23 @@ defm debug_record_sysroot : BoolFOption<"debug-record-sysroot",
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
           "Scrub the sysroot path from debug info.">>;
 def fprofile_generate_cold_function_coverage : Flag<["-"], "fprofile-generate-cold-function-coverage">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Generate instrumented code to collect coverage info for cold functions into default.profraw file (overridden by '=' form of option or LLVM_PROFILE_FILE env var)">;
 def fprofile_generate_cold_function_coverage_EQ : Joined<["-"], "fprofile-generate-cold-function-coverage=">,
-    Group<f_Group>, Visibility<[ClangOption]>, MetaVarName<"<directory>">,
+    Group<f_Group>, MetaVarName<"<directory>">,
     HelpText<"Generate instrumented code to collect coverage info for cold functions into <directory>/default.profraw (overridden by LLVM_PROFILE_FILE env var)">;
 def ftemporal_profile : Flag<["-"], "ftemporal-profile">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Generate instrumented code to collect temporal information">;
 def fprofile_instr_generate : Flag<["-"], "fprofile-instr-generate">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Generate instrumented code to collect execution counts into default.profraw file (overridden by '=' form of option or LLVM_PROFILE_FILE env var)">;
 def fprofile_instr_generate_EQ : Joined<["-"], "fprofile-instr-generate=">,
-    Group<f_Group>, Visibility<[ClangOption]>, MetaVarName<"<file>">,
+    Group<f_Group>, MetaVarName<"<file>">,
     HelpText<"Generate instrumented code to collect execution counts into <file> (overridden by LLVM_PROFILE_FILE env var)">;
-def fprofile_instr_use : Flag<["-"], "fprofile-instr-use">, Group<f_Group>,
-    Visibility<[ClangOption]>;
+def fprofile_instr_use : Flag<["-"], "fprofile-instr-use">, Group<f_Group>;
 def fprofile_instr_use_EQ : Joined<["-"], "fprofile-instr-use=">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Use instrumentation data for profile-guided optimization">;
 def fprofile_remapping_file_EQ : Joined<["-"], "fprofile-remapping-file=">,
     Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -1346,34 +1182,32 @@ def fprofile_remapping_file_EQ : Joined<["-"], "fprofile-remapping-file=">,
     HelpText<"Use the remappings described in <file> to match the profile data against names in the program">,
     MarshallingInfoString<CodeGenOpts<"ProfileRemappingFile">>;
 def fprofile_generate : Flag<["-"], "fprofile-generate">,
-    Group<f_Group>, Visibility<[ClangOption, FlangOption, FC1Option]>,
+    Group<f_Group>,
     HelpText<"Generate instrumented code to collect execution counts into default.profraw (overridden by LLVM_PROFILE_FILE env var)">;
 def fprofile_generate_EQ : Joined<["-"], "fprofile-generate=">,
-    Group<f_Group>, Visibility<[ClangOption, FlangOption, FC1Option]>,
+    Group<f_Group>,
     MetaVarName<"<directory>">,
     HelpText<"Generate instrumented code to collect execution counts into <directory>/default.profraw (overridden by LLVM_PROFILE_FILE env var)">;
 def fcs_profile_generate : Flag<["-"], "fcs-profile-generate">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Generate instrumented code to collect context sensitive execution counts into default.profraw (overridden by LLVM_PROFILE_FILE env var)">;
 def fcs_profile_generate_EQ : Joined<["-"], "fcs-profile-generate=">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     MetaVarName<"<directory>">,
     HelpText<"Generate instrumented code to collect context sensitive execution counts into <directory>/default.profraw (overridden by LLVM_PROFILE_FILE env var)">;
-def fprofile_use : Flag<["-"], "fprofile-use">, Group<f_Group>,
-    Visibility<[ClangOption]>, Alias<fprofile_instr_use>;
+def fprofile_use : Flag<["-"], "fprofile-use">, Group<f_Group>, Alias<fprofile_instr_use>;
 def fprofile_use_EQ : Joined<["-"], "fprofile-use=">,
     Group<f_Group>,
-    Visibility<[ClangOption, FlangOption, FC1Option]>,
     MetaVarName<"<pathname>">,
     HelpText<"Use instrumentation data for profile-guided optimization. If pathname is a directory, it reads from <pathname>/default.profdata. Otherwise, it reads from file <pathname>.">;
 def fno_profile_instr_generate : Flag<["-"], "fno-profile-instr-generate">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Disable generation of profile instrumentation.">;
 def fno_profile_generate : Flag<["-"], "fno-profile-generate">,
-    Group<f_Group>, Visibility<[ClangOption, FlangOption]>,
+    Group<f_Group>,
     HelpText<"Disable generation of profile instrumentation.">;
 def fno_profile_instr_use : Flag<["-"], "fno-profile-instr-use">,
-    Group<f_Group>, Visibility<[ClangOption]>,
+    Group<f_Group>,
     HelpText<"Disable using instrumentation data for profile-guided optimization">;
 def fno_profile_use : Flag<["-"], "fno-profile-use">,
     Alias<fno_profile_instr_use>;
@@ -1481,8 +1315,7 @@ defm borland_extensions : BoolFOption<"borland-extensions",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Accept non-standard constructs supported by the Borland compiler">,
   NegFlag<SetFalse>>;
-def fbuiltin : Flag<["-"], "fbuiltin">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption, FC1Option]>;
+def fbuiltin : Flag<["-"], "fbuiltin">, Group<f_Group>;
 def fbuiltin_module_map : Flag <["-"], "fbuiltin-module-map">, Group<f_Group>,
   Flags<[]>, HelpText<"Load the clang builtins module map file.">;
 defm caret_diagnostics : BoolFOption<"caret-diagnostics",
@@ -1496,19 +1329,16 @@ def fclang_abi_compat_EQ : Joined<["-"], "fclang-abi-compat=">, Group<f_clang_Gr
 def fclasspath_EQ : Joined<["-"], "fclasspath=">, Group<f_Group>;
 def fcolor_diagnostics : Flag<["-"], "fcolor-diagnostics">, Group<f_Group>,
 
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enable colors in diagnostics">;
 def fno_color_diagnostics : Flag<["-"], "fno-color-diagnostics">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable colors in diagnostics">;
 def : Flag<["-"], "fdiagnostics-color">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   Alias<fcolor_diagnostics>;
 def : Flag<["-"], "fno-diagnostics-color">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   Alias<fno_color_diagnostics>;
 def fdiagnostics_color_EQ : Joined<["-"], "fdiagnostics-color=">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   Values<"auto,always,never">,
   HelpText<"When to use colors in diagnostics">;
 def fansi_escape_codes : Flag<["-"], "fansi-escape-codes">, Group<f_Group>,
@@ -1539,11 +1369,9 @@ within a command line are combined with spaces; spaces and backslashes within an
 argument are escaped with backslashes. This format differs from the format of
 the equivalent section produced by GCC with the -frecord-gcc-switches flag.
 This option is currently only supported on ELF targets.}]>,
-  Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+  Group<f_Group>;
 def fno_record_command_line : Flag<["-"], "fno-record-command-line">,
-  Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+  Group<f_Group>;
 def : Flag<["-"], "frecord-gcc-switches">, Alias<frecord_command_line>;
 def : Flag<["-"], "fno-record-gcc-switches">, Alias<fno_record_command_line>;
 def fcommon : Flag<["-"], "fcommon">, Group<f_Group>,
@@ -1590,22 +1418,20 @@ def fconstexpr_backtrace_limit_EQ : Joined<["-"], "fconstexpr-backtrace-limit=">
   HelpText<"Set the maximum number of entries to print in a constexpr evaluation backtrace (0 = no limit)">,
   MarshallingInfoInt<DiagnosticOpts<"ConstexprBacktraceLimit">, "DiagnosticOptions::DefaultConstexprBacktraceLimit">;
 def fcrash_diagnostics_EQ : Joined<["-"], "fcrash-diagnostics=">, Group<f_clang_Group>,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption]>,
+  Flags<[NoArgumentUnused]>,
   HelpText<"Set level of crash diagnostic reporting, (option: off, compiler, all)">;
 def fcrash_diagnostics : Flag<["-"], "fcrash-diagnostics">, Group<f_clang_Group>,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption]>,
+  Flags<[NoArgumentUnused]>,
   HelpText<"Enable crash diagnostic reporting (default)">, Alias<fcrash_diagnostics_EQ>, AliasArgs<["compiler"]>;
 def fno_crash_diagnostics : Flag<["-"], "fno-crash-diagnostics">, Group<f_clang_Group>,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption]>,
+  Flags<[NoArgumentUnused]>,
   Alias<gen_reproducer_eq>, AliasArgs<["off"]>,
   HelpText<"Disable auto-generation of preprocessed source files and a script for reproduction during a clang crash">;
 def fcrash_diagnostics_dir : Joined<["-"], "fcrash-diagnostics-dir=">,
   Group<f_clang_Group>, Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption]>,
   HelpText<"Put crash-report files in <dir>">, MetaVarName<"<dir>">;
 def fcrash_diagnostics_tar : Joined<["-"], "fcrash-diagnostics-tar=">,
   Group<f_clang_Group>, Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption]>,
   HelpText<"Put crash-report tarball at <path>">, MetaVarName<"<path>">;
 def fcreate_profile : Flag<["-"], "fcreate-profile">, Group<f_Group>;
 defm cxx_exceptions: BoolFOption<"cxx-exceptions",
@@ -1677,16 +1503,16 @@ def fdiagnostics_show_template_tree : Flag<["-"], "fdiagnostics-show-template-tr
     HelpText<"Print a template comparison tree for differing templates">,
     MarshallingInfoFlag<DiagnosticOpts<"ShowTemplateTree">>;
 def fverify_intermediate_code : Flag<["-"], "fverify-intermediate-code">,
-  Group<f_clang_Group>, Visibility<[ClangOption]>,
+  Group<f_clang_Group>,
   HelpText<"Enable verification of LLVM IR">;
 def fno_verify_intermediate_code : Flag<["-"], "fno-verify-intermediate-code">,
-  Group<f_clang_Group>, Visibility<[ClangOption]>,
+  Group<f_clang_Group>,
   HelpText<"Disable verification of LLVM IR">;
 def fdiscard_value_names : Flag<["-"], "fdiscard-value-names">,
-  Group<f_clang_Group>, Visibility<[ClangOption]>,
+  Group<f_clang_Group>,
   HelpText<"Discard value names in LLVM IR">;
 def fno_discard_value_names : Flag<["-"], "fno-discard-value-names">,
-  Group<f_clang_Group>, Visibility<[ClangOption]>,
+  Group<f_clang_Group>,
   HelpText<"Do not discard value names in LLVM IR">;
 defm dollars_in_identifiers : BoolFOption<"dollars-in-identifiers",
   LangOpts<"DollarIdents">, Default<!strconcat("!", asm_preprocessor.KeyPath)>,
@@ -1725,8 +1551,7 @@ defm emulated_tls : BoolFOption<"emulated-tls",
           "Use emutls functions to access thread_local variables">,
   NegFlag<SetFalse>>;
 def fencoding_EQ : Joined<["-"], "fencoding=">, Group<f_Group>;
-def ferror_limit_EQ : Joined<["-"], "ferror-limit=">, Group<f_Group>,
-  Visibility<[ClangOption]>;
+def ferror_limit_EQ : Joined<["-"], "ferror-limit=">, Group<f_Group>;
 defm exceptions : BoolFOption<"exceptions",
   LangOpts<"Exceptions">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
@@ -1765,7 +1590,6 @@ def winx64_eh_unwind_EQ
 // Legacy flag — driver only, not passed to cc1. The driver translates it.
 def winx64_eh_unwindv2_EQ
     : Joined<["-"], "fwinx64-eh-unwindv2=">, Group<f_Group>,
-    Visibility<[ClangOption]>,
       HelpText<"(Legacy) Generate unwind v2 (epilog) information for x64 Windows">,
       Values<"disabled,best-effort,required">;
 def win_cfg_mechanism
@@ -1777,7 +1601,6 @@ def win_cfg_mechanism
       NormalizedValuesScope<"llvm::ControlFlowGuardMechanism">,
       MarshallingInfoEnum<CodeGenOpts<"WinControlFlowGuardMechanism">, "Automatic">;
 def fexcess_precision_EQ : Joined<["-"], "fexcess-precision=">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Allows control over excess precision on targets where native "
   "support for the precision types is not available. By default, excess "
   "precision is used to calculate intermediate results following the "
@@ -1837,9 +1660,9 @@ def ffp_exception_behavior_EQ : Joined<["-"], "ffp-exception-behavior=">, Group<
   MarshallingInfoEnum<LangOpts<"FPExceptionMode">, "FPE_Default">;
 defm fast_math : BoolFOption<"fast-math",
   LangOpts<"FastMath">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FC1Option, FlangOption],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow aggressive, lossy floating-point optimizations">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option, FC1Option, FlangOption]>>;
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm math_errno : BoolFOption<"math-errno",
   LangOpts<"MathErrno">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
@@ -1853,8 +1676,7 @@ def fextend_args_EQ : Joined<["-"], "fextend-arguments=">, Group<f_Group>,
   NormalizedValues<["ExtendTo32", "ExtendTo64"]>,
   NormalizedValuesScope<"LangOptions::ExtendArgsKind">,
   MarshallingInfoEnum<LangOpts<"ExtendIntArgs">,"ExtendTo32">;
-def fbracket_depth_EQ : Joined<["-"], "fbracket-depth=">, Group<f_Group>,
-  Visibility<[ClangOption]>;
+def fbracket_depth_EQ : Joined<["-"], "fbracket-depth=">, Group<f_Group>;
 def fsignaling_math : Flag<["-"], "fsignaling-math">, Group<f_Group>;
 def fno_signaling_math : Flag<["-"], "fno-signaling-math">, Group<f_Group>;
 defm jump_tables : BoolFOption<"jump-tables",
@@ -1880,8 +1702,8 @@ defm keep_persistent_storage_variables : BoolFOption<"keep-persistent-storage-va
           " keeping all variables that have a persistent storage duration, including global, static and thread-local variables, to guarantee that they can be directly addressed">>;
 defm keep_inline_functions : BoolFOption<"keep-inline-functions",
   CodeGenOpts<"KeepInlineFunctions">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption], "Keep">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption], "Don't keep">,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Keep">,
+  NegFlag<SetFalse, [], [ClangOption], "Don't keep">,
   BothFlags<[], [],
           " inline functions whose definition is owned by this translation unit, even if they are inlined into all callers.">>;
 defm fixed_point : BoolFOption<"fixed-point",
@@ -1914,363 +1736,21 @@ def fsymbol_partition_EQ : Joined<["-"], "fsymbol-partition=">, Group<f_Group>,
 
 defm atomic_remote_memory : BoolFOption<"atomic-remote-memory",
   LangOpts<"AtomicRemoteMemory">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option], "May have">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption], "Assume no">,
-  BothFlags<[], [ClangOption, FlangOption], " atomic operations on remote memory">>;
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "May have">,
+  NegFlag<SetFalse, [], [ClangOption], "Assume no">,
+  BothFlags<[], [ClangOption], " atomic operations on remote memory">>;
 
 defm atomic_fine_grained_memory : BoolFOption<"atomic-fine-grained-memory",
   LangOpts<"AtomicFineGrainedMemory">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option], "May have">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption], "Assume no">,
-  BothFlags<[], [ClangOption, FlangOption], " atomic operations on fine-grained memory">>;
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "May have">,
+  NegFlag<SetFalse, [], [ClangOption], "Assume no">,
+  BothFlags<[], [ClangOption], " atomic operations on fine-grained memory">>;
 
 defm atomic_ignore_denormal_mode : BoolFOption<"atomic-ignore-denormal-mode",
   LangOpts<"AtomicIgnoreDenormalMode">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option], "Allow">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption], "Disallow">,
-  BothFlags<[], [ClangOption, FlangOption], " atomic operations to ignore denormal mode">>;
-
-// Begin sanitizer flags. These should all be core options exposed in all driver
-// modes.
-let Visibility = [ClangOption, CC1Option] in {
-
-def fsanitize_EQ : CommaJoined<["-"], "fsanitize=">, Group<f_clang_Group>,
-                   MetaVarName<"<check>">,
-                   HelpText<"Turn on runtime checks for various forms of undefined "
-                            "or suspicious behavior. See user manual for available checks">;
-def fno_sanitize_EQ : CommaJoined<["-"], "fno-sanitize=">, Group<f_clang_Group>,
-                      Visibility<[ClangOption]>;
-def fsanitize_ignore_for_ubsan_feature_EQ
-    : CommaJoined<["-"], "fsanitize-ignore-for-ubsan-feature=">,
-      Group<f_clang_Group>,
-      MetaVarName<"<check>">,
-      HelpText<
-          "Prevents `__has_feature(undefined_behavior_sanitizer)` from "
-          "evaluating true for "
-          "these UBSan checks. See user manual for available UBSan checks">;
-
-def fsanitize_ignorelist_EQ : Joined<["-"], "fsanitize-ignorelist=">,
-  Group<f_clang_Group>, HelpText<"Path to ignorelist file for sanitizers">;
-def : Joined<["-"], "fsanitize-blacklist=">,
-  Group<f_clang_Group>, Flags<[HelpHidden]>, Alias<fsanitize_ignorelist_EQ>,
-  HelpText<"Alias for -fsanitize-ignorelist=">;
-
-def fsanitize_system_ignorelist_EQ : Joined<["-"], "fsanitize-system-ignorelist=">,
-  HelpText<"Path to system ignorelist file for sanitizers">,
-  Visibility<[ClangOption, CC1Option]>;
-
-def fno_sanitize_ignorelist : Flag<["-"], "fno-sanitize-ignorelist">,
-  Group<f_clang_Group>, HelpText<"Don't use ignorelist file for sanitizers">;
-def : Flag<["-"], "fno-sanitize-blacklist">,
-  Group<f_clang_Group>, Flags<[HelpHidden]>, Alias<fno_sanitize_ignorelist>;
-
-def fsanitize_memory_track_origins_EQ : Joined<["-"], "fsanitize-memory-track-origins=">,
-                                        Group<f_clang_Group>,
-                                        HelpText<"Enable origins tracking in MemorySanitizer">,
-                                        MarshallingInfoInt<CodeGenOpts<"SanitizeMemoryTrackOrigins">>;
-def fsanitize_memory_track_origins : Flag<["-"], "fsanitize-memory-track-origins">,
-                                     Group<f_clang_Group>,
-                                     Alias<fsanitize_memory_track_origins_EQ>, AliasArgs<["2"]>,
-                                     HelpText<"Enable origins tracking in MemorySanitizer">;
-def fno_sanitize_memory_track_origins : Flag<["-"], "fno-sanitize-memory-track-origins">,
-                                        Group<f_clang_Group>,
-                                        Visibility<[ClangOption]>,
-                                        HelpText<"Disable origins tracking in MemorySanitizer">;
-def fsanitize_address_outline_instrumentation : Flag<["-"], "fsanitize-address-outline-instrumentation">,
-                                                Group<f_clang_Group>,
-                                                HelpText<"Always generate function calls for address sanitizer instrumentation">;
-def fno_sanitize_address_outline_instrumentation : Flag<["-"], "fno-sanitize-address-outline-instrumentation">,
-                                                   Group<f_clang_Group>,
-                                                   HelpText<"Use default code inlining logic for the address sanitizer">;
-def fsanitize_type_outline_instrumentation : Flag<["-"], "fsanitize-type-outline-instrumentation">,
-                                                Group<f_clang_Group>,
-                                                HelpText<"Always generate function calls for type sanitizer instrumentation">;
-def fno_sanitize_type_outline_instrumentation : Flag<["-"], "fno-sanitize-type-outline-instrumentation">,
-                                                   Group<f_clang_Group>,
-                                                   HelpText<"Use code inlining logic for the type sanitizer">;
-defm sanitize_stable_abi
-  : OptInCC1FFlag<"sanitize-stable-abi", "Stable  ", "Conventional ",
-    "ABI instrumentation for sanitizer runtime. Default: Conventional">;
-
-def fsanitize_memtag_mode_EQ : Joined<["-"], "fsanitize-memtag-mode=">,
-                                        Group<f_clang_Group>,
-                                        HelpText<"Set default MTE mode to 'sync' (default) or 'async'">;
-def fsanitize_hwaddress_experimental_aliasing
-  : Flag<["-"], "fsanitize-hwaddress-experimental-aliasing">,
-    Group<f_clang_Group>,
-    HelpText<"Enable aliasing mode in HWAddressSanitizer">;
-def fno_sanitize_hwaddress_experimental_aliasing
-  : Flag<["-"], "fno-sanitize-hwaddress-experimental-aliasing">,
-    Group<f_clang_Group>,
-    Visibility<[ClangOption]>,
-    HelpText<"Disable aliasing mode in HWAddressSanitizer">;
-defm sanitize_memory_use_after_dtor : BoolOption<"f", "sanitize-memory-use-after-dtor",
-  CodeGenOpts<"SanitizeMemoryUseAfterDtor">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption], "Disable">,
-  BothFlags<[], [ClangOption], " use-after-destroy detection in MemorySanitizer">>,
-  Group<f_clang_Group>;
-def fsanitize_address_field_padding : Joined<["-"], "fsanitize-address-field-padding=">,
-                                        Group<f_clang_Group>,
-                                        HelpText<"Level of field padding for AddressSanitizer">,
-                                        MarshallingInfoInt<LangOpts<"SanitizeAddressFieldPadding">>;
-defm sanitize_address_use_after_scope : BoolOption<"f", "sanitize-address-use-after-scope",
-  CodeGenOpts<"SanitizeAddressUseAfterScope">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption],
-          "Disable">,
-  BothFlags<[], [ClangOption], " use-after-scope detection in AddressSanitizer">>,
-  Group<f_clang_Group>;
-defm sanitize_address_poison_custom_array_cookie : BoolOption<"f", "sanitize-address-poison-custom-array-cookie",
-  CodeGenOpts<"SanitizeAddressPoisonCustomArrayCookie">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption], "Disable">,
-  BothFlags<[], [ClangOption], " poisoning array cookies when using custom operator new[] in AddressSanitizer">>,
-  DocBrief<[{Enable "poisoning" array cookies when allocating arrays with a
-custom operator new[] in Address Sanitizer, preventing accesses to the
-cookies from user code. An array cookie is a small implementation-defined
-header added to certain array allocations to record metadata such as the
-length of the array. Accesses to array cookies from user code are technically
-allowed by the standard but are more likely to be the result of an
-out-of-bounds array access.
-
-An operator new[] is "custom" if it is not one of the allocation functions
-provided by the C++ standard library. Array cookies from non-custom allocation
-functions are always poisoned.}]>,
-  Group<f_clang_Group>;
-defm sanitize_address_globals_dead_stripping : BoolOption<"f", "sanitize-address-globals-dead-stripping",
-  CodeGenOpts<"SanitizeAddressGlobalsDeadStripping">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Enable linker dead stripping of globals in AddressSanitizer">,
-  NegFlag<SetFalse, [], [ClangOption], "Disable linker dead stripping of globals in AddressSanitizer">>,
-  Group<f_clang_Group>;
-defm sanitize_address_use_odr_indicator : BoolOption<"f", "sanitize-address-use-odr-indicator",
-  CodeGenOpts<"SanitizeAddressUseOdrIndicator">, DefaultTrue,
-  PosFlag<SetTrue, [], [ClangOption], "Enable ODR indicator globals to avoid false ODR violation"
-            " reports in partially sanitized programs at the cost of an increase in binary size">,
-  NegFlag<SetFalse, [], [ClangOption], "Disable ODR indicator globals">>,
-  Group<f_clang_Group>;
-defm sanitize_memory_param_retval
-    : BoolFOption<"sanitize-memory-param-retval",
-        CodeGenOpts<"SanitizeMemoryParamRetval">,
-        DefaultTrue,
-        PosFlag<SetTrue, [], [ClangOption, CC1Option], "Enable">,
-        NegFlag<SetFalse, [], [ClangOption], "Disable">,
-        BothFlags<[], [ClangOption], " detection of uninitialized parameters and return values">>;
-//// Note: This flag was introduced when it was necessary to distinguish between
-//       ABI for correct codegen.  This is no longer needed, but the flag is
-//       not removed since targeting either ABI will behave the same.
-//       This way we cause no disturbance to existing scripts & code, and if we
-//       want to use this flag in the future we will cause no disturbance then
-//       either.
-def fsanitize_hwaddress_abi_EQ
-    : Joined<["-"], "fsanitize-hwaddress-abi=">,
-      Group<f_clang_Group>,
-      HelpText<"Select the HWAddressSanitizer ABI to target (interceptor or platform, default interceptor). This option is currently unused.">;
-def fsanitize_recover_EQ : CommaJoined<["-"], "fsanitize-recover=">,
-                           Group<f_clang_Group>,
-                           HelpText<"Enable recovery for specified sanitizers">;
-def fno_sanitize_recover_EQ : CommaJoined<["-"], "fno-sanitize-recover=">,
-                              Group<f_clang_Group>,
-                              Visibility<[ClangOption]>,
-                              HelpText<"Disable recovery for specified sanitizers">;
-def fsanitize_recover : Flag<["-"], "fsanitize-recover">, Group<f_clang_Group>,
-                        Alias<fsanitize_recover_EQ>, AliasArgs<["all"]>;
-def fno_sanitize_recover : Flag<["-"], "fno-sanitize-recover">,
-                           Visibility<[ClangOption]>,
-                           Group<f_clang_Group>,
-                           Alias<fno_sanitize_recover_EQ>, AliasArgs<["all"]>;
-def fsanitize_trap_EQ : CommaJoined<["-"], "fsanitize-trap=">, Group<f_clang_Group>,
-                        HelpText<"Enable trapping for specified sanitizers">;
-def fno_sanitize_trap_EQ : CommaJoined<["-"], "fno-sanitize-trap=">, Group<f_clang_Group>,
-                           Visibility<[ClangOption]>,
-                           HelpText<"Disable trapping for specified sanitizers">;
-def fsanitize_trap : Flag<["-"], "fsanitize-trap">, Group<f_clang_Group>,
-                     Alias<fsanitize_trap_EQ>, AliasArgs<["all"]>,
-                     HelpText<"Enable trapping for all sanitizers">;
-def fno_sanitize_trap : Flag<["-"], "fno-sanitize-trap">, Group<f_clang_Group>,
-                        Alias<fno_sanitize_trap_EQ>, AliasArgs<["all"]>,
-                        Visibility<[ClangOption]>,
-                        HelpText<"Disable trapping for all sanitizers">;
-def fsanitize_merge_handlers_EQ
-    : CommaJoined<["-"], "fsanitize-merge=">,
-      Group<f_clang_Group>,
-      HelpText<"Allow compiler to merge handlers for specified sanitizers">;
-def fno_sanitize_merge_handlers_EQ
-    : CommaJoined<["-"], "fno-sanitize-merge=">,
-      Group<f_clang_Group>,
-      HelpText<"Do not allow compiler to merge handlers for specified sanitizers">;
-def fsanitize_merge_handlers : Flag<["-"], "fsanitize-merge">, Group<f_clang_Group>,
-                     Alias<fsanitize_merge_handlers_EQ>, AliasArgs<["all"]>,
-                     HelpText<"Allow compiler to merge handlers for all sanitizers">;
-def fno_sanitize_merge_handlers : Flag<["-"], "fno-sanitize-merge">, Group<f_clang_Group>,
-                        Alias<fno_sanitize_merge_handlers_EQ>, AliasArgs<["all"]>,
-                        Visibility<[ClangOption]>,
-                        HelpText<"Do not allow compiler to merge handlers for any sanitizers">;
-def fsanitize_annotate_debug_info_EQ
-    : CommaJoined<["-"], "fsanitize-annotate-debug-info=">,
-      Group<f_clang_Group>,
-      HelpText<"Annotate sanitizer instrumentation with extra debug info for "
-               "the specified sanitizers, if supported">;
-def fno_sanitize_annotate_debug_info_EQ
-    : CommaJoined<["-"], "fno-sanitize-annotate-debug-info=">,
-      Group<f_clang_Group>,
-      HelpText<"Do not allow compiler to annotate sanitizer instrumentation "
-               "with extra debug info for the specified sanitizers">;
-def fsanitize_annotate_debug_info
-    : Flag<["-"], "fsanitize-annotate-debug-info">,
-      Group<f_clang_Group>,
-      Alias<fsanitize_annotate_debug_info_EQ>,
-      AliasArgs<["all"]>,
-      HelpText<"Allow compiler to annotate sanitizer instrumentation with "
-               "extra debug info for all sanitizers, where supported">;
-def fno_sanitize_annotate_debug_info
-    : Flag<["-"], "fno-sanitize-annotate-debug-info">,
-      Group<f_clang_Group>,
-      Alias<fno_sanitize_annotate_debug_info_EQ>,
-      AliasArgs<["all"]>,
-      Visibility<[ClangOption]>,
-      HelpText<"Do not allow compiler to annotate sanitizer instrumentation "
-               "with extra debug info for any sanitizers">;
-def fsanitize_undefined_trap_on_error
-    : Flag<["-"], "fsanitize-undefined-trap-on-error">, Group<f_clang_Group>,
-      Alias<fsanitize_trap_EQ>, AliasArgs<["undefined"]>;
-def fno_sanitize_undefined_trap_on_error
-    : Flag<["-"], "fno-sanitize-undefined-trap-on-error">, Group<f_clang_Group>,
-      Alias<fno_sanitize_trap_EQ>, AliasArgs<["undefined"]>;
-def fsanitize_debug_trap_reasons_EQ
-  : Joined<["-"], "fsanitize-debug-trap-reasons=">, Group<f_Group>,
-    Visibility<[ClangOption, CC1Option]>,
-    HelpText<"Set how trap reasons are emitted. "
-      "`none` - Not emitted. This gives the smallest debug info; "
-      "`basic` - Emit a fixed trap message per check type. This increases the "
-      "debug info size but not as much as `detailed`; "
-      "`detailed` - Emit a more detailed trap message. This increases the "
-      "debug info size the most. Default is `detailed`.">,
-    Values<"none,basic,detailed">,
-    NormalizedValuesScope<"CodeGenOptions::SanitizeDebugTrapReasonKind">,
-    NormalizedValues<["None", "Basic", "Detailed"]>,
-    MarshallingInfoEnum<CodeGenOpts<"SanitizeDebugTrapReasons">, "Detailed">;
-def fsanitize_debug_trap_reasons
-    : Flag<["-"], "fsanitize-debug-trap-reasons">, Group<f_clang_Group>,
-      Alias<fsanitize_debug_trap_reasons_EQ>, AliasArgs<["detailed"]>,
-      HelpText<"Alias for -fsanitize-debug-trap-reasons=detailed">;
-def fno_sanitize_debug_trap_reasons
-    : Flag<["-"], "fno-sanitize-debug-trap-reasons">, Group<f_clang_Group>,
-      Alias<fsanitize_debug_trap_reasons_EQ>, AliasArgs<["none"]>,
-      HelpText<"Alias for -fsanitize-debug-trap-reasons=none">;
-defm sanitize_minimal_runtime : BoolOption<"f", "sanitize-minimal-runtime",
-  CodeGenOpts<"SanitizeMinimalRuntime">, DefaultFalse,
-  PosFlag<SetTrue>,
-  NegFlag<SetFalse>>,
-  Group<f_clang_Group>;
-defm sanitize_handler_preserve_all_regs
-    : BoolOption<
-          "f", "sanitize-handler-preserve-all-regs",
-          CodeGenOpts<"SanitizeHandlerPreserveAllRegs">, DefaultFalse,
-          PosFlag<SetTrue, [], [],
-                  "Enable handlers with preserve_all calling convention">,
-          NegFlag<SetFalse, [], [],
-                  "Disable handlers with preserve_all calling convention">>,
-      Group<f_clang_Group>;
-defm sanitize_trap_loop : BoolOption<"f", "sanitize-trap-loop",
-  CodeGenOpts<"SanitizeTrapLoop">, DefaultFalse,
-  PosFlag<SetTrue, [], [],
-          "Use infinite loops in trapping mode">,
-  NegFlag<SetFalse, [], [],
-          "Do not use infinite loops in trapping mode">>,
-  Group<f_clang_Group>;
-def fsanitize_link_runtime : Flag<["-"], "fsanitize-link-runtime">,
-                           Group<f_clang_Group>;
-def fno_sanitize_link_runtime : Flag<["-"], "fno-sanitize-link-runtime">,
-                              Group<f_clang_Group>;
-def fsanitize_link_cxx_runtime : Flag<["-"], "fsanitize-link-c++-runtime">,
-                                 Group<f_clang_Group>;
-def fno_sanitize_link_cxx_runtime : Flag<["-"], "fno-sanitize-link-c++-runtime">,
-                                    Group<f_clang_Group>;
-defm sanitize_cfi_cross_dso : BoolOption<"f", "sanitize-cfi-cross-dso",
-  CodeGenOpts<"SanitizeCfiCrossDso">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption],
-          "Disable">,
-  BothFlags<[], [ClangOption], " control flow integrity (CFI) checks for cross-DSO calls.">>,
-  Group<f_clang_Group>;
-def fsanitize_cfi_icall_generalize_pointers : Flag<["-"], "fsanitize-cfi-icall-generalize-pointers">,
-                                              Group<f_clang_Group>,
-                                              HelpText<"Generalize pointers in CFI indirect call type signature checks">,
-                                              MarshallingInfoFlag<CodeGenOpts<"SanitizeCfiICallGeneralizePointers">>;
-def fsanitize_cfi_icall_normalize_integers : Flag<["-"], "fsanitize-cfi-icall-experimental-normalize-integers">,
-                                             Group<f_clang_Group>,
-                                             HelpText<"Normalize integers in CFI indirect call type signature checks">,
-                                             MarshallingInfoFlag<CodeGenOpts<"SanitizeCfiICallNormalizeIntegers">>;
-defm sanitize_cfi_canonical_jump_tables : BoolOption<"f", "sanitize-cfi-canonical-jump-tables",
-  CodeGenOpts<"SanitizeCfiCanonicalJumpTables">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Make">,
-  NegFlag<SetFalse, [], [ClangOption],
-          "Do not make">,
-  BothFlags<[], [ClangOption], " the jump table addresses canonical in the symbol table">>,
-  Group<f_clang_Group>;
-def fsanitize_undefined_ignore_overflow_pattern_EQ : CommaJoined<["-"], "fsanitize-undefined-ignore-overflow-pattern=">,
-  HelpText<"Specify the overflow patterns to exclude from arithmetic sanitizer instrumentation">,
-  Visibility<[ClangOption, CC1Option]>,
-  Values<"none,all,add-unsigned-overflow-test,add-signed-overflow-test,negated-unsigned-const,unsigned-post-decr-while">,
-  MarshallingInfoStringVector<LangOpts<"OverflowPatternExclusionValues">>;
-def fsanitize_thread_memory_access : Flag<["-"], "fsanitize-thread-memory-access">,
-                                     Group<f_clang_Group>,
-                                     HelpText<"Enable memory access instrumentation in ThreadSanitizer (default)">;
-def fno_sanitize_thread_memory_access : Flag<["-"], "fno-sanitize-thread-memory-access">,
-                                        Group<f_clang_Group>,
-                                        Visibility<[ClangOption]>,
-                                        HelpText<"Disable memory access instrumentation in ThreadSanitizer">;
-def fsanitize_thread_func_entry_exit : Flag<["-"], "fsanitize-thread-func-entry-exit">,
-                                       Group<f_clang_Group>,
-                                       HelpText<"Enable function entry/exit instrumentation in ThreadSanitizer (default)">;
-def fno_sanitize_thread_func_entry_exit : Flag<["-"], "fno-sanitize-thread-func-entry-exit">,
-                                          Group<f_clang_Group>,
-                                          Visibility<[ClangOption]>,
-                                          HelpText<"Disable function entry/exit instrumentation in ThreadSanitizer">;
-def fsanitize_thread_atomics : Flag<["-"], "fsanitize-thread-atomics">,
-                               Group<f_clang_Group>,
-                               HelpText<"Enable atomic operations instrumentation in ThreadSanitizer (default)">;
-def fno_sanitize_thread_atomics : Flag<["-"], "fno-sanitize-thread-atomics">,
-                                  Group<f_clang_Group>,
-                                  Visibility<[ClangOption]>,
-                                  HelpText<"Disable atomic operations instrumentation in ThreadSanitizer">;
-def fsanitize_undefined_strip_path_components_EQ : Joined<["-"], "fsanitize-undefined-strip-path-components=">,
-  Group<f_clang_Group>, MetaVarName<"<number>">,
-  HelpText<"Strip (or keep only, if negative) a given number of path components "
-           "when emitting check metadata.">,
-  MarshallingInfoInt<CodeGenOpts<"EmitCheckPathComponentsToStrip">, "0", "int">;
-def fsanitize_skip_hot_cutoff_EQ
-    : CommaJoined<["-"], "fsanitize-skip-hot-cutoff=">,
-      Group<f_clang_Group>,
-      HelpText<
-          "Exclude sanitization for the top hottest code responsible for "
-          "the given fraction of PGO counters "
-          "(0.0 [default] = skip none; 1.0 = skip all). "
-          "Argument format: <sanitizer1>=<value1>,<sanitizer2>=<value2>,...">;
-
-defm sanitize_alloc_token_fast_abi : BoolOption<"f", "sanitize-alloc-token-fast-abi",
-  CodeGenOpts<"SanitizeAllocTokenFastABI">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Use the AllocToken fast ABI">,
-  NegFlag<SetFalse, [], [ClangOption], "Use the default AllocToken ABI">>,
-  Group<f_clang_Group>;
-defm sanitize_alloc_token_extended : BoolOption<"f", "sanitize-alloc-token-extended",
-  CodeGenOpts<"SanitizeAllocTokenExtended">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption], "Disable">,
-  BothFlags<[], [ClangOption], " extended coverage to custom allocation functions">>,
-  Group<f_clang_Group>;
-
-} // end -f[no-]sanitize* flags
-
-def falloc_token_max_EQ : Joined<["-"], "falloc-token-max=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<N>">,
-  HelpText<"Limit to maximum N allocation tokens (0 = target SIZE_MAX)">;
-
-def falloc_token_mode_EQ : Joined<["-"], "falloc-token-mode=">,
-  Group<f_Group>, Visibility<[CC1Option]>,
-  HelpText<"Set the allocation token mode (experimental)">;
+  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Allow">,
+  NegFlag<SetFalse, [], [ClangOption], "Disallow">,
+  BothFlags<[], [ClangOption], " atomic operations to ignore denormal mode">>;
 
 def fallow_runtime_check_skip_hot_cutoff_EQ
     : Joined<["-"], "fallow-runtime-check-skip-hot-cutoff=">,
@@ -2288,20 +1768,20 @@ def funsafe_math_optimizations : Flag<["-"], "funsafe-math-optimizations">,
   ImpliedByAnyOf<[ffast_math.KeyPath]>;
 def fno_unsafe_math_optimizations : Flag<["-"], "fno-unsafe-math-optimizations">,
   Group<f_Group>;
-def fassociative_math : Flag<["-"], "fassociative-math">, Visibility<[ClangOption, FlangOption]>, Group<f_Group>;
-def fno_associative_math : Flag<["-"], "fno-associative-math">, Visibility<[ClangOption, FlangOption]>, Group<f_Group>;
+def fassociative_math : Flag<["-"], "fassociative-math">, Group<f_Group>;
+def fno_associative_math : Flag<["-"], "fno-associative-math">, Group<f_Group>;
 defm reciprocal_math : BoolFOption<"reciprocal-math",
   LangOpts<"AllowRecip">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FC1Option, FlangOption],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow division operations to be reassociated",
           [funsafe_math_optimizations.KeyPath]>,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option, FC1Option, FlangOption]>>;
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm approx_func : BoolFOption<"approx-func", LangOpts<"ApproxFunc">, DefaultFalse,
-   PosFlag<SetTrue, [], [ClangOption, CC1Option, FC1Option, FlangOption],
+   PosFlag<SetTrue, [], [ClangOption, CC1Option],
            "Allow certain math function calls to be replaced "
            "with an approximately equivalent calculation",
            [funsafe_math_optimizations.KeyPath]>,
-   NegFlag<SetFalse, [], [ClangOption, CC1Option, FC1Option, FlangOption]>>;
+   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm finite_math_only : BoolOptionWithoutMarshalling<"f", "finite-math-only",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow floating-point optimizations that "
@@ -2311,21 +1791,19 @@ defm finite_math_only : BoolOptionWithoutMarshalling<"f", "finite-math-only",
   NegFlag<SetFalse>>;
 defm signed_zeros : BoolFOption<"signed-zeros",
   LangOpts<"NoSignedZero">, DefaultFalse,
-  NegFlag<SetTrue, [], [ClangOption, CC1Option, FC1Option, FlangOption],
+  NegFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow optimizations that ignore the sign of floating point zeros",
             [funsafe_math_optimizations.KeyPath]>,
-  PosFlag<SetFalse, [], [ClangOption, CC1Option, FC1Option, FlangOption]>>;
+  PosFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 def fhonor_nans : Flag<["-"], "fhonor-nans">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Specify that floating-point optimizations are not allowed that "
            "assume arguments and results are not NANs.">;
-def fno_honor_nans : Flag<["-"], "fno-honor-nans">, Visibility<[ClangOption, FlangOption]>, Group<f_Group>;
+def fno_honor_nans : Flag<["-"], "fno-honor-nans">, Group<f_Group>;
 def fhonor_infinities : Flag<["-"], "fhonor-infinities">,
-  Group<f_Group>, Visibility<[ClangOption, FlangOption]>,
+  Group<f_Group>,
   HelpText<"Specify that floating-point optimizations are not allowed that "
            "assume arguments and results are not +-inf.">;
-def fno_honor_infinities : Flag<["-"], "fno-honor-infinities">,
-  Visibility<[ClangOption, FlangOption]>, Group<f_Group>;
+def fno_honor_infinities : Flag<["-"], "fno-honor-infinities">, Group<f_Group>;
 // This option was originally misspelt "infinites" [sic].
 def : Flag<["-"], "fhonor-infinites">, Alias<fhonor_infinities>;
 def : Flag<["-"], "fno-honor-infinites">, Alias<fno_honor_infinities>;
@@ -2338,7 +1816,7 @@ def fno_rounding_math : Flag<["-"], "fno-rounding-math">, Group<f_Group>,
 def ftrapping_math : Flag<["-"], "ftrapping-math">, Group<f_Group>;
 def fno_trapping_math : Flag<["-"], "fno-trapping-math">, Group<f_Group>;
 def ffp_contract : Joined<["-"], "ffp-contract=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   DocBrief<"Form fused FP ops (e.g. FMAs):"
   " fast (fuses across statements disregarding pragmas)"
   " | on (only fuses in the same statement unless dictated by pragmas)"
@@ -2357,10 +1835,10 @@ defm strict_float_cast_overflow : BoolFOption<"strict-float-cast-overflow",
 
 defm protect_parens : BoolFOption<"protect-parens",
   LangOpts<"ProtectParens">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Determines whether the optimizer honors parentheses when "
           "floating-point expressions are evaluated">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option, FlangOption, FC1Option]>>;
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 
 defm daz_ftz : SimpleMFlag<"daz-ftz",
   "Globally set", "Do not globally set",
@@ -2472,14 +1950,13 @@ def fexperimental_strict_floating_point : Flag<["-"], "fexperimental-strict-floa
   Group<f_clang_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enables the use of non-default rounding modes and non-default exception handling on targets that are not currently ready.">,
   MarshallingInfoFlag<LangOpts<"ExpStrictFP">>;
-def finput_charset_EQ : Joined<["-"], "finput-charset=">,
-  Visibility<[ClangOption, FlangOption, FC1Option]>, Group<f_Group>,
+def finput_charset_EQ : Joined<["-"], "finput-charset=">, Group<f_Group>,
   HelpText<"Specify the default character set for source files">;
 def fexec_charset_EQ : Joined<["-"], "fexec-charset=">, Group<f_Group>;
 def finstrument_functions
     : Flag<["-"], "finstrument-functions">,
       Group<f_Group>,
-      Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+      Visibility<[ClangOption, CC1Option]>,
       HelpText<"Generate calls to instrument function entry and exit">,
       MarshallingInfoFlag<CodeGenOpts<"InstrumentFunctions">>;
 def finstrument_functions_after_inlining : Flag<["-"], "finstrument-functions-after-inlining">, Group<f_Group>,
@@ -2580,22 +2057,21 @@ def fapple_link_rtlib : Flag<["-"], "fapple-link-rtlib">, Group<f_Group>,
   HelpText<"Force linking the clang builtins runtime library">;
 
 def flto_EQ : Joined<["-"], "flto=">,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<f_Group>,
   HelpText<"Set LTO mode">, Values<"full">;
-def flto_EQ_jobserver : Flag<["-"], "flto=jobserver">, Visibility<[ClangOption, FlangOption]>, Group<f_Group>,
+def flto_EQ_jobserver : Flag<["-"], "flto=jobserver">, Group<f_Group>,
   Alias<flto_EQ>, AliasArgs<["full"]>, HelpText<"Enable LTO in 'full' mode">;
-def flto_EQ_auto : Flag<["-"], "flto=auto">, Visibility<[ClangOption, FlangOption]>, Group<f_Group>,
+def flto_EQ_auto : Flag<["-"], "flto=auto">, Group<f_Group>,
   Alias<flto_EQ>, AliasArgs<["full"]>, HelpText<"Enable LTO in 'full' mode">;
 def flto : Flag<["-"], "flto">,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<f_Group>,
   Alias<flto_EQ>, AliasArgs<["full"]>, HelpText<"Enable LTO in 'full' mode">;
 def fno_lto : Flag<["-"], "fno-lto">,
-  Visibility<[ClangOption, CC1Option, FlangOption]>, Group<f_Group>,
+  Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
   HelpText<"Disable LTO mode (default)">;
 def flto_partitions_EQ : Joined<["-"], "flto-partitions=">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Number of partitions to use for parallel full LTO codegen, ld.lld only.">;
 def fmacro_backtrace_limit_EQ : Joined<["-"], "fmacro-backtrace-limit=">,
   Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -2653,7 +2129,6 @@ defm ms_volatile : BoolFOption<"ms-volatile",
           "Volatile loads and stores have acquire and release semantics">,
   NegFlag<SetFalse>>;
 def fmsc_version : Joined<["-"], "fmsc-version=">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Microsoft compiler version number to report in _MSC_VER (0 = don't define it (default))">;
 def fms_compatibility_version
     : Joined<["-"], "fms-compatibility-version=">,
@@ -2663,7 +2138,7 @@ def fms_compatibility_version
                "version number to report in _MSC_VER (0 = don't define it "
                "(default))">;
 def fms_runtime_lib_EQ : Joined<["-"], "fms-runtime-lib=">, Group<f_Group>,
-  Flags<[]>, Visibility<[ClangOption, FlangOption]>,
+  Flags<[]>,
   Values<"static,static_dbg,dll,dll_dbg">,
   HelpText<"Select Windows run-time library">,
   DocBrief<[{
@@ -2672,8 +2147,7 @@ to the cl flags /MT and /MTd which use the multithread, static version. "dll"
 and "dll_dbg" correspond to the cl flags /MD and /MDd which use the multithread,
 dll version.}]>;
 def fms_omit_default_lib : Joined<["-"], "fms-omit-default-lib">,
-  Group<f_Group>, Flags<[]>,
-  Visibility<[ClangOption]>;
+  Group<f_Group>, Flags<[]>;
 def fzos_extensions : Flag<["-"], "fzos-extensions">, Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Accept some non-standard constructs supported by the z/OS compiler">;
 def fno_zos_extensions : Flag<["-"], "fno-zos-extensions">, Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -2835,10 +2309,6 @@ def fno_modules_prune_non_affecting_module_map_files :
     Group<f_Group>, Flags<[]>, Visibility<[CC1Option]>,
     MarshallingInfoNegativeFlag<HeaderSearchOpts<"ModulesPruneNonAffectingModuleMaps">>,
     HelpText<"Do not prune non-affecting module map files when writing module files">;
-def fmodules_single_module_parse_mode :
-  Flag<["-"], "fmodules-single-module-parse-mode">,
-  Group<f_Group>, Flags<[]>, Visibility<[CC1Option]>,
-  MarshallingInfoFlag<PreprocessorOpts<"SingleModuleParseMode">>;
 
 def fincremental_extensions :
   Flag<["-"], "fincremental-extensions">,
@@ -2883,7 +2353,6 @@ defm pch_codegen: OptInCC1FFlag<"pch-codegen", "Generate ", "Do not generate ",
 defm pch_debuginfo: OptInCC1FFlag<"pch-debuginfo", "Generate ", "Do not generate ",
   "debug info for types in an object file built from this PCH and do not generate them elsewhere">;
 def ignore_pch : Flag<["-"], "ignore-pch">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable precompiled headers, overrides -emit-pch and -include-pch">;
 
 def fimplicit_module_maps : Flag <["-"], "fimplicit-module-maps">, Group<f_Group>,
@@ -2906,8 +2375,7 @@ def fbuiltin_headers_in_system_modules : Flag <["-"], "fbuiltin-headers-in-syste
   ShouldParseIf<fmodules.KeyPath>,
   HelpText<"builtin headers belong to system modules, and _Builtin_ modules are ignored for cstdlib headers">,
   MarshallingInfoFlag<LangOpts<"BuiltinHeadersInSystemModules">>;
-def fmodule_maps : Flag <["-"], "fmodule-maps">,
-  Visibility<[ClangOption]>, Alias<fimplicit_module_maps>;
+def fmodule_maps : Flag <["-"], "fmodule-maps">, Alias<fimplicit_module_maps>;
 def fmodule_name_EQ : Joined<["-"], "fmodule-name=">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   MetaVarName<"<name>">,
@@ -2960,10 +2428,8 @@ def fretain_comments_from_system_headers : Flag<["-"], "fretain-comments-from-sy
   Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoFlag<LangOpts<"CommentOpts.RetainCommentsFromSystemHeaders">>;
 def fmodule_header : Flag <["-"], "fmodule-header">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Build a C++20 Header Unit from a header">;
 def fmodule_header_EQ : Joined<["-"], "fmodule-header=">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   MetaVarName<"<kind>">,
   HelpText<"Build a C++20 Header Unit from a header that should be found in the user (fmodule-header=user) or system (fmodule-header=system) search path.">;
 
@@ -2982,7 +2448,7 @@ def fno_assume_sane_operator_new : Flag<["-"], "fno-assume-sane-operator-new">, 
   Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoNegativeFlag<CodeGenOpts<"AssumeSaneOperatorNew">>;
 def fno_builtin : Flag<["-"], "fno-builtin">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable implicit builtin knowledge of functions">;
 def fno_builtin_ : Joined<["-"], "fno-builtin-">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
@@ -3001,7 +2467,7 @@ def fno_inline_functions : Flag<["-"], "fno-inline-functions">, Group<f_clang_Gr
 def fno_inline : Flag<["-"], "fno-inline">, Group<f_clang_Group>,
   Visibility<[ClangOption, CC1Option]>;
 def fveclib : Joined<["-"], "fveclib=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
     HelpText<"Use the given vector functions library.\n"
              "  Note: -fveclib=libmvec on AArch64 requires GLIBC 2.40 or newer.">,
     HelpTextForVariants<[ClangOption, CC1Option],
@@ -3023,12 +2489,9 @@ def fno_module_file_deps : Flag <["-"], "fno-module-file-deps">, Group<f_Group>;
 def fmodule_file_deps_EQ : Joined<["-"], "fmodule-file-deps=">, Group<f_Group>,
   HelpText<"Include module files in dependency output">,
   Values<"none,all,direct">;
-def fno_ms_extensions : Flag<["-"], "fno-ms-extensions">, Group<f_Group>,
-  Visibility<[ClangOption]>;
-def fno_ms_compatibility : Flag<["-"], "fno-ms-compatibility">, Group<f_Group>,
-  Visibility<[ClangOption]>;
-def fno_omit_frame_pointer : Flag<["-"], "fno-omit-frame-pointer">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def fno_ms_extensions : Flag<["-"], "fno-ms-extensions">, Group<f_Group>;
+def fno_ms_compatibility : Flag<["-"], "fno-ms-compatibility">, Group<f_Group>;
+def fno_omit_frame_pointer : Flag<["-"], "fno-omit-frame-pointer">, Group<f_Group>;
 defm operator_names : BoolFOption<"operator-names",
   LangOpts<"CXXOperatorNames">, Default<cplusplus.KeyPath>,
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
@@ -3046,7 +2509,6 @@ defm diagnostics_show_line_numbers : BoolFOption<"diagnostics-show-line-numbers"
 def fno_stack_protector : Flag<["-"], "fno-stack-protector">, Group<f_Group>,
   HelpText<"Disable the use of stack protectors">;
 def fno_strict_aliasing : Flag<["-"], "fno-strict-aliasing">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable optimizations based on strict aliasing rules">;
 def fstruct_path_tbaa : Flag<["-"], "fstruct-path-tbaa">, Group<f_Group>;
 def fno_struct_path_tbaa : Flag<["-"], "fno-struct-path-tbaa">, Group<f_Group>;
@@ -3063,7 +2525,7 @@ defm use_cxa_atexit : BoolFOption<"use-cxa-atexit",
   PosFlag<SetTrue>>;
 def fno_unwind_tables : Flag<["-"], "fno-unwind-tables">, Group<f_Group>;
 def fno_verbose_asm : Flag<["-"], "fno-verbose-asm">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoNegativeFlag<CodeGenOpts<"AsmVerbose">>;
 def fno_working_directory : Flag<["-"], "fno-working-directory">, Group<f_Group>;
 defm application_extension : BoolFOption<"application-extension",
@@ -3100,7 +2562,6 @@ defm disable_block_signature_string : BoolFOption<"disable-block-signature-strin
   BothFlags<[], [CC1Option], " block signature string)">>;
 
 def fomit_frame_pointer : Flag<["-"], "fomit-frame-pointer">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Omit the frame pointer from functions that don't need it. "
   "Some stack unwinding cases, such as profilers and sanitizers, may prefer specifying -fno-omit-frame-pointer. "
   "On many targets, -O1 and higher omit the frame pointer by default. "
@@ -3109,7 +2570,7 @@ def fomit_frame_pointer : Flag<["-"], "fomit-frame-pointer">, Group<f_Group>,
 // Optimisation remark options
 //===----------------------------------------------------------------------===//
 
-let Visibility = [ClangOption, CC1Option, FC1Option, FlangOption] in {
+let Visibility = [ClangOption, CC1Option] in {
 
 def Rpass_EQ : Joined<["-"], "Rpass=">, Group<R_value_Group>,
   HelpText<"Report transformations performed by optimization passes whose "
@@ -3121,17 +2582,16 @@ def Rpass_analysis_EQ : Joined<["-"], "Rpass-analysis=">, Group<R_value_Group>,
   HelpText<"Report transformation analysis from optimization passes whose "
            "name matches the given POSIX regular expression">;
 def R_Joined : Joined<["-"], "R">, Group<R_Group>,
-  Visibility<[ClangOption]>,
   MetaVarName<"<remark>">, HelpText<"Enable the specified remark">;
 
-} // let Visibility = [ClangOption, CC1Option, FC1Option, FlangOption]
+} // let Visibility = [ClangOption, CC1Option]
 
 def fno_optimize_sibling_calls : Flag<["-"], "fno-optimize-sibling-calls">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable tail call optimization, keeping the call stack accurate">,
   MarshallingInfoFlag<CodeGenOpts<"DisableTailCalls">>;
 def foptimize_sibling_calls : Flag<["-"], "foptimize-sibling-calls">,
-  Group<f_Group>, Visibility<[ClangOption, FlangOption]>;
+  Group<f_Group>;
 defm escaping_block_tail_calls : BoolFOption<"escaping-block-tail-calls",
   CodeGenOpts<"NoEscapingBlockTailCalls">, DefaultFalse,
   NegFlag<SetTrue, [], [ClangOption, CC1Option]>,
@@ -3189,40 +2649,19 @@ def fno_direct_access_external_data : Flag<["-"], "fno-direct-access-external-da
   HelpText<"Use GOT indirection to reference external data symbols">;
 defm plt : BoolFOption<"plt",
   CodeGenOpts<"NoPLT">, DefaultFalse,
-  NegFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  NegFlag<SetTrue, [], [ClangOption, CC1Option],
           "Use GOT indirection instead of PLT to make external function calls (x86 and AArch64 only)">,
-  PosFlag<SetFalse, [], [FlangOption, FC1Option]>>;
+  PosFlag<SetFalse>>;
 defm ropi : BoolFOption<"ropi",
   LangOpts<"ROPI">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, FlangOption, CC1Option],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Generate read-only position independent code (ARM only)">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption, CC1Option]>>;
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm rwpi : BoolFOption<"rwpi",
   LangOpts<"RWPI">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, FlangOption, CC1Option],
-          "Generate read-write position independent code (ARM only)">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption, CC1Option]>>;
-defm tocdata : BoolOption<"m","tocdata",
-  CodeGenOpts<"AllTocData">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
-  "All suitable variables will have the TOC data transformation applied">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option],
-  "This is the default. TOC data transformation is not applied to any "
-  "variables. Only variables specified explicitly in -mtocdata= will "
-  "have the TOC data transformation.">,
-  BothFlags<[TargetSpecific], [ClangOption]>>, Group<m_Group>;
-def mtocdata_EQ : CommaJoined<["-"], "mtocdata=">,
-  Visibility<[ClangOption, CC1Option]>,
-  Flags<[TargetSpecific]>, Group<m_Group>,
-  HelpText<"Specifies a list of variables to which the TOC data transformation "
-           "will be applied.">,
-  MarshallingInfoStringVector<CodeGenOpts<"TocDataVarsUserSpecified">>;
-def mno_tocdata_EQ : CommaJoined<["-"], "mno-tocdata=">,
-  Visibility<[ClangOption, CC1Option]>,
-  Flags<[TargetSpecific]>, Group<m_Group>,
-  HelpText<"Specifies a list of variables to be exempt from the TOC data "
-           "transformation.">,
-  MarshallingInfoStringVector<CodeGenOpts<"NoTocDataVars">>;
+          "Generate read-write position independent code (ARM only)">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm preserve_as_comments : BoolFOption<"preserve-as-comments",
   CodeGenOpts<"PreserveAsmComments">, DefaultTrue,
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
@@ -3336,34 +2775,24 @@ def ftrivial_auto_var_init_max_size : Joined<["-"], "ftrivial-auto-var-init-max-
   HelpText<"Stop initializing trivial automatic stack variables if var size exceeds the specified number of instances (in bytes)">,
   MarshallingInfoInt<LangOpts<"TrivialAutoVarInitMaxSize">>;
 def fstandalone_debug : Flag<["-"], "fstandalone-debug">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Emit full debug info for all types used by the program">;
 def fno_standalone_debug : Flag<["-"], "fno-standalone-debug">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Limit debug information produced to reduce size of debug binary">;
-def flimit_debug_info : Flag<["-"], "flimit-debug-info">,
-  Visibility<[ClangOption]>, Alias<fno_standalone_debug>;
-def fno_limit_debug_info : Flag<["-"], "fno-limit-debug-info">,
-  Visibility<[ClangOption]>, Alias<fstandalone_debug>;
+def flimit_debug_info : Flag<["-"], "flimit-debug-info">, Alias<fno_standalone_debug>;
+def fno_limit_debug_info : Flag<["-"], "fno-limit-debug-info">, Alias<fstandalone_debug>;
 def fdebug_macro : Flag<["-"], "fdebug-macro">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Emit macro debug information">;
 def fno_debug_macro : Flag<["-"], "fno-debug-macro">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Do not emit macro debug information">;
 def fstrict_aliasing : Flag<["-"], "fstrict-aliasing">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Enable optimizations based on strict aliasing rules">;
 def fstrict_bool : Flag<["-"], "fstrict-bool">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Enable optimizations based on bool bit patterns never being "
     "anything other than 0 or 1">;
 def fno_strict_bool : Flag<["-"], "fno-strict-bool">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable optimizations based on bool bit patterns never being "
     "anything other than 0 or 1">;
 def fno_strict_bool_EQ : Joined<["-"], "fno-strict-bool=">, Group<f_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable optimizations based on bool bit patterns never being "
     "anything other than 0 or 1, specifying a conversion behavior.">,
   Values<"truncate,nonzero">;
@@ -3386,17 +2815,14 @@ defm strict_vtable_pointers : BoolFOption<"strict-vtable-pointers",
           "Enable optimizations based on the strict rules for"
             " overwriting polymorphic C++ objects">,
   NegFlag<SetFalse>>;
-def fstrict_overflow : Flag<["-"], "fstrict-overflow">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>;
-def fno_strict_overflow : Flag<["-"], "fno-strict-overflow">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def fstrict_overflow : Flag<["-"], "fstrict-overflow">, Group<f_Group>;
+def fno_strict_overflow : Flag<["-"], "fno-strict-overflow">, Group<f_Group>;
 def fpointer_tbaa : Flag<["-"], "fpointer-tbaa">, Group<f_Group>;
 def fdriver_only : Flag<["-"], "fdriver-only">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>,
   Group<Action_Group>, HelpText<"Only run the driver.">;
 def fsyntax_only : Flag<["-"], "fsyntax-only">,
   Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<Action_Group>,
   HelpText<"Run the preprocessor, parser and semantic analysis stages">;
 def ftabstop_EQ : Joined<["-"], "ftabstop=">, Group<f_Group>;
@@ -3420,8 +2846,7 @@ defm assumptions : BoolFOption<"assumptions",
           "Disable codegen and compile-time checks for C++23's [[assume]] attribute">,
   PosFlag<SetTrue>>;
 
-
-let Visibility = [ClangOption, FlangOption] in {
+let Visibility = [ClangOption] in {
 def fvectorize : Flag<["-"], "fvectorize">, Group<f_Group>,
   HelpText<"Enable the loop vectorization passes">;
 def fno_vectorize : Flag<["-"], "fno-vectorize">, Group<f_Group>;
@@ -3487,17 +2912,17 @@ def ftrap_function_EQ : Joined<["-"], "ftrap-function=">, Group<f_Group>,
   HelpText<"Issue call to specified function rather than a trap instruction">,
   MarshallingInfoString<CodeGenOpts<"TrapFuncName">>;
 def floop_interchange : Flag<["-"], "floop-interchange">, Group<f_Group>,
-  HelpText<"Enable the loop interchange pass">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+  HelpText<"Enable the loop interchange pass">, Visibility<[ClangOption, CC1Option]>;
 def fno_loop_interchange: Flag<["-"], "fno-loop-interchange">, Group<f_Group>,
-  HelpText<"Disable the loop interchange pass">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+  HelpText<"Disable the loop interchange pass">, Visibility<[ClangOption, CC1Option]>;
 defm experimental_loop_fusion
     : OptInCC1FFlag<"experimental-loop-fusion", "Enable", "Disable",
                     "Enable the loop fusion pass",
-                    [ClangOption, FlangOption, FC1Option]>;
+                    [ClangOption]>;
 def funroll_loops : Flag<["-"], "funroll-loops">, Group<f_Group>,
-  HelpText<"Turn on loop unroller">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+  HelpText<"Turn on loop unroller">, Visibility<[ClangOption, CC1Option]>;
 def fno_unroll_loops : Flag<["-"], "fno-unroll-loops">, Group<f_Group>,
-  HelpText<"Turn off loop unroller">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+  HelpText<"Turn off loop unroller">, Visibility<[ClangOption, CC1Option]>;
 def ffinite_loops: Flag<["-"],  "ffinite-loops">, Group<f_Group>,
   HelpText<"Assume all non-trivial loops are finite.">, Visibility<[ClangOption, CC1Option]>;
 def fno_finite_loops: Flag<["-"], "fno-finite-loops">, Group<f_Group>,
@@ -3534,7 +2959,7 @@ defm use_init_array : BoolFOption<"use-init-array",
 def fno_var_tracking : Flag<["-"], "fno-var-tracking">, Group<clang_ignored_f_Group>;
 def fverbose_asm : Flag<["-"], "fverbose-asm">, Group<f_Group>,
   HelpText<"Generate verbose assembly output">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+  Visibility<[ClangOption, CC1Option]>;
 def dA : Flag<["-"], "dA">, Alias<fverbose_asm>;
 defm visibility_from_dllstorageclass : BoolFOption<"visibility-from-dllstorageclass",
   LangOpts<"VisibilityFromDLLStorageClass">, DefaultFalse,
@@ -3639,12 +3064,12 @@ defm virtual_function_elimination : BoolFOption<"virtual-function-elimination",
   NegFlag<SetFalse>, BothFlags<[], [ClangOption]>>;
 
 def fwrapv : Flag<["-"], "fwrapv">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Treat signed integer overflow as two's complement">;
 def fno_wrapv : Flag<["-"], "fno-wrapv">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption]>;
+  Visibility<[ClangOption, CC1Option]>;
 def fwrapv_pointer : Flag<["-"], "fwrapv-pointer">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Treat pointer overflow as two's complement">;
 def fdefined_pointer_subtraction :
   Flag<["-"], "fdefined-pointer-subtraction">, Group<f_Group>,
@@ -3659,8 +3084,7 @@ def fdefined_pointer_subtraction :
     "to `char *` before subtracting them rather than relying on this flag."
   >,
   MarshallingInfoFlag<LangOpts<"StablePointerSubtraction">>;
-def fno_wrapv_pointer : Flag<["-"], "fno-wrapv-pointer">, Group<f_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def fno_wrapv_pointer : Flag<["-"], "fno-wrapv-pointer">, Group<f_Group>;
 def fwritable_strings : Flag<["-"], "fwritable-strings">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Store string literals as writable data">,
@@ -3672,14 +3096,14 @@ defm zero_initialized_in_bss : BoolFOption<"zero-initialized-in-bss",
   PosFlag<SetFalse>>;
 defm function_sections : BoolFOption<"function-sections",
   CodeGenOpts<"FunctionSections">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Place each function in its own section">,
-  NegFlag<SetFalse, [], [FlangOption, FC1Option]>>;
+  NegFlag<SetFalse>>;
 defm data_sections : BoolFOption<"data-sections",
   CodeGenOpts<"DataSections">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Place each data in its own section">,
-  NegFlag<SetFalse, [], [FlangOption, FC1Option]>>;
+  NegFlag<SetFalse>>;
 defm experimental_call_graph_section
     : BoolFOption<"experimental-call-graph-section",
                   CodeGenOpts<"CallGraphSection">, DefaultFalse,
@@ -3712,10 +3136,10 @@ def fextend_variable_liveness : Flag<["-"], "fextend-variable-liveness">,
 
 defm unique_internal_linkage_names : BoolFOption<"unique-internal-linkage-names",
   CodeGenOpts<"UniqueInternalLinkageNames">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Uniqueify Internal Linkage Symbol Names by appending"
             " the MD5 hash of the module path">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option, FlangOption]>>;
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm unique_section_names : BoolFOption<"unique-section-names",
   CodeGenOpts<"UniqueSectionNames">, DefaultTrue,
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
@@ -3841,19 +3265,16 @@ defm emit_compact_unwind_non_canonical : BoolFOption<"emit-compact-unwind-non-ca
           "Try emitting Compact-Unwind for non-canonical entries. Maybe overridden by other constraints">,
   NegFlag<SetFalse>>;
 def g_Flag : Flag<["-"], "g">, Group<g_Group>,
-    Visibility<[ClangOption, FlangOption]>,
     HelpText<"Generate source-level debug information">;
 def gline_tables_only : Flag<["-"], "gline-tables-only">, Group<gN_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Emit debug line number tables only">;
 def gline_directives_only : Flag<["-"], "gline-directives-only">, Group<gN_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Emit debug line info directives only">;
 def gmlt : Flag<["-"], "gmlt">, Alias<gline_tables_only>;
-def g0 : Flag<["-"], "g0">, Group<gN_Group>, Visibility<[ClangOption, FlangOption]>;
-def g1 : Flag<["-"], "g1">, Group<gN_Group>, Visibility<[ClangOption, FlangOption]>, Alias<gline_tables_only>;
-def g2 : Flag<["-"], "g2">, Group<gN_Group>, Visibility<[ClangOption, FlangOption]>;
-def g3 : Flag<["-"], "g3">, Group<gN_Group>, Visibility<[ClangOption, FlangOption]>;
+def g0 : Flag<["-"], "g0">, Group<gN_Group>;
+def g1 : Flag<["-"], "g1">, Group<gN_Group>, Alias<gline_tables_only>;
+def g2 : Flag<["-"], "g2">, Group<gN_Group>;
+def g3 : Flag<["-"], "g3">, Group<gN_Group>;
 def ggdb : Flag<["-"], "ggdb">, Group<gTune_Group>;
 def ggdb0 : Flag<["-"], "ggdb0">, Group<ggdbN_Group>;
 def ggdb1 : Flag<["-"], "ggdb1">, Group<ggdbN_Group>;
@@ -3865,10 +3286,9 @@ def gdbx : Flag<["-"], "gdbx">, Group<gTune_Group>;
 // Equivalent to our default DWARF version. Forces usual DWARF emission when
 // CodeView is enabled.
 def gdwarf : Flag<["-"], "gdwarf">, Group<g_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Generate source-level debug information with the default DWARF version">;
 
-let Visibility = [ClangOption, FlangOption] in {
+let Visibility = [ClangOption] in {
 def gdwarf_2 : Flag<["-"], "gdwarf-2">, Group<g_Group>,
   HelpText<"Generate source-level debug information with DWARF version 2">;
 def gdwarf_3 : Flag<["-"], "gdwarf-3">, Group<g_Group>,
@@ -3927,11 +3347,9 @@ def gxcoff : Joined<["-"], "gxcoff">, Group<g_Group>, Flags<[Unsupported]>;
 def gvms : Joined<["-"], "gvms">, Group<g_Group>, Flags<[Unsupported]>;
 def gtoggle : Flag<["-"], "gtoggle">, Group<g_flags_Group>, Flags<[Unsupported]>;
 def grecord_command_line : Flag<["-"], "grecord-command-line">,
-  Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+  Group<g_flags_Group>;
 def gno_record_command_line : Flag<["-"], "gno-record-command-line">,
-  Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+  Group<g_flags_Group>;
 def : Flag<["-"], "grecord-gcc-switches">, Alias<grecord_command_line>;
 def : Flag<["-"], "gno-record-gcc-switches">, Alias<gno_record_command_line>;
 defm strict_dwarf : BoolOption<"g", "strict-dwarf",
@@ -3959,16 +3377,13 @@ defm call_site_info : BoolOption<"g", "call-site-info",
   BothFlags<[], [ClangOption, CC1Option], " call site debug info">>,
   Group<g_flags_Group>,
   DocBrief<[{Call site debug info enables various debugger features including detecting tail calls for display in backtraces and displaying some source variable values that reference the call entry value.}]>;
-def gsplit_dwarf : Flag<["-"], "gsplit-dwarf">, Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def gsplit_dwarf : Flag<["-"], "gsplit-dwarf">, Group<g_flags_Group>;
 def gsplit_dwarf_EQ : Joined<["-"], "gsplit-dwarf=">, Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Set DWARF fission mode">,
   Values<"split,single">;
-def gno_split_dwarf : Flag<["-"], "gno-split-dwarf">, Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def gno_split_dwarf : Flag<["-"], "gno-split-dwarf">, Group<g_flags_Group>;
 def gtemplate_alias : Flag<["-"], "gtemplate-alias">, Group<g_flags_Group>, Visibility<[ClangOption, CC1Option]>;
-def gno_template_alias : Flag<["-"], "gno-template-alias">, Group<g_flags_Group>, Visibility<[ClangOption]>;
+def gno_template_alias : Flag<["-"], "gno-template-alias">, Group<g_flags_Group>;
 def gsimple_template_names : Flag<["-"], "gsimple-template-names">, Group<g_flags_Group>;
 def gsimple_template_names_EQ
     : Joined<["-"], "gsimple-template-names=">,
@@ -3984,23 +3399,16 @@ def gsrc_hash_EQ : Joined<["-"], "gsrc-hash=">,
 def gno_simple_template_names : Flag<["-"], "gno-simple-template-names">,
                                 Group<g_flags_Group>;
 def ggnu_pubnames : Flag<["-"], "ggnu-pubnames">, Group<g_flags_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
-def gno_gnu_pubnames : Flag<["-"], "gno-gnu-pubnames">, Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+  Visibility<[ClangOption, CC1Option]>;
+def gno_gnu_pubnames : Flag<["-"], "gno-gnu-pubnames">, Group<g_flags_Group>;
 def gpubnames : Flag<["-"], "gpubnames">, Group<g_flags_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
-def gno_pubnames : Flag<["-"], "gno-pubnames">, Group<g_flags_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+  Visibility<[ClangOption, CC1Option]>;
+def gno_pubnames : Flag<["-"], "gno-pubnames">, Group<g_flags_Group>;
 def gdwarf_aranges : Flag<["-"], "gdwarf-aranges">, Group<g_flags_Group>;
 def gmodules : Flag <["-"], "gmodules">, Group<gN_Group>,
   HelpText<"Generate debug info with external references to clang modules"
            " or precompiled headers">;
 def gno_modules : Flag <["-"], "gno-modules">, Group<g_flags_Group>;
-def gz_EQ : Joined<["-"], "gz=">, Group<g_flags_Group>,
-    Visibility<[ClangOption, FlangOption]>,
-    HelpText<"DWARF debug sections compression type">;
-def gz : Flag<["-"], "gz">, Alias<gz_EQ>, AliasArgs<["zlib"]>,
-    Visibility<[ClangOption, FlangOption]>, Group<g_flags_Group>;
 def gembed_source : Flag<["-"], "gembed-source">, Group<g_flags_Group>,
   Visibility<[ClangOption, CC1Option]>,
     HelpText<"Embed source text in DWARF debug sections">,
@@ -4029,8 +3437,7 @@ defm key_instructions : BoolGOption<"key-instructions",
   Group<g_flags_Group>;
 def headerpad__max__install__names : Joined<["-"], "headerpad_max_install_names">;
 def help : Flag<["-", "--"], "help">,
-    Visibility<[ClangOption, CC1Option, CC1AsOption,
-                FC1Option, FlangOption]>,
+    Visibility<[ClangOption, CC1Option, CC1AsOption]>,
     HelpText<"Display available options">,
     MarshallingInfoFlag<FrontendOpts<"ShowHelp">>;
 def ibuiltininc : Flag<["-"], "ibuiltininc">, Group<clang_i_Group>,
@@ -4073,7 +3480,7 @@ def iquote : JoinedOrSeparate<["-"], "iquote">, Group<clang_i_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Add directory to QUOTE include search path">, MetaVarName<"<directory>">;
 def isysroot : JoinedOrSeparate<["-"], "isysroot">, Group<clang_i_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Set the system root directory (usually /)">, MetaVarName<"<dir>">,
   MarshallingInfoString<HeaderSearchOpts<"Sysroot">, [{"/"}]>;
 def isystem : JoinedOrSeparate<["-"], "isystem">, Group<clang_i_Group>,
@@ -4099,11 +3506,10 @@ def vfsoverlay : JoinedOrSeparate<["-", "--"], "vfsoverlay">,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Overlay the virtual filesystem described by file over the real file system. "
            "Additionally, pass this overlay file to the linker if it supports it">;
-def imultilib : Separate<["-"], "imultilib">, Group<gfortran_Group>;
+def imultilib : Separate<["-"], "imultilib">;
 def K : Flag<["-"], "K">, Flags<[LinkerInput]>;
 def keep__private__externs : Flag<["-"], "keep_private_externs">;
-def l : JoinedOrSeparate<["-"], "l">, Flags<[LinkerInput, RenderJoined]>,
-        Visibility<[ClangOption, FlangOption]>, Group<Link_Group>;
+def l : JoinedOrSeparate<["-"], "l">, Flags<[LinkerInput, RenderJoined]>, Group<Link_Group>;
 def lazy__framework : Separate<["-"], "lazy_framework">, Flags<[LinkerInput]>;
 def lazy__library : Separate<["-"], "lazy_library">, Flags<[LinkerInput]>;
 def mlittle_endian : Flag<["-"], "mlittle-endian">, Group<m_Group>,
@@ -4112,34 +3518,21 @@ def EL : Flag<["-"], "EL">, Alias<mlittle_endian>;
 def mbig_endian : Flag<["-"], "mbig-endian">, Group<m_Group>,
   Flags<[NoXarchOption, TargetSpecific]>;
 def EB : Flag<["-"], "EB">, Alias<mbig_endian>;
-def m16 : Flag<["-"], "m16">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>;
-def m32 : Flag<["-"], "m32">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>;
-def maix32 : Flag<["-"], "maix32">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[FlangOption]>;
-def mqdsp6_compat : Flag<["-"], "mqdsp6-compat">, Group<m_Group>,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable hexagon-qdsp6 backward compatibility">,
-  MarshallingInfoFlag<LangOpts<"HexagonQdsp6Compat">>;
-def m64 : Flag<["-"], "m64">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>;
-def maix64 : Flag<["-"], "maix64">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[FlangOption]>;
-def mx32 : Flag<["-"], "mx32">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>;
+def m16 : Flag<["-"], "m16">, Group<m_Group>, Flags<[NoXarchOption]>;
+def m32 : Flag<["-"], "m32">, Group<m_Group>, Flags<[NoXarchOption]>;
+def m64 : Flag<["-"], "m64">, Group<m_Group>, Flags<[NoXarchOption]>;
+def mx32 : Flag<["-"], "mx32">, Group<m_Group>, Flags<[NoXarchOption]>;
 def miamcu : Flag<["-"], "miamcu">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>,
   HelpText<"Use Intel MCU ABI">;
 def mno_iamcu : Flag<["-"], "mno-iamcu">, Group<m_Group>,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption]>;
+  Flags<[NoXarchOption]>;
 def malign_functions_EQ : Joined<["-"], "malign-functions=">, Group<clang_ignored_m_Group>;
 def malign_loops_EQ : Joined<["-"], "malign-loops=">, Group<clang_ignored_m_Group>;
 def malign_jumps_EQ : Joined<["-"], "malign-jumps=">, Group<clang_ignored_m_Group>;
 
 let Flags = [TargetSpecific] in {
 def mabi_EQ : Joined<["-"], "mabi=">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+  Visibility<[ClangOption, CC1Option]>;
 def malign_branch_EQ : CommaJoined<["-"], "malign-branch=">, Group<m_Group>,
   HelpText<"Specify types of branches to align">;
 def malign_branch_boundary_EQ : Joined<["-"], "malign-branch-boundary=">, Group<m_Group>,
@@ -4189,20 +3582,19 @@ def mwatchos_simulator_version_min_EQ : Joined<["-"], "mwatchos-simulator-versio
 def mwatchsimulator_version_min_EQ : Joined<["-"], "mwatchsimulator-version-min=">, Alias<mwatchos_simulator_version_min_EQ>;
 } // let Flags = [TargetSpecific]
 def march_EQ : Joined<["-"], "march=">, Group<m_Group>,
-  Flags<[TargetSpecific]>, Visibility<[ClangOption, FlangOption]>,
+  Flags<[TargetSpecific]>,
   HelpText<"For a list of available architectures for the target use '-mcpu=help'">;
-def mzos_target_EQ : Joined<["-"], "mzos-target=">, Group<m_Group>, Visibility<[ClangOption, CC1Option]>, HelpText<"Set the z/OS release of the runtime environment">;
-def masm_EQ : Joined<["-"], "masm=">, Group<m_Group>, Visibility<[ClangOption, FlangOption]>;
+def masm_EQ : Joined<["-"], "masm=">, Group<m_Group>;
 def inline_asm_EQ : Joined<["-"], "inline-asm=">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
   Values<"att,intel">,
   NormalizedValuesScope<"CodeGenOptions">, NormalizedValues<["IAD_ATT", "IAD_Intel"]>,
   MarshallingInfoEnum<CodeGenOpts<"InlineAsmDialect">, "IAD_ATT">;
 def mcmodel_EQ : Joined<["-"], "mcmodel=">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoString<TargetOpts<"CodeModel">, [{"default"}]>;
 def mlarge_data_threshold_EQ : Joined<["-"], "mlarge-data-threshold=">, Group<m_Group>,
-  Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option,FlangOption, FC1Option]>,
+  Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoInt<TargetOpts<"LargeDataThreshold">, "0">;
 def mtls_size_EQ : Joined<["-"], "mtls-size=">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
@@ -4212,8 +3604,6 @@ def mtls_size_EQ : Joined<["-"], "mtls-size=">, Group<m_Group>,
 def mtls_dialect_EQ : Joined<["-"], "mtls-dialect=">, Group<m_Group>,
   Flags<[TargetSpecific]>, HelpText<"Which thread-local storage dialect to use for dynamic accesses of TLS variables">;
 def mimplicit_it_EQ : Joined<["-"], "mimplicit-it=">, Group<m_Group>;
-def mdefault_build_attributes : Joined<["-"], "mdefault-build-attributes">, Group<m_Group>;
-def mno_default_build_attributes : Joined<["-"], "mno-default-build-attributes">, Group<m_Group>;
 let Flags = [TargetSpecific] in {
 def mconstant_cfstrings : Flag<["-"], "mconstant-cfstrings">, Group<clang_ignored_m_Group>;
 def mconsole : Joined<["-"], "mconsole">, Group<m_Group>;
@@ -4222,12 +3612,7 @@ def mdll : Joined<["-"], "mdll">, Group<m_Group>;
 def municode : Joined<["-"], "municode">, Group<m_Group>;
 def mthreads : Joined<["-"], "mthreads">, Group<m_Group>;
 def marm64x : Joined<["-"], "marm64x">, Group<m_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Build as a hybrid ARM64X object/image">;
-def mguard_EQ : Joined<["-"], "mguard=">, Group<m_Group>,
-  HelpText<"Enable or disable Control Flow Guard checks and guard tables emission">,
-  Values<"none,cf,cf-nochecks">;
-def mmcu_EQ : Joined<["-"], "mmcu=">, Group<m_Group>;
 def msim : Flag<["-"], "msim">, Group<m_Group>;
 def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
 def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;
@@ -4239,17 +3624,13 @@ def malign_double : Flag<["-"], "malign-double">, Group<m_Group>,
   HelpText<"Align doubles to two words in structs (x86 only)">,
   MarshallingInfoFlag<LangOpts<"AlignDouble">>;
 let Flags = [TargetSpecific] in {
-def mfloat_abi_EQ : Joined<["-"], "mfloat-abi=">, Group<m_Group>, Values<"soft,softfp,hard">;
 def mfpmath_EQ : Joined<["-"], "mfpmath=">, Group<m_Group>;
-def mfpu_EQ : Joined<["-"], "mfpu=">, Group<m_Group>;
 def mhwdiv_EQ : Joined<["-"], "mhwdiv=">, Group<m_Group>;
-def mhwmult_EQ : Joined<["-"], "mhwmult=">, Group<m_Group>;
 } // let Flags = [TargetSpecific]
 def mglobal_merge : Flag<["-"], "mglobal-merge">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enable merging of globals">;
 let Flags = [TargetSpecific] in {
-def mhard_float : Flag<["-"], "mhard-float">, Group<m_Group>;
 def mios_version_min_EQ : Joined<["-"], "mios-version-min=">,
   Group<m_Group>, HelpText<"Set iOS deployment target">;
 def : Joined<["-"], "miphoneos-version-min=">,
@@ -4261,21 +3642,20 @@ def mlinker_version_EQ : Joined<["-"], "mlinker-version=">, Group<m_Group>,
   Flags<[NoXarchOption]>;
 } // let Flags = [TargetSpecific]
 def mllvm : Separate<["-"], "mllvm">,
-  Visibility<[ClangOption, CC1Option, CC1AsOption, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option, CC1AsOption]>,
   HelpText<"Additional arguments to forward to LLVM's option processing">,
   MarshallingInfoStringVector<FrontendOpts<"LLVMArgs">>;
-def : Joined<["-"], "mllvm=">,
-  Visibility<[ClangOption, FlangOption]>, Alias<mllvm>,
+def : Joined<["-"], "mllvm=">, Alias<mllvm>,
   HelpText<"Alias for -mllvm">, MetaVarName<"<arg>">;
 def ffuchsia_api_level_EQ : Joined<["-"], "ffuchsia-api-level=">,
   Group<m_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Set Fuchsia API level">,
   MarshallingInfoInt<LangOpts<"FuchsiaAPILevel">>;
 def mmacos_version_min_EQ : Joined<["-"], "mmacos-version-min=">,
-  Visibility<[ClangOption, CC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<m_Group>, HelpText<"Set macOS deployment target">;
 def : Joined<["-"], "mmacosx-version-min=">,
-  Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   Group<m_Group>, Alias<mmacos_version_min_EQ>;
 defm outline
     : BoolMOption<
@@ -4314,8 +3694,6 @@ def mstack_probe_size : Joined<["-"], "mstack-probe-size=">, Group<m_Group>,
   MarshallingInfoInt<CodeGenOpts<"StackProbeSize">, "4096">;
 def mstack_arg_probe : Flag<["-"], "mstack-arg-probe">, Group<m_Group>,
   HelpText<"Enable stack probes">;
-def mzos_sys_include_EQ : Joined<["-"], "mzos-sys-include=">, MetaVarName<"<SysInclude>">,
-    HelpText<"Path to system headers on z/OS">;
 def mno_stack_arg_probe : Flag<["-"], "mno-stack-arg-probe">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable stack probes which are enabled by default">,
@@ -4333,12 +3711,6 @@ def meabi : Separate<["-"], "meabi">, Group<m_Group>,
   NormalizedValues<["Default", "EABI4", "EABI5", "GNU"]>;
 def mtargetos_EQ : Joined<["-"], "mtargetos=">, Group<m_Group>,
   HelpText<"Set the deployment target to be the specified OS and OS version">;
-def mzos_hlq_le_EQ : Joined<["-"], "mzos-hlq-le=">, MetaVarName<"<LeHLQ>">,
-  HelpText<"High level qualifier for z/OS Language Environment datasets">;
-def mzos_hlq_clang_EQ : Joined<["-"], "mzos-hlq-clang=">, MetaVarName<"<ClangHLQ>">,
-  HelpText<"High level qualifier for z/OS C++RT side deck datasets">;
-def mzos_hlq_csslib_EQ : Joined<["-"], "mzos-hlq-csslib=">, MetaVarName<"<CsslibHLQ>">,
-  HelpText<"High level qualifier for z/OS CSSLIB dataset">;
 
 def mno_constant_cfstrings : Flag<["-"], "mno-constant-cfstrings">, Group<m_Group>;
 def mno_global_merge : Flag<["-"], "mno-global-merge">, Group<m_Group>,
@@ -4358,102 +3730,47 @@ def mno_soft_float : Flag<["-"], "mno-soft-float">, Group<m_Group>;
 def mno_stackrealign : Flag<["-"], "mno-stackrealign">, Group<m_Group>;
 } // let Flags = [TargetSpecific]
 
-def mretpoline : Flag<["-"], "mretpoline">, Group<m_Group>,
-  Visibility<[ClangOption]>;
-def mno_retpoline : Flag<["-"], "mno-retpoline">, Group<m_Group>,
-  Visibility<[ClangOption]>;
+def mretpoline : Flag<["-"], "mretpoline">, Group<m_Group>;
+def mno_retpoline : Flag<["-"], "mno-retpoline">, Group<m_Group>;
 defm speculative_load_hardening : BoolMOption<"speculative-load-hardening",
   CodeGenOpts<"SpeculativeLoadHardening">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option]>,
   NegFlag<SetFalse>, BothFlags<[], [ClangOption]>>;
 def mlvi_hardening : Flag<["-"], "mlvi-hardening">, Group<m_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Enable all mitigations for Load Value Injection (LVI)">;
 def mno_lvi_hardening : Flag<["-"], "mno-lvi-hardening">, Group<m_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable mitigations for Load Value Injection (LVI)">;
 def mlvi_cfi : Flag<["-"], "mlvi-cfi">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>,
   HelpText<"Enable only control-flow mitigations for Load Value Injection (LVI)">;
 def mno_lvi_cfi : Flag<["-"], "mno-lvi-cfi">, Group<m_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable control-flow mitigations for Load Value Injection (LVI)">;
 def m_seses : Flag<["-"], "mseses">, Group<m_Group>, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>,
   HelpText<"Enable speculative execution side effect suppression (SESES). "
     "Includes LVI control flow integrity mitigations">;
 def mno_seses : Flag<["-"], "mno-seses">, Group<m_Group>,
-  Visibility<[ClangOption]>,
   HelpText<"Disable speculative execution side effect suppression (SESES)">;
 
 def mrelax : Flag<["-"], "mrelax">, Group<m_Group>,
   HelpText<"Enable linker relaxation">;
-def mno_relax : Flag<["-"], "mno-relax">, Group<m_Group>,
-  HelpText<"Disable linker relaxation">;
 def msmall_data_limit_EQ : Joined<["-"], "msmall-data-limit=">, Group<m_Group>,
   Alias<G>,
   HelpText<"Put global and static data smaller than the limit into a special section">;
 let Flags = [TargetSpecific] in {
-def msave_restore : Flag<["-"], "msave-restore">, Group<m_riscv_Features_Group>,
-  HelpText<"Enable using library calls for save and restore">;
-def mno_save_restore : Flag<["-"], "mno-save-restore">, Group<m_riscv_Features_Group>,
-  HelpText<"Disable using library calls for save and restore">;
-} // let Flags = [TargetSpecific]
-let Flags = [TargetSpecific] in {
-def menable_experimental_extensions : Flag<["-"], "menable-experimental-extensions">, Group<m_Group>,
-  HelpText<"Enable use of experimental RISC-V extensions.">;
-def mrvv_vector_bits_EQ : Joined<["-"], "mrvv-vector-bits=">, Group<m_Group>,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Specify the size in bits of an RVV vector register">,
-  DocBrief<!strconcat(
-    "Specify the size in bits of an RVV vector register. Defaults to the "
-    "vector length agnostic value of \"scalable\". Accepts power of 2 values "
-    "between 64 and 65536. Also accepts \"zvl\" to use the value implied by "
-    "-march/-mcpu.",
-    !cond(
-      // Flang does not set the preprocessor define.
-      !eq(GlobalDocumentation.Program, "Flang") : "",
-      true: " The value will be reflected in __riscv_v_fixed_vlen preprocessor define"),
-    " (RISC-V only)")>;
-def mexperimental_mtune_syntax : Flag<["-"], "mexperimental-mtune-syntax">, Group<m_Group>,
-  HelpText<"Enable experimental syntax for the '-mtune' flag (RISC-V only)">;
-def mno_experimental_mtune_syntax : Flag<["-"], "mno-experimental-mtune-syntax">, Group<m_Group>,
-  HelpText<"Disable experimental syntax for the '-mtune' flag (RISC-V only)">;
 
 def munaligned_access : Flag<["-"], "munaligned-access">, Group<m_Group>,
   HelpText<"Allow memory accesses to be unaligned (AArch32/MIPSr6 only)">;
 def mno_unaligned_access : Flag<["-"], "mno-unaligned-access">, Group<m_Group>,
   HelpText<"Force all memory accesses to be aligned (AArch32/MIPSr6 only)">;
-def munaligned_symbols : Flag<["-"], "munaligned-symbols">, Group<m_Group>,
-  HelpText<"Expect external char-aligned symbols to be without ABI alignment (SystemZ only)">;
-def mno_unaligned_symbols : Flag<["-"], "mno-unaligned-symbols">, Group<m_Group>,
-  HelpText<"Expect external char-aligned symbols to be without ABI alignment (SystemZ only)">;
 def mstrict_align : Flag<["-"], "mstrict-align">, Group<m_Group>,
   HelpText<"Force all memory accesses to be aligned (AArch64/LoongArch/RISC-V only)">;
 def mno_strict_align : Flag<["-"], "mno-strict-align">, Group<m_Group>,
   HelpText<"Allow memory accesses to be unaligned (AArch64/LoongArch/RISC-V only)">;
-def mscalar_strict_align : Flag<["-"], "mscalar-strict-align">, Group<m_Group>,
-  HelpText<"Force all scalar memory accesses to be aligned (RISC-V only)">;
-def mno_scalar_strict_align : Flag<["-"], "mno-scalar-strict-align">, Group<m_Group>,
-  HelpText<"Allow scalar memory accesses to be unaligned (RISC-V only)">;
-def mvector_strict_align : Flag<["-"], "mvector-strict-align">, Group<m_Group>,
-  HelpText<"Force all vector memory accesses to be aligned (RISC-V only)">;
-def mno_vector_strict_align : Flag<["-"], "mno-vector-strict-align">, Group<m_Group>,
-  HelpText<"Allow vector memory accesses to be unaligned (RISC-V only)">;
-def mzilsd_word_align : Flag<["-"], "mzilsd-word-align">, Group<m_Group>,
-  HelpText<"Allow Zilsd/Zclsd memory accesses to be 4-byte aligned (RISC-V only)">;
-def mzilsd_strict_align : Flag<["-"], "mzilsd-strict-align">, Group<m_Group>,
-  HelpText<"Force all Zilsd/Zclsd memory accesses to be 8-byte aligned (RISC-V only)">;
-def mno_thumb : Flag<["-"], "mno-thumb">, Group<m_arm_Features_Group>;
 def mrestrict_it: Flag<["-"], "mrestrict-it">, Group<m_arm_Features_Group>,
   HelpText<"Disallow generation of complex IT blocks. It is off by default.">;
 def mno_restrict_it: Flag<["-"], "mno-restrict-it">, Group<m_arm_Features_Group>,
   HelpText<"Allow generation of complex IT blocks.">;
-def marm : Flag<["-"], "marm">, Alias<mno_thumb>;
 def ffixed_r9 : Flag<["-"], "ffixed-r9">, Group<m_Group>,
   HelpText<"Reserve the r9 register (ARM/Hexagon/x86_64 only)">;
-def mno_movt : Flag<["-"], "mno-movt">, Group<m_arm_Features_Group>,
-  HelpText<"Disallow use of movt/movw pairs (ARM only)">;
 def mcrc : Flag<["-"], "mcrc">, Group<m_Group>,
   HelpText<"Allow use of CRC instructions (ARM/Mips only)">;
 def mnocrc : Flag<["-"], "mnocrc">, Group<m_arm_Features_Group>,
@@ -4478,31 +3795,8 @@ defm aapcs_bitfield_width : BoolOption<"f", "aapcs-bitfield-width",
             " volatile bit-field width is dictated by the field container type. (ARM only).">>,
   Group<m_arm_Features_Group>;
 let Flags = [TargetSpecific] in {
-def mframe_chain : Joined<["-"], "mframe-chain=">,
-  Group<m_arm_Features_Group>, Values<"none,aapcs,aapcs+leaf">,
-  HelpText<"Select the frame chain model used to emit frame records (Arm only).">;
 def mgeneral_regs_only : Flag<["-"], "mgeneral-regs-only">, Group<m_Group>,
   HelpText<"Generate code which only uses the general purpose registers (AArch64/x86 only)">;
-def mfix_cmse_cve_2021_35465 : Flag<["-"], "mfix-cmse-cve-2021-35465">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Work around VLLDM erratum CVE-2021-35465 (ARM only)">;
-def mno_fix_cmse_cve_2021_35465 : Flag<["-"], "mno-fix-cmse-cve-2021-35465">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Don't work around VLLDM erratum CVE-2021-35465 (ARM only)">;
-def mfix_cortex_a57_aes_1742098 : Flag<["-"], "mfix-cortex-a57-aes-1742098">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Work around Cortex-A57 Erratum 1742098 (ARM only)">;
-def mno_fix_cortex_a57_aes_1742098 : Flag<["-"], "mno-fix-cortex-a57-aes-1742098">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Don't work around Cortex-A57 Erratum 1742098 (ARM only)">;
-def mfix_cortex_a72_aes_1655431 : Flag<["-"], "mfix-cortex-a72-aes-1655431">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Work around Cortex-A72 Erratum 1655431 (ARM only)">,
-  Alias<mfix_cortex_a57_aes_1742098>;
-def mno_fix_cortex_a72_aes_1655431 : Flag<["-"], "mno-fix-cortex-a72-aes-1655431">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Don't work around Cortex-A72 Erratum 1655431 (ARM only)">,
-  Alias<mno_fix_cortex_a57_aes_1742098>;
 def mfix_cortex_a53_835769 : Flag<["-"], "mfix-cortex-a53-835769">,
   Group<m_aarch64_Features_Group>,
   HelpText<"Work around Cortex-A53 erratum 835769 (AArch64 only)">;
@@ -4525,11 +3819,7 @@ def mno_bti_at_return_twice : Flag<["-"], "mno-bti-at-return-twice">,
 
 foreach i = {1-7,9-15,18,20-28} in
   def ffixed_x#i : Flag<["-"], "ffixed-x"#i>, Group<m_Group>,
-    HelpText<"Reserve the x"#i#" register (AArch64/RISC-V only)">;
-
-foreach i = {8,16,17,19,29-31} in
-  def ffixed_x#i : Flag<["-"], "ffixed-x"#i>, Group<m_Group>,
-    HelpText<"Reserve the x"#i#" register (RISC-V only)">;
+    HelpText<"Reserve the x"#i#" register (AArch64 only)">;
 
 def mlr_for_calls_only : Flag<["-"], "mlr-for-calls-only">, Group<m_aarch64_Features_Group>,
   HelpText<"Do not allocate the LR register for general purpose usage, only for calls. (AArch64 only)">;
@@ -4539,13 +3829,11 @@ foreach i = {8-15,18} in
     HelpText<"Make the x"#i#" register call-saved (AArch64 only)">;
 
 def msve_vector_bits_EQ : Joined<["-"], "msve-vector-bits=">, Group<m_aarch64_Features_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Specify the size in bits of an SVE vector register. Defaults to the"
            " vector length agnostic value of \"scalable\". (AArch64 only)">;
 def msve_streaming_vector_bits_EQ
     : Joined<["-"], "msve-streaming-vector-bits=">,
       Group<m_aarch64_Features_Group>,
-      Visibility<[ClangOption, FlangOption]>,
       HelpText<
           "Specify the size in bits of an SVE vector register in streaming "
           "mode. Defaults to the vector length agnostic value of "
@@ -4553,22 +3841,22 @@ def msve_streaming_vector_bits_EQ
 } // let Flags = [TargetSpecific]
 
 def mvscale_min_EQ : Joined<["-"], "mvscale-min=">,
-  Visibility<[CC1Option, FC1Option]>,
+  Visibility<[CC1Option]>,
   HelpText<"Specify the vscale minimum. Defaults to \"1\". (AArch64/RISC-V only)">,
   MarshallingInfoInt<LangOpts<"VScaleMin">>;
 def mvscale_max_EQ : Joined<["-"], "mvscale-max=">,
-  Visibility<[CC1Option, FC1Option]>,
+  Visibility<[CC1Option]>,
   HelpText<"Specify the vscale maximum. Defaults to the"
            " vector length agnostic value of \"0\". (AArch64/RISC-V only)">,
   MarshallingInfoInt<LangOpts<"VScaleMax">>;
 def mvscale_streaming_min_EQ
     : Joined<["-"], "mvscale-streaming-min=">,
-      Visibility<[CC1Option, FC1Option]>,
+      Visibility<[CC1Option]>,
       HelpText<"Specify the vscale minimum. Defaults to \"1\". (AArch64 only)">,
       MarshallingInfoInt<LangOpts<"VScaleStreamingMin">>;
 def mvscale_streaming_max_EQ
     : Joined<["-"], "mvscale-streaming-max=">,
-      Visibility<[CC1Option, FC1Option]>,
+      Visibility<[CC1Option]>,
       HelpText<"Specify the vscale maximum. Defaults to the"
                " vector length agnostic value of \"0\". (AArch64 only)">,
       MarshallingInfoInt<LangOpts<"VScaleStreamingMax">>;
@@ -4597,121 +3885,14 @@ def mharden_sls_EQ : Joined<["-"], "mharden-sls=">, Group<m_Group>,
            " blr(ARM/AArch64), comdat(ARM/AArch64), nocomdat(ARM/AArch64),"
            " return(X86), indirect-jmp(X86)">;
 
-def macquire_release_atomics : Flag<["-"], "macquire-release-atomics">, Group<m_wasm_Features_Group>;
-def mno_acquire_release_atomics : Flag<["-"], "mno-acquire-release-atomics">, Group<m_wasm_Features_Group>;
-def matomics : Flag<["-"], "matomics">, Group<m_wasm_Features_Group>;
-def mno_atomics : Flag<["-"], "mno-atomics">, Group<m_wasm_Features_Group>;
-def mbulk_memory : Flag<["-"], "mbulk-memory">, Group<m_wasm_Features_Group>;
-def mno_bulk_memory : Flag<["-"], "mno-bulk-memory">, Group<m_wasm_Features_Group>;
-def mbulk_memory_opt : Flag<["-"], "mbulk-memory-opt">, Group<m_wasm_Features_Group>;
-def mno_bulk_memory_opt : Flag<["-"], "mno-bulk-memory-opt">, Group<m_wasm_Features_Group>;
-def mcall_indirect_overlong : Flag<["-"], "mcall-indirect-overlong">, Group<m_wasm_Features_Group>;
-def mno_call_indirect_overlong : Flag<["-"], "mno-call-indirect-overlong">, Group<m_wasm_Features_Group>;
-def mcompact_imports : Flag<["-"], "mcompact-imports">, Group<m_wasm_Features_Group>;
-def mno_compact_imports : Flag<["-"], "mno-compact-imports">, Group<m_wasm_Features_Group>;
-def mexception_handing : Flag<["-"], "mexception-handling">, Group<m_wasm_Features_Group>;
-def mno_exception_handing : Flag<["-"], "mno-exception-handling">, Group<m_wasm_Features_Group>;
-def mextended_const : Flag<["-"], "mextended-const">, Group<m_wasm_Features_Group>;
-def mno_extended_const : Flag<["-"], "mno-extended-const">, Group<m_wasm_Features_Group>;
-def mfp16 : Flag<["-"], "mfp16">, Group<m_wasm_Features_Group>;
-def mno_fp16 : Flag<["-"], "mno-fp16">, Group<m_wasm_Features_Group>;
-def mgc : Flag<["-"], "mgc">, Group<m_wasm_Features_Group>;
-def mno_gc : Flag<["-"], "mno-gc">, Group<m_wasm_Features_Group>;
-def mmultimemory : Flag<["-"], "mmultimemory">, Group<m_wasm_Features_Group>;
-def mno_multimemory : Flag<["-"], "mno-multimemory">, Group<m_wasm_Features_Group>;
-def mmultivalue : Flag<["-"], "mmultivalue">, Group<m_wasm_Features_Group>;
-def mno_multivalue : Flag<["-"], "mno-multivalue">, Group<m_wasm_Features_Group>;
-def mmutable_globals : Flag<["-"], "mmutable-globals">, Group<m_wasm_Features_Group>;
-def mno_mutable_globals : Flag<["-"], "mno-mutable-globals">, Group<m_wasm_Features_Group>;
-def mnontrapping_fptoint : Flag<["-"], "mnontrapping-fptoint">, Group<m_wasm_Features_Group>;
-def mno_nontrapping_fptoint : Flag<["-"], "mno-nontrapping-fptoint">, Group<m_wasm_Features_Group>;
-def mreference_types : Flag<["-"], "mreference-types">, Group<m_wasm_Features_Group>;
-def mno_reference_types : Flag<["-"], "mno-reference-types">, Group<m_wasm_Features_Group>;
-def mrelaxed_simd : Flag<["-"], "mrelaxed-simd">, Group<m_wasm_Features_Group>;
-def mno_relaxed_simd : Flag<["-"], "mno-relaxed-simd">, Group<m_wasm_Features_Group>;
-def msign_ext : Flag<["-"], "msign-ext">, Group<m_wasm_Features_Group>;
-def mno_sign_ext : Flag<["-"], "mno-sign-ext">, Group<m_wasm_Features_Group>;
-def msimd128 : Flag<["-"], "msimd128">, Group<m_wasm_Features_Group>;
-def mno_simd128 : Flag<["-"], "mno-simd128">, Group<m_wasm_Features_Group>;
-def mtail_call : Flag<["-"], "mtail-call">, Group<m_wasm_Features_Group>;
-def mno_tail_call : Flag<["-"], "mno-tail-call">, Group<m_wasm_Features_Group>;
-def mwide_arithmetic : Flag<["-"], "mwide-arithmetic">, Group<m_wasm_Features_Group>;
-def mno_wide_arithmetic : Flag<["-"], "mno-wide-arithmetic">, Group<m_wasm_Features_Group>;
-def mexec_model_EQ : Joined<["-"], "mexec-model=">, Group<m_wasm_Features_Driver_Group>,
-                     Values<"command,reactor">,
-                     HelpText<"Execution model (WebAssembly only)">,
-  DocBrief<"Select between \"command\" and \"reactor\" executable models. "
-           "Commands have a main-function which scopes the lifetime of the "
-           "program. Reactors are activated and remain active until "
-           "explicitly terminated.">;
 } // let Flags = [TargetSpecific]
 
-defm amdgpu_ieee : BoolMOption<"amdgpu-ieee",
-  CodeGenOpts<"EmitIEEENaNCompliantInsts">, DefaultTrue,
-  PosFlag<SetTrue, [], [ClangOption], "Sets the IEEE bit in the expected default floating point "
-  " mode register. Floating point opcodes that support exception flag "
-  "gathering quiet and propagate signaling NaN inputs per IEEE 754-2008. "
-  "This option changes the ABI. (AMDGPU only)">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
-
-defm amdgpu_expand_waitcnt_profiling : BoolMOption<"amdgpu-expand-waitcnt-profiling",
-  CodeGenOpts<"AMDGPUExpandWaitcntProfiling">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Expand s_waitcnt instructions to help "
-  "PC-sampling profilers identify memory stalls. Instead of a single waitcnt(target), "
-  "emits waitcnt(N-1), waitcnt(N-2), ..., waitcnt(target). (AMDGPU only)">,
-  NegFlag<SetFalse, [], [ClangOption]>>;
-
-def mcode_object_version_EQ : Joined<["-"], "mcode-object-version=">, Group<m_Group>,
-  HelpText<"Specify code object ABI version. Defaults to 6. (AMDGPU only)">,
-  Visibility<[ClangOption, FlangOption, CC1Option, FC1Option]>,
-  Values<"none,4,5,6">,
-  NormalizedValuesScope<"llvm::CodeObjectVersionKind">,
-  NormalizedValues<["COV_None", "COV_4", "COV_5", "COV_6"]>,
-  MarshallingInfoEnum<TargetOpts<"CodeObjectVersion">, "COV_6">;
-
-defm cumode : SimpleMFlag<"cumode",
-  "Specify CU wavefront", "Specify WGP wavefront",
-  " execution mode (AMDGPU only)", m_amdgpu_Features_Group>;
-defm tgsplit : SimpleMFlag<"tgsplit", "Enable", "Disable",
-  " threadgroup split execution mode (AMDGPU only)", m_amdgpu_Features_Group>;
-def mxnack : Flag<["-"], "mxnack">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable XNACK (AMDGPU only)">;
-def mno_xnack : Flag<["-"], "mno-xnack">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable XNACK (AMDGPU only)">;
-def msramecc : Flag<["-"], "msramecc">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable SRAMECC (AMDGPU only)">;
-def mno_sramecc : Flag<["-"], "mno-sramecc">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable SRAMECC (AMDGPU only)">;
-defm wavefrontsize64 : SimpleMFlag<"wavefrontsize64",
-  "Specify wavefront size 64", "Specify wavefront size 32",
-  " mode (AMDGPU only)">;
-defm amdgpu_precise_memory_op
-    : SimpleMFlag<"amdgpu-precise-memory-op", "Enable", "Disable",
-                  " precise memory mode (AMDGPU only)">;
-
 def munsafe_fp_atomics : Flag<["-"], "munsafe-fp-atomics">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>, Alias<fatomic_ignore_denormal_mode>;
-def mno_unsafe_fp_atomics : Flag<["-"], "mno-unsafe-fp-atomics">,
-  Visibility<[ClangOption, FlangOption]>, Alias<fno_atomic_ignore_denormal_mode>;
+  Visibility<[ClangOption, CC1Option]>, Alias<fatomic_ignore_denormal_mode>;
+def mno_unsafe_fp_atomics : Flag<["-"], "mno-unsafe-fp-atomics">, Alias<fno_atomic_ignore_denormal_mode>;
 
 def faltivec : Flag<["-"], "faltivec">, Group<f_Group>;
 def fno_altivec : Flag<["-"], "fno-altivec">, Group<f_Group>;
-let Flags = [TargetSpecific] in {
-def maltivec : Flag<["-"], "maltivec">, Group<m_ppc_Features_Group>,
-  HelpText<"Enable AltiVec vector initializer syntax">;
-def mno_altivec : Flag<["-"], "mno-altivec">, Group<m_ppc_Features_Group>;
-def mpcrel: Flag<["-"], "mpcrel">, Group<m_ppc_Features_Group>;
-def mno_pcrel: Flag<["-"], "mno-pcrel">, Group<m_ppc_Features_Group>;
-def mprefixed: Flag<["-"], "mprefixed">, Group<m_ppc_Features_Group>;
-def mno_prefixed: Flag<["-"], "mno-prefixed">, Group<m_ppc_Features_Group>;
-def mspe : Flag<["-"], "mspe">, Group<m_ppc_Features_Group>;
-def mno_spe : Flag<["-"], "mno-spe">, Group<m_ppc_Features_Group>;
-def mefpu2 : Flag<["-"], "mefpu2">, Group<m_ppc_Features_Group>;
-} // let Flags = [TargetSpecific]
 def msave_reg_params : Flag<["-"], "msave-reg-params">, Group<m_Group>,
   Flags<[TargetSpecific]>,
   Visibility<[ClangOption, CC1Option]>,
@@ -4722,94 +3903,12 @@ def mabi_EQ_quadword_atomics : Flag<["-"], "mabi=quadword-atomics">,
   HelpText<"Enable quadword atomics ABI on AIX (AIX PPC64 only). Uses lqarx/stqcx. instructions.">,
   MarshallingInfoFlag<LangOpts<"EnableAIXQuadwordAtomicsABI">>;
 let Flags = [TargetSpecific] in {
-def mvsx : Flag<["-"], "mvsx">, Group<m_ppc_Features_Group>;
-def mno_vsx : Flag<["-"], "mno-vsx">, Group<m_ppc_Features_Group>;
-def msecure_plt : Flag<["-"], "msecure-plt">, Group<m_ppc_Features_Group>;
-def mpower8_vector : Flag<["-"], "mpower8-vector">,
-    Group<m_ppc_Features_Group>;
-def mno_power8_vector : Flag<["-"], "mno-power8-vector">,
-    Group<m_ppc_Features_Group>;
-def mpower9_vector : Flag<["-"], "mpower9-vector">,
-    Group<m_ppc_Features_Group>;
-def mno_power9_vector : Flag<["-"], "mno-power9-vector">,
-    Group<m_ppc_Features_Group>;
-def mpower10_vector : Flag<["-"], "mpower10-vector">,
-    Group<m_ppc_Features_Group>;
-def mno_power10_vector : Flag<["-"], "mno-power10-vector">,
-    Group<m_ppc_Features_Group>;
-def mpower8_crypto : Flag<["-"], "mcrypto">,
-    Group<m_ppc_Features_Group>;
-def mnopower8_crypto : Flag<["-"], "mno-crypto">,
-    Group<m_ppc_Features_Group>;
-def mdirect_move : Flag<["-"], "mdirect-move">,
-    Group<m_ppc_Features_Group>;
-def mnodirect_move : Flag<["-"], "mno-direct-move">,
-    Group<m_ppc_Features_Group>;
-def mpaired_vector_memops: Flag<["-"], "mpaired-vector-memops">,
-    Group<m_ppc_Features_Group>;
-def mnopaired_vector_memops: Flag<["-"], "mno-paired-vector-memops">,
-    Group<m_ppc_Features_Group>;
-def mhtm : Flag<["-"], "mhtm">, Group<m_ppc_Features_Group>;
-def mno_htm : Flag<["-"], "mno-htm">, Group<m_ppc_Features_Group>;
-def mfprnd : Flag<["-"], "mfprnd">, Group<m_ppc_Features_Group>;
-def mno_fprnd : Flag<["-"], "mno-fprnd">, Group<m_ppc_Features_Group>;
-def mcmpb : Flag<["-"], "mcmpb">, Group<m_ppc_Features_Group>;
-def mno_cmpb : Flag<["-"], "mno-cmpb">, Group<m_ppc_Features_Group>;
-def misel : Flag<["-"], "misel">, Group<m_ppc_Features_Group>;
-def mno_isel : Flag<["-"], "mno-isel">, Group<m_ppc_Features_Group>;
-def mmfocrf : Flag<["-"], "mmfocrf">, Group<m_ppc_Features_Group>;
-def mmfcrf : Flag<["-"], "mmfcrf">, Alias<mmfocrf>;
-def mno_mfocrf : Flag<["-"], "mno-mfocrf">, Group<m_ppc_Features_Group>;
-def mno_mfcrf : Flag<["-"], "mno-mfcrf">, Alias<mno_mfocrf>;
-def mpopcntd : Flag<["-"], "mpopcntd">, Group<m_ppc_Features_Group>;
-def mno_popcntd : Flag<["-"], "mno-popcntd">, Group<m_ppc_Features_Group>;
-def mcrbits : Flag<["-"], "mcrbits">, Group<m_ppc_Features_Group>,
-    HelpText<"Control the CR-bit tracking feature on PowerPC. ``-mcrbits`` "
-             "(the enablement of CR-bit tracking support) is the default for "
-             "POWER8 and above, as well as for all other CPUs when "
-             "optimization is applied (-O2 and above).">;
-def mno_crbits : Flag<["-"], "mno-crbits">, Group<m_ppc_Features_Group>;
-def minvariant_function_descriptors :
-  Flag<["-"], "minvariant-function-descriptors">, Group<m_ppc_Features_Group>;
-def mno_invariant_function_descriptors :
-  Flag<["-"], "mno-invariant-function-descriptors">,
-  Group<m_ppc_Features_Group>;
-def mfloat128: Flag<["-"], "mfloat128">,
-    Group<m_ppc_Features_Group>;
-def mno_float128 : Flag<["-"], "mno-float128">,
-    Group<m_ppc_Features_Group>;
-def mlongcall: Flag<["-"], "mlongcall">,
-    Group<m_ppc_Features_Group>;
-def mno_longcall : Flag<["-"], "mno-longcall">,
-    Group<m_ppc_Features_Group>;
-def mmma: Flag<["-"], "mmma">, Group<m_ppc_Features_Group>;
-def mno_mma: Flag<["-"], "mno-mma">, Group<m_ppc_Features_Group>;
-def mrop_protect : Flag<["-"], "mrop-protect">,
-    Group<m_ppc_Features_Group>;
-def mprivileged : Flag<["-"], "mprivileged">,
-    Group<m_ppc_Features_Group>;
 
 defm regnames : BoolMOption<"regnames",
   CodeGenOpts<"PPCUseFullRegisterNames">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Use full register names when writing assembly output">,
   NegFlag<SetFalse, [], [ClangOption], "Use only register numbers when writing assembly output">>;
 } // let Flags = [TargetSpecific]
-def maix_small_local_exec_tls : Flag<["-"], "maix-small-local-exec-tls">,
-  Group<m_ppc_Features_Group>,
-  HelpText<"Produce a faster access sequence for local-exec TLS variables "
-           "where the offset from the TLS base is encoded as an "
-           "immediate operand (AIX 64-bit only). "
-           "This access sequence is not used for variables larger than 32KB.">;
-def maix_small_local_dynamic_tls : Flag<["-"], "maix-small-local-dynamic-tls">,
-  Group<m_ppc_Features_Group>,
-  HelpText<"Produce a faster access sequence for local-dynamic TLS variables "
-           "where the offset from the TLS base is encoded as an "
-           "immediate operand (AIX 64-bit only). "
-           "This access sequence is not used for variables larger than 32KB.">;
-def maix_shared_lib_tls_model_opt : Flag<["-"], "maix-shared-lib-tls-model-opt">,
-  Group<m_ppc_Features_Group>,
-  HelpText<"For shared library loaded with the main program, change local-dynamic access(es) "
-           "to initial-exec access(es) at the function level (AIX 64-bit only).">;
 def maix_struct_return : Flag<["-"], "maix-struct-return">,
   Group<m_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Return all structs in memory (PPC32 only)">,
@@ -4825,16 +3924,9 @@ def mxcoff_roptr : Flag<["-"], "mxcoff-roptr">, Group<m_Group>,
   Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Place constant objects with relocatable address values in the RO data section and add -bforceimprw to the linker flags (AIX only)">;
 def mno_xcoff_roptr : Flag<["-"], "mno-xcoff-roptr">, Group<m_Group>, TargetSpecific;
-def maix_use_ptrgl : Flag<["-"], "maix-use-ptrgl">, Group<m_Group>,
-  Flags<[TargetSpecific]>,
-  HelpText<"Use ._ptrgl routine for indirect calls (AIX only)">;
-def mnoaix_use_ptrgl : Flag<["-"], "mno-aix-use-ptrgl">, Group<m_Group>, TargetSpecific,
-  HelpText<"Emit indirect calls inline (AIX only) (default)">;
-
 
 let Flags = [TargetSpecific] in {
 def mvx : Flag<["-"], "mvx">, Group<m_Group>;
-def mno_vx : Flag<["-"], "mno-vx">, Group<m_Group>;
 } // let Flags = [TargetSpecific]
 
 let Flags = [TargetSpecific] in {
@@ -4846,18 +3938,12 @@ def msse2avx : Flag<["-"], "msse2avx">, Group<m_Group>,
 
 def mxcoff_build_id_EQ : Joined<["-"], "mxcoff-build-id=">, Group<Link_Group>, MetaVarName<"<0xHEXSTRING>">,
   HelpText<"On AIX, request creation of a build-id string, \"0xHEXSTRING\", in the string table of the loader section inside the linked binary">;
-def mignore_xcoff_visibility : Flag<["-"], "mignore-xcoff-visibility">, Group<m_Group>,
-HelpText<"Not emit the visibility attribute for asm in AIX OS or give all symbols 'unspecified' visibility in XCOFF object file">,
-  Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option]>;
 def mno_warn_nonportable_cfstrings : Flag<["-"], "mno-warn-nonportable-cfstrings">, Group<m_Group>;
-def mno_omit_leaf_frame_pointer : Flag<["-"], "mno-omit-leaf-frame-pointer">, Group<m_Group>,
-  Visibility<[ClangOption, FlangOption]>, HelpText<"Keep the frame pointer in leaf functions">;
-def momit_leaf_frame_pointer : Flag<["-"], "momit-leaf-frame-pointer">, Group<m_Group>,
-  Visibility<[ClangOption, FlangOption]>, HelpText<"Omit frame pointer setup for leaf functions">;
+def mno_omit_leaf_frame_pointer : Flag<["-"], "mno-omit-leaf-frame-pointer">, Group<m_Group>, HelpText<"Keep the frame pointer in leaf functions">;
+def momit_leaf_frame_pointer : Flag<["-"], "momit-leaf-frame-pointer">, Group<m_Group>, HelpText<"Omit frame pointer setup for leaf functions">;
 def mno_reserve_frame_pointer_reg : Flag<["-"], "mno-reserve-frame-pointer-reg">, Group<m_Group>;
 def mreserve_frame_pointer_reg : Flag<["-"], "mreserve-frame-pointer-reg">, Group<m_Group>,
   HelpText<"Reserve the frame pointer register even if the function doesn't have a frame">;
-def moslib_EQ : Joined<["-"], "moslib=">, Group<m_Group>;
 def mpascal_strings : Flag<["-"], "mpascal-strings">, Alias<fpascal_strings>;
 def mred_zone : Flag<["-"], "mred-zone">, Group<m_Group>;
 def mtls_direct_seg_refs : Flag<["-"], "mtls-direct-seg-refs">, Group<m_Group>,
@@ -4889,26 +3975,26 @@ def mno_fmv : Flag<["-"], "mno-fmv">, Group<f_clang_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable function multiversioning">;
 def moutline_atomics : Flag<["-"], "moutline-atomics">, Group<f_clang_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Generate local calls to out-of-line atomic operations">;
 def mno_outline_atomics : Flag<["-"], "mno-outline-atomics">, Group<f_clang_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Don't generate local calls to out-of-line atomic operations">;
 def mno_implicit_float : Flag<["-"], "mno-implicit-float">, Group<m_Group>,
   HelpText<"Don't generate implicit floating point or vector instructions">;
 def mimplicit_float : Flag<["-"], "mimplicit-float">, Group<m_Group>,
   HelpText<"Generate implicit floating point or vector instructions">;
 def mrecip : Flag<["-"], "mrecip">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Equivalent to '-mrecip=all'">;
 def mrecip_EQ : CommaJoined<["-"], "mrecip=">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Control use of approximate reciprocal and reciprocal square root instructions followed by <n> iterations of "
            "Newton-Raphson refinement. "
            "<value> = ( ['!'] ['vec-'] ('rcp'|'sqrt') [('h'|'s'|'d')] [':'<n>] ) | 'all' | 'default' | 'none'">,
   MarshallingInfoStringVector<CodeGenOpts<"Reciprocals">>;
 def mprefer_vector_width_EQ : Joined<["-"], "mprefer-vector-width=">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Specifies preferred vector width for auto-vectorization. Defaults to 'none' which allows target specific decisions.">,
   MarshallingInfoString<CodeGenOpts<"PreferVectorWidth">>;
 def mstack_protector_guard_EQ : Joined<["-"], "mstack-protector-guard=">, Group<m_Group>,
@@ -4947,46 +4033,6 @@ def mstackprotector_guard_record
 def mfentry : Flag<["-"], "mfentry">, HelpText<"Insert calls to fentry at function entry (x86/SystemZ only)">,
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"CallFEntry">>;
-def mlsx : Flag<["-"], "mlsx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable Loongson SIMD Extension (LSX).">;
-def mno_lsx : Flag<["-"], "mno-lsx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable Loongson SIMD Extension (LSX).">;
-def mlasx : Flag<["-"], "mlasx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable Loongson Advanced SIMD Extension (LASX).">;
-def mno_lasx : Flag<["-"], "mno-lasx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable Loongson Advanced SIMD Extension (LASX).">;
-let Flags = [TargetSpecific] in {
-def msimd_EQ : Joined<["-"], "msimd=">, Group<m_loongarch_Features_Group>,
-  HelpText<"Select the SIMD extension(s) to be enabled in LoongArch either 'none', 'lsx', 'lasx'.">;
-def mfrecipe : Flag<["-"], "mfrecipe">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable frecipe.{s/d} and frsqrte.{s/d}">;
-def mno_frecipe : Flag<["-"], "mno-frecipe">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable frecipe.{s/d} and frsqrte.{s/d}">;
-def mlam_bh : Flag<["-"], "mlam-bh">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable amswap[_db].{b/h} and amadd[_db].{b/h}">;
-def mno_lam_bh : Flag<["-"], "mno-lam-bh">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable amswap[_db].{b/h} and amadd[_db].{b/h}">;
-def mlamcas : Flag<["-"], "mlamcas">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable amcas[_db].{b/h/w/d}">;
-def mno_lamcas : Flag<["-"], "mno-lamcas">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable amcas[_db].{b/h/w/d}">;
-def mld_seq_sa : Flag<["-"], "mld-seq-sa">, Group<m_loongarch_Features_Group>,
-  HelpText<"Do not generate same-address load-load barrier instructions (dbar 0x700)">;
-def mno_ld_seq_sa : Flag<["-"], "mno-ld-seq-sa">, Group<m_loongarch_Features_Group>,
-  HelpText<"Generate same-address load-load barrier instructions (dbar 0x700)">;
-def mdiv32 : Flag<["-"], "mdiv32">, Group<m_loongarch_Features_Group>,
-  HelpText<"Use div.w[u] and mod.w[u] instructions with input not sign-extended.">;
-def mno_div32 : Flag<["-"], "mno-div32">, Group<m_loongarch_Features_Group>,
-  HelpText<"Do not use div.w[u] and mod.w[u] instructions with input not sign-extended.">;
-def mscq : Flag<["-"], "mscq">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable sc.q instruction.">;
-def mno_scq : Flag<["-"], "mno-scq">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable sc.q instruction.">;
-def mannotate_tablejump : Flag<["-"], "mannotate-tablejump">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable annotate table jump instruction to correlate it with the jump table.">;
-def mno_annotate_tablejump : Flag<["-"], "mno-annotate-tablejump">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable annotate table jump instruction to correlate it with the jump table.">;
-} // let Flags = [TargetSpecific]
 def mnop_mcount : Flag<["-"], "mnop-mcount">, HelpText<"Generate mcount/__fentry__ calls as nops. To activate they need to be patched in.">,
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"MNopMCount">>;
@@ -4994,172 +4040,12 @@ def mrecord_mcount : Flag<["-"], "mrecord-mcount">, HelpText<"Generate a __mcoun
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"RecordMCount">>;
 
-let Flags = [TargetSpecific] in {
-def mips16 : Flag<["-"], "mips16">, Group<m_mips_Features_Group>;
-def mno_mips16 : Flag<["-"], "mno-mips16">, Group<m_mips_Features_Group>;
-def mmicromips : Flag<["-"], "mmicromips">, Group<m_mips_Features_Group>;
-def mno_micromips : Flag<["-"], "mno-micromips">, Group<m_mips_Features_Group>;
-def mxgot : Flag<["-"], "mxgot">, Group<m_mips_Features_Group>;
-def mno_xgot : Flag<["-"], "mno-xgot">, Group<m_mips_Features_Group>;
-def mldc1_sdc1 : Flag<["-"], "mldc1-sdc1">, Group<m_mips_Features_Group>;
-def mno_ldc1_sdc1 : Flag<["-"], "mno-ldc1-sdc1">, Group<m_mips_Features_Group>;
-def mcheck_zero_division : Flag<["-"], "mcheck-zero-division">,
-                           Group<m_mips_Features_Group>;
-def mno_check_zero_division : Flag<["-"], "mno-check-zero-division">,
-                              Group<m_mips_Features_Group>;
-def mfix4300 : Flag<["-"], "mfix4300">, Group<m_mips_Features_Group>;
-def mfix_r5900 : Flag<["-"], "mfix-r5900">,
-                 Group<m_mips_Features_Group>,
-                 HelpText<"Enable R5900 short loop erratum fix">;
-def mno_fix_r5900 : Flag<["-"], "mno-fix-r5900">,
-                    Group<m_mips_Features_Group>,
-                    HelpText<"Disable R5900 short loop erratum fix">;
-def mcompact_branches_EQ : Joined<["-"], "mcompact-branches=">,
-                           Group<m_mips_Features_Group>;
-foreach i = {1-31} in
-  def ffixed_#i : Flag<["-"], "ffixed-"#i>, Group<m_Group>,
-    HelpText<"Reserve the MIPS GPR "#i#" register (MIPS only)">;
-} // let Flags = [TargetSpecific]
 def mbranch_likely : Flag<["-"], "mbranch-likely">, Group<m_Group>,
   IgnoredGCCCompat;
 def mno_branch_likely : Flag<["-"], "mno-branch-likely">, Group<m_Group>,
   IgnoredGCCCompat;
-let Flags = [TargetSpecific] in {
-def mindirect_jump_EQ : Joined<["-"], "mindirect-jump=">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Change indirect jump instructions to inhibit speculation">;
-def mdsp : Flag<["-"], "mdsp">, Group<m_mips_Features_Group>;
-def mno_dsp : Flag<["-"], "mno-dsp">, Group<m_mips_Features_Group>;
-def mdspr2 : Flag<["-"], "mdspr2">, Group<m_mips_Features_Group>;
-def mno_dspr2 : Flag<["-"], "mno-dspr2">, Group<m_mips_Features_Group>;
-def msingle_float : Flag<["-"], "msingle-float">, Group<m_Group>;
-def mdouble_float : Flag<["-"], "mdouble-float">, Group<m_Group>;
-def mmadd4 : Flag<["-"], "mmadd4">, Group<m_mips_Features_Group>,
-  HelpText<"Enable the generation of 4-operand madd.s, madd.d and related instructions.">;
-def mno_madd4 : Flag<["-"], "mno-madd4">, Group<m_mips_Features_Group>,
-  HelpText<"Disable the generation of 4-operand madd.s, madd.d and related instructions.">;
-def mmsa : Flag<["-"], "mmsa">, Group<m_mips_Features_Group>,
-  Visibility<[ClangOption, CC1Option, CC1AsOption]>,
-  HelpText<"Enable MSA ASE (MIPS only)">,
-  MarshallingInfoFlag<CodeGenOpts<"MipsMsa">>;
-def mno_msa : Flag<["-"], "mno-msa">, Group<m_mips_Features_Group>,
-  HelpText<"Disable MSA ASE (MIPS only)">;
-def mmt : Flag<["-"], "mmt">, Group<m_mips_Features_Group>,
-  HelpText<"Enable MT ASE (MIPS only)">;
-def mno_mt : Flag<["-"], "mno-mt">, Group<m_mips_Features_Group>,
-  HelpText<"Disable MT ASE (MIPS only)">;
-def mfp64 : Flag<["-"], "mfp64">, Group<m_mips_Features_Group>,
-  HelpText<"Use 64-bit floating point registers (MIPS only)">;
-def mfp32 : Flag<["-"], "mfp32">, Group<m_mips_Features_Group>,
-  HelpText<"Use 32-bit floating point registers (MIPS only)">;
-def mgpopt : Flag<["-"], "mgpopt">, Group<m_mips_Features_Group>,
-  HelpText<"Use GP relative accesses for symbols known to be in a small"
-           " data section (MIPS)">;
-def mno_gpopt : Flag<["-"], "mno-gpopt">, Group<m_mips_Features_Group>,
-  HelpText<"Do not use GP relative accesses for symbols known to be in a small"
-           " data section (MIPS)">;
-def mlocal_sdata : Flag<["-"], "mlocal-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Extend the -G behaviour to object local data (MIPS)">;
-def mno_local_sdata : Flag<["-"], "mno-local-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not extend the -G behaviour to object local data (MIPS)">;
-def mextern_sdata : Flag<["-"], "mextern-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Assume that externally defined data is in the small data if it"
-           " meets the -G <size> threshold (MIPS)">;
-def mno_extern_sdata : Flag<["-"], "mno-extern-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not assume that externally defined data is in the small data if"
-           " it meets the -G <size> threshold (MIPS)">;
-def membedded_data : Flag<["-"], "membedded-data">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Place constants in the .rodata section instead of the .sdata "
-           "section even if they meet the -G <size> threshold (MIPS)">;
-def mno_embedded_data : Flag<["-"], "mno-embedded-data">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not place constants in the .rodata section instead of the "
-           ".sdata if they meet the -G <size> threshold (MIPS)">;
-def mnan_EQ : Joined<["-"], "mnan=">, Group<m_mips_Features_Group>;
-def mabs_EQ : Joined<["-"], "mabs=">, Group<m_mips_Features_Group>;
-def mabicalls : Flag<["-"], "mabicalls">, Group<m_mips_Features_Group>,
-  HelpText<"Enable SVR4-style position-independent code (Mips only)">;
-def mno_abicalls : Flag<["-"], "mno-abicalls">, Group<m_mips_Features_Group>,
-  HelpText<"Disable SVR4-style position-independent code (Mips only)">;
-def mno_crc : Flag<["-"], "mno-crc">, Group<m_mips_Features_Group>,
-  HelpText<"Disallow use of CRC instructions (Mips only)">;
-def mvirt : Flag<["-"], "mvirt">, Group<m_mips_Features_Group>;
-def mno_virt : Flag<["-"], "mno-virt">, Group<m_mips_Features_Group>;
-def mginv : Flag<["-"], "mginv">, Group<m_mips_Features_Group>;
-def mno_ginv : Flag<["-"], "mno-ginv">, Group<m_mips_Features_Group>;
-} // let Flags = [TargetSpecific]
-def mips1 : Flag<["-"], "mips1">,
-  Alias<march_EQ>, AliasArgs<["mips1"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips1">, Flags<[HelpHidden]>;
-def mips2 : Flag<["-"], "mips2">,
-  Alias<march_EQ>, AliasArgs<["mips2"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips2">, Flags<[HelpHidden]>;
-def mips3 : Flag<["-"], "mips3">,
-  Alias<march_EQ>, AliasArgs<["mips3"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips3">, Flags<[HelpHidden]>;
-def mips4 : Flag<["-"], "mips4">,
-  Alias<march_EQ>, AliasArgs<["mips4"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips4">, Flags<[HelpHidden]>;
-def mips5 : Flag<["-"], "mips5">,
-  Alias<march_EQ>, AliasArgs<["mips5"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips5">, Flags<[HelpHidden]>;
-def mips32 : Flag<["-"], "mips32">,
-  Alias<march_EQ>, AliasArgs<["mips32"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32">, Flags<[HelpHidden]>;
-def mips32r2 : Flag<["-"], "mips32r2">,
-  Alias<march_EQ>, AliasArgs<["mips32r2"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r2">, Flags<[HelpHidden]>;
-def mips32r3 : Flag<["-"], "mips32r3">,
-  Alias<march_EQ>, AliasArgs<["mips32r3"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r3">, Flags<[HelpHidden]>;
-def mips32r5 : Flag<["-"], "mips32r5">,
-  Alias<march_EQ>, AliasArgs<["mips32r5"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r5">, Flags<[HelpHidden]>;
-def mips32r6 : Flag<["-"], "mips32r6">,
-  Alias<march_EQ>, AliasArgs<["mips32r6"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r6">, Flags<[HelpHidden]>;
-def mips64 : Flag<["-"], "mips64">,
-  Alias<march_EQ>, AliasArgs<["mips64"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64">, Flags<[HelpHidden]>;
-def mips64r2 : Flag<["-"], "mips64r2">,
-  Alias<march_EQ>, AliasArgs<["mips64r2"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r2">, Flags<[HelpHidden]>;
-def mips64r3 : Flag<["-"], "mips64r3">,
-  Alias<march_EQ>, AliasArgs<["mips64r3"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r3">, Flags<[HelpHidden]>;
-def mips64r5 : Flag<["-"], "mips64r5">,
-  Alias<march_EQ>, AliasArgs<["mips64r5"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r5">, Flags<[HelpHidden]>;
-def mips64r6 : Flag<["-"], "mips64r6">,
-  Alias<march_EQ>, AliasArgs<["mips64r6"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r6">, Flags<[HelpHidden]>;
-def mfpxx : Flag<["-"], "mfpxx">, Group<m_mips_Features_Group>,
-  HelpText<"Avoid FPU mode dependent operations when used with the O32 ABI">,
-  Flags<[HelpHidden]>;
-def modd_spreg : Flag<["-"], "modd-spreg">, Group<m_mips_Features_Group>,
-  HelpText<"Enable odd single-precision floating point registers">,
-  Flags<[HelpHidden]>;
-def mno_odd_spreg : Flag<["-"], "mno-odd-spreg">, Group<m_mips_Features_Group>,
-  HelpText<"Disable odd single-precision floating point registers">,
-  Flags<[HelpHidden]>;
-def mrelax_pic_calls : Flag<["-"], "mrelax-pic-calls">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Produce relaxation hints for linkers to try optimizing PIC "
-           "call sequences into direct calls (MIPS only)">, Flags<[HelpHidden]>;
-def mno_relax_pic_calls : Flag<["-"], "mno-relax-pic-calls">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not produce relaxation hints for linkers to try optimizing PIC "
-           "call sequences into direct calls (MIPS only)">, Flags<[HelpHidden]>;
-def mglibc : Flag<["-"], "mglibc">, Group<m_libc_Group>, Flags<[HelpHidden]>;
-def muclibc : Flag<["-"], "muclibc">, Group<m_libc_Group>, Flags<[HelpHidden]>;
 def mthumb : Flag<["-"], "mthumb">, Group<m_Group>;
 def mtune_EQ : Joined<["-"], "mtune=">, Group<m_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Only supported on AArch64, PowerPC, RISC-V, SPARC, SystemZ, and X86">;
 def multi_lib_config : Joined<["-", "--"], "multi-lib-config=">,
   HelpText<"Path to the YAML configuration file to be used for multilib selection">,
@@ -5169,10 +4055,10 @@ def multiply__defined__unused : Separate<["-"], "multiply_defined_unused">;
 def multiply__defined : Separate<["-"], "multiply_defined">;
 def mwarn_nonportable_cfstrings : Flag<["-"], "mwarn-nonportable-cfstrings">, Group<m_Group>;
 def canonical_prefixes : Flag<["-"], "canonical-prefixes">,
-  Flags<[HelpHidden]>, Visibility<[ClangOption]>,
+  Flags<[HelpHidden]>,
   HelpText<"Use absolute paths for invoking subcommands (default)">;
 def no_canonical_prefixes : Flag<["-"], "no-canonical-prefixes">,
-  Flags<[HelpHidden]>, Visibility<[ClangOption]>,
+  Flags<[HelpHidden]>,
   HelpText<"Use relative paths for invoking subcommands">;
 def no_cpp_precomp : Flag<["-"], "no-cpp-precomp">, Group<clang_ignored_f_Group>;
 def no_integrated_cpp : Flag<["-", "--"], "no-integrated-cpp">;
@@ -5183,30 +4069,20 @@ def nobuiltininc : Flag<["-"], "nobuiltininc">,
   Group<IncludePath_Group>,
   HelpText<"Disable builtin #include directories only">,
   MarshallingInfoNegativeFlag<HeaderSearchOpts<"UseBuiltinIncludes">>;
-defm offload_inc: BoolOptionWithoutMarshalling<"", "offload-inc",
-  PosFlag<SetTrue, [], [ClangOption], "Add include paths for CUDA/HIP and"
-   " include the default CUDA/HIP wrapper headers (default)">,
-  NegFlag<SetFalse, [], [ClangOption], "Do not add include paths for CUDA/HIP"
-   " and include the default CUDA/HIP wrapper headers">,
-   BothFlags<[]>, ["--"]>, Group<IncludePath_Group>;
-def : Flag<["-"], "nogpuinc">, Alias<no_offload_inc>;
 
-def nodefaultlibs : Flag<["-"], "nodefaultlibs">,
-  Visibility<[ClangOption, FlangOption]>;
-def nodefaultrtlibs : Flag<["-"], "nodefaultrtlibs">,
-  Visibility<[ClangOption]>;
+def nodefaultlibs : Flag<["-"], "nodefaultlibs">;
+def nodefaultrtlibs : Flag<["-"], "nodefaultrtlibs">;
 def nodriverkitlib : Flag<["-"], "nodriverkitlib">;
 def nofixprebinding : Flag<["-"], "nofixprebinding">;
 def nolibc : Flag<["-"], "nolibc">;
 def nomultidefs : Flag<["-"], "nomultidefs">;
-def nopie : Flag<["-"], "nopie">, Visibility<[ClangOption, FlangOption]>, Flags<[TargetSpecific]>; // OpenBSD
+def nopie : Flag<["-"], "nopie">, Flags<[TargetSpecific]>; // OpenBSD
 def noprebind : Flag<["-"], "noprebind">;
 def noprofilelib : Flag<["-"], "noprofilelib">;
 def noseglinkedit : Flag<["-"], "noseglinkedit">;
 def nostartfiles : Flag<["-"], "nostartfiles">, Group<Link_Group>;
 def startfiles : Flag<["-"], "startfiles">, Group<Link_Group>;
-def nostdinc : Flag<["-"], "nostdinc">,
-  Visibility<[ClangOption]>, Group<IncludePath_Group>,
+def nostdinc : Flag<["-"], "nostdinc">, Group<IncludePath_Group>,
   HelpText<"Disable both standard system #include directories and builtin #include directories">;
 def nostdlibinc : Flag<["-"], "nostdlibinc">, Group<IncludePath_Group>,
   HelpText<"Disable standard system #include directories only">;
@@ -5215,16 +4091,14 @@ def nostdincxx : Flag<["-"], "nostdinc++">, Visibility<[ClangOption, CC1Option]>
   HelpText<"Disable standard #include directories for the C++ standard library">,
   MarshallingInfoNegativeFlag<HeaderSearchOpts<"UseStandardCXXIncludes">>;
 def nostdlib : Flag<["-"], "nostdlib">,
-  Visibility<[ClangOption, FlangOption]>,
   Group<Link_Group>;
 def stdlib : Flag<["-"], "stdlib">,
-  Visibility<[ClangOption, FlangOption]>,
   Group<Link_Group>;
 def nostdlibxx : Flag<["-"], "nostdlib++">;
 def object : Flag<["-"], "object">;
 def o : JoinedOrSeparate<["-"], "o">,
   Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, CC1AsOption, FC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option, CC1AsOption]>,
   HelpText<"Write output to <file>">, MetaVarName<"<file>">,
   MarshallingInfoString<FrontendOpts<"OutputFile">>;
 def object_file_name_EQ : Joined<["-"], "object-file-name=">,
@@ -5240,7 +4114,7 @@ def pedantic_errors : Flag<["-", "--"], "pedantic-errors">, Group<pedantic_Group
   Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoFlag<DiagnosticOpts<"PedanticErrors">>;
 def pedantic : Flag<["-", "--"], "pedantic">, Group<pedantic_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Warn on language extensions">, MarshallingInfoFlag<DiagnosticOpts<"Pedantic">>;
 def p : Flag<["-"], "p">, HelpText<"Enable mcount instrumentation with prof">;
 def pg : Flag<["-"], "pg">, HelpText<"Enable mcount instrumentation">,
@@ -5252,100 +4126,76 @@ def prebind__all__twolevel__modules : Flag<["-"], "prebind_all_twolevel_modules"
 def prebind : Flag<["-"], "prebind">;
 def preload : Flag<["-"], "preload">;
 def print_file_name_EQ : Joined<["-", "--"], "print-file-name=">,
-  HelpText<"Print the full library path of <file>">, MetaVarName<"<file>">,
-  Visibility<[ClangOption, FlangOption]>;
+  HelpText<"Print the full library path of <file>">, MetaVarName<"<file>">;
 def print_libgcc_file_name : Flag<["-", "--"], "print-libgcc-file-name">,
   HelpText<"Print the library path for the currently used compiler runtime "
-           "library (\"libgcc.a\" or \"libclang_rt.builtins.*.a\")">,
-  Visibility<[ClangOption]>;
+           "library (\"libgcc.a\" or \"libclang_rt.builtins.*.a\")">;
 def print_cxx_stdlib : Flag<["-", "--"], "print-cxx-stdlib">,
-  HelpText<"Print the C++ standard library selected by the driver">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print the C++ standard library selected by the driver">;
 def print_cxx_stdlib_include_dirs :
     Flag<["-", "--"], "print-cxx-stdlib-include-dirs">,
   HelpText<"Print the C++ standard library include directories selected by "
-           "the driver">,
-  Visibility<[ClangOption]>;
+           "the driver">;
 def print_multi_directory : Flag<["-", "--"], "print-multi-directory">;
 def print_multi_lib : Flag<["-", "--"], "print-multi-lib">;
 def print_multi_flags : Flag<["-", "--"], "print-multi-flags-experimental">,
   HelpText<"Print the flags used for selecting multilibs (experimental)">;
-def fmultilib_flag : Joined<["-", "--"], "fmultilib-flag=">,
-  Visibility<[ClangOption]>;
+def fmultilib_flag : Joined<["-", "--"], "fmultilib-flag=">;
 def print_multi_os_directory : Flag<["-", "--"], "print-multi-os-directory">,
   Flags<[Unsupported]>;
 def print_target_triple : Flag<["-", "--"], "print-target-triple">,
-  HelpText<"Print the normalized target triple">,
-  Visibility<[ClangOption, FlangOption]>;
+  HelpText<"Print the normalized target triple">;
 def print_effective_triple : Flag<["-", "--"], "print-effective-triple">,
-  HelpText<"Print the effective target triple">,
-  Visibility<[ClangOption, FlangOption]>;
+  HelpText<"Print the effective target triple">;
 // GCC --disable-multiarch, GCC --enable-multiarch (upstream and Debian
 // specific) have different behaviors. We choose not to support the option.
 def : Flag<["-", "--"], "print-multiarch">, Flags<[Unsupported]>;
 def print_prog_name_EQ : Joined<["-", "--"], "print-prog-name=">,
-  HelpText<"Print the full program path of <name>">, MetaVarName<"<name>">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print the full program path of <name>">, MetaVarName<"<name>">;
 def print_resource_dir : Flag<["-", "--"], "print-resource-dir">,
-  HelpText<"Print the resource directory pathname">,
-  HelpTextForVariants<[FlangOption],
-                      "Print the resource directory pathname that contains lib and "
-                      "include directories with the runtime libraries and MODULE files.">,
-  Visibility<[ClangOption, FlangOption]>;
+  HelpText<"Print the resource directory pathname">;
 def print_search_dirs : Flag<["-", "--"], "print-search-dirs">,
-  HelpText<"Print the paths used for finding libraries and programs">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print the paths used for finding libraries and programs">;
 def print_std_module_manifest_path : Flag<["-", "--"], "print-library-module-manifest-path">,
-  HelpText<"Print the path for the C++ Standard library module manifest">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print the path for the C++ Standard library module manifest">;
 def print_targets : Flag<["-", "--"], "print-targets">,
-  HelpText<"Print the registered targets">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print the registered targets">;
 def print_runtime_dir : Flag<["-", "--"], "print-runtime-dir">,
-  HelpText<"Print the directory pathname containing Clang's runtime libraries">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print the directory pathname containing Clang's runtime libraries">;
 def print_diagnostic_options : Flag<["-", "--"], "print-diagnostic-options">,
-  HelpText<"Print all of Clang's warning options">,
-  Visibility<[ClangOption]>;
+  HelpText<"Print all of Clang's warning options">;
 def private__bundle : Flag<["-"], "private_bundle">;
 def pthreads : Flag<["-"], "pthreads">;
 defm pthread : BoolOption<"", "pthread",
   LangOpts<"POSIXThreads">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption], "Support POSIX threads in generated code">,
   NegFlag<SetFalse>,
-  BothFlags<[], [ClangOption, CC1Option, FlangOption, FC1Option]>>;
+  BothFlags<[], [ClangOption, CC1Option]>>;
 def static_pie : Flag<["-"], "static-pie">, Group<Link_Group>;
 def read__only__relocs : Separate<["-"], "read_only_relocs">;
 def remap : Flag<["-"], "remap">;
-def rdynamic : Flag<["-"], "rdynamic">, Group<Link_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def rdynamic : Flag<["-"], "rdynamic">, Group<Link_Group>;
 def resource_dir : Separate<["-"], "resource-dir">,
   Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"The directory which holds the compiler resource files">,
   MarshallingInfoString<HeaderSearchOpts<"ResourceDir">>;
 def resource_dir_EQ : Joined<["-"], "resource-dir=">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>,
   Alias<resource_dir>;
-def rpath : Separate<["-"], "rpath">, Flags<[LinkerInput]>, Group<Link_Group>,
-  Visibility<[ClangOption, FlangOption]>;
-def rtlib_EQ : Joined<["-", "--"], "rtlib=">, Visibility<[ClangOption, FlangOption]>,
+def rpath : Separate<["-"], "rpath">, Flags<[LinkerInput]>, Group<Link_Group>;
+def rtlib_EQ : Joined<["-", "--"], "rtlib=">,
   HelpText<"Compiler runtime library to use">;
 def frtlib_add_rpath: Flag<["-"], "frtlib-add-rpath">, Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Add -rpath with architecture-specific resource directory to the linker flags. "
   "When --hip-link is specified, also add -rpath with HIP runtime library directory to the linker flags">;
 def fno_rtlib_add_rpath: Flag<["-"], "fno-rtlib-add-rpath">,
   Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Do not add -rpath with architecture-specific resource directory to the linker flags. "
   "When --hip-link is specified, do not add -rpath with HIP runtime library directory to the linker flags">;
 def frtlib_defaultlib : Flag<["-"], "frtlib-defaultlib">,
-                      Visibility<[ClangOption]>,
                       Group<f_Group>,
                       HelpText<"On Windows, emit /defaultlib: directives to link compiler-rt libraries (default)">;
 def fno_rtlib_defaultlib : Flag<["-"], "fno-rtlib-defaultlib">,
-                      Visibility<[ClangOption]>,
                       Group<f_Group>,
                       HelpText<"On Windows, do not emit /defaultlib: directives to link compiler-rt libraries">;
 def r : Flag<["-"], "r">, Flags<[LinkerInput, NoArgumentUnused]>,
@@ -5355,12 +4205,11 @@ def regcall4 : Flag<["-"], "regcall4">, Group<m_Group>,
   HelpText<"Set __regcall4 as a default calling convention to respect __regcall ABI v.4">,
   MarshallingInfoFlag<LangOpts<"RegCall4">>;
 def save_temps_EQ : Joined<["-", "--"], "save-temps=">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Save intermediate compilation results. <arg> can be set to 'cwd' for "
   "current working directory, or 'obj' which will save temporary files in the "
   "same directory as the final output file">;
 def save_temps : Flag<["-", "--"], "save-temps">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption, FC1Option]>,
   Alias<save_temps_EQ>, AliasArgs<["cwd"]>,
   HelpText<"Alias for --save-temps=cwd">;
 def via_file_asm : Flag<["-", "--"], "via-file-asm">, InternalDebugOpt,
@@ -5380,13 +4229,11 @@ def segs__read__only__addr : Separate<["-"], "segs_read_only_addr">;
 def segs__read__write__addr : Separate<["-"], "segs_read_write_addr">;
 def segs__read__ : Joined<["-"], "segs_read_">;
 def shared_libgcc : Flag<["-"], "shared-libgcc">;
-def shared : Flag<["-", "--"], "shared">, Group<Link_Group>,
-  Visibility<[ClangOption, FlangOption]>;
+def shared : Flag<["-", "--"], "shared">, Group<Link_Group>;
 def single__module : Flag<["-"], "single_module">;
 def specs_EQ : Joined<["-", "--"], "specs=">, Group<Link_Group>;
 def specs : Separate<["-", "--"], "specs">, Flags<[Unsupported]>;
 def start_no_unused_arguments : Flag<["--"], "start-no-unused-arguments">,
-  Visibility<[ClangOption]>,
   HelpText<"Don't emit warnings about unused arguments for the following arguments">;
 def static_libgcc : Flag<["-"], "static-libgcc">;
 def static_libstdcxx : Flag<["-"], "static-libstdc++">;
@@ -5394,11 +4241,10 @@ def static_libclosure : Flag<["-"], "static-libclosure">,
     Visibility<[ClangOption, CC1Option]>,
     HelpText<"Generate code for statically linking libclosure (BlocksRuntime)">;
 def static : Flag<["-", "--"], "static">, Group<Link_Group>,
-  Visibility<[ClangOption, FlangOption]>,
   Flags<[NoArgumentUnused]>;
 def std_default_EQ : Joined<["-"], "std-default=">;
 def std_EQ : Joined<["-", "--"], "std=">,
-             Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+             Visibility<[ClangOption, CC1Option]>,
              Group<CompileOnly_Group>,
              HelpText<"Language standard to compile for">,
              ValuesCode<[{
@@ -5412,7 +4258,6 @@ def stdlib_EQ : Joined<["-", "--"], "stdlib=">,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"C++ standard library to use">, Values<"libc++,libstdc++,platform">;
 def cstdlib_EQ : Joined<["--"], "cstdlib=">,
-  Visibility<[ClangOption]>,
   HelpText<"C standard library to use">,
   Values<"newlib,picolibc,llvm-libc,system">;
 def stdlibxx_isystem : JoinedOrSeparate<["-"], "stdlib++-isystem">,
@@ -5438,10 +4283,9 @@ def no_system_header_prefix : Joined<["--"], "no-system-header-prefix=">,
 def : Separate<["--"], "no-system-header-prefix">, Alias<no_system_header_prefix>;
 def s : Flag<["-"], "s">, Group<Link_Group>;
 def target : Joined<["--"], "target=">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Generate code for the given target">;
 def darwin_target_variant : Separate<["-"], "darwin-target-variant">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption]>,
+  Flags<[NoXarchOption]>,
   HelpText<"Generate code for an additional runtime variant of the deployment target">;
 def target_variant : Separate<["-"], "target-variant">, Alias<darwin_target_variant>;
 
@@ -5449,7 +4293,7 @@ def target_variant : Separate<["-"], "target-variant">, Alias<darwin_target_vari
 // Print CPU info options
 //===----------------------------------------------------------------------===//
 
-let Visibility = [ClangOption, CC1Option, FlangOption, FC1Option] in {
+let Visibility = [ClangOption, CC1Option] in {
 
 def print_supported_cpus : Flag<["-", "--"], "print-supported-cpus">,
   Group<CompileOnly_Group>,
@@ -5460,7 +4304,7 @@ def print_supported_cpus : Flag<["-", "--"], "print-supported-cpus">,
 def : Flag<["-"], "mcpu=help">, Alias<print_supported_cpus>;
 def : Flag<["-"], "mtune=help">, Alias<print_supported_cpus>;
 
-} // let Visibility = [ClangOption, CC1Option, FlangOption, FC1Option]
+} // let Visibility = [ClangOption, CC1Option]
 
 def print_supported_extensions : Flag<["-", "--"], "print-supported-extensions">,
   Visibility<[ClangOption, CC1Option]>,
@@ -5492,7 +4336,7 @@ def undef : Flag<["-"], "undef">, Group<u_Group>,
 def unexported__symbols__list : Separate<["-"], "unexported_symbols_list">;
 def u : JoinedOrSeparate<["-"], "u">, Group<u_Group>;
 def v : Flag<["-"], "v">,
-  Visibility<[ClangOption, CC1Option, FlangOption]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Show commands to run and use verbose output">,
   MarshallingInfoFlag<HeaderSearchOpts<"Verbose">>;
 def verify_debug_info : Flag<["--"], "verify-debug-info">,
@@ -5506,44 +4350,40 @@ def whatsloaded : Flag<["-"], "whatsloaded">;
 def why_load : Flag<["-"], "why_load">;
 def whyload : Flag<["-"], "whyload">, Alias<why_load>;
 def w : Flag<["-"], "w">, HelpText<"Suppress all warnings">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoFlag<DiagnosticOpts<"IgnoreWarnings">>;
 def x : JoinedOrSeparate<["-"], "x">,
 Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Treat subsequent input files as having type <language>">,
   MetaVarName<"<language>">;
 def y : Joined<["-"], "y">;
 
 defm integrated_as : BoolFOption<"integrated-as",
   CodeGenOpts<"DisableIntegratedAS">, DefaultFalse,
-  NegFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  NegFlag<SetTrue, [], [ClangOption, CC1Option],
           "Disable">,
-  PosFlag<SetFalse, [], [ClangOption, CC1Option, FlangOption, FC1Option],
+  PosFlag<SetFalse, [], [ClangOption, CC1Option],
           "Enable">,
   BothFlags<[], [ClangOption], " the integrated assembler">>;
 
 def fintegrated_cc1 : Flag<["-"], "fintegrated-cc1">,
-                      Visibility<[ClangOption]>,
                       Group<f_Group>,
                       HelpText<"Run cc1 in-process">;
 def fno_integrated_cc1 : Flag<["-"], "fno-integrated-cc1">,
-                         Visibility<[ClangOption]>,
                          Group<f_Group>,
                          HelpText<"Spawn a separate process for each cc1">;
 
 def fintegrated_objemitter : Flag<["-"], "fintegrated-objemitter">,
-  Visibility<[ClangOption]>,
   Group<f_Group>,
   HelpText<"Use internal machine object code emitter.">;
 def fno_integrated_objemitter : Flag<["-"], "fno-integrated-objemitter">,
-  Visibility<[ClangOption]>,
   Group<f_Group>,
   HelpText<"Use external machine object code emitter.">;
 
 def : Flag<["-"], "integrated-as">, Alias<fintegrated_as>;
 def : Flag<["-"], "no-integrated-as">, Alias<fno_integrated_as>,
-      Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
+      Visibility<[ClangOption, CC1Option]>;
 
 def working_directory : Separate<["-"], "working-directory">,
   Visibility<[ClangOption, CC1Option]>,
@@ -5614,7 +4454,7 @@ def _no_standard_includes : Flag<["--"], "no-standard-includes">, Alias<nostdinc
 def _no_standard_libraries : Flag<["--"], "no-standard-libraries">, Alias<nostdlib>;
 def _no_undefined : Flag<["--"], "no-undefined">, Flags<[LinkerInput]>;
 def _no_warnings : Flag<["--"], "no-warnings">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   Alias<w>;
 def _optimize_EQ : Joined<["--"], "optimize=">, Alias<O>;
 def _optimize : Flag<["--"], "optimize">, Alias<O>;
@@ -5625,10 +4465,8 @@ def _output : Separate<["--"], "output">, Alias<o>;
 def _param : Separate<["--"], "param">, Group<CompileOnly_Group>;
 def _param_EQ : Joined<["--"], "param=">, Alias<_param>;
 def _precompile : Flag<["--"], "precompile">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>,
   Group<Action_Group>, HelpText<"Only precompile the input">;
 def _precompile_reduced_bmi : Flag<["--"], "precompile-reduced-bmi">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption]>,
   Group<Action_Group>, HelpText<"Only precompile the input as a reduced BMI">;
 def _prefix_EQ : Joined<["--"], "prefix=">, Alias<B>;
 def _prefix : Separate<["--"], "prefix">, Alias<B>;
@@ -5641,12 +4479,8 @@ def _profile : Flag<["--"], "profile">, Alias<p>;
 def _resource_EQ : Joined<["--"], "resource=">, Alias<fcompile_resource_EQ>;
 def _resource : Separate<["--"], "resource">, Alias<fcompile_resource_EQ>;
 def _rtlib : Separate<["--"], "rtlib">, Alias<rtlib_EQ>;
-def _serialize_diags : Separate<["-", "--"], "serialize-diagnostics">,
-  Flags<[NoXarchOption]>,
-  HelpText<"Serialize compiler diagnostics to a file">;
 // We give --version different semantics from -version.
 def _version : Flag<["--"], "version">,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Print version information">;
 def _signed_char : Flag<["--"], "signed-char">, Alias<fsigned_char>;
 def _std : Separate<["--"], "std">, Alias<std_EQ>;
@@ -5665,9 +4499,8 @@ def _write_dependencies : Flag<["--"], "write-dependencies">, Alias<MD>;
 def _write_user_dependencies : Flag<["--"], "write-user-dependencies">, Alias<MMD>;
 
 def _help_hidden : Flag<["--"], "help-hidden">,
-  Visibility<[ClangOption, FlangOption]>,
   HelpText<"Display help for hidden options">;
-def _sysroot_EQ : Joined<["--"], "sysroot=">, Visibility<[ClangOption, FlangOption]>;
+def _sysroot_EQ : Joined<["--"], "sysroot=">;
 def _sysroot : Separate<["--"], "sysroot">, Alias<_sysroot_EQ>;
 def no_xcselect : Flag<["--"], "no-xcselect">,
   HelpText<"Disable xcselect SDK injection on macOS">;
@@ -5675,7 +4508,7 @@ def no_xcselect : Flag<["--"], "no-xcselect">,
 //===----------------------------------------------------------------------===//
 // pie/pic options (clang + flang)
 //===----------------------------------------------------------------------===//
-let Visibility = [ClangOption, FlangOption] in {
+let Visibility = [ClangOption] in {
 
 def fPIC : Flag<["-"], "fPIC">, Group<f_Group>;
 def fno_PIC : Flag<["-"], "fno-PIC">, Group<f_Group>;
@@ -5688,187 +4521,25 @@ def fno_pie : Flag<["-"], "fno-pie">, Group<f_Group>;
 def pie : Flag<["-"], "pie">, Group<Link_Group>;
 def no_pie : Flag<["-"], "no-pie">, Group<Link_Group>;
 
-} // let Vis = [Default, FlangOption]
+} // let Vis = [Default]
 
 //===----------------------------------------------------------------------===//
 // Target Options (clang + flang)
 //===----------------------------------------------------------------------===//
 let Flags = [TargetSpecific] in {
-let Visibility = [ClangOption, FlangOption] in {
+let Visibility = [ClangOption] in {
 
 def mcpu_EQ : Joined<["-"], "mcpu=">, Group<m_Group>,
   HelpText<"For a list of available CPUs for the target use '-mcpu=help'">;
 def mdynamic_no_pic : Joined<["-"], "mdynamic-no-pic">, Group<m_Group>;
 
-} // let Vis = [Default, FlangOption]
-} // let Flags = [TargetSpecific]
-
-// Hexagon feature flags.
-let Flags = [TargetSpecific] in {
-def mieee_rnd_near : Flag<["-"], "mieee-rnd-near">,
-  Group<m_hexagon_Features_Group>;
-def mv5 : Flag<["-"], "mv5">, Group<m_hexagon_Features_Group>, Alias<mcpu_EQ>,
-  AliasArgs<["hexagonv5"]>;
-def mv55 : Flag<["-"], "mv55">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv55"]>;
-def mv60 : Flag<["-"], "mv60">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv60"]>;
-def mv62 : Flag<["-"], "mv62">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv62"]>;
-def mv65 : Flag<["-"], "mv65">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv65"]>;
-def mv66 : Flag<["-"], "mv66">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv66"]>;
-def mv67 : Flag<["-"], "mv67">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv67"]>;
-def mv67t : Flag<["-"], "mv67t">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv67t"]>;
-def mv68 : Flag<["-"], "mv68">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv68"]>;
-def mv69 : Flag<["-"], "mv69">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv69"]>;
-def mv71 : Flag<["-"], "mv71">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv71"]>;
-def mv71t : Flag<["-"], "mv71t">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv71t"]>;
-def mv73 : Flag<["-"], "mv73">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv73"]>;
-def mv75 : Flag<["-"], "mv75">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv75"]>;
-def mv79 : Flag<["-"], "mv79">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv79"]>;
-def mv81 : Flag<["-"], "mv81">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv81"]>;
-def mv83 : Flag<["-"], "mv83">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv83"]>;
-def mv85 : Flag<["-"], "mv85">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv85"]>;
-def mhexagon_hvx : Flag<["-"], "mhvx">, Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon Vector eXtensions">;
-def mhexagon_hvx_EQ : Joined<["-"], "mhvx=">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon Vector eXtensions">;
-def mno_hexagon_hvx : Flag<["-"], "mno-hvx">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Disable Hexagon Vector eXtensions">;
-def mhexagon_hvx_length_EQ : Joined<["-"], "mhvx-length=">,
-  Group<m_hexagon_Features_HVX_Group>, HelpText<"Set Hexagon Vector Length">,
-  Values<"64B,128B">;
-def mhexagon_hvx_qfloat : Flag<["-"], "mhvx-qfloat">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon HVX QFloat instructions">;
-def mhexagon_hvx_qfloat_EQ : Joined<["-"], "mhvx-qfloat=">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon HVX QFloat instructions with mode: strict-ieee, ieee, lossy, legacy (v79+)">;
-def mno_hexagon_hvx_qfloat : Flag<["-"], "mno-hvx-qfloat">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Disable Hexagon HVX QFloat instructions">;
-def mhexagon_hvx_ieee_fp : Flag<["-"], "mhvx-ieee-fp">,
-  Group<m_hexagon_Features_Group>,
-  HelpText<"Enable Hexagon HVX IEEE floating-point">;
-def mno_hexagon_hvx_ieee_fp : Flag<["-"], "mno-hvx-ieee-fp">,
-  Group<m_hexagon_Features_Group>,
-  HelpText<"Disable Hexagon HVX IEEE floating-point">;
-foreach i = {6-7} in
-    def ffixed_r#i : Flag<["-"], "ffixed-r"#i>, Group<m_Group>,
-    HelpText<"Reserve register r"#i#" (Hexagon only)">;
-def ffixed_r19: Flag<["-"], "ffixed-r19">, Group<m_Group>,
-  HelpText<"Reserve register r19 (Hexagon/x86_64 only; x86_64 requires APX EGPR)">;
-// Deliberately in m_Group, not m_hexagon_Features_Group: the latter is swept
-// up by handleTargetFeaturesGroup(), which would turn this into a bogus
-// "+scs-reg=" target feature.  It is translated explicitly in Hexagon.cpp.
-def mhexagon_scs_reg : Joined<["-"], "mscs-reg=">,
-  Group<m_Group>,
-  HelpText<"Register holding the shadow call stack pointer: one of the "
-           "callee-saved registers r16-r27, default r18 (Hexagon only). "
-           "The chosen register must also be reserved with -ffixed-<reg>.">;
-} // let Flags = [TargetSpecific]
-def mmemops : Flag<["-"], "mmemops">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of memop instructions">;
-def mno_memops : Flag<["-"], "mno-memops">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of memop instructions">;
-def mpackets : Flag<["-"], "mpackets">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of instruction packets">;
-def mno_packets : Flag<["-"], "mno-packets">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of instruction packets">;
-def mnvj : Flag<["-"], "mnvj">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of new-value jumps">;
-def mno_nvj : Flag<["-"], "mno-nvj">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of new-value jumps">;
-def mnvs : Flag<["-"], "mnvs">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of new-value stores">;
-def mno_nvs : Flag<["-"], "mno-nvs">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of new-value stores">;
-def mcabac: Flag<["-"], "mcabac">, Group<m_hexagon_Features_Group>,
-  HelpText<"Enable CABAC instructions">;
-
-// SPARC feature flags
-let Flags = [TargetSpecific] in {
-def mfpu : Flag<["-"], "mfpu">, Group<m_sparc_Features_Group>;
-def mno_fpu : Flag<["-"], "mno-fpu">, Group<m_sparc_Features_Group>;
-def mfsmuld : Flag<["-"], "mfsmuld">, Group<m_sparc_Features_Group>;
-def mno_fsmuld : Flag<["-"], "mno-fsmuld">, Group<m_sparc_Features_Group>;
-def mpopc : Flag<["-"], "mpopc">, Group<m_sparc_Features_Group>;
-def mno_popc : Flag<["-"], "mno-popc">, Group<m_sparc_Features_Group>;
-def mvis : Flag<["-"], "mvis">, Group<m_sparc_Features_Group>;
-def mno_vis : Flag<["-"], "mno-vis">, Group<m_sparc_Features_Group>;
-def mvis2 : Flag<["-"], "mvis2">, Group<m_sparc_Features_Group>;
-def mno_vis2 : Flag<["-"], "mno-vis2">, Group<m_sparc_Features_Group>;
-def mvis3 : Flag<["-"], "mvis3">, Group<m_sparc_Features_Group>;
-def mno_vis3 : Flag<["-"], "mno-vis3">, Group<m_sparc_Features_Group>;
-def mhard_quad_float : Flag<["-"], "mhard-quad-float">, Group<m_sparc_Features_Group>;
-def msoft_quad_float : Flag<["-"], "msoft-quad-float">, Group<m_sparc_Features_Group>;
-def mv8plus : Flag<["-"], "mv8plus">, Group<m_sparc_Features_Group>,
-  HelpText<"Enable V8+ mode, allowing use of 64-bit V9 instructions in 32-bit code">;
-def mno_v8plus : Flag<["-"], "mno-v8plus">, Group<m_sparc_Features_Group>,
-  HelpText<"Disable V8+ mode">;
-def mfix_gr712rc : Flag<["-"], "mfix-gr712rc">, Group<m_sparc_Features_Group>,
-  HelpText<"Enable workarounds for GR712RC errata">;
-def mfix_ut700 : Flag<["-"], "mfix-ut700">, Group<m_sparc_Features_Group>,
-  HelpText<"Enable workarounds for UT700 errata">;
-foreach i = 1 ... 7 in
-  def ffixed_g#i : Flag<["-"], "ffixed-g"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the G"#i#" register (SPARC only)">;
-foreach i = 0 ... 5 in
-  def ffixed_o#i : Flag<["-"], "ffixed-o"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the O"#i#" register (SPARC only)">;
-foreach i = 0 ... 7 in
-  def ffixed_l#i : Flag<["-"], "ffixed-l"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the L"#i#" register (SPARC only)">;
-foreach i = 0 ... 5 in
-  def ffixed_i#i : Flag<["-"], "ffixed-i"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the I"#i#" register (SPARC only)">;
-} // let Flags = [TargetSpecific]
-
-// M68k features flags
-let Flags = [TargetSpecific] in {
-def m68000 : Flag<["-"], "m68000">, Group<m_m68k_Features_Group>;
-def m68010 : Flag<["-"], "m68010">, Group<m_m68k_Features_Group>;
-def m68020 : Flag<["-"], "m68020">, Group<m_m68k_Features_Group>;
-def m68030 : Flag<["-"], "m68030">, Group<m_m68k_Features_Group>;
-def m68040 : Flag<["-"], "m68040">, Group<m_m68k_Features_Group>;
-def m68060 : Flag<["-"], "m68060">, Group<m_m68k_Features_Group>;
-
-def m68881 : Flag<["-"], "m68881">, Group<m_m68k_Features_Group>;
-
-foreach i = {0-6} in
-  def ffixed_a#i : Flag<["-"], "ffixed-a"#i>, Group<m_m68k_Features_Group>,
-    HelpText<"Reserve the a"#i#" register (M68k only)">;
-foreach i = {0-7} in
-  def ffixed_d#i : Flag<["-"], "ffixed-d"#i>, Group<m_m68k_Features_Group>,
-    HelpText<"Reserve the d"#i#" register (M68k only)">;
+} // let Vis = [Default]
 } // let Flags = [TargetSpecific]
 
 // X86 feature flags
 let Flags = [TargetSpecific] in {
+def ffixed_r19: Flag<["-"], "ffixed-r19">, Group<m_Group>,
+  HelpText<"Reserve register r19 (x86_64 only; requires APX EGPR)">;
 def mx87 : Flag<["-"], "mx87">, Group<m_x86_Features_Group>;
 def mno_x87 : Flag<["-"], "mno-x87">, Group<m_x86_Features_Group>;
 def m80387 : Flag<["-"], "m80387">, Alias<mx87>;
@@ -6096,15 +4767,13 @@ def mno_retpoline_external_thunk : Flag<["-"], "mno-retpoline-external-thunk">, 
 def mvzeroupper : Flag<["-"], "mvzeroupper">, Group<m_x86_Features_Group>;
 def mno_vzeroupper : Flag<["-"], "mno-vzeroupper">, Group<m_x86_Features_Group>;
 def mno_gather : Flag<["-"], "mno-gather">, Group<m_Group>,
-                 Visibility<[ClangOption, FlangOption]>,
                  HelpText<"Disable generation of gather instructions in auto-vectorization (x86 only)">;
 def mno_scatter : Flag<["-"], "mno-scatter">, Group<m_Group>,
-                  Visibility<[ClangOption, FlangOption]>,
                   HelpText<"Disable generation of scatter instructions in auto-vectorization (x86 only)">;
 def mapx_features_EQ : CommaJoined<["-"], "mapx-features=">, Group<m_x86_Features_Group>,
-    HelpText<"Enable features of APX">, Values<"egpr,push2pop2,ppx,ndd,ccmp,nf,cf,zu,jmpabs">,  Visibility<[ClangOption, FlangOption]>;
+    HelpText<"Enable features of APX">, Values<"egpr,push2pop2,ppx,ndd,ccmp,nf,cf,zu,jmpabs">;
 def mno_apx_features_EQ : CommaJoined<["-"], "mno-apx-features=">, Group<m_x86_Features_Group>,
-    HelpText<"Disable features of APX">, Values<"egpr,push2pop2,ppx,ndd,ccmp,nf,cf,zu,jmpabs">, Visibility<[ClangOption, FlangOption]>;
+    HelpText<"Disable features of APX">, Values<"egpr,push2pop2,ppx,ndd,ccmp,nf,cf,zu,jmpabs">;
 def mapxf : Flag<["-"], "mapxf">, Alias<mapx_features_EQ>,
             AliasArgs<["egpr","push2pop2","ppx","ndd","ccmp","nf","zu","jmpabs"]>,
             Group<m_x86_Features_Group>;
@@ -6117,19 +4786,14 @@ def ffixed_edi : Flag<["-"], "ffixed-edi">, Group<m_Group>,
                  HelpText<"Reserve the edi register (x86 only)">;
 foreach i = {8, 10-15} in
     def ffixed_r#i : Flag<["-"], "ffixed-r"#i>, Group<m_Group>,
-    HelpText<"Reserve the r"#i#" register (Hexagon/x86_64 only)">;
+    HelpText<"Reserve the r"#i#" register (x86_64 only)">;
 foreach i = {16-18,20-31} in
     def ffixed_r#i : Flag<["-"], "ffixed-r"#i>, Group<m_Group>,
-    HelpText<"Reserve the r"#i#" register (Hexagon/x86_64 only; x86_64 requires APX EGPR)">;
+    HelpText<"Reserve the r"#i#" register (x86_64 only; requires APX EGPR)">;
 
 } // let Flags = [TargetSpecific]
 
 // VE feature flags
-let Flags = [TargetSpecific] in {
-def mvevpu : Flag<["-"], "mvevpu">, Group<m_ve_Features_Group>,
-  HelpText<"Emit VPU instructions for VE">;
-def mno_vevpu : Flag<["-"], "mno-vevpu">, Group<m_ve_Features_Group>;
-} // let Flags = [TargetSpecific]
 
 // Unsupported X86 feature flags (triggers a warning)
 def m3dnow : Flag<["-"], "m3dnow">;
@@ -6141,8 +4805,7 @@ def mno_3dnowa : Flag<["-"], "mno-3dnowa">;
 // aliases for options that are spelled using the more common Unix / GNU flag
 // style of double-dash and equals-joined flags.
 def target_legacy_spelling : Separate<["-"], "target">,
-                             Alias<target>,
-                             Visibility<[ClangOption, FlangOption]>;
+                             Alias<target>;
 
 // Special internal option to handle -Xlinker --no-demangle.
 def Z_Xlinker__no_demangle : Flag<["-"], "Z-Xlinker-no-demangle">,
@@ -6175,7 +4838,7 @@ def fbinutils_version_EQ : Joined<["-"], "fbinutils-version=">,
   "generated assembly will consider GNU as support. 'none' means that all ELF "
   "features can be used, regardless of binutils support. Defaults to 2.26.">;
 def fuse_ld_EQ : Joined<["-"], "fuse-ld=">, Group<f_Group>,
-  Flags<[LinkOption]>, Visibility<[ClangOption, FlangOption]>;
+  Flags<[LinkOption]>;
 def ld_path_EQ : Joined<["--"], "ld-path=">, Group<Link_Group>;
 def fuse_lipo_EQ : Joined<["-"], "fuse-lipo=">, Group<f_clang_Group>, Flags<[LinkOption]>;
 
@@ -6272,13 +4935,10 @@ defm whole_program : BooleanFFlag<"whole-program">, Group<clang_ignored_gcc_opti
 defm devirtualize : BooleanFFlag<"devirtualize">,
                     Group<clang_ignored_gcc_optimization_f_Group>;
 
-include "FlangOptions.td"
-
 // OS-specific options
 let Flags = [TargetSpecific] in {
 defm android_pad_segment : BooleanFFlag<"android-pad-segment">, Group<f_Group>;
 } // let Flags = [TargetSpecific]
-
 
 //===----------------------------------------------------------------------===//
 // Target Options (cc1 + cc1as)
@@ -6310,7 +4970,7 @@ def darwin_target_variant_triple : Separate<["-"], "darwin-target-variant-triple
 // Target Options (cc1 + cc1as + fc1)
 //===----------------------------------------------------------------------===//
 
-let Visibility = [CC1Option, CC1AsOption, FC1Option] in {
+let Visibility = [CC1Option, CC1AsOption] in {
 
 def tune_cpu : Separate<["-"], "tune-cpu">,
   HelpText<"Tune for a specific cpu type">,
@@ -6331,7 +4991,7 @@ def triple : Separate<["-"], "triple">,
   MarshallingInfoString<TargetOpts<"Triple">, "llvm::Triple::normalize(llvm::sys::getDefaultTargetTriple())">,
   AlwaysEmit, Normalizer<"normalizeTriple">;
 
-} // let Visibility = [CC1Option, CC1AsOption, FC1Option]
+} // let Visibility = [CC1Option, CC1AsOption]
 
 //===----------------------------------------------------------------------===//
 // Target Options (other)
@@ -6359,7 +5019,7 @@ defm padding_on_unsigned_fixed_point : BoolOption<"f", "padding-on-unsigned-fixe
 // CodeGen Options
 //===----------------------------------------------------------------------===//
 
-let Visibility = [CC1Option, CC1AsOption, FC1Option] in {
+let Visibility = [CC1Option, CC1AsOption] in {
 
 def mrelocation_model : Separate<["-"], "mrelocation-model">,
   HelpText<"The relocation model to use">, Values<"static,pic,ropi,rwpi,ropi-rwpi,dynamic-no-pic">,
@@ -6375,14 +5035,8 @@ def dwarf_debug_flags : Separate<["-"], "dwarf-debug-flags">,
   MarshallingInfoString<CodeGenOpts<"DwarfDebugFlags">>;
 def dwarf_version_EQ : Joined<["-"], "dwarf-version=">,
   MarshallingInfoInt<CodeGenOpts<"DwarfVersion">>;
-def compress_debug_sections_EQ : Joined<["-", "--"], "compress-debug-sections=">,
-    HelpText<"DWARF debug sections compression type">, Values<"none,zlib,zstd">,
-    NormalizedValuesScope<"llvm::DebugCompressionType">, NormalizedValues<["None", "Zlib", "Zstd"]>,
-    MarshallingInfoEnum<CodeGenOpts<"CompressDebugSections">, "None">;
-def compress_debug_sections : Flag<["-", "--"], "compress-debug-sections">,
-  Alias<compress_debug_sections_EQ>, AliasArgs<["zlib"]>;
 
-} // let Visibility = [CC1Option, CC1AsOption, FC1Option]
+} // let Visibility = [CC1Option, CC1AsOption]
 
 let Visibility = [CC1Option, CC1AsOption] in {
 
@@ -6452,7 +5106,7 @@ def output_asm_variant : Joined<["--"], "output-asm-variant=">,
 
 } // let Visibility = [CC1Option, CC1AsOption]
 
-let Visibility = [CC1Option, FC1Option] in {
+let Visibility = [CC1Option] in {
 def mlink_builtin_bitcode : Separate<["-"], "mlink-builtin-bitcode">,
   HelpText<"Link and internalize needed symbols from the given bitcode file "
            "before performing optimizations.">;
@@ -6466,7 +5120,7 @@ def vectorize_loops : Flag<["-"], "vectorize-loops">,
 def vectorize_slp : Flag<["-"], "vectorize-slp">,
   HelpText<"Run the SLP vectorization passes">,
   MarshallingInfoFlag<CodeGenOpts<"VectorizeSLP">>;
-} // let Visibility = [CC1Option, FC1Option]
+} // let Visibility = [CC1Option]
 
 let Visibility = [CC1Option] in {
 
@@ -6531,7 +5185,7 @@ def mabi_EQ_ieeelongdouble : Flag<["-"], "mabi=ieeelongdouble">,
   HelpText<"Use IEEE 754 quadruple-precision for long double">,
   MarshallingInfoFlag<LangOpts<"PPCIEEELongDouble">>;
 def mabi_EQ_vec_extabi : Flag<["-"], "mabi=vec-extabi">,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
+  Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enable the extended Altivec ABI on AIX. Use volatile and nonvolatile vector registers">,
   MarshallingInfoFlag<LangOpts<"EnableAIXExtendedAltivecABI">>;
 def mfloat_abi : Separate<["-"], "mfloat-abi">,
@@ -6702,17 +5356,10 @@ def header_include_filtering_EQ : Joined<["-"], "header-include-filtering=">,
 
 let Visibility = [CC1Option] in {
 
-def diagnostic_log_file : Separate<["-"], "diagnostic-log-file">,
-  HelpText<"Filename (or -) to log diagnostics to">,
-  MarshallingInfoString<DiagnosticOpts<"DiagnosticLogFile">>;
-def diagnostic_serialized_file : Separate<["-"], "serialize-diagnostic-file">,
-  MetaVarName<"<filename>">,
-  HelpText<"File for serializing diagnostics in a binary format">;
-
 def fdiagnostics_format : Separate<["-"], "fdiagnostics-format">,
   HelpText<"Change diagnostic formatting to match IDE and command line tools">,
-  Values<"clang,msvc,vi,sarif,SARIF">,
-  NormalizedValuesScope<"DiagnosticOptions">, NormalizedValues<["Clang", "MSVC", "Vi", "SARIF", "SARIF"]>,
+  Values<"clang,msvc,vi">,
+  NormalizedValuesScope<"DiagnosticOptions">, NormalizedValues<["Clang", "MSVC", "Vi"]>,
   MarshallingInfoEnum<DiagnosticOpts<"Format">, "Clang">;
 def fdiagnostics_show_category : Separate<["-"], "fdiagnostics-show-category">,
   HelpText<"Print diagnostic category">,
@@ -6728,19 +5375,6 @@ def ftabstop : Separate<["-"], "ftabstop">, MetaVarName<"<N>">,
 def ferror_limit : Separate<["-"], "ferror-limit">, MetaVarName<"<N>">,
   HelpText<"Set the maximum number of errors to emit before stopping (0 = no limit).">,
   MarshallingInfoInt<DiagnosticOpts<"ErrorLimit">>;
-def verify_EQ : CommaJoined<["-"], "verify=">,
-  MetaVarName<"<prefixes>">,
-  HelpText<"Verify diagnostic output using comment directives that start with"
-           " prefixes in the comma-separated sequence <prefixes>">;
-def verify : Flag<["-"], "verify">,
-  HelpText<"Equivalent to -verify=expected">;
-def verify_ignore_unexpected : Flag<["-"], "verify-ignore-unexpected">,
-  HelpText<"Ignore unexpected diagnostic messages">;
-def verify_ignore_unexpected_EQ : CommaJoined<["-"], "verify-ignore-unexpected=">,
-  HelpText<"Ignore unexpected diagnostic messages">;
-def verify_directives
-    : Flag<["-"], "verify-directives">,
-      HelpText<"Enable additional checks on 'expected' directives themselves">;
 
 } // let Visibility = [CC1Option]
 
@@ -6755,9 +5389,6 @@ let Visibility = [CC1Option] in {
 def cc1 : Flag<["-"], "cc1">;
 def cc1as : Flag<["-"], "cc1as">;
 
-def remap_file : Separate<["-"], "remap-file">,
-  MetaVarName<"<from>;<to>">,
-  HelpText<"Replace the contents of the <from> file with the contents of the <to> file">;
 def skip_function_bodies : Flag<["-"], "skip-function-bodies">,
   HelpText<"Skip function bodies when possible">,
   MarshallingInfoFlag<FrontendOpts<"SkipFunctionBodies">>;
@@ -6785,21 +5416,6 @@ defm enable_noundef_analysis : BoolOption<"",
 def discard_value_names : Flag<["-"], "discard-value-names">,
   HelpText<"Discard value names in LLVM IR">,
   MarshallingInfoFlag<CodeGenOpts<"DiscardValueNames">>;
-def ast_dump_filter : Separate<["-"], "ast-dump-filter">,
-  MetaVarName<"<dump_filter>">,
-  HelpText<"Use with -ast-dump or -ast-print to dump/print only AST declaration"
-           " nodes having a certain substring in a qualified name. Use"
-           " -ast-list to list all filterable declaration node names.">,
-  MarshallingInfoString<FrontendOpts<"ASTDumpFilter">>;
-def ast_dump_filter_EQ : Joined<["-"], "ast-dump-filter=">,
-  Alias<ast_dump_filter>;
-def ast_dump_filter_path : Separate<["-"], "ast-dump-filter-path">,
-  MetaVarName<"<path_filter>">,
-  HelpText<"Use with '-ast-dump' or '-ast-print' to dump/print only AST declaration"
-           " nodes whose source file path matches a glob pattern.">,
-  MarshallingInfoString<FrontendOpts<"ASTDumpFilterPath">>;
-def ast_dump_filter_path_EQ : Joined<["-"], "ast-dump-filter-path=">,
-  Alias<ast_dump_filter_path>;
 def fno_modules_global_index : Flag<["-"], "fno-modules-global-index">,
   HelpText<"Do not automatically generate or update the global module index">,
   MarshallingInfoNegativeFlag<FrontendOpts<"UseGlobalModuleIndex">>;
@@ -6870,33 +5486,6 @@ let Group = Action_Group in {
 
 def Eonly : Flag<["-"], "Eonly">,
   HelpText<"Just run preprocessor, no output (for timings)">;
-def dump_raw_tokens : Flag<["-"], "dump-raw-tokens">,
-  HelpText<"Lex file in raw mode and dump raw tokens">;
-def dump_tokens : Flag<["-"], "dump-tokens">,
-  HelpText<"Run preprocessor, dump internal rep of tokens">;
-def print_preamble : Flag<["-"], "print-preamble">,
-  HelpText<"Print the \"preamble\" of a file, which is a candidate for implicit"
-           " precompiled headers.">;
-def ast_print : Flag<["-"], "ast-print">,
-  HelpText<"Build ASTs and then pretty-print them">;
-def ast_list : Flag<["-"], "ast-list">,
-  HelpText<"Build ASTs and print the list of declaration node qualified names">;
-def ast_dump : Flag<["-"], "ast-dump">,
-  HelpText<"Build ASTs and then debug dump them">;
-def ast_dump_EQ : Joined<["-"], "ast-dump=">,
-  HelpText<"Build ASTs and then debug dump them in the specified format. "
-           "Supported formats include: default, json">;
-def ast_dump_all : Flag<["-"], "ast-dump-all">,
-  HelpText<"Build ASTs and then debug dump them, forcing deserialization">;
-def ast_dump_all_EQ : Joined<["-"], "ast-dump-all=">,
-  HelpText<"Build ASTs and then debug dump them in the specified format, "
-           "forcing deserialization. Supported formats include: default, json">;
-def ast_dump_decl_types : Flag<["-"], "ast-dump-decl-types">,
-  HelpText<"Include declaration types in AST dumps">,
-  MarshallingInfoFlag<FrontendOpts<"ASTDumpDeclTypes">>;
-def ast_dump_lookups : Flag<["-"], "ast-dump-lookups">,
-  HelpText<"Build ASTs and then debug dump their name lookup tables">,
-  MarshallingInfoFlag<FrontendOpts<"ASTDumpLookups">>;
 def emit_module : Flag<["-"], "emit-module">,
   HelpText<"Generate pre-compiled module file from a module map">;
 def emit_module_interface : Flag<["-"], "emit-module-interface">,
@@ -6907,18 +5496,7 @@ def emit_header_unit : Flag<["-"], "emit-header-unit">,
   HelpText<"Generate C++20 header units from header files">;
 def emit_pch : Flag<["-"], "emit-pch">,
   HelpText<"Generate pre-compiled header file">;
-def emit_llvm_only : Flag<["-"], "emit-llvm-only">,
-  HelpText<"Build ASTs and convert to LLVM, discarding output">;
-def emit_codegen_only : Flag<["-"], "emit-codegen-only">,
-  HelpText<"Generate machine code, but discard output">;
-def compiler_options_dump : Flag<["-"], "compiler-options-dump">,
-  HelpText<"Dump the compiler configuration options">;
 }
-def dump_minimization_hints : Joined<["-"],
-  "dump-minimization-hints=">,
-  HelpText<"Dump ranges of deserialized declarations to use as bug minimization hints">,
-  MarshallingInfoString<FrontendOpts<"DumpMinimizationHintsPath">>;
-
 defm emit_llvm_uselists : BoolOption<"", "emit-llvm-uselists",
   CodeGenOpts<"EmitLLVMUseLists">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption], "Preserve">,
@@ -6965,7 +5543,7 @@ def finitial_counter_value_EQ : Joined<["-"], "finitial-counter-value=">,
 
 def version : Flag<["-"], "version">,
   HelpText<"Print the compiler version">,
-  Visibility<[CC1Option, CC1AsOption, FC1Option]>,
+  Visibility<[CC1Option, CC1AsOption]>,
   MarshallingInfoFlag<FrontendOpts<"ShowVersion">>;
 
 def main_file_name : Separate<["-"], "main-file-name">,
@@ -6974,10 +5552,10 @@ def main_file_name : Separate<["-"], "main-file-name">,
   MarshallingInfoString<CodeGenOpts<"MainFileName">>;
 def split_dwarf_output : Separate<["-"], "split-dwarf-output">,
   HelpText<"File name to use for split DWARF debug info output">,
-  Visibility<[CC1Option, CC1AsOption, FC1Option]>,
+  Visibility<[CC1Option, CC1AsOption]>,
   MarshallingInfoString<CodeGenOpts<"SplitDwarfOutput">>;
 
-let Visibility = [CC1Option, FC1Option] in {
+let Visibility = [CC1Option] in {
 
 def mreassociate : Flag<["-"], "mreassociate">,
   HelpText<"Allow reassociation transformations for floating-point instructions">,
@@ -7001,7 +5579,6 @@ def mframe_pointer_EQ : Joined<["-"], "mframe-pointer=">,
   NormalizedValuesScope<"CodeGenOptions::FramePointerKind">, NormalizedValues<["All", "NonLeaf", "NonLeafNoReserve", "Reserved", "None"]>,
   MarshallingInfoEnum<CodeGenOpts<"FramePointer">, "None">;
 
-
 def dependent_lib : Joined<["--"], "dependent-lib=">,
   HelpText<"Add dependent library">,
   MarshallingInfoStringVector<CodeGenOpts<"DependentLibraries">>;
@@ -7010,7 +5587,7 @@ def split_dwarf_file : Separate<["-"], "split-dwarf-file">,
   HelpText<"Name of the split DWARF debug info file to encode in the object file">,
   MarshallingInfoString<CodeGenOpts<"SplitDwarfFile">>;
 
-} // let Visibility = [CC1Option, FC1Option]
+} // let Visibility = [CC1Option]
 
 let Visibility = [CC1Option] in {
 
@@ -7051,13 +5628,6 @@ def fallow_pch_with_different_modules_cache_path :
 def fno_modules_share_filemanager : Flag<["-"], "fno-modules-share-filemanager">,
   HelpText<"Disable sharing the FileManager when building a module implicitly">,
   MarshallingInfoNegativeFlag<FrontendOpts<"ModulesShareFileManager">>;
-def dump_deserialized_pch_decls : Flag<["-"], "dump-deserialized-decls">,
-  HelpText<"Dump declarations that are deserialized from PCH, for testing">,
-  MarshallingInfoFlag<PreprocessorOpts<"DumpDeserializedPCHDecls">>;
-def error_on_deserialized_pch_decl : Separate<["-"], "error-on-deserialized-decl">,
-  HelpText<"Emit error if a specific declaration is deserialized from PCH, for testing">;
-def error_on_deserialized_pch_decl_EQ : Joined<["-"], "error-on-deserialized-decl=">,
-  Alias<error_on_deserialized_pch_decl>;
 def static_define : Flag<["-"], "static-define">,
   HelpText<"Should __STATIC__ be defined">,
   MarshallingInfoFlag<LangOpts<"Static">>;
@@ -7200,17 +5770,6 @@ def internal_externc_isystem : Separate<["-"], "internal-externc-isystem">,
 
 let Visibility = [CC1Option] in {
 
-def chain_include : Separate<["-"], "chain-include">, MetaVarName<"<file>">,
-  HelpText<"Include and chain a header file after turning it into PCH">;
-def preamble_bytes_EQ : Joined<["-"], "preamble-bytes=">,
-  HelpText<"Assume that the precompiled header is a precompiled preamble "
-           "covering the first N bytes of the main file">;
-def detailed_preprocessing_record : Flag<["-"], "detailed-preprocessing-record">,
-  HelpText<"include a detailed record of preprocessing actions">,
-  MarshallingInfoFlag<PreprocessorOpts<"DetailedRecord">>;
-def disable_pragma_debug_crash : Flag<["-"], "disable-pragma-debug-crash">,
-  HelpText<"Disable any #pragma clang __debug that can lead to crashing behavior. This is meant for testing.">,
-  MarshallingInfoFlag<PreprocessorOpts<"DisablePragmaDebugCrash">>;
 def source_date_epoch : Separate<["-"], "source-date-epoch">,
   MetaVarName<"<time since Epoch in seconds>">,
   HelpText<"Time to be used in __DATE__, __TIME__, and __TIMESTAMP__ macros">;
@@ -7236,19 +5795,17 @@ def init_datetime_macros_EQ : Joined<["-"], "init-datetime-macros=">,
 // Frontend Options - cc1 + fc1
 //===----------------------------------------------------------------------===//
 
-let Visibility = [CC1Option, FC1Option] in {
+let Visibility = [CC1Option] in {
 let Group = Action_Group in {
 
 def emit_obj : Flag<["-"], "emit-obj">,
   HelpText<"Emit native object files">;
-def init_only : Flag<["-"], "init-only">,
-  HelpText<"Only execute frontend initialization">;
 def emit_llvm_bc : Flag<["-"], "emit-llvm-bc">,
   HelpText<"Build ASTs then convert to LLVM, emit .bc file">;
 
 } // let Group = Action_Group
 
-} // let Visibility = [CC1Option, FC1Option]
+} // let Visibility = [CC1Option]
 
 //===----------------------------------------------------------------------===//
 // cc1as-only Options

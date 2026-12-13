@@ -20,14 +20,12 @@ endif()
 add_clang_library(clangDriver
   Action.cpp
   Compilation.cpp
-  CreateInvocationFromArgs.cpp
   Distro.cpp
   Driver.cpp
   Job.cpp
   Multilib.cpp
   MultilibBuilder.cpp
   Phases.cpp
-  SanitizerArgs.cpp
   Tool.cpp
   ToolChain.cpp
   ToolChains/Arch/AArch64.cpp

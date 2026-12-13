@@ -21,7 +21,6 @@
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
-#include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/StringRef.h"
 #include <optional>
 
@@ -29,9 +28,6 @@ namespace clang {
 
 class LangOptions;
 class SourceManager;
-
-using DiagOrStoredDiag =
-    llvm::PointerUnion<const Diagnostic *, const StoredDiagnostic *>;
 
 /// Maps both endpoints of \p Range to their macro expansion, so that the range
 /// can be shown to a user.
@@ -85,8 +81,7 @@ protected:
   virtual void emitDiagnosticMessage(FullSourceLoc Loc, PresumedLoc PLoc,
                                      DiagnosticsEngine::Level Level,
                                      StringRef Message,
-                                     ArrayRef<CharSourceRange> Ranges,
-                                     DiagOrStoredDiag Info) = 0;
+                                     ArrayRef<CharSourceRange> Ranges) = 0;
 
   virtual void emitDiagnosticLoc(FullSourceLoc Loc, PresumedLoc PLoc,
                                  DiagnosticsEngine::Level Level,
@@ -102,11 +97,6 @@ protected:
                                   StringRef ModuleName) = 0;
   virtual void emitBuildingModuleLocation(FullSourceLoc Loc, PresumedLoc PLoc,
                                           StringRef ModuleName) = 0;
-
-  virtual void beginDiagnostic(DiagOrStoredDiag D,
-                               DiagnosticsEngine::Level Level) {}
-  virtual void endDiagnostic(DiagOrStoredDiag D,
-                             DiagnosticsEngine::Level Level) {}
 
 private:
   void emitBasicNote(StringRef Message);
@@ -140,31 +130,7 @@ public:
   /// \param FixItHints The FixIt hints active for this diagnostic.
   void emitDiagnostic(FullSourceLoc Loc, DiagnosticsEngine::Level Level,
                       StringRef Message, ArrayRef<CharSourceRange> Ranges,
-                      ArrayRef<FixItHint> FixItHints,
-                      DiagOrStoredDiag D = (Diagnostic *)nullptr);
-
-  void emitStoredDiagnostic(StoredDiagnostic &Diag);
-};
-
-/// Subclass of DiagnosticRender that turns all subdiagostics into explicit
-/// notes.  It is up to subclasses to further define the behavior.
-class DiagnosticNoteRenderer : public DiagnosticRenderer {
-public:
-  DiagnosticNoteRenderer(const LangOptions &LangOpts,
-                         DiagnosticOptions &DiagOpts)
-      : DiagnosticRenderer(LangOpts, DiagOpts) {}
-
-  ~DiagnosticNoteRenderer() override;
-
-  void emitIncludeLocation(FullSourceLoc Loc, PresumedLoc PLoc) override;
-
-  void emitImportLocation(FullSourceLoc Loc, PresumedLoc PLoc,
-                          StringRef ModuleName) override;
-
-  void emitBuildingModuleLocation(FullSourceLoc Loc, PresumedLoc PLoc,
-                                  StringRef ModuleName) override;
-
-  virtual void emitNote(FullSourceLoc Loc, StringRef Message) = 0;
+                      ArrayRef<FixItHint> FixItHints);
 };
 
 } // namespace clang

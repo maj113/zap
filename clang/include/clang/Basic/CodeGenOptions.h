@@ -15,7 +15,6 @@
 
 #include "clang/Basic/CFProtectionOptions.h"
 #include "clang/Basic/PointerAuthOptions.h"
-#include "clang/Basic/Sanitizers.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Frontend/Debug/Options.h"
 #include "llvm/Frontend/Driver/CodeGenOptions.h"
@@ -73,7 +72,6 @@ public:
   using WinX64EHUnwindMode = llvm::WinX64EHUnwindMode;
   using ControlFlowGuardMechanism = llvm::ControlFlowGuardMechanism;
 
-  using DebugCompressionType = llvm::DebugCompressionType;
   using EmitDwarfUnwindType = llvm::EmitDwarfUnwindType;
   using DebugTemplateNamesKind = llvm::codegenoptions::DebugTemplateNamesKind;
   using DebugInfoKind = llvm::codegenoptions::DebugInfoKind;
@@ -225,16 +223,6 @@ public:
     Forced,
   };
 
-  enum SanitizeDebugTrapReasonKind {
-    None,  ///< Trap Messages are omitted. This offers the smallest debug info
-           ///< size but at the cost of making traps hard to debug.
-    Basic, ///< Trap Message is fixed per SanitizerKind. Produces smaller debug
-           ///< info than `Detailed` but is not as helpful for debugging.
-    Detailed, ///< Trap Message includes more context (e.g. the expression being
-              ///< overflowed). This is more helpful for debugging but produces
-              ///< larger debug info than `Basic`.
-  };
-
   enum class BoolFromMem {
     Strict,   ///< In-memory bool values are assumed to be 0 or 1, and any other
               ///< value is UB.
@@ -349,11 +337,6 @@ public:
   /// Prefix to use for -save-temps output.
   std::string SaveTempsFilePrefix;
 
-  /// Name of file passed with -foffload-include-binary option to forward to
-  /// offloading runtime back-end for incorporating them into host-side object
-  /// file.
-  std::string OffloadBinaryToEmbedFile;
-
   /// The name of the partition that symbols are assigned to, specified with
   /// -fsymbol-partition (see https://lld.llvm.org/Partitions.html).
   std::string SymbolPartition;
@@ -409,26 +392,6 @@ public:
   /// transformation.
   OptRemark OptimizationRemarkAnalysis;
 
-  /// Set of sanitizer checks that are non-fatal (i.e. execution should be
-  /// continued when possible).
-  SanitizerSet SanitizeRecover;
-
-  /// Set of sanitizer checks that trap rather than diagnose.
-  SanitizerSet SanitizeTrap;
-
-  /// Set of sanitizer checks that can merge handlers (smaller code size at
-  /// the expense of debuggability).
-  SanitizerSet SanitizeMergeHandlers;
-
-  /// Set of thresholds in a range [0.0, 1.0]: the top hottest code responsible
-  /// for the given fraction of PGO counters will be excluded from sanitization
-  /// (0.0 [default] to skip none, 1.0 to skip all).
-  SanitizerMaskCutoffs SanitizeSkipHotCutoffs;
-
-  /// Set of sanitizer checks, for which the instrumentation will be annotated
-  /// with extra debug info.
-  SanitizerSet SanitizeAnnotateDebugInfo;
-
   std::optional<double> AllowRuntimeCheckSkipHotCutoff;
 
   /// List of backend command-line options for -fembed-bitcode.
@@ -448,12 +411,6 @@ public:
   std::string PreferVectorWidth;
 
   std::vector<std::string> DefaultFunctionAttrs;
-
-  /// List of global variables explicitly specified by the user as toc-data.
-  std::vector<std::string> TocDataVarsUserSpecified;
-
-  /// List of global variables that over-ride the toc-data default.
-  std::vector<std::string> NoTocDataVars;
 
   /// The guard style used for stack protector to get a initial value, this
   /// value usually be gotten from TLS or get from __stack_chk_guard, or some

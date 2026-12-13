@@ -53,7 +53,7 @@ enum ActionType {
   GenClangDiagsEnums,
   GenClangDiagGroups,
   GenClangDiagsIndexName,
-  GenClangDiagsStableIDs,
+  GenClangDiagsDescriptions,
   GenClangDiagsInterface,
   GenClangCommentNodes,
   GenClangDeclNodes,
@@ -124,7 +124,7 @@ const struct {
         {"gen-clang-diags-enums", GenClangDiagsEnums},
         {"gen-clang-diag-groups", GenClangDiagGroups},
         {"gen-clang-diags-index-name", GenClangDiagsIndexName},
-        {"gen-clang-diags-stable-ids", GenClangDiagsStableIDs},
+        {"gen-clang-diags-descriptions", GenClangDiagsDescriptions},
         {"gen-clang-diags-iface", GenClangDiagsInterface},
         {"gen-clang-basic-reader", GenClangBasicReader},
         {"gen-clang-basic-writer", GenClangBasicWriter},
@@ -264,8 +264,8 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
   case GenClangDiagsIndexName:
     EmitClangDiagsIndexName(Records, OS);
     break;
-  case GenClangDiagsStableIDs:
-    EmitClangDiagsStableIDs(Records, OS);
+  case GenClangDiagsDescriptions:
+    EmitClangDiagsDescriptions(Records, OS);
     break;
   case GenClangDiagsInterface:
     EmitClangDiagsInterface(OS, ClangComponent);

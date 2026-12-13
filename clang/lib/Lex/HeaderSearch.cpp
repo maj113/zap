@@ -109,15 +109,6 @@ void HeaderSearch::SetSearchPaths(
   indexInitialHeaderMaps();
 }
 
-void HeaderSearch::AddSearchPath(const DirectoryLookup &dir, bool isAngled) {
-  unsigned idx = isAngled ? SystemDirIdx : AngledDirIdx;
-  SearchDirs.insert(SearchDirs.begin() + idx, dir);
-  SearchDirsUsage.insert(SearchDirsUsage.begin() + idx, false);
-  if (!isAngled)
-    AngledDirIdx++;
-  SystemDirIdx++;
-}
-
 std::vector<bool> HeaderSearch::computeUserEntryUsage() const {
   std::vector<bool> UserEntryUsage(HSOpts.UserEntries.size());
   for (unsigned I = 0, E = SearchDirsUsage.size(); I < E; ++I) {
@@ -300,23 +291,6 @@ Module *HeaderSearch::lookupModule(StringRef ModuleName,
           ModuleName, ImportLoc, AllowExtraModuleMapSearch, /*Load=*/true))
     return nullptr;
   return ModMap.findOrLoadModule(ModuleName);
-}
-
-OptionalFileEntryRef
-HeaderSearch::lookupModuleMapFileForModule(StringRef ModuleName,
-                                           bool AllowExtraModuleMapSearch) {
-  assert(HSOpts.LazyLoadModuleMaps &&
-         "module map lookup requires lazy loading support");
-  if (!ModMap.isModuleKnown(ModuleName)) {
-    if (!HSOpts.ImplicitModuleMaps)
-      return std::nullopt;
-    // If the module map has not already been parsed, look it up.
-    if (!lookupModuleWithPrivateFallbacks(ModuleName, SourceLocation(),
-                                          AllowExtraModuleMapSearch,
-                                          /*Load=*/false))
-      return std::nullopt;
-  }
-  return ModMap.getModuleMapFileForName(ModuleName);
 }
 
 bool HeaderSearch::lookupModuleWithPrivateFallbacks(
@@ -1195,8 +1169,6 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
 
     CurDir = It;
 
-    IncludeNames[*File] = Filename;
-
     // This file is a system header or C++ unfriendly if the dir is.
     HeaderFileInfo &HFI = getFileInfo(*File);
     HFI.DirInfo = CurDir->getDirCharacteristic();
@@ -1614,27 +1586,8 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
   return true;
 }
 
-size_t HeaderSearch::getTotalMemory() const {
-  return SearchDirs.capacity()
-    + llvm::capacity_in_bytes(FileInfo)
-    + llvm::capacity_in_bytes(HeaderMaps)
-    + LookupFileCache.getAllocator().getTotalMemory()
-    + FrameworkMap.getAllocator().getTotalMemory();
-}
-
 unsigned HeaderSearch::searchDirIdx(const DirectoryLookup &DL) const {
   return &DL - &*SearchDirs.begin();
-}
-
-StringRef HeaderSearch::getUniqueFrameworkName(StringRef Framework) {
-  return FrameworkNames.insert(Framework).first->first();
-}
-
-StringRef HeaderSearch::getIncludeNameForHeader(const FileEntry *File) const {
-  auto It = IncludeNames.find(File);
-  if (It == IncludeNames.end())
-    return {};
-  return It->second;
 }
 
 void HeaderSearch::buildModuleMapIndex(DirectoryEntryRef Dir,
@@ -2147,17 +2100,6 @@ bool HeaderSearch::hasModuleMapError(ModuleMapResult Result) {
     return true;
   }
   llvm_unreachable("Unknown module map result");
-}
-
-bool HeaderSearch::parseModuleMapFile(FileEntryRef File, bool IsSystem,
-                                      bool ImplicitlyDiscovered) {
-  assert(HSOpts.LazyLoadModuleMaps &&
-         "module map parsing requires lazy loading support");
-  OptionalDirectoryEntryRef Dir =
-      getModuleMapHomeDir(File, /*OriginalModuleMapFile=*/StringRef());
-  assert(Dir && "module map home directory must exist");
-  return hasModuleMapError(
-      parseModuleMapFileImpl(File, IsSystem, ImplicitlyDiscovered, *Dir));
 }
 
 HeaderSearch::ModuleMapResult HeaderSearch::parseAndLoadModuleMapFileImpl(

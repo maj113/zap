@@ -67,8 +67,6 @@ def err_ast_file_modulecache_mismatch : Error<"precompiled file '%2' was compile
 def warn_pch_vfsoverlay_mismatch : Warning<
   "PCH was compiled with different VFS overlay files than are currently in use">,
   InGroup<DiagGroup<"pch-vfs-diff">>;
-def note_pch_vfsoverlay_files : Note<"%select{PCH|current translation unit}0 has the following VFS overlays:\n%1">;
-def note_pch_vfsoverlay_empty : Note<"%select{PCH|current translation unit}0 has no VFS overlays">;
 
 def err_ast_file_version_too_old : Error<
     "%select{PCH|module|precompiled}0 file '%1' uses an older format that is no longer supported">;
@@ -161,10 +159,6 @@ def err_ast_file_undef : Error<
     "%select{command line contains|precompiled file '%1' was built with}0 "
     "'-undef' but %select{precompiled file '%1' was not built with it|"
     "it is not present on the command line}0">;
-def err_ast_file_pp_detailed_record : Error<
-    "%select{command line contains|precompiled file '%1' was built with}0 "
-    "'-detailed-preprocessing-record' but %select{precompiled file '%1' was not "
-    "built with it|it is not present on the command line}0">;
 
 def err_module_odr_violation_missing_decl : Error<
   "%q0 from module '%1' is not present in definition of %q2"

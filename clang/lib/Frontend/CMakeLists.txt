@@ -8,9 +8,6 @@ set(LLVM_LINK_COMPONENTS
   )
 
 add_clang_library(clangFrontend
-  ASTConsumers.cpp
-  ChainedDiagnosticConsumer.cpp
-  ChainedIncludesSource.cpp
   CompilerInstance.cpp
   CompilerInvocation.cpp
   DependencyFile.cpp
@@ -20,19 +17,12 @@ add_clang_library(clangFrontend
   FrontendOptions.cpp
   HeaderIncludeGen.cpp
   InitPreprocessor.cpp
-  LogDiagnosticPrinter.cpp
   ModuleDependencyCollector.cpp
   MultiplexConsumer.cpp
   PrintPreprocessedOutput.cpp
-  SARIFDiagnostic.cpp
-  SARIFDiagnosticPrinter.cpp
-  SerializedDiagnosticPrinter.cpp
-  SerializedDiagnosticReader.cpp
-  StandaloneDiagnostic.cpp
   TextDiagnostic.cpp
   TextDiagnosticBuffer.cpp
   TextDiagnosticPrinter.cpp
-  VerifyDiagnosticConsumer.cpp
 
   DEPENDS
   ClangDriverOptions

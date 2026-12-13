@@ -19,12 +19,9 @@
 using namespace clang;
 using namespace llvm::opt;
 
-namespace {
-template <typename IntTy>
-IntTy getLastArgIntValueImpl(const ArgList &Args, OptSpecifier Id,
-                             IntTy Default, DiagnosticsEngine *Diags,
-                             unsigned Base) {
-  IntTy Res = Default;
+int clang::getLastArgIntValue(const ArgList &Args, OptSpecifier Id, int Default,
+                              DiagnosticsEngine *Diags, unsigned Base) {
+  int Res = Default;
   if (Arg *A = Args.getLastArg(Id)) {
     if (StringRef(A->getValue()).getAsInteger(Base, Res)) {
       if (Diags)
@@ -33,18 +30,6 @@ IntTy getLastArgIntValueImpl(const ArgList &Args, OptSpecifier Id,
     }
   }
   return Res;
-}
-} // namespace
-
-int clang::getLastArgIntValue(const ArgList &Args, OptSpecifier Id, int Default,
-                              DiagnosticsEngine *Diags, unsigned Base) {
-  return getLastArgIntValueImpl<int>(Args, Id, Default, Diags, Base);
-}
-
-uint64_t clang::getLastArgUInt64Value(const ArgList &Args, OptSpecifier Id,
-                                      uint64_t Default,
-                                      DiagnosticsEngine *Diags, unsigned Base) {
-  return getLastArgIntValueImpl<uint64_t>(Args, Id, Default, Diags, Base);
 }
 
 StringRef clang::parseMPreferVectorWidthOption(clang::DiagnosticsEngine &Diags,
@@ -245,36 +230,4 @@ std::string clang::GetResourcesPath(const char *Argv0, void *MainAddr) {
   const std::string ClangExecutable =
       llvm::sys::fs::getMainExecutable(Argv0, MainAddr);
   return GetResourcesPath(ClangExecutable);
-}
-
-static bool isSpaceOrNull(char c) { return !c || c == ' '; }
-
-static Expected<const char *> unescapeUntilSpace(const char *Arg,
-                                                 SmallVectorImpl<char> &Res) {
-  for (; !isSpaceOrNull(*Arg); ++Arg) {
-    if (*Arg == '\\') {
-      ++Arg;
-      if (*Arg != '\\' && *Arg != ' ')
-        return llvm::createStringError(
-            llvm::inconvertibleErrorCode(),
-            "only escaped backslashes and spaces are supported");
-    }
-    Res.push_back(*Arg);
-  }
-  return Arg;
-}
-
-Expected<SmallVector<SmallString<8>>>
-clang::parseEscapedCommandLine(const char *CommandLine) {
-  SmallVector<SmallString<8>> Res;
-  while (*CommandLine) {
-    Expected<const char *> ArgEnd =
-        unescapeUntilSpace(CommandLine, Res.emplace_back());
-    if (!ArgEnd)
-      return ArgEnd.takeError();
-    CommandLine = *ArgEnd;
-    if (*CommandLine == ' ')
-      ++CommandLine;
-  }
-  return Res;
 }

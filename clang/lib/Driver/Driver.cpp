@@ -21,7 +21,6 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/Job.h"
 #include "clang/Driver/Phases.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/Tool.h"
 #include "clang/Driver/ToolChain.h"
 #include "clang/Driver/Types.h"
@@ -115,12 +114,10 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
       CXX20HeaderType(HeaderMode_None),
       ModulesModeCXX20(false), DriverExecutable(DriverExecutable),
-      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCCPrintBindings(false),
-      CCPrintOptions(false), CCLogDiagnostics(false), CCGenDiagnostics(false),
-      CCPrintProcessStats(false),
+      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false),
+      CCGenDiagnostics(false), CCPrintProcessStats(false),
       TargetTriple(TargetTriple), Saver(Alloc), PrependArg(nullptr),
-      PreferredLinker(CLANG_DEFAULT_LINKER), CheckInputsExist(true),
-      ProbePrecompiled(true), SuppressMissingInputWarning(false) {
+      PreferredLinker(CLANG_DEFAULT_LINKER), SuppressMissingInputWarning(false) {
   // Provide a sane fallback if no VFS is specified.
   if (!this->VFS)
     this->VFS = llvm::vfs::getRealFileSystem();
@@ -291,44 +288,6 @@ phases::ID Driver::getFinalPhase(const ArgList &Args,
     *FinalPhaseArg = PhaseArg;
 
   return FinalPhase;
-}
-
-llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>>
-Driver::executeProgram(llvm::ArrayRef<llvm::StringRef> Args) const {
-  llvm::SmallString<64> OutputFile;
-  llvm::sys::fs::createTemporaryFile("driver-program", "txt", OutputFile,
-                                     llvm::sys::fs::OF_Text);
-  llvm::FileRemover OutputRemover(OutputFile.c_str());
-  std::optional<llvm::StringRef> Redirects[] = {
-      {""},
-      OutputFile.str(),
-      {""},
-  };
-
-  std::string ErrorMessage;
-  int SecondsToWait = 60;
-  if (std::optional<std::string> Str =
-          llvm::sys::Process::GetEnv("CLANG_TOOLCHAIN_PROGRAM_TIMEOUT")) {
-    if (!llvm::to_integer(*Str, SecondsToWait))
-      return llvm::createStringError(std::error_code(),
-                                     "CLANG_TOOLCHAIN_PROGRAM_TIMEOUT expected "
-                                     "an integer, got '" +
-                                         *Str + "'");
-    SecondsToWait = std::max(SecondsToWait, 0); // infinite
-  }
-  StringRef Executable = Args[0];
-  if (llvm::sys::ExecuteAndWait(Executable, Args, {}, Redirects, SecondsToWait,
-                                /*MemoryLimit=*/0, &ErrorMessage))
-    return llvm::createStringError(std::error_code(),
-                                   Executable + ": " + ErrorMessage);
-
-  llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> OutputBuf =
-      llvm::MemoryBuffer::getFile(OutputFile.c_str());
-  if (!OutputBuf)
-    return llvm::createStringError(OutputBuf.getError(),
-                                   "Failed to read stdout of " + Executable +
-                                       ": " + OutputBuf.getError().message());
-  return std::move(*OutputBuf);
 }
 
 Arg *clang::driver::makeInputArg(DerivedArgList &Args, const OptTable &Opts,
@@ -856,9 +815,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     }
   }
 
-  // FIXME: This stuff needs to go into the Compilation, not the driver.
-  bool CCCPrintPhases;
-
   // -canonical-prefixes, -no-canonical-prefixes are used very early in main.
   Args.ClaimAllArgs(options::OPT_canonical_prefixes);
   Args.ClaimAllArgs(options::OPT_no_canonical_prefixes);
@@ -876,8 +832,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   // should be outside in the client; the parts that aren't should have proper
   // options, either by introducing new ones or by overloading gcc ones like -V
   // or -b.
-  CCCPrintPhases = Args.hasArg(options::OPT_ccc_print_phases);
-  CCCPrintBindings = Args.hasArg(options::OPT_ccc_print_bindings);
   if (const Arg *A = Args.getLastArg(options::OPT_ccc_gcc_name))
     CCCGenericGCCName = A->getValue();
 
@@ -1062,11 +1016,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     BuildUniversalActions(*C, C->getDefaultToolChain(), Inputs);
   else
     BuildActions(*C, C->getArgs(), Inputs, C->getActions());
-
-  if (CCCPrintPhases) {
-    PrintActions(*C);
-    return C;
-  }
 
   BuildJobs(*C);
 
@@ -1316,7 +1265,7 @@ void Driver::generateCompilationDiagnostics(
   }
   if (ArchNames.size() > 1) {
     // Build a reproducer only for the bound arch that crashed.
-    StringRef FailingArch = Cmd.getBoundArch().ArchName;
+    StringRef FailingArch = Cmd.getBoundArch();
     if (FailingArch.empty()) {
       Diag(clang::diag::note_drv_command_failed_diag_msg)
           << "Error generating preprocessed source(s) - cannot generate "
@@ -1930,7 +1879,7 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     // FIXME: Remove when darwin's toolchain is initialized during construction.
     // FIXME: For some more esoteric targets the default toolchain is not the
     //        correct one.
-    C.getArgsForToolChain(&TC, BoundArch(Triple.getArchName()));
+    C.getArgsForToolChain(&TC, Triple.getArchName());
     RegisterEffectiveTriple TripleRAII(TC, Triple);
     switch (RLT) {
     case ToolChain::RLT_CompilerRT:
@@ -1993,71 +1942,6 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   return true;
 }
 
-enum {
-  TopLevelAction = 0,
-  HeadSibAction = 1,
-  OtherSibAction = 2,
-};
-
-// Display an action graph human-readably.  Action A is the "sink" node
-// and latest-occuring action. Traversal is in pre-order, visiting the
-// inputs to each action before printing the action itself.
-static unsigned PrintActions1(const Compilation &C, Action *A,
-                              std::map<Action *, unsigned> &Ids,
-                              Twine Indent = {}, int Kind = TopLevelAction) {
-  if (auto It = Ids.find(A); It != Ids.end()) // A was already visited.
-    return It->second;
-
-  std::string str;
-  llvm::raw_string_ostream os(str);
-
-  auto getSibIndent = [](int K) -> Twine {
-    return (K == HeadSibAction) ? "   " : (K == OtherSibAction) ? "|  " : "";
-  };
-
-  Twine SibIndent = Indent + getSibIndent(Kind);
-  int SibKind = HeadSibAction;
-  os << Action::getClassName(A->getKind()) << ", ";
-  if (InputAction *IA = dyn_cast<InputAction>(A)) {
-    os << "\"" << IA->getInputArg().getValue() << "\"";
-  } else if (BindArchAction *BIA = dyn_cast<BindArchAction>(A)) {
-    os << '"' << BIA->getArch().ArchName << '"' << ", {"
-       << PrintActions1(C, *BIA->input_begin(), Ids, SibIndent, SibKind) << "}";
-  } else {
-    const ActionList *AL = &A->getInputs();
-
-    if (AL->size()) {
-      const char *Prefix = "{";
-      for (Action *PreRequisite : *AL) {
-        os << Prefix << PrintActions1(C, PreRequisite, Ids, SibIndent, SibKind);
-        Prefix = ", ";
-        SibKind = OtherSibAction;
-      }
-      os << "}";
-    } else
-      os << "{}";
-  }
-
-  auto getSelfIndent = [](int K) -> Twine {
-    return (K == HeadSibAction) ? "+- " : (K == OtherSibAction) ? "|- " : "";
-  };
-
-  unsigned Id = Ids.size();
-  Ids[A] = Id;
-  llvm::errs() << Indent + getSelfIndent(Kind) << Id << ": " << os.str() << ", "
-               << types::getTypeName(A->getType()) << "\n";
-
-  return Id;
-}
-
-// Print the action graphs in a compilation C.
-// For example "clang -c file1.c file2.c" is composed of two subgraphs.
-void Driver::PrintActions(const Compilation &C) const {
-  std::map<Action *, unsigned> Ids;
-  for (Action *A : C.getActions())
-    PrintActions1(C, A, Ids);
-}
-
 /// Check whether the given input tree contains any compilation or
 /// assembly actions.
 static bool ContainsCompileOrAssembleAction(const Action *A) {
@@ -2117,7 +2001,7 @@ void Driver::BuildUniversalActions(Compilation &C, const ToolChain &TC,
 
     ActionList Inputs;
     for (unsigned i = 0, e = Archs.size(); i != e; ++i)
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, BoundArch(Archs[i])));
+      Inputs.push_back(C.MakeAction<BindArchAction>(Act, Archs[i]));
 
     // Lipo if necessary, we do it this way because we need to set the arch flag
     // so that -Xarch_ gets overwritten.
@@ -2161,9 +2045,6 @@ void Driver::BuildUniversalActions(Compilation &C, const ToolChain &TC,
 
 bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
                                     bool TypoCorrect) const {
-  if (!getCheckInputsExist())
-    return true;
-
   // stdin always exists.
   if (Value == "-")
     return true;
@@ -2638,8 +2519,8 @@ Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
       Action *Act =
           C.MakeAction<AssembleJobAction>(std::move(Input), types::TY_Object);
       ActionList Inputs;
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, BoundArch("aarch64")));
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, BoundArch("arm64ec")));
+      Inputs.push_back(C.MakeAction<BindArchAction>(Act, StringRef("aarch64")));
+      Inputs.push_back(C.MakeAction<BindArchAction>(Act, StringRef("arm64ec")));
       return C.MakeAction<ObjcopyJobAction>(Inputs, types::TY_Object);
     }
     return C.MakeAction<AssembleJobAction>(std::move(Input), types::TY_Object);
@@ -3049,17 +2930,17 @@ public:
 /// Return a string that uniquely identifies the result of a job. The bound arch
 /// is not necessarily represented in the toolchain's triple -- for example,
 /// armv7 and armv7s both map to the same triple -- so we need both in our map.
-static std::string GetTriplePlusArchString(const ToolChain *TC, BoundArch BA) {
+static std::string GetTriplePlusArchString(const ToolChain *TC, StringRef BA) {
   std::string TriplePlusArch = TC->getTriple().normalize();
   if (!BA.empty()) {
     TriplePlusArch += "-";
-    TriplePlusArch += BA.ArchName;
+    TriplePlusArch += BA;
   }
   return TriplePlusArch;
 }
 
 InputInfoList Driver::BuildJobsForAction(
-    Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
+    Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
     std::map<std::pair<const Action *, std::string>, InputInfoList>
         &CachedResults) const {
@@ -3076,7 +2957,7 @@ InputInfoList Driver::BuildJobsForAction(
 }
 
 InputInfoList Driver::BuildJobsForActionNoCache(
-    Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
+    Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
     std::map<std::pair<const Action *, std::string>, InputInfoList>
         &CachedResults) const {
@@ -3084,7 +2965,7 @@ InputInfoList Driver::BuildJobsForActionNoCache(
 
   // Track the bound arch for commands constructed in this scope so
   // generateCompilationDiagnostics can identify the crashing arch.
-  BoundArch SavedBoundArch = C.getCurrentBoundArch();
+  StringRef SavedBoundArch = C.getCurrentBoundArch();
   C.setCurrentBoundArch(BA);
   auto RestoreBoundArch =
       llvm::scope_exit([&] { C.setCurrentBoundArch(SavedBoundArch); });
@@ -3103,12 +2984,12 @@ InputInfoList Driver::BuildJobsForActionNoCache(
 
   if (const BindArchAction *BAA = dyn_cast<BindArchAction>(A)) {
     const ToolChain *TC;
-    BoundArch ArchName = BAA->getArch();
+    StringRef ArchName = BAA->getArch();
 
     if (!ArchName.empty())
       TC = &getToolChain(C.getArgs(),
                          computeTargetTriple(*this, TargetTriple, C.getArgs(),
-                                             ArchName.ArchName));
+                                             ArchName));
     else
       TC = &C.getDefaultToolChain();
 
@@ -3178,18 +3059,7 @@ InputInfoList Driver::BuildJobsForActionNoCache(
                                           MultipleArchs),
                        BaseInput);
 
-  if (CCCPrintBindings && !CCGenDiagnostics) {
-    llvm::errs() << "# \"" << T->getToolChain().getEffectiveTriple().str()
-                 << '"' << " - \"" << T->getName() << "\", inputs: [";
-    for (unsigned i = 0, e = InputInfos.size(); i != e; ++i) {
-      llvm::errs() << InputInfos[i].getAsString();
-      if (i + 1 != e)
-        llvm::errs() << ", ";
-    }
-    llvm::errs() << "], output: " << Result.getAsString() << "\n";
-  } else {
-    T->ConstructJob(C, *JA, Result, InputInfos, Args, LinkingOutput);
-  }
+  T->ConstructJob(C, *JA, Result, InputInfos, Args, LinkingOutput);
   return {Result};
 }
 
@@ -3261,10 +3131,10 @@ static const char *GetModuleOutputPath(Compilation &C, const JobAction &JA,
 }
 
 const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
-                                       const char *BaseInput, BoundArch BA,
+                                       const char *BaseInput, StringRef BA,
                                        bool AtTopLevel,
                                        bool MultipleArchs) const {
-  StringRef BoundArchStr = BA.ArchName;
+  StringRef BoundArchStr = BA;
 
   llvm::PrettyStackTraceString CrashInfo("Computing output path");
 
@@ -3532,19 +3402,6 @@ std::string Driver::GetStdModuleManifestPath(const Compilation &C,
     auto evaluate = [&](const char *library) -> std::optional<std::string> {
       std::string lib = GetFilePath(library, TC);
 
-      // Note when there are multiple flavours of libc++ the module json needs
-      // to look at the command-line arguments for the proper json. These
-      // flavours do not exist at the moment, but there are plans to provide a
-      // variant that is built with sanitizer instrumentation enabled.
-
-      // For example
-      //  StringRef modules = [&] {
-      //    const SanitizerArgs &Sanitize = TC.getSanitizerArgs(C.getArgs());
-      //    if (Sanitize.needsAsanRt())
-      //      return "libc++.modules-asan.json";
-      //    return "libc++.modules.json";
-      //  }();
-
       SmallString<128> path(lib.begin(), lib.end());
       llvm::sys::path::remove_filename(path);
       llvm::sys::path::append(path, "libc++.modules.json");
@@ -3703,34 +3560,6 @@ bool Driver::GetReleaseVersion(StringRef Str, unsigned &Major, unsigned &Minor,
   if (!Str.empty())
     HadExtra = true;
   return true;
-}
-
-/// Parse digits from a string \p Str and fulfill \p Digits with
-/// the parsed numbers. This method assumes that the max number of
-/// digits to look for is equal to Digits.size().
-///
-/// \return True if the entire string was parsed and there are
-/// no extra characters remaining at the end.
-bool Driver::GetReleaseVersion(StringRef Str,
-                               MutableArrayRef<unsigned> Digits) {
-  if (Str.empty())
-    return false;
-
-  unsigned CurDigit = 0;
-  while (CurDigit < Digits.size()) {
-    unsigned Digit;
-    if (Str.consumeInteger(10, Digit))
-      return false;
-    Digits[CurDigit] = Digit;
-    if (Str.empty())
-      return true;
-    if (!Str.consume_front("."))
-      return false;
-    CurDigit++;
-  }
-
-  // More digits than requested, bail out...
-  return false;
 }
 
 llvm::opt::Visibility Driver::getOptionVisibilityMask() const {

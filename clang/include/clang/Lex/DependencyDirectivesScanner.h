@@ -7,27 +7,21 @@
 //===----------------------------------------------------------------------===//
 ///
 /// \file
-/// This is the interface for scanning header and source files to get the
-/// minimum necessary preprocessor directives for evaluating includes. It
-/// reduces the source down to #define, #include, #import, @import, and any
-/// conditional preprocessor logic that contains one of those.
+/// Scans the start of a source buffer for C++20 module directives.
 ///
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CLANG_LEX_DEPENDENCYDIRECTIVESSCANNER_H
 #define LLVM_CLANG_LEX_DEPENDENCYDIRECTIVESSCANNER_H
 
-#include "clang/Basic/SourceLocation.h"
-#include "llvm/ADT/ArrayRef.h"
+#include "clang/Basic/LLVM.h"
+#include "llvm/ADT/StringRef.h"
 
 namespace clang {
-class FileManager;
 
 namespace tok {
 enum TokenKind : unsigned short;
 }
-
-class DiagnosticsEngine;
 
 namespace dependency_directives_scan {
 
@@ -54,78 +48,15 @@ struct Token {
   }
 };
 
-/// Represents the kind of preprocessor directive or a module declaration that
-/// is tracked by the scanner in its token output.
+/// The C++20 module directives the scanner recognises.
 enum DirectiveKind : uint8_t {
-  pp_none,
-  pp_include,
-  pp___include_macros,
-  pp_define,
-  pp_undef,
-  pp_import,
-  pp_pragma_import,
-  pp_pragma_once,
-  pp_pragma_push_macro,
-  pp_pragma_pop_macro,
-  pp_pragma_include_alias,
-  pp_pragma_system_header,
-  pp_include_next,
-  pp_if,
-  pp_ifdef,
-  pp_ifndef,
-  pp_elif,
-  pp_elifdef,
-  pp_elifndef,
-  pp_else,
-  pp_endif,
-  decl_at_import,
   cxx_module_decl,
   cxx_import_decl,
   cxx_export_module_decl,
   cxx_export_import_decl,
-  /// Indicates that there are tokens present between the last scanned directive
-  /// and eof. The \p Directive::Tokens array will be empty for this kind.
-  tokens_present_before_eof,
-  pp_eof,
-};
-
-/// Represents a directive that's lexed as part of the dependency directives
-/// scanning. It's used to track various preprocessor directives that could
-/// potentially have an effect on the dependencies.
-struct Directive {
-  ArrayRef<Token> Tokens;
-
-  /// The kind of token.
-  DirectiveKind Kind = pp_none;
-
-  Directive() = default;
-  Directive(DirectiveKind K, ArrayRef<Token> Tokens)
-      : Tokens(Tokens), Kind(K) {}
 };
 
 } // end namespace dependency_directives_scan
-
-/// Scan the input for the preprocessor directives that might have
-/// an effect on the dependencies for a compilation unit.
-///
-/// This function ignores all non-preprocessor code and anything that
-/// can't affect what gets included.
-///
-/// \returns false on success, true on error. If the diagnostic engine is not
-/// null, an appropriate error is reported using the given input location
-/// with the offset that corresponds to the \p Input buffer offset.
-bool scanSourceForDependencyDirectives(
-    StringRef Input, SmallVectorImpl<dependency_directives_scan::Token> &Tokens,
-    SmallVectorImpl<dependency_directives_scan::Directive> &Directives,
-    DiagnosticsEngine *Diags = nullptr,
-    SourceLocation InputSourceLoc = SourceLocation());
-
-/// Scan an input source buffer for C++20 named module usage.
-///
-/// \param Source The input source buffer.
-///
-/// \returns true if any C++20 named modules related directive was found.
-bool scanInputForCXX20ModulesUsage(StringRef Source);
 
 /// Describes how a source input starts a C++20 module unit.
 enum class ModuleUnitKind {

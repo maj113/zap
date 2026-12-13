@@ -43,7 +43,6 @@ def note_fe_backend_resource_limit: Note<"%0 (%1) exceeds limit (%2) in '%3'">, 
 def remark_fe_backend_plugin: Remark<"%0">, BackendInfo, InGroup<RemarkBackendPlugin>;
 def note_fe_backend_plugin: Note<"%0">, BackendInfo;
 
-
 def warn_fe_override_module : Warning<
     "overriding the module target triple with %0">,
     InGroup<DiagGroup<"override-module">>;
@@ -101,8 +100,6 @@ def note_fe_backend_inlining_debug_info
     : Note<"use '-gline-directives-only' (implied by '-g1') or higher for "
            "more accurate inlining chain locations">,
       BackendInfo;
-def warn_toc_unsupported_type : Warning<"-mtocdata option is ignored "
-  "for %0 because %1">, InGroup<BackendWarningAttributes>;
 
 def err_fe_dependency_file_requires_MT : Error<
     "-dependency-file requires at least one -MT or -MQ option">;
@@ -110,8 +107,6 @@ def err_fe_expected_compiler_job : Error<
     "unable to handle compilation, expected exactly one compiler job in '%0'">;
 def err_fe_expected_clang_command : Error<
     "expected a clang compiler command">;
-def err_fe_remap_missing_to_file : Error<
-    "could not remap file '%0' to the contents of file '%1'">, DefaultFatal;
 def err_fe_unable_to_load_ast_file : Error<"unable to load precompiled file">;
 def err_fe_unable_to_create_target : Error<
     "unable to create target: '%0'">;
@@ -125,8 +120,6 @@ def warn_fe_macro_contains_embedded_newline : Warning<
     "macro '%0' contains embedded newline; text after the newline is ignored">;
 def warn_fe_cc_print_header_failure : Warning<
     "unable to open CC_PRINT_HEADERS file: %0 (using stderr)">;
-def warn_fe_cc_log_diagnostics_failure : Warning<
-    "unable to open CC_LOG_DIAGNOSTICS file: %0 (using stderr)">;
 def err_fe_no_pch_in_dir : Error<
     "no suitable precompiled header file found in directory '%0'">;
 def err_fe_invalid_multiple_actions : Error<
@@ -138,63 +131,6 @@ def err_fe_invalid_exception_model
 def err_fe_invalid_source_date_epoch : Error<
     "environment variable 'SOURCE_DATE_EPOCH' ('%0') must be a non-negative decimal integer <= %1">;
 
-def warn_fe_serialized_diag_merge_failure : Warning<
-    "unable to merge a subprocess's serialized diagnostics">,
-    InGroup<SerializedDiagnostics>;
-def warn_fe_serialized_diag_failure : Warning<
-    "unable to open file %0 for serializing diagnostics (%1)">,
-    InGroup<SerializedDiagnostics>;
-def warn_fe_serialized_diag_failure_during_finalization : Warning<
-    "received warning after diagnostic serialization teardown was underway: %0">,
-    InGroup<SerializedDiagnostics>;
-
-def err_verify_missing_line : Error<
-    "missing or invalid line number following '@' in expected %0">;
-def err_verify_missing_file : Error<
-    "file '%0' could not be located in expected %1">;
-def err_verify_invalid_range : Error<
-    "invalid range following '-' in expected %0">;
-def err_verify_ambiguous_marker : Error<
-    "reference to marker '%0' is ambiguous">;
-def note_verify_ambiguous_marker : Note<
-    "ambiguous marker '%0' is defined here">;
-def err_verify_no_such_marker : Error<
-    "use of undefined marker '%0'">;
-def err_verify_missing_start : Error<
-    "cannot find start ('{{') of expected %0">;
-def err_verify_missing_end : Error<
-    "cannot find end ('%1') of expected %0">;
-def err_verify_invalid_content : Error<
-    "invalid expected %0: %1">;
-def err_verify_missing_regex : Error<
-    "cannot find start of regex ('{{') in %0">;
-def err_verify_inconsistent_diags : Error<
-    "%select{|'%1-%2' }0diagnostics %select{with '%2' severity |}0"
-    "%select{expected|seen}3 but not %select{seen|expected}3: "
-    "%4">;
-def err_verify_invalid_no_diags : Error<
-    "'%0' directive cannot follow %select{'%2' directive|other expected directives}1">;
-def err_verify_no_directives : Error<
-    "no expected directives found: consider use of '%0-no-diagnostics'">;
-def err_verify_message_partial_match : Error<
-  "diagnostic messages of '%0' severity not fully matched: %1">;
-def err_verify_directive_out_of_order : Error<
-  "all diagnostics were successfully matched, but out-of-order directives "
-  "were found: %0">;
-def err_verify_non_singular_match : Error<
-  "diagnostic verification mode disallows use of a diagnostic quantifier">;
-def err_verify_wildcard_loc : Error<
-  "diagnostic verification mode disallows use of a wildcard for diagnostic "
-  "location">;
-
-def note_fixit_applied : Note<"FIX-IT applied suggested code changes">;
-def note_fixit_in_macro : Note<
-    "FIX-IT unable to apply suggested code changes in a macro">;
-def note_fixit_failed : Note<
-    "FIX-IT unable to apply suggested code changes">;
-def note_fixit_unfixed_error : Note<"FIX-IT detected an error it cannot fix">;
-def warn_fixit_no_changes : Note<
-    "FIX-IT detected errors it could not fix; no output will be generated">;
 
 // PCH reader
 def err_relocatable_without_isysroot : Error<
@@ -208,7 +144,6 @@ def warn_unknown_warning_specifier : Warning<
     "unknown %0 warning specifier: '%1'">,
     InGroup<UnknownWarningOption>;
 
-
 def err_module_build_requires_fmodules : Error<
   "module compilation requires '-fmodules'">;
 def err_module_interface_requires_cpp_modules
@@ -218,7 +153,6 @@ def err_module_map_not_found : Error<"module map file '%0' not found">,
 def err_missing_module_name : Error<
   "no module name provided; specify one with -fmodule-name=">,
   DefaultFatal;
-def err_file_is_not_module : Error<"file '%0' is not a module file">, DefaultFatal;
 def err_missing_module : Error<
   "no module named '%0' declared in module map file '%1'">, DefaultFatal;
 def err_no_submodule : Error<"no submodule named %0 in module '%1'">;
@@ -302,8 +236,6 @@ def err_target_unsupported_type_for_abi
 def err_alias_to_undefined : Error<
   "%select{alias|ifunc}0 must point to a defined "
   "%select{variable or |}1function">;
-def err_alias_to_common : Error<
-  "alias to a variable in a common section is not allowed">;
 def note_alias_requires_mangled_name : Note<
   "the %select{function or variable|function}0 specified in an %select{alias|ifunc}1 must refer to its mangled name">;
 def note_alias_mangled_name_alternative: Note<
@@ -374,80 +306,15 @@ def warn_cgs_no_proto : Warning<
   "indirect call to a function with no prototype; generating type metadata for assumed prototype %0 (type string: %1)">,
   InGroup<DiagGroup<"call-graph-section-no-prototype">>;
 
-def warn_ssaf_extract_tu_summary_file_unknown_output_format :
-  Warning<"unknown output summary file format '%0' "
-  "specified by '--ssaf-tu-summary-file=%1'">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_extract_tu_summary_file_unknown_format :
-  Warning<"failed to parse the value of '--ssaf-tu-summary-file=%0' "
-  "the value must follow the '<path>.<format>' pattern">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_must_enable_summary_extractors :
-  Warning<"must enable some summary extractors using the "
-        "'--ssaf-extract-summaries=' option">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_extract_summary_unknown_extractor_name :
-  Warning<"no summary extractor%s0 %plural{1:was|:were}0 registered with name: %1">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_write_tu_summary_failed :
-  Warning<"failed to write TU summary to '%0': %1">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-
-def warn_ssaf_source_transformation_unknown_name :
-  Warning<"no source transformation registered with name: %0">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_source_transformation_requires :
-  Warning<"option '--ssaf-source-transformation=' requires "
-          "'%select{--ssaf-global-scope-analysis-result=|--ssaf-src-edit-file=|"
-          "--ssaf-transformation-report-file=|--ssaf-compilation-unit-id=|"
-          "--ssaf-link-unit-id=}0' "
-          "to be set">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_read_wpa_suite_failed :
-  Warning<"failed to read whole-program analysis result from '%0': %1">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_option_ignored_without_source_transformation :
-  Warning<"option '%select{--ssaf-src-edit-file=|"
-          "--ssaf-transformation-report-file=}0' is ignored without "
-          "'--ssaf-source-transformation='">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_write_src_edit_failed :
-  Warning<"failed to write source edits to '%0': %1">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def warn_ssaf_write_transformation_report_failed :
-  Warning<"failed to write transformation report to '%0': %1">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
-
-def err_extract_api_ignores_file_not_found :
-  Error<"file '%0' specified by '--extract-api-ignores=' not found">, DefaultFatal;
-
-def warn_missing_symbol_graph_dir : Warning<
-  "missing symbol graph output directory, defaulting to working directory">,
-  InGroup<ExtractAPIMisuse>;
-
 def err_ast_action_on_llvm_ir : Error<
   "cannot apply AST actions to LLVM IR file '%0'">,
   DefaultFatal;
 
 def err_invalid_llvm_ir : Error<"invalid LLVM IR input: %0">;
 
-def err_os_unsupport_riscv_fmv : Error<
-  "function multiversioning is currently only supported on Linux">;
-
 def warn_unreachable_version
     : Warning<"function version '%0' is unreachable; ignoring version">,
       InGroup<FunctionMultiVersioning>;
-
 
 def err_data_layout_mismatch : Error<"backend data layout '%0' does not match "
                                      "expected target description '%1'">;

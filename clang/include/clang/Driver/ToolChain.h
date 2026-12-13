@@ -11,8 +11,6 @@
 
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/OffloadArch.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Multilib.h"
 #include "clang/Driver/Types.h"
@@ -53,7 +51,6 @@ namespace driver {
 
 class Driver;
 class InputInfo;
-class SanitizerArgs;
 class Tool;
 
 enum LTOKind : int;
@@ -166,10 +163,6 @@ private:
   Tool *getStaticLibTool() const;
   Tool *getClangAs() const;
 
-  /// Track if diagnostics have been emitted for sanitizer arguments already to
-  /// avoid duplicate diagnostics.
-  mutable bool SanitizerArgsChecked = false;
-
   /// The effective clang triple for the current Job.
   mutable llvm::Triple EffectiveTriple;
 
@@ -228,9 +221,6 @@ protected:
 
   /// \name Utilities for implementing subclasses.
   ///@{
-  static void addSystemFrameworkInclude(const llvm::opt::ArgList &DriverArgs,
-                                        llvm::opt::ArgStringList &CC1Args,
-                                        const Twine &Path);
   static void addExternCSystemInclude(const llvm::opt::ArgList &DriverArgs,
                                       llvm::opt::ArgStringList &CC1Args,
                                       const Twine &Path);
@@ -309,8 +299,6 @@ public:
   /// -print-multi-flags-experimental argument.
   Multilib::flags_list getMultilibFlags(const llvm::opt::ArgList &) const;
 
-  SanitizerArgs getSanitizerArgs(const llvm::opt::ArgList &JobArgs) const;
-
   // Returns the Arg * that explicitly turned on/off rtti, or nullptr.
   const llvm::opt::Arg *getRTTIArg() const { return CachedRTTIArg; }
 
@@ -344,7 +332,7 @@ public:
   ///
   /// \param BA - The bound architecture.
   virtual llvm::opt::DerivedArgList *
-  TranslateArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA) const {
+  TranslateArgs(const llvm::opt::DerivedArgList &Args, StringRef BA) const {
     return nullptr;
   }
 
@@ -360,7 +348,7 @@ public:
   /// a null pointer, otherwise return a DerivedArgList containing the
   /// translated arguments.
   virtual llvm::opt::DerivedArgList *
-  TranslateXarchArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA,
+  TranslateXarchArgs(const llvm::opt::DerivedArgList &Args, StringRef BA,
                      SmallVectorImpl<llvm::opt::Arg *> *AllocatedArgs) const;
 
   /// Choose a tool to use to handle the action \p JA.
@@ -613,7 +601,7 @@ public:
   /// ComputeLLVMTriple - Return the LLVM target triple to use, after taking
   /// command line arguments into account.
   virtual std::string
-  ComputeLLVMTriple(const llvm::opt::ArgList &Args, BoundArch BA = {},
+  ComputeLLVMTriple(const llvm::opt::ArgList &Args, StringRef BA = {},
                     types::ID InputType = types::TY_INVALID) const;
 
   /// ComputeEffectiveClangTriple - Return the Clang triple to use for this
@@ -622,7 +610,7 @@ public:
   /// sets the deployment target) determines the version in the triple passed to
   /// Clang.
   virtual std::string
-  ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args, BoundArch BA = {},
+  ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args, StringRef BA = {},
                               types::ID InputType = types::TY_INVALID) const;
 
   /// hasBlocksRuntime - Given that the user is compiling with
@@ -647,7 +635,7 @@ public:
   /// Add options that need to be passed to cc1 for this target.
   virtual void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args, BoundArch BA) const;
+                        llvm::opt::ArgStringList &CC1Args, StringRef BA) const;
 
   /// Add options that need to be passed to cc1as for this target.
   virtual void
@@ -740,14 +728,6 @@ public:
   /// On Windows, returns the MSVC compatibility version.
   virtual VersionTuple computeMSVCVersion(const Driver *D,
                                           const llvm::opt::ArgList &Args) const;
-
-  /// Return sanitizers which are available in this toolchain.
-  virtual SanitizerMask getSupportedSanitizers() const;
-
-  /// Return sanitizers which are enabled by default.
-  virtual SanitizerMask getDefaultSanitizers() const {
-    return SanitizerMask();
-  }
 
   /// Returns the output denormal handling type in the default floating point
   /// environment for the given \p FPType if given. Otherwise, the default

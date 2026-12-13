@@ -10,7 +10,6 @@
 #define LLVM_CLANG_DRIVER_COMPILATION_H
 
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Job.h"
 #include "clang/Driver/Util.h"
@@ -72,9 +71,9 @@ class Compilation {
   /// architecture.
   struct TCArgsKey final {
     const ToolChain *TC = nullptr;
-    BoundArch BoundArchitecture;
+    StringRef BoundArchitecture;
 
-    TCArgsKey(const ToolChain *TC, BoundArch BA)
+    TCArgsKey(const ToolChain *TC, StringRef BA)
         : TC(TC), BoundArchitecture(BA) {}
 
     bool operator<(const TCArgsKey &K) const {
@@ -113,7 +112,7 @@ class Compilation {
 
   /// The bound architecture currently being built, if any. Set around
   /// ConstructJob calls so addCommand can stamp it onto each new Command.
-  BoundArch CurrentBoundArch;
+  StringRef CurrentBoundArch;
 
 public:
   Compilation(const Driver &D, const ToolChain &DefaultToolChain,
@@ -151,8 +150,8 @@ public:
     Jobs.addJob(std::move(Cmd));
   }
 
-  BoundArch getCurrentBoundArch() const { return CurrentBoundArch; }
-  void setCurrentBoundArch(BoundArch BA) { CurrentBoundArch = BA; }
+  StringRef getCurrentBoundArch() const { return CurrentBoundArch; }
+  void setCurrentBoundArch(StringRef BA) { CurrentBoundArch = BA; }
 
   llvm::opt::ArgStringList &getTempFiles() { return TempFiles; }
   const llvm::opt::ArgStringList &getTempFiles() const { return TempFiles; }
@@ -179,7 +178,7 @@ public:
   ///
   /// \param BA - The bound architecture.
   const llvm::opt::DerivedArgList &getArgsForToolChain(const ToolChain *TC,
-                                                       BoundArch BA);
+                                                       StringRef BA);
 
   /// addTempFile - Add a file to remove on exit, and returns its
   /// argument.
@@ -260,13 +259,6 @@ public:
   /// Force driver to fail before toolchain is created. This is necessary when
   /// error happens in action builder.
   void setContainsError() { ContainsError = true; }
-
-  /// Redirect - Redirect output of this compilation. Can only be done once.
-  ///
-  /// \param Redirects - array of optional paths. The array should have a size
-  /// of three. The inferior process's stdin(0), stdout(1), and stderr(2) will
-  /// be redirected to the corresponding paths, if provided (not std::nullopt).
-  void Redirect(ArrayRef<std::optional<StringRef>> Redirects);
 };
 
 } // namespace driver

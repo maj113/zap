@@ -11,7 +11,6 @@
 
 #include "clang/Basic/LLVM.h"
 #include <string>
-#include <type_traits>
 #include <vector>
 
 namespace llvm {
@@ -43,38 +42,6 @@ enum OverloadsShown : unsigned {
   Ovl_Best
 };
 
-/// A bitmask representing the diagnostic levels used by
-/// VerifyDiagnosticConsumer.
-enum class DiagnosticLevelMask : unsigned {
-  None    = 0,
-  Note    = 1 << 0,
-  Remark  = 1 << 1,
-  Warning = 1 << 2,
-  Error   = 1 << 3,
-  All     = Note | Remark | Warning | Error
-};
-
-inline DiagnosticLevelMask operator~(DiagnosticLevelMask M) {
-  using UT = std::underlying_type_t<DiagnosticLevelMask>;
-  return static_cast<DiagnosticLevelMask>(~static_cast<UT>(M));
-}
-
-inline DiagnosticLevelMask operator|(DiagnosticLevelMask LHS,
-                                     DiagnosticLevelMask RHS) {
-  using UT = std::underlying_type_t<DiagnosticLevelMask>;
-  return static_cast<DiagnosticLevelMask>(
-    static_cast<UT>(LHS) | static_cast<UT>(RHS));
-}
-
-inline DiagnosticLevelMask operator&(DiagnosticLevelMask LHS,
-                                     DiagnosticLevelMask RHS) {
-  using UT = std::underlying_type_t<DiagnosticLevelMask>;
-  return static_cast<DiagnosticLevelMask>(
-    static_cast<UT>(LHS) & static_cast<UT>(RHS));
-}
-
-raw_ostream& operator<<(raw_ostream& Out, DiagnosticLevelMask M);
-
 /// Options for controlling the compiler diagnostics engine.
 class DiagnosticOptions {
   friend bool ParseDiagnosticArgs(DiagnosticOptions &, llvm::opt::ArgList &,
@@ -84,7 +51,7 @@ class DiagnosticOptions {
   friend class CompilerInvocationBase;
 
 public:
-  enum TextDiagnosticFormat { Clang, MSVC, Vi, SARIF };
+  enum TextDiagnosticFormat { Clang, MSVC, Vi };
 
   // Default values.
   enum {
@@ -111,12 +78,6 @@ protected:
 #include "clang/Basic/DiagnosticOptions.def"
 
 public:
-  /// The file to log diagnostic output to.
-  std::string DiagnosticLogFile;
-
-  /// The file to serialize diagnostics to (non-appending).
-  std::string DiagnosticSerializationFile;
-
   /// Path for the file that defines diagnostic suppression mappings.
   std::string DiagnosticSuppressionMappingsFile;
 
@@ -131,10 +92,6 @@ public:
   /// The list of -R... options used to alter the diagnostic mappings, with the
   /// prefixes removed.
   std::vector<std::string> Remarks;
-
-  /// The prefixes for comment directives sought by -verify ("expected" by
-  /// default).
-  std::vector<std::string> VerifyPrefixes;
 
   /// The list of -Wsystem-headers-in-module=... options used to override
   /// whether -Wsystem-headers is enabled on a per-module basis.

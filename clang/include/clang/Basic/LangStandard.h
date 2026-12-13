@@ -36,7 +36,6 @@ enum class Language : uint8_t {
   CXX,
   ///@}
 };
-StringRef languageToString(Language L);
 
 enum LangFeatures {
   LineComment = (1 << 0),
@@ -149,7 +148,6 @@ public:
 
   static Kind getLangKind(StringRef Name);
   static const LangStandard &getLangStandardForKind(Kind K);
-  static const LangStandard *getLangStandardForName(StringRef Name);
 };
 
 LangStandard::Kind getDefaultLanguageStandard(clang::Language Lang,

@@ -395,36 +395,6 @@ def ext_register_storage_class : ExtWarn<
 
 def err_invalid_decl_spec_combination : Error<
   "cannot combine with previous '%0' declaration specifier">;
-def err_invalid_vector_decl_spec_combination : Error<
-  "cannot combine with previous '%0' declaration specifier. "
-  "'__vector' must be first">;
-def err_invalid_pixel_decl_spec_combination : Error<
-  "'__pixel' must be preceded by '__vector'.  "
-  "'%0' declaration specifier not allowed here">;
-def err_invalid_vector_bool_decl_spec : Error<
-  "cannot use '%0' with '__vector bool'">;
-def err_invalid_vector_long_decl_spec : Error<
-  "cannot use 'long' with '__vector'">;
-def err_invalid_vector_float_decl_spec : Error<
-  "cannot use 'float' with '__vector'">;
-def err_invalid_vector_double_decl_spec : Error <
-  "use of 'double' with '__vector' requires VSX support to be enabled "
-  "(available on POWER7 or later)">;
-def err_invalid_vector_bool_int128_decl_spec : Error <
-  "use of '__int128' with '__vector bool' requires VSX support enabled (on "
-  "POWER10 or later)">;
-def err_invalid_vector_int128_decl_spec : Error<
-  "use of '__int128' with '__vector' requires extended Altivec support"
-  " (available on POWER8 or later)">;
-def err_invalid_vector_long_long_decl_spec : Error <
-  "use of 'long long' with '__vector' requires VSX support (available on "
-  "POWER7 or later) to be enabled">;
-def err_invalid_vector_long_double_decl_spec : Error<
-  "cannot use 'long double' with '__vector'">;
-def err_invalid_vector_complex_decl_spec : Error<
-  "cannot use '_Complex' with '__vector'">;
-def warn_vector_long_decl_spec_combination : Warning<
-  "use of 'long' with '__vector' is deprecated">, InGroup<Deprecated>;
 
 def err_redeclaration_different_type : Error<
   "redeclaration of %0 with a different type%diff{: $ vs $|}1,2">;
@@ -450,16 +420,6 @@ def warn_anyx86_excessive_regsave : Warning<
   " with attribute 'no_caller_saved_registers'"
   " or be compiled with '-mgeneral-regs-only'">,
   InGroup<DiagGroup<"excessive-regsave">>;
-def warn_interrupt_signal_attribute_invalid
-    : Warning<"%select{MIPS|MSP430|RISC-V|AVR}0 '%select{interrupt|signal}1' "
-              "attribute only applies to functions that have "
-              "%select{no parameters|a 'void' return type}2">,
-      InGroup<IgnoredAttributes>,
-      LegacyStableIds<["warn_interrupt_attribute_invalid"]>;
-def warn_riscv_repeated_interrupt_attribute : Warning<
-  "repeated RISC-V 'interrupt' attribute">, InGroup<IgnoredAttributes>;
-def note_riscv_repeated_interrupt_attribute : Note<
-  "repeated RISC-V 'interrupt' attribute is here">;
 def warn_unused_parameter : Warning<"unused parameter %0">,
   InGroup<UnusedParameter>, DefaultIgnore;
 def warn_unused_but_set_parameter : Warning<"parameter %0 set but not used">,
@@ -1178,8 +1138,6 @@ def err_pragma_options_align_mac68k_target_unsupported : Error<
 def warn_pragma_pack_invalid_alignment : Warning<
   "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'">,
   InGroup<IgnoredPragmas>;
-def err_pragma_pack_invalid_alignment : Error<
-  warn_pragma_pack_invalid_alignment.Summary>;
 def warn_pragma_pack_non_default_at_include : Warning<
   "non-default #pragma pack value changes the alignment of struct or union "
   "members in the included file">, InGroup<PragmaPackSuspiciousInclude>,
@@ -1214,8 +1172,6 @@ def warn_cxx_ms_struct :
   Warning<"ms_struct may not produce Microsoft-compatible layouts for classes "
           "with base classes or virtual functions">,
   DefaultError, InGroup<IncompatibleMSStruct>;
-def err_pragma_pack_identifer_not_supported : Error<
-  "specifying an identifier within `#pragma pack` is not supported on this target">;
 def err_section_conflict : Error<"%0 causes a section type conflict with %1">;
 def warn_section_msvc_compat : Warning<"`#pragma const_seg` for section %1 will"
   " not apply to %0 due to the presence of a %select{mutable field||non-trivial constructor|non-trivial destructor}2">,
@@ -1632,9 +1588,6 @@ def err_exception_spec_cycle : Error<
   "exception specification of %0 uses itself">;
 def err_exception_spec_incomplete_type : Error<
   "exception specification needed for member of incomplete class %0">;
-def warn_wasm_dynamic_exception_spec_ignored : ExtWarn<
-  "dynamic exception specifications with types are currently ignored in wasm">,
-  InGroup<WebAssemblyExceptionSpec>;
 
 def err_mismatched_personality
   : Error<"personality routine in declaration does not match previous declaration">;
@@ -1730,8 +1683,6 @@ def note_ambig_member_ref_object_type : Note<
   "lookup in the object type %0 refers here">;
 def note_ambig_member_ref_scope : Note<
   "lookup from the current scope refers here">;
-def err_qualified_member_nonclass : Error<
-  "qualified member access refers to a member in %0">;
 def err_incomplete_member_access : Error<
   "member access into incomplete type %0">;
 def err_incomplete_type : Error<
@@ -2586,8 +2537,6 @@ def note_immediate_function_reason : Note<
 
 def note_invalid_consteval_initializer : Note<
   "in the default initializer of %0">;
-def note_invalid_consteval_initializer_here : Note<
-  "initialized here %0">;
 def err_invalid_consteval_decl_kind : Error<
   "%0 cannot be declared consteval">;
 def err_invalid_constexpr : Error<
@@ -2662,11 +2611,6 @@ def err_diagnose_if_unknown_warning : Error<"unknown warning group '%0'">;
 def err_diagnose_if_invalid_diagnostic_type : Error<
   "invalid diagnostic type for 'diagnose_if'; use \"error\" or \"warning\" "
   "instead">;
-def err_diagnose_if_unknown_option : Error<"unknown diagnostic option">;
-def err_diagnose_if_expected_equals : Error<
-  "expected '=' after diagnostic option">;
-def err_diagnose_if_unexpected_value : Error<
-  "unexpected value; use 'true' or 'false'">;
 def err_constexpr_body_no_return : Error<
   "no return statement in %select{constexpr|consteval}0 function">;
 def err_constexpr_return_missing_expr : Error<
@@ -2770,18 +2714,12 @@ def note_expr_requirement_type_requirement_substitution_error : Note<
   "%select{and|because}0 '%1' would be invalid: %2">;
 def note_expr_requirement_type_requirement_unknown_substitution_error : Note<
   "%select{and|because}0 '%1' would be invalid">;
-def note_expr_requirement_constraints_not_satisfied
-    : Note<"%select{and|because}0 type constraint %1 was not satisfied:">;
-def note_expr_requirement_constraints_not_satisfied_simple : Note<
-  "%select{and|because}0 %1 does not satisfy %2:">;
 def note_type_requirement_substitution_error : Note<
   "%select{and|because}0 '%1' would be invalid: %2">;
 def note_type_requirement_unknown_substitution_error : Note<
   "%select{and|because}0 '%1' would be invalid">;
 def note_nested_requirement_substitution_error : Note<
   "%select{and|because}0 '%1' would be invalid%2">;
-def note_nested_requirement_unknown_substitution_error : Note<
-  "%select{and|because}0 '%1' would be invalid">;
 def note_ambiguous_atomic_constraints : Note<
   "similar constraint expressions not considered equivalent; constraint "
   "expressions cannot be considered equivalent unless they originate from the "
@@ -2961,14 +2899,6 @@ def err_sve_vector_in_non_streaming_function : Error<
 def err_sve_fixed_vector_in_streaming_function
     : Error<"fixed width SVE vector type %0 cannot be used in a "
             "%select{streaming|streaming-compatible}1 function">;
-def err_attribute_riscv_rvv_bits_unsupported : Error<
-  "%0 is only supported when '-mrvv-vector-bits=<bits>' is specified with a "
-  "value of \"zvl\" or a power 2 in the range [64,65536]">;
-def err_attribute_bad_rvv_vector_size : Error<
-  "invalid RVV vector size '%0', expected size is '%1' based on LMUL of type "
-  "and '-mrvv-vector-bits'">;
-def err_attribute_invalid_rvv_type : Error<
-  "%0 attribute applied to non-RVV type %1">;
 def err_attribute_requires_positive_integer : Error<
   "%0 attribute requires a %select{positive|non-negative}1 "
   "integral compile time constant expression">;
@@ -3164,8 +3094,6 @@ def err_attribute_address_multiple_qualifiers : Error<
 def warn_attribute_address_multiple_identical_qualifiers : Warning<
   "multiple identical address spaces specified for type">,
   InGroup<DuplicateDeclSpecifier>;
-def err_attribute_not_clinkage : Error<
-  "function type with %0 attribute must have C linkage">;
 def err_attribute_address_function_type : Error<
   "function type may not be qualified with an address space">;
 def err_as_qualified_auto_decl : Error<
@@ -3194,12 +3122,6 @@ def err_swift_indirect_result_not_first : Error<
   "'swift_indirect_result' parameters must be first parameters of function">;
 def err_swift_abi_parameter_wrong_type : Error<
   "'%0' parameter must have pointer type; type here is %1">;
-
-def err_attribute_argument_invalid : Error<
-  "%0 attribute argument is invalid: %select{max must be 0 since min is 0|"
-  "min must not be greater than max}1">;
-def err_attribute_argument_is_zero : Error<
-  "%0 attribute must be greater than 0">;
 
 def err_attr_tlsmodel_arg : Error<"tls_model must be \"global-dynamic\", "
   "\"local-dynamic\", \"initial-exec\" or \"local-exec\"">;
@@ -3295,21 +3217,12 @@ def warn_assume_aligned_too_great
     : Warning<"requested alignment must be %0 bytes or smaller; maximum "
               "alignment assumed">,
       InGroup<DiagGroup<"builtin-assume-aligned-alignment">>;
-def warn_not_xl_compatible
-    : Warning<"alignment of 16 bytes for a struct member is not binary "
-              "compatible with IBM XL C/C++ for AIX 16.1.0 or older">,
-      InGroup<AIXCompat>;
-def note_misaligned_member_used_here : Note<
-    "passing byval argument %0 with potentially incompatible alignment here">;
 def warn_redeclaration_without_attribute_prev_attribute_ignored : Warning<
   "%q0 redeclared without %1 attribute: previous %1 ignored">,
   InGroup<MicrosoftInconsistentDllImport>;
 def warn_redeclaration_without_import_attribute : Warning<
   "%q0 redeclared without 'dllimport' attribute: 'dllexport' attribute added">,
   InGroup<MicrosoftInconsistentDllImport>;
-def warn_dllimport_dropped_from_inline_function : Warning<
-  "%q0 redeclared inline; %1 attribute ignored">,
-  InGroup<IgnoredAttributes>;
 def warn_nothrow_attribute_ignored : Warning<"'nothrow' attribute conflicts with"
   " exception specification; attribute ignored">,
   InGroup<IgnoredAttributes>;
@@ -3318,9 +3231,6 @@ def warn_dllattr_ignored_exclusion_takes_precedence : Warning<
   InGroup<IgnoredAttributes>;
 def warn_attribute_ignored_on_non_definition :
   Warning<"%0 attribute ignored on a non-definition declaration">,
-  InGroup<IgnoredAttributes>;
-def warn_attribute_ignored_on_inline :
-  Warning<"%0 attribute ignored on inline function">,
   InGroup<IgnoredAttributes>;
 def warn_nocf_check_attribute_ignored :
   Warning<"'nocf_check' attribute ignored; use -fcf-protection to enable the attribute">,
@@ -3432,14 +3342,6 @@ def warn_attribute_dllimport_static_field_definition : Warning<
 def warn_attribute_dllexport_explicit_instantiation_decl : Warning<
   "explicit instantiation declaration should not be 'dllexport'">,
   InGroup<DllexportExplicitInstantiationDecl>;
-def warn_attr_dllexport_explicit_inst_def : Warning<
-  "'dllexport' attribute ignored on explicit instantiation definition">,
-  InGroup<DllexportExplicitInstantiation>;
-def warn_attr_dllexport_explicit_inst_def_mismatch : Warning<
-  "'dllexport' attribute ignored on explicit instantiation definition">,
-  InGroup<IgnoredAttributes>;
-def note_prev_decl_missing_dllexport : Note<
-  "'dllexport' attribute is missing on previous declaration">;
 def warn_dllexport_on_decl_ignored : Warning<
   "explicit instantiation definition is not exported without 'dllexport'">,
   InGroup<IgnoredAttributes>;
@@ -3606,7 +3508,6 @@ def err_objc_precise_lifetime_bad_type : Error<
 def warn_objc_precise_lifetime_meaningless : Error<
   "objc_precise_lifetime is not meaningful for "
   "%select{__unsafe_unretained|__autoreleasing}0 objects">;
-def err_invalid_pcs : Error<"invalid PCS type">;
 def warn_attribute_not_on_decl : Warning<
   "%0 attribute ignored when parsing type">, InGroup<IgnoredAttributes>;
 def err_base_specifier_attribute : Error<
@@ -3693,8 +3594,6 @@ def warn_obt_discarded_at_function_boundary_pedantic
 // Availability attribute
 def warn_availability_unknown_platform : Warning<
   "unknown platform %0 in availability macro">, InGroup<Availability>;
-def warn_availability_unknown_environment : Warning<
-  "unknown environment %0 in availability macro">, InGroup<Availability>;
 
 def warn_availability_version_ordering : Warning<
   "feature cannot be %select{introduced|deprecated|obsoleted}0 in %1 version "
@@ -3867,7 +3766,6 @@ def warn_expect_fewer_underlying_mutexes : Warning<
 def note_managed_mismatch_here_for_param : Note<
   "see attribute on parameter here">;
 
-
 // Thread safety warnings negative capabilities
 def warn_acquire_requires_negative_cap : Warning<
   "acquiring %0 '%1' requires negative capability '%2'">,
@@ -3972,10 +3870,6 @@ def warn_param_return_typestate_mismatch : Warning<
 def warn_param_typestate_mismatch : Warning<
   "argument not in expected state; expected '%0', observed '%1'">,
   InGroup<Consumed>, DefaultIgnore;
-
-// no_sanitize attribute
-def warn_unknown_sanitizer_ignored : Warning<
-  "unknown sanitizer '%0' ignored">, InGroup<UnknownSanitizers>;
 
 def warn_impcast_matrix_scalar : Warning<
   "implicit conversion turns matrix to scalar: %0 to %1">,
@@ -4217,9 +4111,6 @@ def warn_void_pointer_to_enum_cast : Warning<
   warn_void_pointer_to_int_cast.Summary>,
   InGroup<VoidPointerToEnumCast>;
 
-def warn_attribute_ignored_for_field_of_type : Warning<
-  "%0 attribute ignored for field of type %1">,
-  InGroup<IgnoredAttributes>;
 def warn_no_underlying_type_specified_for_enum_bitfield : Warning<
   "enums in the Microsoft ABI are signed integers by default; consider giving "
   "the enum %0 an unsigned underlying type to make this code portable">,
@@ -4249,9 +4140,6 @@ def warn_transparent_union_attribute_zero_fields : Warning<
   InGroup<IgnoredAttributes>;
 def warn_attribute_type_not_supported : Warning<
   "%0 attribute argument not supported: %1">,
-  InGroup<IgnoredAttributes>;
-def warn_attribute_type_not_supported_global : Warning<
-  "%0 attribute argument '%1' not supported on a global variable">,
   InGroup<IgnoredAttributes>;
 def warn_attribute_unknown_visibility : Warning<"unknown visibility %0">,
   InGroup<IgnoredAttributes>;
@@ -4579,7 +4467,6 @@ def ext_param_promoted_not_compatible_with_prototype : ExtWarn<
   "parameter type $|promoted type of K&R function parameter is not compatible "
   "with parameter type}0,1 declared in a previous prototype">,
   InGroup<KNRPromotedParameter>;
-
 
 // C++ Overloading Semantic Analysis.
 def err_ovl_diff_return_type : Error<
@@ -5023,8 +4910,6 @@ def err_template_variable_noparams : Error<
   "extraneous 'template<>' in declaration of variable %0">;
 def err_template_member : Error<"non-static data member %0 cannot be declared as a template">;
 def err_member_with_template_arguments : Error<"member %0 cannot have template arguments">;
-def err_template_member_noparams : Error<
-  "extraneous 'template<>' in declaration of member %0">;
 def err_template_tag_noparams : Error<
   "extraneous 'template<>' in declaration of %0 %1">;
 def err_var_template_spec_type_depends_on_self : Error<
@@ -5830,7 +5715,6 @@ def warn_var_decl_not_read_only : Warning<
   InGroup<ReadOnlyPlacementChecks>;
 def note_enforce_read_only_placement : Note<"type was declared read-only here">;
 
-
 def note_deleted_dtor_no_operator_delete : Note<
   "virtual destructor requires an unambiguous, accessible 'operator delete'">;
 def note_deleted_special_member_class_subobject : Note<
@@ -6091,8 +5975,6 @@ def err_init_element_not_constant : Error<
   "initializer element is not a compile-time constant">;
 def ext_aggregate_init_not_constant : Extension<
   "initializer for aggregate is not a compile-time constant">, InGroup<C99>;
-def err_local_cant_init : Error<
-  "'__local' variable cannot have an initializer">;
 def err_loader_uninitialized_cant_init
     : Error<"variable with 'loader_uninitialized' attribute cannot have an "
             "initializer">;
@@ -6218,8 +6100,6 @@ def err_bitfield_has_zero_width : Error<"named bit-field %0 has zero width">;
 def err_bitfield_width_exceeds_type_width : Error<
   "width of%select{ anonymous|}0 bit-field%select{| %1}0 (%2 bits) exceeds the "
   "%select{width|size}3 of its type (%4 bit%s4)">;
-def err_incorrect_number_of_vector_initializers : Error<
-  "number of elements must be either one or match the size of the vector">;
 
 // Used by C++ which allows bit-fields that are wider than the type.
 def warn_bitfield_width_exceeds_type_width: Warning<
@@ -6496,8 +6376,6 @@ def err_count_attr_not_on_ptr_or_flexible_array_member : Error<
   "'%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null}0' only applies to pointers%select{ or C99 flexible array members|||}0%select{|; did you mean to use 'counted_by'?}1">;
 def err_counted_by_attr_on_array_not_flexible_array_member : Error<
   "'counted_by' on arrays only applies to C99 flexible array members">;
-def err_counted_by_attr_refer_to_itself : Error<
-  "'counted_by' cannot refer to the flexible array member %0">;
 def err_count_attr_must_be_in_structure : Error<
   "field %0 in '%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null}1' not inside structure">;
 def err_count_attr_argument_not_integer : Error<
@@ -6742,8 +6620,6 @@ def err_alignof_member_of_incomplete_type : Error<
   "invalid application of 'alignof' to a field of a class still being defined">;
 def err_countof_arg_not_array_type : Error<
   "'_Countof' requires an argument of array type; %0 invalid">;
-def err_vecstep_non_scalar_vector_type : Error<
-  "'vec_step' requires built-in scalar or vector type, %0 invalid">;
 def err_offsetof_incomplete_type : Error<
   "offsetof of incomplete type %0">;
 def err_offsetof_record_type : Error<
@@ -7043,8 +6919,6 @@ def err_typecheck_illegal_increment_decrement : Error<
   "cannot %select{decrement|increment}1 value of type %0">;
 def err_typecheck_expect_int : Error<
   "used type %0 where integer is required">;
-def err_typecheck_expect_function_pointer
-    : Error<"used type %0 where function pointer is required">;
 def err_typecheck_arithmetic_incomplete_or_sizeless_type : Error<
   "arithmetic on a pointer to %select{an incomplete|sizeless}0 type %1">;
 def err_typecheck_pointer_arith_function_type : Error<
@@ -7370,9 +7244,6 @@ def warn_null_in_comparison_operation : Warning<
   "comparison between NULL and non-pointer "
   "%select{(%1 and NULL)|(NULL and %1)}0">,
   InGroup<NullArithmetic>;
-def err_shift_rhs_only_vector : Error<
-  "requested shift is a vector of type %0 but the first operand is not a "
-  "vector (%1)">;
 
 def warn_logical_not_on_lhs_of_check : Warning<
   "logical not is only applied to the left hand side of this "
@@ -7509,8 +7380,6 @@ def err_objc_object_catch : Error<
   "cannot catch an Objective-C object by value">;
 def err_attribute_arm_builtin_alias : Error<
   "'__clang_arm_builtin_alias' attribute can only be applied to an ARM builtin">;
-def err_attribute_webassembly_funcref : Error<
-  "'__funcref' attribute can only be applied to a function pointer type">;
 
 def note_parameter_named_here : Note<
   "passing argument to parameter %0 here">;
@@ -7538,7 +7407,6 @@ def err_bad_static_cast_overload : Error<
 
 def err_bad_cstyle_cast_overload : Error<
   "address of overloaded function %0 cannot be cast to type %1">;
-
 
 def err_bad_cxx_cast_generic : Error<
   "%select{const_cast|static_cast|reinterpret_cast|dynamic_cast|"
@@ -7766,13 +7634,6 @@ def warn_deprecated_volatile_param : Warning<
 def warn_deprecated_volatile_structured_binding : Warning<
   "volatile qualifier in structured binding declaration is deprecated">,
   InGroup<DeprecatedVolatile>;
-
-def warn_deprecated_altivec_src_compat : Warning<
-  "current handling of vector bool and vector pixel types in this context are "
-  "deprecated; the default behaviour will soon change to that implied by the "
-  "'-altivec-compat=xl' option">,
-  InGroup<DiagGroup<"deprecated-altivec-src-compat">>;
-
 
 def err_catch_incomplete_ptr : Error<
   "cannot catch pointer to incomplete type %0">;
@@ -8633,29 +8494,6 @@ def err_aarch64_svc_hvc_invalid_arg_type : Error<
 def err_atomic_builtin_pointer_size : Error<
   "address argument to atomic builtin must be a pointer to 1,2,4,8 or 16 byte "
   "type (%0 invalid)">;
-def err_atomic_exclusive_builtin_pointer_size : Error<
-  "address argument to load or store exclusive builtin must be a pointer to "
-  // Because the range of legal sizes for load/store exclusive varies with the
-  // Arm architecture version, this error message wants to be able to specify
-  // various different subsets of the sizes 1, 2, 4, 8. Rather than make a
-  // separate diagnostic for each subset, I've arranged here that _this_ error
-  // can display any combination of the sizes. For each size there are two
-  // %select parameters: the first chooses whether you need a "," or " or " to
-  // separate the number from a previous one (or neither), and the second
-  // parameter indicates whether to display the number itself.
-  //
-  // (The very first of these parameters isn't really necessary, since you
-  // never want to start with "," or " or " before the first number in the
-  // list, but it keeps it simple to make it look exactly like the other cases,
-  // and also allows a loop constructing this diagnostic to handle every case
-  // exactly the same.)
-  "%select{|,| or }1%select{|1}2"
-  "%select{|,| or }3%select{|2}4"
-  "%select{|,| or }5%select{|4}6"
-  "%select{|,| or }7%select{|8}8"
-  " byte type (%0 invalid)">;
-def err_atomic_exclusive_builtin_pointer_size_none : Error<
-  "%select{|eight-byte }0load and store exclusive builtins are not available on this architecture">;
 def err_atomic_builtin_ext_int_size : Error<
   "atomic memory operand must have a power-of-two size">;
 def err_atomic_builtin_bit_int_prohibit : Error<
@@ -8757,11 +8595,6 @@ def err_deleted_function_use : Error<"attempt to use a deleted function%select{|
 def err_deleted_inherited_ctor_use : Error<
   "constructor inherited by %0 from base class %1 is implicitly deleted">;
 
-def err_global_call_not_config : Error<
-  "call to global function %0 not configured">;
-def err_capture_bad_target : Error<
-  "capture host variable %0 by reference in device or host device lambda function">;
-
 def warn_non_pod_vararg_with_format_string : Warning<
   "cannot pass %select{non-POD|non-trivial}0 object of type %1 to variadic "
   "%select{function|block|method|constructor}2; expected type from format "
@@ -8774,7 +8607,6 @@ def err_cannot_pass_objc_interface_to_vararg_format : Error<
 def err_cannot_pass_non_trivial_c_struct_to_vararg : Error<
   "cannot pass non-trivial C object of type %0 by value to variadic "
   "%select{function|block|method|constructor}1">;
-
 
 def err_cannot_pass_objc_interface_to_vararg : Error<
   "cannot pass object with interface type %0 by value through variadic "
@@ -9076,7 +8908,6 @@ def err_invalid_conversion_between_vectors : Error<
 def err_invalid_conversion_between_vector_and_integer : Error<
   "invalid conversion between vector type %0 and integer type %1 "
   "of different size">;
-
 
 def err_invalid_conversion_between_vector_and_scalar : Error<
   "invalid conversion between vector type %0 and scalar type %1">;
@@ -10168,7 +9999,6 @@ def err_generic_sel_no_match : Error<
 def err_generic_sel_multi_match : Error<
   "controlling expression type %0 compatible with %1 generic association types">;
 
-
 // Blocks
 def err_blocks_disable : Error<"blocks support disabled - compile with -fblocks"
   " or pick a deployment target that supports them">;
@@ -10403,8 +10233,6 @@ def err_vec_builtin_non_vector : Error<
  "%select{first two|all}1 arguments to %0 must be vectors">;
 def err_vec_builtin_incompatible_vector : Error<
   "%select{first two|all|last two}1 arguments to %0 must have the same type">;
-def err_vsx_builtin_nonconstant_argument : Error<
-  "argument %0 to %1 must be a 2-bit unsigned literal (i.e. 0, 1, 2 or 3)">;
 
 def err_shufflevector_nonconstant_argument : Error<
   "index for __builtin_shufflevector must be a constant integer">;
@@ -10433,11 +10261,6 @@ def err_first_argument_to_cwsc_pdtor_call : Error<
   "first argument to __builtin_call_with_static_chain must not be a pseudo-destructor call">;
 def err_second_argument_to_cwsc_not_pointer : Error<
   "second argument to __builtin_call_with_static_chain must be of pointer type">;
-
-def err_altivec_empty_initializer : Error<"expected initializer">;
-
-def err_integer_incorrect_bit_count : Error<
-  "incorrect number of bits in integer (expected %0 bits, have %1)">;
 
 def err_invalid_neon_type_code : Error<
   "incompatible constant for this __builtin_neon function">;
@@ -10473,34 +10296,10 @@ def note_neon_vector_initializer_non_portable_q : Note<
   "consider using vld1q_%0%1() to initialize a vector from memory, or "
   "vcombine_%0%1(vcreate_%0%1(), vcreate_%0%1()) to initialize from integer "
   "constants">;
-def err_systemz_invalid_tabort_code : Error<
-  "invalid transaction abort code">;
-def err_64_bit_builtin_32_bit_tgt : Error<
-  "this builtin is only available on 64-bit targets">;
 def err_32_bit_builtin_64_bit_tgt : Error<
   "this builtin is only available on 32-bit targets">;
 def err_builtin_x64_aarch64_only : Error<
   "this builtin is only available on x86-64 and aarch64 targets">;
-def err_mips_builtin_requires_dsp : Error<
-  "this builtin requires 'dsp' ASE, please use -mdsp">;
-def err_mips_builtin_requires_dspr2 : Error<
-  "this builtin requires 'dsp r2' ASE, please use -mdspr2">;
-def err_mips_builtin_requires_msa : Error<
-  "this builtin requires 'msa' ASE, please use -mmsa">;
-def err_ppc_builtin_requires_abi : Error<
-  "this builtin requires ABI -mabi=%0">;
-def err_ppc_invalid_use_mma_type : Error<
-  "invalid use of PPC MMA type">;
-def err_ppc_invalid_test_data_class_type : Error<
-  "expected a 'float', 'double' or '__float128' for the first argument">;
-def err_ppc_invalid_arg_type : Error<
-  "argument %0 must be of type %1">;
-def err_ppc_feature_no_runtime_detection : Error<
-  "feature '%0' cannot be used with 'target_clones' because it has no "
-  "runtime detection; use 'target' attribute instead">;
-def err_ppc_multiple_negative_disableable : Error<
-  "only one negative form of runtime-disableable features (vsx, htm) is allowed in 'target_clones'; "
-  "'%0' conflicts with '%1'">;
 
 def err_x86_builtin_invalid_rounding : Error<
   "invalid rounding argument">;
@@ -10587,8 +10386,6 @@ def err_nsreturns_retained_attribute_mismatch : Error<
   " attributes">;
 def err_nserrordomain_invalid_decl : Error<
   "domain argument %select{|%1 }0does not refer to global constant">;
-def err_nserrordomain_wrong_type : Error<
-  "domain argument %0 does not point to an NSString or CFString constant">;
 
 // Spell-checking diagnostics
 def err_unknown_typename : Error<
@@ -10670,22 +10467,6 @@ def err_asm_naked_this_ref : Error<
   "'this' pointer references not allowed in naked functions">;
 def err_asm_naked_parm_ref : Error<
   "parameter references not allowed in naked functions">;
-
-def err_static_function_scope : Error<
-  "variables in function scope cannot be declared static">;
-def note_within_field_of_type : Note<
-  "within field of type %0 declared here">;
-def note_within_capture : Note<
-  "within capture %0 of lambda expression here">;
-def note_within_base_of_type : Note<
-  "within base class of type %0 declared here">;
-def note_within_param_of_type : Note<
-  "within parameter %0 of type %1 declared here">;
-def note_illegal_field_declared_here : Note<
-  "field of illegal %select{type|pointer type}0 %1 declared here">;
-def warn_deprecated_attribute : Warning<
-  "'%0' attribute is deprecated and may be removed in a future version of Clang">,
-  InGroup<DeprecatedAttributes>;
 
 // MIG routine annotations.
 def warn_mig_server_routine_does_not_return_kern_return_t : Warning<
@@ -10780,11 +10561,6 @@ def err_target_unsupported_type
     : Error<"%0 requires %select{|%2 bit size}1 %3 %select{|return }4type support,"
             " but target '%5' does not support it">;
 } // end of OpenMP category
-
-let CategoryName = "Related Result Type Issue" in {
-def err_invalid_type_for_program_scope_var : Error<
-  "the %0 type cannot be used to declare a program scope variable">;
-}
 
 let CategoryName = "Modules Issue" in {
 def err_module_decl_in_module_map_module : Error<
@@ -11019,9 +10795,6 @@ def warn_non_aligned_allocation_function : Warning <
   "for the promise type %0 has higher precedence than the global aligned "
   "allocation function">,
   InGroup<CoroNonAlignedAllocationFunction>;
-def err_conflicting_aligned_options : Error <
-  "conflicting option '-fcoro-aligned-allocation' and '-fno-aligned-allocation'"
->;
 def err_coro_invalid_addr_of_label : Error<
   "the GNU address of label extension is not allowed in coroutines"
 >;
@@ -11223,11 +10996,6 @@ def warn_noderef_on_non_pointer_or_array : Warning<
 def warn_noderef_to_dereferenceable_pointer : Warning<
   "casting to dereferenceable pointer removes 'noderef' attribute">, InGroup<NoDeref>;
 
-def warn_cast_discards_cfi_unchecked_callee
-    : Warning<"implicit conversion from %0 to %1 discards "
-              "'cfi_unchecked_callee' attribute">,
-      InGroup<DiagGroup<"cfi-unchecked-callee">>;
-
 def err_builtin_launder_invalid_arg : Error<
   "%select{non-pointer|function pointer|void pointer}0 argument to "
   "'__builtin_launder' is not allowed">;
@@ -11263,9 +11031,6 @@ def err_builtin_invalid_arg_type: Error<
   // A space after a non-empty third component
   "%plural{0:|: }3"
   "%plural{[0,3]:type|:types}1 (was %4)">;
-
-def err_builtin_requires_double_type: Error<
-  "%ordinal0 argument must be a scalar, vector, or matrix of double type (was %1)">;
 
 def err_bswapg_invalid_bit_width : Error<
   "_BitInt type %0 (%1 bits) must be a multiple of 16 bits for byte swapping">;
@@ -11309,29 +11074,6 @@ def err_builtin_matrix_stride_too_small: Error<
   "stride must be greater or equal to the number of rows">;
 def err_builtin_matrix_invalid_dimension: Error<
   "%0 dimension is outside the allowed range [1, %1]">;
-
-def warn_mismatched_import : Warning<
-  "%select{import module|import name|export name}0 (%1) does not match the %select{import module|import name|export name}0 (%2) of the "
-  "previous declaration">,
-  InGroup<IgnoredAttributes>;
-def warn_import_on_definition : Warning<
-  "import %select{module|name}0 cannot be applied to a %select{function|variable}1 with a definition">,
-  InGroup<IgnoredAttributes>;
-
-def err_preserve_field_info_not_field : Error<
-  "__builtin_preserve_field_info argument %0 not a field access">;
-def err_preserve_field_info_not_const: Error<
-  "__builtin_preserve_field_info argument %0 not a constant">;
-def err_btf_type_id_not_const: Error<
-  "__builtin_btf_type_id argument %0 not a constant">;
-def err_preserve_type_info_invalid : Error<
-  "__builtin_preserve_type_info argument %0 invalid">;
-def err_preserve_type_info_not_const: Error<
-  "__builtin_preserve_type_info argument %0 not a constant">;
-def err_preserve_enum_value_invalid : Error<
-  "__builtin_preserve_enum_value argument %0 invalid">;
-def err_preserve_enum_value_not_const: Error<
-  "__builtin_preserve_enum_value argument %0 not a constant">;
 
 def err_bit_cast_non_trivially_copyable : Error<
   "'__builtin_bit_cast' %select{source|destination}0 type must be trivially copyable">;
@@ -11381,20 +11123,6 @@ def err_bit_int_bad_size : Error<"%select{signed|unsigned}0 _BitInt must "
 def err_bit_int_max_size : Error<"%select{signed|unsigned}0 _BitInt of bit "
                                  "sizes greater than %1 not supported">;
 
-// SPIR-V builtins diagnostics
-def err_spirv_invalid_target : Error<
-   "builtin requires %select{spirv|spirv32 or spirv64}0 target">;
-def err_spirv_builtin_generic_cast_invalid_arg : Error<
-  "expecting a pointer argument to the generic address space">;
-def err_spirv_enum_not_int : Error<
-   "%0{storage class} argument for SPIR-V builtin is not a 32-bits integer">;
-def err_spirv_enum_not_valid : Error<
-   "invalid value for %select{storage class}0 argument">;
-
-def err_specialization_const
-    : Error<"variable with 'vk::constant_id' attribute must be a const "
-            "int/float/enum/bool and be initialized with a literal">;
-
 // errors of expect.with.probability
 def err_probability_not_constant_float : Error<
    "probability argument to __builtin_expect_with_probability must be constant "
@@ -11411,20 +11139,9 @@ def warn_tcb_enforcement_violation : Warning<
   InGroup<DiagGroup<"tcb-enforcement">>;
 
 // RISC-V builtin required extension warning
-def err_riscv_builtin_requires_extension : Error<
-  "builtin requires%select{| at least one of the following extensions}0: %1">;
-def err_riscv_builtin_invalid_lmul : Error<
-  "LMUL argument must be in the range [0,3] or [5,7]">;
-def err_riscv_type_requires_extension : Error<
-  "RISC-V type %0 requires the '%1' extension">;
-def err_riscv_attribute_interrupt_requires_extension : Error<
-  "RISC-V 'interrupt' attribute '%0' requires extension '%1'">;
 def warn_riscv_attribute_interrupt_duplicate_type : Warning<
   "RISC-V 'interrupt' attribute type '%0' specified more than once">,
   InGroup<DiagGroup<"duplicate-interrupt-type">>;
-def err_riscv_attribute_interrupt_invalid_combination : Error<
-  "RISC-V 'interrupt' attribute contains invalid combination of interrupt types">;
-def err_riscv_builtin_invalid_twiden : Error<"RISC-V XSfmm twiden must be 1, 2 or 4">;
 
 def err_std_source_location_impl_not_found : Error<
   "'std::source_location::__impl' was not found; it must be defined before '__builtin_source_location' is called">;
@@ -11446,124 +11163,13 @@ def err_cast_from_randomized_struct : Error<
 def err_builtin_pass_in_regs_non_class : Error<
   "argument %0 is not an unqualified class type">;
 
-
 // WebAssembly reference type and table diagnostics.
 def err_wasm_funcref_not_wasm : Error<
   "invalid use of '__funcref' keyword outside the WebAssembly triple">;
-def err_wasm_table_pr : Error<
-  "cannot form a %select{pointer|reference}0 to a WebAssembly table">;
-def err_typecheck_wasm_table_must_have_zero_length : Error<
-  "only zero-length WebAssembly tables are currently supported">;
-def err_wasm_table_in_function : Error<
-  "WebAssembly table cannot be declared within a function">;
-def err_wasm_table_as_function_parameter : Error<
-  "cannot use WebAssembly table as a function parameter">;
-def err_wasm_cast_table : Error<
-  "cannot cast %select{to|from}0 a WebAssembly table">;
-def err_wasm_table_conditional_expression : Error<
-  "cannot use a WebAssembly table within a branch of a conditional expression">;
-def err_wasm_table_art : Error<
-  "cannot %select{assign|return|throw|subscript}0 a WebAssembly table">;
-def err_wasm_reftype_tc : Error<
-  "cannot %select{throw|catch}0 a WebAssembly reference type">;
-def err_wasm_reftype_exception_spec : Error<
-  "WebAssembly reference type not allowed in exception specification">;
-def err_wasm_table_must_be_static : Error<
-  "WebAssembly table must be static">;
-def err_wasm_builtin_arg_must_be_table_type : Error <
-  "%ordinal0 argument must be a WebAssembly table">;
-def err_wasm_builtin_arg_must_be_externref_type : Error <
-  "%ordinal0 argument must be an externref">;
-def err_wasm_builtin_arg_must_match_table_element_type : Error <
-  "%ordinal0 argument must match the element type of the WebAssembly table in the %ordinal1 argument">;
-def err_wasm_builtin_arg_must_be_integer_type : Error <
-  "%ordinal0 argument must be an integer">;
-def err_wasm_builtin_test_fp_sig_cannot_include_struct_or_union
-    : Error<"not supported with the multivalue ABI for "
-            "function pointers with a struct/union as %select{return "
-            "value|parameter}0">;
-
-// AMDGCN type diagnostics
-def err_amdgpu_target_ext_type_unsupported : Error<
-  "AMDGPU built-in type %0 is not supported on target '%1'">;
-
-def err_amdgpu_invalid_field_not_a_wrapper : Error<
-  "field with barrier type %0 seen in a structure that is not a named barrier wrapper">;
-def note_amdgpu_not_a_named_barrier_wrapper_too_many_fields : Note<
-  "%0 is not a named barrier wrapper because it has more than one field">;
-
-def err_amdgpu_named_barrier_wrapper_non_standard_layout : Error<
-  "named barrier wrapper %0 must have a C++11 standard layout">;
-def note_amdgpu_named_barrier_reason_field : Note<
-  "%0 is a named barrier wrapper because it has a named barrier or named barrier wrapper field %1 found here">;
-def note_amdgpu_named_barrier_reason_inherited : Note<
-  "%0 is a named barrier wrapper because it inherits from named barrier wrapper %1">;
-
-// AMDGCN builtins diagnostics
-def err_amdgcn_load_lds_size_invalid_value : Error<"invalid size value">;
-def note_amdgcn_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
-def err_invalid_sync_scope
-    : Error<"unsupported atomic synchronization scope '%0'">;
-def err_amdgcn_processor_is_arg_not_literal
-    : Error<"the argument to __builtin_amdgcn_processor_is must be a string "
-            "literal">;
-def err_amdgcn_processor_is_arg_invalid_value
-    : Error<"the argument to __builtin_amdgcn_processor_is must be a valid "
-            "AMDGCN processor identifier; '%0' is not valid">;
-def note_amdgcn_processor_is_valid_options
-    : Note<"valid AMDGCN processor identifiers are: %0">;
-def err_amdgcn_is_invocable_arg_invalid_value
-    : Error<"the argument to __builtin_amdgcn_is_invocable must be either a "
-            "target agnostic builtin or an AMDGCN target specific builtin; '%0'"
-            " is not valid">;
-def err_amdgcn_predicate_type_is_not_constructible
-    : Error<"%0 has type __amdgpu_feature_predicate_t, which is not"
-            " constructible">;
-def err_amdgcn_predicate_type_needs_explicit_bool_cast
-    : Error<"%0 must be explicitly cast to %1; however, please note that this "
-            "is almost always an error and that it prevents the effective "
-            "guarding of target dependent code, and thus should be avoided">;
-def note_amdgcn_protected_by_predicate : Note<"jump enters statement controlled"
-                                              " by AMDGPU feature predicate">;
-def err_amdgcn_conflicting_is_processor_options
-    : Error<"conflicting check for AMDGCN processor %0 found in a scope already"
-            " controlled by a check for AMDGCN processor">;
-def note_amdgcn_previous_is_processor_guard
-    : Note<"predicate guard, with establishes the context, inserted here">;
-def warn_amdgcn_unguarded_asm_stmt
-    : Warning<"the '%0' ASM sequence might be invalid for some AMDGPU targets">,
-    InGroup<UnguardedBuiltinUsageAMDGPU>, DefaultIgnore;
-def note_amdgcn_unguarded_asm_silence
-  : Note<"enclose the '%0' ASM sequence in a scope controlled by a "
-         "__builtin_amdgcn_processor_is check to silence this warning">;
-def err_amdgcn_incompatible_builtin
-  : Error<"%0 cannot be invoked in the current context, as it requires the "
-          "'%1' feature(s)%select{|, which '%3' does not provide}2">;
-def warn_amdgcn_unguarded_builtin :
-  Warning<"%0 might be unavailable on some AMDGPU targets">,
-  InGroup<UnguardedBuiltinUsageAMDGPU>, DefaultIgnore;
-def note_amdgcn_unguarded_builtin_silence
-  : Note<"enclose %0 in a __builtin_amdgcn_is_invocable check to silence "
-         "this warning">;
-
-def err_amdgcn_global_or_flat_pointer_required : Error<"builtin requires a global or generic pointer">;
-
-def err_amdgcn_dmask_has_too_many_bits_set
-    : Error<"dmask argument cannot have more bits set than there are elements "
-            "in return type">;
-def err_amdgcn_prefetch_reserved_th
-    : Error<"cache policy uses the reserved th value 7">;
 
 def warn_amdgpu_s_wait_event_mask_no_effect_target :
   Warning<"event mask has no effect for target">,
   InGroup<DiagGroup<"amdgpu-wait-event-mask">>;
-
-def note_amdgpu_s_wait_event_suggested_value :
-  Note<"value of 2 valid for export_ready for gfx11 and gfx12+">;
-
-def warn_amdgpu_num_reg_attr_deprecated : Warning<
-  "the %0 attribute is deprecated; use 'amdgpu_waves_per_eu' instead">,
-  InGroup<DeprecatedDeclarations>;
 
 def warn_comparison_in_enum_initializer : Warning<
   "comparison operator '%0' is potentially a typo for a shift operator '%1'">,

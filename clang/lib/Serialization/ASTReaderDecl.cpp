@@ -500,7 +500,6 @@ uint64_t ASTDeclReader::GetCurrentCursorOffset() {
 void ASTDeclReader::ReadFunctionDefinition(FunctionDecl *FD) {
   if (Record.readInt()) {
     Reader.DefinitionSource[FD] =
-        Loc.F->Kind == ModuleKind::MK_MainFile ||
         Reader.getContext().getLangOpts().BuildingPCHWithObjectFile;
   }
   if (auto *CD = dyn_cast<CXXConstructorDecl>(FD)) {
@@ -1635,7 +1634,6 @@ RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
 
   if (DefGeneratedInModule) {
     Reader.DefinitionSource[VD] =
-        Loc.F->Kind == ModuleKind::MK_MainFile ||
         Reader.getContext().getLangOpts().BuildingPCHWithObjectFile;
   }
 
@@ -1980,7 +1978,6 @@ void ASTDeclReader::ReadCXXDefinitionData(
 
   if (Record.readInt()) {
     Reader.DefinitionSource[D] =
-        Loc.F->Kind == ModuleKind::MK_MainFile ||
         Reader.getContext().getLangOpts().BuildingPCHWithObjectFile;
   }
 
@@ -4434,18 +4431,6 @@ void ASTReader::loadDeclUpdateRecords(PendingUpdateRecord &Record) {
           reader::ModuleLocalNameLookupTrait(*this, *Update.Mod));
     // NOTE: Can we optimize the case that the data being loaded
     // is not related to current module?
-    DC->setHasExternalVisibleStorage(true);
-  }
-
-  if (auto I = TULocalUpdates.find(ID); I != TULocalUpdates.end()) {
-    auto Updates = std::move(I->second);
-    TULocalUpdates.erase(I);
-
-    auto *DC = cast<DeclContext>(D)->getPrimaryContext();
-    for (const auto &Update : Updates)
-      TULocalLookups[DC].Table.add(
-          Update.Mod, Update.Data,
-          reader::ASTDeclContextNameLookupTrait(*this, *Update.Mod));
     DC->setHasExternalVisibleStorage(true);
   }
 

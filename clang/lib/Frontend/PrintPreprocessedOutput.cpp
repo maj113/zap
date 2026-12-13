@@ -171,7 +171,6 @@ public:
   void Ident(SourceLocation Loc, StringRef str) override;
   void PragmaMessage(SourceLocation Loc, StringRef Namespace,
                      PragmaMessageKind Kind, StringRef Str) override;
-  void PragmaDebug(SourceLocation Loc, StringRef DebugType) override;
   void PragmaDiagnosticPush(SourceLocation Loc, StringRef Namespace) override;
   void PragmaDiagnosticPop(SourceLocation Loc, StringRef Namespace) override;
   void PragmaDiagnostic(SourceLocation Loc, StringRef Namespace,
@@ -647,16 +646,6 @@ void PrintPPOutputPPCallbacks::PragmaMessage(SourceLocation Loc,
   *OS << '"';
   if (Kind == PMK_Message)
     *OS << ')';
-  setEmittedDirectiveOnThisLine();
-}
-
-void PrintPPOutputPPCallbacks::PragmaDebug(SourceLocation Loc,
-                                           StringRef DebugType) {
-  MoveToLine(Loc, /*RequireStartOfLine=*/true);
-
-  *OS << "#pragma clang __debug ";
-  *OS << DebugType;
-
   setEmittedDirectiveOnThisLine();
 }
 

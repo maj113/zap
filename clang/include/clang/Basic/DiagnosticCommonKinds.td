@@ -65,10 +65,6 @@ def err_invalid_character_udl : Error<
   "character literal with user-defined suffix cannot be used here">;
 def err_invalid_numeric_udl : Error<
   "numeric literal with user-defined suffix cannot be used here">;
-def warn_pragma_debug_missing_argument : Warning<
-  "missing argument to debug command '%0'">, InGroup<IgnoredPragmas>;
-def warn_pragma_debug_unexpected_argument : Warning<
-  "unexpected argument to debug command">, InGroup<IgnoredPragmas>;
 
 def warn_fp_nan_inf_when_disabled : Warning<
   "use of %select{infinity|NaN}0%select{| via a macro}1 is undefined behavior "
@@ -155,9 +151,6 @@ def warn_incompatible_branch_protection_option: Warning <
   "'-mbranch-protection=' option is incompatible with the '%0' architecture">,
   InGroup<BranchProtection>;
 
-def warn_target_unsupported_branch_protection_attribute: Warning <
-  "ignoring the 'branch-protection' attribute because the '%0' architecture does not support it">,
-  InGroup<BranchProtection>;
 }
 
 def warn_unknown_attribute_ignored : Warning<
@@ -310,38 +303,14 @@ def err_target_unknown_triple : Error<
   "unknown target triple '%0'">;
 def err_target_unknown_cpu : Error<"unknown target CPU '%0'">;
 def note_valid_options : Note<"valid target CPU values are: %0">;
-def err_target_unsupported_cpu_for_micromips : Error<
-  "micromips is not supported for target CPU '%0'">;
 def err_target_unknown_abi : Error<"unknown target ABI '%0'">;
-def err_target_unsupported_abi : Error<"ABI '%0' is not supported on CPU '%1'">;
-def err_target_unsupported_abi_for_triple : Error<
-  "ABI '%0' is not supported for '%1'">;
-def err_unsupported_abi_for_opt : Error<"'%0' can only be used with the '%1' ABI">;
-def err_mips_fp64_req : Error<
-    "'%0' can only be used if the target supports the mfhc1 and mthc1 instructions">;
 def err_target_unknown_fpmath : Error<"unknown FP unit '%0'">;
 def err_target_unsupported_fpmath : Error<
     "the '%0' unit is not supported with this instruction set">;
-def err_target_unsupported_unaligned : Error<
-  "the %0 sub-architecture does not support unaligned accesses">;
-def err_target_unsupported_execute_only : Error<
-  "execute only is not supported for the %0 sub-architecture">;
-def err_target_unsupported_tp_hard : Error<
-  "hardware TLS register is not supported for the %0 sub-architecture">;
-def err_target_unsupported_mcmse : Error<
-  "-mcmse is not supported for %0">;
-def err_opt_not_valid_with_opt : Error<
-  "option '%0' cannot be specified with '%1'">;
-def err_opt_not_valid_with_opt_on_target : Error<
-  "option '%0' cannot be specified with '%1' for the %2 sub-architecture">;
 def err_opt_not_valid_without_opt : Error<
   "option '%0' cannot be specified without '%1'">;
 def err_opt_not_valid_on_target : Error<
   "option '%0' cannot be specified on this target">;
-def err_opt_unsupported_with_suggest : Error<
-  "option '%0' is unsupported; consider using '%1'">;
-def err_invalid_feature_combination : Error<
-  "invalid feature combination: %0">;
 def warn_invalid_feature_combination : Warning<
   "invalid feature combination: %0">, InGroup<DiagGroup<"invalid-feature-combination">>;
 def warn_target_unrecognized_env : Warning<
@@ -383,12 +352,6 @@ def note_file_misc_sloc_usage : Note<
 // Modules
 def err_module_format_unhandled : Error<
   "no handler registered for module format '%0'">, DefaultFatal;
-
-// Static Analyzer Core
-def err_unknown_analyzer_checker_or_package : Error<
-    "no analyzer checkers or packages are associated with '%0'">;
-def note_suggest_disabling_all_checkers : Note<
-    "use -analyzer-disable-all-checks to disable all static analyzer checkers">;
 
 // Poison system directories.
 def warn_poison_system_directories : Warning <

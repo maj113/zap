@@ -16,7 +16,6 @@
 
 #include "clang/Basic/DiagnosticAST.h"
 #include "clang/Basic/DiagnosticAnalysis.h"
-#include "clang/Basic/DiagnosticCodeGen.h"
 #include "clang/Basic/DiagnosticComment.h"
 #include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Basic/DiagnosticFrontend.h"
@@ -24,7 +23,6 @@
 #include "clang/Basic/DiagnosticParse.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/DiagnosticSerialization.h"
-#include "clang/Basic/DiagnosticTrap.h"
 
 namespace clang {
 template <size_t SizeOfStr, typename FieldType> class StringSizerHelper {

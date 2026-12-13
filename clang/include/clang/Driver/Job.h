@@ -10,7 +10,6 @@
 #define LLVM_CLANG_DRIVER_JOB_H
 
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/InputInfo.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
@@ -145,9 +144,6 @@ class Command {
   /// See Command::setEnvironment
   std::vector<const char *> Environment;
 
-  /// Optional redirection for stdin, stdout, stderr.
-  std::vector<std::optional<std::string>> RedirectFiles;
-
   /// Information on executable run provided by OS.
   mutable std::optional<llvm::sys::ProcessStatistics> ProcStat;
 
@@ -192,8 +188,8 @@ public:
   const Tool &getCreator() const { return Creator; }
 
   /// Return the bound architecture for this command, if any.
-  BoundArch getBoundArch() const { return BoundArch(BoundArchStr); }
-  void setBoundArch(BoundArch BA) { BoundArchStr = BA.ArchName.str(); }
+  StringRef getBoundArch() const { return BoundArchStr; }
+  void setBoundArch(StringRef BA) { BoundArchStr = BA.str(); }
 
   /// Returns the kind of response file supported by the current invocation.
   const ResponseFileSupport &getResponseFileSupport() {
@@ -214,9 +210,6 @@ public:
   /// \remark If the environment remains unset, then the environment
   ///         from the parent process will be used.
   virtual void setEnvironment(llvm::ArrayRef<const char *> NewEnvironment);
-
-  void
-  setRedirectFiles(const std::vector<std::optional<std::string>> &Redirects);
 
   void replaceArguments(llvm::opt::ArgStringList List) {
     Arguments = std::move(List);

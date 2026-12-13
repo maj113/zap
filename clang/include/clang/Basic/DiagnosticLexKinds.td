@@ -140,7 +140,6 @@ def warn_multichar_character_literal : Warning<
 def warn_four_char_character_literal : Warning<
   "multi-character character constant">, InGroup<FourByteMultiChar>, DefaultIgnore;
 
-
 // Unicode and UCNs
 def err_invalid_utf8 : Error<
   "source file is not valid UTF-8">;
@@ -241,7 +240,6 @@ def warn_ucn_not_valid_in_c89 : Warning<
   "treating as '\\' followed by identifier">, InGroup<Unicode>;
 def warn_ucn_not_valid_in_c89_literal : ExtWarn<
   "universal character names are only valid in C99 or C++">, InGroup<Unicode>;
-
 
 // Literal
 def ext_nonstandard_escape : Extension<
@@ -547,7 +545,6 @@ def ext_empty_fnmacro_arg : Extension<
 def note_macro_here : Note<"macro %0 defined here">;
 def note_macro_expansion_here : Note<"expansion of macro %0 requested here">;
 
-
 def ext_pp_gnu_line_directive : Extension<
   "this style of line directive is a GNU extension">,
   InGroup<GNULineMarker>;
@@ -575,8 +572,6 @@ def note_pp_framework_without_header : Note<
   "did not find header '%0' in framework '%1' (loaded from '%2')">;
 def err_pp_error_opening_file : Error<
   "error opening file '%0': %1">, DefaultFatal;
-def err_pp_including_mainfile_in_preamble : Error<
-  "main file cannot be included recursively when building a preamble">;
 def err_pp_empty_filename : Error<"empty filename">;
 def err_pp_include_too_deep : Error<"#include nested too deeply">;
 def err_pp_expects_filename : Error<"expected \"FILENAME\" or <FILENAME>">;
@@ -734,14 +729,6 @@ def warn_pragma_diagnostic_unknown_warning :
    ExtWarn<"unknown warning group '%0', ignored">,
    InGroup<UnknownWarningOption>;
 // - #pragma __debug
-def warn_pragma_debug_missing_command : Warning<
-  "missing debug command">, InGroup<IgnoredPragmas>;
-def warn_pragma_debug_unexpected_command : Warning<
-  "unexpected debug command '%0'">, InGroup<IgnoredPragmas>;
-def warn_pragma_debug_unknown_module : Warning<
-  "unknown module '%0'">, InGroup<IgnoredPragmas>;
-def warn_pragma_debug_unable_to_find_module : Warning<
-  "unable to find module '%0'">, InGroup<IgnoredPragmas>;
 // #pragma module
 def err_pp_expected_module_name : Error<
   "expected %select{identifier after '.' in |}0module name">;
@@ -908,8 +895,6 @@ def err_mmap_missing_exclude_name : Error<
   "expected excluded module name">;
 def err_mmap_inferred_redef : Error<
   "redefinition of inferred submodule">;
-def err_mmap_expected_lbrace_wildcard : Error<
-  "expected '{' to start inferred submodule">;
 def err_mmap_expected_inferred_member : Error<
   "expected %select{module exclusion with 'exclude'|'export *'}0">;
 def err_mmap_expected_export_wildcard : Error<
@@ -1060,15 +1045,6 @@ def err_pp_include_in_assume_nonnull : Error<
   "inside '#pragma clang assume_nonnull'">;
 def err_pp_eof_in_assume_nonnull : Error<
   "'#pragma clang assume_nonnull' was not ended within this file">;
-
-}
-
-let CategoryName = "Dependency Directive Source Scanner Issue" in {
-
-def err_dep_source_scanner_missing_semi_after_at_import : Error<
-  "could not find ';' after @import">;
-def err_dep_source_scanner_unexpected_tokens_at_import : Error<
-  "unexpected extra tokens at end of @import declaration">;
 
 }
 

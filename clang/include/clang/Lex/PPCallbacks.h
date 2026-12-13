@@ -212,13 +212,6 @@ public:
                             const Module *Imported) {
   }
 
-  /// Callback invoked whenever a module load was skipped due to enabled
-  /// single-module-parse-mode.
-  ///
-  /// \param Skipped The module that was not loaded.
-  ///
-  virtual void moduleLoadSkipped(Module *Skipped) {}
-
   /// Callback invoked when the end of the main file is reached.
   ///
   /// No subsequent callbacks will be made.
@@ -250,12 +243,6 @@ public:
   /// read.
   virtual void PragmaDetectMismatch(SourceLocation Loc, StringRef Name,
                                     StringRef Value) {
-  }
-
-  /// Callback invoked when a \#pragma clang __debug directive is read.
-  /// \param Loc The location of the debug directive.
-  /// \param DebugType The identifier following __debug.
-  virtual void PragmaDebug(SourceLocation Loc, StringRef DebugType) {
   }
 
   /// Determines the kind of \#pragma invoking a call to PragmaMessage.
@@ -580,11 +567,6 @@ public:
     Second->moduleImport(ImportLoc, Path, Imported);
   }
 
-  void moduleLoadSkipped(Module *Skipped) override {
-    First->moduleLoadSkipped(Skipped);
-    Second->moduleLoadSkipped(Skipped);
-  }
-
   void EndOfMainFile() override {
     First->EndOfMainFile();
     Second->EndOfMainFile();
@@ -616,11 +598,6 @@ public:
                             StringRef Value) override {
     First->PragmaDetectMismatch(Loc, Name, Value);
     Second->PragmaDetectMismatch(Loc, Name, Value);
-  }
-
-  void PragmaDebug(SourceLocation Loc, StringRef DebugType) override {
-    First->PragmaDebug(Loc, DebugType);
-    Second->PragmaDebug(Loc, DebugType);
   }
 
   void PragmaMessage(SourceLocation Loc, StringRef Namespace,

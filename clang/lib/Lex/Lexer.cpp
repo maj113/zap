@@ -184,8 +184,6 @@ void Lexer::InitLexer(const char *BufStart, const char *BufPtr,
 
   // Default to not keeping comments.
   ExtendedTokenMode = 0;
-
-  NewLinePtr = nullptr;
 }
 
 /// Lexer constructor - Create a new lexer object for the specified buffer
@@ -515,29 +513,6 @@ unsigned Lexer::MeasureTokenLength(SourceLocation Loc,
   return TheTok.getLength();
 }
 
-SourceLocation Lexer::findEndOfIdentifierContinuation(
-    SourceLocation Loc, const SourceManager &SM, const LangOptions &LangOpts) {
-  Loc = SM.getExpansionLoc(Loc);
-  const FileIDAndOffset LocInfo = SM.getDecomposedLoc(Loc);
-  bool Invalid = false;
-  const StringRef Buffer = SM.getBufferData(LocInfo.first, &Invalid);
-  if (Invalid)
-    return Loc;
-
-  const char *StrData = Buffer.data() + LocInfo.second;
-  if (StrData >= Buffer.end())
-    return Loc;
-
-  // Use the lexer continuation rules directly, without requiring identifier
-  // start at Loc.
-  Lexer TheLexer(SM.getLocForStartOfFile(LocInfo.first), LangOpts,
-                 Buffer.begin(), StrData, Buffer.end());
-  Token Tok;
-  Tok.startToken();
-  TheLexer.LexIdentifierContinue(Tok, StrData);
-  return Loc.getLocWithOffset(Tok.getLength());
-}
-
 /// Relex the token at the specified location.
 /// \returns true if there was a failure, false on success.
 bool Lexer::getRawToken(SourceLocation Loc, Token &Result,
@@ -655,169 +630,6 @@ SourceLocation Lexer::GetBeginningOfToken(SourceLocation Loc,
   assert(FileLocInfo.first == BeginFileLocInfo.first &&
          FileLocInfo.second >= BeginFileLocInfo.second);
   return Loc.getLocWithOffset(BeginFileLocInfo.second - FileLocInfo.second);
-}
-
-namespace {
-
-enum PreambleDirectiveKind {
-  PDK_Skipped,
-  PDK_Unknown
-};
-
-} // namespace
-
-PreambleBounds Lexer::ComputePreamble(StringRef Buffer,
-                                      const LangOptions &LangOpts,
-                                      unsigned MaxLines) {
-  // Create a lexer starting at the beginning of the file. Note that we use a
-  // "fake" file source location at offset 1 so that the lexer will track our
-  // position within the file.
-  const SourceLocation::UIntTy StartOffset = 1;
-  SourceLocation FileLoc = SourceLocation::getFromRawEncoding(StartOffset);
-  Lexer TheLexer(FileLoc, LangOpts, Buffer.begin(), Buffer.begin(),
-                 Buffer.end());
-  TheLexer.SetCommentRetentionState(true);
-
-  bool InPreprocessorDirective = false;
-  Token TheTok;
-  SourceLocation ActiveCommentLoc;
-
-  unsigned MaxLineOffset = 0;
-  if (MaxLines) {
-    const char *CurPtr = Buffer.begin();
-    unsigned CurLine = 0;
-    while (CurPtr != Buffer.end()) {
-      char ch = *CurPtr++;
-      if (ch == '\n') {
-        ++CurLine;
-        if (CurLine == MaxLines)
-          break;
-      }
-    }
-    if (CurPtr != Buffer.end())
-      MaxLineOffset = CurPtr - Buffer.begin();
-  }
-
-  do {
-    TheLexer.LexFromRawLexer(TheTok);
-
-    if (InPreprocessorDirective) {
-      // If we've hit the end of the file, we're done.
-      if (TheTok.getKind() == tok::eof) {
-        break;
-      }
-
-      // If we haven't hit the end of the preprocessor directive, skip this
-      // token.
-      if (!TheTok.isAtStartOfLine())
-        continue;
-
-      // We've passed the end of the preprocessor directive, and will look
-      // at this token again below.
-      InPreprocessorDirective = false;
-    }
-
-    // Keep track of the # of lines in the preamble.
-    if (TheTok.isAtStartOfLine()) {
-      unsigned TokOffset = TheTok.getLocation().getRawEncoding() - StartOffset;
-
-      // If we were asked to limit the number of lines in the preamble,
-      // and we're about to exceed that limit, we're done.
-      if (MaxLineOffset && TokOffset >= MaxLineOffset)
-        break;
-    }
-
-    // Comments are okay; skip over them.
-    if (TheTok.getKind() == tok::comment) {
-      if (ActiveCommentLoc.isInvalid())
-        ActiveCommentLoc = TheTok.getLocation();
-      continue;
-    }
-
-    if (TheTok.isAtStartOfLine() && TheTok.getKind() == tok::hash) {
-      // This is the start of a preprocessor directive.
-      Token HashTok = TheTok;
-      InPreprocessorDirective = true;
-      ActiveCommentLoc = SourceLocation();
-
-      // Figure out which directive this is. Since we're lexing raw tokens,
-      // we don't have an identifier table available. Instead, just look at
-      // the raw identifier to recognize and categorize preprocessor directives.
-      TheLexer.LexFromRawLexer(TheTok);
-      if (TheTok.getKind() == tok::raw_identifier && !TheTok.needsCleaning()) {
-        StringRef Keyword = TheTok.getRawIdentifier();
-        PreambleDirectiveKind PDK
-          = llvm::StringSwitch<PreambleDirectiveKind>(Keyword)
-              .Case("include", PDK_Skipped)
-              .Case("__include_macros", PDK_Skipped)
-              .Case("define", PDK_Skipped)
-              .Case("undef", PDK_Skipped)
-              .Case("line", PDK_Skipped)
-              .Case("error", PDK_Skipped)
-              .Case("pragma", PDK_Skipped)
-              .Case("import", PDK_Skipped)
-              .Case("include_next", PDK_Skipped)
-              .Case("warning", PDK_Skipped)
-              .Case("ident", PDK_Skipped)
-              .Case("sccs", PDK_Skipped)
-              .Case("assert", PDK_Skipped)
-              .Case("unassert", PDK_Skipped)
-              .Case("if", PDK_Skipped)
-              .Case("ifdef", PDK_Skipped)
-              .Case("ifndef", PDK_Skipped)
-              .Case("elif", PDK_Skipped)
-              .Case("elifdef", PDK_Skipped)
-              .Case("elifndef", PDK_Skipped)
-              .Case("else", PDK_Skipped)
-              .Case("endif", PDK_Skipped)
-              .Default(PDK_Unknown);
-
-        switch (PDK) {
-        case PDK_Skipped:
-          continue;
-
-        case PDK_Unknown:
-          // We don't know what this directive is; stop at the '#'.
-          break;
-        }
-      }
-
-      // We only end up here if we didn't recognize the preprocessor
-      // directive or it was one that can't occur in the preamble at this
-      // point. Roll back the current token to the location of the '#'.
-      TheTok = HashTok;
-    } else if (TheTok.isAtStartOfLine() &&
-               TheTok.getKind() == tok::raw_identifier &&
-               TheTok.getRawIdentifier() == "module" &&
-               LangOpts.CPlusPlusModules) {
-      // The initial global module fragment introducer "module;" is part of
-      // the preamble, which runs up to the module declaration "module foo;".
-      Token ModuleTok = TheTok;
-      do {
-        TheLexer.LexFromRawLexer(TheTok);
-      } while (TheTok.getKind() == tok::comment);
-      if (TheTok.getKind() != tok::semi) {
-        // Not global module fragment, roll back.
-        TheTok = ModuleTok;
-        break;
-      }
-      continue;
-    }
-
-    // We hit a token that we don't recognize as being in the
-    // "preprocessing only" part of the file, so we're no longer in
-    // the preamble.
-    break;
-  } while (true);
-
-  SourceLocation End;
-  if (ActiveCommentLoc.isValid())
-    End = ActiveCommentLoc; // don't truncate a decl comment.
-  else
-    End = TheTok.getLocation();
-
-  return PreambleBounds(End.getRawEncoding() - FileLoc.getRawEncoding(),
-                        TheTok.isAtStartOfLine());
 }
 
 unsigned Lexer::getTokenPrefixLength(SourceLocation TokStart, unsigned CharNo,
@@ -2533,15 +2345,6 @@ bool Lexer::SkipWhitespace(Token &Result, const char *CurPtr) {
 
   unsigned char Char = *CurPtr;
 
-  const char *lastNewLine = nullptr;
-  auto setLastNewLine = [&](const char *Ptr) {
-    lastNewLine = Ptr;
-    if (!NewLinePtr)
-      NewLinePtr = Ptr;
-  };
-  if (SawNewline)
-    setLastNewLine(CurPtr - 1);
-
   // Skip consecutive spaces efficiently.
   while (true) {
     // Skip horizontal whitespace, especially space, very aggressively.
@@ -2559,8 +2362,6 @@ bool Lexer::SkipWhitespace(Token &Result, const char *CurPtr) {
     }
 
     // OK, but handle newline.
-    if (*CurPtr == '\n')
-      setLastNewLine(CurPtr);
     SawNewline = true;
     Char = *++CurPtr;
   }
@@ -2584,12 +2385,6 @@ bool Lexer::SkipWhitespace(Token &Result, const char *CurPtr) {
   if (SawNewline) {
     Result.setFlag(Token::StartOfLine);
     Result.setFlag(Token::PhysicalStartOfLine);
-
-    if (NewLinePtr && lastNewLine && NewLinePtr != lastNewLine && PP) {
-      if (auto *Handler = PP->getEmptylineHandler())
-        Handler->HandleEmptyline(SourceRange(getSourceLocation(NewLinePtr + 1),
-                                             getSourceLocation(lastNewLine)));
-    }
   }
 
   BufferPtr = CurPtr;
@@ -2748,7 +2543,7 @@ bool Lexer::SkipLineComment(Token &Result, const char *CurPtr) {
   // contribute to another token), it isn't needed for correctness.  Note that
   // this is ok even in KeepWhitespaceMode, because we would have returned the
   // comment above in that mode.
-  NewLinePtr = CurPtr++;
+  ++CurPtr;
 
   // The next returned token is at the start of the line.
   Result.setFlag(Token::StartOfLine);
@@ -3158,16 +2953,6 @@ bool Lexer::LexEndOfFile(Token &Result, const char *CurPtr) {
     BufferPtr = BufferEnd;
     FormTokenWithChars(Result, BufferEnd, tok::eof);
     return true;
-  }
-
-  if (PP->isRecordingPreamble() && PP->isInPrimaryFile()) {
-    PP->setRecordedPreambleConditionalStack(ConditionalStack);
-    // If the preamble cuts off the end of a header guard, consider it guarded.
-    // The guard is valid for the preamble content itself, and for tools the
-    // most useful answer is "yes, this file has a header guard".
-    if (!ConditionalStack.empty())
-      MIOpt.ExitTopLevelConditional();
-    ConditionalStack.clear();
   }
 
   // Issue diagnostics for unterminated #if and missing newline.
@@ -3753,9 +3538,6 @@ LexStart:
   char Char = getAndAdvanceChar(CurPtr, Result);
   tok::TokenKind Kind;
 
-  if (!isVerticalWhitespace(Char))
-    NewLinePtr = nullptr;
-
   switch (Char) {
   case 0:  // Null.
     // Found end of file?
@@ -3802,7 +3584,6 @@ LexStart:
       // Since we consumed a newline, we are back at the start of a line.
       IsAtStartOfLine = true;
       IsAtPhysicalStartOfLine = true;
-      NewLinePtr = CurPtr - 1;
 
       Kind = tok::eod;
       break;

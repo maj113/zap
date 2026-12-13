@@ -649,7 +649,6 @@ def warn_odr_non_type_parameter_type_inconsistent : Warning<
   "non-type template parameter declared with incompatible types in different "
   "translation units (%0 vs. %1)">,
   InGroup<ODR>;
-def err_unsupported_ast_node: Error<"cannot import unsupported AST node %0">;
 
 // Compare ODR hashes
 def err_module_odr_violation_different_definitions : Error<
@@ -1036,16 +1035,6 @@ def note_module_odr_violation_mismatch_decl_unknown : Note<
 def err_struct_too_large : Error<
   "structure '%0' is too large, which exceeds maximum allowed size of %1 bytes">;
 
-def remark_sanitize_address_insert_extra_padding_accepted : Remark<
-    "-fsanitize-address-field-padding applied to %0">, ShowInSystemHeader,
-    InGroup<SanitizeAddressRemarks>;
-def remark_sanitize_address_insert_extra_padding_rejected : Remark<
-    "-fsanitize-address-field-padding ignored for %0 because it "
-    "%select{is not C++|is packed|is a union|is trivially copyable|"
-    "has trivial destructor|is standard layout|is in a ignorelisted file|"
-    "is ignorelisted}1">, ShowInSystemHeader,
-    InGroup<SanitizeAddressRemarks>;
-
 def warn_npot_ms_struct : Warning<
   "ms_struct may not produce Microsoft-compatible layouts with fundamental "
   "data types with sizes that aren't a power of two">,
@@ -1084,8 +1073,6 @@ def err_unsupported_itanium_mangling : Error<
 def err_unsupported_itanium_expr_mangling : Error<
     "cannot yet mangle %0 expression">;
 
-def err_ms_mangle_number_overflow : Error<
-    "mangling number exceeds limit (65535)">;
 def err_ms_mangle_unsupported_with_detail : Error<
     "cannot mangle this %0 %1 yet">;
 def err_ms_mangle_unsupported : Error<"cannot mangle this %0 yet">;

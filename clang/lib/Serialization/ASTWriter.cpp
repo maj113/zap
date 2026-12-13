@@ -57,7 +57,6 @@
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/ModuleMap.h"
-#include "clang/Lex/PreprocessingRecord.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
@@ -912,9 +911,7 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(SOURCE_LOCATION_OFFSETS);
   RECORD(EXT_VECTOR_DECLS);
   RECORD(UNUSED_FILESCOPED_DECLS);
-  RECORD(PPD_ENTITIES_OFFSETS);
   RECORD(VTABLE_USES);
-  RECORD(PPD_SKIPPED_RANGES);
   RECORD(REFERENCED_SELECTOR_POOL);
   RECORD(TU_UPDATE_LEXICAL);
   RECORD(SEMA_DECL_REFS);
@@ -945,9 +942,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(POINTERS_TO_MEMBERS_PRAGMA_OPTIONS);
   RECORD(UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES);
   RECORD(DELETE_EXPRS_TO_ANALYZE);
-  RECORD(PP_CONDITIONAL_STACK);
-  RECORD(PP_ASSUME_NONNULL_LOC);
-  RECORD(PP_UNSAFE_BUFFER_USAGE);
   RECORD(VTABLES_TO_EMIT);
 
   // SourceManager Block.
@@ -1109,10 +1103,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   // Statements and Exprs can occur in the Decls and Types block.
   AddStmtsExprs(Stream, Record);
 
-  BLOCK(PREPROCESSOR_DETAIL_BLOCK);
-  RECORD(PPD_MACRO_EXPANSION);
-  RECORD(PPD_MACRO_DEFINITION);
-  RECORD(PPD_INCLUSION_DIRECTIVE);
 
   // Decls and Types block.
   BLOCK(EXTENSION_BLOCK);
@@ -1617,8 +1607,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
 #define ENUM_LANGOPT(Name, Type, Bits, Default, Compatibility, Description)    \
   static_cast<unsigned>(LangOpts.get##Name()),
 #include "clang/Basic/LangOptions.def"
-#define SANITIZER(NAME, ID) LangOpts.Sanitize.has(SanitizerKind::ID),
-#include "clang/Basic/Sanitizers.def"
   };
   llvm::append_range(Record, LanguageOptionValues);
 
@@ -1734,8 +1722,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
     AddString(PPOpts.MacroIncludes[I], Record);
 
   Record.push_back(PPOpts.UsePredefines);
-  // Detailed record is important since it is used for the module cache hash.
-  Record.push_back(PPOpts.DetailedRecord);
 
   // FIXME: Using `AddString` to record `ImplicitPCHInclude` does not handle
   // relocatable files. We probably should call
@@ -2542,10 +2528,6 @@ static bool shouldIgnoreMacro(MacroDirective *MD, bool IsModule,
 void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
   uint64_t MacroOffsetsBase = Stream.GetCurrentBitNo();
 
-  PreprocessingRecord *PPRec = PP.getPreprocessingRecord();
-  if (PPRec)
-    WritePreprocessorDetail(*PPRec, MacroOffsetsBase);
-
   RecordData Record;
   RecordData ModuleMacroRecord;
 
@@ -2554,46 +2536,6 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
     RecordData::value_type Record[] = {PP.getCounterValue()};
     Stream.EmitRecord(PP_COUNTER_VALUE, Record);
   }
-
-  // If we have a recorded #pragma assume_nonnull, remember it so it can be
-  // replayed when the preamble terminates into the main file.
-  SourceLocation AssumeNonNullLoc =
-      PP.getPreambleRecordedPragmaAssumeNonNullLoc();
-  if (AssumeNonNullLoc.isValid()) {
-    assert(PP.isRecordingPreamble());
-    AddSourceLocation(AssumeNonNullLoc, Record);
-    Stream.EmitRecord(PP_ASSUME_NONNULL_LOC, Record);
-    Record.clear();
-  }
-
-  if (PP.isRecordingPreamble() && PP.hasRecordedPreamble()) {
-    assert(!IsModule);
-    auto SkipInfo = PP.getPreambleSkipInfo();
-    if (SkipInfo) {
-      Record.push_back(true);
-      AddSourceLocation(SkipInfo->HashTokenLoc, Record);
-      AddSourceLocation(SkipInfo->IfTokenLoc, Record);
-      Record.push_back(SkipInfo->FoundNonSkipPortion);
-      Record.push_back(SkipInfo->FoundElse);
-      AddSourceLocation(SkipInfo->ElseLoc, Record);
-    } else {
-      Record.push_back(false);
-    }
-    for (const auto &Cond : PP.getPreambleConditionalStack()) {
-      AddSourceLocation(Cond.IfLoc, Record);
-      Record.push_back(Cond.WasSkipping);
-      Record.push_back(Cond.FoundNonSkip);
-      Record.push_back(Cond.FoundElse);
-    }
-    Stream.EmitRecord(PP_CONDITIONAL_STACK, Record);
-    Record.clear();
-  }
-
-  // Write the safe buffer opt-out region map in PP
-  for (SourceLocation &S : PP.serializeSafeBufferOptOutMap())
-    AddSourceLocation(S, Record);
-  Stream.EmitRecord(PP_UNSAFE_BUFFER_USAGE, Record);
-  Record.clear();
 
   // Enter the preprocessor block.
   Stream.EnterSubblock(PREPROCESSOR_BLOCK_ID, 3);
@@ -2751,11 +2693,6 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
         AddIdentifierRef(Param, Record);
     }
 
-    // If we have a detailed preprocessing record, record the macro definition
-    // ID that corresponds to this macro.
-    if (PPRec)
-      Record.push_back(MacroDefinitions[PPRec->findMacroDefinition(MI)]);
-
     Stream.EmitRecord(Code, Record);
     Record.clear();
 
@@ -2788,130 +2725,6 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
     RecordData::value_type Record[] = {MACRO_OFFSET, MacroOffsets.size(),
                                        MacroOffsetsBase - ASTBlockStartOffset};
     Stream.EmitRecordWithBlob(MacroOffsetAbbrev, Record, bytes(MacroOffsets));
-  }
-}
-
-void ASTWriter::WritePreprocessorDetail(PreprocessingRecord &PPRec,
-                                        uint64_t MacroOffsetsBase) {
-  if (PPRec.local_begin() == PPRec.local_end())
-    return;
-
-  SmallVector<PPEntityOffset, 64> PreprocessedEntityOffsets;
-
-  // Enter the preprocessor block.
-  Stream.EnterSubblock(PREPROCESSOR_DETAIL_BLOCK_ID, 3);
-
-  // If the preprocessor has a preprocessing record, emit it.
-  unsigned NumPreprocessingRecords = 0;
-  using namespace llvm;
-
-  // Set up the abbreviation for
-  unsigned InclusionAbbrev = 0;
-  {
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(PPD_INCLUSION_DIRECTIVE));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // filename length
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // in quotes
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 2)); // kind
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // imported module
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    InclusionAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-  }
-
-  unsigned FirstPreprocessorEntityID = NUM_PREDEF_PP_ENTITY_IDS;
-  unsigned NextPreprocessorEntityID = FirstPreprocessorEntityID;
-  RecordData Record;
-  for (PreprocessingRecord::iterator E = PPRec.local_begin(),
-                                  EEnd = PPRec.local_end();
-       E != EEnd;
-       (void)++E, ++NumPreprocessingRecords, ++NextPreprocessorEntityID) {
-    Record.clear();
-
-    uint64_t Offset = Stream.GetCurrentBitNo() - MacroOffsetsBase;
-    assert((Offset >> 32) == 0 && "Preprocessed entity offset too large");
-    SourceRange R = getAdjustedRange((*E)->getSourceRange());
-    PreprocessedEntityOffsets.emplace_back(
-        getRawSourceLocationEncoding(R.getBegin()),
-        getRawSourceLocationEncoding(R.getEnd()), Offset);
-
-    if (auto *MD = dyn_cast<MacroDefinitionRecord>(*E)) {
-      // Record this macro definition's ID.
-      MacroDefinitions[MD] = NextPreprocessorEntityID;
-
-      AddIdentifierRef(MD->getName(), Record);
-      Stream.EmitRecord(PPD_MACRO_DEFINITION, Record);
-      continue;
-    }
-
-    if (auto *ME = dyn_cast<MacroExpansion>(*E)) {
-      Record.push_back(ME->isBuiltinMacro());
-      if (ME->isBuiltinMacro())
-        AddIdentifierRef(ME->getName(), Record);
-      else
-        Record.push_back(MacroDefinitions[ME->getDefinition()]);
-      Stream.EmitRecord(PPD_MACRO_EXPANSION, Record);
-      continue;
-    }
-
-    if (auto *ID = dyn_cast<InclusionDirective>(*E)) {
-      Record.push_back(PPD_INCLUSION_DIRECTIVE);
-      Record.push_back(ID->getFileName().size());
-      Record.push_back(ID->wasInQuotes());
-      Record.push_back(static_cast<unsigned>(ID->getKind()));
-      Record.push_back(ID->importedModule());
-      SmallString<64> Buffer;
-      Buffer += ID->getFileName();
-      // Check that the FileEntry is not null because it was not resolved and
-      // we create a PCH even with compiler errors.
-      if (ID->getFile())
-        Buffer += ID->getFile()->getName();
-      Stream.EmitRecordWithBlob(InclusionAbbrev, Record, Buffer);
-      continue;
-    }
-
-    llvm_unreachable("Unhandled PreprocessedEntity in ASTWriter");
-  }
-  Stream.ExitBlock();
-
-  // Write the offsets table for the preprocessing record.
-  if (NumPreprocessingRecords > 0) {
-    assert(PreprocessedEntityOffsets.size() == NumPreprocessingRecords);
-
-    // Write the offsets table for identifier IDs.
-    using namespace llvm;
-
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(PPD_ENTITIES_OFFSETS));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    unsigned PPEOffsetAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-    RecordData::value_type Record[] = {PPD_ENTITIES_OFFSETS};
-    Stream.EmitRecordWithBlob(PPEOffsetAbbrev, Record,
-                              bytes(PreprocessedEntityOffsets));
-  }
-
-  // Write the skipped region table for the preprocessing record.
-  ArrayRef<SourceRange> SkippedRanges = PPRec.getSkippedRanges();
-  if (SkippedRanges.size() > 0) {
-    std::vector<PPSkippedRange> SerializedSkippedRanges;
-    SerializedSkippedRanges.reserve(SkippedRanges.size());
-    for (auto const &Range : SkippedRanges) {
-      SourceRange R = getAdjustedRange(Range);
-      SerializedSkippedRanges.emplace_back(
-          getRawSourceLocationEncoding(R.getBegin()),
-          getRawSourceLocationEncoding(R.getEnd()));
-    }
-
-    using namespace llvm;
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(PPD_SKIPPED_RANGES));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    unsigned PPESkippedRangeAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-    Record.clear();
-    Record.push_back(PPD_SKIPPED_RANGES);
-    Stream.EmitRecordWithBlob(PPESkippedRangeAbbrev, Record,
-                              bytes(SerializedSkippedRanges));
   }
 }
 
@@ -7419,12 +7232,6 @@ void ASTWriter::SelectorRead(SelectorID ID, Selector S) {
   SelectorID &StoredID = SelectorIDs[S];
   if (ID > StoredID)
     StoredID = ID;
-}
-
-void ASTWriter::MacroDefinitionRead(serialization::PreprocessedEntityID ID,
-                                    MacroDefinitionRecord *MD) {
-  assert(!MacroDefinitions.contains(MD));
-  MacroDefinitions[MD] = ID;
 }
 
 void ASTWriter::ModuleRead(serialization::SubmoduleID ID, Module *Mod) {

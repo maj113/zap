@@ -2607,10 +2607,6 @@ void Parser::ParseSpecifierQualifierList(
     AccessSpecifier AS, DeclSpecContext DSC, LateParsedAttrList *LateAttrs) {
   ParsedTemplateInfo TemplateInfo;
 
-  assert((!LateAttrs ||
-          llvm::none_of(*LateAttrs, llvm::IsaPred<LateParsedTypeAttribute>)) &&
-         "caller's late-attribute list must not hold type attributes yet");
-
   /// specifier-qualifier-list is a subset of declaration-specifiers.  Just
   /// parse declaration-specifiers and complain about extra stuff.
   /// TODO: diagnose attribute-specifiers and alignment-specifiers.
@@ -4519,70 +4515,6 @@ ParsedAttributes Parser::ParseLexedAttributeTokens(LateParsedAttribute &LPA) {
   return Attrs;
 }
 
-void Parser::ParseLexedTypeAttribute(LateParsedTypeAttribute &LA,
-                                     ParsedAttributes &OutAttrs) {
-  assert(LA.Decls.size() <= 1 &&
-         "late field attribute expects to have at most one declaration.");
-
-  ParsedAttributes Attrs = ParseLexedAttributeTokens(LA);
-  OutAttrs.takeAllAppendingFrom(Attrs);
-}
-
-void Parser::CompleteLateParsedTypeAttributes(
-    SmallVectorImpl<LateParsedTypeAttribute *> &LateTypeAttrs) {
-  for (LateParsedTypeAttribute *RawLTA : LateTypeAttrs) {
-    std::unique_ptr<LateParsedTypeAttribute> LTA(RawLTA);
-
-    BoundsAttributedType *BATy = LTA->Info.TypeToComplete;
-    if (!BATy || Actions.isLateParsedBoundsTypeRejected(BATy))
-      continue;
-
-    ArrayRef<Decl *> Fields = LTA->Decls;
-
-    AttributeFactory AF;
-    ParsedAttributes Attrs(AF);
-    ParseLexedTypeAttribute(*LTA, Attrs);
-
-    // An unparseable argument leaves no attribute behind; already diagnosed.
-    if (Attrs.empty())
-      continue;
-    assert(Attrs.size() == 1);
-
-    Expr *Arg = Attrs[0].getArgAsExpr(0);
-    assert(Arg);
-
-    bool Valid = true;
-    assert(!Fields.empty());
-    for (Decl *FD : Fields)
-      Valid &= Actions.ActOnLateParsedTypeAttrArgument(
-          BATy, cast<FieldDecl>(FD), Arg);
-
-    if (Valid)
-      Attrs[0].setUsedAsTypeAttr();
-    else
-      Attrs[0].setInvalid();
-  }
-  LateTypeAttrs.clear();
-}
-
-void LateParsedTypeAttribute::ParseInto(ParsedAttributes &OutAttrs) {
-  // Delegate to the Parser that created this attribute
-  Self->ParseLexedTypeAttribute(*this, OutAttrs);
-}
-
-void Parser::TakeTypeAttrsAppendingFrom(LateParsedAttrList &To,
-                                        LateParsedAttrList &From) {
-  LateParsedAttrList::iterator It =
-      llvm::remove_if(From, [&](LateParsedAttribute *LA) {
-        if (isa<LateParsedTypeAttribute>(LA)) {
-          To.push_back(LA);
-          return true;
-        }
-        return false;
-      });
-  From.erase(It, From.end());
-}
-
 void Parser::ParseStructUnionBody(SourceLocation RecordLoc,
                                   DeclSpec::TST TagType, RecordDecl *TagDecl) {
   PrettyDeclStackTraceEntry CrashInfo(Actions.Context, TagDecl, RecordLoc,
@@ -6357,8 +6289,6 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
       Diag(PP.getLocForEndOfToken(D.getEllipsisLoc()),
            diag::ext_abstract_pack_declarator_parens);
   } else {
-    if (Tok.getKind() == tok::annot_pragma_parser_crash)
-      LLVM_BUILTIN_TRAP;
     if (Tok.is(tok::l_square))
       return ParseMisplacedBracketDeclarator(D);
     if (D.getContext() == DeclaratorContext::Member) {

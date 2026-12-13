@@ -54,7 +54,7 @@ Compilation::~Compilation() {
 }
 
 const DerivedArgList &Compilation::getArgsForToolChain(const ToolChain *TC,
-                                                       BoundArch BA) {
+                                                       StringRef BA) {
   if (!TC)
     TC = &DefaultToolChain;
 
@@ -267,6 +267,3 @@ StringRef Compilation::getSysRoot() const {
   return getDriver().SysRoot;
 }
 
-void Compilation::Redirect(ArrayRef<std::optional<StringRef>> Redirects) {
-  this->Redirects = Redirects;
-}

@@ -9,14 +9,12 @@
 #include "clang/Driver/ToolChain.h"
 #include "ToolChains/Arch/AArch64.h"
 #include "ToolChains/Clang.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Driver.h"
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/Job.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
@@ -386,15 +384,6 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
   return Result;
 }
 
-SanitizerArgs
-ToolChain::getSanitizerArgs(const llvm::opt::ArgList &JobArgs) const {
-  SanitizerArgs SanArgs(*this, JobArgs,
-                        /*DiagnoseErrors=*/!SanitizerArgsChecked);
-
-  SanitizerArgsChecked = true;
-  return SanArgs;
-}
-
 namespace {
 
 struct DriverSuffix {
@@ -647,8 +636,7 @@ std::string ToolChain::buildCompilerRTBasename(const llvm::opt::ArgList &Args,
                                                FileType Type,
                                                bool AddArch) const {
   const llvm::Triple &TT = getTriple();
-  bool IsITANMSVCWindows =
-      TT.isWindowsMSVCEnvironment() || TT.isWindowsItaniumEnvironment();
+  bool IsITANMSVCWindows = TT.isWindowsMSVCEnvironment();
 
   const char *Prefix =
       IsITANMSVCWindows || Type == ToolChain::FT_Object ? "" : "lib";
@@ -662,7 +650,7 @@ std::string ToolChain::buildCompilerRTBasename(const llvm::opt::ArgList &Args,
     break;
   case ToolChain::FT_Shared:
     if (TT.isOSWindows())
-      Suffix = TT.isOSCygMing() ? ".dll.a" : ".lib";
+      Suffix = ".lib";
     else
       Suffix = ".so";
     break;
@@ -1002,7 +990,7 @@ bool ToolChain::isThreadModelSupported(const StringRef Model) const {
   return false;
 }
 
-std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, BoundArch BA,
+std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, StringRef BA,
                                          types::ID InputType) const {
   switch (getTriple().getArch()) {
   default:
@@ -1042,7 +1030,7 @@ std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, BoundArch BA,
 }
 
 std::string ToolChain::ComputeEffectiveClangTriple(const ArgList &Args,
-                                                   BoundArch BA,
+                                                   StringRef BA,
                                                    types::ID InputType) const {
   return ComputeLLVMTriple(Args, BA, InputType);
 }
@@ -1058,7 +1046,7 @@ void ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 
 void ToolChain::addClangTargetOptions(const ArgList &DriverArgs,
                                       ArgStringList &CC1Args,
-                                      BoundArch BA) const {}
+                                      StringRef BA) const {}
 
 void ToolChain::addClangCC1ASTargetOptions(const ArgList &Args,
                                            ArgStringList &CC1ASArgs) const {}
@@ -1193,14 +1181,6 @@ ToolChain::CStdlibType ToolChain::GetCStdlibType(const ArgList &Args) const {
   }
 
   return *cStdlibType;
-}
-
-/// Utility function to add a system framework directory to CC1 arguments.
-void ToolChain::addSystemFrameworkInclude(const llvm::opt::ArgList &DriverArgs,
-                                          llvm::opt::ArgStringList &CC1Args,
-                                          const Twine &Path) {
-  CC1Args.push_back("-internal-iframework");
-  CC1Args.push_back(DriverArgs.MakeArgString(Path));
 }
 
 /// Utility function to add a system include directory with extern "C"
@@ -1399,26 +1379,6 @@ bool ToolChain::addFastMathRuntimeIfAvailable(const ArgList &Args,
   return false;
 }
 
-SanitizerMask ToolChain::getSupportedSanitizers() const {
-  // Return sanitizers which don't require runtime support and are not
-  // platform dependent.
-
-  SanitizerMask Res =
-      (SanitizerKind::Undefined & ~SanitizerKind::Vptr) |
-      (SanitizerKind::CFI & ~SanitizerKind::CFIICall) |
-      SanitizerKind::CFICastStrict | SanitizerKind::FloatDivideByZero |
-      SanitizerKind::UnsignedIntegerOverflow |
-      SanitizerKind::UnsignedShiftBase | SanitizerKind::ImplicitConversion |
-      SanitizerKind::Nullability;
-  if (getTriple().getArch() == llvm::Triple::x86 ||
-      getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
-    Res |= SanitizerKind::CFIICall;
-  if (getTriple().getArch() == llvm::Triple::x86_64 ||
-      getTriple().isAArch64(64))
-    Res |= SanitizerKind::ShadowCallStack;
-  return Res;
-}
-
 static VersionTuple separateMSVCFullVersion(unsigned Version) {
   if (Version < 100)
     return VersionTuple(Version);
@@ -1553,7 +1513,7 @@ static bool isXArchCompatibleTripleArch(const llvm::Triple &TT,
 }
 
 llvm::opt::DerivedArgList *ToolChain::TranslateXarchArgs(
-    const llvm::opt::DerivedArgList &Args, BoundArch BA,
+    const llvm::opt::DerivedArgList &Args, StringRef BA,
     SmallVectorImpl<llvm::opt::Arg *> *AllocatedArgs) const {
   DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
   bool Modified = false;
@@ -1567,7 +1527,7 @@ llvm::opt::DerivedArgList *ToolChain::TranslateXarchArgs(
       NeedTrans = true;
     } else if (A->getOption().matches(options::OPT_Xarch__)) {
       StringRef Val = A->getValue();
-      NeedTrans = Val == getArchName() || (BA && Val == BA.ArchName) ||
+      NeedTrans = Val == getArchName() || (!BA.empty() && Val == BA) ||
                   isXArchCompatibleTripleArch(Triple, Val);
       Skip = !NeedTrans;
     }

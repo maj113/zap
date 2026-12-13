@@ -55,7 +55,6 @@
 #include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PragmaKinds.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/SourceManagerInternals.h"
@@ -68,7 +67,6 @@
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/ModuleMap.h"
-#include "clang/Lex/PreprocessingRecord.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
@@ -353,33 +351,6 @@ static bool checkLanguageOptions(const LangOptions &LangOpts,
       LangOpts.CommentOpts.BlockCommandNames) {
     return diagnoseLanguageOptionValueMismatch(Diags, "block command names",
                                                ModuleFilename);
-  }
-
-  // Sanitizer feature mismatches are treated as compatible differences. If
-  // compatible differences aren't allowed, we still only want to check for
-  // mismatches of non-modular sanitizers (the only ones which can affect AST
-  // generation).
-  if (!AllowCompatibleDifferences) {
-    SanitizerMask ModularSanitizers = getPPTransparentSanitizers();
-    SanitizerSet ExistingSanitizers = ExistingLangOpts.Sanitize;
-    SanitizerSet ImportedSanitizers = LangOpts.Sanitize;
-    ExistingSanitizers.clear(ModularSanitizers);
-    ImportedSanitizers.clear(ModularSanitizers);
-    if (ExistingSanitizers.Mask != ImportedSanitizers.Mask) {
-      const std::string Flag = "-fsanitize=";
-      if (Diags) {
-#define SANITIZER(NAME, ID)                                                    \
-  {                                                                            \
-    bool InExistingModule = ExistingSanitizers.has(SanitizerKind::ID);         \
-    bool InImportedModule = ImportedSanitizers.has(SanitizerKind::ID);         \
-    if (InExistingModule != InImportedModule)                                  \
-      Diags->Report(diag::err_ast_file_targetopt_feature_mismatch)             \
-          << InExistingModule << ModuleFilename << (Flag + NAME);              \
-  }
-#include "clang/Basic/Sanitizers.def"
-      }
-      return true;
-    }
   }
 
   return false;
@@ -903,17 +874,6 @@ static bool checkPreprocessorOptions(
     return true;
   }
 
-  // Detailed record is important since it is used for the module cache hash.
-  if (LangOpts.Modules &&
-      PPOpts.DetailedRecord != ExistingPPOpts.DetailedRecord &&
-      Validation != OptionValidateNone) {
-    if (Diags) {
-      Diags->Report(diag::err_ast_file_pp_detailed_record)
-          << PPOpts.DetailedRecord << ModuleFilename;
-    }
-    return true;
-  }
-
   // Compute the #include and #include_macros lines we need.
   for (unsigned I = 0, N = ExistingPPOpts.MacroIncludes.size(); I != N; ++I) {
     StringRef File = ExistingPPOpts.MacroIncludes[I];
@@ -1045,12 +1005,6 @@ readULEBKeyDataLength(const unsigned char *&P) {
     llvm::report_fatal_error("data too large");
 
   return std::make_pair(KeyLen, DataLen);
-}
-
-void ASTReader::setDeserializationListener(ASTDeserializationListener *Listener,
-                                           bool TakeOwnership) {
-  DeserializationListener = Listener;
-  OwnsDeserializationListener = TakeOwnership;
 }
 
 unsigned ASTSelectorLookupTrait::ComputeHash(Selector Sel) {
@@ -1605,8 +1559,6 @@ bool ASTReader::ReadVisibleDeclContextStorage(
     PendingModuleLocalVisibleUpdates[ID].push_back(UpdateData{&M, Data});
     break;
   case VisibleDeclContextStorageKind::TULocalVisible:
-    if (M.Kind == MK_MainFile)
-      TULocalUpdates[ID].push_back(UpdateData{&M, Data});
     break;
   }
   return false;
@@ -1977,7 +1929,7 @@ bool ASTReader::ReadSLocEntry(int ID) {
       return true;
 
     SourceLocation IncludeLoc = ReadSourceLocation(*F, Record[1]);
-    if (IncludeLoc.isInvalid() && F->Kind != MK_MainFile) {
+    if (IncludeLoc.isInvalid()) {
       // This is the module's main file.
       IncludeLoc = getImportLocation(F);
     }
@@ -2257,21 +2209,6 @@ MacroInfo *ASTReader::ReadMacroRecord(ModuleFile &F, uint64_t Offset) {
       // form its body to it.
       Macro = MI;
 
-      if (NextIndex + 1 == Record.size() && PP.getPreprocessingRecord() &&
-          Record[NextIndex]) {
-        // We have a macro definition. Register the association
-        PreprocessedEntityID
-            GlobalID = getGlobalPreprocessedEntityID(F, Record[NextIndex]);
-        unsigned Index = translatePreprocessedEntityIDToIndex(GlobalID);
-        PreprocessingRecord &PPRec = *PP.getPreprocessingRecord();
-        PreprocessingRecord::PPEntityID PPID =
-            PPRec.getPPEntityID(Index, /*isLoaded=*/true);
-        MacroDefinitionRecord *PPDef = cast_or_null<MacroDefinitionRecord>(
-            PPRec.getPreprocessedEntity(PPID));
-        if (PPDef)
-          PPRec.RegisterMacroDefinition(Macro, PPDef);
-      }
-
       ++NumMacrosRead;
       break;
     }
@@ -2292,26 +2229,6 @@ MacroInfo *ASTReader::ReadMacroRecord(ModuleFile &F, uint64_t Offset) {
     }
     }
   }
-}
-
-PreprocessedEntityID
-ASTReader::getGlobalPreprocessedEntityID(ModuleFile &M,
-                                         PreprocessedEntityID LocalID) const {
-  if (!M.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(M);
-
-  unsigned ModuleFileIndex = LocalID >> 32;
-  LocalID &= llvm::maskTrailingOnes<PreprocessedEntityID>(32);
-  ModuleFile *MF =
-      ModuleFileIndex ? M.TransitiveImports[ModuleFileIndex - 1] : &M;
-  assert(MF && "malformed identifier ID encoding?");
-
-  if (!ModuleFileIndex) {
-    assert(LocalID >= NUM_PREDEF_PP_ENTITY_IDS);
-    LocalID -= NUM_PREDEF_PP_ENTITY_IDS;
-  }
-
-  return (static_cast<PreprocessedEntityID>(MF->Index + 1) << 32) | LocalID;
 }
 
 OptionalFileEntryRef
@@ -2730,8 +2647,6 @@ bool ASTReader::shouldDisableValidationForFile(
   ModuleKind K = CurrentDeserializingModuleKind.value_or(M.Kind);
 
   switch (K) {
-  case MK_MainFile:
-  case MK_Preamble:
   case MK_PCH:
     return bool(DisableValidationKind & DisableValidationForModuleKind::PCH);
   case MK_ImplicitModule:
@@ -3192,7 +3107,7 @@ ASTReader::getModuleForRelocationChecks(ModuleFile &F, bool DirectoryCheck) {
   const bool IsImplicitModule = F.Kind == MK_ImplicitModule;
 
   if (!DirectoryCheck &&
-      (!IsImplicitModule || ModuleMgr.begin()->Kind == MK_MainFile))
+      !IsImplicitModule)
     return {std::nullopt, IgnoreError};
 
   const HeaderSearchOptions &HSOpts =
@@ -3751,24 +3666,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
         F.MacroStartOffset = F.MacroCursor.GetCurrentBitNo();
         break;
 
-      case PREPROCESSOR_DETAIL_BLOCK_ID:
-        F.PreprocessorDetailCursor = Stream;
-
-        if (llvm::Error Err = Stream.SkipBlock()) {
-          return Err;
-        }
-        if (llvm::Error Err = ReadBlockAbbrevs(F.PreprocessorDetailCursor,
-                                               PREPROCESSOR_DETAIL_BLOCK_ID))
-          return Err;
-        F.PreprocessorDetailStartOffset
-        = F.PreprocessorDetailCursor.GetCurrentBitNo();
-
-        if (!PP.getPreprocessingRecord())
-          PP.createPreprocessingRecord();
-        if (!PP.getPreprocessingRecord()->getExternalSource())
-          PP.getPreprocessingRecord()->SetExternalSource(*this);
-        break;
-
       case SOURCE_MANAGER_BLOCK_ID:
         if (llvm::Error Err = ReadSourceManagerBlock(F))
           return Err;
@@ -3823,13 +3720,10 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       case IDENTIFIER_OFFSET:
       case INTERESTING_IDENTIFIERS:
       case STATISTICS:
-      case PP_ASSUME_NONNULL_LOC:
-      case PP_CONDITIONAL_STACK:
       case PP_COUNTER_VALUE:
       case SOURCE_LOCATION_OFFSETS:
       case MODULE_OFFSET_MAP:
       case SOURCE_MANAGER_LINE_TABLE:
-      case PPD_ENTITIES_OFFSETS:
       case HEADER_SEARCH_TABLE:
       case IMPORTED_MODULES:
       case MACRO_OFFSET:
@@ -3954,20 +3848,8 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       break;
     }
 
-    case UPDATE_TU_LOCAL_VISIBLE: {
-      if (F.Kind != MK_MainFile)
-        break;
-      unsigned Idx = 0;
-      GlobalDeclID ID = ReadDeclID(F, Record, Idx);
-      auto *Data = (const unsigned char *)Blob.data();
-      TULocalUpdates[ID].push_back(UpdateData{&F, Data});
-      // If we've already loaded the decl, perform the updates when we finish
-      // loading this block.
-      if (Decl *D = GetExistingDecl(ID))
-        PendingUpdateRecords.push_back(
-            PendingUpdateRecord(ID, D, /*JustLoaded=*/false));
+    case UPDATE_TU_LOCAL_VISIBLE:
       break;
-    }
 
     case CXX_ADDED_TEMPLATE_SPECIALIZATION: {
       unsigned Idx = 0;
@@ -4038,8 +3920,7 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
     case MODULAR_CODEGEN_DECLS:
       // FIXME: Skip reading this record if our ASTConsumer doesn't care about
       // them (ie: if we're not codegenerating this module).
-      if (F.Kind == MK_MainFile ||
-          getContext().getLangOpts().BuildingPCHWithObjectFile)
+      if (getContext().getLangOpts().BuildingPCHWithObjectFile)
         for (unsigned I = 0, N = Record.size(); I != N; /*in loop*/)
           EagerlyDeserializedDecls.push_back(ReadDeclID(F, Record, I));
       break;
@@ -4160,52 +4041,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       TotalNumMethodPoolEntries += Record[1];
       break;
 
-    case PP_ASSUME_NONNULL_LOC: {
-      unsigned Idx = 0;
-      if (!Record.empty())
-        PP.setPreambleRecordedPragmaAssumeNonNullLoc(
-            ReadSourceLocation(F, Record, Idx));
-      break;
-    }
-
-    case PP_UNSAFE_BUFFER_USAGE: {
-      if (!Record.empty()) {
-        SmallVector<SourceLocation, 64> SrcLocs;
-        unsigned Idx = 0;
-        while (Idx < Record.size())
-          SrcLocs.push_back(ReadSourceLocation(F, Record, Idx));
-        PP.setDeserializedSafeBufferOptOutMap(SrcLocs);
-      }
-      break;
-    }
-
-    case PP_CONDITIONAL_STACK:
-      if (!Record.empty()) {
-        unsigned Idx = 0, End = Record.size() - 1;
-        bool ReachedEOFWhileSkipping = Record[Idx++];
-        std::optional<Preprocessor::PreambleSkipInfo> SkipInfo;
-        if (ReachedEOFWhileSkipping) {
-          SourceLocation HashToken = ReadSourceLocation(F, Record, Idx);
-          SourceLocation IfTokenLoc = ReadSourceLocation(F, Record, Idx);
-          bool FoundNonSkipPortion = Record[Idx++];
-          bool FoundElse = Record[Idx++];
-          SourceLocation ElseLoc = ReadSourceLocation(F, Record, Idx);
-          SkipInfo.emplace(HashToken, IfTokenLoc, FoundNonSkipPortion,
-                           FoundElse, ElseLoc);
-        }
-        SmallVector<PPConditionalInfo, 4> ConditionalStack;
-        while (Idx < End) {
-          auto Loc = ReadSourceLocation(F, Record, Idx);
-          bool WasSkipping = Record[Idx++];
-          bool FoundNonSkip = Record[Idx++];
-          bool FoundElse = Record[Idx++];
-          ConditionalStack.push_back(
-              {Loc, WasSkipping, FoundNonSkip, FoundElse});
-        }
-        PP.setReplayablePreambleConditionalStack(ConditionalStack, SkipInfo);
-      }
-      break;
-
     case PP_COUNTER_VALUE:
       if (!Record.empty() && Listener)
         Listener->ReadCounter(F, Record[0]);
@@ -4286,9 +4121,8 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
             std::errc::illegal_byte_sequence,
             "Invalid PENDING_IMPLICIT_INSTANTIATIONS block");
 
-      // For standard C++20 module, we will only reads the instantiations
-      // if it is the main file.
-      if (!F.StandardCXXModule || F.Kind == MK_MainFile) {
+      // Standard C++20 modules do not provide their pending instantiations.
+      if (!F.StandardCXXModule) {
         for (unsigned I = 0, N = Record.size(); I != N; /* in loop */) {
           PendingInstantiations.push_back(
               {ReadDeclID(F, Record, I),
@@ -4304,48 +4138,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       for (unsigned I = 0, N = Record.size(); I != N; /*in loop*/)
         SemaDeclRefs.push_back(ReadDeclID(F, Record, I));
       break;
-
-    case PPD_ENTITIES_OFFSETS: {
-      F.PreprocessedEntityOffsets = (const PPEntityOffset *)Blob.data();
-      assert(Blob.size() % sizeof(PPEntityOffset) == 0);
-      F.NumPreprocessedEntities = Blob.size() / sizeof(PPEntityOffset);
-
-      unsigned StartingID;
-      if (!PP.getPreprocessingRecord())
-        PP.createPreprocessingRecord();
-      if (!PP.getPreprocessingRecord()->getExternalSource())
-        PP.getPreprocessingRecord()->SetExternalSource(*this);
-      StartingID
-        = PP.getPreprocessingRecord()
-            ->allocateLoadedEntities(F.NumPreprocessedEntities);
-      F.BasePreprocessedEntityID = StartingID;
-
-      if (F.NumPreprocessedEntities > 0) {
-        // Introduce the global -> local mapping for preprocessed entities in
-        // this module.
-        GlobalPreprocessedEntityMap.insert(std::make_pair(StartingID, &F));
-      }
-
-      break;
-    }
-
-    case PPD_SKIPPED_RANGES: {
-      F.PreprocessedSkippedRangeOffsets = (const PPSkippedRange*)Blob.data();
-      assert(Blob.size() % sizeof(PPSkippedRange) == 0);
-      F.NumPreprocessedSkippedRanges = Blob.size() / sizeof(PPSkippedRange);
-
-      if (!PP.getPreprocessingRecord())
-        PP.createPreprocessingRecord();
-      if (!PP.getPreprocessingRecord()->getExternalSource())
-        PP.getPreprocessingRecord()->SetExternalSource(*this);
-      F.BasePreprocessedSkippedRangeID = PP.getPreprocessingRecord()
-          ->allocateSkippedRanges(F.NumPreprocessedSkippedRanges);
-
-      if (F.NumPreprocessedSkippedRanges > 0)
-        GlobalSkippedRangeMap.insert(
-            std::make_pair(F.BasePreprocessedSkippedRangeID, &F));
-      break;
-    }
 
     case DECL_UPDATE_OFFSETS:
       if (Record.size() % 2 != 0)
@@ -4483,8 +4275,7 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       break;
 
     case VTABLES_TO_EMIT:
-      if (F.Kind == MK_MainFile ||
-          getContext().getLangOpts().BuildingPCHWithObjectFile)
+      if (getContext().getLangOpts().BuildingPCHWithObjectFile)
         for (unsigned I = 0, N = Record.size(); I != N;)
           VTablesToEmit.push_back(ReadDeclID(F, Record, I));
       break;
@@ -5102,7 +4893,7 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
 
   // Builtins and library builtins have already been initialized. Mark all
   // identifiers as out-of-date, so that they are deserialized on first use.
-  if (Type == MK_PCH || Type == MK_Preamble || Type == MK_MainFile)
+  if (Type == MK_PCH)
     for (auto &Id : PP.getIdentifierTable())
       Id.second->setOutOfDate(true);
 
@@ -5136,18 +4927,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
   if (DeserializationListener)
     DeserializationListener->ReaderInitialized(this);
 
-  ModuleFile &PrimaryModule = ModuleMgr.getPrimaryModule();
-  if (PrimaryModule.OriginalSourceFileID.isValid()) {
-    // If this AST file is a precompiled preamble, then set the
-    // preamble file ID of the source manager to the file source file
-    // from which the preamble was built.
-    if (Type == MK_Preamble) {
-      SourceMgr.setPreambleFileID(PrimaryModule.OriginalSourceFileID);
-    } else if (Type == MK_MainFile) {
-      SourceMgr.setMainFileID(PrimaryModule.OriginalSourceFileID);
-    }
-  }
-
   // For any Objective-C class definitions we have already loaded, make sure
   // that we load any additional categories.
   if (ContextObj) {
@@ -5180,7 +4959,7 @@ static ASTFileSignature readASTFileSignature(StringRef PCH);
 /// Whether \p Stream doesn't start with the AST file magic number 'CPCH'.
 static llvm::Error doesntStartWithASTFileMagic(BitstreamCursor &Stream) {
   // FIXME checking magic headers is done in other places such as
-  // SerializedDiagnosticReader and GlobalModuleIndex, but error handling isn't
+  // GlobalModuleIndex, but error handling isn't
   // always done the same. Unify it all with a helper.
   if (!Stream.canSkipToPos(4))
     return llvm::createStringError(
@@ -5205,9 +4984,6 @@ static unsigned moduleKindForDiagnostic(ModuleKind Kind) {
   case MK_ExplicitModule:
   case MK_PrebuiltModule:
     return 1; // module
-  case MK_MainFile:
-  case MK_Preamble:
-    return 2; // main source file
   }
   llvm_unreachable("unknown module kind");
 }
@@ -6440,7 +6216,7 @@ Module *ASTReader::getSubmodule(uint32_t GlobalID) {
       if (!ContextObj)
         break;
       // Standard C++ module has its own way to initialize variables.
-      if (!F.StandardCXXModule || F.Kind == MK_MainFile) {
+      if (!F.StandardCXXModule) {
         SmallVector<GlobalDeclID, 16> Inits;
         for (unsigned I = 0; I < Record.size(); /*in loop*/)
           Inits.push_back(ReadDeclID(F, Record, I));
@@ -6483,9 +6259,6 @@ bool ASTReader::ParseLanguageOptions(const RecordData &Record,
 #define ENUM_LANGOPT(Name, Type, Bits, Default, Compatibility, Description)    \
   LangOpts.set##Name(static_cast<LangOptions::Type>(Record[Idx++]));
 #include "clang/Basic/LangOptions.def"
-#define SANITIZER(NAME, ID)                                                    \
-  LangOpts.Sanitize.set(SanitizerKind::ID, Record[Idx++]);
-#include "clang/Basic/Sanitizers.def"
 
   for (unsigned N = Record[Idx++]; N; --N)
     LangOpts.ModuleFeatures.push_back(ReadString(Record, Idx));
@@ -6662,34 +6435,12 @@ bool ASTReader::ParsePreprocessorOptions(const RecordData &Record,
   }
 
   PPOpts.UsePredefines = Record[Idx++];
-  PPOpts.DetailedRecord = Record[Idx++];
   PPOpts.ImplicitPCHInclude = ReadString(Record, Idx);
   PPOpts.ObjCXXARCStandardLibrary =
     static_cast<ObjCXXARCStandardLibraryKind>(Record[Idx++]);
   SuggestedPredefines.clear();
   return Listener.ReadPreprocessorOptions(PPOpts, ModuleFilename, ReadMacros,
                                           Complain, SuggestedPredefines);
-}
-
-std::pair<ModuleFile *, unsigned>
-ASTReader::getModulePreprocessedEntity(unsigned GlobalIndex) {
-  GlobalPreprocessedEntityMapType::iterator
-  I = GlobalPreprocessedEntityMap.find(GlobalIndex);
-  assert(I != GlobalPreprocessedEntityMap.end() &&
-         "Corrupted global preprocessed entity map");
-  ModuleFile *M = I->second;
-  unsigned LocalIndex = GlobalIndex - M->BasePreprocessedEntityID;
-  return std::make_pair(M, LocalIndex);
-}
-
-llvm::iterator_range<PreprocessingRecord::iterator>
-ASTReader::getModulePreprocessedEntities(ModuleFile &Mod) const {
-  if (PreprocessingRecord *PPRec = PP.getPreprocessingRecord())
-    return PPRec->getIteratorsForLoadedRange(Mod.BasePreprocessedEntityID,
-                                             Mod.NumPreprocessedEntities);
-
-  return llvm::make_range(PreprocessingRecord::iterator(),
-                          PreprocessingRecord::iterator());
 }
 
 bool ASTReader::canRecoverFromOutOfDate(StringRef ModuleFileName,
@@ -6699,279 +6450,6 @@ bool ASTReader::canRecoverFromOutOfDate(StringRef ModuleFileName,
               .getModuleCache()
               .getInMemoryModuleCache()
               .isPCMFinal(ModuleFileName);
-}
-
-llvm::iterator_range<ASTReader::ModuleDeclIterator>
-ASTReader::getModuleFileLevelDecls(ModuleFile &Mod) {
-  return llvm::make_range(
-      ModuleDeclIterator(this, &Mod, Mod.FileSortedDecls),
-      ModuleDeclIterator(this, &Mod,
-                         Mod.FileSortedDecls + Mod.NumFileSortedDecls));
-}
-
-SourceRange ASTReader::ReadSkippedRange(unsigned GlobalIndex) {
-  auto I = GlobalSkippedRangeMap.find(GlobalIndex);
-  assert(I != GlobalSkippedRangeMap.end() &&
-    "Corrupted global skipped range map");
-  ModuleFile *M = I->second;
-  unsigned LocalIndex = GlobalIndex - M->BasePreprocessedSkippedRangeID;
-  assert(LocalIndex < M->NumPreprocessedSkippedRanges);
-  PPSkippedRange RawRange = M->PreprocessedSkippedRangeOffsets[LocalIndex];
-  SourceRange Range(ReadSourceLocation(*M, RawRange.getBegin()),
-                    ReadSourceLocation(*M, RawRange.getEnd()));
-  assert(Range.isValid());
-  return Range;
-}
-
-unsigned
-ASTReader::translatePreprocessedEntityIDToIndex(PreprocessedEntityID ID) const {
-  unsigned ModuleFileIndex = ID >> 32;
-  assert(ModuleFileIndex && "not translating loaded MacroID?");
-  assert(getModuleManager().size() > ModuleFileIndex - 1);
-  ModuleFile &MF = getModuleManager()[ModuleFileIndex - 1];
-
-  ID &= llvm::maskTrailingOnes<PreprocessedEntityID>(32);
-  return MF.BasePreprocessedEntityID + ID;
-}
-
-PreprocessedEntity *ASTReader::ReadPreprocessedEntity(unsigned Index) {
-  std::pair<ModuleFile *, unsigned> PPInfo = getModulePreprocessedEntity(Index);
-  ModuleFile &M = *PPInfo.first;
-  unsigned LocalIndex = PPInfo.second;
-  PreprocessedEntityID PPID =
-      (static_cast<PreprocessedEntityID>(M.Index + 1) << 32) | LocalIndex;
-  const PPEntityOffset &PPOffs = M.PreprocessedEntityOffsets[LocalIndex];
-
-  if (!PP.getPreprocessingRecord()) {
-    Error("no preprocessing record");
-    return nullptr;
-  }
-
-  SavedStreamPosition SavedPosition(M.PreprocessorDetailCursor);
-  if (llvm::Error Err = M.PreprocessorDetailCursor.JumpToBit(
-          M.MacroOffsetsBase + PPOffs.getOffset())) {
-    Error(std::move(Err));
-    return nullptr;
-  }
-
-  Expected<llvm::BitstreamEntry> MaybeEntry =
-      M.PreprocessorDetailCursor.advance(BitstreamCursor::AF_DontPopBlockAtEnd);
-  if (!MaybeEntry) {
-    Error(MaybeEntry.takeError());
-    return nullptr;
-  }
-  llvm::BitstreamEntry Entry = MaybeEntry.get();
-
-  if (Entry.Kind != llvm::BitstreamEntry::Record)
-    return nullptr;
-
-  // Read the record.
-  SourceRange Range(ReadSourceLocation(M, PPOffs.getBegin()),
-                    ReadSourceLocation(M, PPOffs.getEnd()));
-  PreprocessingRecord &PPRec = *PP.getPreprocessingRecord();
-  StringRef Blob;
-  RecordData Record;
-  Expected<unsigned> MaybeRecType =
-      M.PreprocessorDetailCursor.readRecord(Entry.ID, Record, &Blob);
-  if (!MaybeRecType) {
-    Error(MaybeRecType.takeError());
-    return nullptr;
-  }
-  switch ((PreprocessorDetailRecordTypes)MaybeRecType.get()) {
-  case PPD_MACRO_EXPANSION: {
-    bool isBuiltin = Record[0];
-    IdentifierInfo *Name = nullptr;
-    MacroDefinitionRecord *Def = nullptr;
-    if (isBuiltin)
-      Name = getLocalIdentifier(M, Record[1]);
-    else {
-      PreprocessedEntityID GlobalID =
-          getGlobalPreprocessedEntityID(M, Record[1]);
-      unsigned Index = translatePreprocessedEntityIDToIndex(GlobalID);
-      Def =
-          cast<MacroDefinitionRecord>(PPRec.getLoadedPreprocessedEntity(Index));
-    }
-
-    MacroExpansion *ME;
-    if (isBuiltin)
-      ME = new (PPRec) MacroExpansion(Name, Range);
-    else
-      ME = new (PPRec) MacroExpansion(Def, Range);
-
-    return ME;
-  }
-
-  case PPD_MACRO_DEFINITION: {
-    // Decode the identifier info and then check again; if the macro is
-    // still defined and associated with the identifier,
-    IdentifierInfo *II = getLocalIdentifier(M, Record[0]);
-    MacroDefinitionRecord *MD = new (PPRec) MacroDefinitionRecord(II, Range);
-
-    if (DeserializationListener)
-      DeserializationListener->MacroDefinitionRead(PPID, MD);
-
-    return MD;
-  }
-
-  case PPD_INCLUSION_DIRECTIVE: {
-    const char *FullFileNameStart = Blob.data() + Record[0];
-    StringRef FullFileName(FullFileNameStart, Blob.size() - Record[0]);
-    OptionalFileEntryRef File;
-    if (!FullFileName.empty())
-      File = PP.getFileManager().getOptionalFileRef(FullFileName);
-
-    // FIXME: Stable encoding
-    InclusionDirective::InclusionKind Kind
-      = static_cast<InclusionDirective::InclusionKind>(Record[2]);
-    InclusionDirective *ID
-      = new (PPRec) InclusionDirective(PPRec, Kind,
-                                       StringRef(Blob.data(), Record[0]),
-                                       Record[1], Record[3],
-                                       File,
-                                       Range);
-    return ID;
-  }
-  }
-
-  llvm_unreachable("Invalid PreprocessorDetailRecordTypes");
-}
-
-/// Find the next module that contains entities and return the ID
-/// of the first entry.
-///
-/// \param SLocMapI points at a chunk of a module that contains no
-/// preprocessed entities or the entities it contains are not the ones we are
-/// looking for.
-unsigned ASTReader::findNextPreprocessedEntity(
-    GlobalSLocOffsetMapType::const_iterator SLocMapI) const {
-  ++SLocMapI;
-  for (GlobalSLocOffsetMapType::const_iterator
-         EndI = GlobalSLocOffsetMap.end(); SLocMapI != EndI; ++SLocMapI) {
-    ModuleFile &M = *SLocMapI->second;
-    if (M.NumPreprocessedEntities)
-      return M.BasePreprocessedEntityID;
-  }
-
-  return getTotalNumPreprocessedEntities();
-}
-
-namespace {
-
-struct PPEntityComp {
-  const ASTReader &Reader;
-  ModuleFile &M;
-
-  PPEntityComp(const ASTReader &Reader, ModuleFile &M) : Reader(Reader), M(M) {}
-
-  bool operator()(const PPEntityOffset &L, const PPEntityOffset &R) const {
-    SourceLocation LHS = getLoc(L);
-    SourceLocation RHS = getLoc(R);
-    return Reader.getSourceManager().isBeforeInTranslationUnit(LHS, RHS);
-  }
-
-  bool operator()(const PPEntityOffset &L, SourceLocation RHS) const {
-    SourceLocation LHS = getLoc(L);
-    return Reader.getSourceManager().isBeforeInTranslationUnit(LHS, RHS);
-  }
-
-  bool operator()(SourceLocation LHS, const PPEntityOffset &R) const {
-    SourceLocation RHS = getLoc(R);
-    return Reader.getSourceManager().isBeforeInTranslationUnit(LHS, RHS);
-  }
-
-  SourceLocation getLoc(const PPEntityOffset &PPE) const {
-    return Reader.ReadSourceLocation(M, PPE.getBegin());
-  }
-};
-
-} // namespace
-
-unsigned ASTReader::findPreprocessedEntity(SourceLocation Loc,
-                                           bool EndsAfter) const {
-  if (SourceMgr.isLocalSourceLocation(Loc))
-    return getTotalNumPreprocessedEntities();
-
-  GlobalSLocOffsetMapType::const_iterator SLocMapI = GlobalSLocOffsetMap.find(
-      SourceManager::MaxLoadedOffset - Loc.getOffset() - 1);
-  assert(SLocMapI != GlobalSLocOffsetMap.end() &&
-         "Corrupted global sloc offset map");
-
-  if (SLocMapI->second->NumPreprocessedEntities == 0)
-    return findNextPreprocessedEntity(SLocMapI);
-
-  ModuleFile &M = *SLocMapI->second;
-
-  using pp_iterator = const PPEntityOffset *;
-
-  pp_iterator pp_begin = M.PreprocessedEntityOffsets;
-  pp_iterator pp_end = pp_begin + M.NumPreprocessedEntities;
-
-  size_t Count = M.NumPreprocessedEntities;
-  size_t Half;
-  pp_iterator First = pp_begin;
-  pp_iterator PPI;
-
-  if (EndsAfter) {
-    PPI = std::upper_bound(pp_begin, pp_end, Loc,
-                           PPEntityComp(*this, M));
-  } else {
-    // Do a binary search manually instead of using std::lower_bound because
-    // The end locations of entities may be unordered (when a macro expansion
-    // is inside another macro argument), but for this case it is not important
-    // whether we get the first macro expansion or its containing macro.
-    while (Count > 0) {
-      Half = Count / 2;
-      PPI = First;
-      std::advance(PPI, Half);
-      if (SourceMgr.isBeforeInTranslationUnit(
-              ReadSourceLocation(M, PPI->getEnd()), Loc)) {
-        First = PPI;
-        ++First;
-        Count = Count - Half - 1;
-      } else
-        Count = Half;
-    }
-  }
-
-  if (PPI == pp_end)
-    return findNextPreprocessedEntity(SLocMapI);
-
-  return M.BasePreprocessedEntityID + (PPI - pp_begin);
-}
-
-/// Returns a pair of [Begin, End) indices of preallocated
-/// preprocessed entities that \arg Range encompasses.
-std::pair<unsigned, unsigned>
-    ASTReader::findPreprocessedEntitiesInRange(SourceRange Range) {
-  if (Range.isInvalid())
-    return std::make_pair(0,0);
-  assert(!SourceMgr.isBeforeInTranslationUnit(Range.getEnd(),Range.getBegin()));
-
-  unsigned BeginID = findPreprocessedEntity(Range.getBegin(), false);
-  unsigned EndID = findPreprocessedEntity(Range.getEnd(), true);
-  return std::make_pair(BeginID, EndID);
-}
-
-/// Optionally returns true or false if the preallocated preprocessed
-/// entity with index \arg Index came from file \arg FID.
-std::optional<bool> ASTReader::isPreprocessedEntityInFileID(unsigned Index,
-                                                            FileID FID) {
-  if (FID.isInvalid())
-    return false;
-
-  std::pair<ModuleFile *, unsigned> PPInfo = getModulePreprocessedEntity(Index);
-  ModuleFile &M = *PPInfo.first;
-  unsigned LocalIndex = PPInfo.second;
-  const PPEntityOffset &PPOffs = M.PreprocessedEntityOffsets[LocalIndex];
-
-  SourceLocation Loc = ReadSourceLocation(M, PPOffs.getBegin());
-  if (Loc.isInvalid())
-    return false;
-
-  if (SourceMgr.isInFileID(SourceMgr.getFileLoc(Loc), FID))
-    return true;
-  else
-    return false;
 }
 
 namespace {
@@ -8933,8 +8411,6 @@ LLVM_DUMP_METHOD void ASTReader::dump() {
   dumpModuleIDMap("Global source location entry map", GlobalSLocEntryMap);
   dumpModuleIDMap("Global submodule map", GlobalSubmoduleMap);
   dumpModuleIDMap("Global selector map", GlobalSelectorMap);
-  dumpModuleIDMap("Global preprocessed entity map",
-                  GlobalPreprocessedEntityMap);
 
   llvm::errs() << "\n*** PCH/Modules Loaded:";
   for (ModuleFile &M : ModuleMgr)
@@ -10145,37 +9621,6 @@ void ASTReader::ReadComments() {
   }
 }
 
-void ASTReader::visitInputFileInfos(
-    serialization::ModuleFile &MF, bool IncludeSystem,
-    llvm::function_ref<void(const serialization::InputFileInfo &IFI,
-                            bool IsSystem)>
-        Visitor) {
-  unsigned NumUserInputs = MF.NumUserInputFiles;
-  unsigned NumInputs = MF.InputFilesLoaded.size();
-  assert(NumUserInputs <= NumInputs);
-  unsigned N = IncludeSystem ? NumInputs : NumUserInputs;
-  for (unsigned I = 0; I < N; ++I) {
-    bool IsSystem = I >= NumUserInputs;
-    InputFileInfo IFI = getInputFileInfo(MF, I+1);
-    Visitor(IFI, IsSystem);
-  }
-}
-
-void ASTReader::visitInputFiles(serialization::ModuleFile &MF,
-                                bool IncludeSystem, bool Complain,
-                    llvm::function_ref<void(const serialization::InputFile &IF,
-                                            bool isSystem)> Visitor) {
-  unsigned NumUserInputs = MF.NumUserInputFiles;
-  unsigned NumInputs = MF.InputFilesLoaded.size();
-  assert(NumUserInputs <= NumInputs);
-  unsigned N = IncludeSystem ? NumInputs : NumUserInputs;
-  for (unsigned I = 0; I < N; ++I) {
-    bool IsSystem = I >= NumUserInputs;
-    InputFile IF = getInputFile(MF, I+1, Complain);
-    Visitor(IF, IsSystem);
-  }
-}
-
 void ASTReader::finishPendingActions() {
   while (!PendingIdentifierInfos.empty() ||
          !PendingDeducedFunctionTypes.empty() ||
@@ -10983,10 +10428,7 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
   PathBuf.reserve(256);
 }
 
-ASTReader::~ASTReader() {
-  if (OwnsDeserializationListener)
-    delete DeserializationListener;
-}
+ASTReader::~ASTReader() = default;
 
 IdentifierResolver &ASTReader::getIdResolver() {
   return SemaObj ? SemaObj->IdResolver : DummyIdResolver;

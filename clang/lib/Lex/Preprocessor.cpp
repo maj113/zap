@@ -45,7 +45,6 @@
 #include "clang/Lex/ModuleLoader.h"
 #include "clang/Lex/NoTrivialPPDirectiveTracer.h"
 #include "clang/Lex/Pragma.h"
-#include "clang/Lex/PreprocessingRecord.h"
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/ScratchBuffer.h"
@@ -162,9 +161,6 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
   // override with `enableIncrementalProcessing` if desired.
   IncrementalProcessing = LangOpts.IncrementalExtensions;
 
-  if (this->PPOpts.GeneratePreamble)
-    PreambleConditionalStack.startRecording();
-
   MaxTokens = LangOpts.MaxTokens;
 }
 
@@ -209,103 +205,6 @@ void Preprocessor::Initialize(const TargetInfo &Target) {
   else
     // Set initial value of __FLT_EVAL_METHOD__ from the command line.
     setCurrentFPEvalMethod(SourceLocation(), getLangOpts().getFPEvalMethod());
-}
-
-void Preprocessor::InitializeForModelFile() {
-  NumEnteredSourceFiles = 0;
-
-  // Reset pragmas
-  PragmaHandlersBackup = std::move(PragmaHandlers);
-  PragmaHandlers = std::make_unique<PragmaNamespace>(StringRef());
-  RegisterBuiltinPragmas();
-
-  // Reset PredefinesFileID
-  PredefinesFileID = FileID();
-}
-
-void Preprocessor::FinalizeForModelFile() {
-  NumEnteredSourceFiles = 1;
-
-  PragmaHandlers = std::move(PragmaHandlersBackup);
-}
-
-void Preprocessor::DumpToken(const Token &Tok, bool DumpFlags) const {
-  std::string TokenStr;
-  llvm::raw_string_ostream OS(TokenStr);
-
-  // The alignment of 16 is chosen to comfortably fit most identifiers.
-  OS << llvm::formatv("{0,-16} ", tok::getTokenName(Tok.getKind()));
-
-  // Annotation tokens are just markers that don't have a spelling -- they
-  // indicate where something expanded.
-  if (!Tok.isAnnotation()) {
-    OS << "'";
-    // Escape string to prevent token spelling from spanning multiple lines.
-    OS.write_escaped(getSpelling(Tok));
-    OS << "'";
-  }
-
-  // The alignment of 48 (32 characters for the spelling + the 16 for
-  // the identifier name) fits most variable names, keywords and annotations.
-  llvm::errs() << llvm::formatv("{0,-48} ", OS.str());
-
-  if (!DumpFlags) return;
-
-  auto Loc = Tok.getLocation();
-  llvm::errs() << "Loc=<";
-  DumpLocation(Loc);
-  llvm::errs() << ">";
-
-  // If the token points directly to a file location (i.e. not a macro
-  // expansion), then add additional padding so that trailing markers
-  // align, provided the line/column numbers are reasonably sized.
-  //
-  // Otherwise, if it's a macro expansion, don't bother with alignment,
-  // as the line will include multiple locations and be very long.
-  //
-  // NOTE: To keep this stateless, it doesn't account for filename
-  // length, so when a header starts markers will be temporarily misaligned.
-  if (Loc.isFileID()) {
-    PresumedLoc PLoc = SourceMgr.getPresumedLoc(Loc);
-
-    if (!PLoc.isInvalid()) {
-      int LineWidth = llvm::utostr(PLoc.getLine()).size();
-      int ColumnWidth = llvm::utostr(PLoc.getColumn()).size();
-
-      // Reserve space for lines up to 9999 and columns up to 99,
-      // which is 4 + 2 = 6 characters in total.
-      const int ReservedSpace = 6;
-
-      int LeftSpace = ReservedSpace - LineWidth - ColumnWidth;
-      int Padding = std::max<int>(0, LeftSpace);
-
-      llvm::errs().indent(Padding);
-    }
-  }
-
-  if (Tok.isAtStartOfLine())
-    llvm::errs() << " [StartOfLine]";
-  if (Tok.hasLeadingSpace())
-    llvm::errs() << " [LeadingSpace]";
-  if (Tok.isExpandDisabled())
-    llvm::errs() << " [ExpandDisabled]";
-  if (Tok.needsCleaning()) {
-    const char *Start = SourceMgr.getCharacterData(Tok.getLocation());
-    llvm::errs() << " [UnClean='" << StringRef(Start, Tok.getLength()) << "']";
-  }
-}
-
-void Preprocessor::DumpLocation(SourceLocation Loc) const {
-  Loc.print(llvm::errs(), SourceMgr);
-}
-
-void Preprocessor::DumpMacro(const MacroInfo &MI) const {
-  llvm::errs() << "MACRO: ";
-  for (unsigned i = 0, e = MI.getNumTokens(); i != e; ++i) {
-    DumpToken(MI.getReplacementToken(i));
-    llvm::errs() << "  ";
-  }
-  llvm::errs() << "\n";
 }
 
 void Preprocessor::PrintStats() {
@@ -515,8 +414,8 @@ void Preprocessor::EnterMainSourceFile() {
     // Enter the main file source buffer.
     EnterSourceFile(MainFileID, nullptr, SourceLocation());
 
-    // If we've been asked to skip bytes in the main file (e.g., as part of a
-    // precompiled preamble), do so now.
+    // If we've been asked to skip bytes in the main file (a module map's
+    // contents after its line marker), do so now.
     if (SkipMainFilePreamble.first > 0)
       CurLexer->SetByteOffset(SkipMainFilePreamble.first,
                               SkipMainFilePreamble.second);
@@ -606,23 +505,6 @@ void Preprocessor::EnterDeferredGMFInputs(SourceLocation IncludeLoc) {
   EnterSourceFile(DeferredGMFInputsFileID, nullptr, IncludeLoc);
 }
 
-void Preprocessor::replayPreambleConditionalStack() {
-  // Restore the conditional stack from the preamble, if there is one.
-  if (PreambleConditionalStack.isReplaying()) {
-    assert(CurPPLexer &&
-           "CurPPLexer is null when calling replayPreambleConditionalStack.");
-    CurPPLexer->setConditionalLevels(PreambleConditionalStack.getStack());
-    PreambleConditionalStack.doneReplaying();
-    if (PreambleConditionalStack.reachedEOFWhileSkipping())
-      SkipExcludedConditionalBlock(
-          PreambleConditionalStack.SkipInfo->HashTokenLoc,
-          PreambleConditionalStack.SkipInfo->IfTokenLoc,
-          PreambleConditionalStack.SkipInfo->FoundNonSkipPortion,
-          PreambleConditionalStack.SkipInfo->FoundElse,
-          PreambleConditionalStack.SkipInfo->ElseLoc);
-  }
-}
-
 void Preprocessor::EndSourceFile() {
   // Notify the client that we reached the end of the source file.
   if (Callbacks)
@@ -673,20 +555,6 @@ IdentifierInfo *Preprocessor::LookUpIdentifierInfo(Token &Identifier) const {
 
 void Preprocessor::SetPoisonReason(IdentifierInfo *II, unsigned DiagID) {
   PoisonReasons[II] = DiagID;
-}
-
-void Preprocessor::PoisonSEHIdentifiers(bool Poison) {
-  assert(Ident__exception_code && Ident__exception_info);
-  assert(Ident___exception_code && Ident___exception_info);
-  Ident__exception_code->setIsPoisoned(Poison);
-  Ident___exception_code->setIsPoisoned(Poison);
-  Ident_GetExceptionCode->setIsPoisoned(Poison);
-  Ident__exception_info->setIsPoisoned(Poison);
-  Ident___exception_info->setIsPoisoned(Poison);
-  Ident_GetExceptionInfo->setIsPoisoned(Poison);
-  Ident__abnormal_termination->setIsPoisoned(Poison);
-  Ident___abnormal_termination->setIsPoisoned(Poison);
-  Ident_AbnormalTermination->setIsPoisoned(Poison);
 }
 
 void Preprocessor::HandlePoisonedIdentifier(Token & Identifier) {
@@ -1257,13 +1125,6 @@ bool Preprocessor::HandleModuleContextualKeyword(Token &Result) {
   return false;
 }
 
-bool Preprocessor::CollectPPImportSuffixAndEnterStream(
-    SmallVectorImpl<Token> &Toks, bool StopUntilEOD) {
-  CollectPPImportSuffix(Toks);
-  EnterModuleSuffixTokenStream(Toks);
-  return false;
-}
-
 /// Collect the tokens of a C++20 pp-import-suffix.
 void Preprocessor::CollectPPImportSuffix(SmallVectorImpl<Token> &Toks,
                                          bool StopUntilEOD) {
@@ -1450,170 +1311,24 @@ void Preprocessor::emitFinalMacroWarning(const Token &Identifier,
   Diag(*A.FinalAnnotationLoc, diag::note_pp_macro_annotation) << 2;
 }
 
-bool Preprocessor::isSafeBufferOptOut(const SourceManager &SourceMgr,
-                                      const SourceLocation &Loc) const {
-  // The lambda that tests if a `Loc` is in an opt-out region given one opt-out
-  // region map:
-  auto TestInMap = [&SourceMgr](const SafeBufferOptOutRegionsTy &Map,
-                                const SourceLocation &Loc) -> bool {
-    // Try to find a region in `SafeBufferOptOutMap` where `Loc` is in:
-    auto FirstRegionEndingAfterLoc = llvm::partition_point(
-        Map, [&SourceMgr,
-              &Loc](const std::pair<SourceLocation, SourceLocation> &Region) {
-          return SourceMgr.isBeforeInTranslationUnit(Region.second, Loc);
-        });
-
-    if (FirstRegionEndingAfterLoc != Map.end()) {
-      // To test if the start location of the found region precedes `Loc`:
-      return SourceMgr.isBeforeInTranslationUnit(
-          FirstRegionEndingAfterLoc->first, Loc);
-    }
-    // If we do not find a region whose end location passes `Loc`, we want to
-    // check if the current region is still open:
-    if (!Map.empty() && Map.back().first == Map.back().second)
-      return SourceMgr.isBeforeInTranslationUnit(Map.back().first, Loc);
-    return false;
-  };
-
-  // What the following does:
-  //
-  // If `Loc` belongs to the local TU, we just look up `SafeBufferOptOutMap`.
-  // Otherwise, `Loc` is from a loaded AST.  We look up the
-  // `LoadedSafeBufferOptOutMap` first to get the opt-out region map of the
-  // loaded AST where `Loc` is at.  Then we find if `Loc` is in an opt-out
-  // region w.r.t. the region map.  If the region map is absent, it means there
-  // is no opt-out pragma in that loaded AST.
-  //
-  // Opt-out pragmas in the local TU or a loaded AST is not visible to another
-  // one of them.  That means if you put the pragmas around a `#include
-  // "module.h"`, where module.h is a module, it is not actually suppressing
-  // warnings in module.h.  This is fine because warnings in module.h will be
-  // reported when module.h is compiled in isolation and nothing in module.h
-  // will be analyzed ever again.  So you will not see warnings from the file
-  // that imports module.h anyway. And you can't even do the same thing for PCHs
-  //  because they can only be included from the command line.
-
-  if (SourceMgr.isLocalSourceLocation(Loc))
-    return TestInMap(SafeBufferOptOutMap, Loc);
-
-  const SafeBufferOptOutRegionsTy *LoadedRegions =
-      LoadedSafeBufferOptOutMap.lookupLoadedOptOutMap(Loc, SourceMgr);
-
-  if (LoadedRegions)
-    return TestInMap(*LoadedRegions, Loc);
-  return false;
-}
-
 bool Preprocessor::enterOrExitSafeBufferOptOutRegion(
     bool isEnter, const SourceLocation &Loc) {
-  if (isEnter) {
-    if (isPPInSafeBufferOptOutRegion())
-      return true; // invalid enter action
-    InSafeBufferOptOutRegion = true;
+  if (isEnter == InSafeBufferOptOutRegion)
+    return true; // a second begin, or an end outside a region
+  InSafeBufferOptOutRegion = isEnter;
+  if (isEnter)
     CurrentSafeBufferOptOutStart = Loc;
-
-    // To set the start location of a new region:
-
-    if (!SafeBufferOptOutMap.empty()) {
-      [[maybe_unused]] auto *PrevRegion = &SafeBufferOptOutMap.back();
-      assert(PrevRegion->first != PrevRegion->second &&
-             "Shall not begin a safe buffer opt-out region before closing the "
-             "previous one.");
-    }
-    // If the start location equals to the end location, we call the region a
-    // open region or a unclosed region (i.e., end location has not been set
-    // yet).
-    SafeBufferOptOutMap.emplace_back(Loc, Loc);
-  } else {
-    if (!isPPInSafeBufferOptOutRegion())
-      return true; // invalid enter action
-    InSafeBufferOptOutRegion = false;
-
-    // To set the end location of the current open region:
-
-    assert(!SafeBufferOptOutMap.empty() &&
-           "Misordered safe buffer opt-out regions");
-    auto *CurrRegion = &SafeBufferOptOutMap.back();
-    assert(CurrRegion->first == CurrRegion->second &&
-           "Set end location to a closed safe buffer opt-out region");
-    CurrRegion->second = Loc;
-  }
   return false;
 }
 
-bool Preprocessor::isPPInSafeBufferOptOutRegion() {
-  return InSafeBufferOptOutRegion;
-}
 bool Preprocessor::isPPInSafeBufferOptOutRegion(SourceLocation &StartLoc) {
   StartLoc = CurrentSafeBufferOptOutStart;
   return InSafeBufferOptOutRegion;
 }
 
-SmallVector<SourceLocation, 64>
-Preprocessor::serializeSafeBufferOptOutMap() const {
-  assert(!InSafeBufferOptOutRegion &&
-         "Attempt to serialize safe buffer opt-out regions before file being "
-         "completely preprocessed");
-
-  SmallVector<SourceLocation, 64> SrcSeq;
-
-  for (const auto &[begin, end] : SafeBufferOptOutMap) {
-    SrcSeq.push_back(begin);
-    SrcSeq.push_back(end);
-  }
-  // Only `SafeBufferOptOutMap` gets serialized. No need to serialize
-  // `LoadedSafeBufferOptOutMap` because if this TU loads a pch/module, every
-  // pch/module in the pch-chain/module-DAG will be loaded one by one in order.
-  // It means that for each loading pch/module m, it just needs to load m's own
-  // `SafeBufferOptOutMap`.
-  return SrcSeq;
-}
-
-bool Preprocessor::setDeserializedSafeBufferOptOutMap(
-    const SmallVectorImpl<SourceLocation> &SourceLocations) {
-  if (SourceLocations.size() == 0)
-    return false;
-
-  assert(SourceLocations.size() % 2 == 0 &&
-         "ill-formed SourceLocation sequence");
-
-  auto It = SourceLocations.begin();
-  SafeBufferOptOutRegionsTy &Regions =
-      LoadedSafeBufferOptOutMap.findAndConsLoadedOptOutMap(*It, SourceMgr);
-
-  do {
-    SourceLocation Begin = *It++;
-    SourceLocation End = *It++;
-
-    Regions.emplace_back(Begin, End);
-  } while (It != SourceLocations.end());
-  return true;
-}
-
 ModuleLoader::~ModuleLoader() = default;
 
 CommentHandler::~CommentHandler() = default;
-
-EmptylineHandler::~EmptylineHandler() = default;
-
-void Preprocessor::createPreprocessingRecord() {
-  if (Record)
-    return;
-
-  Record = new PreprocessingRecord(getSourceManager());
-  addPPCallbacks(std::unique_ptr<PPCallbacks>(Record));
-}
-
-void Preprocessor::removePPCallbacks() {
-  auto IsPreserved = [&](PPCallbacks *C) {
-    return C == Record || C == DirTracer;
-  };
-  SmallVector<PPCallbacks *, 2> Released;
-  PPCallbacks::releaseIfPreserved(Callbacks, IsPreserved, Released);
-  Callbacks.reset();
-  for (auto *P : Released)
-    addPPCallbacks(std::unique_ptr<PPCallbacks>(P));
-}
 
 const char *Preprocessor::getCheckPoint(FileID FID, const char *Start) const {
   if (auto It = CheckPoints.find(FID); It != CheckPoints.end()) {

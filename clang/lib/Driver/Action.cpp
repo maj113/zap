@@ -17,28 +17,6 @@ using namespace llvm::opt;
 
 Action::~Action() = default;
 
-const char *Action::getClassName(ActionClass AC) {
-  switch (AC) {
-  case InputClass: return "input";
-  case BindArchClass: return "bind-arch";
-  case PreprocessJobClass: return "preprocessor";
-  case PrecompileJobClass: return "precompiler";
-  case CompileJobClass: return "compiler";
-  case BackendJobClass: return "backend";
-  case AssembleJobClass: return "assembler";
-  case LinkJobClass: return "linker";
-  case LipoJobClass: return "lipo";
-  case DsymutilJobClass: return "dsymutil";
-  case VerifyDebugInfoJobClass: return "verify-debug-info";
-  case StaticLibJobClass:
-    return "static-lib-linker";
-  case ObjcopyJobClass:
-    return "objcopy";
-  }
-
-  llvm_unreachable("invalid class");
-}
-
 void InputAction::anchor() {}
 
 
@@ -47,7 +25,7 @@ InputAction::InputAction(const Arg &_Input, types::ID _Type, StringRef _Id)
 
 void BindArchAction::anchor() {}
 
-BindArchAction::BindArchAction(Action *Input, BoundArch ArchName)
+BindArchAction::BindArchAction(Action *Input, StringRef ArchName)
     : Action(BindArchClass, Input), ArchName(ArchName) {}
 
 void JobAction::anchor() {}
@@ -67,12 +45,6 @@ void PrecompileJobAction::anchor() {}
 
 PrecompileJobAction::PrecompileJobAction(Action *Input, types::ID OutputType)
     : JobAction(PrecompileJobClass, Input, OutputType) {}
-
-PrecompileJobAction::PrecompileJobAction(ActionClass Kind, Action *Input,
-                                         types::ID OutputType)
-    : JobAction(Kind, Input, OutputType) {
-  assert(isa<PrecompileJobAction>((Action*)this) && "invalid action kind");
-}
 
 void CompileJobAction::anchor() {}
 

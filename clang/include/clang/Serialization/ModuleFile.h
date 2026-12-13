@@ -50,12 +50,6 @@ enum ModuleKind {
   /// File is a PCH file treated as such.
   MK_PCH,
 
-  /// File is a PCH file treated as the preamble.
-  MK_Preamble,
-
-  /// File is a PCH file treated as the actual main file.
-  MK_MainFile,
-
   /// File is from a prebuilt module path.
   MK_PrebuiltModule
 };
@@ -398,28 +392,6 @@ public:
 
   /// The offset of the start of the set of defined macros.
   uint64_t MacroStartOffset = 0;
-
-  // === Detailed PreprocessingRecord ===
-
-  /// The cursor to the start of the (optional) detailed preprocessing
-  /// record block.
-  llvm::BitstreamCursor PreprocessorDetailCursor;
-
-  /// The offset of the start of the preprocessor detail cursor.
-  uint64_t PreprocessorDetailStartOffset = 0;
-
-  /// Base preprocessed entity ID for preprocessed entities local to
-  /// this module.
-  serialization::PreprocessedEntityID BasePreprocessedEntityID = 0;
-
-  const PPEntityOffset *PreprocessedEntityOffsets = nullptr;
-  unsigned NumPreprocessedEntities = 0;
-
-  /// Base ID for preprocessed skipped ranges local to this module.
-  unsigned BasePreprocessedSkippedRangeID = 0;
-
-  const PPSkippedRange *PreprocessedSkippedRangeOffsets = nullptr;
-  unsigned NumPreprocessedSkippedRanges = 0;
 
   // === Header search information ===
 

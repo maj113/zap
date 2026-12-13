@@ -10,7 +10,6 @@
 #define LLVM_CLANG_DRIVER_ACTION_H
 
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/Types.h"
 #include "clang/Driver/Util.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -72,8 +71,6 @@ public:
     JobClassLast = ObjcopyJobClass
   };
 
-  static const char *getClassName(ActionClass AC);
-
 private:
   ActionClass Kind;
 
@@ -93,8 +90,6 @@ protected:
 
 public:
   virtual ~Action();
-
-  const char *getClassName() const { return Action::getClassName(getKind()); }
 
   ActionClass getKind() const { return Kind; }
   types::ID getType() const { return Type; }
@@ -138,12 +133,12 @@ class BindArchAction : public Action {
 
   /// The architecture to bind, or empty if the default architecture
   /// should be bound.
-  BoundArch ArchName;
+  StringRef ArchName;
 
 public:
-  BindArchAction(Action *Input, BoundArch ArchName);
+  BindArchAction(Action *Input, StringRef ArchName);
 
-  BoundArch getArch() const { return ArchName; }
+  StringRef getArch() const { return ArchName; }
 
   static bool classof(const Action *A) {
     return A->getKind() == BindArchClass;
@@ -177,9 +172,6 @@ public:
 
 class PrecompileJobAction : public JobAction {
   void anchor() override;
-
-protected:
-  PrecompileJobAction(ActionClass Kind, Action *Input, types::ID OutputType);
 
 public:
   PrecompileJobAction(Action *Input, types::ID OutputType);

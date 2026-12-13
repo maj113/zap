@@ -13,23 +13,6 @@
 #include "llvm/TargetParser/Triple.h"
 using namespace clang;
 
-StringRef clang::languageToString(Language L) {
-  switch (L) {
-  case Language::Unknown:
-    return "Unknown";
-  case Language::Asm:
-    return "Asm";
-  case Language::LLVM_IR:
-    return "LLVM IR";
-  case Language::C:
-    return "C";
-  case Language::CXX:
-    return "C++";
-  }
-
-  llvm_unreachable("unhandled language kind");
-}
-
 #define LANGSTANDARD(id, name, lang, desc, features, version)                  \
   static const LangStandard Lang_##id = {name, desc, features, Language::lang, \
                                          version};
@@ -54,14 +37,6 @@ LangStandard::Kind LangStandard::getLangKind(StringRef Name) {
 #define LANGSTANDARD_ALIAS(id, alias) .Case(alias, lang_##id)
 #include "clang/Basic/LangStandards.def"
       .Default(lang_unspecified);
-}
-
-const LangStandard *LangStandard::getLangStandardForName(StringRef Name) {
-  Kind K = getLangKind(Name);
-  if (K == lang_unspecified)
-    return nullptr;
-
-  return &getLangStandardForKind(K);
 }
 
 LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,

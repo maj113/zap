@@ -74,7 +74,6 @@ public:
 
 static bool EvaluateDirectiveSubExpr(PPValue &LHS, unsigned MinPrec,
                                      Token &PeekTok, bool ValueLive,
-                                     bool &IncludedUndefinedIds,
                                      Preprocessor &PP);
 
 /// DefinedTracker - This struct is used while parsing expressions to keep track
@@ -95,7 +94,6 @@ struct DefinedTracker {
   /// TheMacro - When the state is DefinedMacro or NotDefinedMacro, this
   /// indicates the macro that was checked.
   IdentifierInfo *TheMacro;
-  bool IncludedUndefinedIds = false;
 };
 
 /// EvaluateDefined - Process a 'defined(sym)' expression.
@@ -124,7 +122,6 @@ static bool EvaluateDefined(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
   MacroDefinition Macro = PP.getMacroDefinition(II);
   Result.Val = !!Macro;
   Result.Val.setIsUnsigned(false); // Result is signed intmax_t.
-  DT.IncludedUndefinedIds = !Macro;
 
   PP.emitMacroExpansionWarnings(
       PeekTok,
@@ -270,7 +267,6 @@ static bool EvaluateValue(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
         Result.Val.setIsUnsigned(false); // "0" is signed intmax_t 0.
         Result.setIdentifier(II);
         Result.setRange(PeekTok.getLocation());
-        DT.IncludedUndefinedIds = true;
         PP.LexNonComment(PeekTok);
         return false;
       }
@@ -440,8 +436,7 @@ static bool EvaluateValue(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
       // Just use DT unmodified as our result.
     } else {
       // Otherwise, we have something like (x+y), and we consumed '(x'.
-      if (EvaluateDirectiveSubExpr(Result, 1, PeekTok, ValueLive,
-                                   DT.IncludedUndefinedIds, PP))
+      if (EvaluateDirectiveSubExpr(Result, 1, PeekTok, ValueLive, PP))
         return true;
 
       if (PeekTok.isNot(tok::r_paren)) {
@@ -581,22 +576,7 @@ static void diagnoseUnexpectedOperator(Preprocessor &PP, PPValue &LHS,
 /// evaluation, such as division by zero warnings.
 static bool EvaluateDirectiveSubExpr(PPValue &LHS, unsigned MinPrec,
                                      Token &PeekTok, bool ValueLive,
-                                     bool &IncludedUndefinedIds,
                                      Preprocessor &PP) {
-  if ((PP.getPreprocessorOpts().SingleFileParseMode ||
-       PP.getPreprocessorOpts().SingleModuleParseMode) &&
-      IncludedUndefinedIds) {
-    // The single-{file,module}-parse mode behavior kicks in as soon as single
-    // identifier is undefined. If we've already seen one, there's no point in
-    // continuing with the rest of the expression. Besides saving work, this
-    // also prevents calling undefined function-like macros.
-    // If the directive already ended (e.g. due to unclosed '('), there is
-    // nothing left to discard.
-    if (PeekTok.isNot(tok::eod))
-      PP.DiscardUntilEndOfDirective(PeekTok);
-    return true;
-  }
-
   unsigned PeekPrec = getPrecedence(PeekTok.getKind());
   // If this token isn't valid, report the error.
   if (PeekPrec == ~0U) {
@@ -635,7 +615,6 @@ static bool EvaluateDirectiveSubExpr(PPValue &LHS, unsigned MinPrec,
     // Parse the RHS of the operator.
     DefinedTracker DT;
     if (EvaluateValue(RHS, PeekTok, DT, RHSIsLive, PP)) return true;
-    IncludedUndefinedIds = DT.IncludedUndefinedIds;
 
     // Remember the precedence of this operator and get the precedence of the
     // operator immediately to the right of the RHS.
@@ -666,8 +645,7 @@ static bool EvaluateDirectiveSubExpr(PPValue &LHS, unsigned MinPrec,
       RHSPrec = ThisPrec+1;
 
     if (PeekPrec >= RHSPrec) {
-      if (EvaluateDirectiveSubExpr(RHS, RHSPrec, PeekTok, RHSIsLive,
-                                   IncludedUndefinedIds, PP))
+      if (EvaluateDirectiveSubExpr(RHS, RHSPrec, PeekTok, RHSIsLive, PP))
         return true;
       PeekPrec = getPrecedence(PeekTok.getKind());
     }
@@ -834,9 +812,8 @@ static bool EvaluateDirectiveSubExpr(PPValue &LHS, unsigned MinPrec,
 
       // Parse anything after the : with the same precedence as ?.  We allow
       // things of equal precedence because ?: is right associative.
-      if (EvaluateDirectiveSubExpr(AfterColonVal, ThisPrec,
-                                   PeekTok, AfterColonLive,
-                                   IncludedUndefinedIds, PP))
+      if (EvaluateDirectiveSubExpr(AfterColonVal, ThisPrec, PeekTok,
+                                   AfterColonLive, PP))
         return true;
 
       // Now that we have the condition, the LHS and the RHS of the :, evaluate.
@@ -905,10 +882,7 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
     // We cannot trust the source range from the value because there was a
     // parse error. Track the range manually -- the end of the directive is the
     // end of the condition range.
-    return {std::nullopt,
-            false,
-            DT.IncludedUndefinedIds,
-            {ExprStartLoc, Tok.getLocation()}};
+    return {std::nullopt, false, {ExprStartLoc, Tok.getLocation()}};
   }
 
   EvaluatedDefined = DT.State != DefinedTracker::Unknown;
@@ -924,22 +898,18 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
 
     bool IsNonZero = ResVal.Val != 0;
     SourceRange ValRange = ResVal.getRange();
-    return {std::move(ResVal.Val), IsNonZero, DT.IncludedUndefinedIds,
-            ValRange};
+    return {std::move(ResVal.Val), IsNonZero, ValRange};
   }
 
   // Otherwise, we must have a binary operator (e.g. "#if 1 < 2"), so parse the
   // operator and the stuff after it.
-  if (EvaluateDirectiveSubExpr(ResVal, getPrecedence(tok::question),
-                               Tok, true, DT.IncludedUndefinedIds, *this)) {
+  if (EvaluateDirectiveSubExpr(ResVal, getPrecedence(tok::question), Tok,
+                               true, *this)) {
     // Parse error, skip the rest of the macro line.
     if (Tok.isNot(tok::eod))
       DiscardUntilEndOfDirective(Tok);
 
-    return {std::nullopt,
-            false,
-            DT.IncludedUndefinedIds,
-            {ExprStartLoc, Tok.getLocation()}};
+    return {std::nullopt, false, {ExprStartLoc, Tok.getLocation()}};
   }
 
   if (CheckForEoD) {
@@ -955,7 +925,7 @@ Preprocessor::EvaluateDirectiveExpression(IdentifierInfo *&IfNDefMacro,
 
   bool IsNonZero = ResVal.Val != 0;
   SourceRange ValRange = ResVal.getRange();
-  return {std::move(ResVal.Val), IsNonZero, DT.IncludedUndefinedIds, ValRange};
+  return {std::move(ResVal.Val), IsNonZero, ValRange};
 }
 
 Preprocessor::DirectiveEvalResult

@@ -1175,9 +1175,6 @@ def warn_no_support_for_eval_method_source_on_m32 : Warning<
   "setting the floating point evaluation method to `source` on a target "
   "without SSE is not supported">, InGroup<Pragmas>;
 // - #pragma __debug
-def warn_pragma_debug_dependent_argument : Warning<
-  "%select{value|type}0-dependent expression passed as an argument to debug "
-  "command">, InGroup<IgnoredPragmas>;
 
 // OpenMP support.
 def warn_pragma_omp_ignored : Warning<
@@ -1245,8 +1242,6 @@ def err_module_expected_semi : Error<
   "expected ';' after module name">;
 def err_expected_semi_after_module_or_import
   : Error<"%0 directive must end with a ';'">;
-def note_module_declared_here : Note<
-  "%select{module|import}0 directive defined here">;
 def err_global_module_introducer_not_at_start : Error<
   "'module;' introducing a global module fragment can appear only "
   "at the start of the translation unit">;
@@ -1264,7 +1259,6 @@ def err_partition_import_outside_module : Error<
 def err_import_in_wrong_fragment : Error<
   "module%select{| partition}0 imports cannot be in the %select{global|private}1 module fragment">;
 
-def err_export_empty : Error<"export declaration cannot be empty">;
 }
 
 let CategoryName = "Generics Issue" in {

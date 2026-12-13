@@ -69,7 +69,6 @@ namespace clang {
 
 class CommentHandler;
 class DirectoryEntry;
-class EmptylineHandler;
 class ExternalPreprocessorSource;
 class FileEntry;
 class FileManager;
@@ -77,7 +76,6 @@ class HeaderSearch;
 class MacroArgs;
 class PragmaHandler;
 class PragmaNamespace;
-class PreprocessingRecord;
 class PreprocessorLexer;
 class PreprocessorOptions;
 class ScratchBuffer;
@@ -320,14 +318,10 @@ class Preprocessor {
 
   /// Pragma handlers of the original source is stored here during the
   /// parsing of a model file.
-  std::unique_ptr<PragmaNamespace> PragmaHandlersBackup;
 
   /// Tracks all of the comment handlers that the client registered
   /// with this preprocessor.
   std::vector<CommentHandler *> CommentHandlers;
-
-  /// Empty line handler.
-  EmptylineHandler *Emptyline = nullptr;
 
   /// True to avoid tearing down the lexer etc on EOF
   bool IncrementalProcessing = false;
@@ -649,14 +643,6 @@ private:
   /// \#pragma clang assume_nonnull begin.
   SourceLocation PragmaAssumeNonNullLoc;
 
-  /// Set only for preambles which end with an active
-  /// \#pragma clang assume_nonnull begin.
-  ///
-  /// When the preamble is loaded into the main file,
-  /// `PragmaAssumeNonNullLoc` will be set to this to
-  /// replay the unterminated assume_nonnull.
-  SourceLocation PreambleRecordedPragmaAssumeNonNullLoc;
-
   /// The directory that the main file should be considered to occupy,
   /// if it does not correspond to a real file (as happens when building a
   /// module).
@@ -665,8 +651,6 @@ private:
   /// The number of bytes that we will initially skip when entering the
   /// main file, along with a flag that indicates whether skipping this number
   /// of bytes will place the lexer at the start of a line.
-  ///
-  /// This is used when loading a precompiled preamble.
   std::pair<int, bool> SkipMainFilePreamble;
 
   /// Implicit input directives waiting to be entered after a global module
@@ -712,70 +696,11 @@ private:
   SourceLocation MaxTokensOverrideLoc;
 
 public:
-  struct PreambleSkipInfo {
-    SourceLocation HashTokenLoc;
-    SourceLocation IfTokenLoc;
-    bool FoundNonSkipPortion;
-    bool FoundElse;
-    SourceLocation ElseLoc;
-
-    PreambleSkipInfo(SourceLocation HashTokenLoc, SourceLocation IfTokenLoc,
-                     bool FoundNonSkipPortion, bool FoundElse,
-                     SourceLocation ElseLoc)
-        : HashTokenLoc(HashTokenLoc), IfTokenLoc(IfTokenLoc),
-          FoundNonSkipPortion(FoundNonSkipPortion), FoundElse(FoundElse),
-          ElseLoc(ElseLoc) {}
-  };
-
   using IncludedFilesSet = llvm::DenseSet<const FileEntry *>;
 
 private:
   friend class ASTReader;
   friend class MacroArgs;
-
-  class PreambleConditionalStackStore {
-    enum State {
-      Off = 0,
-      Recording = 1,
-      Replaying = 2,
-    };
-
-  public:
-    PreambleConditionalStackStore() = default;
-
-    void startRecording() { ConditionalStackState = Recording; }
-    void startReplaying() { ConditionalStackState = Replaying; }
-    bool isRecording() const { return ConditionalStackState == Recording; }
-    bool isReplaying() const { return ConditionalStackState == Replaying; }
-
-    ArrayRef<PPConditionalInfo> getStack() const {
-      return ConditionalStack;
-    }
-
-    void doneReplaying() {
-      ConditionalStack.clear();
-      ConditionalStackState = Off;
-    }
-
-    void setStack(ArrayRef<PPConditionalInfo> s) {
-      if (!isRecording() && !isReplaying())
-        return;
-      ConditionalStack.clear();
-      ConditionalStack.append(s.begin(), s.end());
-    }
-
-    bool hasRecordedPreamble() const { return !ConditionalStack.empty(); }
-
-    bool reachedEOFWhileSkipping() const { return SkipInfo.has_value(); }
-
-    void clearSkipInfo() { SkipInfo.reset(); }
-
-    std::optional<PreambleSkipInfo> SkipInfo;
-
-  private:
-    SmallVector<PPConditionalInfo, 4> ConditionalStack;
-    State ConditionalStackState = Off;
-  } PreambleConditionalStack;
 
   /// The current top of the stack that we're lexing from if
   /// not expanding a macro and we are lexing directly from source code.
@@ -1142,13 +1067,6 @@ private:
   SmallVector<Token, 16> MacroExpandedTokens;
   std::vector<std::pair<TokenLexer *, size_t>> MacroExpandingLexersStack;
 
-  /// A record of the macro definitions and expansions that
-  /// occurred during preprocessing.
-  ///
-  /// This is an optional side structure that can be enabled with
-  /// \c createPreprocessingRecord() prior to preprocessing.
-  PreprocessingRecord *Record = nullptr;
-
   /// Cached tokens state.
   using CachedTokensTy = SmallVector<Token, 1>;
 
@@ -1204,17 +1122,6 @@ public:
   /// \param Target is owned by the caller and must remain valid for the
   /// lifetime of the preprocessor.
   void Initialize(const TargetInfo &Target);
-
-  /// Initialize the preprocessor to parse a model file
-  ///
-  /// To parse model files the preprocessor of the original source is reused to
-  /// preserver the identifier table. However to avoid some duplicate
-  /// information in the preprocessor some cleanup is needed before it is used
-  /// to parse model files. This method does that cleanup.
-  void InitializeForModelFile();
-
-  /// Cleanup after model file parsing
-  void FinalizeForModelFile();
 
   /// Retrieve the preprocessor options used to initialize this preprocessor.
   const PreprocessorOptions &getPreprocessorOpts() const { return PPOpts; }
@@ -1326,7 +1233,6 @@ public:
                                                 std::move(Callbacks));
     Callbacks = std::move(C);
   }
-  void removePPCallbacks();
   /// \}
 
   /// Get the number of tokens processed so far.
@@ -1465,11 +1371,6 @@ public:
     return {};
   }
 
-  /// Get the list of submodules that we're currently building.
-  ArrayRef<BuildingSubmoduleInfo> getBuildingSubmodules() const {
-    return BuildingSubmoduleStack;
-  }
-
   /// \{
   /// Iterators for the macro history table. Currently defined macros have
   /// IdentifierInfo::hasMacroDefinition() set and an empty
@@ -1570,11 +1471,6 @@ public:
   /// Install empty handlers for all pragmas (making them ignored).
   void IgnorePragmas();
 
-  /// Set empty line handler.
-  void setEmptylineHandler(EmptylineHandler *Handler) { Emptyline = Handler; }
-
-  EmptylineHandler *getEmptylineHandler() const { return Emptyline; }
-
   /// Add the specified comment handler to the preprocessor.
   void addCommentHandler(CommentHandler *Handler);
 
@@ -1582,14 +1478,6 @@ public:
   ///
   /// It is an error to remove a handler that has not been registered.
   void removeCommentHandler(CommentHandler *Handler);
-
-  /// Retrieve the preprocessing record, or NULL if there is no
-  /// preprocessing record.
-  PreprocessingRecord *getPreprocessingRecord() const { return Record; }
-
-  /// Create a new preprocessing record, which will keep track of
-  /// all macro expansions, macro definitions, etc.
-  void createPreprocessingRecord();
 
   /// Enter the specified FileID as the main source file,
   /// which implicitly adds the builtin defines etc.
@@ -1746,8 +1634,6 @@ public:
 
   void CollectPPImportSuffix(SmallVectorImpl<Token> &Toks,
                              bool StopUntilEOD = false);
-  bool CollectPPImportSuffixAndEnterStream(SmallVectorImpl<Token> &Toks,
-                                           bool StopUntilEOD = false);
 
   void makeModuleVisible(Module *M, SourceLocation Loc,
                          bool IncludeExports = true);
@@ -1977,28 +1863,13 @@ public:
     PragmaAssumeNonNullLoc = Loc;
   }
 
-  /// Get the location of the recorded unterminated \#pragma clang
-  /// assume_nonnull begin in the preamble, if one exists.
-  ///
-  /// Returns an invalid location if the premable did not end with
-  /// such a pragma active or if there is no recorded preamble.
-  SourceLocation getPreambleRecordedPragmaAssumeNonNullLoc() const {
-    return PreambleRecordedPragmaAssumeNonNullLoc;
-  }
-
-  /// Record the location of the unterminated \#pragma clang
-  /// assume_nonnull begin in the preamble.
-  void setPreambleRecordedPragmaAssumeNonNullLoc(SourceLocation Loc) {
-    PreambleRecordedPragmaAssumeNonNullLoc = Loc;
-  }
-
   /// Set the directory in which the main file should be considered
   /// to have been found, if it is not a real file.
   void setMainFileDir(DirectoryEntryRef Dir) { MainFileDir = Dir; }
 
   /// Instruct the preprocessor to skip part of the main source file.
   ///
-  /// \param Bytes The number of bytes in the preamble to skip.
+  /// \param Bytes The number of bytes to skip.
   ///
   /// \param StartOfLine Whether skipping these bytes puts the lexer at the
   /// start of a line.
@@ -2169,12 +2040,6 @@ public:
     return Lexer::isAtEndOfMacroExpansion(loc, SourceMgr, LangOpts, MacroEnd);
   }
 
-  /// Print the token to stderr, used for debugging.
-  void DumpToken(const Token &Tok, bool DumpFlags = false) const;
-  void DumpLocation(SourceLocation Loc) const;
-  void DumpMacro(const MacroInfo &MI) const;
-  void dumpMacroInfo(const IdentifierInfo *II);
-
   /// Given a location that specifies the start of a
   /// token, return a new location that specifies a character within the token.
   SourceLocation AdvanceToTokenCharacter(SourceLocation TokStart,
@@ -2267,7 +2132,6 @@ private:
   void diagnoseMissingHeaderInUmbrellaDir(const Module &Mod);
 
 public:
-  void PoisonSEHIdentifiers(bool Poison = true); // Borland
 
   /// Callback invoked when the lexer reads an identifier and has
   /// filled in the tokens IdentifierInfo member.
@@ -2560,9 +2424,6 @@ private:
     /// Whether the expression was evaluated as true or not.
     bool Conditional;
 
-    /// True if the expression contained identifiers that were undefined.
-    bool IncludedUndefinedIds;
-
     /// The source range for the expression.
     SourceRange ExprRange;
   };
@@ -2801,38 +2662,7 @@ public:
   OptionalFileEntryRef getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
                                                         SourceLocation MLoc);
 
-  bool isRecordingPreamble() const {
-    return PreambleConditionalStack.isRecording();
-  }
-
-  bool hasRecordedPreamble() const {
-    return PreambleConditionalStack.hasRecordedPreamble();
-  }
-
-  ArrayRef<PPConditionalInfo> getPreambleConditionalStack() const {
-      return PreambleConditionalStack.getStack();
-  }
-
-  void setRecordedPreambleConditionalStack(ArrayRef<PPConditionalInfo> s) {
-    PreambleConditionalStack.setStack(s);
-  }
-
-  void setReplayablePreambleConditionalStack(
-      ArrayRef<PPConditionalInfo> s, std::optional<PreambleSkipInfo> SkipInfo) {
-    PreambleConditionalStack.startReplaying();
-    PreambleConditionalStack.setStack(s);
-    PreambleConditionalStack.SkipInfo = SkipInfo;
-  }
-
-  std::optional<PreambleSkipInfo> getPreambleSkipInfo() const {
-    return PreambleConditionalStack.SkipInfo;
-  }
-
 private:
-  /// After processing predefined file, initialize the conditional stack from
-  /// the preamble.
-  void replayPreambleConditionalStack();
-
   // Macro handling.
   void HandleDefineDirective(Token &Tok, bool ImmediatelyAfterHeaderGuard);
   void HandleUndefDirective();
@@ -2943,46 +2773,8 @@ private:
   /// otherwise.
   SourceLocation CurrentSafeBufferOptOutStart; // It is used to report the start location of an never-closed region.
 
-  using SafeBufferOptOutRegionsTy =
-      SmallVector<std::pair<SourceLocation, SourceLocation>, 16>;
-  // An ordered sequence of "-Wunsafe-buffer-usage" opt-out regions in this
-  // translation unit. Each region is represented by a pair of start and
-  // end locations.
-  SafeBufferOptOutRegionsTy SafeBufferOptOutMap;
-
-  // The "-Wunsafe-buffer-usage" opt-out regions in loaded ASTs.  We use the
-  // following structure to manage them by their ASTs.
-  struct {
-    // A map from unique IDs to region maps of loaded ASTs.  The ID identifies a
-    // loaded AST. See `SourceManager::getUniqueLoadedASTID`.
-    llvm::DenseMap<FileID, SafeBufferOptOutRegionsTy> LoadedRegions;
-
-    // Returns a reference to the safe buffer opt-out regions of the loaded
-    // AST where `Loc` belongs to. (Construct if absent)
-    SafeBufferOptOutRegionsTy &
-    findAndConsLoadedOptOutMap(SourceLocation Loc, SourceManager &SrcMgr) {
-      return LoadedRegions[SrcMgr.getUniqueLoadedASTFileID(Loc)];
-    }
-
-    // Returns a reference to the safe buffer opt-out regions of the loaded
-    // AST where `Loc` belongs to. (This const function returns nullptr if
-    // absent.)
-    const SafeBufferOptOutRegionsTy *
-    lookupLoadedOptOutMap(SourceLocation Loc,
-                          const SourceManager &SrcMgr) const {
-      FileID FID = SrcMgr.getUniqueLoadedASTFileID(Loc);
-      auto Iter = LoadedRegions.find(FID);
-
-      if (Iter == LoadedRegions.end())
-        return nullptr;
-      return &Iter->getSecond();
-    }
-  } LoadedSafeBufferOptOutMap;
 
 public:
-  /// \return true iff the given `Loc` is in a "-Wunsafe-buffer-usage" opt-out
-  /// region.  This `Loc` must be a source location that has been pre-processed.
-  bool isSafeBufferOptOut(const SourceManager&SourceMgr, const SourceLocation &Loc) const;
 
   /// Alter the state of whether this PP currently is in a
   /// "-Wunsafe-buffer-usage" opt-out region.
@@ -2997,28 +2789,12 @@ public:
   bool enterOrExitSafeBufferOptOutRegion(bool isEnter,
                                          const SourceLocation &Loc);
 
-  /// \return true iff this PP is currently in a "-Wunsafe-buffer-usage"
-  ///          opt-out region
-  bool isPPInSafeBufferOptOutRegion();
-
   /// \param StartLoc output argument. It will be set to the start location of
   /// the current "-Wunsafe-buffer-usage" opt-out region iff this function
   /// returns true.
   /// \return true iff this PP is currently in a "-Wunsafe-buffer-usage"
   ///          opt-out region
   bool isPPInSafeBufferOptOutRegion(SourceLocation &StartLoc);
-
-  /// \return a sequence of SourceLocations representing ordered opt-out regions
-  /// specified by
-  /// `\#pragma clang unsafe_buffer_usage begin/end`s of this translation unit.
-  SmallVector<SourceLocation, 64> serializeSafeBufferOptOutMap() const;
-
-  /// \param SrcLocSeqs a sequence of SourceLocations deserialized from a
-  /// record of code `PP_UNSAFE_BUFFER_USAGE`.
-  /// \return true iff the `Preprocessor` has been updated; false `Preprocessor`
-  /// is same as itself before the call.
-  bool setDeserializedSafeBufferOptOutMap(
-      const SmallVectorImpl<SourceLocation> &SrcLocSeqs);
 
   /// Whether we've seen pp-directives which may have changed the preprocessing
   /// state.
@@ -3048,16 +2824,6 @@ public:
   // The handler shall return true if it has pushed any tokens
   // to be read using e.g. EnterToken or EnterTokenStream.
   virtual bool HandleComment(Preprocessor &PP, SourceRange Comment) = 0;
-};
-
-/// Abstract base class that describes a handler that will receive
-/// source ranges for empty lines encountered in the source file.
-class EmptylineHandler {
-public:
-  virtual ~EmptylineHandler();
-
-  // The handler handles empty lines.
-  virtual void HandleEmptyline(SourceRange Range) = 0;
 };
 
 /// Helper class to shuttle information about #embed directives from the

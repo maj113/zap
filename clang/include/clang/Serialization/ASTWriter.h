@@ -58,13 +58,11 @@ class HeaderSearch;
 class HeaderSearchOptions;
 class IdentifierResolver;
 class LangOptions;
-class MacroDefinitionRecord;
 class MacroInfo;
 class Module;
 class ModuleCache;
 class NamedDecl;
 class ObjCInterfaceDecl;
-class PreprocessingRecord;
 class Preprocessor;
 class RecordDecl;
 class Sema;
@@ -363,11 +361,6 @@ private:
   /// table, indexed by the Selector ID (-1).
   std::vector<uint32_t> SelectorOffsets;
 
-  /// Mapping from macro definitions (as they occur in the preprocessing
-  /// record) to the macro IDs.
-  llvm::DenseMap<const MacroDefinitionRecord *,
-                 serialization::PreprocessedEntityID> MacroDefinitions;
-
   /// Cache of indices of anonymous declarations within their lexical
   /// contexts.
   llvm::DenseMap<const Decl *, unsigned> AnonymousDeclarationNumbers;
@@ -591,8 +584,6 @@ private:
   void WriteSourceManagerBlock(SourceManager &SourceMgr);
   void WritePreprocessor(const Preprocessor &PP, bool IsModule);
   void WriteHeaderSearch(const HeaderSearch &HS);
-  void WritePreprocessorDetail(PreprocessingRecord &PPRec,
-                               uint64_t MacroOffsetsBase);
   void WriteSubmodules(Module *WritingModule, ASTContext *Context);
 
   void WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
@@ -955,8 +946,6 @@ private:
   void TypeRead(serialization::TypeIdx Idx, QualType T) override;
   void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override;
   void SelectorRead(serialization::SelectorID ID, Selector Sel) override;
-  void MacroDefinitionRead(serialization::PreprocessedEntityID ID,
-                           MacroDefinitionRecord *MD) override;
   void ModuleRead(serialization::SubmoduleID ID, Module *Mod) override;
 
   // ASTMutationListener implementation.
@@ -1015,8 +1004,6 @@ class PCHGenerator : public SemaConsumer {
   bool AllowASTWithErrors;
 
 protected:
-  ASTWriter &getWriter() { return Writer; }
-  const ASTWriter &getWriter() const { return Writer; }
   SmallVectorImpl<char> &getPCH() const { return Buffer->Data; }
 
   bool isComplete() const { return Buffer->IsComplete; }
@@ -1041,7 +1028,6 @@ public:
   void HandleVTable(CXXRecordDecl *RD) override { Writer.handleVTable(RD); }
   ASTMutationListener *GetASTMutationListener() override;
   ASTDeserializationListener *GetASTDeserializationListener() override;
-  bool hasEmittedPCH() const { return Buffer->IsComplete; }
 };
 
 class CXX20ModulesGenerator : public PCHGenerator {

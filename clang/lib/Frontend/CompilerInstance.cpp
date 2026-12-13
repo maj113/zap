@@ -10,7 +10,6 @@
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
-#include "clang/Basic/AtomicLineLogger.h"
 #include "clang/Basic/CharInfo.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticFrontend.h"
@@ -22,15 +21,10 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
-#include "clang/Frontend/ChainedDiagnosticConsumer.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Frontend/FrontendActions.h"
-#include "clang/Frontend/LogDiagnosticPrinter.h"
-#include "clang/Frontend/SARIFDiagnosticPrinter.h"
-#include "clang/Frontend/SerializedDiagnosticPrinter.h"
 #include "clang/Frontend/TextDiagnosticPrinter.h"
 #include "clang/Frontend/Utils.h"
-#include "clang/Frontend/VerifyDiagnosticConsumer.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
@@ -97,16 +91,6 @@ void CompilerInstance::setDiagnostics(
   Diagnostics = std::move(Value);
 }
 
-void CompilerInstance::setVerboseOutputStream(raw_ostream &Value) {
-  OwnedVerboseOutputStream.reset();
-  VerboseOutputStream = &Value;
-}
-
-void CompilerInstance::setVerboseOutputStream(std::unique_ptr<raw_ostream> Value) {
-  OwnedVerboseOutputStream.swap(Value);
-  VerboseOutputStream = OwnedVerboseOutputStream.get();
-}
-
 void CompilerInstance::setTarget(TargetInfo *Value) { Target = Value; }
 
 bool CompilerInstance::createTarget() {
@@ -150,11 +134,6 @@ void CompilerInstance::setSourceManager(
 
 void CompilerInstance::setPreprocessor(std::shared_ptr<Preprocessor> Value) {
   PP = std::move(Value);
-}
-
-IntrusiveRefCntPtr<ASTContext> CompilerInstance::getASTContextPtr() const {
-  assert(Context && "Compiler instance has no AST context!");
-  return Context;
 }
 
 void CompilerInstance::setASTContext(
@@ -273,93 +252,22 @@ void CompilerInstance::createVirtualFileSystem(
 }
 
 // Diagnostics
-static void SetUpDiagnosticLog(DiagnosticOptions &DiagOpts,
-                               const CodeGenOptions *CodeGenOpts,
-                               DiagnosticsEngine &Diags) {
-  std::error_code EC;
-  std::unique_ptr<raw_ostream> StreamOwner;
-  raw_ostream *OS = &llvm::errs();
-  if (DiagOpts.DiagnosticLogFile != "-") {
-    // Create the output stream.
-    auto FileOS = std::make_unique<llvm::raw_fd_ostream>(
-        DiagOpts.DiagnosticLogFile, EC,
-        llvm::sys::fs::OF_Append | llvm::sys::fs::OF_TextWithCRLF);
-    if (EC) {
-      Diags.Report(diag::warn_fe_cc_log_diagnostics_failure)
-          << DiagOpts.DiagnosticLogFile << EC.message();
-    } else {
-      FileOS->SetUnbuffered();
-      OS = FileOS.get();
-      StreamOwner = std::move(FileOS);
-    }
-  }
-
-  // Chain in the diagnostic client which will log the diagnostics.
-  auto Logger = std::make_unique<LogDiagnosticPrinter>(*OS, DiagOpts,
-                                                        std::move(StreamOwner));
-  if (CodeGenOpts)
-    Logger->setDwarfDebugFlags(CodeGenOpts->DwarfDebugFlags);
-  if (Diags.ownsClient()) {
-    Diags.setClient(
-        new ChainedDiagnosticConsumer(Diags.takeClient(), std::move(Logger)));
-  } else {
-    Diags.setClient(
-        new ChainedDiagnosticConsumer(Diags.getClient(), std::move(Logger)));
-  }
-}
-
-static void SetupSerializedDiagnostics(DiagnosticOptions &DiagOpts,
-                                       DiagnosticsEngine &Diags,
-                                       StringRef OutputFile) {
-  auto SerializedConsumer =
-      clang::serialized_diags::create(OutputFile, DiagOpts);
-
-  if (Diags.ownsClient()) {
-    Diags.setClient(new ChainedDiagnosticConsumer(
-        Diags.takeClient(), std::move(SerializedConsumer)));
-  } else {
-    Diags.setClient(new ChainedDiagnosticConsumer(
-        Diags.getClient(), std::move(SerializedConsumer)));
-  }
-}
-
 void CompilerInstance::createDiagnostics(DiagnosticConsumer *Client,
                                          bool ShouldOwnClient) {
-  Diagnostics = createDiagnostics(getVirtualFileSystem(), getDiagnosticOpts(),
-                                  Client, ShouldOwnClient, &getCodeGenOpts());
-}
-
-IntrusiveRefCntPtr<DiagnosticsEngine> CompilerInstance::createDiagnostics(
-    llvm::vfs::FileSystem &VFS, DiagnosticOptions &Opts,
-    DiagnosticConsumer *Client, bool ShouldOwnClient,
-    const CodeGenOptions *CodeGenOpts) {
+  DiagnosticOptions &Opts = getDiagnosticOpts();
   auto Diags = llvm::makeIntrusiveRefCnt<DiagnosticsEngine>(
       DiagnosticIDs::create(), Opts);
 
-  // Create the diagnostic client for reporting errors or for
-  // implementing -verify.
+  // Create the diagnostic client for reporting errors.
   if (Client) {
     Diags->setClient(Client, ShouldOwnClient);
-  } else if (Opts.getFormat() == DiagnosticOptions::SARIF) {
-    Diags->setClient(new SARIFDiagnosticPrinter(llvm::errs(), Opts));
   } else
     Diags->setClient(new TextDiagnosticPrinter(llvm::errs(), Opts));
 
-  // Chain in -verify checker, if requested.
-  if (Opts.VerifyDiagnostics)
-    Diags->setClient(new VerifyDiagnosticConsumer(*Diags));
-
-  // Chain in -diagnostic-log-file dumper, if requested.
-  if (!Opts.DiagnosticLogFile.empty())
-    SetUpDiagnosticLog(Opts, CodeGenOpts, *Diags);
-
-  if (!Opts.DiagnosticSerializationFile.empty())
-    SetupSerializedDiagnostics(Opts, *Diags, Opts.DiagnosticSerializationFile);
-
   // Configure our handling of diagnostics.
-  ProcessWarningOptions(*Diags, Opts, VFS);
+  ProcessWarningOptions(*Diags, Opts, getVirtualFileSystem());
 
-  return Diags;
+  Diagnostics = std::move(Diags);
 }
 
 // File Manager
@@ -376,51 +284,6 @@ void CompilerInstance::createSourceManager() {
   assert(FileMgr && "FileManager needed for creating SourceManager");
   SourceMgr = llvm::makeIntrusiveRefCnt<SourceManager>(getDiagnostics(),
                                                        getFileManager());
-}
-
-// Initialize the remapping of files to alternative contents, e.g.,
-// those specified through other files.
-static void InitializeFileRemapping(DiagnosticsEngine &Diags,
-                                    SourceManager &SourceMgr,
-                                    FileManager &FileMgr,
-                                    const PreprocessorOptions &InitOpts) {
-  // Remap files in the source manager (with buffers).
-  for (const auto &RB : InitOpts.RemappedFileBuffers) {
-    // Create the file entry for the file that we're mapping from.
-    FileEntryRef FromFile =
-        FileMgr.getVirtualFileRef(RB.first, RB.second->getBufferSize(), 0);
-
-    // Override the contents of the "from" file with the contents of the
-    // "to" file. If the caller owns the buffers, then pass a MemoryBufferRef;
-    // otherwise, pass as a std::unique_ptr<MemoryBuffer> to transfer ownership
-    // to the SourceManager.
-    if (InitOpts.RetainRemappedFileBuffers)
-      SourceMgr.overrideFileContents(FromFile, RB.second->getMemBufferRef());
-    else
-      SourceMgr.overrideFileContents(
-          FromFile, std::unique_ptr<llvm::MemoryBuffer>(RB.second));
-  }
-
-  // Remap files in the source manager (with other files).
-  for (const auto &RF : InitOpts.RemappedFiles) {
-    // Find the file that we're mapping to.
-    OptionalFileEntryRef ToFile = FileMgr.getOptionalFileRef(RF.second);
-    if (!ToFile) {
-      Diags.Report(diag::err_fe_remap_missing_to_file) << RF.first << RF.second;
-      continue;
-    }
-
-    // Create the file entry for the file that we're mapping from.
-    FileEntryRef FromFile =
-        FileMgr.getVirtualFileRef(RF.first, ToFile->getSize(), 0);
-
-    // Override the contents of the "from" file with the contents of
-    // the "to" file.
-    SourceMgr.overrideFileContents(FromFile, *ToFile);
-  }
-
-  SourceMgr.setOverridenFilesKeepOriginalName(
-      InitOpts.RemappedFilesKeepOriginalName);
 }
 
 // Preprocessor
@@ -442,13 +305,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
                                       /*OwnsHeaderSearch=*/true, TUKind);
   getTarget().adjust(getDiagnostics(), getLangOpts());
   PP->Initialize(getTarget());
-
-  if (PPOpts.DetailedRecord)
-    PP->createPreprocessingRecord();
-
-  // Apply remappings to the source manager.
-  InitializeFileRemapping(PP->getDiagnostics(), PP->getSourceManager(),
-                          PP->getFileManager(), PPOpts);
 
   // Predefine macros and configure the preprocessor.
   InitializePreprocessor(*PP, PPOpts, getPCHContainerReader(),
@@ -577,45 +433,28 @@ struct ReadModuleNames : ASTReaderListener {
 
 void CompilerInstance::createPCHExternalASTSource(
     StringRef Path, DisableValidationForModuleKind DisableValidation,
-    bool AllowPCHWithCompilerErrors, void *DeserializationListener,
-    bool OwnDeserializationListener) {
-  bool Preamble = getPreprocessorOpts().PrecompiledPreambleBytes.first != 0;
-  TheASTReader = createPCHExternalASTSource(
-      Path, getHeaderSearchOpts().Sysroot, DisableValidation,
-      AllowPCHWithCompilerErrors, getPreprocessor(), getModuleCache(),
-      getASTContext(), getPCHContainerReader(), getCodeGenOpts(),
-      DependencyCollectors,
-      DeserializationListener, OwnDeserializationListener, Preamble,
-      getFrontendOpts().UseGlobalModuleIndex);
-}
-
-IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
-    StringRef Path, StringRef Sysroot,
-    DisableValidationForModuleKind DisableValidation,
-    bool AllowPCHWithCompilerErrors, Preprocessor &PP, ModuleCache &ModCache,
-    ASTContext &Context, const PCHContainerReader &PCHContainerRdr,
-    const CodeGenOptions &CodeGenOpts,
-    ArrayRef<std::shared_ptr<DependencyCollector>> DependencyCollectors,
-    void *DeserializationListener, bool OwnDeserializationListener,
-    bool Preamble, bool UseGlobalModuleIndex) {
+    bool AllowPCHWithCompilerErrors,
+    ASTDeserializationListener *DeserializationListener) {
+  Preprocessor &PP = getPreprocessor();
+  ASTContext &Context = getASTContext();
+  StringRef Sysroot = getHeaderSearchOpts().Sysroot;
   const HeaderSearchOptions &HSOpts =
       PP.getHeaderSearchInfo().getHeaderSearchOpts();
 
   auto Reader = llvm::makeIntrusiveRefCnt<ASTReader>(
-      PP, ModCache, &Context, PCHContainerRdr, CodeGenOpts,
+      PP, getModuleCache(), &Context, getPCHContainerReader(), getCodeGenOpts(),
       Sysroot.empty() ? "" : Sysroot.data(), DisableValidation,
       AllowPCHWithCompilerErrors, /*AllowConfigurationMismatch*/ false,
       HSOpts.ModulesValidateSystemHeaders,
       HSOpts.ModulesForceValidateUserHeaders,
-      HSOpts.ValidateASTInputFilesContent, UseGlobalModuleIndex);
+      HSOpts.ValidateASTInputFilesContent,
+      +getFrontendOpts().UseGlobalModuleIndex);
 
   // We need the external source to be set up before we read the AST, because
   // eagerly-deserialized declarations may use it.
   Context.setExternalSource(Reader);
 
-  Reader->setDeserializationListener(
-      static_cast<ASTDeserializationListener *>(DeserializationListener),
-      /*TakeOwnership=*/OwnDeserializationListener);
+  Reader->setDeserializationListener(DeserializationListener);
 
   for (auto &Listener : DependencyCollectors)
     Listener->attachToASTReader(*Reader);
@@ -626,15 +465,15 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
                                                    std::move(Listener));
 
   switch (Reader->ReadAST(ModuleFileName::makeExplicit(Path),
-                          Preamble ? serialization::MK_Preamble
-                                   : serialization::MK_PCH,
-                          SourceLocation(), ASTReader::ARR_None)) {
+                          serialization::MK_PCH, SourceLocation(),
+                          ASTReader::ARR_None)) {
   case ASTReader::Success:
     // Set the predefines buffer as suggested by the PCH reader. Typically, the
     // predefines buffer will be empty.
     PP.setPredefines(Reader->getSuggestedPredefines());
     ListenerRef.registerAll();
-    return Reader;
+    TheASTReader = std::move(Reader);
+    return;
 
   case ASTReader::Failure:
     // Unrecoverable failure: don't even try to process the input file.
@@ -651,18 +490,12 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
 
   ListenerRef.markAllUnavailable();
   Context.setExternalSource(nullptr);
-  return nullptr;
+  TheASTReader = nullptr;
 }
 
 void CompilerInstance::createSema(TranslationUnitKind TUKind) {
   TheSema.reset(new Sema(getPreprocessor(), getASTContext(), getASTConsumer(),
                          TUKind));
-
-  // Attach the external sema source if there is any.
-  if (ExternalSemaSrc) {
-    TheSema->addExternalSource(ExternalSemaSrc);
-    ExternalSemaSrc->InitializeSema(*TheSema);
-  }
 }
 
 // Output Files
@@ -722,12 +555,6 @@ std::unique_ptr<raw_pwrite_stream> CompilerInstance::createNullOutputFile() {
 }
 
 // Output Manager
-
-void CompilerInstance::setOutputManager(
-    IntrusiveRefCntPtr<llvm::vfs::OutputBackend> NewOutputs) {
-  assert(!OutputMgr && "Already has an output manager");
-  OutputMgr = std::move(NewOutputs);
-}
 
 void CompilerInstance::createOutputManager() {
   assert(!OutputMgr && "Already has an output manager");
@@ -870,11 +697,6 @@ bool CompilerInstance::ExecuteAction(FrontendAction &Act) {
        << LLVM_VERSION_STRING << " default target "
        << llvm::sys::getDefaultTargetTriple() << "\n";
 
-  // Sort vectors containing toc data and no toc data variables to facilitate
-  // binary search later.
-  llvm::sort(getCodeGenOpts().TocDataVarsUserSpecified);
-  llvm::sort(getCodeGenOpts().NoTocDataVars);
-
   for (const FrontendInputFile &FIF : getFrontendOpts().Inputs) {
     // Reset the ID tables if we are reusing the SourceManager and parsing
     // regular files.
@@ -995,12 +817,7 @@ std::unique_ptr<CompilerInstance> CompilerInstance::cloneForModuleCompileImpl(
   HSOpts.ModulesHashContent = true;
   FrontendOpts.Inputs = {std::move(Input)};
 
-  // Don't free the remapped file buffers; they are owned by our caller.
-  PPOpts.RetainRemappedFileBuffers = true;
-
   DiagnosticOptions &DiagOpts = Invocation->getDiagnosticOpts();
-
-  DiagOpts.VerifyDiagnostics = 0;
   assert(getInvocation().computeContextHash() ==
              Invocation->computeContextHash() &&
          "Module hash mismatch!");
@@ -1114,13 +931,8 @@ CompilerInstance::compileModule(SourceLocation ImportLoc, StringRef ModuleName,
 
   // Execute the action to actually build the module in-place. Use a separate
   // thread so that we get a stack large enough.
-  uint64_t ParentTID = llvm::get_threadid();
   bool Crashed = !llvm::CrashRecoveryContext().RunSafelyOnNewStack(
       [&]() {
-        getModuleCache().getLogger().log()
-            << "module_compile_thread: parent=" << ParentTID
-            << " pcm_compile: " << ModuleFileName;
-
         auto OS = std::make_unique<llvm::raw_svector_ostream>(Buffer);
 
         std::unique_ptr<FrontendAction> Action =
@@ -1895,25 +1707,6 @@ CompilerInstance::loadModule(SourceLocation ImportLoc,
     //   function as the `#include` or `#import` is textual.
 
     MM.cacheModuleLoad(*Path[0].getIdentifierInfo(), Module);
-  } else if (getPreprocessorOpts().SingleModuleParseMode) {
-    // This mimics how findOrCompileModuleAndReadAST() finds the module.
-    Module = getPreprocessor().getHeaderSearchInfo().lookupModule(
-        ModuleName, ImportLoc, true, !IsInclusionDirective);
-    if (Module) {
-      if (PPCallbacks *PPCb = getPreprocessor().getPPCallbacks())
-        PPCb->moduleLoadSkipped(Module);
-      // Mark the module and its submodules as if they were loaded from a PCM.
-      // This prevents emission of the "missing submodule" diagnostic below.
-      std::vector<clang::Module *> Worklist{Module};
-      while (!Worklist.empty()) {
-        clang::Module *M = Worklist.back();
-        Worklist.pop_back();
-        M->IsFromModuleFile = true;
-        for (clang::Module *SubM : M->submodules())
-          Worklist.push_back(SubM);
-      }
-    }
-    MM.cacheModuleLoad(*Path[0].getIdentifierInfo(), Module);
   } else {
     SourceLocation ModuleNameEndLoc = Path.back().getLoc().getLocWithOffset(
         Path.back().getIdentifierInfo()->getLength());
@@ -2231,8 +2024,3 @@ CompilerInstance::lookupMissingImports(StringRef Name,
   return false;
 }
 void CompilerInstance::resetAndLeakSema() { llvm::BuryPointer(takeSema()); }
-
-void CompilerInstance::setExternalSemaSource(
-    IntrusiveRefCntPtr<ExternalSemaSource> ESS) {
-  ExternalSemaSrc = std::move(ESS);
-}

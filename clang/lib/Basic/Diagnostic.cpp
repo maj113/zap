@@ -13,7 +13,6 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/CharInfo.h"
 #include "clang/Basic/DiagnosticDriver.h"
-#include "clang/Basic/DiagnosticError.h"
 #include "clang/Basic/DiagnosticFrontend.h"
 #include "clang/Basic/DiagnosticIDs.h"
 #include "clang/Basic/DiagnosticOptions.h"
@@ -626,25 +625,8 @@ bool DiagnosticsEngine::isSuppressedViaMapping(diag::kind DiagId,
   return DiagSuppressionMapping(DiagId, DiagLoc, getSourceManager());
 }
 
-void DiagnosticsEngine::Report(const StoredDiagnostic &storedDiag) {
-  DiagnosticStorage DiagStorage;
-  DiagStorage.DiagRanges.append(storedDiag.range_begin(),
-                                storedDiag.range_end());
-
-  DiagStorage.FixItHints.append(storedDiag.fixit_begin(),
-                                storedDiag.fixit_end());
-
-  assert(Client && "DiagnosticConsumer not set!");
-  Level DiagLevel = storedDiag.getLevel();
-  Diagnostic Info(this, storedDiag.getLocation(), storedDiag.getID(),
-                  DiagStorage, storedDiag.getMessage());
-  Report(DiagLevel, Info);
-}
-
 void DiagnosticsEngine::Report(Level DiagLevel, const Diagnostic &Info) {
   assert(DiagLevel != Ignored && "Cannot emit ignored diagnostics!");
-  assert(!getDiagnosticIDs()->isTrapDiag(Info.getID()) &&
-         "Trap diagnostics should not be consumed by the DiagnosticsEngine");
   Client->HandleDiagnostic(DiagLevel, Info);
   if (Client->IncludeInDiagnosticCounts()) {
     if (DiagLevel == Warning)
@@ -779,12 +761,6 @@ Diagnostic::Diagnostic(const DiagnosticsEngine *DO,
     : DiagObj(DO), DiagLoc(DiagBuilder.DiagLoc), DiagID(DiagBuilder.DiagID),
       FlagValue(DiagBuilder.FlagValue), DiagStorage(*DiagBuilder.getStorage()) {
 }
-
-Diagnostic::Diagnostic(const DiagnosticsEngine *DO, SourceLocation DiagLoc,
-                       unsigned DiagID, const DiagnosticStorage &DiagStorage,
-                       StringRef StoredDiagMessage)
-    : DiagObj(DO), DiagLoc(DiagLoc), DiagID(DiagID), DiagStorage(DiagStorage),
-      StoredDiagMessage(StoredDiagMessage) {}
 
 DiagnosticConsumer::~DiagnosticConsumer() = default;
 
@@ -1054,11 +1030,6 @@ static const char *getTokenDescForDiagnostic(tok::TokenKind Kind) {
 /// formal arguments into the %0 slots.  The result is appended onto the Str
 /// array.
 void Diagnostic::FormatDiagnostic(SmallVectorImpl<char> &OutStr) const {
-  if (StoredDiagMessage.has_value()) {
-    OutStr.append(StoredDiagMessage->begin(), StoredDiagMessage->end());
-    return;
-  }
-
   StringRef Diag = getDiags()->getDiagnosticIDs()->getDescription(getID());
 
   FormatDiagnostic(Diag.begin(), Diag.end(), OutStr);
@@ -1463,41 +1434,6 @@ void Diagnostic::FormatDiagnostic(const char *DiagStr, const char *DiagEnd,
   OutStr.append(Tree.begin(), Tree.end());
 }
 
-StoredDiagnostic::StoredDiagnostic(DiagnosticsEngine::Level Level, unsigned ID,
-                                   StringRef Message)
-    : ID(ID), Level(Level), Message(Message) {}
-
-StoredDiagnostic::StoredDiagnostic(DiagnosticsEngine::Level Level,
-                                   const Diagnostic &Info)
-    : ID(Info.getID()), Level(Level) {
-  assert(
-      (Info.getLocation().isInvalid() || Info.hasSourceManager()) &&
-      "Valid source location without setting a source manager for diagnostic");
-  if (Info.getLocation().isValid())
-    Loc = FullSourceLoc(Info.getLocation(), Info.getSourceManager());
-  SmallString<64> Message;
-  Info.FormatDiagnostic(Message);
-  this->Message.assign(Message.begin(), Message.end());
-  this->Ranges.assign(Info.getRanges().begin(), Info.getRanges().end());
-  this->FixIts.assign(Info.getFixItHints().begin(), Info.getFixItHints().end());
-}
-
-StoredDiagnostic::StoredDiagnostic(DiagnosticsEngine::Level Level, unsigned ID,
-                                   StringRef Message, FullSourceLoc Loc,
-                                   ArrayRef<CharSourceRange> Ranges,
-                                   ArrayRef<FixItHint> FixIts)
-    : ID(ID), Level(Level), Loc(Loc), Message(Message),
-      Ranges(Ranges.begin(), Ranges.end()),
-      FixIts(FixIts.begin(), FixIts.end()) {}
-
-llvm::raw_ostream &clang::operator<<(llvm::raw_ostream &OS,
-                                     const StoredDiagnostic &SD) {
-  if (SD.getLocation().hasManager())
-    OS << SD.getLocation().printToString(SD.getLocation().getManager()) << ": ";
-  OS << SD.getMessage();
-  return OS;
-}
-
 /// IncludeInDiagnosticCounts - This method (whose default implementation
 ///  returns true) indicates whether the diagnostics handled by this
 ///  DiagnosticConsumer should be included in the number of diagnostics
@@ -1535,5 +1471,3 @@ DiagStorageAllocator::~DiagStorageAllocator() {
           llvm::CrashRecoveryContext::isRecoveringFromCrash()) &&
          "A partial is on the lam");
 }
-
-char DiagnosticError::ID;

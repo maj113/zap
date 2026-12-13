@@ -33,22 +33,7 @@ void AddLinkerInputs(const ToolChain &TC, const InputInfoList &Inputs,
 
 const char *getLDMOption(const llvm::Triple &T, const llvm::opt::ArgList &Args);
 
-void addLinkerCompressDebugSectionsOption(const ToolChain &TC,
-                                          const llvm::opt::ArgList &Args,
-                                          llvm::opt::ArgStringList &CmdArgs);
-
-void renderDebugInfoCompressionArgs(const llvm::opt::ArgList &Args,
-                                    llvm::opt::ArgStringList &CmdArgs,
-                                    const Driver &D, const ToolChain &TC);
-
 void claimNoWarnArgs(const llvm::opt::ArgList &Args);
-
-bool addSanitizerRuntimes(const ToolChain &TC, const llvm::opt::ArgList &Args,
-                          llvm::opt::ArgStringList &CmdArgs, Compilation &C);
-
-void linkSanitizerRuntimeDeps(const ToolChain &TC,
-                              const llvm::opt::ArgList &Args,
-                              llvm::opt::ArgStringList &CmdArgs);
 
 void AddRunTimeLibs(const ToolChain &TC, const Driver &D,
                     llvm::opt::ArgStringList &CmdArgs,
@@ -103,10 +88,6 @@ void addDebugInfoForProfilingArgs(const Driver &D, const ToolChain &TC,
                                   const llvm::opt::ArgList &Args,
                                   llvm::opt::ArgStringList &CmdArgs);
 
-void AddAssemblerKPIC(const ToolChain &ToolChain,
-                      const llvm::opt::ArgList &Args,
-                      llvm::opt::ArgStringList &CmdArgs);
-
 void addArchSpecificRPath(const ToolChain &TC, const llvm::opt::ArgList &Args,
                           llvm::opt::ArgStringList &CmdArgs);
 void addAsNeededOption(const ToolChain &TC, const llvm::opt::ArgList &Args,
@@ -135,11 +116,6 @@ void addDirectoryList(const llvm::opt::ArgList &Args,
                       llvm::opt::ArgStringList &CmdArgs, const char *ArgName,
                       const char *EnvVar);
 
-void AddTargetFeature(const llvm::opt::ArgList &Args,
-                      std::vector<StringRef> &Features,
-                      llvm::opt::OptSpecifier OnOpt,
-                      llvm::opt::OptSpecifier OffOpt, StringRef FeatureName);
-
 std::string getCPUName(const Driver &D, const llvm::opt::ArgList &Args,
                        const llvm::Triple &T, bool FromAs = false);
 
@@ -147,17 +123,6 @@ void getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                        const llvm::opt::ArgList &Args,
                        llvm::opt::ArgStringList &CmdArgs, bool ForAS,
                        bool IsAux = false);
-
-/// Iterate \p Args and convert -mxxx to +xxx and -mno-xxx to -xxx and
-/// append it to \p Features.
-///
-/// Note: Since \p Features may contain default values before calling
-/// this function, or may be appended with entries to override arguments,
-/// entries in \p Features are not unique.
-void handleTargetFeaturesGroup(const Driver &D, const llvm::Triple &Triple,
-                               const llvm::opt::ArgList &Args,
-                               std::vector<StringRef> &Features,
-                               llvm::opt::OptSpecifier Group);
 
 /// If there are multiple +xxx or -xxx features, keep the last one.
 SmallVector<StringRef> unifyTargetFeatures(ArrayRef<StringRef> Features);
@@ -220,10 +185,6 @@ void renderCommonIntegerOverflowOptions(const llvm::opt::ArgList &Args,
 bool shouldEnableVectorizerAtOLevel(const llvm::opt::ArgList &Args,
                                     bool isSlpVec);
 
-/// Enable -floop-interchange based on the optimization level selected.
-void handleInterchangeLoopsArgs(const llvm::opt::ArgList &Args,
-                                llvm::opt::ArgStringList &CmdArgs);
-
 /// Enable -fvectorize based on the optimization level selected.
 void handleVectorizeLoopsArgs(const llvm::opt::ArgList &Args,
                               llvm::opt::ArgStringList &CmdArgs);
@@ -242,17 +203,6 @@ std::string renderComplexRangeOption(LangOptions::ComplexRangeKind Range);
 void setComplexRange(const Driver &D, StringRef NewOpt,
                      LangOptions::ComplexRangeKind NewRange, StringRef &LastOpt,
                      LangOptions::ComplexRangeKind &Range);
-
-// This function expects that the inputs to llvm-link will be specified by the
-// caller, but the output is handled by this function, with the optional ability
-// to set the output filename.
-void constructLLVMLinkCommand(Compilation &C, const Tool &T,
-                              const JobAction &JA,
-                              const InputInfoList &JobInputs,
-                              const llvm::opt::ArgStringList &LinkerInputs,
-                              const InputInfo &Output,
-                              const llvm::opt::ArgList &Args,
-                              const char *OutputFilename = nullptr);
 
 } // end namespace tools
 } // end namespace driver

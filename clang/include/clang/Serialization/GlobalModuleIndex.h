@@ -137,11 +137,6 @@ public:
   /// The caller accepts ownership of the returned object.
   IdentifierIterator *createIdentifierIterator() const;
 
-  /// Retrieve the set of module files on which the given module file
-  /// directly depends.
-  void getModuleDependencies(ModuleFile *File,
-                             llvm::SmallVectorImpl<ModuleFile *> &Dependencies);
-
   /// A set of module files in which we found a result.
   typedef llvm::SmallPtrSet<ModuleFile *, 4> HitSet;
 
@@ -164,9 +159,6 @@ public:
 
   /// Print statistics to standard error.
   void printStats();
-
-  /// Print debugging view to standard error.
-  void dump();
 
   /// Write a global index into the given
   ///

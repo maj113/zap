@@ -12,7 +12,6 @@
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Options/Options.h"
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
@@ -237,43 +236,6 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(Args.MakeArgString(std::string("-implib:") + ImplibName));
   }
 
-  if (TC.getSanitizerArgs(Args).needsFuzzer()) {
-    if (!Args.hasArg(options::OPT_shared))
-      CmdArgs.push_back(
-          Args.MakeArgString(std::string("-wholearchive:") +
-                             TC.getCompilerRTArgString(Args, "fuzzer")));
-    CmdArgs.push_back(Args.MakeArgString("-debug"));
-    // Prevent the linker from padding sections we use for instrumentation
-    // arrays.
-    CmdArgs.push_back(Args.MakeArgString("-incremental:no"));
-  }
-
-  if (TC.getSanitizerArgs(Args).needsAsanRt()) {
-    CmdArgs.push_back(Args.MakeArgString("-debug"));
-    CmdArgs.push_back(Args.MakeArgString("-incremental:no"));
-    CmdArgs.push_back(TC.getCompilerRTArgString(Args, "asan_dynamic"));
-    auto defines = Args.getAllArgValues(options::OPT_D);
-    if (llvm::is_contained(defines, "_DLL")) {
-      // Make sure the dynamic runtime thunk is not optimized out at link time
-      // to ensure proper SEH handling.
-      CmdArgs.push_back(Args.MakeArgString(
-          TC.getArch() == llvm::Triple::x86
-              ? "-include:___asan_seh_interceptor"
-              : "-include:__asan_seh_interceptor"));
-      // Make sure the linker consider all object files from the dynamic runtime
-      // thunk.
-      CmdArgs.push_back(Args.MakeArgString(
-          std::string("-wholearchive:") +
-          TC.getCompilerRT(Args, "asan_dynamic_runtime_thunk")));
-    } else {
-      // Make sure the linker consider all object files from the static runtime
-      // thunk.
-      CmdArgs.push_back(Args.MakeArgString(
-          std::string("-wholearchive:") +
-          TC.getCompilerRT(Args, "asan_static_runtime_thunk")));
-    }
-  }
-
   // Add compiler-rt lib in case if it was explicitly
   // specified as an argument for --rtlib option.
   if (!Args.hasArg(options::OPT_nostdlib)) {
@@ -365,11 +327,6 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
         C.getDriver().Diag(clang::diag::warn_drv_msvc_not_found);
       }
     }
-
-    // Clang handles passing the proper asan libs to the linker, which goes
-    // against link.exe's /INFERASANLIBS which automatically finds asan libs.
-    if (TC.getSanitizerArgs(Args).needsAsanRt())
-      CmdArgs.push_back("/INFERASANLIBS:NO");
 
 #ifdef _WIN32
     // When cross-compiling with VS2017 or newer, link.exe expects to have
@@ -936,7 +893,7 @@ VersionTuple MSVCToolChain::computeMSVCVersion(const Driver *D,
 }
 
 std::string
-MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, BoundArch BA,
+MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, StringRef BA,
                                            types::ID InputType) const {
   // The MSVC version doesn't care about the architecture, even though it
   // may look at the triple internally.
@@ -959,15 +916,9 @@ MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, BoundArch BA,
   return Triple.getTriple();
 }
 
-SanitizerMask MSVCToolChain::getSupportedSanitizers() const {
-  SanitizerMask Res = ToolChain::getSupportedSanitizers();
-  Res &= ~SanitizerKind::CFIMFCall;
-  return Res;
-}
-
 void MSVCToolChain::addClangTargetOptions(const ArgList &DriverArgs,
                                           ArgStringList &CC1Args,
-                                          BoundArch BA) const {
+                                          StringRef BA) const {
   // MSVC STL kindly allows removing all usages of typeid by defining
   // _HAS_STATIC_RTTI to 0. Do so, when compiling with -fno-rtti
   if (DriverArgs.hasFlag(options::OPT_fno_rtti, options::OPT_frtti,

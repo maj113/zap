@@ -89,23 +89,6 @@ void PrettyStackTraceParserEntry::print(raw_ostream &OS) const {
 // Public interface to the file
 //===----------------------------------------------------------------------===//
 
-/// ParseAST - Parse the entire file specified, notifying the ASTConsumer as
-/// the file is parsed.  This inserts the parsed decls into the translation unit
-/// held by Ctx.
-///
-void clang::ParseAST(Preprocessor &PP, ASTConsumer *Consumer,
-                     ASTContext &Ctx, bool PrintStats,
-                     TranslationUnitKind TUKind,
-                     bool SkipFunctionBodies) {
-
-  std::unique_ptr<Sema> S(new Sema(PP, Ctx, *Consumer, TUKind));
-
-  // Recover resources if we crash before exiting this method.
-  llvm::CrashRecoveryContextCleanupRegistrar<Sema> CleanupSema(S.get());
-
-  ParseAST(*S, PrintStats, SkipFunctionBodies);
-}
-
 void clang::ParseAST(Sema &S, bool PrintStats, bool SkipFunctionBodies) {
   // Collect global stats on Decls/Stmts (until we have a module streamer).
   if (PrintStats) {

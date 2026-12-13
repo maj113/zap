@@ -59,7 +59,6 @@ class IdentifierInfo;
 class LangOptions;
 class Preprocessor;
 class SourceManager;
-class StoredDiagnostic;
 
 namespace tok {
 
@@ -927,8 +926,6 @@ public:
   unsigned getNumErrors() const { return NumErrors; }
   unsigned getNumWarnings() const { return NumWarnings; }
 
-  void setNumWarnings(unsigned NumWarnings) { this->NumWarnings = NumWarnings; }
-
   /// Return an ID for a diagnostic with the specified format string and
   /// level.
   ///
@@ -1048,8 +1045,6 @@ public:
   /// which can be an invalid location if no position information is available.
   inline DiagnosticBuilder Report(SourceLocation Loc, unsigned DiagID);
   inline DiagnosticBuilder Report(unsigned DiagID);
-
-  void Report(const StoredDiagnostic &storedDiag);
 
 private:
   // This is private state used by DiagnosticBuilder.  We put it here instead of
@@ -1677,13 +1672,9 @@ class Diagnostic {
   unsigned DiagID;
   std::string FlagValue;
   const DiagnosticStorage &DiagStorage;
-  std::optional<StringRef> StoredDiagMessage;
 
 public:
   Diagnostic(const DiagnosticsEngine *DO, const DiagnosticBuilder &DiagBuilder);
-  Diagnostic(const DiagnosticsEngine *DO, SourceLocation DiagLoc,
-             unsigned DiagID, const DiagnosticStorage &DiagStorage,
-             StringRef StoredDiagMessage);
 
   const DiagnosticsEngine *getDiags() const { return DiagObj; }
   unsigned getID() const { return DiagID; }
@@ -1790,58 +1781,6 @@ public:
   void FormatDiagnostic(const char *DiagStr, const char *DiagEnd,
                         SmallVectorImpl<char> &OutStr) const;
 };
-
-/**
- * Represents a diagnostic in a form that can be retained until its
- * corresponding source manager is destroyed.
- */
-class StoredDiagnostic {
-  unsigned ID;
-  DiagnosticsEngine::Level Level;
-  FullSourceLoc Loc;
-  std::string Message;
-  std::vector<CharSourceRange> Ranges;
-  std::vector<FixItHint> FixIts;
-
-public:
-  StoredDiagnostic() = default;
-  StoredDiagnostic(DiagnosticsEngine::Level Level, const Diagnostic &Info);
-  StoredDiagnostic(DiagnosticsEngine::Level Level, unsigned ID,
-                   StringRef Message);
-  StoredDiagnostic(DiagnosticsEngine::Level Level, unsigned ID,
-                   StringRef Message, FullSourceLoc Loc,
-                   ArrayRef<CharSourceRange> Ranges,
-                   ArrayRef<FixItHint> Fixits);
-
-  /// Evaluates true when this object stores a diagnostic.
-  explicit operator bool() const { return !Message.empty(); }
-
-  unsigned getID() const { return ID; }
-  DiagnosticsEngine::Level getLevel() const { return Level; }
-  const FullSourceLoc &getLocation() const { return Loc; }
-  StringRef getMessage() const { return Message; }
-
-  void setLocation(FullSourceLoc Loc) { this->Loc = Loc; }
-
-  using range_iterator = std::vector<CharSourceRange>::const_iterator;
-
-  range_iterator range_begin() const { return Ranges.begin(); }
-  range_iterator range_end() const { return Ranges.end(); }
-  unsigned range_size() const { return Ranges.size(); }
-
-  ArrayRef<CharSourceRange> getRanges() const { return llvm::ArrayRef(Ranges); }
-
-  using fixit_iterator = std::vector<FixItHint>::const_iterator;
-
-  fixit_iterator fixit_begin() const { return FixIts.begin(); }
-  fixit_iterator fixit_end() const { return FixIts.end(); }
-  unsigned fixit_size() const { return FixIts.size(); }
-
-  ArrayRef<FixItHint> getFixIts() const { return llvm::ArrayRef(FixIts); }
-};
-
-// Simple debug printing of StoredDiagnostic.
-llvm::raw_ostream &operator<<(llvm::raw_ostream &OS, const StoredDiagnostic &);
 
 /// Abstract interface, implemented by clients of the front-end, which
 /// formats and prints fully processed diagnostics. The destructor must be

@@ -531,12 +531,6 @@ public:
     return Modules.contains(Name) || ParsedModules.contains(Name);
   }
 
-  /// Find the module map that defines the top-level module \p Name, without
-  /// loading it.
-  /// For an inferred module, this is the module map that allows inferring it
-  /// and requires loading.
-  OptionalFileEntryRef getModuleMapFileForName(StringRef Name) const;
-
   Module *findOrInferSubmodule(Module *Parent, StringRef Name);
 
   /// Retrieve a module with the given name using lexical name lookup,
@@ -808,9 +802,6 @@ public:
       return nullptr;
     return It->second;
   }
-
-  /// Dump the contents of the module map, for debugging purposes.
-  void dump();
 
   using module_iterator = llvm::StringMap<Module *>::const_iterator;
 

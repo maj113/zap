@@ -56,7 +56,6 @@ endif()
 add_clang_library(clangBasic
   ASTSourceDescriptor.cpp
   Attributes.cpp
-  AtomicLineLogger.cpp
   Builtins.cpp
   BuiltinTraits.cpp
   CLWarnings.cpp
@@ -65,7 +64,6 @@ add_clang_library(clangBasic
   DarwinSDKInfo.cpp
   Diagnostic.cpp
   DiagnosticIDs.cpp
-  DiagnosticOptions.cpp
   FileEntry.cpp
   FileManager.cpp
   IdentifierTable.cpp
@@ -74,20 +72,13 @@ add_clang_library(clangBasic
   MakeSupport.cpp
   Module.cpp
   ObjCRuntime.cpp
-  OffloadArch.cpp
   OperatorPrecedence.cpp
   ProfileList.cpp
-  NoSanitizeList.cpp
-  SanitizerSpecialCaseList.cpp
-  Sanitizers.cpp
-  Sarif.cpp
   SimpleTypoCorrection.cpp
   SourceLocation.cpp
   SourceManager.cpp
-  SourceMgrAdapter.cpp
   Stack.cpp
   StackExhaustionHandler.cpp
-  TargetID.cpp
   TargetInfo.cpp
   Targets.cpp
   Targets/AArch64.cpp

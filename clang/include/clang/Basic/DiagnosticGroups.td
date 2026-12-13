@@ -31,7 +31,6 @@ def GNUAutoType : DiagGroup<"gnu-auto-type">;
 def ArrayBounds : DiagGroup<"array-bounds">;
 def ArrayBoundsPointerArithmetic : DiagGroup<"array-bounds-pointer-arithmetic">;
 def ArrayParameter : DiagGroup<"array-parameter">;
-def AutoDisableVptrSanitizer : DiagGroup<"auto-disable-vptr-sanitizer">;
 def Availability : DiagGroup<"availability">;
 def Section : DiagGroup<"section">;
 def : DiagGroup<"auto-import">;
@@ -164,13 +163,8 @@ def FrameAddress : DiagGroup<"frame-address">;
 def FreeNonHeapObject : DiagGroup<"free-nonheap-object">;
 def DoublePromotion : DiagGroup<"double-promotion">;
 def EnumTooLarge : DiagGroup<"enum-too-large">;
-def UnsupportedNan : DiagGroup<"unsupported-nan">;
-def UnsupportedAbs : DiagGroup<"unsupported-abs">;
 def UnsupportedFPOpt : DiagGroup<"unsupported-floating-point-opt">;
-def UnsupportedCB : DiagGroup<"unsupported-cb">;
-def UnsupportedGPOpt : DiagGroup<"unsupported-gpopt">;
 def UnsupportedTargetOpt : DiagGroup<"unsupported-target-opt">;
-def RISCVBEExperimental : DiagGroup<"riscv-be-experimental">;
 def NonLiteralNullConversion : DiagGroup<"non-literal-null-conversion">;
 def NullConversion : DiagGroup<"null-conversion">;
 def ImplicitConversionFloatingPointToBool :
@@ -325,7 +319,6 @@ def DtorName : DiagGroup<"dtor-name">;
 def DynamicExceptionSpec
     : DiagGroup<"dynamic-exception-spec", [DeprecatedDynamicExceptionSpec]>;
 
-def LibLTO : DiagGroup<"liblto">;
 def : DiagGroup<"disabled-optimization">;
 def : DiagGroup<"discard-qual">;
 def DivZero : DiagGroup<"division-by-zero">;
@@ -750,7 +743,6 @@ def ModuleValidation : DiagGroup<"module-validation">;
 def ModuleConflict : DiagGroup<"module-conflict">;
 def ModuleIncludeDirectiveTranslation : DiagGroup<"module-include-translation">;
 def ModuleMap : DiagGroup<"module-map">;
-def RoundTripCC1Args : DiagGroup<"round-trip-cc1-args">;
 def NewlineEOF : DiagGroup<"newline-eof">;
 def Nullability : DiagGroup<"nullability">;
 def NullabilityDeclSpec : DiagGroup<"nullability-declspec">;
@@ -1022,7 +1014,6 @@ def IgnoredAttributes : DiagGroup<"ignored-attributes",
                                   [DllexportExplicitInstantiation]>;
 def Attributes : DiagGroup<"attributes", [UnknownAttributes,
                                           IgnoredAttributes]>;
-def UnknownSanitizers : DiagGroup<"unknown-sanitizers">;
 def UnnamedTypeTemplateArgs : DiagGroup<"unnamed-type-template-args",
                                         [CXX98CompatUnnamedTypeTemplateArgs]>;
 def UnusedArgument : DiagGroup<"unused-argument">;
@@ -1460,9 +1451,6 @@ def GNU : DiagGroup<"gnu", [GNUAlignofExpression, GNUAnonymousStruct,
 // A warning group for warnings about code that clang accepts but gcc doesn't.
 def GccCompat : DiagGroup<"gcc-compat">;
 
-// A warning group for warnings about code that may be incompatible on AIX.
-def AIXCompat : DiagGroup<"aix-compat">;
-
 // Warnings for Microsoft extensions.
 def MicrosoftCharize : DiagGroup<"microsoft-charize">;
 def MicrosoftDrectveSection : DiagGroup<"microsoft-drectve-section">;
@@ -1575,10 +1563,6 @@ def LinkerWarnings : DiagGroup<"linker-warnings">;
 // OpenMP warnings.
 def SourceUsesOpenMP : DiagGroup<"source-uses-openmp">;
 
-// ClangIR (CIR) warnings emitted by MLIR-side passes routed through clang.
-def ClangIR : DiagGroup<"clangir">;
-def RemarkClangIR : DiagGroup<"remark-clangir">;
-
 // Backend warnings.
 def BackendInlineAsm : DiagGroup<"inline-asm">;
 def BackendSourceMgr : DiagGroup<"source-mgr">;
@@ -1598,16 +1582,6 @@ def ProfileInstrMissing : DiagGroup<"profile-instr-missing">;
 def ProfileInstrOutOfDate : DiagGroup<"profile-instr-out-of-date">;
 def ProfileInstrUnprofiled : DiagGroup<"profile-instr-unprofiled">;
 def MisExpect : DiagGroup<"misexpect">;
-
-// AddressSanitizer frontend instrumentation remarks.
-def SanitizeAddressRemarks : DiagGroup<"sanitize-address">;
-
-// Issues with serialized diagnostics.
-def SerializedDiagnostics : DiagGroup<"serialized-diagnostics">;
-
-// Warnings which cause linking of the runtime libraries like
-// libc and the CRT to be skipped.
-def AVRRtlibLinkingQuirks : DiagGroup<"avr-rtlib-linking-quirks">;
 
 // A warning group related to AArch64 SME function attribues.
 def AArch64SMEAttributes : DiagGroup<"aarch64-sme-attributes">;
@@ -1647,8 +1621,6 @@ def OverflowBehaviorAttributeIgnored
 
 def MaxTokens : DiagGroup<"max-tokens">;
 
-def WebAssemblyExceptionSpec : DiagGroup<"wasm-exception-spec">;
-
 def RTTI : DiagGroup<"rtti">;
 
 // Warnings and extensions to make preprocessor macro usage pedantic.
@@ -1667,18 +1639,9 @@ def ReadOnlyPlacementChecks : DiagGroup<"read-only-types">;
 // Warnings related to _BitInt extension
 def BitIntExtension : DiagGroup<"bit-int-extension">;
 
-// Warnings about misuse of ExtractAPI options.
-def ExtractAPIMisuse : DiagGroup<"extractapi-misuse">;
-
-// Warnings related to the "Scalable Static Analysis Framework" - SSAF.
-def ScalableStaticAnalysis : DiagGroup<"scalable-static-analysis-framework">;
-
 // Warnings about using the non-standard extension having an explicit specialization
 // with a storage class specifier.
 def ExplicitSpecializationStorageClass : DiagGroup<"explicit-specialization-storage-class">;
-
-// Warnings related to the simdlen intrinsic
-def SIMDLen : DiagGroup<"simdlen">;
 
 // Warnings related to -ftrivial-auto-var-init
 def TrivialAutoVarInit : DiagGroup<"trivial-auto-var-init">;
@@ -1686,7 +1649,3 @@ def TrivialAutoVarInit : DiagGroup<"trivial-auto-var-init">;
 // A warning for options that enable a feature that is not yet complete
 def ExperimentalOption : DiagGroup<"experimental-option">;
 
-// Warnings about unguarded usages of AMDGPU target specific constructs
-def UnguardedBuiltinUsageAMDGPU : DiagGroup<"amdgpu-unguarded-builtin-usage">;
-
-def AvailableVisibleAMDGPU : DiagGroup<"amdgpu-av">;

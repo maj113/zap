@@ -55,31 +55,6 @@ void defineCPUMacros(MacroBuilder &Builder, StringRef CPUName, bool Tuning) {
     Builder.defineMacro("__tune_" + CPUName + "__");
 }
 
-void addCygMingDefines(const LangOptions &Opts, MacroBuilder &Builder) {
-  // Mingw and cygwin define __declspec(a) to __attribute__((a)).  Clang
-  // supports __declspec natively under -fdeclspec (also enabled with
-  // -fms-extensions), but we define a no-op __declspec macro anyway for
-  // pre-processor compatibility.
-  if (Opts.DeclSpecKeyword)
-    Builder.defineMacro("__declspec", "__declspec");
-  else
-    Builder.defineMacro("__declspec(a)", "__attribute__((a))");
-
-  if (!Opts.MicrosoftExt) {
-    // Provide macros for all the calling convention keywords.  Provide both
-    // single and double underscore prefixed variants.  These are available on
-    // x64 as well as x86, even though they have no effect.
-    const char *CCs[] = {"cdecl", "stdcall", "fastcall", "thiscall", "pascal"};
-    for (const char *CC : CCs) {
-      std::string GCCSpelling = "__attribute__((__";
-      GCCSpelling += CC;
-      GCCSpelling += "__))";
-      Builder.defineMacro(Twine("_") + CC, GCCSpelling);
-      Builder.defineMacro(Twine("__") + CC, GCCSpelling);
-    }
-  }
-}
-
 //===----------------------------------------------------------------------===//
 // Driver code
 //===----------------------------------------------------------------------===//
@@ -101,13 +76,7 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       return std::make_unique<LinuxTargetInfo<AArch64leTargetInfo>>(Triple,
                                                                     Opts);
     case llvm::Triple::Win32:
-      switch (Triple.getEnvironment()) {
-      case llvm::Triple::GNU:
-        return std::make_unique<MinGWARM64TargetInfo>(Triple, Opts);
-      case llvm::Triple::MSVC:
-      default: // Assume MSVC for unknown environments
-        return std::make_unique<MicrosoftARM64TargetInfo>(Triple, Opts);
-      }
+      return std::make_unique<MicrosoftARM64TargetInfo>(Triple, Opts);
     default:
       return std::make_unique<AArch64leTargetInfo>(Triple, Opts);
     }
@@ -126,15 +95,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
         return std::make_unique<AndroidX86_32TargetInfo>(Triple, Opts);
       }
     }
-    case llvm::Triple::Win32: {
-      switch (Triple.getEnvironment()) {
-      case llvm::Triple::GNU:
-        return std::make_unique<MinGWX86_32TargetInfo>(Triple, Opts);
-      case llvm::Triple::MSVC:
-      default: // Assume MSVC for unknown environments
-        return std::make_unique<MicrosoftX86_32TargetInfo>(Triple, Opts);
-      }
-    }
+    case llvm::Triple::Win32:
+      return std::make_unique<MicrosoftX86_32TargetInfo>(Triple, Opts);
     default:
       return std::make_unique<X86_32TargetInfo>(Triple, Opts);
     }
@@ -153,15 +115,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
         return std::make_unique<AndroidX86_64TargetInfo>(Triple, Opts);
       }
     }
-    case llvm::Triple::Win32: {
-      switch (Triple.getEnvironment()) {
-      case llvm::Triple::GNU:
-        return std::make_unique<MinGWX86_64TargetInfo>(Triple, Opts);
-      case llvm::Triple::MSVC:
-      default: // Assume MSVC for unknown environments
-        return std::make_unique<MicrosoftX86_64TargetInfo>(Triple, Opts);
-      }
-    }
+    case llvm::Triple::Win32:
+      return std::make_unique<MicrosoftX86_64TargetInfo>(Triple, Opts);
     default:
       return std::make_unique<X86_64TargetInfo>(Triple, Opts);
     }

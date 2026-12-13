@@ -8,19 +8,16 @@
 
 #include "Clang.h"
 #include "Arch/AArch64.h"
-#include "clang/Basic/CLWarnings.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/HeaderInclude.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/MakeSupport.h"
-#include "clang/Basic/TargetID.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Distro.h"
 #include "clang/Driver/InputInfo.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/Types.h"
 #include "clang/Options/OptionUtils.h"
 #include "clang/Options/Options.h"
@@ -667,8 +664,7 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
 
   bool RenderedImplicitInclude = false;
   for (const Arg *A : Args.filtered(options::OPT_clang_i_Group)) {
-    if (A->getOption().matches(options::OPT_include) &&
-        D.getProbePrecompiled()) {
+    if (A->getOption().matches(options::OPT_include)) {
       // Handling of gcc-style gch precompiled headers.
       bool IsFirstImplicitInclude = !RenderedImplicitInclude;
       RenderedImplicitInclude = true;
@@ -1388,11 +1384,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
         CmdArgs.push_back("-massembler-no-warn");
       } else if (Value == "--noexecstack") {
         UseNoExecStack = true;
-      } else if (Value.starts_with("-compress-debug-sections") ||
-                 Value.starts_with("--compress-debug-sections") ||
-                 Value == "-nocompress-debug-sections" ||
-                 Value == "--nocompress-debug-sections") {
-        CmdArgs.push_back(Value.data());
       } else if (Value == "--crel") {
         Crel = true;
       } else if (Value == "--no-crel") {
@@ -2727,9 +2718,6 @@ static void RenderDiagnosticsOptions(const Driver &D, const ArgList &Args,
   if (const Arg *A = Args.getLastArg(options::OPT_fdiagnostics_format_EQ)) {
     CmdArgs.push_back("-fdiagnostics-format");
     CmdArgs.push_back(A->getValue());
-    if (StringRef(A->getValue()) == "sarif" ||
-        StringRef(A->getValue()) == "SARIF")
-      D.Diag(diag::warn_drv_sarif_format_unstable);
   }
 
   if (const Arg *A = Args.getLastArg(
@@ -3158,7 +3146,6 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
     CmdArgs.push_back("-dwarf-explicit-import");
 
   renderDwarfFormat(D, T, Args, CmdArgs, EffectiveDWARFVersion);
-  renderDebugInfoCompressionArgs(Args, CmdArgs, D, TC);
 
   // Add in -fdebug-compilation-dir if necessary.
   const char *DebugCompilationDir =
@@ -3276,11 +3263,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       A->render(Args, CmdArgs);
     }
   }
-
-  // Unconditionally claim the printf option now to avoid unused diagnostic.
-  if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
-    PF->claim();
-
 
   // Push all default warning arguments that are specific to
   // the given target.  These come before user provided warning options
@@ -4003,7 +3985,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddLastArg(CmdArgs, options::OPT_fno_knr_functions);
 
-  auto SanitizeArgs = TC.getSanitizerArgs(Args);
   Args.AddLastArg(CmdArgs,
                   options::OPT_fallow_runtime_check_skip_hot_cutoff_EQ);
 
@@ -4018,8 +3999,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   bool AsyncUnwindTables = Args.hasFlag(
       options::OPT_fasynchronous_unwind_tables,
       options::OPT_fno_asynchronous_unwind_tables,
-      (IsAsyncUnwindTablesDefault || SanitizeArgs.needsUnwindTables()) &&
-          !Freestanding);
+      IsAsyncUnwindTablesDefault && !Freestanding);
   bool UnwindTables =
       Args.hasFlag(options::OPT_funwind_tables, options::OPT_fno_unwind_tables,
                    IsSyncUnwindTablesDefault && !Freestanding);
@@ -4141,13 +4121,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         Twine(headerIncludeFilteringKindToString(D.CCPrintHeadersFiltering))));
   }
   Args.AddLastArg(CmdArgs, options::OPT_P);
-
-  if (D.CCLogDiagnostics && !D.CCGenDiagnostics) {
-    CmdArgs.push_back("-diagnostic-log-file");
-    CmdArgs.push_back(!D.CCLogDiagnosticsFilename.empty()
-                          ? D.CCLogDiagnosticsFilename.c_str()
-                          : "-");
-  }
 
   // Give the gen diagnostics more chances to succeed, by avoiding intentional
   // crashes.
@@ -5193,8 +5166,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(Args.MakeArgString("-mprefer-vector-width=" + VecWidth));
 
   Args.AddLastArg(CmdArgs, options::OPT_fshow_overloads_EQ);
-  Args.AddLastArg(CmdArgs,
-                  options::OPT_fsanitize_undefined_strip_path_components_EQ);
 
   // -fdollars-in-identifiers default varies depending on platform and
   // language; only pass if specified.
@@ -5232,12 +5203,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_dI);
 
   Args.AddLastArg(CmdArgs, options::OPT_fmax_tokens_EQ);
-
-  // Handle serialized diagnostics.
-  if (Arg *A = Args.getLastArg(options::OPT__serialize_diags)) {
-    CmdArgs.push_back("-serialize-diagnostic-file");
-    CmdArgs.push_back(Args.MakeArgString(A->getValue()));
-  }
 
   if (Args.hasArg(options::OPT_fretain_comments_from_system_headers))
     CmdArgs.push_back("-fretain-comments-from-system-headers");
@@ -5318,12 +5283,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // This needs to run after -Xclang argument forwarding to pick up the target
-  // features enabled through -Xclang -target-feature flags.
-  SanitizeArgs.addArgs(TC, Args, CmdArgs, InputType);
-
-  Args.AddLastArg(CmdArgs, options::OPT_falloc_token_max_EQ);
-
   // With -save-temps, we want to save the unoptimized bitcode output from the
   // CompileJobAction, use -disable-llvm-passes to get pristine IR generated
   // by the frontend.
@@ -5359,9 +5318,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(FlagsArgString);
     }
   }
-
-  Args.AddAllArgs(CmdArgs,
-                  options::OPT_fsanitize_undefined_ignore_overflow_pattern_EQ);
 
   if (Args.hasFlag(options::OPT_fdevirtualize_speculatively,
                    options::OPT_fno_devirtualize_speculatively,
@@ -5704,7 +5660,6 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
   RenderDebugEnablingArgs(Args, CmdArgs, DebugInfoKind, DwarfVersion,
                           llvm::DebuggerKind::Default);
   renderDwarfFormat(D, Triple, Args, CmdArgs, DwarfVersion);
-  renderDebugInfoCompressionArgs(Args, CmdArgs, D, getToolChain());
 
   // Handle -fPIC et al -- the relocation-model affects the assembler
   // for some targets.

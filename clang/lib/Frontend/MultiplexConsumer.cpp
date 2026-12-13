@@ -69,12 +69,6 @@ void MultiplexASTDeserializationListener::SelectorRead(
     Listeners[i]->SelectorRead(ID, Sel);
 }
 
-void MultiplexASTDeserializationListener::MacroDefinitionRead(
-    serialization::PreprocessedEntityID ID, MacroDefinitionRecord *MD) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->MacroDefinitionRead(ID, MD);
-}
-
 void MultiplexASTDeserializationListener::ModuleRead(
     serialization::SubmoduleID ID, Module *Mod) {
   for (auto &Listener : Listeners)
@@ -279,13 +273,6 @@ MultiplexConsumer::MultiplexConsumer(
             serializationListeners);
   }
 }
-
-MultiplexConsumer::MultiplexConsumer(std::unique_ptr<ASTConsumer> C)
-    : MultiplexConsumer([](std::unique_ptr<ASTConsumer> Consumer) {
-        std::vector<std::unique_ptr<ASTConsumer>> Consumers;
-        Consumers.push_back(std::move(Consumer));
-        return Consumers;
-      }(std::move(C))) {}
 
 MultiplexConsumer::~MultiplexConsumer() {}
 

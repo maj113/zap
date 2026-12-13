@@ -402,8 +402,6 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasArg(options::OPT_Z_Xlinker__no_demangle))
     CmdArgs.push_back("--no-demangle");
 
-  bool NeedsSanitizerDeps = addSanitizerRuntimes(ToolChain, Args, CmdArgs, C);
-  addLinkerCompressDebugSectionsOption(ToolChain, Args, CmdArgs);
   AddLinkerInputs(ToolChain, Inputs, Args, CmdArgs, JA);
 
   // The profile runtime also needs access to system libraries.
@@ -431,9 +429,6 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     if (!Args.hasArg(options::OPT_nodefaultlibs)) {
       if (IsStatic || IsStaticPIE)
         CmdArgs.push_back("--start-group");
-
-      if (NeedsSanitizerDeps)
-        linkSanitizerRuntimeDeps(ToolChain, Args, CmdArgs);
 
       bool WantPthread = Args.hasArg(options::OPT_pthread) ||
                          Args.hasArg(options::OPT_pthreads);
@@ -528,20 +523,6 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
   std::tie(RelocationModel, PICLevel, IsPIE) =
       ParsePICArgs(getToolChain(), Args);
 
-  if (const Arg *A = Args.getLastArg(options::OPT_gz, options::OPT_gz_EQ)) {
-    if (A->getOption().getID() == options::OPT_gz) {
-      CmdArgs.push_back("--compress-debug-sections");
-    } else {
-      StringRef Value = A->getValue();
-      if (Value == "none" || Value == "zlib" || Value == "zstd") {
-        CmdArgs.push_back(
-            Args.MakeArgString("--compress-debug-sections=" + Twine(Value)));
-      } else {
-        D.Diag(diag::err_drv_unsupported_option_argument)
-            << A->getSpelling() << Value;
-      }
-    }
-  }
 
   switch (getToolChain().getArch()) {
   default:
@@ -730,16 +711,7 @@ static bool findBiarchMultilibs(const Driver &D,
   addMultilibFlag(TargetTriple.isArch32Bit(), "-m32", Flags);
   addMultilibFlag(TargetTriple.isArch64Bit() && IsX32, "-mx32", Flags);
 
-  if (!Result.Multilibs.select(D, Flags, Result.SelectedMultilibs))
-    return false;
-
-  if (Result.SelectedMultilibs.back() == Alt64 ||
-      Result.SelectedMultilibs.back() == Alt32 ||
-      Result.SelectedMultilibs.back() == Altx32 ||
-      Result.SelectedMultilibs.back() == Alt32sparc)
-    Result.BiarchSibling = Default;
-
-  return true;
+  return Result.Multilibs.select(D, Flags, Result.SelectedMultilibs);
 }
 
 /// Generic_GCC - A tool chain using the 'gcc' command to perform
@@ -1044,14 +1016,6 @@ void Generic_GCC::GCCInstallationDetector::print(raw_ostream &OS) const {
        << "\n";
 }
 
-bool Generic_GCC::GCCInstallationDetector::getBiarchSibling(Multilib &M) const {
-  if (BiarchSibling) {
-    M = *BiarchSibling;
-    return true;
-  }
-  return false;
-}
-
 void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
     const llvm::Triple &TargetTriple, SmallVectorImpl<std::string> &Prefixes,
     StringRef SysRoot) {
@@ -1209,7 +1173,6 @@ bool Generic_GCC::GCCInstallationDetector::ScanGCCForMultilibs(
   SelectedInstallation.SelectedMultilib =
       Detected.SelectedMultilibs.empty() ? Multilib()
                                          : Detected.SelectedMultilibs.back();
-  BiarchSibling = Detected.BiarchSibling;
 
   return true;
 }
@@ -1810,7 +1773,7 @@ void Generic_ELF::anchor() {}
 
 void Generic_ELF::addClangTargetOptions(const ArgList &DriverArgs,
                                         ArgStringList &CC1Args,
-                                        BoundArch BA) const {
+                                        StringRef BA) const {
   if (!DriverArgs.hasFlag(options::OPT_fuse_init_array,
                           options::OPT_fno_use_init_array, true))
     CC1Args.push_back("-fno-use-init-array");

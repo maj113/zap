@@ -22,7 +22,6 @@ endmacro(clang_diag_gen)
 
 clang_diag_gen(Analysis)
 clang_diag_gen(AST)
-clang_diag_gen(CodeGen)
 clang_diag_gen(Comment)
 clang_diag_gen(Common)
 clang_diag_gen(Driver)
@@ -31,7 +30,6 @@ clang_diag_gen(Lex)
 clang_diag_gen(Parse)
 clang_diag_gen(Sema)
 clang_diag_gen(Serialization)
-clang_diag_gen(Trap)
 clang_tablegen(DiagnosticGroups.inc -gen-clang-diag-groups
   SOURCE Diagnostic.td
   TARGET ClangDiagnosticGroups)
@@ -40,9 +38,9 @@ clang_tablegen(DiagnosticIndexName.inc -gen-clang-diags-index-name
   SOURCE Diagnostic.td
   TARGET ClangDiagnosticIndexName)
 
-clang_tablegen(DiagnosticStableIDs.inc -gen-clang-diags-stable-ids
+clang_tablegen(DiagnosticDescriptions.inc -gen-clang-diags-descriptions
   SOURCE Diagnostic.td
-  TARGET ClangDiagnosticStableIDs)
+  TARGET ClangDiagnosticDescriptions)
 
 clang_tablegen(DiagnosticAllCompatIDs.inc
   -gen-clang-diags-compat-ids

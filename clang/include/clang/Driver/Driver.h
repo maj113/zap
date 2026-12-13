@@ -12,7 +12,6 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/HeaderInclude.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/DriverDiagnostic.h"
 #include "clang/Driver/InputInfo.h"
@@ -157,9 +156,6 @@ public:
   /// The file to log CC_PRINT_HEADERS output to, if enabled.
   std::string CCPrintHeadersFilename;
 
-  /// The file to log CC_LOG_DIAGNOSTICS output to, if enabled.
-  std::string CCLogDiagnosticsFilename;
-
   /// Whether the driver should follow g++ like behavior.
   bool CCCIsCXX() const { return Mode == GXXMode; }
 
@@ -168,10 +164,6 @@ public:
 
   /// Whether the driver should follow gcc like behavior.
   bool CCCIsCC() const { return Mode == GCCMode; }
-
-  /// Only print tool bindings, don't build any jobs.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned CCCPrintBindings : 1;
 
   /// Set CC_PRINT_OPTIONS mode, which is like -v but logs the commands to
   /// CCPrintOptionsFilename or to stderr.
@@ -188,12 +180,6 @@ public:
   /// to "only-direct-system", only system headers that are directly included
   /// from non-system headers are emitted.
   HeaderIncludeFilteringKind CCPrintHeadersFiltering = HIFIL_None;
-
-  /// Set CC_LOG_DIAGNOSTICS mode, which causes the frontend to log diagnostics
-  /// to CCLogDiagnosticsFilename or to stderr, in a stable machine readable
-  /// format.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned CCLogDiagnostics : 1;
 
   /// Whether the driver is generating diagnostics for debugging purposes.
   LLVM_PREFERRED_TYPE(bool)
@@ -247,14 +233,6 @@ private:
   /// system linker.
   std::string PreferredLinker;
 
-  /// Whether to check that input files exist when constructing compilation
-  /// jobs.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned CheckInputsExist : 1;
-  /// Whether to probe for PCH files on disk, in order to upgrade
-  /// -include foo.h to -include-pch foo.h.pch.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ProbePrecompiled : 1;
 
 public:
   // getFinalPhase - Determine which compilation mode we are in and record
@@ -264,9 +242,6 @@ public:
   //       handleArguments.
   phases::ID getFinalPhase(const llvm::opt::ArgList &Args,
                            llvm::opt::Arg **FinalPhaseArg = nullptr) const;
-
-  llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>>
-  executeProgram(llvm::ArrayRef<llvm::StringRef> Args) const;
 
 private:
   /// Certain options suppress the 'no input files' warning.
@@ -332,13 +307,6 @@ public:
   DiagnosticsEngine &getDiags() const { return Diags; }
 
   llvm::vfs::FileSystem &getVFS() const { return *VFS; }
-
-  bool getCheckInputsExist() const { return CheckInputsExist; }
-
-  void setCheckInputsExist(bool Value) { CheckInputsExist = Value; }
-
-  bool getProbePrecompiled() const { return ProbePrecompiled; }
-  void setProbePrecompiled(bool Value) { ProbePrecompiled = Value; }
 
   const char *getPrependArg() const { return PrependArg; }
   void setPrependArg(const char *Value) { PrependArg = Value; }
@@ -479,9 +447,6 @@ public:
   /// @name Helper Methods
   /// @{
 
-  /// PrintActions - Print the list of actions.
-  void PrintActions(const Compilation &C) const;
-
   /// PrintHelp - Print the help text.
   ///
   /// \param ShowHidden - Show hidden options.
@@ -539,7 +504,7 @@ public:
   /// return an InputInfo for the result of running \p A.  Will only construct
   /// jobs for a given (Action, ToolChain, BoundArch) tuple once.
   InputInfoList BuildJobsForAction(
-      Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
+      Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
       bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
       std::map<std::pair<const Action *, std::string>, InputInfoList>
           &CachedResults) const;
@@ -573,7 +538,7 @@ public:
   /// \param AtTopLevel - Whether this is a "top-level" action.
   /// \param MultipleArchs - Whether multiple -arch options were supplied.
   const char *GetNamedOutputPath(Compilation &C, const JobAction &JA,
-                                 const char *BaseInput, BoundArch BA,
+                                 const char *BaseInput, StringRef BA,
                                  bool AtTopLevel, bool MultipleArchs) const;
 
   /// GetTemporaryPath - Return the pathname of a temporary file to use
@@ -637,7 +602,7 @@ private:
   /// jobs specifically for the given action, but will use the cache when
   /// building jobs for the Action's inputs.
   InputInfoList BuildJobsForActionNoCache(
-      Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
+      Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
       bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
       std::map<std::pair<const Action *, std::string>, InputInfoList>
           &CachedResults) const;
@@ -655,15 +620,6 @@ public:
   /// groups were parsed but extra characters remain at the end.
   static bool GetReleaseVersion(StringRef Str, unsigned &Major, unsigned &Minor,
                                 unsigned &Micro, bool &HadExtra);
-
-  /// Parse digits from a string \p Str and fulfill \p Digits with
-  /// the parsed numbers. This method assumes that the max number of
-  /// digits to look for is equal to Digits.size().
-  ///
-  /// \return True if the entire string was parsed and there are
-  /// no extra characters remaining at the end.
-  static bool GetReleaseVersion(StringRef Str,
-                                MutableArrayRef<unsigned> Digits);
   /// Compute the default -fmodule-cache-path.
   /// \return True if the system provides a default cache directory.
   static bool getDefaultModuleCachePath(SmallVectorImpl<char> &Result);

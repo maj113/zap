@@ -756,12 +756,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (LangOpts.GNUCVersion && LangOpts.CPlusPlus11)
     Builder.defineMacro("__GXX_EXPERIMENTAL_CXX0X__");
 
-  if (TI.getTriple().isOSCygMing()) {
-    // Set ABI defining macros for libstdc++ for MinGW and Cygwin, where the
-    // default in libstdc++ differs from the defaults for this target.
-    Builder.defineMacro("__GXX_TYPEINFO_EQUALITY_INLINE", "0");
-  }
-
   if (LangOpts.ObjC) {
     if (LangOpts.ObjCRuntime.isNonFragile()) {
       Builder.defineMacro("__OBJC2__");
@@ -1264,19 +1258,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (TI.getTriple().isOSBinFormatELF())
     Builder.defineMacro("__ELF__");
 
-  if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Address |
-                                 SanitizerKind::KernelAddress))
-    Builder.defineMacro("__SANITIZE_ADDRESS__");
-  if (LangOpts.Sanitize.hasOneOf(SanitizerKind::HWAddress |
-                                 SanitizerKind::KernelHWAddress))
-    Builder.defineMacro("__SANITIZE_HWADDRESS__");
-  if (LangOpts.Sanitize.has(SanitizerKind::Thread))
-    Builder.defineMacro("__SANITIZE_THREAD__");
-  if (LangOpts.Sanitize.has(SanitizerKind::Concurrency))
-    Builder.defineMacro("__SANITIZE_CONCURRENCY__");
-  if (LangOpts.Sanitize.has(SanitizerKind::AllocToken))
-    Builder.defineMacro("__SANITIZE_ALLOC_TOKEN__");
-
   if (LangOpts.PointerFieldProtectionABI)
     Builder.defineMacro("__POINTER_FIELD_PROTECTION_ABI__");
   if (LangOpts.PointerFieldProtectionTagged)
@@ -1405,10 +1386,6 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   } else {
     AddImplicitInputs(Builder);
   }
-
-  // Instruct the preprocessor to skip the preamble.
-  PP.setSkipMainFilePreamble(InitOpts.PrecompiledPreambleBytes.first,
-                             InitOpts.PrecompiledPreambleBytes.second);
 
   // Copy PredefinedBuffer into the Preprocessor.
   PP.setPredefines(std::move(PredefineBuffer));

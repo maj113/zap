@@ -16,7 +16,6 @@
 #include "clang/Driver/Driver.h"
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/Job.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/ToolChain.h"
 #include "clang/Driver/Util.h"
 #include "clang/Frontend/CompilerInvocation.h"
@@ -31,7 +30,6 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/Option.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
@@ -186,26 +184,6 @@ void tools::addPathIfExists(const Driver &D, const Twine &Path,
                             ToolChain::path_list &Paths) {
   if (D.getVFS().exists(Path))
     Paths.push_back(Path.str());
-}
-
-void tools::handleTargetFeaturesGroup(const Driver &D,
-                                      const llvm::Triple &Triple,
-                                      const ArgList &Args,
-                                      std::vector<StringRef> &Features,
-                                      OptSpecifier Group) {
-  std::set<StringRef> Warned;
-  for (const Arg *A : Args.filtered(Group)) {
-    StringRef Name = A->getOption().getName();
-    A->claim();
-
-    // Skip over "-m".
-    assert(Name.starts_with("m") && "Invalid feature name.");
-    Name = Name.substr(1);
-
-    bool IsNegative = Name.consume_front("no-");
-
-    Features.push_back(Args.MakeArgString((IsNegative ? "-" : "+") + Name));
-  }
 }
 
 SmallVector<StringRef>
@@ -365,68 +343,6 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
     return "elf_x86_64";
   default:
     return nullptr;
-  }
-}
-
-void tools::addLinkerCompressDebugSectionsOption(
-    const ToolChain &TC, const llvm::opt::ArgList &Args,
-    llvm::opt::ArgStringList &CmdArgs) {
-  // GNU ld supports --compress-debug-sections=none|zlib|zlib-gnu|zlib-gabi
-  // whereas zlib is an alias to zlib-gabi and zlib-gnu is obsoleted. Therefore
-  // -gz=none|zlib are translated to --compress-debug-sections=none|zlib. -gz
-  // is not translated since ld --compress-debug-sections option requires an
-  // argument.
-  if (const Arg *A = Args.getLastArg(options::OPT_gz_EQ)) {
-    StringRef V = A->getValue();
-    if (V == "none" || V == "zlib" || V == "zstd")
-      CmdArgs.push_back(Args.MakeArgString("--compress-debug-sections=" + V));
-    else
-      TC.getDriver().Diag(diag::err_drv_unsupported_option_argument)
-          << A->getSpelling() << V;
-  }
-}
-
-void tools::renderDebugInfoCompressionArgs(const ArgList &Args,
-                                           ArgStringList &CmdArgs,
-                                           const Driver &D,
-                                           const ToolChain &TC) {
-  const Arg *A = Args.getLastArg(options::OPT_gz_EQ);
-  if (!A)
-    return;
-  if (checkDebugInfoOption(A, Args, D, TC)) {
-    StringRef Value = A->getValue();
-    if (Value == "none") {
-      CmdArgs.push_back("--compress-debug-sections=none");
-    } else if (Value == "zlib") {
-      if (llvm::compression::zlib::isAvailable()) {
-        CmdArgs.push_back(
-            Args.MakeArgString("--compress-debug-sections=" + Twine(Value)));
-      } else {
-        D.Diag(diag::warn_debug_compression_unavailable) << "zlib";
-      }
-    } else if (Value == "zstd") {
-      if (llvm::compression::zstd::isAvailable()) {
-        CmdArgs.push_back(
-            Args.MakeArgString("--compress-debug-sections=" + Twine(Value)));
-      } else {
-        D.Diag(diag::warn_debug_compression_unavailable) << "zstd";
-      }
-    } else {
-      D.Diag(diag::err_drv_unsupported_option_argument)
-          << A->getSpelling() << Value;
-    }
-  }
-}
-
-void tools::AddTargetFeature(const ArgList &Args,
-                             std::vector<StringRef> &Features,
-                             OptSpecifier OnOpt, OptSpecifier OffOpt,
-                             StringRef FeatureName) {
-  if (Arg *A = Args.getLastArg(OnOpt, OffOpt)) {
-    if (A->getOption().matches(OnOpt))
-      Features.push_back(Args.MakeArgString("+" + FeatureName));
-    else
-      Features.push_back(Args.MakeArgString("-" + FeatureName));
   }
 }
 
@@ -807,276 +723,11 @@ void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
   }
 }
 
-static void addSanitizerRuntime(const ToolChain &TC, const ArgList &Args,
-                                ArgStringList &CmdArgs, StringRef Sanitizer,
-                                bool IsShared, bool IsWhole) {
-  // Wrap any static runtimes that must be forced into executable in
-  // whole-archive.
-  if (IsWhole) CmdArgs.push_back("--whole-archive");
-  CmdArgs.push_back(TC.getCompilerRTArgString(
-      Args, Sanitizer, IsShared ? ToolChain::FT_Shared : ToolChain::FT_Static));
-  if (IsWhole)
-    CmdArgs.push_back("--no-whole-archive");
-}
-
-// Tries to use a file with the list of dynamic symbols that need to be exported
-// from the runtime library. Returns true if the file was found.
-static bool addSanitizerDynamicList(const ToolChain &TC, const ArgList &Args,
-                                    ArgStringList &CmdArgs,
-                                    StringRef Sanitizer) {
-  SmallString<128> SanRT(TC.getCompilerRT(Args, Sanitizer));
-  if (llvm::sys::fs::exists(SanRT + ".syms")) {
-    CmdArgs.push_back(Args.MakeArgString("--dynamic-list=" + SanRT + ".syms"));
-    return true;
-  }
-  return false;
-}
-
 void tools::addAsNeededOption(const ToolChain &TC,
                               const llvm::opt::ArgList &Args,
                               llvm::opt::ArgStringList &CmdArgs,
                               bool as_needed) {
   CmdArgs.push_back(as_needed ? "--as-needed" : "--no-as-needed");
-}
-
-void tools::linkSanitizerRuntimeDeps(const ToolChain &TC,
-                                     const llvm::opt::ArgList &Args,
-                                     ArgStringList &CmdArgs) {
-  // Force linking against the system libraries sanitizers depends on
-  // (see PR15823 why this is necessary).
-  addAsNeededOption(TC, Args, CmdArgs, false);
-  // There's no libpthread or librt on Android.
-  if (!TC.getTriple().isAndroid()) {
-    CmdArgs.push_back("-lpthread");
-    CmdArgs.push_back("-lrt");
-  }
-  CmdArgs.push_back("-lm");
-  CmdArgs.push_back("-ldl");
-  // There is no libresolv on Android. On musl
-  // libresolv.a, even if exists, is an empty archive to satisfy POSIX -lresolv
-  // requirement.
-  if (TC.getTriple().isOSLinux() && !TC.getTriple().isAndroid() &&
-      !TC.getTriple().isMusl())
-    CmdArgs.push_back("-lresolv");
-}
-
-static void
-collectSanitizerRuntimes(Compilation &C, const ToolChain &TC,
-                         const ArgList &Args,
-                         SmallVectorImpl<StringRef> &SharedRuntimes,
-                         SmallVectorImpl<StringRef> &StaticRuntimes,
-                         SmallVectorImpl<StringRef> &NonWholeStaticRuntimes,
-                         SmallVectorImpl<StringRef> &HelperStaticRuntimes,
-                         SmallVectorImpl<StringRef> &RequiredSymbols) {
-  assert(!TC.getTriple().isOSDarwin() && "it's not used by Darwin");
-  const SanitizerArgs &SanArgs = TC.getSanitizerArgs(Args);
-  const bool NeedsUbsanRt = SanArgs.needsUbsanRt();
-  const bool NeedsCsanRt = SanArgs.needsCsanRt();
-  // Collect shared runtimes.
-  if (SanArgs.needsSharedRt()) {
-    if (SanArgs.needsAsanRt()) {
-      SharedRuntimes.push_back("asan");
-      if (!Args.hasArg(options::OPT_shared) && !TC.getTriple().isAndroid())
-        HelperStaticRuntimes.push_back("asan-preinit");
-    }
-    if (SanArgs.needsNsanRt())
-      SharedRuntimes.push_back("nsan");
-    if (NeedsUbsanRt) {
-      if (SanArgs.requiresMinimalRuntime())
-        SharedRuntimes.push_back("ubsan_minimal");
-      else
-        SharedRuntimes.push_back("ubsan_standalone");
-    }
-    if (SanArgs.needsScudoRt()) {
-      SharedRuntimes.push_back("scudo_standalone");
-    }
-    if (SanArgs.needsTsanRt())
-      SharedRuntimes.push_back("tsan");
-    if (NeedsCsanRt)
-      SharedRuntimes.push_back("csan");
-    if (SanArgs.needsTysanRt())
-      SharedRuntimes.push_back("tysan");
-    if (SanArgs.needsHwasanRt()) {
-      if (SanArgs.needsHwasanAliasesRt())
-        SharedRuntimes.push_back("hwasan_aliases");
-      else
-        SharedRuntimes.push_back("hwasan");
-      if (!Args.hasArg(options::OPT_shared))
-        HelperStaticRuntimes.push_back("hwasan-preinit");
-    }
-    if (SanArgs.needsRtsanRt() && SanArgs.linkRuntimes())
-      SharedRuntimes.push_back("rtsan");
-  }
-
-  // Always link the static runtime regardless of DSO or executable.
-  if (SanArgs.needsAsanRt())
-    HelperStaticRuntimes.push_back("asan_static");
-
-  // Collect static runtimes.
-  if (Args.hasArg(options::OPT_shared)) {
-    // Don't link static runtimes into DSOs.
-    return;
-  }
-
-  // Each static runtime that has a DSO counterpart above is excluded below,
-  // but runtimes that exist only as static are not affected by needsSharedRt.
-
-  if (!SanArgs.needsSharedRt() && SanArgs.needsAsanRt()) {
-    StaticRuntimes.push_back("asan");
-    if (SanArgs.linkCXXRuntimes())
-      StaticRuntimes.push_back("asan_cxx");
-  }
-
-  if (!SanArgs.needsSharedRt() && SanArgs.needsRtsanRt() &&
-      SanArgs.linkRuntimes())
-    StaticRuntimes.push_back("rtsan");
-
-  if (!SanArgs.needsSharedRt() && SanArgs.needsHwasanRt()) {
-    if (SanArgs.needsHwasanAliasesRt()) {
-      StaticRuntimes.push_back("hwasan_aliases");
-      if (SanArgs.linkCXXRuntimes())
-        StaticRuntimes.push_back("hwasan_aliases_cxx");
-    } else {
-      StaticRuntimes.push_back("hwasan");
-      if (SanArgs.linkCXXRuntimes())
-        StaticRuntimes.push_back("hwasan_cxx");
-    }
-  }
-  if (SanArgs.needsDfsanRt())
-    StaticRuntimes.push_back("dfsan");
-  if (SanArgs.needsLsanRt())
-    StaticRuntimes.push_back("lsan");
-  if (SanArgs.needsMsanRt()) {
-    StaticRuntimes.push_back("msan");
-    if (SanArgs.linkCXXRuntimes())
-      StaticRuntimes.push_back("msan_cxx");
-  }
-  if (!SanArgs.needsSharedRt() && SanArgs.needsNsanRt())
-    StaticRuntimes.push_back("nsan");
-  if (!SanArgs.needsSharedRt() && SanArgs.needsTsanRt()) {
-    StaticRuntimes.push_back("tsan");
-    if (SanArgs.linkCXXRuntimes())
-      StaticRuntimes.push_back("tsan_cxx");
-  }
-  if (!SanArgs.needsSharedRt() && SanArgs.needsTysanRt())
-    StaticRuntimes.push_back("tysan");
-  if (!SanArgs.needsSharedRt() && NeedsUbsanRt) {
-    if (SanArgs.requiresMinimalRuntime()) {
-      StaticRuntimes.push_back("ubsan_minimal");
-    } else {
-      StaticRuntimes.push_back("ubsan_standalone");
-    }
-  }
-  if (!SanArgs.needsSharedRt() && NeedsCsanRt)
-    StaticRuntimes.push_back("csan");
-  if (SanArgs.needsSafeStackRt()) {
-    NonWholeStaticRuntimes.push_back("safestack");
-    RequiredSymbols.push_back("__safestack_init");
-  }
-  if (!(SanArgs.needsSharedRt() && SanArgs.needsUbsanRt())) {
-    if (SanArgs.needsCfiCrossDsoRt())
-      StaticRuntimes.push_back("cfi");
-    if (SanArgs.needsCfiCrossDsoDiagRt())
-      StaticRuntimes.push_back("cfi_diag");
-  }
-  if (SanArgs.linkCXXRuntimes() && !SanArgs.requiresMinimalRuntime() &&
-      ((!SanArgs.needsSharedRt() && SanArgs.needsUbsanCXXRt()) ||
-       SanArgs.needsCfiCrossDsoDiagRt())) {
-    StaticRuntimes.push_back("ubsan_standalone_cxx");
-  }
-  if (!SanArgs.needsSharedRt() && SanArgs.needsScudoRt()) {
-    StaticRuntimes.push_back("scudo_standalone");
-    if (SanArgs.linkCXXRuntimes())
-      StaticRuntimes.push_back("scudo_standalone_cxx");
-  }
-  if (SanArgs.needsUbsanLoopDetectRt())
-    StaticRuntimes.push_back("ubsan_loop_detect");
-}
-
-// Should be called before we add system libraries (C++ ABI, libstdc++/libc++,
-// C runtime, etc). Returns true if sanitizer system deps need to be linked in.
-bool tools::addSanitizerRuntimes(const ToolChain &TC, const ArgList &Args,
-                                 ArgStringList &CmdArgs, Compilation &C) {
-  const SanitizerArgs &SanArgs = TC.getSanitizerArgs(Args);
-  SmallVector<StringRef, 4> SharedRuntimes, StaticRuntimes,
-      NonWholeStaticRuntimes, HelperStaticRuntimes, RequiredSymbols;
-  if (SanArgs.linkRuntimes()) {
-    collectSanitizerRuntimes(C, TC, Args, SharedRuntimes, StaticRuntimes,
-                             NonWholeStaticRuntimes, HelperStaticRuntimes,
-                             RequiredSymbols);
-  }
-
-  // -u options must be added before the runtime libs that resolve them.
-  for (auto S : RequiredSymbols) {
-    CmdArgs.push_back("-u");
-    CmdArgs.push_back(Args.MakeArgString(S));
-  }
-
-  // Add shared runtimes before adding fuzzer and its dependencies.
-  for (auto RT : SharedRuntimes)
-    addSanitizerRuntime(TC, Args, CmdArgs, RT, true, false);
-
-  // Inject libfuzzer dependencies.
-  bool FuzzerNeedsSanitizerDeps = false;
-  if (SanArgs.needsFuzzer() && SanArgs.linkRuntimes() &&
-      !Args.hasArg(options::OPT_shared)) {
-
-    addSanitizerRuntime(TC, Args, CmdArgs, "fuzzer", false, true);
-    FuzzerNeedsSanitizerDeps = true;
-    if (SanArgs.needsFuzzerInterceptors())
-      addSanitizerRuntime(TC, Args, CmdArgs, "fuzzer_interceptors", false,
-                          true);
-    if (!Args.hasArg(options::OPT_nostdlibxx)) {
-      bool OnlyLibstdcxxStatic = Args.hasArg(options::OPT_static_libstdcxx) &&
-                                 !Args.hasArg(options::OPT_static);
-      if (OnlyLibstdcxxStatic)
-        CmdArgs.push_back("-Bstatic");
-      TC.AddCXXStdlibLibArgs(Args, CmdArgs);
-      if (OnlyLibstdcxxStatic)
-        CmdArgs.push_back("-Bdynamic");
-    }
-  }
-
-  for (auto RT : HelperStaticRuntimes)
-    addSanitizerRuntime(TC, Args, CmdArgs, RT, false, true);
-  bool AddExportDynamic = false;
-  for (auto RT : StaticRuntimes) {
-    addSanitizerRuntime(TC, Args, CmdArgs, RT, false, true);
-    AddExportDynamic |= !addSanitizerDynamicList(TC, Args, CmdArgs, RT);
-  }
-  for (auto RT : NonWholeStaticRuntimes) {
-    addSanitizerRuntime(TC, Args, CmdArgs, RT, false, false);
-    AddExportDynamic |= !addSanitizerDynamicList(TC, Args, CmdArgs, RT);
-  }
-  // If there is a static runtime with no dynamic list, force all the symbols
-  // to be dynamic to be sure we export sanitizer interface functions.
-  if (AddExportDynamic)
-    CmdArgs.push_back("--export-dynamic");
-
-  if (SanArgs.hasCrossDsoCfi() && !AddExportDynamic)
-    CmdArgs.push_back("--export-dynamic-symbol=__cfi_check");
-
-  if (SanArgs.hasMemTag()) {
-    CmdArgs.push_back("-z");
-    CmdArgs.push_back(
-        Args.MakeArgString("memtag-mode=" + SanArgs.getMemtagMode()));
-
-    if (SanArgs.hasMemtagHeap()) {
-      CmdArgs.push_back("-z");
-      CmdArgs.push_back("memtag-heap");
-    }
-
-    if (SanArgs.hasMemtagStack()) {
-      CmdArgs.push_back("-z");
-      CmdArgs.push_back("memtag-stack");
-    }
-
-    if (TC.getTriple().isAndroid())
-      CmdArgs.push_back("--android-memtag-note");
-  }
-
-  return !StaticRuntimes.empty() || !NonWholeStaticRuntimes.empty() ||
-         FuzzerNeedsSanitizerDeps;
 }
 
 bool tools::areOptimizationsEnabled(const ArgList &Args) {
@@ -1238,7 +889,7 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
                                     options::OPT_fpic, options::OPT_fno_pic,
                                     options::OPT_fPIE, options::OPT_fno_PIE,
                                     options::OPT_fpie, options::OPT_fno_pie);
-  if (Triple.isOSWindows() && !Triple.isOSCygMing() && LastPICArg &&
+  if (Triple.isOSWindows() && LastPICArg &&
       LastPICArg == Args.getLastArg(options::OPT_fPIC, options::OPT_fpic,
                                     options::OPT_fPIE, options::OPT_fpie)) {
     ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
@@ -1501,17 +1152,6 @@ void tools::addDebugInfoForProfilingArgs(const Driver &D, const ToolChain &TC,
     CmdArgs.push_back("-fdebug-info-for-profiling");
 }
 
-void tools::AddAssemblerKPIC(const ToolChain &ToolChain, const ArgList &Args,
-                             ArgStringList &CmdArgs) {
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
-  std::tie(RelocationModel, PICLevel, IsPIE) = ParsePICArgs(ToolChain, Args);
-
-  if (RelocationModel != llvm::Reloc::Static)
-    CmdArgs.push_back("-KPIC");
-}
-
 enum class LibGccType { UnspecifiedLibGcc, StaticLibGcc, SharedLibGcc };
 
 static LibGccType getLibGccType(const ToolChain &TC, const Driver &D,
@@ -1550,8 +1190,7 @@ static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
   LibGccType LGT = getLibGccType(TC, D, Args);
   bool AsNeeded = LGT == LibGccType::UnspecifiedLibGcc &&
                   (UNW == ToolChain::UNW_CompilerRT || !D.CCCIsCXX()) &&
-                  !TC.getTriple().isAndroid() &&
-                  !TC.getTriple().isOSCygMing();
+                  !TC.getTriple().isAndroid();
   if (AsNeeded)
     addAsNeededOption(TC, Args, CmdArgs, true);
 
@@ -1569,10 +1208,7 @@ static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
     if (LGT == LibGccType::StaticLibGcc) {
       CmdArgs.push_back("-l:libunwind.a");
     } else if (LGT == LibGccType::SharedLibGcc) {
-      if (TC.getTriple().isOSCygMing())
-        CmdArgs.push_back("-l:libunwind.dll.a");
-      else
-        CmdArgs.push_back("-l:libunwind.so");
+      CmdArgs.push_back("-l:libunwind.so");
     } else {
       // Let the linker choose between libunwind.so and libunwind.a
       // depending on what's available, and depending on the -static flag
@@ -1978,14 +1614,6 @@ void tools::handleVectorizeSLPArgs(const ArgList &Args,
     CmdArgs.push_back("-vectorize-slp");
 }
 
-void tools::handleInterchangeLoopsArgs(const ArgList &Args,
-                                       ArgStringList &CmdArgs) {
-  // Forward the user's explicit choice; the frontend applies the -O3
-  // default when neither flag is present.
-  Args.AddLastArg(CmdArgs, options::OPT_floop_interchange,
-                  options::OPT_fno_loop_interchange);
-}
-
 std::string tools::complexRangeKindToStr(LangOptions::ComplexRangeKind Range) {
   switch (Range) {
   case LangOptions::ComplexRangeKind::CX_Full:
@@ -2063,27 +1691,3 @@ void tools::setComplexRange(const Driver &D, StringRef NewOpt,
   Range = NewRange;
 }
 
-void tools::constructLLVMLinkCommand(Compilation &C, const Tool &T,
-                                     const JobAction &JA,
-                                     const InputInfoList &JobInputs,
-                                     const ArgStringList &LinkerInputs,
-                                     const InputInfo &Output,
-                                     const llvm::opt::ArgList &Args,
-                                     const char *OutputFilename) {
-  // Construct llvm-link command.
-  // The output from llvm-link is a bitcode file.
-
-  assert(!LinkerInputs.empty() && !JobInputs.empty() &&
-         "Must have at least one input.");
-
-  ArgStringList LlvmLinkArgs(
-      {"-o", OutputFilename ? OutputFilename : Output.getFilename()});
-
-  LlvmLinkArgs.append(LinkerInputs);
-
-  const ToolChain &TC = T.getToolChain();
-  const char *LlvmLink = Args.MakeArgString(TC.GetProgramPath("llvm-link"));
-  C.addCommand(std::make_unique<Command>(JA, T, ResponseFileSupport::None(),
-                                         LlvmLink, LlvmLinkArgs, JobInputs,
-                                         Output));
-}

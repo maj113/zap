@@ -66,9 +66,6 @@ namespace types {
   /// isAcceptedByClang - Can clang handle this input type.
   bool isAcceptedByClang(ID Id);
 
-  /// isAcceptedByFlang - Can flang handle this input type.
-  bool isAcceptedByFlang(ID Id);
-
   /// isDerivedFromC - Is the input derived from C.
   ///
   /// That is, does the lexer follow the rules of
@@ -83,11 +80,6 @@ namespace types {
   /// Is this LLVM IR.
   bool isLLVMIR(ID Id);
 
-
-  /// isSrcFile - Is this a source file, i.e. something that still has to be
-  /// preprocessed. The logic behind this is the same that decides if the first
-  /// compilation phase is a preprocessing one.
-  bool isSrcFile(ID Id);
 
   /// lookupTypeForExtension - Lookup the type to use for the file
   /// extension \p Ext.

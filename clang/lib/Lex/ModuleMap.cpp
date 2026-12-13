@@ -1657,28 +1657,6 @@ void ModuleMap::addAdditionalModuleMapFile(const Module *M,
   AdditionalModMaps[M].insert(ModuleMap);
 }
 
-LLVM_DUMP_METHOD void ModuleMap::dump() {
-  llvm::errs() << "Modules:";
-  for (llvm::StringMap<Module *>::iterator M = Modules.begin(),
-                                        MEnd = Modules.end();
-       M != MEnd; ++M)
-    M->getValue()->print(llvm::errs(), 2);
-
-  llvm::errs() << "Headers:";
-  for (HeadersMap::iterator H = Headers.begin(), HEnd = Headers.end();
-       H != HEnd; ++H) {
-    llvm::errs() << "  \"" << H->first.getName() << "\" -> ";
-    for (SmallVectorImpl<KnownHeader>::const_iterator I = H->second.begin(),
-                                                      E = H->second.end();
-         I != E; ++I) {
-      if (I != H->second.begin())
-        llvm::errs() << ",";
-      llvm::errs() << I->getModule()->getFullModuleName();
-    }
-    llvm::errs() << "\n";
-  }
-}
-
 bool ModuleMap::resolveExports(Module *Mod, bool Complain) {
   auto Unresolved = std::move(Mod->UnresolvedExports);
   Mod->UnresolvedExports.clear();
@@ -1794,7 +1772,6 @@ public:
         ImplicitlyDiscovered(ImplicitlyDiscovered) {}
 
   bool loadModuleDecl(const modulemap::ModuleDecl &MD);
-  bool loadExternModuleDecl(const modulemap::ExternModuleDecl &EMD);
   bool parseAndLoadModuleMapFile(const modulemap::ModuleMapFile &MMF);
 };
 
@@ -2426,12 +2403,6 @@ bool ModuleMapLoader::loadModuleDecl(const modulemap::ModuleDecl &MD) {
   return HadError;
 }
 
-bool ModuleMapLoader::loadExternModuleDecl(
-    const modulemap::ExternModuleDecl &EMD) {
-  handleExternModuleDecl(EMD);
-  return HadError;
-}
-
 bool ModuleMapLoader::parseAndLoadModuleMapFile(
     const modulemap::ModuleMapFile &MMF) {
   for (const auto &Decl : MMF.Decls) {
@@ -2444,18 +2415,6 @@ bool ModuleMapLoader::parseAndLoadModuleMapFile(
         Decl);
   }
   return HadError;
-}
-
-OptionalFileEntryRef ModuleMap::getModuleMapFileForName(StringRef Name) const {
-  // Check loaded modules first, inferred modules are only found here.
-  if (Module *M = Modules.lookup(Name))
-    return getModuleMapFileForUniquing(M);
-
-  // Then check only parsed modules.
-  auto ParsedMod = ParsedModules.find(Name);
-  if (ParsedMod == ParsedModules.end())
-    return std::nullopt;
-  return SourceMgr.getFileEntryRefForID(ParsedMod->second.front().first->ID);
 }
 
 Module *ModuleMap::findOrLoadModule(StringRef Name) {
