@@ -476,21 +476,6 @@ struct VPlanTransforms {
   static void materializeFactors(VPlan &Plan, VPBasicBlock *VectorPH,
                                  ElementCount VF);
 
-  /// Attaches the alias-mask to the existing header-mask.
-  static void attachAliasMaskToHeaderMask(VPlan &Plan);
-
-  /// Materializes within the \p AliasCheckVPBB block. Updates the header mask
-  /// of the loop to use the alias mask. Returns the clamped VF.
-  static VPValue *materializeAliasMask(VPlan &Plan,
-                                       VPBasicBlock *AliasCheckVPBB,
-                                       ArrayRef<PointerDiffInfo> DiffChecks);
-
-  /// Materializes the alias mask within a check block before the loop. The
-  /// vector loop will only be entered if the clamped VF from the alias mask
-  /// is not scalar.
-  static void materializeAliasMaskCheckBlock(
-      VPlan &Plan, ArrayRef<PointerDiffInfo> DiffChecks, bool HasBranchWeights);
-
   /// Expand VPExpandSCEVRecipes in \p Plan's entry block to VPInstructions.
   /// Recipes wrapping a SCEVAddRecExpr are kept for later IR-level expansion.
   static void expandSCEVsToVPInstructions(VPlan &Plan, ScalarEvolution &SE);

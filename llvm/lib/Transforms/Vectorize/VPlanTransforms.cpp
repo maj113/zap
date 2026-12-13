@@ -5884,9 +5884,6 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
                 [](ElementCount VF) { return VF.isScalar(); }, Range))
           return false;
 
-        if (VPHistogramRecipe *Histogram = RecipeBuilder.widenIfHistogram(VPI))
-          return ReplaceWith(VPI, VPBuilder(VPI).insert(Histogram));
-
         return false;
       });
 

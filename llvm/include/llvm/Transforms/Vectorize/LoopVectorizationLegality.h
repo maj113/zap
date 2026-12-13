@@ -237,21 +237,6 @@ private:
   Instruction *ExactFPMathInst = nullptr;
 };
 
-/// This holds details about a histogram operation -- a load -> update -> store
-/// sequence where each lane in a vector might be updating the same element as
-/// another lane.
-struct HistogramInfo {
-  LoadInst *Load;
-  Instruction *Update;
-  StoreInst *Store;
-  /// The update operation applied to the histogram buckets.
-  HistogramUpdateKind UpdateKind;
-
-  HistogramInfo(LoadInst *Load, Instruction *Update, StoreInst *Store,
-                HistogramUpdateKind UpdateKind)
-      : Load(Load), Update(Update), Store(Store), UpdateKind(UpdateKind) {}
-};
-
 /// Holds details about a "compressed" pointer: the conditional induction PHI
 /// used to derive the pointer and the SCEV expression for the pointer.
 struct CompressedPtrInfo {
@@ -479,20 +464,6 @@ public:
   /// Returns true if there is at least one function call in the loop which
   /// has a vectorized variant available.
   bool hasVectorCallVariants() const { return VecCallVariantsFound; }
-
-  /// Returns a HistogramInfo* for the given instruction if it was determined
-  /// to be part of a load -> update -> store sequence where multiple lanes
-  /// may be working on the same memory address.
-  const HistogramInfo *getHistogramInfo(Instruction *I) const {
-    for (const HistogramInfo &HGram : Histograms)
-      if (HGram.Load == I || HGram.Update == I || HGram.Store == I)
-        return &HGram;
-
-    return nullptr;
-  }
-
-  /// Returns a list of all known histogram operations in the loop.
-  bool hasHistograms() const { return !Histograms.empty(); }
 
   /// Returns the CompressedPtrInfo for \p Ptr if the pointer is defined via
   /// a conditional induction PHI, otherwise std::nullopt.
@@ -764,11 +735,6 @@ private:
   SmallPtrSet<const Instruction *, 8> ConditionallyExecutedOps;
   /// Instructions that require masking only due to tail-folding predication.
   SmallPtrSet<const Instruction *, 8> TailFoldedMaskedOp;
-
-  /// Contains all identified histogram operations, which are sequences of
-  /// load -> update -> store instructions where multiple lanes in a vector
-  /// may work on the same memory location.
-  SmallVector<HistogramInfo, 1> Histograms;
 
   /// Contains all pointers used in the loop that are defined using an index
   /// derived from a conditional induction PHI. Loads/stores to these pointers

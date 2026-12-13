@@ -417,7 +417,6 @@ public:
     VPWidenStoreSC,
     VPWidenSC,
     VPBlendSC,
-    VPHistogramSC,
     // START: Phi-like recipes. Need to be kept together.
     VPWidenPHISC,
     VPPredInstPHISC,
@@ -610,7 +609,6 @@ public:
     case VPRecipeBase::VPIRInstructionSC:
     case VPRecipeBase::VPWidenStoreEVLSC:
     case VPRecipeBase::VPWidenStoreSC:
-    case VPRecipeBase::VPHistogramSC:
       return false;
     }
     llvm_unreachable("Unhandled VPRecipeID");
@@ -1294,9 +1292,6 @@ public:
     // Extracts each unrolled part of a (VF * UF) widened vector/mask.
     ExtractVectorForPart,
     ExplicitVectorLength,
-    // Represents the incoming loop-invariant alias-mask. All memory accesses
-    // in the loop must stay within the active lanes.
-    IncomingAliasMask,
     // Increment the canonical IV separately for each unrolled part.
     CanonicalIVIncrementForPart,
     // Abstract instruction that compares two values and branches. This is
@@ -2069,64 +2064,6 @@ public:
 
   /// Returns true if the recipe only uses the first lane of operand \p Op.
   bool usesFirstLaneOnly(const VPValue *Op) const override;
-
-protected:
-};
-
-/// A recipe representing a sequence of load -> update -> store as part of
-/// a histogram operation. This means there may be aliasing between vector
-/// lanes, which is handled by the llvm.experimental.vector.histogram family
-/// of intrinsics. Supported update operations are: add, sub, uadd.sat, umax,
-/// and umin, where the other term is loop-invariant.
-class VPHistogramRecipe : public VPRecipeBase, public VPIRMetadata {
-  /// The update operation kind for this histogram.
-  HistogramUpdateKind UpdateKind;
-
-public:
-  VPHistogramRecipe(HistogramUpdateKind UpdateKind,
-                    ArrayRef<VPValue *> Operands,
-                    const VPIRMetadata &Metadata = {},
-                    DebugLoc DL = DebugLoc::getUnknown())
-      : VPRecipeBase(VPRecipeBase::VPHistogramSC, Operands, DL),
-        VPIRMetadata(Metadata), UpdateKind(UpdateKind) {}
-
-  ~VPHistogramRecipe() override = default;
-
-  VPHistogramRecipe *clone() override {
-    return new VPHistogramRecipe(UpdateKind, operands(), *this, getDebugLoc());
-  }
-
-  VP_CLASSOF_IMPL(VPRecipeBase::VPHistogramSC);
-
-  /// Produce a vectorized histogram operation.
-  void execute(VPTransformState &State) override;
-
-  /// Return the cost of this VPHistogramRecipe.
-  InstructionCost computeCost(ElementCount VF,
-                              VPCostContext &Ctx) const override;
-
-  /// Return the mask operand if one was provided, or a null pointer if all
-  /// lanes should be executed unconditionally.
-  VPValue *getMask() const {
-    return getNumOperands() == 3 ? getOperand(2) : nullptr;
-  }
-
-  /// Returns true if the recipe only uses the first lane of operand \p Op.
-  bool usesFirstLaneOnly(const VPValue *Op) const override {
-    assert(is_contained(operands(), Op) &&
-           "Op must be an operand of the recipe");
-    return Op == getOperand(1);
-  }
-
-private:
-  /// Return the histogram intrinsic ID for this recipe's update kind.
-  Intrinsic::ID getHistogramIntrinsicID() const;
-
-  /// Return true if the increment should be negated before passing to the
-  /// histogram intrinsic (only for Sub).
-  bool mustNegateIncrement() const {
-    return UpdateKind == HistogramUpdateKind::Sub;
-  }
 
 protected:
 };
@@ -4232,7 +4169,7 @@ struct CastInfo<VPIRMetadata, VPRecipeBase *>
                                   VPWidenCastRecipe, VPWidenIntrinsicRecipe,
                                   VPWidenCallRecipe, VPReplicateRecipe,
                                   VPInterleaveBase, VPWidenMemoryRecipe,
-                                  VPHistogramRecipe, VPBranchOnMaskRecipe> {};
+                                  VPBranchOnMaskRecipe> {};
 
 template <>
 struct CastInfo<VPIRMetadata, const VPRecipeBase *>

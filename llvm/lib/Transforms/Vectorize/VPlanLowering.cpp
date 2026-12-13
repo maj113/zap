@@ -170,8 +170,7 @@ addVPLaneMaskPhiAndUpdateExitBranch(VPlan &Plan) {
   // If the canonical IV increment could overflow, adjust the trip count (TC)
   // to TC - VF * UF.
   VPValue *IncrementValue = CanonicalIVIncrement;
-  if (!TopRegion->hasCanonicalIVNUW() &&
-      !vputils::findIncomingAliasMask(Plan)) {
+  if (!TopRegion->hasCanonicalIVNUW()) {
     IncrementValue = TopRegion->getCanonicalIV();
     VPValue &VFxUF = Plan.getVFxUF();
     TC = Builder.createScalarIntrinsic(Intrinsic::usub_sat, {TC, &VFxUF},
@@ -959,100 +958,6 @@ void VPlanTransforms::materializeFactors(VPlan &Plan, VPBasicBlock *VectorPH,
   VPValue *MulByUF =
       Builder.createElementCount(TCTy, VFEC * Plan.getConcreteUF());
   VFxUF.replaceAllUsesWith(MulByUF);
-}
-
-VPValue *
-VPlanTransforms::materializeAliasMask(VPlan &Plan, VPBasicBlock *AliasCheckVPBB,
-                                      ArrayRef<PointerDiffInfo> DiffChecks) {
-  VPBuilder Builder(AliasCheckVPBB);
-  Type *I1Ty = IntegerType::getInt1Ty(Plan.getContext());
-
-  VPValue *IncomingAliasMask = vputils::findIncomingAliasMask(Plan);
-  assert(IncomingAliasMask && "Expected an alias mask!");
-
-  VPValue *AliasMask = nullptr;
-  for (const PointerDiffInfo &Check : DiffChecks) {
-    VPValue *Src = vputils::getOrCreateVPValueForSCEVExpr(Plan, Check.SrcStart);
-    VPValue *Sink =
-        vputils::getOrCreateVPValueForSCEVExpr(Plan, Check.SinkStart);
-    Type *AddrType = Src->getScalarType();
-
-    // TODO: Only freeze the required pointer (not both src and sink).
-    if (Check.NeedsFreeze) {
-      Src = Builder.createFreeze(Src);
-      Sink = Builder.createFreeze(Sink);
-    }
-
-    // TODO: Generate loop_dependence_raw_mask when there's a read-after-write
-    // dependency between the source and the sink. This is not necessary for
-    // correctness of the mask, but using the "raw" variant prevents loads
-    // depending on the completion of stores.
-    VPWidenIntrinsicRecipe *WARMask = Builder.insert(new VPWidenIntrinsicRecipe(
-        Intrinsic::loop_dependence_war_mask,
-        {Src, Sink, Plan.getConstantInt(AddrType, Check.AccessSize)}, I1Ty));
-
-    if (AliasMask)
-      AliasMask = Builder.createAnd(AliasMask, WARMask);
-    else
-      AliasMask = WARMask;
-  }
-
-  Type *IVTy = Plan.getVectorLoopRegion()->getCanonicalIVType();
-  Type *IndexTy = Plan.getDataLayout().getIndexType(Plan.getContext(), 0);
-  VPValue *NumActive = Builder.createNaryOp(
-      VPInstruction::NumActiveLanes, {AliasMask}, nullptr, {}, {},
-      DebugLoc::getUnknown(), "num.active.lanes", IndexTy);
-  VPValue *ClampedVF = Builder.createScalarZExtOrTrunc(
-      NumActive, IVTy, DebugLoc::getCompilerGenerated());
-
-  IncomingAliasMask->replaceAllUsesWith(AliasMask);
-
-  return ClampedVF;
-}
-
-void VPlanTransforms::materializeAliasMaskCheckBlock(
-    VPlan &Plan, ArrayRef<PointerDiffInfo> DiffChecks, bool HasBranchWeights) {
-  VPBasicBlock *ClampedVFCheck =
-      Plan.createVPBasicBlock("vector.clamped.vf.check");
-
-  VPValue *ClampedVF = materializeAliasMask(Plan, ClampedVFCheck, DiffChecks);
-  VPBuilder Builder(ClampedVFCheck);
-  DebugLoc DL = DebugLoc::getCompilerGenerated();
-  Type *TCTy = Plan.getTripCount()->getScalarType();
-
-  // Check the "ClampedVF" from the alias mask is larger than one.
-  VPValue *IsScalar =
-      Builder.createICmp(CmpInst::ICMP_ULE, ClampedVF,
-                         Plan.getConstantInt(TCTy, 1), DL, "vf.is.scalar");
-
-  VPValue *TripCount = Plan.getTripCount();
-  VPValue *MaxUIntTripCount =
-      Plan.getConstantInt(cast<IntegerType>(TCTy)->getMask());
-  VPValue *DistanceToMax = Builder.createSub(MaxUIntTripCount, TripCount);
-
-  // For tail-folding: Don't execute the vector loop if (UMax - n) < ClampedVF.
-  // Note: The ClampedVF may not be a power-of-two. This means the loop exit
-  // condition (index.next == n.vec) may not be correct in the case of an
-  // overflow. The issue is `n.vec` could be zero due to an overflow, but
-  // index.next is not guaranteed to overflow to zero as the ClampedVF is not a
-  // power-of-two).
-  VPValue *TripCountCheck = Builder.createICmp(
-      ICmpInst::ICMP_ULT, DistanceToMax, ClampedVF, DL, "vf.step.overflow");
-
-  VPValue *Cond = Builder.createOr(IsScalar, TripCountCheck, DL);
-  attachVPCheckBlock(Plan, Cond, ClampedVFCheck, HasBranchWeights);
-
-  // Materialize the trip count early as this will add a use of (VFxUF) that
-  // needs to be replaced with the ClampedVF.
-  materializeVectorTripCount(Plan, Plan.getVectorPreheader(),
-                             /*TailByMasking=*/true,
-                             /*RequiresScalarEpilogue=*/false,
-                             &Plan.getVFxUF());
-
-  assert(Plan.getConcreteUF() == 1 &&
-         "Clamped VF not supported with interleaving");
-  Plan.getVF().replaceAllUsesWith(ClampedVF);
-  Plan.getVFxUF().replaceAllUsesWith(ClampedVF);
 }
 
 void VPlanTransforms::expandSCEVsToVPInstructions(VPlan &Plan,

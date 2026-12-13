@@ -553,7 +553,6 @@ Type *llvm::computeScalarTypeForInstruction(unsigned Opcode,
   case VPInstruction::FirstActiveLane:
   case VPInstruction::LastActiveLane:
   case VPInstruction::NumActiveLanes:
-  case VPInstruction::IncomingAliasMask:
   case Instruction::Load:
   case Instruction::Alloca:
     llvm_unreachable("type must be passed explicitly");
@@ -624,7 +623,6 @@ unsigned VPInstruction::getNumOperandsForOpcode() const {
 
   switch (Opcode) {
   case VPInstruction::StepVector:
-  case VPInstruction::IncomingAliasMask:
     return 0;
   case Instruction::Alloca:
   case Instruction::Freeze:
@@ -1735,7 +1733,6 @@ bool VPInstruction::opcodeMayReadOrWriteFromMemory() const {
   case VPInstruction::ExtractPenultimateElement:
   case VPInstruction::ActiveLaneMask:
   case VPInstruction::WideActiveLaneMask:
-  case VPInstruction::IncomingAliasMask:
   case VPInstruction::ExitingIVValue:
   case VPInstruction::ExplicitVectorLength:
   case VPInstruction::FirstActiveLane:
@@ -2242,83 +2239,6 @@ VPWidenMemIntrinsicRecipe::computeCost(ElementCount VF,
                                        VPCostContext &Ctx) const {
   return computeMemIntrinsicCost(getVectorIntrinsicID(), getAccessType(VF),
                                  !match(getMask(), m_True()), Alignment, Ctx);
-}
-
-void VPHistogramRecipe::execute(VPTransformState &State) {
-  IRBuilderBase &Builder = State.Builder;
-
-  Value *Address = State.get(getOperand(0));
-  Value *IncAmt = State.get(getOperand(1), /*NeedsSingleScalar=*/true);
-  VectorType *VTy = cast<VectorType>(Address->getType());
-
-  // The histogram intrinsic requires a mask even if the recipe doesn't;
-  // if the mask operand was omitted then all lanes should be executed and
-  // we just need to synthesize an all-true mask.
-  Value *Mask = nullptr;
-  if (VPValue *VPMask = getMask())
-    Mask = State.get(VPMask);
-  else
-    Mask =
-        Builder.CreateVectorSplat(VTy->getElementCount(), Builder.getInt1(1));
-
-  // If this is a subtract, we want to invert the increment amount and use
-  // the histogram_add intrinsic.
-  if (mustNegateIncrement())
-    IncAmt = Builder.CreateNeg(IncAmt);
-
-  Instruction *HistogramInst = State.Builder.CreateIntrinsicWithoutFolding(
-      getHistogramIntrinsicID(), {VTy, IncAmt->getType()},
-      {Address, IncAmt, Mask});
-  applyMetadata(*HistogramInst);
-}
-
-Intrinsic::ID VPHistogramRecipe::getHistogramIntrinsicID() const {
-  switch (UpdateKind) {
-  case HistogramUpdateKind::Add:
-  case HistogramUpdateKind::Sub:
-    return Intrinsic::experimental_vector_histogram_add;
-  case HistogramUpdateKind::UAddSat:
-    return Intrinsic::experimental_vector_histogram_uadd_sat;
-  case HistogramUpdateKind::UMax:
-    return Intrinsic::experimental_vector_histogram_umax;
-  case HistogramUpdateKind::UMin:
-    return Intrinsic::experimental_vector_histogram_umin;
-  }
-  llvm_unreachable("Unknown HistogramUpdateKind");
-}
-
-InstructionCost VPHistogramRecipe::computeCost(ElementCount VF,
-                                               VPCostContext &Ctx) const {
-  // FIXME: Take the gather and scatter into account as well. For now we're
-  //        generating the same cost as the fallback path, but we'll likely
-  //        need to create a new TTI method for determining the cost, including
-  //        whether we can use base + vec-of-smaller-indices or just
-  //        vec-of-pointers.
-  assert(VF.isVector() && "Invalid VF for histogram cost");
-  Type *AddressTy = getOperand(0)->getScalarType();
-  VPValue *IncAmt = getOperand(1);
-  Type *IncTy = IncAmt->getScalarType();
-  VectorType *VTy = VectorType::get(IncTy, VF);
-
-  // For umin/umax, there's no multiplication — the increment value is compared
-  // directly. For add/sub/uadd.sat, assume that a non-constant update value
-  // (or a constant != 1) requires a multiply.
-  InstructionCost MulCost = TTI::TCC_Free;
-  if (!match(IncAmt, m_One()) && UpdateKind != HistogramUpdateKind::UMax &&
-      UpdateKind != HistogramUpdateKind::UMin)
-    MulCost =
-        Ctx.TTI.getArithmeticInstrCost(Instruction::Mul, VTy, Ctx.CostKind);
-
-  // Find the cost of the histogram operation itself.
-  Type *PtrTy = VectorType::get(AddressTy, VF);
-  Type *MaskTy = VectorType::get(Type::getInt1Ty(Ctx.LLVMCtx), VF);
-  IntrinsicCostAttributes ICA(getHistogramIntrinsicID(),
-                              Type::getVoidTy(Ctx.LLVMCtx),
-                              {PtrTy, IncTy, MaskTy});
-
-  // The histogram intrinsic's TTI cost already includes the update operation
-  // (load + update + store), so no separate UpdateCost is needed.
-  return Ctx.TTI.getIntrinsicInstrCost(ICA, Ctx.CostKind) + MulCost;
 }
 
 VPIRFlags::FastMathFlagsTy::FastMathFlagsTy(const FastMathFlags &FMF) {

@@ -17,7 +17,6 @@ namespace llvm {
 
 class LoopVectorizationLegality;
 class LoopVectorizationCostModel;
-struct HistogramInfo;
 struct VFRange;
 struct CompressedPtrInfo;
 
@@ -66,13 +65,6 @@ public:
   /// Range.Start and potentially masked. Such instructions are handled by a
   /// recipe that takes an additional VPInstruction for the mask.
   VPRecipeBase *tryToWidenMemory(VPInstruction *VPI, VFRange &Range);
-
-  /// If \p VPI represents a histogram operation (as determined by
-  /// LoopVectorizationLegality) make that safe for vectorization, by emitting a
-  /// llvm.experimental.vector.histogram.add intrinsic in place of the Load +
-  /// Add|Sub + Store operations that perform the histogram in the original
-  /// scalar loop.
-  VPHistogramRecipe *widenIfHistogram(VPInstruction *VPI);
 
   /// Returns the CompressedPtrInfo for \p VPI if it is a compressed load or
   /// store (as determined by LoopVectorizationLegality), otherwise
