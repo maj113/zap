@@ -57,15 +57,12 @@ void DiagnosticRenderer::emitDiagnostic(FullSourceLoc Loc,
                                         DiagnosticsEngine::Level Level,
                                         StringRef Message,
                                         ArrayRef<CharSourceRange> Ranges,
-                                        ArrayRef<FixItHint> FixItHints,
-                                        DiagOrStoredDiag D) {
+                                        ArrayRef<FixItHint> FixItHints) {
   assert(Loc.hasManager() || Loc.isInvalid());
-
-  beginDiagnostic(D, Level);
 
   if (!Loc.isValid())
     // If we have no source location, just emit the diagnostic message.
-    emitDiagnosticMessage(Loc, PresumedLoc(), Level, Message, Ranges, D);
+    emitDiagnosticMessage(Loc, PresumedLoc(), Level, Message, Ranges);
   else {
     // Get the ranges into a local array we can hack on.
     SmallVector<CharSourceRange, 20> MutableRanges(Ranges);
@@ -92,7 +89,7 @@ void DiagnosticRenderer::emitDiagnostic(FullSourceLoc Loc,
     emitIncludeStack(Loc, PLoc, Level);
 
     // Next, emit the actual diagnostic message and caret.
-    emitDiagnosticMessage(Loc, PLoc, Level, Message, Ranges, D);
+    emitDiagnosticMessage(Loc, PLoc, Level, Message, Ranges);
     emitCaret(Loc, Level, MutableRanges, FixItHints);
 
     // If this location is within a macro, walk from UnexpandedLoc up to Loc
@@ -104,19 +101,11 @@ void DiagnosticRenderer::emitDiagnostic(FullSourceLoc Loc,
 
   LastLoc = Loc;
   LastLevel = Level;
-
-  endDiagnostic(D, Level);
-}
-
-void DiagnosticRenderer::emitStoredDiagnostic(StoredDiagnostic &Diag) {
-  emitDiagnostic(Diag.getLocation(), Diag.getLevel(), Diag.getMessage(),
-                 Diag.getRanges(), Diag.getFixIts(),
-                 &Diag);
 }
 
 void DiagnosticRenderer::emitBasicNote(StringRef Message) {
   emitDiagnosticMessage(FullSourceLoc(), PresumedLoc(), DiagnosticsEngine::Note,
-                        Message, {}, DiagOrStoredDiag());
+                        Message, {});
 }
 
 /// Prints an include stack when appropriate for a particular
@@ -535,44 +524,4 @@ void DiagnosticRenderer::emitMacroExpansions(FullSourceLoc Loc,
             E = LocationStack.rend();
        I != E; ++I)
     emitSingleMacroExpansion(FullSourceLoc(*I, SM), Level, Ranges);
-}
-
-DiagnosticNoteRenderer::~DiagnosticNoteRenderer() = default;
-
-void DiagnosticNoteRenderer::emitIncludeLocation(FullSourceLoc Loc,
-                                                 PresumedLoc PLoc) {
-  // Generate a note indicating the include location.
-  SmallString<200> MessageStorage;
-  llvm::raw_svector_ostream Message(MessageStorage);
-  Message << "in file included from " << PLoc.getFilename() << ':'
-          << PLoc.getLine() << ":";
-  emitNote(Loc, Message.str());
-}
-
-void DiagnosticNoteRenderer::emitImportLocation(FullSourceLoc Loc,
-                                                PresumedLoc PLoc,
-                                                StringRef ModuleName) {
-  // Generate a note indicating the include location.
-  SmallString<200> MessageStorage;
-  llvm::raw_svector_ostream Message(MessageStorage);
-  Message << "in module '" << ModuleName;
-  if (PLoc.isValid())
-    Message << "' imported from " << PLoc.getFilename() << ':'
-            << PLoc.getLine();
-  Message << ":";
-  emitNote(Loc, Message.str());
-}
-
-void DiagnosticNoteRenderer::emitBuildingModuleLocation(FullSourceLoc Loc,
-                                                        PresumedLoc PLoc,
-                                                        StringRef ModuleName) {
-  // Generate a note indicating the include location.
-  SmallString<200> MessageStorage;
-  llvm::raw_svector_ostream Message(MessageStorage);
-  if (PLoc.isValid())
-    Message << "while building module '" << ModuleName << "' imported from "
-            << PLoc.getFilename() << ':' << PLoc.getLine() << ":";
-  else
-    Message << "while building module '" << ModuleName << "':";
-  emitNote(Loc, Message.str());
 }
