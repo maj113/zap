@@ -175,10 +175,7 @@ struct InstructionMapper {
     // LegalInstrNumber.
     InstrListForMBB.push_back(It);
     MachineInstr &MI = *It;
-    bool WasInserted;
-    DenseMap<MachineInstr *, unsigned, MachineInstrExpressionTrait>::iterator
-        ResultIt;
-    std::tie(ResultIt, WasInserted) =
+    auto [ResultIt, WasInserted] =
         InstructionIntegerMap.insert(std::make_pair(&MI, LegalInstrNumber));
     unsigned MINumber = ResultIt->second;
 
