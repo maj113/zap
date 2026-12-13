@@ -201,10 +201,13 @@ LLVM_DUMP_METHOD void Function::dump(llvm::raw_ostream &OS,
   };
   llvm::SmallVector<JmpData> Jumps;
   for (auto &Text : Code) {
-    if (Text.IsJump)
-      Jumps.push_back({Text.Addr, Text.Addr + std::stoi(Text.Args[0]) +
-                                      align(sizeof(Opcode)) +
-                                      align(sizeof(int32_t))});
+    if (!Text.IsJump)
+      continue;
+    // The first argument of a jump is its printed int32_t offset.
+    int32_t Offset = 0;
+    StringRef(Text.Args[0]).getAsInteger(10, Offset);
+    Jumps.push_back({Text.Addr, Text.Addr + Offset + align(sizeof(Opcode)) +
+                                    align(sizeof(int32_t))});
   }
 
   llvm::SmallVector<std::string> Text;
