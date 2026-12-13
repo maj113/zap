@@ -17,65 +17,8 @@
 namespace clang {
 
 //===----------------------------------------------------------------------===//
-// Custom Consumer Actions
-//===----------------------------------------------------------------------===//
-
-class InitOnlyAction : public FrontendAction {
-  void ExecuteAction() override;
-
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-public:
-  // Don't claim to only use the preprocessor, we want to follow the AST path,
-  // but do nothing.
-  bool usesPreprocessorOnly() const override { return false; }
-};
-
-/// Preprocessor-based frontend action that also loads PCH files.
-class ReadPCHAndPreprocessAction : public FrontendAction {
-  void ExecuteAction() override;
-
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-public:
-  bool usesPreprocessorOnly() const override { return false; }
-};
-
-class DumpCompilerOptionsAction : public FrontendAction {
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override {
-    return nullptr;
-  }
-
-  void ExecuteAction() override;
-
-public:
-  bool usesPreprocessorOnly() const override { return true; }
-};
-
-//===----------------------------------------------------------------------===//
 // AST Consumer Actions
 //===----------------------------------------------------------------------===//
-
-class ASTPrintAction : public ASTFrontendAction {
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-};
-
-class ASTDumpAction : public ASTFrontendAction {
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-};
-
-class ASTDeclListAction : public ASTFrontendAction {
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-};
 
 class GeneratePCHAction : public ASTFrontendAction {
 protected:
@@ -199,16 +142,6 @@ public:
 //===----------------------------------------------------------------------===//
 // Preprocessor Actions
 //===----------------------------------------------------------------------===//
-
-class DumpRawTokensAction : public PreprocessorFrontendAction {
-protected:
-  void ExecuteAction() override;
-};
-
-class DumpTokensAction : public PreprocessorFrontendAction {
-protected:
-  void ExecuteAction() override;
-};
 
 class PreprocessOnlyAction : public PreprocessorFrontendAction {
 protected:

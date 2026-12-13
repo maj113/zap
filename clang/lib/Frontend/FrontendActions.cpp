@@ -14,7 +14,6 @@
 #include "clang/Basic/LangStandard.h"
 #include "clang/Basic/Module.h"
 #include "clang/Basic/TargetInfo.h"
-#include "clang/Frontend/ASTConsumers.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/MultiplexConsumer.h"
 #include "clang/Frontend/Utils.h"
@@ -37,65 +36,8 @@
 using namespace clang;
 
 //===----------------------------------------------------------------------===//
-// Custom Actions
-//===----------------------------------------------------------------------===//
-
-std::unique_ptr<ASTConsumer>
-InitOnlyAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
-  return std::make_unique<ASTConsumer>();
-}
-
-void InitOnlyAction::ExecuteAction() {
-}
-
-// Basically PreprocessOnlyAction::ExecuteAction.
-void ReadPCHAndPreprocessAction::ExecuteAction() {
-  Preprocessor &PP = getCompilerInstance().getPreprocessor();
-
-  // Ignore unknown pragmas.
-  PP.IgnorePragmas();
-
-  Token Tok;
-  // Start parsing the specified input file.
-  PP.EnterMainSourceFile();
-  do {
-    PP.Lex(Tok);
-  } while (Tok.isNot(tok::eof));
-}
-
-std::unique_ptr<ASTConsumer>
-ReadPCHAndPreprocessAction::CreateASTConsumer(CompilerInstance &CI,
-                                              StringRef InFile) {
-  return std::make_unique<ASTConsumer>();
-}
-
-//===----------------------------------------------------------------------===//
 // AST Consumer Actions
 //===----------------------------------------------------------------------===//
-
-std::unique_ptr<ASTConsumer>
-ASTPrintAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
-  if (std::unique_ptr<raw_ostream> OS =
-          CI.createDefaultOutputFile(false, InFile))
-    return CreateASTPrinter(std::move(OS), CI.getFrontendOpts().ASTDumpFilter);
-  return nullptr;
-}
-
-std::unique_ptr<ASTConsumer>
-ASTDumpAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
-  // Dumping the AST shows documentation comments.
-  CI.getLangOpts().CommentOpts.RetainComments = true;
-  const FrontendOptions &Opts = CI.getFrontendOpts();
-  return CreateASTDumper(nullptr /*Dump to stdout.*/, Opts.ASTDumpFilter,
-                         Opts.ASTDumpFilterPath, Opts.ASTDumpDecls,
-                         Opts.ASTDumpAll, Opts.ASTDumpLookups,
-                         Opts.ASTDumpDeclTypes, Opts.ASTDumpFormat);
-}
-
-std::unique_ptr<ASTConsumer>
-ASTDeclListAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
-  return CreateASTDeclNodeLister();
-}
 
 std::unique_ptr<ASTConsumer>
 GeneratePCHAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
@@ -328,36 +270,6 @@ SyntaxOnlyAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
 // Preprocessor Actions
 //===----------------------------------------------------------------------===//
 
-void DumpRawTokensAction::ExecuteAction() {
-  Preprocessor &PP = getCompilerInstance().getPreprocessor();
-  SourceManager &SM = PP.getSourceManager();
-
-  // Start lexing the specified input file.
-  llvm::MemoryBufferRef FromFile = SM.getBufferOrFake(SM.getMainFileID());
-  Lexer RawLex(SM.getMainFileID(), FromFile, SM, PP.getLangOpts());
-  RawLex.SetKeepWhitespaceMode(true);
-
-  Token RawTok;
-  RawLex.LexFromRawLexer(RawTok);
-  while (RawTok.isNot(tok::eof)) {
-    PP.DumpToken(RawTok, true);
-    llvm::errs() << "\n";
-    RawLex.LexFromRawLexer(RawTok);
-  }
-}
-
-void DumpTokensAction::ExecuteAction() {
-  Preprocessor &PP = getCompilerInstance().getPreprocessor();
-  // Start preprocessing the specified input file.
-  Token Tok;
-  PP.EnterMainSourceFile();
-  do {
-    PP.Lex(Tok);
-    PP.DumpToken(Tok, true);
-    llvm::errs() << "\n";
-  } while (Tok.isNot(tok::eof));
-}
-
 void PreprocessOnlyAction::ExecuteAction() {
   Preprocessor &PP = getCompilerInstance().getPreprocessor();
 
@@ -440,70 +352,3 @@ void PrintPreprocessedAction::ExecuteAction() {
                            CI.getPreprocessorOutputOpts());
 }
 
-static void writeCompilerOptionValues(raw_ostream &OS,
-                                      StringRef CompilerOptionNames,
-                                      ArrayRef<bool> CompilerOptionValues) {
-  bool FirstValue = true;
-  for (bool CompilerOptionValue : CompilerOptionValues) {
-    auto [CompilerOptionName, RemainingCompilerOptionNames] =
-        CompilerOptionNames.split('\0');
-    CompilerOptionNames = RemainingCompilerOptionNames;
-    if (!FirstValue)
-      OS << ",\n";
-    FirstValue = false;
-    OS << "\t{\"" << CompilerOptionName
-       << "\" : " << (CompilerOptionValue ? "true" : "false") << "}";
-  }
-  assert(CompilerOptionNames.empty() && "compiler option name count mismatch");
-}
-
-void DumpCompilerOptionsAction::ExecuteAction() {
-  CompilerInstance &CI = getCompilerInstance();
-  std::unique_ptr<raw_ostream> OSP =
-      CI.createDefaultOutputFile(false, getCurrentFile());
-  if (!OSP)
-    return;
-
-  raw_ostream &OS = *OSP;
-  const Preprocessor &PP = CI.getPreprocessor();
-  const LangOptions &LangOpts = PP.getLangOpts();
-
-  // FIXME: Rather than manually format the JSON (which is awkward due to
-  // needing to remove trailing commas), this should make use of a JSON library.
-  // FIXME: Instead of printing enums as an integral value and specifying the
-  // type as a separate field, use introspection to print the enumerator.
-
-  OS << "{\n";
-  OS << "\n\"features\" : [\n";
-  {
-    static constexpr char FeatureNames[] = {
-#define FEATURE(Name, Predicate) #Name "\0"
-#include "clang/Basic/Features.def"
-    };
-    const bool FeatureValues[] = {
-#define FEATURE(Name, Predicate) static_cast<bool>(Predicate),
-#include "clang/Basic/Features.def"
-    };
-    writeCompilerOptionValues(
-        OS, StringRef(FeatureNames, sizeof(FeatureNames) - 1), FeatureValues);
-  }
-  OS << "\n],\n";
-
-  OS << "\n\"extensions\" : [\n";
-  {
-    static constexpr char ExtensionNames[] = {
-#define EXTENSION(Name, Predicate) #Name "\0"
-#include "clang/Basic/Features.def"
-    };
-    const bool ExtensionValues[] = {
-#define EXTENSION(Name, Predicate) static_cast<bool>(Predicate),
-#include "clang/Basic/Features.def"
-    };
-    writeCompilerOptionValues(
-        OS, StringRef(ExtensionNames, sizeof(ExtensionNames) - 1),
-        ExtensionValues);
-  }
-  OS << "\n]\n";
-
-  OS << "}";
-}

@@ -9,7 +9,6 @@
 #ifndef LLVM_CLANG_FRONTEND_FRONTENDOPTIONS_H
 #define LLVM_CLANG_FRONTEND_FRONTENDOPTIONS_H
 
-#include "clang/AST/ASTDumperUtils.h"
 #include "clang/Basic/LangStandard.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
@@ -32,24 +31,6 @@ namespace clang {
 namespace frontend {
 
 enum ActionKind {
-  /// Parse ASTs and list Decl nodes.
-  ASTDeclList,
-
-  /// Parse ASTs and dump them.
-  ASTDump,
-
-  /// Parse ASTs and print them.
-  ASTPrint,
-
-  /// Dump the compiler configuration.
-  DumpCompilerOptions,
-
-  /// Dump out raw tokens.
-  DumpRawTokens,
-
-  /// Dump out preprocessed tokens.
-  DumpTokens,
-
   /// Emit a .s file.
   EmitAssembly,
 
@@ -58,12 +39,6 @@ enum ActionKind {
 
   /// Emit a .ll file.
   EmitLLVM,
-
-  /// Generate LLVM IR, but do not emit anything.
-  EmitLLVMOnly,
-
-  /// Generate machine code, but don't emit anything.
-  EmitCodeGenOnly,
 
   /// Emit a .o file.
   EmitObj,
@@ -83,10 +58,6 @@ enum ActionKind {
 
   /// Generate pre-compiled header.
   GeneratePCH,
-
-  /// Only execute frontend initialization.
-  InitOnly,
-
 
   /// Parse and perform semantic analysis.
   ParseSyntaxOnly,
@@ -268,22 +239,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned GenerateGlobalModuleIndex : 1;
 
-  /// Whether we include declaration dumps in AST dumps.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ASTDumpDecls : 1;
-
-  /// Whether we deserialize all decls when forming AST dumps.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ASTDumpAll : 1;
-
-  /// Whether we include lookup table dumps in AST dumps.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ASTDumpLookups : 1;
-
-  /// Whether we include declaration type dumps in AST dumps.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ASTDumpDeclTypes : 1;
-
   /// Whether we are performing an implicit module build.
   LLVM_PREFERRED_TYPE(bool)
   unsigned BuildingImplicitModule : 1;
@@ -320,9 +275,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned GenReducedBMI : 1;
 
-  /// Specifies the output format of the AST.
-  ASTDumpOutputFormat ASTDumpFormat = ADOF_Default;
-
   /// The input kind, either specified via -x argument or deduced from the input
   /// file name.
   InputKind DashX;
@@ -336,12 +288,6 @@ public:
 
   /// The output file, if any.
   std::string OutputFile;
-
-  /// If given, filter dumped AST Decl nodes by this substring.
-  std::string ASTDumpFilter;
-
-  /// If given, filter dumped AST Decl nodes by source file path (glob pattern).
-  std::string ASTDumpFilterPath;
 
   /// The frontend action to perform.
   frontend::ActionKind ProgramAction = frontend::ParseSyntaxOnly;
@@ -371,8 +317,7 @@ public:
       : DisableFree(false), RelocatablePCH(false), ShowHelp(false),
         ShowStats(false), ShowVersion(false),
         SkipFunctionBodies(false), UseGlobalModuleIndex(true),
-        GenerateGlobalModuleIndex(true), ASTDumpDecls(false),
-        ASTDumpLookups(false), BuildingImplicitModule(false),
+        GenerateGlobalModuleIndex(true), BuildingImplicitModule(false),
         BuildingImplicitModuleUsesLock(true), ModulesEmbedAllFiles(false),
         IncludeTimestamps(true), UseTemporary(true),
         AllowPCMWithCompilerErrors(false), ModulesShareFileManager(true),

@@ -8,7 +8,6 @@ set(LLVM_LINK_COMPONENTS
   )
 
 add_clang_library(clangFrontend
-  ASTConsumers.cpp
   ChainedDiagnosticConsumer.cpp
   CompilerInstance.cpp
   CompilerInvocation.cpp

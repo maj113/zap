@@ -1197,24 +1197,9 @@ unsigned clang::getOptimizationLevelSize(const ArgList &Args) {
 /// frontend action.
 static const auto &getFrontendActionTable() {
   static const std::pair<frontend::ActionKind, unsigned> Table[] = {
-      {frontend::ASTDeclList, OPT_ast_list},
-
-      {frontend::ASTDump, OPT_ast_dump_all_EQ},
-      {frontend::ASTDump, OPT_ast_dump_all},
-      {frontend::ASTDump, OPT_ast_dump_EQ},
-      {frontend::ASTDump, OPT_ast_dump},
-      {frontend::ASTDump, OPT_ast_dump_lookups},
-      {frontend::ASTDump, OPT_ast_dump_decl_types},
-
-      {frontend::ASTPrint, OPT_ast_print},
-      {frontend::DumpCompilerOptions, OPT_compiler_options_dump},
-      {frontend::DumpRawTokens, OPT_dump_raw_tokens},
-      {frontend::DumpTokens, OPT_dump_tokens},
       {frontend::EmitAssembly, OPT_S},
       {frontend::EmitBC, OPT_emit_llvm_bc},
       {frontend::EmitLLVM, OPT_emit_llvm},
-      {frontend::EmitLLVMOnly, OPT_emit_llvm_only},
-      {frontend::EmitCodeGenOnly, OPT_emit_codegen_only},
       {frontend::EmitObj, OPT_emit_obj},
       {frontend::GenerateModule, OPT_emit_module},
       {frontend::GenerateModuleInterface, OPT_emit_module_interface},
@@ -1222,7 +1207,6 @@ static const auto &getFrontendActionTable() {
        OPT_emit_reduced_module_interface},
       {frontend::GenerateHeaderUnit, OPT_emit_header_unit},
       {frontend::GeneratePCH, OPT_emit_pch},
-      {frontend::InitOnly, OPT_init_only},
       {frontend::ParseSyntaxOnly, OPT_fsyntax_only},
       {frontend::PrintPreprocessedInput, OPT_E},
       {frontend::RunPreprocessorOnly, OPT_Eonly},
@@ -1258,22 +1242,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
     std::optional<frontend::ActionKind> ProgramAction = getFrontendAction(Opt);
     assert(ProgramAction && "Option specifier not in Action_Group.");
 
-    if (ProgramAction == frontend::ASTDump &&
-        (Opt == OPT_ast_dump_all_EQ || Opt == OPT_ast_dump_EQ)) {
-      unsigned Val = llvm::StringSwitch<unsigned>(A->getValue())
-                         .CaseLower("default", ADOF_Default)
-                         .CaseLower("json", ADOF_JSON)
-                         .Default(std::numeric_limits<unsigned>::max());
-
-      if (Val != std::numeric_limits<unsigned>::max())
-        Opts.ASTDumpFormat = static_cast<ASTDumpOutputFormat>(Val);
-      else {
-        Diags.Report(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << A->getValue();
-        Opts.ASTDumpFormat = ADOF_Default;
-      }
-    }
-
     Opts.ProgramAction = *ProgramAction;
 
     // Catch common mistakes when multiple actions are specified for cc1 (e.g.
@@ -1281,28 +1249,20 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
     // support driver `-c -Xclang ACTION` (-cc1 -emit-llvm file -main-file-name
     // X ACTION), we suppress the error when the two actions are separated by
     // -main-file-name.
-    //
-    // As an exception, accept composable -ast-dump*.
-    if (!A->getSpelling().starts_with("-ast-dump")) {
-      const Arg *SavedAction = nullptr;
-      for (const Arg *AA :
-           Args.filtered(OPT_Action_Group, OPT_main_file_name)) {
-        if (AA->getOption().matches(OPT_main_file_name)) {
-          SavedAction = nullptr;
-        } else if (!SavedAction) {
-          SavedAction = AA;
-        } else {
-          if (!A->getOption().matches(OPT_ast_dump_EQ))
-            Diags.Report(diag::err_fe_invalid_multiple_actions)
-                << SavedAction->getSpelling() << A->getSpelling();
-          break;
-        }
+    const Arg *SavedAction = nullptr;
+    for (const Arg *AA : Args.filtered(OPT_Action_Group, OPT_main_file_name)) {
+      if (AA->getOption().matches(OPT_main_file_name)) {
+        SavedAction = nullptr;
+      } else if (!SavedAction) {
+        SavedAction = AA;
+      } else {
+        Diags.Report(diag::err_fe_invalid_multiple_actions)
+            << SavedAction->getSpelling() << A->getSpelling();
+        break;
       }
     }
   }
 
-  Opts.ASTDumpDecls = Args.hasArg(OPT_ast_dump, OPT_ast_dump_EQ);
-  Opts.ASTDumpAll = Args.hasArg(OPT_ast_dump_all, OPT_ast_dump_all_EQ);
   // Only the -fmodule-file=<file> form.
   for (const auto *A : Args.filtered(OPT_fmodule_file)) {
     StringRef Val = A->getValue();
@@ -1960,14 +1920,9 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
 static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   switch (Action) {
-  case frontend::ASTDeclList:
-  case frontend::ASTDump:
-  case frontend::ASTPrint:
   case frontend::EmitAssembly:
   case frontend::EmitBC:
   case frontend::EmitLLVM:
-  case frontend::EmitLLVMOnly:
-  case frontend::EmitCodeGenOnly:
   case frontend::EmitObj:
   case frontend::GenerateModule:
   case frontend::GenerateModuleInterface:
@@ -1977,10 +1932,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::ParseSyntaxOnly:
     return false;
 
-  case frontend::DumpCompilerOptions:
-  case frontend::DumpRawTokens:
-  case frontend::DumpTokens:
-  case frontend::InitOnly:
   case frontend::PrintPreprocessedInput:
   case frontend::RunPreprocessorOnly:
     return true;
