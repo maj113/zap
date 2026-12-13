@@ -17,10 +17,12 @@
 #define LLVM_ADT_BITSET_H
 
 #include "llvm/ADT/bit.h"
-#include <array>
+#include "llvm/Support/type_traits.h"
 #include <cassert>
 #include <climits>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 
 namespace llvm {
 
@@ -47,14 +49,19 @@ template <unsigned NumBits> class Bitset {
   // unused high bits are always zero.
   static constexpr unsigned getLastWordIndex() { return NumWords - 1; }
 
-  using StorageType = std::array<BitWord, NumWords>;
-  StorageType Bits{};
+  BitWord Bits[NumWords] = {};
 
   constexpr void maskLastWord() { Bits[getLastWordIndex()] &= RemainderMask; }
 
 public:
-  explicit constexpr Bitset(
-      const std::array<uint64_t, (NumBits + 63) / 64> &B) {
+  /// From a std::array<uint64_t, (NumBits + 63) / 64>.
+  template <typename Array,
+            typename = enable_if_t<
+                is_same_v<remove_cvref_t<decltype(declval<const Array &>()[0])>,
+                          uint64_t> &&
+                sizeof(Array) == sizeof(uint64_t) * ((NumBits + 63) / 64)>,
+            typename = decltype(declval<const Array &>().size())>
+  explicit constexpr Bitset(const Array &B) {
     if constexpr (sizeof(BitWord) == sizeof(uint64_t)) {
       for (size_t I = 0; I != B.size(); ++I)
         Bits[I] = B[I];
@@ -135,7 +142,7 @@ public:
   }
 
   constexpr Bitset &operator^=(const Bitset &RHS) {
-    for (unsigned I = 0, E = Bits.size(); I != E; ++I) {
+    for (unsigned I = 0, E = NumWords; I != E; ++I) {
       Bits[I] ^= RHS.Bits[I];
     }
     return *this;
@@ -147,7 +154,7 @@ public:
   }
 
   constexpr Bitset &operator&=(const Bitset &RHS) {
-    for (unsigned I = 0, E = Bits.size(); I != E; ++I)
+    for (unsigned I = 0, E = NumWords; I != E; ++I)
       Bits[I] &= RHS.Bits[I];
     return *this;
   }
@@ -158,7 +165,7 @@ public:
   }
 
   constexpr Bitset &operator|=(const Bitset &RHS) {
-    for (unsigned I = 0, E = Bits.size(); I != E; ++I) {
+    for (unsigned I = 0, E = NumWords; I != E; ++I) {
       Bits[I] |= RHS.Bits[I];
     }
     return *this;

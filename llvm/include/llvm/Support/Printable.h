@@ -13,14 +13,13 @@
 #ifndef LLVM_SUPPORT_PRINTABLE_H
 #define LLVM_SUPPORT_PRINTABLE_H
 
-#include <functional>
-#include <utility>
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
 class raw_ostream;
 
-/// Simple wrapper around std::function<void(raw_ostream&)>.
+/// A copyable callable taking a raw_ostream &, as std::function<void(raw_ostream&)>.
 /// This class is useful to construct print helpers for raw_ostream.
 ///
 /// Example:
@@ -36,10 +35,48 @@ class raw_ostream;
 /// in some STL versions. I have seen the problem on gcc 4.6 libstdc++ and
 /// microsoft STL.
 class Printable {
+  struct Callable {
+    virtual ~Callable() = default;
+    virtual Callable *clone() const = 0;
+    virtual void call(raw_ostream &OS) const = 0;
+  };
+  template <typename F> struct CallableOf final : Callable {
+    mutable F Fn;
+    explicit CallableOf(const F &Fn) : Fn(Fn) {}
+    explicit CallableOf(F &&Fn) : Fn(static_cast<F &&>(Fn)) {}
+    Callable *clone() const override { return new CallableOf(Fn); }
+    void call(raw_ostream &OS) const override { Fn(OS); }
+  };
+
+  Callable *Impl;
+
 public:
-  std::function<void(raw_ostream &OS)> Print;
-  Printable(std::function<void(raw_ostream &OS)> Print)
-      : Print(std::move(Print)) {}
+  template <typename F, typename Fn = remove_cvref_t<F>,
+            typename = enable_if_t<!is_same_v<Fn, Printable>>,
+            typename = decltype(declval<Fn &>()(declval<raw_ostream &>()))>
+  Printable(F &&Print) : Impl(new CallableOf<Fn>(static_cast<F &&>(Print))) {}
+  Printable(const Printable &Other)
+      : Impl(Other.Impl ? Other.Impl->clone() : nullptr) {}
+  Printable(Printable &&Other) : Impl(Other.Impl) { Other.Impl = nullptr; }
+  Printable &operator=(const Printable &Other) {
+    if (this != &Other) {
+      Callable *Copy = Other.Impl ? Other.Impl->clone() : nullptr;
+      delete Impl;
+      Impl = Copy;
+    }
+    return *this;
+  }
+  Printable &operator=(Printable &&Other) {
+    if (this != &Other) {
+      delete Impl;
+      Impl = Other.Impl;
+      Other.Impl = nullptr;
+    }
+    return *this;
+  }
+  ~Printable() { delete Impl; }
+
+  void Print(raw_ostream &OS) const { Impl->call(OS); }
 };
 
 inline raw_ostream &operator<<(raw_ostream &OS, const Printable &P) {
