@@ -40,23 +40,6 @@ bool StackLifetime::isReachable(const Instruction *I) const {
   return BlockInstRange.contains(I->getParent());
 }
 
-bool StackLifetime::isAliveAfter(const AllocaInst *AI,
-                                 const Instruction *I) const {
-  const BasicBlock *BB = I->getParent();
-  auto ItBB = BlockInstRange.find(BB);
-  assert(ItBB != BlockInstRange.end() && "Unreachable is not expected");
-
-  // Search the block for the first instruction following 'I'.
-  auto It = std::upper_bound(Instructions.begin() + ItBB->getSecond().first + 1,
-                             Instructions.begin() + ItBB->getSecond().second, I,
-                             [](const Instruction *L, const Instruction *R) {
-                               return L->comesBefore(R);
-                             });
-  --It;
-  unsigned InstNum = It - Instructions.begin();
-  return getLiveRange(AI).test(InstNum);
-}
-
 void StackLifetime::collectMarkers() {
   InterestingAllocas.resize(NumAllocas);
   DenseMap<const BasicBlock *, SmallDenseMap<const IntrinsicInst *, Marker>>
@@ -271,49 +254,3 @@ void StackLifetime::run() {
   calculateLocalLiveness();
   calculateLiveIntervals();
 }
-
-class StackLifetime::LifetimeAnnotationWriter
-    : public AssemblyAnnotationWriter {
-  const StackLifetime &SL;
-
-  void printInstrAlive(unsigned InstrNo, formatted_raw_ostream &OS) {
-    SmallVector<StringRef, 16> Names;
-    for (const auto &KV : SL.AllocaNumbering) {
-      if (SL.LiveRanges[KV.getSecond()].test(InstrNo))
-        Names.push_back(KV.getFirst()->getName());
-    }
-    llvm::sort(Names);
-    OS << "  ; Alive: <" << llvm::join(Names, " ") << ">\n";
-  }
-
-  void emitBasicBlockStartAnnot(const BasicBlock *BB,
-                                formatted_raw_ostream &OS) override {
-    auto ItBB = SL.BlockInstRange.find(BB);
-    if (ItBB == SL.BlockInstRange.end())
-      return; // Unreachable.
-    printInstrAlive(ItBB->getSecond().first, OS);
-  }
-
-  void printInfoComment(const Value &V, formatted_raw_ostream &OS) override {
-    const Instruction *Instr = dyn_cast<Instruction>(&V);
-    if (!Instr || !SL.isReachable(Instr))
-      return;
-
-    SmallVector<StringRef, 16> Names;
-    for (const auto &KV : SL.AllocaNumbering) {
-      if (SL.isAliveAfter(KV.getFirst(), Instr))
-        Names.push_back(KV.getFirst()->getName());
-    }
-    llvm::sort(Names);
-    OS << "\n  ; Alive: <" << llvm::join(Names, " ") << ">\n";
-  }
-
-public:
-  LifetimeAnnotationWriter(const StackLifetime &SL) : SL(SL) {}
-};
-
-void StackLifetime::print(raw_ostream &OS) {
-  LifetimeAnnotationWriter AAW(*this);
-  F.print(OS, &AAW);
-}
-

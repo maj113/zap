@@ -81,21 +81,6 @@ void Function::validateBlockNumbers() const {
 #endif
 }
 
-void Function::convertToNewDbgValues() {
-  for (auto &BB : *this) {
-    BB.convertToNewDbgValues();
-  }
-}
-
-bool Function::convertFromNewDbgValues() {
-  bool Modified = false;
-  for (auto &BB : *this) {
-    if (BB.convertFromNewDbgValues())
-      Modified = true;
-  }
-  return Modified;
-}
-
 //===----------------------------------------------------------------------===//
 // Argument Implementation
 //===----------------------------------------------------------------------===//

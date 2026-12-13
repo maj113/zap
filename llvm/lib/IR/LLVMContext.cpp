@@ -184,17 +184,6 @@ void LLVMContext::setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS) {
   pImpl->FS = std::move(FS);
 }
 
-void LLVMContext::setYieldCallback(YieldCallbackTy Callback, void *OpaqueHandle)
-{
-  pImpl->YieldCallback = Callback;
-  pImpl->YieldOpaqueHandle = OpaqueHandle;
-}
-
-void LLVMContext::yield() {
-  if (pImpl->YieldCallback)
-    pImpl->YieldCallback(this, pImpl->YieldOpaqueHandle);
-}
-
 void LLVMContext::emitError(const Twine &ErrorStr) {
   diagnose(DiagnosticInfoGeneric(ErrorStr));
 }

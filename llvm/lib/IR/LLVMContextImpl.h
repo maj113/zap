@@ -1704,9 +1704,6 @@ public:
   std::optional<uint32_t> DiagnosticsMisExpectTolerance = 0;
   bool MisExpectWarningRequested = false;
 
-  LLVMContext::YieldCallbackTy YieldCallback = nullptr;
-  void *YieldOpaqueHandle = nullptr;
-
   DenseMap<const Value *, ValueName *> ValueNames;
 
   DenseMap<unsigned, std::unique_ptr<ConstantInt>> IntZeroConstants;

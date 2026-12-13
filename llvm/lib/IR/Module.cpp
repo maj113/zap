@@ -42,7 +42,6 @@
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/RandomNumberGenerator.h"
 #include "llvm/Support/VersionTuple.h"
 #include <cassert>
 #include <cstdint>
@@ -120,53 +119,6 @@ Module::~Module() {
   FunctionList.clear();
   AliasList.clear();
   IFuncList.clear();
-}
-
-void Module::removeDebugIntrinsicDeclarations() {
-  if (auto *DeclareIntrinsicFn =
-          Intrinsic::getDeclarationIfExists(this, Intrinsic::dbg_declare)) {
-    assert((!isMaterialized() || DeclareIntrinsicFn->hasZeroLiveUses()) &&
-           "Debug declare intrinsic should have had uses removed.");
-    DeclareIntrinsicFn->eraseFromParent();
-  }
-  if (auto *ValueIntrinsicFn =
-          Intrinsic::getDeclarationIfExists(this, Intrinsic::dbg_value)) {
-    assert((!isMaterialized() || ValueIntrinsicFn->hasZeroLiveUses()) &&
-           "Debug value intrinsic should have had uses removed.");
-    ValueIntrinsicFn->eraseFromParent();
-  }
-  if (auto *AssignIntrinsicFn =
-          Intrinsic::getDeclarationIfExists(this, Intrinsic::dbg_assign)) {
-    assert((!isMaterialized() || AssignIntrinsicFn->hasZeroLiveUses()) &&
-           "Debug assign intrinsic should have had uses removed.");
-    AssignIntrinsicFn->eraseFromParent();
-  }
-  if (auto *LabelntrinsicFn =
-          Intrinsic::getDeclarationIfExists(this, Intrinsic::dbg_label)) {
-    assert((!isMaterialized() || LabelntrinsicFn->hasZeroLiveUses()) &&
-           "Debug label intrinsic should have had uses removed.");
-    LabelntrinsicFn->eraseFromParent();
-  }
-}
-
-std::unique_ptr<RandomNumberGenerator>
-Module::createRNG(const StringRef Name) const {
-  SmallString<32> Salt(Name);
-
-  // This RNG is guaranteed to produce the same random stream only
-  // when the Module ID and thus the input filename is the same. This
-  // might be problematic if the input filename extension changes
-  // (e.g. from .c to .bc or .ll).
-  //
-  // We could store this salt in NamedMetadata, but this would make
-  // the parameter non-const. This would unfortunately make this
-  // interface unusable by any Machine passes, since they only have a
-  // const reference to their IR Module. Alternatively we can always
-  // store salt metadata from the Module constructor.
-  Salt += sys::path::filename(getModuleIdentifier());
-
-  return std::unique_ptr<RandomNumberGenerator>(
-      new RandomNumberGenerator(Salt));
 }
 
 /// getNamedValue - Return the first global value in the module with
@@ -292,10 +244,6 @@ GlobalVariable *Module::getOrInsertGlobal(StringRef Name, Type *Ty) {
 //
 GlobalAlias *Module::getNamedAlias(StringRef Name) const {
   return dyn_cast_or_null<GlobalAlias>(getNamedValue(Name));
-}
-
-GlobalIFunc *Module::getNamedIFunc(StringRef Name) const {
-  return dyn_cast_or_null<GlobalIFunc>(getNamedValue(Name));
 }
 
 /// getNamedMetadata - Return the first NamedMDNode in the module with the

@@ -223,34 +223,3 @@ void BlockCoverageInference::getReachableAvoiding(const BasicBlock &Start,
     Reachable.insert_range(Range);
   }
 }
-
-void BlockCoverageInference::dump(raw_ostream &OS) const {
-  OS << "Minimal block coverage for function \'" << F.getName()
-     << "\' (Instrumented=*)\n";
-  for (auto &BB : F) {
-    OS << (shouldInstrumentBlock(BB) ? "* " : "  ") << BB.getName() << "\n";
-    auto It = PredecessorDependencies.find(&BB);
-    if (It != PredecessorDependencies.end() && It->second.size())
-      OS << "    PredDeps = " << getBlockNames(It->second) << "\n";
-    It = SuccessorDependencies.find(&BB);
-    if (It != SuccessorDependencies.end() && It->second.size())
-      OS << "    SuccDeps = " << getBlockNames(It->second) << "\n";
-  }
-  OS << "  Instrumented Blocks Hash = 0x"
-     << Twine::utohexstr(getInstrumentedBlocksHash()) << "\n";
-}
-
-std::string
-BlockCoverageInference::getBlockNames(ArrayRef<const BasicBlock *> BBs) {
-  std::string Result;
-  raw_string_ostream OS(Result);
-  OS << "[";
-  if (!BBs.empty()) {
-    OS << BBs.front()->getName();
-    BBs = BBs.drop_front();
-  }
-  for (auto *BB : BBs)
-    OS << ", " << BB->getName();
-  OS << "]";
-  return OS.str();
-}
