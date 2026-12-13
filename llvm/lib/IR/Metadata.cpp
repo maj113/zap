@@ -1684,8 +1684,6 @@ void Value::getAllMetadata(
 
 void Value::setMetadata(unsigned KindID, MDNode *Node) {
   assert(isa<Instruction>(this) || isa<GlobalObject>(this));
-  assert(!getContext().pImpl->Concurrency.Concurrent &&
-         "changed while concurrent");
 
   if (getMetadataIndex() != 0)
     eraseMetadata(KindID);
@@ -1701,14 +1699,15 @@ void Value::setMetadata(StringRef Kind, MDNode *Node) {
 
 void Value::addMetadata(unsigned KindID, MDNode &MD) {
   const LLVMContext &Ctx = getContext();
-  assert(!Ctx.pImpl->Concurrency.Concurrent && "changed while concurrent");
+  ConcurrentContextGuard Guard(Ctx.pImpl->Concurrency);
   unsigned &Idx = getMetadataIndex();
   unsigned NewIdx = Ctx.pImpl->MetadataRecycleHead;
   if (NewIdx == 0) {
+    // Entry 0 stays unused: an index of 0 means no attachments.
+    if (Ctx.pImpl->Metadatas.empty())
+      Ctx.pImpl->Metadatas.grow();
     NewIdx = Ctx.pImpl->Metadatas.size();
-    if (NewIdx == 0)
-      NewIdx = 1;
-    Ctx.pImpl->Metadatas.resize(NewIdx + 1);
+    Ctx.pImpl->Metadatas.grow();
   } else {
     Ctx.pImpl->MetadataRecycleHead = Ctx.pImpl->Metadatas[NewIdx].Next;
 #ifndef NDEBUG
@@ -1734,10 +1733,11 @@ bool Value::eraseMetadata(unsigned KindID) {
 }
 
 void Value::eraseMetadataIf(function_ref<bool(unsigned, MDNode *)> Pred) {
-  assert(!getContext().pImpl->Concurrency.Concurrent &&
-         "changed while concurrent");
   unsigned *Idx = &getMetadataIndex();
   const LLVMContext &Ctx = getContext();
+  if (!*Idx)
+    return;
+  ConcurrentContextGuard Guard(Ctx.pImpl->Concurrency);
   while (*Idx) {
     MDAttachment &A = Ctx.pImpl->Metadatas[*Idx];
     if (Pred(A.MDKind, A.Node)) {
@@ -1799,8 +1799,10 @@ void Instruction::updateDIAssignIDMapping(DIAssignID *ID) {
           cast_or_null<DIAssignID>(getMetadata(LLVMContext::MD_DIAssignID))) {
     if (ID == CurrentID)
       return;
+    ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
     CurrentID->Instrs.erase(llvm::find(CurrentID->Instrs, this));
   }
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   if (ID)
     ID->Instrs.push_back(this);
 }
@@ -1808,8 +1810,6 @@ void Instruction::updateDIAssignIDMapping(DIAssignID *ID) {
 void Instruction::setMetadata(unsigned KindID, MDNode *Node) {
   if (!Node && !hasMetadata())
     return;
-  assert(!getContext().pImpl->Concurrency.Concurrent &&
-         "changed while concurrent");
 
   // Handle 'dbg' as a special case since it is not stored in the hash table.
   if (KindID == LLVMContext::MD_dbg) {

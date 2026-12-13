@@ -10,9 +10,10 @@
 /// While machine code generation runs on several threads
 /// (llvm/CodeGen/ParallelMachineCodeGen.h), the context's uniquing tables
 /// (constants, types, metadata, attributes) and value handles are used under
-/// one recursive lock. Value names and metadata attachments, whose readers do
-/// not lock, do not change then (asserted). Outside that phase the guard only
-/// tests a flag.
+/// one recursive lock. Metadata attachments are added and freed under it too;
+/// their readers do not lock (LLVMContextImpl's MDAttachmentStore). Value
+/// names, whose readers do not lock either, do not change then (asserted).
+/// Outside that phase the guard only tests a flag.
 ///
 //===----------------------------------------------------------------------===//
 
