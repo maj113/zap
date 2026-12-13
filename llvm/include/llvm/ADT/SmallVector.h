@@ -28,56 +28,6 @@ template <typename T> class ArrayRef;
 
 template <typename IteratorT> class iterator_range;
 
-namespace detail {
-/// The iterator category of a pointer or an iterator class, as
-/// std::iterator_traits<Iterator>::iterator_category.
-template <typename Iterator, typename = void> struct IteratorCategory {};
-template <typename T> struct IteratorCategory<T *> {
-  using type = std::random_access_iterator_tag;
-};
-template <typename Iterator>
-struct IteratorCategory<Iterator, void_t<typename Iterator::iterator_category>> {
-  using type = typename Iterator::iterator_category;
-};
-
-/// The order of the standard category tags, which may be incomplete here:
-/// each one derives from the ones below it. 0 for another type.
-template <typename Tag>
-inline constexpr int IteratorTagRank =
-    __is_same(Tag, std::output_iterator_tag)          ? -1
-    : __is_same(Tag, std::input_iterator_tag)         ? 1
-    : __is_same(Tag, std::forward_iterator_tag)       ? 2
-    : __is_same(Tag, std::bidirectional_iterator_tag) ? 3
-    : __is_same(Tag, std::random_access_iterator_tag) ? 4
-                                                      : 0;
-
-/// Whether the category \p Category is \p Tag or derives from it, as
-/// std::is_convertible of the category to the tag.
-template <class Category, class Tag, int Rank = IteratorTagRank<Category>>
-inline constexpr bool CategoryIs = Rank >= IteratorTagRank<Tag>;
-template <class Category, class Tag>
-inline constexpr bool CategoryIs<Category, Tag, 0> = __is_base_of(Tag, Category);
-
-template <class Iterator, class Tag, typename = void>
-inline constexpr bool HasIteratorTag = false;
-template <class Iterator, class Tag>
-inline constexpr bool
-    HasIteratorTag<Iterator, Tag,
-                   void_t<typename IteratorCategory<Iterator>::type>> =
-        CategoryIs<typename IteratorCategory<Iterator>::type, Tag>;
-
-/// The number of elements in [I, E), as std::distance.
-template <class Iterator> size_t distance(Iterator I, Iterator E) {
-  if constexpr (HasIteratorTag<Iterator, std::random_access_iterator_tag>) {
-    return E - I;
-  } else {
-    size_t N = 0;
-    for (; I != E; ++I)
-      ++N;
-    return N;
-  }
-}
-} // namespace detail
 
 template <class Iterator>
 using EnableIfConvertibleToInputIterator =
