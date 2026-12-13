@@ -8,6 +8,7 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/TargetParser/Triple.h"
+#include <string>
 using namespace llvm;
 
 static StringRef getManglingComponent(const Triple &T) {
