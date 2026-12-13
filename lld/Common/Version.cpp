@@ -13,6 +13,7 @@
 #include "lld/Common/Version.h"
 #include "VCSVersion.inc"
 #include "llvm/Support/VCSRevision.h"
+#include <string>
 
 // Returns a version string, e.g.:
 // LLD 14.0.0 (https://github.com/llvm/llvm-project.git
