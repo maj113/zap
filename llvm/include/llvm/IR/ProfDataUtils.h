@@ -20,6 +20,8 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/Support/Compiler.h"
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <type_traits>
 
 namespace llvm {

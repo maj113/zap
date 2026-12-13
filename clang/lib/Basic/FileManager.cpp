@@ -202,12 +202,13 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   // the parent first, and ".." or "." would resolve it away. Header search
   // probes many subdirectories of a search directory that lacks their
   // parent; asking for the parent (cached, or answered by its own parent's
-  // listing) settles them all with one lookup.
+  // listing) settles them all with one lookup. A root is no such parent: a
+  // network share's (\\server\share) is its server, which no lookup finds.
   if (CacheFailure) {
     StringRef Parent = llvm::sys::path::parent_path(InterndDirName);
     StringRef Last = llvm::sys::path::filename(InterndDirName);
     if (!Parent.empty() && Last != "." && Last != ".." &&
-        InterndDirName != llvm::sys::path::root_path(InterndDirName)) {
+        Parent != llvm::sys::path::root_path(Parent)) {
       llvm::ErrorOr<DirectoryEntryRef> ParentRef =
           getDirectoryRefImpl(Parent, /*CacheFailure=*/true);
       if (!ParentRef &&

@@ -46,6 +46,7 @@
 #include <cstdio>
 
 #ifdef CLANG_HAVE_RLIMITS
+#include "clang/Basic/Stack.h"
 #include <sys/resource.h>
 #endif
 

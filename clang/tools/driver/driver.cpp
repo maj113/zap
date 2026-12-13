@@ -42,6 +42,7 @@
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
+#include "llvm/Support/Signals.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
@@ -490,10 +491,10 @@ static uint64_t threadCycles() {
 }
 
 // The directory as a process started in it sees it (chdir, then getcwd): the
-// real path. The debug info records it.
+// real path. The debug info records it. Dir is NUL-ended (the job's text).
 static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A) {
   char *Real = A.Allocate<char>(PATH_MAX);
-  return realpath(Dir.str().c_str(), Real) ? StringRef(Real) : Dir;
+  return realpath(Dir.data(), Real) ? StringRef(Real) : Dir;
 }
 
 // Reads or writes all of Bytes; false at the end of the stream or an error.
