@@ -53,8 +53,6 @@ void MCExpr::print(raw_ostream &OS, const MCAsmInfo *MAI,
     auto Value = cast<MCConstantExpr>(*this).getValue();
     auto PrintInHex = cast<MCConstantExpr>(*this).useHexFormat();
     auto SizeInBytes = cast<MCConstantExpr>(*this).getSizeInBytes();
-    if (Value < 0 && MAI && !MAI->supportsSignedData())
-      PrintInHex = true;
     if (PrintInHex)
       switch (SizeInBytes) {
       default:
@@ -86,8 +84,6 @@ void MCExpr::print(raw_ostream &OS, const MCAsmInfo *MAI,
     if (Kind) {
       if (!MAI) // should only be used by dump()
         OS << "@<variant " << Kind << '>';
-      else if (MAI->useParensForSpecifier()) // ARM
-        OS << '(' << MAI->getSpecifierName(Kind) << ')';
       else
         OS << '@' << MAI->getSpecifierName(Kind);
     }

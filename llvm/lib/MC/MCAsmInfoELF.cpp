@@ -82,22 +82,6 @@ void MCAsmInfoELF::printSwitchToSection(const MCSection &Section,
   OS << "\t.section\t";
   printName(OS, Sec.getName());
 
-  // Handle the weird solaris syntax if desired.
-  if (usesSunStyleELFSectionSwitchSyntax() && !(Sec.Flags & ELF::SHF_MERGE)) {
-    if (Sec.Flags & ELF::SHF_ALLOC)
-      OS << ",#alloc";
-    if (Sec.Flags & ELF::SHF_EXECINSTR)
-      OS << ",#execinstr";
-    if (Sec.Flags & ELF::SHF_WRITE)
-      OS << ",#write";
-    if (Sec.Flags & ELF::SHF_EXCLUDE)
-      OS << ",#exclude";
-    if (Sec.Flags & ELF::SHF_TLS)
-      OS << ",#tls";
-    OS << '\n';
-    return;
-  }
-
   OS << ",\"";
   if (Sec.Flags & ELF::SHF_ALLOC)
     OS << 'a';

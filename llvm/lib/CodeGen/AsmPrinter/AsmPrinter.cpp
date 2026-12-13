@@ -499,7 +499,7 @@ bool AsmPrinter::doInitialization(Module &M) {
         break;
     }
     assert(ModuleExceptionModel == ExceptionHandling::DwarfCFI ||
-           usesCFIWithoutEH() || ModuleCFISection != CFISection::EH);
+           ModuleCFISection != CFISection::EH);
     break;
   default:
     break;
@@ -512,9 +512,7 @@ bool AsmPrinter::doInitialization(Module &M) {
   case ExceptionHandling::None:
   case ExceptionHandling::Emscripten:
     // Emscripten EH is handled in JS glue code and emits no EH tables here.
-    if (!usesCFIWithoutEH())
-      break;
-    [[fallthrough]];
+    break;
   case ExceptionHandling::SjLj:
   case ExceptionHandling::DwarfCFI:
   case ExceptionHandling::ZOS:
@@ -890,25 +888,23 @@ void AsmPrinter::emitFunctionHeader() {
   emitVisibility(CurrentFnSym, F.getVisibility());
 
   emitLinkage(&F, CurrentFnSym);
-  if (MAI.hasFunctionAlignment()) {
-    Align PrefAlign = MF->getPreferredAlignment();
-    if (MAI.useIntegratedAssembler() && MAI.hasPreferredAlignment()) {
-      // Emit .p2align for the effective minimum alignment (which accounts for
-      // F's own align attribute via getGVAlignment), then emit .prefalign only
-      // when the preferred alignment is greater. The end symbol must be
-      // created here, before the function body, so that .prefalign can
-      // reference it; emitFunctionBody will emit the label at the function
-      // end.
-      Align MinAlign = emitAlignment(MF->getAlignment(), &F);
-      if (MinAlign < PrefAlign) {
-        CurrentFnEnd = createTempSymbol("func_end");
-        OutStreamer->emitPrefAlign(PrefAlign, *CurrentFnEnd,
-                                   /*EmitNops=*/true, /*Fill=*/0,
-                                   getSubtargetInfo());
-      }
-    } else {
-      emitAlignment(PrefAlign, &F);
+  Align PrefAlign = MF->getPreferredAlignment();
+  if (MAI.useIntegratedAssembler() && MAI.hasPreferredAlignment()) {
+    // Emit .p2align for the effective minimum alignment (which accounts for
+    // F's own align attribute via getGVAlignment), then emit .prefalign only
+    // when the preferred alignment is greater. The end symbol must be
+    // created here, before the function body, so that .prefalign can
+    // reference it; emitFunctionBody will emit the label at the function
+    // end.
+    Align MinAlign = emitAlignment(MF->getAlignment(), &F);
+    if (MinAlign < PrefAlign) {
+      CurrentFnEnd = createTempSymbol("func_end");
+      OutStreamer->emitPrefAlign(PrefAlign, *CurrentFnEnd,
+                                 /*EmitNops=*/true, /*Fill=*/0,
+                                 getSubtargetInfo());
     }
+  } else {
+    emitAlignment(PrefAlign, &F);
   }
 
   if (MAI.hasDotTypeDotSizeDirective())
@@ -968,16 +964,8 @@ void AsmPrinter::emitFunctionHeader() {
     OutStreamer->emitLabel(DeadBlockSym);
   }
 
-  if (CurrentFnBegin) {
-    if (MAI.useAssignmentForEHBegin()) {
-      MCSymbol *CurPos = OutContext.createTempSymbol();
-      OutStreamer->emitLabel(CurPos);
-      OutStreamer->emitAssignment(CurrentFnBegin,
-                                 MCSymbolRefExpr::create(CurPos, OutContext));
-    } else {
-      OutStreamer->emitLabel(CurrentFnBegin);
-    }
-  }
+  if (CurrentFnBegin)
+    OutStreamer->emitLabel(CurrentFnBegin);
 
   // Emit pre-function debug and/or EH information.
   for (auto &Handler : Handlers) {
@@ -1232,9 +1220,6 @@ AsmPrinter::getFunctionCFISectionType(const Function &F) const {
       F.needsUnwindTableEntry())
     return CFISection::EH;
 
-  if (MAI.usesCFIWithoutEH(ModuleExceptionModel) && F.hasUWTable())
-    return CFISection::EH;
-
   if (hasDebugInfo() || TM.Options.ForceDwarfFrameSection)
     return CFISection::Debug;
 
@@ -1246,14 +1231,8 @@ AsmPrinter::getFunctionCFISectionType(const MachineFunction &MF) const {
   return getFunctionCFISectionType(MF.getFunction());
 }
 
-bool AsmPrinter::usesCFIWithoutEH() const {
-  return MAI.usesCFIWithoutEH(ModuleExceptionModel) &&
-         ModuleCFISection != CFISection::None;
-}
-
 void AsmPrinter::emitCFIInstruction(const MachineInstr &MI) {
-  if (!usesCFIWithoutEH() &&
-      ModuleExceptionModel != ExceptionHandling::DwarfCFI &&
+  if (ModuleExceptionModel != ExceptionHandling::DwarfCFI &&
       ModuleExceptionModel != ExceptionHandling::ARM)
     return;
 
@@ -2581,7 +2560,7 @@ bool AsmPrinter::doFinalization(Module &M) {
   if (S)
     OutStreamer->switchSection(S);
 
-  if (TM.Options.EmitAddrsig && MAI.hasAddrsigDirective()) {
+  if (TM.Options.EmitAddrsig) {
     // Emit address-significance attributes for all globals.
     OutStreamer->emitAddrsig();
     for (const GlobalValue &GV : M.global_values()) {
