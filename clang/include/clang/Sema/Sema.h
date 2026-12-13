@@ -1029,9 +1029,7 @@ public:
 
   IdentifierInfo *getSuperIdentifier() const;
 
-  DeclContext *getCurLexicalContext() const {
-    return OriginalLexicalContext ? OriginalLexicalContext : CurContext;
-  }
+  DeclContext *getCurLexicalContext() const { return CurContext; }
 
   /// Check if the type is allowed to be used for the current target.
   void checkTypeSupport(QualType Ty, SourceLocation Loc,
@@ -3239,9 +3237,7 @@ public:
   /// All the external declarations encoutered and used in the TU.
   SmallVector<DeclaratorDecl *, 4> ExternalDeclarations;
 
-  /// Generally null except when we temporarily switch decl contexts,
-  /// like in \see SemaObjC::ActOnObjCTemporaryExitContainerContext.
-  DeclContext *OriginalLexicalContext;
+
 
   DeclGroupPtrTy ConvertDeclToDeclGroup(Decl *Ptr, Decl *OwnedType = nullptr);
 
