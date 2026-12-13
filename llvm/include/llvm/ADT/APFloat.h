@@ -20,7 +20,6 @@
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/float128.h"
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -536,9 +535,6 @@ public:
   LLVM_ABI Expected<opStatus> convertFromString(StringRef, roundingMode);
   LLVM_ABI APInt bitcastToAPInt() const;
   LLVM_ABI double convertToDouble() const;
-#ifdef HAS_IEE754_FLOAT128
-  LLVM_ABI float128 convertToQuad() const;
-#endif
   LLVM_ABI float convertToFloat() const;
 
   /// @}
@@ -1483,15 +1479,6 @@ public:
   /// the host double type without loss of precision. It can be IEEEdouble and
   /// shorter semantics, like IEEEsingle and others.
   LLVM_ABI double convertToDouble() const;
-
-  /// Converts this APFloat to host float value.
-  ///
-  /// \pre The APFloat must be built using semantics, that can be represented by
-  /// the host float type without loss of precision. It can be IEEEquad and
-  /// shorter semantics, like IEEEdouble and others.
-#ifdef HAS_IEE754_FLOAT128
-  LLVM_ABI float128 convertToQuad() const;
-#endif
 
   /// Converts this APFloat to host float value.
   ///
