@@ -6547,14 +6547,6 @@ bool ASTReader::canRecoverFromOutOfDate(StringRef ModuleFileName,
               .isPCMFinal(ModuleFileName);
 }
 
-llvm::iterator_range<ASTReader::ModuleDeclIterator>
-ASTReader::getModuleFileLevelDecls(ModuleFile &Mod) {
-  return llvm::make_range(
-      ModuleDeclIterator(this, &Mod, Mod.FileSortedDecls),
-      ModuleDeclIterator(this, &Mod,
-                         Mod.FileSortedDecls + Mod.NumFileSortedDecls));
-}
-
 namespace {
 
   /// Visitor used to search for information about a header file.
@@ -9867,37 +9859,6 @@ void ASTReader::ReadComments() {
           Context.Comments.OrderedComments[Loc.first].emplace(Loc.second, C);
       }
     }
-  }
-}
-
-void ASTReader::visitInputFileInfos(
-    serialization::ModuleFile &MF, bool IncludeSystem,
-    llvm::function_ref<void(const serialization::InputFileInfo &IFI,
-                            bool IsSystem)>
-        Visitor) {
-  unsigned NumUserInputs = MF.NumUserInputFiles;
-  unsigned NumInputs = MF.InputFilesLoaded.size();
-  assert(NumUserInputs <= NumInputs);
-  unsigned N = IncludeSystem ? NumInputs : NumUserInputs;
-  for (unsigned I = 0; I < N; ++I) {
-    bool IsSystem = I >= NumUserInputs;
-    InputFileInfo IFI = getInputFileInfo(MF, I+1);
-    Visitor(IFI, IsSystem);
-  }
-}
-
-void ASTReader::visitInputFiles(serialization::ModuleFile &MF,
-                                bool IncludeSystem, bool Complain,
-                    llvm::function_ref<void(const serialization::InputFile &IF,
-                                            bool isSystem)> Visitor) {
-  unsigned NumUserInputs = MF.NumUserInputFiles;
-  unsigned NumInputs = MF.InputFilesLoaded.size();
-  assert(NumUserInputs <= NumInputs);
-  unsigned N = IncludeSystem ? NumInputs : NumUserInputs;
-  for (unsigned I = 0; I < N; ++I) {
-    bool IsSystem = I >= NumUserInputs;
-    InputFile IF = getInputFile(MF, I+1, Complain);
-    Visitor(IF, IsSystem);
   }
 }
 

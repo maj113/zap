@@ -1574,38 +1574,6 @@ private:
   bool canRecoverFromOutOfDate(StringRef ModuleFileName,
                                unsigned ClientLoadCapabilities);
 
-public:
-  class ModuleDeclIterator
-      : public llvm::iterator_adaptor_base<
-            ModuleDeclIterator, const serialization::unaligned_decl_id_t *,
-            std::random_access_iterator_tag, const Decl *, ptrdiff_t,
-            const Decl *, const Decl *> {
-    ASTReader *Reader = nullptr;
-    ModuleFile *Mod = nullptr;
-
-  public:
-    ModuleDeclIterator() : iterator_adaptor_base(nullptr) {}
-
-    ModuleDeclIterator(ASTReader *Reader, ModuleFile *Mod,
-                       const serialization::unaligned_decl_id_t *Pos)
-        : iterator_adaptor_base(Pos), Reader(Reader), Mod(Mod) {}
-
-    value_type operator*() const {
-      LocalDeclID ID = LocalDeclID::get(*Reader, *Mod, *I);
-      return Reader->GetDecl(Reader->getGlobalDeclID(*Mod, ID));
-    }
-
-    value_type operator->() const { return **this; }
-
-    bool operator==(const ModuleDeclIterator &RHS) const {
-      assert(Reader == RHS.Reader && Mod == RHS.Mod);
-      return I == RHS.I;
-    }
-  };
-
-  llvm::iterator_range<ModuleDeclIterator>
-  getModuleFileLevelDecls(ModuleFile &Mod);
-
 private:
   bool isConsumerInterestedIn(Decl *D);
   void PassInterestingDeclsToConsumer();
@@ -2512,19 +2480,6 @@ public:
 
   /// Loads comments ranges.
   void ReadComments() override;
-
-  /// Visit all the input file infos of the given module file.
-  void visitInputFileInfos(
-      serialization::ModuleFile &MF, bool IncludeSystem,
-      llvm::function_ref<void(const serialization::InputFileInfo &IFI,
-                              bool IsSystem)>
-          Visitor);
-
-  /// Visit all the input files of the given module file.
-  void visitInputFiles(serialization::ModuleFile &MF,
-                       bool IncludeSystem, bool Complain,
-          llvm::function_ref<void(const serialization::InputFile &IF,
-                                  bool isSystem)> Visitor);
 
   bool isProcessingUpdateRecords() { return ProcessingUpdateRecords; }
 };
