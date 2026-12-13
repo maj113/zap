@@ -1768,7 +1768,7 @@ static void deleteDeadBlocksFromLoop(Loop &L,
                         }) &&
            "If the child loop header is dead all blocks in the child loop must "
            "be dead as well!");
-    LoopUpdater.markLoopAsDeleted(*ChildL, ChildL->getName());
+    LoopUpdater.markLoopAsDeleted(*ChildL);
     if (SE)
       SE->forgetBlockAndLoopDispositions();
   }
@@ -1831,7 +1831,7 @@ static bool rebuildLoopAfterUnswitch(Loop &L, DominatorTree &DT, LoopInfo &LI,
     // The caller (postUnswitch) marks L itself as deleted; past this destroy
     // its pointer serves only as a key.
     if (RemovedL != &L)
-      LoopUpdater.markLoopAsDeleted(*RemovedL, Header->getName());
+      LoopUpdater.markLoopAsDeleted(*RemovedL);
     LI.destroy(RemovedL);
   }
 
@@ -1865,8 +1865,8 @@ void visitDomSubTree(DominatorTree &DT, BasicBlock *BB, CallableT Callable) {
   } while (!DomWorklist.empty());
 }
 
-void postUnswitch(Loop &L, LPMUpdater &U, StringRef LoopName,
-                  bool CurrentLoopValid, bool PartiallyInvariant,
+void postUnswitch(Loop &L, LPMUpdater &U, bool CurrentLoopValid,
+                  bool PartiallyInvariant,
                   bool InjectedCondition, ArrayRef<Loop *> NewLoops) {
   // If we did a non-trivial unswitch, we have added new (cloned) loops.
   if (!NewLoops.empty())
@@ -1887,7 +1887,7 @@ void postUnswitch(Loop &L, LPMUpdater &U, StringRef LoopName,
     } else
       U.revisitCurrentLoop();
   } else
-    U.markLoopAsDeleted(L, LoopName);
+    U.markLoopAsDeleted(L);
 }
 
 static void unswitchNontrivialInvariants(
@@ -1899,10 +1899,6 @@ static void unswitchNontrivialInvariants(
   auto *ParentBB = TI.getParent();
   CondBrInst *BI = dyn_cast<CondBrInst>(&TI);
   SwitchInst *SI = BI ? nullptr : cast<SwitchInst>(&TI);
-
-  // Save the current loop name in a variable so that we can report it even
-  // after it has been deleted.
-  std::string LoopName(L.getName());
 
   // We can only unswitch switches, conditional branches with an invariant
   // condition, or combining invariant conditions with an instruction or
@@ -2329,7 +2325,7 @@ static void unswitchNontrivialInvariants(
   for (Loop *UpdatedL : llvm::concat<Loop *>(NonChildClonedLoops, HoistedLoops))
     if (UpdatedL->getParentLoop() == ParentL)
       SibLoops.push_back(UpdatedL);
-  postUnswitch(L, LoopUpdater, LoopName, IsStillLoop, PartiallyInvariant,
+  postUnswitch(L, LoopUpdater, IsStillLoop, PartiallyInvariant,
                InjectedCondition, SibLoops);
 
 }
@@ -3249,9 +3245,8 @@ static bool unswitchLoop(Loop &L, DominatorTree &DT, LoopInfo &LI,
   if (Trivial && unswitchAllTrivialConditions(Opts, L, DT, LI, SE, MSSAU)) {
     // If we unswitched successfully we will want to clean up the loop before
     // processing it further so just mark it as unswitched and return.
-    postUnswitch(L, LoopUpdater, L.getName(),
-                 /*CurrentLoopValid*/ true, /*PartiallyInvariant*/ false,
-                 /*InjectedCondition*/ false, {});
+    postUnswitch(L, LoopUpdater, /*CurrentLoopValid*/ true,
+                 /*PartiallyInvariant*/ false, /*InjectedCondition*/ false, {});
     return true;
   }
 

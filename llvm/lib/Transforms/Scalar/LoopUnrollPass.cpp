@@ -1226,8 +1226,6 @@ PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
   else
     OldLoops.insert_range(AR.LI);
 
-  std::string LoopName = std::string(L.getName());
-
   bool Changed =
       tryToUnrollLoop(&L, AR.DT, &AR.LI, AR.SE, AR.TTI, AR.AC, ORE,
                       /*BFI*/ nullptr, /*PSI*/ nullptr,
@@ -1282,7 +1280,7 @@ PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
   Updater.addSiblingLoops(SibLoops);
 
   if (!IsCurrentLoopValid)
-    Updater.markLoopAsDeleted(L, LoopName);
+    Updater.markLoopAsDeleted(L);
 
   return getLoopPassPreservedAnalyses();
 }
@@ -1370,7 +1368,6 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
       }
     }
 
-    std::string LoopName = std::string(L.getName());
     // The API here is quite complex to call and we allow to select some
     // flavors of unrolling during construction time (by setting UnrollOpts).
     LoopUnrollResult Result =
@@ -1392,7 +1389,7 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
 
     // Clear any cached analysis results for L if we removed it completely.
     if (LAM && Result == LoopUnrollResult::FullyUnrolled)
-      LAM->clear(L, LoopName);
+      LAM->clear(L);
   }
 
   if (!Changed)

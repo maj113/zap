@@ -65,7 +65,7 @@ bool LoopAnalysisManagerFunctionProxy::Result::invalidate(
     // directly destroy the results without calling methods on them.
     for (Loop *L : PreOrderLoops) {
       // NB! `L` may not be in a good enough state to run Loop::getName.
-      InnerAM->clear(*L, "<possibly invalidated loop>");
+      InnerAM->clear(*L);
     }
 
     // We also need to null out the inner AM so that when the object gets

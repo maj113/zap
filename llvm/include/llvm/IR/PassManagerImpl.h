@@ -111,8 +111,7 @@ AnalysisManager<IRUnitT, ExtraArgTs...>::operator=(AnalysisManager &&Other) {
 
 template <typename IRUnitT, typename... ExtraArgTs>
 inline void
-AnalysisManager<IRUnitT, ExtraArgTs...>::clear(IRUnitT &IR,
-                                               llvm::StringRef Name) {
+AnalysisManager<IRUnitT, ExtraArgTs...>::clear(IRUnitT &IR) {
   auto ResultsListI = AnalysisResultLists.find(&IR);
   if (ResultsListI == AnalysisResultLists.end())
     return;
