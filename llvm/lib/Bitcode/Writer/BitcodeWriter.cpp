@@ -1026,8 +1026,6 @@ void ModuleBitcodeWriter::writeTypeTable() {
       llvm::append_range(TypeVals, TET->int_params());
       break;
     }
-    case Type::TypedPointerTyID:
-      llvm_unreachable("Typed pointers cannot be added to IR modules");
     }
 
     // Emit the finished record.
