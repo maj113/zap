@@ -53,14 +53,12 @@ namespace llvm::rdf {
 
 struct Liveness {
 public:
-  using LiveMapType = RegisterAggrMap<MachineBasicBlock *>;
   using NodeRef = detail::NodeRef;
   using NodeRefSet = std::unordered_set<NodeRef>;
   using RefMap = DenseMap<RegisterId, NodeRefSet>;
 
   Liveness(MachineRegisterInfo &mri, const DataFlowGraph &g)
-      : DFG(g), TRI(g.getTRI()), PRI(g.getPRI()), MDT(g.getDT()),
-        MDF(g.getDF()), LiveMap(g.getPRI()), Empty(), NoRegs(g.getPRI()) {}
+      : DFG(g), PRI(g.getPRI()), MDT(g.getDT()), Empty(), NoRegs(g.getPRI()) {}
 
   LLVM_ABI NodeList getAllReachingDefs(RegisterRef RefRR,
                                        NodeAddr<RefNode *> RefA,
@@ -84,44 +82,19 @@ public:
     return getAllReachedUses(RefRR, DefA, NoRegs);
   }
 
-  LLVM_ABI std::pair<NodeSet, bool>
-  getAllReachingDefsRec(RegisterRef RefRR, NodeAddr<RefNode *> RefA,
-                        NodeSet &Visited, const NodeSet &Defs);
-
-  LLVM_ABI NodeAddr<RefNode *> getNearestAliasedRef(RegisterRef RefRR,
-                                                    NodeAddr<InstrNode *> IA);
-
-  LiveMapType &getLiveMap() { return LiveMap; }
-  const LiveMapType &getLiveMap() const { return LiveMap; }
-
   const RefMap &getRealUses(NodeId P) const {
     auto F = RealUseMap.find(P);
     return F == RealUseMap.end() ? Empty : F->second;
   }
 
   LLVM_ABI void computePhiInfo();
-  LLVM_ABI void computeLiveIns();
-  LLVM_ABI void resetLiveIns();
-  LLVM_ABI void resetKills();
-  LLVM_ABI void resetKills(MachineBasicBlock *B);
-
-  void trace(bool T) { Trace = T; }
 
 private:
   const DataFlowGraph &DFG;
-  const TargetRegisterInfo &TRI;
   const PhysicalRegisterInfo &PRI;
   const MachineDominatorTree &MDT;
-  const MachineDominanceFrontier &MDF;
-  LiveMapType LiveMap;
   const RefMap Empty;
   const RegisterAggr NoRegs;
-  bool Trace = false;
-
-  // Cache of mapping from node ids (for RefNodes) to the containing
-  // basic blocks. Not computing it each time for each node reduces
-  // the liveness calculation time by a large fraction.
-  DenseMap<NodeId, MachineBasicBlock *> NBMap;
 
   // Phi information:
   //
@@ -130,31 +103,8 @@ private:
   //      phi id -> (map: register -> set of reached non-phi uses)
   DenseMap<NodeId, RefMap> RealUseMap;
 
-  // Inverse iterated dominance frontier.
-  std::map<MachineBasicBlock *, std::set<MachineBasicBlock *>> IIDF;
-
-  // Live on entry.
-  std::map<MachineBasicBlock *, RefMap> PhiLON;
-
-  // Phi uses are considered to be located at the end of the block that
-  // they are associated with. The reaching def of a phi use dominates the
-  // block that the use corresponds to, but not the block that contains
-  // the phi itself. To include these uses in the liveness propagation (up
-  // the dominator tree), create a map: block -> set of uses live on exit.
-  std::map<MachineBasicBlock *, RefMap> PhiLOX;
-
-  MachineBasicBlock *getBlockWithRef(NodeId RN) const;
-  void traverse(MachineBasicBlock *B, RefMap &LiveIn);
   void emptify(RefMap &M);
-
-  std::pair<NodeSet, bool>
-  getAllReachingDefsRecImpl(RegisterRef RefRR, NodeAddr<RefNode *> RefA,
-                            NodeSet &Visited, const NodeSet &Defs,
-                            unsigned Nest, unsigned MaxNest);
 };
-
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS,
-                                 const Print<Liveness::RefMap> &P);
 
 } // end namespace llvm::rdf
 

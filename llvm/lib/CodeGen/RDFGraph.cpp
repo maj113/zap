@@ -108,225 +108,6 @@ raw_ostream &operator<<(raw_ostream &OS, const Print<NodeId> &P) {
   return OS;
 }
 
-static void printRefHeader(raw_ostream &OS, const Ref RA,
-                           const DataFlowGraph &G) {
-  OS << Print(RA.Id, G) << '<' << Print(RA.Addr->getRegRef(G), G) << '>';
-  if (RA.Addr->getFlags() & NodeAttrs::Fixed)
-    OS << '!';
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Def> &P) {
-  printRefHeader(OS, P.Obj, P.G);
-  OS << '(';
-  if (NodeId N = P.Obj.Addr->getReachingDef())
-    OS << Print(N, P.G);
-  OS << ',';
-  if (NodeId N = P.Obj.Addr->getReachedDef())
-    OS << Print(N, P.G);
-  OS << ',';
-  if (NodeId N = P.Obj.Addr->getReachedUse())
-    OS << Print(N, P.G);
-  OS << "):";
-  if (NodeId N = P.Obj.Addr->getSibling())
-    OS << Print(N, P.G);
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Use> &P) {
-  printRefHeader(OS, P.Obj, P.G);
-  OS << '(';
-  if (NodeId N = P.Obj.Addr->getReachingDef())
-    OS << Print(N, P.G);
-  OS << "):";
-  if (NodeId N = P.Obj.Addr->getSibling())
-    OS << Print(N, P.G);
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<PhiUse> &P) {
-  printRefHeader(OS, P.Obj, P.G);
-  OS << '(';
-  if (NodeId N = P.Obj.Addr->getReachingDef())
-    OS << Print(N, P.G);
-  OS << ',';
-  if (NodeId N = P.Obj.Addr->getPredecessor())
-    OS << Print(N, P.G);
-  OS << "):";
-  if (NodeId N = P.Obj.Addr->getSibling())
-    OS << Print(N, P.G);
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Ref> &P) {
-  switch (P.Obj.Addr->getKind()) {
-  case NodeAttrs::Def:
-    OS << PrintNode<DefNode *>(P.Obj, P.G);
-    break;
-  case NodeAttrs::Use:
-    if (P.Obj.Addr->getFlags() & NodeAttrs::PhiRef)
-      OS << PrintNode<PhiUseNode *>(P.Obj, P.G);
-    else
-      OS << PrintNode<UseNode *>(P.Obj, P.G);
-    break;
-  }
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<NodeList> &P) {
-  unsigned N = P.Obj.size();
-  for (auto I : P.Obj) {
-    OS << Print(I.Id, P.G);
-    if (--N)
-      OS << ' ';
-  }
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<NodeSet> &P) {
-  unsigned N = P.Obj.size();
-  for (auto I : P.Obj) {
-    OS << Print(I, P.G);
-    if (--N)
-      OS << ' ';
-  }
-  return OS;
-}
-
-namespace {
-
-template <typename T> struct PrintListV {
-  PrintListV(const NodeList &L, const DataFlowGraph &G) : List(L), G(G) {}
-
-  using Type = T;
-  const NodeList &List;
-  const DataFlowGraph &G;
-};
-
-template <typename T>
-raw_ostream &operator<<(raw_ostream &OS, const PrintListV<T> &P) {
-  unsigned N = P.List.size();
-  for (NodeAddr<T> A : P.List) {
-    OS << PrintNode<T>(A, P.G);
-    if (--N)
-      OS << ", ";
-  }
-  return OS;
-}
-
-} // end anonymous namespace
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Phi> &P) {
-  OS << Print(P.Obj.Id, P.G) << ": phi ["
-     << PrintListV<RefNode *>(P.Obj.Addr->members(P.G), P.G) << ']';
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Stmt> &P) {
-  const MachineInstr &MI = *P.Obj.Addr->getCode();
-  unsigned Opc = MI.getOpcode();
-  OS << Print(P.Obj.Id, P.G) << ": " << P.G.getTII().getName(Opc);
-  // Print the target for calls and branches (for readability).
-  if (MI.isCall() || MI.isBranch()) {
-    MachineInstr::const_mop_iterator T =
-        llvm::find_if(MI.operands(), [](const MachineOperand &Op) -> bool {
-          return Op.isMBB() || Op.isGlobal() || Op.isSymbol();
-        });
-    if (T != MI.operands_end()) {
-      OS << ' ';
-      if (T->isMBB())
-        OS << printMBBReference(*T->getMBB());
-      else if (T->isGlobal())
-        OS << T->getGlobal()->getName();
-      else if (T->isSymbol())
-        OS << T->getSymbolName();
-    }
-  }
-  OS << " [" << PrintListV<RefNode *>(P.Obj.Addr->members(P.G), P.G) << ']';
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Instr> &P) {
-  switch (P.Obj.Addr->getKind()) {
-  case NodeAttrs::Phi:
-    OS << PrintNode<PhiNode *>(P.Obj, P.G);
-    break;
-  case NodeAttrs::Stmt:
-    OS << PrintNode<StmtNode *>(P.Obj, P.G);
-    break;
-  default:
-    OS << "instr? " << Print(P.Obj.Id, P.G);
-    break;
-  }
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Block> &P) {
-  MachineBasicBlock *BB = P.Obj.Addr->getCode();
-  unsigned NP = BB->pred_size();
-  std::vector<int> Ns;
-  auto PrintBBs = [&OS](const std::vector<int> &Ns) -> void {
-    unsigned N = Ns.size();
-    for (int I : Ns) {
-      OS << "%bb." << I;
-      if (--N)
-        OS << ", ";
-    }
-  };
-
-  OS << Print(P.Obj.Id, P.G) << ": --- " << printMBBReference(*BB)
-     << " --- preds(" << NP << "): ";
-  for (MachineBasicBlock *B : BB->predecessors())
-    Ns.push_back(B->getNumber());
-  PrintBBs(Ns);
-
-  unsigned NS = BB->succ_size();
-  OS << "  succs(" << NS << "): ";
-  Ns.clear();
-  for (MachineBasicBlock *B : BB->successors())
-    Ns.push_back(B->getNumber());
-  PrintBBs(Ns);
-  OS << '\n';
-
-  for (auto I : P.Obj.Addr->members(P.G))
-    OS << PrintNode<InstrNode *>(I, P.G) << '\n';
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<Func> &P) {
-  OS << "DFG dump:[\n"
-     << Print(P.Obj.Id, P.G)
-     << ": Function: " << P.Obj.Addr->getCode()->getName() << '\n';
-  for (auto I : P.Obj.Addr->members(P.G))
-    OS << PrintNode<BlockNode *>(I, P.G) << '\n';
-  OS << "]\n";
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<RegisterSet> &P) {
-  OS << '{';
-  for (auto I : P.Obj)
-    OS << ' ' << Print(I, P.G);
-  OS << " }";
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS, const Print<RegisterAggr> &P) {
-  OS << P.Obj;
-  return OS;
-}
-
-raw_ostream &operator<<(raw_ostream &OS,
-                        const Print<DataFlowGraph::DefStack> &P) {
-  for (auto I = P.Obj.top(), E = P.Obj.bottom(); I != E;) {
-    OS << Print(I->Id, P.G) << '<' << Print(I->Addr->getRegRef(P.G), P.G)
-       << '>';
-    I.down();
-    if (I != E)
-      OS << ' ';
-  }
-  return OS;
-}
-
 // Node allocation functions.
 //
 // Node allocator is like a slab memory allocator: it allocates blocks of
@@ -638,16 +419,7 @@ DataFlowGraph::DataFlowGraph(MachineFunction &mf, const TargetInstrInfo &tii,
                              const TargetRegisterInfo &tri,
                              const MachineDominatorTree &mdt,
                              const MachineDominanceFrontier &mdf)
-    : DefaultTOI(std::make_unique<TargetOperandInfo>(tii)), MF(mf), TII(tii),
-      TRI(tri), PRI(tri, mf), MDT(mdt), MDF(mdf), TOI(*DefaultTOI),
-      LiveIns(PRI) {}
-
-DataFlowGraph::DataFlowGraph(MachineFunction &mf, const TargetInstrInfo &tii,
-                             const TargetRegisterInfo &tri,
-                             const MachineDominatorTree &mdt,
-                             const MachineDominanceFrontier &mdf,
-                             const TargetOperandInfo &toi)
-    : MF(mf), TII(tii), TRI(tri), PRI(tri, mf), MDT(mdt), MDF(mdf), TOI(toi),
+    : MF(mf), TII(tii), TRI(tri), PRI(tri, mf), MDT(mdt), MDF(mdf), TOI(tii),
       LiveIns(PRI) {}
 
 // The implementation of the definition stack.
@@ -670,23 +442,6 @@ DataFlowGraph::DefStack::Iterator::Iterator(const DataFlowGraph::DefStack &S,
     Pos--;
 }
 
-// Return the size of the stack, including block delimiters.
-unsigned DataFlowGraph::DefStack::size() const {
-  unsigned S = 0;
-  for (auto I = top(), E = bottom(); I != E; I.down())
-    S++;
-  return S;
-}
-
-// Remove the top entry from the stack. Remove all intervening delimiters
-// so that after this, the stack is either empty, or the top of the stack
-// is a non-delimiter.
-void DataFlowGraph::DefStack::pop() {
-  assert(!empty());
-  unsigned P = nextDown(Stack.size());
-  Stack.resize(P);
-}
-
 // Push a delimiter for block node N on the stack.
 void DataFlowGraph::DefStack::start_block(NodeId N) {
   assert(N != 0);
@@ -707,21 +462,6 @@ void DataFlowGraph::DefStack::clear_block(NodeId N) {
   }
   // This will also remove the delimiter, if found.
   Stack.resize(P);
-}
-
-// Move the stack iterator up by one.
-unsigned DataFlowGraph::DefStack::nextUp(unsigned P) const {
-  // Get the next valid position after P (skipping all delimiters).
-  // The input position P does not have to point to a non-delimiter.
-  unsigned SS = Stack.size();
-  bool IsDelim;
-  assert(P < SS);
-  do {
-    P++;
-    IsDelim = isDelimiter(Stack[P - 1]);
-  } while (P < SS && IsDelim);
-  assert(!IsDelim);
-  return P;
 }
 
 // Move the stack iterator down by one.
@@ -1019,13 +759,6 @@ void DataFlowGraph::releaseBlock(NodeId B, DefStackMap &DefM) {
 
   // Finally, remove empty stacks from the map.
   DefM.remove_if([](const auto &P) { return P.second.empty(); });
-}
-
-// Push all definitions from the instruction node IA to an appropriate
-// stack in DefM.
-void DataFlowGraph::pushAllDefs(Instr IA, DefStackMap &DefM) {
-  pushClobbers(IA, DefM);
-  pushDefs(IA, DefM);
 }
 
 // Push all definitions from the instruction node IA to an appropriate
@@ -1816,26 +1549,6 @@ void DataFlowGraph::unlinkDefDF(Def DA) {
 
 bool DataFlowGraph::isTracked(RegisterRef RR) const {
   return !disjoint(getPRI().getUnits(RR), TrackedUnits);
-}
-
-bool DataFlowGraph::hasUntrackedRef(Stmt S, bool IgnoreReserved) const {
-  SmallVector<MachineOperand *> Ops;
-
-  for (Ref R : S.Addr->members(*this)) {
-    Ops.push_back(&R.Addr->getOp());
-    RegisterRef RR = R.Addr->getRegRef(*this);
-    if (IgnoreReserved && RR.isReg() && ReservedRegs[RR.asMCReg().id()])
-      continue;
-    if (!isTracked(RR))
-      return true;
-  }
-  for (const MachineOperand &Op : S.Addr->getCode()->operands()) {
-    if (!Op.isReg() && !Op.isRegMask())
-      continue;
-    if (!llvm::is_contained(Ops, &Op))
-      return true;
-  }
-  return false;
 }
 
 } // end namespace llvm::rdf
