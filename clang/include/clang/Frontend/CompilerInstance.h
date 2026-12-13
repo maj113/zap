@@ -41,6 +41,7 @@ class raw_fd_ostream;
 
 namespace clang {
 class ASTContext;
+class ASTDeserializationListener;
 class ASTReader;
 
 namespace serialization {
@@ -676,21 +677,8 @@ public:
   /// context.
   void createPCHExternalASTSource(
       StringRef Path, DisableValidationForModuleKind DisableValidation,
-      bool AllowPCHWithCompilerErrors, void *DeserializationListener,
-      bool OwnDeserializationListener);
-
-  /// Create an external AST source to read a PCH file.
-  ///
-  /// \return - The new object on success, or null on failure.
-  static IntrusiveRefCntPtr<ASTReader> createPCHExternalASTSource(
-      StringRef Path, StringRef Sysroot,
-      DisableValidationForModuleKind DisableValidation,
-      bool AllowPCHWithCompilerErrors, Preprocessor &PP, ModuleCache &ModCache,
-      ASTContext &Context, const PCHContainerReader &PCHContainerRdr,
-      const CodeGenOptions &CodeGenOpts,
-      ArrayRef<std::shared_ptr<DependencyCollector>> DependencyCollectors,
-      void *DeserializationListener, bool OwnDeserializationListener,
-      bool Preamble, bool UseGlobalModuleIndex);
+      bool AllowPCHWithCompilerErrors,
+      ASTDeserializationListener *DeserializationListener);
 
   /// Create the Sema object to be used for parsing.
   void createSema(TranslationUnitKind TUKind);

@@ -18,7 +18,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -102,9 +101,6 @@ public:
   /// The implicit PCH included at the start of the translation unit, or empty.
   std::string ImplicitPCHInclude;
 
-  /// Headers that will be converted to chained PCHs in memory.
-  std::vector<std::string> ChainedIncludes;
-
   /// Whether to disable most of the normal validation performed on
   /// precompiled headers and module files.
   DisableValidationForModuleKind DisablePCHOrModuleValidation =
@@ -116,13 +112,6 @@ public:
   /// When true, a PCH with modules cache path different to the current
   /// compilation will not be rejected.
   bool AllowPCHWithDifferentModulesCachePath = false;
-
-  /// Dump declarations that are deserialized from PCH, for testing.
-  bool DumpDeserializedPCHDecls = false;
-
-  /// This is a set of names for decls that we do not want to be
-  /// deserialized, and we emit an error if they are; for testing purposes.
-  std::set<std::string> DeserializedPCHDeclsToErrorOn;
 
   /// If non-zero, the implicit PCH include is actually a precompiled
   /// preamble that covers this number of bytes in the main source file.
@@ -241,8 +230,6 @@ public:
   void resetNonModularOptions() {
     Includes.clear();
     MacroIncludes.clear();
-    ChainedIncludes.clear();
-    DumpDeserializedPCHDecls = false;
     ImplicitPCHInclude.clear();
     SingleFileParseMode = false;
     DependencyScanningModuleMapImports = false;

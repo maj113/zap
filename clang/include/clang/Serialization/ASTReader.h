@@ -470,8 +470,6 @@ private:
   /// The receiver of deserialization events.
   ASTDeserializationListener *DeserializationListener = nullptr;
 
-  bool OwnsDeserializationListener = false;
-
   SourceManager &SourceMgr;
   FileManager &FileMgr;
   const PCHContainerReader &PCHContainerRdr;
@@ -1854,8 +1852,9 @@ public:
   };
 
   /// Set the AST deserialization listener.
-  void setDeserializationListener(ASTDeserializationListener *Listener,
-                                  bool TakeOwnership = false);
+  void setDeserializationListener(ASTDeserializationListener *Listener) {
+    DeserializationListener = Listener;
+  }
 
   /// Get the AST deserialization listener.
   ASTDeserializationListener *getDeserializationListener() {

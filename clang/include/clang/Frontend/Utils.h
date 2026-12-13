@@ -180,12 +180,6 @@ void AttachHeaderIncludeGen(Preprocessor &PP,
                             bool ShowAllHeaders = false,
                             StringRef OutputPath = {}, bool ShowDepth = true);
 
-/// The ChainedIncludesSource class converts headers to chained PCHs in
-/// memory, mainly for testing.
-IntrusiveRefCntPtr<ExternalSemaSource>
-createChainedIncludesSource(CompilerInstance &CI,
-                            IntrusiveRefCntPtr<ASTReader> &OutReader);
-
 } // namespace clang
 
 #endif // LLVM_CLANG_FRONTEND_UTILS_H
