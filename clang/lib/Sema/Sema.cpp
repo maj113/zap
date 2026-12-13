@@ -40,7 +40,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaPseudoObject.h"
@@ -242,7 +241,7 @@ const unsigned Sema::MaxAlignmentExponent;
 const uint64_t Sema::MaximumAlignment;
 
 Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
-           TranslationUnitKind TUKind, CodeCompleteConsumer *CodeCompleter)
+           TranslationUnitKind TUKind)
     : SemaBase(*this), CollectStats(false), TUKind(TUKind),
       CurFPFeatures(pp.getLangOpts()), LangOpts(pp.getLangOpts()), PP(pp),
       Context(ctxt), Consumer(consumer), Diags(PP.getDiagnostics()),
@@ -251,8 +250,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       LateTemplateParser(nullptr), OpaqueParser(nullptr), CurContext(nullptr),
       ExternalSource(nullptr), StackHandler(Diags), CurScope(nullptr),
       Ident_super(nullptr), ARMPtr(std::make_unique<SemaARM>(*this)),
-      CodeCompletionPtr(
-          std::make_unique<SemaCodeCompletion>(*this, CodeCompleter)),
       ObjCPtr(std::make_unique<SemaObjC>(*this)),
       PseudoObjectPtr(std::make_unique<SemaPseudoObject>(*this)),
       SwiftPtr(std::make_unique<SemaSwift>(*this)),
@@ -1086,11 +1083,6 @@ void Sema::ActOnEndOfTranslationUnitFragment(TUFragmentKind Kind) {
 void Sema::ActOnEndOfTranslationUnit() {
   assert(DelayedDiagnostics.getCurrentPool() == nullptr
          && "reached end of translation unit with a pool attached?");
-
-  // If code completion is enabled, don't perform any end-of-translation-unit
-  // work.
-  if (PP.isCodeCompletionEnabled())
-    return;
 
   // Complete translation units and modules define vtables and perform implicit
   // instantiations. PCH files do not.
@@ -2087,9 +2079,6 @@ bool Sema::shouldRetainCommentsInAST(SourceLocation Loc) {
   // so downstream consumers like clangd) can retrieve documentation, and the
   // incremental/REPL front end may query them interactively.
   if (TUKind != TU_Complete)
-    return true;
-
-  if (PP.isCodeCompletionEnabled())
     return true;
 
   // Keep the comment if a documentation warning is enabled at its location.

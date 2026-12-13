@@ -104,8 +104,6 @@ def note_fe_backend_inlining_debug_info
 def warn_toc_unsupported_type : Warning<"-mtocdata option is ignored "
   "for %0 because %1">, InGroup<BackendWarningAttributes>;
 
-def err_fe_invalid_code_complete_file : Error<
-    "cannot locate code-completion file %0">, DefaultFatal;
 def err_fe_dependency_file_requires_MT : Error<
     "-dependency-file requires at least one -MT or -MQ option">;
 def err_fe_expected_compiler_job : Error<

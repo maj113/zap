@@ -13031,10 +13031,7 @@ bool OverloadCandidateSet::shouldDeferTemplateArgumentDeduction(
       // For user defined conversion we need to check against different
       // combination of CV qualifiers and look at any explicit specifier, so
       // always deduce template candidates.
-      Kind != CSK_InitByUserDefinedConversion
-      // When doing code completion, we want to see all the
-      // viable candidates.
-      && Kind != CSK_CodeCompletion;
+      Kind != CSK_InitByUserDefinedConversion;
 }
 
 static SourceLocation

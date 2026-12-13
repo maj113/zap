@@ -418,10 +418,6 @@ FrontendAction::CreateWrappedASTConsumer(CompilerInstance &CI,
     }
   }
 
-  // If this is a code completion run, return only the main consumer.
-  if (CI.hasCodeCompletionConsumer())
-    return Consumer;
-
   Consumers.push_back(std::move(Consumer));
 
   assert(Consumers.size() >= 1 && "should have added the main consumer");
@@ -1236,19 +1232,8 @@ void ASTFrontendAction::ExecuteAction() {
   // stack overflow during deep recursion.
   clang::noteBottomOfStack();
 
-  // FIXME: Move the truncation aspect of this into Sema, we delayed this till
-  // here so the source manager would be initialized.
-  if (hasCodeCompletionSupport() &&
-      !CI.getFrontendOpts().CodeCompletionAt.FileName.empty())
-    CI.createCodeCompletionConsumer();
-
-  // Use a code completion consumer?
-  CodeCompleteConsumer *CompletionConsumer = nullptr;
-  if (CI.hasCodeCompletionConsumer())
-    CompletionConsumer = &CI.getCodeCompletionConsumer();
-
   if (!CI.hasSema())
-    CI.createSema(getTranslationUnitKind(), CompletionConsumer);
+    CI.createSema(getTranslationUnitKind());
 
   ParseAST(CI.getSema(), CI.getFrontendOpts().ShowStats,
            CI.getFrontendOpts().SkipFunctionBodies);
@@ -1301,9 +1286,6 @@ bool WrapperFrontendAction::hasPCHSupport() const {
 }
 bool WrapperFrontendAction::hasIRSupport() const {
   return WrappedAction->hasIRSupport();
-}
-bool WrapperFrontendAction::hasCodeCompletionSupport() const {
-  return WrappedAction->hasCodeCompletionSupport();
 }
 
 WrapperFrontendAction::WrapperFrontendAction(

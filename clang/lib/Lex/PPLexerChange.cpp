@@ -85,13 +85,6 @@ bool Preprocessor::EnterSourceFile(FileID FID, ConstSearchDirIterator CurDir,
     return true;
   }
 
-  if (isCodeCompletionEnabled() &&
-      SourceMgr.getFileEntryForID(FID) == CodeCompletionFile) {
-    CodeCompletionFileLoc = SourceMgr.getLocForStartOfFile(FID);
-    CodeCompletionLoc =
-        CodeCompletionFileLoc.getLocWithOffset(CodeCompletionOffset);
-  }
-
   auto TheLexer =
       std::make_unique<Lexer>(FID, *InputFile, *this, IsFirstIncludeOfFile);
 
@@ -424,21 +417,6 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
   // If this is a #include'd file, pop it off the include stack and continue
   // lexing the #includer file.
   if (!IncludeMacroStack.empty()) {
-
-    // If we lexed the code-completion file, act as if we reached EOF.
-    if (isCodeCompletionEnabled() && CurPPLexer &&
-        SourceMgr.getLocForStartOfFile(CurPPLexer->getFileID()) ==
-            CodeCompletionFileLoc) {
-      assert(CurLexer && "Got EOF but no current lexer set!");
-      Result.startToken();
-      CurLexer->FormTokenWithChars(Result, CurLexer->BufferEnd, tok::eof);
-      PendingDestroyLexers.push_back(std::move(CurLexer));
-
-      CurPPLexer = nullptr;
-      recomputeCurLexerKind();
-      return true;
-    }
-
     if (!isEndOfMacro && CurPPLexer &&
         (SourceMgr.getIncludeLoc(CurPPLexer->getFileID()).isValid() ||
          // Predefines file doesn't have a valid include location.
@@ -511,17 +489,6 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
   CurLexer->BufferPtr = EndPos;
 
   CurLexer->FormTokenWithChars(Result, EndPos, tok::eof);
-
-  if (isCodeCompletionEnabled()) {
-    // Inserting the code-completion point increases the source buffer by 1,
-    // but the main FileID was created before inserting the point.
-    // Compensate by reducing the EOF location by 1, otherwise the location
-    // will point to the next FileID.
-    // FIXME: This is hacky, the code-completion point should probably be
-    // inserted before the main FileID is created.
-    if (CurLexer->getFileLoc() == CodeCompletionFileLoc)
-      Result.setLocation(Result.getLocation().getLocWithOffset(-1));
-  }
 
   if (!isIncrementalProcessingEnabled()) {
     // We're done with lexing. If we're inside a nested Lex call (LexLevel > 0),

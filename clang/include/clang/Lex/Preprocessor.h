@@ -68,7 +68,6 @@ template<unsigned InternalLen> class SmallString;
 
 namespace clang {
 
-class CodeCompletionHandler;
 class CommentHandler;
 class DirectoryEntry;
 class EmptylineHandler;
@@ -346,25 +345,6 @@ public:
   const char *getCheckPoint(FileID FID, const char *Start) const;
 
 private:
-  /// The code-completion handler.
-  CodeCompletionHandler *CodeComplete = nullptr;
-
-  /// The file that we're performing code-completion for, if any.
-  const FileEntry *CodeCompletionFile = nullptr;
-
-  /// The offset in file for the code-completion point.
-  unsigned CodeCompletionOffset = 0;
-
-  /// The location for the code-completion point. This gets instantiated
-  /// when the CodeCompletionFile gets \#include'ed for preprocessing.
-  SourceLocation CodeCompletionLoc;
-
-  /// The start location for the file of the code-completion point.
-  ///
-  /// This gets instantiated when the CodeCompletionFile gets \#include'ed
-  /// for preprocessing.
-  SourceLocation CodeCompletionFileLoc;
-
   /// The source location of the \c import contextual keyword we just
   /// lexed, if any.
   SourceLocation ModuleImportLoc;
@@ -677,16 +657,6 @@ private:
   /// `PragmaAssumeNonNullLoc` will be set to this to
   /// replay the unterminated assume_nonnull.
   SourceLocation PreambleRecordedPragmaAssumeNonNullLoc;
-
-  /// True if we hit the code-completion point.
-  bool CodeCompletionReached = false;
-
-  /// The code completion token containing the information
-  /// on the stem that is to be code completed.
-  IdentifierInfo *CodeCompletionII = nullptr;
-
-  /// Range for the code completion token.
-  SourceRange CodeCompletionTokenRange;
 
   /// The directory that the main file should be considered to occupy,
   /// if it does not correspond to a real file (as happens when building a
@@ -1614,51 +1584,6 @@ public:
   /// It is an error to remove a handler that has not been registered.
   void removeCommentHandler(CommentHandler *Handler);
 
-  /// Set the code completion handler to the given object.
-  void setCodeCompletionHandler(CodeCompletionHandler &Handler) {
-    CodeComplete = &Handler;
-  }
-
-  /// Retrieve the current code-completion handler.
-  CodeCompletionHandler *getCodeCompletionHandler() const {
-    return CodeComplete;
-  }
-
-  /// Clear out the code completion handler.
-  void clearCodeCompletionHandler() {
-    CodeComplete = nullptr;
-  }
-
-  /// Hook used by the lexer to invoke the "included file" code
-  /// completion point.
-  void CodeCompleteIncludedFile(llvm::StringRef Dir, bool IsAngled);
-
-  /// Hook used by the lexer to invoke the "natural language" code
-  /// completion point.
-  void CodeCompleteNaturalLanguage();
-
-  /// Set the code completion token for filtering purposes.
-  void setCodeCompletionIdentifierInfo(IdentifierInfo *Filter) {
-    CodeCompletionII = Filter;
-  }
-
-  /// Set the code completion token range for detecting replacement range later
-  /// on.
-  void setCodeCompletionTokenRange(const SourceLocation Start,
-                                   const SourceLocation End) {
-    CodeCompletionTokenRange = {Start, End};
-  }
-  SourceRange getCodeCompletionTokenRange() const {
-    return CodeCompletionTokenRange;
-  }
-
-  /// Get the code completion token for filtering purposes.
-  StringRef getCodeCompletionFilter() {
-    if (CodeCompletionII)
-      return CodeCompletionII->getName();
-    return {};
-  }
-
   /// Retrieve the preprocessing record, or NULL if there is no
   /// preprocessing record.
   PreprocessingRecord *getPreprocessingRecord() const { return Record; }
@@ -2022,52 +1947,6 @@ public:
   /// Enables the incremental processing
   void enableIncrementalProcessing(bool value = true) {
     IncrementalProcessing = value;
-  }
-
-  /// Specify the point at which code-completion will be performed.
-  ///
-  /// \param File the file in which code completion should occur. If
-  /// this file is included multiple times, code-completion will
-  /// perform completion the first time it is included. If NULL, this
-  /// function clears out the code-completion point.
-  ///
-  /// \param Line the line at which code completion should occur
-  /// (1-based).
-  ///
-  /// \param Column the column at which code completion should occur
-  /// (1-based).
-  ///
-  /// \returns true if an error occurred, false otherwise.
-  bool SetCodeCompletionPoint(FileEntryRef File, unsigned Line,
-                              unsigned Column);
-
-  /// Determine if we are performing code completion.
-  bool isCodeCompletionEnabled() const { return CodeCompletionFile != nullptr; }
-
-  /// Returns the location of the code-completion point.
-  ///
-  /// Returns an invalid location if code-completion is not enabled or the file
-  /// containing the code-completion point has not been lexed yet.
-  SourceLocation getCodeCompletionLoc() const { return CodeCompletionLoc; }
-
-  /// Returns the start location of the file of code-completion point.
-  ///
-  /// Returns an invalid location if code-completion is not enabled or the file
-  /// containing the code-completion point has not been lexed yet.
-  SourceLocation getCodeCompletionFileLoc() const {
-    return CodeCompletionFileLoc;
-  }
-
-  /// Returns true if code-completion is enabled and we have hit the
-  /// code-completion point.
-  bool isCodeCompletionReached() const { return CodeCompletionReached; }
-
-  /// Note that we hit the code-completion point.
-  void setCodeCompletionReached() {
-    assert(isCodeCompletionEnabled() && "Code-completion not enabled!");
-    CodeCompletionReached = true;
-    // Silence any diagnostics that occur after we hit the code-completion.
-    getDiagnostics().setSuppressAllDiagnostics(true);
   }
 
   /// The location of the currently-active \#pragma clang

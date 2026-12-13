@@ -797,7 +797,7 @@ bool Parser::TrySkipAttributes() {
 bool Parser::hasLambdaLikeContinuation() {
   RevertingTentativeParsingAction TPA(*this);
   ConsumeBracket();
-  if (!SkipUntil(tok::r_square, StopAtSemi | StopAtCodeCompletion))
+  if (!SkipUntil(tok::r_square, StopAtSemi))
     return false;
 
   // Consume tokens that could also begin the declaration following a

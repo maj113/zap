@@ -122,7 +122,6 @@ class ASTWriter;
 class CXXBasePath;
 class CXXBasePaths;
 class CXXFieldCollector;
-class CodeCompleteConsumer;
 enum class ComparisonCategoryType : unsigned char;
 class ConstraintSatisfaction;
 class DarwinSDKInfo;
@@ -155,7 +154,6 @@ class OverloadCandidateSet;
 class Preprocessor;
 struct ResolvedAllocation;
 class SemaARM;
-class SemaCodeCompletion;
 class SemaObjC;
 class SemaPseudoObject;
 class SemaSwift;
@@ -262,70 +260,6 @@ public:
     Cache.Nullability = Map[file];
     return Cache.Nullability;
   }
-};
-
-/// Tracks expected type during expression parsing, for use in code completion.
-/// The type is tied to a particular token, all functions that update or consume
-/// the type take a start location of the token they are looking at as a
-/// parameter. This avoids updating the type on hot paths in the parser.
-class PreferredTypeBuilder {
-public:
-  PreferredTypeBuilder(ASTContext *Ctx, bool Enabled)
-      : Ctx(Ctx), Enabled(Enabled) {}
-
-  void enterCondition(Sema &S, SourceLocation Tok);
-  void enterReturn(Sema &S, SourceLocation Tok);
-  void enterVariableInit(SourceLocation Tok, Decl *D);
-  /// Handles e.g. BaseType{ .D = Tok...
-  void enterDesignatedInitializer(SourceLocation Tok, QualType BaseType,
-                                  const Designation &D);
-  /// Computing a type for the function argument may require running
-  /// overloading, so we postpone its computation until it is actually needed.
-  ///
-  /// Clients should be very careful when using this function, as it stores a
-  /// function_ref, clients should make sure all calls to get() with the same
-  /// location happen while function_ref is alive.
-  ///
-  /// The callback should also emit signature help as a side-effect, but only
-  /// if the completion point has been reached.
-  void enterFunctionArgument(SourceLocation Tok,
-                             llvm::function_ref<QualType()> ComputeType);
-
-  void enterParenExpr(SourceLocation Tok, SourceLocation LParLoc);
-  void enterUnary(Sema &S, SourceLocation Tok, tok::TokenKind OpKind,
-                  SourceLocation OpLoc);
-  void enterBinary(Sema &S, SourceLocation Tok, Expr *LHS, tok::TokenKind Op);
-  void enterMemAccess(Sema &S, SourceLocation Tok, Expr *Base);
-  void enterSubscript(Sema &S, SourceLocation Tok, Expr *LHS);
-  /// Handles all type casts, including C-style cast, C++ casts, etc.
-  void enterTypeCast(SourceLocation Tok, QualType CastType);
-
-  /// Get the expected type associated with this location, if any.
-  ///
-  /// If the location is a function argument, determining the expected type
-  /// involves considering all function overloads and the arguments so far.
-  /// In this case, signature help for these function overloads will be reported
-  /// as a side-effect (only if the completion point has been reached).
-  QualType get(SourceLocation Tok) const {
-    if (!Enabled || Tok != ExpectedLoc)
-      return QualType();
-    if (!Type.isNull())
-      return Type;
-    if (ComputeType)
-      return ComputeType();
-    return QualType();
-  }
-
-private:
-  ASTContext *Ctx;
-  bool Enabled;
-  /// Start position of a token for which we store expected type.
-  SourceLocation ExpectedLoc;
-  /// Expected type for a token starting at ExpectedLoc.
-  QualType Type;
-  /// A function to compute expected type at ExpectedLoc. It is only considered
-  /// if Type is null.
-  llvm::function_ref<QualType()> ComputeType;
 };
 
 struct SkipBodyInfo {
@@ -881,8 +815,7 @@ class Sema final : public SemaBase {
 
 public:
   Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
-       TranslationUnitKind TUKind = TU_Complete,
-       CodeCompleteConsumer *CompletionConsumer = nullptr);
+       TranslationUnitKind TUKind = TU_Complete);
   ~Sema();
 
   /// Perform initialization that occurs after the parser has been
@@ -1417,11 +1350,6 @@ public:
     return *ARMPtr;
   }
 
-  SemaCodeCompletion &CodeCompletion() {
-    assert(CodeCompletionPtr);
-    return *CodeCompletionPtr;
-  }
-
   SemaObjC &ObjC() {
     assert(ObjCPtr);
     return *ObjCPtr;
@@ -1475,7 +1403,6 @@ private:
   mutable IdentifierInfo *Ident_super;
 
   std::unique_ptr<SemaARM> ARMPtr;
-  std::unique_ptr<SemaCodeCompletion> CodeCompletionPtr;
   std::unique_ptr<SemaObjC> ObjCPtr;
   std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
   std::unique_ptr<SemaSwift> SwiftPtr;

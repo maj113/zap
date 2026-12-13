@@ -173,9 +173,6 @@ public:
   /// Does this action support use with IR files?
   virtual bool hasIRSupport() const { return false; }
 
-  /// Does this action support use with code completion?
-  virtual bool hasCodeCompletionSupport() const { return false; }
-
   /// @}
   /// @name Public Action Interface
   /// @{
@@ -272,7 +269,6 @@ public:
   TranslationUnitKind getTranslationUnitKind() override;
   bool hasPCHSupport() const override;
   bool hasIRSupport() const override;
-  bool hasCodeCompletionSupport() const override;
 };
 
 }  // end namespace clang

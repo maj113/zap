@@ -47,7 +47,6 @@ namespace serialization {
 class ModuleFile;
 }
 
-class CodeCompleteConsumer;
 class DiagnosticsEngine;
 class DiagnosticConsumer;
 class FileManager;
@@ -119,9 +118,6 @@ class CompilerInstance : public ModuleLoader {
 
   /// The AST consumer.
   std::unique_ptr<ASTConsumer> Consumer;
-
-  /// The code completion consumer.
-  std::unique_ptr<CodeCompleteConsumer> CompletionConsumer;
 
   /// The semantic analysis object.
   std::unique_ptr<Sema> TheSema;
@@ -608,21 +604,6 @@ public:
   }
 
   /// @}
-  /// @name Code Completion
-  /// @{
-
-  bool hasCodeCompletionConsumer() const { return (bool)CompletionConsumer; }
-
-  CodeCompleteConsumer &getCodeCompletionConsumer() const {
-    assert(CompletionConsumer &&
-           "Compiler instance has no code completion consumer!");
-    return *CompletionConsumer;
-  }
-
-  /// setCodeCompletionConsumer - Replace the current code completion consumer;
-  /// the compiler instance takes ownership of \p Value.
-  void setCodeCompletionConsumer(CodeCompleteConsumer *Value);
-
   /// @name Output Files
   /// @{
 
@@ -711,20 +692,8 @@ public:
       void *DeserializationListener, bool OwnDeserializationListener,
       bool Preamble, bool UseGlobalModuleIndex);
 
-  /// Create a code completion consumer using the invocation; note that this
-  /// will cause the source manager to truncate the input source file at the
-  /// completion point.
-  void createCodeCompletionConsumer();
-
-  /// Create a code completion consumer to print code completion results, at
-  /// \p Filename, \p Line, and \p Column, to the given output stream \p OS.
-  static CodeCompleteConsumer *createCodeCompletionConsumer(
-      Preprocessor &PP, StringRef Filename, unsigned Line, unsigned Column,
-      const CodeCompleteOptions &Opts, raw_ostream &OS);
-
   /// Create the Sema object to be used for parsing.
-  void createSema(TranslationUnitKind TUKind,
-                  CodeCompleteConsumer *CompletionConsumer);
+  void createSema(TranslationUnitKind TUKind);
 
   /// Create the default output file (from the invocation's options) and add it
   /// to the list of tracked output files.

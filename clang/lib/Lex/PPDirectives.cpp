@@ -23,7 +23,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TokenKinds.h"
-#include "clang/Lex/CodeCompletionHandler.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/LiteralSupport.h"
@@ -437,13 +436,6 @@ void Preprocessor::ReadMacroName(Token &MacroNameTok, MacroUse isDefineUndef,
   // Read the token, don't allow macro expansion on it.
   LexUnexpandedToken(MacroNameTok);
 
-  if (MacroNameTok.is(tok::code_completion)) {
-    if (CodeComplete)
-      CodeComplete->CodeCompleteMacroName(isDefineUndef == MU_Define);
-    setCodeCompletionReached();
-    LexUnexpandedToken(MacroNameTok);
-  }
-
   if (!CheckMacroName(MacroNameTok, isDefineUndef, ShadowFlag))
     return;
 
@@ -626,13 +618,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
     SkippingRangeState.beginLexPass();
     while (true) {
       CurLexer->Lex(Tok);
-
-      if (Tok.is(tok::code_completion)) {
-        setCodeCompletionReached();
-        if (CodeComplete)
-          CodeComplete->CodeCompleteInConditionalExclusion();
-        continue;
-      }
 
       // There is actually no "skipped block" in the above because the module
       // directive is not a text-line (https://wg21.link/cpp.pre#2) nor
@@ -1351,12 +1336,6 @@ void Preprocessor::HandleDirective(Token &Result) {
     // include guard and still enable the multiple-include optimization.
     CurPPLexer->MIOpt.SetReadToken(ReadAnyTokensBeforeDirective);
     return;   // null directive.
-  case tok::code_completion:
-    setCodeCompletionReached();
-    if (CodeComplete)
-      CodeComplete->CodeCompleteDirective(
-                                    CurPPLexer->getConditionalStackDepth() > 0);
-    return;
   case tok::numeric_constant:  // # 7  GNU line marker directive.
     // In a .S file "# 4" may be a comment so don't treat it as a preprocessor
     // directive. However do permit it in the predefines file, as we use line
@@ -4168,7 +4147,6 @@ void Preprocessor::HandleCXXImportDirective(Token ImportTok) {
     UseLoc = Tok.getLocation();
     Lex(Tok);
     [[fallthrough]];
-  case tok::code_completion:
   case tok::identifier: {
     if (HandleModuleName(ImportTok.getIdentifierInfo()->getName(), UseLoc, Tok,
                          Path, DirToks, /*AllowMacroExpansion=*/true,

@@ -36,7 +36,7 @@
 #include "clang/Lex/HeaderSearch.h" // TODO: Sema shouldn't depend on Lex
 #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
 #include "clang/Lex/ModuleLoader.h" // TODO: Sema shouldn't depend on Lex
-#include "clang/Lex/Preprocessor.h" // Included for isCodeCompletionEnabled()
+#include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/DelayedDiagnostic.h"
@@ -16128,7 +16128,7 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
         DiagnoseReturnInConstructorExceptionHandler(cast<CXXTryStmt>(Body));
 
       // Verify that gotos and switch cases don't jump into scopes illegally.
-      if (FSI->NeedsScopeChecking() && !PP.isCodeCompletionEnabled())
+      if (FSI->NeedsScopeChecking())
         DiagnoseInvalidJumps(Body);
 
       if (CXXDestructorDecl *Destructor = dyn_cast<CXXDestructorDecl>(dcl)) {
