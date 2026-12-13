@@ -23,6 +23,7 @@
 #include "llvm/Support/TypeSize.h"
 #include <cassert>
 #include <cstdint>
+#include <string>
 
 namespace llvm {
 
