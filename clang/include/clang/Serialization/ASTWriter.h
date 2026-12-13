@@ -60,7 +60,6 @@ class IdentifierResolver;
 class LangOptions;
 class MacroInfo;
 class Module;
-class ModuleCache;
 class NamedDecl;
 class ObjCInterfaceDecl;
 class Preprocessor;
@@ -118,9 +117,6 @@ private:
 
   /// The buffer associated with the bitstream.
   const SmallVectorImpl<char> &Buffer;
-
-  /// The PCM manager which manages memory buffers for pcm files.
-  ModuleCache &ModCache;
 
   const CodeGenOptions &CodeGenOpts;
 
@@ -680,7 +676,7 @@ public:
   /// Create a new precompiled header writer that outputs to
   /// the given bitstream.
   ASTWriter(llvm::BitstreamWriter &Stream, SmallVectorImpl<char> &Buffer,
-            ModuleCache &ModCache, const CodeGenOptions &CodeGenOpts,
+            const CodeGenOptions &CodeGenOpts,
             bool IncludeTimestamps = true, bool BuildingImplicitModule = false,
             bool GeneratingReducedBMI = false);
   ~ASTWriter() override;
@@ -1015,7 +1011,7 @@ protected:
   virtual Module *getEmittingModule(ASTContext &Ctx);
 
 public:
-  PCHGenerator(Preprocessor &PP, ModuleCache &ModCache, StringRef OutputFile,
+  PCHGenerator(Preprocessor &PP, StringRef OutputFile,
                StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
                const CodeGenOptions &CodeGenOpts,
                bool AllowASTWithErrors = false, bool IncludeTimestamps = true,

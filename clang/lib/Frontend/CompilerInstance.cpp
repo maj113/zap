@@ -28,7 +28,6 @@
 #include "clang/Lex/TextEncoding.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Serialization/ASTReader.h"
-#include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleManager.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/ADT/STLExtras.h"
@@ -53,7 +52,6 @@ CompilerInstance::CompilerInstance(
     std::shared_ptr<CompilerInvocation> Invocation,
     std::shared_ptr<PCHContainerOperations> PCHContainerOps)
     : Invocation(std::move(Invocation)),
-      ModCache(createCrossProcessModuleCache()),
       ThePCHContainerOperations(std::move(PCHContainerOps)) {
   assert(this->Invocation && "Invocation must not be null");
 }
@@ -139,7 +137,7 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::getASTReader() const {
   return TheASTReader;
 }
 void CompilerInstance::setASTReader(IntrusiveRefCntPtr<ASTReader> Reader) {
-  assert(ModCache.get() == &Reader->getModuleManager().getModuleCache() &&
+  assert(&ModCache == &Reader->getModuleManager().getModuleCache() &&
          "Expected ASTReader to use the same PCM cache");
   TheASTReader = std::move(Reader);
 }

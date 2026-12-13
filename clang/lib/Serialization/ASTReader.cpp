@@ -79,7 +79,6 @@
 #include "clang/Serialization/ASTRecordReader.h"
 #include "clang/Serialization/ContinuousRangeMap.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
-#include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "clang/Serialization/ModuleManager.h"
 #include "clang/Serialization/PCHContainerOperations.h"
@@ -2884,10 +2883,7 @@ InputFile ASTReader::getInputFile(ModuleFile &F, unsigned ID, bool Complain) {
           << FileChange.Kind << (FileChange.Old && FileChange.New)
           << llvm::itostr(FileChange.Old.value_or(0))
           << llvm::itostr(FileChange.New.value_or(0));
-      if (getModuleManager()
-              .getModuleCache()
-              .getInMemoryModuleCache()
-              .isPCMFinal(F.FileName))
+      if (getModuleManager().getModuleCache().isPCMFinal(F.FileName))
         Diag(diag::note_fe_ast_file_modified_finalized) << F.ModuleName;
 
       // Print the import stack.
@@ -3065,18 +3061,6 @@ ASTReader::ASTReadResult ASTReader::ReadOptionsBlock(
   }
 }
 
-/// Returns {build-session validation applies, MF was validated this session}.
-static std::pair<bool, bool>
-wasValidatedInBuildSession(const ModuleFile &MF,
-                           const HeaderSearchOptions &HSOpts) {
-  const bool EnablesBSValidation =
-      HSOpts.ModulesValidateOncePerBuildSession && MF.Kind == MK_ImplicitModule;
-  const bool WasValidated =
-      EnablesBSValidation &&
-      MF.InputFilesValidationTimestamp > HSOpts.BuildSessionTimestamp;
-  return {EnablesBSValidation, WasValidated};
-}
-
 ASTReader::RelocationResult
 ASTReader::getModuleForRelocationChecks(ModuleFile &F, bool DirectoryCheck) {
   // Don't emit module relocation errors if we have -fno-validate-pch.
@@ -3084,30 +3068,7 @@ ASTReader::getModuleForRelocationChecks(ModuleFile &F, bool DirectoryCheck) {
       bool(PP.getPreprocessorOpts().DisablePCHOrModuleValidation &
            DisableValidationForModuleKind::Module);
 
-  if (!PP.getPreprocessorOpts().ModulesCheckRelocated)
-    return {std::nullopt, IgnoreError};
-
-  const bool IsImplicitModule = F.Kind == MK_ImplicitModule;
-
-  if (!DirectoryCheck &&
-      !IsImplicitModule)
-    return {std::nullopt, IgnoreError};
-
-  const HeaderSearchOptions &HSOpts =
-      PP.getHeaderSearchInfo().getHeaderSearchOpts();
-
-  // When only validating modules once per build session,
-  // Skip check if the timestamp is up to date or module was built in same build
-  // session.
-  auto [EnablesBSValidation, WasValidated] =
-      wasValidatedInBuildSession(F, HSOpts);
-  const bool SkipModuleLookup =
-      !PP.getPreprocessorOpts().ModulesForceRedundantLookup &&
-      (WasValidated ||
-       (EnablesBSValidation &&
-        static_cast<uint64_t>(F.ModTime) >= HSOpts.BuildSessionTimestamp));
-
-  if (SkipModuleLookup)
+  if (!PP.getPreprocessorOpts().ModulesCheckRelocated || !DirectoryCheck)
     return {std::nullopt, IgnoreError};
 
   Diag(diag::remark_module_check_relocation) << F.ModuleName << F.FileName;
@@ -3177,56 +3138,9 @@ ASTReader::ReadControlBlock(ModuleFile &F,
       if (ASTReadResult Result = readUnhashedControlBlockOnce())
         return Result;
 
-      // Validate input files.
-      const HeaderSearchOptions &HSOpts =
-          PP.getHeaderSearchInfo().getHeaderSearchOpts();
-
-      // All user input files reside at the index range [0, NumUserInputs), and
-      // system input files reside at [NumUserInputs, NumInputs). For explicitly
-      // loaded module files, ignore missing inputs. A PCH comes from the build
-      // tool, which rebuilds it whenever an input changes, so its inputs are
-      // not checked.
-      if (!DisableValidation && F.Kind != MK_PCH &&
-          F.Kind != MK_ExplicitModule && F.Kind != MK_PrebuiltModule) {
-        bool Complain =
-            !canRecoverFromOutOfDate(F.FileName, ClientLoadCapabilities);
-
-        // If we are reading a module, we will create a verification timestamp,
-        // so we verify all input files.  Otherwise, verify only user input
-        // files.
-
-        unsigned N = ValidateSystemInputs ? NumInputs : NumUserInputs;
-        F.InputFilesValidationStatus = ValidateSystemInputs
-                                           ? InputFilesValidation::AllFiles
-                                           : InputFilesValidation::UserFiles;
-        auto [_, WasValidated] = wasValidatedInBuildSession(F, HSOpts);
-        if (WasValidated) {
-          N = ForceValidateUserInputs ? NumUserInputs : 0;
-          F.InputFilesValidationStatus =
-              ForceValidateUserInputs
-                  ? InputFilesValidation::UserFiles
-                  : InputFilesValidation::SkippedInBuildSession;
-        }
-
-        if (N != 0)
-          Diag(diag::remark_module_validation)
-              << N << F.ModuleName << F.FileName;
-
-        for (unsigned I = 0; I < N; ++I) {
-          InputFile IF = getInputFile(F, I+1, Complain);
-          if (!IF.getFile() || IF.isOutOfDate())
-            return OutOfDate;
-        }
-
-        // A header added to a directory the module enumerated was never
-        // recorded as an input file, so the check above misses it.
-        if (!WasValidated && F.Kind == MK_ImplicitModule &&
-            HSOpts.ModulesValidateDirectoryDependencies &&
-            isDirectoryDependencyOutOfDate(F, Complain))
-          return OutOfDate;
-      } else {
-        F.InputFilesValidationStatus = InputFilesValidation::Disabled;
-      }
+      // A PCH comes from the build tool, which rebuilds it whenever one of its
+      // input files changes, so the inputs are not checked.
+      F.InputFilesValidationStatus = InputFilesValidation::Disabled;
 
       if (Listener)
         Listener->visitModuleFile(F.FileName, F.Kind, F.isDirectlyImported());
@@ -3477,12 +3391,9 @@ ASTReader::ReadControlBlock(ModuleFile &F,
       }
 
       // If we diagnosed a problem, produce a backtrace.
-      bool recompilingFinalized = Result == OutOfDate &&
-                                  (Capabilities & ARR_OutOfDate) &&
-                                  getModuleManager()
-                                      .getModuleCache()
-                                      .getInMemoryModuleCache()
-                                      .isPCMFinal(F.FileName);
+      bool recompilingFinalized =
+          Result == OutOfDate && (Capabilities & ARR_OutOfDate) &&
+          getModuleManager().getModuleCache().isPCMFinal(F.FileName);
       if (!IgnoreImportedByNote &&
           (isDiagnosedResult(Result, Capabilities) || recompilingFinalized))
         Diag(diag::note_module_file_imported_by)
@@ -3570,10 +3481,6 @@ ASTReader::ReadControlBlock(ModuleFile &F,
       if (ASTReadResult Result =
               ReadModuleMapFileBlock(Record, F, ImportedBy, ClientLoadCapabilities))
         return Result;
-      break;
-
-    case MODULE_DIRECTORY_DEPENDENCIES:
-      ReadDirectoryDependencies(Record, F);
       break;
 
     case INPUT_FILE_OFFSETS:
@@ -4547,73 +4454,6 @@ ASTReader::ReadModuleMapFileBlock(RecordData &Record, ModuleFile &F,
   return Success;
 }
 
-void ASTReader::ReadDirectoryDependencies(const RecordData &Record,
-                                          ModuleFile &F) {
-  unsigned Idx = 0;
-  unsigned N = Record[Idx++];
-  F.DirectoryDependencies.reserve(N);
-  for (unsigned I = 0; I != N; ++I) {
-    // The base directory is relative if the module was found through a
-    // relative search path, and empty with -fmodule-file-home-is-cwd.
-    SmallString<256> Dir(ReadPath(F, Record, Idx));
-    ModuleMap::canonicalizeDirectoryDependency(FileMgr, Dir);
-    F.DirectoryDependencies.push_back(std::string(Dir));
-  }
-}
-
-bool ASTReader::isDirectoryDependencyOutOfDate(ModuleFile &F, bool Complain) {
-  llvm::vfs::FileSystem &FS = PP.getFileManager().getVirtualFileSystem();
-  // Adding or removing an entry updates the modification time of the directory
-  // holding it, so comparing every directory in the tree against the module
-  // file catches a header that was added, even one whose own modification time
-  // is older. A directory that doesn't exist has no listing to depend on.
-  auto IsNewer = [&](StringRef Dir) {
-    llvm::ErrorOr<llvm::vfs::Status> Status = FS.status(Dir);
-    return Status && Status->isDirectory() &&
-           llvm::sys::toTimeT(Status->getLastModificationTime()) > F.ModTime;
-  };
-
-  ModuleCache &ModCache = getModuleManager().getModuleCache();
-  const HeaderSearchOptions &HSOpts =
-      PP.getHeaderSearchInfo().getHeaderSearchOpts();
-  for (StringRef Dir : F.DirectoryDependencies) {
-    if (std::optional<bool> Invalidated =
-            ModCache.isDirectoryInvalidated(Dir)) {
-      // The build system reports paths as changed before the build session
-      // started, so a module built during it is newer than them.
-      if (!*Invalidated ||
-          static_cast<uint64_t>(F.ModTime) >= HSOpts.BuildSessionTimestamp)
-        continue;
-      Diag(diag::remark_module_path_invalidated) << F.ModuleName << Dir;
-      if (Complain)
-        Diag(diag::err_module_path_invalidated) << F.ModuleName << Dir;
-      return true;
-    }
-
-    std::optional<std::string> Changed;
-    if (IsNewer(Dir)) {
-      Changed = Dir.str();
-    } else {
-      std::error_code EC;
-      for (llvm::vfs::recursive_directory_iterator I(FS, Dir, EC), E;
-           I != E && !EC; I.increment(EC)) {
-        if (I->type() == llvm::sys::fs::file_type::directory_file &&
-            IsNewer(I->path())) {
-          Changed = I->path().str();
-          break;
-        }
-      }
-    }
-    if (!Changed)
-      continue;
-    Diag(diag::remark_module_directory_dep_changed) << F.ModuleName << *Changed;
-    if (Complain)
-      Diag(diag::err_module_directory_dep_changed) << F.ModuleName << *Changed;
-    return true;
-  }
-  return false;
-}
-
 void ASTReader::makeNamesVisible(const HiddenNames &Names, Module *Owner) {
   assert(Owner->NameVisibility != Module::Hidden && "nothing to make visible?");
   for (Decl *D : Names)
@@ -4883,21 +4723,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
     }
   }
 
-  const HeaderSearchOptions &HSOpts =
-      PP.getHeaderSearchInfo().getHeaderSearchOpts();
-  if (HSOpts.ModulesValidateOncePerBuildSession) {
-    // Now we are certain that the module and all modules it depends on are
-    // up-to-date. For implicitly-built module files, ensure the corresponding
-    // timestamp files are up-to-date in this build session.
-    for (unsigned I = 0, N = Loaded.size(); I != N; ++I) {
-      ImportedModule &M = Loaded[I];
-      if (M.Mod->Kind == MK_ImplicitModule &&
-          M.Mod->InputFilesValidationTimestamp < HSOpts.BuildSessionTimestamp)
-        getModuleManager().getModuleCache().updateModuleTimestamp(
-            M.Mod->FileName);
-    }
-  }
-
   return Success;
 }
 
@@ -4998,7 +4823,7 @@ ASTReader::ASTReadResult ASTReader::ReadASTCore(
 
   bool ShouldFinalizePCM = false;
   llvm::scope_exit FinalizeOrDropPCM([&]() {
-    auto &MC = getModuleManager().getModuleCache().getInMemoryModuleCache();
+    auto &MC = getModuleManager().getModuleCache();
     if (ShouldFinalizePCM)
       MC.finalizePCM(FileName);
     else
@@ -5135,8 +4960,7 @@ ASTReader::readUnhashedControlBlock(ModuleFile &F, bool WasImportedBy,
     // validation will fail during the as-system import since the PCM on disk
     // doesn't guarantee that -Werror was respected.  However, the -Werror
     // flags were checked during the initial as-user import.
-    if (getModuleManager().getModuleCache().getInMemoryModuleCache().isPCMFinal(
-            F.FileName)) {
+    if (getModuleManager().getModuleCache().isPCMFinal(F.FileName)) {
       Diag(diag::warn_module_system_bit_conflict) << F.FileName;
       return Success;
     }
@@ -5569,15 +5393,15 @@ namespace {
 } // namespace
 
 bool ASTReader::readASTFileControlBlock(
-    StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
+    StringRef Filename, FileManager &FileMgr,
+    const InMemoryModuleCache &ModCache,
     const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
     bool ValidateDiagnosticOptions, unsigned ClientLoadCapabilities) {
   // Open the AST file.
   off_t Size;
   time_t ModTime;
   std::unique_ptr<llvm::MemoryBuffer> OwnedBuffer;
-  llvm::MemoryBuffer *Buffer =
-      ModCache.getInMemoryModuleCache().lookupPCM(Filename, Size, ModTime);
+  llvm::MemoryBuffer *Buffer = ModCache.lookupPCM(Filename, Size, ModTime);
   if (!Buffer) {
     // FIXME: We should add the pcm to the InMemoryModuleCache if it could be
     // read again later, but we do not have the context here to determine if it
@@ -5844,7 +5668,8 @@ bool ASTReader::readASTFileControlBlock(
 }
 
 bool ASTReader::isAcceptableASTFile(
-    StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
+    StringRef Filename, FileManager &FileMgr,
+    const InMemoryModuleCache &ModCache,
     const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
     const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
     const PreprocessorOptions &PPOpts, const HeaderSearchOptions &HSOpts,
@@ -6387,10 +6212,7 @@ bool ASTReader::ParsePreprocessorOptions(const RecordData &Record,
 bool ASTReader::canRecoverFromOutOfDate(StringRef ModuleFileName,
                                         unsigned int ClientLoadCapabilities) {
   return ClientLoadCapabilities & ARR_OutOfDate &&
-         !getModuleManager()
-              .getModuleCache()
-              .getInMemoryModuleCache()
-              .isPCMFinal(ModuleFileName);
+         !getModuleManager().getModuleCache().isPCMFinal(ModuleFileName);
 }
 
 namespace {
@@ -10271,7 +10093,7 @@ void ASTReader::pushExternalDeclIntoScope(NamedDecl *D, DeclarationName Name) {
   }
 }
 
-ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
+ASTReader::ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
                      ASTContext *Context,
                      const PCHContainerReader &PCHContainerRdr,
                      const CodeGenOptions &CodeGenOpts, StringRef isysroot,

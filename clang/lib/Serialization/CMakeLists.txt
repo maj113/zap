@@ -16,7 +16,6 @@ add_clang_library(clangSerialization
   ASTWriterStmt.cpp
   GeneratePCH.cpp
   InMemoryModuleCache.cpp
-  ModuleCache.cpp
   ModuleFile.cpp
   ModuleManager.cpp
   PCHContainerOperations.cpp

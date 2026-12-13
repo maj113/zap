@@ -197,9 +197,6 @@ public:
 
   std::string ModuleMapPath;
 
-  /// Directories this module file depends on the listing of.
-  std::vector<std::string> DirectoryDependencies;
-
   /// Whether this precompiled header is a relocatable PCH file.
   bool RelocatablePCH = false;
 
@@ -299,12 +296,6 @@ public:
   // All user input files reside at the index range [0, NumUserInputFiles), and
   // system input files reside at [NumUserInputFiles, InputFilesLoaded.size()).
   unsigned NumUserInputFiles = 0;
-
-  /// If non-zero, specifies the time when we last validated input
-  /// files.  Zero means we never validated them.
-  ///
-  /// The time is specified in seconds since the start of the Epoch.
-  uint64_t InputFilesValidationTimestamp = 0;
 
   /// Captures the high-level result of validating input files.
   ///

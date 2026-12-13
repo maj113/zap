@@ -23,14 +23,14 @@
 using namespace clang;
 
 PCHGenerator::PCHGenerator(
-    Preprocessor &PP, ModuleCache &ModCache, StringRef OutputFile,
+    Preprocessor &PP, StringRef OutputFile,
     StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
     const CodeGenOptions &CodeGenOpts, bool AllowASTWithErrors,
     bool IncludeTimestamps,
     bool BuildingImplicitModule, bool GeneratingReducedBMI)
     : PP(PP), Subject(&PP), OutputFile(OutputFile), isysroot(isysroot.str()),
       Buffer(std::move(Buffer)), Stream(this->Buffer->Data),
-      Writer(Stream, this->Buffer->Data, ModCache, CodeGenOpts,
+      Writer(Stream, this->Buffer->Data, CodeGenOpts,
              IncludeTimestamps, BuildingImplicitModule, GeneratingReducedBMI),
       AllowASTWithErrors(AllowASTWithErrors) {
   this->Buffer->IsComplete = false;

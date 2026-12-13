@@ -84,7 +84,7 @@ struct HeaderFileInfo;
 class HeaderSearchOptions;
 class LangOptions;
 class MacroInfo;
-class ModuleCache;
+class InMemoryModuleCache;
 class NamedDecl;
 class NamespaceDecl;
 class ObjCCategoryDecl;
@@ -1481,9 +1481,6 @@ private:
                                        const ModuleFile *ImportedBy,
                                        unsigned ClientLoadCapabilities);
 
-  void ReadDirectoryDependencies(const RecordData &Record, ModuleFile &F);
-  bool isDirectoryDependencyOutOfDate(ModuleFile &F, bool Complain);
-
   static bool ParseLanguageOptions(const RecordData &Record,
                                    StringRef ModuleFilename, bool Complain,
                                    ASTReaderListener &Listener,
@@ -1620,7 +1617,8 @@ public:
   /// \param ValidateSystemInputs If true, the AST reader will validate
   /// system input files in addition to user input files. This is only
   /// meaningful if \p DisableValidation is false.
-  ASTReader(Preprocessor &PP, ModuleCache &ModCache, ASTContext *Context,
+  ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
+            ASTContext *Context,
             const PCHContainerReader &PCHContainerRdr,
             const CodeGenOptions &CodeGenOpts, StringRef isysroot = "",
             DisableValidationForModuleKind DisableValidationKind =
@@ -1808,7 +1806,8 @@ public:
   ///
   /// \returns true if an error occurred, false otherwise.
   static bool readASTFileControlBlock(
-      StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
+      StringRef Filename, FileManager &FileMgr,
+      const InMemoryModuleCache &ModCache,
       const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
       bool ValidateDiagnosticOptions,
       unsigned ClientLoadCapabilities = ARR_ConfigurationMismatch |
@@ -1817,7 +1816,8 @@ public:
   /// Determine whether the given AST file is acceptable to load into a
   /// translation unit with the given language and target options.
   static bool isAcceptableASTFile(
-      StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
+      StringRef Filename, FileManager &FileMgr,
+      const InMemoryModuleCache &ModCache,
       const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
       const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
       const PreprocessorOptions &PPOpts, const HeaderSearchOptions &HSOpts,

@@ -19,6 +19,7 @@
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/ModuleLoader.h"
+#include "clang/Serialization/InMemoryModuleCache.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
@@ -53,7 +54,6 @@ class DiagnosticConsumer;
 class FileManager;
 class FrontendAction;
 class Module;
-class ModuleCache;
 class Preprocessor;
 class Sema;
 class SourceManager;
@@ -100,8 +100,8 @@ class CompilerInstance : public ModuleLoader {
   /// The source manager.
   IntrusiveRefCntPtr<SourceManager> SourceMgr;
 
-  /// The cache of PCM files.
-  std::shared_ptr<ModuleCache> ModCache;
+  /// The buffers of the loaded PCH files.
+  mutable InMemoryModuleCache ModCache;
 
   /// The preprocessor.
   std::shared_ptr<Preprocessor> PP;
@@ -666,7 +666,7 @@ public:
     return DependencyCollectors;
   }
 
-  ModuleCache &getModuleCache() const { return *ModCache; }
+  InMemoryModuleCache &getModuleCache() const { return ModCache; }
 };
 
 } // end namespace clang
