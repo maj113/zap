@@ -20,25 +20,12 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/Twine.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/TableGen/Error.h"
+#include "llvm/TableGen/Main.h"
 #include "llvm/TableGen/Record.h"
 #include <tuple>
 using namespace llvm;
-
-static cl::OptionCategory AsmParserCat("Options for -gen-asm-parser");
-static cl::OptionCategory AsmWriterCat("Options for -gen-asm-writer");
-
-static cl::opt<unsigned>
-    AsmParserNum("asmparsernum", cl::init(0),
-                 cl::desc("Make -gen-asm-parser emit assembly parser #N"),
-                 cl::cat(AsmParserCat));
-
-static cl::opt<unsigned>
-    AsmWriterNum("asmwriternum", cl::init(0),
-                 cl::desc("Make -gen-asm-writer emit assembly writer #N"),
-                 cl::cat(AsmWriterCat));
 
 /// Returns the MVT that the specified TableGen
 /// record corresponds to.
@@ -162,10 +149,9 @@ bool CodeGenTarget::getRegistersAreIntervals() const {
 const Record *CodeGenTarget::getAsmParser() const {
   std::vector<const Record *> LI =
       TargetRec->getValueAsListOfDefs("AssemblyParsers");
-  if (AsmParserNum >= LI.size())
-    PrintFatalError("Target does not have an AsmParser #" +
-                    Twine(AsmParserNum) + "!");
-  return LI[AsmParserNum];
+  if (LI.empty())
+    PrintFatalError("Target does not have an AsmParser #0!");
+  return LI[0];
 }
 
 /// getAsmParserVariant - Return the AssemblyParserVariant definition for

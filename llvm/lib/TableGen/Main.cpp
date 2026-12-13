@@ -19,7 +19,6 @@
 #include "TGParser.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -36,49 +35,124 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 using namespace llvm;
 
-static cl::opt<std::string>
-OutputFilename("o", cl::desc("Output filename"), cl::value_desc("filename"),
-               cl::init("-"));
+// The command line (see TableGenMain).
+static std::string OutputFilename = "-";
+static std::string DependFilename;
+static std::string InputFilename = "-";
+static std::vector<std::string> IncludeDirs;
+static std::vector<std::string> MacroNames;
+static bool WriteIfChanged = false;
+static bool NoWarnOnUnusedTemplateArgs = false;
+static bool Preprocess = false;
+static StringRef Action;
 
-static cl::opt<std::string>
-DependFilename("d",
-               cl::desc("Dependency filename"),
-               cl::value_desc("filename"),
-               cl::init(""));
+// When emitting large string tables, prefer string literals over
+// comma-separated char literals. This can be a readability and compile-time
+// performance win, but upsets some compilers.
+bool llvm::EmitLongStrLiterals = true;
 
-static cl::opt<std::string>
-InputFilename(cl::Positional, cl::desc("<input file>"), cl::init("-"));
+bool llvm::OmitComments = false;
+std::string llvm::IntrinsicPrefix;
+unsigned llvm::AsmWriterNum = 0;
+bool llvm::ExpandMIOperandInfo = true;
+std::string llvm::ClangComponent;
 
-static cl::list<std::string>
-IncludeDirs("I", cl::desc("Directory of include files"),
-            cl::value_desc("directory"), cl::Prefix);
-
-static cl::list<std::string>
-MacroNames("D", cl::desc("Name of the macro to be defined"),
-            cl::value_desc("macro name"), cl::Prefix);
-
-static cl::opt<bool>
-WriteIfChanged("write-if-changed", cl::desc("Only write output if it changed"));
-
-cl::opt<bool> llvm::EmitLongStrLiterals(
-    "long-string-literals",
-    cl::desc("when emitting large string tables, prefer string literals over "
-             "comma-separated char literals. This can be a readability and "
-             "compile-time performance win, but upsets some compilers"),
-    cl::Hidden, cl::init(true));
-
-static cl::opt<bool> NoWarnOnUnusedTemplateArgs(
-    "no-warn-on-unused-template-args",
-    cl::desc("Disable unused template argument warnings."));
-
-static cl::opt<bool> Preprocess("E", cl::desc("Write preprocessed output"));
+StringRef TableGen::getAction() { return Action; }
 
 static int reportError(const char *ProgName, Twine Msg) {
   errs() << ProgName << ": " << Msg;
   errs().flush();
   return 1;
+}
+
+static bool parseBool(StringRef Value, bool &Result) {
+  if (Value == "true" || Value == "1")
+    Result = true;
+  else if (Value == "false" || Value == "0")
+    Result = false;
+  else
+    return false;
+  return true;
+}
+
+// Parses argv into the options above. Returns false after reporting an error.
+static bool parseCommandLine(int argc, char **argv) {
+  bool HasInput = false;
+  for (int I = 1; I < argc; ++I) {
+    StringRef Arg = argv[I];
+    if (Arg == "-" || !Arg.starts_with("-")) {
+      if (HasInput) {
+        reportError(argv[0], "more than one input file: " + Arg + "\n");
+        return false;
+      }
+      InputFilename = Arg.str();
+      HasInput = true;
+      continue;
+    }
+    // A value in the next argument, for -o, -d, -I and -D.
+    auto Next = [&](StringRef Name, std::string &Value) {
+      if (++I == argc) {
+        reportError(argv[0], "missing value after -" + Name + "\n");
+        return false;
+      }
+      Value = argv[I];
+      return true;
+    };
+    if (Arg == "-I" || Arg == "-D") {
+      std::vector<std::string> &List = Arg == "-I" ? IncludeDirs : MacroNames;
+      if (!Next(Arg.drop_front(), List.emplace_back()))
+        return false;
+      continue;
+    }
+    if (Arg.starts_with("-I") || Arg.starts_with("-D")) {
+      (Arg[1] == 'I' ? IncludeDirs : MacroNames).push_back(Arg.substr(2).str());
+      continue;
+    }
+    StringRef Name = Arg.drop_front(Arg.starts_with("--") ? 2 : 1);
+    auto [Key, Value] = Name.split('=');
+    bool HasValue = Name.contains('=');
+    bool Ok = true;
+    if (Key == "o" || Key == "d") {
+      std::string &Target = Key == "o" ? OutputFilename : DependFilename;
+      if (HasValue)
+        Target = Value.str();
+      else if (!Next(Key, Target))
+        return false;
+    } else if (Key == "write-if-changed" && !HasValue) {
+      WriteIfChanged = true;
+    } else if (Key == "no-warn-on-unused-template-args" && !HasValue) {
+      NoWarnOnUnusedTemplateArgs = true;
+    } else if (Key == "E" && !HasValue) {
+      Preprocess = true;
+    } else if (Key == "long-string-literals") {
+      Ok = !HasValue ? (EmitLongStrLiterals = true)
+                     : parseBool(Value, EmitLongStrLiterals);
+    } else if (Key == "omit-comments") {
+      Ok = !HasValue ? (OmitComments = true) : parseBool(Value, OmitComments);
+    } else if (Key == "instr-info-expand-mi-operand-info") {
+      Ok = !HasValue ? (ExpandMIOperandInfo = true)
+                     : parseBool(Value, ExpandMIOperandInfo);
+    } else if (Key == "intrinsic-prefix" && HasValue) {
+      IntrinsicPrefix = Value.str();
+    } else if (Key == "clang-component" && HasValue) {
+      ClangComponent = Value.str();
+    } else if (Key == "asmwriternum" && HasValue) {
+      Ok = !Value.getAsInteger(10, AsmWriterNum);
+    } else if (!HasValue && Action.empty()) {
+      Action = Key;
+    } else {
+      reportError(argv[0], "unknown argument '" + Arg + "'\n");
+      return false;
+    }
+    if (!Ok) {
+      reportError(argv[0], "invalid value in '" + Arg + "'\n");
+      return false;
+    }
+  }
+  return true;
 }
 
 namespace {
@@ -196,7 +270,11 @@ static int WriteOutput(const char *argv0, StringRef Filename,
   return 0;
 }
 
-int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
+int llvm::TableGenMain(int argc, char **argv, MultiFileTableGenMainFn MainFn) {
+  const char *argv0 = argv[0];
+  if (!parseCommandLine(argc, argv))
+    return 1;
+
   ErrorOr<std::unique_ptr<MemoryBuffer>> FileOrErr =
       MemoryBuffer::getFileOrSTDIN(InputFilename, /*IsText=*/true);
   if (std::error_code EC = FileOrErr.getError())
@@ -248,8 +326,12 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
   // ApplyCallback will return true if it did not apply any callback. In that
   // case, attempt to apply the MainFn.
   StringRef FilenamePrefix(sys::path::stem(OutputFilename));
-  if (TableGen::Emitter::ApplyCallback(Records, OutFiles, FilenamePrefix))
-    status = MainFn ? MainFn(OutFiles, Records) : 1;
+  if (TableGen::Emitter::ApplyCallback(Records, OutFiles, FilenamePrefix)) {
+    if (!MainFn)
+      return reportError(argv0, "unknown action -" + TableGen::getAction() +
+                                    "\n");
+    status = MainFn(OutFiles, Records);
+  }
   if (status)
     return 1;
 
@@ -280,9 +362,9 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
   return 0;
 }
 
-int llvm::TableGenMain(const char *argv0, TableGenMainFn MainFn) {
-  return TableGenMain(argv0, [&MainFn](TableGenOutputFiles &OutFiles,
-                                       const RecordKeeper &Records) {
+int llvm::TableGenMain(int argc, char **argv, TableGenMainFn MainFn) {
+  return TableGenMain(argc, argv, [&MainFn](TableGenOutputFiles &OutFiles,
+                                            const RecordKeeper &Records) {
     std::string S;
     raw_string_ostream OS(S);
     int Res = MainFn(OS, Records);

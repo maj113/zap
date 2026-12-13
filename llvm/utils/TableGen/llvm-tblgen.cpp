@@ -12,7 +12,5 @@
 
 #include "Basic/TableGen.h"
 
-/// Command line parameters are shared between llvm-tblgen and llvm-min-tblgen.
-/// The indirection to tblgen_main exists to ensure that the static variables
-/// for the llvm::cl:: mechanism are linked into both executables.
+/// llvm-tblgen and llvm-min-tblgen share tblgen_main.
 int main(int argc, char **argv) { return tblgen_main(argc, argv); }

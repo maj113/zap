@@ -108,7 +108,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FormatVariadic.h"
@@ -126,13 +125,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "asm-matcher-emitter"
-
-static cl::OptionCategory AsmMatcherEmitterCat("Options for -gen-asm-matcher");
-
-static cl::opt<std::string>
-    MatchPrefix("match-prefix", cl::init(""),
-                cl::desc("Only match instructions with the given prefix"),
-                cl::cat(AsmMatcherEmitterCat));
 
 namespace {
 class AsmMatcherInfo;
@@ -1626,11 +1618,6 @@ void AsmMatcherInfo::buildInfo() {
     Variant.AsmVariantNo = AsmVariant->getValueAsInt("Variant");
 
     for (const CodeGenInstruction *CGI : Target.getInstructions()) {
-      // If the tblgen -match-prefix option is specified (for tblgen hackers),
-      // filter the set of instructions we consider.
-      if (!CGI->getName().starts_with(MatchPrefix))
-        continue;
-
       // Ignore "codegen only" instructions.
       if (CGI->isCodeGenOnly)
         continue;
@@ -1657,12 +1644,6 @@ void AsmMatcherInfo::buildInfo() {
     for (const Record *InstAlias :
          Records.getAllDerivedDefinitions("InstAlias")) {
       auto Alias = std::make_unique<CodeGenInstAlias>(InstAlias, Target);
-
-      // If the tblgen -match-prefix option is specified (for tblgen hackers),
-      // filter the set of instruction aliases we consider, based on the target
-      // instruction.
-      if (!Alias->ResultInst->getName().starts_with(MatchPrefix))
-        continue;
 
       StringRef V = Alias->TheDef->getValueAsString("AsmVariantName");
       if (!V.empty() && V != Variant.Name)
@@ -3130,10 +3111,6 @@ emitMnemonicAliasVariant(raw_ostream &OS, const AsmMatcherInfo &Info,
 /// emit a function for them and return true, otherwise return false.
 static bool emitMnemonicAliases(raw_ostream &OS, const AsmMatcherInfo &Info,
                                 CodeGenTarget &Target) {
-  // Ignore aliases when match-prefix is set.
-  if (!MatchPrefix.empty())
-    return false;
-
   ArrayRef<const Record *> Aliases =
       Info.getRecords().getAllDerivedDefinitions("MnemonicAlias");
   if (Aliases.empty())

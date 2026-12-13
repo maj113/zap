@@ -11,9 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/TableGen/TableGenBackend.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Twine.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -25,45 +24,37 @@ using namespace TableGen::Emitter;
 
 const size_t MAX_LINE_LEN = 80U;
 
-// CommandLine options of class type are not directly supported with some
-// specific exceptions like std::string which are safe to copy. In our case,
-// the `FnT` function_ref object is also safe to copy. So provide a
-// specialization of `OptionValue` for `FnT` type that stores it as a copy.
-// This is essentially similar to OptionValue<std::string> specialization for
-// strings.
-template <> struct cl::OptionValue<FnT> final : cl::OptionValueCopy<FnT> {
-  OptionValue() = default;
-
-  OptionValue(const FnT &V) { this->setValue(V); }
-
-  OptionValue<FnT> &operator=(const FnT &V) {
-    setValue(V);
-    return *this;
-  }
-};
-
 namespace {
-struct OptCreatorT {
-  static void *call() {
-    return new cl::opt<FnT>(cl::desc("Action to perform:"));
-  }
+// The registered backends, and the one that runs without an action option.
+struct Backends {
+  SmallVector<std::pair<StringRef, FnT>, 0> Named;
+  FnT Default;
 };
 } // namespace
 
-static ManagedStatic<cl::opt<FnT>, OptCreatorT> CallbackFunction;
-
-Opt::Opt(StringRef Name, FnT CB, StringRef Desc, bool ByDefault) {
-  if (ByDefault)
-    CallbackFunction->setInitialValue(CB);
-  CallbackFunction->getParser().addLiteralOption(Name, CB, Desc);
+static Backends &getBackends() {
+  static Backends B;
+  return B;
 }
 
-/// Apply callback specified on the command line. Returns true if no callback
-/// was applied.
+Opt::Opt(StringRef Name, FnT CB, StringRef Desc, bool ByDefault) {
+  Backends &B = getBackends();
+  if (ByDefault)
+    B.Default = CB;
+  B.Named.emplace_back(Name, CB);
+}
+
+/// Apply the backend the action option names. Returns true if no backend was
+/// applied.
 bool llvm::TableGen::Emitter::ApplyCallback(const RecordKeeper &Records,
                                             TableGenOutputFiles &OutFiles,
                                             StringRef FilenamePrefix) {
-  FnT Fn = CallbackFunction->getValue();
+  const Backends &B = getBackends();
+  StringRef Action = TableGen::getAction();
+  FnT Fn = Action.empty() ? B.Default : FnT();
+  for (const auto &[Name, CB] : B.Named)
+    if (Name == Action)
+      Fn = CB;
   if (Fn.SingleFileGenerator) {
     std::string S;
     raw_string_ostream OS(S);
