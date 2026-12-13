@@ -1111,24 +1111,20 @@ public:
   }
 
   /// Create or return a runtime function declaration with the specified type
-  /// and name. If \p AssumeConvergent is true, the call will have the
-  /// convergent attribute added.
+  /// and name.
   ///
   /// For new code, please use the overload that takes a QualType; it sets
   /// function attributes more accurately.
   llvm::FunctionCallee
   CreateRuntimeFunction(llvm::FunctionType *Ty, StringRef Name,
-                        llvm::AttributeList ExtraAttrs = llvm::AttributeList(),
-                        bool Local = false, bool AssumeConvergent = false);
+                        llvm::AttributeList ExtraAttrs = llvm::AttributeList());
 
   /// Create or return a runtime function declaration with the specified type
-  /// and name. If \p AssumeConvergent is true, the call will have the
-  /// convergent attribute added.
+  /// and name.
   llvm::FunctionCallee
   CreateRuntimeFunction(QualType ReturnTy, ArrayRef<QualType> ArgTys,
                         StringRef Name,
-                        llvm::AttributeList ExtraAttrs = llvm::AttributeList(),
-                        bool Local = false, bool AssumeConvergent = false);
+                        llvm::AttributeList ExtraAttrs = llvm::AttributeList());
 
   /// Create a new runtime global variable with the specified type and name.
   llvm::Constant *CreateRuntimeVariable(llvm::Type *Ty,

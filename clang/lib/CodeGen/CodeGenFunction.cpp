@@ -1404,7 +1404,7 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
         CurCodeDecl->getAttr<PersonalityAttr>()->getRoutine()->getName();
     llvm::FunctionCallee PersonalityRoutine =
         CGM.CreateRuntimeFunction(llvm::FunctionType::get(CGM.Int32Ty, true),
-                                  Identifier, {}, /*local=*/true);
+                                  Identifier);
     Fn->setPersonalityFn(cast<llvm::Constant>(PersonalityRoutine.getCallee()));
   }
 

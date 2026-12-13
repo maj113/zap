@@ -1302,8 +1302,7 @@ public:
   /// Does this target aim for semantic compatibility with
   /// Microsoft C++ code using dllimport/export attributes?
   virtual bool shouldDLLImportComdatSymbols() const {
-    return getTriple().isWindowsMSVCEnvironment() ||
-           getTriple().isWindowsItaniumEnvironment();
+    return getTriple().isWindowsMSVCEnvironment();
   }
 
   /// Set forced language options.

@@ -3417,15 +3417,8 @@ static bool ShouldUseExternalRTTIDescriptor(CodeGenModule &CGM,
     // function.
     bool IsDLLImport = RD->hasAttr<DLLImportAttr>();
 
-    // Don't import the RTTI but emit it locally.
-    if (CGM.getTriple().isOSCygMing())
-      return false;
-
-    if (CGM.getVTables().isVTableExternal(RD)) {
-      return IsDLLImport && !CGM.getTriple().isWindowsItaniumEnvironment()
-                 ? false
-                 : true;
-    }
+    if (CGM.getVTables().isVTableExternal(RD))
+      return !IsDLLImport;
     if (IsDLLImport)
       return true;
   }
@@ -3624,13 +3617,7 @@ static llvm::GlobalVariable::LinkageTypes getTypeInfoLinkage(CodeGenModule &CGM,
           cast<CXXRecordDecl>(Record->getDecl())->getDefinitionOrSelf();
       if (RD->hasAttr<WeakAttr>())
         return llvm::GlobalValue::WeakODRLinkage;
-      if (CGM.getTriple().isWindowsItaniumEnvironment())
-        if (RD->hasAttr<DLLImportAttr>() &&
-            ShouldUseExternalRTTIDescriptor(CGM, Ty))
-          return llvm::GlobalValue::ExternalLinkage;
-      // MinGW always uses LinkOnceODRLinkage for type info.
-      if (RD->isDynamicClass() &&
-          !CGM.getContext().getTargetInfo().getTriple().isOSCygMing())
+      if (RD->isDynamicClass())
         return CGM.getVTableLinkage(RD);
     }
 
@@ -3691,11 +3678,9 @@ llvm::Constant *ItaniumRTTIBuilder::BuildTypeInfo(QualType Ty) {
   llvm::GlobalValue::DLLStorageClassTypes DLLStorageClass =
       llvm::GlobalValue::DefaultStorageClass;
   if (auto RD = Ty->getAsCXXRecordDecl()) {
-    if ((CGM.getTriple().isWindowsItaniumEnvironment() &&
-         RD->hasAttr<DLLExportAttr>()) ||
-        (CGM.shouldMapVisibilityToDLLExport(RD) &&
-         !llvm::GlobalValue::isLocalLinkage(Linkage) &&
-         llvmVisibility == llvm::GlobalValue::DefaultVisibility))
+    if (CGM.shouldMapVisibilityToDLLExport(RD) &&
+        !llvm::GlobalValue::isLocalLinkage(Linkage) &&
+        llvmVisibility == llvm::GlobalValue::DefaultVisibility)
       DLLStorageClass = llvm::GlobalValue::DLLExportStorageClass;
   }
   llvmVisibility = getRTTIVisibility(llvmVisibility, DLLStorageClass);
@@ -3962,18 +3947,8 @@ void ItaniumRTTIBuilder::BuildVMIClassTypeInfo(const CXXRecordDecl *RD) {
   //     };
   //   };
 
-  // If we're in mingw and 'long' isn't wide enough for a pointer, use 'long
-  // long' instead of 'long' for __offset_flags. libstdc++abi uses long long on
-  // LLP64 platforms.
-  // FIXME: Consider updating libc++abi to match, and extend this logic to all
-  // LLP64 platforms.
-  QualType OffsetFlagsTy = CGM.getContext().LongTy;
-  const TargetInfo &TI = CGM.getContext().getTargetInfo();
-  if (TI.getTriple().isOSCygMing() &&
-      TI.getPointerWidth(LangAS::Default) > TI.getLongWidth())
-    OffsetFlagsTy = CGM.getContext().LongLongTy;
   llvm::Type *OffsetFlagsLTy =
-      CGM.getTypes().ConvertType(OffsetFlagsTy);
+      CGM.getTypes().ConvertType(CGM.getContext().LongTy);
 
   for (const auto &Base : RD->bases()) {
     // The __base_type member points to the RTTI for the base type.
@@ -4565,8 +4540,8 @@ static llvm::FunctionCallee getClangCallTerminateFn(CodeGenModule &CGM) {
   const CGFunctionInfo &FI = CGM.getTypes().arrangeBuiltinFunctionDeclaration(
       C.VoidTy, {C.getPointerType(C.CharTy)});
   llvm::FunctionType *fnTy = CGM.getTypes().GetFunctionType(FI);
-  llvm::FunctionCallee fnRef = CGM.CreateRuntimeFunction(
-      fnTy, "__clang_call_terminate", llvm::AttributeList(), /*Local=*/true);
+  llvm::FunctionCallee fnRef =
+      CGM.CreateRuntimeFunction(fnTy, "__clang_call_terminate");
   llvm::Function *fn =
       cast<llvm::Function>(fnRef.getCallee()->stripPointerCasts());
   if (fn->empty()) {
