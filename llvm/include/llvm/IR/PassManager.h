@@ -369,8 +369,10 @@ public:
       // as calling invalidate could (recursively) insert things into the map,
       // making any iterator or reference invalid.
       bool Inserted;
-      std::tie(IMapI, Inserted) =
+      auto Insertion =
           IsResultInvalidated.insert({ID, Result.invalidate(IR, PA, *this)});
+      IMapI = Insertion.first;
+      Inserted = Insertion.second;
       (void)Inserted;
       assert(Inserted && "Should not have already inserted this ID, likely "
                          "indicates a dependency cycle!");
