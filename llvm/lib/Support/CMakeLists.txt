@@ -171,7 +171,6 @@ add_llvm_component_library(LLVMSupport
   DenseMap.cpp
   DivisionByConstantInfo.cpp
   DJB.cpp
-  DXILABI.cpp
   ELFAttributes.cpp
   ELFAttrParserExtended.cpp
   Error.cpp
