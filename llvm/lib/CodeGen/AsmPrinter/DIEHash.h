@@ -38,9 +38,6 @@ public:
   /// Computes the CU signature.
   uint64_t computeCUSignature(StringRef DWOName, const DIE &Die);
 
-  /// Computes the type signature.
-  LLVM_ABI_FOR_TEST uint64_t computeTypeSignature(const DIE &Die);
-
   // Helper routines to process parts of a DIE.
 private:
   /// Adds the parent context of \param Parent to the hash.

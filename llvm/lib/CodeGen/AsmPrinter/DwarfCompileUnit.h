@@ -163,8 +163,6 @@ class DwarfCompileUnit final : public DwarfUnit {
   /// \returns true if \ref ScopeNode contains a GlobalVariable.
   bool hasGlobalVariableInScope(const DILocalScope *ScopeNode);
 
-  void finishNonUnitTypeDIE(DIE& D, const DICompositeType *CTy) override;
-
   /// Create context DIE for abstract subprogram.
   /// \returns The context DIE and the compile unit where abstract
   ///          DIE should be constructed.
@@ -387,15 +385,9 @@ public:
   void addGlobalName(StringRef Name, const DIE &Die,
                      const DIScope *Context) override;
 
-  /// Add a new global name present in a type unit to this compile unit.
-  void addGlobalNameForTypeUnit(StringRef Name, const DIScope *Context);
-
   /// Add a new global type to the compile unit.
   void addGlobalTypeImpl(const DIType *Ty, const DIE &Die,
                          const DIScope *Context) override;
-
-  /// Add a new global type present in a type unit to this compile unit.
-  void addGlobalTypeUnitType(const DIType *Ty, const DIScope *Context);
 
   const StringMap<const DIE *> &getGlobalNames() const { return GlobalNames; }
   const StringMap<const DIE *> &getGlobalTypes() const { return GlobalTypes; }

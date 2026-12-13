@@ -90,12 +90,6 @@ DwarfUnit::DwarfUnit(dwarf::Tag UnitTag, const DICompileUnit *Node,
     : DIEUnit(UnitTag), UniqueID(UniqueID), CUNode(Node), Asm(A), DD(DW),
       DU(DWU) {}
 
-DwarfTypeUnit::DwarfTypeUnit(DwarfCompileUnit &CU, AsmPrinter *A,
-                             DwarfDebug *DW, DwarfFile *DWU, unsigned UniqueID,
-                             MCDwarfDwoLineTable *SplitLineTable)
-    : DwarfUnit(dwarf::DW_TAG_type_unit, CU.getCUNode(), A, DW, DWU, UniqueID),
-      CU(CU), SplitLineTable(SplitLineTable) {}
-
 DwarfUnit::~DwarfUnit() {
   for (DIEBlock *B : DIEBlocks)
     B->~DIEBlock();
@@ -199,9 +193,8 @@ bool DwarfUnit::isShareableAcrossCUs(const DINode *D) const {
     return false;
   if (isDwoUnit() && !DD->shareAcrossDWOCUs())
     return false;
-  return (isa<DIType>(D) ||
-          (isa<DISubprogram>(D) && !cast<DISubprogram>(D)->isDefinition())) &&
-         !DD->generateTypeUnits();
+  return isa<DIType>(D) ||
+         (isa<DISubprogram>(D) && !cast<DISubprogram>(D)->isDefinition());
 }
 
 DIE *DwarfUnit::getDIE(const DINode *D) const {
@@ -370,28 +363,8 @@ void DwarfUnit::addSectionOffset(DIE &Die, dwarf::Attribute Attribute,
   addUInt(Die, Attribute, DD->getDwarfSectionOffsetForm(), Integer);
 }
 
-unsigned DwarfTypeUnit::getOrCreateSourceID(const DIFile *File) {
-  if (!SplitLineTable)
-    return getCU().getOrCreateSourceID(File);
-  if (!UsedLineTable) {
-    UsedLineTable = true;
-    // This is a split type unit that needs a line table.
-    addSectionOffset(getUnitDie(), dwarf::DW_AT_stmt_list, 0);
-  }
-  return SplitLineTable->getFile(
-      File->getDirectory(), File->getFilename(), DD->getMD5AsBytes(File),
-      Asm->OutContext.getDwarfVersion(), File->getSource());
-}
-
 void DwarfUnit::addPoolOpAddress(DIEValueList &Die, const MCSymbol *Label) {
-  bool UseAddrOffsetFormOrExpressions =
-      DD->useAddrOffsetForm() || DD->useAddrOffsetExpressions();
-
-  const MCSymbol *Base = nullptr;
-  if (Label->isInSection() && UseAddrOffsetFormOrExpressions)
-    Base = DD->getSectionLabel(&Label->getSection());
-
-  uint32_t Index = DD->getAddressPool().getIndex(Base ? Base : Label);
+  uint32_t Index = DD->getAddressPool().getIndex(Label);
 
   if (DD->getDwarfVersion() >= 5) {
     addUInt(Die, dwarf::DW_FORM_data1, dwarf::DW_OP_addrx);
@@ -399,12 +372,6 @@ void DwarfUnit::addPoolOpAddress(DIEValueList &Die, const MCSymbol *Label) {
   } else {
     addUInt(Die, dwarf::DW_FORM_data1, dwarf::DW_OP_GNU_addr_index);
     addUInt(Die, dwarf::DW_FORM_GNU_addr_index, Index);
-  }
-
-  if (Base && Base != Label) {
-    addUInt(Die, dwarf::DW_FORM_data1, dwarf::DW_OP_const4u);
-    addLabelDelta(Die, (dwarf::Attribute)0, Label, Base);
-    addUInt(Die, dwarf::DW_FORM_data1, dwarf::DW_OP_plus);
   }
 }
 
@@ -431,17 +398,6 @@ void DwarfUnit::addLabelDelta(DIEValueList &Die, dwarf::Attribute Attribute,
 
 void DwarfUnit::addDIEEntry(DIE &Die, dwarf::Attribute Attribute, DIE &Entry) {
   addDIEEntry(Die, Attribute, DIEEntry(Entry));
-}
-
-void DwarfUnit::addDIETypeSignature(DIE &Die, uint64_t Signature) {
-  // Flag the type unit reference as a declaration so that if it contains
-  // members (implicit special members, static data member definitions, member
-  // declarations for definitions in this CU, etc) consumers don't get confused
-  // and think this is a full definition.
-  addFlag(Die, dwarf::DW_AT_declaration);
-
-  addAttribute(Die, dwarf::DW_AT_signature, dwarf::DW_FORM_ref_sig8,
-               DIEInteger(Signature));
 }
 
 void DwarfUnit::addDIEEntry(DIE &Die, dwarf::Attribute Attribute,
@@ -637,22 +593,6 @@ DIE *DwarfUnit::getOrCreateContextDIE(const DIScope *Context) {
   return getDIE(Context);
 }
 
-DIE *DwarfUnit::createTypeDIE(const DICompositeType *Ty) {
-  auto *Context = Ty->getScope();
-  DIE *ContextDIE = getOrCreateContextDIE(Context);
-
-  if (DIE *TyDIE = getDIE(Ty))
-    return TyDIE;
-
-  // Create new type.
-  DIE &TyDIE = createAndAddDIE(Ty->getTag(), *ContextDIE, Ty);
-
-  constructTypeDIE(TyDIE, cast<DICompositeType>(Ty));
-
-  updateAcceleratorTables(Context, Ty, TyDIE);
-  return &TyDIE;
-}
-
 DIE *DwarfUnit::createTypeDIE(const DIScope *Context, DIE &ContextDIE,
                               const DIType *Ty) {
   // Create new type.
@@ -663,21 +603,9 @@ DIE *DwarfUnit::createTypeDIE(const DIScope *Context, DIE &ContextDIE,
     constructTypeDIE(TyDIE, Ty);
   };
 
-  if (auto *CTy = dyn_cast<DICompositeType>(Ty)) {
-    if (DD->generateTypeUnits() && !Ty->isForwardDecl() &&
-        (Ty->getRawName() || CTy->getRawIdentifier())) {
-      // Skip updating the accelerator tables since this is not the full type.
-      if (MDString *TypeId = CTy->getRawIdentifier()) {
-        addGlobalType(Ty, TyDIE, Context);
-        DD->addDwarfTypeUnitType(getCU(), TypeId->getString(), TyDIE, CTy);
-      } else {
-        updateAcceleratorTables(Context, Ty, TyDIE);
-        finishNonUnitTypeDIE(TyDIE, CTy);
-      }
-      return &TyDIE;
-    }
+  if (auto *CTy = dyn_cast<DICompositeType>(Ty))
     construct(CTy);
-  } else if (auto *FPT = dyn_cast<DIFixedPointType>(Ty))
+  else if (auto *FPT = dyn_cast<DIFixedPointType>(Ty))
     construct(FPT);
   else if (auto *BT = dyn_cast<DIBasicType>(Ty))
     construct(BT);
@@ -2157,12 +2085,8 @@ DIE *DwarfUnit::getOrCreateStaticMemberDIE(const DIDerivedType *DT) {
 
 void DwarfUnit::emitCommonHeader(bool UseOffsets, dwarf::UnitType UT) {
   // Emit size of content not including length itself
-  if (!DD->useSectionsAsReferences())
-    EndLabel = Asm->emitDwarfUnitLength(
-        isDwoUnit() ? "debug_info_dwo" : "debug_info", "Length of Unit");
-  else
-    Asm->emitDwarfUnitLength(getHeaderSize() + getUnitDie().getSize(),
-                             "Length of Unit");
+  EndLabel = Asm->emitDwarfUnitLength(
+      isDwoUnit() ? "debug_info_dwo" : "debug_info", "Length of Unit");
 
   Asm->OutStreamer->AddComment("DWARF version number");
   unsigned Version = DD->getDwarfVersion();
@@ -2193,21 +2117,6 @@ void DwarfUnit::emitCommonHeader(bool UseOffsets, dwarf::UnitType UT) {
   }
 }
 
-void DwarfTypeUnit::emitHeader(bool UseOffsets) {
-  if (!DD->useSplitDwarf()) {
-    LabelBegin = Asm->createTempSymbol("tu_begin");
-    Asm->OutStreamer->emitLabel(LabelBegin);
-  }
-  DwarfUnit::emitCommonHeader(UseOffsets,
-                              DD->useSplitDwarf() ? dwarf::DW_UT_split_type
-                                                  : dwarf::DW_UT_type);
-  Asm->OutStreamer->AddComment("Type Signature");
-  Asm->OutStreamer->emitIntValue(TypeSignature, sizeof(TypeSignature));
-  Asm->OutStreamer->AddComment("Type DIE Offset");
-  // In a skeleton type unit there is no type DIE so emit a zero offset.
-  Asm->emitDwarfLengthOrOffset(Ty ? Ty->getOffset() : 0);
-}
-
 void DwarfUnit::addSectionDelta(DIE &Die, dwarf::Attribute Attribute,
                                 const MCSymbol *Hi, const MCSymbol *Lo) {
   addAttribute(Die, Attribute, DD->getDwarfSectionOffsetForm(),
@@ -2222,22 +2131,6 @@ void DwarfUnit::addSectionLabel(DIE &Die, dwarf::Attribute Attribute,
     addLabel(Die, Attribute, DD->getDwarfSectionOffsetForm(), Label);
   else
     addSectionDelta(Die, Attribute, Label, Sec);
-}
-
-bool DwarfTypeUnit::isDwoUnit() const {
-  // Since there are no skeleton type units, all type units are dwo type units
-  // when split DWARF is being used.
-  return DD->useSplitDwarf();
-}
-
-void DwarfTypeUnit::addGlobalName(StringRef Name, const DIE &Die,
-                                  const DIScope *Context) {
-  getCU().addGlobalNameForTypeUnit(Name, Context);
-}
-
-void DwarfTypeUnit::addGlobalTypeImpl(const DIType *Ty, const DIE &Die,
-                                      const DIScope *Context) {
-  getCU().addGlobalTypeUnitType(Ty, Context);
 }
 
 const MCSymbol *DwarfUnit::getCrossSectionRelativeBaseAddress() const {
@@ -2262,10 +2155,6 @@ void DwarfUnit::addRnglistsBase() {
   addSectionLabel(getUnitDie(), dwarf::DW_AT_rnglists_base,
                   DU->getRnglistsTableBaseSym(),
                   TLOF.getDwarfRnglistsSection()->getBeginSymbol());
-}
-
-void DwarfTypeUnit::finishNonUnitTypeDIE(DIE& D, const DICompositeType *CTy) {
-  DD->getAddressPool().resetUsedFlag(true);
 }
 
 bool DwarfUnit::isCompatibleWithVersion(uint16_t Version) const {
