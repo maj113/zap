@@ -84,8 +84,6 @@ public:
     return Other;
   }
 
-  DebugLoc getCopied() const { return *this; }
-
   /// Get the underlying \a DILocation.
   ///
   /// \pre !*this or \c isa<DILocation>(getAsMDNode()).
