@@ -513,9 +513,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
                            /*ShowDepth=*/false);
   }
 
-  if (GetDependencyDirectives)
-    PP->setDependencyDirectivesGetter(*GetDependencyDirectives);
-
   if (auto EC = TextEncoding::setConvertersFromOptions(PP->getTextEncoding(),
                                                        getLangOpts()))
     PP->getDiagnostics().Report(clang::diag::err_fe_text_encoding_config)
@@ -1134,10 +1131,6 @@ std::unique_ptr<CompilerInstance> CompilerInstance::cloneForModuleCompileImpl(
 
   // Pass along the GenModuleActionWrapper callback.
   Instance.setGenModuleActionWrapper(getGenModuleActionWrapper());
-
-  if (GetDependencyDirectives)
-    Instance.GetDependencyDirectives =
-        GetDependencyDirectives->cloneFor(Instance.getFileManager());
 
   if (ThreadSafeConfig) {
     Instance.setModuleDepCollector(ThreadSafeConfig->getModuleDepCollector());

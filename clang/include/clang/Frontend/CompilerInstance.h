@@ -16,7 +16,6 @@
 #include "clang/Frontend/CompilerInvocation.h"
 #include "clang/Frontend/PCHContainerOperations.h"
 #include "clang/Frontend/Utils.h"
-#include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/ModuleLoader.h"
@@ -108,9 +107,6 @@ class CompilerInstance : public ModuleLoader {
   /// An inferred framework is built from printed module map text rather than by
   /// repeating the inference, so its \c Frameworks listing is only seen there.
   std::vector<std::string> InheritedDirectoryDependencies;
-
-  /// Functor for getting the dependency preprocessor directives of a file.
-  std::unique_ptr<DependencyDirectivesGetter> GetDependencyDirectives;
 
   /// The preprocessor.
   std::shared_ptr<Preprocessor> PP;
@@ -709,11 +705,6 @@ public:
   /// Create the preprocessor, using the invocation, file, and source managers,
   /// and replace any existing one with it.
   void createPreprocessor(TranslationUnitKind TUKind);
-
-  void setDependencyDirectivesGetter(
-      std::unique_ptr<DependencyDirectivesGetter> Getter) {
-    GetDependencyDirectives = std::move(Getter);
-  }
 
   /// Create the AST context.
   void createASTContext();

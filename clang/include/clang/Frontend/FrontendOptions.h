@@ -105,10 +105,7 @@ enum ActionKind {
   PrintPreprocessedInput,
 
   /// Just lex, no output.
-  RunPreprocessorOnly,
-
-  /// Print the output of the dependency directives source minimizer.
-  PrintDependencyDirectivesSourceMinimizerOutput
+  RunPreprocessorOnly
 };
 
 } // namespace frontend

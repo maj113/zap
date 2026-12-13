@@ -64,8 +64,6 @@ CreateFrontendBaseAction(CompilerInstance &CI) {
   case PrintPreprocessedInput:
     return std::make_unique<PrintPreprocessedAction>();
   case RunPreprocessorOnly:    return std::make_unique<PreprocessOnlyAction>();
-  case PrintDependencyDirectivesSourceMinimizerOutput:
-    return std::make_unique<PrintDependencyDirectivesSourceMinimizerAction>();
   }
 
   llvm_unreachable("Invalid program action!");

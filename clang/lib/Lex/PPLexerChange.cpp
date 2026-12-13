@@ -94,10 +94,6 @@ bool Preprocessor::EnterSourceFile(FileID FID, ConstSearchDirIterator CurDir,
 
   auto TheLexer =
       std::make_unique<Lexer>(FID, *InputFile, *this, IsFirstIncludeOfFile);
-  if (GetDependencyDirectives && FID != PredefinesFileID)
-    if (OptionalFileEntryRef File = SourceMgr.getFileEntryRefForID(FID))
-      if (auto MaybeDepDirectives = (*GetDependencyDirectives)(*File))
-        TheLexer->DepDirectives = *MaybeDepDirectives;
 
   EnterSourceFileWithLexer(std::move(TheLexer), CurDir);
   return false;
@@ -117,9 +113,7 @@ void Preprocessor::EnterSourceFileWithLexer(std::unique_ptr<Lexer> TheLexer,
   CurPPLexer = CurLexer.get();
   CurDirLookup = CurDir;
   CurLexerSubmodule = nullptr;
-  CurLexerCallback = CurLexer->isDependencyDirectivesLexer()
-                         ? CLK_DependencyDirectivesLexer
-                         : CLK_Lexer;
+  CurLexerCallback = CLK_Lexer;
 
   // Notify the client, if desired, that we are in a new source file.
   if (Callbacks && !CurLexer->Is_PragmaLexer) {

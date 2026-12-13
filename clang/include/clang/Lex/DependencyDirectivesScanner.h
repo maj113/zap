@@ -120,21 +120,6 @@ bool scanSourceForDependencyDirectives(
     DiagnosticsEngine *Diags = nullptr,
     SourceLocation InputSourceLoc = SourceLocation());
 
-/// Print the previously scanned dependency directives as minimized source text.
-///
-/// \param Source The original source text that the dependency directives were
-/// scanned from.
-/// \param Directives The previously scanned dependency
-/// directives.
-/// \param OS the stream to print the dependency directives on.
-///
-/// This is used primarily for testing purposes, during dependency scanning the
-/// \p Lexer uses the tokens directly, not their printed version.
-void printDependencyDirectivesAsSource(
-    StringRef Source,
-    ArrayRef<dependency_directives_scan::Directive> Directives,
-    llvm::raw_ostream &OS);
-
 /// Scan an input source buffer for C++20 named module usage.
 ///
 /// \param Source The input source buffer.
@@ -166,19 +151,6 @@ ModuleUnitKind scanInputForCXX20ModuleUnit(StringRef Source);
 /// directive was found.
 bool isPreprocessedModuleFile(StringRef Source);
 
-/// Functor that returns the dependency directives for a given file.
-class DependencyDirectivesGetter {
-public:
-  /// Clone the getter for a new \c FileManager instance.
-  virtual std::unique_ptr<DependencyDirectivesGetter>
-  cloneFor(FileManager &FileMgr) = 0;
-
-  /// Get the dependency directives for the given file.
-  virtual std::optional<ArrayRef<dependency_directives_scan::Directive>>
-  operator()(FileEntryRef File) = 0;
-
-  virtual ~DependencyDirectivesGetter() = default;
-};
 } // end namespace clang
 
 #endif // LLVM_CLANG_LEX_DEPENDENCYDIRECTIVESSCANNER_H
