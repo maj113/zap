@@ -1120,7 +1120,6 @@ LLVM_ABI StringRef MacroString(unsigned Encoding);
 LLVM_ABI StringRef GnuMacroString(unsigned Encoding);
 LLVM_ABI StringRef RangeListEncodingString(unsigned Encoding);
 LLVM_ABI StringRef LocListEncodingString(unsigned Encoding);
-LLVM_ABI StringRef CallFrameString(unsigned Encoding, Triple::ArchType Arch);
 LLVM_ABI StringRef ApplePropertyString(unsigned);
 LLVM_ABI StringRef UnitTypeString(unsigned);
 LLVM_ABI StringRef AtomTypeString(unsigned Atom);
