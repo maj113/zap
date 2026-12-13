@@ -12,38 +12,38 @@ include "AArch64Features.td"
 include "AArch64FMV.td"
 
 // The TargetParser tables do not use the scheduling models, which depend on
-// the instruction definitions. Define placeholders for the models referenced
-// by the processor definitions.
-def A64FXModel : SchedMachineModel;
-def Ampere1BModel : SchedMachineModel;
-def Ampere1Model : SchedMachineModel;
-def C1NanoModel : SchedMachineModel;
-def C1PremiumModel : SchedMachineModel;
-def C1UltraModel : SchedMachineModel;
-def CortexA320Model : SchedMachineModel;
-def CortexA510Model : SchedMachineModel;
-def CortexA53Model : SchedMachineModel;
-def CortexA55Model : SchedMachineModel;
-def CortexA57Model : SchedMachineModel;
-def CycloneModel : SchedMachineModel;
-def ExynosM3Model : SchedMachineModel;
-def ExynosM4Model : SchedMachineModel;
-def ExynosM5Model : SchedMachineModel;
-def FalkorModel : SchedMachineModel;
-def HIP12Model : SchedMachineModel;
-def KryoModel : SchedMachineModel;
-def NeoverseN1Model : SchedMachineModel;
-def NeoverseN2Model : SchedMachineModel;
-def NeoverseN3Model : SchedMachineModel;
-def NeoverseV1Model : SchedMachineModel;
-def NeoverseV2Model : SchedMachineModel;
-def NeoverseV3AEModel : SchedMachineModel;
-def NeoverseV3Model : SchedMachineModel;
-def OlympusModel : SchedMachineModel;
-def OryonModel : SchedMachineModel;
-def ThunderX2T99Model : SchedMachineModel;
-def ThunderX3T110Model : SchedMachineModel;
-def ThunderXT8XModel : SchedMachineModel;
-def TSV110Model : SchedMachineModel;
+// the instruction definitions. Define placeholders for the model families
+// (AArch64SchedModels.td) that the processor definitions name.
+def A64FXSched : SchedMachineModel;
+def Ampere1BSched : SchedMachineModel;
+def Ampere1Sched : SchedMachineModel;
+def C1NanoSched : SchedMachineModel;
+def C1PremiumSched : SchedMachineModel;
+def C1UltraSched : SchedMachineModel;
+def CortexA320Sched : SchedMachineModel;
+def CortexA510Sched : SchedMachineModel;
+def CortexA53Sched : SchedMachineModel;
+def CortexA55Sched : SchedMachineModel;
+def CortexA57Sched : SchedMachineModel;
+def CycloneSched : SchedMachineModel;
+def ExynosM3Sched : SchedMachineModel;
+def ExynosM4Sched : SchedMachineModel;
+def ExynosM5Sched : SchedMachineModel;
+def FalkorSched : SchedMachineModel;
+def HIP12Sched : SchedMachineModel;
+def KryoSched : SchedMachineModel;
+def NeoverseN1Sched : SchedMachineModel;
+def NeoverseN2Sched : SchedMachineModel;
+def NeoverseN3Sched : SchedMachineModel;
+def NeoverseV1Sched : SchedMachineModel;
+def NeoverseV2Sched : SchedMachineModel;
+def NeoverseV3AESched : SchedMachineModel;
+def NeoverseV3Sched : SchedMachineModel;
+def OlympusSched : SchedMachineModel;
+def OryonSched : SchedMachineModel;
+def ThunderX2T99Sched : SchedMachineModel;
+def ThunderX3T110Sched : SchedMachineModel;
+def ThunderXT8XSched : SchedMachineModel;
+def TSV110Sched : SchedMachineModel;
 
 include "AArch64Processors.td"
