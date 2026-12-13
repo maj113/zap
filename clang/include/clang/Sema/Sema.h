@@ -7023,10 +7023,13 @@ public:
       const TemplateArgumentListInfo *TemplateArgs = nullptr,
       bool AcceptInvalidDecl = false);
 
-  // ExpandFunctionLocalPredefinedMacros - Returns a new vector of Tokens,
-  // where Tokens representing function local predefined macros (such as
-  // __FUNCTION__) are replaced (expanded) with string-literal Tokens.
-  std::vector<Token> ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks);
+  // ExpandFunctionLocalPredefinedMacros - Returns Toks, or, if they contain
+  // function local predefined macros (such as __FUNCTION__), ExpandedToks
+  // filled with Toks where those are replaced (expanded) with string-literal
+  // Tokens.
+  ArrayRef<Token>
+  ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks,
+                                      SmallVectorImpl<Token> &ExpandedToks);
 
   ExprResult BuildPredefinedExpr(SourceLocation Loc, PredefinedIdentKind IK);
   ExprResult ActOnPredefinedExpr(SourceLocation Loc, tok::TokenKind Kind);
