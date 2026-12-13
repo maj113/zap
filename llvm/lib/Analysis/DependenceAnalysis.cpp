@@ -197,10 +197,8 @@ bool Dependence::isScalar(unsigned level, bool IsSameSD) const { return false; }
 
 FullDependence::FullDependence(Instruction *Source, Instruction *Destination,
                                const SCEVUnionPredicate &Assumes,
-                               bool PossiblyLoopIndependent,
                                unsigned CommonLevels)
-    : Dependence(Source, Destination, Assumes), Levels(CommonLevels),
-      LoopIndependent(PossiblyLoopIndependent) {
+    : Dependence(Source, Destination, Assumes), Levels(CommonLevels) {
   SameSDLevels = 0;
   if (CommonLevels)
     DV = std::make_unique<DVEntry[]>(CommonLevels);
@@ -1795,7 +1793,7 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   }
 
   FullDependence Result(Src, Dst, SCEVUnionPredicate(Assume, *SE),
-                        PossiblyLoopIndependent, CommonLevels);
+                        CommonLevels);
 
   for (unsigned P = 0; P < Pairs; ++P) {
     assert(Pair[P].Src->getType()->isIntegerTy() && "Src must be an integer");
@@ -1890,19 +1888,9 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
     Result.SameSDLevels = SameSDLevels;
   }
 
-  if (PossiblyLoopIndependent) {
-    // Make sure the LoopIndependent flag is set correctly.
-    // All directions must include equal, otherwise no
-    // loop-independent dependence is possible.
-    for (unsigned II = 1; II <= CommonLevels; ++II) {
-      if (!(Result.getDirection(II) & Dependence::DVEntry::EQ)) {
-        Result.LoopIndependent = false;
-        break;
-      }
-    }
-  } else {
-    // On the other hand, if all directions are equal and there's no
-    // loop-independent dependence possible, then no dependence exists.
+  if (!PossiblyLoopIndependent) {
+    // If all directions are equal and there's no loop-independent dependence
+    // possible, then no dependence exists.
     // However, if there are runtime assumptions, we must return the result.
     bool AllEqual = true;
     for (unsigned II = 1; II <= CommonLevels; ++II) {
