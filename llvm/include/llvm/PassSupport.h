@@ -98,18 +98,11 @@ template <typename passName> struct RegisterPass : public PassInfo {
 };
 
 //===---------------------------------------------------------------------------
-/// PassRegistrationListener class - This class is meant to be derived from by
-/// clients that are interested in which passes get registered and unregistered
-/// at runtime (which can be because of the RegisterPass constructors being run
-/// as the program starts up, or may be because a shared object just got
-/// loaded).
+/// PassRegistrationListener class - Derived from by clients that enumerate the
+/// registered passes.
 struct PassRegistrationListener {
   PassRegistrationListener() = default;
   virtual ~PassRegistrationListener() = default;
-
-  /// Callback functions - These functions are invoked whenever a pass is loaded
-  /// or removed from the current executable.
-  virtual void passRegistered(const PassInfo *) {}
 
   /// enumeratePasses - Iterate over the registered passes, calling the
   /// passEnumerate callback on each PassInfo object.
