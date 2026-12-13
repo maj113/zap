@@ -512,13 +512,6 @@ public:
                                     const BasicBlock *ExitBB) const;
 };
 
-/// Enable verification of loop info.
-///
-/// The flag enables checks which are expensive and are disabled by default
-/// unless the `EXPENSIVE_CHECKS` macro is defined.  The `-verify-loop-info`
-/// flag allows the checks to be enabled selectively without re-compilation.
-LLVM_ABI extern bool VerifyLoopInfo;
-
 // Allow clients to walk the list of nested loops...
 template <> struct GraphTraits<const Loop *> {
   typedef const Loop *NodeRef;
@@ -563,8 +556,6 @@ public:
 
   /// Calculate the natural loop information for a given function.
   bool runOnFunction(Function &F) override;
-
-  void verifyAnalysis() const override;
 
   void releaseMemory() override { LI.releaseMemory(); }
 

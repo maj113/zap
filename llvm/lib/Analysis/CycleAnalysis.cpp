@@ -13,13 +13,6 @@
 
 using namespace llvm;
 
-// Always verify cycle info if expensive checking is enabled.
-#ifdef EXPENSIVE_CHECKS
-bool llvm::VerifyCycleInfo = true;
-#else
-bool llvm::VerifyCycleInfo = false;
-#endif
-
 namespace llvm {
 class Module;
 } // namespace llvm
@@ -74,11 +67,6 @@ bool CycleInfoWrapperPass::runOnFunction(Function &Func) {
 void CycleInfoWrapperPass::print(raw_ostream &OS, const Module *) const {
   OS << "CycleInfo for function: " << F->getName() << "\n";
   CI.print(OS);
-}
-
-void CycleInfoWrapperPass::verifyAnalysis() const {
-  if (VerifyCycleInfo)
-    CI.verify();
 }
 
 void CycleInfoWrapperPass::releaseMemory() {

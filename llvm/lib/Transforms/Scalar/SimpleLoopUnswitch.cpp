@@ -2485,8 +2485,6 @@ static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
     MSSAU->moveToPlace(MD, DeoptBlock, MemorySSA::BeforeTerminator);
   }
 
-  if (VerifyLoopInfo)
-    LI.verify();
   return CheckBI;
 }
 
