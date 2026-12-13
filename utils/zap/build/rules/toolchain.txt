@@ -5,9 +5,20 @@
 set bin ${out}/toolchain/bin
 set headers ${out}/toolchain/lib/clang/${version}/include
 if windows
+if !multicall
 copy ${bin}/clang.exe TO ${bin} OUTPUT clang++.exe
 copy ${out}/lld.exe TO ${bin} OUTPUT lld-link.exe
 copy ${out}/lld.exe TO ${bin} OUTPUT ld.lld.exe
+end
+# --option multicall: every name is a copy of zap.exe
+if multicall
+copy ${bin}/zap.exe TO ${bin} OUTPUT clang.exe
+copy ${bin}/zap.exe TO ${bin} OUTPUT clang++.exe
+copy ${bin}/zap.exe TO ${bin} OUTPUT lld-link.exe
+copy ${bin}/zap.exe TO ${bin} OUTPUT ld.lld.exe
+copy ${bin}/zap.exe TO ${bin} OUTPUT llvm-ar.exe
+copy ${bin}/zap.exe TO ${bin} OUTPUT llvm-profdata.exe
+end
 end
 if linux
 copy ${bin}/clang TO ${bin} OUTPUT clang++
@@ -27,14 +38,20 @@ set tool_options -Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rt
     -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -fuse-ld=lld -nostdlib -MD -MF $depfile
     -I ${source}/utils/zap/build/include -o $out $in
 if windows
-generate ${bin}/zap-build.exe FROM utils/zap/build/build.cpp DEPENDS ${bin}/lld-link.exe DEPFILE $out.d TOOL clang
-    RUN ${tool_options} -mno-stack-arg-probe -Wl,--entry=start,--subsystem=console,ntdll.lib,kernel32.lib
+generate ${bin}/zap-build.exe FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang.exe ${bin}/lld-link.exe DEPFILE
+    $out.d RUN ${bin}/clang.exe ${tool_options} -mno-stack-arg-probe -Wl,--entry=start,--subsystem=console,ntdll.lib,kernel32.lib
 end
 if linux
-generate ${bin}/zap-build FROM utils/zap/build/build.cpp DEPENDS ${bin}/ld.lld DEPFILE $out.d TOOL clang
-    RUN ${tool_options} -fms-extensions -static
+generate ${bin}/zap-build FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang ${bin}/ld.lld DEPFILE $out.d
+    RUN ${bin}/clang ${tool_options} -fms-extensions -static
 end
-default clang lld llvm-ar llvm-profdata ${copied} windows:${bin}/zap-build.exe linux:${bin}/zap-build
+if !multicall
+default clang lld llvm-ar llvm-profdata
+end
+if multicall
+default llvm
+end
+default ${copied} windows:${bin}/zap-build.exe linux:${bin}/zap-build
 if windows
 set images ${bin}/clang.exe ${bin}/clang++.exe ${bin}/lld-link.exe ${bin}/ld.lld.exe ${bin}/llvm-ar.exe
     ${bin}/llvm-profdata.exe
