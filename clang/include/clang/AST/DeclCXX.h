@@ -1714,11 +1714,6 @@ public:
   /// static analysis, or similar.
   bool hasMemberName(DeclarationName N) const;
 
-  /// Renders and displays an inheritance diagram
-  /// for this C++ class and all of its base classes (transitively) using
-  /// GraphViz.
-  void viewInheritance(ASTContext& Context) const;
-
   /// Calculates the access of a decl that is reached
   /// along a path.
   static AccessSpecifier MergeAccess(AccessSpecifier PathAccess,

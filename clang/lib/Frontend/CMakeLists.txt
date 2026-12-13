@@ -15,7 +15,6 @@ add_clang_library(clangFrontend
   CompilerInstance.cpp
   CompilerInvocation.cpp
   DependencyFile.cpp
-  DependencyGraph.cpp
   DiagnosticRenderer.cpp
   FrontendAction.cpp
   FrontendActions.cpp

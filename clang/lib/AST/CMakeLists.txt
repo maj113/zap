@@ -56,7 +56,6 @@ add_clang_library(clangAST
   FormatString.cpp
   GlobalDecl.cpp
   InferAlloc.cpp
-  InheritViz.cpp
   ByteCode/BitcastBuffer.cpp
   ByteCode/Block.cpp
   ByteCode/ByteCodeEmitter.cpp
@@ -113,7 +112,6 @@ add_clang_library(clangAST
   StmtOpenMP.cpp
   StmtPrinter.cpp
   StmtProfile.cpp
-  StmtViz.cpp
   TemplateBase.cpp
   TemplateName.cpp
   TextNodeDumper.cpp

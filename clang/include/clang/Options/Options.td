@@ -1295,10 +1295,6 @@ def dependency_file : Separate<["-"], "dependency-file">,
   Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   HelpText<"Filename (or -) to write dependency output to">,
   MarshallingInfoString<DependencyOutputOpts<"OutputFile">>;
-def dependency_dot : Separate<["-"], "dependency-dot">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Filename to write DOT-formatted header dependencies to">,
-  MarshallingInfoString<DependencyOutputOpts<"DOTOutputFile">>;
 def module_dependency_dir : Separate<["-"], "module-dependency-dir">,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Directory to dump module dependencies to">,
@@ -7518,8 +7514,6 @@ def ast_dump_decl_types : Flag<["-"], "ast-dump-decl-types">,
 def ast_dump_lookups : Flag<["-"], "ast-dump-lookups">,
   HelpText<"Build ASTs and then debug dump their name lookup tables">,
   MarshallingInfoFlag<FrontendOpts<"ASTDumpLookups">>;
-def ast_view : Flag<["-"], "ast-view">,
-  HelpText<"Build ASTs and view them with GraphViz">;
 def emit_module : Flag<["-"], "emit-module">,
   HelpText<"Generate pre-compiled module file from a module map">;
 def emit_module_interface : Flag<["-"], "emit-module-interface">,

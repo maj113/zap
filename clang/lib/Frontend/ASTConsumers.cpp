@@ -237,39 +237,3 @@ clang::CreateASTDumper(raw_ostream &Out, StringRef FilterString,
 std::unique_ptr<ASTConsumer> clang::CreateASTDeclNodeLister() {
   return std::make_unique<ASTDeclNodeLister>(nullptr);
 }
-
-//===----------------------------------------------------------------------===//
-/// ASTViewer - AST Visualization
-
-namespace {
-class ASTViewer : public ASTConsumer {
-  ASTContext *Context = nullptr;
-
-public:
-  void Initialize(ASTContext &Context) override { this->Context = &Context; }
-
-  bool HandleTopLevelDecl(DeclGroupRef D) override {
-    for (DeclGroupRef::iterator I = D.begin(), E = D.end(); I != E; ++I)
-      HandleTopLevelSingleDecl(*I);
-    return true;
-  }
-
-  void HandleTopLevelSingleDecl(Decl *D);
-};
-}
-
-void ASTViewer::HandleTopLevelSingleDecl(Decl *D) {
-  if (isa<FunctionDecl>(D) || isa<ObjCMethodDecl>(D)) {
-    D->print(llvm::errs());
-
-    if (Stmt *Body = D->getBody()) {
-      llvm::errs() << '\n';
-      Body->viewAST();
-      llvm::errs() << '\n';
-    }
-  }
-}
-
-std::unique_ptr<ASTConsumer> clang::CreateASTViewer() {
-  return std::make_unique<ASTViewer>();
-}

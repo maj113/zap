@@ -23,8 +23,6 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/DOTGraphTraits.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <memory>
@@ -250,10 +248,6 @@ LLVM_DUMP_METHOD void CallGraph::dump() const {
   print(llvm::errs());
 }
 
-void CallGraph::viewGraph() const {
-  llvm::ViewGraph(this, "CallGraph");
-}
-
 void CallGraphNode::print(raw_ostream &os) const {
   if (const NamedDecl *ND = dyn_cast_or_null<NamedDecl>(FD))
       return ND->printQualifiedName(os);
@@ -263,23 +257,3 @@ void CallGraphNode::print(raw_ostream &os) const {
 LLVM_DUMP_METHOD void CallGraphNode::dump() const {
   print(llvm::errs());
 }
-
-namespace llvm {
-
-template <>
-struct DOTGraphTraits<const CallGraph*> : public DefaultDOTGraphTraits {
-  DOTGraphTraits (bool isSimple = false) : DefaultDOTGraphTraits(isSimple) {}
-
-  static std::string getNodeLabel(const CallGraphNode *Node,
-                                  const CallGraph *CG) {
-    if (CG->getRoot() == Node) {
-      return "< root >";
-    }
-    if (const NamedDecl *ND = dyn_cast_or_null<NamedDecl>(Node->getDecl()))
-      return ND->getNameAsString();
-    else
-      return "< >";
-  }
-};
-
-} // namespace llvm

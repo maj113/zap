@@ -47,10 +47,8 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Format.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -6593,42 +6591,3 @@ const Stmt *CFGBlock::getTerminatorCondition(bool StripParens) const {
 
   return E ? E->IgnoreParens() : nullptr;
 }
-
-//===----------------------------------------------------------------------===//
-// CFG Graphviz Visualization
-//===----------------------------------------------------------------------===//
-
-static StmtPrinterHelper *GraphHelper;
-
-void CFG::viewCFG(const LangOptions &LO) const {
-  StmtPrinterHelper H(this, LO);
-  GraphHelper = &H;
-  llvm::ViewGraph(this,"CFG");
-  GraphHelper = nullptr;
-}
-
-namespace llvm {
-
-template<>
-struct DOTGraphTraits<const CFG*> : public DefaultDOTGraphTraits {
-  DOTGraphTraits(bool isSimple = false) : DefaultDOTGraphTraits(isSimple) {}
-
-  static std::string getNodeLabel(const CFGBlock *Node, const CFG *Graph) {
-    std::string OutStr;
-    llvm::raw_string_ostream Out(OutStr);
-    print_block(Out,Graph, *Node, *GraphHelper, false, false);
-
-    if (OutStr[0] == '\n') OutStr.erase(OutStr.begin());
-
-    // Process string output to make it nicer...
-    for (unsigned i = 0; i != OutStr.length(); ++i)
-      if (OutStr[i] == '\n') {                            // Left justify
-        OutStr[i] = '\\';
-        OutStr.insert(OutStr.begin()+i+1, 'l');
-      }
-
-    return OutStr;
-  }
-};
-
-} // namespace llvm

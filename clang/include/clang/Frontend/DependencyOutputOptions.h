@@ -79,9 +79,6 @@ public:
   /// target.
   std::vector<std::pair<std::string, ExtraDepKind>> ExtraDeps;
 
-  /// The file to write GraphViz-formatted header dependencies to.
-  std::string DOTOutputFile;
-
   /// The directory to copy module dependencies to when collecting them.
   std::string ModuleDependencyOutputDir;
 

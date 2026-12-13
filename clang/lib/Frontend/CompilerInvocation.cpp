@@ -2065,7 +2065,6 @@ static const auto &getFrontendActionTable() {
       {frontend::ASTDump, OPT_ast_dump_decl_types},
 
       {frontend::ASTPrint, OPT_ast_print},
-      {frontend::ASTView, OPT_ast_view},
       {frontend::DumpCompilerOptions, OPT_compiler_options_dump},
       {frontend::DumpRawTokens, OPT_dump_raw_tokens},
       {frontend::DumpTokens, OPT_dump_tokens},
@@ -3718,7 +3717,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::ASTDeclList:
   case frontend::ASTDump:
   case frontend::ASTPrint:
-  case frontend::ASTView:
   case frontend::EmitAssembly:
   case frontend::EmitBC:
   case frontend::EmitLLVM:

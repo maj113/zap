@@ -45,11 +45,6 @@ CreateASTDumper(raw_ostream &OS, StringRef FilterString, StringRef FilterPath,
 // nodes.
 std::unique_ptr<ASTConsumer> CreateASTDeclNodeLister();
 
-// Graphical AST viewer: for each function definition, creates a graph of
-// the AST and displays it with the graph viewer "dotty".  Also outputs
-// function declarations to stderr.
-std::unique_ptr<ASTConsumer> CreateASTViewer();
-
 } // end clang namespace
 
 #endif

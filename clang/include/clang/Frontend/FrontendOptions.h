@@ -44,9 +44,6 @@ enum ActionKind {
   /// Parse ASTs and print them.
   ASTPrint,
 
-  /// Parse ASTs and view them in Graphviz.
-  ASTView,
-
   /// Dump the compiler configuration.
   DumpCompilerOptions,
 
