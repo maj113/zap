@@ -343,11 +343,6 @@ public:
   enum DarwinPlatformKind {
     MacOS,
     IPhoneOS,
-    TvOS,
-    WatchOS,
-    DriverKit,
-    XROS,
-    Firmware,
   };
   enum DarwinEnvironmentKind {
     NativeEnvironment,
@@ -403,8 +398,7 @@ public:
                               llvm::opt::ArgStringList &CmdArgs) const override;
 
   bool isKernelStatic() const override {
-    return (!(isTargetIPhoneOS() && !isIPhoneOSVersionLT(6, 0)) &&
-            !isTargetWatchOS() && !isTargetDriverKit());
+    return !(isTargetIPhoneOS() && !isIPhoneOSVersionLT(6, 0));
   }
 
   void addProfileRTLibs(const llvm::opt::ArgList &Args,
@@ -457,67 +451,18 @@ protected:
 public:
   bool isTargetIPhoneOS() const {
     assert(TargetInitialized && "Target not initialized!");
-    return (TargetPlatform == IPhoneOS || TargetPlatform == TvOS) &&
-           TargetEnvironment == NativeEnvironment;
+    return TargetPlatform == IPhoneOS && TargetEnvironment == NativeEnvironment;
   }
 
   bool isTargetIOSSimulator() const {
     assert(TargetInitialized && "Target not initialized!");
-    return (TargetPlatform == IPhoneOS || TargetPlatform == TvOS) &&
-           TargetEnvironment == Simulator;
+    return TargetPlatform == IPhoneOS && TargetEnvironment == Simulator;
   }
 
   bool isTargetIOSBased() const {
     assert(TargetInitialized && "Target not initialized!");
     return isTargetIPhoneOS() || isTargetIOSSimulator();
   }
-
-  bool isTargetXROSDevice() const {
-    return TargetPlatform == XROS && TargetEnvironment == NativeEnvironment;
-  }
-
-  bool isTargetXROSSimulator() const {
-    return TargetPlatform == XROS && TargetEnvironment == Simulator;
-  }
-
-  bool isTargetXROS() const { return TargetPlatform == XROS; }
-
-  bool isTargetTvOS() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == TvOS && TargetEnvironment == NativeEnvironment;
-  }
-
-  bool isTargetTvOSSimulator() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == TvOS && TargetEnvironment == Simulator;
-  }
-
-  bool isTargetTvOSBased() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == TvOS;
-  }
-
-  bool isTargetWatchOS() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == WatchOS && TargetEnvironment == NativeEnvironment;
-  }
-
-  bool isTargetWatchOSSimulator() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == WatchOS && TargetEnvironment == Simulator;
-  }
-
-  bool isTargetWatchOSBased() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == WatchOS;
-  }
-
-  bool isTargetDriverKit() const {
-    assert(TargetInitialized && "Target not initialized!");
-    return TargetPlatform == DriverKit;
-  }
-
-  bool isTargetFirmware() const { return TargetPlatform == Firmware; }
 
   bool isTargetMacCatalyst() const {
     return TargetPlatform == IPhoneOS && TargetEnvironment == MacCatalyst;
@@ -625,8 +570,7 @@ public:
   GetDefaultStackProtectorLevel(bool KernelOrKext) const override {
     // Stack protectors default to on for user code on 10.5,
     // and for everything in 10.6 and beyond
-    if (isTargetIOSBased() || isTargetWatchOSBased() || isTargetDriverKit() ||
-        isTargetXROS())
+    if (isTargetIOSBased())
       return LangOptions::SSPOn;
     else if (isTargetMacOSBased() && !isMacosxVersionLT(10, 6))
       return LangOptions::SSPOn;

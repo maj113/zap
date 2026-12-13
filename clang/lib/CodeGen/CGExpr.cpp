@@ -4549,81 +4549,11 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
   }
 }
 
-static bool hasBPFPreserveStaticOffset(const RecordDecl *D) {
-  return D && D->hasAttr<BPFPreserveStaticOffsetAttr>();
-}
-
-static bool hasBPFPreserveStaticOffset(const Expr *E) {
-  if (!E)
-    return false;
-  QualType PointeeType = E->getType()->getPointeeType();
-  if (PointeeType.isNull())
-    return false;
-  if (const auto *BaseDecl = PointeeType->getAsRecordDecl())
-    return hasBPFPreserveStaticOffset(BaseDecl);
-  return false;
-}
-
-// Wraps Addr with a call to llvm.preserve.static.offset intrinsic.
-static Address wrapWithBPFPreserveStaticOffset(CodeGenFunction &CGF,
-                                               Address &Addr) {
-  if (!CGF.getTarget().getTriple().isBPF() || CGF.IsInPreserveFieldInfo)
-    return Addr;
-
-  llvm::Function *Fn =
-      CGF.CGM.getIntrinsic(llvm::Intrinsic::preserve_static_offset);
-  llvm::CallInst *Call = CGF.Builder.CreateCall(Fn, {Addr.emitRawPointer(CGF)});
-  return Address(Call, Addr.getElementType(), Addr.getAlignment());
-}
-
-/// Given an array base, check whether its member access belongs to a record
-/// with preserve_access_index attribute or not.
-static bool IsPreserveAIArrayBase(CodeGenFunction &CGF, const Expr *ArrayBase) {
-  if (!ArrayBase || !CGF.getDebugInfo())
-    return false;
-
-  // Only support base as either a MemberExpr or DeclRefExpr.
-  // DeclRefExpr to cover cases like:
-  //    struct s { int a; int b[10]; };
-  //    struct s *p;
-  //    p[1].a
-  // p[1] will generate a DeclRefExpr and p[1].a is a MemberExpr.
-  // p->b[5] is a MemberExpr example.
-  const Expr *E = ArrayBase->IgnoreParenImpCasts();
-  // In p->b[1][2], the base of [2] is the subscript p->b[1]. Step through
-  // subscripts to the member p->b.
-  while (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E))
-    E = ASE->getBase()->IgnoreParenImpCasts();
-  if (const auto *ME = dyn_cast<MemberExpr>(E))
-    return ME->getMemberDecl()->hasAttr<BPFPreserveAccessIndexAttr>();
-
-  if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
-    const auto *VarDef = dyn_cast<VarDecl>(DRE->getDecl());
-    if (!VarDef)
-      return false;
-
-    const auto *PtrT = VarDef->getType()->getAs<PointerType>();
-    if (!PtrT)
-      return false;
-
-    const auto *PointeeT = PtrT->getPointeeType()
-                             ->getUnqualifiedDesugaredType();
-    if (const auto *RecT = dyn_cast<RecordType>(PointeeT))
-      return RecT->getDecl()
-          ->getMostRecentDecl()
-          ->hasAttr<BPFPreserveAccessIndexAttr>();
-    return false;
-  }
-
-  return false;
-}
-
 static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
                                      ArrayRef<llvm::Value *> indices,
                                      QualType eltType, bool inbounds,
                                      bool signedIndices, SourceLocation loc,
                                      QualType *arrayType = nullptr,
-                                     const Expr *Base = nullptr,
                                      const llvm::Twine &name = "arrayidx") {
   // All the indices except that last must be zero.
 #ifndef NDEBUG
@@ -4643,13 +4573,10 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
   CharUnits eltAlign =
       getArrayElementAlign(addr.getAlignment(), indices.back(), eltSize);
 
-  if (hasBPFPreserveStaticOffset(Base))
-    addr = wrapWithBPFPreserveStaticOffset(CGF, addr);
-
   llvm::Value *eltPtr;
   auto LastIndex = dyn_cast<llvm::ConstantInt>(indices.back());
   if (!LastIndex ||
-      (!CGF.IsInPreservedAIRegion && !IsPreserveAIArrayBase(CGF, Base))) {
+      !CGF.IsInPreservedAIRegion) {
     addr = emitArraySubscriptGEP(CGF, addr, indices,
                                  arrayType ? CGF.ConvertTypeForMem(*arrayType)
                                            : nullptr,
@@ -4981,7 +4908,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
     Addr = emitArraySubscriptGEP(
         *this, ArrayLV.getAddress(), {CGM.getSize(CharUnits::Zero()), Idx},
         E->getType(), !getLangOpts().PointerOverflowDefined, SignedIndices,
-        E->getExprLoc(), &arrayType, E->getBase());
+        E->getExprLoc(), &arrayType);
     EltBaseInfo = ArrayLV.getBaseInfo();
     if (!CGM.getCodeGenOpts().NewStructPathTBAA) {
       // Since CodeGenTBAA::getTypeInfoHelper only handles array types for
@@ -5051,8 +4978,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
     QualType ptrType = E->getBase()->getType();
     Addr = emitArraySubscriptGEP(*this, BaseAddr, Idx, E->getType(),
                                  !getLangOpts().PointerOverflowDefined,
-                                 SignedIndices, E->getExprLoc(), &ptrType,
-                                 E->getBase());
+                                 SignedIndices, E->getExprLoc(), &ptrType);
 
     // If the field wasn't loaded through ScalarExprEmitter (e.g. it was
     // constant folded), EmitCountedByBoundsChecking re-emits the field's
@@ -5585,11 +5511,8 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
     Address Addr = base.getAddress();
     unsigned Idx = RL.getLLVMFieldNo(field);
     const RecordDecl *rec = field->getParent();
-    if (hasBPFPreserveStaticOffset(rec))
-      Addr = wrapWithBPFPreserveStaticOffset(*this, Addr);
     if (!UseVolatile) {
-      if (!IsInPreservedAIRegion &&
-          (!getDebugInfo() || !rec->hasAttr<BPFPreserveAccessIndexAttr>())) {
+      if (!IsInPreservedAIRegion) {
         if (Idx != 0) {
           // For structs, we GEP to the field that the record layout suggests.
           if (!IsInBounds)
@@ -5662,9 +5585,6 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
   }
 
   Address addr = base.getAddress();
-  if (hasBPFPreserveStaticOffset(rec))
-    addr = wrapWithBPFPreserveStaticOffset(*this, addr);
-
   unsigned RecordCVR = base.getVRQualifiers();
   if (rec->isUnion()) {
     // For unions, there is no pointer adjustment.
@@ -5674,8 +5594,7 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
       // a barrier every time CXXRecord field with vptr is referenced.
       addr = Builder.CreateLaunderInvariantGroup(addr);
 
-    if (IsInPreservedAIRegion ||
-        (getDebugInfo() && rec->hasAttr<BPFPreserveAccessIndexAttr>())) {
+    if (IsInPreservedAIRegion) {
       // Remember the original union field index
       auto [DbgInfo, DIIndex] =
           getDebugInfo()->getOrCreatePreserveAccessInfo(base.getType(), field);
@@ -5687,8 +5606,7 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
     if (FieldType->isReferenceType())
       addr = addr.withElementType(CGM.getTypes().ConvertTypeForMem(FieldType));
   } else {
-    if (!IsInPreservedAIRegion &&
-        (!getDebugInfo() || !rec->hasAttr<BPFPreserveAccessIndexAttr>()))
+    if (!IsInPreservedAIRegion)
       // For structs, we GEP to the field that the record layout suggests.
       addr = emitAddrOfFieldStorage(*this, addr, field, IsInBounds);
     else
@@ -6673,25 +6591,7 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
         CalleePtr = Addr.emitRawPointer(*this);
       }
 
-      // On 32-bit Arm, the low bit of a function pointer indicates whether
-      // it's using the Arm or Thumb instruction set. The actual first
-      // instruction lives at the same address either way, so we must clear
-      // that low bit before using the function address to find the prefix
-      // structure.
-      //
-      // This applies to both Arm and Thumb target triples, because
-      // either one could be used in an interworking context where it
-      // might be passed function pointers of both types.
-      llvm::Value *AlignedCalleePtr;
-      if (CGM.getTriple().isARM() || CGM.getTriple().isThumb()) {
-        AlignedCalleePtr = Builder.CreateIntrinsic(
-            CalleePtr->getType(), llvm::Intrinsic::ptrmask,
-            {CalleePtr, llvm::ConstantInt::getSigned(IntPtrTy, ~1)});
-      } else {
-        AlignedCalleePtr = CalleePtr;
-      }
-
-      llvm::Value *CalleePrefixStruct = AlignedCalleePtr;
+      llvm::Value *CalleePrefixStruct = CalleePtr;
       llvm::Value *CalleeSigPtr =
           Builder.CreateConstGEP2_32(PrefixStructTy, CalleePrefixStruct, -1, 0);
       llvm::Value *CalleeSig =
@@ -6796,42 +6696,6 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
     auto *Stub = Builder.CreateLoad(
         Address(Handle, Handle->getType(), CGM.getPointerAlign()));
     Callee.setFunctionPointer(Stub);
-  }
-
-  // Insert function pointer lookup if this is a target call
-  //
-  // This is used for the indirect function case, virtual function case is
-  // handled in ItaniumCXXABI.cpp
-  if (getLangOpts().OpenMPIsTargetDevice && CGM.getTriple().isGPU() &&
-      (!TargetDecl || !isa<FunctionDecl>(TargetDecl))) {
-    const Expr *CalleeExpr = E->getCallee()->IgnoreParenImpCasts();
-    const DeclRefExpr *DRE = nullptr;
-    while (CalleeExpr) {
-      if ((DRE = dyn_cast<DeclRefExpr>(CalleeExpr)))
-        break;
-      if (const auto *ME = dyn_cast<MemberExpr>(CalleeExpr))
-        CalleeExpr = ME->getBase()->IgnoreParenImpCasts();
-      else if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(CalleeExpr))
-        CalleeExpr = ASE->getBase()->IgnoreParenImpCasts();
-      else
-        break;
-    }
-
-    const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-    if (VD && VD->hasAttr<OMPTargetIndirectCallAttr>()) {
-      auto *FuncPtrTy = llvm::PointerType::get(
-          CGM.getLLVMContext(), CGM.getDataLayout().getProgramAddressSpace());
-      llvm::Type *RtlFnArgs[] = {FuncPtrTy};
-      llvm::FunctionCallee DeviceRtlFn = CGM.CreateRuntimeFunction(
-          llvm::FunctionType::get(FuncPtrTy, RtlFnArgs, false),
-          "__llvm_omp_indirect_call_lookup");
-      llvm::Value *Func = Callee.getFunctionPointer();
-      llvm::Type *BackupTy = Func->getType();
-      Func = Builder.CreatePointerBitCastOrAddrSpaceCast(Func, FuncPtrTy);
-      Func = EmitRuntimeCall(DeviceRtlFn, {Func});
-      Func = Builder.CreatePointerBitCastOrAddrSpaceCast(Func, BackupTy);
-      Callee.setFunctionPointer(Func);
-    }
   }
 
   llvm::CallBase *LocalCallOrInvoke = nullptr;

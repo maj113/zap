@@ -25,38 +25,32 @@ TARGET_OS(TARGET_OS_WINDOWS, Triple.isOSWindows())
 TARGET_OS(TARGET_OS_LINUX, Triple.isOSLinux())
 
 // Unix target.
-TARGET_OS(TARGET_OS_UNIX, Triple.isOSNetBSD() ||
-                          Triple.isOSFreeBSD() ||
-                          Triple.isOSOpenBSD() ||
-                          Triple.isOSSolaris())
+TARGET_OS(TARGET_OS_UNIX, false)
 
 // Apple (Mac) targets.
 TARGET_OS(TARGET_OS_MAC, Triple.isOSDarwin())
 TARGET_OS(TARGET_OS_OSX, Triple.isMacOSX())
-TARGET_OS(TARGET_OS_IPHONE, Triple.isiOS() || Triple.isTvOS() ||
-                            Triple.isWatchOS() || Triple.isXROS())
-// Triple::isiOS() also includes tvOS
-TARGET_OS(TARGET_OS_IOS, Triple.getOS() == llvm::Triple::IOS)
-TARGET_OS(TARGET_OS_TV, Triple.isTvOS())
-TARGET_OS(TARGET_OS_WATCH, Triple.isWatchOS())
-TARGET_OS(TARGET_OS_VISION, Triple.isXROS())
-TARGET_OS(TARGET_OS_DRIVERKIT, Triple.isDriverKit())
+TARGET_OS(TARGET_OS_IPHONE, Triple.isiOS())
+TARGET_OS(TARGET_OS_IOS, Triple.isiOS())
+TARGET_OS(TARGET_OS_TV, false)
+TARGET_OS(TARGET_OS_WATCH, false)
+TARGET_OS(TARGET_OS_VISION, false)
+TARGET_OS(TARGET_OS_DRIVERKIT, false)
 TARGET_OS(TARGET_OS_MACCATALYST, Triple.isMacCatalystEnvironment())
 TARGET_OS(TARGET_OS_SIMULATOR, Triple.isSimulatorEnvironment())
 
 // Deprecated Apple target conditionals.
-TARGET_OS(TARGET_OS_EMBEDDED, (Triple.isiOS() || Triple.isTvOS() \
-                               || Triple.isWatchOS() || Triple.isXROS()) \
+TARGET_OS(TARGET_OS_EMBEDDED, Triple.isiOS() \
                                && !Triple.isMacCatalystEnvironment() \
                                && !Triple.isSimulatorEnvironment())
-TARGET_OS(TARGET_OS_NANO, Triple.isWatchOS())
+TARGET_OS(TARGET_OS_NANO, false)
 TARGET_OS(TARGET_IPHONE_SIMULATOR, Triple.isSimulatorEnvironment())
 TARGET_OS(TARGET_OS_UIKITFORMAC, Triple.isMacCatalystEnvironment())
 
 // UEFI target.
-TARGET_OS(TARGET_OS_UEFI, Triple.isUEFI())
+TARGET_OS(TARGET_OS_UEFI, false)
 
 // General targets.
-TARGET_OS(TARGET_OS_FIRMWARE, Triple.isOSFirmware())
+TARGET_OS(TARGET_OS_FIRMWARE, false)
 
 #undef TARGET_OS

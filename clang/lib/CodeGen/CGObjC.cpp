@@ -4001,14 +4001,6 @@ static unsigned getBaseMachOPlatformID(const llvm::Triple &TT) {
     return llvm::MachO::PLATFORM_MACOS;
   case llvm::Triple::IOS:
     return llvm::MachO::PLATFORM_IOS;
-  case llvm::Triple::TvOS:
-    return llvm::MachO::PLATFORM_TVOS;
-  case llvm::Triple::WatchOS:
-    return llvm::MachO::PLATFORM_WATCHOS;
-  case llvm::Triple::XROS:
-    return llvm::MachO::PLATFORM_XROS;
-  case llvm::Triple::DriverKit:
-    return llvm::MachO::PLATFORM_DRIVERKIT;
   default:
     return llvm::MachO::PLATFORM_UNKNOWN;
   }
@@ -4080,22 +4072,12 @@ static bool isFoundationNeededForDarwinAvailabilityCheck(
   VersionTuple FoundationDroppedInVersion;
   switch (TT.getOS()) {
   case llvm::Triple::IOS:
-  case llvm::Triple::TvOS:
     FoundationDroppedInVersion = VersionTuple(/*Major=*/13);
-    break;
-  case llvm::Triple::WatchOS:
-    FoundationDroppedInVersion = VersionTuple(/*Major=*/6);
     break;
   case llvm::Triple::Darwin:
   case llvm::Triple::MacOSX:
     FoundationDroppedInVersion = VersionTuple(/*Major=*/10, /*Minor=*/15);
     break;
-  case llvm::Triple::XROS:
-    // XROS doesn't need Foundation.
-    return false;
-  case llvm::Triple::DriverKit:
-    // DriverKit doesn't need Foundation.
-    return false;
   default:
     llvm_unreachable("Unexpected OS");
   }

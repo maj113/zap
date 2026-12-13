@@ -1363,9 +1363,6 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
   // Reported as unsupported machine types by LinkerDriver::addFile().
   case Triple::x86:
     return IMAGE_FILE_MACHINE_I386;
-  case Triple::arm:
-  case Triple::thumb:
-    return IMAGE_FILE_MACHINE_ARMNT;
   case Triple::aarch64:
     return t.isWindowsArm64EC() ? ARM64EC : ARM64;
   default:

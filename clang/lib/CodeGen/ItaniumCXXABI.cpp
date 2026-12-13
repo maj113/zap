@@ -2000,37 +2000,6 @@ void ItaniumCXXABI::EmitDestructorCall(CodeGenFunction &CGF,
                             ThisTy, VTT, VTTTy, nullptr);
 }
 
-// Check if any non-inline method has the specified attribute.
-template <typename T>
-static bool CXXRecordNonInlineHasAttr(const CXXRecordDecl *RD) {
-  for (const auto *D : RD->noload_decls()) {
-    if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
-      if (FD->isInlined() || FD->doesThisDeclarationHaveABody() ||
-          FD->isPureVirtual())
-        continue;
-      if (D->hasAttr<T>())
-        return true;
-    }
-  }
-
-  return false;
-}
-
-static void setVTableSelectiveDLLImportExport(CodeGenModule &CGM,
-                                              llvm::GlobalVariable *VTable,
-                                              const CXXRecordDecl *RD) {
-  if (VTable->getDLLStorageClass() !=
-          llvm::GlobalVariable::DefaultStorageClass ||
-      RD->hasAttr<DLLImportAttr>() || RD->hasAttr<DLLExportAttr>())
-    return;
-
-  if (CGM.getVTables().isVTableExternal(RD)) {
-    if (CXXRecordNonInlineHasAttr<DLLImportAttr>(RD))
-      VTable->setDLLStorageClass(llvm::GlobalValue::DLLImportStorageClass);
-  } else if (CXXRecordNonInlineHasAttr<DLLExportAttr>(RD))
-    VTable->setDLLStorageClass(llvm::GlobalValue::DLLExportStorageClass);
-}
-
 void ItaniumCXXABI::emitVTableDefinitions(CodeGenVTables &CGVT,
                                           const CXXRecordDecl *RD) {
   llvm::GlobalVariable *VTable = getAddrOfVTable(RD, CharUnits());
@@ -2061,9 +2030,6 @@ void ItaniumCXXABI::emitVTableDefinitions(CodeGenVTables &CGVT,
 
   if (CGM.supportsCOMDAT() && VTable->isWeakForLinker())
     VTable->setComdat(CGM.getModule().getOrInsertComdat(VTable->getName()));
-
-  if (CGM.getTarget().hasPS4DLLImportExport())
-    setVTableSelectiveDLLImportExport(CGM, VTable, RD);
 
   // Set the right visibility.
   CGM.setGVProperties(VTable, RD);
@@ -2218,9 +2184,6 @@ llvm::GlobalVariable *ItaniumCXXABI::getAddrOfVTable(const CXXRecordDecl *RD,
       getContext().toCharUnitsFromBits(PAlign).getAsAlign());
   if (!CGM.shouldEmitRTTI())
     VTable->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-
-  if (CGM.getTarget().hasPS4DLLImportExport())
-    setVTableSelectiveDLLImportExport(CGM, VTable, RD);
 
   CGM.setGVProperties(VTable, RD);
   return VTable;
@@ -2750,11 +2713,10 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
 
     // The ABI says: "It is suggested that it be emitted in the same COMDAT
     // group as the associated data object." In practice, this doesn't work for
-    // non-ELF and non-Wasm object formats, so only do it for ELF and Wasm.
+    // non-ELF object formats, so only do it for ELF.
     llvm::Comdat *C = var->getComdat();
     if (!D.isLocalVarDecl() && C &&
-        (CGM.getTarget().getTriple().isOSBinFormatELF() ||
-         CGM.getTarget().getTriple().isOSBinFormatWasm())) {
+        CGM.getTarget().getTriple().isOSBinFormatELF()) {
       guard->setComdat(C);
     } else if (CGM.supportsCOMDAT() && guard->isWeakForLinker()) {
       guard->setComdat(CGM.getModule().getOrInsertComdat(guard->getName()));
@@ -2900,8 +2862,6 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
 static void emitGlobalDtorWithCXAAtExit(CodeGenFunction &CGF,
                                         llvm::FunctionCallee dtor,
                                         llvm::Constant *addr, bool TLS) {
-  assert(!CGF.getTarget().getTriple().isOSAIX() &&
-         "unexpected call to emitGlobalDtorWithCXAAtExit");
   assert((TLS || CGF.getTypes().getCodeGenOpts().CXAAtExit) &&
          "__cxa_atexit is disabled");
   const char *Name = "__cxa_atexit";
@@ -3302,32 +3262,6 @@ void ItaniumCXXABI::EmitThreadLocalInitFuncs(
 
     llvm::LLVMContext &Context = CGM.getModule().getContext();
 
-    // The linker on AIX is not happy with missing weak symbols.  However,
-    // other TUs will not know whether the initialization routine exists
-    // so create an empty, init function to satisfy the linker.
-    // This is needed whenever a thread wrapper function is not used, and
-    // also when the symbol is weak.
-    if (CGM.getTriple().isOSAIX() && VD->hasDefinition() &&
-        isEmittedWithConstantInitializer(VD, true) &&
-        !mayNeedDestruction(VD)) {
-      // Init should be null.  If it were non-null, then the logic above would
-      // either be defining the function to be an alias or declaring the
-      // function with the expectation that the definition of the variable
-      // is elsewhere.
-      assert(Init == nullptr && "Expected Init to be null.");
-
-      llvm::Function *Func = llvm::Function::Create(
-          InitFnTy, Var->getLinkage(), InitFnName.str(), &CGM.getModule());
-      const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
-      CGM.SetLLVMFunctionAttributes(GlobalDecl(), FI,
-                                    cast<llvm::Function>(Func),
-                                    /*IsThunk=*/false);
-      // Create a function body that just returns
-      llvm::BasicBlock *Entry = llvm::BasicBlock::Create(Context, "", Func);
-      CGBuilderTy Builder(CGM, Entry);
-      Builder.CreateRetVoid();
-    }
-
     llvm::BasicBlock *Entry = llvm::BasicBlock::Create(Context, "", Wrapper);
     CGBuilderTy Builder(CGM, Entry);
     if (HasConstantInitialization) {
@@ -3342,15 +3276,6 @@ void ItaniumCXXABI::EmitThreadLocalInitFuncs(
           Fn->setCallingConv(llvm::CallingConv::CXX_FAST_TLS);
         }
       }
-    } else if (CGM.getTriple().isOSAIX()) {
-      // On AIX, except if constinit and also neither of class type or of
-      // (possibly multi-dimensional) array of class type, thread_local vars
-      // will have init routines regardless of whether they are
-      // const-initialized.  Since the routine is guaranteed to exist, we can
-      // unconditionally call it without testing for its existance.  This
-      // avoids potentially unresolved weak symbols which the AIX linker
-      // isn't happy with.
-      Builder.CreateCall(InitFnTy, Init);
     } else {
       // Don't know whether we have an init function. Call it if it exists.
       llvm::Value *Have = Builder.CreateIsNotNull(Init);
@@ -3597,14 +3522,6 @@ ItaniumRTTIBuilder::GetAddrOfExternalRTTIDescriptor(QualType Ty) {
         /*isConstant=*/true, llvm::GlobalValue::ExternalLinkage, nullptr, Name);
     const CXXRecordDecl *RD = Ty->getAsCXXRecordDecl();
     CGM.setGVProperties(GV, RD);
-    // Import the typeinfo symbol when all non-inline virtual methods are
-    // imported.
-    if (CGM.getTarget().hasPS4DLLImportExport()) {
-      if (RD && CXXRecordNonInlineHasAttr<DLLImportAttr>(RD)) {
-        GV->setDLLStorageClass(llvm::GlobalVariable::DLLImportStorageClass);
-        CGM.setDSOLocal(GV);
-      }
-    }
   }
 
   return GV;
@@ -3642,9 +3559,6 @@ static bool ShouldUseExternalRTTIDescriptor(CodeGenModule &CGM,
       return false;
 
     if (CGM.getVTables().isVTableExternal(RD)) {
-      if (CGM.getTarget().hasPS4DLLImportExport())
-        return true;
-
       return IsDLLImport && !CGM.getTriple().isWindowsItaniumEnvironment()
                  ? false
                  : true;
@@ -3927,21 +3841,11 @@ llvm::Constant *ItaniumRTTIBuilder::BuildTypeInfo(QualType Ty) {
   llvmVisibility = getRTTIVisibility(llvmVisibility, DLLStorageClass);
 
   // Export the typeinfo in the same circumstances as the vtable is exported.
-  llvm::GlobalValue::DLLStorageClassTypes TypeInfoDLLStorageClass =
-      DLLStorageClass;
-  if (CGM.getTarget().hasPS4DLLImportExport() &&
-      TypeInfoDLLStorageClass != llvm::GlobalValue::DLLExportStorageClass) {
-    if (auto RD = Ty->getAsCXXRecordDecl()) {
-      if (RD->hasAttr<DLLExportAttr>() ||
-          CXXRecordNonInlineHasAttr<DLLExportAttr>(RD))
-        TypeInfoDLLStorageClass = llvm::GlobalValue::DLLExportStorageClass;
-    }
-  }
   llvm::GlobalValue::VisibilityTypes TypeInfoVisibility =
-      getRTTIVisibility(llvmVisibility, TypeInfoDLLStorageClass);
+      getRTTIVisibility(llvmVisibility, DLLStorageClass);
 
   return BuildTypeInfo(Ty, Linkage, llvmVisibility, DLLStorageClass,
-                       TypeInfoVisibility, TypeInfoDLLStorageClass);
+                       TypeInfoVisibility, DLLStorageClass);
 }
 
 llvm::Constant *ItaniumRTTIBuilder::BuildTypeInfo(
@@ -4411,9 +4315,8 @@ static StructorCodegen getCodegenToUse(CodeGenModule &CGM,
     return StructorCodegen::RAUW;
 
   if (llvm::GlobalValue::isWeakForLinker(Linkage)) {
-    // Only ELF and wasm support COMDATs with arbitrary names (C5/D5).
-    if (CGM.getTarget().getTriple().isOSBinFormatELF() ||
-        CGM.getTarget().getTriple().isOSBinFormatWasm())
+    // Only ELF supports COMDATs with arbitrary names (C5/D5).
+    if (CGM.getTarget().getTriple().isOSBinFormatELF())
       return StructorCodegen::COMDAT;
     return StructorCodegen::Emit;
   }

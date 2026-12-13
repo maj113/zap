@@ -434,7 +434,7 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.StackSymbolOrdering = getStackSymbolOrdering();
   Options.UseInitArray = !getUseCtors();
   Options.DataSections =
-      getExplicitDataSections().value_or(TheTriple.hasDefaultDataSections());
+      getExplicitDataSections().value_or(false);
   Options.FunctionSections = getFunctionSections();
   Options.UniqueSectionNames = getUniqueSectionNames();
   Options.SeparateNamedSections = getSeparateNamedSections();

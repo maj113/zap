@@ -62,11 +62,6 @@ using namespace CodeGen;
 unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
   switch (CC) {
   case CC_C:
-    // On SPIR/SPIR-V, CC_C is the AST-level default calling convention, but
-    // it still needs to lower to spir_func so IR consumers can rely on the
-    // calling convention to distinguish device functions.
-    if (Target.getTriple().isSPIROrSPIRV())
-      return llvm::CallingConv::SPIR_FUNC;
     return llvm::CallingConv::C;
   case CC_X86StdCall:
     return llvm::CallingConv::X86_StdCall;
@@ -313,32 +308,6 @@ static CallingConv getCallingConventionForDecl(const ObjCMethodDecl *D,
 
   if (D->hasAttr<PreserveNoneAttr>())
     return CC_PreserveNone;
-
-  if (D->hasAttr<RISCVVectorCCAttr>())
-    return CC_RISCVVectorCall;
-
-  if (RISCVVLSCCAttr *PCS = D->getAttr<RISCVVLSCCAttr>()) {
-    switch (PCS->getVectorWidth()) {
-    default:
-      llvm_unreachable("Invalid RISC-V VLS ABI VLEN");
-#define CC_VLS_CASE(ABI_VLEN)                                                  \
-  case ABI_VLEN:                                                               \
-    return CC_RISCVVLSCall_##ABI_VLEN;
-      CC_VLS_CASE(32)
-      CC_VLS_CASE(64)
-      CC_VLS_CASE(128)
-      CC_VLS_CASE(256)
-      CC_VLS_CASE(512)
-      CC_VLS_CASE(1024)
-      CC_VLS_CASE(2048)
-      CC_VLS_CASE(4096)
-      CC_VLS_CASE(8192)
-      CC_VLS_CASE(16384)
-      CC_VLS_CASE(32768)
-      CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
-    }
-  }
 
   return CC_C;
 }
@@ -610,8 +579,7 @@ CodeGenTypes::arrangeObjCMessageSendSignature(const ObjCMethodDecl *MD,
 
   FunctionType::ExtInfo einfo;
   bool IsTargetDefaultMSABI =
-      getContext().getTargetInfo().getTriple().isOSWindows() ||
-      getContext().getTargetInfo().getTriple().isUEFI();
+      getContext().getTargetInfo().getTriple().isOSWindows();
   einfo = einfo.withCallingConv(
       getCallingConventionForDecl(MD, IsTargetDefaultMSABI));
 
@@ -2748,8 +2716,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
   CallingConv = FI.getEffectiveCallingConvention();
   if (FI.isNoReturn())
     FuncAttrs.addAttribute(llvm::Attribute::NoReturn);
-  if (FI.isCmseNSCall())
-    FuncAttrs.addAttribute("cmse_nonsecure_call");
 
   // Collect function IR attributes from the callee prototype if we have one.
   AddAttributesFromFunctionProtoType(getContext(), FuncAttrs,
@@ -2852,8 +2818,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       FuncAttrs.addAttribute(llvm::Attribute::NoCfCheck);
     if (TargetDecl->hasAttr<LeafAttr>())
       FuncAttrs.addAttribute(llvm::Attribute::NoCallback);
-    if (TargetDecl->hasAttr<BPFFastCallAttr>())
-      FuncAttrs.addAttribute("bpf_fastcall");
 
     HasOptnone = TargetDecl->hasAttr<OptimizeNoneAttr>();
     if (auto *AllocSize = TargetDecl->getAttr<AllocSizeAttr>()) {
@@ -2948,9 +2912,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
   // Collect non-call-site function IR attributes from declaration-specific
   // information.
   if (!AttrOnCallSite) {
-    if (TargetDecl && TargetDecl->hasAttr<CmseNSEntryAttr>())
-      FuncAttrs.addAttribute("cmse_nonsecure_entry");
-
     // Whether tail calls are enabled.
     auto shouldDisableTailCalls = [&] {
       // Should this be honored in getDefaultFunctionAttributes?
@@ -4124,198 +4085,6 @@ static llvm::StoreInst *findDominatingStoreToReturnValue(CodeGenFunction &CGF) {
   return store;
 }
 
-// Helper functions for EmitCMSEClearRecord
-
-// Set the bits corresponding to a field having width `BitWidth` and located at
-// offset `BitOffset` (from the least significant bit) within a storage unit of
-// `Bits.size()` bytes. Each element of `Bits` corresponds to one target byte.
-// Use little-endian layout, i.e.`Bits[0]` is the LSB.
-static void setBitRange(SmallVectorImpl<uint64_t> &Bits, int BitOffset,
-                        int BitWidth, int CharWidth) {
-  assert(CharWidth <= 64);
-  assert(static_cast<unsigned>(BitWidth) <= Bits.size() * CharWidth);
-
-  int Pos = 0;
-  if (BitOffset >= CharWidth) {
-    Pos += BitOffset / CharWidth;
-    BitOffset = BitOffset % CharWidth;
-  }
-
-  const uint64_t Used = (uint64_t(1) << CharWidth) - 1;
-  if (BitOffset + BitWidth >= CharWidth) {
-    Bits[Pos++] |= (Used << BitOffset) & Used;
-    BitWidth -= CharWidth - BitOffset;
-    BitOffset = 0;
-  }
-
-  while (BitWidth >= CharWidth) {
-    Bits[Pos++] = Used;
-    BitWidth -= CharWidth;
-  }
-
-  if (BitWidth > 0)
-    Bits[Pos++] |= (Used >> (CharWidth - BitWidth)) << BitOffset;
-}
-
-// Set the bits corresponding to a field having width `BitWidth` and located at
-// offset `BitOffset` (from the least significant bit) within a storage unit of
-// `StorageSize` bytes, located at `StorageOffset` in `Bits`. Each element of
-// `Bits` corresponds to one target byte. Use target endian layout.
-static void setBitRange(SmallVectorImpl<uint64_t> &Bits, int StorageOffset,
-                        int StorageSize, int BitOffset, int BitWidth,
-                        int CharWidth, bool BigEndian) {
-
-  SmallVector<uint64_t, 8> TmpBits(StorageSize);
-  setBitRange(TmpBits, BitOffset, BitWidth, CharWidth);
-
-  if (BigEndian)
-    std::reverse(TmpBits.begin(), TmpBits.end());
-
-  for (uint64_t V : TmpBits)
-    Bits[StorageOffset++] |= V;
-}
-
-static void setUsedBits(CodeGenModule &, QualType, int,
-                        SmallVectorImpl<uint64_t> &);
-
-// Set the bits in `Bits`, which correspond to the value representations of
-// the actual members of the record type `RTy`. Note that this function does
-// not handle base classes, virtual tables, etc, since they cannot happen in
-// CMSE function arguments or return. The bit mask corresponds to the target
-// memory layout, i.e. it's endian dependent.
-static void setUsedBits(CodeGenModule &CGM, const RecordType *RTy, int Offset,
-                        SmallVectorImpl<uint64_t> &Bits) {
-  ASTContext &Context = CGM.getContext();
-  int CharWidth = Context.getCharWidth();
-  const RecordDecl *RD = RTy->getDecl()->getDefinition();
-  const ASTRecordLayout &ASTLayout = Context.getASTRecordLayout(RD);
-  const CGRecordLayout &Layout = CGM.getTypes().getCGRecordLayout(RD);
-
-  int Idx = 0;
-  for (auto I = RD->field_begin(), E = RD->field_end(); I != E; ++I, ++Idx) {
-    const FieldDecl *F = *I;
-
-    if (F->isUnnamedBitField() || F->isZeroLengthBitField() ||
-        F->getType()->isIncompleteArrayType())
-      continue;
-
-    if (F->isBitField()) {
-      const CGBitFieldInfo &BFI = Layout.getBitFieldInfo(F);
-      setBitRange(Bits, Offset + BFI.StorageOffset.getQuantity(),
-                  BFI.StorageSize / CharWidth, BFI.Offset, BFI.Size, CharWidth,
-                  CGM.getDataLayout().isBigEndian());
-      continue;
-    }
-
-    setUsedBits(CGM, F->getType(),
-                Offset + ASTLayout.getFieldOffset(Idx) / CharWidth, Bits);
-  }
-}
-
-// Set the bits in `Bits`, which correspond to the value representations of
-// the elements of an array type `ATy`.
-static void setUsedBits(CodeGenModule &CGM, const ConstantArrayType *ATy,
-                        int Offset, SmallVectorImpl<uint64_t> &Bits) {
-  const ASTContext &Context = CGM.getContext();
-
-  QualType ETy = Context.getBaseElementType(ATy);
-  int Size = Context.getTypeSizeInChars(ETy).getQuantity();
-  SmallVector<uint64_t, 4> TmpBits(Size);
-  setUsedBits(CGM, ETy, 0, TmpBits);
-
-  for (int I = 0, N = Context.getConstantArrayElementCount(ATy); I < N; ++I) {
-    auto Src = TmpBits.begin();
-    auto Dst = Bits.begin() + Offset + I * Size;
-    for (int J = 0; J < Size; ++J)
-      *Dst++ |= *Src++;
-  }
-}
-
-// Set the bits in `Bits`, which correspond to the value representations of
-// the type `QTy`.
-static void setUsedBits(CodeGenModule &CGM, QualType QTy, int Offset,
-                        SmallVectorImpl<uint64_t> &Bits) {
-  if (const auto *RTy = QTy->getAsCanonical<RecordType>())
-    return setUsedBits(CGM, RTy, Offset, Bits);
-
-  ASTContext &Context = CGM.getContext();
-  if (const auto *ATy = Context.getAsConstantArrayType(QTy))
-    return setUsedBits(CGM, ATy, Offset, Bits);
-
-  int Size = Context.getTypeSizeInChars(QTy).getQuantity();
-  if (Size <= 0)
-    return;
-
-  std::fill_n(Bits.begin() + Offset, Size,
-              (uint64_t(1) << Context.getCharWidth()) - 1);
-}
-
-static uint64_t buildMultiCharMask(const SmallVectorImpl<uint64_t> &Bits,
-                                   int Pos, int Size, int CharWidth,
-                                   bool BigEndian) {
-  assert(Size > 0);
-  uint64_t Mask = 0;
-  if (BigEndian) {
-    for (auto P = Bits.begin() + Pos, E = Bits.begin() + Pos + Size; P != E;
-         ++P)
-      Mask = (Mask << CharWidth) | *P;
-  } else {
-    auto P = Bits.begin() + Pos + Size, End = Bits.begin() + Pos;
-    do
-      Mask = (Mask << CharWidth) | *--P;
-    while (P != End);
-  }
-  return Mask;
-}
-
-// Emit code to clear the bits in a record, which aren't a part of any user
-// declared member, when the record is a function return.
-llvm::Value *CodeGenFunction::EmitCMSEClearRecord(llvm::Value *Src,
-                                                  llvm::IntegerType *ITy,
-                                                  QualType QTy) {
-  assert(Src->getType() == ITy);
-  assert(ITy->getScalarSizeInBits() <= 64);
-
-  const llvm::DataLayout &DataLayout = CGM.getDataLayout();
-  int Size = DataLayout.getTypeStoreSize(ITy);
-  SmallVector<uint64_t, 4> Bits(Size);
-  setUsedBits(CGM, QTy->castAsCanonical<RecordType>(), 0, Bits);
-
-  int CharWidth = CGM.getContext().getCharWidth();
-  uint64_t Mask =
-      buildMultiCharMask(Bits, 0, Size, CharWidth, DataLayout.isBigEndian());
-
-  return Builder.CreateAnd(Src, Mask, "cmse.clear");
-}
-
-// Emit code to clear the bits in a record, which aren't a part of any user
-// declared member, when the record is a function argument.
-llvm::Value *CodeGenFunction::EmitCMSEClearRecord(llvm::Value *Src,
-                                                  llvm::ArrayType *ATy,
-                                                  QualType QTy) {
-  const llvm::DataLayout &DataLayout = CGM.getDataLayout();
-  int Size = DataLayout.getTypeStoreSize(ATy);
-  SmallVector<uint64_t, 16> Bits(Size);
-  setUsedBits(CGM, QTy->castAsCanonical<RecordType>(), 0, Bits);
-
-  // Clear each element of the LLVM array.
-  int CharWidth = CGM.getContext().getCharWidth();
-  int CharsPerElt =
-      ATy->getArrayElementType()->getScalarSizeInBits() / CharWidth;
-  int MaskIndex = 0;
-  llvm::Value *R = llvm::PoisonValue::get(ATy);
-  for (int I = 0, N = ATy->getArrayNumElements(); I != N; ++I) {
-    uint64_t Mask = buildMultiCharMask(Bits, MaskIndex, CharsPerElt, CharWidth,
-                                       DataLayout.isBigEndian());
-    MaskIndex += CharsPerElt;
-    llvm::Value *T0 = Builder.CreateExtractValue(Src, I);
-    llvm::Value *T1 = Builder.CreateAnd(T0, Mask, "cmse.clear");
-    R = Builder.CreateInsertValue(R, T1, I);
-  }
-
-  return R;
-}
-
 void CodeGenFunction::EmitFunctionEpilog(
     const CGFunctionInfo &FI, bool EmitRetDbgLoc, SourceLocation EndLoc,
     uint64_t RetKeyInstructionsSourceAtom) {
@@ -4506,14 +4275,6 @@ void CodeGenFunction::EmitFunctionEpilog(
 
   llvm::Instruction *Ret;
   if (RV) {
-    if (CurFuncDecl && CurFuncDecl->hasAttr<CmseNSEntryAttr>()) {
-      // For certain return types, clear padding bits, as they may reveal
-      // sensitive information.
-      // Small struct/union types are passed as integers.
-      auto *ITy = dyn_cast<llvm::IntegerType>(RV->getType());
-      if (ITy != nullptr && isa<RecordType>(RetTy.getCanonicalType()))
-        RV = EmitCMSEClearRecord(RV, ITy, RetTy);
-    }
     EmitReturnValueCheck(RV);
     Ret = Builder.CreateRet(RV);
   } else {
@@ -5363,11 +5124,6 @@ CodeGenFunction::getBundlesForFunclet(llvm::Value *Callee) {
   return BundleList;
 }
 
-static bool isConvergentIntrinsic(const llvm::Function *F) {
-  assert(F->isIntrinsic() && "expected an intrinsic declaration");
-  return F->isConvergent();
-}
-
 /// Emits a simple call (never an invoke) to the given runtime function.
 llvm::CallInst *CodeGenFunction::EmitRuntimeCall(llvm::FunctionCallee callee,
                                                  ArrayRef<llvm::Value *> args,
@@ -5375,13 +5131,10 @@ llvm::CallInst *CodeGenFunction::EmitRuntimeCall(llvm::FunctionCallee callee,
                                                  bool IsConvergent) {
   SmallVector<llvm::OperandBundleDef> BundleList =
       getBundlesForFunclet(callee.getCallee());
-  if (IsConvergent)
-    addConvergenceControlBundle(BundleList);
 
   llvm::CallInst *call = Builder.CreateCall(callee, args, BundleList, name);
   call->setCallingConv(getRuntimeCC());
-  assert((IsConvergent == call->isConvergent() ||
-          (!IsConvergent && !CGM.shouldEmitConvergenceTokens())) &&
+  assert((IsConvergent == call->isConvergent() || !IsConvergent) &&
          "runtime call convergence doesn't match its declaration");
   return call;
 }
@@ -5404,8 +5157,6 @@ llvm::CallInst *CodeGenFunction::EmitIntrinsicCall(llvm::Intrinsic::ID ID,
   llvm::Function *F =
       llvm::Intrinsic::getOrInsertDeclaration(&CGM.getModule(), ID, Types);
   SmallVector<llvm::OperandBundleDef> BundleList = getBundlesForFunclet(F);
-  if (isConvergentIntrinsic(F))
-    addConvergenceControlBundle(BundleList);
   return Builder.CreateCall(F, Args, BundleList, Name);
 }
 
@@ -5420,8 +5171,6 @@ llvm::CallInst *CodeGenFunction::EmitIntrinsicCall(llvm::Intrinsic::ID ID,
   llvm::Function *F = llvm::Intrinsic::getOrInsertDeclaration(
       &CGM.getModule(), ID, RetTy, ArgTys);
   SmallVector<llvm::OperandBundleDef> BundleList = getBundlesForFunclet(F);
-  if (isConvergentIntrinsic(F))
-    addConvergenceControlBundle(BundleList);
   return Builder.CreateCall(F, Args, BundleList, Name);
 }
 
@@ -6008,15 +5757,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
         llvm::Value *Load =
             CreateCoercedLoad(Src, I->Ty, ArgInfo.getCoerceToType(), *this);
 
-        if (CallInfo.isCmseNSCall()) {
-          // For certain parameter types, clear padding bits, as they may reveal
-          // sensitive information.
-          // Small struct/union types are passed as integer arrays.
-          auto *ATy = dyn_cast<llvm::ArrayType>(Load->getType());
-          if (ATy != nullptr && isa<RecordType>(I->Ty.getCanonicalType()))
-            Load = EmitCMSEClearRecord(Load, ATy, I->Ty);
-        }
-
         if (ArgHasMaybeUndefAttr)
           Load = Builder.CreateFreeze(Load);
         IRCallArgs[FirstIRArg] = Load;
@@ -6284,25 +6024,11 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
   AllocAlignAttrEmitter AllocAlignAttrEmitter(*this, TargetDecl, CallArgs);
   Attrs = AllocAlignAttrEmitter.TryEmitAsCallSiteAttribute(Attrs);
 
-  if (Attrs.hasFnAttr(llvm::Attribute::Convergent)) {
-    addConvergenceControlBundle(BundleList);
-
-    // Remove call-site convergent attribute if requested, unless the call must
-    // stay convergent to match its convergence token and the callee doesn't
-    // already make it convergent.
-    //
-    // FIXME: This means [[clang::noconvergent]] can't make an indirect call
-    // non-convergent when using convergence tokens. A call without a token can
-    // later be made direct to a convergent function, which mixes controlled
-    // and uncontrolled convergence and fails the verifier.
-    auto *CalleeFn = dyn_cast<llvm::Function>(CalleePtr);
-    if (InNoConvergentAttributedStmt &&
-        (!CGM.shouldEmitConvergenceTokens() ||
-         (CalleeFn && CalleeFn->isConvergent()))) {
-      Attrs = Attrs.removeFnAttribute(getLLVMContext(),
-                                      llvm::Attribute::Convergent);
-    }
-  }
+  // Remove call-site convergent attribute if requested.
+  if (Attrs.hasFnAttr(llvm::Attribute::Convergent) &&
+      InNoConvergentAttributedStmt)
+    Attrs = Attrs.removeFnAttribute(getLLVMContext(),
+                                    llvm::Attribute::Convergent);
 
   // Emit the actual call/invoke instruction.
   llvm::CallBase *CI;
@@ -6429,15 +6155,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     AddObjCARCExceptionMetadata(CI);
 
   // Set tail call kind if necessary.
-  bool IsPPC = getTarget().getTriple().isPPC();
-  bool IsMIPS = getTarget().getTriple().isMIPS();
-  bool HasMips16 = false;
-  if (IsMIPS) {
-    const TargetOptions &TargetOpts = getTarget().getTargetOpts();
-    HasMips16 = TargetOpts.FeatureMap.lookup("mips16");
-    if (!HasMips16)
-      HasMips16 = llvm::is_contained(TargetOpts.Features, "+mips16");
-  }
   if (llvm::CallInst *Call = dyn_cast<llvm::CallInst>(CI)) {
     // A potentially throwing tail call would remove the FH4 frame that
     // enforces this function's noexcept contract. Keep only that call in the
@@ -6447,41 +6164,8 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
       Call->setTailCallKind(llvm::CallInst::TCK_NoTail);
     else if (TargetDecl && TargetDecl->hasAttr<NotTailCalledAttr>())
       Call->setTailCallKind(llvm::CallInst::TCK_NoTail);
-    else if (IsMustTail) {
-      if (IsPPC) {
-        if (getTarget().getTriple().isOSAIX())
-          CGM.getDiags().Report(Loc, diag::err_aix_musttail_unsupported);
-        else if (!getTarget().hasFeature("pcrelative-memops")) {
-          if (getTarget().hasFeature("longcall"))
-            CGM.getDiags().Report(Loc, diag::err_ppc_impossible_musttail) << 0;
-          else if (Call->isIndirectCall())
-            CGM.getDiags().Report(Loc, diag::err_ppc_impossible_musttail) << 1;
-          else if (isa_and_nonnull<FunctionDecl>(TargetDecl)) {
-            if (!cast<FunctionDecl>(TargetDecl)->isDefined())
-              // The undefined callee may be a forward declaration. Without
-              // knowning all symbols in the module, we won't know the symbol is
-              // defined or not. Collect all these symbols for later diagnosing.
-              CGM.addUndefinedGlobalForTailCall(
-                  {cast<FunctionDecl>(TargetDecl), Loc});
-            else {
-              llvm::GlobalValue::LinkageTypes Linkage = CGM.getFunctionLinkage(
-                  GlobalDecl(cast<FunctionDecl>(TargetDecl)));
-              if (llvm::GlobalValue::isWeakForLinker(Linkage) ||
-                  llvm::GlobalValue::isDiscardableIfUnused(Linkage))
-                CGM.getDiags().Report(Loc, diag::err_ppc_impossible_musttail)
-                    << 2;
-            }
-          }
-        }
-      }
-      if (IsMIPS) {
-        if (HasMips16)
-          CGM.getDiags().Report(Loc, diag::err_mips_impossible_musttail) << 0;
-        else if (const auto *FD = dyn_cast_or_null<FunctionDecl>(TargetDecl))
-          CGM.addUndefinedGlobalForTailCall({FD, Loc});
-      }
+    else if (IsMustTail)
       Call->setTailCallKind(llvm::CallInst::TCK_MustTail);
-    }
   }
 
   // Add metadata for calls to MSAllocator functions

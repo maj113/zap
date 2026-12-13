@@ -687,27 +687,22 @@ bool DarwinAsmParser::parseDirectiveSection(StringRef, SMLoc) {
           SectionSpec, Segment, Section, TAA, TAAParsed, StubSize))
     return Error(Loc, toString(std::move(E)));
 
-  // Issue a warning if the target is not powerpc and Section is a *coal* section.
-  Triple TT = getParser().getContext().getTargetTriple();
-  Triple::ArchType ArchTy = TT.getArch();
+  // Issue a warning if Section is a *coal* section.
+  StringRef NonCoalSection = StringSwitch<StringRef>(Section)
+                                 .Case("__textcoal_nt", "__text")
+                                 .Case("__const_coal", "__const")
+                                 .Case("__datacoal_nt", "__data")
+                                 .Default(Section);
 
-  if (ArchTy != Triple::ppc && ArchTy != Triple::ppc64) {
-    StringRef NonCoalSection = StringSwitch<StringRef>(Section)
-                                   .Case("__textcoal_nt", "__text")
-                                   .Case("__const_coal", "__const")
-                                   .Case("__datacoal_nt", "__data")
-                                   .Default(Section);
-
-    if (Section != NonCoalSection) {
-      StringRef SectionVal(Loc.getPointer());
-      size_t B = SectionVal.find(',') + 1, E = SectionVal.find(',', B);
-      SMLoc BLoc = SMLoc::getFromPointer(SectionVal.data() + B);
-      SMLoc ELoc = SMLoc::getFromPointer(SectionVal.data() + E);
-      getParser().Warning(Loc, "section \"" + Section + "\" is deprecated",
-                          SMRange(BLoc, ELoc));
-      getParser().Note(Loc, "change section name to \"" + NonCoalSection +
-                       "\"", SMRange(BLoc, ELoc));
-    }
+  if (Section != NonCoalSection) {
+    StringRef SectionVal(Loc.getPointer());
+    size_t B = SectionVal.find(',') + 1, E = SectionVal.find(',', B);
+    SMLoc BLoc = SMLoc::getFromPointer(SectionVal.data() + B);
+    SMLoc ELoc = SMLoc::getFromPointer(SectionVal.data() + E);
+    getParser().Warning(Loc, "section \"" + Section + "\" is deprecated",
+                        SMRange(BLoc, ELoc));
+    getParser().Note(Loc, "change section name to \"" + NonCoalSection +
+                     "\"", SMRange(BLoc, ELoc));
   }
 
   // FIXME: Arch specific.
@@ -1090,8 +1085,8 @@ void DarwinAsmParser::checkVersion(StringRef Directive, StringRef Arg,
 
 static Triple::OSType getOSTypeFromMCVM(MCVersionMinType Type) {
   switch (Type) {
-  case MCVM_WatchOSVersionMin: return Triple::WatchOS;
-  case MCVM_TvOSVersionMin:    return Triple::TvOS;
+  case MCVM_WatchOSVersionMin:
+  case MCVM_TvOSVersionMin:    return Triple::UnknownOS;
   case MCVM_IOSVersionMin:     return Triple::IOS;
   case MCVM_OSXVersionMin:     return Triple::MacOSX;
   }
@@ -1130,12 +1125,12 @@ static Triple::OSType getOSTypeFromPlatform(MachO::PlatformType Type) {
     break;
   case MachO::PLATFORM_MACOS:   return Triple::MacOSX;
   case MachO::PLATFORM_IOS:     return Triple::IOS;
-  case MachO::PLATFORM_TVOS:    return Triple::TvOS;
-  case MachO::PLATFORM_WATCHOS: return Triple::WatchOS;
-  case MachO::PLATFORM_XROS:    return Triple::XROS;
-  case MachO::PLATFORM_BRIDGEOS:         /* silence warning */ break;
+  case MachO::PLATFORM_TVOS:
+  case MachO::PLATFORM_WATCHOS:
+  case MachO::PLATFORM_XROS:
   case MachO::PLATFORM_DRIVERKIT:
-    return Triple::DriverKit;
+    return Triple::UnknownOS;
+  case MachO::PLATFORM_BRIDGEOS:         /* silence warning */ break;
   case MachO::PLATFORM_MACCATALYST: return Triple::IOS;
   case MachO::PLATFORM_IOSSIMULATOR:     /* silence warning */ break;
   case MachO::PLATFORM_TVOSSIMULATOR:    /* silence warning */ break;

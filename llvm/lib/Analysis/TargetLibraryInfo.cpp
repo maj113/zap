@@ -59,9 +59,8 @@ static bool hasBcmp(const Triple &TT) {
   // implementations of the libc still have it.
   if (TT.isOSLinux())
     return TT.isGNUEnvironment() || TT.isMusl();
-  // Both NetBSD and OpenBSD are planning to remove the function. Windows does
-  // not have it.
-  return TT.isOSFreeBSD() || TT.isOSSolaris();
+  // Windows does not have it.
+  return false;
 }
 
 static bool isCallingConvCCompatible(CallingConv::ID CC, const Triple &TT,
@@ -161,7 +160,7 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
   TLI.setUnavailable(LibFunc_fgets_unlocked);
 
   // memset_pattern{4,8,16} is only available on iOS 3.0 and Mac OS X 10.5 and
-  // later. All versions of watchOS support it.
+  // later.
   if (T.isMacOSX()) {
     // available IO unlocked variants on Mac OS X
     TLI.setAvailable(LibFunc_getc_unlocked);
@@ -181,7 +180,7 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
       TLI.setUnavailable(LibFunc_memset_pattern8);
       TLI.setUnavailable(LibFunc_memset_pattern16);
     }
-  } else if (!T.isWatchOS()) {
+  } else {
     TLI.setUnavailable(LibFunc_memset_pattern4);
     TLI.setUnavailable(LibFunc_memset_pattern8);
     TLI.setUnavailable(LibFunc_memset_pattern16);
@@ -398,7 +397,7 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     TLI.setUnavailable(LibFunc_write);
   }
 
-  if (T.isOSWindows() && !T.isWindowsCygwinEnvironment()) {
+  if (T.isOSWindows()) {
     // These functions aren't available in either MSVC or MinGW environments.
     TLI.setUnavailable(LibFunc_bcmp);
     TLI.setUnavailable(LibFunc_bcopy);
@@ -525,12 +524,8 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     }
     break;
   case Triple::IOS:
-  case Triple::TvOS:
-  case Triple::WatchOS:
-  case Triple::XROS:
     TLI.setUnavailable(LibFunc_exp10l);
-    if (!T.isWatchOS() &&
-        (T.isOSVersionLT(7, 0) || (T.isOSVersionLT(9, 0) && T.isX86()))) {
+    if (T.isOSVersionLT(7, 0) || (T.isOSVersionLT(9, 0) && T.isX86())) {
       TLI.setUnavailable(LibFunc_exp10);
       TLI.setUnavailable(LibFunc_exp10f);
     } else {
@@ -552,51 +547,16 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     TLI.setUnavailable(LibFunc_exp10l);
   }
 
-  // ffsl is available on at least Darwin, Mac OS X, iOS, FreeBSD, and
-  // Linux (GLIBC):
-  // http://developer.apple.com/library/mac/#documentation/Darwin/Reference/ManPages/man3/ffsl.3.html
-  // http://svn.freebsd.org/base/head/lib/libc/string/ffsl.c
-  // http://www.gnu.org/software/gnulib/manual/html_node/ffsl.html
-  switch (T.getOS()) {
-  case Triple::Darwin:
-  case Triple::MacOSX:
-  case Triple::IOS:
-  case Triple::TvOS:
-  case Triple::WatchOS:
-  case Triple::XROS:
-  case Triple::FreeBSD:
-  case Triple::Linux:
-    break;
-  default:
+  // ffsl and ffsll are available on Darwin and Linux (GLIBC).
+  if (!T.isOSDarwin() && !T.isOSLinux()) {
     TLI.setUnavailable(LibFunc_ffsl);
-  }
-
-  // ffsll is available on at least FreeBSD and Linux (GLIBC):
-  // http://svn.freebsd.org/base/head/lib/libc/string/ffsll.c
-  // http://www.gnu.org/software/gnulib/manual/html_node/ffsll.html
-  switch (T.getOS()) {
-  case Triple::Darwin:
-  case Triple::MacOSX:
-  case Triple::IOS:
-  case Triple::TvOS:
-  case Triple::WatchOS:
-  case Triple::XROS:
-  case Triple::FreeBSD:
-  case Triple::Linux:
-    break;
-  default:
     TLI.setUnavailable(LibFunc_ffsll);
   }
 
-  // The following functions are available on at least FreeBSD:
-  // http://svn.freebsd.org/base/head/lib/libc/string/fls.c
-  // http://svn.freebsd.org/base/head/lib/libc/string/flsl.c
-  // http://svn.freebsd.org/base/head/lib/libc/string/flsll.c
-  if (!T.isOSFreeBSD()) {
-    TLI.setUnavailable(LibFunc_fls);
-    TLI.setUnavailable(LibFunc_flsl);
-    TLI.setUnavailable(LibFunc_flsll);
-  }
+  // fls, flsl and flsll are FreeBSD-only.
+  TLI.setUnavailable(LibFunc_fls);
+  TLI.setUnavailable(LibFunc_flsl);
+  TLI.setUnavailable(LibFunc_flsll);
 
   // The following functions are only available on GNU/Linux (using glibc).
   // Linux variants without glibc (eg: bionic, musl) may have some subset.
@@ -687,160 +647,6 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     TLI.setAvailable(LibFunc_fgets_unlocked);
   }
 
-  if (T.isPS()) {
-    // PS4/PS5 do have memalign.
-    TLI.setAvailable(LibFunc_memalign);
-
-    // PS4/PS5 do not have new/delete with "unsigned int" size parameter;
-    // they only have the "unsigned long" versions.
-    TLI.setUnavailable(LibFunc_ZdaPvj);
-    TLI.setUnavailable(LibFunc_ZdaPvjSt11align_val_t);
-    TLI.setUnavailable(LibFunc_ZdlPvj);
-    TLI.setUnavailable(LibFunc_ZdlPvjSt11align_val_t);
-    TLI.setUnavailable(LibFunc_Znaj);
-    TLI.setUnavailable(LibFunc_ZnajRKSt9nothrow_t);
-    TLI.setUnavailable(LibFunc_ZnajSt11align_val_t);
-    TLI.setUnavailable(LibFunc_ZnajSt11align_val_tRKSt9nothrow_t);
-    TLI.setUnavailable(LibFunc_Znwj);
-    TLI.setUnavailable(LibFunc_ZnwjRKSt9nothrow_t);
-    TLI.setUnavailable(LibFunc_ZnwjSt11align_val_t);
-    TLI.setUnavailable(LibFunc_ZnwjSt11align_val_tRKSt9nothrow_t);
-
-    // None of the *_chk functions.
-    TLI.setUnavailable(LibFunc_memccpy_chk);
-    TLI.setUnavailable(LibFunc_memcpy_chk);
-    TLI.setUnavailable(LibFunc_memmove_chk);
-    TLI.setUnavailable(LibFunc_mempcpy_chk);
-    TLI.setUnavailable(LibFunc_memset_chk);
-    TLI.setUnavailable(LibFunc_snprintf_chk);
-    TLI.setUnavailable(LibFunc_sprintf_chk);
-    TLI.setUnavailable(LibFunc_stpcpy_chk);
-    TLI.setUnavailable(LibFunc_stpncpy_chk);
-    TLI.setUnavailable(LibFunc_strcat_chk);
-    TLI.setUnavailable(LibFunc_strcpy_chk);
-    TLI.setUnavailable(LibFunc_strlcat_chk);
-    TLI.setUnavailable(LibFunc_strlcpy_chk);
-    TLI.setUnavailable(LibFunc_strlen_chk);
-    TLI.setUnavailable(LibFunc_strncat_chk);
-    TLI.setUnavailable(LibFunc_strncpy_chk);
-    TLI.setUnavailable(LibFunc_vsnprintf_chk);
-    TLI.setUnavailable(LibFunc_vsprintf_chk);
-
-    // Various Posix system functions.
-    TLI.setUnavailable(LibFunc_access);
-    TLI.setUnavailable(LibFunc_chmod);
-    TLI.setUnavailable(LibFunc_chown);
-    TLI.setUnavailable(LibFunc_closedir);
-    TLI.setUnavailable(LibFunc_ctermid);
-    TLI.setUnavailable(LibFunc_execl);
-    TLI.setUnavailable(LibFunc_execle);
-    TLI.setUnavailable(LibFunc_execlp);
-    TLI.setUnavailable(LibFunc_execv);
-    TLI.setUnavailable(LibFunc_execvP);
-    TLI.setUnavailable(LibFunc_execve);
-    TLI.setUnavailable(LibFunc_execvp);
-    TLI.setUnavailable(LibFunc_execvpe);
-    TLI.setUnavailable(LibFunc_fork);
-    TLI.setUnavailable(LibFunc_fstat);
-    TLI.setUnavailable(LibFunc_fstatvfs);
-    TLI.setUnavailable(LibFunc_getenv);
-    TLI.setUnavailable(LibFunc_getitimer);
-    TLI.setUnavailable(LibFunc_getlogin_r);
-    TLI.setUnavailable(LibFunc_getpwnam);
-    TLI.setUnavailable(LibFunc_gettimeofday);
-    TLI.setUnavailable(LibFunc_lchown);
-    TLI.setUnavailable(LibFunc_lstat);
-    TLI.setUnavailable(LibFunc_mkdir);
-    TLI.setUnavailable(LibFunc_open);
-    TLI.setUnavailable(LibFunc_opendir);
-    TLI.setUnavailable(LibFunc_pclose);
-    TLI.setUnavailable(LibFunc_popen);
-    TLI.setUnavailable(LibFunc_pread);
-    TLI.setUnavailable(LibFunc_pvalloc);
-    TLI.setUnavailable(LibFunc_pwrite);
-    TLI.setUnavailable(LibFunc_read);
-    TLI.setUnavailable(LibFunc_readlink);
-    TLI.setUnavailable(LibFunc_realpath);
-    TLI.setUnavailable(LibFunc_rename);
-    TLI.setUnavailable(LibFunc_rmdir);
-    TLI.setUnavailable(LibFunc_setitimer);
-    TLI.setUnavailable(LibFunc_stat);
-    TLI.setUnavailable(LibFunc_statvfs);
-    TLI.setUnavailable(LibFunc_system);
-    TLI.setUnavailable(LibFunc_times);
-    TLI.setUnavailable(LibFunc_tmpfile);
-    TLI.setUnavailable(LibFunc_unlink);
-    TLI.setUnavailable(LibFunc_uname);
-    TLI.setUnavailable(LibFunc_unsetenv);
-    TLI.setUnavailable(LibFunc_utime);
-    TLI.setUnavailable(LibFunc_utimes);
-    TLI.setUnavailable(LibFunc_valloc);
-    TLI.setUnavailable(LibFunc_write);
-
-    // Miscellaneous other functions not provided.
-    TLI.setUnavailable(LibFunc_atomic_load);
-    TLI.setUnavailable(LibFunc_atomic_store);
-    TLI.setUnavailable(LibFunc_dunder_strndup);
-    TLI.setUnavailable(LibFunc_bcmp);
-    TLI.setUnavailable(LibFunc_bcopy);
-    TLI.setUnavailable(LibFunc_bzero);
-    TLI.setUnavailable(LibFunc_cabs);
-    TLI.setUnavailable(LibFunc_cabsf);
-    TLI.setUnavailable(LibFunc_cabsl);
-    TLI.setUnavailable(LibFunc_ffs);
-    TLI.setUnavailable(LibFunc_flockfile);
-    TLI.setUnavailable(LibFunc_fseeko);
-    TLI.setUnavailable(LibFunc_ftello);
-    TLI.setUnavailable(LibFunc_ftrylockfile);
-    TLI.setUnavailable(LibFunc_funlockfile);
-    TLI.setUnavailable(LibFunc_htonl);
-    TLI.setUnavailable(LibFunc_htons);
-    TLI.setUnavailable(LibFunc_isascii);
-    TLI.setUnavailable(LibFunc_memccpy);
-    TLI.setUnavailable(LibFunc_mempcpy);
-    TLI.setUnavailable(LibFunc_memrchr);
-    TLI.setUnavailable(LibFunc_ntohl);
-    TLI.setUnavailable(LibFunc_ntohs);
-    TLI.setUnavailable(LibFunc_reallocarray);
-    TLI.setUnavailable(LibFunc_reallocf);
-    TLI.setUnavailable(LibFunc_roundeven);
-    TLI.setUnavailable(LibFunc_roundevenf);
-    TLI.setUnavailable(LibFunc_roundevenl);
-    TLI.setUnavailable(LibFunc_stpcpy);
-    TLI.setUnavailable(LibFunc_stpncpy);
-    TLI.setUnavailable(LibFunc_strlcat);
-    TLI.setUnavailable(LibFunc_strlcpy);
-    TLI.setUnavailable(LibFunc_strndup);
-    TLI.setUnavailable(LibFunc_strnlen);
-    TLI.setUnavailable(LibFunc_toascii);
-  }
-
-  if (T.isOSFreeBSD()) {
-    TLI.setAvailable(LibFunc_dunder_strtok_r);
-    TLI.setAvailable(LibFunc_memalign);
-    TLI.setAvailable(LibFunc_fputc_unlocked);
-    TLI.setAvailable(LibFunc_fputs_unlocked);
-    TLI.setAvailable(LibFunc_fread_unlocked);
-    TLI.setAvailable(LibFunc_fwrite_unlocked);
-    TLI.setAvailable(LibFunc_getc_unlocked);
-    TLI.setAvailable(LibFunc_getchar_unlocked);
-    TLI.setAvailable(LibFunc_putc_unlocked);
-    TLI.setAvailable(LibFunc_putchar_unlocked);
-
-    TLI.setUnavailable(LibFunc_dunder_strndup);
-    TLI.setUnavailable(LibFunc_memccpy_chk);
-    TLI.setUnavailable(LibFunc_strlen_chk);
-    TLI.setUnavailable(LibFunc_fmaximum_num);
-    TLI.setUnavailable(LibFunc_fmaximum_numf);
-    TLI.setUnavailable(LibFunc_fmaximum_numl);
-    TLI.setUnavailable(LibFunc_fminimum_num);
-    TLI.setUnavailable(LibFunc_fminimum_numf);
-    TLI.setUnavailable(LibFunc_fminimum_numl);
-    TLI.setUnavailable(LibFunc_roundeven);
-    TLI.setUnavailable(LibFunc_roundevenf);
-    TLI.setUnavailable(LibFunc_roundevenl);
-  }
-
   // nvvm_reflect is NVPTX-only; vec_malloc and friends are AIX-only.
   TLI.setUnavailable(LibFunc_nvvm_reflect);
   TLI.setUnavailable(LibFunc_vec_calloc);
@@ -866,9 +672,7 @@ static bool initializeIsErrnoFunctionCall(const Triple &T) {
   // known environments.
   // TODO: Could refine them.
   return T.isOSDarwin() || T.isAndroid() || T.isGNUEnvironment() ||
-         T.isMusl() || T.getEnvironment() == Triple::LLVM ||
-         T.getEnvironment() == Triple::Mlibc ||
-         T.getEnvironment() == Triple::MSVC;
+         T.isMusl() || T.getEnvironment() == Triple::MSVC;
 }
 
 TargetLibraryInfoImpl::TargetLibraryInfoImpl(const Triple &T,

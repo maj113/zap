@@ -1848,9 +1848,6 @@ public:
   QualType getScalableVectorType(QualType EltTy, unsigned NumElts,
                                  unsigned NumFields = 1) const;
 
-  /// Return a WebAssembly externref type.
-  QualType getWebAssemblyExternrefType() const;
-
   /// Return the unique reference to a vector type of the specified
   /// element type and size.
   ///

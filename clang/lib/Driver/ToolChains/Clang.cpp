@@ -88,8 +88,7 @@ shouldUseExceptionTablesForObjCExceptions(const ObjCRuntime &runtime,
     return false;
 
   return (!Triple.isMacOSXVersionLT(10, 5) &&
-          (Triple.getArch() == llvm::Triple::x86_64 ||
-           Triple.getArch() == llvm::Triple::arm));
+          Triple.getArch() == llvm::Triple::x86_64);
 }
 
 /// Adds exception related arguments to the driver command arguments. There's a
@@ -141,10 +140,7 @@ static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
   }
 
   if (types::isCXX(InputType)) {
-    // Disable C++ EH by default on XCore, PS4/PS5 and GPU targets.
-    bool CXXExceptionsEnabled = Triple.getArch() != llvm::Triple::xcore &&
-                                !Triple.isPS() && !Triple.isDriverKit() &&
-                                !Triple.isGPU();
+    bool CXXExceptionsEnabled = true;
     Arg *ExceptionArg = Args.getLastArg(
         options::OPT_fcxx_exceptions, options::OPT_fno_cxx_exceptions,
         options::OPT_fexceptions, options::OPT_fno_exceptions);
@@ -479,7 +475,7 @@ static void addPGOFlags(const ToolChain &TC, const ArgList &Args,
     else {
       CmdArgs.push_back("-fprofile-continuous");
       // Platforms that require a bias variable:
-      if (T.isOSBinFormatELF() || T.isOSAIX() || T.isOSWindows()) {
+      if (T.isOSBinFormatELF() || T.isOSWindows()) {
         CmdArgs.push_back("-mllvm");
         CmdArgs.push_back("-runtime-counter-relocation");
       }
@@ -592,8 +588,6 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
                                     ArgStringList &CmdArgs,
                                     const InputInfo &Output,
                                     const InputInfoList &Inputs) const {
-  const bool IsIAMCU = getToolChain().getTriple().isOSIAMCU();
-
   CheckPreprocessingOptions(D, Args);
 
   Args.AddLastArg(CmdArgs, options::OPT_C);
@@ -812,13 +806,7 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
       getToolChain().AddClangCXXStdlibIncludeArgs(Args, CmdArgs);
   }
 
-  // Add system include arguments for all targets but IAMCU.
-  if (!IsIAMCU)
-    getToolChain().AddClangSystemIncludeArgs(Args, CmdArgs);
-  else {
-    // For IAMCU add special include arguments.
-    getToolChain().AddIAMCUIncludeArgs(Args, CmdArgs);
-  }
+  getToolChain().AddClangSystemIncludeArgs(Args, CmdArgs);
 
   addMacroPrefixMapArg(D, Args, CmdArgs);
 
@@ -843,7 +831,7 @@ static bool isSignedCharDefault(const llvm::Triple &Triple) {
   case llvm::Triple::aarch64:
   case llvm::Triple::aarch64_32:
   case llvm::Triple::aarch64_be:
-    return Triple.isOSDarwin() || Triple.isOSWindowsOrUEFI();
+    return Triple.isOSDarwin() || Triple.isOSWindows();
   }
 }
 
@@ -917,7 +905,7 @@ static void CollectARMPACBTIOptions(const ToolChain &TC, const ArgList &Args,
   };
 
   if (!A) {
-    if ((Triple.isOSOpenBSD() || Triple.isAndroid()) && isAArch64) {
+    if (Triple.isAndroid() && isAArch64) {
       CmdArgs.push_back("-msign-return-address=non-leaf");
       CmdArgs.push_back("-msign-return-address-key=a_key");
       CmdArgs.push_back("-mbranch-target-enforce");
@@ -928,7 +916,7 @@ static void CollectARMPACBTIOptions(const ToolChain &TC, const ArgList &Args,
     return;
   }
 
-  if (!(isAArch64 || (Triple.isArmT32() && Triple.isArmMClass())))
+  if (!isAArch64)
     D.Diag(diag::warn_incompatible_branch_protection_option)
         << Triple.getArchName();
 
@@ -940,11 +928,10 @@ static void CollectARMPACBTIOptions(const ToolChain &TC, const ArgList &Args,
     if (Scope != "none" && Scope != "non-leaf" && Scope != "all")
       D.Diag(diag::err_drv_unsupported_option_argument)
           << A->getSpelling() << Scope;
-    // This spelling cannot express a key, and AArch64 Windows and UEFI only
-    // support B-key, so default to it there as parseBranchProtection() does.
-    Key = isAArch64 && Triple.isOSWindowsOrUEFI() ? "b_key" : "a_key";
-    IndirectBranches =
-        (Triple.isOSOpenBSD() || Triple.isAndroid()) && isAArch64;
+    // This spelling cannot express a key, and AArch64 Windows only supports
+    // B-key, so default to it there as parseBranchProtection() does.
+    Key = isAArch64 && Triple.isOSWindows() ? "b_key" : "a_key";
+    IndirectBranches = Triple.isAndroid() && isAArch64;
     BranchProtectionPAuthLR = false;
     GuardedControlStack = false;
   } else {
@@ -984,10 +971,7 @@ static void CollectARMPACBTIOptions(const ToolChain &TC, const ArgList &Args,
   // GCS is currently untested with ptrauth-returns, but enabling this could be
   // allowed in future after testing with a suitable system.
   if (Scope != "none" || BranchProtectionPAuthLR || GuardedControlStack) {
-    if (Triple.getEnvironment() == llvm::Triple::PAuthTest)
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << Triple.getTriple();
-    else if (HasPtrauthReturns)
+    if (HasPtrauthReturns)
       D.Diag(diag::err_drv_incompatible_options)
           << A->getAsString(Args) << "-fptrauth-returns";
   }
@@ -1043,10 +1027,6 @@ void RenderAArch64ABI(const llvm::Triple &Triple, const ArgList &Args,
     ABIName = A->getValue();
   else if (Triple.isOSDarwin())
     ABIName = "darwinpcs";
-  // TODO: we probably want to have some target hook here.
-  else if (Triple.isOSLinux() &&
-           Triple.getEnvironment() == llvm::Triple::PAuthTest)
-    ABIName = "pauthtest";
   else
     ABIName = "aapcs";
 
@@ -1125,9 +1105,7 @@ void Clang::AddAArch64TargetArgs(const ArgList &Args,
 
   AddUnalignedAccessWarning(CmdArgs);
 
-  if (Triple.isOSDarwin() ||
-      (Triple.isOSLinux() &&
-       Triple.getEnvironment() == llvm::Triple::PAuthTest)) {
+  if (Triple.isOSDarwin()) {
     Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_intrinsics,
                       options::OPT_fno_ptrauth_intrinsics);
     Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_calls,
@@ -1153,16 +1131,6 @@ void Clang::AddAArch64TargetArgs(const ArgList &Args,
         options::OPT_fno_ptrauth_function_pointer_type_discrimination);
     Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_indirect_gotos,
                       options::OPT_fno_ptrauth_indirect_gotos);
-  }
-  if (Triple.isOSLinux() &&
-      Triple.getEnvironment() == llvm::Triple::PAuthTest) {
-    Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_init_fini,
-                      options::OPT_fno_ptrauth_init_fini);
-    Args.addOptInFlag(
-        CmdArgs, options::OPT_fptrauth_init_fini_address_discrimination,
-        options::OPT_fno_ptrauth_init_fini_address_discrimination);
-    Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_elf_got,
-                      options::OPT_fno_ptrauth_elf_got);
   }
   Args.addOptInFlag(CmdArgs, options::OPT_faarch64_jump_table_hardening,
                     options::OPT_fno_aarch64_jump_table_hardening);
@@ -1232,9 +1200,9 @@ void Clang::AddX86TargetArgs(const ArgList &Args,
 
   // Handle -mtune.
 
-  // Default to "generic" unless -march is present or targetting the PS4/PS5.
+  // Default to "generic" unless -march is present.
   std::string TuneCPU;
-  if (!Args.hasArg(options::OPT_march_EQ) && !getToolChain().getTriple().isPS())
+  if (!Args.hasArg(options::OPT_march_EQ))
     TuneCPU = "generic";
 
   // Override based on -mtune.
@@ -1359,17 +1327,6 @@ void Clang::DumpCompilationDatabaseFragmentToDir(
   DumpCompilationDatabase(C, "", Target, Output, Input, Args);
 }
 
-static bool CheckARMImplicitITArg(StringRef Value) {
-  return Value == "always" || Value == "never" || Value == "arm" ||
-         Value == "thumb";
-}
-
-static void AddARMImplicitITArgs(const ArgList &Args, ArgStringList &CmdArgs,
-                                 StringRef Value) {
-  CmdArgs.push_back("-mllvm");
-  CmdArgs.push_back(Args.MakeArgString("-arm-implicit-it=" + Value));
-}
-
 static void CollectArgsForIntegratedAssembler(Compilation &C,
                                               const ArgList &Args,
                                               ArgStringList &CmdArgs,
@@ -1411,31 +1368,10 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
   bool ImplicitMapSyms = false;
   bool UseRelaxRelocations = C.getDefaultToolChain().useRelaxRelocations();
   bool UseNoExecStack = false;
-  bool Msa = false;
-  const char *MipsTargetFeature = nullptr;
-  llvm::SmallVector<const char *> SparcTargetFeatures;
-  StringRef ImplicitIt;
   for (const Arg *A :
        Args.filtered(options::OPT_Wa_COMMA, options::OPT_Xassembler,
                      options::OPT_mimplicit_it_EQ)) {
     A->claim();
-
-    if (A->getOption().getID() == options::OPT_mimplicit_it_EQ) {
-      switch (C.getDefaultToolChain().getArch()) {
-      case llvm::Triple::arm:
-      case llvm::Triple::armeb:
-      case llvm::Triple::thumb:
-      case llvm::Triple::thumbeb:
-        // Only store the value; the last value set takes effect.
-        ImplicitIt = A->getValue();
-        if (!CheckARMImplicitITArg(ImplicitIt))
-          D.Diag(diag::err_drv_unsupported_option_argument)
-              << A->getSpelling() << ImplicitIt;
-        continue;
-      default:
-        break;
-      }
-    }
 
     for (StringRef Value : A->getValues()) {
       if (TakeNextArg) {
@@ -1476,28 +1412,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
           continue;
         }
         break;
-      case llvm::Triple::wasm32:
-      case llvm::Triple::wasm64:
-        if (Value == "--no-type-check") {
-          CmdArgs.push_back("-mno-type-check");
-          continue;
-        }
-        break;
-      case llvm::Triple::thumb:
-      case llvm::Triple::thumbeb:
-      case llvm::Triple::arm:
-      case llvm::Triple::armeb:
-        if (Equal.first == "-mimplicit-it") {
-          // Only store the value; the last value set takes effect.
-          ImplicitIt = Equal.second;
-          checkArg(true, {"always", "never", "arm", "thumb"});
-          continue;
-        }
-        if (Value == "-mthumb")
-          // -mthumb has already been processed in ComputeLLVMTriple()
-          // recognize but skip over here.
-          continue;
-        break;
       case llvm::Triple::aarch64:
       case llvm::Triple::aarch64_be:
       case llvm::Triple::aarch64_32:
@@ -1506,85 +1420,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
           checkArg(IsELF, {"default", "implicit"});
           continue;
         }
-        break;
-      case llvm::Triple::mips:
-      case llvm::Triple::mipsel:
-      case llvm::Triple::mips64:
-      case llvm::Triple::mips64el:
-        if (Value == "--trap") {
-          CmdArgs.push_back("-target-feature");
-          CmdArgs.push_back("+use-tcc-in-div");
-          continue;
-        }
-        if (Value == "--break") {
-          CmdArgs.push_back("-target-feature");
-          CmdArgs.push_back("-use-tcc-in-div");
-          continue;
-        }
-        if (Value.starts_with("-msoft-float")) {
-          CmdArgs.push_back("-target-feature");
-          CmdArgs.push_back("+soft-float");
-          continue;
-        }
-        if (Value.starts_with("-mhard-float")) {
-          CmdArgs.push_back("-target-feature");
-          CmdArgs.push_back("-soft-float");
-          continue;
-        }
-        if (Value == "-mmsa") {
-          Msa = true;
-          continue;
-        }
-        if (Value == "-mno-msa") {
-          Msa = false;
-          continue;
-        }
-        MipsTargetFeature = llvm::StringSwitch<const char *>(Value)
-                                .Case("-mips1", "+mips1")
-                                .Case("-mips2", "+mips2")
-                                .Case("-mips3", "+mips3")
-                                .Case("-mips4", "+mips4")
-                                .Case("-mips5", "+mips5")
-                                .Case("-mips32", "+mips32")
-                                .Case("-mips32r2", "+mips32r2")
-                                .Case("-mips32r3", "+mips32r3")
-                                .Case("-mips32r5", "+mips32r5")
-                                .Case("-mips32r6", "+mips32r6")
-                                .Case("-mips64", "+mips64")
-                                .Case("-mips64r2", "+mips64r2")
-                                .Case("-mips64r3", "+mips64r3")
-                                .Case("-mips64r5", "+mips64r5")
-                                .Case("-mips64r6", "+mips64r6")
-                                .Default(nullptr);
-        if (MipsTargetFeature)
-          continue;
-        break;
-
-      case llvm::Triple::sparc:
-      case llvm::Triple::sparcel:
-      case llvm::Triple::sparcv9:
-        if (Value == "--undeclared-regs") {
-          // LLVM already allows undeclared use of G registers, so this option
-          // becomes a no-op. This solely exists for GNU compatibility.
-          // TODO implement --no-undeclared-regs
-          continue;
-        }
-        SparcTargetFeatures =
-            llvm::StringSwitch<llvm::SmallVector<const char *>>(Value)
-                .Case("-Av8", {"-v8plus"})
-                .Case("-Av8plus", {"+v8plus", "+v9"})
-                .Case("-Av8plusa", {"+v8plus", "+v9", "+vis"})
-                .Case("-Av8plusb", {"+v8plus", "+v9", "+vis", "+vis2"})
-                .Case("-Av8plusd", {"+v8plus", "+v9", "+vis", "+vis2", "+vis3",
-                                    "+ua2005", "+ua2007"})
-                .Case("-Av9", {"+v9"})
-                .Case("-Av9a", {"+v9", "+vis"})
-                .Case("-Av9b", {"+v9", "+vis", "+vis2"})
-                .Case("-Av9d",
-                      {"+v9", "+vis", "+vis2", "+vis3", "+ua2005", "+ua2007"})
-                .Default({});
-        if (!SparcTargetFeatures.empty())
-          continue;
         break;
       }
 
@@ -1672,12 +1507,10 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
       }
     }
   }
-  if (ImplicitIt.size())
-    AddARMImplicitITArgs(Args, CmdArgs, ImplicitIt);
   if (Crel) {
     if (!ExperimentalCrel)
       D.Diag(diag::err_drv_experimental_crel);
-    if (Triple.isOSBinFormatELF() && !Triple.isMIPS()) {
+    if (Triple.isOSBinFormatELF()) {
       CmdArgs.push_back("--crel");
     } else {
       D.Diag(diag::err_drv_unsupported_opt_for_target)
@@ -1710,22 +1543,10 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
   }
   if (ImplicitMapSyms)
     CmdArgs.push_back("-mmapsyms=implicit");
-  if (Msa)
-    CmdArgs.push_back("-mmsa");
   if (!UseRelaxRelocations)
     CmdArgs.push_back("-mrelax-relocations=no");
   if (UseNoExecStack)
     CmdArgs.push_back("-mnoexecstack");
-  if (MipsTargetFeature != nullptr) {
-    CmdArgs.push_back("-target-feature");
-    CmdArgs.push_back(MipsTargetFeature);
-  }
-
-  for (const char *Feature : SparcTargetFeatures) {
-    CmdArgs.push_back("-target-feature");
-    CmdArgs.push_back(Feature);
-  }
-
   // forward -fembed-bitcode to assmebler
   if (C.getDriver().embedBitcodeEnabled() ||
       C.getDriver().embedBitcodeMarkerOnly())
@@ -2343,11 +2164,6 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
                              bool KernelOrKext) {
   const llvm::Triple &EffectiveTriple = TC.getEffectiveTriple();
 
-  // NVPTX doesn't support stack protectors; from the compiler's perspective, it
-  // doesn't even have a stack!
-  if (EffectiveTriple.isNVPTX())
-    return;
-
   // -stack-protector=0 is default.
   LangOptions::StackProtectorMode StackProtectorLevel = LangOptions::SSPOff;
   LangOptions::StackProtectorMode DefaultStackProtectorLevel =
@@ -2364,12 +2180,6 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
       StackProtectorLevel = LangOptions::SSPStrong;
     else if (A->getOption().matches(options::OPT_fstack_protector_all))
       StackProtectorLevel = LangOptions::SSPReq;
-
-    if (EffectiveTriple.isBPF() && StackProtectorLevel != LangOptions::SSPOff) {
-      D.Diag(diag::warn_drv_unsupported_option_for_target)
-          << A->getSpelling() << EffectiveTriple.getTriple();
-      StackProtectorLevel = DefaultStackProtectorLevel;
-    }
   } else {
     StackProtectorLevel = DefaultStackProtectorLevel;
   }
@@ -2396,21 +2206,11 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
   StringRef GuardValue;
   if (Arg *A = Args.getLastArg(options::OPT_mstack_protector_guard_EQ)) {
     GuardValue = A->getValue();
-    if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64() &&
-        !EffectiveTriple.isARM() && !EffectiveTriple.isThumb() &&
-        !EffectiveTriple.isRISCV() && !EffectiveTriple.isPPC() &&
-        !EffectiveTriple.isSystemZ())
+    if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64())
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getAsString(Args) << TripleStr;
-    // z/OS only supports the tls mode.
-    if (EffectiveTriple.isOSzOS() && GuardValue != "tls") {
-      D.Diag(diag::err_drv_invalid_value_with_suggestion)
-          << A->getOption().getName() << GuardValue << "tls";
-      return;
-    }
-    if ((EffectiveTriple.isX86() || EffectiveTriple.isARM() ||
-         EffectiveTriple.isThumb() || EffectiveTriple.isSystemZ()) &&
-        GuardValue != "tls" && GuardValue != "global") {
+    if (EffectiveTriple.isX86() && GuardValue != "tls" &&
+        GuardValue != "global") {
       D.Diag(diag::err_drv_invalid_value_with_suggestion)
           << A->getOption().getName() << GuardValue << "tls global";
       return;
@@ -2421,28 +2221,12 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
           << A->getOption().getName() << GuardValue << "sysreg global";
       return;
     }
-    if (EffectiveTriple.isRISCV() || EffectiveTriple.isPPC()) {
-      if (GuardValue != "tls" && GuardValue != "global") {
-        D.Diag(diag::err_drv_invalid_value_with_suggestion)
-            << A->getOption().getName() << GuardValue << "tls global";
-        return;
-      }
-      if (GuardValue == "tls") {
-        if (!Args.hasArg(options::OPT_mstack_protector_guard_offset_EQ)) {
-          D.Diag(diag::err_drv_ssp_missing_offset_argument)
-              << A->getAsString(Args);
-          return;
-        }
-      }
-    }
     A->render(Args, CmdArgs);
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_mstack_protector_guard_offset_EQ)) {
     StringRef Value = A->getValue();
-    if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64() &&
-        !EffectiveTriple.isARM() && !EffectiveTriple.isThumb() &&
-        !EffectiveTriple.isRISCV() && !EffectiveTriple.isPPC())
+    if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64())
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getAsString(Args) << TripleStr;
     int Offset;
@@ -2450,19 +2234,12 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
       D.Diag(diag::err_drv_invalid_value) << A->getOption().getName() << Value;
       return;
     }
-    if ((EffectiveTriple.isARM() || EffectiveTriple.isThumb()) &&
-        (Offset < 0 || Offset > 0xfffff)) {
-      D.Diag(diag::err_drv_invalid_int_value)
-          << A->getOption().getName() << Value;
-      return;
-    }
     A->render(Args, CmdArgs);
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_mstack_protector_guard_reg_EQ)) {
     StringRef Value = A->getValue();
-    if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64() &&
-        !EffectiveTriple.isRISCV() && !EffectiveTriple.isPPC())
+    if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64())
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getAsString(Args) << TripleStr;
     if (EffectiveTriple.isX86() && (Value != "fs" && Value != "gs")) {
@@ -2479,21 +2256,6 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
       D.Diag(diag::err_drv_invalid_value_with_suggestion)
           << A->getOption().getName() << Value
           << "{sp_el0, tpidrro_el0, tpidr_el[012], far_el[12]}";
-      return;
-    }
-    if (EffectiveTriple.isRISCV() && Value != "tp") {
-      D.Diag(diag::err_drv_invalid_value_with_suggestion)
-          << A->getOption().getName() << Value << "tp";
-      return;
-    }
-    if (EffectiveTriple.isPPC64() && Value != "r13") {
-      D.Diag(diag::err_drv_invalid_value_with_suggestion)
-          << A->getOption().getName() << Value << "r13";
-      return;
-    }
-    if (EffectiveTriple.isPPC32() && Value != "r2") {
-      D.Diag(diag::err_drv_invalid_value_with_suggestion)
-          << A->getOption().getName() << Value << "r2";
       return;
     }
     A->render(Args, CmdArgs);
@@ -2525,33 +2287,20 @@ static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
           << A->getOption().getName() << Value;
     }
   }
-  if (Arg *A = Args.getLastArg(options::OPT_mstackprotector_guard_record)) {
-    if (!EffectiveTriple.isSystemZ()) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-      return;
-    }
-    if (GuardValue != "global") {
-      D.Diag(diag::err_drv_argument_only_allowed_with)
-          << "-mstack-protector-guard-record"
-          << "-mstack-protector-guard=global";
-      return;
-    }
-    A->render(Args, CmdArgs);
-  }
+  // -mstack-protector-guard-record is SystemZ-only.
+  if (Arg *A = Args.getLastArg(options::OPT_mstackprotector_guard_record))
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TripleStr;
 }
 
 static void RenderSCPOptions(const ToolChain &TC, const ArgList &Args,
                              ArgStringList &CmdArgs) {
   const llvm::Triple &EffectiveTriple = TC.getEffectiveTriple();
 
-  if (!EffectiveTriple.isOSFreeBSD() && !EffectiveTriple.isOSLinux() &&
-      !EffectiveTriple.isOSFuchsia())
+  if (!EffectiveTriple.isOSLinux())
     return;
 
-  if (!EffectiveTriple.isX86() && !EffectiveTriple.isSystemZ() &&
-      !EffectiveTriple.isPPC64() && !EffectiveTriple.isAArch64() &&
-      !EffectiveTriple.isRISCV() && !EffectiveTriple.isLoongArch())
+  if (!EffectiveTriple.isX86() && !EffectiveTriple.isAArch64())
     return;
 
   if (Args.hasFlag(options::OPT_fstack_clash_protection,
@@ -3018,16 +2767,13 @@ static void RenderCharacterOptions(const ArgList &Args, const llvm::Triple &T,
       CmdArgs.push_back("-fwchar-type=short");
       CmdArgs.push_back("-fno-signed-wchar");
     } else {
-      bool IsARM = T.isARM() || T.isThumb() || T.isAArch64();
       CmdArgs.push_back("-fwchar-type=int");
-      if (T.isOSzOS() ||
-          (IsARM && !(T.isOSWindows() || T.isOSNetBSD() || T.isOSOpenBSD())))
+      if (T.isAArch64() && !T.isOSWindows())
         CmdArgs.push_back("-fno-signed-wchar");
       else
         CmdArgs.push_back("-fsigned-wchar");
     }
-  } else if (T.isOSzOS())
-    CmdArgs.push_back("-fno-signed-wchar");
+  }
 }
 
 static void RenderObjCOptions(const ToolChain &TC, const Driver &D,
@@ -3332,13 +3078,6 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   // object file generation and no IR generation, -gN should not be needed. So
   // allow -gsplit-dwarf with either -gN or IR input.
   if (IRInput || Args.hasArg(options::OPT_g_Group)) {
-    // FIXME: -gsplit-dwarf on AIX is currently unimplemented.
-    if (TC.getTriple().isOSAIX() && Args.hasArg(options::OPT_gsplit_dwarf)) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << Args.getLastArg(options::OPT_gsplit_dwarf)->getSpelling()
-          << TC.getTripleString();
-      return;
-    }
     Arg *SplitDWARFArg;
     DwarfFission = getDebugFissionKind(D, Args, SplitDWARFArg);
     if (DwarfFission != DwarfFissionKind::None &&
@@ -3367,10 +3106,8 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   }
 
   // If a debugger tuning argument appeared, remember it.
-  bool HasDebuggerTuning = false;
   if (const Arg *A =
           Args.getLastArg(options::OPT_gTune_Group, options::OPT_ggdbN_Group)) {
-    HasDebuggerTuning = true;
     if (checkDebugInfoOption(A, Args, D, TC)) {
       if (A->getOption().matches(options::OPT_glldb))
         DebuggerTuning = llvm::DebuggerKind::LLDB;
@@ -3542,12 +3279,8 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   // Adjust the debug info kind for the given toolchain.
   TC.adjustDebugInfoKind(DebugInfoKind, Args);
 
-  // On AIX, the debugger tuning option can be omitted if it is not explicitly
-  // set.
   RenderDebugEnablingArgs(Args, CmdArgs, DebugInfoKind, EffectiveDWARFVersion,
-                          T.isOSAIX() && !HasDebuggerTuning
-                              ? llvm::DebuggerKind::Default
-                              : DebuggerTuning);
+                          DebuggerTuning);
 
   // -fdebug-macro turns on macro debug info generation.
   if (Args.hasFlag(options::OPT_fdebug_macro, options::OPT_fno_debug_macro,
@@ -3619,7 +3352,7 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   bool EnableTypeUnits = false;
   if (Args.hasFlag(options::OPT_fdebug_types_section,
                    options::OPT_fno_debug_types_section, false)) {
-    if (!(T.isOSBinFormatELF() || T.isOSBinFormatWasm())) {
+    if (!T.isOSBinFormatELF()) {
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << Args.getLastArg(options::OPT_fdebug_types_section)
                  ->getAsString(Args)
@@ -3752,13 +3485,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   const InputInfo &Input = Inputs[0];
 
-  bool IsUEFI = RawTriple.isUEFI();
-  bool IsIAMCU = RawTriple.isOSIAMCU();
-
-  // C++ is not supported for IAMCU.
-  if (IsIAMCU && types::isCXX(Input.getType()))
-    D.Diag(diag::err_drv_clang_unsupported) << "C++ for IAMCU";
-
   // Invoke ourselves in -cc1 mode.
   //
   // FIXME: Implement custom jobs for internal actions.
@@ -3794,25 +3520,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
     PF->claim();
 
-  if (Triple.isOSWindows() && (Triple.getArch() == llvm::Triple::arm ||
-                               Triple.getArch() == llvm::Triple::thumb)) {
-    unsigned Offset = Triple.getArch() == llvm::Triple::arm ? 4 : 6;
-    unsigned Version = 0;
-    bool Failure =
-        Triple.getArchName().substr(Offset).consumeInteger(10, Version);
-    if (Failure || Version < 7)
-      D.Diag(diag::err_target_unsupported_arch) << Triple.getArchName()
-                                                << TripleStr;
-  }
 
   // Push all default warning arguments that are specific to
   // the given target.  These come before user provided warning options
   // are provided.
   TC.addClangWarningOptions(CmdArgs);
-
-  // FIXME: Subclass ToolChain for SPIR and move this to addClangWarningOptions.
-  if (Triple.isSPIR() || Triple.isSPIRV())
-    CmdArgs.push_back("-Wspir-compat");
 
   // Select the appropriate action.
   RewriteKind rewriteKind = RK_None;
@@ -3835,16 +3547,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       Args.ClaimAllArgs(options::OPT_mno_relax_all);
       Args.ClaimAllArgs(options::OPT_mincremental_linker_compatible);
       Args.ClaimAllArgs(options::OPT_mno_incremental_linker_compatible);
-      switch (C.getDefaultToolChain().getArch()) {
-      case llvm::Triple::arm:
-      case llvm::Triple::armeb:
-      case llvm::Triple::thumb:
-      case llvm::Triple::thumbeb:
-        Args.ClaimAllArgs(options::OPT_mimplicit_it_EQ);
-        break;
-      default:
-        break;
-      }
     }
     Args.ClaimAllArgs(options::OPT_Wa_COMMA);
     Args.ClaimAllArgs(options::OPT_Xassembler);
@@ -3920,10 +3622,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   Args.AddLastArg(CmdArgs, options::OPT_dumpdir);
-
-  if (Triple.isPPC())
-    Args.addOptInFlag(CmdArgs, options::OPT_mregnames,
-                      options::OPT_mno_regnames);
 
   if (Args.getLastArg(options::OPT_save_temps_EQ))
     Args.AddLastArg(CmdArgs, options::OPT_save_temps_EQ);
@@ -4109,35 +3807,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                                            Twine(std::min(Value, 65536u))));
   }
 
-  if (Triple.isOSzOS()) {
-    // On z/OS some of the system header feature macros need to
-    // be defined to enable most cross platform projects to build
-    // successfully.  Ths include the libc++ library.  A
-    // complicating factor is that users can define these
-    // macros to the same or different values.  We need to add
-    // the definition for these macros to the compilation command
-    // if the user hasn't already defined them.
-
-    auto findMacroDefinition = [&](const std::string &Macro) {
-      auto MacroDefs = Args.getAllArgValues(options::OPT_D);
-      return llvm::any_of(MacroDefs, [&](const std::string &M) {
-        return M == Macro || M.find(Macro + '=') != std::string::npos;
-      });
-    };
-
-    // _UNIX03_WITHDRAWN is required for libcxx & porting.
-    if (!findMacroDefinition("_UNIX03_WITHDRAWN"))
-      CmdArgs.push_back("-D_UNIX03_WITHDRAWN");
-    // _OPEN_DEFAULT is required for XL compat
-    if (!findMacroDefinition("_OPEN_DEFAULT"))
-      CmdArgs.push_back("-D_OPEN_DEFAULT");
-    if (D.CCCIsCXX() || types::isCXX(Input.getType())) {
-      // _XOPEN_SOURCE=600 is required for libcxx.
-      if (!findMacroDefinition("_XOPEN_SOURCE"))
-        CmdArgs.push_back("-D_XOPEN_SOURCE=600");
-    }
-  }
-
   llvm::Reloc::Model RelocationModel;
   unsigned PICLevel;
   bool IsPIE;
@@ -4155,11 +3824,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
             << "-mno-pic-data-is-text-relative"
             << "-fpic/-fpie";
     }
-    if (!Triple.isSystemZ())
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << (NoPICDataIsTextRelative ? "-mno-pic-data-is-text-relative"
-                                      : "-mpic-data-is-text-relative")
-          << RawTriple.str();
+    // -m[no-]pic-data-is-text-relative is SystemZ-only.
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << (NoPICDataIsTextRelative ? "-mno-pic-data-is-text-relative"
+                                    : "-mpic-data-is-text-relative")
+        << RawTriple.str();
   }
 
   bool IsROPI = RelocationModel == llvm::Reloc::ROPI ||
@@ -4226,8 +3895,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                              options::OPT_fno_semantic_interposition);
     if (RelocationModel != llvm::Reloc::Static && !IsPIE) {
       // The supported targets need to call AsmPrinter::getSymbolPreferLocal.
-      bool SupportsLocalAlias =
-          Triple.isAArch64() || Triple.isRISCV() || Triple.isX86();
+      bool SupportsLocalAlias = Triple.isAArch64() || Triple.isX86();
       if (!A)
         CmdArgs.push_back("-fhalf-no-semantic-interposition");
       else if (A->getOption().matches(options::OPT_fsemantic_interposition))
@@ -4273,7 +3941,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
             << Name << Triple.getArchName();
     } else if (Name == "SLEEF" || Name == "ArmPL") {
       if (Triple.getArch() != llvm::Triple::aarch64 &&
-          Triple.getArch() != llvm::Triple::aarch64_be && !Triple.isRISCV64())
+          Triple.getArch() != llvm::Triple::aarch64_be)
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << Name << Triple.getArchName();
     }
@@ -4292,20 +3960,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // LLVM Code Generator Options.
 
-  if (Arg *A = Args.getLastArg(options::OPT_mabi_EQ_quadword_atomics)) {
-    if (!Triple.isOSAIX() || Triple.isPPC32())
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
+  // -mabi=quadword-atomics is AIX-only.
+  if (Arg *A = Args.getLastArg(options::OPT_mabi_EQ_quadword_atomics))
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
         << A->getSpelling() << RawTriple.str();
-    CmdArgs.push_back("-mabi=quadword-atomics");
-  }
-
-  if (Arg *A = Args.getLastArg(options::OPT_mlong_double_128)) {
-    // Emit the unsupported option error until the Clang's library integration
-    // support for 128-bit long double is available for AIX.
-    if (Triple.isOSAIX())
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << RawTriple.str();
-  }
 
   if (Arg *A = Args.getLastArg(options::OPT_Wframe_larger_than_EQ)) {
     StringRef V = A->getValue(), V1 = V;
@@ -4329,15 +3987,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (Arg *A = Args.getLastArg(options::OPT_maix_struct_return,
                                options::OPT_msvr4_struct_return)) {
-    if (!TC.getTriple().isPPC32()) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << RawTriple.str();
-    } else if (A->getOption().matches(options::OPT_maix_struct_return)) {
-      CmdArgs.push_back("-maix-struct-return");
-    } else {
-      assert(A->getOption().matches(options::OPT_msvr4_struct_return));
-      CmdArgs.push_back("-msvr4-struct-return");
-    }
+    // These options are 32-bit PowerPC only.
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getSpelling() << RawTriple.str();
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_fpcc_struct_return,
@@ -4353,12 +4005,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  if (Args.hasFlag(options::OPT_mrtd, options::OPT_mno_rtd, false)) {
-    if (Triple.getArch() == llvm::Triple::m68k)
-      CmdArgs.push_back("-fdefault-calling-conv=rtdcall");
-    else
-      CmdArgs.push_back("-fdefault-calling-conv=stdcall");
-  }
+  if (Args.hasFlag(options::OPT_mrtd, options::OPT_mno_rtd, false))
+    CmdArgs.push_back("-fdefault-calling-conv=stdcall");
 
   if (Args.hasArg(options::OPT_fenable_matrix)) {
     // enable-matrix is needed by both the LangOpts and by LLVM.
@@ -4416,7 +4064,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // doesn't do any TBAA.
   if (!Args.hasFlag(options::OPT_fstrict_aliasing, StrictAliasingAliasOption,
                     options::OPT_fno_strict_aliasing,
-                    !IsWindowsMSVC && !IsUEFI))
+                    !IsWindowsMSVC))
     CmdArgs.push_back("-relaxed-aliasing");
   if (Args.hasFlag(options::OPT_fno_pointer_tbaa, options::OPT_fpointer_tbaa,
                    false))
@@ -4505,19 +4153,13 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
           << A->getOption().getName() << TripleStr;
   }
 
-  if (Arg *A = Args.getLastArg(options::OPT_mdouble_EQ)) {
-    if (TC.getArch() == llvm::Triple::avr)
-      A->render(Args, CmdArgs);
-    else
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-  }
+  // -mdouble= is AVR-only.
+  if (Arg *A = Args.getLastArg(options::OPT_mdouble_EQ))
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TripleStr;
 
   if (Arg *A = Args.getLastArg(options::OPT_LongDouble_Group)) {
     if (TC.getTriple().isX86())
-      A->render(Args, CmdArgs);
-    else if (TC.getTriple().isPPC() &&
-             (A->getOption().getID() != options::OPT_mlong_double_80))
       A->render(Args, CmdArgs);
     else
       D.Diag(diag::err_drv_unsupported_opt_for_target)
@@ -4562,9 +4204,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   // Enable -mconstructor-aliases except on darwin, where we have to work around
-  // a linker bug (see https://openradar.appspot.com/7198997), and CUDA device
-  // code, where aliases aren't supported.
-  if (!RawTriple.isOSDarwin() && !RawTriple.isNVPTX())
+  // a linker bug (see https://openradar.appspot.com/7198997).
+  if (!RawTriple.isOSDarwin())
     CmdArgs.push_back("-mconstructor-aliases");
 
   // Darwin's kernel doesn't support guard variables; just die if we
@@ -4597,10 +4238,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     if (A->getOption().matches(options::OPT_fdirect_access_external_data) !=
         (PICLevel == 0))
       A->render(Args, CmdArgs);
-  } else if (PICLevel == 0 && Triple.isLoongArch()) {
-    // Some targets default to -fno-direct-access-external-data even for
-    // -fno-pic.
-    CmdArgs.push_back("-fno-direct-access-external-data");
   }
 
   if (Triple.isOSBinFormatELF() && (Triple.isAArch64() || Triple.isX86()))
@@ -4693,7 +4330,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // can propagate it to the backend.
   bool SplitDWARF = (DwarfFission != DwarfFissionKind::None) &&
                     (TC.getTriple().isOSBinFormatELF() ||
-                     TC.getTriple().isOSBinFormatWasm() ||
                      TC.getTriple().isOSBinFormatCOFF()) &&
                     (isa<AssembleJobAction>(JA) || isa<CompileJobAction>(JA) ||
                      isa<BackendJobAction>(JA));
@@ -4807,9 +4443,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_fconvergent_functions,
                   options::OPT_fno_convergent_functions);
 
-  // NVPTX doesn't support PGO.
-  if (!Triple.isNVPTX())
-    addPGOFlags(TC, Args, CmdArgs);
+  addPGOFlags(TC, Args, CmdArgs);
 
   Args.AddLastArg(CmdArgs, options::OPT_fclang_abi_compat_EQ);
 
@@ -5114,20 +4748,17 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // PS4/PS5 process these options in addClangTargetOptions.
-  if (!RawTriple.isPS()) {
-    if (const Arg *A =
-            Args.getLastArg(options::OPT_fvisibility_from_dllstorageclass,
-                            options::OPT_fno_visibility_from_dllstorageclass)) {
-      if (A->getOption().matches(
-              options::OPT_fvisibility_from_dllstorageclass)) {
-        CmdArgs.push_back("-fvisibility-from-dllstorageclass");
-        Args.AddLastArg(CmdArgs, options::OPT_fvisibility_dllexport_EQ);
-        Args.AddLastArg(CmdArgs, options::OPT_fvisibility_nodllstorageclass_EQ);
-        Args.AddLastArg(CmdArgs, options::OPT_fvisibility_externs_dllimport_EQ);
-        Args.AddLastArg(CmdArgs,
-                        options::OPT_fvisibility_externs_nodllstorageclass_EQ);
-      }
+  if (const Arg *A =
+          Args.getLastArg(options::OPT_fvisibility_from_dllstorageclass,
+                          options::OPT_fno_visibility_from_dllstorageclass)) {
+    if (A->getOption().matches(
+            options::OPT_fvisibility_from_dllstorageclass)) {
+      CmdArgs.push_back("-fvisibility-from-dllstorageclass");
+      Args.AddLastArg(CmdArgs, options::OPT_fvisibility_dllexport_EQ);
+      Args.AddLastArg(CmdArgs, options::OPT_fvisibility_nodllstorageclass_EQ);
+      Args.AddLastArg(CmdArgs, options::OPT_fvisibility_externs_dllimport_EQ);
+      Args.AddLastArg(CmdArgs,
+                      options::OPT_fvisibility_externs_nodllstorageclass_EQ);
     }
   }
 
@@ -5188,7 +4819,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     // FIXME: There's no reason for this to be restricted to some backend.
     // The backend code needs to be changed to include the appropriate function
     // calls automatically.
-    if (!Triple.isX86() && !Triple.isAArch64() && !Triple.isRISCV())
+    if (!Triple.isX86() && !Triple.isAArch64())
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getAsString(Args) << TripleStr;
   }
@@ -5326,11 +4957,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Arg *A = Args.getLastArg(options::OPT_fpatchable_function_entry_EQ)) {
     StringRef S0 = A->getValue(), S = S0;
     unsigned Size, Offset = 0;
-    if (!Triple.isAArch64() && !Triple.isLoongArch() && !Triple.isRISCV() &&
-        !Triple.isX86() && !Triple.isSystemZ() &&
-        !(!Triple.isOSAIX() && (Triple.getArch() == llvm::Triple::ppc ||
-                                Triple.getArch() == llvm::Triple::ppc64 ||
-                                Triple.getArch() == llvm::Triple::ppc64le)))
+    if (!Triple.isAArch64() && !Triple.isX86())
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getAsString(Args) << TripleStr;
     else if (S.consumeInteger(10, Size) ||
@@ -5356,25 +4983,22 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (TC.SupportsProfiling()) {
     Args.AddLastArg(CmdArgs, options::OPT_pg);
 
-    llvm::Triple::ArchType Arch = TC.getArch();
     if (Arg *A = Args.getLastArg(options::OPT_mfentry)) {
-      if (Arch == llvm::Triple::systemz || TC.getTriple().isX86())
+      if (TC.getTriple().isX86())
         A->render(Args, CmdArgs);
       else
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << A->getAsString(Args) << TripleStr;
     }
     if (Arg *A = Args.getLastArg(options::OPT_mnop_mcount)) {
-      if (Arch == llvm::Triple::systemz ||
-          (TC.getTriple().isX86() && TC.getTriple().isOSBinFormatELF()))
+      if (TC.getTriple().isX86() && TC.getTriple().isOSBinFormatELF())
         A->render(Args, CmdArgs);
       else
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << A->getAsString(Args) << TripleStr;
     }
     if (Arg *A = Args.getLastArg(options::OPT_mrecord_mcount)) {
-      if (Arch == llvm::Triple::systemz ||
-          (TC.getTriple().isX86() && TC.getTriple().isOSBinFormatELF()))
+      if (TC.getTriple().isX86() && TC.getTriple().isOSBinFormatELF())
         A->render(Args, CmdArgs);
       else
         D.Diag(diag::err_drv_unsupported_opt_for_target)
@@ -5382,33 +5006,20 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  if (Arg *A = Args.getLastArgNoClaim(options::OPT_pg)) {
-    if (TC.getTriple().isOSzOS()) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-    }
-  }
-  if (Arg *A = Args.getLastArgNoClaim(options::OPT_p)) {
-    if (!(TC.getTriple().isOSAIX() || TC.getTriple().isOSOpenBSD())) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-    }
-  }
+  // -p is only supported on AIX and OpenBSD.
+  if (Arg *A = Args.getLastArgNoClaim(options::OPT_p))
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TripleStr;
   if (Arg *A = Args.getLastArgNoClaim(options::OPT_p, options::OPT_pg)) {
-    if (A->getOption().matches(options::OPT_p)) {
+    if (A->getOption().matches(options::OPT_p))
       A->claim();
-      if (TC.getTriple().isOSAIX() && !Args.hasArgNoClaim(options::OPT_pg))
-        CmdArgs.push_back("-pg");
-    }
   }
 
-  // Reject AIX-specific link options on other targets.
-  if (!TC.getTriple().isOSAIX()) {
-    for (const Arg *A : Args.filtered(options::OPT_b, options::OPT_K,
-                                      options::OPT_mxcoff_build_id_EQ)) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << TripleStr;
-    }
+  // Reject AIX-specific link options.
+  for (const Arg *A : Args.filtered(options::OPT_b, options::OPT_K,
+                                    options::OPT_mxcoff_build_id_EQ)) {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getSpelling() << TripleStr;
   }
 
   if (Args.getLastArg(options::OPT_fapple_kext) ||
@@ -5504,11 +5115,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     if (Arg *SA = Args.getLastArg(options::OPT_mcf_branch_label_scheme_EQ))
       CmdArgs.push_back(Args.MakeArgString(Twine("-mcf-branch-label-scheme=") +
                                            SA->getValue()));
-  } else if (Triple.isOSOpenBSD() && Triple.getArch() == llvm::Triple::x86_64) {
-    // Emit IBT endbr64 instructions by default
-    CmdArgs.push_back("-fcf-protection=branch");
-    // jump-table can generate indirect jumps, which are not permitted
-    CmdArgs.push_back("-fno-jump-tables");
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_mfunction_return_EQ))
@@ -5575,21 +5181,17 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                        (RTTIMode == ToolChain::RM_Disabled)))
     CmdArgs.push_back("-fno-rtti");
 
-  // -fshort-enums=0 is default for all architectures except Hexagon and z/OS.
+  // -fshort-enums=0 is default.
   if (Args.hasFlag(options::OPT_fshort_enums, options::OPT_fno_short_enums,
-                   TC.getArch() == llvm::Triple::hexagon || Triple.isOSzOS()))
+                   false))
     CmdArgs.push_back("-fshort-enums");
 
   RenderCharacterOptions(Args, RawTriple, CmdArgs);
 
   // -fuse-cxa-atexit is default.
-  if (!Args.hasFlag(
-          options::OPT_fuse_cxa_atexit, options::OPT_fno_use_cxa_atexit,
-          !RawTriple.isOSAIX() &&
-              (!RawTriple.isOSWindows() ||
-               RawTriple.isWindowsCygwinEnvironment()) &&
-              ((RawTriple.getVendor() != llvm::Triple::MipsTechnologies) ||
-               RawTriple.hasEnvironment())) ||
+  if (!Args.hasFlag(options::OPT_fuse_cxa_atexit,
+                    options::OPT_fno_use_cxa_atexit,
+                    !RawTriple.isOSWindows()) ||
       KernelOrKext)
     CmdArgs.push_back("-fno-use-cxa-atexit");
 
@@ -5623,7 +5225,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // -fms-extensions=0 is default.
   if (Args.hasFlag(options::OPT_fms_extensions, options::OPT_fno_ms_extensions,
-                   IsWindowsMSVC || IsUEFI))
+                   IsWindowsMSVC))
     CmdArgs.push_back("-fms-extensions");
 
   // -fms-compatibility=0 is default.
@@ -5739,9 +5341,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptInFlag(CmdArgs, options::OPT_fborland_extensions,
                     options::OPT_fno_borland_extensions);
 
-  // -fno-declspec is default, except for PS4/PS5.
-  if (Args.hasFlag(options::OPT_fdeclspec, options::OPT_fno_declspec,
-                   RawTriple.isPS()))
+  // -fno-declspec is default.
+  if (Args.hasFlag(options::OPT_fdeclspec, options::OPT_fno_declspec, false))
     CmdArgs.push_back("-fdeclspec");
   else if (Args.hasArg(options::OPT_fno_declspec))
     CmdArgs.push_back("-fno-declspec"); // Explicitly disabling __declspec.
@@ -6187,9 +5788,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // By default, -gno-record-gcc-switches is set on and no recording.
   auto GRecordSwitches = false;
   auto FRecordSwitches = false;
-  bool DXRecordSwitches = false;
-  if (shouldRecordCommandLine(TC, Args, FRecordSwitches, GRecordSwitches,
-                              DXRecordSwitches)) {
+  if (shouldRecordCommandLine(TC, Args, FRecordSwitches, GRecordSwitches)) {
     auto FlagsArgString = renderEscapedCommandLine(TC, Args);
     if (TC.UseDwarfDebugFlags() || GRecordSwitches) {
       CmdArgs.push_back("-dwarf-debug-flags");
@@ -6197,10 +5796,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
     if (FRecordSwitches) {
       CmdArgs.push_back("-record-command-line");
-      CmdArgs.push_back(FlagsArgString);
-    }
-    if (DXRecordSwitches) {
-      CmdArgs.push_back("-fdx-record-command-line");
       CmdArgs.push_back(FlagsArgString);
     }
   }
@@ -6289,8 +5884,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasFlag(options::OPT_faddrsig, options::OPT_fno_addrsig,
                    (TC.getTriple().isOSBinFormatELF() ||
                     TC.getTriple().isOSBinFormatCOFF()) &&
-                       !TC.getTriple().isPS4() && !TC.getTriple().isVE() &&
-                       !TC.getTriple().isOSNetBSD() &&
                        !Distro(D.getVFS(), TC.getTriple()).IsGentoo() &&
                        !TC.getTriple().isAndroid() && TC.useIntegratedAs()))
     CmdArgs.push_back("-faddrsig");
@@ -6400,8 +5993,7 @@ ObjCRuntime Clang::AddObjCRuntimeArgs(const ArgList &args,
     if ((runtime.getKind() == ObjCRuntime::GNUstep) &&
         (runtime.getVersion() >= VersionTuple(2, 0)))
       if (!getToolChain().getTriple().isOSBinFormatELF() &&
-          !getToolChain().getTriple().isOSBinFormatCOFF() &&
-          !getToolChain().getTriple().isOSBinFormatWasm()) {
+          !getToolChain().getTriple().isOSBinFormatCOFF()) {
         getToolChain().getDriver().Diag(
             diag::err_drv_gnustep_objc_runtime_incompatible_binary)
           << runtime.getVersion().getMajor();

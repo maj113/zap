@@ -179,7 +179,7 @@ static unsigned getIntSize(const Triple &TT) {
 }
 
 static unsigned getLongSize(const Triple &TT, const DataLayout &DL) {
-  if (TT.isOSWindowsOrUEFI() && !TT.isWindowsCygwinEnvironment())
+  if (TT.isOSWindows())
     return 32;
   return std::max(32u, DL.getPointerSizeInBits(/*AS=*/0));
 }
@@ -207,7 +207,7 @@ static Type *getLongDoubleType(LLVMContext &Ctx, LongDoubleFormat Format) {
 }
 
 static Type *getInt128Type(LLVMContext &Ctx, const Triple &TT) {
-  if (TT.isOSWindowsOrUEFI() && TT.isX86_64())
+  if (TT.isOSWindows() && TT.isX86_64())
     return FixedVectorType::get(Type::getInt64Ty(Ctx), 2);
   return Type::getInt128Ty(Ctx);
 }

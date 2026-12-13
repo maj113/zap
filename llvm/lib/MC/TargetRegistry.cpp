@@ -49,7 +49,7 @@ MCStreamer *Target::createMCObjectStreamer(
   default:
     llvm_unreachable("Unknown object format");
   case Triple::COFF:
-    assert(T.isOSWindowsOrUEFI() && "only Windows and UEFI COFF are supported");
+    assert(T.isOSWindows() && "only Windows COFF is supported");
     S = COFFStreamerCtorFn(Ctx, std::move(TAB), std::move(OW),
                            std::move(Emitter));
     break;

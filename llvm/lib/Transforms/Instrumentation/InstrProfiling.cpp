@@ -784,8 +784,7 @@ bool InstrLowerer::isRuntimeCounterRelocationEnabled() const {
   if (TT.isOSBinFormatMachO())
     return false;
 
-  // Fuchsia uses runtime counter relocation by default.
-  return valueOr(Opts.runtime_counter_relocation, TT.isOSFuchsia());
+  return valueOr(Opts.runtime_counter_relocation, false);
 }
 
 bool InstrLowerer::isSamplingEnabled() const {
@@ -859,14 +858,6 @@ void InstrLowerer::promoteCounterLoadStores(Function *F) {
     doAtomicCheck(F);
 }
 
-static bool needsRuntimeHookUnconditionally(const Triple &TT) {
-  // On Fuchsia, we only need runtime hook if any counters are present.
-  if (TT.isOSFuchsia())
-    return false;
-
-  return true;
-}
-
 /// Check if the module contains uses of any profiling intrinsics.
 static bool containsProfilingIntrinsics(Module &M) {
   auto containsIntrinsic = [&](int ID) {
@@ -883,9 +874,7 @@ static bool containsProfilingIntrinsics(Module &M) {
 
 bool InstrLowerer::lower() {
   bool MadeChange = false;
-  bool NeedsRuntimeHook = needsRuntimeHookUnconditionally(TT);
-  if (NeedsRuntimeHook)
-    MadeChange = emitRuntimeHook();
+  MadeChange = emitRuntimeHook();
 
   if (!IsCS && isSamplingEnabled())
     createProfileSamplingVar(M);
@@ -944,13 +933,6 @@ bool InstrLowerer::lower() {
   emitVNodes();
   emitNameData();
   emitVTableNames();
-
-  // Emit runtime hook for the cases where the target does not unconditionally
-  // require pulling in profile runtime, and coverage is enabled on code that is
-  // not eliminated by the front-end, e.g. unused functions with internal
-  // linkage.
-  if (!NeedsRuntimeHook && ContainsProfiling)
-    emitRuntimeHook();
 
   emitRegistration();
   emitUses();
@@ -1913,7 +1895,7 @@ bool InstrLowerer::emitRuntimeHook() {
                          nullptr, getInstrProfRuntimeHookVarName());
   Var->setVisibility(GlobalValue::HiddenVisibility);
 
-  if (TT.isOSBinFormatELF() && !TT.isPS()) {
+  if (TT.isOSBinFormatELF()) {
     // Mark the user variable as used so that it isn't stripped out.
     CompilerUsedVars.push_back(Var);
   } else {

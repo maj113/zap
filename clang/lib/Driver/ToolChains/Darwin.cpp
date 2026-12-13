@@ -154,12 +154,7 @@ void darwin::MachOTool::AddMachOArchOnly(const ArgList &Args,
                                          ArgStringList &CmdArgs) const {
   const toolchains::MachO &MachOTC = getMachOToolChain();
 
-  StringRef ArchName;
-  if (MachOTC.getTriple().isOSFirmware())
-    // Firmware uses the full triple as the arch name.
-    ArchName = MachOTC.getEffectiveTriple().getTriple();
-  else
-    ArchName = MachOTC.getMachOArchName(Args);
+  StringRef ArchName = MachOTC.getMachOArchName(Args);
 
   CmdArgs.push_back("-arch_only");
   CmdArgs.push_back(Args.MakeArgString(ArchName));
@@ -608,14 +603,10 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const char *Exec =
       Args.MakeArgString(getToolChain().GetLinkerPath(&LinkerIsLLD));
 
-  // Newer triples always use -platform-version.
-  llvm::Triple Triple = getToolChain().getTriple();
-  bool UsePlatformVersion = Triple.isXROS() || Triple.isOSFirmware();
-
   // I'm not sure why this particular decomposition exists in gcc, but
   // we follow suite for ease of comparison.
   AddLinkArgs(C, Args, CmdArgs, Inputs, Version, LinkerIsLLD,
-              UsePlatformVersion);
+              /*UsePlatformVersion=*/false);
 
   // Propagate the -moutline flag to the linker in LTO.
   if (Arg *A =
@@ -755,22 +746,10 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // Add non-standard, platform-specific search paths, e.g., for DriverKit:
-  //  -L<sysroot>/System/DriverKit/usr/lib
-  //  -F<sysroot>/System/DriverKit/System/Library/Framework
+  // Add non-standard, platform-specific search paths.
   {
-    bool NonStandardSearchPath = false;
     const auto &Triple = getToolChain().getTriple();
-    if (Triple.isDriverKit()) {
-      // ld64 fixed the implicit -F and -L paths in ld64-605.1+.
-      NonStandardSearchPath =
-          Version.getMajor() < 605 ||
-          (Version.getMajor() == 605 && Version.getMinor().value_or(0) < 1);
-    } else {
-      NonStandardSearchPath = getMachOToolChain().HasPlatformPrefix(Triple);
-    }
-
-    if (NonStandardSearchPath) {
+    if (getMachOToolChain().HasPlatformPrefix(Triple)) {
       if (auto *Sysroot = Args.getLastArg(options::OPT_isysroot)) {
         auto AddSearchPath = [&](StringRef Flag, StringRef SearchPath) {
           SmallString<128> P(Sysroot->getValue());
@@ -997,17 +976,8 @@ ToolChain::CXXStdlibType Darwin::GetDefaultCXXStdlibType() const {
 
 /// Darwin provides an ARC runtime starting in MacOS X 10.7 and iOS 5.0.
 ObjCRuntime Darwin::getDefaultObjCRuntime(bool isNonFragile) const {
-  if (isTargetWatchOSBased())
-    return ObjCRuntime(ObjCRuntime::WatchOS, TargetVersion);
   if (isTargetIOSBased())
     return ObjCRuntime(ObjCRuntime::iOS, TargetVersion);
-  if (isTargetXROS()) {
-    // XROS uses the iOS runtime.
-    auto T = llvm::Triple(Twine("arm64-apple-") +
-                          llvm::Triple::getOSTypeName(llvm::Triple::XROS) +
-                          TargetVersion.getAsString());
-    return ObjCRuntime(ObjCRuntime::iOS, T.getiOSVersion());
-  }
   if (isNonFragile)
     return ObjCRuntime(ObjCRuntime::MacOSX, TargetVersion);
   return ObjCRuntime(ObjCRuntime::FragileMacOSX, TargetVersion);
@@ -1015,11 +985,7 @@ ObjCRuntime Darwin::getDefaultObjCRuntime(bool isNonFragile) const {
 
 /// Darwin provides a blocks runtime starting in MacOS X 10.6 and iOS 3.2.
 bool Darwin::hasBlocksRuntime() const {
-  if (isTargetWatchOSBased() || isTargetDriverKit() || isTargetXROS())
-    return true;
-  else if (isTargetFirmware())
-    return false;
-  else if (isTargetIOSBased())
+  if (isTargetIOSBased())
     return !isIPhoneOSVersionLT(3, 2);
   else {
     assert(isTargetMacOSBased() && "unexpected darwin target");
@@ -1082,18 +1048,6 @@ void Darwin::ensureTargetInitialized() const {
   case llvm::Triple::IOS:
     Platform = IPhoneOS;
     break;
-  case llvm::Triple::TvOS:
-    Platform = TvOS;
-    break;
-  case llvm::Triple::WatchOS:
-    Platform = WatchOS;
-    break;
-  case llvm::Triple::XROS:
-    Platform = XROS;
-    break;
-  case llvm::Triple::DriverKit:
-    Platform = DriverKit;
-    break;
   default:
     // Unknown platform; leave uninitialized.
     return;
@@ -1141,13 +1095,7 @@ void Darwin::VerifyTripleForSDK(const llvm::opt::ArgList &Args,
     StringRef SDKName = getSDKName(isysroot);
     if (!SDKName.empty()) {
       bool supported = true;
-      if (Triple.isWatchOS())
-        supported = SDKName.starts_with("Watch");
-      else if (Triple.isTvOS())
-        supported = SDKName.starts_with("AppleTV");
-      else if (Triple.isDriverKit())
-        supported = SDKName.starts_with("DriverKit");
-      else if (Triple.isiOS())
+      if (Triple.isiOS())
         supported = SDKName.starts_with("iPhone");
       else if (Triple.isMacOSX())
         supported = SDKName.starts_with("MacOSX");
@@ -1176,18 +1124,8 @@ std::string Darwin::ComputeEffectiveClangTriple(const ArgList &Args,
     return Triple.getTriple();
 
   SmallString<16> Str;
-  if (isTargetWatchOSBased())
-    Str += "watchos";
-  else if (isTargetTvOSBased())
-    Str += "tvos";
-  else if (isTargetDriverKit())
-    Str += "driverkit";
-  else if (isTargetIOSBased() || isTargetMacCatalyst())
+  if (isTargetIOSBased() || isTargetMacCatalyst())
     Str += "ios";
-  else if (isTargetXROS())
-    Str += llvm::Triple::getOSTypeName(llvm::Triple::XROS);
-  else if (isTargetFirmware())
-    Str += llvm::Triple::getOSTypeName(llvm::Triple::Firmware);
   else
     Str += "macosx";
   Str += getTripleTargetVersion().getAsString();
@@ -1242,13 +1180,13 @@ void DarwinClang::addClangWarningOptions(ArgStringList &CC1Args) const {
   ensureTargetInitialized();
   if (!isTargetInitialized())
     return;
-  if (isTargetWatchOSBased() || getTriple().isArch64Bit()) {
+  if (getTriple().isArch64Bit()) {
     // Always enable -Wdeprecated-objc-isa-usage and promote it
     // to an error.
     CC1Args.push_back("-Wdeprecated-objc-isa-usage");
     CC1Args.push_back("-Werror=deprecated-objc-isa-usage");
 
-    // For iOS and watchOS, also error about implicit function declarations,
+    // For iOS, also error about implicit function declarations,
     // as that can impact calling conventions.
     if (!isTargetMacOS())
       CC1Args.push_back("-Werror=implicit-function-declaration");
@@ -1276,8 +1214,6 @@ void DarwinClang::AddLinkARCArgs(const ArgList &Args,
     return;
   // ARC runtime is supported everywhere on arm64e.
   if (getTriple().isArm64e())
-    return;
-  if (isTargetXROS())
     return;
 
   ObjCRuntime runtime = getDefaultObjCRuntime(/*nonfragile*/ true);
@@ -1322,15 +1258,7 @@ void DarwinClang::AddLinkARCArgs(const ArgList &Args,
   CmdArgs.push_back("-force_load");
   llvm::sys::path::append(P, "libarclite_");
   // Mash in the platform.
-  if (isTargetWatchOSSimulator())
-    P += "watchsimulator";
-  else if (isTargetWatchOS())
-    P += "watchos";
-  else if (isTargetTvOSSimulator())
-    P += "appletvsimulator";
-  else if (isTargetTvOS())
-    P += "appletvos";
-  else if (isTargetIOSSimulator())
+  if (isTargetIOSSimulator())
     P += "iphonesimulator";
   else if (isTargetIPhoneOS())
     P += "iphoneos";
@@ -1352,9 +1280,6 @@ unsigned DarwinClang::GetDefaultDwarfVersion() const {
   // Default to use DWARF 4 on OS X 10.11 - macOS 14 / iOS 9 - iOS 17.
   if ((isTargetMacOSBased() && isMacosxVersionLT(15)) ||
       (isTargetIOSBased() && isIPhoneOSVersionLT(18)) ||
-      (isTargetWatchOSBased() && TargetVersion < llvm::VersionTuple(11)) ||
-      (isTargetXROS() && TargetVersion < llvm::VersionTuple(2)) ||
-      (isTargetDriverKit() && TargetVersion < llvm::VersionTuple(24)) ||
       (isTargetMacOSBased() &&
        TargetVersion.empty())) // apple-darwin, no version.
     return 4;
@@ -1366,9 +1291,6 @@ bool DarwinClang::getDefaultDebugSimpleTemplateNames() const {
   // -gsimple-template-names programs.
   if ((isTargetMacOSBased() && isMacosxVersionLT(26)) ||
       (isTargetIOSBased() && isIPhoneOSVersionLT(26)) ||
-      (isTargetWatchOSBased() && TargetVersion < llvm::VersionTuple(26)) ||
-      (isTargetXROS() && TargetVersion < llvm::VersionTuple(26)) ||
-      (isTargetDriverKit() && TargetVersion < llvm::VersionTuple(25)) ||
       (isTargetMacOSBased() &&
        TargetVersion.empty())) // apple-darwin, no version.
     return false;
@@ -1430,10 +1352,6 @@ std::string MachO::getCompilerRT(const ArgList &Args, StringRef Component,
 
 std::string Darwin::getCompilerRT(const ArgList &Args, StringRef Component,
                                   FileType Type) const {
-  // Firmware uses the "bare metal" RT.
-  if (TargetPlatform == DarwinPlatformKind::Firmware)
-    return MachO::getCompilerRT(Args, Component, Type);
-
   assert(Type != ToolChain::FT_Object &&
          "it doesn't make sense to ask for the compiler-rt library name as an "
          "object file");
@@ -1472,20 +1390,6 @@ StringRef Darwin::getOSLibraryNameSuffix(bool IgnoreSim) const {
       return "osx";
     return TargetEnvironment == NativeEnvironment || IgnoreSim ? "ios"
                                                                : "iossim";
-  case DarwinPlatformKind::TvOS:
-    return TargetEnvironment == NativeEnvironment || IgnoreSim ? "tvos"
-                                                               : "tvossim";
-  case DarwinPlatformKind::WatchOS:
-    return TargetEnvironment == NativeEnvironment || IgnoreSim ? "watchos"
-                                                               : "watchossim";
-  case DarwinPlatformKind::XROS:
-    return TargetEnvironment == NativeEnvironment || IgnoreSim ? "xros"
-                                                               : "xrossim";
-  case DarwinPlatformKind::DriverKit:
-    return "driverkit";
-
-  case DarwinPlatformKind::Firmware:
-    break;
   }
   llvm_unreachable("Unsupported platform");
 }
@@ -1551,10 +1455,6 @@ ToolChain::RuntimeLibType DarwinClang::GetRuntimeLibType(
 void DarwinClang::AddLinkRuntimeLibArgs(const ArgList &Args,
                                         ArgStringList &CmdArgs,
                                         bool ForceLinkBuiltinRT) const {
-  // Firmware uses the "bare metal" runtime lib.
-  if (TargetPlatform == DarwinPlatformKind::Firmware)
-    return MachO::AddLinkRuntimeLibArgs(Args, CmdArgs, ForceLinkBuiltinRT);
-
   // Call once to ensure diagnostic is printed if wrong value was specified
   GetRuntimeLibType(Args);
 
@@ -1640,15 +1540,9 @@ void DarwinClang::AddLinkRuntimeLibArgs(const ArgList &Args,
     }
   }
 
-  if (isTargetDriverKit() && !Args.hasArg(options::OPT_nodriverkitlib)) {
-    CmdArgs.push_back("-framework");
-    CmdArgs.push_back("DriverKit");
-  }
-
   // Otherwise link libSystem, then the dynamic runtime library, and finally any
   // target specific static runtime library.
-  if (!isTargetDriverKit())
-    CmdArgs.push_back("-lSystem");
+  CmdArgs.push_back("-lSystem");
 
   // Select the dynamic runtime library and the target specific static library.
   // Some old Darwin versions put builtins, libunwind, and some other stuff in
@@ -1777,15 +1671,6 @@ struct DarwinPlatform {
     case DarwinPlatformKind::IPhoneOS:
       Opt = options::OPT_mios_version_min_EQ;
       break;
-    case DarwinPlatformKind::TvOS:
-      Opt = options::OPT_mtvos_version_min_EQ;
-      break;
-    case DarwinPlatformKind::WatchOS:
-      Opt = options::OPT_mwatchos_version_min_EQ;
-      break;
-    default:
-      // New platforms always explicitly provide a version in the triple.
-      return;
     }
     Arg = Args.MakeJoinedArg(nullptr, Opts.getOption(Opt), OSVersionStr);
     Args.append(Arg);
@@ -1964,16 +1849,6 @@ private:
       return DarwinPlatformKind::MacOS;
     case llvm::Triple::IOS:
       return DarwinPlatformKind::IPhoneOS;
-    case llvm::Triple::TvOS:
-      return DarwinPlatformKind::TvOS;
-    case llvm::Triple::WatchOS:
-      return DarwinPlatformKind::WatchOS;
-    case llvm::Triple::XROS:
-      return DarwinPlatformKind::XROS;
-    case llvm::Triple::DriverKit:
-      return DarwinPlatformKind::DriverKit;
-    case llvm::Triple::Firmware:
-      return DarwinPlatformKind::Firmware;
     default:
       llvm_unreachable("Unable to infer Darwin variant");
     }
@@ -1985,16 +1860,6 @@ private:
       return llvm::Triple::MacOSX;
     case DarwinPlatformKind::IPhoneOS:
       return llvm::Triple::IOS;
-    case DarwinPlatformKind::TvOS:
-      return llvm::Triple::TvOS;
-    case DarwinPlatformKind::WatchOS:
-      return llvm::Triple::WatchOS;
-    case DarwinPlatformKind::DriverKit:
-      return llvm::Triple::DriverKit;
-    case DarwinPlatformKind::XROS:
-      return llvm::Triple::XROS;
-    case DarwinPlatformKind::Firmware:
-      return llvm::Triple::Firmware;
     }
     llvm_unreachable("Unknown DarwinPlatformKind enum");
   }
@@ -2037,19 +1902,6 @@ private:
     case DarwinPlatformKind::IPhoneOS:
       Components.push_back("iOS");
       break;
-    case DarwinPlatformKind::TvOS:
-      Components.push_back("tvOS");
-      break;
-    case DarwinPlatformKind::WatchOS:
-      Components.push_back("watchOS");
-      break;
-    case DarwinPlatformKind::DriverKit:
-      Components.push_back("DriverKit");
-      break;
-    default:
-      llvm::reportFatalUsageError(Twine("Platform: '") +
-                                  std::to_string(TargetPlatform) +
-                                  "' is unsupported when inferring SDK Info.");
     }
     switch (TargetEnvironment) {
     case DarwinEnvironmentKind::NativeEnvironment:
@@ -2097,12 +1949,6 @@ getDeploymentTargetFromOSVersionArg(DerivedArgList &Args,
   Arg *macOSVersion = Args.getLastArg(options::OPT_mmacos_version_min_EQ);
   Arg *iOSVersion = Args.getLastArg(options::OPT_mios_version_min_EQ,
                                     options::OPT_mios_simulator_version_min_EQ);
-  Arg *TvOSVersion =
-      Args.getLastArg(options::OPT_mtvos_version_min_EQ,
-                      options::OPT_mtvos_simulator_version_min_EQ);
-  Arg *WatchOSVersion =
-      Args.getLastArg(options::OPT_mwatchos_version_min_EQ,
-                      options::OPT_mwatchos_simulator_version_min_EQ);
 
   auto GetDarwinPlatform =
       [&](DarwinPlatform::DarwinPlatformKind Platform, Arg *VersionArg,
@@ -2117,39 +1963,18 @@ getDeploymentTargetFromOSVersionArg(DerivedArgList &Args,
   };
 
   if (macOSVersion) {
-    if (iOSVersion || TvOSVersion || WatchOSVersion) {
+    if (iOSVersion) {
       TheDriver.Diag(diag::err_drv_argument_not_allowed_with)
-          << macOSVersion->getAsString(Args)
-          << (iOSVersion ? iOSVersion
-                         : TvOSVersion ? TvOSVersion : WatchOSVersion)
-                 ->getAsString(Args);
+          << macOSVersion->getAsString(Args) << iOSVersion->getAsString(Args);
     }
     return GetDarwinPlatform(Darwin::MacOS, macOSVersion,
                              /*IsSimulator=*/false);
 
   } else if (iOSVersion) {
-    if (TvOSVersion || WatchOSVersion) {
-      TheDriver.Diag(diag::err_drv_argument_not_allowed_with)
-          << iOSVersion->getAsString(Args)
-          << (TvOSVersion ? TvOSVersion : WatchOSVersion)->getAsString(Args);
-    }
     return GetDarwinPlatform(Darwin::IPhoneOS, iOSVersion,
                              iOSVersion->getOption().getID() ==
                                  options::OPT_mios_simulator_version_min_EQ);
-  } else if (TvOSVersion) {
-    if (WatchOSVersion) {
-      TheDriver.Diag(diag::err_drv_argument_not_allowed_with)
-          << TvOSVersion->getAsString(Args)
-          << WatchOSVersion->getAsString(Args);
-    }
-    return GetDarwinPlatform(Darwin::TvOS, TvOSVersion,
-                             TvOSVersion->getOption().getID() ==
-                                 options::OPT_mtvos_simulator_version_min_EQ);
-  } else if (WatchOSVersion)
-    return GetDarwinPlatform(
-        Darwin::WatchOS, WatchOSVersion,
-        WatchOSVersion->getOption().getID() ==
-            options::OPT_mwatchos_simulator_version_min_EQ);
+  }
   return std::nullopt;
 }
 
@@ -2161,10 +1986,6 @@ getDeploymentTargetFromEnvironmentVariables(const Driver &TheDriver,
   const char *EnvVars[] = {
       "MACOSX_DEPLOYMENT_TARGET",
       "IPHONEOS_DEPLOYMENT_TARGET",
-      "TVOS_DEPLOYMENT_TARGET",
-      "WATCHOS_DEPLOYMENT_TARGET",
-      "DRIVERKIT_DEPLOYMENT_TARGET",
-      "XROS_DEPLOYMENT_TARGET"
   };
   std::string Targets[std::size(EnvVars)];
   for (const auto &I : llvm::enumerate(llvm::ArrayRef(EnvVars))) {
@@ -2174,17 +1995,11 @@ getDeploymentTargetFromEnvironmentVariables(const Driver &TheDriver,
 
   // Allow conflicts among OSX and iOS for historical reasons, but choose the
   // default platform.
-  if (!Targets[Darwin::MacOS].empty() &&
-      (!Targets[Darwin::IPhoneOS].empty() ||
-       !Targets[Darwin::WatchOS].empty() || !Targets[Darwin::TvOS].empty() ||
-       !Targets[Darwin::XROS].empty())) {
-    if (Triple.getArch() == llvm::Triple::arm ||
-        Triple.getArch() == llvm::Triple::aarch64 ||
-        Triple.getArch() == llvm::Triple::thumb)
+  if (!Targets[Darwin::MacOS].empty() && !Targets[Darwin::IPhoneOS].empty()) {
+    if (Triple.getArch() == llvm::Triple::aarch64)
       Targets[Darwin::MacOS] = "";
     else
-      Targets[Darwin::IPhoneOS] = Targets[Darwin::WatchOS] =
-          Targets[Darwin::TvOS] = Targets[Darwin::XROS] = "";
+      Targets[Darwin::IPhoneOS] = "";
   } else {
     // Don't allow conflicts in any other platform.
     unsigned FirstTarget = std::size(Targets);
@@ -2242,16 +2057,6 @@ inferDeploymentTargetFromSDK(DerivedArgList &Args,
   else if (SDK.starts_with("MacOSX"))
     return DarwinPlatform::createFromSDK(isysroot, Darwin::MacOS,
                                          getSystemOrSDKMacOSVersion(Version));
-  else if (SDK.starts_with("WatchOS") || SDK.starts_with("WatchSimulator"))
-    return DarwinPlatform::createFromSDK(
-        isysroot, Darwin::WatchOS, Version,
-        /*IsSimulator=*/SDK.starts_with("WatchSimulator"));
-  else if (SDK.starts_with("AppleTVOS") || SDK.starts_with("AppleTVSimulator"))
-    return DarwinPlatform::createFromSDK(
-        isysroot, Darwin::TvOS, Version,
-        /*IsSimulator=*/SDK.starts_with("AppleTVSimulator"));
-  else if (SDK.starts_with("DriverKit"))
-    return DarwinPlatform::createFromSDK(isysroot, Darwin::DriverKit, Version);
   return std::nullopt;
 }
 
@@ -2279,15 +2084,6 @@ VersionTuple getInferredOSVersion(llvm::Triple::OSType OS,
     } else
       OsVersion = Triple.getiOSVersion();
     break;
-  case llvm::Triple::TvOS:
-    OsVersion = Triple.getOSVersion();
-    break;
-  case llvm::Triple::WatchOS:
-    OsVersion = Triple.getWatchOSVersion();
-    break;
-  case llvm::Triple::DriverKit:
-    OsVersion = Triple.getDriverKitVersion();
-    break;
   default:
     OsVersion = Triple.getOSVersion();
     if (!OsVersion.getMajor())
@@ -2302,22 +2098,11 @@ std::optional<DarwinPlatform>
 inferDeploymentTargetFromArch(DerivedArgList &Args, const Darwin &Toolchain,
                               const llvm::Triple &Triple,
                               const Driver &TheDriver) {
-  llvm::Triple::OSType OSTy = llvm::Triple::UnknownOS;
-
+  // arm64_32 only ran on watchOS, which Zap does not support.
   StringRef MachOArchName = Toolchain.getMachOArchName(Args);
-  if (MachOArchName == "arm64" || MachOArchName == "arm64e")
-    OSTy = llvm::Triple::MacOSX;
-  else if (MachOArchName == "armv7" || MachOArchName == "armv7s" ||
-           MachOArchName == "armv6")
-    OSTy = llvm::Triple::IOS;
-  else if (MachOArchName == "armv7k" || MachOArchName == "arm64_32")
-    OSTy = llvm::Triple::WatchOS;
-  else if (MachOArchName != "armv6m" && MachOArchName != "armv7m" &&
-           MachOArchName != "armv7em" && MachOArchName != "armv8m.base" &&
-           MachOArchName != "armv8m.main" && MachOArchName != "armv8.1m.main")
-    OSTy = llvm::Triple::MacOSX;
-  if (OSTy == llvm::Triple::UnknownOS)
+  if (MachOArchName == "arm64_32")
     return std::nullopt;
+  llvm::Triple::OSType OSTy = llvm::Triple::MacOSX;
   return DarwinPlatform::createFromArch(
       MachOArchName, OSTy, getInferredOSVersion(OSTy, Triple, TheDriver));
 }
@@ -2374,9 +2159,6 @@ std::optional<DarwinPlatform> getDeploymentTargetFromMTargetOSArg(
   switch (TT.getOS()) {
   case llvm::Triple::MacOSX:
   case llvm::Triple::IOS:
-  case llvm::Triple::TvOS:
-  case llvm::Triple::WatchOS:
-  case llvm::Triple::XROS:
     break;
   default:
     TheDriver.Diag(diag::err_drv_invalid_os_in_arg)
@@ -2596,7 +2378,8 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
         Micro >= 100)
       getDriver().Diag(diag::err_drv_invalid_version_number)
           << PlatformAndVersion->getAsString(Args, Opts);
-  } else if (Platform == IPhoneOS) {
+  } else {
+    assert(Platform == IPhoneOS && "unexpected Darwin platform");
     if (!Driver::GetReleaseVersion(OSVersionStr, Major, Minor, Micro,
                                    HadExtra) ||
         HadExtra || Major >= MajorVersionLimit || Minor >= 100 || Micro >= 100)
@@ -2628,38 +2411,11 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
         Micro = 99;
       }
     }
-  } else if (Platform == TvOS) {
-    if (!Driver::GetReleaseVersion(OSVersionStr, Major, Minor, Micro,
-                                   HadExtra) ||
-        HadExtra || Major >= MajorVersionLimit || Minor >= 100 || Micro >= 100)
-      getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
-  } else if (Platform == WatchOS) {
-    if (!Driver::GetReleaseVersion(OSVersionStr, Major, Minor, Micro,
-                                   HadExtra) ||
-        HadExtra || Major >= MajorVersionLimit || Minor >= 100 || Micro >= 100)
-      getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
-  } else if (Platform == DriverKit) {
-    if (!Driver::GetReleaseVersion(OSVersionStr, Major, Minor, Micro,
-                                   HadExtra) ||
-        HadExtra || Major < 19 || Major >= MajorVersionLimit || Minor >= 100 ||
-        Micro >= 100)
-      getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
-  } else {
-    if (!Driver::GetReleaseVersion(OSVersionStr, Major, Minor, Micro,
-                                   HadExtra) ||
-        HadExtra || Major < 1 || Major >= MajorVersionLimit || Minor >= 100 ||
-        Micro >= 100)
-      getDriver().Diag(diag::err_drv_invalid_version_number)
-          << PlatformAndVersion->getAsString(Args, Opts);
   }
 
   DarwinEnvironmentKind Environment = PlatformAndVersion->getEnvironment();
   // Recognize iOS targets with an x86 architecture as the iOS simulator.
   if (Environment == NativeEnvironment && Platform != MacOS &&
-      Platform != DriverKit &&
       PlatformAndVersion->canInferSimulatorFromArch() && getTriple().isX86())
     Environment = Simulator;
 
@@ -2684,18 +2440,13 @@ bool DarwinClang::HasPlatformPrefix(const llvm::Triple &T) const {
 }
 
 // For certain platforms/environments almost all resources (e.g., headers) are
-// located in sub-directories, e.g., for DriverKit they live in
-// <SYSROOT>/System/DriverKit/usr/include (instead of <SYSROOT>/usr/include).
+// located in sub-directories named by the SDK's platform prefix.
 void DarwinClang::AppendPlatformPrefix(SmallString<128> &Path,
                                        const llvm::Triple &T) const {
   if (SDKInfo) {
     const StringRef PlatformPrefix = SDKInfo->getPlatformPrefix(T);
     if (!PlatformPrefix.empty())
       llvm::sys::path::append(Path, PlatformPrefix);
-  } else if (T.isDriverKit()) {
-    // The first version of DriverKit didn't have SDKSettings.json, manually add
-    // its prefix.
-    llvm::sys::path::append(Path, "System", "DriverKit");
   }
 }
 
@@ -2902,16 +2653,6 @@ void DarwinClang::AddGnuCPlusPlusIncludePaths(
         DriverArgs, CC1Args, UsrIncludeCxx, "4.0.0", "i686-apple-darwin8", "");
     break;
 
-  case llvm::Triple::arm:
-  case llvm::Triple::thumb:
-    IsBaseFound =
-        AddGnuCPlusPlusIncludePaths(DriverArgs, CC1Args, UsrIncludeCxx, "4.2.1",
-                                    "arm-apple-darwin10", "v7");
-    IsBaseFound |=
-        AddGnuCPlusPlusIncludePaths(DriverArgs, CC1Args, UsrIncludeCxx, "4.2.1",
-                                    "arm-apple-darwin10", "v6");
-    break;
-
   case llvm::Triple::aarch64:
     IsBaseFound =
         AddGnuCPlusPlusIncludePaths(DriverArgs, CC1Args, UsrIncludeCxx, "4.2.1",
@@ -2981,18 +2722,8 @@ void DarwinClang::AddCCKextLibArgs(const ArgList &Args,
   llvm::sys::path::append(P, "lib", "darwin");
 
   // Use the newer cc_kext for iOS ARM after 6.0.
-  if (isTargetWatchOS()) {
-    llvm::sys::path::append(P, "libclang_rt.cc_kext_watchos.a");
-  } else if (isTargetTvOS()) {
-    llvm::sys::path::append(P, "libclang_rt.cc_kext_tvos.a");
-  } else if (isTargetIPhoneOS()) {
+  if (isTargetIPhoneOS()) {
     llvm::sys::path::append(P, "libclang_rt.cc_kext_ios.a");
-  } else if (isTargetDriverKit()) {
-    // DriverKit doesn't want extra runtime support.
-  } else if (isTargetXROSDevice()) {
-    llvm::sys::path::append(
-        P, llvm::Twine("libclang_rt.cc_kext_") +
-               llvm::Triple::getOSTypeName(llvm::Triple::XROS) + ".a");
   } else {
     llvm::sys::path::append(P, "libclang_rt.cc_kext.a");
   }
@@ -3143,22 +2874,7 @@ bool Darwin::isAlignedAllocationUnavailable() const {
 
   if (isTargetMacCatalyst())
     return TargetVersion < alignedAllocMinVersion(llvm::Triple::MacOSX);
-  switch (TargetPlatform) {
-  case MacOS: // Earlier than 10.13.
-    OS = llvm::Triple::MacOSX;
-    break;
-  case IPhoneOS:
-    OS = llvm::Triple::IOS;
-    break;
-  case TvOS: // Earlier than 11.0.
-    OS = llvm::Triple::TvOS;
-    break;
-  case WatchOS: // Earlier than 4.0.
-    OS = llvm::Triple::WatchOS;
-    break;
-  default: // Always available on newer platforms.
-    return false;
-  }
+  OS = TargetPlatform == MacOS ? llvm::Triple::MacOSX : llvm::Triple::IOS;
 
   return TargetVersion < alignedAllocMinVersion(OS);
 }
@@ -3190,13 +2906,6 @@ sdkSupportsBuiltinModules(const std::optional<DarwinSDKInfo> &SDKInfo) {
     return SDKVersion >= VersionTuple(15U);
   case llvm::Triple::IOS:
     return SDKVersion >= VersionTuple(18U);
-  case llvm::Triple::TvOS:
-    return SDKVersion >= VersionTuple(18U);
-  case llvm::Triple::WatchOS:
-    return SDKVersion >= VersionTuple(11U);
-  case llvm::Triple::XROS:
-    return SDKVersion >= VersionTuple(2U);
-
   // New SDKs support builtin modules from the start.
   default:
     return true;
@@ -3212,10 +2921,7 @@ sizedDeallocMinVersion(llvm::Triple::OSType OS) {
   case llvm::Triple::MacOSX: // Earliest supporting version is 10.12.
     return llvm::VersionTuple(10U, 12U);
   case llvm::Triple::IOS:
-  case llvm::Triple::TvOS: // Earliest supporting version is 10.0.0.
     return llvm::VersionTuple(10U);
-  case llvm::Triple::WatchOS: // Earliest supporting version is 3.0.0.
-    return llvm::VersionTuple(3U);
   }
 
   llvm_unreachable("Unexpected OS");
@@ -3226,23 +2932,7 @@ bool Darwin::isSizedDeallocationUnavailable() const {
 
   if (isTargetMacCatalyst())
     return TargetVersion < sizedDeallocMinVersion(llvm::Triple::MacOSX);
-  switch (TargetPlatform) {
-  case MacOS: // Earlier than 10.12.
-    OS = llvm::Triple::MacOSX;
-    break;
-  case IPhoneOS:
-    OS = llvm::Triple::IOS;
-    break;
-  case TvOS: // Earlier than 10.0.
-    OS = llvm::Triple::TvOS;
-    break;
-  case WatchOS: // Earlier than 3.0.
-    OS = llvm::Triple::WatchOS;
-    break;
-  default:
-    // Always available on newer platforms.
-    return false;
-  }
+  OS = TargetPlatform == MacOS ? llvm::Triple::MacOSX : llvm::Triple::IOS;
 
   return TargetVersion < sizedDeallocMinVersion(OS);
 }
@@ -3448,8 +3138,7 @@ Darwin::TranslateArgs(const DerivedArgList &Args, BoundArch BA) const {
   // FIXME: It would be far better to avoid inserting those -static arguments,
   // but we can't check the deployment target in the translation code until
   // it is set here.
-  if (isTargetWatchOSBased() || isTargetDriverKit() || isTargetXROS() ||
-      (isTargetIOSBased() && !isIPhoneOSVersionLT(6, 0))) {
+  if (isTargetIOSBased() && !isIPhoneOSVersionLT(6, 0)) {
     for (ArgList::iterator it = DAL->begin(), ie = DAL->end(); it != ie; ) {
       Arg *A = *it;
       ++it;
@@ -3463,14 +3152,6 @@ Darwin::TranslateArgs(const DerivedArgList &Args, BoundArch BA) const {
       *it = nullptr;
       ++it;
     }
-  }
-
-  auto Arch = tools::darwin::getArchTypeForMachOArchName(BA.ArchName);
-  if ((Arch == llvm::Triple::arm || Arch == llvm::Triple::thumb)) {
-    if (Args.hasFlag(options::OPT_fomit_frame_pointer,
-                     options::OPT_fno_omit_frame_pointer, false))
-      getDriver().Diag(clang::diag::warn_drv_unsupported_opt_for_target)
-          << "-fomit-frame-pointer" << BA.ArchName;
   }
 
   return DAL;
@@ -3504,17 +3185,8 @@ std::string MachO::GetGlobalDebugPathRemapping() const {
 }
 
 llvm::ExceptionHandling Darwin::GetExceptionModel(const ArgList &Args) const {
-  // Darwin uses SjLj exceptions on ARM.
-  if (getTriple().getArch() != llvm::Triple::arm &&
-      getTriple().getArch() != llvm::Triple::thumb)
-    return llvm::ExceptionHandling::Default;
-
-  // Only watchOS uses the new DWARF/Compact unwinding method.
-  llvm::Triple Triple(ComputeLLVMTriple(Args));
-  if (Triple.isWatchABI())
-    return llvm::ExceptionHandling::DwarfCFI;
-
-  return llvm::ExceptionHandling::SjLj;
+  // Darwin uses SjLj exceptions only on 32-bit ARM.
+  return llvm::ExceptionHandling::Default;
 }
 
 bool Darwin::SupportsEmbeddedBitcode() const {
@@ -3542,19 +3214,7 @@ void Darwin::addMinVersionArgs(const ArgList &Args,
                                ArgStringList &CmdArgs) const {
   VersionTuple TargetVersion = getTripleTargetVersion();
 
-  assert(!isTargetXROS() && "xrOS always uses -platform-version");
-
-  if (isTargetWatchOS())
-    CmdArgs.push_back("-watchos_version_min");
-  else if (isTargetWatchOSSimulator())
-    CmdArgs.push_back("-watchos_simulator_version_min");
-  else if (isTargetTvOS())
-    CmdArgs.push_back("-tvos_version_min");
-  else if (isTargetTvOSSimulator())
-    CmdArgs.push_back("-tvos_simulator_version_min");
-  else if (isTargetDriverKit())
-    CmdArgs.push_back("-driverkit_version_min");
-  else if (isTargetIOSSimulator())
+  if (isTargetIOSSimulator())
     CmdArgs.push_back("-ios_simulator_version_min");
   else if (isTargetIOSBased())
     CmdArgs.push_back("-iphoneos_version_min");
@@ -3599,26 +3259,12 @@ static const char *getPlatformName(Darwin::DarwinPlatformKind Platform,
     if (Environment == Darwin::MacCatalyst)
       return "mac catalyst";
     return "ios";
-  case Darwin::TvOS:
-    return "tvos";
-  case Darwin::WatchOS:
-    return "watchos";
-  case Darwin::XROS:
-    return "xros";
-  case Darwin::DriverKit:
-    return "driverkit";
-  default:
-    break;
   }
   llvm_unreachable("invalid platform");
 }
 
 void Darwin::addPlatformVersionArgs(const llvm::opt::ArgList &Args,
                                     llvm::opt::ArgStringList &CmdArgs) const {
-  // Firmware doesn't use -platform_version.
-  if (TargetPlatform == DarwinPlatformKind::Firmware)
-    return MachO::addPlatformVersionArgs(Args, CmdArgs);
-
   auto EmitPlatformVersionArg =
       [&](const VersionTuple &TV, Darwin::DarwinPlatformKind TargetPlatform,
           Darwin::DarwinEnvironmentKind TargetEnvironment,
@@ -3632,11 +3278,10 @@ void Darwin::addPlatformVersionArgs(const llvm::opt::ArgList &Args,
           PlatformName += "-simulator";
         CmdArgs.push_back(Args.MakeArgString(PlatformName));
         VersionTuple TargetVersion = TV.withoutBuild();
-        if ((TargetPlatform == Darwin::IPhoneOS ||
-             TargetPlatform == Darwin::TvOS) &&
+        if (TargetPlatform == Darwin::IPhoneOS &&
             getTriple().getArchName() == "arm64e" &&
             TargetVersion.getMajor() < 14) {
-          // arm64e slice is supported on iOS/tvOS 14+ only.
+          // arm64e slice is supported on iOS 14+ only.
           TargetVersion = VersionTuple(14, 0);
         }
         VersionTuple MinTgtVers = TT.getMinimumSupportedOSVersion();
@@ -3785,10 +3430,6 @@ static void addDefaultCRTLinkArgs(const Darwin &D, const ArgList &Args,
 
 void Darwin::addStartObjectFileArgs(const ArgList &Args,
                                     ArgStringList &CmdArgs) const {
-  // Firmware uses the "bare metal" start object file args.
-  if (isTargetFirmware())
-    return MachO::addStartObjectFileArgs(Args, CmdArgs);
-
   // Derived from startfile spec.
   if (Args.hasArg(options::OPT_dynamiclib))
     addDynamicLibLinkArgs(*this, Args, CmdArgs);
@@ -3814,7 +3455,7 @@ void Darwin::CheckObjCARC() const {
   ensureTargetInitialized();
   if (!isTargetInitialized())
     return;
-  if (isTargetIOSBased() || isTargetWatchOSBased() || isTargetXROS() ||
+  if (isTargetIOSBased() ||
       (isTargetMacOSBased() && !isMacosxVersionLT(10, 6)))
     return;
   getDriver().Diag(diag::err_arc_unsupported_on_toolchain);

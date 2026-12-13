@@ -265,9 +265,6 @@ const char *llvm::archToWindowsSDKArch(Triple::ArchType Arch) {
     return "x86";
   case Triple::ArchType::x86_64:
     return "x64";
-  case Triple::ArchType::arm:
-  case Triple::ArchType::thumb:
-    return "arm";
   case Triple::ArchType::aarch64:
     return "arm64";
   default:
@@ -283,9 +280,6 @@ const char *llvm::archToLegacyVCArch(Triple::ArchType Arch) {
     return "";
   case Triple::ArchType::x86_64:
     return "amd64";
-  case Triple::ArchType::arm:
-  case Triple::ArchType::thumb:
-    return "arm";
   case Triple::ArchType::aarch64:
     return "arm64";
   default:
@@ -299,9 +293,6 @@ const char *llvm::archToDevDivInternalArch(Triple::ArchType Arch) {
     return "i386";
   case Triple::ArchType::x86_64:
     return "amd64";
-  case Triple::ArchType::arm:
-  case Triple::ArchType::thumb:
-    return "arm";
   case Triple::ArchType::aarch64:
     return "arm64";
   default:
@@ -322,10 +313,6 @@ bool llvm::appendArchToWindowsSDKLibPath(int SDKMajor, SmallString<128> LibPath,
     case Triple::x86_64:
       sys::path::append(LibPath, "x64");
       break;
-    case Triple::arm:
-    case Triple::thumb:
-      // It is not necessary to link against Windows SDK 7.x when targeting ARM.
-      return false;
     default:
       return false;
     }

@@ -253,11 +253,7 @@ static unsigned getAvailabilityDiagnosticKind(
   // for declarations that were introduced in iOS 11 (macOS 10.13, ...) or
   // later.
   case llvm::Triple::IOS:
-  case llvm::Triple::TvOS:
     ForceAvailabilityFromVersion = VersionTuple(/*Major=*/11);
-    break;
-  case llvm::Triple::WatchOS:
-    ForceAvailabilityFromVersion = VersionTuple(/*Major=*/4);
     break;
   case llvm::Triple::Darwin:
   case llvm::Triple::MacOSX:

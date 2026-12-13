@@ -33,7 +33,6 @@ offloading::getOffloadingEntryInitializer(Module &M, object::OffloadKind Kind,
                                           Constant *Addr, StringRef Name,
                                           uint64_t Size, uint32_t Flags,
                                           uint64_t Data, Constant *AuxAddr) {
-  const llvm::Triple &Triple = M.getTargetTriple();
   Type *PtrTy = PointerType::getUnqual(M.getContext());
   Type *Int64Ty = Type::getInt64Ty(M.getContext());
   Type *Int32Ty = Type::getInt32Ty(M.getContext());
@@ -41,8 +40,7 @@ offloading::getOffloadingEntryInitializer(Module &M, object::OffloadKind Kind,
 
   Constant *AddrName = ConstantDataArray::getString(M.getContext(), Name);
 
-  StringRef Prefix =
-      Triple.isNVPTX() ? "$offloading$entry_name" : ".offloading.entry_name";
+  StringRef Prefix = ".offloading.entry_name";
 
   // Create the constant string used to look up the symbol in the device.
   auto *Str =
@@ -88,8 +86,7 @@ GlobalVariable *offloading::emitOffloadingEntry(
   auto [EntryInitializer, NameGV] = getOffloadingEntryInitializer(
       M, Kind, Addr, Name, Size, Flags, Data, AuxAddr);
 
-  StringRef Prefix =
-      Triple.isNVPTX() ? "$offloading$entry$" : ".offloading.entry.";
+  StringRef Prefix = ".offloading.entry.";
   auto *Entry = new GlobalVariable(
       M, getEntryTy(M),
       /*isConstant=*/true, GlobalValue::WeakAnyLinkage, EntryInitializer,

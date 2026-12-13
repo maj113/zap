@@ -31,10 +31,6 @@ static bool useCompactUnwind(const Triple &T) {
   if (T.getArch() == Triple::aarch64 || T.getArch() == Triple::aarch64_32)
     return true;
 
-  // armv7k always has it.
-  if (T.isWatchABI())
-    return true;
-
   // Use it on newer version of OS X.
   if (T.isMacOSX() && !T.isMacOSXVersionLT(10, 6))
     return true;
@@ -45,10 +41,6 @@ static bool useCompactUnwind(const Triple &T) {
 
   // The rest of the simulators always have it.
   if (T.isSimulatorEnvironment())
-    return true;
-
-  // XROS always has it.
-  if (T.isXROS())
     return true;
 
   return false;
@@ -75,8 +67,7 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
     OmitDwarfIfHaveCompactUnwind = true;
     break;
   case EmitDwarfUnwindType::Default:
-    OmitDwarfIfHaveCompactUnwind =
-        T.isWatchABI() || SupportsCompactUnwindWithoutEHFrame;
+    OmitDwarfIfHaveCompactUnwind = SupportsCompactUnwindWithoutEHFrame;
     break;
   }
 
@@ -316,11 +307,7 @@ void MCObjectFileInfo::initELFMCObjectFileInfo(const Triple &T, bool Large) {
     break;
   }
 
-  // Solaris requires different flags for .eh_frame to seemingly every other
-  // platform.
   unsigned EHSectionFlags = ELF::SHF_ALLOC;
-  if (T.isOSSolaris() && T.getArch() != Triple::x86_64)
-    EHSectionFlags |= ELF::SHF_WRITE;
 
   // ELF
   BSSSection = Ctx->getELFSection(".bss", ELF::SHT_NOBITS,
@@ -780,8 +767,7 @@ MCObjectFileInfo::getCallGraphSection(const MCSection &TextSec) const {
 
 MCSection *
 MCObjectFileInfo::getStackSizesSection(const MCSection &TextSec) const {
-  if ((Ctx->getObjectFileType() != MCContext::IsELF) ||
-      Ctx->getTargetTriple().isPS4())
+  if (Ctx->getObjectFileType() != MCContext::IsELF)
     return StackSizesSection;
 
   const MCSectionELF &ElfSec = static_cast<const MCSectionELF &>(TextSec);

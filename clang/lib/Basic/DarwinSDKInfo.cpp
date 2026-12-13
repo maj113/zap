@@ -83,18 +83,11 @@ parseOSAndEnvironment(std::optional<StringRef> XcodePlatform) {
       llvm::StringSwitch<llvm::Triple::OSType>(*XcodePlatform)
           .Case("macosx", llvm::Triple::MacOSX)
           .Cases({"iphoneos", "iphonesimulator"}, llvm::Triple::IOS)
-          .Cases({"appletvos", "appletvsimulator"}, llvm::Triple::TvOS)
-          .Cases({"watchos", "watchsimulator"}, llvm::Triple::WatchOS)
-          .Case("bridgeos", llvm::Triple::BridgeOS)
-          .Cases({"xros", "xrsimulator"}, llvm::Triple::XROS)
-          .Case("driverkit", llvm::Triple::DriverKit)
           .Default(llvm::Triple::UnknownOS);
 
   llvm::Triple::EnvironmentType Environment =
       llvm::StringSwitch<llvm::Triple::EnvironmentType>(*XcodePlatform)
-          .Cases({"iphonesimulator", "appletvsimulator", "watchsimulator",
-                  "xrsimulator"},
-                 llvm::Triple::Simulator)
+          .Case("iphonesimulator", llvm::Triple::Simulator)
           .Default(llvm::Triple::UnknownEnvironment);
 
   return {OS, Environment};
@@ -116,12 +109,6 @@ legacyPlatformInfos(llvm::Triple::OSType SDKOS,
     // macOS 10.15 also has a Mac Catalyst supported target, but Mac Catalyst
     // was new in that version so omit it for older versions.
     break;
-  case llvm::Triple::DriverKit:
-    // DriverKit 19.0 only had SDKSettings.plist, which isn't used. So this code
-    // path is used in 19.x as well, not just earlier versions.
-    PlatformInfos.push_back(
-        {{llvm::Triple("x86_64-apple-driverkit")}, "/System/DriverKit"});
-    break;
   case llvm::Triple::IOS:
     switch (SDKEnvironment) {
     case llvm::Triple::UnknownEnvironment:
@@ -137,40 +124,6 @@ legacyPlatformInfos(llvm::Triple::OSType SDKOS,
     default:
       break;
     }
-    break;
-  case llvm::Triple::TvOS:
-    switch (SDKEnvironment) {
-    case llvm::Triple::UnknownEnvironment:
-      PlatformInfos.push_back({{llvm::Triple("arm64-apple-tvos")}, ""});
-      break;
-    case llvm::Triple::Simulator:
-      PlatformInfos.push_back(
-          {{llvm::Triple("x86_64-apple-tvos-simulator")}, ""});
-      break;
-    default:
-      break;
-    }
-    break;
-  case llvm::Triple::WatchOS:
-    switch (SDKEnvironment) {
-    case llvm::Triple::UnknownEnvironment:
-      PlatformInfos.push_back({{llvm::Triple("armv7k-apple-watchos"),
-                                llvm::Triple("arm64_32-apple-watchos")},
-                               ""});
-      break;
-    case llvm::Triple::Simulator:
-      PlatformInfos.push_back(
-          {{llvm::Triple("x86_64-apple-watchos-simulator")}, ""});
-      break;
-    default:
-      break;
-    }
-    break;
-  case llvm::Triple::BridgeOS:
-    PlatformInfos.push_back({{llvm::Triple("armv7-apple-bridgeos"),
-                              llvm::Triple("armv7s-apple-bridgeos"),
-                              llvm::Triple("arm64-apple-bridgeos")},
-                             ""});
     break;
   default:
     break;
@@ -221,15 +174,8 @@ static DarwinSDKInfo::PlatformInfoStorageType parsePlatformInfos(
     // Ignore iosmac value if it exists.
     if ((PlatformOrVariant != "iosmac") || (Version >= VersionTuple(99))) {
       auto PlatformPrefix = SupportedTarget->getString("SystemPrefix");
-      if (PlatformPrefix) {
+      if (PlatformPrefix)
         EffectivePlatformPrefix = *PlatformPrefix;
-      } else {
-        // Older SDKs don't have SystemPrefix in SupportedTargets, manually add
-        // their prefixes.
-        if ((Triples[0].getOS() == llvm::Triple::DriverKit) &&
-            (Version < VersionTuple(22, 1)))
-          EffectivePlatformPrefix = "/System/DriverKit";
-      }
     }
 
     if (PlatformOrVariant == XcodePlatform)

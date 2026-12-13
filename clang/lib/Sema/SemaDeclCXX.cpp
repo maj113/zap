@@ -2823,8 +2823,7 @@ CXXBaseSpecifier *Sema::CheckBaseSpecifier(CXXRecordDecl *Class,
     }
 
     // For the MS ABI, propagate DLL attributes to base class templates.
-    if (Context.getTargetInfo().getCXXABI().isMicrosoft() ||
-        Context.getTargetInfo().getTriple().isPS()) {
+    if (Context.getTargetInfo().getCXXABI().isMicrosoft()) {
       if (Attr *ClassAttr = getDLLAttr(Class)) {
         if (auto *BaseSpec =
                 dyn_cast<ClassTemplateSpecializationDecl>(BaseDecl)) {
@@ -6593,8 +6592,7 @@ void Sema::checkClassLevelDLLAttribute(CXXRecordDecl *Class) {
   // linkage. This occurs when the template class has been instantiated with
   // a template parameter which itself has internal linkage.
   // We drop the attribute to avoid exporting or importing any members.
-  if ((Context.getTargetInfo().getCXXABI().isMicrosoft() ||
-       Context.getTargetInfo().getTriple().isPS()) &&
+  if (Context.getTargetInfo().getCXXABI().isMicrosoft() &&
       (!Class->isExternallyVisible() && Class->hasExternalFormalLinkage())) {
     Class->dropAttrs<DLLExportAttr, DLLImportAttr>();
     return;

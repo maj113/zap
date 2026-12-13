@@ -28,10 +28,6 @@ using namespace llvm;
 void MCAsmInfoELF::anchor() {}
 
 MCSection *MCAsmInfoELF::getStackSection(MCContext &Ctx, bool Exec) const {
-  // Solaris doesn't know/doesn't care about .note.GNU-stack sections, so
-  // don't emit them.
-  if (Ctx.getTargetTriple().isOSSolaris())
-    return nullptr;
   return Ctx.getELFSection(".note.GNU-stack", ELF::SHT_PROGBITS,
                            Exec ? ELF::SHF_EXECINSTR : 0U);
 }
@@ -123,11 +119,6 @@ void MCAsmInfoELF::printSwitchToSection(const MCSection &Section,
     OS << 'G';
   if (Sec.Flags & ELF::SHF_GNU_RETAIN)
     OS << 'R';
-
-  // If there are os-specific flags, print them.
-  if (T.isOSSolaris())
-    if (Sec.Flags & ELF::SHF_SUNW_NODISCARD)
-      OS << 'R';
 
   // If there are tarSec.get-specific flags, print them.
   if (T.isAArch64()) {

@@ -4699,10 +4699,6 @@ bool AttributedType::isMSTypeSpec() const {
   llvm_unreachable("invalid attr kind");
 }
 
-bool AttributedType::isWebAssemblyFuncrefSpec() const {
-  return getAttrKind() == attr::WebAssemblyFuncref;
-}
-
 bool AttributedType::isCallingConv() const {
   // FIXME: Generate this with TableGen.
   switch (getAttrKind()) {
@@ -4728,8 +4724,6 @@ bool AttributedType::isCallingConv() const {
   case attr::PreserveAll:
   case attr::M68kRTD:
   case attr::PreserveNone:
-  case attr::RISCVVectorCC:
-  case attr::RISCVVLSCC:
     return true;
   }
   llvm_unreachable("invalid attr kind");

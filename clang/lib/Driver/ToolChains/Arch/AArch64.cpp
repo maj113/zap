@@ -43,20 +43,6 @@ static std::string getAArch64TargetCPUByTriple(const llvm::Triple &Triple) {
       return "apple-a10";
   }
 
-  if (Triple.isWatchOS()) {
-    assert(!Triple.isSimulatorEnvironment() && "watchossim should be mac-like");
-    // arm64_32/arm64e watchOS requires S4 before watchOS 26, S6 after.
-    if (Triple.getArch() == llvm::Triple::aarch64_32 || Triple.isArm64e())
-      return Triple.isOSVersionLT(26) ? "apple-s4" : "apple-s6";
-    // arm64 (non-e, non-32) watchOS comes later, and requires S9 anyway.
-    return "apple-s9";
-  }
-
-  if (Triple.isXROS()) {
-    // The xrOS simulator runs on M1 as well, it should have been covered above.
-    assert(!Triple.isSimulatorEnvironment() && "xrossim should be mac-like");
-    return "apple-a12";
-  }
   // arm64e requires v8.3a and only runs on apple-a12 and later CPUs.
   if (Triple.isArm64e())
     return "apple-a12";
@@ -404,8 +390,7 @@ void aarch64::getAArch64TargetFeatures(const Driver &D,
     if (A->getOption().matches(options::OPT_mstrict_align) ||
         A->getOption().matches(options::OPT_mno_unaligned_access))
       Features.push_back("+strict-align");
-  } else if (Triple.isOSOpenBSD())
-    Features.push_back("+strict-align");
+  }
 
   // Generate execute-only output (no data access to code sections).
   // This only makes sense for the compiler, not for the assembler.
@@ -534,14 +519,10 @@ void aarch64::getAArch64TargetFeatures(const Driver &D,
   } else if (Extensions.BaseArch &&
              Extensions.BaseArch->Version.getMajor() == 8 &&
              Extensions.BaseArch->Version.getMinor() == 0) {
-    if (Triple.isAndroid() || Triple.isOHOSFamily()) {
+    if (Triple.isAndroid()) {
       // Enabled A53 errata (835769) workaround by default on android, providing
       // that the architecture allows running on a cortex-a53.
       Features.push_back("+fix-cortex-a53-835769");
-    } else if (Triple.isOSFuchsia()) {
-      std::string CPU = getCPUName(D, Args, Triple);
-      if (CPU.empty() || CPU == "generic" || CPU == "cortex-a53")
-        Features.push_back("+fix-cortex-a53-835769");
     }
   }
 

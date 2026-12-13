@@ -33,8 +33,6 @@ public:
   void addLibStdCxxIncludePaths(
       const llvm::opt::ArgList &DriverArgs,
       llvm::opt::ArgStringList &CC1Args) const override;
-  void AddIAMCUIncludeArgs(const llvm::opt::ArgList &DriverArgs,
-                           llvm::opt::ArgStringList &CC1Args) const override;
   RuntimeLibType GetDefaultRuntimeLibType() const override;
   unsigned GetDefaultDwarfVersion() const override;
   CXXStdlibType GetDefaultCXXStdlibType() const override;
@@ -48,10 +46,6 @@ public:
       const llvm::opt::ArgList &Args, BoundArch BA = {},
       types::ID InputType = types::TY_INVALID) const override;
   std::string computeSysRoot() const override;
-  void
-  addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args,
-                        BoundArch BA) const override;
 
   std::string getDynamicLinker(const llvm::opt::ArgList &Args) const override;
 

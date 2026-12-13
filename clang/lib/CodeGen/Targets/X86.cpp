@@ -109,7 +109,6 @@ class X86_32ABIInfo : public ABIInfo {
   bool IsRetSmallStructInRegABI;
   bool IsWin32StructABI;
   bool IsSoftFloatABI;
-  bool IsMCUABI;
   bool IsLinuxABI;
   unsigned DefaultNumRegisterParameters;
 
@@ -175,7 +174,6 @@ public:
       : ABIInfo(CGT), IsDarwinVectorABI(DarwinVectorABI),
         IsRetSmallStructInRegABI(RetSmallStructInRegABI),
         IsWin32StructABI(Win32StructABI), IsSoftFloatABI(SoftFloatABI),
-        IsMCUABI(CGT.getTarget().getTriple().isOSIAMCU()),
         IsLinuxABI(CGT.getTarget().getTriple().isOSLinux() ||
                    CGT.getTarget().getTriple().isOSCygMing()),
         DefaultNumRegisterParameters(NumRegisterParameters) {}
@@ -332,8 +330,7 @@ bool X86_32ABIInfo::shouldReturnTypeInRegister(QualType Ty,
   uint64_t Size = Context.getTypeSize(Ty);
 
   // For i386, type must be register sized.
-  // For the MCU ABI, it only needs to be <= 8-byte
-  if ((IsMCUABI && Size > 64) || (!IsMCUABI && !isRegisterSize(Size)))
+  if (!isRegisterSize(Size))
    return false;
 
   if (Ty->isVectorType()) {
@@ -476,8 +473,7 @@ ABIArgInfo X86_32ABIInfo::getIndirectReturnResult(QualType RetTy, CCState &State
   if (State.CC != llvm::CallingConv::X86_FastCall &&
       State.CC != llvm::CallingConv::X86_VectorCall && State.FreeRegs) {
     --State.FreeRegs;
-    if (!IsMCUABI)
-      return getNaturalAlignIndirectInReg(RetTy);
+    return getNaturalAlignIndirectInReg(RetTy);
   }
   return getNaturalAlignIndirect(
       RetTy, /*AddrSpace=*/getDataLayout().getAllocaAddrSpace(),
@@ -617,8 +613,7 @@ ABIArgInfo X86_32ABIInfo::getIndirectResult(QualType Ty, bool ByVal,
   if (!ByVal) {
     if (State.FreeRegs) {
       --State.FreeRegs; // Non-byval indirects just use one pointer.
-      if (!IsMCUABI)
-        return getNaturalAlignIndirectInReg(Ty);
+      return getNaturalAlignIndirectInReg(Ty);
     }
     return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace(),
                                    false);
@@ -743,7 +738,7 @@ X86_32ABIInfo::Class X86_32ABIInfo::classify(QualType Ty) const {
 
 bool X86_32ABIInfo::updateFreeRegs(QualType Ty, CCState &State) const {
   Class C = classify(Ty);
-  if (C == AlwaysStack && !IsMCUABI)
+  if (C == AlwaysStack)
     return false;
   if (C == Float && !IsSoftFloatABI)
     return false;
@@ -754,18 +749,9 @@ bool X86_32ABIInfo::updateFreeRegs(QualType Ty, CCState &State) const {
   if (SizeInRegs == 0)
     return false;
 
-  if (!IsMCUABI) {
-    if (SizeInRegs > State.FreeRegs) {
-      State.FreeRegs = 0;
-      return false;
-    }
-  } else {
-    // The MCU psABI allows passing parameters in-reg even if there are
-    // earlier parameters that are passed on the stack. Also,
-    // it does not allow passing >8-byte structs in-register,
-    // even if there are 3 free registers available.
-    if (SizeInRegs > State.FreeRegs || SizeInRegs > 2)
-      return false;
+  if (SizeInRegs > State.FreeRegs) {
+    State.FreeRegs = 0;
+    return false;
   }
 
   State.FreeRegs -= SizeInRegs;
@@ -782,13 +768,10 @@ bool X86_32ABIInfo::shouldAggregateUseDirect(QualType Ty, CCState &State,
     return false;
 
   NeedsPadding = false;
-  InReg = !IsMCUABI;
+  InReg = true;
 
   if (!updateFreeRegs(Ty, State))
     return false;
-
-  if (IsMCUABI)
-    return true;
 
   if (State.CC == llvm::CallingConv::X86_FastCall ||
       State.CC == llvm::CallingConv::X86_VectorCall ||
@@ -817,8 +800,8 @@ bool X86_32ABIInfo::shouldPrimitiveUseInReg(QualType Ty, CCState &State) const {
   if (!IsPtrOrInt && State.CC == llvm::CallingConv::X86_RegCall)
     return false;
 
-  // Return true to apply inreg to all legal parameters except for MCU targets.
-  return !IsMCUABI;
+  // Return true to apply inreg to all legal parameters.
+  return true;
 }
 
 void X86_32ABIInfo::runVectorCallFirstPass(CGFunctionInfo &FI, CCState &State) const {
@@ -949,9 +932,7 @@ ABIArgInfo X86_32ABIInfo::classifyArgumentType(QualType Ty, CCState &State,
     // of those arguments will match the struct. This is important because the
     // LLVM backend isn't smart enough to remove byval, which inhibits many
     // optimizations.
-    // Don't do this for the MCU if there are still free integer registers
-    // (see X86_64 ABI for full explanation).
-    if (TI.Width <= 4 * 32 && (!IsMCUABI || State.FreeRegs == 0) &&
+    if (TI.Width <= 4 * 32 &&
         canExpandIndirectArgument(Ty))
       return ABIArgInfo::getExpandWithPadding(
           IsFastCall || IsVectorCall || IsRegCall, PaddingType);
@@ -1013,9 +994,7 @@ ABIArgInfo X86_32ABIInfo::classifyArgumentType(QualType Ty, CCState &State,
 
 void X86_32ABIInfo::computeInfo(CGFunctionInfo &FI) const {
   CCState State(FI);
-  if (IsMCUABI)
-    State.FreeRegs = 3;
-  else if (State.CC == llvm::CallingConv::X86_FastCall) {
+  if (State.CC == llvm::CallingConv::X86_FastCall) {
     State.FreeRegs = 2;
     State.FreeSSERegs = 3;
   } else if (State.CC == llvm::CallingConv::X86_VectorCall) {
@@ -1041,8 +1020,7 @@ void X86_32ABIInfo::computeInfo(CGFunctionInfo &FI) const {
     // return value was sret and put it in a register ourselves if appropriate.
     if (State.FreeRegs) {
       --State.FreeRegs;  // The sret parameter consumes a register.
-      if (!IsMCUABI)
-        FI.getReturnInfo().setInReg(true);
+      FI.getReturnInfo().setInReg(true);
     }
   }
 
@@ -1207,18 +1185,7 @@ bool X86_32TargetCodeGenInfo::isStructReturnInRegABI(
     return true;
   }
 
-  if (Triple.isOSDarwin() || Triple.isOSIAMCU())
-    return true;
-
-  switch (Triple.getOS()) {
-  case llvm::Triple::DragonFly:
-  case llvm::Triple::FreeBSD:
-  case llvm::Triple::OpenBSD:
-  case llvm::Triple::Win32:
-    return true;
-  default:
-    return false;
-  }
+  return Triple.isOSDarwin() || Triple.isOSWindows();
 }
 
 static void addX86InterruptAttrs(const FunctionDecl *FD, llvm::GlobalValue *GV,
@@ -1432,9 +1399,7 @@ class X86_64ABIInfo : public ABIInfo {
       return false;
 
     const llvm::Triple &Triple = getTarget().getTriple();
-    if (Triple.isOSDarwin() || Triple.isPS() || Triple.isOSFreeBSD())
-      return false;
-    return true;
+    return !Triple.isOSDarwin();
   }
 
   // GCC classifies vectors of __int128 as memory.
@@ -1445,17 +1410,13 @@ class X86_64ABIInfo : public ABIInfo {
       return false;
 
     const llvm::Triple &T = getTarget().getTriple();
-    return T.isOSLinux() || T.isOSNetBSD();
+    return T.isOSLinux();
   }
 
   bool returnCXXRecordGreaterThan128InMem() const {
-    // Clang <= 20.0 did not do this, and PlayStation does not do this.
-    if (getContext().getLangOpts().isCompatibleWith(
-            LangOptions::ClangABI::Ver20) ||
-        getTarget().getTriple().isPS())
-      return false;
-
-    return true;
+    // Clang <= 20.0 did not do this.
+    return !getContext().getLangOpts().isCompatibleWith(
+        LangOptions::ClangABI::Ver20);
   }
 
   X86AVXABILevel AVXLevel;
@@ -1928,10 +1889,8 @@ void X86_64ABIInfo::postMerge(unsigned AggregateSize, Class &Lo,
 static X86AVXABILevel getEffectiveX86AVXABILevel(CodeGenTypes &CGT,
                                                  X86AVXABILevel GlobalAVXLevel,
                                                  const FunctionDecl *FD) {
-  // Always return global AVX level on PlayStation.
-  if (CGT.getTarget().getTriple().isPS() ||
-      CGT.getContext().getLangOpts().getClangABICompat() <=
-          LangOptions::ClangABI::Ver23) {
+  if (CGT.getContext().getLangOpts().getClangABICompat() <=
+      LangOptions::ClangABI::Ver23) {
     return GlobalAVXLevel;
   }
 
@@ -2294,12 +2253,10 @@ void X86_64ABIInfo::classify(QualType Ty, uint64_t OffsetBase, Class &Lo,
     // Classify the fields one at a time, merging the results.
     unsigned idx = 0;
     bool UseClang11Compat = getContext().getLangOpts().isCompatibleWith(
-                                LangOptions::ClangABI::Ver11) ||
-                            getContext().getTargetInfo().getTriple().isPS();
+        LangOptions::ClangABI::Ver11);
     bool ClassifyUnnamedBitFields =
         getContext().getLangOpts().getClangABICompat() >
-            LangOptions::ClangABI::Ver23 &&
-        !getContext().getTargetInfo().getTriple().isPS();
+        LangOptions::ClangABI::Ver23;
     bool IsUnion = RT->isUnionType() && !UseClang11Compat;
 
     for (RecordDecl::field_iterator i = RD->field_begin(), e = RD->field_end();
@@ -3694,7 +3651,7 @@ ABIArgInfo WinX86_64ABIInfo::classify(QualType Ty, unsigned &FreeSSERegs,
           case llvm::CallingConv::Win64:
             return true;
           case llvm::CallingConv::C:
-            return getTarget().getTriple().isOSWindowsOrUEFI();
+            return getTarget().getTriple().isOSWindows();
           default:
             return false;
           }

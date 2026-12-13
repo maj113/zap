@@ -5149,8 +5149,7 @@ public:
   EnforceTCBLeafAttr *mergeEnforceTCBLeafAttr(Decl *D,
                                               const EnforceTCBLeafAttr &AL);
 
-  /// Helper for delayed processing TransparentUnion or
-  /// BPFPreserveAccessIndexAttr attribute.
+  /// Helper for delayed processing of the TransparentUnion attribute.
   void ProcessDeclAttributeDelayed(Decl *D,
                                    const ParsedAttributesView &AttrList);
 

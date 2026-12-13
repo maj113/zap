@@ -187,22 +187,8 @@ static void restoreIPandDebugLoc(llvm::IRBuilderBase &Builder,
   }
 }
 
-static bool hasGridValue(const Triple &T) {
-  return T.isAMDGPU() || T.isNVPTX() || T.isSPIRV();
-}
-
+// Grid values only exist for the GPU targets, which Zap does not have.
 static const omp::GV &getGridValue(const Triple &T, Function *Kernel) {
-  if (T.isAMDGPU()) {
-    StringRef Features =
-        Kernel->getFnAttribute("target-features").getValueAsString();
-    if (Features.count("+wavefrontsize64"))
-      return omp::getAMDGPUGridValues<64>();
-    return omp::getAMDGPUGridValues<32>();
-  }
-  if (T.isNVPTX())
-    return omp::NVPTXGridValues;
-  if (T.isSPIRV())
-    return omp::SPIRVGridValues;
   llvm_unreachable("No grid value available for this architecture!");
 }
 
@@ -7875,12 +7861,6 @@ OpenMPIRBuilder::getOpenMPDefaultSimdAlign(const Triple &TargetTriple,
       return 256;
     return 128;
   }
-  if (TargetTriple.isPPC())
-    return 128;
-  if (TargetTriple.isWasm())
-    return 128;
-  if (TargetTriple.isSystemZ())
-    return 64;
   return 0;
 }
 
@@ -8873,26 +8853,6 @@ Constant *OpenMPIRBuilder::emitKernelEnvironment(
   // Don't derive or write thread bounds for Bare kernels.
   int32_t MaxThreadsVal = Attrs.MaxThreads.front();
   if (Attrs.ExecFlags != omp::OMP_TGT_EXEC_MODE_BARE) {
-    // If MaxThreads is not set and needs adjustment, select the maximum
-    // between the default workgroup size and the MinThreads value. This is
-    // only meaningful for targets with a known grid value (i.e. GPUs); for
-    // other targets (e.g. host kernels) leave it unset so the runtime falls
-    // back to its own device-specific default.
-    if (MaxThreadsVal < 0 && UseDefaultMaxThreads && hasGridValue(T))
-      MaxThreadsVal =
-          std::max(int32_t(getGridValue(T, Kernel).GV_Default_WG_Size),
-                   Attrs.MinThreads.front());
-
-    // Generic mode runs the main thread on a warp of its own, past
-    // thread_limit. Reserve the widest warp any target has. Not on SPIR-V,
-    // causes problems with Level Zero.
-    if (MaxThreadsVal > 0 &&
-        Attrs.ExecFlags == omp::OMP_TGT_EXEC_MODE_GENERIC && hasGridValue(T) &&
-        !T.isSPIRV())
-      MaxThreadsVal = int32_t(
-          std::min<int64_t>(int64_t(MaxThreadsVal) + 64,
-                            int64_t(getGridValue(T, Kernel).GV_Max_WG_Size)));
-
     if (MaxThreadsVal > 0)
       writeThreadBoundsForKernel(T, *Kernel, Attrs.MinThreads.front(),
                                  MaxThreadsVal);
@@ -9055,20 +9015,6 @@ OpenMPIRBuilder::readThreadBoundsForKernel(const Triple &T, Function &Kernel) {
   int32_t ThreadLimit =
       Kernel.getFnAttributeAsParsedInteger("omp_target_thread_limit");
 
-  if (T.isAMDGPU()) {
-    const auto &Attr = Kernel.getFnAttribute("amdgpu-flat-work-group-size");
-    if (!Attr.isValid() || !Attr.isStringAttribute())
-      return {0, ThreadLimit};
-    auto [LBStr, UBStr] = Attr.getValueAsString().split(',');
-    int32_t LB, UB;
-    if (!llvm::to_integer(UBStr, UB, 10))
-      return {0, ThreadLimit};
-    UB = ThreadLimit ? std::min(ThreadLimit, UB) : UB;
-    if (!llvm::to_integer(LBStr, LB, 10))
-      return {0, UB};
-    return {LB, UB};
-  }
-
   if (Kernel.hasFnAttribute(NVVMAttr::MaxNTID)) {
     int32_t UB = Kernel.getFnAttributeAsParsedInteger(NVVMAttr::MaxNTID);
     return {0, ThreadLimit ? std::min(ThreadLimit, UB) : UB};
@@ -9081,12 +9027,6 @@ void OpenMPIRBuilder::writeThreadBoundsForKernel(const Triple &T,
                                                  int32_t UB) {
   Kernel.addFnAttr("omp_target_thread_limit", std::to_string(UB));
 
-  if (T.isAMDGPU()) {
-    Kernel.addFnAttr("amdgpu-flat-work-group-size",
-                     llvm::utostr(LB) + "," + llvm::utostr(UB));
-    return;
-  }
-
   updateNVPTXAttr(Kernel, NVVMAttr::MaxNTID, UB, true);
 }
 
@@ -9098,13 +9038,6 @@ OpenMPIRBuilder::readTeamBoundsForKernel(const Triple &, Function &Kernel) {
 
 void OpenMPIRBuilder::writeTeamsForKernel(const Triple &T, Function &Kernel,
                                           int32_t LB, int32_t UB) {
-  if (UB > 0) {
-    if (T.isNVPTX())
-      Kernel.addFnAttr(NVVMAttr::MaxClusterRank, llvm::utostr(UB));
-    if (T.isAMDGPU())
-      Kernel.addFnAttr("amdgpu-max-num-workgroups", llvm::utostr(UB) + ",1,1");
-  }
-
   Kernel.addFnAttr("omp_target_num_teams", std::to_string(LB));
 }
 
@@ -9115,12 +9048,6 @@ void OpenMPIRBuilder::setOutlinedTargetRegionFunctionAttributes(
     // TODO: Determine if DSO local can be set to true.
     OutlinedFn->setDSOLocal(false);
     OutlinedFn->setVisibility(GlobalValue::ProtectedVisibility);
-    if (T.isAMDGCN())
-      OutlinedFn->setCallingConv(CallingConv::AMDGPU_KERNEL);
-    else if (T.isNVPTX())
-      OutlinedFn->setCallingConv(CallingConv::PTX_Kernel);
-    else if (T.isSPIRV())
-      OutlinedFn->setCallingConv(CallingConv::SPIR_KERNEL);
   }
 }
 
@@ -10626,19 +10553,10 @@ GlobalVariable *OpenMPIRBuilder::getOrCreateInternalVariable(
     // create different versions of the function for different OMP internal
     // variables.
     const DataLayout &DL = M.getDataLayout();
-    // TODO: Investigate why AMDGPU expects AS 0 for globals even though the
-    // default global AS is 1.
-    // See double-target-call-with-declare-target.f90 and
-    // declare-target-vars-in-target-region.f90 libomptarget
-    // tests.
-    unsigned AddressSpaceVal = AddressSpace ? *AddressSpace
-                               : M.getTargetTriple().isAMDGPU()
-                                   ? 0
-                                   : DL.getDefaultGlobalsAddressSpace();
-    auto Linkage = this->M.getTargetTriple().isWasm()
-                       ? GlobalValue::InternalLinkage
-                       : GlobalValue::CommonLinkage;
-    auto *GV = new GlobalVariable(M, Ty, /*IsConstant=*/false, Linkage,
+    unsigned AddressSpaceVal =
+        AddressSpace ? *AddressSpace : DL.getDefaultGlobalsAddressSpace();
+    auto *GV = new GlobalVariable(M, Ty, /*IsConstant=*/false,
+                                  GlobalValue::CommonLinkage,
                                   Constant::getNullValue(Ty), Elem.first(),
                                   /*InsertBefore=*/nullptr,
                                   GlobalValue::NotThreadLocal, AddressSpaceVal);
@@ -11828,14 +11746,6 @@ Expected<std::pair<Value *, Value *>> OpenMPIRBuilder::emitAtomicUpdate(
     if (IsIgnoreDenormalMode)
       RMWInst->setMetadata(llvm::LLVMContext::MD_atomic_ignore_denormal_mode,
                            llvm::MDNode::get(Builder.getContext(), {}));
-    if (T.isAMDGPU()) {
-      if (!IsFineGrainedMemory)
-        RMWInst->setMetadata("amdgpu.no.fine.grained.memory",
-                             llvm::MDNode::get(Builder.getContext(), {}));
-      if (!IsRemoteMemory)
-        RMWInst->setMetadata("amdgpu.no.remote.memory",
-                             llvm::MDNode::get(Builder.getContext(), {}));
-    }
     Res.first = RMWInst;
     // not needed except in case of postfix captures. Generate anyway for
     // consistency with the else part. Will be removed with any DCE pass.
@@ -12668,8 +12578,6 @@ void OpenMPIRBuilder::createOffloadEntry(Constant *ID, Constant *Addr,
 
   // Add a function attribute for the kernel.
   Fn->addFnAttr("kernel");
-  if (T.isAMDGCN())
-    Fn->addFnAttr("uniform-work-group-size");
   Fn->addFnAttr(Attribute::MustProgress);
 }
 

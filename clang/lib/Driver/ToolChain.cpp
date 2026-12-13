@@ -67,9 +67,8 @@ static ToolChain::RTTIMode CalculateRTTIMode(const ArgList &Args,
       return ToolChain::RM_Disabled;
   }
 
-  // -frtti is default, except for the PS4/PS5 and DriverKit.
-  bool NoRTTI = Triple.isPS() || Triple.isDriverKit();
-  return NoRTTI ? ToolChain::RM_Disabled : ToolChain::RM_Enabled;
+  // -frtti is default.
+  return ToolChain::RM_Enabled;
 }
 
 static ToolChain::ExceptionsMode CalculateExceptionsMode(const ArgList &Args) {
@@ -516,14 +515,6 @@ StringRef ToolChain::getDefaultUniversalArchName() const {
   }
   case llvm::Triple::aarch64_32:
     return "arm64_32";
-  case llvm::Triple::ppc:
-    return "ppc";
-  case llvm::Triple::ppcle:
-    return "ppcle";
-  case llvm::Triple::ppc64:
-    return "ppc64";
-  case llvm::Triple::ppc64le:
-    return "ppc64le";
   default:
     return Triple.getArchName();
   }
@@ -628,25 +619,7 @@ static StringRef getArchNameForCompilerRTLib(const ToolChain &TC,
 StringRef ToolChain::getOSLibName() const {
   if (Triple.isOSDarwin())
     return "darwin";
-  if (Triple.isWindowsCygwinEnvironment())
-    return "cygwin";
-
-  switch (Triple.getOS()) {
-  case llvm::Triple::FreeBSD:
-    return "freebsd";
-  case llvm::Triple::NetBSD:
-    return "netbsd";
-  case llvm::Triple::OpenBSD:
-    return "openbsd";
-  case llvm::Triple::Solaris:
-    return "sunos";
-  case llvm::Triple::AIX:
-    return "aix";
-  case llvm::Triple::Serenity:
-    return "serenity";
-  default:
-    return getOS();
-  }
+  return getOS();
 }
 
 std::string ToolChain::getCompilerRTPath() const {
@@ -692,8 +665,6 @@ std::string ToolChain::buildCompilerRTBasename(const llvm::opt::ArgList &Args,
   case ToolChain::FT_Shared:
     if (TT.isOSWindows())
       Suffix = TT.isOSCygMing() ? ".dll.a" : ".lib";
-    else if (TT.isOSAIX())
-      Suffix = ".a";
     else
       Suffix = ".so";
     break;
@@ -788,16 +759,6 @@ ToolChain::getFallbackAndroidTargetPath(StringRef BaseDir) const {
   return std::string(P);
 }
 
-llvm::Triple ToolChain::getTripleWithoutOSVersion() const {
-  return (Triple.hasEnvironment()
-              ? llvm::Triple(Triple.getArchName(), Triple.getVendorName(),
-                             llvm::Triple::getOSTypeName(Triple.getOS()),
-                             llvm::Triple::getEnvironmentTypeName(
-                                 Triple.getEnvironment()))
-              : llvm::Triple(Triple.getArchName(), Triple.getVendorName(),
-                             llvm::Triple::getOSTypeName(Triple.getOS())));
-}
-
 std::optional<std::string>
 ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
   auto getPathForTriple =
@@ -812,59 +773,6 @@ ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
   const llvm::Triple &T = getTriple();
   if (auto Path = getPathForTriple(T))
     return *Path;
-
-  // Short SPIR-V spellings like "spirv64" are installed under the three-part
-  // name, "spirv64-unknown-unknown".
-  if (T.isSPIRV()) {
-    llvm::Triple SPIRVTriple(
-        T.normalize(llvm::Triple::CanonicalForm::THREE_IDENT));
-    if (auto Path = getPathForTriple(SPIRVTriple))
-      return *Path;
-  }
-
-  if (T.isOSAIX()) {
-    llvm::Triple AIXTriple;
-    if (T.getEnvironment() == Triple::UnknownEnvironment) {
-      // Strip unknown environment and the OS version from the triple.
-      AIXTriple = llvm::Triple(T.getArchName(), T.getVendorName(),
-                               llvm::Triple::getOSTypeName(T.getOS()));
-    } else {
-      // Strip the OS version from the triple.
-      AIXTriple = getTripleWithoutOSVersion();
-    }
-    if (auto Path = getPathForTriple(AIXTriple))
-      return *Path;
-  }
-
-  if (T.isOSzOS() &&
-      (!T.getOSVersion().empty() || !T.getEnvironmentVersion().empty())) {
-    // Build the triple without version information
-    const llvm::Triple &TripleWithoutVersion = getTripleWithoutOSVersion();
-    if (auto Path = getPathForTriple(TripleWithoutVersion))
-      return *Path;
-  }
-
-  // When building with per target runtime directories, various ways of naming
-  // the Arm architecture may have been normalised to simply "arm".
-  // For example "armv8l" (Armv8 AArch32 little endian) is replaced with "arm".
-  // Since an armv8l system can use libraries built for earlier architecture
-  // versions assuming endian and float ABI match.
-  //
-  // Original triple: armv8l-unknown-linux-gnueabihf
-  //  Runtime triple: arm-unknown-linux-gnueabihf
-  //
-  // We do not do this for armeb (big endian) because doing so could make us
-  // select little endian libraries. In addition, all known armeb triples only
-  // use the "armeb" architecture name.
-  //
-  // M profile Arm is bare metal and we know they will not be using the per
-  // target runtime directory layout.
-  if (T.getArch() == Triple::arm && !T.isArmMClass()) {
-    llvm::Triple ArmTriple = T;
-    ArmTriple.setArch(Triple::arm);
-    if (auto Path = getPathForTriple(ArmTriple))
-      return *Path;
-  }
 
   if (T.isAndroid())
     return getFallbackAndroidTargetPath(BaseDir);
@@ -932,8 +840,7 @@ bool ToolChain::needsProfileRT(const ArgList &Args) {
 Tool *ToolChain::SelectTool(const JobAction &JA) const {
   if (getDriver().ShouldUseClangCompiler(JA)) return getClang();
   Action::ActionClass AC = JA.getKind();
-  if (AC == Action::AssembleJobClass && useIntegratedAs() &&
-      !getTriple().isOSAIX())
+  if (AC == Action::AssembleJobClass && useIntegratedAs())
     return getClangAs();
   return getTool(AC);
 }
@@ -1079,18 +986,7 @@ LTOKind ToolChain::getLTOMode(const llvm::opt::ArgList &Args) const {
 
 bool ToolChain::isCrossCompiling() const {
   llvm::Triple HostTriple(LLVM_HOST_TRIPLE);
-  switch (HostTriple.getArch()) {
-  // The A32/T32/T16 instruction sets are not separate architectures in this
-  // context.
-  case llvm::Triple::arm:
-  case llvm::Triple::armeb:
-  case llvm::Triple::thumb:
-  case llvm::Triple::thumbeb:
-    return getArch() != llvm::Triple::arm && getArch() != llvm::Triple::thumb &&
-           getArch() != llvm::Triple::armeb && getArch() != llvm::Triple::thumbeb;
-  default:
-    return HostTriple.getArch() != getArch();
-  }
+  return HostTriple.getArch() != getArch();
 }
 
 ObjCRuntime ToolChain::getDefaultObjCRuntime(bool isNonFragile) const {
@@ -1105,11 +1001,8 @@ ToolChain::GetExceptionModel(const llvm::opt::ArgList &Args) const {
 
 bool ToolChain::isThreadModelSupported(const StringRef Model) const {
   if (Model == "single") {
-    // FIXME: 'single' is only supported on ARM and WebAssembly so far.
-    return Triple.getArch() == llvm::Triple::arm ||
-           Triple.getArch() == llvm::Triple::armeb ||
-           Triple.getArch() == llvm::Triple::thumb ||
-           Triple.getArch() == llvm::Triple::thumbeb || Triple.isWasm();
+    // 'single' is only supported on ARM and WebAssembly.
+    return false;
   } else if (Model == "posix")
     return true;
 
@@ -1226,8 +1119,7 @@ ToolChain::UnwindLibType ToolChain::GetUnwindLibType(
   else if (LibName == "platform" || LibName == "") {
     ToolChain::RuntimeLibType RtLibType = GetRuntimeLibType(Args);
     if (RtLibType == ToolChain::RLT_CompilerRT) {
-      if (getTriple().isAndroid() || getTriple().isOSAIX() ||
-          getTriple().isOSSerenity())
+      if (getTriple().isAndroid())
         unwindLibType = ToolChain::UNW_CompilerRT;
       else
         unwindLibType = ToolChain::UNW_None;
@@ -1526,21 +1418,13 @@ SanitizerMask ToolChain::getSupportedSanitizers() const {
       SanitizerKind::UnsignedShiftBase | SanitizerKind::ImplicitConversion |
       SanitizerKind::Nullability;
   if (getTriple().getArch() == llvm::Triple::x86 ||
-      getTriple().getArch() == llvm::Triple::x86_64 ||
-      getTriple().getArch() == llvm::Triple::arm ||
-      getTriple().getArch() == llvm::Triple::thumb || getTriple().isWasm() ||
-      getTriple().isAArch64() || getTriple().isRISCV() ||
-      getTriple().isLoongArch64() ||
-      getTriple().getArch() == llvm::Triple::hexagon)
+      getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
     Res |= SanitizerKind::CFIICall;
   if (getTriple().getArch() == llvm::Triple::x86_64 ||
-      getTriple().isAArch64(64) || getTriple().isRISCV())
+      getTriple().isAArch64(64))
     Res |= SanitizerKind::ShadowCallStack;
   return Res;
 }
-
-void ToolChain::AddIAMCUIncludeArgs(const ArgList &DriverArgs,
-                                    ArgStringList &CC1Args) const {}
 
 static VersionTuple separateMSVCFullVersion(unsigned Version) {
   if (Version < 100)

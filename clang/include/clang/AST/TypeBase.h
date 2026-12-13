@@ -6865,8 +6865,6 @@ public:
 
   bool isMSTypeSpec() const;
 
-  bool isWebAssemblyFuncrefSpec() const;
-
   bool isCallingConv() const;
 
   NullabilityKindOrNone getImmediateNullability() const;

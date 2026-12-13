@@ -139,9 +139,7 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_PreserveMost:                                            \
   case ParsedAttr::AT_PreserveAll:                                             \
   case ParsedAttr::AT_M68kRTD:                                                 \
-  case ParsedAttr::AT_PreserveNone:                                            \
-  case ParsedAttr::AT_RISCVVectorCC:                                           \
-  case ParsedAttr::AT_RISCVVLSCC
+  case ParsedAttr::AT_PreserveNone
 
 // Function type attributes.
 #define FUNCTION_TYPE_ATTRS_CASELIST                                           \
@@ -154,7 +152,6 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_Regparm:                                                 \
   case ParsedAttr::AT_CFIUncheckedCallee:                                      \
   case ParsedAttr::AT_CFISalt:                                                 \
-  case ParsedAttr::AT_CmseNSCall:                                              \
   case ParsedAttr::AT_ArmStreaming:                                            \
   case ParsedAttr::AT_ArmStreamingCompatible:                                  \
   case ParsedAttr::AT_ArmPreserves:                                            \
@@ -1846,21 +1843,6 @@ QualType Sema::BuildPointerType(QualType T,
   if (getLangOpts().OpenCL)
     T = deduceOpenCLPointeeAddrSpace(*this, T);
 
-  // In WebAssembly, pointers to reference types and pointers to tables are
-  // illegal.
-  if (getASTContext().getTargetInfo().getTriple().isWasm()) {
-    if (T.isWebAssemblyReferenceType()) {
-      Diag(Loc, diag::err_wasm_reference_pr) << 0;
-      return QualType();
-    }
-
-    // We need to desugar the type here in case T is a ParenType.
-    if (T->getUnqualifiedDesugaredType()->isWebAssemblyTableType()) {
-      Diag(Loc, diag::err_wasm_table_pr) << 0;
-      return QualType();
-    }
-  }
-
   // Build the pointer type.
   return Context.getPointerType(T);
 }
@@ -1918,12 +1900,7 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
   if (getLangOpts().OpenCL)
     T = deduceOpenCLPointeeAddrSpace(*this, T);
 
-  // In WebAssembly, references to reference types and tables are illegal.
-  if (getASTContext().getTargetInfo().getTriple().isWasm() &&
-      T.isWebAssemblyReferenceType()) {
-    Diag(Loc, diag::err_wasm_reference_pr) << 1;
-    return QualType();
-  }
+  // In WebAssembly, references to tables are illegal.
   if (T->isWebAssemblyTableType()) {
     Diag(Loc, diag::err_wasm_table_pr) << 1;
     return QualType();
@@ -2144,15 +2121,6 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
         RequireCompleteSizedType(Loc, T,
                                  diag::err_array_incomplete_or_sizeless_type))
       return QualType();
-  }
-
-  // Multi-dimensional arrays of WebAssembly references are not allowed.
-  if (Context.getTargetInfo().getTriple().isWasm() && T->isArrayType()) {
-    const auto *ATy = dyn_cast<ArrayType>(T);
-    if (ATy && ATy->getElementType().isWebAssemblyReferenceType()) {
-      Diag(Loc, diag::err_wasm_reftype_multidimensional_array);
-      return QualType();
-    }
   }
 
   if (T->isSizelessType() && !T.isWebAssemblyReferenceType()) {
@@ -3821,22 +3789,6 @@ static CallingConv getCCForDeclaratorChunk(
 
   CallingConv CC = S.Context.getDefaultCallingConvention(FTI.isVariadic,
                                                          IsCXXInstanceMethod);
-
-  if (S.getLangOpts().CUDA) {
-    // If we're compiling CUDA/HIP code and targeting HIPSPV we need to make
-    // sure the kernels will be marked with the right calling convention so that
-    // they will be visible by the APIs that ingest SPIR-V. We do not do this
-    // when targeting AMDGCNSPIRV, as it does not rely on OpenCL.
-    llvm::Triple Triple = S.Context.getTargetInfo().getTriple();
-    if (Triple.isSPIRV() && Triple.getVendor() != llvm::Triple::AMD) {
-      for (const ParsedAttr &AL : D.getDeclSpec().getAttributes()) {
-        if (AL.getKind() == ParsedAttr::AT_CUDAGlobal) {
-          CC = CC_DeviceKernel;
-          break;
-        }
-      }
-    }
-  }
 
   for (const ParsedAttr &AL : llvm::concat<ParsedAttr>(
            D.getDeclSpec().getAttributes(), D.getAttributes(),
@@ -7284,7 +7236,7 @@ static bool handleMSPointerTypeQualifierAttr(TypeProcessingState &State,
     else if (Attrs[attr::UPtr])
       ASIdx = LangAS::ptr32_uptr;
   } else if (PtrWidth == 64 && Attrs[attr::Ptr32]) {
-    if (S.Context.getTargetInfo().getTriple().isOSzOS() || Attrs[attr::UPtr])
+    if (Attrs[attr::UPtr])
       ASIdx = LangAS::ptr32_uptr;
     else
       ASIdx = LangAS::ptr32_sptr;
@@ -7298,48 +7250,6 @@ static bool handleMSPointerTypeQualifierAttr(TypeProcessingState &State,
   QualType Equivalent = S.Context.getQualifiedType(
       S.Context.getPointerType(Pointee), Type.getQualifiers());
   Type = State.getAttributedType(A, Type, Equivalent);
-  return false;
-}
-
-static bool HandleWebAssemblyFuncrefAttr(TypeProcessingState &State,
-                                         QualType &QT, ParsedAttr &PAttr) {
-  assert(PAttr.getKind() == ParsedAttr::AT_WebAssemblyFuncref);
-
-  Sema &S = State.getSema();
-  Attr *A = createSimpleAttr<WebAssemblyFuncrefAttr>(S.Context, PAttr);
-
-  std::bitset<attr::LastAttr> Attrs;
-  attr::Kind NewAttrKind = A->getKind();
-  const auto *AT = dyn_cast<AttributedType>(QT);
-  while (AT) {
-    Attrs[AT->getAttrKind()] = true;
-    AT = dyn_cast<AttributedType>(AT->getModifiedType());
-  }
-
-  // You cannot specify duplicate type attributes, so if the attribute has
-  // already been applied, flag it.
-  if (Attrs[NewAttrKind]) {
-    S.Diag(PAttr.getLoc(), diag::warn_duplicate_attribute_exact) << PAttr;
-    return true;
-  }
-
-  // Check that the type is a function pointer type.
-  QualType Desugared = QT.getDesugaredType(S.Context);
-  const auto *Ptr = dyn_cast<PointerType>(Desugared);
-  if (!Ptr || !Ptr->getPointeeType()->isFunctionType()) {
-    S.Diag(PAttr.getLoc(), diag::err_attribute_webassembly_funcref);
-    return true;
-  }
-
-  // Add address space to type based on its attributes.
-  LangAS ASIdx = LangAS::wasm_funcref;
-  QualType Pointee = QT->getPointeeType();
-  Pointee = S.Context.getAddrSpaceQualType(
-      S.Context.removeAddrSpaceQualType(Pointee), ASIdx);
-
-  QualType Equivalent = S.Context.getQualifiedType(
-      S.Context.getPointerType(Pointee), QT.getQualifiers());
-  QT = State.getAttributedType(A, QT, Equivalent);
   return false;
 }
 
@@ -7787,22 +7697,6 @@ static Attr *getCCTypeAttr(ASTContext &Ctx, ParsedAttr &Attr) {
     return createSimpleAttr<M68kRTDAttr>(Ctx, Attr);
   case ParsedAttr::AT_PreserveNone:
     return createSimpleAttr<PreserveNoneAttr>(Ctx, Attr);
-  case ParsedAttr::AT_RISCVVectorCC:
-    return createSimpleAttr<RISCVVectorCCAttr>(Ctx, Attr);
-  case ParsedAttr::AT_RISCVVLSCC: {
-    // If the riscv_abi_vlen doesn't have any argument, we set set it to default
-    // value 128.
-    unsigned ABIVLen = 128;
-    if (Attr.getNumArgs()) {
-      std::optional<llvm::APSInt> MaybeABIVLen =
-          Attr.getArgAsExpr(0)->getIntegerConstantExpr(Ctx);
-      if (!MaybeABIVLen)
-        llvm_unreachable("Invalid RISC-V ABI VLEN");
-      ABIVLen = MaybeABIVLen->getZExtValue();
-    }
-
-    return ::new (Ctx) RISCVVLSCCAttr(Ctx, Attr, ABIVLen);
-  }
   }
   llvm_unreachable("unexpected attribute kind!");
 }
@@ -8058,25 +7952,6 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
         FPT->getReturnType(), FPT->getParamTypes(),
         FPT->getExtProtoInfo().withCFIUncheckedCallee(true));
     type = unwrapped.wrap(S, cast<FunctionType>(type.getTypePtr()));
-    return true;
-  }
-
-  if (attr.getKind() == ParsedAttr::AT_CmseNSCall) {
-    // Delay if this is not a function type.
-    if (!unwrapped.isFunctionType())
-      return false;
-
-    // Ignore if we don't have CMSE enabled.
-    if (!S.getLangOpts().Cmse) {
-      S.Diag(attr.getLoc(), diag::warn_attribute_ignored) << attr;
-      attr.setInvalid();
-      return true;
-    }
-
-    // Otherwise we can process right away.
-    FunctionType::ExtInfo EI =
-        unwrapped.get()->getExtInfo().withCmseNSCall(true);
-    type = unwrapped.wrap(S, S.Context.adjustFunctionType(unwrapped.get(), EI));
     return true;
   }
 
@@ -8567,25 +8442,6 @@ static void HandleNeonVectorTypeAttr(QualType &CurType, const ParsedAttr &Attr,
                                      Sema &S, VectorKind VecKind) {
   bool IsTargetOffloading = S.getLangOpts().isTargetDevice();
 
-  // Target must have NEON (or MVE, whose vectors are similar enough
-  // not to need a separate attribute)
-  if (!S.Context.getTargetInfo().hasFeature("mve") &&
-      VecKind == VectorKind::Neon &&
-      S.Context.getTargetInfo().getTriple().isArmMClass()) {
-    S.Diag(Attr.getLoc(), diag::err_attribute_unsupported_m_profile)
-        << Attr << "'mve'";
-    Attr.setInvalid();
-    return;
-  }
-  if (!S.Context.getTargetInfo().hasFeature("mve") &&
-      VecKind == VectorKind::NeonPoly &&
-      S.Context.getTargetInfo().getTriple().isArmMClass()) {
-    S.Diag(Attr.getLoc(), diag::err_attribute_unsupported_m_profile)
-        << Attr << "'mve'";
-    Attr.setInvalid();
-    return;
-  }
-
   // The number of elements must be an ICE.
   llvm::APSInt numEltsInt(32);
   if (!verifyValidIntegerConstantExpr(S, Attr, numEltsInt))
@@ -9054,12 +8910,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       HandleMatrixTypeAttr(type, attr, state.getSema());
       attr.setUsedAsTypeAttr();
       break;
-
-    case ParsedAttr::AT_WebAssemblyFuncref: {
-      if (!HandleWebAssemblyFuncrefAttr(state, type, attr))
-        attr.setUsedAsTypeAttr();
-      break;
-    }
 
     case ParsedAttr::AT_SwiftAttr: {
       HandleSwiftAttr(state, TAL, type, attr);
