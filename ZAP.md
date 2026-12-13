@@ -262,8 +262,55 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 - Measured (ZapExec, all slots held): a per-job native process costs 1.15 ms of CPU against 3.01 ms
   for `CreateProcessW` of a Win32 image; a job through a pooled worker costs 0.02 ms.
 
-**Worker prerequisites** (pass 2 work queue; a worker runs many jobs in one process, so no job may
-leave state behind or read process-wide state another job set):
+**Built so far:** one multicall binary (`build.py --multicall`: `bin/zap.exe`, LLVM's llvm-driver,
+with clang, clang++, lld-link, ld.lld, llvm-ar and llvm-profdata as hard links; 68 MB against 120 MB
+for the four tools, start-up within 1 ms of each tool's; identity 3/3), no initializer before main
+in Zap's own code (`LLVM_NO_DESTROY`, constexpr constructors, first-use construction; what remains
+in the link maps is the static C++ library's locale and stream setup, which goes with the no-CRT
+step), and per-job state (below). Links leave 0.8–3.2 GB with the allocator after an LTO link and
+grow about 60 MB per repeated link (fragmentation or a leak, not settled), so workers take compiles
+and links stay one per process until that is resolved.
+
+### Per-job state (ZapJobState, zap/jobstate)
+
+A worker runs job after job in one process. What a job sees of its process is one plain struct,
+`sys::JobContext` in `llvm/Support/Job.h`; a one-shot process has none and takes the old paths
+unchanged. The worker fills it per job and brackets the job with `sys::beginJob`/`sys::endJob`:
+
+- **Environment** (`Env`, NAME=value strings): `sys::Process::GetEnv` is the only reader of the
+  environment in the retained sources (49 direct `getenv` sites converted; what is left is the
+  GetEnv implementations, `AlwaysTrue.h`, ASTUnit's, and two process-level reads in Unix/Path.inc).
+- **Working directory** (`Cwd`, an absolute base): `fs::current_path` returns it,
+  `fs::set_current_path` changes it (never the process's; the real VFS and clang's
+  `-working-directory` follow), and Support resolves every relative path against it before the OS
+  sees it (`widenPath` on Windows, `nativePath` in Unix/Path.inc). The worker's own directory is
+  never a job's.
+- **Streams** (`Out`/`Err` and their descriptors): `llvm::outs()`/`errs()` (so `dbgs()`,
+  lld's `ErrorHandler`, `-o -`) write to them; `-print-stats` no longer writes to the CRT's stderr.
+- **Children** started with `sys::ExecuteAndWait` inside a job (lld-link's mt.exe) get the job's
+  environment, directory and streams.
+- **FreeMemory** (the process outlives the job): cc1 drops `-disable-free` (`FrontendOptions` and
+  `CodeGenOptions::DisableFree`, already in the invocation), lld deletes its context
+  (`COFFLinkerContext`, `elf::Ctx`, Mach-O's context and its global link state) and returns
+  instead of `exitLld()`.
+- `beginJob` resets what a job may set process-wide: the backend options table and
+  `parallel::strategy`; the default parallel executor is rebuilt when a job asks for another
+  thread count.
+
+Stays process-wide by design: registries (targets, passes), host facts (page size, CPU, OS
+version, the volume-prefix cache, the Linux distro), crash handlers, and the fatal path (a fatal
+error, `report_fatal_error` or lld's `fatal`/`exitLld`, ends the worker; the pool respawns it).
+One job at a time per process: concurrent jobs need `currentJob()` thread-local and carried into
+the parallel executor's tasks, lld COFF's file-loading futures and the LTO/codegen threads.
+
+The test: `utils/zap/jobs.py BUILD_DIR` runs N the reference app compiles per client and the three client
+links (COFF full LTO, ELF x86-64, ELF AArch64) R times in one process (`utils/zap/jobs/zapjobs.cpp`,
+not shipped) and compares every file each job writes, and its stdout and stderr, byte for byte with
+a fresh process; it prints private bytes and working set after each job.
+`utils/zap/jobstate_inventory.py` counts the per-job state categories.
+
+**Worker prerequisites** (the pass 2 queue they came from; items 2–6 are done by the per-job state
+above, except what it lists as process-wide):
 1. Done in wave 12: the `cl::opt` registry (583 globals at the start of pass 2) and the 591
    TableGen'd library options are gone. Every option is a constant, or a field of the explicit
    table (`BackendOptions.h`), which is plain data a worker resets per job
