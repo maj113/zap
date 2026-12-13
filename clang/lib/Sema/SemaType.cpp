@@ -6798,9 +6798,10 @@ bool Sema::CheckVarDeclSizeAddressSpace(const VarDecl *VD, LangAS AS) {
   // is determined by how far a pointer in that address space can reach.
   llvm::APInt MaxSizeForAddrSpace =
       llvm::APInt::getMaxValue(Context.getTargetInfo().getPointerWidth(AS));
-  std::optional<CharUnits> TSizeInChars = Context.getTypeSizeInCharsIfKnown(T);
-  if (TSizeInChars && static_cast<uint64_t>(TSizeInChars->getQuantity()) >
-                          MaxSizeForAddrSpace.getZExtValue()) {
+  CharUnits TSizeInChars;
+  if (Context.getTypeSizeInCharsIfKnown(T, TSizeInChars) &&
+      static_cast<uint64_t>(TSizeInChars.getQuantity()) >
+          MaxSizeForAddrSpace.getZExtValue()) {
     Diag(VD->getLocation(), diag::err_type_too_large_for_address_space)
         << T << MaxSizeForAddrSpace;
     return false;

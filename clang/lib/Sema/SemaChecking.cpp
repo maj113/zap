@@ -1527,9 +1527,8 @@ void Sema::checkFortifiedBuiltinMemoryFunction(FunctionDecl *FD,
           !TheCall->getArg(3)->getType()->isPointerType())
         return;
     }
-    std::optional<CharUnits> ElemSize =
-        Context.getTypeSizeInCharsIfKnown(PointeeTy);
-    if (!ElemSize)
+    CharUnits ElemSize;
+    if (!Context.getTypeSizeInCharsIfKnown(PointeeTy, ElemSize))
       return;
     std::optional<llvm::APSInt> Count =
         Checker.ComputeExplicitObjectSizeArgument(1);
@@ -1538,7 +1537,7 @@ void Sema::checkFortifiedBuiltinMemoryFunction(FunctionDecl *FD,
     DiagID = diag::warn_fortify_source_size_mismatch;
     unsigned WideWidth = SizeTypeWidth * 2;
     AccessSize = Count->extOrTrunc(WideWidth) *
-                 llvm::APSInt(llvm::APInt(WideWidth, ElemSize->getQuantity()),
+                 llvm::APSInt(llvm::APInt(WideWidth, ElemSize.getQuantity()),
                               /*isUnsigned=*/true);
     BufferSize = Checker.ComputeSizeArgument(0);
     break;
@@ -15529,13 +15528,14 @@ void Sema::CheckArrayAccess(const Expr *BaseExpr, const Expr *IndexExpr,
           EffectiveType->getCanonicalTypeInternal().getAddressSpace());
       if (index.getBitWidth() < AddrBits)
         index = index.zext(AddrBits);
-      std::optional<CharUnits> ElemCharUnits =
-          ASTC.getTypeSizeInCharsIfKnown(EffectiveType);
+      CharUnits ElemCharUnits;
       // PR50741 - If EffectiveType has unknown size (e.g., if it's a void
       // pointer) bounds-checking isn't meaningful.
-      if (!ElemCharUnits || ElemCharUnits->isZero())
+      if (!ASTC.getTypeSizeInCharsIfKnown(QualType(EffectiveType, 0),
+                                          ElemCharUnits) ||
+          ElemCharUnits.isZero())
         return;
-      llvm::APInt ElemBytes(index.getBitWidth(), ElemCharUnits->getQuantity());
+      llvm::APInt ElemBytes(index.getBitWidth(), ElemCharUnits.getQuantity());
       // If index has more active bits than address space, we already know
       // we have a bounds violation to warn about.  Otherwise, compute
       // address of (index + 1)th element, and warn about bounds violation
@@ -15565,7 +15565,7 @@ void Sema::CheckArrayAccess(const Expr *BaseExpr, const Expr *IndexExpr,
       // dependent CharUnits)
       DiagRuntimeBehavior(BaseExpr->getBeginLoc(), BaseExpr,
                           PDiag(DiagID) << index << AddrBits
-                                        << (unsigned)ASTC.toBits(*ElemCharUnits)
+                                        << (unsigned)ASTC.toBits(ElemCharUnits)
                                         << ElemBytes << MaxElems
                                         << MaxElems.getZExtValue()
                                         << IndexExpr->getSourceRange());
