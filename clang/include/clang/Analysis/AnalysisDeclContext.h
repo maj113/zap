@@ -58,7 +58,6 @@ public:
   /// \returns Whether we are adding exception handling edges from CallExprs.
   /// If this is false, then try/catch statements and blocks reachable from them
   /// can appear to be dead in the CFG, analysis passes must cope with that.
-  bool getAddEHEdges() const { return cfgBuildOptions.AddEHEdges; }
 
   void registerForcedBlockExpression(const Stmt *stmt);
   const CFGBlock *getBlockForRegisteredExpression(const Stmt *stmt);
