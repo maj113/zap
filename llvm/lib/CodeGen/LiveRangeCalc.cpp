@@ -297,9 +297,7 @@ bool LiveRangeCalc::findReachingDefs(LiveRange &LR, MachineBasicBlock &UseMBB,
   }
 
   // Prepare the defined/undefined bit vectors.
-  EntryInfoMap::iterator Entry;
-  bool DidInsert;
-  std::tie(Entry, DidInsert) = EntryInfos.insert(
+  auto [Entry, DidInsert] = EntryInfos.insert(
       std::make_pair(&LR, std::make_pair(BitVector(), BitVector())));
   if (DidInsert) {
     // Initialize newly inserted entries.
