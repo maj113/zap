@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/ExpandMemCmp.h"
-#include "ScalarOptions.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/LazyBlockFrequencyInfo.h"
@@ -954,8 +953,8 @@ Value *MemCmpExpansion::getMemCmpExpansion() {
 /// %loadbb3
 ///  %phi.res = phi i32 [ %48, %loadbb3 ], [ %11, %res_block ]
 ///  ret i32 %phi.res
-static bool expandMemCmp(const ScalarOptions &Opts, CallInst *CI,
-                         const TargetTransformInfo *TTI, const DataLayout *DL,
+static bool expandMemCmp(CallInst *CI, const TargetTransformInfo *TTI,
+                         const DataLayout *DL,
                          ProfileSummaryInfo *PSI, BlockFrequencyInfo *BFI,
                          DomTreeUpdater *DTU, const bool IsBCmp) {
   // Early exit from expansion if -Oz.
@@ -980,15 +979,6 @@ static bool expandMemCmp(const ScalarOptions &Opts, CallInst *CI,
   auto Options = TTI->enableMemCmpExpansion(OptForSize,
                                             IsUsedForZeroCmp);
   if (!Options) return false;
-
-  if (Opts.memcmp_num_loads_per_block)
-    Options.NumLoadsPerBlock = *Opts.memcmp_num_loads_per_block;
-
-  if (OptForSize && Opts.max_loads_per_memcmp_opt_size)
-    Options.MaxNumLoads = *Opts.max_loads_per_memcmp_opt_size;
-
-  if (!OptForSize && Opts.max_loads_per_memcmp)
-    Options.MaxNumLoads = *Opts.max_loads_per_memcmp;
 
   // Keep only the load sizes the target can access at the base alignment:
   // either the access is naturally aligned, or the target allows a misaligned
@@ -1050,10 +1040,9 @@ static PreservedAnalyses runImpl(Function &F, const TargetLibraryInfo *TLI,
     }
   }
 
-  const ScalarOptions &Opts = getScalarOptions(F);
   bool MadeChanges = false;
   for (const auto &[CI, Func] : MemCmpCalls) {
-    if (expandMemCmp(Opts, CI, TTI, &DL, PSI, BFI, DTU ? &*DTU : nullptr,
+    if (expandMemCmp(CI, TTI, &DL, PSI, BFI, DTU ? &*DTU : nullptr,
                      Func == LibFunc_bcmp))
       MadeChanges = true;
   }

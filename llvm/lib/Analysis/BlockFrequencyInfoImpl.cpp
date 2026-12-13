@@ -41,9 +41,6 @@ using namespace llvm::bfi_detail;
 namespace llvm {
 } // namespace llvm
 
-bool llvm::shouldCheckBFIUnknownBlockQueries(const LLVMContext &C) {
-  return getAnalysisOptions(C).check_bfi_unknown_block_queries;
-}
 unsigned llvm::getIterativeBFIMaxIterationsPerBlock(const LLVMContext &C) {
   return getAnalysisOptions(C).iterative_bfi_max_iterations_per_block;
 }

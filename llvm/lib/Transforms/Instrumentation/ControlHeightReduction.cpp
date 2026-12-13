@@ -46,43 +46,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "chr"
 
-static void parseCHRFilterFiles(const InstrumentationOptions &Opts,
-                                StringSet<> &CHRModules,
-                                StringSet<> &CHRFunctions) {
-  if (!Opts.chr_module_list.empty()) {
-    auto FileOrErr = MemoryBuffer::getFile(Opts.chr_module_list);
-    if (!FileOrErr) {
-      errs() << "Error: Couldn't read the chr-module-list file "
-             << Opts.chr_module_list << "\n";
-      std::exit(1);
-    }
-    StringRef Buf = FileOrErr->get()->getBuffer();
-    SmallVector<StringRef, 0> Lines;
-    Buf.split(Lines, '\n');
-    for (StringRef Line : Lines) {
-      Line = Line.trim();
-      if (!Line.empty())
-        CHRModules.insert(Line);
-    }
-  }
-  if (!Opts.chr_function_list.empty()) {
-    auto FileOrErr = MemoryBuffer::getFile(Opts.chr_function_list);
-    if (!FileOrErr) {
-      errs() << "Error: Couldn't read the chr-function-list file "
-             << Opts.chr_function_list << "\n";
-      std::exit(1);
-    }
-    StringRef Buf = FileOrErr->get()->getBuffer();
-    SmallVector<StringRef, 0> Lines;
-    Buf.split(Lines, '\n');
-    for (StringRef Line : Lines) {
-      Line = Line.trim();
-      if (!Line.empty())
-        CHRFunctions.insert(Line);
-    }
-  }
-}
-
 namespace {
 
 struct CHRStats {
@@ -258,12 +221,11 @@ class CHRScope {
 
 class CHR {
 public:
-  CHR(const InstrumentationOptions &Opts, const StringSet<> &CHRModules,
-      const StringSet<> &CHRFunctions, Function &Fin, BlockFrequencyInfo &BFIin,
-      DominatorTree &DTin, ProfileSummaryInfo &PSIin, RegionInfo &RIin,
-      OptimizationRemarkEmitter &OREin)
-      : Opts(Opts), CHRModules(CHRModules), CHRFunctions(CHRFunctions), F(Fin),
-        BFI(BFIin), DT(DTin), PSI(PSIin), RI(RIin), ORE(OREin) {}
+  CHR(const InstrumentationOptions &Opts, Function &Fin,
+      BlockFrequencyInfo &BFIin, DominatorTree &DTin, ProfileSummaryInfo &PSIin,
+      RegionInfo &RIin, OptimizationRemarkEmitter &OREin)
+      : Opts(Opts), F(Fin), BFI(BFIin), DT(DTin), PSI(PSIin), RI(RIin),
+        ORE(OREin) {}
 
   ~CHR() {
     for (CHRScope *Scope : Scopes) {
@@ -344,8 +306,6 @@ public:
   }
 
   const InstrumentationOptions &Opts;
-  const StringSet<> &CHRModules;
-  const StringSet<> &CHRFunctions;
   Function &F;
   BlockFrequencyInfo &BFI;
   DominatorTree &DT;
@@ -386,22 +346,7 @@ raw_ostream &operator<<(raw_ostream &OS, const CHRScope &Scope) {
   return OS;
 }
 
-static bool shouldApply(const InstrumentationOptions &Opts,
-                        const StringSet<> &CHRModules,
-                        const StringSet<> &CHRFunctions, Function &F,
-                        ProfileSummaryInfo &PSI) {
-  if (Opts.disable_chr)
-    return false;
-
-  if (Opts.force_chr)
-    return true;
-
-  if (!Opts.chr_module_list.empty() || !Opts.chr_function_list.empty()) {
-    if (CHRModules.count(F.getParent()->getName()))
-      return true;
-    return CHRFunctions.count(F.getName());
-  }
-
+static bool shouldApply(Function &F, ProfileSummaryInfo &PSI) {
   return PSI.isFunctionEntryHot(&F);
 }
 
@@ -1846,7 +1791,7 @@ void CHR::transformScopes(SmallVectorImpl<CHRScope *> &CHRScopes) {
 }
 
 bool CHR::run() {
-  if (!shouldApply(Opts, CHRModules, CHRFunctions, F, PSI))
+  if (!shouldApply(F, PSI))
     return false;
 
   bool Changed = false;
@@ -1919,15 +1864,7 @@ PreservedAnalyses ControlHeightReductionPass::run(
   auto &RI = FAM.getResult<RegionInfoAnalysis>(F);
   auto &ORE = FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
   const InstrumentationOptions &Opts = getInstrumentationOptions(F);
-  if (&Opts != ParsedOpts &&
-      (!Opts.chr_module_list.empty() || !Opts.chr_function_list.empty())) {
-    CHRModules.clear();
-    CHRFunctions.clear();
-    parseCHRFilterFiles(Opts, CHRModules, CHRFunctions);
-    ParsedOpts = &Opts;
-  }
-  bool Changed =
-      CHR(Opts, CHRModules, CHRFunctions, F, BFI, DT, PSI, RI, ORE).run();
+  bool Changed = CHR(Opts, F, BFI, DT, PSI, RI, ORE).run();
   if (!Changed)
     return PreservedAnalyses::all();
   return PreservedAnalyses::none();

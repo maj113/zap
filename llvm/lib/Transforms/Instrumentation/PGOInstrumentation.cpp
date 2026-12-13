@@ -120,11 +120,9 @@
 #include <cassert>
 #include <cstdint>
 #include <memory>
-#include <numeric>
 #include <optional>
 #include <stack>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -145,73 +143,24 @@ class FunctionInstrumenter final {
   Module &M;
   Function &F;
   TargetLibraryInfo &TLI;
-  std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers;
   BranchProbabilityInfo *const BPI;
   BlockFrequencyInfo *const BFI;
   LoopInfo *const LI;
 
   const PGOInstrumentationType InstrumentationType;
 
-  // FIXME(mtrofin): re-enable this for ctx profiling, for non-indirect calls.
-  // Ctx profiling implicitly captures indirect call cases, but not other
-  // values. Supporting other values is relatively straight-forward - just
-  // another counter range within the context.
-  bool isValueProfilingDisabled() const { return Opts.disable_vp; }
-
-  bool shouldInstrumentEntryBB() const {
-    return valueOr(Opts.pgo_instrument_entry, false);
-  }
-
-  bool shouldInstrumentLoopEntries() const {
-    return valueOr(Opts.pgo_instrument_loop_entries, false);
-  }
-
 public:
   FunctionInstrumenter(
       const InstrumentationOptions &Opts, Module &M, Function &F,
-      TargetLibraryInfo &TLI,
-      std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers,
-      BranchProbabilityInfo *BPI = nullptr, BlockFrequencyInfo *BFI = nullptr,
-      LoopInfo *LI = nullptr,
+      TargetLibraryInfo &TLI, BranchProbabilityInfo *BPI = nullptr,
+      BlockFrequencyInfo *BFI = nullptr, LoopInfo *LI = nullptr,
       PGOInstrumentationType InstrumentationType = PGOInstrumentationType::FDO)
-      : Opts(Opts), M(M), F(F), TLI(TLI), ComdatMembers(ComdatMembers),
-        BPI(BPI), BFI(BFI), LI(LI), InstrumentationType(InstrumentationType) {}
+      : Opts(Opts), M(M), F(F), TLI(TLI), BPI(BPI), BFI(BFI), LI(LI),
+        InstrumentationType(InstrumentationType) {}
 
   void instrument();
 };
 } // namespace
-
-// Return a string describing the branch condition that can be
-// used in static branch probability heuristics:
-static std::string getBranchCondString(Instruction *TI) {
-  CondBrInst *BI = dyn_cast<CondBrInst>(TI);
-  if (!BI)
-    return std::string();
-
-  Value *Cond = BI->getCondition();
-  ICmpInst *CI = dyn_cast<ICmpInst>(Cond);
-  if (!CI)
-    return std::string();
-
-  std::string result;
-  raw_string_ostream OS(result);
-  OS << CI->getPredicate() << "_";
-  CI->getOperand(0)->getType()->print(OS, true);
-
-  Value *RHS = CI->getOperand(1);
-  ConstantInt *CV = dyn_cast<ConstantInt>(RHS);
-  if (CV) {
-    if (CV->isZero())
-      OS << "_Zero";
-    else if (CV->isOne())
-      OS << "_One";
-    else if (CV->isMinusOne())
-      OS << "_MinusOne";
-    else
-      OS << "_Const";
-  }
-  return result;
-}
 
 static const char *ValueProfKindDescr[] = {
 #define VALUE_PROF_KIND(Enumerator, Value, Descr) Descr,
@@ -228,15 +177,9 @@ createIRLevelProfileFlagVar(const InstrumentationOptions &Opts, Module &M,
   uint64_t ProfileVersion = (INSTR_PROF_RAW_VERSION | VARIANT_MASK_IR_PROF);
   if (InstrumentationType == PGOInstrumentationType::CSFDO)
     ProfileVersion |= VARIANT_MASK_CSIR_PROF;
-  if (valueOr(Opts.pgo_instrument_entry, false))
-    ProfileVersion |= VARIANT_MASK_INSTR_ENTRY;
-  if (valueOr(Opts.pgo_instrument_loop_entries, false))
-    ProfileVersion |= VARIANT_MASK_INSTR_LOOP_ENTRIES;
   if (BackendOpts.PGOFunctionEntryCoverage)
     ProfileVersion |=
         VARIANT_MASK_BYTE_COVERAGE | VARIANT_MASK_FUNCTION_ENTRY_ONLY;
-  if (Opts.pgo_block_coverage)
-    ProfileVersion |= VARIANT_MASK_BYTE_COVERAGE;
   if (BackendOpts.PGOTemporalInstrumentation)
     ProfileVersion |= VARIANT_MASK_TEMPORAL_PROF;
   auto IRLevelVersionVariable = new GlobalVariable(
@@ -351,13 +294,9 @@ private:
   // Is this is context-sensitive instrumentation.
   bool IsCS;
 
-  // A map that stores the Comdat group in function F.
-  std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers;
-
   ValueProfileCollector VPC;
 
   void computeCFGHash();
-  void renameComdatFunction();
 
 public:
   const TargetLibraryInfo &TLI;
@@ -399,14 +338,12 @@ public:
 
   FuncPGOInstrumentation(
       const InstrumentationOptions &Opts, Function &Func,
-      TargetLibraryInfo &TLI,
-      std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers,
-      bool CreateGlobalVar = false, BranchProbabilityInfo *BPI = nullptr,
+      TargetLibraryInfo &TLI, bool CreateGlobalVar = false,
+      BranchProbabilityInfo *BPI = nullptr,
       BlockFrequencyInfo *BFI = nullptr, LoopInfo *LI = nullptr,
       bool IsCS = false, bool InstrumentFuncEntry = true,
       bool InstrumentLoopEntries = false, bool HasSingleByteCoverage = false)
-      : Opts(Opts), F(Func), IsCS(IsCS), ComdatMembers(ComdatMembers),
-        VPC(Func, TLI), TLI(TLI), ValueSites(IPVK_Last + 1),
+      : Opts(Opts), F(Func), IsCS(IsCS), VPC(Func, TLI), TLI(TLI), ValueSites(IPVK_Last + 1),
         SIVisitor(Opts, Func, HasSingleByteCoverage),
         MST(F, InstrumentFuncEntry, InstrumentLoopEntries, BPI, BFI, LI),
         BCI(constructBCI(Func, HasSingleByteCoverage, InstrumentFuncEntry)) {
@@ -422,8 +359,6 @@ public:
     FuncName = getIRPGOObjectName(F);
     DeprecatedFuncName = getPGOFuncName(F);
     computeCFGHash();
-    if (!ComdatMembers.empty())
-      renameComdatFunction();
 
     if (CreateGlobalVar)
       FuncNameVar = createPGOFuncNameVar(F, FuncName);
@@ -475,72 +410,6 @@ void FuncPGOInstrumentation<Edge, BBInfo>::computeCFGHash() {
   FunctionHash &= NamedInstrProfRecord::FUNC_HASH_MASK;
   if (IsCS)
     NamedInstrProfRecord::setCSFlagInHash(FunctionHash);
-
-  if (Opts.pgo_trace_func_hash != "-" &&
-      F.getName().contains(Opts.pgo_trace_func_hash))
-    dbgs() << "Funcname=" << F.getName() << ", Hash=" << FunctionHash
-           << " in building " << F.getParent()->getSourceFileName() << "\n";
-}
-
-// Check if we can safely rename this Comdat function.
-static bool canRenameComdat(
-    const InstrumentationOptions &Opts, Function &F,
-    std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers) {
-  if (!Opts.do_comdat_renaming || !canRenameComdatFunc(F, true))
-    return false;
-
-  // FIXME: Current only handle those Comdat groups that only containing one
-  // function.
-  // (1) For a Comdat group containing multiple functions, we need to have a
-  // unique postfix based on the hashes for each function. There is a
-  // non-trivial code refactoring to do this efficiently.
-  // (2) Variables can not be renamed, so we can not rename Comdat function in a
-  // group including global vars.
-  Comdat *C = F.getComdat();
-  for (auto &&CM : make_range(ComdatMembers.equal_range(C))) {
-    assert(!isa<GlobalAlias>(CM.second));
-    Function *FM = dyn_cast<Function>(CM.second);
-    if (FM != &F)
-      return false;
-  }
-  return true;
-}
-
-// Append the CFGHash to the Comdat function name.
-template <class Edge, class BBInfo>
-void FuncPGOInstrumentation<Edge, BBInfo>::renameComdatFunction() {
-  if (!canRenameComdat(Opts, F, ComdatMembers))
-    return;
-  std::string OrigName = F.getName().str();
-  std::string NewFuncName =
-      Twine(F.getName() + "." + Twine(FunctionHash)).str();
-  F.setName(Twine(NewFuncName));
-  GlobalAlias::create(GlobalValue::WeakAnyLinkage, OrigName, &F);
-  FuncName = Twine(FuncName + "." + Twine(FunctionHash)).str();
-  Comdat *NewComdat;
-  Module *M = F.getParent();
-  // For AvailableExternallyLinkage functions, change the linkage to
-  // LinkOnceODR and put them into comdat. This is because after renaming, there
-  // is no backup external copy available for the function.
-  if (!F.hasComdat()) {
-    assert(F.getLinkage() == GlobalValue::AvailableExternallyLinkage);
-    NewComdat = M->getOrInsertComdat(StringRef(NewFuncName));
-    F.setLinkage(GlobalValue::LinkOnceODRLinkage);
-    F.setComdat(NewComdat);
-    return;
-  }
-
-  // This function belongs to a single function Comdat group.
-  Comdat *OrigComdat = F.getComdat();
-  std::string NewComdatName =
-      Twine(OrigComdat->getName() + "." + Twine(FunctionHash)).str();
-  NewComdat = M->getOrInsertComdat(StringRef(NewComdatName));
-  NewComdat->setSelectionKind(OrigComdat->getSelectionKind());
-
-  for (auto &&CM : make_range(ComdatMembers.equal_range(OrigComdat))) {
-    // Must be a function.
-    cast<Function>(CM.second)->setComdat(NewComdat);
-  }
 }
 
 /// Collect all the BBs that will be instruments and add them to
@@ -656,17 +525,15 @@ populateEHOperandBundle(VPCandidateInfo &Cand,
 // Visit all edge and instrument the edges not in MST, and do value profiling.
 // Critical edges will be split.
 void FunctionInstrumenter::instrument() {
-  if (!Opts.pgo_block_coverage) {
-    // Split indirectbr critical edges here before computing the MST rather than
-    // later in getInstrBB() to avoid invalidating it.
-    SplitIndirectBrCriticalEdges(F, /*IgnoreBlocksWithoutPHI=*/false, BPI, BFI);
-  }
+  // Split indirectbr critical edges here before computing the MST rather than
+  // later in getInstrBB() to avoid invalidating it.
+  SplitIndirectBrCriticalEdges(F, /*IgnoreBlocksWithoutPHI=*/false, BPI, BFI);
 
   FuncPGOInstrumentation<PGOEdge, PGOBBInfo> FuncInfo(
-      Opts, F, TLI, ComdatMembers, /*CreateGlobalVar=*/true, BPI, BFI, LI,
+      Opts, F, TLI, /*CreateGlobalVar=*/true, BPI, BFI, LI,
       InstrumentationType == PGOInstrumentationType::CSFDO,
-      shouldInstrumentEntryBB(), shouldInstrumentLoopEntries(),
-      Opts.pgo_block_coverage);
+      /*InstrumentFuncEntry=*/false, /*InstrumentLoopEntries=*/false,
+      /*HasSingleByteCoverage=*/false);
 
   auto *const Name = FuncInfo.FuncNameVar;
   auto *const CFGHash =
@@ -693,7 +560,7 @@ void FunctionInstrumenter::instrument() {
 
   uint32_t I = 0;
   if (BackendOpts.PGOTemporalInstrumentation) {
-    NumCounters += Opts.pgo_block_coverage ? 8 : 1;
+    NumCounters += 1;
     auto &EntryBB = F.getEntryBlock();
     IRBuilder<> Builder(EntryBB.getFirstNonPHIOrAlloca());
     // llvm.instrprof.timestamp(i8* <name>, i64 <hash>, i32 <num-counters>,
@@ -702,7 +569,7 @@ void FunctionInstrumenter::instrument() {
                             {NormalizedNamePtr, CFGHash,
                              Builder.getInt32(NumCounters),
                              Builder.getInt32(I)});
-    I += Opts.pgo_block_coverage ? 8 : 1;
+    I += 1;
   }
 
   for (auto *InstrBB : InstrumentBBs) {
@@ -712,8 +579,7 @@ void FunctionInstrumenter::instrument() {
     // llvm.instrprof.increment(i8* <name>, i64 <hash>, i32 <num-counters>,
     //                          i32 <index>)
     Builder.CreateIntrinsic(
-        Opts.pgo_block_coverage ? Intrinsic::instrprof_cover
-                                : Intrinsic::instrprof_increment,
+        Intrinsic::instrprof_increment,
         {NormalizedNamePtr, CFGHash, Builder.getInt32(NumCounters),
          Builder.getInt32(I++)});
   }
@@ -722,9 +588,6 @@ void FunctionInstrumenter::instrument() {
   FuncInfo.SIVisitor.instrumentSelects(&I, NumCounters, Name,
                                        FuncInfo.FunctionHash);
   assert(I == NumCounters);
-
-  if (isValueProfilingDisabled())
-    return;
 
   // Intrinsic function calls do not have funclet operand bundles needed for
   // Windows exception handling attached to them. However, if value profiling is
@@ -738,9 +601,6 @@ void FunctionInstrumenter::instrument() {
   // For each VP Kind, walk the VP candidates and instrument each one.
   for (uint32_t Kind = IPVK_First; Kind <= IPVK_Last; ++Kind) {
     unsigned SiteIndex = 0;
-    if (Kind == IPVK_MemOPSize && !Opts.pgo_instr_memop)
-      continue;
-
     for (VPCandidateInfo Cand : FuncInfo.ValueSites[Kind]) {
       IRBuilder<> Builder(Cand.InsertPt);
       assert(Builder.GetInsertPoint() != Cand.InsertPt->getParent()->end() &&
@@ -827,14 +687,12 @@ namespace {
 class PGOUseFunc {
 public:
   PGOUseFunc(const InstrumentationOptions &Opts, Function &Func, Module *Modu,
-             TargetLibraryInfo &TLI,
-             std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers,
-             BranchProbabilityInfo *BPI, BlockFrequencyInfo *BFIin,
+             TargetLibraryInfo &TLI, BranchProbabilityInfo *BPI, BlockFrequencyInfo *BFIin,
              LoopInfo *LI, ProfileSummaryInfo *PSI, bool IsCS,
              bool InstrumentFuncEntry, bool InstrumentLoopEntries,
              bool HasSingleByteCoverage)
       : Opts(Opts), F(Func), M(Modu), BFI(BFIin), PSI(PSI),
-        FuncInfo(Opts, Func, TLI, ComdatMembers, false, BPI, BFIin, LI, IsCS,
+        FuncInfo(Opts, Func, TLI, false, BPI, BFIin, LI, IsCS,
                  InstrumentFuncEntry, InstrumentLoopEntries,
                  HasSingleByteCoverage),
         FreqAttr(FFA_Normal), IsCS(IsCS), VPC(Func, TLI) {}
@@ -1080,14 +938,13 @@ void PGOUseFunc::handleInstrProfError(Error Err, uint64_t MismatchedFuncSum) {
     auto Err = IPE.get();
     bool SkipWarning = false;
     if (Err == instrprof_error::unknown_function) {
-      SkipWarning = !Opts.pgo_warn_missing_function;
+      SkipWarning = true;
     } else if (Err == instrprof_error::hash_mismatch ||
                Err == instrprof_error::malformed) {
       SkipWarning =
-          NoPGOWarnMismatch ||
-          (Opts.no_pgo_warn_mismatch_comdat_weak &&
-           (F.hasComdat() || F.getLinkage() == GlobalValue::WeakAnyLinkage ||
-            F.getLinkage() == GlobalValue::AvailableExternallyLinkage));
+          NoPGOWarnMismatch || F.hasComdat() ||
+          F.getLinkage() == GlobalValue::WeakAnyLinkage ||
+          F.getLinkage() == GlobalValue::AvailableExternallyLinkage;
       // Emit function metadata indicating PGO profile mismatch.
       annotateFunctionWithHashMismatch(F, M->getContext());
     }
@@ -1232,14 +1089,6 @@ void PGOUseFunc::populateCoverage() {
     if (Cov == IsBlockDead(BB).value_or(false)) {
       ++NumCorruptCoverage;
     }
-  }
-  if (Opts.pgo_verify_bfi && NumCorruptCoverage) {
-    auto &Ctx = M->getContext();
-    Ctx.diagnose(DiagnosticInfoPGOProfile(
-        M->getName().data(),
-        Twine("Found inconsistent block coverage for function ") + F.getName() +
-            " in " + Twine(NumCorruptCoverage) + " blocks.",
-        DS_Warning));
   }
 }
 
@@ -1472,8 +1321,7 @@ void SelectInstVisitor::annotateOneSelectInst(SelectInst &SI) {
 }
 
 void SelectInstVisitor::visitSelectInst(SelectInst &SI) {
-  if (!Opts.pgo_instr_select || BackendOpts.PGOFunctionEntryCoverage ||
-      HasSingleByteCoverage)
+  if (BackendOpts.PGOFunctionEntryCoverage || HasSingleByteCoverage)
     return;
   // FIXME: do not handle this yet.
   if (SI.getCondition()->getType()->isVectorTy())
@@ -1506,9 +1354,6 @@ static uint32_t getMaxNumAnnotations(const InstrumentationOptions &Opts,
 
 // Traverse all valuesites and annotate the instructions for all value kind.
 void PGOUseFunc::annotateValueSites() {
-  if (Opts.disable_vp)
-    return;
-
   for (uint32_t Kind = IPVK_First; Kind <= IPVK_Last; ++Kind)
     annotateValueSites(Kind);
 }
@@ -1556,24 +1401,6 @@ void PGOUseFunc::annotateValueSites(uint32_t Kind) {
   }
 }
 
-// Collect the set of members for each Comdat in module M and store
-// in ComdatMembers.
-static void collectComdatMembers(
-    const InstrumentationOptions &Opts, Module &M,
-    std::unordered_multimap<Comdat *, GlobalValue *> &ComdatMembers) {
-  if (!Opts.do_comdat_renaming)
-    return;
-  for (Function &F : M)
-    if (Comdat *C = F.getComdat())
-      ComdatMembers.insert(std::make_pair(C, &F));
-  for (GlobalVariable &GV : M.globals())
-    if (Comdat *C = GV.getComdat())
-      ComdatMembers.insert(std::make_pair(C, &GV));
-  for (GlobalAlias &GA : M.aliases())
-    if (Comdat *C = GA.getComdat())
-      ComdatMembers.insert(std::make_pair(C, &GA));
-}
-
 // Return true if we should not find instrumentation data for this function
 static bool skipPGOUse(const InstrumentationOptions &Opts, const Function &F) {
   if (F.isDeclaration())
@@ -1610,7 +1437,7 @@ static bool skipPGOGen(const InstrumentationOptions &Opts, const Function &F) {
   if (BackendOpts.PGOInstrumentColdFunctionOnly) {
     if (auto EntryCount = F.getEntryCount())
       return *EntryCount > Opts.pgo_cold_instrument_entry_threshold;
-    return !Opts.pgo_treat_unknown_as_cold;
+    return true;
   }
   return false;
 }
@@ -1635,9 +1462,6 @@ static bool instrumentAllFunctions(
         Twine("VTable value profiling is presently not "
               "supported for non-ELF object formats"),
         DS_Warning));
-  std::unordered_multimap<Comdat *, GlobalValue *> ComdatMembers;
-  collectComdatMembers(Opts, M, ComdatMembers);
-
   for (auto &F : M) {
     if (skipPGOGen(Opts, F))
       continue;
@@ -1645,8 +1469,7 @@ static bool instrumentAllFunctions(
     BranchProbabilityInfo *BPI = LookupBPI(F);
     BlockFrequencyInfo *BFI = LookupBFI(F);
     LoopInfo *LI = LookupLI(F);
-    FunctionInstrumenter FI(Opts, M, F, TLI, ComdatMembers, BPI, BFI, LI,
-                            InstrumentationType);
+    FunctionInstrumenter FI(Opts, M, F, TLI, BPI, BFI, LI, InstrumentationType);
     FI.instrument();
   }
   return true;
@@ -1738,13 +1561,9 @@ static void fixFuncEntryCount(PGOUseFunc &Func, CycleInfo &CI,
 // Compare the profile count values with BFI count values, and print out
 // the non-matching ones.
 static void verifyFuncBFI(const InstrumentationOptions &Opts, PGOUseFunc &Func,
-                          CycleInfo &CI, BranchProbabilityInfo &NBPI,
-                          uint64_t HotCountThreshold,
-                          uint64_t ColdCountThreshold) {
+                          CycleInfo &CI, BranchProbabilityInfo &NBPI) {
   Function &F = Func.getFunc();
   BlockFrequencyInfo NBFI(F, NBPI, CI);
-  //  bool PrintFunc = false;
-  bool HotBBOnly = Opts.pgo_verify_hot_bfi;
   StringRef Msg;
   OptimizationRemarkEmitter ORE(&F);
 
@@ -1764,30 +1583,14 @@ static void verifyFuncBFI(const InstrumentationOptions &Opts, PGOUseFunc &Func,
     if (BFICount)
       BFICountValue = *BFICount;
 
-    if (HotBBOnly) {
-      bool rawIsHot = CountValue >= HotCountThreshold;
-      bool BFIIsHot = BFICountValue >= HotCountThreshold;
-      bool rawIsCold = CountValue <= ColdCountThreshold;
-      bool ShowCount = false;
-      if (rawIsHot && !BFIIsHot) {
-        Msg = "raw-Hot to BFI-nonHot";
-        ShowCount = true;
-      } else if (rawIsCold && BFIIsHot) {
-        Msg = "raw-Cold to BFI-Hot";
-        ShowCount = true;
-      }
-      if (!ShowCount)
-        continue;
-    } else {
-      if ((CountValue < Opts.pgo_verify_bfi_cutoff) &&
-          (BFICountValue < Opts.pgo_verify_bfi_cutoff))
-        continue;
-      uint64_t Diff = (BFICountValue >= CountValue)
-                          ? BFICountValue - CountValue
-                          : CountValue - BFICountValue;
-      if (Diff <= CountValue / 100 * Opts.pgo_verify_bfi_ratio)
-        continue;
-    }
+    if ((CountValue < Opts.pgo_verify_bfi_cutoff) &&
+        (BFICountValue < Opts.pgo_verify_bfi_cutoff))
+      continue;
+    uint64_t Diff = (BFICountValue >= CountValue)
+                        ? BFICountValue - CountValue
+                        : CountValue - BFICountValue;
+    if (Diff <= CountValue / 100 * Opts.pgo_verify_bfi_ratio)
+      continue;
     BBMisMatchNum++;
 
     ORE.emit([&]() {
@@ -1863,17 +1666,13 @@ static bool annotateAllFunctions(
                            : ProfileSummary::PSK_Instr);
   PSI->refresh();
 
-  std::unordered_multimap<Comdat *, GlobalValue *> ComdatMembers;
-  collectComdatMembers(Opts, M, ComdatMembers);
   std::vector<Function *> HotFunctions;
   std::vector<Function *> ColdFunctions;
 
   // If the profile marked as always instrument the entry BB, do the
   // same. Note this can be overwritten by the internal option in CFGMST.h
-  bool InstrumentFuncEntry =
-      valueOr(Opts.pgo_instrument_entry, PGOReader->instrEntryBBEnabled());
-  bool InstrumentLoopEntries = valueOr(Opts.pgo_instrument_loop_entries,
-                                       PGOReader->instrLoopEntriesEnabled());
+  bool InstrumentFuncEntry = PGOReader->instrEntryBBEnabled();
+  bool InstrumentLoopEntries = PGOReader->instrLoopEntriesEnabled();
 
   bool HasSingleByteCoverage = PGOReader->hasSingleByteCoverage();
   for (auto &F : M) {
@@ -1889,7 +1688,7 @@ static bool annotateAllFunctions(
       SplitIndirectBrCriticalEdges(F, /*IgnoreBlocksWithoutPHI=*/false, BPI,
                                    BFI);
     }
-    PGOUseFunc Func(Opts, F, &M, TLI, ComdatMembers, BPI, BFI, LI, PSI, IsCS,
+    PGOUseFunc Func(Opts, F, &M, TLI, BPI, BFI, LI, PSI, IsCS,
                     InstrumentFuncEntry, InstrumentLoopEntries,
                     HasSingleByteCoverage);
     if (!Func.getRecord(PGOReader.get()))
@@ -1931,25 +1730,13 @@ static bool annotateAllFunctions(
       ColdFunctions.push_back(&F);
     else if (FreqAttr == PGOUseFunc::FFA_Hot)
       HotFunctions.push_back(&F);
-    if (Opts.pgo_verify_bfi || Opts.pgo_verify_hot_bfi ||
-        Opts.pgo_fix_entry_count) {
-      CycleInfo CI;
-      CI.compute(F);
-      BranchProbabilityInfo NBPI(F, CI);
-
-      // Fix func entry count.
-      if (Opts.pgo_fix_entry_count)
-        fixFuncEntryCount(Func, CI, NBPI);
-
-      // Verify BlockFrequency information.
-      uint64_t HotCountThreshold = 0, ColdCountThreshold = 0;
-      if (Opts.pgo_verify_hot_bfi) {
-        HotCountThreshold = PSI->getOrCompHotCountThreshold();
-        ColdCountThreshold = PSI->getOrCompColdCountThreshold();
-      }
-      verifyFuncBFI(Opts, Func, CI, NBPI, HotCountThreshold,
-                    ColdCountThreshold);
-    }
+    CycleInfo CI;
+    CI.compute(F);
+    BranchProbabilityInfo NBPI(F, CI);
+    // Fix func entry count.
+    fixFuncEntryCount(Func, CI, NBPI);
+    // Verify BlockFrequency information.
+    verifyFuncBFI(Opts, Func, CI, NBPI);
   }
 
   // Set function hotness attribute from the profile.
@@ -2005,13 +1792,8 @@ PreservedAnalyses PGOInstrumentationUse::run(Module &M,
 
   auto *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
   const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  StringRef ProfileFile = ProfileFileName;
-  if (!Opts.pgo_test_profile_file.empty())
-    ProfileFile = Opts.pgo_test_profile_file;
-  StringRef RemappingFile = ProfileRemappingFileName;
-  if (!Opts.pgo_test_profile_remapping_file.empty())
-    RemappingFile = Opts.pgo_test_profile_remapping_file;
-  if (!annotateAllFunctions(Opts, M, ProfileFile, RemappingFile, *FS, LookupTLI,
+  if (!annotateAllFunctions(Opts, M, ProfileFileName, ProfileRemappingFileName,
+                            *FS, LookupTLI,
                             LookupBPI, LookupBFI, LookupLI, PSI, IsCS))
     return PreservedAnalyses::all();
 
@@ -2025,34 +1807,6 @@ void llvm::setProfMetadata(Instruction *TI, ArrayRef<uint64_t> EdgeCounts,
   misexpect::checkExpectAnnotations(*TI, Weights, /*IsFrontend=*/false);
 
   setBranchWeights(*TI, Weights, /*IsExpected=*/false);
-
-  const InstrumentationOptions &Opts =
-      getInstrumentationOptions(*TI->getFunction());
-  if (Opts.pgo_emit_branch_prob) {
-    std::string BrCondStr = getBranchCondString(TI);
-    if (BrCondStr.empty())
-      return;
-
-    uint64_t WSum =
-        std::accumulate(Weights.begin(), Weights.end(), (uint64_t)0,
-                        [](uint64_t w1, uint64_t w2) { return w1 + w2; });
-    uint64_t TotalCount =
-        std::accumulate(EdgeCounts.begin(), EdgeCounts.end(), (uint64_t)0,
-                        [](uint64_t c1, uint64_t c2) { return c1 + c2; });
-    uint64_t Scale = calculateCountScale(WSum);
-    BranchProbability BP(scaleBranchCount(Weights[0], Scale),
-                         scaleBranchCount(WSum, Scale));
-    std::string BranchProbStr;
-    raw_string_ostream OS(BranchProbStr);
-    OS << BP;
-    OS << " (total count : " << TotalCount << ")";
-    Function *F = TI->getParent()->getParent();
-    OptimizationRemarkEmitter ORE(F);
-    ORE.emit([&]() {
-      return OptimizationRemark(DEBUG_TYPE, "pgo-instrumentation", TI)
-             << BrCondStr << " is true with probability : " << BranchProbStr;
-    });
-  }
 }
 
 namespace llvm {

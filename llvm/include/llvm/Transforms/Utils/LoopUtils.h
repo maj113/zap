@@ -601,13 +601,7 @@ LLVM_ABI bool cannotBeMaxInLoop(const SCEV *S, const Loop *L,
 LLVM_ABI bool cannotBeMinInLoop(const SCEV *S, const Loop *L,
                                 ScalarEvolution &SE, bool Signed);
 
-enum ReplaceExitVal {
-  NeverRepl,
-  OnlyCheapRepl,
-  NoHardUse,
-  UnusedIndVarInLoop,
-  AlwaysRepl
-};
+enum ReplaceExitVal { OnlyCheapRepl, UnusedIndVarInLoop };
 
 /// If the final value of any expressions that are recurrent in the loop can
 /// be computed, substitute the exit values from the loop into any instructions

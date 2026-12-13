@@ -73,11 +73,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "loop-unroll"
 
-bool llvm::getForgetSCEVInLoopUnroll(
-    const cl::LibraryOptionsContext &LibraryOptions) {
-  return LibraryOptions.get<ScalarOptions>().forget_scev_loop_unroll;
-}
-
 /// A magic value for use with the Threshold parameter to indicate
 /// that the loop unroll should be performed regardless of how much
 /// code expansion would result.
@@ -135,29 +130,6 @@ TargetTransformInfo::UnrollingPreferences llvm::gatherUnrollingPreferences(
     UP.PartialThreshold = UP.PartialOptSizeThreshold;
     UP.MaxPercentThresholdBoost = 100;
   }
-
-  // Apply any user values specified by cl::opt
-  if (Opts.unroll_threshold)
-    UP.Threshold = *Opts.unroll_threshold;
-  if (Opts.unroll_partial_threshold)
-    UP.PartialThreshold = *Opts.unroll_partial_threshold;
-  if (Opts.unroll_max_percent_threshold_boost)
-    UP.MaxPercentThresholdBoost = *Opts.unroll_max_percent_threshold_boost;
-  if (Opts.unroll_max_count)
-    UP.MaxCount = *Opts.unroll_max_count;
-  if (Opts.unroll_max_upperbound)
-    UP.MaxUpperBound = *Opts.unroll_max_upperbound;
-  if (Opts.unroll_full_max_count)
-    UP.FullUnrollMaxCount = *Opts.unroll_full_max_count;
-  UP.Partial = valueOr(Opts.unroll_allow_partial, UP.Partial);
-  UP.AllowRemainder = valueOr(Opts.unroll_allow_remainder, UP.AllowRemainder);
-  UP.Runtime = valueOr(Opts.unroll_runtime, UP.Runtime);
-  if (Opts.unroll_max_upperbound == 0)
-    UP.UpperBound = false;
-  UP.UnrollRemainder = valueOr(Opts.unroll_remainder, UP.UnrollRemainder);
-  if (Opts.unroll_max_iteration_count_to_analyze)
-    UP.MaxIterationsCountToAnalyze =
-        *Opts.unroll_max_iteration_count_to_analyze;
 
   // Apply user values provided by argument
   if (UserThreshold) {
@@ -651,13 +623,12 @@ static unsigned unrollCountPragmaValue(const Loop *L) {
 }
 
 UnrollPragmaInfo::UnrollPragmaInfo(const Loop *L)
-    : UserUnrollCount(getScalarOptions(*L).unroll_count.has_value()),
-      PragmaFullUnroll(hasUnrollFullPragma(L)),
+    : PragmaFullUnroll(hasUnrollFullPragma(L)),
       PragmaCount(unrollCountPragmaValue(L)),
       PragmaEnableUnroll(hasUnrollEnablePragma(L)),
       PragmaRuntimeUnrollDisable(hasRuntimeUnrollDisablePragma(L)),
       ExplicitUnroll(PragmaCount > 0 || PragmaFullUnroll ||
-                     PragmaEnableUnroll || UserUnrollCount) {}
+                     PragmaEnableUnroll) {}
 
 // Computes the boosting factor for complete unrolling.
 // If fully unrolling the loop would save a lot of RolledDynamicCost, it would
@@ -685,16 +656,6 @@ shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
                    OptimizationRemarkEmitter *ORE) {
 
   // Using unroll pragma
-  // 1st priority is unroll count set by "unroll-count" option.
-
-  if (PInfo.UserUnrollCount) {
-    if (UP.AllowRemainder &&
-        UCE.getUnrolledLoopSize(UP, *Opts.unroll_count) < UP.Threshold) {
-      return *Opts.unroll_count;
-    }
-  }
-
-  // 2nd priority is unroll count set by pragma.
   if (PInfo.PragmaCount > 0) {
     if ((UP.AllowRemainder || (TripMultiple % PInfo.PragmaCount == 0))) {
       return PInfo.PragmaCount;
@@ -908,10 +869,6 @@ unsigned llvm::computeUnrollCount(
   // Use an explicit peel count that has been specified for testing. In this
   // case it's not permitted to also specify an explicit unroll count.
   if (PP.PeelCount) {
-    if (Opts.unroll_count) {
-      reportFatalUsageError("Cannot specify both explicit peel count and "
-                            "explicit unroll count");
-    }
     UP.Runtime = false;
     return 1;
   }
@@ -924,12 +881,11 @@ unsigned llvm::computeUnrollCount(
   }
 
   // Check for an explicit unroll count.
-  // 1st priority is unroll count set by "unroll-count" option.
-  // 2nd priority is unroll count set by pragma.
+  // Unroll count set by pragma.
   if (auto UnrollFactor =
           shouldPragmaUnroll(Opts, L, PInfo, TripMultiple, TripCount,
                              MaxTripCount, UCE, UP, ORE)) {
-    if (PInfo.UserUnrollCount || (PInfo.PragmaCount > 0)) {
+    if (PInfo.PragmaCount > 0) {
       UP.AllowExpensiveTripCount = true;
       UP.Force = true;
     }
@@ -1352,16 +1308,8 @@ PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
   });
   Updater.addSiblingLoops(SibLoops);
 
-  if (!IsCurrentLoopValid) {
+  if (!IsCurrentLoopValid)
     Updater.markLoopAsDeleted(L, LoopName);
-  } else {
-    // We can only walk child loops if the current loop remained valid.
-    if (Opts.unroll_revisit_child_loops) {
-      // Walk *all* of the child loops.
-      SmallVector<Loop *, 4> ChildLoops(L.begin(), L.end());
-      Updater.addChildLoops(ChildLoops);
-    }
-  }
 
   return getLoopPassPreservedAnalyses();
 }

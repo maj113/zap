@@ -297,10 +297,9 @@ public:
   }
 
   /// Merges the partitions according to various heuristics.
-  void mergeBeforePopulating(const ScalarOptions &Opts) {
+  void mergeBeforePopulating() {
     mergeAdjacentNonCyclic();
-    if (!Opts.loop_distribute_non_if_convertible)
-      mergeNonIfConvertible();
+    mergeNonIfConvertible();
   }
 
   /// Merges partitions in order to ensure that no loads are duplicated.
@@ -691,7 +690,7 @@ public:
 
     // Run the merge heuristics: Merge non-cyclic adjacent partitions since we
     // should be able to vectorize these together.
-    Partitions.mergeBeforePopulating(Opts);
+    Partitions.mergeBeforePopulating();
     if (Partitions.getSize() < 2)
       return fail("CantIsolateUnsafeDeps",
                   "cannot isolate unsafe dependencies");
@@ -778,11 +777,6 @@ public:
     // Now, we remove the instruction from each loop that don't belong to that
     // partition.
     Partitions.removeUnusedInsts();
-
-    if (Opts.loop_distribute_verify) {
-      LI->verify();
-      assert(DT->verify(DominatorTree::VerificationLevel::Fast));
-    }
 
     // Report the success.
     ORE->emit([&]() {
@@ -929,7 +923,7 @@ static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
 
     // If distribution was forced for the specific loop to be
     // enabled/disabled, follow that.  Otherwise use the global flag.
-    if (LDL.isForced().value_or(Opts.enable_loop_distribute))
+    if (LDL.isForced().value_or(false))
       Changed |= LDL.processLoop();
   }
 

@@ -128,7 +128,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ScalarOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DepthFirstIterator.h"
@@ -449,7 +448,6 @@ private:
       DenseMap<ExprKey, SmallVector<Instruction *, 2>> &DominatingExprs);
 
   /// Verify F is free of dead code.
-  void verifyNoDeadCode(Function &F);
 
   bool hasMoreThanOneUseInLoop(Value *v, Loop *L);
 
@@ -1299,10 +1297,6 @@ bool SeparateConstOffsetFromGEPLegacyPass::runOnFunction(Function &F) {
 }
 
 bool SeparateConstOffsetFromGEP::run(Function &F) {
-  const ScalarOptions &Opts = getScalarOptions(F);
-  if (Opts.disable_separate_const_offset_from_gep)
-    return false;
-
   DL = &F.getDataLayout();
   bool Changed = false;
 
@@ -1319,9 +1313,6 @@ bool SeparateConstOffsetFromGEP::run(Function &F) {
   }
 
   Changed |= reuniteExts(F);
-
-  if (Opts.reassociate_geps_verify_no_dead_code)
-    verifyNoDeadCode(F);
 
   return Changed;
 }
@@ -1407,19 +1398,6 @@ bool SeparateConstOffsetFromGEP::reuniteExts(Function &F) {
       Changed |= reuniteExts(&I);
   }
   return Changed;
-}
-
-void SeparateConstOffsetFromGEP::verifyNoDeadCode(Function &F) {
-  for (BasicBlock &B : F) {
-    for (Instruction &I : B) {
-      if (isInstructionTriviallyDead(&I)) {
-        std::string ErrMessage;
-        raw_string_ostream RSO(ErrMessage);
-        RSO << "Dead instruction detected!\n" << I << "\n";
-        llvm_unreachable(RSO.str().c_str());
-      }
-    }
-  }
 }
 
 bool SeparateConstOffsetFromGEP::isLegalToSwapOperand(

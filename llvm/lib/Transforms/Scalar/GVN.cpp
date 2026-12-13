@@ -1106,33 +1106,30 @@ void GVNLeaderMap::erase(uint32_t N, Instruction *I, const BasicBlock *BB) {
 //===----------------------------------------------------------------------===//
 
 bool GVNPassImpl::isScalarPREEnabled() const {
-  return Options.AllowScalarPRE.value_or(Opts->enable_scalar_pre);
+  return Options.AllowScalarPRE.value_or(true);
 }
 
 bool GVNPassImpl::isLoadPREEnabled() const {
-  return Options.AllowLoadPRE.value_or(Opts->enable_load_pre);
+  return Options.AllowLoadPRE.value_or(true);
 }
 
 bool GVNPassImpl::isLoadInLoopPREEnabled() const {
-  return Options.AllowLoadInLoopPRE.value_or(Opts->enable_load_in_loop_pre);
+  return Options.AllowLoadInLoopPRE.value_or(true);
 }
 
 bool GVNPassImpl::isLoadPRESplitBackedgeEnabled() const {
-  return Options.AllowLoadPRESplitBackedge.value_or(
-      Opts->enable_split_backedge_in_load_pre);
+  return Options.AllowLoadPRESplitBackedge.value_or(false);
 }
 
 bool GVNPassImpl::isMemDepEnabled() const {
-  // MemDep and MemorySSA are mutually exclusive. parseGVNOptions() enforces
-  // this for pass parameters, but the -enable-gvn-{memdep,memoryssa} cl::opt
-  // overrides default independently, so honor MemorySSA winning here too.
+  // MemDep and MemorySSA are mutually exclusive; MemorySSA wins.
   if (isMemorySSAEnabled())
     return Options.AllowMemDep.value_or(false);
-  return Options.AllowMemDep.value_or(valueOr(Opts->enable_gvn_memdep, true));
+  return Options.AllowMemDep.value_or(true);
 }
 
 bool GVNPassImpl::isMemorySSAEnabled() const {
-  return Options.AllowMemorySSA.value_or(Opts->enable_gvn_memoryssa);
+  return Options.AllowMemorySSA.value_or(false);
 }
 
 GVNPass::GVNPass(GVNOptions Options)
@@ -3738,15 +3735,6 @@ bool GVNPassImpl::run(Function &F, AssumptionCache &RunAC, DominatorTree &RunDT,
                       const TargetLibraryInfo &RunTLI, AAResults &RunAA,
                       MemoryDependenceResults *RunMD, LoopInfo &LI,
                       OptimizationRemarkEmitter *RunORE, MemorySSA *MSSA) {
-  // MemDep and MemorySSA are mutually exclusive. isMemDepEnabled() silently
-  // lets MemorySSA win for the common single-flag case, but an explicit
-  // request for both via -enable-gvn-{memdep,memoryssa} is a contradiction we
-  // reject rather than resolve arbitrarily.
-  if (Opts->enable_gvn_memdep == BoolOrDefault::True &&
-      Opts->enable_gvn_memoryssa)
-    report_fatal_error("GVN: -enable-gvn-memdep and -enable-gvn-memoryssa are "
-                       "mutually exclusive",
-                       /*gen_crash_diag=*/false);
   AC = &RunAC;
   DT = &RunDT;
   VN.setDomTree(DT);

@@ -15,14 +15,6 @@
 
 namespace llvm {
 
-namespace cl {
-class LibraryOptionsContext;
-} // namespace cl
-
-/// Return -forget-scev-loop-unroll.
-LLVM_ABI bool
-getForgetSCEVInLoopUnroll(const cl::LibraryOptionsContext &LibraryOptions);
-
 class Function;
 class Loop;
 class LPMUpdater;

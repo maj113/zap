@@ -127,7 +127,6 @@ LLVM_ABI MDNode *getUnrollMetadataForLoop(const Loop *L, StringRef Name);
 
 struct UnrollPragmaInfo {
   LLVM_ABI UnrollPragmaInfo(const Loop *L);
-  const bool UserUnrollCount;
   const bool PragmaFullUnroll;
   const unsigned PragmaCount;
   const bool PragmaEnableUnroll;

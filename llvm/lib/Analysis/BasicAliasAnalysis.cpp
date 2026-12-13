@@ -13,7 +13,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/BasicAliasAnalysis.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -71,7 +70,7 @@ using namespace llvm;
 BasicAAResult::BasicAAResult(const DataLayout &DL, const Function &F,
                              const TargetLibraryInfo &TLI, AssumptionCache &AC,
                              DominatorTree *DT)
-    : Opts(getAnalysisOptions(F)), DL(DL), F(F), TLI(TLI), AC(AC), DT_(DT) {}
+    : DL(DL), F(F), TLI(TLI), AC(AC), DT_(DT) {}
 
 bool BasicAAResult::invalidate(Function &Fn, const PreservedAnalyses &PA,
                                FunctionAnalysisManager::Invalidator &Inv) {
@@ -1443,8 +1442,6 @@ AliasResult BasicAAResult::aliasPHI(const PHINode *PN, LocationSize PNSize,
   // know that the recursive phi needs to be based on them in some way.
   bool isRecursive = false;
   auto CheckForRecPhi = [&](Value *PV) {
-    if (!Opts.basic_aa_recphi)
-      return false;
     if (getUnderlyingObject(PV) == PN) {
       isRecursive = true;
       return true;
@@ -1603,47 +1600,45 @@ AliasResult BasicAAResult::aliasCheck(const Value *V1, LocationSize V1Size,
       isObjectSmallerThan(O1, *V2, V2Size, DL, TLI, NullIsValidLocation))
     return AliasResult::NoAlias;
 
-  if (Opts.basic_aa_separate_storage) {
-    for (AssumptionCache::ResultElem &Elem : AC.assumptionsFor(O1)) {
-      if (!Elem || Elem.Index == AssumptionCache::ExprResultIdx)
-        continue;
+  for (AssumptionCache::ResultElem &Elem : AC.assumptionsFor(O1)) {
+    if (!Elem || Elem.Index == AssumptionCache::ExprResultIdx)
+      continue;
 
-      AssumeInst *Assume = cast<AssumeInst>(Elem);
-      OperandBundleUse OBU = Assume->getOperandBundleAt(Elem.Index);
-      if (getBundleAttrFromOBU(OBU) == BundleAttr::SeparateStorage) {
-        assert(OBU.Inputs.size() == 2);
-        const Value *Hint1 = OBU.Inputs[0].get();
-        const Value *Hint2 = OBU.Inputs[1].get();
-        // This is often a no-op; instcombine rewrites this for us. No-op
-        // getUnderlyingObject calls are fast, though.
-        const Value *HintO1 = getUnderlyingObject(Hint1);
-        const Value *HintO2 = getUnderlyingObject(Hint2);
+    AssumeInst *Assume = cast<AssumeInst>(Elem);
+    OperandBundleUse OBU = Assume->getOperandBundleAt(Elem.Index);
+    if (getBundleAttrFromOBU(OBU) == BundleAttr::SeparateStorage) {
+      assert(OBU.Inputs.size() == 2);
+      const Value *Hint1 = OBU.Inputs[0].get();
+      const Value *Hint2 = OBU.Inputs[1].get();
+      // This is often a no-op; instcombine rewrites this for us. No-op
+      // getUnderlyingObject calls are fast, though.
+      const Value *HintO1 = getUnderlyingObject(Hint1);
+      const Value *HintO2 = getUnderlyingObject(Hint2);
 
-        DominatorTree *DT = getDT(AAQI);
-        auto ValidAssumeForPtrContext = [&](const Value *Ptr) {
-          if (const Instruction *PtrI = dyn_cast<Instruction>(Ptr)) {
-            return isValidAssumeForContext(Assume, PtrI, DT,
-                                           /* AllowEphemerals */ true);
-          }
-          if (const Argument *PtrA = dyn_cast<Argument>(Ptr)) {
-            const Instruction *FirstI =
-                &*PtrA->getParent()->getEntryBlock().begin();
-            return isValidAssumeForContext(Assume, FirstI, DT,
-                                           /* AllowEphemerals */ true);
-          }
-          return false;
-        };
+      DominatorTree *DT = getDT(AAQI);
+      auto ValidAssumeForPtrContext = [&](const Value *Ptr) {
+        if (const Instruction *PtrI = dyn_cast<Instruction>(Ptr)) {
+          return isValidAssumeForContext(Assume, PtrI, DT,
+                                         /* AllowEphemerals */ true);
+        }
+        if (const Argument *PtrA = dyn_cast<Argument>(Ptr)) {
+          const Instruction *FirstI =
+              &*PtrA->getParent()->getEntryBlock().begin();
+          return isValidAssumeForContext(Assume, FirstI, DT,
+                                         /* AllowEphemerals */ true);
+        }
+        return false;
+      };
 
-        if ((O1 == HintO1 && O2 == HintO2) || (O1 == HintO2 && O2 == HintO1)) {
-          // Note that we go back to V1 and V2 for the
-          // ValidAssumeForPtrContext checks; they're dominated by O1 and O2,
-          // so strictly more assumptions are valid for them.
-          if ((CtxI && isValidAssumeForContext(Assume, CtxI, DT,
-                                               AAQI.AllowEphemerals)) ||
-              (AAQI.AllowEphemerals && (ValidAssumeForPtrContext(V1) ||
-                                        ValidAssumeForPtrContext(V2)))) {
-            return AliasResult::NoAlias;
-          }
+      if ((O1 == HintO1 && O2 == HintO2) || (O1 == HintO2 && O2 == HintO1)) {
+        // Note that we go back to V1 and V2 for the
+        // ValidAssumeForPtrContext checks; they're dominated by O1 and O2,
+        // so strictly more assumptions are valid for them.
+        if ((CtxI && isValidAssumeForContext(Assume, CtxI, DT,
+                                             AAQI.AllowEphemerals)) ||
+            (AAQI.AllowEphemerals && (ValidAssumeForPtrContext(V1) ||
+                                      ValidAssumeForPtrContext(V2)))) {
+          return AliasResult::NoAlias;
         }
       }
     }
