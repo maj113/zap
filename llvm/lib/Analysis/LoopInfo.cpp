@@ -238,8 +238,7 @@ Loop::LoopBounds::getBounds(const Loop &L, PHINode &IndVar,
   if (!FinalIVValue)
     return std::nullopt;
 
-  return LoopBounds(L, *InitialIVValue, *StepInst, StepValue, *FinalIVValue,
-                    SE);
+  return LoopBounds(*InitialIVValue, *StepInst, StepValue, *FinalIVValue, SE);
 }
 
 using Direction = Loop::LoopBounds::Direction;

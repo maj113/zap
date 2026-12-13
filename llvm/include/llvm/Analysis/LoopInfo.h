@@ -184,12 +184,10 @@ public:
     LLVM_ABI Direction getDirection() const;
 
   private:
-    LoopBounds(const Loop &Loop, Value &I, Instruction &SI, Value *SV, Value &F,
+    LoopBounds(Value &I, Instruction &SI, Value *SV, Value &F,
                ScalarEvolution &SE)
-        : L(Loop), InitialIVValue(I), StepInst(SI), StepValue(SV),
-          FinalIVValue(F), SE(SE) {}
-
-    const Loop &L;
+        : InitialIVValue(I), StepInst(SI), StepValue(SV), FinalIVValue(F),
+          SE(SE) {}
 
     // The initial value of the loop induction variable
     Value &InitialIVValue;
