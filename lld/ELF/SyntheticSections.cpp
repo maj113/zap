@@ -40,6 +40,7 @@
 #include "llvm/Support/Parallel.h"
 #include <cinttypes>
 #include <cstdlib>
+#include <numeric>
 
 using namespace llvm;
 using namespace llvm::dwarf;
