@@ -11,6 +11,7 @@
 #include "llvm/IR/DiagnosticHandler.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Regex.h"
+#include <memory>
 
 using namespace llvm;
 
