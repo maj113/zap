@@ -530,29 +530,6 @@ bool DemandedBits::isUseDead(Use *U) {
   return false;
 }
 
-void DemandedBits::print(raw_ostream &OS) {
-  auto PrintDB = [&](const Instruction *I, const APInt &A, Value *V = nullptr) {
-    OS << "DemandedBits: 0x" << Twine::utohexstr(A.getLimitedValue())
-       << " for ";
-    if (V) {
-      V->printAsOperand(OS, false);
-      OS << " in ";
-    }
-    OS << *I << '\n';
-  };
-
-  OS << "Printing analysis 'Demanded Bits Analysis' for function '" << F.getName() << "':\n";
-  performAnalysis();
-  for (auto &KV : AliveBits) {
-    Instruction *I = KV.first;
-    PrintDB(I, KV.second);
-
-    for (Use &OI : I->operands()) {
-      PrintDB(I, getDemandedBits(&OI), OI);
-    }
-  }
-}
-
 static APInt determineLiveOperandBitsAddCarry(unsigned OperandNo,
                                               const APInt &AOut,
                                               const KnownBits &LHS,

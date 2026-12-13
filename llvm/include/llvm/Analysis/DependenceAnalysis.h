@@ -202,13 +202,6 @@ public:
   /// Dependence relation is valid.
   SCEVUnionPredicate getRuntimeAssumptions() const { return Assumptions; }
 
-  /// dump - For debugging purposes, dumps a dependence to OS.
-  void dump(raw_ostream &OS) const;
-
-  /// dumpImp - For debugging purposes. Dumps a dependence to OS with or
-  /// without considering the SameSD levels.
-  void dumpImp(raw_ostream &OS, bool IsSameSD = false) const;
-
 protected:
   Instruction *Src, *Dst;
 

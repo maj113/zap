@@ -139,18 +139,6 @@ bool MMRAMetadata::empty() const { return Tags.empty(); }
 
 unsigned MMRAMetadata::size() const { return Tags.size(); }
 
-void MMRAMetadata::print(raw_ostream &OS) const {
-  bool IsFirst = true;
-  // TODO: use map_iter + join
-  for (const auto &[P, S] : Tags) {
-    if (IsFirst)
-      IsFirst = false;
-    else
-      OS << ", ";
-    OS << P << ":" << S;
-  }
-}
-
 //===- Helpers ------------------------------------------------------------===//
 
 static bool isReadWriteMemCall(const Instruction &I) {

@@ -111,8 +111,6 @@ public:
 
   /// @}
 
-  LLVM_ABI void print(raw_ostream &OS) const;
-
   operator bool() const { return !Tags.empty(); }
   bool operator==(const MMRAMetadata &Other) const {
     return Tags == Other.Tags;

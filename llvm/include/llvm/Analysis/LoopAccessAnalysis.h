@@ -170,11 +170,6 @@ public:
 
     /// May be a lexically backward dependence type (includes Unknown).
     LLVM_ABI bool isPossiblyBackward() const;
-
-    /// Print the dependence.  \p Instr is used to map the instruction
-    /// indices to instructions.
-    LLVM_ABI void print(raw_ostream &OS, unsigned Depth,
-                        const SmallVectorImpl<Instruction *> &Instrs) const;
   };
 
   LLVM_ABI MemoryDepChecker(PredicatedScalarEvolution &PSE, AssumptionCache *AC,
@@ -626,14 +621,6 @@ public:
   /// needsChecking.
   unsigned getNumberOfChecks() const { return Checks.size(); }
 
-  /// Print the list run-time memory checks necessary.
-  LLVM_ABI void print(raw_ostream &OS, unsigned Depth = 0) const;
-
-  /// Print \p Checks.
-  LLVM_ABI void printChecks(raw_ostream &OS,
-                            const SmallVectorImpl<RuntimePointerCheck> &Checks,
-                            unsigned Depth = 0) const;
-
   /// This flag indicates if we need to add the runtime check.
   bool Need = false;
 
@@ -787,9 +774,6 @@ public:
   const SymbolicStrideMap &getSymbolicStrides() const {
     return SymbolicStrides;
   }
-
-  /// Print the information about the memory accesses in the loop.
-  LLVM_ABI void print(raw_ostream &OS, unsigned Depth = 0) const;
 
   /// Return true if the loop has memory dependence involving two stores to an
   /// invariant address, else return false.

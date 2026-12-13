@@ -165,8 +165,6 @@ public:
   /// Return the FPClassTest which will return true for the value.
   LLVM_ABI FPClassTest classify() const;
 
-  /// Print out the bounds to a stream.
-  LLVM_ABI void print(raw_ostream &OS) const;
 
 
   /// Return the range that results from the intersection of this range with
@@ -208,11 +206,6 @@ public:
   LLVM_ABI ConstantFPRange div(const ConstantFPRange &Other) const;
 
 };
-
-inline raw_ostream &operator<<(raw_ostream &OS, const ConstantFPRange &CR) {
-  CR.print(OS);
-  return OS;
-}
 
 } // end namespace llvm
 
