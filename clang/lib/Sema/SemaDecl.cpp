@@ -5711,7 +5711,6 @@ Sema::GetNameFromUnqualifiedId(const UnqualifiedId &Name) {
 
   switch (Name.getKind()) {
 
-  case UnqualifiedIdKind::IK_ImplicitSelfParam:
   case UnqualifiedIdKind::IK_Identifier:
     NameInfo.setName(Name.Identifier);
     return NameInfo;
@@ -14172,7 +14171,6 @@ void Sema::CheckFunctionOrTemplateParamDeclarator(Scope *S, Declarator &D) {
   case UnqualifiedIdKind::IK_LiteralOperatorId:
   case UnqualifiedIdKind::IK_ConstructorName:
   case UnqualifiedIdKind::IK_DestructorName:
-  case UnqualifiedIdKind::IK_ImplicitSelfParam:
   case UnqualifiedIdKind::IK_DeductionGuideName:
     Diag(D.getIdentifierLoc(), diag::err_bad_parameter_name)
       << GetNameForDeclarator(D).getName();
