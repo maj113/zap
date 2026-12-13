@@ -21,7 +21,6 @@ add_llvm_component_library(LLVMVectorize
   VPlanAnalysis.cpp
   VPlanConstruction.cpp
   VPlanDominatorTree.cpp
-  VPlanEVLTailFolding.cpp
   VPlanLowering.cpp
   VPlanPredicator.cpp
   VPlanRecipes.cpp

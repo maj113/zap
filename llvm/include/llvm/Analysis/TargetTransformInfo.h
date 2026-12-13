@@ -270,9 +270,6 @@ enum class TailFoldingStyle {
   /// active.lane.mask to calculate the mask for the next iteration. If the
   /// increment overflows, the mask is no longer correct.
   DataAndControlFlow,
-  /// Use predicated EVL instructions for tail-folding.
-  /// Indicates that VP intrinsics should be used.
-  DataWithEVL,
 };
 
 struct TailFoldingInfo {
@@ -1987,11 +1984,6 @@ public:
 
   /// \name Vector Predication Information
   /// @{
-  /// Whether the target supports the %evl parameter of VP intrinsic efficiently
-  /// in hardware. (see LLVM Language Reference - "Vector Predication
-  /// Intrinsics"). Use of %evl is discouraged when that is not the case.
-  LLVM_ABI bool hasActiveVectorLength() const;
-
   /// Return true if sinking I's operands to the same basic block as I is
   /// profitable, e.g. because the operands can be folded into a target
   /// instruction during instruction selection. After calling the function
