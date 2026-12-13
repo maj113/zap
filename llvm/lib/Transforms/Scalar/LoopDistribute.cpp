@@ -329,10 +329,7 @@ public:
       // partitions (PartI, PartJ] into PartI.
       for (Instruction *Inst : *PartI)
         if (isa<LoadInst>(Inst)) {
-          bool NewElt;
-          LoadToPartitionT::iterator LoadToPart;
-
-          std::tie(LoadToPart, NewElt) =
+          auto [LoadToPart, NewElt] =
               LoadToPartition.insert(std::make_pair(Inst, PartI));
           if (!NewElt) {
             auto PartJ = I;
@@ -372,10 +369,7 @@ public:
     int PartitionID = 0;
     for (const auto &Partition : PartitionContainer) {
       for (Instruction *Inst : Partition) {
-        bool NewElt;
-        InstToPartitionIdT::iterator Iter;
-
-        std::tie(Iter, NewElt) =
+        auto [Iter, NewElt] =
             InstToPartitionId.insert(std::make_pair(Inst, PartitionID));
         if (!NewElt)
           Iter->second = -1;
