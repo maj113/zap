@@ -88,15 +88,6 @@ public:
     return cast<ConstantInt>(getArgOperand(IDPos))->getZExtValue();
   }
 
-  /// Return the number of patchable bytes associated with this statepoint.
-  uint32_t getNumPatchBytes() const {
-    const Value *NumPatchBytesVal = getArgOperand(NumPatchBytesPos);
-    uint64_t NumPatchBytes =
-      cast<ConstantInt>(NumPatchBytesVal)->getZExtValue();
-    assert(isInt<32>(NumPatchBytes) && "should fit in 32 bits!");
-    return NumPatchBytes;
-  }
-
   /// Number of arguments to be passed to the actual callee.
   int getNumCallArgs() const {
     return cast<ConstantInt>(getArgOperand(NumCallArgsPos))->getZExtValue();
@@ -106,24 +97,6 @@ public:
     return cast<ConstantInt>(getArgOperand(FlagsPos))->getZExtValue();
   }
 
-  /// Return the value actually being called or invoked.
-  Value *getActualCalledOperand() const {
-    return getArgOperand(CalledFunctionPos);
-  }
-
-  /// Returns the function called if this is a wrapping a direct call, and null
-  /// otherwise.
-  Function *getActualCalledFunction() const {
-    return dyn_cast_or_null<Function>(getActualCalledOperand());
-  }
-
-  /// Return the type of the value returned by the call underlying the
-  /// statepoint.
-  Type *getActualReturnType() const {
-    auto *FT = cast<FunctionType>(getParamElementType(CalledFunctionPos));
-    return FT->getReturnType();
-  }
-
 
   /// Return the number of arguments to the underlying call.
   size_t actual_arg_size() const { return getNumCallArgs(); }
@@ -131,68 +104,6 @@ public:
   const_op_iterator actual_arg_begin() const {
     assert(CallArgsBeginPos <= (int)arg_size());
     return arg_begin() + CallArgsBeginPos;
-  }
-  /// Return an end iterator of the arguments to the underlying call
-  const_op_iterator actual_arg_end() const {
-    auto I = actual_arg_begin() + actual_arg_size();
-    assert((arg_end() - I) == 2);
-    return I;
-  }
-  /// range adapter for actual call arguments
-  iterator_range<const_op_iterator> actual_args() const {
-    return make_range(actual_arg_begin(), actual_arg_end());
-  }
-
-  const_op_iterator gc_transition_args_begin() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_transition))
-      return Opt->Inputs.begin();
-    return arg_end();
-  }
-  const_op_iterator gc_transition_args_end() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_transition))
-      return Opt->Inputs.end();
-    return arg_end();
-  }
-
-  /// range adapter for GC transition arguments
-  iterator_range<const_op_iterator> gc_transition_args() const {
-    return make_range(gc_transition_args_begin(), gc_transition_args_end());
-  }
-
-  const_op_iterator deopt_begin() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_deopt))
-      return Opt->Inputs.begin();
-    return arg_end();
-  }
-  const_op_iterator deopt_end() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_deopt))
-      return Opt->Inputs.end();
-    return arg_end();
-  }
-
-  /// range adapter for vm state arguments
-  iterator_range<const_op_iterator> deopt_operands() const {
-    return make_range(deopt_begin(), deopt_end());
-  }
-
-  /// Returns an iterator to the begining of the argument range describing gc
-  /// live values for the statepoint.
-  const_op_iterator gc_live_begin() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_live))
-      return Opt->Inputs.begin();
-    return arg_end();
-  }
-
-  /// Return an end iterator for the gc live range
-  const_op_iterator gc_live_end() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_live))
-      return Opt->Inputs.end();
-    return arg_end();
-  }
-
-  /// range adapter for gc live arguments
-  iterator_range<const_op_iterator> gc_live() const {
-    return make_range(gc_live_begin(), gc_live_end());
   }
 
 

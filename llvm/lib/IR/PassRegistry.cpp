@@ -53,10 +53,6 @@ void PassRegistry::registerPass(const PassInfo &PI, bool ShouldFree) {
   (void)Inserted;
   PassInfoStringMap[PI.getPassArgument()] = &PI;
 
-  // Notify any listeners.
-  for (auto *Listener : Listeners)
-    Listener->passRegistered(&PI);
-
   if (ShouldFree)
     ToFree.push_back(std::unique_ptr<const PassInfo>(&PI));
 }
@@ -65,16 +61,4 @@ void PassRegistry::enumerateWith(PassRegistrationListener *L) {
   sys::SmartScopedReader<true> Guard(Lock);
   for (auto PassInfoPair : PassInfoMap)
     L->passEnumerate(PassInfoPair.second);
-}
-
-void PassRegistry::addRegistrationListener(PassRegistrationListener *L) {
-  sys::SmartScopedWriter<true> Guard(Lock);
-  Listeners.push_back(L);
-}
-
-void PassRegistry::removeRegistrationListener(PassRegistrationListener *L) {
-  sys::SmartScopedWriter<true> Guard(Lock);
-
-  auto I = llvm::find(Listeners, L);
-  Listeners.erase(I);
 }

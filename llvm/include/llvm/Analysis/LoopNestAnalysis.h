@@ -97,34 +97,8 @@ public:
     return Loops[Index];
   }
 
-  /// Get the loop index of the given loop \p L.
-  unsigned getLoopIndex(const Loop &L) const {
-    for (unsigned I = 0; I < getNumLoops(); ++I)
-      if (getLoop(I) == &L)
-        return I;
-    llvm_unreachable("Loop not in the loop nest");
-  }
-
-  /// Return the number of loops in the nest.
-  size_t getNumLoops() const { return Loops.size(); }
-
   /// Get the loops in the nest.
   ArrayRef<Loop *> getLoops() const { return Loops; }
-
-  /// Get the loops in the nest at the given \p Depth.
-  LoopVectorTy getLoopsAtDepth(unsigned Depth) const {
-    assert(Depth >= Loops.front()->getLoopDepth() &&
-           Depth <= Loops.back()->getLoopDepth() && "Invalid depth");
-    LoopVectorTy Result;
-    for (unsigned I = 0; I < getNumLoops(); ++I) {
-      Loop *L = getLoop(I);
-      if (L->getLoopDepth() == Depth)
-        Result.push_back(L);
-      else if (L->getLoopDepth() > Depth)
-        break;
-    }
-    return Result;
-  }
 
   /// Return the loop nest depth (i.e. the loop depth of the 'deepest' loop)
   /// For example given the loop nest:
@@ -144,16 +118,6 @@ public:
 
   /// Return the maximum perfect nesting depth.
   unsigned getMaxPerfectDepth() const { return MaxPerfectDepth; }
-
-  /// Return true if all loops in the loop nest are in simplify form.
-  bool areAllLoopsSimplifyForm() const {
-    return all_of(Loops, [](const Loop *L) { return L->isLoopSimplifyForm(); });
-  }
-
-  /// Return true if all loops in the loop nest are in rotated form.
-  bool areAllLoopsRotatedForm() const {
-    return all_of(Loops, [](const Loop *L) { return L->isRotatedForm(); });
-  }
 
   /// Return the function to which the loop-nest belongs.
   Function *getParent() const {

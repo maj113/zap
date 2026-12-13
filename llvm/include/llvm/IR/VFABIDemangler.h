@@ -89,13 +89,6 @@ struct VFShape {
     return std::tie(VF, Parameters) == std::tie(Other.VF, Other.Parameters);
   }
 
-  /// Update the parameter in position P.ParamPos to P.
-  void updateParam(VFParameter P) {
-    assert(P.ParamPos < Parameters.size() && "Invalid parameter position.");
-    Parameters[P.ParamPos] = P;
-    assert(hasValidParameterList() && "Invalid parameter list");
-  }
-
   /// Retrieve the VFShape that can be used to map a scalar function to itself,
   /// with VF = 1.
   static VFShape getScalarShape(const FunctionType *FTy) {
@@ -117,8 +110,6 @@ struct VFShape {
 
     return {EC, Parameters};
   }
-  /// Validation check on the Parameters in the VFShape.
-  LLVM_ABI bool hasValidParameterList() const;
 };
 
 /// Holds the VFShape for a specific scalar to vector function mapping.

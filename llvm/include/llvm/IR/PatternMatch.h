@@ -140,36 +140,8 @@ m_AllowReassoc(const T &SubPattern) {
 }
 
 template <typename T>
-inline AllowFmf_match<T, FastMathFlags::AllowReciprocal>
-m_AllowReciprocal(const T &SubPattern) {
-  return SubPattern;
-}
-
-template <typename T>
 inline AllowFmf_match<T, FastMathFlags::AllowContract>
 m_AllowContract(const T &SubPattern) {
-  return SubPattern;
-}
-
-template <typename T>
-inline AllowFmf_match<T, FastMathFlags::ApproxFunc>
-m_ApproxFunc(const T &SubPattern) {
-  return SubPattern;
-}
-
-template <typename T>
-inline AllowFmf_match<T, FastMathFlags::NoNaNs> m_NoNaNs(const T &SubPattern) {
-  return SubPattern;
-}
-
-template <typename T>
-inline AllowFmf_match<T, FastMathFlags::NoInfs> m_NoInfs(const T &SubPattern) {
-  return SubPattern;
-}
-
-template <typename T>
-inline AllowFmf_match<T, FastMathFlags::NoSignedZeros>
-m_NoSignedZeros(const T &SubPattern) {
   return SubPattern;
 }
 
@@ -341,11 +313,6 @@ inline ap_match<APFloat> m_APFloat(const APFloat *&Res) {
 /// Match APFloat while allowing poison in splat vector constants.
 inline ap_match<APFloat> m_APFloatAllowPoison(const APFloat *&Res) {
   return ap_match<APFloat>(Res, /* AllowPoison */ true);
-}
-
-/// Match APFloat while forbidding poison in splat vector constants.
-inline ap_match<APFloat> m_APFloatForbidPoison(const APFloat *&Res) {
-  return ap_match<APFloat>(Res, /* AllowPoison */ false);
 }
 
 template <int64_t Val> struct constantint_match {
@@ -751,48 +718,12 @@ struct is_nan {
 /// For vectors, this includes constants with undefined elements.
 inline cstfp_pred_ty<is_nan> m_NaN() { return cstfp_pred_ty<is_nan>(); }
 
-struct is_nonnan {
-  bool isValue(const APFloat &C) const { return !C.isNaN(); }
-};
-/// Match a non-NaN FP constant.
-/// For vectors, this includes constants with undefined elements.
-inline cstfp_pred_ty<is_nonnan> m_NonNaN() {
-  return cstfp_pred_ty<is_nonnan>();
-}
-
 struct is_inf {
   bool isValue(const APFloat &C) const { return C.isInfinity(); }
 };
 /// Match a positive or negative infinity FP constant.
 /// For vectors, this includes constants with undefined elements.
 inline cstfp_pred_ty<is_inf> m_Inf() { return cstfp_pred_ty<is_inf>(); }
-
-template <bool IsNegative> struct is_signed_inf {
-  bool isValue(const APFloat &C) const {
-    return C.isInfinity() && IsNegative == C.isNegative();
-  }
-};
-
-/// Match a positive infinity FP constant.
-/// For vectors, this includes constants with undefined elements.
-inline cstfp_pred_ty<is_signed_inf<false>> m_PosInf() {
-  return cstfp_pred_ty<is_signed_inf<false>>();
-}
-
-/// Match a negative infinity FP constant.
-/// For vectors, this includes constants with undefined elements.
-inline cstfp_pred_ty<is_signed_inf<true>> m_NegInf() {
-  return cstfp_pred_ty<is_signed_inf<true>>();
-}
-
-struct is_noninf {
-  bool isValue(const APFloat &C) const { return !C.isInfinity(); }
-};
-/// Match a non-infinity FP constant, i.e. finite or NaN.
-/// For vectors, this includes constants with undefined elements.
-inline cstfp_pred_ty<is_noninf> m_NonInf() {
-  return cstfp_pred_ty<is_noninf>();
-}
 
 struct is_finite {
   bool isValue(const APFloat &C) const { return C.isFinite(); }
@@ -1437,13 +1368,6 @@ inline ShiftLike_match<LHS, Instruction::LShr> m_LShrOrSelf(const LHS &L,
   return ShiftLike_match<LHS, Instruction::LShr>(L, R);
 }
 
-/// Matches ashr L, ConstShAmt or L itself (R will be set to zero in this case).
-template <typename LHS>
-inline ShiftLike_match<LHS, Instruction::AShr> m_AShrOrSelf(const LHS &L,
-                                                            uint64_t &R) {
-  return ShiftLike_match<LHS, Instruction::AShr>(L, R);
-}
-
 template <typename LHS_t, typename RHS_t, unsigned Opcode,
           unsigned WrapFlags = 0, bool Commutable = false>
 struct OverflowingBinaryOp_match {
@@ -1634,35 +1558,6 @@ inline match_combine_or<
     DisjointOr_match<LHS, RHS>>
 m_NUWAddLike(const LHS &L, const RHS &R) {
   return m_CombineOr(m_NUWAdd(L, R), m_DisjointOr(L, R));
-}
-
-template <typename LHS, typename RHS>
-struct XorLike_match {
-  static constexpr bool OnlyInstructions = true;
-  LHS L;
-  RHS R;
-
-  XorLike_match(const LHS &L, const RHS &R) : L(L), R(R) {}
-
-  template <typename OpTy> bool match(OpTy *V) const {
-    if (auto *Op = dyn_cast<BinaryOperator>(V)) {
-      if (Op->getOpcode() == Instruction::Sub && Op->hasNoUnsignedWrap() &&
-          PatternMatch::match(Op->getOperand(0), m_LowBitMask()))
-		  ; // Pass
-      else if (Op->getOpcode() != Instruction::Xor)
-        return false;
-      return (L.match(Op->getOperand(0)) && R.match(Op->getOperand(1))) ||
-             (L.match(Op->getOperand(1)) && R.match(Op->getOperand(0)));
-    }
-    return false;
-  }
-};
-
-/// Match either `(xor L, R)`, `(xor R, L)` or `(sub nuw R, L)` iff `R.isMask()`
-/// Only commutative matcher as the `sub` will need to swap the L and R.
-template <typename LHS, typename RHS>
-inline auto m_c_XorLike(const LHS &L, const RHS &R) {
-  return XorLike_match<LHS, RHS>(L, R);
 }
 
 //===----------------------------------------------------------------------===//
@@ -2167,22 +2062,6 @@ m_Shuffle(const V1_t &v1, const V2_t &v2, const Mask_t &mask) {
 template <typename OpTy>
 inline OneOps_match<OpTy, Instruction::Load> m_Load(const OpTy &Op) {
   return OneOps_match<OpTy, Instruction::Load>(Op);
-}
-
-/// Matches a simple (non-volatile, non-atomic) LoadInst.
-template <typename OpTy> struct LoadSimple_match {
-  OneOps_match<OpTy, Instruction::Load> Base;
-
-  LoadSimple_match(const OpTy &Op) : Base(Op) {}
-
-  template <typename ITy> bool match(ITy *V) const {
-    return Base.match(V) && cast<LoadInst>(V)->isSimple();
-  }
-};
-
-template <typename OpTy>
-inline LoadSimple_match<OpTy> m_LoadSimple(const OpTy &Op) {
-  return LoadSimple_match<OpTy>(Op);
 }
 
 /// Matches StoreInst.
@@ -3296,37 +3175,8 @@ inline ExtractValue_match<-1, Val_t> m_ExtractValue(const Val_t &V) {
   return ExtractValue_match<-1, Val_t>(V);
 }
 
-/// Matcher for a single index InsertValue instruction.
-template <int Ind, typename T0, typename T1> struct InsertValue_match {
-  static constexpr bool OnlyInstructions = true;
-  T0 Op0;
-  T1 Op1;
-
-  InsertValue_match(const T0 &Op0, const T1 &Op1) : Op0(Op0), Op1(Op1) {}
-
-  template <typename OpTy> bool match(OpTy *V) const {
-    if (auto *I = dyn_cast<InsertValueInst>(V)) {
-      return Op0.match(I->getOperand(0)) && Op1.match(I->getOperand(1)) &&
-             I->getNumIndices() == 1 && Ind == I->getIndices()[0];
-    }
-    return false;
-  }
-};
-
-/// Matches a single index InsertValue instruction.
-template <int Ind, typename Val_t, typename Elt_t>
-inline InsertValue_match<Ind, Val_t, Elt_t> m_InsertValue(const Val_t &Val,
-                                                          const Elt_t &Elt) {
-  return InsertValue_match<Ind, Val_t, Elt_t>(Val, Elt);
-}
-
 /// Matches a call to `llvm.vscale()`.
 inline auto m_VScale() { return m_Intrinsic<Intrinsic::vscale>(); }
-
-template <typename Opnd0, typename Opnd1>
-inline auto m_Interleave2(const Opnd0 &Op0, const Opnd1 &Op1) {
-  return m_Intrinsic<Intrinsic::vector_interleave2>(Op0, Op1);
-}
 
 template <typename Opnd> inline auto m_Deinterleave2(const Opnd &Op) {
   return m_Intrinsic<Intrinsic::vector_deinterleave2>(Op);

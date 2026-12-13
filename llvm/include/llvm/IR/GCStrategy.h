@@ -104,19 +104,11 @@ public:
 
   ///@}
 
-  /// If set, appropriate metadata tables must be emitted by the back-end
-  /// (assembler, JIT, or otherwise). The default stackmap information can be
-  /// found in the StackMap section as described in the documentation.
-  bool usesMetadata() const { return UsesMetadata; }
-
   /** @name GCRoot Specific Properties
    * These properties and overrides only apply to collector strategies using
    * GCRoot.
    */
   ///@{
-
-  /// True if safe points need to be inferred on call sites
-  bool needsSafePoints() const { return NeededSafePoints; }
 
   ///@}
 };

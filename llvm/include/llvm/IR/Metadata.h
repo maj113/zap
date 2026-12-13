@@ -209,8 +209,6 @@ protected:
   // The slot holding the DIAssignID of a dbg_assign record.
   static constexpr size_t AssignIDIdx = 2;
 
-  ArrayRef<Metadata *> getDebugValues() const { return DebugValues; }
-
 public:
   LLVM_ABI DbgVariableRecord *getUser();
   LLVM_ABI const DbgVariableRecord *getUser() const;
@@ -256,11 +254,6 @@ public:
   }
 
   ~DebugValueUser() { untrackDebugValues(); }
-
-  void resetDebugValues() {
-    untrackDebugValues();
-    DebugValues.fill(nullptr);
-  }
 
   void resetDebugValue(size_t Idx, Metadata *DebugValue) {
     assert(Idx < 3 && "Invalid debug value index.");
@@ -1244,11 +1237,6 @@ public:
   bool isTemporary() const { return Storage == Temporary; }
 
   bool isReplaceable() const { return isTemporary(); }
-
-  unsigned getNumTemporaryUses() const {
-    assert(isTemporary() && "Only for temporaries");
-    return Context.getReplaceableUses()->getNumUses();
-  }
 
   /// RAUW a temporary.
   ///

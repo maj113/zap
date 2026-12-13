@@ -486,16 +486,6 @@ private:
   }
 
 private:
-  bool allowSpeculativeCounterPromotion(Loop *LP) {
-    SmallVector<BasicBlock *, 8> ExitingBlocks;
-    L.getExitingBlocks(ExitingBlocks);
-    // Not considierered speculative.
-    if (ExitingBlocks.size() == 1)
-      return true;
-    if (ExitingBlocks.size() > Opts.speculative_counter_promotion_max_exiting)
-      return false;
-    return true;
-  }
 
   // Check whether the loop satisfies the basic conditions needed to perform
   // Counter Promotions.

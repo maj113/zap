@@ -431,15 +431,6 @@ public:
     CM_Scalarize
   };
 
-#ifndef NDEBUG
-  static constexpr StringLiteral getInstWideningStr(InstWidening W) {
-    constexpr StringLiteral WideningStr[] = {
-        "Unknown",       "Widen",     "Widen_Reverse",      "Interleave",
-        "GatherScatter", "Scalarize", "InvalidatedDecision"};
-    return WideningStr[W];
-  }
-#endif
-
   /// Save vectorization decision \p W and \p Cost taken by the cost model for
   /// instruction \p I and vector width \p VF.
   void setWideningDecision(Instruction *I, ElementCount VF, InstWidening W,

@@ -36,11 +36,6 @@ struct SimplifyCFGOptions {
 
   AssumptionCache *AC = nullptr;
 
-  // Support 'builder' pattern to set members by name at construction time.
-  SimplifyCFGOptions &bonusInstThreshold(int I) {
-    BonusInstThreshold = I;
-    return *this;
-  }
   SimplifyCFGOptions &forwardSwitchCondToPhi(bool B) {
     ForwardSwitchCondToPhi = B;
     return *this;
@@ -73,19 +68,7 @@ struct SimplifyCFGOptions {
     SinkCommonInsts = B;
     return *this;
   }
-  SimplifyCFGOptions &setAssumptionCache(AssumptionCache *Cache) {
-    AC = Cache;
-    return *this;
-  }
-  SimplifyCFGOptions &setSimplifyCondBranch(bool B) {
-    SimplifyCondBranch = B;
-    return *this;
-  }
 
-  SimplifyCFGOptions &speculateBlocks(bool B) {
-    SpeculateBlocks = B;
-    return *this;
-  }
   SimplifyCFGOptions &speculateUnpredictables(bool B) {
     SpeculateUnpredictables = B;
     return *this;

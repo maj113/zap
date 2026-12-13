@@ -1638,10 +1638,6 @@ public:
   iterator compilerUsedBegin() { return CompilerUsed.begin(); }
   iterator compilerUsedEnd() { return CompilerUsed.end(); }
 
-  used_iterator_range compilerUsed() {
-    return used_iterator_range(compilerUsedBegin(), compilerUsedEnd());
-  }
-
   bool usedCount(GlobalValue *GV) const { return Used.count(GV); }
 
   bool compilerUsedCount(GlobalValue *GV) const {

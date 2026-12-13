@@ -105,15 +105,6 @@ struct LoopVectorizeOptions {
       : InterleaveOnlyWhenForced(InterleaveOnlyWhenForced),
         VectorizeOnlyWhenForced(VectorizeOnlyWhenForced) {}
 
-  LoopVectorizeOptions &setInterleaveOnlyWhenForced(bool Value) {
-    InterleaveOnlyWhenForced = Value;
-    return *this;
-  }
-
-  LoopVectorizeOptions &setVectorizeOnlyWhenForced(bool Value) {
-    VectorizeOnlyWhenForced = Value;
-    return *this;
-  }
 };
 
 /// Storage for information about made changes.

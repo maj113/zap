@@ -71,11 +71,6 @@ public:
   LLVM_ABI void
   versionLoop(const SmallVectorImpl<Instruction *> &DefsUsedOutside);
 
-  /// Returns the versioned loop.  Control flows here if pointers in the
-  /// loop don't alias (i.e. all memchecks passed).  (This loop is actually the
-  /// same as the original loop that we got constructed with.)
-  Loop *getVersionedLoop() { return VersionedLoop; }
-
   /// Returns the fall-back loop.  Control flows here if pointers in the
   /// loop may alias (i.e. one of the memchecks failed).
   Loop *getNonVersionedLoop() { return NonVersionedLoop; }

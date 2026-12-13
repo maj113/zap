@@ -47,9 +47,6 @@ LLVM_ABI FunctionPass *createPrintFunctionPass(raw_ostream &OS,
 /// non-printable characters in it.
 LLVM_ABI void printLLVMNameWithoutPrefix(raw_ostream &OS, StringRef Name);
 
-/// Return true if a pass is for IR printing.
-LLVM_ABI bool isIRPrintingPass(Pass *P);
-
 } // namespace llvm
 
 #endif

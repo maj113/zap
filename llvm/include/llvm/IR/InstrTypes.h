@@ -1110,16 +1110,6 @@ struct OperandBundleUse {
     return getTagID() == LLVMContext::OB_deopt;
   }
 
-  /// Return true if this is a "funclet" operand bundle.
-  bool isFuncletOperandBundle() const {
-    return getTagID() == LLVMContext::OB_funclet;
-  }
-
-  /// Return true if this is a "cfguardtarget" operand bundle.
-  bool isCFGuardTargetOperandBundle() const {
-    return getTagID() == LLVMContext::OB_cfguardtarget;
-  }
-
 private:
   /// Pointer to an entry in LLVMContextImpl::getOrInsertBundleTag.
   StringMapEntry<uint32_t> *Tag;
@@ -1303,12 +1293,6 @@ public:
   iterator_range<User::const_op_iterator> data_ops() const {
     return make_range(data_operands_begin(), data_operands_end());
   }
-  bool data_operands_empty() const {
-    return data_operands_end() == data_operands_begin();
-  }
-  unsigned data_operands_size() const {
-    return std::distance(data_operands_begin(), data_operands_end());
-  }
 
   bool isDataOperand(const Use *U) const {
     assert(this == U->getUser() &&
@@ -1398,12 +1382,6 @@ public:
   /// it. Iterator must actually correspond to a data operand.
   unsigned getArgOperandNo(Value::const_user_iterator UI) const {
     return getArgOperandNo(&UI.getUse());
-  }
-
-  /// Returns true if this CallSite passes the given Value* as an argument to
-  /// the called function.
-  bool hasArgument(const Value *V) const {
-    return llvm::is_contained(args(), V);
   }
 
   Value *getCalledOperand() const { return Op<CalledOperandOpEndIdx>(); }
@@ -1582,12 +1560,6 @@ public:
   void addParamAttrs(unsigned ArgNo, const AttrBuilder &B) {
     assert(ArgNo < arg_size() && "Out of bounds");
     Attrs = Attrs.addParamAttributes(getContext(), ArgNo, B);
-  }
-
-  /// Adds the attribute to the indicated argument
-  void maybeAddParamAttr(unsigned ArgNo, Attribute::AttrKind Kind) {
-    assert(ArgNo < arg_size() && "Out of bounds");
-    Attrs = Attrs.maybeAddParamAttribute(getContext(), ArgNo, Kind);
   }
 
   /// removes the attribute from the list of attributes.
@@ -1785,14 +1757,6 @@ public:
     return paramHasAttr(ArgNo, Attribute::InAlloca);
   }
 
-  /// Determine whether this argument is passed by value, in an alloca, or is
-  /// preallocated.
-  bool isPassPointeeByValueArgument(unsigned ArgNo) const {
-    return paramHasAttr(ArgNo, Attribute::ByVal) ||
-           paramHasAttr(ArgNo, Attribute::InAlloca) ||
-           paramHasAttr(ArgNo, Attribute::Preallocated);
-  }
-
   /// Determine whether passing undef to this argument is undefined behavior.
   /// If passing undef to this argument is UB, passing poison is UB as well
   /// because poison is more undefined than undef.
@@ -1982,7 +1946,6 @@ public:
 
   /// Return true if the call should not be inlined.
   bool isNoInline() const { return hasFnAttr(Attribute::NoInline); }
-  void setIsNoInline() { addFnAttr(Attribute::NoInline); }
 
   LLVM_ABI MemoryEffects getMemoryEffects() const;
   LLVM_ABI void setMemoryEffects(MemoryEffects ME);
@@ -2030,7 +1993,6 @@ public:
 
   /// Determine if the call cannot be tail merged.
   bool cannotMerge() const { return hasFnAttr(Attribute::NoMerge); }
-  void setCannotMerge() { addFnAttr(Attribute::NoMerge); }
 
   /// Determine if the invoke is convergent
   bool isConvergent() const { return hasFnAttr(Attribute::Convergent); }
@@ -2045,11 +2007,6 @@ public:
 
     // Be friendly and also check the callee.
     return paramHasAttr(0, Attribute::StructRet);
-  }
-
-  /// Determine if any call argument is an aggregate passed by value.
-  bool hasByValArgument() const {
-    return Attrs.hasAttrSomewhere(Attribute::ByVal);
   }
 
   ///@}
@@ -2373,11 +2330,6 @@ public:
   /// instance allocated in this User's descriptor.
   LLVM_ABI op_iterator populateBundleOperandInfos(
       ArrayRef<OperandBundleDef> Bundles, const unsigned BeginIndex);
-
-  /// Return true if the call has deopt state bundle.
-  bool hasDeoptState() const {
-    return getOperandBundle(LLVMContext::OB_deopt).has_value();
-  }
 
 public:
   /// Return the BundleOpInfo for the operand at index OpIdx.

@@ -109,11 +109,6 @@ inline specific_intval<0> m_SpecificInt(uint64_t V) {
   return specific_intval<0>(is_specific_int(APInt(64, V)));
 }
 
-inline specific_intval<0> m_SpecificSInt(int64_t V) {
-  return specific_intval<0>(
-      is_specific_int(APInt(64, V, /*isSigned=*/true), /*IsSigned=*/true));
-}
-
 struct is_all_ones {
   bool isValue(const APInt &C) const { return C.isAllOnes(); }
 };
@@ -495,10 +490,6 @@ template <typename Op0_t>
 inline VPInstruction_match<VPInstruction::Reverse, Op0_t>
 m_Reverse(const Op0_t &Op0) {
   return m_VPInstruction<VPInstruction::Reverse>(Op0);
-}
-
-inline VPInstruction_match<VPInstruction::StepVector> m_StepVector() {
-  return m_VPInstruction<VPInstruction::StepVector>();
 }
 
 template <typename Op0_t>
@@ -884,29 +875,6 @@ inline auto m_LogicalAnd(const Op0_t &Op0, const Op1_t &Op1) {
       m_Select(Op0, Op1, m_False()));
 }
 
-template <typename Op0_t, typename Op1_t> struct RemoveMask_match {
-  Op0_t In;
-  Op1_t &Out;
-
-  RemoveMask_match(const Op0_t &In, Op1_t &Out) : In(In), Out(Out) {}
-
-  template <typename OpTy> bool match(OpTy *V) const {
-    if (m_Specific(In).match(V)) {
-      Out = nullptr;
-      return true;
-    }
-    return m_LogicalAnd(m_Specific(In), m_VPValue(Out)).match(V);
-  }
-};
-
-/// Match a specific mask \p In, or a combination of it (logical-and In, Out).
-/// Returns the remaining part \p Out if so, or nullptr otherwise.
-template <typename Op0_t, typename Op1_t>
-inline RemoveMask_match<Op0_t, Op1_t> m_RemoveMask(const Op0_t &In,
-                                                   Op1_t &Out) {
-  return RemoveMask_match<Op0_t, Op1_t>(In, Out);
-}
-
 template <typename Op0_t, typename Op1_t>
 inline auto m_c_LogicalAnd(const Op0_t &Op0, const Op1_t &Op1) {
   return m_CombineOr(
@@ -970,13 +938,6 @@ inline canonical_widen_iv_match m_CanonicalWidenIV() { return {}; }
 inline canonical_widen_iv_match
 m_CanonicalWidenIV(VPWidenIntOrFpInductionRecipe *&V) {
   return canonical_widen_iv_match(V);
-}
-
-template <typename Op0_t, typename Op1_t, typename Op2_t>
-inline auto m_ScalarIVSteps(const Op0_t &Op0, const Op1_t &Op1,
-                            const Op2_t &Op2) {
-  return Recipe_match<std::tuple<Op0_t, Op1_t, Op2_t>, 0, false,
-                      VPScalarIVStepsRecipe>({Op0, Op1, Op2});
 }
 
 template <typename Op0_t, typename Op1_t, typename Op2_t>
@@ -1069,12 +1030,6 @@ using VectorEndPointerRecipe_match =
     Recipe_match<std::tuple<Op0_t, Op1_t>, 0,
                  /*Commutative*/ false, VPVectorEndPointerRecipe>;
 
-template <typename Op0_t, typename Op1_t>
-VectorEndPointerRecipe_match<Op0_t, Op1_t> m_VecEndPtr(const Op0_t &Op0,
-                                                       const Op1_t &Op1) {
-  return VectorEndPointerRecipe_match<Op0_t, Op1_t>(Op0, Op1);
-}
-
 /// Match a call argument at a given argument index.
 template <typename Opnd_t> struct Argument_match {
   /// Call argument index to match.
@@ -1140,16 +1095,6 @@ template <Intrinsic::ID IntrID, typename... T>
 inline auto m_WidenIntrinsic(const T &...Ops) {
   return m_Isa<VPWidenIntrinsicRecipe>(m_Intrinsic<IntrID>(Ops...));
 }
-
-/// Match VPValues that represent live-ins: VPIRValues and (plain)
-/// VPSymbolicValues. VPRegionValues (which inherit from VPSymbolicValue) are
-/// not live-ins and are excluded.
-struct LiveIn_match {
-  template <typename ITy> bool match(ITy *V) const {
-    return isa<VPIRValue>(V) ||
-           (isa<VPSymbolicValue>(V) && !isa<VPRegionValue>(V));
-  }
-};
 
 inline auto m_VScale() { return m_Intrinsic<Intrinsic::vscale>(); }
 
@@ -1217,11 +1162,6 @@ template <typename SubPattern_t> struct OneUse_match {
 
 template <typename T> inline OneUse_match<T> m_OneUse(const T &SubPattern) {
   return SubPattern;
-}
-
-inline match_bind<VPReductionPHIRecipe>
-m_ReductionPhi(VPReductionPHIRecipe *&V) {
-  return V;
 }
 
 template <typename Op0_t, typename Op1_t>

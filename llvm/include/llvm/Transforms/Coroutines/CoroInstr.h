@@ -190,7 +190,6 @@ public:
     ConstantStruct *OutlinedParts = nullptr;
     ConstantArray *Resumers = nullptr;
 
-    bool hasOutlinedParts() const { return OutlinedParts != nullptr; }
     bool isPostSplit() const { return Resumers != nullptr; }
     bool isPreSplit() const { return !isPostSplit(); }
   };
@@ -294,18 +293,6 @@ public:
   }
 };
 
-/// This represents the llvm.coro.id.retcon.once instruction.
-class CoroIdRetconOnceInst : public AnyCoroIdRetconInst {
-public:
-  // Methods to support type inquiry through isa, cast, and dyn_cast:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::coro_id_retcon_once;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-};
-
 /// This represents the llvm.coro.id.async instruction.
 class CoroIdAsyncInst : public AnyCoroIdInst {
   enum { SizeArg, AlignArg, StorageArg, AsyncFuncPtrArg };
@@ -357,43 +344,6 @@ public:
   }
 };
 
-/// This represents the llvm.coro.context.alloc instruction.
-class CoroAsyncContextAllocInst : public IntrinsicInst {
-  enum { AsyncFuncPtrArg };
-
-public:
-  GlobalVariable *getAsyncFunctionPointer() const {
-    return cast<GlobalVariable>(
-        getArgOperand(AsyncFuncPtrArg)->stripPointerCasts());
-  }
-
-  // Methods to support type inquiry through isa, cast, and dyn_cast:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::coro_async_context_alloc;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-};
-
-/// This represents the llvm.coro.context.dealloc instruction.
-class CoroAsyncContextDeallocInst : public IntrinsicInst {
-  enum { AsyncContextArg };
-
-public:
-  Value *getAsyncContext() const {
-    return getArgOperand(AsyncContextArg)->stripPointerCasts();
-  }
-
-  // Methods to support type inquiry through isa, cast, and dyn_cast:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::coro_async_context_dealloc;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-};
-
 /// This represents the llvm.coro.async.resume instruction.
 /// During lowering this is replaced by the resume function of a suspend point
 /// (the continuation function).
@@ -402,18 +352,6 @@ public:
   // Methods to support type inquiry through isa, cast, and dyn_cast:
   static bool classof(const IntrinsicInst *I) {
     return I->getIntrinsicID() == Intrinsic::coro_async_resume;
-  }
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-};
-
-/// This represents the llvm.coro.async.size.replace instruction.
-class CoroAsyncSizeReplace : public IntrinsicInst {
-public:
-  // Methods to support type inquiry through isa, cast, and dyn_cast:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::coro_async_size_replace;
   }
   static bool classof(const Value *V) {
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));

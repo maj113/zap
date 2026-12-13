@@ -372,9 +372,6 @@ public:
     return hasSanitizerMetadata() && getSanitizerMetadata().Memtag;
   }
 
-  static LinkageTypes getLinkOnceLinkage(bool ODR) {
-    return ODR ? LinkOnceODRLinkage : LinkOnceAnyLinkage;
-  }
   static LinkageTypes getWeakLinkage(bool ODR) {
     return ODR ? WeakODRLinkage : WeakAnyLinkage;
   }
@@ -523,14 +520,10 @@ public:
     return isAvailableExternallyLinkage(getLinkage());
   }
   bool hasLinkOnceLinkage() const { return isLinkOnceLinkage(getLinkage()); }
-  bool hasLinkOnceAnyLinkage() const {
-    return isLinkOnceAnyLinkage(getLinkage());
-  }
   bool hasLinkOnceODRLinkage() const {
     return isLinkOnceODRLinkage(getLinkage());
   }
   bool hasWeakLinkage() const { return isWeakLinkage(getLinkage()); }
-  bool hasWeakAnyLinkage() const { return isWeakAnyLinkage(getLinkage()); }
   bool hasWeakODRLinkage() const { return isWeakODRLinkage(getLinkage()); }
   bool hasAppendingLinkage() const { return isAppendingLinkage(getLinkage()); }
   bool hasInternalLinkage() const { return isInternalLinkage(getLinkage()); }

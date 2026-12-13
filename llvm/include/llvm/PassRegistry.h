@@ -46,7 +46,6 @@ class PassRegistry {
   StringMapType PassInfoStringMap;
 
   std::vector<std::unique_ptr<const PassInfo>> ToFree;
-  std::vector<PassRegistrationListener *> Listeners;
 
 public:
   PassRegistry() = default;
@@ -72,14 +71,6 @@ public:
   /// enumerateWith - Enumerate the registered passes, calling the provided
   /// PassRegistrationListener's passEnumerate() callback on each of them.
   LLVM_ABI void enumerateWith(PassRegistrationListener *L);
-
-  /// addRegistrationListener - Register the given PassRegistrationListener
-  /// to receive passRegistered() callbacks whenever a new pass is registered.
-  LLVM_ABI void addRegistrationListener(PassRegistrationListener *L);
-
-  /// removeRegistrationListener - Unregister a PassRegistrationListener so that
-  /// it no longer receives passRegistered() callbacks.
-  LLVM_ABI void removeRegistrationListener(PassRegistrationListener *L);
 };
 
 } // end namespace llvm

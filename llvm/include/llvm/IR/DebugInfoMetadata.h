@@ -299,12 +299,6 @@ public:
   }
 
   unsigned getNumDwarfOperands() const { return getNumOperands() - 1; }
-  const MDOperand &getDwarfOperand(unsigned I) const {
-    return getOperand(I + 1);
-  }
-  void replaceDwarfOperandWith(unsigned I, Metadata *New) {
-    replaceOperandWith(I + 1, New);
-  }
 
   static bool classof(const Metadata *MD) {
     return MD->getMetadataID() == GenericDINodeKind;
@@ -2150,13 +2144,10 @@ public:
 
   DISourceLanguageName getSourceLanguage() const { return SourceLanguage; }
   bool isOptimized() const { return IsOptimized; }
-  bool isDebugInfoForProfiling() const { return DebugInfoForProfiling; }
   unsigned getRuntimeVersion() const { return RuntimeVersion; }
   DebugEmissionKind getEmissionKind() const {
     return (DebugEmissionKind)EmissionKind;
   }
-  // Return true if this CU was compiled with debug info disabled
-  bool isNoDebug() const { return EmissionKind == NoDebug; }
   bool isDebugDirectivesOnly() const {
     return EmissionKind == DebugDirectivesOnly;
   }
@@ -2186,9 +2177,6 @@ public:
   uint64_t getDWOId() const { return DWOId; }
   void setDWOId(uint64_t DwoId) { DWOId = DwoId; }
   bool getSplitDebugInlining() const { return SplitDebugInlining; }
-  void setSplitDebugInlining(bool SplitDebugInlining) {
-    this->SplitDebugInlining = SplitDebugInlining;
-  }
   StringRef getSysRoot() const { return getStringOperand(9); }
   StringRef getSDK() const { return getStringOperand(10); }
   /// Target-specific language dialect for DWARF.
@@ -2526,9 +2514,6 @@ public:
     return getNumOperands() > 12 ? getOperandAs<MDString>(12) : nullptr;
   }
 
-  void replaceRawLinkageName(MDString *LinkageName) {
-    replaceOperandWith(3, LinkageName);
-  }
   void replaceRetainedNodes(MDNodeArray N) { replaceOperandWith(7, N.get()); }
 
   template <typename IterT> void retainNodes(IterT NodesBegin, IterT NodesEnd) {
@@ -2824,18 +2809,6 @@ public:
   unsigned getLine() const { return SubclassData32; }
   unsigned getColumn() const { return SubclassData16; }
   DILocalScope *getScope() const { return cast<DILocalScope>(getRawScope()); }
-
-  /// Return the linkage name of Subprogram. If the linkage name is empty,
-  /// return scope name (the demangled name).
-  StringRef getSubprogramLinkageName() const {
-    DISubprogram *SP = getScope()->getSubprogram();
-    if (!SP)
-      return "";
-    auto Name = SP->getLinkageName();
-    if (!Name.empty())
-      return Name;
-    return SP->getName();
-  }
 
   DILocation *getInlinedAt() const {
     return cast_or_null<DILocation>(getRawInlinedAt());

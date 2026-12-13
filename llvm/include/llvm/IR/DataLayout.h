@@ -239,8 +239,6 @@ public:
     return llvm::is_contained(LegalIntWidths, Width);
   }
 
-  bool isIllegalInteger(uint64_t Width) const { return !isLegalInteger(Width); }
-
   /// Returns the natural stack alignment, or MaybeAlign() if one wasn't
   /// specified.
   MaybeAlign getStackAlignment() const { return StackNaturalAlign; }
@@ -374,18 +372,6 @@ public:
   /// \sa DataLayout::getIndexSize
   /// \sa DataLayout::getAddressSizeInBits
   unsigned getAddressSize(unsigned AS) const { return getIndexSize(AS); }
-
-  /// Return the address spaces with special pointer semantics (such as being
-  /// unstable or non-integral).
-  SmallVector<unsigned, 8> getNonStandardAddressSpaces() const {
-    SmallVector<unsigned, 8> AddrSpaces;
-    for (const PointerSpec &PS : PointerSpecs) {
-      if (PS.HasUnstableRepresentation || PS.HasExternalState ||
-          PS.BitWidth != PS.IndexBitWidth)
-        AddrSpaces.push_back(PS.AddrSpace);
-    }
-    return AddrSpaces;
-  }
 
   /// Returns whether this address space has a non-integral pointer
   /// representation, i.e. the pointer is not just an integer address but some
@@ -642,11 +628,6 @@ public:
   /// This is always at least as good as the ABI alignment.
   LLVM_ABI Align getPrefTypeAlign(Type *Ty) const;
 
-  /// Returns a byte type with the same size of a pointer in the given address
-  /// space.
-  LLVM_ABI ByteType *getBytePtrType(LLVMContext &C,
-                                    unsigned AddressSpace = 0) const;
-
   /// Returns an integer type with size at least as big as that of a
   /// pointer in the given address space.
   LLVM_ABI IntegerType *getIntPtrType(LLVMContext &C,
@@ -656,20 +637,10 @@ public:
   /// big as that of a pointer of the given pointer (vector of pointer) type.
   LLVM_ABI Type *getIntPtrType(Type *) const;
 
-  /// Returns a byte (vector of byte) type with the same size of a pointer of
-  /// the given pointer (vector of pointer) type.
-  LLVM_ABI Type *getBytePtrType(Type *) const;
-
   /// Returns the smallest integer type with size at least as big as
   /// Width bits.
   LLVM_ABI Type *getSmallestLegalIntType(LLVMContext &C,
                                          unsigned Width = 0) const;
-
-  /// Returns the largest legal integer type, or null if none are set.
-  Type *getLargestLegalIntType(LLVMContext &C) const {
-    unsigned LargestSize = getLargestLegalIntTypeSizeInBits();
-    return (LargestSize == 0) ? nullptr : Type::getIntNTy(C, LargestSize);
-  }
 
   /// Returns the size of largest legal integer type size, or 0 if none
   /// are set.

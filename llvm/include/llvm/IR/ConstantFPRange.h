@@ -83,12 +83,6 @@ public:
                            /*MayBeQNaN=*/false, /*MayBeSNaN=*/false);
   }
 
-  /// Create a range which may contain NaNs.
-  static ConstantFPRange getMayBeNaN(APFloat LowerVal, APFloat UpperVal) {
-    return ConstantFPRange(std::move(LowerVal), std::move(UpperVal),
-                           /*MayBeQNaN=*/true, /*MayBeSNaN=*/true);
-  }
-
   /// Create a range which only contains NaNs.
   LLVM_ABI static ConstantFPRange getNaNOnly(const fltSemantics &Sem,
                                              bool MayBeQNaN, bool MayBeSNaN);
@@ -189,12 +183,6 @@ public:
 
   /// Calculate range of negated values.
   LLVM_ABI ConstantFPRange negate() const;
-
-  /// Get the range without NaNs. It is useful when we apply nnan flag to range
-  /// of operands/results.
-  ConstantFPRange getWithoutNaN() const {
-    return ConstantFPRange(Lower, Upper, false, false);
-  }
 
   /// Return a new range in the specified format with the specified rounding
   /// mode.

@@ -125,29 +125,22 @@ class MemIntrinsicCostAttributes {
   /// Alignment of single element.
   Align Alignment;
 
-  const Value *StrideVal;
-
 public:
   MemIntrinsicCostAttributes(Intrinsic::ID Id, Type *DataTy, const Value *Ptr,
                              bool VariableMask, Align Alignment,
-                             const Instruction *I = nullptr,
-                             const Value *StrideVal = nullptr)
-
+                             const Instruction *I = nullptr)
       : I(I), Ptr(Ptr), DataTy(DataTy), IID(Id), VariableMask(VariableMask),
-        Alignment(Alignment), StrideVal(StrideVal) {}
+        Alignment(Alignment) {}
 
   MemIntrinsicCostAttributes(Intrinsic::ID Id, Type *DataTy, Align Alignment,
-                             unsigned AddressSpace = 0,
-                             const Value *StrideVal = nullptr)
+                             unsigned AddressSpace = 0)
       : DataTy(DataTy), IID(Id), AddressSpace(AddressSpace),
-        Alignment(Alignment), StrideVal(StrideVal) {}
+        Alignment(Alignment) {}
 
   MemIntrinsicCostAttributes(Intrinsic::ID Id, Type *DataTy, bool VariableMask,
-                             Align Alignment, const Instruction *I = nullptr,
-                             const Value *StrideVal = nullptr)
-
+                             Align Alignment, const Instruction *I = nullptr)
       : I(I), DataTy(DataTy), IID(Id), VariableMask(VariableMask),
-        Alignment(Alignment), StrideVal(StrideVal) {}
+        Alignment(Alignment) {}
 
   Intrinsic::ID getID() const { return IID; }
   const Instruction *getInst() const { return I; }
@@ -156,7 +149,6 @@ public:
   bool getVariableMask() const { return VariableMask; }
   unsigned getAddressSpace() const { return AddressSpace; }
   Align getAlignment() const { return Alignment; }
-  const Value *getStrideVal() const { return StrideVal; }
 };
 
 /// Represents a hint about the context in which a vector instruction or
@@ -188,7 +180,6 @@ class IntrinsicCostAttributes {
   // If ScalarizationCost is UINT_MAX, the cost of scalarizing the
   // arguments and the return value will be computed based on types.
   InstructionCost ScalarizationCost = InstructionCost::getInvalid();
-  VectorInstrContext VIC = VectorInstrContext::None;
 
 public:
   LLVM_ABI IntrinsicCostAttributes(
@@ -208,15 +199,13 @@ public:
       Intrinsic::ID Id, Type *RTy, ArrayRef<const Value *> Args,
       ArrayRef<Type *> Tys, FastMathFlags Flags = FastMathFlags(),
       const IntrinsicInst *I = nullptr,
-      InstructionCost ScalarCost = InstructionCost::getInvalid(),
-      VectorInstrContext VIC = VectorInstrContext::None);
+      InstructionCost ScalarCost = InstructionCost::getInvalid());
 
   Intrinsic::ID getID() const { return IID; }
   const IntrinsicInst *getInst() const { return II; }
   Type *getReturnType() const { return RetTy; }
   FastMathFlags getFlags() const { return FMF; }
   InstructionCost getScalarizationCost() const { return ScalarizationCost; }
-  VectorInstrContext getVectorInstrContext() const { return VIC; }
   const SmallVectorImpl<const Value *> &getArgs() const { return Arguments; }
   const SmallVectorImpl<Type *> &getArgTypes() const { return ParamTys; }
 
@@ -390,7 +379,6 @@ public:
     unsigned Reserved : 29;
 
     bool isSameBase() const { return IsSameBaseAddress; }
-    bool isUnitStride() const { return IsSameBaseAddress && IsUnitStride; }
     bool isKnownStride() const { return IsSameBaseAddress && IsKnownStride; }
 
     static PointersChainInfo getUnitStride() {
@@ -1785,9 +1773,6 @@ public:
     // The 'Discard' strategy is invalid.
     VPTransform OpStrategy;
 
-    bool shouldDoNothing() const {
-      return (EVLParamStrategy == Legal) && (OpStrategy == Legal);
-    }
     VPLegalization(VPTransform EVLParamStrategy, VPTransform OpStrategy)
         : EVLParamStrategy(EVLParamStrategy), OpStrategy(OpStrategy) {}
   };

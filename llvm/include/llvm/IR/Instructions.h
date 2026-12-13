@@ -1717,7 +1717,6 @@ public:
 
   /// Return true if the call can return twice
   bool canReturnTwice() const { return hasFnAttr(Attribute::ReturnsTwice); }
-  void setCanReturnTwice() { addFnAttr(Attribute::ReturnsTwice); }
 
   /// Return true if the call is for a noreturn trap intrinsic.
   bool isNonContinuableTrap() const {
@@ -2670,9 +2669,6 @@ public:
   const Value *getInsertedValueOperand() const {
     return getOperand(1);
   }
-  static unsigned getInsertedValueOperandIndex() {
-    return 1U;                      // get index for modifying correct operand
-  }
 
   ArrayRef<unsigned> getIndices() const {
     return Indices;
@@ -3430,16 +3426,6 @@ public:
     /// case number.
     CaseIteratorImpl(SwitchInstT *SI, unsigned CaseNum) : Case(SI, CaseNum) {}
 
-    /// Initializes case iterator for given SwitchInst and for given
-    /// successor index.
-    static CaseIteratorImpl fromSuccessorIndex(SwitchInstT *SI,
-                                               unsigned SuccessorIndex) {
-      assert(SuccessorIndex < SI->getNumSuccessors() &&
-             "Successor index # out of range!");
-      return SuccessorIndex != 0 ? CaseIteratorImpl(SI, SuccessorIndex - 1)
-                                 : CaseIteratorImpl(SI, DefaultPseudoIndex);
-    }
-
     /// Support converting to the const variant. This will be a no-op for const
     /// variant.
     operator CaseIteratorImpl<ConstCaseHandle>() const {
@@ -4075,11 +4061,6 @@ public:
     return getOperand(i + arg_size() + getNumTotalBundleOperands() + 1);
   }
 
-  Value *getIndirectDestLabelUse(unsigned i) const {
-    assert(i < getNumIndirectDests() && "Out of bounds!");
-    return getOperandUse(i + arg_size() + getNumTotalBundleOperands() + 1);
-  }
-
   // Return the destination basic blocks...
   BasicBlock *getDefaultDest() const {
     return cast<BasicBlock>(*(&Op<-1>() - getNumIndirectDests() - 1));
@@ -4490,10 +4471,6 @@ public:
 
   /// Convenience accessors.
   CatchPadInst *getCatchPad() const { return cast<CatchPadInst>(Op<0>()); }
-  void setCatchPad(CatchPadInst *CatchPad) {
-    assert(CatchPad);
-    Op<0>() = CatchPad;
-  }
 
   BasicBlock *getSuccessor() const { return cast<BasicBlock>(Op<1>()); }
   void setSuccessor(BasicBlock *NewSucc) {
@@ -4585,10 +4562,6 @@ public:
   /// Convenience accessor.
   CleanupPadInst *getCleanupPad() const {
     return cast<CleanupPadInst>(Op<0>());
-  }
-  void setCleanupPad(CleanupPadInst *CleanupPad) {
-    assert(CleanupPad);
-    Op<0>() = CleanupPad;
   }
 
   unsigned getNumSuccessors() const { return hasUnwindDest() ? 1 : 0; }

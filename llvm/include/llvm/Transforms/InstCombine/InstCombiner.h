@@ -362,15 +362,9 @@ public:
 
   Module &getModule() const { return *F.getParent(); }
   AssumptionCache &getAssumptionCache() const { return AC; }
-  TargetLibraryInfo &getTargetLibraryInfo() const { return TLI; }
   DominatorTree &getDominatorTree() const { return DT; }
   const DataLayout &getDataLayout() const { return DL; }
   const SimplifyQuery &getSimplifyQuery() const { return SQ; }
-  OptimizationRemarkEmitter &getOptimizationRemarkEmitter() const {
-    return ORE;
-  }
-  BlockFrequencyInfo *getBlockFrequencyInfo() const { return BFI; }
-  ProfileSummaryInfo *getProfileSummaryInfo() const { return PSI; }
 
   // Call target specific combiners
   LLVM_ABI std::optional<Instruction *>

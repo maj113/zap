@@ -112,7 +112,6 @@ public:
   ValueMap &operator=(const ValueMap &) = delete;
   ValueMap &operator=(ValueMap &&) = delete;
 
-  bool hasMD() const { return bool(MDMap); }
   MDMapT &MD() {
     if (!MDMap)
       MDMap.emplace();

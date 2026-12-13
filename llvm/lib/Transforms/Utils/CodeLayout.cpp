@@ -128,8 +128,6 @@ struct MergeGainT {
 
   MergeTypeT mergeType() const { return MergeType; }
 
-  void setMergeType(MergeTypeT Ty) { MergeType = Ty; }
-
   // Returns 'true' iff Other is preferred over this.
   bool operator<(const MergeGainT &Other) const {
     return (Other.Score > EPS && Other.Score > Score + EPS);

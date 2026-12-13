@@ -1337,8 +1337,6 @@ public:
   // belonged to at instrumentation time.
   Value *getNameValue() const { return getArgOperand(0)->stripPointerCasts(); }
 
-  void setNameValue(Value *V) { setArgOperand(0, V); }
-
   // The hash of the CFG for the instrumented function.
   ConstantInt *getHash() const { return cast<ConstantInt>(getArgOperand(1)); }
 };
@@ -1405,12 +1403,6 @@ public:
   }
   static bool classof(const Value *V) {
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-  // We instrument direct calls (but not to intrinsics), or indirect calls.
-  static bool canInstrumentCallsite(const CallBase &CB) {
-    return !CB.isInlineAsm() &&
-           (CB.isIndirectCall() ||
-            (CB.getIntrinsicID() == Intrinsic::not_intrinsic));
   }
   LLVM_ABI Value *getCallee() const;
   LLVM_ABI void setCallee(Value *Callee);
@@ -1537,14 +1529,6 @@ public:
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
   }
 
-  /// Return true if this relocate is tied to the invoke statepoint.
-  /// This includes relocates which are on the unwinding path.
-  bool isTiedToInvoke() const {
-    const Value *Token = getArgOperand(0);
-
-    return isa<LandingPadInst>(Token) || isa<InvokeInst>(Token);
-  }
-
   /// The statepoint with which this gc.relocate is associated.
   LLVM_ABI const Value *getStatepoint() const;
 };
@@ -1624,9 +1608,6 @@ public:
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
   }
 
-  bool isAnchor() const {
-    return getIntrinsicID() == Intrinsic::experimental_convergence_anchor;
-  }
   bool isEntry() const {
     return getIntrinsicID() == Intrinsic::experimental_convergence_entry;
   }
@@ -1634,73 +1615,6 @@ public:
     return getIntrinsicID() == Intrinsic::experimental_convergence_loop;
   }
 
-};
-
-class StructuredAllocaInst : public IntrinsicInst {
-public:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::structured_alloca;
-  }
-
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-
-  Type *getAllocationType() const {
-    return getRetAttr(Attribute::ElementType).getValueAsType();
-  }
-};
-
-class StructuredGEPInst : public IntrinsicInst {
-public:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::structured_gep;
-  }
-
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-
-  static unsigned getPointerOperandIndex() { return 0; }
-
-  Value *getPointerOperand() const {
-    return getOperand(getPointerOperandIndex());
-  }
-
-  Type *getBaseType() const {
-    return getParamAttr(0, Attribute::ElementType).getValueAsType();
-  }
-
-  unsigned getNumIndices() const { return arg_size() - 1; }
-
-  Value *getIndexOperand(size_t Index) const {
-    assert(Index < getNumIndices());
-    return getOperand(Index + 1);
-  }
-
-  inline iterator_range<op_iterator> indices() {
-    return make_range(op_begin() + 1, op_begin() + 1 + getNumIndices());
-  }
-
-  Type *getResultElementType() const {
-    Type *CurrentType = getBaseType();
-    for (unsigned I = 0; I < getNumIndices(); I++) {
-      if (ArrayType *AT = dyn_cast<ArrayType>(CurrentType)) {
-        CurrentType = AT->getElementType();
-      } else if (VectorType *VT = dyn_cast<VectorType>(CurrentType)) {
-        CurrentType = VT->getElementType();
-      } else if (StructType *ST = dyn_cast<StructType>(CurrentType)) {
-        ConstantInt *CI = cast<ConstantInt>(getIndexOperand(I));
-        CurrentType = ST->getElementType(CI->getZExtValue());
-      } else {
-        // FIXME(Keenuts): add testing reaching those places once initial
-        // implementation has landed.
-        llvm_unreachable("unimplemented");
-      }
-    }
-
-    return CurrentType;
-  }
 };
 
 } // end namespace llvm

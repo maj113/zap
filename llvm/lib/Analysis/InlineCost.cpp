@@ -208,14 +208,6 @@ protected:
   virtual void onLoweredCall(Function *F, CallBase &Call, bool IsIndirectCall) {
   }
 
-  /// Account for a jump table of given size. Return false to stop further
-  /// processing the switch instruction
-  virtual bool onJumpTable(unsigned JumpTableSize) { return true; }
-
-  /// Account for a case cluster of given size. Return false to stop further
-  /// processing of the instruction.
-  virtual bool onCaseCluster(unsigned NumCaseCluster) { return true; }
-
   /// Called at the end of processing a switch instruction, with the given
   /// number of case clusters.
   virtual void onFinalizeSwitch(unsigned JumpTableSize, unsigned NumCaseCluster,

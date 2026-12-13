@@ -159,9 +159,6 @@ public:
     return StaticBonusApplied;
   }
 
-  /// Get the cost-benefit pair which was computed by cost-benefit analysis
-  std::optional<CostBenefitPair> getCostBenefit() const { return CostBenefit; }
-
   /// Get the reason of Always or Never.
   const char *getReason() const {
     assert((Reason || isVariable()) &&

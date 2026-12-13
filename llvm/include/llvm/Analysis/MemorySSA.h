@@ -866,14 +866,6 @@ private:
   bool IsOptimized = false;
 };
 
-// Internal MemorySSA utils, for use by MemorySSA classes and walkers
-class MemorySSAUtil {
-protected:
-  friend class GVNHoist;
-  friend class MemorySSAWalker;
-
-};
-
 /// An analysis that produces \c MemorySSA for a function.
 ///
 class MemorySSAAnalysis : public AnalysisInfoMixin<MemorySSAAnalysis> {
@@ -1294,12 +1286,6 @@ template <class T>
 inline iterator_range<def_chain_iterator<T>>
 def_chain(T MA, MemoryAccess *UpTo = nullptr) {
   return make_range(def_chain_iterator<T>(MA), def_chain_iterator<T>(UpTo));
-}
-
-template <class T>
-inline iterator_range<def_chain_iterator<T, true>> optimized_def_chain(T MA) {
-  return make_range(def_chain_iterator<T, true>(MA),
-                    def_chain_iterator<T, true>(nullptr));
 }
 
 } // end namespace llvm

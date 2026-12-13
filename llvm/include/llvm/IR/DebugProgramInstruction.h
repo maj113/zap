@@ -431,9 +431,6 @@ public:
   LLVM_ABI unsigned getNumVariableLocationOps() const;
 
   bool hasArgList() const { return isa<DIArgList>(getRawLocation()); }
-  /// Returns true if this DbgVariableRecord has no empty MDNodes in its
-  /// location list.
-  bool hasValidLocation() const { return getVariableLocationOp(0) != nullptr; }
 
   /// Does this describe the address of a local variable. True for dbg.addr
   /// and dbg.declare, but not dbg.value or dbg.declare_value, which describes

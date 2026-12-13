@@ -480,31 +480,6 @@ DIBuilder::createStaticMemberType(DIScope *Scope, StringRef Name, DIFile *File,
                             std::nullopt, Flags, getConstantOrNull(Val));
 }
 
-DIDerivedType *
-DIBuilder::createObjCIVar(StringRef Name, DIFile *File, unsigned LineNumber,
-                          uint64_t SizeInBits, uint32_t AlignInBits,
-                          uint64_t OffsetInBits, DINode::DIFlags Flags,
-                          DIType *Ty, MDNode *PropertyNode) {
-  return DIDerivedType::get(VMContext, dwarf::DW_TAG_member, Name, File,
-                            LineNumber, getNonCompileUnitScope(File), Ty,
-                            SizeInBits, AlignInBits, OffsetInBits, std::nullopt,
-                            std::nullopt, Flags, PropertyNode);
-}
-
-DIObjCProperty *
-DIBuilder::createObjCProperty(StringRef Name, DIFile *File, unsigned LineNumber,
-                              StringRef GetterName, StringRef SetterName,
-                              unsigned PropertyAttributes, DIType *Ty) {
-  return DIObjCProperty::get(VMContext, Name, File, LineNumber, GetterName,
-                             SetterName, PropertyAttributes, Ty);
-}
-
-DIProperty *DIBuilder::createProperty(StringRef Name, DIFile *File,
-                                      unsigned LineNumber, DIType *Ty,
-                                      DIDerivedType *BackingStorage) {
-  return DIProperty::get(VMContext, Name, File, LineNumber, Ty, BackingStorage);
-}
-
 DITemplateTypeParameter *
 DIBuilder::createTemplateTypeParameter(DIScope *Context, StringRef Name,
                                        DIType *Ty, bool isDefault) {
