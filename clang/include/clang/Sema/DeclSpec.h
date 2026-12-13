@@ -23,7 +23,6 @@
 #define LLVM_CLANG_SEMA_DECLSPEC_H
 
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjCCommon.h"
 #include "clang/AST/NestedNameSpecifier.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
 #include "clang/Basic/Lambda.h"
@@ -46,7 +45,6 @@ class TypeLoc;
 class LangOptions;
 class IdentifierInfo;
 class NamespaceBaseDecl;
-class ObjCDeclSpec;
 class Sema;
 class Declarator;
 class OverflowBehaviorType;
@@ -440,8 +438,6 @@ private:
   WrittenBuiltinSpecs writtenBS;
   void SaveWrittenBuiltinSpecs();
 
-  ObjCDeclSpec *ObjCQualifiers;
-
   static bool isTypeRep(TST T) {
     return T == TST_atomic || T == TST_typename || T == TST_typeofType ||
            T == TST_typeof_unqualType || isTransformTypeTrait(T) ||
@@ -487,7 +483,7 @@ public:
         FS_virtual_specified(false), FS_noreturn_specified(false),
         FriendSpecifiedFirst(false), ConstexprSpecifier(static_cast<unsigned>(
                                          ConstexprSpecKind::Unspecified)),
-        Attrs(attrFactory), writtenBS(), ObjCQualifiers(nullptr) {}
+        Attrs(attrFactory), writtenBS() {}
 
   // storage-class-specifier
   SCS getStorageClassSpec() const { return (SCS)StorageClassSpec; }
@@ -885,118 +881,10 @@ public:
     return writtenBS;
   }
 
-  ObjCDeclSpec *getObjCQualifiers() const { return ObjCQualifiers; }
-  void setObjCQualifiers(ObjCDeclSpec *quals) { ObjCQualifiers = quals; }
-
   /// Checks if this DeclSpec can stand alone, without a Declarator.
   ///
   /// Only tag declspecs can stand alone.
   bool isMissingDeclaratorOk();
-};
-
-/// Captures information about "declaration specifiers" specific to
-/// Objective-C.
-class ObjCDeclSpec {
-public:
-  /// ObjCDeclQualifier - Qualifier used on types in method
-  /// declarations.  Not all combinations are sensible.  Parameters
-  /// can be one of { in, out, inout } with one of { bycopy, byref }.
-  /// Returns can either be { oneway } or not.
-  ///
-  /// This should be kept in sync with Decl::ObjCDeclQualifier.
-  enum ObjCDeclQualifier {
-    DQ_None = 0x0,
-    DQ_In = 0x1,
-    DQ_Inout = 0x2,
-    DQ_Out = 0x4,
-    DQ_Bycopy = 0x8,
-    DQ_Byref = 0x10,
-    DQ_Oneway = 0x20,
-    DQ_CSNullability = 0x40
-  };
-
-  ObjCDeclSpec()
-      : objcDeclQualifier(DQ_None),
-        PropertyAttributes(ObjCPropertyAttribute::kind_noattr), Nullability(0),
-        GetterName(nullptr), SetterName(nullptr) {}
-
-  ObjCDeclQualifier getObjCDeclQualifier() const {
-    return (ObjCDeclQualifier)objcDeclQualifier;
-  }
-  void setObjCDeclQualifier(ObjCDeclQualifier DQVal) {
-    objcDeclQualifier = (ObjCDeclQualifier) (objcDeclQualifier | DQVal);
-  }
-  void clearObjCDeclQualifier(ObjCDeclQualifier DQVal) {
-    objcDeclQualifier = (ObjCDeclQualifier) (objcDeclQualifier & ~DQVal);
-  }
-
-  ObjCPropertyAttribute::Kind getPropertyAttributes() const {
-    return ObjCPropertyAttribute::Kind(PropertyAttributes);
-  }
-  void setPropertyAttributes(ObjCPropertyAttribute::Kind PRVal) {
-    PropertyAttributes =
-        (ObjCPropertyAttribute::Kind)(PropertyAttributes | PRVal);
-  }
-
-  NullabilityKind getNullability() const {
-    assert(
-        ((getObjCDeclQualifier() & DQ_CSNullability) ||
-         (getPropertyAttributes() & ObjCPropertyAttribute::kind_nullability)) &&
-        "Objective-C declspec doesn't have nullability");
-    return static_cast<NullabilityKind>(Nullability);
-  }
-
-  SourceLocation getNullabilityLoc() const {
-    assert(
-        ((getObjCDeclQualifier() & DQ_CSNullability) ||
-         (getPropertyAttributes() & ObjCPropertyAttribute::kind_nullability)) &&
-        "Objective-C declspec doesn't have nullability");
-    return NullabilityLoc;
-  }
-
-  void setNullability(SourceLocation loc, NullabilityKind kind) {
-    assert(
-        ((getObjCDeclQualifier() & DQ_CSNullability) ||
-         (getPropertyAttributes() & ObjCPropertyAttribute::kind_nullability)) &&
-        "Set the nullability declspec or property attribute first");
-    Nullability = static_cast<unsigned>(kind);
-    NullabilityLoc = loc;
-  }
-
-  const IdentifierInfo *getGetterName() const { return GetterName; }
-  IdentifierInfo *getGetterName() { return GetterName; }
-  SourceLocation getGetterNameLoc() const { return GetterNameLoc; }
-  void setGetterName(IdentifierInfo *name, SourceLocation loc) {
-    GetterName = name;
-    GetterNameLoc = loc;
-  }
-
-  const IdentifierInfo *getSetterName() const { return SetterName; }
-  IdentifierInfo *getSetterName() { return SetterName; }
-  SourceLocation getSetterNameLoc() const { return SetterNameLoc; }
-  void setSetterName(IdentifierInfo *name, SourceLocation loc) {
-    SetterName = name;
-    SetterNameLoc = loc;
-  }
-
-private:
-  // FIXME: These two are unrelated and mutually exclusive. So perhaps
-  // we can put them in a union to reflect their mutual exclusivity
-  // (space saving is negligible).
-  unsigned objcDeclQualifier : 7;
-
-  // NOTE: VC++ treats enums as signed, avoid using ObjCPropertyAttribute::Kind
-  unsigned PropertyAttributes : NumObjCPropertyAttrsBits;
-
-  unsigned Nullability : 2;
-
-  SourceLocation NullabilityLoc;
-
-  IdentifierInfo *GetterName;    // getter name or NULL if no getter
-  IdentifierInfo *SetterName;    // setter name or NULL if no setter
-  SourceLocation GetterNameLoc; // location of the getter attribute's value
-  SourceLocation SetterNameLoc; // location of the setter attribute's value
-
 };
 
 /// Describes the kind of unqualified-id parsed.
@@ -1017,8 +905,6 @@ enum class UnqualifiedIdKind {
   IK_DestructorName,
   /// A template-id, e.g., f<int>.
   IK_TemplateId,
-  /// An implicit 'self' parameter
-  IK_ImplicitSelfParam,
   /// A deduction-guide name (a template-name)
   IK_DeductionGuideName
 };
@@ -1220,16 +1106,6 @@ public:
     Kind = UnqualifiedIdKind::IK_DeductionGuideName;
     TemplateName = Template;
     StartLocation = EndLocation = TemplateLoc;
-  }
-
-  /// Specify that this unqualified-id is an implicit 'self'
-  /// parameter.
-  ///
-  /// \param Id the identifier.
-  void setImplicitSelfParam(const IdentifierInfo *Id) {
-    Kind = UnqualifiedIdKind::IK_ImplicitSelfParam;
-    Identifier = Id;
-    StartLocation = EndLocation = SourceLocation();
   }
 
   /// Return the source range that covers this unqualified-id.
@@ -1843,8 +1719,6 @@ enum class FunctionDefinitionKind {
 enum class DeclaratorContext {
   File,                // File scope declaration.
   Prototype,           // Within a function prototype.
-  ObjCResult,          // An ObjC method result type.
-  ObjCParameter,       // An ObjC method parameter type.
   KNRTypeList,         // K&R type definition list for formals.
   TypeName,            // Abstract declarator for types.
   FunctionalCast,      // Type in a C++ functional cast expression.
@@ -1856,7 +1730,6 @@ enum class DeclaratorContext {
   TemplateParam,       // Within a template parameter list.
   CXXNew,              // C++ new-expression.
   CXXCatch,            // C++ catch exception-declaration
-  ObjCCatch,           // Objective-C catch exception-declaration
   BlockLiteral,        // Block literal declarator.
   LambdaExpr,          // Lambda-expression declarator.
   LambdaExprParameter, // Lambda-expression parameter declarator.
@@ -1932,14 +1805,6 @@ private:
   /// true if the declaration is preceded by \c __extension__.
   LLVM_PREFERRED_TYPE(bool)
   unsigned Extension : 1;
-
-  /// Indicates whether this is an Objective-C instance variable.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ObjCIvar : 1;
-
-  /// Indicates whether this is an Objective-C 'weak' property.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ObjCWeakProperty : 1;
 
   /// Indicates whether the InlineParams / InlineBindings storage has been used.
   LLVM_PREFERRED_TYPE(bool)
@@ -2018,8 +1883,7 @@ public:
         InvalidType(DS.getTypeSpecType() == DeclSpec::TST_error),
         GroupingParens(false), FunctionDefinition(static_cast<unsigned>(
                                    FunctionDefinitionKind::Declaration)),
-        Redeclaration(false), Extension(false), ObjCIvar(false),
-        ObjCWeakProperty(false), InlineStorageUsed(false),
+        Redeclaration(false), Extension(false), InlineStorageUsed(false),
         HasInitializer(false), Attrs(DS.getAttributePool().getFactory()),
         DeclarationAttrs(DeclarationAttrs), AsmLabel(nullptr),
         TrailingRequiresClause(nullptr),
@@ -2066,8 +1930,6 @@ public:
 
   bool isPrototypeContext() const {
     return (Context == DeclaratorContext::Prototype ||
-            Context == DeclaratorContext::ObjCParameter ||
-            Context == DeclaratorContext::ObjCResult ||
             Context == DeclaratorContext::LambdaExprParameter);
   }
 
@@ -2113,8 +1975,6 @@ public:
     AsmLabel = nullptr;
     InlineStorageUsed = false;
     HasInitializer = false;
-    ObjCIvar = false;
-    ObjCWeakProperty = false;
     CommaLoc = SourceLocation();
     EllipsisLoc = SourceLocation();
     PackIndexingExpr = nullptr;
@@ -2140,12 +2000,9 @@ public:
     case DeclaratorContext::AliasTemplate:
     case DeclaratorContext::Prototype:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::CXXNew:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::BlockLiteral:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::ConversionId:
@@ -2176,7 +2033,6 @@ public:
     case DeclaratorContext::LambdaExprParameter:
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::RequiresExpr:
       return true;
 
@@ -2185,8 +2041,6 @@ public:
     case DeclaratorContext::CXXNew:
     case DeclaratorContext::AliasDecl:
     case DeclaratorContext::AliasTemplate:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::BlockLiteral:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::ConversionId:
@@ -2226,11 +2080,8 @@ public:
     case DeclaratorContext::AliasDecl:
     case DeclaratorContext::AliasTemplate:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::CXXNew:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::BlockLiteral:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::ConversionId:
@@ -2278,11 +2129,8 @@ public:
     case DeclaratorContext::Member:
     case DeclaratorContext::Prototype:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::TypeName:
     case DeclaratorContext::FunctionalCast: // FIXME
     case DeclaratorContext::CXXNew:
@@ -2519,12 +2367,9 @@ public:
     case DeclaratorContext::AliasTemplate:
     case DeclaratorContext::Prototype:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::CXXNew:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::BlockLiteral:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::ConversionId:
@@ -2555,12 +2400,9 @@ public:
     case DeclaratorContext::AliasTemplate:
     case DeclaratorContext::Prototype:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::CXXNew:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::BlockLiteral:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::ConversionId:
@@ -2695,12 +2537,6 @@ public:
 
   void setExtension(bool Val = true) { Extension = Val; }
   bool getExtension() const { return Extension; }
-
-  void setObjCIvar(bool Val = true) { ObjCIvar = Val; }
-  bool isObjCIvar() const { return ObjCIvar; }
-
-  void setObjCWeakProperty(bool Val = true) { ObjCWeakProperty = Val; }
-  bool isObjCWeakProperty() const { return ObjCWeakProperty; }
 
   void setInvalidType(bool Val = true) { InvalidType = Val; }
   bool isInvalidType() const {

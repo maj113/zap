@@ -2926,15 +2926,12 @@ Parser::getDeclSpecContextFromDeclaratorContext(DeclaratorContext Context) {
   case DeclaratorContext::CXXNew:
     return DeclSpecContext::DSC_new;
   case DeclaratorContext::Prototype:
-  case DeclaratorContext::ObjCResult:
-  case DeclaratorContext::ObjCParameter:
   case DeclaratorContext::KNRTypeList:
   case DeclaratorContext::FunctionalCast:
   case DeclaratorContext::Block:
   case DeclaratorContext::ForInit:
   case DeclaratorContext::SelectionInit:
   case DeclaratorContext::CXXCatch:
-  case DeclaratorContext::ObjCCatch:
   case DeclaratorContext::BlockLiteral:
   case DeclaratorContext::LambdaExpr:
   case DeclaratorContext::LambdaExprParameter:

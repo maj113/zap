@@ -1661,9 +1661,6 @@ QualType Sema::BuildPointerType(QualType T,
   if (checkQualifiedFunction(*this, T, Loc, QFK_Pointer))
     return QualType();
 
-  if (T->isObjCObjectType())
-    return Context.getObjCObjectPointerType(T);
-
   // Build the pointer type.
   return Context.getPointerType(T);
 }
@@ -1907,9 +1904,6 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
     // array, accept it as a GNU extension: C99 6.7.2.1p2.
     if (RD->hasFlexibleArrayMember())
       Diag(Loc, diag::ext_flexible_array_in_array) << T;
-  } else if (T->isObjCObjectType()) {
-    Diag(Loc, diag::err_objc_array_of_interfaces) << T;
-    return QualType();
   }
 
   if (!checkArrayElementAlignment(T, Loc))
@@ -2320,14 +2314,6 @@ bool Sema::CheckFunctionReturnType(QualType T, SourceLocation Loc) {
       !Context.getTargetInfo().allowHalfArgsAndReturns()) {
     Diag(Loc, diag::err_parameters_retval_cannot_have_fp16_type) << 1 <<
       FixItHint::CreateInsertion(Loc, "*");
-    return true;
-  }
-
-  // Methods cannot return interface types. All ObjC objects are
-  // passed by reference.
-  if (T->isObjCObjectType()) {
-    Diag(Loc, diag::err_object_cannot_be_passed_returned_by_value)
-        << 0 << T << FixItHint::CreateInsertion(Loc, "*");
     return true;
   }
 
@@ -2768,7 +2754,6 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
   TagDecl *OwnedTagDecl = nullptr;
 
   switch (D.getName().getKind()) {
-  case UnqualifiedIdKind::IK_ImplicitSelfParam:
   case UnqualifiedIdKind::IK_OperatorFunctionId:
   case UnqualifiedIdKind::IK_Identifier:
   case UnqualifiedIdKind::IK_LiteralOperatorId:
@@ -2842,10 +2827,6 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
       // Declared return type of a lambda-declarator is implicit and is always
       // 'auto'.
       break;
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
-      Error = 0;
-      break;
     case DeclaratorContext::RequiresExpr:
       Error = 22;
       break;
@@ -2895,32 +2876,27 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
       if (D.isStaticMember() || D.isFunctionDeclarator())
         break;
       bool Cxx = SemaRef.getLangOpts().CPlusPlus;
-      if (isa<ObjCContainerDecl>(SemaRef.CurContext)) {
-        Error = 6; // Interface member.
-      } else {
-        switch (cast<TagDecl>(SemaRef.CurContext)->getTagKind()) {
-        case TagTypeKind::Enum:
-          llvm_unreachable("unhandled tag kind");
-        case TagTypeKind::Struct:
-          Error = Cxx ? 1 : 2; /* Struct member */
-          break;
-        case TagTypeKind::Union:
-          Error = Cxx ? 3 : 4; /* Union member */
-          break;
-        case TagTypeKind::Class:
-          Error = 5; /* Class member */
-          break;
-        case TagTypeKind::Interface:
-          Error = 6; /* Interface member */
-          break;
-        }
+      switch (cast<TagDecl>(SemaRef.CurContext)->getTagKind()) {
+      case TagTypeKind::Enum:
+        llvm_unreachable("unhandled tag kind");
+      case TagTypeKind::Struct:
+        Error = Cxx ? 1 : 2; /* Struct member */
+        break;
+      case TagTypeKind::Union:
+        Error = Cxx ? 3 : 4; /* Union member */
+        break;
+      case TagTypeKind::Class:
+        Error = 5; /* Class member */
+        break;
+      case TagTypeKind::Interface:
+        Error = 6; /* Interface member */
+        break;
       }
       if (D.getDeclSpec().isFriendSpecified())
         Error = 20; // Friend type
       break;
     }
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
       Error = 7; // Exception declaration
       break;
     case DeclaratorContext::TemplateParam:
@@ -3075,7 +3051,6 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::CXXNew:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::TemplateArg:
     case DeclaratorContext::TemplateTypeArg:
     case DeclaratorContext::Association:
@@ -3083,8 +3058,6 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
       break;
     case DeclaratorContext::Prototype:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
     case DeclaratorContext::KNRTypeList:
     case DeclaratorContext::RequiresExpr:
       // C++ [dcl.fct]p6:
@@ -3940,7 +3913,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
 
   // Determine whether we should infer _Nonnull on pointer types.
   NullabilityKindOrNone inferNullability = std::nullopt;
-  bool inferNullabilityCS = false;
   bool inferNullabilityInnerOnly = false;
   bool inferNullabilityInnerOnlyComplete = false;
 
@@ -4000,9 +3972,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
     }
   } else {
     bool isFunctionOrMethod = false;
-    switch (auto context = state.getDeclarator().getContext()) {
-    case DeclaratorContext::ObjCParameter:
-    case DeclaratorContext::ObjCResult:
+    switch (state.getDeclarator().getContext()) {
     case DeclaratorContext::Prototype:
     case DeclaratorContext::TrailingReturn:
     case DeclaratorContext::TrailingReturnVar:
@@ -4010,24 +3980,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       [[fallthrough]];
 
     case DeclaratorContext::Member:
-      if (state.getDeclarator().isObjCIvar() && !isFunctionOrMethod) {
-        complainAboutMissingNullability = CAMN_No;
-        break;
-      }
-
-      // Weak properties are inferred to be nullable.
-      if (state.getDeclarator().isObjCWeakProperty()) {
-        // Weak properties cannot be nonnull, and should not complain about
-        // missing nullable attributes during completeness checks.
-        complainAboutMissingNullability = CAMN_No;
-        if (inAssumeNonNullRegion) {
-          inferNullability = NullabilityKind::Nullable;
-        }
-        break;
-      }
-
-      [[fallthrough]];
-
     case DeclaratorContext::File:
     case DeclaratorContext::KNRTypeList: {
       complainAboutMissingNullability = CAMN_Yes;
@@ -4045,8 +3997,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
         if (inAssumeNonNullRegion) {
           complainAboutInferringWithinChunk = wrappingKind;
           inferNullability = NullabilityKind::NonNull;
-          inferNullabilityCS = (context == DeclaratorContext::ObjCParameter ||
-                                context == DeclaratorContext::ObjCResult);
         }
         break;
 
@@ -4098,7 +4048,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
     case DeclaratorContext::SelectionInit:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::LambdaExprParameter:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::TemplateParam:
     case DeclaratorContext::TemplateArg:
     case DeclaratorContext::TemplateTypeArg:
@@ -4144,21 +4093,13 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
 
     // If we're supposed to infer nullability, do so now.
     if (inferNullability && !inferNullabilityInnerOnlyComplete) {
-      ParsedAttr::Form form =
-          inferNullabilityCS
-              ? ParsedAttr::Form::ContextSensitiveKeyword()
-              : ParsedAttr::Form::Keyword(false /*IsAlignAs*/,
-                                          false /*IsRegularKeywordAttribute*/);
+      ParsedAttr::Form form = ParsedAttr::Form::Keyword(
+          false /*IsAlignAs*/, false /*IsRegularKeywordAttribute*/);
       ParsedAttr *nullabilityAttr = Pool.create(
           S.getNullabilityKeyword(*inferNullability), SourceRange(pointerLoc),
           AttributeScopeInfo(), nullptr, 0, form);
 
       attrs.addAtEnd(nullabilityAttr);
-
-      if (inferNullabilityCS) {
-        state.getDeclarator().getMutableDeclSpec().getObjCQualifiers()
-          ->setObjCDeclQualifier(ObjCDeclSpec::DQ_CSNullability);
-      }
 
       if (pointerLoc.isValid() &&
           complainAboutInferringWithinChunk !=
@@ -4563,35 +4504,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       // __ptrauth is illegal on a function return type.
       if (T.getPointerAuth()) {
         S.Diag(DeclType.Loc, diag::err_ptrauth_qualifier_invalid) << T << 0;
-      }
-
-      // Methods cannot return interface types. All ObjC objects are
-      // passed by reference.
-      if (T->isObjCObjectType()) {
-        SourceLocation DiagLoc, FixitLoc;
-        if (TInfo) {
-          DiagLoc = TInfo->getTypeLoc().getBeginLoc();
-          FixitLoc = S.getLocForEndOfToken(TInfo->getTypeLoc().getEndLoc());
-        } else {
-          DiagLoc = D.getDeclSpec().getTypeSpecTypeLoc();
-          FixitLoc = S.getLocForEndOfToken(D.getDeclSpec().getEndLoc());
-        }
-        S.Diag(DiagLoc, diag::err_object_cannot_be_passed_returned_by_value)
-          << 0 << T
-          << FixItHint::CreateInsertion(FixitLoc, "*");
-
-        T = Context.getObjCObjectPointerType(T);
-        if (TInfo) {
-          TypeLocBuilder TLB;
-          TLB.pushFullCopy(TInfo->getTypeLoc());
-          ObjCObjectPointerTypeLoc TLoc = TLB.push<ObjCObjectPointerTypeLoc>(T);
-          TLoc.setStarLoc(FixitLoc);
-          TInfo = TLB.getTypeSourceInfo(Context, T);
-        } else {
-          AreDeclaratorChunksValid = false;
-        }
-
-        D.setInvalidType(true);
       }
 
       // cv-qualifiers on return types are pointless except when the type is a
@@ -5137,8 +5049,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
 
     case DeclaratorContext::File:
     case DeclaratorContext::KNRTypeList:
-    case DeclaratorContext::ObjCParameter: // FIXME: special diagnostic here?
-    case DeclaratorContext::ObjCResult:    // FIXME: special diagnostic here?
     case DeclaratorContext::TypeName:
     case DeclaratorContext::FunctionalCast:
     case DeclaratorContext::CXXNew:
@@ -5150,7 +5060,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
     case DeclaratorContext::SelectionInit:
     case DeclaratorContext::Condition:
     case DeclaratorContext::CXXCatch:
-    case DeclaratorContext::ObjCCatch:
     case DeclaratorContext::BlockLiteral:
     case DeclaratorContext::LambdaExpr:
     case DeclaratorContext::ConversionId:
@@ -5315,23 +5224,6 @@ namespace {
                  : SourceLocation(),
              DS.getTypeSpecScope().getWithLocInContext(Context),
              DS.getTypeSpecTypeNameLoc());
-    }
-    void VisitObjCInterfaceTypeLoc(ObjCInterfaceTypeLoc TL) {
-      TL.setNameLoc(DS.getTypeSpecTypeLoc());
-      // FIXME. We should have DS.getTypeSpecTypeEndLoc(). But, it requires
-      // addition field. What we have is good enough for display of location
-      // of 'fixit' on interface name.
-      TL.setNameEndLoc(DS.getEndLoc());
-    }
-    void VisitObjCObjectTypeLoc(ObjCObjectTypeLoc TL) {
-      TypeSourceInfo *RepTInfo = nullptr;
-      Sema::GetTypeFromParser(DS.getRepAsType(), &RepTInfo);
-      TL.copy(RepTInfo->getTypeLoc());
-    }
-    void VisitObjCObjectPointerTypeLoc(ObjCObjectPointerTypeLoc TL) {
-      TypeSourceInfo *RepTInfo = nullptr;
-      Sema::GetTypeFromParser(DS.getRepAsType(), &RepTInfo);
-      TL.copy(RepTInfo->getTypeLoc());
     }
     void VisitTemplateSpecializationTypeLoc(TemplateSpecializationTypeLoc TL) {
       TypeSourceInfo *TInfo = nullptr;
@@ -5548,10 +5440,6 @@ namespace {
       assert(Chunk.Kind == DeclaratorChunk::Pointer);
       TL.setStarLoc(Chunk.Loc);
     }
-    void VisitObjCObjectPointerTypeLoc(ObjCObjectPointerTypeLoc TL) {
-      assert(Chunk.Kind == DeclaratorChunk::Pointer);
-      TL.setStarLoc(Chunk.Loc);
-    }
     void VisitMemberPointerTypeLoc(MemberPointerTypeLoc TL) {
       assert(Chunk.Kind == DeclaratorChunk::MemberPointer);
       TL.setStarLoc(Chunk.Mem.StarLoc);
@@ -5765,12 +5653,9 @@ TypeResult Sema::ActOnTypeName(Declarator &D) {
     return true;
 
   // Make sure there are no unused decl attributes on the declarator.
-  // We don't want to do this for ObjC parameters because we're going
-  // to apply them to the actual parameter declaration.
-  // Likewise, we don't want to do this for alias declarations, because
-  // we are actually going to build a declaration from this eventually.
-  if (D.getContext() != DeclaratorContext::ObjCParameter &&
-      D.getContext() != DeclaratorContext::AliasDecl &&
+  // We don't want to do this for alias declarations, because we are actually
+  // going to build a declaration from this eventually.
+  if (D.getContext() != DeclaratorContext::AliasDecl &&
       D.getContext() != DeclaratorContext::AliasTemplate)
     checkUnusedDeclAttributes(D);
 
@@ -6743,7 +6628,6 @@ static bool CheckNullabilityTypeSpecifier(
       pointeeType = Desugared->getPointeeType().getTypePtr();
 
     if (pointeeType && (pointeeType->isAnyPointerType() ||
-                        pointeeType->isObjCObjectPointerType() ||
                         pointeeType->isMemberPointerType())) {
       S.Diag(NullabilityLoc, diag::err_nullability_cs_multilevel)
           << DiagNullabilityKind(Nullability, true) << QT;
@@ -8352,23 +8236,20 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
     return false;
 
   TagDecl *Tag = dyn_cast_or_null<TagDecl>(Def);
-  ObjCInterfaceDecl *IFace = dyn_cast_or_null<ObjCInterfaceDecl>(Def);
 
   // Give the external source a chance to provide a definition of the type.
   // This is kept separate from completing the redeclaration chain so that
   // external sources such as LLDB can avoid synthesizing a type definition
   // unless it's actually needed.
-  if (Tag || IFace) {
+  if (Tag) {
     // Avoid diagnosing invalid decls as incomplete.
     if (Def->isInvalidDecl())
       return true;
 
     // Give the external AST source a chance to complete the type.
     if (auto *Source = Context.getExternalSource()) {
-      if (Tag && Tag->hasExternalLexicalStorage())
+      if (Tag->hasExternalLexicalStorage())
           Source->CompleteType(Tag);
-      if (IFace && IFace->hasExternalLexicalStorage())
-          Source->CompleteType(IFace);
       // If the external source completed the type, go through the motions
       // again to ensure we're allowed to use the completed type.
       if (!T->isIncompleteType())
@@ -8443,10 +8324,6 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
                                  ? diag::note_type_being_defined
                                  : diag::note_forward_declaration)
         << Context.getCanonicalTagType(Tag);
-
-  // If the Objective-C class was a forward declaration, produce a note.
-  if (IFace && !IFace->isInvalidDecl() && !IFace->getLocation().isInvalid())
-    Diag(IFace->getLocation(), diag::note_forward_class);
 
   // If we have external information that we can use to suggest a fix,
   // produce a note.
@@ -8657,11 +8534,6 @@ QualType Sema::getDecltypeForExpr(Expr *E) {
     if (const auto *VD = ME->getMemberDecl())
       if (isa<FieldDecl>(VD) || isa<VarDecl>(VD))
         return VD->getType();
-  } else if (const auto *IR = dyn_cast<ObjCIvarRefExpr>(IDExpr)) {
-    return IR->getDecl()->getType();
-  } else if (const auto *PR = dyn_cast<ObjCPropertyRefExpr>(IDExpr)) {
-    if (PR->isExplicitProperty())
-      return PR->getExplicitProperty()->getType();
   } else if (const auto *PE = dyn_cast<PredefinedExpr>(IDExpr)) {
     return PE->getType();
   }
