@@ -8,6 +8,7 @@
 
 #include "llvm/Support/ScopedPrinter.h"
 #include "llvm/Support/Format.h"
+#include "llvm/Support/FormatBytes.h"
 
 using namespace llvm;
 

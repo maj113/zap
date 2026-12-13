@@ -11,6 +11,9 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/ErrorHandling.h"
+#include <cerrno>
+#include <memory>
+#include <string>
 #include <system_error>
 
 using namespace llvm;
@@ -55,6 +58,34 @@ char ErrorInfoBase::ID = 0;
 char ErrorList::ID = 0;
 void ECError::anchor() {}
 char ECError::ID = 0;
+
+std::string ErrorInfoBase::message() const {
+  std::string Msg;
+  raw_string_ostream OS(Msg);
+  log(OS);
+  return Msg;
+}
+
+ECError::ECError(std::error_code EC) { setErrorCode(EC); }
+
+void ECError::setErrorCode(std::error_code EC) {
+  ECValue = EC.value();
+  ECCategory = &EC.category();
+}
+
+std::error_code ECError::convertToErrorCode() const {
+  if (!ECCategory)
+    return std::error_code();
+  return std::error_code(ECValue, *ECCategory);
+}
+
+void ECError::log(raw_ostream &OS) const {
+  OS << convertToErrorCode().message();
+}
+
+std::error_code llvm::errnoAsErrorCode() {
+  return std::error_code(errno, std::generic_category());
+}
 char StringError::ID = 0;
 char FileError::ID = 0;
 
@@ -134,30 +165,83 @@ void Error::fatalUncheckedError() const {
 #endif
 
 StringError::StringError(std::error_code EC, const Twine &S)
-    : Msg(S.str()), EC(EC) {}
+    : Msg(new std::string(S.str())), ECValue(EC.value()),
+      ECCategory(&EC.category()) {}
 
 StringError::StringError(const Twine &S, std::error_code EC)
-    : Msg(S.str()), EC(EC), PrintMsgOnly(true) {}
+    : Msg(new std::string(S.str())), ECValue(EC.value()),
+      ECCategory(&EC.category()), PrintMsgOnly(true) {}
 
 StringError::StringError(std::string &&S, std::error_code EC, bool PrintMsgOnly)
-    : Msg(std::move(S)), EC(EC), PrintMsgOnly(PrintMsgOnly) {}
+    : Msg(new std::string(std::move(S))), ECValue(EC.value()),
+      ECCategory(&EC.category()), PrintMsgOnly(PrintMsgOnly) {}
+
+StringError::StringError(const StringError &Other)
+    : ErrorInfo(Other), Msg(new std::string(*Other.Msg)),
+      ECValue(Other.ECValue), ECCategory(Other.ECCategory),
+      PrintMsgOnly(Other.PrintMsgOnly) {}
+
+StringError::~StringError() { delete Msg; }
 
 void StringError::log(raw_ostream &OS) const {
   if (PrintMsgOnly) {
-    OS << Msg;
+    OS << *Msg;
   } else {
-    OS << EC.message();
-    if (!Msg.empty())
-      OS << (" " + Msg);
+    OS << convertToErrorCode().message();
+    if (!Msg->empty())
+      OS << (" " + *Msg);
   }
 }
 
 std::error_code StringError::convertToErrorCode() const {
-  return EC;
+  return std::error_code(ECValue, *ECCategory);
 }
 
 Error llvm::createStringError(std::string &&Msg, std::error_code EC) {
   return make_error<StringError>(std::move(Msg), EC, true);
+}
+
+Error llvm::createStringError(std::error_code EC, const char *S) {
+  return createStringError(std::string(S), EC);
+}
+
+Error llvm::createStringError(std::error_code EC, const Twine &S) {
+  return createStringError(S.str(), EC);
+}
+
+Error llvm::createStringError(const Twine &S) {
+  return createStringError(llvm::inconvertibleErrorCode(), S);
+}
+
+Error llvm::createFileError(const Twine &F, std::error_code EC) {
+  return createFileError(F, errorCodeToError(EC));
+}
+
+Error llvm::createFileError(const Twine &F, size_t Line, std::error_code EC) {
+  return createFileError(F, Line, errorCodeToError(EC));
+}
+
+Error llvm::createFileError(const Twine &F, std::error_code EC,
+                            const Twine &S) {
+  Error E = createStringError(EC, S);
+  return createFileError(F, std::move(E));
+}
+
+std::string FileError::messageWithoutFileInfo() const {
+  std::string Msg;
+  raw_string_ostream OS(Msg);
+  Err->log(OS);
+  return Msg;
+}
+
+Error FileError::build(const Twine &F, bool HasLine, size_t Line, Error E) {
+  ErrorInfoPtr Payload;
+  handleAllErrors(std::move(E),
+                  [&](std::unique_ptr<ErrorInfoBase> EIB) -> Error {
+                    Payload.reset(EIB.release());
+                    return Error::success();
+                  });
+  return Error(ErrorInfoPtr(new FileError(F, HasLine, Line, std::move(Payload))));
 }
 
 void llvm::report_fatal_error(Error Err, bool GenCrashDiag) {
