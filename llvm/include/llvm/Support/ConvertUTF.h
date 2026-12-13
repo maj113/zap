@@ -179,12 +179,6 @@ LLVM_ABI ConversionResult ConvertUTF32toUTF8(const UTF32 **sourceStart,
                                              UTF8 *targetEnd,
                                              ConversionFlags flags);
 
-LLVM_ABI ConversionResult ConvertUTF16toUTF32(const UTF16 **sourceStart,
-                                              const UTF16 *sourceEnd,
-                                              UTF32 **targetStart,
-                                              UTF32 *targetEnd,
-                                              ConversionFlags flags);
-
 LLVM_ABI Boolean isLegalUTF8Sequence(const UTF8 *source, const UTF8 *sourceEnd);
 
 LLVM_ABI Boolean isLegalUTF8String(const UTF8 **source, const UTF8 *sourceEnd);

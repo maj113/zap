@@ -1420,8 +1420,6 @@ public:
     Err->log(OS);
   }
 
-  std::string messageWithoutFileInfo() const;
-
   StringRef getFileName() const { return FileName; }
 
   Error takeError() { return Error(std::move(Err)); }

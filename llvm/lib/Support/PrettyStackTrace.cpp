@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/PrettyStackTrace.h"
-#include "llvm-c/ErrorHandling.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/SaveAndRestore.h"
@@ -310,8 +309,4 @@ void llvm::RestorePrettyStackState(const void *Top) {
   PrettyStackTraceHead =
       static_cast<PrettyStackTraceEntry *>(const_cast<void *>(Top));
 #endif
-}
-
-void LLVMEnablePrettyStackTrace() {
-  EnablePrettyStackTrace();
 }

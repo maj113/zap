@@ -12,7 +12,6 @@
 
 #include "llvm/TextAPI/Platform.h"
 #include "llvm/ADT/ArrayRef.h"
-#include "llvm/ADT/StringSwitch.h"
 #include "llvm/TargetParser/Triple.h"
 #include <string>
 
@@ -63,16 +62,6 @@ StringRef getPlatformName(PlatformType Platform) {
 #include "llvm/BinaryFormat/MachO.def"
   }
   llvm_unreachable("Unknown llvm::MachO::PlatformType enum");
-}
-
-PlatformType getPlatformFromName(StringRef Name) {
-  return StringSwitch<PlatformType>(Name)
-      .Case("osx", PLATFORM_MACOS)
-#define PLATFORM(platform, id, name, build_name, target, tapi_target,          \
-                 marketing)                                                    \
-  .Case(#target, PLATFORM_##platform)
-#include "llvm/BinaryFormat/MachO.def"
-      .Default(PLATFORM_UNKNOWN);
 }
 
 std::string getOSAndEnvironmentName(PlatformType Platform,
