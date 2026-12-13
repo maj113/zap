@@ -645,32 +645,11 @@ bool has_root_path(const Twine &path, Style style) {
   return !root_path(p, style).empty();
 }
 
-bool has_relative_path(const Twine &path, Style style) {
-  SmallString<128> path_storage;
-  StringRef p = path.toStringRef(path_storage);
-
-  return !relative_path(p, style).empty();
-}
-
-bool has_filename(const Twine &path, Style style) {
-  SmallString<128> path_storage;
-  StringRef p = path.toStringRef(path_storage);
-
-  return !filename(p, style).empty();
-}
-
 bool has_parent_path(const Twine &path, Style style) {
   SmallString<128> path_storage;
   StringRef p = path.toStringRef(path_storage);
 
   return !parent_path(p, style).empty();
-}
-
-bool has_stem(const Twine &path, Style style) {
-  SmallString<128> path_storage;
-  StringRef p = path.toStringRef(path_storage);
-
-  return !stem(p, style).empty();
 }
 
 bool has_extension(const Twine &path, Style style) {
@@ -688,24 +667,6 @@ bool is_absolute(const Twine &path, Style style) {
   bool rootName = is_style_posix(style) || has_root_name(p, style);
 
   return rootDir && rootName;
-}
-
-bool is_absolute_gnu(const Twine &path, Style style) {
-  SmallString<128> path_storage;
-  StringRef p = path.toStringRef(path_storage);
-
-  // Handle '/' which is absolute for both Windows and POSIX systems.
-  // Handle '\\' on Windows.
-  if (!p.empty() && is_separator(p.front(), style))
-    return true;
-
-  if (is_style_windows(style)) {
-    // Handle drive letter pattern (a character followed by ':') on Windows.
-    if (p.size() >= 2 && (p[0] && p[1] == ':'))
-      return true;
-  }
-
-  return false;
 }
 
 bool is_relative(const Twine &path, Style style) {
@@ -955,20 +916,6 @@ std::error_code createUniqueDirectory(const Twine &Prefix,
   int Dummy;
   return createUniqueEntity(Prefix + "-%%%%%%", Dummy, ResultPath, true,
                             FS_Dir);
-}
-
-std::error_code
-getPotentiallyUniqueFileName(const Twine &Model,
-                             SmallVectorImpl<char> &ResultPath) {
-  int Dummy;
-  return createUniqueEntity(Model, Dummy, ResultPath, false, FS_Name);
-}
-
-std::error_code
-getPotentiallyUniqueTempFileName(const Twine &Prefix, StringRef Suffix,
-                                 SmallVectorImpl<char> &ResultPath) {
-  int Dummy;
-  return createTemporaryFile(Prefix, Suffix, Dummy, ResultPath, FS_Name);
 }
 
 std::error_code make_absolute(SmallVectorImpl<char> &path) {

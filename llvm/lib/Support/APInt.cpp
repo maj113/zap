@@ -383,14 +383,6 @@ APInt APInt::concatSlowCase(const APInt &NewLSB) const {
   return Result;
 }
 
-/// Toggle a given bit to its opposite value whose position is given
-/// as "bitPosition".
-/// Toggles a given bit to its opposite value.
-void APInt::flipBit(unsigned bitPosition) {
-  assert(bitPosition < BitWidth && "Out of the bit-width range!");
-  setBitVal(bitPosition, !(*this)[bitPosition]);
-}
-
 void APInt::insertBits(const APInt &subBits, unsigned bitPosition) {
   unsigned subBitWidth = subBits.getBitWidth();
   assert((subBitWidth + bitPosition) <= BitWidth && "Illegal bit insertion");
@@ -569,47 +561,6 @@ unsigned APInt::getSufficientBitsNeeded(StringRef Str, uint8_t Radix) {
 
   assert(Radix == 36);
   return (StrLen == 1 ? 7 : StrLen * 16 / 3) + IsNegative;
-}
-
-unsigned APInt::getBitsNeeded(StringRef str, uint8_t radix) {
-  // Compute a sufficient number of bits that is always large enough but might
-  // be too large.
-  unsigned sufficient = getSufficientBitsNeeded(str, radix);
-
-  // For bases 2, 8, and 16, the sufficient number of bits is exact and we can
-  // return the value directly. For bases 10 and 36, we need to do extra work.
-  if (radix == 2 || radix == 8 || radix == 16)
-    return sufficient;
-
-  // This is grossly inefficient but accurate. We could probably do something
-  // with a computation of roughly slen*64/20 and then adjust by the value of
-  // the first few digits. But, I'm not sure how accurate that could be.
-  size_t slen = str.size();
-
-  // Each computation below needs to know if it's negative.
-  StringRef::iterator p = str.begin();
-  unsigned isNegative = *p == '-';
-  if (*p == '-' || *p == '+') {
-    p++;
-    slen--;
-    assert(slen && "String is only a sign, needs a value.");
-  }
-
-
-  // Convert to the actual binary value.
-  APInt tmp(sufficient, StringRef(p, slen), radix);
-
-  // Compute how many bits are required. If the log is infinite, assume we need
-  // just bit. If the log is exact and value is negative, then the value is
-  // MinSignedValue with (log + 1) bits.
-  unsigned log = tmp.logBase2();
-  if (log == (unsigned)-1) {
-    return isNegative + 1;
-  } else if (isNegative && tmp.isPowerOf2()) {
-    return isNegative + log;
-  } else {
-    return isNegative + log + 1;
-  }
 }
 
 hash_code llvm::hash_value(const APInt &Arg) {
@@ -2055,13 +2006,6 @@ APInt APInt::ushl_ov(unsigned ShAmt, bool &Overflow) const {
   return *this << ShAmt;
 }
 
-APInt APInt::sfloordiv_ov(const APInt &RHS, bool &Overflow) const {
-  APInt quotient = sdiv_ov(RHS, Overflow);
-  if ((quotient * RHS != *this) && (isNegative() != RHS.isNegative()))
-    return quotient - 1;
-  return quotient;
-}
-
 APInt APInt::sadd_sat(const APInt &RHS) const {
   bool Overflow;
   APInt Res = sadd_ov(RHS, Overflow);
@@ -2682,55 +2626,6 @@ void APInt::tcFullMultiply(WordType *dst, const WordType *lhs,
     // dst to 0.
     tcMultiplyPart(&dst[i], rhs, lhs[i], 0, rhsParts, rhsParts + 1, i != 0);
   }
-}
-
-// If RHS is zero LHS and REMAINDER are left unchanged, return one.
-// Otherwise set LHS to LHS / RHS with the fractional part discarded,
-// set REMAINDER to the remainder, return zero.  i.e.
-//
-//   OLD_LHS = RHS * LHS + REMAINDER
-//
-// SCRATCH is a bignum of the same size as the operands and result for
-// use by the routine; its contents need not be initialized and are
-// destroyed.  LHS, REMAINDER and SCRATCH must be distinct.
-int APInt::tcDivide(WordType *lhs, const WordType *rhs,
-                    WordType *remainder, WordType *srhs,
-                    unsigned parts) {
-  assert(lhs != remainder && lhs != srhs && remainder != srhs);
-
-  unsigned shiftCount = tcMSB(rhs, parts) + 1;
-  if (shiftCount == 0)
-    return true;
-
-  shiftCount = parts * APINT_BITS_PER_WORD - shiftCount;
-  unsigned n = shiftCount / APINT_BITS_PER_WORD;
-  WordType mask = (WordType) 1 << (shiftCount % APINT_BITS_PER_WORD);
-
-  tcAssign(srhs, rhs, parts);
-  tcShiftLeft(srhs, parts, shiftCount);
-  tcAssign(remainder, lhs, parts);
-  tcSet(lhs, 0, parts);
-
-  // Loop, subtracting SRHS if REMAINDER is greater and adding that to the
-  // total.
-  for (;;) {
-    int compare = tcCompare(remainder, srhs, parts);
-    if (compare >= 0) {
-      tcSubtract(remainder, srhs, 0, parts);
-      lhs[n] |= mask;
-    }
-
-    if (shiftCount == 0)
-      break;
-    shiftCount--;
-    tcShiftRight(srhs, parts, 1);
-    if ((mask >>= 1) == 0) {
-      mask = (WordType) 1 << (APINT_BITS_PER_WORD - 1);
-      n--;
-    }
-  }
-
-  return false;
 }
 
 /// Shift a bignum left Count bits in-place. Shifted in bits are zero. There are

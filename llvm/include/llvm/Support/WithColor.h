@@ -47,8 +47,6 @@ enum class ColorMode {
 /// color.
 class WithColor {
 public:
-  using AutoDetectFunctionType = bool (*)(const raw_ostream &OS);
-
   /// To be used like this: WithColor(OS, HighlightColor::String) << "text";
   /// @param OS The output stream
   /// @param S Symbolic name for syntax element to color
@@ -130,18 +128,9 @@ public:
   /// Print "warning: " to stderr.
   LLVM_ABI static void defaultWarningHandler(Error Warning);
 
-  /// Retrieve the default color auto detection function.
-  LLVM_ABI static AutoDetectFunctionType defaultAutoDetectFunction();
-
-  /// Change the global auto detection function.
-  LLVM_ABI static void
-  setAutoDetectFunction(AutoDetectFunctionType NewAutoDetectFunction);
-
 private:
   raw_ostream &OS;
   ColorMode Mode;
-
-  static AutoDetectFunctionType AutoDetectFunction;
 };
 
 } // end namespace llvm

@@ -513,18 +513,6 @@ bool CrashRecoveryContext::isCrash(int RetCode) {
   return true;
 }
 
-bool CrashRecoveryContext::throwIfCrash(int RetCode) {
-  if (!isCrash(RetCode))
-    return false;
-#if defined(_WIN32)
-  ::RaiseException(RetCode, 0, 0, NULL);
-#else
-  llvm::sys::unregisterHandlers();
-  raise(RetCode - 128);
-#endif
-  return true;
-}
-
 // FIXME: Portability.
 static void setThreadBackgroundPriority() {
 #ifdef __APPLE__

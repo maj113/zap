@@ -182,8 +182,6 @@ void Process::PreventCoreFiles() {
   signal(SIGSEGV, _exit);
   signal(SIGBUS, _exit);
 #endif
-
-  coreFilesPrevented = true;
 }
 
 std::optional<std::string> Process::GetEnv(StringRef Name) {

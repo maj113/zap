@@ -297,28 +297,6 @@ void llvm::EnablePrettyStackTrace() {
 #endif
 }
 
-void llvm::EnablePrettyStackTraceOnSigInfoForThisThread(bool ShouldEnable) {
-#if ENABLE_BACKTRACES
-  if (!ShouldEnable) {
-    ThreadLocalSigInfoGenerationCounter = 0;
-    return;
-  }
-
-  // The first time this is called, we register the SIGINFO handler.
-  static bool HandlerRegistered = []{
-    sys::SetInfoSignalFunction([]{
-      GlobalSigInfoGenerationCounter.fetch_add(1, std::memory_order_relaxed);
-    });
-    return false;
-  }();
-  (void)HandlerRegistered;
-
-  // Next, enable it for the current thread.
-  ThreadLocalSigInfoGenerationCounter =
-      GlobalSigInfoGenerationCounter.load(std::memory_order_relaxed);
-#endif
-}
-
 const void *llvm::SavePrettyStackState() {
 #if ENABLE_BACKTRACES
   return PrettyStackTraceHead;

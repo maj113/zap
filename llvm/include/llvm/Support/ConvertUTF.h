@@ -159,16 +159,6 @@ LLVM_ABI ConversionResult ConvertUTF8toUTF16(const UTF8 **sourceStart,
 
 /**
  * Convert a partial UTF8 sequence to UTF32.  If the sequence ends in an
- * incomplete code unit sequence, returns \c sourceExhausted.
- */
-LLVM_ABI ConversionResult ConvertUTF8toUTF32Partial(const UTF8 **sourceStart,
-                                                    const UTF8 *sourceEnd,
-                                                    UTF32 **targetStart,
-                                                    UTF32 *targetEnd,
-                                                    ConversionFlags flags);
-
-/**
- * Convert a partial UTF8 sequence to UTF32.  If the sequence ends in an
  * incomplete code unit sequence, returns \c sourceIllegal.
  */
 LLVM_ABI ConversionResult ConvertUTF8toUTF32(const UTF8 **sourceStart,
@@ -193,12 +183,6 @@ LLVM_ABI ConversionResult ConvertUTF16toUTF32(const UTF16 **sourceStart,
                                               const UTF16 *sourceEnd,
                                               UTF32 **targetStart,
                                               UTF32 *targetEnd,
-                                              ConversionFlags flags);
-
-LLVM_ABI ConversionResult ConvertUTF32toUTF16(const UTF32 **sourceStart,
-                                              const UTF32 *sourceEnd,
-                                              UTF16 **targetStart,
-                                              UTF16 *targetEnd,
                                               ConversionFlags flags);
 
 LLVM_ABI Boolean isLegalUTF8Sequence(const UTF8 *source, const UTF8 *sourceEnd);
@@ -333,14 +317,6 @@ LLVM_ABI bool convertUTF32ToUTF8String(ArrayRef<char> SrcBytes,
  * \returns true on success
  */
 LLVM_ABI bool convertUTF32ToUTF8String(ArrayRef<UTF32> Src, std::string &Out);
-
-/**
- * Converts a UTF-8 string into a UTF-16 string with native endianness.
- *
- * \returns true on success
- */
-LLVM_ABI bool convertUTF8ToUTF16String(StringRef SrcUTF8,
-                                       SmallVectorImpl<UTF16> &DstUTF16);
 
 LLVM_ABI bool IsSingleCodeUnitUTF8Codepoint(unsigned);
 LLVM_ABI bool IsSingleCodeUnitUTF16Codepoint(unsigned);

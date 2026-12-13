@@ -102,10 +102,6 @@ public:
   /// Return true if RetCode indicates that a signal or an exception occurred.
   LLVM_ABI static bool isCrash(int RetCode);
 
-  /// Throw again a signal or an exception, after it was catched once by a
-  /// CrashRecoveryContext.
-  LLVM_ABI static bool throwIfCrash(int RetCode);
-
   /// In case of a crash, this is the crash identifier.
   int RetCode = 0;
 
