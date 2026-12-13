@@ -71,7 +71,9 @@ def main():
         if name.startswith("clang -c (x86_64-linux"):
             cost["clang.exe (ELF)"] = ms - floor
         print("| %s | %.1f |" % (name, ms))
-    cost["clang++.exe"] = cost["clang-cl.exe"] = cost["clang.exe"]
+    cost["clang++.exe"] = cost["clang.exe"]
+    if os.path.exists(os.path.join(b, "clang-cl.exe")):  # the pin; Zap from wave 3 on has no clang-cl
+        cost["clang-cl.exe"] = cost["clang.exe"]
     if os.path.exists(os.path.join(b, "llvm-lib.exe")):  # the pin; Zap from wave 2 on has llvm-ar only
         cost["llvm-lib.exe"] = cost["llvm-ar.exe"]
     for path in args.monitor:
