@@ -84,6 +84,7 @@ static void insertSignalHandler(sys::SignalHandlerCallback FnPtr,
 
 // Include the platform-specific parts of this class.
 #ifdef LLVM_ON_UNIX
+#include "llvm/Support/ManagedStatic.h"
 #include "Unix/Signals.inc"
 #endif
 #ifdef _WIN32

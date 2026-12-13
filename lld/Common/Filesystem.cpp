@@ -15,9 +15,12 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/FileOutputBuffer.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Parallel.h"
 #if LLVM_ON_UNIX
 #include <unistd.h>
 #endif
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 using namespace llvm;
