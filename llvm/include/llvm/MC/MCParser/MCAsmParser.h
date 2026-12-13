@@ -349,11 +349,6 @@ public:
 LLVM_ABI MCAsmParser *createMCAsmParser(SourceMgr &, MCContext &, MCStreamer &,
                                         const MCAsmInfo &, unsigned CB = 0);
 
-/// Create an MCAsmParser instance for parsing Microsoft MASM-style assembly
-LLVM_ABI MCAsmParser *createMCMasmParser(SourceMgr &, MCContext &, MCStreamer &,
-                                         const MCAsmInfo &, struct tm,
-                                         unsigned CB = 0);
-
 } // end namespace llvm
 
 #endif // LLVM_MC_MCPARSER_MCASMPARSER_H

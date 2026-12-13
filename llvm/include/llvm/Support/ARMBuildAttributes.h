@@ -24,8 +24,6 @@
 namespace llvm {
 namespace ARMBuildAttrs {
 
-LLVM_ABI const TagNameMap &getARMAttributeTags();
-
 enum SpecialAttr {
   // This is for the .cpu asm attr. It translates into one or more
   // AttrType (below) entries in the .ARM.attributes section in the ELF.

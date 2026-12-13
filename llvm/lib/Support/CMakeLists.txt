@@ -122,7 +122,6 @@ add_llvm_component_library(LLVMSupport
   APFloat.cpp
   APInt.cpp
   APSInt.cpp
-  ARMBuildAttributes.cpp
   AArch64AttributeParser.cpp
   AArch64BuildAttributes.cpp
   AllocToken.cpp
@@ -151,14 +150,12 @@ add_llvm_component_library(LLVMSupport
   DenseMap.cpp
   DivisionByConstantInfo.cpp
   DJB.cpp
-  ELFAttributes.cpp
   ELFAttrParserExtended.cpp
   Error.cpp
   ErrorHandling.cpp
   ExponentialBackoff.cpp
   ExtensibleRTTI.cpp
   FileCollector.cpp
-  FileUtilities.cpp
   FileOutputBuffer.cpp
   FloatingPointMode.cpp
   FoldingSet.cpp
@@ -193,7 +190,6 @@ add_llvm_component_library(LLVMSupport
   Parallel.cpp
   PrettyStackTrace.cpp
   RandomNumberGenerator.cpp
-  IntegerInclusiveInterval.cpp
   Regex.cpp
   ScaledNumber.cpp
   ScopedPrinter.cpp
@@ -227,7 +223,6 @@ add_llvm_component_library(LLVMSupport
   VirtualOutputConfig.cpp
   VirtualOutputError.cpp
   VirtualOutputFile.cpp
-  Win64EH.cpp
   WithColor.cpp
   YAMLParser.cpp
   YAMLTraits.cpp
@@ -245,7 +240,6 @@ add_llvm_component_library(LLVMSupport
 
 # System
   Atomic.cpp
-  DynamicLibrary.cpp
   Errno.cpp
   Memory.cpp
   Path.cpp

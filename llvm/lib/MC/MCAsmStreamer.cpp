@@ -1084,47 +1084,6 @@ void MCAsmStreamer::emitTBSSSymbol(MCSection *Section, MCSymbol *Symbol,
 
 static inline char toOctal(int X) { return (X&7)+'0'; }
 
-static void PrintByteList(StringRef Data, raw_ostream &OS,
-                          MCAsmInfo::AsmCharLiteralSyntax ACLS) {
-  assert(!Data.empty() && "Cannot generate an empty list.");
-  const auto printCharacterInOctal = [&OS](unsigned char C) {
-    OS << '0';
-    OS << toOctal(C >> 6);
-    OS << toOctal(C >> 3);
-    OS << toOctal(C >> 0);
-  };
-  const auto printOneCharacterFor = [printCharacterInOctal](
-                                        auto printOnePrintingCharacter) {
-    return [printCharacterInOctal, printOnePrintingCharacter](unsigned char C) {
-      if (isPrint(C)) {
-        printOnePrintingCharacter(static_cast<char>(C));
-        return;
-      }
-      printCharacterInOctal(C);
-    };
-  };
-  const auto printCharacterList = [Data, &OS](const auto &printOneCharacter) {
-    const auto BeginPtr = Data.begin(), EndPtr = Data.end();
-    for (const unsigned char C : make_range(BeginPtr, EndPtr - 1)) {
-      printOneCharacter(C);
-      OS << ',';
-    }
-    printOneCharacter(*(EndPtr - 1));
-  };
-  switch (ACLS) {
-  case MCAsmInfo::ACLS_Unknown:
-    printCharacterList(printCharacterInOctal);
-    return;
-  case MCAsmInfo::ACLS_SingleQuotePrefix:
-    printCharacterList(printOneCharacterFor([&OS](char C) {
-      const char AsmCharLitBuf[2] = {'\'', C};
-      OS << StringRef(AsmCharLitBuf, sizeof(AsmCharLitBuf));
-    }));
-    return;
-  }
-  llvm_unreachable("Invalid AsmCharLiteralSyntax value!");
-}
-
 void MCAsmStreamer::PrintQuotedString(StringRef Data, raw_ostream &OS) const {
   OS << '"';
 

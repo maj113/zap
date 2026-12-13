@@ -6,7 +6,6 @@ add_llvm_component_library(LLVMDebugInfoDWARF
   DWARFCompileUnit.cpp
   DWARFContext.cpp
   DWARFDebugAbbrev.cpp
-  DWARFDebugAddr.cpp
   DWARFDebugArangeSet.cpp
   DWARFDebugAranges.cpp
   DWARFDebugInfoEntry.cpp
