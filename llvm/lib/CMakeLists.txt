@@ -34,7 +34,6 @@ add_subdirectory(ProfileData)
 add_subdirectory(Passes)
 add_subdirectory(TargetParser)
 add_subdirectory(TextAPI)
-add_subdirectory(ToolDrivers)
 add_subdirectory(WindowsDriver)
 add_subdirectory(WindowsManifest)
 
