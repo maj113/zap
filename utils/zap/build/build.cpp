@@ -1745,6 +1745,13 @@ static void plan_bundle(Target* t) {
     configure_file(first("bundle_template"), path);
     t->sources.push(source(path));
 }
+/* A Zap toolchain on Windows (no llvm-lib.exe): its lld-link and llvm-ar take GNU options; an llvm-pe release's
+   take MSVC's (/out:) */
+static bool gnu_toolchain() {
+    static int gnu = -1;
+    if (gnu < 0) gnu = !elf() && !file_time(fmt("%s/llvm-lib.exe", config.llvm));
+    return gnu;
+}
 static void plan_target(Target* t) {
     if (t->planned) return;
     t->planned = 1;
@@ -1828,9 +1835,14 @@ static void plan_target(Target* t) {
                               : ".exe");
     Edge* e = t->edge = tree_edge(out, t->def ? absolute(t->def) : nullptr, t->name);
     e->scratch = t->kind == LIBRARY || (t->kind == PROGRAM && t->traits & TEST);
+    bool gnu = gnu_toolchain();
     if (t->kind == IMPORT) {
-        add_words(&e->args, fmt("%s/llvm-lib.exe", config.llvm), "/MACHINE:X64",
-                  fmt("/DEF:%s", absolute(t->def)), fmt("/OUT:%s", lib), nullptr);
+        if (gnu)
+            add_words(&e->args, fmt("%s/llvm-ar.exe", config.llvm), fmt("--def=%s", absolute(t->def)),
+                      "--machine=x86-64", lib, nullptr);
+        else
+            add_words(&e->args, fmt("%s/llvm-lib.exe", config.llvm), "/MACHINE:X64",
+                      fmt("/DEF:%s", absolute(t->def)), fmt("/OUT:%s", lib), nullptr);
         return;
     }
     Buf rsp = {}; /* ELF: / in paths, as clang's driver reads \ in a response file as an escape */
@@ -1849,6 +1861,9 @@ static void plan_target(Target* t) {
     if (t->kind == LIBRARY) { /* ELF: llvm-ar writes the symbol index itself; qc adds to an archive */
         if (elf())
             e->replace = true, add_words(&e->args, first("ar"), "qc", lib, fmt("@%s", e->rsp), nullptr);
+        else if (gnu)
+            e->replace = true, add_words(&e->args, fmt("%s/llvm-ar.exe", config.llvm), "qc", "--format=coff",
+                                         native(lib), fmt("@%s", native(e->rsp)), nullptr);
         else
             add_words(&e->args, fmt("%s/llvm-lib.exe", config.llvm), "/nologo", fmt("/out:%s", native(lib)),
                       fmt("@%s", native(e->rsp)), nullptr);
@@ -1886,18 +1901,29 @@ static void plan_target(Target* t) {
         e->posts.add(t->posts);
         return;
     }
-    /* No import library: no link reads one (the plugins and fixtures load by name). */
-    add_words(&e->args, fmt("%s/lld-link.exe", config.llvm), "/nologo", fmt("@%s", native(e->rsp)),
-              fmt("/out:%s", native(out)), "/noimplib", nullptr);
-    if (t->shared) e->args.push((char*)"/dll");
-    if (!t->crt) {
+    /* No import library: no link reads one (the plugins and fixtures load by name; GNU's default). */
+    if (gnu)
+        add_words(&e->args, fmt("%s/lld-link.exe", config.llvm), fmt("@%s", native(e->rsp)), "-o", native(out),
+                  nullptr);
+    else
+        add_words(&e->args, fmt("%s/lld-link.exe", config.llvm), "/nologo", fmt("@%s", native(e->rsp)),
+                  fmt("/out:%s", native(out)), "/noimplib", nullptr);
+    if (t->shared) e->args.push((char*)(gnu ? "-shared" : "/dll"));
+    if (!t->crt && gnu) {
+        e->args.push(test_entry ? (char*)"--entry=zap_test_start"
+                     : t->entry ? fmt("--entry=%s", t->entry)
+                                : (char*)"--no-entry");
+        e->args.push((char*)(t->win32 || t->shared ? "--subsystem=windows:6.02" : "--subsystem=console:6.02"));
+    } else if (!t->crt) {
         e->args.push(test_entry ? (char*)"/ENTRY:zap_test_start"
                      : t->entry ? fmt("/ENTRY:%s", t->entry)
                                 : (char*)"/NOENTRY");
         e->args.push(
             (char*)(t->win32 || t->shared ? "/SUBSYSTEM:WINDOWS,6.02" : "/SUBSYSTEM:CONSOLE,6.02"));
     }
-    if (test_entry) e->args.push(fmt("/ALTERNATENAME:zap_test_main=%s", test_entry));
+    if (test_entry)
+        e->args.push(fmt(gnu ? "--alternatename=zap_test_main=%s" : "/ALTERNATENAME:zap_test_main=%s",
+                         test_entry));
     for (char* item : expand_all(t->link, 0, -1, 0)) {
         if (item[0] == '@') e->order.push(node(item + 1)); /* a file the link waits for */
         else if (kind_of(item) == RC) { /* a resource script: its compiled resources, at this place */
@@ -1909,10 +1935,11 @@ static void plan_target(Target* t) {
     }
     e->args.add(expand_all(contract_link, 0, -1, 0));
     e->args.add(libs);
-    e->args.push((char*)(t->shared ? "/MANIFEST:EMBED,ID=2" : "/MANIFEST:EMBED,ID=1"));
+    if (gnu) add_words(&e->args, "--manifest=embed", t->shared ? "--manifest-id=2" : "--manifest-id=1", nullptr);
+    else e->args.push((char*)(t->shared ? "/MANIFEST:EMBED,ID=2" : "/MANIFEST:EMBED,ID=1"));
     for (Source* s : t->sources)
         if (ends(s->path, ".manifest")) {
-            e->args.push(fmt("/MANIFESTINPUT:%s", native(absolute(s->path))));
+            e->args.push(fmt(gnu ? "--manifest-input=%s" : "/MANIFESTINPUT:%s", native(absolute(s->path))));
             e->inputs.push(node(absolute(s->path)));
         }
     e->posts.add(t->posts);
@@ -3387,9 +3414,10 @@ static int run_checkout_tool(Words& given) {
 #if defined(_WIN32)
     const char* exe = ".exe";
     char* cached = compile_tool(
-        "-Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector "
-        "-mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra "
-        "-fuse-ld=lld -nostdlib -Wl,/entry:start,/subsystem:console,ntdll.lib,kernel32.lib",
+        fmt("-Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector "
+            "-mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra "
+            "-fuse-ld=lld -nostdlib -Wl,%s,ntdll.lib,kernel32.lib",
+            gnu_toolchain() ? "--entry=start,--subsystem=console" : "/entry:start,/subsystem:console"),
         exe);
 #else
     const char* exe = "";
