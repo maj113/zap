@@ -187,18 +187,9 @@ generate ${generated}/clang/include/clang/Options/Options.inc FROM clang/include
     $out.d TOOL llvm-tblgen RUN -gen-opt-parser-defs ${td_clang_options} ${td_out}
 generate ${generated}/clang/include/clang/Basic/RegularKeywordAttrInfo.inc FROM clang/include/clang/Basic/Attr.td
     DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-regular-keyword-attr-info ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticTrapInterface.inc FROM
-    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
-    -clang-component=Trap ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticTrapEnums.inc FROM clang/include/clang/Basic/Diagnostic.td
-    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums -clang-component=Trap ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticTrapCompatIDs.inc FROM
-    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
-    -clang-component=Trap ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticTrapKinds.inc FROM clang/include/clang/Basic/Diagnostic.td
-    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs -clang-component=Trap ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticStableIDs.inc FROM clang/include/clang/Basic/Diagnostic.td
-    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-stable-ids ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticDescriptions.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-descriptions
+    ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/DiagnosticSerializationInterface.inc FROM
     clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
     -clang-component=Serialization ${td_clang_basic} ${td_out}
@@ -295,18 +286,6 @@ generate ${generated}/clang/include/clang/Basic/DiagnosticCommentCompatIDs.inc F
 generate ${generated}/clang/include/clang/Basic/DiagnosticCommentKinds.inc FROM
     clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
     -clang-component=Comment ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenInterface.inc FROM
-    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
-    -clang-component=CodeGen ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenEnums.inc FROM
-    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
-    -clang-component=CodeGen ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenCompatIDs.inc FROM
-    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
-    -clang-component=CodeGen ${td_clang_basic} ${td_out}
-generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenKinds.inc FROM
-    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
-    -clang-component=CodeGen ${td_clang_basic} ${td_out}
 generate ${generated}/clang/include/clang/Basic/DiagnosticAnalysisInterface.inc FROM
     clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
     -clang-component=Analysis ${td_clang_basic} ${td_out}
@@ -457,10 +436,9 @@ objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.i
     BuiltinsAArch64.inc BuiltinsX86.inc BuiltinsX86_64.inc CXX11AttributeInfo.inc DiagnosticASTCompatIDs.inc
     DiagnosticASTEnums.inc DiagnosticASTInterface.inc DiagnosticASTKinds.inc DiagnosticAllCompatIDs.inc
     DiagnosticAnalysisCompatIDs.inc DiagnosticAnalysisEnums.inc DiagnosticAnalysisInterface.inc
-    DiagnosticAnalysisKinds.inc DiagnosticCodeGenCompatIDs.inc DiagnosticCodeGenEnums.inc
-    DiagnosticCodeGenInterface.inc DiagnosticCodeGenKinds.inc DiagnosticCommentCompatIDs.inc
-    DiagnosticCommentEnums.inc DiagnosticCommentInterface.inc DiagnosticCommentKinds.inc
-    DiagnosticCommonCompatIDs.inc DiagnosticCommonEnums.inc DiagnosticCommonInterface.inc DiagnosticCommonKinds.inc
+    DiagnosticAnalysisKinds.inc DiagnosticCommentCompatIDs.inc DiagnosticCommentEnums.inc
+    DiagnosticCommentInterface.inc DiagnosticCommentKinds.inc DiagnosticCommonCompatIDs.inc
+    DiagnosticCommonEnums.inc DiagnosticCommonInterface.inc DiagnosticCommonKinds.inc DiagnosticDescriptions.inc
     DiagnosticDriverCompatIDs.inc DiagnosticDriverEnums.inc DiagnosticDriverInterface.inc DiagnosticDriverKinds.inc
     DiagnosticFrontendCompatIDs.inc DiagnosticFrontendEnums.inc DiagnosticFrontendInterface.inc
     DiagnosticFrontendKinds.inc DiagnosticGroups.inc DiagnosticIndexName.inc DiagnosticLexCompatIDs.inc
@@ -468,11 +446,10 @@ objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.i
     DiagnosticParseEnums.inc DiagnosticParseInterface.inc DiagnosticParseKinds.inc DiagnosticSemaCompatIDs.inc
     DiagnosticSemaEnums.inc DiagnosticSemaInterface.inc DiagnosticSemaKinds.inc DiagnosticSerializationCompatIDs.inc
     DiagnosticSerializationEnums.inc DiagnosticSerializationInterface.inc DiagnosticSerializationKinds.inc
-    DiagnosticStableIDs.inc DiagnosticTrapCompatIDs.inc DiagnosticTrapEnums.inc DiagnosticTrapInterface.inc
-    DiagnosticTrapKinds.inc RegularKeywordAttrInfo.inc arm_fp16.inc arm_immcheck_types.inc arm_neon.inc
-    arm_sme_builtin_cg.inc arm_sme_builtins.inc arm_sme_builtins_za_state.inc arm_sme_sema_rangechecks.inc
-    arm_sme_streaming_attrs.inc arm_sve_builtin_cg.inc arm_sve_builtins.inc arm_sve_sema_rangechecks.inc
-    arm_sve_streaming_attrs.inc arm_sve_typeflags.inc ${generated}/clang/include/clang/Options/ Options.inc
+    RegularKeywordAttrInfo.inc arm_fp16.inc arm_immcheck_types.inc arm_neon.inc arm_sme_builtin_cg.inc
+    arm_sme_builtins.inc arm_sme_builtins_za_state.inc arm_sme_sema_rangechecks.inc arm_sme_streaming_attrs.inc
+    arm_sve_builtin_cg.inc arm_sve_builtins.inc arm_sve_sema_rangechecks.inc arm_sve_streaming_attrs.inc
+    arm_sve_typeflags.inc ${generated}/clang/include/clang/Options/ Options.inc
     ${generated}/clang/include/clang/Parse/ AttrParserStringSwitches.inc AttrSubMatchRulesParserStringSwitches.inc
     ${generated}/clang/include/clang/Sema/ AttrIsTypeDependent.inc AttrParsedAttrImpl.inc AttrParsedAttrKinds.inc
     AttrSpellingListIndex.inc AttrTemplateInstantiate.inc ${generated}/clang/include/clang/Serialization/
