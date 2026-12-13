@@ -3223,10 +3223,10 @@ public:
   const AllocSizeAttr *getCalleeAllocSizeAttr() const;
 
   /// Evaluates the total size in bytes allocated by calling a function
-  /// decorated with alloc_size. Returns std::nullopt if the the result cannot
-  /// be evaluated.
-  std::optional<llvm::APInt>
-  evaluateBytesReturnedByAllocSizeCall(const ASTContext &Ctx) const;
+  /// decorated with alloc_size into \p Bytes. Returns false if the result
+  /// cannot be evaluated.
+  bool evaluateBytesReturnedByAllocSizeCall(const ASTContext &Ctx,
+                                            llvm::APInt &Bytes) const;
 
   bool isCallToStdMove() const;
 

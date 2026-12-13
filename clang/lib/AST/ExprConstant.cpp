@@ -9795,13 +9795,7 @@ static bool getBytesReturnedByAllocSizeCall(const ASTContext &Ctx,
          "Can't get the size of a non alloc_size function");
   const auto *Base = LVal.getLValueBase().get<const Expr *>();
   const CallExpr *CE = tryUnwrapAllocSizeCall(Base);
-  std::optional<llvm::APInt> Size =
-      CE->evaluateBytesReturnedByAllocSizeCall(Ctx);
-  if (!Size)
-    return false;
-
-  Result = std::move(*Size);
-  return true;
+  return CE->evaluateBytesReturnedByAllocSizeCall(Ctx, Result);
 }
 
 /// Attempts to evaluate the given LValueBase as the result of a call to
