@@ -41,7 +41,6 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -59,22 +58,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
-
-// Cycle-level precision during preRA scheduling.
-static constexpr bool DisableSchedCycles = false;
-
-// Temporary sched=list-ilp flags until the heuristics are robust.
-// Some options are also available under sched=list-hybrid.
-// The priorities of sched=list-ilp, virtual register cycle interference
-// checks, physreg def-use affinity and the two-address hack.
-static constexpr bool DisableSchedRegPressure = false;
-static constexpr bool DisableSchedLiveUses = true;
-static constexpr bool DisableSchedVRegCycle = false;
-static constexpr bool DisableSchedPhysRegJoin = false;
-static constexpr bool DisableSchedStalls = true;
-static constexpr bool DisableSchedCriticalPath = false;
-static constexpr bool DisableSchedHeight = false;
-static constexpr bool Disable2AddrHack = true;
 
 // The number of instructions sched=list-ilp allows ahead of the critical
 // path.
@@ -146,7 +129,7 @@ public:
       : ScheduleDAGSDNodes(mf), NeedLatency(needlatency),
         AvailableQueue(availqueue), Topo(SUnits, nullptr) {
     const TargetSubtargetInfo &STI = mf.getSubtarget();
-    if (DisableSchedCycles || !NeedLatency)
+    if (!NeedLatency)
       HazardRec = new ScheduleHazardRecognizer();
     else
       HazardRec = STI.getInstrInfo()->CreateTargetHazardRecognizer(&STI, this);
@@ -190,8 +173,7 @@ public:
 
 private:
   bool isReady(SUnit *SU) {
-    return DisableSchedCycles || !AvailableQueue->hasReadyFilter() ||
-      AvailableQueue->isReady(SU);
+    return !AvailableQueue->hasReadyFilter() || AvailableQueue->isReady(SU);
   }
 
   void ReleasePred(SUnit *SU, const SDep *PredEdge);
@@ -305,8 +287,7 @@ void ScheduleDAGRRList::Schedule() {
 
   CurCycle = 0;
   IssueCount = 0;
-  MinAvailableCycle =
-      DisableSchedCycles ? 0 : std::numeric_limits<unsigned>::max();
+  MinAvailableCycle = std::numeric_limits<unsigned>::max();
   NumLiveRegs = 0;
   // Allocate slots for each physical register, plus one for a special register
   // to track the virtual resource of a calling sequence.
@@ -545,11 +526,6 @@ void ScheduleDAGRRList::ReleasePredecessors(SUnit *SU) {
 /// Check to see if any of the pending instructions are ready to issue.  If
 /// so, add them to the available queue.
 void ScheduleDAGRRList::ReleasePending() {
-  if (DisableSchedCycles) {
-    assert(PendingQueue.empty() && "pending instrs not allowed in this mode");
-    return;
-  }
-
   // If the available queue is empty, it is safe to reset MinAvailableCycle.
   if (AvailableQueue->empty())
     MinAvailableCycle = std::numeric_limits<unsigned>::max();
@@ -597,9 +573,6 @@ void ScheduleDAGRRList::AdvanceToCycle(unsigned NextCycle) {
 /// Move the scheduler state forward until the specified node's dependents are
 /// ready and can be scheduled with no resource conflicts.
 void ScheduleDAGRRList::AdvancePastStalls(SUnit *SU) {
-  if (DisableSchedCycles)
-    return;
-
   // FIXME: Nodes such as CopyFromReg probably should not advance the current
   // cycle. Otherwise, we can wrongly mask real stalls. If the non-machine node
   // has predecessors the cycle will be advanced when they are scheduled.
@@ -860,7 +833,7 @@ void ScheduleDAGRRList::UnscheduleNodeBottomUp(SUnit *SU) {
   SU->setHeightDirty();
   SU->isScheduled = false;
   SU->isAvailable = true;
-  if (!DisableSchedCycles && AvailableQueue->hasReadyFilter()) {
+  if (AvailableQueue->hasReadyFilter()) {
     // Don't make available until backtracking is complete.
     SU->isPending = true;
     PendingQueue.push_back(SU);
@@ -1721,15 +1694,13 @@ public:
 
   bool MayReduceRegPressure(SUnit *SU) const;
 
-  int RegPressureDiff(SUnit *SU, unsigned &LiveUses) const;
+  int RegPressureDiff(SUnit *SU) const;
 
   void scheduledNode(SUnit *SU) override;
 
   void unscheduledNode(SUnit *SU) override;
 
 protected:
-  bool canClobber(const SUnit *SU, const SUnit *Op);
-  void AddPseudoTwoAddrDeps();
   void PrescheduleNodesWithMultipleUses();
   void CalculateSethiUllmanNumbers();
 };
@@ -2031,8 +2002,7 @@ bool RegReductionPQBase::MayReduceRegPressure(SUnit *SU) const {
 //
 // FIXME: This encompasses the logic in HighRegPressure and MayReduceRegPressure
 // so could probably be factored.
-int RegReductionPQBase::RegPressureDiff(SUnit *SU, unsigned &LiveUses) const {
-  LiveUses = 0;
+int RegReductionPQBase::RegPressureDiff(SUnit *SU) const {
   int PDiff = 0;
   for (const SDep &Pred : SU->Preds) {
     if (Pred.isCtrl())
@@ -2040,11 +2010,8 @@ int RegReductionPQBase::RegPressureDiff(SUnit *SU, unsigned &LiveUses) const {
     SUnit *PredSU = Pred.getSUnit();
     // NumRegDefsLeft is zero when enough uses of this node have been scheduled
     // to cover the number of registers defined (they are all live).
-    if (PredSU->NumRegDefsLeft == 0) {
-      if (PredSU->getNode()->isMachineOpcode())
-        ++LiveUses;
+    if (PredSU->NumRegDefsLeft == 0)
       continue;
-    }
     for (ScheduleDAGSDNodes::RegDefIter RegDefPos(PredSU, scheduleDAG);
          RegDefPos.IsValid(); RegDefPos.Advance()) {
       MVT VT = RegDefPos.GetValue();
@@ -2313,9 +2280,6 @@ static bool hasOnlyLiveOutUses(const SUnit *SU) {
 // avoids interference between the values live in and out of the block and
 // eliminates a copy inside the loop.
 static void initVRegCycle(SUnit *SU) {
-  if (DisableSchedVRegCycle)
-    return;
-
   if (!hasOnlyLiveInOpers(SU) || !hasOnlyLiveOutUses(SU))
     return;
 
@@ -2433,20 +2397,8 @@ static bool BURRSort(SUnit *left, SUnit *right, RegReductionPQBase *SPQ) {
   // motivated by microarchitectures that can fuse cmp+jump macro-ops. But as
   // long as shortening physreg live ranges is generally good, we can defer
   // creating a subtarget hook.
-  if (!DisableSchedPhysRegJoin) {
-    bool LHasPhysReg = left->hasPhysRegDefs;
-    bool RHasPhysReg = right->hasPhysRegDefs;
-    if (LHasPhysReg != RHasPhysReg) {
-      #ifndef NDEBUG
-      static const char *const PhysRegMsg[] = { " has no physreg",
-                                                " defines a physreg" };
-      #endif
-      LLVM_DEBUG(dbgs() << "  " << *left << " " << PhysRegMsg[LHasPhysReg]
-                        << " " << *right << " " << PhysRegMsg[RHasPhysReg]
-                        << "\n");
-      return LHasPhysReg < RHasPhysReg;
-    }
-  }
+  if (left->hasPhysRegDefs != right->hasPhysRegDefs)
+    return left->hasPhysRegDefs < right->hasPhysRegDefs;
 
   // Prioritize by Sethi-Ulmann number and push CopyToReg nodes down.
   unsigned LPriority = SPQ->getNodePriority(left);
@@ -2512,8 +2464,7 @@ static bool BURRSort(SUnit *left, SUnit *right, RegReductionPQBase *SPQ) {
     return (left->NodeQueueId > right->NodeQueueId);
 
   // Do not compare latencies when one or both of the nodes are calls.
-  if (!DisableSchedCycles &&
-      !(left->isCall || right->isCall)) {
+  if (!(left->isCall || right->isCall)) {
     int result = BUCompareLatency(left, right, false /*checkPref*/, SPQ);
     if (result != 0)
       return result > 0;
@@ -2646,49 +2597,23 @@ bool ilp_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
     // No way to compute latency of calls.
     return BURRSort(left, right, SPQ);
 
-  unsigned LLiveUses = 0, RLiveUses = 0;
-  int LPDiff = 0, RPDiff = 0;
-  if (!DisableSchedRegPressure || !DisableSchedLiveUses) {
-    LPDiff = SPQ->RegPressureDiff(left, LLiveUses);
-    RPDiff = SPQ->RegPressureDiff(right, RLiveUses);
-  }
-  if (!DisableSchedRegPressure && LPDiff != RPDiff) {
-    LLVM_DEBUG(dbgs() << "RegPressureDiff " << *left << ": " << LPDiff
-                      << " != " << *right << ": " << RPDiff << "\n");
+  int LPDiff = SPQ->RegPressureDiff(left);
+  int RPDiff = SPQ->RegPressureDiff(right);
+  if (LPDiff != RPDiff)
     return LPDiff > RPDiff;
-  }
 
-  if (!DisableSchedRegPressure && (LPDiff > 0 || RPDiff > 0)) {
+  if (LPDiff > 0 || RPDiff > 0) {
     bool LReduce = canEnableCoalescing(left);
     bool RReduce = canEnableCoalescing(right);
     if (LReduce && !RReduce) return false;
     if (RReduce && !LReduce) return true;
   }
 
-  if (!DisableSchedLiveUses && (LLiveUses != RLiveUses)) {
-    LLVM_DEBUG(dbgs() << "Live uses " << *left << ": " << LLiveUses
-                      << " != " << *right << ": " << RLiveUses << "\n");
-    return LLiveUses < RLiveUses;
-  }
+  int DepthSpread = (int)left->getDepth() - (int)right->getDepth();
+  if (std::abs(DepthSpread) > MaxReorderWindow)
+    return left->getDepth() < right->getDepth();
 
-  if (!DisableSchedStalls) {
-    bool LStall = BUHasStall(left, left->getHeight(), SPQ);
-    bool RStall = BUHasStall(right, right->getHeight(), SPQ);
-    if (LStall != RStall)
-      return left->getHeight() > right->getHeight();
-  }
-
-  if (!DisableSchedCriticalPath) {
-    int spread = (int)left->getDepth() - (int)right->getDepth();
-    if (std::abs(spread) > MaxReorderWindow) {
-      LLVM_DEBUG(dbgs() << "Depth of " << *left << ": " << left->getDepth()
-                        << " != " << *right << ": " << right->getDepth()
-                        << "\n");
-      return left->getDepth() < right->getDepth();
-    }
-  }
-
-  if (!DisableSchedHeight && left->getHeight() != right->getHeight()) {
+  if (left->getHeight() != right->getHeight()) {
     int spread = (int)left->getHeight() - (int)right->getHeight();
     if (std::abs(spread) > MaxReorderWindow)
       return left->getHeight() > right->getHeight();
@@ -2699,9 +2624,6 @@ bool ilp_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
 
 void RegReductionPQBase::initNodes(std::vector<SUnit> &sunits) {
   SUnits = &sunits;
-  // Add pseudo dependency edges for two-address nodes.
-  if (!Disable2AddrHack)
-    AddPseudoTwoAddrDeps();
   // Reroute edges to nodes with multiple uses.
   if (!TracksRegPressure && !SrcOrder)
     PrescheduleNodesWithMultipleUses();
@@ -2717,61 +2639,6 @@ void RegReductionPQBase::initNodes(std::vector<SUnit> &sunits) {
 //===----------------------------------------------------------------------===//
 //                    Preschedule for Register Pressure
 //===----------------------------------------------------------------------===//
-
-bool RegReductionPQBase::canClobber(const SUnit *SU, const SUnit *Op) {
-  if (SU->isTwoAddress) {
-    unsigned Opc = SU->getNode()->getMachineOpcode();
-    const MCInstrDesc &MCID = TII->get(Opc);
-    unsigned NumRes = MCID.getNumDefs();
-    unsigned NumOps = MCID.getNumOperands() - NumRes;
-    for (unsigned i = 0; i != NumOps; ++i) {
-      if (MCID.getOperandConstraint(i+NumRes, MCOI::TIED_TO) != -1) {
-        SDNode *DU = SU->getNode()->getOperand(i).getNode();
-        if (DU->getNodeId() != -1 &&
-            Op->OrigNode == &(*SUnits)[DU->getNodeId()])
-          return true;
-      }
-    }
-  }
-  return false;
-}
-
-/// canClobberReachingPhysRegUse - True if SU would clobber one of it's
-/// successor's explicit physregs whose definition can reach DepSU.
-/// i.e. DepSU should not be scheduled above SU.
-static bool canClobberReachingPhysRegUse(const SUnit *DepSU, const SUnit *SU,
-                                         ScheduleDAGRRList *scheduleDAG,
-                                         const TargetInstrInfo *TII,
-                                         const TargetRegisterInfo *TRI) {
-  ArrayRef<MCPhysReg> ImpDefs =
-      TII->get(SU->getNode()->getMachineOpcode()).implicit_defs();
-  const uint32_t *RegMask = getNodeRegMask(SU->getNode());
-  if (ImpDefs.empty() && !RegMask)
-    return false;
-
-  for (const SDep &Succ : SU->Succs) {
-    SUnit *SuccSU = Succ.getSUnit();
-    for (const SDep &SuccPred : SuccSU->Preds) {
-      if (!SuccPred.isAssignedRegDep())
-        continue;
-
-      if (RegMask &&
-          MachineOperand::clobbersPhysReg(RegMask, SuccPred.getReg()) &&
-          scheduleDAG->IsReachable(DepSU, SuccPred.getSUnit()))
-        return true;
-
-      for (MCPhysReg ImpDef : ImpDefs) {
-        // Return true if SU clobbers this physical register use and the
-        // definition of the register reaches from DepSU. IsReachable queries
-        // a topological forward sort of the DAG (following the successors).
-        if (TRI->regsOverlap(ImpDef, SuccPred.getReg()) &&
-            scheduleDAG->IsReachable(DepSU, SuccPred.getSUnit()))
-          return true;
-      }
-    }
-  }
-  return false;
-}
 
 /// canClobberPhysRegDefs - True if SU would clobber one of SuccSU's
 /// physical register defs.
@@ -2939,86 +2806,6 @@ void RegReductionPQBase::PrescheduleNodesWithMultipleUses() {
       }
     }
   outer_loop_continue:;
-  }
-}
-
-/// AddPseudoTwoAddrDeps - If two nodes share an operand and one of them uses
-/// it as a def&use operand. Add a pseudo control edge from it to the other
-/// node (if it won't create a cycle) so the two-address one will be scheduled
-/// first (lower in the schedule). If both nodes are two-address, favor the
-/// one that has a CopyToReg use (more likely to be a loop induction update).
-/// If both are two-address, but one is commutable while the other is not
-/// commutable, favor the one that's not commutable.
-void RegReductionPQBase::AddPseudoTwoAddrDeps() {
-  for (SUnit &SU : *SUnits) {
-    if (!SU.isTwoAddress)
-      continue;
-
-    SDNode *Node = SU.getNode();
-    if (!Node || !Node->isMachineOpcode() || SU.getNode()->getGluedNode())
-      continue;
-
-    bool isLiveOut = hasOnlyLiveOutUses(&SU);
-    unsigned Opc = Node->getMachineOpcode();
-    const MCInstrDesc &MCID = TII->get(Opc);
-    unsigned NumRes = MCID.getNumDefs();
-    unsigned NumOps = MCID.getNumOperands() - NumRes;
-    for (unsigned j = 0; j != NumOps; ++j) {
-      if (MCID.getOperandConstraint(j+NumRes, MCOI::TIED_TO) == -1)
-        continue;
-      SDNode *DU = SU.getNode()->getOperand(j).getNode();
-      if (DU->getNodeId() == -1)
-        continue;
-      const SUnit *DUSU = &(*SUnits)[DU->getNodeId()];
-      if (!DUSU)
-        continue;
-      for (const SDep &Succ : DUSU->Succs) {
-        if (Succ.isCtrl())
-          continue;
-        SUnit *SuccSU = Succ.getSUnit();
-        if (SuccSU == &SU)
-          continue;
-        // Be conservative. Ignore if nodes aren't at roughly the same
-        // depth and height.
-        if (SuccSU->getHeight() < SU.getHeight() &&
-            (SU.getHeight() - SuccSU->getHeight()) > 1)
-          continue;
-        // Skip past COPY_TO_REGCLASS nodes, so that the pseudo edge
-        // constrains whatever is using the copy, instead of the copy
-        // itself. In the case that the copy is coalesced, this
-        // preserves the intent of the pseudo two-address heurietics.
-        while (SuccSU->Succs.size() == 1 &&
-               SuccSU->getNode()->isMachineOpcode() &&
-               SuccSU->getNode()->getMachineOpcode() ==
-                 TargetOpcode::COPY_TO_REGCLASS)
-          SuccSU = SuccSU->Succs.front().getSUnit();
-        // Don't constrain non-instruction nodes.
-        if (!SuccSU->getNode() || !SuccSU->getNode()->isMachineOpcode())
-          continue;
-        // Don't constrain nodes with physical register defs if the
-        // predecessor can clobber them.
-        if (SuccSU->hasPhysRegDefs && SU.hasPhysRegClobbers) {
-          if (canClobberPhysRegDefs(SuccSU, &SU, TII, TRI))
-            continue;
-        }
-        // Don't constrain EXTRACT_SUBREG, INSERT_SUBREG, and SUBREG_TO_REG;
-        // these may be coalesced away. We want them close to their uses.
-        unsigned SuccOpc = SuccSU->getNode()->getMachineOpcode();
-        if (SuccOpc == TargetOpcode::EXTRACT_SUBREG ||
-            SuccOpc == TargetOpcode::INSERT_SUBREG ||
-            SuccOpc == TargetOpcode::SUBREG_TO_REG)
-          continue;
-        if (!canClobberReachingPhysRegUse(SuccSU, &SU, scheduleDAG, TII, TRI) &&
-            (!canClobber(SuccSU, DUSU) ||
-             (isLiveOut && !hasOnlyLiveOutUses(SuccSU)) ||
-             (!SU.isCommutable && SuccSU->isCommutable)) &&
-            !scheduleDAG->IsReachable(SuccSU, &SU)) {
-          LLVM_DEBUG(dbgs() << "    Adding a pseudo-two-addr edge from " << SU
-                            << " to " << *SuccSU << "\n");
-          scheduleDAG->AddPredQueued(&SU, SDep(SuccSU, SDep::Artificial));
-        }
-      }
-    }
   }
 }
 

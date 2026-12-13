@@ -199,11 +199,6 @@ public:
                                           bool ZeroData) const {
     return SDValue();
   }
-
-  // Return true if the DAG Combiner should disable generic combines.
-  virtual bool disableGenericCombines(CodeGenOptLevel OptLevel) const {
-    return false;
-  }
 };
 
 /// Proxy class that targets should inherit from if they wish to use

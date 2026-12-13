@@ -25,7 +25,6 @@
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/LazyBlockFrequencyInfo.h"
-#include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -83,7 +82,6 @@
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -107,13 +105,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "isel"
 #define ISEL_DUMP_DEBUG_TYPE DEBUG_TYPE "-dump"
-
-// FastISel failures fall back to SelectionDAG without an abort or a
-// diagnostic.
-static constexpr int EnableFastISelAbort = 0;
-static constexpr bool EnableFastISelFallbackReport = false;
-
-static constexpr bool UseMBPI = true;
 
 #ifndef NDEBUG
 static constexpr bool DumpSortedDAG = false;
@@ -257,10 +248,6 @@ SelectionDAGISelLegacy::SelectionDAGISelLegacy(
 }
 
 bool SelectionDAGISelLegacy::runOnMachineFunction(MachineFunction &MF) {
-  // Do some sanity-checking on the command-line options.
-  if (EnableFastISelAbort && !Selector->TM.Options.EnableFastISel)
-    reportFatalUsageError("-fast-isel-abort > 0 requires -fast-isel");
-
   // Decide what flavour of variable location debug-info will be used, before
   // we change the optimisation level.
   MF.setUseDebugInstrRef(MF.shouldUseDebugInstrRef());
@@ -298,7 +285,7 @@ void SelectionDAGISelLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<TargetLibraryInfoWrapperPass>();
   AU.addRequired<TargetTransformInfoWrapperPass>();
   AU.addRequired<AssumptionCacheTracker>();
-  if (UseMBPI && RegisterPGOPasses)
+  if (RegisterPGOPasses)
     AU.addRequired<BranchProbabilityInfoWrapperPass>();
   AU.addRequired<ProfileSummaryInfoWrapperPass>();
   // AssignmentTrackingAnalysis only runs if assignment tracking is enabled for
@@ -330,7 +317,6 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   RegInfo = &MF->getRegInfo();
   LibInfo = &MFP.getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(Fn);
 
-  ORE = std::make_unique<OptimizationRemarkEmitter>(&Fn);
   AC = &MFP.getAnalysis<AssumptionCacheTracker>().getAssumptionCache(Fn);
   auto *PSI = &MFP.getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
   BlockFrequencyInfo *BFI = nullptr;
@@ -352,7 +338,7 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   // into account).  That's unfortunate but OK because it just means we won't
   // ask for passes that have been required anyway.
 
-  if (UseMBPI && RegisterPGOPasses)
+  if (RegisterPGOPasses)
     FuncInfo->BPI =
         &MFP.getAnalysis<BranchProbabilityInfoWrapperPass>().getBPI();
   else
@@ -411,10 +397,6 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
     TLI->initializeSplitCSR(EntryMBB);
 
   SelectAllBasicBlocks(Fn);
-  if (FastISelFailed && EnableFastISelFallbackReport) {
-    DiagnosticInfoISelFallback DiagFallback(Fn);
-    Fn.getContext().diagnose(DiagFallback);
-  }
 
   // Replace forward-declared registers with the registers containing
   // the desired value.
@@ -580,22 +562,6 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
   ISEL_DUMP(MF->print(dbgs()));
 
   return true;
-}
-
-static void reportFastISelFailure(MachineFunction &MF,
-                                  OptimizationRemarkEmitter &ORE,
-                                  OptimizationRemarkMissed &R,
-                                  bool ShouldAbort) {
-  // Print the function name explicitly if we don't have a debug location (which
-  // makes the diagnostic less useful) or if we're going to emit a raw error.
-  if (!R.getLocation().isValid() || ShouldAbort)
-    R << (" (in function: " + MF.getName() + ")").str();
-
-  if (ShouldAbort)
-    reportFatalUsageError(Twine(R.getMsg()));
-
-  ORE.emit(R);
-  LLVM_DEBUG(dbgs() << R.getMsg() << "\n");
 }
 
 // Detect any fake uses that follow a tail call and move them before the tail
@@ -1269,7 +1235,6 @@ static void processSingleLocVars(FunctionLoweringInfo &FuncInfo,
 }
 
 void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
-  FastISelFailed = false;
   // Initialize the Fast-ISel state, if needed.
   FastISel *FastIS = nullptr;
   if (TM.Options.EnableFastISel) {
@@ -1295,15 +1260,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
     // See if fast isel can lower the arguments.
     FastIS->startNewBlock();
     if (!FastIS->lowerArguments()) {
-      FastISelFailed = true;
-
-      OptimizationRemarkMissed R("sdagisel", "FastISelFailure",
-                                 Fn.getSubprogram(),
-                                 &Fn.getEntryBlock());
-      R << "FastISel didn't lower all arguments: "
-        << ore::NV("Prototype", Fn.getFunctionType());
-      reportFastISelFailure(*MF, *ORE, R, EnableFastISelAbort > 1);
-
       // Use SelectionDAG argument lowering
       LowerArguments(Fn, /*FastISel=*/true);
       CurDAG->setRoot(SDB->getControlRoot());
@@ -1431,25 +1387,8 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
           continue;
         }
 
-        FastISelFailed = true;
-
         // Then handle certain instructions as single-LLVM-Instruction blocks.
         if (isa<CallInst>(Inst)) {
-          OptimizationRemarkMissed R("sdagisel", "FastISelFailure",
-                                     Inst->getDebugLoc(), LLVMBB);
-
-          R << "FastISel missed call";
-
-          if (R.isEnabled() || EnableFastISelAbort) {
-            std::string InstStrStorage;
-            raw_string_ostream InstStr(InstStrStorage);
-            InstStr << *Inst;
-
-            R << ": " << InstStrStorage;
-          }
-
-          reportFastISelFailure(*MF, *ORE, R, EnableFastISelAbort > 2);
-
           // If the call has operand bundles, then it's best if they are handled
           // together with the call instead of selecting the call as its own
           // block.
@@ -1477,27 +1416,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
           continue;
         }
 
-        OptimizationRemarkMissed R("sdagisel", "FastISelFailure",
-                                   Inst->getDebugLoc(), LLVMBB);
-
-        bool ShouldAbort = EnableFastISelAbort;
-        if (Inst->isTerminator()) {
-          // Use a different message for terminator misses.
-          R << "FastISel missed terminator";
-          // Don't abort for terminator unless the level is really high
-          ShouldAbort = (EnableFastISelAbort > 2);
-        } else {
-          R << "FastISel missed";
-        }
-
-        if (R.isEnabled() || EnableFastISelAbort) {
-          std::string InstStrStorage;
-          raw_string_ostream InstStr(InstStrStorage);
-          InstStr << *Inst;
-          R << ": " << InstStrStorage;
-        }
-
-        reportFastISelFailure(*MF, *ORE, R, ShouldAbort);
         break;
       }
 

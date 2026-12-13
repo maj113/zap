@@ -57,7 +57,6 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -85,19 +84,9 @@ using namespace llvm::SDPatternMatch;
 
 #define DEBUG_TYPE "dagcombine"
 
-// The use of TBAA, load slicing by its profitability model, splitting indexing
-// from loads, store merging, the token factor inline limit, the store merging
-// dependence check limit, and reducing load/op/store widths.
-static constexpr bool UseTBAA = true;
-static constexpr bool StressLoadSlicing = false;
-static constexpr bool MaySplitLoadIndex = true;
-static constexpr bool EnableStoreMerging = true;
+// The token factor inline limit and the store merging dependence check limit.
 static constexpr unsigned TokenFactorInlineLimit = 2048;
 static constexpr unsigned StoreMergeDependenceLimit = 10;
-static constexpr bool EnableReduceLoadOpStoreWidth = true;
-static constexpr bool ReduceLoadOpStoreWidthForceNarrowingProfitable = false;
-static constexpr bool EnableShrinkLoadReplaceStoreWithStore = true;
-static constexpr bool DisableCombines = false;
 
 namespace {
 
@@ -118,14 +107,12 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
   class DAGCombiner {
     SelectionDAG &DAG;
     const TargetLowering &TLI;
-    const SelectionDAGTargetInfo *STI;
     CombineLevel Level = BeforeLegalizeTypes;
     CodeGenOptLevel OptLevel;
     bool LegalDAG = false;
     bool LegalOperations = false;
     bool LegalTypes = false;
     bool ForCodeSize;
-    bool DisableGenericCombines;
 
     /// Worklist of all of the nodes that need to be simplified.
     ///
@@ -218,11 +205,8 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
   public:
     DAGCombiner(SelectionDAG &D, BatchAAResults *BatchAA, CodeGenOptLevel OL)
         : DAG(D), TLI(D.getTargetLoweringInfo()),
-          STI(D.getSubtarget().getSelectionDAGInfo()), OptLevel(OL),
-          BatchAA(BatchAA) {
+          OptLevel(OL), BatchAA(BatchAA) {
       ForCodeSize = DAG.shouldOptForSize();
-      DisableGenericCombines =
-          DisableCombines || (STI && STI->disableGenericCombines(OptLevel));
     }
 
     void ConsiderForPruning(SDNode *N) {
@@ -1071,9 +1055,8 @@ static bool isAnyConstantBuildVector(SDValue V, bool NoOpaques = false) {
 
 // Determine if this an indexed load with an opaque target constant index.
 static bool canSplitIdx(LoadSDNode *LD) {
-  return MaySplitLoadIndex &&
-         (LD->getOperand(2).getOpcode() != ISD::TargetConstant ||
-          !cast<ConstantSDNode>(LD->getOperand(2))->isOpaque());
+  return LD->getOperand(2).getOpcode() != ISD::TargetConstant ||
+         !cast<ConstantSDNode>(LD->getOperand(2))->isOpaque();
 }
 
 bool DAGCombiner::reassociationCanBreakAddressingModePattern(unsigned Opc,
@@ -2125,9 +2108,7 @@ SDValue DAGCombiner::visit(SDNode *N) {
 }
 
 SDValue DAGCombiner::combine(SDNode *N) {
-  SDValue RV;
-  if (!DisableGenericCombines)
-    RV = visit(N);
+  SDValue RV = visit(N);
 
   // If nothing happened, try a target-specific DAG combine.
   if (!RV.getNode()) {
@@ -22855,8 +22836,6 @@ static void adjustCostForPairing(SmallVectorImpl<LoadedSlice> &LoadedSlices,
 static bool isSlicingProfitable(SmallVectorImpl<LoadedSlice> &LoadedSlices,
                                 const APInt &UsedBits, bool ForCodeSize) {
   unsigned NumberOfSlices = LoadedSlices.size();
-  if (StressLoadSlicing)
-    return NumberOfSlices > 1;
 
   // Check (1).
   if (NumberOfSlices != 2)
@@ -23166,7 +23145,7 @@ SDValue DAGCombiner::ReduceLoadOpStoreWidth(SDNode *N) {
   // Y is known to provide just those bytes.  If so, we try to replace the
   // load + replace + store sequence with a single (narrower) store, which makes
   // the load dead.
-  if (Opc == ISD::OR && EnableShrinkLoadReplaceStoreWithStore) {
+  if (Opc == ISD::OR) {
     std::pair<unsigned, unsigned> MaskedLoad;
     MaskedLoad = CheckForMaskedLoad(Value.getOperand(0), Ptr, Chain);
     if (MaskedLoad.first)
@@ -23181,9 +23160,6 @@ SDValue DAGCombiner::ReduceLoadOpStoreWidth(SDNode *N) {
                                                   Value.getOperand(0), ST,this))
         return NewST;
   }
-
-  if (!EnableReduceLoadOpStoreWidth)
-    return SDValue();
 
   if (Value.getOperand(1).getOpcode() != ISD::Constant)
     return SDValue();
@@ -23218,8 +23194,7 @@ SDValue DAGCombiner::ReduceLoadOpStoreWidth(SDNode *N) {
     while (NewBW < BitWidth &&
            (NewVT.getStoreSizeInBits() != NewBW ||
             !TLI.isOperationLegalOrCustom(Opc, NewVT) ||
-            (!ReduceLoadOpStoreWidthForceNarrowingProfitable &&
-             !TLI.isNarrowingProfitable(N, VT, NewVT)))) {
+            !TLI.isNarrowingProfitable(N, VT, NewVT))) {
       NewBW = NextPowerOf2(NewBW);
       NewVT = EVT::getIntegerVT(*DAG.getContext(), NewBW);
     }
@@ -24507,7 +24482,7 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
 }
 
 bool DAGCombiner::mergeConsecutiveStores(StoreSDNode *St) {
-  if (OptLevel == CodeGenOptLevel::None || !EnableStoreMerging)
+  if (OptLevel == CodeGenOptLevel::None)
     return false;
 
   // TODO: Extend this function to merge stores of scalable vectors.
@@ -32554,9 +32529,8 @@ bool DAGCombiner::mayAlias(SDNode *Op0, SDNode *Op1) const {
         Size1.isScalable() ? Size1 : LocationSize::precise(Overlap1);
     if (BatchAA->isNoAlias(
             MemoryLocation(MUC0.MMO->getValue(), Loc0,
-                           UseTBAA ? MUC0.MMO->getAAInfo() : AAMDNodes()),
-            MemoryLocation(MUC1.MMO->getValue(), Loc1,
-                           UseTBAA ? MUC1.MMO->getAAInfo() : AAMDNodes())))
+                           MUC0.MMO->getAAInfo()),
+            MemoryLocation(MUC1.MMO->getValue(), Loc1, MUC1.MMO->getAAInfo())))
       return false;
   }
 

@@ -197,7 +197,6 @@ public:
 private:
   SDNode *AnalyzeNewNode(SDNode *N);
   void AnalyzeNewValue(SDValue &Val);
-  void PerformExpensiveChecks();
   void RemapId(TableId &Id);
   void RemapValue(SDValue &V);
 
