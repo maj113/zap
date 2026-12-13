@@ -186,7 +186,6 @@ void JSONNodeDumper::Visit(const CXXCtorInitializer *Init) {
     llvm_unreachable("Unknown initializer type");
 }
 
-void JSONNodeDumper::Visit(const OpenACCClause *C) {}
 
 void JSONNodeDumper::Visit(const OMPClause *C) {}
 
@@ -1416,11 +1415,7 @@ void JSONNodeDumper::VisitDeclRefExpr(const DeclRefExpr *DRE) {
   attributeOnlyIfTrue("isImmediateEscalating", DRE->isImmediateEscalating());
 }
 
-void JSONNodeDumper::VisitOpenACCAsteriskSizeExpr(
-    const OpenACCAsteriskSizeExpr *E) {}
 
-void JSONNodeDumper::VisitOpenACCDeclareDecl(const OpenACCDeclareDecl *D) {}
-void JSONNodeDumper::VisitOpenACCRoutineDecl(const OpenACCRoutineDecl *D) {}
 
 void JSONNodeDumper::VisitPredefinedExpr(const PredefinedExpr *PE) {
   JOS.attribute("name", PredefinedExpr::getIdentKindName(PE->getIdentKind()));

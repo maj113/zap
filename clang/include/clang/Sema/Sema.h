@@ -162,7 +162,6 @@ class SemaARM;
 class SemaCodeCompletion;
 class SemaCUDA;
 class SemaObjC;
-class SemaOpenACC;
 class SemaOpenCL;
 class SemaOpenMP;
 class SemaPseudoObject;
@@ -1473,11 +1472,6 @@ public:
     return *ObjCPtr;
   }
 
-  SemaOpenACC &OpenACC() {
-    assert(OpenACCPtr);
-    return *OpenACCPtr;
-  }
-
   SemaOpenCL &OpenCL() {
     assert(OpenCLPtr);
     return *OpenCLPtr;
@@ -1539,7 +1533,6 @@ private:
   std::unique_ptr<SemaCodeCompletion> CodeCompletionPtr;
   std::unique_ptr<SemaCUDA> CUDAPtr;
   std::unique_ptr<SemaObjC> ObjCPtr;
-  std::unique_ptr<SemaOpenACC> OpenACCPtr;
   std::unique_ptr<SemaOpenCL> OpenCLPtr;
   std::unique_ptr<SemaOpenMP> OpenMPPtr;
   std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;

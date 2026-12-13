@@ -176,9 +176,7 @@ struct PragmaFPHandler : public PragmaHandler {
                     Token &FirstToken) override;
 };
 
-// A pragma handler to be the base of the NoOpenMPHandler and NoOpenACCHandler,
-// which are identical other than the name given to them, and the diagnostic
-// emitted.
+// A pragma handler to be the base of the NoOpenMPHandler.
 template <diag::kind IgnoredDiag>
 struct PragmaNoSupportHandler : public PragmaHandler {
   PragmaNoSupportHandler(StringRef Name) : PragmaHandler(Name) {}
@@ -191,14 +189,7 @@ struct PragmaNoOpenMPHandler
   PragmaNoOpenMPHandler() : PragmaNoSupportHandler("omp") {}
 };
 
-struct PragmaNoOpenACCHandler
-    : public PragmaNoSupportHandler<diag::warn_pragma_acc_ignored> {
-  PragmaNoOpenACCHandler() : PragmaNoSupportHandler("acc") {}
-};
-
-// A pragma handler to be the base for the OpenMPHandler and OpenACCHandler,
-// which are identical other than the tokens used for the start/end of a pragma
-// section, and some diagnostics.
+// A pragma handler to be the base for the OpenMPHandler.
 template <tok::TokenKind StartTok, tok::TokenKind EndTok,
           diag::kind UnexpectedDiag>
 struct PragmaSupportHandler : public PragmaHandler {
@@ -212,13 +203,6 @@ struct PragmaOpenMPHandler
                                   tok::annot_pragma_openmp_end,
                                   diag::err_omp_unexpected_directive> {
   PragmaOpenMPHandler() : PragmaSupportHandler("omp") {}
-};
-
-struct PragmaOpenACCHandler
-    : public PragmaSupportHandler<tok::annot_pragma_openacc,
-                                  tok::annot_pragma_openacc_end,
-                                  diag::err_acc_unexpected_directive> {
-  PragmaOpenACCHandler() : PragmaSupportHandler("acc") {}
 };
 
 /// PragmaCommentHandler - "\#pragma comment ...".
@@ -455,12 +439,6 @@ void Parser::initializePragmaHandlers() {
     OpenMPHandler = std::make_unique<PragmaNoOpenMPHandler>();
   PP.AddPragmaHandler(OpenMPHandler.get());
 
-  if (getLangOpts().OpenACC)
-    OpenACCHandler = std::make_unique<PragmaOpenACCHandler>();
-  else
-    OpenACCHandler = std::make_unique<PragmaNoOpenACCHandler>();
-  PP.AddPragmaHandler(OpenACCHandler.get());
-
   if (getLangOpts().MicrosoftExt ||
       getTargetInfo().getTriple().isOSBinFormatELF() ||
       getTargetInfo().getTriple().isOSAIX()) {
@@ -581,8 +559,6 @@ void Parser::resetPragmaHandlers() {
   PP.RemovePragmaHandler(OpenMPHandler.get());
   OpenMPHandler.reset();
 
-  PP.RemovePragmaHandler(OpenACCHandler.get());
-  OpenACCHandler.reset();
 
   if (getLangOpts().MicrosoftExt ||
       getTargetInfo().getTriple().isOSBinFormatELF() ||
@@ -2767,8 +2743,7 @@ void PragmaOpenCLExtensionHandler::HandlePragma(Preprocessor &PP,
                                                StateLoc, State);
 }
 
-/// Handle '#pragma omp ...' when OpenMP is disabled and '#pragma acc ...' when
-/// OpenACC is disabled.
+/// Handle '#pragma omp ...' when OpenMP is disabled.
 template <diag::kind IgnoredDiag>
 void PragmaNoSupportHandler<IgnoredDiag>::HandlePragma(
     Preprocessor &PP, PragmaIntroducer Introducer, Token &FirstTok) {
@@ -2780,8 +2755,7 @@ void PragmaNoSupportHandler<IgnoredDiag>::HandlePragma(
   PP.DiscardUntilEndOfDirective();
 }
 
-/// Handle '#pragma omp ...' when OpenMP is enabled, and handle '#pragma acc...'
-/// when OpenACC is enabled.
+/// Handle '#pragma omp ...' when OpenMP is enabled.
 template <tok::TokenKind StartTok, tok::TokenKind EndTok,
           diag::kind UnexpectedDiag>
 void PragmaSupportHandler<StartTok, EndTok, UnexpectedDiag>::HandlePragma(

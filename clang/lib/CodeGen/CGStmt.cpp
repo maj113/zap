@@ -471,48 +471,6 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
   case Stmt::OMPAssumeDirectiveClass:
     EmitOMPAssumeDirective(cast<OMPAssumeDirective>(*S));
     break;
-  case Stmt::OpenACCComputeConstructClass:
-    EmitOpenACCComputeConstruct(cast<OpenACCComputeConstruct>(*S));
-    break;
-  case Stmt::OpenACCLoopConstructClass:
-    EmitOpenACCLoopConstruct(cast<OpenACCLoopConstruct>(*S));
-    break;
-  case Stmt::OpenACCCombinedConstructClass:
-    EmitOpenACCCombinedConstruct(cast<OpenACCCombinedConstruct>(*S));
-    break;
-  case Stmt::OpenACCDataConstructClass:
-    EmitOpenACCDataConstruct(cast<OpenACCDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCEnterDataConstructClass:
-    EmitOpenACCEnterDataConstruct(cast<OpenACCEnterDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCExitDataConstructClass:
-    EmitOpenACCExitDataConstruct(cast<OpenACCExitDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCHostDataConstructClass:
-    EmitOpenACCHostDataConstruct(cast<OpenACCHostDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCWaitConstructClass:
-    EmitOpenACCWaitConstruct(cast<OpenACCWaitConstruct>(*S));
-    break;
-  case Stmt::OpenACCInitConstructClass:
-    EmitOpenACCInitConstruct(cast<OpenACCInitConstruct>(*S));
-    break;
-  case Stmt::OpenACCShutdownConstructClass:
-    EmitOpenACCShutdownConstruct(cast<OpenACCShutdownConstruct>(*S));
-    break;
-  case Stmt::OpenACCSetConstructClass:
-    EmitOpenACCSetConstruct(cast<OpenACCSetConstruct>(*S));
-    break;
-  case Stmt::OpenACCUpdateConstructClass:
-    EmitOpenACCUpdateConstruct(cast<OpenACCUpdateConstruct>(*S));
-    break;
-  case Stmt::OpenACCAtomicConstructClass:
-    EmitOpenACCAtomicConstruct(cast<OpenACCAtomicConstruct>(*S));
-    break;
-  case Stmt::OpenACCCacheConstructClass:
-    EmitOpenACCCacheConstruct(cast<OpenACCCacheConstruct>(*S));
-    break;
   }
 }
 

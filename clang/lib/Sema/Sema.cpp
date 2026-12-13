@@ -45,7 +45,6 @@
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenACC.h"
 #include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaPseudoObject.h"
@@ -260,7 +259,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
           std::make_unique<SemaCodeCompletion>(*this, CodeCompleter)),
       CUDAPtr(std::make_unique<SemaCUDA>(*this)),
       ObjCPtr(std::make_unique<SemaObjC>(*this)),
-      OpenACCPtr(std::make_unique<SemaOpenACC>(*this)),
       OpenCLPtr(std::make_unique<SemaOpenCL>(*this)),
       OpenMPPtr(std::make_unique<SemaOpenMP>(*this)),
       PseudoObjectPtr(std::make_unique<SemaPseudoObject>(*this)),
@@ -1522,10 +1520,6 @@ void Sema::ActOnEndOfTranslationUnit() {
     if (!Exported.Used)
       Diag(Exported.NameLoc, diag::warn_failed_to_resolve_pragma) << "export";
   }
-
-  if (LangOpts.OpenACC)
-    OpenACC().ActOnEndOfTranslationUnit(
-        getASTContext().getTranslationUnitDecl());
 
   // If there were errors, disable 'unused' warnings since they will mostly be
   // noise. Don't warn for a use from a module: either we should warn on all

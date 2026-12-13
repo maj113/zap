@@ -685,12 +685,6 @@ void ASTStmtWriter::VisitConstantExpr(ConstantExpr *E) {
   Code = serialization::EXPR_CONSTANT;
 }
 
-void ASTStmtWriter::VisitOpenACCAsteriskSizeExpr(OpenACCAsteriskSizeExpr *E) {
-  VisitExpr(E);
-  Record.AddSourceLocation(E->getLocation());
-  Code = serialization::EXPR_OPENACC_ASTERISK_SIZE;
-}
-
 void ASTStmtWriter::VisitPredefinedExpr(PredefinedExpr *E) {
   VisitExpr(E);
 
@@ -3079,126 +3073,6 @@ void ASTStmtWriter::VisitOMPTargetParallelGenericLoopDirective(
     OMPTargetParallelGenericLoopDirective *D) {
   VisitOMPLoopDirective(D);
   Code = serialization::STMT_OMP_TARGET_PARALLEL_GENERIC_LOOP_DIRECTIVE;
-}
-
-//===----------------------------------------------------------------------===//
-// OpenACC Constructs/Directives.
-//===----------------------------------------------------------------------===//
-void ASTStmtWriter::VisitOpenACCConstructStmt(OpenACCConstructStmt *S) {
-  Record.push_back(S->clauses().size());
-  Record.writeEnum(S->Kind);
-  Record.AddSourceRange(S->Range);
-  Record.AddSourceLocation(S->DirectiveLoc);
-  Record.writeOpenACCClauseList(S->clauses());
-}
-
-void ASTStmtWriter::VisitOpenACCAssociatedStmtConstruct(
-    OpenACCAssociatedStmtConstruct *S) {
-  VisitOpenACCConstructStmt(S);
-  Record.AddStmt(S->getAssociatedStmt());
-}
-
-void ASTStmtWriter::VisitOpenACCComputeConstruct(OpenACCComputeConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-  Code = serialization::STMT_OPENACC_COMPUTE_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCLoopConstruct(OpenACCLoopConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-  Record.writeEnum(S->getParentComputeConstructKind());
-  Code = serialization::STMT_OPENACC_LOOP_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCCombinedConstruct(OpenACCCombinedConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-  Code = serialization::STMT_OPENACC_COMBINED_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCDataConstruct(OpenACCDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-  Code = serialization::STMT_OPENACC_DATA_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCEnterDataConstruct(
-    OpenACCEnterDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Code = serialization::STMT_OPENACC_ENTER_DATA_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCExitDataConstruct(OpenACCExitDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Code = serialization::STMT_OPENACC_EXIT_DATA_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCInitConstruct(OpenACCInitConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Code = serialization::STMT_OPENACC_INIT_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCShutdownConstruct(OpenACCShutdownConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Code = serialization::STMT_OPENACC_SHUTDOWN_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCSetConstruct(OpenACCSetConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Code = serialization::STMT_OPENACC_SET_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCUpdateConstruct(OpenACCUpdateConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Code = serialization::STMT_OPENACC_UPDATE_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCHostDataConstruct(OpenACCHostDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-  Code = serialization::STMT_OPENACC_HOST_DATA_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCWaitConstruct(OpenACCWaitConstruct *S) {
-  VisitStmt(S);
-  Record.push_back(S->getExprs().size());
-  VisitOpenACCConstructStmt(S);
-  Record.AddSourceLocation(S->LParenLoc);
-  Record.AddSourceLocation(S->RParenLoc);
-  Record.AddSourceLocation(S->QueuesLoc);
-
-  for(Expr *E : S->getExprs())
-    Record.AddStmt(E);
-
-  Code = serialization::STMT_OPENACC_WAIT_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCAtomicConstruct(OpenACCAtomicConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  Record.writeEnum(S->getAtomicKind());
-  Record.AddStmt(S->getAssociatedStmt());
-
-  Code = serialization::STMT_OPENACC_ATOMIC_CONSTRUCT;
-}
-
-void ASTStmtWriter::VisitOpenACCCacheConstruct(OpenACCCacheConstruct *S) {
-  VisitStmt(S);
-  Record.push_back(S->getVarList().size());
-  VisitOpenACCConstructStmt(S);
-  Record.AddSourceRange(S->ParensLoc);
-  Record.AddSourceLocation(S->ReadOnlyLoc);
-
-  for (Expr *E : S->getVarList())
-    Record.AddStmt(E);
-  Code = serialization::STMT_OPENACC_CACHE_CONSTRUCT;
 }
 
 //===----------------------------------------------------------------------===//

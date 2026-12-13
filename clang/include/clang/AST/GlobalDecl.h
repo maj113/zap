@@ -30,8 +30,6 @@ namespace clang {
 class FunctionTemplateDecl;
 class OMPDeclareMapperDecl;
 class OMPDeclareReductionDecl;
-class OpenACCDeclareDecl;
-class OpenACCRoutineDecl;
 
 enum class DynamicInitKind : unsigned {
   NoStub = 0,
@@ -96,8 +94,6 @@ public:
   GlobalDecl(const ObjCMethodDecl *D) { Init(D); }
   GlobalDecl(const OMPDeclareReductionDecl *D);
   GlobalDecl(const OMPDeclareMapperDecl *D);
-  GlobalDecl(const OpenACCRoutineDecl *D);
-  GlobalDecl(const OpenACCDeclareDecl *D);
   GlobalDecl(const CXXConstructorDecl *D, CXXCtorType Type) : Value(D, Type) {}
   GlobalDecl(const CXXDestructorDecl *D, CXXDtorType Type) : Value(D, Type) {}
   GlobalDecl(const VarDecl *D, DynamicInitKind StubKind)

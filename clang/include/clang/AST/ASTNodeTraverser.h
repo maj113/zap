@@ -53,7 +53,6 @@ struct {
   void Visit(TypeLoc);
   void Visit(const Decl *D);
   void Visit(const CXXCtorInitializer *Init);
-  void Visit(const OpenACCClause *C);
   void Visit(const OMPClause *C);
   void Visit(const BlockDecl::Capture &C);
   void Visit(const GenericSelectionExpr::ConstAssociation &A);
@@ -158,8 +157,7 @@ public:
       ConstStmtVisitor<Derived>::Visit(S);
 
       // Some statements have custom mechanisms for dumping their children.
-      if (isa<DeclStmt, GenericSelectionExpr, RequiresExpr,
-              OpenACCWaitConstruct>(S))
+      if (isa<DeclStmt, GenericSelectionExpr, RequiresExpr>(S))
         return;
 
       if (Traversal == TK_IgnoreUnlessSpelledInSource &&
@@ -237,14 +235,6 @@ public:
       getNodeDelegate().Visit(C);
       if (C.hasCopyExpr())
         Visit(C.getCopyExpr());
-    });
-  }
-
-  void Visit(const OpenACCClause *C) {
-    getNodeDelegate().AddChild([=] {
-      getNodeDelegate().Visit(C);
-      for (const auto *S : C->children())
-        Visit(S);
     });
   }
 
@@ -834,21 +824,6 @@ public:
   }
 
   void VisitOMPExecutableDirective(const OMPExecutableDirective *Node) {
-    for (const auto *C : Node->clauses())
-      Visit(C);
-  }
-
-  void VisitOpenACCConstructStmt(const OpenACCConstructStmt *Node) {
-    for (const auto *C : Node->clauses())
-      Visit(C);
-  }
-
-  void VisitOpenACCWaitConstruct(const OpenACCWaitConstruct *Node) {
-    // Needs custom child checking to put clauses AFTER the children, which are
-    // the expressions in the 'wait' construct. Others likely need this as well,
-    // and might need to do the associated statement after it.
-    for (const Stmt *S : Node->children())
-      Visit(S);
     for (const auto *C : Node->clauses())
       Visit(C);
   }

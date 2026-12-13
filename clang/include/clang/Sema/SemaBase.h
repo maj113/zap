@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 // This file defines the SemaBase class, which provides utilities for Sema
-// and its parts like SemaOpenACC.
+// and its parts like SemaObjC.
 //
 //===----------------------------------------------------------------------===//
 

@@ -459,8 +459,6 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::LifetimeExtendedTemporary:
   case Decl::RequiresExprBody:
   case Decl::UnresolvedUsingIfExists:
-  case Decl::OpenACCDeclare:
-  case Decl::OpenACCRoutine:
   case Decl::CXXExpansionStmt:
     return false;
 
