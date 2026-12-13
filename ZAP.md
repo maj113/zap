@@ -441,6 +441,17 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   ELF TargetInfo hooks; library mode (exitEarly, disableOutput, cleanup callbacks); ObjC category
   merging; GNU plugin and collect2 options; other-OS/architecture branches in builtins and profile;
   one `InstrProfData.inc` (LLVM's).
-- PDB writing stays: it runs only with `/DEBUG`, costs about 207 KB of the 44.7 MB `lld.exe`
+- PDB writing stays: it runs only with `--debug`, costs about 207 KB of the 44.7 MB `lld.exe`
   (`PDB.cpp`, `DebugTypes.cpp`, DebugInfoPDB, DebugInfoMSF), and a Windows C/C++ toolchain needs
-  it for debugging; the reference app's links do not pass `/DEBUG`.
+  it for debugging; the reference app's links do not pass `--debug`.
+- One linker command line (owner decision): `lld/Common/Options.td` is ld.lld's table, with
+  `Visibility` masks for lld-link (`COFFOption`) and ld64.lld (`MachOOption`). Shared concepts
+  have one spelling (`-o`, `-e/--entry`, `-shared`, `-L/-l`, `-u`, `--gc-sections`, `--icf=`,
+  `-Map`, `-mllvm`, `--threads`, `--lto-*`, `--whole-archive`, `--fatal-warnings`, ...); each
+  format adds a few long options of its own at the end of the table. Gone: link.exe's `/option`
+  syntax, `LINK`/`_LINK_`, `/lib` mode, `/linkrepro`, the ignored link.exe flags, ld64's option
+  table and its deprecated/obsolete/ignored groups. COFF defaults follow ld.lld: no import library
+  without `--out-implib`, no `--gc-sections` or `--icf` unless given. `.drectve` sections keep
+  link.exe syntax through a small table (`lld/COFF/Directives.td`), and Mach-O
+  `LC_LINKER_OPTION`s keep `-l`/`-framework`. clang respells its lld-link and ld64.lld jobs
+  (`MSVC.cpp`, `Darwin.cpp`); option tables went from 2,485 to 1,155 lines.
