@@ -18,7 +18,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/Lexer.h"
-#include "clang/Lex/ModuleMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include <optional>
 
