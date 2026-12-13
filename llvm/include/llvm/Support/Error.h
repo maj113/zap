@@ -1302,7 +1302,9 @@ LLVM_ABI std::error_code errorToErrorCode(Error Err);
 ///
 /// See the libc++ and libstdc++ implementations of `default_error_condition` on
 /// the system category for more details on what the difference is.
+#ifndef _WIN32
 LLVM_ABI std::error_code errnoAsErrorCode();
+#endif
 
 /// Convert an ErrorOr<T> to an Expected<T>.
 template <typename T> Expected<T> errorOrToExpected(ErrorOr<T> &&EO) {

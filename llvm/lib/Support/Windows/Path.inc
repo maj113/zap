@@ -20,7 +20,7 @@
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/Job.h"
 #include "llvm/Support/WindowsError.h"
-#include <fcntl.h>
+#include <atomic>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -30,12 +30,6 @@
 #include <winternl.h>
 
 #undef max
-
-// MinGW doesn't define this.
-#ifndef _ERRNO_T_DEFINED
-#define _ERRNO_T_DEFINED
-typedef int errno_t;
-#endif
 
 #ifndef __MINGW32__
 // The Windows SDK does not declare these types.
@@ -227,6 +221,11 @@ std::error_code makeLongFormPath(const Twine &Path8,
 } // end namespace windows
 
 namespace fs {
+
+// Zap's descriptors, below: the handle of one, and a Windows error as the C
+// runtime's errno.
+static HANDLE handleOf(int FD);
+static std::error_code descriptorError(DWORD Error);
 
 const file_t::value_type file_t::Invalid = INVALID_HANDLE_VALUE;
 
@@ -688,7 +687,7 @@ static std::error_code is_local_internal(HANDLE Handle, bool &Result) {
 std::error_code is_local(int FD, bool &Result) {
   sandbox::violationIfEnabled();
 
-  HANDLE Handle = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
+  HANDLE Handle = handleOf(FD);
   return is_local_internal(Handle, Result);
 }
 
@@ -878,16 +877,20 @@ std::error_code rename(const Twine &From, const Twine &To) {
 }
 
 std::error_code resize_file(int FD, uint64_t Size) {
-#ifdef HAVE__CHSIZE_S
-  errno_t error = ::_chsize_s(FD, Size);
-#else
-  errno_t error = ::_chsize(FD, Size);
-#endif
-  return std::error_code(error, std::generic_category());
+  // As the C runtime's _chsize_s: the end moves, the file position stays.
+  HANDLE Handle = handleOf(FD);
+  LARGE_INTEGER Zero = {}, Position, End;
+  End.QuadPart = int64_t(Size);
+  if (!::SetFilePointerEx(Handle, Zero, &Position, FILE_CURRENT) ||
+      !::SetFilePointerEx(Handle, End, nullptr, FILE_BEGIN) ||
+      !::SetEndOfFile(Handle) ||
+      !::SetFilePointerEx(Handle, Position, nullptr, FILE_BEGIN))
+    return descriptorError(::GetLastError());
+  return std::error_code();
 }
 
 std::error_code resize_file_sparse(int FD, uint64_t Size) {
-  HANDLE hFile = reinterpret_cast<HANDLE>(::_get_osfhandle(FD));
+  HANDLE hFile = handleOf(FD);
   DWORD temp;
   if (!DeviceIoControl(hFile, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &temp,
                        NULL)) {
@@ -1086,7 +1089,7 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
 std::error_code status(int FD, file_status &Result) {
   sandbox::violationIfEnabled();
 
-  HANDLE FileHandle = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
+  HANDLE FileHandle = handleOf(FD);
   return getStatus(FileHandle, Result);
 }
 
@@ -1144,7 +1147,7 @@ std::error_code setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
                                                  TimePoint<> ModificationTime) {
   FILETIME AccessFT = toFILETIME(AccessTime);
   FILETIME ModifyFT = toFILETIME(ModificationTime);
-  HANDLE FileHandle = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
+  HANDLE FileHandle = handleOf(FD);
   if (!SetFileTime(FileHandle, NULL, &AccessFT, &ModifyFT))
     return mapWindowsError(::GetLastError());
   return std::error_code();
@@ -1463,24 +1466,12 @@ ErrorOr<basic_file_status> directory_entry::status() const { return Status; }
 
 static std::error_code nativeFileToFd(Expected<file_t> H, int &ResultFD,
                                       OpenFlags Flags) {
-  int CrtOpenFlags = 0;
-  if (Flags & OF_Append)
-    CrtOpenFlags |= _O_APPEND;
-
-  if (Flags & OF_CRLF) {
-    assert(Flags & OF_Text && "Flags set OF_CRLF without OF_Text");
-    CrtOpenFlags |= _O_TEXT;
-  }
-
+  assert((!(Flags & OF_CRLF) || (Flags & OF_Text)) &&
+         "Flags set OF_CRLF without OF_Text");
   ResultFD = -1;
   if (!H)
     return errorToErrorCode(H.takeError());
-
-  ResultFD = ::_open_osfhandle(intptr_t(H->get()), CrtOpenFlags);
-  if (ResultFD == -1) {
-    ::CloseHandle(H->get());
-    return mapWindowsError(ERROR_INVALID_HANDLE);
-  }
+  ResultFD = convertNativeFileToFD(*H, Flags);
   return std::error_code();
 }
 
@@ -1641,7 +1632,7 @@ std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
 std::error_code keepOnClose(int FD) {
   FILE_DISPOSITION_INFO Disposition = {FALSE};
   if (!::SetFileInformationByHandle(
-          reinterpret_cast<HANDLE>(::_get_osfhandle(FD)), FileDispositionInfo,
+          handleOf(FD), FileDispositionInfo,
           &Disposition, sizeof(Disposition)))
     return mapWindowsError(::GetLastError());
   return std::error_code();
@@ -1786,8 +1777,254 @@ Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
   return Result;
 }
 
-file_t convertFDToNativeFile(int FD) {
-  return reinterpret_cast<HANDLE>(::_get_osfhandle(FD));
+// Zap's file descriptors, in the C runtime's place: a descriptor is its
+// handle's value (a multiple of 4, so never 0, 1 or 2), 0, 1 and 2 are the
+// standard handles. Text mode descriptors write '\n' as "\r\n", as the C
+// runtime's do; 0, 1 and 2 start in it, as its standard descriptors.
+static std::atomic<unsigned> StandardText{7};
+static SRWLOCK TextLock = SRWLOCK_INIT;
+static SmallVector<int, 4> TextFDs;
+
+static bool isTextFD(int FD) {
+  if (FD >= 0 && FD <= 2)
+    return StandardText.load(std::memory_order_relaxed) >> FD & 1;
+  ::AcquireSRWLockShared(&TextLock);
+  bool Text = is_contained(TextFDs, FD);
+  ::ReleaseSRWLockShared(&TextLock);
+  return Text;
+}
+
+void setFDTextMode(int FD, bool Text) {
+  if (FD >= 0 && FD <= 2) {
+    if (Text)
+      StandardText.fetch_or(1u << FD, std::memory_order_relaxed);
+    else
+      StandardText.fetch_and(~(1u << FD), std::memory_order_relaxed);
+    return;
+  }
+  ::AcquireSRWLockExclusive(&TextLock);
+  auto It = find(TextFDs, FD);
+  if (Text && It == TextFDs.end())
+    TextFDs.push_back(FD);
+  else if (!Text && It != TextFDs.end())
+    TextFDs.erase(It);
+  ::ReleaseSRWLockExclusive(&TextLock);
+}
+
+/// A Windows error as the errno the C runtime made of it (its map, so the
+/// descriptor calls fail with the messages they did).
+static std::error_code descriptorError(DWORD Error) {
+  int Errno;
+  switch (Error) {
+  case ERROR_FILE_NOT_FOUND:
+  case ERROR_PATH_NOT_FOUND:
+  case ERROR_INVALID_DRIVE:
+  case ERROR_NO_MORE_FILES:
+  case ERROR_BAD_NETPATH:
+  case ERROR_BAD_NET_NAME:
+  case ERROR_BAD_PATHNAME:
+  case ERROR_FILENAME_EXCED_RANGE:
+    Errno = ENOENT;
+    break;
+  case ERROR_TOO_MANY_OPEN_FILES:
+    Errno = EMFILE;
+    break;
+  case ERROR_ACCESS_DENIED:
+  case ERROR_CURRENT_DIRECTORY:
+  case ERROR_NETWORK_ACCESS_DENIED:
+  case ERROR_CANNOT_MAKE:
+  case ERROR_FAIL_I24:
+  case ERROR_DRIVE_LOCKED:
+  case ERROR_SEEK_ON_DEVICE:
+  case ERROR_NOT_LOCKED:
+  case ERROR_LOCK_FAILED:
+    Errno = EACCES;
+    break;
+  case ERROR_INVALID_HANDLE:
+  case ERROR_INVALID_TARGET_HANDLE:
+  case ERROR_DIRECT_ACCESS_HANDLE:
+    Errno = EBADF;
+    break;
+  case ERROR_ARENA_TRASHED:
+  case ERROR_NOT_ENOUGH_MEMORY:
+  case ERROR_INVALID_BLOCK:
+  case ERROR_NOT_ENOUGH_QUOTA:
+    Errno = ENOMEM;
+    break;
+  case ERROR_BAD_ENVIRONMENT:
+    Errno = E2BIG;
+    break;
+  case ERROR_BAD_FORMAT:
+    Errno = ENOEXEC;
+    break;
+  case ERROR_NOT_SAME_DEVICE:
+    Errno = EXDEV;
+    break;
+  case ERROR_FILE_EXISTS:
+  case ERROR_ALREADY_EXISTS:
+    Errno = EEXIST;
+    break;
+  case ERROR_NO_PROC_SLOTS:
+  case ERROR_MAX_THRDS_REACHED:
+  case ERROR_NESTING_NOT_ALLOWED:
+    Errno = EAGAIN;
+    break;
+  case ERROR_BROKEN_PIPE:
+    Errno = EPIPE;
+    break;
+  case ERROR_DISK_FULL:
+    Errno = ENOSPC;
+    break;
+  case ERROR_WAIT_NO_CHILDREN:
+  case ERROR_CHILD_NOT_COMPLETE:
+    Errno = ECHILD;
+    break;
+  case ERROR_DIR_NOT_EMPTY:
+    Errno = ENOTEMPTY;
+    break;
+  case ERROR_NO_UNICODE_TRANSLATION:
+    Errno = EILSEQ;
+    break;
+  default:
+    if (Error >= ERROR_WRITE_PROTECT && Error <= ERROR_SHARING_BUFFER_EXCEEDED)
+      Errno = EACCES;
+    else if (Error >= ERROR_INVALID_STARTING_CODESEG &&
+             Error <= ERROR_INFLOOP_IN_RELOC_CHAIN)
+      Errno = ENOEXEC;
+    else
+      Errno = EINVAL;
+    break;
+  }
+  return std::error_code(Errno, std::generic_category());
+}
+
+static HANDLE handleOf(int FD) {
+  switch (FD) {
+  case 0:
+    return ::GetStdHandle(STD_INPUT_HANDLE);
+  case 1:
+    return ::GetStdHandle(STD_OUTPUT_HANDLE);
+  case 2:
+    return ::GetStdHandle(STD_ERROR_HANDLE);
+  default:
+    return FD < 0 ? INVALID_HANDLE_VALUE
+                  : reinterpret_cast<HANDLE>(intptr_t(FD));
+  }
+}
+
+file_t convertFDToNativeFile(int FD) { return handleOf(FD); }
+
+int convertNativeFileToFD(file_t Handle, OpenFlags Flags) {
+  int FD = int(reinterpret_cast<intptr_t>(Handle.get()));
+  if (Flags & OF_CRLF)
+    setFDTextMode(FD, true);
+  return FD;
+}
+
+/// Writes Size bytes of Data with '\n' as "\r\n": to a console as its
+/// characters (each byte one, as the C locale maps them), to anything else
+/// in chunks. Returns how many bytes of Data it took, or -1.
+static ssize_t writeText(HANDLE Handle, const char *Data, size_t Size,
+                         std::error_code &EC) {
+  DWORD Mode;
+  bool Console = ::GetConsoleMode(Handle, &Mode);
+  size_t Taken = 0;
+  while (Taken < Size) {
+    // At most 4 KiB of text, each byte taking at most two.
+    wchar_t Wide[4096];
+    char Narrow[8192];
+    size_t Out = 0, In = Taken;
+    for (; In < Size && Out < 4095; ++In) {
+      unsigned char C = Data[In];
+      if (C == '\n') {
+        if (Console)
+          Wide[Out] = L'\r';
+        else
+          Narrow[Out] = '\r';
+        ++Out;
+      }
+      if (Console)
+        Wide[Out] = wchar_t(C);
+      else
+        Narrow[Out] = char(C);
+      ++Out;
+    }
+    DWORD Written;
+    bool Done = Console ? ::WriteConsoleW(Handle, Wide, DWORD(Out), &Written,
+                                          nullptr)
+                        : ::WriteFile(Handle, Narrow, DWORD(Out), &Written,
+                                      nullptr);
+    if (!Done) {
+      if (Taken)
+        return ssize_t(Taken);
+      EC = descriptorError(::GetLastError());
+      return -1;
+    }
+    if (Written < Out) {
+      // The bytes of Data behind the text written.
+      for (size_t I = Taken, Count = 0; Count < Written; ++I, ++Taken)
+        Count += Data[I] == '\n' ? 2 : 1;
+      return ssize_t(Taken);
+    }
+    Taken = In;
+  }
+  return ssize_t(Taken);
+}
+
+ssize_t writeFD(int FD, const char *Data, size_t Size, std::error_code &EC) {
+  HANDLE Handle = handleOf(FD);
+  if (isTextFD(FD))
+    return writeText(Handle, Data, Size, EC);
+  DWORD Written;
+  if (!::WriteFile(Handle, Data, DWORD(std::min<size_t>(Size, INT32_MAX)),
+                   &Written, nullptr)) {
+    EC = descriptorError(::GetLastError());
+    return -1;
+  }
+  return ssize_t(Written);
+}
+
+ssize_t readFD(int FD, char *Data, size_t Size, std::error_code &EC) {
+  DWORD Read;
+  if (!::ReadFile(handleOf(FD), Data,
+                  DWORD(std::min<size_t>(Size, INT32_MAX)), &Read, nullptr)) {
+    DWORD Error = ::GetLastError();
+    // A pipe whose writer has gone is at its end.
+    if (Error == ERROR_BROKEN_PIPE)
+      return 0;
+    EC = descriptorError(Error);
+    return -1;
+  }
+  return ssize_t(Read);
+}
+
+int64_t seekFD(int FD, int64_t Offset, int Whence, std::error_code &EC) {
+  LARGE_INTEGER Distance, Position;
+  Distance.QuadPart = Offset;
+  if (!::SetFilePointerEx(handleOf(FD), Distance, &Position,
+                          DWORD(Whence))) {
+    EC = descriptorError(::GetLastError());
+    return -1;
+  }
+  return Position.QuadPart;
+}
+
+int duplicateFD(int FD, OpenFlags Flags, std::error_code &EC) {
+  HANDLE Process = ::GetCurrentProcess(), Copy;
+  if (!::DuplicateHandle(Process, handleOf(FD), Process, &Copy, 0,
+                         FALSE, DUPLICATE_SAME_ACCESS)) {
+    EC = descriptorError(::GetLastError());
+    return -1;
+  }
+  return convertNativeFileToFD(Copy, Flags);
+}
+
+std::error_code closeFD(int FD) {
+  if (FD > 2)
+    setFDTextMode(FD, false);
+  if (!::CloseHandle(handleOf(FD)))
+    return descriptorError(::GetLastError());
+  return std::error_code();
 }
 
 file_t getStdinHandle() { return ::GetStdHandle(STD_INPUT_HANDLE); }
@@ -1834,7 +2071,7 @@ std::error_code tryLockFile(int FD, std::chrono::milliseconds Timeout,
   DWORD Flags = Kind == LockKind::Exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0;
   Flags |= LOCKFILE_FAIL_IMMEDIATELY;
   OVERLAPPED OV = {};
-  file_t File = convertFDToNativeFile(FD);
+  file_t File = handleOf(FD);
   auto Start = std::chrono::steady_clock::now();
   auto End = Start + Timeout;
   do {
@@ -1855,7 +2092,7 @@ std::error_code tryLockFile(int FD, std::chrono::milliseconds Timeout,
 std::error_code lockFile(int FD, LockKind Kind) {
   DWORD Flags = Kind == LockKind::Exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0;
   OVERLAPPED OV = {};
-  file_t File = convertFDToNativeFile(FD);
+  file_t File = handleOf(FD);
   if (::LockFileEx(File.get(), Flags, 0, MAXDWORD, MAXDWORD, &OV))
     return std::error_code();
   DWORD Error = ::GetLastError();
@@ -1864,7 +2101,7 @@ std::error_code lockFile(int FD, LockKind Kind) {
 
 std::error_code unlockFile(int FD) {
   OVERLAPPED OV = {};
-  file_t File = convertFDToNativeFile(FD);
+  file_t File = handleOf(FD);
   if (::UnlockFileEx(File.get(), 0, MAXDWORD, MAXDWORD, &OV))
     return std::error_code();
   return mapWindowsError(::GetLastError());
@@ -1937,7 +2174,7 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
   if (std::error_code EC =
           llvm::sys::fs::openFileForRead(path, fd, OF_None, &dest))
     return EC;
-  ::close(fd);
+  closeFD(fd);
   return std::error_code();
 }
 
