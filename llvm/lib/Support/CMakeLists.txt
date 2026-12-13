@@ -126,6 +126,7 @@ add_llvm_component_library(LLVMSupport
   AArch64BuildAttributes.cpp
   AllocToken.cpp
   Allocator.cpp
+  Arena.cpp
   Base64.cpp
   BackendOptions.cpp
   BalancedPartitioning.cpp
@@ -186,6 +187,7 @@ add_llvm_component_library(LLVMSupport
   OptimizedStructLayout.cpp
   Optional.cpp
   OptionStrCmp.cpp
+  Pages.cpp
   PGOOptions.cpp
   Parallel.cpp
   PrettyStackTrace.cpp
