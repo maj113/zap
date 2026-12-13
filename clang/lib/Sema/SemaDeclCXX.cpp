@@ -2983,7 +2983,7 @@ bool Sema::AttachBaseSpecifiers(CXXRecordDecl *Class,
   // that we can properly diagnose redundant direct base types. Note
   // that the key is always the unqualified canonical type of the base
   // class.
-  std::map<QualType, CXXBaseSpecifier*, QualTypeOrdering> KnownBaseTypes;
+  llvm::SmallDenseMap<QualType, CXXBaseSpecifier *, 4> KnownBaseTypes;
 
   // Used to track indirect bases so we can see if a direct base is
   // ambiguous.
@@ -3250,7 +3250,7 @@ Sema::CheckDerivedToBaseConversion(QualType Derived, QualType Base,
 
 std::string Sema::getAmbiguousPathsDisplayString(CXXBasePaths &Paths) {
   std::string PathDisplayStr;
-  std::set<unsigned> DisplayedPaths;
+  llvm::SmallDenseSet<unsigned, 4> DisplayedPaths;
   for (const CXXBasePath &Path : Paths) {
     if (DisplayedPaths.insert(Path.back().SubobjectNumber).second) {
       // We haven't displayed a path to this particular base
@@ -3414,7 +3414,7 @@ void Sema::CheckShadowInheritedFields(const SourceLocation &Loc,
     return;
 
   // To record a shadowed field in a base
-  std::map<CXXRecordDecl*, NamedDecl*> Bases;
+  llvm::SmallDenseMap<CXXRecordDecl *, NamedDecl *, 4> Bases;
   auto FieldShadowed = [&](const CXXBaseSpecifier *Specifier,
                            CXXBasePath &Path) {
     const auto Base = Specifier->getType()->getAsCXXRecordDecl();
