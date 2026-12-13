@@ -12,6 +12,7 @@
 #include "clang/Basic/PartialDiagnostic.h"
 #include "llvm/Support/Error.h"
 #include <optional>
+#include <system_error>
 
 namespace clang {
 
