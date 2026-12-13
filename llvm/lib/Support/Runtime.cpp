@@ -144,6 +144,27 @@ NO_BUILTIN("strlen") size_t strlen(const char *S) {
   return P - S;
 }
 
+size_t strnlen(const char *S, size_t Max) {
+  size_t N = 0;
+  while (N < Max && S[N])
+    ++N;
+  return N;
+}
+
+NO_BUILTIN("wcslen") size_t wcslen(const wchar_t *S) {
+  const wchar_t *P = S;
+  while (*P)
+    ++P;
+  return P - S;
+}
+
+size_t wcsnlen(const wchar_t *S, size_t Max) {
+  size_t N = 0;
+  while (N < Max && S[N])
+    ++N;
+  return N;
+}
+
 NO_BUILTIN("strcmp") int strcmp(const char *L, const char *R) {
   const unsigned char *A = reinterpret_cast<const unsigned char *>(L);
   const unsigned char *B = reinterpret_cast<const unsigned char *>(R);
