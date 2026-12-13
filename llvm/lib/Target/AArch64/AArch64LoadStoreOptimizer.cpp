@@ -1421,10 +1421,6 @@ AArch64LoadStoreOpt::promoteLoadFromStore(MachineBasicBlock::iterator LoadI,
             .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0))
             .setMIFlags(LoadI->getFlags());
   } else {
-    // FIXME: Currently we disable this transformation in big-endian targets as
-    // performance and correctness are verified only in little-endian.
-    if (!Subtarget->isLittleEndian())
-      return NextI;
     bool IsUnscaled = TII->hasUnscaledLdStOffset(*LoadI);
     assert(IsUnscaled == TII->hasUnscaledLdStOffset(*StoreI) &&
            "Unsupported ld/st match");

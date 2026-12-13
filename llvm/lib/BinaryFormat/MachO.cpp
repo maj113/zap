@@ -25,8 +25,6 @@ static MachO::CPUSubTypeX86 getX86SubType(const Triple &T) {
 
 static MachO::CPUSubTypeARM64 getARM64SubType(const Triple &T) {
   assert(T.isAArch64());
-  if (T.isArch32Bit())
-    return (MachO::CPUSubTypeARM64)MachO::CPU_SUBTYPE_ARM64_32_V8;
   if (T.isArm64e())
     return MachO::CPU_SUBTYPE_ARM64E;
   if (T.isArm64e_x1())
@@ -49,7 +47,7 @@ Expected<uint32_t> MachO::getCPUType(const Triple &T) {
   if (T.isX86() && T.isArch64Bit())
     return MachO::CPU_TYPE_X86_64;
   if (T.isAArch64())
-    return T.isArch32Bit() ? MachO::CPU_TYPE_ARM64_32 : MachO::CPU_TYPE_ARM64;
+    return MachO::CPU_TYPE_ARM64;
   return unsupported("type", T);
 }
 
@@ -58,7 +56,7 @@ Expected<uint32_t> MachO::getCPUSubType(const Triple &T) {
     return unsupported("subtype", T);
   if (T.isX86())
     return getX86SubType(T);
-  if (T.isAArch64() || T.getArch() == Triple::aarch64_32)
+  if (T.isAArch64())
     return getARM64SubType(T);
   return unsupported("subtype", T);
 }

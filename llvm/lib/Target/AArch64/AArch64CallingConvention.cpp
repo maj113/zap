@@ -137,12 +137,11 @@ static bool CC_AArch64_Custom_Block(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
                                     ISD::ArgFlagsTy &ArgFlags, CCState &State) {
   const AArch64Subtarget &Subtarget = static_cast<const AArch64Subtarget &>(
       State.getMachineFunction().getSubtarget());
-  bool IsDarwinILP32 = Subtarget.isTargetILP32() && Subtarget.isTargetMachO();
 
   // Try to allocate a contiguous block of registers, each of the correct
   // size to hold one member.
   ArrayRef<MCPhysReg> RegList;
-  if (LocVT.SimpleTy == MVT::i64 || (IsDarwinILP32 && LocVT.SimpleTy == MVT::i32))
+  if (LocVT.SimpleTy == MVT::i64)
     RegList = XRegList;
   else if (LocVT.SimpleTy == MVT::f16 || LocVT.SimpleTy == MVT::bf16)
     RegList = HRegList;
@@ -175,30 +174,12 @@ static bool CC_AArch64_Custom_Block(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
   if (!ArgFlags.isInConsecutiveRegsLast())
     return true;
 
-  // [N x i32] arguments get packed into x-registers on Darwin's arm64_32
-  // because that's how the armv7k Clang front-end emits small structs.
-  unsigned EltsPerReg = (IsDarwinILP32 && LocVT.SimpleTy == MVT::i32) ? 2 : 1;
-  ArrayRef<MCPhysReg> RegResult = State.AllocateRegBlock(
-      RegList, alignTo(PendingMembers.size(), EltsPerReg) / EltsPerReg);
-  if (!RegResult.empty() && EltsPerReg == 1) {
+  ArrayRef<MCPhysReg> RegResult =
+      State.AllocateRegBlock(RegList, PendingMembers.size());
+  if (!RegResult.empty()) {
     for (const auto &[It, Reg] : zip(PendingMembers, RegResult)) {
       It.convertToReg(Reg);
       State.addLoc(It);
-    }
-    PendingMembers.clear();
-    return true;
-  } else if (!RegResult.empty()) {
-    assert(EltsPerReg == 2 && "unexpected ABI");
-    bool UseHigh = false;
-    CCValAssign::LocInfo Info;
-    unsigned RegIdx = 0;
-    for (auto &It : PendingMembers) {
-      Info = UseHigh ? CCValAssign::AExtUpper : CCValAssign::ZExt;
-      State.addLoc(CCValAssign::getReg(It.getValNo(), MVT::i32,
-                                       RegResult[RegIdx], MVT::i64, Info));
-      UseHigh = !UseHigh;
-      if (!UseHigh)
-        ++RegIdx;
     }
     PendingMembers.clear();
     return true;

@@ -28,7 +28,7 @@ static bool useCompactUnwind(const Triple &T) {
     return false;
 
   // aarch64 always has it.
-  if (T.getArch() == Triple::aarch64 || T.getArch() == Triple::aarch64_32)
+  if (T.getArch() == Triple::aarch64)
     return true;
 
   // Use it on newer version of OS X.
@@ -54,8 +54,7 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
       SectionKind::getReadOnly());
 
   if (T.isOSDarwin() &&
-      (T.getArch() == Triple::aarch64 || T.getArch() == Triple::aarch64_32 ||
-      T.isSimulatorEnvironment()))
+      (T.getArch() == Triple::aarch64 || T.isSimulatorEnvironment()))
     SupportsCompactUnwindWithoutEHFrame = true;
 
   switch (Ctx->emitDwarfUnwindInfo()) {
@@ -182,7 +181,7 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
 
     if (T.isX86())
       CompactUnwindDwarfEHFrameOnly = 0x04000000;  // UNWIND_X86_64_MODE_DWARF
-    else if (T.getArch() == Triple::aarch64 || T.getArch() == Triple::aarch64_32)
+    else if (T.getArch() == Triple::aarch64)
       CompactUnwindDwarfEHFrameOnly = 0x03000000;  // UNWIND_ARM64_MODE_DWARF
   }
 
@@ -278,7 +277,6 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
 void MCObjectFileInfo::initELFMCObjectFileInfo(const Triple &T, bool Large) {
   switch (T.getArch()) {
   case Triple::aarch64:
-  case Triple::aarch64_be:
   case Triple::x86_64:
     FDECFIEncoding = dwarf::DW_EH_PE_pcrel |
                      ((Large || Ctx->getTargetOptions().LargeEHEncoding)
@@ -299,9 +297,6 @@ void MCObjectFileInfo::initELFMCObjectFileInfo(const Triple &T, bool Large) {
     break;
   case Triple::aarch64:
     SFrameABIArch = sframe::ABI::AArch64EndianLittle;
-    break;
-  case Triple::aarch64_be:
-    SFrameABIArch = sframe::ABI::AArch64EndianBig;
     break;
   default:
     break;

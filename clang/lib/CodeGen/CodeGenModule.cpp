@@ -107,9 +107,7 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
   default:
     return createDefaultTargetCodeGenInfo(CGM);
 
-  case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be: {
+  case llvm::Triple::aarch64: {
     AArch64ABIKind Kind = AArch64ABIKind::AAPCS;
     if (Target.getABI() == "darwinpcs")
       Kind = AArch64ABIKind::DarwinPCS;
@@ -159,9 +157,7 @@ bool CodeGenModule::shouldUseLLVMABILowering(unsigned CallingConv) const {
     return false;
 
   const llvm::Triple &T = getTriple();
-  if (T.getArch() == llvm::Triple::aarch64 ||
-      T.getArch() == llvm::Triple::aarch64_32 ||
-      T.getArch() == llvm::Triple::aarch64_be)
+  if (T.getArch() == llvm::Triple::aarch64)
     return true;
 
   if (T.getArch() == llvm::Triple::x86_64 && !T.isOSWindows() &&
@@ -220,9 +216,7 @@ CodeGenModule::getLLVMABITargetInfo(llvm::abi::TypeBuilder &TB) {
   default:
     llvm_unreachable("LLVMABI lowering requested for an unsupported target");
 
-  case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be: {
+  case llvm::Triple::aarch64: {
     llvm::abi::AArch64ABIOptions Opts;
     StringRef ABI = getTarget().getABI();
     if (ABI == "darwinpcs")
@@ -234,13 +228,11 @@ CodeGenModule::getLLVMABITargetInfo(llvm::abi::TypeBuilder &TB) {
     else
       Opts.Kind = llvm::abi::AArch64ABIKind::AAPCS;
 
-    Opts.IsILP32 = T.getArch() == llvm::Triple::aarch64_32;
     Opts.IsCXX = getLangOpts().CPlusPlus;
     Opts.IsMachO = T.isOSBinFormatMachO();
     Opts.IsAndroidOrOHOS = T.isAndroid();
     Opts.IsWindowsArm64EC = T.isWindowsArm64EC();
     Opts.IsMicrosoftCXXABI = getTarget().getCXXABI().isMicrosoft();
-    Opts.IsBigEndian = !T.isLittleEndian();
 
     initializeCommonABICompatInfo(Opts.CompatInfo,
                                   getLangOpts().getClangABICompat());

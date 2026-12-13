@@ -64,7 +64,6 @@ TRIPLE_OS_ALIAS(Win32, "win32")
 #endif
 
 TRIPLE_ENV(GNUX32, "gnux32", "")
-TRIPLE_ENV(GNUILP32, "gnu_ilp32", "")
 TRIPLE_ENV(CODE16, "code16", "")
 TRIPLE_ENV(GNU, "gnu", "")
 TRIPLE_ENV(Android, "android", "Android")

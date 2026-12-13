@@ -284,9 +284,8 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   if (!D.SysRoot.empty())
     CmdArgs.push_back(Args.MakeArgString("--sysroot=" + D.SysRoot));
 
-  if (Triple.isAArch64()) {
-    CmdArgs.push_back(Arch == llvm::Triple::aarch64_be ? "-EB" : "-EL");
-  }
+  if (Triple.isAArch64())
+    CmdArgs.push_back("-EL");
 
   // Most Android ARM64 targets should enable the linker fix for erratum
   // 843419. Only non-Cortex-A53 devices are allowed to skip this flag.
@@ -538,10 +537,8 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
     else
       CmdArgs.push_back("--64");
     break;
-  case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_be: {
-    CmdArgs.push_back(
-        getToolChain().getArch() == llvm::Triple::aarch64_be ? "-EB" : "-EL");
+  case llvm::Triple::aarch64: {
+    CmdArgs.push_back("-EL");
     Args.AddLastArg(CmdArgs, options::OPT_march_EQ);
     normalizeCPUNamesForAssembler(Args, CmdArgs);
 
@@ -1408,7 +1405,6 @@ ToolChain::UnwindTableLevel
 Generic_GCC::getDefaultUnwindTableLevel(const ArgList &Args) const {
   switch (getArch()) {
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_be:
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return UnwindTableLevel::Asynchronous;

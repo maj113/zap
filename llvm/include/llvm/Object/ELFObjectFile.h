@@ -1178,7 +1178,7 @@ template <class ELFT> Triple::ArchType ELFObjectFile<ELFT>::getArch() const {
   case ELF::EM_X86_64:
     return Triple::x86_64;
   case ELF::EM_AARCH64:
-    return IsLittleEndian ? Triple::aarch64 : Triple::aarch64_be;
+    return IsLittleEndian ? Triple::aarch64 : Triple::UnknownArch;
   default:
     return Triple::UnknownArch;
   }

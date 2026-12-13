@@ -305,13 +305,11 @@ public:
 #define GET_OPERAND_DIAGNOSTIC_TYPES
 #include "AArch64GenAsmMatcher.inc"
   };
-  bool IsILP32;
   bool IsWindowsArm64EC;
 
   AArch64AsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
                    const MCInstrInfo &MII)
       : MCTargetAsmParser(STI, MII) {
-    IsILP32 = STI.getTargetTriple().getEnvironment() == Triple::GNUILP32;
     IsWindowsArm64EC = STI.getTargetTriple().isWindowsArm64EC();
     MCAsmParserExtension::Initialize(Parser);
     MCStreamer &S = getParser().getStreamer();
@@ -8514,10 +8512,6 @@ bool AArch64AsmParser::classifySymbolRef(const MCExpr *Expr,
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64AsmParser() {
   RegisterMCAsmParser<AArch64AsmParser> X(getTheAArch64leTarget());
-  RegisterMCAsmParser<AArch64AsmParser> Y(getTheAArch64beTarget());
-  RegisterMCAsmParser<AArch64AsmParser> Z(getTheARM64Target());
-  RegisterMCAsmParser<AArch64AsmParser> W(getTheARM64_32Target());
-  RegisterMCAsmParser<AArch64AsmParser> V(getTheAArch64_32Target());
 }
 
 #define GET_REGISTER_MATCHER

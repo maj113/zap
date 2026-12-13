@@ -31,7 +31,7 @@ namespace {
 
 class AArch64ELFObjectWriter : public MCELFObjectTargetWriter {
 public:
-  AArch64ELFObjectWriter(uint8_t OSABI, bool IsILP32);
+  AArch64ELFObjectWriter(uint8_t OSABI);
 
   ~AArch64ELFObjectWriter() override = default;
 
@@ -39,48 +39,16 @@ protected:
   unsigned getRelocType(const MCFixup &, const MCValue &,
                         bool IsPCRel) const override;
   bool needsRelocateWithSymbol(const MCValue &, unsigned Type) const override;
-  bool isNonILP32reloc(const MCFixup &Fixup, AArch64::Specifier RefKind) const;
   void sortRelocs(std::vector<ELFRelocationEntry> &Relocs) override;
-
-  bool IsILP32;
 };
 
 } // end anonymous namespace
 
-AArch64ELFObjectWriter::AArch64ELFObjectWriter(uint8_t OSABI, bool IsILP32)
-    : MCELFObjectTargetWriter(/*Is64Bit*/ !IsILP32, OSABI, ELF::EM_AARCH64,
-                              /*HasRelocationAddend*/ true),
-      IsILP32(IsILP32) {}
+AArch64ELFObjectWriter::AArch64ELFObjectWriter(uint8_t OSABI)
+    : MCELFObjectTargetWriter(/*Is64Bit*/ true, OSABI, ELF::EM_AARCH64,
+                              /*HasRelocationAddend*/ true) {}
 
-#define R_CLS(rtype)                                                           \
-  IsILP32 ? ELF::R_AARCH64_P32_##rtype : ELF::R_AARCH64_##rtype
-
-// assumes IsILP32 is true
-bool AArch64ELFObjectWriter::isNonILP32reloc(const MCFixup &Fixup,
-                                             AArch64::Specifier RefKind) const {
-  if (Fixup.getKind() != AArch64::fixup_aarch64_movw)
-    return false;
-  switch (RefKind) {
-  case AArch64::S_ABS_G3:
-  case AArch64::S_ABS_G2:
-  case AArch64::S_ABS_G2_S:
-  case AArch64::S_ABS_G2_NC:
-  case AArch64::S_ABS_G1_S:
-  case AArch64::S_ABS_G1_NC:
-  case AArch64::S_DTPREL_G2:
-  case AArch64::S_DTPREL_G1_NC:
-  case AArch64::S_TPREL_G2:
-  case AArch64::S_TPREL_G1_NC:
-  case AArch64::S_GOTTPREL_G1:
-  case AArch64::S_GOTTPREL_G0_NC:
-    reportError(Fixup.getLoc(),
-                "absolute MOV relocation is not supported in ILP32");
-    return true;
-  default:
-    return false;
-  }
-  return false;
-}
+#define R_CLS(rtype) ELF::R_AARCH64_##rtype
 
 unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
                                               const MCValue &Target,
@@ -134,58 +102,28 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return R_CLS(PREL32);
     }
     case FK_Data_8:
-      if (IsILP32) {
-        reportError(Fixup.getLoc(), "8 byte PC relative data "
-                                    "relocation is not supported in ILP32");
-        return ELF::R_AARCH64_NONE;
-      }
       return ELF::R_AARCH64_PREL64;
     case AArch64::fixup_aarch64_pcrel_adr_imm21:
-      if (SymLoc == AArch64::S_GOT_AUTH) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "ADR AUTH relocation is not supported in ILP32");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (SymLoc == AArch64::S_GOT_AUTH)
         return ELF::R_AARCH64_AUTH_GOT_ADR_PREL_LO21;
-      }
       if (SymLoc != AArch64::S_ABS)
         reportError(Fixup.getLoc(), "invalid symbol kind for ADR relocation");
       return R_CLS(ADR_PREL_LO21);
     case AArch64::fixup_aarch64_pcrel_adrp_imm21:
       if (SymLoc == AArch64::S_ABS && !IsNC)
         return R_CLS(ADR_PREL_PG_HI21);
-      if (SymLoc == AArch64::S_ABS && IsNC) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "invalid fixup for 32-bit pcrel ADRP instruction "
-                      "VK_ABS VK_NC");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (SymLoc == AArch64::S_ABS && IsNC)
         return ELF::R_AARCH64_ADR_PREL_PG_HI21_NC;
-      }
       if (SymLoc == AArch64::S_GOT && !IsNC)
         return R_CLS(ADR_GOT_PAGE);
-      if (SymLoc == AArch64::S_GOT_AUTH && !IsNC) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "ADRP AUTH relocation is not supported in ILP32");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (SymLoc == AArch64::S_GOT_AUTH && !IsNC)
         return ELF::R_AARCH64_AUTH_ADR_GOT_PAGE;
-      }
       if (SymLoc == AArch64::S_GOTTPREL && !IsNC)
         return R_CLS(TLSIE_ADR_GOTTPREL_PAGE21);
       if (SymLoc == AArch64::S_TLSDESC && !IsNC)
         return R_CLS(TLSDESC_ADR_PAGE21);
-      if (SymLoc == AArch64::S_TLSDESC_AUTH && !IsNC) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "ADRP AUTH relocation is not supported in ILP32");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (SymLoc == AArch64::S_TLSDESC_AUTH && !IsNC)
         return ELF::R_AARCH64_AUTH_TLSDESC_ADR_PAGE21;
-      }
       reportError(Fixup.getLoc(), "invalid symbol kind for ADRP relocation");
       return ELF::R_AARCH64_NONE;
     case AArch64::fixup_aarch64_pcrel_branch26:
@@ -197,14 +135,8 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
         return R_CLS(TLSIE_LD_GOTTPREL_PREL19);
       if (SymLoc == AArch64::S_GOT)
         return R_CLS(GOT_LD_PREL19);
-      if (SymLoc == AArch64::S_GOT_AUTH) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "LDR AUTH relocation is not supported in ILP32");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (SymLoc == AArch64::S_GOT_AUTH)
         return ELF::R_AARCH64_AUTH_GOT_LD_PREL19;
-      }
       return R_CLS(LD_PREL_LO19);
     case AArch64::fixup_aarch64_pcrel_branch14:
       return R_CLS(TSTBR14);
@@ -224,8 +156,6 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return ELF::R_AARCH64_NONE;
     }
   } else {
-    if (IsILP32 && isNonILP32reloc(Fixup, RefKind))
-      return ELF::R_AARCH64_NONE;
     switch (Fixup.getKind()) {
     case FK_Data_1:
       reportError(Fixup.getLoc(), "1-byte data relocations not supported");
@@ -233,20 +163,12 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
     case FK_Data_2:
       return R_CLS(ABS16);
     case FK_Data_4:
-      if (!IsILP32) {
-        if (Target.getSpecifier() == AArch64::S_GOTPCREL)
-          return ELF::R_AARCH64_GOTPCREL32;
-        if (Target.getSpecifier() == AArch64::S_PLT)
-          return ELF::R_AARCH64_PLT32;
-      }
+      if (Target.getSpecifier() == AArch64::S_GOTPCREL)
+        return ELF::R_AARCH64_GOTPCREL32;
+      if (Target.getSpecifier() == AArch64::S_PLT)
+        return ELF::R_AARCH64_PLT32;
       return R_CLS(ABS32);
     case FK_Data_8: {
-      if (IsILP32) {
-        reportError(
-            Fixup.getLoc(),
-            "8 byte absolute data relocation is not supported in ILP32");
-        return ELF::R_AARCH64_NONE;
-      }
       if (RefKind == AArch64::S_AUTH || RefKind == AArch64::S_AUTHADDR)
         return ELF::R_AARCH64_AUTH_ABS64;
       if (RefKind == AArch64::S_DTPREL)
@@ -270,22 +192,10 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
         return R_CLS(TLSLE_ADD_TPREL_LO12);
       if (RefKind == AArch64::S_TLSDESC_LO12)
         return R_CLS(TLSDESC_ADD_LO12);
-      if (RefKind == AArch64::S_TLSDESC_AUTH_LO12) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "ADD AUTH relocation is not supported in ILP32");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (RefKind == AArch64::S_TLSDESC_AUTH_LO12)
         return ELF::R_AARCH64_AUTH_TLSDESC_ADD_LO12;
-      }
-      if (RefKind == AArch64::S_GOT_AUTH_LO12 && IsNC) {
-        if (IsILP32) {
-          reportError(Fixup.getLoc(),
-                      "ADD AUTH relocation is not supported in ILP32");
-          return ELF::R_AARCH64_NONE;
-        }
+      if (RefKind == AArch64::S_GOT_AUTH_LO12 && IsNC)
         return ELF::R_AARCH64_AUTH_GOT_ADD_LO12_NC;
-      }
       if (SymLoc == AArch64::S_ABS && IsNC)
         return R_CLS(ADD_ABS_LO12_NC);
 
@@ -333,30 +243,18 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       if (SymLoc == AArch64::S_TPREL && IsNC)
         return R_CLS(TLSLE_LDST32_TPREL_LO12_NC);
       if (SymLoc == AArch64::S_GOT && IsNC) {
-        if (IsILP32)
-          return ELF::R_AARCH64_P32_LD32_GOT_LO12_NC;
         reportError(Fixup.getLoc(), "4 byte unchecked GOT load/store "
                                     "relocation is not supported in LP64");
         return ELF::R_AARCH64_NONE;
       }
-      if (SymLoc == AArch64::S_GOT && !IsNC) {
-        if (IsILP32) {
-          reportError(
-              Fixup.getLoc(),
-              "4 byte checked GOT load/store relocation is not supported");
-        }
+      if (SymLoc == AArch64::S_GOT && !IsNC)
         return ELF::R_AARCH64_NONE;
-      }
       if (SymLoc == AArch64::S_GOTTPREL && IsNC) {
-        if (IsILP32)
-          return ELF::R_AARCH64_P32_TLSIE_LD32_GOTTPREL_LO12_NC;
         reportError(Fixup.getLoc(), "32-bit load/store "
                                     "relocation is not supported in LP64");
         return ELF::R_AARCH64_NONE;
       }
       if (SymLoc == AArch64::S_TLSDESC && !IsNC) {
-        if (IsILP32)
-          return ELF::R_AARCH64_P32_TLSDESC_LD32_LO12;
         reportError(
             Fixup.getLoc(),
             "4 byte TLSDESC load/store relocation is not supported in LP64");
@@ -373,15 +271,10 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       if ((SymLoc == AArch64::S_GOT || SymLoc == AArch64::S_GOT_AUTH) && IsNC) {
         AArch64::Specifier AddressLoc = AArch64::getAddressFrag(RefKind);
         bool IsAuth = (SymLoc == AArch64::S_GOT_AUTH);
-        if (!IsILP32) {
-          if (AddressLoc == AArch64::S_LO15)
-            return ELF::R_AARCH64_LD64_GOTPAGE_LO15;
-          return (IsAuth ? ELF::R_AARCH64_AUTH_LD64_GOT_LO12_NC
-                         : ELF::R_AARCH64_LD64_GOT_LO12_NC);
-        }
-        reportError(Fixup.getLoc(),
-                    "64-bit load/store relocation is not supported in ILP32");
-        return ELF::R_AARCH64_NONE;
+        if (AddressLoc == AArch64::S_LO15)
+          return ELF::R_AARCH64_LD64_GOTPAGE_LO15;
+        return (IsAuth ? ELF::R_AARCH64_AUTH_LD64_GOT_LO12_NC
+                       : ELF::R_AARCH64_LD64_GOT_LO12_NC);
       }
       if (SymLoc == AArch64::S_DTPREL && !IsNC)
         return R_CLS(TLSLD_LDST64_DTPREL_LO12);
@@ -391,28 +284,12 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
         return R_CLS(TLSLE_LDST64_TPREL_LO12);
       if (SymLoc == AArch64::S_TPREL && IsNC)
         return R_CLS(TLSLE_LDST64_TPREL_LO12_NC);
-      if (SymLoc == AArch64::S_GOTTPREL && IsNC) {
-        if (!IsILP32)
-          return ELF::R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC;
-        reportError(Fixup.getLoc(),
-                    "64-bit load/store relocation is not supported in ILP32");
-        return ELF::R_AARCH64_NONE;
-      }
-      if (SymLoc == AArch64::S_TLSDESC) {
-        if (!IsILP32)
-          return ELF::R_AARCH64_TLSDESC_LD64_LO12;
-        reportError(Fixup.getLoc(),
-                    "64-bit load/store relocation is not supported in ILP32");
-        return ELF::R_AARCH64_NONE;
-      }
-      if (SymLoc == AArch64::S_TLSDESC_AUTH) {
-        if (!IsILP32)
-          return ELF::R_AARCH64_AUTH_TLSDESC_LD64_LO12;
-        reportError(
-            Fixup.getLoc(),
-            "64-bit load/store AUTH relocation is not supported in ILP32");
-        return ELF::R_AARCH64_NONE;
-      }
+      if (SymLoc == AArch64::S_GOTTPREL && IsNC)
+        return ELF::R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC;
+      if (SymLoc == AArch64::S_TLSDESC)
+        return ELF::R_AARCH64_TLSDESC_LD64_LO12;
+      if (SymLoc == AArch64::S_TLSDESC_AUTH)
+        return ELF::R_AARCH64_AUTH_TLSDESC_LD64_LO12;
       reportError(Fixup.getLoc(),
                   "invalid fixup for 64-bit load/store instruction");
       return ELF::R_AARCH64_NONE;
@@ -431,7 +308,6 @@ unsigned AArch64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
       reportError(Fixup.getLoc(),
                   "invalid fixup for 128-bit load/store instruction");
       return ELF::R_AARCH64_NONE;
-    // ILP32 case not reached here, tested with isNonILP32reloc
     case AArch64::fixup_aarch64_movw:
       if (RefKind == AArch64::S_ABS_G3)
         return ELF::R_AARCH64_MOVW_UABS_G3;
@@ -534,6 +410,6 @@ void AArch64ELFObjectWriter::sortRelocs(
 }
 
 std::unique_ptr<MCObjectTargetWriter>
-llvm::createAArch64ELFObjectWriter(uint8_t OSABI, bool IsILP32) {
-  return std::make_unique<AArch64ELFObjectWriter>(OSABI, IsILP32);
+llvm::createAArch64ELFObjectWriter(uint8_t OSABI) {
+  return std::make_unique<AArch64ELFObjectWriter>(OSABI);
 }

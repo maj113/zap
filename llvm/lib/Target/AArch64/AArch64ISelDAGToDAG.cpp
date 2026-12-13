@@ -175,7 +175,7 @@ public:
   }
 
   bool SelectExtractHigh(SDValue N, SDValue &Res) {
-    if (Subtarget->isLittleEndian() && N->getOpcode() == ISD::BITCAST)
+    if (N->getOpcode() == ISD::BITCAST)
       N = N->getOperand(0);
     if (N->getOpcode() != ISD::EXTRACT_SUBVECTOR ||
         !isa<ConstantSDNode>(N->getOperand(1)))
@@ -638,11 +638,9 @@ static APInt DecodeFMOVImm(uint64_t Imm, unsigned RegWidth) {
 }
 
 // Decodes the raw integer splat value from a NEON splat operation.
-static std::optional<APInt> DecodeNEONSplat(SDValue N,
-                                            const AArch64Subtarget *Subtarget) {
+static std::optional<APInt> DecodeNEONSplat(SDValue N) {
   assert(N.getValueType().isInteger() && "Only integers are supported");
-  if (N->getOpcode() == AArch64ISD::NVCAST ||
-      (N->getOpcode() == ISD::BITCAST && Subtarget->isLittleEndian()))
+  if (N->getOpcode() == AArch64ISD::NVCAST || N->getOpcode() == ISD::BITCAST)
     N = N->getOperand(0);
   unsigned SplatWidth = N.getScalarValueSizeInBits();
   if (N.getOpcode() == AArch64ISD::FMOV)
@@ -671,10 +669,9 @@ static std::optional<APInt> DecodeNEONSplat(SDValue N,
 
 // If \p N is a NEON splat operation (movi, fmov, etc), return the splat value
 // matching the element size of N.
-static std::optional<APInt>
-GetNEONSplatValue(SDValue N, const AArch64Subtarget *Subtarget) {
+static std::optional<APInt> GetNEONSplatValue(SDValue N) {
   unsigned SplatWidth = N.getScalarValueSizeInBits();
-  if (std::optional<APInt> SplatVal = DecodeNEONSplat(N, Subtarget)) {
+  if (std::optional<APInt> SplatVal = DecodeNEONSplat(N)) {
     if (SplatVal->getBitWidth() <= SplatWidth)
       return APInt::getSplat(SplatWidth, *SplatVal);
     if (SplatVal->isSplat(SplatWidth))
@@ -685,7 +682,7 @@ GetNEONSplatValue(SDValue N, const AArch64Subtarget *Subtarget) {
 
 bool AArch64DAGToDAGISel::SelectNEONSplatOfSVELogicalImm(SDValue N,
                                                          SDValue &Imm) {
-  std::optional<APInt> ImmVal = GetNEONSplatValue(N, Subtarget);
+  std::optional<APInt> ImmVal = GetNEONSplatValue(N);
   if (!ImmVal)
     return false;
   uint64_t Encoding;
@@ -699,7 +696,7 @@ bool AArch64DAGToDAGISel::SelectNEONSplatOfSVELogicalImm(SDValue N,
 
 bool AArch64DAGToDAGISel::SelectNEONSplatOfSVEAddSubImm(SDValue N, SDValue &Imm,
                                                         SDValue &Shift) {
-  if (std::optional<APInt> ImmVal = GetNEONSplatValue(N, Subtarget))
+  if (std::optional<APInt> ImmVal = GetNEONSplatValue(N))
     return SelectSVEAddSubImm(SDLoc(N), *ImmVal,
                               N.getValueType().getScalarType().getSimpleVT(),
                               Imm, Shift,
@@ -709,13 +706,13 @@ bool AArch64DAGToDAGISel::SelectNEONSplatOfSVEAddSubImm(SDValue N, SDValue &Imm,
 
 bool AArch64DAGToDAGISel::SelectNEONSplatOfSVEArithSImm(SDValue N,
                                                         SDValue &Imm) {
-  if (std::optional<APInt> ImmVal = GetNEONSplatValue(N, Subtarget))
+  if (std::optional<APInt> ImmVal = GetNEONSplatValue(N))
     return SelectSVESignedArithImm(SDLoc(N), *ImmVal, Imm);
   return false;
 }
 
 bool AArch64DAGToDAGISel::SelectNEONSplatOfSImm8(SDValue N, SDValue &Imm) {
-  std::optional<APInt> ImmAPIntVal = GetNEONSplatValue(N, Subtarget);
+  std::optional<APInt> ImmAPIntVal = GetNEONSplatValue(N);
   if (!ImmAPIntVal)
     return false;
 
@@ -728,7 +725,7 @@ bool AArch64DAGToDAGISel::SelectNEONSplatOfSImm8(SDValue N, SDValue &Imm) {
 }
 
 bool AArch64DAGToDAGISel::SelectNEONSplatOfUImm8(SDValue N, SDValue &Imm) {
-  std::optional<APInt> ImmAPIntVal = GetNEONSplatValue(N, Subtarget);
+  std::optional<APInt> ImmAPIntVal = GetNEONSplatValue(N);
   if (!ImmAPIntVal)
     return false;
 
@@ -1982,8 +1979,7 @@ bool AArch64DAGToDAGISel::tryIndexedLoad(SDNode *N) {
   bool InsertTo64 = false;
   bool UseLd1 =
       (VT.is64BitVector() || VT.is128BitVector()) &&
-      (!Subtarget->isLittleEndian() || (Subtarget->requiresStrictAlign() &&
-                                        LD->getAlign() < VT.getStoreSize()));
+      Subtarget->requiresStrictAlign() && LD->getAlign() < VT.getStoreSize();
   if (VT == MVT::i64)
     Opcode = IsPre ? AArch64::LDRXpre : AArch64::LDRXpost;
   else if (VT == MVT::i32) {

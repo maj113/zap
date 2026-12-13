@@ -61,14 +61,10 @@ StringRef ARM::getCanonicalArchName(StringRef Arch) {
   StringRef Error = "";
 
   // Begins with "arm" / "thumb", move past it.
-  if (A.starts_with("arm64_32"))
-    offset = 8;
-  else if (A.starts_with("arm64e"))
+  if (A.starts_with("arm64e"))
     offset = 6;
   else if (A.starts_with("arm64"))
     offset = 5;
-  else if (A.starts_with("aarch64_32"))
-    offset = 10;
   else if (A.starts_with("arm"))
     offset = 3;
   else if (A.starts_with("thumb"))
@@ -120,8 +116,7 @@ ARM::ISAKind ARM::parseArchISA(StringRef Arch) {
 }
 
 ARM::EndianKind ARM::parseArchEndian(StringRef Arch) {
-  if (Arch.starts_with("armeb") || Arch.starts_with("thumbeb") ||
-      Arch.starts_with("aarch64_be"))
+  if (Arch.starts_with("armeb") || Arch.starts_with("thumbeb"))
     return EndianKind::BIG;
 
   if (Arch.starts_with("arm") || Arch.starts_with("thumb")) {
@@ -131,7 +126,7 @@ ARM::EndianKind ARM::parseArchEndian(StringRef Arch) {
       return EndianKind::LITTLE;
   }
 
-  if (Arch.starts_with("aarch64") || Arch.starts_with("aarch64_32"))
+  if (Arch.starts_with("aarch64"))
     return EndianKind::LITTLE;
 
   return EndianKind::INVALID;

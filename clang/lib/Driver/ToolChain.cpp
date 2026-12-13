@@ -346,8 +346,6 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
 
   switch (Triple.getArch()) {
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     getAArch64MultilibFlags(D, Triple, Args, Result);
     break;
   default:
@@ -501,8 +499,6 @@ StringRef ToolChain::getDefaultUniversalArchName() const {
       return "arm64e";
     return "arm64";
   }
-  case llvm::Triple::aarch64_32:
-    return "arm64_32";
   default:
     return Triple.getArchName();
   }
@@ -1024,8 +1020,6 @@ std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, StringRef BA,
     Triple.setArchName("arm64");
     return Triple.getTriple();
   }
-  case llvm::Triple::aarch64_32:
-    return getTripleString().str();
   }
 }
 
@@ -1377,6 +1371,25 @@ bool ToolChain::addFastMathRuntimeIfAvailable(const ArgList &Args,
   }
 
   return false;
+}
+
+SanitizerMask ToolChain::getSupportedSanitizers() const {
+  // Return sanitizers which don't require runtime support and are not
+  // platform dependent.
+
+  SanitizerMask Res =
+      (SanitizerKind::Undefined & ~SanitizerKind::Vptr) |
+      (SanitizerKind::CFI & ~SanitizerKind::CFIICall) |
+      SanitizerKind::CFICastStrict | SanitizerKind::FloatDivideByZero |
+      SanitizerKind::UnsignedIntegerOverflow |
+      SanitizerKind::UnsignedShiftBase | SanitizerKind::ImplicitConversion |
+      SanitizerKind::Nullability;
+  if (getTriple().getArch() == llvm::Triple::x86 ||
+      getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
+    Res |= SanitizerKind::CFIICall;
+  if (getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
+    Res |= SanitizerKind::ShadowCallStack;
+  return Res;
 }
 
 static VersionTuple separateMSVCFullVersion(unsigned Version) {

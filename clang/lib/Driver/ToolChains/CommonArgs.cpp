@@ -355,8 +355,6 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
     return "";
 
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     return aarch64::getAArch64TargetCPU(Args, T, A);
 
   case llvm::Triple::x86:
@@ -373,8 +371,6 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   default:
     break;
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     aarch64::getAArch64TargetFeatures(D, Triple, Args, Features, ForAS);
     break;
   case llvm::Triple::x86:
@@ -1398,7 +1394,7 @@ void tools::addMCModel(const Driver &D, const llvm::opt::ArgList &Args,
   if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ)) {
     StringRef CM = A->getValue();
     bool Ok = false;
-    if (Triple.isAArch64(64)) {
+    if (Triple.isAArch64()) {
       Ok = CM == "tiny" || CM == "small" || CM == "large";
       if (CM == "large" && !Triple.isOSBinFormatMachO() &&
           RelocationModel != llvm::Reloc::Static)

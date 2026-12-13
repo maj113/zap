@@ -462,31 +462,13 @@ Register AArch64FastISel::materializeGV(const GlobalValue *GV) {
             ADRPReg)
         .addGlobalAddress(GV, 0, AArch64II::MO_PAGE | OpFlags);
 
-    unsigned LdrOpc;
-    if (Subtarget->isTargetILP32()) {
-      ResultReg = createResultReg(&AArch64::GPR32RegClass);
-      LdrOpc = AArch64::LDRWui;
-    } else {
-      ResultReg = createResultReg(&AArch64::GPR64RegClass);
-      LdrOpc = AArch64::LDRXui;
-    }
-    BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(LdrOpc),
+    ResultReg = createResultReg(&AArch64::GPR64RegClass);
+    BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(AArch64::LDRXui),
             ResultReg)
       .addReg(ADRPReg)
       .addGlobalAddress(GV, 0, AArch64II::MO_GOT | AArch64II::MO_PAGEOFF |
                         AArch64II::MO_NC | OpFlags);
-    if (!Subtarget->isTargetILP32())
-      return ResultReg;
-
-    // LDRWui produces a 32-bit register, but pointers in-register are 64-bits
-    // so we must extend the result on ILP32.
-    Register Result64 = createResultReg(&AArch64::GPR64RegClass);
-    BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-            TII.get(TargetOpcode::SUBREG_TO_REG))
-        .addDef(Result64)
-        .addReg(ResultReg)
-        .addImm(AArch64::sub_32);
-    return Result64;
+    return ResultReg;
   } else {
     // ADRP + ADDX
     BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(AArch64::ADRP),
@@ -980,9 +962,6 @@ bool AArch64FastISel::computeCallAddress(const Value *V, Address &Addr) {
 bool AArch64FastISel::isTypeLegal(Type *Ty, MVT &VT) {
   EVT evt = TLI.getValueType(DL, Ty, true);
 
-  if (Subtarget->isTargetILP32() && Ty->isPointerTy())
-    return false;
-
   // Only handle simple types.
   if (evt == MVT::Other || !evt.isSimple())
     return false;
@@ -1025,9 +1004,6 @@ bool AArch64FastISel::isValueAvailable(const Value *V) const {
 }
 
 bool AArch64FastISel::simplifyAddress(Address &Addr, MVT VT) {
-  if (Subtarget->isTargetILP32())
-    return false;
-
   unsigned ScaleFactor = getImplicitScaleFactor(VT);
   if (!ScaleFactor)
     return false;
@@ -2906,8 +2882,7 @@ bool AArch64FastISel::fastLowerArguments() {
     if (VT.isFloatingPoint() && !Subtarget->hasFPARMv8())
       return false;
 
-    if (VT.isVector() &&
-        (!Subtarget->hasNEON() || !Subtarget->isLittleEndian()))
+    if (VT.isVector() && !Subtarget->hasNEON())
       return false;
 
     if (VT >= MVT::i1 && VT <= MVT::i64)
@@ -3047,16 +3022,10 @@ bool AArch64FastISel::processCallArgs(CallLoweringInfo &CLI,
         continue;
 
       // Need to store on the stack.
-      unsigned ArgSize = (ArgVT.getSizeInBits() + 7) / 8;
-
-      unsigned BEAlign = 0;
-      if (ArgSize < 8 && !Subtarget->isLittleEndian())
-        BEAlign = 8 - ArgSize;
-
       Address Addr;
       Addr.setKind(Address::RegBase);
       Addr.setReg(AArch64::SP);
-      Addr.setOffset(VA.getLocMemOffset() + BEAlign);
+      Addr.setOffset(VA.getLocMemOffset());
 
       Align Alignment = DL.getABITypeAlign(ArgVal->getType());
       MachineMemOperand *MMO = FuncInfo.MF->getMachineMemOperand(
@@ -3086,12 +3055,7 @@ bool AArch64FastISel::finishCall(CallLoweringInfo &CLI, unsigned NumBytes) {
   Register ResultReg = FuncInfo.CreateRegs(CLI.RetTy);
   for (unsigned i = 0; i != RVLocs.size(); ++i) {
     CCValAssign &VA = RVLocs[i];
-    MVT CopyVT = VA.getValVT();
     Register CopyReg = ResultReg + i;
-
-    // TODO: Handle big-endian results
-    if (CopyVT.isVector() && !Subtarget->isLittleEndian())
-      return false;
 
     // Copy result out of their specified physreg.
     BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(TargetOpcode::COPY),
@@ -3133,11 +3097,6 @@ bool AArch64FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   if (Subtarget->isTargetWindows() &&
       (CC == CallingConv::Tail || CC == CallingConv::SwiftTail ||
        (CC == CallingConv::Fast && TM.Options.GuaranteedTailCallOpt)))
-    return false;
-
-  // FIXME: we could and should support this, but for now correctness at -O0 is
-  // more important.
-  if (Subtarget->isTargetILP32())
     return false;
 
   CodeModel::Model CM = TM.getCodeModel();
@@ -3877,11 +3836,6 @@ bool AArch64FastISel::selectRet(const Instruction *I) {
     if (!RVEVT.isSimple())
       return false;
 
-    // Vectors (of > 1 lane) in big endian need tricky handling.
-    if (RVEVT.isVector() && RVEVT.getVectorElementCount().isVector() &&
-        !Subtarget->isLittleEndian())
-      return false;
-
     MVT RVVT = RVEVT.getSimpleVT();
     if (RVVT == MVT::f128)
       return false;
@@ -3900,11 +3854,6 @@ bool AArch64FastISel::selectRet(const Instruction *I) {
       if (!SrcReg)
         return false;
     }
-
-    // "Callee" (i.e. value producer) zero extends pointers at function
-    // boundary.
-    if (Subtarget->isTargetILP32() && RV->getType()->isPointerTy())
-      SrcReg = emitAnd_ri(MVT::i64, SrcReg, 0xffffffff);
 
     // Make the copy.
     BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
@@ -4891,9 +4840,6 @@ Register AArch64FastISel::getRegForGEPIndex(const Value *Idx) {
 /// simple cases. This is because the standard fastEmit functions don't cover
 /// MUL at all and ADD is lowered very inefficientily.
 bool AArch64FastISel::selectGetElementPtr(const Instruction *I) {
-  if (Subtarget->isTargetILP32())
-    return false;
-
   Register N = getRegForValue(I->getOperand(0));
   if (!N)
     return false;

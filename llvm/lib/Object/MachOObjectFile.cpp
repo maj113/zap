@@ -1169,8 +1169,7 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
                               "flavor number " + Twine(nflavor) + " in " +
                               CmdName + " command");
       }
-    } else if (cputype == MachO::CPU_TYPE_ARM64 ||
-               cputype == MachO::CPU_TYPE_ARM64_32) {
+    } else if (cputype == MachO::CPU_TYPE_ARM64) {
       if (flavor == MachO::ARM_THREAD_STATE64) {
         if (count != MachO::ARM_THREAD_STATE64_COUNT)
           return malformedError("load command " + Twine(LoadCommandIndex) +
@@ -2338,8 +2337,7 @@ void MachOObjectFile::getRelocationTypeName(
         res = Table[RType];
       break;
     }
-    case Triple::aarch64:
-    case Triple::aarch64_32: {
+    case Triple::aarch64: {
       static const char *const Table[] = {
         "ARM64_RELOC_UNSIGNED",           "ARM64_RELOC_SUBTRACTOR",
         "ARM64_RELOC_BRANCH26",           "ARM64_RELOC_PAGE21",
@@ -2639,8 +2637,6 @@ StringRef MachOObjectFile::getFileFormatName() const {
     switch (CPUType) {
     case MachO::CPU_TYPE_I386:
       return "Mach-O 32-bit i386";
-    case MachO::CPU_TYPE_ARM64_32:
-      return "Mach-O arm64 (ILP32)";
     default:
       return "Mach-O 32-bit unknown";
     }
@@ -2664,8 +2660,6 @@ Triple::ArchType MachOObjectFile::getArch(uint32_t CPUType, uint32_t CPUSubType)
     return Triple::x86_64;
   case MachO::CPU_TYPE_ARM64:
     return Triple::aarch64;
-  case MachO::CPU_TYPE_ARM64_32:
-    return Triple::aarch64_32;
   default:
     return Triple::UnknownArch;
   }
@@ -2725,17 +2719,6 @@ Triple MachOObjectFile::getArchTriple(uint32_t CPUType, uint32_t CPUSubType,
     default:
       return Triple();
     }
-  case MachO::CPU_TYPE_ARM64_32:
-    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
-    case MachO::CPU_SUBTYPE_ARM64_32_V8:
-      if (McpuDefault)
-        *McpuDefault = "cyclone";
-      if (ArchFlag)
-        *ArchFlag = "arm64_32";
-      return Triple("arm64_32-apple-darwin");
-    default:
-      return Triple();
-    }
   default:
     return Triple();
   }
@@ -2751,8 +2734,8 @@ bool MachOObjectFile::isValidArch(StringRef ArchFlag) {
 }
 
 ArrayRef<StringRef> MachOObjectFile::getValidArchs() {
-  static const std::array<StringRef, 7> ValidArchs = {{
-      "i386", "x86_64", "x86_64h", "arm64", "arm64e", "arm64e.x1", "arm64_32",
+  static const std::array<StringRef, 6> ValidArchs = {{
+      "i386", "x86_64", "x86_64h", "arm64", "arm64e", "arm64e.x1",
   }};
 
   return ValidArchs;
