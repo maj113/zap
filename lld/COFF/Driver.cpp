@@ -1351,8 +1351,8 @@ std::optional<std::string> getReproduceFile(const opt::InputArgList &args) {
 
   // This is intentionally not guarded by OPT_lldignoreenv since writing
   // a repro tar file doesn't affect the main output.
-  if (auto *path = getenv("LLD_REPRODUCE"))
-    return std::string(path);
+  if (std::optional<std::string> path = Process::GetEnv("LLD_REPRODUCE"))
+    return path;
 
   return std::nullopt;
 }

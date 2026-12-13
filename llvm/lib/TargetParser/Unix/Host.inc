@@ -62,8 +62,9 @@ std::string sys::getDefaultTargetTriple() {
   // Override the default target with an environment variable named by
   // LLVM_TARGET_TRIPLE_ENV.
 #if defined(LLVM_TARGET_TRIPLE_ENV)
-  if (const char *EnvTriple = std::getenv(LLVM_TARGET_TRIPLE_ENV))
-    TargetTripleString = EnvTriple;
+  if (std::optional<std::string> EnvTriple =
+          sys::Process::GetEnv(LLVM_TARGET_TRIPLE_ENV))
+    TargetTripleString = *EnvTriple;
 #endif
 
   return TargetTripleString;

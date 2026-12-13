@@ -985,10 +985,10 @@ static ObjCStubsMode getObjCStubsMode(const ArgList &args) {
   return ObjCStubsMode::fast;
 }
 
-static const char *getReproduceOption(InputArgList &args) {
+static std::optional<std::string> getReproduceOption(InputArgList &args) {
   if (const Arg *arg = args.getLastArg(OPT_reproduce))
-    return arg->getValue();
-  return getenv("LLD_REPRODUCE");
+    return std::string(arg->getValue());
+  return Process::GetEnv("LLD_REPRODUCE");
 }
 
 static void parseClangOption(StringRef opt, const Twine &msg) {
@@ -1710,11 +1710,11 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->interposable = args.hasArg(OPT_interposable);
 
   config->systemLibraryRoots = getSystemLibraryRoots(args);
-  if (const char *path = getReproduceOption(args)) {
+  if (std::optional<std::string> path = getReproduceOption(args)) {
     // Note that --reproduce is a debug option so you can ignore it
     // if you are trying to understand the whole picture of the code.
     Expected<std::unique_ptr<TarWriter>> errOrWriter =
-        TarWriter::create(path, path::stem(path));
+        TarWriter::create(*path, path::stem(*path));
     if (errOrWriter) {
       tar = std::move(*errOrWriter);
       tar->append("response.txt", createResponseFile(args));
@@ -1765,7 +1765,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->headerPadMaxInstallNames =
       args.hasArg(OPT_headerpad_max_install_names);
   config->printDylibSearch =
-      args.hasArg(OPT_print_dylib_search) || getenv("RC_TRACE_DYLIB_SEARCHING");
+      args.hasArg(OPT_print_dylib_search) ||
+      Process::GetEnv("RC_TRACE_DYLIB_SEARCHING");
   config->printEachFile = args.hasArg(OPT_trace);
   config->printWhyLoad = args.hasArg(OPT_why_load);
   config->omitDebugInfo = args.hasArg(OPT_strip_debug);
@@ -1833,7 +1834,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       args.getLastArgValue(OPT_call_graph_profile_sort) != "none";
   config->printSymbolOrder = args.getLastArgValue(OPT_print_symbol_order);
   config->forceExactCpuSubtypeMatch =
-      getenv("LD_DYLIB_CPU_SUBTYPES_MUST_MATCH");
+      Process::GetEnv("LD_DYLIB_CPU_SUBTYPES_MUST_MATCH").has_value();
   config->objcStubsMode = getObjCStubsMode(args);
   config->ignoreAutoLink = args.hasArg(OPT_ignore_auto_link);
   for (const Arg *arg : args.filtered(OPT_ignore_auto_link_option))
@@ -1961,8 +1962,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
         std::make_pair(arg->getValue(0), arg->getValue(1)));
   }
 
-  if (const char *zero = getenv("ZERO_AR_DATE"))
-    config->zeroModTime = strcmp(zero, "0") != 0;
+  if (std::optional<std::string> zero = Process::GetEnv("ZERO_AR_DATE"))
+    config->zeroModTime = *zero != "0";
   if (args.getLastArg(OPT_repro))
     config->zeroModTime = true;
 

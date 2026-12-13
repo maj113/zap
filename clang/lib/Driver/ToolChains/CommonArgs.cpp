@@ -223,7 +223,7 @@ tools::unifyTargetFeatures(ArrayRef<StringRef> Features) {
 
 void tools::addDirectoryList(const ArgList &Args, ArgStringList &CmdArgs,
                              const char *ArgName, const char *EnvVar) {
-  const char *DirList = ::getenv(EnvVar);
+  std::optional<std::string> DirList = llvm::sys::Process::GetEnv(EnvVar);
   bool CombinedArg = false;
 
   if (!DirList)
@@ -233,7 +233,7 @@ void tools::addDirectoryList(const ArgList &Args, ArgStringList &CmdArgs,
   if (Name == "-I" || Name == "-L" || Name.empty())
     CombinedArg = true;
 
-  StringRef Dirs(DirList);
+  StringRef Dirs(*DirList);
   if (Dirs.empty()) // Empty string should not add '.'.
     return;
 
