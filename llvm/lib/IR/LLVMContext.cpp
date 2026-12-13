@@ -222,8 +222,14 @@ LLVMContext::getDiagnosticMessagePrefix(DiagnosticSeverity Severity) {
 
 void LLVMContext::diagnose(const DiagnosticInfo &DI) {
   ConcurrentContextGuard Guard(pImpl->Concurrency);
-  if (pImpl->Concurrency.Concurrent && pImpl->Concurrency.DiagnosticSink)
+  if (pImpl->Concurrency.Concurrent && pImpl->Concurrency.DiagnosticSink) {
+    // The sink replays what it gets later, without the diagnostic's kind: it
+    // gets only what the serial path below would not drop for being disabled.
+    if (!isDiagnosticEnabled(DI) &&
+        (!pImpl->DiagHandler || pImpl->RespectDiagnosticFilters))
+      return;
     return pImpl->Concurrency.DiagnosticSink(DI);
+  }
 
   // If there is a report handler, use it.
   if (pImpl->DiagHandler) {
