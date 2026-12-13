@@ -21,7 +21,7 @@
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
-#include "llvm/Support/ReverseIteration.h"
+#include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/type_traits.h"
 #include <algorithm>
 #include <cassert>
@@ -283,10 +283,7 @@ template <typename PtrTy>
 class LLVM_DEBUGEPOCHBASE_HANDLEBASE_EMPTYBASE SmallPtrSetIterator
     : public DebugEpochBase::HandleBase {
   using PtrTraits = PointerLikeTypeTraits<PtrTy>;
-  using BucketItTy =
-      conditional_t<shouldReverseIterate(),
-                         std::reverse_iterator<const void *const *>,
-                         const void *const *>;
+  using BucketItTy = const void *const *;
 
   BucketItTy Bucket = {};
   BucketItTy End = {};
@@ -467,21 +464,13 @@ public:
     insert(adl_begin(R), adl_end(R));
   }
 
-  [[nodiscard]] iterator begin() const {
-    if constexpr (shouldReverseIterate())
-      return makeIterator(EndPointer() - 1);
-    else
-      return makeIterator(CurArray);
-  }
+  [[nodiscard]] iterator begin() const { return makeIterator(CurArray); }
   [[nodiscard]] iterator end() const { return makeIterator(EndPointer()); }
 
 private:
   /// Create an iterator that dereferences to same place as the given pointer.
   iterator makeIterator(const void *const *P) const {
-    if constexpr (shouldReverseIterate())
-      return iterator(P == EndPointer() ? CurArray : P + 1, CurArray, *this);
-    else
-      return iterator(P, EndPointer(), *this);
+    return iterator(P, EndPointer(), *this);
   }
 };
 
