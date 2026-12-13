@@ -3,7 +3,7 @@
 
 Usage: check_loads.py BIN_DIR [--cdb CDB_EXE] [--keep DIR]
 
-Runs each case below with the tools of BIN_DIR (a toolchain's bin directory, as utils/zap/build.py installs it), first
+Runs each case below with the tools of BIN_DIR (a toolchain's bin directory, as utils/zap/build installs it), first
 directly (it must succeed) and then under cdb (`cdb -g -G -o`), and counts the debugger's ModLoad lines: the image itself
 and exactly ntdll, kernel32 and kernelbase. The import audit (audit_imports.py) covers the import table; this covers
 what the process loads on its own (LoadLibrary, late-bound CRT functions, COM).
