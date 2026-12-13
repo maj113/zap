@@ -3007,7 +3007,7 @@ static ExprResult BuiltinInvoke(Sema &S, CallExpr *TheCall) {
 
           ExprResult MemExpr = S.ActOnMemberAccessExpr(
               S.getCurScope(), Args[1], Loc, tok::period, SS,
-              /*TemplateKWLoc=*/SourceLocation(), GetID, nullptr);
+              /*TemplateKWLoc=*/SourceLocation(), GetID);
 
           if (MemExpr.isInvalid())
             return ExprError();

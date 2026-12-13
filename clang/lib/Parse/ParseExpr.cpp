@@ -1594,8 +1594,7 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
 
       if (!LHS.isInvalid())
         LHS = Actions.ActOnMemberAccessExpr(getCurScope(), LHS.get(), OpLoc,
-                                            OpKind, SS, TemplateKWLoc, Name,
-                                            /*ObjCImpDecl=*/nullptr);
+                                            OpKind, SS, TemplateKWLoc, Name);
       if (!LHS.isInvalid()) {
         if (Tok.is(tok::less))
           checkPotentialAngleBracket(LHS);

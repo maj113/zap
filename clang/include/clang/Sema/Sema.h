@@ -8656,13 +8656,10 @@ public:
   /// possibilities, including destructor and operator references.
   ///
   /// \param OpKind either tok::arrow or tok::period
-  /// \param ObjCImpDecl the current Objective-C \@implementation
-  ///   decl; this is an ugly hack around the fact that Objective-C
-  ///   \@implementations aren't properly put in the context chain
   ExprResult ActOnMemberAccessExpr(Scope *S, Expr *Base, SourceLocation OpLoc,
                                    tok::TokenKind OpKind, CXXScopeSpec &SS,
                                    SourceLocation TemplateKWLoc,
-                                   UnqualifiedId &Member, Decl *ObjCImpDecl);
+                                   UnqualifiedId &Member);
 
   MemberExpr *
   BuildMemberExpr(Expr *Base, bool IsArrow, SourceLocation OpLoc,
@@ -8697,7 +8694,6 @@ public:
   struct ActOnMemberAccessExtraArgs {
     Scope *S;
     UnqualifiedId &Id;
-    Decl *ObjCImpDecl;
   };
 
   ExprResult BuildMemberReferenceExpr(
