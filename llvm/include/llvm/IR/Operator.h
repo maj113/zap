@@ -354,9 +354,6 @@ public:
 class AddOperator
   : public ConcreteOperator<OverflowingBinaryOperator, Instruction::Add> {
 };
-class SubOperator
-  : public ConcreteOperator<OverflowingBinaryOperator, Instruction::Sub> {
-};
 class MulOperator
   : public ConcreteOperator<OverflowingBinaryOperator, Instruction::Mul> {
 };
