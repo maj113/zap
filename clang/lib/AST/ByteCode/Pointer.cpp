@@ -893,39 +893,39 @@ bool Pointer::allElementsAlive() const {
   return IM.allInitialized() || (IM.hasInitMap() && IM->allElementsAlive());
 }
 
+/// Marks \p P and its inactive non-union fields active.
+static void activateSubobject(PtrView P) {
+  P.getInlineDesc()->IsActive = true;
+  P.startLifetime();
+  if (const Record *R = P.getRecord(); R && !R->isUnion()) {
+    for (const Record::Field &F : R->fields()) {
+      PtrView FieldPtr = P.atField(F.Offset);
+      if (!FieldPtr.getInlineDesc()->IsActive)
+        activateSubobject(FieldPtr);
+    }
+    // FIXME: Bases?
+  }
+}
+
+/// Marks \p P and its active fields inactive.
+static void deactivateSubobject(PtrView &P) {
+  P.getInlineDesc()->IsActive = false;
+
+  if (const Record *R = P.getRecord()) {
+    for (const Record::Field &F : R->fields()) {
+      PtrView FieldPtr = P.atField(F.Offset);
+      if (FieldPtr.getInlineDesc()->IsActive)
+        deactivateSubobject(FieldPtr);
+    }
+    // FIXME: Bases?
+  }
+}
+
 void PtrView::activate() const {
   if (isRoot())
     return;
   if (!getInlineDesc()->InUnion)
     return;
-
-  std::function<void(PtrView P)> activate;
-  activate = [&activate](PtrView P) -> void {
-    P.getInlineDesc()->IsActive = true;
-    P.startLifetime();
-    if (const Record *R = P.getRecord(); R && !R->isUnion()) {
-      for (const Record::Field &F : R->fields()) {
-        PtrView FieldPtr = P.atField(F.Offset);
-        if (!FieldPtr.getInlineDesc()->IsActive)
-          activate(FieldPtr);
-      }
-      // FIXME: Bases?
-    }
-  };
-
-  std::function<void(PtrView &)> deactivate;
-  deactivate = [&deactivate](PtrView &P) -> void {
-    P.getInlineDesc()->IsActive = false;
-
-    if (const Record *R = P.getRecord()) {
-      for (const Record::Field &F : R->fields()) {
-        PtrView FieldPtr = P.atField(F.Offset);
-        if (FieldPtr.getInlineDesc()->IsActive)
-          deactivate(FieldPtr);
-      }
-      // FIXME: Bases?
-    }
-  };
 
   PtrView B = *this;
   // Primitive array elements can't be activated individually, so
@@ -934,7 +934,7 @@ void PtrView::activate() const {
     B = B.getArray();
 
   while (!B.isRoot() && B.inUnion()) {
-    activate(B);
+    activateSubobject(B);
 
     // When walking up the pointer chain, deactivate
     // all union child pointers that aren't on our path.
@@ -944,7 +944,7 @@ void PtrView::activate() const {
       for (const Record::Field &F : BR->fields()) {
         PtrView FieldPtr = B.atField(F.Offset);
         if (FieldPtr != Cur)
-          deactivate(FieldPtr);
+          deactivateSubobject(FieldPtr);
       }
     }
   }

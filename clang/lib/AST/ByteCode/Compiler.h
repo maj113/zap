@@ -430,6 +430,10 @@ private:
                              const BinaryOperator *E);
   bool emitRecordDestructionPop(const Record *R, SourceInfo Loc);
   bool emitDestructionPop(const Descriptor *Desc, SourceInfo Loc);
+  /// Calls constructor \p Func of \p E for every element of the array type
+  /// \p T, recursing into its dimensions.
+  bool emitArrayConstruction(QualType T, const CXXConstructExpr *E,
+                             const Function *Func);
   bool emitDummyPtr(DeclOrExpr D, const Expr *E, bool CU = false);
   bool emitFloat(const APFloat &F, SourceInfo Info);
   unsigned collectBaseOffset(const QualType BaseType,
