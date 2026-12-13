@@ -3271,11 +3271,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // Unconditionally claim the printf option now to avoid unused diagnostic.
-  if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
-    PF->claim();
-
-
   // Push all default warning arguments that are specific to
   // the given target.  These come before user provided warning options
   // are provided.

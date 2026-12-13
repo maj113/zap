@@ -972,11 +972,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   else if (Args.hasArg(options::OPT_fno_finite_loops))
     Opts.FiniteLoops = CodeGenOptions::FiniteLoopsKind::Never;
 
-  Opts.EmitIEEENaNCompliantInsts = Args.hasFlag(
-      options::OPT_mamdgpu_ieee, options::OPT_mno_amdgpu_ieee, true);
-  if (!Opts.EmitIEEENaNCompliantInsts && !LangOptsRef.NoHonorNaNs)
-    Diags.Report(diag::err_drv_amdgpu_ieee_without_no_honor_nans);
-
   Opts.StaticClosure = Args.hasArg(options::OPT_static_libclosure);
 
   return Diags.getNumErrors() == NumErrorsBefore;
@@ -2044,21 +2039,6 @@ static bool ParseTargetArgs(TargetOptions &Opts, ArgList &Args,
           << A->getAsString(Args) << A->getValue();
     else
       Opts.DarwinTargetVariantSDKVersion = Version;
-  }
-
-  if (Arg *A = Args.getLastArg(options::OPT_mxnack, options::OPT_mno_xnack)) {
-    bool IsEnabled = A->getOption().matches(options::OPT_mxnack);
-    Opts.AMDGPUXnackState = IsEnabled
-                                ? TargetOptions::AMDGPUFeatureState::Enabled
-                                : TargetOptions::AMDGPUFeatureState::Disabled;
-  }
-
-  if (Arg *A =
-          Args.getLastArg(options::OPT_msramecc, options::OPT_mno_sramecc)) {
-    bool IsEnabled = A->getOption().matches(options::OPT_msramecc);
-    Opts.AMDGPUSramEccState = IsEnabled
-                                  ? TargetOptions::AMDGPUFeatureState::Enabled
-                                  : TargetOptions::AMDGPUFeatureState::Disabled;
   }
 
   return Diags.getNumErrors() == NumErrorsBefore;

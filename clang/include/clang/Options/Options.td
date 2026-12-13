@@ -171,8 +171,6 @@ def offload_Group : OptionGroup<"<offload group>">, Group<f_Group>,
                    DocName<"Common Offloading options">,
                    Visibility<[ClangOption]>;
 
-
-
 def m_Group : OptionGroup<"<m group>">, Group<CompileOnly_Group>,
               DocName<"Target-dependent compilation options">,
               Visibility<[ClangOption]>;
@@ -182,30 +180,12 @@ def m_Group : OptionGroup<"<m group>">, Group<CompileOnly_Group>,
 // options.
 def m_aarch64_Features_Group : OptionGroup<"<aarch64 features group>">,
                                Group<m_Group>, DocName<"AARCH64">;
-def m_amdgpu_Features_Group : OptionGroup<"<amdgpu features group>">,
-                              Group<m_Group>, DocName<"AMDGPU">;
 def m_arm_Features_Group : OptionGroup<"<arm features group>">,
                            Group<m_Group>, DocName<"ARM">;
-def m_hexagon_Features_Group : OptionGroup<"<hexagon features group>">,
-                               Group<m_Group>, DocName<"Hexagon">;
-def m_sparc_Features_Group : OptionGroup<"<sparc features group>">,
-                               Group<m_Group>, DocName<"SPARC">;
 // The features added by this group will not be added to target features.
 // These are explicitly handled.
-def m_hexagon_Features_HVX_Group : OptionGroup<"<hexagon features group>">,
-                                   Group<m_Group>, DocName<"Hexagon HVX">;
-def m_m68k_Features_Group: OptionGroup<"<m68k features group>">,
-                           Group<m_Group>, DocName<"M68k">;
-def m_mips_Features_Group : OptionGroup<"<mips features group>">,
-                            Group<m_Group>, DocName<"MIPS">;
-def m_ppc_Features_Group : OptionGroup<"<ppc features group>">,
-                           Group<m_Group>, DocName<"PowerPC">;
-def m_wasm_Features_Group : OptionGroup<"<wasm features group>">,
-                            Group<m_Group>, DocName<"WebAssembly">;
 // The features added by this group will not be added to target features.
 // These are explicitly handled.
-def m_wasm_Features_Driver_Group : OptionGroup<"<wasm driver features group>">,
-                                   Group<m_Group>, DocName<"WebAssembly Driver">;
 def m_x86_Features_Group : OptionGroup<"<x86 features group>">,
                            Group<m_Group>,
                            Visibility<[ClangOption, FlangOption]>,
@@ -213,16 +193,6 @@ def m_x86_Features_Group : OptionGroup<"<x86 features group>">,
 def m_x86_AVX10_Features_Group : OptionGroup<"<x86 AVX10 features group>">,
                                  Group<m_Group>, Visibility<[ClangOption]>,
                                  DocName<"X86 AVX10">;
-def m_riscv_Features_Group : OptionGroup<"<riscv features group>">,
-                             Group<m_Group>, DocName<"RISC-V">;
-def m_ve_Features_Group : OptionGroup<"<ve features group>">,
-                          Group<m_Group>, DocName<"VE">;
-def m_loongarch_Features_Group : OptionGroup<"<loongarch features group>">,
-                                 Group<m_Group>, DocName<"LoongArch">,
-                                 Visibility<[ClangOption, FlangOption]>;
-
-def m_libc_Group : OptionGroup<"<m libc group>">, Group<m_mips_Features_Group>,
-                   Flags<[HelpHidden]>;
 
 def O_Group : OptionGroup<"<O group>">, Group<CompileOnly_Group>,
               DocName<"Optimization level">, DocBrief<[{
@@ -1025,7 +995,6 @@ def offload_targets_EQ : CommaJoined<["--"], "offload-targets=">,
   Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   HelpText<"Specify a list of target architectures to use for offloading.">;
 
-
 def offload_new_driver : Flag<["--"], "offload-new-driver">,
   Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
   HelpText<"Deprecated; the new driver is always used for offloading compilation.">;
@@ -1033,16 +1002,7 @@ def no_offload_new_driver : Flag<["--"], "no-offload-new-driver">,
   Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
   HelpText<"Deprecated; the legacy offloading driver has been removed.">;
 
-
-
-
-
-
-
-
-
 }
-
 
 def emit_static_lib : Flag<["--"], "emit-static-lib">,
   HelpText<"Enable linker job to emit a static library.">;
@@ -1068,19 +1028,6 @@ defm static_lib_warn_no_symbols : BoolOptionWithoutMarshalling<"",
 def Xstatic_lib_tool : Separate<["-"], "Xstatic-lib-tool">,
   Visibility<[ClangOption]>,
   HelpText<"Pass <arg> to the static library tool">, MetaVarName<"<arg>">;
-
-def mprintf_kind_EQ : Joined<["-"], "mprintf-kind=">, Group<m_Group>,
-  HelpText<"Specify the printf lowering scheme (AMDGPU only), allowed values are "
-  "\"hostcall\"(printing happens during kernel execution, this scheme "
-  "relies on hostcalls which require system to support pcie atomics) "
-  "and \"buffered\"(printing happens after all kernel threads exit, "
-  "this uses a printf buffer and does not rely on pcie atomic support)">,
-  Visibility<[ClangOption, CC1Option]>,
-  Values<"hostcall,buffered">,
-  NormalizedValuesScope<"TargetOptions::AMDGPUPrintfKind">,
-  NormalizedValues<["Hostcall", "Buffered"]>,
-  MarshallingInfoEnum<TargetOpts<"AMDGPUPrintfKindVal">, "Hostcall">;
-
 
 def dD : Flag<["-"], "dD">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Print macro definitions in -E mode in addition to normal output">;
@@ -3041,7 +2988,6 @@ defm assumptions : BoolFOption<"assumptions",
           "Disable codegen and compile-time checks for C++23's [[assume]] attribute">,
   PosFlag<SetTrue>>;
 
-
 let Visibility = [ClangOption, FlangOption] in {
 def fvectorize : Flag<["-"], "fvectorize">, Group<f_Group>,
   HelpText<"Enable the loop vectorization passes">;
@@ -3812,7 +3758,6 @@ def mwatchsimulator_version_min_EQ : Joined<["-"], "mwatchsimulator-version-min=
 def march_EQ : Joined<["-"], "march=">, Group<m_Group>,
   Flags<[TargetSpecific]>, Visibility<[ClangOption, FlangOption]>,
   HelpText<"For a list of available architectures for the target use '-mcpu=help'">;
-def mzos_target_EQ : Joined<["-"], "mzos-target=">, Group<m_Group>, Visibility<[ClangOption, CC1Option]>, HelpText<"Set the z/OS release of the runtime environment">;
 def masm_EQ : Joined<["-"], "masm=">, Group<m_Group>, Visibility<[ClangOption, FlangOption]>;
 def inline_asm_EQ : Joined<["-"], "inline-asm=">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
@@ -3833,8 +3778,6 @@ def mtls_size_EQ : Joined<["-"], "mtls-size=">, Group<m_Group>,
 def mtls_dialect_EQ : Joined<["-"], "mtls-dialect=">, Group<m_Group>,
   Flags<[TargetSpecific]>, HelpText<"Which thread-local storage dialect to use for dynamic accesses of TLS variables">;
 def mimplicit_it_EQ : Joined<["-"], "mimplicit-it=">, Group<m_Group>;
-def mdefault_build_attributes : Joined<["-"], "mdefault-build-attributes">, Group<m_Group>;
-def mno_default_build_attributes : Joined<["-"], "mno-default-build-attributes">, Group<m_Group>;
 let Flags = [TargetSpecific] in {
 def mconstant_cfstrings : Flag<["-"], "mconstant-cfstrings">, Group<clang_ignored_m_Group>;
 def mconsole : Joined<["-"], "mconsole">, Group<m_Group>;
@@ -3845,10 +3788,6 @@ def mthreads : Joined<["-"], "mthreads">, Group<m_Group>;
 def marm64x : Joined<["-"], "marm64x">, Group<m_Group>,
   Visibility<[ClangOption]>,
   HelpText<"Build as a hybrid ARM64X object/image">;
-def mguard_EQ : Joined<["-"], "mguard=">, Group<m_Group>,
-  HelpText<"Enable or disable Control Flow Guard checks and guard tables emission">,
-  Values<"none,cf,cf-nochecks">;
-def mmcu_EQ : Joined<["-"], "mmcu=">, Group<m_Group>;
 def msim : Flag<["-"], "msim">, Group<m_Group>;
 def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
 def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;
@@ -3860,17 +3799,13 @@ def malign_double : Flag<["-"], "malign-double">, Group<m_Group>,
   HelpText<"Align doubles to two words in structs (x86 only)">,
   MarshallingInfoFlag<LangOpts<"AlignDouble">>;
 let Flags = [TargetSpecific] in {
-def mfloat_abi_EQ : Joined<["-"], "mfloat-abi=">, Group<m_Group>, Values<"soft,softfp,hard">;
 def mfpmath_EQ : Joined<["-"], "mfpmath=">, Group<m_Group>;
-def mfpu_EQ : Joined<["-"], "mfpu=">, Group<m_Group>;
 def mhwdiv_EQ : Joined<["-"], "mhwdiv=">, Group<m_Group>;
-def mhwmult_EQ : Joined<["-"], "mhwmult=">, Group<m_Group>;
 } // let Flags = [TargetSpecific]
 def mglobal_merge : Flag<["-"], "mglobal-merge">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enable merging of globals">;
 let Flags = [TargetSpecific] in {
-def mhard_float : Flag<["-"], "mhard-float">, Group<m_Group>;
 def mios_version_min_EQ : Joined<["-"], "mios-version-min=">,
   Group<m_Group>, HelpText<"Set iOS deployment target">;
 def : Joined<["-"], "miphoneos-version-min=">,
@@ -3935,8 +3870,6 @@ def mstack_probe_size : Joined<["-"], "mstack-probe-size=">, Group<m_Group>,
   MarshallingInfoInt<CodeGenOpts<"StackProbeSize">, "4096">;
 def mstack_arg_probe : Flag<["-"], "mstack-arg-probe">, Group<m_Group>,
   HelpText<"Enable stack probes">;
-def mzos_sys_include_EQ : Joined<["-"], "mzos-sys-include=">, MetaVarName<"<SysInclude>">,
-    HelpText<"Path to system headers on z/OS">;
 def mno_stack_arg_probe : Flag<["-"], "mno-stack-arg-probe">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable stack probes which are enabled by default">,
@@ -3954,12 +3887,6 @@ def meabi : Separate<["-"], "meabi">, Group<m_Group>,
   NormalizedValues<["Default", "EABI4", "EABI5", "GNU"]>;
 def mtargetos_EQ : Joined<["-"], "mtargetos=">, Group<m_Group>,
   HelpText<"Set the deployment target to be the specified OS and OS version">;
-def mzos_hlq_le_EQ : Joined<["-"], "mzos-hlq-le=">, MetaVarName<"<LeHLQ>">,
-  HelpText<"High level qualifier for z/OS Language Environment datasets">;
-def mzos_hlq_clang_EQ : Joined<["-"], "mzos-hlq-clang=">, MetaVarName<"<ClangHLQ>">,
-  HelpText<"High level qualifier for z/OS C++RT side deck datasets">;
-def mzos_hlq_csslib_EQ : Joined<["-"], "mzos-hlq-csslib=">, MetaVarName<"<CsslibHLQ>">,
-  HelpText<"High level qualifier for z/OS CSSLIB dataset">;
 
 def mno_constant_cfstrings : Flag<["-"], "mno-constant-cfstrings">, Group<m_Group>;
 def mno_global_merge : Flag<["-"], "mno-global-merge">, Group<m_Group>,
@@ -4009,72 +3936,25 @@ def mno_seses : Flag<["-"], "mno-seses">, Group<m_Group>,
 
 def mrelax : Flag<["-"], "mrelax">, Group<m_Group>,
   HelpText<"Enable linker relaxation">;
-def mno_relax : Flag<["-"], "mno-relax">, Group<m_Group>,
-  HelpText<"Disable linker relaxation">;
 def msmall_data_limit_EQ : Joined<["-"], "msmall-data-limit=">, Group<m_Group>,
   Alias<G>,
   HelpText<"Put global and static data smaller than the limit into a special section">;
 let Flags = [TargetSpecific] in {
-def msave_restore : Flag<["-"], "msave-restore">, Group<m_riscv_Features_Group>,
-  HelpText<"Enable using library calls for save and restore">;
-def mno_save_restore : Flag<["-"], "mno-save-restore">, Group<m_riscv_Features_Group>,
-  HelpText<"Disable using library calls for save and restore">;
-} // let Flags = [TargetSpecific]
-let Flags = [TargetSpecific] in {
-def menable_experimental_extensions : Flag<["-"], "menable-experimental-extensions">, Group<m_Group>,
-  HelpText<"Enable use of experimental RISC-V extensions.">;
-def mrvv_vector_bits_EQ : Joined<["-"], "mrvv-vector-bits=">, Group<m_Group>,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Specify the size in bits of an RVV vector register">,
-  DocBrief<!strconcat(
-    "Specify the size in bits of an RVV vector register. Defaults to the "
-    "vector length agnostic value of \"scalable\". Accepts power of 2 values "
-    "between 64 and 65536. Also accepts \"zvl\" to use the value implied by "
-    "-march/-mcpu.",
-    !cond(
-      // Flang does not set the preprocessor define.
-      !eq(GlobalDocumentation.Program, "Flang") : "",
-      true: " The value will be reflected in __riscv_v_fixed_vlen preprocessor define"),
-    " (RISC-V only)")>;
-def mexperimental_mtune_syntax : Flag<["-"], "mexperimental-mtune-syntax">, Group<m_Group>,
-  HelpText<"Enable experimental syntax for the '-mtune' flag (RISC-V only)">;
-def mno_experimental_mtune_syntax : Flag<["-"], "mno-experimental-mtune-syntax">, Group<m_Group>,
-  HelpText<"Disable experimental syntax for the '-mtune' flag (RISC-V only)">;
 
 def munaligned_access : Flag<["-"], "munaligned-access">, Group<m_Group>,
   HelpText<"Allow memory accesses to be unaligned (AArch32/MIPSr6 only)">;
 def mno_unaligned_access : Flag<["-"], "mno-unaligned-access">, Group<m_Group>,
   HelpText<"Force all memory accesses to be aligned (AArch32/MIPSr6 only)">;
-def munaligned_symbols : Flag<["-"], "munaligned-symbols">, Group<m_Group>,
-  HelpText<"Expect external char-aligned symbols to be without ABI alignment (SystemZ only)">;
-def mno_unaligned_symbols : Flag<["-"], "mno-unaligned-symbols">, Group<m_Group>,
-  HelpText<"Expect external char-aligned symbols to be without ABI alignment (SystemZ only)">;
 def mstrict_align : Flag<["-"], "mstrict-align">, Group<m_Group>,
   HelpText<"Force all memory accesses to be aligned (AArch64/LoongArch/RISC-V only)">;
 def mno_strict_align : Flag<["-"], "mno-strict-align">, Group<m_Group>,
   HelpText<"Allow memory accesses to be unaligned (AArch64/LoongArch/RISC-V only)">;
-def mscalar_strict_align : Flag<["-"], "mscalar-strict-align">, Group<m_Group>,
-  HelpText<"Force all scalar memory accesses to be aligned (RISC-V only)">;
-def mno_scalar_strict_align : Flag<["-"], "mno-scalar-strict-align">, Group<m_Group>,
-  HelpText<"Allow scalar memory accesses to be unaligned (RISC-V only)">;
-def mvector_strict_align : Flag<["-"], "mvector-strict-align">, Group<m_Group>,
-  HelpText<"Force all vector memory accesses to be aligned (RISC-V only)">;
-def mno_vector_strict_align : Flag<["-"], "mno-vector-strict-align">, Group<m_Group>,
-  HelpText<"Allow vector memory accesses to be unaligned (RISC-V only)">;
-def mzilsd_word_align : Flag<["-"], "mzilsd-word-align">, Group<m_Group>,
-  HelpText<"Allow Zilsd/Zclsd memory accesses to be 4-byte aligned (RISC-V only)">;
-def mzilsd_strict_align : Flag<["-"], "mzilsd-strict-align">, Group<m_Group>,
-  HelpText<"Force all Zilsd/Zclsd memory accesses to be 8-byte aligned (RISC-V only)">;
-def mno_thumb : Flag<["-"], "mno-thumb">, Group<m_arm_Features_Group>;
 def mrestrict_it: Flag<["-"], "mrestrict-it">, Group<m_arm_Features_Group>,
   HelpText<"Disallow generation of complex IT blocks. It is off by default.">;
 def mno_restrict_it: Flag<["-"], "mno-restrict-it">, Group<m_arm_Features_Group>,
   HelpText<"Allow generation of complex IT blocks.">;
-def marm : Flag<["-"], "marm">, Alias<mno_thumb>;
 def ffixed_r9 : Flag<["-"], "ffixed-r9">, Group<m_Group>,
   HelpText<"Reserve the r9 register (ARM/Hexagon/x86_64 only)">;
-def mno_movt : Flag<["-"], "mno-movt">, Group<m_arm_Features_Group>,
-  HelpText<"Disallow use of movt/movw pairs (ARM only)">;
 def mcrc : Flag<["-"], "mcrc">, Group<m_Group>,
   HelpText<"Allow use of CRC instructions (ARM/Mips only)">;
 def mnocrc : Flag<["-"], "mnocrc">, Group<m_arm_Features_Group>,
@@ -4099,31 +3979,8 @@ defm aapcs_bitfield_width : BoolOption<"f", "aapcs-bitfield-width",
             " volatile bit-field width is dictated by the field container type. (ARM only).">>,
   Group<m_arm_Features_Group>;
 let Flags = [TargetSpecific] in {
-def mframe_chain : Joined<["-"], "mframe-chain=">,
-  Group<m_arm_Features_Group>, Values<"none,aapcs,aapcs+leaf">,
-  HelpText<"Select the frame chain model used to emit frame records (Arm only).">;
 def mgeneral_regs_only : Flag<["-"], "mgeneral-regs-only">, Group<m_Group>,
   HelpText<"Generate code which only uses the general purpose registers (AArch64/x86 only)">;
-def mfix_cmse_cve_2021_35465 : Flag<["-"], "mfix-cmse-cve-2021-35465">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Work around VLLDM erratum CVE-2021-35465 (ARM only)">;
-def mno_fix_cmse_cve_2021_35465 : Flag<["-"], "mno-fix-cmse-cve-2021-35465">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Don't work around VLLDM erratum CVE-2021-35465 (ARM only)">;
-def mfix_cortex_a57_aes_1742098 : Flag<["-"], "mfix-cortex-a57-aes-1742098">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Work around Cortex-A57 Erratum 1742098 (ARM only)">;
-def mno_fix_cortex_a57_aes_1742098 : Flag<["-"], "mno-fix-cortex-a57-aes-1742098">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Don't work around Cortex-A57 Erratum 1742098 (ARM only)">;
-def mfix_cortex_a72_aes_1655431 : Flag<["-"], "mfix-cortex-a72-aes-1655431">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Work around Cortex-A72 Erratum 1655431 (ARM only)">,
-  Alias<mfix_cortex_a57_aes_1742098>;
-def mno_fix_cortex_a72_aes_1655431 : Flag<["-"], "mno-fix-cortex-a72-aes-1655431">,
-  Group<m_arm_Features_Group>,
-  HelpText<"Don't work around Cortex-A72 Erratum 1655431 (ARM only)">,
-  Alias<mno_fix_cortex_a57_aes_1742098>;
 def mfix_cortex_a53_835769 : Flag<["-"], "mfix-cortex-a53-835769">,
   Group<m_aarch64_Features_Group>,
   HelpText<"Work around Cortex-A53 erratum 835769 (AArch64 only)">;
@@ -4146,11 +4003,7 @@ def mno_bti_at_return_twice : Flag<["-"], "mno-bti-at-return-twice">,
 
 foreach i = {1-7,9-15,18,20-28} in
   def ffixed_x#i : Flag<["-"], "ffixed-x"#i>, Group<m_Group>,
-    HelpText<"Reserve the x"#i#" register (AArch64/RISC-V only)">;
-
-foreach i = {8,16,17,19,29-31} in
-  def ffixed_x#i : Flag<["-"], "ffixed-x"#i>, Group<m_Group>,
-    HelpText<"Reserve the x"#i#" register (RISC-V only)">;
+    HelpText<"Reserve the x"#i#" register (AArch64 only)">;
 
 def mlr_for_calls_only : Flag<["-"], "mlr-for-calls-only">, Group<m_aarch64_Features_Group>,
   HelpText<"Do not allocate the LR register for general purpose usage, only for calls. (AArch64 only)">;
@@ -4218,101 +4071,7 @@ def mharden_sls_EQ : Joined<["-"], "mharden-sls=">, Group<m_Group>,
            " blr(ARM/AArch64), comdat(ARM/AArch64), nocomdat(ARM/AArch64),"
            " return(X86), indirect-jmp(X86)">;
 
-def macquire_release_atomics : Flag<["-"], "macquire-release-atomics">, Group<m_wasm_Features_Group>;
-def mno_acquire_release_atomics : Flag<["-"], "mno-acquire-release-atomics">, Group<m_wasm_Features_Group>;
-def matomics : Flag<["-"], "matomics">, Group<m_wasm_Features_Group>;
-def mno_atomics : Flag<["-"], "mno-atomics">, Group<m_wasm_Features_Group>;
-def mbulk_memory : Flag<["-"], "mbulk-memory">, Group<m_wasm_Features_Group>;
-def mno_bulk_memory : Flag<["-"], "mno-bulk-memory">, Group<m_wasm_Features_Group>;
-def mbulk_memory_opt : Flag<["-"], "mbulk-memory-opt">, Group<m_wasm_Features_Group>;
-def mno_bulk_memory_opt : Flag<["-"], "mno-bulk-memory-opt">, Group<m_wasm_Features_Group>;
-def mcall_indirect_overlong : Flag<["-"], "mcall-indirect-overlong">, Group<m_wasm_Features_Group>;
-def mno_call_indirect_overlong : Flag<["-"], "mno-call-indirect-overlong">, Group<m_wasm_Features_Group>;
-def mcompact_imports : Flag<["-"], "mcompact-imports">, Group<m_wasm_Features_Group>;
-def mno_compact_imports : Flag<["-"], "mno-compact-imports">, Group<m_wasm_Features_Group>;
-def mexception_handing : Flag<["-"], "mexception-handling">, Group<m_wasm_Features_Group>;
-def mno_exception_handing : Flag<["-"], "mno-exception-handling">, Group<m_wasm_Features_Group>;
-def mextended_const : Flag<["-"], "mextended-const">, Group<m_wasm_Features_Group>;
-def mno_extended_const : Flag<["-"], "mno-extended-const">, Group<m_wasm_Features_Group>;
-def mfp16 : Flag<["-"], "mfp16">, Group<m_wasm_Features_Group>;
-def mno_fp16 : Flag<["-"], "mno-fp16">, Group<m_wasm_Features_Group>;
-def mgc : Flag<["-"], "mgc">, Group<m_wasm_Features_Group>;
-def mno_gc : Flag<["-"], "mno-gc">, Group<m_wasm_Features_Group>;
-def mmultimemory : Flag<["-"], "mmultimemory">, Group<m_wasm_Features_Group>;
-def mno_multimemory : Flag<["-"], "mno-multimemory">, Group<m_wasm_Features_Group>;
-def mmultivalue : Flag<["-"], "mmultivalue">, Group<m_wasm_Features_Group>;
-def mno_multivalue : Flag<["-"], "mno-multivalue">, Group<m_wasm_Features_Group>;
-def mmutable_globals : Flag<["-"], "mmutable-globals">, Group<m_wasm_Features_Group>;
-def mno_mutable_globals : Flag<["-"], "mno-mutable-globals">, Group<m_wasm_Features_Group>;
-def mnontrapping_fptoint : Flag<["-"], "mnontrapping-fptoint">, Group<m_wasm_Features_Group>;
-def mno_nontrapping_fptoint : Flag<["-"], "mno-nontrapping-fptoint">, Group<m_wasm_Features_Group>;
-def mreference_types : Flag<["-"], "mreference-types">, Group<m_wasm_Features_Group>;
-def mno_reference_types : Flag<["-"], "mno-reference-types">, Group<m_wasm_Features_Group>;
-def mrelaxed_simd : Flag<["-"], "mrelaxed-simd">, Group<m_wasm_Features_Group>;
-def mno_relaxed_simd : Flag<["-"], "mno-relaxed-simd">, Group<m_wasm_Features_Group>;
-def msign_ext : Flag<["-"], "msign-ext">, Group<m_wasm_Features_Group>;
-def mno_sign_ext : Flag<["-"], "mno-sign-ext">, Group<m_wasm_Features_Group>;
-def msimd128 : Flag<["-"], "msimd128">, Group<m_wasm_Features_Group>;
-def mno_simd128 : Flag<["-"], "mno-simd128">, Group<m_wasm_Features_Group>;
-def mtail_call : Flag<["-"], "mtail-call">, Group<m_wasm_Features_Group>;
-def mno_tail_call : Flag<["-"], "mno-tail-call">, Group<m_wasm_Features_Group>;
-def mwide_arithmetic : Flag<["-"], "mwide-arithmetic">, Group<m_wasm_Features_Group>;
-def mno_wide_arithmetic : Flag<["-"], "mno-wide-arithmetic">, Group<m_wasm_Features_Group>;
-def mexec_model_EQ : Joined<["-"], "mexec-model=">, Group<m_wasm_Features_Driver_Group>,
-                     Values<"command,reactor">,
-                     HelpText<"Execution model (WebAssembly only)">,
-  DocBrief<"Select between \"command\" and \"reactor\" executable models. "
-           "Commands have a main-function which scopes the lifetime of the "
-           "program. Reactors are activated and remain active until "
-           "explicitly terminated.">;
 } // let Flags = [TargetSpecific]
-
-defm amdgpu_ieee : BoolMOption<"amdgpu-ieee",
-  CodeGenOpts<"EmitIEEENaNCompliantInsts">, DefaultTrue,
-  PosFlag<SetTrue, [], [ClangOption], "Sets the IEEE bit in the expected default floating point "
-  " mode register. Floating point opcodes that support exception flag "
-  "gathering quiet and propagate signaling NaN inputs per IEEE 754-2008. "
-  "This option changes the ABI. (AMDGPU only)">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
-
-defm amdgpu_expand_waitcnt_profiling : BoolMOption<"amdgpu-expand-waitcnt-profiling",
-  CodeGenOpts<"AMDGPUExpandWaitcntProfiling">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Expand s_waitcnt instructions to help "
-  "PC-sampling profilers identify memory stalls. Instead of a single waitcnt(target), "
-  "emits waitcnt(N-1), waitcnt(N-2), ..., waitcnt(target). (AMDGPU only)">,
-  NegFlag<SetFalse, [], [ClangOption]>>;
-
-def mcode_object_version_EQ : Joined<["-"], "mcode-object-version=">, Group<m_Group>,
-  HelpText<"Specify code object ABI version. Defaults to 6. (AMDGPU only)">,
-  Visibility<[ClangOption, FlangOption, CC1Option, FC1Option]>,
-  Values<"none,4,5,6">,
-  NormalizedValuesScope<"llvm::CodeObjectVersionKind">,
-  NormalizedValues<["COV_None", "COV_4", "COV_5", "COV_6"]>,
-  MarshallingInfoEnum<TargetOpts<"CodeObjectVersion">, "COV_6">;
-
-defm cumode : SimpleMFlag<"cumode",
-  "Specify CU wavefront", "Specify WGP wavefront",
-  " execution mode (AMDGPU only)", m_amdgpu_Features_Group>;
-defm tgsplit : SimpleMFlag<"tgsplit", "Enable", "Disable",
-  " threadgroup split execution mode (AMDGPU only)", m_amdgpu_Features_Group>;
-def mxnack : Flag<["-"], "mxnack">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable XNACK (AMDGPU only)">;
-def mno_xnack : Flag<["-"], "mno-xnack">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable XNACK (AMDGPU only)">;
-def msramecc : Flag<["-"], "msramecc">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable SRAMECC (AMDGPU only)">;
-def mno_sramecc : Flag<["-"], "mno-sramecc">, Group<m_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable SRAMECC (AMDGPU only)">;
-defm wavefrontsize64 : SimpleMFlag<"wavefrontsize64",
-  "Specify wavefront size 64", "Specify wavefront size 32",
-  " mode (AMDGPU only)">;
-defm amdgpu_precise_memory_op
-    : SimpleMFlag<"amdgpu-precise-memory-op", "Enable", "Disable",
-                  " precise memory mode (AMDGPU only)">;
 
 def munsafe_fp_atomics : Flag<["-"], "munsafe-fp-atomics">,
   Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>, Alias<fatomic_ignore_denormal_mode>;
@@ -4321,18 +4080,6 @@ def mno_unsafe_fp_atomics : Flag<["-"], "mno-unsafe-fp-atomics">,
 
 def faltivec : Flag<["-"], "faltivec">, Group<f_Group>;
 def fno_altivec : Flag<["-"], "fno-altivec">, Group<f_Group>;
-let Flags = [TargetSpecific] in {
-def maltivec : Flag<["-"], "maltivec">, Group<m_ppc_Features_Group>,
-  HelpText<"Enable AltiVec vector initializer syntax">;
-def mno_altivec : Flag<["-"], "mno-altivec">, Group<m_ppc_Features_Group>;
-def mpcrel: Flag<["-"], "mpcrel">, Group<m_ppc_Features_Group>;
-def mno_pcrel: Flag<["-"], "mno-pcrel">, Group<m_ppc_Features_Group>;
-def mprefixed: Flag<["-"], "mprefixed">, Group<m_ppc_Features_Group>;
-def mno_prefixed: Flag<["-"], "mno-prefixed">, Group<m_ppc_Features_Group>;
-def mspe : Flag<["-"], "mspe">, Group<m_ppc_Features_Group>;
-def mno_spe : Flag<["-"], "mno-spe">, Group<m_ppc_Features_Group>;
-def mefpu2 : Flag<["-"], "mefpu2">, Group<m_ppc_Features_Group>;
-} // let Flags = [TargetSpecific]
 def msave_reg_params : Flag<["-"], "msave-reg-params">, Group<m_Group>,
   Flags<[TargetSpecific]>,
   Visibility<[ClangOption, CC1Option]>,
@@ -4343,94 +4090,12 @@ def mabi_EQ_quadword_atomics : Flag<["-"], "mabi=quadword-atomics">,
   HelpText<"Enable quadword atomics ABI on AIX (AIX PPC64 only). Uses lqarx/stqcx. instructions.">,
   MarshallingInfoFlag<LangOpts<"EnableAIXQuadwordAtomicsABI">>;
 let Flags = [TargetSpecific] in {
-def mvsx : Flag<["-"], "mvsx">, Group<m_ppc_Features_Group>;
-def mno_vsx : Flag<["-"], "mno-vsx">, Group<m_ppc_Features_Group>;
-def msecure_plt : Flag<["-"], "msecure-plt">, Group<m_ppc_Features_Group>;
-def mpower8_vector : Flag<["-"], "mpower8-vector">,
-    Group<m_ppc_Features_Group>;
-def mno_power8_vector : Flag<["-"], "mno-power8-vector">,
-    Group<m_ppc_Features_Group>;
-def mpower9_vector : Flag<["-"], "mpower9-vector">,
-    Group<m_ppc_Features_Group>;
-def mno_power9_vector : Flag<["-"], "mno-power9-vector">,
-    Group<m_ppc_Features_Group>;
-def mpower10_vector : Flag<["-"], "mpower10-vector">,
-    Group<m_ppc_Features_Group>;
-def mno_power10_vector : Flag<["-"], "mno-power10-vector">,
-    Group<m_ppc_Features_Group>;
-def mpower8_crypto : Flag<["-"], "mcrypto">,
-    Group<m_ppc_Features_Group>;
-def mnopower8_crypto : Flag<["-"], "mno-crypto">,
-    Group<m_ppc_Features_Group>;
-def mdirect_move : Flag<["-"], "mdirect-move">,
-    Group<m_ppc_Features_Group>;
-def mnodirect_move : Flag<["-"], "mno-direct-move">,
-    Group<m_ppc_Features_Group>;
-def mpaired_vector_memops: Flag<["-"], "mpaired-vector-memops">,
-    Group<m_ppc_Features_Group>;
-def mnopaired_vector_memops: Flag<["-"], "mno-paired-vector-memops">,
-    Group<m_ppc_Features_Group>;
-def mhtm : Flag<["-"], "mhtm">, Group<m_ppc_Features_Group>;
-def mno_htm : Flag<["-"], "mno-htm">, Group<m_ppc_Features_Group>;
-def mfprnd : Flag<["-"], "mfprnd">, Group<m_ppc_Features_Group>;
-def mno_fprnd : Flag<["-"], "mno-fprnd">, Group<m_ppc_Features_Group>;
-def mcmpb : Flag<["-"], "mcmpb">, Group<m_ppc_Features_Group>;
-def mno_cmpb : Flag<["-"], "mno-cmpb">, Group<m_ppc_Features_Group>;
-def misel : Flag<["-"], "misel">, Group<m_ppc_Features_Group>;
-def mno_isel : Flag<["-"], "mno-isel">, Group<m_ppc_Features_Group>;
-def mmfocrf : Flag<["-"], "mmfocrf">, Group<m_ppc_Features_Group>;
-def mmfcrf : Flag<["-"], "mmfcrf">, Alias<mmfocrf>;
-def mno_mfocrf : Flag<["-"], "mno-mfocrf">, Group<m_ppc_Features_Group>;
-def mno_mfcrf : Flag<["-"], "mno-mfcrf">, Alias<mno_mfocrf>;
-def mpopcntd : Flag<["-"], "mpopcntd">, Group<m_ppc_Features_Group>;
-def mno_popcntd : Flag<["-"], "mno-popcntd">, Group<m_ppc_Features_Group>;
-def mcrbits : Flag<["-"], "mcrbits">, Group<m_ppc_Features_Group>,
-    HelpText<"Control the CR-bit tracking feature on PowerPC. ``-mcrbits`` "
-             "(the enablement of CR-bit tracking support) is the default for "
-             "POWER8 and above, as well as for all other CPUs when "
-             "optimization is applied (-O2 and above).">;
-def mno_crbits : Flag<["-"], "mno-crbits">, Group<m_ppc_Features_Group>;
-def minvariant_function_descriptors :
-  Flag<["-"], "minvariant-function-descriptors">, Group<m_ppc_Features_Group>;
-def mno_invariant_function_descriptors :
-  Flag<["-"], "mno-invariant-function-descriptors">,
-  Group<m_ppc_Features_Group>;
-def mfloat128: Flag<["-"], "mfloat128">,
-    Group<m_ppc_Features_Group>;
-def mno_float128 : Flag<["-"], "mno-float128">,
-    Group<m_ppc_Features_Group>;
-def mlongcall: Flag<["-"], "mlongcall">,
-    Group<m_ppc_Features_Group>;
-def mno_longcall : Flag<["-"], "mno-longcall">,
-    Group<m_ppc_Features_Group>;
-def mmma: Flag<["-"], "mmma">, Group<m_ppc_Features_Group>;
-def mno_mma: Flag<["-"], "mno-mma">, Group<m_ppc_Features_Group>;
-def mrop_protect : Flag<["-"], "mrop-protect">,
-    Group<m_ppc_Features_Group>;
-def mprivileged : Flag<["-"], "mprivileged">,
-    Group<m_ppc_Features_Group>;
 
 defm regnames : BoolMOption<"regnames",
   CodeGenOpts<"PPCUseFullRegisterNames">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Use full register names when writing assembly output">,
   NegFlag<SetFalse, [], [ClangOption], "Use only register numbers when writing assembly output">>;
 } // let Flags = [TargetSpecific]
-def maix_small_local_exec_tls : Flag<["-"], "maix-small-local-exec-tls">,
-  Group<m_ppc_Features_Group>,
-  HelpText<"Produce a faster access sequence for local-exec TLS variables "
-           "where the offset from the TLS base is encoded as an "
-           "immediate operand (AIX 64-bit only). "
-           "This access sequence is not used for variables larger than 32KB.">;
-def maix_small_local_dynamic_tls : Flag<["-"], "maix-small-local-dynamic-tls">,
-  Group<m_ppc_Features_Group>,
-  HelpText<"Produce a faster access sequence for local-dynamic TLS variables "
-           "where the offset from the TLS base is encoded as an "
-           "immediate operand (AIX 64-bit only). "
-           "This access sequence is not used for variables larger than 32KB.">;
-def maix_shared_lib_tls_model_opt : Flag<["-"], "maix-shared-lib-tls-model-opt">,
-  Group<m_ppc_Features_Group>,
-  HelpText<"For shared library loaded with the main program, change local-dynamic access(es) "
-           "to initial-exec access(es) at the function level (AIX 64-bit only).">;
 def maix_struct_return : Flag<["-"], "maix-struct-return">,
   Group<m_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Return all structs in memory (PPC32 only)">,
@@ -4446,16 +4111,9 @@ def mxcoff_roptr : Flag<["-"], "mxcoff-roptr">, Group<m_Group>,
   Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Place constant objects with relocatable address values in the RO data section and add -bforceimprw to the linker flags (AIX only)">;
 def mno_xcoff_roptr : Flag<["-"], "mno-xcoff-roptr">, Group<m_Group>, TargetSpecific;
-def maix_use_ptrgl : Flag<["-"], "maix-use-ptrgl">, Group<m_Group>,
-  Flags<[TargetSpecific]>,
-  HelpText<"Use ._ptrgl routine for indirect calls (AIX only)">;
-def mnoaix_use_ptrgl : Flag<["-"], "mno-aix-use-ptrgl">, Group<m_Group>, TargetSpecific,
-  HelpText<"Emit indirect calls inline (AIX only) (default)">;
-
 
 let Flags = [TargetSpecific] in {
 def mvx : Flag<["-"], "mvx">, Group<m_Group>;
-def mno_vx : Flag<["-"], "mno-vx">, Group<m_Group>;
 } // let Flags = [TargetSpecific]
 
 let Flags = [TargetSpecific] in {
@@ -4467,9 +4125,6 @@ def msse2avx : Flag<["-"], "msse2avx">, Group<m_Group>,
 
 def mxcoff_build_id_EQ : Joined<["-"], "mxcoff-build-id=">, Group<Link_Group>, MetaVarName<"<0xHEXSTRING>">,
   HelpText<"On AIX, request creation of a build-id string, \"0xHEXSTRING\", in the string table of the loader section inside the linked binary">;
-def mignore_xcoff_visibility : Flag<["-"], "mignore-xcoff-visibility">, Group<m_Group>,
-HelpText<"Not emit the visibility attribute for asm in AIX OS or give all symbols 'unspecified' visibility in XCOFF object file">,
-  Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option]>;
 def mno_warn_nonportable_cfstrings : Flag<["-"], "mno-warn-nonportable-cfstrings">, Group<m_Group>;
 def mno_omit_leaf_frame_pointer : Flag<["-"], "mno-omit-leaf-frame-pointer">, Group<m_Group>,
   Visibility<[ClangOption, FlangOption]>, HelpText<"Keep the frame pointer in leaf functions">;
@@ -4478,7 +4133,6 @@ def momit_leaf_frame_pointer : Flag<["-"], "momit-leaf-frame-pointer">, Group<m_
 def mno_reserve_frame_pointer_reg : Flag<["-"], "mno-reserve-frame-pointer-reg">, Group<m_Group>;
 def mreserve_frame_pointer_reg : Flag<["-"], "mreserve-frame-pointer-reg">, Group<m_Group>,
   HelpText<"Reserve the frame pointer register even if the function doesn't have a frame">;
-def moslib_EQ : Joined<["-"], "moslib=">, Group<m_Group>;
 def mpascal_strings : Flag<["-"], "mpascal-strings">, Alias<fpascal_strings>;
 def mred_zone : Flag<["-"], "mred-zone">, Group<m_Group>;
 def mtls_direct_seg_refs : Flag<["-"], "mtls-direct-seg-refs">, Group<m_Group>,
@@ -4568,46 +4222,6 @@ def mstackprotector_guard_record
 def mfentry : Flag<["-"], "mfentry">, HelpText<"Insert calls to fentry at function entry (x86/SystemZ only)">,
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"CallFEntry">>;
-def mlsx : Flag<["-"], "mlsx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable Loongson SIMD Extension (LSX).">;
-def mno_lsx : Flag<["-"], "mno-lsx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable Loongson SIMD Extension (LSX).">;
-def mlasx : Flag<["-"], "mlasx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable Loongson Advanced SIMD Extension (LASX).">;
-def mno_lasx : Flag<["-"], "mno-lasx">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable Loongson Advanced SIMD Extension (LASX).">;
-let Flags = [TargetSpecific] in {
-def msimd_EQ : Joined<["-"], "msimd=">, Group<m_loongarch_Features_Group>,
-  HelpText<"Select the SIMD extension(s) to be enabled in LoongArch either 'none', 'lsx', 'lasx'.">;
-def mfrecipe : Flag<["-"], "mfrecipe">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable frecipe.{s/d} and frsqrte.{s/d}">;
-def mno_frecipe : Flag<["-"], "mno-frecipe">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable frecipe.{s/d} and frsqrte.{s/d}">;
-def mlam_bh : Flag<["-"], "mlam-bh">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable amswap[_db].{b/h} and amadd[_db].{b/h}">;
-def mno_lam_bh : Flag<["-"], "mno-lam-bh">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable amswap[_db].{b/h} and amadd[_db].{b/h}">;
-def mlamcas : Flag<["-"], "mlamcas">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable amcas[_db].{b/h/w/d}">;
-def mno_lamcas : Flag<["-"], "mno-lamcas">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable amcas[_db].{b/h/w/d}">;
-def mld_seq_sa : Flag<["-"], "mld-seq-sa">, Group<m_loongarch_Features_Group>,
-  HelpText<"Do not generate same-address load-load barrier instructions (dbar 0x700)">;
-def mno_ld_seq_sa : Flag<["-"], "mno-ld-seq-sa">, Group<m_loongarch_Features_Group>,
-  HelpText<"Generate same-address load-load barrier instructions (dbar 0x700)">;
-def mdiv32 : Flag<["-"], "mdiv32">, Group<m_loongarch_Features_Group>,
-  HelpText<"Use div.w[u] and mod.w[u] instructions with input not sign-extended.">;
-def mno_div32 : Flag<["-"], "mno-div32">, Group<m_loongarch_Features_Group>,
-  HelpText<"Do not use div.w[u] and mod.w[u] instructions with input not sign-extended.">;
-def mscq : Flag<["-"], "mscq">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable sc.q instruction.">;
-def mno_scq : Flag<["-"], "mno-scq">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable sc.q instruction.">;
-def mannotate_tablejump : Flag<["-"], "mannotate-tablejump">, Group<m_loongarch_Features_Group>,
-  HelpText<"Enable annotate table jump instruction to correlate it with the jump table.">;
-def mno_annotate_tablejump : Flag<["-"], "mno-annotate-tablejump">, Group<m_loongarch_Features_Group>,
-  HelpText<"Disable annotate table jump instruction to correlate it with the jump table.">;
-} // let Flags = [TargetSpecific]
 def mnop_mcount : Flag<["-"], "mnop-mcount">, HelpText<"Generate mcount/__fentry__ calls as nops. To activate they need to be patched in.">,
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"MNopMCount">>;
@@ -4615,169 +4229,10 @@ def mrecord_mcount : Flag<["-"], "mrecord-mcount">, HelpText<"Generate a __mcoun
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"RecordMCount">>;
 
-let Flags = [TargetSpecific] in {
-def mips16 : Flag<["-"], "mips16">, Group<m_mips_Features_Group>;
-def mno_mips16 : Flag<["-"], "mno-mips16">, Group<m_mips_Features_Group>;
-def mmicromips : Flag<["-"], "mmicromips">, Group<m_mips_Features_Group>;
-def mno_micromips : Flag<["-"], "mno-micromips">, Group<m_mips_Features_Group>;
-def mxgot : Flag<["-"], "mxgot">, Group<m_mips_Features_Group>;
-def mno_xgot : Flag<["-"], "mno-xgot">, Group<m_mips_Features_Group>;
-def mldc1_sdc1 : Flag<["-"], "mldc1-sdc1">, Group<m_mips_Features_Group>;
-def mno_ldc1_sdc1 : Flag<["-"], "mno-ldc1-sdc1">, Group<m_mips_Features_Group>;
-def mcheck_zero_division : Flag<["-"], "mcheck-zero-division">,
-                           Group<m_mips_Features_Group>;
-def mno_check_zero_division : Flag<["-"], "mno-check-zero-division">,
-                              Group<m_mips_Features_Group>;
-def mfix4300 : Flag<["-"], "mfix4300">, Group<m_mips_Features_Group>;
-def mfix_r5900 : Flag<["-"], "mfix-r5900">,
-                 Group<m_mips_Features_Group>,
-                 HelpText<"Enable R5900 short loop erratum fix">;
-def mno_fix_r5900 : Flag<["-"], "mno-fix-r5900">,
-                    Group<m_mips_Features_Group>,
-                    HelpText<"Disable R5900 short loop erratum fix">;
-def mcompact_branches_EQ : Joined<["-"], "mcompact-branches=">,
-                           Group<m_mips_Features_Group>;
-foreach i = {1-31} in
-  def ffixed_#i : Flag<["-"], "ffixed-"#i>, Group<m_Group>,
-    HelpText<"Reserve the MIPS GPR "#i#" register (MIPS only)">;
-} // let Flags = [TargetSpecific]
 def mbranch_likely : Flag<["-"], "mbranch-likely">, Group<m_Group>,
   IgnoredGCCCompat;
 def mno_branch_likely : Flag<["-"], "mno-branch-likely">, Group<m_Group>,
   IgnoredGCCCompat;
-let Flags = [TargetSpecific] in {
-def mindirect_jump_EQ : Joined<["-"], "mindirect-jump=">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Change indirect jump instructions to inhibit speculation">;
-def mdsp : Flag<["-"], "mdsp">, Group<m_mips_Features_Group>;
-def mno_dsp : Flag<["-"], "mno-dsp">, Group<m_mips_Features_Group>;
-def mdspr2 : Flag<["-"], "mdspr2">, Group<m_mips_Features_Group>;
-def mno_dspr2 : Flag<["-"], "mno-dspr2">, Group<m_mips_Features_Group>;
-def msingle_float : Flag<["-"], "msingle-float">, Group<m_Group>;
-def mdouble_float : Flag<["-"], "mdouble-float">, Group<m_Group>;
-def mmadd4 : Flag<["-"], "mmadd4">, Group<m_mips_Features_Group>,
-  HelpText<"Enable the generation of 4-operand madd.s, madd.d and related instructions.">;
-def mno_madd4 : Flag<["-"], "mno-madd4">, Group<m_mips_Features_Group>,
-  HelpText<"Disable the generation of 4-operand madd.s, madd.d and related instructions.">;
-def mmsa : Flag<["-"], "mmsa">, Group<m_mips_Features_Group>,
-  Visibility<[ClangOption, CC1Option, CC1AsOption]>,
-  HelpText<"Enable MSA ASE (MIPS only)">,
-  MarshallingInfoFlag<CodeGenOpts<"MipsMsa">>;
-def mno_msa : Flag<["-"], "mno-msa">, Group<m_mips_Features_Group>,
-  HelpText<"Disable MSA ASE (MIPS only)">;
-def mmt : Flag<["-"], "mmt">, Group<m_mips_Features_Group>,
-  HelpText<"Enable MT ASE (MIPS only)">;
-def mno_mt : Flag<["-"], "mno-mt">, Group<m_mips_Features_Group>,
-  HelpText<"Disable MT ASE (MIPS only)">;
-def mfp64 : Flag<["-"], "mfp64">, Group<m_mips_Features_Group>,
-  HelpText<"Use 64-bit floating point registers (MIPS only)">;
-def mfp32 : Flag<["-"], "mfp32">, Group<m_mips_Features_Group>,
-  HelpText<"Use 32-bit floating point registers (MIPS only)">;
-def mgpopt : Flag<["-"], "mgpopt">, Group<m_mips_Features_Group>,
-  HelpText<"Use GP relative accesses for symbols known to be in a small"
-           " data section (MIPS)">;
-def mno_gpopt : Flag<["-"], "mno-gpopt">, Group<m_mips_Features_Group>,
-  HelpText<"Do not use GP relative accesses for symbols known to be in a small"
-           " data section (MIPS)">;
-def mlocal_sdata : Flag<["-"], "mlocal-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Extend the -G behaviour to object local data (MIPS)">;
-def mno_local_sdata : Flag<["-"], "mno-local-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not extend the -G behaviour to object local data (MIPS)">;
-def mextern_sdata : Flag<["-"], "mextern-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Assume that externally defined data is in the small data if it"
-           " meets the -G <size> threshold (MIPS)">;
-def mno_extern_sdata : Flag<["-"], "mno-extern-sdata">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not assume that externally defined data is in the small data if"
-           " it meets the -G <size> threshold (MIPS)">;
-def membedded_data : Flag<["-"], "membedded-data">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Place constants in the .rodata section instead of the .sdata "
-           "section even if they meet the -G <size> threshold (MIPS)">;
-def mno_embedded_data : Flag<["-"], "mno-embedded-data">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not place constants in the .rodata section instead of the "
-           ".sdata if they meet the -G <size> threshold (MIPS)">;
-def mnan_EQ : Joined<["-"], "mnan=">, Group<m_mips_Features_Group>;
-def mabs_EQ : Joined<["-"], "mabs=">, Group<m_mips_Features_Group>;
-def mabicalls : Flag<["-"], "mabicalls">, Group<m_mips_Features_Group>,
-  HelpText<"Enable SVR4-style position-independent code (Mips only)">;
-def mno_abicalls : Flag<["-"], "mno-abicalls">, Group<m_mips_Features_Group>,
-  HelpText<"Disable SVR4-style position-independent code (Mips only)">;
-def mno_crc : Flag<["-"], "mno-crc">, Group<m_mips_Features_Group>,
-  HelpText<"Disallow use of CRC instructions (Mips only)">;
-def mvirt : Flag<["-"], "mvirt">, Group<m_mips_Features_Group>;
-def mno_virt : Flag<["-"], "mno-virt">, Group<m_mips_Features_Group>;
-def mginv : Flag<["-"], "mginv">, Group<m_mips_Features_Group>;
-def mno_ginv : Flag<["-"], "mno-ginv">, Group<m_mips_Features_Group>;
-} // let Flags = [TargetSpecific]
-def mips1 : Flag<["-"], "mips1">,
-  Alias<march_EQ>, AliasArgs<["mips1"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips1">, Flags<[HelpHidden]>;
-def mips2 : Flag<["-"], "mips2">,
-  Alias<march_EQ>, AliasArgs<["mips2"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips2">, Flags<[HelpHidden]>;
-def mips3 : Flag<["-"], "mips3">,
-  Alias<march_EQ>, AliasArgs<["mips3"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips3">, Flags<[HelpHidden]>;
-def mips4 : Flag<["-"], "mips4">,
-  Alias<march_EQ>, AliasArgs<["mips4"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips4">, Flags<[HelpHidden]>;
-def mips5 : Flag<["-"], "mips5">,
-  Alias<march_EQ>, AliasArgs<["mips5"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips5">, Flags<[HelpHidden]>;
-def mips32 : Flag<["-"], "mips32">,
-  Alias<march_EQ>, AliasArgs<["mips32"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32">, Flags<[HelpHidden]>;
-def mips32r2 : Flag<["-"], "mips32r2">,
-  Alias<march_EQ>, AliasArgs<["mips32r2"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r2">, Flags<[HelpHidden]>;
-def mips32r3 : Flag<["-"], "mips32r3">,
-  Alias<march_EQ>, AliasArgs<["mips32r3"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r3">, Flags<[HelpHidden]>;
-def mips32r5 : Flag<["-"], "mips32r5">,
-  Alias<march_EQ>, AliasArgs<["mips32r5"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r5">, Flags<[HelpHidden]>;
-def mips32r6 : Flag<["-"], "mips32r6">,
-  Alias<march_EQ>, AliasArgs<["mips32r6"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips32r6">, Flags<[HelpHidden]>;
-def mips64 : Flag<["-"], "mips64">,
-  Alias<march_EQ>, AliasArgs<["mips64"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64">, Flags<[HelpHidden]>;
-def mips64r2 : Flag<["-"], "mips64r2">,
-  Alias<march_EQ>, AliasArgs<["mips64r2"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r2">, Flags<[HelpHidden]>;
-def mips64r3 : Flag<["-"], "mips64r3">,
-  Alias<march_EQ>, AliasArgs<["mips64r3"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r3">, Flags<[HelpHidden]>;
-def mips64r5 : Flag<["-"], "mips64r5">,
-  Alias<march_EQ>, AliasArgs<["mips64r5"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r5">, Flags<[HelpHidden]>;
-def mips64r6 : Flag<["-"], "mips64r6">,
-  Alias<march_EQ>, AliasArgs<["mips64r6"]>, Group<m_mips_Features_Group>,
-  HelpText<"Equivalent to -march=mips64r6">, Flags<[HelpHidden]>;
-def mfpxx : Flag<["-"], "mfpxx">, Group<m_mips_Features_Group>,
-  HelpText<"Avoid FPU mode dependent operations when used with the O32 ABI">,
-  Flags<[HelpHidden]>;
-def modd_spreg : Flag<["-"], "modd-spreg">, Group<m_mips_Features_Group>,
-  HelpText<"Enable odd single-precision floating point registers">,
-  Flags<[HelpHidden]>;
-def mno_odd_spreg : Flag<["-"], "mno-odd-spreg">, Group<m_mips_Features_Group>,
-  HelpText<"Disable odd single-precision floating point registers">,
-  Flags<[HelpHidden]>;
-def mrelax_pic_calls : Flag<["-"], "mrelax-pic-calls">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Produce relaxation hints for linkers to try optimizing PIC "
-           "call sequences into direct calls (MIPS only)">, Flags<[HelpHidden]>;
-def mno_relax_pic_calls : Flag<["-"], "mno-relax-pic-calls">,
-  Group<m_mips_Features_Group>,
-  HelpText<"Do not produce relaxation hints for linkers to try optimizing PIC "
-           "call sequences into direct calls (MIPS only)">, Flags<[HelpHidden]>;
-def mglibc : Flag<["-"], "mglibc">, Group<m_libc_Group>, Flags<[HelpHidden]>;
-def muclibc : Flag<["-"], "muclibc">, Group<m_libc_Group>, Flags<[HelpHidden]>;
 def mthumb : Flag<["-"], "mthumb">, Group<m_Group>;
 def mtune_EQ : Joined<["-"], "mtune=">, Group<m_Group>,
   Visibility<[ClangOption, FlangOption]>,
@@ -5324,172 +4779,10 @@ def mdynamic_no_pic : Joined<["-"], "mdynamic-no-pic">, Group<m_Group>;
 } // let Vis = [Default, FlangOption]
 } // let Flags = [TargetSpecific]
 
-// Hexagon feature flags.
-let Flags = [TargetSpecific] in {
-def mieee_rnd_near : Flag<["-"], "mieee-rnd-near">,
-  Group<m_hexagon_Features_Group>;
-def mv5 : Flag<["-"], "mv5">, Group<m_hexagon_Features_Group>, Alias<mcpu_EQ>,
-  AliasArgs<["hexagonv5"]>;
-def mv55 : Flag<["-"], "mv55">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv55"]>;
-def mv60 : Flag<["-"], "mv60">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv60"]>;
-def mv62 : Flag<["-"], "mv62">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv62"]>;
-def mv65 : Flag<["-"], "mv65">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv65"]>;
-def mv66 : Flag<["-"], "mv66">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv66"]>;
-def mv67 : Flag<["-"], "mv67">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv67"]>;
-def mv67t : Flag<["-"], "mv67t">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv67t"]>;
-def mv68 : Flag<["-"], "mv68">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv68"]>;
-def mv69 : Flag<["-"], "mv69">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv69"]>;
-def mv71 : Flag<["-"], "mv71">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv71"]>;
-def mv71t : Flag<["-"], "mv71t">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv71t"]>;
-def mv73 : Flag<["-"], "mv73">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv73"]>;
-def mv75 : Flag<["-"], "mv75">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv75"]>;
-def mv79 : Flag<["-"], "mv79">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv79"]>;
-def mv81 : Flag<["-"], "mv81">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv81"]>;
-def mv83 : Flag<["-"], "mv83">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv83"]>;
-def mv85 : Flag<["-"], "mv85">, Group<m_hexagon_Features_Group>,
-  Alias<mcpu_EQ>, AliasArgs<["hexagonv85"]>;
-def mhexagon_hvx : Flag<["-"], "mhvx">, Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon Vector eXtensions">;
-def mhexagon_hvx_EQ : Joined<["-"], "mhvx=">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon Vector eXtensions">;
-def mno_hexagon_hvx : Flag<["-"], "mno-hvx">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Disable Hexagon Vector eXtensions">;
-def mhexagon_hvx_length_EQ : Joined<["-"], "mhvx-length=">,
-  Group<m_hexagon_Features_HVX_Group>, HelpText<"Set Hexagon Vector Length">,
-  Values<"64B,128B">;
-def mhexagon_hvx_qfloat : Flag<["-"], "mhvx-qfloat">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon HVX QFloat instructions">;
-def mhexagon_hvx_qfloat_EQ : Joined<["-"], "mhvx-qfloat=">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Enable Hexagon HVX QFloat instructions with mode: strict-ieee, ieee, lossy, legacy (v79+)">;
-def mno_hexagon_hvx_qfloat : Flag<["-"], "mno-hvx-qfloat">,
-  Group<m_hexagon_Features_HVX_Group>,
-  HelpText<"Disable Hexagon HVX QFloat instructions">;
-def mhexagon_hvx_ieee_fp : Flag<["-"], "mhvx-ieee-fp">,
-  Group<m_hexagon_Features_Group>,
-  HelpText<"Enable Hexagon HVX IEEE floating-point">;
-def mno_hexagon_hvx_ieee_fp : Flag<["-"], "mno-hvx-ieee-fp">,
-  Group<m_hexagon_Features_Group>,
-  HelpText<"Disable Hexagon HVX IEEE floating-point">;
-foreach i = {6-7} in
-    def ffixed_r#i : Flag<["-"], "ffixed-r"#i>, Group<m_Group>,
-    HelpText<"Reserve register r"#i#" (Hexagon only)">;
-def ffixed_r19: Flag<["-"], "ffixed-r19">, Group<m_Group>,
-  HelpText<"Reserve register r19 (Hexagon/x86_64 only; x86_64 requires APX EGPR)">;
-// Deliberately in m_Group, not m_hexagon_Features_Group: the latter is swept
-// up by handleTargetFeaturesGroup(), which would turn this into a bogus
-// "+scs-reg=" target feature.  It is translated explicitly in Hexagon.cpp.
-def mhexagon_scs_reg : Joined<["-"], "mscs-reg=">,
-  Group<m_Group>,
-  HelpText<"Register holding the shadow call stack pointer: one of the "
-           "callee-saved registers r16-r27, default r18 (Hexagon only). "
-           "The chosen register must also be reserved with -ffixed-<reg>.">;
-} // let Flags = [TargetSpecific]
-def mmemops : Flag<["-"], "mmemops">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of memop instructions">;
-def mno_memops : Flag<["-"], "mno-memops">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of memop instructions">;
-def mpackets : Flag<["-"], "mpackets">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of instruction packets">;
-def mno_packets : Flag<["-"], "mno-packets">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of instruction packets">;
-def mnvj : Flag<["-"], "mnvj">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of new-value jumps">;
-def mno_nvj : Flag<["-"], "mno-nvj">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of new-value jumps">;
-def mnvs : Flag<["-"], "mnvs">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable generation of new-value stores">;
-def mno_nvs : Flag<["-"], "mno-nvs">, Group<m_hexagon_Features_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable generation of new-value stores">;
-def mcabac: Flag<["-"], "mcabac">, Group<m_hexagon_Features_Group>,
-  HelpText<"Enable CABAC instructions">;
-
-// SPARC feature flags
-let Flags = [TargetSpecific] in {
-def mfpu : Flag<["-"], "mfpu">, Group<m_sparc_Features_Group>;
-def mno_fpu : Flag<["-"], "mno-fpu">, Group<m_sparc_Features_Group>;
-def mfsmuld : Flag<["-"], "mfsmuld">, Group<m_sparc_Features_Group>;
-def mno_fsmuld : Flag<["-"], "mno-fsmuld">, Group<m_sparc_Features_Group>;
-def mpopc : Flag<["-"], "mpopc">, Group<m_sparc_Features_Group>;
-def mno_popc : Flag<["-"], "mno-popc">, Group<m_sparc_Features_Group>;
-def mvis : Flag<["-"], "mvis">, Group<m_sparc_Features_Group>;
-def mno_vis : Flag<["-"], "mno-vis">, Group<m_sparc_Features_Group>;
-def mvis2 : Flag<["-"], "mvis2">, Group<m_sparc_Features_Group>;
-def mno_vis2 : Flag<["-"], "mno-vis2">, Group<m_sparc_Features_Group>;
-def mvis3 : Flag<["-"], "mvis3">, Group<m_sparc_Features_Group>;
-def mno_vis3 : Flag<["-"], "mno-vis3">, Group<m_sparc_Features_Group>;
-def mhard_quad_float : Flag<["-"], "mhard-quad-float">, Group<m_sparc_Features_Group>;
-def msoft_quad_float : Flag<["-"], "msoft-quad-float">, Group<m_sparc_Features_Group>;
-def mv8plus : Flag<["-"], "mv8plus">, Group<m_sparc_Features_Group>,
-  HelpText<"Enable V8+ mode, allowing use of 64-bit V9 instructions in 32-bit code">;
-def mno_v8plus : Flag<["-"], "mno-v8plus">, Group<m_sparc_Features_Group>,
-  HelpText<"Disable V8+ mode">;
-def mfix_gr712rc : Flag<["-"], "mfix-gr712rc">, Group<m_sparc_Features_Group>,
-  HelpText<"Enable workarounds for GR712RC errata">;
-def mfix_ut700 : Flag<["-"], "mfix-ut700">, Group<m_sparc_Features_Group>,
-  HelpText<"Enable workarounds for UT700 errata">;
-foreach i = 1 ... 7 in
-  def ffixed_g#i : Flag<["-"], "ffixed-g"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the G"#i#" register (SPARC only)">;
-foreach i = 0 ... 5 in
-  def ffixed_o#i : Flag<["-"], "ffixed-o"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the O"#i#" register (SPARC only)">;
-foreach i = 0 ... 7 in
-  def ffixed_l#i : Flag<["-"], "ffixed-l"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the L"#i#" register (SPARC only)">;
-foreach i = 0 ... 5 in
-  def ffixed_i#i : Flag<["-"], "ffixed-i"#i>, Group<m_sparc_Features_Group>,
-    HelpText<"Reserve the I"#i#" register (SPARC only)">;
-} // let Flags = [TargetSpecific]
-
-// M68k features flags
-let Flags = [TargetSpecific] in {
-def m68000 : Flag<["-"], "m68000">, Group<m_m68k_Features_Group>;
-def m68010 : Flag<["-"], "m68010">, Group<m_m68k_Features_Group>;
-def m68020 : Flag<["-"], "m68020">, Group<m_m68k_Features_Group>;
-def m68030 : Flag<["-"], "m68030">, Group<m_m68k_Features_Group>;
-def m68040 : Flag<["-"], "m68040">, Group<m_m68k_Features_Group>;
-def m68060 : Flag<["-"], "m68060">, Group<m_m68k_Features_Group>;
-
-def m68881 : Flag<["-"], "m68881">, Group<m_m68k_Features_Group>;
-
-foreach i = {0-6} in
-  def ffixed_a#i : Flag<["-"], "ffixed-a"#i>, Group<m_m68k_Features_Group>,
-    HelpText<"Reserve the a"#i#" register (M68k only)">;
-foreach i = {0-7} in
-  def ffixed_d#i : Flag<["-"], "ffixed-d"#i>, Group<m_m68k_Features_Group>,
-    HelpText<"Reserve the d"#i#" register (M68k only)">;
-} // let Flags = [TargetSpecific]
-
 // X86 feature flags
 let Flags = [TargetSpecific] in {
+def ffixed_r19: Flag<["-"], "ffixed-r19">, Group<m_Group>,
+  HelpText<"Reserve register r19 (x86_64 only; requires APX EGPR)">;
 def mx87 : Flag<["-"], "mx87">, Group<m_x86_Features_Group>;
 def mno_x87 : Flag<["-"], "mno-x87">, Group<m_x86_Features_Group>;
 def m80387 : Flag<["-"], "m80387">, Alias<mx87>;
@@ -5738,19 +5031,14 @@ def ffixed_edi : Flag<["-"], "ffixed-edi">, Group<m_Group>,
                  HelpText<"Reserve the edi register (x86 only)">;
 foreach i = {8, 10-15} in
     def ffixed_r#i : Flag<["-"], "ffixed-r"#i>, Group<m_Group>,
-    HelpText<"Reserve the r"#i#" register (Hexagon/x86_64 only)">;
+    HelpText<"Reserve the r"#i#" register (x86_64 only)">;
 foreach i = {16-18,20-31} in
     def ffixed_r#i : Flag<["-"], "ffixed-r"#i>, Group<m_Group>,
-    HelpText<"Reserve the r"#i#" register (Hexagon/x86_64 only; x86_64 requires APX EGPR)">;
+    HelpText<"Reserve the r"#i#" register (x86_64 only; requires APX EGPR)">;
 
 } // let Flags = [TargetSpecific]
 
 // VE feature flags
-let Flags = [TargetSpecific] in {
-def mvevpu : Flag<["-"], "mvevpu">, Group<m_ve_Features_Group>,
-  HelpText<"Emit VPU instructions for VE">;
-def mno_vevpu : Flag<["-"], "mno-vevpu">, Group<m_ve_Features_Group>;
-} // let Flags = [TargetSpecific]
 
 // Unsupported X86 feature flags (triggers a warning)
 def m3dnow : Flag<["-"], "m3dnow">;
@@ -5899,7 +5187,6 @@ include "FlangOptions.td"
 let Flags = [TargetSpecific] in {
 defm android_pad_segment : BooleanFFlag<"android-pad-segment">, Group<f_Group>;
 } // let Flags = [TargetSpecific]
-
 
 //===----------------------------------------------------------------------===//
 // Target Options (cc1 + cc1as)
@@ -6549,7 +5836,6 @@ def mframe_pointer_EQ : Joined<["-"], "mframe-pointer=">,
   HelpText<"Specify which frame pointers to retain.">, Values<"all,non-leaf,non-leaf-no-reserve,reserved,none">,
   NormalizedValuesScope<"CodeGenOptions::FramePointerKind">, NormalizedValues<["All", "NonLeaf", "NonLeafNoReserve", "Reserved", "None"]>,
   MarshallingInfoEnum<CodeGenOpts<"FramePointer">, "None">;
-
 
 def dependent_lib : Joined<["--"], "dependent-lib=">,
   HelpText<"Add dependent library">,
