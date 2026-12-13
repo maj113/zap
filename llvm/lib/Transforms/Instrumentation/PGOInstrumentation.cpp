@@ -1071,27 +1071,6 @@ void PGOUseFunc::populateCoverage() {
       llvm::setBranchWeights(*BB.getTerminator(), Weights,
                              /*IsExpected=*/false);
   }
-
-  unsigned NumCorruptCoverage = 0;
-  CycleInfo CI;
-  CI.compute(F);
-  BranchProbabilityInfo BPI(F, CI);
-  BlockFrequencyInfo BFI(F, BPI, CI);
-  auto IsBlockDead = [&](const BasicBlock &BB) -> std::optional<bool> {
-    if (auto C = BFI.getBlockProfileCount(&BB))
-      return C == 0;
-    return {};
-  };
-  for (auto &BB : F) {
-    // In some cases it is possible to find a covered block that has no covered
-    // successors, e.g., when a block calls a function that may call exit(). In
-    // those cases, BFI could find its successor to be covered while BCI could
-    // find its successor to be dead.
-    const bool &Cov = Coverage[&BB];
-    if (Cov == IsBlockDead(BB).value_or(false)) {
-      ++NumCorruptCoverage;
-    }
-  }
 }
 
 // Populate the counters from instrumented BBs to all BBs.

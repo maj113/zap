@@ -260,10 +260,6 @@ shouldBeDeferred(Function *Caller, TargetTransformInfo &CallerTTI,
 }
 
 namespace llvm {
-static raw_ostream &operator<<(raw_ostream &R, const ore::NV &Arg) {
-  return R << Arg.Val;
-}
-
 template <class RemarkT>
 decltype(auto) operator<<(RemarkT &&R, const InlineCost &IC) {
   using namespace ore;

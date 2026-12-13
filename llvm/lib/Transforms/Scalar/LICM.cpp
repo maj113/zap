@@ -162,14 +162,13 @@ struct LoopInvariantCodeMotion {
                  bool LoopNestMode = false);
 
   LoopInvariantCodeMotion(const ScalarOptions &Opts, const LICMOptions &LO)
-      : Opts(Opts),
-        LicmMssaOptCap(LO.MssaOptCap.value_or(Opts.licm_mssa_optimization_cap)),
+      : LicmMssaOptCap(
+            LO.MssaOptCap.value_or(Opts.licm_mssa_optimization_cap)),
         LicmMssaNoAccForPromotionCap(LO.MssaNoAccForPromotionCap.value_or(
             Opts.licm_mssa_max_acc_promotion)),
         LicmAllowSpeculation(LO.AllowSpeculation) {}
 
 private:
-  const ScalarOptions &Opts;
   unsigned LicmMssaOptCap;
   unsigned LicmMssaNoAccForPromotionCap;
   bool LicmAllowSpeculation;

@@ -324,13 +324,13 @@ private:
 class PGOCounterPromoterHelper : public LoadAndStorePromoter {
 public:
   PGOCounterPromoterHelper(
-      const InstrumentationOptions &Opts, Instruction *L, Instruction *S,
-      SSAUpdater &SSA, Value *Init, BasicBlock *PH,
-      ArrayRef<BasicBlock *> ExitBlocks, ArrayRef<Instruction *> InsertPts,
+      Instruction *L, Instruction *S, SSAUpdater &SSA, Value *Init,
+      BasicBlock *PH, ArrayRef<BasicBlock *> ExitBlocks,
+      ArrayRef<Instruction *> InsertPts,
       DenseMap<Loop *, SmallVector<LoadStorePair, 8>> &LoopToCands,
       LoopInfo &LI, bool IsAtomic)
-      : LoadAndStorePromoter({L, S}, SSA), Opts(Opts), Store(S),
-        ExitBlocks(ExitBlocks), InsertPts(InsertPts),
+      : LoadAndStorePromoter({L, S}, SSA), Store(S), ExitBlocks(ExitBlocks),
+        InsertPts(InsertPts),
         LoopToCandidates(LoopToCands), LI(LI), IsAtomic(IsAtomic) {
     assert(isa<LoadInst>(L));
     assert(isa<StoreInst>(S));
@@ -380,7 +380,6 @@ public:
   }
 
 private:
-  const InstrumentationOptions &Opts;
   Instruction *Store;
   ArrayRef<BasicBlock *> ExitBlocks;
   ArrayRef<Instruction *> InsertPts;
@@ -487,7 +486,7 @@ private:
       }
 
       PGOCounterPromoterHelper Promoter(
-          Opts, Cand.first, Cand.second, SSA, InitVal, L.getLoopPreheader(),
+          Cand.first, Cand.second, SSA, InitVal, L.getLoopPreheader(),
           ExitBlocks, InsertPts, LoopToCandidates, LI, IsAtomic);
       Promoter.run(SmallVector<Instruction *, 2>({Cand.first, Cand.second}));
 
