@@ -50,7 +50,6 @@ if (LLVM_LIB_WERROR_GLOBAL_CTORS)
       LLVMCore
       LLVMCoroutines
       LLVMDebugInfoCodeView
-      LLVMFrontendOpenMP
       LLVMInstCombine
       LLVMInstrumentation
       LLVMLTO

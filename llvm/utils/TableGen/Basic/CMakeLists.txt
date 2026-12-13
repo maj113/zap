@@ -12,7 +12,6 @@ add_llvm_library(LLVMTableGenBasic OBJECT EXCLUDE_FROM_ALL DISABLE_LLVM_LINK_LLV
   ARMTargetDefEmitter.cpp
   Attributes.cpp
   CodeGenIntrinsics.cpp
-  DirectiveEmitter.cpp
   IntrinsicEmitter.cpp
   OptEmitter.cpp
   OptionParserEmitter.cpp

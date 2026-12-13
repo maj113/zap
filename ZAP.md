@@ -143,8 +143,6 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `BinaryFormat` (`Dwarf`, `Magic`, `COFF`, `ELF` with x86-64/i386/AArch64 relocations, `MachO`, `SFrame`, `Swift`) | Format constants for emission and file-type detection (ZapTargets cut the target-specific parts). Swift stays for Mach-O reflection sections (Phase 2); DXContainer is deleted. |
 | `Frontend/Driver` | `CodeGenOptions` helpers shared by clang's backend setup. |
 | `Frontend/Debug` | Debug-info option enums shared by the clang driver and frontend. |
-| `Frontend/OpenMP`, `Frontend/Directive`, `Frontend/Atomic` | clang's OpenMP implementation (OMP.td tables in Basic/AST/Parse/Sema/Serialization, OMPIRBuilder in CodeGen); goes with the Phase 2 removal of OpenMP from clang. |
-| `Frontend/Offloading` | Only `emitOffloadingEntry` remains (clang CUDA/HIP registration, OMPIRBuilder); Phase 2 with CUDA/HIP/OpenMP offloading. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
 | `WindowsDriver` | MSVC and Windows SDK discovery for the clang driver and lld-link. |
 | `WindowsManifest` | Manifest merging in lld-link (`/manifest:embed`). |
@@ -262,10 +260,10 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 
 **Worker prerequisites** (pass 2 work queue; a worker runs many jobs in one process, so no job may
 leave state behind or read process-wide state another job set):
-1. The `cl::opt` registry (583 globals at the start of pass 2, 457 after wave 4) and the TableGen'd
-   library options: every option a constant
-   or a field of the explicit table (`BackendOptions.h`, ZapCore), which is plain data a worker resets
-   per job (`BackendOpts = {}`). Until then, workers are keyed by their `-mllvm` string.
+1. Done in wave 12: the `cl::opt` registry (583 globals at the start of pass 2) and the 591
+   TableGen'd library options are gone. Every option is a constant, or a field of the explicit
+   table (`BackendOptions.h`), which is plain data a worker resets per job
+   (`resetBackendOptions()`, which clang's in-process cc1 and lld's drivers already call).
 2. `-disable-free` (14 sites in clang's driver, cc1 and frontend): clang leaks each job's AST, IR and
    code generation memory on purpose; a worker must free it or run each job in an arena it drops
    (ZapClang, ZapMiddle, ZapCodegen).
@@ -351,17 +349,16 @@ installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`
 | Mechanism | Count | Where |
 |---|---:|---|
 | `STATISTIC` (each a global with a constructor and a registration) | 937 (0 after pass 2: deleted) | Transforms 412, CodeGen 290, Target 128, Analysis 63, MC 26 |
-| `cl::opt`/`cl::list`/`cl::bits`/`cl::alias` globals (register into the global option map before `main`) | 583 | CodeGen 322, Transforms 126, llvm/tools 41, IR 26, Analysis 22, Target 16 |
+| `cl::opt`/`cl::list`/`cl::bits`/`cl::alias` globals (register into the global option map before `main`) | 583 (0 after pass 2: the registry is deleted) | CodeGen 322, Transforms 126, llvm/tools 41, IR 26, Analysis 22, Target 16 |
 | `INITIALIZE_PASS*` (legacy PassRegistry, `call_once` + global `PassInfo`) | 270 | CodeGen 126, Target 76, Analysis 32, Transforms 31 |
 | Target registry (`RegisterTarget*`, `TargetRegistry` hooks called from `LLVMInitialize*`) | 31 | Target 26 |
 | `ManagedStatic` (lazy globals with `llvm_shutdown` destructors) | 31 | Support 24 |
 | `DEBUG_COUNTER` | 16 | Transforms 11 |
-| `MachinePassRegistry` nodes (`RegisterRegAlloc`, `RegisterScheduler`) | 9 | CodeGen 8 |
+| `MachinePassRegistry` nodes (`RegisterRegAlloc`, `RegisterScheduler`) | 9 (0 after pass 2: deleted) | CodeGen 8 |
 
 `lib/CMakeLists.txt` still lists the libraries allowed to have global constructors (the
 `-Wno-global-constructors` exemption); the list is the work queue. The `-mllvm` interface that
-clang and lld expose depends on the `cl::opt` registry, so it has to become an explicit options
-table first.
+clang and lld expose is the explicit table `BackendOptions.h`.
 
 ### Shipped compiler headers
 
@@ -378,19 +375,20 @@ Each slice's full list is in its report; the main items:
 The Phase 3 worker prerequisites above (1, 4, 5 and Support's part of 3 and 6) are ZapCore's first
 queue after the options table.
 
-Pass 2 so far: the `-mllvm` options the reference app sets live in one explicit table,
-`llvm/Support/BackendOptions.h` (a process-wide struct with constant defaults, no registration,
-parsed by `parseBackendOption`; CommandLine's parse loop offers it every argument first, so clang
-`-mllvm`, lld `-mllvm`/`/mllvm:`/`-plugin-opt` work unchanged). An option a retained clang or lld
-driver flag sets goes into this table when its slice folds the rest; every other `cl::opt` and
-library option becomes a constant. Removed: the host code of AIX, z/OS (with `AutoConvert`),
+Pass 2 so far: `CommandLine`'s option registry is deleted (wave 12). The options the reference app or a
+retained clang or lld driver flag sets live in one explicit table, `llvm/Support/BackendOptions.h`
+(a process-wide struct with constant defaults, no registration), which clang's `-mllvm` and cc1as,
+and lld's `-mllvm`, `/mllvm:` and `-plugin-opt=` parse by name (`parseBackendOptions`; an unknown
+name is an error). Every other `cl::opt` and TableGen'd library option is a constant (the
+`OptionsStruct` members are `static constexpr`); `CommandLine` keeps the tokenizers, response and
+configuration files and the version message. `-mllvm -help`, `-version` and `-print-options` are
+gone with the registry. Removed: the host code of AIX, z/OS (with `AutoConvert`),
 Solaris, the BSDs, Haiku, Fuchsia, Hurd, Emscripten and Cygwin in Support and the CMake modules;
 Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers and the backends no
 build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
 
-- Support tool infrastructure still called by retained code: `CommandLine`'s global option
-  registry and the TableGen'd library options. They go once their callers are cut; then the
-  `-mllvm` entry points call `parseBackendOption` directly. (`Timer` with
+- Support tool infrastructure still called by retained code: none of the option machinery (the
+  `LibraryOptionsContext` plumbing, now stateless, can go with its readers). (`Timer` with
   `-ftime-report`/`-time-passes`, `TimeProfiler`, `Statistic` with clang's
   `-save-stats`/`-stats-file`, `DebugCounter`, `Remarks`, `ToolDrivers/llvm-lib` and
   `GraphWriter` with every GraphViz viewer are deleted.)
@@ -398,8 +396,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   allocator switch (the snmalloc and mimalloc plumbing is deleted).
 - `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
   `-fexec-charset` go.
-- `Frontend/{OpenMP,Directive,Atomic,Offloading}`: delete with the Phase 2 removal of those
-  languages from clang (see ZapClang). `Frontend/HLSL` and `Frontend/OpenACC` are deleted.
+- `Frontend/{OpenMP,Directive,Atomic,Offloading}`, `Frontend/HLSL` and `Frontend/OpenACC` are
+  deleted (TableGen's directive emitter with them).
 - Build: the CMake still carries generic LLVM machinery (component libraries, export sets, install
   targets, distribution components, cross-compiled tblgen, multi-config, `LLVMExternalProjectUtils`,
   `runtimes`/`llvm/runtimes`); replace it with a direct build of the few retained libraries and
