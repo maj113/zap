@@ -30,7 +30,6 @@
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
@@ -41,7 +40,6 @@
 #include "clang/Lex/LiteralSupport.h"
 #include "clang/Lex/MacroArgs.h"
 #include "clang/Lex/MacroInfo.h"
-#include "clang/Lex/ModuleLoader.h"
 #include "clang/Lex/Pragma.h"
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Lex/PreprocessorOptions.h"
@@ -79,13 +77,12 @@ ExternalPreprocessorSource::~ExternalPreprocessorSource() = default;
 Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
                            DiagnosticsEngine &diags, const LangOptions &opts,
                            SourceManager &SM, HeaderSearch &Headers,
-                           ModuleLoader &TheModuleLoader,
                            IdentifierInfoLookup *IILookup, bool OwnsHeaders,
                            TranslationUnitKind TUKind)
     : PPOpts(PPOpts), Diags(&diags), LangOpts(opts),
       FileMgr(Headers.getFileMgr()), SourceMgr(SM),
       ScratchBuf(new ScratchBuffer(SourceMgr)), HeaderInfo(Headers),
-      TheModuleLoader(TheModuleLoader), ExternalSource(nullptr),
+      ExternalSource(nullptr),
       // As the language options may have not been loaded yet (when
       // deserializing an ASTUnit), adding keywords to the identifier table is
       // deferred to Preprocessor::Initialize().
@@ -184,7 +181,6 @@ void Preprocessor::Initialize(const TargetInfo &Target) {
 
   // Initialize information about built-ins.
   BuiltinInfo->InitializeTarget(Target);
-  HeaderInfo.setTarget(Target);
 
   // Populate the identifier table with info about keywords for the current language.
   Identifiers.AddKeywords(LangOpts);
@@ -245,10 +241,6 @@ Preprocessor::macros(bool IncludeExternalMacros) const {
     ReadMacrosFromExternalSource = true;
     ExternalSource->ReadDefinedMacros();
   }
-  // Make sure we cover all macros in visible modules.
-  for (const ModuleMacro &Macro : ModuleMacros)
-    Macros.try_emplace(Macro.II);
-
   return Macros;
 }
 
@@ -256,8 +248,7 @@ size_t Preprocessor::getTotalMemory() const {
   return BP.getTotalMemory()
     + llvm::capacity_in_bytes(MacroExpandedTokens)
     + Predefines.capacity() /* Predefines buffer. */
-    // FIXME: Include sizes from all submodules, and include MacroInfo sizes,
-    // and ModuleMacros.
+    // FIXME: Include MacroInfo sizes.
     + llvm::capacity_in_bytes(Macros)
     + llvm::capacity_in_bytes(PragmaPushMacroInfo)
     + llvm::capacity_in_bytes(PoisonReasons)
@@ -576,7 +567,7 @@ void Preprocessor::Lex(Token &Result) {
   while (!CurLexerCallback(*this, Result))
     ;
 
-  if (Result.is(tok::unknown) && TheModuleLoader.HadFatalFailure)
+  if (Result.is(tok::unknown) && HadFatalFailure)
     return;
 
   if (RecordCheckPoints && CurLexer &&
@@ -745,38 +736,6 @@ std::optional<Token> Preprocessor::peekNextPPToken() const {
   return Val;
 }
 
-// We represent the primary and partition names as 'Paths' which are sections
-// of the hierarchical access path for a clang module.  However for C++20
-// the periods in a name are just another character, and we will need to
-// flatten them into a string.
-std::string ModuleLoader::getFlatNameFromPath(ModuleIdPath Path) {
-  std::string Name;
-  if (Path.empty())
-    return Name;
-
-  for (auto &Piece : Path) {
-    assert(Piece.getIdentifierInfo() && Piece.getLoc().isValid());
-    if (!Name.empty())
-      Name += ".";
-    Name += Piece.getIdentifierInfo()->getName();
-  }
-  return Name;
-}
-
-void Preprocessor::makeModuleVisible(Module *M, SourceLocation Loc,
-                                     bool IncludeExports) {
-  VisibleModules.setVisible(
-      M, Loc, IncludeExports, [](Module *) {},
-      [&](ArrayRef<Module *> Path, Module *Conflict, StringRef Message) {
-        // FIXME: Include the path in the diagnostic.
-        // FIXME: Include the import location for the conflicting module.
-        Diag(Loc, diag::warn_module_conflict)
-            << Path[0]->getFullModuleName()
-            << Conflict->getFullModuleName()
-            << Message;
-      });
-}
-
 bool Preprocessor::FinishLexStringLiteral(Token &Result, std::string &String,
                                           const char *DiagnosticTag,
                                           bool AllowMacroExpansion) {
@@ -925,8 +884,6 @@ bool Preprocessor::isPPInSafeBufferOptOutRegion(SourceLocation &StartLoc) {
   StartLoc = CurrentSafeBufferOptOutStart;
   return InSafeBufferOptOutRegion;
 }
-
-ModuleLoader::~ModuleLoader() = default;
 
 CommentHandler::~CommentHandler() = default;
 

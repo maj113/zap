@@ -28,7 +28,6 @@
 #include "clang/AST/Type.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TargetInfo.h"
@@ -73,13 +72,6 @@ void *Decl::operator new(std::size_t Size, const ASTContext &Context,
 
   *PrefixPtr = ID.getRawValue();
 
-  // We leave the upper 16 bits to store the module IDs. 48 bits should be
-  // sufficient to store a declaration ID. See the comments in setOwningModuleID
-  // for details.
-  assert((*PrefixPtr < llvm::maskTrailingOnes<uint64_t>(48)) &&
-         "Current Implementation limits the number of module files to not "
-         "exceed 2^16. Contact Clang Developers to remove the limitation.");
-
   return Result;
 }
 
@@ -93,55 +85,7 @@ GlobalDeclID Decl::getGlobalID() const {
   if (!isFromASTFile())
     return GlobalDeclID();
   // See the comments in `Decl::operator new` for details.
-  uint64_t ID = *((const uint64_t *)this - 1);
-  return GlobalDeclID(ID & llvm::maskTrailingOnes<uint64_t>(48));
-}
-
-unsigned Decl::getOwningModuleID() const {
-  if (!isFromASTFile())
-    return 0;
-
-  uint64_t ID = *((const uint64_t *)this - 1);
-  return ID >> 48;
-}
-
-void Decl::setOwningModuleID(unsigned ID) {
-  assert(isFromASTFile() && "Only works on a deserialized declaration");
-  // Currently, we use 64 bits to store the GlobalDeclID and the module ID
-  // to save the space. See `Decl::operator new` for details. To make it,
-  // we split the higher 32 bits to 2 16bits for the module file index of
-  // GlobalDeclID and the module ID. This introduces a limitation that the
-  // number of modules can't exceed 2^16. (The number of module files should be
-  // less than the number of modules).
-  //
-  // It is counter-intuitive to store both the module file index and the
-  // module ID as it seems redundant. However, this is not true.
-  // The module ID may be different from the module file where it is serialized
-  // from for implicit template instantiations. See
-  // https://github.com/llvm/llvm-project/issues/101939
-  //
-  // If we reach the limitation, we have to remove the limitation by asking
-  // every deserialized declaration to pay for yet another 32 bits, or we have
-  // to review the above issue to decide what we should do for it.
-  assert((ID < llvm::maskTrailingOnes<unsigned>(16)) &&
-         "Current Implementation limits the number of modules to not exceed "
-         "2^16. Contact Clang Developers to remove the limitation.");
-  uint64_t *IDAddress = (uint64_t *)this - 1;
-  *IDAddress &= llvm::maskTrailingOnes<uint64_t>(48);
-  *IDAddress |= (uint64_t)ID << 48;
-}
-
-Module *Decl::getTopLevelOwningNamedModule() const {
-  if (getOwningModule() &&
-      getOwningModule()->getTopLevelModule()->isNamedModule())
-    return getOwningModule()->getTopLevelModule();
-
-  return nullptr;
-}
-
-Module *Decl::getOwningModuleSlow() const {
-  assert(isFromASTFile() && "Not from AST file?");
-  return getASTContext().getExternalSource()->getModule(getOwningModuleID());
+  return GlobalDeclID(*((const uint64_t *)this - 1));
 }
 
 const char *Decl::getDeclKindName() const {
@@ -355,12 +299,6 @@ void Decl::setLexicalDeclContext(DeclContext *DC) {
   } else {
     getMultipleDC()->LexicalDC = DC;
   }
-
-  assert(
-      ((getModuleOwnershipKind() != ModuleOwnershipKind::VisibleWhenImported &&
-        getModuleOwnershipKind() != ModuleOwnershipKind::VisiblePromoted) ||
-       getOwningModule()) &&
-      "hidden declaration has no owning module");
 }
 
 void Decl::setDeclContextsImpl(DeclContext *SemaDC, DeclContext *LexicalDC,
@@ -913,7 +851,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case FriendTemplate:
     case AccessSpec:
     case LinkageSpec:
-    case Export:
     case FileScopeAsm:
     case TopLevelStmt:
     case StaticAssert:
@@ -939,7 +876,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case ObjCImplementation:
     case ObjCCategory:
     case ObjCCategoryImpl:
-    case Import:
     case Empty:
     case LifetimeExtendedTemporary:
     case RequiresExprBody:
@@ -1069,75 +1005,12 @@ bool Decl::AccessDeclContextCheck() const {
   return true;
 }
 
-bool Decl::isInExportDeclContext() const {
-  const DeclContext *DC = getLexicalDeclContext();
-
-  while (DC && !isa<ExportDecl>(DC))
-    DC = DC->getLexicalParent();
-
-  return isa_and_nonnull<ExportDecl>(DC);
-}
-
-bool Decl::isModuleLocal() const {
-  if (isa<NamespaceDecl, TranslationUnitDecl>(this))
-    return false;
-  auto *M = getOwningModule();
-  return M && M->isNamedModule() &&
-         getModuleOwnershipKind() == ModuleOwnershipKind::ReachableWhenImported;
-}
-
-bool Decl::isInAnotherModuleUnit() const {
-  auto *M = getOwningModule();
-
-  if (!M)
-    return false;
-
-  // FIXME or NOTE: maybe we need to be clear about the semantics
-  // of clang header modules. e.g., if this lives in a clang header
-  // module included by the current unit, should we return false
-  // here?
-  //
-  // This is clear for header units as the specification says the
-  // header units live in a synthesised translation unit. So we
-  // can return false here.
-  M = M->getTopLevelModule();
-  if (!M->isNamedModule())
-    return false;
-
-  return M != getASTContext().getCurrentNamedModule();
-}
-
-bool Decl::isInCurrentModuleUnit() const {
-  auto *M = getOwningModule();
-
-  if (!M || !M->isNamedModule())
-    return false;
-
-  return M == getASTContext().getCurrentNamedModule();
-}
-
 bool Decl::shouldEmitInExternalSource() const {
   ExternalASTSource *Source = getASTContext().getExternalSource();
   if (!Source)
     return false;
 
   return Source->hasExternalDefinitions(this) == ExternalASTSource::EK_Always;
-}
-
-bool Decl::isFromExplicitGlobalModule() const {
-  return getOwningModule() && getOwningModule()->isExplicitGlobalModule();
-}
-
-bool Decl::isFromGlobalModule() const {
-  return getOwningModule() && getOwningModule()->isGlobalModule();
-}
-
-bool Decl::isInNamedModule() const {
-  return getOwningModule() && getOwningModule()->isNamedModule();
-}
-
-bool Decl::isFromHeaderUnit() const {
-  return getOwningModule() && getOwningModule()->isHeaderUnit();
 }
 
 static Decl::Kind getKind(const Decl *D) { return D->getKind(); }
@@ -1331,7 +1204,7 @@ bool DeclContext::isTransparentContext() const {
   if (getDeclKind() == Decl::Enum)
     return !cast<EnumDecl>(this)->isScoped();
 
-  return isa<LinkageSpecDecl, ExportDecl>(this);
+  return isa<LinkageSpecDecl>(this);
 }
 
 static bool isLinkageSpecContext(const DeclContext *DC,
@@ -1368,7 +1241,7 @@ bool DeclContext::Encloses(const DeclContext *DC) const {
     return getPrimaryContext()->Encloses(DC);
 
   for (; DC; DC = DC->getParent())
-    if (!isa<LinkageSpecDecl, ExportDecl>(DC) &&
+    if (!isa<LinkageSpecDecl>(DC) &&
         DC->getPrimaryContext() == this)
       return true;
   return false;
@@ -1379,7 +1252,7 @@ bool DeclContext::LexicallyEncloses(const DeclContext *DC) const {
     return getPrimaryContext()->LexicallyEncloses(DC);
 
   for (; DC; DC = DC->getLexicalParent())
-    if (!isa<LinkageSpecDecl, ExportDecl>(DC) &&
+    if (!isa<LinkageSpecDecl>(DC) &&
         DC->getPrimaryContext() == this)
       return true;
   return false;
@@ -1398,7 +1271,6 @@ DeclContext *DeclContext::getPrimaryContext() {
   switch (getDeclKind()) {
   case Decl::ExternCContext:
   case Decl::LinkageSpec:
-  case Decl::Export:
   case Decl::TopLevelStmt:
   case Decl::Block:
   case Decl::Captured:
@@ -1477,7 +1349,7 @@ void DeclContext::collectAllContexts(SmallVectorImpl<DeclContext *> &Contexts) {
 std::pair<Decl *, Decl *>
 DeclContext::BuildDeclChain(ArrayRef<Decl *> Decls,
                             bool FieldsAlreadyLoaded) {
-  // Build up a chain of declarations via the Decl::NextInContextAndBits field.
+  // Build up a chain of declarations via the Decl::NextInContext field.
   Decl *FirstNewDecl = nullptr;
   Decl *PrevDecl = nullptr;
   for (auto *D : Decls) {
@@ -1485,7 +1357,7 @@ DeclContext::BuildDeclChain(ArrayRef<Decl *> Decls,
       continue;
 
     if (PrevDecl)
-      PrevDecl->NextInContextAndBits.setPointer(D);
+      PrevDecl->NextInContext = D;
     else
       FirstNewDecl = D;
 
@@ -1536,7 +1408,7 @@ DeclContext::LoadLexicalDeclsFromExternalStorage() const {
   Decl *ExternalFirst, *ExternalLast;
   std::tie(ExternalFirst, ExternalLast) =
       BuildDeclChain(Decls, FieldsAlreadyLoaded);
-  ExternalLast->NextInContextAndBits.setPointer(FirstDecl);
+  ExternalLast->NextInContext = FirstDecl;
   FirstDecl = ExternalFirst;
   if (!LastDecl)
     LastDecl = ExternalLast;
@@ -1574,7 +1446,7 @@ bool DeclContext::decls_empty() const {
 
 bool DeclContext::containsDecl(Decl *D) const {
   return (D->getLexicalDeclContext() == this &&
-          (D->NextInContextAndBits.getPointer() || D == LastDecl));
+          (D->NextInContext || D == LastDecl));
 }
 
 /// shouldBeHidden - Determine whether a declaration which was declared
@@ -1619,7 +1491,7 @@ static bool shouldBeHidden(NamedDecl *D) {
 void DeclContext::removeDecl(Decl *D) {
   assert(D->getLexicalDeclContext() == this &&
          "decl being removed from non-lexical context");
-  assert((D->NextInContextAndBits.getPointer() || D == LastDecl) &&
+  assert((D->NextInContext || D == LastDecl) &&
          "decl is not in decls list");
 
   // Remove D from the decl chain.  This is O(n) but hopefully rare.
@@ -1627,12 +1499,12 @@ void DeclContext::removeDecl(Decl *D) {
     if (D == LastDecl)
       FirstDecl = LastDecl = nullptr;
     else
-      FirstDecl = D->NextInContextAndBits.getPointer();
+      FirstDecl = D->NextInContext;
   } else {
-    for (Decl *I = FirstDecl; true; I = I->NextInContextAndBits.getPointer()) {
+    for (Decl *I = FirstDecl; true; I = I->NextInContext) {
       assert(I && "decl not found in linked list");
-      if (I->NextInContextAndBits.getPointer() == D) {
-        I->NextInContextAndBits.setPointer(D->NextInContextAndBits.getPointer());
+      if (I->NextInContext == D) {
+        I->NextInContext = D->NextInContext;
         if (D == LastDecl) LastDecl = I;
         break;
       }
@@ -1640,7 +1512,7 @@ void DeclContext::removeDecl(Decl *D) {
   }
 
   // Mark that D is no longer in the decl chain.
-  D->NextInContextAndBits.setPointer(nullptr);
+  D->NextInContext = nullptr;
 
   // Remove D from the lookup table if necessary.
   if (isa<NamedDecl>(D)) {
@@ -1686,7 +1558,7 @@ void DeclContext::addHiddenDecl(Decl *D) {
          "Decl already inserted into a DeclContext");
 
   if (FirstDecl) {
-    LastDecl->NextInContextAndBits.setPointer(D);
+    LastDecl->NextInContext = D;
     LastDecl = D;
   } else {
     FirstDecl = LastDecl = D;
@@ -1696,13 +1568,6 @@ void DeclContext::addHiddenDecl(Decl *D) {
   // update its class-specific state.
   if (auto *Record = dyn_cast<CXXRecordDecl>(this))
     Record->addedMember(D);
-
-  // If this is a newly-created (not de-serialized) import declaration, wire
-  // it in to the list of local import declarations.
-  if (!D->isFromASTFile()) {
-    if (auto *Import = dyn_cast<ImportDecl>(D))
-      D->getASTContext().addedLocalImportDecl(Import);
-  }
 }
 
 void DeclContext::addDecl(Decl *D) {
@@ -1785,7 +1650,7 @@ void DeclContext::buildLookupImpl(DeclContext *DCtx, bool Internal) {
 DeclContext::lookup_result
 DeclContext::lookup(DeclarationName Name) const {
   // For transparent DeclContext, we should lookup in their enclosing context.
-  if (getDeclKind() == Decl::LinkageSpec || getDeclKind() == Decl::Export)
+  if (getDeclKind() == Decl::LinkageSpec)
     return getParent()->lookup(Name);
 
   return getPrimaryContext()->lookupImpl(Name, this);
@@ -1796,7 +1661,7 @@ DeclContext::lookupImpl(DeclarationName Name,
                         const DeclContext *OriginalLookupDC) const {
   assert(this == getPrimaryContext() &&
          "lookupImpl should only be called with primary DC!");
-  assert(getDeclKind() != Decl::LinkageSpec && getDeclKind() != Decl::Export &&
+  assert(getDeclKind() != Decl::LinkageSpec &&
          "We shouldn't lookup in transparent DC.");
 
   // If we have an external source, ensure that any later redeclarations of this
@@ -1857,7 +1722,7 @@ DeclContext::lookupImpl(DeclarationName Name,
 DeclContext::lookup_result
 DeclContext::noload_lookup(DeclarationName Name) {
   // For transparent DeclContext, we should lookup in their enclosing context.
-  if (getDeclKind() == Decl::LinkageSpec || getDeclKind() == Decl::Export)
+  if (getDeclKind() == Decl::LinkageSpec)
     return getParent()->noload_lookup(Name);
 
   DeclContext *PrimaryContext = getPrimaryContext();

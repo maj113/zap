@@ -87,16 +87,7 @@ ObjCContainerDecl::getIvarDecl(IdentifierInfo *Id) const {
 
 // Get the local instance/class method declared in this interface.
 ObjCMethodDecl *
-ObjCContainerDecl::getMethod(Selector Sel, bool isInstance,
-                             bool AllowHidden) const {
-  // If this context is a hidden protocol definition, don't find any
-  // methods there.
-  if (const auto *Proto = dyn_cast<ObjCProtocolDecl>(this)) {
-    if (const ObjCProtocolDecl *Def = Proto->getDefinition())
-      if (!Def->isUnconditionallyVisible() && !AllowHidden)
-        return nullptr;
-  }
-
+ObjCContainerDecl::getMethod(Selector Sel, bool isInstance) const {
   // Since instance & class methods can have the same name, the loop below
   // ensures we get the correct method.
   //
@@ -176,14 +167,6 @@ ObjCPropertyDecl *
 ObjCPropertyDecl::findPropertyDecl(const DeclContext *DC,
                                    const IdentifierInfo *propertyID,
                                    ObjCPropertyQueryKind queryKind) {
-  // If this context is a hidden protocol definition, don't find any
-  // property.
-  if (const auto *Proto = dyn_cast<ObjCProtocolDecl>(DC)) {
-    if (const ObjCProtocolDecl *Def = Proto->getDefinition())
-      if (!Def->isUnconditionallyVisible())
-        return nullptr;
-  }
-
   // If context is class, then lookup property in its visible extensions.
   // This comes before property is looked up in primary class.
   if (auto *IDecl = dyn_cast<ObjCInterfaceDecl>(DC)) {
@@ -247,13 +230,6 @@ ObjCPropertyDecl *ObjCContainerDecl::getProperty(const IdentifierInfo *Id,
 ObjCPropertyDecl *ObjCContainerDecl::FindPropertyDeclaration(
     const IdentifierInfo *PropertyId,
     ObjCPropertyQueryKind QueryKind) const {
-  // Don't find properties within hidden protocol definitions.
-  if (const auto *Proto = dyn_cast<ObjCProtocolDecl>(this)) {
-    if (const ObjCProtocolDecl *Def = Proto->getDefinition())
-      if (!Def->isUnconditionallyVisible())
-        return nullptr;
-  }
-
   // Search the extensions of a class first; they override what's in
   // the class itself.
   if (const auto *ClassDecl = dyn_cast<ObjCInterfaceDecl>(this)) {
@@ -1019,8 +995,7 @@ ObjCMethodDecl *ObjCMethodDecl::getNextRedeclarationImpl() {
   if (!Redecl && isRedeclaration()) {
     // This is the last redeclaration, go back to the first method.
     return cast<ObjCContainerDecl>(CtxD)->getMethod(getSelector(),
-                                                    isInstanceMethod(),
-                                                    /*AllowHidden=*/true);
+                                                    isInstanceMethod());
   }
 
   return Redecl ? Redecl : this;
@@ -1053,8 +1028,7 @@ ObjCMethodDecl *ObjCMethodDecl::getCanonicalDecl() {
   if (isRedeclaration()) {
     // It is possible that we have not done deserializing the ObjCMethod yet.
     ObjCMethodDecl *MD =
-        cast<ObjCContainerDecl>(CtxD)->getMethod(Sel, isInstanceMethod(),
-                                                 /*AllowHidden=*/true);
+        cast<ObjCContainerDecl>(CtxD)->getMethod(Sel, isInstanceMethod());
     return MD ? MD : this;
   }
 
@@ -1260,8 +1234,7 @@ static void CollectOverriddenMethodsRecurse(const ObjCContainerDecl *Container,
     if (MovedToSuper)
       if (ObjCMethodDecl *
             Overridden = Container->getMethod(Method->getSelector(),
-                                              Method->isInstanceMethod(),
-                                              /*AllowHidden=*/true))
+                                              Method->isInstanceMethod()))
         if (Method != Overridden) {
           // We found an override at this category; there is no need to look
           // into its protocols.
@@ -1277,8 +1250,7 @@ static void CollectOverriddenMethodsRecurse(const ObjCContainerDecl *Container,
   // Check whether we have a matching method at this level.
   if (const ObjCMethodDecl *
         Overridden = Container->getMethod(Method->getSelector(),
-                                          Method->isInstanceMethod(),
-                                          /*AllowHidden=*/true))
+                                          Method->isInstanceMethod()))
     if (Method != Overridden) {
       // We found an override at this level; there is no need to look
       // into other protocols or categories.
@@ -1327,8 +1299,7 @@ static void collectOverriddenMethodsSlow(const ObjCMethodDecl *Method,
     // Start searching for overridden methods using the method from the
     // interface as starting point.
     if (const ObjCMethodDecl *IFaceMeth = ID->getMethod(Method->getSelector(),
-                                                    Method->isInstanceMethod(),
-                                                    /*AllowHidden=*/true))
+                                                    Method->isInstanceMethod()))
       Method = IFaceMeth;
     CollectOverriddenMethods(ID, Method, overridden);
 
@@ -1340,8 +1311,7 @@ static void collectOverriddenMethodsSlow(const ObjCMethodDecl *Method,
     // Start searching for overridden methods using the method from the
     // interface as starting point.
     if (const ObjCMethodDecl *IFaceMeth = ID->getMethod(Method->getSelector(),
-                                                     Method->isInstanceMethod(),
-                                                     /*AllowHidden=*/true))
+                                                     Method->isInstanceMethod()))
       Method = IFaceMeth;
     CollectOverriddenMethods(ID, Method, overridden);
 
@@ -1358,8 +1328,7 @@ void ObjCMethodDecl::getOverriddenMethods(
 
   if (Method->isRedeclaration()) {
     Method = cast<ObjCContainerDecl>(Method->getDeclContext())
-                 ->getMethod(Method->getSelector(), Method->isInstanceMethod(),
-                             /*AllowHidden=*/true);
+                 ->getMethod(Method->getSelector(), Method->isInstanceMethod());
   }
 
   if (Method->isOverriding()) {
@@ -1993,10 +1962,8 @@ ObjCMethodDecl *ObjCProtocolDecl::lookupMethod(Selector Sel,
                                                bool isInstance) const {
   ObjCMethodDecl *MethodDecl = nullptr;
 
-  // If there is no definition or the definition is hidden, we don't find
-  // anything.
-  const ObjCProtocolDecl *Def = getDefinition();
-  if (!Def || !Def->isUnconditionallyVisible())
+  // If there is no definition, we don't find anything.
+  if (!getDefinition())
     return nullptr;
 
   if ((MethodDecl = getMethod(Sel, isInstance)))

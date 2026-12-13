@@ -212,12 +212,6 @@ public:
                                            const LangOptions &LangOpts,
                                            const llvm::Triple &Triple);
 
-  /// Compute the context hash - a string that uniquely identifies compiler
-  /// settings.
-  /// This is currently used mainly for distinguishing different variants of the
-  /// same implicitly-built Clang module.
-  std::string computeContextHash() const;
-
   /// Reset all of the options that are not considered when building a
   /// module.
   void resetNonModularOptions();

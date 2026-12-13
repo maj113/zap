@@ -3225,13 +3225,9 @@ CGDebugInfo::CreateTypeDefinition(const RecordType *Ty) {
 
 llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
                                                   bool CreateSkeletonCU) {
-  // Use the Module pointer as the key into the cache. This is a
-  // nullptr if the "Module" is a PCH, which is safe because we don't
-  // support chained PCH debug info, so there can only be a single PCH.
-  const Module *M = Mod.getModuleOrNull();
-  auto ModRef = ModuleCache.find(M);
-  if (ModRef != ModuleCache.end())
-    return cast<llvm::DIModule>(ModRef->second);
+  // Chained PCH debug info is not supported, so there is only a single PCH.
+  if (PCHModuleRef)
+    return cast<llvm::DIModule>(PCHModuleRef);
 
   // Macro definitions that were defined with "-D" on the command line.
   SmallString<128> ConfigMacros;
@@ -3261,8 +3257,6 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
     }
   }
 
-  bool IsRootModule = M ? !M->Parent : true;
-
   // Return a StringRef to the remapped Path.
   auto RemapPath = [this](StringRef Path) -> std::string {
     std::string Remapped = remapDIPath(Path);
@@ -3277,16 +3271,10 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
     return Relative.str();
   };
 
-  if (CreateSkeletonCU && IsRootModule && !Mod.getASTFile().empty()) {
-    // PCH files don't have a signature field in the control block,
-    // but LLVM detects skeleton CUs by looking for a non-zero DWO id.
-    // We use the lower 64 bits for debug info.
-
-    uint64_t Signature = 0;
-    if (const auto &ModSig = Mod.getSignature())
-      Signature = ModSig.truncatedValue();
-    else
-      Signature = ~1ULL;
+  if (CreateSkeletonCU && !Mod.getASTFile().empty()) {
+    // PCH files don't have a signature, but LLVM detects skeleton CUs by
+    // looking for a non-zero DWO id.
+    const uint64_t Signature = ~1ULL;
 
     llvm::DIBuilder DIB(CGM.getModule());
     SmallString<0> PCM;
@@ -3306,10 +3294,6 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
     DIB.finalize();
   }
 
-  llvm::DIModule *Parent =
-      IsRootModule ? nullptr
-                   : getOrCreateModuleRef(ASTSourceDescriptor(*M->Parent),
-                                          CreateSkeletonCU);
   StringRef IncludePath = Mod.getPath();
   if (!CGM.getCodeGenOpts().DebugRecordSysroot) {
     StringRef Sysroot = CGM.getHeaderSearchOpts().Sysroot;
@@ -3317,9 +3301,9 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
       IncludePath = "";
   }
   llvm::DIModule *DIMod =
-      DBuilder.createModule(Parent, Mod.getModuleName(), ConfigMacros,
+      DBuilder.createModule(nullptr, Mod.getModuleName(), ConfigMacros,
                             RemapPath(IncludePath));
-  ModuleCache[M].reset(DIMod);
+  PCHModuleRef.reset(DIMod);
   return DIMod;
 }
 
@@ -3779,35 +3763,15 @@ llvm::DIType *CGDebugInfo::getOrCreateType(QualType Ty, llvm::DIFile *Unit) {
 }
 
 llvm::DIModule *CGDebugInfo::getParentModuleOrNull(const Decl *D) {
-  // A forward declaration inside a module header does not belong to the module.
+  // A forward declaration inside a PCH does not belong to it.
   if (isa<RecordDecl>(D) && !cast<RecordDecl>(D)->getDefinition())
     return nullptr;
   if (DebugTypeExtRefs && D->isFromASTFile()) {
-    // Record a reference to an imported clang module or precompiled header.
+    // Record a reference to the precompiled header.
     auto *Reader = CGM.getContext().getExternalSource();
-    auto Idx = D->getOwningModuleID();
-    auto Info = Reader->getSourceDescriptor(Idx);
+    auto Info = Reader->getSourceDescriptor();
     if (Info)
       return getOrCreateModuleRef(*Info, /*SkeletonCU=*/true);
-  } else if (ClangModuleMap) {
-    // We are building a clang module or a precompiled header.
-    //
-    // TODO: When D is a CXXRecordDecl or a C++ Enum, the ODR applies
-    // and it wouldn't be necessary to specify the parent scope
-    // because the type is already unique by definition (it would look
-    // like the output of -fno-standalone-debug). On the other hand,
-    // the parent scope helps a consumer to quickly locate the object
-    // file where the type's definition is located, so it might be
-    // best to make this behavior a command line or debugger tuning
-    // option.
-    if (Module *M = D->getOwningModule()) {
-      // This is a (sub-)module.
-      auto Info = ASTSourceDescriptor(*M);
-      return getOrCreateModuleRef(Info, /*SkeletonCU=*/false);
-    } else {
-      // This the precompiled header being built.
-      return getOrCreateModuleRef(PCHDescriptor, /*SkeletonCU=*/false);
-    }
   }
 
   return nullptr;
@@ -5986,19 +5950,6 @@ void CGDebugInfo::EmitUsingEnumDecl(const UsingEnumDecl &UD) {
     EmitUsingShadowDecl(*USD);
 }
 
-void CGDebugInfo::EmitImportDecl(const ImportDecl &ID) {
-  if (CGM.getCodeGenOpts().getDebuggerTuning() != llvm::DebuggerKind::LLDB)
-    return;
-  if (Module *M = ID.getImportedModule()) {
-    auto Info = ASTSourceDescriptor(*M);
-    auto Loc = ID.getLocation();
-    DBuilder.createImportedDeclaration(
-        getCurrentContextDescriptor(cast<Decl>(ID.getDeclContext())),
-        getOrCreateModuleRef(Info, DebugTypeExtRefs), getOrCreateFile(Loc),
-        getLineNumber(Loc));
-  }
-}
-
 llvm::DIImportedEntity *
 CGDebugInfo::EmitNamespaceAlias(const NamespaceAliasDecl &NA) {
   if (!CGM.getCodeGenOpts().hasReducedDebugInfo())
@@ -6039,11 +5990,6 @@ CGDebugInfo::getOrCreateNamespace(const NamespaceDecl *NSDecl) {
       DBuilder.createNameSpace(Context, NSDecl->getName(), NSDecl->isInline());
   NamespaceCache[NSDecl].reset(NS);
   return NS;
-}
-
-void CGDebugInfo::setDwoId(uint64_t Signature) {
-  assert(TheCU && "no main compile unit");
-  TheCU->setDWOId(Signature);
 }
 
 void CGDebugInfo::finalize() {

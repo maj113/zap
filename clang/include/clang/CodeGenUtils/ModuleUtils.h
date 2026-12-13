@@ -16,7 +16,6 @@
 #define LLVM_CLANG_CODEGENUTILS_MODULEUTILS_H
 
 #include "clang/AST/ASTContext.h"
-#include "clang/Basic/Module.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 

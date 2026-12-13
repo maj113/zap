@@ -40,8 +40,6 @@ class MDNode;
 namespace clang {
 class ClassTemplateSpecializationDecl;
 class GlobalDecl;
-class Module;
-class ModuleMap;
 class UsingDecl;
 class VarDecl;
 enum class DynamicInitKind : unsigned;
@@ -64,8 +62,6 @@ class CGDebugInfo {
   bool DebugTypeExtRefs;
   llvm::DIBuilder DBuilder;
   llvm::DICompileUnit *TheCU = nullptr;
-  ModuleMap *ClangModuleMap = nullptr;
-  ASTSourceDescriptor PCHDescriptor;
   SourceLocation CurLoc;
   llvm::DIFile *CurLocFile = nullptr;
   unsigned CurLocLine = 0;
@@ -98,8 +94,8 @@ class CGDebugInfo {
   };
   PrintingCallbacks PrintCB = {*this};
 
-  /// Cache of references to clang modules and precompiled headers.
-  llvm::DenseMap<const Module *, llvm::TrackingMDRef> ModuleCache;
+  /// Cached reference to the precompiled header.
+  llvm::TrackingMDRef PCHModuleRef;
 
   /// List of interfaces we want to keep even if orphaned.
   std::vector<void *> RetainedTypes;
@@ -412,22 +408,6 @@ public:
     SizeExprCache[Ty] = SizeExpr;
   }
 
-  /// Module debugging: Support for building PCMs.
-  /// @{
-  /// Set the main CU's DwoId field to \p Signature.
-  void setDwoId(uint64_t Signature);
-
-  /// When generating debug information for a clang module or
-  /// precompiled header, this module map will be used to determine
-  /// the module of origin of each Decl.
-  void setModuleMap(ModuleMap &MMap) { ClangModuleMap = &MMap; }
-
-  /// When generating debug information for a clang module or
-  /// precompiled header, this module map will be used to determine
-  /// the module of origin of each Decl.
-  void setPCHDescriptor(ASTSourceDescriptor PCH) { PCHDescriptor = PCH; }
-  /// @}
-
   /// Update the current source location. If \arg loc is invalid it is
   /// ignored.
   void setLocation(SourceLocation Loc);
@@ -555,9 +535,6 @@ public:
 
   /// Emit C++ using-enum declaration.
   void EmitUsingEnumDecl(const UsingEnumDecl &UD);
-
-  /// Emit an @import declaration.
-  void EmitImportDecl(const ImportDecl &ID);
 
   /// DebugInfo isn't attached to string literals by default. While certain
   /// aspects of debuginfo aren't useful for string literals (like a name), it's

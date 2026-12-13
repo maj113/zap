@@ -28,7 +28,6 @@
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/DiagnosticAST.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/Thunk.h"
 #include "llvm/ADT/StringExtras.h"
@@ -361,7 +360,6 @@ class CXXNameMangler {
   AbiTagState AbiTagsRoot;
 
   llvm::DenseMap<uintptr_t, unsigned> Substitutions;
-  llvm::DenseMap<StringRef, unsigned> ModuleSubstitutions;
 
   ASTContext &getASTContext() const { return Context.getASTContext(); }
 
@@ -399,8 +397,7 @@ public:
       : Context(Outer.Context), Out(Out_), Structor(Outer.Structor),
         StructorType(Outer.StructorType), SeqID(Outer.SeqID),
         FunctionTypeDepth(Outer.FunctionTypeDepth), AbiTagsRoot(AbiTags),
-        Substitutions(Outer.Substitutions),
-        ModuleSubstitutions(Outer.ModuleSubstitutions) {}
+        Substitutions(Outer.Substitutions) {}
 
   CXXNameMangler(CXXNameMangler &Outer, llvm::raw_null_ostream &Out_)
       : CXXNameMangler(Outer, (raw_ostream &)Out_) {
@@ -431,7 +428,6 @@ public:
   void mangleCXXRecordDecl(const CXXRecordDecl *Record,
                            bool SuppressSubstitution = false);
   void mangleLambdaSig(const CXXRecordDecl *Lambda);
-  void mangleModuleNamePrefix(StringRef Name, bool IsPartition = false);
   void mangleVendorQualifier(StringRef Name);
   void mangleVendorType(StringRef Name);
 
@@ -467,7 +463,6 @@ private:
 
   void mangleNameWithAbiTags(GlobalDecl GD,
                              ArrayRef<StringRef> AdditionalAbiTags = {});
-  void mangleModuleName(const NamedDecl *ND);
   void mangleTemplateName(const TemplateDecl *TD,
                           ArrayRef<TemplateArgument> Args);
   void mangleUnqualifiedName(GlobalDecl GD, const DeclContext *DC,
@@ -770,12 +765,11 @@ bool ItaniumMangleContextImpl::shouldMangleCXXName(const NamedDecl *D) {
       return false;
 
     // Variables at global scope are not mangled unless they have internal
-    // linkage or are specializations or are attached to a named module.
+    // linkage or are specializations.
     const DeclContext *DC = getEffectiveDeclContext(D);
     if (DC->isTranslationUnit() && D->getFormalLinkage() != Linkage::Internal &&
         !CXXNameMangler::shouldHaveAbiTags(*this, VD) &&
-        !isa<VarTemplateSpecializationDecl>(VD) &&
-        !VD->getOwningModuleForLinkage())
+        !isa<VarTemplateSpecializationDecl>(VD))
       return false;
   }
 
@@ -1040,9 +1034,9 @@ const RecordDecl *CXXNameMangler::GetLocalClassDecl(const Decl *D) {
 void CXXNameMangler::mangleNameWithAbiTags(
     GlobalDecl GD, ArrayRef<StringRef> AdditionalAbiTags) {
   const NamedDecl *ND = cast<NamedDecl>(GD.getDecl());
-  //  <name> ::= [<module-name>] <nested-name>
-  //         ::= [<module-name>] <unscoped-name>
-  //         ::= [<module-name>] <unscoped-template-name> <template-args>
+  //  <name> ::= <nested-name>
+  //         ::= <unscoped-name>
+  //         ::= <unscoped-template-name> <template-args>
   //         ::= <local-name>
   //
   const DeclContext *DC = Context.getEffectiveDeclContext(ND);
@@ -1085,43 +1079,6 @@ void CXXNameMangler::mangleNameWithAbiTags(
   }
 
   mangleNestedName(GD, DC, AdditionalAbiTags);
-}
-
-void CXXNameMangler::mangleModuleName(const NamedDecl *ND) {
-  if (ND->isExternallyVisible())
-    if (Module *M = ND->getOwningModuleForLinkage())
-      mangleModuleNamePrefix(M->getPrimaryModuleInterfaceName());
-}
-
-// <module-name> ::= <module-subname>
-//               ::= <module-name> <module-subname>
-//               ::= <substitution>
-// <module-subname> ::= W <source-name>
-//                  ::= W P <source-name>
-void CXXNameMangler::mangleModuleNamePrefix(StringRef Name, bool IsPartition) {
-  //  <substitution> ::= S <seq-id> _
-  if (auto It = ModuleSubstitutions.find(Name);
-      It != ModuleSubstitutions.end()) {
-    Out << 'S';
-    mangleSeqID(It->second);
-    return;
-  }
-
-  // FIXME: Preserve hierarchy in module names rather than flattening
-  // them to strings; use Module*s as substitution keys.
-  auto [Prefix, SubName] = Name.rsplit('.');
-  if (SubName.empty())
-    SubName = Prefix;
-  else {
-    mangleModuleNamePrefix(Prefix, IsPartition);
-    IsPartition = false;
-  }
-
-  Out << 'W';
-  if (IsPartition)
-    Out << 'P';
-  Out << SubName.size() << SubName;
-  ModuleSubstitutions.insert({Name, SeqID++});
 }
 
 void CXXNameMangler::mangleTemplateName(const TemplateDecl *TD,
@@ -1497,13 +1454,10 @@ void CXXNameMangler::mangleUnqualifiedName(
     GlobalDecl GD, DeclarationName Name, const DeclContext *DC,
     unsigned KnownArity, ArrayRef<StringRef> AdditionalAbiTags) {
   const NamedDecl *ND = cast_or_null<NamedDecl>(GD.getDecl());
-  //  <unqualified-name> ::= [<module-name>] [F] <operator-name>
+  //  <unqualified-name> ::= [F] <operator-name>
   //                     ::= <ctor-dtor-name>
-  //                     ::= [<module-name>] [F] <source-name>
-  //                     ::= [<module-name>] DC <source-name>* E
-
-  if (ND && DC && DC->isFileContext())
-    mangleModuleName(ND);
+  //                     ::= [F] <source-name>
+  //                     ::= DC <source-name>* E
 
   // A member-like constrained friend is mangled with a leading 'F'.
   // Proposed on https://github.com/itanium-cxx-abi/cxx-abi/issues/24.
@@ -6740,9 +6694,6 @@ bool CXXNameMangler::isSpecializedAs(QualType S, llvm::StringRef Name,
   if (TemplateArgs[0].getAsType() != A)
     return false;
 
-  if (SD->getSpecializedTemplate()->getOwningModuleForLinkage())
-    return false;
-
   return true;
 }
 
@@ -6774,9 +6725,6 @@ bool CXXNameMangler::isStdCharSpecialization(
       !isSpecializedAs(TemplateArgs[2].getAsType(), "allocator", A))
     return false;
 
-  if (SD->getSpecializedTemplate()->getOwningModuleForLinkage())
-    return false;
-
   return true;
 }
 
@@ -6792,9 +6740,6 @@ bool CXXNameMangler::mangleStandardSubstitution(const NamedDecl *ND) {
 
   if (const ClassTemplateDecl *TD = dyn_cast<ClassTemplateDecl>(ND)) {
     if (!isStdNamespace(Context.getEffectiveDeclContext(TD)))
-      return false;
-
-    if (TD->getOwningModuleForLinkage())
       return false;
 
     // <substitution> ::= Sa # ::std::allocator
@@ -6814,9 +6759,6 @@ bool CXXNameMangler::mangleStandardSubstitution(const NamedDecl *ND) {
   if (const ClassTemplateSpecializationDecl *SD =
         dyn_cast<ClassTemplateSpecializationDecl>(ND)) {
     if (!isStdNamespace(Context.getEffectiveDeclContext(SD)))
-      return false;
-
-    if (SD->getSpecializedTemplate()->getOwningModuleForLinkage())
       return false;
 
     //    <substitution> ::= Ss # ::std::basic_string<char,

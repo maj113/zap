@@ -208,10 +208,10 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   // Create the Preprocessor.
   HeaderSearch *HeaderInfo =
       new HeaderSearch(getHeaderSearchOpts(), getSourceManager(),
-                       getDiagnostics(), getLangOpts(), &getTarget());
+                       getDiagnostics());
   PP = std::make_shared<Preprocessor>(Invocation->getPreprocessorOpts(),
                                       getDiagnostics(), getLangOpts(),
-                                      getSourceManager(), *HeaderInfo, *this,
+                                      getSourceManager(), *HeaderInfo,
                                       /*IdentifierInfoLookup=*/nullptr,
                                       /*OwnsHeaderSearch=*/true, TUKind);
   getTarget().adjust(getDiagnostics(), getLangOpts());
@@ -270,54 +270,6 @@ void CompilerInstance::createASTContext() {
 
 // ExternalASTSource
 
-namespace {
-// Helper to recursively read the module names for all modules we're adding.
-// We mark these as known and redirect any attempt to load that module to
-// the files we were handed.
-struct ReadModuleNames : ASTReaderListener {
-  Preprocessor &PP;
-  llvm::SmallVector<std::string, 8> LoadedModules;
-
-  ReadModuleNames(Preprocessor &PP) : PP(PP) {}
-
-  void ReadModuleName(StringRef ModuleName) override {
-    // Keep the module name as a string for now. It's not safe to create a new
-    // IdentifierInfo from an ASTReader callback.
-    LoadedModules.push_back(ModuleName.str());
-  }
-
-  void registerAll() {
-    ModuleMap &MM = PP.getHeaderSearchInfo().getModuleMap();
-    for (const std::string &LoadedModule : LoadedModules)
-      MM.cacheModuleLoad(*PP.getIdentifierInfo(LoadedModule),
-                         MM.findOrLoadModule(LoadedModule));
-    LoadedModules.clear();
-  }
-
-  void markAllUnavailable() {
-    for (const std::string &LoadedModule : LoadedModules) {
-      if (Module *M = PP.getHeaderSearchInfo().getModuleMap().findOrLoadModule(
-              LoadedModule)) {
-        M->HasIncompatibleModuleFile = true;
-
-        // Mark module as available if the only reason it was unavailable
-        // was missing headers.
-        SmallVector<Module *, 2> Stack;
-        Stack.push_back(M);
-        while (!Stack.empty()) {
-          Module *Current = Stack.pop_back_val();
-          if (Current->IsUnimportable) continue;
-          Current->IsAvailable = true;
-          auto SubmodulesRange = Current->submodules();
-          llvm::append_range(Stack, SubmodulesRange);
-        }
-      }
-    }
-    LoadedModules.clear();
-  }
-};
-} // namespace
-
 void CompilerInstance::createPCHExternalASTSource(
     StringRef Path, DisableValidationForModuleKind DisableValidation,
     bool AllowPCHWithCompilerErrors,
@@ -345,11 +297,6 @@ void CompilerInstance::createPCHExternalASTSource(
   for (auto &Listener : DependencyCollectors)
     Listener->attachToASTReader(*Reader);
 
-  auto Listener = std::make_unique<ReadModuleNames>(PP);
-  auto &ListenerRef = *Listener;
-  ASTReader::ListenerScope ReadModuleNamesListener(*Reader,
-                                                   std::move(Listener));
-
   switch (Reader->ReadAST(ModuleFileName::makeExplicit(Path),
                           serialization::MK_PCH, SourceLocation(),
                           ASTReader::ARR_None)) {
@@ -357,7 +304,6 @@ void CompilerInstance::createPCHExternalASTSource(
     // Set the predefines buffer as suggested by the PCH reader. Typically, the
     // predefines buffer will be empty.
     PP.setPredefines(Reader->getSuggestedPredefines());
-    ListenerRef.registerAll();
     TheASTReader = std::move(Reader);
     return;
 
@@ -374,7 +320,6 @@ void CompilerInstance::createPCHExternalASTSource(
     break;
   }
 
-  ListenerRef.markAllUnavailable();
   Context.setExternalSource(nullptr);
   TheASTReader = nullptr;
 }
@@ -630,23 +575,6 @@ void CompilerInstance::parseLLVMArgs() {
                  << llvm::toString(std::move(E)) << '\n';
     exit(1);
   }
-}
-
-// Zap compiles no modules: a module import finds nothing.
-ModuleLoadResult CompilerInstance::loadModule(SourceLocation, ModuleIdPath,
-                                              Module::NameVisibilityKind,
-                                              bool) {
-  return ModuleLoadResult();
-}
-
-void CompilerInstance::createModuleFromSource(SourceLocation, StringRef,
-                                              StringRef) {}
-
-void CompilerInstance::makeModuleVisible(Module *, Module::NameVisibilityKind,
-                                         SourceLocation) {}
-
-GlobalModuleIndex *CompilerInstance::loadGlobalModuleIndex(SourceLocation) {
-  return nullptr;
 }
 
 void CompilerInstance::resetAndLeakSema() { llvm::BuryPointer(takeSema()); }

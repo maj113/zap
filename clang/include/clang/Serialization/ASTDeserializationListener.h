@@ -23,8 +23,6 @@ class Decl;
 class ASTReader;
 class QualType;
 class MacroInfo;
-class Module;
-class SourceLocation;
 
 class ASTDeserializationListener {
 public:
@@ -53,11 +51,6 @@ public:
   virtual void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) {}
   /// A selector was read from the AST file.
   virtual void SelectorRead(serialization::SelectorID iD, Selector Sel) {}
-  /// A module definition was read from the AST file.
-  virtual void ModuleRead(serialization::SubmoduleID ID, Module *Mod) {}
-  /// A module import was read from the AST file.
-  virtual void ModuleImportRead(serialization::SubmoduleID ID,
-                                SourceLocation ImportLoc) {}
 };
 
 } // namespace clang

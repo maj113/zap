@@ -66,10 +66,6 @@ LLVM_DUMP_METHOD void ModuleFile::dump() {
   llvm::errs() << "  Base macro ID: " << BaseMacroID << '\n'
                << "  Number of macros: " << LocalNumMacros << '\n';
 
-  llvm::errs() << "  Base submodule ID: " << BaseSubmoduleID << '\n'
-               << "  Number of submodules: " << LocalNumSubmodules << '\n';
-  dumpLocalRemap("Submodule ID local -> global map", SubmoduleRemap);
-
   llvm::errs() << "  Base selector ID: " << BaseSelectorID << '\n'
                << "  Number of selectors: " << LocalNumSelectors << '\n';
   dumpLocalRemap("Selector ID local -> global map", SelectorRemap);

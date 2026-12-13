@@ -25,7 +25,6 @@ namespace clang {
   class FieldDecl;
   class FunctionDecl;
   class FunctionTemplateDecl;
-  class Module;
   class NamedDecl;
   class NamespaceDecl;
   class ObjCCategoryDecl;
@@ -127,13 +126,6 @@ public:
   ///
   /// \param D the declaration marked used
   virtual void DeclarationMarkedUsed(const Decl *D) {}
-
-  /// A definition has been made visible by being redefined locally.
-  ///
-  /// \param D The definition that was previously not visible.
-  /// \param M The containing module in which the definition was made visible,
-  ///        if any.
-  virtual void RedefinedHiddenDefinition(const NamedDecl *D, Module *M) {}
 
   /// An attribute was added to a RecordDecl
   ///

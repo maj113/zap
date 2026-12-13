@@ -33,7 +33,6 @@
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticFrontend.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/Version.h"
@@ -846,9 +845,8 @@ void CodeGenModule::Release() {
 
   emitLLVMUsed();
 
-  if (CodeGenOpts.Autolink && !LinkerOptionsMetadata.empty()) {
-    EmitModuleLinkOptions();
-  }
+  if (CodeGenOpts.Autolink && !LinkerOptionsMetadata.empty())
+    EmitLinkerOptions();
 
   // On ELF we pass the dependent library specifiers directly to the linker
   // without manipulating them. This is in contrast to other platforms where
@@ -2736,120 +2734,11 @@ void CodeGenModule::ProcessPragmaCommentCopyright(StringRef Comment,
   LoadTimeCommentGlobal = GV;
 }
 
-/// Add link options implied by the given module, including modules
-/// it depends on, using a postorder walk.
-static void addLinkOptionsPostorder(CodeGenModule &CGM, Module *Mod,
-                                    SmallVectorImpl<llvm::MDNode *> &Metadata,
-                                    llvm::SmallPtrSet<Module *, 16> &Visited) {
-  // Import this module's parent.
-  if (Mod->Parent && Visited.insert(Mod->Parent).second) {
-    addLinkOptionsPostorder(CGM, Mod->Parent, Metadata, Visited);
-  }
-
-  // Import this module's dependencies.
-  for (Module *Import : llvm::reverse(Mod->Imports)) {
-    if (Visited.insert(Import).second)
-      addLinkOptionsPostorder(CGM, Import, Metadata, Visited);
-  }
-
-  // Add linker options to link against the libraries/frameworks
-  // described by this module.
-  llvm::LLVMContext &Context = CGM.getLLVMContext();
-  bool IsELF = CGM.getTarget().getTriple().isOSBinFormatELF();
-
-  // For modules that use export_as for linking, use that module
-  // name instead.
-  if (Mod->UseExportAsModuleLinkName)
-    return;
-
-  for (const Module::LinkLibrary &LL : llvm::reverse(Mod->LinkLibraries)) {
-    // Link against a framework.  Frameworks are currently Darwin only, so we
-    // don't to ask TargetCodeGenInfo for the spelling of the linker option.
-    if (LL.IsFramework) {
-      llvm::Metadata *Args[2] = {llvm::MDString::get(Context, "-framework"),
-                                 llvm::MDString::get(Context, LL.Library)};
-
-      Metadata.push_back(llvm::MDNode::get(Context, Args));
-      continue;
-    }
-
-    // Link against a library.
-    if (IsELF) {
-      llvm::Metadata *Args[2] = {
-          llvm::MDString::get(Context, "lib"),
-          llvm::MDString::get(Context, LL.Library),
-      };
-      Metadata.push_back(llvm::MDNode::get(Context, Args));
-    } else {
-      llvm::SmallString<24> Opt;
-      CGM.getTargetCodeGenInfo().getDependentLibraryOption(LL.Library, Opt);
-      auto *OptString = llvm::MDString::get(Context, Opt);
-      Metadata.push_back(llvm::MDNode::get(Context, OptString));
-    }
-  }
-}
-
-void CodeGenModule::EmitModuleLinkOptions() {
-  // Collect the set of all of the modules we want to visit to emit link
-  // options, which is essentially the imported modules and all of their
-  // non-explicit child modules.
-  llvm::SetVector<clang::Module *> LinkModules;
-  llvm::SmallPtrSet<clang::Module *, 16> Visited;
-  SmallVector<clang::Module *, 16> Stack;
-
-  // Seed the stack with imported modules.
-  for (Module *M : ImportedModules) {
-    if (Visited.insert(M).second)
-      Stack.push_back(M);
-  }
-
-  // Find all of the modules to import, making a little effort to prune
-  // non-leaf modules.
-  while (!Stack.empty()) {
-    clang::Module *Mod = Stack.pop_back_val();
-
-    bool AnyChildren = false;
-
-    // Visit the submodules of this module.
-    for (const auto &SM : Mod->submodules()) {
-      // Skip explicit children; they need to be explicitly imported to be
-      // linked against.
-      if (SM->IsExplicit)
-        continue;
-
-      if (Visited.insert(SM).second) {
-        Stack.push_back(SM);
-        AnyChildren = true;
-      }
-    }
-
-    // We didn't find any children, so add this module to the list of
-    // modules to link against.
-    if (!AnyChildren) {
-      LinkModules.insert(Mod);
-    }
-  }
-
-  // Add link options for all of the imported modules in reverse topological
-  // order.  We don't do anything to try to order import link flags with respect
-  // to linker options inserted by things like #pragma comment().
-  SmallVector<llvm::MDNode *, 16> MetadataArgs;
-  Visited.clear();
-  for (Module *M : LinkModules)
-    if (Visited.insert(M).second)
-      addLinkOptionsPostorder(*this, M, MetadataArgs, Visited);
-  std::reverse(MetadataArgs.begin(), MetadataArgs.end());
-  LinkerOptionsMetadata.append(MetadataArgs.begin(), MetadataArgs.end());
-
-  // Add the linker options metadata flag.
-  if (!LinkerOptionsMetadata.empty()) {
-    auto *NMD = getModule().getOrInsertNamedMetadata("llvm.linker.options");
-    for (auto *MD : LinkerOptionsMetadata)
-      NMD->addOperand(MD);
-  }
-}
-
-void CodeGenModule::EmitDeferred() {
+void CodeGenModule::EmitLinkerOptions() {
+  auto *NMD = getModule().getOrInsertNamedMetadata("llvm.linker.options");
+  for (auto *MD : LinkerOptionsMetadata)
+    NMD->addOperand(MD);
+}void CodeGenModule::EmitDeferred() {
   // Emit code for any potentially referenced deferred decls.  Since a
   // previously unused static decl may become used during the generation of code
   // for a static function, iterate until no changes are made.
@@ -3467,25 +3356,6 @@ bool CodeGenModule::shouldEmitFunction(GlobalDecl GD) {
 
   if (CodeGenOpts.OptimizationLevel == 0 && !F->hasAttr<AlwaysInlineAttr>())
     return false;
-
-  // We don't import function bodies from other named module units since that
-  // behavior may break ABI compatibility of the current unit.
-  if (const Module *M = F->getOwningModule();
-      M && M->getTopLevelModule()->isNamedModule() &&
-      getContext().getCurrentNamedModule() != M->getTopLevelModule()) {
-    // There are practices to mark template member function as always-inline
-    // and mark the template as extern explicit instantiation but not give
-    // the definition for member function. So we have to emit the function
-    // from explicitly instantiation with always-inline.
-    //
-    // See https://github.com/llvm/llvm-project/issues/86893 for details.
-    //
-    // TODO: Maybe it is better to give it a warning if we call a non-inline
-    // function from other module units which is marked as always-inline.
-    if (!F->isTemplateInstantiation() || !F->hasAttr<AlwaysInlineAttr>()) {
-      return false;
-    }
-  }
 
   if (F->hasAttr<NoInlineAttr>())
     return false;
@@ -6117,54 +5987,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
 
   case Decl::TopLevelStmt:
     EmitTopLevelStmt(cast<TopLevelStmtDecl>(D));
-    break;
-
-  case Decl::Import: {
-    auto *Import = cast<ImportDecl>(D);
-
-    // If we've already imported this module, we're done.
-    if (!ImportedModules.insert(Import->getImportedModule()))
-      break;
-
-    // Emit debug information for direct imports.
-    if (!Import->getImportedOwningModule()) {
-      if (CGDebugInfo *DI = getModuleDebugInfo())
-        DI->EmitImportDecl(*Import);
-    }
-
-    // For clang C++ module map modules the initializers for sub-modules are
-    // emitted here.
-
-    // Find all of the submodules and emit the module initializers.
-    llvm::SmallPtrSet<clang::Module *, 16> Visited;
-    SmallVector<clang::Module *, 16> Stack;
-    Visited.insert(Import->getImportedModule());
-    Stack.push_back(Import->getImportedModule());
-
-    while (!Stack.empty()) {
-      clang::Module *Mod = Stack.pop_back_val();
-      if (!EmittedModuleInitializers.insert(Mod).second)
-        continue;
-
-      for (auto *D : Context.getModuleInitializers(Mod))
-        EmitTopLevelDecl(D);
-
-      // Visit the submodules of this module.
-      for (Module *Submodule : Mod->submodules()) {
-        // Skip explicit children; they need to be explicitly imported to emit
-        // the initializers.
-        if (Submodule->IsExplicit)
-          continue;
-
-        if (Visited.insert(Submodule).second)
-          Stack.push_back(Submodule);
-      }
-    }
-    break;
-  }
-
-  case Decl::Export:
-    EmitDeclContext(cast<ExportDecl>(D));
     break;
 
   case Decl::Typedef:

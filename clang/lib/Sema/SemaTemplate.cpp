@@ -2298,9 +2298,6 @@ DeclResult Sema::CheckClassTemplate(
     CurContext->addDecl(Friend);
   }
 
-  if (PrevClassTemplate)
-    CheckRedeclarationInModule(NewTemplate, PrevClassTemplate);
-
   if (Invalid) {
     NewTemplate->setInvalidDecl();
     NewClass->setInvalidDecl();
@@ -2436,11 +2433,6 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
     // Whether we've seen a duplicate default argument in the same translation
     // unit.
     bool RedundantDefaultArg = false;
-    // Whether we've found inconsis inconsitent default arguments in different
-    // translation unit.
-    bool InconsistentDefaultArg = false;
-    // The name of the module which contains the inconsistent default argument.
-    std::string PrevModuleName;
 
     SourceLocation OldDefaultLoc;
     SourceLocation NewDefaultLoc;
@@ -2474,14 +2466,7 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
         NewDefaultLoc = NewTypeParm->getDefaultArgumentLoc();
         SawDefaultArgument = true;
 
-        if (!OldTypeParm->getOwningModule())
-          RedundantDefaultArg = true;
-        else if (!getASTContext().isSameDefaultTemplateArgument(OldTypeParm,
-                                                                NewTypeParm)) {
-          InconsistentDefaultArg = true;
-          PrevModuleName =
-              OldTypeParm->getImportedOwningModule()->getFullModuleName();
-        }
+        RedundantDefaultArg = true;
         PreviousDefaultArgLoc = NewDefaultLoc;
       } else if (OldTypeParm && OldTypeParm->hasDefaultArgument()) {
         // Merge the default argument from the old declaration to the
@@ -2529,14 +2514,7 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
         OldDefaultLoc = OldNonTypeParm->getDefaultArgumentLoc();
         NewDefaultLoc = NewNonTypeParm->getDefaultArgumentLoc();
         SawDefaultArgument = true;
-        if (!OldNonTypeParm->getOwningModule())
-          RedundantDefaultArg = true;
-        else if (!getASTContext().isSameDefaultTemplateArgument(
-                     OldNonTypeParm, NewNonTypeParm)) {
-          InconsistentDefaultArg = true;
-          PrevModuleName =
-              OldNonTypeParm->getImportedOwningModule()->getFullModuleName();
-        }
+        RedundantDefaultArg = true;
         PreviousDefaultArgLoc = NewDefaultLoc;
       } else if (OldNonTypeParm && OldNonTypeParm->hasDefaultArgument()) {
         // Merge the default argument from the old declaration to the
@@ -2579,14 +2557,7 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
         OldDefaultLoc = OldTemplateParm->getDefaultArgument().getLocation();
         NewDefaultLoc = NewTemplateParm->getDefaultArgument().getLocation();
         SawDefaultArgument = true;
-        if (!OldTemplateParm->getOwningModule())
-          RedundantDefaultArg = true;
-        else if (!getASTContext().isSameDefaultTemplateArgument(
-                     OldTemplateParm, NewTemplateParm)) {
-          InconsistentDefaultArg = true;
-          PrevModuleName =
-              OldTemplateParm->getImportedOwningModule()->getFullModuleName();
-        }
+        RedundantDefaultArg = true;
         PreviousDefaultArgLoc = NewDefaultLoc;
       } else if (OldTemplateParm && OldTemplateParm->hasDefaultArgument()) {
         // Merge the default argument from the old declaration to the
@@ -2628,15 +2599,6 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
     if (RedundantDefaultArg) {
       Diag(NewDefaultLoc, diag::err_template_param_default_arg_redefinition);
       Diag(OldDefaultLoc, diag::note_template_param_prev_default_arg);
-      Invalid = true;
-    } else if (InconsistentDefaultArg) {
-      // We could only diagnose about the case that the OldParam is imported.
-      // The case NewParam is imported should be handled in ASTReader.
-      Diag(NewDefaultLoc,
-           diag::err_template_param_default_arg_inconsistent_redefinition);
-      Diag(OldDefaultLoc,
-           diag::note_template_param_prev_default_arg_in_other_module)
-          << PrevModuleName;
       Invalid = true;
     } else if (MissingDefaultArg &&
                (TPC == TPC_Other || TPC == TPC_TemplateTemplateParameterPack ||
@@ -9180,29 +9142,12 @@ void Sema::CheckConceptRedefinition(ConceptDecl *NewDecl,
     AddToScope = false;
     return;
   }
-  // Check if we can merge with a concept declaration.
-  bool IsSame = Context.isSameEntity(NewDecl, OldConcept);
-  if (!IsSame) {
-    Diag(NewDecl->getLocation(), diag::err_redefinition_different_concept)
-        << NewDecl->getDeclName();
-    notePreviousDefinition(OldConcept, NewDecl->getLocation());
-    AddToScope = false;
-    return;
-  }
-  if (IsRedefinitionInModule(NewDecl, OldConcept)) {
-    Diag(NewDecl->getLocation(), diag::err_redefinition)
-        << NewDecl->getDeclName();
-    notePreviousDefinition(OldConcept, NewDecl->getLocation());
-    AddToScope = false;
-    return;
-  }
-  if (!Previous.isSingleResult()) {
-    // FIXME: we should produce an error in case of ambig and failed lookups.
-    //        Other decls (e.g. namespaces) also have this shortcoming.
-    return;
-  }
-  // We unwrap canonical decl late to check for module visibility.
-  Context.setPrimaryMergedDecl(NewDecl, OldConcept->getCanonicalDecl());
+  Diag(NewDecl->getLocation(), Context.isSameEntity(NewDecl, OldConcept)
+                                   ? diag::err_redefinition
+                                   : diag::err_redefinition_different_concept)
+      << NewDecl->getDeclName();
+  notePreviousDefinition(OldConcept, NewDecl->getLocation());
+  AddToScope = false;
 }
 
 bool Sema::CheckConceptUseInDefinition(NamedDecl *Concept, SourceLocation Loc) {

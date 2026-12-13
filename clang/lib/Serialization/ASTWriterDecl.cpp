@@ -51,14 +51,11 @@ namespace clang {
     serialization::DeclCode Code;
     unsigned AbbrevToUse;
 
-    bool GeneratingReducedBMI = false;
-
   public:
     ASTDeclWriter(ASTWriter &Writer, ASTContext &Context,
-                  ASTWriter::RecordDataImpl &Record, bool GeneratingReducedBMI)
+                  ASTWriter::RecordDataImpl &Record)
         : Writer(Writer), Record(Context, Writer, Record),
-          Code((serialization::DeclCode)0), AbbrevToUse(0),
-          GeneratingReducedBMI(GeneratingReducedBMI) {}
+          Code((serialization::DeclCode)0), AbbrevToUse(0) {}
 
     uint64_t Emit(Decl *D) {
       if (!Code)
@@ -135,10 +132,8 @@ namespace clang {
     void VisitUsingShadowDecl(UsingShadowDecl *D);
     void VisitConstructorUsingShadowDecl(ConstructorUsingShadowDecl *D);
     void VisitLinkageSpecDecl(LinkageSpecDecl *D);
-    void VisitExportDecl(ExportDecl *D);
     void VisitFileScopeAsmDecl(FileScopeAsmDecl *D);
     void VisitTopLevelStmtDecl(TopLevelStmtDecl *D);
-    void VisitImportDecl(ImportDecl *D);
     void VisitAccessSpecDecl(AccessSpecDecl *D);
     void VisitFriendDecl(FriendDecl *D);
     void VisitFriendTemplateDecl(FriendTemplateDecl *D);
@@ -195,48 +190,6 @@ namespace clang {
         Record.AddDeclRef(First);
     }
 
-    template <typename T> bool shouldSkipWritingSpecializations(T *Spec) {
-      // Now we will only avoid writing specializations if we're generating
-      // reduced BMI.
-      if (!GeneratingReducedBMI)
-        return false;
-
-      assert((isa<FunctionDecl, ClassTemplateSpecializationDecl,
-                  VarTemplateSpecializationDecl>(Spec)));
-
-      ArrayRef<TemplateArgument> Args;
-      if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(Spec))
-        Args = CTSD->getTemplateArgs().asArray();
-      else if (auto *VTSD = dyn_cast<VarTemplateSpecializationDecl>(Spec))
-        Args = VTSD->getTemplateArgs().asArray();
-      else
-        Args = cast<FunctionDecl>(Spec)
-                   ->getTemplateSpecializationArgs()
-                   ->asArray();
-
-      // If there is any template argument is TULocal, we can avoid writing the
-      // specialization since the consumers of reduced BMI won't get the
-      // specialization anyway.
-      for (const TemplateArgument &TA : Args) {
-        switch (TA.getKind()) {
-        case TemplateArgument::Type: {
-          Linkage L = TA.getAsType()->getLinkage();
-          if (!isExternallyVisible(L))
-            return true;
-          break;
-        }
-        case TemplateArgument::Declaration:
-          if (!TA.getAsDecl()->isExternallyVisible())
-            return true;
-          break;
-        default:
-          break;
-        }
-      }
-
-      return false;
-    }
-
     /// Add to the record the first template specialization from each module
     /// file that provides a declaration of D. We store the DeclId and an
     /// ODRHash of the template arguments of D which should provide enough
@@ -250,9 +203,6 @@ namespace clang {
       auto Firsts =
           Writer.CollectFirstDeclFromEachModule(D, /*IncludeLocal=*/true);
       for (const auto &[_, First] : Firsts) {
-        if (shouldSkipWritingSpecializations(First))
-          continue;
-
         if (isa<ClassTemplatePartialSpecializationDecl,
                 VarTemplatePartialSpecializationDecl>(First))
           PartialSpecsInMap.push_back(First);
@@ -348,32 +298,6 @@ namespace clang {
   };
 }
 
-// When building a C++20 module interface unit or a partition unit, a
-// strong definition in the module interface is provided by the
-// compilation of that unit, not by its users. (Inline variables are still
-// emitted in module users.)
-static bool shouldVarGenerateHereOnly(const VarDecl *VD) {
-  if (VD->getStorageDuration() != SD_Static &&
-      VD->getStorageDuration() != SD_Thread)
-    return false;
-
-  if (VD->getDescribedVarTemplate())
-    return false;
-
-  Module *M = VD->getOwningModule();
-  if (!M)
-    return false;
-
-  M = M->getTopLevelModule();
-  ASTContext &Ctx = VD->getASTContext();
-  if (!M->isInterfaceOrPartition() &&
-      (!VD->hasAttr<DLLExportAttr>() ||
-       !Ctx.getLangOpts().BuildingPCHWithObjectFile))
-    return false;
-
-  return Ctx.GetGVALinkageForVariable(VD) >= GVA_StrongExternal;
-}
-
 static bool shouldFunctionGenerateHereOnly(const FunctionDecl *FD) {
   if (FD->isDependentContext())
     return false;
@@ -389,46 +313,7 @@ static bool shouldFunctionGenerateHereOnly(const FunctionDecl *FD) {
         Linkage != GVA_AvailableExternally)
       return true;
 
-  Module *M = FD->getOwningModule();
-  if (!M)
-    return false;
-
-  M = M->getTopLevelModule();
-  if (M->isInterfaceOrPartition())
-    if (Linkage >= GVA_StrongExternal)
-      return true;
-
   return false;
-}
-
-bool clang::CanElideDeclDef(const Decl *D) {
-  if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-    if (FD->isInlined() || FD->isConstexpr() || FD->isConsteval())
-      return false;
-
-    // If the function should be generated somewhere else, we shouldn't elide
-    // it.
-    if (!shouldFunctionGenerateHereOnly(FD))
-      return false;
-  }
-
-  if (auto *VD = dyn_cast<VarDecl>(D)) {
-    if (VD->getDeclContext()->isDependentContext())
-      return false;
-
-    // Constant initialized variable may not affect the ABI, but they
-    // may be used in constant evaluation in the frontend, so we have
-    // to remain them.
-    if (VD->hasConstantInitialization() || VD->isConstexpr())
-      return false;
-
-    // If the variable should be generated somewhere else, we shouldn't elide
-    // it.
-    if (!shouldVarGenerateHereOnly(VD))
-      return false;
-  }
-
-  return true;
 }
 
 void ASTDeclWriter::Visit(Decl *D) {
@@ -446,24 +331,17 @@ void ASTDeclWriter::Visit(Decl *D) {
   // have been written. We want it last because we will not read it back when
   // retrieving it from the AST, we'll just lazily set the offset.
   if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-    if (!GeneratingReducedBMI || !CanElideDeclDef(FD)) {
-      Record.push_back(FD->doesThisDeclarationHaveABody());
-      if (FD->doesThisDeclarationHaveABody())
-        Record.AddFunctionDefinition(FD);
-    } else
-      Record.push_back(0);
+    Record.push_back(FD->doesThisDeclarationHaveABody());
+    if (FD->doesThisDeclarationHaveABody())
+      Record.AddFunctionDefinition(FD);
   }
 
   // Similar to FunctionDecls, handle VarDecl's initializer here and write it
   // after all other Stmts/Exprs. We will not read the initializer until after
   // we have finished recursive deserialization, because it can recursively
   // refer back to the variable.
-  if (auto *VD = dyn_cast<VarDecl>(D)) {
-    if (!GeneratingReducedBMI || !CanElideDeclDef(VD))
-      Record.AddVarDeclInit(VD);
-    else
-      Record.push_back(0);
-  }
+  if (auto *VD = dyn_cast<VarDecl>(D))
+    Record.AddVarDeclInit(VD);
 
   // And similarly for FieldDecls. We already serialized whether there is a
   // default member initializer.
@@ -498,12 +376,8 @@ void ASTDeclWriter::VisitDecl(Decl *D) {
   // is 0xf0, the actual stored value will be 0b000111'110000, which takes 12
   // bits actually. However, if we changed the order to be 0x0f, then we can
   // store it as 0b001111, which takes 6 bits only now.
-  DeclBits.addBits((uint64_t)D->getModuleOwnershipKind(), /*BitWidth=*/3);
   DeclBits.addBit(D->isThisDeclarationReferenced());
-  // If we're writing a BMI for a named module unit, we can treat all decls as in
-  // the BMI as used. Otherwise, the consumer need to mark it as used again, this
-  // simply waste time.
-  DeclBits.addBit(Writer.isWritingStdCXXNamedModules() ? true : D->isUsed(false));
+  DeclBits.addBit(D->isUsed(false));
   DeclBits.addBits(D->getAccess(), /*BitWidth=*/2);
   DeclBits.addBit(D->isImplicit());
   DeclBits.addBit(D->getDeclContext() != D->getLexicalDeclContext());
@@ -518,8 +392,6 @@ void ASTDeclWriter::VisitDecl(Decl *D) {
 
   if (D->hasAttrs())
     Record.AddAttributes(D->getAttrs());
-
-  Record.push_back(Writer.getSubmoduleID(D->getOwningModule()));
 
   // If this declaration injected a name into a context different from its
   // lexical context, and that context is an imported namespace, we need to
@@ -571,9 +443,6 @@ void ASTDeclWriter::VisitTranslationUnitDecl(TranslationUnitDecl *D) {
 void ASTDeclWriter::VisitNamedDecl(NamedDecl *D) {
   VisitDecl(D);
   Record.AddDeclarationName(D->getDeclName());
-  Record.push_back(needsAnonymousDeclarationNumber(D)
-                       ? Writer.getAnonymousDeclarationNumber(D)
-                       : 0);
 }
 
 void ASTDeclWriter::VisitTypeDecl(TypeDecl *D) {
@@ -601,8 +470,6 @@ void ASTDeclWriter::VisitTypedefDecl(TypedefDecl *D) {
       D->getFirstDecl() == D->getMostRecentDecl() &&
       !D->isInvalidDecl() &&
       !D->isTopLevelDeclInObjCContainer() &&
-      !D->isModulePrivate() &&
-      !needsAnonymousDeclarationNumber(D) &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclTypedefAbbrev();
 
@@ -641,7 +508,6 @@ void ASTDeclWriter::VisitTagDecl(TagDecl *D) {
     Record.AddQualifierInfo(*D->getExtInfo());
   } else if (auto *TD = D->getTypedefNameForAnonDecl()) {
     Record.AddDeclRef(TD);
-    Record.AddIdentifierRef(TD->getDeclName().getAsIdentifierInfo());
   }
 }
 
@@ -681,7 +547,6 @@ void ASTDeclWriter::VisitEnumDecl(EnumDecl *D) {
       !D->isTopLevelDeclInObjCContainer() &&
       !CXXRecordDecl::classofKind(D->getKind()) &&
       !D->getIntegerTypeSourceInfo() && !D->getMemberSpecializationInfo() &&
-      !needsAnonymousDeclarationNumber(D) &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclEnumAbbrev();
 
@@ -722,7 +587,6 @@ void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
       D->getFirstDecl() == D->getMostRecentDecl() &&
       !D->isTopLevelDeclInObjCContainer() &&
       !CXXRecordDecl::classofKind(D->getKind()) &&
-      !needsAnonymousDeclarationNumber(D) &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclRecordAbbrev();
 
@@ -1073,7 +937,6 @@ void ASTDeclWriter::VisitObjCIvarDecl(ObjCIvarDecl *D) {
       !D->isUsed(false) &&
       !D->isInvalidDecl() &&
       !D->isReferenced() &&
-      !D->isModulePrivate() &&
       !D->getBitWidth() &&
       !D->hasExtInfo() &&
       D->getDeclName())
@@ -1207,7 +1070,6 @@ void ASTDeclWriter::VisitFieldDecl(FieldDecl *D) {
       !D->isInvalidDecl() &&
       !D->isReferenced() &&
       !D->isTopLevelDeclInObjCContainer() &&
-      !D->isModulePrivate() &&
       !D->getBitWidth() &&
       !D->hasInClassInitializer() &&
       !D->hasCapturedVLAType() &&
@@ -1270,9 +1132,6 @@ void ASTDeclWriter::VisitVarDecl(VarDecl *D) {
   VarDeclBits.addBits(llvm::to_underlying(D->getLinkageInternal()),
                       /*BitWidth=*/3);
 
-  bool ModulesCodegen = shouldVarGenerateHereOnly(D);
-  VarDeclBits.addBit(ModulesCodegen);
-
   VarDeclBits.addBits(D->getStorageClass(), /*BitWidth=*/3);
   VarDeclBits.addBits(D->getTSCSpec(), /*BitWidth=*/2);
   VarDeclBits.addBits(D->getInitStyle(), /*BitWidth=*/2);
@@ -1307,9 +1166,6 @@ void ASTDeclWriter::VisitVarDecl(VarDecl *D) {
 
   Record.push_back(VarDeclBits);
 
-  if (ModulesCodegen)
-    Writer.AddDeclRef(D, Writer.ModularCodegenDecls);
-
   if (D->hasAttr<BlocksAttr>()) {
     BlockVarCopyInit Init = Record.getASTContext().getBlockVarCopyInit(D);
     Record.AddStmt(Init.getCopyExpr());
@@ -1335,7 +1191,6 @@ void ASTDeclWriter::VisitVarDecl(VarDecl *D) {
 
   if (D->getDeclContext() == D->getLexicalDeclContext() && !D->hasAttrs() &&
       !D->isTopLevelDeclInObjCContainer() &&
-      !needsAnonymousDeclarationNumber(D) &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier &&
       !D->hasExtInfo() && D->getFirstDecl() == D->getMostRecentDecl() &&
       D->getKind() == Decl::Var && !D->isInline() && !D->isConstexpr() &&
@@ -1510,12 +1365,6 @@ void ASTDeclWriter::VisitLinkageSpecDecl(LinkageSpecDecl *D) {
   Code = serialization::DECL_LINKAGE_SPEC;
 }
 
-void ASTDeclWriter::VisitExportDecl(ExportDecl *D) {
-  VisitDecl(D);
-  Record.AddSourceLocation(D->getRBraceLoc());
-  Code = serialization::DECL_EXPORT;
-}
-
 void ASTDeclWriter::VisitLabelDecl(LabelDecl *D) {
   VisitNamedDecl(D);
   Record.AddSourceLocation(D->getBeginLoc());
@@ -1605,7 +1454,6 @@ void ASTDeclWriter::VisitUsingShadowDecl(UsingShadowDecl *D) {
 
   if (D->getDeclContext() == D->getLexicalDeclContext() &&
       D->getFirstDecl() == D->getMostRecentDecl() && !D->hasAttrs() &&
-      !needsAnonymousDeclarationNumber(D) &&
       D->getDeclName().getNameKind() == DeclarationName::Identifier)
     AbbrevToUse = Writer.getDeclUsingShadowAbbrev();
 
@@ -1697,14 +1545,8 @@ void ASTDeclWriter::VisitCXXRecordDecl(CXXRecordDecl *D) {
   if (D->isThisDeclarationADefinition())
     Record.AddCXXDefinitionData(D);
 
-  if (D->isCompleteDefinition() && D->isInNamedModule())
-    Writer.AddDeclRef(D, Writer.ModularCodegenDecls);
-
   // Store (what we currently believe to be) the key function to avoid
   // deserializing every method so we can compute it.
-  //
-  // FIXME: Avoid adding the key function if the class is defined in
-  // module purview since in that case the key function is meaningless.
   if (D->isCompleteDefinition())
     Record.AddDeclRef(Record.getASTContext().getCurrentKeyFunction(D));
 
@@ -1795,24 +1637,6 @@ void ASTDeclWriter::VisitCXXConversionDecl(CXXConversionDecl *D) {
   addExplicitSpecifier(D->getExplicitSpecifier(), Record);
   VisitCXXMethodDecl(D);
   Code = serialization::DECL_CXX_CONVERSION;
-}
-
-void ASTDeclWriter::VisitImportDecl(ImportDecl *D) {
-  VisitDecl(D);
-  Record.push_back(Writer.getSubmoduleID(D->getImportedModule()));
-  ArrayRef<SourceLocation> IdentifierLocs = D->getIdentifierLocs();
-  Record.push_back(!IdentifierLocs.empty());
-  if (IdentifierLocs.empty()) {
-    Record.AddSourceLocation(D->getEndLoc());
-    Record.push_back(1);
-  } else {
-    for (unsigned I = 0, N = IdentifierLocs.size(); I != N; ++I)
-      Record.AddSourceLocation(IdentifierLocs[I]);
-    Record.push_back(IdentifierLocs.size());
-  }
-  // Note: the number of source locations must always be the last element in
-  // the record.
-  Code = serialization::DECL_IMPORT;
 }
 
 void ASTDeclWriter::VisitAccessSpecDecl(AccessSpecDecl *D) {
@@ -1921,15 +1745,6 @@ void ASTDeclWriter::VisitClassTemplateDecl(ClassTemplateDecl *D) {
   if (D->isFirstDecl())
     AddTemplateSpecializations(D);
 
-  // Force emitting the corresponding deduction guide in reduced BMI mode.
-  // Otherwise, the deduction guide may be optimized out incorrectly.
-  if (Writer.isGeneratingReducedBMI()) {
-    auto Name =
-        Record.getASTContext().DeclarationNames.getCXXDeductionGuideName(D);
-    for (auto *DG : D->getDeclContext()->noload_lookup(Name))
-      Writer.GetDeclRef(DG->getCanonicalDecl());
-  }
-
   Code = serialization::DECL_CLASS_TEMPLATE;
 }
 
@@ -1975,19 +1790,6 @@ void ASTDeclWriter::VisitClassTemplateSpecializationDecl(
   Record.push_back(!!ArgsWritten);
   if (ArgsWritten)
     Record.AddASTTemplateArgumentListInfo(ArgsWritten);
-
-  // Mention the implicitly generated C++ deduction guide to make sure the
-  // deduction guide will be rewritten as expected.
-  //
-  // FIXME: Would it be more efficient to add a callback register function
-  // in sema to register the deduction guide?
-  if (Writer.isWritingStdCXXNamedModules()) {
-    auto Name =
-        Record.getASTContext().DeclarationNames.getCXXDeductionGuideName(
-            D->getSpecializedTemplate());
-    for (auto *DG : D->getDeclContext()->noload_lookup(Name))
-      Writer.GetDeclRef(DG->getCanonicalDecl());
-  }
 
   // Ensure associated ExplicitInstantiationDecls survive reduced BMI.
   for (auto *EID : Record.getASTContext().getExplicitInstantiationDecls(D))
@@ -2247,17 +2049,9 @@ void ASTDeclWriter::VisitDeclContext(DeclContext *DC) {
                 "DeclContextBits");
   LookupBlockOffsets Offsets;
 
-  if (Writer.isGeneratingReducedBMI() && isa<NamespaceDecl>(DC) &&
-      cast<NamespaceDecl>(DC)->isFromExplicitGlobalModule()) {
-    // In reduced BMI, delay writing lexical and visible block for namespace
-    // in the global module fragment. See the comments of DelayedNamespace for
-    // details.
-    Writer.DelayedNamespace.push_back(cast<NamespaceDecl>(DC));
-  } else {
-    Offsets.LexicalOffset =
-        Writer.WriteDeclContextLexicalBlock(Record.getASTContext(), DC);
-    Writer.WriteDeclContextVisibleBlock(Record.getASTContext(), DC, Offsets);
-  }
+  Offsets.LexicalOffset =
+      Writer.WriteDeclContextLexicalBlock(Record.getASTContext(), DC);
+  Writer.WriteDeclContextVisibleBlock(Record.getASTContext(), DC, Offsets);
 
   Record.AddLookupOffsets(Offsets);
 }
@@ -2391,7 +2185,7 @@ getFunctionDeclAbbrev(serialization::DeclCode Code) {
   }
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           8)); // Packed DeclBits: ModuleOwnershipKind,
+                           5)); // Packed DeclBits:
                                 // isUsed, isReferenced,  AccessSpecifier,
                                 // isImplicit
                                 //
@@ -2400,11 +2194,9 @@ getFunctionDeclAbbrev(serialization::DeclCode Code) {
                                 // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(DeclarationName::Identifier)); // NameKind
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));     // Identifier
-  Abv->Add(BitCodeAbbrevOp(0));                           // AnonDeclNumber
   // ValueDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type
   // DeclaratorDecl
@@ -2453,7 +2245,7 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(serialization::DECL_FIELD));
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           7)); // Packed DeclBits: ModuleOwnershipKind,
+                           4)); // Packed DeclBits:
                                 // isUsed, isReferenced,  AccessSpecifier,
                                 //
                                 // The following bits should be 0:
@@ -2461,11 +2253,9 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // ValueDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type
   // DeclaratorDecl
@@ -2485,16 +2275,14 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(serialization::DECL_OBJC_IVAR));
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           12)); // Packed DeclBits: HasStandaloneLexicalDC,
+                           9)); // Packed DeclBits: HasStandaloneLexicalDC,
                                  // isInvalidDecl, HasAttrs, isImplicit, isUsed,
                                  // isReferenced, TopLevelDeclInObjCContainer,
-                                 // AccessSpecifier, ModuleOwnershipKind
+                                 // AccessSpecifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // ValueDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type
   // DeclaratorDecl
@@ -2519,7 +2307,7 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0));                       // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           7)); // Packed DeclBits: ModuleOwnershipKind,
+                           4)); // Packed DeclBits:
                                 // isUsed, isReferenced,  AccessSpecifier,
                                 //
                                 // The following bits should be 0:
@@ -2527,11 +2315,9 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // TypeDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   // TagDecl
@@ -2553,8 +2339,6 @@ void ASTWriter::WriteDeclAbbrevs() {
   // DC
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // LexicalOffset
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // VisibleOffset
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // ModuleLocalOffset
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // TULocalOffset
   DeclEnumAbbrev = Stream.EmitAbbrev(std::move(Abv));
 
   // Abbreviation for DECL_RECORD
@@ -2564,7 +2348,7 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0));                       // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           7)); // Packed DeclBits: ModuleOwnershipKind,
+                           4)); // Packed DeclBits:
                                 // isUsed, isReferenced,  AccessSpecifier,
                                 //
                                 // The following bits should be 0:
@@ -2572,11 +2356,9 @@ void ASTWriter::WriteDeclAbbrevs() {
                                 // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // TypeDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   // TagDecl
@@ -2606,8 +2388,6 @@ void ASTWriter::WriteDeclAbbrevs() {
   // DC
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // LexicalOffset
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // VisibleOffset
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // ModuleLocalOffset
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));   // TULocalOffset
   DeclRecordAbbrev = Stream.EmitAbbrev(std::move(Abv));
 
   // Abbreviation for DECL_PARM_VAR
@@ -2617,17 +2397,15 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0));                       // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           8)); // Packed DeclBits: ModuleOwnershipKind, isUsed,
+                           5)); // Packed DeclBits: isUsed,
                                 // isReferenced, AccessSpecifier,
                                 // HasStandaloneLexicalDC, HasAttrs, isImplicit,
                                 // TopLevelDeclInObjCContainer,
                                 // isInvalidDecl,
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // ValueDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type
   // DeclaratorDecl
@@ -2637,8 +2415,8 @@ void ASTWriter::WriteDeclAbbrevs() {
   // VarDecl
   Abv->Add(
       BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                      12)); // Packed Var Decl bits: SClass, TSCSpec, InitStyle,
-                            // isARCPseudoStrong, Linkage, ModulesCodegen
+                      11)); // Packed Var Decl bits: SClass, TSCSpec, InitStyle,
+                            // isARCPseudoStrong, Linkage
   Abv->Add(BitCodeAbbrevOp(0));                          // VarKind (local enum)
   // ParmVarDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // ScopeIndex
@@ -2659,17 +2437,15 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0));                       // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           7)); // Packed DeclBits: ModuleOwnershipKind,
+                           4)); // Packed DeclBits:
                                 // isReferenced, isUsed, AccessSpecifier. Other
                                 // higher bits should be 0: isImplicit,
                                 // HasStandaloneLexicalDC, HasAttrs,
                                 // TopLevelDeclInObjCContainer, isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // TypeDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type Ref
@@ -2685,16 +2461,14 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0));                       // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           12)); // Packed DeclBits: HasStandaloneLexicalDC,
+                           9)); // Packed DeclBits: HasStandaloneLexicalDC,
                                  // isInvalidDecl, HasAttrs, isImplicit, isUsed,
                                  // isReferenced, TopLevelDeclInObjCContainer,
-                                 // AccessSpecifier, ModuleOwnershipKind
+                                 // AccessSpecifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
-  Abv->Add(BitCodeAbbrevOp(0));                       // AnonDeclNumber
   // ValueDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Type
   // DeclaratorDecl
@@ -2704,7 +2478,7 @@ void ASTWriter::WriteDeclAbbrevs() {
   // VarDecl
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
-      22)); // Packed Var Decl bits:  Linkage, ModulesCodegen,
+      21)); // Packed Var Decl bits:  Linkage,
             // SClass, TSCSpec, InitStyle,
             // isARCPseudoStrong, IsThisDeclarationADemotedDefinition,
             // isExceptionVariable, isNRVOVariable, isCXXForRangeDecl,
@@ -2739,13 +2513,12 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0)); // hasTypeConstraint
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           7)); // Packed DeclBits: ModuleOwnershipKind,
+                           4)); // Packed DeclBits:
                                 // isReferenced, isUsed, AccessSpecifier. Other
                                 // higher bits should be 0: isImplicit,
                                 // HasStandaloneLexicalDC, HasAttrs,
                                 // TopLevelDeclInObjCContainer, isInvalidDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
@@ -2766,12 +2539,11 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(0)); // No redeclaration
   // Decl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                           12)); // Packed DeclBits: HasStandaloneLexicalDC,
+                           9)); // Packed DeclBits: HasStandaloneLexicalDC,
                                  // isInvalidDecl, HasAttrs, isImplicit, isUsed,
                                  // isReferenced, TopLevelDeclInObjCContainer,
-                                 // AccessSpecifier, ModuleOwnershipKind
+                                 // AccessSpecifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // DeclContext
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // SubmoduleID
   // NamedDecl
   Abv->Add(BitCodeAbbrevOp(0));                       // NameKind = Identifier
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Name
@@ -2947,16 +2719,6 @@ void ASTWriter::WriteDeclAbbrevs() {
   DeclContextVisibleLookupAbbrev = Stream.EmitAbbrev(std::move(Abv));
 
   Abv = std::make_shared<BitCodeAbbrev>();
-  Abv->Add(BitCodeAbbrevOp(serialization::DECL_CONTEXT_MODULE_LOCAL_VISIBLE));
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-  DeclModuleLocalVisibleLookupAbbrev = Stream.EmitAbbrev(std::move(Abv));
-
-  Abv = std::make_shared<BitCodeAbbrev>();
-  Abv->Add(BitCodeAbbrevOp(serialization::DECL_CONTEXT_TU_LOCAL_VISIBLE));
-  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-  DeclTULocalLookupAbbrev = Stream.EmitAbbrev(std::move(Abv));
-
-  Abv = std::make_shared<BitCodeAbbrev>();
   Abv->Add(BitCodeAbbrevOp(serialization::DECL_SPECIALIZATIONS));
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
   DeclSpecializationsAbbrev = Stream.EmitAbbrev(std::move(Abv));
@@ -2979,33 +2741,13 @@ void ASTWriter::WriteDeclAbbrevs() {
 /// clients to use a separate API call to "realize" the decl. This should be
 /// relatively painless since they would presumably only do it for top-level
 /// decls.
-static bool isRequiredDecl(const Decl *D, ASTContext &Context,
-                           Module *WritingModule) {
-  // Named modules have different semantics than header modules. Every named
-  // module units owns a translation unit. So the importer of named modules
-  // doesn't need to deserilize everything ahead of time.
-  if (WritingModule && WritingModule->isNamedModule()) {
-    // The PragmaCommentDecl and PragmaDetectMismatchDecl are MSVC's extension.
-    // And the behavior of MSVC for such cases will leak this to the module
-    // users. Given pragma is not a standard thing, the compiler has the space
-    // to do their own decision. Let's follow MSVC here.
-    if (isa<PragmaCommentDecl, PragmaDetectMismatchDecl>(D))
-      return true;
-    return false;
-  }
-
+static bool isRequiredDecl(const Decl *D, ASTContext &Context) {
   // An ObjCMethodDecl is never considered as "required" because its
   // implementation container always is.
 
   // File scoped assembly or obj-c implementation must be seen.
   if (isa<FileScopeAsmDecl, TopLevelStmtDecl, ObjCImplDecl>(D))
     return true;
-
-  if (WritingModule && isPartOfPerModuleInitializer(D)) {
-    // These declarations are part of the module initializer, and are emitted
-    // if and when the module is imported, rather than being emitted eagerly.
-    return false;
-  }
 
   return Context.DeclMustBeEmitted(D);
 }
@@ -3026,7 +2768,7 @@ void ASTWriter::WriteDecl(ASTContext &Context, Decl *D) {
   assert(ID >= FirstDeclID && "invalid decl ID");
 
   RecordData Record;
-  ASTDeclWriter W(*this, Context, Record, GeneratingReducedBMI);
+  ASTDeclWriter W(*this, Context, Record);
 
   // Build a record for this declaration
   W.Visit(D);
@@ -3037,7 +2779,7 @@ void ASTWriter::WriteDecl(ASTContext &Context, Decl *D) {
   // Record the offset for this declaration
   SourceLocation Loc = D->getLocation();
   SourceLocationEncoding::RawLocEncoding RawLoc =
-      getRawSourceLocationEncoding(getAdjustedLocation(Loc));
+      getRawSourceLocationEncoding(Loc);
 
   unsigned Index = ID.getRawValue() - FirstDeclID.getRawValue();
   if (DeclOffsets.size() == Index)
@@ -3057,7 +2799,7 @@ void ASTWriter::WriteDecl(ASTContext &Context, Decl *D) {
 
   // Note declarations that should be deserialized eagerly so that we can add
   // them to a record in the AST file later.
-  if (isRequiredDecl(D, Context, WritingModule))
+  if (isRequiredDecl(D, Context))
     AddDeclRef(D, EagerlyDeserializedDecls);
 }
 

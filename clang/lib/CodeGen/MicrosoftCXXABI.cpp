@@ -3683,7 +3683,6 @@ static llvm::GlobalValue::LinkageTypes getLinkageForRTTI(QualType Ty) {
     return llvm::GlobalValue::InternalLinkage;
 
   case Linkage::VisibleNone:
-  case Linkage::Module:
   case Linkage::External:
     return llvm::GlobalValue::LinkOnceODRLinkage;
   }

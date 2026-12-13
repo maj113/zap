@@ -4243,8 +4243,8 @@ HandleDirective:
   FormTokenWithChars(Result, CurPtr, tok::hash);
   PP->HandleDirective(Result);
 
-  if (PP->hadModuleLoaderFatalFailure())
-    // With a fatal failure in the module loader, we abort parsing.
+  if (PP->hadFatalFailure())
+    // With a fatal failure, we abort parsing.
     return true;
 
   // We parsed the directive; lex a token with the new state.

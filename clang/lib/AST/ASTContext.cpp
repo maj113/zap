@@ -53,7 +53,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Linkage.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
@@ -657,10 +656,6 @@ void ASTContext::cleanup() {
 
   CtorClosureDefaultArgs.clear();
 
-  for (const auto &Value : ModuleInitializers)
-    Value.second->~PerModuleInitializers();
-  ModuleInitializers.clear();
-
   TUDecl = nullptr;
 }
 
@@ -734,132 +729,6 @@ void ASTContext::PrintStats() const {
   }
 
   BumpAlloc.PrintStats();
-}
-
-void ASTContext::mergeDefinitionIntoModule(NamedDecl *ND, Module *M,
-                                           bool NotifyListeners) {
-  if (NotifyListeners)
-    if (auto *Listener = getASTMutationListener();
-        Listener && !ND->isUnconditionallyVisible())
-      Listener->RedefinedHiddenDefinition(ND, M);
-
-  MergedDefModules[cast<NamedDecl>(ND->getCanonicalDecl())].push_back(M);
-}
-
-void ASTContext::deduplicateMergedDefinitionsFor(NamedDecl *ND) {
-  auto It = MergedDefModules.find(cast<NamedDecl>(ND->getCanonicalDecl()));
-  if (It == MergedDefModules.end())
-    return;
-
-  auto &Merged = It->second;
-  llvm::DenseSet<Module*> Found;
-  for (Module *&M : Merged)
-    if (!Found.insert(M).second)
-      M = nullptr;
-  llvm::erase(Merged, nullptr);
-}
-
-ArrayRef<Module *>
-ASTContext::getModulesWithMergedDefinition(const NamedDecl *Def) {
-  auto MergedIt =
-      MergedDefModules.find(cast<NamedDecl>(Def->getCanonicalDecl()));
-  if (MergedIt == MergedDefModules.end())
-    return {};
-  return MergedIt->second;
-}
-
-void ASTContext::PerModuleInitializers::resolve(ASTContext &Ctx) {
-  if (LazyInitializers.empty())
-    return;
-
-  auto *Source = Ctx.getExternalSource();
-  assert(Source && "lazy initializers but no external source");
-
-  auto LazyInits = std::move(LazyInitializers);
-  LazyInitializers.clear();
-
-  for (auto ID : LazyInits)
-    Initializers.push_back(Source->GetExternalDecl(ID));
-
-  assert(LazyInitializers.empty() &&
-         "GetExternalDecl for lazy module initializer added more inits");
-}
-
-void ASTContext::addModuleInitializer(Module *M, Decl *D) {
-  // One special case: if we add a module initializer that imports another
-  // module, and that module's only initializer is an ImportDecl, simplify.
-  if (const auto *ID = dyn_cast<ImportDecl>(D)) {
-    auto It = ModuleInitializers.find(ID->getImportedModule());
-
-    // Maybe the ImportDecl does nothing at all. (Common case.)
-    if (It == ModuleInitializers.end())
-      return;
-
-    // Maybe the ImportDecl only imports another ImportDecl.
-    auto &Imported = *It->second;
-    if (Imported.Initializers.size() + Imported.LazyInitializers.size() == 1) {
-      Imported.resolve(*this);
-      auto *OnlyDecl = Imported.Initializers.front();
-      if (isa<ImportDecl>(OnlyDecl))
-        D = OnlyDecl;
-    }
-  }
-
-  auto *&Inits = ModuleInitializers[M];
-  if (!Inits)
-    Inits = new (*this) PerModuleInitializers;
-  Inits->Initializers.push_back(D);
-}
-
-void ASTContext::addLazyModuleInitializers(Module *M,
-                                           ArrayRef<GlobalDeclID> IDs) {
-  auto *&Inits = ModuleInitializers[M];
-  if (!Inits)
-    Inits = new (*this) PerModuleInitializers;
-  Inits->LazyInitializers.insert(Inits->LazyInitializers.end(),
-                                 IDs.begin(), IDs.end());
-}
-
-ArrayRef<Decl *> ASTContext::getModuleInitializers(Module *M) {
-  auto It = ModuleInitializers.find(M);
-  if (It == ModuleInitializers.end())
-    return {};
-
-  auto *Inits = It->second;
-  Inits->resolve(*this);
-  return Inits->Initializers;
-}
-
-void ASTContext::setCurrentNamedModule(Module *M) {
-  assert(M->isNamedModule());
-  assert(!CurrentCXXNamedModule &&
-         "We should set named module for ASTContext for only once");
-  CurrentCXXNamedModule = M;
-}
-
-bool ASTContext::isInSameModule(const Module *M1, const Module *M2) const {
-  if (!M1 != !M2)
-    return false;
-
-  /// Get the representative module for M. The representative module is the
-  /// first module unit for a specific primary module name. So that the module
-  /// units have the same representative module belongs to the same module.
-  ///
-  /// The process is helpful to reduce the expensive string operations.
-  auto GetRepresentativeModule = [this](const Module *M) {
-    auto Iter = SameModuleLookupSet.find(M);
-    if (Iter != SameModuleLookupSet.end())
-      return Iter->second;
-
-    const Module *RepresentativeModule =
-        PrimaryModuleNameMap.try_emplace(M->getPrimaryModuleInterfaceName(), M)
-            .first->second;
-    SameModuleLookupSet[M] = RepresentativeModule;
-    return RepresentativeModule;
-  };
-
-  assert(M1 && "Shouldn't call `isInSameModule` if both M1 and M2 are none.");
-  return GetRepresentativeModule(M1) == GetRepresentativeModule(M2);
 }
 
 ExternCContextDecl *ASTContext::getExternCContextDecl() const {
@@ -1349,20 +1218,6 @@ ASTContext::findPointerAuthContent(QualType T) const {
       return SaveResultAndReturn();
   }
   return SaveResultAndReturn();
-}
-
-void ASTContext::addedLocalImportDecl(ImportDecl *Import) {
-  assert(!Import->getNextLocalImport() &&
-         "Import declaration already in the chain");
-  assert(!Import->isFromASTFile() && "Non-local import declaration");
-  if (!FirstLocalImport) {
-    FirstLocalImport = Import;
-    LastLocalImport = Import;
-    return;
-  }
-
-  LastLocalImport->setNextLocalImport(Import);
-  LastLocalImport = Import;
 }
 
 //===----------------------------------------------------------------------===//
@@ -6895,20 +6750,6 @@ bool ASTContext::isSameEntity(const NamedDecl *X, const NamedDecl *Y) const {
                           cast<Decl>(Y->getDeclContext()->getRedeclContext())))
     return false;
 
-  // If either X or Y are local to the owning module, they are only possible to
-  // be the same entity if they are in the same module, or if they are members
-  // of a lambda closure type. Closure types are merged by identity, and a class
-  // definition determines its members, so the members of a merged closure type
-  // are the same entity even if they are module-local to different modules.
-  // Two distinct closure types are still not merged, so their members are never
-  // compared.
-  if (X->isModuleLocal() || Y->isModuleLocal()) {
-    auto *RD = dyn_cast<CXXRecordDecl>(X->getDeclContext());
-    if (!isInSameModule(X->getOwningModule(), Y->getOwningModule()) &&
-        !(RD && RD->isLambda()))
-      return false;
-  }
-
   // Two typedefs refer to the same entity if they have the same underlying
   // type.
   if (const auto *TypedefX = dyn_cast<TypedefNameDecl>(X))
@@ -12076,8 +11917,6 @@ bool ASTContext::DeclMustBeEmitted(const Decl *D) {
   } else if (isa<PragmaCommentDecl>(D))
     return true;
   else if (isa<PragmaDetectMismatchDecl>(D))
-    return true;
-  else if (isa<ImportDecl>(D))
     return true;
   else
     return false;

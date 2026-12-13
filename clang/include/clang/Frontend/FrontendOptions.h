@@ -187,10 +187,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned SkipFunctionBodies : 1;
 
-  /// Whether we are performing an implicit module build.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned BuildingImplicitModule : 1;
-
   /// Whether timestamps should be written to the produced PCH file.
   LLVM_PREFERRED_TYPE(bool)
   unsigned IncludeTimestamps : 1;
@@ -216,9 +212,6 @@ public:
   /// The frontend action to perform.
   frontend::ActionKind ProgramAction = frontend::ParseSyntaxOnly;
 
-  /// The list of module map files to load before processing the input.
-  std::vector<std::string> ModuleMapFiles;
-
   /// A list of arguments to forward to LLVM's option processing; this
   /// should only be used for debugging and experimental features.
   std::vector<std::string> LLVMArgs;
@@ -226,8 +219,7 @@ public:
 public:
   FrontendOptions()
       : DisableFree(false), RelocatablePCH(false), ShowHelp(false),
-        ShowStats(false), ShowVersion(false),
-        SkipFunctionBodies(false), BuildingImplicitModule(false),
+        ShowStats(false), ShowVersion(false), SkipFunctionBodies(false),
         IncludeTimestamps(true), UseTemporary(true),
         AllowPCMWithCompilerErrors(false) {}
 

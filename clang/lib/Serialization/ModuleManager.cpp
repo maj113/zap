@@ -14,8 +14,6 @@
 #include "clang/Serialization/ModuleManager.h"
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/Lex/HeaderSearch.h"
-#include "clang/Lex/ModuleMap.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "clang/Serialization/PCHContainerOperations.h"
@@ -53,14 +51,6 @@ ModuleManager::makeKey(const ModuleFileName &Name) const {
   return std::nullopt;
 }
 
-ModuleFile *ModuleManager::lookupByModuleName(StringRef Name) const {
-  if (const Module *Mod = HeaderSearchInfo.getModuleMap().findModule(Name))
-    if (const ModuleFileName *FileName = Mod->getASTFileName())
-      return lookupByFileName(*FileName);
-
-  return nullptr;
-}
-
 ModuleFile *ModuleManager::lookupByFileName(ModuleFileName Name) const {
   std::optional<ModuleFileKey> Key = makeKey(Name);
   return Key ? lookup(*Key) : nullptr;
@@ -88,16 +78,6 @@ bool ModuleManager::isModuleFileOutOfDate(off_t Size, time_t ModTime,
   return OutOfDate;
 }
 
-bool ModuleManager::checkSignature(ASTFileSignature Signature,
-                                   ASTFileSignature ExpectedSignature,
-                                   AddModuleResult &Result) {
-  if (!ExpectedSignature || Signature == ExpectedSignature)
-    return false;
-  Result.SignatureError =
-      Signature ? "signature mismatch" : "could not read module signature";
-  return true;
-}
-
 static void updateModuleImports(ModuleFile &MF, ModuleFile *ImportedBy,
                                 SourceLocation ImportLoc) {
   if (ImportedBy) {
@@ -114,8 +94,7 @@ static void updateModuleImports(ModuleFile &MF, ModuleFile *ImportedBy,
 AddModuleResult ModuleManager::addModule(
     ModuleFileName FileName, ModuleKind Type, SourceLocation ImportLoc,
     ModuleFile *ImportedBy, unsigned Generation, off_t ExpectedSize,
-    time_t ExpectedModTime, ASTFileSignature ExpectedSignature,
-    ASTFileSignatureReader ReadSignature) {
+    time_t ExpectedModTime) {
   AddModuleResult Result;
 
   std::optional<ModuleFileKey> FileKey = makeKey(FileName);
@@ -125,18 +104,9 @@ AddModuleResult ModuleManager::addModule(
   }
 
   // Check whether we already loaded this module before.
-  // Note: `isModuleFileOutOfDate` and `checkSignature` are mutually exclusive
-  // in practice. If a signature is stored, it means size/mtime values have been
-  // zeroed out. If size/mtime are non-NULL, the signature is empty.
   if (ModuleFile *ModuleEntry = lookup(*FileKey)) {
     if (isModuleFileOutOfDate(ModuleEntry->Size, ModuleEntry->ModTime,
                               ExpectedSize, ExpectedModTime, Result)) {
-      Result.setOutOfDate(ModuleEntry->InputFilesValidationStatus);
-      return Result;
-    }
-
-    // Check the stored signature.
-    if (checkSignature(ModuleEntry->Signature, ExpectedSignature, Result)) {
       Result.setOutOfDate(ModuleEntry->InputFilesValidationStatus);
       return Result;
     }
@@ -214,14 +184,6 @@ AddModuleResult ModuleManager::addModule(
     return Result;
   }
 
-  // Read the signature eagerly now so that we can check it.  Avoid calling
-  // ReadSignature unless there's something to check though.
-  if (ExpectedSignature && checkSignature(ReadSignature(NewModule->Data),
-                                          ExpectedSignature, Result)) {
-    Result.setOutOfDate(NewModule->InputFilesValidationStatus);
-    return Result;
-  }
-
   if (NewFileBuffer)
     ModCache.addPCM(FileName, std::move(NewFileBuffer), Size, ModTime);
 
@@ -292,10 +254,8 @@ void ModuleManager::returnVisitState(std::unique_ptr<VisitState> State) {
 
 ModuleManager::ModuleManager(FileManager &FileMgr,
                              InMemoryModuleCache &ModCache,
-                             const PCHContainerReader &PCHContainerRdr,
-                             const HeaderSearch &HeaderSearchInfo)
-    : FileMgr(FileMgr), ModCache(ModCache), PCHContainerRdr(PCHContainerRdr),
-      HeaderSearchInfo(HeaderSearchInfo) {}
+                             const PCHContainerReader &PCHContainerRdr)
+    : FileMgr(FileMgr), ModCache(ModCache), PCHContainerRdr(PCHContainerRdr) {}
 
 void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor) {
   // If the visitation order vector is the wrong size, recompute the order.

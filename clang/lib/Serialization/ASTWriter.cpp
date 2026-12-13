@@ -44,7 +44,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/Lambda.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/SourceManagerInternals.h"
@@ -55,7 +54,6 @@
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/MacroInfo.h"
-#include "clang/Lex/ModuleMap.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/Token.h"
@@ -126,18 +124,6 @@ static StringRef bytes(const SmallVectorImpl<T> &v) {
                          sizeof(T) * v.size());
 }
 
-static std::string bytes(const std::vector<bool> &V) {
-  std::string Str;
-  Str.reserve(V.size() / 8);
-  for (unsigned I = 0, E = V.size(); I < E;) {
-    char Byte = 0;
-    for (unsigned Bit = 0; Bit < 8 && I < E; ++Bit, ++I)
-      Byte |= V[I] << Bit;
-    Str += Byte;
-  }
-  return Str;
-}
-
 //===----------------------------------------------------------------------===//
 // Type serialization
 //===----------------------------------------------------------------------===//
@@ -154,133 +140,6 @@ static TypeCode getTypeCodeForTypeClass(Type::TypeClass id) {
 }
 
 namespace {
-
-struct AffectingModuleMaps {
-  llvm::DenseSet<FileID> DefinitionFileIDs;
-  llvm::DenseSet<const FileEntry *> DefinitionFiles;
-};
-
-std::optional<AffectingModuleMaps>
-GetAffectingModuleMaps(const Preprocessor &PP, Module *RootModule) {
-  if (!PP.getHeaderSearchInfo()
-           .getHeaderSearchOpts()
-           .ModulesPruneNonAffectingModuleMaps)
-    return std::nullopt;
-
-  const HeaderSearch &HS = PP.getHeaderSearchInfo();
-  const SourceManager &SM = PP.getSourceManager();
-  const ModuleMap &MM = HS.getModuleMap();
-
-  // Module maps used only by textual headers are special. Their FileID is
-  // non-affecting, but their FileEntry is (i.e. must be written as InputFile).
-  enum AffectedReason : bool {
-    AR_TextualHeader = 0,
-    AR_ImportOrTextualHeader = 1,
-  };
-  auto AssignMostImportant = [](AffectedReason &LHS, AffectedReason RHS) {
-    LHS = std::max(LHS, RHS);
-  };
-  llvm::DenseMap<FileID, AffectedReason> ModuleMaps;
-  llvm::DenseMap<const Module *, AffectedReason> ProcessedModules;
-  auto CollectModuleMapsForHierarchy = [&](const Module *M,
-                                           AffectedReason Reason) {
-    M = M->getTopLevelModule();
-
-    // We need to process the header either when it was not present or when we
-    // previously flagged module map as textual headers and now we found a
-    // proper import.
-    if (auto [It, Inserted] = ProcessedModules.insert({M, Reason});
-        !Inserted && Reason <= It->second) {
-      return;
-    } else {
-      It->second = Reason;
-    }
-
-    std::queue<const Module *> Q;
-    Q.push(M);
-    while (!Q.empty()) {
-      const Module *Mod = Q.front();
-      Q.pop();
-
-      // The containing module map is affecting, because it's being pointed
-      // into by Module::DefinitionLoc.
-      if (auto F = MM.getContainingModuleMapFileID(Mod); F.isValid())
-        AssignMostImportant(ModuleMaps[F], Reason);
-      // For inferred modules, the module map that allowed inferring is not
-      // related to the virtual containing module map file. It did affect the
-      // compilation, though.
-      if (auto UniqF = MM.getModuleMapFileIDForUniquing(Mod); UniqF.isValid())
-        AssignMostImportant(ModuleMaps[UniqF], Reason);
-
-      for (Module *SubM : Mod->submodules())
-        Q.push(SubM);
-    }
-  };
-
-  // Handle all the affecting modules referenced from the root module.
-
-  CollectModuleMapsForHierarchy(RootModule, AR_ImportOrTextualHeader);
-
-  std::queue<const Module *> Q;
-  Q.push(RootModule);
-  while (!Q.empty()) {
-    const Module *CurrentModule = Q.front();
-    Q.pop();
-
-    for (const Module *ImportedModule : CurrentModule->Imports)
-      CollectModuleMapsForHierarchy(ImportedModule, AR_ImportOrTextualHeader);
-    for (const Module *UndeclaredModule : CurrentModule->UndeclaredUses)
-      CollectModuleMapsForHierarchy(UndeclaredModule, AR_ImportOrTextualHeader);
-
-    for (Module *M : CurrentModule->submodules())
-      Q.push(M);
-  }
-
-  // Handle textually-included headers that belong to other modules.
-  HS.forEachExistingLocalFileInfo(
-      [&](FileEntryRef File, const HeaderFileInfo &HFI) {
-        if (!HFI.isCompilingModuleHeader && HFI.isModuleHeader)
-          return; // Modular header, handled in the above module-based loop.
-        if (!HFI.isCompilingModuleHeader && !HFI.IsLocallyIncluded)
-          return; // Non-modular header not included locally is not affecting.
-
-        for (const auto &KH : HS.findResolvedModulesForHeader(File))
-          if (const Module *M = KH.getModule())
-            CollectModuleMapsForHierarchy(M, AR_TextualHeader);
-      });
-
-  // FIXME: This algorithm is not correct for module map hierarchies where
-  // module map file defining a (sub)module of a top-level module X includes
-  // a module map file that defines a (sub)module of another top-level module Y.
-  // Whenever X is affecting and Y is not, "replaying" this PCM file will fail
-  // when parsing module map files for X due to not knowing about the `extern`
-  // module map for Y.
-  //
-  // We don't have a good way to fix it here. We could mark all children of
-  // affecting module map files as being affecting as well, but that's
-  // expensive. SourceManager does not model the edge from parent to child
-  // SLocEntries, so instead, we would need to iterate over leaf module map
-  // files, walk up their include hierarchy and check whether we arrive at an
-  // affecting module map.
-  //
-  // Instead of complicating and slowing down this function, we should probably
-  // just ban module map hierarchies where module map defining a (sub)module X
-  // includes a module map defining a module that's not a submodule of X.
-
-  llvm::DenseSet<const FileEntry *> ModuleFileEntries;
-  llvm::DenseSet<FileID> ModuleFileIDs;
-  for (auto [FID, Reason] : ModuleMaps) {
-    if (Reason == AR_ImportOrTextualHeader)
-      ModuleFileIDs.insert(FID);
-    if (auto *FE = SM.getFileEntryForID(FID))
-      ModuleFileEntries.insert(FE);
-  }
-
-  AffectingModuleMaps R;
-  R.DefinitionFileIDs = std::move(ModuleFileIDs);
-  R.DefinitionFiles = std::move(ModuleFileEntries);
-  return std::move(R);
-}
 
 class ASTTypeWriter {
   ASTWriter &Writer;
@@ -862,9 +721,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   // Control Block.
   BLOCK(CONTROL_BLOCK);
   RECORD(METADATA);
-  RECORD(MODULE_NAME);
-  RECORD(MODULE_DIRECTORY);
-  RECORD(MODULE_MAP_FILE);
   RECORD(IMPORT);
   RECORD(ORIGINAL_FILE);
   RECORD(ORIGINAL_FILE_ID);
@@ -875,7 +731,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(CODEGEN_OPTIONS);
   RECORD(TARGET_OPTIONS);
   RECORD(FILE_SYSTEM_OPTIONS);
-  RECORD(HEADER_SEARCH_OPTIONS);
   RECORD(PREPROCESSOR_OPTIONS);
 
   BLOCK(INPUT_FILES_BLOCK);
@@ -884,7 +739,6 @@ void ASTWriter::WriteBlockInfoBlock() {
 
   // AST Top-Level Block.
   BLOCK(AST_BLOCK);
-  RECORD(SUBMODULE_METADATA);
   RECORD(TYPE_OFFSET);
   RECORD(DECL_OFFSET);
   RECORD(IDENTIFIER_OFFSET);
@@ -908,7 +762,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(EXTNAME_UNDECLARED_IDENTIFIERS);
   RECORD(PENDING_IMPLICIT_INSTANTIATIONS);
   RECORD(UPDATE_VISIBLE);
-  RECORD(DELAYED_NAMESPACE_LEXICAL_VISIBLE_RECORD);
   RECORD(RELATED_DECLS_MAP);
   RECORD(DECL_UPDATE_OFFSETS);
   RECORD(DECL_UPDATES);
@@ -920,10 +773,8 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(SOURCE_MANAGER_LINE_TABLE);
   RECORD(OBJC_CATEGORIES_MAP);
   RECORD(FILE_SORTED_DECLS);
-  RECORD(IMPORTED_MODULES);
   RECORD(OBJC_CATEGORIES);
   RECORD(MACRO_OFFSET);
-  RECORD(INTERESTING_IDENTIFIERS);
   RECORD(UNDEFINED_BUT_USED);
   RECORD(LATE_PARSED_TEMPLATE);
   RECORD(OPTIMIZE_PRAGMA_OPTIONS);
@@ -931,7 +782,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(POINTERS_TO_MEMBERS_PRAGMA_OPTIONS);
   RECORD(UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES);
   RECORD(DELETE_EXPRS_TO_ANALYZE);
-  RECORD(VTABLES_TO_EMIT);
 
   // SourceManager Block.
   BLOCK(SOURCE_MANAGER_BLOCK);
@@ -945,31 +795,7 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(PP_MACRO_DIRECTIVE_HISTORY);
   RECORD(PP_MACRO_FUNCTION_LIKE);
   RECORD(PP_MACRO_OBJECT_LIKE);
-  RECORD(PP_MODULE_MACRO);
   RECORD(PP_TOKEN);
-
-  // Submodule Block.
-  BLOCK(SUBMODULE_BLOCK);
-  RECORD(SUBMODULE_END);
-  RECORD(SUBMODULE_DEFINITION);
-  RECORD(SUBMODULE_UMBRELLA_HEADER);
-  RECORD(SUBMODULE_HEADER);
-  RECORD(SUBMODULE_TOPHEADER);
-  RECORD(SUBMODULE_UMBRELLA_DIR);
-  RECORD(SUBMODULE_IMPORTS);
-  RECORD(SUBMODULE_AFFECTING_MODULES);
-  RECORD(SUBMODULE_EXPORTS);
-  RECORD(SUBMODULE_REQUIRES);
-  RECORD(SUBMODULE_EXCLUDED_HEADER);
-  RECORD(SUBMODULE_LINK_LIBRARY);
-  RECORD(SUBMODULE_CONFIG_MACRO);
-  RECORD(SUBMODULE_CONFLICT);
-  RECORD(SUBMODULE_PRIVATE_HEADER);
-  RECORD(SUBMODULE_TEXTUAL_HEADER);
-  RECORD(SUBMODULE_PRIVATE_TEXTUAL_HEADER);
-  RECORD(SUBMODULE_INITIALIZERS);
-  RECORD(SUBMODULE_EXPORT_AS);
-  RECORD(SUBMODULE_CHILD);
 
   // Comments Block.
   BLOCK(COMMENTS_BLOCK);
@@ -1046,7 +872,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(DECL_BLOCK);
   RECORD(DECL_CONTEXT_LEXICAL);
   RECORD(DECL_CONTEXT_VISIBLE);
-  RECORD(DECL_CONTEXT_MODULE_LOCAL_VISIBLE);
   RECORD(DECL_NAMESPACE);
   RECORD(DECL_NAMESPACE_ALIAS);
   RECORD(DECL_USING);
@@ -1055,7 +880,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(DECL_UNRESOLVED_USING_VALUE);
   RECORD(DECL_UNRESOLVED_USING_TYPENAME);
   RECORD(DECL_LINKAGE_SPEC);
-  RECORD(DECL_EXPORT);
   RECORD(DECL_CXX_RECORD);
   RECORD(DECL_CXX_METHOD);
   RECORD(DECL_CXX_CONSTRUCTOR);
@@ -1083,7 +907,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(DECL_INDIRECTFIELD);
   RECORD(DECL_EXPANDED_NON_TYPE_TEMPLATE_PARM_PACK);
   RECORD(DECL_EXPANDED_TEMPLATE_TEMPLATE_PARM_PACK);
-  RECORD(DECL_IMPORT);
   RECORD(DECL_EMPTY);
   RECORD(DECL_OBJC_TYPE_PARAM);
   RECORD(DECL_PRAGMA_COMMENT);
@@ -1098,13 +921,9 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(EXTENSION_METADATA);
 
   BLOCK(UNHASHED_CONTROL_BLOCK);
-  RECORD(SIGNATURE);
-  RECORD(AST_BLOCK_HASH);
   RECORD(DIAGNOSTIC_OPTIONS);
   RECORD(HEADER_SEARCH_PATHS);
   RECORD(DIAG_PRAGMA_MAPPINGS);
-  RECORD(HEADER_SEARCH_ENTRY_USAGE);
-  RECORD(VFS_USAGE);
 
 #undef RECORD
 #undef BLOCK
@@ -1161,146 +980,12 @@ static bool adjustFilenameForRelocatableAST(SmallVectorImpl<char> &Filename,
   return true;
 }
 
-std::pair<ASTFileSignature, ASTFileSignature>
-ASTWriter::createSignature() const {
-  StringRef AllBytes(Buffer.data(), Buffer.size());
-
-  llvm::SHA1 Hasher;
-  Hasher.update(AllBytes.slice(ASTBlockRange.first, ASTBlockRange.second));
-  ASTFileSignature ASTBlockHash = ASTFileSignature::create(Hasher.result());
-
-  // Add the remaining bytes:
-  //  1. Before the unhashed control block.
-  Hasher.update(AllBytes.slice(0, UnhashedControlBlockRange.first));
-  //  2. Between the unhashed control block and the AST block.
-  Hasher.update(
-      AllBytes.slice(UnhashedControlBlockRange.second, ASTBlockRange.first));
-  //  3. After the AST block.
-  Hasher.update(AllBytes.substr(ASTBlockRange.second));
-  ASTFileSignature Signature = ASTFileSignature::create(Hasher.result());
-
-  return std::make_pair(ASTBlockHash, Signature);
-}
-
-ASTFileSignature ASTWriter::createSignatureForNamedModule() const {
-  llvm::SHA1 Hasher;
-  Hasher.update(StringRef(Buffer.data(), Buffer.size()));
-
-  assert(WritingModule);
-  assert(WritingModule->isNamedModule());
-
-  // We need to combine all the export imported modules no matter
-  // we used it or not.
-  for (auto [ExportImported, _] : WritingModule->Exports)
-    Hasher.update(ExportImported->Signature);
-
-  // We combine all the used modules to make sure the signature is precise.
-  // Consider the case like:
-  //
-  // // a.cppm
-  // export module a;
-  // export inline int a() { ... }
-  //
-  // // b.cppm
-  // export module b;
-  // import a;
-  // export inline int b() { return a(); }
-  //
-  // Since both `a()` and `b()` are inline, we need to make sure the BMI of
-  // `b.pcm` will change after the implementation of `a()` changes. We can't
-  // get that naturally since we won't record the body of `a()` during the
-  // writing process. We can't reuse ODRHash here since ODRHash won't calculate
-  // the called function recursively. So ODRHash will be problematic if `a()`
-  // calls other inline functions.
-  //
-  // Probably we can solve this by a new hash mechanism. But the safety and
-  // efficiency may a problem too. Here we just combine the hash value of the
-  // used modules conservatively.
-  for (Module *M : TouchedTopLevelModules)
-    Hasher.update(M->Signature);
-
-  return ASTFileSignature::create(Hasher.result());
-}
-
-static void BackpatchSignatureAt(llvm::BitstreamWriter &Stream,
-                                 const ASTFileSignature &S, uint64_t BitNo) {
-  for (uint8_t Byte : S) {
-    Stream.BackpatchByte(BitNo, Byte);
-    BitNo += 8;
-  }
-}
-
-ASTFileSignature ASTWriter::backpatchSignature() {
-  if (isWritingStdCXXNamedModules()) {
-    ASTFileSignature Signature = createSignatureForNamedModule();
-    BackpatchSignatureAt(Stream, Signature, SignatureOffset);
-    return Signature;
-  }
-
-  if (!WritingModule ||
-      !PP->getHeaderSearchInfo().getHeaderSearchOpts().ModulesHashContent)
-    return {};
-
-  // For implicit modules, write the hash of the PCM as its signature.
-  ASTFileSignature ASTBlockHash;
-  ASTFileSignature Signature;
-  std::tie(ASTBlockHash, Signature) = createSignature();
-
-  BackpatchSignatureAt(Stream, ASTBlockHash, ASTBlockHashOffset);
-  BackpatchSignatureAt(Stream, Signature, SignatureOffset);
-
-  return Signature;
-}
-
 void ASTWriter::writeUnhashedControlBlock(Preprocessor &PP) {
   using namespace llvm;
-
-  // Flush first to prepare the PCM hash (signature).
-  Stream.FlushToWord();
-  UnhashedControlBlockRange.first = Stream.GetCurrentBitNo() >> 3;
 
   // Enter the block and prepare to write records.
   RecordData Record;
   Stream.EnterSubblock(UNHASHED_CONTROL_BLOCK_ID, 5);
-
-  // For implicit modules and C++20 named modules, write the hash of the PCM as
-  // its signature.
-  if (isWritingStdCXXNamedModules() ||
-      (WritingModule &&
-       PP.getHeaderSearchInfo().getHeaderSearchOpts().ModulesHashContent)) {
-    // At this point, we don't know the actual signature of the file or the AST
-    // block - we're only able to compute those at the end of the serialization
-    // process. Let's store dummy signatures for now, and replace them with the
-    // real ones later on.
-    // The bitstream VBR-encodes record elements, which makes backpatching them
-    // really difficult. Let's store the signatures as blobs instead - they are
-    // guaranteed to be word-aligned, and we control their format/encoding.
-    auto Dummy = ASTFileSignature::createDummy();
-    SmallString<128> Blob{Dummy.begin(), Dummy.end()};
-
-    // We don't need AST Block hash in named modules.
-    if (!isWritingStdCXXNamedModules()) {
-      auto Abbrev = std::make_shared<BitCodeAbbrev>();
-      Abbrev->Add(BitCodeAbbrevOp(AST_BLOCK_HASH));
-      Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-      unsigned ASTBlockHashAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-      Record.push_back(AST_BLOCK_HASH);
-      Stream.EmitRecordWithBlob(ASTBlockHashAbbrev, Record, Blob);
-      ASTBlockHashOffset = Stream.GetCurrentBitNo() - Blob.size() * 8;
-      Record.clear();
-    }
-
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(SIGNATURE));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
-    unsigned SignatureAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-    Record.push_back(SIGNATURE);
-    Stream.EmitRecordWithBlob(SignatureAbbrev, Record, Blob);
-    SignatureOffset = Stream.GetCurrentBitNo() - Blob.size() * 8;
-    Record.clear();
-  }
 
   const auto &HSOpts = PP.getHeaderSearchInfo().getHeaderSearchOpts();
 
@@ -1352,36 +1037,10 @@ void ASTWriter::writeUnhashedControlBlock(Preprocessor &PP) {
   }
 
   if (!HSOpts.ModulesSkipPragmaDiagnosticMappings)
-    WritePragmaDiagnosticMappings(Diags, /* isModule = */ WritingModule);
-
-  // Header search entry usage.
-  {
-    auto HSEntryUsage = PP.getHeaderSearchInfo().computeUserEntryUsage();
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(HEADER_SEARCH_ENTRY_USAGE));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // Number of bits.
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));      // Bit vector.
-    unsigned HSUsageAbbrevCode = Stream.EmitAbbrev(std::move(Abbrev));
-    RecordData::value_type Record[] = {HEADER_SEARCH_ENTRY_USAGE,
-                                       HSEntryUsage.size()};
-    Stream.EmitRecordWithBlob(HSUsageAbbrevCode, Record, bytes(HSEntryUsage));
-  }
-
-  // VFS usage.
-  {
-    auto VFSUsage = PP.getHeaderSearchInfo().collectVFSUsageAndClear();
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(VFS_USAGE));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // Number of bits.
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));      // Bit vector.
-    unsigned VFSUsageAbbrevCode = Stream.EmitAbbrev(std::move(Abbrev));
-    RecordData::value_type Record[] = {VFS_USAGE, VFSUsage.size()};
-    Stream.EmitRecordWithBlob(VFSUsageAbbrevCode, Record, bytes(VFSUsage));
-  }
+    WritePragmaDiagnosticMappings(Diags);
 
   // Leave the options block.
   Stream.ExitBlock();
-  UnhashedControlBlockRange.second = Stream.GetCurrentBitNo() >> 3;
 }
 
 /// Write the control block.
@@ -1402,14 +1061,10 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
   MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 16)); // Clang maj.
   MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 16)); // Clang min.
   MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Relocatable
-  // Standard C++ module
-  MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1));
   MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Timestamps
   MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Errors
   MetadataAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // SVN branch/tag
   unsigned MetadataAbbrevCode = Stream.EmitAbbrev(std::move(MetadataAbbrev));
-  assert((!WritingModule || isysroot.empty()) &&
-         "writing module as a relocatable PCH?");
   {
     RecordData::value_type Record[] = {METADATA,
                                        VERSION_MAJOR,
@@ -1417,91 +1072,17 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
                                        CLANG_VERSION_MAJOR,
                                        CLANG_VERSION_MINOR,
                                        !isysroot.empty(),
-                                       isWritingStdCXXNamedModules(),
                                        IncludeTimestamps,
                                        ASTHasCompilerErrors};
     Stream.EmitRecordWithBlob(MetadataAbbrevCode, Record,
                               getClangFullRepositoryVersion());
   }
 
-  if (WritingModule) {
-    // Module name
-    auto Abbrev = std::make_shared<BitCodeAbbrev>();
-    Abbrev->Add(BitCodeAbbrevOp(MODULE_NAME));
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-    unsigned AbbrevCode = Stream.EmitAbbrev(std::move(Abbrev));
-    RecordData::value_type Record[] = {MODULE_NAME};
-    Stream.EmitRecordWithBlob(AbbrevCode, Record, WritingModule->Name);
-
-    auto BaseDir = [&]() -> std::optional<SmallString<128>> {
-      if (PP.getHeaderSearchInfo().getHeaderSearchOpts().ModuleFileHomeIsCwd) {
-        // Use the current working directory as the base path for all inputs.
-        auto CWD = FileMgr.getOptionalDirectoryRef(".");
-        return CWD->getName();
-      }
-      if (WritingModule->Directory) {
-        return WritingModule->Directory->getName();
-      }
-      return std::nullopt;
-    }();
-    if (BaseDir) {
-      FileMgr.makeAbsolutePath(*BaseDir, /*Canonicalize=*/true);
-
-      // If the home of the module is the current working directory, then we
-      // want to pick up the cwd of the build process loading the module, not
-      // our cwd, when we load this module.
-      if (!PP.getHeaderSearchInfo().getHeaderSearchOpts().ModuleFileHomeIsCwd &&
-          (!PP.getHeaderSearchInfo()
-                .getHeaderSearchOpts()
-                .ModuleMapFileHomeIsCwd ||
-           WritingModule->Directory->getName() != ".")) {
-        // Module directory.
-        auto Abbrev = std::make_shared<BitCodeAbbrev>();
-        Abbrev->Add(BitCodeAbbrevOp(MODULE_DIRECTORY));
-        Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Directory
-        unsigned AbbrevCode = Stream.EmitAbbrev(std::move(Abbrev));
-
-        RecordData::value_type Record[] = {MODULE_DIRECTORY};
-        Stream.EmitRecordWithBlob(AbbrevCode, Record, *BaseDir);
-      }
-
-      // Write out all other paths relative to the base directory if possible.
-      BaseDirectory.assign(BaseDir->begin(), BaseDir->end());
-    }
-  } else if (!isysroot.empty()) {
+  if (!isysroot.empty()) {
     // Write out paths relative to the sysroot if possible.
     SmallString<128> CleanedSysroot(isysroot);
     PP.getFileManager().makeAbsolutePath(CleanedSysroot, /*Canonicalize=*/true);
     BaseDirectory.assign(CleanedSysroot.begin(), CleanedSysroot.end());
-  }
-
-  // Module map file
-  if (WritingModule && WritingModule->Kind == Module::ModuleMapModule) {
-    Record.clear();
-
-    auto &Map = PP.getHeaderSearchInfo().getModuleMap();
-    AddPath(WritingModule->PresumedModuleMapFile.empty()
-                ? Map.getModuleMapFileForUniquing(WritingModule)
-                      ->getNameAsRequested()
-                : StringRef(WritingModule->PresumedModuleMapFile),
-            Record);
-
-    // Additional module map files.
-    if (auto *AdditionalModMaps =
-            Map.getAdditionalModuleMapFiles(WritingModule)) {
-      Record.push_back(AdditionalModMaps->size());
-      SmallVector<FileEntryRef, 1> ModMaps(AdditionalModMaps->begin(),
-                                           AdditionalModMaps->end());
-      llvm::sort(ModMaps, [](FileEntryRef A, FileEntryRef B) {
-        return A.getName() < B.getName();
-      });
-      for (FileEntryRef F : ModMaps)
-        AddPath(F.getName(), Record);
-    } else {
-      Record.push_back(0);
-    }
-
-    Stream.EmitRecord(MODULE_MAP_FILE, Record);
   }
 
   // Imports
@@ -1510,10 +1091,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
     Abbrev->Add(BitCodeAbbrevOp(IMPORT));
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 3)); // Kind
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // ImportLoc
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Module name len
-    Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Standard C++ mod
-    Abbrev->Add(
-        BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1));       // C++20/prebuilt HU
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File size
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File timestamp
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // File name raw kind
@@ -1534,30 +1111,10 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
       Record.push_back(IMPORT);
       Record.push_back((unsigned)M.Kind); // FIXME: Stable encoding
       AddSourceLocation(M.ImportLoc, Record);
-      AddStringBlob(M.ModuleName, Record, Blob);
-      Record.push_back(M.StandardCXXModule);
-
-      // We don't want to hard code file information for C++20 Modules.
-      bool IsCXX20ModuleOrPrebuiltHeaderUnit = M.StandardCXXModule;
-      Record.push_back(IsCXX20ModuleOrPrebuiltHeaderUnit);
-
-      if (IsCXX20ModuleOrPrebuiltHeaderUnit) {
-        Record.push_back(0);
-        Record.push_back(0);
-        Record.push_back(0);
-        Record.push_back(0);
-      } else {
-        // If we have calculated signature, there is no need to store
-        // the size or timestamp.
-        Record.push_back(M.Signature ? 0 : M.Size);
-        Record.push_back(M.Signature ? 0 : getTimestampForOutput(M.ModTime));
-
-        Record.push_back(M.FileName.getRawKind());
-
-        llvm::append_range(Blob, M.Signature);
-
-        AddPathBlob(M.FileName, Record, Blob);
-      }
+      Record.push_back(M.Size);
+      Record.push_back(getTimestampForOutput(M.ModTime));
+      Record.push_back(M.FileName.getRawKind());
+      AddPathBlob(M.FileName, Record, Blob);
 
       Stream.EmitRecordWithBlob(AbbrevCode, Record, Blob);
     }
@@ -1632,46 +1189,15 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
   AddString(FSOpts.WorkingDir, Record);
   Stream.EmitRecord(FILE_SYSTEM_OPTIONS, Record);
 
-  // Header search options.
-  Record.clear();
-  const HeaderSearchOptions &HSOpts =
-      PP.getHeaderSearchInfo().getHeaderSearchOpts();
-
-  StringRef HSOpts_ModuleCachePath =
-      PP.getHeaderSearchInfo().getNormalizedModuleCachePath();
-
-  AddString(HSOpts.Sysroot, Record);
-  AddString(HSOpts.ResourceDir, Record);
-  AddString(HSOpts_ModuleCachePath, Record);
-  AddString(HSOpts.ModuleUserBuildPath, Record);
-  Record.push_back(HSOpts.DisableModuleHash);
-  Record.push_back(HSOpts.ImplicitModuleMaps);
-  Record.push_back(HSOpts.ModuleMapFileHomeIsCwd);
-  Record.push_back(HSOpts.EnablePrebuiltImplicitModules);
-  Record.push_back(HSOpts.UseBuiltinIncludes);
-  Record.push_back(HSOpts.UseStandardSystemIncludes);
-  Record.push_back(HSOpts.UseStandardCXXIncludes);
-  Record.push_back(HSOpts.UseLibcxx);
-  AddString(PP.getHeaderSearchInfo().getContextHash(), Record);
-  Stream.EmitRecord(HEADER_SEARCH_OPTIONS, Record);
-
   // Preprocessor options.
   Record.clear();
   const PreprocessorOptions &PPOpts = PP.getPreprocessorOpts();
 
-  // If we're building an implicit module with a context hash, the importer is
-  // guaranteed to have the same macros defined on the command line. Skip
-  // writing them.
-  bool SkipMacros = BuildingImplicitModule && !HSOpts.DisableModuleHash;
-  bool WriteMacros = !SkipMacros;
-  Record.push_back(WriteMacros);
-  if (WriteMacros) {
-    // Macro definitions.
-    Record.push_back(PPOpts.Macros.size());
-    for (unsigned I = 0, N = PPOpts.Macros.size(); I != N; ++I) {
-      AddString(PPOpts.Macros[I].first, Record);
-      Record.push_back(PPOpts.Macros[I].second);
-    }
+  // Macro definitions.
+  Record.push_back(PPOpts.Macros.size());
+  for (unsigned I = 0, N = PPOpts.Macros.size(); I != N; ++I) {
+    AddString(PPOpts.Macros[I].first, Record);
+    Record.push_back(PPOpts.Macros[I].second);
   }
 
   // Includes
@@ -1728,7 +1254,6 @@ struct InputFileEntry {
   bool IsTransient;
   bool BufferOverridden;
   bool IsTopLevel;
-  bool IsModuleMap;
   uint32_t ContentHash[2];
 
   InputFileEntry(FileEntryRef File) : File(File) {}
@@ -1759,18 +1284,6 @@ struct InputFileEntry {
 
 } // namespace
 
-SourceLocation ASTWriter::getAffectingIncludeLoc(const SourceManager &SourceMgr,
-                                                 const SrcMgr::FileInfo &File) {
-  SourceLocation IncludeLoc = File.getIncludeLoc();
-  if (IncludeLoc.isValid()) {
-    FileID IncludeFID = SourceMgr.getFileID(IncludeLoc);
-    assert(IncludeFID.isValid() && "IncludeLoc in invalid file");
-    if (!IsSLocAffecting[IncludeFID.ID])
-      IncludeLoc = SourceLocation();
-  }
-  return IncludeLoc;
-}
-
 void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   using namespace llvm;
 
@@ -1785,7 +1298,6 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
   IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Overridden
   IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Transient
   IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Top-level
-  IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // Module map
   IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 16)); // Name as req. len
   IFAbbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name as req. + name
   unsigned IFAbbrevCode = Stream.EmitAbbrev(std::move(IFAbbrev));
@@ -1817,19 +1329,13 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
     if (!Cache->OrigEntry || Cache->OrigEntry->isNamedPipe())
       continue;
 
-    // Do not emit input files that do not affect current module.
-    if (!IsSLocFileEntryAffecting[I])
-      continue;
-
     InputFileEntry Entry(*Cache->OrigEntry);
     Entry.IsSystemFile = isSystem(File.getFileCharacteristic());
     Entry.IsTransient = Cache->IsTransient;
     Entry.BufferOverridden = Cache->BufferOverridden;
 
     FileID IncludeFileID = SourceMgr.getFileID(File.getIncludeLoc());
-    Entry.IsTopLevel = IncludeFileID.isInvalid() || IncludeFileID.ID < 0 ||
-                       !IsSLocFileEntryAffecting[IncludeFileID.ID];
-    Entry.IsModuleMap = isModuleMap(File.getFileCharacteristic());
+    Entry.IsTopLevel = IncludeFileID.isInvalid() || IncludeFileID.ID < 0;
 
     Entry.trySetContentHash(*PP, [&] { return Cache->getBufferIfLoaded(); });
 
@@ -1853,7 +1359,6 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
       Entry.IsTransient = false;
       Entry.BufferOverridden = false;
       Entry.IsTopLevel = true;
-      Entry.IsModuleMap = false;
       std::unique_ptr<MemoryBuffer> MB;
       Entry.trySetContentHash(*PP, [&]() -> std::optional<MemoryBufferRef> {
         if (auto MBOrErr = FM.getBufferForFile(Entry.File)) {
@@ -1906,7 +1411,6 @@ void ASTWriter::WriteInputFiles(SourceManager &SourceMgr) {
           Entry.BufferOverridden,
           Entry.IsTransient,
           Entry.IsTopLevel,
-          Entry.IsModuleMap,
           NameAsRequested.size()};
 
       Stream.EmitRecordWithBlob(IFAbbrevCode, Record,
@@ -2033,20 +1537,9 @@ namespace {
     };
     using key_type_ref = const key_type &;
 
-    using UnresolvedModule =
-        llvm::PointerIntPair<Module *, 2, ModuleMap::ModuleHeaderRole>;
-
     struct data_type {
-      data_type(const HeaderFileInfo &HFI, bool AlreadyIncluded,
-                ArrayRef<ModuleMap::KnownHeader> KnownHeaders,
-                UnresolvedModule Unresolved)
-          : HFI(HFI), AlreadyIncluded(AlreadyIncluded),
-            KnownHeaders(KnownHeaders), Unresolved(Unresolved) {}
-
       HeaderFileInfo HFI;
       bool AlreadyIncluded;
-      SmallVector<ModuleMap::KnownHeader, 1> KnownHeaders;
-      UnresolvedModule Unresolved;
     };
     using data_type_ref = const data_type &;
 
@@ -2067,11 +1560,6 @@ namespace {
     EmitKeyDataLength(raw_ostream& Out, key_type_ref key, data_type_ref Data) {
       unsigned KeyLen = key.Filename.size() + 1 + 8 + 8;
       unsigned DataLen = 1 + sizeof(IdentifierID);
-      for (auto ModInfo : Data.KnownHeaders)
-        if (Writer.getLocalOrImportedSubmoduleID(ModInfo.getModule()))
-          DataLen += 4;
-      if (Data.Unresolved.getPointer())
-        DataLen += 4;
       return emitULEBKeyDataLength(KeyLen, DataLen, Out);
     }
 
@@ -2095,8 +1583,7 @@ namespace {
 
       unsigned char Flags = (Data.AlreadyIncluded << 6)
                           | (Data.HFI.isImport << 5)
-                          | (Writer.isWritingStdCXXNamedModules() ? 0 :
-                             Data.HFI.isPragmaOnce << 4)
+                          | (Data.HFI.isPragmaOnce << 4)
                           | (Data.HFI.DirInfo << 1);
       LE.write<uint8_t>(Flags);
 
@@ -2105,19 +1592,6 @@ namespace {
       else
         LE.write<IdentifierID>(
             Writer.getIdentifierRef(Data.HFI.LazyControllingMacro.getPtr()));
-
-      auto EmitModule = [&](Module *M, ModuleMap::ModuleHeaderRole Role) {
-        if (uint32_t ModID = Writer.getLocalOrImportedSubmoduleID(M)) {
-          uint32_t Value = (ModID << 3) | (unsigned)Role;
-          assert((Value >> 3) == ModID && "overflow in header module info");
-          LE.write<uint32_t>(Value);
-        }
-      };
-
-      for (auto ModInfo : Data.KnownHeaders)
-        EmitModule(ModInfo.getModule(), ModInfo.getRole());
-      if (Data.Unresolved.getPointer())
-        EmitModule(Data.Unresolved.getPointer(), Data.Unresolved.getInt());
 
       assert(Out.tell() - Start == DataLen && "Wrong data length");
     }
@@ -2134,66 +1608,10 @@ void ASTWriter::WriteHeaderSearch(const HeaderSearch &HS) {
   SmallVector<const char *, 4> SavedStrings;
   unsigned NumHeaderSearchEntries = 0;
 
-  // Find all unresolved headers for the current module. We generally will
-  // have resolved them before we get here, but not necessarily: we might be
-  // compiling a preprocessed module, where there is no requirement for the
-  // original files to exist any more.
-  const HeaderFileInfo Empty; // So we can take a reference.
-  if (WritingModule) {
-    llvm::SmallVector<Module *, 16> Worklist(1, WritingModule);
-    while (!Worklist.empty()) {
-      Module *M = Worklist.pop_back_val();
-      // We don't care about headers in unimportable submodules.
-      if (M->isUnimportable())
-        continue;
-
-      // Map to disk files where possible, to pick up any missing stat
-      // information. This also means we don't need to check the unresolved
-      // headers list when emitting resolved headers in the first loop below.
-      // FIXME: It'd be preferable to avoid doing this if we were given
-      // sufficient stat information in the module map.
-      HS.getModuleMap().resolveHeaderDirectives(M, /*File=*/std::nullopt);
-
-      // If the file didn't exist, we can still create a module if we were given
-      // enough information in the module map.
-      for (const auto &U : M->MissingHeaders) {
-        // Check that we were given enough information to build a module
-        // without this file existing on disk.
-        if (!U.Size || (!U.ModTime && IncludeTimestamps)) {
-          PP->Diag(U.FileNameLoc, diag::err_module_no_size_mtime_for_header)
-              << WritingModule->getFullModuleName() << U.Size.has_value()
-              << U.FileName;
-          continue;
-        }
-
-        // Form the effective relative pathname for the file.
-        SmallString<128> Filename(M->Directory->getName());
-        llvm::sys::path::append(Filename, U.FileName);
-        PreparePathForOutput(Filename);
-
-        StringRef FilenameDup = strdup(Filename.c_str());
-        SavedStrings.push_back(FilenameDup.data());
-
-        HeaderFileInfoTrait::key_type Key = {
-            FilenameDup, *U.Size, IncludeTimestamps ? *U.ModTime : 0};
-        HeaderFileInfoTrait::data_type Data = {
-            Empty, false, {}, {M, ModuleMap::headerKindToRole(U.Kind)}};
-        // FIXME: Deal with cases where there are multiple unresolved header
-        // directives in different submodules for the same header.
-        Generator.insert(Key, Data, GeneratorTrait);
-        ++NumHeaderSearchEntries;
-      }
-      auto SubmodulesRange = M->submodules();
-      Worklist.append(SubmodulesRange.begin(), SubmodulesRange.end());
-    }
-  }
-
   HS.forEachExistingLocalFileInfo(
       [&](FileEntryRef File, const HeaderFileInfo &HFI) {
-        if (!HFI.isCompilingModuleHeader && HFI.isModuleHeader)
-          return; // Header file info is tracked by the owning module file.
-        if (!HFI.isCompilingModuleHeader && !HFI.IsLocallyIncluded)
-          return; // Header file info is tracked by the including module file.
+        if (!HFI.IsLocallyIncluded)
+          return; // Header file info is tracked by the including AST file.
 
         // Massage the file path into an appropriate form.
         StringRef Filename = File.getName();
@@ -2205,16 +1623,10 @@ void ASTWriter::WriteHeaderSearch(const HeaderSearch &HS) {
           SavedStrings.push_back(Filename.data());
         }
 
-        bool Included = HFI.IsLocallyIncluded || PP->alreadyIncluded(File);
-
         HeaderFileInfoTrait::key_type Key = {
             Filename, File.getSize(),
             getTimestampForOutput(File.getModificationTime())};
-        HeaderFileInfoTrait::data_type Data = {
-            HFI,
-            Included,
-            HS.getModuleMap().findResolvedModulesForHeader(File),
-            {}};
+        HeaderFileInfoTrait::data_type Data = {HFI, /*AlreadyIncluded=*/true};
         Generator.insert(Key, Data, GeneratorTrait);
         ++NumHeaderSearchEntries;
       });
@@ -2311,12 +1723,9 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
     if (SLoc->isFile()) {
       const SrcMgr::FileInfo &File = SLoc->getFile();
       const SrcMgr::ContentCache *Content = &File.getContentCache();
-      // Do not emit files that were not listed as inputs.
-      if (!IsSLocAffecting[I])
-        continue;
       SLocEntryOffsets.push_back(Offset);
       Record.push_back(getEntryOffset(*SLoc));
-      AddSourceLocation(getAffectingIncludeLoc(SourceMgr, File), Record);
+      AddSourceLocation(File.getIncludeLoc(), Record);
       Record.push_back(File.getFileCharacteristic()); // FIXME: stable encoding
       Record.push_back(File.hasLineDirectives());
 
@@ -2329,7 +1738,7 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
         assert(InputFileIDs[*Content->OrigEntry] != 0 && "Missed file entry");
         Record.push_back(InputFileIDs[*Content->OrigEntry]);
 
-        Record.push_back(getAdjustedNumCreatedFIDs(FID));
+        Record.push_back(File.NumCreatedFIDs);
 
         FileDeclIDsTy::iterator FDI = FileDeclIDs.find(FID);
         if (FDI != FileDeclIDs.end()) {
@@ -2390,7 +1799,7 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
       SourceLocation::UIntTy NextOffset = SourceMgr.getNextLocalOffset();
       if (I + 1 != N)
         NextOffset = SourceMgr.getLocalSLocEntry(I + 1).getOffset();
-      Record.push_back(getAdjustedOffset(NextOffset - SLoc->getOffset()) - 1);
+      Record.push_back(NextOffset - SLoc->getOffset() - 1);
       Stream.EmitRecordWithAbbrev(SLocExpansionAbbrv, Record);
     }
   }
@@ -2414,7 +1823,7 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
   {
     RecordData::value_type Record[] = {
         SOURCE_LOCATION_OFFSETS, SLocEntryOffsets.size(),
-        getAdjustedOffset(SourceMgr.getNextLocalOffset()) - 1 /* skip dummy */,
+        SourceMgr.getNextLocalOffset() - 1 /* skip dummy */,
         SLocEntryOffsetsBase - SourceManagerBlockOffset};
     Stream.EmitRecordWithBlob(SLocOffsetsAbbrev, Record,
                               bytes(SLocEntryOffsets));
@@ -2468,30 +1877,17 @@ void ASTWriter::WriteSourceManagerBlock(SourceManager &SourceMgr) {
 // Preprocessor Serialization
 //===----------------------------------------------------------------------===//
 
-static bool shouldIgnoreMacro(MacroDirective *MD, bool IsModule,
-                              const Preprocessor &PP) {
-  if (MacroInfo *MI = MD->getMacroInfo())
-    if (MI->isBuiltinMacro())
-      return true;
-
-  if (IsModule) {
-    SourceLocation Loc = MD->getLocation();
-    if (Loc.isInvalid())
-      return true;
-    if (PP.getSourceManager().getFileID(Loc) == PP.getPredefinesFileID())
-      return true;
-  }
-
-  return false;
+static bool shouldIgnoreMacro(MacroDirective *MD) {
+  MacroInfo *MI = MD->getMacroInfo();
+  return MI && MI->isBuiltinMacro();
 }
 
 /// Writes the block containing the serialized form of the
 /// preprocessor.
-void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
+void ASTWriter::WritePreprocessor(const Preprocessor &PP) {
   uint64_t MacroOffsetsBase = Stream.GetCurrentBitNo();
 
   RecordData Record;
-  RecordData ModuleMacroRecord;
 
   // If the preprocessor __COUNTER__ value has been bumped, remember it.
   if (PP.getCounterValue() != 0) {
@@ -2505,7 +1901,7 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
   // If the AST file contains __DATE__ or __TIME__ emit a warning about this.
   // FIXME: Include a location for the use, and say which one was used.
   if (PP.SawDateOrTime())
-    PP.Diag(SourceLocation(), diag::warn_module_uses_date_time) << IsModule;
+    PP.Diag(SourceLocation(), diag::warn_module_uses_date_time) << false;
 
   // Loop over all the macro directives that are live at the end of the file,
   // emitting each to the PP section.
@@ -2513,14 +1909,11 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
   // Construct the list of identifiers with macro directives that need to be
   // serialized.
   SmallVector<const IdentifierInfo *, 128> MacroIdentifiers;
-  // It is meaningless to emit macros for named modules. It only wastes times
-  // and spaces.
-  if (!isWritingStdCXXNamedModules())
-    for (auto &Id : PP.getIdentifierTable())
-      if (Id.second->hadMacroDefinition() &&
-          (!Id.second->isFromAST() ||
-          Id.second->hasChangedSinceDeserialization()))
-        MacroIdentifiers.push_back(Id.second);
+  for (auto &Id : PP.getIdentifierTable())
+    if (Id.second->hadMacroDefinition() &&
+        (!Id.second->isFromAST() ||
+         Id.second->hasChangedSinceDeserialization()))
+      MacroIdentifiers.push_back(Id.second);
   // Sort the set of macro definitions that need to be serialized by the
   // name of the macro, to provide a stable ordering.
   llvm::sort(MacroIdentifiers, llvm::deref<std::less<>>());
@@ -2532,22 +1925,12 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
     uint64_t StartOffset = Stream.GetCurrentBitNo() - MacroOffsetsBase;
     assert((StartOffset >> 32) == 0 && "Macro identifiers offset too large");
 
-    // Write out any exported module macros.
-    bool EmittedModuleMacros = false;
-    // C+=20 Header Units are compiled module interfaces, but they preserve
-    // macros that are live (i.e. have a defined value) at the end of the
-    // compilation.  So when writing a header unit, we preserve only the final
-    // value of each macro (and discard any that are undefined).  Header units
-    // do not have sub-modules (although they might import other header units).
-    // PCH files, conversely, retain the history of each macro's define/undef
-    // and of leaf macros in sub modules.
-    if (IsModule && WritingModule->isHeaderUnit()) {
-      // This is for the main TU when it is a C++20 header unit.
-      // We preserve the final state of defined macros, and we do not emit ones
-      // that are undefined.
-      if (!MD || shouldIgnoreMacro(MD, IsModule, PP) ||
-          MD->getKind() == MacroDirective::MD_Undefine)
-        continue;
+    // Emit the macro directives in reverse source order.
+    for (; MD; MD = MD->getPrevious()) {
+      // Once we hit an ignored macro, we're done: the rest of the chain
+      // will all be ignored macros.
+      if (shouldIgnoreMacro(MD))
+        break;
       AddSourceLocation(MD->getLocation(), Record);
       Record.push_back(MD->getKind());
       if (auto *DefMD = dyn_cast<DefMacroDirective>(MD)) {
@@ -2555,52 +1938,8 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
       } else if (auto *VisMD = dyn_cast<VisibilityMacroDirective>(MD)) {
         Record.push_back(VisMD->isPublic());
       }
-      ModuleMacroRecord.push_back(getSubmoduleID(WritingModule));
-      AddMacroRef(MD->getMacroInfo(), Name, ModuleMacroRecord);
-      Stream.EmitRecord(PP_MODULE_MACRO, ModuleMacroRecord);
-      ModuleMacroRecord.clear();
-      EmittedModuleMacros = true;
-    } else {
-      // Emit the macro directives in reverse source order.
-      for (; MD; MD = MD->getPrevious()) {
-        // Once we hit an ignored macro, we're done: the rest of the chain
-        // will all be ignored macros.
-        if (shouldIgnoreMacro(MD, IsModule, PP))
-          break;
-        AddSourceLocation(MD->getLocation(), Record);
-        Record.push_back(MD->getKind());
-        if (auto *DefMD = dyn_cast<DefMacroDirective>(MD)) {
-          Record.push_back(getMacroRef(DefMD->getInfo(), Name));
-        } else if (auto *VisMD = dyn_cast<VisibilityMacroDirective>(MD)) {
-          Record.push_back(VisMD->isPublic());
-        }
-      }
-
-      // We write out exported module macros for PCH as well.
-      auto Leafs = PP.getLeafModuleMacros(Name);
-      SmallVector<ModuleMacro *, 8> Worklist(Leafs);
-      llvm::DenseMap<ModuleMacro *, unsigned> Visits;
-      while (!Worklist.empty()) {
-        auto *Macro = Worklist.pop_back_val();
-
-        // Emit a record indicating this submodule exports this macro.
-        ModuleMacroRecord.push_back(getSubmoduleID(Macro->getOwningModule()));
-        AddMacroRef(Macro->getMacroInfo(), Name, ModuleMacroRecord);
-        for (auto *M : Macro->overrides())
-          ModuleMacroRecord.push_back(getSubmoduleID(M->getOwningModule()));
-
-        Stream.EmitRecord(PP_MODULE_MACRO, ModuleMacroRecord);
-        ModuleMacroRecord.clear();
-
-        // Enqueue overridden macros once we've visited all their ancestors.
-        for (auto *M : Macro->overrides())
-          if (++Visits[M] == M->getNumOverridingMacros())
-            Worklist.push_back(M);
-
-        EmittedModuleMacros = true;
-      }
     }
-    if (Record.empty() && !EmittedModuleMacros)
+    if (Record.empty())
       continue;
 
     IdentMacroDirectivesOffsetMap[Name] = StartOffset;
@@ -2690,357 +2029,7 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
   }
 }
 
-unsigned ASTWriter::getLocalOrImportedSubmoduleID(const Module *Mod) {
-  if (!Mod)
-    return 0;
-
-  auto Known = SubmoduleIDs.find(Mod);
-  if (Known != SubmoduleIDs.end())
-    return Known->second;
-
-  auto *Top = Mod->getTopLevelModule();
-  if (Top != WritingModule)
-    return 0;
-
-  return SubmoduleIDs[Mod] = NextSubmoduleID++;
-}
-
-unsigned ASTWriter::getSubmoduleID(Module *Mod) {
-  unsigned ID = getLocalOrImportedSubmoduleID(Mod);
-  // FIXME: This can easily happen, if we have a reference to a submodule that
-  // did not result in us loading a module file for that submodule. For
-  // instance, a cross-top-level-module 'conflict' declaration will hit this.
-  // assert((ID || !Mod) &&
-  //        "asked for module ID for non-local, non-imported module");
-  return ID;
-}
-
-void ASTWriter::WriteSubmodules(Module *WritingModule, ASTContext *Context) {
-  // Enter the submodule description block.
-  Stream.EnterSubblock(SUBMODULE_BLOCK_ID, /*bits for abbreviations*/5);
-
-  // Write the abbreviations needed for the submodules block.
-  using namespace llvm;
-
-  auto Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_DEFINITION));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // ID
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Parent
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 4)); // Kind
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 8)); // Definition location
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 4)); // Inferred allowed by
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // IsFramework
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // IsExplicit
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // IsSystem
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // IsExternC
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // InferSubmodules...
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // InferExplicit...
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // InferExportWild...
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // ConfigMacrosExh...
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // ModuleMapIsPriv...
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // NamedModuleHasN...
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned DefinitionAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_UMBRELLA_HEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned UmbrellaAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_HEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned HeaderAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_TOPHEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned TopHeaderAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_UMBRELLA_DIR));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned UmbrellaDirAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_REQUIRES));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // State
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));     // Feature
-  unsigned RequiresAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_EXCLUDED_HEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned ExcludedHeaderAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_TEXTUAL_HEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned TextualHeaderAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_PRIVATE_HEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned PrivateHeaderAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_PRIVATE_TEXTUAL_HEADER));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob)); // Name
-  unsigned PrivateTextualHeaderAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_LINK_LIBRARY));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 1)); // IsFramework
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));     // Name
-  unsigned LinkLibraryAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_CONFIG_MACRO));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));    // Macro name
-  unsigned ConfigMacroAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_CONFLICT));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));  // Other module
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));    // Message
-  unsigned ConflictAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_EXPORT_AS));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));    // Macro name
-  unsigned ExportAsAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_CHILD));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Child submodule ID
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));   // Child name
-  unsigned ChildAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  SmallVector<uint64_t> SubmoduleOffsets;
-  uint64_t SubmoduleOffsetBase = Stream.GetCurrentBitNo();
-
-  unsigned TopLevelID = getSubmoduleID(WritingModule);
-
-  // Write all of the submodules.
-  std::queue<Module *> Q;
-  Q.push(WritingModule);
-  while (!Q.empty()) {
-    Module *Mod = Q.front();
-    Q.pop();
-    unsigned ID = getSubmoduleID(Mod);
-    if (ID < FirstSubmoduleID) {
-      assert(0 && "Loaded submodule entered WritingModule ?");
-      continue;
-    }
-
-    // Record the local offset of this submodule.
-    unsigned Index = ID - FirstSubmoduleID;
-    if (Index >= SubmoduleOffsets.size())
-      SubmoduleOffsets.resize(Index + 1);
-
-    uint64_t Offset = Stream.GetCurrentBitNo() - SubmoduleOffsetBase;
-    assert((Offset >> 32) == 0 && "Submodule offset too large");
-    SubmoduleOffsets[Index] = Offset;
-
-    uint64_t ParentID = 0;
-    if (Mod->Parent) {
-      assert(SubmoduleIDs[Mod->Parent] && "Submodule parent not written?");
-      ParentID = SubmoduleIDs[Mod->Parent];
-    }
-
-    SourceLocationEncoding::RawLocEncoding DefinitionLoc =
-        getRawSourceLocationEncoding(getAdjustedLocation(Mod->DefinitionLoc));
-
-    ModuleMap &ModMap = PP->getHeaderSearchInfo().getModuleMap();
-    FileID UnadjustedInferredFID;
-    if (Mod->IsInferred)
-      UnadjustedInferredFID = ModMap.getModuleMapFileIDForUniquing(Mod);
-    int InferredFID = getAdjustedFileID(UnadjustedInferredFID).getOpaqueValue();
-
-    // Emit the definition of the block.
-    {
-      RecordData::value_type Record[] = {SUBMODULE_DEFINITION,
-                                         ID,
-                                         ParentID,
-                                         (RecordData::value_type)Mod->Kind,
-                                         DefinitionLoc,
-                                         (RecordData::value_type)InferredFID,
-                                         Mod->IsFramework,
-                                         Mod->IsExplicit,
-                                         Mod->IsSystem,
-                                         Mod->IsExternC,
-                                         Mod->InferSubmodules,
-                                         Mod->InferExplicitSubmodules,
-                                         Mod->InferExportWildcard,
-                                         Mod->ConfigMacrosExhaustive,
-                                         Mod->ModuleMapIsPrivate,
-                                         Mod->NamedModuleHasInit};
-      Stream.EmitRecordWithBlob(DefinitionAbbrev, Record, Mod->Name);
-    }
-
-    // Emit the requirements.
-    for (const auto &R : Mod->Requirements) {
-      RecordData::value_type Record[] = {SUBMODULE_REQUIRES, R.RequiredState};
-      Stream.EmitRecordWithBlob(RequiresAbbrev, Record, R.FeatureName);
-    }
-
-    // Emit the umbrella header, if there is one.
-    if (std::optional<Module::Header> UmbrellaHeader =
-            Mod->getUmbrellaHeaderAsWritten()) {
-      RecordData::value_type Record[] = {SUBMODULE_UMBRELLA_HEADER};
-      Stream.EmitRecordWithBlob(UmbrellaAbbrev, Record,
-                                UmbrellaHeader->NameAsWritten);
-    } else if (std::optional<Module::DirectoryName> UmbrellaDir =
-                   Mod->getUmbrellaDirAsWritten()) {
-      RecordData::value_type Record[] = {SUBMODULE_UMBRELLA_DIR};
-      Stream.EmitRecordWithBlob(UmbrellaDirAbbrev, Record,
-                                UmbrellaDir->NameAsWritten);
-    }
-
-    // Emit the headers.
-    struct {
-      unsigned RecordKind;
-      unsigned Abbrev;
-      Module::HeaderKind HeaderKind;
-    } HeaderLists[] = {
-      {SUBMODULE_HEADER, HeaderAbbrev, Module::HK_Normal},
-      {SUBMODULE_TEXTUAL_HEADER, TextualHeaderAbbrev, Module::HK_Textual},
-      {SUBMODULE_PRIVATE_HEADER, PrivateHeaderAbbrev, Module::HK_Private},
-      {SUBMODULE_PRIVATE_TEXTUAL_HEADER, PrivateTextualHeaderAbbrev,
-        Module::HK_PrivateTextual},
-      {SUBMODULE_EXCLUDED_HEADER, ExcludedHeaderAbbrev, Module::HK_Excluded}
-    };
-    for (const auto &HL : HeaderLists) {
-      RecordData::value_type Record[] = {HL.RecordKind};
-      for (const auto &H : Mod->getHeaders(HL.HeaderKind))
-        Stream.EmitRecordWithBlob(HL.Abbrev, Record, H.NameAsWritten);
-    }
-
-    // Emit the top headers.
-    {
-      RecordData::value_type Record[] = {SUBMODULE_TOPHEADER};
-      for (FileEntryRef H : Mod->getTopHeaders(PP->getFileManager())) {
-        SmallString<128> HeaderName(H.getName());
-        PreparePathForOutput(HeaderName);
-        Stream.EmitRecordWithBlob(TopHeaderAbbrev, Record, HeaderName);
-      }
-    }
-
-    // Emit the imports.
-    if (!Mod->Imports.empty()) {
-      RecordData Record;
-      for (Module *I : Mod->Imports)
-        Record.push_back(getSubmoduleID(I));
-      Stream.EmitRecord(SUBMODULE_IMPORTS, Record);
-    }
-
-    // Emit the modules affecting compilation that were not imported.
-    if (!Mod->AffectingClangModules.empty()) {
-      RecordData Record;
-      for (Module *I : Mod->AffectingClangModules)
-        Record.push_back(getSubmoduleID(I));
-      Stream.EmitRecord(SUBMODULE_AFFECTING_MODULES, Record);
-    }
-
-    // Emit the exports.
-    if (!Mod->Exports.empty()) {
-      RecordData Record;
-      for (const auto &E : Mod->Exports) {
-        // FIXME: This may fail; we don't require that all exported modules
-        // are local or imported.
-        Record.push_back(getSubmoduleID(E.first));
-        Record.push_back(E.second);
-      }
-      Stream.EmitRecord(SUBMODULE_EXPORTS, Record);
-    }
-
-    //FIXME: How do we emit the 'use'd modules?  They may not be submodules.
-    // Might be unnecessary as use declarations are only used to build the
-    // module itself.
-
-    // TODO: Consider serializing undeclared uses of modules.
-
-    // Emit the link libraries.
-    for (const auto &LL : Mod->LinkLibraries) {
-      RecordData::value_type Record[] = {SUBMODULE_LINK_LIBRARY,
-                                         LL.IsFramework};
-      Stream.EmitRecordWithBlob(LinkLibraryAbbrev, Record, LL.Library);
-    }
-
-    // Emit the conflicts.
-    for (const auto &C : Mod->Conflicts) {
-      // FIXME: This may fail; we don't require that all conflicting modules
-      // are local or imported.
-      RecordData::value_type Record[] = {SUBMODULE_CONFLICT,
-                                         getSubmoduleID(C.Other)};
-      Stream.EmitRecordWithBlob(ConflictAbbrev, Record, C.Message);
-    }
-
-    // Emit the configuration macros.
-    for (const auto &CM : Mod->ConfigMacros) {
-      RecordData::value_type Record[] = {SUBMODULE_CONFIG_MACRO};
-      Stream.EmitRecordWithBlob(ConfigMacroAbbrev, Record, CM);
-    }
-
-    // Emit the reachable initializers.
-    // The initializer may only be unreachable in reduced BMI.
-    if (Context && !GeneratingReducedBMI) {
-      RecordData Inits;
-      for (Decl *D : Context->getModuleInitializers(Mod))
-        if (wasDeclEmitted(D))
-          AddDeclRef(D, Inits);
-      if (!Inits.empty())
-        Stream.EmitRecord(SUBMODULE_INITIALIZERS, Inits);
-    }
-
-    // Emit the name of the re-exported module, if any.
-    if (!Mod->ExportAsModule.empty()) {
-      RecordData::value_type Record[] = {SUBMODULE_EXPORT_AS};
-      Stream.EmitRecordWithBlob(ExportAsAbbrev, Record, Mod->ExportAsModule);
-    }
-
-    // Emit one SUBMODULE_CHILD record per direct child so the reader can
-    // populate PendingSubmodules and demand-load children by name.
-    for (Module *Child : Mod->submodules()) {
-      RecordData::value_type Record[] = {SUBMODULE_CHILD,
-                                         getSubmoduleID(Child)};
-      Stream.EmitRecordWithBlob(ChildAbbrev, Record, Child->Name);
-    }
-
-    // Emit the sentinel signifying the end of this submodule.
-    {
-      RecordData Record;
-      Stream.EmitRecord(SUBMODULE_END, Record);
-    }
-
-    // Queue up the submodules of this module.
-    for (Module *M : Mod->submodules())
-      Q.push(M);
-  }
-
-  Stream.ExitBlock();
-
-  assert((NextSubmoduleID - FirstSubmoduleID == SubmoduleOffsets.size()) &&
-         "Wrong # of submodules; found a reference to a non-local, "
-         "non-imported submodule?");
-
-  Abbrev = std::make_shared<BitCodeAbbrev>();
-  Abbrev->Add(BitCodeAbbrevOp(SUBMODULE_METADATA));
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Submodule count
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Base submodule ID
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Top-level submod ID
-  Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));   // Submodule offsets
-  unsigned SubmoduleMetadataAbbrev = Stream.EmitAbbrev(std::move(Abbrev));
-
-  RecordData::value_type Record[] = {
-      SUBMODULE_METADATA, SubmoduleOffsets.size(),
-      FirstSubmoduleID - NUM_PREDEF_SUBMODULE_IDS, TopLevelID};
-  Stream.EmitRecordWithBlob(SubmoduleMetadataAbbrev, Record,
-                            bytes(SubmoduleOffsets));
-}
-
-void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
-                                              bool isModule) {
+void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag) {
   llvm::SmallDenseMap<const DiagnosticsEngine::DiagState *, unsigned, 64>
       DiagStateIDMap;
   unsigned CurrID = 0;
@@ -3060,17 +2049,11 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
   unsigned Flags = EncodeDiagStateFlags(Diag.DiagStatesByLoc.FirstDiagState);
   Record.push_back(Flags);
 
-  auto AddDiagState = [&](const DiagnosticsEngine::DiagState *State,
-                          bool IncludeNonPragmaStates) {
+  auto AddDiagState = [&](const DiagnosticsEngine::DiagState *State) {
     // Ensure that the diagnostic state wasn't modified since it was created.
     // We will not correctly round-trip this information otherwise.
     assert(Flags == EncodeDiagStateFlags(State) &&
            "diag state flags vary in single AST file");
-
-    // If we ever serialize non-pragma mappings outside the initial state, the
-    // code below will need to consider more than getDefaultMapping.
-    assert(!IncludeNonPragmaStates ||
-           State == Diag.DiagStatesByLoc.FirstDiagState);
 
     unsigned &DiagStateID = DiagStateIDMap[State];
     Record.push_back(DiagStateID);
@@ -3083,15 +2066,9 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
       auto SizeIdx = Record.size();
       Record.emplace_back();
       for (const auto &I : *State) {
-        // Maybe skip non-pragmas.
-        if (!I.second.isPragma() && !IncludeNonPragmaStates)
-          continue;
-        // Skip default mappings. We have a mapping for every diagnostic ever
-        // emitted, regardless of whether it was customized.
-        if (!I.second.isPragma() &&
-            I.second == Diag.getDiagnosticIDs()->getDefaultMapping(I.first))
-          continue;
-        Mappings.push_back(I);
+        // Skip non-pragmas.
+        if (I.second.isPragma())
+          Mappings.push_back(I);
       }
 
       // Sort by diag::kind for deterministic output.
@@ -3106,7 +2083,7 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
     }
   };
 
-  AddDiagState(Diag.DiagStatesByLoc.FirstDiagState, isModule);
+  AddDiagState(Diag.DiagStatesByLoc.FirstDiagState);
 
   // Reserve a spot for the number of locations with state transitions.
   auto NumLocationsIdx = Record.size();
@@ -3125,7 +2102,7 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
     Record.push_back(FileIDAndFile.second.StateTransitions.size());
     for (auto &StatePoint : FileIDAndFile.second.StateTransitions) {
       Record.push_back(StatePoint.Offset);
-      AddDiagState(StatePoint.State, false);
+      AddDiagState(StatePoint.State);
     }
   }
 
@@ -3139,14 +2116,14 @@ void ASTWriter::WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
   // CurDiagState out of context could change whether warning pragmas are
   // treated as errors.
   AddSourceLocation(Diag.DiagStatesByLoc.CurDiagStateLoc, Record);
-  AddDiagState(Diag.DiagStatesByLoc.CurDiagState, false);
+  AddDiagState(Diag.DiagStatesByLoc.CurDiagState);
 
   // Emit the push stack so that unmatched pushes from a preamble can be
   // restored when the main file is parsed.  Each entry is a DiagState that
   // was active at the time of a `#pragma diagnostic push`.
   Record.push_back(Diag.DiagStateOnPushStack.size());
   for (const auto *State : Diag.DiagStateOnPushStack)
-    AddDiagState(State, false);
+    AddDiagState(State);
 
   Stream.EmitRecord(DIAG_PRAGMA_MAPPINGS, Record);
 }
@@ -3185,17 +2162,6 @@ void ASTWriter::WriteType(ASTContext &Context, QualType T) {
 // Declaration Serialization
 //===----------------------------------------------------------------------===//
 
-static bool IsInternalDeclFromFileContext(const Decl *D) {
-  auto *ND = dyn_cast<NamedDecl>(D);
-  if (!ND)
-    return false;
-
-  if (!D->getDeclContext()->getRedeclContext()->isFileContext())
-    return false;
-
-  return ND->getFormalLinkage() == Linkage::Internal;
-}
-
 /// Write the block containing all of the declaration IDs
 /// lexically declared within the given DeclContext.
 ///
@@ -3206,23 +2172,10 @@ uint64_t ASTWriter::WriteDeclContextLexicalBlock(ASTContext &Context,
   if (DC->decls_empty())
     return 0;
 
-  // In reduced BMI, we don't care the declarations in functions.
-  if (GeneratingReducedBMI && DC->isFunctionOrMethod())
-    return 0;
-
   uint64_t Offset = Stream.GetCurrentBitNo();
   SmallVector<DeclID, 128> KindDeclPairs;
   for (const auto *D : DC->decls()) {
     if (DoneWritingDeclsAndTypes && !wasDeclEmitted(D))
-      continue;
-
-    // We don't need to write decls with internal linkage into reduced BMI.
-    // If such decls gets emitted due to it get used from inline functions,
-    // the program illegal. However, there are too many use of static inline
-    // functions in the global module fragment and it will be breaking change
-    // to forbid that. So we have to allow to emit such declarations from GMF.
-    if (GeneratingReducedBMI && !D->isFromExplicitGlobalModule() &&
-        IsInternalDeclFromFileContext(D))
       continue;
 
     KindDeclPairs.push_back(D->getKind());
@@ -3513,10 +2466,7 @@ void ASTWriter::WriteSelectors(Sema &SemaRef) {
 
 namespace {
 
-bool IsInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset,
-                             bool IsModule, bool IsCPlusPlus) {
-  bool NeedDecls = !IsModule || !IsCPlusPlus;
-
+bool IsInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset) {
   bool IsInteresting =
       II->getNotableIdentifierID() != tok::NotableIdentifierKind::not_notable ||
       II->getBuiltinID() != Builtin::ID::NotBuiltin ||
@@ -3524,35 +2474,27 @@ bool IsInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset,
   if (MacroOffset ||
       (II->hasMacroDefinition() &&
        II->hasFETokenInfoChangedSinceDeserialization()) ||
-      II->isPoisoned() || (!IsModule && IsInteresting) ||
-      II->hasRevertedTokenIDToIdentifier() ||
-      (NeedDecls && II->getFETokenInfo()))
+      II->isPoisoned() || IsInteresting ||
+      II->hasRevertedTokenIDToIdentifier() || II->getFETokenInfo())
     return true;
 
   return false;
 }
 
-bool IsInterestingNonMacroIdentifier(const IdentifierInfo *II,
-                                     ASTWriter &Writer) {
-  bool IsModule = Writer.isWritingModule();
-  bool IsCPlusPlus = Writer.getLangOpts().CPlusPlus;
-  return IsInterestingIdentifier(II, /*MacroOffset=*/0, IsModule, IsCPlusPlus);
+bool IsInterestingNonMacroIdentifier(const IdentifierInfo *II) {
+  return IsInterestingIdentifier(II, /*MacroOffset=*/0);
 }
 
 class ASTIdentifierTableTrait {
   ASTWriter &Writer;
   IdentifierResolver *IdResolver;
-  bool IsModule;
-  bool NeedDecls;
-  ASTWriter::RecordData *InterestingIdentifierOffsets;
 
   /// Determines whether this is an "interesting" identifier that needs a
   /// full IdentifierInfo structure written into the hash table. Notably, this
   /// doesn't check whether the name has macros defined; use PublicMacroIterator
   /// to check that.
   bool isInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset) {
-    return IsInterestingIdentifier(II, MacroOffset, IsModule,
-                                   Writer.getLangOpts().CPlusPlus);
+    return IsInterestingIdentifier(II, MacroOffset);
   }
 
 public:
@@ -3565,14 +2507,8 @@ public:
   using hash_value_type = unsigned;
   using offset_type = unsigned;
 
-  ASTIdentifierTableTrait(ASTWriter &Writer, IdentifierResolver *IdResolver,
-                          bool IsModule,
-                          ASTWriter::RecordData *InterestingIdentifierOffsets)
-      : Writer(Writer), IdResolver(IdResolver), IsModule(IsModule),
-        NeedDecls(!IsModule || !Writer.getLangOpts().CPlusPlus),
-        InterestingIdentifierOffsets(InterestingIdentifierOffsets) {}
-
-  bool needDecls() const { return NeedDecls; }
+  ASTIdentifierTableTrait(ASTWriter &Writer, IdentifierResolver *IdResolver)
+      : Writer(Writer), IdResolver(IdResolver) {}
 
   static hash_value_type ComputeHash(const IdentifierInfo* II) {
     return llvm::djbHash(II->getName());
@@ -3591,12 +2527,6 @@ public:
 
     auto MacroOffset = Writer.getMacroDirectivesOffset(II);
 
-    // Emit the offset of the key/data length information to the interesting
-    // identifiers table if necessary.
-    if (InterestingIdentifierOffsets &&
-        isInterestingIdentifier(II, MacroOffset))
-      InterestingIdentifierOffsets->push_back(Out.tell());
-
     unsigned KeyLen = II->getLength() + 1;
     unsigned DataLen = sizeof(IdentifierID); // bytes for the persistent ID << 1
     if (isInterestingIdentifier(II, MacroOffset)) {
@@ -3606,7 +2536,7 @@ public:
                           II->hasFETokenInfoChangedSinceDeserialization()))
         DataLen += 4; // MacroDirectives offset.
 
-      if (NeedDecls && IdResolver)
+      if (IdResolver)
         DataLen += std::distance(IdResolver->begin(II), IdResolver->end()) *
                    sizeof(DeclID);
     }
@@ -3647,7 +2577,7 @@ public:
     if (HasMacroDefinition)
       LE.write<uint32_t>(MacroOffset);
 
-    if (NeedDecls && IdResolver) {
+    if (IdResolver) {
       // Emit the declaration IDs in reverse order, because the
       // IdentifierResolver provides the declarations as they would be
       // visible (e.g., the function "stat" would come before the struct
@@ -3673,18 +2603,14 @@ static bool isLocalIdentifierID(IdentifierID ID) { return !(ID >> 32); }
 /// (the actual identifiers themselves) and a separate "offsets" index
 /// that maps identifier IDs to locations within the blob.
 void ASTWriter::WriteIdentifierTable(Preprocessor &PP,
-                                     IdentifierResolver *IdResolver,
-                                     bool IsModule) {
+                                     IdentifierResolver *IdResolver) {
   using namespace llvm;
-
-  RecordData InterestingIdents;
 
   // Create and write out the blob that contains the identifier
   // strings.
   {
     llvm::OnDiskChainedHashTableGenerator<ASTIdentifierTableTrait> Generator;
-    ASTIdentifierTableTrait Trait(*this, IdResolver, IsModule,
-                                  IsModule ? &InterestingIdents : nullptr);
+    ASTIdentifierTableTrait Trait(*this, IdResolver);
 
     // Create the on-disk hash table representation. We only store offsets
     // for identifiers that appear here for the first time.
@@ -3697,8 +2623,7 @@ void ASTWriter::WriteIdentifierTable(Preprocessor &PP,
       // Write out identifiers if either the ID is local or the identifier has
       // changed since it was loaded.
       if (isLocalIdentifierID(ID) || II->hasChangedSinceDeserialization() ||
-          (Trait.needDecls() &&
-           II->hasFETokenInfoChangedSinceDeserialization()))
+          II->hasFETokenInfoChangedSinceDeserialization())
         Generator.insert(II, ID, Trait);
     }
 
@@ -3742,22 +2667,6 @@ void ASTWriter::WriteIdentifierTable(Preprocessor &PP,
                                      IdentifierOffsets.size()};
   Stream.EmitRecordWithBlob(IdentifierOffsetAbbrev, Record,
                             bytes(IdentifierOffsets));
-
-  // In C++, write the list of interesting identifiers (those that are
-  // defined as macros, poisoned, or similar unusual things).
-  if (!InterestingIdents.empty())
-    Stream.EmitRecord(INTERESTING_IDENTIFIERS, InterestingIdents);
-}
-
-void ASTWriter::handleVTable(CXXRecordDecl *RD) {
-  if (!RD->isInNamedModule())
-    return;
-
-  PendingEmittingVTables.push_back(RD);
-}
-
-void ASTWriter::addTouchedModuleFile(serialization::ModuleFile *MF) {
-  TouchedModuleFiles.insert(MF);
 }
 
 //===----------------------------------------------------------------------===//
@@ -3804,7 +2713,6 @@ public:
            "have reference to loaded module file but no chain?");
 
     using namespace llvm::support;
-    Writer.addTouchedModuleFile(F);
     endian::write<uint32_t>(Out, Writer.getChain()->getModuleFileID(F),
                             llvm::endianness::little);
   }
@@ -3882,44 +2790,6 @@ public:
   }
 };
 
-class ModuleLevelNameLookupTrait : public ASTDeclContextNameLookupTraitBase {
-public:
-  using primary_module_hash_type = unsigned;
-
-  using key_type = std::pair<DeclarationNameKey, primary_module_hash_type>;
-  using key_type_ref = key_type;
-
-  explicit ModuleLevelNameLookupTrait(ASTWriter &Writer)
-      : ASTDeclContextNameLookupTraitBase(Writer) {}
-
-  static bool EqualKey(key_type_ref a, key_type_ref b) { return a == b; }
-
-  hash_value_type ComputeHash(key_type Key) {
-    llvm::FoldingSetNodeID ID;
-    ID.AddInteger(Key.first.getHash());
-    ID.AddInteger(Key.second);
-    return ID.computeStableHash();
-  }
-
-  std::pair<unsigned, unsigned>
-  EmitKeyDataLength(raw_ostream &Out, key_type Key, data_type_ref Lookup) {
-    auto [KeyLen, DataLen] = EmitKeyDataLengthBase(Out, Key.first, Lookup);
-    KeyLen += sizeof(Key.second);
-    return emitULEBKeyDataLength(KeyLen, DataLen, Out);
-  }
-
-  void EmitKey(raw_ostream &Out, key_type Key, unsigned) {
-    EmitKeyBase(Out, Key.first);
-    llvm::support::endian::Writer LE(Out, llvm::endianness::little);
-    LE.write<primary_module_hash_type>(Key.second);
-  }
-
-  void EmitData(raw_ostream &Out, key_type_ref, data_type Lookup,
-                unsigned DataLen) {
-    EmitDataBase(Out, Lookup, DataLen);
-  }
-};
-
 class ASTDeclContextNameTrivialLookupTrait
     : public ASTDeclContextNameLookupTraitBase {
 public:
@@ -3952,127 +2822,11 @@ public:
   }
 };
 
-static bool isModuleLocalDecl(NamedDecl *D) {
-  // For decls not in a file context, they should have the same visibility
-  // with their parent.
-  if (auto *Parent = dyn_cast<NamedDecl>(D->getNonTransparentDeclContext());
-      Parent && !D->getNonTransparentDeclContext()->isFileContext())
-    return isModuleLocalDecl(Parent);
-
-  // Deduction guides are not found by name lookup. Keep them in the general
-  // lookup table so that Sema can consider all reachable deduction guides,
-  // including when instantiating an exported template that uses a
-  // non-exported class template.
-  if (isa<CXXDeductionGuideDecl>(D))
-    return false;
-
-  if (auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
-    if (isa<CXXDeductionGuideDecl>(FTD->getTemplatedDecl()))
-      return false;
-
-  if (D->getFormalLinkage() != Linkage::Module)
-    return false;
-
-  // It is hard for the serializer to judge if the in-class friend declaration
-  // is visible or not, so we just transfer the task to Sema. It should be a
-  // safe decision since Sema is able to handle the lookup rules for in-class
-  // friend declarations good enough already.
-  if (D->getFriendObjectKind() &&
-      isa<CXXRecordDecl>(D->getLexicalDeclContext()))
-    return false;
-
-  return true;
-}
-
-static bool isTULocalInNamedModules(NamedDecl *D) {
-  Module *NamedModule = D->getTopLevelOwningNamedModule();
-  if (!NamedModule)
-    return false;
-
-  // For none-top level decls, we choose to move it to the general visible
-  // lookup table. Since the consumer may get its parent somehow and performs
-  // a lookup in it (considering looking up the operator function in lambda).
-  // The difference between module local lookup table and TU local lookup table
-  // is, the consumers still have a chance to lookup in the module local lookup
-  // table but **now** the consumers won't read the TU local lookup table if
-  // the consumer is not the original TU.
-  //
-  // FIXME: It seems to be an optimization chance (and also a more correct
-  // semantics) to remain the TULocal lookup table and performing similar lookup
-  // with the module local lookup table except that we only allow the lookups
-  // with the same module unit.
-  if (!D->getNonTransparentDeclContext()->isFileContext())
-    return false;
-
-  return D->getLinkageInternal() == Linkage::Internal;
-}
-
 class ASTDeclContextNameLookupTrait
     : public ASTDeclContextNameTrivialLookupTrait {
 public:
-  using TULocalDeclsMapTy = llvm::DenseMap<key_type, DeclIDsTy>;
-
-  using ModuleLevelDeclsMapTy =
-      llvm::DenseMap<ModuleLevelNameLookupTrait::key_type, DeclIDsTy>;
-
-private:
-  enum class LookupVisibility {
-    GenerallyVisibile,
-    // The decls can only be found by other TU in the same module.
-    // Note a clang::Module models a module unit instead of logical module
-    // in C++20.
-    ModuleLocalVisible,
-    // The decls can only be found by the TU itself that defines it.
-    TULocal,
-  };
-
-  LookupVisibility getLookupVisibility(NamedDecl *D) const {
-    // Only named modules have other lookup visibility.
-    if (!Writer.isWritingStdCXXNamedModules())
-      return LookupVisibility::GenerallyVisibile;
-
-    if (isModuleLocalDecl(D))
-      return LookupVisibility::ModuleLocalVisible;
-    if (isTULocalInNamedModules(D))
-      return LookupVisibility::TULocal;
-
-    // A trick to handle enum constants. The enum constants is special since
-    // they can be found directly without their parent context. This makes it
-    // tricky to decide if an EnumConstantDecl is visible or not by their own
-    // visibilities. E.g., for a class member, we can assume it is visible if
-    // the user get its parent somehow. But for an enum constant, the users may
-    // access if without its parent context. Although we can fix the problem in
-    // Sema lookup process, it might be too complex, we just make a trick here.
-    // Note that we only removes enum constant from the lookup table from its
-    // parent of parent. We DON'T remove the enum constant from its parent. So
-    // we don't need to care about merging problems here.
-    if (auto *ECD = dyn_cast<EnumConstantDecl>(D);
-        ECD && DC.isFileContext() && ECD->getTopLevelOwningNamedModule()) {
-      if (llvm::all_of(
-              DC.noload_lookup(
-                  cast<EnumDecl>(ECD->getDeclContext())->getDeclName()),
-              [](auto *Found) {
-                return Found->isInvisibleOutsideTheOwningModule();
-              }))
-        return ECD->isFromExplicitGlobalModule() ||
-                       ECD->isInAnonymousNamespace()
-                   ? LookupVisibility::TULocal
-                   : LookupVisibility::ModuleLocalVisible;
-    }
-
-    return LookupVisibility::GenerallyVisibile;
-  }
-
-  DeclContext &DC;
-  ModuleLevelDeclsMapTy ModuleLocalDeclsMap;
-  TULocalDeclsMapTy TULocalDeclsMap;
-
-public:
   using ASTDeclContextNameTrivialLookupTrait::
       ASTDeclContextNameTrivialLookupTrait;
-
-  ASTDeclContextNameLookupTrait(ASTWriter &Writer, DeclContext &DC)
-      : ASTDeclContextNameTrivialLookupTrait(Writer), DC(DC) {}
 
   template <typename Coll> data_type getData(const Coll &Decls) {
     unsigned Start = DeclIDs.size();
@@ -4080,42 +2834,7 @@ public:
       if (Writer.getDoneWritingDeclsAndTypes() && !Writer.wasDeclEmitted(D))
         return;
 
-      // Try to avoid writing internal decls to reduced BMI.
-      // See comments in ASTWriter::WriteDeclContextLexicalBlock for details.
-      if (Writer.isGeneratingReducedBMI() &&
-          !D->isFromExplicitGlobalModule() &&
-          IsInternalDeclFromFileContext(D))
-        return;
-
-      auto ID = Writer.GetDeclRef(D);
-
-      switch (getLookupVisibility(D)) {
-      case LookupVisibility::ModuleLocalVisible:
-        if (UnsignedOrNone PrimaryModuleHash =
-                getPrimaryModuleHash(D->getOwningModule())) {
-          auto Key = std::make_pair(D->getDeclName(), *PrimaryModuleHash);
-          auto Iter = ModuleLocalDeclsMap.find(Key);
-          if (Iter == ModuleLocalDeclsMap.end())
-            ModuleLocalDeclsMap.insert({Key, DeclIDsTy{ID}});
-          else
-            Iter->second.push_back(ID);
-          return;
-        }
-        break;
-      case LookupVisibility::TULocal: {
-        auto Iter = TULocalDeclsMap.find(D->getDeclName());
-        if (Iter == TULocalDeclsMap.end())
-          TULocalDeclsMap.insert({D->getDeclName(), DeclIDsTy{ID}});
-        else
-          Iter->second.push_back(ID);
-        return;
-      }
-      case LookupVisibility::GenerallyVisibile:
-        // Generally visible decls go into the general lookup table.
-        break;
-      }
-
-      DeclIDs.push_back(ID);
+      DeclIDs.push_back(Writer.GetDeclRef(D));
     };
     ASTReader *Chain = Writer.getChain();
     for (NamedDecl *D : Decls) {
@@ -4137,12 +2856,6 @@ public:
     }
     return std::make_pair(Start, DeclIDs.size());
   }
-
-  const ModuleLevelDeclsMapTy &getModuleLocalDecls() {
-    return ModuleLocalDeclsMap;
-  }
-
-  const TULocalDeclsMapTy &getTULocalDecls() { return TULocalDeclsMap; }
 };
 
 } // namespace
@@ -4196,7 +2909,6 @@ public:
            "have reference to loaded module file but no chain?");
 
     using namespace llvm::support;
-    Writer.addTouchedModuleFile(F);
     endian::write<uint32_t>(Out, Writer.getChain()->getModuleFileID(F),
                             llvm::endianness::little);
   }
@@ -4295,16 +3007,7 @@ void ASTWriter::GenerateSpecializationInfoLookupTable(
     Generator.insert(HashValue, Trait.getData(Specs, ExisitingSpecs), Trait);
   }
 
-  // Reduced BMI may not emit everything in the lookup table,
-  // If Reduced BMI **partially** emits some decls,
-  // then the generator may not emit the corresponding entry for the
-  // corresponding name is already there. See
-  // MultiOnDiskHashTableGenerator::insert and
-  // MultiOnDiskHashTableGenerator::emit for details.
-  // So we won't emit the lookup table if we're generating reduced BMI.
-  auto *ToEmitMaybeMergedLookupTable =
-      (!isGeneratingReducedBMI() && Lookups) ? &Lookups->Table : nullptr;
-  Generator.emit(LookupTable, Trait, ToEmitMaybeMergedLookupTable);
+  Generator.emit(LookupTable, Trait, Lookups ? &Lookups->Table : nullptr);
 }
 
 uint64_t ASTWriter::WriteSpecializationInfoLookupTable(
@@ -4325,36 +3028,9 @@ uint64_t ASTWriter::WriteSpecializationInfoLookupTable(
   return Offset;
 }
 
-/// Returns true if all of the lookup result are either external, not emitted or
-/// predefined. In such cases, the lookup result is not interesting and we don't
-/// need to record the result in the current being written module. Return false
-/// otherwise.
-static bool isLookupResultNotInteresting(ASTWriter &Writer,
-                                         StoredDeclsList &Result) {
-  for (auto *D : Result.getLookupResult()) {
-    if (D->isFromASTFile())
-      continue;
-
-    // We can only be sure whether the local declaration is reachable
-    // after we done writing the declarations and types.
-    if (Writer.getDoneWritingDeclsAndTypes() && !Writer.wasDeclEmitted(D))
-      continue;
-
-    // We don't need to emit the predefined decls.
-    if (Writer.isDeclPredefined(D))
-      continue;
-
-    return false;
-  }
-
-  return true;
-}
-
 void ASTWriter::GenerateNameLookupTable(
     ASTContext &Context, const DeclContext *ConstDC,
-    llvm::SmallVectorImpl<char> &LookupTable,
-    llvm::SmallVectorImpl<char> &ModuleLocalLookupTable,
-    llvm::SmallVectorImpl<char> &TULookupTable) {
+    llvm::SmallVectorImpl<char> &LookupTable) {
   assert(!ConstDC->hasLazyLocalLexicalLookups() &&
          !ConstDC->hasLazyExternalLexicalLookups() &&
          "must call buildLookups first");
@@ -4367,7 +3043,7 @@ void ASTWriter::GenerateNameLookupTable(
   MultiOnDiskHashTableGenerator<reader::ASTDeclContextNameLookupTrait,
                                 ASTDeclContextNameLookupTrait>
       Generator;
-  ASTDeclContextNameLookupTrait Trait(*this, *DC);
+  ASTDeclContextNameLookupTrait Trait(*this);
 
   // The first step is to collect the declaration names which we need to
   // serialize into the name lookup table, and to collect them in a stable
@@ -4385,11 +3061,6 @@ void ASTWriter::GenerateNameLookupTable(
     // write out a lookup set without performing more deserialization,
     // just skip this entry.
     //
-    // Also in reduced BMI, we'd like to avoid writing unreachable
-    // declarations in GMF, so we need to avoid writing declarations
-    // that entirely external or unreachable.
-    if (GeneratingReducedBMI && isLookupResultNotInteresting(*this, Result))
-      continue;
     // We also skip empty results. If any of the results could be external and
     // the currently available results are empty, then all of the results are
     // external and we skip it above. So the only way we get here with an empty
@@ -4500,63 +3171,7 @@ void ASTWriter::GenerateNameLookupTable(
   // Create the on-disk hash table. Also emit the existing imported and
   // merged table if there is one.
   auto *Lookups = Chain ? Chain->getLoadedLookupTables(DC) : nullptr;
-  // Reduced BMI may not emit everything in the lookup table,
-  // If Reduced BMI **partially** emits some decls,
-  // then the generator may not emit the corresponding entry for the
-  // corresponding name is already there. See
-  // MultiOnDiskHashTableGenerator::insert and
-  // MultiOnDiskHashTableGenerator::emit for details.
-  // So we won't emit the lookup table if we're generating reduced BMI.
-  auto *ToEmitMaybeMergedLookupTable =
-      (!isGeneratingReducedBMI() && Lookups) ? &Lookups->Table : nullptr;
-  Generator.emit(LookupTable, Trait, ToEmitMaybeMergedLookupTable);
-
-  const auto &ModuleLocalDecls = Trait.getModuleLocalDecls();
-  if (!ModuleLocalDecls.empty()) {
-    MultiOnDiskHashTableGenerator<reader::ModuleLocalNameLookupTrait,
-                                  ModuleLevelNameLookupTrait>
-        ModuleLocalLookupGenerator;
-    ModuleLevelNameLookupTrait ModuleLocalTrait(*this);
-
-    for (const auto &ModuleLocalIter : ModuleLocalDecls) {
-      const auto &Key = ModuleLocalIter.first;
-      const auto &IDs = ModuleLocalIter.second;
-      ModuleLocalLookupGenerator.insert(Key, ModuleLocalTrait.getData(IDs),
-                                        ModuleLocalTrait);
-    }
-
-    // See the above comment. We won't emit the merged table if we're generating
-    // reduced BMI.
-    auto *ModuleLocalLookups =
-        (isGeneratingReducedBMI() && Chain &&
-         Chain->getModuleLocalLookupTables(DC))
-            ? &Chain->getModuleLocalLookupTables(DC)->Table
-            : nullptr;
-    ModuleLocalLookupGenerator.emit(ModuleLocalLookupTable, ModuleLocalTrait,
-                                    ModuleLocalLookups);
-  }
-
-  const auto &TULocalDecls = Trait.getTULocalDecls();
-  if (!TULocalDecls.empty() && !isGeneratingReducedBMI()) {
-    MultiOnDiskHashTableGenerator<reader::ASTDeclContextNameLookupTrait,
-                                  ASTDeclContextNameTrivialLookupTrait>
-        TULookupGenerator;
-    ASTDeclContextNameTrivialLookupTrait TULocalTrait(*this);
-
-    for (const auto &TULocalIter : TULocalDecls) {
-      const auto &Key = TULocalIter.first;
-      const auto &IDs = TULocalIter.second;
-      TULookupGenerator.insert(Key, TULocalTrait.getData(IDs), TULocalTrait);
-    }
-
-    // See the above comment. We won't emit the merged table if we're generating
-    // reduced BMI.
-    auto *TULocalLookups =
-        (isGeneratingReducedBMI() && Chain && Chain->getTULocalLookupTables(DC))
-            ? &Chain->getTULocalLookupTables(DC)->Table
-            : nullptr;
-    TULookupGenerator.emit(TULookupTable, TULocalTrait, TULocalLookups);
-  }
+  Generator.emit(LookupTable, Trait, Lookups ? &Lookups->Table : nullptr);
 }
 
 /// Write the block containing all of the declaration IDs
@@ -4616,12 +3231,6 @@ void ASTWriter::WriteDeclContextVisibleBlock(
         if (DoneWritingDeclsAndTypes && !wasDeclEmitted(ND))
           continue;
 
-        // We don't need to force emitting internal decls into reduced BMI.
-        // See comments in ASTWriter::WriteDeclContextLexicalBlock for details.
-        if (GeneratingReducedBMI && !ND->isFromExplicitGlobalModule() &&
-            IsInternalDeclFromFileContext(ND))
-          continue;
-
         GetDeclRef(ND);
       }
     }
@@ -4653,37 +3262,13 @@ void ASTWriter::WriteDeclContextVisibleBlock(
   Offsets.VisibleOffset = Stream.GetCurrentBitNo();
   // Create the on-disk hash table in a buffer.
   SmallString<4096> LookupTable;
-  SmallString<4096> ModuleLocalLookupTable;
-  SmallString<4096> TULookupTable;
-  GenerateNameLookupTable(Context, DC, LookupTable, ModuleLocalLookupTable,
-                          TULookupTable);
+  GenerateNameLookupTable(Context, DC, LookupTable);
 
   // Write the lookup table
   RecordData::value_type Record[] = {DECL_CONTEXT_VISIBLE};
   Stream.EmitRecordWithBlob(DeclContextVisibleLookupAbbrev, Record,
                             LookupTable);
   ++NumVisibleDeclContexts;
-
-  if (!ModuleLocalLookupTable.empty()) {
-    Offsets.ModuleLocalOffset = Stream.GetCurrentBitNo();
-    assert(Offsets.ModuleLocalOffset > Offsets.VisibleOffset);
-    // Write the lookup table
-    RecordData::value_type ModuleLocalRecord[] = {
-        DECL_CONTEXT_MODULE_LOCAL_VISIBLE};
-    Stream.EmitRecordWithBlob(DeclModuleLocalVisibleLookupAbbrev,
-                              ModuleLocalRecord, ModuleLocalLookupTable);
-    ++NumModuleLocalDeclContexts;
-  }
-
-  if (!TULookupTable.empty()) {
-    Offsets.TULocalOffset = Stream.GetCurrentBitNo();
-    // Write the lookup table
-    RecordData::value_type TULocalDeclsRecord[] = {
-        DECL_CONTEXT_TU_LOCAL_VISIBLE};
-    Stream.EmitRecordWithBlob(DeclTULocalLookupAbbrev, TULocalDeclsRecord,
-                              TULookupTable);
-    ++NumTULocalDeclContexts;
-  }
 }
 
 /// Write an UPDATE_VISIBLE block for the given context.
@@ -4700,10 +3285,7 @@ void ASTWriter::WriteDeclContextVisibleUpdate(ASTContext &Context,
 
   // Create the on-disk hash table in a buffer.
   SmallString<4096> LookupTable;
-  SmallString<4096> ModuleLocalLookupTable;
-  SmallString<4096> TULookupTable;
-  GenerateNameLookupTable(Context, DC, LookupTable, ModuleLocalLookupTable,
-                          TULookupTable);
+  GenerateNameLookupTable(Context, DC, LookupTable);
 
   // If we're updating a namespace, select a key declaration as the key for the
   // update record; those are the only ones that will be checked on reload.
@@ -4714,21 +3296,6 @@ void ASTWriter::WriteDeclContextVisibleUpdate(ASTContext &Context,
   RecordData::value_type Record[] = {UPDATE_VISIBLE,
                                      getDeclID(cast<Decl>(DC)).getRawValue()};
   Stream.EmitRecordWithBlob(UpdateVisibleAbbrev, Record, LookupTable);
-
-  if (!ModuleLocalLookupTable.empty()) {
-    // Write the module local lookup table
-    RecordData::value_type ModuleLocalRecord[] = {
-        UPDATE_MODULE_LOCAL_VISIBLE, getDeclID(cast<Decl>(DC)).getRawValue()};
-    Stream.EmitRecordWithBlob(ModuleLocalUpdateVisibleAbbrev, ModuleLocalRecord,
-                              ModuleLocalLookupTable);
-  }
-
-  if (!TULookupTable.empty()) {
-    RecordData::value_type GMFRecord[] = {
-        UPDATE_TU_LOCAL_VISIBLE, getDeclID(cast<Decl>(DC)).getRawValue()};
-    Stream.EmitRecordWithBlob(TULocalUpdateVisibleAbbrev, GMFRecord,
-                              TULookupTable);
-  }
 }
 
 /// Write an FP_PRAGMA_OPTIONS block for the given FPOptions.
@@ -4840,11 +3407,6 @@ void ASTWriter::WriteMSPointersToMembersPragmaOptions(Sema &SemaRef) {
 
 /// Write the state of 'pragma align/pack' at the end of the module.
 void ASTWriter::WritePackPragmaOptions(Sema &SemaRef) {
-  // Don't serialize pragma align/pack state for modules, since it should only
-  // take effect on a per-submodule basis.
-  if (WritingModule)
-    return;
-
   RecordData Record;
   AddAlignPackInfo(SemaRef.AlignPackStack.CurrentValue, Record);
   AddSourceLocation(SemaRef.AlignPackStack.CurrentPragmaLocation, Record);
@@ -4860,11 +3422,6 @@ void ASTWriter::WritePackPragmaOptions(Sema &SemaRef) {
 
 /// Write the state of 'pragma float_control' at the end of the module.
 void ASTWriter::WriteFloatControlPragmaOptions(Sema &SemaRef) {
-  // Don't serialize pragma float_control state for modules,
-  // since it should only take effect on a per-submodule basis.
-  if (WritingModule)
-    return;
-
   RecordData Record;
   Record.push_back(SemaRef.FpPragmaStack.CurrentValue.getAsOpaqueInt());
   AddSourceLocation(SemaRef.FpPragmaStack.CurrentPragmaLocation, Record);
@@ -4898,9 +3455,7 @@ void ASTRecordWriter::AddAttr(const Attr *A) {
   // FIXME: Clang can't handle the serialization/deserialization of
   // preferred_name properly now. See
   // https://github.com/llvm/llvm-project/issues/56490 for example.
-  if (!A ||
-      (isa<PreferredNameAttr>(A) && (Writer->isWritingStdCXXNamedModules() ||
-                                     Writer->isWritingStdCXXHeaderUnit())))
+  if (!A)
     return Record.push_back(0);
 
   Record.push_back(A->getKind() + 1); // FIXME: stable encoding, target attrs
@@ -5056,13 +3611,9 @@ void ASTWriter::SetSelectorOffset(Selector Sel, uint32_t Offset) {
 
 ASTWriter::ASTWriter(llvm::BitstreamWriter &Stream,
                      SmallVectorImpl<char> &Buffer,
-                     const CodeGenOptions &CodeGenOpts,
-                     bool IncludeTimestamps, bool BuildingImplicitModule,
-                     bool GeneratingReducedBMI)
-    : Stream(Stream), Buffer(Buffer),
-      CodeGenOpts(CodeGenOpts), IncludeTimestamps(IncludeTimestamps),
-      BuildingImplicitModule(BuildingImplicitModule),
-      GeneratingReducedBMI(GeneratingReducedBMI) {}
+                     const CodeGenOptions &CodeGenOpts, bool IncludeTimestamps)
+    : Stream(Stream), Buffer(Buffer), CodeGenOpts(CodeGenOpts),
+      IncludeTimestamps(IncludeTimestamps) {}
 
 ASTWriter::~ASTWriter() = default;
 
@@ -5075,10 +3626,8 @@ time_t ASTWriter::getTimestampForOutput(time_t ModTime) const {
   return IncludeTimestamps ? ModTime : 0;
 }
 
-ASTFileSignature
-ASTWriter::WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
-                    StringRef OutputFile, Module *WritingModule,
-                    StringRef isysroot) {
+void ASTWriter::WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
+                         StringRef OutputFile, StringRef isysroot) {
   WritingAST = true;
 
   Sema *SemaPtr = dyn_cast<Sema *>(Subject);
@@ -5096,15 +3645,11 @@ ASTWriter::WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
   WriteBlockInfoBlock();
 
   PP = &PPRef;
-  this->WritingModule = WritingModule;
-  ASTFileSignature Signature = WriteASTCore(SemaPtr, isysroot, WritingModule);
+  WriteASTCore(SemaPtr, isysroot);
   PP = nullptr;
-  this->WritingModule = nullptr;
   this->BaseDirectory.clear();
 
   WritingAST = false;
-
-  return Signature;
 }
 
 template<typename Vector>
@@ -5124,142 +3669,8 @@ static void AddLazyVectorEmiitedDecls(ASTWriter &Writer, Vector &Vec,
   }
 }
 
-void ASTWriter::computeNonAffectingInputFiles() {
-  SourceManager &SrcMgr = PP->getSourceManager();
-  unsigned N = SrcMgr.local_sloc_entry_size();
-
-  IsSLocAffecting.resize(N, true);
-  IsSLocFileEntryAffecting.resize(N, true);
-
-  if (!WritingModule)
-    return;
-
-  auto AffectingModuleMaps = GetAffectingModuleMaps(*PP, WritingModule);
-
-  unsigned FileIDAdjustment = 0;
-  unsigned OffsetAdjustment = 0;
-
-  NonAffectingFileIDAdjustments.reserve(N);
-  NonAffectingOffsetAdjustments.reserve(N);
-
-  NonAffectingFileIDAdjustments.push_back(FileIDAdjustment);
-  NonAffectingOffsetAdjustments.push_back(OffsetAdjustment);
-
-  for (unsigned I = 1; I != N; ++I) {
-    const SrcMgr::SLocEntry *SLoc = &SrcMgr.getLocalSLocEntry(I);
-    FileID FID = FileID::get(I);
-    assert(&SrcMgr.getSLocEntry(FID) == SLoc);
-
-    if (!SLoc->isFile())
-      continue;
-    const SrcMgr::FileInfo &File = SLoc->getFile();
-    const SrcMgr::ContentCache *Cache = &File.getContentCache();
-    if (!Cache->OrigEntry)
-      continue;
-
-    // Don't prune anything other than module maps.
-    if (!isModuleMap(File.getFileCharacteristic()))
-      continue;
-
-    // Don't prune module maps if all are guaranteed to be affecting.
-    if (!AffectingModuleMaps)
-      continue;
-
-    // Don't prune module maps that are affecting.
-    if (AffectingModuleMaps->DefinitionFileIDs.contains(FID))
-      continue;
-
-    IsSLocAffecting[I] = false;
-    IsSLocFileEntryAffecting[I] =
-        AffectingModuleMaps->DefinitionFiles.contains(*Cache->OrigEntry);
-
-    FileIDAdjustment += 1;
-    // Even empty files take up one element in the offset table.
-    OffsetAdjustment += SrcMgr.getFileIDSize(FID) + 1;
-
-    // If the previous file was non-affecting as well, just extend its entry
-    // with our information.
-    if (!NonAffectingFileIDs.empty() &&
-        NonAffectingFileIDs.back().ID == FID.ID - 1) {
-      NonAffectingFileIDs.back() = FID;
-      NonAffectingRanges.back().setEnd(SrcMgr.getLocForEndOfFile(FID));
-      NonAffectingFileIDAdjustments.back() = FileIDAdjustment;
-      NonAffectingOffsetAdjustments.back() = OffsetAdjustment;
-      continue;
-    }
-
-    NonAffectingFileIDs.push_back(FID);
-    NonAffectingRanges.emplace_back(SrcMgr.getLocForStartOfFile(FID),
-                                    SrcMgr.getLocForEndOfFile(FID));
-    NonAffectingFileIDAdjustments.push_back(FileIDAdjustment);
-    NonAffectingOffsetAdjustments.push_back(OffsetAdjustment);
-  }
-
-  if (!PP->getHeaderSearchInfo().getHeaderSearchOpts().ModulesIncludeVFSUsage)
-    return;
-
-  FileManager &FileMgr = PP->getFileManager();
-  FileMgr.trackVFSUsage(true);
-  // Lookup the paths in the VFS to trigger `-ivfsoverlay` usage tracking.
-  for (StringRef Path :
-       PP->getHeaderSearchInfo().getHeaderSearchOpts().VFSOverlayFiles)
-    FileMgr.getVirtualFileSystem().exists(Path);
-  for (unsigned I = 1; I != N; ++I) {
-    if (IsSLocAffecting[I]) {
-      const SrcMgr::SLocEntry *SLoc = &SrcMgr.getLocalSLocEntry(I);
-      if (!SLoc->isFile())
-        continue;
-      const SrcMgr::FileInfo &File = SLoc->getFile();
-      const SrcMgr::ContentCache *Cache = &File.getContentCache();
-      if (!Cache->OrigEntry)
-        continue;
-      FileMgr.getVirtualFileSystem().exists(
-          Cache->OrigEntry->getNameAsRequested());
-    }
-  }
-  FileMgr.trackVFSUsage(false);
-}
-
-void ASTWriter::prepareLazyUpdates() {
-  // In C++20 named modules with reduced BMI, we only apply the update
-  // if these updates are touched.
-  if (!GeneratingReducedBMI)
-    return;
-
-  DeclUpdateMap DeclUpdatesTmp;
-  // Move updates to DeclUpdatesLazy but leave CXXAddedFunctionDefinition as is.
-  // Since added function definition is critical to the AST. If we don't take
-  // care of it, user might meet missing definition error at linking time.
-  // Here we leave all CXXAddedFunctionDefinition unconditionally to avoid
-  // potential issues.
-  // TODO: Try to refine the strategy to handle CXXAddedFunctionDefinition
-  // precisely.
-  for (auto &DeclUpdate : DeclUpdates) {
-    const Decl *D = DeclUpdate.first;
-
-    for (auto &Update : DeclUpdate.second) {
-      DeclUpdateKind Kind = Update.getKind();
-
-      if (Kind == DeclUpdateKind::CXXAddedFunctionDefinition)
-        DeclUpdatesTmp[D].push_back(
-            ASTWriter::DeclUpdate(DeclUpdateKind::CXXAddedFunctionDefinition));
-      else
-        DeclUpdatesLazy[D].push_back(Update);
-    }
-  }
-  DeclUpdates.swap(DeclUpdatesTmp);
-
-  UpdatedDeclContextsLazy.swap(UpdatedDeclContexts);
-  // In reduced BMI, we don't have decls have to emit even if unreferenced.
-  DeclsToEmitEvenIfUnreferenced.clear();
-}
-
 void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
   ASTContext &Context = SemaRef.Context;
-
-  bool isModule = WritingModule != nullptr;
-
-  prepareLazyUpdates();
 
   // Set up predefined declaration IDs.
   auto RegisterPredefDecl = [&] (Decl *D, PredefinedDeclIDs ID) {
@@ -5300,41 +3711,12 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
   const TranslationUnitDecl *TU = Context.getTranslationUnitDecl();
 
   // Force all top level declarations to be emitted.
-  //
-  // We start emitting top level declarations from the module purview to
-  // implement the eliding unreachable declaration feature.
   for (const auto *D : TU->noload_decls()) {
     if (D->isFromASTFile())
       continue;
 
-    if (GeneratingReducedBMI) {
-      if (D->isFromExplicitGlobalModule())
-        continue;
-
-      // Don't force emitting static entities.
-      //
-      // Technically, all static entities shouldn't be in reduced BMI. The
-      // language also specifies that the program exposes TU-local entities
-      // is ill-formed. However, in practice, there are a lot of projects
-      // uses `static inline` in the headers. So we can't get rid of all
-      // static entities in reduced BMI now.
-      if (IsInternalDeclFromFileContext(D))
-        continue;
-    }
-
-    // If we're writing C++ named modules, don't emit declarations which are
-    // not from modules by default. They may be built in declarations (be
-    // handled above) or implcit declarations (see the implementation of
-    // `Sema::Initialize()` for example).
-    if (isWritingStdCXXNamedModules() && !D->getOwningModule() &&
-        D->isImplicit())
-      continue;
-
     GetDeclRef(D);
   }
-
-  if (GeneratingReducedBMI)
-    return;
 
   // Writing all of the tentative definitions in this file, in
   // TentativeDefinitions order.  Generally, this record will be empty for
@@ -5342,13 +3724,11 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
   AddLazyVectorDecls(*this, SemaRef.TentativeDefinitions);
 
   // Writing all of the file scoped decls in this file.
-  if (!isModule)
-    AddLazyVectorDecls(*this, SemaRef.UnusedFileScopedDecls);
+  AddLazyVectorDecls(*this, SemaRef.UnusedFileScopedDecls);
 
   // Writing all of the delegating constructors we still need
   // to resolve.
-  if (!isModule)
-    AddLazyVectorDecls(*this, SemaRef.DelegatingCtorDecls);
+  AddLazyVectorDecls(*this, SemaRef.DelegatingCtorDecls);
 
   // Writing all of the ext_vector declarations.
   AddLazyVectorDecls(*this, SemaRef.ExtVectorDecls);
@@ -5391,10 +3771,8 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
 
   // Writing all delete-expressions that we would like to
   // analyze later in AST.
-  if (!isModule)
-    for (const auto &DeleteExprsInfo :
-         SemaRef.getMismatchingDeleteExpressions())
-      GetDeclRef(DeleteExprsInfo.first);
+  for (const auto &DeleteExprsInfo : SemaRef.getMismatchingDeleteExpressions())
+    GetDeclRef(DeleteExprsInfo.first);
 
   // Make sure visible decls, added to DeclContexts previously loaded from
   // an AST file, are registered for serialization. Likewise for template
@@ -5405,7 +3783,7 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
 
   // Make sure all decls associated with an identifier are registered for
   // serialization, if we're storing decls with identifiers.
-  if (!WritingModule || !getLangOpts().CPlusPlus) {
+  {
     llvm::SmallVector<const IdentifierInfo*, 256> IIs;
     for (const auto &ID : SemaRef.PP.getIdentifierTable()) {
       const IdentifierInfo *II = ID.second;
@@ -5420,17 +3798,9 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
         GetDeclRef(D);
   }
 
-  // Write all classes that need to emit the vtable definitions if required.
-  if (isWritingStdCXXNamedModules())
-    for (CXXRecordDecl *RD : PendingEmittingVTables)
-      GetDeclRef(RD);
-  else
-    PendingEmittingVTables.clear();
 }
 
 void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
-  bool isModule = WritingModule != nullptr;
-
   // Write the record containing external, unnamed definitions.
   if (!EagerlyDeserializedDecls.empty())
     Stream.EmitRecord(EAGERLY_DESERIALIZED_DECLS, EagerlyDeserializedDecls);
@@ -5447,9 +3817,8 @@ void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
 
   // Write the record containing unused file scoped decls.
   RecordData UnusedFileScopedDecls;
-  if (!isModule)
-    AddLazyVectorEmiitedDecls(*this, SemaRef.UnusedFileScopedDecls,
-                              UnusedFileScopedDecls);
+  AddLazyVectorEmiitedDecls(*this, SemaRef.UnusedFileScopedDecls,
+                            UnusedFileScopedDecls);
   if (!UnusedFileScopedDecls.empty())
     Stream.EmitRecord(UNUSED_FILESCOPED_DECLS, UnusedFileScopedDecls);
 
@@ -5485,19 +3854,17 @@ void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
     Stream.EmitRecord(UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES,
                       UnusedLocalTypedefNameCandidates);
 
-  if (!GeneratingReducedBMI) {
-    // Write the record containing pending implicit instantiations.
-    RecordData PendingInstantiations;
-    for (const auto &I : SemaRef.PendingInstantiations) {
-      if (!wasDeclEmitted(I.first))
-        continue;
+  // Write the record containing pending implicit instantiations.
+  RecordData PendingInstantiations;
+  for (const auto &I : SemaRef.PendingInstantiations) {
+    if (!wasDeclEmitted(I.first))
+      continue;
 
-      AddDeclRef(I.first, PendingInstantiations);
-      AddSourceLocation(I.second, PendingInstantiations);
-    }
-    if (!PendingInstantiations.empty())
-      Stream.EmitRecord(PENDING_IMPLICIT_INSTANTIATIONS, PendingInstantiations);
+    AddDeclRef(I.first, PendingInstantiations);
+    AddSourceLocation(I.second, PendingInstantiations);
   }
+  if (!PendingInstantiations.empty())
+    Stream.EmitRecord(PENDING_IMPLICIT_INSTANTIATIONS, PendingInstantiations);
 
   auto AddEmittedDeclRefOrZero = [this](RecordData &Refs, Decl *D) {
     if (!D || !wasDeclEmitted(D))
@@ -5518,9 +3885,8 @@ void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
 
   // Write the delegating constructors.
   RecordData DelegatingCtorDecls;
-  if (!isModule)
-    AddLazyVectorEmiitedDecls(*this, SemaRef.DelegatingCtorDecls,
-                              DelegatingCtorDecls);
+  AddLazyVectorEmiitedDecls(*this, SemaRef.DelegatingCtorDecls,
+                            DelegatingCtorDecls);
   if (!DelegatingCtorDecls.empty())
     Stream.EmitRecord(DELEGATING_CTORS, DelegatingCtorDecls);
 
@@ -5550,64 +3916,30 @@ void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
   // Write all delete-expressions that we would like to
   // analyze later in AST.
   RecordData DeleteExprsToAnalyze;
-  if (!isModule) {
-    for (const auto &DeleteExprsInfo :
-         SemaRef.getMismatchingDeleteExpressions()) {
-      if (!wasDeclEmitted(DeleteExprsInfo.first))
-        continue;
+  for (const auto &DeleteExprsInfo :
+       SemaRef.getMismatchingDeleteExpressions()) {
+    if (!wasDeclEmitted(DeleteExprsInfo.first))
+      continue;
 
-      AddDeclRef(DeleteExprsInfo.first, DeleteExprsToAnalyze);
-      DeleteExprsToAnalyze.push_back(DeleteExprsInfo.second.size());
-      for (const auto &DeleteLoc : DeleteExprsInfo.second) {
-        AddSourceLocation(DeleteLoc.first, DeleteExprsToAnalyze);
-        DeleteExprsToAnalyze.push_back(DeleteLoc.second);
-      }
+    AddDeclRef(DeleteExprsInfo.first, DeleteExprsToAnalyze);
+    DeleteExprsToAnalyze.push_back(DeleteExprsInfo.second.size());
+    for (const auto &DeleteLoc : DeleteExprsInfo.second) {
+      AddSourceLocation(DeleteLoc.first, DeleteExprsToAnalyze);
+      DeleteExprsToAnalyze.push_back(DeleteLoc.second);
     }
   }
   if (!DeleteExprsToAnalyze.empty())
     Stream.EmitRecord(DELETE_EXPRS_TO_ANALYZE, DeleteExprsToAnalyze);
-
-  RecordData VTablesToEmit;
-  for (CXXRecordDecl *RD : PendingEmittingVTables) {
-    if (!wasDeclEmitted(RD))
-      continue;
-
-    AddDeclRef(RD, VTablesToEmit);
-  }
-
-  if (!VTablesToEmit.empty())
-    Stream.EmitRecord(VTABLES_TO_EMIT, VTablesToEmit);
 }
 
-ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
-                                         Module *WritingModule) {
+void ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot) {
   using namespace llvm;
-
-  bool isModule = WritingModule != nullptr;
 
   // Make sure that the AST reader knows to finalize itself.
   if (Chain)
     Chain->finalizeForWriting();
 
-  // This needs to be done very early, since everything that writes
-  // SourceLocations or FileIDs depends on it.
-  computeNonAffectingInputFiles();
-
   writeUnhashedControlBlock(*PP);
-
-  // Don't reuse type ID and Identifier ID from readers for C++ standard named
-  // modules since we want to support no-transitive-change model for named
-  // modules. The theory for no-transitive-change model is,
-  // for a user of a named module, the user can only access the indirectly
-  // imported decls via the directly imported module. So that it is possible to
-  // control what matters to the users when writing the module. It would be
-  // problematic if the users can reuse the type IDs and identifier IDs from
-  // indirectly imported modules arbitrarily. So we choose to clear these ID
-  // here.
-  if (isWritingStdCXXNamedModules()) {
-    TypeIdxs.clear();
-    IdentifierIDs.clear();
-  }
 
   // Look for any identifiers that were named while processing the
   // headers, but are otherwise not needed. We add these to the hash
@@ -5619,7 +3951,7 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   // Identifier ID is stable.
   SmallVector<const IdentifierInfo *, 128> IIs;
   for (const auto &ID : PP->getIdentifierTable())
-    if (IsInterestingNonMacroIdentifier(ID.second, *this))
+    if (IsInterestingNonMacroIdentifier(ID.second))
       IIs.push_back(ID.second);
   // Sort the identifiers lexicographically before getting the references so
   // that their order is stable.
@@ -5647,7 +3979,7 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   // always write the entire table, since later PCH files in a PCH chain are
   // only interested in the results at the end of the chain.
   RecordData ExtnameUndeclaredIdentifiers;
-  if (SemaPtr && !isWritingStdCXXNamedModules()) {
+  if (SemaPtr) {
     ASTContext &Context = SemaPtr->Context;
     ASTRecordWriter ExtnameUndeclaredIdentifiersWriter(
         Context, *this, ExtnameUndeclaredIdentifiers);
@@ -5681,7 +4013,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
 
   // Write the remaining AST contents.
   Stream.FlushToWord();
-  ASTBlockRange.first = Stream.GetCurrentBitNo() >> 3;
   Stream.EnterSubblock(AST_BLOCK_ID, 5);
   ASTBlockStartOffset = Stream.GetCurrentBitNo();
 
@@ -5703,7 +4034,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
     //   identifier-id:i32
     //   preprocessed-entity-id:i32
     //   macro-definition-id:i32
-    //   submodule-id:i32
     //   selector-id:i32
     //   declaration-id:i32
     //   c++-base-specifiers-id:i32
@@ -5745,7 +4075,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
 
         // These values should be unique within a chain, since they will be read
         // as keys into ContinuousRangeMaps.
-        writeBaseIDOrNone(M.BaseSubmoduleID, M.LocalNumSubmodules);
         writeBaseIDOrNone(M.BaseSelectorID, M.LocalNumSelectors);
       }
     }
@@ -5761,19 +4090,15 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   WriteSourceManagerBlock(PP->getSourceManager());
   if (SemaPtr)
     WriteComments(SemaPtr->Context);
-  WritePreprocessor(*PP, isModule);
+  WritePreprocessor(*PP);
   WriteHeaderSearch(PP->getHeaderSearchInfo());
   if (SemaPtr) {
     WriteSelectors(*SemaPtr);
     WriteLateParsedTemplates(*SemaPtr);
   }
-  WriteIdentifierTable(*PP, SemaPtr ? &SemaPtr->IdResolver : nullptr, isModule);
+  WriteIdentifierTable(*PP, SemaPtr ? &SemaPtr->IdResolver : nullptr);
   if (SemaPtr)
     WriteFPPragmaOptions(SemaPtr->CurFPFeatureOverrides());
-
-  // If we're emitting a module, write out the submodule information.
-  if (WritingModule)
-    WriteSubmodules(WritingModule, SemaPtr ? &SemaPtr->Context : nullptr);
 
   Stream.EmitRecord(SPECIAL_TYPES, SpecialTypes);
 
@@ -5791,54 +4116,11 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
     Stream.EmitRecord(EXTNAME_UNDECLARED_IDENTIFIERS,
                       ExtnameUndeclaredIdentifiers);
 
-  if (!WritingModule) {
-    // Write the submodules that were imported, if any.
-    struct ModuleInfo {
-      uint64_t ID;
-      Module *M;
-      ModuleInfo(uint64_t ID, Module *M) : ID(ID), M(M) {}
-    };
-    llvm::SmallVector<ModuleInfo, 64> Imports;
-    if (SemaPtr) {
-      for (const auto *I : SemaPtr->Context.local_imports()) {
-        assert(SubmoduleIDs.contains(I->getImportedModule()));
-        Imports.push_back(ModuleInfo(SubmoduleIDs[I->getImportedModule()],
-                                     I->getImportedModule()));
-      }
-    }
-
-    if (!Imports.empty()) {
-      auto Cmp = [](const ModuleInfo &A, const ModuleInfo &B) {
-        return A.ID < B.ID;
-      };
-      auto Eq = [](const ModuleInfo &A, const ModuleInfo &B) {
-        return A.ID == B.ID;
-      };
-
-      // Sort and deduplicate module IDs.
-      llvm::sort(Imports, Cmp);
-      Imports.erase(llvm::unique(Imports, Eq), Imports.end());
-
-      RecordData ImportedModules;
-      for (const auto &Import : Imports) {
-        ImportedModules.push_back(Import.ID);
-        // FIXME: If the module has macros imported then later has declarations
-        // imported, this location won't be the right one as a location for the
-        // declaration imports.
-        AddSourceLocation(PP->getModuleImportLoc(Import.M), ImportedModules);
-      }
-
-      Stream.EmitRecord(IMPORTED_MODULES, ImportedModules);
-    }
-  }
-
   WriteObjCCategories();
   if (SemaPtr) {
-    if (!WritingModule) {
-      WriteOptimizePragmaOptions(*SemaPtr);
-      WriteMSStructPragmaOptions(*SemaPtr);
-      WriteMSPointersToMembersPragmaOptions(*SemaPtr);
-    }
+    WriteOptimizePragmaOptions(*SemaPtr);
+    WriteMSStructPragmaOptions(*SemaPtr);
+    WriteMSPointersToMembersPragmaOptions(*SemaPtr);
     WritePackPragmaOptions(*SemaPtr);
     WriteFloatControlPragmaOptions(*SemaPtr);
     WriteDeclsWithEffectsToVerify(*SemaPtr);
@@ -5848,15 +4130,10 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   RecordData::value_type Record[] = {NumStatements,
                                      NumMacros,
                                      NumLexicalDeclContexts,
-                                     NumVisibleDeclContexts,
-                                     NumModuleLocalDeclContexts,
-                                     NumTULocalDeclContexts};
+                                     NumVisibleDeclContexts};
   Stream.EmitRecord(STATISTICS, Record);
   Stream.ExitBlock();
   Stream.FlushToWord();
-  ASTBlockRange.second = Stream.GetCurrentBitNo() >> 3;
-
-  return backpatchSignature();
 }
 
 // Add update records for all mangling numbers and static local numbers.
@@ -5911,48 +4188,12 @@ void ASTWriter::WriteDeclAndTypes(ASTContext &Context) {
 
   DoneWritingDeclsAndTypes = true;
 
-  // DelayedNamespace is only meaningful in reduced BMI.
-  // See the comments of DelayedNamespace for details.
-  assert(DelayedNamespace.empty() || GeneratingReducedBMI);
-  RecordData DelayedNamespaceRecord;
-  for (NamespaceDecl *NS : DelayedNamespace) {
-    LookupBlockOffsets Offsets;
-
-    Offsets.LexicalOffset = WriteDeclContextLexicalBlock(Context, NS);
-    WriteDeclContextVisibleBlock(Context, NS, Offsets);
-
-    if (Offsets.LexicalOffset)
-      Offsets.LexicalOffset -= DeclTypesBlockStartOffset;
-
-    // Write the offset relative to current block.
-    if (Offsets.VisibleOffset)
-      Offsets.VisibleOffset -= DeclTypesBlockStartOffset;
-
-    if (Offsets.ModuleLocalOffset)
-      Offsets.ModuleLocalOffset -= DeclTypesBlockStartOffset;
-
-    if (Offsets.TULocalOffset)
-      Offsets.TULocalOffset -= DeclTypesBlockStartOffset;
-
-    AddDeclRef(NS, DelayedNamespaceRecord);
-    AddLookupOffsets(Offsets, DelayedNamespaceRecord);
-  }
-
-  // The process of writing lexical and visible block for delayed namespace
-  // shouldn't introduce any new decls, types or update to emit.
-  assert(DeclTypesToEmit.empty());
-  assert(DeclUpdates.empty());
-
   Stream.ExitBlock();
 
   // These things can only be done once we've written out decls and types.
   WriteTypeDeclOffsets();
   if (!DeclUpdatesOffsetsRecord.empty())
     Stream.EmitRecord(DECL_UPDATE_OFFSETS, DeclUpdatesOffsetsRecord);
-
-  if (!DelayedNamespaceRecord.empty())
-    Stream.EmitRecord(DELAYED_NAMESPACE_LEXICAL_VISIBLE_RECORD,
-                      DelayedNamespaceRecord);
 
   if (!RelatedDeclsMap.empty()) {
     // TODO: on disk hash table for related decls mapping might be more
@@ -6014,18 +4255,6 @@ void ASTWriter::WriteDeclAndTypes(ASTContext &Context) {
   Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
   Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::Blob));
   UpdateVisibleAbbrev = Stream.EmitAbbrev(std::move(Abv));
-
-  Abv = std::make_shared<llvm::BitCodeAbbrev>();
-  Abv->Add(llvm::BitCodeAbbrevOp(UPDATE_MODULE_LOCAL_VISIBLE));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::Blob));
-  ModuleLocalUpdateVisibleAbbrev = Stream.EmitAbbrev(std::move(Abv));
-
-  Abv = std::make_shared<llvm::BitCodeAbbrev>();
-  Abv->Add(llvm::BitCodeAbbrevOp(UPDATE_TU_LOCAL_VISIBLE));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::Blob));
-  TULocalUpdateVisibleAbbrev = Stream.EmitAbbrev(std::move(Abv));
 
   // And a visible updates block for the translation unit.
   WriteDeclContextVisibleUpdate(Context, TU);
@@ -6200,10 +4429,6 @@ void ASTWriter::WriteDeclUpdatesBlocks(ASTContext &Context,
         Record.push_back(Update.getNumber());
         break;
 
-      case DeclUpdateKind::DeclExported:
-        Record.push_back(getSubmoduleID(Update.getModule()));
-        break;
-
       case DeclUpdateKind::AddedAttrToRecord:
         Record.AddAttributes(llvm::ArrayRef(Update.getAttr()));
         break;
@@ -6212,22 +4437,20 @@ void ASTWriter::WriteDeclUpdatesBlocks(ASTContext &Context,
 
     // Add a trailing update record, if any. These must go last because we
     // lazily load their attached statement.
-    if (!GeneratingReducedBMI || !CanElideDeclDef(D)) {
-      if (HasUpdatedBody) {
-        const auto *Def = cast<FunctionDecl>(D);
-        Record.push_back(
-            llvm::to_underlying(DeclUpdateKind::CXXAddedFunctionDefinition));
-        Record.push_back(Def->isInlined());
-        Record.AddSourceLocation(Def->getInnerLocStart());
-        Record.AddFunctionDefinition(Def);
-      } else if (HasAddedVarDefinition) {
-        const auto *VD = cast<VarDecl>(D);
-        Record.push_back(
-            llvm::to_underlying(DeclUpdateKind::CXXAddedVarDefinition));
-        Record.push_back(VD->isInline());
-        Record.push_back(VD->isInlineSpecified());
-        Record.AddVarDeclInit(VD);
-      }
+    if (HasUpdatedBody) {
+      const auto *Def = cast<FunctionDecl>(D);
+      Record.push_back(
+          llvm::to_underlying(DeclUpdateKind::CXXAddedFunctionDefinition));
+      Record.push_back(Def->isInlined());
+      Record.AddSourceLocation(Def->getInnerLocStart());
+      Record.AddFunctionDefinition(Def);
+    } else if (HasAddedVarDefinition) {
+      const auto *VD = cast<VarDecl>(D);
+      Record.push_back(
+          llvm::to_underlying(DeclUpdateKind::CXXAddedVarDefinition));
+      Record.push_back(VD->isInline());
+      Record.push_back(VD->isInlineSpecified());
+      Record.AddVarDeclInit(VD);
     }
 
     AddDeclRef(D, OffsetsRecord);
@@ -6241,70 +4464,8 @@ void ASTWriter::AddAlignPackInfo(const Sema::AlignPackInfo &Info,
   Record.push_back(Raw);
 }
 
-FileID ASTWriter::getAdjustedFileID(FileID FID) const {
-  if (FID.isInvalid() || PP->getSourceManager().isLoadedFileID(FID) ||
-      NonAffectingFileIDs.empty())
-    return FID;
-  auto It = llvm::lower_bound(NonAffectingFileIDs, FID);
-  unsigned Idx = std::distance(NonAffectingFileIDs.begin(), It);
-  unsigned Offset = NonAffectingFileIDAdjustments[Idx];
-  return FileID::get(FID.getOpaqueValue() - Offset);
-}
-
-unsigned ASTWriter::getAdjustedNumCreatedFIDs(FileID FID) const {
-  unsigned NumCreatedFIDs = PP->getSourceManager()
-                                .getLocalSLocEntry(FID.ID)
-                                .getFile()
-                                .NumCreatedFIDs;
-
-  unsigned AdjustedNumCreatedFIDs = 0;
-  for (unsigned I = FID.ID, N = I + NumCreatedFIDs; I != N; ++I)
-    if (IsSLocAffecting[I])
-      ++AdjustedNumCreatedFIDs;
-  return AdjustedNumCreatedFIDs;
-}
-
-SourceLocation ASTWriter::getAdjustedLocation(SourceLocation Loc) const {
-  if (Loc.isInvalid())
-    return Loc;
-  return Loc.getLocWithOffset(-getAdjustment(Loc.getOffset()));
-}
-
-SourceRange ASTWriter::getAdjustedRange(SourceRange Range) const {
-  return SourceRange(getAdjustedLocation(Range.getBegin()),
-                     getAdjustedLocation(Range.getEnd()));
-}
-
-SourceLocation::UIntTy
-ASTWriter::getAdjustedOffset(SourceLocation::UIntTy Offset) const {
-  return Offset - getAdjustment(Offset);
-}
-
-SourceLocation::UIntTy
-ASTWriter::getAdjustment(SourceLocation::UIntTy Offset) const {
-  if (NonAffectingRanges.empty())
-    return 0;
-
-  if (PP->getSourceManager().isLoadedOffset(Offset))
-    return 0;
-
-  if (Offset > NonAffectingRanges.back().getEnd().getOffset())
-    return NonAffectingOffsetAdjustments.back();
-
-  if (Offset < NonAffectingRanges.front().getBegin().getOffset())
-    return 0;
-
-  auto Contains = [](const SourceRange &Range, SourceLocation::UIntTy Offset) {
-    return Range.getEnd().getOffset() < Offset;
-  };
-
-  auto It = llvm::lower_bound(NonAffectingRanges, Offset, Contains);
-  unsigned Idx = std::distance(NonAffectingRanges.begin(), It);
-  return NonAffectingOffsetAdjustments[Idx];
-}
-
 void ASTWriter::AddFileID(FileID FID, RecordDataImpl &Record) {
-  Record.push_back(getAdjustedFileID(FID).getOpaqueValue());
+  Record.push_back(FID.getOpaqueValue());
 }
 
 SourceLocationEncoding::RawLocEncoding
@@ -6333,7 +4494,7 @@ ASTWriter::getRawSourceLocationEncoding(SourceLocation Loc) {
 SourceLocation::UIntTy
 ASTWriter::getEntryOffset(const SrcMgr::SLocEntry &SLoc) const {
   // Skip the dummy entry.
-  return getAdjustedOffset(SLoc.getOffset()) - 2;
+  return SLoc.getOffset() - 2;
 }
 
 SourceLocationEncoding::Chain
@@ -6358,7 +4519,6 @@ ASTWriter::EmitEntryOffset(const SrcMgr::SLocEntry &SLoc,
 }
 
 void ASTWriter::AddSourceLocation(SourceLocation Loc, RecordDataImpl &Record) {
-  Loc = getAdjustedLocation(Loc);
   Record.push_back(getRawSourceLocationEncoding(Loc));
 }
 
@@ -6561,8 +4721,6 @@ void ASTWriter::AddLookupOffsets(const LookupBlockOffsets &Offsets,
                                  RecordDataImpl &Record) {
   Record.push_back(Offsets.LexicalOffset);
   Record.push_back(Offsets.VisibleOffset);
-  Record.push_back(Offsets.ModuleLocalOffset);
-  Record.push_back(Offsets.TULocalOffset);
 }
 
 void ASTWriter::AddMacroRef(MacroInfo *MI, const IdentifierInfo *Name,
@@ -6590,16 +4748,10 @@ LocalDeclID ASTWriter::GetDeclRef(const Decl *D) {
     return LocalDeclID();
   }
 
-  getLazyUpdates(D);
-
   // If D comes from an AST file, its declaration ID is already known and
   // fixed.
-  if (D->isFromASTFile()) {
-    if (isWritingStdCXXNamedModules() && D->getOwningModule())
-      TouchedTopLevelModules.insert(D->getOwningModule()->getTopLevelModule());
-
+  if (D->isFromASTFile())
     return LocalDeclID(D->getGlobalID());
-  }
 
   assert(!(reinterpret_cast<uintptr_t>(D) & 0x01) && "Invalid decl pointer");
   LocalDeclID &ID = DeclIDs[D];
@@ -6640,29 +4792,8 @@ bool ASTWriter::wasDeclEmitted(const Decl *D) const {
   if (D->isFromASTFile())
     return true;
 
-  bool Emitted = DeclIDs.contains(D);
-  assert((Emitted || (!D->getOwningModule() && isWritingStdCXXNamedModules()) ||
-          GeneratingReducedBMI) &&
-         "The declaration within modules can only be omitted in reduced BMI.");
-  return Emitted;
-}
-
-void ASTWriter::getLazyUpdates(const Decl *D) {
-  if (!GeneratingReducedBMI)
-    return;
-
-  if (auto *Iter = DeclUpdatesLazy.find(D); Iter != DeclUpdatesLazy.end()) {
-    for (DeclUpdate &Update : Iter->second)
-      DeclUpdates[D].push_back(Update);
-    DeclUpdatesLazy.erase(Iter);
-  }
-
-  // If the Decl in DeclUpdatesLazy gets touched, emit the update.
-  if (auto *DC = dyn_cast<DeclContext>(D);
-      DC && UpdatedDeclContextsLazy.count(DC)) {
-    UpdatedDeclContexts.insert(DC);
-    UpdatedDeclContextsLazy.remove(DC);
-  }
+  assert(DeclIDs.contains(D) && "declaration was not emitted");
+  return true;
 }
 
 void ASTWriter::associateDeclWithFile(const Decl *D, LocalDeclID ID) {
@@ -6690,7 +4821,6 @@ void ASTWriter::associateDeclWithFile(const Decl *D, LocalDeclID ID) {
   if (FID.isInvalid())
     return;
   assert(SM.getSLocEntry(FID).isFile());
-  assert(IsSLocAffecting[FID.ID]);
 
   std::unique_ptr<DeclIDInFileInfo> &Info = FileDeclIDs[FID];
   if (!Info)
@@ -6699,27 +4829,6 @@ void ASTWriter::associateDeclWithFile(const Decl *D, LocalDeclID ID) {
   std::pair<unsigned, LocalDeclID> LocDecl(Offset, ID);
   LocDeclIDsTy &Decls = Info->DeclIDs;
   Decls.push_back(LocDecl);
-}
-
-unsigned ASTWriter::getAnonymousDeclarationNumber(const NamedDecl *D) {
-  assert(needsAnonymousDeclarationNumber(D) &&
-         "expected an anonymous declaration");
-
-  // Number the anonymous declarations within this context, if we've not
-  // already done so.
-  auto It = AnonymousDeclarationNumbers.find(D);
-  if (It == AnonymousDeclarationNumbers.end()) {
-    auto *DC = D->getLexicalDeclContext();
-    numberAnonymousDeclsWithin(DC, [&](const NamedDecl *ND, unsigned Number) {
-      AnonymousDeclarationNumbers[ND] = Number;
-    });
-
-    It = AnonymousDeclarationNumbers.find(D);
-    assert(It != AnonymousDeclarationNumbers.end() &&
-           "declaration not found within its lexical context");
-  }
-
-  return It->second;
 }
 
 void ASTRecordWriter::AddDeclarationNameLoc(const DeclarationNameLoc &DNLoc,
@@ -6955,7 +5064,7 @@ void ASTRecordWriter::AddCXXDefinitionData(const CXXRecordDecl *D) {
       !D->isDependentType() &&
       D->getTemplateSpecializationKind() !=
           TSK_ExplicitInstantiationDeclaration &&
-      (Writer->getLangOpts().ModulesDebugInfo || D->isInNamedModule());
+      Writer->getLangOpts().ModulesDebugInfo;
   Record->push_back(ModulesCodegen);
   if (ModulesCodegen)
     Writer->AddDeclRef(D, Writer->ModularCodegenDecls);
@@ -7057,24 +5166,16 @@ void ASTWriter::ReaderInitialized(ASTReader *Reader) {
          FirstTypeID == NextTypeID &&
          FirstIdentID == NextIdentID &&
          FirstMacroID == NextMacroID &&
-         FirstSubmoduleID == NextSubmoduleID &&
          FirstSelectorID == NextSelectorID &&
          "Setting chain after writing has started.");
 
   Chain = Reader;
 
-  FirstSubmoduleID = NUM_PREDEF_SUBMODULE_IDS + Chain->getTotalNumSubmodules();
   FirstSelectorID = NUM_PREDEF_SELECTOR_IDS + Chain->getTotalNumSelectors();
   NextSelectorID = FirstSelectorID;
-  NextSubmoduleID = FirstSubmoduleID;
 }
 
 void ASTWriter::IdentifierRead(IdentifierID ID, IdentifierInfo *II) {
-  // Don't reuse Type ID from external modules for named modules. See the
-  // comments in WriteASTCore for details.
-  if (isWritingStdCXXNamedModules())
-    return;
-
   IdentifierID &StoredID = IdentifierIDs[II];
   unsigned OriginalModuleFileIndex = StoredID >> 32;
 
@@ -7105,11 +5206,6 @@ void ASTWriter::MacroRead(serialization::MacroID ID, MacroInfo *MI) {
 }
 
 void ASTWriter::TypeRead(TypeIdx Idx, QualType T) {
-  // Don't reuse Type ID from external modules for named modules. See the
-  // comments in WriteASTCore for details.
-  if (isWritingStdCXXNamedModules())
-    return;
-
   // Always take the type index that comes in later module files.
   // This copes with an interesting
   // case for chained AST writing where we schedule writing the type and then,
@@ -7142,11 +5238,6 @@ void ASTWriter::SelectorRead(SelectorID ID, Selector S) {
   SelectorID &StoredID = SelectorIDs[S];
   if (ID > StoredID)
     StoredID = ID;
-}
-
-void ASTWriter::ModuleRead(serialization::SubmoduleID ID, Module *Mod) {
-  assert(!SubmoduleIDs.contains(Mod));
-  SubmoduleIDs[Mod] = ID;
 }
 
 void ASTWriter::CompletedTagDefinition(const TagDecl *D) {
@@ -7407,13 +5498,6 @@ void ASTWriter::DeclarationMarkedUsed(const Decl *D) {
       return;
 
   DeclUpdates[D].push_back(DeclUpdate(DeclUpdateKind::DeclMarkedUsed));
-}
-
-void ASTWriter::RedefinedHiddenDefinition(const NamedDecl *D, Module *M) {
-  if (Chain && Chain->isProcessingUpdateRecords()) return;
-  assert(!WritingAST && "Already writing the AST!");
-  assert(!D->isUnconditionallyVisible() && "expected a hidden declaration");
-  DeclUpdates[D].push_back(DeclUpdate(DeclUpdateKind::DeclExported, M));
 }
 
 void ASTWriter::AddedAttributeToRecord(const Attr *Attr,

@@ -23,7 +23,6 @@
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Lex/HeaderSearch.h"
-#include "clang/Lex/ModuleLoader.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/Lookup.h"
@@ -491,7 +490,6 @@ void LookupResult::resolveKind() {
   bool HasFunctionTemplate = false, HasUnresolved = false;
   const NamedDecl *HasNonFunction = nullptr;
 
-  llvm::SmallVector<const NamedDecl *, 4> EquivalentNonFunctions;
   llvm::BitVector RemovedDecls(N);
 
   for (unsigned I = 0; I < N; I++) {
@@ -576,16 +574,6 @@ void LookupResult::resolveKind() {
       HasFunction = true;
     } else {
       if (HasNonFunction) {
-        // If we're about to create an ambiguity between two declarations that
-        // are equivalent, but one is an internal linkage declaration from one
-        // module and the other is an internal linkage declaration from another
-        // module, just skip it.
-        if (getSema().isEquivalentInternalLinkageDeclaration(HasNonFunction,
-                                                             D)) {
-          EquivalentNonFunctions.push_back(D);
-          RemovedDecls.set(I);
-          continue;
-        }
         if (D->isPlaceholderVar(getSema().getLangOpts()) &&
             getContextForScopeMatching(D) ==
                 getContextForScopeMatching(Decls[I])) {
@@ -596,12 +584,6 @@ void LookupResult::resolveKind() {
       HasNonFunction = D;
     }
   }
-
-  // FIXME: This diagnostic should really be delayed until we're done with
-  // the lookup result, in case the ambiguity is resolved by the caller.
-  if (!EquivalentNonFunctions.empty() && !Ambiguous)
-    getSema().diagnoseEquivalentInternalLinkageDeclarations(
-        getNameLoc(), HasNonFunction, EquivalentNonFunctions);
 
   // Remove decls by replacing them with decls from the end (which
   // means that we need to iterate from the end) and then truncating
@@ -2008,57 +1990,8 @@ static void CollectEnclosingNamespace(Sema::AssociatedNamespaceSet &Namespaces,
   while (!Ctx->isFileContext() || Ctx->isInlineNamespace())
     Ctx = Ctx->getParent();
 
-  // Actually it is fine to always do `Namespaces.insert(Ctx);` simply. But it
-  // may cause more allocations in Namespaces and more unnecessary lookups. So
-  // we'd like to insert the representative namespace only.
-  DeclContext *PrimaryCtx = Ctx->getPrimaryContext();
-  Decl *PrimaryD = cast<Decl>(PrimaryCtx);
-  Decl *D = cast<Decl>(Ctx);
-  ASTContext &AST = D->getASTContext();
-
-  // TODO: Technically it is better to insert one namespace per module. e.g.,
-  //
-  // ```
-  // //--- first.cppm
-  // export module first;
-  // namespace ns { ... } // first namespace
-  //
-  // //--- m-partA.cppm
-  // export module m:partA;
-  // import first;
-  //
-  // namespace ns { ... }
-  // namespace ns { ... }
-  //
-  // //--- m-partB.cppm
-  // export module m:partB;
-  // import first;
-  // import :partA;
-  //
-  // namespace ns { ... }
-  // namespace ns { ... }
-  //
-  // ...
-  //
-  // //--- m-partN.cppm
-  // export module m:partN;
-  // import first;
-  // import :partA;
-  // ...
-  // import :part$(N-1);
-  //
-  // namespace ns { ... }
-  // namespace ns { ... }
-  //
-  // consume(ns::any_decl); // the lookup
-  // ```
-  //
-  // We should only insert once for all namespaces in module m.
-  if (D->isInNamedModule() &&
-      !AST.isInSameModule(D->getOwningModule(), PrimaryD->getOwningModule()))
-    Namespaces.insert(Ctx);
-  else
-    Namespaces.insert(PrimaryCtx);
+  // Insert the representative namespace only, to avoid redundant lookups.
+  Namespaces.insert(Ctx->getPrimaryContext());
 }
 
 // Add the associated classes and namespaces for argument-dependent
@@ -4658,11 +4591,5 @@ void Sema::ActOnPragmaDump(Expr *E) {
 }
 
 RedeclarationKind Sema::forRedeclarationInCurContext() const {
-  // A declaration with an owning module for linkage can never link against
-  // anything that is not visible. We don't need to check linkage here; if
-  // the context has internal linkage, redeclaration lookup won't find things
-  // from other TUs, and we can't safely compute linkage yet in general.
-  if (cast<Decl>(CurContext)->getOwningModuleForLinkage())
-    return RedeclarationKind::ForVisibleRedeclaration;
   return RedeclarationKind::ForExternalRedeclaration;
 }

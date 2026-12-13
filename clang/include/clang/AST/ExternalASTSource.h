@@ -25,6 +25,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/iterator.h"
 #include "llvm/Support/PointerLikeTypeTraits.h"
+#include "llvm/Support/SwapByteOrder.h"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -181,11 +182,8 @@ public:
   /// The default implementation of this function is a no-op.
   virtual void completeVisibleDeclsMap(const DeclContext *DC);
 
-  /// Retrieve the module that corresponds to the given module ID.
-  virtual Module *getModule(unsigned ID) { return nullptr; }
-
-  /// Return a descriptor for the corresponding module, if one exists.
-  virtual std::optional<ASTSourceDescriptor> getSourceDescriptor(unsigned ID);
+  /// Return a descriptor for the precompiled header, if one exists.
+  virtual std::optional<ASTSourceDescriptor> getSourceDescriptor();
 
   enum ExtKind { EK_Always, EK_Never, EK_ReplyHazy };
 

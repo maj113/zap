@@ -39,7 +39,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Linkage.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
@@ -629,21 +628,12 @@ LinkageComputer::getLVForNamespaceScopeDecl(const NamedDecl *D,
   if (Var) {
     // - a non-template variable of non-volatile const-qualified type, unless
     //   - it is explicitly declared extern, or
-    //   - it is declared in the purview of a module interface unit
-    //     (outside the private-module-fragment, if any) or module partition, or
     //   - it is inline, or
     //   - it was previously declared and the prior declaration did not have
     //     internal linkage
     // (There is no equivalent in C99.)
     if (Context.getLangOpts().CPlusPlus && Var->getType().isConstQualified() &&
         !Var->getType().isVolatileQualified() && !Var->isInline() &&
-        ![Var]() {
-          // Check if it is module purview except private module fragment
-          // and implementation unit.
-          if (auto *M = Var->getOwningModule())
-            return M->isInterfaceOrPartition() || M->isImplicitGlobalModule();
-          return false;
-        }() &&
         !isa<VarTemplateSpecializationDecl>(Var) &&
         !Var->getDescribedVarTemplate()) {
       const VarDecl *PrevVar = Var->getPreviousDecl();
@@ -1167,44 +1157,11 @@ Linkage NamedDecl::getLinkageInternal() const {
       .getLinkage();
 }
 
-static bool isExportedFromModuleInterfaceUnit(const NamedDecl *D) {
-  // FIXME: Handle isModulePrivate.
-  switch (D->getModuleOwnershipKind()) {
-  case Decl::ModuleOwnershipKind::Unowned:
-  case Decl::ModuleOwnershipKind::ReachableWhenImported:
-  case Decl::ModuleOwnershipKind::ModulePrivate:
-  case Decl::ModuleOwnershipKind::VisiblePromoted:
-    return false;
-  case Decl::ModuleOwnershipKind::Visible:
-  case Decl::ModuleOwnershipKind::VisibleWhenImported:
-    return D->isInNamedModule();
-  }
-  llvm_unreachable("unexpected module ownership kind");
-}
-
 /// Get the linkage from a semantic point of view. Entities in
 /// anonymous namespaces are external (in c++98).
 Linkage NamedDecl::getFormalLinkage() const {
-  Linkage InternalLinkage = getLinkageInternal();
-
-  // C++ [basic.link]p4.8:
-  //   - if the declaration of the name is attached to a named module and is not
-  //   exported
-  //     the name has module linkage;
-  //
-  // [basic.namespace.general]/p2
-  //   A namespace is never attached to a named module and never has a name with
-  //   module linkage.
-  if (isInNamedModule() && InternalLinkage == Linkage::External &&
-      !isExportedFromModuleInterfaceUnit(
-          cast<NamedDecl>(this->getCanonicalDecl())) &&
-      !isa<NamespaceDecl>(this))
-    InternalLinkage = Linkage::Module;
-
-  return clang::getFormalLinkage(InternalLinkage);
-}
-
-LinkageInfo NamedDecl::getLinkageAndVisibility() const {
+  return clang::getFormalLinkage(getLinkageInternal());
+}LinkageInfo NamedDecl::getLinkageAndVisibility() const {
   return LinkageComputer{}.getDeclLinkageAndVisibility(this);
 }
 
@@ -1610,42 +1567,6 @@ LinkageInfo LinkageComputer::getDeclLinkageAndVisibility(const NamedDecl *D) {
                              : CK);
 }
 
-Module *Decl::getOwningModuleForLinkage() const {
-  if (isa<NamespaceDecl>(this))
-    // Namespaces never have module linkage.  It is the entities within them
-    // that [may] do.
-    return nullptr;
-
-  Module *M = getOwningModule();
-  if (!M)
-    return nullptr;
-
-  switch (M->Kind) {
-  case Module::ModuleMapModule:
-    // Module map modules have no special linkage semantics.
-    return nullptr;
-
-  case Module::ModuleInterfaceUnit:
-  case Module::ModuleImplementationUnit:
-  case Module::ModulePartitionInterface:
-  case Module::ModulePartitionImplementation:
-    return M;
-
-  case Module::ModuleHeaderUnit:
-  case Module::ExplicitGlobalModuleFragment:
-  case Module::ImplicitGlobalModuleFragment:
-    // The global module shouldn't change the linkage.
-    return nullptr;
-
-  case Module::PrivateModuleFragment:
-    // The private module fragment is part of its containing module for linkage
-    // purposes.
-    return M->Parent;
-  }
-
-  llvm_unreachable("unknown module kind");
-}
-
 void NamedDecl::printName(raw_ostream &OS, const PrintingPolicy &Policy) const {
   Name.print(OS, Policy);
 }
@@ -1916,7 +1837,6 @@ bool NamedDecl::hasLinkage() const {
   case Linkage::UniqueExternal:
   case Linkage::VisibleNone:
     llvm_unreachable("Non-formal linkage is not allowed here!");
-  case Linkage::Module:
   case Linkage::External:
     return true;
   }
@@ -5271,7 +5191,7 @@ bool RecordDecl::isMsStruct(const ASTContext &C) const {
 
 void RecordDecl::reorderDecls(const SmallVectorImpl<Decl *> &Decls) {
   std::tie(FirstDecl, LastDecl) = DeclContext::BuildDeclChain(Decls, false);
-  LastDecl->NextInContextAndBits.setPointer(nullptr);
+  LastDecl->NextInContext = nullptr;
   setIsRandomized(true);
 }
 
@@ -5300,7 +5220,7 @@ void RecordDecl::LoadFieldsFromExternalStorage() const {
   auto [ExternalFirst, ExternalLast] =
       BuildDeclChain(Decls,
                      /*FieldsAlreadyLoaded=*/false);
-  ExternalLast->NextInContextAndBits.setPointer(FirstDecl);
+  ExternalLast->NextInContext = FirstDecl;
   FirstDecl = ExternalFirst;
   if (!LastDecl)
     LastDecl = ExternalLast;
@@ -5791,91 +5711,6 @@ EmptyDecl *EmptyDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation L) {
 
 EmptyDecl *EmptyDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
   return new (C, ID) EmptyDecl(nullptr, SourceLocation());
-}
-
-//===----------------------------------------------------------------------===//
-// ImportDecl Implementation
-//===----------------------------------------------------------------------===//
-
-/// Retrieve the number of module identifiers needed to name the given
-/// module.
-static unsigned getNumModuleIdentifiers(Module *Mod) {
-  unsigned Result = 1;
-  while (Mod->Parent) {
-    Mod = Mod->Parent;
-    ++Result;
-  }
-  return Result;
-}
-
-ImportDecl::ImportDecl(DeclContext *DC, SourceLocation StartLoc,
-                       Module *Imported,
-                       ArrayRef<SourceLocation> IdentifierLocs)
-    : Decl(Import, DC, StartLoc), ImportedModule(Imported),
-      NextLocalImportAndComplete(nullptr, true) {
-  assert(getNumModuleIdentifiers(Imported) == IdentifierLocs.size());
-  auto *StoredLocs = getTrailingObjects();
-  llvm::uninitialized_copy(IdentifierLocs, StoredLocs);
-}
-
-ImportDecl::ImportDecl(DeclContext *DC, SourceLocation StartLoc,
-                       Module *Imported, SourceLocation EndLoc)
-    : Decl(Import, DC, StartLoc), ImportedModule(Imported),
-      NextLocalImportAndComplete(nullptr, false) {
-  *getTrailingObjects() = EndLoc;
-}
-
-ImportDecl *ImportDecl::Create(ASTContext &C, DeclContext *DC,
-                               SourceLocation StartLoc, Module *Imported,
-                               ArrayRef<SourceLocation> IdentifierLocs) {
-  return new (C, DC,
-              additionalSizeToAlloc<SourceLocation>(IdentifierLocs.size()))
-      ImportDecl(DC, StartLoc, Imported, IdentifierLocs);
-}
-
-ImportDecl *ImportDecl::CreateImplicit(ASTContext &C, DeclContext *DC,
-                                       SourceLocation StartLoc,
-                                       Module *Imported,
-                                       SourceLocation EndLoc) {
-  ImportDecl *Import = new (C, DC, additionalSizeToAlloc<SourceLocation>(1))
-      ImportDecl(DC, StartLoc, Imported, EndLoc);
-  Import->setImplicit();
-  return Import;
-}
-
-ImportDecl *ImportDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID,
-                                           unsigned NumLocations) {
-  return new (C, ID, additionalSizeToAlloc<SourceLocation>(NumLocations))
-      ImportDecl(EmptyShell());
-}
-
-ArrayRef<SourceLocation> ImportDecl::getIdentifierLocs() const {
-  if (!isImportComplete())
-    return {};
-
-  return getTrailingObjects(getNumModuleIdentifiers(getImportedModule()));
-}
-
-SourceRange ImportDecl::getSourceRange() const {
-  if (!isImportComplete())
-    return SourceRange(getLocation(), *getTrailingObjects());
-
-  return SourceRange(getLocation(), getIdentifierLocs().back());
-}
-
-//===----------------------------------------------------------------------===//
-// ExportDecl Implementation
-//===----------------------------------------------------------------------===//
-
-void ExportDecl::anchor() {}
-
-ExportDecl *ExportDecl::Create(ASTContext &C, DeclContext *DC,
-                               SourceLocation ExportLoc) {
-  return new (C, DC) ExportDecl(DC, ExportLoc);
-}
-
-ExportDecl *ExportDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
-  return new (C, ID) ExportDecl(nullptr, SourceLocation());
 }
 
 bool clang::IsArmStreamingFunction(const FunctionDecl *FD,
