@@ -142,8 +142,6 @@ unsigned X86TTIImpl::getNumberOfRegisters(unsigned ClassID) const {
   if (ClassID == VectorClass && !ST->hasSSE1())
     return 0;
 
-  if (!ST->is64Bit())
-    return 8;
 
   if ((ClassID == GPRClass && ST->hasEGPR()) ||
       (ClassID != GPRClass && ST->hasAVX512()))
@@ -180,7 +178,7 @@ X86TTIImpl::getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const {
   unsigned PreferVectorWidth = ST->getPreferVectorWidth();
   switch (K) {
   case TargetTransformInfo::RGK_Scalar:
-    return TypeSize::getFixed(ST->is64Bit() ? 64 : 32);
+    return TypeSize::getFixed(64);
   case TargetTransformInfo::RGK_FixedWidthVector:
     if (ST->hasAVX512() && PreferVectorWidth >= 512)
       return TypeSize::getFixed(512);
@@ -1855,10 +1853,9 @@ InstructionCost X86TTIImpl::getArithmeticInstrCost(
     { ISD::MUL,  MVT::i64,  {  2,  6,  1,  2 } },
   };
 
-  if (ST->is64Bit())
-    if (const auto *Entry = CostTableLookup(X64CostTbl, ISD, LT.second))
-      if (auto KindCost = Entry->Cost[CostKind])
-        return LT.first * *KindCost;
+  if (const auto *Entry = CostTableLookup(X64CostTbl, ISD, LT.second))
+    if (auto KindCost = Entry->Cost[CostKind])
+      return LT.first * *KindCost;
 
   static const CostKindTblEntry X86CostTbl[] = { // 32 or 64-bit targets
     { ISD::ADD,  MVT::i8,  {  1 } }, // Pentium III from http://www.agner.org/
@@ -5335,10 +5332,9 @@ X86TTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
           return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
 
     if (ST->hasBMI()) {
-      if (ST->is64Bit())
-        if (const auto *Entry = CostTableLookup(BMI64CostTbl, ISD, MTy))
-          if (auto KindCost = Entry->Cost[CostKind])
-            return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
+      if (const auto *Entry = CostTableLookup(BMI64CostTbl, ISD, MTy))
+        if (auto KindCost = Entry->Cost[CostKind])
+          return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
 
       if (const auto *Entry = CostTableLookup(BMI32CostTbl, ISD, MTy))
         if (auto KindCost = Entry->Cost[CostKind])
@@ -5346,10 +5342,9 @@ X86TTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
     }
 
     if (ST->hasLZCNT()) {
-      if (ST->is64Bit())
-        if (const auto *Entry = CostTableLookup(LZCNT64CostTbl, ISD, MTy))
-          if (auto KindCost = Entry->Cost[CostKind])
-            return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
+      if (const auto *Entry = CostTableLookup(LZCNT64CostTbl, ISD, MTy))
+        if (auto KindCost = Entry->Cost[CostKind])
+          return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
 
       if (const auto *Entry = CostTableLookup(LZCNT32CostTbl, ISD, MTy))
         if (auto KindCost = Entry->Cost[CostKind])
@@ -5357,10 +5352,9 @@ X86TTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
     }
 
     if (ST->hasPOPCNT()) {
-      if (ST->is64Bit())
-        if (const auto *Entry = CostTableLookup(POPCNT64CostTbl, ISD, MTy))
-          if (auto KindCost = Entry->Cost[CostKind])
-            return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
+      if (const auto *Entry = CostTableLookup(POPCNT64CostTbl, ISD, MTy))
+        if (auto KindCost = Entry->Cost[CostKind])
+          return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
 
       if (const auto *Entry = CostTableLookup(POPCNT32CostTbl, ISD, MTy))
         if (auto KindCost = Entry->Cost[CostKind])
@@ -5373,10 +5367,9 @@ X86TTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
         if (auto KindCost = Entry->Cost[CostKind])
           return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
 
-    if (ST->is64Bit())
-      if (const auto *Entry = CostTableLookup(X64CostTbl, ISD, MTy))
-        if (auto KindCost = Entry->Cost[CostKind])
-          return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
+    if (const auto *Entry = CostTableLookup(X64CostTbl, ISD, MTy))
+      if (auto KindCost = Entry->Cost[CostKind])
+        return adjustTableCost(Entry->ISD, *KindCost, LT, ICA.getFlags());
 
     if (const auto *Entry = CostTableLookup(X86CostTbl, ISD, MTy))
       if (auto KindCost = Entry->Cost[CostKind])
@@ -7068,8 +7061,7 @@ InstructionCost X86TTIImpl::getIntImmCostInst(unsigned Opcode, unsigned Idx,
     if (Idx == 1 && ImmBitWidth == 64 && Imm.isIntN(32))
       return TTI::TCC_Free;
     // If we have BMI then we can use BEXTR/BZHI to mask out upper i64 bits.
-    if (Idx == 1 && ImmBitWidth == 64 && ST->is64Bit() && ST->hasBMI() &&
-        Imm.isMask())
+    if (Idx == 1 && ImmBitWidth == 64 && ST->hasBMI() && Imm.isMask())
       return X86TTIImpl::getIntImmCost(ST->hasBMI2() ? 255 : 65535);
     ImmIdx = 1;
     break;
@@ -7631,9 +7623,7 @@ X86TTIImpl::enableMemCmpExpansion(bool OptSize, bool IsZeroCmp) const {
     if (PreferredWidth >= 256 && ST->hasAVX()) Options.LoadSizes.push_back(32);
     if (PreferredWidth >= 128 && ST->hasSSE2()) Options.LoadSizes.push_back(16);
   }
-  if (ST->is64Bit()) {
-    Options.LoadSizes.push_back(8);
-  }
+  Options.LoadSizes.push_back(8);
   Options.LoadSizes.push_back(4);
   Options.LoadSizes.push_back(2);
   Options.LoadSizes.push_back(1);

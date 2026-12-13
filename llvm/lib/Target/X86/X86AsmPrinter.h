@@ -29,7 +29,6 @@ public:
 private:
   const X86Subtarget *Subtarget = nullptr;
   std::unique_ptr<MCCodeEmitter> CodeEmitter;
-  bool EmitFPOData = false;
   bool ShouldEmitWeakSwiftAsyncExtendedFramePointerFlags = false;
   bool IndCSPrefix = false;
   bool EnableImportCallOptimization = false;

@@ -301,7 +301,7 @@ MCOperand X86MCInstLower::LowerSymbolOperand(const MachineOperand &MO,
 }
 
 static unsigned getRetOpcode(const X86Subtarget &Subtarget) {
-  return Subtarget.is64Bit() ? X86::RET64 : X86::RET32;
+  return X86::RET64;
 }
 
 MCOperand X86MCInstLower::LowerMachineOperand(const MachineInstr *MI,
@@ -378,12 +378,10 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     if (auto Op = LowerMachineOperand(MI, MO); Op.isValid())
       OutMI.addOperand(Op);
 
-  bool In64BitMode = AsmPrinter.getSubtarget().is64Bit();
   if (X86::optimizeInstFromVEX3ToVEX2(OutMI, MI->getDesc()) ||
       X86::optimizeShiftRotateWithImmediateOne(OutMI) ||
       X86::optimizeVPCMPWithImmediateOneOrSix(OutMI) ||
-      X86::optimizeMOVSX(OutMI) || X86::optimizeINCDEC(OutMI, In64BitMode) ||
-      X86::optimizeMOV(OutMI, In64BitMode) ||
+      X86::optimizeMOVSX(OutMI) ||
       X86::optimizeToFixedRegisterOrShortImmediateForm(OutMI))
     return;
 
@@ -441,7 +439,7 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   case X86::CATCHRET: {
     // Replace CATCHRET with the appropriate RET.
     const X86Subtarget &Subtarget = AsmPrinter.getSubtarget();
-    unsigned ReturnReg = In64BitMode ? X86::RAX : X86::EAX;
+    unsigned ReturnReg = X86::RAX;
     OutMI = MCInst();
     OutMI.setOpcode(getRetOpcode(Subtarget));
     OutMI.addOperand(MCOperand::createReg(ReturnReg));
@@ -478,8 +476,7 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     break;
   case X86::MASKMOVDQU:
   case X86::VMASKMOVDQU:
-    if (In64BitMode)
-      OutMI.setFlags(X86::IP_HAS_AD_SIZE);
+    OutMI.setFlags(X86::IP_HAS_AD_SIZE);
     break;
   case X86::BSF16rm:
   case X86::BSF16rr:
@@ -505,7 +502,6 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
 void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
                                  const MachineInstr &MI) {
   NoAutoPaddingScope NoPadScope(*OutStreamer);
-  bool Is64Bits = getSubtarget().is64Bit();
   MCContext &Ctx = OutStreamer->getContext();
 
   X86::Specifier Specifier;
@@ -543,22 +539,20 @@ void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
     const MCSymbolRefExpr *Expr = MCSymbolRefExpr::create(
         MCInstLowering.GetSymbolFromOperand(MI.getOperand(3)), X86::S_TLSCALL,
         Ctx);
-    EmitAndCountInstruction(
-        MCInstBuilder(Is64Bits ? X86::LEA64r : X86::LEA32r)
-            .addReg(Is64Bits ? X86::RAX : X86::EAX)
-            .addReg(Is64Bits ? X86::RIP : X86::EBX)
-            .addImm(1)
-            .addReg(0)
-            .addExpr(Sym)
-            .addReg(0));
-    EmitAndCountInstruction(
-        MCInstBuilder(Is64Bits ? X86::CALL64m : X86::CALL32m)
-            .addReg(Is64Bits ? X86::RAX : X86::EAX)
-            .addImm(1)
-            .addReg(0)
-            .addExpr(Expr)
-            .addReg(0));
-  } else if (Is64Bits) {
+    EmitAndCountInstruction(MCInstBuilder(X86::LEA64r)
+                                .addReg(X86::RAX)
+                                .addReg(X86::RIP)
+                                .addImm(1)
+                                .addReg(0)
+                                .addExpr(Sym)
+                                .addReg(0));
+    EmitAndCountInstruction(MCInstBuilder(X86::CALL64m)
+                                .addReg(X86::RAX)
+                                .addImm(1)
+                                .addReg(0)
+                                .addExpr(Expr)
+                                .addReg(0));
+  } else {
     bool NeedsPadding = Specifier == X86::S_TLSGD;
     if (NeedsPadding)
       EmitAndCountInstruction(MCInstBuilder(X86::DATA16_PREFIX));
@@ -590,39 +584,6 @@ void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
           MCInstBuilder(X86::CALL64pcrel32)
               .addExpr(MCSymbolRefExpr::create(TlsGetAddr, X86::S_PLT, Ctx)));
     }
-  } else {
-    if (Specifier == X86::S_TLSGD && !UseGot) {
-      EmitAndCountInstruction(MCInstBuilder(X86::LEA32r)
-                                  .addReg(X86::EAX)
-                                  .addReg(0)
-                                  .addImm(1)
-                                  .addReg(X86::EBX)
-                                  .addExpr(Sym)
-                                  .addReg(0));
-    } else {
-      EmitAndCountInstruction(MCInstBuilder(X86::LEA32r)
-                                  .addReg(X86::EAX)
-                                  .addReg(X86::EBX)
-                                  .addImm(1)
-                                  .addReg(0)
-                                  .addExpr(Sym)
-                                  .addReg(0));
-    }
-
-    const MCSymbol *TlsGetAddr = Ctx.getOrCreateSymbol("___tls_get_addr");
-    if (UseGot) {
-      const MCExpr *Expr = MCSymbolRefExpr::create(TlsGetAddr, X86::S_GOT, Ctx);
-      EmitAndCountInstruction(MCInstBuilder(X86::CALL32m)
-                                  .addReg(X86::EBX)
-                                  .addImm(1)
-                                  .addReg(0)
-                                  .addExpr(Expr)
-                                  .addReg(0));
-    } else {
-      EmitAndCountInstruction(
-          MCInstBuilder(X86::CALLpcrel32)
-              .addExpr(MCSymbolRefExpr::create(TlsGetAddr, X86::S_PLT, Ctx)));
-    }
   }
 }
 
@@ -635,20 +596,14 @@ static unsigned emitNop(MCStreamer &OS, unsigned NumBytes,
   // platforms can't decode the longest forms efficiently.
   unsigned MaxNopLength = 1;
   unsigned BaseReg = X86::RAX;
-  if (Subtarget->is64Bit()) {
-    if (Subtarget->hasFeature(X86::TuningFast7ByteNOP))
-      MaxNopLength = 7;
-    else if (Subtarget->hasFeature(X86::TuningFast15ByteNOP))
-      MaxNopLength = 15;
-    else if (Subtarget->hasFeature(X86::TuningFast11ByteNOP))
-      MaxNopLength = 11;
-    else
-      MaxNopLength = 10;
-  } else if (Subtarget->is32Bit() && Subtarget->hasFeature(X86::FeatureNOPL)) {
-    BaseReg = X86::EAX;
+  if (Subtarget->hasFeature(X86::TuningFast7ByteNOP))
+    MaxNopLength = 7;
+  else if (Subtarget->hasFeature(X86::TuningFast15ByteNOP))
+    MaxNopLength = 15;
+  else if (Subtarget->hasFeature(X86::TuningFast11ByteNOP))
+    MaxNopLength = 11;
+  else
     MaxNopLength = 10;
-  } else if (Subtarget->is32Bit())
-    MaxNopLength = 2;
 
   // Cap a single nop emission at the profitable value for the target
   NumBytes = std::min(NumBytes, MaxNopLength);
@@ -758,7 +713,6 @@ static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,
 
 void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
                                      X86MCInstLower &MCIL) {
-  bool Is64Bits = Subtarget->is64Bit();
   MCContext &Ctx = OutStreamer->getContext();
 
   if (MF->getFunction().hasFnAttribute("mrecord-mcount")) {
@@ -766,7 +720,7 @@ void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
     OutStreamer->pushSection();
     OutStreamer->switchSection(
         Ctx.getELFSection("__mcount_loc", ELF::SHT_PROGBITS, ELF::SHF_ALLOC));
-    OutStreamer->emitSymbolValue(DotSym, Is64Bits ? 8 : 4);
+    OutStreamer->emitSymbolValue(DotSym, 8);
     OutStreamer->popSection();
     OutStreamer->emitLabel(DotSym);
   }
@@ -781,9 +735,7 @@ void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
   MCSymbol *fentry = Ctx.getOrCreateSymbol("__fentry__");
   const MCSymbolRefExpr *Op = MCSymbolRefExpr::create(fentry, Ctx);
 
-  EmitAndCountInstruction(
-      MCInstBuilder(Is64Bits ? X86::CALL64pcrel32 : X86::CALLpcrel32)
-          .addExpr(Op));
+  EmitAndCountInstruction(MCInstBuilder(X86::CALL64pcrel32).addExpr(Op));
 }
 
 void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
@@ -811,21 +763,9 @@ void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
   }
 
   if (Code.size() < MinSize) {
-    if (MinSize == 2 && Subtarget->is32Bit() &&
-        Subtarget->isTargetWindowsMSVC() &&
-        (Subtarget->getCPU().empty() || Subtarget->getCPU() == "pentium3")) {
-      // For compatibility reasons, when targetting MSVC, it is important to
-      // generate a 'legacy' NOP in the form of a 8B FF MOV EDI, EDI. Some tools
-      // rely specifically on this pattern to be able to patch a function.
-      // This is only for 32-bit targets, when using /arch:IA32 or /arch:SSE.
-      OutStreamer->emitInstruction(
-          MCInstBuilder(X86::MOV32rr_REV).addReg(X86::EDI).addReg(X86::EDI),
-          *Subtarget);
-    } else {
-      unsigned NopSize = emitNop(*OutStreamer, MinSize, Subtarget);
-      assert(NopSize == MinSize && "Could not implement MinSize!");
-      (void)NopSize;
-    }
+    unsigned NopSize = emitNop(*OutStreamer, MinSize, Subtarget);
+    assert(NopSize == MinSize && "Could not implement MinSize!");
+    (void)NopSize;
   }
 }
 
@@ -1141,41 +1081,7 @@ void X86AsmPrinter::EmitSEHInstruction(const MachineInstr *MI) {
   assert(MF->hasWinCFI() && "SEH_ instruction in function without WinCFI?");
   assert(getSubtarget().isOSWindows() && "SEH_ instruction Windows only");
 
-  // Use the .cv_fpo directives if we're emitting CodeView on 32-bit x86.
-  if (EmitFPOData) {
-    X86TargetStreamer *XTS =
-        static_cast<X86TargetStreamer *>(OutStreamer->getTargetStreamer());
-    switch (MI->getOpcode()) {
-    case X86::SEH_PushReg:
-      XTS->emitFPOPushReg(MI->getOperand(0).getImm());
-      break;
-    case X86::SEH_StackAlloc:
-      XTS->emitFPOStackAlloc(MI->getOperand(0).getImm());
-      break;
-    case X86::SEH_StackAlign:
-      XTS->emitFPOStackAlign(MI->getOperand(0).getImm());
-      break;
-    case X86::SEH_SetFrame:
-      assert(MI->getOperand(1).getImm() == 0 &&
-             ".cv_fpo_setframe takes no offset");
-      XTS->emitFPOSetFrame(MI->getOperand(0).getImm());
-      break;
-    case X86::SEH_EndPrologue:
-      XTS->emitFPOEndPrologue();
-      break;
-    case X86::SEH_SaveReg:
-    case X86::SEH_SaveXMM:
-    case X86::SEH_PushFrame:
-    case X86::SEH_Push2Regs:
-      llvm_unreachable("SEH_ directive incompatible with FPO");
-      break;
-    default:
-      llvm_unreachable("expected SEH_ instruction");
-    }
-    return;
-  }
 
-  // Otherwise, use the .seh_ directives for all other Windows platforms.
   switch (MI->getOpcode()) {
   case X86::SEH_PushReg:
     OutStreamer->emitWinCFIPushReg(MI->getOperand(0).getImm());

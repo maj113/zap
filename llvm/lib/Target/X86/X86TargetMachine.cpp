@@ -92,22 +92,17 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
 
 static std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {
   if (TT.isOSBinFormatMachO()) {
-    if (TT.isX86_64())
-      return std::make_unique<X86_64MachoTargetObjectFile>();
-    return std::make_unique<TargetLoweringObjectFileMachO>();
+    return std::make_unique<X86_64MachoTargetObjectFile>();
   }
 
   if (TT.isOSBinFormatCOFF())
     return std::make_unique<TargetLoweringObjectFileCOFF>();
 
-  if (TT.isX86_64())
-    return std::make_unique<X86_64ELFTargetObjectFile>();
-  return std::make_unique<X86ELFTargetObjectFile>();
+  return std::make_unique<X86_64ELFTargetObjectFile>();
 }
 
 static Reloc::Model getEffectiveRelocModel(const Triple &TT, bool JIT,
                                            std::optional<Reloc::Model> RM) {
-  bool is64Bit = TT.isX86_64();
   if (!RM) {
     // JIT codegen should use static relocations by default, since it's
     // typically executed in process and not relocatable.
@@ -118,11 +113,9 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT, bool JIT,
     // Win64 requires rip-rel addressing, thus we force it to PIC. Otherwise we
     // use static relocation model by default.
     if (TT.isOSDarwin()) {
-      if (is64Bit)
-        return Reloc::PIC_;
-      return Reloc::DynamicNoPIC;
+      return Reloc::PIC_;
     }
-    if (TT.isOSWindows() && is64Bit)
+    if (TT.isOSWindows())
       return Reloc::PIC_;
     return Reloc::Static;
   }
@@ -132,15 +125,12 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT, bool JIT,
   // executables but not necessarily a shared library. On X86-32 we just
   // compile in -static mode, in x86-64 we use PIC.
   if (*RM == Reloc::DynamicNoPIC) {
-    if (is64Bit)
-      return Reloc::PIC_;
-    if (!TT.isOSDarwin())
-      return Reloc::Static;
+    return Reloc::PIC_;
   }
 
   // If we are on Darwin, disallow static relocation model in X86-64 mode, since
   // the Mach-O file format doesn't support it.
-  if (*RM == Reloc::Static && TT.isOSDarwin() && is64Bit)
+  if (*RM == Reloc::Static && TT.isOSDarwin())
     return Reloc::PIC_;
 
   return *RM;
@@ -149,14 +139,13 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT, bool JIT,
 static CodeModel::Model
 getEffectiveX86CodeModel(const Triple &TT, std::optional<CodeModel::Model> CM,
                          bool JIT) {
-  bool Is64Bit = TT.isX86_64();
   if (CM) {
     if (*CM == CodeModel::Tiny)
       reportFatalUsageError("target does not support the tiny CodeModel");
     return *CM;
   }
   if (JIT)
-    return Is64Bit ? CodeModel::Large : CodeModel::Small;
+    return CodeModel::Large;
   return CodeModel::Small;
 }
 
@@ -384,8 +373,7 @@ void X86PassConfig::addIRPasses() {
   // llvm-pe: the internal call contract for functions only called directly
   // from this module (x86-64 Windows, -x86-internal-cc).
   if (TM->getOptLevel() != CodeGenOptLevel::None &&
-      TM->getTargetTriple().isOSWindows() &&
-      TM->getTargetTriple().isX86_64())
+      TM->getTargetTriple().isOSWindows())
     addPass(createX86InternalCallContractPass());
 
   if (TM->getOptLevel() != CodeGenOptLevel::None) {
@@ -514,7 +502,7 @@ void X86PassConfig::addPreEmitPass2() {
 
   // Insert extra int3 instructions after trailing call instructions to avoid
   // issues in the unwinder.
-  if (TT.isOSWindows() && TT.isX86_64())
+  if (TT.isOSWindows())
     addPass(createX86AvoidTrailingCallLegacyPass());
 
   // Verify basic block incoming and outgoing cfa offset and register values and
@@ -534,7 +522,7 @@ void X86PassConfig::addPreEmitPass2() {
 
   // Analyzes and emits pseudos to support Win x64 Unwind V2. This pass must run
   // after all real instructions have been added to the epilog.
-  if (TT.isOSWindows() && TT.isX86_64()) {
+  if (TT.isOSWindows()) {
     addPass(createX86WinEHUnwindV2LegacyPass());
     addPass(createX86WinEHUnwindV3Pass());
   }

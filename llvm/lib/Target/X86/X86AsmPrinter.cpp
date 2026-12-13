@@ -84,7 +84,6 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
       *Subtarget->getInstrInfo(), MF.getContext()));
 
   const Module *M = MF.getFunction().getParent();
-  EmitFPOData = Subtarget->isTargetWin32() && M->getCodeViewFlag();
 
   IndCSPrefix = M->getModuleFlag("indirect_branch_cs_prefix");
 
@@ -103,8 +102,6 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
   // Emit the rest of the function body.
   emitFunctionBody();
 
-  EmitFPOData = false;
-
   IndCSPrefix = false;
 
   // We didn't modify anything.
@@ -112,21 +109,9 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
 }
 
 void X86AsmPrinter::emitFunctionBodyStart() {
-  if (EmitFPOData) {
-    auto *XTS =
-        static_cast<X86TargetStreamer *>(OutStreamer->getTargetStreamer());
-    XTS->emitFPOProc(
-        CurrentFnSym,
-        MF->getInfo<X86MachineFunctionInfo>()->getArgumentStackSize());
-  }
 }
 
 void X86AsmPrinter::emitFunctionBodyEnd() {
-  if (EmitFPOData) {
-    auto *XTS =
-        static_cast<X86TargetStreamer *>(OutStreamer->getTargetStreamer());
-    XTS->emitFPOEndProc();
-  }
 }
 
 /// PrintSymbolOperand - Print a raw symbol reference operand.  This handles
@@ -588,7 +573,7 @@ static bool printAsmMRegister(const X86AsmPrinter &P, const MachineInstr &MI,
   case 'q':
     // Print 64-bit register names if 64-bit integer registers are available.
     // Otherwise, print 32-bit register names.
-    Reg = getX86SubSuperRegister(Reg, P.getSubtarget().is64Bit() ? 64 : 32);
+    Reg = getX86SubSuperRegister(Reg, 64);
     break;
   }
 
@@ -663,8 +648,7 @@ bool X86AsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
         llvm_unreachable("unexpected operand type!");
       case MachineOperand::MO_GlobalAddress:
         PrintSymbolOperand(MO, O);
-        if (Subtarget->is64Bit())
-          O << "(%rip)";
+        O << "(%rip)";
         return false;
       case MachineOperand::MO_Register:
         O << (IsIntel ? '[' : '(');
@@ -820,7 +804,7 @@ void X86AsmPrinter::emitStartOfAsmFile(Module &M) {
       OutStreamer->switchSection(Nt);
 
       // Emitting note header.
-      const int WordSize = TT.isX86_64() ? 8 : 4;
+      const int WordSize = 8;
       emitAlignment(WordSize == 4 ? Align(4) : Align(8));
       OutStreamer->emitIntValue(4, 4 /*size*/); // data size for "GNU\0"
       OutStreamer->emitIntValue(8 + WordSize, 4 /*size*/); // Elf_Prop size
@@ -998,7 +982,7 @@ void X86AsmPrinter::emitEndOfAsmFile(Module &M) {
   }
 
   // Emit __morestack address if needed for indirect calls.
-  if (TT.isX86_64() && TM.getCodeModel() == CodeModel::Large) {
+  if (TM.getCodeModel() == CodeModel::Large) {
     if (MCSymbol *AddrSymbol = OutContext.lookupSymbol("__morestack_addr")) {
       Align Alignment(1);
       MCSection *ReadOnlySection = getObjFileLowering().getSectionForConstant(

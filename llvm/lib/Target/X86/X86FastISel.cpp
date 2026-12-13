@@ -1360,7 +1360,7 @@ bool X86FastISel::X86SelectRet(const Instruction *I) {
     Register Reg = X86MFInfo->getSRetReturnReg();
     assert(Reg &&
            "SRetReturnReg should have been set in LowerFormalArguments()!");
-    Register RetReg = Subtarget->is64Bit() ? X86::RAX : X86::EAX;
+    Register RetReg = X86::RAX;
     BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
             TII.get(TargetOpcode::COPY), RetReg).addReg(Reg);
     RetRegs.push_back(RetReg);
@@ -1369,12 +1369,10 @@ bool X86FastISel::X86SelectRet(const Instruction *I) {
   // Now emit the RET.
   MachineInstrBuilder MIB;
   if (X86MFInfo->getBytesToPopOnReturn()) {
-    MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                  TII.get(Subtarget->is64Bit() ? X86::RETI64 : X86::RETI32))
+    MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(X86::RETI64))
               .addImm(X86MFInfo->getBytesToPopOnReturn());
   } else {
-    MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                  TII.get(Subtarget->is64Bit() ? X86::RET64 : X86::RET32));
+    MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(X86::RET64));
   }
   for (Register Reg : RetRegs)
     MIB.addReg(Reg, RegState::Implicit);
@@ -2017,8 +2015,6 @@ bool X86FastISel::X86SelectDivRem(const Instruction *I) {
   case MVT::i16: TypeIndex = 1; break;
   case MVT::i32: TypeIndex = 2; break;
   case MVT::i64: TypeIndex = 3;
-    if (!Subtarget->is64Bit())
-      return false;
     break;
   }
 
@@ -2079,7 +2075,7 @@ bool X86FastISel::X86SelectDivRem(const Instruction *I) {
   // that regard, this can be, and should be, removed.
   bool UseAXForRem = (I->getOpcode() == Instruction::SRem ||
                       I->getOpcode() == Instruction::URem) &&
-                     OpEntry.DivRemResultReg == X86::AH && Subtarget->is64Bit();
+                     OpEntry.DivRemResultReg == X86::AH;
 
   // Generate the DIV/IDIV instruction.
   Register UsedReg =
@@ -2121,8 +2117,6 @@ bool X86FastISel::X86SelectDivRem(const Instruction *I) {
 /// the select.
 bool X86FastISel::X86FastEmitCMoveSelect(MVT RetVT, const Instruction *I) {
   // Check if the subtarget supports these instructions.
-  if (!Subtarget->canUseCMOV())
-    return false;
 
   // FIXME: Add support for i8.
   if (RetVT < MVT::i16 || RetVT > MVT::i64)
@@ -2672,9 +2666,7 @@ bool X86FastISel::X86SelectBitCast(const Instruction *I) {
   return true;
 }
 
-bool X86FastISel::IsMemcpySmall(uint64_t Len) {
-  return Len <= (Subtarget->is64Bit() ? 32 : 16);
-}
+bool X86FastISel::IsMemcpySmall(uint64_t Len) { return Len <= (32); }
 
 bool X86FastISel::TryEmitSmallMemcpy(X86AddressMode DestAM,
                                      X86AddressMode SrcAM, uint64_t Len) {
@@ -2683,12 +2675,11 @@ bool X86FastISel::TryEmitSmallMemcpy(X86AddressMode DestAM,
   if (!IsMemcpySmall(Len))
     return false;
 
-  bool i64Legal = Subtarget->is64Bit();
 
   // We don't care about alignment here since we just emit integer accesses.
   while (Len) {
     MVT VT;
-    if (Len >= 8 && i64Legal)
+    if (Len >= 8)
       VT = MVT::i64;
     else if (Len >= 4)
       VT = MVT::i32;
@@ -2839,7 +2830,7 @@ bool X86FastISel::fastLowerIntrinsicCall(const IntrinsicInst *II) {
       }
     }
 
-    unsigned SizeWidth = Subtarget->is64Bit() ? 64 : 32;
+    unsigned SizeWidth = 64;
     if (!MCI->getLength()->getType()->isIntegerTy(SizeWidth))
       return false;
 
@@ -2854,7 +2845,7 @@ bool X86FastISel::fastLowerIntrinsicCall(const IntrinsicInst *II) {
     if (MSI->isVolatile())
       return false;
 
-    unsigned SizeWidth = Subtarget->is64Bit() ? 64 : 32;
+    unsigned SizeWidth = 64;
     if (!MSI->getLength()->getType()->isIntegerTy(SizeWidth))
       return false;
 
@@ -3183,8 +3174,6 @@ bool X86FastISel::fastLowerArguments() {
   if (Subtarget->isCallingConvWin64(CC))
     return false;
 
-  if (!Subtarget->is64Bit())
-    return false;
 
   if (Subtarget->useSoftFloat())
     return false;
@@ -3268,21 +3257,7 @@ bool X86FastISel::fastLowerArguments() {
 static unsigned computeBytesPoppedByCalleeForSRet(const X86Subtarget *Subtarget,
                                                   CallingConv::ID CC,
                                                   const CallBase *CB) {
-  if (Subtarget->is64Bit())
-    return 0;
-  if (Subtarget->getTargetTriple().isOSMSVCRT())
-    return 0;
-  if (CC == CallingConv::Fast || CC == CallingConv::GHC ||
-      CC == CallingConv::HiPE || CC == CallingConv::Tail ||
-      CC == CallingConv::SwiftTail)
-    return 0;
-
-  if (CB)
-    if (CB->arg_empty() || !CB->paramHasAttr(0, Attribute::StructRet) ||
-        CB->paramHasAttr(0, Attribute::InReg))
-      return 0;
-
-  return 4;
+  return 0;
 }
 
 bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
@@ -3298,7 +3273,6 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   MCSymbol *Symbol    = CLI.Symbol;
   const auto *CB      = CLI.CB;
 
-  bool Is64Bit        = Subtarget->is64Bit();
   bool IsWin64        = Subtarget->isCallingConvWin64(CC);
 
   // If the return type is illegal, check if the ABI requires a type conversion
@@ -3385,8 +3359,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
       return false;
 
   // Can't handle import call optimization.
-  if (Is64Bit &&
-      MF->getFunction().getParent()->getModuleFlag("import-call-optimization"))
+  if (MF->getFunction().getParent()->getModuleFlag("import-call-optimization"))
     return false;
 
   SmallVector<MVT, 16> OutVTs;
@@ -3591,7 +3564,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
             TII.get(TargetOpcode::COPY), X86::EBX).addReg(Base);
   }
 
-  if (Is64Bit && IsVarArg && !IsWin64) {
+  if (IsVarArg && !IsWin64) {
     // From AMD64 ABI document:
     // For calls that may call functions that use varargs or stdargs
     // (prototype-less calls or calls to functions containing ellipsis (...) in
@@ -3631,7 +3604,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   MachineInstrBuilder MIB;
   if (CalleeOp) {
     // Register-indirect call.
-    unsigned CallOpc = Is64Bit ? X86::CALL64r : X86::CALL32r;
+    unsigned CallOpc = X86::CALL64r;
     MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(CallOpc))
       .addReg(CalleeOp);
   } else {
@@ -3639,10 +3612,6 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
     assert(GV && "Not a direct call");
     // See if we need any target-specific flags on the GV operand.
     unsigned char OpFlags = Subtarget->classifyGlobalFunctionReference(GV);
-    if (OpFlags == X86II::MO_PLT && !Is64Bit &&
-        TM.getRelocationModel() == Reloc::Static && isa<Function>(GV) &&
-        cast<Function>(GV)->isIntrinsic())
-      OpFlags = X86II::MO_NO_FLAG;
 
     // This will be a direct call, or an indirect call through memory for
     // NonLazyBind calls or dllimport calls.
@@ -3650,13 +3619,11 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
                     OpFlags == X86II::MO_GOTPCREL ||
                     OpFlags == X86II::MO_GOTPCREL_NORELAX ||
                     OpFlags == X86II::MO_COFFSTUB;
-    unsigned CallOpc = NeedLoad
-                           ? (Is64Bit ? X86::CALL64m : X86::CALL32m)
-                           : (Is64Bit ? X86::CALL64pcrel32 : X86::CALLpcrel32);
+    unsigned CallOpc = NeedLoad ? (X86::CALL64m) : (X86::CALL64pcrel32);
 
     MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(CallOpc));
     if (NeedLoad)
-      MIB.addReg(Is64Bit ? X86::RIP : X86::NoRegister).addImm(1).addReg(0);
+      MIB.addReg(X86::RIP).addImm(1).addReg(0);
     if (Symbol)
       MIB.addSym(Symbol, OpFlags);
     else
@@ -3673,7 +3640,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   if (Subtarget->isPICStyleGOT())
     MIB.addReg(X86::EBX, RegState::Implicit);
 
-  if (Is64Bit && IsVarArg && !IsWin64)
+  if (IsVarArg && !IsWin64)
     MIB.addReg(X86::AL, RegState::Implicit);
 
   // Add implicit physical register uses to the call.
@@ -3682,7 +3649,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
 
   // Issue CALLSEQ_END
   unsigned NumBytesForCalleeToPop =
-      X86::isCalleePop(CC, Subtarget->is64Bit(), IsVarArg,
+      X86::isCalleePop(CC, IsVarArg,
                        TM.Options.GuaranteedTailCallOpt)
           ? NumBytes // Callee pops everything.
           : computeBytesPoppedByCalleeForSRet(Subtarget, CC, CLI.CB);
@@ -3707,10 +3674,8 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
     Register SrcReg = VA.getLocReg();
 
     // If this is x86-64, and we disabled SSE, we can't return FP values
-    if ((CopyVT == MVT::f32 || CopyVT == MVT::f64) &&
-        ((Is64Bit || Ins[i].Flags.isInReg()) && !Subtarget->hasSSE1())) {
+    if ((CopyVT == MVT::f32 || CopyVT == MVT::f64) && (!Subtarget->hasSSE1()))
       report_fatal_error("SSE register return with SSE disabled");
-    }
 
     // If we prefer to use the value in xmm registers, copy it out as f80 and
     // use a truncate to move it from fp stack reg to xmm reg.
@@ -3915,7 +3880,7 @@ Register X86FastISel::X86MaterializeFP(const ConstantFP *CFP, MVT VT) {
     PICBase = getInstrInfo()->getGlobalBaseReg(FuncInfo.MF);
   else if (OpFlag == X86II::MO_GOTOFF)
     PICBase = getInstrInfo()->getGlobalBaseReg(FuncInfo.MF);
-  else if (Subtarget->is64Bit() && TM.getCodeModel() != CodeModel::Large)
+  else if (TM.getCodeModel() != CodeModel::Large)
     PICBase = X86::RIP;
 
   // Create the load from the constant pool.
@@ -3923,7 +3888,7 @@ Register X86FastISel::X86MaterializeFP(const ConstantFP *CFP, MVT VT) {
   Register ResultReg = createResultReg(TLI.getRegClassFor(VT.SimpleTy));
 
   // Large code model only applies to 64-bit mode.
-  if (Subtarget->is64Bit() && CM == CodeModel::Large) {
+  if (CM == CodeModel::Large) {
     Register AddrReg = createResultReg(&X86::GR64RegClass);
     BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(X86::MOV64ri),
             AddrReg)

@@ -3288,7 +3288,7 @@ let SchedRW = [WriteLoad] in {
 // Flush cache
 def CLFLUSH : I<0xAE, MRM7m, (outs), (ins i8mem:$src),
                "clflush\t$src", [(int_x86_sse2_clflush addr:$src)]>,
-               TB, Requires<[HasCLFLUSH]>;
+               TB;
 }
 
 let SchedRW = [WriteNop] in {
@@ -3307,7 +3307,7 @@ def SFENCE : I<0xAE, MRM7X, (outs), (ins), "sfence", [(int_x86_sse_sfence)]>,
 def LFENCE : I<0xAE, MRM5X, (outs), (ins), "lfence", [(int_x86_sse2_lfence)]>,
                TB, Requires<[HasSSE2]>;
 def MFENCE : I<0xAE, MRM6X, (outs), (ins), "mfence", [(int_x86_sse2_mfence)]>,
-               TB, Requires<[HasMFence]>;
+               TB;
 } // SchedRW
 
 def : Pat<(X86MFence), (MFENCE)>;

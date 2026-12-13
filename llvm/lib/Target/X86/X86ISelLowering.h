@@ -48,8 +48,8 @@ namespace llvm {
 
     /// Determines whether the callee is required to pop its
     /// own arguments. Callee pop is necessary to support tail calls.
-    bool isCalleePop(CallingConv::ID CallingConv,
-                     bool is64Bit, bool IsVarArg, bool GuaranteeTCO);
+    bool isCalleePop(CallingConv::ID CallingConv, bool IsVarArg,
+                     bool GuaranteeTCO);
 
     /// If Op is a constant whose elements are all the same constant or
     /// undefined, return true and return the constant value in \p SplatVal.
@@ -777,8 +777,7 @@ namespace llvm {
                                 CCState &CCInfo,
                                 SmallVectorImpl<CCValAssign> &ArgLocs) const;
     SDValue EmitTailCallLoadRetAddr(SelectionDAG &DAG, SDValue &OutRetAddr,
-                                    SDValue Chain, bool IsTailCall,
-                                    bool Is64Bit, int FPDiff,
+                                    SDValue Chain, bool IsTailCall, int FPDiff,
                                     const SDLoc &dl) const;
 
     unsigned GetAlignedArgumentStackSize(unsigned StackSize,

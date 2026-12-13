@@ -67,8 +67,7 @@ void X86ATTInstPrinter::printInst(const MCInst *MI, uint64_t Address,
   // TODO: Probably this hack should be redesigned via InstAlias in
   // InstrInfo.td as soon as Requires clause is supported properly
   // for InstAlias.
-  if (MI->getOpcode() == X86::CALLpcrel32 &&
-      (STI.hasFeature(X86::Is64Bit))) {
+  if (MI->getOpcode() == X86::CALLpcrel32) {
     OS << "\tcallq\t";
     printPCRelImm(MI, Address, 0, OS);
   }
@@ -77,11 +76,6 @@ void X86ATTInstPrinter::printInst(const MCInst *MI, uint64_t Address,
   // There seems to be some lack of support of the Requires clause that causes
   // 0x66 to be interpreted as "data16" by the asm printer.
   // Thus we add an adjustment here in order to print the "right" instruction.
-  else if (MI->getOpcode() == X86::DATA16_PREFIX &&
-           STI.hasFeature(X86::Is16Bit)) {
-    OS << "\tdata32";
-  }
-  // Try to print any aliases first.
   else if (!printAliasInstr(MI, Address, OS) && !printVecCompareInstr(MI, OS))
     printInstruction(MI, Address, OS);
 
