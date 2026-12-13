@@ -92,8 +92,7 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
       // deserializing an ASTUnit), adding keywords to the identifier table is
       // deferred to Preprocessor::Initialize().
       Identifiers(IILookup), PragmaHandlers(new PragmaNamespace(StringRef())),
-      TUKind(TUKind), SkipMainFilePreamble(0, true),
-      CurSubmoduleState(&NullSubmoduleState) {
+      TUKind(TUKind), SkipMainFilePreamble(0, true) {
   OwnsHeaderSearch = OwnsHeaders;
 
   // Only record check points if we might highlight diagnostic snippets.
@@ -232,7 +231,7 @@ void Preprocessor::PrintStats() {
   llvm::errs() << "\n  Predefines Buffer: " << Predefines.capacity();
   // FIXME: List information for all submodules.
   llvm::errs() << "\n  Macros: "
-               << llvm::capacity_in_bytes(CurSubmoduleState->Macros);
+               << llvm::capacity_in_bytes(Macros);
   llvm::errs() << "\n  #pragma push_macro Info: "
                << llvm::capacity_in_bytes(PragmaPushMacroInfo);
   llvm::errs() << "\n  Poison Reasons: "
@@ -250,9 +249,9 @@ Preprocessor::macros(bool IncludeExternalMacros) const {
   }
   // Make sure we cover all macros in visible modules.
   for (const ModuleMacro &Macro : ModuleMacros)
-    CurSubmoduleState->Macros.try_emplace(Macro.II);
+    Macros.try_emplace(Macro.II);
 
-  return CurSubmoduleState->Macros;
+  return Macros;
 }
 
 size_t Preprocessor::getTotalMemory() const {
@@ -261,7 +260,7 @@ size_t Preprocessor::getTotalMemory() const {
     + Predefines.capacity() /* Predefines buffer. */
     // FIXME: Include sizes from all submodules, and include MacroInfo sizes,
     // and ModuleMacros.
-    + llvm::capacity_in_bytes(CurSubmoduleState->Macros)
+    + llvm::capacity_in_bytes(Macros)
     + llvm::capacity_in_bytes(PragmaPushMacroInfo)
     + llvm::capacity_in_bytes(PoisonReasons)
     + llvm::capacity_in_bytes(CommentHandlers);
@@ -782,7 +781,7 @@ std::string ModuleLoader::getFlatNameFromPath(ModuleIdPath Path) {
 
 void Preprocessor::makeModuleVisible(Module *M, SourceLocation Loc,
                                      bool IncludeExports) {
-  CurSubmoduleState->VisibleModules.setVisible(
+  VisibleModules.setVisible(
       M, Loc, IncludeExports, [](Module *) {},
       [&](ArrayRef<Module *> Path, Module *Conflict, StringRef Message) {
         // FIXME: Include the path in the diagnostic.
@@ -792,10 +791,6 @@ void Preprocessor::makeModuleVisible(Module *M, SourceLocation Loc,
             << Conflict->getFullModuleName()
             << Message;
       });
-
-  // Add this module to the imports list of the currently-built submodule.
-  if (!BuildingSubmoduleStack.empty() && M != BuildingSubmoduleStack.back().M)
-    BuildingSubmoduleStack.back().M->Imports.push_back(M);
 }
 
 bool Preprocessor::FinishLexStringLiteral(Token &Result, std::string &String,

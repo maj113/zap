@@ -725,27 +725,6 @@ def warn_pragma_diagnostic_invalid_token :
 def warn_pragma_diagnostic_unknown_warning :
    ExtWarn<"unknown warning group '%0', ignored">,
    InGroup<UnknownWarningOption>;
-// - #pragma __debug
-// #pragma module
-def err_pp_expected_module_name : Error<
-  "expected %select{identifier after '.' in |}0module name">;
-def err_pp_module_begin_wrong_module : Error<
-  "must specify '-fmodule-name=%0' to enter %select{|submodule of }1"
-  "this module%select{ (current module is %3)|}2">;
-def err_pp_module_begin_no_module_map : Error<
-  "no module map available for module %0">;
-def err_pp_module_begin_no_submodule : Error<
-  "submodule %0.%1 not declared in module map">;
-def err_pp_module_begin_without_module_end : Error<
-  "no matching '#pragma clang module end' for this "
-  "'#pragma clang module begin'">;
-def err_pp_module_end_without_module_begin : Error<
-  "no matching '#pragma clang module begin' for this "
-  "'#pragma clang module end'">;
-def note_pp_module_begin_here : Note<
-  "entering module '%0' due to this pragma">;
-def err_pp_module_build_missing_end : Error<
-  "no matching '#pragma clang module endbuild' for this '#pragma clang module build'">;
 
 def err_defined_macro_name : Error<"'defined' cannot be used as a macro name">;
 def err_defined_in_pp_embed : Error<
@@ -949,11 +928,6 @@ def warn_deprecated_module_dot_map : Warning<
   "'%0' as a module map name is deprecated, rename it to %select{module.modulemap|module.private.modulemap}1%select{| in the 'Modules' directory of the framework}2">,
   InGroup<DeprecatedModuleDotMap>;
 
-def remark_pp_include_directive_modular_translation : Remark<
-  "treating #%select{include|import|include_next|__include_macros}0 as an "
-  "import of module '%1'">, InGroup<ModuleIncludeDirectiveTranslation>;
-def note_implicit_top_level_module_import_here : Note<
-  "submodule of top-level module '%0' implicitly imported here">;
 def warn_uncovered_module_header : Warning<
   "umbrella header for module '%0' does not include header '%1'">,
   InGroup<IncompleteUmbrella>;
