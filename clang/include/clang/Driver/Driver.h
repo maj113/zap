@@ -157,9 +157,6 @@ public:
   /// The file to log CC_PRINT_HEADERS output to, if enabled.
   std::string CCPrintHeadersFilename;
 
-  /// The file to log CC_LOG_DIAGNOSTICS output to, if enabled.
-  std::string CCLogDiagnosticsFilename;
-
   /// Whether the driver should follow g++ like behavior.
   bool CCCIsCXX() const { return Mode == GXXMode; }
 
@@ -188,12 +185,6 @@ public:
   /// to "only-direct-system", only system headers that are directly included
   /// from non-system headers are emitted.
   HeaderIncludeFilteringKind CCPrintHeadersFiltering = HIFIL_None;
-
-  /// Set CC_LOG_DIAGNOSTICS mode, which causes the frontend to log diagnostics
-  /// to CCLogDiagnosticsFilename or to stderr, in a stable machine readable
-  /// format.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned CCLogDiagnostics : 1;
 
   /// Whether the driver is generating diagnostics for debugging purposes.
   LLVM_PREFERRED_TYPE(bool)

@@ -4137,13 +4137,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   }
   Args.AddLastArg(CmdArgs, options::OPT_P);
 
-  if (D.CCLogDiagnostics && !D.CCGenDiagnostics) {
-    CmdArgs.push_back("-diagnostic-log-file");
-    CmdArgs.push_back(!D.CCLogDiagnosticsFilename.empty()
-                          ? D.CCLogDiagnosticsFilename.c_str()
-                          : "-");
-  }
-
   // Give the gen diagnostics more chances to succeed, by avoiding intentional
   // crashes.
   if (D.CCGenDiagnostics)

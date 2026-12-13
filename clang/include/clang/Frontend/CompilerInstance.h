@@ -633,33 +633,6 @@ public:
   void createDiagnostics(DiagnosticConsumer *Client = nullptr,
                          bool ShouldOwnClient = true);
 
-  /// Create a DiagnosticsEngine object.
-  ///
-  /// If no diagnostic client is provided, this creates a
-  /// DiagnosticConsumer that is owned by the returned diagnostic
-  /// object, if using directly the caller is responsible for
-  /// releasing the returned DiagnosticsEngine's client eventually.
-  ///
-  /// \param VFS The file system used to load the suppression mappings file.
-  ///
-  /// \param Opts - The diagnostic options; note that the created text
-  /// diagnostic object contains a reference to these options.
-  ///
-  /// \param Client If non-NULL, a diagnostic client that will be
-  /// attached to (and, then, owned by) the returned DiagnosticsEngine
-  /// object. If NULL, the returned DiagnosticsEngine will own a newly-created
-  /// client.
-  ///
-  /// \param CodeGenOpts If non-NULL, the code gen options in use, which may be
-  /// used by some diagnostics printers (for logging purposes only).
-  ///
-  /// \return The new object on success, or null on failure.
-  static IntrusiveRefCntPtr<DiagnosticsEngine>
-  createDiagnostics(llvm::vfs::FileSystem &VFS, DiagnosticOptions &Opts,
-                    DiagnosticConsumer *Client = nullptr,
-                    bool ShouldOwnClient = true,
-                    const CodeGenOptions *CodeGenOpts = nullptr);
-
   /// Create the file manager and replace any existing one with it.
   void createFileManager();
 
