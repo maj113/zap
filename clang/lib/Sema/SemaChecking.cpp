@@ -14181,8 +14181,8 @@ void Sema::CheckForIntOverflow (const Expr *E) {
       Exprs.push_back(Compound->getInitializer());
     else if (const auto *New = dyn_cast<CXXNewExpr>(E);
              New && New->isArray()) {
-      if (auto ArraySize = New->getArraySize())
-        Exprs.push_back(*ArraySize);
+      if (const Expr *ArraySize = New->getArraySize())
+        Exprs.push_back(ArraySize);
     } else if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(OriginalE))
       Exprs.push_back(MTE->getSubExpr());
   } while (!Exprs.empty());

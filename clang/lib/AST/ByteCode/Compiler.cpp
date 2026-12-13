@@ -4134,11 +4134,10 @@ bool Compiler<Emitter>::VisitCXXNewExpr(const CXXNewExpr *E) {
   }
 
   if (E->isArray()) {
-    std::optional<const Expr *> ArraySizeExpr = E->getArraySize();
-    if (!ArraySizeExpr)
+    const Expr *Stripped = E->getArraySize();
+    if (!Stripped)
       return false;
 
-    const Expr *Stripped = *ArraySizeExpr;
     for (; auto *ICE = dyn_cast<ImplicitCastExpr>(Stripped);
          Stripped = ICE->getSubExpr())
       if (ICE->getCastKind() != CK_NoOp &&

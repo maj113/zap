@@ -10797,8 +10797,8 @@ bool PointerExprEvaluator::VisitCXXNewExpr(const CXXNewExpr *E) {
   const CXXConstructExpr *ResizedArrayCCE = nullptr;
   bool ValueInit = false;
 
-  if (std::optional<const Expr *> ArraySize = E->getArraySize()) {
-    const Expr *Stripped = *ArraySize;
+  if (const Expr *ArraySize = E->getArraySize()) {
+    const Expr *Stripped = ArraySize;
     for (; auto *ICE = dyn_cast<ImplicitCastExpr>(Stripped);
          Stripped = ICE->getSubExpr())
       if (ICE->getCastKind() != CK_NoOp &&
@@ -10817,14 +10817,14 @@ bool PointerExprEvaluator::VisitCXXNewExpr(const CXXNewExpr *E) {
       if (IsNothrow)
         return ZeroInitialization(E);
 
-      Info.FFDiag(*ArraySize, diag::note_constexpr_new_negative)
-          << ArrayBound << (*ArraySize)->getSourceRange();
+      Info.FFDiag(ArraySize, diag::note_constexpr_new_negative)
+          << ArrayBound << ArraySize->getSourceRange();
       return false;
     }
 
     //   -- its value is such that the size of the allocated object would
     //      exceed the implementation-defined limit
-    if (!Info.CheckArraySize(ArraySize.value()->getExprLoc(),
+    if (!Info.CheckArraySize(ArraySize->getExprLoc(),
                              ConstantArrayType::getNumAddressingBits(
                                  Info.Ctx, AllocType, ArrayBound),
                              ArrayBound.getZExtValue(), /*Diag=*/!IsNothrow)) {
@@ -10855,10 +10855,10 @@ bool PointerExprEvaluator::VisitCXXNewExpr(const CXXNewExpr *E) {
         if (IsNothrow)
           return ZeroInitialization(E);
 
-        Info.FFDiag(*ArraySize, diag::note_constexpr_new_too_small)
+        Info.FFDiag(ArraySize, diag::note_constexpr_new_too_small)
             << toString(AllocBound, 10, /*Signed=*/false)
             << toString(InitBound, 10, /*Signed=*/false)
-            << (*ArraySize)->getSourceRange();
+            << ArraySize->getSourceRange();
         return false;
       }
 
