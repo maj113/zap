@@ -155,9 +155,6 @@ public:
                           StringRef RelativePath, const Module *SuggestedModule,
                           bool ModuleImported,
                           SrcMgr::CharacteristicKind FileType) override;
-
-  void moduleImport(SourceLocation ImportLoc, ModuleIdPath Path,
-                    const Module *Imported) override;
 };
 }
 
@@ -450,24 +447,3 @@ void HeaderIncludesDirectPerFileCallback::InclusionDirective(
   Dependencies[*FromFile].push_back(DependenciesEntry);
 }
 
-void HeaderIncludesDirectPerFileCallback::moduleImport(SourceLocation ImportLoc,
-                                                       ModuleIdPath Path,
-                                                       const Module *Imported) {
-  if (!Imported)
-    return;
-
-  SourceLocation Loc = SM.getExpansionLoc(ImportLoc);
-  if (SM.isInSystemHeader(Loc))
-    return;
-  OptionalFileEntryRef FromFile = SM.getFileEntryRefForID(SM.getFileID(Loc));
-  if (!FromFile)
-    return;
-
-  OptionalFileEntryRef ModuleMapFile =
-      HSI.getModuleMap().getModuleMapFileForUniquing(Imported);
-  if (!ModuleMapFile)
-    return;
-
-  HeaderIncludeInfo DependenciesEntry(Loc, *ModuleMapFile, Imported);
-  Dependencies[*FromFile].push_back(DependenciesEntry);
-}

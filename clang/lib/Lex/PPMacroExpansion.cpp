@@ -60,27 +60,19 @@ MacroDirective *
 Preprocessor::getLocalMacroDirectiveHistory(const IdentifierInfo *II) const {
   if (!II->hadMacroDefinition())
     return nullptr;
-  auto Pos = CurSubmoduleState->Macros.find(II);
-  return Pos == CurSubmoduleState->Macros.end() ? nullptr
-                                                : Pos->second.getLatest();
+  auto Pos = Macros.find(II);
+  return Pos == Macros.end() ? nullptr : Pos->second.getLatest();
 }
 
 void Preprocessor::appendMacroDirective(IdentifierInfo *II, MacroDirective *MD){
   assert(MD && "MacroDirective should be non-zero!");
   assert(!MD->getPrevious() && "Already attached to a MacroDirective history.");
 
-  MacroState &StoredMD = CurSubmoduleState->Macros[II];
+  MacroState &StoredMD = Macros[II];
   auto *OldMD = StoredMD.getLatest();
   MD->setPrevious(OldMD);
   StoredMD.setLatest(MD);
   StoredMD.overrideActiveModuleMacros(*this, II);
-
-  if (needModuleMacros()) {
-    // Track that we created a new macro directive, so we know we should
-    // consider building a ModuleMacro for it when we get to the end of
-    // the module.
-    PendingModuleMacroNames.push_back(II);
-  }
 
   // Set up the identifier as having associated macro history.
   II->setHasMacroDefinition(true);
@@ -103,7 +95,7 @@ void Preprocessor::setLoadedMacroDirective(IdentifierInfo *II,
   // built-in.
 
   assert(II && MD);
-  MacroState &StoredMD = CurSubmoduleState->Macros[II];
+  MacroState &StoredMD = Macros[II];
 
   if (auto *OldMD = StoredMD.getLatest()) {
     // shouldIgnoreMacro() in ASTWriter also stops at macros from the
@@ -171,10 +163,10 @@ ModuleMacro *Preprocessor::getModuleMacro(Module *Mod,
 void Preprocessor::updateModuleMacroInfo(const IdentifierInfo *II,
                                          FullModuleMacroInfo &Info) {
   assert(Info.ActiveModuleMacrosGeneration !=
-             CurSubmoduleState->VisibleModules.getGeneration() &&
+             VisibleModules.getGeneration() &&
          "don't need to update this macro name info");
   Info.ActiveModuleMacrosGeneration =
-      CurSubmoduleState->VisibleModules.getGeneration();
+      VisibleModules.getGeneration();
 
   auto Leaf = LeafModuleMacros.find(II);
   if (Leaf == LeafModuleMacros.end()) {
@@ -198,7 +190,7 @@ void Preprocessor::updateModuleMacroInfo(const IdentifierInfo *II,
   }
   while (!Worklist.empty()) {
     auto *MM = Worklist.pop_back_val();
-    if (CurSubmoduleState->VisibleModules.isVisible(MM->getOwningModule())) {
+    if (VisibleModules.isVisible(MM->getOwningModule())) {
       // We only care about collecting definitions; undefinitions only act
       // to override other definitions.
       if (MM->getMacroInfo())

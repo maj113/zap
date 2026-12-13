@@ -391,16 +391,11 @@ private:
   typedef bool (*LexerCallback)(Preprocessor &, Token &);
   LexerCallback CurLexerCallback = &CLK_Lexer;
 
-  /// If the current lexer is for a submodule that is being built, this
-  /// is that submodule.
-  Module *CurLexerSubmodule = nullptr;
-
   /// Keeps track of the stack of files currently
   /// \#included, and macros currently being expanded from, not counting
   /// CurLexer/CurTokenLexer.
   struct IncludeStackInfo {
     LexerCallback               CurLexerCallback;
-    Module                     *TheSubmodule;
     std::unique_ptr<Lexer>      TheLexer;
     PreprocessorLexer          *ThePPLexer;
     std::unique_ptr<TokenLexer> TheTokenLexer;
@@ -408,13 +403,13 @@ private:
 
     // The following constructors are completely useless copies of the default
     // versions, only needed to pacify MSVC.
-    IncludeStackInfo(LexerCallback CurLexerCallback, Module *TheSubmodule,
+    IncludeStackInfo(LexerCallback CurLexerCallback,
                      std::unique_ptr<Lexer> &&TheLexer,
                      PreprocessorLexer *ThePPLexer,
                      std::unique_ptr<TokenLexer> &&TheTokenLexer,
                      ConstSearchDirIterator TheDirLookup)
         : CurLexerCallback(std::move(CurLexerCallback)),
-          TheSubmodule(std::move(TheSubmodule)), TheLexer(std::move(TheLexer)),
+          TheLexer(std::move(TheLexer)),
           ThePPLexer(std::move(ThePPLexer)),
           TheTokenLexer(std::move(TheTokenLexer)),
           TheDirLookup(std::move(TheDirLookup)) {}
@@ -469,7 +464,7 @@ private:
       if (!II->hasMacroDefinition() ||
           (!PP.getLangOpts().Modules &&
            !PP.getLangOpts().ModulesLocalVisibility) ||
-          !PP.CurSubmoduleState->VisibleModules.getGeneration())
+          !PP.VisibleModules.getGeneration())
         return nullptr;
 
       auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State);
@@ -479,7 +474,7 @@ private:
         State = Info;
       }
 
-      if (PP.CurSubmoduleState->VisibleModules.getGeneration() !=
+      if (PP.VisibleModules.getGeneration() !=
           Info->ActiveModuleMacrosGeneration)
         PP.updateModuleMacroInfo(II, *Info);
       return Info;
@@ -569,57 +564,11 @@ private:
   /// For each IdentifierInfo that was associated with a macro, we
   /// keep a mapping to the history of all macro definitions and #undefs in
   /// the reverse order (the latest one is in the head of the list).
-  ///
-  /// This mapping lives within the \p CurSubmoduleState.
   using MacroMap = llvm::DenseMap<const IdentifierInfo *, MacroState>;
+  mutable MacroMap Macros;
 
-  struct SubmoduleState;
-
-  /// Information about a submodule that we're currently building.
-  struct BuildingSubmoduleInfo {
-    /// The module that we are building.
-    Module *M;
-
-    /// The location at which the module was included.
-    SourceLocation ImportLoc;
-
-    /// Whether we entered this submodule via a pragma.
-    bool IsPragma;
-
-    /// The previous SubmoduleState.
-    SubmoduleState *OuterSubmoduleState;
-
-    /// The number of pending module macro names when we started building this.
-    unsigned OuterPendingModuleMacroNames;
-
-    BuildingSubmoduleInfo(Module *M, SourceLocation ImportLoc, bool IsPragma,
-                          SubmoduleState *OuterSubmoduleState,
-                          unsigned OuterPendingModuleMacroNames)
-        : M(M), ImportLoc(ImportLoc), IsPragma(IsPragma),
-          OuterSubmoduleState(OuterSubmoduleState),
-          OuterPendingModuleMacroNames(OuterPendingModuleMacroNames) {}
-  };
-  SmallVector<BuildingSubmoduleInfo, 8> BuildingSubmoduleStack;
-
-  /// Information about a submodule's preprocessor state.
-  struct SubmoduleState {
-    /// The macros for the submodule.
-    MacroMap Macros;
-
-    /// The set of modules that are visible within the submodule.
-    VisibleModuleSet VisibleModules;
-
-    // FIXME: CounterValue?
-    // FIXME: PragmaPushMacroInfo?
-  };
-  std::map<Module *, SubmoduleState> Submodules;
-
-  /// The preprocessor state for preprocessing outside of any submodule.
-  SubmoduleState NullSubmoduleState;
-
-  /// The current submodule state. Will be \p NullSubmoduleState if we're not
-  /// in a submodule.
-  SubmoduleState *CurSubmoduleState;
+  /// The set of modules that are visible.
+  VisibleModuleSet VisibleModules;
 
   /// The files that have been included.
   IncludedFilesSet IncludedFiles;
@@ -630,9 +579,6 @@ private:
 
   /// The set of known macros exported from modules.
   llvm::UniquingSet<ModuleMacro> ModuleMacros;
-
-  /// The names of potential module macros that we've not yet processed.
-  llvm::SmallVector<IdentifierInfo *, 32> PendingModuleMacroNames;
 
   /// The list of module macros, for each identifier, that are not overridden by
   /// any other module macro.
@@ -866,10 +812,6 @@ public:
   /// expansions going on at the time.
   PreprocessorLexer *getCurrentFileLexer() const;
 
-  /// Return the submodule owning the file being lexed. This may not be
-  /// the current module if we have changed modules since entering the file.
-  Module *getCurrentLexerSubmodule() const { return CurLexerSubmodule; }
-
   /// Returns the FileID for the preprocessor predefines.
   FileID getPredefinesFileID() const { return PredefinesFileID; }
 
@@ -917,27 +859,11 @@ public:
            (!getLangOpts().Modules || (bool)getMacroDefinition(II));
   }
 
-  /// Determine whether II is defined as a macro within the module M,
-  /// if that is a module that we've already preprocessed. Does not check for
-  /// macros imported into M.
-  bool isMacroDefinedInLocalModule(const IdentifierInfo *II, Module *M) {
-    if (!II->hasMacroDefinition())
-      return false;
-    auto I = Submodules.find(M);
-    if (I == Submodules.end())
-      return false;
-    auto J = I->second.Macros.find(II);
-    if (J == I->second.Macros.end())
-      return false;
-    auto *MD = J->second.getLatest();
-    return MD && MD->isDefined();
-  }
-
   MacroDefinition getMacroDefinition(const IdentifierInfo *II) {
     if (!II->hasMacroDefinition())
       return {};
 
-    MacroState &S = CurSubmoduleState->Macros[II];
+    MacroState &S = Macros[II];
     auto *MD = S.getLatest();
     while (isa_and_nonnull<VisibilityMacroDirective>(MD))
       MD = MD->getPrevious();
@@ -950,7 +876,7 @@ public:
     if (!II->hadMacroDefinition())
       return {};
 
-    MacroState &S = CurSubmoduleState->Macros[II];
+    MacroState &S = Macros[II];
     MacroDirective::DefInfo DI;
     if (auto *MD = S.getLatest())
       DI = MD->findDirectiveAtLoc(Loc, getSourceManager());
@@ -1037,12 +963,7 @@ public:
   /// Mark the given clang module as affecting the current clang module or translation unit.
   void markClangModuleAsAffecting(Module *M) {
     assert(M->isModuleMapModule());
-    if (!BuildingSubmoduleStack.empty()) {
-      if (M != BuildingSubmoduleStack.back().M)
-        BuildingSubmoduleStack.back().M->AffectingClangModules.push_back(M);
-    } else {
-      AffectingClangModules.insert(M);
-    }
+    AffectingClangModules.insert(M);
   }
 
   /// Get the set of top-level clang modules that affected preprocessing, but were not
@@ -1238,7 +1159,7 @@ public:
                          bool IncludeExports = true);
 
   SourceLocation getModuleImportLoc(Module *M) const {
-    return CurSubmoduleState->VisibleModules.getImportLoc(M);
+    return VisibleModules.getImportLoc(M);
   }
 
   /// Lex a string literal, which may be the concatenation of multiple
@@ -1890,17 +1811,14 @@ public:
   bool CheckMacroName(Token &MacroNameTok, MacroUse isDefineUndef,
                       bool *ShadowFlag = nullptr);
 
-  void EnterSubmodule(Module *M, SourceLocation ImportLoc, bool ForPragma);
-  Module *LeaveSubmodule(bool ForPragma);
-
 private:
   friend void TokenLexer::ExpandFunctionArguments();
 
   void PushIncludeMacroStack() {
     assert(CurLexerCallback != CLK_CachingLexer &&
            "cannot push a caching lexer");
-    IncludeMacroStack.emplace_back(CurLexerCallback, CurLexerSubmodule,
-                                   std::move(CurLexer), CurPPLexer,
+    IncludeMacroStack.emplace_back(CurLexerCallback, std::move(CurLexer),
+                                   CurPPLexer,
                                    std::move(CurTokenLexer), CurDirLookup);
     CurPPLexer = nullptr;
   }
@@ -1912,16 +1830,11 @@ private:
     CurPPLexer = IncludeMacroStack.back().ThePPLexer;
     CurTokenLexer = std::move(IncludeMacroStack.back().TheTokenLexer);
     CurDirLookup  = IncludeMacroStack.back().TheDirLookup;
-    CurLexerSubmodule = IncludeMacroStack.back().TheSubmodule;
     CurLexerCallback = IncludeMacroStack.back().CurLexerCallback;
     IncludeMacroStack.pop_back();
   }
 
   void PropagateLineStartLeadingSpaceInfo(Token &Result);
-
-  /// Determine whether we need to create module macros for #defines in the
-  /// current context.
-  bool needModuleMacros() const;
 
   /// Update the set of active module macros and ambiguity flag for a module
   /// macro name.
@@ -2152,25 +2065,6 @@ private:
   void HandleMacroPublicDirective(Token &Tok);
   void HandleMacroPrivateDirective();
 
-  /// An additional notification that can be produced by a header inclusion or
-  /// import to tell the parser what happened.
-  struct ImportAction {
-    enum ActionKind {
-      None,
-      ModuleBegin,
-      ModuleImport,
-      SkippedModuleImport,
-      Failure,
-    } Kind;
-    Module *ModuleForHeader = nullptr;
-
-    ImportAction(ActionKind AK, Module *Mod = nullptr)
-        : Kind(AK), ModuleForHeader(Mod) {
-      assert((AK == None || Mod || AK == Failure) &&
-             "no module for module action");
-    }
-  };
-
   OptionalFileEntryRef LookupHeaderIncludeOrImport(
       ConstSearchDirIterator *CurDir, StringRef &Filename,
       SourceLocation FilenameLoc, CharSourceRange FilenameRange,
@@ -2189,11 +2083,10 @@ private:
   void HandleIncludeDirective(SourceLocation HashLoc, Token &Tok,
                               ConstSearchDirIterator LookupFrom = nullptr,
                               const FileEntry *LookupFromFile = nullptr);
-  ImportAction
-  HandleHeaderIncludeOrImport(SourceLocation HashLoc, Token &IncludeTok,
-                              Token &FilenameTok, SourceLocation EndLoc,
-                              ConstSearchDirIterator LookupFrom = nullptr,
-                              const FileEntry *LookupFromFile = nullptr);
+  bool HandleHeaderIncludeOrImport(SourceLocation HashLoc, Token &IncludeTok,
+                                   Token &FilenameTok,
+                                   ConstSearchDirIterator LookupFrom = nullptr,
+                                   const FileEntry *LookupFromFile = nullptr);
   void HandleIncludeNextDirective(SourceLocation HashLoc, Token &Tok);
   void HandleIncludeMacrosDirective(SourceLocation HashLoc, Token &Tok);
   void HandleImportDirective(SourceLocation HashLoc, Token &Tok);
@@ -2260,7 +2153,6 @@ public:
   void HandlePragmaPushMacro(Token &Tok);
   void HandlePragmaPopMacro(Token &Tok);
   void HandlePragmaIncludeAlias(Token &Tok);
-  void HandlePragmaModuleBuild(Token &Tok);
   void HandlePragmaHdrstop(Token &Tok);
   void HandlePragmaSetPPState(PragmaIntroducer Introducer, Token &Tok);
   IdentifierInfo *ParsePragmaPushOrPopMacro(Token &Tok);
