@@ -108,10 +108,6 @@ private:
   /// supported precision, this map indicates the converted value to use.
   SmallDenseMap<TableId, TableId, 8> SoftPromotedHalfs;
 
-  /// For float nodes that need to be expanded this map indicates which operands
-  /// are the expanded version of the input.
-  SmallDenseMap<TableId, std::pair<TableId, TableId>, 8> ExpandedFloats;
-
   /// For nodes that are <1 x ty>, this map indicates the scalar value of type
   /// 'ty' to use.
   SmallDenseMap<TableId, TableId, 8> ScalarizedVectors;
@@ -187,7 +183,6 @@ public:
         ExpandedIntegers.erase(OldId);
         SoftenedFloats.erase(OldId);
         SoftPromotedHalfs.erase(OldId);
-        ExpandedFloats.erase(OldId);
         ScalarizedVectors.erase(OldId);
         SplitVectors.erase(OldId);
         WidenedVectors.erase(OldId);
@@ -647,101 +642,6 @@ private:
   SDValue SoftenFloatOp_ATOMIC_STORE(SDNode *N, unsigned OpNo);
   SDValue SoftenFloatOp_FCOPYSIGN(SDNode *N);
   SDValue SoftenFloatOp_FAKE_USE(SDNode *N);
-
-  //===--------------------------------------------------------------------===//
-  // Float Expansion Support: LegalizeFloatTypes.cpp
-  //===--------------------------------------------------------------------===//
-
-  /// Given a processed operand Op which was expanded into two floating-point
-  /// values of half the size, this returns the two halves.
-  /// The low bits of Op are exactly equal to the bits of Lo; the high bits
-  /// exactly equal Hi.  For example, if Op is a ppcf128 which was expanded
-  /// into two f64's, then this method returns the two f64's, with Lo being
-  /// equal to the lower 64 bits of Op, and Hi to the upper 64 bits.
-  void GetExpandedFloat(SDValue Op, SDValue &Lo, SDValue &Hi);
-  void SetExpandedFloat(SDValue Op, SDValue Lo, SDValue Hi);
-
-  // Float Result Expansion.
-  void ExpandFloatResult(SDNode *N, unsigned ResNo);
-  void ExpandFloatRes_ConstantFP(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_NoLibcall(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_Unary(SDNode *N, RTLIB::Libcall LC,
-                            SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_Binary(SDNode *N, RTLIB::Libcall LC,
-                             SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_UnaryWithTwoFPResults(
-      SDNode *N, RTLIB::Libcall LC, std::optional<unsigned> CallRetResNo = {});
-
-  // clang-format off
-  void ExpandFloatRes_AssertNoFPClass(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FABS      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FACOS     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FASIN     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FATAN     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FATAN2    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMINNUM   (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMAXNUM   (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMINIMUMNUM(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMAXIMUMNUM(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FADD      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FCBRT     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FCEIL     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FCOPYSIGN (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FCOS      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FCOSH     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FDIV      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FEXP      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FEXP2     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FEXP10    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FFLOOR    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FLOG      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FLOG2     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FLOG10    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMA       (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMUL      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FNEARBYINT(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FNEG      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FP_EXTEND (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FPOW      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FPOWI     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FLDEXP    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FREEZE    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FREM      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FRINT     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FROUND    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FROUNDEVEN(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FSIN      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FSINH      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FSQRT     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FSUB      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FTAN      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FTANH     (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FTRUNC    (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_LOAD      (SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_XINT_TO_FP(SDNode *N, SDValue &Lo, SDValue &Hi);
-  void ExpandFloatRes_FMODF(SDNode *N);
-  void ExpandFloatRes_FSINCOS(SDNode* N);
-  void ExpandFloatRes_FSINCOSPI(SDNode* N);
-  // clang-format on
-
-  // Float Operand Expansion.
-  bool ExpandFloatOperand(SDNode *N, unsigned OpNo);
-  SDValue ExpandFloatOp_BR_CC(SDNode *N);
-  SDValue ExpandFloatOp_FCOPYSIGN(SDNode *N);
-  SDValue ExpandFloatOp_FP_ROUND(SDNode *N);
-  SDValue ExpandFloatOp_FP_TO_XINT(SDNode *N);
-  SDValue ExpandFloatOp_XRINT_XROUND(SDNode *N, RTLIB::Libcall LC);
-  SDValue ExpandFloatOp_LROUND(SDNode *N);
-  SDValue ExpandFloatOp_LLROUND(SDNode *N);
-  SDValue ExpandFloatOp_LRINT(SDNode *N);
-  SDValue ExpandFloatOp_LLRINT(SDNode *N);
-  SDValue ExpandFloatOp_SELECT_CC(SDNode *N);
-  SDValue ExpandFloatOp_SETCC(SDNode *N);
-  SDValue ExpandFloatOp_STORE(SDNode *N, unsigned OpNo);
-
-  void FloatExpandSetCCOperands(SDValue &NewLHS, SDValue &NewRHS,
-                                ISD::CondCode &CCCode, const SDLoc &dl,
-                                SDValue &Chain, bool IsSignaling = false);
 
   SDValue BitcastToInt_ATOMIC_SWAP(SDNode *N);
 
@@ -1210,10 +1110,8 @@ private:
   void GetSplitOp(SDValue Op, SDValue &Lo, SDValue &Hi) {
     if (Op.getValueType().isVector())
       GetSplitVector(Op, Lo, Hi);
-    else if (Op.getValueType().isInteger())
-      GetExpandedInteger(Op, Lo, Hi);
     else
-      GetExpandedFloat(Op, Lo, Hi);
+      GetExpandedInteger(Op, Lo, Hi);
   }
 
   /// Use ISD::EXTRACT_ELEMENT nodes to extract the low and high parts of the
@@ -1237,16 +1135,8 @@ private:
 
   // Legalization methods which only use that the illegal type is split into two
   // identical types of half the size, and that the Lo/Hi part is stored first
-  // in memory on little/big-endian machines, followed by the Hi/Lo part.  As
-  // such they can be used for expanding integers and floats.
-
-  void GetExpandedOp(SDValue Op, SDValue &Lo, SDValue &Hi) {
-    if (Op.getValueType().isInteger())
-      GetExpandedInteger(Op, Lo, Hi);
-    else
-      GetExpandedFloat(Op, Lo, Hi);
-  }
-
+  // in memory on little/big-endian machines, followed by the Hi/Lo part.  Only
+  // integers are expanded this way.
 
   /// This function will split the integer \p Op into \p NumElements
   /// operations of type \p EltVT and store them in \p Ops.

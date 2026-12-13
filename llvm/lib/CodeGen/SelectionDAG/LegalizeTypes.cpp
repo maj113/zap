@@ -114,8 +114,6 @@ void DAGTypeLegalizer::PerformExpensiveChecks() {
           Mapped |= 8;
         if (ExpandedIntegers.count(ResId))
           Mapped |= 16;
-        if (ExpandedFloats.count(ResId))
-          Mapped |= 32;
         if (SplitVectors.count(ResId))
           Mapped |= 64;
         if (WidenedVectors.count(ResId))
@@ -167,8 +165,6 @@ void DAGTypeLegalizer::PerformExpensiveChecks() {
           dbgs() << " ScalarizedVectors";
         if (Mapped & 16)
           dbgs() << " ExpandedIntegers";
-        if (Mapped & 32)
-          dbgs() << " ExpandedFloats";
         if (Mapped & 64)
           dbgs() << " SplitVectors";
         if (Mapped & 128)
@@ -268,10 +264,6 @@ bool DAGTypeLegalizer::run() {
         SoftenFloatResult(N, i);
         Changed = true;
         goto NodeDone;
-      case TargetLowering::TypeExpandFloat:
-        ExpandFloatResult(N, i);
-        Changed = true;
-        goto NodeDone;
       case TargetLowering::TypeScalarizeVector:
         ScalarizeVectorResult(N, i);
         Changed = true;
@@ -325,10 +317,6 @@ ScanOperands:
         break;
       case TargetLowering::TypeSoftenFloat:
         NeedsReanalyzing = SoftenFloatOperand(N, i);
-        Changed = true;
-        break;
-      case TargetLowering::TypeExpandFloat:
-        NeedsReanalyzing = ExpandFloatOperand(N, i);
         Changed = true;
         break;
       case TargetLowering::TypeScalarizeVector:
@@ -787,30 +775,6 @@ void DAGTypeLegalizer::SetExpandedInteger(SDValue Op, SDValue Lo,
 
   // Remember that this is the result of the node.
   std::pair<TableId, TableId> &Entry = ExpandedIntegers[getTableId(Op)];
-  assert((Entry.first == 0) && "Node already expanded");
-  Entry.first = getTableId(Lo);
-  Entry.second = getTableId(Hi);
-}
-
-void DAGTypeLegalizer::GetExpandedFloat(SDValue Op, SDValue &Lo,
-                                        SDValue &Hi) {
-  std::pair<TableId, TableId> &Entry = ExpandedFloats[getTableId(Op)];
-  assert((Entry.first != 0) && "Operand isn't expanded");
-  Lo = getSDValue(Entry.first);
-  Hi = getSDValue(Entry.second);
-}
-
-void DAGTypeLegalizer::SetExpandedFloat(SDValue Op, SDValue Lo,
-                                        SDValue Hi) {
-  assert(Lo.getValueType() ==
-         TLI.getTypeToTransformTo(*DAG.getContext(), Op.getValueType()) &&
-         Hi.getValueType() == Lo.getValueType() &&
-         "Invalid type for expanded float");
-  // Lo/Hi may have been newly allocated, if so, add nodeid's as relevant.
-  AnalyzeNewValue(Lo);
-  AnalyzeNewValue(Hi);
-
-  std::pair<TableId, TableId> &Entry = ExpandedFloats[getTableId(Op)];
   assert((Entry.first == 0) && "Node already expanded");
   Entry.first = getTableId(Lo);
   Entry.second = getTableId(Hi);
