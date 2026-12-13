@@ -329,8 +329,6 @@ public:
   bool ReadTargetOptions(const TargetOptions &TargetOpts,
                          StringRef ModuleFilename, bool Complain,
                          bool AllowCompatibleDifferences) override;
-  bool ReadDiagnosticOptions(DiagnosticOptions &DiagOpts,
-                             StringRef ModuleFilename, bool Complain) override;
   bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
                                StringRef ModuleFilename, bool ReadMacros,
                                bool Complain,
@@ -502,9 +500,6 @@ private:
   /// The location where the module file will be considered as
   /// imported from. For non-module AST types it should be invalid.
   SourceLocation CurrentImportLoc;
-
-  /// The module kind that is currently deserializing.
-  std::optional<ModuleKind> CurrentDeserializingModuleKind;
 
   /// A map of global bit offsets to the module that stores entities
   /// at those bit offsets.

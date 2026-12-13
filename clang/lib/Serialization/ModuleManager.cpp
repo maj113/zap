@@ -119,18 +119,6 @@ AddModuleResult ModuleManager::addModule(
     ASTFileSignatureReader ReadSignature) {
   AddModuleResult Result;
 
-  bool IgnoreModTime = Type == MK_ExplicitModule || Type == MK_PrebuiltModule;
-  if (ImportedBy)
-    IgnoreModTime &= ImportedBy->Kind == MK_ExplicitModule ||
-                     ImportedBy->Kind == MK_PrebuiltModule;
-  if (IgnoreModTime) {
-    // If neither this file nor the importer are in the module cache, this file
-    // might have a different mtime due to being moved across filesystems in
-    // a distributed build. The size must still match, though. (As must the
-    // contents, but we can't check that.)
-    ExpectedModTime = 0;
-  }
-
   std::optional<ModuleFileKey> FileKey = makeKey(FileName);
   if (!FileKey) {
     Result.K = AddModuleResult::Missing;
@@ -170,11 +158,8 @@ AddModuleResult ModuleManager::addModule(
     ModuleBuffer = Buffer;
   } else if (ModCache.shouldBuildPCM(FileName)) {
     // Report that the module is out of date, since we tried (and failed) to
-    // import it earlier. No ModuleFile exists yet, so derive the validation
-    // status from the module kind being loaded.
-    Result.setOutOfDate(Type == MK_ExplicitModule || Type == MK_PrebuiltModule
-                            ? InputFilesValidation::Disabled
-                            : InputFilesValidation::NotStarted);
+    // import it earlier. No ModuleFile exists yet.
+    Result.setOutOfDate(InputFilesValidation::NotStarted);
     return Result;
   } else {
     auto Buf = [&]() -> Expected<std::unique_ptr<llvm::MemoryBuffer>> {
@@ -246,8 +231,7 @@ AddModuleResult ModuleManager::addModule(
 
   updateModuleImports(*NewModule, ImportedBy, ImportLoc);
 
-  if (!NewModule->isModule())
-    PCHChain.push_back(NewModule.get());
+  PCHChain.push_back(NewModule.get());
   if (!ImportedBy)
     Roots.push_back(NewModule.get());
 
@@ -280,12 +264,7 @@ void ModuleManager::removeModules(ModuleIterator First) {
   llvm::erase_if(Roots, IsVictim);
 
   // Remove the modules from the PCH chain.
-  for (auto I = First; I != Last; ++I) {
-    if (!I->isModule()) {
-      PCHChain.erase(llvm::find(PCHChain, &*I), PCHChain.end());
-      break;
-    }
-  }
+  PCHChain.erase(llvm::find(PCHChain, &*First), PCHChain.end());
 
   // Delete the modules.
   for (ModuleIterator victim = First; victim != Last; ++victim)
