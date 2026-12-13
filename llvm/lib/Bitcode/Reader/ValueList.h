@@ -16,6 +16,7 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Error.h"
 #include <cassert>
+#include <functional>
 #include <utility>
 #include <vector>
 
