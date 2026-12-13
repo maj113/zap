@@ -2817,7 +2817,6 @@ public:
   void printBasicBlock(const BasicBlock *BB);
   void printInstructionLine(const Instruction &I);
   void printInstruction(const Instruction &I);
-  void printDbgMarker(const DbgMarker &DPI);
   void printDbgVariableRecord(const DbgVariableRecord &DVR);
   void printDbgLabelRecord(const DbgLabelRecord &DLR);
   void printDbgRecord(const DbgRecord &DR);
@@ -4163,19 +4162,6 @@ void AssemblyWriter::printInstruction(const Instruction &I) {
   printInfoComment(I);
 }
 
-void AssemblyWriter::printDbgMarker(const DbgMarker &Marker) {
-  // There's no formal representation of a DbgMarker -- print purely as a
-  // debugging aid.
-  for (const DbgRecord &DPR : Marker.StoredDbgRecords) {
-    printDbgRecord(DPR);
-    Out << "\n";
-  }
-
-  Out << "  DbgMarker -> { ";
-  printInstruction(*Marker.MarkedInstr);
-  Out << " }";
-}
-
 void AssemblyWriter::printDbgRecord(const DbgRecord &DR) {
   if (auto *DVR = dyn_cast<DbgVariableRecord>(&DR))
     printDbgVariableRecord(*DVR);
@@ -4387,14 +4373,6 @@ void Module::print(raw_ostream &ROS, AssemblyAnnotationWriter *AAW,
   W.printModule(this);
 }
 
-void NamedMDNode::print(raw_ostream &ROS, bool IsForDebug) const {
-  SlotTracker SlotTable(getParent());
-  formatted_raw_ostream OS(ROS);
-  AssemblyWriter W(OS, SlotTable, getParent(), nullptr,
-                   IsForDebug);
-  W.printNamedMDNode(this);
-}
-
 void NamedMDNode::print(raw_ostream &ROS, ModuleSlotTracker &MST,
                         bool IsForDebug) const {
   std::optional<SlotTracker> LocalST;
@@ -4450,38 +4428,6 @@ void Type::print(raw_ostream &OS, bool /*IsForDebug*/, bool NoDetails) const {
       OS << " = type ";
       TP.printStructBody(STy, OS);
     }
-}
-
-void DbgMarker::print(raw_ostream &ROS, bool IsForDebug) const {
-
-  ModuleSlotTracker MST(getModuleFromDPI(this));
-  print(ROS, MST, IsForDebug);
-}
-
-void DbgVariableRecord::print(raw_ostream &ROS, bool IsForDebug) const {
-
-  ModuleSlotTracker MST(getModuleFromDPI(this));
-  print(ROS, MST, IsForDebug);
-}
-
-void DbgMarker::print(raw_ostream &ROS, ModuleSlotTracker &MST,
-                      bool IsForDebug) const {
-  formatted_raw_ostream OS(ROS);
-  SlotTracker EmptySlotTable(static_cast<const Module *>(nullptr));
-  SlotTracker &SlotTable =
-      MST.getMachine() ? *MST.getMachine() : EmptySlotTable;
-  const Function *F = getParent() ? getParent()->getParent() : nullptr;
-  if (F)
-    MST.incorporateFunction(*F);
-  const Module *M = getModuleFromDPI(this);
-  AssemblyWriter W(OS, SlotTable, M, nullptr, IsForDebug);
-  W.printDbgMarker(*this);
-}
-
-void DbgLabelRecord::print(raw_ostream &ROS, bool IsForDebug) const {
-
-  ModuleSlotTracker MST(getModuleFromDPI(this));
-  print(ROS, MST, IsForDebug);
 }
 
 void DbgVariableRecord::print(raw_ostream &ROS, ModuleSlotTracker &MST,
@@ -4705,11 +4651,6 @@ static void printMetadataImpl(raw_ostream &ROS, const Metadata &MD,
 
   OS << " = ";
   writeMDNodeBodyInternal(OS, N, *WriterCtx);
-}
-
-void Metadata::printAsOperand(raw_ostream &OS, const Module *M) const {
-  ModuleSlotTracker MST(M);
-  printMetadataImpl(OS, *this, MST, M, /* OnlyAsOperand */ true);
 }
 
 void Metadata::printAsOperand(raw_ostream &OS, ModuleSlotTracker &MST,
