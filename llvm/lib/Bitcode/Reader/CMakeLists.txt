@@ -1,5 +1,4 @@
 add_llvm_component_library(LLVMBitReader
-  BitReader.cpp
   BitcodeReader.cpp
   MetadataLoader.cpp
   ValueList.cpp

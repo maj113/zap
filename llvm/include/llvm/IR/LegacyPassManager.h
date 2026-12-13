@@ -16,7 +16,6 @@
 #ifndef LLVM_IR_LEGACYPASSMANAGER_H
 #define LLVM_IR_LEGACYPASSMANAGER_H
 
-#include "llvm/Support/CBindingWrapping.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
@@ -94,9 +93,6 @@ private:
 };
 
 } // End legacy namespace
-
-// Create wrappers for C Binding types (see CBindingWrapping.h).
-DEFINE_STDCXX_CONVERSION_FUNCTIONS(legacy::PassManagerBase, LLVMPassManagerRef)
 
 } // End llvm namespace
 

@@ -48,10 +48,8 @@ add_llvm_component_library(LLVMScalarOpts
   Reassociate.cpp
   SCCP.cpp
   SROA.cpp
-  Scalar.cpp
   ScalarOptions.cpp
   ScalarizeMaskedMemIntrin.cpp
-  SeparateConstOffsetFromGEP.cpp
   SimpleLoopUnswitch.cpp
   SimplifyCFGPass.cpp
   TailRecursionElimination.cpp

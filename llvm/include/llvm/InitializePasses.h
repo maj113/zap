@@ -20,23 +20,6 @@ namespace llvm {
 
 class PassRegistry;
 
-/// Initialize all passes linked into the Core library.
-LLVM_ABI void initializeCore(PassRegistry &);
-
-/// Initialize all passes linked into the TransformUtils library.
-LLVM_ABI void initializeTransformUtils(PassRegistry &);
-
-/// Initialize all passes linked into the ScalarOpts library.
-LLVM_ABI void initializeScalarOpts(PassRegistry &);
-
-/// Initialize all passes linked into the InstCombine library.
-
-/// Initialize all passes linked into the IPO library.
-LLVM_ABI void initializeIPO(PassRegistry &);
-
-/// Initialize all passes linked into the Analysis library.
-LLVM_ABI void initializeAnalysis(PassRegistry &);
-
 /// Initialize all passes linked into the CodeGen library.
 LLVM_ABI void initializeCodeGen(PassRegistry &);
 
@@ -186,8 +169,6 @@ LLVM_ABI void initializeScalarEvolutionWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeScalarizeMaskedMemIntrinLegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeScavengerTestPass(PassRegistry &);
 LLVM_ABI void initializeScopedNoAliasAAWrapperPassPass(PassRegistry &);
-LLVM_ABI void
-initializeSeparateConstOffsetFromGEPLegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeShrinkWrapLegacyPass(PassRegistry &);
 LLVM_ABI void initializeSjLjEHPreparePass(PassRegistry &);
 LLVM_ABI void initializeSlotIndexesWrapperPassPass(PassRegistry &);

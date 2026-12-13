@@ -228,27 +228,6 @@ std::vector<const GCRelocateInst *> GCStatepointInst::getGCRelocates() const {
   return Result;
 }
 
-/// Call sites that get wrapped by a gc.statepoint (currently only in
-/// RewriteStatepointsForGC and potentially in other passes in the future) can
-/// have attributes that describe properties of gc.statepoint call they will be
-/// eventually be wrapped in.  This struct is used represent such directives.
-struct StatepointDirectives {
-  std::optional<uint32_t> NumPatchBytes;
-  std::optional<uint64_t> StatepointID;
-
-  static const uint64_t DefaultStatepointID = 0xABCDEF00;
-  static const uint64_t DeoptBundleStatepointID = 0xABCDEF0F;
-};
-
-/// Parse out statepoint directives from the function attributes present in \p
-/// AS.
-LLVM_ABI StatepointDirectives
-parseStatepointDirectivesFromAttrs(AttributeList AS);
-
-/// Return \c true if the \p Attr is an attribute that is a statepoint
-/// directive.
-LLVM_ABI bool isStatepointDirectiveAttr(Attribute Attr);
-
 } // end namespace llvm
 
 #endif // LLVM_IR_STATEPOINT_H
