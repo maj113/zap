@@ -99,8 +99,6 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
-#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -13295,17 +13293,58 @@ public:
   /// because users will need to know what code triggered the instantiation.
   typedef std::pair<ValueDecl *, SourceLocation> PendingImplicitInstantiation;
 
+  /// A FIFO queue of pending instantiations: a counted array whose entries
+  /// from Head on are still pending. The array is reset whenever the queue
+  /// drains.
+  class PendingInstantiationQueue {
+    SmallVector<PendingImplicitInstantiation, 0> Items;
+    unsigned Head = 0;
+
+  public:
+    using iterator = PendingImplicitInstantiation *;
+    using const_iterator = const PendingImplicitInstantiation *;
+
+    bool empty() const { return Head == Items.size(); }
+    iterator begin() { return Items.begin() + Head; }
+    iterator end() { return Items.end(); }
+    const_iterator begin() const { return Items.begin() + Head; }
+    const_iterator end() const { return Items.end(); }
+
+    PendingImplicitInstantiation &front() { return Items[Head]; }
+    void pop_front() {
+      if (++Head == Items.size()) {
+        Items.clear();
+        Head = 0;
+      }
+    }
+    void push_back(const PendingImplicitInstantiation &P) {
+      Items.push_back(P);
+    }
+    void emplace_back(ValueDecl *D, SourceLocation Loc) {
+      Items.emplace_back(D, Loc);
+    }
+    template <typename ItTy> void insert(iterator Pos, ItTy From, ItTy To) {
+      Items.insert(Pos, From, To);
+    }
+    void erase(iterator Pos) { Items.erase(Pos); }
+    void swap(PendingInstantiationQueue &Other) {
+      Items.swap(Other.Items);
+      unsigned OtherHead = Other.Head;
+      Other.Head = Head;
+      Head = OtherHead;
+    }
+  };
+
   /// The queue of implicit template instantiations that are required
   /// but have not yet been performed.
-  std::deque<PendingImplicitInstantiation> PendingInstantiations;
+  PendingInstantiationQueue PendingInstantiations;
 
   /// Queue of implicit template instantiations that cannot be performed
   /// eagerly.
   SmallVector<PendingImplicitInstantiation, 1> LateParsedInstantiations;
 
   SmallVector<SmallVector<VTableUse, 16>, 8> SavedVTableUses;
-  SmallVector<std::deque<PendingImplicitInstantiation>, 8>
-      SavedPendingInstantiations;
+  SmallVector<PendingInstantiationQueue, 8> SavedPendingInstantiations;
 
   /// The queue of implicit template instantiations that are required
   /// and must be performed within the current local scope.
@@ -13314,7 +13353,7 @@ public:
   /// templates, which must be instantiated in the same scope as their
   /// enclosing function, so that they can reference function-local
   /// types, static variables, enumerators, etc.
-  std::deque<PendingImplicitInstantiation> PendingLocalImplicitInstantiations;
+  PendingInstantiationQueue PendingLocalImplicitInstantiations;
 
   class LocalEagerInstantiationScope {
   public:
@@ -13343,8 +13382,7 @@ public:
   private:
     Sema &S;
     bool AtEndOfTU;
-    std::deque<PendingImplicitInstantiation>
-        SavedPendingLocalImplicitInstantiations;
+    PendingInstantiationQueue SavedPendingLocalImplicitInstantiations;
   };
 
   /// Records and restores the CurFPFeatures state on entry/exit of compound

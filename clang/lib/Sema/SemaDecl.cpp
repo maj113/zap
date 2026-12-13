@@ -62,7 +62,6 @@
 #include <algorithm>
 #include <cstring>
 #include <optional>
-#include <unordered_map>
 
 using namespace clang;
 using namespace sema;
