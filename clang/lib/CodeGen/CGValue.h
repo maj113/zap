@@ -545,20 +545,12 @@ class AggValueSlot {
   /// the size of the type.
   bool OverlapFlag : 1;
 
-  /// If is set to true, sanitizer checks are already generated for this address
-  /// or not required. For instance, if this address represents an object
-  /// created in 'new' expression, sanitizer checks for memory is made as a part
-  /// of 'operator new' emission and object constructor should not generate
-  /// them.
-  bool SanitizerCheckedFlag : 1;
-
   AggValueSlot(Address Addr, Qualifiers Quals, bool DestructedFlag,
                bool ObjCGCFlag, bool ZeroedFlag, bool AliasedFlag,
-               bool OverlapFlag, bool SanitizerCheckedFlag)
+               bool OverlapFlag)
       : Addr(Addr), Quals(Quals), DestructedFlag(DestructedFlag),
         ObjCGCFlag(ObjCGCFlag), ZeroedFlag(ZeroedFlag),
-        AliasedFlag(AliasedFlag), OverlapFlag(OverlapFlag),
-        SanitizerCheckedFlag(SanitizerCheckedFlag) {}
+        AliasedFlag(AliasedFlag), OverlapFlag(OverlapFlag) {}
 
 public:
   enum IsAliased_t { IsNotAliased, IsAliased };
@@ -566,7 +558,6 @@ public:
   enum IsZeroed_t { IsNotZeroed, IsZeroed };
   enum Overlap_t { DoesNotOverlap, MayOverlap };
   enum NeedsGCBarriers_t { DoesNotNeedGCBarriers, NeedsGCBarriers };
-  enum IsSanitizerChecked_t { IsNotSanitizerChecked, IsSanitizerChecked };
 
   /// ignored - Returns an aggregate value slot indicating that the
   /// aggregate value is being ignored.
@@ -591,21 +582,19 @@ public:
                               NeedsGCBarriers_t needsGC,
                               IsAliased_t isAliased,
                               Overlap_t mayOverlap,
-                              IsZeroed_t isZeroed = IsNotZeroed,
-                       IsSanitizerChecked_t isChecked = IsNotSanitizerChecked) {
+                              IsZeroed_t isZeroed = IsNotZeroed) {
     if (addr.isValid())
       addr.setKnownNonNull();
     return AggValueSlot(addr, quals, isDestructed, needsGC, isZeroed, isAliased,
-                        mayOverlap, isChecked);
+                        mayOverlap);
   }
 
   static AggValueSlot
   forLValue(const LValue &LV, IsDestructed_t isDestructed,
             NeedsGCBarriers_t needsGC, IsAliased_t isAliased,
-            Overlap_t mayOverlap, IsZeroed_t isZeroed = IsNotZeroed,
-            IsSanitizerChecked_t isChecked = IsNotSanitizerChecked) {
+            Overlap_t mayOverlap, IsZeroed_t isZeroed = IsNotZeroed) {
     return forAddr(LV.getAddress(), LV.getQuals(), isDestructed, needsGC,
-                   isAliased, mayOverlap, isZeroed, isChecked);
+                   isAliased, mayOverlap, isZeroed);
   }
 
   IsDestructed_t isExternallyDestructed() const {
@@ -656,10 +645,6 @@ public:
 
   Overlap_t mayOverlap() const {
     return Overlap_t(OverlapFlag);
-  }
-
-  bool isSanitizerChecked() const {
-    return SanitizerCheckedFlag;
   }
 
   RValue asRValue() const {

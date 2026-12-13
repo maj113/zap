@@ -359,7 +359,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
       PreprocessorOpts(PPO), CodeGenOpts(CGO), TheModule(M), Diags(diags),
       Target(C.getTargetInfo()), ABI(createCXXABI(*this)),
       VMContext(M.getContext()), VTables(*this), StackHandler(diags),
-      SanitizerMD(new SanitizerMetadata(*this)),
       AtomicOpts(Target.getAtomicOpts()) {
 
   AbiMapper = std::make_unique<QualTypeMapper>(C, M.getDataLayout(), AbiAlloc);
@@ -412,9 +411,8 @@ CodeGenModule::CodeGenModule(ASTContext &C,
 
   RuntimeCC = getTargetCodeGenInfo().getABIInfo().getRuntimeCC();
 
-  // Enable TBAA unless it's suppressed. TSan and TySan need TBAA even at O0.
-  if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
-      (!CodeGenOpts.RelaxedAliasing && CodeGenOpts.OptimizationLevel > 0))
+  // Enable TBAA unless it's suppressed.
+  if (!CodeGenOpts.RelaxedAliasing && CodeGenOpts.OptimizationLevel > 0)
     TBAA.reset(new CodeGenTBAA(Context, getTypes(), TheModule, CodeGenOpts,
                                getLangOpts()));
 
@@ -892,10 +890,6 @@ void CodeGenModule::Release() {
   EmitStaticExternCAliases();
   checkAliases();
   CodeGenPGO(*this).setValueProfilingFlag(getModule());
-  if (CodeGenOpts.SanitizeCfiCrossDso) {
-    CodeGenFunction(*this).EmitCfiCheckFail();
-    CodeGenFunction(*this).EmitCfiCheckStub();
-  }
   emitAtAvailableLinkGuard();
 
   emitLLVMUsed();
@@ -1061,28 +1055,12 @@ void CodeGenModule::Release() {
 
   llvm::Triple T = Context.getTargetInfo().getTriple();
 
-  if (CodeGenOpts.SanitizeCfiCrossDso) {
-    // Indicate that we want cross-DSO control flow integrity checks.
-    getModule().addModuleFlag(llvm::Module::Override, "Cross-DSO CFI", 1);
-  }
-
   if (CodeGenOpts.WholeProgramVTables) {
     // Indicate whether VFE was enabled for this module, so that the
     // vcall_visibility metadata added under whole program vtables is handled
     // appropriately in the optimizer.
     getModule().addModuleFlag(llvm::Module::Error, "Virtual Function Elim",
                               CodeGenOpts.VirtualFunctionElimination);
-  }
-
-  if (LangOpts.Sanitize.has(SanitizerKind::CFIICall)) {
-    getModule().addModuleFlag(llvm::Module::Override,
-                              "CFI Canonical Jump Tables",
-                              CodeGenOpts.SanitizeCfiCanonicalJumpTables);
-  }
-
-  if (CodeGenOpts.SanitizeCfiICallNormalizeIntegers) {
-    getModule().addModuleFlag(llvm::Module::Override, "cfi-normalize-integers",
-                              1);
   }
 
   if (!CodeGenOpts.UniqueSourceFileIdentifier.empty()) {
@@ -1431,10 +1409,6 @@ void CodeGenModule::EmitBackendOptionsMetadata(
         llvm::Module::Error, "alloc-token-max",
         llvm::ConstantInt::get(llvm::Type::getInt64Ty(VMContext),
                                *LangOpts.AllocTokenMax));
-  if (CodeGenOpts.SanitizeAllocTokenFastABI)
-    getModule().addModuleFlag(llvm::Module::Error, "alloc-token-fast-abi", 1);
-  if (CodeGenOpts.SanitizeAllocTokenExtended)
-    getModule().addModuleFlag(llvm::Module::Error, "alloc-token-extended", 1);
 }
 
 void CodeGenModule::UpdateCompletedType(const TagDecl *TD) {
@@ -2068,62 +2042,6 @@ CodeGenModule::getFunctionLinkage(GlobalDecl GD) {
   return getLLVMLinkageForDeclarator(D, Linkage);
 }
 
-llvm::ConstantInt *CodeGenModule::CreateCrossDsoCfiTypeId(llvm::Metadata *MD) {
-  llvm::MDString *MDS = dyn_cast<llvm::MDString>(MD);
-  if (!MDS) return nullptr;
-
-  return llvm::ConstantInt::get(Int64Ty, llvm::MD5Hash(MDS->getString()));
-}
-
-static QualType GeneralizeTransparentUnion(QualType Ty) {
-  const RecordType *UT = Ty->getAsUnionType();
-  if (!UT)
-    return Ty;
-  const RecordDecl *UD = UT->getDecl()->getDefinitionOrSelf();
-  if (!UD->hasAttr<TransparentUnionAttr>())
-    return Ty;
-  if (!UD->fields().empty())
-    return UD->fields().begin()->getType();
-  return Ty;
-}
-
-// If `GeneralizePointers` is true, generalizes types to a void pointer with the
-// qualifiers of the originally pointed-to type, e.g. 'const char *' and 'char *
-// const *' generalize to 'const void *' while 'char *' and 'const char **'
-// generalize to 'void *'.
-static QualType GeneralizeType(ASTContext &Ctx, QualType Ty,
-                               bool GeneralizePointers) {
-  Ty = GeneralizeTransparentUnion(Ty);
-
-  if (!GeneralizePointers || !Ty->isPointerType())
-    return Ty;
-
-  return Ctx.getPointerType(
-      QualType(Ctx.VoidTy)
-          .withCVRQualifiers(Ty->getPointeeType().getCVRQualifiers()));
-}
-
-// Apply type generalization to a FunctionType's return and argument types
-static QualType GeneralizeFunctionType(ASTContext &Ctx, QualType Ty,
-                                       bool GeneralizePointers) {
-  if (auto *FnType = Ty->getAs<FunctionProtoType>()) {
-    SmallVector<QualType, 8> GeneralizedParams;
-    for (auto &Param : FnType->param_types())
-      GeneralizedParams.push_back(
-          GeneralizeType(Ctx, Param, GeneralizePointers));
-
-    return Ctx.getFunctionType(
-        GeneralizeType(Ctx, FnType->getReturnType(), GeneralizePointers),
-        GeneralizedParams, FnType->getExtProtoInfo());
-  }
-
-  if (auto *FnType = Ty->getAs<FunctionNoProtoType>())
-    return Ctx.getFunctionNoProtoType(
-        GeneralizeType(Ctx, FnType->getReturnType(), GeneralizePointers));
-
-  llvm_unreachable("Encountered unknown FunctionType");
-}
-
 void CodeGenModule::SetLLVMFunctionAttributes(GlobalDecl GD,
                                               const CGFunctionInfo &Info,
                                               llvm::Function *F, bool IsThunk) {
@@ -2343,18 +2261,6 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
   if (getTarget().getCXXABI().areMemberFunctionsAligned()) {
     if (isa<CXXMethodDecl>(D) && F->getPointerAlignment(getDataLayout()) < 2)
       F->setAlignment(std::max(llvm::Align(2), F->getAlign().valueOrOne()));
-  }
-
-  // In the cross-dso CFI mode with canonical jump tables, we want !type
-  // attributes on definitions only.
-  if (CodeGenOpts.SanitizeCfiCrossDso &&
-      CodeGenOpts.SanitizeCfiCanonicalJumpTables) {
-    if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-      // Skip available_externally functions. They won't be codegen'ed in the
-      // current module anyway.
-      if (getContext().GetGVALinkageForFunction(FD) != GVA_AvailableExternally)
-        createFunctionTypeMetadataForIcall(FD, F);
-    }
   }
 
   if (CodeGenOpts.CallGraphSection) {
@@ -2640,32 +2546,6 @@ void CodeGenModule::createIndirectFunctionTypeMD(const FunctionDecl *FD,
   }
 }
 
-void CodeGenModule::createFunctionTypeMetadataForIcall(const FunctionDecl *FD,
-                                                       llvm::Function *F) {
-  // Only if we are checking indirect calls.
-  if (!LangOpts.Sanitize.has(SanitizerKind::CFIICall))
-    return;
-
-  // Non-static class methods are handled via vtable or member function pointer
-  // checks elsewhere.
-  if (isa<CXXMethodDecl>(FD) && !cast<CXXMethodDecl>(FD)->isStatic())
-    return;
-
-  QualType FnType = GeneralizeFunctionType(getContext(), FD->getType(),
-                                           /*GeneralizePointers=*/false);
-  llvm::Metadata *MD = CreateMetadataIdentifierForType(FnType);
-  F->addTypeMetadata(0, MD);
-
-  QualType GenPtrFnType = GeneralizeFunctionType(getContext(), FD->getType(),
-                                                 /*GeneralizePointers=*/true);
-  F->addTypeMetadata(0, CreateMetadataIdentifierGeneralized(GenPtrFnType));
-
-  // Emit a hash-based bit set entry for cross-DSO calls.
-  if (CodeGenOpts.SanitizeCfiCrossDso)
-    if (auto CrossDsoTypeId = CreateCrossDsoCfiTypeId(MD))
-      F->addTypeMetadata(0, llvm::ConstantAsMetadata::get(CrossDsoTypeId));
-}
-
 void CodeGenModule::createCalleeTypeMetadataForIcall(const QualType &QT,
                                                      llvm::CallBase *CB) {
   // Only if needed for call graph section and only for indirect calls
@@ -2750,14 +2630,6 @@ void CodeGenModule::SetFunctionAttributes(GlobalDecl GD, llvm::Function *F,
   else if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
     if (MD->isVirtual())
       F->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-
-  // Don't emit entries for function declarations in the cross-DSO mode. This
-  // is handled with better precision by the receiving DSO. But if jump tables
-  // are non-canonical then we need type metadata in order to produce the local
-  // jump table.
-  if (!CodeGenOpts.SanitizeCfiCrossDso ||
-      !CodeGenOpts.SanitizeCfiCanonicalJumpTables)
-    createFunctionTypeMetadataForIcall(FD, F);
 
   if (CodeGenOpts.CallGraphSection)
     createIndirectFunctionTypeMD(FD, F);
@@ -3280,58 +3152,6 @@ void CodeGenModule::AddGlobalAnnotations(const ValueDecl *D,
   // Get the struct elements for these annotations.
   for (const auto *I : D->specific_attrs<AnnotateAttr>())
     Annotations.push_back(EmitAnnotateAttr(GV, I, D->getLocation()));
-}
-
-bool CodeGenModule::isInNoSanitizeList(SanitizerMask Kind, llvm::Function *Fn,
-                                       SourceLocation Loc) const {
-  const auto &NoSanitizeL = getContext().getNoSanitizeList();
-  // NoSanitize by function name.
-  if (NoSanitizeL.containsFunction(Kind, Fn->getName()))
-    return true;
-  // NoSanitize by location. Check "mainfile" prefix.
-  auto &SM = Context.getSourceManager();
-  FileEntryRef MainFile = *SM.getFileEntryRefForID(SM.getMainFileID());
-  if (NoSanitizeL.containsMainFile(Kind, MainFile.getName()))
-    return true;
-
-  // Check "src" prefix.
-  if (Loc.isValid())
-    return NoSanitizeL.containsLocation(Kind, Loc);
-  // If location is unknown, this may be a compiler-generated function. Assume
-  // it's located in the main file.
-  return NoSanitizeL.containsFile(Kind, MainFile.getName());
-}
-
-bool CodeGenModule::isInNoSanitizeList(SanitizerMask Kind,
-                                       llvm::GlobalVariable *GV,
-                                       SourceLocation Loc, QualType Ty,
-                                       StringRef Category) const {
-  const auto &NoSanitizeL = getContext().getNoSanitizeList();
-  if (NoSanitizeL.containsGlobal(Kind, GV->getName(), Category))
-    return true;
-  auto &SM = Context.getSourceManager();
-  if (NoSanitizeL.containsMainFile(
-          Kind, SM.getFileEntryRefForID(SM.getMainFileID())->getName(),
-          Category))
-    return true;
-  if (NoSanitizeL.containsLocation(Kind, Loc, Category))
-    return true;
-
-  // Check global type.
-  if (!Ty.isNull()) {
-    // Drill down the array types: if global variable of a fixed type is
-    // not sanitized, we also don't instrument arrays of them.
-    while (auto AT = dyn_cast<ArrayType>(Ty.getTypePtr()))
-      Ty = AT->getElementType();
-    Ty = Ty.getCanonicalType().getUnqualifiedType();
-    // Only record types (classes, structs etc.) are ignored.
-    if (Ty->isRecordType()) {
-      std::string TypeStr = Ty.getAsString(getContext().getPrintingPolicy());
-      if (NoSanitizeL.containsType(Kind, TypeStr, Category))
-        return true;
-    }
-  }
-  return false;
 }
 
 ProfileList::ExclusionType
@@ -4785,9 +4605,6 @@ CodeGenModule::GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty,
     getTargetCodeGenInfo().setTargetAttributes(D, GV, *this);
   }
 
-  if (D)
-    SanitizerMD->reportGlobal(GV, *D);
-
   LangAS ExpectedAS = D ? D->getType().getAddressSpace() : LangAS::Default;
   assert(getContext().getTargetAddressSpace(ExpectedAS) == TargetAS);
   if (DAddrSpace != ExpectedAS && (!D || D->getTLSKind() == VarDecl::TLS_None))
@@ -5237,8 +5054,6 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
   // Emit the initializer function if necessary.
   if (NeedsGlobalCtor || NeedsGlobalDtor)
     EmitCXXGlobalVarDeclInitFunc(D, GV, NeedsGlobalCtor);
-
-  SanitizerMD->reportGlobal(GV, *D, NeedsGlobalCtor);
 
   // Emit global variable debug information.
   if (CGDebugInfo *DI = getModuleDebugInfo())
@@ -6026,8 +5841,6 @@ CodeGenModule::GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
   if (Entry)
     *Entry = GV;
 
-  SanitizerMD->reportGlobal(GV, S->getStrTokenLoc(0), "<string literal>");
-
   return ConstantAddress(castStringLiteralToDefaultAddressSpace(*this, GV),
                          GV->getValueType(), Alignment);
 }
@@ -6706,11 +6519,7 @@ llvm::Metadata *CodeGenModule::CreateMetadataIdentifierImpl(
   if (ForceString || isExternallyVisible(T->getLinkage())) {
     std::string OutName;
     llvm::raw_string_ostream Out(OutName);
-    getCXXABI().getMangleContext().mangleCanonicalTypeName(
-        T, Out, getCodeGenOpts().SanitizeCfiICallNormalizeIntegers);
-
-    if (getCodeGenOpts().SanitizeCfiICallNormalizeIntegers)
-      Out << ".normalized";
+    getCXXABI().getMangleContext().mangleCanonicalTypeName(T, Out);
 
     Out << Suffix;
 
@@ -6723,15 +6532,6 @@ llvm::Metadata *CodeGenModule::CreateMetadataIdentifierImpl(
   return InternalId;
 }
 
-llvm::Metadata *CodeGenModule::CreateMetadataIdentifierForFnType(QualType T) {
-  assert(isa<FunctionType>(T));
-  T = GeneralizeFunctionType(
-      getContext(), T, getCodeGenOpts().SanitizeCfiICallGeneralizePointers);
-  if (getCodeGenOpts().SanitizeCfiICallGeneralizePointers)
-    return CreateMetadataIdentifierGeneralized(T);
-  return CreateMetadataIdentifierForType(T);
-}
-
 llvm::Metadata *CodeGenModule::CreateMetadataIdentifierForType(QualType T) {
   return CreateMetadataIdentifierImpl(T, MetadataIdMap, "");
 }
@@ -6739,11 +6539,6 @@ llvm::Metadata *CodeGenModule::CreateMetadataIdentifierForType(QualType T) {
 llvm::Metadata *
 CodeGenModule::CreateMetadataIdentifierForVirtualMemPtrType(QualType T) {
   return CreateMetadataIdentifierImpl(T, VirtualMetadataIdMap, ".virtual");
-}
-
-llvm::Metadata *CodeGenModule::CreateMetadataIdentifierGeneralized(QualType T) {
-  return CreateMetadataIdentifierImpl(T, GeneralizedMetadataIdMap,
-                                      ".generalized", /*ForceString=*/false);
 }
 
 // Applies C default argument promotions to a parameter type.
@@ -6785,36 +6580,12 @@ CodeGenModule::CreateMetadataIdentifierForCallGraphType(QualType T) {
                                       /*ForceString=*/true);
 }
 
-/// Returns whether this module needs the "all-vtables" type identifier.
-bool CodeGenModule::NeedAllVtablesTypeId() const {
-  // Returns true if at least one of vtable-based CFI checkers is enabled and
-  // is not in the trapping mode.
-  return ((LangOpts.Sanitize.has(SanitizerKind::CFIVCall) &&
-           !CodeGenOpts.SanitizeTrap.has(SanitizerKind::CFIVCall)) ||
-          (LangOpts.Sanitize.has(SanitizerKind::CFINVCall) &&
-           !CodeGenOpts.SanitizeTrap.has(SanitizerKind::CFINVCall)) ||
-          (LangOpts.Sanitize.has(SanitizerKind::CFIDerivedCast) &&
-           !CodeGenOpts.SanitizeTrap.has(SanitizerKind::CFIDerivedCast)) ||
-          (LangOpts.Sanitize.has(SanitizerKind::CFIUnrelatedCast) &&
-           !CodeGenOpts.SanitizeTrap.has(SanitizerKind::CFIUnrelatedCast)));
-}
-
 void CodeGenModule::AddVTableTypeMetadata(llvm::GlobalVariable *VTable,
                                           CharUnits Offset,
                                           const CXXRecordDecl *RD) {
   CanQualType T = getContext().getCanonicalTagType(RD);
   llvm::Metadata *MD = CreateMetadataIdentifierForType(T);
   VTable->addTypeMetadata(Offset.getQuantity(), MD);
-
-  if (CodeGenOpts.SanitizeCfiCrossDso)
-    if (auto CrossDsoTypeId = CreateCrossDsoCfiTypeId(MD))
-      VTable->addTypeMetadata(Offset.getQuantity(),
-                              llvm::ConstantAsMetadata::get(CrossDsoTypeId));
-
-  if (NeedAllVtablesTypeId()) {
-    llvm::Metadata *MD = llvm::MDString::get(getLLVMContext(), "all-vtables");
-    VTable->addTypeMetadata(Offset.getQuantity(), MD);
-  }
 }
 
 CharUnits CodeGenModule::getNaturalPointeeTypeAlignment(
@@ -6942,7 +6713,7 @@ std::string CodeGenModule::getPFPFieldName(const FieldDecl *FD) {
   std::string OutName;
   llvm::raw_string_ostream Out(OutName);
   getCXXABI().getMangleContext().mangleCanonicalTypeName(
-      getContext().getCanonicalTagType(FD->getParent()), Out, false);
+      getContext().getCanonicalTagType(FD->getParent()), Out);
   Out << "." << FD->getName();
   return OutName;
 }

@@ -440,8 +440,6 @@ void CodeGenFunction::EmitStaticVarDecl(const VarDecl &D,
   LocalDeclMap.find(&D)->second = Address(castedAddr, elemTy, alignment);
   CGM.setStaticLocalDeclAddress(&D, castedAddr);
 
-  CGM.getSanitizerMetadata()->reportGlobal(var, D);
-
   // Emit global variable debug descriptor for static vars.
   CGDebugInfo *DI = getDebugInfo();
   if (DI && CGM.getCodeGenOpts().hasReducedDebugInfo()) {
@@ -609,33 +607,6 @@ static void drillIntoBlockVariable(CodeGenFunction &CGF,
   lvalue.setAddress(CGF.emitBlockByrefAddress(lvalue.getAddress(), var));
 }
 
-void CodeGenFunction::EmitNullabilityCheck(LValue LHS, llvm::Value *RHS,
-                                           SourceLocation Loc) {
-  if (!SanOpts.has(SanitizerKind::NullabilityAssign))
-    return;
-
-  auto Nullability = LHS.getType()->getNullability();
-  if (!Nullability || *Nullability != NullabilityKind::NonNull)
-    return;
-
-  // Check if the right hand side of the assignment is nonnull, if the left
-  // hand side must be nonnull.
-  auto CheckOrdinal = SanitizerKind::SO_NullabilityAssign;
-  auto CheckHandler = SanitizerHandler::TypeMismatch;
-  SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-  llvm::Value *IsNotNull;
-  if (auto *MPT = LHS.getType()->getAs<MemberPointerType>())
-    IsNotNull = CGM.getCXXABI().EmitMemberPointerIsNotNull(*this, RHS, MPT);
-  else
-    IsNotNull = Builder.CreateIsNotNull(RHS);
-
-  llvm::Constant *StaticData[] = {
-      EmitCheckSourceLocation(Loc), EmitCheckTypeDescriptor(LHS.getType()),
-      llvm::ConstantInt::get(Int8Ty, 0), // The LogAlignment info is unused.
-      llvm::ConstantInt::get(Int8Ty, TCK_NonnullAssign)};
-  EmitCheck({{IsNotNull, CheckOrdinal}}, CheckHandler, StaticData, RHS);
-}
-
 void CodeGenFunction::EmitScalarInit(const Expr *init, const ValueDecl *D,
                                      LValue lvalue, bool capturedByInit) {
   llvm::Value *Value;
@@ -647,7 +618,6 @@ void CodeGenFunction::EmitScalarInit(const Expr *init, const ValueDecl *D,
   }
   if (capturedByInit)
     drillIntoBlockVariable(*this, lvalue, cast<VarDecl>(D));
-  EmitNullabilityCheck(lvalue, Value, init->getExprLoc());
   EmitStoreThroughLValue(RValue::get(Value), lvalue, true);
 }
 /// Decide whether we can emit the non-zero parts of the specified initializer
@@ -2506,18 +2476,5 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
 
   if (D.hasAttr<AnnotateAttr>())
     EmitVarAnnotations(&D, DeclPtr.emitRawPointer(*this));
-
-  // We can only check return value nullability if all arguments to the
-  // function satisfy their nullability preconditions. This makes it necessary
-  // to emit null checks for args in the function body itself.
-  if (requiresReturnValueNullabilityCheck()) {
-    auto Nullability = Ty->getNullability();
-    if (Nullability && *Nullability == NullabilityKind::NonNull) {
-      SanitizerScope SanScope(this);
-      RetValNullabilityPrecondition =
-          Builder.CreateAnd(RetValNullabilityPrecondition,
-                            Builder.CreateIsNotNull(Arg.getAnyValue()));
-    }
-  }
 }
 

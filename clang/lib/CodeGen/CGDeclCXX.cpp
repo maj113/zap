@@ -201,8 +201,8 @@ llvm::Constant *CodeGenFunction::createAtExitStub(const VarDecl &VD,
   }
 
   const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
-  llvm::Function *fn = CGM.CreateGlobalInitOrCleanUpFunction(
-      ty, FnName.str(), FI, VD.getLocation());
+  llvm::Function *fn =
+      CGM.CreateGlobalInitOrCleanUpFunction(ty, FnName.str(), FI);
 
   CodeGenFunction CGF(CGM);
 
@@ -306,7 +306,7 @@ void CodeGenFunction::EmitCXXGuardedInitBranch(llvm::Value *NeedsInit,
 
 llvm::Function *CodeGenModule::CreateGlobalInitOrCleanUpFunction(
     llvm::FunctionType *FTy, const Twine &Name, const CGFunctionInfo &FI,
-    SourceLocation Loc, bool TLS, llvm::GlobalVariable::LinkageTypes Linkage) {
+    bool TLS, llvm::GlobalVariable::LinkageTypes Linkage) {
   llvm::Function *Fn = llvm::Function::Create(FTy, Linkage, Name, &getModule());
 
   if (!getLangOpts().AppleKext && !TLS) {
@@ -327,58 +327,6 @@ llvm::Function *CodeGenModule::CreateGlobalInitOrCleanUpFunction(
 
   if (!getLangOpts().Exceptions)
     Fn->setDoesNotThrow();
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::Address) &&
-      !isInNoSanitizeList(SanitizerKind::Address, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeAddress);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::KernelAddress) &&
-      !isInNoSanitizeList(SanitizerKind::KernelAddress, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeAddress);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::HWAddress) &&
-      !isInNoSanitizeList(SanitizerKind::HWAddress, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeHWAddress);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::KernelHWAddress) &&
-      !isInNoSanitizeList(SanitizerKind::KernelHWAddress, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeHWAddress);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::MemtagStack) &&
-      !isInNoSanitizeList(SanitizerKind::MemtagStack, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeMemTag);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::Type) &&
-      !isInNoSanitizeList(SanitizerKind::Type, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeType);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::Thread) &&
-      !isInNoSanitizeList(SanitizerKind::Thread, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeThread);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::Concurrency) &&
-      !isInNoSanitizeList(SanitizerKind::Concurrency, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeConcurrency);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::NumericalStability) &&
-      !isInNoSanitizeList(SanitizerKind::NumericalStability, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeNumericalStability);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::Memory) &&
-      !isInNoSanitizeList(SanitizerKind::Memory, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeMemory);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::KernelMemory) &&
-      !isInNoSanitizeList(SanitizerKind::KernelMemory, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SanitizeMemory);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::SafeStack) &&
-      !isInNoSanitizeList(SanitizerKind::SafeStack, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::SafeStack);
-
-  if (getLangOpts().Sanitize.has(SanitizerKind::ShadowCallStack) &&
-      !isInNoSanitizeList(SanitizerKind::ShadowCallStack, Fn, Loc))
-    Fn->addFnAttr(llvm::Attribute::ShadowCallStack);
 
   return Fn;
 }
@@ -420,7 +368,7 @@ CodeGenModule::EmitCXXGlobalVarDeclInitFunc(const VarDecl *D,
 
   // Create a variable initialization function.
   llvm::Function *Fn = CreateGlobalInitOrCleanUpFunction(
-      FTy, FnName.str(), getTypes().arrangeNullaryFunction(), D->getLocation());
+      FTy, FnName.str(), getTypes().arrangeNullaryFunction());
 
   auto *ISA = D->getAttr<InitSegAttr>();
   CodeGenFunction(*this).GenerateCXXGlobalVarDeclInitFunc(Fn, D, Addr,
@@ -615,7 +563,7 @@ void CodeGenModule::EmitCXXModuleInitFunc(Module *Primary) {
     cast<ItaniumMangleContext>(getCXXABI().getMangleContext())
         .mangleModuleInitializer(Primary, Out);
     Fn = CreateGlobalInitOrCleanUpFunction(
-        FTy, llvm::Twine(InitFnName), FI, SourceLocation(), false,
+        FTy, llvm::Twine(InitFnName), FI, false,
         llvm::GlobalVariable::ExternalLinkage);
 
     // If we have a completely empty initializer then we do not want to create
@@ -758,7 +706,7 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
     cast<ItaniumMangleContext>(getCXXABI().getMangleContext())
         .mangleModuleInitializer(getContext().getCurrentNamedModule(), Out);
     Fn = CreateGlobalInitOrCleanUpFunction(
-        FTy, llvm::Twine(InitFnName), FI, SourceLocation(), false,
+        FTy, llvm::Twine(InitFnName), FI, false,
         llvm::GlobalVariable::ExternalLinkage);
   } else
     Fn = CreateGlobalInitOrCleanUpFunction(
@@ -937,8 +885,8 @@ llvm::Function *CodeGenFunction::generateDestroyHelper(
   const CGFunctionInfo &FI =
     CGM.getTypes().arrangeBuiltinFunctionDeclaration(getContext().VoidTy, args);
   llvm::FunctionType *FTy = CGM.getTypes().GetFunctionType(FI);
-  llvm::Function *fn = CGM.CreateGlobalInitOrCleanUpFunction(
-      FTy, "__cxx_global_array_dtor", FI, VD->getLocation());
+  llvm::Function *fn =
+      CGM.CreateGlobalInitOrCleanUpFunction(FTy, "__cxx_global_array_dtor", FI);
 
   CurEHLocation = VD->getBeginLoc();
 

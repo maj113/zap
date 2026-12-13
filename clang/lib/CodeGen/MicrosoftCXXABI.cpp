@@ -345,8 +345,7 @@ public:
                                         CharUnits VPtrOffset) override;
 
   CGCallee getVirtualFunctionPointer(CodeGenFunction &CGF, GlobalDecl GD,
-                                     Address This, llvm::Type *Ty,
-                                     SourceLocation Loc) override;
+                                     Address This, llvm::Type *Ty) override;
 
   llvm::Value *
   EmitVirtualDestructorCall(CodeGenFunction &CGF, const CXXDestructorDecl *Dtor,
@@ -1987,8 +1986,7 @@ llvm::GlobalVariable *MicrosoftCXXABI::getAddrOfVTable(const CXXRecordDecl *RD,
 CGCallee MicrosoftCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
                                                     GlobalDecl GD,
                                                     Address This,
-                                                    llvm::Type *Ty,
-                                                    SourceLocation Loc) {
+                                                    llvm::Type *Ty) {
   CGBuilderTy &Builder = CGF.Builder;
 
   Ty = CGF.DefaultPtrTy;
@@ -2023,7 +2021,7 @@ CGCallee MicrosoftCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
             8);
   } else {
     if (CGM.getCodeGenOpts().PrepareForLTO)
-      CGF.EmitTypeMetadataCodeForVCall(getObjectWithVPtr(), VTable, Loc);
+      CGF.EmitTypeMetadataCodeForVCall(getObjectWithVPtr(), VTable);
 
     llvm::Value *VFuncPtr =
         Builder.CreateConstInBoundsGEP1_64(Ty, VTable, ML.Index, "vfn");
@@ -2054,7 +2052,7 @@ llvm::Value *MicrosoftCXXABI::EmitVirtualDestructorCall(
   const CGFunctionInfo *FInfo =
       &CGM.getTypes().arrangeCXXStructorDeclaration(GD);
   llvm::FunctionType *Ty = CGF.CGM.getTypes().GetFunctionType(*FInfo);
-  CGCallee Callee = CGCallee::forVirtual(CE, GD, This, Ty);
+  CGCallee Callee = CGCallee::forVirtual(GD, This, Ty);
 
   bool IsDeleting = DtorType == Dtor_Deleting;
   bool IsArrayDelete = D && D->isArrayForm() && VectorDeletingDtorsEnabled;
@@ -2490,7 +2488,7 @@ void MicrosoftCXXABI::EmitThreadLocalInitFuncs(
         llvm::FunctionType::get(CGM.VoidTy, /*isVarArg=*/false);
     llvm::Function *InitFunc = CGM.CreateGlobalInitOrCleanUpFunction(
         FTy, "__tls_init", CGM.getTypes().arrangeNullaryFunction(),
-        SourceLocation(), /*TLS=*/true);
+        /*TLS=*/true);
     CodeGenFunction(CGM).GenerateCXXGlobalInitFunc(InitFunc, NonComdatInits);
 
     AddToXDU(InitFunc);

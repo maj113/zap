@@ -329,8 +329,7 @@ public:
                                         CharUnits VPtrOffset) override;
 
   CGCallee getVirtualFunctionPointer(CodeGenFunction &CGF, GlobalDecl GD,
-                                     Address This, llvm::Type *Ty,
-                                     SourceLocation Loc) override;
+                                     Address This, llvm::Type *Ty) override;
 
   llvm::Value *
   EmitVirtualDestructorCall(CodeGenFunction &CGF, const CXXDestructorDecl *Dtor,
@@ -654,23 +653,6 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
     VTableOffset = Builder.CreateZExt(VTableOffset, CGM.PtrDiffTy);
   }
 
-  // Check the address of the function pointer if CFI on member function
-  // pointers is enabled.
-  llvm::Constant *CheckSourceLocation;
-  llvm::Constant *CheckTypeDesc;
-  bool ShouldEmitCFICheck = CGF.SanOpts.has(SanitizerKind::CFIMFCall) &&
-                            CGM.HasHiddenLTOVisibility(RD);
-
-  if (ShouldEmitCFICheck) {
-    if (const auto *BinOp = dyn_cast<BinaryOperator>(E)) {
-      if (BinOp->isPtrMemOp() &&
-          BinOp->getRHS()
-              ->getType()
-              ->hasPointeeToCFIUncheckedCalleeFunctionType())
-        ShouldEmitCFICheck = false;
-    }
-  }
-
   bool ShouldEmitVFEInfo = CGM.getCodeGenOpts().VirtualFunctionElimination &&
                            CGM.HasHiddenLTOVisibility(RD);
   // TODO: Update this name not to be restricted to WPD only
@@ -684,16 +666,10 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
   llvm::Value *VirtualFn = nullptr;
 
   {
-    auto CheckOrdinal = SanitizerKind::SO_CFIMFCall;
-    auto CheckHandler = SanitizerHandler::CFICheckFail;
-    SanitizerDebugLocation SanScope(&CGF, {CheckOrdinal}, CheckHandler);
-
     llvm::Value *TypeId = nullptr;
-    llvm::Value *CheckResult = nullptr;
 
-    if (ShouldEmitCFICheck || ShouldEmitVFEInfo || ShouldEmitWPDInfo) {
-      // If doing CFI, VFE or WPD, we will need the metadata node to check
-      // against.
+    if (ShouldEmitVFEInfo || ShouldEmitWPDInfo) {
+      // If doing VFE or WPD, we will need the metadata node to check against.
       llvm::Metadata *MD =
           CGM.CreateMetadataIdentifierForVirtualMemPtrType(QualType(MPT, 0));
       TypeId = llvm::MetadataAsValue::get(CGF.getLLVMContext(), MD);
@@ -711,20 +687,19 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
       llvm::Value *CheckedLoad = Builder.CreateCall(
           CGM.getIntrinsic(llvm::Intrinsic::type_checked_load),
           {VFPAddr, llvm::ConstantInt::get(CGM.Int32Ty, 0), TypeId});
-      CheckResult = Builder.CreateExtractValue(CheckedLoad, 1);
+      Builder.CreateExtractValue(CheckedLoad, 1);
       VirtualFn = Builder.CreateExtractValue(CheckedLoad, 0);
     } else {
       // When not doing VFE, emit a normal load, as it allows more
       // optimisations than type.checked.load.
-      if (ShouldEmitCFICheck || ShouldEmitWPDInfo) {
+      if (ShouldEmitWPDInfo) {
         llvm::Value *VFPAddr =
             Builder.CreateGEP(CGF.Int8Ty, VTable, VTableOffset);
         llvm::Intrinsic::ID IID = CGM.HasHiddenLTOVisibility(RD)
                                       ? llvm::Intrinsic::type_test
                                       : llvm::Intrinsic::public_type_test;
 
-        CheckResult =
-            Builder.CreateCall(CGM.getIntrinsic(IID), {VFPAddr, TypeId});
+        Builder.CreateCall(CGM.getIntrinsic(IID), {VFPAddr, TypeId});
       }
 
       if (CGM.getLangOpts().RelativeCXXABIVTables) {
@@ -741,35 +716,7 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
       }
     }
     assert(VirtualFn && "Virtual fuction pointer not created!");
-    assert((!ShouldEmitCFICheck || !ShouldEmitVFEInfo || !ShouldEmitWPDInfo ||
-            CheckResult) &&
-           "Check result required but not created!");
-
-    if (ShouldEmitCFICheck) {
-      // If doing CFI, emit the check.
-      CheckSourceLocation = CGF.EmitCheckSourceLocation(E->getBeginLoc());
-      CheckTypeDesc = CGF.EmitCheckTypeDescriptor(QualType(MPT, 0));
-      llvm::Constant *StaticData[] = {
-          llvm::ConstantInt::get(CGF.Int8Ty, CodeGenFunction::CFITCK_VMFCall),
-          CheckSourceLocation,
-          CheckTypeDesc,
-      };
-
-      if (CGM.getCodeGenOpts().SanitizeTrap.has(SanitizerKind::CFIMFCall)) {
-        CGF.EmitTrapCheck(CheckResult, CheckHandler);
-      } else {
-        llvm::Value *AllVtables = llvm::MetadataAsValue::get(
-            CGM.getLLVMContext(),
-            llvm::MDString::get(CGM.getLLVMContext(), "all-vtables"));
-        llvm::Value *ValidVtable = Builder.CreateCall(
-            CGM.getIntrinsic(llvm::Intrinsic::type_test), {VTable, AllVtables});
-        CGF.EmitCheck(std::make_pair(CheckResult, CheckOrdinal), CheckHandler,
-                      StaticData, {VTable, ValidVtable});
-      }
-
-      FnVirtual = Builder.GetInsertBlock();
-    }
-  } // End of sanitizer scope
+  }
 
   CGF.EmitBranch(FnEnd);
 
@@ -778,42 +725,6 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
   CGF.EmitBlock(FnNonVirtual);
   llvm::Value *NonVirtualFn =
       Builder.CreateIntToPtr(FnAsInt, CGF.DefaultPtrTy, "memptr.nonvirtualfn");
-
-  // Check the function pointer if CFI on member function pointers is enabled.
-  if (ShouldEmitCFICheck) {
-    CXXRecordDecl *RD = MPT->getMostRecentCXXRecordDecl();
-    if (RD->hasDefinition()) {
-      auto CheckOrdinal = SanitizerKind::SO_CFIMFCall;
-      auto CheckHandler = SanitizerHandler::CFICheckFail;
-      SanitizerDebugLocation SanScope(&CGF, {CheckOrdinal}, CheckHandler);
-
-      llvm::Constant *StaticData[] = {
-          llvm::ConstantInt::get(CGF.Int8Ty, CodeGenFunction::CFITCK_NVMFCall),
-          CheckSourceLocation,
-          CheckTypeDesc,
-      };
-
-      llvm::Value *Bit = Builder.getFalse();
-      for (const CXXRecordDecl *Base : CGM.getMostBaseClasses(RD)) {
-        llvm::Metadata *MD = CGM.CreateMetadataIdentifierForType(
-            getContext().getMemberPointerType(MPT->getPointeeType(),
-                                              /*Qualifier=*/std::nullopt,
-                                              Base->getCanonicalDecl()));
-        llvm::Value *TypeId =
-            llvm::MetadataAsValue::get(CGF.getLLVMContext(), MD);
-
-        llvm::Value *TypeTest =
-            Builder.CreateCall(CGM.getIntrinsic(llvm::Intrinsic::type_test),
-                               {NonVirtualFn, TypeId});
-        Bit = Builder.CreateOr(Bit, TypeTest);
-      }
-
-      CGF.EmitCheck(std::make_pair(Bit, CheckOrdinal), CheckHandler, StaticData,
-                    {NonVirtualFn, llvm::UndefValue::get(CGF.IntPtrTy)});
-
-      FnNonVirtual = Builder.GetInsertBlock();
-    }
-  }
 
   // We're done.
   CGF.EmitBlock(FnEnd);
@@ -2014,7 +1925,6 @@ void ItaniumCXXABI::emitVTableDefinitions(CodeGenVTables &CGVT,
   }
 
   if (CGM.getLangOpts().RelativeCXXABIVTables) {
-    CGVT.RemoveHwasanMetadata(VTable);
     if (!VTable->isDSOLocal())
       CGVT.GenerateRelativeVTableAlias(VTable, VTable->getName());
   }
@@ -2140,8 +2050,7 @@ llvm::GlobalVariable *ItaniumCXXABI::getAddrOfVTable(const CXXRecordDecl *RD,
 CGCallee ItaniumCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
                                                   GlobalDecl GD,
                                                   Address This,
-                                                  llvm::Type *Ty,
-                                                  SourceLocation Loc) {
+                                                  llvm::Type *Ty) {
   llvm::Type *PtrTy = CGM.GlobalsInt8PtrTy;
   auto *MethodDecl = cast<CXXMethodDecl>(GD.getDecl());
   llvm::Value *VTable = CGF.GetVTablePtr(This, PtrTy, MethodDecl->getParent());
@@ -2158,7 +2067,7 @@ CGCallee ItaniumCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
     VFunc = CGF.EmitVTableTypeCheckedLoad(MethodDecl->getParent(), VTable,
                                           PtrTy, ByteOffset);
   } else {
-    CGF.EmitTypeMetadataCodeForVCall(MethodDecl->getParent(), VTable, Loc);
+    CGF.EmitTypeMetadataCodeForVCall(MethodDecl->getParent(), VTable);
 
     llvm::Value *VFuncLoad;
     if (CGM.getLangOpts().RelativeCXXABIVTables) {
@@ -2213,7 +2122,7 @@ llvm::Value *ItaniumCXXABI::EmitVirtualDestructorCall(
   const CGFunctionInfo *FInfo =
       &CGM.getTypes().arrangeCXXStructorDeclaration(GD);
   llvm::FunctionType *Ty = CGF.CGM.getTypes().GetFunctionType(*FInfo);
-  CGCallee Callee = CGCallee::forVirtual(CE, GD, This, Ty);
+  CGCallee Callee = CGCallee::forVirtual(GD, This, Ty);
 
   QualType ThisTy;
   if (CE) {
@@ -2404,8 +2313,6 @@ Address ItaniumCXXABI::InitializeArrayCookie(CodeGenFunction &CGF,
                                              QualType ElementType) {
   assert(requiresArrayCookie(expr));
 
-  unsigned AS = NewPtr.getAddressSpace();
-
   ASTContext &Ctx = getContext();
   CharUnits SizeSize = CGF.getSizeSize();
 
@@ -2422,20 +2329,7 @@ Address ItaniumCXXABI::InitializeArrayCookie(CodeGenFunction &CGF,
 
   // Write the number of elements into the appropriate slot.
   Address NumElementsPtr = CookiePtr.withElementType(CGF.SizeTy);
-  llvm::Instruction *SI = CGF.Builder.CreateStore(NumElements, NumElementsPtr);
-
-  // Handle the array cookie specially in ASan.
-  if (CGM.getLangOpts().Sanitize.has(SanitizerKind::Address) && AS == 0 &&
-      (expr->getOperatorNew()->isReplaceableGlobalAllocationFunction() ||
-       CGM.getCodeGenOpts().SanitizeAddressPoisonCustomArrayCookie)) {
-    // The store to the CookiePtr does not need to be instrumented.
-    SI->setNoSanitizeMetadata();
-    llvm::FunctionType *FTy =
-        llvm::FunctionType::get(CGM.VoidTy, NumElementsPtr.getType(), false);
-    llvm::FunctionCallee F =
-        CGM.CreateRuntimeFunction(FTy, "__asan_poison_cxx_array_cookie");
-    CGF.Builder.CreateCall(F, NumElementsPtr.emitRawPointer(CGF));
-  }
+  CGF.Builder.CreateStore(NumElements, NumElementsPtr);
 
   // Finally, compute a pointer to the actual data buffer by skipping
   // over the cookie completely.
@@ -2452,20 +2346,7 @@ llvm::Value *ItaniumCXXABI::readArrayCookieImpl(CodeGenFunction &CGF,
     numElementsPtr =
       CGF.Builder.CreateConstInBoundsByteGEP(numElementsPtr, numElementsOffset);
 
-  unsigned AS = allocPtr.getAddressSpace();
-  numElementsPtr = numElementsPtr.withElementType(CGF.SizeTy);
-  if (!CGM.getLangOpts().Sanitize.has(SanitizerKind::Address) || AS != 0)
-    return CGF.Builder.CreateLoad(numElementsPtr);
-  // In asan mode emit a function call instead of a regular load and let the
-  // run-time deal with it: if the shadow is properly poisoned return the
-  // cookie, otherwise return 0 to avoid an infinite loop calling DTORs.
-  // We can't simply ignore this load using nosanitize metadata because
-  // the metadata may be lost.
-  llvm::FunctionType *FTy =
-      llvm::FunctionType::get(CGF.SizeTy, CGF.DefaultPtrTy, false);
-  llvm::FunctionCallee F =
-      CGM.CreateRuntimeFunction(FTy, "__asan_load_cxx_array_cookie");
-  return CGF.Builder.CreateCall(F, numElementsPtr.emitRawPointer(CGF));
+  return CGF.Builder.CreateLoad(numElementsPtr.withElementType(CGF.SizeTy));
 }
 
 CharUnits ARMCXXABI::getArrayCookieSizeImpl(QualType elementType) {
@@ -2854,7 +2735,7 @@ static llvm::Function *createGlobalInitOrCleanupFn(CodeGen::CodeGenModule &CGM,
   // priority.
   llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.VoidTy, false);
   llvm::Function *GlobalInitOrCleanupFn = CGM.CreateGlobalInitOrCleanUpFunction(
-      FTy, FnName, CGM.getTypes().arrangeNullaryFunction(), SourceLocation());
+      FTy, FnName, CGM.getTypes().arrangeNullaryFunction());
 
   return GlobalInitOrCleanupFn;
 }
@@ -3023,7 +2904,6 @@ void ItaniumCXXABI::EmitThreadLocalInitFuncs(
         llvm::FunctionType::get(CGM.VoidTy, /*isVarArg=*/false);
     const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
     InitFunc = CGM.CreateGlobalInitOrCleanUpFunction(FTy, "__tls_init", FI,
-                                                     SourceLocation(),
                                                      /*TLS=*/true);
     llvm::GlobalVariable *Guard = new llvm::GlobalVariable(
         CGM.getModule(), CGM.Int8Ty, /*isConstant=*/false,
@@ -3264,8 +3144,8 @@ ItaniumCXXABI::getOrCreateVirtualFunctionPointerThunk(const CXXMethodDecl *MD) {
   RequiredArgs Required = RequiredArgs::forPrototypePlus(FPT, /*this*/ 1);
   const CGFunctionInfo &CallInfo =
       CGM.getTypes().arrangeCXXMethodCall(CallArgs, FPT, Required, 0, MD);
-  CGCallee Callee = CGCallee::forVirtual(nullptr, GlobalDecl(MD),
-                                         getThisAddress(CGF), ThunkTy);
+  CGCallee Callee =
+      CGCallee::forVirtual(GlobalDecl(MD), getThisAddress(CGF), ThunkTy);
   llvm::CallBase *CallOrInvoke;
   CGF.EmitCall(CallInfo, Callee, ReturnValueSlot(), CallArgs, &CallOrInvoke,
                /*IsMustTail=*/true, SourceLocation(), true);

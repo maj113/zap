@@ -57,11 +57,11 @@ using namespace CodeGen;
 CodeGenFunction::CodeGenFunction(CodeGenModule &cgm, bool suppressNewContext)
     : CodeGenTypeCache(cgm), CGM(cgm), Target(cgm.getTarget()),
       Builder(cgm, cgm.getModule().getContext(), CGBuilderInserterTy(this)),
-      SanOpts(CGM.getLangOpts().Sanitize), CurFPFeatures(CGM.getLangOpts()),
+      CurFPFeatures(CGM.getLangOpts()),
       DebugInfo(CGM.getModuleDebugInfo()),
       PGO(std::make_unique<CodeGenPGO>(cgm)),
-      ShouldEmitLifetimeMarkers(CodeGenUtils::shouldEmitLifetimeMarkers(
-          CGM.getCodeGenOpts(), CGM.getLangOpts())) {
+      ShouldEmitLifetimeMarkers(
+          CodeGenUtils::shouldEmitLifetimeMarkers(CGM.getCodeGenOpts())) {
   if (!suppressNewContext)
     CGM.getCXXABI().getMangleContext().startNewFunction();
   EHStack.setCGF(this);
@@ -540,25 +540,6 @@ bool CodeGenFunction::ShouldInstrumentFunction() {
   return true;
 }
 
-bool CodeGenFunction::ShouldSkipSanitizerInstrumentation() {
-  if (!CurFuncDecl)
-    return false;
-  return CurFuncDecl->hasAttr<DisableSanitizerInstrumentationAttr>();
-}
-
-llvm::ConstantInt *
-CodeGenFunction::getUBSanFunctionTypeHash(QualType Ty) const {
-  // Remove any (C++17) exception specifications, to allow calling e.g. a
-  // noexcept function through a non-noexcept pointer.
-  if (!Ty->isFunctionNoProtoType())
-    Ty = getContext().getFunctionTypeWithExceptionSpec(Ty, EST_None);
-  std::string Mangled;
-  llvm::raw_string_ostream Out(Mangled);
-  CGM.getCXXABI().getMangleContext().mangleCanonicalTypeName(Ty, Out, false);
-  return llvm::ConstantInt::get(
-      CGM.Int32Ty, static_cast<uint32_t>(llvm::xxh3_64bits(Mangled)));
-}
-
 /// Determine whether the function F ends with a return stmt.
 static bool endsWithReturn(const Decl* F) {
   const Stmt *Body = nullptr;
@@ -575,44 +556,6 @@ static bool endsWithReturn(const Decl* F) {
   return false;
 }
 
-void CodeGenFunction::markAsIgnoreThreadCheckingAtRuntime(llvm::Function *Fn) {
-  if (SanOpts.has(SanitizerKind::Thread)) {
-    Fn->addFnAttr("sanitize_thread_no_checking_at_run_time");
-    Fn->removeFnAttr(llvm::Attribute::SanitizeThread);
-  }
-  if (SanOpts.has(SanitizerKind::Concurrency)) {
-    Fn->addFnAttr("sanitize_concurrency_no_checking_at_run_time");
-    Fn->removeFnAttr(llvm::Attribute::SanitizeConcurrency);
-  }
-}
-
-/// Check if the return value of this function requires sanitization.
-bool CodeGenFunction::requiresReturnValueCheck() const {
-  return requiresReturnValueNullabilityCheck() ||
-         (SanOpts.has(SanitizerKind::ReturnsNonnullAttribute) && CurCodeDecl &&
-          CurCodeDecl->getAttr<ReturnsNonNullAttr>());
-}
-
-static bool matchesStlAllocatorFn(const Decl *D, const ASTContext &Ctx) {
-  auto *MD = dyn_cast_or_null<CXXMethodDecl>(D);
-  if (!MD || !MD->getDeclName().getAsIdentifierInfo() ||
-      !MD->getDeclName().getAsIdentifierInfo()->isStr("allocate") ||
-      (MD->getNumParams() != 1 && MD->getNumParams() != 2))
-    return false;
-
-  if (!Ctx.hasSameType(MD->parameters()[0]->getType(), Ctx.getSizeType()))
-    return false;
-
-  if (MD->getNumParams() == 2) {
-    auto *PT = MD->parameters()[1]->getType()->getAs<PointerType>();
-    if (!PT || !PT->isVoidPointerType() ||
-        !PT->getPointeeType().isConstQualified())
-      return false;
-  }
-
-  return true;
-}
-
 bool CodeGenFunction::isInAllocaArgument(CGCXXABI &ABI, QualType Ty) {
   const CXXRecordDecl *RD = Ty->getAsCXXRecordDecl();
   return RD && ABI.getRecordArgABI(RD) == CGCXXABI::RAA_DirectInMemory;
@@ -624,15 +567,6 @@ bool CodeGenFunction::hasInAllocaArg(const CXXMethodDecl *MD) {
          llvm::any_of(MD->parameters(), [&](ParmVarDecl *P) {
            return isInAllocaArgument(CGM.getCXXABI(), P->getType());
          });
-}
-
-/// Return the UBSan prologue signature for \p FD if one is available.
-static llvm::Constant *getPrologueSignature(CodeGenModule &CGM,
-                                            const FunctionDecl *FD) {
-  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
-    if (!MD->isStatic())
-      return nullptr;
-  return CGM.getTargetCodeGenInfo().getUBSanFunctionSignature(CGM);
 }
 
 void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
@@ -656,114 +590,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   CurFn = Fn;
   CurFnInfo = &FnInfo;
   assert(CurFn->isDeclaration() && "Function already has body?");
-
-  // If this function is ignored for any of the enabled sanitizers,
-  // disable the sanitizer for the function.
-  do {
-#define SANITIZER(NAME, ID)                                                    \
-  if (SanOpts.empty())                                                         \
-    break;                                                                     \
-  if (SanOpts.has(SanitizerKind::ID))                                          \
-    if (CGM.isInNoSanitizeList(SanitizerKind::ID, Fn, Loc))                    \
-      SanOpts.set(SanitizerKind::ID, false);
-
-#include "clang/Basic/Sanitizers.def"
-#undef SANITIZER
-  } while (false);
-
-  if (D) {
-    const bool SanitizeBounds = SanOpts.hasOneOf(SanitizerKind::Bounds);
-    SanitizerMask no_sanitize_mask;
-
-    for (auto *Attr : D->specific_attrs<NoSanitizeAttr>())
-      no_sanitize_mask |= Attr->getMask();
-
-    // Apply the no_sanitize* attributes to SanOpts.
-    SanOpts.Mask &= ~no_sanitize_mask;
-    if (no_sanitize_mask & SanitizerKind::Address)
-      SanOpts.set(SanitizerKind::KernelAddress, false);
-    if (no_sanitize_mask & SanitizerKind::KernelAddress)
-      SanOpts.set(SanitizerKind::Address, false);
-    if (no_sanitize_mask & SanitizerKind::HWAddress)
-      SanOpts.set(SanitizerKind::KernelHWAddress, false);
-    if (no_sanitize_mask & SanitizerKind::KernelHWAddress)
-      SanOpts.set(SanitizerKind::HWAddress, false);
-
-    if (SanitizeBounds && !SanOpts.hasOneOf(SanitizerKind::Bounds))
-      Fn->addFnAttr(llvm::Attribute::NoSanitizeBounds);
-  }
-
-  if (ShouldSkipSanitizerInstrumentation()) {
-    CurFn->addFnAttr(llvm::Attribute::DisableSanitizerInstrumentation);
-  } else {
-    // Apply sanitizer attributes to the function.
-    if (SanOpts.hasOneOf(SanitizerKind::Address | SanitizerKind::KernelAddress))
-      Fn->addFnAttr(llvm::Attribute::SanitizeAddress);
-    if (SanOpts.hasOneOf(SanitizerKind::HWAddress |
-                         SanitizerKind::KernelHWAddress))
-      Fn->addFnAttr(llvm::Attribute::SanitizeHWAddress);
-    if (SanOpts.has(SanitizerKind::MemtagStack))
-      Fn->addFnAttr(llvm::Attribute::SanitizeMemTag);
-    if (SanOpts.has(SanitizerKind::Thread))
-      Fn->addFnAttr(llvm::Attribute::SanitizeThread);
-    if (SanOpts.has(SanitizerKind::Concurrency))
-      Fn->addFnAttr(llvm::Attribute::SanitizeConcurrency);
-    if (SanOpts.has(SanitizerKind::Type))
-      Fn->addFnAttr(llvm::Attribute::SanitizeType);
-    if (SanOpts.has(SanitizerKind::NumericalStability))
-      Fn->addFnAttr(llvm::Attribute::SanitizeNumericalStability);
-    if (SanOpts.hasOneOf(SanitizerKind::Memory | SanitizerKind::KernelMemory))
-      Fn->addFnAttr(llvm::Attribute::SanitizeMemory);
-    if (SanOpts.has(SanitizerKind::AllocToken))
-      Fn->addFnAttr(llvm::Attribute::SanitizeAllocToken);
-  }
-  if (SanOpts.has(SanitizerKind::SafeStack))
-    Fn->addFnAttr(llvm::Attribute::SafeStack);
-  if (SanOpts.has(SanitizerKind::ShadowCallStack))
-    Fn->addFnAttr(llvm::Attribute::ShadowCallStack);
-
-  if (SanOpts.has(SanitizerKind::Realtime))
-    if (FD && FD->getASTContext().hasAnyFunctionEffects())
-      for (const FunctionEffectWithCondition &Fe : FD->getFunctionEffects()) {
-        if (Fe.Effect.kind() == FunctionEffect::Kind::NonBlocking)
-          Fn->addFnAttr(llvm::Attribute::SanitizeRealtime);
-        else if (Fe.Effect.kind() == FunctionEffect::Kind::Blocking)
-          Fn->addFnAttr(llvm::Attribute::SanitizeRealtimeBlocking);
-      }
-
-  // Apply fuzzing attribute to the function.
-  if (SanOpts.hasOneOf(SanitizerKind::Fuzzer | SanitizerKind::FuzzerNoLink))
-    Fn->addFnAttr(llvm::Attribute::OptForFuzzing);
-
-  // Ignore TSan/CSan memory accesses from within ObjC/ObjC++ dealloc,
-  // initialize, .cxx_destruct, __destroy_helper_block_ and all of their callees
-  // at run time.
-  if (SanOpts.hasOneOf(SanitizerKind::Thread | SanitizerKind::Concurrency)) {
-    if (const auto *OMD = dyn_cast_or_null<ObjCMethodDecl>(D)) {
-      const IdentifierInfo *II = OMD->getSelector().getIdentifierInfoForSlot(0);
-      if (OMD->getMethodFamily() == OMF_dealloc ||
-          OMD->getMethodFamily() == OMF_initialize ||
-          (OMD->getSelector().isUnarySelector() && II->isStr(".cxx_destruct"))) {
-        markAsIgnoreThreadCheckingAtRuntime(Fn);
-      }
-    }
-  }
-
-  // Ignore unrelated casts in STL allocate() since the allocator must cast
-  // from void* to T* before object initialization completes. Don't match on the
-  // namespace because not all allocators are in std::
-  if (D && SanOpts.has(SanitizerKind::CFIUnrelatedCast)) {
-    if (matchesStlAllocatorFn(D, getContext()))
-      SanOpts.Mask &= ~SanitizerKind::CFIUnrelatedCast;
-  }
-
-  // Ignore null checks in coroutine functions since the coroutines passes
-  // are not aware of how to move the extra UBSan instructions across the split
-  // coroutine boundaries.
-  if (D && SanOpts.has(SanitizerKind::Null))
-    if (FD && FD->getBody() &&
-        FD->getBody()->getStmtClass() == Stmt::CoroutineBodyStmtClass)
-      SanOpts.Mask &= ~SanitizerKind::Null;
 
   if (CGM.getCodeGenOpts().getProfileInstr() !=
       llvm::driver::ProfileInstrKind::ProfileNone) {
@@ -817,9 +643,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   if (CGM.getCodeGenOpts().NoInlineLineTables)
     Fn->addFnAttr("no-inline-line-tables");
 
-  if (D && D->hasAttr<CFICanonicalJumpTableAttr>())
-    Fn->addFnAttr("cfi-canonical-jump-table");
-
   if (D && D->hasAttr<NoProfileFunctionAttr>())
     Fn->addFnAttr(llvm::Attribute::NoProfile);
 
@@ -838,35 +661,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
       }
     } else if (CGM.getCodeGenOpts().FunctionReturnThunks)
       Fn->addFnAttr(llvm::Attribute::FnRetThunkExtern);
-  }
-
-  // If we are checking function types, emit a function type signature as
-  // prologue data. Kernel functions have strict alignment requirements and
-  // cannot be call indirectly so we do not instrument them.
-  if (FD && SanOpts.has(SanitizerKind::Function) &&
-      !FD->getType()->isCFIUncheckedCalleeFunctionType() &&
-      llvm::isCallableCC(Fn->getCallingConv())) {
-    if (llvm::Constant *PrologueSig = getPrologueSignature(CGM, FD)) {
-      llvm::LLVMContext &Ctx = Fn->getContext();
-      llvm::MDBuilder MDB(Ctx);
-      Fn->setMetadata(
-          llvm::LLVMContext::MD_func_sanitize,
-          MDB.createRTTIPointerPrologue(
-              PrologueSig, getUBSanFunctionTypeHash(FD->getType())));
-    }
-  }
-
-  // If we're checking nullability, we need to know whether we can check the
-  // return value. Initialize the flag to 'true' and refine it in EmitParmDecl.
-  if (SanOpts.has(SanitizerKind::NullabilityReturn)) {
-    auto Nullability = FnRetTy->getNullability();
-    if (Nullability && *Nullability == NullabilityKind::NonNull &&
-        !FnRetTy->isRecordType()) {
-      if (!(SanOpts.has(SanitizerKind::ReturnsNonnullAttribute) &&
-            CurCodeDecl && CurCodeDecl->getAttr<ReturnsNonNullAttr>()))
-        RetValNullabilityPrecondition =
-            llvm::ConstantInt::getTrue(getLLVMContext());
-    }
   }
 
   // If we're in C++ mode and the function name is "main", it is guaranteed
@@ -929,14 +723,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   ReturnBlock = getJumpDestInCurrentScope("return");
 
   Builder.SetInsertPoint(EntryBB);
-
-  // If we're checking the return value, allocate space for a pointer to a
-  // precise source location of the checked return statement.
-  if (requiresReturnValueCheck()) {
-    ReturnLocation = CreateDefaultAlignTempAlloca(Int8PtrTy, "return.sloc.ptr");
-    Builder.CreateStore(llvm::ConstantPointerNull::get(Int8PtrTy),
-                        ReturnLocation);
-  }
 
   // Emit subprogram debug descriptor.
   if (CGDebugInfo *DI = getDebugInfo()) {
@@ -1082,23 +868,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
       // FIXME: Should we generate a new load for each use of 'this'?  The
       // fast register allocator would be happier...
       CXXThisValue = CXXABIThisValue;
-    }
-
-    // Check the 'this' pointer once per function, if it's available.
-    if (CXXABIThisValue) {
-      SanitizerSet SkippedChecks;
-      SkippedChecks.set(SanitizerKind::ObjectSize, true);
-      QualType ThisTy = MD->getThisType();
-
-      // If this is the call operator of a lambda with no captures, it
-      // may have a static invoker function, which may call this operator with
-      // a null 'this' pointer.
-      if (isLambdaCallOperator(MD) && MD->getParent()->isCapturelessLambda())
-        SkippedChecks.set(SanitizerKind::Null, true);
-
-      EmitTypeCheck(
-          isa<CXXConstructorDecl>(MD) ? TCK_ConstructorCall : TCK_MemberCall,
-          Loc, CXXABIThisValue, ThisTy, CXXABIThisAlignment, SkippedChecks);
     }
   }
 
@@ -1377,18 +1146,9 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
     bool ShouldEmitUnreachable =
         CGM.getCodeGenOpts().StrictReturn ||
         !CGM.MayDropFunctionReturn(FD->getASTContext(), FD->getReturnType());
-    if (SanOpts.has(SanitizerKind::Return)) {
-      auto CheckOrdinal = SanitizerKind::SO_Return;
-      auto CheckHandler = SanitizerHandler::MissingReturn;
-      SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-      llvm::Value *IsFalse = Builder.getFalse();
-      EmitCheck(std::make_pair(IsFalse, CheckOrdinal), CheckHandler,
-                EmitCheckSourceLocation(FD->getLocation()), {});
-    } else if (ShouldEmitUnreachable) {
+    if (ShouldEmitUnreachable) {
       if (CGM.getCodeGenOpts().OptimizationLevel == 0)
         EmitTrapCall(llvm::Intrinsic::trap);
-    }
-    if (SanOpts.has(SanitizerKind::Return) || ShouldEmitUnreachable) {
       Builder.CreateUnreachable();
       Builder.ClearInsertionPoint();
     }
@@ -2301,27 +2061,6 @@ void CodeGenFunction::EmitVariablyModifiedType(QualType type) {
         if (!entry) {
           llvm::Value *size = EmitScalarExpr(sizeExpr);
 
-          // C11 6.7.6.2p5:
-          //   If the size is an expression that is not an integer constant
-          //   expression [...] each time it is evaluated it shall have a value
-          //   greater than zero.
-          if (SanOpts.has(SanitizerKind::VLABound)) {
-            auto CheckOrdinal = SanitizerKind::SO_VLABound;
-            auto CheckHandler = SanitizerHandler::VLABoundNotPositive;
-            SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-            llvm::Value *Zero = llvm::Constant::getNullValue(size->getType());
-            clang::QualType SEType = sizeExpr->getType();
-            llvm::Value *CheckCondition =
-                SEType->isSignedIntegerType()
-                    ? Builder.CreateICmpSGT(size, Zero)
-                    : Builder.CreateICmpUGT(size, Zero);
-            llvm::Constant *StaticArgs[] = {
-                EmitCheckSourceLocation(sizeExpr->getBeginLoc()),
-                EmitCheckTypeDescriptor(SEType)};
-            EmitCheck(std::make_pair(CheckCondition, CheckOrdinal),
-                      CheckHandler, StaticArgs, size);
-          }
-
           // Always zexting here would be wrong if it weren't
           // undefined behavior to have a negative bound.
           // FIXME: What about when size's type is larger than size_t?
@@ -2418,8 +2157,6 @@ void CodeGenFunction::unprotectFromPeepholes(PeepholeProtection protection) {
 }
 
 void CodeGenFunction::emitAlignmentAssumption(llvm::Value *PtrValue,
-                                              QualType Ty, SourceLocation Loc,
-                                              SourceLocation AssumptionLoc,
                                               llvm::Value *Alignment,
                                               llvm::Value *OffsetValue) {
   if (Alignment->getType() != IntPtrTy)
@@ -2428,45 +2165,8 @@ void CodeGenFunction::emitAlignmentAssumption(llvm::Value *PtrValue,
   if (OffsetValue && OffsetValue->getType() != IntPtrTy)
     OffsetValue =
         Builder.CreateIntCast(OffsetValue, IntPtrTy, true, "casted.offset");
-  llvm::Value *TheCheck = nullptr;
-  if (SanOpts.has(SanitizerKind::Alignment)) {
-    llvm::Value *PtrIntValue =
-        Builder.CreatePtrToInt(PtrValue, IntPtrTy, "ptrint");
-
-    if (OffsetValue) {
-      bool IsOffsetZero = false;
-      if (const auto *CI = dyn_cast<llvm::ConstantInt>(OffsetValue))
-        IsOffsetZero = CI->isZero();
-
-      if (!IsOffsetZero)
-        PtrIntValue = Builder.CreateSub(PtrIntValue, OffsetValue, "offsetptr");
-    }
-
-    llvm::Value *Zero = llvm::ConstantInt::get(IntPtrTy, 0);
-    llvm::Value *Mask =
-        Builder.CreateSub(Alignment, llvm::ConstantInt::get(IntPtrTy, 1));
-    llvm::Value *MaskedPtr = Builder.CreateAnd(PtrIntValue, Mask, "maskedptr");
-    TheCheck = Builder.CreateICmpEQ(MaskedPtr, Zero, "maskcond");
-  }
-  llvm::Instruction *Assumption = Builder.CreateAlignmentAssumption(
-      CGM.getDataLayout(), PtrValue, Alignment, OffsetValue);
-
-  if (!SanOpts.has(SanitizerKind::Alignment))
-    return;
-  emitAlignmentAssumptionCheck(PtrValue, Ty, Loc, AssumptionLoc, Alignment,
-                               OffsetValue, TheCheck, Assumption);
-}
-
-void CodeGenFunction::emitAlignmentAssumption(llvm::Value *PtrValue,
-                                              const Expr *E,
-                                              SourceLocation AssumptionLoc,
-                                              llvm::Value *Alignment,
-                                              llvm::Value *OffsetValue) {
-  QualType Ty = E->getType();
-  SourceLocation Loc = E->getExprLoc();
-
-  emitAlignmentAssumption(PtrValue, Ty, Loc, AssumptionLoc, Alignment,
-                          OffsetValue);
+  Builder.CreateAlignmentAssumption(CGM.getDataLayout(), PtrValue, Alignment,
+                                    OffsetValue);
 }
 
 llvm::Value *CodeGenFunction::EmitAnnotationCall(llvm::Function *AnnotationFn,
@@ -2520,22 +2220,10 @@ Address CodeGenFunction::EmitFieldAnnotations(const FieldDecl *D,
 
 CodeGenFunction::CGCapturedStmtInfo::~CGCapturedStmtInfo() { }
 
-CodeGenFunction::SanitizerScope::SanitizerScope(CodeGenFunction *CGF)
-    : CGF(CGF) {
-  assert(!CGF->IsSanitizerScope);
-  CGF->IsSanitizerScope = true;
-}
-
-CodeGenFunction::SanitizerScope::~SanitizerScope() {
-  CGF->IsSanitizerScope = false;
-}
-
 void CodeGenFunction::InsertHelper(llvm::Instruction *I,
                                    const llvm::Twine &Name,
                                    llvm::BasicBlock::iterator InsertPt) const {
   LoopStack.InsertHelper(I);
-  if (IsSanitizerScope)
-    I->setNoSanitizeMetadata();
 }
 
 void CGBuilderInserter::InsertHelper(
@@ -2711,60 +2399,6 @@ void CodeGenFunction::EmitX86MultiVersionResolver(
   // If no generic/default, emit an unreachable.
   Builder.SetInsertPoint(CurBlock);
   EmitTrapCallAndMakeUnreachable();
-}
-
-// Loc - where the diagnostic will point, where in the source code this
-//  alignment has failed.
-// SecondaryLoc - if present (will be present if sufficiently different from
-//  Loc), the diagnostic will additionally point a "Note:" to this location.
-//  It should be the location where the __attribute__((assume_aligned))
-//  was written e.g.
-void CodeGenFunction::emitAlignmentAssumptionCheck(
-    llvm::Value *Ptr, QualType Ty, SourceLocation Loc,
-    SourceLocation SecondaryLoc, llvm::Value *Alignment,
-    llvm::Value *OffsetValue, llvm::Value *TheCheck,
-    llvm::Instruction *Assumption) {
-  assert(isa_and_nonnull<llvm::CallInst>(Assumption) &&
-         cast<llvm::CallInst>(Assumption)->getCalledOperand() ==
-             llvm::Intrinsic::getOrInsertDeclaration(Builder.getModule(),
-                                                     llvm::Intrinsic::assume) &&
-         "Assumption should be a call to llvm.assume().");
-  assert(&(Builder.GetInsertBlock()->back()) == Assumption &&
-         "Assumption should be the last instruction of the basic block, "
-         "since the basic block is still being generated.");
-
-  if (!SanOpts.has(SanitizerKind::Alignment))
-    return;
-
-  // Don't check pointers to volatile data. The behavior here is implementation-
-  // defined.
-  if (Ty->getPointeeType().isVolatileQualified())
-    return;
-
-  // We need to temorairly remove the assumption so we can insert the
-  // sanitizer check before it, else the check will be dropped by optimizations.
-  Assumption->removeFromParent();
-
-  {
-    auto CheckOrdinal = SanitizerKind::SO_Alignment;
-    auto CheckHandler = SanitizerHandler::AlignmentAssumption;
-    SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-
-    if (!OffsetValue)
-      OffsetValue = Builder.getInt1(false); // no offset.
-
-    llvm::Constant *StaticData[] = {EmitCheckSourceLocation(Loc),
-                                    EmitCheckSourceLocation(SecondaryLoc),
-                                    EmitCheckTypeDescriptor(Ty)};
-    llvm::Value *DynamicData[] = {Ptr, Alignment, OffsetValue};
-    EmitCheck({std::make_pair(TheCheck, CheckOrdinal)}, CheckHandler,
-              StaticData, DynamicData);
-  }
-
-  // We are now in the (new, empty) "cont" basic block.
-  // Reintroduce the assumption.
-  Builder.Insert(Assumption);
-  // FIXME: Assumption still has it's original basic block as it's Parent.
 }
 
 llvm::DebugLoc CodeGenFunction::SourceLocToDebugLoc(SourceLocation Location) {

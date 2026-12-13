@@ -1196,7 +1196,7 @@ void CodeGenFunction::ExpandTypeFromArgs(QualType Ty, LValue LV,
       // Perform a single step derived-to-base conversion.
       Address Base =
           GetAddressOfBaseClass(This, Ty->getAsCXXRecordDecl(), &BS, &BS + 1,
-                                /*NullCheckValue=*/false, SourceLocation());
+                                /*NullCheckValue=*/false);
       LValue SubLV = MakeAddrLValue(Base, BS->getType());
 
       // Recurse onto bases.
@@ -1252,7 +1252,7 @@ void CodeGenFunction::ExpandTypeToArgs(
       // Perform a single step derived-to-base conversion.
       Address Base =
           GetAddressOfBaseClass(This, Ty->getAsCXXRecordDecl(), &BS, &BS + 1,
-                                /*NullCheckValue=*/false, SourceLocation());
+                                /*NullCheckValue=*/false);
       CallArg BaseArg = CallArg(RValue::getAggregate(Base), BS->getType());
 
       // Recurse onto bases.
@@ -2061,13 +2061,6 @@ bool CodeGenModule::MayDropFunctionReturn(const ASTContext &Context,
 
 static bool HasStrictReturn(const CodeGenModule &Module, QualType RetTy,
                             const Decl *TargetDecl) {
-  // As-is msan can not tolerate noundef mismatch between caller and
-  // implementation. Mismatch is possible for e.g. indirect calls from C-caller
-  // into C++. Such mismatches lead to confusing false reports. To avoid
-  // expensive workaround on msan we enforce initialization event in uncommon
-  // cases where it's allowed.
-  if (Module.getLangOpts().Sanitize.has(SanitizerKind::Memory))
-    return true;
   // C++ explicitly makes returning undefined values UB. C's rule only applies
   // to used values, so we never mark them noundef for now.
   if (!Module.getLangOpts().CPlusPlus)
@@ -2084,11 +2077,10 @@ static bool HasStrictReturn(const CodeGenModule &Module, QualType RetTy,
   }
 
   // We don't want to be too aggressive with the return checking, unless
-  // it's explicit in the code opts or we're using an appropriate sanitizer.
-  // Try to respect what the programmer intended.
+  // it's explicit in the code opts. Try to respect what the programmer
+  // intended.
   return Module.getCodeGenOpts().StrictReturn ||
-         !Module.MayDropFunctionReturn(Module.getContext(), RetTy) ||
-         Module.getLangOpts().Sanitize.has(SanitizerKind::Return);
+         !Module.MayDropFunctionReturn(Module.getContext(), RetTy);
 }
 
 /// Add denormal-fp-math and denormal-fp-math-f32 as appropriate for the
@@ -3376,10 +3368,7 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
           if (!AVAttr)
             if (const auto *TOTy = OTy->getAs<TypedefType>())
               AVAttr = TOTy->getDecl()->getAttr<AlignValueAttr>();
-          if (AVAttr && !SanOpts.has(SanitizerKind::Alignment)) {
-            // If alignment-assumption sanitizer is enabled, we do *not* add
-            // alignment attribute here, but emit normal alignment assumption,
-            // so the UBSAN check could function.
+          if (AVAttr) {
             llvm::ConstantInt *AlignmentCI =
                 cast<llvm::ConstantInt>(EmitScalarExpr(AVAttr->getAlignment()));
             uint64_t AlignmentInt =
@@ -3712,7 +3701,7 @@ void CodeGenFunction::EmitFunctionEpilog(
     uint64_t RetKeyInstructionsSourceAtom) {
   if (FI.isNoReturn()) {
     // Noreturn functions don't return.
-    EmitUnreachable(EndLoc);
+    Builder.CreateUnreachable();
     return;
   }
 
@@ -3872,7 +3861,6 @@ void CodeGenFunction::EmitFunctionEpilog(
 
   llvm::Instruction *Ret;
   if (RV) {
-    EmitReturnValueCheck(RV);
     Ret = Builder.CreateRet(RV);
   } else {
     Ret = Builder.CreateRetVoid();
@@ -3886,70 +3874,6 @@ void CodeGenFunction::EmitFunctionEpilog(
     addInstToSpecificSourceAtom(Ret, Backup, RetKeyInstructionsSourceAtom);
   else
     addInstToNewSourceAtom(Ret, Backup);
-}
-
-void CodeGenFunction::EmitReturnValueCheck(llvm::Value *RV) {
-  // A current decl may not be available when emitting vtable thunks.
-  if (!CurCodeDecl)
-    return;
-
-  // If the return block isn't reachable, neither is this check, so don't emit
-  // it.
-  if (ReturnBlock.isValid() && ReturnBlock.getBlock()->use_empty())
-    return;
-
-  ReturnsNonNullAttr *RetNNAttr = nullptr;
-  if (SanOpts.has(SanitizerKind::ReturnsNonnullAttribute))
-    RetNNAttr = CurCodeDecl->getAttr<ReturnsNonNullAttr>();
-
-  if (!RetNNAttr && !requiresReturnValueNullabilityCheck())
-    return;
-
-  // Prefer the returns_nonnull attribute if it's present.
-  SourceLocation AttrLoc;
-  SanitizerKind::SanitizerOrdinal CheckKind;
-  SanitizerHandler Handler;
-  if (RetNNAttr) {
-    assert(!requiresReturnValueNullabilityCheck() &&
-           "Cannot check nullability and the nonnull attribute");
-    AttrLoc = RetNNAttr->getLocation();
-    CheckKind = SanitizerKind::SO_ReturnsNonnullAttribute;
-    Handler = SanitizerHandler::NonnullReturn;
-  } else {
-    if (auto *DD = dyn_cast<DeclaratorDecl>(CurCodeDecl))
-      if (auto *TSI = DD->getTypeSourceInfo())
-        if (auto FTL = TSI->getTypeLoc().getAsAdjusted<FunctionTypeLoc>())
-          AttrLoc = FTL.getReturnLoc().findNullabilityLoc();
-    CheckKind = SanitizerKind::SO_NullabilityReturn;
-    Handler = SanitizerHandler::NullabilityReturn;
-  }
-
-  SanitizerDebugLocation SanScope(this, {CheckKind}, Handler);
-
-  // Make sure the "return" source location is valid. If we're checking a
-  // nullability annotation, make sure the preconditions for the check are met.
-  llvm::BasicBlock *Check = createBasicBlock("nullcheck");
-  llvm::BasicBlock *NoCheck = createBasicBlock("no.nullcheck");
-  llvm::Value *SLocPtr = Builder.CreateLoad(ReturnLocation, "return.sloc.load");
-  llvm::Value *CanNullCheck = Builder.CreateIsNotNull(SLocPtr);
-  if (requiresReturnValueNullabilityCheck())
-    CanNullCheck =
-        Builder.CreateAnd(CanNullCheck, RetValNullabilityPrecondition);
-  Builder.CreateCondBr(CanNullCheck, Check, NoCheck);
-  EmitBlock(Check);
-
-  // Now do the null check.
-  llvm::Value *Cond = Builder.CreateIsNotNull(RV);
-  llvm::Constant *StaticData[] = {EmitCheckSourceLocation(AttrLoc)};
-  llvm::Value *DynamicData[] = {SLocPtr};
-  EmitCheck(std::make_pair(Cond, CheckKind), Handler, StaticData, DynamicData);
-
-  EmitBlock(NoCheck);
-
-#ifndef NDEBUG
-  // The return location should not be used after the check has been emitted.
-  ReturnLocation = Address::invalid();
-#endif
 }
 
 static bool isInAllocaArgument(CGCXXABI &ABI, QualType type) {
@@ -4034,67 +3958,6 @@ void CallArgList::freeArgumentMemory(CodeGenFunction &CGF) const {
     // Restore the stack after the call.
     CGF.Builder.CreateStackRestore(StackBase);
   }
-}
-
-void CodeGenFunction::EmitNonNullArgCheck(RValue RV, QualType ArgType,
-                                          SourceLocation ArgLoc,
-                                          AbstractCallee AC, unsigned ParmNum) {
-  if (!AC.getDecl() || !(SanOpts.has(SanitizerKind::NonnullAttribute) ||
-                         SanOpts.has(SanitizerKind::NullabilityArg)))
-    return;
-
-  // The param decl may be missing in a variadic function.
-  auto PVD = ParmNum < AC.getNumParams() ? AC.getParamDecl(ParmNum) : nullptr;
-  unsigned ArgNo = PVD ? PVD->getFunctionScopeIndex() : ParmNum;
-
-  // Prefer the nonnull attribute if it's present.
-  const NonNullAttr *NNAttr = nullptr;
-  if (SanOpts.has(SanitizerKind::NonnullAttribute))
-    NNAttr = getNonNullAttr(AC.getDecl(), PVD, ArgType, ArgNo);
-
-  bool CanCheckNullability = false;
-  if (SanOpts.has(SanitizerKind::NullabilityArg) && !NNAttr && PVD &&
-      !PVD->getType()->isRecordType()) {
-    auto Nullability = PVD->getType()->getNullability();
-    CanCheckNullability = Nullability &&
-                          *Nullability == NullabilityKind::NonNull &&
-                          PVD->getTypeSourceInfo();
-  }
-
-  if (!NNAttr && !CanCheckNullability)
-    return;
-
-  SourceLocation AttrLoc;
-  SanitizerKind::SanitizerOrdinal CheckKind;
-  SanitizerHandler Handler;
-  if (NNAttr) {
-    AttrLoc = NNAttr->getLocation();
-    CheckKind = SanitizerKind::SO_NonnullAttribute;
-    Handler = SanitizerHandler::NonnullArg;
-  } else {
-    AttrLoc = PVD->getTypeSourceInfo()->getTypeLoc().findNullabilityLoc();
-    CheckKind = SanitizerKind::SO_NullabilityArg;
-    Handler = SanitizerHandler::NullabilityArg;
-  }
-
-  SanitizerDebugLocation SanScope(this, {CheckKind}, Handler);
-  llvm::Value *Cond = EmitNonNullRValueCheck(RV, ArgType);
-  llvm::Constant *StaticData[] = {
-      EmitCheckSourceLocation(ArgLoc),
-      EmitCheckSourceLocation(AttrLoc),
-      llvm::ConstantInt::get(Int32Ty, ArgNo + 1),
-  };
-  EmitCheck(std::make_pair(Cond, CheckKind), Handler, StaticData, {});
-}
-
-void CodeGenFunction::EmitNonNullArgCheck(Address Addr, QualType ArgType,
-                                          SourceLocation ArgLoc,
-                                          AbstractCallee AC, unsigned ParmNum) {
-  if (!AC.getDecl() || !(SanOpts.has(SanitizerKind::NonnullAttribute) ||
-                         SanOpts.has(SanitizerKind::NullabilityArg)))
-    return;
-
-  EmitNonNullArgCheck(RValue::get(Addr, *this), ArgType, ArgLoc, AC, ParmNum);
 }
 
 // Check if the call is going to use the inalloca convention. This needs to
@@ -4219,12 +4082,8 @@ void CodeGenFunction::EmitCallArgs(
     assert(InitialArgSize + 1 == Args.size() &&
            "The code below depends on only adding one arg per EmitCallArg");
     (void)InitialArgSize;
-    // Since pointer argument are never emitted as LValue, it is safe to emit
-    // non-null argument check for r-value only.
     if (!Args.back().hasLValue()) {
       RValue RVArg = Args.back().getKnownRValue();
-      EmitNonNullArgCheck(RVArg, ArgTypes[Idx], (*Arg)->getExprLoc(), AC,
-                          ParamsToSkip + Idx);
       // @llvm.objectsize should never have side-effects and shouldn't need
       // destruction/cleanups, so we can safely "emit" it after its arg,
       // regardless of right-to-leftness
@@ -4584,7 +4443,7 @@ public:
   /// If we can, materialize the alignment as an attribute on return value.
   [[nodiscard]] llvm::AttributeList
   TryEmitAsCallSiteAttribute(const llvm::AttributeList &Attrs) {
-    if (!AA || OffsetCI || CGF.SanOpts.has(SanitizerKind::Alignment))
+    if (!AA || OffsetCI)
       return Attrs;
     const auto *AlignmentCI = dyn_cast<llvm::ConstantInt>(Alignment);
     if (!AlignmentCI)
@@ -4603,12 +4462,11 @@ public:
 
   /// Emit alignment assumption.
   /// This is a general fallback that we take if either there is an offset,
-  /// or the alignment is variable or we are sanitizing for alignment.
-  void EmitAsAnAssumption(SourceLocation Loc, QualType RetTy, RValue &Ret) {
+  /// or the alignment is variable.
+  void EmitAsAnAssumption(RValue &Ret) {
     if (!AA)
       return;
-    CGF.emitAlignmentAssumption(Ret.getScalarVal(), RetTy, Loc,
-                                AA->getLocation(), Alignment, OffsetCI);
+    CGF.emitAlignmentAssumption(Ret.getScalarVal(), Alignment, OffsetCI);
     AA = nullptr; // We're done. Disallow doing anything else.
   }
 };
@@ -5490,29 +5348,7 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     if (NeedSRetLifetimeEnd)
       PopCleanupBlock();
 
-    // Strip away the noreturn attribute to better diagnose unreachable UB.
-    if (SanOpts.has(SanitizerKind::Unreachable)) {
-      // Also remove from function since CallBase::hasFnAttr additionally checks
-      // attributes of the called function.
-      if (auto *F = CI->getCalledFunction())
-        F->removeFnAttr(llvm::Attribute::NoReturn);
-      CI->removeFnAttr(llvm::Attribute::NoReturn);
-
-      // Avoid incompatibility with ASan which relies on the `noreturn`
-      // attribute to insert handler calls.
-      if (SanOpts.hasOneOf(SanitizerKind::Address |
-                           SanitizerKind::KernelAddress)) {
-        SanitizerScope SanScope(this);
-        llvm::IRBuilder<>::InsertPointGuard IPGuard(Builder);
-        Builder.SetInsertPoint(CI);
-        auto *FnType = llvm::FunctionType::get(CGM.VoidTy, /*isVarArg=*/false);
-        llvm::FunctionCallee Fn =
-            CGM.CreateRuntimeFunction(FnType, "__asan_handle_no_return");
-        EmitNounwindRuntimeCall(Fn);
-      }
-    }
-
-    EmitUnreachable(Loc);
+    Builder.CreateUnreachable();
     Builder.ClearInsertionPoint();
 
     // FIXME: For now, emit a dummy basic block because expr emitters in
@@ -5708,8 +5544,8 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
 
   // Emit the assume_aligned check on the return value.
   if (Ret.isScalar() && TargetDecl) {
-    AssumeAlignedAttrEmitter.EmitAsAnAssumption(Loc, RetTy, Ret);
-    AllocAlignAttrEmitter.EmitAsAnAssumption(Loc, RetTy, Ret);
+    AssumeAlignedAttrEmitter.EmitAsAnAssumption(Ret);
+    AllocAlignAttrEmitter.EmitAsAnAssumption(Ret);
   }
 
   // Emit the end lifetime markers for any temporary allocas created for the
@@ -5747,10 +5583,8 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
 
 CGCallee CGCallee::prepareConcreteCallee(CodeGenFunction &CGF) const {
   if (isVirtual()) {
-    const CallExpr *CE = getVirtualCallExpr();
     return CGF.CGM.getCXXABI().getVirtualFunctionPointer(
-        CGF, getVirtualMethodDecl(), getThisAddress(), getVirtualFunctionType(),
-        CE ? CE->getBeginLoc() : SourceLocation());
+        CGF, getVirtualMethodDecl(), getThisAddress(), getVirtualFunctionType());
   }
 
   return *this;
