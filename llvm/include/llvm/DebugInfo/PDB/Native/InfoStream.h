@@ -33,7 +33,6 @@ public:
   const InfoStreamHeader *getHeader() const { return Header; }
 
   LLVM_ABI bool containsIdStream() const;
-  LLVM_ABI PdbRaw_ImplVer getVersion() const;
   LLVM_ABI codeview::GUID getGuid() const;
 
 private:

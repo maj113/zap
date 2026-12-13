@@ -377,14 +377,6 @@ struct MCSchedModel {
     return &SchedClassTable[this->SchedClassIdx[SchedClassIdx]];
   }
 
-  StringRef getSchedClassName(unsigned SchedClassIdx) const {
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-    return (*SchedClassNames)[SchedClassNameOffs[SchedClassIdx]];
-#else
-    return "<unknown>";
-#endif
-  }
-
   /// Returns the latency value for the scheduling class.
   LLVM_ABI static int computeInstrLatency(const MCSubtargetInfo &STI,
                                           const MCSchedClassDesc &SCDesc);
@@ -392,102 +384,14 @@ struct MCSchedModel {
   LLVM_ABI int computeInstrLatency(const MCSubtargetInfo &STI,
                                    unsigned SClass) const;
 
-  LLVM_ABI int computeInstrLatency(const MCSubtargetInfo &STI,
-                                   const MCInstrInfo &MCII,
-                                   const MCInst &Inst) const;
-
-  template <typename MCSubtargetInfo, typename MCInstrInfo,
-            typename InstrItineraryData, typename MCInstOrMachineInstr>
-  int computeInstrLatency(
-      const MCSubtargetInfo &STI, const MCInstrInfo &MCII,
-      const MCInstOrMachineInstr &Inst,
-      llvm::function_ref<const MCSchedClassDesc *(const MCSchedClassDesc *)>
-          ResolveVariantSchedClass =
-              [](const MCSchedClassDesc *SCDesc) { return SCDesc; }) const;
-
   // Returns the reciprocal throughput information from a MCSchedClassDesc.
   LLVM_ABI static double
   getReciprocalThroughput(const MCSubtargetInfo &STI,
                           const MCSchedClassDesc &SCDesc);
 
-  LLVM_ABI static double getReciprocalThroughput(unsigned SchedClass,
-                                                 const InstrItineraryData &IID);
-
-  LLVM_ABI double getReciprocalThroughput(const MCSubtargetInfo &STI,
-                                          const MCInstrInfo &MCII,
-                                          const MCInst &Inst) const;
-
-  /// Returns the maximum forwarding delay for register reads dependent on
-  /// writes of scheduling class WriteResourceIdx.
-  LLVM_ABI static unsigned
-  getForwardingDelayCycles(ArrayRef<MCReadAdvanceEntry> Entries,
-                           unsigned WriteResourceIdx = 0);
-
-  /// Returns the bypass delay cycle for the maximum latency write cycle
-  LLVM_ABI static unsigned getBypassDelayCycles(const MCSubtargetInfo &STI,
-                                                const MCSchedClassDesc &SCDesc);
-
-  /// Return the buffer size of the resource. If a positive scale factor
-  /// is provided and the original buffer size is > 1, the size is scaled
-  /// accordingly.
-  LLVM_ABI int getResourceBufferSize(unsigned ProcResourceIdx,
-                                     float ReservationStationScaleFactor) const;
-
-  /// Returns the -sched-model-reservation-station-scale-factor value.
-  LLVM_ABI static float
-  getReservationStationScaleFactor(const MCTargetOptions &Options);
-
   /// Returns the default initialized model.
   LLVM_ABI static const MCSchedModel Default;
 };
-
-// The first three are only template'd arguments so we can get away with leaving
-// them as incomplete types below. The third is a template over
-// MCInst/MachineInstr so as to avoid a layering violation here that would make
-// the MC layer depend on CodeGen.
-template <typename MCSubtargetInfo, typename MCInstrInfo,
-          typename InstrItineraryData, typename MCInstOrMachineInstr>
-int MCSchedModel::computeInstrLatency(
-    const MCSubtargetInfo &STI, const MCInstrInfo &MCII,
-    const MCInstOrMachineInstr &Inst,
-    llvm::function_ref<const MCSchedClassDesc *(const MCSchedClassDesc *)>
-        ResolveVariantSchedClass) const {
-  static const int NoInformationAvailable = -1;
-  // Check if we have a scheduling model for instructions.
-  if (!hasInstrSchedModel()) {
-    // Try to fall back to the itinerary model if the scheduling model doesn't
-    // have a scheduling table.  Note the default does not have a table.
-
-    llvm::StringRef CPU = STI.getCPU();
-
-    // Check if we have a CPU to get the itinerary information.
-    if (CPU.empty())
-      return NoInformationAvailable;
-
-    // Get itinerary information.
-    InstrItineraryData IID = STI.getInstrItineraryForCPU(CPU);
-    // Get the scheduling class of the requested instruction.
-    const MCInstrDesc &Desc = MCII.get(Inst.getOpcode());
-    unsigned SCClass = Desc.getSchedClass();
-
-    unsigned Latency = 0;
-
-    for (unsigned Idx = 0, IdxEnd = Inst.getNumOperands(); Idx != IdxEnd; ++Idx)
-      if (std::optional<unsigned> OperCycle = IID.getOperandCycle(SCClass, Idx))
-        Latency = std::max(Latency, *OperCycle);
-
-    return int(Latency);
-  }
-
-  unsigned SchedClass = MCII.get(Inst.getOpcode()).getSchedClass();
-  const MCSchedClassDesc *SCDesc = getSchedClassDesc(SchedClass);
-  SCDesc = ResolveVariantSchedClass(SCDesc);
-
-  if (!SCDesc || !SCDesc->isValid())
-    return NoInformationAvailable;
-
-  return MCSchedModel::computeInstrLatency(STI, *SCDesc);
-}
 
 } // namespace llvm
 

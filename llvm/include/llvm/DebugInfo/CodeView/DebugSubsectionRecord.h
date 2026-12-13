@@ -56,22 +56,12 @@ public:
   LLVM_ABI
   DebugSubsectionRecordBuilder(std::shared_ptr<DebugSubsection> Subsection);
 
-  /// Use this to copy existing subsections directly from source to destination.
-  /// For example, line table subsections in an object file only need to be
-  /// relocated before being copied into the PDB.
-  LLVM_ABI DebugSubsectionRecordBuilder(const DebugSubsectionRecord &Contents);
-
   LLVM_ABI uint32_t calculateSerializedLength() const;
   LLVM_ABI Error commit(BinaryStreamWriter &Writer,
                         CodeViewContainer Container) const;
 
 private:
-  /// The subsection to build. Will be null if Contents is non-empty.
   std::shared_ptr<DebugSubsection> Subsection;
-
-  /// The bytes of the subsection. Only non-empty if Subsection is null.
-  /// FIXME: Reduce the size of this.
-  DebugSubsectionRecord Contents;
 };
 
 } // end namespace codeview

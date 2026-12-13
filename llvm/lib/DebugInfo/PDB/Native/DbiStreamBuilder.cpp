@@ -35,8 +35,6 @@ void DbiStreamBuilder::setVersionHeader(PdbRaw_DbiVer V) { VerHeader = V; }
 
 void DbiStreamBuilder::setAge(uint32_t A) { Age = A; }
 
-void DbiStreamBuilder::setBuildNumber(uint16_t B) { BuildNumber = B; }
-
 void DbiStreamBuilder::setBuildNumber(uint8_t Major, uint8_t Minor) {
   BuildNumber = (uint16_t(Major) << DbiBuildNo::BuildMajorShift) &
                 DbiBuildNo::BuildMajorMask;
@@ -44,8 +42,6 @@ void DbiStreamBuilder::setBuildNumber(uint8_t Major, uint8_t Minor) {
                  DbiBuildNo::BuildMinorMask;
   BuildNumber |= DbiBuildNo::NewVersionFormatMask;
 }
-
-void DbiStreamBuilder::setMachineType(PDB_Machine M) { MachineType = M; }
 
 void DbiStreamBuilder::setMachineType(COFF::MachineTypes M) {
   // These enums are mirrors of each other, so we can just cast the value.

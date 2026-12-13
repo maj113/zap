@@ -346,14 +346,6 @@ void GSIStreamBuilder::addGlobalSymbol(const ProcRefSym &Sym) {
   serializeAndAddGlobal(Sym);
 }
 
-void GSIStreamBuilder::addGlobalSymbol(const DataSym &Sym) {
-  serializeAndAddGlobal(Sym);
-}
-
-void GSIStreamBuilder::addGlobalSymbol(const ConstantSym &Sym) {
-  serializeAndAddGlobal(Sym);
-}
-
 template <typename T>
 void GSIStreamBuilder::serializeAndAddGlobal(const T &Symbol) {
   T Copy(Symbol);

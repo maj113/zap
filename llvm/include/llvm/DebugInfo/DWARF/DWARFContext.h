@@ -337,15 +337,6 @@ public:
              WithColor::defaultWarningHandler,
          bool ThreadSafe = false);
 
-  static std::unique_ptr<DWARFContext>
-  create(const StringMap<std::unique_ptr<MemoryBuffer>> &Sections,
-         uint8_t AddrSize, bool isLittleEndian = sys::IsLittleEndianHost,
-         std::function<void(Error)> RecoverableErrorHandler =
-             WithColor::defaultErrorHandler,
-         std::function<void(Error)> WarningHandler =
-             WithColor::defaultWarningHandler,
-         bool ThreadSafe = false);
-
   /// Get address size from CUs.
   /// TODO: refactor compile_units() to make this const.
   uint8_t getCUAddrSize();
