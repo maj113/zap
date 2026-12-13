@@ -122,12 +122,12 @@ static void printIntegral(const TemplateArgument &TemplArg, raw_ostream &Out,
         Out << Val;
         break;
       default:
-        Out << "(" << T->getCanonicalTypeInternal().getAsString(Policy) << ")"
+        Out << "(" << T->getCanonicalTypeInternal().stream(Policy) << ")"
             << Val;
         break;
       }
     } else
-      Out << "(" << T->getCanonicalTypeInternal().getAsString(Policy) << ")"
+      Out << "(" << T->getCanonicalTypeInternal().stream(Policy) << ")"
           << Val;
   } else
     Out << Val;

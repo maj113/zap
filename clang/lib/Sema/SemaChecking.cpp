@@ -547,7 +547,9 @@ struct BuiltinDumpStructGenerator {
   }
 
   Expr *getTypeString(QualType T) {
-    return getStringLiteral(T.getAsString(Policy));
+    SmallString<64> Str;
+    llvm::raw_svector_ostream(Str) << T.stream(Policy);
+    return getStringLiteral(Str);
   }
 
   bool appendFormatSpecifier(QualType T, llvm::SmallVectorImpl<char> &Str) {

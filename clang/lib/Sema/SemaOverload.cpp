@@ -11970,19 +11970,13 @@ static void NoteBuiltinOperatorCandidate(Sema &S, StringRef Opc,
                                          SourceLocation OpLoc,
                                          OverloadCandidate *Cand) {
   assert(Cand->Conversions.size() <= 2 && "builtin operator is not binary");
-  std::string TypeStr("operator");
-  TypeStr += Opc;
-  TypeStr += "(";
-  TypeStr += Cand->BuiltinParamTypes[0].getAsString();
-  if (Cand->Conversions.size() == 1) {
-    TypeStr += ")";
-    S.Diag(OpLoc, diag::note_ovl_builtin_candidate) << TypeStr;
-  } else {
-    TypeStr += ", ";
-    TypeStr += Cand->BuiltinParamTypes[1].getAsString();
-    TypeStr += ")";
-    S.Diag(OpLoc, diag::note_ovl_builtin_candidate) << TypeStr;
-  }
+  SmallString<64> TypeStr;
+  llvm::raw_svector_ostream TypeOS(TypeStr);
+  TypeOS << "operator" << Opc << "(" << Cand->BuiltinParamTypes[0];
+  if (Cand->Conversions.size() != 1)
+    TypeOS << ", " << Cand->BuiltinParamTypes[1];
+  TypeOS << ")";
+  S.Diag(OpLoc, diag::note_ovl_builtin_candidate) << TypeStr.str();
 }
 
 static void NoteAmbiguousUserConversions(Sema &S, SourceLocation OpLoc,

@@ -3255,11 +3255,11 @@ std::string Sema::getAmbiguousPathsDisplayString(CXXBasePaths &Paths) {
     if (DisplayedPaths.insert(Path.back().SubobjectNumber).second) {
       // We haven't displayed a path to this particular base
       // class subobject yet.
-      PathDisplayStr += "\n    ";
-      PathDisplayStr += QualType(Context.getCanonicalTagType(Paths.getOrigin()))
-                            .getAsString();
+      llvm::raw_string_ostream PathOS(PathDisplayStr);
+      PathOS << "\n    "
+             << QualType(Context.getCanonicalTagType(Paths.getOrigin()));
       for (const CXXBasePathElement &Element : Path)
-        PathDisplayStr += " -> " + Element.Base->getType().getAsString();
+        PathOS << " -> " << Element.Base->getType();
     }
   }
 

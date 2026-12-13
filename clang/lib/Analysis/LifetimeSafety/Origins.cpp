@@ -380,7 +380,7 @@ void OriginManager::dump(OriginID OID, llvm::raw_ostream &OS) const {
     OS << "Unknown";
   }
   if (O.Ty)
-    OS << ", Type : " << QualType(O.Ty, 0).getAsString();
+    OS << ", Type : " << QualType(O.Ty, 0);
   OS << ")";
 }
 

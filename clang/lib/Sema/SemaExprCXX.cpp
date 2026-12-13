@@ -2049,8 +2049,10 @@ void Sema::diagnoseUnavailableAlignedAllocation(const FunctionDecl &FD,
     VersionTuple OSVersion = alignedAllocMinVersion(T.getOS());
 
     bool IsDelete = FD.getDeclName().isAnyOperatorDelete();
+    SmallString<64> FnType;
+    llvm::raw_svector_ostream(FnType) << FD.getType();
     Diag(Loc, diag::err_aligned_allocation_unavailable)
-        << IsDelete << FD.getType().getAsString() << OSName
+        << IsDelete << FnType.str() << OSName
         << OSVersion.getAsString() << OSVersion.empty();
     Diag(Loc, diag::note_silence_aligned_allocation_unavailable);
   }

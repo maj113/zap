@@ -346,7 +346,7 @@ void DeclPrinter::PrintConstructorInitializers(CXXConstructorDecl *CDecl,
     } else if (BMInitializer->isDelegatingInitializer()) {
       Out << CDecl->getDeclName();
     } else {
-      Out << QualType(BMInitializer->getBaseClass(), 0).getAsString(Policy);
+      Out << QualType(BMInitializer->getBaseClass(), 0).stream(Policy);
     }
 
     if (Expr *Init = BMInitializer->getInit()) {
@@ -549,7 +549,7 @@ void DeclPrinter::VisitTypeAliasDecl(TypeAliasDecl *D) {
   Out << "using " << *D;
   if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
     Out << ' ' << *Attrs;
-  Out << " = " << D->getTypeSourceInfo()->getType().getAsString(Policy);
+  Out << " = " << D->getTypeSourceInfo()->getType().stream(Policy);
 }
 
 void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
@@ -761,7 +761,8 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
           if (I)
             Proto += ", ";
 
-          Proto += FT->getExceptionType(I).getAsString(SubPolicy);
+          llvm::raw_string_ostream(Proto)
+              << FT->getExceptionType(I).stream(SubPolicy);
         }
       Proto += ")";
     } else if (FT && isNoexceptExceptionSpec(FT->getExceptionSpecType())) {
@@ -847,7 +848,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 void DeclPrinter::VisitFriendDecl(FriendDecl *D) {
   if (TypeSourceInfo *TSI = D->getFriendType()) {
     Out << "friend ";
-    Out << TSI->getType().getAsString(Policy);
+    Out << TSI->getType().stream(Policy);
   } else if (FunctionDecl *FD = dyn_cast<FunctionDecl>(D->getFriendDecl())) {
     Out << "friend ";
     VisitFunctionDecl(FD);
@@ -1143,7 +1144,7 @@ void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
           Print(AS);
           Out << " ";
         }
-        Out << Base->getType().getAsString(Policy);
+        Out << Base->getType().stream(Policy);
 
         if (Base->isPackExpansion())
           Out << "...";
@@ -1424,7 +1425,7 @@ void DeclPrinter::PrintObjCMethodType(ASTContext &Ctx,
       Out << getNullabilitySpelling(*nullability, true) << ' ';
   }
 
-  Out << Ctx.getUnqualifiedObjCPointerType(T).getAsString(Policy);
+  Out << Ctx.getUnqualifiedObjCPointerType(T).stream(Policy);
   Out << ')';
 }
 
@@ -1454,7 +1455,7 @@ void DeclPrinter::PrintObjCTypeParams(ObjCTypeParamList *Params) {
     Out << Param->getDeclName();
 
     if (Param->hasExplicitBound()) {
-      Out << " : " << Param->getUnderlyingType().getAsString(Policy);
+      Out << " : " << Param->getUnderlyingType().stream(Policy);
     }
   }
   Out << ">";
@@ -1518,8 +1519,10 @@ void DeclPrinter::VisitObjCImplementationDecl(ObjCImplementationDecl *OID) {
     eolnOut = true;
     Indentation += Policy.Indentation;
     for (const auto *I : OID->ivars()) {
-      Indent() << I->getASTContext().getUnqualifiedObjCPointerType(I->getType()).
-                    getAsString(Policy) << ' ' << *I << ";\n";
+      Indent() << I->getASTContext()
+                      .getUnqualifiedObjCPointerType(I->getType())
+                      .stream(Policy)
+               << ' ' << *I << ";\n";
     }
     Indentation -= Policy.Indentation;
     Out << "}\n";
@@ -1558,7 +1561,7 @@ void DeclPrinter::VisitObjCInterfaceDecl(ObjCInterfaceDecl *OID) {
   }
 
   if (SID)
-    Out << " : " << QualType(OID->getSuperClassType(), 0).getAsString(Policy);
+    Out << " : " << QualType(OID->getSuperClassType(), 0).stream(Policy);
 
   // Protocols?
   const ObjCList<ObjCProtocolDecl> &Protocols = OID->getReferencedProtocols();
@@ -1576,7 +1579,8 @@ void DeclPrinter::VisitObjCInterfaceDecl(ObjCInterfaceDecl *OID) {
     for (const auto *I : OID->ivars()) {
       Indent() << I->getASTContext()
                       .getUnqualifiedObjCPointerType(I->getType())
-                      .getAsString(Policy) << ' ' << *I << ";\n";
+                      .stream(Policy)
+               << ' ' << *I << ";\n";
     }
     Indentation -= Policy.Indentation;
     Out << "}\n";
@@ -1638,8 +1642,10 @@ void DeclPrinter::VisitObjCCategoryDecl(ObjCCategoryDecl *PID) {
     Out << "{\n";
     Indentation += Policy.Indentation;
     for (const auto *I : PID->ivars())
-      Indent() << I->getASTContext().getUnqualifiedObjCPointerType(I->getType()).
-                    getAsString(Policy) << ' ' << *I << ";\n";
+      Indent() << I->getASTContext()
+                      .getUnqualifiedObjCPointerType(I->getType())
+                      .stream(Policy)
+               << ' ' << *I << ";\n";
     Indentation -= Policy.Indentation;
     Out << "}\n";
   }
@@ -1762,10 +1768,11 @@ void DeclPrinter::VisitObjCPropertyDecl(ObjCPropertyDecl *PDecl) {
     (void) first; // Silence dead store warning due to idiomatic code.
     Out << ")";
   }
-  std::string TypeStr = PDecl->getASTContext().getUnqualifiedObjCPointerType(T).
-      getAsString(Policy);
+  SmallString<64> TypeStr;
+  llvm::raw_svector_ostream(TypeStr)
+      << PDecl->getASTContext().getUnqualifiedObjCPointerType(T).stream(Policy);
   Out << ' ' << TypeStr;
-  if (!StringRef(TypeStr).ends_with("*"))
+  if (!TypeStr.str().ends_with("*"))
     Out << ' ';
   Out << *PDecl;
   if (Policy.PolishForDeclaration)

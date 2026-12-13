@@ -372,7 +372,7 @@ namespace {
       else if (type == "VarDecl *")
         OS << "\" << get" << getUpperName() << "()->getName() << \"";
       else if (type == "TypeSourceInfo *")
-        OS << "\" << get" << getUpperName() << "().getAsString() << \"";
+        OS << "\" << get" << getUpperName() << "() << \"";
       else if (type == "ParamIdx")
         OS << "\" << get" << getUpperName() << "().getSourceIndex() << \"";
       else
@@ -392,8 +392,7 @@ namespace {
       } else if (type == "TypeSourceInfo *") {
         if (isOptional())
           OS << "    if (SA->get" << getUpperName() << "Loc())";
-        OS << "    OS << \" \" << SA->get" << getUpperName()
-           << "().getAsString();\n";
+        OS << "    OS << \" \" << SA->get" << getUpperName() << "();\n";
       } else if (type == "bool") {
         OS << "    if (SA->get" << getUpperName() << "()) OS << \" "
            << getUpperName() << "\";\n";

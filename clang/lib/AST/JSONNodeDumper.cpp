@@ -342,15 +342,19 @@ std::string JSONNodeDumper::createPointerRepresentation(const void *Ptr) {
 
 llvm::json::Object JSONNodeDumper::createQualType(QualType QT, bool Desugar) {
   SplitQualType SQT = QT.split();
-  std::string SQTS = QualType::getAsString(SQT, PrintPolicy);
-  llvm::json::Object Ret{{"qualType", SQTS}};
+  SmallString<64> SQTS;
+  llvm::raw_svector_ostream SQTOS(SQTS);
+  QualType::print(SQT, SQTOS, PrintPolicy, Twine());
+  llvm::json::Object Ret{{"qualType", SQTS.str().str()}};
 
   if (Desugar && !QT.isNull()) {
     SplitQualType DSQT = QT.getSplitDesugaredType();
     if (DSQT != SQT) {
-      std::string DSQTS = QualType::getAsString(DSQT, PrintPolicy);
-      if (DSQTS != SQTS)
-        Ret["desugaredQualType"] = DSQTS;
+      SmallString<64> DSQTS;
+      llvm::raw_svector_ostream DSQTOS(DSQTS);
+      QualType::print(DSQT, DSQTOS, PrintPolicy, Twine());
+      if (DSQTS.str() != SQTS.str())
+        Ret["desugaredQualType"] = DSQTS.str().str();
     }
     if (const auto *TT = QT->getAs<TypedefType>())
       Ret["typeAliasDeclId"] = createPointerRepresentation(TT->getDecl());
