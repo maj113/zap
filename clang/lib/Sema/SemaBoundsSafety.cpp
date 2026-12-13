@@ -320,13 +320,13 @@ static bool CheckAssignmentToCountAttrPtrWithIncompletePointeeTy(
   if (!CATy)
     return true;
 
-  std::string AssigneeStr;
+  SmallString<64> AssigneeStr;
   if (Assignee) {
-    if (ShowFullyQualifiedAssigneeName) {
-      AssigneeStr = Assignee->getQualifiedNameAsString();
-    } else {
-      AssigneeStr = Assignee->getNameAsString();
-    }
+    llvm::raw_svector_ostream OS(AssigneeStr);
+    if (ShowFullyQualifiedAssigneeName)
+      Assignee->printQualifiedName(OS);
+    else
+      OS << Assignee->getDeclName();
   }
 
   S.Diag(Loc, diag::err_counted_by_on_incomplete_type_on_assign)

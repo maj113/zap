@@ -11188,7 +11188,7 @@ void Sema::CheckStrncatArguments(const CallExpr *CE,
 }
 
 namespace {
-void CheckFreeArgumentsOnLvalue(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsOnLvalue(Sema &S, StringRef CalleeName,
                                 const UnaryOperator *UnaryExpr, const Decl *D) {
   if (isa<FieldDecl, FunctionDecl, VarDecl>(D)) {
     S.Diag(UnaryExpr->getBeginLoc(), diag::warn_free_nonheap_object)
@@ -11197,7 +11197,7 @@ void CheckFreeArgumentsOnLvalue(Sema &S, const std::string &CalleeName,
   }
 }
 
-void CheckFreeArgumentsAddressof(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsAddressof(Sema &S, StringRef CalleeName,
                                  const UnaryOperator *UnaryExpr) {
   if (const auto *Lvalue = dyn_cast<DeclRefExpr>(UnaryExpr->getSubExpr())) {
     const Decl *D = Lvalue->getDecl();
@@ -11212,7 +11212,7 @@ void CheckFreeArgumentsAddressof(Sema &S, const std::string &CalleeName,
                                       Lvalue->getMemberDecl());
 }
 
-void CheckFreeArgumentsPlus(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsPlus(Sema &S, StringRef CalleeName,
                             const UnaryOperator *UnaryExpr) {
   const auto *Lambda = dyn_cast<LambdaExpr>(
       UnaryExpr->getSubExpr()->IgnoreImplicitAsWritten()->IgnoreParens());
@@ -11223,7 +11223,7 @@ void CheckFreeArgumentsPlus(Sema &S, const std::string &CalleeName,
       << CalleeName << 2 /*object: lambda expression*/;
 }
 
-void CheckFreeArgumentsStackArray(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsStackArray(Sema &S, StringRef CalleeName,
                                   const DeclRefExpr *Lvalue) {
   const auto *Var = dyn_cast<VarDecl>(Lvalue->getDecl());
   if (Var == nullptr)
@@ -11233,7 +11233,7 @@ void CheckFreeArgumentsStackArray(Sema &S, const std::string &CalleeName,
       << CalleeName << 0 /*object: */ << Var;
 }
 
-void CheckFreeArgumentsCast(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsCast(Sema &S, StringRef CalleeName,
                             const CastExpr *Cast) {
   SmallString<128> SizeString;
   llvm::raw_svector_ostream OS(SizeString);
@@ -11265,8 +11265,9 @@ void CheckFreeArgumentsCast(Sema &S, const std::string &CalleeName,
 } // namespace
 
 void Sema::CheckFreeArguments(const CallExpr *E) {
-  const std::string CalleeName =
-      cast<FunctionDecl>(E->getCalleeDecl())->getQualifiedNameAsString();
+  SmallString<64> CalleeName;
+  llvm::raw_svector_ostream CalleeOS(CalleeName);
+  cast<FunctionDecl>(E->getCalleeDecl())->printQualifiedName(CalleeOS);
 
   { // Prefer something that doesn't involve a cast to make things simpler.
     const Expr *Arg = E->getArg(0)->IgnoreParenCasts();

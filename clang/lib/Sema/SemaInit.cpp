@@ -9105,7 +9105,7 @@ static void DiagnoseNarrowingInInitList(Sema &S,
     // fixit doesn't break code using types like int64_t.
     //
     // FIXME: This will break if the typedef requires qualification.  But
-    // getQualifiedNameAsString() includes non-machine-parsable components.
+    // printQualifiedName() includes non-machine-parsable components.
     OS << *TT->getDecl();
   } else if (const BuiltinType *BT = EntityType->getAs<BuiltinType>())
     OS << BT->getName(S.getLangOpts());

@@ -13498,9 +13498,13 @@ static bool DiagnoseTwoPhaseLookup(
           // Never suggest declaring a function within a namespace with a
           // reserved name, like __gnu_cxx.
           NamespaceDecl *NS = dyn_cast<NamespaceDecl>(*it);
-          if (NS &&
-              NS->getQualifiedNameAsString().find("__") != std::string::npos)
-            continue;
+          if (NS) {
+            SmallString<64> NSName;
+            llvm::raw_svector_ostream OS(NSName);
+            NS->printQualifiedName(OS);
+            if (NSName.str().contains("__"))
+              continue;
+          }
 
           SuggestedNamespaces.insert(*it);
         }

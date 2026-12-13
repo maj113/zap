@@ -1875,9 +1875,12 @@ static bool IsMicrosoftUsingDeclarationAccessBug(Sema& S,
       if (Entity.getTargetDecl()->getAccess() == AS_private &&
           (OrigDecl->getAccess() == AS_public ||
            OrigDecl->getAccess() == AS_protected)) {
+        SmallString<64> UsingName, OrigName;
+        llvm::raw_svector_ostream UsingOS(UsingName), OrigOS(OrigName);
+        UD->printQualifiedName(UsingOS);
+        OrigDecl->printQualifiedName(OrigOS);
         S.Diag(AccessLoc, diag::ext_ms_using_declaration_inaccessible)
-            << UD->getQualifiedNameAsString()
-            << OrigDecl->getQualifiedNameAsString();
+            << UsingName.str() << OrigName.str();
         return true;
       }
     }

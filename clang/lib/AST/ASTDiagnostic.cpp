@@ -1805,12 +1805,14 @@ class TemplateDiff {
                              bool FromDefault, bool ToDefault, bool Same) {
     assert((FromTD || ToTD) && "Only one template argument may be missing.");
 
-    std::string FromName =
-        std::string(FromTD ? FromTD->getName() : "(no argument)");
-    std::string ToName = std::string(ToTD ? ToTD->getName() : "(no argument)");
-    if (FromTD && ToTD && FromName == ToName) {
-      FromName = FromTD->getQualifiedNameAsString();
-      ToName = ToTD->getQualifiedNameAsString();
+    SmallString<64> FromName(FromTD ? FromTD->getName() : "(no argument)");
+    SmallString<64> ToName(ToTD ? ToTD->getName() : "(no argument)");
+    if (FromTD && ToTD && FromName.str() == ToName.str()) {
+      FromName.clear();
+      ToName.clear();
+      llvm::raw_svector_ostream FromOS(FromName), ToOS(ToName);
+      FromTD->printQualifiedName(FromOS);
+      ToTD->printQualifiedName(ToOS);
     }
 
     if (Same) {

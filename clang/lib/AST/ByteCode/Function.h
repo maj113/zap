@@ -142,13 +142,12 @@ public:
     return getExpr()->getType();
   }
 
-  /// Returns the name of the function decl this code
-  /// was generated for.
-  std::string getName() const {
+  /// Prints the name of the function decl this code was generated for.
+  void printName(llvm::raw_ostream &OS) const {
     if (!Source || !getDecl())
-      return "<<expr>>";
-
-    return getDecl()->getQualifiedNameAsString();
+      OS << "<<expr>>";
+    else
+      getDecl()->printQualifiedName(OS);
   }
 
   /// Returns a parameter descriptor.
