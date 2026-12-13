@@ -209,14 +209,6 @@ private:
   }
 };
 
-/// fouts() - This returns a reference to a formatted_raw_ostream for
-/// standard output.  Use it like: fouts() << "foo" << "bar";
-LLVM_ABI formatted_raw_ostream &fouts();
-
-/// ferrs() - This returns a reference to a formatted_raw_ostream for
-/// standard error.  Use it like: ferrs() << "foo" << "bar";
-LLVM_ABI formatted_raw_ostream &ferrs();
-
 /// fdbgs() - This returns a reference to a formatted_raw_ostream for
 /// debug output.  Use it like: fdbgs() << "foo" << "bar";
 LLVM_ABI formatted_raw_ostream &fdbgs();

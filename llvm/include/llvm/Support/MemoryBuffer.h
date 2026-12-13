@@ -105,14 +105,6 @@ public:
   static ErrorOr<std::unique_ptr<MemoryBuffer, std::default_delete<MemoryBuffer>>>
   getFileAsStream(const Twine &Filename);
 
-  /// Given an already-open file descriptor, map some slice of it into a
-  /// MemoryBuffer. The slice is specified by an \p Offset and \p MapSize.
-  /// Since this is in the middle of a file, the buffer is not null terminated.
-  static ErrorOr<std::unique_ptr<MemoryBuffer, std::default_delete<MemoryBuffer>>>
-  getOpenFileSlice(sys::fs::file_t FD, const Twine &Filename, uint64_t MapSize,
-                   int64_t Offset, bool IsVolatile = false,
-                   MaybeAlign Alignment = MaybeAlign());
-
   /// Given an already-open file descriptor, read the file and return a
   /// MemoryBuffer.
   ///
@@ -150,12 +142,6 @@ public:
   getFileOrSTDIN(const Twine &Filename, bool IsText = false,
                  bool RequiresNullTerminator = true,
                  MaybeAlign Alignment = MaybeAlign());
-
-  /// Map a subrange of the specified file as a MemoryBuffer.
-  static ErrorOr<std::unique_ptr<MemoryBuffer, std::default_delete<MemoryBuffer>>>
-  getFileSlice(const Twine &Filename, uint64_t MapSize, uint64_t Offset,
-               bool IsVolatile = false,
-               MaybeAlign Alignment = MaybeAlign());
 
   //===--------------------------------------------------------------------===//
   // Provided for performance analysis.
@@ -203,12 +189,6 @@ public:
   getFile(const Twine &Filename, bool IsVolatile = false,
           MaybeAlign Alignment = MaybeAlign());
 
-  /// Map a subrange of the specified file as a WritableMemoryBuffer.
-  LLVM_ABI static ErrorOr<std::unique_ptr<WritableMemoryBuffer, std::default_delete<WritableMemoryBuffer>>>
-  getFileSlice(const Twine &Filename, uint64_t MapSize, uint64_t Offset,
-               bool IsVolatile = false,
-               MaybeAlign Alignment = MaybeAlign());
-
   /// Allocate a new MemoryBuffer of the specified size that is not initialized.
   /// Note that the caller should initialize the memory allocated by this
   /// method. The memory is owned by the MemoryBuffer object.
@@ -234,52 +214,6 @@ private:
   using MemoryBuffer::getMemBuffer;
   using MemoryBuffer::getMemBufferCopy;
   using MemoryBuffer::getOpenFile;
-  using MemoryBuffer::getOpenFileSlice;
-  using MemoryBuffer::getSTDIN;
-};
-
-/// This class is an extension of MemoryBuffer, which allows write access to
-/// the underlying contents and committing those changes to the original source.
-/// It only supports creation methods that are guaranteed to produce a writable
-/// buffer.  For example, mapping a file read-only is not supported.
-class WriteThroughMemoryBuffer : public MemoryBuffer {
-protected:
-  WriteThroughMemoryBuffer() = default;
-
-public:
-  using MemoryBuffer::getBuffer;
-  using MemoryBuffer::getBufferEnd;
-  using MemoryBuffer::getBufferStart;
-
-  // const_cast is well-defined here, because the underlying buffer is
-  // guaranteed to have been initialized with a mutable buffer.
-  char *getBufferStart() {
-    return const_cast<char *>(MemoryBuffer::getBufferStart());
-  }
-  char *getBufferEnd() {
-    return const_cast<char *>(MemoryBuffer::getBufferEnd());
-  }
-  MutableArrayRef<char> getBuffer() {
-    return {getBufferStart(), getBufferEnd()};
-  }
-
-  LLVM_ABI static ErrorOr<std::unique_ptr<WriteThroughMemoryBuffer, std::default_delete<WriteThroughMemoryBuffer>>>
-  getFile(const Twine &Filename, int64_t FileSize = -1);
-
-  /// Map a subrange of the specified file as a ReadWriteMemoryBuffer.
-  LLVM_ABI static ErrorOr<std::unique_ptr<WriteThroughMemoryBuffer, std::default_delete<WriteThroughMemoryBuffer>>>
-  getFileSlice(const Twine &Filename, uint64_t MapSize, uint64_t Offset);
-
-private:
-  // Hide these base class factory function so one can't write
-  //   WritableMemoryBuffer::getXXX()
-  // and be surprised that he got a read-only Buffer.
-  using MemoryBuffer::getFileAsStream;
-  using MemoryBuffer::getFileOrSTDIN;
-  using MemoryBuffer::getMemBuffer;
-  using MemoryBuffer::getMemBufferCopy;
-  using MemoryBuffer::getOpenFile;
-  using MemoryBuffer::getOpenFileSlice;
   using MemoryBuffer::getSTDIN;
 };
 
