@@ -76,7 +76,7 @@ library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes AutoUpgrade 
     FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder IRPrintingPasses SSAContext InlineAsm
     Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
     MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch ParallelFunctionPassAdaptor Pass
-    PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary ReplaceConstant StructuralHash Type
+    PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary ReplaceConstant Type
     TypeFinder Use User Value ValueSymbolTable VectorTypeUtils Verifier VFABIDemangler
     RuntimeLibcalls
     INCLUDES llvm/lib/IR FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
