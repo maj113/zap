@@ -55,7 +55,6 @@ add_llvm_component_library(LLVMCore
   Mangler.cpp
   Metadata.cpp
   Module.cpp
-  NVVMIntrinsicUtils.cpp
   Operator.cpp
   PatternMatch.cpp
   Pass.cpp
