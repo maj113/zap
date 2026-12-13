@@ -22,18 +22,13 @@
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
-#include <cassert>
-#include <cstdint>
+#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 #include <cstdlib>
-#include <functional>
-#include <memory>
-#include <new>
-#include <optional>
-#include <string>
-#include <system_error>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -49,12 +44,7 @@ public:
   virtual void log(raw_ostream &OS) const = 0;
 
   /// Return the error message as a string.
-  virtual std::string message() const {
-    std::string Msg;
-    raw_string_ostream OS(Msg);
-    log(OS);
-    return Msg;
-  }
+  virtual std::string message() const;
 
   /// Convert this error to a std::error_code.
   ///
@@ -84,6 +74,49 @@ private:
 
   static char ID;
 };
+
+/// The owner of an ErrorInfoBase, as a std::unique_ptr<ErrorInfoBase> would
+/// own it (this header does not include <memory>).
+class ErrorInfoPtr {
+  ErrorInfoBase *Ptr = nullptr;
+
+public:
+  ErrorInfoPtr() = default;
+  explicit ErrorInfoPtr(ErrorInfoBase *P) : Ptr(P) {}
+  ErrorInfoPtr(ErrorInfoPtr &&Other) : Ptr(Other.release()) {}
+  ErrorInfoPtr &operator=(ErrorInfoPtr &&Other) {
+    reset(Other.release());
+    return *this;
+  }
+  ErrorInfoPtr(const ErrorInfoPtr &) = delete;
+  ErrorInfoPtr &operator=(const ErrorInfoPtr &) = delete;
+  ~ErrorInfoPtr() { delete Ptr; }
+
+  ErrorInfoBase *get() const { return Ptr; }
+  ErrorInfoBase *release() {
+    ErrorInfoBase *P = Ptr;
+    Ptr = nullptr;
+    return P;
+  }
+  void reset(ErrorInfoBase *P = nullptr) {
+    ErrorInfoBase *Old = Ptr;
+    Ptr = P;
+    delete Old;
+  }
+  ErrorInfoBase &operator*() const { return *Ptr; }
+  ErrorInfoBase *operator->() const { return Ptr; }
+  explicit operator bool() const { return Ptr != nullptr; }
+};
+
+namespace detail {
+/// A std::unique_ptr to an ErrorInfoBase or a class derived from it.
+template <typename P, typename = void>
+inline constexpr bool IsErrorInfoOwner = false;
+template <typename P>
+inline constexpr bool IsErrorInfoOwner<
+    P, void_t<typename P::deleter_type, decltype(declval<P &>().release())>> =
+    is_convertible_v<decltype(declval<P &>().release()), ErrorInfoBase *>;
+} // namespace detail
 
 /// Lightweight error class with error context and mandatory checking.
 ///
@@ -198,9 +231,18 @@ public:
     *this = std::move(Other);
   }
 
-  /// Create an error value. Prefer using the 'make_error' function, but
-  /// this constructor can be useful when "re-throwing" errors from handlers.
-  Error(std::unique_ptr<ErrorInfoBase> Payload) {
+  /// Create an error value from a std::unique_ptr to an ErrorInfoBase. Prefer
+  /// using the 'make_error' function, but this constructor can be useful when
+  /// "re-throwing" errors from handlers.
+  template <typename UniquePtr,
+            typename = enable_if_t<detail::IsErrorInfoOwner<UniquePtr>>>
+  Error(UniquePtr Payload) {
+    setPtr(Payload.release());
+    setChecked(false);
+  }
+
+  /// Create an error value that owns \p Payload.
+  Error(ErrorInfoPtr Payload) {
     setPtr(Payload.release());
     setChecked(false);
   }
@@ -310,8 +352,8 @@ private:
 #endif
   }
 
-  std::unique_ptr<ErrorInfoBase> takePayload() {
-    std::unique_ptr<ErrorInfoBase> Tmp(getPtr());
+  ErrorInfoPtr takePayload() {
+    ErrorInfoPtr Tmp(getPtr());
     setPtr(nullptr);
     setChecked(true);
     return Tmp;
@@ -338,7 +380,7 @@ inline ErrorSuccess Error::success() { return ErrorSuccess(); }
 /// Make a Error instance representing failure using the given error info
 /// type.
 template <typename ErrT, typename... ArgTs> Error make_error(ArgTs &&... Args) {
-  return Error(std::make_unique<ErrT>(std::forward<ArgTs>(Args)...));
+  return Error(ErrorInfoPtr(new ErrT(std::forward<ArgTs>(Args)...)));
 }
 
 /// Base class for user error types. Users should declare their error types
@@ -394,8 +436,7 @@ public:
   static char ID;
 
 private:
-  ErrorList(std::unique_ptr<ErrorInfoBase> Payload1,
-            std::unique_ptr<ErrorInfoBase> Payload2) {
+  ErrorList(ErrorInfoPtr Payload1, ErrorInfoPtr Payload2) {
     assert(!Payload1->isA<ErrorList>() && !Payload2->isA<ErrorList>() &&
            "ErrorList constructor payloads should be singleton errors");
     Payloads.push_back(std::move(Payload1));
@@ -429,11 +470,11 @@ private:
       E2List.Payloads.insert(E2List.Payloads.begin(), E1.takePayload());
       return E2;
     }
-    return Error(std::unique_ptr<ErrorList>(
-        new ErrorList(E1.takePayload(), E2.takePayload())));
+    return Error(
+        ErrorInfoPtr(new ErrorList(E1.takePayload(), E2.takePayload())));
   }
 
-  std::vector<std::unique_ptr<ErrorInfoBase>> Payloads;
+  SmallVector<ErrorInfoPtr, 2> Payloads;
 };
 
 /// Concatenate errors. The resulting Error is unchecked, and contains the
@@ -488,9 +529,17 @@ template <class T> class [[nodiscard]] Expected {
 
   static constexpr bool isRef = std::is_reference_v<T>;
 
-  using wrap = std::reference_wrapper<std::remove_reference_t<T>>;
+  /// A reference, held as a pointer, as std::reference_wrapper holds it.
+  class wrap {
+    std::remove_reference_t<T> *Ptr;
 
-  using error_type = std::unique_ptr<ErrorInfoBase>;
+  public:
+    wrap(std::remove_reference_t<T> &Ref) : Ptr(&Ref) {}
+    std::remove_reference_t<T> &get() const { return *Ptr; }
+    operator std::remove_reference_t<T> &() const { return *Ptr; }
+  };
+
+  using error_type = ErrorInfoPtr;
 
 public:
   using storage_type = std::conditional_t<isRef, wrap, T>;
@@ -771,8 +820,8 @@ inline void cantFail(Error Err, const char *Msg = nullptr) {
     if (!Msg)
       Msg = "Failure value returned from cantFail wrapped call";
 #ifndef NDEBUG
-    std::string Str;
-    raw_string_ostream OS(Str);
+    SmallString<128> Str;
+    raw_svector_ostream OS(Str);
     OS << Msg << "\n" << Err;
     Msg = Str.c_str();
 #endif
@@ -801,8 +850,8 @@ T cantFail(Expected<T> ValOrErr, const char *Msg = nullptr) {
     if (!Msg)
       Msg = "Failure value returned from cantFail wrapped call";
 #ifndef NDEBUG
-    std::string Str;
-    raw_string_ostream OS(Str);
+    SmallString<128> Str;
+    raw_svector_ostream OS(Str);
     auto E = ValOrErr.takeError();
     OS << Msg << "\n" << E;
     Msg = Str.c_str();
@@ -855,8 +904,8 @@ T& cantFail(Expected<T&> ValOrErr, const char *Msg = nullptr) {
     if (!Msg)
       Msg = "Failure value returned from cantFail wrapped call";
 #ifndef NDEBUG
-    std::string Str;
-    raw_string_ostream OS(Str);
+    SmallString<128> Str;
+    raw_svector_ostream OS(Str);
     auto E = ValOrErr.takeError();
     OS << Msg << "\n" << E;
     Msg = Str.c_str();
@@ -880,7 +929,7 @@ public:
   }
 
   template <typename HandlerT>
-  static Error apply(HandlerT &&H, std::unique_ptr<ErrorInfoBase> E) {
+  static Error apply(HandlerT &&H, ErrorInfoPtr E) {
     assert(appliesTo(*E) && "Applying incorrect handler");
     return H(static_cast<ErrT &>(*E));
   }
@@ -894,41 +943,43 @@ public:
   }
 
   template <typename HandlerT>
-  static Error apply(HandlerT &&H, std::unique_ptr<ErrorInfoBase> E) {
+  static Error apply(HandlerT &&H, ErrorInfoPtr E) {
     assert(appliesTo(*E) && "Applying incorrect handler");
     H(static_cast<ErrT &>(*E));
     return Error::success();
   }
 };
 
-/// Specialization for functions of the form 'Error (std::unique_ptr<ErrT>)'.
+/// Specialization for functions of the form 'Error (std::unique_ptr<ErrT, std::default_delete<ErrT>>)'.
 template <typename ErrT>
-class ErrorHandlerTraits<Error (&)(std::unique_ptr<ErrT>)> {
+class ErrorHandlerTraits<Error (&)(std::unique_ptr<ErrT, std::default_delete<ErrT>>)> {
 public:
   static bool appliesTo(const ErrorInfoBase &E) {
     return E.template isA<ErrT>();
   }
 
   template <typename HandlerT>
-  static Error apply(HandlerT &&H, std::unique_ptr<ErrorInfoBase> E) {
+  static Error apply(HandlerT &&H, ErrorInfoPtr E) {
     assert(appliesTo(*E) && "Applying incorrect handler");
-    std::unique_ptr<ErrT> SubE(static_cast<ErrT *>(E.release()));
+    std::unique_ptr<ErrT, std::default_delete<ErrT>> SubE(
+        static_cast<ErrT *>(E.release()));
     return H(std::move(SubE));
   }
 };
 
-/// Specialization for functions of the form 'void (std::unique_ptr<ErrT>)'.
+/// Specialization for functions of the form 'void (std::unique_ptr<ErrT, std::default_delete<ErrT>>)'.
 template <typename ErrT>
-class ErrorHandlerTraits<void (&)(std::unique_ptr<ErrT>)> {
+class ErrorHandlerTraits<void (&)(std::unique_ptr<ErrT, std::default_delete<ErrT>>)> {
 public:
   static bool appliesTo(const ErrorInfoBase &E) {
     return E.template isA<ErrT>();
   }
 
   template <typename HandlerT>
-  static Error apply(HandlerT &&H, std::unique_ptr<ErrorInfoBase> E) {
+  static Error apply(HandlerT &&H, ErrorInfoPtr E) {
     assert(appliesTo(*E) && "Applying incorrect handler");
-    std::unique_ptr<ErrT> SubE(static_cast<ErrT *>(E.release()));
+    std::unique_ptr<ErrT, std::default_delete<ErrT>> SubE(
+        static_cast<ErrT *>(E.release()));
     H(std::move(SubE));
     return Error::success();
   }
@@ -955,23 +1006,23 @@ class ErrorHandlerTraits<RetT (C::*)(const ErrT &) const>
     : public ErrorHandlerTraits<RetT (&)(ErrT &)> {};
 
 /// Specialization for member functions of the form
-/// 'RetT (std::unique_ptr<ErrT>)'.
+/// 'RetT (std::unique_ptr<ErrT, std::default_delete<ErrT>>)'.
 template <typename C, typename RetT, typename ErrT>
-class ErrorHandlerTraits<RetT (C::*)(std::unique_ptr<ErrT>)>
-    : public ErrorHandlerTraits<RetT (&)(std::unique_ptr<ErrT>)> {};
+class ErrorHandlerTraits<RetT (C::*)(std::unique_ptr<ErrT, std::default_delete<ErrT>>)>
+    : public ErrorHandlerTraits<RetT (&)(std::unique_ptr<ErrT, std::default_delete<ErrT>>)> {};
 
 /// Specialization for member functions of the form
-/// 'RetT (std::unique_ptr<ErrT>) const'.
+/// 'RetT (std::unique_ptr<ErrT, std::default_delete<ErrT>>) const'.
 template <typename C, typename RetT, typename ErrT>
-class ErrorHandlerTraits<RetT (C::*)(std::unique_ptr<ErrT>) const>
-    : public ErrorHandlerTraits<RetT (&)(std::unique_ptr<ErrT>)> {};
+class ErrorHandlerTraits<RetT (C::*)(std::unique_ptr<ErrT, std::default_delete<ErrT>>) const>
+    : public ErrorHandlerTraits<RetT (&)(std::unique_ptr<ErrT, std::default_delete<ErrT>>)> {};
 
-inline Error handleErrorImpl(std::unique_ptr<ErrorInfoBase> Payload) {
+inline Error handleErrorImpl(ErrorInfoPtr Payload) {
   return Error(std::move(Payload));
 }
 
 template <typename HandlerT, typename... HandlerTs>
-Error handleErrorImpl(std::unique_ptr<ErrorInfoBase> Payload,
+Error handleErrorImpl(ErrorInfoPtr Payload,
                       HandlerT &&Handler, HandlerTs &&... Handlers) {
   if (ErrorHandlerTraits<HandlerT>::appliesTo(*Payload))
     return ErrorHandlerTraits<HandlerT>::apply(std::forward<HandlerT>(Handler),
@@ -991,7 +1042,7 @@ Error handleErrors(Error E, HandlerTs &&... Hs) {
   if (!E)
     return Error::success();
 
-  std::unique_ptr<ErrorInfoBase> Payload = E.takePayload();
+  ErrorInfoPtr Payload = E.takePayload();
 
   if (Payload->isA<ErrorList>()) {
     ErrorList &List = static_cast<ErrorList &>(*Payload);
@@ -1118,7 +1169,7 @@ template <typename T> std::optional<T> expectedToOptional(Expected<T> &&E) {
   if (E)
     return std::move(*E);
   consumeError(E.takeError());
-  return std::nullopt;
+  return {};
 }
 
 /// Helper for converting an Error to a bool.
@@ -1212,18 +1263,20 @@ class LLVM_ABI ECError : public ErrorInfo<ECError> {
   void anchor() override;
 
 public:
-  void setErrorCode(std::error_code EC) { this->EC = EC; }
-  std::error_code convertToErrorCode() const override { return EC; }
-  void log(raw_ostream &OS) const override { OS << EC.message(); }
+  void setErrorCode(std::error_code EC);
+  std::error_code convertToErrorCode() const override;
+  void log(raw_ostream &OS) const override;
 
   // Used by ErrorInfo::classID.
   static char ID;
 
 protected:
   ECError() = default;
-  ECError(std::error_code EC) : EC(EC) {}
+  ECError(std::error_code EC);
 
-  std::error_code EC;
+  /// The std::error_code's value and category (0 and null for none).
+  int ECValue = 0;
+  const std::error_category *ECCategory = nullptr;
 };
 
 /// The value returned by this function can be returned from convertToErrorCode
@@ -1253,9 +1306,7 @@ LLVM_ABI std::error_code errorToErrorCode(Error Err);
 ///
 /// See the libc++ and libstdc++ implementations of `default_error_condition` on
 /// the system category for more details on what the difference is.
-inline std::error_code errnoAsErrorCode() {
-  return std::error_code(errno, std::generic_category());
-}
+LLVM_ABI std::error_code errnoAsErrorCode();
 
 /// Convert an ErrorOr<T> to an Expected<T>.
 template <typename T> Expected<T> errorOrToExpected(ErrorOr<T> &&EO) {
@@ -1308,47 +1359,51 @@ public:
   void log(raw_ostream &OS) const override;
   std::error_code convertToErrorCode() const override;
 
-  const std::string &getMessage() const { return Msg; }
+  StringError(const StringError &Other);
+  ~StringError() override;
+
+  const std::string &getMessage() const { return *Msg; }
 
 private:
-  std::string Msg;
-  std::error_code EC;
+  /// The message, owned (this header does not include <string>).
+  std::string *Msg;
+  /// The std::error_code's value and category.
+  int ECValue = 0;
+  const std::error_category *ECCategory = nullptr;
   const bool PrintMsgOnly = false;
 };
 
 /// Create formatted StringError object.
-template <typename... Ts>
-inline Error createStringError(std::error_code EC, char const *Fmt,
-                               const Ts &... Vals) {
-  std::string Buffer;
-  raw_string_ostream(Buffer) << format(Fmt, Vals...);
-  return make_error<StringError>(std::move(Buffer), EC, true);
-}
-
 LLVM_ABI Error createStringError(std::string &&Msg, std::error_code EC);
 
-inline Error createStringError(std::error_code EC, const char *S) {
-  return createStringError(std::string(S), EC);
-}
+LLVM_ABI Error createStringError(std::error_code EC, const char *S);
 
-inline Error createStringError(std::error_code EC, const Twine &S) {
-  return createStringError(S.str(), EC);
-}
+LLVM_ABI Error createStringError(std::error_code EC, const Twine &S);
 
 /// Create a StringError with an inconvertible error code.
-inline Error createStringError(const Twine &S) {
-  return createStringError(llvm::inconvertibleErrorCode(), S);
+LLVM_ABI Error createStringError(const Twine &S);
+
+template <typename... Ts>
+inline Error
+createStringError(typename DependentType<void(Ts...), std::error_code>::type EC,
+                  char const *Fmt, const Ts &...Vals) {
+  SmallString<128> Buffer;
+  raw_svector_ostream(Buffer) << format(Fmt, Vals...);
+  return createStringError(EC, Twine(Buffer));
 }
 
 template <typename... Ts>
 inline Error createStringError(char const *Fmt, const Ts &...Vals) {
-  return createStringError(llvm::inconvertibleErrorCode(), Fmt, Vals...);
+  SmallString<128> Buffer;
+  raw_svector_ostream(Buffer) << format(Fmt, Vals...);
+  return createStringError(Twine(Buffer));
 }
 
-template <typename... Ts>
-inline Error createStringError(std::errc EC, char const *Fmt,
-                               const Ts &... Vals) {
-  return createStringError(std::make_error_code(EC), Fmt, Vals...);
+/// \p EC is a std::errc.
+template <typename Errc, typename... Ts,
+          typename = enable_if_t<is_same_v<Errc, std::errc>>>
+inline Error createStringError(Errc EC, char const *Fmt, const Ts &... Vals) {
+  return createStringError(make_error_code(EC), Fmt, Vals...);
 }
 
 /// This class wraps a filename and another Error.
@@ -1364,17 +1419,12 @@ public:
   void log(raw_ostream &OS) const override {
     assert(Err && "Trying to log after takeError().");
     OS << "'" << FileName << "': ";
-    if (Line)
-      OS << "line " << *Line << ": ";
+    if (HasLine)
+      OS << "line " << Line << ": ";
     Err->log(OS);
   }
 
-  std::string messageWithoutFileInfo() const {
-    std::string Msg;
-    raw_string_ostream OS(Msg);
-    Err->log(OS);
-    return Msg;
-  }
+  std::string messageWithoutFileInfo() const;
 
   StringRef getFileName() const { return FileName; }
 
@@ -1386,121 +1436,59 @@ public:
   static char ID;
 
 private:
-  FileError(const Twine &F, std::optional<size_t> LineNum,
-            std::unique_ptr<ErrorInfoBase> E) {
-    assert(E && "Cannot create FileError from Error success value.");
-    FileName = F.str();
-    Err = std::move(E);
-    Line = std::move(LineNum);
+  FileError(const Twine &F, bool HasLine, size_t LineNum, ErrorInfoPtr E)
+      : HasLine(HasLine), Line(LineNum), Err(std::move(E)) {
+    assert(Err && "Cannot create FileError from Error success value.");
+    F.toVector(FileName);
   }
 
-  static Error build(const Twine &F, std::optional<size_t> Line, Error E) {
-    std::unique_ptr<ErrorInfoBase> Payload;
-    handleAllErrors(std::move(E),
-                    [&](std::unique_ptr<ErrorInfoBase> EIB) -> Error {
-                      Payload = std::move(EIB);
-                      return Error::success();
-                    });
-    return Error(
-        std::unique_ptr<FileError>(new FileError(F, Line, std::move(Payload))));
-  }
+  /// \p Line is the line number if \p HasLine.
+  static Error build(const Twine &F, bool HasLine, size_t Line, Error E);
 
-  std::string FileName;
-  std::optional<size_t> Line;
-  std::unique_ptr<ErrorInfoBase> Err;
+  SmallString<0> FileName;
+  bool HasLine;
+  size_t Line;
+  ErrorInfoPtr Err;
 };
 
 /// Concatenate a source file path and/or name with an Error. The resulting
 /// Error is unchecked.
 inline Error createFileError(const Twine &F, Error E) {
-  return FileError::build(F, std::optional<size_t>(), std::move(E));
+  return FileError::build(F, false, 0, std::move(E));
 }
 
 /// Concatenate a source file path and/or name with line number and an Error.
 /// The resulting Error is unchecked.
 inline Error createFileError(const Twine &F, size_t Line, Error E) {
-  return FileError::build(F, std::optional<size_t>(Line), std::move(E));
+  return FileError::build(F, true, Line, std::move(E));
 }
 
 /// Concatenate a source file path and/or name with a std::error_code 
 /// to form an Error object.
-inline Error createFileError(const Twine &F, std::error_code EC) {
-  return createFileError(F, errorCodeToError(EC));
-}
+LLVM_ABI Error createFileError(const Twine &F, std::error_code EC);
 
 /// Concatenate a source file path and/or name with line number and
 /// std::error_code to form an Error object.
-inline Error createFileError(const Twine &F, size_t Line, std::error_code EC) {
-  return createFileError(F, Line, errorCodeToError(EC));
-}
+LLVM_ABI Error createFileError(const Twine &F, size_t Line,
+                               std::error_code EC);
 
 /// Create a StringError with the specified error code and prepend the file path
 /// to it.
-inline Error createFileError(const Twine &F, std::error_code EC,
-                             const Twine &S) {
-  Error E = createStringError(EC, S);
-  return createFileError(F, std::move(E));
-}
+LLVM_ABI Error createFileError(const Twine &F, std::error_code EC,
+                               const Twine &S);
 
 /// Create a StringError with the specified error code and prepend the file path
 /// to it.
 template <typename... Ts>
-inline Error createFileError(const Twine &F, std::error_code EC,
-                             char const *Fmt, const Ts &...Vals) {
+inline Error
+createFileError(const Twine &F,
+                typename DependentType<void(Ts...), std::error_code>::type EC,
+                char const *Fmt, const Ts &...Vals) {
   Error E = createStringError(EC, Fmt, Vals...);
   return createFileError(F, std::move(E));
 }
 
 Error createFileError(const Twine &F, ErrorSuccess) = delete;
-
-/// Helper for check-and-exit error handling.
-///
-/// For tool use only. NOT FOR USE IN LIBRARY CODE.
-///
-class ExitOnError {
-public:
-  /// Create an error on exit helper.
-  ExitOnError(std::string Banner = "", int DefaultErrorExitCode = 1)
-      : Banner(std::move(Banner)),
-        GetExitCode([=](const Error &) { return DefaultErrorExitCode; }) {}
-
-  /// Set the banner string for any errors caught by operator().
-  void setBanner(std::string Banner) { this->Banner = std::move(Banner); }
-
-  /// Set the exit-code mapper function.
-  void setExitCodeMapper(std::function<int(const Error &)> GetExitCode) {
-    this->GetExitCode = std::move(GetExitCode);
-  }
-
-  /// Check Err. If it's in a failure state log the error(s) and exit.
-  void operator()(Error Err) const { checkError(std::move(Err)); }
-
-  /// Check E. If it's in a success state then return the contained value. If
-  /// it's in a failure state log the error(s) and exit.
-  template <typename T> T operator()(Expected<T> &&E) const {
-    checkError(E.takeError());
-    return std::move(*E);
-  }
-
-  /// Check E. If it's in a success state then return the contained reference. If
-  /// it's in a failure state log the error(s) and exit.
-  template <typename T> T& operator()(Expected<T&> &&E) const {
-    checkError(E.takeError());
-    return *E;
-  }
-
-private:
-  void checkError(Error Err) const {
-    if (Err) {
-      int ExitCode = GetExitCode(Err);
-      logAllUnhandledErrors(std::move(Err), errs(), Banner);
-      exit(ExitCode);
-    }
-  }
-
-  std::string Banner;
-  std::function<int(const Error &)> GetExitCode;
-};
 
 /// Conversion from Error to LLVMErrorRef for C error bindings.
 inline LLVMErrorRef wrap(Error Err) {
@@ -1509,8 +1497,7 @@ inline LLVMErrorRef wrap(Error Err) {
 
 /// Conversion from LLVMErrorRef to Error for C error bindings.
 inline Error unwrap(LLVMErrorRef ErrRef) {
-  return Error(std::unique_ptr<ErrorInfoBase>(
-      reinterpret_cast<ErrorInfoBase *>(ErrRef)));
+  return Error(ErrorInfoPtr(reinterpret_cast<ErrorInfoBase *>(ErrRef)));
 }
 
 } // end namespace llvm

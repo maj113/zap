@@ -18,6 +18,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Format.h"
+#include "llvm/Support/FormatBytes.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/MathExtras.h"
@@ -28,6 +29,11 @@
 #include <cerrno>
 #include <cinttypes>
 #include <cstdio>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <system_error>
 #include <sys/stat.h>
 
 // <fcntl.h> may provide O_BINARY.
@@ -839,9 +845,20 @@ bool raw_fd_ostream::is_displayed() const {
 }
 
 bool raw_fd_ostream::has_colors() const {
-  if (!HasColors)
+  if (HasColors < 0)
     HasColors = sys::Process::FileDescriptorHasColors(FD);
-  return *HasColors;
+  return HasColors;
+}
+
+void raw_fd_ostream::error_detected(std::error_code EC) {
+  ECValue = EC.value();
+  ECCategory = &EC.category();
+}
+
+std::error_code raw_fd_ostream::error() const {
+  if (!ECCategory)
+    return std::error_code();
+  return std::error_code(ECValue, *ECCategory);
 }
 
 Expected<sys::fs::FileLocker> raw_fd_ostream::lock() {
@@ -926,6 +943,12 @@ void raw_string_ostream::write_impl(const char *Ptr, size_t Size) {
   OS.append(Ptr, Size);
 }
 
+uint64_t raw_string_ostream::current_pos() const { return OS.size(); }
+
+void raw_string_ostream::reserveExtraSpace(uint64_t ExtraSize) {
+  OS.reserve(tell() + ExtraSize);
+}
+
 //===----------------------------------------------------------------------===//
 //  raw_svector_ostream
 //===----------------------------------------------------------------------===//
@@ -973,6 +996,18 @@ void raw_pwrite_stream::anchor() {}
 void buffer_ostream::anchor() {}
 
 void buffer_unique_ostream::anchor() {}
+
+buffer_unique_ostream::buffer_unique_ostream(std::unique_ptr<raw_ostream> OS)
+    : raw_svector_ostream(Buffer), OS(OS.release()) {
+  // Turn off buffering on OS, which we now own, to avoid allocating a buffer
+  // when the destructor writes only to be immediately flushed again.
+  this->OS->SetUnbuffered();
+}
+
+buffer_unique_ostream::~buffer_unique_ostream() {
+  *OS << str();
+  delete OS;
+}
 
 static bool isNullDeviceName(StringRef OutputFileName) {
 #ifdef _WIN32

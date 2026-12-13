@@ -15,11 +15,8 @@
 #ifndef LLVM_SUPPORT_ERROROR_H
 #define LLVM_SUPPORT_ERROROR_H
 
-#include <cassert>
-#include <functional> // for std::reference_wrapper
-#include <system_error>
-#include <type_traits>
-#include <utility>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -47,47 +44,68 @@ namespace llvm {
 /// the value when there is an error has undefined behavior.
 ///
 /// When T is a reference type the behavior is slightly different. The reference
-/// is held in a std::reference_wrapper<std::remove_reference<T>::type>, and
-/// there is special handling to make operator -> work as if T was not a
-/// reference.
+/// is held as a pointer, and there is special handling to make operator -> work
+/// as if T was not a reference.
 ///
 /// T cannot be a rvalue reference.
+///
+/// The error is held as a std::error_code's value and category, so this header
+/// does not include <system_error>; making or reading one needs it.
+namespace detail {
+/// A std::error_code's value and category.
+struct ErrorCodeStorage {
+  int Value;
+  const std::error_category *Category;
+};
+} // namespace detail
+
 template<class T>
 class ErrorOr {
   template <class OtherT> friend class ErrorOr;
 
-  static constexpr bool isRef = std::is_reference_v<T>;
+  static constexpr bool isRef = is_reference_v<T>;
 
-  using wrap = std::reference_wrapper<std::remove_reference_t<T>>;
+  /// std::error_code, named dependently: the class template is defined before
+  /// the type is complete.
+  using error_code = typename DependentType<T, std::error_code>::type;
+
+  /// A reference, held as a pointer, as std::reference_wrapper holds it.
+  class wrap {
+    remove_reference_t<T> *Ptr;
+
+  public:
+    wrap(remove_reference_t<T> &Ref) : Ptr(&Ref) {}
+    remove_reference_t<T> &get() const { return *Ptr; }
+    operator remove_reference_t<T> &() const { return *Ptr; }
+  };
 
 public:
-  using storage_type = std::conditional_t<isRef, wrap, T>;
+  using storage_type = conditional_t<isRef, wrap, T>;
 
 private:
-  using reference = std::remove_reference_t<T> &;
-  using const_reference = const std::remove_reference_t<T> &;
-  using pointer = std::remove_reference_t<T> *;
-  using const_pointer = const std::remove_reference_t<T> *;
+  using reference = remove_reference_t<T> &;
+  using const_reference = const remove_reference_t<T> &;
+  using pointer = remove_reference_t<T> *;
+  using const_pointer = const remove_reference_t<T> *;
 
 public:
   template <class E>
   ErrorOr(E ErrorCode,
-          std::enable_if_t<std::is_error_code_enum<E>::value ||
-                               std::is_error_condition_enum<E>::value,
-                           void *> = nullptr)
+          enable_if_t<std::is_error_code_enum<E>::value ||
+                          std::is_error_condition_enum<E>::value,
+                      void *> = nullptr)
       : HasError(true) {
-    new (getErrorStorage()) std::error_code(make_error_code(ErrorCode));
+    setError(make_error_code(ErrorCode));
   }
 
-  ErrorOr(std::error_code EC) : HasError(true) {
-    new (getErrorStorage()) std::error_code(EC);
-  }
+  ErrorOr(error_code EC) : HasError(true) { setError(EC); }
 
   template <class OtherT>
   ErrorOr(OtherT &&Val,
-          std::enable_if_t<std::is_convertible_v<OtherT, T>> * = nullptr)
+          enable_if_t<is_convertible_v<OtherT, T>> * = nullptr)
       : HasError(false) {
-    new (getStorage()) storage_type(std::forward<OtherT>(Val));
+    ::new ((void *)getStorage(), PlacementNew)
+        storage_type(static_cast<OtherT &&>(Val));
   }
 
   ErrorOr(const ErrorOr &Other) {
@@ -96,25 +114,25 @@ public:
 
   template <class OtherT>
   ErrorOr(const ErrorOr<OtherT> &Other,
-          std::enable_if_t<std::is_convertible_v<OtherT, T>> * = nullptr) {
+          enable_if_t<is_convertible_v<OtherT, T>> * = nullptr) {
     copyConstruct(Other);
   }
 
   template <class OtherT>
   explicit ErrorOr(
       const ErrorOr<OtherT> &Other,
-      std::enable_if_t<!std::is_convertible_v<OtherT, const T &>> * = nullptr) {
+      enable_if_t<!is_convertible_v<OtherT, const T &>> * = nullptr) {
     copyConstruct(Other);
   }
 
   ErrorOr(ErrorOr &&Other) {
-    moveConstruct(std::move(Other));
+    moveConstruct(static_cast<ErrorOr &&>(Other));
   }
 
   template <class OtherT>
   ErrorOr(ErrorOr<OtherT> &&Other,
-          std::enable_if_t<std::is_convertible_v<OtherT, T>> * = nullptr) {
-    moveConstruct(std::move(Other));
+          enable_if_t<is_convertible_v<OtherT, T>> * = nullptr) {
+    moveConstruct(static_cast<ErrorOr<OtherT> &&>(Other));
   }
 
   // This might eventually need SFINAE but it's more complex than is_convertible
@@ -122,8 +140,8 @@ public:
   template <class OtherT>
   explicit ErrorOr(
       ErrorOr<OtherT> &&Other,
-      std::enable_if_t<!std::is_convertible_v<OtherT, T>> * = nullptr) {
-    moveConstruct(std::move(Other));
+      enable_if_t<!is_convertible_v<OtherT, T>> * = nullptr) {
+    moveConstruct(static_cast<ErrorOr<OtherT> &&>(Other));
   }
 
   ErrorOr &operator=(const ErrorOr &Other) {
@@ -132,7 +150,7 @@ public:
   }
 
   ErrorOr &operator=(ErrorOr &&Other) {
-    moveAssign(std::move(Other));
+    moveAssign(static_cast<ErrorOr &&>(Other));
     return *this;
   }
 
@@ -149,8 +167,10 @@ public:
   reference get() { return *getStorage(); }
   const_reference get() const { return const_cast<ErrorOr<T> *>(this)->get(); }
 
-  std::error_code getError() const {
-    return HasError ? *getErrorStorage() : std::error_code();
+  error_code getError() const {
+    if (!HasError)
+      return error_code();
+    return error_code(ErrorStorage.Value, *ErrorStorage.Category);
   }
 
   pointer operator ->() {
@@ -171,11 +191,12 @@ private:
     if (!Other.HasError) {
       // Get the other value.
       HasError = false;
-      new (getStorage()) storage_type(*Other.getStorage());
+      ::new ((void *)getStorage(), PlacementNew)
+          storage_type(*Other.getStorage());
     } else {
       // Get other's error.
       HasError = true;
-      new (getErrorStorage()) std::error_code(Other.getError());
+      ErrorStorage = Other.ErrorStorage;
     }
   }
 
@@ -195,7 +216,7 @@ private:
       return;
 
     this->~ErrorOr();
-    new (this) ErrorOr(Other);
+    ::new ((void *)this, PlacementNew) ErrorOr(Other);
   }
 
   template <class OtherT>
@@ -203,11 +224,13 @@ private:
     if (!Other.HasError) {
       // Get the other value.
       HasError = false;
-      new (getStorage()) storage_type(std::move(*Other.getStorage()));
+      ::new ((void *)getStorage(), PlacementNew) storage_type(
+          static_cast<typename ErrorOr<OtherT>::storage_type &&>(
+              *Other.getStorage()));
     } else {
       // Get other's error.
       HasError = true;
-      new (getErrorStorage()) std::error_code(Other.getError());
+      ErrorStorage = Other.ErrorStorage;
     }
   }
 
@@ -217,7 +240,8 @@ private:
       return;
 
     this->~ErrorOr();
-    new (this) ErrorOr(std::move(Other));
+    ::new ((void *)this, PlacementNew)
+        ErrorOr(static_cast<ErrorOr<OtherT> &&>(Other));
   }
 
   pointer toPointer(pointer Val) {
@@ -242,27 +266,22 @@ private:
     return &TStorage;
   }
 
-  std::error_code *getErrorStorage() {
-    assert(HasError && "Cannot get error when a value exists!");
-    return &ErrorStorage;
-  }
-
-  const std::error_code *getErrorStorage() const {
-    assert(HasError && "Cannot get error when a value exists!");
-    return &ErrorStorage;
+  template <class EC> void setError(const EC &Code) {
+    ErrorStorage.Value = Code.value();
+    ErrorStorage.Category = &Code.category();
   }
 
   union {
     storage_type TStorage;
-    std::error_code ErrorStorage;
+    detail::ErrorCodeStorage ErrorStorage;
   };
   bool HasError : 1;
 };
 
 template <class T, class E>
-std::enable_if_t<std::is_error_code_enum<E>::value ||
-                     std::is_error_condition_enum<E>::value,
-                 bool>
+enable_if_t<std::is_error_code_enum<E>::value ||
+                std::is_error_condition_enum<E>::value,
+            bool>
 operator==(const ErrorOr<T> &Err, E Code) {
   return Err.getError() == Code;
 }

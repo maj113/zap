@@ -18,17 +18,8 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataTypes.h"
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <functional>
-#include <memory>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <system_error>
-#include <type_traits>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -233,7 +224,7 @@ public:
       return write(Str.data(), Size);
 
     if (Size) {
-      memcpy(OutBufCur, Str.data(), Size);
+      __builtin_memcpy(OutBufCur, Str.data(), Size);
       OutBufCur += Size;
     }
     return *this;
@@ -260,13 +251,12 @@ public:
     return this->operator<<(StringRef(Str));
   }
 
-  raw_ostream &operator<<(const std::string &Str) {
+  /// A std::string or std::string_view.
+  template <typename String,
+            typename = enable_if_t<detail::IsCharString<String>>>
+  raw_ostream &operator<<(const String &Str) {
     // Avoid the fast path, it would only increase code size for a marginal win.
-    return write(Str.data(), Str.length());
-  }
-
-  raw_ostream &operator<<(const std::string_view &Str) {
-    return write(Str.data(), Str.length());
+    return write(Str.data(), Str.size());
   }
 
   raw_ostream &operator<<(const SmallVectorImpl<char> &Str) {
@@ -425,12 +415,11 @@ private:
 /// Call the appropriate insertion operator, given an rvalue reference to a
 /// raw_ostream object and return a stream of the same type as the argument.
 template <typename OStream, typename T>
-std::enable_if_t<!std::is_reference_v<OStream> &&
-                     std::is_base_of_v<raw_ostream, OStream>,
-                 OStream &&>
+enable_if_t<!is_reference_v<OStream> && is_base_of_v<raw_ostream, OStream>,
+            OStream &&>
 operator<<(OStream &&OS, const T &Value) {
   OS << Value;
-  return std::move(OS);
+  return static_cast<OStream &&>(OS);
 }
 
 /// An abstract base class for streams implementations that also support a
@@ -467,7 +456,8 @@ class LLVM_ABI raw_fd_ostream : public raw_pwrite_stream {
   bool ShouldClose;
   bool SupportsSeeking = false;
   bool IsRegularFile = false;
-  mutable std::optional<bool> HasColors;
+  /// Whether the stream has colors: -1 until has_colors() asks the terminal.
+  mutable signed char HasColors = -1;
 
   /// Optional stream this stream is tied to. If this stream is written to, the
   /// tied-to stream will be flushed first.
@@ -479,7 +469,10 @@ class LLVM_ABI raw_fd_ostream : public raw_pwrite_stream {
   bool IsWindowsConsole = false;
 #endif
 
-  std::error_code EC;
+  /// The output error, as a std::error_code's value and category (0 and null
+  /// for none).
+  int ECValue = 0;
+  const std::error_category *ECCategory = nullptr;
 
   uint64_t pos = 0;
 
@@ -499,7 +492,7 @@ class LLVM_ABI raw_fd_ostream : public raw_pwrite_stream {
 
 protected:
   /// Set the flag indicating that an output error has been encountered.
-  void error_detected(std::error_code EC) { this->EC = EC; }
+  void error_detected(std::error_code EC);
 
   /// Return the file descriptor.
   int get_fd() const { return FD; }
@@ -558,13 +551,13 @@ public:
   /// is redirected to stdout.
   void tie(raw_ostream *TieTo) { TiedStream = TieTo; }
 
-  std::error_code error() const { return EC; }
+  std::error_code error() const;
 
   /// Return the value of the flag in this raw_fd_ostream indicating whether an
   /// output error has been encountered.
   /// This doesn't implicitly flush any pending output.  Also, it doesn't
   /// guarantee to detect all errors unless the stream has been closed.
-  bool has_error() const { return bool(EC); }
+  bool has_error() const { return ECValue != 0; }
 
   /// Set the flag read by has_error() to false. If the error flag is set at the
   /// time when this raw_ostream's destructor is called, report_fatal_error is
@@ -575,7 +568,10 @@ public:
   ///    Unless explicitly silenced."
   ///      - from The Zen of Python, by Tim Peters
   ///
-  void clear_error() { EC = std::error_code(); }
+  void clear_error() {
+    ECValue = 0;
+    ECCategory = nullptr;
+  }
 
   /// Locks the underlying file.
   ///
@@ -671,7 +667,7 @@ class LLVM_ABI raw_string_ostream : public raw_ostream {
 
   /// Return the current position within the stream, not counting the bytes
   /// currently in the buffer.
-  uint64_t current_pos() const override { return OS.size(); }
+  uint64_t current_pos() const override;
 
 public:
   explicit raw_string_ostream(std::string &O) : OS(O) {
@@ -683,9 +679,7 @@ public:
   /// TODO: Consider removing this API.
   std::string &str() { return OS; }
 
-  void reserveExtraSpace(uint64_t ExtraSize) override {
-    OS.reserve(tell() + ExtraSize);
-  }
+  void reserveExtraSpace(uint64_t ExtraSize) override;
 };
 
 /// A raw_ostream that writes to an SmallVector or SmallString.  This is a
@@ -759,19 +753,16 @@ public:
 };
 
 class LLVM_ABI buffer_unique_ostream : public raw_svector_ostream {
-  std::unique_ptr<raw_ostream> OS;
+  /// The stream it owns.
+  raw_ostream *OS;
   SmallVector<char, 0> Buffer;
 
   void anchor() override;
 
 public:
-  buffer_unique_ostream(std::unique_ptr<raw_ostream> OS)
-      : raw_svector_ostream(Buffer), OS(std::move(OS)) {
-    // Turn off buffering on OS, which we now own, to avoid allocating a buffer
-    // when the destructor writes only to be immediately flushed again.
-    this->OS->SetUnbuffered();
-  }
-  ~buffer_unique_ostream() override { *OS << str(); }
+  buffer_unique_ostream(
+      std::unique_ptr<raw_ostream, std::default_delete<raw_ostream>> OS);
+  ~buffer_unique_ostream() override;
 };
 
 // Helper struct to add indentation to raw_ostream. Instead of
@@ -845,13 +836,16 @@ LLVM_ABI Error writeToOutput(StringRef OutputFileName,
 
 LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, std::nullopt_t);
 
-template <typename T, typename = decltype(std::declval<raw_ostream &>()
-                                          << std::declval<const T &>())>
-raw_ostream &operator<<(raw_ostream &OS, const std::optional<T> &O) {
+/// A std::optional: its value, or "None".
+template <typename Optional,
+          typename = enable_if_t<detail::IsOptional<Optional>>,
+          typename = decltype(declval<raw_ostream &>()
+                              << *declval<const Optional &>())>
+raw_ostream &operator<<(raw_ostream &OS, const Optional &O) {
   if (O)
     OS << *O;
   else
-    OS << std::nullopt;
+    OS << "None";
   return OS;
 }
 
