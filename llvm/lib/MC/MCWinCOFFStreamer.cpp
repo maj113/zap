@@ -239,32 +239,6 @@ void MCWinCOFFStreamer::endCOFFSymbolDef() {
   CurSymbol = nullptr;
 }
 
-void MCWinCOFFStreamer::emitCOFFSafeSEH(MCSymbol const *Symbol) {
-  // SafeSEH is a feature specific to 32-bit x86.  It does not exist (and is
-  // unnecessary) on all platforms which use table-based exception dispatch.
-  if (getContext().getTargetTriple().getArch() != Triple::x86)
-    return;
-
-  auto *CSymbol = static_cast<const MCSymbolCOFF *>(Symbol);
-  if (CSymbol->isSafeSEH())
-    return;
-
-  MCSection *SXData = getContext().getObjectFileInfo()->getSXDataSection();
-  pushSection();
-  switchSection(SXData);
-  SXData->ensureMinAlignment(Align(4));
-
-  newSpecialFragment<MCSymbolIdFragment>(Symbol);
-  getAssembler().registerSymbol(*Symbol);
-  CSymbol->setIsSafeSEH();
-
-  // The Microsoft linker requires that the symbol type of a handler be
-  // function. Go ahead and oblige it here.
-  CSymbol->setType(COFF::IMAGE_SYM_DTYPE_FUNCTION
-                   << COFF::SCT_COMPLEX_TYPE_SHIFT);
-  popSection();
-}
-
 void MCWinCOFFStreamer::emitCOFFSymbolIndex(MCSymbol const *Symbol) {
   MCSection *Sec = getCurrentSectionOnly();
   Sec->ensureMinAlignment(Align(4));

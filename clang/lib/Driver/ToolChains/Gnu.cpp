@@ -88,16 +88,8 @@ void tools::gcc::Common::ConstructJob(Compilation &C, const JobAction &JA,
   //
   // FIXME: The triple class should directly provide the information we want
   // here.
-  switch (getToolChain().getArch()) {
-  default:
-    break;
-  case llvm::Triple::x86:
-    CmdArgs.push_back("-m32");
-    break;
-  case llvm::Triple::x86_64:
+  if (getToolChain().getArch() == llvm::Triple::x86_64)
     CmdArgs.push_back("-m64");
-    break;
-  }
 
   assert((Output.isFilename() || Output.isNothing()) && "Invalid output.");
   if (Output.isFilename()) {
@@ -526,11 +518,7 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
   switch (getToolChain().getArch()) {
   default:
     break;
-  // Add --32/--64 to make sure we get the format we want.
-  // This is incomplete
-  case llvm::Triple::x86:
-    CmdArgs.push_back("--32");
-    break;
+  // Add --64 to make sure we get the format we want.
   case llvm::Triple::x86_64:
     CmdArgs.push_back("--64");
     break;
@@ -646,20 +634,12 @@ static bool findBiarchMultilibs(const Driver &D,
   // Determine default multilib from: 32, 64
   // Also handle cases such as 64 on 32, 32 on 64, etc.
   enum { UNKNOWN, WANT32, WANT64 } Want = UNKNOWN;
-  if (TargetTriple.isArch32Bit() && !NonExistent(Alt32))
-    Want = WANT64;
-  if (TargetTriple.isArch32Bit() && !NonExistent(Alt32sparc))
-    Want = WANT64;
-  else if (TargetTriple.isArch64Bit() && !NonExistent(Alt64))
+  if (TargetTriple.isArch64Bit() && !NonExistent(Alt64))
     Want = WANT32;
   else if (TargetTriple.isArch64Bit() && !NonExistent(Alt32sparc))
     Want = WANT64;
-  else {
-    if (TargetTriple.isArch32Bit())
-      Want = NeedsBiarchSuffix ? WANT64 : WANT32;
-    else
-      Want = NeedsBiarchSuffix ? WANT32 : WANT64;
-  }
+  else
+    Want = NeedsBiarchSuffix ? WANT32 : WANT64;
 
   if (Want == WANT32)
     DefaultBuilder.flag("-m32").flag("-m64", /*Disallow=*/true);
@@ -679,7 +659,7 @@ static bool findBiarchMultilibs(const Driver &D,
 
   Multilib::flags_list Flags;
   addMultilibFlag(TargetTriple.isArch64Bit(), "-m64", Flags);
-  addMultilibFlag(TargetTriple.isArch32Bit(), "-m32", Flags);
+  addMultilibFlag(false, "-m32", Flags);
 
   return Result.Multilibs.select(D, Flags, Result.SelectedMultilibs);
 }
@@ -833,9 +813,6 @@ static llvm::StringRef getGCCToolchainDir(const ArgList &Args,
 /// triple.
 void Generic_GCC::GCCInstallationDetector::init(
     const llvm::Triple &TargetTriple, const ArgList &Args) {
-  llvm::Triple BiarchVariantTriple = TargetTriple.isArch32Bit()
-                                         ? TargetTriple.get64BitArchVariant()
-                                         : TargetTriple.get32BitArchVariant();
   // The library directories which may contain GCC installations.
   SmallVector<StringRef, 4> CandidateLibDirs, CandidateBiarchLibDirs;
   // The compatible GCC triples for this particular architecture.
@@ -843,19 +820,14 @@ void Generic_GCC::GCCInstallationDetector::init(
   SmallVector<StringRef, 16> CandidateBiarchTripleAliases;
   // Add some triples that we want to check first.
   CandidateTripleAliases.push_back(TargetTriple.str());
-  std::string TripleNoVendor, BiarchTripleNoVendor;
+  std::string TripleNoVendor;
   if (TargetTriple.getVendor() == llvm::Triple::UnknownVendor) {
     StringRef OSEnv = TargetTriple.getOSAndEnvironmentName();
     TripleNoVendor = (TargetTriple.getArchName().str() + '-' + OSEnv).str();
     CandidateTripleAliases.push_back(TripleNoVendor);
-    if (BiarchVariantTriple.getArch() != llvm::Triple::UnknownArch) {
-      BiarchTripleNoVendor =
-          (BiarchVariantTriple.getArchName().str() + '-' + OSEnv).str();
-      CandidateBiarchTripleAliases.push_back(BiarchTripleNoVendor);
-    }
   }
 
-  CollectLibDirsAndTriples(TargetTriple, BiarchVariantTriple, CandidateLibDirs,
+  CollectLibDirsAndTriples(TargetTriple, CandidateLibDirs,
                            CandidateTripleAliases, CandidateBiarchLibDirs,
                            CandidateBiarchTripleAliases);
 
@@ -1015,8 +987,7 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
 }
 
 /*static*/ void Generic_GCC::GCCInstallationDetector::CollectLibDirsAndTriples(
-    const llvm::Triple &TargetTriple, const llvm::Triple &BiarchTriple,
-    SmallVectorImpl<StringRef> &LibDirs,
+    const llvm::Triple &TargetTriple, SmallVectorImpl<StringRef> &LibDirs,
     SmallVectorImpl<StringRef> &TripleAliases,
     SmallVectorImpl<StringRef> &BiarchLibDirs,
     SmallVectorImpl<StringRef> &BiarchTripleAliases) {
@@ -1070,13 +1041,6 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
       BiarchTripleAliases.append(begin(X86AndroidTriples),
                                  end(X86AndroidTriples));
       break;
-    case llvm::Triple::x86:
-      LibDirs.append(begin(X86LibDirs), end(X86LibDirs));
-      TripleAliases.append(begin(X86AndroidTriples), end(X86AndroidTriples));
-      BiarchLibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
-      BiarchTripleAliases.append(begin(X86_64AndroidTriples),
-                                 end(X86_64AndroidTriples));
-      break;
     default:
       break;
     }
@@ -1097,21 +1061,11 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
     BiarchLibDirs.append(begin(X86LibDirs), end(X86LibDirs));
     BiarchTripleAliases.append(begin(X86Triples), end(X86Triples));
     break;
-  case llvm::Triple::x86:
-    LibDirs.append(begin(X86LibDirs), end(X86LibDirs));
-    TripleAliases.append(begin(X86Triples), end(X86Triples));
-    BiarchLibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
-    BiarchTripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
-    break;
   default:
     // By default, just rely on the standard lib directories and the original
     // triple.
     break;
   }
-
-  // Also include the multiarch variant if it's different.
-  if (TargetTriple.str() != BiarchTriple.str())
-    BiarchTripleAliases.push_back(BiarchTriple.str());
 }
 
 bool Generic_GCC::GCCInstallationDetector::ScanGCCForMultilibs(
@@ -1362,7 +1316,6 @@ ToolChain::UnwindTableLevel
 Generic_GCC::getDefaultUnwindTableLevel(const ArgList &Args) const {
   switch (getArch()) {
   case llvm::Triple::aarch64:
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return UnwindTableLevel::Asynchronous;
   default:
@@ -1688,8 +1641,7 @@ bool Generic_GCC::GCCInstallationDetector::
     GCCInstallationHasLibStdcxxIncludePaths(
         const GCCInstallCandidate &GCCInstallation,
         const llvm::opt::ArgList &DriverArgs) const {
-  StringRef DebianMultiarch =
-      TripleToDebianMultiarch(GCCInstallation.getTriple());
+  StringRef DebianMultiarch = GCCInstallation.getTriple().str();
 
   // The following function checks for libstdc++ include paths and
   // adds them to the provided argument list.  Here we just need the
@@ -1705,8 +1657,7 @@ bool Generic_GCC::addGCCLibStdCxxIncludePaths(
   assert(GCCInstallation.isValid());
 
   // Detect Debian g++-multiarch-incdir.diff.
-  StringRef DebianMultiarch =
-      GCCInstallation.TripleToDebianMultiarch(GCCInstallation.getTriple());
+  StringRef DebianMultiarch = GCCInstallation.getTriple().str();
 
   return GCCInstallation.getSelectedInstallation().addGCCLibStdCxxIncludePaths(
       getVFS(), DriverArgs, CC1Args, DebianMultiarch);

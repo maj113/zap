@@ -348,9 +348,8 @@ class TargetArch<list<string> arches> : TargetSpec {
   let Arches = arches;
 }
 def TargetAArch64 : TargetArch<["aarch64"]>;
-def TargetX86 : TargetArch<["x86"]>;
 def TargetX86_64 : TargetArch<["x86_64"]>;
-def TargetAnyX86 : TargetArch<["x86", "x86_64"]>;
+def TargetAnyX86 : TargetArch<["x86_64"]>;
 def TargetWindows : TargetSpec {
   let OSes = ["Win32"];
 }
@@ -361,13 +360,13 @@ def TargetItaniumCXXABI : TargetSpec {
   let CustomCode = [{ Target.getCXXABI().isItaniumFamily() }];
 }
 
-def TargetMicrosoftCXXABI : TargetArch<["x86", "x86_64", "aarch64"]> {
+def TargetMicrosoftCXXABI : TargetArch<["x86_64", "aarch64"]> {
   let CustomCode = [{ Target.getCXXABI().isMicrosoft() }];
 }
 
 // The target follows Microsoft record layout, i.e. it has the Microsoft C++
 // ABI, e.g. x86_64 in MSVC environment on Windows.
-def TargetMicrosoftRecordLayout : TargetArch<["x86", "x86_64", "aarch64"]> {
+def TargetMicrosoftRecordLayout : TargetArch<["x86_64", "aarch64"]> {
   let CustomCode = [{ Target.hasMicrosoftRecordLayout() }];
 }
 
@@ -795,7 +794,7 @@ def Artificial : InheritableAttr {
 def PatchableFunctionEntry
     : InheritableAttr,
       TargetSpecificAttr<
-          TargetArch<["aarch64", "x86", "x86_64"]>> {
+          TargetArch<["aarch64", "x86_64"]>> {
   let Spellings = [GCC<"patchable_function_entry">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
   let Args = [UnsignedArgument<"Count">, DefaultIntArgument<"Offset", 0>,

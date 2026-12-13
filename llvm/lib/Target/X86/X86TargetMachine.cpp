@@ -49,13 +49,11 @@ using namespace llvm;
 
 extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   // Register the target.
-  RegisterTargetMachine<X86TargetMachine> X(getTheX86_32Target());
   RegisterTargetMachine<X86TargetMachine> Y(getTheX86_64Target());
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeX86LowerAMXTypeLegacyPassPass(PR);
   initializeX86PreTileConfigLegacyPass(PR);
-  initializeWinEHStateLegacyPass(PR);
   initializeX86FixupBWInstLegacyPass(PR);
   initializeCompressEVEXLegacyPass(PR);
   initializeFixupLEAsLegacyPass(PR);
@@ -353,7 +351,6 @@ public:
   void addIRPasses() override;
   bool addInstSelector() override;
   bool addILPOpts() override;
-  bool addPreISel() override;
   void addMachineSSAOptimization() override;
   void addPreRegAlloc() override;
   bool addRegAssignAndRewriteFast() override;
@@ -428,14 +425,6 @@ bool X86PassConfig::addILPOpts() {
   addPass(&EarlyIfConverterLegacyID);
   addPass(&MachineCombinerID);
   addPass(createX86CmovConversionLegacyPass());
-  return true;
-}
-
-bool X86PassConfig::addPreISel() {
-  // Only add this pass for 32-bit x86 Windows.
-  const Triple &TT = TM->getTargetTriple();
-  if (TT.isOSWindows() && TT.isX86_32())
-    addPass(createX86WinEHStateLegacyPass());
   return true;
 }
 

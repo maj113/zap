@@ -1314,13 +1314,12 @@ struct CaptureFinder : ConstStmtVisitor<CaptureFinder> {
   CodeGenFunction &ParentCGF;
   const VarDecl *ParentThis;
   llvm::SmallSetVector<const VarDecl *, 4> Captures;
-  Address SEHCodeSlot = Address::invalid();
   CaptureFinder(CodeGenFunction &ParentCGF, const VarDecl *ParentThis)
       : ParentCGF(ParentCGF), ParentThis(ParentThis) {}
 
   // Return true if we need to do any capturing work.
   bool foundCaptures() {
-    return !Captures.empty() || SEHCodeSlot.isValid();
+    return !Captures.empty();
   }
 
   void Visit(const Stmt *S) {
@@ -1345,23 +1344,6 @@ struct CaptureFinder : ConstStmtVisitor<CaptureFinder> {
     Captures.insert(ParentThis);
   }
 
-  void VisitCallExpr(const CallExpr *E) {
-    // We only need to add parent frame allocations for these builtins in x86.
-    if (ParentCGF.getTarget().getTriple().getArch() != llvm::Triple::x86)
-      return;
-
-    unsigned ID = E->getBuiltinCallee();
-    switch (ID) {
-    case Builtin::BI__exception_code:
-    case Builtin::BI_exception_code:
-      // This is the simple case where we are the outermost finally. All we
-      // have to do here is make sure we escape this and recover it in the
-      // outlined handler.
-      if (!SEHCodeSlot.isValid())
-        SEHCodeSlot = ParentCGF.SEHCodeSlotStack.back();
-      break;
-    }
-  }
 };
 } // end anonymous namespace
 
@@ -1431,31 +1413,17 @@ void CodeGenFunction::EmitCapturedLocals(CodeGenFunction &ParentCGF,
   CaptureFinder Finder(ParentCGF, ParentCGF.CXXABIThisDecl);
   Finder.Visit(OutlinedStmt);
 
-  // We can exit early on x86_64 when there are no captures. We just have to
-  // save the exception code in filters so that __exception_code() works.
-  if (!Finder.foundCaptures() &&
-      CGM.getTarget().getTriple().getArch() != llvm::Triple::x86) {
+  // We can exit early when there are no captures. We just have to save the
+  // exception code in filters so that __exception_code() works.
+  if (!Finder.foundCaptures()) {
     if (IsFilter)
-      EmitSEHExceptionCodeSave(ParentCGF, nullptr, nullptr);
+      EmitSEHExceptionCodeSave();
     return;
   }
 
-  llvm::Value *EntryFP = nullptr;
   CGBuilderTy Builder(CGM, AllocaInsertPt);
-  if (IsFilter && CGM.getTarget().getTriple().getArch() == llvm::Triple::x86) {
-    // 32-bit SEH filters need to be careful about FP recovery.  The end of the
-    // EH registration is passed in as the EBP physical register.  We can
-    // recover that with llvm.frameaddress(1).
-    EntryFP = Builder.CreateCall(
-        CGM.getIntrinsic(llvm::Intrinsic::frameaddress, AllocaInt8PtrTy),
-        {Builder.getInt32(1)});
-  } else {
-    // Otherwise, for x64 and 32-bit finally functions, the parent FP is the
-    // second parameter.
-    auto AI = CurFn->arg_begin();
-    ++AI;
-    EntryFP = &*AI;
-  }
+  // The parent FP is the second parameter.
+  llvm::Value *EntryFP = &*std::next(CurFn->arg_begin());
 
   llvm::Value *ParentFP = EntryFP;
   if (IsFilter) {
@@ -1555,13 +1523,8 @@ void CodeGenFunction::EmitCapturedLocals(CodeGenFunction &ParentCGF,
     }
   }
 
-  if (Finder.SEHCodeSlot.isValid()) {
-    SEHCodeSlotStack.push_back(
-        recoverAddrOfEscapedLocal(ParentCGF, Finder.SEHCodeSlot, ParentFP));
-  }
-
   if (IsFilter)
-    EmitSEHExceptionCodeSave(ParentCGF, ParentFP, EntryFP);
+    EmitSEHExceptionCodeSave();
 }
 
 /// Arrange a function prototype that can be called by Windows exception
@@ -1585,26 +1548,23 @@ void CodeGenFunction::startOutlinedSEHHelper(CodeGenFunction &ParentCGF,
       Mangler.mangleSEHFinallyBlock(ParentSEHFn, OS);
   }
 
+  // SEH finally functions and filters take two parameters.
   FunctionArgList Args;
-  if (CGM.getTarget().getTriple().getArch() != llvm::Triple::x86 || !IsFilter) {
-    // All SEH finally functions take two parameters. Win64 filters take two
-    // parameters. Win32 filters take no parameters.
-    if (IsFilter) {
-      Args.push_back(ImplicitParamDecl::Create(
-          getContext(), /*DC=*/nullptr, StartLoc,
-          &getContext().Idents.get("exception_pointers"),
-          getContext().VoidPtrTy, ImplicitParamKind::Other));
-    } else {
-      Args.push_back(ImplicitParamDecl::Create(
-          getContext(), /*DC=*/nullptr, StartLoc,
-          &getContext().Idents.get("abnormal_termination"),
-          getContext().UnsignedCharTy, ImplicitParamKind::Other));
-    }
+  if (IsFilter) {
     Args.push_back(ImplicitParamDecl::Create(
         getContext(), /*DC=*/nullptr, StartLoc,
-        &getContext().Idents.get("frame_pointer"), getContext().VoidPtrTy,
+        &getContext().Idents.get("exception_pointers"), getContext().VoidPtrTy,
         ImplicitParamKind::Other));
+  } else {
+    Args.push_back(ImplicitParamDecl::Create(
+        getContext(), /*DC=*/nullptr, StartLoc,
+        &getContext().Idents.get("abnormal_termination"),
+        getContext().UnsignedCharTy, ImplicitParamKind::Other));
   }
+  Args.push_back(ImplicitParamDecl::Create(
+      getContext(), /*DC=*/nullptr, StartLoc,
+      &getContext().Idents.get("frame_pointer"), getContext().VoidPtrTy,
+      ImplicitParamKind::Other));
 
   QualType RetTy = IsFilter ? getContext().LongTy : getContext().VoidTy;
 
@@ -1659,26 +1619,13 @@ CodeGenFunction::GenerateSEHFinallyFunction(CodeGenFunction &ParentCGF,
   return CurFn;
 }
 
-void CodeGenFunction::EmitSEHExceptionCodeSave(CodeGenFunction &ParentCGF,
-                                               llvm::Value *ParentFP,
-                                               llvm::Value *EntryFP) {
+void CodeGenFunction::EmitSEHExceptionCodeSave() {
   // Get the pointer to the EXCEPTION_POINTERS struct. This is returned by the
-  // __exception_info intrinsic.
-  if (CGM.getTarget().getTriple().getArch() != llvm::Triple::x86) {
-    // On Win64, the info is passed as the first parameter to the filter.
-    SEHInfo = &*CurFn->arg_begin();
-    SEHCodeSlotStack.push_back(
-        CreateMemTempWithoutCast(getContext().IntTy, "__exception_code"));
-  } else {
-    // On Win32, the EBP on entry to the filter points to the end of an
-    // exception registration object. It contains 6 32-bit fields, and the info
-    // pointer is stored in the second field. So, GEP 20 bytes backwards and
-    // load the pointer.
-    SEHInfo = Builder.CreateConstInBoundsGEP1_32(Int8Ty, EntryFP, -20);
-    SEHInfo = Builder.CreateAlignedLoad(Int8PtrTy, SEHInfo, getPointerAlign());
-    SEHCodeSlotStack.push_back(recoverAddrOfEscapedLocal(
-        ParentCGF, ParentCGF.SEHCodeSlotStack.back(), ParentFP));
-  }
+  // __exception_info intrinsic. The info is passed as the first parameter to
+  // the filter.
+  SEHInfo = &*CurFn->arg_begin();
+  SEHCodeSlotStack.push_back(
+      CreateMemTempWithoutCast(getContext().IntTy, "__exception_code"));
 
   // Save the exception code in the exception slot to unify exception access in
   // the filter function and the landing pad.
@@ -1745,13 +1692,11 @@ void CodeGenFunction::EnterSEHTryStmt(const SEHTryStmt &S) {
       CreateMemTempWithoutCast(getContext().IntTy, "__exception_code"));
 
   // If the filter is known to evaluate to 1, then we can use the clause
-  // "catch i8* null". We can't do this on x86 because the filter has to save
-  // the exception code.
+  // "catch i8* null".
   llvm::Constant *C =
     ConstantEmitter(*this).tryEmitAbstract(Except->getFilterExpr(),
                                            getContext().IntTy);
-  if (CGM.getTarget().getTriple().getArch() != llvm::Triple::x86 && C &&
-      C->isOneValue()) {
+  if (C && C->isOneValue()) {
     CatchScope->setCatchAllHandler(0, createBasicBlock("__except"));
     return;
   }
@@ -1825,13 +1770,11 @@ void CodeGenFunction::ExitSEHTryStmt(const SEHTryStmt &S) {
   Builder.CreateCatchRet(CPI, ExceptBB);
   EmitBlock(ExceptBB);
 
-  // On Win64, the exception code is returned in EAX. Copy it into the slot.
-  if (CGM.getTarget().getTriple().getArch() != llvm::Triple::x86) {
-    llvm::Function *SEHCodeIntrin =
-        CGM.getIntrinsic(llvm::Intrinsic::eh_exceptioncode);
-    llvm::Value *Code = Builder.CreateCall(SEHCodeIntrin, {CPI});
-    Builder.CreateStore(Code, SEHCodeSlotStack.back());
-  }
+  // The exception code is returned in EAX. Copy it into the slot.
+  llvm::Function *SEHCodeIntrin =
+      CGM.getIntrinsic(llvm::Intrinsic::eh_exceptioncode);
+  llvm::Value *Code = Builder.CreateCall(SEHCodeIntrin, {CPI});
+  Builder.CreateStore(Code, SEHCodeSlotStack.back());
 
   // Emit the __except body.
   EmitStmt(Except->getBlock());

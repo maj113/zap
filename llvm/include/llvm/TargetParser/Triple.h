@@ -46,7 +46,6 @@ public:
     UnknownArch,
 
     aarch64,    // AArch64 (little endian): aarch64
-    x86,        // X86: i[3-9]86
     x86_64,     // X86-64: amd64, x86_64
     LastArchType = x86_64
   };
@@ -78,7 +77,6 @@ public:
     UnknownEnvironment,
 
     GNU,
-    CODE16,
     Android,
     Musl,
 
@@ -272,19 +270,8 @@ public:
   /// Returns the trampoline size in bytes for this configuration.
   LLVM_ABI unsigned getTrampolineSize() const;
 
-  /// Test whether the architecture is 64-bit
-  ///
-  /// Note that this tests for 64-bit pointer width, and nothing else. Note
-  /// that we intentionally expose only three predicates, 64-bit, 32-bit, and
-  /// 16-bit. The inner details of pointer width for particular architectures
-  /// is not summed up in the triple, and so only a coarse grained predicate
-  /// system is provided.
+  /// Test whether the architecture is known, i.e. 64-bit.
   LLVM_ABI bool isArch64Bit() const;
-
-  /// Test whether the architecture is 32-bit
-  ///
-  /// Note that this tests for 32-bit pointer width, and nothing else.
-  LLVM_ABI bool isArch32Bit() const;
 
   /// Helper function for doing comparisons against version numbers included in
   /// the target triple.
@@ -432,13 +419,8 @@ public:
   /// Tests whether the target is AArch64.
   bool isAArch64() const { return getArch() == Triple::aarch64; }
 
-  /// Tests whether the target is x86 (32- or 64-bit).
-  bool isX86() const {
-    return getArch() == Triple::x86 || getArch() == Triple::x86_64;
-  }
-
-  /// Tests whether the target is x86 (32-bit).
-  bool isX86_32() const { return getArch() == Triple::x86; }
+  /// Tests whether the target is x86.
+  bool isX86() const { return getArch() == Triple::x86_64; }
 
   /// Tests whether the target is x86 (64-bit).
   bool isX86_64() const { return getArch() == Triple::x86_64; }
@@ -488,7 +470,6 @@ public:
   /// Tests whether the target supports debug entry values.
   bool supportsDebugEntryValues() const {
     switch (getArch()) {
-    case Triple::x86:
     case Triple::x86_64:
     case Triple::aarch64:
       return true;
@@ -554,22 +535,6 @@ public:
   /// @}
   /// @name Helpers to build variants of a particular triple.
   /// @{
-
-  /// Form a triple with a 32-bit variant of the current architecture.
-  ///
-  /// This can be used to move across "families" of architectures where useful.
-  ///
-  /// \returns A new triple with a 32-bit architecture or an unknown
-  ///          architecture if no such variant can be found.
-  LLVM_ABI llvm::Triple get32BitArchVariant() const;
-
-  /// Form a triple with a 64-bit variant of the current architecture.
-  ///
-  /// This can be used to move across "families" of architectures where useful.
-  ///
-  /// \returns A new triple with a 64-bit architecture or an unknown
-  ///          architecture if no such variant can be found.
-  LLVM_ABI llvm::Triple get64BitArchVariant() const;
 
   /// Test whether target triples are compatible.
   LLVM_ABI bool isCompatibleWith(const Triple &Other) const;

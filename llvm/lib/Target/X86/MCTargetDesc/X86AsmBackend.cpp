@@ -1162,26 +1162,13 @@ bool X86AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
 
 namespace {
 
-class ELFX86AsmBackend : public X86AsmBackend {
-public:
+class ELFX86_64AsmBackend : public X86AsmBackend {
   uint8_t OSABI;
-  ELFX86AsmBackend(const Target &T, uint8_t OSABI, const MCSubtargetInfo &STI)
+
+public:
+  ELFX86_64AsmBackend(const Target &T, uint8_t OSABI,
+                      const MCSubtargetInfo &STI)
       : X86AsmBackend(T, STI), OSABI(OSABI) {}
-};
-
-class ELFX86_32AsmBackend : public ELFX86AsmBackend {
-public:
-  using ELFX86AsmBackend::ELFX86AsmBackend;
-
-  std::unique_ptr<MCObjectTargetWriter>
-  createObjectTargetWriter() const override {
-    return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI, ELF::EM_386);
-  }
-};
-
-class ELFX86_64AsmBackend : public ELFX86AsmBackend {
-public:
-  using ELFX86AsmBackend::ELFX86AsmBackend;
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
@@ -1190,12 +1177,9 @@ public:
 };
 
 class WindowsX86AsmBackend : public X86AsmBackend {
-  bool Is64Bit;
-
 public:
-  WindowsX86AsmBackend(const Target &T, bool is64Bit,
-                       const MCSubtargetInfo &STI)
-      : X86AsmBackend(T, STI), Is64Bit(is64Bit) {}
+  WindowsX86AsmBackend(const Target &T, const MCSubtargetInfo &STI)
+      : X86AsmBackend(T, STI) {}
 
   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override {
     return StringSwitch<std::optional<MCFixupKind>>(Name)
@@ -1207,7 +1191,7 @@ public:
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createX86WinCOFFObjectWriter(Is64Bit);
+    return createX86WinCOFFObjectWriter(/*Is64Bit=*/true);
   }
 };
 
@@ -1574,22 +1558,6 @@ public:
 
 } // end anonymous namespace
 
-MCAsmBackend *llvm::createX86_32AsmBackend(const Target &T,
-                                           const MCSubtargetInfo &STI,
-                                           const MCRegisterInfo &MRI,
-                                           const MCTargetOptions &Options) {
-  const Triple &TheTriple = STI.getTargetTriple();
-  if (TheTriple.isOSBinFormatMachO())
-    return new DarwinX86AsmBackend(T, MRI, STI);
-
-  if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
-    return new WindowsX86AsmBackend(T, false, STI);
-
-  uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
-
-  return new ELFX86_32AsmBackend(T, OSABI, STI);
-}
-
 MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
                                            const MCSubtargetInfo &STI,
                                            const MCRegisterInfo &MRI,
@@ -1599,7 +1567,7 @@ MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
     return new DarwinX86AsmBackend(T, MRI, STI);
 
   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
-    return new WindowsX86AsmBackend(T, true, STI);
+    return new WindowsX86AsmBackend(T, STI);
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 

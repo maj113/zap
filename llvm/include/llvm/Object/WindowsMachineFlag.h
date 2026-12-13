@@ -34,8 +34,6 @@ LLVM_ABI COFF::MachineTypes getMachineType(StringRef S);
 
 template <typename T> Triple::ArchType getMachineArchType(T machine) {
   switch (machine) {
-  case COFF::IMAGE_FILE_MACHINE_I386:
-    return llvm::Triple::ArchType::x86;
   case COFF::IMAGE_FILE_MACHINE_AMD64:
     return llvm::Triple::ArchType::x86_64;
   case COFF::IMAGE_FILE_MACHINE_ARM64:

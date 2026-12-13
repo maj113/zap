@@ -50,9 +50,6 @@ llvm::Triple::ArchType darwin::getArchTypeForMachOArchName(StringRef Str) {
   // translation.
 
   return llvm::StringSwitch<llvm::Triple::ArchType>(Str)
-      .Cases({"i386", "i486", "i486SX", "i586", "i686"}, llvm::Triple::x86)
-      .Cases({"pentium", "pentpro", "pentIIm3", "pentIIm5", "pentium4"},
-             llvm::Triple::x86)
       .Cases({"x86_64", "x86_64h"}, llvm::Triple::x86_64)
       .Cases({"arm64", "arm64e"}, llvm::Triple::aarch64)
       .Default(llvm::Triple::UnknownArch);
@@ -2194,23 +2191,6 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
       Minor = 1;
       Micro = 0;
     }
-    // For 32-bit targets, the deployment target for iOS has to be earlier than
-    // iOS 11.
-    if (getTriple().isArch32Bit() && Major >= 11) {
-      // If the deployment target is explicitly specified, print a diagnostic.
-      if (PlatformAndVersion->isExplicitlySpecified()) {
-        if (PlatformAndVersion->getEnvironment() == MacCatalyst)
-          getDriver().Diag(diag::err_invalid_macos_32bit_deployment_target);
-        else
-          getDriver().Diag(diag::warn_invalid_ios_deployment_target)
-              << PlatformAndVersion->getAsString(Args, Opts);
-        // Otherwise, set it to 10.99.99.
-      } else {
-        Major = 10;
-        Minor = 99;
-        Micro = 99;
-      }
-    }
   }
 
   DarwinEnvironmentKind Environment = PlatformAndVersion->getEnvironment();
@@ -2444,11 +2424,10 @@ void DarwinClang::AddGnuCPlusPlusIncludePaths(
   default:
     break;
 
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     IsBaseFound = AddGnuCPlusPlusIncludePaths(
         DriverArgs, CC1Args, UsrIncludeCxx, "4.2.1", "i686-apple-darwin10",
-        arch == llvm::Triple::x86_64 ? "x86_64" : "");
+        "x86_64");
     IsBaseFound |= AddGnuCPlusPlusIncludePaths(
         DriverArgs, CC1Args, UsrIncludeCxx, "4.0.0", "i686-apple-darwin8", "");
     break;
@@ -2605,53 +2584,8 @@ DerivedArgList *MachO::TranslateArgs(const DerivedArgList &Args,
   // how the driver works.
   if (!BA.empty()) {
     StringRef Name = BA;
-    const Option MCpu = Opts.getOption(options::OPT_mcpu_EQ);
-    const Option MArch = Opts.getOption(options::OPT_march_EQ);
-
-    // This code must be kept in sync with LLVM's getArchTypeForDarwinArch,
-    // which defines the list of which architectures we accept.
-    if (Name == "ppc")
-      ;
-    else if (Name == "ppc601")
-      DAL->AddJoinedArg(nullptr, MCpu, "601");
-    else if (Name == "ppc603")
-      DAL->AddJoinedArg(nullptr, MCpu, "603");
-    else if (Name == "ppc604")
-      DAL->AddJoinedArg(nullptr, MCpu, "604");
-    else if (Name == "ppc604e")
-      DAL->AddJoinedArg(nullptr, MCpu, "604e");
-    else if (Name == "ppc750")
-      DAL->AddJoinedArg(nullptr, MCpu, "750");
-    else if (Name == "ppc7400")
-      DAL->AddJoinedArg(nullptr, MCpu, "7400");
-    else if (Name == "ppc7450")
-      DAL->AddJoinedArg(nullptr, MCpu, "7450");
-    else if (Name == "ppc970")
-      DAL->AddJoinedArg(nullptr, MCpu, "970");
-
-    else if (Name == "ppc64" || Name == "ppc64le")
+    if (Name == "x86_64" || Name == "x86_64h")
       DAL->AddFlagArg(nullptr, Opts.getOption(options::OPT_m64));
-
-    else if (Name == "i386")
-      ;
-    else if (Name == "i486")
-      DAL->AddJoinedArg(nullptr, MArch, "i486");
-    else if (Name == "i586")
-      DAL->AddJoinedArg(nullptr, MArch, "i586");
-    else if (Name == "i686")
-      DAL->AddJoinedArg(nullptr, MArch, "i686");
-    else if (Name == "pentium")
-      DAL->AddJoinedArg(nullptr, MArch, "pentium");
-    else if (Name == "pentium2")
-      DAL->AddJoinedArg(nullptr, MArch, "pentium2");
-    else if (Name == "pentpro")
-      DAL->AddJoinedArg(nullptr, MArch, "pentiumpro");
-    else if (Name == "pentIIm3")
-      DAL->AddJoinedArg(nullptr, MArch, "pentium2");
-
-    else if (Name == "x86_64" || Name == "x86_64h")
-      DAL->AddFlagArg(nullptr, Opts.getOption(options::OPT_m64));
-
   }
 
   return DAL;

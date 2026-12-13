@@ -858,14 +858,6 @@ void X86AsmPrinter::emitStartOfAsmFile(Module &M) {
   OutStreamer->emitSyntaxDirective(IntelSyntax ? "intel" : "att",
                                    IntelSyntax ? "noprefix" : "");
 
-  // If this is not inline asm and we're in 16-bit
-  // mode prefix assembly with .code16.
-  bool is16 = TT.getEnvironment() == Triple::CODE16;
-  if (M.getModuleInlineAsm().empty() && is16) {
-    auto *XTS =
-        static_cast<X86TargetStreamer *>(OutStreamer->getTargetStreamer());
-    XTS->emitCode16();
-  }
 }
 
 static void
@@ -999,8 +991,7 @@ void X86AsmPrinter::emitEndOfAsmFile(Module &M) {
       // floating point operations in the program (including calls). A program
       // that only has: `scanf("%f", &global_float);` may fail to trigger this,
       // but oh well...that's a documented issue.
-      StringRef SymbolName = TT.isX86_32() ? "__fltused" : "_fltused";
-      MCSymbol *S = MMI->getContext().getOrCreateSymbol(SymbolName);
+      MCSymbol *S = MMI->getContext().getOrCreateSymbol("_fltused");
       OutStreamer->emitSymbolAttribute(S, MCSA_Global);
       return;
     }
@@ -1034,6 +1025,5 @@ INITIALIZE_PASS(X86AsmPrinter, "x86-asm-printer", "X86 Assembly Printer", false,
 
 // Force static initialization.
 extern "C" LLVM_C_ABI void LLVMInitializeX86AsmPrinter() {
-  RegisterAsmPrinter<X86AsmPrinter> X(getTheX86_32Target());
   RegisterAsmPrinter<X86AsmPrinter> Y(getTheX86_64Target());
 }

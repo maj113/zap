@@ -63,7 +63,6 @@ TRIPLE_OS_ALIAS(Win32, "win32")
 #define TRIPLE_ENV(Enum, Name, CMakeOverride)
 #endif
 
-TRIPLE_ENV(CODE16, "code16", "")
 TRIPLE_ENV(GNU, "gnu", "")
 TRIPLE_ENV(Android, "android", "Android")
 TRIPLE_ENV(Musl, "musl", "")

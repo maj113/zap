@@ -11831,21 +11831,6 @@ void Sema::CheckMain(FunctionDecl *FD, const DeclSpec &DS) {
   }
 }
 
-static bool isDefaultStdCall(FunctionDecl *FD, Sema &S) {
-
-  // Default calling convention for main and wmain is __cdecl
-  if (FD->getName() == "main" || FD->getName() == "wmain")
-    return false;
-
-  const llvm::Triple &T = S.Context.getTargetInfo().getTriple();
-  // Default calling convention for WinMain, wWinMain and DllMain
-  // is __stdcall on 32 bit Windows
-  if (T.isOSWindows() && T.getArch() == llvm::Triple::x86)
-    return true;
-
-  return false;
-}
-
 void Sema::CheckMSVCRTEntryPoint(FunctionDecl *FD) {
   QualType T = FD->getType();
   assert(T->isFunctionType() && "function decl is not of function type");
@@ -11862,13 +11847,7 @@ void Sema::CheckMSVCRTEntryPoint(FunctionDecl *FD) {
 
   // Explicitly specified calling conventions are applied to MSVC entry points
   if (!hasExplicitCallingConv(T)) {
-    if (isDefaultStdCall(FD, *this)) {
-      if (FT->getCallConv() != CC_X86StdCall) {
-        FT = Context.adjustFunctionType(
-            FT, FT->getExtInfo().withCallingConv(CC_X86StdCall));
-        FD->setType(QualType(FT, 0));
-      }
-    } else if (FT->getCallConv() != CC_C) {
+    if (FT->getCallConv() != CC_C) {
       FT = Context.adjustFunctionType(FT,
                                       FT->getExtInfo().withCallingConv(CC_C));
       FD->setType(QualType(FT, 0));

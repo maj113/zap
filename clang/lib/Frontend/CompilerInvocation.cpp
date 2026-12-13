@@ -304,7 +304,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   LangOpts.CurrentModule = LangOpts.ModuleName;
 
   llvm::Triple T(TargetOpts.Triple);
-  llvm::Triple::ArchType Arch = T.getArch();
 
   CodeGenOpts.CodeModel = TargetOpts.CodeModel;
   CodeGenOpts.LargeDataThreshold = TargetOpts.LargeDataThreshold;
@@ -370,9 +369,8 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   if (Arg *A = Args.getLastArg(OPT_fdefault_calling_conv_EQ)) {
     auto DefaultCC = LangOpts.getDefaultCallingConv();
 
-    bool emitError = (DefaultCC == LangOptions::DCC_FastCall ||
-                      DefaultCC == LangOptions::DCC_StdCall) &&
-                     Arch != llvm::Triple::x86;
+    bool emitError = DefaultCC == LangOptions::DCC_FastCall ||
+                     DefaultCC == LangOptions::DCC_StdCall;
     emitError |= (DefaultCC == LangOptions::DCC_VectorCall ||
                   DefaultCC == LangOptions::DCC_RegCall) &&
                  !T.isX86();
@@ -1652,16 +1650,9 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     if (Opts.getDefaultCallingConv() != LangOptions::DCC_None)
       Diags.Report(diag::err_drv_argument_not_allowed_with)
           << A->getSpelling() << "-fdefault-calling-conv";
-    else {
-      switch (T.getArch()) {
-      case llvm::Triple::x86:
-        Opts.setDefaultCallingConv(LangOptions::DCC_StdCall);
-        break;
-      default:
-        Diags.Report(diag::err_drv_argument_not_allowed_with)
-            << A->getSpelling() << T.getTriple();
-      }
-    }
+    else
+      Diags.Report(diag::err_drv_argument_not_allowed_with)
+          << A->getSpelling() << T.getTriple();
   }
 
   if (Arg *A = Args.getLastArg(OPT_ffp_contract)) {

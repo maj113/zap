@@ -51,7 +51,6 @@ public:
   void emitCOFFSymbolStorageClass(int StorageClass) override;
   void emitCOFFSymbolType(int Type) override;
   void endCOFFSymbolDef() override;
-  void emitCOFFSafeSEH(MCSymbol const *Symbol) override;
   void emitCOFFSymbolIndex(MCSymbol const *Symbol) override;
   void emitCOFFSectionIndex(MCSymbol const *Symbol) override;
   void emitCOFFSecRel32(MCSymbol const *Symbol, uint64_t Offset) override;

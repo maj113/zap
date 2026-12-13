@@ -14,10 +14,6 @@ using namespace llvm;
 
 static MachO::CPUSubTypeX86 getX86SubType(const Triple &T) {
   assert(T.isX86());
-  if (T.isArch32Bit())
-    return MachO::CPU_SUBTYPE_I386_ALL;
-
-  assert(T.isArch64Bit());
   if (T.getArchName() == "x86_64h")
     return MachO::CPU_SUBTYPE_X86_64_H;
   return MachO::CPU_SUBTYPE_X86_64_ALL;
@@ -42,9 +38,7 @@ static Error unsupported(const char *Str, const Triple &T) {
 Expected<uint32_t> MachO::getCPUType(const Triple &T) {
   if (!T.isOSBinFormatMachO())
     return unsupported("type", T);
-  if (T.isX86() && T.isArch32Bit())
-    return MachO::CPU_TYPE_X86;
-  if (T.isX86() && T.isArch64Bit())
+  if (T.isX86())
     return MachO::CPU_TYPE_X86_64;
   if (T.isAArch64())
     return MachO::CPU_TYPE_ARM64;

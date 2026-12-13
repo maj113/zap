@@ -154,8 +154,7 @@ bool X86TargetInfo::initFeatureMap(
     const std::vector<std::string> &FeaturesVec) const {
   // FIXME: This *really* should not be here.
   // X86_64 always has SSE2.
-  if (getTriple().getArch() == llvm::Triple::x86_64)
-    setFeatureEnabled(Features, "sse2", true);
+  setFeatureEnabled(Features, "sse2", true);
 
   using namespace llvm::X86;
 
@@ -526,17 +525,13 @@ void X86TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__code_model_" + CodeModel + "__");
 
   // Target identification.
-  if (getTriple().getArch() == llvm::Triple::x86_64) {
-    Builder.defineMacro("__amd64__");
-    Builder.defineMacro("__amd64");
-    Builder.defineMacro("__x86_64");
-    Builder.defineMacro("__x86_64__");
-    if (getTriple().getArchName() == "x86_64h") {
-      Builder.defineMacro("__x86_64h");
-      Builder.defineMacro("__x86_64h__");
-    }
-  } else {
-    DefineStd(Builder, "i386", Opts);
+  Builder.defineMacro("__amd64__");
+  Builder.defineMacro("__amd64");
+  Builder.defineMacro("__x86_64");
+  Builder.defineMacro("__x86_64__");
+  if (getTriple().getArchName() == "x86_64h") {
+    Builder.defineMacro("__x86_64h");
+    Builder.defineMacro("__x86_64h__");
   }
 
   Builder.defineMacro("__SEG_GS");
@@ -768,9 +763,7 @@ void X86TargetInfo::getTargetDefines(const LangOptions &Opts,
   if (HasVPCLMULQDQ)
     Builder.defineMacro("__VPCLMULQDQ__");
 
-  // Note, in 32-bit mode, GCC does not define the macro if -mno-sahf. In LLVM,
-  // the feature flag only applies to 64-bit mode.
-  if (HasLAHFSAHF || getTriple().getArch() == llvm::Triple::x86)
+  if (HasLAHFSAHF)
     Builder.defineMacro("__LAHF_SAHF__");
 
   if (HasLZCNT)
@@ -1039,27 +1032,6 @@ void X86TargetInfo::getTargetDefines(const LangOptions &Opts,
     break;
   }
 
-  if (Opts.MicrosoftExt && getTriple().getArch() == llvm::Triple::x86) {
-    switch (SSELevel) {
-    case AVX512F:
-    case AVX2:
-    case AVX:
-    case SSE42:
-    case SSE41:
-    case SSSE3:
-    case SSE3:
-    case SSE2:
-      Builder.defineMacro("_M_IX86_FP", Twine(2));
-      break;
-    case SSE1:
-      Builder.defineMacro("_M_IX86_FP", Twine(1));
-      break;
-    default:
-      Builder.defineMacro("_M_IX86_FP", Twine(0));
-      break;
-    }
-  }
-
   // Each case falls through to the previous one here.
   if (HasMMX) {
     Builder.defineMacro("__MMX__");
@@ -1072,7 +1044,7 @@ void X86TargetInfo::getTargetDefines(const LangOptions &Opts,
   }
   if (HasCX8)
     Builder.defineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_8");
-  if (HasCX16 && getTriple().getArch() == llvm::Triple::x86_64)
+  if (HasCX16)
     Builder.defineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16");
 
   if (HasFloat128)
@@ -1310,8 +1282,8 @@ bool X86TargetInfo::hasFeature(StringRef Feature) const {
       .Case("wbnoinvd", HasWBNOINVD)
       .Case("waitpkg", HasWAITPKG)
       .Case("x86", true)
-      .Case("x86_32", getTriple().getArch() == llvm::Triple::x86)
-      .Case("x86_64", getTriple().getArch() == llvm::Triple::x86_64)
+      .Case("x86_32", false)
+      .Case("x86_64", true)
       .Case("x87", HasX87)
       .Case("xop", XOPLevel >= XOP)
       .Case("xsave", HasXSAVE)
@@ -1843,8 +1815,7 @@ std::string X86TargetInfo::convertConstraint(const char *&Constraint) const {
 }
 
 void X86TargetInfo::fillValidCPUList(SmallVectorImpl<StringRef> &Values) const {
-  bool Only64Bit = getTriple().getArch() != llvm::Triple::x86;
-  llvm::X86::fillValidCPUArchList(Values, Only64Bit);
+  llvm::X86::fillValidCPUArchList(Values, /*Only64Bit=*/true);
 }
 
 void X86TargetInfo::fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const {
@@ -1857,14 +1828,6 @@ ArrayRef<const char *> X86TargetInfo::getGCCRegNames() const {
 
 ArrayRef<TargetInfo::AddlRegName> X86TargetInfo::getGCCAddlRegNames() const {
   return llvm::ArrayRef(AddlRegNames);
-}
-
-llvm::SmallVector<Builtin::InfosShard>
-X86_32TargetInfo::getTargetBuiltins() const {
-  return {
-      {&X86::BuiltinStrings, X86::BuiltinInfos},
-      {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
-  };
 }
 
 llvm::SmallVector<Builtin::InfosShard>

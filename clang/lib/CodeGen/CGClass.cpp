@@ -2442,16 +2442,13 @@ llvm::Value *CodeGenFunction::EmitVTableTypeCheckedLoad(
 }
 
 void CodeGenFunction::EmitForwardingCallToLambda(
-    const CXXMethodDecl *callOperator, CallArgList &callArgs,
-    const CGFunctionInfo *calleeFnInfo, llvm::Constant *calleePtr) {
+    const CXXMethodDecl *callOperator, CallArgList &callArgs) {
   // Get the address of the call operator.
-  if (!calleeFnInfo)
-    calleeFnInfo = &CGM.getTypes().arrangeCXXMethodDeclaration(callOperator);
-
-  if (!calleePtr)
-    calleePtr =
-        CGM.GetAddrOfFunction(GlobalDecl(callOperator),
-                              CGM.getTypes().GetFunctionType(*calleeFnInfo));
+  const CGFunctionInfo *calleeFnInfo =
+      &CGM.getTypes().arrangeCXXMethodDeclaration(callOperator);
+  llvm::Constant *calleePtr =
+      CGM.GetAddrOfFunction(GlobalDecl(callOperator),
+                            CGM.getTypes().GetFunctionType(*calleeFnInfo));
 
   // Prepare the return slot.
   const FunctionProtoType *FPT =
@@ -2555,78 +2552,5 @@ void CodeGenFunction::EmitLambdaDelegatingInvokeBody(const CXXMethodDecl *MD,
     CallOp = cast<CXXMethodDecl>(CorrespondingCallOpSpecialization);
   }
 
-  // Special lambda forwarding when there are inalloca parameters.
-  if (hasInAllocaArg(MD)) {
-    const CGFunctionInfo *ImplFnInfo = nullptr;
-    llvm::Function *ImplFn = nullptr;
-    EmitLambdaInAllocaImplFn(CallOp, &ImplFnInfo, &ImplFn);
-
-    EmitForwardingCallToLambda(CallOp, CallArgs, ImplFnInfo, ImplFn);
-    return;
-  }
-
   EmitForwardingCallToLambda(CallOp, CallArgs);
-}
-
-void CodeGenFunction::EmitLambdaInAllocaCallOpBody(const CXXMethodDecl *MD) {
-  if (MD->isVariadic()) {
-    // FIXME: Making this work correctly is nasty because it requires either
-    // cloning the body of the call operator or making the call operator
-    // forward.
-    CGM.ErrorUnsupported(MD, "lambda conversion to variadic function");
-    return;
-  }
-
-  // Forward %this argument.
-  CallArgList CallArgs;
-  CanQualType LambdaType = getContext().getCanonicalTagType(MD->getParent());
-  CanQualType ThisType = getContext().getPointerType(LambdaType);
-  llvm::Value *ThisArg = CurFn->getArg(0);
-  CallArgs.add(RValue::get(ThisArg), ThisType);
-
-  EmitLambdaDelegatingInvokeBody(MD, CallArgs);
-}
-
-void CodeGenFunction::EmitLambdaInAllocaImplFn(
-    const CXXMethodDecl *CallOp, const CGFunctionInfo **ImplFnInfo,
-    llvm::Function **ImplFn) {
-  const CGFunctionInfo &FnInfo =
-      CGM.getTypes().arrangeCXXMethodDeclaration(CallOp);
-  llvm::Function *CallOpFn =
-      cast<llvm::Function>(CGM.GetAddrOfFunction(GlobalDecl(CallOp)));
-
-  // Emit function containing the original call op body. __invoke will delegate
-  // to this function.
-  SmallVector<CanQualType, 4> ArgTypes;
-  for (auto I = FnInfo.arg_begin(); I != FnInfo.arg_end(); ++I)
-    ArgTypes.push_back(I->type);
-  *ImplFnInfo = &CGM.getTypes().arrangeLLVMFunctionInfo(
-      FnInfo.getReturnType(), FnInfoOpts::IsDelegateCall, ArgTypes,
-      FnInfo.getExtInfo(), {}, FnInfo.getRequiredArgs(), CallOp);
-
-  // Create mangled name as if this was a method named __impl. If for some
-  // reason the name doesn't look as expected then just tack __impl to the
-  // front.
-  // TODO: Use the name mangler to produce the right name instead of using
-  // string replacement.
-  StringRef CallOpName = CallOpFn->getName();
-  std::string ImplName;
-  if (size_t Pos = CallOpName.find_first_of("<lambda"))
-    ImplName = ("?__impl@" + CallOpName.drop_front(Pos)).str();
-  else
-    ImplName = ("__impl" + CallOpName).str();
-
-  llvm::Function *Fn = CallOpFn->getParent()->getFunction(ImplName);
-  if (!Fn) {
-    Fn = llvm::Function::Create(CGM.getTypes().GetFunctionType(**ImplFnInfo),
-                                llvm::GlobalValue::InternalLinkage, ImplName,
-                                CGM.getModule());
-    CGM.SetInternalFunctionAttributes(CallOp, Fn, **ImplFnInfo);
-
-    const GlobalDecl &GD = GlobalDecl(CallOp);
-    const auto *D = cast<FunctionDecl>(GD.getDecl());
-    CodeGenFunction(CGM).GenerateCode(GD, Fn, **ImplFnInfo);
-    CGM.SetLLVMFunctionAttributesForDefinition(D, Fn);
-  }
-  *ImplFn = Fn;
 }

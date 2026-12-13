@@ -115,11 +115,6 @@ FunctionPass *createX86AvoidTrailingCallLegacyPass();
 /// done by replacing esp-relative movs with pushes.
 FunctionPass *createX86CallFrameOptimizationLegacyPass();
 
-/// Return an IR pass that inserts EH registration stack objects and explicit
-/// EH state updates. This pass must run after EH preparation, which does
-/// Windows-specific but architecture-neutral preparation.
-FunctionPass *createX86WinEHStateLegacyPass();
-
 /// Return a Machine IR pass that expands X86-specific pseudo
 /// instructions into a sequence of actual instructions. This pass
 /// must run after prologue/epilogue insertion and before lowering
@@ -223,7 +218,6 @@ void initializeX86ArgumentStackSlotLegacyPass(PassRegistry &);
 void initializeX86AsmPrinterPass(PassRegistry &);
 void initializeX86FixupInstTuningLegacyPass(PassRegistry &);
 void initializeX86FixupVectorConstantsLegacyPass(PassRegistry &);
-void initializeWinEHStateLegacyPass(PassRegistry &);
 void initializeX86AvoidSFBLegacyPass(PassRegistry &);
 void initializeX86AvoidTrailingCallLegacyPassPass(PassRegistry &);
 void initializeX86CallFrameOptimizationLegacyPass(PassRegistry &);
