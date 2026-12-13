@@ -2638,7 +2638,7 @@ static bool IsStructurallyEquivalent(StructuralEquivalenceContext &Context,
   if (!Inserted)
     return true;
 
-  Context.DeclsToCheck.push(P);
+  Context.DeclsToCheck.push_back(P);
 
   return true;
 }
@@ -2756,7 +2756,7 @@ bool StructuralEquivalenceContext::IsEquivalent(Decl *D1, Decl *D2) {
   // internal data of another search in progress.
   // FIXME: Better encapsulation and separation of internal and public
   // functionality.
-  assert(DeclsToCheck.empty());
+  assert(DeclsToCheckHead == DeclsToCheck.size());
   assert(VisitedDecls.empty());
 
   if (!::IsStructurallyEquivalent(*this, D1, D2))
@@ -2766,7 +2766,7 @@ bool StructuralEquivalenceContext::IsEquivalent(Decl *D1, Decl *D2) {
 }
 
 bool StructuralEquivalenceContext::IsEquivalent(QualType T1, QualType T2) {
-  assert(DeclsToCheck.empty());
+  assert(DeclsToCheckHead == DeclsToCheck.size());
   assert(VisitedDecls.empty());
   if (!::IsStructurallyEquivalent(*this, T1, T2))
     return false;
@@ -2775,7 +2775,7 @@ bool StructuralEquivalenceContext::IsEquivalent(QualType T1, QualType T2) {
 }
 
 bool StructuralEquivalenceContext::IsEquivalent(Stmt *S1, Stmt *S2) {
-  assert(DeclsToCheck.empty());
+  assert(DeclsToCheckHead == DeclsToCheck.size());
   assert(VisitedDecls.empty());
   if (!::IsStructurallyEquivalent(*this, S1, S2))
     return false;
@@ -2818,10 +2818,9 @@ bool StructuralEquivalenceContext::CheckKindSpecificEquivalence(
 }
 
 bool StructuralEquivalenceContext::checkDeclQueue() {
-  while (!DeclsToCheck.empty()) {
+  while (DeclsToCheckHead != DeclsToCheck.size()) {
     // Check the next declaration.
-    std::pair<Decl *, Decl *> P = DeclsToCheck.front();
-    DeclsToCheck.pop();
+    std::pair<Decl *, Decl *> P = DeclsToCheck[DeclsToCheckHead++];
 
     Decl *D1 = P.first;
     Decl *D2 = P.second;
