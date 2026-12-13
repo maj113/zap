@@ -709,9 +709,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
   case tok::annot_pragma_ms_pragma:
     HandlePragmaMSPragma();
     return nullptr;
-  case tok::annot_pragma_dump:
-    HandlePragmaDump();
-    return nullptr;
   case tok::annot_pragma_attribute:
     HandlePragmaAttribute();
     return nullptr;

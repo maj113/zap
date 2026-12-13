@@ -5196,10 +5196,6 @@ private:
   void HandlePragmaAlign();
 
   /// Handle the annotation token produced for
-  /// #pragma clang __debug dump...
-  void HandlePragmaDump();
-
-  /// Handle the annotation token produced for
   /// #pragma weak id...
   void HandlePragmaWeak();
 
@@ -5234,10 +5230,6 @@ private:
   /// \brief Handle the annotation token produced for
   /// #pragma clang fp ...
   void HandlePragmaFP();
-
-  /// Handle the annotation token produced for
-  /// #pragma clang __debug captured
-  StmtResult HandlePragmaCaptured();
 
   /// Handle the annotation token produced for
   /// #pragma clang loop and #pragma unroll.
