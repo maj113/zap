@@ -59,20 +59,22 @@ public:
 
   /// Check if an execution count is known for a given statement. If so, return
   /// true and put the value in Count; else return false.
-  std::optional<uint64_t> getStmtCount(const Stmt *S) const {
+  bool getStmtCount(const Stmt *S, uint64_t &Count) const {
     if (!StmtCountMap)
-      return std::nullopt;
+      return false;
     auto I = StmtCountMap->find(S);
     if (I == StmtCountMap->end())
-      return std::nullopt;
-    return I->second;
+      return false;
+    Count = I->second;
+    return true;
   }
 
   /// If the execution count for the current statement is known, record that
   /// as the current count.
   void setCurrentStmt(const Stmt *S) {
-    if (auto Count = getStmtCount(S))
-      setCurrentRegionCount(*Count);
+    uint64_t Count;
+    if (getStmtCount(S, Count))
+      setCurrentRegionCount(Count);
   }
 
   /// Assign counters to regions and configure them for PGO of a given
