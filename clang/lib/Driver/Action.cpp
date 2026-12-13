@@ -17,28 +17,6 @@ using namespace llvm::opt;
 
 Action::~Action() = default;
 
-const char *Action::getClassName(ActionClass AC) {
-  switch (AC) {
-  case InputClass: return "input";
-  case BindArchClass: return "bind-arch";
-  case PreprocessJobClass: return "preprocessor";
-  case PrecompileJobClass: return "precompiler";
-  case CompileJobClass: return "compiler";
-  case BackendJobClass: return "backend";
-  case AssembleJobClass: return "assembler";
-  case LinkJobClass: return "linker";
-  case LipoJobClass: return "lipo";
-  case DsymutilJobClass: return "dsymutil";
-  case VerifyDebugInfoJobClass: return "verify-debug-info";
-  case StaticLibJobClass:
-    return "static-lib-linker";
-  case ObjcopyJobClass:
-    return "objcopy";
-  }
-
-  llvm_unreachable("invalid class");
-}
-
 void InputAction::anchor() {}
 
 

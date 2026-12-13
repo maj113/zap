@@ -165,10 +165,6 @@ public:
   /// Whether the driver should follow gcc like behavior.
   bool CCCIsCC() const { return Mode == GCCMode; }
 
-  /// Only print tool bindings, don't build any jobs.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned CCCPrintBindings : 1;
-
   /// Set CC_PRINT_OPTIONS mode, which is like -v but logs the commands to
   /// CCPrintOptionsFilename or to stderr.
   LLVM_PREFERRED_TYPE(bool)
@@ -468,9 +464,6 @@ public:
   /// @}
   /// @name Helper Methods
   /// @{
-
-  /// PrintActions - Print the list of actions.
-  void PrintActions(const Compilation &C) const;
 
   /// PrintHelp - Print the help text.
   ///
