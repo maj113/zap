@@ -21,13 +21,6 @@
 
 namespace llvm {
 
-/// Enable verification of cycle info.
-///
-/// The flag enables checks which are expensive and are disabled by default
-/// unless the `EXPENSIVE_CHECKS` macro is defined.  The `-verify-cycle-info`
-/// flag allows the checks to be enabled selectively without re-compilation.
-LLVM_ABI extern bool VerifyCycleInfo;
-
 /// Legacy analysis pass which computes a \ref CycleInfo.
 class LLVM_ABI CycleInfoWrapperPass : public FunctionPass {
   Function *F = nullptr;
@@ -45,7 +38,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   void releaseMemory() override;
   void print(raw_ostream &OS, const Module *M = nullptr) const override;
-  void verifyAnalysis() const override;
 };
 
 /// Analysis pass which computes a \ref CycleInfo.

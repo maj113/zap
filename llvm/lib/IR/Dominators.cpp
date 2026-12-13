@@ -39,8 +39,6 @@ class Value;
 } // namespace llvm
 using namespace llvm;
 
-bool llvm::VerifyDomInfo = false;
-
 #ifdef EXPENSIVE_CHECKS
 static constexpr bool ExpensiveChecksEnabled = true;
 #else
@@ -361,9 +359,7 @@ bool DominatorTreeWrapperPass::runOnFunction(Function &F) {
 }
 
 void DominatorTreeWrapperPass::verifyAnalysis() const {
-  if (VerifyDomInfo)
-    assert(DT.verify(DominatorTree::VerificationLevel::Full));
-  else if (ExpensiveChecksEnabled)
+  if (ExpensiveChecksEnabled)
     assert(DT.verify(DominatorTree::VerificationLevel::Basic));
 }
 

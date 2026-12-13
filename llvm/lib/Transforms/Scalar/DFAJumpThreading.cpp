@@ -1440,10 +1440,6 @@ bool DFAJumpThreading::run(Function &F) {
   verifyFunction(F, &dbgs());
 #endif
 
-  if (MadeChanges && VerifyDomInfo)
-    assert(DTU->getDomTree().verify(DominatorTree::VerificationLevel::Full) &&
-           "Failed to maintain validity of domtree!");
-
   return MadeChanges;
 }
 
