@@ -243,23 +243,31 @@ bool QualType::isConstant(QualType T, const ASTContext &Ctx) {
   return false;
 }
 
-std::optional<QualType::NonConstantStorageReason>
-QualType::isNonConstantStorage(const ASTContext &Ctx, bool ExcludeCtor,
-                               bool ExcludeDtor) {
-  if (!isConstant(Ctx) && !(*this)->isReferenceType())
-    return NonConstantStorageReason::NonConstNonReferenceType;
+bool QualType::isNonConstantStorage(const ASTContext &Ctx, bool ExcludeCtor,
+                                    bool ExcludeDtor,
+                                    NonConstantStorageReason &Reason) {
+  if (!isConstant(Ctx) && !(*this)->isReferenceType()) {
+    Reason = NonConstantStorageReason::NonConstNonReferenceType;
+    return true;
+  }
   if (!Ctx.getLangOpts().CPlusPlus)
-    return std::nullopt;
+    return false;
   if (const CXXRecordDecl *Record =
           Ctx.getBaseElementType(*this)->getAsCXXRecordDecl()) {
-    if (!ExcludeCtor)
-      return NonConstantStorageReason::NonTrivialCtor;
-    if (Record->hasMutableFields())
-      return NonConstantStorageReason::MutableField;
-    if (!Record->hasTrivialDestructor() && !ExcludeDtor)
-      return NonConstantStorageReason::NonTrivialDtor;
+    if (!ExcludeCtor) {
+      Reason = NonConstantStorageReason::NonTrivialCtor;
+      return true;
+    }
+    if (Record->hasMutableFields()) {
+      Reason = NonConstantStorageReason::MutableField;
+      return true;
+    }
+    if (!Record->hasTrivialDestructor() && !ExcludeDtor) {
+      Reason = NonConstantStorageReason::NonTrivialDtor;
+      return true;
+    }
   }
-  return std::nullopt;
+  return false;
 }
 
 // C++ [temp.dep.type]p1:
