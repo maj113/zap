@@ -21,6 +21,7 @@
 #include "llvm/Support/MathExtras.h"
 #include <array>
 #include <cassert>
+#include <limits>
 
 namespace llvm {
 
