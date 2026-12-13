@@ -80,9 +80,6 @@ public:
   getMemberPointerInfo(const MemberPointerType *MPT) const override;
 
   CallingConv getDefaultMethodCallConv(bool isVariadic) const override {
-    if (!isVariadic &&
-        Context.getTargetInfo().getTriple().getArch() == llvm::Triple::x86)
-      return CC_X86ThisCall;
     return Context.getTargetInfo().getDefaultCallingConv();
   }
 
@@ -246,12 +243,7 @@ CXXABI::MemberPointerInfo MicrosoftCXXABI::getMemberPointerInfo(
   MPI.HasPadding = false;
   MPI.Width = Ptrs * PtrSize + Ints * IntSize;
 
-  // When MSVC does x86_32 record layout, it aligns aggregate member pointers to
-  // 8 bytes.  However, __alignof usually returns 4 for data memptrs and 8 for
-  // function memptrs.
-  if (Ptrs + Ints > 1 && Target.getTriple().isArch32Bit())
-    MPI.Align = 64;
-  else if (Ptrs)
+  if (Ptrs)
     MPI.Align = Target.getPointerAlign(LangAS::Default);
   else
     MPI.Align = Target.getIntAlign();

@@ -560,22 +560,12 @@ bool SemaX86::CheckBuiltinTileArguments(unsigned BuiltinID, CallExpr *TheCall) {
                                            /*RangeIsError=*/false);
   }
 }
-static bool isX86_32Builtin(unsigned BuiltinID) {
-  // These builtins only work on x86-32 targets.
-  switch (BuiltinID) {
-  case X86::BI__builtin_ia32_readeflags_u32:
-  case X86::BI__builtin_ia32_writeeflags_u32:
-    return true;
-  }
-
-  return false;
-}
 
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   // Check for 32-bit only builtins on a 64-bit target.
-  const llvm::Triple &TT = TI.getTriple();
-  if (TT.getArch() != llvm::Triple::x86 && isX86_32Builtin(BuiltinID))
+  if (BuiltinID == X86::BI__builtin_ia32_readeflags_u32 ||
+      BuiltinID == X86::BI__builtin_ia32_writeeflags_u32)
     return Diag(TheCall->getCallee()->getBeginLoc(),
                 diag::err_32_bit_builtin_64_bit_tgt);
 
@@ -1026,47 +1016,31 @@ void SemaX86::handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL) {
   if (!getFunctionOrMethodResultType(D)->isVoidType()) {
     Diag(getFunctionOrMethodResultSourceRange(D).getBegin(),
          diag::err_anyx86_interrupt_attribute)
-        << (SemaRef.Context.getTargetInfo().getTriple().getArch() ==
-                    llvm::Triple::x86
-                ? 0
-                : 1)
-        << 0;
+        << 1 << 0;
     return;
   }
   // Interrupt handler must have 1 or 2 parameters.
   unsigned NumParams = getFunctionOrMethodNumParams(D);
   if (NumParams < 1 || NumParams > 2) {
     Diag(D->getBeginLoc(), diag::err_anyx86_interrupt_attribute)
-        << (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::x86
-                ? 0
-                : 1)
-        << 1;
+        << 1 << 1;
     return;
   }
   // The first argument must be a pointer.
   if (!getFunctionOrMethodParamType(D, 0)->isPointerType()) {
     Diag(getFunctionOrMethodParamRange(D, 0).getBegin(),
          diag::err_anyx86_interrupt_attribute)
-        << (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::x86
-                ? 0
-                : 1)
-        << 2;
+        << 1 << 2;
     return;
   }
   // The second argument, if present, must be an unsigned integer.
-  unsigned TypeSize =
-      Context.getTargetInfo().getTriple().getArch() == llvm::Triple::x86_64
-          ? 64
-          : 32;
+  unsigned TypeSize = 64;
   if (NumParams == 2 &&
       (!getFunctionOrMethodParamType(D, 1)->isUnsignedIntegerType() ||
        Context.getTypeSize(getFunctionOrMethodParamType(D, 1)) != TypeSize)) {
     Diag(getFunctionOrMethodParamRange(D, 1).getBegin(),
          diag::err_anyx86_interrupt_attribute)
-        << (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::x86
-                ? 0
-                : 1)
-        << 3 << Context.getIntTypeForBitwidth(TypeSize, /*Signed=*/false);
+        << 1 << 3 << Context.getIntTypeForBitwidth(TypeSize, /*Signed=*/false);
     return;
   }
   D->addAttr(::new (Context) AnyX86InterruptAttr(Context, AL));

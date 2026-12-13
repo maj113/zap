@@ -67,8 +67,6 @@ static const EHPersonality &getCXXEHPersonality(const TargetInfo &Target,
 }
 
 static const EHPersonality &getSEHPersonalityMSVC(const llvm::Triple &T) {
-  if (T.getArch() == llvm::Triple::x86)
-    return EHPersonality::MSVC_except_handler;
   return EHPersonality::MSVC_C_specific_handler;
 }
 

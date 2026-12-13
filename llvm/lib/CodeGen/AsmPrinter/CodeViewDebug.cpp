@@ -113,8 +113,6 @@ private:
 
 static CPUType mapArchToCVCPUType(Triple::ArchType Type) {
   switch (Type) {
-  case Triple::ArchType::x86:
-    return CPUType::Pentium3;
   case Triple::ArchType::x86_64:
     return CPUType::X64;
   case Triple::ArchType::aarch64:
@@ -1125,10 +1123,6 @@ void CodeViewDebug::emitDebugInfoForFunction(const Function *GV,
   // If our DISubprogram name is empty, use the mangled name.
   if (FuncName.empty())
     FuncName = std::string(GlobalValue::dropLLVMManglingEscape(GV->getName()));
-
-  // Emit FPO data, but only on 32-bit x86. No other platforms use it.
-  if (MMI->getModule()->getTargetTriple().getArch() == Triple::x86)
-    OS.emitCVFPOData(Fn);
 
   // Emit a symbol subsection, required by VS2012+ to find function boundaries.
   OS.AddComment("Symbol subsection for " + Twine(FuncName));

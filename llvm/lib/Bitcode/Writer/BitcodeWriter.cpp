@@ -4168,8 +4168,6 @@ static void emitDarwinBCHeaderAndTrailer(SmallVectorImpl<char> &Buffer,
   Triple::ArchType Arch = TT.getArch();
   if (Arch == Triple::x86_64)
     CPUType = DARWIN_CPU_TYPE_X86 | DARWIN_CPU_ARCH_ABI64;
-  else if (Arch == Triple::x86)
-    CPUType = DARWIN_CPU_TYPE_X86;
 
   // Traditional Bitcode starts after header.
   assert(Buffer.size() >= BWH_HeaderSize &&

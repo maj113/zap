@@ -2355,7 +2355,6 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     return false;
   case llvm::Triple::aarch64:
     return ARM().CheckAArch64BuiltinFunctionCall(TI, BuiltinID, TheCall);
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return X86().CheckBuiltinFunctionCall(TI, BuiltinID, TheCall);
   }
@@ -3184,7 +3183,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI__builtin_set_flt_rounds:
     if (CheckBuiltinTargetInSupported(
             *this, TheCall,
-            {llvm::Triple::x86, llvm::Triple::x86_64, llvm::Triple::aarch64}))
+            {llvm::Triple::x86_64, llvm::Triple::aarch64}))
       return ExprError();
     break;
 

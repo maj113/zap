@@ -393,15 +393,6 @@ enum class X86AVXABILevel {
   AVX512,
 };
 
-std::unique_ptr<TargetCodeGenInfo> createX86_32TargetCodeGenInfo(
-    CodeGenModule &CGM, bool DarwinVectorABI, bool Win32StructABI,
-    unsigned NumRegisterParameters, bool SoftFloatABI);
-
-std::unique_ptr<TargetCodeGenInfo>
-createWinX86_32TargetCodeGenInfo(CodeGenModule &CGM, bool DarwinVectorABI,
-                                 bool Win32StructABI,
-                                 unsigned NumRegisterParameters);
-
 std::unique_ptr<TargetCodeGenInfo>
 createX86_64TargetCodeGenInfo(CodeGenModule &CGM, X86AVXABILevel AVXLevel);
 

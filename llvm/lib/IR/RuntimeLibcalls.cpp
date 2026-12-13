@@ -474,24 +474,11 @@ RuntimeLibcallsInfo::getFunctionTy(LLVMContext &Ctx, const Triple &TT,
     for (Attribute::AttrKind Attr : CommonFnAttrs)
       FuncAttrBuilder.addAttribute(Attr);
 
-    const bool UseSret = TT.isX86_32();
-
-    FuncAttrBuilder.addMemoryAttr(MemoryEffects::argMemOnly(
-        UseSret ? ModRefInfo::Mod : ModRefInfo::NoModRef));
+    FuncAttrBuilder.addMemoryAttr(
+        MemoryEffects::argMemOnly(ModRefInfo::NoModRef));
 
     AttributeList Attrs;
     Attrs = Attrs.addFnAttributes(Ctx, FuncAttrBuilder);
-
-    if (UseSret) {
-      AttrBuilder AttrBuilder(Ctx);
-      StructType *StructTy = StructType::get(ScalarTy, ScalarTy);
-      AttrBuilder.addStructRetAttr(StructTy);
-      AttrBuilder.addAlignmentAttr(DL.getABITypeAlign(StructTy));
-      FunctionType *FuncTy = FunctionType::get(
-          Type::getVoidTy(Ctx), {DL.getAllocaPtrType(Ctx), ScalarTy}, false);
-
-      return {FuncTy, Attrs.addParamAttributes(Ctx, 0, AttrBuilder)};
-    }
 
     Type *RetTy =
         LibcallImpl == RTLIB::impl___sincosf_stret && TT.isX86_64()

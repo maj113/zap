@@ -2041,22 +2041,11 @@ static void handleCommonAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 }
 
 static void handleNakedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  // __declspec(naked) exists only on 32-bit x86.
   if (AL.isDeclspecAttribute()) {
-    const auto &Triple = S.getASTContext().getTargetInfo().getTriple();
-    const auto &Arch = Triple.getArch();
-    if (Arch != llvm::Triple::x86) {
-      S.Diag(AL.getLoc(), diag::err_attribute_not_supported_on_arch)
-          << AL << Triple.getArchName();
-      return;
-    }
-
-    // This form is not allowed to be written on a member function (static or
-    // nonstatic) when in Microsoft compatibility mode.
-    if (S.getLangOpts().MSVCCompat && isa<CXXMethodDecl>(D)) {
-      S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type)
-          << AL << AL.isRegularKeywordAttribute() << ExpectedNonMemberFunction;
-      return;
-    }
+    S.Diag(AL.getLoc(), diag::err_attribute_not_supported_on_arch)
+        << AL << S.getASTContext().getTargetInfo().getTriple().getArchName();
+    return;
   }
 
   D->addAttr(::new (S.Context) NakedAttr(S.Context, AL));

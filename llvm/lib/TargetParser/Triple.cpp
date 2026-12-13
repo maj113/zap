@@ -37,8 +37,6 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
 
   case aarch64:
     return "aarch64";
-  case x86:
-    return "i386";
   case x86_64:
     return "x86_64";
   }
@@ -70,7 +68,6 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
   case aarch64:
     return "aarch64";
 
-  case x86:
   case x86_64:
     return "x86";
   }
@@ -134,17 +131,12 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
   return StringSwitch<Triple::ArchType>(Name)
       .Case("aarch64", aarch64)
       .Case("arm64", aarch64) // "arm64" is an alias for "aarch64"
-      .Case("x86", x86)
-      .Case("i386", x86)
       .Case("x86-64", x86_64)
       .Default(UnknownArch);
 }
 
 Triple::ArchType Triple::parseArch(StringRef ArchName) {
   return StringSwitch<Triple::ArchType>(ArchName)
-      .Cases({"i386", "i486", "i586", "i686"}, Triple::x86)
-      // FIXME: Do we need to support these?
-      .Cases({"i786", "i886", "i986"}, Triple::x86)
       .Cases({"amd64", "x86_64", "x86_64h"}, Triple::x86_64)
       .Case("aarch64", Triple::aarch64)
       .Case("arm64", Triple::aarch64)
@@ -201,7 +193,6 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   switch (T.getArch()) {
   case Triple::UnknownArch:
   case Triple::aarch64:
-  case Triple::x86:
   case Triple::x86_64:
     if (T.getOS() == Triple::Win32)
       return Triple::COFF;
@@ -682,9 +673,6 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::UnknownArch:
     return 0;
 
-  case llvm::Triple::x86:
-    return 32;
-
   case llvm::Triple::aarch64:
   case llvm::Triple::x86_64:
     return 64;
@@ -696,48 +684,6 @@ unsigned Triple::getTrampolineSize() const { return 32; }
 
 bool Triple::isArch64Bit() const {
   return getArchPointerBitWidth(getArch()) == 64;
-}
-
-bool Triple::isArch32Bit() const {
-  return getArchPointerBitWidth(getArch()) == 32;
-}
-
-Triple Triple::get32BitArchVariant() const {
-  Triple T(*this);
-  switch (getArch()) {
-  case Triple::UnknownArch:
-  case Triple::aarch64:
-    T.setArch(UnknownArch);
-    break;
-
-  case Triple::x86:
-    // Already 32-bit.
-    break;
-
-  case Triple::x86_64:
-    T.setArch(Triple::x86);
-    break;
-  }
-  return T;
-}
-
-Triple Triple::get64BitArchVariant() const {
-  Triple T(*this);
-  switch (getArch()) {
-  case Triple::UnknownArch:
-    T.setArch(UnknownArch);
-    break;
-
-  case Triple::aarch64:
-  case Triple::x86_64:
-    // Already 64-bit.
-    break;
-
-  case Triple::x86:
-    T.setArch(Triple::x86_64);
-    break;
-  }
-  return T;
 }
 
 unsigned Triple::getDefaultWCharSize() const { return isOSWindows() ? 2 : 4; }
@@ -857,12 +803,8 @@ bool Triple::isValidVersionForOS(OSType OSKind, const VersionTuple &Version) {
 }
 
 ExceptionHandling Triple::getDefaultExceptionHandling() const {
-  if (isOSBinFormatCOFF()) {
-    if (getArch() == Triple::x86 &&
-        (isOSCygMing() || isWindowsItaniumEnvironment()))
-      return ExceptionHandling::DwarfCFI;
+  if (isOSBinFormatCOFF())
     return ExceptionHandling::WinEH;
-  }
 
   if (isAArch64() || isX86())
     return ExceptionHandling::DwarfCFI;
@@ -879,12 +821,10 @@ ThreadModel Triple::getDefaultThreadModel() const { return ThreadModel::POSIX; }
 
 LongDoubleFormat Triple::getDefaultLongDoubleFormat() const {
   switch (getArch()) {
-  case x86:
   case x86_64:
-    // Android uses IEEE double on 32-bit and IEEE quad on 64-bit.
+    // Android uses IEEE quad on x86-64.
     if (isAndroid())
-      return isX86_64() ? LongDoubleFormat::IEEEquad
-                        : LongDoubleFormat::IEEEdouble;
+      return LongDoubleFormat::IEEEquad;
     // Windows-MSVC uses IEEE double. MinGW keeps x87.
     if (isWindowsMSVCEnvironment())
       return LongDoubleFormat::IEEEdouble;

@@ -618,7 +618,6 @@ llvm::Constant *CodeGenVTables::maybeEmitThunk(GlobalDecl GD,
     if (TI.Return.isEmpty()) {
       switch (CGM.getTriple().getArch()) {
       case llvm::Triple::x86_64:
-      case llvm::Triple::x86:
       case llvm::Triple::aarch64:
         ShouldCloneVarArgs = false;
         break;

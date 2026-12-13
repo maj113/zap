@@ -76,7 +76,6 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
   switch (Arch) {
   case llvm::Triple::aarch64:
     return CGF->EmitAArch64BuiltinExpr(BuiltinID, E, Arch);
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return CGF->EmitX86BuiltinExpr(BuiltinID, E);
   default:
@@ -1685,39 +1684,24 @@ static llvm::Value *EmitBitTestIntrinsic(CodeGenFunction &CGF,
 namespace {
 enum class MSVCSetJmpKind {
   _setjmpex,
-  _setjmp3,
   _setjmp
 };
 }
 
-/// MSVC handles setjmp a bit differently on different platforms. On 32-bit x86
-/// extra parameters can be passed as variadic arguments, but we always pass
-/// none. Everywhere else a frame value is passed: the stack pointer as it was
-/// on entry to the function for AArch64 and 32-bit Arm, and the frame address
-/// for the rest.
+/// MSVC's setjmp takes a frame value: the stack pointer as it was on entry to
+/// the function for AArch64, and the frame address for x86-64.
 static RValue EmitMSVCRTSetJmp(CodeGenFunction &CGF, MSVCSetJmpKind SJKind,
                                const CallExpr *E) {
-  llvm::Value *Arg1 = nullptr;
-  llvm::Type *Arg1Ty = nullptr;
-  StringRef Name;
-  bool IsVarArg = false;
-  if (SJKind == MSVCSetJmpKind::_setjmp3) {
-    Name = "_setjmp3";
-    Arg1Ty = CGF.Int32Ty;
-    Arg1 = llvm::ConstantInt::get(CGF.IntTy, 0);
-    IsVarArg = true;
-  } else {
-    Name = SJKind == MSVCSetJmpKind::_setjmp ? "_setjmp" : "_setjmpex";
-    Arg1Ty = CGF.Int8PtrTy;
-    const llvm::Triple &T = CGF.getTarget().getTriple();
-    if (T.getArch() == llvm::Triple::aarch64) {
-      Arg1 = CGF.Builder.CreateCall(
-          CGF.CGM.getIntrinsic(Intrinsic::sponentry, CGF.AllocaInt8PtrTy));
-    } else
-      Arg1 = CGF.Builder.CreateCall(
-          CGF.CGM.getIntrinsic(Intrinsic::frameaddress, CGF.AllocaInt8PtrTy),
-          llvm::ConstantInt::get(CGF.Int32Ty, 0));
-  }
+  StringRef Name = SJKind == MSVCSetJmpKind::_setjmp ? "_setjmp" : "_setjmpex";
+  llvm::Type *Arg1Ty = CGF.Int8PtrTy;
+  llvm::Value *Arg1;
+  if (CGF.getTarget().getTriple().getArch() == llvm::Triple::aarch64)
+    Arg1 = CGF.Builder.CreateCall(
+        CGF.CGM.getIntrinsic(Intrinsic::sponentry, CGF.AllocaInt8PtrTy));
+  else
+    Arg1 = CGF.Builder.CreateCall(
+        CGF.CGM.getIntrinsic(Intrinsic::frameaddress, CGF.AllocaInt8PtrTy),
+        llvm::ConstantInt::get(CGF.Int32Ty, 0));
 
   // Mark the call site and declaration with ReturnsTwice.
   llvm::Type *ArgTypes[2] = {CGF.Int8PtrTy, Arg1Ty};
@@ -1725,7 +1709,7 @@ static RValue EmitMSVCRTSetJmp(CodeGenFunction &CGF, MSVCSetJmpKind SJKind,
       CGF.getLLVMContext(), llvm::AttributeList::FunctionIndex,
       llvm::Attribute::ReturnsTwice);
   llvm::FunctionCallee SetJmpFn = CGF.CGM.CreateRuntimeFunction(
-      llvm::FunctionType::get(CGF.IntTy, ArgTypes, IsVarArg), Name,
+      llvm::FunctionType::get(CGF.IntTy, ArgTypes, /*isVarArg=*/false), Name,
       ReturnsTwiceAttr);
 
   llvm::Value *Buf = CGF.Builder.CreateBitOrPointerCast(
@@ -1889,7 +1873,6 @@ Value *CodeGenFunction::EmitMSVCBuiltinExpr(MSVCIntrin BuiltinID,
     default:
       ErrorUnsupported(E, "__fastfail call for this architecture");
       break;
-    case llvm::Triple::x86:
     case llvm::Triple::x86_64:
       Asm = "int $$0x29";
       Constraints = "{cx}";
@@ -5892,9 +5875,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   case Builtin::BI_setjmp:
     if (getTarget().getTriple().isOSMSVCRT() && E->getNumArgs() == 1 &&
         E->getArg(0)->getType()->isPointerType()) {
-      if (getTarget().getTriple().getArch() == llvm::Triple::x86)
-        return EmitMSVCRTSetJmp(*this, MSVCSetJmpKind::_setjmp3, E);
-      else if (getTarget().getTriple().getArch() == llvm::Triple::aarch64)
+      if (getTarget().getTriple().getArch() == llvm::Triple::aarch64)
         return EmitMSVCRTSetJmp(*this, MSVCSetJmpKind::_setjmpex, E);
       return EmitMSVCRTSetJmp(*this, MSVCSetJmpKind::_setjmp, E);
     }

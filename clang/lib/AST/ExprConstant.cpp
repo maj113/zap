@@ -10251,7 +10251,6 @@ unsigned ConvertBuiltinIDToX86BuiltinID(const ASTContext &Ctx,
   // x86 and x86_64 share a single builtin set and are the only architectures
   // whose target-specific builtins the constant evaluators currently fold.
   switch (Ctx.getTargetInfo().getTriple().getArch()) {
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return BuiltinOp;
   default:

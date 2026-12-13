@@ -2898,17 +2898,11 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     llvm::FunctionType *FTy =
         llvm::FunctionType::get(CpuidRetTy, {Int32Ty, Int32Ty}, false);
 
-    StringRef Asm, Constraints;
-    if (getTarget().getTriple().getArch() == llvm::Triple::x86) {
-      Asm = "cpuid";
-      Constraints = "={ax},={bx},={cx},={dx},{ax},{cx}";
-    } else {
-      // x86-64 uses %rbx as the base register, so preserve it.
-      Asm = "xchgq %rbx, ${1:q}\n"
-            "cpuid\n"
-            "xchgq %rbx, ${1:q}";
-      Constraints = "={ax},=r,={cx},={dx},0,2";
-    }
+    // x86-64 uses %rbx as the base register, so preserve it.
+    StringRef Asm = "xchgq %rbx, ${1:q}\n"
+                    "cpuid\n"
+                    "xchgq %rbx, ${1:q}";
+    StringRef Constraints = "={ax},=r,={cx},={dx},0,2";
 
     llvm::InlineAsm *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
                                                /*hasSideEffects=*/false);

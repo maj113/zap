@@ -805,7 +805,7 @@ StringRef llvm::dwarf::CallFrameString(unsigned Encoding,
 #define SELECT_AARCH64 (Arch == llvm::Triple::aarch64)
 #define SELECT_MIPS64 false
 #define SELECT_SPARC false
-#define SELECT_X86 (Arch == llvm::Triple::x86 || Arch == llvm::Triple::x86_64)
+#define SELECT_X86 (Arch == llvm::Triple::x86_64)
 #define HANDLE_DW_CFA(ID, NAME)
 #define HANDLE_DW_CFA_PRED(ID, NAME, PRED) \
   if (ID == Encoding && PRED) \

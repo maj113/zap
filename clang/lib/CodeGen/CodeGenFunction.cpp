@@ -555,14 +555,6 @@ bool CodeGenFunction::isInAllocaArgument(CGCXXABI &ABI, QualType Ty) {
   return RD && ABI.getRecordArgABI(RD) == CGCXXABI::RAA_DirectInMemory;
 }
 
-bool CodeGenFunction::hasInAllocaArg(const CXXMethodDecl *MD) {
-  return getTarget().getTriple().getArch() == llvm::Triple::x86 &&
-         getTarget().getCXXABI().isMicrosoft() &&
-         llvm::any_of(MD->parameters(), [&](ParmVarDecl *P) {
-           return isInAllocaArgument(CGM.getCXXABI(), P->getType());
-         });
-}
-
 void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
                                     llvm::Function *Fn,
                                     const CGFunctionInfo &FnInfo,
@@ -624,9 +616,7 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   // backends as they don't need it -- instructions on these architectures are
   // always atomically patchable at runtime.
   if (CGM.getCodeGenOpts().HotPatch &&
-      getContext().getTargetInfo().getTriple().isX86() &&
-      getContext().getTargetInfo().getTriple().getEnvironment() !=
-          llvm::Triple::CODE16)
+      getContext().getTargetInfo().getTriple().isX86())
     Fn->addFnAttr("patchable-function", "prologue-short-redirect");
 
   // Add no-jump-tables value.
@@ -1107,17 +1097,6 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
     // The lambda static invoker function is special, because it forwards or
     // clones the body of the function call operator (but is actually static).
     EmitLambdaStaticInvokeBody(cast<CXXMethodDecl>(FD));
-  } else if (isa<CXXMethodDecl>(FD) &&
-             isLambdaCallOperator(cast<CXXMethodDecl>(FD)) &&
-             !FnInfo.isDelegateCall() &&
-             cast<CXXMethodDecl>(FD)->getParent()->getLambdaStaticInvoker() &&
-             hasInAllocaArg(cast<CXXMethodDecl>(FD))) {
-    // If emitting a lambda with static invoker on X86 Windows, change
-    // the call operator body.
-    // Make sure that this is a call operator with an inalloca arg and check
-    // for delegate call to make sure this is the original call op and not the
-    // new forwarding function for the static invoker.
-    EmitLambdaInAllocaCallOpBody(cast<CXXMethodDecl>(FD));
   } else if (FD->isDefaulted() && isa<CXXMethodDecl>(FD) &&
              (cast<CXXMethodDecl>(FD)->isCopyAssignmentOperator() ||
               cast<CXXMethodDecl>(FD)->isMoveAssignmentOperator())) {
@@ -2302,7 +2281,6 @@ void CodeGenFunction::EmitMultiVersionResolver(
       getContext().getTargetInfo().getTriple().getArch();
 
   switch (ArchType) {
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     EmitX86MultiVersionResolver(Resolver, Options);
     return;

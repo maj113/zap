@@ -24,7 +24,6 @@ class MCSymbolCOFF : public MCSymbol {
     SF_ClassMask = 0x00FF,
     SF_ClassShift = 0,
 
-    SF_SafeSEH = 0x0100,
     SF_WeakExternalCharacteristicsMask = 0x0E00,
     SF_WeakExternalCharacteristicsShift = 9,
   };
@@ -60,13 +59,6 @@ public:
   }
   void setIsWeakExternal(bool WeakExt) const {
     IsWeakExternal = WeakExt;
-  }
-
-  bool isSafeSEH() const {
-    return getFlags() & SF_SafeSEH;
-  }
-  void setIsSafeSEH() const {
-    modifyFlags(SF_SafeSEH, SF_SafeSEH);
   }
 };
 

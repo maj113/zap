@@ -790,11 +790,6 @@ public:
         llvm::FunctionType::get(CGM.VoidTy, Args, /*isVarArg=*/false);
     llvm::FunctionCallee Throw =
         CGM.CreateRuntimeFunction(FTy, "_CxxThrowException");
-    // _CxxThrowException is stdcall on 32-bit x86 platforms.
-    if (CGM.getTarget().getTriple().getArch() == llvm::Triple::x86) {
-      if (auto *Fn = dyn_cast<llvm::Function>(Throw.getCallee()))
-        Fn->setCallingConv(llvm::CallingConv::X86_StdCall);
-    }
     return Throw;
   }
 
@@ -865,35 +860,7 @@ MicrosoftCXXABI::getRecordArgABI(const CXXRecordDecl *RD) const {
   // Use the default C calling convention rules for things that can be passed in
   // registers, i.e. non-trivially copyable records or records marked with
   // [[trivial_abi]].
-  if (RD->canPassInRegisters())
-    return RAA_Default;
-
-  switch (CGM.getTarget().getTriple().getArch()) {
-  default:
-    // FIXME: Implement for other architectures.
-    return RAA_Indirect;
-
-  case llvm::Triple::x86: {
-    // If the argument has *required* alignment greater than four bytes, pass
-    // it indirectly. Prior to MSVC version 19.14, passing overaligned
-    // arguments was not supported and resulted in a compiler error. In 19.14
-    // and later versions, such arguments are now passed indirectly.
-    TypeInfo Info =
-        getContext().getTypeInfo(getContext().getCanonicalTagType(RD));
-    if (Info.isAlignRequired() && Info.Align > 4)
-      return RAA_Indirect;
-
-    // If C++ prohibits us from making a copy, construct the arguments directly
-    // into argument memory.
-    return RAA_DirectInMemory;
-  }
-
-  case llvm::Triple::x86_64:
-  case llvm::Triple::aarch64:
-    return RAA_Indirect;
-  }
-
-  llvm_unreachable("invalid enum");
+  return RD->canPassInRegisters() ? RAA_Default : RAA_Indirect;
 }
 
 void MicrosoftCXXABI::emitVirtualObjectDelete(CodeGenFunction &CGF,
@@ -2450,10 +2417,7 @@ void MicrosoftCXXABI::EmitThreadLocalInitFuncs(
   if (CXXThreadLocalInits.empty())
     return;
 
-  CGM.AppendLinkerOptions(CGM.getTarget().getTriple().getArch() ==
-                                  llvm::Triple::x86
-                              ? "/include:___dyn_tls_init@12"
-                              : "/include:__dyn_tls_init");
+  CGM.AppendLinkerOptions("/include:__dyn_tls_init");
 
   // This will create a GV in the .CRT$XDU section.  It will point to our
   // initialization function.  The CRT will call all of these function

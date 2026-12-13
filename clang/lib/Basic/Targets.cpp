@@ -81,26 +81,6 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       return std::make_unique<AArch64leTargetInfo>(Triple, Opts);
     }
 
-  case llvm::Triple::x86:
-    if (Triple.isOSDarwin())
-      return std::make_unique<DarwinI386TargetInfo>(Triple, Opts);
-
-    switch (os) {
-    case llvm::Triple::Linux: {
-      switch (Triple.getEnvironment()) {
-      default:
-        return std::make_unique<LinuxTargetInfo<X86_32TargetInfo>>(Triple,
-                                                                   Opts);
-      case llvm::Triple::Android:
-        return std::make_unique<AndroidX86_32TargetInfo>(Triple, Opts);
-      }
-    }
-    case llvm::Triple::Win32:
-      return std::make_unique<MicrosoftX86_32TargetInfo>(Triple, Opts);
-    default:
-      return std::make_unique<X86_32TargetInfo>(Triple, Opts);
-    }
-
   case llvm::Triple::x86_64:
     if (Triple.isOSDarwin() || Triple.isOSBinFormatMachO())
       return std::make_unique<DarwinX86_64TargetInfo>(Triple, Opts);

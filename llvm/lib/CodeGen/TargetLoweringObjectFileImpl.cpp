@@ -116,20 +116,6 @@ void TargetLoweringObjectFileELF::initialize(MCContext &Ctx,
   InitializeELF(TgtM.Options.UseInitArray);
 
   switch (TgtM.getTargetTriple().getArch()) {
-  case Triple::x86:
-    PersonalityEncoding = isPositionIndependent()
-                              ? dwarf::DW_EH_PE_indirect |
-                                    dwarf::DW_EH_PE_pcrel |
-                                    dwarf::DW_EH_PE_sdata4
-                              : dwarf::DW_EH_PE_absptr;
-    LSDAEncoding = isPositionIndependent()
-                       ? dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4
-                       : dwarf::DW_EH_PE_absptr;
-    TTypeEncoding = isPositionIndependent()
-                        ? dwarf::DW_EH_PE_indirect | dwarf::DW_EH_PE_pcrel |
-                              dwarf::DW_EH_PE_sdata4
-                        : dwarf::DW_EH_PE_absptr;
-    break;
   case Triple::x86_64: {
     // The large EH encoding forces 64-bit-wide EH pointers regardless of the
     // code model, so treat it like the Large code model when selecting

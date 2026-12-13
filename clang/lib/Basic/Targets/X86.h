@@ -338,12 +338,10 @@ public:
                             DiagnosticsEngine &Diags) override;
 
   StringRef getABI() const override {
-    if (getTriple().getArch() == llvm::Triple::x86_64 && SSELevel >= AVX512F)
+    if (SSELevel >= AVX512F)
       return "avx512";
-    if (getTriple().getArch() == llvm::Triple::x86_64 && SSELevel >= AVX)
+    if (SSELevel >= AVX)
       return "avx";
-    if (getTriple().getArch() == llvm::Triple::x86 && !HasMMX)
-      return "no-mmx";
     return "";
   }
 
@@ -352,8 +350,8 @@ public:
   }
 
   bool isValidCPUName(StringRef Name) const override {
-    bool Only64Bit = getTriple().getArch() != llvm::Triple::x86;
-    return llvm::X86::parseArchX86(Name, Only64Bit) != llvm::X86::CK_None;
+    return llvm::X86::parseArchX86(Name, /*Only64Bit=*/true) !=
+           llvm::X86::CK_None;
   }
 
   bool isValidTuneCPUName(StringRef Name) const override {
@@ -370,8 +368,7 @@ public:
   void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override;
 
   bool setCPU(StringRef Name) override {
-    bool Only64Bit = getTriple().getArch() != llvm::Triple::x86;
-    CPU = llvm::X86::parseArchX86(Name, Only64Bit);
+    CPU = llvm::X86::parseArchX86(Name, /*Only64Bit=*/true);
     return CPU != llvm::X86::CK_None;
   }
 
@@ -379,9 +376,7 @@ public:
 
   bool setFPMath(StringRef Name) override;
 
-  bool supportsExtendIntArgs() const override {
-    return getTriple().getArch() != llvm::Triple::x86;
-  }
+  bool supportsExtendIntArgs() const override { return true; }
 
   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
     // Most of the non-ARM calling conventions are i386 conventions.
@@ -423,146 +418,6 @@ public:
 
   uint64_t getPointerAlignV(LangAS AddrSpace) const override {
     return getPointerWidthV(AddrSpace);
-  }
-};
-
-// X86-32 generic target
-class LLVM_LIBRARY_VISIBILITY X86_32TargetInfo : public X86TargetInfo {
-public:
-  X86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : X86TargetInfo(Triple, Opts) {
-    DoubleAlign = LongLongAlign = 32;
-    LongDoubleWidth = 96;
-    LongDoubleAlign = 32;
-    SuitableAlign = 128;
-    resetDataLayout();
-    SizeType = UnsignedInt;
-    PtrDiffType = SignedInt;
-    IntPtrType = SignedInt;
-    RegParmMax = 3;
-
-    // Use fpret for all types.
-    RealTypeUsesObjCFPRetMask =
-        (unsigned)(FloatModeKind::Float | FloatModeKind::Double |
-                   FloatModeKind::LongDouble);
-
-    // x86-32 has atomics up to 8 bytes
-    MaxAtomicPromoteWidth = 64;
-    MaxAtomicInlineWidth = 32;
-  }
-
-  BuiltinVaListKind getBuiltinVaListKind() const override {
-    return TargetInfo::CharPtrBuiltinVaList;
-  }
-
-  int getEHDataRegisterNumber(unsigned RegNo) const override {
-    if (RegNo == 0)
-      return 0;
-    if (RegNo == 1)
-      return 2;
-    return -1;
-  }
-
-  bool validateOperandSize(const llvm::StringMap<bool> &FeatureMap,
-                           StringRef Constraint, unsigned Size) const override {
-    switch (Constraint[0]) {
-    default:
-      break;
-    case 'R':
-    case 'q':
-    case 'Q':
-    case 'a':
-    case 'b':
-    case 'c':
-    case 'd':
-    case 'S':
-    case 'D':
-      return Size <= 32;
-    case 'A':
-      return Size <= 64;
-    }
-
-    return X86TargetInfo::validateOperandSize(FeatureMap, Constraint, Size);
-  }
-
-  void setMaxAtomicWidth() override {
-    if (hasFeature("cx8"))
-      MaxAtomicInlineWidth = 64;
-  }
-
-  llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override;
-
-  bool hasBitIntType() const override { return true; }
-  size_t getMaxBitIntWidth() const override {
-    return llvm::IntegerType::MAX_INT_BITS;
-  }
-};
-
-class LLVM_LIBRARY_VISIBILITY DarwinI386TargetInfo
-    : public DarwinTargetInfo<X86_32TargetInfo> {
-public:
-  DarwinI386TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : DarwinTargetInfo<X86_32TargetInfo>(Triple, Opts) {
-    LongDoubleWidth = 128;
-    LongDoubleAlign = 128;
-    SuitableAlign = 128;
-    MaxVectorAlign = 256;
-    SizeType = UnsignedLong;
-    IntPtrType = SignedLong;
-    resetDataLayout();
-    HasAlignMac68kSupport = true;
-  }
-
-  bool handleTargetFeatures(std::vector<std::string> &Features,
-                            DiagnosticsEngine &Diags) override {
-    if (!DarwinTargetInfo<X86_32TargetInfo>::handleTargetFeatures(Features,
-                                                                  Diags))
-      return false;
-    // We now know the features we have: we can decide how to align vectors.
-    MaxVectorAlign =
-        hasFeature("avx512f") ? 512 : hasFeature("avx") ? 256 : 128;
-    return true;
-  }
-};
-
-// x86-32 Windows target
-class LLVM_LIBRARY_VISIBILITY WindowsX86_32TargetInfo
-    : public WindowsTargetInfo<X86_32TargetInfo> {
-public:
-  WindowsX86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : WindowsTargetInfo<X86_32TargetInfo>(Triple, Opts) {
-    DoubleAlign = LongLongAlign = 64;
-    bool IsWinCOFF =
-        getTriple().isOSWindows() && getTriple().isOSBinFormatCOFF();
-    bool IsMSVC = getTriple().isWindowsMSVCEnvironment();
-    std::string Layout = IsWinCOFF ? "e-m:x" : "e-m:e";
-    Layout += "-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-";
-    Layout += IsMSVC ? "f80:128" : "f80:32";
-    Layout += "-n8:16:32-a:0:32-S32";
-    if (IsWinCOFF)
-      UserLabelPrefix = "_";
-    resetDataLayout();
-  }
-};
-
-// x86-32 Windows Visual Studio target
-class LLVM_LIBRARY_VISIBILITY MicrosoftX86_32TargetInfo
-    : public WindowsX86_32TargetInfo {
-public:
-  MicrosoftX86_32TargetInfo(const llvm::Triple &Triple,
-                            const TargetOptions &Opts)
-      : WindowsX86_32TargetInfo(Triple, Opts) {
-    LongDoubleWidth = LongDoubleAlign = 64;
-    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
-  }
-
-  void getTargetDefines(const LangOptions &Opts,
-                        MacroBuilder &Builder) const override {
-    WindowsX86_32TargetInfo::getTargetDefines(Opts, Builder);
-    // The value of the following reflects processor type.
-    // 300=386, 400=486, 500=Pentium, 600=Blend (default)
-    // We lost the original triple, so we use the default.
-    Builder.defineMacro("_M_IX86", "600");
   }
 };
 
@@ -794,18 +649,6 @@ public:
     MaxVectorAlign =
         hasFeature("avx512f") ? 512 : hasFeature("avx") ? 256 : 128;
     return true;
-  }
-};
-
-// x86_32 Android target
-class LLVM_LIBRARY_VISIBILITY AndroidX86_32TargetInfo
-    : public LinuxTargetInfo<X86_32TargetInfo> {
-public:
-  AndroidX86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : LinuxTargetInfo<X86_32TargetInfo>(Triple, Opts) {
-    SuitableAlign = 32;
-    LongDoubleWidth = 64;
-    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
   }
 };
 
