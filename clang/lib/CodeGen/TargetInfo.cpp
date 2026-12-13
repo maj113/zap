@@ -113,22 +113,11 @@ TargetCodeGenInfo::getDependentLibraryOption(llvm::StringRef Lib,
 }
 
 unsigned TargetCodeGenInfo::getDeviceKernelCallingConv() const {
-  // Device kernels are called via an explicit runtime API with arguments,
-  // such as set with clSetKernelArg() for OpenCL, not as normal
-  // sub-functions.  This uses a modified version of the C calling convention
-  // which simplifies the treatment of non-scalar types.  (The rule adjustment
-  // hapens in CodeGenTypes::arrangeLLVMFunctionInfo.)
-  //
-  // Outside of OpenCL, kernels currently do not exist for CPU targets.
-  assert(getABIInfo().getContext().getLangOpts().OpenCL &&
-         "Kernel calling convention only defined for OpenCL");
+  // Device kernels are called via an explicit runtime API with arguments, not
+  // as normal sub-functions.  This uses a modified version of the C calling
+  // convention which simplifies the treatment of non-scalar types.  (The rule
+  // adjustment hapens in CodeGenTypes::arrangeLLVMFunctionInfo.)
   return llvm::CallingConv::C;
-}
-
-void TargetCodeGenInfo::setOCLKernelStubCallingConvention(
-    const FunctionType *&FT) const {
-  FT = getABIInfo().getContext().adjustFunctionType(
-      FT, FT->getExtInfo().withCallingConv(CC_C));
 }
 
 llvm::Constant *TargetCodeGenInfo::getNullPointer(const CodeGen::CodeGenModule &CGM,
@@ -138,8 +127,7 @@ llvm::Constant *TargetCodeGenInfo::getNullPointer(const CodeGen::CodeGenModule &
 
 LangAS TargetCodeGenInfo::getGlobalVarAddressSpace(CodeGenModule &CGM,
                                                    const VarDecl *D) const {
-  assert(!CGM.getLangOpts().OpenCL &&
-         !(CGM.getLangOpts().CUDA && CGM.getLangOpts().CUDAIsDevice) &&
+  assert(!(CGM.getLangOpts().CUDA && CGM.getLangOpts().CUDAIsDevice) &&
          "Address space agnostic languages only");
   return D ? D->getType().getAddressSpace() : LangAS::Default;
 }
@@ -184,46 +172,6 @@ void TargetCodeGenInfo::addStackProbeTargetAttributes(
     if (CGM.getCodeGenOpts().NoStackArgProbe)
       Fn->addFnAttr("no-stack-arg-probe");
   }
-}
-
-/// Create an OpenCL kernel for an enqueued block.
-///
-/// The kernel has the same function type as the block invoke function. Its
-/// name is the name of the block invoke function postfixed with "_kernel".
-/// It simply calls the block invoke function then returns.
-llvm::Value *TargetCodeGenInfo::createEnqueuedBlockKernel(
-    CodeGenFunction &CGF, llvm::Function *Invoke, llvm::Type *BlockTy) const {
-  auto *InvokeFT = Invoke->getFunctionType();
-  auto &C = CGF.getLLVMContext();
-  std::string Name = Invoke->getName().str() + "_kernel";
-  auto *FT = llvm::FunctionType::get(llvm::Type::getVoidTy(C),
-                                     InvokeFT->params(), false);
-  auto *F = llvm::Function::Create(FT, llvm::GlobalValue::ExternalLinkage, Name,
-                                   &CGF.CGM.getModule());
-  llvm::CallingConv::ID KernelCC =
-      CGF.getTypes().ClangCallConvToLLVMCallConv(CallingConv::CC_DeviceKernel);
-  F->setCallingConv(KernelCC);
-
-  llvm::AttrBuilder KernelAttrs(C);
-
-  // FIXME: This is missing setTargetAttributes
-  CGF.CGM.addDefaultFunctionDefinitionAttributes(KernelAttrs);
-  F->addFnAttrs(KernelAttrs);
-
-  if (CGF.Builder.getIsFPConstrained())
-    F->addFnAttr(llvm::Attribute::StrictFP);
-
-  auto IP = CGF.Builder.saveIP();
-  auto *BB = llvm::BasicBlock::Create(C, "entry", F);
-  auto &Builder = CGF.Builder;
-  Builder.SetInsertPoint(BB);
-  llvm::SmallVector<llvm::Value *, 2> Args(llvm::make_pointer_range(F->args()));
-  llvm::CallInst *Call = Builder.CreateCall(Invoke, Args);
-  Call->setCallingConv(Invoke->getCallingConv());
-
-  Builder.CreateRetVoid();
-  Builder.restoreIP(IP);
-  return F;
 }
 
 void TargetCodeGenInfo::setBranchProtectionFnAttributes(

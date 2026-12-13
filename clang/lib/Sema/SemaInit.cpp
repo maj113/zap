@@ -1352,8 +1352,7 @@ void InitListChecker::CheckExplicitInitList(const InitializedEntity &Entity,
         ExtraInit ? ExtraInit->getBeginLoc() : IList->getEndLoc();
     SourceRange ExtraInitRange =
         ExtraInit ? ExtraInit->getSourceRange() : IList->getSourceRange();
-    bool ExtraInitsIsError = SemaRef.getLangOpts().CPlusPlus ||
-          (SemaRef.getLangOpts().OpenCL && T->isVectorType());
+    bool ExtraInitsIsError = SemaRef.getLangOpts().CPlusPlus;
     hadError = ExtraInitsIsError;
     if (VerifyOnly) {
       return;
@@ -1468,8 +1467,7 @@ void InitListChecker::CheckListElementTypes(const InitializedEntity &Entity,
     if (!VerifyOnly)
       SemaRef.Diag(IList->getBeginLoc(), diag::err_init_objc_class) << DeclType;
     hadError = true;
-  } else if (DeclType->isOCLIntelSubgroupAVCType() ||
-             DeclType->isSizelessBuiltinType()) {
+  } else if (DeclType->isSizelessBuiltinType()) {
     // Checks for scalar type are sufficient for these types too.
     CheckScalarType(Entity, IList, DeclType, Index, StructuredList,
                     StructuredIndex);
@@ -1624,7 +1622,7 @@ void InitListChecker::CheckSubElementType(const InitializedEntity &Entity,
 
   } else {
     assert((ElemType->isRecordType() || ElemType->isVectorType() ||
-            ElemType->isOpenCLSpecificType() || ElemType->isMFloat8Type()) &&
+            ElemType->isMFloat8Type()) &&
            "Unexpected type");
 
     // C99 6.7.8p13:
@@ -1661,9 +1659,7 @@ void InitListChecker::CheckSubElementType(const InitializedEntity &Entity,
   //   subaggregate, brace elision is assumed and the initializer is
   //   considered for the initialization of the first member of
   //   the subaggregate.
-  // OpenCL vector initializer is handled elsewhere.
-  if ((!SemaRef.getLangOpts().OpenCL && ElemType->isVectorType()) ||
-      ElemType->isAggregateType()) {
+  if (ElemType->isVectorType() || ElemType->isAggregateType()) {
     CheckImplicitInitList(Entity, IList, ElemType, Index, StructuredList,
                           StructuredIndex);
     ++StructuredIndex;
@@ -1886,7 +1882,6 @@ void InitListChecker::CheckVectorType(const InitializedEntity &Entity,
                                       unsigned &StructuredIndex) {
   const VectorType *VT = DeclType->castAs<VectorType>();
   unsigned maxElements = VT->getNumElements();
-  unsigned numEltsInit = 0;
   QualType elementType = VT->getElementType();
 
   if (Index >= IList->getNumInits()) {
@@ -1897,141 +1892,95 @@ void InitListChecker::CheckVectorType(const InitializedEntity &Entity,
     return;
   }
 
-  if (!SemaRef.getLangOpts().OpenCL) {
-    // If the initializing element is a vector, try to copy-initialize
-    // instead of breaking it apart (which is doomed to failure anyway).
-    Expr *Init = IList->getInit(Index);
-    if (!isa<InitListExpr>(Init) && Init->getType()->isVectorType()) {
-      ExprResult Result;
-      if (VerifyOnly) {
-        if (SemaRef.CanPerformCopyInitialization(Entity, Init))
-          Result = getDummyInit();
-        else
-          Result = ExprError();
-      } else {
-        Result =
-            SemaRef.PerformCopyInitialization(Entity, Init->getBeginLoc(), Init,
-                                              /*TopLevelOfInitList=*/true);
-      }
-
-      Expr *ResultExpr = nullptr;
-      if (Result.isInvalid())
-        hadError = true; // types weren't compatible.
-      else {
-        ResultExpr = Result.getAs<Expr>();
-
-        if (ResultExpr != Init && !VerifyOnly) {
-          // The type was promoted, update initializer list.
-          // FIXME: Why are we updating the syntactic init list?
-          IList->setInit(Index, ResultExpr);
-        }
-      }
-      UpdateStructuredListElement(StructuredList, StructuredIndex, ResultExpr);
-      ++Index;
-      if (AggrDeductionCandidateParamTypes)
-        AggrDeductionCandidateParamTypes->push_back(elementType);
-      return;
-    }
-
-    InitializedEntity ElementEntity =
-      InitializedEntity::InitializeElement(SemaRef.Context, 0, Entity);
-
-    for (unsigned i = 0; i < maxElements; ++i, ++numEltsInit) {
-      // Don't attempt to go past the end of the init list
-      if (Index >= IList->getNumInits()) {
-        CheckEmptyInitializable(ElementEntity, IList->getEndLoc());
-        break;
-      }
-
-      ElementEntity.setElementIndex(Index);
-      CheckSubElementType(ElementEntity, IList, elementType, Index,
-                          StructuredList, StructuredIndex);
-    }
-
-    if (VerifyOnly)
-      return;
-
-    bool isBigEndian = SemaRef.Context.getTargetInfo().isBigEndian();
-    const VectorType *T = Entity.getType()->castAs<VectorType>();
-    if (isBigEndian && (T->getVectorKind() == VectorKind::Neon ||
-                        T->getVectorKind() == VectorKind::NeonPoly)) {
-      // The ability to use vector initializer lists is a GNU vector extension
-      // and is unrelated to the NEON intrinsics in arm_neon.h. On little
-      // endian machines it works fine, however on big endian machines it
-      // exhibits surprising behaviour:
-      //
-      //   uint32x2_t x = {42, 64};
-      //   return vget_lane_u32(x, 0); // Will return 64.
-      //
-      // Because of this, explicitly call out that it is non-portable.
-      //
-      SemaRef.Diag(IList->getBeginLoc(),
-                   diag::warn_neon_vector_initializer_non_portable);
-
-      const char *typeCode;
-      unsigned typeSize = SemaRef.Context.getTypeSize(elementType);
-
-      if (elementType->isFloatingType())
-        typeCode = "f";
-      else if (elementType->isSignedIntegerType())
-        typeCode = "s";
-      else if (elementType->isUnsignedIntegerType())
-        typeCode = "u";
-      else if (elementType->isMFloat8Type())
-        typeCode = "mf";
+  // If the initializing element is a vector, try to copy-initialize
+  // instead of breaking it apart (which is doomed to failure anyway).
+  Expr *Init = IList->getInit(Index);
+  if (!isa<InitListExpr>(Init) && Init->getType()->isVectorType()) {
+    ExprResult Result;
+    if (VerifyOnly) {
+      if (SemaRef.CanPerformCopyInitialization(Entity, Init))
+        Result = getDummyInit();
       else
-        llvm_unreachable("Invalid element type!");
-
-      SemaRef.Diag(IList->getBeginLoc(),
-                   SemaRef.Context.getTypeSize(VT) > 64
-                       ? diag::note_neon_vector_initializer_non_portable_q
-                       : diag::note_neon_vector_initializer_non_portable)
-          << typeCode << typeSize;
+        Result = ExprError();
+    } else {
+      Result =
+          SemaRef.PerformCopyInitialization(Entity, Init->getBeginLoc(), Init,
+                                            /*TopLevelOfInitList=*/true);
     }
 
+    Expr *ResultExpr = nullptr;
+    if (Result.isInvalid())
+      hadError = true; // types weren't compatible.
+    else {
+      ResultExpr = Result.getAs<Expr>();
+
+      if (ResultExpr != Init && !VerifyOnly) {
+        // The type was promoted, update initializer list.
+        // FIXME: Why are we updating the syntactic init list?
+        IList->setInit(Index, ResultExpr);
+      }
+    }
+    UpdateStructuredListElement(StructuredList, StructuredIndex, ResultExpr);
+    ++Index;
+    if (AggrDeductionCandidateParamTypes)
+      AggrDeductionCandidateParamTypes->push_back(elementType);
     return;
   }
 
   InitializedEntity ElementEntity =
     InitializedEntity::InitializeElement(SemaRef.Context, 0, Entity);
 
-  // OpenCL initializers allow vectors to be constructed from vectors.
   for (unsigned i = 0; i < maxElements; ++i) {
     // Don't attempt to go past the end of the init list
-    if (Index >= IList->getNumInits())
+    if (Index >= IList->getNumInits()) {
+      CheckEmptyInitializable(ElementEntity, IList->getEndLoc());
       break;
+    }
 
     ElementEntity.setElementIndex(Index);
-
-    QualType IType = IList->getInit(Index)->getType();
-    if (!IType->isVectorType()) {
-      CheckSubElementType(ElementEntity, IList, elementType, Index,
-                          StructuredList, StructuredIndex);
-      ++numEltsInit;
-    } else {
-      QualType VecType;
-      const VectorType *IVT = IType->castAs<VectorType>();
-      unsigned numIElts = IVT->getNumElements();
-
-      if (IType->isExtVectorType())
-        VecType = SemaRef.Context.getExtVectorType(elementType, numIElts);
-      else
-        VecType = SemaRef.Context.getVectorType(elementType, numIElts,
-                                                IVT->getVectorKind());
-      CheckSubElementType(ElementEntity, IList, VecType, Index,
-                          StructuredList, StructuredIndex);
-      numEltsInit += numIElts;
-    }
+    CheckSubElementType(ElementEntity, IList, elementType, Index,
+                        StructuredList, StructuredIndex);
   }
 
-  // OpenCL requires all elements to be initialized.
-  if (numEltsInit != maxElements) {
-    if (!VerifyOnly)
-      SemaRef.Diag(IList->getBeginLoc(),
-                   diag::err_vector_incorrect_num_elements)
-          << (numEltsInit < maxElements) << maxElements << numEltsInit
-          << /*initialization*/ 0;
-    hadError = true;
+  if (VerifyOnly)
+    return;
+
+  bool isBigEndian = SemaRef.Context.getTargetInfo().isBigEndian();
+  const VectorType *T = Entity.getType()->castAs<VectorType>();
+  if (isBigEndian && (T->getVectorKind() == VectorKind::Neon ||
+                      T->getVectorKind() == VectorKind::NeonPoly)) {
+    // The ability to use vector initializer lists is a GNU vector extension
+    // and is unrelated to the NEON intrinsics in arm_neon.h. On little
+    // endian machines it works fine, however on big endian machines it
+    // exhibits surprising behaviour:
+    //
+    //   uint32x2_t x = {42, 64};
+    //   return vget_lane_u32(x, 0); // Will return 64.
+    //
+    // Because of this, explicitly call out that it is non-portable.
+    //
+    SemaRef.Diag(IList->getBeginLoc(),
+                 diag::warn_neon_vector_initializer_non_portable);
+
+    const char *typeCode;
+    unsigned typeSize = SemaRef.Context.getTypeSize(elementType);
+
+    if (elementType->isFloatingType())
+      typeCode = "f";
+    else if (elementType->isSignedIntegerType())
+      typeCode = "s";
+    else if (elementType->isUnsignedIntegerType())
+      typeCode = "u";
+    else if (elementType->isMFloat8Type())
+      typeCode = "mf";
+    else
+      llvm_unreachable("Invalid element type!");
+
+    SemaRef.Diag(IList->getBeginLoc(),
+                 SemaRef.Context.getTypeSize(VT) > 64
+                     ? diag::note_neon_vector_initializer_non_portable_q
+                     : diag::note_neon_vector_initializer_non_portable)
+        << typeCode << typeSize;
   }
 }
 
@@ -3968,8 +3917,6 @@ void InitializationSequence::Step::Destroy() {
   case SK_ProduceObjCObject:
   case SK_StdInitializerList:
   case SK_StdInitializerListConstructorCall:
-  case SK_OCLSamplerInit:
-  case SK_OCLZeroOpaqueType:
   case SK_ParenthesizedListInit:
     break;
 
@@ -4249,20 +4196,6 @@ void InitializationSequence::AddProduceObjCObjectStep(QualType T) {
 void InitializationSequence::AddStdInitializerListConstructionStep(QualType T) {
   Step S;
   S.Kind = SK_StdInitializerList;
-  S.Type = T;
-  Steps.push_back(S);
-}
-
-void InitializationSequence::AddOCLSamplerInitStep(QualType T) {
-  Step S;
-  S.Kind = SK_OCLSamplerInit;
-  S.Type = T;
-  Steps.push_back(S);
-}
-
-void InitializationSequence::AddOCLZeroOpaqueTypeStep(QualType T) {
-  Step S;
-  S.Kind = SK_OCLZeroOpaqueType;
   S.Type = T;
   Steps.push_back(S);
 }
@@ -6523,66 +6456,6 @@ static bool tryObjCWritebackConversion(Sema &S,
   return true;
 }
 
-static bool TryOCLSamplerInitialization(Sema &S,
-                                        InitializationSequence &Sequence,
-                                        QualType DestType,
-                                        Expr *Initializer) {
-  if (!S.getLangOpts().OpenCL || !DestType->isSamplerT() ||
-      (!Initializer->isIntegerConstantExpr(S.Context) &&
-      !Initializer->getType()->isSamplerT()))
-    return false;
-
-  Sequence.AddOCLSamplerInitStep(DestType);
-  return true;
-}
-
-static bool IsZeroInitializer(const Expr *Init, ASTContext &Ctx) {
-  std::optional<llvm::APSInt> Value = Init->getIntegerConstantExpr(Ctx);
-  return Value && Value->isZero();
-}
-
-static bool TryOCLZeroOpaqueTypeInitialization(Sema &S,
-                                               InitializationSequence &Sequence,
-                                               QualType DestType,
-                                               Expr *Initializer) {
-  if (!S.getLangOpts().OpenCL)
-    return false;
-
-  //
-  // OpenCL 1.2 spec, s6.12.10
-  //
-  // The event argument can also be used to associate the
-  // async_work_group_copy with a previous async copy allowing
-  // an event to be shared by multiple async copies; otherwise
-  // event should be zero.
-  //
-  if (DestType->isEventT() || DestType->isQueueT()) {
-    if (!IsZeroInitializer(Initializer, S.getASTContext()))
-      return false;
-
-    Sequence.AddOCLZeroOpaqueTypeStep(DestType);
-    return true;
-  }
-
-  // We should allow zero initialization for all types defined in the
-  // cl_intel_device_side_avc_motion_estimation extension, except
-  // intel_sub_group_avc_mce_payload_t and intel_sub_group_avc_mce_result_t.
-  if (S.getOpenCLOptions().isAvailableOption(
-          "cl_intel_device_side_avc_motion_estimation", S.getLangOpts()) &&
-      DestType->isOCLIntelSubgroupAVCType()) {
-    if (DestType->isOCLIntelSubgroupAVCMcePayloadType() ||
-        DestType->isOCLIntelSubgroupAVCMceResultType())
-      return false;
-    if (!IsZeroInitializer(Initializer, S.getASTContext()))
-      return false;
-
-    Sequence.AddOCLZeroOpaqueTypeStep(DestType);
-    return true;
-  }
-
-  return false;
-}
-
 InitializationSequence::InitializationSequence(
     Sema &S, const InitializedEntity &Entity, const InitializationKind &Kind,
     MultiExprArg Args, bool TopLevelOfInitList, bool TreatUnavailableAsInvalid)
@@ -6886,9 +6759,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
   bool allowObjCWritebackConversion = S.getLangOpts().ObjCAutoRefCount &&
          Entity.isParameterKind();
 
-  if (TryOCLSamplerInitialization(S, *this, DestType, Initializer))
-    return;
-
   // We're at the end of the line for C: it's either a write-back conversion
   // or it's a C assignment. There's no need to check anything else.
   if (!S.getLangOpts().CPlusPlus) {
@@ -6898,9 +6768,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
         tryObjCWritebackConversion(S, *this, Entity, Initializer)) {
       return;
     }
-
-    if (TryOCLZeroOpaqueTypeInitialization(S, *this, DestType, Initializer))
-      return;
 
     // Handle initialization in C
     AddCAssignmentStep(DestType);
@@ -7927,20 +7794,6 @@ ExprResult InitializationSequence::Perform(Sema &S,
     S.Diag(Init->getBeginLoc(), diag::ext_init_from_predefined) << Init;
   }
 
-  // OpenCL v2.0 s6.13.11.1. atomic variables can be initialized in global scope
-  QualType ETy = Entity.getType();
-  bool HasGlobalAS = ETy.hasAddressSpace() &&
-                     ETy.getAddressSpace() == LangAS::opencl_global;
-
-  if (S.getLangOpts().OpenCLVersion >= 200 &&
-      ETy->isAtomicType() && !HasGlobalAS &&
-      Entity.getKind() == InitializedEntity::EK_Variable && Args.size() > 0) {
-    S.Diag(Args[0]->getBeginLoc(), diag::err_opencl_atomic_init)
-        << 1
-        << SourceRange(Entity.getDecl()->getBeginLoc(), Args[0]->getEndLoc());
-    return ExprError();
-  }
-
   QualType DestType = Entity.getType().getNonReferenceType();
   // FIXME: Ugly hack around the fact that Entity.getType() is not
   // the same as Entity.getDecl()->getType() in cases involving type merging,
@@ -7986,9 +7839,7 @@ ExprResult InitializationSequence::Perform(Sema &S,
   case SK_PassByIndirectCopyRestore:
   case SK_PassByIndirectRestore:
   case SK_ProduceObjCObject:
-  case SK_StdInitializerList:
-  case SK_OCLSamplerInit:
-  case SK_OCLZeroOpaqueType: {
+  case SK_StdInitializerList: {
     assert(Args.size() == 1);
     CurInit = Args[0];
     if (!CurInit.get()) return ExprError();
@@ -8664,109 +8515,6 @@ ExprResult InitializationSequence::Perform(Sema &S,
       break;
     }
 
-    case SK_OCLSamplerInit: {
-      // Sampler initialization have 5 cases:
-      //   1. function argument passing
-      //      1a. argument is a file-scope variable
-      //      1b. argument is a function-scope variable
-      //      1c. argument is one of caller function's parameters
-      //   2. variable initialization
-      //      2a. initializing a file-scope variable
-      //      2b. initializing a function-scope variable
-      //
-      // For file-scope variables, since they cannot be initialized by function
-      // call of __translate_sampler_initializer in LLVM IR, their references
-      // need to be replaced by a cast from their literal initializers to
-      // sampler type. Since sampler variables can only be used in function
-      // calls as arguments, we only need to replace them when handling the
-      // argument passing.
-      assert(Step->Type->isSamplerT() &&
-             "Sampler initialization on non-sampler type.");
-      Expr *Init = CurInit.get()->IgnoreParens();
-      QualType SourceType = Init->getType();
-      // Case 1
-      if (Entity.isParameterKind()) {
-        if (!SourceType->isSamplerT() && !SourceType->isIntegerType()) {
-          S.Diag(Kind.getLocation(), diag::err_sampler_argument_required)
-            << SourceType;
-          break;
-        } else if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(Init)) {
-          auto Var = cast<VarDecl>(DRE->getDecl());
-          // Case 1b and 1c
-          // No cast from integer to sampler is needed.
-          if (!Var->hasGlobalStorage()) {
-            CurInit = ImplicitCastExpr::Create(
-                S.Context, Step->Type, CK_LValueToRValue, Init,
-                /*BasePath=*/nullptr, VK_PRValue, FPOptionsOverride());
-            break;
-          }
-          // Case 1a
-          // For function call with a file-scope sampler variable as argument,
-          // get the integer literal.
-          // Do not diagnose if the file-scope variable does not have initializer
-          // since this has already been diagnosed when parsing the variable
-          // declaration.
-          if (!Var->getInit() || !isa<ImplicitCastExpr>(Var->getInit()))
-            break;
-          Init = cast<ImplicitCastExpr>(const_cast<Expr*>(
-            Var->getInit()))->getSubExpr();
-          SourceType = Init->getType();
-        }
-      } else {
-        // Case 2
-        // Check initializer is 32 bit integer constant.
-        // If the initializer is taken from global variable, do not diagnose since
-        // this has already been done when parsing the variable declaration.
-        if (!Init->isConstantInitializer(S.Context))
-          break;
-
-        if (!SourceType->isIntegerType() ||
-            32 != S.Context.getIntWidth(SourceType)) {
-          S.Diag(Kind.getLocation(), diag::err_sampler_initializer_not_integer)
-            << SourceType;
-          break;
-        }
-
-        Expr::EvalResult EVResult;
-        Init->EvaluateAsInt(EVResult, S.Context);
-        llvm::APSInt Result = EVResult.Val.getInt();
-        const uint64_t SamplerValue = Result.getLimitedValue();
-        // 32-bit value of sampler's initializer is interpreted as
-        // bit-field with the following structure:
-        // |unspecified|Filter|Addressing Mode| Normalized Coords|
-        // |31        6|5    4|3             1|                 0|
-        // This structure corresponds to enum values of sampler properties
-        // defined in SPIR spec v1.2 and also opencl-c.h
-        unsigned AddressingMode  = (0x0E & SamplerValue) >> 1;
-        unsigned FilterMode      = (0x30 & SamplerValue) >> 4;
-        if (FilterMode != 1 && FilterMode != 2 &&
-            !S.getOpenCLOptions().isAvailableOption(
-                "cl_intel_device_side_avc_motion_estimation", S.getLangOpts()))
-          S.Diag(Kind.getLocation(),
-                 diag::warn_sampler_initializer_invalid_bits)
-                 << "Filter Mode";
-        if (AddressingMode > 4)
-          S.Diag(Kind.getLocation(),
-                 diag::warn_sampler_initializer_invalid_bits)
-                 << "Addressing Mode";
-      }
-
-      // Cases 1a, 2a and 2b
-      // Insert cast from integer to sampler.
-      CurInit = S.ImpCastExprToType(Init, S.Context.OCLSamplerTy,
-                                      CK_IntToOCLSampler);
-      break;
-    }
-    case SK_OCLZeroOpaqueType: {
-      assert((Step->Type->isEventT() || Step->Type->isQueueT() ||
-              Step->Type->isOCLIntelSubgroupAVCType()) &&
-             "Wrong type for initialization of OpenCL opaque type.");
-
-      CurInit = S.ImpCastExprToType(CurInit.get(), Step->Type,
-                                    CK_ZeroToOCLOpaqueType,
-                                    CurInit.get()->getValueKind());
-      break;
-    }
     case SK_ParenthesizedListInit: {
       CurInit = nullptr;
       TryOrBuildParenListInitialization(S, Entity, Kind, Args, *this,
@@ -9766,13 +9514,6 @@ void InitializationSequence::dump(raw_ostream &OS) const {
       OS << "list initialization from std::initializer_list";
       break;
 
-    case SK_OCLSamplerInit:
-      OS << "OpenCL sampler_t from integer constant";
-      break;
-
-    case SK_OCLZeroOpaqueType:
-      OS << "OpenCL opaque type from zero";
-      break;
 
     case SK_ParenthesizedListInit:
       OS << "initialization from a parenthesized list of values";

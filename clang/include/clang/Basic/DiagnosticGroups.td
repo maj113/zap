@@ -811,7 +811,6 @@ def ObjCFlexibleArray : DiagGroup<"objc-flexible-array">;
 def ObjCBoxing : DiagGroup<"objc-boxing">;
 def CompletionHandler : DiagGroup<"completion-handler">;
 def CalledOnceParameter : DiagGroup<"called-once-parameter", [CompletionHandler]>;
-def OpenCLUnsupportedRGBA: DiagGroup<"opencl-unsupported-rgba">;
 def UnderalignedExceptionObject : DiagGroup<"underaligned-exception-object">;
 def DeprecatedObjCIsaUsage : DiagGroup<"deprecated-objc-isa-usage">;
 def ExplicitInitializeCall : DiagGroup<"explicit-initialize-call">;
@@ -1657,11 +1656,6 @@ def UnknownArgument : DiagGroup<"unknown-argument">;
 
 def UnsupportedABI : DiagGroup<"unsupported-abi">;
 
-// A warning group for warnings about code that clang accepts when
-// compiling OpenCL C/C++ but which is not compatible with the SPIR(-V) spec.
-def SpirCompat : DiagGroup<"spir-compat">;
-def : DiagGroup<"spirv-compat", [SpirCompat]>; // Alias.
-
 // A warning group for the GNU extension to allow mixed specifier types for
 // target-clones multiversioning.
 def TargetClonesMixedSpecifiers : DiagGroup<"target-clones-mixed-specifiers">;
@@ -1689,8 +1683,6 @@ def MaxTokens : DiagGroup<"max-tokens">;
 def WebAssemblyExceptionSpec : DiagGroup<"wasm-exception-spec">;
 
 def RTTI : DiagGroup<"rtti">;
-
-def OpenCLCoreFeaturesDiagGroup : DiagGroup<"pedantic-core-features">;
 
 // Warnings and extensions to make preprocessor macro usage pedantic.
 def PedanticMacros : DiagGroup<"pedantic-macros",

@@ -2483,12 +2483,9 @@ ParmVarDecl *TemplateInstantiator::TransformFunctionTypeParam(
     assert((SemaRef.inConstraintSubstitution() ||
             SemaRef.inParameterMappingSubstitution()) &&
            "parameter transformed outside its prototype");
-  auto NewParm = SemaRef.SubstParmVarDecl(
-      OldParm, TemplateArgs, indexAdjustment, NumExpansions,
-      ExpectParameterPack, EvaluateConstraints, LateAttrs);
-  if (NewParm && SemaRef.getLangOpts().OpenCL)
-    SemaRef.deduceOpenCLAddressSpace(NewParm);
-  return NewParm;
+  return SemaRef.SubstParmVarDecl(OldParm, TemplateArgs, indexAdjustment,
+                                 NumExpansions, ExpectParameterPack,
+                                 EvaluateConstraints, LateAttrs);
 }
 
 bool TemplateInstantiator::TransformFunctionTypeParams(
@@ -3290,8 +3287,6 @@ ParmVarDecl *Sema::SubstParmVarDecl(
 
   InstantiateAttrs(TemplateArgs, OldParm, NewParm, LateAttrs,
                    CurrentInstantiationScope);
-
-  NewParm->deduceParmAddressSpace(Context);
 
   return NewParm;
 }

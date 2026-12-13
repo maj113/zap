@@ -782,9 +782,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
   case tok::annot_pragma_fp:
     HandlePragmaFP();
     break;
-  case tok::annot_pragma_opencl_extension:
-    HandlePragmaOpenCLExtension();
-    return nullptr;
   case tok::annot_attr_openmp:
   case tok::annot_pragma_openmp: {
     AccessSpecifier AS = AS_none;

@@ -4498,19 +4498,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
         OpenMPRequiresDecls.push_back(ReadDeclID(F, Record, I));
       break;
 
-    case OPENCL_EXTENSIONS:
-      for (unsigned I = 0, E = Record.size(); I != E; ) {
-        auto Name = ReadString(Record, I);
-        auto &OptInfo = OpenCLExtensions.OptMap[Name];
-        OptInfo.Supported = Record[I++] != 0;
-        OptInfo.Enabled = Record[I++] != 0;
-        OptInfo.WithPragma = Record[I++] != 0;
-        OptInfo.Avail = Record[I++];
-        OptInfo.Core = Record[I++];
-        OptInfo.Opt = Record[I++];
-      }
-      break;
-
     case TENTATIVE_DEFINITIONS:
       for (unsigned I = 0, N = Record.size(); I != N; /*in loop*/)
         TentativeDefinitions.push_back(ReadDeclID(F, Record, I));
@@ -7886,10 +7873,6 @@ void TypeLocReader::VisitAtomicTypeLoc(AtomicTypeLoc TL) {
   TL.setRParenLoc(readSourceLocation());
 }
 
-void TypeLocReader::VisitPipeTypeLoc(PipeTypeLoc TL) {
-  TL.setKWLoc(readSourceLocation());
-}
-
 void TypeLocReader::VisitBitIntTypeLoc(clang::BitIntTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }
@@ -8151,31 +8134,6 @@ QualType ASTReader::GetType(TypeID ID) {
       break;
     case PREDEF_TYPE_OBJC_SEL:
       T = Context.ObjCBuiltinSelTy;
-      break;
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-    case PREDEF_TYPE_##Id##_ID: \
-      T = Context.SingletonId; \
-      break;
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-    case PREDEF_TYPE_##Id##_ID: \
-      T = Context.Id##Ty; \
-      break;
-#include "clang/Basic/OpenCLExtensionTypes.def"
-    case PREDEF_TYPE_SAMPLER_ID:
-      T = Context.OCLSamplerTy;
-      break;
-    case PREDEF_TYPE_EVENT_ID:
-      T = Context.OCLEventTy;
-      break;
-    case PREDEF_TYPE_CLK_EVENT_ID:
-      T = Context.OCLClkEventTy;
-      break;
-    case PREDEF_TYPE_QUEUE_ID:
-      T = Context.OCLQueueTy;
-      break;
-    case PREDEF_TYPE_RESERVE_ID_ID:
-      T = Context.OCLReserveIDTy;
       break;
     case PREDEF_TYPE_AUTO_DEDUCT:
       T = Context.getAutoDeductType();
@@ -9330,8 +9288,6 @@ void ASTReader::InitializeSema(Sema &S) {
       llvm_unreachable("unexpected Decl type in DeclsWithEffectsToVerify");
   }
   DeclsWithEffectsToVerify.clear();
-
-  SemaObj->OpenCLFeatures = OpenCLExtensions;
 
   UpdateSema();
 }

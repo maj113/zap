@@ -358,14 +358,6 @@ IsRGBA(char c) {
   }
 }
 
-// OpenCL v1.1, s6.1.7
-// The component swizzle length must be in accordance with the acceptable
-// vector sizes.
-static bool IsValidOpenCLComponentSwizzleLength(unsigned len)
-{
-  return (len >= 1 && len <= 4) || len == 8 || len == 16;
-}
-
 /// Check an ext-vector component access expression.
 ///
 /// VK should be set in advance to the value kind of the base
@@ -414,16 +406,6 @@ CheckExtVectorComponent(Sema &S, QualType baseType, ExprValueKind &VK,
       HasIndex[Idx] = true;
       compStr++;
     } while (*compStr && (Idx = vecType->getPointAccessorIdx(*compStr)) != -1);
-
-    // Emit a warning if an rgba selector is used earlier than OpenCL C 3.0.
-    if (HasRGBA || (*compStr && IsRGBA(*compStr))) {
-      if (S.getLangOpts().OpenCL &&
-          S.getLangOpts().getOpenCLCompatibleVersion() < 300) {
-        const char *DiagBegin = HasRGBA ? CompName->getNameStart() : compStr;
-        S.Diag(OpLoc, diag::ext_opencl_ext_vector_type_rgba_selector)
-            << StringRef(DiagBegin, 1) << SourceRange(CompLoc);
-      }
-    }
   } else {
     if (HexSwizzle) compStr++;
     while ((Idx = vecType->getNumericAccessorIdx(*compStr)) != -1) {
@@ -458,21 +440,6 @@ CheckExtVectorComponent(Sema &S, QualType baseType, ExprValueKind &VK,
           << baseType << SourceRange(CompLoc);
         return QualType();
       }
-    }
-  }
-
-  // OpenCL mode requires swizzle length to be in accordance with accepted
-  // sizes. Clang however supports arbitrary lengths for other languages.
-  if (S.getLangOpts().OpenCL && !HalvingSwizzle) {
-    unsigned SwizzleLength = CompName->getLength();
-
-    if (HexSwizzle)
-      SwizzleLength--;
-
-    if (IsValidOpenCLComponentSwizzleLength(SwizzleLength) == false) {
-      S.Diag(OpLoc, diag::err_opencl_ext_vector_component_invalid_length)
-        << SwizzleLength << SourceRange(CompLoc);
-      return QualType();
     }
   }
 

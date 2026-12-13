@@ -1269,23 +1269,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw_volatile:
     return TPResult::True;
 
-    // OpenCL address space qualifiers
-  case tok::kw_private:
-    if (!getLangOpts().OpenCL)
-      return TPResult::False;
-    [[fallthrough]];
-  case tok::kw___private:
-  case tok::kw___local:
-  case tok::kw___global:
-  case tok::kw___constant:
-  case tok::kw___generic:
-    // OpenCL access qualifiers
-  case tok::kw___read_only:
-  case tok::kw___write_only:
-  case tok::kw___read_write:
-    // OpenCL pipe
-  case tok::kw_pipe:
-
     // GNU
   case tok::kw_restrict:
   case tok::kw__Complex:
@@ -1542,8 +1525,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw__Fract:
   case tok::kw__Sat:
   case tok::annot_pack_indexing_type:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
     if (NextToken().is(tok::l_paren))
       return TPResult::Ambiguous;
 
@@ -1682,8 +1663,6 @@ bool Parser::isCXXDeclarationSpecifierAType() {
   case tok::kw__Accum:
   case tok::kw__Fract:
   case tok::kw__Sat:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
     return true;
 
   case tok::kw_auto:

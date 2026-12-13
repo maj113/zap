@@ -18,7 +18,6 @@
 #include "CGCall.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
-#include "CGOpenCLRuntime.h"
 #include "CGOpenMPRuntime.h"
 #include "CGOpenMPRuntimeGPU.h"
 #include "CodeGenFunction.h"
@@ -283,7 +282,7 @@ static void checkDataLayoutConsistency(const TargetInfo &Target,
                                        const LangOptions &Opts) {
 #ifndef NDEBUG
   // Don't verify non-standard ABI configurations.
-  if (Opts.AlignDouble || Opts.OpenCL)
+  if (Opts.AlignDouble)
     return;
 
   llvm::Triple Triple = Target.getTriple();
@@ -423,8 +422,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
 
   if (LangOpts.ObjC)
     createObjCRuntime();
-  if (LangOpts.OpenCL)
-    createOpenCLRuntime();
   if (LangOpts.OpenMP)
     createOpenMPRuntime();
   if (LangOpts.CUDA)
@@ -503,10 +500,6 @@ void CodeGenModule::createObjCRuntime() {
     return;
   }
   llvm_unreachable("bad runtime kind");
-}
-
-void CodeGenModule::createOpenCLRuntime() {
-  OpenCLRuntime.reset(new CGOpenCLRuntime(*this));
 }
 
 void CodeGenModule::createOpenMPRuntime() {
@@ -1402,10 +1395,6 @@ void CodeGenModule::Release() {
     getModule().addModuleFlag(llvm::Module::Max, "openmp-device",
                               LangOpts.OpenMP);
 
-  // Emit OpenCL specific module metadata: OpenCL version.
-  if (LangOpts.OpenCL)
-    EmitOpenCLMetadata();
-
   if (uint32_t PLevel = Context.getLangOpts().PICLevel) {
     assert(PLevel < 3 && "Invalid PIC Level");
     getModule().setPICLevel(static_cast<llvm::PICLevel::Level>(PLevel));
@@ -1543,32 +1532,6 @@ void CodeGenModule::Release() {
       auto *ErrnoTBAAMD = TheModule.getOrInsertNamedMetadata(ErrnoTBAAMDName);
       ErrnoTBAAMD->addOperand(StructTagNode);
     }
-  }
-}
-
-void CodeGenModule::EmitOpenCLMetadata() {
-  // SPIR v2.0 s2.13 - The OpenCL version used by the module is stored in the
-  // opencl.ocl.version named metadata node.
-  // C++ for OpenCL has a distinct mapping for versions compatible with OpenCL.
-  // CUDA and HIP use OpenCL 2.0 metadata when targeting SPIR-V.
-  unsigned CLVersion =
-      LangOpts.OpenCL ? LangOpts.getOpenCLCompatibleVersion() : 200;
-
-  auto EmitVersion = [this](StringRef MDName, int Version) {
-    llvm::Metadata *OCLVerElts[] = {
-        llvm::ConstantAsMetadata::get(
-            llvm::ConstantInt::get(Int32Ty, Version / 100)),
-        llvm::ConstantAsMetadata::get(
-            llvm::ConstantInt::get(Int32Ty, (Version % 100) / 10))};
-    llvm::NamedMDNode *OCLVerMD = TheModule.getOrInsertNamedMetadata(MDName);
-    llvm::LLVMContext &Ctx = TheModule.getContext();
-    OCLVerMD->addOperand(llvm::MDNode::get(Ctx, OCLVerElts));
-  };
-
-  EmitVersion("opencl.ocl.version", CLVersion);
-  if (LangOpts.OpenCLCPlusPlus) {
-    // In addition to the OpenCL compatible version, emit the C++ version.
-    EmitVersion("opencl.cxx.version", LangOpts.OpenCLCPlusPlusVersion);
   }
 }
 
@@ -2032,11 +1995,6 @@ static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
     } else if (FD && FD->hasAttr<CUDAGlobalAttr>() &&
                GD.getKernelReferenceKind() == KernelReferenceKind::Stub) {
       Out << "__device_stub__" << II->getName();
-    } else if (FD &&
-               DeviceKernelAttr::isOpenCLSpelling(
-                   FD->getAttr<DeviceKernelAttr>()) &&
-               GD.getKernelReferenceKind() == KernelReferenceKind::Stub) {
-      Out << "__clang_ocl_kern_imp_" << II->getName();
     } else {
       Out << II->getName();
     }
@@ -2398,194 +2356,16 @@ void CodeGenModule::SetLLVMFunctionAttributes(GlobalDecl GD,
   F->setCallingConv(static_cast<llvm::CallingConv::ID>(CallingConv));
 }
 
-static void removeImageAccessQualifier(std::string& TyName) {
-  std::string ReadOnlyQual("__read_only");
-  std::string::size_type ReadOnlyPos = TyName.find(ReadOnlyQual);
-  if (ReadOnlyPos != std::string::npos)
-    // "+ 1" for the space after access qualifier.
-    TyName.erase(ReadOnlyPos, ReadOnlyQual.size() + 1);
-  else {
-    std::string WriteOnlyQual("__write_only");
-    std::string::size_type WriteOnlyPos = TyName.find(WriteOnlyQual);
-    if (WriteOnlyPos != std::string::npos)
-      TyName.erase(WriteOnlyPos, WriteOnlyQual.size() + 1);
-    else {
-      std::string ReadWriteQual("__read_write");
-      std::string::size_type ReadWritePos = TyName.find(ReadWriteQual);
-      if (ReadWritePos != std::string::npos)
-        TyName.erase(ReadWritePos, ReadWriteQual.size() + 1);
-    }
-  }
-}
-
-// Returns the address space id that should be produced to the
-// kernel_arg_addr_space metadata. This is always fixed to the ids
-// as specified in the SPIR 2.0 specification in order to differentiate
-// for example in clGetKernelArgInfo() implementation between the address
-// spaces with targets without unique mapping to the OpenCL address spaces
-// (basically all single AS CPUs).
-static unsigned ArgInfoAddressSpace(LangAS AS) {
-  switch (AS) {
-  case LangAS::opencl_global:
-    return 1;
-  case LangAS::opencl_constant:
-    return 2;
-  case LangAS::opencl_local:
-    return 3;
-  case LangAS::opencl_generic:
-    return 4; // Not in SPIR 2.0 specs.
-  case LangAS::opencl_global_device:
-    return 5;
-  case LangAS::opencl_global_host:
-    return 6;
-  default:
-    return 0; // Assume private.
-  }
-}
-
 void CodeGenModule::GenKernelArgMetadata(llvm::Function *Fn,
-                                         const FunctionDecl *FD,
-                                         CodeGenFunction *CGF) {
-  assert(((FD && CGF) || (!FD && !CGF)) &&
-         "Incorrect use - FD and CGF should either be both null or not!");
-  // Create MDNodes that represent the kernel arg metadata.
-  // Each MDNode is a list in the form of "key", N number of values which is
-  // the same number of values as their are kernel arguments.
-
-  const PrintingPolicy &Policy = Context.getPrintingPolicy();
-
-  // MDNode for the kernel argument address space qualifiers.
-  SmallVector<llvm::Metadata *, 8> addressQuals;
-
-  // MDNode for the kernel argument access qualifiers (images only).
-  SmallVector<llvm::Metadata *, 8> accessQuals;
-
-  // MDNode for the kernel argument type names.
-  SmallVector<llvm::Metadata *, 8> argTypeNames;
-
-  // MDNode for the kernel argument base type names.
-  SmallVector<llvm::Metadata *, 8> argBaseTypeNames;
-
-  // MDNode for the kernel argument type qualifiers.
-  SmallVector<llvm::Metadata *, 8> argTypeQuals;
+                                         const FunctionDecl *FD) {
+  if (!getCodeGenOpts().HIPSaveKernelArgName)
+    return;
 
   // MDNode for the kernel argument names.
   SmallVector<llvm::Metadata *, 8> argNames;
-
-  if (FD && CGF)
-    for (unsigned i = 0, e = FD->getNumParams(); i != e; ++i) {
-      const ParmVarDecl *parm = FD->getParamDecl(i);
-      // Get argument name.
-      argNames.push_back(llvm::MDString::get(VMContext, parm->getName()));
-
-      if (!getLangOpts().OpenCL)
-        continue;
-      QualType ty = parm->getType();
-      std::string typeQuals;
-
-      // Get image and pipe access qualifier:
-      if (ty->isImageType() || ty->isPipeType()) {
-        const Decl *PDecl = parm;
-        if (const auto *TD = ty->getAs<TypedefType>())
-          PDecl = TD->getDecl();
-        const OpenCLAccessAttr *A = PDecl->getAttr<OpenCLAccessAttr>();
-        if (A && A->isWriteOnly())
-          accessQuals.push_back(llvm::MDString::get(VMContext, "write_only"));
-        else if (A && A->isReadWrite())
-          accessQuals.push_back(llvm::MDString::get(VMContext, "read_write"));
-        else
-          accessQuals.push_back(llvm::MDString::get(VMContext, "read_only"));
-      } else
-        accessQuals.push_back(llvm::MDString::get(VMContext, "none"));
-
-      auto getTypeSpelling = [&](QualType Ty) {
-        auto typeName = Ty.getUnqualifiedType().getAsString(Policy);
-
-        if (Ty.isCanonical()) {
-          StringRef typeNameRef = typeName;
-          // Turn "unsigned type" to "utype"
-          if (typeNameRef.consume_front("unsigned "))
-            return std::string("u") + typeNameRef.str();
-          if (typeNameRef.consume_front("signed "))
-            return typeNameRef.str();
-        }
-
-        return typeName;
-      };
-
-      if (ty->isPointerType()) {
-        QualType pointeeTy = ty->getPointeeType();
-
-        // Get address qualifier.
-        addressQuals.push_back(
-            llvm::ConstantAsMetadata::get(CGF->Builder.getInt32(
-                ArgInfoAddressSpace(pointeeTy.getAddressSpace()))));
-
-        // Get argument type name.
-        std::string typeName = getTypeSpelling(pointeeTy) + "*";
-        std::string baseTypeName =
-            getTypeSpelling(pointeeTy.getCanonicalType()) + "*";
-        argTypeNames.push_back(llvm::MDString::get(VMContext, typeName));
-        argBaseTypeNames.push_back(
-            llvm::MDString::get(VMContext, baseTypeName));
-
-        // Get argument type qualifiers:
-        if (ty.isRestrictQualified())
-          typeQuals = "restrict";
-        if (pointeeTy.isConstQualified() ||
-            (pointeeTy.getAddressSpace() == LangAS::opencl_constant))
-          typeQuals += typeQuals.empty() ? "const" : " const";
-        if (pointeeTy.isVolatileQualified())
-          typeQuals += typeQuals.empty() ? "volatile" : " volatile";
-      } else {
-        uint32_t AddrSpc = 0;
-        bool isPipe = ty->isPipeType();
-        if (ty->isImageType() || isPipe)
-          AddrSpc = ArgInfoAddressSpace(LangAS::opencl_global);
-
-        addressQuals.push_back(
-            llvm::ConstantAsMetadata::get(CGF->Builder.getInt32(AddrSpc)));
-
-        // Get argument type name.
-        ty = isPipe ? ty->castAs<PipeType>()->getElementType() : ty;
-        std::string typeName = getTypeSpelling(ty);
-        std::string baseTypeName = getTypeSpelling(ty.getCanonicalType());
-
-        // Remove access qualifiers on images
-        // (as they are inseparable from type in clang implementation,
-        // but OpenCL spec provides a special query to get access qualifier
-        // via clGetKernelArgInfo with CL_KERNEL_ARG_ACCESS_QUALIFIER):
-        if (ty->isImageType()) {
-          removeImageAccessQualifier(typeName);
-          removeImageAccessQualifier(baseTypeName);
-        }
-
-        argTypeNames.push_back(llvm::MDString::get(VMContext, typeName));
-        argBaseTypeNames.push_back(
-            llvm::MDString::get(VMContext, baseTypeName));
-
-        if (isPipe)
-          typeQuals = "pipe";
-      }
-      argTypeQuals.push_back(llvm::MDString::get(VMContext, typeQuals));
-    }
-
-  if (getLangOpts().OpenCL) {
-    Fn->setMetadata("kernel_arg_addr_space",
-                    llvm::MDNode::get(VMContext, addressQuals));
-    Fn->setMetadata("kernel_arg_access_qual",
-                    llvm::MDNode::get(VMContext, accessQuals));
-    Fn->setMetadata("kernel_arg_type",
-                    llvm::MDNode::get(VMContext, argTypeNames));
-    Fn->setMetadata("kernel_arg_base_type",
-                    llvm::MDNode::get(VMContext, argBaseTypeNames));
-    Fn->setMetadata("kernel_arg_type_qual",
-                    llvm::MDNode::get(VMContext, argTypeQuals));
-  }
-  if (getCodeGenOpts().EmitOpenCLArgMetadata ||
-      getCodeGenOpts().HIPSaveKernelArgName)
-    Fn->setMetadata("kernel_arg_name",
-                    llvm::MDNode::get(VMContext, argNames));
+  for (const ParmVarDecl *parm : FD->parameters())
+    argNames.push_back(llvm::MDString::get(VMContext, parm->getName()));
+  Fn->setMetadata("kernel_arg_name", llvm::MDNode::get(VMContext, argNames));
 }
 
 static bool requiresMemberFunctionPointerTypeMetadata(CodeGenModule &CGM,
@@ -4137,10 +3917,6 @@ void CodeGenModule::EmitGlobal(GlobalDecl GD) {
 
   // Ignore declarations, they will be emitted on their first use.
   if (const auto *FD = dyn_cast<FunctionDecl>(Global)) {
-    if (DeviceKernelAttr::isOpenCLSpelling(FD->getAttr<DeviceKernelAttr>()) &&
-        FD->doesThisDeclarationHaveABody())
-      addDeferredDeclToEmit(GlobalDecl(FD, KernelReferenceKind::Stub));
-
     // Update deferred annotations with the latest declaration if the function
     // function was already used or defined.
     if (FD->hasAttr<AnnotateAttr>()) {
@@ -5134,11 +4910,6 @@ CodeGenModule::GetAddrOfFunction(GlobalDecl GD, llvm::Type *Ty, bool ForVTable,
   if (!Ty) {
     const auto *FD = cast<FunctionDecl>(GD.getDecl());
     Ty = getTypes().ConvertType(FD->getType());
-    if (DeviceKernelAttr::isOpenCLSpelling(FD->getAttr<DeviceKernelAttr>()) &&
-        GD.getKernelReferenceKind() == KernelReferenceKind::Stub) {
-      const CGFunctionInfo &FI = getTypes().arrangeGlobalDeclaration(GD);
-      Ty = getTypes().GetFunctionType(FI);
-    }
   }
 
   // Devirtualized destructor calls may come through here instead of via
@@ -5480,9 +5251,7 @@ CodeGenModule::GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty,
   if (D)
     SanitizerMD->reportGlobal(GV, *D);
 
-  LangAS ExpectedAS =
-      D ? D->getType().getAddressSpace()
-        : (LangOpts.OpenCL ? LangAS::opencl_global : LangAS::Default);
+  LangAS ExpectedAS = D ? D->getType().getAddressSpace() : LangAS::Default;
   assert(getContext().getTargetAddressSpace(ExpectedAS) == TargetAS);
   if (DAddrSpace != ExpectedAS && (!D || D->getTLSKind() == VarDecl::TLS_None))
     return performAddrSpaceCast(
@@ -5582,9 +5351,7 @@ llvm::Constant *CodeGenModule::GetAddrOfGlobalVar(const VarDecl *D,
 llvm::Constant *
 CodeGenModule::CreateRuntimeVariable(llvm::Type *Ty,
                                      StringRef Name) {
-  LangAS AddrSpace = getContext().getLangOpts().OpenCL ? LangAS::opencl_global
-                                                       : LangAS::Default;
-  auto *Ret = GetOrCreateLLVMGlobal(Name, Ty, AddrSpace, nullptr);
+  auto *Ret = GetOrCreateLLVMGlobal(Name, Ty, LangAS::Default, nullptr);
   setDSOLocal(cast<llvm::GlobalValue>(Ret->stripPointerCasts()));
   return Ret;
 }
@@ -5651,17 +5418,6 @@ CharUnits CodeGenModule::GetTargetTypeStoreSize(llvm::Type *Ty) const {
 }
 
 LangAS CodeGenModule::GetGlobalVarAddressSpace(const VarDecl *D) {
-  if (LangOpts.OpenCL) {
-    LangAS AS = D ? D->getType().getAddressSpace() : LangAS::opencl_global;
-    assert(AS == LangAS::opencl_global ||
-           AS == LangAS::opencl_global_device ||
-           AS == LangAS::opencl_global_host ||
-           AS == LangAS::opencl_constant ||
-           AS == LangAS::opencl_local ||
-           AS >= LangAS::FirstTargetAddressSpace);
-    return AS;
-  }
-
   if (LangOpts.CUDA && LangOpts.CUDAIsDevice) {
     if (D) {
       if (D->getType()->isAMDGPUNamedBarrierTypeOrWrapper())
@@ -5697,20 +5453,16 @@ LangAS CodeGenModule::GetGlobalConstantAddressSpace() const {
 // parts of AST, string literal global variables in constant address space
 // need to be casted to default address space before being put into address
 // map and referenced by other part of CodeGen.
-// In OpenCL, string literals are in constant address space in AST, therefore
-// they should not be casted to default address space.
 static llvm::Constant *
 castStringLiteralToDefaultAddressSpace(CodeGenModule &CGM,
                                        llvm::GlobalVariable *GV) {
   llvm::Constant *Cast = GV;
-  if (!CGM.getLangOpts().OpenCL) {
-    auto AS = CGM.GetGlobalConstantAddressSpace();
-    if (AS != LangAS::Default)
-      Cast = CGM.performAddrSpaceCast(
-          GV, llvm::PointerType::get(
-                  CGM.getLLVMContext(),
-                  CGM.getContext().getTargetAddressSpace(LangAS::Default)));
-  }
+  auto AS = CGM.GetGlobalConstantAddressSpace();
+  if (AS != LangAS::Default)
+    Cast = CGM.performAddrSpaceCast(
+        GV, llvm::PointerType::get(
+                CGM.getLLVMContext(),
+                CGM.getContext().getTargetAddressSpace(LangAS::Default)));
   return Cast;
 }
 
@@ -5765,11 +5517,7 @@ const ABIInfo &CodeGenModule::getABIInfo() {
 /// Pass IsTentative as true if you want to create a tentative definition.
 void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
                                             bool IsTentative) {
-  // OpenCL global variables of sampler type are translated to function calls,
-  // therefore no need to be translated.
   QualType ASTTy = D->getType();
-  if (getLangOpts().OpenCL && ASTTy->isSamplerT())
-    return;
 
   // TODO(Reflection): add support for consteval-only types.
 
@@ -6287,21 +6035,6 @@ void CodeGenModule::EmitGlobalFunctionDefinition(GlobalDecl GD,
     CodeGenFunction(*this).GenerateCode(GD, Fn, FI);
 
   setNonAliasAttributes(GD, Fn);
-
-  bool ShouldAddOptNone = !CodeGenOpts.DisableO0ImplyOptNone &&
-                          (CodeGenOpts.OptimizationLevel == 0) &&
-                          !D->hasAttr<MinSizeAttr>();
-
-  if (DeviceKernelAttr::isOpenCLSpelling(D->getAttr<DeviceKernelAttr>())) {
-    if (GD.getKernelReferenceKind() == KernelReferenceKind::Stub &&
-        !D->hasAttr<NoInlineAttr>() &&
-        !Fn->hasFnAttribute(llvm::Attribute::NoInline) &&
-        !D->hasAttr<OptimizeNoneAttr>() &&
-        !Fn->hasFnAttribute(llvm::Attribute::OptimizeNone) &&
-        !ShouldAddOptNone) {
-      Fn->addFnAttr(llvm::Attribute::AlwaysInline);
-    }
-  }
 
   SetLLVMFunctionAttributesForDefinition(D, Fn);
 
@@ -7870,17 +7603,6 @@ void CodeGenModule::AddVTableTypeMetadata(llvm::GlobalVariable *VTable,
     llvm::Metadata *MD = llvm::MDString::get(getLLVMContext(), "all-vtables");
     VTable->addTypeMetadata(Offset.getQuantity(), MD);
   }
-}
-
-llvm::Value *
-CodeGenModule::createOpenCLIntToSamplerConversion(const Expr *E,
-                                                  CodeGenFunction &CGF) {
-  llvm::Constant *C = ConstantEmitter(CGF).emitAbstract(E, E->getType());
-  auto *SamplerT = getOpenCLRuntime().getSamplerType(E->getType().getTypePtr());
-  auto *FTy = llvm::FunctionType::get(SamplerT, {C->getType()}, false);
-  auto *Call = CGF.EmitRuntimeCall(
-      CreateRuntimeFunction(FTy, "__translate_sampler_initializer"), {C});
-  return Call;
 }
 
 CharUnits CodeGenModule::getNaturalPointeeTypeAlignment(

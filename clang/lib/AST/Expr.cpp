@@ -1890,8 +1890,6 @@ bool CastExpr::CastConsistency() const {
   case CK_ARCConsumeObject:
   case CK_ARCReclaimReturnedObject:
   case CK_ARCExtendBlockObject:
-  case CK_ZeroToOCLOpaqueType:
-  case CK_IntToOCLSampler:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
   case CK_FixedPointCast:
@@ -3514,7 +3512,6 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
   case ObjCBridgedCastExprClass:
   case CXXDynamicCastExprClass:
   case CXXReinterpretCastExprClass:
-  case CXXAddrspaceCastExprClass:
   case CXXConstCastExprClass: {
     const CastExpr *CE = cast<CastExpr>(this);
 
@@ -3526,8 +3523,7 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
         CE->getCastKind() == CK_NonAtomicToAtomic ||
         CE->getCastKind() == CK_AtomicToNonAtomic ||
         CE->getCastKind() == CK_NullToPointer ||
-        CE->getCastKind() == CK_ARCReclaimReturnedObject ||
-        CE->getCastKind() == CK_IntToOCLSampler)
+        CE->getCastKind() == CK_ARCReclaimReturnedObject)
       return CE->getSubExpr()->isConstantInitializer(Ctx, false, Culprit);
 
     break;
@@ -3811,7 +3807,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case MaterializeTemporaryExprClass:
   case ShuffleVectorExprClass:
   case ConvertVectorExprClass:
-  case AsTypeExprClass:
   case CXXParenListInitExprClass:
     // These have a side-effect if any subexpression does.
     break;
@@ -3866,7 +3861,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case CXXStaticCastExprClass:
   case CXXReinterpretCastExprClass:
   case CXXConstCastExprClass:
-  case CXXAddrspaceCastExprClass:
   case CXXFunctionalCastExprClass:
   case BuiltinBitCastExprClass: {
     // While volatile reads are side-effecting in both C and C++, we treat them
@@ -4072,12 +4066,6 @@ Expr::isNullPointerConstant(ASTContext &Ctx,
         Qualifiers Qs = Pointee.getQualifiers();
         // Only (void*)0 or equivalent are treated as nullptr. If pointee type
         // has non-default address space it is not treated as nullptr.
-        // (__generic void*)0 in OpenCL 2.0 should not be treated as nullptr
-        // since it cannot be assigned to a pointer to constant address space.
-        if (Ctx.getLangOpts().OpenCL &&
-            Pointee.getAddressSpace() == Ctx.getDefaultOpenCLPointeeAddrSpace())
-          Qs.removeAddressSpace();
-
         if (Pointee->isVoidType() && Qs.empty() && // to void*
             CE->getSubExpr()->getType()->isIntegerType()) // from int
           return CE->getSubExpr()->isNullPointerConstant(Ctx, NPC);
@@ -5163,7 +5151,6 @@ AtomicExpr::AtomicExpr(SourceLocation BLoc, ArrayRef<Expr *> args, QualType t,
 unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
   switch (Op) {
   case AO__c11_atomic_init:
-  case AO__opencl_atomic_init:
   case AO__c11_atomic_load:
   case AO__atomic_load_n:
   case AO__atomic_test_and_set:
@@ -5171,7 +5158,6 @@ unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
     return 2;
 
   case AO__scoped_atomic_load_n:
-  case AO__opencl_atomic_load:
   case AO__hip_atomic_load:
   case AO__c11_atomic_store:
   case AO__c11_atomic_exchange:
@@ -5245,16 +5231,7 @@ unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
   case AO__hip_atomic_fetch_xor:
   case AO__hip_atomic_fetch_min:
   case AO__hip_atomic_fetch_max:
-  case AO__opencl_atomic_store:
   case AO__hip_atomic_store:
-  case AO__opencl_atomic_exchange:
-  case AO__opencl_atomic_fetch_add:
-  case AO__opencl_atomic_fetch_sub:
-  case AO__opencl_atomic_fetch_and:
-  case AO__opencl_atomic_fetch_or:
-  case AO__opencl_atomic_fetch_xor:
-  case AO__opencl_atomic_fetch_min:
-  case AO__opencl_atomic_fetch_max:
   case AO__atomic_exchange:
     return 4;
 
@@ -5263,8 +5240,6 @@ unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
   case AO__c11_atomic_compare_exchange_weak:
     return 5;
   case AO__hip_atomic_compare_exchange_strong:
-  case AO__opencl_atomic_compare_exchange_strong:
-  case AO__opencl_atomic_compare_exchange_weak:
   case AO__hip_atomic_compare_exchange_weak:
   case AO__atomic_compare_exchange:
   case AO__atomic_compare_exchange_n:

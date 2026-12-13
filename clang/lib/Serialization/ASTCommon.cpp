@@ -213,31 +213,6 @@ serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {
   case BuiltinType::ObjCSel:
     ID = PREDEF_TYPE_OBJC_SEL;
     break;
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  case BuiltinType::Id: \
-    ID = PREDEF_TYPE_##Id##_ID; \
-    break;
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  case BuiltinType::Id: \
-    ID = PREDEF_TYPE_##Id##_ID; \
-    break;
-#include "clang/Basic/OpenCLExtensionTypes.def"
-  case BuiltinType::OCLSampler:
-    ID = PREDEF_TYPE_SAMPLER_ID;
-    break;
-  case BuiltinType::OCLEvent:
-    ID = PREDEF_TYPE_EVENT_ID;
-    break;
-  case BuiltinType::OCLClkEvent:
-    ID = PREDEF_TYPE_CLK_EVENT_ID;
-    break;
-  case BuiltinType::OCLQueue:
-    ID = PREDEF_TYPE_QUEUE_ID;
-    break;
-  case BuiltinType::OCLReserveID:
-    ID = PREDEF_TYPE_RESERVE_ID_ID;
-    break;
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id: \
     ID = PREDEF_TYPE_##Id##_ID; \

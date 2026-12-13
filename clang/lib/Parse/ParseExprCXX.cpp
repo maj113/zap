@@ -37,11 +37,10 @@ static int SelectDigraphErrorMessage(tok::TokenKind Kind) {
     // template name
     case tok::unknown:             return 0;
     // casts
-    case tok::kw_addrspace_cast:   return 1;
-    case tok::kw_const_cast:       return 2;
-    case tok::kw_dynamic_cast:     return 3;
-    case tok::kw_reinterpret_cast: return 4;
-    case tok::kw_static_cast:      return 5;
+    case tok::kw_const_cast:       return 1;
+    case tok::kw_dynamic_cast:     return 2;
+    case tok::kw_reinterpret_cast: return 3;
+    case tok::kw_static_cast:      return 4;
     default:
       llvm_unreachable("Unknown type for digraph error message.");
   }
@@ -1223,9 +1222,7 @@ static void DiagnoseStaticSpecifierRestrictions(Parser &P,
 bool Parser::isLambdaSpecifier() {
   return Tok.isOneOf(tok::kw_mutable, tok::arrow, tok::kw___attribute,
                      tok::kw_constexpr, tok::kw_consteval, tok::kw_static,
-                     tok::kw___private, tok::kw___global, tok::kw___local,
-                     tok::kw___constant, tok::kw___generic, tok::kw_requires,
-                     tok::kw_noexcept) ||
+                     tok::kw_requires, tok::kw_noexcept) ||
          Tok.isRegularKeywordAttribute() ||
          (Tok.is(tok::l_square) && NextToken().is(tok::l_square));
 }
@@ -1427,13 +1424,6 @@ ExprResult Parser::ParseLambdaExpressionAfterIntroducer(
     if (MaybeParseCXX11Attributes(Attributes))
       DeclEndLoc = Attributes.Range.getEnd();
 
-    // Parse OpenCL addr space attribute.
-    if (Tok.isOneOf(tok::kw___private, tok::kw___global, tok::kw___local,
-                    tok::kw___constant, tok::kw___generic)) {
-      ParseOpenCLQualifiers(DS.getAttributes());
-      ConsumeToken();
-    }
-
     // We have called ActOnLambdaClosureQualifiers for parentheses-less cases
     // above.
     if (HasParentheses)
@@ -1518,7 +1508,6 @@ ExprResult Parser::ParseCXXCasts() {
 
   switch (Kind) {
   default: llvm_unreachable("Unknown C++ cast!");
-  case tok::kw_addrspace_cast:   CastName = "addrspace_cast";   break;
   case tok::kw_const_cast:       CastName = "const_cast";       break;
   case tok::kw_dynamic_cast:     CastName = "dynamic_cast";     break;
   case tok::kw_reinterpret_cast: CastName = "reinterpret_cast"; break;
@@ -2256,12 +2245,6 @@ void Parser::ParseCXXSimpleTypeSpecifier(DeclSpec &DS) {
   case tok::kw__Sat:
     DS.SetTypeSpecSat(Loc, PrevSpec, DiagID);
     break;
-#define GENERIC_IMAGE_TYPE(ImgType, Id)                                        \
-  case tok::kw_##ImgType##_t:                                                  \
-    DS.SetTypeSpecType(DeclSpec::TST_##ImgType##_t, Loc, PrevSpec, DiagID,     \
-                       Policy);                                                \
-    break;
-#include "clang/Basic/OpenCLImageTypes.def"
 
   case tok::annot_decltype:
   case tok::kw_decltype:

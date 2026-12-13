@@ -180,12 +180,6 @@ class Sema;
     /// Objective-C ARC writeback conversion
     ICK_Writeback_Conversion,
 
-    /// Zero constant to event (OpenCL1.2 6.12.10)
-    ICK_Zero_Event_Conversion,
-
-    /// Zero constant to queue
-    ICK_Zero_Queue_Conversion,
-
     /// Conversions allowed in C, but not C++
     ICK_C_Only_Conversion,
 

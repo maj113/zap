@@ -260,16 +260,6 @@ ExprDependence clang::computeDependence(BlockExpr *E,
   return D;
 }
 
-ExprDependence clang::computeDependence(AsTypeExpr *E) {
-  // FIXME: AsTypeExpr doesn't store the type as written. Assume the expression
-  // type has identical sugar for now, so is a type-as-written.
-  auto D = toExprDependenceAsWritten(E->getType()->getDependence()) |
-           E->getSrcExpr()->getDependence();
-  if (!E->getType()->isDependentType())
-    D &= ~ExprDependence::Type;
-  return D;
-}
-
 ExprDependence clang::computeDependence(CXXRewrittenBinaryOperator *E) {
   return E->getSemanticForm()->getDependence();
 }

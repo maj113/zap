@@ -50,8 +50,6 @@ namespace clang {
   /// Specifies the signedness of a type, e.g., signed or unsigned.
   enum class TypeSpecifierSign { Unspecified, Signed, Unsigned };
 
-  enum class TypeSpecifiersPipe { Unspecified, Pipe };
-
   /// Specifies the kind of type.
   enum TypeSpecifierType {
     TST_unspecified,
@@ -96,9 +94,6 @@ namespace clang {
     TST_unknown_anytype, // __unknown_anytype extension
     TST_atomic,          // C11 _Atomic
     TST_typename_pack_indexing,
-#define GENERIC_IMAGE_TYPE(ImgType, Id)                                      \
-    TST_##ImgType##_t, // OpenCL image types
-#include "clang/Basic/OpenCLImageTypes.def"
     TST_error // erroneous type
   };
 

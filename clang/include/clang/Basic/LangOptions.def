@@ -214,12 +214,6 @@ ENUM_LANGOPT(DefaultCallingConv, DefaultCallingConvention, 3, DCC_None, NotCompa
 
 LANGOPT(ShortEnums        , 1, 0, NotCompatible, "short enum types")
 
-LANGOPT(OpenCL            , 1, 0, NotCompatible, "OpenCL")
-LANGOPT(OpenCLVersion     , 32, 0, NotCompatible, "OpenCL C version")
-LANGOPT(OpenCLCPlusPlus   , 1, 0, NotCompatible, "C++ for OpenCL")
-LANGOPT(OpenCLCPlusPlusVersion     , 32, 0, NotCompatible, "C++ for OpenCL version")
-LANGOPT(OpenCLGenericAddressSpace, 1, 0, NotCompatible, "OpenCL generic keyword")
-LANGOPT(OpenCLPipes              , 1, 0, NotCompatible, "OpenCL pipes language constructs and built-ins")
 LANGOPT(NativeHalfType    , 1, 0, NotCompatible, "Native half type support")
 LANGOPT(NativeHalfArgsAndReturns, 1, 0, NotCompatible, "Native half args and returns")
 LANGOPT(CUDA              , 1, 0, NotCompatible, "CUDA")
@@ -299,10 +293,6 @@ LANGOPT(DebuggerCastResultToId, 1, 0, Benign, "for 'po' in the debugger, cast th
 LANGOPT(DebuggerObjCLiteral , 1, 0, Benign, "debugger Objective-C literals and subscripting support")
 
 LANGOPT(SpellChecking , 1, 1, Benign, "spell-checking")
-LANGOPT(SinglePrecisionConstants , 1, 0, NotCompatible, "treating double-precision floating point constants as single precision constants")
-LANGOPT(FastRelaxedMath , 1, 0, NotCompatible, "OpenCL fast relaxed math")
-LANGOPT(CLNoSignedZero , 1, 0, Benign, "Permit Floating Point optimization without regard to signed zeros")
-LANGOPT(CLUnsafeMath , 1, 0, Compatible, "Unsafe Floating Point Math")
 /// FP_CONTRACT mode (on/off/fast).
 ENUM_LANGOPT(DefaultFPContractMode, FPModeKind, 2, FPM_Off, Benign, "FP contraction type")
 LANGOPT(ExpStrictFP, 1, false, Compatible, "Enable experimental strict floating point")
@@ -328,8 +318,6 @@ ENUM_LANGOPT(CFBranchLabelScheme, CFBranchLabelSchemeKind, 2, CFBranchLabelSchem
 LANGOPT(CFProtectionReturn, 1, 0, NotCompatible, "Control-Flow Return Protection enabled")
 LANGOPT(FakeAddressSpaceMap , 1, 0, NotCompatible, "OpenCL fake address space map")
 ENUM_LANGOPT(AddressSpaceMapMangling , AddrSpaceMapMangling, 2, ASMM_Target, NotCompatible, "OpenCL address space map mangling mode")
-LANGOPT(IncludeDefaultHeader, 1, 0, NotCompatible, "Include default header file for OpenCL")
-LANGOPT(DeclareOpenCLBuiltins, 1, 0, NotCompatible, "Declare OpenCL builtin functions")
 LANGOPT(DelayedTemplateParsing , 1, 0, Benign, "delayed template parsing")
 LANGOPT(BlocksRuntimeOptional , 1, 0, NotCompatible, "optional blocks runtime")
 LANGOPT(

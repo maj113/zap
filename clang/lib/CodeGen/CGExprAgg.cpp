@@ -941,9 +941,7 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_ARCExtendBlockObject:
   case CK_CopyAndAutoreleaseBlockObject:
   case CK_BuiltinFnToFnPtr:
-  case CK_ZeroToOCLOpaqueType:
   case CK_MatrixCast:
-  case CK_IntToOCLSampler:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
   case CK_FixedPointCast:
@@ -1413,8 +1411,6 @@ static bool castPreservesZero(const CastExpr *CE) {
   case CK_BlockPointerToObjCPointerCast:
   case CK_CPointerToObjCPointerCast:
   case CK_ObjCObjectLValueCast:
-  case CK_IntToOCLSampler:
-  case CK_ZeroToOCLOpaqueType:
     // FIXME: Check these.
     return false;
 

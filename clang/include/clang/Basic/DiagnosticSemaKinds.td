@@ -246,9 +246,6 @@ def warn_float_compare_literal : Warning<
   "floating-point comparison is always %select{true|false}0; "
   "constant cannot be represented exactly in type %1">,
   InGroup<LiteralRange>;
-def warn_double_const_requires_fp64 : Warning<
-  "double precision constant requires %select{cl_khr_fp64|cl_khr_fp64 and __opencl_c_fp64}0, "
-  "casting to single precision">;
 def err_half_const_requires_fp16 : Error<
   "half precision constant requires cl_khr_fp16">;
 
@@ -1186,16 +1183,6 @@ def err_object_cannot_be_passed_returned_by_value : Error<
   "; did you forget * in %1?">;
 def err_parameters_retval_cannot_have_fp16_type : Error<
   "%select{parameters|function return value}0 cannot have __fp16 type; did you forget * ?">;
-def err_opencl_half_load_store : Error<
-  "%select{loading directly from|assigning directly to}0 pointer to type %1 requires "
-  "cl_khr_fp16. Use vector data %select{load|store}0 builtin functions instead">;
-def err_opencl_cast_to_half : Error<"casting to type %0 is not allowed">;
-def err_opencl_half_declaration : Error<
-  "declaring variable of type %0 is not allowed">;
-def err_opencl_invalid_param : Error<
-  "declaring function parameter of type %0 is not allowed%select{; did you forget * ?|}1">;
-def err_opencl_invalid_return : Error<
-  "declaring function return value of type %0 is not allowed %select{; did you forget * ?|}1">;
 def warn_pragma_options_align_reset_failed : Warning<
   "#pragma options align=reset failed: %0">,
   InGroup<IgnoredPragmas>;
@@ -3447,8 +3434,6 @@ def err_attribute_invalid_rvv_type : Error<
 def err_attribute_requires_positive_integer : Error<
   "%0 attribute requires a %select{positive|non-negative}1 "
   "integral compile time constant expression">;
-def err_attribute_requires_opencl_version : Error<
-  "attribute %0 is supported in the OpenCL version %1%select{| onwards}2">;
 def err_invalid_branch_protection_spec : Error<
   "invalid or misplaced branch protection specification '%0'">;
 def warn_unsupported_branch_protection_spec : Warning<
@@ -7527,8 +7512,6 @@ def ext_sizeof_alignof_function_type : Extension<
   "invalid application of '%0' to a function type">, InGroup<PointerArith>;
 def ext_sizeof_alignof_void_type : Extension<
   "invalid application of '%0' to a void type">, InGroup<PointerArith>;
-def err_opencl_sizeof_alignof_type : Error<
-  "invalid application of '%0' to a void type">;
 def err_sizeof_alignof_incomplete_or_sizeless_type : Error<
   "invalid application of '%0' to %select{an incomplete|sizeless}1 type %2">;
 def err_sizeof_alignof_function_type : Error<
@@ -8518,10 +8501,6 @@ def err_bad_cxx_cast_bitfield : Error<
 def err_bad_cxx_cast_qualifiers_away : Error<
   "%select{const_cast|static_cast|reinterpret_cast|dynamic_cast|C-style cast|"
   "functional-style cast|}0 from %1 to %2 casts away qualifiers">;
-def err_bad_cxx_cast_addr_space_mismatch : Error<
-  "%select{const_cast|static_cast|reinterpret_cast|dynamic_cast|"
-  "C-style cast|functional-style cast|addrspace_cast}0 from %1 to %2 converts between mismatching address"
-  " spaces">;
 def ext_bad_cxx_cast_qualifiers_away_incoherent : ExtWarn<
   "ISO C++ does not allow "
   "%select{const_cast|static_cast|reinterpret_cast|dynamic_cast|C-style cast|"
@@ -9940,9 +9919,6 @@ def err_typecheck_expect_scalar_operand : Error<
   "operand of type %0 where arithmetic or pointer type is required">;
 def err_typecheck_cond_incompatible_operands : Error<
   "incompatible operand types%diff{ ($ and $)|}0,1">;
-def err_typecheck_expect_scalar_or_vector : Error<
-  "invalid operand of type %0 where %1 or "
-  "a vector of such type is required">;
 def err_typecheck_expect_flt_or_vector : Error<
   "invalid operand of type %0 where floating, complex or "
   "a vector of such types is required">;
@@ -10161,11 +10137,6 @@ def err_invalid_conversion_between_vector_and_integer : Error<
   "invalid conversion between vector type %0 and integer type %1 "
   "of different size">;
 
-def err_opencl_function_pointer : Error<
-  "%select{pointers|references}0 to functions are not allowed">;
-
-def err_opencl_taking_address_capture : Error<
-  "taking address of a capture is not allowed">;
 
 def err_invalid_conversion_between_vector_and_scalar : Error<
   "invalid conversion between vector type %0 and scalar type %1">;
@@ -11262,8 +11233,7 @@ def err_generic_sel_multi_match : Error<
 
 // Blocks
 def err_blocks_disable : Error<"blocks support disabled - compile with -fblocks"
-  " or %select{pick a deployment target that supports them|for OpenCL C 2.0"
-  " or OpenCL C 3.0 with __opencl_c_device_enqueue feature}0">;
+  " or pick a deployment target that supports them">;
 def err_block_returning_array_function : Error<
   "block cannot return %select{array|function}0 type %1">;
 
@@ -11533,12 +11503,8 @@ def err_first_argument_to_cwsc_pdtor_call : Error<
 def err_second_argument_to_cwsc_not_pointer : Error<
   "second argument to __builtin_call_with_static_chain must be of pointer type">;
 
-def err_vector_incorrect_num_elements : Error<
-  "%select{too many|too few}0 elements in vector %select{initialization|operand}3 (expected %1 elements, have %2)">;
 def err_altivec_empty_initializer : Error<"expected initializer">;
 
-def err_vector_incorrect_bit_count : Error<
-  "incorrect number of bits in vector operand (expected %select{|a multiple of}0 %1 bits, have %2)">;
 def err_integer_incorrect_bit_count : Error<
   "incorrect number of bits in integer (expected %0 bits, have %1)">;
 
@@ -11853,40 +11819,8 @@ def err_asm_naked_this_ref : Error<
 def err_asm_naked_parm_ref : Error<
   "parameter references not allowed in naked functions">;
 
-// OpenCL warnings and errors.
-def err_invalid_astype_of_different_size : Error<
-  "invalid reinterpretation: sizes of %0 and %1 must match">;
-def err_static_kernel : Error<
-  "kernel functions cannot be declared static">;
-def err_method_kernel : Error<
-  "kernel functions cannot be class members">;
-def err_template_kernel : Error<
-  "kernel functions cannot be used in a template declaration, instantiation or specialization">;
-def err_opencl_ptrptr_kernel_param : Error<
-  "kernel parameter cannot be declared as a pointer to a pointer">;
-def err_kernel_arg_address_space : Error<
-  "pointer arguments to kernel functions must reside in '__global', "
-  "'__constant' or '__local' address space">;
-def err_opencl_ext_vector_component_invalid_length : Error<
-  "vector component access has invalid length %0; supported lengths are: 1,2,3,4,8,16">;
-def err_opencl_function_variable : Error<
-  "%select{non-kernel function|function scope}0 variable cannot be declared in %1 address space">;
-def err_opencl_addrspace_scope : Error<
-  "variables in the %0 address space can only be declared in the outermost "
-  "scope of a kernel function">;
 def err_static_function_scope : Error<
   "variables in function scope cannot be declared static">;
-def err_opencl_bitfields : Error<
-  "bit-fields are not supported in OpenCL">;
-def err_opencl_vla : Error<
-  "variable length arrays are not supported in OpenCL">;
-def err_opencl_scalar_type_rank_greater_than_vector_type : Error<
-    "scalar operand type has greater rank than the type of the vector "
-    "element. (%0 and %1)">;
-def err_bad_kernel_param_type : Error<
-  "%0 cannot be used as the type of a kernel parameter">;
-def err_record_with_pointers_kernel_param : Error<
-  "%select{struct|union}0 kernel parameters may not contain pointers">;
 def note_within_field_of_type : Note<
   "within field of type %0 declared here">;
 def note_within_capture : Note<
@@ -11897,133 +11831,9 @@ def note_within_param_of_type : Note<
   "within parameter %0 of type %1 declared here">;
 def note_illegal_field_declared_here : Note<
   "field of illegal %select{type|pointer type}0 %1 declared here">;
-def err_opencl_type_struct_or_union_field : Error<
-  "the %0 type cannot be used to declare a structure or union field">;
-def err_event_t_addr_space_qual : Error<
-  "the event_t type can only be used with __private address space qualifier">;
-def err_expected_kernel_void_return_type : Error<
-  "kernel must have void return type">;
-def err_sampler_initializer_not_integer : Error<
-  "sampler_t initialization requires 32-bit integer, not %0">;
-def warn_sampler_initializer_invalid_bits : Warning<
-  "sampler initializer has invalid %0 bits">, InGroup<SpirCompat>, DefaultIgnore;
-def warn_sampler_argument_invalid_filter : Warning<
-  "'%0' sampler must use CLK_FILTER_NEAREST">, InGroup<SpirCompat>;
-def err_sampler_argument_required : Error<
-  "sampler_t variable required - got %0">;
-def err_wrong_sampler_addressspace: Error<
-  "sampler type cannot be used with the __local and __global address space qualifiers">;
-def err_opencl_nonconst_global_sampler : Error<
-  "global sampler requires a const or constant address space qualifier">;
-def err_opencl_cast_non_zero_to_event_t : Error<
-  "cannot cast non-zero value '%0' to 'event_t'">;
-def err_opencl_global_invalid_addr_space : Error<
-  "%select{program scope|static local|extern}0 variable must reside in %1 address space">;
-def err_missing_actual_pipe_type : Error<
-  "missing actual type specifier for pipe">;
-def err_invalid_pipe_packet_type : Error<
-  "%select{pointer|reference|block pointer|non-object|incomplete}0 type %1 "
-  "cannot be used as a pipe packet type">,
-  LegacyStableIds<["err_reference_pipe_type"]>;
-def err_opencl_no_main : Error<"%select{function|kernel}0 cannot be called 'main'">;
-def err_opencl_kernel_attr :
-  Error<"attribute %0 can only be applied to an OpenCL kernel function">;
-def err_return_value_with_address_space : Error<
-  "return type cannot be qualified with address space">;
-def err_opencl_constant_no_init : Error<
-  "variable in constant address space must be initialized">;
-def err_opencl_atomic_init: Error<
-  "atomic variable can be %select{assigned|initialized}0 to a variable only "
-  "in global address space">;
-def err_opencl_implicit_vector_conversion : Error<
-  "implicit conversions between vector types (%0 and %1) are not permitted">;
-def err_opencl_invalid_type_array : Error<
-  "array of %0 type is invalid in OpenCL">;
-def err_opencl_ternary_with_block : Error<
-  "block type cannot be used as expression in ternary expression in OpenCL">;
-def err_opencl_pointer_to_type : Error<
-  "pointer to type %0 is invalid in OpenCL">;
-def err_opencl_type_can_only_be_used_as_function_parameter : Error <
-  "type %0 can only be used as a function parameter in OpenCL">;
-def err_opencl_type_not_found : Error<
-  "%0 type %1 not found; include the base header with -finclude-default-header">;
-def warn_opencl_attr_deprecated_ignored : Warning <
-  "%0 attribute is deprecated and ignored in %1">, InGroup<IgnoredAttributes>;
 def warn_deprecated_attribute : Warning<
   "'%0' attribute is deprecated and may be removed in a future version of Clang">,
   InGroup<DeprecatedAttributes>;
-def err_opencl_variadic_function : Error<
-  "invalid prototype, variadic arguments are not allowed in OpenCL">;
-def err_opencl_requires_extension : Error<
-  "use of %select{type|declaration}0 %1 requires %2 support">;
-def ext_opencl_double_without_pragma : Extension<
-  "Clang permits use of type 'double' regardless pragma if 'cl_khr_fp64' is"
-  " supported">;
-def warn_opencl_longlong : Warning<
-  "'long long' is a reserved data type in OpenCL C">,
-  InGroup<ReservedIdentifier>;
-def warn_opencl_generic_address_space_arg : Warning<
-  "passing non-generic address space pointer to %0"
-  " may cause dynamic conversion affecting performance">,
-  InGroup<Conversion>, DefaultIgnore;
-
-// OpenCL v2.0 s6.13.6 -- Builtin Pipe Functions
-def err_opencl_builtin_pipe_first_arg : Error<
-  "first argument to %0 must be a pipe type">;
-def err_opencl_builtin_pipe_arg_num : Error<
-  "invalid number of arguments to function: %0">;
-def err_opencl_builtin_pipe_invalid_arg : Error<
-  "invalid argument type to function %0 (expecting %1 having %2)">;
-def err_opencl_builtin_pipe_invalid_access_modifier : Error<
-  "invalid pipe access modifier (expecting %0)">;
-
-// OpenCL access qualifier
-def err_opencl_invalid_access_qualifier : Error<
-  "access qualifier can only be used for pipe and image type">;
-def err_opencl_invalid_read_write : Error<
-  "access qualifier %0 cannot be used for %1 %select{|prior to OpenCL C version 2.0 or in version 3.0 "
-  "and without __opencl_c_read_write_images feature}2">;
-def err_opencl_multiple_access_qualifiers : Error<
-  "multiple access qualifiers">;
-def note_opencl_typedef_access_qualifier : Note<
-  "previously declared '%0' here">;
-
-// OpenCL v2.0 s6.12.5 Blocks restrictions
-def err_opencl_block_storage_type : Error<
-  "the __block storage type is not permitted">;
-def err_opencl_invalid_block_declaration : Error<
-  "invalid block variable declaration - must be %select{const qualified|initialized}0">;
-def err_opencl_extern_block_declaration : Error<
-  "invalid block variable declaration - using 'extern' storage class is disallowed">;
-def err_opencl_block_ref_block : Error<
-  "cannot refer to a block inside block">;
-
-// OpenCL v2.0 s6.13.9 - Address space qualifier functions.
-def err_opencl_builtin_to_addr_invalid_arg : Error<
-  "invalid argument %0 to function: %1, expecting a generic pointer argument">;
-
-// OpenCL v2.0 s6.13.17 Enqueue kernel restrictions.
-def err_opencl_enqueue_kernel_incorrect_args : Error<
-  "illegal call to enqueue_kernel, incorrect argument types">;
-def err_opencl_enqueue_kernel_local_size_args : Error<
-  "mismatch in number of block parameters and local size arguments passed">;
-def err_opencl_enqueue_kernel_invalid_local_size_type : Error<
-  "illegal call to enqueue_kernel, parameter needs to be specified as integer type">;
-def err_opencl_enqueue_kernel_blocks_non_local_void_args : Error<
-  "blocks used in enqueue_kernel call are expected to have parameters of type 'local void*'">;
-def err_opencl_enqueue_kernel_blocks_no_args : Error<
-  "blocks with parameters are not accepted in this prototype of enqueue_kernel call">;
-
-def err_opencl_builtin_expected_type : Error<
-  "illegal call to %0, expected %1 argument type">;
-
-// OpenCL v3.0 s6.3.7 - Vector Components
-def ext_opencl_ext_vector_type_rgba_selector: ExtWarn<
-  "vector component name '%0' is a feature from OpenCL version 3.0 onwards">,
-  InGroup<OpenCLUnsupportedRGBA>;
-
-def err_openclcxx_placement_new : Error<
-  "use of placement new requires explicit declaration">;
 
 // MIG routine annotations.
 def warn_mig_server_routine_does_not_return_kern_return_t : Warning<

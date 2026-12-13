@@ -295,13 +295,6 @@ public:
   virtual void PragmaDiagnostic(SourceLocation Loc, StringRef Namespace,
                                 diag::Severity mapping, StringRef Str) {}
 
-  /// Called when an OpenCL extension is either disabled or
-  /// enabled with a pragma.
-  virtual void PragmaOpenCLExtension(SourceLocation NameLoc,
-                                     const IdentifierInfo *Name,
-                                     SourceLocation StateLoc, unsigned State) {
-  }
-
   /// Callback invoked when a \#pragma warning directive is read.
   enum PragmaWarningSpecifier {
     PWS_Default,
@@ -661,12 +654,6 @@ public:
   void HasInclude(SourceLocation Loc, StringRef FileName, bool IsAngled,
                   OptionalFileEntryRef File,
                   SrcMgr::CharacteristicKind FileType) override;
-
-  void PragmaOpenCLExtension(SourceLocation NameLoc, const IdentifierInfo *Name,
-                             SourceLocation StateLoc, unsigned State) override {
-    First->PragmaOpenCLExtension(NameLoc, Name, StateLoc, State);
-    Second->PragmaOpenCLExtension(NameLoc, Name, StateLoc, State);
-  }
 
   void PragmaWarning(SourceLocation Loc, PragmaWarningSpecifier WarningSpec,
                      ArrayRef<int> Ids) override {

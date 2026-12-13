@@ -6447,10 +6447,6 @@ bool UnnamedLocalNoLinkageFinder::VisitOverflowBehaviorType(
   return Visit(T->getUnderlyingType());
 }
 
-bool UnnamedLocalNoLinkageFinder::VisitPipeType(const PipeType* T) {
-  return false;
-}
-
 bool UnnamedLocalNoLinkageFinder::VisitBitIntType(const BitIntType *T) {
   return false;
 }

@@ -1188,12 +1188,6 @@ public:
   /// variable.
   bool hasLocalStorage() const {
     if (getStorageClass() == SC_None) {
-      // OpenCL v1.2 s6.5.3: The __constant or constant address space name is
-      // used to describe variables allocated in global memory and which are
-      // accessed inside a kernel(s) as read-only variables. As such, variables
-      // in constant address space cannot have local storage.
-      if (getType().getAddressSpace() == LangAS::opencl_constant)
-        return false;
       // Second check is for C++11 [dcl.stc]p4.
       return !isFileVarDecl() && getTSCSpec() == TSCS_unspecified;
     }
@@ -1748,10 +1742,6 @@ public:
   ///
   /// This can only be called for declarations where hasInit() is true.
   CharUnits getFlexibleArrayInitChars(const ASTContext &Ctx) const;
-
-  /// Apply a deduced address space, if one isn't already set.
-  void assignAddressSpace(const ASTContext &Ctxt, LangAS AS);
-  void deduceParmAddressSpace(const ASTContext &Ctxt);
 
   // Implement isa/cast/dyncast/etc.
   static bool classof(const Decl *D) { return classofKind(D->getKind()); }

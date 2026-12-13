@@ -29,8 +29,6 @@ InputKind FrontendOptions::getInputKindForExtension(StringRef Extension) {
       .Cases({"cpp", "CPP", "c++", "cxx", "hpp", "hxx"}, Language::CXX)
       .Case("cppm", Language::CXX)
       .Cases({"iim", "iih"}, InputKind(Language::CXX).getPreprocessed())
-      .Case("cl", Language::OpenCL)
-      .Case("clcpp", Language::OpenCLCXX)
       .Cases({"cu", "cuh"}, Language::CUDA)
       .Case("hip", Language::HIP)
       .Cases({"ll", "bc"}, Language::LLVM_IR)

@@ -445,7 +445,6 @@ static DeclaratorChunk *maybeMovePastReturnType(Declarator &declarator,
     case DeclaratorChunk::Array:
     case DeclaratorChunk::Reference:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       return result;
 
     // If we do find a function declarator, scan inwards from that,
@@ -458,7 +457,6 @@ static DeclaratorChunk *maybeMovePastReturnType(Declarator &declarator,
         case DeclaratorChunk::Array:
         case DeclaratorChunk::Function:
         case DeclaratorChunk::Reference:
-        case DeclaratorChunk::Pipe:
           continue;
 
         case DeclaratorChunk::MemberPointer:
@@ -538,7 +536,6 @@ static void distributeObjCPointerTypeAttr(TypeProcessingState &state,
     // Don't walk through these.
     case DeclaratorChunk::Reference:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       goto error;
     }
   }
@@ -569,7 +566,6 @@ static void distributeObjCPointerTypeAttrFromDeclarator(
     case DeclaratorChunk::MemberPointer:
     case DeclaratorChunk::Paren:
     case DeclaratorChunk::Array:
-    case DeclaratorChunk::Pipe:
       continue;
 
     case DeclaratorChunk::Function:
@@ -630,7 +626,6 @@ static void distributeFunctionTypeAttr(TypeProcessingState &state,
     case DeclaratorChunk::Array:
     case DeclaratorChunk::Reference:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       continue;
     }
   }
@@ -864,14 +859,6 @@ static bool checkOmittedBlockReturnType(Sema &S, Declarator &declarator,
   return true;
 }
 
-static OpenCLAccessAttr::Spelling
-getImageAccess(const ParsedAttributesView &Attrs) {
-  for (const ParsedAttr &AL : Attrs)
-    if (AL.getKind() == ParsedAttr::AT_OpenCLAccess)
-      return static_cast<OpenCLAccessAttr::Spelling>(AL.getSemanticSpelling());
-  return OpenCLAccessAttr::Keyword_read_only;
-}
-
 static UnaryTransformType::UTTKind
 TSTToUnaryTransformType(DeclSpec::TST SwitchTST) {
   switch (SwitchTST) {
@@ -989,7 +976,7 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       // "At least one type specifier shall be given in the declaration
       // specifiers in each declaration, and in the specifier-qualifier list
       // in each struct declaration and type name."
-      if (!S.getLangOpts().isImplicitIntAllowed() && !DS.isTypeSpecPipe()) {
+      if (!S.getLangOpts().isImplicitIntAllowed()) {
         if (declarator.isFirstDeclarator()) {
           S.Diag(DeclLoc, diag::err_missing_type_specifier)
               << DS.getSourceRange();
@@ -998,13 +985,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
         // When this occurs, often something is very broken with the value
         // being declared, poison it as invalid so we don't get chains of
         // errors.
-        declarator.setInvalidType(true);
-      } else if (S.getLangOpts().getOpenCLCompatibleVersion() >= 200 &&
-                 DS.isTypeSpecPipe()) {
-        if (declarator.isFirstDeclarator()) {
-          S.Diag(DeclLoc, diag::err_missing_actual_pipe_type)
-              << DS.getSourceRange();
-        }
         declarator.setInvalidType(true);
       } else if (declarator.isFirstDeclarator()) {
         assert(S.getLangOpts().isImplicitIntAllowed() &&
@@ -1031,10 +1011,7 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       case TypeSpecifierWidth::LongLong:
         Result = Context.LongLongTy;
 
-        if (S.getLangOpts().OpenCL) {
-          // OpenCL v3.0 s6.3.4: 'long long' is a reserved data type.
-          S.Diag(DS.getTypeSpecWidthLoc(), diag::warn_opencl_longlong);
-        } else if (!S.getLangOpts().C99) {
+        if (!S.getLangOpts().C99) {
           // 'long long' is a C99 or C++11 feature.
           if (S.getLangOpts().CPlusPlus)
             S.Diag(DS.getTypeSpecWidthLoc(),
@@ -1059,10 +1036,7 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       case TypeSpecifierWidth::LongLong:
         Result = Context.UnsignedLongLongTy;
 
-        if (S.getLangOpts().OpenCL) {
-          // OpenCL v3.0 s6.3.4: 'long long' is a reserved data type.
-          S.Diag(DS.getTypeSpecWidthLoc(), diag::warn_opencl_longlong);
-        } else if (!S.getLangOpts().C99) {
+        if (!S.getLangOpts().C99) {
           // 'long long' is a C99 or C++11 feature.
           if (S.getLangOpts().CPlusPlus)
             S.Diag(DS.getTypeSpecWidthLoc(),
@@ -1167,16 +1141,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       Result = Context.LongDoubleTy;
     else
       Result = Context.DoubleTy;
-    if (S.getLangOpts().OpenCL) {
-      if (!S.getOpenCLOptions().isSupported("cl_khr_fp64", S.getLangOpts()))
-        S.Diag(DS.getTypeSpecTypeLoc(), diag::err_opencl_requires_extension)
-            << 0 << Result
-            << (S.getLangOpts().getOpenCLCompatibleVersion() >= 300
-                    ? "cl_khr_fp64 and __opencl_c_fp64"
-                    : "cl_khr_fp64");
-      else if (!S.getOpenCLOptions().isAvailableOption("cl_khr_fp64", S.getLangOpts()))
-        S.Diag(DS.getTypeSpecTypeLoc(), diag::ext_opencl_double_without_pragma);
-    }
     break;
   case DeclSpec::TST_float128:
     if (!S.Context.getTargetInfo().hasFloat128Type() &&
@@ -1351,23 +1315,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
     }
     break;
 
-#define GENERIC_IMAGE_TYPE(ImgType, Id)                                        \
-  case DeclSpec::TST_##ImgType##_t:                                            \
-    switch (getImageAccess(DS.getAttributes())) {                              \
-    case OpenCLAccessAttr::Keyword_write_only:                                 \
-      Result = Context.Id##WOTy;                                               \
-      break;                                                                   \
-    case OpenCLAccessAttr::Keyword_read_write:                                 \
-      Result = Context.Id##RWTy;                                               \
-      break;                                                                   \
-    case OpenCLAccessAttr::Keyword_read_only:                                  \
-      Result = Context.Id##ROTy;                                               \
-      break;                                                                   \
-    case OpenCLAccessAttr::SpellingNotCalculated:                              \
-      llvm_unreachable("Spelling not yet calculated");                         \
-    }                                                                          \
-    break;
-#include "clang/Basic/OpenCLImageTypes.def"
 
 
 
@@ -1382,35 +1329,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
   // a null type.
   if (Result->containsErrors())
     declarator.setInvalidType();
-
-  if (S.getLangOpts().OpenCL) {
-    const auto &OpenCLOptions = S.getOpenCLOptions();
-    bool IsOpenCLC30Compatible =
-        S.getLangOpts().getOpenCLCompatibleVersion() >= 300;
-    // OpenCL C v3.0 s6.3.3 - OpenCL image types require __opencl_c_images
-    // support.
-    // OpenCL C v3.0 s6.2.1 - OpenCL 3d image write types requires support
-    // for OpenCL C 2.0, or OpenCL C 3.0 or newer and the
-    // __opencl_c_3d_image_writes feature. OpenCL C v3.0 API s4.2 - For devices
-    // that support OpenCL 3.0, cl_khr_3d_image_writes must be returned when and
-    // only when the optional feature is supported
-    if ((Result->isImageType() || Result->isSamplerT()) &&
-        (IsOpenCLC30Compatible &&
-         !OpenCLOptions.isSupported("__opencl_c_images", S.getLangOpts()))) {
-      S.Diag(DS.getTypeSpecTypeLoc(), diag::err_opencl_requires_extension)
-          << 0 << Result << "__opencl_c_images";
-      declarator.setInvalidType();
-    } else if (Result->isOCLImage3dWOType() &&
-               !OpenCLOptions.isSupported("cl_khr_3d_image_writes",
-                                          S.getLangOpts())) {
-      S.Diag(DS.getTypeSpecTypeLoc(), diag::err_opencl_requires_extension)
-          << 0 << Result
-          << (IsOpenCLC30Compatible
-                  ? "cl_khr_3d_image_writes and __opencl_c_3d_image_writes"
-                  : "cl_khr_3d_image_writes");
-      declarator.setInvalidType();
-    }
-  }
 
   bool IsFixedPointType = DS.getTypeSpecType() == DeclSpec::TST_accum ||
                           DS.getTypeSpecType() == DeclSpec::TST_fract;
@@ -1451,43 +1369,40 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
   // Apply any type attributes from the decl spec.  This may cause the
   // list of type attributes to be temporarily saved while the type
   // attributes are pushed around.
-  // pipe attributes will be handled later ( at GetFullTypeForDeclarator )
-  if (!DS.isTypeSpecPipe()) {
-    // We also apply declaration attributes that "slide" to the decl spec.
-    // Ordering can be important for attributes. The decalaration attributes
-    // come syntactically before the decl spec attributes, so we process them
-    // in that order.
-    ParsedAttributesView SlidingAttrs;
-    for (ParsedAttr &AL : declarator.getDeclarationAttributes()) {
-      if (AL.slidesFromDeclToDeclSpecLegacyBehavior()) {
-        SlidingAttrs.addAtEnd(&AL);
+  // We also apply declaration attributes that "slide" to the decl spec.
+  // Ordering can be important for attributes. The decalaration attributes
+  // come syntactically before the decl spec attributes, so we process them
+  // in that order.
+  ParsedAttributesView SlidingAttrs;
+  for (ParsedAttr &AL : declarator.getDeclarationAttributes()) {
+    if (AL.slidesFromDeclToDeclSpecLegacyBehavior()) {
+      SlidingAttrs.addAtEnd(&AL);
 
-        // For standard syntax attributes, which would normally appertain to the
-        // declaration here, suggest moving them to the type instead. But only
-        // do this for our own vendor attributes; moving other vendors'
-        // attributes might hurt portability.
-        // There's one special case that we need to deal with here: The
-        // `MatrixType` attribute may only be used in a typedef declaration. If
-        // it's being used anywhere else, don't output the warning as
-        // ProcessDeclAttributes() will output an error anyway.
-        if (AL.isStandardAttributeSyntax() && AL.isClangScope() &&
-            !(AL.getKind() == ParsedAttr::AT_MatrixType &&
-              DS.getStorageClassSpec() != DeclSpec::SCS_typedef)) {
-          S.Diag(AL.getLoc(), diag::warn_type_attribute_deprecated_on_decl)
-              << AL;
-        }
+      // For standard syntax attributes, which would normally appertain to the
+      // declaration here, suggest moving them to the type instead. But only
+      // do this for our own vendor attributes; moving other vendors'
+      // attributes might hurt portability.
+      // There's one special case that we need to deal with here: The
+      // `MatrixType` attribute may only be used in a typedef declaration. If
+      // it's being used anywhere else, don't output the warning as
+      // ProcessDeclAttributes() will output an error anyway.
+      if (AL.isStandardAttributeSyntax() && AL.isClangScope() &&
+          !(AL.getKind() == ParsedAttr::AT_MatrixType &&
+            DS.getStorageClassSpec() != DeclSpec::SCS_typedef)) {
+        S.Diag(AL.getLoc(), diag::warn_type_attribute_deprecated_on_decl)
+            << AL;
       }
     }
-    // During this call to processTypeAttrs(),
-    // TypeProcessingState::getCurrentAttributes() will erroneously return a
-    // reference to the DeclSpec attributes, rather than the declaration
-    // attributes. However, this doesn't matter, as getCurrentAttributes()
-    // is only called when distributing attributes from one attribute list
-    // to another. Declaration attributes are always C++11 attributes, and these
-    // are never distributed.
-    processTypeAttrs(state, Result, TAL_DeclSpec, SlidingAttrs);
-    processTypeAttrs(state, Result, TAL_DeclSpec, DS.getAttributes());
   }
+  // During this call to processTypeAttrs(),
+  // TypeProcessingState::getCurrentAttributes() will erroneously return a
+  // reference to the DeclSpec attributes, rather than the declaration
+  // attributes. However, this doesn't matter, as getCurrentAttributes()
+  // is only called when distributing attributes from one attribute list
+  // to another. Declaration attributes are always C++11 attributes, and these
+  // are never distributed.
+  processTypeAttrs(state, Result, TAL_DeclSpec, SlidingAttrs);
+  processTypeAttrs(state, Result, TAL_DeclSpec, DS.getAttributes());
 
   // Apply const/volatile/restrict qualifiers to T.
   if (unsigned TypeQuals = DS.getTypeQualifiers()) {
@@ -1804,29 +1719,12 @@ bool Sema::CheckQualifiedFunctionForTypeId(QualType T, SourceLocation Loc) {
   return true;
 }
 
-// Helper to deduce addr space of a pointee type in OpenCL mode.
-static QualType deduceOpenCLPointeeAddrSpace(Sema &S, QualType PointeeType) {
-  if (!PointeeType->isUndeducedAutoType() && !PointeeType->isDependentType() &&
-      !PointeeType->isSamplerT() &&
-      !PointeeType.hasAddressSpace())
-    PointeeType = S.getASTContext().getAddrSpaceQualType(
-        PointeeType, S.getASTContext().getDefaultOpenCLPointeeAddrSpace());
-  return PointeeType;
-}
-
 QualType Sema::BuildPointerType(QualType T,
                                 SourceLocation Loc, DeclarationName Entity) {
   if (T->isReferenceType()) {
     // C++ 8.3.2p4: There shall be no ... pointers to references ...
     Diag(Loc, diag::err_illegal_decl_pointer_to_reference)
       << getPrintableNameForEntity(Entity) << T;
-    return QualType();
-  }
-
-  if (T->isFunctionType() && getLangOpts().OpenCL &&
-      !getOpenCLOptions().isAvailableOption("__cl_clang_function_pointers",
-                                            getLangOpts())) {
-    Diag(Loc, diag::err_opencl_function_pointer) << /*pointer*/ 0;
     return QualType();
   }
 
@@ -1839,9 +1737,6 @@ QualType Sema::BuildPointerType(QualType T,
   // In ARC, it is forbidden to build pointers to unqualified pointers.
   if (getLangOpts().ObjCAutoRefCount)
     T = inferARCLifetimeForPointee(*this, T, Loc, /*reference*/ false);
-
-  if (getLangOpts().OpenCL)
-    T = deduceOpenCLPointeeAddrSpace(*this, T);
 
   // Build the pointer type.
   return Context.getPointerType(T);
@@ -1886,19 +1781,9 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
   if (checkQualifiedFunction(*this, T, Loc, QFK_Reference))
     return QualType();
 
-  if (T->isFunctionType() && getLangOpts().OpenCL &&
-      !getOpenCLOptions().isAvailableOption("__cl_clang_function_pointers",
-                                            getLangOpts())) {
-    Diag(Loc, diag::err_opencl_function_pointer) << /*reference*/ 1;
-    return QualType();
-  }
-
   // In ARC, it is forbidden to build references to unqualified pointers.
   if (getLangOpts().ObjCAutoRefCount)
     T = inferARCLifetimeForPointee(*this, T, Loc, /*reference*/ true);
-
-  if (getLangOpts().OpenCL)
-    T = deduceOpenCLPointeeAddrSpace(*this, T);
 
   // In WebAssembly, references to tables are illegal.
   if (T->isWebAssemblyTableType()) {
@@ -1910,38 +1795,6 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
   if (LValueRef)
     return Context.getLValueReferenceType(T, SpelledAsLValue);
   return Context.getRValueReferenceType(T);
-}
-
-static bool checkOpenCLPipePacketType(Sema &S, QualType T, SourceLocation Loc) {
-  if (T->isPointerType())
-    return S.Diag(Loc, diag::err_invalid_pipe_packet_type)
-           << /*pointer*/ 0 << T;
-  if (T->isReferenceType())
-    return S.Diag(Loc, diag::err_invalid_pipe_packet_type)
-           << /*reference*/ 1 << T;
-  if (T->isBlockPointerType())
-    return S.Diag(Loc, diag::err_invalid_pipe_packet_type)
-           << /*block pointer*/ 2 << T;
-  if (!T->isObjectType())
-    return S.Diag(Loc, diag::err_invalid_pipe_packet_type)
-           << /*non-object*/ 3 << T;
-  if (!T->isDependentType() && !S.isCompleteType(Loc, T))
-    return S.Diag(Loc, diag::err_invalid_pipe_packet_type)
-           << /*incomplete*/ 4 << T;
-
-  return false;
-}
-
-QualType Sema::BuildReadPipeType(QualType T, SourceLocation Loc) {
-  if (checkOpenCLPipePacketType(*this, T, Loc))
-    return QualType();
-  return Context.getReadPipeType(T);
-}
-
-QualType Sema::BuildWritePipeType(QualType T, SourceLocation Loc) {
-  if (checkOpenCLPipePacketType(*this, T, Loc))
-    return QualType();
-  return Context.getWritePipeType(T);
 }
 
 QualType Sema::BuildBitIntType(bool IsUnsigned, Expr *BitWidth,
@@ -2197,11 +2050,7 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
   // VLAs always produce at least a -Wvla diagnostic, sometimes an error.
   unsigned VLADiag;
   bool VLAIsError;
-  if (getLangOpts().OpenCL) {
-    // OpenCL v1.2 s6.9.d: variable length arrays are not supported.
-    VLADiag = diag::err_opencl_vla;
-    VLAIsError = true;
-  } else if (getLangOpts().C99) {
+  if (getLangOpts().C99) {
     VLADiag = diag::warn_vla_used;
     VLAIsError = false;
   } else if (isSFINAEContext()) {
@@ -2273,12 +2122,6 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
         return QualType();
       }
       if (ConstVal == 0 && !T.isWebAssemblyReferenceType()) {
-        if (getLangOpts().OpenCL) {
-          Diag(ArraySize->getBeginLoc(), diag::err_typecheck_zero_array_size)
-              << 3 << ArraySize->getSourceRange();
-          return QualType();
-        }
-
         // GCC accepts zero sized static arrays. We allow them when
         // we're not in a SFINAE context.
         Diag(ArraySize->getBeginLoc(),
@@ -2318,18 +2161,6 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
     Diag(Loc, getLangOpts().CPlusPlus ? diag::err_c99_array_usage_cxx
                                       : diag::ext_c99_array_usage)
         << ASM;
-  }
-
-  // OpenCL v2.0 s6.12.5 - Arrays of blocks are not supported.
-  // OpenCL v2.0 s6.16.13.1 - Arrays of pipe type are not supported.
-  // OpenCL v2.0 s6.9.b - Arrays of image/sampler type are not supported.
-  if (getLangOpts().OpenCL) {
-    const QualType ArrType = Context.getBaseElementType(T);
-    if (ArrType->isBlockPointerType() || ArrType->isPipeType() ||
-        ArrType->isSamplerT() || ArrType->isImageType()) {
-      Diag(Loc, diag::err_opencl_invalid_type_array) << ArrType;
-      return QualType();
-    }
   }
 
   return T;
@@ -2427,16 +2258,10 @@ QualType Sema::BuildExtVectorType(QualType T, Expr *SizeExpr,
   // Unlike gcc's vector_size attribute, we do not allow vectors to be defined
   // in conjunction with complex types (pointers, arrays, functions, etc.).
   //
-  // Additionally, OpenCL prohibits vectors of booleans (they're considered a
-  // reserved data type under OpenCL v2.0 s6.1.4), we don't support selects
-  // on bitvectors, and we have no well-defined ABI for bitvectors, so vectors
-  // of bool aren't allowed.
-  //
   // We explicitly allow bool elements in ext_vector_type for C/C++.
-  bool IsNoBoolVecLang = getLangOpts().OpenCL || getLangOpts().OpenCLCPlusPlus;
   if ((!T->isDependentType() && !T->isIntegerType() &&
        !T->isRealFloatingType()) ||
-      T->isEnumeralType() || (IsNoBoolVecLang && T->isBooleanType())) {
+      T->isEnumeralType()) {
     Diag(AttrLoc, diag::err_attribute_invalid_vector_type) << T;
     return QualType();
   }
@@ -2756,13 +2581,6 @@ QualType Sema::BuildMemberPointerType(QualType T, const CXXScopeSpec &SS,
     return QualType();
   }
 
-  if (T->isFunctionType() && getLangOpts().OpenCL &&
-      !getOpenCLOptions().isAvailableOption("__cl_clang_function_pointers",
-                                            getLangOpts())) {
-    Diag(Loc, diag::err_opencl_function_pointer) << /*pointer*/ 0;
-    return QualType();
-  }
-
   // Adjust the default free function calling convention to the default method
   // calling convention.
   bool IsCtorOrDtor =
@@ -2784,9 +2602,6 @@ QualType Sema::BuildBlockPointerType(QualType T,
 
   if (checkQualifiedFunction(*this, T, Loc, QFK_BlockPointer))
     return QualType();
-
-  if (getLangOpts().OpenCL)
-    T = deduceOpenCLPointeeAddrSpace(*this, T);
 
   return Context.getBlockPointerType(T);
 }
@@ -2860,7 +2675,6 @@ static void inferARCWriteback(TypeProcessingState &state,
     case DeclaratorChunk::Array: // suppress if written (id[])?
     case DeclaratorChunk::Function:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       return;
     }
   }
@@ -3002,7 +2816,6 @@ static void diagnoseRedundantReturnTypeQualifiers(Sema &S, QualType RetTy,
     case DeclaratorChunk::Reference:
     case DeclaratorChunk::Array:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       // FIXME: We can't currently provide an accurate source location and a
       // fix-it hint for these.
       unsigned AtomicQual = RetTy->isAtomicType() ? DeclSpec::TQ_atomic : 0;
@@ -3650,7 +3463,6 @@ static void warnAboutRedundantParens(Sema &S, Declarator &D, QualType T) {
 
     case DeclaratorChunk::BlockPointer:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       // These cannot appear in expressions.
       CouldBeTemporaryObject = false;
       StartsWithDeclaratorId = false;
@@ -3904,7 +3716,6 @@ classifyPointerDeclarator(Sema &S, QualType type, Declarator &declarator,
       break;
 
     case DeclaratorChunk::Function:
-    case DeclaratorChunk::Pipe:
       break;
 
     case DeclaratorChunk::BlockPointer:
@@ -4208,7 +4019,6 @@ static bool hasOuterPointerLikeChunk(const Declarator &D, unsigned endIndex) {
       return true;
     case DeclaratorChunk::Function:
     case DeclaratorChunk::BlockPointer:
-    case DeclaratorChunk::Pipe:
       // These are invalid anyway, so just ignore.
       break;
     }
@@ -4345,8 +4155,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
         case DeclaratorChunk::Array:
           DiagKind = 2;
           break;
-        case DeclaratorChunk::Pipe:
-          break;
         }
 
         S.Diag(DeclChunk.Loc, DiagId) << DiagKind;
@@ -4400,7 +4208,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       switch (chunk.Kind) {
       case DeclaratorChunk::Array:
       case DeclaratorChunk::Function:
-      case DeclaratorChunk::Pipe:
         break;
 
       case DeclaratorChunk::BlockPointer:
@@ -4670,7 +4477,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
     case DeclaratorChunk::BlockPointer:
       // If blocks are disabled, emit an error.
       if (!LangOpts.Blocks)
-        S.Diag(DeclType.Loc, diag::err_blocks_disable) << LangOpts.OpenCL;
+        S.Diag(DeclType.Loc, diag::err_blocks_disable);
 
       // Handle pointer nullability.
       inferPointerNullability(SimplePointerKind::BlockPointer, DeclType.Loc,
@@ -4678,13 +4485,8 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                               state.getDeclarator().getAttributePool());
 
       T = S.BuildBlockPointerType(T, D.getIdentifierLoc(), Name);
-      if (DeclType.Cls.TypeQuals || LangOpts.OpenCL) {
-        // OpenCL v2.0, s6.12.5 - Block variable declarations are implicitly
-        // qualified with const.
-        if (LangOpts.OpenCL)
-          DeclType.Cls.TypeQuals |= DeclSpec::TQ_const;
+      if (DeclType.Cls.TypeQuals)
         T = S.BuildQualifiedType(T, DeclType.Loc, DeclType.Cls.TypeQuals);
-      }
       break;
     case DeclaratorChunk::Pointer:
       // Verify that we're not building a pointer to pointer to function with
@@ -4705,17 +4507,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
         if (DeclType.Ptr.TypeQuals)
           T = S.BuildQualifiedType(T, DeclType.Loc, DeclType.Ptr.TypeQuals);
         break;
-      }
-
-      // OpenCL v2.0 s6.9b - Pointer to image/sampler cannot be used.
-      // OpenCL v2.0 s6.13.16.1 - Pointer to pipe cannot be used.
-      // OpenCL v2.0 s6.12.5 - Pointers to Blocks are not allowed.
-      if (LangOpts.OpenCL) {
-        if (T->isImageType() || T->isSamplerT() || T->isPipeType() ||
-            T->isBlockPointerType()) {
-          S.Diag(D.getIdentifierLoc(), diag::err_opencl_pointer_to_type) << T;
-          D.setInvalidType(true);
-        }
       }
 
       T = S.BuildPointerType(T, DeclType.Loc, Name);
@@ -4994,14 +4785,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       // Do not allow returning half FP value.
       // FIXME: This really should be in BuildFunctionType.
       if (T->isHalfType()) {
-        if (S.getLangOpts().OpenCL) {
-          if (!S.getOpenCLOptions().isAvailableOption("cl_khr_fp16",
-                                                      S.getLangOpts())) {
-            S.Diag(D.getIdentifierLoc(), diag::err_opencl_invalid_return)
-                << T << 0 /*pointer hint*/;
-            D.setInvalidType(true);
-          }
-        } else if (!S.getLangOpts().NativeHalfArgsAndReturns &&
+        if (!S.getLangOpts().NativeHalfArgsAndReturns &&
                    !S.Context.getTargetInfo().allowHalfArgsAndReturns()) {
           S.Diag(D.getIdentifierLoc(),
             diag::err_parameters_retval_cannot_have_fp16_type) << 1;
@@ -5012,30 +4796,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       // __ptrauth is illegal on a function return type.
       if (T.getPointerAuth()) {
         S.Diag(DeclType.Loc, diag::err_ptrauth_qualifier_invalid) << T << 0;
-      }
-
-      if (LangOpts.OpenCL) {
-        // OpenCL v2.0 s6.12.5 - A block cannot be the return value of a
-        // function.
-        if (T->isBlockPointerType() || T->isImageType() || T->isSamplerT() ||
-            T->isPipeType()) {
-          S.Diag(D.getIdentifierLoc(), diag::err_opencl_invalid_return)
-              << T << 1 /*hint off*/;
-          D.setInvalidType(true);
-        }
-        // OpenCL doesn't support variadic functions and blocks
-        // (s6.9.e and s6.12.5 OpenCL v2.0) except for printf.
-        // We also allow here any toolchain reserved identifiers.
-        if (FTI.isVariadic &&
-            !S.getOpenCLOptions().isAvailableOption(
-                "__cl_clang_variadic_functions", S.getLangOpts()) &&
-            !(D.getIdentifier() &&
-              ((D.getIdentifier()->getName() == "printf" &&
-                LangOpts.getOpenCLCompatibleVersion() >= 120) ||
-               D.getIdentifier()->getName().starts_with("__")))) {
-          S.Diag(D.getIdentifierLoc(), diag::err_opencl_variadic_function);
-          D.setInvalidType(true);
-        }
       }
 
       // Methods cannot return interface types. All ObjC objects are
@@ -5151,11 +4911,8 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       FunctionType::ExtInfo EI(
           getCCForDeclaratorChunk(S, D, DeclType.getAttrs(), FTI, chunkIndex));
 
-      // OpenCL disallows functions without a prototype, but it doesn't enforce
-      // strict prototypes as in C23 because it allows a function definition to
-      // have an identifier list. See OpenCL 3.0 6.11/g for more details.
       if (!FTI.NumParams && !FTI.isVariadic &&
-          !LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL) {
+          !LangOpts.requiresStrictPrototypes()) {
         // Simple void foo(), where the incoming T is the result type.
         T = Context.getFunctionNoProtoType(T, EI);
       } else {
@@ -5182,7 +4939,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                  diag::err_ident_list_in_fn_declaration);
           D.setInvalidType(true);
           // Recover by creating a K&R-style function type, if possible.
-          T = (!LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL)
+          T = !LangOpts.requiresStrictPrototypes()
                   ? Context.getFunctionNoProtoType(T, EI)
                   : Context.IntTy;
           AreDeclaratorChunksValid = false;
@@ -5255,15 +5012,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
           } else if (ParamTy->isHalfType()) {
             // Disallow half FP parameters.
             // FIXME: This really should be in BuildFunctionType.
-            if (S.getLangOpts().OpenCL) {
-              if (!S.getOpenCLOptions().isAvailableOption("cl_khr_fp16",
-                                                          S.getLangOpts())) {
-                S.Diag(Param->getLocation(), diag::err_opencl_invalid_param)
-                    << ParamTy << 0;
-                D.setInvalidType();
-                Param->setInvalidDecl();
-              }
-            } else if (!S.getLangOpts().NativeHalfArgsAndReturns &&
+            if (!S.getLangOpts().NativeHalfArgsAndReturns &&
                        !S.Context.getTargetInfo().allowHalfArgsAndReturns()) {
               S.Diag(Param->getLocation(),
                 diag::err_parameters_retval_cannot_have_fp16_type) << 0;
@@ -5279,11 +5028,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                 Param->setKNRPromoted(true);
               }
             }
-          } else if (S.getLangOpts().OpenCL && ParamTy->isBlockPointerType()) {
-            // OpenCL 2.0 s6.12.5: A block cannot be a parameter of a function.
-            S.Diag(Param->getLocation(), diag::err_opencl_invalid_param)
-                << ParamTy << 1 /*hint off*/;
-            D.setInvalidType();
           }
 
           if (LangOpts.ObjCAutoRefCount && Param->hasAttr<NSConsumedAttr>()) {
@@ -5343,40 +5087,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                                       Exceptions,
                                       EPI.ExceptionSpec);
 
-        // FIXME: Set address space from attrs for C++ mode here.
-        // OpenCLCPlusPlus: A class member function has an address space.
-        auto IsClassMember = [&]() {
-          return (!state.getDeclarator().getCXXScopeSpec().isEmpty() &&
-                  state.getDeclarator()
-                          .getCXXScopeSpec()
-                          .getScopeRep()
-                          .getKind() == NestedNameSpecifier::Kind::Type) ||
-                 state.getDeclarator().getContext() ==
-                     DeclaratorContext::Member ||
-                 state.getDeclarator().getContext() ==
-                     DeclaratorContext::LambdaExpr;
-        };
-
-        if (state.getSema().getLangOpts().OpenCLCPlusPlus && IsClassMember()) {
-          LangAS ASIdx = LangAS::Default;
-          // Take address space attr if any and mark as invalid to avoid adding
-          // them later while creating QualType.
-          if (FTI.MethodQualifiers)
-            for (ParsedAttr &attr : FTI.MethodQualifiers->getAttributes()) {
-              LangAS ASIdxNew = attr.asOpenCLLangAS();
-              if (DiagnoseMultipleAddrSpaceAttributes(S, ASIdx, ASIdxNew,
-                                                      attr.getLoc()))
-                D.setInvalidType(true);
-              else
-                ASIdx = ASIdxNew;
-            }
-          // If a class member function's address space is not set, set it to
-          // __generic.
-          LangAS AS =
-              (ASIdx == LangAS::Default ? S.getDefaultCXXMethodAddrSpace()
-                                        : ASIdx);
-          EPI.TypeQuals.addAddressSpace(AS);
-        }
         T = Context.getFunctionType(T, ParamTys, EPI);
       }
       break;
@@ -5409,13 +5119,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       break;
     }
 
-    case DeclaratorChunk::Pipe: {
-      T = S.BuildReadPipeType(T, DeclType.Loc);
-      if (!T.isNull())
-        processTypeAttrs(state, T, TAL_DeclSpec,
-                         D.getMutableDeclSpec().getAttributes());
-      break;
-    }
     }
 
     if (T.isNull()) {
@@ -5802,7 +5505,6 @@ static void transferARCOwnership(TypeProcessingState &state,
 
     case DeclaratorChunk::Function:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       return;
     }
   }
@@ -5864,7 +5566,6 @@ static void fillAtomicQualLoc(AtomicTypeLoc ATL, const DeclaratorChunk &Chunk) {
   case DeclaratorChunk::Function:
   case DeclaratorChunk::Array:
   case DeclaratorChunk::Paren:
-  case DeclaratorChunk::Pipe:
     llvm_unreachable("cannot be _Atomic qualified");
 
   case DeclaratorChunk::Pointer:
@@ -6135,14 +5836,6 @@ namespace {
       }
     }
 
-    void VisitPipeTypeLoc(PipeTypeLoc TL) {
-      TL.setKWLoc(DS.getTypeSpecTypeLoc());
-
-      TypeSourceInfo *TInfo = nullptr;
-      Sema::GetTypeFromParser(DS.getRepAsType(), &TInfo);
-      TL.getValueLoc().initializeFullCopy(TInfo->getTypeLoc());
-    }
-
     void VisitExtIntTypeLoc(BitIntTypeLoc TL) {
       TL.setNameLoc(DS.getTypeSpecTypeLoc());
     }
@@ -6244,10 +5937,6 @@ namespace {
       assert(Chunk.Kind == DeclaratorChunk::Paren);
       TL.setLParenLoc(Chunk.Loc);
       TL.setRParenLoc(Chunk.EndLoc);
-    }
-    void VisitPipeTypeLoc(PipeTypeLoc TL) {
-      assert(Chunk.Kind == DeclaratorChunk::Pipe);
-      TL.setKWLoc(Chunk.Loc);
     }
     void VisitBitIntTypeLoc(BitIntTypeLoc TL) {
       TL.setNameLoc(Chunk.Loc);
@@ -6566,67 +6255,49 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
     return;
   }
 
-  LangAS ASIdx;
-  if (Attr.getKind() == ParsedAttr::AT_AddressSpace) {
-
-    // Check the attribute arguments.
-    if (Attr.getNumArgs() != 1) {
-      S.Diag(Attr.getLoc(), diag::err_attribute_wrong_number_arguments) << Attr
-                                                                        << 1;
-      Attr.setInvalid();
-      return;
-    }
-
-    Expr *ASArgExpr = Attr.getArgAsExpr(0);
-    LangAS ASIdx;
-    if (!BuildAddressSpaceIndex(S, ASIdx, ASArgExpr, Attr.getLoc())) {
-      Attr.setInvalid();
-      return;
-    }
-
-    ASTContext &Ctx = S.Context;
-    auto *ASAttr =
-        ::new (Ctx) AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
-
-    // If the expression is not value dependent (not templated), then we can
-    // apply the address space qualifiers just to the equivalent type.
-    // Otherwise, we make an AttributedType with the modified and equivalent
-    // type the same, and wrap it in a DependentAddressSpaceType. When this
-    // dependent type is resolved, the qualifier is added to the equivalent type
-    // later.
-    QualType T;
-    if (!ASArgExpr->isValueDependent()) {
-      QualType EquivType =
-          S.BuildAddressSpaceAttr(Type, ASIdx, ASArgExpr, Attr.getLoc());
-      if (EquivType.isNull()) {
-        Attr.setInvalid();
-        return;
-      }
-      T = State.getAttributedType(ASAttr, Type, EquivType);
-    } else {
-      T = State.getAttributedType(ASAttr, Type, Type);
-      T = S.BuildAddressSpaceAttr(T, ASIdx, ASArgExpr, Attr.getLoc());
-    }
-
-    if (!T.isNull())
-      Type = T;
-    else
-      Attr.setInvalid();
-  } else {
-    // The keyword-based type attributes imply which address space to use.
-    ASIdx = Attr.asOpenCLLangAS();
-
-    if (ASIdx == LangAS::Default)
-      llvm_unreachable("Invalid address space");
-
-    if (DiagnoseMultipleAddrSpaceAttributes(S, Type.getAddressSpace(), ASIdx,
-                                            Attr.getLoc())) {
-      Attr.setInvalid();
-      return;
-    }
-
-    Type = S.Context.getAddrSpaceQualType(Type, ASIdx);
+  // Check the attribute arguments.
+  if (Attr.getNumArgs() != 1) {
+    S.Diag(Attr.getLoc(), diag::err_attribute_wrong_number_arguments) << Attr
+                                                                      << 1;
+    Attr.setInvalid();
+    return;
   }
+
+  Expr *ASArgExpr = Attr.getArgAsExpr(0);
+  LangAS ASIdx;
+  if (!BuildAddressSpaceIndex(S, ASIdx, ASArgExpr, Attr.getLoc())) {
+    Attr.setInvalid();
+    return;
+  }
+
+  ASTContext &Ctx = S.Context;
+  auto *ASAttr =
+      ::new (Ctx) AddressSpaceAttr(Ctx, Attr, static_cast<unsigned>(ASIdx));
+
+  // If the expression is not value dependent (not templated), then we can
+  // apply the address space qualifiers just to the equivalent type.
+  // Otherwise, we make an AttributedType with the modified and equivalent
+  // type the same, and wrap it in a DependentAddressSpaceType. When this
+  // dependent type is resolved, the qualifier is added to the equivalent type
+  // later.
+  QualType T;
+  if (!ASArgExpr->isValueDependent()) {
+    QualType EquivType =
+        S.BuildAddressSpaceAttr(Type, ASIdx, ASArgExpr, Attr.getLoc());
+    if (EquivType.isNull()) {
+      Attr.setInvalid();
+      return;
+    }
+    T = State.getAttributedType(ASAttr, Type, EquivType);
+  } else {
+    T = State.getAttributedType(ASAttr, Type, Type);
+    T = S.BuildAddressSpaceAttr(T, ASIdx, ASArgExpr, Attr.getLoc());
+  }
+
+  if (!T.isNull())
+    Type = T;
+  else
+    Attr.setInvalid();
 }
 
 static void HandleOverflowBehaviorAttr(QualType &Type, const ParsedAttr &Attr,
@@ -7632,7 +7303,6 @@ static bool distributeNullabilityTypeAttr(TypeProcessingState &state,
 
     // Don't walk through these.
     case DeclaratorChunk::Reference:
-    case DeclaratorChunk::Pipe:
       return false;
     }
   }
@@ -8585,62 +8255,6 @@ static void HandleArmSveVectorBitsTypeAttr(QualType &CurType, ParsedAttr &Attr,
   CurType = S.Context.getVectorType(EltType, VecSize, VecKind);
 }
 
-/// Handle OpenCL Access Qualifier Attribute.
-static void HandleOpenCLAccessAttr(QualType &CurType, const ParsedAttr &Attr,
-                                   Sema &S) {
-  // OpenCL v2.0 s6.6 - Access qualifier can be used only for image and pipe type.
-  if (!(CurType->isImageType() || CurType->isPipeType())) {
-    S.Diag(Attr.getLoc(), diag::err_opencl_invalid_access_qualifier);
-    Attr.setInvalid();
-    return;
-  }
-
-  if (const TypedefType* TypedefTy = CurType->getAs<TypedefType>()) {
-    QualType BaseTy = TypedefTy->desugar();
-
-    std::string PrevAccessQual;
-    if (BaseTy->isPipeType()) {
-      if (TypedefTy->getDecl()->hasAttr<OpenCLAccessAttr>()) {
-        OpenCLAccessAttr *Attr =
-            TypedefTy->getDecl()->getAttr<OpenCLAccessAttr>();
-        PrevAccessQual = Attr->getSpelling();
-      } else {
-        PrevAccessQual = "read_only";
-      }
-    } else if (const BuiltinType* ImgType = BaseTy->getAs<BuiltinType>()) {
-
-      switch (ImgType->getKind()) {
-        #define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-      case BuiltinType::Id:                                          \
-        PrevAccessQual = #Access;                                    \
-        break;
-        #include "clang/Basic/OpenCLImageTypes.def"
-      default:
-        llvm_unreachable("Unable to find corresponding image type.");
-      }
-    } else {
-      llvm_unreachable("unexpected type");
-    }
-    StringRef AttrName = Attr.getAttrName()->getName();
-    if (PrevAccessQual == AttrName.ltrim("_")) {
-      // Duplicated qualifiers
-      S.Diag(Attr.getLoc(), diag::warn_duplicate_declspec)
-         << AttrName << Attr.getRange();
-    } else {
-      // Contradicting qualifiers
-      S.Diag(Attr.getLoc(), diag::err_opencl_multiple_access_qualifiers);
-    }
-
-    S.Diag(TypedefTy->getDecl()->getBeginLoc(),
-           diag::note_opencl_typedef_access_qualifier) << PrevAccessQual;
-  } else if (CurType->isPipeType()) {
-    if (Attr.getSemanticSpelling() == OpenCLAccessAttr::Keyword_write_only) {
-      QualType ElemType = CurType->castAs<PipeType>()->getElementType();
-      CurType = S.Context.getWritePipeType(ElemType);
-    }
-  }
-}
-
 /// HandleMatrixTypeAttr - "matrix_type" attribute, like ext_vector_type
 static void HandleMatrixTypeAttr(QualType &CurType, const ParsedAttr &Attr,
                                  Sema &S) {
@@ -8826,16 +8440,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       // it it breaks large amounts of Linux software.
       attr.setUsedAsTypeAttr();
       break;
-    case ParsedAttr::AT_OpenCLGlobalDeviceAddressSpace:
-    case ParsedAttr::AT_OpenCLGlobalHostAddressSpace:
-      state.getSema().Diag(attr.getLoc(), diag::warn_deprecated_attribute)
-          << attr;
-      [[fallthrough]];
-    case ParsedAttr::AT_OpenCLPrivateAddressSpace:
-    case ParsedAttr::AT_OpenCLGlobalAddressSpace:
-    case ParsedAttr::AT_OpenCLLocalAddressSpace:
-    case ParsedAttr::AT_OpenCLConstantAddressSpace:
-    case ParsedAttr::AT_OpenCLGenericAddressSpace:
     case ParsedAttr::AT_AddressSpace:
       HandleAddressSpaceTypeAttribute(type, attr, state);
       attr.setUsedAsTypeAttr();
@@ -8866,8 +8470,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       HandleArmSveVectorBitsTypeAttr(type, attr, state.getSema());
       attr.setUsedAsTypeAttr();
       break;
-    case ParsedAttr::AT_OpenCLAccess:
-      HandleOpenCLAccessAttr(type, attr, state.getSema());
       attr.setUsedAsTypeAttr();
       break;
     case ParsedAttr::AT_PointerAuth:

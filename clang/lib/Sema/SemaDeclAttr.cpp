@@ -47,7 +47,6 @@
 #include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
@@ -3165,85 +3164,6 @@ static Expr *makeAttributeArgExpr(Sema &S, Expr *E, const Attribute &Attr,
   return ValArg.getAs<Expr>();
 }
 
-// Handles reqd_work_group_size and work_group_size_hint.
-template <typename WorkGroupAttr>
-static void handleWorkGroupSize(Sema &S, Decl *D, const ParsedAttr &AL) {
-  Expr *WGSize[3];
-  for (unsigned i = 0; i < 3; ++i) {
-    if (Expr *E = makeAttributeArgExpr(S, AL.getArgAsExpr(i), AL, i))
-      WGSize[i] = E;
-    else
-      return;
-  }
-
-  auto IsZero = [&](Expr *E) {
-    if (E->isValueDependent())
-      return false;
-    std::optional<llvm::APSInt> I = E->getIntegerConstantExpr(S.Context);
-    assert(I && "Non-integer constant expr");
-    return I->isZero();
-  };
-
-  if (!llvm::all_of(WGSize, IsZero)) {
-    for (unsigned i = 0; i < 3; ++i) {
-      const Expr *E = AL.getArgAsExpr(i);
-      if (IsZero(WGSize[i])) {
-        S.Diag(AL.getLoc(), diag::err_attribute_argument_is_zero)
-            << AL << E->getSourceRange();
-        return;
-      }
-    }
-  }
-
-  auto Equal = [&](Expr *LHS, Expr *RHS) {
-    if (LHS->isValueDependent() || RHS->isValueDependent())
-      return true;
-    std::optional<llvm::APSInt> L = LHS->getIntegerConstantExpr(S.Context);
-    assert(L && "Non-integer constant expr");
-    std::optional<llvm::APSInt> R = RHS->getIntegerConstantExpr(S.Context);
-    assert(L && "Non-integer constant expr");
-    return L == R;
-  };
-
-  WorkGroupAttr *Existing = D->getAttr<WorkGroupAttr>();
-  if (Existing &&
-      !llvm::equal(std::initializer_list<Expr *>{Existing->getXDim(),
-                                                 Existing->getYDim(),
-                                                 Existing->getZDim()},
-                   WGSize, Equal))
-    S.Diag(AL.getLoc(), diag::warn_duplicate_attribute) << AL;
-
-  D->addAttr(::new (S.Context)
-                 WorkGroupAttr(S.Context, AL, WGSize[0], WGSize[1], WGSize[2]));
-}
-
-static void handleVecTypeHint(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (!AL.hasParsedType()) {
-    S.Diag(AL.getLoc(), diag::err_attribute_wrong_number_arguments) << AL << 1;
-    return;
-  }
-
-  TypeSourceInfo *ParmTSI = nullptr;
-  QualType ParmType = S.GetTypeFromParser(AL.getTypeArg(), &ParmTSI);
-  assert(ParmTSI && "no type source info for attribute argument");
-
-  if (!ParmType->isExtVectorType() && !ParmType->isFloatingType() &&
-      (ParmType->isBooleanType() ||
-       !ParmType->isIntegralType(S.getASTContext()))) {
-    S.Diag(AL.getLoc(), diag::err_attribute_invalid_argument) << 2 << AL;
-    return;
-  }
-
-  if (VecTypeHintAttr *A = D->getAttr<VecTypeHintAttr>()) {
-    if (!S.Context.hasSameType(A->getTypeHint(), ParmType)) {
-      S.Diag(AL.getLoc(), diag::warn_duplicate_attribute) << AL;
-      return;
-    }
-  }
-
-  D->addAttr(::new (S.Context) VecTypeHintAttr(S.Context, AL, ParmTSI));
-}
-
 SectionAttr *Sema::mergeSectionAttr(Decl *D, const AttributeCommonInfo &CI,
                                     StringRef Name) {
   // Explicit or partial specializations do not inherit
@@ -5339,21 +5259,19 @@ static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
   bool IsFunctionTemplate = FD && FD->getDescribedFunctionTemplate();
   const LangOptions &LangOpts = S.getLangOpts();
-  // OpenCL has its own error messages.
-  if (!LangOpts.OpenCL && FD && !FD->isExternallyVisible()) {
+  if (FD && !FD->isExternallyVisible()) {
     S.Diag(AL.getLoc(), diag::err_hidden_device_kernel) << FD;
     AL.setInvalid();
     return;
   }
-  // OpenCL C++ will throw a more specific error.
-  if (!LangOpts.OpenCLCPlusPlus && (!FD || IsFunctionTemplate)) {
+  if (!FD || IsFunctionTemplate) {
     S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
         << AL << AL.isRegularKeywordAttribute() << "functions";
     AL.setInvalid();
     return;
   }
   handleSimpleAttribute<DeviceKernelAttr>(S, D, AL);
-  bool TargetDeviceEnvironment = LangOpts.isTargetDevice() || LangOpts.OpenCL;
+  bool TargetDeviceEnvironment = LangOpts.isTargetDevice();
   if (!TargetDeviceEnvironment) {
     S.Diag(AL.getLoc(), diag::warn_cconv_unsupported)
         << AL << (int)Sema::CallingConventionIgnoredReason::ForThisTarget;
@@ -7480,18 +7398,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_OSReturnsRetained:
     S.ObjC().handleXReturnsXRetainedAttr(D, AL);
     break;
-  case ParsedAttr::AT_WorkGroupSizeHint:
-    handleWorkGroupSize<WorkGroupSizeHintAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_ReqdWorkGroupSize:
-    handleWorkGroupSize<ReqdWorkGroupSizeAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_OpenCLIntelReqdSubGroupSize:
-    S.OpenCL().handleSubGroupSize(D, AL);
-    break;
-  case ParsedAttr::AT_VecTypeHint:
-    handleVecTypeHint(S, D, AL);
-    break;
   case ParsedAttr::AT_InitPriority:
       handleInitPriorityAttr(S, D, AL);
     break;
@@ -7619,12 +7525,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_Owner:
   case ParsedAttr::AT_Pointer:
     handleLifetimeCategoryAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_OpenCLAccess:
-    S.OpenCL().handleAccessAttr(D, AL);
-    break;
-  case ParsedAttr::AT_OpenCLNoSVM:
-    S.OpenCL().handleNoSVMAttr(D, AL);
     break;
   case ParsedAttr::AT_SwiftContext:
     S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftContext);
@@ -7932,29 +7832,6 @@ void Sema::ProcessDeclAttributeList(
         << cast<NamedDecl>(D);
     D->dropAttr<WeakRefAttr>();
     return;
-  }
-
-  // FIXME: We should be able to handle this in TableGen as well. It would be
-  // good to have a way to specify "these attributes must appear as a group",
-  // for these. Additionally, it would be good to have a way to specify "these
-  // attribute must never appear as a group" for attributes like cold and hot.
-  if (!D->hasAttr<DeviceKernelAttr>()) {
-    // These attributes cannot be applied to a non-kernel function.
-    if (const auto *A = D->getAttr<ReqdWorkGroupSizeAttr>()) {
-      // FIXME: This emits a different error message than
-      // diag::err_attribute_wrong_decl_type + ExpectedKernelFunction.
-      Diag(D->getLocation(), diag::err_opencl_kernel_attr) << A;
-      D->setInvalidDecl();
-    } else if (const auto *A = D->getAttr<WorkGroupSizeHintAttr>()) {
-      Diag(D->getLocation(), diag::err_opencl_kernel_attr) << A;
-      D->setInvalidDecl();
-    } else if (const auto *A = D->getAttr<VecTypeHintAttr>()) {
-      Diag(D->getLocation(), diag::err_opencl_kernel_attr) << A;
-      D->setInvalidDecl();
-    } else if (const auto *A = D->getAttr<OpenCLIntelReqdSubGroupSizeAttr>()) {
-      Diag(D->getLocation(), diag::err_opencl_kernel_attr) << A;
-      D->setInvalidDecl();
-    }
   }
 
   // CUDA/HIP: restrict explicit CUDA target attributes on deduction guides.

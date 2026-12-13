@@ -55,49 +55,21 @@ bool LangOptions::isNoBuiltinFunc(StringRef FuncName) const {
   return false;
 }
 
-VersionTuple LangOptions::getOpenCLVersionTuple() const {
-  const int Ver = OpenCLCPlusPlus ? OpenCLCPlusPlusVersion : OpenCLVersion;
-  if (OpenCLCPlusPlus && Ver != 100)
-    return VersionTuple(Ver / 100);
-  return VersionTuple(Ver / 100, (Ver % 100) / 10);
-}
-
-unsigned LangOptions::getOpenCLCompatibleVersion() const {
-  if (!OpenCLCPlusPlus)
-    return OpenCLVersion;
-  if (OpenCLCPlusPlusVersion == 100)
-    return 200;
-  if (OpenCLCPlusPlusVersion == 202100)
-    return 300;
-  llvm_unreachable("Unknown OpenCL version");
-}
-
 void LangOptions::remapPathPrefix(SmallVectorImpl<char> &Path) const {
   for (const auto &Entry : MacroPrefixMap)
     if (llvm::sys::path::replace_path_prefix(Path, Entry.first, Entry.second))
       break;
 }
 
-std::string LangOptions::getOpenCLVersionString() const {
-  std::string Result;
-  {
-    llvm::raw_string_ostream Out(Result);
-    Out << (OpenCLCPlusPlus ? "C++ for OpenCL" : "OpenCL C") << " version "
-        << getOpenCLVersionTuple().getAsString();
-  }
-  return Result;
-}
-
 void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
                                   const llvm::Triple &T,
-                                  std::vector<std::string> &Includes,
                                   LangStandard::Kind LangStd) {
   // Set some properties which depend solely on the input kind; it would be nice
   // to move these to the language standard, and have the driver resolve the
   // input kind + language standard.
   //
   // FIXME: Perhaps a better model would be for a single source file to have
-  // multiple language standards (C / C++ std, ObjC std, OpenCL std, OpenMP std)
+  // multiple language standards (C / C++ std, ObjC std, OpenMP std)
   // simultaneously active?
   if (Lang == Language::Asm) {
     Opts.AsmPreprocessor = 1;
@@ -132,57 +104,6 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
   Opts.AllowLiteralDigitSeparator = Std.allowLiteralDigitSeparator();
   Opts.NamedLoops = Std.isC2y();
 
-  // Set OpenCL Version.
-  Opts.OpenCL = Std.isOpenCL();
-  switch (LangStd) {
-  case LangStandard::lang_opencl10:
-    Opts.OpenCLVersion = 100;
-    break;
-  case LangStandard::lang_opencl11:
-    Opts.OpenCLVersion = 110;
-    break;
-  case LangStandard::lang_opencl12:
-    Opts.OpenCLVersion = 120;
-    break;
-  case LangStandard::lang_opencl20:
-    Opts.OpenCLVersion = 200;
-    break;
-  case LangStandard::lang_opencl30:
-    Opts.OpenCLVersion = 300;
-    break;
-  case LangStandard::lang_opencl31:
-    Opts.OpenCLVersion = 310;
-    break;
-  case LangStandard::lang_openclcpp10:
-    Opts.OpenCLCPlusPlusVersion = 100;
-    break;
-  case LangStandard::lang_openclcpp2021:
-    Opts.OpenCLCPlusPlusVersion = 202100;
-    break;
-  default:
-    break;
-  }
-
-  // OpenCL has some additional defaults.
-  if (Opts.OpenCL) {
-    Opts.AltiVec = 0;
-    Opts.ZVector = 0;
-    Opts.setDefaultFPContractMode(LangOptions::FPM_On);
-    Opts.OpenCLCPlusPlus = Opts.CPlusPlus;
-    Opts.OpenCLPipes = Opts.getOpenCLCompatibleVersion() == 200;
-    Opts.OpenCLGenericAddressSpace = Opts.getOpenCLCompatibleVersion() == 200;
-
-    // Include default header file for OpenCL.
-    if (Opts.IncludeDefaultHeader) {
-      if (Opts.DeclareOpenCLBuiltins) {
-        // Only include base header file for builtin types and constants.
-        Includes.push_back("opencl-c-base.h");
-      } else {
-        Includes.push_back("opencl-c.h");
-      }
-    }
-  }
-
   Opts.HIP = Lang == Language::HIP;
   Opts.CUDA = Lang == Language::CUDA || Opts.HIP;
   if (Opts.HIP) {
@@ -192,11 +113,8 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
     Opts.setDefaultFPContractMode(LangOptions::FPM_Fast);
   }
 
-  // OpenCL, C++ and C23 have bool, true, false keywords.
-  Opts.Bool = Opts.OpenCL || Opts.CPlusPlus || Opts.C23;
-
-  // OpenCL has half keyword
-  Opts.Half = Opts.OpenCL;
+  // C++ and C23 have bool, true, false keywords.
+  Opts.Bool = Opts.CPlusPlus || Opts.C23;
 }
 
 FPOptions FPOptions::defaultWithoutTrailingStorage(const LangOptions &LO) {

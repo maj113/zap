@@ -36,8 +36,6 @@ enum class Language : uint8_t {
   CXX,
   ObjC,
   ObjCXX,
-  OpenCL,
-  OpenCLCXX,
   CUDA,
   HIP,
   ///@}
@@ -61,8 +59,7 @@ enum LangFeatures {
   CPlusPlus29 = (1 << 13),
   Digraphs = (1 << 14),
   GNUMode = (1 << 15),
-  HexFloat = (1 << 16),
-  OpenCL = (1 << 17)
+  HexFloat = (1 << 16)
 };
 
 /// LangStandard - Information about the properties of a particular language
@@ -153,9 +150,6 @@ public:
 
   /// hasHexFloats - Language supports hexadecimal float constants.
   bool hasHexFloats() const { return Flags & HexFloat; }
-
-  /// isOpenCL - Language is a OpenCL variant.
-  bool isOpenCL() const { return Flags & OpenCL; }
 
   static Kind getLangKind(StringRef Name);
   static const LangStandard &getLangStandardForKind(Kind K);

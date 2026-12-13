@@ -1882,10 +1882,6 @@ void ASTStmtReader::VisitCXXReinterpretCastExpr(CXXReinterpretCastExpr *E) {
   return VisitCXXNamedCastExpr(E);
 }
 
-void ASTStmtReader::VisitCXXAddrspaceCastExpr(CXXAddrspaceCastExpr *E) {
-  return VisitCXXNamedCastExpr(E);
-}
-
 void ASTStmtReader::VisitCXXConstCastExpr(CXXConstCastExpr *E) {
   return VisitCXXNamedCastExpr(E);
 }
@@ -2454,16 +2450,6 @@ void ASTStmtReader::VisitSEHTryStmt(SEHTryStmt *S) {
 void ASTStmtReader::VisitCUDAKernelCallExpr(CUDAKernelCallExpr *E) {
   VisitCallExpr(E);
   E->setPreArg(CUDAKernelCallExpr::CONFIG, Record.readSubExpr());
-}
-
-//===----------------------------------------------------------------------===//
-// OpenCL Expressions and Statements.
-//===----------------------------------------------------------------------===//
-void ASTStmtReader::VisitAsTypeExpr(AsTypeExpr *E) {
-  VisitExpr(E);
-  E->BuiltinLoc = readSourceLocation();
-  E->RParenLoc = readSourceLocation();
-  E->SrcExpr = Record.readSubExpr();
 }
 
 //===----------------------------------------------------------------------===//
@@ -4133,10 +4119,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
       S = CXXConstCastExpr::CreateEmpty(Context);
       break;
 
-    case EXPR_CXX_ADDRSPACE_CAST:
-      S = CXXAddrspaceCastExpr::CreateEmpty(Context);
-      break;
-
     case EXPR_CXX_FUNCTIONAL_CAST: {
       unsigned PathSize = Record[ASTStmtReader::NumExprFields];
       BitsUnpacker CastExprBits(Record[ASTStmtReader::NumExprFields + 1]);
@@ -4384,10 +4366,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
                                           Empty);
       break;
     }
-
-    case EXPR_ASTYPE:
-      S = new (Context) AsTypeExpr(Empty);
-      break;
 
     case EXPR_PSEUDO_OBJECT: {
       unsigned numSemanticExprs = Record[ASTStmtReader::NumExprFields];

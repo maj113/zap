@@ -182,12 +182,6 @@ ImplicitConversionRank clang::GetConversionRank(ImplicitConversionKind Kind) {
       ICR_Conversion,
       ICR_Conversion,
       ICR_Writeback_Conversion,
-      ICR_Exact_Match, // NOTE(gbiv): This may not be completely right --
-                       // it was omitted by the patch that added
-                       // ICK_Zero_Event_Conversion
-      ICR_Exact_Match, // NOTE(ctopper): This may not be completely right --
-                       // it was omitted by the patch that added
-                       // ICK_Zero_Queue_Conversion
       ICR_C_Conversion,
       ICR_C_Conversion_Extension,
       ICR_Conversion,
@@ -226,8 +220,6 @@ static const char *GetImplicitConversionName(ImplicitConversionKind Kind) {
       "Block Pointer conversion",
       "Transparent Union Conversion",
       "Writeback conversion",
-      "OpenCL Zero Event Conversion",
-      "OpenCL Zero Queue Conversion",
       "C specific type conversion",
       "Incompatible pointer conversion",
       "Fixed point conversion",
@@ -2376,20 +2368,6 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
   } else if (tryOverflowBehaviorTypeConversion(
                  S, From, ToType, InOverloadResolution, SCS, CStyle)) {
     return true;
-  } else if (ToType->isEventT() &&
-             From->isIntegerConstantExpr(S.getASTContext()) &&
-             From->EvaluateKnownConstInt(S.getASTContext()) == 0) {
-    SCS.Second = ICK_Zero_Event_Conversion;
-    FromType = ToType;
-  } else if (ToType->isQueueT() &&
-             From->isIntegerConstantExpr(S.getASTContext()) &&
-             (From->EvaluateKnownConstInt(S.getASTContext()) == 0)) {
-    SCS.Second = ICK_Zero_Queue_Conversion;
-    FromType = ToType;
-  } else if (ToType->isSamplerT() &&
-             From->isIntegerConstantExpr(S.getASTContext())) {
-    SCS.Second = ICK_Compatible_Conversion;
-    FromType = ToType;
   } else if ((ToType->isFixedPointType() &&
               FromType->isConvertibleToFixedPointType()) ||
              (FromType->isFixedPointType() &&
@@ -6171,7 +6149,6 @@ static bool CheckConvertedConstantConversions(Sema &S,
   case ICK_Identity:
   case ICK_Integral_Promotion:
   case ICK_Integral_Conversion: // Narrowing conversions are checked elsewhere.
-  case ICK_Zero_Queue_Conversion:
     return true;
 
   case ICK_Boolean_Conversion:
@@ -6206,7 +6183,6 @@ static bool CheckConvertedConstantConversions(Sema &S,
   case ICK_Block_Pointer_Conversion:
   case ICK_TransparentUnionConversion:
   case ICK_Writeback_Conversion:
-  case ICK_Zero_Event_Conversion:
   case ICK_C_Only_Conversion:
   case ICK_Incompatible_Pointer_Conversion:
   case ICK_Fixed_Point_Conversion:
@@ -12646,13 +12622,6 @@ static void NoteFunctionCandidate(Sema &S, OverloadCandidate *Cand,
   assert(Cand->Function && "Candidate must be a function");
   FunctionDecl *Fn = Cand->Function;
   if (shouldSkipNotingLambdaConversionDecl(Fn))
-    return;
-
-  // There is no physical candidate declaration to point to for OpenCL builtins.
-  // Except for failed conversions, the notes are identical for each candidate,
-  // so do not generate such notes.
-  if (S.getLangOpts().OpenCL && Fn->isImplicit() &&
-      Cand->FailureKind != ovl_fail_bad_conversion)
     return;
 
   // Skip implicit member functions when trying to resolve

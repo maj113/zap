@@ -1918,7 +1918,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   case Expr::CXXDynamicCastExprClass:
   case Expr::CXXReinterpretCastExprClass:
   case Expr::CXXConstCastExprClass:
-  case Expr::CXXAddrspaceCastExprClass:
   case Expr::ObjCBridgedCastExprClass:
     return EmitCastLValue(cast<CastExpr>(E));
 
@@ -3292,8 +3291,7 @@ static bool canEmitSpuriousReferenceToVariable(CodeGenFunction &CGF,
   // exists on a different device / target.
   // FIXME: This is unnecessarily broad. Check whether this would actually be a
   // cross-target reference.
-  if (CGF.getLangOpts().OpenMP || CGF.getLangOpts().CUDA ||
-      CGF.getLangOpts().OpenCL) {
+  if (CGF.getLangOpts().OpenMP || CGF.getLangOpts().CUDA) {
     return false;
   }
 
@@ -5911,7 +5909,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
   case CK_ARCReclaimReturnedObject:
   case CK_ARCExtendBlockObject:
   case CK_CopyAndAutoreleaseBlockObject:
-  case CK_IntToOCLSampler:
   case CK_FloatingToFixedPoint:
   case CK_FixedPointToFloating:
   case CK_FixedPointCast:
@@ -6040,8 +6037,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
     return MakeAddrLValue(V, E->getType(), LV.getBaseInfo(),
                           CGM.getTBAAInfoForSubobject(LV, E->getType()));
   }
-  case CK_ZeroToOCLOpaqueType:
-    llvm_unreachable("NULL to OpenCL opaque type lvalue cast is not valid");
   }
 
   llvm_unreachable("Unhandled lvalue cast kind?");
@@ -6226,12 +6221,6 @@ static CGCallee EmitDirectCallee(CodeGenFunction &CGF, GlobalDecl GD) {
   return CGCallee::forDirect(CalleePtr, GD);
 }
 
-static GlobalDecl getGlobalDeclForDirectCall(const FunctionDecl *FD) {
-  if (DeviceKernelAttr::isOpenCLSpelling(FD->getAttr<DeviceKernelAttr>()))
-    return GlobalDecl(FD, KernelReferenceKind::Stub);
-  return GlobalDecl(FD);
-}
-
 CGCallee CodeGenFunction::EmitCallee(const Expr *E) {
   E = E->IgnoreParens();
 
@@ -6268,7 +6257,7 @@ CGCallee CodeGenFunction::EmitCallee(const Expr *E) {
   // Resolve direct calls.
   } else if (auto DRE = dyn_cast<DeclRefExpr>(E)) {
     if (auto FD = dyn_cast<FunctionDecl>(DRE->getDecl())) {
-      return EmitDirectCallee(*this, getGlobalDeclForDirectCall(FD));
+      return EmitDirectCallee(*this, GlobalDecl(FD));
     }
   } else if (auto ME = dyn_cast<MemberExpr>(E)) {
     if (auto FD = dyn_cast<FunctionDecl>(ME->getMemberDecl())) {
@@ -6621,10 +6610,6 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
 
   const auto *FnType = cast<FunctionType>(PointeeType);
 
-  if (const auto *FD = dyn_cast_or_null<FunctionDecl>(TargetDecl);
-      FD && DeviceKernelAttr::isOpenCLSpelling(FD->getAttr<DeviceKernelAttr>()))
-    CGM.getTargetCodeGenInfo().setOCLKernelStubCallingConvention(FnType);
-
   // If we are checking indirect calls and this call is indirect, check that the
   // function pointer is a member of the bit set for the function type.
   if (SanOpts.has(SanitizerKind::CFIICall) &&
@@ -6774,10 +6759,8 @@ void CodeGenFunction::SetSqrtFPAccuracy(llvm::Value *Val) {
   if (!EltTy->isFloatTy() && !EltTy->isHalfTy())
     return;
 
-  if ((getLangOpts().OpenCL &&
-       !CGM.getCodeGenOpts().OpenCLCorrectlyRoundedDivSqrt) ||
-      (getLangOpts().HIP && getLangOpts().CUDAIsDevice &&
-       !CGM.getCodeGenOpts().HIPCorrectlyRoundedDivSqrt)) {
+  if (getLangOpts().HIP && getLangOpts().CUDAIsDevice &&
+      !CGM.getCodeGenOpts().HIPCorrectlyRoundedDivSqrt) {
     // OpenCL v1.1 s7.4: minimum accuracy of single precision sqrt is 3 ulp.
     // OpenCL v3.0 s7.4: minimum accuracy of half precision sqrt is 1.5 ulp.
     //
@@ -6796,10 +6779,8 @@ void CodeGenFunction::SetDivFPAccuracy(llvm::Value *Val) {
   if (!EltTy->isFloatTy() && !EltTy->isHalfTy())
     return;
 
-  if ((getLangOpts().OpenCL &&
-       !CGM.getCodeGenOpts().OpenCLCorrectlyRoundedDivSqrt) ||
-      (getLangOpts().HIP && getLangOpts().CUDAIsDevice &&
-       !CGM.getCodeGenOpts().HIPCorrectlyRoundedDivSqrt)) {
+  if (getLangOpts().HIP && getLangOpts().CUDAIsDevice &&
+      !CGM.getCodeGenOpts().HIPCorrectlyRoundedDivSqrt) {
     // OpenCL v1.1 s7.4: minimum accuracy of single precision / is 2.5 ulp.
     // OpenCL v3.0 s7.4: minimum accuracy of half precision / is 1 ulp.
     //

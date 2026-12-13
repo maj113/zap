@@ -305,7 +305,6 @@ bool Declarator::isDeclarationOfFunction() const {
     case DeclaratorChunk::Array:
     case DeclaratorChunk::BlockPointer:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       return false;
     }
     llvm_unreachable("Invalid type chunk");
@@ -346,8 +345,6 @@ bool Declarator::isDeclarationOfFunction() const {
     case TST_wchar:
     case TST_BFloat16:
     case TST_typename_pack_indexing:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case TST_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
       return false;
 
     case TST_decltype_auto:
@@ -575,10 +572,6 @@ const char *DeclSpec::getSpecifierName(DeclSpec::TST T,
   case DeclSpec::TST_unknown_anytype: return "__unknown_anytype";
   case DeclSpec::TST_atomic: return "_Atomic";
   case DeclSpec::TST_BFloat16: return "__bf16";
-#define GENERIC_IMAGE_TYPE(ImgType, Id) \
-  case DeclSpec::TST_##ImgType##_t: \
-    return #ImgType "_t";
-#include "clang/Basic/OpenCLImageTypes.def"
   case DeclSpec::TST_error:       return "(error)";
   }
   llvm_unreachable("Unknown typespec!");
@@ -626,36 +619,6 @@ bool DeclSpec::SetStorageClassSpec(Sema &S, SCS SC, SourceLocation Loc,
                                    const char *&PrevSpec,
                                    unsigned &DiagID,
                                    const PrintingPolicy &Policy) {
-  // OpenCL v1.1 s6.8g: "The extern, static, auto and register storage-class
-  // specifiers are not supported.
-  // It seems sensible to prohibit private_extern too
-  // The cl_clang_storage_class_specifiers extension enables support for
-  // these storage-class specifiers.
-  // OpenCL v1.2 s6.8 changes this to "The auto and register storage-class
-  // specifiers are not supported."
-  if (S.getLangOpts().OpenCL &&
-      !S.getOpenCLOptions().isAvailableOption(
-          "cl_clang_storage_class_specifiers", S.getLangOpts())) {
-    switch (SC) {
-    case SCS_extern:
-    case SCS_private_extern:
-    case SCS_static:
-      if (S.getLangOpts().getOpenCLCompatibleVersion() < 120) {
-        DiagID = diag::err_opencl_unknown_type_specifier;
-        PrevSpec = getSpecifierName(SC);
-        return true;
-      }
-      break;
-    case SCS_auto:
-    case SCS_register:
-      DiagID   = diag::err_opencl_unknown_type_specifier;
-      PrevSpec = getSpecifierName(SC);
-      return true;
-    default:
-      break;
-    }
-  }
-
   if (StorageClassSpec != SCS_unspecified) {
     // Maybe this is an attempt to use C++11 'auto' outside of C++11 mode.
     bool isInvalid = true;
@@ -877,24 +840,6 @@ bool DeclSpec::SetTypeAltiVecVector(bool isAltiVecVector, SourceLocation Loc,
   }
   TypeAltiVecVector = isAltiVecVector;
   AltiVecLoc = Loc;
-  return false;
-}
-
-bool DeclSpec::SetTypePipe(bool isPipe, SourceLocation Loc,
-                           const char *&PrevSpec, unsigned &DiagID,
-                           const PrintingPolicy &Policy) {
-  if (TypeSpecType == TST_error)
-    return false;
-  if (TypeSpecType != TST_unspecified) {
-    PrevSpec = DeclSpec::getSpecifierName((TST)TypeSpecType, Policy);
-    DiagID = diag::err_invalid_decl_spec_combination;
-    return true;
-  }
-
-  if (isPipe) {
-    TypeSpecPipe = static_cast<unsigned>(TypeSpecifiersPipe::Pipe);
-    TQ_pipeLoc = Loc;
-  }
   return false;
 }
 

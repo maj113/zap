@@ -188,8 +188,6 @@ TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
   PlatformName = "unknown";
   PlatformMinVersion = VersionTuple();
 
-  MaxOpenCLWorkGroupSize = 1024;
-
   MaxBitIntWidth.reset();
 }
 
@@ -447,61 +445,6 @@ void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
     LongDoubleAlign = 64;
   }
 
-  if (Opts.OpenCL) {
-    // OpenCL C requires specific widths for types, irrespective of
-    // what these normally are for the target.
-    // We also define long long and long double here, although the
-    // OpenCL standard only mentions these as "reserved".
-    ShortWidth = ShortAlign = 16;
-    IntWidth = IntAlign = 32;
-    LongWidth = LongAlign = 64;
-    LongLongWidth = LongLongAlign = 128;
-    HalfWidth = HalfAlign = 16;
-    FloatWidth = FloatAlign = 32;
-
-    // Embedded 32-bit targets (OpenCL EP) might have double C type
-    // defined as float. Let's not override this as it might lead
-    // to generating illegal code that uses 64bit doubles.
-    if (DoubleWidth != FloatWidth) {
-      DoubleWidth = DoubleAlign = 64;
-      DoubleFormat = &llvm::APFloat::IEEEdouble();
-    }
-    LongDoubleWidth = LongDoubleAlign = 128;
-
-    unsigned MaxPointerWidth = getMaxPointerWidth();
-    assert(MaxPointerWidth == 32 || MaxPointerWidth == 64);
-    bool Is32BitArch = MaxPointerWidth == 32;
-    SizeType = Is32BitArch ? UnsignedInt : UnsignedLong;
-    PtrDiffType = Is32BitArch ? SignedInt : SignedLong;
-    IntPtrType = Is32BitArch ? SignedInt : SignedLong;
-
-    IntMaxType = SignedLongLong;
-    Int64Type = SignedLong;
-
-    HalfFormat = &llvm::APFloat::IEEEhalf();
-    FloatFormat = &llvm::APFloat::IEEEsingle();
-    LongDoubleFormat = &llvm::APFloat::IEEEquad();
-
-    // OpenCL C v3.0 s6.7.5 - The generic address space requires support for
-    // OpenCL C 2.0 or OpenCL C 3.0 with the __opencl_c_generic_address_space
-    // feature
-    // OpenCL C v3.0 s6.2.1 - OpenCL pipes require support of OpenCL C 2.0
-    // or later and __opencl_c_pipes feature
-    // FIXME: These language options are also defined in setLangDefaults()
-    // for OpenCL C 2.0 but with no access to target capabilities. Target
-    // should be immutable once created and thus these language options need
-    // to be defined only once.
-    if (Opts.getOpenCLCompatibleVersion() >= 300) {
-      const auto &OpenCLFeaturesMap = getSupportedOpenCLOpts();
-      Opts.OpenCLGenericAddressSpace = hasFeatureEnabled(
-          OpenCLFeaturesMap, "__opencl_c_generic_address_space");
-      Opts.OpenCLPipes =
-          hasFeatureEnabled(OpenCLFeaturesMap, "__opencl_c_pipes");
-      Opts.Blocks =
-          hasFeatureEnabled(OpenCLFeaturesMap, "__opencl_c_device_enqueue");
-    }
-  }
-
   if (Opts.DoubleSize) {
     if (Opts.DoubleSize == 32) {
       DoubleWidth = 32;
@@ -653,31 +596,6 @@ bool TargetInfo::emitVectorDeletingDtors(const LangOptions &LangOpts) const {
 
 bool TargetInfo::areDefaultedSMFStillPOD(const LangOptions &LangOpts) const {
   return !LangOpts.isCompatibleWith(LangOptions::ClangABI::Ver15);
-}
-
-void TargetInfo::setDependentOpenCLOpts() {
-  auto &Opts = getSupportedOpenCLOpts();
-  if (!hasFeatureEnabled(Opts, "cl_khr_fp64") ||
-      !hasFeatureEnabled(Opts, "__opencl_c_fp64")) {
-    setFeatureEnabled(Opts, "__opencl_c_ext_fp64_global_atomic_add", false);
-    setFeatureEnabled(Opts, "__opencl_c_ext_fp64_local_atomic_add", false);
-    setFeatureEnabled(Opts, "__opencl_c_ext_fp64_global_atomic_min_max", false);
-    setFeatureEnabled(Opts, "__opencl_c_ext_fp64_local_atomic_min_max", false);
-  }
-}
-
-LangAS TargetInfo::getOpenCLTypeAddrSpace(OpenCLTypeKind TK) const {
-  switch (TK) {
-  case OCLTK_Image:
-  case OCLTK_Pipe:
-    return LangAS::opencl_global;
-
-  case OCLTK_Sampler:
-    return LangAS::opencl_constant;
-
-  default:
-    return LangAS::Default;
-  }
 }
 
 //===----------------------------------------------------------------------===//

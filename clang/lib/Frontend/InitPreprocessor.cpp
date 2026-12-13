@@ -466,66 +466,6 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
   if (LangOpts.ObjC)
     Builder.defineMacro("__OBJC__");
 
-  // OpenCL v1.0/1.1 s6.9, v1.2/2.0 s6.10: Preprocessor Directives and Macros.
-  if (LangOpts.OpenCL) {
-    if (LangOpts.CPlusPlus) {
-      switch (LangOpts.OpenCLCPlusPlusVersion) {
-      case 100:
-        Builder.defineMacro("__OPENCL_CPP_VERSION__", "100");
-        break;
-      case 202100:
-        Builder.defineMacro("__OPENCL_CPP_VERSION__", "202100");
-        break;
-      default:
-        llvm_unreachable("Unsupported C++ version for OpenCL");
-      }
-      Builder.defineMacro("__CL_CPP_VERSION_1_0__", "100");
-      Builder.defineMacro("__CL_CPP_VERSION_2021__", "202100");
-    } else {
-      // OpenCL v1.0 and v1.1 do not have a predefined macro to indicate the
-      // language standard with which the program is compiled. __OPENCL_VERSION__
-      // is for the OpenCL version supported by the OpenCL device, which is not
-      // necessarily the language standard with which the program is compiled.
-      // A shared OpenCL header file requires a macro to indicate the language
-      // standard. As a workaround, __OPENCL_C_VERSION__ is defined for
-      // OpenCL v1.0 and v1.1.
-      switch (LangOpts.OpenCLVersion) {
-      case 100:
-        Builder.defineMacro("__OPENCL_C_VERSION__", "100");
-        break;
-      case 110:
-        Builder.defineMacro("__OPENCL_C_VERSION__", "110");
-        break;
-      case 120:
-        Builder.defineMacro("__OPENCL_C_VERSION__", "120");
-        break;
-      case 200:
-        Builder.defineMacro("__OPENCL_C_VERSION__", "200");
-        break;
-      case 300:
-        Builder.defineMacro("__OPENCL_C_VERSION__", "300");
-        break;
-      case 310:
-        Builder.defineMacro("__OPENCL_C_VERSION__", "310");
-        break;
-      default:
-        llvm_unreachable("Unsupported OpenCL version");
-      }
-    }
-    Builder.defineMacro("CL_VERSION_1_0", "100");
-    Builder.defineMacro("CL_VERSION_1_1", "110");
-    Builder.defineMacro("CL_VERSION_1_2", "120");
-    Builder.defineMacro("CL_VERSION_2_0", "200");
-    Builder.defineMacro("CL_VERSION_3_0", "300");
-    Builder.defineMacro("CL_VERSION_3_1", "310");
-
-    if (TI.isLittleEndian())
-      Builder.defineMacro("__ENDIAN_LITTLE__");
-
-    if (LangOpts.FastRelaxedMath)
-      Builder.defineMacro("__FAST_RELAXED_MATH__");
-  }
-
   // Not "standard" per se, but available even with the -undef flag.
   if (LangOpts.AsmPreprocessor)
     Builder.defineMacro("__ASSEMBLER__");
@@ -715,29 +655,6 @@ static void InitializeCPlusPlusFeatureTestMacros(const LangOptions &LangOpts,
   Builder.defineMacro("__cpp_impl_destroying_delete", "201806L");
 }
 
-/// InitializeOpenCLFeatureTestMacros - Define OpenCL macros based on target
-/// settings and language version
-void InitializeOpenCLFeatureTestMacros(const TargetInfo &TI,
-                                       const LangOptions &Opts,
-                                       MacroBuilder &Builder) {
-  const llvm::StringMap<bool> &OpenCLFeaturesMap = TI.getSupportedOpenCLOpts();
-  // FIXME: OpenCL options which affect language semantics/syntax
-  // should be moved into LangOptions.
-  auto defineOpenCLExtMacro = [&](llvm::StringRef Name, auto... OptArgs) {
-    // Check if extension is supported by target and is available in this
-    // OpenCL version
-    if (TI.hasFeatureEnabled(OpenCLFeaturesMap, Name) &&
-        OpenCLOptions::isOpenCLOptionAvailableIn(Opts, OptArgs...))
-      Builder.defineMacro(Name);
-  };
-#define OPENCL_GENERIC_EXTENSION(Ext, ...)                                     \
-  defineOpenCLExtMacro(#Ext, __VA_ARGS__);
-#include "clang/Basic/OpenCLExtensions.def"
-
-  // Assume compiling for FULL profile
-  Builder.defineMacro("__opencl_c_int64");
-}
-
 llvm::SmallString<32> ConstructFixedPointLiteral(llvm::APFixedPoint Val,
                                                  llvm::StringRef Suffix) {
   if (Val.isSigned() && Val == llvm::APFixedPoint::getMin(Val.getSemantics())) {
@@ -849,13 +766,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
                       Twine(AtomicScopeGenericModel::Single));
   Builder.defineMacro("__MEMORY_SCOPE_CLUSTR",
                       Twine(AtomicScopeGenericModel::Cluster));
-
-  // Define macros for the OpenCL memory scope.
-  Builder.defineMacro("__OPENCL_MEMORY_SCOPE_WORK_ITEM", "0");
-  Builder.defineMacro("__OPENCL_MEMORY_SCOPE_WORK_GROUP", "1");
-  Builder.defineMacro("__OPENCL_MEMORY_SCOPE_DEVICE", "2");
-  Builder.defineMacro("__OPENCL_MEMORY_SCOPE_ALL_SVM_DEVICES", "3");
-  Builder.defineMacro("__OPENCL_MEMORY_SCOPE_SUB_GROUP", "4");
 
   // Define macros for floating-point data classes, used in __builtin_isfpclass.
   Builder.defineMacro("__FPCLASS_SNAN", "0x0001");
@@ -1355,9 +1265,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   else if (LangOpts.getStackProtector() == LangOptions::SSPReq)
     Builder.defineMacro("__SSP_ALL__", "3");
 
-  if (LangOpts.FastRelaxedMath)
-    Builder.defineMacro("__FAST_RELAXED_MATH__");
-
   if (LangOpts.getGC() != LangOptions::NonGC) {
     Builder.defineMacro("__weak", "__attribute__((objc_gc(weak)))");
     Builder.defineMacro("__strong", "__attribute__((objc_gc(strong)))");
@@ -1434,11 +1341,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   // informs the proper CUDA/HIP headers of this choice.
   if (LangOpts.GPUDeviceApproxTranscendentals)
     Builder.defineMacro("__CLANG_GPU_APPROX_TRANSCENDENTALS__");
-
-  // OpenCL definitions.
-  if (LangOpts.OpenCL) {
-    InitializeOpenCLFeatureTestMacros(TI, LangOpts, Builder);
-  }
 
   if (TI.hasInt128Type() && LangOpts.CPlusPlus && LangOpts.GNUMode) {
     // For each extended integer type, g++ defines a macro mapping the

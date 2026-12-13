@@ -51,8 +51,7 @@ enum CastType {
   CT_Reinterpret, ///< reinterpret_cast
   CT_Dynamic,     ///< dynamic_cast
   CT_CStyle,      ///< (Type)expr
-  CT_Functional,  ///< Type(expr)
-  CT_Addrspace    ///< addrspace_cast
+  CT_Functional   ///< Type(expr)
 };
 
 namespace {
@@ -137,7 +136,6 @@ namespace {
     void CheckCXXCStyleCast(bool FunctionalCast, bool ListInitialization);
     void CheckCStyleCast();
     void CheckBuiltinBitCast();
-    void CheckAddrspaceCast();
 
     void updatePartOfExplicitCastFlags(CastExpr *CE) {
       // Walk down from the CE to the OrigSrcExpr, and mark all immediate
@@ -182,7 +180,6 @@ namespace {
     }
 
     // Language specific cast restrictions for address spaces.
-    void checkAddressSpaceCast(QualType SrcType, QualType DestType);
 
     void checkCastAlign() {
       Self.CheckCastAlign(SrcExpr.get(), DestType, OpRange);
@@ -352,16 +349,6 @@ Sema::BuildCXXNamedCast(SourceLocation OpLoc, tok::TokenKind Kind,
   switch (Kind) {
   default: llvm_unreachable("Unknown C++ cast!");
 
-  case tok::kw_addrspace_cast:
-    if (!TypeDependent) {
-      Op.CheckAddrspaceCast();
-      if (Op.SrcExpr.isInvalid())
-        return ExprError();
-    }
-    return Op.complete(CXXAddrspaceCastExpr::Create(
-        Context, Op.ResultType, Op.ValueKind, Op.Kind, Op.SrcExpr.get(),
-        DestTInfo, OpLoc, Parens.getEnd(), AngleBrackets));
-
   case tok::kw_const_cast:
     if (!TypeDependent) {
       Op.CheckConstCast();
@@ -375,12 +362,6 @@ Sema::BuildCXXNamedCast(SourceLocation OpLoc, tok::TokenKind Kind,
                                                 AngleBrackets));
 
   case tok::kw_dynamic_cast: {
-    // dynamic_cast is not supported in C++ for OpenCL.
-    if (getLangOpts().OpenCLCPlusPlus) {
-      return ExprError(Diag(OpLoc, diag::err_openclcxx_not_supported)
-                       << "dynamic_cast");
-    }
-
     if (!TypeDependent) {
       Op.CheckDynamicCast();
       if (Op.SrcExpr.isInvalid())
@@ -471,7 +452,6 @@ static bool tryDiagnoseOverloadedCast(Sema &S, CastType CT,
   case CT_Const:
   case CT_Reinterpret:
   case CT_Dynamic:
-  case CT_Addrspace:
     return false;
 
   // These do.
@@ -1030,18 +1010,6 @@ void CastOperation::CheckConstCast() {
   if (TCR != TC_Success && msg != 0) {
     Self.Diag(OpRange.getBegin(), msg) << CT_Const
       << SrcExpr.get()->getType() << DestType << OpRange;
-  }
-  if (!isValidCast(TCR))
-    SrcExpr = ExprError();
-}
-
-void CastOperation::CheckAddrspaceCast() {
-  unsigned msg = diag::err_bad_cxx_cast_generic;
-  auto TCR =
-      TryAddressSpaceCast(Self, SrcExpr, DestType, /*CStyle*/ false, msg, Kind);
-  if (TCR != TC_Success && msg != 0) {
-    Self.Diag(OpRange.getBegin(), msg)
-        << CT_Addrspace << SrcExpr.get()->getType() << DestType << OpRange;
   }
   if (!isValidCast(TCR))
     SrcExpr = ExprError();
@@ -2446,16 +2414,6 @@ static TryCastResult TryReinterpretCast(Sema &Self, ExprResult &SrcExpr,
       return TC_Success;
     }
 
-    if (Self.LangOpts.OpenCL && !CStyle) {
-      if (DestType->isExtVectorType() || SrcType->isExtVectorType()) {
-        // FIXME: Allow for reinterpret cast between 3 and 4 element vectors
-        if (Self.areVectorTypesSameSize(SrcType, DestType)) {
-          Kind = CK_BitCast;
-          return TC_Success;
-        }
-      }
-    }
-
     // Otherwise, pick a reasonable diagnostic.
     if (!destIsVector)
       msg = diag::err_bad_cxx_cast_vector_to_scalar_different_size;
@@ -2634,92 +2592,6 @@ static TryCastResult TryReinterpretCast(Sema &Self, ExprResult &SrcExpr,
   return SuccessResult;
 }
 
-static TryCastResult TryAddressSpaceCast(Sema &Self, ExprResult &SrcExpr,
-                                         QualType DestType, bool CStyle,
-                                         unsigned &msg, CastKind &Kind) {
-  if (!Self.getLangOpts().OpenCL)
-    // FIXME: As compiler doesn't have any information about overlapping addr
-    // spaces at the moment we have to be permissive here.
-    return TC_NotApplicable;
-  // Even though the logic below is general enough and can be applied to
-  // non-OpenCL mode too, we fast-path above because no other languages
-  // define overlapping address spaces currently.
-  auto SrcType = SrcExpr.get()->getType();
-  // FIXME: Should this be generalized to references? The reference parameter
-  // however becomes a reference pointee type here and therefore rejected.
-  // Perhaps this is the right behavior though according to C++.
-  auto SrcPtrType = SrcType->getAs<PointerType>();
-  if (!SrcPtrType)
-    return TC_NotApplicable;
-  auto DestPtrType = DestType->getAs<PointerType>();
-  if (!DestPtrType)
-    return TC_NotApplicable;
-  auto SrcPointeeType = SrcPtrType->getPointeeType();
-  auto DestPointeeType = DestPtrType->getPointeeType();
-  if (!DestPointeeType.isAddressSpaceOverlapping(SrcPointeeType,
-                                                 Self.getASTContext())) {
-    msg = diag::err_bad_cxx_cast_addr_space_mismatch;
-    return TC_Failed;
-  }
-  auto SrcPointeeTypeWithoutAS =
-      Self.Context.removeAddrSpaceQualType(SrcPointeeType.getCanonicalType());
-  auto DestPointeeTypeWithoutAS =
-      Self.Context.removeAddrSpaceQualType(DestPointeeType.getCanonicalType());
-  if (Self.Context.hasSameType(SrcPointeeTypeWithoutAS,
-                               DestPointeeTypeWithoutAS)) {
-    Kind = SrcPointeeType.getAddressSpace() == DestPointeeType.getAddressSpace()
-               ? CK_NoOp
-               : CK_AddressSpaceConversion;
-    return TC_Success;
-  } else {
-    return TC_NotApplicable;
-  }
-}
-
-void CastOperation::checkAddressSpaceCast(QualType SrcType, QualType DestType) {
-  // In OpenCL only conversions between pointers to objects in overlapping
-  // addr spaces are allowed. v2.0 s6.5.5 - Generic addr space overlaps
-  // with any named one, except for constant.
-
-  // Converting the top level pointee addrspace is permitted for compatible
-  // addrspaces (such as 'generic int *' to 'local int *' or vice versa), but
-  // if any of the nested pointee addrspaces differ, we emit a warning
-  // regardless of addrspace compatibility. This makes
-  //   local int ** p;
-  //   return (generic int **) p;
-  // warn even though local -> generic is permitted.
-  if (Self.getLangOpts().OpenCL) {
-    const Type *DestPtr, *SrcPtr;
-    bool Nested = false;
-    unsigned DiagID = diag::err_typecheck_incompatible_address_space;
-    DestPtr = Self.getASTContext().getCanonicalType(DestType.getTypePtr()),
-    SrcPtr  = Self.getASTContext().getCanonicalType(SrcType.getTypePtr());
-
-    while (isa<PointerType>(DestPtr) && isa<PointerType>(SrcPtr)) {
-      const PointerType *DestPPtr = cast<PointerType>(DestPtr);
-      const PointerType *SrcPPtr = cast<PointerType>(SrcPtr);
-      QualType DestPPointee = DestPPtr->getPointeeType();
-      QualType SrcPPointee = SrcPPtr->getPointeeType();
-      if (Nested
-              ? DestPPointee.getAddressSpace() != SrcPPointee.getAddressSpace()
-              : !DestPPointee.isAddressSpaceOverlapping(SrcPPointee,
-                                                        Self.getASTContext())) {
-        Self.Diag(OpRange.getBegin(), DiagID)
-            << SrcType << DestType << AssignmentAction::Casting
-            << SrcExpr.get()->getSourceRange();
-        if (!Nested)
-          SrcExpr = ExprError();
-        return;
-      }
-
-      DestPtr = DestPPtr->getPointeeType().getTypePtr();
-      SrcPtr = SrcPPtr->getPointeeType().getTypePtr();
-      Nested = true;
-      DiagID = diag::ext_nested_pointer_qualifier_mismatch;
-    }
-  }
-}
-
 bool Sema::ShouldSplatAltivecScalarInCast(const VectorType *VecTy) {
   bool SrcCompatXL = this->getLangOpts().getAltivecSrcCompat() ==
                      LangOptions::AltivecSrcCompatKind::XL;
@@ -2848,26 +2720,19 @@ void CastOperation::CheckCXXCStyleCast(bool FunctionalStyle,
     Kind = CK_NoOp;
 
   if (tcr == TC_NotApplicable) {
-    tcr = TryAddressSpaceCast(Self, SrcExpr, DestType, /*CStyle*/ true, msg,
-                              Kind);
+    // ... or if that is not possible, a static_cast, ignoring const and
+    // addr space, ...
+    tcr = TryStaticCast(Self, SrcExpr, DestType, CCK, OpRange, msg, Kind,
+                        BasePath, ListInitialization);
     if (SrcExpr.isInvalid())
       return;
 
     if (tcr == TC_NotApplicable) {
-      // ... or if that is not possible, a static_cast, ignoring const and
-      // addr space, ...
-      tcr = TryStaticCast(Self, SrcExpr, DestType, CCK, OpRange, msg, Kind,
-                          BasePath, ListInitialization);
+      // ... and finally a reinterpret_cast, ignoring const and addr space.
+      tcr = TryReinterpretCast(Self, SrcExpr, DestType, /*CStyle*/ true,
+                               OpRange, msg, Kind);
       if (SrcExpr.isInvalid())
         return;
-
-      if (tcr == TC_NotApplicable) {
-        // ... and finally a reinterpret_cast, ignoring const and addr space.
-        tcr = TryReinterpretCast(Self, SrcExpr, DestType, /*CStyle*/ true,
-                                 OpRange, msg, Kind);
-        if (SrcExpr.isInvalid())
-          return;
-      }
     }
   }
 
@@ -3009,10 +2874,6 @@ void CastOperation::CheckCStyleCast() {
 
   assert(!SrcType->isPlaceholderType());
 
-  checkAddressSpaceCast(SrcType, DestType);
-  if (SrcExpr.isInvalid())
-    return;
-
   if (Self.RequireCompleteType(OpRange.getBegin(), DestType,
                                diag::err_typecheck_cast_to_incomplete)) {
     SrcExpr = ExprError();
@@ -3056,23 +2917,6 @@ void CastOperation::CheckCStyleCast() {
         }
         Self.Diag(OpRange.getBegin(), diag::err_typecheck_cast_to_union_no_type)
             << SrcType << SrcExpr.get()->getSourceRange();
-        SrcExpr = ExprError();
-        return;
-      }
-    }
-
-    // OpenCL v2.0 s6.13.10 - Allow casts from '0' to event_t type.
-    if (Self.getLangOpts().OpenCL && DestType->isEventT()) {
-      Expr::EvalResult Result;
-      if (SrcExpr.get()->EvaluateAsInt(Result, Self.Context)) {
-        llvm::APSInt CastInt = Result.Val.getInt();
-        if (0 == CastInt) {
-          Kind = CK_ZeroToOCLOpaqueType;
-          return;
-        }
-        Self.Diag(OpRange.getBegin(),
-                  diag::err_opencl_cast_non_zero_to_event_t)
-                  << toString(CastInt, 10) << SrcExpr.get()->getSourceRange();
         SrcExpr = ExprError();
         return;
       }
@@ -3224,16 +3068,6 @@ void CastOperation::CheckCStyleCast() {
       else
         Diag = diag::warn_pointer_to_int_cast;
       Self.Diag(OpRange.getBegin(), Diag) << SrcType << DestType << OpRange;
-    }
-  }
-
-  if (Self.getLangOpts().OpenCL && !Self.getOpenCLOptions().isAvailableOption(
-                                       "cl_khr_fp16", Self.getLangOpts())) {
-    if (DestType->isHalfType()) {
-      Self.Diag(SrcExpr.get()->getBeginLoc(), diag::err_opencl_cast_to_half)
-          << DestType << SrcExpr.get()->getSourceRange();
-      SrcExpr = ExprError();
-      return;
     }
   }
 

@@ -245,21 +245,6 @@ BUILTIN_TYPE(ObjCClass, ObjCBuiltinClassTy)
 // type is a typedef of a PointerType to this.
 BUILTIN_TYPE(ObjCSel, ObjCBuiltinSelTy)
 
-// OpenCL sampler_t.
-BUILTIN_TYPE(OCLSampler, OCLSamplerTy)
-
-// OpenCL event_t.
-BUILTIN_TYPE(OCLEvent, OCLEventTy)
-
-// OpenCL clk_event_t.
-BUILTIN_TYPE(OCLClkEvent, OCLClkEventTy)
-
-// OpenCL queue_t.
-BUILTIN_TYPE(OCLQueue, OCLQueueTy)
-
-// OpenCL reserve_id_t.
-BUILTIN_TYPE(OCLReserveID, OCLReserveIDTy)
-
 // This represents the type of an expression whose type is
 // totally unknown, e.g. 'T::foo'.  It is permitted for this to
 // appear in situations where the structure of the type is

@@ -256,9 +256,6 @@ ParsePrintfSpecifier(FormatStringHandler &H, const char *&Beg, const char *E,
     }
   }
 
-  if (ParseVectorModifier(H, FS, I, E, LO))
-    return true;
-
   // Look for the length modifier.
   if (ParseLengthModifier(FS, I, E, LO) && I == E) {
     // No more characters left?
@@ -351,9 +348,7 @@ ParsePrintfSpecifier(FormatStringHandler &H, const char *&Beg, const char *E,
     k = ConversionSpecifier::iArg;
     break;
   case 'n':
-    // Not handled, but reserved in OpenCL.
-    if (!LO.OpenCL)
-      k = ConversionSpecifier::nArg;
+    k = ConversionSpecifier::nArg;
     break;
   case 'o':
     k = ConversionSpecifier::oArg;
@@ -574,7 +569,6 @@ ArgType PrintfSpecifier::getScalarArgType(ASTContext &Ctx,
       // GNU extension.
       return Ctx.LongLongTy;
     case LengthModifier::None:
-    case LengthModifier::AsShortLong:
       return Ctx.IntTy;
     case LengthModifier::AsInt32:
       return ArgType(Ctx.IntTy, "__int32");
@@ -622,7 +616,6 @@ ArgType PrintfSpecifier::getScalarArgType(ASTContext &Ctx,
       // GNU extension.
       return Ctx.UnsignedLongLongTy;
     case LengthModifier::None:
-    case LengthModifier::AsShortLong:
       return Ctx.UnsignedIntTy;
     case LengthModifier::AsInt32:
       return ArgType(Ctx.UnsignedIntTy, "unsigned __int32");
@@ -661,18 +654,6 @@ ArgType PrintfSpecifier::getScalarArgType(ASTContext &Ctx,
     }
 
   if (CS.isDoubleArg()) {
-    if (!VectorNumElts.isInvalid()) {
-      switch (LM.getKind()) {
-      case LengthModifier::AsShort:
-        return Ctx.HalfTy;
-      case LengthModifier::AsShortLong:
-        return Ctx.FloatTy;
-      case LengthModifier::AsLong:
-      default:
-        return Ctx.DoubleTy;
-      }
-    }
-
     switch (LM.getKind()) {
     case LengthModifier::AsLongDouble:
       return Ctx.LongDoubleTy;
@@ -723,8 +704,6 @@ ArgType PrintfSpecifier::getScalarArgType(ASTContext &Ctx,
     case LengthModifier::AsDecimal64:
     case LengthModifier::AsDecimal128:
       return ArgType::Invalid();
-    case LengthModifier::AsShortLong:
-      llvm_unreachable("only used for OpenCL which doesn not handle nArg");
     }
   }
 
@@ -820,11 +799,7 @@ ArgType PrintfSpecifier::getArgType(ASTContext &Ctx, bool IsObjCLiteral) const {
   if (!CS.consumesDataArgument())
     return ArgType::Invalid();
 
-  ArgType ScalarTy = getScalarArgType(Ctx, IsObjCLiteral);
-  if (!ScalarTy.isValid() || VectorNumElts.isInvalid())
-    return ScalarTy;
-
-  return ScalarTy.makeVectorType(Ctx, VectorNumElts.getConstantAmount());
+  return getScalarArgType(Ctx, IsObjCLiteral);
 }
 
 bool PrintfSpecifier::fixType(QualType QT, const LangOptions &LangOpt,
@@ -877,14 +852,6 @@ bool PrintfSpecifier::fixType(QualType QT, const LangOptions &LangOpt,
     QT = ED->getIntegerType();
 
   const BuiltinType *BT = QT->getAs<BuiltinType>();
-  if (!BT) {
-    const VectorType *VT = QT->getAs<VectorType>();
-    if (VT) {
-      QT = VT->getElementType();
-      BT = QT->getAs<BuiltinType>();
-      VectorNumElts = OptionalAmount(VT->getNumElements());
-    }
-  }
 
   // We can only work with builtin types.
   if (!BT)
@@ -932,13 +899,6 @@ bool PrintfSpecifier::fixType(QualType QT, const LangOptions &LangOpt,
     // Various types which are non-trivial to correct.
     return false;
 
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
-
 #define SVE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
 
@@ -953,8 +913,6 @@ bool PrintfSpecifier::fixType(QualType QT, const LangOptions &LangOpt,
 
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
 #include "clang/Basic/AMDGPUTypes.def"
-
-
 
 #define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/SPIRVTypes.def"
@@ -971,12 +929,10 @@ bool PrintfSpecifier::fixType(QualType QT, const LangOptions &LangOpt,
   case BuiltinType::UInt:
   case BuiltinType::Int:
   case BuiltinType::Float:
-    LM.setKind(VectorNumElts.isInvalid() ? LengthModifier::None
-                                         : LengthModifier::AsShortLong);
+    LM.setKind(LengthModifier::None);
     break;
   case BuiltinType::Double:
-    LM.setKind(VectorNumElts.isInvalid() ? LengthModifier::None
-                                         : LengthModifier::AsLong);
+    LM.setKind(LengthModifier::None);
     break;
   case BuiltinType::Char_U:
   case BuiltinType::UChar:
@@ -1087,10 +1043,6 @@ void PrintfSpecifier::toString(raw_ostream &os) const {
   FieldWidth.toString(os);
   // Precision
   Precision.toString(os);
-
-  // Vector modifier
-  if (!VectorNumElts.isInvalid())
-    os << 'v' << VectorNumElts.getConstantAmount();
 
   // Length modifier
   os << LM.toString();

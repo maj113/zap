@@ -45,7 +45,6 @@ class ImplicitValueInitExpr;
 class InitListExpr;
 class ExtVectorElementExpr;
 class BlockExpr;
-class AsTypeExpr;
 class DeclRefExpr;
 class RecoveryExpr;
 class CXXRewrittenBinaryOperator;
@@ -134,7 +133,6 @@ ExprDependence computeDependence(InitListExpr *E);
 ExprDependence computeDependence(ExtVectorElementExpr *E);
 ExprDependence computeDependence(BlockExpr *E,
                                  bool ContainsUnexpandedParameterPack);
-ExprDependence computeDependence(AsTypeExpr *E);
 ExprDependence computeDependence(DeclRefExpr *E, const ASTContext &Ctx);
 ExprDependence computeDependence(RecoveryExpr *E);
 ExprDependence computeDependence(CXXRewrittenBinaryOperator *E);

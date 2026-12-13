@@ -1294,7 +1294,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
 
   case Expr::CompoundLiteralExprClass:
   case Expr::CXXConstCastExprClass:
-  case Expr::CXXAddrspaceCastExprClass:
   case Expr::CXXReinterpretCastExprClass:
   case Expr::BuiltinBitCastExprClass:
       // FIXME: Properly determine whether a variably-modified type can throw.
@@ -1352,7 +1351,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
   case Expr::RecoveryExprClass:
     return CT_Dependent;
 
-  case Expr::AsTypeExprClass:
   case Expr::BinaryConditionalOperatorClass:
   case Expr::BlockExprClass:
   case Expr::CUDAKernelCallExprClass:

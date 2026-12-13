@@ -509,7 +509,6 @@ private:
                             ArrayRef<StringRef> AdditionalAbiTags = {});
   void mangleRegCallName(const IdentifierInfo *II);
   void mangleDeviceStubName(const IdentifierInfo *II);
-  void mangleOCLDeviceStubName(const IdentifierInfo *II);
   void mangleSourceNameWithAbiTags(const NamedDecl *ND,
                                    ArrayRef<StringRef> AdditionalAbiTags = {});
   void mangleLocalName(GlobalDecl GD,
@@ -1602,14 +1601,8 @@ void CXXNameMangler::mangleUnqualifiedName(
       bool IsDeviceStub =
           FD && FD->hasAttr<CUDAGlobalAttr>() &&
           GD.getKernelReferenceKind() == KernelReferenceKind::Stub;
-      bool IsOCLDeviceStub =
-          FD &&
-          DeviceKernelAttr::isOpenCLSpelling(FD->getAttr<DeviceKernelAttr>()) &&
-          GD.getKernelReferenceKind() == KernelReferenceKind::Stub;
       if (IsDeviceStub)
         mangleDeviceStubName(II);
-      else if (IsOCLDeviceStub)
-        mangleOCLDeviceStubName(II);
       else if (IsRegCall)
         mangleRegCallName(II);
       else
@@ -1828,15 +1821,6 @@ void CXXNameMangler::mangleDeviceStubName(const IdentifierInfo *II) {
   // <identifier> ::= <unqualified source code identifier>
   Out << II->getLength() + sizeof("__device_stub__") - 1 << "__device_stub__"
       << II->getName();
-}
-
-void CXXNameMangler::mangleOCLDeviceStubName(const IdentifierInfo *II) {
-  // <source-name> ::= <positive length number> __clang_ocl_kern_imp_
-  // <identifier> <number> ::= [n] <non-negative decimal integer> <identifier>
-  // ::= <unqualified source code identifier>
-  StringRef OCLDeviceStubNamePrefix = "__clang_ocl_kern_imp_";
-  Out << II->getLength() + OCLDeviceStubNamePrefix.size()
-      << OCLDeviceStubNamePrefix << II->getName();
 }
 
 void CXXNameMangler::mangleSourceName(const IdentifierInfo *II) {
@@ -2547,7 +2531,6 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::ObjCObjectPointer:
   case Type::ObjCTypeParam:
   case Type::Atomic:
-  case Type::Pipe:
   case Type::MacroQualified:
   case Type::BitInt:
   case Type::DependentBitInt:
@@ -3060,8 +3043,6 @@ static bool isTypeSubstitutable(Qualifiers Quals, const Type *Ty,
     return true;
   if (Ty->isSpecificBuiltinType(BuiltinType::ObjCSel))
     return true;
-  if (Ty->isOpenCLSpecificType())
-    return true;
   // From Clang 18.0 we correctly treat SVE types as substitution candidates.
   if (Ty->isSVESizelessBuiltinType() &&
       !Ctx.getLangOpts().isCompatibleWith(LangOptions::ClangABI::Ver17))
@@ -3524,33 +3505,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   case BuiltinType::ObjCSel:
     Out << "13objc_selector";
     break;
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  case BuiltinType::Id: \
-    type_name = "ocl_" #ImgType "_" #Suffix; \
-    Out << type_name.size() << type_name; \
-    break;
-#include "clang/Basic/OpenCLImageTypes.def"
-  case BuiltinType::OCLSampler:
-    Out << "11ocl_sampler";
-    break;
-  case BuiltinType::OCLEvent:
-    Out << "9ocl_event";
-    break;
-  case BuiltinType::OCLClkEvent:
-    Out << "12ocl_clkevent";
-    break;
-  case BuiltinType::OCLQueue:
-    Out << "9ocl_queue";
-    break;
-  case BuiltinType::OCLReserveID:
-    Out << "13ocl_reserveid";
-    break;
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  case BuiltinType::Id: \
-    type_name = "ocl_" #ExtType; \
-    Out << type_name.size() << type_name; \
-    break;
-#include "clang/Basic/OpenCLExtensionTypes.def"
   // The SVE types are effectively target-specific.  The mangling scheme
   // is defined in the appendices to the Procedure Call Standard for the
   // Arm Architecture.
@@ -4671,13 +4625,6 @@ void CXXNameMangler::mangleType(const AtomicType *T) {
   mangleType(T->getValueType());
 }
 
-void CXXNameMangler::mangleType(const PipeType *T) {
-  // Pipe type mangling rules are described in SPIR 2.0 specification
-  // A.1 Data types and A.3 Summary of changes
-  // <type> ::= 8ocl_pipe
-  Out << "8ocl_pipe";
-}
-
 void CXXNameMangler::mangleType(const OverflowBehaviorType *T) {
   // Vender-extended type mangling for OverflowBehaviorType
   // <type> ::= U <behavior> <underlying_type>
@@ -5027,7 +4974,6 @@ recurse:
   case Expr::ExpressionTraitExprClass:
   case Expr::VAArgExprClass:
   case Expr::CUDAKernelCallExprClass:
-  case Expr::AsTypeExprClass:
   case Expr::PseudoObjectExprClass:
   case Expr::AtomicExprClass:
   case Expr::SourceLocExprClass:
@@ -5659,10 +5605,6 @@ recurse:
   case Expr::CXXConstCastExprClass:
     NotPrimaryExpr();
     mangleCastExpression(E, "cc");
-    break;
-  case Expr::CXXAddrspaceCastExprClass:
-    NotPrimaryExpr();
-    mangleCastExpression(E, "ac");
     break;
 
   case Expr::CXXOperatorCallExprClass: {

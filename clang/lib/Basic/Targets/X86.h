@@ -399,8 +399,6 @@ public:
       return CCCR_OK;
     case CC_SwiftAsync:
       return CCCR_Error;
-    case CC_DeviceKernel:
-      return IsOpenCL ? CCCR_OK : CCCR_Warning;
     default:
       return CCCR_Warning;
     }
@@ -414,8 +412,6 @@ public:
 
   bool hasSjLjLowering() const override { return true; }
 
-  void setSupportedOpenCLOpts() override { supportAllOpenCLOpts(); }
-
   uint64_t getPointerWidthV(LangAS AS) const override {
     unsigned TargetAddrSpace = getTargetAddressSpace(AS);
     if (TargetAddrSpace == ptr32_sptr || TargetAddrSpace == ptr32_uptr)
@@ -428,14 +424,6 @@ public:
   uint64_t getPointerAlignV(LangAS AddrSpace) const override {
     return getPointerWidthV(AddrSpace);
   }
-  void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
-              const TargetInfo *Aux) override {
-    TargetInfo::adjust(Diags, Opts, Aux);
-    IsOpenCL = Opts.OpenCL;
-  }
-
-private:
-  bool IsOpenCL = false;
 };
 
 // X86-32 generic target
@@ -654,8 +642,6 @@ public:
     case CC_PreserveNone:
     case CC_X86RegCall:
       return CCCR_OK;
-    case CC_DeviceKernel:
-      return IsOpenCL ? CCCR_OK : CCCR_Warning;
     default:
       return CCCR_Warning;
     }
@@ -722,14 +708,6 @@ public:
     return llvm::IntegerType::MAX_INT_BITS;
   }
 
-  void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
-              const TargetInfo *Aux) override {
-    TargetInfo::adjust(Diags, Opts, Aux);
-    IsOpenCL = Opts.OpenCL;
-  }
-
-private:
-  bool IsOpenCL = false;
 };
 
 // x86-64 Windows target

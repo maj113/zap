@@ -41,10 +41,6 @@ enum LanguageID : uint16_t {
   OMP_LANG = 0x20,           // builtin requires OpenMP.
   CUDA_LANG = 0x40,          // builtin requires CUDA.
   COR_LANG = 0x80,           // builtin requires use of 'fcoroutine-ts' option.
-  OCL_GAS = 0x100,           // builtin requires OpenCL generic address space.
-  OCL_PIPE = 0x200,          // builtin requires OpenCL pipe.
-  OCL_DSE = 0x400,           // builtin requires OpenCL device side enqueue.
-  ALL_OCL_LANGUAGES = 0x800, // builtin for OCL languages.
   C23_LANG = 0x2000,         // builtin requires C23 or later.
   C2Y_LANG = 0x4000,         // builtin requires C2y or later.
   REFLECTION_LANG = 0x8000,  // builtin requires use of 'freflection' option.

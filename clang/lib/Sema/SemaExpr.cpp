@@ -57,7 +57,6 @@
 #include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaFixItUtils.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaProxy.h"
 #include "clang/Sema/SemaPseudoObject.h"
@@ -677,15 +676,6 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
   if (T->isVoidType())
     return E;
 
-  // OpenCL usually rejects direct accesses to values of 'half' type.
-  if (getLangOpts().OpenCL &&
-      !getOpenCLOptions().isAvailableOption("cl_khr_fp16", getLangOpts()) &&
-      T->isHalfType()) {
-    Diag(E->getExprLoc(), diag::err_opencl_half_load_store)
-      << 0 << T;
-    return ExprError();
-  }
-
   CheckForNullPointerDereference(*this, E);
   if (const ObjCIsaExpr *OISA = dyn_cast<ObjCIsaExpr>(E->IgnoreParenCasts())) {
     NamedDecl *ObjectGetClass = LookupSingleName(TUScope,
@@ -899,14 +889,7 @@ ExprResult Sema::DefaultArgumentPromotion(Expr *E) {
   const BuiltinType *BTy = Ty->getAs<BuiltinType>();
   if (BTy && (BTy->getKind() == BuiltinType::Half ||
               BTy->getKind() == BuiltinType::Float)) {
-    if (getLangOpts().OpenCL &&
-        !getOpenCLOptions().isAvailableOption("cl_khr_fp64", getLangOpts())) {
-      if (BTy->getKind() == BuiltinType::Half) {
-        E = ImpCastExprToType(E, Context.FloatTy, CK_FloatingCast).get();
-      }
-    } else {
-      E = ImpCastExprToType(E, Context.DoubleTy, CK_FloatingCast).get();
-    }
+    E = ImpCastExprToType(E, Context.DoubleTy, CK_FloatingCast).get();
   }
   if (BTy &&
       getLangOpts().getExtendIntArgs() ==
@@ -4047,13 +4030,9 @@ ExprResult Sema::ActOnNumericConstant(const Token &Tok, Scope *UDLScope) {
                                               Tok.getLocation(), scale);
   } else if (Literal.isFloatingLiteral()) {
     QualType Ty;
-    if (Literal.isHalf){
-      if (getOpenCLOptions().isAvailableOption("cl_khr_fp16", getLangOpts()))
-        Ty = Context.HalfTy;
-      else {
-        Diag(Tok.getLocation(), diag::err_half_const_requires_fp16);
-        return ExprError();
-      }
+    if (Literal.isHalf) {
+      Diag(Tok.getLocation(), diag::err_half_const_requires_fp16);
+      return ExprError();
     } else if (Literal.isFloat)
       Ty = Context.FloatTy;
     else if (Literal.isLong)
@@ -4067,19 +4046,6 @@ ExprResult Sema::ActOnNumericConstant(const Token &Tok, Scope *UDLScope) {
 
     Res = BuildFloatingLiteral(*this, Literal, Ty, Tok.getLocation());
 
-    if (Ty == Context.DoubleTy) {
-      if (getLangOpts().SinglePrecisionConstants) {
-        if (Ty->castAs<BuiltinType>()->getKind() != BuiltinType::Float) {
-          Res = ImpCastExprToType(Res, Context.FloatTy, CK_FloatingCast).get();
-        }
-      } else if (getLangOpts().OpenCL && !getOpenCLOptions().isAvailableOption(
-                                             "cl_khr_fp64", getLangOpts())) {
-        // Impose single-precision float type when cl_khr_fp64 is not enabled.
-        Diag(Tok.getLocation(), diag::warn_double_const_requires_fp64)
-            << (getLangOpts().getOpenCLCompatibleVersion() >= 300);
-        Res = ImpCastExprToType(Res, Context.FloatTy, CK_FloatingCast).get();
-      }
-    }
   } else if (!Literal.isIntegerLiteral()) {
     return ExprError();
   } else {
@@ -4391,12 +4357,10 @@ static bool CheckExtensionTraitOperandType(Sema &S, QualType T,
       return false;
     }
 
-    // Allow sizeof(void)/alignof(void) as an extension, unless in OpenCL where
-    // this is an error (OpenCL v1.1 s6.3.k)
+    // Allow sizeof(void)/alignof(void) as an extension.
     if (T->isVoidType()) {
-      unsigned DiagID = S.LangOpts.OpenCL ? diag::err_opencl_sizeof_alignof_type
-                                          : diag::ext_sizeof_alignof_void_type;
-      S.Diag(Loc, DiagID) << getTraitSpelling(TraitKind) << ArgRange;
+      S.Diag(Loc, diag::ext_sizeof_alignof_void_type)
+          << getTraitSpelling(TraitKind) << ArgRange;
       return false;
     }
   }
@@ -4646,7 +4610,6 @@ static void captureVariablyModifiedType(ASTContext &Context, QualType T,
     case Type::ObjCInterface:
     case Type::ObjCObjectPointer:
     case Type::ObjCTypeParam:
-    case Type::Pipe:
     case Type::BitInt:
       llvm_unreachable("type class is never variably-modified!");
     case Type::Adjusted:
@@ -6508,12 +6471,6 @@ static bool isPlaceholderToRemoveAsArg(QualType type) {
 
   switch (placeholder->getKind()) {
   // Ignore all the non-placeholder types.
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
   // In practice we'll never use this, since all SVE types are sugared
   // via TypedefTypes rather than exposed directly as BuiltinTypes.
 #define SVE_TYPE(Name, Id, SingletonId) \
@@ -7125,27 +7082,6 @@ Expr *Sema::BuildBuiltinCallExpr(SourceLocation Loc, Builtin::ID Id,
   return Call.get();
 }
 
-ExprResult Sema::ActOnAsTypeExpr(Expr *E, ParsedType ParsedDestTy,
-                                 SourceLocation BuiltinLoc,
-                                 SourceLocation RParenLoc) {
-  QualType DstTy = GetTypeFromParser(ParsedDestTy);
-  return BuildAsTypeExpr(E, DstTy, BuiltinLoc, RParenLoc);
-}
-
-ExprResult Sema::BuildAsTypeExpr(Expr *E, QualType DestTy,
-                                 SourceLocation BuiltinLoc,
-                                 SourceLocation RParenLoc) {
-  ExprValueKind VK = VK_PRValue;
-  ExprObjectKind OK = OK_Ordinary;
-  QualType SrcTy = E->getType();
-  if (!SrcTy->isDependentType() &&
-      Context.getTypeSize(DestTy) != Context.getTypeSize(SrcTy))
-    return ExprError(
-        Diag(BuiltinLoc, diag::err_invalid_astype_of_different_size)
-        << DestTy << SrcTy << E->getSourceRange());
-  return new (Context) AsTypeExpr(E, DestTy, VK, OK, BuiltinLoc, RParenLoc);
-}
-
 ExprResult Sema::ActOnConvertVectorExpr(Expr *E, ParsedType ParsedDestTy,
                                         SourceLocation BuiltinLoc,
                                         SourceLocation RParenLoc) {
@@ -7328,12 +7264,6 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   // We know the result type of the call, set it.
   TheCall->setType(FuncT->getCallResultType(Context));
   TheCall->setValueKind(Expr::getValueKindForType(FuncT->getReturnType()));
-
-  // Check read_image{i|ui} sampler argument before ConvertArgumentsForCall
-  // replaces sampler DeclRefExprs with their integer initializers.
-  if (getLangOpts().OpenCL && FDecl) {
-    OpenCL().checkBuiltinReadImage(FDecl, TheCall);
-  }
 
   if (Proto) {
     if (ConvertArgumentsForCall(TheCall, Fn, FDecl, Proto, Args, RParenLoc,
@@ -7590,8 +7520,7 @@ Sema::BuildCompoundLiteralExpr(SourceLocation LParenLoc, TypeSourceInfo *TInfo,
 
   auto *E = new (Context) CompoundLiteralExpr(LParenLoc, TInfo, literalType, VK,
                                               LiteralExpr, IsFileScope);
-  if (!IsFileScope && literalType.getAddressSpace() != LangAS::opencl_private &&
-      literalType.getAddressSpace() != LangAS::Default) {
+  if (!IsFileScope && literalType.getAddressSpace() != LangAS::Default) {
     // Embedded-C extensions to C99 6.5.2.5:
     //   "If the compound literal occurs inside the body of a function, the
     //   type name shall not be qualified by an address-space qualifier."
@@ -8178,13 +8107,8 @@ ExprResult Sema::CheckExtVectorCast(SourceRange R, QualType DestTy,
 
   // If SrcTy is a VectorType, the total size must match to explicitly cast to
   // an ExtVectorType.
-  // In OpenCL, casts between vectors of different types are not allowed.
-  // (See OpenCL 6.2).
   if (SrcTy->isVectorType()) {
-    if (!areLaxCompatibleVectorTypes(SrcTy, DestTy) ||
-        (getLangOpts().OpenCL &&
-         !Context.hasSameUnqualifiedType(DestTy, SrcTy) &&
-         !Context.areCompatibleVectorTypes(DestTy, SrcTy))) {
+    if (!areLaxCompatibleVectorTypes(SrcTy, DestTy)) {
       Diag(R.getBegin(),diag::err_invalid_conversion_between_ext_vectors)
         << DestTy << SrcTy << R;
       return ExprError();
@@ -8263,12 +8187,12 @@ Sema::ActOnCastExpr(Scope *S, SourceLocation LParenLoc,
 
   bool isVectorLiteral = false;
 
-  // Check for an altivec or OpenCL literal,
+  // Check for an altivec literal,
   // i.e. all the elements are integer constants.
   ParenExpr *PE = dyn_cast<ParenExpr>(CastExpr);
   ParenListExpr *PLE = dyn_cast<ParenListExpr>(CastExpr);
-  if ((getLangOpts().AltiVec || getLangOpts().ZVector || getLangOpts().OpenCL)
-       && castType->isVectorType() && (PE || PLE)) {
+  if ((getLangOpts().AltiVec || getLangOpts().ZVector) &&
+      castType->isVectorType() && (PE || PLE)) {
     if (PLE && PLE->getNumExprs() == 0) {
       Diag(PLE->getExprLoc(), diag::err_altivec_empty_initializer);
       return ExprError();
@@ -8369,25 +8293,6 @@ ExprResult Sema::BuildVectorLiteral(SourceLocation LParenLoc,
       initExprs.append(exprs, exprs + numExprs);
   }
   else {
-    // For OpenCL, when the number of initializers is a single value,
-    // it will be replicated to all components of the vector.
-    if (getLangOpts().OpenCL && VTy->getVectorKind() == VectorKind::Generic &&
-        numExprs == 1) {
-      QualType SrcTy = exprs[0]->getType();
-      if (!SrcTy->isArithmeticType()) {
-        Diag(exprs[0]->getBeginLoc(), diag::err_typecheck_convert_incompatible)
-            << Ty << SrcTy << AssignmentAction::Initializing << /*elidable=*/0
-            << /*c_style=*/0 << /*cast_kind=*/"" << exprs[0]->getSourceRange();
-        return ExprError();
-      }
-      QualType ElemTy = VTy->getElementType();
-      ExprResult Literal = DefaultLvalueConversion(exprs[0]);
-      if (Literal.isInvalid())
-        return ExprError();
-      Literal = ImpCastExprToType(Literal.get(), ElemTy,
-                                  PrepareScalarCast(Literal, ElemTy));
-      return BuildCStyleCastExpr(LParenLoc, TInfo, RParenLoc, Literal.get());
-    }
 
     initExprs.append(exprs, exprs + numExprs);
   }
@@ -8474,13 +8379,6 @@ bool Sema::DiagnoseConditionalForNull(const Expr *LHSExpr, const Expr *RHSExpr,
 static bool checkCondition(Sema &S, const Expr *Cond,
                            SourceLocation QuestionLoc) {
   QualType CondTy = Cond->getType();
-
-  // OpenCL v1.1 s6.3.i says the condition cannot be a floating point type.
-  if (S.getLangOpts().OpenCL && CondTy->isFloatingType()) {
-    S.Diag(QuestionLoc, diag::err_typecheck_cond_expect_nonfloat)
-      << CondTy << Cond->getSourceRange();
-    return true;
-  }
 
   // C99 6.5.15p2
   if (CondTy->isScalarType()) return false;
@@ -8619,19 +8517,7 @@ static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
   }
 
   // The pointer types are compatible.
-  // In case of OpenCL ResultTy should have the address space qualifier
-  // which is a superset of address spaces of both the 2nd and the 3rd
-  // operands of the conditional operator.
-  QualType ResultTy = [&, ResultAddrSpace]() {
-    if (S.getLangOpts().OpenCL) {
-      Qualifiers CompositeQuals = CompositeTy.getQualifiers();
-      CompositeQuals.setAddressSpace(ResultAddrSpace);
-      return S.Context
-          .getQualifiedType(CompositeTy.getUnqualifiedType(), CompositeQuals)
-          .withCVRQualifiers(MergedCVRQual);
-    }
-    return CompositeTy.withCVRQualifiers(MergedCVRQual);
-  }();
+  QualType ResultTy = CompositeTy.withCVRQualifiers(MergedCVRQual);
   if (IsBlockPointer)
     ResultTy = S.Context.getBlockPointerType(ResultTy);
   else
@@ -8862,9 +8748,9 @@ static bool checkVectorResult(Sema &S, QualType CondTy, QualType VecResTy,
   QualType CVE = CV->getElementType();
   QualType RVE = RV->getElementType();
 
-  // Boolean vectors are permitted outside of OpenCL mode.
+  // Boolean vectors are permitted.
   if (S.Context.getTypeSize(CVE) != S.Context.getTypeSize(RVE) &&
-      (!CVE->isBooleanType() || S.LangOpts.OpenCL)) {
+      !CVE->isBooleanType()) {
     S.Diag(QuestionLoc, diag::err_conditional_vector_element_size)
         << CondTy << VecResTy;
     return true;
@@ -8892,14 +8778,12 @@ OpenCLCheckVectorConditional(Sema &S, ExprResult &Cond,
   // result as specified in OpenCL v1.1 s6.3.i.
   if (LHS.get()->getType()->isVectorType() ||
       RHS.get()->getType()->isVectorType()) {
-    bool IsBoolVecLang =
-        !S.getLangOpts().OpenCL && !S.getLangOpts().OpenCLCPlusPlus;
     QualType VecResTy =
         S.CheckVectorOperands(LHS, RHS, QuestionLoc,
                               /*isCompAssign*/ false,
                               /*AllowBothBool*/ true,
                               /*AllowBoolConversions*/ false,
-                              /*AllowBooleanOperation*/ IsBoolVecLang);
+                              /*AllowBooleanOperation*/ true);
     if (VecResTy.isNull())
       return QualType();
     // The result type must match the condition type as specified in
@@ -8911,23 +8795,6 @@ OpenCLCheckVectorConditional(Sema &S, ExprResult &Cond,
 
   // Both operands are scalar.
   return OpenCLConvertScalarsToVectors(S, LHS, RHS, CondTy, QuestionLoc);
-}
-
-/// Return true if the Expr is block type
-static bool checkBlockType(Sema &S, const Expr *E) {
-  if (E->getType()->isBlockPointerType()) {
-    S.Diag(E->getExprLoc(), diag::err_opencl_ternary_with_block);
-    return true;
-  }
-
-  if (const CallExpr *CE = dyn_cast<CallExpr>(E)) {
-    QualType Ty = CE->getCallee()->getType();
-    if (Ty->isBlockPointerType()) {
-      S.Diag(E->getExprLoc(), diag::err_opencl_ternary_with_block);
-      return true;
-    }
-  }
-  return false;
 }
 
 /// Note that LHS is not null here, even if this is the gnu "x ?: y" extension.
@@ -8963,10 +8830,9 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
     return Context.DependentTy;
   }
 
-  // The OpenCL operator with a vector condition is sufficiently
-  // different to merit its own checker.
-  if ((getLangOpts().OpenCL && Cond.get()->getType()->isVectorType()) ||
-      Cond.get()->getType()->isExtVectorType())
+  // The operator with an ext vector condition is sufficiently different to
+  // merit its own checker.
+  if (Cond.get()->getType()->isExtVectorType())
     return OpenCLCheckVectorConditional(*this, Cond, LHS, RHS, QuestionLoc);
 
   // First, check the condition.
@@ -9004,13 +8870,6 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
     Diag(QuestionLoc,
          diag::err_typecheck_cond_incompatible_operands) << LHSTy << RHSTy
       << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
-
-  // OpenCL v2.0 s6.12.5 - Blocks cannot be used as expressions of the ternary
-  // selection operator (?:).
-  if (getLangOpts().OpenCL &&
-      ((int)checkBlockType(*this, LHS.get()) | (int)checkBlockType(*this, RHS.get()))) {
     return QualType();
   }
 
@@ -9634,29 +9493,10 @@ static AssignConvertType checkBlockPointerTypesForAssignment(Sema &S,
   // For blocks we enforce that qualifiers are identical.
   Qualifiers LQuals = lhptee.getLocalQualifiers();
   Qualifiers RQuals = rhptee.getLocalQualifiers();
-  if (S.getLangOpts().OpenCL) {
-    LQuals.removeAddressSpace();
-    RQuals.removeAddressSpace();
-  }
   if (LQuals != RQuals)
     ConvTy = AssignConvertType::CompatiblePointerDiscardsQualifiers;
 
-  // FIXME: OpenCL doesn't define the exact compile time semantics for a block
-  // assignment.
-  // The current behavior is similar to C++ lambdas. A block might be
-  // assigned to a variable iff its return type and parameters are compatible
-  // (C99 6.2.7) with the corresponding return type and parameters of the LHS of
-  // an assignment. Presumably it should behave in way that a function pointer
-  // assignment does in C, so for each parameter and return type:
-  //  * CVR and address space of LHS should be a superset of CVR and address
-  //  space of RHS.
-  //  * unqualified types should be compatible.
-  if (S.getLangOpts().OpenCL) {
-    if (!S.Context.typesAreBlockPointerCompatible(
-            S.Context.getQualifiedType(LHSType.getUnqualifiedType(), LQuals),
-            S.Context.getQualifiedType(RHSType.getUnqualifiedType(), RQuals)))
-      return AssignConvertType::IncompatibleBlockPointer;
-  } else if (!S.Context.typesAreBlockPointerCompatible(LHSType, RHSType))
+  if (!S.Context.typesAreBlockPointerCompatible(LHSType, RHSType))
     return AssignConvertType::IncompatibleBlockPointer;
 
   return ConvTy;
@@ -9828,12 +9668,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
       if (LHSType->isExtVectorBoolType() &&
           RHSExtType->getElementType()->isIntegerType()) {
         Kind = CK_IntegralToBoolean;
-        return AssignConvertType::Compatible;
-      }
-      // In OpenCL, allow compatible vector types (e.g. half to _Float16)
-      if (Context.getLangOpts().OpenCL &&
-          Context.areCompatibleVectorTypes(LHSType, RHSType)) {
-        Kind = CK_BitCast;
         return AssignConvertType::Compatible;
       }
       return AssignConvertType::Incompatible;
@@ -10123,11 +9957,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
     }
   }
 
-  if (LHSType->isSamplerT() && RHSType->isIntegerType()) {
-    Kind = CK_IntToOCLSampler;
-    return AssignConvertType::Compatible;
-  }
-
   return AssignConvertType::Incompatible;
 }
 
@@ -10373,13 +10202,6 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
     }
   }
 
-  // OpenCL queue_t type assignment.
-  if (LHSType->isQueueT() && RHS.get()->isNullPointerConstant(
-                                 Context, Expr::NPC_ValueDependentIsNull)) {
-    RHS = ImpCastExprToType(RHS.get(), LHSType, CK_NullToPointer);
-    return AssignConvertType::Compatible;
-  }
-
   CastKind Kind;
   AssignConvertType result =
       CheckAssignmentConstraints(LHSType, RHS, Kind, ConvertRHS);
@@ -10525,22 +10347,11 @@ static bool tryVectorConvertAndSplat(Sema &S, ExprResult *scalar,
   if (vectorEltTy->isBooleanType() && scalarTy->isIntegralType(S.Context)) {
     scalarCast = CK_IntegralToBoolean;
   } else if (vectorEltTy->isIntegralType(S.Context)) {
-    if (S.getLangOpts().OpenCL && (scalarTy->isRealFloatingType() ||
-        (scalarTy->isIntegerType() &&
-         S.Context.getIntegerTypeOrder(vectorEltTy, scalarTy) < 0))) {
-      DiagID = diag::err_opencl_scalar_type_rank_greater_than_vector_type;
-      return true;
-    }
     if (!scalarTy->isIntegralType(S.Context))
       return true;
     scalarCast = CK_IntegralCast;
   } else if (vectorEltTy->isRealFloatingType()) {
     if (scalarTy->isRealFloatingType()) {
-      if (S.getLangOpts().OpenCL &&
-          S.Context.getFloatingTypeOrder(vectorEltTy, scalarTy) < 0) {
-        DiagID = diag::err_opencl_scalar_type_rank_greater_than_vector_type;
-        return true;
-      }
       scalarCast = CK_FloatingCast;
     }
     else if (scalarTy->isIntegralType(S.Context))
@@ -10974,18 +10785,6 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
     Diag(Loc, diag::err_typecheck_vector_not_convertable_non_scalar)
       << LHSType << RHSType
       << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
-
-  // OpenCL V1.1 6.2.6.p1:
-  // If the operands are of more than one vector type, then an error shall
-  // occur. Implicit conversions between vector types are not permitted, per
-  // section 6.2.1.
-  if (getLangOpts().OpenCL &&
-      RHSVecType && isa<ExtVectorType>(RHSVecType) &&
-      LHSVecType && isa<ExtVectorType>(LHSVecType)) {
-    Diag(Loc, diag::err_opencl_implicit_vector_conversion) << LHSType
-                                                           << RHSType;
     return QualType();
   }
 
@@ -11979,11 +11778,6 @@ static bool isScopedEnumerationType(QualType T) {
 static void DiagnoseBadShiftValues(Sema& S, ExprResult &LHS, ExprResult &RHS,
                                    SourceLocation Loc, BinaryOperatorKind Opc,
                                    QualType LHSType) {
-  // OpenCL 6.3j: shift values are effectively % word size of LHS (more defined),
-  // so skip remaining warnings as we don't want to modify values within Sema.
-  if (S.getLangOpts().OpenCL)
-    return;
-
   if (Opc == BO_Shr &&
       LHS.get()->IgnoreParenImpCasts()->getType()->isBooleanType())
     S.Diag(Loc, diag::warn_shift_bool) << LHS.get()->getSourceRange();
@@ -12083,8 +11877,8 @@ static void DiagnoseBadShiftValues(Sema& S, ExprResult &LHS, ExprResult &RHS,
 ///        by a scalar or vector shift amount.
 static QualType checkVectorShift(Sema &S, ExprResult &LHS, ExprResult &RHS,
                                  SourceLocation Loc, bool IsCompAssign) {
-  // OpenCL v1.1 s6.3.j says RHS can be a vector only if LHS is a vector.
-  if ((S.LangOpts.OpenCL || S.LangOpts.ZVector) &&
+  // RHS can be a vector only if LHS is a vector.
+  if (S.LangOpts.ZVector &&
       !LHS.get()->getType()->isVectorType()) {
     S.Diag(Loc, diag::err_shift_rhs_only_vector)
       << RHS.get()->getType() << LHS.get()->getType()
@@ -12155,7 +11949,7 @@ static QualType checkVectorShift(Sema &S, ExprResult &LHS, ExprResult &RHS,
         << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
       return QualType();
     }
-    if (!S.LangOpts.OpenCL && !S.LangOpts.ZVector) {
+    if (!S.LangOpts.ZVector) {
       const BuiltinType *LHSBT = LHSEleType->getAs<clang::BuiltinType>();
       const BuiltinType *RHSBT = RHSEleType->getAs<clang::BuiltinType>();
       if (LHSBT != RHSBT &&
@@ -13166,16 +12960,6 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
       diagnoseDistinctPointerComparison(*this, Loc, LHS, RHS, /*isError*/false);
     }
     if (LCanPointeeTy != RCanPointeeTy) {
-      // Treat NULL constant as a special case in OpenCL.
-      if (getLangOpts().OpenCL && !LHSIsNull && !RHSIsNull) {
-        if (!LCanPointeeTy.isAddressSpaceOverlapping(RCanPointeeTy,
-                                                     getASTContext())) {
-          Diag(Loc,
-               diag::err_typecheck_op_on_nonoverlapping_address_space_pointers)
-              << LHSType << RHSType << 0 /* comparison */
-              << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-        }
-      }
       LangAS AddrSpaceL = LCanPointeeTy.getAddressSpace();
       LangAS AddrSpaceR = RCanPointeeTy.getAddressSpace();
       CastKind Kind = AddrSpaceL != AddrSpaceR ? CK_AddressSpaceConversion
@@ -13436,26 +13220,6 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
       && LHSType->isIntegerType() && RHSType->isBlockPointerType()) {
     LHS = ImpCastExprToType(LHS.get(), RHSType, CK_NullToPointer);
     return computeResultTy();
-  }
-
-  if (getLangOpts().getOpenCLCompatibleVersion() >= 200) {
-    if (LHSType->isClkEventT() && RHSType->isClkEventT()) {
-      return computeResultTy();
-    }
-
-    if (LHSType->isQueueT() && RHSType->isQueueT()) {
-      return computeResultTy();
-    }
-
-    if (LHSIsNull && RHSType->isQueueT()) {
-      LHS = ImpCastExprToType(LHS.get(), RHSType, CK_NullToPointer);
-      return computeResultTy();
-    }
-
-    if (LHSType->isQueueT() && RHSIsNull) {
-      RHS = ImpCastExprToType(RHS.get(), LHSType, CK_NullToPointer);
-      return computeResultTy();
-    }
   }
 
   return InvalidOperands(Loc, LHS, RHS);
@@ -13757,10 +13521,6 @@ QualType Sema::CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
                                        /*AllowBooleanOperation*/ false);
   if (vType.isNull())
     return QualType();
-  if (getLangOpts().OpenCL &&
-      getLangOpts().getOpenCLCompatibleVersion() < 120 &&
-      vType->hasFloatingRepresentation())
-    return InvalidOperands(Loc, LHS, RHS);
   // FIXME: The check for C++ here is for GCC compatibility. GCC rejects the
   //        usage of the logical operators && and || with vectors in C. This
   //        check could be notionally dropped.
@@ -14013,15 +13773,6 @@ inline QualType Sema::CheckLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   }
 
   if (!Context.getLangOpts().CPlusPlus) {
-    // OpenCL v1.1 s6.3.g: The logical operators and (&&), or (||) do
-    // not operate on the built-in scalar and vector float types.
-    if (Context.getLangOpts().OpenCL &&
-        Context.getLangOpts().OpenCLVersion < 120) {
-      if (LHS.get()->getType()->isFloatingType() ||
-          RHS.get()->getType()->isFloatingType())
-        return InvalidOperands(Loc, LHS, RHS);
-    }
-
     LHS = UsualUnaryConversions(LHS.get());
     if (LHS.isInvalid())
       return QualType();
@@ -14559,17 +14310,6 @@ QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
         ShowFullyQualifiedAssigneeName);
   }
 
-  // OpenCL v1.2 s6.1.1.1 p2:
-  // The half data type can only be used to declare a pointer to a buffer that
-  // contains half values
-  if (getLangOpts().OpenCL &&
-      !getOpenCLOptions().isAvailableOption("cl_khr_fp16", getLangOpts()) &&
-      LHSType->isHalfType()) {
-    Diag(Loc, diag::err_opencl_half_load_store) << 1
-        << LHSType.getUnqualifiedType();
-    return QualType();
-  }
-
   // WebAssembly tables can't be used on RHS of an assignment expression.
   if (RHSType->isWebAssemblyTableType()) {
     Diag(Loc, diag::err_wasm_table_art) << 0;
@@ -14839,9 +14579,6 @@ static QualType CheckIncrementDecrementOperand(Sema &S, Expr *Op,
              (ResType->castAs<VectorType>()->getVectorKind() !=
               VectorKind::AltiVecBool)) {
     // The z vector extensions allow ++ and -- for non-bool vectors.
-  } else if (S.getLangOpts().OpenCL && ResType->isVectorType() &&
-             ResType->castAs<VectorType>()->getElementType()->isIntegerType()) {
-    // OpenCL V1.2 6.3 says dec/inc ops operate on integer vector types.
   } else {
     S.Diag(OpLoc, diag::err_typecheck_illegal_increment_decrement)
       << ResType << int(IsInc) << Op->getSourceRange();
@@ -15020,19 +14757,6 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
 
   // Make sure to ignore parentheses in subsequent checks
   Expr *op = OrigOp.get()->IgnoreParens();
-
-  // In OpenCL captures for blocks called as lambda functions
-  // are located in the private address space. Blocks used in
-  // enqueue_kernel can be located in a different address space
-  // depending on a vendor implementation. Thus preventing
-  // taking an address of the capture to avoid invalid AS casts.
-  if (LangOpts.OpenCL) {
-    auto* VarRef = dyn_cast<DeclRefExpr>(op);
-    if (VarRef && VarRef->refersToEnclosingVariableOrCapture()) {
-      Diag(op->getExprLoc(), diag::err_opencl_taking_address_capture);
-      return QualType();
-    }
-  }
 
   if (getLangOpts().C99) {
     // Implement C99-only parts of addressof rules.
@@ -15575,31 +15299,6 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
 
   if (!LHS.isUsable() || !RHS.isUsable())
     return ExprError();
-
-  if (getLangOpts().OpenCL) {
-    QualType LHSTy = LHSExpr->getType();
-    QualType RHSTy = RHSExpr->getType();
-    // OpenCLC v2.0 s6.13.11.1 allows atomic variables to be initialized by
-    // the ATOMIC_VAR_INIT macro.
-    if (LHSTy->isAtomicType() || RHSTy->isAtomicType()) {
-      SourceRange SR(LHSExpr->getBeginLoc(), RHSExpr->getEndLoc());
-      if (BO_Assign == Opc)
-        Diag(OpLoc, diag::err_opencl_atomic_init) << 0 << SR;
-      else
-        ResultTy = InvalidOperands(OpLoc, LHS, RHS);
-      return ExprError();
-    }
-
-    // OpenCL special types - image, sampler, pipe, and blocks are to be used
-    // only with a builtin functions and therefore should be disallowed here.
-    if (LHSTy->isImageType() || RHSTy->isImageType() ||
-        LHSTy->isSamplerT() || RHSTy->isSamplerT() ||
-        LHSTy->isPipeType() || RHSTy->isPipeType() ||
-        LHSTy->isBlockPointerType() || RHSTy->isBlockPointerType()) {
-      ResultTy = InvalidOperands(OpLoc, LHS, RHS);
-      return ExprError();
-    }
-  }
 
   checkTypeSupport(LHSExpr->getType(), OpLoc, /*ValueDecl*/ nullptr);
   checkTypeSupport(RHSExpr->getType(), OpLoc, /*ValueDecl*/ nullptr);
@@ -16243,19 +15942,6 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
   bool CanOverflow = false;
 
   bool ConvertHalfVec = false;
-  if (getLangOpts().OpenCL) {
-    QualType Ty = InputExpr->getType();
-    // The only legal unary operation for atomics is '&'.
-    if ((Opc != UO_AddrOf && Ty->isAtomicType()) ||
-    // OpenCL special types - image, sampler, pipe, and blocks are to be used
-    // only with a builtin functions and therefore should be disallowed here.
-        (Ty->isImageType() || Ty->isSamplerT() || Ty->isPipeType()
-        || Ty->isBlockPointerType())) {
-      return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
-                       << InputExpr->getType()
-                       << Input.get()->getSourceRange());
-    }
-  }
 
   if (InputExpr->isTypeDependent() &&
       InputExpr->getType()->isSpecificBuiltinType(BuiltinType::Dependent)) {
@@ -16332,14 +16018,7 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
             << resultType << Input.get()->getSourceRange();
       else if (resultType->hasIntegerRepresentation())
         break;
-      else if (resultType->isExtVectorType() && Context.getLangOpts().OpenCL) {
-        // OpenCL v1.1 s6.3.f: The bitwise operator not (~) does not operate
-        // on vector float types.
-        QualType T = resultType->castAs<ExtVectorType>()->getElementType();
-        if (!T->isIntegerType())
-          return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
-                           << resultType << Input.get()->getSourceRange());
-      } else {
+      else {
         return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
                          << resultType << Input.get()->getSourceRange());
       }
@@ -16377,24 +16056,8 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
           // operand contextually converted to bool.
           Input = ImpCastExprToType(Input.get(), Context.BoolTy,
                                     ScalarTypeToBooleanCastKind(resultType));
-        } else if (Context.getLangOpts().OpenCL &&
-                   Context.getLangOpts().OpenCLVersion < 120) {
-          // OpenCL v1.1 6.3.h: The logical operator not (!) does not
-          // operate on scalar float types.
-          if (!resultType->isIntegerType() && !resultType->isPointerType())
-            return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
-                             << resultType << Input.get()->getSourceRange());
         }
       } else if (resultType->isExtVectorType()) {
-        if (Context.getLangOpts().OpenCL &&
-            Context.getLangOpts().getOpenCLCompatibleVersion() < 120) {
-          // OpenCL v1.1 6.3.h: The logical operator not (!) does not
-          // operate on vector float types.
-          QualType T = resultType->castAs<ExtVectorType>()->getElementType();
-          if (!T->isIntegerType())
-            return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
-                             << resultType << Input.get()->getSourceRange());
-        }
         // Vector logical not returns the signed variant of the operand type.
         resultType = GetSignedVectorType(resultType);
         break;
@@ -17038,7 +16701,7 @@ ExprResult Sema::ActOnBlockStmtExpr(SourceLocation CaretLoc,
                                     Stmt *Body, Scope *CurScope) {
   // If blocks are disabled, emit an error.
   if (!LangOpts.Blocks)
-    Diag(CaretLoc, diag::err_blocks_disable) << LangOpts.OpenCL;
+    Diag(CaretLoc, diag::err_blocks_disable);
 
   // Leave the expression-evaluation context.
   if (hasAnyUnrecoverableErrorsInThisFunction())
@@ -19473,14 +19136,6 @@ static bool isVariableCapturable(CapturingScopeInfo *CSI, ValueDecl *Var,
     }
     return false;
   }
-  // OpenCL v2.0 s6.12.5: Blocks cannot reference/capture other blocks
-  if (S.getLangOpts().OpenCL && IsBlock &&
-      Var->getType()->isBlockPointerType()) {
-    if (Diagnose)
-      S.Diag(Loc, diag::err_opencl_block_ref_block);
-    return false;
-  }
-
   if (auto *BD = dyn_cast<BindingDecl>(Var)) {
     if (auto *RSI = dyn_cast<CapturedRegionScopeInfo>(CSI)) {
       if (RSI->CapRegionKind == CR_OpenMP) {
@@ -19518,10 +19173,8 @@ static bool captureInBlock(BlockScopeInfo *BSI, ValueDecl *Var,
                            const bool Nested, Sema &S, bool Invalid) {
   bool ByRef = false;
 
-  // Blocks are not allowed to capture arrays, excepting OpenCL.
-  // OpenCL v2.0 s1.12.5 (revision 40): arrays are captured by reference
-  // (decayed to pointers).
-  if (!Invalid && !S.getLangOpts().OpenCL && CaptureType->isArrayType()) {
+  // Blocks are not allowed to capture arrays.
+  if (!Invalid && CaptureType->isArrayType()) {
     if (BuildAndDiagnose) {
       S.Diag(Loc, diag::err_ref_array_type);
       S.Diag(Var->getLocation(), diag::note_previous_decl) << Var;
@@ -22104,12 +21757,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
     return ExprError(Diag(E->getBeginLoc(), diag::err_omp_iterator_use));
 
   // Everything else should be impossible.
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"

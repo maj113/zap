@@ -239,7 +239,6 @@ bool TypePrinter::canPrefixQualifiers(const Type *T,
     case Type::ObjCTypeParam:
     case Type::ObjCInterface:
     case Type::Atomic:
-    case Type::Pipe:
     case Type::BitInt:
     case Type::DependentBitInt:
     case Type::OverflowBehavior:
@@ -1405,20 +1404,6 @@ void TypePrinter::printAtomicBefore(const AtomicType *T, raw_ostream &OS) {
 
 void TypePrinter::printAtomicAfter(const AtomicType *T, raw_ostream &OS) {}
 
-void TypePrinter::printPipeBefore(const PipeType *T, raw_ostream &OS) {
-  IncludeStrongLifetimeRAII Strong(Policy);
-
-  if (T->isReadOnly())
-    OS << "read_only ";
-  else
-    OS << "write_only ";
-  OS << "pipe ";
-  print(T->getElementType(), OS, StringRef());
-  spaceBeforePlaceHolder(OS);
-}
-
-void TypePrinter::printPipeAfter(const PipeType *T, raw_ostream &OS) {}
-
 void TypePrinter::printBitIntBefore(const BitIntType *T, raw_ostream &OS) {
   if (T->isUnsigned())
     OS << "unsigned ";
@@ -1919,16 +1904,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::BTFTypeTag:
     llvm_unreachable("BTFTypeTag attribute handled separately");
 
-  case attr::OpenCLPrivateAddressSpace:
-  case attr::OpenCLGlobalAddressSpace:
-  case attr::OpenCLGlobalDeviceAddressSpace:
-  case attr::OpenCLGlobalHostAddressSpace:
-  case attr::OpenCLLocalAddressSpace:
-  case attr::OpenCLConstantAddressSpace:
-  case attr::OpenCLGenericAddressSpace:
-    // FIXME: Update printAttributedBefore to print these once we generate
-    // AttributedType nodes for them.
-    llvm_unreachable("Address space attributes handled separately");
   case attr::CountedBy:
   case attr::CountedByOrNull:
   case attr::SizedBy:

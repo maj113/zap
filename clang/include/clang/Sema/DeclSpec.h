@@ -351,9 +351,6 @@ public:
   static const TST TST_auto_type = clang::TST_auto_type;
   static const TST TST_unknown_anytype = clang::TST_unknown_anytype;
   static const TST TST_atomic = clang::TST_atomic;
-#define GENERIC_IMAGE_TYPE(ImgType, Id) \
-  static const TST TST_##ImgType##_t = clang::TST_##ImgType##_t;
-#include "clang/Basic/OpenCLImageTypes.def"
   static const TST TST_error = clang::TST_error;
 
   // type-qualifiers
@@ -413,8 +410,6 @@ private:
   unsigned TypeAltiVecBool : 1;
   LLVM_PREFERRED_TYPE(bool)
   unsigned TypeSpecOwned : 1;
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned TypeSpecPipe : 1;
   LLVM_PREFERRED_TYPE(bool)
   unsigned TypeSpecSat : 1;
   LLVM_PREFERRED_TYPE(bool)
@@ -486,7 +481,6 @@ private:
   SourceLocation FS_explicitCloseParenLoc;
   SourceLocation FS_forceinlineLoc;
   SourceLocation FriendLoc, ModulePrivateLoc, ConstexprLoc;
-  SourceLocation TQ_pipeLoc;
 
   WrittenBuiltinSpecs writtenBS;
   void SaveWrittenBuiltinSpecs();
@@ -532,7 +526,7 @@ public:
         TypeSpecSign(static_cast<unsigned>(TypeSpecifierSign::Unspecified)),
         TypeSpecType(TST_unspecified), TypeAltiVecVector(false),
         TypeAltiVecPixel(false), TypeAltiVecBool(false), TypeSpecOwned(false),
-        TypeSpecPipe(false), TypeSpecSat(false), ConstrainedAuto(false),
+        TypeSpecSat(false), ConstrainedAuto(false),
         TypeQualifiers(TQ_unspecified),
         OB_state(static_cast<unsigned>(OverflowBehaviorState::Unspecified)),
         FS_inline_specified(false), FS_forceinline_specified(false),
@@ -585,7 +579,6 @@ public:
   bool isTypeAltiVecBool() const { return TypeAltiVecBool; }
   bool isTypeSpecOwned() const { return TypeSpecOwned; }
   bool isTypeRep() const { return isTypeRep((TST) TypeSpecType); }
-  bool isTypeSpecPipe() const { return TypeSpecPipe; }
   bool isTypeSpecSat() const { return TypeSpecSat; }
   bool isConstrainedAuto() const { return ConstrainedAuto; }
 
@@ -665,7 +658,6 @@ public:
   SourceLocation getVolatileSpecLoc() const { return TQ_volatileLoc; }
   SourceLocation getAtomicSpecLoc() const { return TQ_atomicLoc; }
   SourceLocation getUnalignedSpecLoc() const { return TQ_unalignedLoc; }
-  SourceLocation getPipeLoc() const { return TQ_pipeLoc; }
   SourceLocation getEllipsisLoc() const { return EllipsisLoc; }
 
   // overflow behavior qualifiers
@@ -695,7 +687,6 @@ public:
     TQ_volatileLoc = SourceLocation();
     TQ_atomicLoc = SourceLocation();
     TQ_unalignedLoc = SourceLocation();
-    TQ_pipeLoc = SourceLocation();
     OB_state = static_cast<unsigned>(OverflowBehaviorState::Unspecified);
     OB_Loc = SourceLocation();
   }
@@ -834,9 +825,6 @@ public:
                        const char *&PrevSpec, unsigned &DiagID,
                        const PrintingPolicy &Policy);
   bool SetTypeAltiVecBool(bool isAltiVecBool, SourceLocation Loc,
-                       const char *&PrevSpec, unsigned &DiagID,
-                       const PrintingPolicy &Policy);
-  bool SetTypePipe(bool isPipe, SourceLocation Loc,
                        const char *&PrevSpec, unsigned &DiagID,
                        const PrintingPolicy &Policy);
   bool SetBitIntType(SourceLocation KWLoc, Expr *BitWidth,
@@ -1325,7 +1313,7 @@ struct DeclaratorChunk {
   DeclaratorChunk() : LateAttrList(LateParsedAttrList::forTypeAttrs()) {}
 
   enum {
-    Pointer, Reference, Array, Function, BlockPointer, MemberPointer, Paren, Pipe
+    Pointer, Reference, Array, Function, BlockPointer, MemberPointer, Paren
   } Kind;
 
   /// Loc - The place where this type was defined.
@@ -1710,13 +1698,6 @@ struct DeclaratorChunk {
     }
   };
 
-  struct PipeTypeInfo {
-    /// The access writes.
-    unsigned AccessWrites : 3;
-
-    void destroy() {}
-  };
-
   union {
     PointerTypeInfo       Ptr;
     ReferenceTypeInfo     Ref;
@@ -1724,7 +1705,6 @@ struct DeclaratorChunk {
     FunctionTypeInfo      Fun;
     BlockPointerTypeInfo  Cls;
     MemberPointerTypeInfo Mem;
-    PipeTypeInfo          PipeInfo;
   };
 
   void destroy() {
@@ -1736,7 +1716,6 @@ struct DeclaratorChunk {
     case DeclaratorChunk::Array:         return Arr.destroy();
     case DeclaratorChunk::MemberPointer: return Mem.destroy();
     case DeclaratorChunk::Paren:         return;
-    case DeclaratorChunk::Pipe:          return PipeInfo.destroy();
     }
   }
 
@@ -1828,16 +1807,6 @@ struct DeclaratorChunk {
                                          SourceLocation Loc) {
     DeclaratorChunk I;
     I.Kind          = BlockPointer;
-    I.Loc           = Loc;
-    I.Cls.TypeQuals = TypeQuals;
-    return I;
-  }
-
-  /// Return a DeclaratorChunk for a block.
-  static DeclaratorChunk getPipe(unsigned TypeQuals,
-                                 SourceLocation Loc) {
-    DeclaratorChunk I;
-    I.Kind          = Pipe;
     I.Loc           = Loc;
     I.Cls.TypeQuals = TypeQuals;
     return I;
@@ -2563,7 +2532,6 @@ public:
       case DeclaratorChunk::Array:
       case DeclaratorChunk::BlockPointer:
       case DeclaratorChunk::MemberPointer:
-      case DeclaratorChunk::Pipe:
         return false;
       }
       llvm_unreachable("Invalid type chunk");
