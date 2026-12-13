@@ -507,16 +507,6 @@ public:
   LLVM_ABI void closeTop();
   LLVM_ABI void closeBottom();
 
-  /// Consider the pressure increase caused by traversing this instruction
-  /// bottom-up. Find the pressure set with the most change beyond its pressure
-  /// limit based on the tracker's current pressure, and record the number of
-  /// excess register units of that pressure set introduced by this instruction.
-  LLVM_ABI void
-  getMaxUpwardPressureDelta(const MachineInstr *MI, PressureDiff *PDiff,
-                            RegPressureDelta &Delta,
-                            ArrayRef<PressureChange> CriticalPSets,
-                            ArrayRef<unsigned> MaxPressureLimit);
-
   LLVM_ABI void
   getUpwardPressureDelta(const MachineInstr *MI,
                          /*const*/ PressureDiff &PDiff, RegPressureDelta &Delta,
@@ -531,42 +521,6 @@ public:
   getMaxDownwardPressureDelta(const MachineInstr *MI, RegPressureDelta &Delta,
                               ArrayRef<PressureChange> CriticalPSets,
                               ArrayRef<unsigned> MaxPressureLimit);
-
-  /// Find the pressure set with the most change beyond its pressure limit after
-  /// traversing this instruction either upward or downward depending on the
-  /// closed end of the current region.
-  void getMaxPressureDelta(const MachineInstr *MI,
-                           RegPressureDelta &Delta,
-                           ArrayRef<PressureChange> CriticalPSets,
-                           ArrayRef<unsigned> MaxPressureLimit) {
-    if (isTopClosed())
-      return getMaxDownwardPressureDelta(MI, Delta, CriticalPSets,
-                                         MaxPressureLimit);
-
-    assert(isBottomClosed() && "Uninitialized pressure tracker");
-    return getMaxUpwardPressureDelta(MI, nullptr, Delta, CriticalPSets,
-                                     MaxPressureLimit);
-  }
-
-  /// Get the pressure of each PSet after traversing this instruction bottom-up.
-  LLVM_ABI void getUpwardPressure(const MachineInstr *MI,
-                                  std::vector<unsigned> &PressureResult,
-                                  std::vector<unsigned> &MaxPressureResult);
-
-  /// Get the pressure of each PSet after traversing this instruction top-down.
-  LLVM_ABI void getDownwardPressure(const MachineInstr *MI,
-                                    std::vector<unsigned> &PressureResult,
-                                    std::vector<unsigned> &MaxPressureResult);
-
-  void getPressureAfterInst(const MachineInstr *MI,
-                            std::vector<unsigned> &PressureResult,
-                            std::vector<unsigned> &MaxPressureResult) {
-    if (isTopClosed())
-      return getUpwardPressure(MI, PressureResult, MaxPressureResult);
-
-    assert(isBottomClosed() && "Uninitialized pressure tracker");
-    return getDownwardPressure(MI, PressureResult, MaxPressureResult);
-  }
 
   bool hasUntiedDef(Register VirtReg) const {
     return UntiedDefs.count(VirtReg);
@@ -593,7 +547,6 @@ protected:
 
   LLVM_ABI void bumpDeadDefs(ArrayRef<VRegMaskOrUnit> DeadDefs);
 
-  LLVM_ABI void bumpUpwardPressure(const MachineInstr *MI);
   LLVM_ABI void bumpDownwardPressure(const MachineInstr *MI);
 
   LLVM_ABI void

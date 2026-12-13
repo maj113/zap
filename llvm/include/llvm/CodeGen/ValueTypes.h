@@ -578,7 +578,6 @@ namespace llvm {
     // These are all out-of-line to prevent users of this header file
     // from having a dependency on Type.h.
     LLVM_ABI EVT changeExtendedTypeToInteger() const;
-    LLVM_ABI EVT changeExtendedVectorElementType(EVT EltVT) const;
     LLVM_ABI EVT changeExtendedVectorElementTypeToInteger() const;
     LLVM_ABI static EVT getExtendedIntegerVT(LLVMContext &C, unsigned BitWidth);
     LLVM_ABI static EVT getExtendedVectorVT(LLVMContext &C, EVT VT,

@@ -224,7 +224,6 @@ protected:
   // targets can add their own. This vector maintains ownership of the
   // emitters.
   SmallVector<std::unique_ptr<AsmPrinterHandler>, 2> Handlers;
-  size_t NumUserHandlers = 0;
 
 private:
   /// If generated on the fly this own the instance.
@@ -279,7 +278,6 @@ public:
   DwarfDebug *getDwarfDebug() const { return DD; }
 
   uint16_t getDwarfVersion() const;
-  void setDwarfVersion(uint16_t Version);
 
   bool isDwarf64() const;
 
@@ -533,8 +531,6 @@ public:
   //===------------------------------------------------------------------===//
   // Overridable Hooks
   //===------------------------------------------------------------------===//
-
-  void addAsmPrinterHandler(std::unique_ptr<AsmPrinterHandler> Handler);
 
   // Targets can, or in the case of EmitInstruction, must implement these to
   // customize output.

@@ -1632,8 +1632,7 @@ void LiveDebugVariables::LDVImpl::canonicalizeIndexes(const SlotIndexes &SI) {
   }
 
 #ifndef NDEBUG
-  // PHI positions are block starts, which are boundaries. A block erased by
-  // removeMBBFromMaps() would make one look stale.
+  // PHI positions are block starts, which are boundaries.
   for (const auto &P : PHIValToPos)
     assert(!SI.isStaleIndex(P.second.SI) &&
            "PHI position refers to an erased instruction");

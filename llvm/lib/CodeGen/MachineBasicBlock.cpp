@@ -235,10 +235,6 @@ MachineBasicBlock::instr_iterator MachineBasicBlock::getFirstInstrTerminator() {
   return I;
 }
 
-MachineBasicBlock::iterator MachineBasicBlock::getFirstTerminatorForward() {
-  return find_if(instrs(), [](auto &II) { return II.isTerminator(); });
-}
-
 MachineBasicBlock::iterator
 MachineBasicBlock::getFirstNonDebugInstr() {
   // Skip over begin-of-block dbg_value instructions.
@@ -808,20 +804,6 @@ void MachineBasicBlock::updateTerminator(
     TII->removeBranch(*this);
     TII->insertBranch(*this, TBB, PreviousLayoutSuccessor, Cond, DL);
   }
-}
-
-void MachineBasicBlock::validateSuccProbs() const {
-#ifndef NDEBUG
-  int64_t Sum = 0;
-  for (auto Prob : Probs)
-    Sum += Prob.getNumerator();
-  // Due to precision issue, we assume that the sum of probabilities is one if
-  // the difference between the sum of their numerators and the denominator is
-  // no greater than the number of successors.
-  assert((uint64_t)std::abs(Sum - BranchProbability::getDenominator()) <=
-             Probs.size() &&
-         "The sum of successors's probabilities exceeds one.");
-#endif // NDEBUG
 }
 
 void MachineBasicBlock::addSuccessor(MachineBasicBlock *Succ,
@@ -1522,16 +1504,6 @@ MachineBasicBlock::findDebugLoc(instr_iterator MBBI) {
   return {};
 }
 
-DebugLoc MachineBasicBlock::rfindDebugLoc(reverse_instr_iterator MBBI) {
-  if (MBBI == instr_rend())
-    return findDebugLoc(instr_begin());
-  // Skip debug declarations, we don't want a DebugLoc from them.
-  MBBI = skipDebugInstructionsBackward(MBBI, instr_rbegin());
-  if (!MBBI->isDebugInstr())
-    return MBBI->getDebugLoc();
-  return {};
-}
-
 /// Find the previous valid DebugLoc preceding MBBI, skipping any debug
 /// instructions.  Return UnknownLoc if there is none.
 DebugLoc MachineBasicBlock::findPrevDebugLoc(instr_iterator MBBI) {
@@ -1540,16 +1512,6 @@ DebugLoc MachineBasicBlock::findPrevDebugLoc(instr_iterator MBBI) {
   // Skip debug instructions, we don't want a DebugLoc from them.
   MBBI = prev_nodbg(MBBI, instr_begin());
   if (!MBBI->isDebugInstr())
-    return MBBI->getDebugLoc();
-  return {};
-}
-
-DebugLoc MachineBasicBlock::rfindPrevDebugLoc(reverse_instr_iterator MBBI) {
-  if (MBBI == instr_rend())
-    return {};
-  // Skip debug declarations, we don't want a DebugLoc from them.
-  MBBI = next_nodbg(MBBI, instr_rend());
-  if (MBBI != instr_rend())
     return MBBI->getDebugLoc();
   return {};
 }

@@ -591,17 +591,9 @@ public:
   /// multiple uses.
   LLVM_ABI bool hasOneNonDBGUser(Register RegNo) const;
 
-  /// If the register has a single non-Debug use, returns it; otherwise returns
-  /// nullptr.
-  LLVM_ABI MachineOperand *getOneNonDBGUse(Register RegNo) const;
-
   /// If the register has a single non-Debug instruction using the specified
   /// register, returns it; otherwise returns nullptr.
   LLVM_ABI MachineInstr *getOneNonDBGUser(Register RegNo) const;
-
-  /// hasAtMostUses - Return true if the given register has at most \p MaxUsers
-  /// non-debug user instructions.
-  LLVM_ABI bool hasAtMostUserInstrs(Register Reg, unsigned MaxUsers) const;
 
   /// replaceRegWith - Replace all instances of FromReg with ToReg in the
   /// machine function.  This is like llvm-level X->replaceAllUsesWith(Y),
@@ -747,10 +739,6 @@ public:
 
   /// Set the low-level type of \p VReg to \p Ty.
   LLVM_ABI void setType(Register VReg, LLT Ty);
-
-  /// Remove all types associated to virtual registers (after instruction
-  /// selection and constraining of all generic virtual registers).
-  LLVM_ABI void clearVirtRegTypes();
 
   /// Creates a new virtual register that has no register class or size
   /// assigned yet. This is only allowed to be used temporarily while

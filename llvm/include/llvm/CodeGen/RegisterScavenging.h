@@ -102,9 +102,6 @@ public:
   /// Return if a specific register is currently used.
   LLVM_ABI bool isRegUsed(Register Reg, bool includeReserved = true) const;
 
-  /// Return all available registers in the register class in Mask.
-  LLVM_ABI BitVector getRegsAvailable(const TargetRegisterClass *RC);
-
   /// Find an unused register of the specified register class.
   /// Return 0 if none is found.
   LLVM_ABI Register FindUnusedReg(const TargetRegisterClass *RC) const;

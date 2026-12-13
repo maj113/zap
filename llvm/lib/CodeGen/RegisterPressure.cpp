@@ -359,16 +359,6 @@ void RegPressureTracker::initLiveThru(const RegPressureTracker &RPTracker) {
   }
 }
 
-static LaneBitmask getRegLanes(ArrayRef<VRegMaskOrUnit> RegUnits,
-                               VirtRegOrUnit VRegOrUnit) {
-  auto I = llvm::find_if(RegUnits, [VRegOrUnit](const VRegMaskOrUnit Other) {
-    return Other.VRegOrUnit == VRegOrUnit;
-  });
-  if (I == RegUnits.end())
-    return LaneBitmask::getNone();
-  return I->LaneMask;
-}
-
 static void addRegLanes(SmallVectorImpl<VRegMaskOrUnit> &RegUnits,
                         VRegMaskOrUnit Pair) {
   VirtRegOrUnit VRegOrUnit = Pair.VRegOrUnit;
@@ -1078,122 +1068,6 @@ static void computeMaxPressureDelta(ArrayRef<unsigned> OldMaxPressureVec,
   }
 }
 
-/// Record the upward impact of a single instruction on current register
-/// pressure. Unlike the advance/recede pressure tracking interface, this does
-/// not discover live in/outs.
-///
-/// This is intended for speculative queries. It leaves pressure inconsistent
-/// with the current position, so must be restored by the caller.
-void RegPressureTracker::bumpUpwardPressure(const MachineInstr *MI) {
-  assert(!MI->isDebugInstr() && "Expect a nondebug instruction.");
-
-  SlotIndex SlotIdx;
-  if (RequireIntervals)
-    SlotIdx = LIS->getInstructionIndex(*MI).getRegSlot();
-
-  // Account for register pressure similar to RegPressureTracker::recede().
-  RegisterOperands RegOpers;
-  RegOpers.collect(*MI, *TRI, *MRI, TrackLaneMasks, /*IgnoreDead=*/true);
-  assert(RegOpers.DeadDefs.empty());
-  if (TrackLaneMasks)
-    RegOpers.adjustLaneLiveness(*LIS, *MRI, SlotIdx);
-  else if (RequireIntervals)
-    RegOpers.detectDeadDefs(*MI, *LIS, *MRI);
-
-  // Boost max pressure for all dead defs together.
-  // Since CurrSetPressure and MaxSetPressure
-  bumpDeadDefs(RegOpers.DeadDefs);
-
-  // Kill liveness at live defs.
-  for (const VRegMaskOrUnit &P : RegOpers.Defs) {
-    LaneBitmask LiveAfter = LiveRegs.contains(P.VRegOrUnit);
-    LaneBitmask UseLanes = getRegLanes(RegOpers.Uses, P.VRegOrUnit);
-    LaneBitmask DefLanes = P.LaneMask;
-    LaneBitmask LiveBefore = (LiveAfter & ~DefLanes) | UseLanes;
-
-    // There may be parts of the register that were dead before the
-    // instruction, but became live afterwards.
-    decreaseRegPressure(P.VRegOrUnit, LiveAfter, LiveAfter & LiveBefore);
-  }
-  // Generate liveness for uses. Also handle any uses which overlap with defs.
-  for (const VRegMaskOrUnit &P : RegOpers.Uses) {
-    LaneBitmask LiveAfter = LiveRegs.contains(P.VRegOrUnit);
-    LaneBitmask LiveBefore = LiveAfter | P.LaneMask;
-    increaseRegPressure(P.VRegOrUnit, LiveAfter, LiveBefore);
-  }
-}
-
-/// Consider the pressure increase caused by traversing this instruction
-/// bottom-up. Find the pressure set with the most change beyond its pressure
-/// limit based on the tracker's current pressure, and return the change in
-/// number of register units of that pressure set introduced by this
-/// instruction.
-///
-/// This assumes that the current LiveOut set is sufficient.
-///
-/// This is expensive for an on-the-fly query because it calls
-/// bumpUpwardPressure to recompute the pressure sets based on current
-/// liveness. This mainly exists to verify correctness, e.g. with
-/// -verify-misched. getUpwardPressureDelta is the fast version of this query
-/// that uses the per-SUnit cache of the PressureDiff.
-void RegPressureTracker::
-getMaxUpwardPressureDelta(const MachineInstr *MI, PressureDiff *PDiff,
-                          RegPressureDelta &Delta,
-                          ArrayRef<PressureChange> CriticalPSets,
-                          ArrayRef<unsigned> MaxPressureLimit) {
-  // Snapshot Pressure.
-  // FIXME: The snapshot heap space should persist. But I'm planning to
-  // summarize the pressure effect so we don't need to snapshot at all.
-  std::vector<unsigned> SavedPressure = CurrSetPressure;
-  std::vector<unsigned> SavedMaxPressure = P.MaxSetPressure;
-
-  bumpUpwardPressure(MI);
-
-  computeExcessPressureDelta(SavedPressure, CurrSetPressure, Delta, RCI,
-                             LiveThruPressure);
-  computeMaxPressureDelta(SavedMaxPressure, P.MaxSetPressure, CriticalPSets,
-                          MaxPressureLimit, Delta);
-  assert(Delta.CriticalMax.getUnitInc() >= 0 &&
-         Delta.CurrentMax.getUnitInc() >= 0 && "cannot decrease max pressure");
-
-  // Restore the tracker's state.
-  P.MaxSetPressure.swap(SavedMaxPressure);
-  CurrSetPressure.swap(SavedPressure);
-
-#ifndef NDEBUG
-  if (!PDiff)
-    return;
-
-  // Check if the alternate algorithm yields the same result.
-  RegPressureDelta Delta2;
-  getUpwardPressureDelta(MI, *PDiff, Delta2, CriticalPSets, MaxPressureLimit);
-  if (Delta != Delta2) {
-    dbgs() << "PDiff: ";
-    PDiff->dump(*TRI);
-    dbgs() << "DELTA: " << *MI;
-    if (Delta.Excess.isValid())
-      dbgs() << "Excess1 " << TRI->getRegPressureSetName(Delta.Excess.getPSet())
-             << " " << Delta.Excess.getUnitInc() << "\n";
-    if (Delta.CriticalMax.isValid())
-      dbgs() << "Critic1 " << TRI->getRegPressureSetName(Delta.CriticalMax.getPSet())
-             << " " << Delta.CriticalMax.getUnitInc() << "\n";
-    if (Delta.CurrentMax.isValid())
-      dbgs() << "CurrMx1 " << TRI->getRegPressureSetName(Delta.CurrentMax.getPSet())
-             << " " << Delta.CurrentMax.getUnitInc() << "\n";
-    if (Delta2.Excess.isValid())
-      dbgs() << "Excess2 " << TRI->getRegPressureSetName(Delta2.Excess.getPSet())
-             << " " << Delta2.Excess.getUnitInc() << "\n";
-    if (Delta2.CriticalMax.isValid())
-      dbgs() << "Critic2 " << TRI->getRegPressureSetName(Delta2.CriticalMax.getPSet())
-             << " " << Delta2.CriticalMax.getUnitInc() << "\n";
-    if (Delta2.CurrentMax.isValid())
-      dbgs() << "CurrMx2 " << TRI->getRegPressureSetName(Delta2.CurrentMax.getPSet())
-             << " " << Delta2.CurrentMax.getUnitInc() << "\n";
-    llvm_unreachable("RegP Delta Mismatch");
-  }
-#endif
-}
-
 /// This is the fast version of querying register pressure that does not
 /// directly depend on current liveness.
 ///
@@ -1408,36 +1282,4 @@ getMaxDownwardPressureDelta(const MachineInstr *MI, RegPressureDelta &Delta,
   // Restore the tracker's state.
   P.MaxSetPressure.swap(SavedMaxPressure);
   CurrSetPressure.swap(SavedPressure);
-}
-
-/// Get the pressure of each PSet after traversing this instruction bottom-up.
-void RegPressureTracker::
-getUpwardPressure(const MachineInstr *MI,
-                  std::vector<unsigned> &PressureResult,
-                  std::vector<unsigned> &MaxPressureResult) {
-  // Snapshot pressure.
-  PressureResult = CurrSetPressure;
-  MaxPressureResult = P.MaxSetPressure;
-
-  bumpUpwardPressure(MI);
-
-  // Current pressure becomes the result. Restore current pressure.
-  P.MaxSetPressure.swap(MaxPressureResult);
-  CurrSetPressure.swap(PressureResult);
-}
-
-/// Get the pressure of each PSet after traversing this instruction top-down.
-void RegPressureTracker::
-getDownwardPressure(const MachineInstr *MI,
-                    std::vector<unsigned> &PressureResult,
-                    std::vector<unsigned> &MaxPressureResult) {
-  // Snapshot pressure.
-  PressureResult = CurrSetPressure;
-  MaxPressureResult = P.MaxSetPressure;
-
-  bumpDownwardPressure(MI);
-
-  // Current pressure becomes the result. Restore current pressure.
-  P.MaxSetPressure.swap(MaxPressureResult);
-  CurrSetPressure.swap(PressureResult);
 }

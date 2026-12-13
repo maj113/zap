@@ -237,16 +237,6 @@ void MachineFunction::initTargetMachineFunctionInfo(
   MFInfo = Target.createMachineFunctionInfo(Allocator, F, &STI);
 }
 
-MachineFunctionInfo *MachineFunction::cloneInfoFrom(
-    const MachineFunction &OrigMF,
-    const DenseMap<MachineBasicBlock *, MachineBasicBlock *> &Src2DstMBB) {
-  assert(!MFInfo && "new function already has MachineFunctionInfo");
-  if (!OrigMF.MFInfo)
-    return nullptr;
-
-  return OrigMF.MFInfo->clone(Allocator, *this, Src2DstMBB);
-}
-
 MachineFunction::~MachineFunction() {
   clear();
 }
@@ -341,16 +331,6 @@ MachineFunction::addFrameInst(const MCCFIInstruction &Inst) {
   return FrameInstructions.size() - 1;
 }
 
-void MachineFunction::replaceFrameInstRegister(MCRegister FromReg,
-                                               MCRegister ToReg) {
-  const MCRegisterInfo *MCRI = Ctx.getRegisterInfo();
-  unsigned DwarfFromReg = MCRI->getDwarfRegNum(FromReg, false);
-  unsigned DwarfToReg = MCRI->getDwarfRegNum(ToReg, false);
-
-  for (MCCFIInstruction &Inst : FrameInstructions)
-    Inst.replaceRegister(DwarfFromReg, DwarfToReg);
-}
-
 /// This discards all of the MachineBasicBlock numbers and recomputes them.
 /// This guarantees that the MBB numbers are sequential, dense, and match the
 /// ordering of the blocks within the function.  If a specific MachineBasicBlock
@@ -390,53 +370,6 @@ void MachineFunction::RenumberBlocks(MachineBasicBlock *MBB) {
   // numbering, shrink MBBNumbering now.
   assert(BlockNo <= MBBNumbering.size() && "Mismatch!");
   MBBNumbering.resize(BlockNo);
-}
-
-int64_t MachineFunction::estimateFunctionSizeInBytes() {
-  const TargetInstrInfo &TII = *getSubtarget().getInstrInfo();
-  const Align FunctionAlignment = getAlignment();
-  MachineFunction::iterator MBBI = begin(), E = end();
-  /// Offset - Distance from the beginning of the function to the end
-  /// of the basic block.
-  int64_t Offset = 0;
-
-  for (; MBBI != E; ++MBBI) {
-    const Align Alignment = MBBI->getAlignment();
-    int64_t BlockSize = 0;
-
-    for (auto &MI : *MBBI) {
-      BlockSize += TII.getInstSizeInBytes(MI);
-    }
-
-    int64_t OffsetBB;
-    if (Alignment <= FunctionAlignment) {
-      OffsetBB = alignTo(Offset, Alignment);
-    } else {
-      // The alignment of this MBB is larger than the function's alignment, so
-      // we can't tell whether or not it will insert nops. Assume that it will.
-      OffsetBB = alignTo(Offset, Alignment) + Alignment.value() -
-                 FunctionAlignment.value();
-    }
-    Offset = OffsetBB + BlockSize;
-  }
-
-  return Offset;
-}
-
-/// This method iterates over the basic blocks and assigns their IsBeginSection
-/// and IsEndSection fields. This must be called after MBB layout is finalized
-/// and the SectionID's are assigned to MBBs.
-void MachineFunction::assignBeginEndSections() {
-  front().setIsBeginSection();
-  auto CurrentSectionID = front().getSectionID();
-  for (auto MBBI = std::next(begin()), E = end(); MBBI != E; ++MBBI) {
-    if (MBBI->getSectionID() == CurrentSectionID)
-      continue;
-    MBBI->setIsBeginSection();
-    std::prev(MBBI)->setIsEndSection();
-    CurrentSectionID = MBBI->getSectionID();
-  }
-  back().setIsEndSection();
 }
 
 /// Allocate a new MachineInstr. Use this instead of `new MachineInstr'.
@@ -637,12 +570,6 @@ uint32_t *MachineFunction::allocateRegMask() {
   uint32_t *Mask = Allocator.Allocate<uint32_t>(Size);
   memset(Mask, 0, Size * sizeof(Mask[0]));
   return Mask;
-}
-
-ArrayRef<int> MachineFunction::allocateShuffleMask(ArrayRef<int> Mask) {
-  int* AllocMask = Allocator.Allocate<int>(Mask.size());
-  copy(Mask, AllocMask);
-  return {AllocMask, Mask.size()};
 }
 
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
@@ -1010,10 +937,6 @@ void MachineFunction::moveAdditionalCallInfo(const MachineInstr *Old,
     CalledGlobalsInfo.erase(CGIt);
     CalledGlobalsInfo[New] = std::move(CGInfo);
   }
-}
-
-void MachineFunction::setDebugInstrNumberingCount(unsigned Num) {
-  DebugInstrNumberingCount = Num;
 }
 
 void MachineFunction::makeDebugValueSubstitution(DebugInstrOperandPair A,
