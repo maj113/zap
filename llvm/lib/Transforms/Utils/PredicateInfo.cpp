@@ -15,14 +15,12 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/AssumptionCache.h"
-#include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/BundleAttributes.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/FormattedStream.h"
 using namespace llvm;
 using namespace PatternMatch;
 
@@ -689,8 +687,7 @@ PredicateInfoBuilder::getValueInfo(Value *Operand) const {
 }
 
 PredicateInfo::PredicateInfo(Function &F, DominatorTree &DT,
-                             AssumptionCache &AC, BumpPtrAllocator &Allocator)
-    : F(F) {
+                             AssumptionCache &AC, BumpPtrAllocator &Allocator) {
   PredicateInfoBuilder Builder(*this, F, DT, AC, Allocator);
   Builder.buildPredicateInfo();
 }
@@ -755,55 +752,5 @@ std::optional<PredicateConstraint> PredicateBase::getConstraint() const {
     return {{CmpInst::ICMP_EQ, cast<PredicateSwitch>(this)->CaseValue}};
   }
   llvm_unreachable("Unknown predicate type");
-}
-
-/// An assembly annotator class to print PredicateInfo information in
-/// comments.
-class PredicateInfoAnnotatedWriter : public AssemblyAnnotationWriter {
-  friend class PredicateInfo;
-  const PredicateInfo *PredInfo;
-
-public:
-  PredicateInfoAnnotatedWriter(const PredicateInfo *M) : PredInfo(M) {}
-
-  void emitBasicBlockStartAnnot(const BasicBlock *BB,
-                                formatted_raw_ostream &OS) override {}
-
-  void emitInstructionAnnot(const Instruction *I,
-                            formatted_raw_ostream &OS) override {
-    if (const auto *PI = PredInfo->getPredicateInfoFor(I)) {
-      if (const auto *PB = dyn_cast<PredicateBranch>(PI)) {
-        OS << "; branch predicate info { TrueEdge: " << PB->TrueEdge
-           << " Comparison:" << *PB->Condition << " Edge: [";
-        PB->From->printAsOperand(OS);
-        OS << ",";
-        PB->To->printAsOperand(OS);
-        OS << "]";
-      } else if (const auto *PS = dyn_cast<PredicateSwitch>(PI)) {
-        OS << "; switch predicate info { CaseValue: " << *PS->CaseValue
-           << " Edge: [";
-        PS->From->printAsOperand(OS);
-        OS << ",";
-        PS->To->printAsOperand(OS);
-        OS << "]";
-      } else if (const auto *PA = dyn_cast<PredicateAssume>(PI)) {
-        OS << "; assume predicate info {";
-        if (auto *PBA = dyn_cast<PredicateBundleAssume>(PA)) {
-          OS << " Attribute: " << getNameFromBundleAttr(PBA->AttrKind);
-        } else {
-          assert(isa<PredicateConditionAssume>(PA));
-          OS << " Comparison:" << *PA->Condition;
-        }
-      }
-      OS << ", RenamedOp: ";
-      PI->RenamedOp->printAsOperand(OS, false);
-      OS << " }\n";
-    }
-  }
-};
-
-void PredicateInfo::print(raw_ostream &OS) const {
-  PredicateInfoAnnotatedWriter Writer(this);
-  F.print(OS, &Writer);
 }
 }
