@@ -104,7 +104,7 @@ Retained source directories (fork point → zap/main; tests, docs and the like a
 | lld/include, lld/Common, lld/tools, lld/cmake | 40 | 3,310 | 34 | 2,778 |
 | llvm/lib/LTO | 7 | 6,145 | 3 | 1,018 |
 | llvm/cmake (all) | 55 | 12,684 | 39 | 9,839 |
-| other retained llvm/lib libraries (ToolDrivers, WindowsDriver, WindowsManifest, Bitstream, IRReader, CodeGenTypes, IRPrinter) | 21 | 3,509 | 18 | 2,997 |
+| other retained llvm/lib libraries (WindowsDriver, WindowsManifest, Bitstream, IRReader, CodeGenTypes, IRPrinter; ToolDrivers deleted in pass 2) | 21 | 3,509 | 18 | 2,997 |
 
 Every removed library of llvm/lib: ExecutionEngine (203 files / 66,494 lines), DWARFLinker, ObjectYAML,
 AsmParser, ObjCopy, CAS, MCA, SandboxIR, FileCheck, XRay, FuzzMutate, CGData, DWP, InterfaceStub,
@@ -148,12 +148,10 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `Frontend/HLSL` | HLSL resources, root signatures and semantic signatures used by clang's HLSL AST, Parse, Sema and CodeGen; Phase 2 with HLSL. Root-signature metadata is deleted. |
 | `Frontend/Offloading` | Only `emitOffloadingEntry` remains (clang CUDA/HIP registration, OMPIRBuilder); Phase 2 with CUDA/HIP/OpenMP offloading. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
-| `ToolDrivers/llvm-lib` | `lld-link /lib` only, until ZapLld removes that mode; then deleted. |
 | `WindowsDriver` | MSVC and Windows SDK discovery for the clang driver and lld-link. |
 | `WindowsManifest` | Manifest merging in lld-link (`/manifest:embed`). |
 | `WindowsResource` (headers) | `.res` to COFF conversion in lld-link. |
 | `ABI` | The ABI lowering library used by clang CodeGen (X86 and AArch64 only). |
-| `Remarks` | Still used by the IR remark streamer (`LLVMRemarkStreamer`, LLVMContext) and clang's `-Rpass` plumbing; remark files are gone from clang, LTO and lld. Phase 2: fold the in-memory remark diagnostics into IR and delete the library. |
 
 ### Support
 
@@ -385,12 +383,9 @@ Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers an
 build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
 
 - Support tool infrastructure still called by retained code: `STATISTIC`, `DebugCounter`, `Timer`
-  and `-ftime-report`, `TimeProfiler` (still used in IR `Module`/`Verifier`/`AutoUpgrade`/
-  `DebugInfo`/`LegacyPassManager`, Analysis `LoopPass`, Bitcode `MetadataLoader`, Transforms
-  `WholeProgramDevirt` and Coroutines), `GraphWriter`, `CommandLine`'s global option registry and
-  the TableGen'd library options. They go once their callers are cut; then the `-mllvm` entry
-  points call `parseBackendOption` directly.
-- `Remarks`: clang no longer has `-fdiagnostics-hotness-threshold` (its last user); the library can go.
+  and `-ftime-report`, `GraphWriter`, `CommandLine`'s global option registry and the TableGen'd
+  library options. They go once their callers are cut; then the `-mllvm` entry points call
+  `parseBackendOption` directly. (`TimeProfiler`, `Remarks` and `ToolDrivers/llvm-lib` are deleted.)
 - `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` plumbing (snmalloc, mimalloc): keep rpmalloc until
   a measured replacement exists; delete the other allocators' plumbing after ZapImports' Support
   CMake change. `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
