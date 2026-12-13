@@ -24,6 +24,7 @@
 #include "llvm/Support/VersionTuple.h"
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
