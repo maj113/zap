@@ -74,17 +74,6 @@ tok::ObjCKeywordKind Token::getObjCKeywordID() const {
   return specId ? specId->getObjCKeywordID() : tok::objc_not_keyword;
 }
 
-bool Token::isModuleContextualKeyword(bool AllowExport) const {
-  if (AllowExport && is(tok::kw_export))
-    return true;
-  if (isOneOf(tok::kw_import, tok::kw_module))
-    return true;
-  if (isNot(tok::identifier))
-    return false;
-  const auto *II = getIdentifierInfo();
-  return II->isImportKeyword() || II->isModuleKeyword();
-}
-
 /// Determine whether the token kind starts a simple-type-specifier.
 bool Token::isSimpleTypeSpecifier(const LangOptions &LangOpts) const {
   switch (getKind()) {
@@ -1898,8 +1887,7 @@ bool Lexer::LexIdentifierContinue(Token &Result, const char *CurPtr) {
 
   // Finally, now that we know we have an identifier, pass this off to the
   // preprocessor, which may macro expand it or something.
-  if (II->isHandleIdentifierCase() || II->isModuleKeyword() ||
-      II->isImportKeyword() || II->getTokenID() == tok::kw_export)
+  if (II->isHandleIdentifierCase())
     return PP->HandleIdentifier(Result);
 
   return true;

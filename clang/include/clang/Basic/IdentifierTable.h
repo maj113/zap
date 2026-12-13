@@ -189,14 +189,6 @@ class alignas(IdentifierInfoAlignment) IdentifierInfo {
   LLVM_PREFERRED_TYPE(bool)
   unsigned OutOfDate : 1;
 
-  // True if this is the 'import' contextual keyword.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned IsModulesImport : 1;
-
-  // True if this is the 'module' contextual keyword.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned IsModulesDecl : 1;
-
   // True if this is a deprecated macro.
   LLVM_PREFERRED_TYPE(bool)
   unsigned IsDeprecatedMacro : 1;
@@ -228,9 +220,7 @@ class alignas(IdentifierInfoAlignment) IdentifierInfo {
         IsFutureCompatKeyword(false), IsPoisoned(false),
         IsCPPOperatorKeyword(false), NeedsHandleIdentifier(false),
         IsFromAST(false), ChangedAfterLoad(false), FEChangedAfterLoad(false),
-        RevertedTokenID(false), OutOfDate(false), IsModulesImport(false),
-        IsModulesDecl(false),
-        IsDeprecatedMacro(false), IsRestrictExpansion(false), IsFinal(false),
+        RevertedTokenID(false), OutOfDate(false), IsDeprecatedMacro(false), IsRestrictExpansion(false), IsFinal(false),
         IsKeywordInCpp(false) {}
 
 public:
@@ -531,29 +521,6 @@ public:
       RecomputeNeedsHandleIdentifier();
   }
 
-  /// Determine whether this is the contextual keyword \c import.
-  bool isImportKeyword() const { return IsModulesImport; }
-
-  /// Set whether this identifier is the contextual keyword \c import.
-  void setKeywordImport(bool Val) {
-    IsModulesImport = Val;
-    if (Val)
-      NeedsHandleIdentifier = true;
-    else
-      RecomputeNeedsHandleIdentifier();
-  }
-
-  /// Determine whether this is the contextual keyword \c module.
-  bool isModuleKeyword() const { return IsModulesDecl; }
-
-  /// Set whether this identifier is the contextual keyword \c module.
-  void setModuleKeyword(bool Val) {
-    IsModulesDecl = Val;
-    if (Val)
-      NeedsHandleIdentifier = true;
-    else
-      RecomputeNeedsHandleIdentifier();
-  }
 
   /// Return true if this identifier is an editor placeholder.
   ///
@@ -598,7 +565,7 @@ private:
   void RecomputeNeedsHandleIdentifier() {
     NeedsHandleIdentifier = isPoisoned() || hasMacroDefinition() ||
                             isExtensionToken() || isFutureCompatKeyword() ||
-                            isOutOfDate() || isImportKeyword();
+                            isOutOfDate();
   }
 };
 
@@ -765,12 +732,6 @@ public:
     // Make sure getName() knows how to find the IdentifierInfo
     // contents.
     II->Entry = &Entry;
-
-    // If this is the 'import' or 'module' contextual keyword, mark it as such.
-    if (Name == "import")
-      II->setKeywordImport(true);
-    else if (Name == "module")
-      II->setModuleKeyword(true);
     return *II;
   }
 

@@ -776,9 +776,8 @@ void PrintPPOutputPPCallbacks::HandleWhitespaceBeforeTok(const Token &Tok,
   // These tokens are not expanded to anything and don't need whitespace before
   // them.
   if (Tok.is(tok::eof) ||
-      (Tok.isAnnotation() && !Tok.is(tok::annot_header_unit) &&
-       !Tok.is(tok::annot_module_begin) && !Tok.is(tok::annot_module_end) &&
-       !Tok.is(tok::annot_embed) && !Tok.is(tok::annot_module_name)))
+      (Tok.isAnnotation() && !Tok.is(tok::annot_module_begin) &&
+       !Tok.is(tok::annot_module_end) && !Tok.is(tok::annot_embed)))
     return;
 
   // EmittedDirectiveOnThisLine takes priority over RequireSameLine.
@@ -913,7 +912,6 @@ static void PrintPreprocessedTokens(Preprocessor &PP, Token &Tok,
                       !PP.getCommentRetentionState();
 
   bool IsStartOfLine = false;
-  bool IsCXXModuleDirective = false;
   char Buffer[256];
   while (true) {
     // Two lines joined with line continuation ('\' as last character on the
@@ -967,17 +965,6 @@ static void PrintPreprocessedTokens(Preprocessor &PP, Token &Tok,
       PP.Lex(Tok);
       IsStartOfLine = true;
       continue;
-    } else if (Tok.is(tok::annot_header_unit)) {
-      // This is a header-name that has been (effectively) converted into a
-      // module-name, print them inside quote.
-      // FIXME: The module name could contain non-identifier module name
-      // components and OS specific file paths components. We don't have a good
-      // way to round-trip those.
-      Module *M = reinterpret_cast<Module *>(Tok.getAnnotationValue());
-      std::string Name = M->getFullModuleName();
-      *Callbacks->OS << '"';
-      Callbacks->OS->write_escaped(Name);
-      *Callbacks->OS << '"';
     } else if (Tok.is(tok::annot_embed)) {
       // Manually explode the binary data out to a stream of comma-delimited
       // integer values. If the user passed -dE, that is handled by the
@@ -997,37 +984,9 @@ static void PrintPreprocessedTokens(Preprocessor &PP, Token &Tok,
         *Callbacks->OS << static_cast<int>(Byte);
         PrintComma = true;
       }
-    } else if (Tok.is(tok::annot_module_name)) {
-      auto *NameLoc = static_cast<ModuleNameLoc *>(Tok.getAnnotationValue());
-      *Callbacks->OS << NameLoc->str();
     } else if (Tok.isAnnotation()) {
       // Ignore annotation tokens created by pragmas - the pragmas themselves
       // will be reproduced in the preprocessed output.
-      PP.Lex(Tok);
-      continue;
-    } else if (PP.getLangOpts().CPlusPlusModules && Tok.is(tok::kw_import) &&
-               !Callbacks->GetPrevToken().is(tok::at)) {
-      assert(!IsCXXModuleDirective && "Is an import directive being printed?");
-      IsCXXModuleDirective = true;
-      IsStartOfLine = false;
-      *Callbacks->OS << tok::getPPKeywordSpelling(
-          tok::pp___preprocessed_import);
-      PP.Lex(Tok);
-      continue;
-    } else if (PP.getLangOpts().CPlusPlusModules && Tok.is(tok::kw_module)) {
-      assert(!IsCXXModuleDirective && "Is an module directive being printed?");
-      IsCXXModuleDirective = true;
-      IsStartOfLine = false;
-      *Callbacks->OS << tok::getPPKeywordSpelling(
-          tok::pp___preprocessed_module);
-      PP.Lex(Tok);
-      continue;
-    } else if (PP.getLangOpts().CPlusPlusModules && IsCXXModuleDirective &&
-               Tok.is(tok::semi)) {
-      IsCXXModuleDirective = false;
-      IsStartOfLine = true;
-      *Callbacks->OS << ';';
-      Callbacks->setEmittedTokensOnThisLine();
       PP.Lex(Tok);
       continue;
     } else if (IdentifierInfo *II = Tok.getIdentifierInfo()) {
