@@ -44,13 +44,9 @@
 #include "llvm/Support/UndefPoison.h"
 #include <cassert>
 #include <cstdint>
-#include <functional>
-#include <map>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -353,32 +349,6 @@ public:
 
     /// The node N that was inserted.
     virtual void NodeInserted(SDNode *N);
-  };
-
-  struct LLVM_ABI DAGNodeDeletedListener : public DAGUpdateListener {
-    std::function<void(SDNode *, SDNode *)> Callback;
-
-    DAGNodeDeletedListener(SelectionDAG &DAG,
-                           std::function<void(SDNode *, SDNode *)> Callback)
-        : DAGUpdateListener(DAG), Callback(std::move(Callback)) {}
-
-    void NodeDeleted(SDNode *N, SDNode *E) override { Callback(N, E); }
-
-   private:
-    virtual void anchor();
-  };
-
-  struct LLVM_ABI DAGNodeInsertedListener : public DAGUpdateListener {
-    std::function<void(SDNode *)> Callback;
-
-    DAGNodeInsertedListener(SelectionDAG &DAG,
-                            std::function<void(SDNode *)> Callback)
-        : DAGUpdateListener(DAG), Callback(std::move(Callback)) {}
-
-    void NodeInserted(SDNode *N) override { Callback(N); }
-
-  private:
-    virtual void anchor();
   };
 
   /// Help to insert SDNodeFlags automatically in transforming. Use
@@ -2597,13 +2567,15 @@ private:
                      FoldingSetInsertToken &InsertToken);
 
   /// Maps to auto-CSE operations.
-  std::vector<CondCodeSDNode*> CondCodeNodes;
+  CondCodeSDNode *CondCodeNodes[ISD::SETCC_INVALID + 1] = {};
 
-  std::vector<SDNode*> ValueTypeNodes;
-  std::map<EVT, SDNode*, EVT::compareRawBits> ExtendedValueTypeNodes;
+  SDNode *ValueTypeNodes[MVT::Any + 1] = {};
+  /// Extended value types by their IR type.
+  DenseMap<Type *, SDNode *> ExtendedValueTypeNodes;
   StringMap<SDNode*> ExternalSymbols;
 
-  std::map<std::pair<std::string, unsigned>, SDNode *> TargetExternalSymbols;
+  /// Keyed by the symbol text the node itself points to, and the flags.
+  DenseMap<std::pair<StringRef, unsigned>, SDNode *> TargetExternalSymbols;
   DenseMap<MCSymbol *, SDNode *> MCSymbols;
 
   FlagInserter *Inserter = nullptr;

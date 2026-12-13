@@ -97,9 +97,6 @@ void SelectionDAG::DAGUpdateListener::NodeDeleted(SDNode*, SDNode*) {}
 void SelectionDAG::DAGUpdateListener::NodeUpdated(SDNode*) {}
 void SelectionDAG::DAGUpdateListener::NodeInserted(SDNode *) {}
 
-void SelectionDAG::DAGNodeDeletedListener::anchor() {}
-void SelectionDAG::DAGNodeInsertedListener::anchor() {}
-
 #define DEBUG_TYPE "selectiondag"
 
 // The DAG combiner's limit of steps when searching the DAG for predecessor
@@ -345,7 +342,7 @@ bool ISD::isFreezeUndef(const SDNode *N) {
 
 template <typename ConstNodeType>
 bool ISD::matchUnaryPredicateImpl(SDValue Op, const APInt &DemandedElts,
-                                  std::function<bool(ConstNodeType *)> Match,
+                                  function_ref<bool(ConstNodeType *)> Match,
                                   bool AllowUndefs, bool AllowTruncation) {
   // FIXME: Add support for scalar UNDEF cases?
   if (auto *C = dyn_cast<ConstNodeType>(Op))
@@ -379,14 +376,14 @@ bool ISD::matchUnaryPredicateImpl(SDValue Op, const APInt &DemandedElts,
 }
 // Build used template types.
 template bool ISD::matchUnaryPredicateImpl<ConstantSDNode>(
-    SDValue, const APInt &, std::function<bool(ConstantSDNode *)>, bool, bool);
+    SDValue, const APInt &, function_ref<bool(ConstantSDNode *)>, bool, bool);
 template bool ISD::matchUnaryPredicateImpl<ConstantFPSDNode>(
-    SDValue, const APInt &, std::function<bool(ConstantFPSDNode *)>, bool,
+    SDValue, const APInt &, function_ref<bool(ConstantFPSDNode *)>, bool,
     bool);
 
 bool ISD::matchBinaryPredicate(
     SDValue LHS, SDValue RHS, const APInt &DemandedElts,
-    std::function<bool(ConstantSDNode *, ConstantSDNode *)> Match,
+    function_ref<bool(ConstantSDNode *, ConstantSDNode *)> Match,
     bool AllowUndefs, bool AllowTypeMismatch) {
   if (!AllowTypeMismatch && LHS.getValueType() != RHS.getValueType())
     return false;
@@ -1122,8 +1119,8 @@ bool SelectionDAG::RemoveNodeFromCSEMaps(SDNode *N) {
     break;
   case ISD::TargetExternalSymbol: {
     ExternalSymbolSDNode *ESN = cast<ExternalSymbolSDNode>(N);
-    Erased = TargetExternalSymbols.erase(std::pair<std::string, unsigned>(
-        ESN->getSymbol(), ESN->getTargetFlags()));
+    Erased = TargetExternalSymbols.erase(
+        {StringRef(ESN->getSymbol()), ESN->getTargetFlags()});
     break;
   }
   case ISD::MCSymbol: {
@@ -1134,7 +1131,7 @@ bool SelectionDAG::RemoveNodeFromCSEMaps(SDNode *N) {
   case ISD::VALUETYPE: {
     EVT VT = cast<VTSDNode>(N)->getVT();
     if (VT.isExtended()) {
-      Erased = ExtendedValueTypeNodes.erase(VT);
+      Erased = ExtendedValueTypeNodes.erase(VT.getTypeForEVT(*Context));
     } else {
       Erased = ValueTypeNodes[VT.getSimpleVT().SimpleTy] != nullptr;
       ValueTypeNodes[VT.getSimpleVT().SimpleTy] = nullptr;
@@ -1845,12 +1842,9 @@ SDValue SelectionDAG::getBasicBlock(MachineBasicBlock *MBB) {
 }
 
 SDValue SelectionDAG::getValueType(EVT VT) {
-  if (VT.isSimple() && (unsigned)VT.getSimpleVT().SimpleTy >=
-      ValueTypeNodes.size())
-    ValueTypeNodes.resize(VT.getSimpleVT().SimpleTy+1);
-
-  SDNode *&N = VT.isExtended() ?
-    ExtendedValueTypeNodes[VT] : ValueTypeNodes[VT.getSimpleVT().SimpleTy];
+  SDNode *&N = VT.isExtended()
+                   ? ExtendedValueTypeNodes[VT.getTypeForEVT(*Context)]
+                   : ValueTypeNodes[VT.getSimpleVT().SimpleTy];
 
   if (N) return SDValue(N, 0);
   N = newSDNode<VTSDNode>(VT);
@@ -1882,8 +1876,7 @@ SDValue SelectionDAG::getMCSymbol(MCSymbol *Sym, EVT VT) {
 
 SDValue SelectionDAG::getTargetExternalSymbol(const char *Sym, EVT VT,
                                               unsigned TargetFlags) {
-  SDNode *&N =
-      TargetExternalSymbols[std::pair<std::string, unsigned>(Sym, TargetFlags)];
+  SDNode *&N = TargetExternalSymbols[{StringRef(Sym), TargetFlags}];
   if (N) return SDValue(N, 0);
   N = newSDNode<ExternalSymbolSDNode>(true, Sym, TargetFlags, getVTList(VT));
   InsertNode(N);
@@ -1891,9 +1884,6 @@ SDValue SelectionDAG::getTargetExternalSymbol(const char *Sym, EVT VT,
 }
 
 SDValue SelectionDAG::getCondCode(ISD::CondCode Cond) {
-  if ((unsigned)Cond >= CondCodeNodes.size())
-    CondCodeNodes.resize(Cond+1);
-
   if (!CondCodeNodes[Cond]) {
     auto *N = newSDNode<CondCodeSDNode>(Cond);
     CondCodeNodes[Cond] = N;
@@ -9457,7 +9447,7 @@ getMemcpyLoadsAndStores(SelectionDAG &DAG, const SDLoc &dl, SDValue Chain,
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   const DataLayout &DL = DAG.getDataLayout();
   LLVMContext &C = *DAG.getContext();
-  std::vector<EVT> MemOps;
+  SmallVector<EVT, 8> MemOps;
   bool DstAlignCanChange = false;
   MachineFunction &MF = DAG.getMachineFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -9655,7 +9645,7 @@ static SDValue getMemmoveLoadsAndStores(
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   const DataLayout &DL = DAG.getDataLayout();
   LLVMContext &C = *DAG.getContext();
-  std::vector<EVT> MemOps;
+  SmallVector<EVT, 8> MemOps;
   bool DstAlignCanChange = false;
   MachineFunction &MF = DAG.getMachineFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -9825,7 +9815,7 @@ static SDValue getMemsetStores(SelectionDAG &DAG, const SDLoc &dl,
   // Expand memset to a series of load/store ops if the size operand
   // falls below a certain threshold.
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  std::vector<EVT> MemOps;
+  SmallVector<EVT, 8> MemOps;
   bool DstAlignCanChange = false;
   LLVMContext &C = *DAG.getContext();
   MachineFunction &MF = DAG.getMachineFunction();
@@ -13143,25 +13133,27 @@ MemSDNode::MemSDNode(
 
 namespace {
 
-  struct EVTArray {
-    std::vector<EVT> VTs;
+/// Every simple value type as an EVT, indexed by its SimpleValueType.
+struct SimpleVTTable {
+  EVT VTs[MVT::VALUETYPE_SIZE];
+};
 
-    EVTArray() {
-      VTs.reserve(MVT::VALUETYPE_SIZE);
-      for (unsigned i = 0; i < MVT::VALUETYPE_SIZE; ++i)
-        VTs.push_back(MVT((MVT::SimpleValueType)i));
-    }
-  };
+constexpr SimpleVTTable makeSimpleVTTable() {
+  SimpleVTTable T;
+  for (unsigned i = 0; i < MVT::VALUETYPE_SIZE; ++i)
+    T.VTs[i] = MVT((MVT::SimpleValueType)i);
+  return T;
+}
+
+constexpr SimpleVTTable SimpleVTs = makeSimpleVTTable();
 
 } // end anonymous namespace
 
 /// getValueTypeList - Return a pointer to the specified value type.
 ///
 const EVT *SDNode::getValueTypeList(MVT VT) {
-  static EVTArray SimpleVTArray;
-
   assert(VT < MVT::VALUETYPE_SIZE && "Value type out of range!");
-  return &SimpleVTArray.VTs[VT.SimpleTy];
+  return &SimpleVTs.VTs[VT.SimpleTy];
 }
 
 /// hasAnyUseOfValue - Return true if there are any use of the indicated

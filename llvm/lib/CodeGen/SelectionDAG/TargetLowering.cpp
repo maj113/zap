@@ -269,7 +269,7 @@ TargetLowering::makeLibCall(SelectionDAG &DAG, RTLIB::LibcallImpl LibcallImpl,
 }
 
 bool TargetLowering::findOptimalMemOpLowering(
-    LLVMContext &Context, std::vector<EVT> &MemOps, unsigned Limit,
+    LLVMContext &Context, SmallVectorImpl<EVT> &MemOps, unsigned Limit,
     const MemOp &Op, unsigned DstAS, unsigned SrcAS,
     const AttributeList &FuncAttributes, EVT *LargestVT) const {
   EVT VT = getOptimalMemOpType(Context, Op, FuncAttributes);
@@ -7434,7 +7434,7 @@ SDValue TargetLowering::BuildUDIV(SDNode *N, SelectionDAG &DAG,
 /// do match predicate with AlternativeReplacement value.
 static void
 turnVectorIntoSplatVector(MutableArrayRef<SDValue> Values,
-                          std::function<bool(SDValue)> Predicate,
+                          function_ref<bool(SDValue)> Predicate,
                           SDValue AlternativeReplacement = SDValue()) {
   SDValue Replacement;
   // Is there a value for which the Predicate does *NOT* match? What is it?
