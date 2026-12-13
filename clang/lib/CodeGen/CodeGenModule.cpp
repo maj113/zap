@@ -788,7 +788,7 @@ static bool isStackProtectorOn(const LangOptions &LangOpts,
   return LangOpts.getStackProtector() == Mode;
 }
 
-std::optional<llvm::Attribute::AttrKind>
+llvm::Attribute::AttrKind
 CodeGenModule::StackProtectorAttribute(const Decl *D) const {
   if (D && D->hasAttr<NoStackProtectorAttr>())
     ; // Do nothing.
@@ -801,7 +801,7 @@ CodeGenModule::StackProtectorAttribute(const Decl *D) const {
     return llvm::Attribute::StackProtectStrong;
   else if (isStackProtectorOn(LangOpts, getTriple(), LangOptions::SSPReq))
     return llvm::Attribute::StackProtectReq;
-  return std::nullopt;
+  return llvm::Attribute::None;
 }
 
 void CodeGenModule::Release() {
@@ -2045,10 +2045,9 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
   if (!CodeGenUtils::hasUnwindExceptions(LangOpts))
     B.addAttribute(llvm::Attribute::NoUnwind);
 
-  if (std::optional<llvm::Attribute::AttrKind> Attr =
-          StackProtectorAttribute(D)) {
-    B.addAttribute(*Attr);
-  }
+  if (llvm::Attribute::AttrKind Attr = StackProtectorAttribute(D);
+      Attr != llvm::Attribute::None)
+    B.addAttribute(Attr);
 
   if (!D) {
     // If we don't have a declaration to control inlining, the function isn't

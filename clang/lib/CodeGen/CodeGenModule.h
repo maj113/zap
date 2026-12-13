@@ -1523,8 +1523,8 @@ public:
     return llvm::ConstantExpr::getPointerCast(Src, DestTy);
   }
 
-  std::optional<llvm::Attribute::AttrKind>
-  StackProtectorAttribute(const Decl *D) const;
+  /// The stack protector attribute for D, or llvm::Attribute::None.
+  llvm::Attribute::AttrKind StackProtectorAttribute(const Decl *D) const;
 
   std::string getPFPFieldName(const FieldDecl *FD);
   llvm::GlobalValue *getPFPDeactivationSymbol(const FieldDecl *FD);
