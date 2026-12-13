@@ -95,6 +95,31 @@ DEMANGLE_ABI bool nonMicrosoftDemangle(std::string_view MangledName,
                                        std::string &Result,
                                        bool CanHaveLeadingDot = true,
                                        bool ParseParams = true);
+
+/// "Partial" demangler. This supports demangling a string into an AST
+/// (typically an intermediate stage in itaniumDemangle) and querying certain
+/// properties or partially printing the demangled name.
+struct ItaniumPartialDemangler {
+  DEMANGLE_ABI ItaniumPartialDemangler();
+
+  /// Demangle into an AST. Subsequent calls to the rest of the member functions
+  /// implicitly operate on the AST this produces.
+  /// \return true on error, false otherwise
+  DEMANGLE_ABI bool partialDemangle(const char *MangledName);
+
+  /// Get the entire name of this function. Buf and N behave like the second
+  /// and third parameters to __cxa_demangle.
+  DEMANGLE_ABI char *getFunctionName(char *Buf, size_t *N) const;
+
+  /// If this symbol describes a function.
+  DEMANGLE_ABI bool isFunction() const;
+
+  DEMANGLE_ABI ~ItaniumPartialDemangler();
+
+private:
+  void *RootNode;
+  void *Context;
+};
 } // namespace llvm
 
 #endif
