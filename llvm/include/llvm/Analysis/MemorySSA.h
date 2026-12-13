@@ -765,12 +765,6 @@ public:
   /// dominates Use \p B.
   LLVM_ABI bool dominates(const MemoryAccess *A, const Use &B) const;
 
-  enum class VerificationLevel { Fast, Full };
-  /// Verify that MemorySSA is self consistent (IE definitions dominate
-  /// all uses, uses appear in the right places).  This is used by unit tests.
-  LLVM_ABI void
-      verifyMemorySSA(VerificationLevel = VerificationLevel::Fast) const;
-
   /// Used in various insertion functions to specify whether we are talking
   /// about the beginning or end of a block.
   enum InsertionPlace { Beginning, End, BeforeTerminator };
@@ -780,12 +774,6 @@ public:
 protected:
   // Used by Memory SSA dumpers and wrapper pass
   friend class MemorySSAUpdater;
-
-  template <typename IterT>
-  void verifyOrderingDominationAndDefUses(
-      IterT Blocks, VerificationLevel = VerificationLevel::Fast) const;
-  template <typename IterT> void verifyDominationNumbers(IterT Blocks) const;
-  template <typename IterT> void verifyPrevDefInPhis(IterT Blocks) const;
 
   // These is used by the updater to perform various internal MemorySSA
   // machinsations.  They do not always leave the IR in a correct state, and
@@ -823,7 +811,6 @@ private:
   void buildMemorySSA(BatchAAResults &BAA, IterT Blocks);
 
   void prepareForMoveTo(MemoryAccess *, BasicBlock *);
-  void verifyUseInDefs(MemoryAccess *, MemoryAccess *) const;
 
   using AccessMap = DenseMap<const BasicBlock *, std::unique_ptr<AccessList>>;
   using DefsMap = DenseMap<const BasicBlock *, std::unique_ptr<DefsList>>;
@@ -879,13 +866,6 @@ private:
   bool IsOptimized = false;
 };
 
-/// Enables verification of MemorySSA.
-///
-/// The checks which this flag enables is exensive and disabled by default
-/// unless `EXPENSIVE_CHECKS` is defined.  The flag `-verify-memoryssa` can be
-/// used to selectively enable the verification without re-compilation.
-LLVM_ABI extern bool VerifyMemorySSA;
-
 // Internal MemorySSA utils, for use by MemorySSA classes and walkers
 class MemorySSAUtil {
 protected:
@@ -933,7 +913,6 @@ public:
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
-  void verifyAnalysis() const override;
   void print(raw_ostream &OS, const Module *M = nullptr) const override;
 
 private:

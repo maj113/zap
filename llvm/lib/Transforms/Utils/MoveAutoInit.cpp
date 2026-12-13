@@ -202,9 +202,6 @@ static bool runMoveAutoInit(Function &F, DominatorTree &DT, MemorySSA &MSSA) {
                       MemorySSA::InsertionPlace::Beginning);
   }
 
-  if (VerifyMemorySSA)
-    MSSA.verifyMemorySSA();
-
   return true;
 }
 

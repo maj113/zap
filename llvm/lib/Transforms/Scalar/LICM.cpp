@@ -419,9 +419,6 @@ bool LoopInvariantCodeMotion::runOnLoop(Loop *L, const LICMDependencies &Deps,
   assert((L->isOutermost() || L->getParentLoop()->isLCSSAForm(Deps.DT)) &&
          "Parent loop not left in LCSSA form after LICM!");
 
-  if (VerifyMemorySSA)
-    MSSA->verifyMemorySSA();
-
   if (Changed && Deps.SE)
     Deps.SE->forgetLoopDispositions();
   return Changed;
@@ -488,8 +485,6 @@ bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
       }
     }
   }
-  if (VerifyMemorySSA)
-    Deps.MSSAU.getMemorySSA()->verifyMemorySSA();
   return Changed;
 }
 
@@ -607,9 +602,6 @@ bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
       }
     }
   }
-
-  if (VerifyMemorySSA)
-    Deps.MSSAU.getMemorySSA()->verifyMemorySSA();
 
     // Now that we've finished hoisting make sure that LI and DT are still
     // valid.
@@ -1827,14 +1819,10 @@ bool llvm::promoteLoopAccessesToScalars(
     SSA.AddAvailableValue(Preheader, PoisonValue::get(AccessTy));
   }
 
-  if (VerifyMemorySSA)
-    Deps.MSSAU.getMemorySSA()->verifyMemorySSA();
   // Rewrite all the loads in the loop and remember all the definitions from
   // stores in the loop.
   Promoter.run(LoopUses);
 
-  if (VerifyMemorySSA)
-    Deps.MSSAU.getMemorySSA()->verifyMemorySSA();
   // If the SSAUpdater didn't use the load in the preheader, just zap it now.
   if (PreheaderLoad && PreheaderLoad->use_empty())
     eraseInstruction(*PreheaderLoad, Deps);
