@@ -38,16 +38,6 @@
 using namespace llvm;
 using namespace llvm::bfi_detail;
 
-namespace llvm {
-} // namespace llvm
-
-unsigned llvm::getIterativeBFIMaxIterationsPerBlock(const LLVMContext &C) {
-  return getAnalysisOptions(C).iterative_bfi_max_iterations_per_block;
-}
-double llvm::getIterativeBFIPrecision(const LLVMContext &C) {
-  return getAnalysisOptions(C).iterative_bfi_precision;
-}
-
 ScaledNumber<uint64_t> BlockMass::toScaled() const {
   if (isFull())
     return ScaledNumber<uint64_t>(1, 0);
