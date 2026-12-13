@@ -19,7 +19,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -111,15 +110,6 @@ using namespace llvm;
 #define DEBUG_TYPE "isel"
 #define ISEL_DUMP_DEBUG_TYPE DEBUG_TYPE "-dump"
 
-STATISTIC(NumFastIselFailures, "Number of instructions fast isel failed on");
-STATISTIC(NumFastIselSuccess, "Number of instructions fast isel selected");
-STATISTIC(NumFastIselBlocks, "Number of blocks selected entirely by fast isel");
-STATISTIC(NumDAGBlocks, "Number of blocks selected using DAG");
-STATISTIC(NumDAGIselRetries,"Number of times dag isel has to try another path");
-STATISTIC(NumEntryBlocks, "Number of entry blocks encountered");
-STATISTIC(NumFastIselFailLowerArguments,
-          "Number of entry blocks where fast isel failed to lower arguments");
-
 static cl::opt<int> EnableFastISelAbort(
     "fast-isel-abort", cl::Hidden,
     cl::desc("Enable abort calls when \"fast\" instruction selection "
@@ -143,43 +133,6 @@ static cl::opt<bool>
     DumpSortedDAG("dump-sorted-dags", cl::Hidden,
                   cl::desc("Print DAGs with sorted nodes in debug dump"),
                   cl::init(false));
-
-static cl::opt<std::string>
-FilterDAGBasicBlockName("filter-view-dags", cl::Hidden,
-                        cl::desc("Only display the basic block whose name "
-                                 "matches this for all view-*-dags options"));
-static cl::opt<bool>
-ViewDAGCombine1("view-dag-combine1-dags", cl::Hidden,
-          cl::desc("Pop up a window to show dags before the first "
-                   "dag combine pass"));
-static cl::opt<bool>
-ViewLegalizeTypesDAGs("view-legalize-types-dags", cl::Hidden,
-          cl::desc("Pop up a window to show dags before legalize types"));
-static cl::opt<bool>
-    ViewDAGCombineLT("view-dag-combine-lt-dags", cl::Hidden,
-                     cl::desc("Pop up a window to show dags before the post "
-                              "legalize types dag combine pass"));
-static cl::opt<bool>
-    ViewLegalizeDAGs("view-legalize-dags", cl::Hidden,
-                     cl::desc("Pop up a window to show dags before legalize"));
-static cl::opt<bool>
-ViewDAGCombine2("view-dag-combine2-dags", cl::Hidden,
-          cl::desc("Pop up a window to show dags before the second "
-                   "dag combine pass"));
-static cl::opt<bool>
-ViewISelDAGs("view-isel-dags", cl::Hidden,
-          cl::desc("Pop up a window to show isel dags as they are selected"));
-static cl::opt<bool>
-ViewSchedDAGs("view-sched-dags", cl::Hidden,
-          cl::desc("Pop up a window to show sched dags as they are processed"));
-static cl::opt<bool>
-ViewSUnitDAGs("view-sunit-dags", cl::Hidden,
-      cl::desc("Pop up a window to show SUnit dags after they are processed"));
-#else
-static const bool ViewDAGCombine1 = false, ViewLegalizeTypesDAGs = false,
-                  ViewDAGCombineLT = false, ViewLegalizeDAGs = false,
-                  ViewDAGCombine2 = false, ViewISelDAGs = false,
-                  ViewSchedDAGs = false, ViewSUnitDAGs = false;
 #endif
 
 #ifndef NDEBUG
@@ -803,38 +756,18 @@ void SelectionDAGISel::ComputeLiveOutVRegInfo() {
 
 void SelectionDAGISel::CodeGenAndEmitDAG() {
   std::string BlockName;
-  bool MatchFilterBB = false;
-  (void)MatchFilterBB;
 
   // Pre-type legalization allow creation of any node types.
   CurDAG->NewNodesMustHaveLegalTypes = false;
 
 #ifndef NDEBUG
-  MatchFilterBB = (FilterDAGBasicBlockName.empty() ||
-                   FilterDAGBasicBlockName ==
-                       FuncInfo->MBB->getBasicBlock()->getName());
+  BlockName =
+      (MF->getName() + ":" + FuncInfo->MBB->getBasicBlock()->getName()).str();
 #endif
-#ifdef NDEBUG
-  if (ViewDAGCombine1 || ViewLegalizeTypesDAGs || ViewDAGCombineLT ||
-      ViewLegalizeDAGs || ViewDAGCombine2 || ViewISelDAGs || ViewSchedDAGs ||
-      ViewSUnitDAGs)
-#endif
-  {
-    BlockName =
-        (MF->getName() + ":" + FuncInfo->MBB->getBasicBlock()->getName()).str();
-  }
   ISEL_DUMP(dbgs() << "\nInitial selection DAG: "
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
             CurDAG->dump(DumpSortedDAG));
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  if (TTI->hasBranchDivergence())
-    CurDAG->VerifyDAGDivergence();
-#endif
-
-  if (ViewDAGCombine1 && MatchFilterBB)
-    CurDAG->viewGraph("dag-combine1 input for " + BlockName);
 
   // Run the DAG combiner in pre-legalize mode.
   {
@@ -846,15 +779,8 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                    << "'\n";
             CurDAG->dump(DumpSortedDAG));
 
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  if (TTI->hasBranchDivergence())
-    CurDAG->VerifyDAGDivergence();
-#endif
-
   // Second step, hack on the DAG until it only uses operations and types that
   // the target supports.
-  if (ViewLegalizeTypesDAGs && MatchFilterBB)
-    CurDAG->viewGraph("legalize-types input for " + BlockName);
 
   bool Changed;
   {
@@ -866,18 +792,10 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                    << "'\n";
             CurDAG->dump(DumpSortedDAG));
 
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  if (TTI->hasBranchDivergence())
-    CurDAG->VerifyDAGDivergence();
-#endif
-
   // Only allow creation of legal node types.
   CurDAG->NewNodesMustHaveLegalTypes = true;
 
   if (Changed) {
-    if (ViewDAGCombineLT && MatchFilterBB)
-      CurDAG->viewGraph("dag-combine-lt input for " + BlockName);
-
     // Run the DAG combiner in post-type-legalize mode.
     {
       CurDAG->Combine(AfterLegalizeTypes, getBatchAA(), OptLevel);
@@ -887,11 +805,6 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
               CurDAG->dump(DumpSortedDAG));
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-    if (TTI->hasBranchDivergence())
-      CurDAG->VerifyDAGDivergence();
-#endif
   }
 
   {
@@ -904,11 +817,6 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                      << "'\n";
               CurDAG->dump(DumpSortedDAG));
 
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-    if (TTI->hasBranchDivergence())
-      CurDAG->VerifyDAGDivergence();
-#endif
-
     {
       CurDAG->LegalizeTypes();
     }
@@ -917,14 +825,6 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
               CurDAG->dump(DumpSortedDAG));
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-    if (TTI->hasBranchDivergence())
-      CurDAG->VerifyDAGDivergence();
-#endif
-
-    if (ViewDAGCombineLT && MatchFilterBB)
-      CurDAG->viewGraph("dag-combine-lv input for " + BlockName);
 
     // Run the DAG combiner in post-type-legalize mode.
     {
@@ -935,15 +835,7 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                      << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                      << "'\n";
               CurDAG->dump(DumpSortedDAG));
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-    if (TTI->hasBranchDivergence())
-      CurDAG->VerifyDAGDivergence();
-#endif
   }
-
-  if (ViewLegalizeDAGs && MatchFilterBB)
-    CurDAG->viewGraph("legalize input for " + BlockName);
 
   {
     CurDAG->Legalize();
@@ -953,14 +845,6 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                    << printMBBReference(*FuncInfo->MBB) << " '" << BlockName
                    << "'\n";
             CurDAG->dump(DumpSortedDAG));
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  if (TTI->hasBranchDivergence())
-    CurDAG->VerifyDAGDivergence();
-#endif
-
-  if (ViewDAGCombine2 && MatchFilterBB)
-    CurDAG->viewGraph("dag-combine2 input for " + BlockName);
 
   // Run the DAG combiner in post-legalize mode.
   {
@@ -972,16 +856,8 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                    << "'\n";
             CurDAG->dump(DumpSortedDAG));
 
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  if (TTI->hasBranchDivergence())
-    CurDAG->VerifyDAGDivergence();
-#endif
-
   if (OptLevel != CodeGenOptLevel::None)
     ComputeLiveOutVRegInfo();
-
-  if (ViewISelDAGs && MatchFilterBB)
-    CurDAG->viewGraph("isel input for " + BlockName);
 
   // Third, instruction select all of the operations to machine code, adding the
   // code to the MachineBasicBlock.
@@ -994,17 +870,11 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
                    << "'\n";
             CurDAG->dump(DumpSortedDAG));
 
-  if (ViewSchedDAGs && MatchFilterBB)
-    CurDAG->viewGraph("scheduler input for " + BlockName);
-
   // Schedule machine code.
   ScheduleDAGSDNodes *Scheduler = CreateScheduler();
   {
     Scheduler->Run(CurDAG, FuncInfo->MBB);
   }
-
-  if (ViewSUnitDAGs && MatchFilterBB)
-    Scheduler->viewGraph();
 
   // Emit machine code to BB.  This can change 'BB' to the last block being
   // inserted into.
@@ -1461,7 +1331,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
   // Lower arguments up front. An RPO iteration always visits the entry block
   // first.
   assert(*RPOT.begin() == &Fn.getEntryBlock());
-  ++NumEntryBlocks;
 
   // Set up FuncInfo for ISel. Entry blocks never have PHIs.
   FuncInfo->MBB = FuncInfo->getMBB(&Fn.getEntryBlock());
@@ -1476,8 +1345,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
     FastIS->startNewBlock();
     if (!FastIS->lowerArguments()) {
       FastISelFailed = true;
-      // Fast isel failed to lower these arguments
-      ++NumFastIselFailLowerArguments;
 
       OptimizationRemarkMissed R("sdagisel", "FastISelFailure",
                                  Fn.getSubprogram(),
@@ -1574,8 +1441,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
       if (LLVMBB != &Fn.getEntryBlock())
         FastIS->startNewBlock();
 
-      unsigned NumFastIselRemaining = std::distance(Begin, End);
-
       // Do FastISel on as many instructions as possible.
       for (; BI != Begin; --BI) {
         const Instruction *Inst = &*std::prev(BI);
@@ -1583,7 +1448,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
         // If we no longer require this instruction, skip it.
         if (isFoldedOrDeadInstruction(Inst, *FuncInfo) ||
             ElidedArgCopyInstrs.count(Inst)) {
-          --NumFastIselRemaining;
           FastIS->handleDbgInfo(Inst);
           continue;
         }
@@ -1594,9 +1458,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
 
         // Try to select the instruction with FastISel.
         if (FastIS->selectInstruction(Inst)) {
-          --NumFastIselRemaining;
-          ++NumFastIselSuccess;
-
           FastIS->handleDbgInfo(Inst);
           // If fast isel succeeded, skip over all the folded instructions, and
           // then see if there is a load right before the selected instructions.
@@ -1615,8 +1476,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
                        << "FastISel folded load: " << *BeforeInst << "\n");
             FastIS->handleDbgInfo(BeforeInst);
             BI = std::next(BasicBlock::const_iterator(BeforeInst));
-            --NumFastIselRemaining;
-            ++NumFastIselSuccess;
           }
           continue;
         }
@@ -1643,10 +1502,8 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
           // If the call has operand bundles, then it's best if they are handled
           // together with the call instead of selecting the call as its own
           // block.
-          if (cast<CallInst>(Inst)->hasOperandBundles()) {
-            NumFastIselFailures += NumFastIselRemaining;
+          if (cast<CallInst>(Inst)->hasOperandBundles())
             break;
-          }
 
           if (!Inst->getType()->isVoidTy() && !Inst->getType()->isTokenTy() &&
               !Inst->use_empty()) {
@@ -1666,12 +1523,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
             --BI;
             break;
           }
-
-          // Recompute NumFastIselRemaining as Selection DAG instruction
-          // selection may have handled the call, input args, etc.
-          unsigned RemainingNow = std::distance(Begin, BI);
-          NumFastIselFailures += NumFastIselRemaining - RemainingNow;
-          NumFastIselRemaining = RemainingNow;
           continue;
         }
 
@@ -1696,8 +1547,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
         }
 
         reportFastISelFailure(*MF, *ORE, R, ShouldAbort);
-
-        NumFastIselFailures += NumFastIselRemaining;
         break;
       }
 
@@ -1711,11 +1560,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
       SDB->SPDescriptor.initialize(LLVMBB, FuncInfo->getMBB(LLVMBB),
                                    FunctionBasedInstrumentation);
     }
-
-    if (Begin != BI)
-      ++NumDAGBlocks;
-    else
-      ++NumFastIselBlocks;
 
     if (Begin != BI) {
       // Run SelectionDAG instruction selection on the remainder of the block
@@ -3213,7 +3057,6 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
             dbgs() << "  Skipped scope entry (due to false predicate) at "
                    << "index " << MatcherIndexOfPredicate << ", continuing at "
                    << FailIndex << "\n");
-        ++NumDAGIselRetries;
 
         // Otherwise, we know that this case of the Scope is guaranteed to fail,
         // move to the next case.
@@ -4192,7 +4035,6 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
     // find a case to check.
     LLVM_DEBUG(dbgs() << "  Match failed at index " << CurrentOpcodeIndex
                       << "\n");
-    ++NumDAGIselRetries;
     while (true) {
       if (MatchScopes.empty()) {
         CannotYetSelect(NodeToMatch);

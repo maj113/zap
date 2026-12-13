@@ -45,7 +45,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/Analysis.h"
@@ -110,12 +109,6 @@ using namespace llvm;
 using namespace PatternMatch;
 
 #define DEBUG_TYPE "isel"
-
-STATISTIC(NumFastIselSuccessIndependent, "Number of insts selected by "
-                                         "target-independent selector");
-STATISTIC(NumFastIselSuccessTarget, "Number of insts selected by "
-                                    "target-specific selector");
-STATISTIC(NumFastIselDead, "Number of dead insts removed on failure");
 
 /// Set the current block to which generated machine instructions will be
 /// appended.
@@ -426,7 +419,6 @@ void FastISel::removeDeadCode(MachineBasicBlock::iterator I,
     MachineInstr *Dead = &*I;
     ++I;
     Dead->eraseFromParent();
-    ++NumFastIselDead;
   }
   recomputeInsertPt();
 }
@@ -1255,7 +1247,6 @@ bool FastISel::selectInstruction(const Instruction *I) {
   // First, try doing target-independent selection.
   if (!SkipTargetIndependentISel) {
     if (selectOperator(I, I->getOpcode())) {
-      ++NumFastIselSuccessIndependent;
       MIMD = {};
       return true;
     }
@@ -1267,7 +1258,6 @@ bool FastISel::selectInstruction(const Instruction *I) {
   }
   // Next, try calling the target to attempt to handle the instruction.
   if (fastSelectInstruction(I)) {
-    ++NumFastIselSuccessTarget;
     MIMD = {};
     return true;
   }

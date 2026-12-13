@@ -407,12 +407,6 @@ private:
   /// This stack is maintained by DAGUpdateListener RAII.
   DAGUpdateListener *UpdateListeners = nullptr;
 
-  /// Implementation of setSubgraphColor.
-  /// Return whether we had to truncate the search.
-  bool setSubgraphColorHelper(SDNode *N, const char *Color,
-                              DenseSet<SDNode *> &visited,
-                              int level, bool &printed);
-
   template <typename SDNodeT, typename... ArgTypes>
   SDNodeT *newSDNode(ArgTypes &&... Args) {
     return new (NodeAllocator.template Allocate<SDNodeT>())
@@ -517,42 +511,6 @@ public:
 
   FlagInserter *getFlagInserter() { return Inserter; }
   void setFlagInserter(FlagInserter *FI) { Inserter = FI; }
-
-  /// Just dump dot graph to a user-provided path and title.
-  /// This doesn't open the dot viewer program and
-  /// helps visualization when outside debugging session.
-  /// FileName expects absolute path. If provided
-  /// without any path separators then the file
-  /// will be created in the current directory.
-  /// Error will be emitted if the path is insane.
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  LLVM_DUMP_METHOD void dumpDotGraph(const Twine &FileName, const Twine &Title);
-#endif
-
-  /// Pop up a GraphViz/gv window with the DAG rendered using 'dot'.
-  LLVM_ABI void viewGraph(const std::string &Title);
-  LLVM_ABI void viewGraph();
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  std::map<const SDNode *, std::string> NodeGraphAttrs;
-#endif
-
-  /// Clear all previously defined node graph attributes.
-  /// Intended to be used from a debugging tool (eg. gdb).
-  LLVM_ABI void clearGraphAttrs();
-
-  /// Set graph attributes for a node. (eg. "color=red".)
-  LLVM_ABI void setGraphAttrs(const SDNode *N, const char *Attrs);
-
-  /// Get graph attributes for a node. (eg. "color=red".)
-  /// Used from getNodeAttributes.
-  LLVM_ABI std::string getGraphAttrs(const SDNode *N) const;
-
-  /// Convenience for setting node color attribute.
-  LLVM_ABI void setGraphColor(const SDNode *N, const char *Color);
-
-  /// Convenience for setting subgraph color attribute.
-  LLVM_ABI void setSubgraphColor(SDNode *N, const char *Color);
 
   using allnodes_const_iterator = ilist<SDNode>::const_iterator;
 
@@ -2802,18 +2760,6 @@ private:
   DenseMap<MCSymbol *, SDNode *> MCSymbols;
 
   FlagInserter *Inserter = nullptr;
-};
-
-template <> struct GraphTraits<SelectionDAG*> : public GraphTraits<SDNode*> {
-  using nodes_iterator = pointer_iterator<SelectionDAG::allnodes_iterator>;
-
-  static nodes_iterator nodes_begin(SelectionDAG *G) {
-    return nodes_iterator(G->allnodes_begin());
-  }
-
-  static nodes_iterator nodes_end(SelectionDAG *G) {
-    return nodes_iterator(G->allnodes_end());
-  }
 };
 
 } // end namespace llvm
