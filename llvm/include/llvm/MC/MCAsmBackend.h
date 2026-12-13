@@ -16,6 +16,7 @@
 #include "llvm/Support/Endian.h"
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace llvm {
 
