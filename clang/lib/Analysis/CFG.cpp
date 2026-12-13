@@ -4532,9 +4532,6 @@ CFGBlock *CFGBuilder::VisitCXXNewExpr(CXXNewExpr *NE,
   if (NE->getInitializer())
     Block = Visit(NE->getInitializer());
 
-  if (BuildOpts.AddCXXNewAllocator)
-    appendNewAllocator(Block, NE);
-
   if (Expr *ArraySize = NE->getArraySize())
     Block = Visit(ArraySize);
 

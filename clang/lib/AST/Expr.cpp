@@ -625,9 +625,9 @@ StringRef PredefinedExpr::getIdentKindName(PredefinedIdentKind IK) {
 
 // FIXME: Maybe this should use DeclPrinter with a special "print predefined
 // expr" policy instead.
-std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
-                                        const Decl *CurrentDecl,
-                                        bool ForceElaboratedPrinting) {
+void PredefinedExpr::printName(raw_ostream &OS, PredefinedIdentKind IK,
+                               const Decl *CurrentDecl,
+                               bool ForceElaboratedPrinting) {
   ASTContext &Context = CurrentDecl->getASTContext();
 
   if (IK == PredefinedIdentKind::FuncDName) {
@@ -648,12 +648,14 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
         MC->mangleName(GD, Out);
 
         if (!Buffer.empty() && Buffer.front() == '\01')
-          return std::string(Buffer.substr(1));
-        return std::string(Buffer);
+          OS << Buffer.substr(1);
+        else
+          OS << Buffer;
+        return;
       }
-      return std::string(ND->getIdentifier()->getName());
+      OS << ND->getIdentifier()->getName();
     }
-    return "";
+    return;
   }
   if (isa<BlockDecl>(CurrentDecl)) {
     // For blocks we only emit something if it is enclosed in a function
@@ -661,16 +663,16 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
     // don't have it at this point.
     auto DC = CurrentDecl->getDeclContext();
     if (DC->isFileContext())
-      return "";
+      return;
 
-    SmallString<256> Buffer;
-    llvm::raw_svector_ostream Out(Buffer);
-    if (auto *DCBlock = dyn_cast<BlockDecl>(DC))
+    if (auto *DCBlock = dyn_cast<BlockDecl>(DC)) {
       // For nested blocks, propagate up to the parent.
-      Out << ComputeName(IK, DCBlock);
-    else if (auto *DCDecl = dyn_cast<Decl>(DC))
-      Out << ComputeName(IK, DCDecl) << "_block_invoke";
-    return std::string(Out.str());
+      printName(OS, IK, DCBlock);
+    } else if (auto *DCDecl = dyn_cast<Decl>(DC)) {
+      printName(OS, IK, DCDecl);
+      OS << "_block_invoke";
+    }
+    return;
   }
   if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(CurrentDecl)) {
     const auto &LO = Context.getLangOpts();
@@ -688,19 +690,26 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
     if ((ForceElaboratedPrinting &&
          (IsFuncOrFunctionInNonMSVCCompatEnv || IsLFunctionInMSVCCommpatEnv)) ||
         (!ForceElaboratedPrinting && IsFuncOrFunctionOrLFunctionOrFuncDName)) {
-      std::string Name;
-      llvm::raw_string_ostream(Name) << FD->getDeclName();
-      return Name;
+      OS << FD->getDeclName();
+      return;
     }
 
-    SmallString<256> Name;
-    llvm::raw_svector_ostream Out(Name);
+    const FunctionDecl *Decl = FD;
+    if (const FunctionDecl* Pattern = FD->getTemplateInstantiationPattern())
+      Decl = Pattern;
+
+    // Bail out if the type of the function has not been set yet.
+    // This can notably happen in the trailing return type of a lambda
+    // expression.
+    const Type *Ty = Decl->getType().getTypePtrOrNull();
+    if (!Ty)
+      return;
 
     if (const CXXMethodDecl *MD = dyn_cast<CXXMethodDecl>(FD)) {
       if (MD->isVirtual() && IK != PredefinedIdentKind::PrettyFunctionNoVirtual)
-        Out << "virtual ";
+        OS << "virtual ";
       if (MD->isStatic() && !ForceElaboratedPrinting)
-        Out << "static ";
+        OS << "static ";
     }
 
     class PrettyCallbacks final : public PrintingCallbacks {
@@ -720,19 +729,8 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
     Policy.Callbacks = &PrettyCB;
     if (IK == PredefinedIdentKind::Function && ForceElaboratedPrinting)
       Policy.SuppressTagKeyword = !LO.MSVCCompat;
-    std::string Proto;
-    llvm::raw_string_ostream POut(Proto);
-
-    const FunctionDecl *Decl = FD;
-    if (const FunctionDecl* Pattern = FD->getTemplateInstantiationPattern())
-      Decl = Pattern;
-
-    // Bail out if the type of the function has not been set yet.
-    // This can notably happen in the trailing return type of a lambda
-    // expression.
-    const Type *Ty = Decl->getType().getTypePtrOrNull();
-    if (!Ty)
-      return "";
+    SmallString<256> Proto;
+    llvm::raw_svector_ostream POut(Proto);
 
     const FunctionType *AFT = Ty->getAs<FunctionType>();
     const FunctionProtoType *FT = nullptr;
@@ -756,8 +754,8 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
     FD->printQualifiedName(POut, Policy);
 
     if (IK == PredefinedIdentKind::Function) {
-      Out << Proto;
-      return std::string(Name);
+      OS << Proto;
+      return;
     }
 
     POut << "(";
@@ -803,8 +801,8 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
       Ctx = Ctx->getParent();
     }
 
-    std::string TemplateParams;
-    llvm::raw_string_ostream TOut(TemplateParams);
+    SmallString<128> TemplateParams;
+    llvm::raw_svector_ostream TOut(TemplateParams);
     for (const ClassTemplateSpecializationDecl *D : llvm::reverse(Specs)) {
       const TemplateParameterList *Params =
           D->getSpecializedTemplate()->getTemplateParameters();
@@ -848,18 +846,17 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
     // decltype expression. Otherwise print the real type when this is
     // not a constructor or destructor.
     if (isLambdaMethod(FD))
-      Out << "auto " << Proto;
+      OS << "auto " << Proto;
     else if (FT && FT->getReturnType()->getAs<DecltypeType>())
       FT->getReturnType()
           ->getAs<DecltypeType>()
           ->getUnderlyingType()
-          .print(Out, Policy, Proto);
+          .print(OS, Policy, Proto);
     else if (!isa<CXXConstructorDecl>(FD) && !isa<CXXDestructorDecl>(FD))
-      AFT->getReturnType().print(Out, Policy, Proto);
+      AFT->getReturnType().print(OS, Policy, Proto);
     else
-      Out << Proto;
-
-    return std::string(Name);
+      OS << Proto;
+    return;
   }
   if (const CapturedDecl *CD = dyn_cast<CapturedDecl>(CurrentDecl)) {
     for (const DeclContext *DC = CD->getParent(); DC; DC = DC->getParent())
@@ -867,37 +864,34 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
       // CapturedDecl.
       if (DC->isFunctionOrMethod() && (DC->getDeclKind() != Decl::Captured)) {
         const Decl *D = Decl::castFromDeclContext(DC);
-        return ComputeName(IK, D);
+        printName(OS, IK, D);
+        return;
       }
     llvm_unreachable("CapturedDecl not inside a function or method");
   }
   if (const ObjCMethodDecl *MD = dyn_cast<ObjCMethodDecl>(CurrentDecl)) {
-    SmallString<256> Name;
-    llvm::raw_svector_ostream Out(Name);
-    Out << (MD->isInstanceMethod() ? '-' : '+');
-    Out << '[';
+    OS << (MD->isInstanceMethod() ? '-' : '+');
+    OS << '[';
 
     // For incorrect code, there might not be an ObjCInterfaceDecl.  Do
     // a null check to avoid a crash.
     if (const ObjCInterfaceDecl *ID = MD->getClassInterface())
-      Out << *ID;
+      OS << *ID;
 
     if (const ObjCCategoryImplDecl *CID =
         dyn_cast<ObjCCategoryImplDecl>(MD->getDeclContext()))
-      Out << '(' << *CID << ')';
+      OS << '(' << *CID << ')';
 
-    Out <<  ' ';
-    MD->getSelector().print(Out);
-    Out <<  ']';
-
-    return std::string(Name);
+    OS <<  ' ';
+    MD->getSelector().print(OS);
+    OS <<  ']';
+    return;
   }
   if (isa<TranslationUnitDecl>(CurrentDecl) &&
       IK == PredefinedIdentKind::PrettyFunction) {
     // __PRETTY_FUNCTION__ -> "top level", the others produce an empty string.
-    return "top level";
+    OS << "top level";
   }
-  return "";
 }
 
 void APNumericStorage::setIntValue(const ASTContext &C,
@@ -2311,8 +2305,12 @@ APValue SourceLocExpr::EvaluateInContext(const ASTContext &Ctx,
     const auto Kind = getIdentKind() == SourceLocIdentKind::Function
                           ? PredefinedIdentKind::Function
                           : PredefinedIdentKind::FuncSig;
-    return MakeStringLiteral(
-        CurDecl ? PredefinedExpr::ComputeName(Kind, CurDecl) : std::string(""));
+    SmallString<256> Name;
+    if (CurDecl) {
+      llvm::raw_svector_ostream NameOS(Name);
+      PredefinedExpr::printName(NameOS, Kind, CurDecl);
+    }
+    return MakeStringLiteral(Name);
   }
   case SourceLocIdentKind::Line:
     return APValue(Ctx.MakeIntValue(PLoc.getLine(), Ctx.UnsignedIntTy));
@@ -2341,11 +2339,14 @@ APValue SourceLocExpr::EvaluateInContext(const ASTContext &Ctx,
         // Note: this emits the PrettyFunction name -- different than what
         // __builtin_FUNCTION() above returns!
         const auto *CurDecl = dyn_cast<Decl>(Context);
-        Value.getStructField(F->getFieldIndex()) = MakeStringLiteral(
-            CurDecl && !isa<TranslationUnitDecl>(CurDecl)
-                ? StringRef(PredefinedExpr::ComputeName(
-                      PredefinedIdentKind::PrettyFunction, CurDecl))
-                : "");
+        SmallString<256> FunctionName;
+        if (CurDecl && !isa<TranslationUnitDecl>(CurDecl)) {
+          llvm::raw_svector_ostream NameOS(FunctionName);
+          PredefinedExpr::printName(NameOS, PredefinedIdentKind::PrettyFunction,
+                                    CurDecl);
+        }
+        Value.getStructField(F->getFieldIndex()) =
+            MakeStringLiteral(FunctionName);
       } else if (Name == "_M_line") {
         llvm::APSInt IntVal = Ctx.MakeIntValue(PLoc.getLine(), F->getType());
         Value.getStructField(F->getFieldIndex()) = APValue(IntVal);
