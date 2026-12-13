@@ -989,33 +989,3 @@ PreservedAnalyses RecomputeGlobalsAAPass::run(Module &M,
   }
   return PreservedAnalyses::all();
 }
-
-char GlobalsAAWrapperPass::ID = 0;
-INITIALIZE_PASS_BEGIN(GlobalsAAWrapperPass, "globals-aa",
-                      "Globals Alias Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(CallGraphWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(GlobalsAAWrapperPass, "globals-aa",
-                    "Globals Alias Analysis", false, true)
-
-GlobalsAAWrapperPass::GlobalsAAWrapperPass() : ModulePass(ID) {}
-
-bool GlobalsAAWrapperPass::runOnModule(Module &M) {
-  auto GetTLI = [this](Function &F) -> TargetLibraryInfo & {
-    return this->getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
-  };
-  Result.reset(new GlobalsAAResult(GlobalsAAResult::analyzeModule(
-      M, GetTLI, getAnalysis<CallGraphWrapperPass>().getCallGraph())));
-  return false;
-}
-
-bool GlobalsAAWrapperPass::doFinalization(Module &M) {
-  Result.reset();
-  return false;
-}
-
-void GlobalsAAWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequired<CallGraphWrapperPass>();
-  AU.addRequired<TargetLibraryInfoWrapperPass>();
-}

@@ -159,7 +159,6 @@ struct PostInlineEntryExitInstrumenter : public FunctionPass {
         *PassRegistry::getPassRegistry());
   }
   void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addPreserved<GlobalsAAWrapperPass>();
     AU.setPreservesCFG();
   }
   bool runOnFunction(Function &F) override { return ::runOnFunction(F, true); }

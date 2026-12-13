@@ -729,10 +729,7 @@ struct LoopSimplify : public FunctionPass {
 
     AU.addPreserved<BasicAAWrapperPass>();
     AU.addPreserved<AAResultsWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
     AU.addPreserved<ScalarEvolutionWrapperPass>();
-    AU.addPreserved<SCEVAAWrapperPass>();
-    AU.addPreservedID(LCSSAID);
     AU.addPreserved<BranchProbabilityInfoWrapperPass>();
     AU.addPreserved<MemorySSAWrapperPass>();
   }
@@ -773,19 +770,10 @@ bool LoopSimplify::runOnFunction(Function &F) {
     MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
   }
 
-  bool PreserveLCSSA = mustPreserveAnalysisID(LCSSAID);
-
-  // Simplify each loop nest in the function.
+  // No legacy pass computes LCSSA, so the form need not be preserved.
   for (auto *L : *LI)
-    Changed |= simplifyLoop(L, DT, LI, SE, AC, MSSAU.get(), PreserveLCSSA);
-
-#ifndef NDEBUG
-  if (PreserveLCSSA) {
-    bool InLCSSA = all_of(
-        *LI, [&](Loop *L) { return L->isRecursivelyLCSSAForm(*DT, *LI); });
-    assert(InLCSSA && "LCSSA is broken after loop-simplify.");
-  }
-#endif
+    Changed |= simplifyLoop(L, DT, LI, SE, AC, MSSAU.get(),
+                            /*PreserveLCSSA=*/false);
   return Changed;
 }
 

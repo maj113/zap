@@ -115,20 +115,16 @@ void MachineFunctionPass::getAnalysisUsage(AnalysisUsage &AU) const {
   // because CodeGen overloads that to mean preserving the MachineBasicBlock
   // CFG in addition to the LLVM IR CFG.
   AU.addPreserved<BasicAAWrapperPass>();
-  AU.addPreserved<DominanceFrontierWrapperPass>();
   AU.addPreserved<DominatorTreeWrapperPass>();
   AU.addPreserved<PostDominatorTreeWrapperPass>();
   AU.addPreserved<BranchProbabilityInfoWrapperPass>();
   AU.addPreserved<LazyBranchProbabilityInfoPass>();
   AU.addPreserved<LazyBlockFrequencyInfoPass>();
   AU.addPreserved<AAResultsWrapperPass>();
-  AU.addPreserved<GlobalsAAWrapperPass>();
   AU.addPreserved<IVUsersWrapperPass>();
   AU.addPreserved<LoopInfoWrapperPass>();
   AU.addPreserved<CycleInfoWrapperPass>();
-  AU.addPreserved<MemoryDependenceWrapperPass>();
   AU.addPreserved<ScalarEvolutionWrapperPass>();
-  AU.addPreserved<SCEVAAWrapperPass>();
 
   FunctionPass::getAnalysisUsage(AU);
 }

@@ -43,22 +43,6 @@ private:
   Value *GetBaseValue(const SCEV *S);
 };
 
-/// Legacy wrapper pass to provide the SCEVAAResult object.
-class LLVM_ABI SCEVAAWrapperPass : public FunctionPass {
-  std::unique_ptr<SCEVAAResult> Result;
-
-public:
-  static char ID;
-
-  SCEVAAWrapperPass();
-
-  SCEVAAResult &getResult() { return *Result; }
-  const SCEVAAResult &getResult() const { return *Result; }
-
-  bool runOnFunction(Function &F) override;
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-};
-
 }
 
 #endif

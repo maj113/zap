@@ -741,8 +741,6 @@ char AAResultsWrapperPass::ID = 0;
 INITIALIZE_PASS_BEGIN(AAResultsWrapperPass, "aa",
                       "Function Alias Analysis Results", false, true)
 INITIALIZE_PASS_DEPENDENCY(BasicAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(GlobalsAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(SCEVAAWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(ScopedNoAliasAAWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(TypeBasedAAWrapperPass)
 INITIALIZE_PASS_END(AAResultsWrapperPass, "aa",
@@ -780,12 +778,6 @@ bool AAResultsWrapperPass::runOnFunction(Function &F) {
   if (auto *WrapperPass = getAnalysisIfAvailable<TypeBasedAAWrapperPass>()) {
     AAR->addAAResult(WrapperPass->getResult());
   }
-  if (auto *WrapperPass = getAnalysisIfAvailable<GlobalsAAWrapperPass>()) {
-    AAR->addAAResult(WrapperPass->getResult());
-  }
-  if (auto *WrapperPass = getAnalysisIfAvailable<SCEVAAWrapperPass>()) {
-    AAR->addAAResult(WrapperPass->getResult());
-  }
 
   // Analyses don't mutate the IR, so return false.
   return false;
@@ -802,8 +794,6 @@ void AAResultsWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   // the legacy pass manager.
   AU.addUsedIfAvailable<ScopedNoAliasAAWrapperPass>();
   AU.addUsedIfAvailable<TypeBasedAAWrapperPass>();
-  AU.addUsedIfAvailable<GlobalsAAWrapperPass>();
-  AU.addUsedIfAvailable<SCEVAAWrapperPass>();
 }
 
 AAManager::Result AAManager::run(Function &F, FunctionAnalysisManager &AM) {

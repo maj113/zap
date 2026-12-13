@@ -148,23 +148,3 @@ bool SCEVAAResult::invalidate(Function &Fn, const PreservedAnalyses &PA,
   // we need to check that the analyses it depends on have been.
   return Inv.invalidate<ScalarEvolutionAnalysis>(Fn, PA);
 }
-
-char SCEVAAWrapperPass::ID = 0;
-INITIALIZE_PASS_BEGIN(SCEVAAWrapperPass, "scev-aa",
-                      "ScalarEvolution-based Alias Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-INITIALIZE_PASS_END(SCEVAAWrapperPass, "scev-aa",
-                    "ScalarEvolution-based Alias Analysis", false, true)
-
-SCEVAAWrapperPass::SCEVAAWrapperPass() : FunctionPass(ID) {}
-
-bool SCEVAAWrapperPass::runOnFunction(Function &F) {
-  Result.reset(
-      new SCEVAAResult(getAnalysis<ScalarEvolutionWrapperPass>().getSE()));
-  return false;
-}
-
-void SCEVAAWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequired<ScalarEvolutionWrapperPass>();
-}

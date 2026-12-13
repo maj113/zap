@@ -182,15 +182,6 @@ bool LPPassManager::runOnFunction(Function &F) {
         {
           CurrentLoop->verifyLoop();
         }
-        // Here we apply same reasoning as in the above case. Only difference
-        // is that LPPassManager might run passes which do not require LCSSA
-        // form (LoopPassPrinter for example). We should skip verification for
-        // such passes.
-#ifndef NDEBUG
-        if (mustPreserveAnalysisID(LCSSAVerificationPass::ID))
-          assert(CurrentLoop->isRecursivelyLCSSAForm(*DT, *LI));
-#endif
-
         // Then call the regular verifyAnalysis functions.
         verifyPreservedAnalysis(P);
       }
@@ -300,9 +291,3 @@ bool LoopPass::skipLoop(const Loop *L) const {
   }
   return false;
 }
-
-LCSSAVerificationPass::LCSSAVerificationPass() : FunctionPass(ID) {}
-
-char LCSSAVerificationPass::ID = 0;
-INITIALIZE_PASS(LCSSAVerificationPass, "lcssa-verification", "LCSSA Verifier",
-                false, false)

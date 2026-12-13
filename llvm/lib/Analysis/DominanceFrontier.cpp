@@ -26,36 +26,6 @@ template class LLVM_EXPORT_TEMPLATE DominanceFrontierBase<BasicBlock, true>;
 
 } // end namespace llvm
 
-char DominanceFrontierWrapperPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(DominanceFrontierWrapperPass, "domfrontier",
-                "Dominance Frontier Construction", true, true)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(DominanceFrontierWrapperPass, "domfrontier",
-                "Dominance Frontier Construction", true, true)
-
-DominanceFrontierWrapperPass::DominanceFrontierWrapperPass()
-    : FunctionPass(ID) {}
-
-void DominanceFrontierWrapperPass::releaseMemory() {
-  DF.releaseMemory();
-}
-
-bool DominanceFrontierWrapperPass::runOnFunction(Function &) {
-  releaseMemory();
-  DF.analyze(getAnalysis<DominatorTreeWrapperPass>().getDomTree());
-  return false;
-}
-
-void DominanceFrontierWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequired<DominatorTreeWrapperPass>();
-}
-
-void DominanceFrontierWrapperPass::print(raw_ostream &OS, const Module *) const {
-  DF.print(OS);
-}
-
 /// Handle invalidation explicitly.
 bool DominanceFrontier::invalidate(Function &F, const PreservedAnalyses &PA,
                                    FunctionAnalysisManager::Invalidator &) {
