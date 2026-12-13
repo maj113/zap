@@ -272,8 +272,6 @@ defm : BoolField<"slp-vectorize-with-runtime-alias-checks", "true",
   "Allow SLP to version a block with runtime alias checks to vectorize trees blocked by may-alias memory dependencies">;
 defm : BoolField<"vectorize-slp", "true",
   "Run the SLP vectorization passes">;
-defm : BoolField<"view-slp-tree", "false",
-  "Display the SLP trees with Graphviz">;
 
 // VectorCombine.cpp
 defm : BoolField<"disable-binop-extract-shuffle", "false",
@@ -282,10 +280,6 @@ defm : BoolField<"disable-vector-combine", "false",
   "Disable all vector combine transforms">;
 defm : ValueField<"vector-combine-max-scan-instrs", "unsigned", "30",
   "Max number of instructions to scan for vector combining">;
-
-// VPlan.cpp
-defm : BoolField<"vplan-print-in-dot-format", "false",
-  "Use dot format instead of plain text when dumping VPlans">;
 
 // VPlanTransforms.cpp
 // TODO: Remove this once the partial reduction intrinsics are no worse than

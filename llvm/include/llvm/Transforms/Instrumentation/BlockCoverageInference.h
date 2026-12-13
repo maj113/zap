@@ -25,11 +25,7 @@ namespace llvm {
 
 class Function;
 class BasicBlock;
-class DotFuncBCIInfo;
-
 class BlockCoverageInference {
-  friend class DotFuncBCIInfo;
-
 public:
   using BlockSet = SmallSetVector<const BasicBlock *, 4>;
 
@@ -48,13 +44,6 @@ public:
   /// Dump the inference graph.
   LLVM_ABI void dump(raw_ostream &OS) const;
 
-  /// View the inferred block coverage as a dot file.
-  /// Filled gray blocks are instrumented, red outlined blocks are found to be
-  /// covered, red edges show that a block's coverage can be inferred from its
-  /// successors, and blue edges show that a block's coverage can be inferred
-  /// from its predecessors.
-  LLVM_ABI void viewBlockCoverageGraph(
-      const DenseMap<const BasicBlock *, bool> *Coverage = nullptr) const;
 
 private:
   const Function &F;

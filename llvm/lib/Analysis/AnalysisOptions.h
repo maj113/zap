@@ -15,11 +15,6 @@
 
 namespace llvm {
 
-// Forward-declared so that Analysis headers can include this one. Fields of
-// these types default to the zero enumerator.
-enum class GVDAGType;
-enum class PGOViewCountsType;
-
 // Types of dependence test routines.
 enum class DependenceTestType {
   Default, // All tests except BanerjeeMIV

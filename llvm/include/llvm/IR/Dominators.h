@@ -188,10 +188,6 @@ class DominatorTree : public DominatorTreeBase<BasicBlock, false> {
   /// that a result produced before I will be available at both I1 and I2.
   LLVM_ABI Instruction *findNearestCommonDominator(Instruction *I1,
                                                    Instruction *I2) const;
-
-  // Pop up a GraphViz/gv window with the Dominator Tree rendered using `dot`.
-  LLVM_ABI void viewGraph(const Twine &Name, const Twine &Title);
-  LLVM_ABI void viewGraph();
 };
 
 //===-------------------------------------
