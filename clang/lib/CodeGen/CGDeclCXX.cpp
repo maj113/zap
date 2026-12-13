@@ -12,7 +12,6 @@
 
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CodeGenFunction.h"
 #include "TargetInfo.h"
 #include "clang/AST/Attr.h"
@@ -38,15 +37,7 @@ static void EmitDeclInit(CodeGenFunction &CGF, const VarDecl &D,
   const Expr *Init = D.getInit();
   switch (CGF.getEvaluationKind(type)) {
   case TEK_Scalar: {
-    CodeGenModule &CGM = CGF.CGM;
-    if (lv.isObjCStrong())
-      CGM.getObjCRuntime().EmitObjCGlobalAssign(CGF, CGF.EmitScalarExpr(Init),
-                                                DeclPtr, D.getTLSKind());
-    else if (lv.isObjCWeak())
-      CGM.getObjCRuntime().EmitObjCWeakAssign(CGF, CGF.EmitScalarExpr(Init),
-                                              DeclPtr);
-    else
-      CGF.EmitScalarInit(Init, &D, lv, false);
+    CGF.EmitScalarInit(Init, &D, lv, false);
     return;
   }
   case TEK_Complex:
@@ -999,13 +990,6 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
     }
 
     RunCleanupsScope Scope(*this);
-
-    // When building in Objective-C++ ARC mode, create an autorelease pool
-    // around the global initializers.
-    if (getLangOpts().ObjCAutoRefCount && getLangOpts().CPlusPlus) {
-      llvm::Value *token = EmitObjCAutoreleasePoolPush();
-      EmitObjCAutoreleasePoolCleanup(token);
-    }
 
     for (llvm::Function *Decl : Decls) {
       if (Decl)

@@ -248,14 +248,6 @@ public:
   arrangeDeviceKernelCallerDeclaration(QualType resultType,
                                        const FunctionArgList &args);
 
-  /// Objective-C methods are C functions with some implicit parameters.
-  const CGFunctionInfo &arrangeObjCMethodDeclaration(const ObjCMethodDecl *MD);
-  const CGFunctionInfo &arrangeObjCMessageSendSignature(const ObjCMethodDecl *MD,
-                                                        QualType receiverType);
-  const CGFunctionInfo &
-  arrangeUnprototypedObjCMessageSend(QualType returnType,
-                                     const CallArgList &args);
-
   /// Block invocation functions are C functions with an implicit parameter.
   const CGFunctionInfo &arrangeBlockFunctionDeclaration(
                                                  const FunctionProtoType *type,

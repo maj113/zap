@@ -14,7 +14,6 @@
 #include "ABIInfo.h"
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CGValue.h"
 #include "CodeGenFunction.h"
@@ -1915,18 +1914,6 @@ Value *CodeGenFunction::EmitMSVCBuiltinExpr(MSVCIntrin BuiltinID,
   llvm_unreachable("Incorrect MSVC intrinsic!");
 }
 
-namespace {
-// ARC cleanup for __builtin_os_log_format
-struct CallObjCArcUse final : EHScopeStack::Cleanup {
-  CallObjCArcUse(llvm::Value *object) : object(object) {}
-  llvm::Value *object;
-
-  void Emit(CodeGenFunction &CGF, Flags flags) override {
-    CGF.EmitARCIntrinsicUse(object);
-  }
-};
-}
-
 Value *CodeGenFunction::EmitCheckedArgForBuiltin(const Expr *E,
                                                  BuiltinCheckKind Kind) {
   assert((Kind == BCK_CLZPassedZero || Kind == BCK_CTZPassedZero) &&
@@ -2143,43 +2130,6 @@ RValue CodeGenFunction::emitBuiltinOSLogFormat(const CallExpr &E) {
       ArgVal = llvm::Constant::getIntegerValue(Int64Ty, llvm::APInt(64, Val));
     } else if (const Expr *TheExpr = Item.getExpr()) {
       ArgVal = EmitScalarExpr(TheExpr, /*Ignore*/ false);
-
-      // If a temporary object that requires destruction after the full
-      // expression is passed, push a lifetime-extended cleanup to extend its
-      // lifetime to the end of the enclosing block scope.
-      auto LifetimeExtendObject = [&](const Expr *E) {
-        E = E->IgnoreParenCasts();
-        // Extend lifetimes of objects returned by function calls and message
-        // sends.
-
-        // FIXME: We should do this in other cases in which temporaries are
-        //        created including arguments of non-ARC types (e.g., C++
-        //        temporaries).
-        if (isa<CallExpr>(E) || isa<ObjCMessageExpr>(E))
-          return true;
-        return false;
-      };
-
-      if (TheExpr->getType()->isObjCRetainableType() &&
-          getLangOpts().ObjCAutoRefCount && LifetimeExtendObject(TheExpr)) {
-        assert(getEvaluationKind(TheExpr->getType()) == TEK_Scalar &&
-               "Only scalar can be a ObjC retainable type");
-        if (!isa<Constant>(ArgVal)) {
-          CleanupKind Cleanup = getARCCleanupKind();
-          QualType Ty = TheExpr->getType();
-          RawAddress Alloca = CreateMemTempWithoutCast(Ty, "os.log.arg");
-          ArgVal = EmitARCRetain(Ty, ArgVal);
-          Builder.CreateStore(ArgVal, Alloca);
-          pushLifetimeExtendedDestroy(Cleanup, Alloca, Ty,
-                                      CodeGenFunction::destroyARCStrongPrecise,
-                                      Cleanup & EHCleanup);
-
-          // Push a clang.arc.use call to ensure ARC optimizer knows that the
-          // argument has to be alive.
-          if (CGM.getCodeGenOpts().OptimizationLevel != 0)
-            pushCleanupAfterFullExpr<CallObjCArcUse>(Cleanup, ArgVal);
-        }
-      }
     } else {
       ArgVal = Builder.getInt32(Item.getConstValue().getQuantity());
     }
@@ -4820,8 +4770,15 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Address DestAddr = EmitPointerWithAlignment(E->getArg(0));
     Address SrcAddr = EmitPointerWithAlignment(E->getArg(1));
     Value *SizeVal = EmitScalarExpr(E->getArg(2));
-    CGM.getObjCRuntime().EmitGCMemmoveCollectable(*this,
-                                                  DestAddr, SrcAddr, SizeVal);
+    // void *objc_memmove_collectable(void *dst, const void *src, size_t size)
+    llvm::Type *ArgTys[] = {Int8PtrTy, Int8PtrTy,
+                            ConvertType(getContext().LongTy)};
+    llvm::FunctionCallee Fn = CGM.CreateRuntimeFunction(
+        llvm::FunctionType::get(Int8PtrTy, ArgTys, false),
+        "objc_memmove_collectable");
+    llvm::Value *Args[] = {DestAddr.emitRawPointer(*this),
+                           SrcAddr.emitRawPointer(*this), SizeVal};
+    EmitNounwindRuntimeCall(Fn, Args);
     return RValue::get(DestAddr, *this);
   }
 

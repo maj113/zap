@@ -73,10 +73,6 @@ add_clang_library(clangCodeGen
   CGExprScalar.cpp
   CGLoopInfo.cpp
   CGNonTrivialStruct.cpp
-  CGObjC.cpp
-  CGObjCGNU.cpp
-  CGObjCMac.cpp
-  CGObjCRuntime.cpp
   CGPointerAuth.cpp
   CGRecordLayoutBuilder.cpp
   CGStmt.cpp

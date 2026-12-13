@@ -429,9 +429,6 @@ void CodeGenFunction::EmitCallAndReturnForThunk(llvm::FunctionCallee Callee,
   if (!ResultType->isVoidType() && Slot.isNull())
     CGM.getCXXABI().EmitReturnFromThunk(*this, RV, ResultType);
 
-  // Disable the final ARC autorelease.
-  AutoreleaseResult = false;
-
   FinishThunk();
 }
 

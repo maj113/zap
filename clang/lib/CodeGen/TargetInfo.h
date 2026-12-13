@@ -237,24 +237,6 @@ public:
   /// argument slot for an 'sret' type.
   virtual bool doesReturnSlotInterfereWithArgs() const { return true; }
 
-  /// Retrieve the address of a function to call immediately before
-  /// calling objc_retainAutoreleasedReturnValue.  The
-  /// implementation of objc_autoreleaseReturnValue sniffs the
-  /// instruction stream following its return address to decide
-  /// whether it's a call to objc_retainAutoreleasedReturnValue.
-  /// This can be prohibitively expensive, depending on the
-  /// relocation model, and so on some targets it instead sniffs for
-  /// a particular instruction sequence.  This functions returns
-  /// that instruction sequence in inline assembly, which will be
-  /// empty if none is required.
-  virtual StringRef getARCRetainAutoreleasedReturnValueMarker() const {
-    return "";
-  }
-
-  /// Determine whether a call to objc_retainAutoreleasedReturnValue or
-  /// objc_unsafeClaimAutoreleasedReturnValue should be marked as 'notail'.
-  virtual bool markARCOptimizedReturnCallsAsNoTail() const { return false; }
-
   /// Return a constant used by UBSan as a signature to identify functions
   /// possessing type information, or 0 if the platform is unsupported.
   /// This magic number is invalid instruction encoding in many targets.

@@ -225,12 +225,6 @@ struct GenUnaryFuncName : StructVisitor<Derived>, GenFuncNameBase<Derived> {
   }
 };
 
-// Helper function to create a null constant.
-static llvm::Constant *getNullForVariable(Address Addr) {
-  llvm::Type *Ty = Addr.getElementType();
-  return llvm::ConstantPointerNull::get(cast<llvm::PointerType>(Ty));
-}
-
 template <bool IsMove>
 struct GenBinaryFuncName : CopyStructVisitor<GenBinaryFuncName<IsMove>, IsMove>,
                            GenFuncNameBase<GenBinaryFuncName<IsMove>> {
@@ -346,6 +340,18 @@ static std::array<Address, N> getParamAddrs(std::index_sequence<Ints...> IntSeq,
 // Template classes that are used as bases for classes that emit special
 // functions.
 template <class Derived> struct GenFuncBase {
+  template <size_t N>
+  void visitARCStrong(QualType QT, const FieldDecl *FD,
+                      CharUnits CurStructOffset, std::array<Address, N> Addrs) {
+    llvm_unreachable("Objective-C ARC fields are not supported");
+  }
+
+  template <size_t N>
+  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
+                    std::array<Address, N> Addrs) {
+    llvm_unreachable("Objective-C ARC fields are not supported");
+  }
+
   template <size_t N>
   void visitStruct(QualType FT, const FieldDecl *FD, CharUnits CurStructOffset,
                    std::array<Address, N> Addrs) {
@@ -628,18 +634,6 @@ struct GenDestructor : StructVisitor<GenDestructor>,
     Super::visitWithKind(DK, FT, FD, CurStructOffset, Addrs);
   }
 
-  void visitARCStrong(QualType QT, const FieldDecl *FD,
-                      CharUnits CurStructOffset, std::array<Address, 1> Addrs) {
-    CGF->destroyARCStrongImprecise(
-        *CGF, getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD), QT);
-  }
-
-  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
-                    std::array<Address, 1> Addrs) {
-    CGF->destroyARCWeak(
-        *CGF, getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD), QT);
-  }
-
   void callSpecialFunction(QualType FT, CharUnits Offset,
                            std::array<Address, 1> Addrs) {
     CGF->callCStructDestructor(
@@ -667,18 +661,6 @@ struct GenDefaultInitialize
     }
 
     Super::visitWithKind(PDIK, FT, FD, CurStructOffset, Addrs);
-  }
-
-  void visitARCStrong(QualType QT, const FieldDecl *FD,
-                      CharUnits CurStructOffset, std::array<Address, 1> Addrs) {
-    CGF->EmitNullInitialization(
-        getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD), QT);
-  }
-
-  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
-                    std::array<Address, 1> Addrs) {
-    CGF->EmitNullInitialization(
-        getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD), QT);
   }
 
   template <class FieldKind, size_t... Is>
@@ -716,23 +698,6 @@ struct GenCopyConstructor : GenBinaryFunc<GenCopyConstructor, false, true> {
   GenCopyConstructor(ASTContext &Ctx)
       : GenBinaryFunc<GenCopyConstructor, false, true>(Ctx) {}
 
-  void visitARCStrong(QualType QT, const FieldDecl *FD,
-                      CharUnits CurStructOffset, std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    llvm::Value *SrcVal = CGF->EmitLoadOfScalar(
-        Addrs[SrcIdx], QT.isVolatileQualified(), QT, SourceLocation());
-    llvm::Value *Val = CGF->EmitARCRetain(QT, SrcVal);
-    CGF->EmitStoreOfScalar(Val, CGF->MakeAddrLValue(Addrs[DstIdx], QT), true);
-  }
-
-  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
-                    std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    CGF->EmitARCCopyWeak(Addrs[DstIdx], Addrs[SrcIdx]);
-  }
-
   void callSpecialFunction(QualType FT, CharUnits Offset,
                            std::array<Address, 2> Addrs) {
     Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], Offset);
@@ -745,25 +710,6 @@ struct GenCopyConstructor : GenBinaryFunc<GenCopyConstructor, false, true> {
 struct GenMoveConstructor : GenBinaryFunc<GenMoveConstructor, true, true> {
   GenMoveConstructor(ASTContext &Ctx)
       : GenBinaryFunc<GenMoveConstructor, true, true>(Ctx) {}
-
-  void visitARCStrong(QualType QT, const FieldDecl *FD,
-                      CharUnits CurStructOffset, std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    LValue SrcLV = CGF->MakeAddrLValue(Addrs[SrcIdx], QT);
-    llvm::Value *SrcVal =
-        CGF->EmitLoadOfLValue(SrcLV, SourceLocation()).getScalarVal();
-    CGF->EmitStoreOfScalar(getNullForVariable(SrcLV.getAddress()), SrcLV);
-    CGF->EmitStoreOfScalar(SrcVal, CGF->MakeAddrLValue(Addrs[DstIdx], QT),
-                           /* isInitialization */ true);
-  }
-
-  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
-                    std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    CGF->EmitARCMoveWeak(Addrs[DstIdx], Addrs[SrcIdx]);
-  }
 
   void callSpecialFunction(QualType FT, CharUnits Offset,
                            std::array<Address, 2> Addrs) {
@@ -778,23 +724,6 @@ struct GenCopyAssignment : GenBinaryFunc<GenCopyAssignment, false, false> {
   GenCopyAssignment(ASTContext &Ctx)
       : GenBinaryFunc<GenCopyAssignment, false, false>(Ctx) {}
 
-  void visitARCStrong(QualType QT, const FieldDecl *FD,
-                      CharUnits CurStructOffset, std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    llvm::Value *SrcVal = CGF->EmitLoadOfScalar(
-        Addrs[SrcIdx], QT.isVolatileQualified(), QT, SourceLocation());
-    CGF->EmitARCStoreStrong(CGF->MakeAddrLValue(Addrs[DstIdx], QT), SrcVal,
-                            false);
-  }
-
-  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
-                    std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    CGF->emitARCCopyAssignWeak(QT, Addrs[DstIdx], Addrs[SrcIdx]);
-  }
-
   void callSpecialFunction(QualType FT, CharUnits Offset,
                            std::array<Address, 2> Addrs) {
     Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], Offset);
@@ -808,28 +737,6 @@ struct GenCopyAssignment : GenBinaryFunc<GenCopyAssignment, false, false> {
 struct GenMoveAssignment : GenBinaryFunc<GenMoveAssignment, true, false> {
   GenMoveAssignment(ASTContext &Ctx)
       : GenBinaryFunc<GenMoveAssignment, true, false>(Ctx) {}
-
-  void visitARCStrong(QualType QT, const FieldDecl *FD,
-                      CharUnits CurStructOffset, std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    LValue SrcLV = CGF->MakeAddrLValue(Addrs[SrcIdx], QT);
-    llvm::Value *SrcVal =
-        CGF->EmitLoadOfLValue(SrcLV, SourceLocation()).getScalarVal();
-    CGF->EmitStoreOfScalar(getNullForVariable(SrcLV.getAddress()), SrcLV);
-    LValue DstLV = CGF->MakeAddrLValue(Addrs[DstIdx], QT);
-    llvm::Value *DstVal =
-        CGF->EmitLoadOfLValue(DstLV, SourceLocation()).getScalarVal();
-    CGF->EmitStoreOfScalar(SrcVal, DstLV);
-    CGF->EmitARCRelease(DstVal, ARCImpreciseLifetime);
-  }
-
-  void visitARCWeak(QualType QT, const FieldDecl *FD, CharUnits CurStructOffset,
-                    std::array<Address, 2> Addrs) {
-    Addrs[DstIdx] = getAddrWithOffset(Addrs[DstIdx], CurStructOffset, FD);
-    Addrs[SrcIdx] = getAddrWithOffset(Addrs[SrcIdx], CurStructOffset, FD);
-    CGF->emitARCMoveAssignWeak(QT, Addrs[DstIdx], Addrs[SrcIdx]);
-  }
 
   void callSpecialFunction(QualType FT, CharUnits Offset,
                            std::array<Address, 2> Addrs) {

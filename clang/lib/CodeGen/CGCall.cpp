@@ -255,63 +255,6 @@ CodeGenTypes::arrangeFreeFunctionType(CanQual<FunctionProtoType> FTP) {
                                    FTP);
 }
 
-static CallingConv getCallingConventionForDecl(const ObjCMethodDecl *D,
-                                               bool IsTargetDefaultMSABI) {
-  // Set the appropriate calling convention for the Function.
-  if (D->hasAttr<StdCallAttr>())
-    return CC_X86StdCall;
-
-  if (D->hasAttr<FastCallAttr>())
-    return CC_X86FastCall;
-
-  if (D->hasAttr<RegCallAttr>())
-    return CC_X86RegCall;
-
-  if (D->hasAttr<ThisCallAttr>())
-    return CC_X86ThisCall;
-
-  if (D->hasAttr<VectorCallAttr>())
-    return CC_X86VectorCall;
-
-  if (D->hasAttr<PascalAttr>())
-    return CC_X86Pascal;
-
-  if (PcsAttr *PCS = D->getAttr<PcsAttr>())
-    return (PCS->getPCS() == PcsAttr::AAPCS ? CC_AAPCS : CC_AAPCS_VFP);
-
-  if (D->hasAttr<AArch64VectorPcsAttr>())
-    return CC_AArch64VectorCall;
-
-  if (D->hasAttr<AArch64SVEPcsAttr>())
-    return CC_AArch64SVEPCS;
-
-  if (D->hasAttr<DeviceKernelAttr>())
-    return CC_DeviceKernel;
-
-  if (D->hasAttr<IntelOclBiccAttr>())
-    return CC_IntelOclBicc;
-
-  if (D->hasAttr<MSABIAttr>())
-    return IsTargetDefaultMSABI ? CC_C : CC_Win64;
-
-  if (D->hasAttr<SysVABIAttr>())
-    return IsTargetDefaultMSABI ? CC_X86_64SysV : CC_C;
-
-  if (D->hasAttr<PreserveMostAttr>())
-    return CC_PreserveMost;
-
-  if (D->hasAttr<PreserveAllAttr>())
-    return CC_PreserveAll;
-
-  if (D->hasAttr<M68kRTDAttr>())
-    return CC_M68kRTD;
-
-  if (D->hasAttr<PreserveNoneAttr>())
-    return CC_PreserveNone;
-
-  return CC_C;
-}
-
 /// Arrange the argument and result information for a call to an
 /// unknown C++ non-static member function of the given abstract type.
 /// (A null RD means we don't have any meaningful "this" argument type,
@@ -528,67 +471,7 @@ CodeGenTypes::arrangeFunctionDeclaration(const GlobalDecl GD) {
                                  RequiredArgs::forPrototypePlus(FTP, 0), FD);
 }
 
-/// Arrange the argument and result information for the declaration or
-/// definition of an Objective-C method.
-const CGFunctionInfo &
-CodeGenTypes::arrangeObjCMethodDeclaration(const ObjCMethodDecl *MD) {
-  // It happens that this is the same as a call with no optional
-  // arguments, except also using the formal 'self' type.
-  return arrangeObjCMessageSendSignature(MD, MD->getSelfDecl()->getType());
-}
-
-/// Arrange the argument and result information for the function type
-/// through which to perform a send to the given Objective-C method,
-/// using the given receiver type.  The receiver type is not always
-/// the 'self' type of the method or even an Objective-C pointer type.
-/// This is *not* the right method for actually performing such a
-/// message send, due to the possibility of optional arguments.
-const CGFunctionInfo &
-CodeGenTypes::arrangeObjCMessageSendSignature(const ObjCMethodDecl *MD,
-                                              QualType receiverType) {
-  CanQualTypeList argTys;
-  ExtParameterInfoList extParamInfos(MD->isDirectMethod() ? 1 : 2);
-  argTys.push_back(Context.getCanonicalParamType(receiverType));
-  if (!MD->isDirectMethod())
-    argTys.push_back(Context.getCanonicalParamType(Context.getObjCSelType()));
-  for (const auto *I : MD->parameters()) {
-    argTys.push_back(Context.getCanonicalParamType(I->getType()));
-    auto extParamInfo = FunctionProtoType::ExtParameterInfo().withIsNoEscape(
-        I->hasAttr<NoEscapeAttr>());
-    extParamInfos.push_back(extParamInfo);
-  }
-
-  FunctionType::ExtInfo einfo;
-  bool IsTargetDefaultMSABI =
-      getContext().getTargetInfo().getTriple().isOSWindows();
-  einfo = einfo.withCallingConv(
-      getCallingConventionForDecl(MD, IsTargetDefaultMSABI));
-
-  if (getContext().getLangOpts().ObjCAutoRefCount &&
-      MD->hasAttr<NSReturnsRetainedAttr>())
-    einfo = einfo.withProducesResult(true);
-
-  RequiredArgs required =
-      (MD->isVariadic() ? RequiredArgs(argTys.size()) : RequiredArgs::All);
-
-  return arrangeLLVMFunctionInfo(GetReturnType(MD->getReturnType()),
-                                 FnInfoOpts::None, argTys, einfo, extParamInfos,
-                                 required, /*ABIInfoFD=*/nullptr);
-}
-
-const CGFunctionInfo &
-CodeGenTypes::arrangeUnprototypedObjCMessageSend(QualType returnType,
-                                                 const CallArgList &args) {
-  CanQualTypeList argTypes = getArgTypesForCall(Context, args);
-  FunctionType::ExtInfo einfo;
-
-  return arrangeLLVMFunctionInfo(GetReturnType(returnType), FnInfoOpts::None,
-                                 argTypes, einfo, {}, RequiredArgs::All,
-                                 nullptr);
-}
-
 const CGFunctionInfo &CodeGenTypes::arrangeGlobalDeclaration(GlobalDecl GD) {
-  // FIXME: Do we need to handle ObjCMethodDecl?
   if (isa<CXXConstructorDecl>(GD.getDecl()) ||
       isa<CXXDestructorDecl>(GD.getDecl()))
     return arrangeCXXStructorDeclaration(GD);
@@ -3778,169 +3661,6 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
   }
 }
 
-static void eraseUnusedBitCasts(llvm::Instruction *insn) {
-  while (insn->use_empty()) {
-    llvm::BitCastInst *bitcast = dyn_cast<llvm::BitCastInst>(insn);
-    if (!bitcast)
-      return;
-
-    // This is "safe" because we would have used a ConstantExpr otherwise.
-    insn = cast<llvm::Instruction>(bitcast->getOperand(0));
-    bitcast->eraseFromParent();
-  }
-}
-
-/// Try to emit a fused autorelease of a return result.
-static llvm::Value *tryEmitFusedAutoreleaseOfResult(CodeGenFunction &CGF,
-                                                    llvm::Value *result) {
-  // We must be immediately followed the cast.
-  llvm::BasicBlock *BB = CGF.Builder.GetInsertBlock();
-  if (BB->empty())
-    return nullptr;
-  if (&BB->back() != result)
-    return nullptr;
-
-  llvm::Type *resultType = result->getType();
-
-  // result is in a BasicBlock and is therefore an Instruction.
-  llvm::Instruction *generator = cast<llvm::Instruction>(result);
-
-  SmallVector<llvm::Instruction *, 4> InstsToKill;
-
-  // Look for:
-  //  %generator = bitcast %type1* %generator2 to %type2*
-  while (llvm::BitCastInst *bitcast = dyn_cast<llvm::BitCastInst>(generator)) {
-    // We would have emitted this as a constant if the operand weren't
-    // an Instruction.
-    generator = cast<llvm::Instruction>(bitcast->getOperand(0));
-
-    // Require the generator to be immediately followed by the cast.
-    if (generator->getNextNode() != bitcast)
-      return nullptr;
-
-    InstsToKill.push_back(bitcast);
-  }
-
-  // Look for:
-  //   %generator = call i8* @objc_retain(i8* %originalResult)
-  // or
-  //   %generator = call i8* @objc_retainAutoreleasedReturnValue(i8* %originalResult)
-  llvm::CallInst *call = dyn_cast<llvm::CallInst>(generator);
-  if (!call)
-    return nullptr;
-
-  bool doRetainAutorelease;
-
-  if (call->getCalledOperand() == CGF.CGM.getObjCEntrypoints().objc_retain) {
-    doRetainAutorelease = true;
-  } else if (call->getCalledOperand() ==
-             CGF.CGM.getObjCEntrypoints().objc_retainAutoreleasedReturnValue) {
-    doRetainAutorelease = false;
-
-    // If we emitted an assembly marker for this call (and the
-    // ARCEntrypoints field should have been set if so), go looking
-    // for that call.  If we can't find it, we can't do this
-    // optimization.  But it should always be the immediately previous
-    // instruction, unless we needed bitcasts around the call.
-    if (CGF.CGM.getObjCEntrypoints().retainAutoreleasedReturnValueMarker) {
-      llvm::Instruction *prev = call->getPrevNode();
-      assert(prev);
-      if (isa<llvm::BitCastInst>(prev)) {
-        prev = prev->getPrevNode();
-        assert(prev);
-      }
-      assert(isa<llvm::CallInst>(prev));
-      assert(cast<llvm::CallInst>(prev)->getCalledOperand() ==
-             CGF.CGM.getObjCEntrypoints().retainAutoreleasedReturnValueMarker);
-      InstsToKill.push_back(prev);
-    }
-  } else {
-    return nullptr;
-  }
-
-  result = call->getArgOperand(0);
-  InstsToKill.push_back(call);
-
-  // Keep killing bitcasts, for sanity.  Note that we no longer care
-  // about precise ordering as long as there's exactly one use.
-  while (llvm::BitCastInst *bitcast = dyn_cast<llvm::BitCastInst>(result)) {
-    if (!bitcast->hasOneUse())
-      break;
-    InstsToKill.push_back(bitcast);
-    result = bitcast->getOperand(0);
-  }
-
-  // Delete all the unnecessary instructions, from latest to earliest.
-  for (auto *I : InstsToKill)
-    I->eraseFromParent();
-
-  // Do the fused retain/autorelease if we were asked to.
-  if (doRetainAutorelease)
-    result = CGF.EmitARCRetainAutoreleaseReturnValue(result);
-
-  // Cast back to the result type.
-  return CGF.Builder.CreateBitCast(result, resultType);
-}
-
-/// If this is a +1 of the value of an immutable 'self', remove it.
-static llvm::Value *tryRemoveRetainOfSelf(CodeGenFunction &CGF,
-                                          llvm::Value *result) {
-  // This is only applicable to a method with an immutable 'self'.
-  const ObjCMethodDecl *method =
-      dyn_cast_or_null<ObjCMethodDecl>(CGF.CurCodeDecl);
-  if (!method)
-    return nullptr;
-  const VarDecl *self = method->getSelfDecl();
-  if (!self->getType().isConstQualified())
-    return nullptr;
-
-  // Look for a retain call. Note: stripPointerCasts looks through returned arg
-  // functions, which would cause us to miss the retain.
-  llvm::CallInst *retainCall = dyn_cast<llvm::CallInst>(result);
-  if (!retainCall || retainCall->getCalledOperand() !=
-                         CGF.CGM.getObjCEntrypoints().objc_retain)
-    return nullptr;
-
-  // Look for an ordinary load of 'self'.
-  llvm::Value *retainedValue = retainCall->getArgOperand(0);
-  llvm::LoadInst *load =
-      dyn_cast<llvm::LoadInst>(retainedValue->stripPointerCasts());
-  if (!load || load->isAtomic() || load->isVolatile() ||
-      load->getPointerOperand() != CGF.GetAddrOfLocalVar(self).getBasePointer())
-    return nullptr;
-
-  // Okay!  Burn it all down.  This relies for correctness on the
-  // assumption that the retain is emitted as part of the return and
-  // that thereafter everything is used "linearly".
-  llvm::Type *resultType = result->getType();
-  eraseUnusedBitCasts(cast<llvm::Instruction>(result));
-  assert(retainCall->use_empty());
-  retainCall->eraseFromParent();
-  eraseUnusedBitCasts(cast<llvm::Instruction>(retainedValue));
-
-  return CGF.Builder.CreateBitCast(load, resultType);
-}
-
-/// Emit an ARC autorelease of the result of a function.
-///
-/// \return the value to actually return from the function
-static llvm::Value *emitAutoreleaseOfResult(CodeGenFunction &CGF,
-                                            llvm::Value *result) {
-  // If we're returning 'self', kill the initial retain.  This is a
-  // heuristic attempt to "encourage correctness" in the really unfortunate
-  // case where we have a return of self during a dealloc and we desperately
-  // need to avoid the possible autorelease.
-  if (llvm::Value *self = tryRemoveRetainOfSelf(CGF, result))
-    return self;
-
-  // At -O0, try to emit a fused retain/autorelease.
-  if (CGF.shouldUseFusedARCCalls())
-    if (llvm::Value *fused = tryEmitFusedAutoreleaseOfResult(CGF, result))
-      return fused;
-
-  return CGF.EmitARCAutoreleaseReturnValue(result);
-}
-
 /// Heuristically search for a dominating store to the return-value slot.
 static llvm::StoreInst *findDominatingStoreToReturnValue(CodeGenFunction &CGF) {
   llvm::Value *ReturnValuePtr = CGF.ReturnValue.getBasePointer();
@@ -4106,7 +3826,7 @@ void CodeGenFunction::EmitFunctionEpilog(
         // Reuse the debug location from the store unless there is
         // cleanup code to be emitted between the store and return
         // instruction.
-        if (EmitRetDbgLoc && !AutoreleaseResult)
+        if (EmitRetDbgLoc)
           RetDbgLoc = SI->getDebugLoc();
         // Get the stored value and nuke the now-dead store.
         RV = SI->getValueOperand();
@@ -4121,31 +3841,6 @@ void CodeGenFunction::EmitFunctionEpilog(
       Address V = emitAddressAtOffset(*this, ReturnValue, RetAI);
 
       RV = CreateCoercedLoad(V, RetTy, RetAI.getCoerceToType(), *this);
-    }
-
-    // In ARC, end functions that return a retainable type with a call
-    // to objc_autoreleaseReturnValue.
-    if (AutoreleaseResult) {
-#ifndef NDEBUG
-      // Type::isObjCRetainabletype has to be called on a QualType that hasn't
-      // been stripped of the typedefs, so we cannot use RetTy here. Get the
-      // original return type of FunctionDecl, CurCodeDecl, and BlockDecl from
-      // CurCodeDecl or BlockInfo.
-      QualType RT;
-
-      if (auto *FD = dyn_cast<FunctionDecl>(CurCodeDecl))
-        RT = FD->getReturnType();
-      else if (auto *MD = dyn_cast<ObjCMethodDecl>(CurCodeDecl))
-        RT = MD->getReturnType();
-      else if (isa<BlockDecl>(CurCodeDecl))
-        RT = BlockInfo->BlockExpression->getFunctionType()->getReturnType();
-      else
-        llvm_unreachable("Unexpected function/method type");
-
-      assert(getLangOpts().ObjCAutoRefCount && !FI.isReturnsRetained() &&
-             RT->isObjCRetainableType());
-#endif
-      RV = emitAutoreleaseOfResult(*this, RV);
     }
 
     break;
@@ -4322,19 +4017,6 @@ void CodeGenFunction::EmitDelegateCallArg(CallArgList &args,
   if (type->isReferenceType()) {
     args.add(RValue::get(Builder.CreateLoad(local)), type);
 
-  // In ARC, move out of consumed arguments so that the release cleanup
-  // entered by StartFunction doesn't cause an over-release.  This isn't
-  // optimal -O0 code generation, but it should get cleaned up when
-  // optimization is enabled.  This also assumes that delegate calls are
-  // performed exactly once for a set of arguments, but that should be safe.
-  } else if (getLangOpts().ObjCAutoRefCount &&
-             param->hasAttr<NSConsumedAttr>() && type->isObjCRetainableType()) {
-    llvm::Value *ptr = Builder.CreateLoad(local);
-    auto null =
-        llvm::ConstantPointerNull::get(cast<llvm::PointerType>(ptr->getType()));
-    Builder.CreateStore(null, local);
-    args.add(RValue::get(ptr), type);
-
   // For the most part, we just need to load the alloca, except that
   // aggregate r-values are actually pointers to temporaries.
   } else {
@@ -4356,86 +4038,6 @@ void CodeGenFunction::EmitDelegateCallArg(CallArgList &args,
   }
 }
 
-static bool isProvablyNull(llvm::Value *addr) {
-  return llvm::isa_and_nonnull<llvm::ConstantPointerNull>(addr);
-}
-
-static bool isProvablyNonNull(Address Addr, CodeGenFunction &CGF) {
-  return llvm::isKnownNonZero(Addr.getBasePointer(), CGF.CGM.getDataLayout());
-}
-
-/// Emit the actual writing-back of a writeback.
-static void emitWriteback(CodeGenFunction &CGF,
-                          const CallArgList::Writeback &writeback) {
-  const LValue &srcLV = writeback.Source;
-  Address srcAddr = srcLV.getAddress();
-  assert(!isProvablyNull(srcAddr.getBasePointer()) &&
-         "shouldn't have writeback for provably null argument");
-
-  if (writeback.WritebackExpr) {
-    CGF.EmitIgnoredExpr(writeback.WritebackExpr);
-    CGF.EmitLifetimeEnd(writeback.Temporary.getBasePointer());
-    return;
-  }
-
-  llvm::BasicBlock *contBB = nullptr;
-
-  // If the argument wasn't provably non-null, we need to null check
-  // before doing the store.
-  bool provablyNonNull = isProvablyNonNull(srcAddr, CGF);
-
-  if (!provablyNonNull) {
-    llvm::BasicBlock *writebackBB = CGF.createBasicBlock("icr.writeback");
-    contBB = CGF.createBasicBlock("icr.done");
-
-    llvm::Value *isNull = CGF.Builder.CreateIsNull(srcAddr, "icr.isnull");
-    CGF.Builder.CreateCondBr(isNull, contBB, writebackBB);
-    CGF.EmitBlock(writebackBB);
-  }
-
-  // Load the value to writeback.
-  llvm::Value *value = CGF.Builder.CreateLoad(writeback.Temporary);
-
-  // Cast it back, in case we're writing an id to a Foo* or something.
-  value = CGF.Builder.CreateBitCast(value, srcAddr.getElementType(),
-                                    "icr.writeback-cast");
-
-  // Perform the writeback.
-
-  // If we have a "to use" value, it's something we need to emit a use
-  // of.  This has to be carefully threaded in: if it's done after the
-  // release it's potentially undefined behavior (and the optimizer
-  // will ignore it), and if it happens before the retain then the
-  // optimizer could move the release there.
-  if (writeback.ToUse) {
-    assert(srcLV.getObjCLifetime() == Qualifiers::OCL_Strong);
-
-    // Retain the new value.  No need to block-copy here:  the block's
-    // being passed up the stack.
-    value = CGF.EmitARCRetainNonBlock(value);
-
-    // Emit the intrinsic use here.
-    CGF.EmitARCIntrinsicUse(writeback.ToUse);
-
-    // Load the old value (primitively).
-    llvm::Value *oldValue = CGF.EmitLoadOfScalar(srcLV, SourceLocation());
-
-    // Put the new value in place (primitively).
-    CGF.EmitStoreOfScalar(value, srcLV, /*init*/ false);
-
-    // Release the old value.
-    CGF.EmitARCRelease(oldValue, srcLV.isARCPreciseLifetime());
-
-  // Otherwise, we can just do a normal lvalue store.
-  } else {
-    CGF.EmitStoreThroughLValue(RValue::get(value), srcLV);
-  }
-
-  // Jump to the continuation block.
-  if (!provablyNonNull)
-    CGF.EmitBlock(contBB);
-}
-
 static void deactivateArgCleanupsBeforeCall(CodeGenFunction &CGF,
                                             const CallArgList &CallArgs) {
   ArrayRef<CallArgList::CallArgCleanup> Cleanups =
@@ -4445,143 +4047,6 @@ static void deactivateArgCleanupsBeforeCall(CodeGenFunction &CGF,
     CGF.DeactivateCleanupBlock(I.Cleanup, I.IsActiveIP);
     I.IsActiveIP->eraseFromParent();
   }
-}
-
-static const Expr *maybeGetUnaryAddrOfOperand(const Expr *E) {
-  if (const UnaryOperator *uop = dyn_cast<UnaryOperator>(E->IgnoreParens()))
-    if (uop->getOpcode() == UO_AddrOf)
-      return uop->getSubExpr();
-  return nullptr;
-}
-
-/// Emit an argument that's being passed call-by-writeback.  That is,
-/// we are passing the address of an __autoreleased temporary; it
-/// might be copy-initialized with the current value of the given
-/// address, but it will definitely be copied out of after the call.
-static void emitWritebackArg(CodeGenFunction &CGF, CallArgList &args,
-                             const ObjCIndirectCopyRestoreExpr *CRE) {
-  LValue srcLV;
-
-  // Make an optimistic effort to emit the address as an l-value.
-  // This can fail if the argument expression is more complicated.
-  if (const Expr *lvExpr = maybeGetUnaryAddrOfOperand(CRE->getSubExpr())) {
-    srcLV = CGF.EmitLValue(lvExpr);
-
-  // Otherwise, just emit it as a scalar.
-  } else {
-    Address srcAddr = CGF.EmitPointerWithAlignment(CRE->getSubExpr());
-
-    QualType srcAddrType =
-        CRE->getSubExpr()->getType()->castAs<PointerType>()->getPointeeType();
-    srcLV = CGF.MakeAddrLValue(srcAddr, srcAddrType);
-  }
-  Address srcAddr = srcLV.getAddress();
-
-  // The dest and src types don't necessarily match in LLVM terms
-  // because of the crazy ObjC compatibility rules.
-
-  llvm::PointerType *destType =
-      cast<llvm::PointerType>(CGF.ConvertType(CRE->getType()));
-  llvm::Type *destElemType =
-      CGF.ConvertTypeForMem(CRE->getType()->getPointeeType());
-
-  // If the address is a constant null, just pass the appropriate null.
-  if (isProvablyNull(srcAddr.getBasePointer())) {
-    args.add(RValue::get(llvm::ConstantPointerNull::get(destType)),
-             CRE->getType());
-    return;
-  }
-
-  // Create the temporary.
-  Address temp =
-      CGF.CreateTempAlloca(destElemType, CGF.getPointerAlign(), "icr.temp");
-  // Loading an l-value can introduce a cleanup if the l-value is __weak,
-  // and that cleanup will be conditional if we can't prove that the l-value
-  // isn't null, so we need to register a dominating point so that the cleanups
-  // system will make valid IR.
-  CodeGenFunction::ConditionalEvaluation condEval(CGF);
-
-  // Zero-initialize it if we're not doing a copy-initialization.
-  bool shouldCopy = CRE->shouldCopy();
-  if (!shouldCopy) {
-    llvm::Value *null =
-        llvm::ConstantPointerNull::get(cast<llvm::PointerType>(destElemType));
-    CGF.Builder.CreateStore(null, temp);
-  }
-
-  llvm::BasicBlock *contBB = nullptr;
-  llvm::BasicBlock *originBB = nullptr;
-
-  // If the address is *not* known to be non-null, we need to switch.
-  llvm::Value *finalArgument;
-
-  bool provablyNonNull = isProvablyNonNull(srcAddr, CGF);
-
-  if (provablyNonNull) {
-    finalArgument = temp.emitRawPointer(CGF);
-  } else {
-    llvm::Value *isNull = CGF.Builder.CreateIsNull(srcAddr, "icr.isnull");
-
-    finalArgument = CGF.Builder.CreateSelect(
-        isNull, llvm::ConstantPointerNull::get(destType),
-        temp.emitRawPointer(CGF), "icr.argument");
-
-    // If we need to copy, then the load has to be conditional, which
-    // means we need control flow.
-    if (shouldCopy) {
-      originBB = CGF.Builder.GetInsertBlock();
-      contBB = CGF.createBasicBlock("icr.cont");
-      llvm::BasicBlock *copyBB = CGF.createBasicBlock("icr.copy");
-      CGF.Builder.CreateCondBr(isNull, contBB, copyBB);
-      CGF.EmitBlock(copyBB);
-      condEval.begin(CGF);
-    }
-  }
-
-  llvm::Value *valueToUse = nullptr;
-
-  // Perform a copy if necessary.
-  if (shouldCopy) {
-    RValue srcRV = CGF.EmitLoadOfLValue(srcLV, SourceLocation());
-    assert(srcRV.isScalar());
-
-    llvm::Value *src = srcRV.getScalarVal();
-    src = CGF.Builder.CreateBitCast(src, destElemType, "icr.cast");
-
-    // Use an ordinary store, not a store-to-lvalue.
-    CGF.Builder.CreateStore(src, temp);
-
-    // If optimization is enabled, and the value was held in a
-    // __strong variable, we need to tell the optimizer that this
-    // value has to stay alive until we're doing the store back.
-    // This is because the temporary is effectively unretained,
-    // and so otherwise we can violate the high-level semantics.
-    if (CGF.CGM.getCodeGenOpts().OptimizationLevel != 0 &&
-        srcLV.getObjCLifetime() == Qualifiers::OCL_Strong) {
-      valueToUse = src;
-    }
-  }
-
-  // Finish the control flow if we needed it.
-  if (shouldCopy && !provablyNonNull) {
-    llvm::BasicBlock *copyBB = CGF.Builder.GetInsertBlock();
-    CGF.EmitBlock(contBB);
-
-    // Make a phi for the value to intrinsically use.
-    if (valueToUse) {
-      llvm::PHINode *phiToUse =
-          CGF.Builder.CreatePHI(valueToUse->getType(), 2, "icr.to-use");
-      phiToUse->addIncoming(valueToUse, copyBB);
-      phiToUse->addIncoming(llvm::PoisonValue::get(valueToUse->getType()),
-                            originBB);
-      valueToUse = phiToUse;
-    }
-
-    condEval.end(CGF);
-  }
-
-  args.addWriteback(srcLV, temp, valueToUse);
-  args.add(RValue::get(finalArgument), CRE->getType());
 }
 
 void CallArgList::allocateArgumentMemory(CodeGenFunction &CGF) {
@@ -4677,31 +4142,14 @@ static bool hasInAllocaArgs(CodeGenModule &CGM, CallingConv ExplicitCC,
   });
 }
 
-#ifndef NDEBUG
-// Determine whether the given argument is an Objective-C method
-// that may have type parameters in its signature.
-static bool isObjCMethodWithTypeParams(const ObjCMethodDecl *method) {
-  const DeclContext *dc = method->getDeclContext();
-  if (const ObjCInterfaceDecl *classDecl = dyn_cast<ObjCInterfaceDecl>(dc)) {
-    return classDecl->getTypeParamListAsWritten();
-  }
-
-  if (const ObjCCategoryDecl *catDecl = dyn_cast<ObjCCategoryDecl>(dc)) {
-    return catDecl->getTypeParamList();
-  }
-
-  return false;
-}
-#endif
-
 /// EmitCallArgs - Emit call arguments for a function.
 void CodeGenFunction::EmitCallArgs(
-    CallArgList &Args, PrototypeWrapper Prototype,
+    CallArgList &Args, const FunctionProtoType *Prototype,
     llvm::iterator_range<CallExpr::const_arg_iterator> ArgRange,
     AbstractCallee AC, unsigned ParamsToSkip, EvaluationOrder Order) {
   SmallVector<QualType, 16> ArgTypes;
 
-  assert((ParamsToSkip == 0 || Prototype.P) &&
+  assert((ParamsToSkip == 0 || Prototype) &&
          "Can't skip parameters if type info is not provided");
 
   // This variable only captures *explicitly* written conventions, not those
@@ -4713,25 +4161,14 @@ void CodeGenFunction::EmitCallArgs(
 
   // First, if a prototype was provided, use those argument types.
   bool IsVariadic = false;
-  if (Prototype.P) {
-    const auto *MD = dyn_cast<const ObjCMethodDecl *>(Prototype.P);
-    if (MD) {
-      IsVariadic = MD->isVariadic();
-      ExplicitCC = getCallingConventionForDecl(
-          MD, CGM.getTarget().getTriple().isOSWindows());
-      ArgTypes.assign(MD->param_type_begin() + ParamsToSkip,
-                      MD->param_type_end());
-    } else {
-      const auto *FPT = cast<const FunctionProtoType *>(Prototype.P);
-      IsVariadic = FPT->isVariadic();
-      ExplicitCC = FPT->getExtInfo().getCC();
-      ArgTypes.assign(FPT->param_type_begin() + ParamsToSkip,
-                      FPT->param_type_end());
-    }
+  if (Prototype) {
+    IsVariadic = Prototype->isVariadic();
+    ExplicitCC = Prototype->getExtInfo().getCC();
+    ArgTypes.assign(Prototype->param_type_begin() + ParamsToSkip,
+                    Prototype->param_type_end());
 
 #ifndef NDEBUG
     // Check that the prototyped types match the argument expression types.
-    bool isGenericMethod = MD && isObjCMethodWithTypeParams(MD);
     CallExpr::const_arg_iterator Arg = ArgRange.begin();
     for (QualType Ty : ArgTypes) {
       assert(Arg != ArgRange.end() && "Running over edge of argument list!");
@@ -4741,7 +4178,7 @@ void CodeGenFunction::EmitCallArgs(
         ParamTy = OBT->getUnderlyingType();
       if (const auto *OBT = ArgTy->getAs<OverflowBehaviorType>())
         ArgTy = OBT->getUnderlyingType();
-      assert((isGenericMethod || Ty->isVariablyModifiedType() ||
+      assert((Ty->isVariablyModifiedType() ||
               ParamTy->isObjCRetainableType() ||
               getContext().getCanonicalType(ParamTy).getTypePtr() ==
                   getContext().getCanonicalType(ArgTy).getTypePtr()) &&
@@ -4803,14 +4240,6 @@ void CodeGenFunction::EmitCallArgs(
     unsigned Idx = LeftToRight ? I : E - I - 1;
     CallExpr::const_arg_iterator Arg = ArgRange.begin() + Idx;
     unsigned InitialArgSize = Args.size();
-    // If *Arg is an ObjCIndirectCopyRestoreExpr, check that either the types of
-    // the argument and parameter match or the objc method is parameterized.
-    assert((!isa<ObjCIndirectCopyRestoreExpr>(*Arg) ||
-            getContext().hasSameUnqualifiedType((*Arg)->getType(),
-                                                ArgTypes[Idx]) ||
-            (isa<ObjCMethodDecl>(AC.getDecl()) &&
-             isObjCMethodWithTypeParams(cast<ObjCMethodDecl>(AC.getDecl())))) &&
-           "Argument and parameter types don't match");
     EmitCallArg(Args, *Arg, ArgTypes[Idx]);
     // In particular, we depend on it being the last arg in Args, and the
     // objectsize bits depend on there only being one arg if !LeftToRight.
@@ -4834,9 +4263,6 @@ void CodeGenFunction::EmitCallArgs(
     // Un-reverse the arguments we just evaluated so they match up with the LLVM
     // IR function.
     std::reverse(Args.begin() + CallArgsStart, Args.end());
-
-    // Reverse the writebacks to match the MSVC ABI.
-    Args.reverseWritebacks();
   }
 }
 
@@ -4890,21 +4316,11 @@ void CallArg::copyInto(CodeGenFunction &CGF, Address Addr) const {
   IsUsed = true;
 }
 
-void CodeGenFunction::EmitWritebacks(const CallArgList &args) {
-  for (const auto &I : args.writebacks())
-    emitWriteback(*this, I);
-}
-
 void CodeGenFunction::EmitCallArg(CallArgList &args, const Expr *E,
                                   QualType type) {
   std::optional<DisableDebugLocationUpdates> Dis;
   if (isa<CXXDefaultArgExpr>(E))
     Dis.emplace(*this);
-  if (const ObjCIndirectCopyRestoreExpr *CRE =
-          dyn_cast<ObjCIndirectCopyRestoreExpr>(E)) {
-    assert(getLangOpts().ObjCAutoRefCount);
-    return emitWritebackArg(*this, args, CRE);
-  }
 
   assert(type->isReferenceType() == E->isGLValue() &&
          "reference binding to unmaterialized r-value!");
@@ -4984,15 +4400,6 @@ QualType CodeGenFunction::getVarArgType(const Expr *Arg) {
   }
 
   return Arg->getType();
-}
-
-// In ObjC ARC mode with no ObjC ARC exception safety, tell the ARC
-// optimizer it can aggressively ignore unwind edges.
-void CodeGenFunction::AddObjCARCExceptionMetadata(llvm::Instruction *Inst) {
-  if (CGM.getCodeGenOpts().OptimizationLevel != 0 &&
-      !CGM.getCodeGenOpts().ObjCAutoRefCountExceptions)
-    Inst->setMetadata("clang.arc.no_objc_arc_exceptions",
-                      CGM.getNoObjCARCExceptionsMetadata());
 }
 
 /// Emits a call to the given no-arguments nounwind runtime function.
@@ -5157,11 +4564,6 @@ llvm::CallBase *CodeGenFunction::EmitCallOrInvoke(llvm::FunctionCallee Callee,
                                 Name);
     EmitBlock(ContBB);
   }
-
-  // In ObjC ARC mode with no ObjC ARC exception safety, tell the ARC
-  // optimizer it can aggressively ignore unwind edges.
-  if (CGM.getLangOpts().ObjCAutoRefCount)
-    AddObjCARCExceptionMetadata(Inst);
 
   return Inst;
 }
@@ -6068,11 +5470,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
   LargestVectorWidth =
       std::max(LargestVectorWidth, getMaxVectorWidth(CI->getType()));
 
-  // In ObjC ARC mode with no ObjC ARC exception safety, tell the ARC
-  // optimizer it can aggressively ignore unwind edges.
-  if (CGM.getLangOpts().ObjCAutoRefCount)
-    AddObjCARCExceptionMetadata(CI);
-
   // Set tail call kind if necessary.
   if (llvm::CallInst *Call = dyn_cast<llvm::CallInst>(CI)) {
     // A potentially throwing tail call would remove the FH4 frame that
@@ -6196,11 +5593,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     EnsureInsertPoint();
     return GetUndefRValue(RetTy);
   }
-
-  // Emit any call-associated writebacks immediately.  Arguably this
-  // should happen after any return-value munging.
-  if (CallArgs.hasWritebacks())
-    EmitWritebacks(CallArgs);
 
   // The stack cleanup for inalloca arguments has to run out of the normal
   // lexical order, so deactivate it and run it manually here.

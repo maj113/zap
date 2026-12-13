@@ -91,7 +91,6 @@ class CodeGenFunction;
 class CodeGenTBAA;
 class CGCXXABI;
 class CGDebugInfo;
-class CGObjCRuntime;
 class CGFunctionInfo;
 class QualTypeMapper;
 class TargetCodeGenInfo;
@@ -159,102 +158,6 @@ struct OrderGlobalInitsOrStermFinalizers {
     return std::tie(priority, lex_order) <
            std::tie(RHS.priority, RHS.lex_order);
   }
-};
-
-struct ObjCEntrypoints {
-  ObjCEntrypoints() { memset(this, 0, sizeof(*this)); }
-
-  /// void objc_alloc(id);
-  llvm::FunctionCallee objc_alloc;
-
-  /// void objc_allocWithZone(id);
-  llvm::FunctionCallee objc_allocWithZone;
-
-  /// void objc_alloc_init(id);
-  llvm::FunctionCallee objc_alloc_init;
-
-  /// void objc_autoreleasePoolPop(void*);
-  llvm::FunctionCallee objc_autoreleasePoolPop;
-
-  /// void objc_autoreleasePoolPop(void*);
-  /// Note this method is used when we are using exception handling
-  llvm::FunctionCallee objc_autoreleasePoolPopInvoke;
-
-  /// void *objc_autoreleasePoolPush(void);
-  llvm::Function *objc_autoreleasePoolPush;
-
-  /// id objc_autorelease(id);
-  llvm::Function *objc_autorelease;
-
-  /// id objc_autorelease(id);
-  /// Note this is the runtime method not the intrinsic.
-  llvm::FunctionCallee objc_autoreleaseRuntimeFunction;
-
-  /// id objc_autoreleaseReturnValue(id);
-  llvm::Function *objc_autoreleaseReturnValue;
-
-  /// void objc_copyWeak(id *dest, id *src);
-  llvm::Function *objc_copyWeak;
-
-  /// void objc_destroyWeak(id*);
-  llvm::Function *objc_destroyWeak;
-
-  /// id objc_initWeak(id*, id);
-  llvm::Function *objc_initWeak;
-
-  /// id objc_loadWeak(id*);
-  llvm::Function *objc_loadWeak;
-
-  /// id objc_loadWeakRetained(id*);
-  llvm::Function *objc_loadWeakRetained;
-
-  /// void objc_moveWeak(id *dest, id *src);
-  llvm::Function *objc_moveWeak;
-
-  /// id objc_retain(id);
-  llvm::Function *objc_retain;
-
-  /// id objc_retain(id);
-  /// Note this is the runtime method not the intrinsic.
-  llvm::FunctionCallee objc_retainRuntimeFunction;
-
-  /// id objc_retainAutorelease(id);
-  llvm::Function *objc_retainAutorelease;
-
-  /// id objc_retainAutoreleaseReturnValue(id);
-  llvm::Function *objc_retainAutoreleaseReturnValue;
-
-  /// id objc_retainAutoreleasedReturnValue(id);
-  llvm::Function *objc_retainAutoreleasedReturnValue;
-
-  /// id objc_retainBlock(id);
-  llvm::Function *objc_retainBlock;
-
-  /// void objc_release(id);
-  llvm::Function *objc_release;
-
-  /// void objc_release(id);
-  /// Note this is the runtime method not the intrinsic.
-  llvm::FunctionCallee objc_releaseRuntimeFunction;
-
-  /// void objc_storeStrong(id*, id);
-  llvm::Function *objc_storeStrong;
-
-  /// id objc_storeWeak(id*, id);
-  llvm::Function *objc_storeWeak;
-
-  /// id objc_unsafeClaimAutoreleasedReturnValue(id);
-  llvm::Function *objc_unsafeClaimAutoreleasedReturnValue;
-
-  /// A void(void) inline asm to use to mark that the return value of
-  /// a call will be immediately retain.
-  llvm::InlineAsm *retainAutoreleasedReturnValueMarker;
-
-  /// void clang.arc.use(...);
-  llvm::Function *clang_arc_use;
-
-  /// void clang.arc.noop.use(...);
-  llvm::Function *clang_arc_noop_use;
 };
 
 /// This class records statistics on instrumentation based profiling.
@@ -381,10 +284,7 @@ private:
   /// Holds information about C++ vtables.
   CodeGenVTables VTables;
 
-  std::unique_ptr<CGObjCRuntime> ObjCRuntime;
   std::unique_ptr<CGDebugInfo> DebugInfo;
-  std::unique_ptr<ObjCEntrypoints> ObjCData;
-  llvm::MDNode *NoObjCARCExceptionsMetadata = nullptr;
   std::unique_ptr<llvm::IndexedInstrProfReader> PGOReader;
   InstrProfStats PGOStats;
   StackExhaustionHandler StackHandler;
@@ -617,14 +517,7 @@ private:
   /// int * but is actually an Obj-C class pointer.
   llvm::WeakTrackingVH CFConstantStringClassRef;
 
-  /// The type used to describe the state of a fast enumeration in
-  /// Objective-C's for..in loop.
-  QualType ObjCFastEnumerationStateType;
-
   /// @}
-
-  /// Lazily create the Objective-C runtime
-  void createObjCRuntime();
 
   bool shouldEmitFunction(GlobalDecl GD);
   bool shouldOpportunisticallyEmitVTables();
@@ -714,56 +607,9 @@ public:
   /// Return true if we should emit location information for expressions.
   bool getExpressionLocationsEnabled() const;
 
-  /// Return a reference to the configured Objective-C runtime.
-  CGObjCRuntime &getObjCRuntime() {
-    if (!ObjCRuntime) createObjCRuntime();
-    return *ObjCRuntime;
-  }
-
-  /// Return true iff an Objective-C runtime has been configured.
-  bool hasObjCRuntime() { return !!ObjCRuntime; }
-
-  /// Check if the precondition thunk optimization is enabled.
-  /// This checks runtime support and codegen options, but does NOT check
-  /// whether a specific method is eligible for thunks or inline preconditions.
-  ///
-  /// TODO: Add support for GNUStep as well, currently only supports NeXT
-  /// family.
-  bool isObjCDirectPreconditionThunkEnabled() const {
-    return getLangOpts().ObjCRuntime.allowsDirectDispatch() &&
-           getLangOpts().ObjCRuntime.isNeXTFamily() &&
-           getCodeGenOpts().ObjCDirectPreconditionThunk;
-  }
-
-  /// Check if a direct method should use precondition thunks at call sites.
-  /// Returns false if OMD is null, not a direct method, or variadic.
-  ///
-  /// Variadic methods use inline preconditions instead of thunks to avoid
-  /// musttail complexity across different architectures.
-  bool shouldHavePreconditionThunk(const ObjCMethodDecl *OMD) const {
-    return OMD && OMD->isDirectMethod() && !OMD->isVariadic() &&
-           isObjCDirectPreconditionThunkEnabled();
-  }
-
-  /// Check if a direct method should have inline precondition checks at call
-  /// sites.
-  /// Returns false if OMD is null, not a direct method, or not variadic.
-  ///
-  /// Variadic direct methods use inline preconditions rather than thunks
-  /// to avoid musttail complexity across different architectures.
-  bool shouldHavePreconditionInline(const ObjCMethodDecl *OMD) const {
-    return OMD && OMD->isDirectMethod() && OMD->isVariadic() &&
-           isObjCDirectPreconditionThunkEnabled();
-  }
-
   const std::string &getModuleNameHash() const { return ModuleNameHash; }
 
-  ObjCEntrypoints &getObjCEntrypoints() const {
-    assert(ObjCData != nullptr);
-    return *ObjCData;
-  }
-
-  // Version checking functions, used to implement ObjC's @available:
+  // Version checking functions, used to implement __builtin_available:
   // i32 @__isOSVersionAtLeast(i32, i32, i32)
   llvm::FunctionCallee IsOSVersionAtLeastFn = nullptr;
   // i32 @__isPlatformVersionAtLeast(i32, i32, i32, i32)
@@ -822,12 +668,6 @@ public:
   }
 
   CGDebugInfo *getModuleDebugInfo() { return DebugInfo.get(); }
-
-  llvm::MDNode *getNoObjCARCExceptionsMetadata() {
-    if (!NoObjCARCExceptionsMetadata)
-      NoObjCARCExceptionsMetadata = llvm::MDNode::get(getLLVMContext(), {});
-    return NoObjCARCExceptionsMetadata;
-  }
 
   ASTContext &getContext() const { return Context; }
   const LangOptions &getLangOpts() const { return LangOpts; }
@@ -1201,10 +1041,6 @@ public:
   GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
                                      StringRef Name = ".str");
 
-  /// Return a pointer to a constant array for the given ObjCEncodeExpr node.
-  ConstantAddress
-  GetAddrOfConstantStringFromObjCEncode(const ObjCEncodeExpr *);
-
   /// Returns a pointer to a character array containing the literal and a
   /// terminating '\0' character. The result has pointer to array type.
   ///
@@ -1231,10 +1067,6 @@ public:
   /// with static or thread storage duration.
   ConstantAddress GetAddrOfGlobalTemporary(const MaterializeTemporaryExpr *E,
                                            const Expr *Inner);
-
-  /// Retrieve the record type that describes the state of an
-  /// Objective-C fast enumeration loop (for..in).
-  QualType getObjCFastEnumerationStateType();
 
   // Produce code for this constructor/destructor. This method doesn't try
   // to apply any ABI rules about which other constructors/destructors
@@ -1864,8 +1696,6 @@ private:
   void EmitAliasDefinition(GlobalDecl GD);
   void emitIFuncDefinition(GlobalDecl GD);
   void emitCPUDispatchDefinition(GlobalDecl GD);
-  void EmitObjCPropertyImplementations(const ObjCImplementationDecl *D);
-  void EmitObjCIvarInitializations(ObjCImplementationDecl *D);
 
   // C++ related functions.
 
@@ -1984,7 +1814,6 @@ private:
 
   /// Check whether we can use a "simpler", more core exceptions personality
   /// function.
-  void SimplifyPersonality();
 
   /// Helper function for getDefaultFunctionAttributes. Builds a set of function
   /// attributes which can be simply added to a function.

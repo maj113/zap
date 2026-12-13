@@ -1040,14 +1040,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
                           CGM.getNaturalTypeAlignment(RetTy), KnownNonNull);
   } else {
     ReturnValue = CreateIRTempWithoutCast(RetTy, "retval");
-
-    // Tell the epilog emitter to autorelease the result.  We do this
-    // now so that various specialized functions can suppress it
-    // during their IR-generation.
-    if (getLangOpts().ObjCAutoRefCount &&
-        !CurFnInfo->isReturnsRetained() &&
-        RetTy->isObjCRetainableType())
-      AutoreleaseResult = true;
   }
 
   EmitStartEHSpec(CurCodeDecl);

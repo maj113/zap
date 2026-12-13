@@ -559,9 +559,6 @@ public:
   /// should emit cleanups.
   bool CurFuncIsThunk = false;
 
-  /// In ARC, whether we should autorelease the return value.
-  bool AutoreleaseResult = false;
-
   /// Whether we processed a Microsoft-style asm block during CodeGen. These can
   /// potentially set the return value.
   bool SawAsmBlock = false;
@@ -840,10 +837,6 @@ public:
   };
 
 public:
-  /// ObjCEHValueStack - Stack of Objective-C exception values, used for
-  /// rethrows.
-  SmallVector<llvm::Value *, 8> ObjCEHValueStack;
-
   /// A class controlling the emission of a finally block.
   class FinallyInfo {
     /// Where the catchall's edge through the cleanup should go.
@@ -1726,11 +1719,6 @@ public:
   void disableDebugInfo() { DisableDebugInfo = true; }
   void enableDebugInfo() { DisableDebugInfo = false; }
 
-  bool shouldUseFusedARCCalls() {
-    return CGM.getCodeGenOpts().OptimizationLevel == 0 &&
-           !SanOpts.has(SanitizerKind::Thread);
-  }
-
   const LangOptions &getLangOpts() const { return CGM.getLangOpts(); }
 
   /// Returns a pointer to the function's exception object and selector slot,
@@ -1853,33 +1841,6 @@ public:
   }
 
   //===--------------------------------------------------------------------===//
-  //                                  Objective-C
-  //===--------------------------------------------------------------------===//
-
-  void GenerateObjCMethod(const ObjCMethodDecl *OMD);
-
-  void StartObjCMethod(const ObjCMethodDecl *MD, const ObjCContainerDecl *CD);
-
-  /// GenerateObjCGetter - Synthesize an Objective-C property getter function.
-  void GenerateObjCGetter(ObjCImplementationDecl *IMP,
-                          const ObjCPropertyImplDecl *PID);
-  void generateObjCGetterBody(const ObjCImplementationDecl *classImpl,
-                              const ObjCPropertyImplDecl *propImpl,
-                              const ObjCMethodDecl *GetterMothodDecl,
-                              llvm::Constant *AtomicHelperFn);
-
-  void GenerateObjCCtorDtorMethod(ObjCImplementationDecl *IMP,
-                                  ObjCMethodDecl *MD, bool ctor);
-
-  /// GenerateObjCSetter - Synthesize an Objective-C property setter function
-  /// for the given property.
-  void GenerateObjCSetter(ObjCImplementationDecl *IMP,
-                          const ObjCPropertyImplDecl *PID);
-  void generateObjCSetterBody(const ObjCImplementationDecl *classImpl,
-                              const ObjCPropertyImplDecl *propImpl,
-                              llvm::Constant *AtomicHelperFn);
-
-  //===--------------------------------------------------------------------===//
   //                                  Block Bits
   //===--------------------------------------------------------------------===//
 
@@ -1899,11 +1860,6 @@ public:
 
   llvm::Constant *GenerateCopyHelperFunction(const CGBlockInfo &blockInfo);
   llvm::Constant *GenerateDestroyHelperFunction(const CGBlockInfo &blockInfo);
-  llvm::Constant *
-  GenerateObjCAtomicSetterCopyHelperFunction(const ObjCPropertyImplDecl *PID);
-  llvm::Constant *
-  GenerateObjCAtomicGetterCopyHelperFunction(const ObjCPropertyImplDecl *PID);
-  llvm::Value *EmitBlockCopyAndAutorelease(llvm::Value *Block, QualType Ty);
 
   void BuildBlockRelease(llvm::Value *DeclPtr, BlockFieldFlags flags,
                          bool CanThrow);
@@ -2005,14 +1961,6 @@ public:
                                  const ThunkInfo *Thunk, bool IsUnprototyped);
 
   void FinishThunk();
-
-  /// Start an Objective-C direct method thunk.
-  void StartObjCDirectPreconditionThunk(const ObjCMethodDecl *OMD,
-                                        llvm::Function *Fn,
-                                        const CGFunctionInfo &FI);
-
-  /// Finish an Objective-C direct method thunk.
-  void FinishObjCDirectPreconditionThunk();
 
   /// Emit a musttail call for a thunk with a potentially adjusted this pointer.
   void EmitMustTailThunk(GlobalDecl GD, llvm::Value *AdjustedThisPtr,
@@ -2174,13 +2122,6 @@ public:
   llvm::Type *ConvertType(const TypeDecl *T) {
     return ConvertType(getContext().getTypeDeclType(T));
   }
-
-  /// LoadObjCSelf - Load the value of self. This function is only valid while
-  /// generating code for an Objective-C method.
-  llvm::Value *LoadObjCSelf();
-
-  /// TypeOfSelfObject - Return type of object that this self represents.
-  QualType TypeOfSelfObject();
 
   /// getEvaluationKind - Return the TypeEvaluationKind of QualType \c T.
   static TypeEvaluationKind getEvaluationKind(QualType T);
@@ -3215,12 +3156,6 @@ public:
 
   const BreakContinue *GetDestForLoopControlStmt(const LoopControlStmt &S);
 
-  void EmitObjCForCollectionStmt(const ObjCForCollectionStmt &S);
-  void EmitObjCAtTryStmt(const ObjCAtTryStmt &S);
-  void EmitObjCAtThrowStmt(const ObjCAtThrowStmt &S);
-  void EmitObjCAtSynchronizedStmt(const ObjCAtSynchronizedStmt &S);
-  void EmitObjCAutoreleasePoolStmt(const ObjCAutoreleasePoolStmt &S);
-
   void EmitCoroutineBody(const CoroutineBodyStmt &S);
   void EmitCoreturnStmt(const CoreturnStmt &S);
   RValue EmitCoawaitExpr(const CoawaitExpr &E,
@@ -3488,7 +3423,6 @@ public:
   LValue EmitVAArgExprLValue(const VAArgExpr *E);
   LValue EmitDeclRefLValue(const DeclRefExpr *E);
   LValue EmitStringLiteralLValue(const StringLiteral *E);
-  LValue EmitObjCEncodeExprLValue(const ObjCEncodeExpr *E);
   LValue EmitPredefinedLValue(const PredefinedExpr *E);
   LValue EmitUnaryOpLValue(const UnaryOperator *E);
   LValue EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
@@ -3497,7 +3431,6 @@ public:
   LValue EmitMatrixSubscriptExpr(const MatrixSubscriptExpr *E);
   LValue EmitExtVectorElementExpr(const ExtVectorElementExpr *E);
   LValue EmitMemberExpr(const MemberExpr *E);
-  LValue EmitObjCIsaExpr(const ObjCIsaExpr *E);
   LValue EmitCompoundLiteralLValue(const CompoundLiteralExpr *E);
   LValue EmitInitListLValue(const InitListExpr *E);
   void EmitIgnoredConditionalOperator(const AbstractConditionalOperator *E);
@@ -3553,10 +3486,6 @@ public:
                                 AggValueSlot slot = AggValueSlot::ignored());
   LValue EmitPseudoObjectLValue(const PseudoObjectExpr *e);
 
-  llvm::Value *EmitIvarOffset(const ObjCInterfaceDecl *Interface,
-                              const ObjCIvarDecl *Ivar);
-  llvm::Value *EmitIvarOffsetAsPointerDiff(const ObjCInterfaceDecl *Interface,
-                                           const ObjCIvarDecl *Ivar);
   LValue EmitLValueForField(LValue Base, const FieldDecl *Field,
                             bool IsInBounds = true);
   LValue EmitLValueForLambdaField(const FieldDecl *Field);
@@ -3568,19 +3497,14 @@ public:
   /// and not the address of the value stored in the reference.
   LValue EmitLValueForFieldInitialization(LValue Base, const FieldDecl *Field);
 
-  LValue EmitLValueForIvar(QualType ObjectTy, llvm::Value *Base,
-                           const ObjCIvarDecl *Ivar, unsigned CVRQualifiers);
 
   LValue EmitCXXConstructLValue(const CXXConstructExpr *E);
   LValue EmitCXXBindTemporaryLValue(const CXXBindTemporaryExpr *E);
   LValue EmitCXXTypeidLValue(const CXXTypeidExpr *E);
   LValue EmitCXXUuidofLValue(const CXXUuidofExpr *E);
 
-  LValue EmitObjCMessageExprLValue(const ObjCMessageExpr *E);
-  LValue EmitObjCIvarRefLValue(const ObjCIvarRefExpr *E);
   LValue EmitStmtExprLValue(const StmtExpr *E);
   LValue EmitPointerToDataMemberBinaryExpr(const BinaryOperator *E);
-  LValue EmitObjCSelectorLValue(const ObjCSelectorExpr *E);
   void EmitDeclRefExprDbgValue(const DeclRefExpr *E, const APValue &Init);
 
   //===--------------------------------------------------------------------===//
@@ -3948,95 +3872,7 @@ public:
 
   llvm::Value *EmitBuiltinAvailable(const VersionTuple &Version);
 
-  llvm::Value *EmitObjCProtocolExpr(const ObjCProtocolExpr *E);
-  llvm::Value *EmitObjCStringLiteral(const ObjCStringLiteral *E);
-  llvm::Value *EmitObjCBoxedExpr(const ObjCBoxedExpr *E);
-  llvm::Value *EmitObjCArrayLiteral(const ObjCArrayLiteral *E);
-  llvm::Value *EmitObjCDictionaryLiteral(const ObjCDictionaryLiteral *E);
-  llvm::Value *
-  EmitObjCCollectionLiteral(const Expr *E,
-                            const ObjCMethodDecl *MethodWithObjects);
-  llvm::Value *EmitObjCSelectorExpr(const ObjCSelectorExpr *E);
-  RValue EmitObjCMessageExpr(const ObjCMessageExpr *E,
-                             ReturnValueSlot Return = ReturnValueSlot());
-
-  /// Retrieves the default cleanup kind for an ARC cleanup.
-  /// Except under -fobjc-arc-eh, ARC cleanups are normal-only.
-  CleanupKind getARCCleanupKind() {
-    return CGM.getCodeGenOpts().ObjCAutoRefCountExceptions ? NormalAndEHCleanup
-                                                           : NormalCleanup;
-  }
-
-  // ARC primitives.
-  void EmitARCInitWeak(Address addr, llvm::Value *value);
-  void EmitARCDestroyWeak(Address addr);
-  llvm::Value *EmitARCLoadWeak(Address addr);
-  llvm::Value *EmitARCLoadWeakRetained(Address addr);
-  llvm::Value *EmitARCStoreWeak(Address addr, llvm::Value *value, bool ignored);
-  void emitARCCopyAssignWeak(QualType Ty, Address DstAddr, Address SrcAddr);
-  void emitARCMoveAssignWeak(QualType Ty, Address DstAddr, Address SrcAddr);
-  void EmitARCCopyWeak(Address dst, Address src);
-  void EmitARCMoveWeak(Address dst, Address src);
-  llvm::Value *EmitARCRetainAutorelease(QualType type, llvm::Value *value);
-  llvm::Value *EmitARCRetainAutoreleaseNonBlock(llvm::Value *value);
-  llvm::Value *EmitARCStoreStrong(LValue lvalue, llvm::Value *value,
-                                  bool resultIgnored);
-  llvm::Value *EmitARCStoreStrongCall(Address addr, llvm::Value *value,
-                                      bool resultIgnored);
-  llvm::Value *EmitARCRetain(QualType type, llvm::Value *value);
-  llvm::Value *EmitARCRetainNonBlock(llvm::Value *value);
-  llvm::Value *EmitARCRetainBlock(llvm::Value *value, bool mandatory);
-  void EmitARCDestroyStrong(Address addr, ARCPreciseLifetime_t precise);
-  void EmitARCRelease(llvm::Value *value, ARCPreciseLifetime_t precise);
-  llvm::Value *EmitARCAutorelease(llvm::Value *value);
-  llvm::Value *EmitARCAutoreleaseReturnValue(llvm::Value *value);
-  llvm::Value *EmitARCRetainAutoreleaseReturnValue(llvm::Value *value);
-  llvm::Value *EmitARCRetainAutoreleasedReturnValue(llvm::Value *value);
-  llvm::Value *EmitARCUnsafeClaimAutoreleasedReturnValue(llvm::Value *value);
-
-  llvm::Value *EmitObjCAutorelease(llvm::Value *value, llvm::Type *returnType);
-  llvm::Value *EmitObjCRetainNonBlock(llvm::Value *value,
-                                      llvm::Type *returnType);
-  void EmitObjCRelease(llvm::Value *value, ARCPreciseLifetime_t precise);
-
-  std::pair<LValue, llvm::Value *>
-  EmitARCStoreAutoreleasing(const BinaryOperator *e);
-  std::pair<LValue, llvm::Value *> EmitARCStoreStrong(const BinaryOperator *e,
-                                                      bool ignored);
-  std::pair<LValue, llvm::Value *>
-  EmitARCStoreUnsafeUnretained(const BinaryOperator *e, bool ignored);
-
-  llvm::Value *EmitObjCAlloc(llvm::Value *value, llvm::Type *returnType);
-  llvm::Value *EmitObjCAllocWithZone(llvm::Value *value,
-                                     llvm::Type *returnType);
-  llvm::Value *EmitObjCAllocInit(llvm::Value *value, llvm::Type *resultType);
-
-  llvm::Value *EmitObjCThrowOperand(const Expr *expr);
-  llvm::Value *EmitObjCConsumeObject(QualType T, llvm::Value *Ptr);
-  llvm::Value *EmitObjCExtendObjectLifetime(QualType T, llvm::Value *Ptr);
-
-  llvm::Value *EmitARCExtendBlockObject(const Expr *expr);
-  llvm::Value *EmitARCReclaimReturnedObject(const Expr *e,
-                                            bool allowUnsafeClaim);
-  llvm::Value *EmitARCRetainScalarExpr(const Expr *expr);
-  llvm::Value *EmitARCRetainAutoreleaseScalarExpr(const Expr *expr);
-  llvm::Value *EmitARCUnsafeUnretainedScalarExpr(const Expr *expr);
-
-  void EmitARCIntrinsicUse(ArrayRef<llvm::Value *> values);
-
-  void EmitARCNoopIntrinsicUse(ArrayRef<llvm::Value *> values);
-
-  static Destroyer destroyARCStrongImprecise;
-  static Destroyer destroyARCStrongPrecise;
-  static Destroyer destroyARCWeak;
-  static Destroyer emitARCIntrinsicUse;
   static Destroyer destroyNonTrivialCStruct;
-
-  void EmitObjCAutoreleasePoolPop(llvm::Value *Ptr);
-  llvm::Value *EmitObjCAutoreleasePoolPush();
-  llvm::Value *EmitObjCMRRAutoreleasePoolPush();
-  void EmitObjCAutoreleasePoolCleanup(llvm::Value *Ptr);
-  void EmitObjCMRRAutoreleasePoolPop(llvm::Value *Ptr);
 
   /// Emits a reference binding to the passed in expression.
   RValue EmitReferenceBindingToExpr(const Expr *E);
@@ -4082,10 +3918,6 @@ public:
   /// to at most \arg DstSize bytes.
   void CreateCoercedStore(llvm::Value *Src, QualType SrcFETy, Address Dst,
                           llvm::TypeSize DstSize, bool DstIsVolatile);
-
-  /// EmitExtendGCLifetime - Given a pointer to an Objective-C object,
-  /// make sure it survives garbage collection until this point.
-  void EmitExtendGCLifetime(llvm::Value *object);
 
   /// EmitComplexExpr - Emit the computation of the specified expression of
   /// complex type, returning the result.
@@ -4374,7 +4206,6 @@ public:
                            unsigned ParmNum);
 
   /// EmitWriteback - Emit callbacks for function.
-  void EmitWritebacks(const CallArgList &Args);
 
   /// EmitCallArg - Emit a single call argument.
   void EmitCallArg(CallArgList &args, const Expr *E, QualType ArgType);
@@ -4481,14 +4312,7 @@ public:
 
   // Wrapper for function prototype sources. Wraps either a FunctionProtoType or
   // an ObjCMethodDecl.
-  struct PrototypeWrapper {
-    llvm::PointerUnion<const FunctionProtoType *, const ObjCMethodDecl *> P;
-
-    PrototypeWrapper(const FunctionProtoType *FT) : P(FT) {}
-    PrototypeWrapper(const ObjCMethodDecl *MD) : P(MD) {}
-  };
-
-  void EmitCallArgs(CallArgList &Args, PrototypeWrapper Prototype,
+  void EmitCallArgs(CallArgList &Args, const FunctionProtoType *Prototype,
                     llvm::iterator_range<CallExpr::const_arg_iterator> ArgRange,
                     AbstractCallee AC = AbstractCallee(),
                     unsigned ParamsToSkip = 0,
@@ -4552,8 +4376,6 @@ private:
 
   BlockByrefHelpers *buildByrefHelpers(llvm::StructType &byrefType,
                                        const AutoVarEmission &emission);
-
-  void AddObjCARCExceptionMetadata(llvm::Instruction *Inst);
 
   llvm::Value *EmitX86CpuIs(const CallExpr *E);
   llvm::Value *EmitX86CpuIs(StringRef CPUStr);

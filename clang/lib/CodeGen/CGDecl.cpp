@@ -539,21 +539,6 @@ namespace {
     }
   };
 
-  struct ExtendGCLifetime final : EHScopeStack::Cleanup {
-    const VarDecl &Var;
-    ExtendGCLifetime(const VarDecl *var) : Var(*var) {}
-
-    void Emit(CodeGenFunction &CGF, Flags flags) override {
-      // Compute the address of the local variable, in case it's a
-      // byref or something.
-      DeclRefExpr DRE(CGF.getContext(), const_cast<VarDecl *>(&Var), false,
-                      Var.getType(), VK_LValue, SourceLocation());
-      llvm::Value *value = CGF.EmitLoadOfScalar(CGF.EmitDeclRefLValue(&DRE),
-                                                SourceLocation());
-      CGF.EmitExtendGCLifetime(value);
-    }
-  };
-
   struct CallCleanupFunction final : EHScopeStack::Cleanup {
     llvm::Constant *CleanupFn;
     const CGFunctionInfo &FnInfo;
@@ -593,44 +578,6 @@ namespace {
   };
 } // end anonymous namespace
 
-/// EmitAutoVarWithLifetime - Does the setup required for an automatic
-/// variable with lifetime.
-static void EmitAutoVarWithLifetime(CodeGenFunction &CGF, const VarDecl &var,
-                                    Address addr,
-                                    Qualifiers::ObjCLifetime lifetime) {
-  switch (lifetime) {
-  case Qualifiers::OCL_None:
-    llvm_unreachable("present but none");
-
-  case Qualifiers::OCL_ExplicitNone:
-    // nothing to do
-    break;
-
-  case Qualifiers::OCL_Strong: {
-    CodeGenFunction::Destroyer *destroyer =
-      (var.hasAttr<ObjCPreciseLifetimeAttr>()
-       ? CodeGenFunction::destroyARCStrongPrecise
-       : CodeGenFunction::destroyARCStrongImprecise);
-
-    CleanupKind cleanupKind = CGF.getARCCleanupKind();
-    CGF.pushDestroy(cleanupKind, addr, var.getType(), destroyer,
-                    cleanupKind & EHCleanup);
-    break;
-  }
-  case Qualifiers::OCL_Autoreleasing:
-    // nothing to do
-    break;
-
-  case Qualifiers::OCL_Weak:
-    // __weak objects always get EH cleanups; otherwise, exceptions
-    // could cause really nasty crashes instead of mere leaks.
-    CGF.pushDestroy(NormalAndEHCleanup, addr, var.getType(),
-                    CodeGenFunction::destroyARCWeak,
-                    /*useEHCleanup*/ true);
-    break;
-  }
-}
-
 static bool isAccessedBy(const VarDecl &var, const Stmt *s) {
   if (const Expr *e = dyn_cast<Expr>(s)) {
     // Skip the most common kinds of expressions that make
@@ -653,62 +600,6 @@ static bool isAccessedBy(const VarDecl &var, const Stmt *s) {
     if (SubStmt && isAccessedBy(var, SubStmt))
       return true;
 
-  return false;
-}
-
-static bool isAccessedBy(const ValueDecl *decl, const Expr *e) {
-  if (!decl) return false;
-  if (!isa<VarDecl>(decl)) return false;
-  const VarDecl *var = cast<VarDecl>(decl);
-  return isAccessedBy(*var, e);
-}
-
-static bool tryEmitARCCopyWeakInit(CodeGenFunction &CGF,
-                                   const LValue &destLV, const Expr *init) {
-  bool needsCast = false;
-
-  while (auto castExpr = dyn_cast<CastExpr>(init->IgnoreParens())) {
-    switch (castExpr->getCastKind()) {
-    // Look through casts that don't require representation changes.
-    case CK_NoOp:
-    case CK_BitCast:
-    case CK_BlockPointerToObjCPointerCast:
-      needsCast = true;
-      break;
-
-    // If we find an l-value to r-value cast from a __weak variable,
-    // emit this operation as a copy or move.
-    case CK_LValueToRValue: {
-      const Expr *srcExpr = castExpr->getSubExpr();
-      if (srcExpr->getType().getObjCLifetime() != Qualifiers::OCL_Weak)
-        return false;
-
-      // Emit the source l-value.
-      LValue srcLV = CGF.EmitLValue(srcExpr);
-
-      // Handle a formal type change to avoid asserting.
-      auto srcAddr = srcLV.getAddress();
-      if (needsCast) {
-        srcAddr = srcAddr.withElementType(destLV.getAddress().getElementType());
-      }
-
-      // If it was an l-value, use objc_copyWeak.
-      if (srcExpr->isLValue()) {
-        CGF.EmitARCCopyWeak(destLV.getAddress(), srcAddr);
-      } else {
-        assert(srcExpr->isXValue());
-        CGF.EmitARCMoveWeak(destLV.getAddress(), srcAddr);
-      }
-      return true;
-    }
-
-    // Stop at anything else.
-    default:
-      return false;
-    }
-
-    init = castExpr->getSubExpr();
-  }
   return false;
 }
 
@@ -747,126 +638,18 @@ void CodeGenFunction::EmitNullabilityCheck(LValue LHS, llvm::Value *RHS,
 
 void CodeGenFunction::EmitScalarInit(const Expr *init, const ValueDecl *D,
                                      LValue lvalue, bool capturedByInit) {
-  Qualifiers::ObjCLifetime lifetime = lvalue.getObjCLifetime();
-  if (!lifetime) {
-    llvm::Value *Value;
-    if (PointerAuthQualifier PtrAuth = lvalue.getQuals().getPointerAuth()) {
-      Value = EmitPointerAuthQualify(PtrAuth, init, lvalue.getAddress());
-      lvalue.getQuals().removePointerAuth();
-    } else {
-      Value = EmitScalarExpr(init);
-    }
-    if (capturedByInit)
-      drillIntoBlockVariable(*this, lvalue, cast<VarDecl>(D));
-    EmitNullabilityCheck(lvalue, Value, init->getExprLoc());
-    EmitStoreThroughLValue(RValue::get(Value), lvalue, true);
-    return;
+  llvm::Value *Value;
+  if (PointerAuthQualifier PtrAuth = lvalue.getQuals().getPointerAuth()) {
+    Value = EmitPointerAuthQualify(PtrAuth, init, lvalue.getAddress());
+    lvalue.getQuals().removePointerAuth();
+  } else {
+    Value = EmitScalarExpr(init);
   }
-
-  if (const CXXDefaultInitExpr *DIE = dyn_cast<CXXDefaultInitExpr>(init))
-    init = DIE->getExpr();
-
-  // If we're emitting a value with lifetime, we have to do the
-  // initialization *before* we leave the cleanup scopes.
-  if (auto *EWC = dyn_cast<ExprWithCleanups>(init)) {
-    CodeGenFunction::RunCleanupsScope Scope(*this);
-    return EmitScalarInit(EWC->getSubExpr(), D, lvalue, capturedByInit);
-  }
-
-  // We have to maintain the illusion that the variable is
-  // zero-initialized.  If the variable might be accessed in its
-  // initializer, zero-initialize before running the initializer, then
-  // actually perform the initialization with an assign.
-  bool accessedByInit = false;
-  if (lifetime != Qualifiers::OCL_ExplicitNone)
-    accessedByInit = (capturedByInit || isAccessedBy(D, init));
-  if (accessedByInit) {
-    LValue tempLV = lvalue;
-    // Drill down to the __block object if necessary.
-    if (capturedByInit) {
-      // We can use a simple GEP for this because it can't have been
-      // moved yet.
-      tempLV.setAddress(emitBlockByrefAddress(tempLV.getAddress(),
-                                              cast<VarDecl>(D),
-                                              /*follow*/ false));
-    }
-
-    auto ty = cast<llvm::PointerType>(tempLV.getAddress().getElementType());
-    llvm::Value *zero = CGM.getNullPointer(ty, tempLV.getType());
-
-    // If __weak, we want to use a barrier under certain conditions.
-    if (lifetime == Qualifiers::OCL_Weak)
-      EmitARCInitWeak(tempLV.getAddress(), zero);
-
-    // Otherwise just do a simple store.
-    else
-      EmitStoreOfScalar(zero, tempLV, /* isInitialization */ true);
-  }
-
-  // Emit the initializer.
-  llvm::Value *value = nullptr;
-
-  switch (lifetime) {
-  case Qualifiers::OCL_None:
-    llvm_unreachable("present but none");
-
-  case Qualifiers::OCL_Strong: {
-    if (!D || !isa<VarDecl>(D) || !cast<VarDecl>(D)->isARCPseudoStrong()) {
-      value = EmitARCRetainScalarExpr(init);
-      break;
-    }
-    // If D is pseudo-strong, treat it like __unsafe_unretained here. This means
-    // that we omit the retain, and causes non-autoreleased return values to be
-    // immediately released.
-    [[fallthrough]];
-  }
-
-  case Qualifiers::OCL_ExplicitNone:
-    value = EmitARCUnsafeUnretainedScalarExpr(init);
-    break;
-
-  case Qualifiers::OCL_Weak: {
-    // If it's not accessed by the initializer, try to emit the
-    // initialization with a copy or move.
-    if (!accessedByInit && tryEmitARCCopyWeakInit(*this, lvalue, init)) {
-      return;
-    }
-
-    // No way to optimize a producing initializer into this.  It's not
-    // worth optimizing for, because the value will immediately
-    // disappear in the common case.
-    value = EmitScalarExpr(init);
-
-    if (capturedByInit) drillIntoBlockVariable(*this, lvalue, cast<VarDecl>(D));
-    if (accessedByInit)
-      EmitARCStoreWeak(lvalue.getAddress(), value, /*ignored*/ true);
-    else
-      EmitARCInitWeak(lvalue.getAddress(), value);
-    return;
-  }
-
-  case Qualifiers::OCL_Autoreleasing:
-    value = EmitARCRetainAutoreleaseScalarExpr(init);
-    break;
-  }
-
-  if (capturedByInit) drillIntoBlockVariable(*this, lvalue, cast<VarDecl>(D));
-
-  EmitNullabilityCheck(lvalue, value, init->getExprLoc());
-
-  // If the variable might have been accessed by its initializer, we
-  // might have to initialize with a barrier.  We have to do this for
-  // both __weak and __strong, but __weak got filtered out above.
-  if (accessedByInit && lifetime == Qualifiers::OCL_Strong) {
-    llvm::Value *oldValue = EmitLoadOfScalar(lvalue, init->getExprLoc());
-    EmitStoreOfScalar(value, lvalue, /* isInitialization */ true);
-    EmitARCRelease(oldValue, ARCImpreciseLifetime);
-    return;
-  }
-
-  EmitStoreOfScalar(value, lvalue, /* isInitialization */ true);
+  if (capturedByInit)
+    drillIntoBlockVariable(*this, lvalue, cast<VarDecl>(D));
+  EmitNullabilityCheck(lvalue, Value, init->getExprLoc());
+  EmitStoreThroughLValue(RValue::get(Value), lvalue, true);
 }
-
 /// Decide whether we can emit the non-zero parts of the specified initializer
 /// with equal or fewer than NumStores scalar stores.
 static bool canEmitInitWithFewStoresAfterBZero(llvm::Constant *Init,
@@ -2145,19 +1928,8 @@ void CodeGenFunction::emitAutoVarTypeCleanup(
     break;
 
   case QualType::DK_objc_strong_lifetime:
-    // Suppress cleanups for pseudo-strong variables.
-    if (var->isARCPseudoStrong()) return;
-
-    // Otherwise, consider whether to use an EH cleanup or not.
-    cleanupKind = getARCCleanupKind();
-
-    // Use the imprecise destroyer by default.
-    if (!var->hasAttr<ObjCPreciseLifetimeAttr>())
-      destroyer = CodeGenFunction::destroyARCStrongImprecise;
-    break;
-
   case QualType::DK_objc_weak_lifetime:
-    break;
+    llvm_unreachable("Objective-C lifetimes are not supported");
 
   case QualType::DK_nontrivial_c_struct:
     destroyer = CodeGenFunction::destroyNonTrivialCStruct;
@@ -2201,12 +1973,6 @@ void CodeGenFunction::EmitAutoVarCleanups(const AutoVarEmission &emission) {
     emitAutoVarTypeCleanup(emission, dtorKind);
   }
 
-  // In GC mode, honor objc_precise_lifetime.
-  if (getLangOpts().getGC() != LangOptions::NonGC &&
-      D.hasAttr<ObjCPreciseLifetimeAttr>()) {
-    EHStack.pushCleanup<ExtendGCLifetime>(NormalCleanup, &D);
-  }
-
   // Handle the cleanup attribute.
   if (const CleanupAttr *CA = D.getAttr<CleanupAttr>()) {
     const FunctionDecl *FD = CA->getFunctionDecl();
@@ -2240,9 +2006,8 @@ CodeGenFunction::getDestroyer(QualType::DestructionKind kind) {
   case QualType::DK_cxx_destructor:
     return destroyCXXObject;
   case QualType::DK_objc_strong_lifetime:
-    return destroyARCStrongPrecise;
   case QualType::DK_objc_weak_lifetime:
-    return destroyARCWeak;
+    llvm_unreachable("Objective-C lifetimes are not supported");
   case QualType::DK_nontrivial_c_struct:
     return destroyNonTrivialCStruct;
   }
@@ -2611,25 +2376,6 @@ llvm::Function *CodeGenModule::getLLVMFakeUseFn() {
   return FakeUseFn;
 }
 
-namespace {
-  /// A cleanup to perform a release of an object at the end of a
-  /// function.  This is used to balance out the incoming +1 of a
-  /// ns_consumed argument when we can't reasonably do that just by
-  /// not doing the initial retain for a __block argument.
-  struct ConsumeARCParameter final : EHScopeStack::Cleanup {
-    ConsumeARCParameter(llvm::Value *param,
-                        ARCPreciseLifetime_t precise)
-      : Param(param), Precise(precise) {}
-
-    llvm::Value *Param;
-    ARCPreciseLifetime_t Precise;
-
-    void Emit(CodeGenFunction &CGF, Flags flags) override {
-      CGF.EmitARCRelease(Param, Precise);
-    }
-  };
-} // end anonymous namespace
-
 /// Emit an alloca (or GlobalValue depending on target)
 /// for the specified parameter and set up LocalDeclMap.
 void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
@@ -2668,7 +2414,6 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
   Address DeclPtr = Address::invalid();
   RawAddress AllocaPtr = Address::invalid();
   bool DoStore = false;
-  bool IsScalar = hasScalarEvaluationKind(Ty);
   bool UseIndirectDebugAddress = false;
 
   // If we already have a pointer to the argument, reuse the input pointer.
@@ -2724,65 +2469,6 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
   llvm::Value *ArgVal = (DoStore ? Arg.getDirectValue() : nullptr);
 
   LValue lv = MakeAddrLValue(DeclPtr, Ty);
-  // If this is a thunk, don't bother with ARC lifetime management.
-  // The true implementation will take care of that.
-  if (IsScalar && !CurFuncIsThunk) {
-    Qualifiers qs = Ty.getQualifiers();
-    if (Qualifiers::ObjCLifetime lt = qs.getObjCLifetime()) {
-      // We honor __attribute__((ns_consumed)) for types with lifetime.
-      // For __strong, it's handled by just skipping the initial retain;
-      // otherwise we have to balance out the initial +1 with an extra
-      // cleanup to do the release at the end of the function.
-      bool isConsumed = D.hasAttr<NSConsumedAttr>();
-
-      // If a parameter is pseudo-strong then we can omit the implicit retain.
-      if (D.isARCPseudoStrong()) {
-        assert(lt == Qualifiers::OCL_Strong &&
-               "pseudo-strong variable isn't strong?");
-        assert(qs.hasConst() && "pseudo-strong variable should be const!");
-        lt = Qualifiers::OCL_ExplicitNone;
-      }
-
-      // Load objects passed indirectly.
-      if (Arg.isIndirect() && !ArgVal)
-        ArgVal = Builder.CreateLoad(DeclPtr);
-
-      if (lt == Qualifiers::OCL_Strong) {
-        if (!isConsumed) {
-          if (CGM.getCodeGenOpts().OptimizationLevel == 0) {
-            // use objc_storeStrong(&dest, value) for retaining the
-            // object. But first, store a null into 'dest' because
-            // objc_storeStrong attempts to release its old value.
-            llvm::Value *Null = CGM.EmitNullConstant(D.getType());
-            EmitStoreOfScalar(Null, lv, /* isInitialization */ true);
-            EmitARCStoreStrongCall(lv.getAddress(), ArgVal, true);
-            DoStore = false;
-          }
-          else
-          // Don't use objc_retainBlock for block pointers, because we
-          // don't want to Block_copy something just because we got it
-          // as a parameter.
-            ArgVal = EmitARCRetainNonBlock(ArgVal);
-        }
-      } else {
-        // Push the cleanup for a consumed parameter.
-        if (isConsumed) {
-          ARCPreciseLifetime_t precise = (D.hasAttr<ObjCPreciseLifetimeAttr>()
-                                ? ARCPreciseLifetime : ARCImpreciseLifetime);
-          EHStack.pushCleanup<ConsumeARCParameter>(getARCCleanupKind(), ArgVal,
-                                                   precise);
-        }
-
-        if (lt == Qualifiers::OCL_Weak) {
-          EmitARCInitWeak(DeclPtr, ArgVal);
-          DoStore = false; // The weak init is a store, no need to do two.
-        }
-      }
-
-      // Enter the cleanup scope.
-      EmitAutoVarWithLifetime(*this, D, DeclPtr, lt);
-    }
-  }
 
   // Store the initial value into the alloca.
   if (DoStore)

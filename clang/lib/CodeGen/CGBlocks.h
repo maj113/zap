@@ -147,8 +147,6 @@ enum class BlockCaptureEntityKind {
   None,
   CXXRecord, // Copy or destroy
   AddressDiscriminatedPointerAuth,
-  ARCWeak,
-  ARCStrong,
   NonTrivialCStruct,
   BlockObject, // Assign or release
 };
@@ -256,10 +254,6 @@ public:
   /// UsesStret : True if the block uses an stret return.  Mutable
   /// because it gets set later in the block-creation process.
   mutable bool UsesStret : 1;
-
-  /// HasCapturedVariableLayout : True if block has captured variables
-  /// and their layout meta-data has been generated.
-  bool HasCapturedVariableLayout : 1;
 
   /// Indicates whether an object of a non-external C++ class is captured. This
   /// bit is used to determine the linkage of the block copy/destroy helper
