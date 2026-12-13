@@ -19,6 +19,7 @@
 #include "llvm/Analysis/Loads.h"
 #include "llvm/Analysis/ValueLattice.h"
 #include "llvm/Analysis/ValueTracking.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/ConstantRange.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/IRBuilder.h"
@@ -1098,9 +1099,19 @@ void SCCPInstVisitor::pushToWorkList(Instruction *I) {
 }
 
 void SCCPInstVisitor::pushUsersToWorkList(Value *V) {
-  for (User *U : V->users())
-    if (auto *UI = dyn_cast<Instruction>(U))
-      pushToWorkList(UI);
+  // In a ConcurrentIRPhase the solver serves the current function only, and
+  // pushToWorkList ignores users outside the visited blocks: walk that
+  // function's uses of a value other functions may share.
+  const Function *PhaseF = ConcurrentIRAccess::currentFunction();
+  if (LLVM_UNLIKELY(PhaseF) && !isa<Instruction, Argument>(V))
+    forEachUseIn(*V, *PhaseF, [&](const Use &U) {
+      pushToWorkList(cast<Instruction>(U.getUser()));
+      return true;
+    });
+  else
+    for (User *U : V->users())
+      if (auto *UI = dyn_cast<Instruction>(U))
+        pushToWorkList(UI);
 
   auto Iter = AdditionalUsers.find(V);
   if (Iter != AdditionalUsers.end()) {
