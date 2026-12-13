@@ -553,5 +553,8 @@ void CallGraphSCCPass::getAnalysisUsage(AnalysisUsage &AU) const {
 
 char DummyCGSCCPass::ID = 0;
 
-INITIALIZE_PASS(DummyCGSCCPass, "DummyCGSCCPass", "DummyCGSCCPass", false,
-                false)
+INITIALIZE_PASS_BEGIN(DummyCGSCCPass, "DummyCGSCCPass", "DummyCGSCCPass", false,
+                      false)
+INITIALIZE_PASS_DEPENDENCY(CallGraphWrapperPass)
+INITIALIZE_PASS_END(DummyCGSCCPass, "DummyCGSCCPass", "DummyCGSCCPass", false,
+                    false)
