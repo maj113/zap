@@ -360,14 +360,7 @@ std::optional<PreservedAnalyses> LoopPassManager::runSinglePass(
   if (!PI.runBeforePass<Loop>(*Pass, L))
     return std::nullopt;
 
-  PreservedAnalyses PA = Pass->run(IR, AM, AR, U);
-
-  // do not pass deleted Loop into the instrumentation
-  if (U.skipCurrentLoop())
-    PI.runAfterPassInvalidated<IRUnitT>(*Pass, PA);
-  else
-    PI.runAfterPass<Loop>(*Pass, L, PA);
-  return PA;
+  return Pass->run(IR, AM, AR, U);
 }
 
 /// Adaptor that maps from a function to its loops.

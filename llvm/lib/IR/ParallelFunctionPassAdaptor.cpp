@@ -60,7 +60,6 @@ PreservedAnalyses ParallelModuleToFunctionPassAdaptor::runSerial(
       continue;
     PreservedAnalyses PassPA = FPM.run(F, FAM);
     FAM.invalidate(F, EagerlyInvalidate ? PreservedAnalyses::none() : PassPA);
-    PI.runAfterPass(FPM, F, PassPA);
     PA.intersect(std::move(PassPA));
   }
   PA.preserveSet<AllAnalysesOn<Function>>();
@@ -170,7 +169,6 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
           std::lock_guard<std::mutex> Lock(FAMLock);
           Wk.FAM->moveCachedResults(F, FAM);
         }
-        PI.runAfterPass(Wk.FPM, F, PassPA);
         PassPAs[I] = std::move(PassPA);
       }
       Phase.setFunction(~0u, nullptr);
