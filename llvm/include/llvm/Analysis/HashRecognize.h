@@ -27,11 +27,8 @@ namespace llvm {
 
 class LPMUpdater;
 
-/// A custom std::array with 256 entries, that also has a print function.
-struct CRCTable : public std::array<APInt, 256> {
-  LLVM_ABI void print(raw_ostream &OS) const;
-
-};
+/// The 256 entries of a CRC lookup table.
+struct CRCTable : public std::array<APInt, 256> {};
 
 /// The structure that is returned when a polynomial algorithm was recognized by
 /// the analysis. Currently, only the CRC algorithm is recognized.
@@ -95,9 +92,6 @@ public:
   /// Endianness is accounted for using Info.IsBigEndian.
   LLVM_ABI static std::pair<APInt, APInt>
   genBarrettConstants(const PolynomialInfo &Info);
-
-  LLVM_ABI void print(raw_ostream &OS) const;
-
 };
 } // namespace llvm
 

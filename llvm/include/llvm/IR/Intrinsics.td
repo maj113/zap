@@ -138,22 +138,8 @@ class Dereferenceable<AttrIndex idx, int bytes>
 // intrinsic.
 class Returned<ArgIndex idx> : IntrinsicArgAttr<idx, Returned>;
 
-// Default value for a trailing ImmArg, materialized by AutoUpgrade.
-class DefaultValue<int val> {
-  int Value = val;
-}
-
-// Sentinel — used as the default for ImmArg's optional DefaultValue parameter.
-def NoDefault : DefaultValue<0> {
-  let Value = ?;
-}
-
-// ImmArg - The specified argument must be an immediate. The optional
-// second template parameter specifies a default value for AutoUpgrade.
-class ImmArg<ArgIndex idx, DefaultValue val = NoDefault>
-    : IntrinsicArgAttr<idx, ImmArg> {
-  DefaultValue Default = val;
-}
+// ImmArg - The specified argument must be an immediate.
+class ImmArg<ArgIndex idx> : IntrinsicArgAttr<idx, ImmArg>;
 
 // ReadOnly - The specified argument pointer is not written to through the
 // pointer by the intrinsic.

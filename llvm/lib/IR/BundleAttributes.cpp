@@ -12,18 +12,6 @@
 
 using namespace llvm;
 
-StringRef llvm::getNameFromBundleAttr(BundleAttr BA) {
-  switch (BA) {
-#define ATTR(Name, Str)                                                        \
-  case BundleAttr::Name:                                                       \
-    return #Str;
-#include "llvm/IR/BundleAttributes.def"
-  case BundleAttr::None:
-    return "none";
-  }
-  llvm_unreachable("unknonwn bundle attribute");
-}
-
 BundleAttr llvm::getBundleAttrFromID(uint32_t ID) {
   switch (ID) {
 #define ATTR(Name, Str)                                                        \

@@ -142,10 +142,6 @@ public:
   ValueEnumerator(const ValueEnumerator &) = delete;
   ValueEnumerator &operator=(const ValueEnumerator &) = delete;
 
-  void print(raw_ostream &OS, const ValueMapType &Map, const char *Name) const;
-  void print(raw_ostream &OS, const MetadataMapType &Map,
-             const char *Name) const;
-
   unsigned getValueID(const Value *V) const;
 
   unsigned getMetadataID(const Metadata *MD) const {

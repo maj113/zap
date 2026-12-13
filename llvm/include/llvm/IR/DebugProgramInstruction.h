@@ -156,7 +156,6 @@ public:
   ///@{
   LLVM_ABI void deleteRecord();
   LLVM_ABI DbgRecord *clone() const;
-  LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &O, ModuleSlotTracker &MST,
                       bool IsForDebug) const;
   LLVM_ABI bool isIdenticalToWhenDefined(const DbgRecord &R) const;
@@ -218,11 +217,6 @@ protected:
   ~DbgRecord() = default;
 };
 
-inline raw_ostream &operator<<(raw_ostream &OS, const DbgRecord &R) {
-  R.print(OS);
-  return OS;
-}
-
 /// Records a position in IR for a source label (DILabel). Corresponds to the
 /// llvm.dbg.label intrinsic.
 class DbgLabelRecord : public DbgRecord {
@@ -243,7 +237,6 @@ public:
   LLVM_ABI static DbgLabelRecord *createUnresolvedDbgLabelRecord(MDNode *Label);
 
   LLVM_ABI DbgLabelRecord *clone() const;
-  LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
                       bool IsForDebug) const;
 
@@ -530,7 +523,6 @@ public:
   /// @}
 
   LLVM_ABI DbgVariableRecord *clone() const;
-  LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
                       bool IsForDebug) const;
 
@@ -592,11 +584,6 @@ public:
   LLVM_ABI void removeFromParent();
   LLVM_ABI void eraseFromParent();
 
-  /// Implement operator<< on DbgMarker.
-  LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false) const;
-  LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
-                      bool IsForDebug) const;
-
   /// Produce a range over all the DbgRecords in this Marker.
   LLVM_ABI iterator_range<simple_ilist<DbgRecord>::iterator>
   getDbgRecordRange();
@@ -652,11 +639,6 @@ public:
                       EmptyDbgMarker.StoredDbgRecords.end());
   }
 };
-
-inline raw_ostream &operator<<(raw_ostream &OS, const DbgMarker &Marker) {
-  Marker.print(OS);
-  return OS;
-}
 
 /// Inline helper to return a range of DbgRecords attached to a marker. It needs
 /// to be inlined as it's frequently called, but also come after the declaration

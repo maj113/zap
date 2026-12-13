@@ -51,8 +51,6 @@ struct BitSetInfo {
   bool isAllOnes() const {
     return Bits.size() == BitSize;
   }
-
-  LLVM_ABI void print(raw_ostream &OS) const;
 };
 
 struct BitSetBuilder {

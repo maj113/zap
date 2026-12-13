@@ -66,7 +66,6 @@ class DominatorTree;
 class Function;
 class Value;
 class IntrinsicInst;
-class raw_ostream;
 
 enum PredicateType {
   PT_Branch,
@@ -211,20 +210,14 @@ public:
   LLVM_ABI PredicateInfo(Function &, DominatorTree &, AssumptionCache &,
                          BumpPtrAllocator &);
 
-  LLVM_ABI void print(raw_ostream &) const;
-
   const PredicateBase *getPredicateInfoFor(const Value *V) const {
     return PredicateMap.lookup(V);
   }
 
 protected:
-  // Used by PredicateInfo annotater, dumpers, and wrapper pass.
-  friend class PredicateInfoAnnotatedWriter;
   friend class PredicateInfoBuilder;
 
 private:
-  Function &F;
-
   // This maps from copy operands to Predicate Info. Note that it does not own
   // the Predicate Info, they belong to the ValueInfo structs in the ValueInfos
   // vector.

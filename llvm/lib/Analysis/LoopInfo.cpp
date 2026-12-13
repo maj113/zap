@@ -636,17 +636,6 @@ Loop::LocRange Loop::getLocRange() const {
   return LocRange();
 }
 
-std::string Loop::getLocStr() const {
-  std::string Result;
-  raw_string_ostream OS(Result);
-  if (const DebugLoc LoopDbgLoc = getStartLoc())
-    LoopDbgLoc.print(OS);
-  else
-    // Just print the module name.
-    OS << getHeader()->getParent()->getParent()->getModuleIdentifier();
-  return Result;
-}
-
 //===----------------------------------------------------------------------===//
 // UnloopUpdater implementation
 //
@@ -943,35 +932,6 @@ LoopInfo LoopAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
     return AM.getResult<DominatorTreeAnalysis>(F);
   });
   return LI;
-}
-
-void llvm::printLoop(const Loop &L, raw_ostream &OS,
-                     const std::string &Banner) {
-  OS << Banner;
-
-  auto *PreHeader = L.getLoopPreheader();
-  if (PreHeader) {
-    OS << "\n; Preheader:";
-    PreHeader->print(OS);
-    OS << "\n; Loop:";
-  }
-
-  for (auto *Block : L.blocks())
-    if (Block)
-      Block->print(OS);
-    else
-      OS << "Printing <null> block";
-
-  SmallVector<BasicBlock *, 8> ExitBlocks;
-  L.getExitBlocks(ExitBlocks);
-  if (!ExitBlocks.empty()) {
-    OS << "\n; Exit blocks";
-    for (auto *Block : ExitBlocks)
-      if (Block)
-        Block->print(OS);
-      else
-        OS << "Printing <null> block";
-  }
 }
 
 MDNode *llvm::findOptionMDForLoopID(MDNode *LoopID, StringRef Name) {

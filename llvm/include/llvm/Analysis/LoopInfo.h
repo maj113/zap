@@ -356,10 +356,6 @@ public:
   /// Return the source code span of the loop.
   LocRange getLocRange() const;
 
-  /// Return a string containing the debug location of the loop (file name +
-  /// line number if present, otherwise module name).
-  std::string getLocStr() const;
-
   StringRef getName() const {
     if (BasicBlock *Header = getHeader())
       if (Header->hasName())
@@ -563,10 +559,6 @@ public:
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 };
-
-/// Function to print a loop's contents as LLVM's text IR assembly.
-LLVM_ABI void printLoop(const Loop &L, raw_ostream &OS,
-                        const std::string &Banner = "");
 
 /// Find and return the loop attribute node for the attribute @p Name in
 /// @p LoopID. Return nullptr if there is no such attribute.

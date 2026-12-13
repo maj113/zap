@@ -44,29 +44,6 @@ public:
 };
 
 template <class BlockT, bool IsPostDom>
-void DominanceFrontierBase<BlockT, IsPostDom>::print(raw_ostream &OS) const {
-  for (const_iterator I = begin(), E = end(); I != E; ++I) {
-    OS << "  DomFrontier for BB ";
-    if (I->first)
-      I->first->printAsOperand(OS, false);
-    else
-      OS << " <<exit node>>";
-    OS << " is:\t";
-
-    const SetVector<BlockT *> &BBs = I->second;
-
-    for (const BlockT *BB : BBs) {
-      OS << ' ';
-      if (BB)
-        BB->printAsOperand(OS, false);
-      else
-        OS << "<<exit node>>";
-    }
-    OS << '\n';
-  }
-}
-
-template <class BlockT, bool IsPostDom>
 void DominanceFrontierBase<BlockT, IsPostDom>::analyze(const DomTreeT &DT) {
   // NOTE: RootNode might be virtual for `IsPostDom == true`.
   const DomTreeNodeT *RootNode = DT.getRootNode();

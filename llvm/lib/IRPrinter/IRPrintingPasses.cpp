@@ -6,24 +6,19 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// PrintModulePass and PrintFunctionPass implementations.
+// PrintModulePass implementation.
 //
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IRPrinter/IRPrintingPasses.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
-PrintModulePass::PrintModulePass()
-    : OS(dbgs()), ShouldPreserveUseListOrder(false),
-      ShouldRenumberMetadata(false) {}
 PrintModulePass::PrintModulePass(raw_ostream &OS, const std::string &Banner,
                                  bool ShouldPreserveUseListOrder,
                                  bool ShouldRenumberMetadata)
@@ -38,17 +33,6 @@ PreservedAnalyses PrintModulePass::run(Module &M, ModuleAnalysisManager &) {
   if (!Banner.empty())
     OS << Banner << "\n";
   M.print(OS, nullptr, ShouldPreserveUseListOrder);
-
-  return PreservedAnalyses::all();
-}
-
-PrintFunctionPass::PrintFunctionPass() : OS(dbgs()) {}
-PrintFunctionPass::PrintFunctionPass(raw_ostream &OS, const std::string &Banner)
-    : OS(OS), Banner(Banner) {}
-
-PreservedAnalyses PrintFunctionPass::run(Function &F,
-                                         FunctionAnalysisManager &) {
-  OS << Banner << '\n' << static_cast<Value &>(F);
 
   return PreservedAnalyses::all();
 }

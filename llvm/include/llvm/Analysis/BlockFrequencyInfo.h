@@ -17,7 +17,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Printable.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -101,17 +100,6 @@ public:
   // Compare to the other BFI and verify they match.
   LLVM_ABI void verifyMatch(BlockFrequencyInfo &Other) const;
 };
-
-/// Print the block frequency @p Freq relative to the current functions entry
-/// frequency. Returns a Printable object that can be piped via `<<` to a
-/// `raw_ostream`.
-LLVM_ABI Printable printBlockFreq(const BlockFrequencyInfo &BFI,
-                                  BlockFrequency Freq);
-
-/// Convenience function equivalent to calling
-/// `printBlockFreq(BFI, BFI.getBlocakFreq(&BB))`.
-LLVM_ABI Printable printBlockFreq(const BlockFrequencyInfo &BFI,
-                                  const BasicBlock &BB);
 
 /// Analysis pass which computes \c BlockFrequencyInfo.
 class BlockFrequencyAnalysis

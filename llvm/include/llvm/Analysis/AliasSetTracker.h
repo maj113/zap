@@ -120,8 +120,6 @@ public:
   using PointerVector = SmallVector<const Value *, 8>;
   LLVM_ABI PointerVector getPointers() const;
 
-  LLVM_ABI void print(raw_ostream &OS) const;
-
 private:
   // Can only be created by AliasSetTracker.
   AliasSet()
@@ -143,11 +141,6 @@ public:
   LLVM_ABI ModRefInfo aliasesUnknownInst(const Instruction *Inst,
                                          BatchAAResults &AA) const;
 };
-
-inline raw_ostream& operator<<(raw_ostream &OS, const AliasSet &AS) {
-  AS.print(OS);
-  return OS;
-}
 
 class AliasSetTracker {
   BatchAAResults &AA;
@@ -206,8 +199,6 @@ public:
   iterator begin() { return AliasSets.begin(); }
   iterator end()   { return AliasSets.end(); }
 
-  LLVM_ABI void print(raw_ostream &OS) const;
-
 private:
   friend class AliasSet;
 
@@ -248,11 +239,6 @@ private:
 
   AliasSet *findAliasSetForUnknownInst(Instruction *Inst);
 };
-
-inline raw_ostream& operator<<(raw_ostream &OS, const AliasSetTracker &AST) {
-  AST.print(OS);
-  return OS;
-}
 
 } // end namespace llvm
 

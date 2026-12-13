@@ -40,7 +40,6 @@ namespace llvm {
 
 class LPMUpdater;
 class Loop;
-class LoopNest;
 namespace cl {
 class LibraryOptionsContext;
 } // namespace cl
@@ -79,26 +78,6 @@ public:
   LICMPass(LICMOptions Opts) : Opts(Opts) {}
 
   LLVM_ABI PreservedAnalyses run(Loop &L, LoopAnalysisManager &AM,
-                                 LoopStandardAnalysisResults &AR,
-                                 LPMUpdater &U);
-
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
-};
-
-/// Performs LoopNest Invariant Code Motion Pass.
-class LNICMPass : public OptionalPassInfoMixin<LNICMPass> {
-  LICMOptions Opts;
-
-public:
-  LNICMPass(unsigned MssaOptCap, unsigned MssaNoAccForPromotionCap,
-            bool AllowSpeculation)
-      : LNICMPass(LICMOptions(MssaOptCap, MssaNoAccForPromotionCap,
-                              AllowSpeculation)) {}
-  LNICMPass(LICMOptions Opts) : Opts(Opts) {}
-
-  LLVM_ABI PreservedAnalyses run(LoopNest &L, LoopAnalysisManager &AM,
                                  LoopStandardAnalysisResults &AR,
                                  LPMUpdater &U);
 
