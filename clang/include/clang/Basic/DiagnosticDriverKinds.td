@@ -16,8 +16,6 @@ def err_drv_unsupported_opt_with_suggestion : Error<
   "unsupported option '%0'; did you mean '%1'?">;
 def err_drv_unsupported_opt_for_target : Error<
   "unsupported option '%0' for target '%1'">;
-def err_drv_unsupported_opt_for_language_mode : Error<
-  "unsupported option '%0' for language mode '%1'">;
 def err_drv_unsupported_option_argument : Error<
   "unsupported argument '%1' to option '%0'">;
 def err_drv_unsupported_option_argument_for_target : Error<
@@ -27,68 +25,7 @@ def err_drv_unknown_stdin_type : Error<
 def err_drv_unknown_language : Error<"language not recognized: '%0'">;
 def err_drv_invalid_arch_name : Error<
   "invalid arch name '%0'">;
-def err_drv_invalid_riscv_arch_name : Error<
-  "invalid arch name '%0', %1">;
-def err_drv_invalid_riscv_cpu_name_for_target : Error<
-  "cpu '%0' does not support rv%select{32|64}1">;
-def err_drv_invalid_riscv_mtune_string : Error<
-  "invalid %select{-mtune|tune feature}0 string '%1': %2">;
-def warn_drv_avr_mcu_not_specified : Warning<
-  "no target microcontroller specified, please pass -mmcu=<mcu name>">,
-  InGroup<AVRRtlibLinkingQuirks>;
-def warn_drv_avr_libc_not_found: Warning<
-  "no avr-libc installation can be found on the system, "
-  "cannot link standard libraries">,
-  InGroup<AVRRtlibLinkingQuirks>;
-def warn_drv_avr_family_linking_stdlibs_not_implemented: Warning<
-  "support for linking stdlibs for microcontroller '%0' is not implemented">,
-  InGroup<AVRRtlibLinkingQuirks>;
-def warn_drv_avr_linker_section_addresses_not_implemented: Warning<
-  "support for passing the data section address to the linker for "
-  "microcontroller '%0' is not implemented">,
-  InGroup<AVRRtlibLinkingQuirks>;
-def warn_drv_avr_stdlib_not_linked: Warning<
-  "standard library not linked and so no interrupt vector table or "
-  "compiler runtime routines will be linked">,
-  InGroup<AVRRtlibLinkingQuirks>;
 
-
-
-
-
-def err_drv_no_spv_tools : Error<"cannot find SPIR-V Tools binary '%0', which "
-                                 "is required for SPIR-V compilation. "
-                                 "It can be obtained from your system package "
-                                 "manager or from KhronosGroup/SPIRV-Tools "
-                                 "on GitHub">;
-
-
-def err_drv_bad_target_id : Error<
-  "invalid target ID '%0'; format is a processor name followed by an optional "
-  "colon-delimited list of features followed by an enable/disable sign (e.g., "
-  "'gfx908:sramecc+:xnack-')">;
-def warn_drv_unsupported_option_for_target : Warning<
-  "ignoring '%0' option as it is not currently supported for target '%1'">,
-  InGroup<OptionIgnored>;
-def err_drv_unsupported_option_for_target : Error<
-  "'%0' option is not currently supported for target '%1'">;
-def warn_drv_unsupported_option_part_for_target : Warning<
-  "ignoring '%0' in '%1' option as it is not currently supported for target '%2'">,
-  InGroup<OptionIgnored>;
-def err_drv_unsupported_option_part_for_target : Error<
-  "'%0' in '%1' option is not currently supported for target '%2'">;
-def warn_drv_invalid_argument_for_flang : Warning<
-  "'%0' is not valid for Fortran">,
-  InGroup<OptionIgnored>;
-def warn_drv_unsupported_option_for_flang : Warning<
-  "the argument '%0' is not supported for option '%1'. Mapping to '%1%2'">,
-  InGroup<OptionIgnored>;
-def warn_drv_unsupported_diag_option_for_flang : Warning<
-  "the warning option '-%0' is not supported">,
-  InGroup<OptionIgnored>;
-def warn_drv_unsupported_option_for_processor : Warning<
-  "ignoring '%0' option as it is not currently supported for processor '%1'">,
-  InGroup<OptionIgnored>;
 def warn_drv_hexagon_reserved_caller_saved_reg : Warning<
   "reserving the caller-saved register '%0' may lead to incorrect code if it "
   "is not also reserved in all other translation units and libraries; you are "
@@ -104,8 +41,6 @@ def err_drv_unsupported_rtlib_for_platform : Error<
   "unsupported runtime library '%0' for platform '%1'">;
 def err_drv_invalid_unwindlib_name : Error<
   "invalid unwind library name in argument '%0'">;
-def err_drv_unsupported_unwind_for_platform : Error<
-  "unsupported unwind library '%0' for platform '%1'">;
 def err_drv_incompatible_unwindlib : Error<
   "--rtlib=libgcc requires --unwindlib=libgcc">;
 def err_drv_incompatible_options : Error<
@@ -143,9 +78,6 @@ def err_drv_amdgpu_ieee_without_no_honor_nans : Error<
   "invalid argument '-mno-amdgpu-ieee' only allowed with relaxed NaN handling">;
 def err_drv_argument_not_allowed_with : Error<
   "invalid argument '%0' not allowed with '%1'">;
-def warn_drv_argument_not_allowed_with : Warning<
-  "invalid argument '%0' not allowed with '%1'">,
-  InGroup<OptionIgnored>;
 def err_drv_cannot_open_randomize_layout_seed_file : Error<
   "cannot read randomize layout seed file '%0'">;
 def err_drv_invalid_version_number : Error<
@@ -175,12 +107,8 @@ def err_drv_command_signalled : Error<
   "%0 command failed due to signal (use -v to see invocation)">;
 def err_drv_force_crash : Error<
   "failing because %select{environment variable 'FORCE_CLANG_DIAGNOSTICS_CRASH' is set|'-gen-reproducer' is used}0">;
-def err_drv_invalid_mfloat_abi : Error<
-  "invalid float ABI '%0'">;
 def err_drv_invalid_mtp : Error<
   "invalid thread pointer reading mode '%0'">;
-def err_drv_missing_arg_mtp : Error<
-  "missing argument to '%0'">;
 def err_drv_invalid_argument_to_option : Error<
   "invalid argument '%0' to -%1">;
 def err_drv_missing_sanitizer_ignorelist : Error<
@@ -189,8 +117,6 @@ def err_drv_malformed_sanitizer_ignorelist : Error<
   "malformed sanitizer ignorelist: '%0'">;
 def err_drv_unsupported_static_sanitizer_darwin : Error<
   "static %0 runtime is not supported on darwin">;
-def err_drv_duplicate_config : Error<
-  "no more than one option '--config' is allowed">;
 def err_drv_cannot_open_config_file : Error<
   "configuration file '%0' cannot be opened: %1">;
 def err_drv_config_file_not_found : Error<
@@ -199,38 +125,18 @@ def note_drv_config_file_searched_in : Note<
   "was searched for in the directory: %0">;
 def err_drv_cannot_read_config_file : Error<
   "cannot read configuration file '%0': %1">;
-def err_drv_arg_requires_bitcode_input: Error<
-  "option '%0' requires input to be LLVM bitcode">;
-
-def err_target_unsupported_arch
-  : Error<"the target architecture '%0' is not supported by the target '%1'">;
-def err_cpu_unsupported_isa
-  : Error<"CPU '%0' does not support '%1' execution mode">;
-def err_arch_unsupported_isa
-  : Error<"architecture '%0' does not support '%1' execution mode">;
-
-def err_zos_target_release_discontinued
-  : Error<"z/OS target level \"%0\" is discontinued">;
-def err_zos_target_unrecognized_release
-  : Error<"z/OS target level \"%0\" is invalid">;
 
 def err_drv_I_dash_not_supported : Error<
   "'%0' not supported, please use -iquote instead">;
 def err_drv_unknown_argument : Error<"unknown argument: '%0'">;
 def err_drv_unknown_argument_with_suggestion : Error<
   "unknown argument '%0'; did you mean '%1'?">;
-def err_drv_unknown_target_triple : Error<"unknown target triple '%0'">;
-
 
 def warn_drv_potentially_misspelled_joined_argument : Warning<
   "joined argument treated as '%0'; did you mean '%1'?">, InGroup<UnknownArgument>;
 
-def err_drv_too_many_actions: Error<
-    "only one action option is allowed. Got %0">;
 def err_drv_invalid_value : Error<"invalid value '%1' in '%0'">;
 def err_drv_invalid_int_value : Error<"invalid integral value '%1' in '%0'">;
-def err_drv_invalid_escaped_command_line
-    : Error<"invalid escaped command line: %0">;
 def err_drv_invalid_value_with_suggestion : Error<
     "invalid value '%1' in '%0', expected one of: %2">;
 def err_drv_alignment_not_power_of_two : Error<"alignment is not a power of 2 in '%0'">;
@@ -269,18 +175,9 @@ def err_drv_unsupported_embed_bitcode
     : Error<"%0 is not supported with -fembed-bitcode">;
 def err_drv_bitcode_unsupported_on_toolchain : Error<
   "-fembed-bitcode is not supported on versions of iOS prior to 6.0">;
-def err_drv_negative_columns : Error<
-  "invalid value '%1' in '%0', value must be 'none' or a positive integer">;
-def err_drv_small_columns : Error<
-  "invalid value '%1' in '%0', value must be '%2' or greater">;
-def err_drv_large_columns : Error<
-  "invalid value '%1' in '%0', value must be '%2' or smaller">;
 def warn_drv_fraw_string_literals_in_cxx11 : Warning<
   "ignoring '-f%select{no-|}0raw-string-literals', which is only valid for C and C++ standards before C++11">,
   InGroup<UnusedCommandLineArgument>;
-
-def err_drv_device_lib_not_found : Error<
-  "no %0 library '%1' found in the clang resource directory">;
 
 def err_drv_invalid_malign_branch_EQ : Error<
   "invalid argument '%0' to -malign-branch=; each element must be one of: %1">;
@@ -308,9 +205,6 @@ def warn_ignored_clang_option : Warning<"the flag '%0' has been deprecated and w
 def warn_drv_unsupported_opt_for_target : Warning<
   "optimization flag '%0' is not supported for target '%1'">,
   InGroup<IgnoredOptimizationArgument>;
-def warn_drv_riscv_be_experimental : Warning<
-  "big-endian RISC-V target support is experimental">,
-  InGroup<RISCVBEExperimental>;
 def warn_drv_unsupported_debug_info_opt_for_target : Warning<
   "debug information option '%0' is not supported for target '%1'">,
   InGroup<UnsupportedTargetOpt>;
@@ -352,18 +246,6 @@ def warn_drv_deprecated_arg_ofast : Warning<
   "argument '-Ofast' is deprecated; use '-O3' to enable only conforming optimizations, "
   "or consult the documentation for the same behavior">,
   InGroup<DeprecatedOFast>;
-def warn_drv_deprecated_arg_ofast_for_flang : Warning<
-  "argument '-Ofast' is deprecated; use '-O3 -ffast-math -fstack-arrays -fno-protect-parens' for the same behavior,"
-  " or '-O3 -fstack-arrays' to enable only conforming optimizations">,
-  InGroup<DeprecatedOFast>;
-def warn_drv_assuming_mfloat_abi_is : Warning<
-  "unknown platform, assuming -mfloat-abi=%0">;
-def warn_drv_unsupported_float_abi_by_lib : Warning<
-  "float ABI '%0' is not supported by current library">,
-  InGroup<UnsupportedABI>;
-def warn_drv_no_floating_point_registers: Warning<
-  "'%0': selected processor lacks floating point registers">,
-  InGroup<UnsupportedABI>;
 def warn_ignoring_ftabstop_value : Warning<
   "ignoring invalid -ftabstop value '%0', using default value %1">;
 def warn_drv_overriding_option : Warning<
@@ -406,8 +288,6 @@ def warn_unsupported_branch_protection: Warning <
   "invalid branch protection option '%0' in '%1'">, InGroup<BranchProtection>;
 def warn_harden_pac_ret_requires_pac_ret: Warning<
   "ignoring '-mharden-pac-ret' as it requires return address signing">, InGroup<UnusedCommandLineArgument>;
-def err_sls_hardening_arm_not_supported : Error<
-  "-mharden-sls is only supported on armv7-a or later">;
 def warn_drv_large_data_threshold_invalid_code_model: Warning<
   "'%0' only applies to medium and large code models">,
   InGroup<UnusedCommandLineArgument>;
@@ -422,32 +302,6 @@ def note_drv_use_standard : Note<"use '%0'"
   "%select{| or '%3'|, '%3', or '%4'|, '%3', '%4', or '%5'}2 "
   "for '%1' standard">;
 
-def err_analyzer_config_no_value : Error<
-  "analyzer-config option '%0' has a key but no value">;
-def err_analyzer_config_multiple_values : Error<
-  "analyzer-config option '%0' should contain only one '='">;
-def err_analyzer_config_invalid_input : Error<
-  "invalid input for analyzer-config option '%0', that expects %1 value">;
-def err_analyzer_config_unknown : Error<"unknown analyzer-config '%0'">;
-def err_analyzer_checker_option_unknown : Error<
-  "checker '%0' has no option called '%1'">;
-def err_analyzer_checker_option_invalid_input : Error<
-  "invalid input for checker option '%0', that expects %1">;
-def err_analyzer_not_built_with_z3 : Error<
-  "analyzer constraint manager 'unsupported-z3' is only available if LLVM was "
-  "built with -DLLVM_ENABLE_Z3_SOLVER=ON">;
-
-def warn_drv_needs_hvx : Warning<
-  "%0 requires HVX, use -mhvx/-mhvx= to enable it">,
-  InGroup<OptionIgnored>;
-def err_drv_needs_hvx : Error<
-  "%0 requires HVX, use -mhvx/-mhvx= to enable it">;
-def err_drv_needs_hvx_version : Error<
-  "%0 is not supported on HVX %1">;
-
-def err_drv_module_header_wrong_kind : Error<
-  "header file '%0' input type '%1' does not match type of prior input "
-  "in module compilation; use '-x %2' to override">;
 def err_drv_modules_validate_once_requires_timestamp : Error<
   "option '-fmodules-validate-once-per-build-session' requires "
   "'-fbuild-session-timestamp=<seconds since Epoch>' or '-fbuild-session-file=<file>'">;
@@ -481,49 +335,8 @@ def err_stack_tagging_requires_hardware_feature : Error<
 def err_cmse_pi_are_incompatible : Error<
   "cmse is not compatible with %select{RWPI|ROPI}0">;
 
-def warn_target_unsupported_nan2008 : Warning<
-  "ignoring '-mnan=2008' option because the '%0' architecture does not support it">,
-  InGroup<UnsupportedNan>;
-def warn_target_unsupported_nanlegacy : Warning<
-  "ignoring '-mnan=legacy' option because the '%0' architecture does not support it">,
-  InGroup<UnsupportedNan>;
-def warn_target_unsupported_abslegacy : Warning<
-  "ignoring '-mabs=legacy' option because the '%0' architecture does not support it">,
-  InGroup<UnsupportedAbs>;
-def warn_target_unsupported_abs2008 : Warning<
-  "ignoring '-mabs=2008' option because the '%0' architecture does not support it">,
-  InGroup<UnsupportedAbs>;
-def warn_target_unsupported_extension : Warning<
-  "ignoring extension '%0' because the '%1' architecture does not support it">,
-   InGroup<InvalidCommandLineArgument>;
-def warn_drv_unsupported_gpopt : Warning<
-  "ignoring '-mgpopt' option as it cannot be used with %select{|the implicit"
-  " usage of }0-mabicalls">,
-  InGroup<UnsupportedGPOpt>;
-def warn_drv_unsupported_longcalls : Warning<
-  "ignoring '-mlong-calls' option as it is not currently supported with "
-  "%select{|the implicit usage of }0-mabicalls">,
-  InGroup<OptionIgnored>;
-def warn_drv_unsupported_pic_with_mabicalls : Warning<
-  "ignoring '%0' option as it cannot be used with "
-  "%select{implicit usage of|}1 -mabicalls and the N64 ABI">,
-  InGroup<OptionIgnored>;
-def err_drv_unsupported_noabicalls_pic : Error<
-  "position-independent code requires '-mabicalls'">;
-def err_drv_unsupported_indirect_jump_opt : Error<
-  "'-mindirect-jump=%0' is unsupported with the '%1' architecture">;
-def err_drv_unknown_indirect_jump_opt : Error<
-  "unknown '-mindirect-jump=' option '%0'">;
 def err_drv_unsupported_fpatchable_function_entry_argument : Error<
   "the second argument of '-fpatchable-function-entry' must be smaller than the first argument">;
-
-def warn_drv_unable_to_find_directory_expected : Warning<
-  "unable to find %0 directory, expected to be in '%1' found via %2">,
-  InGroup<InvalidOrNonExistentDirectory>, DefaultIgnore;
-
-def warn_drv_ps_force_pic : Warning<
-  "option '%0' was ignored by the %1 toolchain, using '-fPIC'">,
-  InGroup<OptionIgnored>;
 
 def err_drv_defsym_invalid_format : Error<"defsym must be of the form: sym=value: %0">;
 def err_drv_defsym_invalid_symval : Error<"value is not an integer: %0">;
@@ -559,8 +372,6 @@ def warn_drv_darwin_sdk_invalid_settings : Warning<
   "SDK settings were ignored as 'SDKSettings.json' could not be parsed">,
   InGroup<DiagGroup<"darwin-sdk-settings">>;
 
-def err_missing_sysroot : Error<"no such sysroot directory: '%0'">;
-
 def err_drv_trivial_auto_var_init_stop_after_missing_dependency : Error<
   "'-ftrivial-auto-var-init-stop-after=*' is used without "
   "'-ftrivial-auto-var-init=zero' or '-ftrivial-auto-var-init=pattern'">;
@@ -575,18 +386,6 @@ def err_drv_trivial_auto_var_init_max_size_missing_dependency : Error<
 def err_drv_trivial_auto_var_init_max_size_invalid_value : Error<
   "'-ftrivial-auto-var-init-max-size=*' only accepts positive integers (in bytes)">;
 
-def warn_drv_msp430_hwmult_unsupported : Warning<
-  "the given MCU does not support hardware multiply, but '-mhwmult' is set to "
-  "%0">, InGroup<InvalidCommandLineArgument>;
-def warn_drv_msp430_hwmult_mismatch : Warning<
-  "the given MCU supports %0 hardware multiply, but '-mhwmult' is set to %1">,
-   InGroup<InvalidCommandLineArgument>;
-def warn_drv_msp430_hwmult_no_device : Warning<
-  "no MCU device specified, but '-mhwmult' is set to 'auto', assuming no "
-  "hardware multiply; use '-mmcu' to specify an MSP430 device, or '-mhwmult' "
-  "to set the hardware multiply type explicitly">,
-  InGroup<InvalidCommandLineArgument>;
-
 def warn_drv_libstdcxx_not_found : Warning<
   "include path for libstdc++ headers not found; pass '-stdlib=libc++' on the "
   "command line to use the libc++ standard library instead">,
@@ -594,12 +393,7 @@ def warn_drv_libstdcxx_not_found : Warning<
 
 def err_drv_cannot_mix_options : Error<"cannot specify '%1' along with '%0'">;
 
-def err_drv_invalid_object_mode : Error<
-  "OBJECT_MODE setting %0 is not recognized and is not a valid setting">;
-
-
 def err_roptr_requires_data_sections: Error<"-mxcoff-roptr is supported only with -fdata-sections">;
-def err_roptr_cannot_build_shared: Error<"-mxcoff-roptr is not supported with -shared">;
 
 def err_invalid_cxx_abi : Error<"invalid C++ ABI name '%0'">;
 def err_unsupported_cxx_abi : Error<"C++ ABI '%0' is not supported on target triple '%1'">;
@@ -624,36 +418,12 @@ def err_conflicting_matrix_layout_flags: Error<
 def err_drv_using_omit_rtti_component_without_no_rtti : Error<
   "-fexperimental-omit-vtable-rtti call only be used with -fno-rtti">;
 
-def err_drv_ssp_missing_offset_argument : Error<
-  "'%0' is used without '-mstack-protector-guard-offset', and there is no default">;
-
-
-
 def err_drv_target_variant_invalid : Error<
   "unsupported '%0' value '%1'; use 'ios-macabi' instead">;
-
-def err_drv_invalid_directx_shader_module : Error<
-  "invalid profile : %0">;
-
 
 def warn_drv_sarif_format_unstable : Warning<
   "diagnostic formatting in SARIF mode is currently unstable">,
   InGroup<DiagGroup<"sarif-format-unstable">>;
-
-def warn_drv_loongarch_conflicting_implied_val : Warning<
-  "ignoring '%0' as it conflicts with that implied by '%1' (%2)">,
-  InGroup<OptionIgnored>;
-def err_drv_loongarch_invalid_mfpu_EQ : Error<
-  "invalid argument '%0' to -mfpu=; must be one of: 64, 32, none, 0 (alias for none)">;
-def err_drv_loongarch_wrong_fpu_width : Error<
-  "wrong fpu width; %select{LSX|LASX}0 depends on 64-bit FPU">;
-def err_drv_loongarch_invalid_simd_option_combination : Error<
-  "invalid option combination; LASX depends on LSX">;
-def err_drv_loongarch_invalid_msimd_EQ : Error<
-  "invalid argument '%0' to -msimd=; must be one of: none, lsx, lasx">;
-
-def err_drv_expand_response_file : Error<
-  "failed to expand response file: %0">;
 
 def warn_drv_missing_multilib : Warning<
   "no multilib found matching flags: %0">,

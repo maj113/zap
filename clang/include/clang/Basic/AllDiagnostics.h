@@ -16,7 +16,6 @@
 
 #include "clang/Basic/DiagnosticAST.h"
 #include "clang/Basic/DiagnosticAnalysis.h"
-#include "clang/Basic/DiagnosticCodeGen.h"
 #include "clang/Basic/DiagnosticComment.h"
 #include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Basic/DiagnosticFrontend.h"
