@@ -611,30 +611,6 @@ void llvm::createMemCpyLoopUnknownSize(
   }
 }
 
-// If \p Addr1 and \p Addr2 are pointers to different address spaces, create an
-// addresspacecast to obtain a pair of pointers in the same addressspace. The
-// caller needs to ensure that addrspacecasting is possible.
-// No-op if the pointers are in the same address space.
-static std::pair<Value *, Value *>
-tryInsertCastToCommonAddrSpace(IRBuilderBase &B, Value *Addr1, Value *Addr2,
-                               const TargetTransformInfo &TTI) {
-  Value *ResAddr1 = Addr1;
-  Value *ResAddr2 = Addr2;
-
-  unsigned AS1 = cast<PointerType>(Addr1->getType())->getAddressSpace();
-  unsigned AS2 = cast<PointerType>(Addr2->getType())->getAddressSpace();
-  if (AS1 != AS2) {
-    if (TTI.isValidAddrSpaceCast(AS2, AS1))
-      ResAddr2 = B.CreateAddrSpaceCast(Addr2, Addr1->getType());
-    else if (TTI.isValidAddrSpaceCast(AS1, AS2))
-      ResAddr1 = B.CreateAddrSpaceCast(Addr1, Addr2->getType());
-    else
-      llvm_unreachable("Can only lower memmove between address spaces if they "
-                       "support addrspacecast");
-  }
-  return {ResAddr1, ResAddr2};
-}
-
 // Lower memmove to IR. memmove is required to correctly copy overlapping memory
 // regions; therefore, it has to check the relative positions of the source and
 // destination pointers and choose the copy direction accordingly.
@@ -719,13 +695,9 @@ static void createMemMoveLoopUnknownSize(Instruction *InsertBefore,
   // SplitBlockAndInsertIfThenElse conveniently creates the basic if-then-else
   // structure. Its block terminators (unconditional branches) are replaced by
   // the appropriate conditional branches when the loop is built.
-  // If the pointers are in different address spaces, they need to be converted
-  // to a compatible one. Cases where memory ranges in the different address
-  // spaces cannot overlap are lowered as memcpy and not handled here.
-  auto [CmpSrcAddr, CmpDstAddr] =
-      tryInsertCastToCommonAddrSpace(PLBuilder, SrcAddr, DstAddr, TTI);
+  // expandMemMoveAsLoop only lowers memmoves within one address space.
   Value *PtrCompare =
-      PLBuilder.CreateICmpULT(CmpSrcAddr, CmpDstAddr, "compare_src_dst");
+      PLBuilder.CreateICmpULT(SrcAddr, DstAddr, "compare_src_dst");
   Instruction *ThenTerm, *ElseTerm;
   SplitBlockAndInsertIfThenElse(PtrCompare, InsertBefore->getIterator(),
                                 &ThenTerm, &ElseTerm);
@@ -966,10 +938,8 @@ static void createMemMoveLoopKnownSize(Instruction *InsertBefore,
   IRBuilder<> PLBuilder(InsertBefore);
   PLBuilder.SetCurrentDebugLocation(DbgLoc);
 
-  auto [CmpSrcAddr, CmpDstAddr] =
-      tryInsertCastToCommonAddrSpace(PLBuilder, SrcAddr, DstAddr, TTI);
   Value *PtrCompare =
-      PLBuilder.CreateICmpULT(CmpSrcAddr, CmpDstAddr, "compare_src_dst");
+      PLBuilder.CreateICmpULT(SrcAddr, DstAddr, "compare_src_dst");
   Instruction *ThenTerm, *ElseTerm;
   SplitBlockAndInsertIfThenElse(PtrCompare, InsertBefore->getIterator(),
                                 &ThenTerm, &ElseTerm);
@@ -1468,39 +1438,12 @@ bool llvm::expandMemMoveAsLoop(MemMoveInst *Memmove,
   Align DstAlign = Memmove->getDestAlign().valueOrOne();
   bool SrcIsVolatile = Memmove->isVolatile();
   bool DstIsVolatile = SrcIsVolatile;
-  IRBuilder<> CastBuilder(Memmove);
-  CastBuilder.SetCurrentDebugLocation(Memmove->getDebugLoc());
 
-  unsigned SrcAS = SrcAddr->getType()->getPointerAddressSpace();
-  unsigned DstAS = DstAddr->getType()->getPointerAddressSpace();
-  if (SrcAS != DstAS) {
-    if (!TTI.addrspacesMayAlias(SrcAS, DstAS)) {
-      // We may not be able to emit a pointer comparison, but we don't have
-      // to. Expand as memcpy.
-      auto AverageTripCount = getAverageMemOpLoopTripCount(*Memmove);
-      if (ConstantInt *CI = dyn_cast<ConstantInt>(CopyLen)) {
-        createMemCpyLoopKnownSize(
-            /*InsertBefore=*/Memmove, SrcAddr, DstAddr, CI, SrcAlign, DstAlign,
-            SrcIsVolatile, DstIsVolatile,
-            /*CanOverlap=*/false, TTI, std::nullopt, AverageTripCount);
-      } else {
-        createMemCpyLoopUnknownSize(
-            /*InsertBefore=*/Memmove, SrcAddr, DstAddr, CopyLen, SrcAlign,
-            DstAlign, SrcIsVolatile, DstIsVolatile,
-            /*CanOverlap=*/false, TTI, std::nullopt, AverageTripCount);
-      }
-
-      return true;
-    }
-
-    if (!(TTI.isValidAddrSpaceCast(DstAS, SrcAS) ||
-          TTI.isValidAddrSpaceCast(SrcAS, DstAS))) {
-      // We don't know generically if it's legal to introduce an
-      // addrspacecast. We need to know either if it's legal to insert an
-      // addrspacecast, or if the address spaces cannot alias.
-      return false;
-    }
-  }
+  // Address spaces may alias and no addrspacecast is valid on the kept
+  // targets, so a memmove between address spaces cannot be lowered.
+  if (SrcAddr->getType()->getPointerAddressSpace() !=
+      DstAddr->getType()->getPointerAddressSpace())
+    return false;
 
   if (ConstantInt *CI = dyn_cast<ConstantInt>(CopyLen)) {
     createMemMoveLoopKnownSize(

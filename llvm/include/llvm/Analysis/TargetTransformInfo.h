@@ -100,25 +100,6 @@ struct MemIntrinsicInfo {
   }
 };
 
-/// Attributes of a target dependent hardware loop.
-struct HardwareLoopInfo {
-  HardwareLoopInfo() = delete;
-  LLVM_ABI HardwareLoopInfo(Loop *L);
-  Loop *L = nullptr;
-  BasicBlock *ExitBlock = nullptr;
-  CondBrInst *ExitBranch = nullptr;
-  const SCEV *ExitCount = nullptr;
-  IntegerType *CountType = nullptr;
-  Value *LoopDecrement = nullptr; // Decrement the loop counter by this
-                                  // value in every iteration.
-  bool IsNestingLegal = false;    // Can a hardware loop be a parent to
-                                  // another hardware loop?
-  bool CounterInReg = false;      // Should loop counter be updated in
-                                  // the loop via a phi?
-  bool PerformEntryTest = false;  // Generate the intrinsic which also performs
-  LLVM_ABI bool canAnalyze(LoopInfo &LI);
-};
-
 /// Information for memory intrinsic cost model.
 class MemIntrinsicCostAttributes {
   /// Optional context instruction, if one exists, e.g. the
@@ -436,36 +417,8 @@ public:
                        const PointersChainInfo &Info, Type *AccessTy,
                        const TargetCostKind CostKind) const;
 
-  /// \returns A value by which our inlining threshold should be multiplied.
-  /// This is primarily used to bump up the inlining threshold wholesale on
-  /// targets where calls are unusually expensive.
-  ///
-  /// TODO: This is a rather blunt instrument.  Perhaps altering the costs of
-  /// individual classes of instructions would be better.
-  LLVM_ABI unsigned getInliningThresholdMultiplier() const;
-
   /// \returns The bonus of inlining the last call to a static function.
   LLVM_ABI int getInliningLastCallToStaticBonus() const;
-
-  /// \returns A value to be added to the inlining threshold.
-  LLVM_ABI unsigned adjustInliningThreshold(const CallBase *CB) const;
-
-  /// \returns The cost of having an Alloca in the caller if not inlined, to be
-  /// added to the threshold
-  LLVM_ABI unsigned getCallerAllocaCost(const CallBase *CB,
-                                        const AllocaInst *AI) const;
-
-  /// \returns Vector bonus in percent.
-  ///
-  /// Vector bonuses: We want to more aggressively inline vector-dense kernels
-  /// and apply this bonus based on the percentage of vector instructions. A
-  /// bonus is applied if the vector instructions exceed 50% and half that
-  /// amount is applied if it exceeds 10%. Note that these bonuses are some what
-  /// arbitrary and evolved over time by accident as much as because they are
-  /// principled bonuses.
-  /// FIXME: It would be nice to base the bonus values on something more
-  /// scientific. A target may has no bonus on vector instructions.
-  LLVM_ABI int getInlinerVectorBonusPercent() const;
 
   /// Returns the maximum memset / memcpy size in bytes that still makes it
   /// profitable to inline the call.
@@ -519,13 +472,6 @@ public:
   /// zero return value means extra optimization applied to them should be
   /// minimal.
   LLVM_ABI InstructionCost getBranchMispredictPenalty() const;
-
-  /// Query the target whether the specified address space cast from FromAS to
-  /// ToAS is valid.
-  LLVM_ABI bool isValidAddrSpaceCast(unsigned FromAS, unsigned ToAS) const;
-
-  /// Return false if a \p AS0 address cannot possibly alias a \p AS1 address.
-  LLVM_ABI bool addrspacesMayAlias(unsigned AS0, unsigned AS1) const;
 
   LLVM_ABI bool isNoopAddrSpaceCast(unsigned FromAS, unsigned ToAS) const;
 
@@ -661,13 +607,6 @@ public:
                                         UnrollingPreferences &UP,
                                         OptimizationRemarkEmitter *ORE) const;
 
-  /// Query the target whether it would be profitable to convert the given loop
-  /// into a hardware loop.
-  LLVM_ABI bool isHardwareLoopProfitable(Loop *L, ScalarEvolution &SE,
-                                         AssumptionCache &AC,
-                                         TargetLibraryInfo *LibInfo,
-                                         HardwareLoopInfo &HWLoopInfo) const;
-
   // Query the target for which minimum vectorization factor epilogue
   // vectorization should be considered.
   LLVM_ABI unsigned getEpilogueVectorizationMinVF() const;
@@ -785,17 +724,9 @@ public:
   LLVM_ABI bool isLSRCostLess(const TargetTransformInfo::LSRCost &C1,
                               const TargetTransformInfo::LSRCost &C2) const;
 
-  /// Return true if LSR major cost is number of registers. Targets which
-  /// implement their own isLSRCostLess and unset number of registers as major
-  /// cost should return false, otherwise return true.
-  LLVM_ABI bool isNumRegsMajorCostOfLSR() const;
-
   /// Return true if LSR should drop a found solution if it's calculated to be
   /// less profitable than the baseline.
   LLVM_ABI bool shouldDropLSRSolutionIfLessProfitable() const;
-
-  /// \returns true if LSR should not optimize a chain that includes \p I.
-  LLVM_ABI bool isProfitableLSRChainElement(Instruction *I) const;
 
   /// Return true if the target can fuse a compare and branch.
   /// Loop-strength-reduction (LSR) uses that knowledge to adjust its cost
@@ -963,22 +894,6 @@ public:
   /// Return true if the input function is internal, should use fastcc calling
   /// convention.
   LLVM_ABI bool useFastCCForInternalCall(Function &F) const;
-
-  /// Identifies if the vector form of the intrinsic has a scalar operand.
-  LLVM_ABI bool isTargetIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
-                                                   unsigned ScalarOpdIdx) const;
-
-  /// Identifies if the vector form of the intrinsic is overloaded on the type
-  /// of the operand at index \p OpdIdx, or on the return type if \p OpdIdx is
-  /// -1.
-  LLVM_ABI bool isTargetIntrinsicWithOverloadTypeAtArg(Intrinsic::ID ID,
-                                                       int OpdIdx) const;
-
-  /// Identifies if the vector form of the intrinsic that returns a struct is
-  /// overloaded at the struct element index \p RetIdx.
-  LLVM_ABI bool
-  isTargetIntrinsicWithStructReturnOverloadAtField(Intrinsic::ID ID,
-                                                   int RetIdx) const;
 
   using VectorInstrContext = llvm::VectorInstrContext;
 

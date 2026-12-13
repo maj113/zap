@@ -9,8 +9,6 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/ADT/Sequence.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/Analysis/CFG.h"
-#include "llvm/Analysis/LoopIterator.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfoImpl.h"
 #include "llvm/IR/CFG.h"
@@ -42,16 +40,6 @@ struct NoTTIImpl : TargetTransformInfoImplCRTPBase<NoTTIImpl> {
 TargetTransformInfo::TargetTransformInfo(
     std::unique_ptr<const TargetTransformInfoImplBase> Impl)
     : TTIImpl(std::move(Impl)) {}
-
-bool HardwareLoopInfo::canAnalyze(LoopInfo &LI) {
-  // If the loop has irreducible control flow, it can not be converted to
-  // Hardware loop.
-  LoopBlocksRPO RPOT(L);
-  RPOT.perform(&LI);
-  if (containsIrreducibleCFG<const BasicBlock *>(RPOT, LI))
-    return false;
-  return true;
-}
 
 IntrinsicCostAttributes::IntrinsicCostAttributes(
     Intrinsic::ID Id, const CallBase &CI, InstructionCost ScalarizationCost,
@@ -97,14 +85,6 @@ IntrinsicCostAttributes::IntrinsicCostAttributes(
   Arguments.insert(Arguments.begin(), Args.begin(), Args.end());
 }
 
-HardwareLoopInfo::HardwareLoopInfo(Loop *L) : L(L) {
-  // Match default options:
-  // - hardware-loop-counter-bitwidth = 32
-  // - hardware-loop-decrement = 1
-  CountType = Type::getInt32Ty(L->getHeader()->getContext());
-  LoopDecrement = ConstantInt::get(CountType, 1);
-}
-
 TargetTransformInfo::TargetTransformInfo(const DataLayout &DL)
     : TTIImpl(std::make_unique<NoTTIImpl>(DL)) {}
 
@@ -118,26 +98,8 @@ TargetTransformInfo &TargetTransformInfo::operator=(TargetTransformInfo &&RHS) {
   return *this;
 }
 
-unsigned TargetTransformInfo::getInliningThresholdMultiplier() const {
-  return TTIImpl->getInliningThresholdMultiplier();
-}
-
 int TargetTransformInfo::getInliningLastCallToStaticBonus() const {
   return TTIImpl->getInliningLastCallToStaticBonus();
-}
-
-unsigned
-TargetTransformInfo::adjustInliningThreshold(const CallBase *CB) const {
-  return TTIImpl->adjustInliningThreshold(CB);
-}
-
-unsigned TargetTransformInfo::getCallerAllocaCost(const CallBase *CB,
-                                                  const AllocaInst *AI) const {
-  return TTIImpl->getCallerAllocaCost(CB, AI);
-}
-
-int TargetTransformInfo::getInlinerVectorBonusPercent() const {
-  return TTIImpl->getInlinerVectorBonusPercent();
 }
 
 InstructionCost TargetTransformInfo::getGEPCost(
@@ -179,16 +141,6 @@ InstructionCost TargetTransformInfo::getBranchMispredictPenalty() const {
   return TTIImpl->getBranchMispredictPenalty();
 }
 
-bool llvm::TargetTransformInfo::isValidAddrSpaceCast(unsigned FromAS,
-                                                     unsigned ToAS) const {
-  return TTIImpl->isValidAddrSpaceCast(FromAS, ToAS);
-}
-
-bool llvm::TargetTransformInfo::addrspacesMayAlias(unsigned FromAS,
-                                                   unsigned ToAS) const {
-  return TTIImpl->addrspacesMayAlias(FromAS, ToAS);
-}
-
 bool TargetTransformInfo::isNoopAddrSpaceCast(unsigned FromAS,
                                               unsigned ToAS) const {
   return TTIImpl->isNoopAddrSpaceCast(FromAS, ToAS);
@@ -201,12 +153,6 @@ TargetTransformInfo::getPredicatedAddrSpace(const Value *V) const {
 
 bool TargetTransformInfo::isLoweredToCall(const Function *F) const {
   return TTIImpl->isLoweredToCall(F);
-}
-
-bool TargetTransformInfo::isHardwareLoopProfitable(
-    Loop *L, ScalarEvolution &SE, AssumptionCache &AC,
-    TargetLibraryInfo *LibInfo, HardwareLoopInfo &HWLoopInfo) const {
-  return TTIImpl->isHardwareLoopProfitable(L, SE, AC, LibInfo, HWLoopInfo);
 }
 
 unsigned TargetTransformInfo::getEpilogueVectorizationMinVF() const {
@@ -288,16 +234,8 @@ bool TargetTransformInfo::isLSRCostLess(const LSRCost &C1,
   return TTIImpl->isLSRCostLess(C1, C2);
 }
 
-bool TargetTransformInfo::isNumRegsMajorCostOfLSR() const {
-  return TTIImpl->isNumRegsMajorCostOfLSR();
-}
-
 bool TargetTransformInfo::shouldDropLSRSolutionIfLessProfitable() const {
   return TTIImpl->shouldDropLSRSolutionIfLessProfitable();
-}
-
-bool TargetTransformInfo::isProfitableLSRChainElement(Instruction *I) const {
-  return TTIImpl->isProfitableLSRChainElement(I);
 }
 
 bool TargetTransformInfo::canMacroFuseCmp() const {
@@ -446,21 +384,6 @@ bool TargetTransformInfo::shouldBuildRelLookupTables() const {
 
 bool TargetTransformInfo::useFastCCForInternalCall(Function &F) const {
   return TTIImpl->useFastCCForInternalCall(F);
-}
-
-bool TargetTransformInfo::isTargetIntrinsicWithScalarOpAtArg(
-    Intrinsic::ID ID, unsigned ScalarOpdIdx) const {
-  return TTIImpl->isTargetIntrinsicWithScalarOpAtArg(ID, ScalarOpdIdx);
-}
-
-bool TargetTransformInfo::isTargetIntrinsicWithOverloadTypeAtArg(
-    Intrinsic::ID ID, int OpdIdx) const {
-  return TTIImpl->isTargetIntrinsicWithOverloadTypeAtArg(ID, OpdIdx);
-}
-
-bool TargetTransformInfo::isTargetIntrinsicWithStructReturnOverloadAtField(
-    Intrinsic::ID ID, int RetIdx) const {
-  return TTIImpl->isTargetIntrinsicWithStructReturnOverloadAtField(ID, RetIdx);
 }
 
 TargetTransformInfo::VectorInstrContext

@@ -89,21 +89,11 @@ public:
     llvm_unreachable("Not implemented");
   }
 
-  virtual unsigned getInliningThresholdMultiplier() const { return 1; }
   virtual int getInliningLastCallToStaticBonus() const {
     // This is the value of InlineConstants::LastCallToStaticBonus before it was
     // removed along with the introduction of this function.
     return 15000;
   }
-  virtual unsigned adjustInliningThreshold(const CallBase *CB) const {
-    return 0;
-  }
-  virtual unsigned getCallerAllocaCost(const CallBase *CB,
-                                       const AllocaInst *AI) const {
-    return 0;
-  };
-
-  virtual int getInlinerVectorBonusPercent() const { return 150; }
 
   virtual InstructionCost getMemcpyCost(const Instruction *I) const {
     return TTI::TCC_Expensive;
@@ -124,14 +114,6 @@ public:
   }
 
   virtual InstructionCost getBranchMispredictPenalty() const { return 0; }
-
-  virtual bool isValidAddrSpaceCast(unsigned FromAS, unsigned ToAS) const {
-    return false;
-  }
-
-  virtual bool addrspacesMayAlias(unsigned AS0, unsigned AS1) const {
-    return true;
-  }
 
   virtual bool isNoopAddrSpaceCast(unsigned, unsigned) const { return false; }
 
@@ -185,13 +167,6 @@ public:
       return false;
 
     return true;
-  }
-
-  virtual bool isHardwareLoopProfitable(Loop *L, ScalarEvolution &SE,
-                                        AssumptionCache &AC,
-                                        TargetLibraryInfo *LibInfo,
-                                        HardwareLoopInfo &HWLoopInfo) const {
-    return false;
   }
 
   virtual unsigned getEpilogueVectorizationMinVF() const { return 16; }
@@ -260,13 +235,7 @@ public:
                     C2.ScaleCost, C2.ImmCost, C2.SetupCost);
   }
 
-  virtual bool isNumRegsMajorCostOfLSR() const { return true; }
-
   virtual bool shouldDropLSRSolutionIfLessProfitable() const { return false; }
-
-  virtual bool isProfitableLSRChainElement(Instruction *I) const {
-    return false;
-  }
 
   virtual bool canMacroFuseCmp() const { return false; }
 
@@ -394,22 +363,6 @@ public:
   virtual bool shouldBuildRelLookupTables() const { return false; }
 
   virtual bool useFastCCForInternalCall(Function &F) const { return true; }
-
-  virtual bool isTargetIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
-                                                  unsigned ScalarOpdIdx) const {
-    return false;
-  }
-
-  virtual bool isTargetIntrinsicWithOverloadTypeAtArg(Intrinsic::ID ID,
-                                                      int OpdIdx) const {
-    return OpdIdx == -1;
-  }
-
-  virtual bool
-  isTargetIntrinsicWithStructReturnOverloadAtField(Intrinsic::ID ID,
-                                                   int RetIdx) const {
-    return RetIdx == 0;
-  }
 
   virtual InstructionCost getScalarizationOverhead(
       VectorType *Ty, const APInt &DemandedElts, bool Insert, bool Extract,

@@ -446,8 +446,6 @@ struct Formula {
 
   bool hasZeroEnd() const;
 
-  bool countsDownToZero() const;
-
   size_t getNumRegs() const;
   Type *getType() const;
 
@@ -629,16 +627,6 @@ bool Formula::hasZeroEnd() const {
   if (BaseRegs.size() != 1 || ScaledReg)
     return false;
   return true;
-}
-
-bool Formula::countsDownToZero() const {
-  if (!hasZeroEnd())
-    return false;
-  assert(BaseRegs.size() == 1 && "hasZeroEnd should mean one BaseReg");
-  const APInt *StepInt;
-  if (!match(BaseRegs[0], m_scev_AffineAddRec(m_SCEV(), m_scev_APInt(StepInt))))
-    return false;
-  return StepInt->isNegative();
 }
 
 /// Return the total number of register operands used by this formula. This does
@@ -1172,7 +1160,6 @@ public:
 
   void RateFormula(const Formula &F, SmallPtrSetImpl<const SCEV *> &Regs,
                    const DenseSet<const SCEV *> &VisitedRegs, const LSRUse &LU,
-                   bool HardwareLoopProfitable,
                    SmallPtrSetImpl<const SCEV *> *LoserRegs = nullptr);
 
   void print(raw_ostream &OS) const;
@@ -1180,11 +1167,10 @@ public:
 
 private:
   void RateRegister(const Formula &F, const SCEV *Reg,
-                    SmallPtrSetImpl<const SCEV *> &Regs, const LSRUse &LU,
-                    bool HardwareLoopProfitable);
+                    SmallPtrSetImpl<const SCEV *> &Regs, const LSRUse &LU);
   void RatePrimaryRegister(const Formula &F, const SCEV *Reg,
                            SmallPtrSetImpl<const SCEV *> &Regs,
-                           const LSRUse &LU, bool HardwareLoopProfitable,
+                           const LSRUse &LU,
                            SmallPtrSetImpl<const SCEV *> *LoserRegs);
 };
 
@@ -1334,8 +1320,7 @@ static unsigned getSetupCost(const SCEV *Reg, unsigned Depth,
 
 /// Tally up interesting quantities from the given register.
 void Cost::RateRegister(const Formula &F, const SCEV *Reg,
-                        SmallPtrSetImpl<const SCEV *> &Regs, const LSRUse &LU,
-                        bool HardwareLoopProfitable) {
+                        SmallPtrSetImpl<const SCEV *> &Regs, const LSRUse &LU) {
   if (const SCEVAddRecExpr *AR = dyn_cast<SCEVAddRecExpr>(Reg)) {
     // If this is an addrec for another loop, it should be an invariant
     // with respect to L since L is the innermost loop (at least
@@ -1378,12 +1363,6 @@ void Cost::RateRegister(const Formula &F, const SCEV *Reg,
         }
       }
     }
-
-    // If the loop counts down to zero and we'll be using a hardware loop then
-    // the addrec will be combined into the hardware loop instruction.
-    if (LU.Kind == LSRUse::ICmpZero && F.countsDownToZero() &&
-        HardwareLoopProfitable)
-      LoopCost = 0;
     C.AddRecCost += LoopCost;
 
     // Add the step value register, if it needs one.
@@ -1400,7 +1379,7 @@ void Cost::RateRegister(const Formula &F, const SCEV *Reg,
         return TTI->isLegalAddScalableImmediate(X->getLimitedValue());
       };
       if (!Regs.count(StepReg) && !IsVScaleStep(StepReg, TTI)) {
-        RateRegister(F, StepReg, Regs, LU, HardwareLoopProfitable);
+        RateRegister(F, StepReg, Regs, LU);
         if (isLoser())
           return;
       }
@@ -1423,14 +1402,14 @@ void Cost::RateRegister(const Formula &F, const SCEV *Reg,
 /// one of those regs an instant loser.
 void Cost::RatePrimaryRegister(const Formula &F, const SCEV *Reg,
                                SmallPtrSetImpl<const SCEV *> &Regs,
-                               const LSRUse &LU, bool HardwareLoopProfitable,
+                               const LSRUse &LU,
                                SmallPtrSetImpl<const SCEV *> *LoserRegs) {
   if (LoserRegs && LoserRegs->count(Reg)) {
     Lose();
     return;
   }
   if (Regs.insert(Reg).second) {
-    RateRegister(F, Reg, Regs, LU, HardwareLoopProfitable);
+    RateRegister(F, Reg, Regs, LU);
     if (LoserRegs && isLoser())
       LoserRegs->insert(Reg);
   }
@@ -1438,7 +1417,7 @@ void Cost::RatePrimaryRegister(const Formula &F, const SCEV *Reg,
 
 void Cost::RateFormula(const Formula &F, SmallPtrSetImpl<const SCEV *> &Regs,
                        const DenseSet<const SCEV *> &VisitedRegs,
-                       const LSRUse &LU, bool HardwareLoopProfitable,
+                       const LSRUse &LU,
                        SmallPtrSetImpl<const SCEV *> *LoserRegs) {
   if (isLoser())
     return;
@@ -1452,8 +1431,7 @@ void Cost::RateFormula(const Formula &F, SmallPtrSetImpl<const SCEV *> &Regs,
       Lose();
       return;
     }
-    RatePrimaryRegister(F, ScaledReg, Regs, LU, HardwareLoopProfitable,
-                        LoserRegs);
+    RatePrimaryRegister(F, ScaledReg, Regs, LU, LoserRegs);
     if (isLoser())
       return;
   }
@@ -1462,8 +1440,7 @@ void Cost::RateFormula(const Formula &F, SmallPtrSetImpl<const SCEV *> &Regs,
       Lose();
       return;
     }
-    RatePrimaryRegister(F, BaseReg, Regs, LU, HardwareLoopProfitable,
-                        LoserRegs);
+    RatePrimaryRegister(F, BaseReg, Regs, LU, LoserRegs);
     if (isLoser())
       return;
   }
@@ -1992,7 +1969,6 @@ class LSRInstance {
   TTI::AddressingModeKind AMK;
   mutable SCEVExpander Rewriter;
   bool Changed = false;
-  bool HardwareLoopProfitable = false;
   bool ShouldPreserveLCSSA = false;
 
   /// This is the insert position that the current loop's induction variable
@@ -3013,12 +2989,7 @@ static bool isProfitableChain(IVChain &Chain,
   unsigned NumVarIncrements = 0;
   unsigned NumReusedIncrements = 0;
 
-  if (TTI.isProfitableLSRChainElement(Chain.Incs[0].UserInst))
-    return true;
-
   for (const IVInc &Inc : Chain) {
-    if (TTI.isProfitableLSRChainElement(Inc.UserInst))
-      return true;
     if (Inc.IncExpr->isZero())
       continue;
 
@@ -3530,8 +3501,7 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
     if (!VisitedLSRUse.count(LUIdx) && !LF.isUseFullyOutsideLoop(L)) {
       Formula F;
       F.initialMatch(S, L, SE);
-      BaselineCost.RateFormula(F, Regs, VisitedRegs, LU,
-                               HardwareLoopProfitable);
+      BaselineCost.RateFormula(F, Regs, VisitedRegs, LU);
       VisitedLSRUse.insert(LUIdx);
     }
 
@@ -4649,8 +4619,7 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
       // the corresponding bad register from the Regs set.
       Cost CostF(Opts, L, SE, TTI, AMK);
       Regs.clear();
-      CostF.RateFormula(F, Regs, VisitedRegs, LU, HardwareLoopProfitable,
-                        &LoserRegs);
+      CostF.RateFormula(F, Regs, VisitedRegs, LU, &LoserRegs);
       if (CostF.isLoser()) {
         // During initial formula generation, undesirable formulae are generated
         // by uses within other loops that have some non-trivial address mode or
@@ -4681,8 +4650,7 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
 
         Cost CostBest(Opts, L, SE, TTI, AMK);
         Regs.clear();
-        CostBest.RateFormula(Best, Regs, VisitedRegs, LU,
-                             HardwareLoopProfitable);
+        CostBest.RateFormula(Best, Regs, VisitedRegs, LU);
         if (CostF.isLess(CostBest))
           std::swap(F, Best);
       }
@@ -4903,9 +4871,9 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
       Cost CostFA(Opts, L, SE, TTI, AMK);
       Cost CostFB(Opts, L, SE, TTI, AMK);
       Regs.clear();
-      CostFA.RateFormula(FA, Regs, VisitedRegs, LU, HardwareLoopProfitable);
+      CostFA.RateFormula(FA, Regs, VisitedRegs, LU);
       Regs.clear();
-      CostFB.RateFormula(FB, Regs, VisitedRegs, LU, HardwareLoopProfitable);
+      CostFB.RateFormula(FB, Regs, VisitedRegs, LU);
       return CostFA.isLess(CostFB);
     };
 
@@ -5207,7 +5175,7 @@ void LSRInstance::SolveRecurse(SmallVectorImpl<const Formula *> &Solution,
     // the current best, prune the search at that point.
     NewCost = CurCost;
     NewRegs = CurRegs;
-    NewCost.RateFormula(F, NewRegs, VisitedRegs, LU, HardwareLoopProfitable);
+    NewCost.RateFormula(F, NewRegs, VisitedRegs, LU);
     if (NewCost.isLess(SolutionCost)) {
       Workspace.push_back(&F);
       if (Workspace.size() != Uses.size()) {
@@ -5890,12 +5858,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
     }
   }
 
-  // Check if we expect this loop to use a hardware loop instruction, which will
-  // be used when calculating the costs of formulas.
-  HardwareLoopInfo HWLoopInfo(L);
-  HardwareLoopProfitable =
-      TTI.isHardwareLoopProfitable(L, SE, AC, &TLI, HWLoopInfo);
-
   // Configure SCEVExpander already now, so the correct mode is used for
   // isSafeToExpand() checks.
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS
@@ -5917,13 +5879,7 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
   }
 
   // Start collecting data and preparing for the solver.
-  // If number of registers is not the major cost, we cannot benefit from the
-  // current profitable chain optimization which is based on number of
-  // registers.
-  // FIXME: add profitable chain optimization for other kinds major cost, for
-  // example number of instructions.
-  if (TTI.isNumRegsMajorCostOfLSR())
-    CollectChains();
+  CollectChains();
   CollectInterestingTypesAndFactors();
   CollectFixupsAndInitialFormulae();
   CollectLoopInvariantFixupsAndFormulae();
