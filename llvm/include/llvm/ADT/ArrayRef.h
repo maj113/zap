@@ -194,8 +194,13 @@ public:
   // copy - Allocate copy in Allocator and return ArrayRef<T> to it.
   template <typename Allocator> MutableArrayRef<T> copy(Allocator &A) {
     T *Buff = A.template Allocate<T>(Length);
-    for (size_t I = 0; I != Length; ++I)
-      ::new ((void *)(Buff + I), PlacementNew) T(Data[I]);
+    if constexpr (__is_trivially_copyable(T)) {
+      if (Length)
+        __builtin_memmove(static_cast<void *>(Buff), Data, Length * sizeof(T));
+    } else {
+      for (size_t I = 0; I != Length; ++I)
+        ::new ((void *)(Buff + I), PlacementNew) T(Data[I]);
+    }
     return MutableArrayRef<T>(Buff, Length);
   }
 
@@ -203,6 +208,11 @@ public:
   bool equals(ArrayRef RHS) const {
     if (Length != RHS.Length)
       return false;
+    // Integers, enumerations and pointers are equal when their bytes are, so
+    // compare those with memcmp, as std::equal does.
+    if constexpr (__is_integral(T) || __is_enum(T) || __is_pointer(T))
+      return !Length ||
+             __builtin_memcmp(Data, RHS.Data, Length * sizeof(T)) == 0;
     for (size_t I = 0; I != Length; ++I)
       if (!(Data[I] == RHS.Data[I]))
         return false;
@@ -570,6 +580,14 @@ template <typename T>
 }
 
 template <typename T> inline bool operator<(ArrayRef<T> LHS, ArrayRef<T> RHS) {
+  // Unsigned bytes order as memcmp orders them, as
+  // std::lexicographical_compare uses.
+  if constexpr (is_same_v<remove_cv_t<T>, unsigned char>) {
+    size_t N = LHS.size() < RHS.size() ? LHS.size() : RHS.size();
+    if (int Res = N ? __builtin_memcmp(LHS.data(), RHS.data(), N) : 0)
+      return Res < 0;
+    return LHS.size() < RHS.size();
+  }
   const T *L = LHS.begin(), *LE = LHS.end(), *R = RHS.begin(), *RE = RHS.end();
   for (; L != LE && R != RE; ++L, ++R) {
     if (*L < *R)

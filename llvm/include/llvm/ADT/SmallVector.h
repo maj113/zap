@@ -251,9 +251,19 @@ protected:
       *Dest = Elt;
   }
 
+  // Assigning a trivially assignable element copies its bytes: the ranges
+  // below then move with memmove, as the standard algorithms do, rather than
+  // through a loop the optimizer unrolls and vectorizes.
+
   /// Move-assign [I, E) to the elements from \p Dest on, front to back, and
   /// return the end of the assigned elements.
   static T *move_assign(T *I, T *E, T *Dest) {
+    if constexpr (__is_trivially_assignable(T &, T &&)) {
+      if (I != E)
+        __builtin_memmove(static_cast<void *>(Dest), I,
+                          (E - I) * sizeof(T));
+      return Dest + (E - I);
+    }
     for (; I != E; ++I, ++Dest)
       *Dest = static_cast<T &&>(*I);
     return Dest;
@@ -261,6 +271,12 @@ protected:
 
   /// Move-assign [I, E) to the elements ending at \p DestEnd, back to front.
   static void move_assign_backward(T *I, T *E, T *DestEnd) {
+    if constexpr (__is_trivially_assignable(T &, T &&)) {
+      if (I != E)
+        __builtin_memmove(static_cast<void *>(DestEnd - (E - I)), I,
+                          (E - I) * sizeof(T));
+      return;
+    }
     while (E != I)
       *--DestEnd = static_cast<T &&>(*--E);
   }
@@ -268,6 +284,13 @@ protected:
   /// Copy-assign [I, E) to the elements from \p Dest on and return the end of
   /// the assigned elements.
   template <typename ItTy> static T *copy_assign(ItTy I, ItTy E, T *Dest) {
+    if constexpr ((is_same_v<ItTy, T *> || is_same_v<ItTy, const T *>) &&
+                  __is_trivially_assignable(T &, const T &)) {
+      if (I != E)
+        __builtin_memmove(static_cast<void *>(Dest), I,
+                          (E - I) * sizeof(T));
+      return Dest + (E - I);
+    }
     for (; I != E; ++I, ++Dest)
       *Dest = *I;
     return Dest;
@@ -1061,6 +1084,12 @@ public:
 
   bool operator==(const SmallVectorImpl &RHS) const {
     if (this->size() != RHS.size()) return false;
+    // Integers, enumerations and pointers are equal when their bytes are, so
+    // compare those with memcmp, as std::equal does.
+    if constexpr (__is_integral(T) || __is_enum(T) || __is_pointer(T))
+      return this->empty() ||
+             __builtin_memcmp(this->begin(), RHS.begin(),
+                              this->size() * sizeof(T)) == 0;
     for (const T *L = this->begin(), *E = this->end(), *R = RHS.begin(); L != E;
          ++L, ++R)
       if (!(*L == *R))
@@ -1072,6 +1101,14 @@ public:
   }
 
   bool operator<(const SmallVectorImpl &RHS) const {
+    // Unsigned bytes order as memcmp orders them, as
+    // std::lexicographical_compare uses.
+    if constexpr (is_same_v<remove_cv_t<T>, unsigned char>) {
+      size_t N = this->size() < RHS.size() ? this->size() : RHS.size();
+      if (int Res = N ? __builtin_memcmp(this->begin(), RHS.begin(), N) : 0)
+        return Res < 0;
+      return this->size() < RHS.size();
+    }
     const T *L = this->begin(), *LE = this->end();
     const T *R = RHS.begin(), *RE = RHS.end();
     for (; L != LE && R != RE; ++L, ++R) {
