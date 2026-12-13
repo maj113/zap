@@ -9340,8 +9340,7 @@ public:
 
   ImplicitConversionSequence TryImplicitConversion(
       Expr *From, QualType ToType, bool SuppressUserConversions,
-      AllowedExplicit AllowExplicit, bool InOverloadResolution, bool CStyle,
-      bool AllowObjCWritebackConversion);
+      AllowedExplicit AllowExplicit, bool InOverloadResolution, bool CStyle);
 
   /// PerformImplicitConversion - Perform an implicit conversion of the
   /// expression From to the type ToType. Returns the
@@ -9389,18 +9388,9 @@ public:
   /// might differ from ToType in its cv-qualifiers at some level) into
   /// ConvertedType.
   ///
-  /// This routine also supports conversions to and from block pointers
-  /// and conversions with Objective-C's 'id', 'id<protocols...>', and
-  /// pointers to interfaces. FIXME: Once we've determined the
-  /// appropriate overloading rules for Objective-C, we may want to
-  /// split the Objective-C checks into a different routine; however,
-  /// GCC seems to consider all of these conversions to be pointer
-  /// conversions, so for now they live here. IncompatibleObjC will be
-  /// set if the conversion is an allowed Objective-C conversion that
-  /// should result in a warning.
+  /// This routine also supports conversions to and from block pointers.
   bool IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
-                           bool InOverloadResolution, QualType &ConvertedType,
-                           bool &IncompatibleObjC);
+                           bool InOverloadResolution, QualType &ConvertedType);
 
   bool IsBlockPointerConversion(QualType FromType, QualType ToType,
                                 QualType &ConvertedType);
@@ -9510,11 +9500,6 @@ public:
   /// PerformContextuallyConvertToBool - Perform a contextual conversion
   /// of the expression From to bool (C++0x [conv]p3).
   ExprResult PerformContextuallyConvertToBool(Expr *From);
-
-  /// PerformContextuallyConvertToObjCPointer - Perform a contextual
-  /// conversion of the expression From to an Objective-C pointer type.
-  /// Returns a valid but null ExprResult if no conversion sequence exists.
-  ExprResult PerformContextuallyConvertToObjCPointer(Expr *From);
 
   ExprResult BuildConvertedConstantExpression(Expr *From, QualType T,
                                               CCEKind CCE,
@@ -9638,7 +9623,6 @@ public:
       NestedQualification = 0x2,
       Function = 0x4,
       DerivedToBase = 0x8,
-      ObjC = 0x10,
       ObjCLifetime = 0x20,
 
       LLVM_MARK_AS_BITMASK_ENUM(/*LargestValue=*/ObjCLifetime)
@@ -9765,9 +9749,8 @@ public:
   void AddConversionCandidate(
       CXXConversionDecl *Conversion, DeclAccessPair FoundDecl,
       CXXRecordDecl *ActingContext, Expr *From, QualType ToType,
-      OverloadCandidateSet &CandidateSet, bool AllowObjCConversionOnExplicit,
-      bool AllowExplicit, bool AllowResultConversion = true,
-      bool StrictPackMatch = false);
+      OverloadCandidateSet &CandidateSet, bool AllowExplicit,
+      bool AllowResultConversion = true, bool StrictPackMatch = false);
 
   /// Adds a conversion function template specialization
   /// candidate to the overload set, using template argument deduction
@@ -9777,8 +9760,8 @@ public:
   void AddTemplateConversionCandidate(
       FunctionTemplateDecl *FunctionTemplate, DeclAccessPair FoundDecl,
       CXXRecordDecl *ActingContext, Expr *From, QualType ToType,
-      OverloadCandidateSet &CandidateSet, bool AllowObjCConversionOnExplicit,
-      bool AllowExplicit, bool AllowResultConversion = true);
+      OverloadCandidateSet &CandidateSet, bool AllowExplicit,
+      bool AllowResultConversion = true);
 
   /// AddSurrogateCandidate - Adds a "surrogate" candidate function that
   /// converts the given @c Object to a function pointer via the

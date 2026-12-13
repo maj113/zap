@@ -9489,8 +9489,7 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
                                   /*SuppressUserConversions=*/false,
                                   AllowedExplicit::None,
                                   /*InOverloadResolution=*/false,
-                                  /*CStyle=*/false,
-                                  /*AllowObjCWritebackConversion=*/false);
+                                  /*CStyle=*/false);
         if (ICS.isFailure())
           return AssignConvertType::Incompatible;
         RHS = PerformImplicitConversion(RHS.get(), LHSType.getUnqualifiedType(),
