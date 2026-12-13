@@ -1290,6 +1290,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
     ErrAlways(ctx) << "invalid codegen optimization level for LTO: " << ltoCgo;
   ctx.arg.ltoObjPath = args.getLastArgValue(OPT_lto_obj_path_eq);
   ctx.arg.ltoPartitions = args::getInteger(args, OPT_lto_partitions, 1);
+  ctx.arg.ltoCGThreads = args::getInteger(args, OPT_lto_cg_threads, 1);
   ctx.arg.mapFile = args.getLastArgValue(OPT_Map);
   ctx.arg.mmapOutputFile =
       args.hasFlag(OPT_mmap_output_file, OPT_no_mmap_output_file, true);
@@ -1584,6 +1585,8 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
 
   if (ctx.arg.ltoPartitions == 0)
     ErrAlways(ctx) << "--lto-partitions: number of threads must be > 0";
+  if (ctx.arg.ltoCGThreads == 0)
+    ErrAlways(ctx) << "--lto-cg-threads: number of threads must be > 0";
 
   if (ctx.arg.splitStackAdjustSize < 0)
     ErrAlways(ctx) << "--split-stack-adjust-size: size must be >= 0";

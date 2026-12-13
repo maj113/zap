@@ -674,7 +674,10 @@ void GenericDINode::recalculateHash() {
 
 #define UNWRAP_ARGS_IMPL(...) __VA_ARGS__
 #define UNWRAP_ARGS(ARGS) UNWRAP_ARGS_IMPL ARGS
+// The guard holds the context's lock until the function returns, so
+// the lookup and the store are one step while code generation is concurrent.
 #define DEFINE_GETIMPL_LOOKUP(CLASS, ARGS)                                     \
+  ConcurrentContextGuard ConcurrentGuard(Context.pImpl->Concurrency);          \
   do {                                                                         \
     if (Storage == Uniqued) {                                                  \
       if (auto *N = getUniqued(Context.pImpl->CLASS##s,                        \

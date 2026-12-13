@@ -99,6 +99,7 @@ Attribute Attribute::get(LLVMContext &Context, Attribute::AttrKind Kind,
          "Not an enum or int attribute");
 
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   if (!IsIntAttr) {
     assert(Val == 0 && "Value must be zero for enum attributes");
     EnumAttributeImpl *&PA = pImpl->EnumAttrs[Kind - Attribute::FirstEnumAttr];
@@ -122,6 +123,7 @@ Attribute Attribute::get(LLVMContext &Context, Attribute::AttrKind Kind,
 
 Attribute Attribute::get(LLVMContext &Context, StringRef Kind, StringRef Val) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   FoldingSetInsertToken Token;
   StringAttributeImpl *PA = pImpl->StringAttrs.lookup({Kind, Val}, Token);
   if (!PA) {
@@ -142,6 +144,7 @@ Attribute Attribute::get(LLVMContext &Context, Attribute::AttrKind Kind,
                          Type *Ty) {
   assert(Attribute::isTypeAttrKind(Kind) && "Not a type attribute");
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   FoldingSetInsertToken Token;
   TypeAttributeImpl *PA = pImpl->TypeAttrs.lookup({Kind, Ty}, Token);
   if (!PA) {
@@ -161,6 +164,7 @@ Attribute Attribute::get(LLVMContext &Context, Attribute::AttrKind Kind,
          "Not a ConstantRange attribute");
   assert(!CR.isFullSet() && "ConstantRange attribute must not be full");
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   FoldingSetNodeID ID;
   ID.AddInteger(Kind);
   CR.getLower().Profile(ID);
@@ -186,6 +190,7 @@ Attribute Attribute::get(LLVMContext &Context, Attribute::AttrKind Kind,
   assert(Attribute::isConstantRangeListAttrKind(Kind) &&
          "Not a ConstantRangeList attribute");
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   FoldingSetNodeID ID;
   ID.AddInteger(Kind);
   ID.AddInteger(Val.size());
@@ -1271,6 +1276,7 @@ std::string AttributeSet::getAsString(bool InAttrGrp) const {
 
 bool AttributeSet::hasParentContext(LLVMContext &C) const {
   assert(hasAttributes() && "empty AttributeSet doesn't refer to any context");
+  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
   FoldingSetInsertToken Token;
   return C.pImpl->AttrsSetNodes.lookup(SetNode->getKey(), Token) == SetNode;
 }
@@ -1352,6 +1358,7 @@ AttributeSetNode *AttributeSetNode::getSorted(LLVMContext &C,
   assert(isSortedAndUnique(SortedAttrs) &&
          "expected sorted and unique attributes!");
 
+  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
   FoldingSetInsertToken Token;
   AttributeSetNode *PA = C.pImpl->AttrsSetNodes.lookup(SortedAttrs, Token);
 
@@ -1554,6 +1561,7 @@ AttributeList AttributeList::getImpl(LLVMContext &C,
   assert(!AttrSets.empty() && "pointless AttributeListImpl");
 
   LLVMContextImpl *pImpl = C.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   FoldingSetInsertToken Token;
   AttributeListImpl *PA = pImpl->AttrsLists.lookup(AttrSets, Token);
 
@@ -2089,6 +2097,7 @@ AttributeSet AttributeList::getAttributes(unsigned Index) const {
 
 bool AttributeList::hasParentContext(LLVMContext &C) const {
   assert(!isEmpty() && "an empty attribute list has no parent context");
+  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
   FoldingSetInsertToken Token;
   return C.pImpl->AttrsLists.lookup(pImpl->getKey(), Token) == pImpl;
 }

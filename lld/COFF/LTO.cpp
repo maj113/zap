@@ -42,6 +42,7 @@ lto::Config BitcodeCompiler::createConfig() {
   c.LibraryOptions = &ctx.config.libraryOptions;
   c.Options = getTargetOptions(ctx.config.libraryOptions);
   c.Options.EmitAddrsig = true;
+  c.Options.MachineCodeGenThreads = ctx.config.ltoCGThreads;
 
   // Always emit a section per function/datum with LTO. LLVM LTO should get most
   // of the benefit of linker GC, but there are still opportunities for ICF.

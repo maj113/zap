@@ -15,6 +15,7 @@
 #include "CodeGenOptions.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineOperand.h"
+#include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Analysis.h"
@@ -36,7 +37,10 @@ INITIALIZE_PASS(PhysicalRegisterUsageInfoWrapperLegacy, "reg-usage-info",
 char PhysicalRegisterUsageInfoWrapperLegacy::ID = 0;
 
 void PhysicalRegisterUsageInfo::setTargetMachine(const TargetMachine &TM) {
-  this->TM = &TM;
+  // The collector sets it on every function, on several threads with
+  // parallel machine code generation (which sets it first).
+  if (this->TM != &TM)
+    this->TM = &TM;
 }
 
 bool PhysicalRegisterUsageInfo::doInitialization(Module &M) {
@@ -59,6 +63,11 @@ void PhysicalRegisterUsageInfo::storeUpdateRegUsageInfo(
 
 ArrayRef<uint32_t>
 PhysicalRegisterUsageInfo::getRegUsageInfo(const Function &FP) {
+  // With parallel machine code generation, a mask exists for the
+  // caller only if the serial order compiles FP first. Each function has its
+  // slot then, which only its own thread writes.
+  if (!pcg::isCompiledBefore(FP))
+    return ArrayRef<uint32_t>();
   auto It = RegMasks.find(&FP);
   if (It != RegMasks.end())
     return ArrayRef<uint32_t>(It->second);
@@ -80,6 +89,8 @@ void PhysicalRegisterUsageInfo::print(raw_ostream &OS, const Module *M) const {
       });
 
   for (const FuncPtrRegMaskPair *FPRMPair : FPRMPairVector) {
+    if (FPRMPair->second.empty()) // A slot without a mask.
+      continue;
     OS << FPRMPair->first->getName() << " "
        << "Clobbered Registers: ";
     const TargetRegisterInfo *TRI

@@ -62,20 +62,32 @@ private:
 
 class PhysicalRegisterUsageInfoWrapperLegacy : public ImmutablePass {
   std::unique_ptr<PhysicalRegisterUsageInfo> PRUI;
+  /// The register masks of another pass manager, which this pass
+  /// stands for (a worker of parallel machine code generation).
+  PhysicalRegisterUsageInfo *Shared = nullptr;
 
 public:
   LLVM_ABI static char ID;
   PhysicalRegisterUsageInfoWrapperLegacy() : ImmutablePass(ID) {}
+  explicit PhysicalRegisterUsageInfoWrapperLegacy(
+      PhysicalRegisterUsageInfo &Shared)
+      : ImmutablePass(ID), Shared(&Shared) {}
 
-  PhysicalRegisterUsageInfo &getPRUI() { return *PRUI; }
-  const PhysicalRegisterUsageInfo &getPRUI() const { return *PRUI; }
+  PhysicalRegisterUsageInfo &getPRUI() { return Shared ? *Shared : *PRUI; }
+  const PhysicalRegisterUsageInfo &getPRUI() const {
+    return Shared ? *Shared : *PRUI;
+  }
 
   bool doInitialization(Module &M) override {
+    if (Shared)
+      return false;
     PRUI.reset(new PhysicalRegisterUsageInfo());
     return PRUI->doInitialization(M);
   }
 
-  bool doFinalization(Module &M) override { return PRUI->doFinalization(M); }
+  bool doFinalization(Module &M) override {
+    return Shared ? false : PRUI->doFinalization(M);
+  }
 
   void print(raw_ostream &OS, const Module *M = nullptr) const override {
     PRUI->print(OS, M);

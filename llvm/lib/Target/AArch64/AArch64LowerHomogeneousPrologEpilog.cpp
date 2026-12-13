@@ -28,6 +28,7 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
+#include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/IRBuilder.h"
@@ -203,17 +204,12 @@ static std::string getFrameHelperName(SmallVectorImpl<unsigned> &Regs,
   return RegStream.str();
 }
 
-/// Create a Function for the unique frame helper with the given name.
-/// Return a newly created MachineFunction with an empty MachineBasicBlock.
-/// The Function stays a declaration until defineFrameHelpers.
-static MachineFunction &createFrameHelperMachineFunction(Module *M,
-                                                         MachineModuleInfo *MMI,
-                                                         StringRef Name) {
-  LLVMContext &C = M->getContext();
-  Function *F = M->getFunction(Name);
-  assert(F == nullptr && "Function has been created before");
-  F = Function::Create(FunctionType::get(Type::getVoidTy(C), false),
-                       Function::ExternalLinkage, Name, M);
+/// Create a Function for the unique frame helper with the given name in \p M
+/// (or nameless and outside a module: see getOrCreateFrameHelper).
+static Function *createFrameHelperFunction(LLVMContext &C, Module *M,
+                                           StringRef Name) {
+  Function *F = Function::Create(FunctionType::get(Type::getVoidTy(C), false),
+                                 Function::ExternalLinkage, Name, M);
   assert(F && "Function was null!");
 
   // llvm-pe: the helpers are local to the image. Default visibility exports
@@ -229,8 +225,14 @@ static MachineFunction &createFrameHelperMachineFunction(Module *M,
   F->addFnAttr(Attribute::Naked);
   // The machine outliner must not take code out of a helper.
   F->addFnAttr(Attribute::NoOutline);
+  return F;
+}
 
-  MachineFunction &MF = MMI->getOrCreateMachineFunction(*F);
+/// Return a newly created MachineFunction with an empty MachineBasicBlock.
+/// The Function stays a declaration until defineFrameHelpers.
+static MachineFunction &createFrameHelperMachineFunction(Function &F,
+                                                         MachineModuleInfo *MMI) {
+  MachineFunction &MF = MMI->getOrCreateMachineFunction(F);
   // Remove unnecessary register liveness and set NoVRegs.
   MF.getProperties()
       .resetTracksLiveness()
@@ -328,8 +330,8 @@ static void emitLoad(MachineFunction &MF, MachineBasicBlock &MBB,
       .setMIFlag(MachineInstr::FrameDestroy);
 }
 
-/// Return a unique function if a helper can be formed with the given Regs
-/// and frame type.
+/// Give the frame helper \p F for the given Regs and frame type its machine
+/// function.
 /// 1) _OUTLINED_FUNCTION_PROLOG_x30x29x19x20x21x22:
 ///    stp x22, x21, [sp, #-32]!    ; x29/x30 has been stored at the caller
 ///    stp x20, x19, [sp, #16]
@@ -353,22 +355,14 @@ static void emitLoad(MachineFunction &MF, MachineBasicBlock &MBB,
 ///    ldp x20, x19, [sp, #16]
 ///    ldp x22, x21, [sp], #48
 ///    ret
-/// @param M module
+/// @param F the helper function
 /// @param MMI machine module info
 /// @param Regs callee save regs that the helper will handle
 /// @param Type frame helper type
-/// @return a helper function
-static Function *getOrCreateFrameHelper(Module *M, MachineModuleInfo *MMI,
-                                        SmallVectorImpl<unsigned> &Regs,
-                                        FrameHelperType Type,
-                                        unsigned FpOffset = 0) {
-  assert(Regs.size() >= 2);
-  auto Name = getFrameHelperName(Regs, Type, FpOffset);
-  auto *F = M->getFunction(Name);
-  if (F)
-    return F;
-
-  auto &MF = createFrameHelperMachineFunction(M, MMI, Name);
+static void defineFrameHelper(Function &F, MachineModuleInfo *MMI,
+                              SmallVectorImpl<unsigned> &Regs,
+                              FrameHelperType Type, unsigned FpOffset) {
+  auto &MF = createFrameHelperMachineFunction(F, MMI);
   MachineBasicBlock &MBB = *MF.begin();
   const TargetSubtargetInfo &STI = MF.getSubtarget();
   const TargetInstrInfo &TII = *STI.getInstrInfo();
@@ -429,8 +423,26 @@ static Function *getOrCreateFrameHelper(Module *M, MachineModuleInfo *MMI,
         .addReg(Type == FrameHelperType::Epilog ? AArch64::X16 : AArch64::LR);
     break;
   }
+}
 
-  return M->getFunction(Name);
+/// Return the frame helper for \p Regs and \p Type, created on its first use.
+static Function *getOrCreateFrameHelper(Module *M, MachineModuleInfo *MMI,
+                                        SmallVectorImpl<unsigned> &Regs,
+                                        FrameHelperType Type,
+                                        unsigned FpOffset = 0) {
+  assert(Regs.size() >= 2);
+  auto Name = getFrameHelperName(Regs, Type, FpOffset);
+  // Parallel machine code generation names and defines the helper
+  // after its parallel part.
+  return pcg::getOrCreateOnFirstUse(
+      *M, Name,
+      [&C = M->getContext()](Module *Into, StringRef N) {
+        return createFrameHelperFunction(C, Into, N);
+      },
+      [MMI, Regs = SmallVector<unsigned, 8>(Regs.begin(), Regs.end()), Type,
+       FpOffset](Function &F) mutable {
+        defineFrameHelper(F, MMI, Regs, Type, FpOffset);
+      });
 }
 
 /// This function checks if a frame helper should be used for

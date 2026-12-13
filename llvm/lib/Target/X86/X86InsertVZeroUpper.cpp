@@ -27,6 +27,7 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/Analysis.h"
@@ -193,12 +194,13 @@ static bool isVexOnlySymbol(StringRef Name) {
 /// llvm-pe: whether \p MI calls a function that, with everything it calls,
 /// only runs VEX-encoded code (X86::VexOnlyAttr, or a declaration or library
 /// routine in -x86-vex-only-symbols): entering it with dirty upper YMM state
-/// costs no SSE transition.
+/// costs no SSE transition. The attribute is read as the serial order sees it
+/// when code generation runs on several threads.
 static bool callsVexOnlyFunction(const MachineInstr &MI) {
   const MachineOperand &Callee = MI.getOperand(0);
   if (Callee.isGlobal())
     if (const auto *F = dyn_cast<Function>(Callee.getGlobal()))
-      return F->hasFnAttribute(X86::VexOnlyAttr) ||
+      return pcg::hasCodeGenFnAttr(*F, X86::VexOnlyAttr) ||
              (F->isDeclaration() && X86::vexOnlyCalleesEnabled() &&
               isVexOnlySymbol(F->getName()));
   if (Callee.isSymbol())
@@ -406,7 +408,7 @@ static bool insertVZeroUpper(MachineFunction &MF) {
 static bool insertVZeroUpperAndMark(MachineFunction &MF) {
   bool Changed = insertVZeroUpper(MF);
   if (X86::vexOnlyCalleesEnabled() && runsOnlyVex(MF))
-    MF.getFunction().addFnAttr(X86::VexOnlyAttr);
+    pcg::addCodeGenFnAttr(MF.getFunction(), X86::VexOnlyAttr);
   return Changed;
 }
 

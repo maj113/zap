@@ -1800,7 +1800,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   config->branchRelax =
       args.hasFlag(OPT_branch_relax, OPT_no_branch_relax, false);
 
-  // Handle --lto-O, --lto-CGO and --lto-partitions=
+  // Handle --lto-O, --lto-CGO, --lto-partitions= and --lto-cg-threads=
   if (auto *arg = args.getLastArg(OPT_lto_O)) {
     StringRef s = arg->getValue();
     if (s.getAsInteger(10, config->ltoo) || config->ltoo > 3)
@@ -1816,6 +1816,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     StringRef s = arg->getValue();
     if (s.getAsInteger(10, config->ltoPartitions) || config->ltoPartitions == 0)
       Err(ctx) << "--lto-partitions: invalid partition count: " << s;
+  }
+  if (auto *arg = args.getLastArg(OPT_lto_cg_threads)) {
+    StringRef s = arg->getValue();
+    if (s.getAsInteger(10, config->ltoCGThreads) || config->ltoCGThreads == 0)
+      Err(ctx) << "--lto-cg-threads: invalid thread count: " << s;
   }
 
   // Handle --save-temps

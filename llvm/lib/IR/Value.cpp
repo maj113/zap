@@ -296,6 +296,7 @@ ValueName *Value::getValueName() const {
 
 void Value::setValueName(ValueName *VN) {
   LLVMContext &Ctx = getContext();
+  assert(!Ctx.pImpl->Concurrency.Concurrent && "changed while concurrent");
 
   assert(HasName == Ctx.pImpl->ValueNames.count(this) &&
          "HasName bit out of sync!");
@@ -1163,6 +1164,8 @@ ValueHandleHead::ValueHandleHead(ValueHandleHead &&Other) noexcept
 
 void ValueHandleBase::AddToExistingUseList(ValueHandleBase **List) {
   assert(List && "Handle list is null?");
+  // A rehash of the handle map moves list heads of every value.
+  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
 
   // Splice ourselves into the list.
   Next = ValueHandleHead::exchange(List, this).getPointer();
@@ -1175,6 +1178,7 @@ void ValueHandleBase::AddToExistingUseList(ValueHandleBase **List) {
 
 void ValueHandleBase::AddToExistingUseListAfter(ValueHandleBase *List) {
   assert(List && "Must insert after existing node");
+  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
 
   Next = List->Next;
   setPrevPtr(&List->Next);
@@ -1187,6 +1191,7 @@ void ValueHandleBase::AddToUseList() {
   assert(getValPtr() && "Null pointer doesn't have a use list!");
 
   LLVMContextImpl *pImpl = getValPtr()->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   ValueHandleHead &Entry = pImpl->ValueHandles[getValPtr()];
   assert(getValPtr()->hasValueHandle() == (Entry.get() != nullptr) &&
          "HasValueHandle and ValueHandles out of sync!");
@@ -1197,6 +1202,7 @@ void ValueHandleBase::AddToUseList() {
 void ValueHandleBase::RemoveFromUseList() {
   assert(getValPtr() && getValPtr()->HasValueHandle &&
          "Pointer doesn't have a use list!");
+  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
 
   // Unlink this from its use list.
   ValueHandleBase **PrevPtr = getPrevPtr();
@@ -1224,6 +1230,7 @@ void ValueHandleBase::ValueIsDeleted(Value *V) {
   // Get the linked list base, which is guaranteed to exist since the
   // HasValueHandle flag is set.
   LLVMContextImpl *pImpl = V->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   ValueHandleBase *Entry = pImpl->ValueHandles[V].get();
   assert(Entry && "Value bit set but no entries exist");
 
@@ -1280,6 +1287,7 @@ void ValueHandleBase::ValueIsRAUWd(Value *Old, Value *New) {
   // Get the linked list base, which is guaranteed to exist since the
   // HasValueHandle flag is set.
   LLVMContextImpl *pImpl = Old->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   ValueHandleBase *Entry = pImpl->ValueHandles[Old].get();
 
   assert(Entry && "Value bit set but no entries exist");

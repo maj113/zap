@@ -43,6 +43,10 @@ struct BackendOptions {
   unsigned AlignLoops = 0;
   // -enable-ipra[=<bool>]: interprocedural register allocation.
   BoolOrDefault EnableIPRA = BoolOrDefault::Default;
+  // -machine-codegen-threads=<n>: run the machine passes up to the machine
+  // outliner on n threads with the serial output (0: TargetOptions'
+  // MachineCodeGenThreads, which lld sets from --lto-cg-threads).
+  unsigned MachineCodeGenThreads = 0;
   // -x86-internal-cc: the internal call contract for functions only called
   // directly from their module, on x86-64 Windows.
   bool X86InternalCC = false;
