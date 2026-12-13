@@ -52,7 +52,6 @@ class Declarator;
 class OverflowBehaviorType;
 struct TemplateIdAnnotation;
 struct LateParsedAttribute;
-struct LateParsedTypeAttribute;
 
 /// Represents a C++ nested-name-specifier or a global scope specifier.
 ///
@@ -221,19 +220,9 @@ typedef SmallVector<Token, 4> CachedTokens;
 class LateParsedAttrList : public SmallVector<LateParsedAttribute *, 2> {
 public:
   LateParsedAttrList(bool PSoon = false,
-                     bool LateAttrParseExperimentalExtOnly = false,
-                     bool LateAttrParseTypeAttrOnly = false)
+                     bool LateAttrParseExperimentalExtOnly = false)
       : ParseSoon(PSoon),
-        LateAttrParseExperimentalExtOnly(LateAttrParseExperimentalExtOnly),
-        LateAttrParseTypeAttrOnly(LateAttrParseTypeAttrOnly) {}
-
-  /// A list for the late-parsed type attributes of a declaration specifier,
-  /// declarator or declarator chunk.
-  static LateParsedAttrList forTypeAttrs() {
-    return LateParsedAttrList(/*PSoon=*/true,
-                              /*LateAttrParseExperimentalExtOnly=*/true,
-                              /*LateAttrParseTypeAttrOnly=*/true);
-  }
+        LateAttrParseExperimentalExtOnly(LateAttrParseExperimentalExtOnly) {}
 
   bool parseSoon() const { return ParseSoon; }
   /// returns true iff the attribute to be parsed should only be late parsed
@@ -242,34 +231,9 @@ public:
     return LateAttrParseExperimentalExtOnly;
   }
 
-  bool lateAttrParseTypeAttrOnly() const { return LateAttrParseTypeAttrOnly; }
-
 private:
   bool ParseSoon; // Are we planning to parse these shortly after creation?
   bool LateAttrParseExperimentalExtOnly;
-  bool LateAttrParseTypeAttrOnly;
-};
-
-/// The part of a late-parsed type attribute that Sema reads and fills in
-/// during type construction. The parser owns the attribute and its cached
-/// tokens and embeds this, so Sema never needs to see the parser's type.
-struct LateParsedTypeAttrInfo {
-  ParsedAttr::Kind Kind;
-  SourceLocation NameLoc;
-
-  /// The type built for this attribute during type construction, still
-  /// missing the argument that hasn't been parsed yet. Filled in by
-  /// `Sema::ProcessLateParsedTypeAttr` and completed once the enclosing scope
-  /// makes the argument parseable. Null if type construction rejected the
-  /// attribute.
-  ///
-  /// Store pointer to the base class so the parser stays agnostic about which
-  /// bounds attribute this is; Sema dispatches on the concrete kind when
-  /// completing.
-  BoundsAttributedType *TypeToComplete = nullptr;
-
-  LateParsedTypeAttrInfo(ParsedAttr::Kind Kind, SourceLocation NameLoc)
-      : Kind(Kind), NameLoc(NameLoc) {}
 };
 
 /// Captures information about "declaration specifiers".
@@ -449,9 +413,6 @@ private:
   // attributes.
   ParsedAttributes Attrs;
 
-  // late attributes
-  LateParsedAttrList LateParsedAttrs;
-
   // Scope specifier for the type spec, if applicable.
   CXXScopeSpec TypeScope;
 
@@ -526,8 +487,7 @@ public:
         FS_virtual_specified(false), FS_noreturn_specified(false),
         FriendSpecifiedFirst(false), ConstexprSpecifier(static_cast<unsigned>(
                                          ConstexprSpecKind::Unspecified)),
-        Attrs(attrFactory), LateParsedAttrs(LateParsedAttrList::forTypeAttrs()),
-        writtenBS(), ObjCQualifiers(nullptr) {}
+        Attrs(attrFactory), writtenBS(), ObjCQualifiers(nullptr) {}
 
   // storage-class-specifier
   SCS getStorageClassSpec() const { return (SCS)StorageClassSpec; }
@@ -908,11 +868,6 @@ public:
   ParsedAttributes &getAttributes() { return Attrs; }
   const ParsedAttributes &getAttributes() const { return Attrs; }
 
-  LateParsedAttrList &getLateAttributes() { return LateParsedAttrs; }
-  const LateParsedAttrList &getLateAttributes() const {
-    return LateParsedAttrs;
-  }
-
   void takeAttributesAppendingingFrom(ParsedAttributes &attrs) {
     Attrs.takeAllAppendingFrom(attrs);
   }
@@ -1290,7 +1245,7 @@ public:
 ///
 /// This is intended to be a small value object.
 struct DeclaratorChunk {
-  DeclaratorChunk() : LateAttrList(LateParsedAttrList::forTypeAttrs()) {}
+  DeclaratorChunk() {}
 
   enum {
     Pointer, Reference, Array, Function, BlockPointer, MemberPointer, Paren
@@ -1308,7 +1263,6 @@ struct DeclaratorChunk {
   }
 
   ParsedAttributesView AttrList;
-  LateParsedAttrList LateAttrList;
 
   struct PointerTypeInfo {
     /// The type qualifiers: const/volatile/restrict/unaligned/atomic.
@@ -2002,8 +1956,6 @@ private:
   /// corresponding constructor parameter.
   const ParsedAttributesView &DeclarationAttrs;
 
-  LateParsedAttrList LateParsedAttrs;
-
   /// The asm label, if specified.
   Expr *AsmLabel;
 
@@ -2069,8 +2021,7 @@ public:
         Redeclaration(false), Extension(false), ObjCIvar(false),
         ObjCWeakProperty(false), InlineStorageUsed(false),
         HasInitializer(false), Attrs(DS.getAttributePool().getFactory()),
-        DeclarationAttrs(DeclarationAttrs),
-        LateParsedAttrs(LateParsedAttrList::forTypeAttrs()), AsmLabel(nullptr),
+        DeclarationAttrs(DeclarationAttrs), AsmLabel(nullptr),
         TrailingRequiresClause(nullptr),
         InventedTemplateParameterList(nullptr) {
     assert(llvm::all_of(DeclarationAttrs,
@@ -2159,7 +2110,6 @@ public:
       DeclTypeInfo[i].destroy();
     DeclTypeInfo.clear();
     Attrs.clear();
-    LateParsedAttrs.clear();
     AsmLabel = nullptr;
     InlineStorageUsed = false;
     HasInitializer = false;
@@ -2394,16 +2344,13 @@ public:
   /// This function takes attrs by R-Value reference because it takes ownership
   /// of those attributes from the parameter.
   void AddTypeInfo(const DeclaratorChunk &TI, ParsedAttributes &&attrs,
-                   SourceLocation EndLoc,
-                   const LateParsedAttrList &LateAttrs = {}) {
+                   SourceLocation EndLoc) {
     DeclTypeInfo.push_back(TI);
     DeclTypeInfo.back().getAttrs().prepend(attrs.begin(), attrs.end());
     getAttributePool().takeAllFrom(attrs.getPool());
 
     if (!EndLoc.isInvalid())
       SetRangeEnd(EndLoc);
-
-    DeclTypeInfo.back().LateAttrList.append(LateAttrs);
   }
 
   /// AddTypeInfo - Add a chunk to this declarator. Also extend the range to
@@ -2730,11 +2677,6 @@ public:
 
   const ParsedAttributesView &getDeclarationAttributes() const {
     return DeclarationAttrs;
-  }
-
-  LateParsedAttrList &getLateAttributes() { return LateParsedAttrs; }
-  const LateParsedAttrList &getLateAttributes() const {
-    return LateParsedAttrs;
   }
 
   /// hasAttributes - do we contain any attributes?

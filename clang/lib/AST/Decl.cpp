@@ -4839,10 +4839,10 @@ const FieldDecl *FieldDecl::findCountedByField() const {
   if (!CAT)
     return nullptr;
 
-  // A late-parsed attribute whose argument was rejected keeps the node with the
-  // raw argument as its count (see Sema::ActOnLateParsedTypeAttrArgument). That
-  // argument may not be a simple declaration reference (e.g. it may be an error
-  // expression or a `sizeof`), in which case it refers to no field.
+  // An attribute whose argument was rejected keeps the node with the raw
+  // argument as its count (see Sema::BuildCountAttributedArrayOrPointerType).
+  // That argument may not be a simple declaration reference (e.g. it may be an
+  // error expression or a `sizeof`), in which case it refers to no field.
   const auto *CountDRE = dyn_cast<DeclRefExpr>(CAT->getCountExpr());
   if (!CountDRE)
     return nullptr;

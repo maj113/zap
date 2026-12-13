@@ -7878,30 +7878,6 @@ static void HandleLifetimeCaptureByAttr(TypeProcessingState &State,
   }
 }
 
-bool Sema::ProcessLateParsedTypeAttr(LateParsedTypeAttrInfo &LA, QualType &QT) {
-  // A DeclSpec attribute runs this once per declarator, as in
-  // `IP __counted_by(n) a, b;`. Reuse one node, as the eager path does, so no
-  // node is left without a count.
-  if (LA.TypeToComplete) {
-    QT = QualType(LA.TypeToComplete, 0);
-    return true;
-  }
-
-  // Nesting is checked once the enclosing declarator chunks wrap the node.
-  BoundsAttrFlags Flags;
-  if (!ValidateBoundsAttrTypeForTypePosition(QT, LA.Kind, LA.NameLoc,
-                                             SourceRange(LA.NameLoc),
-                                             /*PointerNestLevel=*/0, Flags))
-    return false;
-
-  // The argument isn't parsed yet, so build the type without a count.
-  CountAttributedType *CATy = getASTContext().getIncompleteCountAttributedType(
-      QT, Flags.CountInBytes, Flags.OrNull);
-  QT = QualType(CATy, 0);
-  LA.TypeToComplete = CATy;
-  return true;
-}
-
 static void processTypeAttrs(TypeProcessingState &state, QualType &type,
                              TypeAttrLocation TAL,
                              const ParsedAttributesView &attrs) {
@@ -8789,40 +8765,6 @@ BuildTypeCoupledDecls(Expr *E,
   // Currently, 'counted_by' only allows direct DeclRefExpr to FieldDecl.
   auto *CountDecl = cast<DeclRefExpr>(E)->getDecl();
   Decls.push_back(TypeCoupledDeclRefInfo(CountDecl, /*IsDref*/ false));
-}
-
-bool Sema::ActOnLateParsedTypeAttrArgument(BoundsAttributedType *BATy,
-                                           FieldDecl *FD, Expr *Arg) {
-  assert(Arg);
-
-  // Only the counted_by family exists so far.
-  auto *CATy = cast<CountAttributedType>(BATy);
-
-  auto Reject = [&]() -> bool {
-    // Guarded so shared declarators (`IP __counted_by(n) a, b;`) only complete
-    // the node once.
-    if (!CATy->getCountExpr())
-      Context.completeCountAttributedType(CATy, Arg, {});
-    FD->setInvalidDecl();
-    return false;
-  };
-
-  if (Arg->containsErrors())
-    return Reject();
-
-  if (CheckCountedByAttrOnField(FD, Arg, CATy->isCountInBytes(),
-                                CATy->isOrNull()))
-    return Reject();
-
-  llvm::SmallVector<TypeCoupledDeclRefInfo, 1> Decls;
-  BuildTypeCoupledDecls(Arg, Decls);
-  // Several declarators can share one node when the attribute was written in
-  // declaration-specifier position (`IP __counted_by(n) a, b;`), so this runs
-  // once per field
-  if (!CATy->getCountExpr())
-    Context.completeCountAttributedType(CATy, Arg, Decls);
-
-  return true;
 }
 
 QualType Sema::BuildCountAttributedArrayOrPointerType(QualType WrappedTy,
