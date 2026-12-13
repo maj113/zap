@@ -182,17 +182,6 @@ public:
   /// Register a callback for a default optimizer pipeline extension
   /// point
   ///
-  /// This extension point allows adding passes that perform peephole
-  /// optimizations similar to the instruction combiner. These passes will be
-  /// inserted after each instance of the instruction combiner pass.
-  void registerPeepholeEPCallback(
-      const std::function<void(FunctionPassManager &, OptimizationLevel)> &C) {
-    PeepholeEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension
-  /// point
-  ///
   /// This extension point allows adding late loop canonicalization and
   /// simplification passes. This is the last point in the loop optimization
   /// pipeline before loop deletion. Each pass added
@@ -202,59 +191,6 @@ public:
   void registerLateLoopOptimizationsEPCallback(
       const std::function<void(LoopPassManager &, OptimizationLevel)> &C) {
     LateLoopOptimizationsEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension
-  /// point
-  ///
-  /// This extension point allows adding loop passes to the end of the loop
-  /// optimizer.
-  void registerLoopOptimizerEndEPCallback(
-      const std::function<void(LoopPassManager &, OptimizationLevel)> &C) {
-    LoopOptimizerEndEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension
-  /// point
-  ///
-  /// This extension point allows adding optimization passes after most of the
-  /// main optimizations, but before the last cleanup-ish optimizations.
-  void registerScalarOptimizerLateEPCallback(
-      const std::function<void(FunctionPassManager &, OptimizationLevel)> &C) {
-    ScalarOptimizerLateEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension
-  /// point
-  ///
-  /// This extension point allows adding CallGraphSCC passes at the end of the
-  /// main CallGraphSCC passes and before any function simplification passes run
-  /// by CGPassManager.
-  void registerCGSCCOptimizerLateEPCallback(
-      const std::function<void(CGSCCPassManager &, OptimizationLevel)> &C) {
-    CGSCCOptimizerLateEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension
-  /// point
-  ///
-  /// This extension point allows adding optimization passes before the
-  /// vectorizer and other highly target specific optimization passes are
-  /// executed.
-  void registerVectorizerStartEPCallback(
-      const std::function<void(FunctionPassManager &, OptimizationLevel)> &C) {
-    VectorizerStartEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension
-  /// point
-  ///
-  /// This extension point allows adding optimization passes after the
-  /// vectorizer and other highly target specific optimization passes are
-  /// executed.
-  void registerVectorizerEndEPCallback(
-      const std::function<void(FunctionPassManager &, OptimizationLevel)> &C) {
-    VectorizerEndEPCallbacks.push_back(C);
   }
 
   /// Register a callback for a default optimizer pipeline extension point.
@@ -278,40 +214,11 @@ public:
 
   /// Register a callback for a default optimizer pipeline extension point
   ///
-  /// This extension point allows adding optimizations before the function
-  /// optimization pipeline.
-  void registerOptimizerEarlyEPCallback(
-      const std::function<void(ModulePassManager &, OptimizationLevel,
-                               ThinOrFullLTOPhase Phase)> &C) {
-    OptimizerEarlyEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension point
-  ///
-  /// This extension point allows adding optimizations at the very end of the
-  /// function optimization pipeline.
-  void registerOptimizerLastEPCallback(
-      const std::function<void(ModulePassManager &, OptimizationLevel,
-                               ThinOrFullLTOPhase)> &C) {
-    OptimizerLastEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension point
-  ///
   /// This extension point allows adding optimizations at the start of the full
   /// LTO pipeline.
   void registerFullLinkTimeOptimizationEarlyEPCallback(
       const std::function<void(ModulePassManager &, OptimizationLevel)> &C) {
     FullLinkTimeOptimizationEarlyEPCallbacks.push_back(C);
-  }
-
-  /// Register a callback for a default optimizer pipeline extension point
-  ///
-  /// This extension point allows adding optimizations at the end of the full
-  /// LTO pipeline.
-  void registerFullLinkTimeOptimizationLastEPCallback(
-      const std::function<void(ModulePassManager &, OptimizationLevel)> &C) {
-    FullLinkTimeOptimizationLastEPCallbacks.push_back(C);
   }
 
   /// Add PGOInstrumenation passes for O0 only.
@@ -323,44 +230,17 @@ public:
 
   LLVMContext &getContext() const { return Context; }
 
-  /// Returns PIC. External libraries can use this to register pass
-  /// instrumentation callbacks.
-  PassInstrumentationCallbacks *getPassInstrumentationCallbacks() const {
-    return PIC;
-  }
-
   /// Returns the virtual file system.
   IntrusiveRefCntPtr<vfs::FileSystem> getVirtualFileSystemPtr() const {
     return FS;
   }
 
   // Invoke the callbacks registered for the various extension points.
-  LLVM_ABI void invokePeepholeEPCallbacks(FunctionPassManager &FPM,
-                                          OptimizationLevel Level);
   LLVM_ABI void invokeLateLoopOptimizationsEPCallbacks(LoopPassManager &LPM,
                                                        OptimizationLevel Level);
-  LLVM_ABI void invokeLoopOptimizerEndEPCallbacks(LoopPassManager &LPM,
-                                                  OptimizationLevel Level);
-  LLVM_ABI void invokeScalarOptimizerLateEPCallbacks(FunctionPassManager &FPM,
-                                                     OptimizationLevel Level);
-  LLVM_ABI void invokeCGSCCOptimizerLateEPCallbacks(CGSCCPassManager &CGPM,
-                                                    OptimizationLevel Level);
-  LLVM_ABI void invokeVectorizerStartEPCallbacks(FunctionPassManager &FPM,
-                                                 OptimizationLevel Level);
-  LLVM_ABI void invokeVectorizerEndEPCallbacks(FunctionPassManager &FPM,
-                                               OptimizationLevel Level);
-  LLVM_ABI void invokeOptimizerEarlyEPCallbacks(ModulePassManager &MPM,
-                                                OptimizationLevel Level,
-                                                ThinOrFullLTOPhase Phase);
-  LLVM_ABI void invokeOptimizerLastEPCallbacks(ModulePassManager &MPM,
-                                               OptimizationLevel Level,
-                                               ThinOrFullLTOPhase Phase);
   LLVM_ABI void
   invokeFullLinkTimeOptimizationEarlyEPCallbacks(ModulePassManager &MPM,
                                                  OptimizationLevel Level);
-  LLVM_ABI void
-  invokeFullLinkTimeOptimizationLastEPCallbacks(ModulePassManager &MPM,
-                                                OptimizationLevel Level);
   LLVM_ABI void invokePipelineStartEPCallbacks(ModulePassManager &MPM,
                                                OptimizationLevel Level);
   LLVM_ABI void
@@ -393,33 +273,11 @@ private:
   bool isInstrumentedPGOUse() const;
 
   // Extension Point callbacks
-  SmallVector<std::function<void(FunctionPassManager &, OptimizationLevel)>, 2>
-      PeepholeEPCallbacks;
   SmallVector<std::function<void(LoopPassManager &, OptimizationLevel)>, 2>
       LateLoopOptimizationsEPCallbacks;
-  SmallVector<std::function<void(LoopPassManager &, OptimizationLevel)>, 2>
-      LoopOptimizerEndEPCallbacks;
-  SmallVector<std::function<void(FunctionPassManager &, OptimizationLevel)>, 2>
-      ScalarOptimizerLateEPCallbacks;
-  SmallVector<std::function<void(CGSCCPassManager &, OptimizationLevel)>, 2>
-      CGSCCOptimizerLateEPCallbacks;
-  SmallVector<std::function<void(FunctionPassManager &, OptimizationLevel)>, 2>
-      VectorizerStartEPCallbacks;
-  SmallVector<std::function<void(FunctionPassManager &, OptimizationLevel)>, 2>
-      VectorizerEndEPCallbacks;
   // Module callbacks
-  SmallVector<std::function<void(ModulePassManager &, OptimizationLevel,
-                                 ThinOrFullLTOPhase)>,
-              2>
-      OptimizerEarlyEPCallbacks;
-  SmallVector<std::function<void(ModulePassManager &, OptimizationLevel,
-                                 ThinOrFullLTOPhase)>,
-              2>
-      OptimizerLastEPCallbacks;
   SmallVector<std::function<void(ModulePassManager &, OptimizationLevel)>, 2>
       FullLinkTimeOptimizationEarlyEPCallbacks;
-  SmallVector<std::function<void(ModulePassManager &, OptimizationLevel)>, 2>
-      FullLinkTimeOptimizationLastEPCallbacks;
   SmallVector<std::function<void(ModulePassManager &, OptimizationLevel)>, 2>
       PipelineStartEPCallbacks;
   SmallVector<std::function<void(ModulePassManager &, OptimizationLevel,

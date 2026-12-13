@@ -133,61 +133,14 @@ PipelineTuningOptions PipelineTuningOptions::resolve(
   return R;
 }
 
-void PassBuilder::invokePeepholeEPCallbacks(FunctionPassManager &FPM,
-                                            OptimizationLevel Level) {
-  for (auto &C : PeepholeEPCallbacks)
-    C(FPM, Level);
-}
 void PassBuilder::invokeLateLoopOptimizationsEPCallbacks(
     LoopPassManager &LPM, OptimizationLevel Level) {
   for (auto &C : LateLoopOptimizationsEPCallbacks)
     C(LPM, Level);
 }
-void PassBuilder::invokeLoopOptimizerEndEPCallbacks(LoopPassManager &LPM,
-                                                    OptimizationLevel Level) {
-  for (auto &C : LoopOptimizerEndEPCallbacks)
-    C(LPM, Level);
-}
-void PassBuilder::invokeScalarOptimizerLateEPCallbacks(
-    FunctionPassManager &FPM, OptimizationLevel Level) {
-  for (auto &C : ScalarOptimizerLateEPCallbacks)
-    C(FPM, Level);
-}
-void PassBuilder::invokeCGSCCOptimizerLateEPCallbacks(CGSCCPassManager &CGPM,
-                                                      OptimizationLevel Level) {
-  for (auto &C : CGSCCOptimizerLateEPCallbacks)
-    C(CGPM, Level);
-}
-void PassBuilder::invokeVectorizerStartEPCallbacks(FunctionPassManager &FPM,
-                                                   OptimizationLevel Level) {
-  for (auto &C : VectorizerStartEPCallbacks)
-    C(FPM, Level);
-}
-void PassBuilder::invokeVectorizerEndEPCallbacks(FunctionPassManager &FPM,
-                                                 OptimizationLevel Level) {
-  for (auto &C : VectorizerEndEPCallbacks)
-    C(FPM, Level);
-}
-void PassBuilder::invokeOptimizerEarlyEPCallbacks(ModulePassManager &MPM,
-                                                  OptimizationLevel Level,
-                                                  ThinOrFullLTOPhase Phase) {
-  for (auto &C : OptimizerEarlyEPCallbacks)
-    C(MPM, Level, Phase);
-}
-void PassBuilder::invokeOptimizerLastEPCallbacks(ModulePassManager &MPM,
-                                                 OptimizationLevel Level,
-                                                 ThinOrFullLTOPhase Phase) {
-  for (auto &C : OptimizerLastEPCallbacks)
-    C(MPM, Level, Phase);
-}
 void PassBuilder::invokeFullLinkTimeOptimizationEarlyEPCallbacks(
     ModulePassManager &MPM, OptimizationLevel Level) {
   for (auto &C : FullLinkTimeOptimizationEarlyEPCallbacks)
-    C(MPM, Level);
-}
-void PassBuilder::invokeFullLinkTimeOptimizationLastEPCallbacks(
-    ModulePassManager &MPM, OptimizationLevel Level) {
-  for (auto &C : FullLinkTimeOptimizationLastEPCallbacks)
     C(MPM, Level);
 }
 void PassBuilder::invokePipelineStartEPCallbacks(ModulePassManager &MPM,
@@ -249,8 +202,6 @@ PassBuilder::buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
 
   FPM.addPass(LibCallsShrinkWrapPass());
 
-  invokePeepholeEPCallbacks(FPM, Level);
-
   FPM.addPass(
       SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
 
@@ -306,8 +257,6 @@ PassBuilder::buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
                                   /* OnlyWhenForced= */ !PTO.LoopUnrolling,
                                   *PTO.ForgetAllSCEVInLoopUnroll));
 
-  invokeLoopOptimizerEndEPCallbacks(LPM2, Level);
-
   FPM.addPass(createFunctionToLoopPassAdaptor(std::move(LPM1),
                                               /*UseMemorySSA=*/true));
   FPM.addPass(
@@ -337,11 +286,8 @@ PassBuilder::buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
   // Run instcombine after redundancy and dead bit elimination to exploit
   // opportunities opened up by them.
   FPM.addPass(InstCombinePass());
-  invokePeepholeEPCallbacks(FPM, Level);
 
   FPM.addPass(CoroElidePass());
-
-  invokeScalarOptimizerLateEPCallbacks(FPM, Level);
 
   // Finally, do an expensive DCE pass to catch all the dead code exposed by
   // the simplifications and basic cleanup after all the simplifications.
@@ -350,7 +296,6 @@ PassBuilder::buildO1FunctionSimplificationPipeline(OptimizationLevel Level,
   FPM.addPass(
       SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
   FPM.addPass(InstCombinePass());
-  invokePeepholeEPCallbacks(FPM, Level);
 
   return FPM;
 }
@@ -386,8 +331,6 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
   FPM.addPass(InstCombinePass());
   FPM.addPass(AggressiveInstCombinePass());
   FPM.addPass(LibCallsShrinkWrapPass());
-
-  invokePeepholeEPCallbacks(FPM, Level);
 
   // For PGO use pipeline, try to optimize memory intrinsics such as memcpy
   // using the size value profile. Don't perform this when optimizing for size.
@@ -461,8 +404,6 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
                                   /* OnlyWhenForced= */ !PTO.LoopUnrolling,
                                   *PTO.ForgetAllSCEVInLoopUnroll));
 
-  invokeLoopOptimizerEndEPCallbacks(LPM2, Level);
-
   FPM.addPass(createFunctionToLoopPassAdaptor(std::move(LPM1),
                                               /*UseMemorySSA=*/true));
   FPM.addPass(
@@ -498,7 +439,6 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
   // Run instcombine after redundancy and dead bit elimination to exploit
   // opportunities opened up by them.
   FPM.addPass(InstCombinePass());
-  invokePeepholeEPCallbacks(FPM, Level);
 
   // Re-consider control flow based optimizations after redundancy elimination,
   // redo DCE, etc.
@@ -525,15 +465,12 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
 
   FPM.addPass(CoroElidePass());
 
-  invokeScalarOptimizerLateEPCallbacks(FPM, Level);
-
   FPM.addPass(SimplifyCFGPass(SimplifyCFGOptions()
                                   .convertSwitchRangeToICmp(true)
                                   .convertSwitchToArithmetic(true)
                                   .hoistCommonInsts(true)
                                   .sinkCommonInsts(true)));
   FPM.addPass(InstCombinePass());
-  invokePeepholeEPCallbacks(FPM, Level);
 
   return FPM;
 }
@@ -569,7 +506,6 @@ void PassBuilder::addPreInlinerPasses(ModulePassManager &MPM,
   FPM.addPass(SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(
       true)));                    // Merge & remove basic blocks.
   FPM.addPass(InstCombinePass()); // Combine silly sequences.
-  invokePeepholeEPCallbacks(FPM, Level);
 
   CGPipeline.addPass(createCGSCCToFunctionPassAdaptor(
       std::move(FPM), *PTO.EagerlyInvalidateAnalyses));
@@ -698,8 +634,6 @@ PassBuilder::buildInlinerPipeline(OptimizationLevel Level,
   if (Level == OptimizationLevel::O3)
     MainCGPipeline.addPass(ArgumentPromotionPass());
 
-  invokeCGSCCOptimizerLateEPCallbacks(MainCGPipeline, Level);
-
   // Add the core function simplification pipeline nested inside the
   // CGSCC walk.
   MainCGPipeline.addPass(createCGSCCToFunctionPassAdaptor(
@@ -780,7 +714,6 @@ PassBuilder::buildModuleSimplificationPipeline(OptimizationLevel Level,
   // FIXME: Should this instead by a run of SROA?
   GlobalCleanupPM.addPass(PromotePass());
   GlobalCleanupPM.addPass(InstCombinePass());
-  invokePeepholeEPCallbacks(GlobalCleanupPM, Level);
   GlobalCleanupPM.addPass(
       SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
   MPM.addPass(createModuleToFunctionPassAdaptor(
@@ -993,8 +926,6 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // memory operations.
   MPM.addPass(RecomputeGlobalsAAPass());
 
-  invokeOptimizerEarlyEPCallbacks(MPM, Level, LTOPhase);
-
   FunctionPassManager OptimizePM;
 
   // Only drop unnecessary assumes post-inline and post-link, as otherwise
@@ -1019,8 +950,6 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // Optimize the loop execution. These passes operate on entire loop nests
   // rather than on each loop in an inside-out manner, and so they are actually
   // function passes.
-
-  invokeVectorizerStartEPCallbacks(OptimizePM, Level);
 
   LoopPassManager LPM;
   // First rotate loops that may have been un-rotated by prior passes.
@@ -1051,8 +980,6 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   OptimizePM.addPass(InjectTLIMappings());
 
   addVectorPasses(Level, OptimizePM, LTOPhase);
-
-  invokeVectorizerEndEPCallbacks(OptimizePM, Level);
 
   // LoopSink pass sinks instructions hoisted by LICM, which serves as a
   // canonicalization pass that enables other optimizations. As a result,
@@ -1089,8 +1016,6 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // Add the core optimizing pipeline.
   MPM.addPass(createModuleToFunctionPassAdaptor(
       std::move(OptimizePM), *PTO.EagerlyInvalidateAnalyses));
-
-  invokeOptimizerLastEPCallbacks(MPM, Level, LTOPhase);
 
   // Now we need to do some global optimization transforms.
   // FIXME: It would seem like these should come first in the optimization
@@ -1157,8 +1082,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
     MPM.addPass(DropTypeTestsPass());
 
     MPM.addPass(buildCoroWrapper());
-
-    invokeFullLinkTimeOptimizationLastEPCallbacks(MPM, Level);
 
     return MPM;
   }
@@ -1228,8 +1151,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
     MPM.addPass(buildCoroWrapper());
 
-    invokeFullLinkTimeOptimizationLastEPCallbacks(MPM, Level);
-
     return MPM;
   }
 
@@ -1257,7 +1178,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   PeepholeFPM.addPass(InstCombinePass());
   if (Level >= OptimizationLevel::O2)
     PeepholeFPM.addPass(AggressiveInstCombinePass());
-  invokePeepholeEPCallbacks(PeepholeFPM, Level);
 
   MPM.addPass(createModuleToFunctionPassAdaptor(
       std::move(PeepholeFPM), *PTO.EagerlyInvalidateAnalyses));
@@ -1285,13 +1205,11 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   CGPM.addPass(ArgumentPromotionPass());
   CGPM.addPass(CoroSplitPass(Level != OptimizationLevel::O0));
   CGPM.addPass(CoroAnnotationElidePass());
-  invokeCGSCCOptimizerLateEPCallbacks(CGPM, Level);
   MPM.addPass(createModuleToPostOrderCGSCCPassAdaptor(std::move(CGPM)));
 
   FunctionPassManager FPM;
   // The IPO Passes may leave cruft around. Clean up after them.
   FPM.addPass(InstCombinePass());
-  invokePeepholeEPCallbacks(FPM, Level);
 
   FPM.addPass(ConstraintEliminationPass());
 
@@ -1351,8 +1269,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
   MainFPM.addPass(LowerConstantIntrinsicsPass());
 
-  invokeVectorizerStartEPCallbacks(MainFPM, Level);
-
   LoopPassManager LPM;
   LPM.addPass(IndVarSimplifyPass());
   LPM.addPass(LoopDeletionPass());
@@ -1369,9 +1285,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
   addVectorPasses(Level, MainFPM, ThinOrFullLTOPhase::FullLTOPostLink);
 
-  invokeVectorizerEndEPCallbacks(MainFPM, Level);
-
-  invokePeepholeEPCallbacks(MainFPM, Level);
   MainFPM.addPass(JumpThreadingPass());
   MPM.addPass(createModuleToFunctionPassAdaptor(
       std::move(MainFPM), *PTO.EagerlyInvalidateAnalyses));
@@ -1422,8 +1335,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
   MPM.addPass(CoroCleanupPass());
 
-  invokeFullLinkTimeOptimizationLastEPCallbacks(MPM, Level);
-
   return MPM;
 }
 
@@ -1458,12 +1369,6 @@ PassBuilder::buildO0DefaultPipeline(OptimizationLevel Level,
   MPM.addPass(AlwaysInlinerPass(
       /*InsertLifetimeIntrinsics=*/false));
 
-  if (!CGSCCOptimizerLateEPCallbacks.empty()) {
-    CGSCCPassManager CGPM;
-    invokeCGSCCOptimizerLateEPCallbacks(CGPM, Level);
-    if (!CGPM.isEmpty())
-      MPM.addPass(createModuleToPostOrderCGSCCPassAdaptor(std::move(CGPM)));
-  }
   if (!LateLoopOptimizationsEPCallbacks.empty()) {
     LoopPassManager LPM;
     invokeLateLoopOptimizationsEPCallbacks(LPM, Level);
@@ -1472,40 +1377,8 @@ PassBuilder::buildO0DefaultPipeline(OptimizationLevel Level,
           createFunctionToLoopPassAdaptor(std::move(LPM))));
     }
   }
-  if (!LoopOptimizerEndEPCallbacks.empty()) {
-    LoopPassManager LPM;
-    invokeLoopOptimizerEndEPCallbacks(LPM, Level);
-    if (!LPM.isEmpty()) {
-      MPM.addPass(createModuleToFunctionPassAdaptor(
-          createFunctionToLoopPassAdaptor(std::move(LPM))));
-    }
-  }
-  if (!ScalarOptimizerLateEPCallbacks.empty()) {
-    FunctionPassManager FPM;
-    invokeScalarOptimizerLateEPCallbacks(FPM, Level);
-    if (!FPM.isEmpty())
-      MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
-  }
-
-  invokeOptimizerEarlyEPCallbacks(MPM, Level, Phase);
-
-  if (!VectorizerStartEPCallbacks.empty()) {
-    FunctionPassManager FPM;
-    invokeVectorizerStartEPCallbacks(FPM, Level);
-    if (!FPM.isEmpty())
-      MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
-  }
-
-  if (!VectorizerEndEPCallbacks.empty()) {
-    FunctionPassManager FPM;
-    invokeVectorizerEndEPCallbacks(FPM, Level);
-    if (!FPM.isEmpty())
-      MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
-  }
 
   MPM.addPass(buildCoroWrapper());
-
-  invokeOptimizerLastEPCallbacks(MPM, Level, Phase);
 
   if (isLTOPreLink(Phase))
     addRequiredLTOPreLinkPasses(MPM);
