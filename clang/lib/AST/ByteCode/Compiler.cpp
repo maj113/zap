@@ -2713,14 +2713,12 @@ bool Compiler<Emitter>::VisitUnaryExprOrTypeTraitExpr(
     const auto *VAT = ASTCtx.getAsVariableArrayType(Ty);
     assert(VAT);
     if (VAT->getElementType()->isArrayType()) {
-      std::optional<APSInt> Res =
-          VAT->getSizeExpr()
-              ? VAT->getSizeExpr()->getIntegerConstantExpr(ASTCtx)
-              : std::nullopt;
-      if (Res) {
+      APSInt Res;
+      if (VAT->getSizeExpr() &&
+          VAT->getSizeExpr()->getIntegerConstantExpr(Res, ASTCtx)) {
         if (DiscardResult)
           return true;
-        return this->emitConst(*Res, E);
+        return this->emitConst(Res, E);
       }
     }
   }

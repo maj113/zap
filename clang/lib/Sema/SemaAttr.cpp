@@ -483,18 +483,18 @@ void Sema::ActOnPragmaPack(SourceLocation PragmaLoc, PragmaMsStackAction Action,
   AlignPackInfo::Mode ModeVal = CurVal.getAlignMode();
 
   if (Alignment) {
-    std::optional<llvm::APSInt> Val;
-    Val = Alignment->getIntegerConstantExpr(Context);
+    llvm::APSInt Val;
+    bool IsConstant = Alignment->getIntegerConstantExpr(Val, Context);
 
     // pack(0) is like pack(), which just works out since that is what
     // we use 0 for in PackAttr.
-    if (Alignment->isTypeDependent() || !Val ||
-        !(*Val == 0 || Val->isPowerOf2()) || Val->getZExtValue() > 16) {
+    if (Alignment->isTypeDependent() || !IsConstant ||
+        !(Val == 0 || Val.isPowerOf2()) || Val.getZExtValue() > 16) {
       Diag(PragmaLoc, diag::warn_pragma_pack_invalid_alignment);
       return; // Ignore
     }
 
-    AlignmentVal = (unsigned)Val->getZExtValue();
+    AlignmentVal = (unsigned)Val.getZExtValue();
   }
 
   if (Action == Sema::PSK_Show) {

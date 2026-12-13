@@ -1793,19 +1793,19 @@ static bool checkPointerAuthKey(Sema &S, Expr *&Arg) {
 
 bool Sema::checkConstantPointerAuthKey(Expr *Arg, unsigned &Result) {
   // Attempt to constant-evaluate the expression.
-  std::optional<llvm::APSInt> KeyValue = Arg->getIntegerConstantExpr(Context);
-  if (!KeyValue) {
+  llvm::APSInt KeyValue;
+  if (!Arg->getIntegerConstantExpr(KeyValue, Context)) {
     Diag(Arg->getExprLoc(), diag::err_expr_not_ice)
         << 0 << Arg->getSourceRange();
     return true;
   }
 
   // Ask the target to validate the key parameter.
-  if (!Context.getTargetInfo().validatePointerAuthKey(*KeyValue)) {
+  if (!Context.getTargetInfo().validatePointerAuthKey(KeyValue)) {
     llvm::SmallString<32> Value;
     {
       llvm::raw_svector_ostream Str(Value);
-      Str << *KeyValue;
+      Str << KeyValue;
     }
 
     Diag(Arg->getExprLoc(), diag::err_ptrauth_invalid_key)
@@ -1813,7 +1813,7 @@ bool Sema::checkConstantPointerAuthKey(Expr *Arg, unsigned &Result) {
     return true;
   }
 
-  Result = KeyValue->getZExtValue();
+  Result = KeyValue.getZExtValue();
   return false;
 }
 
@@ -1825,8 +1825,8 @@ bool Sema::checkPointerAuthDiscriminatorArg(Expr *Arg,
     return true;
   }
 
-  std::optional<llvm::APSInt> Result = Arg->getIntegerConstantExpr(Context);
-  if (!Result) {
+  llvm::APSInt Result;
+  if (!Arg->getIntegerConstantExpr(Result, Context)) {
     Diag(Arg->getExprLoc(), diag::err_ptrauth_arg_not_ice);
     return false;
   }
@@ -1844,18 +1844,18 @@ bool Sema::checkPointerAuthDiscriminatorArg(Expr *Arg,
     break;
   };
 
-  if (*Result < 0 || *Result > Max) {
+  if (Result < 0 || Result > Max) {
     if (IsAddrDiscArg)
       Diag(Arg->getExprLoc(), diag::err_ptrauth_address_discrimination_invalid)
-          << Result->getExtValue();
+          << Result.getExtValue();
     else
       Diag(Arg->getExprLoc(), diag::err_ptrauth_extra_discriminator_invalid)
-          << Result->getExtValue() << Max;
+          << Result.getExtValue() << Max;
 
     return false;
   };
 
-  IntVal = Result->getZExtValue();
+  IntVal = Result.getZExtValue();
   return true;
 }
 
@@ -5365,23 +5365,23 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   // If the memory orders are constants, check they are valid.
   if (SubExprs.size() >= 2 && Form != Init) {
-    std::optional<llvm::APSInt> Success =
-        SubExprs[1]->getIntegerConstantExpr(Context);
-    if (Success && !isValidOrderingForOp(Success->getSExtValue(), Op)) {
+    llvm::APSInt Success;
+    if (SubExprs[1]->getIntegerConstantExpr(Success, Context) &&
+        !isValidOrderingForOp(Success.getSExtValue(), Op)) {
       Diag(SubExprs[1]->getBeginLoc(),
            diag::warn_atomic_op_has_invalid_memory_order)
           << /*success=*/(Form == C11CmpXchg || Form == GNUCmpXchg)
           << SubExprs[1]->getSourceRange();
     }
     if (SubExprs.size() >= 5) {
-      if (std::optional<llvm::APSInt> Failure =
-              SubExprs[3]->getIntegerConstantExpr(Context)) {
+      llvm::APSInt Failure;
+      if (SubExprs[3]->getIntegerConstantExpr(Failure, Context)) {
         if (!llvm::is_contained(
                 {llvm::AtomicOrderingCABI::relaxed,
                  llvm::AtomicOrderingCABI::consume,
                  llvm::AtomicOrderingCABI::acquire,
                  llvm::AtomicOrderingCABI::seq_cst},
-                (llvm::AtomicOrderingCABI)Failure->getSExtValue())) {
+                (llvm::AtomicOrderingCABI)Failure.getSExtValue())) {
           Diag(SubExprs[3]->getBeginLoc(),
                diag::warn_atomic_op_has_invalid_memory_order)
               << /*failure=*/2 << SubExprs[3]->getSourceRange();
@@ -5392,9 +5392,9 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   if (auto ScopeModel = AtomicExpr::getScopeModel(Op)) {
     auto *Scope = Args[Args.size() - 1];
-    if (std::optional<llvm::APSInt> Result =
-            Scope->getIntegerConstantExpr(Context)) {
-      if (!ScopeModel->isValid(Result->getZExtValue()))
+    llvm::APSInt Result;
+    if (Scope->getIntegerConstantExpr(Result, Context)) {
+      if (!ScopeModel->isValid(Result.getZExtValue()))
         Diag(Scope->getBeginLoc(), diag::err_atomic_op_has_invalid_sync_scope)
             << Scope->getSourceRange();
     }
@@ -6034,9 +6034,9 @@ bool Sema::BuiltinVAStart(unsigned BuiltinID, CallExpr *TheCall) {
   }
 
   const Expr *Arg = TheCall->getArg(1)->IgnoreParenCasts();
-  if (std::optional<llvm::APSInt> Val =
-          TheCall->getArg(1)->getIntegerConstantExpr(Context);
-      Val && LangOpts.C23 && *Val == 0 &&
+  if (llvm::APSInt Val;
+      TheCall->getArg(1)->getIntegerConstantExpr(Val, Context) &&
+      LangOpts.C23 && Val == 0 &&
       BuiltinID != Builtin::BI__builtin_c23_va_start) {
     Diag(TheCall->getExprLoc(), diag::warn_c17_compat_va_start_one_arg);
     return false;
@@ -6397,22 +6397,22 @@ ExprResult Sema::BuiltinShuffleVector(CallExpr *TheCall) {
     if (Arg->isTypeDependent() || Arg->isValueDependent())
       continue;
 
-    std::optional<llvm::APSInt> Result = Arg->getIntegerConstantExpr(Context);
-    if (!Result)
+    llvm::APSInt Result;
+    if (!Arg->getIntegerConstantExpr(Result, Context))
       return ExprError(Diag(TheCall->getBeginLoc(),
                             diag::err_shufflevector_nonconstant_argument)
                        << Arg->getSourceRange());
 
     // Allow -1 which will be translated to undef in the IR.
-    if (Result->isSigned() && Result->isAllOnes())
+    if (Result.isSigned() && Result.isAllOnes())
       ;
-    else if (Result->getActiveBits() > 64 ||
-             Result->getZExtValue() >= NumElements * 2)
+    else if (Result.getActiveBits() > 64 ||
+             Result.getZExtValue() >= NumElements * 2)
       return ExprError(Diag(TheCall->getBeginLoc(),
                             diag::err_shufflevector_argument_too_large)
                        << Arg->getSourceRange());
 
-    TheCall->setArg(I, ConstantExpr::Create(Context, Arg, APValue(*Result)));
+    TheCall->setArg(I, ConstantExpr::Create(Context, Arg, APValue(Result)));
   }
 
   auto *Result = new (Context) ShuffleVectorExpr(
@@ -6678,14 +6678,12 @@ bool Sema::BuiltinConstantArg(CallExpr *TheCall, unsigned ArgNum,
   if (Arg->isTypeDependent() || Arg->isValueDependent())
     return false;
 
-  std::optional<llvm::APSInt> R = Arg->getIntegerConstantExpr(Context);
-  if (!R) {
+  if (!Arg->getIntegerConstantExpr(Result, Context)) {
     auto *DRE = cast<DeclRefExpr>(TheCall->getCallee()->IgnoreParenCasts());
     auto *FDecl = cast<FunctionDecl>(DRE->getDecl());
     return Diag(TheCall->getBeginLoc(), diag::err_constant_integer_arg_type)
            << FDecl->getDeclName() << Arg->getSourceRange();
   }
-  Result = *R;
 
   return false;
 }
@@ -11803,13 +11801,13 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
 
       // If the shift amount is a positive constant, drop the width by
       // that much.
-      if (std::optional<llvm::APSInt> shift =
-              BO->getRHS()->getIntegerConstantExpr(C)) {
-        if (shift->isNonNegative()) {
-          if (shift->uge(L->Width))
+      llvm::APSInt shift;
+      if (BO->getRHS()->getIntegerConstantExpr(shift, C)) {
+        if (shift.isNonNegative()) {
+          if (shift.uge(L->Width))
             L->Width = (L->NonNegative ? 0 : 1);
           else
-            L->Width -= shift->getZExtValue();
+            L->Width -= shift.getZExtValue();
         }
       }
 
@@ -11849,9 +11847,9 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
         return std::nullopt;
 
       // If the divisor is constant, use that.
-      if (std::optional<llvm::APSInt> divisor =
-              BO->getRHS()->getIntegerConstantExpr(C)) {
-        unsigned log2 = divisor->logBase2(); // floor(log_2(divisor))
+      llvm::APSInt divisor;
+      if (BO->getRHS()->getIntegerConstantExpr(divisor, C)) {
+        unsigned log2 = divisor.logBase2(); // floor(log_2(divisor))
         if (log2 >= L->Width)
           L->Width = (L->NonNegative ? 0 : 1);
         else
@@ -12373,22 +12371,20 @@ static void AnalyzeComparison(Sema &S, BinaryOperator *E) {
   Expr *RHS = E->getRHS();
 
   if (T->isIntegralType(S.Context)) {
-    std::optional<llvm::APSInt> RHSValue =
-        RHS->getIntegerConstantExpr(S.Context);
-    std::optional<llvm::APSInt> LHSValue =
-        LHS->getIntegerConstantExpr(S.Context);
+    llvm::APSInt RHSValue, LHSValue;
+    bool RhsConstant = RHS->getIntegerConstantExpr(RHSValue, S.Context);
+    bool LhsConstant = LHS->getIntegerConstantExpr(LHSValue, S.Context);
 
     // We don't care about expressions whose result is a constant.
-    if (RHSValue && LHSValue)
+    if (RhsConstant && LhsConstant)
       return AnalyzeImpConvsInComparison(S, E);
 
     // We only care about expressions where just one side is literal
-    if ((bool)RHSValue ^ (bool)LHSValue) {
+    if (RhsConstant ^ LhsConstant) {
       // Is the constant on the RHS or LHS?
-      const bool RhsConstant = (bool)RHSValue;
       Expr *Const = RhsConstant ? RHS : LHS;
       Expr *Other = RhsConstant ? LHS : RHS;
-      const llvm::APSInt &Value = RhsConstant ? *RHSValue : *LHSValue;
+      const llvm::APSInt &Value = RhsConstant ? RHSValue : LHSValue;
 
       // Check whether an integer constant comparison results in a value
       // of 'true' or 'false'.
@@ -13344,8 +13340,8 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
     if (SourcePrecision > 0 && TargetPrecision > 0 &&
         SourcePrecision > TargetPrecision) {
 
-      if (std::optional<llvm::APSInt> SourceInt =
-              E->getIntegerConstantExpr(Context)) {
+      llvm::APSInt SourceInt;
+      if (E->getIntegerConstantExpr(SourceInt, Context)) {
         // If the source integer is a constant, convert it to the target
         // floating point type. Issue a warning if the value changes
         // during the whole conversion.
@@ -13353,12 +13349,12 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
             Context.getFloatTypeSemantics(QualType(TargetBT, 0)));
         llvm::APFloat::opStatus ConversionStatus =
             TargetFloatValue.convertFromAPInt(
-                *SourceInt, SourceBT->isSignedInteger(),
+                SourceInt, SourceBT->isSignedInteger(),
                 llvm::APFloat::rmNearestTiesToEven);
 
         if (ConversionStatus != llvm::APFloat::opOK) {
           SmallString<32> PrettySourceValue;
-          SourceInt->toString(PrettySourceValue, 10);
+          SourceInt.toString(PrettySourceValue, 10);
           SmallString<32> PrettyTargetValue;
           TargetFloatValue.toString(PrettyTargetValue, TargetPrecision);
 
@@ -15253,8 +15249,8 @@ getAlignmentAndOffsetFromBinAddOrSub(const Expr *PtrE, const Expr *IntE,
     return std::nullopt;
 
   CharUnits EltSize = Ctx.getTypeSizeInChars(PointeeType);
-  if (std::optional<llvm::APSInt> IdxRes = IntE->getIntegerConstantExpr(Ctx)) {
-    CharUnits Offset = EltSize * IdxRes->getExtValue();
+  if (llvm::APSInt IdxRes; IntE->getIntegerConstantExpr(IdxRes, Ctx)) {
+    CharUnits Offset = EltSize * IdxRes.getExtValue();
     if (IsSub)
       Offset = -Offset;
     return std::make_pair(P->first, P->second + Offset);
@@ -16754,13 +16750,13 @@ ExprResult Sema::BuiltinMatrixTranspose(CallExpr *TheCall,
 // Get and verify the matrix dimensions.
 static std::optional<unsigned>
 getAndVerifyMatrixDimension(Expr *Expr, StringRef Name, Sema &S) {
-  std::optional<llvm::APSInt> Value = Expr->getIntegerConstantExpr(S.Context);
-  if (!Value) {
+  llvm::APSInt Value;
+  if (!Expr->getIntegerConstantExpr(Value, S.Context)) {
     S.Diag(Expr->getBeginLoc(), diag::err_builtin_matrix_scalar_unsigned_arg)
         << Name;
     return {};
   }
-  uint64_t Dim = Value->getZExtValue();
+  uint64_t Dim = Value.getZExtValue();
   if (Dim == 0 || Dim > S.Context.getLangOpts().MaxMatrixDimension) {
     S.Diag(Expr->getBeginLoc(), diag::err_builtin_matrix_invalid_dimension)
         << Name << S.Context.getLangOpts().MaxMatrixDimension;
@@ -16874,9 +16870,9 @@ ExprResult Sema::BuiltinMatrixColumnMajorLoad(CallExpr *TheCall,
   TheCall->setArg(3, StrideExpr);
 
   if (MaybeRows) {
-    if (std::optional<llvm::APSInt> Value =
-            StrideExpr->getIntegerConstantExpr(Context)) {
-      uint64_t Stride = Value->getZExtValue();
+    llvm::APSInt Value;
+    if (StrideExpr->getIntegerConstantExpr(Value, Context)) {
+      uint64_t Stride = Value.getZExtValue();
       if (Stride < *MaybeRows) {
         Diag(StrideExpr->getBeginLoc(),
              diag::err_builtin_matrix_stride_too_small);
@@ -16987,9 +16983,9 @@ ExprResult Sema::BuiltinMatrixColumnMajorStore(CallExpr *TheCall,
 
   // Check stride argument.
   if (MatrixTy) {
-    if (std::optional<llvm::APSInt> Value =
-            StrideExpr->getIntegerConstantExpr(Context)) {
-      uint64_t Stride = Value->getZExtValue();
+    llvm::APSInt Value;
+    if (StrideExpr->getIntegerConstantExpr(Value, Context)) {
+      uint64_t Stride = Value.getZExtValue();
       if (Stride < MatrixTy->getNumRows()) {
         Diag(StrideExpr->getBeginLoc(),
              diag::err_builtin_matrix_stride_too_small);

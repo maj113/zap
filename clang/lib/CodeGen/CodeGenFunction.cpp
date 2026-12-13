@@ -1610,10 +1610,11 @@ llvm::Value *CodeGenFunction::EmitScalarOrConstFoldImmArg(unsigned ICEArguments,
   } else {
     // If this is required to be a constant, constant fold it so that we
     // know that the generated intrinsic gets a ConstantInt.
-    std::optional<llvm::APSInt> Result =
-        E->getArg(Idx)->getIntegerConstantExpr(getContext());
-    assert(Result && "Expected argument to be a constant");
-    Arg = llvm::ConstantInt::get(getLLVMContext(), *Result);
+    llvm::APSInt Result;
+    [[maybe_unused]] bool IsConstant =
+        E->getArg(Idx)->getIntegerConstantExpr(Result, getContext());
+    assert(IsConstant && "Expected argument to be a constant");
+    Arg = llvm::ConstantInt::get(getLLVMContext(), Result);
   }
   return Arg;
 }

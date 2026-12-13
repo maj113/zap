@@ -19582,14 +19582,13 @@ bool IntExprEvaluator::VisitUnaryExprOrTypeTraitExpr(
         return false;
       }
 
-      std::optional<APSInt> Res =
-          VAT->getSizeExpr()->getIntegerConstantExpr(Info.Ctx);
-      if (Res) {
+      APSInt Res;
+      if (VAT->getSizeExpr()->getIntegerConstantExpr(Res, Info.Ctx)) {
         // The resulting value always has type size_t, so we need to make the
         // returned APInt have the correct sign and bit-width.
         APInt Val{
             static_cast<unsigned>(Info.Ctx.getTypeSize(Info.Ctx.getSizeType())),
-            Res->getZExtValue()};
+            Res.getZExtValue()};
         return Success(Val, E);
       }
     }
@@ -22739,24 +22738,19 @@ bool Expr::isIntegerConstantExpr(const ASTContext &Ctx) const {
   return true;
 }
 
-std::optional<llvm::APSInt>
-Expr::getIntegerConstantExpr(const ASTContext &Ctx,
-                             bool AllowRelaxedEval) const {
+bool Expr::getIntegerConstantExpr(llvm::APSInt &Result, const ASTContext &Ctx,
+                                  bool AllowRelaxedEval) const {
   if (isValueDependent()) {
     // Expression evaluator can't succeed on a dependent expression.
-    return std::nullopt;
+    return false;
   }
 
-  if (Ctx.getLangOpts().CPlusPlus11) {
-    APSInt Value;
-    if (EvaluateCPlusPlus11IntegralConstantExpr(Ctx, this, &Value,
-                                                AllowRelaxedEval))
-      return Value;
-    return std::nullopt;
-  }
+  if (Ctx.getLangOpts().CPlusPlus11)
+    return EvaluateCPlusPlus11IntegralConstantExpr(Ctx, this, &Result,
+                                                   AllowRelaxedEval);
 
   if (!isIntegerConstantExpr(Ctx))
-    return std::nullopt;
+    return false;
 
   // The only possible side-effects here are due to UB discovered in the
   // evaluation (for instance, INT_MAX + 1). In such a case, we are still
@@ -22771,7 +22765,8 @@ Expr::getIntegerConstantExpr(const ASTContext &Ctx,
     if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this,
                                                  ExprResult.Val))
       llvm_unreachable("ICE cannot be evaluated!");
-    return ExprResult.Val.getInt();
+    Result = ExprResult.Val.getInt();
+    return true;
   }
 
   Expr::EvalStatus Status;
@@ -22782,7 +22777,8 @@ Expr::getIntegerConstantExpr(const ASTContext &Ctx,
   if (!::EvaluateAsInt(this, ExprResult, Ctx, SE_AllowSideEffects, Info))
     llvm_unreachable("ICE cannot be evaluated!");
 
-  return ExprResult.Val.getInt();
+  Result = ExprResult.Val.getInt();
+  return true;
 }
 
 bool Expr::isCXX98IntegralConstantExpr(const ASTContext &Ctx) const {

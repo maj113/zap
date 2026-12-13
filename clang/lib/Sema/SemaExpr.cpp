@@ -5050,9 +5050,9 @@ ExprResult Sema::CreateBuiltinMatrixSubscriptExpr(Expr *Base, Expr *RowIdx,
       return nullptr;
     }
 
-    if (std::optional<llvm::APSInt> Idx =
-            IndexExpr->getIntegerConstantExpr(Context)) {
-      if ((*Idx < 0 || *Idx >= Dim)) {
+    llvm::APSInt Idx;
+    if (IndexExpr->getIntegerConstantExpr(Idx, Context)) {
+      if ((Idx < 0 || Idx >= Dim)) {
         Diag(IndexExpr->getBeginLoc(), diag::err_matrix_index_outside_range)
             << IsColumnIdx << Dim;
         return nullptr;
@@ -5251,10 +5251,10 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
   if ((IndexExpr->getType()->isSpecificBuiltinType(BuiltinType::Char_S) ||
        IndexExpr->getType()->isSpecificBuiltinType(BuiltinType::Char_U)) &&
       !IndexExpr->isTypeDependent()) {
-    std::optional<llvm::APSInt> IntegerContantExpr =
-        IndexExpr->getIntegerConstantExpr(getASTContext());
-    if (!IntegerContantExpr.has_value() ||
-        IntegerContantExpr.value().isNegative())
+    llvm::APSInt IntegerContantExpr;
+    if (!IndexExpr->getIntegerConstantExpr(IntegerContantExpr,
+                                           getASTContext()) ||
+        IntegerContantExpr.isNegative())
       Diag(LLoc, diag::warn_subscript_is_char) << IndexExpr->getSourceRange();
   }
 
@@ -10917,11 +10917,11 @@ static bool isProvablyZeroSize(const ASTContext &Ctx, QualType T) {
       if (CAT->isZeroSize())
         return true;
     } else if (const auto *VAT = dyn_cast<VariableArrayType>(AT)) {
-      if (const Expr *Bound = VAT->getSizeExpr())
-        if (std::optional<llvm::APSInt> Size =
-                Bound->getIntegerConstantExpr(Ctx))
-          if (*Size == 0)
-            return true;
+      if (const Expr *Bound = VAT->getSizeExpr()) {
+        llvm::APSInt Size;
+        if (Bound->getIntegerConstantExpr(Size, Ctx) && Size == 0)
+          return true;
+      }
     }
     T = AT->getElementType();
   }

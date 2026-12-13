@@ -375,18 +375,17 @@ bool SemaARM::BuiltinARMAtomicHintCall(unsigned BuiltinID, CallExpr *TheCall) {
   TheCall->setArg(2, MemOrd);
 
   if (!MemOrd->isValueDependent()) {
-    std::optional<llvm::APSInt> MemOrdAP =
-        MemOrd->getIntegerConstantExpr(Context);
-    if (!MemOrdAP)
+    llvm::APSInt MemOrdAP;
+    if (!MemOrd->getIntegerConstantExpr(MemOrdAP, Context))
       return Diag(TheCall->getBeginLoc(),
                   diag::err_atomic_hint_has_invalid_memory_order)
              << MemOrd->getType() << MemOrd->getSourceRange();
 
-    unsigned Ordering = MemOrdAP->getZExtValue();
+    unsigned Ordering = MemOrdAP.getZExtValue();
     if (!llvm::isValidAtomicOrderingCABI(Ordering))
       return Diag(TheCall->getBeginLoc(),
                   diag::err_atomic_hint_has_invalid_memory_order)
-             << *MemOrdAP << MemOrd->getSourceRange();
+             << MemOrdAP << MemOrd->getSourceRange();
 
     auto AtomicOrdering = static_cast<llvm::AtomicOrderingCABI>(Ordering);
     if (IsStore && AtomicOrdering != llvm::AtomicOrderingCABI::relaxed &&
@@ -394,7 +393,7 @@ bool SemaARM::BuiltinARMAtomicHintCall(unsigned BuiltinID, CallExpr *TheCall) {
         AtomicOrdering != llvm::AtomicOrderingCABI::seq_cst)
       return Diag(TheCall->getBeginLoc(),
                   diag::err_atomic_hint_has_invalid_memory_order)
-             << *MemOrdAP << MemOrd->getSourceRange();
+             << MemOrdAP << MemOrd->getSourceRange();
   }
 
   // Arg 3 is the hint type. Only values represented by AArch64MemoryHint
@@ -409,18 +408,18 @@ bool SemaARM::BuiltinARMAtomicHintCall(unsigned BuiltinID, CallExpr *TheCall) {
   TheCall->setArg(3, Hint);
 
   if (!Hint->isValueDependent()) {
-    std::optional<llvm::APSInt> HintAP = Hint->getIntegerConstantExpr(Context);
-    if (!HintAP)
+    llvm::APSInt HintAP;
+    if (!Hint->getIntegerConstantExpr(HintAP, Context))
       return Diag(TheCall->getBeginLoc(),
                   diag::err_atomic_hint_has_invalid_hint_type)
              << Hint->getType() << Hint->getSourceRange();
 
-    auto MemoryHint = llvm::toAArch64MemoryHint(HintAP->getZExtValue());
+    auto MemoryHint = llvm::toAArch64MemoryHint(HintAP.getZExtValue());
     if (MemoryHint == llvm::AArch64MemoryHint::NONE ||
         (!IsStore && MemoryHint != llvm::AArch64MemoryHint::SHUH &&
          MemoryHint != llvm::AArch64MemoryHint::SHUH_PH)) {
       Diag(TheCall->getBeginLoc(), diag::warn_atomic_hint_has_invalid_hint_type)
-          << *HintAP << Hint->getSourceRange();
+          << HintAP << Hint->getSourceRange();
       return false;
     }
   }
@@ -1028,15 +1027,15 @@ static bool checkFPMScaleIfConstant(Sema &S, CallExpr *Call, unsigned ArgNum,
   if (Arg->isTypeDependent() || Arg->isValueDependent())
     return false;
 
-  std::optional<llvm::APSInt> Value = Arg->getIntegerConstantExpr(S.Context);
+  llvm::APSInt Value;
 
   // Runtime value: accept it.
-  if (!Value)
+  if (!Arg->getIntegerConstantExpr(Value, S.Context))
     return false;
 
-  if (*Value < Low || *Value > High)
+  if (Value < Low || Value > High)
     return S.Diag(Call->getBeginLoc(), diag::warn_argument_invalid_range)
-           << toString(*Value, 10) << Low << High << Arg->getSourceRange();
+           << toString(Value, 10) << Low << High << Arg->getSourceRange();
 
   return false;
 }

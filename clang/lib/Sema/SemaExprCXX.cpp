@@ -2299,19 +2299,19 @@ ExprResult Sema::BuildCXXNew(SourceRange Range, bool UseGlobal,
     // FIXME: Per CWG1464, we are required to check the value prior to
     // converting to size_t. This will never find a negative array size in
     // C++14 onwards, because Value is always unsigned here!
-    if (std::optional<llvm::APSInt> Value =
-            (*ArraySize)->getIntegerConstantExpr(Context)) {
-      if (Value->isSigned() && Value->isNegative()) {
+    if (llvm::APSInt Value;
+        (*ArraySize)->getIntegerConstantExpr(Value, Context)) {
+      if (Value.isSigned() && Value.isNegative()) {
         return ExprError(Diag((*ArraySize)->getBeginLoc(),
                               diag::err_typecheck_negative_array_size)
                          << (*ArraySize)->getSourceRange());
       }
 
-      if (checkArrayTooLarge(AllocType, *Value, (*ArraySize)->getBeginLoc(),
+      if (checkArrayTooLarge(AllocType, Value, (*ArraySize)->getBeginLoc(),
                              (*ArraySize)->getSourceRange()))
         return ExprError();
 
-      KnownArraySize = Value->getZExtValue();
+      KnownArraySize = Value.getZExtValue();
     } else if (TypeIdParens.isValid()) {
       // Can't have dynamic array size when the type-id is in parentheses.
       Diag((*ArraySize)->getBeginLoc(), diag::ext_new_paren_array_nonconst)
