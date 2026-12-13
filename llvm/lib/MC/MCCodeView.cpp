@@ -146,15 +146,6 @@ std::pair<StringRef, unsigned> CodeViewContext::addToStringTable(StringRef S) {
   return Ret;
 }
 
-unsigned CodeViewContext::getStringTableOffset(StringRef S) {
-  // A string table offset of zero is always the empty string.
-  if (S.empty())
-    return 0;
-  auto I = StringTable.find(S);
-  assert(I != StringTable.end());
-  return I->second;
-}
-
 void CodeViewContext::emitStringTable(MCObjectStreamer &OS) {
   MCContext &Ctx = OS.getContext();
   MCSymbol *StringBegin = Ctx.createTempSymbol("strtab_begin", false),

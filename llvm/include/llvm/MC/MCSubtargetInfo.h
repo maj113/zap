@@ -208,15 +208,7 @@ public:
 
   /// Toggle a feature and return the re-computed feature bits.
   /// This version does not change the implied bits.
-  const FeatureBitset &ToggleFeature(uint64_t FB);
-
-  /// Toggle a feature and return the re-computed feature bits.
-  /// This version does not change the implied bits.
   const FeatureBitset &ToggleFeature(const FeatureBitset &FB);
-
-  /// Toggle a set of features and return the re-computed feature bits.
-  /// This version will also change all implied bits.
-  const FeatureBitset &ToggleFeature(StringRef FS);
 
   /// Apply a feature flag and return the re-computed feature bits, including
   /// all feature bits implied by the flag.
@@ -225,10 +217,6 @@ public:
   /// Set/clear additional feature bits, including all other bits they imply.
   const FeatureBitset &SetFeatureBitsTransitively(const FeatureBitset &FB);
   const FeatureBitset &ClearFeatureBitsTransitively(const FeatureBitset &FB);
-
-  /// Check whether the subtarget features are enabled/disabled as per
-  /// the provided string, ignoring all other features.
-  bool checkFeatures(StringRef FS) const;
 
   /// Check whether the current subtarget satisfies a target feature expression.
   /// The expression uses feature names from the target's subtarget feature

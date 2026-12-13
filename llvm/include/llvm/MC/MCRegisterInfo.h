@@ -520,11 +520,6 @@ public:
     return RAReg;
   }
 
-  /// Return the register which is the program counter.
-  MCRegister getProgramCounter() const {
-    return PCReg;
-  }
-
   const MCRegisterDesc &operator[](MCRegister Reg) const {
     assert(Reg.id() < NumRegs &&
            "Attempting to access record for invalid register number!");

@@ -115,7 +115,6 @@ private:
   SpecificBumpPtrAllocator<MCSectionCOFF> COFFAllocator;
   SpecificBumpPtrAllocator<MCSectionELF> ELFAllocator;
   SpecificBumpPtrAllocator<MCSectionMachO> MachOAllocator;
-  SpecificBumpPtrAllocator<MCInst> MCInstAllocator;
 
   /// Bindings of names to symbol table values.
   SymbolTable Symbols;
@@ -356,11 +355,6 @@ public:
   LLVM_ABI void reset();
 
   /// @}
-
-  /// \name McInst Management
-
-  /// Create and return a new MC instruction.
-  LLVM_ABI MCInst *createMCInst();
 
   /// \name Symbol Management
   /// @{

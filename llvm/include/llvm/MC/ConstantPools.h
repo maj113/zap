@@ -67,8 +67,6 @@ public:
 
   // Return true if the constant pool is empty
   LLVM_ABI bool empty();
-
-  LLVM_ABI void clearCache();
 };
 
 class AssemblerConstantPools {
@@ -92,7 +90,6 @@ class AssemblerConstantPools {
 public:
   LLVM_ABI void emitAll(MCStreamer &Streamer);
   LLVM_ABI void emitForCurrentSection(MCStreamer &Streamer);
-  LLVM_ABI void clearCacheForCurrentSection(MCStreamer &Streamer);
   LLVM_ABI const MCExpr *addEntry(MCStreamer &Streamer, const MCExpr *Expr,
                                   unsigned Size, SMLoc Loc);
 

@@ -179,8 +179,6 @@ public:
 
   LLVM_ABI void print(raw_ostream &OS, const MCContext *Ctx = nullptr) const;
   LLVM_ABI void dump() const;
-  LLVM_ABI bool isBareSymbolRef() const;
-  LLVM_ABI bool evaluateAsConstantImm(int64_t &Imm) const;
 };
 
 /// Instances of this class represent a single low-level machine
