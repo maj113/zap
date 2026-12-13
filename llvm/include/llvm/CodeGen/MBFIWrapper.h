@@ -32,7 +32,6 @@ class MBFIWrapper {
   LLVM_ABI std::optional<uint64_t>
   getBlockProfileCount(const MachineBasicBlock *MBB) const;
 
-  LLVM_ABI void view(const Twine &Name, bool isSimple = true);
   LLVM_ABI BlockFrequency getEntryFreq() const;
   const MachineBlockFrequencyInfo &getMBFI() const { return MBFI; }
 

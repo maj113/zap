@@ -128,10 +128,8 @@ LLVM_ABI TargetSubtargetInfo::AntiDepBreakMode getPostRABreakAntiDeps();
 LLVM_ABI bool shouldVerifyScheduling();
 
 #ifndef NDEBUG
-extern cl::opt<bool> ViewMISchedDAGs;
 extern cl::opt<bool> PrintDAGs;
 #else
-LLVM_ABI extern const bool ViewMISchedDAGs;
 LLVM_ABI extern const bool PrintDAGs;
 #endif
 
@@ -446,9 +444,6 @@ public:
   /// Change the position of an instruction within the basic block and update
   /// live ranges and region boundary iterators.
   void moveInstruction(MachineInstr *MI, MachineBasicBlock::iterator InsertPos);
-
-  void viewGraph(const Twine &Name, const Twine &Title) override;
-  void viewGraph() override;
 
 protected:
   // Top-Level entry points for the schedule() driver...

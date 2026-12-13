@@ -145,7 +145,6 @@ add_llvm_component_library(LLVMCodeGen
   ReplaceWithVeclib.cpp
   ScheduleDAG.cpp
   ScheduleDAGInstrs.cpp
-  ScheduleDAGPrinter.cpp
   ScoreboardHazardRecognizer.cpp
   SelectOptimize.cpp
   ShrinkWrap.cpp

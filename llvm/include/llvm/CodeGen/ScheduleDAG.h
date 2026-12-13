@@ -34,7 +34,6 @@
 namespace llvm {
 
 template <class GraphType> struct GraphTraits;
-template<class Graph> class GraphWriter;
 class TargetMachine;
 class MachineFunction;
 class MachineRegisterInfo;
@@ -627,24 +626,9 @@ class TargetRegisterInfo;
       return getNodeDesc(SU->getNode());
     }
 
-    /// Pops up a GraphViz/gv window with the ScheduleDAG rendered using 'dot'.
-    virtual void viewGraph(const Twine &Name, const Twine &Title);
-    virtual void viewGraph();
-
     virtual void dumpNode(const SUnit &SU) const = 0;
     virtual void dump() const = 0;
     void dumpNodeName(const SUnit &SU) const;
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-    /// Returns a label for an SUnit node in a visualization of the ScheduleDAG.
-    virtual std::string getGraphNodeLabel(const SUnit *SU) const = 0;
-#endif
-
-    /// Returns a label for the region of code covered by the DAG.
-    virtual std::string getDAGName() const = 0;
-
-    /// Adds custom features for a visualization of the ScheduleDAG.
-    virtual void addCustomGraphFeatures(GraphWriter<ScheduleDAG*> &) const {}
 
 #ifndef NDEBUG
     /// Verifies that all SUnits were scheduled and that their state is
