@@ -109,11 +109,6 @@ public:
   LLVM_ABI static std::optional<ConstantFPRange>
   makeExactFCmpRegion(FCmpInst::Predicate Pred, const APFloat &Other);
 
-  /// Does the predicate \p Pred hold between ranges this and \p Other?
-  /// NOTE: false does not mean that inverse predicate holds!
-  LLVM_ABI bool fcmp(FCmpInst::Predicate Pred,
-                     const ConstantFPRange &Other) const;
-
   /// Return the lower value for this range.
   const APFloat &getLower() const { return Lower; }
 
@@ -152,59 +147,12 @@ public:
     return getSingleElement(ExcludesNaN) != nullptr;
   }
 
-  /// Return true if the sign bit of all values in this range is 1.
-  /// Return false if the sign bit of all values in this range is 0.
-  /// Otherwise, return std::nullopt.
-  LLVM_ABI std::optional<bool> getSignBit() const;
-
-  /// Return true if this range is equal to another range.
-  LLVM_ABI bool operator==(const ConstantFPRange &CR) const;
-  /// Return true if this range is not equal to another range.
-  bool operator!=(const ConstantFPRange &CR) const { return !operator==(CR); }
-
   /// Return the FPClassTest which will return true for the value.
   LLVM_ABI FPClassTest classify() const;
-
-
 
   /// Return the range that results from the intersection of this range with
   /// another range.
   LLVM_ABI ConstantFPRange intersectWith(const ConstantFPRange &CR) const;
-
-  /// Return the smallest range that results from the union of this range
-  /// with another range.  The resultant range is guaranteed to include the
-  /// elements of both sets, but may contain more.
-  LLVM_ABI ConstantFPRange unionWith(const ConstantFPRange &CR) const;
-
-  /// Calculate absolute value range.
-  LLVM_ABI ConstantFPRange abs() const;
-
-  /// Calculate range of negated values.
-  LLVM_ABI ConstantFPRange negate() const;
-
-  /// Return a new range in the specified format with the specified rounding
-  /// mode.
-  LLVM_ABI ConstantFPRange
-  cast(const fltSemantics &DstSem,
-       APFloat::roundingMode RM = APFloat::rmNearestTiesToEven) const;
-
-  /// Return a new range representing the possible values resulting
-  /// from an addition of a value in this range and a value in \p Other.
-  LLVM_ABI ConstantFPRange add(const ConstantFPRange &Other) const;
-
-  /// Return a new range representing the possible values resulting
-  /// from a subtraction of a value in this range and a value in \p Other.
-  LLVM_ABI ConstantFPRange sub(const ConstantFPRange &Other) const;
-
-  /// Return a new range representing the possible values resulting
-  /// from a multiplication of a value in this range and a value in \p Other.
-  LLVM_ABI ConstantFPRange mul(const ConstantFPRange &Other) const;
-
-  /// Return a new range representing the possible values resulting
-  /// from a division of a value in this range and a value in
-  /// \p Other.
-  LLVM_ABI ConstantFPRange div(const ConstantFPRange &Other) const;
-
 };
 
 } // end namespace llvm
