@@ -429,7 +429,7 @@ public:
       V = PoisonValue::get(I.getType());
 
     // If V is a new unnamed instruction, take the name from the old one.
-    if (V->use_empty() && isa<Instruction>(V) && !V->hasName() && I.hasName())
+    if (isa<Instruction>(V) && V->use_empty() && !V->hasName() && I.hasName())
       V->takeName(&I);
 
     I.replaceAllUsesWith(V);
