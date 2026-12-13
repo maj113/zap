@@ -15,11 +15,8 @@
 #define LLVM_SUPPORT_CASTING_H
 
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
-#include <cassert>
-#include <memory>
-#include <optional>
-#include <type_traits>
 
 namespace llvm {
 
@@ -66,7 +63,7 @@ template <typename To, typename From, typename Enabler = void> struct isa_impl {
 
 // Always allow upcasts, and perform no dynamic check for them.
 template <typename To, typename From>
-struct isa_impl<To, From, std::enable_if_t<std::is_base_of_v<To, From>>> {
+struct isa_impl<To, From, enable_if_t<is_base_of_v<To, From>>> {
   static inline bool doit(const From &) { return true; }
 };
 
@@ -79,14 +76,6 @@ template <typename To, typename From> struct isa_impl_cl {
 template <typename To, typename From> struct isa_impl_cl<To, const From> {
   static inline bool doit(const From &Val) {
     return isa_impl<To, From>::doit(Val);
-  }
-};
-
-template <typename To, typename From>
-struct isa_impl_cl<To, const std::unique_ptr<From>> {
-  static inline bool doit(const std::unique_ptr<From> &Val) {
-    assert(Val && "isa<> used on a null pointer");
-    return isa_impl_cl<To, From>::doit(*Val);
   }
 };
 
@@ -165,16 +154,6 @@ template <class To, class From> struct cast_retty_impl<To, const From *const> {
   using ret_type = const To *; // Constant pointer arg case, return const Ty*
 };
 
-template <class To, class From>
-struct cast_retty_impl<To, std::unique_ptr<From>> {
-private:
-  using PointerType = typename cast_retty_impl<To, From *>::ret_type;
-  using ResultType = std::remove_pointer_t<PointerType>;
-
-public:
-  using ret_type = std::unique_ptr<ResultType>;
-};
-
 template <class To, class From, class SimpleFrom> struct cast_retty_wrap {
   // When the simplified type and the from type are not the same, use the type
   // simplifier to reduce the type, then reuse cast_retty_impl to get the
@@ -211,7 +190,7 @@ template <class To, class From, class SimpleFrom> struct cast_convert_val {
 template <class To, class FromTy> struct cast_convert_val<To, FromTy, FromTy> {
   // If it's a reference, switch to a pointer to do the cast and then deref it.
   static typename cast_retty<To, FromTy>::ret_type doit(const FromTy &Val) {
-    return *(std::remove_reference_t<typename cast_retty<To, FromTy>::ret_type>
+    return *(remove_reference_t<typename cast_retty<To, FromTy>::ret_type>
                  *)&const_cast<FromTy &>(Val);
   }
 };
@@ -231,7 +210,7 @@ struct cast_convert_val<To, FromTy *, FromTy *> {
 
 template <class X> struct is_simple_type {
   static const bool value =
-      std::is_same_v<X, typename simplify_type<X>::SimpleType>;
+      is_same_v<X, typename simplify_type<X>::SimpleType>;
 };
 
 // } // namespace detail
@@ -258,24 +237,10 @@ struct CastIsPossible {
   }
 };
 
-// Needed for optional unwrapping. This could be implemented with isa_impl, but
-// we want to implement things in the new method and move old implementations
-// over. In fact, some of the isa_impl templates should be moved over to
-// CastIsPossible.
-template <typename To, typename From>
-struct CastIsPossible<To, std::optional<From>> {
-  static inline bool isPossible(const std::optional<From> &f) {
-    assert(f && "CastIsPossible::isPossible called on a nullopt!");
-    return isa_impl_wrap<
-        To, const From,
-        typename simplify_type<const From>::SimpleType>::doit(*f);
-  }
-};
-
 /// Upcasting (from derived to base) and casting from a type to itself should
 /// always be possible.
 template <typename To, typename From>
-struct CastIsPossible<To, From, std::enable_if_t<std::is_base_of_v<To, From>>> {
+struct CastIsPossible<To, From, enable_if_t<is_base_of_v<To, From>>> {
   static inline bool isPossible(const From &f) { return true; }
 };
 
@@ -318,7 +283,7 @@ namespace detail {
 /// A helper to derive the type to use with `Self` for cast traits, when the
 /// provided CRTP derived type is allowed to be void.
 template <typename OptionalDerived, typename Default>
-using SelfType = std::conditional_t<std::is_same_v<OptionalDerived, void>,
+using SelfType = conditional_t<is_same_v<OptionalDerived, void>,
                                     Default, OptionalDerived>;
 } // namespace detail
 
@@ -333,43 +298,6 @@ struct ValueFromPointerCast
           To, From *,
           detail::SelfType<Derived, ValueFromPointerCast<To, From>>> {
   static inline To doCast(From *f) { return To(f); }
-};
-
-/// This cast trait provides std::unique_ptr casting. It has the semantics of
-/// moving the contents of the input unique_ptr into the output unique_ptr
-/// during the cast. It's also a good example of how to implement a move-only
-/// cast.
-template <typename To, typename From, typename Derived = void>
-struct UniquePtrCast : CastIsPossible<To, From *> {
-  using Self = detail::SelfType<Derived, UniquePtrCast<To, From>>;
-  using CastResultType = std::unique_ptr<
-      std::remove_reference_t<typename cast_retty<To, From>::ret_type>>;
-
-  static inline CastResultType doCast(std::unique_ptr<From> &&f) {
-    return CastResultType((typename CastResultType::element_type *)f.release());
-  }
-
-  static inline CastResultType castFailed() { return CastResultType(nullptr); }
-
-  static inline CastResultType doCastIfPossible(std::unique_ptr<From> &f) {
-    if (!Self::isPossible(f.get()))
-      return castFailed();
-    return doCast(std::move(f));
-  }
-};
-
-/// This cast trait provides std::optional<T> casting. This means that if you
-/// have a value type, you can cast it to another value type and have dyn_cast
-/// return an std::optional<T>.
-template <typename To, typename From, typename Derived = void>
-struct OptionalValueCast
-    : public CastIsPossible<To, From>,
-      public DefaultDoCastIfPossible<
-          std::optional<To>, From,
-          detail::SelfType<Derived, OptionalValueCast<To, From>>> {
-  static inline std::optional<To> castFailed() { return std::optional<To>{}; }
-
-  static inline std::optional<To> doCast(const From &f) { return To(f); }
 };
 
 /// Provides a cast trait that strips `const` from types to make it easier to
@@ -387,10 +315,10 @@ struct OptionalValueCast
 template <typename To, typename From, typename ForwardTo>
 struct ConstStrippingForwardingCast {
   // Remove the pointer if it exists, then we can get rid of consts/volatiles.
-  using DecayedFrom = std::remove_cv_t<std::remove_pointer_t<From>>;
+  using DecayedFrom = remove_cv_t<remove_pointer_t<From>>;
   // Now if it's a pointer, add it back. Otherwise, we want a ref.
   using NonConstFrom =
-      std::conditional_t<std::is_pointer_v<From>, DecayedFrom *, DecayedFrom &>;
+      conditional_t<is_pointer_v<From>, DecayedFrom *, DecayedFrom &>;
 
   static inline bool isPossible(const From &f) {
     return ForwardTo::isPossible(const_cast<NonConstFrom>(f));
@@ -500,7 +428,7 @@ struct CastInfo : CastIsPossible<To, From> {
 /// defined. This simply forwards to the appropriate CastInfo with the
 /// simplified type/value, so you don't have to implement both.
 template <typename To, typename From>
-struct CastInfo<To, From, std::enable_if_t<!is_simple_type<From>::value>> {
+struct CastInfo<To, From, enable_if_t<!is_simple_type<From>::value>> {
   using Self = CastInfo<To, From>;
   using SimpleFrom = typename simplify_type<From>::SimpleType;
   using SimplifiedSelf = CastInfo<To, SimpleFrom>;
@@ -527,16 +455,6 @@ struct CastInfo<To, From, std::enable_if_t<!is_simple_type<From>::value>> {
 //===----------------------------------------------------------------------===//
 // Pre-specialized CastInfo
 //===----------------------------------------------------------------------===//
-
-/// Provide a CastInfo specialized for std::unique_ptr.
-template <typename To, typename From>
-struct CastInfo<To, std::unique_ptr<From>> : public UniquePtrCast<To, From> {};
-
-/// Provide a CastInfo specialized for std::optional<From>. It's assumed that if
-/// the input is std::optional<From> that the output can be std::optional<To>.
-/// If that's not the case, specialize CastInfo for your use case.
-template <typename To, typename From>
-struct CastInfo<To, std::optional<From>> : OptionalValueCast<To, From> {};
 
 /// isa<X> - Return true if the parameter to the template is an instance of one
 /// of the template type arguments.  Used like this:
@@ -573,19 +491,13 @@ template <typename To, typename From>
   return CastInfo<To, From *>::doCast(Val);
 }
 
-template <typename To, typename From>
-[[nodiscard]] inline decltype(auto) cast(std::unique_ptr<From> &&Val) {
-  assert(isa<To>(Val) && "cast<Ty>() argument of incompatible type!");
-  return CastInfo<To, std::unique_ptr<From>>::doCast(std::move(Val));
-}
-
 //===----------------------------------------------------------------------===//
 // ValueIsPresent
 //===----------------------------------------------------------------------===//
 
 template <typename T>
 constexpr bool IsNullable =
-    std::is_pointer_v<T> || std::is_constructible_v<T, std::nullptr_t>;
+    is_pointer_v<T> || is_constructible_v<T, decltype(nullptr)>;
 
 /// ValueIsPresent provides a way to check if a value is, well, present. For
 /// pointers, this is the equivalent of checking against nullptr, for Optionals
@@ -599,19 +511,10 @@ template <typename T, typename Enable = void> struct ValueIsPresent {
   static inline decltype(auto) unwrapValue(T &t) { return t; }
 };
 
-// Optional provides its own way to check if something is present.
-template <typename T> struct ValueIsPresent<std::optional<T>> {
-  using UnwrappedType = T;
-  static inline bool isPresent(const std::optional<T> &t) {
-    return t.has_value();
-  }
-  static inline decltype(auto) unwrapValue(std::optional<T> &t) { return *t; }
-};
-
 // If something is "nullable" then we just compare it to nullptr to see if it
 // exists.
 template <typename T>
-struct ValueIsPresent<T, std::enable_if_t<IsNullable<T>>> {
+struct ValueIsPresent<T, enable_if_t<IsNullable<T>>> {
   using UnwrappedType = T;
   static inline bool isPresent(const T &t) { return t != T(nullptr); }
   static inline decltype(auto) unwrapValue(T &t) { return t; }
@@ -657,12 +560,6 @@ template <typename To, typename From>
   return CastInfo<To, From *>::doCastIfPossible(Val);
 }
 
-template <typename To, typename From>
-[[nodiscard]] inline decltype(auto) dyn_cast(std::unique_ptr<From> &Val) {
-  assert(detail::isPresent(Val) && "dyn_cast on a non-existent value");
-  return CastInfo<To, std::unique_ptr<From>>::doCastIfPossible(Val);
-}
-
 /// isa_and_present<X> - Functionally identical to isa, except that a null value
 /// is accepted.
 template <typename... X, class Y>
@@ -701,13 +598,6 @@ template <class X, class Y> [[nodiscard]] inline auto cast_if_present(Y *Val) {
   return cast<X>(detail::unwrapValue(Val));
 }
 
-template <class X, class Y>
-[[nodiscard]] inline auto cast_if_present(std::unique_ptr<Y> &&Val) {
-  if (!detail::isPresent(Val))
-    return UniquePtrCast<X, Y>::castFailed();
-  return UniquePtrCast<X, Y>::doCast(std::move(Val));
-}
-
 // Provide a forwarding from cast_or_null to cast_if_present for current
 // users. This is deprecated and will be removed in a future patch, use
 // cast_if_present instead.
@@ -721,10 +611,6 @@ template <class X, class Y> auto cast_or_null(Y &Val) {
 
 template <class X, class Y> auto cast_or_null(Y *Val) {
   return cast_if_present<X>(Val);
-}
-
-template <class X, class Y> auto cast_or_null(std::unique_ptr<Y> &&Val) {
-  return cast_if_present<X>(std::move(Val));
 }
 
 /// dyn_cast_if_present<X> - Functionally identical to dyn_cast, except that a
@@ -760,39 +646,6 @@ template <class X, class Y> auto dyn_cast_or_null(Y &Val) {
 
 template <class X, class Y> auto dyn_cast_or_null(Y *Val) {
   return dyn_cast_if_present<X>(Val);
-}
-
-/// unique_dyn_cast<X> - Given a unique_ptr<Y>, try to return a unique_ptr<X>,
-/// taking ownership of the input pointer iff isa<X>(Val) is true.  If the
-/// cast is successful, From refers to nullptr on exit and the casted value
-/// is returned.  If the cast is unsuccessful, the function returns nullptr
-/// and From is unchanged.
-template <class X, class Y>
-[[nodiscard]] inline typename CastInfo<X, std::unique_ptr<Y>>::CastResultType
-unique_dyn_cast(std::unique_ptr<Y> &Val) {
-  if (!isa<X>(Val))
-    return nullptr;
-  return cast<X>(std::move(Val));
-}
-
-template <class X, class Y>
-[[nodiscard]] inline auto unique_dyn_cast(std::unique_ptr<Y> &&Val) {
-  return unique_dyn_cast<X, Y>(Val);
-}
-
-// unique_dyn_cast_or_null<X> - Functionally identical to unique_dyn_cast,
-// except that a null value is accepted.
-template <class X, class Y>
-[[nodiscard]] inline typename CastInfo<X, std::unique_ptr<Y>>::CastResultType
-unique_dyn_cast_or_null(std::unique_ptr<Y> &Val) {
-  if (!Val)
-    return nullptr;
-  return unique_dyn_cast<X, Y>(Val);
-}
-
-template <class X, class Y>
-[[nodiscard]] inline auto unique_dyn_cast_or_null(std::unique_ptr<Y> &&Val) {
-  return unique_dyn_cast_or_null<X, Y>(Val);
 }
 
 //===----------------------------------------------------------------------===//

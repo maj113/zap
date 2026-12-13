@@ -15,6 +15,7 @@
 #define LLVM_MC_MCINSTRDESC_H
 
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Support/Compiler.h"

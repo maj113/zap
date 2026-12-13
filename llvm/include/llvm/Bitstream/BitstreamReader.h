@@ -23,6 +23,7 @@
 #include "llvm/Support/MemoryBufferRef.h"
 #include <algorithm>
 #include <cassert>
+#include <cinttypes>
 #include <climits>
 #include <cstddef>
 #include <cstdint>

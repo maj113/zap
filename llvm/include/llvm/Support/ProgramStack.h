@@ -11,6 +11,9 @@
 
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Support/Compiler.h"
+#include <optional>
+#include <type_traits>
+#include <utility>
 
 namespace llvm {
 

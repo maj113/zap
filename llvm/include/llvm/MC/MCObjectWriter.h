@@ -13,6 +13,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cstdint>
+#include <vector>
 
 namespace llvm {
 

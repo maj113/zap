@@ -17,13 +17,13 @@
 #include "llvm/ADT/ADL.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseMapInfo.h"
+#include "llvm/ADT/Pair.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/type_traits.h"
 #include <initializer_list>
-#include <iterator>
-#include <utility>
 
 namespace llvm {
 
@@ -68,7 +68,7 @@ public:
 
   template <typename InputIt>
   DenseSetImpl(const InputIt &I, const InputIt &E)
-      : DenseSetImpl(PowerOf2Ceil(std::distance(I, E))) {
+      : DenseSetImpl(PowerOf2Ceil(detail::distance(I, E))) {
     insert(I, E);
   }
 
@@ -114,7 +114,7 @@ private:
     friend class DenseSetImpl;
 
     using MapIteratorT =
-        std::conditional_t<IsConst, typename MapTy::const_iterator,
+        conditional_t<IsConst, typename MapTy::const_iterator,
                            typename MapTy::iterator>;
 
     MapIteratorT I;
@@ -124,15 +124,15 @@ private:
     using iterator_category = std::forward_iterator_tag;
     using value_type = ValueT;
     using pointer =
-        std::conditional_t<IsConst, const value_type *, value_type *>;
+        conditional_t<IsConst, const value_type *, value_type *>;
     using reference =
-        std::conditional_t<IsConst, const value_type &, value_type &>;
+        conditional_t<IsConst, const value_type &, value_type &>;
 
     DenseSetIterator() = default;
     DenseSetIterator(MapIteratorT I) : I(I) {}
 
     // Allow conversion from iterator to const_iterator.
-    template <bool C = IsConst, typename = std::enable_if_t<C>>
+    template <bool C = IsConst, typename = enable_if_t<C>>
     DenseSetIterator(const DenseSetIterator<false> &Other) : I(Other.I) {}
 
     reference operator*() const { return I->getFirst(); }
@@ -207,24 +207,24 @@ public:
   void erase(iterator I) { return TheMap.erase(I.I); }
   void erase(const_iterator CI) { return TheMap.erase(CI.I); }
 
-  std::pair<iterator, bool> insert(const ValueT &V) {
+  Pair<iterator, bool> insert(const ValueT &V) {
     return TheMap.try_emplace(V);
   }
 
-  std::pair<iterator, bool> insert(ValueT &&V) {
-    return TheMap.try_emplace(std::move(V));
+  Pair<iterator, bool> insert(ValueT &&V) {
+    return TheMap.try_emplace(static_cast<ValueT &&>(V));
   }
 
   /// Alternative version of insert that uses a different (and possibly less
   /// expensive) key type.
   template <typename LookupKeyT>
-  std::pair<iterator, bool> insert_as(const ValueT &V,
-                                      const LookupKeyT &LookupKey) {
+  Pair<iterator, bool> insert_as(const ValueT &V, const LookupKeyT &LookupKey) {
     return TheMap.insert_as({V, detail::DenseSetEmpty()}, LookupKey);
   }
   template <typename LookupKeyT>
-  std::pair<iterator, bool> insert_as(ValueT &&V, const LookupKeyT &LookupKey) {
-    return TheMap.insert_as({std::move(V), detail::DenseSetEmpty()}, LookupKey);
+  Pair<iterator, bool> insert_as(ValueT &&V, const LookupKeyT &LookupKey) {
+    return TheMap.insert_as(
+        {static_cast<ValueT &&>(V), detail::DenseSetEmpty()}, LookupKey);
   }
 
   // Range insertion of values.

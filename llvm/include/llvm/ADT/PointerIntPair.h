@@ -16,11 +16,8 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/PointerLikeTypeTraits.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
-#include <cassert>
-#include <cstdint>
-#include <cstring>
-#include <limits>
 
 namespace llvm {
 
@@ -30,22 +27,22 @@ template <typename Ptr> struct PunnedPointer {
 
   // Asserts that allow us to let the compiler implement the destructor and
   // copy/move constructors
-  static_assert(std::is_trivially_destructible<Ptr>::value, "");
-  static_assert(std::is_trivially_copy_constructible<Ptr>::value, "");
-  static_assert(std::is_trivially_move_constructible<Ptr>::value, "");
+  static_assert(is_trivially_destructible_v<Ptr>, "");
+  static_assert(is_trivially_copy_constructible_v<Ptr>, "");
+  static_assert(is_trivially_move_constructible_v<Ptr>, "");
 
   explicit constexpr PunnedPointer(intptr_t i = 0) { *this = i; }
 
   constexpr intptr_t asInt() const {
     intptr_t R = 0;
-    std::memcpy(&R, Data, sizeof(R));
+    __builtin_memcpy(&R, Data, sizeof(R));
     return R;
   }
 
   constexpr operator intptr_t() const { return asInt(); }
 
   constexpr PunnedPointer &operator=(intptr_t V) {
-    std::memcpy(Data, &V, sizeof(Data));
+    __builtin_memcpy(Data, &V, sizeof(Data));
     return *this;
   }
 
@@ -141,7 +138,7 @@ public:
   // pointer type could be created from a const void *.
   static PointerIntPair getFromOpaqueValue(const void *V) {
     static_assert(
-        std::is_convertible_v<decltype(PtrTraits::getFromVoidPointer(V)),
+        is_convertible_v<decltype(PtrTraits::getFromVoidPointer(V)),
                               PointerTy>);
     return getFromOpaqueValue(const_cast<void *>(V));
   }
@@ -169,7 +166,7 @@ public:
 template <typename PointerT, unsigned IntBits, typename PtrTraits>
 struct PointerIntPairInfo {
   static_assert(PtrTraits::NumLowBitsAvailable <
-                    std::numeric_limits<uintptr_t>::digits,
+                    IntegerDigits<uintptr_t>,
                 "cannot use a pointer type that has all bits free");
   static_assert(IntBits <= PtrTraits::NumLowBitsAvailable,
                 "PointerIntPair with integer size too large for pointer");
@@ -252,7 +249,7 @@ struct PointerLikeTypeTraits<
 };
 
 // Allow structured bindings on PointerIntPair.
-template <std::size_t I, typename PointerTy, unsigned IntBits, typename IntType,
+template <size_t I, typename PointerTy, unsigned IntBits, typename IntType,
           typename PtrTraits, typename Info>
 decltype(auto)
 get(const PointerIntPair<PointerTy, IntBits, IntType, PtrTraits, Info> &Pair) {
@@ -270,13 +267,13 @@ template <typename PointerTy, unsigned IntBits, typename IntType,
           typename PtrTraits, typename Info>
 struct tuple_size<
     llvm::PointerIntPair<PointerTy, IntBits, IntType, PtrTraits, Info>>
-    : std::integral_constant<std::size_t, 2> {};
+    : llvm::integral_constant<size_t, 2> {};
 
-template <std::size_t I, typename PointerTy, unsigned IntBits, typename IntType,
+template <size_t I, typename PointerTy, unsigned IntBits, typename IntType,
           typename PtrTraits, typename Info>
 struct tuple_element<
     I, llvm::PointerIntPair<PointerTy, IntBits, IntType, PtrTraits, Info>>
-    : std::conditional<I == 0, PointerTy, IntType> {};
+    : llvm::conditional<I == 0, PointerTy, IntType> {};
 } // namespace std
 
 #endif // LLVM_ADT_POINTERINTPAIR_H

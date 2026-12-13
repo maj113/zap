@@ -14,13 +14,10 @@
 #define LLVM_SUPPORT_ENDIAN_H
 
 #include "llvm/ADT/bit.h"
+#include "llvm/Support/type_traits.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/SwapByteOrder.h"
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <type_traits>
 
 namespace llvm {
 namespace support {
@@ -49,11 +46,11 @@ template <typename value_type>
 }
 
 /// Read a value of a particular endianness from memory.
-template <typename value_type, std::size_t alignment = unaligned>
+template <typename value_type, size_t alignment = unaligned>
 [[nodiscard]] inline value_type read(const void *memory, endianness endian) {
   value_type ret;
 
-  memcpy(static_cast<void *>(&ret),
+  __builtin_memcpy(static_cast<void *>(&ret),
          LLVM_ASSUME_ALIGNED(
              memory, (detail::PickAlignment<value_type, alignment>::value)),
          sizeof(value_type));
@@ -62,7 +59,7 @@ template <typename value_type, std::size_t alignment = unaligned>
 
 /// Read a value of a particular endianness from a buffer, and increment the
 /// buffer past that value.
-template <typename value_type, std::size_t alignment = unaligned,
+template <typename value_type, size_t alignment = unaligned,
           typename CharT>
 [[nodiscard]] inline value_type readNext(const CharT *&memory,
                                          endianness endian) {
@@ -72,23 +69,23 @@ template <typename value_type, std::size_t alignment = unaligned,
 }
 
 template <typename value_type, endianness endian,
-          std::size_t alignment = unaligned, typename CharT>
+          size_t alignment = unaligned, typename CharT>
 [[nodiscard]] inline value_type readNext(const CharT *&memory) {
   return readNext<value_type, alignment, CharT>(memory, endian);
 }
 
 /// Write a value to memory with a particular endianness.
-template <typename value_type, std::size_t alignment = unaligned>
+template <typename value_type, size_t alignment = unaligned>
 inline void write(void *memory, value_type value, endianness endian) {
   value = byte_swap<value_type>(value, endian);
-  memcpy(LLVM_ASSUME_ALIGNED(
+  __builtin_memcpy(LLVM_ASSUME_ALIGNED(
              memory, (detail::PickAlignment<value_type, alignment>::value)),
          &value, sizeof(value_type));
 }
 
 /// Write a value of a particular endianness, and increment the buffer past that
 /// value.
-template <typename value_type, std::size_t alignment = unaligned,
+template <typename value_type, size_t alignment = unaligned,
           typename CharT>
 inline void writeNext(CharT *&memory, value_type value, endianness endian) {
   write(memory, value, endian);
@@ -96,17 +93,17 @@ inline void writeNext(CharT *&memory, value_type value, endianness endian) {
 }
 
 template <typename value_type, endianness endian,
-          std::size_t alignment = unaligned, typename CharT>
+          size_t alignment = unaligned, typename CharT>
 inline void writeNext(CharT *&memory, value_type value) {
   writeNext<value_type, alignment, CharT>(memory, value, endian);
 }
 
 template <typename value_type>
-using make_unsigned_t = std::make_unsigned_t<value_type>;
+using make_unsigned_t = make_unsigned_t<value_type>;
 
 /// Read a value of a particular endianness from memory, for a location
 /// that starts at the given bit offset within the first byte.
-template <typename value_type, endianness endian, std::size_t alignment>
+template <typename value_type, endianness endian, size_t alignment>
 [[nodiscard]] inline value_type readAtBitAlignment(const void *memory,
                                                    uint64_t startBit) {
   assert(startBit < 8);
@@ -115,7 +112,7 @@ template <typename value_type, endianness endian, std::size_t alignment>
   else {
     // Read two values and compose the result from them.
     value_type val[2];
-    memcpy(&val[0],
+    __builtin_memcpy(&val[0],
            LLVM_ASSUME_ALIGNED(
                memory, (detail::PickAlignment<value_type, alignment>::value)),
            sizeof(value_type) * 2);
@@ -141,7 +138,7 @@ template <typename value_type, endianness endian, std::size_t alignment>
 
 /// Write a value to memory with a particular endianness, for a location
 /// that starts at the given bit offset within the first byte.
-template <typename value_type, endianness endian, std::size_t alignment>
+template <typename value_type, endianness endian, size_t alignment>
 inline void writeAtBitAlignment(void *memory, value_type value,
                                 uint64_t startBit) {
   assert(startBit < 8);
@@ -150,7 +147,7 @@ inline void writeAtBitAlignment(void *memory, value_type value,
   else {
     // Read two values and shift the result into them.
     value_type val[2];
-    memcpy(&val[0],
+    __builtin_memcpy(&val[0],
            LLVM_ASSUME_ALIGNED(
                memory, (detail::PickAlignment<value_type, alignment>::value)),
            sizeof(value_type) * 2);
@@ -185,7 +182,7 @@ inline void writeAtBitAlignment(void *memory, value_type value,
     // Finally, rewrite values.
     val[0] = byte_swap<value_type>(val[0], endian);
     val[1] = byte_swap<value_type>(val[1], endian);
-    memcpy(LLVM_ASSUME_ALIGNED(
+    __builtin_memcpy(LLVM_ASSUME_ALIGNED(
                memory, (detail::PickAlignment<value_type, alignment>::value)),
            &val[0], sizeof(value_type) * 2);
   }
@@ -195,12 +192,12 @@ inline void writeAtBitAlignment(void *memory, value_type value,
 
 namespace detail {
 
-template <typename ValueType, endianness Endian, std::size_t Alignment,
-          std::size_t ALIGN = PickAlignment<ValueType, Alignment>::value>
+template <typename ValueType, endianness Endian, size_t Alignment,
+          size_t ALIGN = PickAlignment<ValueType, Alignment>::value>
 struct packed_endian_specific_integral {
   using value_type = ValueType;
   static constexpr endianness endian = Endian;
-  static constexpr std::size_t alignment = Alignment;
+  static constexpr size_t alignment = Alignment;
 
   packed_endian_specific_integral() = default;
 

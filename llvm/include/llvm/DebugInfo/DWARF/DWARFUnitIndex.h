@@ -14,6 +14,7 @@
 #include "llvm/Support/Compiler.h"
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace llvm {
 

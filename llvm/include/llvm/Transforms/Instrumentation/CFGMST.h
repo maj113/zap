@@ -317,18 +317,16 @@ public:
   // Add an edge to AllEdges with weight W.
   Edge &addEdge(BasicBlock *Src, BasicBlock *Dest, uint64_t W) {
     uint32_t Index = BBInfos.size();
-    auto Iter = BBInfos.end();
-    bool Inserted;
-    std::tie(Iter, Inserted) = BBInfos.try_emplace(Src);
-    if (Inserted) {
+    auto [SrcIter, SrcInserted] = BBInfos.try_emplace(Src);
+    if (SrcInserted) {
       // Newly inserted, update the real info.
-      Iter->second = std::make_unique<BBInfo>(Index);
+      SrcIter->second = std::make_unique<BBInfo>(Index);
       Index++;
     }
-    std::tie(Iter, Inserted) = BBInfos.try_emplace(Dest);
-    if (Inserted)
+    auto [DestIter, DestInserted] = BBInfos.try_emplace(Dest);
+    if (DestInserted)
       // Newly inserted, update the real info.
-      Iter->second = std::make_unique<BBInfo>(Index);
+      DestIter->second = std::make_unique<BBInfo>(Index);
     AllEdges.emplace_back(new Edge(Src, Dest, W));
     return *AllEdges.back();
   }

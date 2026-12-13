@@ -18,7 +18,7 @@
 #include "llvm/ADT/ilist_node_base.h"
 #include "llvm/ADT/ilist_node_options.h"
 
-#include <type_traits>
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -53,7 +53,7 @@ template <class OptionsT> class ilist_sentinel;
 // Selector for which iterator type to pick given the iterator-bits node option.
 template <class OptionsT, bool IsReverse, bool IsConst>
 using ilist_select_iterator_type =
-    std::conditional_t<OptionsT::has_iterator_bits,
+    conditional_t<OptionsT::has_iterator_bits,
                        ilist_iterator_w_bits<OptionsT, IsReverse, IsConst>,
                        ilist_iterator<OptionsT, IsReverse, IsConst>>;
 
@@ -141,10 +141,10 @@ public:
   ///
   /// Rather than using static_assert to enforce the API is not called when
   /// configured with is_sentinel_tracking_explicit=false, the method is
-  /// conditionally provided using std::enable_if.  This way, clients of
+  /// conditionally provided using enable_if.  This way, clients of
   /// ilist_node_impl can be fully instantiated for DLLExport on Windows.
   template <typename T = OptionsT>
-  std::enable_if_t<T::is_sentinel_tracking_explicit, bool> isSentinel() const {
+  enable_if_t<T::is_sentinel_tracking_explicit, bool> isSentinel() const {
     return node_base_type::isSentinel();
   }
 };

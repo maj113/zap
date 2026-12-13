@@ -10,9 +10,9 @@
 #define LLVM_ADT_ITERATOR_H
 
 #include "llvm/ADT/iterator_range.h"
+#include "llvm/Support/type_traits.h"
 #include <cstddef>
 #include <iterator>
-#include <type_traits>
 #include <utility>
 
 namespace llvm {
@@ -227,12 +227,12 @@ template <
     typename T = typename std::iterator_traits<WrappedIteratorT>::value_type,
     typename DifferenceTypeT =
         typename std::iterator_traits<WrappedIteratorT>::difference_type,
-    typename PointerT = std::conditional_t<
-        std::is_same<T, typename std::iterator_traits<
+    typename PointerT = conditional_t<
+        is_same<T, typename std::iterator_traits<
                             WrappedIteratorT>::value_type>::value,
         typename std::iterator_traits<WrappedIteratorT>::pointer, T *>,
-    typename ReferenceT = std::conditional_t<
-        std::is_same<T, typename std::iterator_traits<
+    typename ReferenceT = conditional_t<
+        is_same<T, typename std::iterator_traits<
                             WrappedIteratorT>::value_type>::value,
         typename std::iterator_traits<WrappedIteratorT>::reference, T &>>
 class iterator_adaptor_base
@@ -271,7 +271,7 @@ public:
   }
   using BaseT::operator-;
   template <bool Enabled = BaseT::IsRandomAccess,
-            typename = std::enable_if_t<Enabled>>
+            typename = enable_if_t<Enabled>>
   difference_type operator-(const DerivedT &RHS) const {
     static_assert(
         BaseT::IsRandomAccess,
@@ -320,8 +320,8 @@ public:
 ///   using iterator = pointee_iterator<SmallVectorImpl<T *>::iterator>;
 /// \endcode
 template <typename WrappedIteratorT,
-          typename T = std::remove_reference_t<decltype(
-              **std::declval<WrappedIteratorT>())>>
+          typename T = remove_reference_t<decltype(
+              **declval<WrappedIteratorT>())>>
 struct pointee_iterator
     : iterator_adaptor_base<
           pointee_iterator<WrappedIteratorT, T>, WrappedIteratorT,
@@ -336,7 +336,7 @@ struct pointee_iterator
 };
 
 template <typename RangeT, typename WrappedIteratorT =
-                               decltype(std::begin(std::declval<RangeT>()))>
+                               decltype(std::begin(declval<RangeT>()))>
 iterator_range<pointee_iterator<WrappedIteratorT>>
 make_pointee_range(RangeT &&Range) {
   using PointeeIteratorT = pointee_iterator<WrappedIteratorT>;
@@ -345,7 +345,7 @@ make_pointee_range(RangeT &&Range) {
 }
 
 template <typename WrappedIteratorT,
-          typename T = decltype(&*std::declval<WrappedIteratorT>())>
+          typename T = decltype(&*declval<WrappedIteratorT>())>
 class pointer_iterator
     : public iterator_adaptor_base<
           pointer_iterator<WrappedIteratorT, T>, WrappedIteratorT,
@@ -363,7 +363,7 @@ public:
 };
 
 template <typename RangeT, typename WrappedIteratorT =
-                               decltype(std::begin(std::declval<RangeT>()))>
+                               decltype(std::begin(declval<RangeT>()))>
 iterator_range<pointer_iterator<WrappedIteratorT>>
 make_pointer_range(RangeT &&Range) {
   using PointerIteratorT = pointer_iterator<WrappedIteratorT>;
@@ -372,9 +372,9 @@ make_pointer_range(RangeT &&Range) {
 }
 
 template <typename WrappedIteratorT,
-          typename T1 = std::remove_reference_t<decltype(
-              **std::declval<WrappedIteratorT>())>,
-          typename T2 = std::add_pointer_t<T1>>
+          typename T1 = remove_reference_t<decltype(
+              **declval<WrappedIteratorT>())>,
+          typename T2 = add_pointer_t<T1>>
 using raw_pointer_iterator =
     pointer_iterator<pointee_iterator<WrappedIteratorT, T1>, T2>;
 

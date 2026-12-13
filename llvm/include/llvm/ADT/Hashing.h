@@ -45,19 +45,10 @@
 
 #include "llvm/ADT/ADL.h"
 #include "llvm/Config/abi-breaking.h"
-#include "llvm/Support/DataTypes.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
 #include "llvm/Support/xxhash.h"
-#include <algorithm>
-#include <array>
-#include <cassert>
-#include <cstring>
-#include <memory>
-#include <optional>
-#include <string>
-#include <tuple>
-#include <utility>
 
 namespace llvm {
 template <typename T, typename Enable> struct DenseMapInfo;
@@ -109,27 +100,40 @@ public:
 /// differing argument types even if they would implicit promote to a common
 /// type without changing the value.
 template <typename T>
-std::enable_if_t<is_integral_or_enum<T>::value, hash_code> hash_value(T value);
+enable_if_t<is_integral_or_enum<T>::value, hash_code> hash_value(T value);
 
 /// Compute a hash_code for a pointer's address.
 ///
 /// N.B.: This hashes the *address*. Not the value and not the type.
 template <typename T> hash_code hash_value(const T *ptr);
 
-/// Compute a hash_code for a pair of objects.
-template <typename T, typename U>
-hash_code hash_value(const std::pair<T, U> &arg);
+/// Compute a hash_code for a pair of objects (a std::pair).
+template <typename Pair>
+enable_if_t<detail::IsPair<Pair>, hash_code> hash_value(const Pair &arg);
 
 /// Compute a hash_code for a tuple.
-template <typename... Ts>
-hash_code hash_value(const std::tuple<Ts...> &arg);
+template <typename Tuple>
+enable_if_t<detail::IsTuple<Tuple>, hash_code> hash_value(const Tuple &arg);
+
+/// Compute a hash_code for an optional.
+template <typename Optional>
+enable_if_t<detail::IsOptional<Optional>, hash_code>
+hash_value(const Optional &arg);
+
+namespace detail {
+/// A std::basic_string: a string type with traits_type, allocator_type and
+/// c_str().
+template <typename S, typename = void> inline constexpr bool IsStdString = false;
+template <typename S>
+inline constexpr bool IsStdString<
+    S, void_t<typename S::traits_type, typename S::allocator_type,
+              decltype(declval<const S &>().c_str())>> = true;
+} // end namespace detail
 
 /// Compute a hash_code for a standard string.
-template <typename T>
-hash_code hash_value(const std::basic_string<T> &arg);
-
-/// Compute a hash_code for a standard string.
-template <typename T> hash_code hash_value(const std::optional<T> &arg);
+template <typename String>
+enable_if_t<detail::IsStdString<String>, hash_code>
+hash_value(const String &arg);
 
 // All of the implementation details of actually computing the various hash
 // code values are held within this namespace. These routines are included in
@@ -174,10 +178,10 @@ inline hash_code combine_bytes(const char *data, size_t len) {
 // for equality. For all the platforms we care about, this holds for integers
 // and pointers, but there are platforms where it doesn't and we would like to
 // support user-defined types which happen to satisfy this property.
-template <typename T>
-struct is_hashable_data : std::bool_constant<((is_integral_or_enum<T>::value ||
-                                               std::is_pointer<T>::value) &&
-                                              64 % sizeof(T) == 0)> {};
+template <typename T, typename = void>
+struct is_hashable_data
+    : bool_constant<((is_integral_or_enum<T>::value || is_pointer_v<T>) &&
+                     64 % sizeof(T) == 0)> {};
 
 template <typename T> struct is_hashable_data<const T> : is_hashable_data<T> {};
 
@@ -185,12 +189,12 @@ template <typename T> struct is_hashable_data<const T> : is_hashable_data<T> {};
 // is no alignment-derived padding in the pair. This is a bit of a lie because
 // std::pair isn't truly POD, but it's close enough in all reasonable
 // implementations for our use case of hashing the underlying data.
-template <typename T, typename U>
-struct is_hashable_data<std::pair<T, U>>
-    : std::bool_constant<(is_hashable_data<T>::value &&
-                          is_hashable_data<U>::value &&
-                          (sizeof(T) + sizeof(U)) == sizeof(std::pair<T, U>))> {
-};
+template <typename Pair>
+struct is_hashable_data<Pair, enable_if_t<::llvm::detail::IsPair<Pair>>>
+    : bool_constant<(is_hashable_data<typename Pair::first_type>::value &&
+                     is_hashable_data<typename Pair::second_type>::value &&
+                     (sizeof(typename Pair::first_type) +
+                      sizeof(typename Pair::second_type)) == sizeof(Pair))> {};
 
 /// Helper to get the hashable data representation for a type.
 template <typename T> auto get_hashable_data(const T &value) {
@@ -219,7 +223,6 @@ template <typename T> auto get_hashable_data(const T &value) {
 template <typename InputIteratorT>
 hash_code hash_combine_range_impl(InputIteratorT first, InputIteratorT last) {
   alignas(uint64_t) char stack_buf[256];
-  std::unique_ptr<char[]> heap_buf;
   char *buf = stack_buf;
   size_t cap = sizeof(stack_buf);
   size_t len = 0;
@@ -229,19 +232,22 @@ hash_code hash_combine_range_impl(InputIteratorT first, InputIteratorT last) {
       size_t new_cap = cap * 2;
       while (new_cap < len + sizeof(data))
         new_cap *= 2;
-      // `new char[]` default-initializes (no zero-fill); make_unique would
-      // value-initialize, which is wasted work for a buffer about to be
-      // overwritten.
-      std::unique_ptr<char[]> new_buf(new char[new_cap]);
-      std::memcpy(new_buf.get(), buf, len);
-      heap_buf = std::move(new_buf);
-      buf = heap_buf.get();
+      // `new char[]` default-initializes (no zero-fill): the buffer is about
+      // to be overwritten.
+      char *new_buf = new char[new_cap];
+      __builtin_memcpy(new_buf, buf, len);
+      if (buf != stack_buf)
+        delete[] buf;
+      buf = new_buf;
       cap = new_cap;
     }
-    std::memcpy(buf + len, &data, sizeof(data));
+    __builtin_memcpy(buf + len, &data, sizeof(data));
     len += sizeof(data);
   }
-  return combine_bytes(buf, len);
+  hash_code result = combine_bytes(buf, len);
+  if (buf != stack_buf)
+    delete[] buf;
+  return result;
 }
 
 /// Implement the combining of integral values into a hash_code.
@@ -253,7 +259,7 @@ hash_code hash_combine_range_impl(InputIteratorT first, InputIteratorT last) {
 /// are stored in contiguous memory, this routine avoids copying each value
 /// and directly reads from the underlying memory.
 template <typename ValueT>
-std::enable_if_t<is_hashable_data<ValueT>::value, hash_code>
+enable_if_t<is_hashable_data<ValueT>::value, hash_code>
 hash_combine_range_impl(ValueT *first, ValueT *last) {
   return combine_bytes(reinterpret_cast<const char *>(first),
                        size_t(last - first) * sizeof(ValueT));
@@ -262,14 +268,14 @@ hash_combine_range_impl(ValueT *first, ValueT *last) {
 /// Sum of `sizeof(get_hashable_data(arg))` across a parameter pack.
 template <typename... Ts> constexpr size_t total_hashable_size() {
   return (size_t(0) + ... +
-          sizeof(decltype(get_hashable_data(std::declval<Ts>()))));
+          sizeof(decltype(get_hashable_data(declval<Ts>()))));
 }
 
 /// Copy `get_hashable_data(arg)` into `buf` at offset `off`, advancing `off`.
 template <typename T>
 inline void store_hashable_data(char *buf, size_t &off, const T &arg) {
   auto data = get_hashable_data(arg);
-  std::memcpy(buf + off, &data, sizeof(data));
+  __builtin_memcpy(buf + off, &data, sizeof(data));
   off += sizeof(data);
 }
 
@@ -308,10 +314,10 @@ template <typename... Ts> hash_code hash_combine(const Ts &...args) {
   constexpr size_t Total = hashing::detail::total_hashable_size<Ts...>();
   // Round up so `data()` is non-null when Total == 0; combine_bytes won't
   // read the buffer in that case (len=0 short-circuits in xxh3_64bits).
-  std::array<char, std::max<size_t>(1, Total)> buf{};
+  char buf[Total ? Total : 1] = {};
   [[maybe_unused]] size_t off = 0;
-  (hashing::detail::store_hashable_data(buf.data(), off, args), ...);
-  return hashing::detail::combine_bytes(buf.data(), Total);
+  (hashing::detail::store_hashable_data(buf, off, args), ...);
+  return hashing::detail::combine_bytes(buf, Total);
 }
 
 // Implementation details for implementations of hash_value overloads provided
@@ -338,7 +344,7 @@ inline hash_code hash_integer_value(uint64_t value) {
 // Declared and documented above, but defined here so that any of the hashing
 // infrastructure is available.
 template <typename T>
-std::enable_if_t<is_integral_or_enum<T>::value, hash_code> hash_value(T value) {
+enable_if_t<is_integral_or_enum<T>::value, hash_code> hash_value(T value) {
   return ::llvm::hashing::detail::hash_integer_value(
       static_cast<uint64_t>(value));
 }
@@ -352,24 +358,37 @@ template <typename T> hash_code hash_value(const T *ptr) {
 
 // Declared and documented above, but defined here so that any of the hashing
 // infrastructure is available.
-template <typename T, typename U>
-hash_code hash_value(const std::pair<T, U> &arg) {
+template <typename Pair>
+enable_if_t<detail::IsPair<Pair>, hash_code> hash_value(const Pair &arg) {
   return hash_combine(arg.first, arg.second);
 }
 
-template <typename... Ts> hash_code hash_value(const std::tuple<Ts...> &arg) {
-  return std::apply([](const auto &...xs) { return hash_combine(xs...); }, arg);
+namespace hashing::detail {
+template <typename Tuple, size_t... Is>
+hash_code hash_tuple(const Tuple &arg, index_sequence<Is...>) {
+  using ::llvm::detail::get;
+  return hash_combine(get<Is>(arg)...);
+}
+} // namespace hashing::detail
+
+template <typename Tuple>
+enable_if_t<detail::IsTuple<Tuple>, hash_code> hash_value(const Tuple &arg) {
+  return hashing::detail::hash_tuple(
+      arg, make_index_sequence<std::tuple_size<Tuple>::value>{});
+}
+
+template <typename Optional>
+enable_if_t<detail::IsOptional<Optional>, hash_code>
+hash_value(const Optional &arg) {
+  return arg ? hash_combine(true, *arg) : hash_value(false);
 }
 
 // Declared and documented above, but defined here so that any of the hashing
 // infrastructure is available.
-template <typename T>
-hash_code hash_value(const std::basic_string<T> &arg) {
+template <typename String>
+enable_if_t<detail::IsStdString<String>, hash_code>
+hash_value(const String &arg) {
   return hash_combine_range(arg);
-}
-
-template <typename T> hash_code hash_value(const std::optional<T> &arg) {
-  return arg ? hash_combine(true, *arg) : hash_value(false);
 }
 
 template <> struct DenseMapInfo<hash_code, void> {
@@ -382,15 +401,5 @@ template <> struct DenseMapInfo<hash_code, void> {
 };
 
 } // namespace llvm
-
-/// Implement std::hash so that hash_code can be used in STL containers.
-namespace std {
-
-template<>
-struct hash<llvm::hash_code> {
-  constexpr size_t operator()(llvm::hash_code const &Val) const { return Val; }
-};
-
-} // namespace std;
 
 #endif

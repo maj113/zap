@@ -16,21 +16,11 @@
 
 #include "llvm/ADT/ADL.h"
 #include "llvm/ADT/DenseMapInfo.h"
+#include "llvm/ADT/ReverseIterator.h"
 #include "llvm/Support/Compiler.h"
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <functional>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 #include <initializer_list>
-#include <iterator>
-#include <limits>
-#include <memory>
-#include <new>
-#include <type_traits>
-#include <utility>
 
 namespace llvm {
 
@@ -38,13 +28,10 @@ template <typename T> class ArrayRef;
 
 template <typename IteratorT> class iterator_range;
 
-template <class Iterator, class Tag>
-using HasIteratorTag = std::is_convertible<
-    typename std::iterator_traits<Iterator>::iterator_category, Tag>;
 
 template <class Iterator>
 using EnableIfConvertibleToInputIterator =
-    std::enable_if_t<HasIteratorTag<Iterator, std::input_iterator_tag>::value>;
+    enable_if_t<detail::HasIteratorTag<Iterator, std::input_iterator_tag>>;
 
 /// This is all the stuff common to all SmallVectors.
 ///
@@ -60,9 +47,7 @@ protected:
   Size_T Size = 0, Capacity;
 
   /// The maximum value of the Size_T used.
-  static constexpr size_t SizeTypeMax() {
-    return std::numeric_limits<Size_T>::max();
-  }
+  static constexpr size_t SizeTypeMax() { return IntegerMax<Size_T>; }
 
   SmallVectorBase() = delete;
   SmallVectorBase(void *FirstEl, size_t TotalCapacity)
@@ -108,8 +93,7 @@ protected:
 
 template <class T>
 using SmallVectorSizeType =
-    std::conditional_t<sizeof(T) < 4 && sizeof(void *) >= 8, uint64_t,
-                       uint32_t>;
+    conditional_t<sizeof(T) < 4 && sizeof(void *) >= 8, uint64_t, uint32_t>;
 
 /// Figure out the offset of the first element.
 template <class T, typename = void> struct SmallVectorAlignmentAndSize {
@@ -157,9 +141,10 @@ protected:
 
   /// Return true if V is an internal reference to the given range.
   bool isReferenceToRange(const void *V, const void *First, const void *Last) const {
-    // Use std::less to avoid UB.
-    std::less<> LessThan;
-    return !LessThan(V, First) && LessThan(V, Last);
+    // Compare addresses, as std::less does, to avoid UB.
+    uintptr_t A = reinterpret_cast<uintptr_t>(V);
+    return !(A < reinterpret_cast<uintptr_t>(First)) &&
+           A < reinterpret_cast<uintptr_t>(Last);
   }
 
   /// Return true if V is an internal reference to this vector.
@@ -170,10 +155,11 @@ protected:
   /// Return true if First and Last form a valid (possibly empty) range in this
   /// vector's storage.
   bool isRangeInStorage(const void *First, const void *Last) const {
-    // Use std::less to avoid UB.
-    std::less<> LessThan;
-    return !LessThan(First, this->begin()) && !LessThan(Last, First) &&
-           !LessThan(this->end(), Last);
+    // Compare addresses, as std::less does, to avoid UB.
+    uintptr_t F = reinterpret_cast<uintptr_t>(First);
+    uintptr_t L = reinterpret_cast<uintptr_t>(Last);
+    return !(F < reinterpret_cast<uintptr_t>(this->begin())) && !(L < F) &&
+           !(reinterpret_cast<uintptr_t>(this->end()) < L);
   }
 
   /// Return true unless Elt will be invalidated by resizing the vector to
@@ -207,10 +193,9 @@ protected:
   /// Check whether any part of the range will be invalidated by clearing.
   template <class ItTy>
   void assertSafeToReferenceAfterClear(ItTy From, ItTy To) {
-    if constexpr (std::is_pointer_v<ItTy> &&
-                  std::is_same_v<
-                      std::remove_const_t<std::remove_pointer_t<ItTy>>,
-                      std::remove_const_t<T>>) {
+    if constexpr (is_pointer_v<ItTy> &&
+                  is_same_v<remove_const_t<remove_pointer_t<ItTy>>,
+                            remove_const_t<T>>) {
       if (From == To)
         return;
       this->assertSafeToReferenceAfterResize(From, 0);
@@ -222,9 +207,8 @@ protected:
 
   /// Check whether any part of the range will be invalidated by growing.
   template <class ItTy> void assertSafeToAddRange(ItTy From, ItTy To) {
-    if constexpr (std::is_pointer_v<ItTy> &&
-                  std::is_same_v<std::remove_cv_t<std::remove_pointer_t<ItTy>>,
-                                 T>) {
+    if constexpr (is_pointer_v<ItTy> &&
+                  is_same_v<remove_cv_t<remove_pointer_t<ItTy>>, T>) {
       if (From == To)
         return;
       this->assertSafeToAdd(From, To - From);
@@ -255,6 +239,58 @@ protected:
     return ReferencesStorage ? This->begin() + Index : &Elt;
   }
 
+  /// Construct \p N copies of \p Elt in the uninitialized memory at \p Dest.
+  static void uninitialized_fill_n(T *Dest, size_t N, const T &Elt) {
+    for (; N; --N, ++Dest)
+      ::new ((void *)Dest, PlacementNew) T(Elt);
+  }
+
+  /// Assign \p Elt to the \p N elements at \p Dest.
+  static void fill_n(T *Dest, size_t N, const T &Elt) {
+    for (; N; --N, ++Dest)
+      *Dest = Elt;
+  }
+
+  /// Move-assign [I, E) to the elements from \p Dest on, front to back, and
+  /// return the end of the assigned elements.
+  static T *move_assign(T *I, T *E, T *Dest) {
+    for (; I != E; ++I, ++Dest)
+      *Dest = static_cast<T &&>(*I);
+    return Dest;
+  }
+
+  /// Move-assign [I, E) to the elements ending at \p DestEnd, back to front.
+  static void move_assign_backward(T *I, T *E, T *DestEnd) {
+    while (E != I)
+      *--DestEnd = static_cast<T &&>(*--E);
+  }
+
+  /// Copy-assign [I, E) to the elements from \p Dest on and return the end of
+  /// the assigned elements.
+  template <typename ItTy> static T *copy_assign(ItTy I, ItTy E, T *Dest) {
+    for (; I != E; ++I, ++Dest)
+      *Dest = *I;
+    return Dest;
+  }
+
+  static void swap_elements(T &A, T &B) {
+    T Tmp(static_cast<T &&>(A));
+    A = static_cast<T &&>(B);
+    B = static_cast<T &&>(Tmp);
+  }
+
+  static void reverse_elements(T *First, T *Last) {
+    for (; First != Last && First != --Last; ++First)
+      swap_elements(*First, *Last);
+  }
+
+  /// Rotate [First, Last) so that \p Middle becomes the first element.
+  static void rotate(T *First, T *Middle, T *Last) {
+    reverse_elements(First, Middle);
+    reverse_elements(Middle, Last);
+    reverse_elements(First, Last);
+  }
+
 public:
   using size_type = size_t;
   using difference_type = ptrdiff_t;
@@ -262,8 +298,8 @@ public:
   using iterator = T *;
   using const_iterator = const T *;
 
-  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
-  using reverse_iterator = std::reverse_iterator<iterator>;
+  using const_reverse_iterator = ReverseIterator<const T>;
+  using reverse_iterator = ReverseIterator<T>;
 
   using reference = T &;
   using const_reference = const T &;
@@ -288,7 +324,9 @@ public:
 
   size_type size_in_bytes() const { return size() * sizeof(T); }
   size_type max_size() const {
-    return std::min(this->SizeTypeMax(), size_type(-1) / sizeof(T));
+    return this->SizeTypeMax() < size_type(-1) / sizeof(T)
+               ? this->SizeTypeMax()
+               : size_type(-1) / sizeof(T);
   }
 
   size_t capacity_in_bytes() const { return capacity() * sizeof(T); }
@@ -334,9 +372,9 @@ public:
 /// copy these types with memcpy, there is no way for the type to observe this.
 /// This catches the important case of std::pair<POD, POD>, which is not
 /// trivially assignable.
-template <typename T, bool = (std::is_trivially_copy_constructible<T>::value) &&
-                             (std::is_trivially_move_constructible<T>::value) &&
-                             std::is_trivially_destructible<T>::value>
+template <typename T, bool = __is_trivially_constructible(T, const T &) &&
+                             __is_trivially_constructible(T, T &&) &&
+                             __is_trivially_destructible(T)>
 class SmallVectorTemplateBase : public SmallVectorTemplateCommon<T> {
   friend class SmallVectorTemplateCommon<T>;
 
@@ -358,14 +396,17 @@ protected:
   /// constructing elements as needed.
   template<typename It1, typename It2>
   static void uninitialized_move(It1 I, It1 E, It2 Dest) {
-    std::uninitialized_move(I, E, Dest);
+    for (; I != E; ++I, ++Dest)
+      ::new ((void *)&*Dest, PlacementNew)
+          T(static_cast<remove_reference_t<decltype(*I)> &&>(*I));
   }
 
   /// Copy the range [I, E) onto the uninitialized memory starting with "Dest",
   /// constructing elements as needed.
   template<typename It1, typename It2>
   static void uninitialized_copy(It1 I, It1 E, It2 Dest) {
-    std::uninitialized_copy(I, E, Dest);
+    for (; I != E; ++I, ++Dest)
+      ::new ((void *)&*Dest, PlacementNew) T(*I);
   }
 
   /// Grow the allocated memory (without initializing new elements), doubling
@@ -397,14 +438,14 @@ protected:
         this->reserveForParamAndGetAddressImpl(this, Elt, N));
   }
 
-  static T &&forward_value_param(T &&V) { return std::move(V); }
+  static T &&forward_value_param(T &&V) { return static_cast<T &&>(V); }
   static const T &forward_value_param(const T &V) { return V; }
 
   void growAndAssign(size_t NumElts, const T &Elt) {
     // Grow manually in case Elt is an internal reference.
     size_t NewCapacity;
     T *NewElts = mallocForGrow(NumElts, NewCapacity);
-    std::uninitialized_fill_n(NewElts, NumElts, Elt);
+    this->uninitialized_fill_n(NewElts, NumElts, Elt);
     this->destroy_range(this->begin(), this->end());
     takeAllocationForGrow(NewElts, NewCapacity);
     this->set_size(NumElts);
@@ -414,7 +455,8 @@ protected:
     // Grow manually in case one of Args is an internal reference.
     size_t NewCapacity;
     T *NewElts = mallocForGrow(0, NewCapacity);
-    ::new ((void *)(NewElts + this->size())) T(std::forward<ArgTypes>(Args)...);
+    ::new ((void *)(NewElts + this->size()), PlacementNew)
+        T(static_cast<ArgTypes &&>(Args)...);
     moveElementsForGrow(NewElts);
     takeAllocationForGrow(NewElts, NewCapacity);
     this->set_size(this->size() + 1);
@@ -424,13 +466,13 @@ protected:
 public:
   void push_back(const T &Elt) {
     const T *EltPtr = reserveForParamAndGetAddress(Elt);
-    ::new ((void *)this->end()) T(*EltPtr);
+    ::new ((void *)this->end(), PlacementNew) T(*EltPtr);
     this->set_size(this->size() + 1);
   }
 
   void push_back(T &&Elt) {
     T *EltPtr = reserveForParamAndGetAddress(Elt);
-    ::new ((void *)this->end()) T(::std::move(*EltPtr));
+    ::new ((void *)this->end(), PlacementNew) T(static_cast<T &&>(*EltPtr));
     this->set_size(this->size() + 1);
   }
 
@@ -474,7 +516,7 @@ void SmallVectorTemplateBase<T, TriviallyCopyable>::takeAllocationForGrow(
     T *NewElts, size_t NewCapacity) {
   // If this wasn't grown from the inline copy, deallocate the old space.
   if (!this->isSmall())
-    free(this->begin());
+    __builtin_free(this->begin());
 
   this->set_allocation_range(NewElts, NewCapacity);
 }
@@ -494,7 +536,7 @@ protected:
 
   /// Either const T& or T, depending on whether it's cheap enough to take
   /// parameters by value.
-  using ValueParamT = std::conditional_t<TakesParamByValue, T, const T &>;
+  using ValueParamT = conditional_t<TakesParamByValue, T, const T &>;
 
   SmallVectorTemplateBase(size_t SizeArg)
       : SmallVectorTemplateCommon<T>(SizeArg) {}
@@ -514,19 +556,19 @@ protected:
   /// starting with "Dest", constructing elements into it as needed.
   template <typename It1, typename It2>
   static void uninitialized_copy(It1 I, It1 E, It2 Dest) {
-    if constexpr (std::is_pointer_v<It1> && std::is_pointer_v<It2> &&
-                  std::is_same_v<
-                      std::remove_const_t<std::remove_pointer_t<It1>>,
-                      std::remove_pointer_t<It2>>) {
+    if constexpr (is_pointer_v<It1> && is_pointer_v<It2> &&
+                  is_same_v<remove_const_t<remove_pointer_t<It1>>,
+                            remove_pointer_t<It2>>) {
       // Use memcpy for PODs iterated by pointers (which includes SmallVector
-      // iterators): std::uninitialized_copy optimizes to memmove, but we can
-      // use memcpy here. Note that I and E are iterators and thus might be
-      // invalid for memcpy if they are equal.
+      // iterators). Note that I and E are iterators and thus might be invalid
+      // for memcpy if they are equal.
       if (I != E)
-        std::memcpy(reinterpret_cast<void *>(Dest), I, (E - I) * sizeof(T));
+        __builtin_memcpy(reinterpret_cast<void *>(Dest), I,
+                         (E - I) * sizeof(T));
     } else {
-      // Arbitrary iterator types; just use the basic implementation.
-      std::uninitialized_copy(I, E, Dest);
+      // Arbitrary iterator types: construct each element.
+      for (; I != E; ++I, ++Dest)
+        ::new ((void *)&*Dest, PlacementNew) T(*I);
     }
   }
 
@@ -555,7 +597,7 @@ protected:
     // reference invalidation problems without losing the realloc optimization.
     this->set_size(0);
     this->grow(NumElts);
-    std::uninitialized_fill_n(this->begin(), NumElts, Elt);
+    this->uninitialized_fill_n(this->begin(), NumElts, Elt);
     this->set_size(NumElts);
   }
 
@@ -563,7 +605,7 @@ protected:
     // Use push_back with a copy in case Args has an internal reference,
     // side-stepping reference invalidation problems without losing the realloc
     // optimization.
-    push_back(T(std::forward<ArgTypes>(Args)...));
+    push_back(T(static_cast<ArgTypes &&>(Args)...));
     return this->back();
   }
 
@@ -573,7 +615,7 @@ protected:
     // Copy in case Elt is an internal reference invalidated by grow.
     T Tmp = Elt;
     this->grow(this->size() + 1);
-    std::memcpy(reinterpret_cast<void *>(this->end()), &Tmp, sizeof(T));
+    __builtin_memcpy(reinterpret_cast<void *>(this->end()), &Tmp, sizeof(T));
     this->set_size(this->size() + 1);
   }
 
@@ -581,7 +623,7 @@ public:
   void push_back(ValueParamT Elt) {
     if (LLVM_UNLIKELY(this->size() >= this->capacity()))
       return growAndPushBack(Elt);
-    std::memcpy(reinterpret_cast<void *>(this->end()), &Elt, sizeof(T));
+    __builtin_memcpy(reinterpret_cast<void *>(this->end()), &Elt, sizeof(T));
     this->set_size(this->size() + 1);
   }
 
@@ -611,7 +653,7 @@ protected:
   void assignRemote(SmallVectorImpl &&RHS) {
     this->destroy_range(this->begin(), this->end());
     if (!this->isSmall())
-      free(this->begin());
+      __builtin_free(this->begin());
     this->BeginX = RHS.BeginX;
     this->Size = RHS.Size;
     this->Capacity = RHS.Capacity;
@@ -621,7 +663,7 @@ protected:
   void moveConstructFrom(SmallVectorImpl &&RHS) {
     assert(this->empty() && "move construction requires an empty vector");
     if (!RHS.isSmall()) {
-      assignRemote(std::move(RHS));
+      assignRemote(static_cast<SmallVectorImpl &&>(RHS));
       return;
     }
 
@@ -638,7 +680,7 @@ protected:
     // Subclass has already destructed this vector's elements.
     // If this wasn't grown from the inline copy, deallocate the old space.
     if (!this->isSmall())
-      free(this->begin());
+      __builtin_free(this->begin());
   }
 
 public:
@@ -665,9 +707,9 @@ private:
     this->reserve(N);
     for (auto I = this->end(), E = this->begin() + N; I != E; ++I)
       if (ForOverwrite)
-        new (&*I) T;
+        ::new (&*I, PlacementNew) T;
       else
-        new (&*I) T();
+        ::new (&*I, PlacementNew) T();
     this->set_size(N);
   }
 
@@ -708,7 +750,7 @@ public:
   }
 
   [[nodiscard]] T pop_back_val() {
-    T Result = ::std::move(this->back());
+    T Result = static_cast<T &&>(this->back());
     this->pop_back();
     return Result;
   }
@@ -718,9 +760,9 @@ public:
   /// Add the specified range to the end of the SmallVector.
   template <typename ItTy, typename = EnableIfConvertibleToInputIterator<ItTy>>
   void append(ItTy in_start, ItTy in_end) {
-    if constexpr (HasIteratorTag<ItTy, std::forward_iterator_tag>::value) {
+    if constexpr (detail::HasIteratorTag<ItTy, std::forward_iterator_tag>) {
       this->assertSafeToAddRange(in_start, in_end);
-      size_type NumInputs = std::distance(in_start, in_end);
+      size_type NumInputs = detail::distance(in_start, in_end);
       this->reserve(this->size() + NumInputs);
       this->uninitialized_copy(in_start, in_end, this->end());
       this->set_size(this->size() + NumInputs);
@@ -734,7 +776,7 @@ public:
   /// Append \p NumInputs copies of \p Elt to the end.
   void append(size_type NumInputs, ValueParamT Elt) {
     const T *EltPtr = this->reserveForParamAndGetAddress(Elt, NumInputs);
-    std::uninitialized_fill_n(this->end(), NumInputs, *EltPtr);
+    this->uninitialized_fill_n(this->end(), NumInputs, *EltPtr);
     this->set_size(this->size() + NumInputs);
   }
 
@@ -752,9 +794,10 @@ public:
     }
 
     // Assign over existing elements.
-    std::fill_n(this->begin(), std::min(NumElts, this->size()), Elt);
+    this->fill_n(this->begin(), NumElts < this->size() ? NumElts : this->size(),
+                 Elt);
     if (NumElts > this->size())
-      std::uninitialized_fill_n(this->end(), NumElts - this->size(), Elt);
+      this->uninitialized_fill_n(this->end(), NumElts - this->size(), Elt);
     else if (NumElts < this->size())
       this->destroy_range(this->begin() + NumElts, this->end());
     this->set_size(NumElts);
@@ -777,8 +820,7 @@ public:
 
   void assign(const SmallVectorImpl &RHS) { assign(RHS.begin(), RHS.end()); }
 
-  template <typename U,
-            typename = std::enable_if_t<std::is_convertible_v<U, T>>>
+  template <typename U, typename = enable_if_t<is_convertible_v<U, T>>>
   void assign(ArrayRef<U> AR) {
     assign(AR.begin(), AR.end());
   }
@@ -791,7 +833,7 @@ public:
 
     iterator N = I;
     // Shift all elts down one.
-    std::move(I+1, this->end(), I);
+    this->move_assign(I + 1, this->end(), I);
     // Drop the last elt.
     this->pop_back();
     return(N);
@@ -806,7 +848,7 @@ public:
 
     iterator N = S;
     // Shift all elts down.
-    iterator I = std::move(E, this->end(), S);
+    iterator I = this->move_assign(E, this->end(), S);
     // Drop the last elts.
     this->destroy_range(I, this->end());
     this->set_size(I - this->begin());
@@ -816,13 +858,11 @@ public:
 private:
   template <class ArgType> iterator insert_one_impl(iterator I, ArgType &&Elt) {
     // Callers ensure that ArgType is derived from T.
-    static_assert(
-        std::is_same<std::remove_const_t<std::remove_reference_t<ArgType>>,
-                     T>::value,
-        "ArgType must be derived from T!");
+    static_assert(is_same_v<remove_const_t<remove_reference_t<ArgType>>, T>,
+                  "ArgType must be derived from T!");
 
     if (I == this->end()) {  // Important special case for empty vector.
-      this->push_back(::std::forward<ArgType>(Elt));
+      this->push_back(static_cast<ArgType &&>(Elt));
       return this->end()-1;
     }
 
@@ -830,29 +870,30 @@ private:
 
     // Grow if necessary.
     size_t Index = I - this->begin();
-    std::remove_reference_t<ArgType> *EltPtr =
+    remove_reference_t<ArgType> *EltPtr =
         this->reserveForParamAndGetAddress(Elt);
     I = this->begin() + Index;
 
-    ::new ((void*) this->end()) T(::std::move(this->back()));
+    ::new ((void *)this->end(), PlacementNew)
+        T(static_cast<T &&>(this->back()));
     // Push everything else over.
-    std::move_backward(I, this->end()-1, this->end());
+    this->move_assign_backward(I, this->end() - 1, this->end());
     this->set_size(this->size() + 1);
 
     // If we just moved the element we're inserting, be sure to update
     // the reference (never happens if TakesParamByValue).
-    static_assert(!TakesParamByValue || std::is_same<ArgType, T>::value,
+    static_assert(!TakesParamByValue || is_same_v<ArgType, T>,
                   "ArgType must be 'T' when taking by value!");
     if (!TakesParamByValue && this->isReferenceToRange(EltPtr, I, this->end()))
       ++EltPtr;
 
-    *I = ::std::forward<ArgType>(*EltPtr);
+    *I = static_cast<ArgType &&>(*EltPtr);
     return I;
   }
 
 public:
   iterator insert(iterator I, T &&Elt) {
-    return insert_one_impl(I, this->forward_value_param(std::move(Elt)));
+    return insert_one_impl(I, this->forward_value_param(static_cast<T &&>(Elt)));
   }
 
   iterator insert(iterator I, const T &Elt) {
@@ -883,18 +924,20 @@ public:
     // reallocate the vector.
     if (size_t(this->end()-I) >= NumToInsert) {
       T *OldEnd = this->end();
-      append(std::move_iterator<iterator>(this->end() - NumToInsert),
-             std::move_iterator<iterator>(this->end()));
+      // Move the last NumToInsert elements into the reserved space past the
+      // end.
+      this->uninitialized_move(OldEnd - NumToInsert, OldEnd, OldEnd);
+      this->set_size(this->size() + NumToInsert);
 
       // Copy the existing elements that get replaced.
-      std::move_backward(I, OldEnd-NumToInsert, OldEnd);
+      this->move_assign_backward(I, OldEnd - NumToInsert, OldEnd);
 
       // If we just moved the element we're inserting, be sure to update
       // the reference (never happens if TakesParamByValue).
       if (!TakesParamByValue && I <= EltPtr && EltPtr < this->end())
         EltPtr += NumToInsert;
 
-      std::fill_n(I, NumToInsert, *EltPtr);
+      this->fill_n(I, NumToInsert, *EltPtr);
       return I;
     }
 
@@ -913,10 +956,10 @@ public:
       EltPtr += NumToInsert;
 
     // Replace the overwritten part.
-    std::fill_n(I, NumOverwritten, *EltPtr);
+    this->fill_n(I, NumOverwritten, *EltPtr);
 
     // Insert the non-overwritten middle part.
-    std::uninitialized_fill_n(OldEnd, NumToInsert - NumOverwritten, *EltPtr);
+    this->uninitialized_fill_n(OldEnd, NumToInsert - NumOverwritten, *EltPtr);
     return I;
   }
 
@@ -930,27 +973,38 @@ public:
       return this->begin()+InsertElt;
     }
 
-    if constexpr (!HasIteratorTag<ItTy, std::forward_iterator_tag>::value) {
+    if constexpr (!detail::HasIteratorTag<ItTy, std::forward_iterator_tag>) {
       // For input iterators, we don't know the number of elements to insert.
       size_t OldSize = this->size();
       append(From, To);
       I = this->begin() + InsertElt; // Uninvalidate the iterator.
-      std::rotate(I, this->begin() + OldSize, this->end());
+      this->rotate(I, this->begin() + OldSize, this->end());
       return I;
+    } else {
+      assert(this->isReferenceToStorage(I) &&
+             "Insertion iterator is out of bounds.");
+      return insertCounted(InsertElt, From, To);
     }
+  }
 
-    assert(this->isReferenceToStorage(I) && "Insertion iterator is out of bounds.");
+  void insert(iterator I, std::initializer_list<T> IL) {
+    insert(I, IL.begin(), IL.end());
+  }
 
+private:
+  /// insert(I, From, To) for forward iterators, at a position before the end.
+  template <typename ItTy>
+  iterator insertCounted(size_t InsertElt, ItTy From, ItTy To) {
     // Check that the reserve that follows doesn't invalidate the iterators.
     this->assertSafeToAddRange(From, To);
 
-    size_t NumToInsert = std::distance(From, To);
+    size_t NumToInsert = detail::distance(From, To);
 
     // Ensure there is enough space.
     reserve(this->size() + NumToInsert);
 
     // Uninvalidate the iterator.
-    I = this->begin()+InsertElt;
+    iterator I = this->begin() + InsertElt;
 
     // If there are more elements between the insertion point and the end of the
     // range than there are being inserted, we can use a simple approach to
@@ -958,13 +1012,15 @@ public:
     // reallocate the vector.
     if (size_t(this->end()-I) >= NumToInsert) {
       T *OldEnd = this->end();
-      append(std::move_iterator<iterator>(this->end() - NumToInsert),
-             std::move_iterator<iterator>(this->end()));
+      // Move the last NumToInsert elements into the reserved space past the
+      // end.
+      this->uninitialized_move(OldEnd - NumToInsert, OldEnd, OldEnd);
+      this->set_size(this->size() + NumToInsert);
 
       // Copy the existing elements that get replaced.
-      std::move_backward(I, OldEnd-NumToInsert, OldEnd);
+      this->move_assign_backward(I, OldEnd - NumToInsert, OldEnd);
 
-      std::copy(From, To, I);
+      this->copy_assign(From, To, I);
       return I;
     }
 
@@ -988,15 +1044,13 @@ public:
     return I;
   }
 
-  void insert(iterator I, std::initializer_list<T> IL) {
-    insert(I, IL.begin(), IL.end());
-  }
-
+public:
   template <typename... ArgTypes> reference emplace_back(ArgTypes &&... Args) {
     if (LLVM_UNLIKELY(this->size() >= this->capacity()))
-      return this->growAndEmplaceBack(std::forward<ArgTypes>(Args)...);
+      return this->growAndEmplaceBack(static_cast<ArgTypes &&>(Args)...);
 
-    ::new ((void *)this->end()) T(std::forward<ArgTypes>(Args)...);
+    ::new ((void *)this->end(), PlacementNew)
+        T(static_cast<ArgTypes &&>(Args)...);
     this->set_size(this->size() + 1);
     return this->back();
   }
@@ -1007,15 +1061,26 @@ public:
 
   bool operator==(const SmallVectorImpl &RHS) const {
     if (this->size() != RHS.size()) return false;
-    return std::equal(this->begin(), this->end(), RHS.begin());
+    for (const T *L = this->begin(), *E = this->end(), *R = RHS.begin(); L != E;
+         ++L, ++R)
+      if (!(*L == *R))
+        return false;
+    return true;
   }
   bool operator!=(const SmallVectorImpl &RHS) const {
     return !(*this == RHS);
   }
 
   bool operator<(const SmallVectorImpl &RHS) const {
-    return std::lexicographical_compare(this->begin(), this->end(),
-                                        RHS.begin(), RHS.end());
+    const T *L = this->begin(), *LE = this->end();
+    const T *R = RHS.begin(), *RE = RHS.end();
+    for (; L != LE && R != RE; ++L, ++R) {
+      if (*L < *R)
+        return true;
+      if (*R < *L)
+        return false;
+    }
+    return L == LE && R != RE;
   }
   bool operator>(const SmallVectorImpl &RHS) const { return RHS < *this; }
   bool operator<=(const SmallVectorImpl &RHS) const { return !(*this > RHS); }
@@ -1028,9 +1093,15 @@ void SmallVectorImpl<T>::swap(SmallVectorImpl<T> &RHS) {
 
   // We can only avoid copying elements if neither vector is small.
   if (!this->isSmall() && !RHS.isSmall()) {
-    std::swap(this->BeginX, RHS.BeginX);
-    std::swap(this->Size, RHS.Size);
-    std::swap(this->Capacity, RHS.Capacity);
+    void *BeginX = this->BeginX;
+    this->BeginX = RHS.BeginX;
+    RHS.BeginX = BeginX;
+    auto Size = this->Size;
+    this->Size = RHS.Size;
+    RHS.Size = Size;
+    auto Capacity = this->Capacity;
+    this->Capacity = RHS.Capacity;
+    RHS.Capacity = Capacity;
     return;
   }
   this->reserve(RHS.size());
@@ -1040,7 +1111,7 @@ void SmallVectorImpl<T>::swap(SmallVectorImpl<T> &RHS) {
   size_t NumShared = this->size();
   if (NumShared > RHS.size()) NumShared = RHS.size();
   for (size_type i = 0; i != NumShared; ++i)
-    std::swap((*this)[i], RHS[i]);
+    this->swap_elements((*this)[i], RHS[i]);
 
   // Copy over the extra elts.
   if (this->size() > RHS.size()) {
@@ -1072,7 +1143,8 @@ SmallVectorImpl<T> &SmallVectorImpl<T>::
     // Assign common elements.
     iterator NewEnd;
     if (RHSSize)
-      NewEnd = std::copy(RHS.begin(), RHS.begin()+RHSSize, this->begin());
+      NewEnd = this->copy_assign(RHS.begin(), RHS.begin() + RHSSize,
+                                 this->begin());
     else
       NewEnd = this->begin();
 
@@ -1094,7 +1166,7 @@ SmallVectorImpl<T> &SmallVectorImpl<T>::
     this->grow(RHSSize);
   } else if (CurSize) {
     // Otherwise, use assignment for the already-constructed elements.
-    std::copy(RHS.begin(), RHS.begin()+CurSize, this->begin());
+    this->copy_assign(RHS.begin(), RHS.begin() + CurSize, this->begin());
   }
 
   // Copy construct the new elements in place.
@@ -1113,7 +1185,7 @@ SmallVectorImpl<T> &SmallVectorImpl<T>::operator=(SmallVectorImpl<T> &&RHS) {
 
   // If the RHS isn't small, clear this vector and then steal its buffer.
   if (!RHS.isSmall()) {
-    this->assignRemote(std::move(RHS));
+    this->assignRemote(static_cast<SmallVectorImpl<T> &&>(RHS));
     return *this;
   }
 
@@ -1125,7 +1197,7 @@ SmallVectorImpl<T> &SmallVectorImpl<T>::operator=(SmallVectorImpl<T> &&RHS) {
     // Assign common elements.
     iterator NewEnd = this->begin();
     if (RHSSize)
-      NewEnd = std::move(RHS.begin(), RHS.end(), NewEnd);
+      NewEnd = this->move_assign(RHS.begin(), RHS.end(), NewEnd);
 
     // Destroy excess elements and trim the bounds.
     this->destroy_range(NewEnd, this->end());
@@ -1148,7 +1220,7 @@ SmallVectorImpl<T> &SmallVectorImpl<T>::operator=(SmallVectorImpl<T> &&RHS) {
     this->grow(RHSSize);
   } else if (CurSize) {
     // Otherwise, use assignment for the already-constructed elements.
-    std::move(RHS.begin(), RHS.begin()+CurSize, this->begin());
+    this->move_assign(RHS.begin(), RHS.begin() + CurSize, this->begin());
   }
 
   // Move-construct the new elements in place.
@@ -1276,7 +1348,7 @@ public:
   }
 
   template <typename Tag,
-            typename = std::enable_if_t<std::is_same_v<Tag, for_overwrite_t>>>
+            typename = enable_if_t<is_same_v<Tag, for_overwrite_t>>>
   SmallVector(size_t SizeArg, Tag) : SmallVectorImpl<T>(N) {
     this->resize_for_overwrite(SizeArg);
   }
@@ -1296,8 +1368,7 @@ public:
     this->append(IL);
   }
 
-  template <typename U,
-            typename = std::enable_if_t<std::is_convertible_v<U, T>>>
+  template <typename U, typename = enable_if_t<is_convertible_v<U, T>>>
   explicit SmallVector(ArrayRef<U> A) : SmallVectorImpl<T>(N) {
     this->append(A.begin(), A.end());
   }
@@ -1320,10 +1391,10 @@ public:
   SmallVector(SmallVector &&RHS) : SmallVectorImpl<T>(N) {
     if (!RHS.empty()) {
       bool StoleAllocation = N > 0 && !RHS.isSmall();
-      if constexpr (std::is_trivially_move_assignable_v<T>)
-        SmallVectorImpl<T>::operator=(::std::move(RHS));
+      if constexpr (is_trivially_move_assignable_v<T>)
+        SmallVectorImpl<T>::operator=(static_cast<SmallVectorImpl<T> &&>(RHS));
       else
-        this->moveConstructFrom(::std::move(RHS));
+        this->moveConstructFrom(static_cast<SmallVectorImpl<T> &&>(RHS));
       if constexpr (N > 0) {
         if (StoleAllocation)
           RHS.set_allocation_range(RHS.begin(), N);
@@ -1333,17 +1404,17 @@ public:
 
   SmallVector(SmallVectorImpl<T> &&RHS) : SmallVectorImpl<T>(N) {
     if (!RHS.empty()) {
-      if constexpr (std::is_trivially_move_assignable_v<T>)
-        SmallVectorImpl<T>::operator=(::std::move(RHS));
+      if constexpr (is_trivially_move_assignable_v<T>)
+        SmallVectorImpl<T>::operator=(static_cast<SmallVectorImpl<T> &&>(RHS));
       else
-        this->moveConstructFrom(::std::move(RHS));
+        this->moveConstructFrom(static_cast<SmallVectorImpl<T> &&>(RHS));
     }
   }
 
   SmallVector &operator=(SmallVector &&RHS) {
     if (N) {
       bool StoleAllocation = this != &RHS && !RHS.isSmall();
-      SmallVectorImpl<T>::operator=(::std::move(RHS));
+      SmallVectorImpl<T>::operator=(static_cast<SmallVectorImpl<T> &&>(RHS));
       // Restore the inline capacity after stealing RHS's allocation.
       if (StoleAllocation)
         RHS.set_allocation_range(RHS.begin(), N);
@@ -1357,13 +1428,13 @@ public:
       this->destroy_range(this->begin(), this->end());
       this->Size = 0;
     } else {
-      this->assignRemote(std::move(RHS));
+      this->assignRemote(static_cast<SmallVectorImpl<T> &&>(RHS));
     }
     return *this;
   }
 
   SmallVector &operator=(SmallVectorImpl<T> &&RHS) {
-    SmallVectorImpl<T>::operator=(::std::move(RHS));
+    SmallVectorImpl<T>::operator=(static_cast<SmallVectorImpl<T> &&>(RHS));
     return *this;
   }
 
@@ -1379,8 +1450,7 @@ inline size_t capacity_in_bytes(const SmallVector<T, N> &X) {
 }
 
 template <typename RangeType>
-using ValueTypeFromRangeType =
-    std::remove_const_t<detail::ValueOfRange<RangeType>>;
+using ValueTypeFromRangeType = remove_const_t<detail::ValueOfRange<RangeType>>;
 
 /// Given a range of type R, iterate the entire range and return a
 /// SmallVector with elements of the vector.  This is useful, for example,
@@ -1407,7 +1477,7 @@ template <typename Out, typename R> SmallVector<Out> to_vector_of(R &&Range) {
 
 // Explicit instantiations
 extern template class llvm::SmallVectorBase<uint32_t>;
-#if SIZE_MAX > UINT32_MAX
+#if __SIZE_MAX__ > 0xffffffffu
 extern template class llvm::SmallVectorBase<uint64_t>;
 #endif
 

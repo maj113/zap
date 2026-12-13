@@ -1192,9 +1192,7 @@ private:
 
     // If we have seen both source and destination for a mem transfer, then
     // they both point to the same alloca.
-    bool Inserted;
-    SmallDenseMap<Instruction *, unsigned>::iterator MTPI;
-    std::tie(MTPI, Inserted) =
+    auto [MTPI, Inserted] =
         MemTransferSliceMap.insert(std::make_pair(&II, AS.Slices.size()));
     unsigned PrevIdx = MTPI->second;
     if (!Inserted) {

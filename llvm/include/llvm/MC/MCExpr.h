@@ -12,6 +12,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/SMLoc.h"
+#include <climits>
 #include <cstdint>
 
 namespace llvm {

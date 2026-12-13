@@ -187,7 +187,10 @@ public:
 
   /// Returns true if any bit is set.
   bool any() const {
-    return any_of(Bits, [](BitWord Bit) { return Bit != 0; });
+    for (BitWord Bit : Bits)
+      if (Bit != 0)
+        return true;
+    return false;
   }
 
   /// Returns true if all bits are set.
@@ -825,7 +828,10 @@ private:
     set_unused_bits(false);
   }
 
-  void init_words(bool t) { llvm::fill(Bits, 0 - (BitWord)t); }
+  void init_words(bool t) {
+    for (BitWord &Bit : Bits)
+      Bit = 0 - (BitWord)t;
+  }
 
   template<bool AddBits, bool InvertMask>
   void applyMask(const uint32_t *Mask, unsigned MaskWords) {

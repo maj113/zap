@@ -16,8 +16,8 @@
 
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/bit.h"
-#include <cstdint>
-#include <type_traits>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -53,7 +53,7 @@ inline double getSwappedBytes(double C) {
 }
 
 template <typename T>
-inline std::enable_if_t<std::is_enum_v<T>, T> getSwappedBytes(T C) {
+inline enable_if_t<is_enum_v<T>, T> getSwappedBytes(T C) {
   return static_cast<T>(llvm::byteswap(llvm::to_underlying(C)));
 }
 

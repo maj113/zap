@@ -13,6 +13,7 @@
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/type_traits.h"
 #include "llvm/Support/xxhash.h"
 #include <algorithm>
 #include <cassert>
@@ -239,7 +240,7 @@ public:
   /// The declaration here is extra complicated so that `stringRef = {}`
   /// and `stringRef = "abc"` continue to select the move assignment operator.
   template <typename T>
-  std::enable_if_t<std::is_same<T, std::string>::value, StringRef> &
+  enable_if_t<is_same<T, std::string>::value, StringRef> &
   operator=(T &&Str) = delete;
 
   /// @}
@@ -342,7 +343,7 @@ public:
   /// End, or npos if not found.
   [[nodiscard]] size_t rfind_if_not(function_ref<bool(char)> F,
                                     size_t End = npos) const {
-    return rfind_if(std::not_fn(F), End);
+    return rfind_if([F](char C) { return !F(C); }, End);
   }
 
   /// Search for the first string \p Str in the string.

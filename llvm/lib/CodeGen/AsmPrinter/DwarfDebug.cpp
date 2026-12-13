@@ -577,7 +577,8 @@ using ClobberedRegUnitSet = SmallSet<MCRegUnit, 16>;
 /// Append the expression \p Addition to \p Original and return the result.
 static const DIExpression *combineDIExpressions(const DIExpression *Original,
                                                 const DIExpression *Addition) {
-  std::vector<uint64_t> Elts = Addition->getElements().vec();
+  std::vector<uint64_t> Elts(Addition->getElements().begin(),
+                             Addition->getElements().end());
   // Avoid multiple DW_OP_stack_values.
   if (Original->isImplicit() && Addition->isImplicit())
     llvm::erase(Elts, dwarf::DW_OP_stack_value);

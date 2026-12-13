@@ -26,12 +26,8 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/xxhash.h"
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <type_traits>
-#include <utility>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -165,7 +161,7 @@ class LLVM_ATTRIBUTE_WARN_UNUSED FoldingSetNodeID {
   SmallVector<unsigned, 32> Bits;
 
   template <typename T> void AddIntegerImpl(T I) {
-    static_assert(std::is_integral_v<T> && sizeof(T) <= sizeof(unsigned) * 2,
+    static_assert(is_integral_v<T> && sizeof(T) <= sizeof(unsigned) * 2,
                   "T must be an integer type no wider than 64 bits");
     Bits.push_back(static_cast<unsigned>(I));
     if constexpr (sizeof(unsigned) < sizeof(T))
@@ -452,14 +448,14 @@ protected:
 template <class T, class Trait = FoldingSetTrait<T>>
 class FoldingSetImpl : public FoldingSetBase, public Trait::ContextStorage {
   void nodeProfile(FoldingSetNode *N, FoldingSetNodeID &ID) const {
-    if constexpr (std::is_empty_v<typename Trait::ContextStorage>)
+    if constexpr (is_empty_v<typename Trait::ContextStorage>)
       Trait::Profile(*static_cast<T *>(N), ID);
     else
       Trait::Profile(*static_cast<T *>(N), ID, this->getContext());
   }
 
   bool nodeEquals(FoldingSetNode *N, const FoldingSetNodeID &ID) const {
-    if constexpr (std::is_empty_v<typename Trait::ContextStorage>)
+    if constexpr (is_empty_v<typename Trait::ContextStorage>)
       return Trait::Equals(*static_cast<T *>(N), ID);
     else
       return Trait::Equals(*static_cast<T *>(N), ID, this->getContext());
@@ -469,11 +465,11 @@ public:
   explicit FoldingSetImpl(unsigned Log2InitSize = 6)
       : FoldingSetBase(Log2InitSize) {}
 
-  template <typename C, typename = std::enable_if_t<std::is_constructible_v<
+  template <typename C, typename = enable_if_t<is_constructible_v<
                             typename Trait::ContextStorage, C>>>
   explicit FoldingSetImpl(C &&Context, unsigned Log2InitSize = 6)
       : FoldingSetBase(Log2InitSize),
-        Trait::ContextStorage(std::forward<C>(Context)) {}
+        Trait::ContextStorage(static_cast<C &&>(Context)) {}
 
   FoldingSetImpl(FoldingSetImpl &&Arg) = default;
   FoldingSetImpl &operator=(FoldingSetImpl &&RHS) = default;
@@ -643,7 +639,7 @@ template <typename T> class FoldingSetNodeWrapper : public FoldingSetNode {
 public:
   template <typename... Ts>
   explicit FoldingSetNodeWrapper(Ts &&...Args)
-      : data(std::forward<Ts>(Args)...) {}
+      : data(static_cast<Ts &&>(Args)...) {}
 
   void Profile(FoldingSetNodeID &ID) { FoldingSetTrait<T>::Profile(data, ID); }
 
@@ -657,7 +653,7 @@ public:
 //===----------------------------------------------------------------------===//
 /// The default UniquingSet Info: \p T supplies its own key.
 template <typename T> struct UniquingSetInfo {
-  using KeyTy = remove_cvref_t<decltype(std::declval<const T &>().getKey())>;
+  using KeyTy = remove_cvref_t<decltype(declval<const T &>().getKey())>;
   static KeyTy getKey(const T &N) { return N.getKey(); }
   static unsigned getHashValue(const KeyTy &Key) {
     return DenseMapInfo<KeyTy>::getHashValue(Key);
@@ -759,15 +755,16 @@ private:
 template <typename T> struct FoldingSetTrait<T *> {
   static inline void Profile(T *X, FoldingSetNodeID &ID) { ID.AddPointer(X); }
 };
-template <typename T1, typename T2> struct FoldingSetTrait<std::pair<T1, T2>> {
-  static inline void Profile(const std::pair<T1, T2> &P, FoldingSetNodeID &ID) {
+template <typename Pair>
+struct FoldingSetTrait<Pair, enable_if_t<detail::IsPair<Pair>>> {
+  static inline void Profile(const Pair &P, FoldingSetNodeID &ID) {
     ID.Add(P.first);
     ID.Add(P.second);
   }
 };
 
 template <typename T>
-struct FoldingSetTrait<T, std::enable_if_t<std::is_enum<T>::value>> {
+struct FoldingSetTrait<T, enable_if_t<is_enum_v<T>>> {
   static void Profile(const T &X, FoldingSetNodeID &ID) {
     ID.AddInteger(llvm::to_underlying(X));
   }

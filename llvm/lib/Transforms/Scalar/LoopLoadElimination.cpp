@@ -264,10 +264,7 @@ public:
     LoadToSingleCandT LoadToSingleCand;
 
     for (const auto &Cand : Candidates) {
-      bool NewElt;
-      LoadToSingleCandT::iterator Iter;
-
-      std::tie(Iter, NewElt) =
+      auto [Iter, NewElt] =
           LoadToSingleCand.insert(std::make_pair(Cand.Load, &Cand));
       if (!NewElt) {
         const StoreToLoadForwardingCandidate *&OtherCand = Iter->second;

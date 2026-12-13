@@ -17,6 +17,7 @@
 #define LLVM_ADT_STRINGMAPENTRY_H
 
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/type_traits.h"
 #include <utility>
 
 namespace llvm {
@@ -172,7 +173,7 @@ decltype(auto) get(const StringMapEntry<ValueTy> &E) {
 
 template <typename ValueTy>
 struct std::tuple_size<llvm::StringMapEntry<ValueTy>>
-    : std::integral_constant<std::size_t, 2> {};
+    : integral_constant<std::size_t, 2> {};
 
 template <std::size_t Index, typename ValueTy>
 struct std::tuple_element<Index, llvm::StringMapEntry<ValueTy>>

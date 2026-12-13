@@ -14,7 +14,7 @@
 #ifndef LLVM_SUPPORT_SMLOC_H
 #define LLVM_SUPPORT_SMLOC_H
 
-#include <cassert>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 

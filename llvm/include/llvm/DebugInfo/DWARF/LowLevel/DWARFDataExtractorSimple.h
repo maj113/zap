@@ -14,6 +14,7 @@
 #include "llvm/Support/DataExtractor.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/MathExtras.h"
+#include <cinttypes>
 
 namespace llvm {
 

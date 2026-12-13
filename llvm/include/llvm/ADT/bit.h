@@ -15,26 +15,8 @@
 #define LLVM_ADT_BIT_H
 
 #include "llvm/Support/Compiler.h"
-#include <cstddef> // for std::size_t
-#include <cstdint>
-#include <limits>
-#include <type_traits>
-
-#if !__has_builtin(__builtin_bit_cast)
-#include <cstring>
-#endif
-
-#if defined(_MSC_VER) && !defined(_DEBUG)
-#include <cstdlib>  // for _byteswap_{ushort,ulong,uint64}
-#endif
-
-#if defined(__linux__)
-#include <endian.h>
-#else
-#if !defined(BYTE_ORDER) && !defined(_WIN32)
-#include <machine/endian.h>
-#endif
-#endif
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 #ifdef _MSC_VER
 // Declare these intrinsics manually rather including intrin.h. It's very
@@ -53,7 +35,7 @@ namespace llvm {
 enum class endianness {
   big,
   little,
-#if defined(BYTE_ORDER) && defined(BIG_ENDIAN) && BYTE_ORDER == BIG_ENDIAN
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
   native = big
 #else
   native = little
@@ -65,22 +47,16 @@ enum class endianness {
 //  - It requires trivially-constructible To, to avoid UB in the implementation.
 template <
     typename To, typename From,
-    typename = std::enable_if_t<sizeof(To) == sizeof(From)>,
-    typename = std::enable_if_t<std::is_trivially_constructible<To>::value>,
-    typename = std::enable_if_t<std::is_trivially_copyable<To>::value>,
-    typename = std::enable_if_t<std::is_trivially_copyable<From>::value>>
+    typename = enable_if_t<sizeof(To) == sizeof(From)>,
+    typename = enable_if_t<__is_trivially_constructible(To)>,
+    typename = enable_if_t<__is_trivially_copyable(To)>,
+    typename = enable_if_t<__is_trivially_copyable(From)>>
 [[nodiscard]] inline To bit_cast(const From &from) noexcept {
-#if __has_builtin(__builtin_bit_cast)
   return __builtin_bit_cast(To, from);
-#else
-  To to;
-  std::memcpy(&to, &from, sizeof(To));
-  return to;
-#endif
 }
 
 /// Reverses the bytes in the given integer value V.
-template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
+template <typename T, typename = enable_if_t<is_integral_v<T>>>
 [[nodiscard]] constexpr T byteswap(T V) noexcept {
   if constexpr (sizeof(T) == 1) {
     return V;
@@ -88,10 +64,6 @@ template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
     uint16_t UV = V;
 #if __has_builtin(__builtin_bswap16)
     return __builtin_bswap16(UV);
-#elif defined(_MSC_VER) && !defined(_DEBUG)
-    // The DLL version of the runtime lacks these functions (bug!?), but in a
-    // release build they're replaced with BSWAP instructions anyway.
-    return _byteswap_ushort(UV);
 #else
     uint16_t Hi = UV << 8;
     uint16_t Lo = UV >> 8;
@@ -101,8 +73,6 @@ template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
     uint32_t UV = V;
 #if __has_builtin(__builtin_bswap32)
     return __builtin_bswap32(UV);
-#elif defined(_MSC_VER) && !defined(_DEBUG)
-    return _byteswap_ulong(UV);
 #else
     uint32_t Byte0 = UV & 0x000000FF;
     uint32_t Byte1 = UV & 0x0000FF00;
@@ -114,8 +84,6 @@ template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
     uint64_t UV = V;
 #if __has_builtin(__builtin_bswap64)
     return __builtin_bswap64(UV);
-#elif defined(_MSC_VER) && !defined(_DEBUG)
-    return _byteswap_uint64(UV);
 #else
     uint64_t Hi = llvm::byteswap<uint32_t>(UV);
     uint32_t Lo = llvm::byteswap<uint32_t>(UV >> 32);
@@ -127,7 +95,7 @@ template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
   }
 }
 
-template <typename T, typename = std::enable_if_t<std::is_unsigned_v<T>>>
+template <typename T, typename = enable_if_t<is_unsigned_v<T>>>
 [[nodiscard]] constexpr inline bool has_single_bit(T Value) noexcept {
   return (Value != 0) && ((Value & (Value - 1)) == 0);
 }
@@ -136,7 +104,7 @@ template <typename T, typename = std::enable_if_t<std::is_unsigned_v<T>>>
 /// Ex. popcount(0xF000F000) = 8
 /// Returns 0 if Value is zero.
 template <typename T> [[nodiscard]] constexpr int popcount(T Value) noexcept {
-  static_assert(std::is_unsigned_v<T>, "T must be an unsigned integer type");
+  static_assert(is_unsigned_v<T>, "T must be an unsigned integer type");
   static_assert(sizeof(T) <= 8, "T must be 8 bytes or less");
 
   if constexpr (sizeof(T) <= 4) {
@@ -168,13 +136,13 @@ template <typename T> [[nodiscard]] constexpr int popcount(T Value) noexcept {
 ///
 /// Only unsigned integral types are allowed.
 ///
-/// Returns std::numeric_limits<T>::digits on an input of 0.
+/// Returns IntegerDigits<T> on an input of 0.
 template <typename T> [[nodiscard]] constexpr int countr_zero_constexpr(T Val) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   // "(Val & -Val) - 1" generates a mask with all bits set up to (but not
   // including) the least significant set bit of Val.
-  return llvm::popcount(static_cast<std::make_unsigned_t<T>>((Val & -Val) - 1));
+  return llvm::popcount(static_cast<make_unsigned_t<T>>((Val & -Val) - 1));
 }
 
 /// Count number of 0's from the least significant bit to the most
@@ -182,12 +150,12 @@ template <typename T> [[nodiscard]] constexpr int countr_zero_constexpr(T Val) {
 ///
 /// Only unsigned integral types are allowed.
 ///
-/// Returns std::numeric_limits<T>::digits on an input of 0.
+/// Returns IntegerDigits<T> on an input of 0.
 template <typename T> [[nodiscard]] int countr_zero(T Val) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   if (!Val)
-    return std::numeric_limits<T>::digits;
+    return IntegerDigits<T>;
 
   // Use the intrinsic if available.
   if constexpr (sizeof(T) <= 4) {
@@ -218,15 +186,15 @@ template <typename T> [[nodiscard]] int countr_zero(T Val) {
 ///
 /// Only unsigned integral types are allowed.
 ///
-/// Returns std::numeric_limits<T>::digits on an input of 0.
+/// Returns IntegerDigits<T> on an input of 0.
 template <typename T> [[nodiscard]] constexpr int countl_zero_constexpr(T Val) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   if (!Val)
-    return std::numeric_limits<T>::digits;
+    return IntegerDigits<T>;
 
   unsigned ZeroBits = 0;
-  for (T Shift = std::numeric_limits<T>::digits >> 1; Shift; Shift >>= 1) {
+  for (T Shift = IntegerDigits<T> >> 1; Shift; Shift >>= 1) {
     T Tmp = Val >> Shift;
     if (Tmp)
       Val = Tmp;
@@ -241,12 +209,12 @@ template <typename T> [[nodiscard]] constexpr int countl_zero_constexpr(T Val) {
 ///
 /// Only unsigned integral types are allowed.
 ///
-/// Returns std::numeric_limits<T>::digits on an input of 0.
+/// Returns IntegerDigits<T> on an input of 0.
 template <typename T> [[nodiscard]] int countl_zero(T Val) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
 
-  constexpr int BitWidth = std::numeric_limits<T>::digits;
+  constexpr int BitWidth = IntegerDigits<T>;
 
   if (!Val)
     return BitWidth;
@@ -254,7 +222,7 @@ template <typename T> [[nodiscard]] int countl_zero(T Val) {
   // Use the intrinsic if available.
   if constexpr (sizeof(T) <= 4) {
 #if __has_builtin(__builtin_clz) || defined(__GNUC__)
-    constexpr int Padding = std::numeric_limits<uint32_t>::digits - BitWidth;
+    constexpr int Padding = IntegerDigits<uint32_t> - BitWidth;
     return __builtin_clz(Val) - Padding;
 #elif defined(_MSC_VER)
     unsigned long Index;
@@ -280,9 +248,9 @@ template <typename T> [[nodiscard]] int countl_zero(T Val) {
 /// Ex. countl_one(0xFF0FFF00) == 8.
 /// Only unsigned integral types are allowed.
 ///
-/// Returns std::numeric_limits<T>::digits on an input of all ones.
+/// Returns IntegerDigits<T> on an input of all ones.
 template <typename T> [[nodiscard]] int countl_one(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   return llvm::countl_zero<T>(~Value);
 }
@@ -293,9 +261,9 @@ template <typename T> [[nodiscard]] int countl_one(T Value) {
 /// Ex. countr_one(0x00FF00FF) == 8.
 /// Only unsigned integral types are allowed.
 ///
-/// Returns std::numeric_limits<T>::digits on an input of all ones.
+/// Returns IntegerDigits<T> on an input of all ones.
 template <typename T> [[nodiscard]] int countr_one(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   return llvm::countr_zero<T>(~Value);
 }
@@ -305,9 +273,9 @@ template <typename T> [[nodiscard]] int countr_one(T Value) {
 ///
 /// Ex. bit_width(5) == 3.
 template <typename T> [[nodiscard]] int bit_width(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
-  return std::numeric_limits<T>::digits - llvm::countl_zero(Value);
+  return IntegerDigits<T> - llvm::countl_zero(Value);
 }
 
 /// Returns the number of bits needed to represent Value if Value is nonzero.
@@ -317,9 +285,9 @@ template <typename T> [[nodiscard]] int bit_width(T Value) {
 ///
 /// Ex. bit_width_constexpr(5) == 3.
 template <typename T> [[nodiscard]] constexpr int bit_width_constexpr(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
-  return std::numeric_limits<T>::digits - llvm::countl_zero_constexpr(Value);
+  return IntegerDigits<T> - llvm::countl_zero_constexpr(Value);
 }
 
 /// Returns the largest integral power of two no greater than Value if Value is
@@ -327,7 +295,7 @@ template <typename T> [[nodiscard]] constexpr int bit_width_constexpr(T Value) {
 ///
 /// Ex. bit_floor(5) == 4.
 template <typename T> [[nodiscard]] T bit_floor(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   if (!Value)
     return 0;
@@ -342,7 +310,7 @@ template <typename T> [[nodiscard]] T bit_floor(T Value) {
 /// The return value is undefined if the input is larger than the largest power
 /// of two representable in T.
 template <typename T> [[nodiscard]] T bit_ceil(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   if (Value < 2)
     return 1;
@@ -357,16 +325,16 @@ template <typename T> [[nodiscard]] T bit_ceil(T Value) {
 /// The return value is undefined if the input is larger than the largest power
 /// of two representable in T.
 template <typename T> [[nodiscard]] constexpr T bit_ceil_constexpr(T Value) {
-  static_assert(std::is_unsigned_v<T>,
+  static_assert(is_unsigned_v<T>,
                 "Only unsigned integral types are allowed.");
   if (Value < 2)
     return 1;
   return T(1) << llvm::bit_width_constexpr<T>(Value - 1u);
 }
 
-template <typename T, typename = std::enable_if_t<std::is_unsigned_v<T>>>
+template <typename T, typename = enable_if_t<is_unsigned_v<T>>>
 [[nodiscard]] constexpr T rotl(T V, int R) {
-  constexpr unsigned N = std::numeric_limits<T>::digits;
+  constexpr unsigned N = IntegerDigits<T>;
 
   static_assert(has_single_bit(N), "& (N - 1) is only valid for powers of two");
   R = R & (N - 1);
@@ -377,9 +345,9 @@ template <typename T, typename = std::enable_if_t<std::is_unsigned_v<T>>>
   return (V << R) | (V >> (N - R));
 }
 
-template <typename T, typename = std::enable_if_t<std::is_unsigned_v<T>>>
+template <typename T, typename = enable_if_t<is_unsigned_v<T>>>
 [[nodiscard]] constexpr T rotr(T V, int R) {
-  constexpr unsigned N = std::numeric_limits<T>::digits;
+  constexpr unsigned N = IntegerDigits<T>;
 
   static_assert(has_single_bit(N), "& (N - 1) is only valid for powers of two");
   R = R & (N - 1);

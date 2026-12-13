@@ -9,8 +9,6 @@
 #ifndef LLVM_ADT_BITMASKENUM_H
 #define LLVM_ADT_BITMASKENUM_H
 
-#include <cassert>
-#include <type_traits>
 
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/bit.h"
@@ -64,9 +62,9 @@
 /// scope. Otherwise it provides the same functionality as
 /// LLVM_MARK_AS_BITMASK_ENUM.
 #define LLVM_DECLARE_ENUM_AS_BITMASK(Enum, LargestValue)                       \
-  template <> struct is_bitmask_enum<Enum> : std::true_type {};                \
+  template <> struct is_bitmask_enum<Enum> : true_type {};                \
   template <> struct largest_bitmask_enum_bit<Enum> {                          \
-    static constexpr std::underlying_type_t<Enum> value = LargestValue;        \
+    static constexpr underlying_type_t<Enum> value = LargestValue;        \
   }
 
 /// LLVM_ENABLE_BITMASK_ENUMS_IN_NAMESPACE() pulls the operator overloads used
@@ -101,20 +99,20 @@ namespace llvm {
 /// Traits class to determine whether an enum has a
 /// LLVM_BITMASK_LARGEST_ENUMERATOR enumerator.
 template <typename E, typename Enable = void>
-struct is_bitmask_enum : std::false_type {};
+struct is_bitmask_enum : false_type {};
 
 template <typename E>
 struct is_bitmask_enum<
-    E, std::void_t<decltype(E::LLVM_BITMASK_LARGEST_ENUMERATOR)>>
-    : std::true_type {};
+    E, void_t<decltype(E::LLVM_BITMASK_LARGEST_ENUMERATOR)>>
+    : true_type {};
 
 /// Trait class to determine bitmask enumeration largest bit.
 template <typename E, typename Enable = void> struct largest_bitmask_enum_bit;
 
 template <typename E>
 struct largest_bitmask_enum_bit<
-    E, std::void_t<decltype(E::LLVM_BITMASK_LARGEST_ENUMERATOR)>> {
-  using UnderlyingTy = std::underlying_type_t<E>;
+    E, void_t<decltype(E::LLVM_BITMASK_LARGEST_ENUMERATOR)>> {
+  using UnderlyingTy = underlying_type_t<E>;
   static constexpr UnderlyingTy value =
       static_cast<UnderlyingTy>(E::LLVM_BITMASK_LARGEST_ENUMERATOR);
 };
@@ -123,7 +121,7 @@ namespace BitmaskEnumDetail {
 
 /// Get a bitmask with 1s in all places up to the high-order bit of E's largest
 /// value.
-template <typename E> constexpr std::underlying_type_t<E> Mask() {
+template <typename E> constexpr underlying_type_t<E> Mask() {
   // On overflow, NextPowerOf2 returns zero with the type uint64_t, so
   // subtracting 1 gives us the mask with all bits set, like we want.
   return NextPowerOf2(largest_bitmask_enum_bit<E>::value) - 1;
@@ -131,49 +129,49 @@ template <typename E> constexpr std::underlying_type_t<E> Mask() {
 
 /// Check that Val is in range for E, and return Val cast to E's underlying
 /// type.
-template <typename E> constexpr std::underlying_type_t<E> Underlying(E Val) {
+template <typename E> constexpr underlying_type_t<E> Underlying(E Val) {
   auto U = llvm::to_underlying(Val);
   assert(U >= 0 && "Negative enum values are not allowed.");
   assert(U <= Mask<E>() && "Enum value too large (or largest val too small?)");
   return U;
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr bool operator!(E Val) {
   return Val == static_cast<E>(0);
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr bool any(E Val) {
   return Val != static_cast<E>(0);
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E operator~(E Val) {
   return static_cast<E>(~Underlying(Val) & Mask<E>());
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E operator|(E LHS, E RHS) {
   return static_cast<E>(Underlying(LHS) | Underlying(RHS));
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E operator&(E LHS, E RHS) {
   return static_cast<E>(Underlying(LHS) & Underlying(RHS));
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E operator^(E LHS, E RHS) {
   return static_cast<E>(Underlying(LHS) ^ Underlying(RHS));
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E operator<<(E LHS, E RHS) {
   return static_cast<E>(Underlying(LHS) << Underlying(RHS));
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E operator>>(E LHS, E RHS) {
   return static_cast<E>(Underlying(LHS) >> Underlying(RHS));
 }
@@ -181,31 +179,31 @@ constexpr E operator>>(E LHS, E RHS) {
 // The compound assignment operators return a reference to LHS, to match the
 // behavior of the operators on builtin types.
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E &operator|=(E &LHS, E RHS) {
   LHS = LHS | RHS;
   return LHS;
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E &operator&=(E &LHS, E RHS) {
   LHS = LHS & RHS;
   return LHS;
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E &operator^=(E &LHS, E RHS) {
   LHS = LHS ^ RHS;
   return LHS;
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E &operator<<=(E &LHS, E RHS) {
   LHS = LHS << RHS;
   return LHS;
 }
 
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr E &operator>>=(E &LHS, E RHS) {
   LHS = LHS >> RHS;
   return LHS;
@@ -215,7 +213,7 @@ constexpr E &operator>>=(E &LHS, E RHS) {
 
 // Enable bitmask enums in namespace ::llvm and all nested namespaces.
 LLVM_ENABLE_BITMASK_ENUMS_IN_NAMESPACE();
-template <typename E, typename = std::enable_if_t<is_bitmask_enum<E>::value>>
+template <typename E, typename = enable_if_t<is_bitmask_enum<E>::value>>
 constexpr unsigned BitWidth = llvm::bit_width_constexpr(
     uint64_t{llvm::to_underlying(E::LLVM_BITMASK_LARGEST_ENUMERATOR)});
 

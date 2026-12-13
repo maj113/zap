@@ -19,6 +19,7 @@
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MathExtras.h"
 #include <cassert>
+#include <cinttypes>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>

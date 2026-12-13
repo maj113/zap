@@ -21,9 +21,8 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
-#include <cassert>
-#include <cstdint>
-#include <type_traits>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -136,7 +135,7 @@ protected:
   }
 
   template <typename U = ScalarTy>
-  friend constexpr std::enable_if_t<std::is_signed_v<U>, LeafTy>
+  friend constexpr enable_if_t<is_signed_v<U>, LeafTy>
   operator-(const LeafTy &LHS) {
     LeafTy Copy = LHS;
     return Copy *= -1;
@@ -399,7 +398,7 @@ public:
     return LHS * (ScalarTy)RHS;
   }
   template <typename U = ScalarTy>
-  friend constexpr std::enable_if_t<!std::is_same_v<U, unsigned long>, TypeSize>
+  friend constexpr enable_if_t<!is_same_v<U, unsigned long>, TypeSize>
   operator*(const TypeSize &LHS, const unsigned long RHS) {
     return LHS * (ScalarTy)RHS;
   }
@@ -416,7 +415,7 @@ public:
     return RHS * LHS;
   }
   template <typename U = ScalarTy>
-  friend constexpr std::enable_if_t<!std::is_same_v<U, unsigned long>, TypeSize>
+  friend constexpr enable_if_t<!is_same_v<U, unsigned long>, TypeSize>
   operator*(const unsigned long LHS, const TypeSize &RHS) {
     return RHS * LHS;
   }
