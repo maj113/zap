@@ -1242,7 +1242,6 @@ PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
   // pass. Function analyses need to be preserved across loop transformations
   // but ORE cannot be preserved (see comment before the pass definition).
   OptimizationRemarkEmitter ORE(L.getHeader()->getParent());
-  const ScalarOptions &Opts = getScalarOptions(L);
 
   // Keep track of the previous loop structure so we can identify new loops
   // created by unrolling.

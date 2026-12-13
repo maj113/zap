@@ -122,8 +122,8 @@ public:
   DefaultInlineAdvice(InlineAdvisor *Advisor, CallBase &CB,
                       std::optional<InlineCost> OIC,
                       OptimizationRemarkEmitter &ORE, bool EmitRemarks = true)
-      : InlineAdvice(Advisor, CB, ORE, OIC.has_value()), OriginalCB(&CB),
-        OIC(OIC), EmitRemarks(EmitRemarks) {}
+      : InlineAdvice(Advisor, CB, ORE, OIC.has_value()), OIC(OIC),
+        EmitRemarks(EmitRemarks) {}
 
 private:
   void recordUnsuccessfulInliningImpl(const InlineResult &Result) override;
@@ -131,7 +131,6 @@ private:
   void recordInliningImpl() override;
 
 private:
-  CallBase *const OriginalCB;
   std::optional<InlineCost> OIC;
   bool EmitRemarks;
 };

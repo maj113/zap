@@ -118,7 +118,6 @@ bool ConstantHoistingLegacyPass::runOnFunction(Function &Fn) {
   if (skipFunction(Fn))
     return false;
 
-  const ScalarOptions &Opts = getScalarOptions(Fn);
   auto GetBFI = [&]() {
     return &getAnalysis<LazyBlockFrequencyInfoPass>().getBFI();
   };
@@ -904,7 +903,6 @@ PreservedAnalyses ConstantHoistingPass::run(Function &F,
                                             FunctionAnalysisManager &AM) {
   auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
   auto &TTI = AM.getResult<TargetIRAnalysis>(F);
-  const ScalarOptions &CLOpts = getScalarOptions(F);
   auto GetBFI = [&]() {
     return &AM.getResult<BlockFrequencyAnalysis>(F);
   };
