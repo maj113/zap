@@ -25,37 +25,17 @@ LLVM_ABI const char llvm::detail::unit<std::nano>::value[] = "ns";
 
 static inline struct tm getStructTM(TimePoint<> TP) {
   struct tm Storage;
-  std::time_t OurTime = toTimeT(TP);
-
-#if defined(LLVM_ON_UNIX)
-  struct tm *LT = ::localtime_r(&OurTime, &Storage);
-  assert(LT);
-  (void)LT;
-#endif
-#if defined(_WIN32)
-  int Error = ::localtime_s(&Storage, &OurTime);
-  assert(!Error);
-  (void)Error;
-#endif
-
+  bool Converted = localCalendarTime(toTimeT(TP), Storage);
+  assert(Converted);
+  (void)Converted;
   return Storage;
 }
 
 static inline struct tm getStructTMUtc(UtcTime<> TP) {
   struct tm Storage;
-  std::time_t OurTime = toTimeT(TP);
-
-#if defined(LLVM_ON_UNIX)
-  struct tm *LT = ::gmtime_r(&OurTime, &Storage);
-  assert(LT);
-  (void)LT;
-#endif
-#if defined(_WIN32)
-  int Error = ::gmtime_s(&Storage, &OurTime);
-  assert(!Error);
-  (void)Error;
-#endif
-
+  bool Converted = utcCalendarTime(toTimeT(TP), Storage);
+  assert(Converted);
+  (void)Converted;
   return Storage;
 }
 
