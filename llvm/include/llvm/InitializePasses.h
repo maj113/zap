@@ -23,9 +23,6 @@ class PassRegistry;
 /// Initialize all passes linked into the CodeGen library.
 LLVM_ABI void initializeCodeGen(PassRegistry &);
 
-/// Initialize all passes linked into the CodeGen library.
-LLVM_ABI void initializeTarget(PassRegistry &);
-
 LLVM_ABI void initializeAAResultsWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeAssignmentTrackingAnalysisPass(PassRegistry &);
 LLVM_ABI void initializeAssumptionCacheTrackerPass(PassRegistry &);
