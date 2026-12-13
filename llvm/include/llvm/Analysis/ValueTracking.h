@@ -746,13 +746,6 @@ isGuaranteedToTransferExecutionToSuccessor(BasicBlock::const_iterator Begin,
 LLVM_ABI bool isGuaranteedToTransferExecutionToSuccessor(
     iterator_range<BasicBlock::const_iterator> Range, unsigned ScanLimit = 32);
 
-/// Return true if this function can prove that the instruction I
-/// is executed for every iteration of the loop L.
-///
-/// Note that this currently only considers the loop header.
-LLVM_ABI bool isGuaranteedToExecuteForEveryIteration(const Instruction *I,
-                                                     const Loop *L);
-
 /// Return true if \p PoisonOp's user yields poison or raises UB if its
 /// operand \p PoisonOp is poison.
 ///
