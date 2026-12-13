@@ -292,11 +292,6 @@ public:
     return const_cast<FPMathOperator *>(this)->getFastMathFlagsImpl();
   }
 
-  /// Get the maximum error permitted by this operation in ULPs. An accuracy of
-  /// 0.0 means that the operation should be performed with the default
-  /// precision.
-  LLVM_ABI float getFPAccuracy() const;
-
   /// Returns true if `Ty` is a supported floating-point type for phi, select,
   /// or call FPMathOperators.
   static bool isSupportedFloatingPointType(Type *Ty) {

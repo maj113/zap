@@ -59,8 +59,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 };
 
-/// Creates an instance of \c SCEVAAWrapperPass.
-LLVM_ABI FunctionPass *createSCEVAAWrapperPass();
 }
 
 #endif

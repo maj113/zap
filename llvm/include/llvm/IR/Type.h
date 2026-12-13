@@ -463,7 +463,6 @@ public:
   LLVM_ABI static Type *getX86_AMXTy(LLVMContext &C);
   LLVM_ABI static Type *getTokenTy(LLVMContext &C);
   LLVM_ABI static ByteType *getByteNTy(LLVMContext &C, unsigned N);
-  LLVM_ABI static ByteType *getByte1Ty(LLVMContext &C);
   LLVM_ABI static ByteType *getByte8Ty(LLVMContext &C);
   LLVM_ABI static ByteType *getByte16Ty(LLVMContext &C);
   LLVM_ABI static ByteType *getByte32Ty(LLVMContext &C);
@@ -500,15 +499,7 @@ public:
   /// of the given byte (vector of byte) type.
   LLVM_ABI static Type *getIntFromByteType(Type *);
 
-  /// Returns a byte (vector of byte) type with the same size of an integer of
-  /// the given integer (vector of integer) type.
-  LLVM_ABI static Type *getByteFromIntType(Type *);
-
   //===--------------------------------------------------------------------===//
-  // Convenience methods for getting pointer types.
-  //
-  LLVM_ABI static Type *getWasm_ExternrefTy(LLVMContext &C);
-  LLVM_ABI static Type *getWasm_FuncrefTy(LLVMContext &C);
 
 private:
   /// Derived types like structures and arrays are sized iff all of the members

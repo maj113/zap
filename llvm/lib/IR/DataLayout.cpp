@@ -832,15 +832,6 @@ StringRef DataLayout::getAddressSpaceName(unsigned AS) const {
   return getPointerSpec(AS).AddrSpaceName;
 }
 
-std::optional<unsigned> DataLayout::getNamedAddressSpace(StringRef Name) const {
-  auto II = llvm::find_if(PointerSpecs, [Name](const PointerSpec &PS) {
-    return PS.AddrSpaceName == Name;
-  });
-  if (II != PointerSpecs.end())
-    return II->AddrSpace;
-  return std::nullopt;
-}
-
 Align DataLayout::getPointerPrefAlignment(unsigned AS) const {
   return getPointerSpec(AS).PrefAlign;
 }

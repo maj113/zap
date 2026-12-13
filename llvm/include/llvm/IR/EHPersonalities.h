@@ -50,10 +50,6 @@ LLVM_ABI EHPersonality classifyEHPersonality(const Value *Pers);
 /// Return true if \p Pers names Microsoft's compact C++ EH personality.
 LLVM_ABI bool isMSVCXXEH4Personality(const Value *Pers);
 
-LLVM_ABI StringRef getEHPersonalityName(EHPersonality Pers);
-
-LLVM_ABI EHPersonality getDefaultEHPersonality(const Triple &T);
-
 /// Returns true if this personality function catches asynchronous
 /// exceptions.
 inline bool isAsynchronousEHPersonality(EHPersonality Pers) {

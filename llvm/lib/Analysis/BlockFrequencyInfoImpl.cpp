@@ -519,11 +519,6 @@ BlockFrequencyInfoImplBase::getBlockName(const BlockNode &Node) const {
   return {};
 }
 
-std::string
-BlockFrequencyInfoImplBase::getLoopName(const LoopData &Loop) const {
-  return getBlockName(Loop.getHeader()) + (Loop.isIrreducible() ? "**" : "*");
-}
-
 void IrreducibleGraph::addNodesInLoop(const BFIBase::LoopData &OuterLoop) {
   Start = OuterLoop.getHeader();
   Nodes.reserve(OuterLoop.Nodes.size());

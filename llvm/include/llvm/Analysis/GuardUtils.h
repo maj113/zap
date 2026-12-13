@@ -34,10 +34,6 @@ LLVM_ABI bool isWidenableCondition(const Value *V);
 /// extractWidenableCondition returns widenable condition).
 LLVM_ABI bool isWidenableBranch(const User *U);
 
-/// Returns true iff \p U has semantics of a guard expressed in a form of a
-/// widenable conditional branch to deopt block.
-LLVM_ABI bool isGuardAsWidenableBranch(const User *U);
-
 /// If U is widenable branch looking like:
 ///   %cond = ...
 ///   %wc = call i1 @llvm.experimental.widenable.condition()
@@ -57,14 +53,6 @@ LLVM_ABI bool parseWidenableBranch(const User *U, Value *&Condition,
 LLVM_ABI bool parseWidenableBranch(User *U, Use *&Cond, Use *&WC,
                                    BasicBlock *&IfTrueBB,
                                    BasicBlock *&IfFalseBB);
-
-// The guard condition is expected to be in form of:
-//   cond1 && cond2 && cond3 ...
-// or in case of widenable branch:
-//   cond1 && cond2 && cond3 && widenable_contidion ...
-// Method collects the list of checks, but skips widenable_condition.
-LLVM_ABI void parseWidenableGuard(const User *U,
-                                  llvm::SmallVectorImpl<Value *> &Checks);
 
 // Returns widenable_condition if it exists in the expression tree rooting from
 // \p U and has only one use.

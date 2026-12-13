@@ -40,24 +40,11 @@ LLVM_ABI extern char &LowerInvokePassID;
 LLVM_ABI FunctionPass *createPostInlineEntryExitInstrumenterPass();
 
 //===----------------------------------------------------------------------===//
-//
-// LCSSA - This pass inserts phi nodes at loop boundaries to simplify other loop
-// optimizations.
-//
-LLVM_ABI Pass *createLCSSAPass();
 LLVM_ABI extern char &LCSSAID;
 
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
-//
-// LoopSimplify - Insert Pre-header blocks into the CFG for every function in
-// the module.  This pass updates dominator information, loop information, and
-// does not add critical edges to the CFG.
-//
-//   AU.addRequiredID(LoopSimplifyID);
-//
-LLVM_ABI Pass *createLoopSimplifyPass();
 LLVM_ABI extern char &LoopSimplifyID;
 
 //===----------------------------------------------------------------------===//

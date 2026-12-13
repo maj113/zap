@@ -64,11 +64,6 @@ public:
   // FPMath metadata.
   //===------------------------------------------------------------------===//
 
-  /// Return metadata with the given settings.  The special value 0.0
-  /// for the Accuracy parameter indicates the default (maximal precision)
-  /// setting.
-  LLVM_ABI MDNode *createFPMath(float Accuracy);
-
   //===------------------------------------------------------------------===//
   // Prof metadata.
   //===------------------------------------------------------------------===//
@@ -135,10 +130,6 @@ public:
                                           ArrayRef<int> Arguments,
                                           bool VarArgsArePassed);
 
-  /// Merge the new callback encoding \p NewCB into \p ExistingCallbacks.
-  LLVM_ABI MDNode *mergeCallbackEncodings(MDNode *ExistingCallbacks,
-                                          MDNode *NewCB);
-
   /// Return metadata feeding to the CodeGen about how to generate a function
   /// prologue for the "function" santizier.
   LLVM_ABI MDNode *createRTTIPointerPrologue(Constant *PrologueSig,
@@ -150,9 +141,6 @@ public:
 
   /// A pair of PC section name with auxilliary constant data.
   using PCSection = std::pair<StringRef, SmallVector<Constant *>>;
-
-  /// Return metadata for PC sections.
-  LLVM_ABI MDNode *createPCSections(ArrayRef<PCSection> Sections);
 
   //===------------------------------------------------------------------===//
   // AA metadata.
@@ -193,22 +181,6 @@ public:
   /// name.  This may be identified (uniqued) with other roots with the same
   /// name.
   LLVM_ABI MDNode *createTBAARoot(StringRef Name);
-
-  /// Return metadata appropriate for an alias scope domain node with
-  /// the given name, whose scopes are disjoint if \p DisjointScopes is set.
-  /// This may be identified (uniqued) with other roots with the same name.
-  LLVM_ABI MDNode *createAliasScopeDomain(StringRef Name,
-                                          bool DisjointScopes = false);
-
-  /// Return metadata appropriate for an alias scope node with
-  /// the given name. This may be identified (uniqued) with other scopes with
-  /// the same name and domain.
-  LLVM_ABI MDNode *createAliasScope(StringRef Name, MDNode *Domain);
-
-  /// Return metadata for a non-root TBAA node with the given name,
-  /// parent in the TBAA tree, and value for 'pointsToConstantMemory'.
-  LLVM_ABI MDNode *createTBAANode(StringRef Name, MDNode *Parent,
-                                  bool isConstant = false);
 
   struct TBAAStructField {
     uint64_t Offset;
@@ -252,10 +224,6 @@ public:
   LLVM_ABI MDNode *createTBAAAccessTag(MDNode *BaseType, MDNode *AccessType,
                                        uint64_t Offset, uint64_t Size,
                                        bool IsImmutable = false);
-
-  /// Return mutable version of the given mutable or immutable TBAA
-  /// access tag.
-  LLVM_ABI MDNode *createMutableTBAAAccessTag(MDNode *Tag);
 
   /// Return metadata containing an irreducible loop header weight.
   LLVM_ABI MDNode *createIrrLoopHeaderWeight(uint64_t Weight);

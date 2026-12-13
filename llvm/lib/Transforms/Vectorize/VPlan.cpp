@@ -1236,34 +1236,6 @@ std::string VPSlotTracker::getName(const Value *V) {
   return Name;
 }
 
-void VPSlotTracker::printMetadataAsOperand(raw_ostream &O, const MDNode *N) {
-  N->printAsOperand(O, getOrCreateMST(), getModule());
-}
-
-std::string VPSlotTracker::getOrCreateName(const VPValue *V) const {
-  std::string Name = VPValue2Name.lookup(V);
-  if (!Name.empty())
-    return Name;
-
-  // If no name was assigned, no VPlan was provided when creating the slot
-  // tracker or it is not reachable from the provided VPlan. This can happen,
-  // e.g. when trying to print a recipe that has not been inserted into a VPlan
-  // in a debugger.
-  // TODO: Update VPSlotTracker constructor to assign names to recipes &
-  // VPValues not associated with a VPlan, instead of constructing names ad-hoc
-  // here.
-
-  // Use the underlying value's name, if there is one.
-  if (auto *UV = V->getUnderlyingValue()) {
-    std::string Name;
-    raw_string_ostream S(Name);
-    UV->printAsOperand(S, false);
-    return (Twine("ir<") + Name + ">").str();
-  }
-
-  return "<badref>";
-}
-
 bool LoopVectorizationPlanner::getDecisionAndClampRange(
     const std::function<bool(ElementCount)> &Predicate, VFRange &Range) {
   assert(!Range.isEmpty() && "Trying to test an empty VF range.");

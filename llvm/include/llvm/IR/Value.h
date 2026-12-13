@@ -495,11 +495,6 @@ public:
   /// traversing the whole use list.
   LLVM_ABI bool hasNUndroppableUses(unsigned N) const;
 
-  /// Return true if this value has N uses or more.
-  ///
-  /// This is logically equivalent to getNumUses() >= N.
-  LLVM_ABI bool hasNUndroppableUsesOrMore(unsigned N) const;
-
   /// Remove every uses that can safely be removed.
   ///
   /// This will remove for example uses in llvm.assume.
@@ -835,9 +830,6 @@ public:
   /// Sorts the Value's use-list by Cmp using a stable mergesort.  Cmp is
   /// expected to compare two \a Use references.
   template <class Compare> void sortUseList(Compare Cmp);
-
-  /// Reverse the use-list.
-  LLVM_ABI void reverseUseList();
 
 private:
   /// Merge two lists together.

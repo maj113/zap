@@ -129,10 +129,6 @@ public:
   /// not already be in the cache.
   LLVM_ABI void registerAssumption(AssumeInst *CI);
 
-  /// Remove an \@llvm.assume intrinsic from this function's cache if it has
-  /// been added to the cache earlier.
-  LLVM_ABI void unregisterAssumption(AssumeInst *CI);
-
   /// Replace the assumption referenced by \p Handle (must be a valid handle for
   /// a registered assumption) with \p New.
   LLVM_ABI void replaceAssumption(WeakVH &Handle, AssumeInst *New);

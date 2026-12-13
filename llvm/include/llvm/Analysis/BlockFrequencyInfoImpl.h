@@ -471,7 +471,6 @@ public:
   void clear();
 
   virtual std::string getBlockName(const BlockNode &Node) const;
-  std::string getLoopName(const LoopData &Loop) const;
 
   virtual raw_ostream &print(raw_ostream &OS) const { return OS; }
   void dump() const { print(dbgs()); }

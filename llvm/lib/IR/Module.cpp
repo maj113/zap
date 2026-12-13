@@ -180,10 +180,6 @@ GlobalValue *Module::getNamedValue(StringRef Name) const {
   return cast_or_null<GlobalValue>(getValueSymbolTable().lookup(Name));
 }
 
-unsigned Module::getNumNamedValues() const {
-  return getValueSymbolTable().size();
-}
-
 /// getMDKindID - Return a unique non-zero ID for the specified metadata kind.
 /// This ID is uniqued across modules in the current LLVMContext.
 unsigned Module::getMDKindID(StringRef Name) const {
@@ -835,12 +831,6 @@ FramePointerKind Module::getFramePointer() const {
 
 void Module::setFramePointer(FramePointerKind Kind) {
   addModuleFlag(ModFlagBehavior::Max, "frame-pointer", static_cast<int>(Kind));
-}
-
-bool Module::hasStackProtectorGuardRecord() const {
-  auto *Val = cast_or_null<ConstantAsMetadata>(
-      getModuleFlag("stack-protector-guard-record"));
-  return Val && cast<ConstantInt>(Val->getValue())->isOne();
 }
 
 void Module::setStackProtectorGuardRecord(bool Flag) {

@@ -4764,12 +4764,3 @@ void MDNode::printTree(raw_ostream &OS, ModuleSlotTracker &MST,
                     /*PrintAsTree=*/true);
 }
 
-void ModuleSlotTracker::collectMDNodes(MachineMDNodeListType &L) const {
-  SlotTracker *ST = MachineStorage.get();
-  if (!ST)
-    return;
-
-  for (auto &I : llvm::make_range(ST->mdn_begin(), ST->mdn_end()))
-    L.push_back(std::make_pair(I.second, I.first));
-}
-

@@ -381,16 +381,6 @@ std::pair<StringRef, StringRef> getParsedIRPGOName(StringRef IRPGOName) {
   return std::make_pair(FileName, MangledName);
 }
 
-StringRef getFuncNameWithoutPrefix(StringRef PGOFuncName, StringRef FileName) {
-  if (FileName.empty())
-    return PGOFuncName;
-  // Drop the file name including ':' or ';'. See getIRPGONameForGlobalObject as
-  // well.
-  if (PGOFuncName.starts_with(FileName))
-    PGOFuncName = PGOFuncName.drop_front(FileName.size() + 1);
-  return PGOFuncName;
-}
-
 // \p FuncName is the string used as profile lookup key for the function. A
 // symbol is created to hold the name. Return the legalized symbol name.
 std::string getPGOFuncNameVarName(StringRef FuncName,
@@ -644,13 +634,6 @@ uint64_t InstrProfSymtab::getFunctionHashFromAddress(uint64_t Address) const {
   if (It != AddrToMD5Map.end() && It->first == Address)
     return (uint64_t)It->second;
   return 0;
-}
-
-void InstrProfSymtab::dumpNames(raw_ostream &OS) const {
-  SmallVector<StringRef, 0> Sorted(NameTab.keys());
-  llvm::sort(Sorted);
-  for (StringRef S : Sorted)
-    OS << S << '\n';
 }
 
 Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
@@ -1064,63 +1047,6 @@ void InstrProfRecord::addValueData(uint32_t ValueKind, uint32_t Site,
 
   // Add a new value site with remapped value profiling data.
   ValueSites.emplace_back(std::move(RemappedVD));
-}
-
-void TemporalProfTraceTy::createBPFunctionNodes(
-    ArrayRef<TemporalProfTraceTy> Traces, std::vector<BPFunctionNode> &Nodes,
-    bool RemoveOutlierUNs) {
-  using IDT = BPFunctionNode::IDT;
-  using UtilityNodeT = BPFunctionNode::UtilityNodeT;
-  UtilityNodeT MaxUN = 0;
-  DenseMap<IDT, size_t> IdToFirstTimestamp;
-  DenseMap<IDT, UtilityNodeT> IdToFirstUN;
-  DenseMap<IDT, SmallVector<UtilityNodeT>> IdToUNs;
-  // TODO: We need to use the Trace.Weight field to give more weight to more
-  // important utilities
-  for (auto &Trace : Traces) {
-    size_t CutoffTimestamp = 1;
-    for (size_t Timestamp = 0; Timestamp < Trace.FunctionNameRefs.size();
-         Timestamp++) {
-      IDT Id = Trace.FunctionNameRefs[Timestamp];
-      auto [It, WasInserted] = IdToFirstTimestamp.try_emplace(Id, Timestamp);
-      if (!WasInserted)
-        It->getSecond() = std::min<size_t>(It->getSecond(), Timestamp);
-      if (Timestamp >= CutoffTimestamp) {
-        ++MaxUN;
-        CutoffTimestamp = 2 * Timestamp;
-      }
-      IdToFirstUN.try_emplace(Id, MaxUN);
-    }
-    for (auto &[Id, FirstUN] : IdToFirstUN)
-      for (auto UN = FirstUN; UN <= MaxUN; ++UN)
-        IdToUNs[Id].push_back(UN);
-    ++MaxUN;
-    IdToFirstUN.clear();
-  }
-
-  if (RemoveOutlierUNs) {
-    DenseMap<UtilityNodeT, unsigned> UNFrequency;
-    for (auto &[Id, UNs] : IdToUNs)
-      for (auto &UN : UNs)
-        ++UNFrequency[UN];
-    // Filter out utility nodes that are too infrequent or too prevalent to make
-    // BalancedPartitioning more effective.
-    for (auto &[Id, UNs] : IdToUNs)
-      llvm::erase_if(UNs, [&](auto &UN) {
-        unsigned Freq = UNFrequency[UN];
-        return Freq <= 1 || 2 * Freq > IdToUNs.size();
-      });
-  }
-
-  for (auto &[Id, UNs] : IdToUNs)
-    Nodes.emplace_back(Id, UNs);
-
-  // Since BalancedPartitioning is sensitive to the initial order, we explicitly
-  // order nodes by their earliest timestamp.
-  llvm::sort(Nodes, [&](auto &L, auto &R) {
-    return std::make_pair(IdToFirstTimestamp[L.Id], L.Id) <
-           std::make_pair(IdToFirstTimestamp[R.Id], R.Id);
-  });
 }
 
 #define INSTR_PROF_COMMON_API_IMPL

@@ -273,12 +273,6 @@ static bool instructionClobbersQuery(MemoryDef *MD, const MemoryUseOrDef *MU,
                                   AA);
 }
 
-// Return true when MD may alias MU, return false otherwise.
-bool MemorySSAUtil::defClobbersUseOrDef(MemoryDef *MD, const MemoryUseOrDef *MU,
-                                        AliasAnalysis &AA) {
-  return instructionClobbersQuery(MD, MU, MemoryLocOrCall(MU), AA);
-}
-
 namespace {
 
 struct UpwardsMemoryQuery {

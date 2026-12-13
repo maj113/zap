@@ -719,57 +719,6 @@ public:
     /// a reference edge.
     LLVM_ABI void switchOutgoingEdgeToRef(Node &SourceN, Node &TargetN);
 
-    /// Insert a ref edge from one node in this RefSCC to another in this
-    /// RefSCC.
-    ///
-    /// This is always a trivial operation as it doesn't change any part of the
-    /// graph structure besides connecting the two nodes.
-    ///
-    /// Note that we don't support directly inserting internal *call* edges
-    /// because that could change the graph structure and requires returning
-    /// information about what became invalid. As a consequence, the pattern
-    /// should be to first insert the necessary ref edge, and then to switch it
-    /// to a call edge if needed and handle any invalidation that results. See
-    /// the \c switchInternalEdgeToCall routine for details.
-    LLVM_ABI void insertInternalRefEdge(Node &SourceN, Node &TargetN);
-
-    /// Insert an edge whose parent is in this RefSCC and child is in some
-    /// child RefSCC.
-    ///
-    /// There must be an existing path from the \p SourceN to the \p TargetN.
-    /// This operation is inexpensive and does not change the set of SCCs and
-    /// RefSCCs in the graph.
-    LLVM_ABI void insertOutgoingEdge(Node &SourceN, Node &TargetN,
-                                     Edge::Kind EK);
-
-    /// Insert an edge whose source is in a descendant RefSCC and target is in
-    /// this RefSCC.
-    ///
-    /// There must be an existing path from the target to the source in this
-    /// case.
-    ///
-    /// NB! This is has the potential to be a very expensive function. It
-    /// inherently forms a cycle in the prior RefSCC DAG and we have to merge
-    /// RefSCCs to resolve that cycle. But finding all of the RefSCCs which
-    /// participate in the cycle can in the worst case require traversing every
-    /// RefSCC in the graph. Every attempt is made to avoid that, but passes
-    /// must still exercise caution calling this routine repeatedly.
-    ///
-    /// Also note that this can only insert ref edges. In order to insert
-    /// a call edge, first insert a ref edge and then switch it to a call edge.
-    /// These are intentionally kept as separate interfaces because each step
-    /// of the operation invalidates a different set of data structures.
-    ///
-    /// This returns all the RefSCCs which were merged into the this RefSCC
-    /// (the target's). This allows callers to invalidate any cached
-    /// information.
-    ///
-    /// FIXME: We could possibly optimize this quite a bit for cases where the
-    /// caller and callee are very nearby in the graph. See comments in the
-    /// implementation for details, but that use case might impact users.
-    LLVM_ABI SmallVector<RefSCC *, 1> insertIncomingRefEdge(Node &SourceN,
-                                                            Node &TargetN);
-
     /// Remove an edge whose source is in this RefSCC and target is *not*.
     ///
     /// This removes an inter-RefSCC edge. All inter-RefSCC edges originating
@@ -822,17 +771,6 @@ public:
     /// more cycles.
     [[nodiscard]] LLVM_ABI SmallVector<RefSCC *, 1>
     removeInternalRefEdges(ArrayRef<std::pair<Node *, Node *>> Edges);
-
-    /// A convenience wrapper around the above to handle trivial cases of
-    /// inserting a new call edge.
-    ///
-    /// This is trivial whenever the target is in the same SCC as the source or
-    /// the edge is an outgoing edge to some descendant SCC. In these cases
-    /// there is no change to the cyclic structure of SCCs or RefSCCs.
-    ///
-    /// To further make calling this convenient, it also handles inserting
-    /// already existing edges.
-    LLVM_ABI void insertTrivialCallEdge(Node &SourceN, Node &TargetN);
 
     /// A convenience wrapper around the above to handle trivial cases of
     /// inserting a new ref edge.

@@ -91,50 +91,6 @@ void DebugLoc::setImplicitCode(bool ImplicitCode) {
     Loc->setImplicitCode(ImplicitCode);
 }
 
-DebugLoc DebugLoc::replaceInlinedAtSubprogram(
-    const DebugLoc &RootLoc, DISubprogram &NewSP, LLVMContext &Ctx,
-    DenseMap<const MDNode *, MDNode *> &Cache) {
-  SmallVector<DILocation *> LocChain;
-  DILocation *CachedResult = nullptr;
-
-  // Collect the inline chain, stopping if we find a location that has already
-  // been processed.
-  for (DILocation *Loc = RootLoc; Loc; Loc = Loc->getInlinedAt()) {
-    if (auto It = Cache.find(Loc); It != Cache.end()) {
-      CachedResult = cast<DILocation>(It->second);
-      break;
-    }
-    LocChain.push_back(Loc);
-  }
-
-  DILocation *UpdatedLoc = CachedResult;
-  if (!UpdatedLoc) {
-    // If no cache hits, then back() is the end of the inline chain, that is,
-    // the DILocation whose scope ends in the Subprogram to be replaced.
-    DILocation *LocToUpdate = LocChain.pop_back_val();
-    DIScope *NewScope = DILocalScope::cloneScopeForSubprogram(
-        *LocToUpdate->getScope(), NewSP, Ctx, Cache);
-    UpdatedLoc = DILocation::get(
-        Ctx, LocToUpdate->getLine(), LocToUpdate->getColumn(), NewScope,
-        /*InlinedAt=*/nullptr, /*ImplicitCode=*/false, /*AtomGroup=*/0,
-        /*AtomRank=*/0, LocToUpdate->getRawIRLayers());
-    Cache[LocToUpdate] = UpdatedLoc;
-  }
-
-  // Recreate the location chain, bottom-up, starting at the new scope (or a
-  // cached result). Each location in the chain keeps its own irlayers, as in
-  // appendInlinedAt: any of them may carry layers.
-  for (const DILocation *LocToUpdate : reverse(LocChain)) {
-    UpdatedLoc = DILocation::get(
-        Ctx, LocToUpdate->getLine(), LocToUpdate->getColumn(),
-        LocToUpdate->getScope(), UpdatedLoc, /*ImplicitCode=*/false,
-        /*AtomGroup=*/0, /*AtomRank=*/0, LocToUpdate->getRawIRLayers());
-    Cache[LocToUpdate] = UpdatedLoc;
-  }
-
-  return UpdatedLoc;
-}
-
 DebugLoc DebugLoc::appendInlinedAt(const DebugLoc &DL, DILocation *InlinedAt,
                                    LLVMContext &Ctx,
                                    DenseMap<const MDNode *, MDNode *> &Cache) {

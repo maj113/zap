@@ -66,10 +66,6 @@ public:
   /// after all modules and the optional symbol table have been written.
   LLVM_ABI void writeStrtab();
 
-  /// Copy the string table for another module into this bitcode file. This
-  /// should be called after copying the module itself into the bitcode file.
-  LLVM_ABI void copyStrtab(StringRef Strtab);
-
   /// Write the specified module to the buffer specified at construction time.
   ///
   /// If \c ShouldPreserveUseListOrder, encode the use-list order for each \a

@@ -58,20 +58,11 @@ public:
   /// Returns true if the current strategy is Lazy.
   bool isLazy() const { return Strategy == UpdateStrategy::Lazy; }
 
-  /// Returns true if the current strategy is Eager.
-  bool isEager() const { return Strategy == UpdateStrategy::Eager; }
-
   /// Returns true if it holds a DomTreeT.
   bool hasDomTree() const { return DT != nullptr; }
 
   /// Returns true if it holds a PostDomTreeT.
   bool hasPostDomTree() const { return PDT != nullptr; }
-
-  /// Returns true if there is BasicBlockT awaiting deletion.
-  /// The deletion will only happen until a flush event and
-  /// all available trees are up-to-date.
-  /// Returns false under Eager UpdateStrategy.
-  bool hasPendingDeletedBB() const { return !DeletedBBs.empty(); }
 
   /// Returns true if DelBB is awaiting deletion.
   /// Returns false under Eager UpdateStrategy.

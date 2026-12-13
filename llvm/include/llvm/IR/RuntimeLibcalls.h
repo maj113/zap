@@ -216,12 +216,6 @@ public:
   getFunctionTy(LLVMContext &Ctx, const Triple &TT, const DataLayout &DL,
                 RTLIB::LibcallImpl LibcallImpl) const;
 
-  /// \returns the value type of \p LibcallImpl if it is a global variable
-  /// rather than a function, or nullptr otherwise.
-  LLVM_ABI Type *getVariableType(LLVMContext &Ctx, const Triple &TT,
-                                 const DataLayout &DL,
-                                 RTLIB::LibcallImpl LibcallImpl) const;
-
   /// \returns true if \p LibcallImpl is a thread local variable.
   static bool isThreadLocalVariable(RTLIB::LibcallImpl LibcallImpl) {
     return SignatureTable[SignatureOffset[LibcallImpl]] ==

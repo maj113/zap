@@ -7574,11 +7574,3 @@ Expected<bool> llvm::isBitcodeContainingObjCCategory(MemoryBufferRef Buffer) {
 
   return hasObjCCategory(*StreamOrErr);
 }
-
-Expected<std::string> llvm::getBitcodeProducerString(MemoryBufferRef Buffer) {
-  Expected<BitstreamCursor> StreamOrErr = initStream(Buffer);
-  if (!StreamOrErr)
-    return StreamOrErr.takeError();
-
-  return readIdentificationCode(*StreamOrErr);
-}

@@ -72,10 +72,6 @@ std::optional<int> getStringFnAttrAsInt(Function *F, StringRef AttrKind) {
 
 } // namespace llvm
 
-int llvm::InlineConstants::getInstrCost(const LLVMContext &C) {
-  return getAnalysisOptions(C).inline_instr_cost;
-}
-
 namespace {
 class InlineCostCallAnalyzer;
 

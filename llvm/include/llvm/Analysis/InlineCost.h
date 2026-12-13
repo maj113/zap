@@ -45,9 +45,6 @@ const int OptMinSizeThreshold = 5;
 /// Use when -O3 is specified.
 const int OptAggressiveThreshold = 250;
 
-/// Return -inline-instr-cost.
-LLVM_ABI int getInstrCost(const LLVMContext &C);
-
 // Various magic constants used to adjust heuristics.
 const int IndirectCallThreshold = 100;
 const int LoopPenalty = 25;

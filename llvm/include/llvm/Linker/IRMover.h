@@ -58,7 +58,6 @@ public:
 
   public:
     LLVM_ABI void addNonOpaque(StructType *Ty);
-    LLVM_ABI void switchToNonOpaque(StructType *Ty);
     LLVM_ABI void addOpaque(StructType *Ty);
     LLVM_ABI StructType *findNonOpaque(ArrayRef<Type *> ETypes, bool IsPacked);
     LLVM_ABI bool hasType(StructType *Ty);

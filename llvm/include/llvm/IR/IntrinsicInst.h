@@ -477,12 +477,6 @@ public:
 /// This is the common base class for vector predication intrinsics.
 class VPIntrinsic : public IntrinsicInst {
 public:
-  /// \brief Declares a llvm.vp.* intrinsic in \p M that matches the parameters
-  /// \p Params. Additionally, the load and gather intrinsics require
-  /// \p ReturnType to be specified.
-  LLVM_ABI static Function *
-  getOrInsertDeclarationForParams(Module *M, Intrinsic::ID, Type *ReturnType,
-                                  ArrayRef<Value *> Params);
 
   LLVM_ABI static std::optional<unsigned>
   getMaskParamPos(Intrinsic::ID IntrinsicID);
@@ -1640,10 +1634,6 @@ public:
     return getIntrinsicID() == Intrinsic::experimental_convergence_loop;
   }
 
-  LLVM_ABI static ConvergenceControlInst *CreateAnchor(BasicBlock &BB);
-  LLVM_ABI static ConvergenceControlInst *CreateEntry(BasicBlock &BB);
-  LLVM_ABI static ConvergenceControlInst *
-  CreateLoop(BasicBlock &BB, ConvergenceControlInst *Parent);
 };
 
 class StructuredAllocaInst : public IntrinsicInst {

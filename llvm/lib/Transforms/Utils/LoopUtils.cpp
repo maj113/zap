@@ -466,16 +466,6 @@ TransformationMode llvm::hasDistributeTransformation(const Loop *L) {
   return TM_Unspecified;
 }
 
-TransformationMode llvm::hasLICMVersioningTransformation(const Loop *L) {
-  if (getBooleanLoopAttribute(L, "llvm.loop.licm_versioning.disable"))
-    return TM_SuppressedByUser;
-
-  if (hasDisableAllTransformsHint(L))
-    return TM_Disable;
-
-  return TM_Unspecified;
-}
-
 /// Does a BFS from a given node to all of its children inside a given loop.
 /// The returned vector of basic blocks includes the starting point.
 SmallVector<BasicBlock *, 16> llvm::collectChildrenInLoop(DominatorTree *DT,
@@ -1054,28 +1044,6 @@ void llvm::setBranchProbability(CondBrInst *B, BranchProbability P,
                    /*IsExpected=*/false);
 }
 
-bool llvm::hasIterationCountInvariantInParent(Loop *InnerLoop,
-                                              ScalarEvolution &SE) {
-  Loop *OuterL = InnerLoop->getParentLoop();
-  if (!OuterL)
-    return true;
-
-  // Get the backedge taken count for the inner loop
-  BasicBlock *InnerLoopLatch = InnerLoop->getLoopLatch();
-  const SCEV *InnerLoopBECountSC = SE.getExitCount(InnerLoop, InnerLoopLatch);
-  if (isa<SCEVCouldNotCompute>(InnerLoopBECountSC) ||
-      !InnerLoopBECountSC->getType()->isIntegerTy())
-    return false;
-
-  // Get whether count is invariant to the outer loop
-  ScalarEvolution::LoopDisposition LD =
-      SE.getLoopDisposition(InnerLoopBECountSC, OuterL);
-  if (LD != ScalarEvolution::LoopInvariant)
-    return false;
-
-  return true;
-}
-
 constexpr Intrinsic::ID llvm::getReductionIntrinsicID(RecurKind RK) {
   switch (RK) {
   default:
@@ -1650,56 +1618,6 @@ void llvm::propagateIRFlags(Value *I, ArrayRef<Value *> VL, Value *OpValue,
     if (OpValue == nullptr || Opcode == Instr->getOpcode())
       VecOp->andIRFlags(V);
   }
-}
-
-bool llvm::isKnownNegativeInLoop(const SCEV *S, const Loop *L,
-                                 ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SLT, S, Zero);
-}
-
-bool llvm::isKnownNonNegativeInLoop(const SCEV *S, const Loop *L,
-                                    ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SGE, S, Zero);
-}
-
-bool llvm::isKnownPositiveInLoop(const SCEV *S, const Loop *L,
-                                 ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SGT, S, Zero);
-}
-
-bool llvm::isKnownNonPositiveInLoop(const SCEV *S, const Loop *L,
-                                    ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SLE, S, Zero);
-}
-
-bool llvm::cannotBeMinInLoop(const SCEV *S, const Loop *L, ScalarEvolution &SE,
-                             bool Signed) {
-  unsigned BitWidth = cast<IntegerType>(S->getType())->getBitWidth();
-  APInt Min = Signed ? APInt::getSignedMinValue(BitWidth) :
-    APInt::getMinValue(BitWidth);
-  auto Predicate = Signed ? ICmpInst::ICMP_SGT : ICmpInst::ICMP_UGT;
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, Predicate, S,
-                                     SE.getConstant(Min));
-}
-
-bool llvm::cannotBeMaxInLoop(const SCEV *S, const Loop *L, ScalarEvolution &SE,
-                             bool Signed) {
-  unsigned BitWidth = cast<IntegerType>(S->getType())->getBitWidth();
-  APInt Max = Signed ? APInt::getSignedMaxValue(BitWidth) :
-    APInt::getMaxValue(BitWidth);
-  auto Predicate = Signed ? ICmpInst::ICMP_SLT : ICmpInst::ICMP_ULT;
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, Predicate, S,
-                                     SE.getConstant(Max));
 }
 
 //===----------------------------------------------------------------------===//

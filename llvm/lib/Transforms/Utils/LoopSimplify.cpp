@@ -753,7 +753,6 @@ INITIALIZE_PASS_END(LoopSimplify, "loop-simplify", "Canonicalize natural loops",
 
 // Publicly exposed interface to pass.
 char &llvm::LoopSimplifyID = LoopSimplify::ID;
-Pass *llvm::createLoopSimplifyPass() { return new LoopSimplify(); }
 
 /// runOnFunction - Run down all loops in the CFG (recursively, but we could do
 /// it in any convenient order) inserting preheaders.

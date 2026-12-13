@@ -354,8 +354,6 @@ void LLVMContext::enableDebugTypeODRUniquing() {
   pImpl->DITypeMap.emplace();
 }
 
-void LLVMContext::disableDebugTypeODRUniquing() { pImpl->DITypeMap.reset(); }
-
 void LLVMContext::setDiscardValueNames(bool Discard) {
   pImpl->DiscardValueNames = Discard;
 }

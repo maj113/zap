@@ -759,8 +759,6 @@ std::optional<PredicateConstraint> PredicateBase::getConstraint() const {
   llvm_unreachable("Unknown predicate type");
 }
 
-void PredicateInfo::verifyPredicateInfo() const {}
-
 /// An assembly annotator class to print PredicateInfo information in
 /// comments.
 class PredicateInfoAnnotatedWriter : public AssemblyAnnotationWriter {

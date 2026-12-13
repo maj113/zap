@@ -420,16 +420,6 @@ ModRefInfo TypeBasedAAResult::getModRefInfo(const CallBase *Call1,
   return ModRefInfo::ModRef;
 }
 
-bool MDNode::isTBAAVtableAccess() const {
-  // For struct-path aware TBAA, we use the access type of the tag.
-  TBAAStructTagNode Tag(this);
-  TBAAStructTypeNode AccessType(Tag.getAccessType());
-  if(auto *Id = dyn_cast<MDString>(AccessType.getId()))
-    if (Id->getString() == "vtable pointer")
-      return true;
-  return false;
-}
-
 static bool matchAccessTags(const MDNode *A, const MDNode *B,
                             const MDNode **GenericTag = nullptr);
 

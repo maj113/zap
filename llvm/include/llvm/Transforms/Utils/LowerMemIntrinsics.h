@@ -89,11 +89,6 @@ expandMemSetPatternAsLoop(MemSetPatternInst *MemSet,
 LLVM_ABI void expandMemSetPatternAsLoop(MemSetPatternInst *MemSet,
                                         const TargetTransformInfo &TTI);
 
-/// Expand \p AtomicMemCpy as a loop. \p AtomicMemCpy is not deleted.
-LLVM_ABI void expandAtomicMemCpyAsLoop(AnyMemCpyInst *AtomicMemCpy,
-                                       const TargetTransformInfo &TTI,
-                                       ScalarEvolution *SE);
-
 } // namespace llvm
 
 #endif

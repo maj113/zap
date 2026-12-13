@@ -417,26 +417,6 @@ CallInst *IRBuilderBase::CreateFree(Value *Source,
   return Result;
 }
 
-CallInst *IRBuilderBase::CreateElementUnorderedAtomicMemMove(
-    Value *Dst, Align DstAlign, Value *Src, Align SrcAlign, Value *Size,
-    uint32_t ElementSize, const AAMDNodes &AAInfo) {
-  assert(DstAlign >= ElementSize &&
-         "Pointer alignment must be at least element size");
-  assert(SrcAlign >= ElementSize &&
-         "Pointer alignment must be at least element size");
-  Value *Ops[] = {Dst, Src, Size, getInt32(ElementSize)};
-  Type *Tys[] = {Dst->getType(), Src->getType(), Size->getType()};
-
-  CallInst *CI = CreateIntrinsicWithoutFolding(
-      Intrinsic::memmove_element_unordered_atomic, Tys, Ops);
-
-  // Set the alignment of the pointer args.
-  CI->addParamAttr(0, Attribute::getWithAlignment(CI->getContext(), DstAlign));
-  CI->addParamAttr(1, Attribute::getWithAlignment(CI->getContext(), SrcAlign));
-  CI->setAAMetadata(AAInfo);
-  return CI;
-}
-
 Value *IRBuilderBase::getReductionIntrinsic(Intrinsic::ID ID, Value *Src) {
   Value *Ops[] = {Src};
   Type *Tys[] = { Src->getType() };
@@ -457,56 +437,12 @@ Value *IRBuilderBase::CreateAddReduce(Value *Src) {
   return getReductionIntrinsic(Intrinsic::vector_reduce_add, Src);
 }
 
-Value *IRBuilderBase::CreateMulReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_mul, Src);
-}
-
 Value *IRBuilderBase::CreateAndReduce(Value *Src) {
   return getReductionIntrinsic(Intrinsic::vector_reduce_and, Src);
 }
 
 Value *IRBuilderBase::CreateOrReduce(Value *Src) {
   return getReductionIntrinsic(Intrinsic::vector_reduce_or, Src);
-}
-
-Value *IRBuilderBase::CreateXorReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_xor, Src);
-}
-
-Value *IRBuilderBase::CreateIntMaxReduce(Value *Src, bool IsSigned) {
-  auto ID =
-      IsSigned ? Intrinsic::vector_reduce_smax : Intrinsic::vector_reduce_umax;
-  return getReductionIntrinsic(ID, Src);
-}
-
-Value *IRBuilderBase::CreateIntMinReduce(Value *Src, bool IsSigned) {
-  auto ID =
-      IsSigned ? Intrinsic::vector_reduce_smin : Intrinsic::vector_reduce_umin;
-  return getReductionIntrinsic(ID, Src);
-}
-
-Value *IRBuilderBase::CreateFPMaxReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_fmax, Src);
-}
-
-Value *IRBuilderBase::CreateFPMinReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_fmin, Src);
-}
-
-Value *IRBuilderBase::CreateFPMaximumReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_fmaximum, Src);
-}
-
-Value *IRBuilderBase::CreateFPMinimumReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_fminimum, Src);
-}
-
-Value *IRBuilderBase::CreateFPMaximumNumReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_fmaximumnum, Src);
-}
-
-Value *IRBuilderBase::CreateFPMinimumNumReduce(Value *Src) {
-  return getReductionIntrinsic(Intrinsic::vector_reduce_fminimumnum, Src);
 }
 
 CallInst *IRBuilderBase::CreateLifetimeStart(Value *Ptr) {
@@ -521,23 +457,6 @@ CallInst *IRBuilderBase::CreateLifetimeEnd(Value *Ptr) {
          "lifetime.end only applies to pointers.");
   return CreateIntrinsicWithoutFolding(Intrinsic::lifetime_end,
                                        {Ptr->getType()}, {Ptr});
-}
-
-CallInst *IRBuilderBase::CreateInvariantStart(Value *Ptr, ConstantInt *Size) {
-
-  assert(isa<PointerType>(Ptr->getType()) &&
-         "invariant.start only applies to pointers.");
-  if (!Size)
-    Size = getInt64(-1);
-  else
-    assert(Size->getType() == getInt64Ty() &&
-           "invariant.start requires the size to be an i64");
-
-  Value *Ops[] = {Size, Ptr};
-  // Fill in the single overloaded type: memory object type.
-  Type *ObjectPtr[1] = {Ptr->getType()};
-  return CreateIntrinsicWithoutFolding(Intrinsic::invariant_start, ObjectPtr,
-                                       Ops);
 }
 
 static MaybeAlign getAlign(Value *Ptr) {
@@ -893,40 +812,6 @@ InvokeInst *IRBuilderBase::CreateGCStatepointInvoke(
       this, ID, NumPatchBytes, ActualInvokee, NormalDest, UnwindDest,
       uint32_t(StatepointFlags::None), InvokeArgs, std::nullopt, DeoptArgs,
       GCArgs, Name);
-}
-
-CallInst *IRBuilderBase::CreateGCResult(Instruction *Statepoint,
-                                        Type *ResultType, const Twine &Name) {
-  Intrinsic::ID ID = Intrinsic::experimental_gc_result;
-  Type *Types[] = {ResultType};
-
-  Value *Args[] = {Statepoint};
-  return CreateIntrinsicWithoutFolding(ID, Types, Args, {}, Name);
-}
-
-CallInst *IRBuilderBase::CreateGCRelocate(Instruction *Statepoint,
-                                          int BaseOffset, int DerivedOffset,
-                                          Type *ResultType, const Twine &Name) {
-  Type *Types[] = {ResultType};
-
-  Value *Args[] = {Statepoint, getInt32(BaseOffset), getInt32(DerivedOffset)};
-  return CreateIntrinsicWithoutFolding(Intrinsic::experimental_gc_relocate,
-                                       Types, Args, {}, Name);
-}
-
-CallInst *IRBuilderBase::CreateGCGetPointerBase(Value *DerivedPtr,
-                                                const Twine &Name) {
-  Type *PtrTy = DerivedPtr->getType();
-  return CreateIntrinsicWithoutFolding(
-      Intrinsic::experimental_gc_get_pointer_base, PtrTy, DerivedPtr, {}, Name);
-}
-
-CallInst *IRBuilderBase::CreateGCGetPointerOffset(Value *DerivedPtr,
-                                                  const Twine &Name) {
-  Type *PtrTy = DerivedPtr->getType();
-  return CreateIntrinsicWithoutFolding(
-      Intrinsic::experimental_gc_get_pointer_offset, {PtrTy}, {DerivedPtr}, {},
-      Name);
 }
 
 Value *IRBuilderBase::CreateUnaryIntrinsic(Intrinsic::ID ID, Value *Op,

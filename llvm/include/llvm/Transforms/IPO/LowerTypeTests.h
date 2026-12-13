@@ -56,8 +56,6 @@ struct BitSetInfo {
     return Bits.size() == BitSize;
   }
 
-  LLVM_ABI bool containsGlobalOffset(uint64_t Offset) const;
-
   LLVM_ABI void print(raw_ostream &OS) const;
 };
 

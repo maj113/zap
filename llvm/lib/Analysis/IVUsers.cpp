@@ -46,8 +46,6 @@ INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
 INITIALIZE_PASS_END(IVUsersWrapperPass, "iv-users", "Induction Variable Users",
                     false, true)
 
-Pass *llvm::createIVUsersPass() { return new IVUsersWrapperPass(); }
-
 /// isInteresting - Test whether the given expression is "interesting" when
 /// used by the given expression, within the context of analyzing the
 /// given loop.

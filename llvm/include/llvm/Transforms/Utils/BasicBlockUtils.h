@@ -111,17 +111,6 @@ LLVM_ABI bool MergeBlockIntoPredecessor(
     MemoryDependenceResults *MemDep = nullptr,
     bool PredecessorWithTwoSuccessors = false, DominatorTree *DT = nullptr);
 
-/// Merge block(s) sucessors, if possible. Return true if at least two
-/// of the blocks were merged together.
-/// In order to merge, each block must be terminated by an unconditional
-/// branch. If L is provided, then the blocks merged into their predecessors
-/// must be in L. In addition, This utility calls on another utility:
-/// MergeBlockIntoPredecessor. Blocks are successfully merged when the call to
-/// MergeBlockIntoPredecessor returns true.
-LLVM_ABI bool MergeBlockSuccessorsIntoGivenBlocks(
-    SmallPtrSetImpl<BasicBlock *> &MergeBlocks, Loop *L = nullptr,
-    DomTreeUpdater *DTU = nullptr, LoopInfo *LI = nullptr);
-
 /// Try to remove redundant dbg.value instructions from given basic block.
 /// Returns true if at least one instruction was removed. Remove redundant
 /// pseudo ops when RemovePseudoOp is true.
@@ -253,12 +242,6 @@ SplitCriticalEdge(BasicBlock *Src, BasicBlock *Dst,
     ++i;
   }
 }
-
-/// Loop over all of the edges in the CFG, breaking critical edges as they are
-/// found. Returns the number of broken edges.
-LLVM_ABI unsigned
-SplitAllCriticalEdges(Function &F, const CriticalEdgeSplittingOptions &Options =
-                                       CriticalEdgeSplittingOptions());
 
 /// Split the edge connecting the specified blocks, and return the newly created
 /// basic block between \p From and \p To.

@@ -639,9 +639,6 @@ public:
   /// the GUID computation will assume that the global has external linkage.
   LLVM_ABI static GUID getGUIDAssumingExternalLinkage(StringRef GlobalName);
 
-  /// Recompute and assign a GUID to this value, replacing the existing GUID.
-  LLVM_ABI void reassignGUID();
-
   /// Return a 64-bit global unique ID for this value. It is based on the
   /// "original" name and linkage of this value (i.e. whenever its GUID was
   /// assigned). This might not match the current name and linkage.

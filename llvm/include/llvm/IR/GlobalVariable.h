@@ -307,10 +307,6 @@ public:
   ///
   LLVM_ABI void setCodeModel(CodeModel::Model CM);
 
-  /// Remove the code model for this global.
-  ///
-  LLVM_ABI void clearCodeModel();
-
   /// Returns the alignment of the given variable.
   MaybeAlign getAlign() const { return GlobalObject::getAlign(); }
 

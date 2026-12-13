@@ -73,10 +73,6 @@ void llvm::appendToGlobalCtors(Module &M, Function *F, int Priority, Constant *D
   appendToGlobalArray("llvm.global_ctors", M, F, Priority, Data);
 }
 
-void llvm::appendToGlobalDtors(Module &M, Function *F, int Priority, Constant *Data) {
-  appendToGlobalArray("llvm.global_dtors", M, F, Priority, Data);
-}
-
 static void transformGlobalArray(StringRef ArrayName, Module &M,
                                  const GlobalCtorTransformFn &Fn) {
   GlobalVariable *GVCtor = M.getNamedGlobal(ArrayName);
@@ -111,14 +107,6 @@ static void transformGlobalArray(StringRef ArrayName, Module &M,
   // the old global variable with the new one.
   (void)new GlobalVariable(M, NewInit->getType(), false,
                            GlobalValue::AppendingLinkage, NewInit, ArrayName);
-}
-
-void llvm::transformGlobalCtors(Module &M, const GlobalCtorTransformFn &Fn) {
-  transformGlobalArray("llvm.global_ctors", M, Fn);
-}
-
-void llvm::transformGlobalDtors(Module &M, const GlobalCtorTransformFn &Fn) {
-  transformGlobalArray("llvm.global_dtors", M, Fn);
 }
 
 static void collectUsedGlobals(GlobalVariable *GV,
@@ -191,12 +179,6 @@ static void removeFromUsedList(Module &M, StringRef Name,
   GV->eraseFromParent();
 }
 
-void llvm::removeFromUsedLists(Module &M,
-                               function_ref<bool(Constant *)> ShouldRemove) {
-  removeFromUsedList(M, "llvm.used", ShouldRemove);
-  removeFromUsedList(M, "llvm.compiler.used", ShouldRemove);
-}
-
 void llvm::filterDeadComdatFunctions(
     SmallVectorImpl<Function *> &DeadComdatFunctions) {
   SmallPtrSet<Function *, 32> MaybeDeadFunctions;
@@ -254,35 +236,6 @@ std::string llvm::getUniqueModuleId(Module *M) {
   SmallString<32> Str;
   MD5::stringifyResult(R, Str);
   return ("." + Str).str();
-}
-
-GlobalVariable *llvm::embedBufferInModule(Module &M, MemoryBufferRef Buf,
-                                          StringRef SectionName,
-                                          Align Alignment,
-                                          bool SectionExclude) {
-  // Embed the memory buffer into the module.
-  Constant *ModuleConstant = ConstantDataArray::get(
-      M.getContext(), ArrayRef(Buf.getBufferStart(), Buf.getBufferSize()));
-  GlobalVariable *GV = new GlobalVariable(
-      M, ModuleConstant->getType(), true, GlobalValue::PrivateLinkage,
-      ModuleConstant, "llvm.embedded.object");
-  GV->setSection(SectionName);
-  GV->setAlignment(Alignment);
-
-  LLVMContext &Ctx = M.getContext();
-  NamedMDNode *MD = M.getOrInsertNamedMetadata("llvm.embedded.objects");
-  Metadata *MDVals[] = {ConstantAsMetadata::get(GV),
-                        MDString::get(Ctx, SectionName)};
-  MD->addOperand(llvm::MDNode::get(Ctx, MDVals));
-
-  if (SectionExclude)
-    GV->setMetadata(LLVMContext::MD_exclude, llvm::MDNode::get(Ctx, {}));
-  else
-    GV->setMetadata(LLVMContext::MD_metadata_section_kind,
-                    llvm::MDNode::get(Ctx, {}));
-
-  appendToCompilerUsed(M, GV);
-  return GV;
 }
 
 bool llvm::lowerGlobalIFuncUsersAsGlobalCtor(

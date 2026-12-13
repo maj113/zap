@@ -4272,11 +4272,6 @@ void BitcodeWriter::writeStrtab() {
   WroteStrtab = true;
 }
 
-void BitcodeWriter::copyStrtab(StringRef Strtab) {
-  writeBlob(bitc::STRTAB_BLOCK_ID, bitc::STRTAB_BLOB, Strtab);
-  WroteStrtab = true;
-}
-
 void BitcodeWriter::writeModule(const Module &M,
                                 bool ShouldPreserveUseListOrder) {
   assert(!WroteStrtab);

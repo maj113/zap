@@ -65,46 +65,6 @@ bool llvm::isMSVCXXEH4Personality(const Value *Pers) {
   return Name == "__CxxFrameHandler4";
 }
 
-StringRef llvm::getEHPersonalityName(EHPersonality Pers) {
-  switch (Pers) {
-  case EHPersonality::GNU_Ada:
-    return "__gnat_eh_personality";
-  case EHPersonality::GNU_CXX:
-    return "__gxx_personality_v0";
-  case EHPersonality::GNU_CXX_SjLj:
-    return "__gxx_personality_sj0";
-  case EHPersonality::GNU_C:
-    return "__gcc_personality_v0";
-  case EHPersonality::GNU_C_SjLj:
-    return "__gcc_personality_sj0";
-  case EHPersonality::GNU_ObjC:
-    return "__objc_personality_v0";
-  case EHPersonality::MSVC_X86SEH:
-    return "_except_handler3";
-  case EHPersonality::MSVC_TableSEH:
-    return "__C_specific_handler";
-  case EHPersonality::MSVC_CXX:
-    return "__CxxFrameHandler3";
-  case EHPersonality::CoreCLR:
-    return "ProcessCLRException";
-  case EHPersonality::Rust:
-    llvm_unreachable(
-        "Cannot get personality name of Rust personality, since it is mangled");
-  case EHPersonality::Wasm_CXX:
-    return "__gxx_wasm_personality_v0";
-  case EHPersonality::Wasm_D:
-    return "_d_eh_personality_wasm";
-  case EHPersonality::Unknown:
-    llvm_unreachable("Unknown EHPersonality!");
-  }
-
-  llvm_unreachable("Invalid EHPersonality!");
-}
-
-EHPersonality llvm::getDefaultEHPersonality(const Triple &T) {
-  return EHPersonality::GNU_C;
-}
-
 bool llvm::canSimplifyInvokeNoUnwind(const Function *F) {
   EHPersonality Personality = classifyEHPersonality(F->getPersonalityFn());
   // We can't simplify any invokes to nounwind functions if the personality

@@ -49,12 +49,6 @@ namespace llvm {
   // calls
   LLVM_ABI void UpgradeInlineAsmString(std::string *AsmStr);
 
-  /// This is an auto-upgrade hook for any old intrinsic function syntaxes
-  /// which need to have both the function updated as well as all calls updated
-  /// to the new function. This should only be run in a post-processing fashion
-  /// so that it can update all calls to the old function.
-  LLVM_ABI void UpgradeCallsToIntrinsic(Function *F);
-
   /// This checks for global variables which should be upgraded. If it requires
   /// upgrading, returns a pointer to the upgraded variable.
   LLVM_ABI GlobalVariable *UpgradeGlobalVariable(GlobalVariable *GV);
@@ -70,8 +64,6 @@ namespace llvm {
   /// Convert calls to ARC runtime functions to intrinsic calls and upgrade the
   /// old retain release marker to new module flag format.
   LLVM_ABI void UpgradeARCRuntime(Module &M);
-
-  LLVM_ABI void UpgradeSectionAttributes(Module &M);
 
   /// Correct any IR that is relying on old function attribute behavior.
   LLVM_ABI void UpgradeFunctionAttributes(Function &F);

@@ -155,11 +155,6 @@ void AssumptionCache::removeAffectedValues(AssumeInst *CI) {
   }
 }
 
-void AssumptionCache::unregisterAssumption(AssumeInst *CI) {
-  removeAffectedValues(CI);
-  llvm::erase(AssumeHandles, CI);
-}
-
 void AssumptionCache::replaceAssumption(WeakVH &Handle, AssumeInst *New) {
   removeAffectedValues(cast<AssumeInst>(Handle));
   Handle = New;

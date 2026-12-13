@@ -27,13 +27,6 @@ bool ConstantRangeList::isOrderedRanges(ArrayRef<ConstantRange> RangesRef) {
   return true;
 }
 
-std::optional<ConstantRangeList>
-ConstantRangeList::getConstantRangeList(ArrayRef<ConstantRange> RangesRef) {
-  if (!isOrderedRanges(RangesRef))
-    return std::nullopt;
-  return ConstantRangeList(RangesRef);
-}
-
 void ConstantRangeList::insert(const ConstantRange &NewRange) {
   if (NewRange.isEmptySet())
     return;
