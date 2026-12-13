@@ -105,84 +105,6 @@ bool GeneratePCHAction::BeginSourceFileAction(CompilerInstance &CI) {
   return ASTFrontendAction::BeginSourceFileAction(CI);
 }
 
-std::vector<std::unique_ptr<ASTConsumer>>
-GenerateModuleAction::CreateMultiplexConsumer(CompilerInstance &CI,
-                                              StringRef InFile) {
-  if (!OS)
-    OS = CreateOutputFile(CI, InFile);
-  if (!OS)
-    return {};
-
-  std::string OutputFile = CI.getFrontendOpts().OutputFile;
-  std::string Sysroot;
-
-  auto Buffer = std::make_shared<PCHBuffer>();
-  std::vector<std::unique_ptr<ASTConsumer>> Consumers;
-
-  Consumers.push_back(std::make_unique<PCHGenerator>(
-      CI.getPreprocessor(), CI.getModuleCache(), OutputFile, Sysroot, Buffer,
-      CI.getCodeGenOpts(),
-      /*AllowASTWithErrors=*/
-      +CI.getFrontendOpts().AllowPCMWithCompilerErrors,
-      /*IncludeTimestamps=*/
-      +CI.getFrontendOpts().BuildingImplicitModule &&
-          +CI.getFrontendOpts().IncludeTimestamps,
-      /*BuildingImplicitModule=*/+CI.getFrontendOpts().BuildingImplicitModule));
-  Consumers.push_back(CI.getPCHContainerWriter().CreatePCHContainerGenerator(
-      CI, std::string(InFile), OutputFile, std::move(OS), Buffer));
-  return Consumers;
-}
-
-std::unique_ptr<ASTConsumer>
-GenerateModuleAction::CreateASTConsumer(CompilerInstance &CI,
-                                        StringRef InFile) {
-  std::vector<std::unique_ptr<ASTConsumer>> Consumers =
-      CreateMultiplexConsumer(CI, InFile);
-  if (Consumers.empty())
-    return nullptr;
-
-  return std::make_unique<MultiplexConsumer>(std::move(Consumers));
-}
-
-bool GenerateModuleAction::shouldEraseOutputFiles() {
-  return !getCompilerInstance().getFrontendOpts().AllowPCMWithCompilerErrors &&
-         ASTFrontendAction::shouldEraseOutputFiles();
-}
-
-bool GenerateModuleFromModuleMapAction::BeginSourceFileAction(
-    CompilerInstance &CI) {
-  if (!CI.getLangOpts().Modules) {
-    CI.getDiagnostics().Report(diag::err_module_build_requires_fmodules);
-    return false;
-  }
-
-  return GenerateModuleAction::BeginSourceFileAction(CI);
-}
-
-std::unique_ptr<raw_pwrite_stream>
-GenerateModuleFromModuleMapAction::CreateOutputFile(CompilerInstance &CI,
-                                                    StringRef InFile) {
-  // If no output file was provided, figure out where this module would go
-  // in the module cache.
-  if (CI.getFrontendOpts().OutputFile.empty()) {
-    StringRef ModuleMapFile = CI.getFrontendOpts().OriginalModuleMap;
-    if (ModuleMapFile.empty())
-      ModuleMapFile = InFile;
-
-    HeaderSearch &HS = CI.getPreprocessor().getHeaderSearchInfo();
-    ModuleFileName FileName = HS.getCachedModuleFileName(
-        CI.getLangOpts().CurrentModule, ModuleMapFile);
-    CI.getFrontendOpts().OutputFile = FileName.str();
-  }
-
-  // Because this is exposed via libclang we must disable RemoveFileOnSignal.
-  return CI.createDefaultOutputFile(/*Binary=*/true, InFile, /*Extension=*/"",
-                                    /*RemoveFileOnSignal=*/false,
-                                    /*CreateMissingDirectories=*/true,
-                                    /*ForceUseTemporary=*/true,
-                                    /*SetOnlyIfDifferent=*/SetOnlyIfDifferent);
-}
-
 SyntaxOnlyAction::~SyntaxOnlyAction() {
 }
 
@@ -259,19 +181,6 @@ void PrintPreprocessedAction::ExecuteAction() {
   std::unique_ptr<raw_ostream> OS =
       CI.createDefaultOutputFile(BinaryMode, getCurrentFileOrBufferName());
   if (!OS) return;
-
-  // If we're preprocessing a module map, start by dumping the contents of the
-  // module itself before switching to the input buffer.
-  auto &Input = getCurrentInput();
-  if (Input.getKind().getFormat() == InputKind::ModuleMap) {
-    if (Input.isFile()) {
-      (*OS) << "# 1 \"";
-      OS->write_escaped(Input.getFile());
-      (*OS) << "\"\n";
-    }
-    getCurrentModule()->print(*OS);
-    (*OS) << "#pragma clang module contents\n";
-  }
 
   DoPrintPreprocessedInput(CI.getPreprocessor(), OS.get(),
                            CI.getPreprocessorOutputOpts());

@@ -53,50 +53,6 @@ public:
       : SetOnlyIfDifferent(SetOnlyIfDifferent) {}
 };
 
-class GenerateModuleAction : public ASTFrontendAction {
-public:
-  /// When \c OS is non-null, uses it for outputting the PCM file instead of
-  /// automatically creating an output file.
-  explicit GenerateModuleAction(std::unique_ptr<raw_pwrite_stream> OS = nullptr)
-      : OS(std::move(OS)) {}
-
-private:
-  std::unique_ptr<raw_pwrite_stream> OS;
-
-  virtual std::unique_ptr<raw_pwrite_stream>
-  CreateOutputFile(CompilerInstance &CI, StringRef InFile) = 0;
-
-protected:
-  std::vector<std::unique_ptr<ASTConsumer>>
-  CreateMultiplexConsumer(CompilerInstance &CI, StringRef InFile);
-
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-  TranslationUnitKind getTranslationUnitKind() override {
-    return TU_ClangModule;
-  }
-
-  bool shouldEraseOutputFiles() override;
-};
-
-class GenerateModuleFromModuleMapAction : public GenerateModuleAction {
-public:
-  using GenerateModuleAction::GenerateModuleAction;
-
-private:
-  bool BeginSourceFileAction(CompilerInstance &CI) override;
-
-  std::unique_ptr<raw_pwrite_stream>
-  CreateOutputFile(CompilerInstance &CI, StringRef InFile) override;
-
-  bool SetOnlyIfDifferent;
-
-public:
-  GenerateModuleFromModuleMapAction(bool SetOnlyIfDifferent = false)
-      : SetOnlyIfDifferent(SetOnlyIfDifferent) {}
-};
-
 class SyntaxOnlyAction : public ASTFrontendAction {
 protected:
   std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,

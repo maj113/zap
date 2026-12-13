@@ -71,30 +71,18 @@ void FrontendAction::setCurrentInput(const FrontendInputFile &CurrentInput) {
   this->CurrentInput = CurrentInput;
 }
 
-Module *FrontendAction::getCurrentModule() const {
-  CompilerInstance &CI = getCompilerInstance();
-  return CI.getPreprocessor().getHeaderSearchInfo().lookupModule(
-      CI.getLangOpts().CurrentModule, SourceLocation(), /*AllowSearch=*/false);
-}
-
 /// For preprocessed files, if the first line is the linemarker and specifies
 /// the original source file name, use that name as the input file name.
-/// Returns the location of the first token after the line marker directive.
 ///
 /// \param CI The compiler instance.
 /// \param InputFile Populated with the filename from the line marker.
-/// \param IsModuleMap If \c true, add a line note corresponding to this line
-///        directive. (We need to do this because the directive will not be
-///        visited by the preprocessor.)
-static SourceLocation ReadOriginalFileName(CompilerInstance &CI,
-                                           std::string &InputFile,
-                                           bool IsModuleMap = false) {
+static void ReadOriginalFileName(CompilerInstance &CI, std::string &InputFile) {
   auto &SourceMgr = CI.getSourceManager();
   auto MainFileID = SourceMgr.getMainFileID();
 
   auto MainFileBuf = SourceMgr.getBufferOrNone(MainFileID);
   if (!MainFileBuf)
-    return SourceLocation();
+    return;
 
   auto RawLexer = std::make_unique<Lexer>(MainFileID, *MainFileBuf, SourceMgr,
                                           CI.getLangOpts());
@@ -106,23 +94,14 @@ static SourceLocation ReadOriginalFileName(CompilerInstance &CI,
   // we use FILENAME as the input file name.
   Token T;
   if (RawLexer->LexFromRawLexer(T) || T.getKind() != tok::hash)
-    return SourceLocation();
+    return;
   if (RawLexer->LexFromRawLexer(T) || T.isAtStartOfLine() ||
       T.getKind() != tok::numeric_constant)
-    return SourceLocation();
-
-  unsigned LineNo;
-  SourceLocation LineNoLoc = T.getLocation();
-  if (IsModuleMap) {
-    llvm::SmallString<16> Buffer;
-    if (Lexer::getSpelling(LineNoLoc, Buffer, SourceMgr, CI.getLangOpts())
-            .getAsInteger(10, LineNo))
-      return SourceLocation();
-  }
+    return;
 
   RawLexer->LexIncludeFilename(T);
   if (T.isAtStartOfLine() || T.getKind() != tok::header_name)
-    return SourceLocation();
+    return;
 
   Preprocessor &PP = CI.getPreprocessor();
   SmallString<128> HeaderNameBuffer;
@@ -131,295 +110,9 @@ static SourceLocation ReadOriginalFileName(CompilerInstance &CI,
 
   RawLexer->LexFromRawLexer(T);
   if (T.isNot(tok::eof) && !T.isAtStartOfLine())
-    return SourceLocation();
+    return;
 
   InputFile = HeaderName.str();
-
-  if (IsModuleMap)
-    CI.getSourceManager().AddLineNote(
-        LineNoLoc, LineNo, SourceMgr.getLineTableFilenameID(InputFile), false,
-        false, SrcMgr::C_User_ModuleMap);
-
-  return T.getLocation();
-}
-
-static SmallVectorImpl<char> &
-operator+=(SmallVectorImpl<char> &Includes, StringRef RHS) {
-  Includes.append(RHS.begin(), RHS.end());
-  return Includes;
-}
-
-static void addHeaderInclude(StringRef HeaderName,
-                             SmallVectorImpl<char> &Includes,
-                             const LangOptions &LangOpts,
-                             bool IsExternC) {
-  if (IsExternC && LangOpts.CPlusPlus)
-    Includes += "extern \"C\" {\n";
-  Includes += "#include \"";
-
-  Includes += HeaderName;
-
-  Includes += "\"\n";
-  if (IsExternC && LangOpts.CPlusPlus)
-    Includes += "}\n";
-}
-
-/// Collect the set of header includes needed to construct the given
-/// module and update the TopHeaders file set of the module.
-///
-/// \param Module The module we're collecting includes from.
-///
-/// \param Includes Will be augmented with the set of \#includes or \#imports
-/// needed to load all of the named headers.
-static std::error_code collectModuleHeaderIncludes(
-    const LangOptions &LangOpts, FileManager &FileMgr, DiagnosticsEngine &Diag,
-    ModuleMap &ModMap, clang::Module *Module, SmallVectorImpl<char> &Includes) {
-  // Don't collect any headers for unavailable modules.
-  if (!Module->isAvailable())
-    return std::error_code();
-
-  // Resolve all lazy header directives to header files.
-  ModMap.resolveHeaderDirectives(Module, /*File=*/std::nullopt);
-
-  // If any headers are missing, we can't build this module. In most cases,
-  // diagnostics for this should have already been produced; we only get here
-  // if explicit stat information was provided.
-  // FIXME: If the name resolves to a file with different stat information,
-  // produce a better diagnostic.
-  if (!Module->MissingHeaders.empty()) {
-    auto &MissingHeader = Module->MissingHeaders.front();
-    Diag.Report(MissingHeader.FileNameLoc, diag::err_module_header_missing)
-      << MissingHeader.IsUmbrella << MissingHeader.FileName;
-    return std::error_code();
-  }
-
-  // Add includes for each of these headers.
-  for (auto HK : {Module::HK_Normal, Module::HK_Private}) {
-    for (const Module::Header &H : Module->getHeaders(HK)) {
-      Module->addTopHeader(H.Entry);
-      // Use the path as specified in the module map file. We'll look for this
-      // file relative to the module build directory (the directory containing
-      // the module map file) so this will find the same file that we found
-      // while parsing the module map.
-      addHeaderInclude(H.PathRelativeToRootModuleDirectory, Includes, LangOpts,
-                       Module->IsExternC);
-    }
-  }
-  // Note that Module->PrivateHeaders will not be a TopHeader.
-
-  if (std::optional<Module::Header> UmbrellaHeader =
-          Module->getUmbrellaHeaderAsWritten()) {
-    Module->addTopHeader(UmbrellaHeader->Entry);
-    if (Module->Parent)
-      // Include the umbrella header for submodules.
-      addHeaderInclude(UmbrellaHeader->PathRelativeToRootModuleDirectory,
-                       Includes, LangOpts, Module->IsExternC);
-  } else if (std::optional<Module::DirectoryName> UmbrellaDir =
-                 Module->getUmbrellaDirAsWritten()) {
-    // Add all of the headers we find in this subdirectory.
-    std::error_code EC;
-    SmallString<128> DirNative;
-    llvm::sys::path::native(UmbrellaDir->Entry.getName(), DirNative);
-
-    llvm::vfs::FileSystem &FS = FileMgr.getVirtualFileSystem();
-    SmallVector<std::pair<std::string, std::string>, 8> HeaderPaths;
-    for (llvm::vfs::recursive_directory_iterator Dir(FS, DirNative, EC), End;
-         Dir != End && !EC; Dir.increment(EC)) {
-      // Check whether this entry has an extension typically associated with
-      // headers.
-      if (!llvm::StringSwitch<bool>(llvm::sys::path::extension(Dir->path()))
-               .Cases({".h", ".H", ".hh", ".hpp"}, true)
-               .Default(false))
-        continue;
-
-      // Compute the relative path from the directory to this file.
-      SmallVector<StringRef, 16> Components;
-      auto PathIt = llvm::sys::path::rbegin(Dir->path());
-      for (int I = 0; I != Dir.level() + 1; ++I, ++PathIt)
-        Components.push_back(*PathIt);
-      SmallString<128> RelativeHeader(
-          UmbrellaDir->PathRelativeToRootModuleDirectory);
-      for (auto It = Components.rbegin(), End = Components.rend(); It != End;
-           ++It)
-        llvm::sys::path::append(RelativeHeader, *It);
-
-      HeaderPaths.push_back(
-          std::make_pair(Dir->path().str(), RelativeHeader.c_str()));
-    }
-
-    if (EC)
-      return EC;
-
-    // Sort header paths and make the header inclusion order deterministic
-    // across different OSs and filesystems. As the header search table
-    // serialization order depends on the file reference UID, we need to create
-    // file references in deterministic order too.
-    llvm::sort(HeaderPaths, llvm::less_first());
-    for (auto &[Path, RelPath] : HeaderPaths) {
-      auto Header = FileMgr.getOptionalFileRef(Path);
-      // FIXME: This shouldn't happen unless there is a file system race. Is
-      // that worth diagnosing?
-      if (!Header)
-        continue;
-
-      // If this header is marked 'unavailable' in this module, don't include
-      // it.
-      if (ModMap.isHeaderUnavailableInModule(*Header, Module))
-        continue;
-
-      // Include this header as part of the umbrella directory.
-      Module->addTopHeader(*Header);
-      addHeaderInclude(RelPath, Includes, LangOpts, Module->IsExternC);
-    }
-  }
-
-  // Recurse into submodules.
-  for (clang::Module *Submodule : Module->submodules())
-    if (std::error_code Err = collectModuleHeaderIncludes(
-            LangOpts, FileMgr, Diag, ModMap, Submodule, Includes))
-      return Err;
-
-  return std::error_code();
-}
-
-static bool loadModuleMapForModuleBuild(CompilerInstance &CI, bool IsSystem,
-                                        bool IsPreprocessed,
-                                        std::string &PresumedModuleMapFile,
-                                        unsigned &Offset) {
-  auto &SrcMgr = CI.getSourceManager();
-  HeaderSearch &HS = CI.getPreprocessor().getHeaderSearchInfo();
-
-  // Map the current input to a file.
-  FileID ModuleMapID = SrcMgr.getMainFileID();
-  OptionalFileEntryRef ModuleMap = SrcMgr.getFileEntryRefForID(ModuleMapID);
-  assert(ModuleMap && "MainFileID without FileEntry");
-
-  // If the module map is preprocessed, handle the initial line marker;
-  // line directives are not part of the module map syntax in general.
-  Offset = 0;
-  if (IsPreprocessed) {
-    SourceLocation EndOfLineMarker =
-        ReadOriginalFileName(CI, PresumedModuleMapFile, /*IsModuleMap*/ true);
-    if (EndOfLineMarker.isValid())
-      Offset = CI.getSourceManager().getDecomposedLoc(EndOfLineMarker).second;
-  }
-
-  // Load the module map file.
-  if (HS.parseAndLoadModuleMapFile(*ModuleMap, IsSystem,
-                                   /*ImplicitlyDiscovered=*/false, ModuleMapID,
-                                   &Offset, PresumedModuleMapFile))
-    return true;
-
-  if (SrcMgr.getBufferOrFake(ModuleMapID).getBufferSize() == Offset)
-    Offset = 0;
-
-  // Infer framework module if possible.
-  if (HS.getModuleMap().canInferFrameworkModule(ModuleMap->getDir())) {
-    SmallString<128> InferredFrameworkPath = ModuleMap->getDir().getName();
-    llvm::sys::path::append(InferredFrameworkPath,
-                            CI.getLangOpts().ModuleName + ".framework");
-    if (auto Dir =
-            CI.getFileManager().getOptionalDirectoryRef(InferredFrameworkPath))
-      (void)HS.getModuleMap().inferFrameworkModule(*Dir, IsSystem, nullptr);
-  }
-
-  return false;
-}
-
-static Module *prepareToBuildModule(CompilerInstance &CI,
-                                    StringRef ModuleMapFilename) {
-  if (CI.getLangOpts().CurrentModule.empty()) {
-    CI.getDiagnostics().Report(diag::err_missing_module_name);
-
-    // FIXME: Eventually, we could consider asking whether there was just
-    // a single module described in the module map, and use that as a
-    // default. Then it would be fairly trivial to just "compile" a module
-    // map with a single module (the common case).
-    return nullptr;
-  }
-
-  // Dig out the module definition.
-  HeaderSearch &HS = CI.getPreprocessor().getHeaderSearchInfo();
-  Module *M = HS.lookupModule(CI.getLangOpts().CurrentModule, SourceLocation(),
-                              /*AllowSearch=*/true);
-  if (!M) {
-    CI.getDiagnostics().Report(diag::err_missing_module)
-      << CI.getLangOpts().CurrentModule << ModuleMapFilename;
-
-    return nullptr;
-  }
-
-  // Check whether we can build this module at all.
-  if (Preprocessor::checkModuleIsAvailable(CI.getLangOpts(), CI.getTarget(), *M,
-                                           CI.getDiagnostics()))
-    return nullptr;
-
-  // Inform the preprocessor that includes from within the input buffer should
-  // be resolved relative to the build directory of the module map file.
-  CI.getPreprocessor().setMainFileDir(*M->Directory);
-
-  // If the module was inferred from a different module map (via an expanded
-  // umbrella module definition), track that fact.
-  // FIXME: It would be preferable to fill this in as part of processing
-  // the module map, rather than adding it after the fact.
-  StringRef OriginalModuleMapName = CI.getFrontendOpts().OriginalModuleMap;
-  if (!OriginalModuleMapName.empty()) {
-    auto OriginalModuleMap =
-        CI.getFileManager().getOptionalFileRef(OriginalModuleMapName,
-                                               /*openFile*/ true);
-    if (!OriginalModuleMap) {
-      CI.getDiagnostics().Report(diag::err_module_map_not_found)
-        << OriginalModuleMapName;
-      return nullptr;
-    }
-    if (*OriginalModuleMap != CI.getSourceManager().getFileEntryRefForID(
-                                  CI.getSourceManager().getMainFileID())) {
-      auto FileCharacter =
-          M->IsSystem ? SrcMgr::C_System_ModuleMap : SrcMgr::C_User_ModuleMap;
-      FileID OriginalModuleMapFID = CI.getSourceManager().getOrCreateFileID(
-          *OriginalModuleMap, FileCharacter);
-      CI.getPreprocessor()
-          .getHeaderSearchInfo()
-          .getModuleMap()
-          .setInferredModuleAllowedBy(M, OriginalModuleMapFID);
-    }
-  }
-
-  // If we're being run from the command-line, the module build stack will not
-  // have been filled in yet, so complete it now in order to allow us to detect
-  // module cycles.
-  SourceManager &SourceMgr = CI.getSourceManager();
-  if (SourceMgr.getModuleBuildStack().empty())
-    SourceMgr.pushModuleBuildStack(CI.getLangOpts().CurrentModule,
-                                   FullSourceLoc(SourceLocation(), SourceMgr));
-  return M;
-}
-
-/// Compute the input buffer that should be used to build the specified module.
-static std::unique_ptr<llvm::MemoryBuffer>
-getInputBufferForModule(CompilerInstance &CI, Module *M) {
-  FileManager &FileMgr = CI.getFileManager();
-
-  // Collect the set of #includes we need to build the module.
-  SmallString<256> HeaderContents;
-  std::error_code Err = std::error_code();
-  if (std::optional<Module::Header> UmbrellaHeader =
-          M->getUmbrellaHeaderAsWritten())
-    addHeaderInclude(UmbrellaHeader->PathRelativeToRootModuleDirectory,
-                     HeaderContents, CI.getLangOpts(), M->IsExternC);
-  Err = collectModuleHeaderIncludes(
-      CI.getLangOpts(), FileMgr, CI.getDiagnostics(),
-      CI.getPreprocessor().getHeaderSearchInfo().getModuleMap(), M,
-      HeaderContents);
-
-  if (Err) {
-    CI.getDiagnostics().Report(diag::err_module_cannot_create_includes)
-      << M->getFullModuleName() << Err.message();
-    return nullptr;
-  }
-
-  return llvm::MemoryBuffer::getMemBufferCopy(
-      HeaderContents, Module::getModuleInputBufferName());
 }
 
 bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
@@ -460,17 +153,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
     CI.createFileManager();
   if (!CI.hasSourceManager())
     CI.createSourceManager();
-
-  // Set up embedding for any specified files. Do this before we load any
-  // source files, including the primary module map for the compilation.
-  for (const auto &F : CI.getFrontendOpts().ModulesEmbedFiles) {
-    if (auto FE = CI.getFileManager().getOptionalFileRef(F, /*openFile*/true))
-      CI.getSourceManager().setFileIsTransient(*FE);
-    else
-      CI.getDiagnostics().Report(diag::err_modules_embed_file_not_found) << F;
-  }
-  if (CI.getFrontendOpts().ModulesEmbedAllFiles)
-    CI.getSourceManager().setAllFilesAreTransient(true);
 
   // LLVM IR files bypass the rest of initialization.
   if (Input.getKind().getLanguage() == Language::LLVM_IR) {
@@ -558,54 +240,9 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
   if (!CI.InitializeSourceManager(Input))
     return false;
 
-  // For module map files, we first parse the module map and synthesize a
-  // "<module-includes>" buffer before more conventional processing.
-  if (Input.getKind().getFormat() == InputKind::ModuleMap) {
-    CI.getLangOpts().setCompilingModule(LangOptions::CMK_ModuleMap);
-
-    std::string PresumedModuleMapFile;
-    unsigned OffsetToContents;
-    if (loadModuleMapForModuleBuild(CI, Input.isSystem(),
-                                    Input.isPreprocessed(),
-                                    PresumedModuleMapFile, OffsetToContents))
-      return false;
-
-    auto *CurrentModule = prepareToBuildModule(CI, Input.getFile());
-    if (!CurrentModule)
-      return false;
-
-    CurrentModule->PresumedModuleMapFile = PresumedModuleMapFile;
-
-    if (OffsetToContents)
-      // If the module contents are in the same file, skip to them.
-      CI.getPreprocessor().setSkipMainFilePreamble(OffsetToContents, true);
-    else {
-      // Otherwise, convert the module description to a suitable input buffer.
-      auto Buffer = getInputBufferForModule(CI, CurrentModule);
-      if (!Buffer)
-        return false;
-
-      // Reinitialize the main file entry to refer to the new input.
-      auto Kind = CurrentModule->IsSystem ? SrcMgr::C_System : SrcMgr::C_User;
-      auto &SourceMgr = CI.getSourceManager();
-      auto BufferID = SourceMgr.createFileID(std::move(Buffer), Kind);
-      assert(BufferID.isValid() && "couldn't create module buffer ID");
-      SourceMgr.setMainFileID(BufferID);
-    }
-  }
-
   // Initialize the action.
   if (!BeginSourceFileAction(CI))
     return false;
-
-  // If we were asked to load any module map files, do so now.
-  for (const auto &Filename : CI.getFrontendOpts().ModuleMapFiles) {
-    if (auto File = CI.getFileManager().getOptionalFileRef(Filename))
-      CI.getPreprocessor().getHeaderSearchInfo().parseAndLoadModuleMapFile(
-          *File, /*IsSystem*/ false, /*ImplicitlyDiscovered=*/false);
-    else
-      CI.getDiagnostics().Report(diag::err_module_map_not_found) << Filename;
-  }
 
   // If compiling implementation of a module, load its module map file now.
   (void)CI.getPreprocessor().getCurrentModuleImplementation();

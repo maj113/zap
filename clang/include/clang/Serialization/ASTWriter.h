@@ -1030,39 +1030,6 @@ public:
   ASTDeserializationListener *GetASTDeserializationListener() override;
 };
 
-class CXX20ModulesGenerator : public PCHGenerator {
-  void anchor() override;
-
-protected:
-  virtual Module *getEmittingModule(ASTContext &Ctx) override;
-
-  CXX20ModulesGenerator(Preprocessor &PP, ModuleCache &ModCache,
-                        StringRef OutputFile, const CodeGenOptions &CodeGenOpts,
-                        bool GeneratingReducedBMI, bool AllowASTWithErrors);
-
-public:
-  CXX20ModulesGenerator(Preprocessor &PP, ModuleCache &ModCache,
-                        StringRef OutputFile, const CodeGenOptions &CodeGenOpts,
-                        bool AllowASTWithErrors = false)
-      : CXX20ModulesGenerator(PP, ModCache, OutputFile, CodeGenOpts,
-                              /*GeneratingReducedBMI=*/false,
-                              AllowASTWithErrors) {}
-
-  void HandleTranslationUnit(ASTContext &Ctx) override;
-};
-
-class ReducedBMIGenerator : public CXX20ModulesGenerator {
-  void anchor() override;
-
-public:
-  ReducedBMIGenerator(Preprocessor &PP, ModuleCache &ModCache,
-                      StringRef OutputFile, const CodeGenOptions &CodeGenOpts,
-                      bool AllowASTWithErrors = false)
-      : CXX20ModulesGenerator(PP, ModCache, OutputFile, CodeGenOpts,
-                              /*GeneratingReducedBMI=*/true,
-                              AllowASTWithErrors) {}
-};
-
 /// If we can elide the definition of \param D in reduced BMI.
 ///
 /// Generally, we can elide the definition of a declaration if it won't affect

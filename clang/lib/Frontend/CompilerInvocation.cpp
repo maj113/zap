@@ -296,7 +296,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   TargetOptions &TargetOpts = Invocation.getTargetOpts();
   FrontendOptions &FrontendOpts = Invocation.getFrontendOpts();
   CodeGenOpts.DisableFree = FrontendOpts.DisableFree;
-  FrontendOpts.GenerateGlobalModuleIndex = FrontendOpts.UseGlobalModuleIndex;
   if (FrontendOpts.ShowStats)
     CodeGenOpts.ClearASTBeforeBackend = false;
   LangOpts.ForceEmitVTables = CodeGenOpts.ForceEmitVTables;

@@ -144,69 +144,6 @@ void CompilerInstance::setASTReader(IntrusiveRefCntPtr<ASTReader> Reader) {
   TheASTReader = std::move(Reader);
 }
 
-std::shared_ptr<ModuleDependencyCollector>
-CompilerInstance::getModuleDepCollector() const {
-  return ModuleDepCollector;
-}
-
-void CompilerInstance::setModuleDepCollector(
-    std::shared_ptr<ModuleDependencyCollector> Collector) {
-  ModuleDepCollector = std::move(Collector);
-}
-
-static void collectHeaderMaps(const HeaderSearch &HS,
-                              std::shared_ptr<ModuleDependencyCollector> MDC) {
-  SmallVector<std::string, 4> HeaderMapFileNames;
-  HS.getHeaderMapFileNames(HeaderMapFileNames);
-  for (auto &Name : HeaderMapFileNames)
-    MDC->addFile(Name);
-}
-
-static void collectIncludePCH(CompilerInstance &CI,
-                              std::shared_ptr<ModuleDependencyCollector> MDC) {
-  const PreprocessorOptions &PPOpts = CI.getPreprocessorOpts();
-  if (PPOpts.ImplicitPCHInclude.empty())
-    return;
-
-  StringRef PCHInclude = PPOpts.ImplicitPCHInclude;
-  FileManager &FileMgr = CI.getFileManager();
-  auto PCHDir = FileMgr.getOptionalDirectoryRef(PCHInclude);
-  if (!PCHDir) {
-    MDC->addFile(PCHInclude);
-    return;
-  }
-
-  std::error_code EC;
-  SmallString<128> DirNative;
-  llvm::sys::path::native(PCHDir->getName(), DirNative);
-  llvm::vfs::FileSystem &FS = FileMgr.getVirtualFileSystem();
-  SimpleASTReaderListener Validator(CI.getPreprocessor());
-  for (llvm::vfs::directory_iterator Dir = FS.dir_begin(DirNative, EC), DirEnd;
-       Dir != DirEnd && !EC; Dir.increment(EC)) {
-    // Check whether this is an AST file. ASTReader::isAcceptableASTFile is not
-    // used here since we're not interested in validating the PCH at this time,
-    // but only to check whether this is a file containing an AST.
-    if (!ASTReader::readASTFileControlBlock(
-            Dir->path(), FileMgr, CI.getModuleCache(),
-            CI.getPCHContainerReader(), Validator,
-            /*ValidateDiagnosticOptions=*/false))
-      MDC->addFile(Dir->path());
-  }
-}
-
-static void collectVFSEntries(CompilerInstance &CI,
-                              std::shared_ptr<ModuleDependencyCollector> MDC) {
-  // Collect all VFS found.
-  SmallVector<llvm::vfs::YAMLVFSEntry, 16> VFSEntries;
-  CI.getVirtualFileSystem().visit([&](llvm::vfs::FileSystem &VFS) {
-    if (auto *RedirectingVFS = dyn_cast<llvm::vfs::RedirectingFileSystem>(&VFS))
-      llvm::vfs::collectVFSEntries(*RedirectingVFS, VFSEntries);
-  });
-
-  for (auto &E : VFSEntries)
-    MDC->addFile(E.VPath, E.RPath);
-}
-
 void CompilerInstance::createVirtualFileSystem(
     IntrusiveRefCntPtr<llvm::vfs::FileSystem> BaseFS, DiagnosticConsumer *DC) {
   bool ShouldOwnClient = false;
@@ -292,34 +229,10 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
 
   PP->setPreprocessedOutput(getPreprocessorOutputOpts().ShowCPP);
 
-  if (PP->getLangOpts().Modules && PP->getLangOpts().ImplicitModules) {
-    // FIXME: We already might've computed the context hash and the specific
-    // module cache path in `FrontendAction::BeginSourceFile()` when turning
-    // "-include-pch <DIR>" into "-include-pch <DIR>/<FILE>". Reuse those here.
-    PP->getHeaderSearchInfo().initializeModuleCachePath(
-        getInvocation().computeContextHash());
-  }
-
   // Handle generating dependencies, if requested.
   const DependencyOutputOptions &DepOpts = getDependencyOutputOpts();
   if (!DepOpts.OutputFile.empty())
     addDependencyCollector(std::make_shared<DependencyFileGenerator>(DepOpts));
-
-  // If we don't have a collector, but we are collecting module dependencies,
-  // then we're the top level compiler instance and need to create one.
-  if (!ModuleDepCollector && !DepOpts.ModuleDependencyOutputDir.empty()) {
-    ModuleDepCollector = std::make_shared<ModuleDependencyCollector>(
-        DepOpts.ModuleDependencyOutputDir, getVirtualFileSystemPtr());
-  }
-
-  // If there is a module dep collector, register with other dep collectors
-  // and also (a) collect header maps and (b) TODO: input vfs overlay files.
-  if (ModuleDepCollector) {
-    addDependencyCollector(ModuleDepCollector);
-    collectHeaderMaps(PP->getHeaderSearchInfo(), ModuleDepCollector);
-    collectIncludePCH(*this, ModuleDepCollector);
-    collectVFSEntries(*this, ModuleDepCollector);
-  }
 
   // Modules need an output manager.
   if (!hasOutputManager())
@@ -606,10 +519,7 @@ bool CompilerInstance::InitializeSourceManager(const FrontendInputFile &Input,
                                                FileManager &FileMgr,
                                                SourceManager &SourceMgr) {
   SrcMgr::CharacteristicKind Kind =
-      Input.getKind().getFormat() == InputKind::ModuleMap
-          ? Input.isSystem() ? SrcMgr::C_System_ModuleMap
-                             : SrcMgr::C_User_ModuleMap
-          : Input.isSystem() ? SrcMgr::C_System : SrcMgr::C_User;
+      Input.isSystem() ? SrcMgr::C_System : SrcMgr::C_User;
 
   if (Input.isBuffer()) {
     SourceMgr.setMainFileID(SourceMgr.createFileID(Input.getBuffer(), Kind));

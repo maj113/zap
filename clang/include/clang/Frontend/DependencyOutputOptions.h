@@ -68,9 +68,6 @@ public:
   /// target.
   std::vector<std::pair<std::string, ExtraDepKind>> ExtraDeps;
 
-  /// The directory to copy module dependencies to when collecting them.
-  std::string ModuleDependencyOutputDir;
-
 public:
   DependencyOutputOptions()
       : IncludeSystemHeaders(0), ShowHeaderIncludes(0), UsePhonyTargets(0),
