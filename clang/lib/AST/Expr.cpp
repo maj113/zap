@@ -3069,11 +3069,6 @@ Expr *Expr::IgnoreConversionOperatorSingleStep() {
   return this;
 }
 
-Expr *Expr::IgnoreParenLValueCasts() {
-  return IgnoreExprNodes(this, IgnoreParensSingleStep,
-                         IgnoreLValueCastsSingleStep);
-}
-
 Expr *Expr::IgnoreParenBaseCasts() {
   return IgnoreExprNodes(this, IgnoreParensSingleStep,
                          IgnoreBaseCastsSingleStep);

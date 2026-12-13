@@ -138,8 +138,6 @@ public:
     friend const SemaDiagnosticBuilder &
     operator<<(const SemaDiagnosticBuilder &Diag, const PartialDiagnostic &PD);
 
-    void AddFixItHint(const FixItHint &Hint) const;
-
     friend ExprResult ExprError(const SemaDiagnosticBuilder &) {
       return ExprError();
     }

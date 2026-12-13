@@ -622,42 +622,6 @@ const CGFunctionInfo &CodeGenTypes::arrangeNullaryFunction() {
                                  /*ABIInfoFD=*/nullptr);
 }
 
-const CGFunctionInfo &CodeGenTypes::arrangeCall(const CGFunctionInfo &signature,
-                                                const CallArgList &args,
-                                                const FunctionDecl *ABIInfoFD) {
-  assert(signature.arg_size() <= args.size());
-  unsigned X86ABIAVXLevel =
-      CGM.getABIInfo().getX86ABIAVXLevel(ABIInfoFD, signature.getExtInfo());
-  if (signature.arg_size() == args.size() &&
-      signature.getX86ABIAVXLevel() == X86ABIAVXLevel)
-    return signature;
-
-  ExtParameterInfoList paramInfos;
-  auto sigParamInfos = signature.getExtParameterInfos();
-  if (!sigParamInfos.empty()) {
-    paramInfos.append(sigParamInfos.begin(), sigParamInfos.end());
-    paramInfos.resize(args.size());
-  }
-
-  CanQualTypeList argTypes = getArgTypesForCall(Context, args);
-
-  assert(signature.getRequiredArgs().allowsOptionalArgs());
-  FnInfoOpts opts = FnInfoOpts::None;
-  if (signature.isInstanceMethod())
-    opts |= FnInfoOpts::IsInstanceMethod;
-  if (signature.isChainCall())
-    opts |= FnInfoOpts::IsChainCall;
-  if (signature.isDelegateCall())
-    opts |= FnInfoOpts::IsDelegateCall;
-
-  const CGFunctionInfo *newFI = findOrInsertCGFunctionInfo(
-      signature.isInstanceMethod(), signature.isChainCall(),
-      signature.isDelegateCall(), X86ABIAVXLevel, signature.getExtInfo(),
-      paramInfos, signature.getRequiredArgs(), signature.getReturnType(),
-      argTypes);
-  return *newFI;
-}
-
 #ifndef NDEBUG
 static const char *abiKindToString(ABIArgInfo::Kind K) {
   switch (K) {

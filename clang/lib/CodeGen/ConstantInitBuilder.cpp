@@ -56,23 +56,6 @@ void ConstantInitBuilderBase::resolveSelfReferences(llvm::GlobalVariable *GV) {
   SelfReferences.clear();
 }
 
-void ConstantInitBuilderBase::abandon(size_t newEnd) {
-  // Remove all the entries we've added.
-  Buffer.erase(Buffer.begin() + newEnd, Buffer.end());
-
-  // If we're abandoning all the way to the beginning, destroy
-  // all the self-references, because we might not get another
-  // opportunity.
-  if (newEnd == 0) {
-    for (auto &entry : SelfReferences) {
-      auto dummy = entry.Dummy;
-      dummy->replaceAllUsesWith(llvm::PoisonValue::get(dummy->getType()));
-      dummy->eraseFromParent();
-    }
-    SelfReferences.clear();
-  }
-}
-
 llvm::Constant *ConstantAggregateBuilderBase::getRelativeOffsetToPosition(
     llvm::IntegerType *offsetType, llvm::Constant *target, size_t position) {
   // Compute the address of the relative-address slot.

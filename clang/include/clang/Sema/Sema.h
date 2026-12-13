@@ -973,8 +973,6 @@ public:
   PopFunctionScopeInfo(const sema::AnalysisBasedWarnings::Policy *WP = nullptr,
                        Decl *D = nullptr, QualType BlockType = QualType());
 
-  sema::FunctionScopeInfo *getEnclosingFunction() const;
-
   void setFunctionHasBranchIntoScope();
   void setFunctionHasBranchProtectedScope();
   void setFunctionHasIndirectGoto();
@@ -1097,13 +1095,6 @@ public:
   /// Warn when implicitly changing function effects.
   void diagnoseFunctionEffectConversion(QualType DstType, QualType SrcType,
                                         SourceLocation Loc);
-
-  /// makeUnavailableInSystemHeader - There is an error in the current
-  /// context.  If we're still in a system header, and we can plausibly
-  /// make the relevant declaration unavailable instead of erroring, do
-  /// so and return true.
-  bool makeUnavailableInSystemHeader(SourceLocation loc,
-                                     UnavailableAttr::ImplicitReason reason);
 
   /// Retrieve a suitable printing policy for diagnostics.
   PrintingPolicy getPrintingPolicy() const {
@@ -1485,26 +1476,6 @@ public:
 
   /// Checks access to all the declarations in the given result set.
   void CheckLookupAccess(const LookupResult &R);
-
-  /// Checks access to Target from the given class. The check will take access
-  /// specifiers into account, but no member access expressions and such.
-  ///
-  /// \param Target the declaration to check if it can be accessed
-  /// \param NamingClass the class in which the lookup was started.
-  /// \param BaseType type of the left side of member access expression.
-  ///        \p BaseType and \p NamingClass are used for C++ access control.
-  ///        Depending on the lookup case, they should be set to the following:
-  ///        - lhs.target (member access without a qualifier):
-  ///          \p BaseType and \p NamingClass are both the type of 'lhs'.
-  ///        - lhs.X::target (member access with a qualifier):
-  ///          BaseType is the type of 'lhs', NamingClass is 'X'
-  ///        - X::target (qualified lookup without member access):
-  ///          BaseType is null, NamingClass is 'X'.
-  ///        - target (unqualified lookup).
-  ///          BaseType is null, NamingClass is the parent class of 'target'.
-  /// \return true if the Target is accessible from the Class, false otherwise.
-  bool IsSimplyAccessible(NamedDecl *Decl, CXXRecordDecl *NamingClass,
-                          QualType BaseType);
 
   /// Is the given member accessible for the purposes of deciding whether to
   /// define a special member function as deleted?
@@ -8122,9 +8093,6 @@ public:
   /// ActOnCXXBoolLiteral - Parse {true,false} literals.
   ExprResult ActOnCXXBoolLiteral(SourceLocation OpLoc, tok::TokenKind Kind);
 
-  /// Build a boolean-typed literal expression.
-  ExprResult BuildBoolLiteral(SourceLocation Loc, bool Value);
-
   /// ActOnCXXNullPtrLiteral - Parse 'nullptr'.
   ExprResult ActOnCXXNullPtrLiteral(SourceLocation Loc);
 
@@ -9898,15 +9866,6 @@ public:
       OverloadCandidateParamOrder PO = {},
       bool AggregateCandidateDeduction = false, bool StrictPackMatch = false);
 
-  /// Add all of the function declarations in the given function set to
-  /// the overload candidate set.
-  void AddFunctionCandidates(
-      const UnresolvedSetImpl &Functions, ArrayRef<Expr *> Args,
-      OverloadCandidateSet &CandidateSet,
-      TemplateArgumentListInfo *ExplicitTemplateArgs = nullptr,
-      bool SuppressUserConversions = false, bool PartialOverloading = false,
-      bool FirstArgumentIsBase = false);
-
   /// AddMethodCandidate - Adds a named decl (which is some kind of
   /// method) as a method candidate to the given overload set.
   void AddMethodCandidate(DeclAccessPair FoundDecl, QualType ObjectType,
@@ -10703,8 +10662,6 @@ public:
                                         bool IsIfExists, CXXScopeSpec &SS,
                                         UnqualifiedId &Name, Stmt *Nested);
 
-  void ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
-                                CapturedRegionKind Kind, unsigned NumParams);
   typedef std::pair<StringRef, QualType> CapturedParamNameType;
   void ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
                                 CapturedRegionKind Kind,

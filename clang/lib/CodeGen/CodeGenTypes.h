@@ -208,14 +208,6 @@ public:
 
   const CGFunctionInfo &arrangeGlobalDeclaration(GlobalDecl GD);
 
-  /// Given a function info for a declaration, return the function info
-  /// for a call with the given arguments.
-  ///
-  /// Often this will be able to simply return the declaration info.
-  const CGFunctionInfo &arrangeCall(const CGFunctionInfo &declFI,
-                                    const CallArgList &args,
-                                    const FunctionDecl *ABIInfoFD);
-
   /// Free functions are functions that are compatible with an ordinary
   /// C function pointer type.
   const CGFunctionInfo &arrangeFunctionDeclaration(const GlobalDecl GD);

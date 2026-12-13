@@ -108,13 +108,6 @@ public:
   SourceLocation getBeginLoc() const LLVM_READONLY { return Range.getBegin(); }
   SourceLocation getEndLoc() const LLVM_READONLY { return Range.getEnd(); }
 
-  const char *getBriefText(const ASTContext &Context) const {
-    if (BriefTextValid)
-      return BriefText;
-
-    return extractBriefText(Context);
-  }
-
   bool hasUnsupportedSplice(const SourceManager &SourceMgr) const {
     if (!isInvalid())
       return false;
@@ -134,12 +127,9 @@ private:
   SourceRange Range;
 
   mutable StringRef RawText;
-  mutable const char *BriefText = nullptr;
 
   LLVM_PREFERRED_TYPE(bool)
   mutable unsigned RawTextValid : 1;
-  LLVM_PREFERRED_TYPE(bool)
-  mutable unsigned BriefTextValid : 1;
 
   LLVM_PREFERRED_TYPE(CommentKind)
   unsigned Kind : 3;
@@ -156,14 +146,12 @@ private:
   /// Constructor for AST deserialization.
   RawComment(SourceRange SR, CommentKind K, bool IsTrailingComment,
              bool IsAlmostTrailingComment) :
-    Range(SR), RawTextValid(false), BriefTextValid(false), Kind(K),
+    Range(SR), RawTextValid(false), Kind(K),
     IsAttached(false), IsTrailingComment(IsTrailingComment),
     IsAlmostTrailingComment(IsAlmostTrailingComment)
   { }
 
   StringRef getRawTextSlow(const SourceManager &SourceMgr) const;
-
-  const char *extractBriefText(const ASTContext &Context) const;
 
   friend class ASTReader;
 };

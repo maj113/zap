@@ -122,9 +122,6 @@ public:
                           bool Realign = false,
                           llvm::Type *Padding = nullptr) const;
 
-  CodeGen::ABIArgInfo getNaturalAlignIndirectInReg(QualType Ty,
-                                                   bool Realign = false) const;
-
   virtual void appendAttributeMangling(TargetAttr *Attr,
                                        raw_ostream &Out) const;
   virtual void appendAttributeMangling(TargetVersionAttr *Attr,

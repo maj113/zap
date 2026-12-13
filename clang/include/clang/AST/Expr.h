@@ -986,19 +986,6 @@ public:
     return const_cast<Expr *>(this)->IgnoreConversionOperatorSingleStep();
   }
 
-  /// Skip past any parentheses and lvalue casts which might surround this
-  /// expression until reaching a fixed point. Skips:
-  /// * What IgnoreParens() skips
-  /// * What IgnoreCasts() skips, except that only lvalue-to-rvalue
-  ///   casts are skipped
-  /// FIXME: This is intended purely as a temporary workaround for code
-  /// that hasn't yet been rewritten to do the right thing about those
-  /// casts, and may disappear along with the last internal use.
-  Expr *IgnoreParenLValueCasts() LLVM_READONLY;
-  const Expr *IgnoreParenLValueCasts() const {
-    return const_cast<Expr *>(this)->IgnoreParenLValueCasts();
-  }
-
   /// Skip past any parentheses and casts which do not change the value
   /// (including ptr->int casts of the same size) until reaching a fixed point.
   /// Skips:

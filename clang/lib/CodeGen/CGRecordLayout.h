@@ -110,15 +110,6 @@ struct CGBitFieldInfo {
     assert(llvm::isUInt<32>(StorageSize) &&
            "bit-field storage does not fit in CGBitFieldInfo::StorageSize");
   }
-
-  /// Given a bit-field decl, build an appropriate helper object for
-  /// accessing that field (which is expected to have the given offset and
-  /// size).
-  static CGBitFieldInfo MakeInfo(class CodeGenTypes &Types,
-                                 const FieldDecl *FD,
-                                 uint64_t Offset, uint64_t Size,
-                                 uint64_t StorageSize,
-                                 CharUnits StorageOffset);
 };
 
 /// CGRecordLayout - This class handles struct and union layout info while

@@ -550,11 +550,6 @@ static bool endsWithReturn(const Decl* F) {
   return false;
 }
 
-bool CodeGenFunction::isInAllocaArgument(CGCXXABI &ABI, QualType Ty) {
-  const CXXRecordDecl *RD = Ty->getAsCXXRecordDecl();
-  return RD && ABI.getRecordArgABI(RD) == CGCXXABI::RAA_DirectInMemory;
-}
-
 void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
                                     llvm::Function *Fn,
                                     const CGFunctionInfo &FnInfo,

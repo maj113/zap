@@ -410,38 +410,6 @@ TypeLoc TypeLoc::IgnoreParensImpl(TypeLoc TL) {
   return TL;
 }
 
-SourceLocation TypeLoc::findNullabilityLoc() const {
-  if (auto ATL = getAs<AttributedTypeLoc>()) {
-    const Attr *A = ATL.getAttr();
-    if (A && (isa<TypeNullableAttr>(A) || isa<TypeNonNullAttr>(A) ||
-              isa<TypeNullUnspecifiedAttr>(A)))
-      return A->getLocation();
-  }
-
-  return {};
-}
-
-TypeLoc TypeLoc::findExplicitQualifierLoc() const {
-  // Qualified types.
-  if (auto qual = getAs<QualifiedTypeLoc>())
-    return qual;
-
-  TypeLoc loc = IgnoreParens();
-
-  // Attributed types.
-  if (auto attr = loc.getAs<AttributedTypeLoc>()) {
-    if (attr.isQualifier()) return attr;
-    return attr.getModifiedLoc().findExplicitQualifierLoc();
-  }
-
-  // C11 _Atomic types.
-  if (auto atomic = loc.getAs<AtomicTypeLoc>()) {
-    return atomic;
-  }
-
-  return {};
-}
-
 NestedNameSpecifierLoc TypeLoc::getPrefix() const {
   switch (getTypeLocClass()) {
   case TypeLoc::DependentName:

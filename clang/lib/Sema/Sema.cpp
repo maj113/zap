@@ -411,27 +411,6 @@ void Sema::runWithSufficientStackSpace(SourceLocation Loc,
   StackHandler.runWithSufficientStackSpace(Loc, Fn);
 }
 
-bool Sema::makeUnavailableInSystemHeader(SourceLocation loc,
-                                      UnavailableAttr::ImplicitReason reason) {
-  // If we're not in a function, it's an error.
-  FunctionDecl *fn = dyn_cast<FunctionDecl>(CurContext);
-  if (!fn) return false;
-
-  // If we're in template instantiation, it's an error.
-  if (inTemplateInstantiation())
-    return false;
-
-  // If that function's not in a system header, it's an error.
-  if (!Context.getSourceManager().isInSystemHeader(loc))
-    return false;
-
-  // If the function is already unavailable, it's not an error.
-  if (fn->hasAttr<UnavailableAttr>()) return true;
-
-  fn->addAttr(UnavailableAttr::CreateImplicit(Context, "", reason, loc));
-  return true;
-}
-
 ASTMutationListener *Sema::getASTMutationListener() const {
   return getASTConsumer().GetASTMutationListener();
 }
@@ -1867,18 +1846,6 @@ BlockScopeInfo *Sema::getCurBlock() {
   }
 
   return CurBSI;
-}
-
-FunctionScopeInfo *Sema::getEnclosingFunction() const {
-  if (FunctionScopes.empty())
-    return nullptr;
-
-  for (int e = FunctionScopes.size() - 1; e >= 0; --e) {
-    if (isa<sema::BlockScopeInfo>(FunctionScopes[e]))
-      continue;
-    return FunctionScopes[e];
-  }
-  return nullptr;
 }
 
 CapturingScopeInfo *Sema::getEnclosingLambdaOrBlock() const {

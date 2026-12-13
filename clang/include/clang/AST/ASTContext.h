@@ -961,28 +961,9 @@ public:
   /// lazily.
   mutable llvm::DenseMap<RawCommentLookupKey, const RawComment *> RawComments;
 
-  /// Mapping from canonical declaration to the first redeclaration in chain
-  /// that has a comment attached.
+  /// Attaches \p Comment to \p Original (a declaration or macro).
   ///
-  /// Raw comments are owned by Comments list.  This mapping is populated
-  /// lazily.
-  mutable llvm::DenseMap<const Decl *, const Decl *> RedeclChainComments;
-
-  /// Keeps track of redeclaration chains that don't have any comment attached.
-  /// Mapping from canonical declaration to redeclaration chain that has no
-  /// comments attached to any redeclaration. Specifically it's mapping to
-  /// the last redeclaration we've checked.
-  ///
-  /// Shall not contain declarations that have comments attached to any
-  /// redeclaration in their chain.
-  mutable llvm::DenseMap<const Decl *, const Decl *> CommentlessRedeclChains;
-
-  /// Attaches \p Comment to \p Original (a declaration or macro), and to its
-  /// redeclaration chain when \p Original is a declaration. Removes the
-  /// redeclaration chain from the set of commentless chains.
-  ///
-  /// Don't do anything if a comment has already been attached to \p Original
-  /// or its redeclaration chain.
+  /// Don't do anything if a comment has already been attached to \p Original.
   void cacheRawComment(RawCommentLookupKey Original,
                        const RawComment &Comment) const;
 
@@ -1001,17 +982,6 @@ public:
 
 public:
   void addComment(const RawComment &RC);
-
-  /// Return the documentation comment attached to a given declaration or
-  /// macro.  Returns nullptr if no comment is attached.
-  ///
-  /// \param OriginalDecl if not nullptr, is set to declaration AST node that
-  /// had the comment, if the comment we found comes from a redeclaration.
-  /// Macros have no redeclaration chain, so this is set to nullptr when
-  /// \p Key is a \c MacroInfo.
-  const RawComment *
-  getRawCommentForAnyRedecl(RawCommentLookupKey Key,
-                            const Decl **OriginalDecl = nullptr) const;
 
   /// Searches existing comments for doc comments that should be attached to \p
   /// Decls. If any doc comment is found, it is parsed.
