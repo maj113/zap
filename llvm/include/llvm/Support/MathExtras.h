@@ -16,13 +16,8 @@
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/bit.h"
 #include "llvm/Support/Compiler.h"
-#include <cassert>
-#include <climits>
-#include <cstdint>
-#include <cstring>
-#include <limits>
-#include <type_traits>
-#include <utility>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 /// Some template parameter helpers to optimize for bitwidth, for functions that
@@ -32,15 +27,16 @@ namespace llvm {
 // signed/unsigned.
 template <typename T, typename U>
 using enableif_int =
-    std::enable_if_t<std::is_integral_v<T> && std::is_integral_v<U>>;
+    enable_if_t<is_integral_v<T> && is_integral_v<U>>;
 
-// Use std::common_type_t to widen only up to the widest argument.
+// Widen only up to the widest argument: the common type of the two, as
+// std::common_type_t.
+template <typename T, typename U>
+using common_type_t = decay_t<decltype(false ? declval<T>() : declval<U>())>;
 template <typename T, typename U, typename = enableif_int<T, U>>
-using common_uint =
-    std::common_type_t<std::make_unsigned_t<T>, std::make_unsigned_t<U>>;
+using common_uint = common_type_t<make_unsigned_t<T>, make_unsigned_t<U>>;
 template <typename T, typename U, typename = enableif_int<T, U>>
-using common_sint =
-    std::common_type_t<std::make_signed_t<T>, std::make_signed_t<U>>;
+using common_sint = common_type_t<make_signed_t<T>, make_signed_t<U>>;
 
 /// Mathematical constants.
 namespace numbers {
@@ -61,7 +57,7 @@ inline constexpr float inv_sqrt3f  = inv_sqrt3_v<float>;
 inline constexpr float phif        = phi_v<float>;
 
 // sqrtpi is not in C++20 std::numbers.
-template <typename T, typename = std::enable_if_t<std::is_floating_point_v<T>>>
+template <typename T, typename = enable_if_t<is_floating_point_v<T>>>
 inline constexpr T sqrtpi_v = T(0x1.c5bf891b4ef6bP+0); // (1.7724538509055160273) https://oeis.org/A002161
 inline constexpr double sqrtpi  = sqrtpi_v<double>;
 inline constexpr float  sqrtpif = sqrtpi_v<float>;
@@ -76,8 +72,8 @@ constexpr const char *pis     = "3.141592653589793238462643383279502884",
 /// Create a bitmask with the N right-most bits set to 1, and all other
 /// bits set to 0.  Only unsigned types are allowed.
 template <typename T> constexpr T maskTrailingOnes(unsigned N) {
-  static_assert(std::is_unsigned_v<T>, "Invalid type!");
-  const unsigned Bits = CHAR_BIT * sizeof(T);
+  static_assert(is_unsigned_v<T>, "Invalid type!");
+  const unsigned Bits = __CHAR_BIT__ * sizeof(T);
   assert(N <= Bits && "Invalid bit index");
   if (N == 0)
     return 0;
@@ -87,19 +83,19 @@ template <typename T> constexpr T maskTrailingOnes(unsigned N) {
 /// Create a bitmask with the N left-most bits set to 1, and all other
 /// bits set to 0.  Only unsigned types are allowed.
 template <typename T> constexpr T maskLeadingOnes(unsigned N) {
-  return ~maskTrailingOnes<T>(CHAR_BIT * sizeof(T) - N);
+  return ~maskTrailingOnes<T>(__CHAR_BIT__ * sizeof(T) - N);
 }
 
 /// Create a bitmask with the N right-most bits set to 0, and all other
 /// bits set to 1.  Only unsigned types are allowed.
 template <typename T> constexpr T maskTrailingZeros(unsigned N) {
-  return maskLeadingOnes<T>(CHAR_BIT * sizeof(T) - N);
+  return maskLeadingOnes<T>(__CHAR_BIT__ * sizeof(T) - N);
 }
 
 /// Create a bitmask with the N left-most bits set to 0, and all other
 /// bits set to 1.  Only unsigned types are allowed.
 template <typename T> constexpr T maskLeadingZeros(unsigned N) {
-  return maskTrailingOnes<T>(CHAR_BIT * sizeof(T) - N);
+  return maskTrailingOnes<T>(__CHAR_BIT__ * sizeof(T) - N);
 }
 
 /// Macro compressed bit reversal table for 256 bits.
@@ -118,28 +114,28 @@ static const unsigned char BitReverseTable256[256] = {
 /// Reverse the bits in \p Val.
 template <typename T> constexpr T reverseBits(T Val) {
 #if __has_builtin(__builtin_bitreverse8)
-  if constexpr (std::is_same_v<T, uint8_t>)
+  if constexpr (is_same_v<T, uint8_t>)
     return __builtin_bitreverse8(Val);
 #endif
 #if __has_builtin(__builtin_bitreverse16)
-  if constexpr (std::is_same_v<T, uint16_t>)
+  if constexpr (is_same_v<T, uint16_t>)
     return __builtin_bitreverse16(Val);
 #endif
 #if __has_builtin(__builtin_bitreverse32)
-  if constexpr (std::is_same_v<T, uint32_t>)
+  if constexpr (is_same_v<T, uint32_t>)
     return __builtin_bitreverse32(Val);
 #endif
 #if __has_builtin(__builtin_bitreverse64)
-  if constexpr (std::is_same_v<T, uint64_t>)
+  if constexpr (is_same_v<T, uint64_t>)
     return __builtin_bitreverse64(Val);
 #endif
 
   unsigned char in[sizeof(Val)];
   unsigned char out[sizeof(Val)];
-  std::memcpy(in, &Val, sizeof(Val));
+  __builtin_memcpy(in, &Val, sizeof(Val));
   for (unsigned i = 0; i < sizeof(Val); ++i)
     out[(sizeof(Val) - i) - 1] = BitReverseTable256[in[i]];
-  std::memcpy(&Val, out, sizeof(Val));
+  __builtin_memcpy(&Val, out, sizeof(Val));
   return Val;
 }
 
@@ -173,7 +169,7 @@ template <unsigned N> constexpr bool isInt(int64_t x) {
   if constexpr (N == 32)
     return static_cast<int32_t>(x) == x;
   if constexpr (N < 64)
-    return -(INT64_C(1) << (N - 1)) <= x && x < (INT64_C(1) << (N - 1));
+    return -(int64_t(1) << (N - 1)) <= x && x < (int64_t(1) << (N - 1));
   (void)x; // MSVC v19.25 warns that x is unused.
   return true;
 }
@@ -183,7 +179,7 @@ template <unsigned N, unsigned S>
 constexpr bool isShiftedInt(int64_t x) {
   static_assert(S < 64, "isShiftedInt<N, S> with S >= 64 is too much.");
   static_assert(N + S <= 64, "isShiftedInt<N, S> with N + S > 64 is too wide.");
-  return isInt<N + S>(x) && (x % (UINT64_C(1) << S) == 0);
+  return isInt<N + S>(x) && (x % (uint64_t(1) << S) == 0);
 }
 
 /// Checks if an unsigned integer fits into the given bit width.
@@ -201,7 +197,7 @@ constexpr bool isShiftedUInt(uint64_t x) {
   static_assert(N + S <= 64,
                 "isShiftedUInt<N, S> with N + S > 64 is too wide.");
   // S must be strictly less than 64. So 1 << S is not undefined behavior.
-  return isUInt<N + S>(x) && (x % (UINT64_C(1) << S) == 0);
+  return isUInt<N + S>(x) && (x % (uint64_t(1) << S) == 0);
 }
 
 /// Gets the maximum value for a N-bit unsigned integer.
@@ -217,7 +213,7 @@ inline constexpr uint64_t maxUIntN(uint64_t N) {
   // optimizers do not emit branches for this check.
   if (N == 0)
     return 0;
-  return UINT64_MAX >> (64 - N);
+  return ~uint64_t(0) >> (64 - N);
 }
 
 /// Gets the minimum value for a N-bit signed integer.
@@ -226,7 +222,7 @@ inline constexpr int64_t minIntN(int64_t N) {
 
   if (N == 0)
     return 0;
-  return UINT64_MAX << (N - 1);
+  return ~uint64_t(0) << (N - 1);
 }
 
 /// Gets the maximum value for a N-bit signed integer.
@@ -237,7 +233,7 @@ inline constexpr int64_t maxIntN(int64_t N) {
   // int64_t only at the very end to avoid UB.
   if (N == 0)
     return 0;
-  return (UINT64_C(1) << (N - 1)) - 1;
+  return (uint64_t(1) << (N - 1)) - 1;
 }
 
 /// Checks if an unsigned integer fits into the given (dynamic) bit width.
@@ -378,9 +374,9 @@ constexpr uint64_t NextPowerOf2(uint64_t A) {
 /// Returns the power of two which is greater than or equal to the given value.
 /// Essentially, it is a ceil operation across the domain of powers of two.
 inline uint64_t PowerOf2Ceil(uint64_t A) {
-  if (!A || A > UINT64_MAX / 2)
+  if (!A || A > ~uint64_t(0) / 2)
     return 0;
-  return UINT64_C(1) << Log2_64_Ceil(A);
+  return uint64_t(1) << Log2_64_Ceil(A);
 }
 
 /// Returns the integer ceil(Numerator / Denominator). Unsigned version.
@@ -403,7 +399,7 @@ constexpr uint64_t divideCeil(uint64_t Numerator, uint64_t Denominator) {
 // happens only when Numerator = INT_MIN and Denominator = -1.
 template <typename U, typename V>
 constexpr bool divideSignedWouldOverflow(U Numerator, V Denominator) {
-  return Numerator == std::numeric_limits<U>::min() && Denominator == -1;
+  return Numerator == IntegerMin<U> && Denominator == -1;
 }
 
 /// Returns the integer ceil(Numerator / Denominator). Signed version.
@@ -588,7 +584,7 @@ inline int64_t SignExtend64(uint64_t X, unsigned B) {
 /// Return the absolute value of a signed integer, converted to the
 /// corresponding unsigned integer type. Avoids undefined behavior in std::abs
 /// when you pass it INT_MIN or similar.
-template <typename T, typename U = std::make_unsigned_t<T>>
+template <typename T, typename U = make_unsigned_t<T>>
 constexpr U AbsoluteValue(T X) {
   // If X is negative, cast it to the unsigned type _before_ negating it.
   return X < 0 ? -static_cast<U>(X) : X;
@@ -605,7 +601,7 @@ constexpr T AbsoluteDifference(U X, V Y) {
 /// maximum representable value of T on overflow.  ResultOverflowed indicates if
 /// the result is larger than the maximum representable value of type T.
 template <typename T>
-std::enable_if_t<std::is_unsigned_v<T>, T>
+enable_if_t<is_unsigned_v<T>, T>
 SaturatingAdd(T X, T Y, bool *ResultOverflowed = nullptr) {
   bool Dummy;
   bool &Overflowed = ResultOverflowed ? *ResultOverflowed : Dummy;
@@ -613,7 +609,7 @@ SaturatingAdd(T X, T Y, bool *ResultOverflowed = nullptr) {
   T Z = X + Y;
   Overflowed = (Z < X || Z < Y);
   if (Overflowed)
-    return std::numeric_limits<T>::max();
+    return IntegerMax<T>;
   else
     return Z;
 }
@@ -621,12 +617,12 @@ SaturatingAdd(T X, T Y, bool *ResultOverflowed = nullptr) {
 /// Add multiple unsigned integers of type T.  Clamp the result to the
 /// maximum representable value of T on overflow.
 template <class T, class... Ts>
-std::enable_if_t<std::is_unsigned_v<T>, T> SaturatingAdd(T X, T Y, T Z,
+enable_if_t<is_unsigned_v<T>, T> SaturatingAdd(T X, T Y, T Z,
                                                          Ts... Args) {
   bool Overflowed = false;
   T XY = SaturatingAdd(X, Y, &Overflowed);
   if (Overflowed)
-    return SaturatingAdd(std::numeric_limits<T>::max(), T(1), Args...);
+    return SaturatingAdd(IntegerMax<T>, T(1), Args...);
   return SaturatingAdd(XY, Z, Args...);
 }
 
@@ -634,7 +630,7 @@ std::enable_if_t<std::is_unsigned_v<T>, T> SaturatingAdd(T X, T Y, T Z,
 /// maximum representable value of T on overflow.  ResultOverflowed indicates if
 /// the result is larger than the maximum representable value of type T.
 template <typename T>
-std::enable_if_t<std::is_unsigned_v<T>, T>
+enable_if_t<is_unsigned_v<T>, T>
 SaturatingMultiply(T X, T Y, bool *ResultOverflowed = nullptr) {
   bool Dummy;
   bool &Overflowed = ResultOverflowed ? *ResultOverflowed : Dummy;
@@ -650,7 +646,7 @@ SaturatingMultiply(T X, T Y, bool *ResultOverflowed = nullptr) {
   // Special case: if X or Y is 0, Log2_64 gives -1, and Log2Z
   // will necessarily be less than Log2Max as desired.
   int Log2Z = Log2_64(X) + Log2_64(Y);
-  const T Max = std::numeric_limits<T>::max();
+  const T Max = IntegerMax<T>;
   int Log2Max = Log2_64(Max);
   if (Log2Z < Log2Max) {
     return X * Y;
@@ -680,7 +676,7 @@ SaturatingMultiply(T X, T Y, bool *ResultOverflowed = nullptr) {
 /// overflow. ResultOverflowed indicates if the result is larger than the
 /// maximum representable value of type T.
 template <typename T>
-std::enable_if_t<std::is_unsigned_v<T>, T>
+enable_if_t<is_unsigned_v<T>, T>
 SaturatingMultiplyAdd(T X, T Y, T A, bool *ResultOverflowed = nullptr) {
   bool Dummy;
   bool &Overflowed = ResultOverflowed ? *ResultOverflowed : Dummy;
@@ -695,14 +691,22 @@ SaturatingMultiplyAdd(T X, T Y, T A, bool *ResultOverflowed = nullptr) {
 /// Use this rather than HUGE_VALF; the latter causes warnings on MSVC.
 LLVM_ABI extern const float huge_valf;
 
+/// The result of AddOverflow, SubOverflow and MulOverflow without an output
+/// argument: the two's complement truncated result, and whether the operation
+/// overflowed.
+template <typename T> struct ValueAndOverflow {
+  T Value;
+  bool Overflow;
+};
+
 /// Add two signed integers, computing the two's complement truncated result,
 /// returning a pair {result, overflow}, where "overflow" is a boolean value
 /// indicating whether an overflow occurred.
 template <typename T>
-constexpr std::enable_if_t<std::is_signed_v<T>, std::pair<T, bool>>
+constexpr enable_if_t<is_signed_v<T>, ValueAndOverflow<T>>
 AddOverflow(T X, T Y) {
   // Perform the unsigned addition.
-  using U = std::make_unsigned_t<T>;
+  using U = make_unsigned_t<T>;
   const U UX = static_cast<U>(X);
   const U UY = static_cast<U>(Y);
   const U UResult = UX + UY;
@@ -722,7 +726,7 @@ AddOverflow(T X, T Y) {
 /// Add two signed integers, computing the two's complement truncated result,
 /// returning true if overflow occurred.
 template <typename T>
-std::enable_if_t<std::is_signed_v<T>, bool> AddOverflow(T X, T Y, T &Result) {
+enable_if_t<is_signed_v<T>, bool> AddOverflow(T X, T Y, T &Result) {
 #if __has_builtin(__builtin_add_overflow)
   return __builtin_add_overflow(X, Y, &Result);
 #else
@@ -736,10 +740,10 @@ std::enable_if_t<std::is_signed_v<T>, bool> AddOverflow(T X, T Y, T &Result) {
 /// result, returning a pair {result, overflow}, where "overflow" is a
 /// boolean value indicating whether an overflow occurred.
 template <typename T>
-constexpr std::enable_if_t<std::is_signed_v<T>, std::pair<T, bool>>
+constexpr enable_if_t<is_signed_v<T>, ValueAndOverflow<T>>
 SubOverflow(T X, T Y) {
   // Perform the unsigned addition.
-  using U = std::make_unsigned_t<T>;
+  using U = make_unsigned_t<T>;
   const U UX = static_cast<U>(X);
   const U UY = static_cast<U>(Y);
   const U UResult = UX - UY;
@@ -759,7 +763,7 @@ SubOverflow(T X, T Y) {
 /// Subtract two signed integers, computing the two's complement truncated
 /// result, returning true if an overflow occurred.
 template <typename T>
-std::enable_if_t<std::is_signed_v<T>, bool> SubOverflow(T X, T Y, T &Result) {
+enable_if_t<is_signed_v<T>, bool> SubOverflow(T X, T Y, T &Result) {
 #if __has_builtin(__builtin_sub_overflow)
   return __builtin_sub_overflow(X, Y, &Result);
 #else
@@ -773,10 +777,10 @@ std::enable_if_t<std::is_signed_v<T>, bool> SubOverflow(T X, T Y, T &Result) {
 /// result, returning a pair {result, overflow}, where "overflow" is a
 /// boolean value indicating whether an overflow occurred.
 template <typename T>
-constexpr std::enable_if_t<std::is_signed_v<T>, std::pair<T, bool>>
+constexpr enable_if_t<is_signed_v<T>, ValueAndOverflow<T>>
 MulOverflow(T X, T Y) {
   // Perform the unsigned multiplication on absolute values.
-  using U = std::make_unsigned_t<T>;
+  using U = make_unsigned_t<T>;
   const U UX = X < 0 ? (0 - static_cast<U>(X)) : static_cast<U>(X);
   const U UY = Y < 0 ? (0 - static_cast<U>(Y)) : static_cast<U>(Y);
   const U UResult = UX * UY;
@@ -794,8 +798,8 @@ MulOverflow(T X, T Y) {
   // positive) divided by an argument compares to the other.
   bool Overflow =
       IsNegative
-          ? UX > (static_cast<U>(std::numeric_limits<T>::max()) + U(1)) / UY
-          : UX > (static_cast<U>(std::numeric_limits<T>::max())) / UY;
+          ? UX > (static_cast<U>(IntegerMax<T>) + U(1)) / UY
+          : UX > (static_cast<U>(IntegerMax<T>)) / UY;
 
   return {Result, Overflow};
 }
@@ -803,7 +807,7 @@ MulOverflow(T X, T Y) {
 /// Multiply two signed integers, computing the two's complement truncated
 /// result, returning true if an overflow occurred.
 template <typename T>
-std::enable_if_t<std::is_signed_v<T>, bool> MulOverflow(T X, T Y, T &Result) {
+enable_if_t<is_signed_v<T>, bool> MulOverflow(T X, T Y, T &Result) {
 #if __has_builtin(__builtin_mul_overflow)
   return __builtin_mul_overflow(X, Y, &Result);
 #else

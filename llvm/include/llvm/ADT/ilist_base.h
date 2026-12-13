@@ -10,7 +10,7 @@
 #define LLVM_ADT_ILIST_BASE_H
 
 #include "llvm/ADT/ilist_node_base.h"
-#include <cassert>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 

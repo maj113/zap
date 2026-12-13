@@ -15,6 +15,7 @@
 #define LLVM_ADT_STRINGMAP_H
 
 #include "llvm/ADT/EpochTracker.h"
+#include "llvm/Support/type_traits.h"
 #include "llvm/ADT/StringMapEntry.h"
 #include "llvm/ADT/iterator.h"
 #include "llvm/Support/AllocatorBase.h"
@@ -292,7 +293,7 @@ public:
       if (FindInRHS == RHS.end())
         return false;
 
-      if constexpr (!std::is_same_v<ValueTy, EmptyStringSetTag>) {
+      if constexpr (!is_same_v<ValueTy, EmptyStringSetTag>) {
         if (!(KeyValue.getValue() == FindInRHS->getValue()))
           return false;
       }
@@ -471,9 +472,9 @@ public:
   using iterator_category = std::forward_iterator_tag;
   using value_type = StringMapEntry<ValueTy>;
   using difference_type = std::ptrdiff_t;
-  using pointer = std::conditional_t<IsConst, const value_type *, value_type *>;
+  using pointer = conditional_t<IsConst, const value_type *, value_type *>;
   using reference =
-      std::conditional_t<IsConst, const value_type &, value_type &>;
+      conditional_t<IsConst, const value_type &, value_type &>;
 
   StringMapIterBase() = default;
 
@@ -487,7 +488,7 @@ public:
   // Converting ctor from non-const to const iterators. SFINAE'd out for const
   // sources so it doesn't shadow the implicit copy constructor.
   template <bool IsConstSrc,
-            typename = std::enable_if_t<!IsConstSrc && IsConst>>
+            typename = enable_if_t<!IsConstSrc && IsConst>>
   StringMapIterBase(const StringMapIterBase<ValueTy, IsConstSrc> &I)
       : DebugEpochBase::HandleBase(I), Ptr(I.Ptr) {}
 

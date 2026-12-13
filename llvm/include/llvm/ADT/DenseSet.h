@@ -114,7 +114,7 @@ private:
     friend class DenseSetImpl;
 
     using MapIteratorT =
-        std::conditional_t<IsConst, typename MapTy::const_iterator,
+        conditional_t<IsConst, typename MapTy::const_iterator,
                            typename MapTy::iterator>;
 
     MapIteratorT I;
@@ -124,15 +124,15 @@ private:
     using iterator_category = std::forward_iterator_tag;
     using value_type = ValueT;
     using pointer =
-        std::conditional_t<IsConst, const value_type *, value_type *>;
+        conditional_t<IsConst, const value_type *, value_type *>;
     using reference =
-        std::conditional_t<IsConst, const value_type &, value_type &>;
+        conditional_t<IsConst, const value_type &, value_type &>;
 
     DenseSetIterator() = default;
     DenseSetIterator(MapIteratorT I) : I(I) {}
 
     // Allow conversion from iterator to const_iterator.
-    template <bool C = IsConst, typename = std::enable_if_t<C>>
+    template <bool C = IsConst, typename = enable_if_t<C>>
     DenseSetIterator(const DenseSetIterator<false> &Other) : I(Other.I) {}
 
     reference operator*() const { return I->getFirst(); }

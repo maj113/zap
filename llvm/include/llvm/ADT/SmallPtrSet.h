@@ -284,7 +284,7 @@ class LLVM_DEBUGEPOCHBASE_HANDLEBASE_EMPTYBASE SmallPtrSetIterator
     : public DebugEpochBase::HandleBase {
   using PtrTraits = PointerLikeTypeTraits<PtrTy>;
   using BucketItTy =
-      std::conditional_t<shouldReverseIterate(),
+      conditional_t<shouldReverseIterate(),
                          std::reverse_iterator<const void *const *>,
                          const void *const *>;
 

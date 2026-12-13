@@ -11,7 +11,7 @@
 
 #include "llvm/Config/abi-breaking.h"
 
-#include <type_traits>
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -70,9 +70,9 @@ using is_implicit = explicitness<false>;
 /// \li call extract_foo from \a ilist_detail::compute_node_options and pass it
 /// into \a ilist_detail::node_options; and
 /// \li specialize \c is_valid_option<ilist_foo<Bar>> to inherit from \c
-/// std::true_type to get static assertions passing in \a simple_ilist and \a
+/// true_type to get static assertions passing in \a simple_ilist and \a
 /// ilist_node.
-template <class Option> struct is_valid_option : std::false_type {};
+template <class Option> struct is_valid_option : false_type {};
 
 /// Extract sentinel tracking option.
 ///
@@ -82,19 +82,19 @@ template <class... Options> struct extract_sentinel_tracking;
 template <bool EnableSentinelTracking, class... Options>
 struct extract_sentinel_tracking<
     ilist_sentinel_tracking<EnableSentinelTracking>, Options...>
-    : std::bool_constant<EnableSentinelTracking>, is_explicit {};
+    : bool_constant<EnableSentinelTracking>, is_explicit {};
 template <class Option1, class... Options>
 struct extract_sentinel_tracking<Option1, Options...>
     : extract_sentinel_tracking<Options...> {};
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS
-template <> struct extract_sentinel_tracking<> : std::true_type, is_implicit {};
+template <> struct extract_sentinel_tracking<> : true_type, is_implicit {};
 #else
 template <>
-struct extract_sentinel_tracking<> : std::false_type, is_implicit {};
+struct extract_sentinel_tracking<> : false_type, is_implicit {};
 #endif
 template <bool EnableSentinelTracking>
 struct is_valid_option<ilist_sentinel_tracking<EnableSentinelTracking>>
-    : std::true_type {};
+    : true_type {};
 
 /// Extract custom tag option.
 ///
@@ -110,7 +110,7 @@ struct extract_tag<Option1, Options...> : extract_tag<Options...> {};
 template <> struct extract_tag<> {
   using type = void;
 };
-template <class Tag> struct is_valid_option<ilist_tag<Tag>> : std::true_type {};
+template <class Tag> struct is_valid_option<ilist_tag<Tag>> : true_type {};
 
 /// Extract iterator bits option.
 ///
@@ -119,13 +119,13 @@ template <class Tag> struct is_valid_option<ilist_tag<Tag>> : std::true_type {};
 template <class... Options> struct extract_iterator_bits;
 template <bool IteratorBits, class... Options>
 struct extract_iterator_bits<ilist_iterator_bits<IteratorBits>, Options...>
-    : std::bool_constant<IteratorBits> {};
+    : bool_constant<IteratorBits> {};
 template <class Option1, class... Options>
 struct extract_iterator_bits<Option1, Options...>
     : extract_iterator_bits<Options...> {};
-template <> struct extract_iterator_bits<> : std::false_type, is_implicit {};
+template <> struct extract_iterator_bits<> : false_type, is_implicit {};
 template <bool IteratorBits>
-struct is_valid_option<ilist_iterator_bits<IteratorBits>> : std::true_type {};
+struct is_valid_option<ilist_iterator_bits<IteratorBits>> : true_type {};
 
 /// Extract node parent option.
 ///
@@ -142,13 +142,14 @@ template <> struct extract_parent<> {
   using type = void;
 };
 template <class ParentTy>
-struct is_valid_option<ilist_parent<ParentTy>> : std::true_type {};
+struct is_valid_option<ilist_parent<ParentTy>> : true_type {};
 
 /// Check whether options are valid.
 ///
 /// The conjunction of \a is_valid_option on each individual option.
 template <class... Options>
-struct check_options : std::conjunction<is_valid_option<Options>...> {};
+struct check_options
+    : bool_constant<(is_valid_option<Options>::value && ...)> {};
 
 /// Traits for options for \a ilist_node.
 ///

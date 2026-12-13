@@ -79,12 +79,8 @@
 #ifndef LLVM_ADT_BITFIELDS_H
 #define LLVM_ADT_BITFIELDS_H
 
-#include <cassert>
-#include <climits> // CHAR_BIT
-#include <cstddef> // size_t
-#include <cstdint> // uintXX_t
-#include <limits>  // numeric_limits
-#include <type_traits>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 #include "llvm/Support/MathExtras.h"
 
@@ -95,11 +91,11 @@ namespace bitfields_details {
 /// Impl is where Bifield description and Storage are put together to interact
 /// with values.
 template <typename Bitfield, typename StorageType> struct Impl {
-  static_assert(std::is_unsigned<StorageType>::value,
+  static_assert(is_unsigned_v<StorageType>,
                 "Storage must be unsigned");
   using IntegerType = typename Bitfield::IntegerType;
 
-  static constexpr size_t StorageBits = sizeof(StorageType) * CHAR_BIT;
+  static constexpr size_t StorageBits = sizeof(StorageType) * __CHAR_BIT__;
   static_assert(Bitfield::FirstBit < StorageBits, "Data must fit in mask");
   static_assert(Bitfield::LastBit < StorageBits, "Data must fit in mask");
   static constexpr StorageType LowMask =
@@ -109,10 +105,10 @@ template <typename Bitfield, typename StorageType> struct Impl {
   /// Validates that `UserValue` fits within the bitfield's range.
   static void checkValue(IntegerType UserValue, IntegerType UserMaxValue) {
     assert(UserValue <= UserMaxValue && "value is too big");
-    if constexpr (std::is_unsigned_v<IntegerType>) {
+    if constexpr (is_unsigned_v<IntegerType>) {
       assert(isUInt<Bitfield::Bits>(UserValue) && "value is too big");
     } else {
-      static_assert(std::is_signed_v<IntegerType>,
+      static_assert(is_signed_v<IntegerType>,
                     "IntegerType must be signed");
       assert(isInt<Bitfield::Bits>(UserValue) && "value is out of range");
     }
@@ -131,7 +127,7 @@ template <typename Bitfield, typename StorageType> struct Impl {
   /// an`IntegerType`.
   static IntegerType extract(StorageType Packed) {
     const StorageType StorageValue = (Packed & Mask) >> Bitfield::Shift;
-    if constexpr (std::is_signed_v<IntegerType>)
+    if constexpr (is_signed_v<IntegerType>)
       return SignExtend64<Bitfield::Bits>(StorageValue);
     return StorageValue;
   }
@@ -149,15 +145,24 @@ template <typename Bitfield, typename StorageType> struct Impl {
 /// consistent semantics, this excludes typed enums and `bool` that are replaced
 /// with their unsigned counterparts. The correct type is restored in the public
 /// API.
-template <typename T, bool = std::is_enum<T>::value>
+template <typename T, bool = is_enum_v<T>>
 struct ResolveUnderlyingType {
-  using type = std::underlying_type_t<T>;
+  using type = underlying_type_t<T>;
 };
 template <typename T> struct ResolveUnderlyingType<T, false> {
-  static_assert(!std::is_same_v<T, bool> || sizeof(bool) == 1,
+  static_assert(!is_same_v<T, bool> || sizeof(bool) == 1,
                 "T being bool requires sizeof(bool) == 1.");
-  using type = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
+  using type = conditional_t<is_same_v<T, bool>, uint8_t, T>;
 };
+
+/// The default MaxValue of a Bitfield::Element: the type's maximum for
+/// integers; enums provide their own (Element asserts it).
+template <typename T> constexpr T defaultMaxValue() {
+  if constexpr (is_enum_v<T>)
+    return T(0);
+  else
+    return IntegerMax<T>;
+}
 
 } // namespace bitfields_details
 
@@ -170,9 +175,7 @@ struct Bitfield {
   /// \tparam Size      The size of the field.
   /// \tparam MaxValue  For enums the maximum enum allowed.
   template <typename T, unsigned Offset, unsigned Size,
-            T MaxValue = std::is_enum<T>::value
-                             ? T(0) // coupled with static_assert below
-                             : std::numeric_limits<T>::max()>
+            T MaxValue = bitfields_details::defaultMaxValue<T>()>
   struct Element {
     using Type = T;
     using IntegerType =
@@ -187,15 +190,13 @@ struct Bitfield {
     template <typename, typename> friend struct bitfields_details::Impl;
 
     static_assert(Bits > 0, "Bits must be non zero");
-    static constexpr size_t TypeBits = sizeof(IntegerType) * CHAR_BIT;
+    static constexpr size_t TypeBits = sizeof(IntegerType) * __CHAR_BIT__;
     static_assert(Bits <= TypeBits, "Bits may not be greater than T size");
-    static_assert(!std::is_enum<T>::value || MaxValue != T(0),
+    static_assert(!is_enum_v<T> || MaxValue != T(0),
                   "Enum Bitfields must provide a MaxValue");
-    static_assert(!std::is_enum<T>::value ||
-                      std::is_unsigned<IntegerType>::value,
+    static_assert(!is_enum_v<T> || is_unsigned_v<IntegerType>,
                   "Enum must be unsigned");
-    static_assert(std::is_integral<IntegerType>::value &&
-                      std::numeric_limits<IntegerType>::is_integer,
+    static_assert(is_integral_v<IntegerType>,
                   "IntegerType must be an integer type");
 
     static constexpr IntegerType UserMaxValue =
