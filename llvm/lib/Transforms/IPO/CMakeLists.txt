@@ -30,7 +30,6 @@ add_llvm_component_library(LLVMipo
   DEPENDS
   IPOOptionsTableGen
   intrinsics_gen
-  omp_gen
 
   COMPONENT_NAME
   IPO
@@ -42,7 +41,6 @@ add_llvm_component_library(LLVMipo
   BitWriter
   Core
   Demangle
-  FrontendOpenMP
   InstCombine
   IRReader
   Demangle
