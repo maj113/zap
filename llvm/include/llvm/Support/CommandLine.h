@@ -58,19 +58,10 @@ class LibraryOptionsContext;
 // Returns true on success. Otherwise, this will print the error message to
 // stderr and exit if \p Errs is not set (nullptr by default), or print the
 // error message to \p Errs and return false if \p Errs is provided.
-//
-// If EnvVar is not nullptr, command-line options are also parsed from the
-// environment variable named by EnvVar.  Precedence is given to occurrences
-// from argv.  This precedence is currently implemented by parsing argv after
-// the environment variable, so it is only implemented correctly for options
-// that give precedence to later occurrences.  If your program supports options
-// that give precedence to earlier occurrences, you will need to extend this
-// function to support it correctly.
 LLVM_ABI bool ParseCommandLineOptions(int argc, const char *const *argv,
                                       StringRef Overview = "",
                                       raw_ostream *Errs = nullptr,
-                                      vfs::FileSystem *VFS = nullptr,
-                                      const char *EnvVar = nullptr);
+                                      vfs::FileSystem *VFS = nullptr);
 
 // Like ParseCommandLineOptions, but sets per-context libraries' options in
 // Context instead of their global().
@@ -78,8 +69,7 @@ LLVM_ABI bool parseCommandLineOptions(LibraryOptionsContext &Context,
                                       ArrayRef<const char *> Args,
                                       StringRef Overview = "",
                                       raw_ostream *Errs = nullptr,
-                                      vfs::FileSystem *VFS = nullptr,
-                                      const char *EnvVar = nullptr);
+                                      vfs::FileSystem *VFS = nullptr);
 
 // The library options that LLVMParseCommandLineOptions sets, which contexts
 // created through the C API start with.
@@ -2132,14 +2122,6 @@ public:
 LLVM_ABI bool ExpandResponseFiles(StringSaver &Saver,
                                   TokenizerCallback Tokenizer,
                                   SmallVectorImpl<const char *> &Argv);
-
-/// A convenience helper which concatenates the options specified by the
-/// environment variable EnvVar and command line options, then expands response
-/// files recursively. The tokenizer is a predefined GNU or Windows one.
-/// \return true if all @files were expanded successfully or there were none.
-LLVM_ABI bool expandResponseFiles(int Argc, const char *const *Argv,
-                                  const char *EnvVar, StringSaver &Saver,
-                                  SmallVectorImpl<const char *> &NewArgv);
 
 /// Mark all options not part of this category as cl::ReallyHidden.
 ///

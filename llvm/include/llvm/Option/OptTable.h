@@ -202,7 +202,6 @@ private:
 
   bool GroupedShortOptions = false;
   bool DashDashParsing = false;
-  const char *EnvVar = nullptr;
 
   unsigned InputOptionID = 0;
   unsigned UnknownOptionID = 0;
@@ -342,9 +341,6 @@ public:
     return StrTable.getCString(getExtra(getInfo(id)).AliasArgsOffset);
   }
 
-  /// Specify the environment variable where initial options should be read.
-  void setInitialOptionsFromEnvironment(const char *E) { EnvVar = E; }
-
   /// Support grouped short options. e.g. -ab represents -a -b.
   void setGroupedShortOptions(bool Value) { GroupedShortOptions = Value; }
 
@@ -476,18 +472,6 @@ private:
                     std::function<bool(const Option &)> ExcludeOption) const;
 
 public:
-  /// A convenience helper which handles optional initial options populated from
-  /// an environment variable, expands response files recursively and parses
-  /// options.
-  ///
-  /// \param ErrorFn - Called on a formatted error message for missing arguments
-  /// or unknown options.
-  /// \return An InputArgList; on error this will contain all the options which
-  /// could be parsed.
-  InputArgList parseArgs(int Argc, char *const *Argv, OptSpecifier Unknown,
-                         StringSaver &Saver,
-                         std::function<void(StringRef)> ErrorFn) const;
-
   /// Render the help text for an option table.
   ///
   /// \param OS - The stream to write the help text to.
