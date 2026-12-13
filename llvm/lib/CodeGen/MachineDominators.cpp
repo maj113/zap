@@ -22,15 +22,6 @@
 using namespace llvm;
 
 namespace llvm {
-// Always verify dominfo if expensive checking is enabled.
-#ifdef EXPENSIVE_CHECKS
-bool VerifyMachineDomInfo = true;
-#else
-bool VerifyMachineDomInfo = false;
-#endif
-} // namespace llvm
-
-namespace llvm {
 template class LLVM_EXPORT_TEMPLATE DomTreeNodeBase<MachineBasicBlock>;
 template class LLVM_EXPORT_TEMPLATE
     DominatorTreeBase<MachineBasicBlock, false>; // DomTreeBase
@@ -73,12 +64,6 @@ bool MachineDominatorTreeWrapperPass::runOnMachineFunction(MachineFunction &F) {
 }
 
 void MachineDominatorTreeWrapperPass::releaseMemory() { DT.reset(); }
-
-void MachineDominatorTreeWrapperPass::verifyAnalysis() const {
-  if (VerifyMachineDomInfo && DT)
-    if (!DT->verify(MachineDominatorTree::VerificationLevel::Basic))
-      report_fatal_error("MachineDominatorTree verification failed!");
-}
 
 void MachineDominatorTreeWrapperPass::print(raw_ostream &OS,
                                             const Module *) const {

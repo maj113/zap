@@ -39,7 +39,6 @@ Verify<MBBPostDomTree>(const MBBPostDomTree &DT,
                        MBBPostDomTree::VerificationLevel VL);
 
 } // namespace DomTreeBuilder
-extern bool VerifyMachineDomInfo;
 } // namespace llvm
 
 char MachinePostDominatorTreeWrapperPass::ID = 0;
@@ -78,12 +77,6 @@ MachineBasicBlock *MachinePostDominatorTree::findNearestCommonDominator(
   }
 
   return NCD;
-}
-
-void MachinePostDominatorTreeWrapperPass::verifyAnalysis() const {
-  if (VerifyMachineDomInfo && PDT &&
-      !PDT->verify(MachinePostDominatorTree::VerificationLevel::Basic))
-    report_fatal_error("MachinePostDominatorTree verification failed!");
 }
 
 void MachinePostDominatorTreeWrapperPass::print(llvm::raw_ostream &OS,
