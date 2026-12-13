@@ -10,6 +10,7 @@
 #include "llvm/MC/MCAsmInfoDarwin.h"
 #include "llvm/MC/SectionKind.h"
 #include "llvm/Support/raw_ostream.h"
+#include <system_error>
 
 namespace llvm {
 class MCAsmInfo;
