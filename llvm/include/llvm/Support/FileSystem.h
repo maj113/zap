@@ -26,6 +26,8 @@
 #ifndef LLVM_SUPPORT_FILESYSTEM_H
 #define LLVM_SUPPORT_FILESYSTEM_H
 
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
@@ -1126,6 +1128,12 @@ LLVM_ABI std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
 
 /// Keeps the file of \a FD, opened by openOutputForWrite, when it closes.
 LLVM_ABI std::error_code keepOnClose(int FD);
+
+/// Calls \a Fn with the UTF-16 name of each entry of the directory \a Path
+/// but "." and "..", read in large batches (NtQueryDirectoryFile).
+LLVM_ABI std::error_code
+readDirectoryNames(const Twine &Path,
+                   function_ref<void(ArrayRef<wchar_t> Name)> Fn);
 #endif
 
 /// @brief Opens the file with the given name in a write-only or read-write
