@@ -10,10 +10,6 @@ include "llvm/Option/LibraryOptions.td"
 
 def AnalysisOptions : OptionsStruct;
 
-// AliasAnalysis.cpp
-// Print a trace of alias analysis queries and their results.
-let Condition = AssertsOnly in
-
 // AssumptionCache.cpp
 defm : ValueField<"max-assumes-per-value", "unsigned", "1024",
   "Maximum number of assumptions to cache for a single value">;
@@ -115,9 +111,6 @@ defm : OptionalValueField<"locally-hot-callsite-threshold", "int",
   "Threshold for locally hot callsites">;
 defm : ValueField<"recursive-inline-max-stacksize", "size_t", "1024",
   "Do not inline recursive functions with a stack size that exceeds the specified limit">;
-
-// InstructionPrecedenceTracking.cpp
-let Condition = AssertsOnly in
 
 // LazyValueInfo.cpp
 defm : BoolField<"lvi-per-pred-ranges", "false",
