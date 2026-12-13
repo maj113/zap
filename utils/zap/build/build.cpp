@@ -722,12 +722,12 @@ struct Worker;
 struct Child {
 #if defined(_WIN32)
     HANDLE process, output;
-    Worker* worker; /* the pool's worker that runs the command, or null (a process of its own) */
-    Words* args;
-    const char* cwd;
 #else
     long pid, output;
 #endif
+    Worker* worker; /* the pool's worker that runs the command, or null (a process of its own) */
+    Words* args;
+    const char* cwd;
     char* output_path;
     Words* env;
     int64_t deadline; /* now_ms() when the child is stopped, or 0 */
@@ -749,10 +749,11 @@ template <class C> static bool changes(const C* entry, const char* change) {
 struct Spawn {
     char **args, **envp;
     const char *cwd, *path;
-    int output;
+    int output, keep; /* keep: a descriptor the command keeps (a worker's socket), or -1 */
 };
 [[noreturn]] static void spawned(Spawn* s) {
-    if ((s->cwd && sys_chdir(s->cwd) < 0) || sys_dup3(s->output, 1, 0) < 0 || sys_dup3(s->output, 2, 0) < 0)
+    if ((s->cwd && sys_chdir(s->cwd) < 0) || sys_dup3(s->output, 1, 0) < 0 || sys_dup3(s->output, 2, 0) < 0 ||
+        (s->keep >= 0 && sys_fcntl(s->keep, 2 /* F_SETFD */, 0) < 0))
         sys_exit_group(127);
     static char full[4096];
     char* name = s->args[0];
@@ -793,18 +794,19 @@ static long spawn(Spawn* s) {
     return r;
 }
 #endif
-#if defined(_WIN32)
 /* The compile pool: a compile (clang[++][.exe] -c) runs in one of Zap's compile workers (clang -zap-worker,
    clang/tools/driver/driver.cpp), a process that runs one compile after another, which spares the process
    start-up of each. A worker serves one image, the command's own (the driver takes its paths from it, as in a
-   process of its own); it gets the command's words, directory and environment changes and its output's handle
-   through a section of its own (Slot) and runs it as a process of its own would, with the same output. Two
-   events say that a job and a reply are there; the reply holds the exit status. A worker whose compile crashed
-   or failed fatally ends, and the next compile starts another. The workers live in a job object, so they end
-   with the tool. An image whose worker ends before it is ready (no worker mode: not Zap's clang) serves no
-   more pool: the compile that waited for it and those after start processes of their own. A worker has no
-   standard handles: a job brings its own. ZAP_POOL=0 turns the pool off. */
-struct Slot { /* clang's ZapWorkerSlot */
+   process of its own); it gets the command's words, directory and environment changes and its output, runs it
+   as a process of its own would, with the same output, and replies with the exit status (Slot). Windows: the
+   job and the reply are in a section of the worker's, two events say that they are there; the workers live in
+   a job object that ends them with the tool. Linux: the job goes over a socket with the output's descriptor
+   attached, the reply comes back on it, and the tool's end closing ends the worker. A worker whose compile
+   crashed or failed fatally ends, and the next compile starts another. An image whose worker ends before it
+   is ready (no worker mode: not Zap's clang) serves no more pool: the compile that waited for it and those
+   after start processes of their own. A worker has no standard output: a job brings its own. ZAP_POOL=0
+   turns the pool off. */
+struct Slot { /* clang's ZapWorkerSlot, then (Windows) the text */
     uint32_t version, bytes, env_count, arg_count;
     uint64_t output;
     int32_t status;
@@ -812,25 +814,33 @@ struct Slot { /* clang's ZapWorkerSlot */
     uint64_t cycles, peak_commit;
     uint32_t replied, ready;
     uint64_t reserved;
+#if defined(_WIN32)
     char text[(1 << 20) - 64]; /* the directory, the changes and the words, each NUL-ended */
+#endif
 };
 struct Worker {
     char* image;
+#if defined(_WIN32)
     HANDLE process, request, done;
     Slot* slot;
+#else
+    long pid;
+    int socket;
+    bool ready;
+#endif
     uint32_t sequence;
     bool busy;
 };
 static Vec<Worker*> workers;
 static Words unpooled;
 static int pool = -1, live_children, busy_workers;
-/* Whether a command goes to the pool, and its image: args[0], with .exe when it has none. */
+/* Whether a command goes to the pool, and its image: args[0] (Windows: with .exe when it has none). */
 static char* pooled_image(Words& args) {
     if (pool < 0) {
         char* setting = env("ZAP_POOL");
         pool = !setting || !same(setting, "0");
     }
-    /* Each busy worker takes two of NtWaitForMultipleObjects' 64 handles. */
+    /* Windows: each busy worker takes two of NtWaitForMultipleObjects' 64 handles. */
     if (!pool || live_children + busy_workers + 2 > 64) return nullptr;
     const char* name = args.v[0];
     for (const char* p = name; *p; ++p)
@@ -840,17 +850,39 @@ static char* pooled_image(Words& args) {
     bool compile = false;
     for (char* w : args) compile = compile || same(w, "-c");
     if (!compile || name == args.v[0]) return nullptr;
+#if defined(_WIN32)
     char* image = ends(args.v[0], ".exe") ? args.v[0] : fmt("%s.exe", args.v[0]);
+#else
+    char* image = args.v[0];
+#endif
     for (char* u : unpooled)
         if (same(u, image)) return nullptr;
     return image;
 }
-static void retire(Worker* w) {
+/* Takes a worker out of the pool; end: it is alive and must be ended (else it ends itself or has ended). */
+static void retire(Worker* w, bool end) {
     for (int i = 0; i < workers.n; ++i)
         if (workers.v[i] == w) workers.v[i] = workers.v[--workers.n];
+#if defined(_WIN32)
+    if (end) NtTerminateProcess(w->process, 1);
     NtUnmapViewOfSection((HANDLE)-1, w->slot);
     NtClose(w->process), NtClose(w->request), NtClose(w->done);
+#else
+    if (end) syscall2(kSysKill, w->pid, 9);
+    sys_close(w->socket);
+#endif
 }
+/* A compile's reply: its status; its worker goes back to the pool, or ends. */
+static void finish_pooled(Child* c, const Slot* reply, int* status) {
+    Worker* w = c->worker;
+    *status = reply->status;
+    w->busy = false;
+    --busy_workers;
+    if (*status != 0 && *status != 1) retire(w, false); /* it ends: its state can't be trusted */
+    c->worker = nullptr;
+    --live_children;
+}
+#if defined(_WIN32)
 static Worker* start_worker(char* image) {
     static HANDLE job;
     if (!job) { /* JOBOBJECT_EXTENDED_LIMIT_INFORMATION with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE */
@@ -908,14 +940,98 @@ static Worker* start_worker(char* image) {
     }
     return w;
 }
+#else
+/* The environment of a command: the tool's. A build command's glibc malloc asks for transparent huge pages
+   unless GLIBC_TUNABLES is set: the client's LTO link takes 4% less time (44.3 s against 46.2 s) and writes the
+   same bytes. The test cases keep the tool's environment. */
+static char** command_environment() {
+    static Words build = {};
+    if (!build.n) {
+        for (char** e = environment; *e; ++e) build.push(*e);
+        if (!env("GLIBC_TUNABLES")) build.push((char*)"GLIBC_TUNABLES=glibc.malloc.hugetlb=1");
+        build.push(nullptr);
+    }
+    return build.v;
+}
+static Worker* start_worker(char* image) {
+    static int nothing = -1;
+    if (nothing < 0 && (nothing = (int)sys_open("/dev/null", kOpenWriteOnly)) < 0) return nullptr;
+    int sockets[2];
+    if (syscall4(53 /* socketpair */, 1 /* AF_UNIX */, 1 /* SOCK_STREAM */ | 0x80000 /* SOCK_CLOEXEC */, 0,
+                 (long)sockets) < 0)
+        return nullptr;
+    Words args = {};
+    args.push(image);
+    args.push((char*)"-zap-worker");
+    args.push(fmt("%d", sockets[1]));
+    args.push(nullptr);
+    Spawn s = {args.v, command_environment(), nullptr, env("PATH"), nothing, sockets[1]};
+    long pid = spawn(&s);
+    sys_close(sockets[1]);
+    if (pid <= 0) {
+        sys_close(sockets[0]);
+        return nullptr;
+    }
+    Worker* w = make<Worker>();
+    *w = {image, pid, sockets[0], false, 0, false};
+    workers.push(w);
+    return w;
+}
+/* The descriptor the job's first byte carries (struct msghdr and a cmsghdr with SCM_RIGHTS) */
+struct Part {
+    const void* base;
+    size_t bytes;
+};
+struct Message {
+    void* name;
+    uint32_t name_bytes;
+    Part* parts;
+    size_t part_count;
+    void* control;
+    size_t control_bytes;
+    int flags;
+};
+struct Attached {
+    size_t bytes;
+    int level, type, fd, pad;
+};
+static bool send_job(int socket, const char* data, size_t n, int fd) {
+    Part part = {data, n};
+    Attached attached = {20 /* CMSG_LEN(sizeof(int)) */, 1 /* SOL_SOCKET */, 1 /* SCM_RIGHTS */, fd, 0};
+    Message message = {nullptr, 0, &part, 1, &attached, sizeof attached, 0};
+    long sent = syscall3(46 /* sendmsg */, socket, (long)&message, 0x4000 /* MSG_NOSIGNAL */);
+    while (sent > 0 && (size_t)sent < n) {
+        long more = sys_send(socket, data + sent, n - (size_t)sent, 0x4000);
+        if (more <= 0) return false;
+        sent += more;
+    }
+    return sent > 0;
+}
+static bool read_reply(int socket, Slot* reply) {
+    for (size_t got = 0; got < sizeof *reply;) {
+        long n = sys_read(socket, (char*)reply + got, sizeof *reply - got);
+        if (n <= 0) return false;
+        got += (size_t)n;
+    }
+    return true;
+}
+static int exit_status(int st) { return (st & 0x7f) ? 128 + (st & 0x7f) : (st >> 8) & 0xff; }
+#endif
 /* Hands a compile to a free worker of its image (started when there is none); false when it can't. */
 static bool start_pooled(Child* c, Words& args, const char* cwd, char* image) {
     Worker* w = nullptr;
     for (Worker* x : workers)
         if (!x->busy && same(x->image, image)) w = x;
     if (!w && !(w = start_worker(image))) return false;
+#if defined(_WIN32)
     Slot* s = w->slot;
-    char *at = s->text, *end = s->text + sizeof s->text;
+    char *text = s->text, *end = s->text + sizeof s->text;
+#else
+    static char job[1 << 20];
+    Slot* s = (Slot*)job;
+    char *text = job + sizeof(Slot), *end = job + sizeof job;
+#endif
+    char* at = text;
     auto put = [&](const char* word) {
         size_t k = len(word) + 1;
         if ((size_t)(end - at) < k) return false;
@@ -924,6 +1040,7 @@ static bool start_pooled(Child* c, Words& args, const char* cwd, char* image) {
         return true;
     };
     bool fits = true;
+#if defined(_WIN32)
     if (cwd) fits = put(cwd);
     else { /* the tool's directory, RTL_USER_PROCESS_PARAMETERS.CurrentDirectory: "C:\dir\" */
         const UNICODE_STRING* current = (const UNICODE_STRING*)(parameters() + 0x38);
@@ -932,12 +1049,16 @@ static bool start_pooled(Child* c, Words& args, const char* cwd, char* image) {
         if (k > 3 && (dir[k - 1] == '\\' || dir[k - 1] == '/')) dir[k - 1] = 0;
         fits = put(dir);
     }
+#else
+    fits = put(cwd ? cwd : "."); /* the worker's directory is the tool's */
+#endif
     s->env_count = c->env ? (uint32_t)c->env->n : 0;
     if (c->env)
         for (char* v : *c->env) fits = fits && put(v);
     s->arg_count = (uint32_t)args.n;
     for (char* v : args) fits = fits && put(v);
     if (!fits) return false;
+#if defined(_WIN32)
     HANDLE remote = nullptr;
     c->output = open_file(object_of(c->output_path), GENERIC_READ | GENERIC_WRITE | DELETE, FILE_OVERWRITE_IF,
                           FILE_NON_DIRECTORY_FILE | 0x1000 /* FILE_DELETE_ON_CLOSE */);
@@ -946,21 +1067,32 @@ static bool start_pooled(Child* c, Words& args, const char* cwd, char* image) {
         if (c->output) NtClose(c->output);
         return false;
     }
-    s->version = 1;
-    s->bytes = (uint32_t)(at - s->text);
     s->output = (uint64_t)remote;
+#else
+    if ((c->output = sys_memfd_create("output", kMemfdCloseOnExec)) < 0) return false;
+    s->output = 0;
+#endif
+    s->version = 1;
+    s->bytes = (uint32_t)(at - text);
     s->sequence = ++w->sequence;
+#if defined(_WIN32)
+    NtSetEvent(w->request, nullptr);
+#else
+    if (!send_job(w->socket, job, (size_t)(at - job), (int)c->output)) {
+        sys_close((int)c->output);
+        retire(w, true);
+        return false;
+    }
+#endif
     w->busy = true;
     ++busy_workers;
     c->worker = w, c->args = &args, c->cwd = cwd;
-    NtSetEvent(w->request, nullptr);
     return true;
 }
-#endif
 static bool start_child(Child* c, Words& args, const char* cwd) {
-#if defined(_WIN32)
     if (char* image = pooled_image(args))
         if (start_pooled(c, args, cwd, image)) return ++live_children, true;
+#if defined(_WIN32)
     static Buf line;
     wchar_t* block = nullptr;
     if (c->env) { /* the tool's block without the variables env changes, then env's values */
@@ -1009,16 +1141,7 @@ static bool start_child(Child* c, Words& args, const char* cwd) {
 #else
     args.push(nullptr);
     --args.n;
-    /* A build command's glibc malloc asks for transparent huge pages unless GLIBC_TUNABLES is set: the
-       client's LTO link takes 4% less time (44.3 s against 46.2 s) and writes the same bytes. The test
-       cases keep the tool's environment. */
-    static Words build = {};
-    if (!build.n) {
-        for (char** e = environment; *e; ++e) build.push(*e);
-        if (!env("GLIBC_TUNABLES")) build.push((char*)"GLIBC_TUNABLES=glibc.malloc.hugetlb=1");
-        build.push(nullptr);
-    }
-    char** envp = build.v;
+    char** envp = command_environment();
     if (c->env) {
         Words list = {};
         for (char** e = environment; *e; ++e) {
@@ -1032,8 +1155,10 @@ static bool start_child(Child* c, Words& args, const char* cwd) {
         envp = list.v;
     }
     c->output = sys_memfd_create("output", kMemfdCloseOnExec);
-    Spawn s = {args.v, envp, cwd, env("PATH"), (int)c->output};
-    return c->output >= 0 && (c->pid = spawn(&s)) > 0;
+    Spawn s = {args.v, envp, cwd, env("PATH"), (int)c->output, -1};
+    if (c->output < 0 || (c->pid = spawn(&s)) <= 0) return false;
+    ++live_children;
+    return true;
 #endif
 }
 static void stop_child(Child* c) {
@@ -1041,7 +1166,7 @@ static void stop_child(Child* c) {
 #if defined(_WIN32)
     NtTerminateProcess(c->worker ? c->worker->process : c->process, 1);
 #else
-    syscall2(kSysKill, c->pid, 9);
+    syscall2(kSysKill, c->worker ? c->worker->pid : c->pid, 9);
 #endif
 }
 /* Waits for any of the n children, those with a deadline stopped at it; returns its index and stores its
@@ -1070,12 +1195,7 @@ static int wait_child(Child* children, int n, int* status) {
         Worker* w = children[i].worker;
         if (w && handles[k] == w->done) {
             if (w->slot->replied != w->sequence) continue; /* the worker's ready signal */
-            *status = w->slot->status;
-            w->busy = false;
-            --busy_workers;
-            if (*status != 0 && *status != 1) retire(w); /* it ends: its state can't be trusted */
-            children[i].worker = nullptr;
-            --live_children;
+            finish_pooled(&children[i], w->slot, status);
             return i;
         }
         int64_t basic[6] =
@@ -1085,7 +1205,7 @@ static int wait_child(Child* children, int n, int* status) {
         if (w) { /* the worker ended during the compile */
             bool ready = w->slot->ready;
             --busy_workers;
-            retire(w);
+            retire(w, false);
             children[i].worker = nullptr;
             if (!ready && !children[i].stopped) { /* no worker mode: the compile and the image's next ones
                                                      start processes of their own */
@@ -1106,11 +1226,73 @@ static int wait_child(Child* children, int n, int* status) {
         static Vec<int64_t> ended;
         for (int k = 0; k < ended.n; k += 2)
             for (int i = 0; i < n; ++i)
-                if (children[i].pid == ended.v[k]) {
+                if (!children[i].worker && children[i].pid == ended.v[k]) {
                     *status = (int)ended.v[k + 1];
                     ended.v[k] = ended.v[ended.n - 2], ended.v[k + 1] = ended.v[ended.n - 1], ended.n -= 2;
+                    --live_children;
                     return i;
                 }
+        if (busy_workers) { /* a reply or a worker's end (its socket), or a child's end (a pidfd each) */
+            PollFd fds[64];
+            int owner[64];
+            uint32_t m = 0;
+            bool every = true;
+            for (int i = 0; i < n; ++i) {
+                int fd = children[i].worker ? children[i].worker->socket
+                                            : (int)syscall2(434 /* pidfd_open */, children[i].pid, 0);
+                every = every && fd >= 0;
+                owner[m] = i, fds[m++] = {fd, kPollIn, 0};
+            }
+            int64_t limit = !every && (wait < 0 || wait > 5) ? 5 : wait; /* no pidfd: look again within 5 ms */
+            TimeSpec pause = {limit / 1000, limit % 1000 * 1000000};
+            sys_ppoll(fds, m, limit < 0 ? nullptr : &pause);
+            for (uint32_t k = 0; k < m; ++k)
+                if (!children[owner[k]].worker && fds[k].fd >= 0) sys_close(fds[k].fd);
+            for (uint32_t k = 0; k < m; ++k) {
+                int i = owner[k];
+                Worker* w = children[i].worker;
+                if (!w || !fds[k].revents) continue;
+                Slot reply;
+                if (read_reply(w->socket, &reply)) {
+                    if (reply.replied != w->sequence) { /* the worker's ready message */
+                        w->ready = true;
+                        continue;
+                    }
+                    finish_pooled(&children[i], &reply, status);
+                    return i;
+                }
+                /* the worker ended during the compile */
+                *status = -1;
+                for (int e = 0; e < ended.n && *status < 0; e += 2)
+                    if (ended.v[e] == w->pid) {
+                        *status = (int)ended.v[e + 1];
+                        ended.v[e] = ended.v[ended.n - 2], ended.v[e + 1] = ended.v[ended.n - 1], ended.n -= 2;
+                    }
+                if (*status < 0) {
+                    int st = 0;
+                    syscall4(kSysWait4, w->pid, (long)&st, 0, 0);
+                    *status = exit_status(st);
+                }
+                --busy_workers;
+                retire(w, false);
+                children[i].worker = nullptr;
+                --live_children;
+                if (w->ready || children[i].stopped) return i;
+                /* no worker mode: the compile and the image's next ones start processes of their own */
+                unpooled.push(w->image);
+                sys_close((int)children[i].output);
+                if (!start_child(&children[i], *children[i].args, children[i].cwd))
+                    die("cannot start %s", children[i].args->v[0]);
+                break;
+            }
+            for (int st = 0;;) { /* children that ended */
+                long pid = syscall4(kSysWait4, -1, (long)&st, 1 /* WNOHANG */, 0);
+                if (pid <= 0) break;
+                ended.push(pid);
+                ended.push(exit_status(st));
+            }
+            continue;
+        }
         int st = 0;
         long pid = syscall4(kSysWait4, -1, (long)&st, wait < 0 ? 0 : 1 /* WNOHANG */, 0);
         if (pid < 0) die("no child to wait for");
@@ -1120,7 +1302,7 @@ static int wait_child(Child* children, int n, int* status) {
             continue;
         }
         ended.push(pid);
-        ended.push((st & 0x7f) ? 128 + (st & 0x7f) : (st >> 8) & 0xff);
+        ended.push(exit_status(st));
 #endif
     }
 }
