@@ -112,32 +112,11 @@ public:
   /// clients don't use them.
   bool WriteCommentListToPCH = true;
 
-  /// When enabled, preprocessor is in a mode for parsing a single file only.
-  ///
-  /// Disables #includes of other files and if there are unresolved identifiers
-  /// in preprocessor directive conditions it causes all blocks to be parsed so
-  /// that the client can get the maximum amount of information from the parser.
-  bool SingleFileParseMode = false;
-
-  /// When enabled, preprocessor is in a mode for parsing a single module only.
-  ///
-  /// Disables imports of other modules and if there are any unresolved
-  /// identifiers in preprocessor directive conditions it causes all blocks to
-  /// be skipped so that the client can get a strict subset of the contents.
-  bool SingleModuleParseMode = false;
-
-  /// When enabled, we don't try to load the corresponding module required by
-  /// the module map. This is used generally by the scanner.
-  bool DependencyScanningModuleMapImports = false;
-
   /// When enabled, the preprocessor will construct editor placeholder tokens.
   bool LexEditorPlaceholders = true;
 
   /// User specified embed entries.
   std::vector<std::string> EmbedEntries;
-
-  /// When enabled, excluded conditional blocks retain in the main file.
-  bool RetainExcludedConditionalBlocks = false;
 
   /// The Objective-C++ ARC standard library that we should support,
   /// by providing appropriate definitions to retrofit the standard library
@@ -174,10 +153,7 @@ public:
     Includes.clear();
     MacroIncludes.clear();
     ImplicitPCHInclude.clear();
-    SingleFileParseMode = false;
-    DependencyScanningModuleMapImports = false;
     LexEditorPlaceholders = true;
-    RetainExcludedConditionalBlocks = false;
   }
 };
 

@@ -2476,9 +2476,6 @@ private:
     /// Whether the expression was evaluated as true or not.
     bool Conditional;
 
-    /// True if the expression contained identifiers that were undefined.
-    bool IncludedUndefinedIds;
-
     /// The source range for the expression.
     SourceRange ExprRange;
   };
