@@ -1709,28 +1709,6 @@ LLVM_ABI NodeType getVecReduceBaseOpcode(unsigned VecReduceOpcode);
 /// ISD::(U|S)(DIV|REM).
 LLVM_ABI NodeType getUnmaskedBinOpOpcode(unsigned MaskedOpc);
 
-/// Whether this is a vector-predicated Opcode.
-LLVM_ABI bool isVPOpcode(unsigned Opcode);
-
-/// Whether this is a vector-predicated binary operation opcode.
-LLVM_ABI bool isVPBinaryOp(unsigned Opcode);
-
-/// Whether this is a vector-predicated reduction opcode.
-LLVM_ABI bool isVPReduction(unsigned Opcode);
-
-/// The operand position of the vector mask.
-LLVM_ABI std::optional<unsigned> getVPMaskIdx(unsigned Opcode);
-
-/// The operand position of the explicit vector length parameter.
-LLVM_ABI std::optional<unsigned> getVPExplicitVectorLengthIdx(unsigned Opcode);
-
-/// Translate this VP Opcode to its corresponding non-VP Opcode.
-LLVM_ABI std::optional<unsigned> getBaseOpcodeForVP(unsigned Opcode,
-                                                    bool hasFPExcept);
-
-/// Translate this non-VP Opcode to its corresponding VP Opcode.
-LLVM_ABI std::optional<unsigned> getVPForBaseOpcode(unsigned Opcode);
-
 //===--------------------------------------------------------------------===//
 /// MemIndexedMode enum - This enum defines the load / store indexed
 /// addressing modes.

@@ -133,8 +133,6 @@ class VectorLegalizer {
   /// Implement vselect in terms of XOR, AND, OR when blend is not
   /// supported by the target.
   SDValue ExpandVSELECT(SDNode *Node);
-  SDValue ExpandVP_MERGE(SDNode *Node);
-  SDValue ExpandVP_REM(SDNode *Node);
   SDValue ExpandLOOP_DEPENDENCE_MASK(SDNode *N);
   SDValue ExpandMASK_BEFOREFIRST(SDNode *N);
   SDValue ExpandMaskedBinOp(SDNode *N);
@@ -570,20 +568,6 @@ SDValue VectorLegalizer::LegalizeOp(SDValue Op) {
         TLI.getPartialReduceMLAAction(Op.getOpcode(), Node->getValueType(0),
                                       Node->getOperand(1).getValueType());
     break;
-
-#define BEGIN_REGISTER_VP_SDNODE(VPID, LEGALPOS, ...)                          \
-  case ISD::VPID: {                                                            \
-    EVT LegalizeVT = LEGALPOS < 0 ? Node->getValueType(-(1 + LEGALPOS))        \
-                                  : Node->getOperand(LEGALPOS).getValueType(); \
-    /* Defer non-vector results to LegalizeDAG. */                             \
-    if (!Node->getValueType(0).isVector() &&                                   \
-        Node->getValueType(0) != MVT::Other) {                                 \
-      Action = TargetLowering::Legal;                                          \
-      break;                                                                   \
-    }                                                                          \
-    Action = TLI.getOperationAction(Node->getOpcode(), LegalizeVT);            \
-  } break;
-#include "llvm/IR/VPIntrinsics.def"
   }
 
   LLVM_DEBUG(dbgs() << "\nLegalizing vector op: "; Node->dump(&DAG));
@@ -686,10 +670,7 @@ void VectorLegalizer::PromoteSTRICT(SDNode *Node,
   SmallVector<SDValue, 2> Chains;
 
   for (unsigned j = 1; j != Node->getNumOperands(); ++j)
-    if (Node->getOperand(j).getValueType().isVector() &&
-        !(ISD::isVPOpcode(Node->getOpcode()) &&
-          ISD::getVPMaskIdx(Node->getOpcode()) == j)) // Skip mask operand.
-    {
+    if (Node->getOperand(j).getValueType().isVector()) {
       // promote the vector operand.
       SDValue Ext =
           DAG.getNode(ISD::STRICT_FP_EXTEND, DL, {NewVecVT, MVT::Other},
@@ -837,10 +818,7 @@ void VectorLegalizer::Promote(SDNode *Node, SmallVectorImpl<SDValue> &Results) {
   SmallVector<SDValue, 4> Operands(Node->getNumOperands());
 
   for (unsigned j = 0; j != Node->getNumOperands(); ++j) {
-    // Do not promote the mask operand of a VP OP.
-    bool SkipPromote = ISD::isVPOpcode(Node->getOpcode()) &&
-                       ISD::getVPMaskIdx(Node->getOpcode()) == j;
-    if (Node->getOperand(j).getValueType().isVector() && !SkipPromote)
+    if (Node->getOperand(j).getValueType().isVector())
       if (Node->getOperand(j)
               .getValueType()
               .getVectorElementType()
@@ -1008,13 +986,6 @@ void VectorLegalizer::Expand(SDNode *Node, SmallVectorImpl<SDValue> &Results) {
     break;
   case ISD::VSELECT:
     if (SDValue Expanded = ExpandVSELECT(Node)) {
-      Results.push_back(Expanded);
-      return;
-    }
-    break;
-  case ISD::VP_SREM:
-  case ISD::VP_UREM:
-    if (SDValue Expanded = ExpandVP_REM(Node)) {
       Results.push_back(Expanded);
       return;
     }
@@ -1287,12 +1258,6 @@ void VectorLegalizer::Expand(SDNode *Node, SmallVectorImpl<SDValue> &Results) {
   case ISD::UREM:
     ExpandREM(Node, Results);
     return;
-  case ISD::VP_MERGE:
-    if (SDValue Expanded = ExpandVP_MERGE(Node)) {
-      Results.push_back(Expanded);
-      return;
-    }
-    break;
   case ISD::FREM:
     if (tryExpandVecMathCall(Node, RTLIB::getREM, Results))
       return;
@@ -1711,71 +1676,6 @@ SDValue VectorLegalizer::ExpandVSELECT(SDNode *Node) {
   Op2 = DAG.getNode(ISD::AND, DL, VT, Op2, NotMask);
   SDValue Val = DAG.getNode(ISD::OR, DL, VT, Op1, Op2);
   return DAG.getNode(ISD::BITCAST, DL, Node->getValueType(0), Val);
-}
-
-SDValue VectorLegalizer::ExpandVP_MERGE(SDNode *Node) {
-  // Implement VP_MERGE in terms of VSELECT. Construct a mask where vector
-  // indices less than the EVL/pivot are true. Combine that with the original
-  // mask for a full-length mask. Use a full-length VSELECT to select between
-  // the true and false values.
-  SDLoc DL(Node);
-
-  SDValue Mask = Node->getOperand(0);
-  SDValue Op1 = Node->getOperand(1);
-  SDValue Op2 = Node->getOperand(2);
-  SDValue EVL = Node->getOperand(3);
-
-  EVT MaskVT = Mask.getValueType();
-  bool IsFixedLen = MaskVT.isFixedLengthVector();
-
-  EVT EVLVecVT = EVT::getVectorVT(*DAG.getContext(), EVL.getValueType(),
-                                  MaskVT.getVectorElementCount());
-
-  // If we can't construct the EVL mask efficiently, it's better to unroll.
-  if ((IsFixedLen &&
-       !TLI.isOperationLegalOrCustom(ISD::BUILD_VECTOR, EVLVecVT)) ||
-      (!IsFixedLen &&
-       (!TLI.isOperationLegalOrCustom(ISD::STEP_VECTOR, EVLVecVT) ||
-        !TLI.isOperationLegalOrCustom(ISD::SPLAT_VECTOR, EVLVecVT))))
-    return SDValue();
-
-  // If using a SETCC would result in a different type than the mask type,
-  // unroll.
-  if (TLI.getSetCCResultType(DAG.getDataLayout(), *DAG.getContext(),
-                             EVLVecVT) != MaskVT)
-    return SDValue();
-
-  SDValue StepVec = DAG.getStepVector(DL, EVLVecVT);
-  SDValue SplatEVL = DAG.getSplat(EVLVecVT, DL, EVL);
-  SDValue EVLMask =
-      DAG.getSetCC(DL, MaskVT, StepVec, SplatEVL, ISD::CondCode::SETULT);
-
-  SDValue FullMask = DAG.getNode(ISD::AND, DL, MaskVT, Mask, EVLMask);
-  return DAG.getSelect(DL, Node->getValueType(0), FullMask, Op1, Op2);
-}
-
-SDValue VectorLegalizer::ExpandVP_REM(SDNode *Node) {
-  // Implement VP_SREM/UREM in terms of VP_SDIV/VP_UDIV, MUL, SUB.
-  EVT VT = Node->getValueType(0);
-
-  unsigned DivOpc = Node->getOpcode() == ISD::VP_SREM ? ISD::VP_SDIV : ISD::VP_UDIV;
-
-  if (!TLI.isOperationLegalOrCustom(DivOpc, VT) ||
-      !TLI.isOperationLegalOrCustom(ISD::MUL, VT) ||
-      !TLI.isOperationLegalOrCustom(ISD::SUB, VT))
-    return SDValue();
-
-  SDLoc DL(Node);
-
-  SDValue Dividend = Node->getOperand(0);
-  SDValue Divisor = Node->getOperand(1);
-  SDValue Mask = Node->getOperand(2);
-  SDValue EVL = Node->getOperand(3);
-
-  // X % Y -> X-X/Y*Y
-  SDValue Div = DAG.getNode(DivOpc, DL, VT, Dividend, Divisor, Mask, EVL);
-  SDValue Mul = DAG.getNode(ISD::MUL, DL, VT, Divisor, Div);
-  return DAG.getNode(ISD::SUB, DL, VT, Dividend, Mul);
 }
 
 SDValue VectorLegalizer::ExpandLOOP_DEPENDENCE_MASK(SDNode *N) {

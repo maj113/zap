@@ -910,11 +910,6 @@ void TargetLoweringBase::initActions() {
                        Expand);
     setOperationAction(ISD::GET_ACTIVE_LANE_MASK, VT, Expand);
 
-    // VP operations default to expand.
-#define BEGIN_REGISTER_VP_SDNODE(SDOPC, ...)                                   \
-    setOperationAction(ISD::SDOPC, VT, Expand);
-#include "llvm/IR/VPIntrinsics.def"
-
     // Masked vector extracts default to expand.
     setOperationAction(ISD::VECTOR_FIND_LAST_ACTIVE, VT, Expand);
 
@@ -2329,34 +2324,6 @@ TargetLoweringBase::getAtomicMemOperandFlags(const Instruction &AI,
 
   // FIXME: Not preserving dereferenceable
   Flags |= getTargetMMOFlags(AI);
-  return Flags;
-}
-
-MachineMemOperand::Flags TargetLoweringBase::getVPIntrinsicMemOperandFlags(
-    const VPIntrinsic &VPIntrin) const {
-  MachineMemOperand::Flags Flags = MachineMemOperand::MONone;
-  Intrinsic::ID IntrinID = VPIntrin.getIntrinsicID();
-
-  switch (IntrinID) {
-  default:
-    llvm_unreachable("unexpected intrinsic. Existing code may be appropriate "
-                     "for it, but support must be explicitly enabled");
-  case Intrinsic::vp_load:
-  case Intrinsic::vp_gather:
-  case Intrinsic::experimental_vp_strided_load:
-    Flags = MachineMemOperand::MOLoad;
-    break;
-  case Intrinsic::vp_store:
-  case Intrinsic::vp_scatter:
-  case Intrinsic::experimental_vp_strided_store:
-    Flags = MachineMemOperand::MOStore;
-    break;
-  }
-
-  if (VPIntrin.hasMetadata(LLVMContext::MD_nontemporal))
-    Flags |= MachineMemOperand::MONonTemporal;
-
-  Flags |= getTargetMMOFlags(VPIntrin);
   return Flags;
 }
 

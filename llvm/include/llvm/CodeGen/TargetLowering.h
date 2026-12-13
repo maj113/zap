@@ -98,7 +98,6 @@ using TargetRegisterClass = MCRegisterClass;
 class TargetRegisterInfo;
 class TargetTransformInfo;
 class Value;
-class VPIntrinsic;
 
 namespace Sched {
 
@@ -467,12 +466,6 @@ public:
     return MVT::getIntegerVT(getVectorIdxWidth(DL));
   }
 
-  /// Returns the type to be used for the EVL/AVL operand of VP nodes:
-  /// ISD::VP_UDIV, ISD::VP_SDIV, etc. It must be a legal scalar integer type,
-  /// and must be at least as large as i32. The EVL is implicitly zero-extended
-  /// to any larger type.
-  virtual MVT getVPExplicitVectorLengthTy() const { return MVT::i32; }
-
   /// This callback is used to inspect load/store instructions and add
   /// target-specific MachineMemOperand flags to them.  The default
   /// implementation does nothing.
@@ -495,8 +488,6 @@ public:
                                                    const DataLayout &DL) const;
   MachineMemOperand::Flags getAtomicMemOperandFlags(const Instruction &AI,
                                                     const DataLayout &DL) const;
-  MachineMemOperand::Flags
-  getVPIntrinsicMemOperandFlags(const VPIntrinsic &VPIntrin) const;
 
   virtual bool isSelectSupported(SelectSupportKind /*kind*/) const {
     return true;
@@ -5710,11 +5701,6 @@ public:
   /// \param N Node to expand
   /// \returns The expansion result or SDValue() if it fails.
   SDValue expandCTTZ(SDNode *N, SelectionDAG &DAG) const;
-
-  /// Expand VP_CTTZ_ELTS/VP_CTTZ_ELTS_ZERO_POISON nodes.
-  /// \param N Node to expand
-  /// \returns The expansion result or SDValue() if it fails.
-  SDValue expandVPCTTZElements(SDNode *N, SelectionDAG &DAG) const;
 
   /// Expand VECTOR_MATCH nodes.
   /// \param N Node to expand

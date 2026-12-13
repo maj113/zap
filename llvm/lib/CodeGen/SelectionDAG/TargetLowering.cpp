@@ -11478,37 +11478,6 @@ SDValue TargetLowering::expandCTTZ(SDNode *Node, SelectionDAG &DAG) const {
   return DAG.getNode(ISD::CTPOP, dl, VT, Tmp);
 }
 
-SDValue TargetLowering::expandVPCTTZElements(SDNode *N,
-                                             SelectionDAG &DAG) const {
-  // %cond = to_bool_vec %source
-  // %splat = splat /*val=*/VL
-  // %tz = step_vector
-  // %v = select %cond, /*true=*/tz, /*false=*/%splat
-  // %r = vp.reduce.umin %v
-  SDLoc DL(N);
-  SDValue Source = N->getOperand(0);
-  SDValue Mask = N->getOperand(1);
-  SDValue EVL = N->getOperand(2);
-  EVT SrcVT = Source.getValueType();
-  EVT ResVT = N->getValueType(0);
-  EVT ResVecVT =
-      EVT::getVectorVT(*DAG.getContext(), ResVT, SrcVT.getVectorElementCount());
-
-  // Convert to boolean vector.
-  if (SrcVT.getScalarType() != MVT::i1) {
-    SDValue AllZero = DAG.getConstant(0, DL, SrcVT);
-    SrcVT = EVT::getVectorVT(*DAG.getContext(), MVT::i1,
-                             SrcVT.getVectorElementCount());
-    Source = DAG.getSetCC(DL, SrcVT, Source, AllZero, ISD::SETNE);
-  }
-
-  SDValue ExtEVL = DAG.getZExtOrTrunc(EVL, DL, ResVT);
-  SDValue Splat = DAG.getSplat(ResVecVT, DL, ExtEVL);
-  SDValue StepVec = DAG.getStepVector(DL, ResVecVT);
-  SDValue Select = DAG.getSelect(DL, ResVecVT, Source, StepVec, Splat);
-  return DAG.getNode(ISD::VP_REDUCE_UMIN, DL, ResVT, ExtEVL, Select, Mask, EVL);
-}
-
 /// Returns a type-legalized version of \p Mask as the first item in the
 /// pair. The second item contains a type-legalized step vector that's
 /// guaranteed to fit the number of elements in \p Mask.
