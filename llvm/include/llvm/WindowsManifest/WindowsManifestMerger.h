@@ -27,6 +27,8 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
+#include <memory>
+#include <string>
 
 namespace llvm {
 
