@@ -42,10 +42,10 @@ class Visibility {
   unsigned Mask = ~0U;
 
 public:
-  explicit Visibility(unsigned Mask) : Mask(Mask) {}
+  explicit constexpr Visibility(unsigned Mask) : Mask(Mask) {}
   Visibility() = default;
 
-  operator unsigned() const { return Mask; }
+  constexpr operator unsigned() const { return Mask; }
 };
 
 /// Provide access to the Option info table.

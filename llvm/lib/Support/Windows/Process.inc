@@ -322,22 +322,20 @@ void Process::UseANSIEscapeCodes(bool enable) {
 }
 
 namespace {
-class DefaultColors {
-private:
-  WORD defaultColor;
+WORD getCurrentColor() {
+  CONSOLE_SCREEN_BUFFER_INFO csbi;
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi))
+    return csbi.wAttributes;
+  return 0;
+}
 
-public:
-  DefaultColors() : defaultColor(GetCurrentColor()) {}
-  static unsigned GetCurrentColor() {
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi))
-      return csbi.wAttributes;
-    return 0;
-  }
-  WORD operator()() const { return defaultColor; }
-};
-
-DefaultColors defaultColors;
+// The console's colors before this process first changed them, which
+// ResetColor restores. Every change captures them first, so no initializer
+// has to read the console before main.
+WORD getDefaultColor() {
+  static const WORD DefaultColor = getCurrentColor();
+  return DefaultColor;
+}
 
 WORD fg_color(WORD color) {
   return color & (FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_INTENSITY |
@@ -356,7 +354,8 @@ const char *Process::OutputBold(bool bg) {
   if (UseANSI)
     return "\033[1m";
 
-  WORD colors = DefaultColors::GetCurrentColor();
+  getDefaultColor();
+  WORD colors = getCurrentColor();
   if (bg)
     colors |= BACKGROUND_INTENSITY;
   else
@@ -369,7 +368,8 @@ const char *Process::OutputColor(char code, bool bold, bool bg) {
   if (UseANSI)
     return colorcodes[bg ? 1 : 0][bold ? 1 : 0][code & 15];
 
-  WORD current = DefaultColors::GetCurrentColor();
+  getDefaultColor();
+  WORD current = getCurrentColor();
   WORD colors;
   if (bg) {
     colors = ((code & 1) ? BACKGROUND_RED : 0) |
@@ -400,6 +400,7 @@ const char *Process::OutputReverse() {
   if (UseANSI)
     return "\033[7m";
 
+  getDefaultColor();
   const WORD attributes =
       GetConsoleTextAttribute(GetStdHandle(STD_OUTPUT_HANDLE));
 
@@ -427,7 +428,7 @@ const char *Process::OutputReverse() {
 const char *Process::ResetColor() {
   if (UseANSI)
     return "\033[0m";
-  SetConsoleTextAttribute(GetStdHandle(STD_OUTPUT_HANDLE), defaultColors());
+  SetConsoleTextAttribute(GetStdHandle(STD_OUTPUT_HANDLE), getDefaultColor());
   return 0;
 }
 

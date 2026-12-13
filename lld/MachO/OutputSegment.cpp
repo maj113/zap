@@ -199,8 +199,9 @@ void macho::sortOutputSegments() {
                     compareByOrder<OutputSegment *>(segmentOrder));
 }
 
-static DenseMap<StringRef, OutputSegment *> nameToOutputSegment;
-std::vector<OutputSegment *> macho::outputSegments;
+LLVM_NO_DESTROY static DenseMap<StringRef, OutputSegment *>
+    nameToOutputSegment;
+LLVM_NO_DESTROY std::vector<OutputSegment *> macho::outputSegments;
 
 static StringRef maybeRenameSegment(StringRef name) {
   auto newName = config->segmentRenameMap.find(name);

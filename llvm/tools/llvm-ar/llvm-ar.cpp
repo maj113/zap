@@ -176,7 +176,7 @@ static void warn(Twine Message) {
   WithColor::warning(errs(), ToolName) << Message << "\n";
 }
 
-static SmallVector<const char *, 256> PositionalArgs;
+LLVM_NO_DESTROY static SmallVector<const char *, 256> PositionalArgs;
 
 static bool MRI;
 
@@ -193,7 +193,7 @@ enum Format {
 
 static Format FormatType = Default;
 
-static std::string Options;
+LLVM_NO_DESTROY static std::string Options;
 
 // This enumeration delineates the kinds of operations on an archive
 // that are permitted.
@@ -227,7 +227,7 @@ static bool AddLibrary = false;           ///< 'L' modifier
 // the name of the archive member to which the 'a', 'b' or 'i' modifier
 // refers. Only one of 'a', 'b' or 'i' can be specified so we only need
 // one variable.
-static std::string RelPos;
+LLVM_NO_DESTROY static std::string RelPos;
 
 // Count parameter for 'N' modifier. This variable specifies which file should
 // match for extract/delete operations when there are multiple matches. This is
@@ -236,20 +236,21 @@ static int CountParam = 0;
 
 // This variable holds the name of the archive file as given on the
 // command line.
-static std::string ArchiveName;
+LLVM_NO_DESTROY static std::string ArchiveName;
 
 // Output directory specified by --output.
-static std::string OutputDir;
+LLVM_NO_DESTROY static std::string OutputDir;
 
-static std::vector<std::unique_ptr<MemoryBuffer>> ArchiveBuffers;
-static std::vector<std::unique_ptr<object::Archive>> Archives;
+LLVM_NO_DESTROY static std::vector<std::unique_ptr<MemoryBuffer>>
+    ArchiveBuffers;
+LLVM_NO_DESTROY static std::vector<std::unique_ptr<object::Archive>> Archives;
 
 // This variable holds the list of member files to proecess, as given
 // on the command line.
-static std::vector<StringRef> Members;
+LLVM_NO_DESTROY static std::vector<StringRef> Members;
 
 // Static buffer to hold StringRefs.
-static BumpPtrAllocator Alloc;
+LLVM_NO_DESTROY static BumpPtrAllocator Alloc;
 
 // Extract the member filename from the command line for the [relpos] argument
 // associated with a, b, and i modifiers
