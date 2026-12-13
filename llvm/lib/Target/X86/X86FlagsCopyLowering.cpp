@@ -53,6 +53,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <iterator>
+#include <numeric>
 #include <utility>
 
 using namespace llvm;
