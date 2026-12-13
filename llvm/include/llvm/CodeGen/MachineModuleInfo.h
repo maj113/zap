@@ -108,6 +108,11 @@ class MachineModuleInfo {
   unsigned NextFnNum = 0;
   const Function *LastRequest = nullptr; ///< Used for shortcut/cache.
   MachineFunction *LastResult = nullptr; ///< Used for shortcut/cache.
+  /// The module of the last MachineFunction created, and whether it has a
+  /// compile unit that emits debug information: read once per module, not
+  /// in every needsFrameMoves.
+  const Module *DebugCUsModule = nullptr;
+  bool ModuleHasDebugCUs = false;
 
   // MachineFunctions are freed only when all the functions in the same
   // deletion grouping have been finalized.

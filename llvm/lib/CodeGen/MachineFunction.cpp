@@ -163,8 +163,9 @@ static FramePointerKind getFramePointerPolicy(const Function &F) {
 
 MachineFunction::MachineFunction(Function &F, const TargetMachine &Target,
                                  const TargetSubtargetInfo &STI, MCContext &Ctx,
-                                 unsigned FunctionNum)
-    : F(F), Target(Target), STI(STI), Ctx(Ctx) {
+                                 unsigned FunctionNum, bool ModuleHasDebugCUs)
+    : F(F), Target(Target), STI(STI), Ctx(Ctx),
+      ModuleHasDebugCUs(ModuleHasDebugCUs) {
   FunctionNumber = FunctionNum;
   init();
 }
@@ -714,8 +715,7 @@ bool MachineFunction::needsFrameMoves() const {
   // this moment, there's no way to specify that some CFI directives go into
   // .eh_frame only, while others go into .debug_frame only.
   return getTarget().Options.ForceDwarfFrameSection ||
-         F.needsUnwindTableEntry() ||
-         !F.getParent()->debug_compile_units().empty();
+         F.needsUnwindTableEntry() || ModuleHasDebugCUs;
 }
 
 bool MachineFunction::usesWindowsUnwindInfo() const {

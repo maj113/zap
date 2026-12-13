@@ -87,8 +87,14 @@ MachineFunction &MachineModuleInfo::getOrCreateMachineFunction(Function &F) {
   MachineFunction *MF;
   if (I.second) {
     // No pre-existing machine function, create a new one.
+    const Module *M = F.getParent();
+    if (DebugCUsModule != M) {
+      DebugCUsModule = M;
+      ModuleHasDebugCUs = !M->debug_compile_units().empty();
+    }
     const TargetSubtargetInfo &STI = *TM.getSubtargetImpl(F);
-    MF = new MachineFunction(F, TM, STI, getContext(), NextFnNum++);
+    MF = new MachineFunction(F, TM, STI, getContext(), NextFnNum++,
+                             ModuleHasDebugCUs);
     MF->initTargetMachineFunctionInfo(STI);
 
     // MRI callback for target specific initializations.
