@@ -1,0 +1,116 @@
+# Zap's build rules, read by the build tool utils/zap/build/build.cpp (the reference app's tools/build.cpp; the reference app's
+# rules/build.txt describes the statements). utils/zap/build/build.cmd (Windows) and build.sh (Linux) run it: they build
+# clang, lld, llvm-ar and llvm-profdata with the bootstrap toolchain of toolchain.json into BUILD/toolchain (bin,
+# clang's resource headers, licences). The host is fixed, so there are no probes: config/ holds the headers CMake's
+# configure wrote for each host. Windows is the llvm-pe release workflow's configuration without ThinLTO: clang-cl,
+# Release, the static runtime, rpmalloc, /GS-, -O3, Haswell without AVX2 and FMA, no FP contraction, no unwind tables,
+# X86 and AArch64, the fork's code generation options, and the import and load checks of the toolchain. Linux is the
+# same configuration for clang++ but for rpmalloc, the processor and the fork's -mllvm options (as on 12-13 nobody
+# built Zap on Linux with them).
+format 1
+set python windows:python linux:python3
+set config ${source}/utils/zap/build/config
+set version 24
+includes ${generated}/llvm/include llvm/include
+if windows
+set host ${config}/windows
+# The compiles: clang-cl's options, C++17, the depfile, object and source spellings and the precompiled headers
+set cxx ${llvm}/clang-cl.exe /nologo
+set cc ${llvm}/clang-cl.exe /nologo
+set rc rc
+set asm ${msvc}/bin/Hostx64/x64/ml64.exe /nologo -c -Fo$out $in
+set std -std:c++17
+set compile_tail -clang:-MD -clang:-MF$depfile /Fo$out -c -- $in
+set precompile_create /Yc$header /Fp$pch /FI$header
+set precompile_use /Yu$header /Fp$pch /FI$header
+defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
+    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS __STDC_CONSTANT_MACROS
+    __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS
+# The processor, the fork's code generation (interprocedural register allocation, its no-callee-saved convention,
+# unaligned functions, the internal call convention), then LLVM's warnings and the release options
+flags /GS- /clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-contract=off -mllvm -enable-ipra -mllvm
+    -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 -mllvm -x86-internal-cc /DWIN32 /D_WINDOWS /Zc:inline
+    cxx:/Zc:__cplusplus /Oi cxx:/bigobj /permissive- -Werror=unguarded-availability-new /W4 -Wextra
+    -Wno-unused-parameter -Wwrite-strings -Wcast-qual -Wmissing-field-initializers -Wimplicit-fallthrough
+    -Wcovered-switch-default cxx:-Wno-noexcept-type cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor
+    cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported
+    /Gw cxx:-Xclang cxx:-fno-pch-timestamp /clang:-fno-asynchronous-unwind-tables /clang:-fno-unwind-tables /O2 /Ob2
+    /clang:-O3 /DNDEBUG -MT /Brepro cxx:/EHs-c- cxx:/GR-
+# The links (every program is CRT: the C runtime's entry): rpmalloc replaces the allocator (-INCLUDE:malloc), the
+# fork's code generation and lld's branch relaxation, a 10 MB stack
+link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1
+    /mllvm:-x86-internal-cc /mllvm:-align-loops=1 /OPT:LLDBRANCHRELAX /INCREMENTAL:NO /subsystem:console
+    /STACK:10000000 /Brepro
+end
+if linux
+set host ${config}/linux
+set cxx ${llvm}/clang++
+set cc ${llvm}/clang
+set ar ${llvm}/llvm-ar
+set asm ${cc} -fPIC -O3 -DNDEBUG $flags -o $out -c $in
+set std -std=c++17
+set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pch -Xclang -include -Xclang $header
+    -x c++-header
+set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
+defines _GLIBCXX_USE_CXX11_ABI=1 _GNU_SOURCE __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS
+flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=date-time
+    -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter -Wwrite-strings -Wcast-qual
+    -Wmissing-field-initializers -pedantic -Wno-long-long -Wc++98-compat-extra-semi -Wimplicit-fallthrough
+    -Wcovered-switch-default cxx:-Wno-noexcept-type cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor
+    cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed -Wmisleading-indentation -Wctad-maybe-unsupported
+    -fdiagnostics-color -ffunction-sections -fdata-sections cxx:-Xclang cxx:-fno-pch-timestamp
+    -fno-asynchronous-unwind-tables -fno-unwind-tables -O3 -DNDEBUG cxx:-fno-exceptions cxx:-fno-unwind-tables
+    cxx:-fno-asynchronous-unwind-tables cxx:-fno-rtti
+link -fuse-ld=lld -Wl,-z,pack-relative-relocs -Wl,--color-diagnostics -Xlinker --gc-sections
+end
+# The host's configuration and the version, written into the tree before anything runs (only when they change)
+configure ${host}/llvm/Config/config.h ${generated}/llvm/include/llvm/Config/config.h
+configure ${host}/llvm/Config/llvm-config.h ${generated}/llvm/include/llvm/Config/llvm-config.h
+configure ${config}/llvm/Config/abi-breaking.h ${generated}/llvm/include/llvm/Config/abi-breaking.h
+configure ${config}/llvm/Config/Targets.def ${generated}/llvm/include/llvm/Config/Targets.def
+configure ${config}/llvm/Config/Targets.h ${generated}/llvm/include/llvm/Config/Targets.h
+configure ${config}/llvm/Config/AsmParsers.def ${generated}/llvm/include/llvm/Config/AsmParsers.def
+configure ${config}/llvm/Config/AsmPrinters.def ${generated}/llvm/include/llvm/Config/AsmPrinters.def
+configure ${host}/clang/Config/config.h ${generated}/clang/include/clang/Config/config.h
+configure ${config}/clang/Basic/Version.inc ${generated}/clang/include/clang/Basic/Version.inc
+configure ${config}/lld/Common/Version.inc ${generated}/lld/include/lld/Common/Version.inc
+# The commit and its repository in the version strings (--version)
+revision
+configure ${config}/llvm/VCSRevision.h.in ${generated}/llvm/include/llvm/Support/VCSRevision.h
+configure ${config}/clang/Basic/VCSVersion.inc.in ${generated}/clang/lib/Basic/VCSVersion.inc
+configure ${config}/lld/VCSVersion.inc.in ${generated}/lld/Common/VCSVersion.inc
+# The drivers' entries (the tool's main calls <tool>_main)
+set initllvm_args ", /*InstallPipeSignalExitHandler=*/true, /*NeedsPOSIXUtilitySignalHandling=*/true"
+set tool_name clang
+configure ${config}/driver.cpp.in ${generated}/clang/tools/driver/clang-driver.cpp
+set initllvm_args
+set tool_name lld
+configure ${config}/driver.cpp.in ${generated}/lld/tools/lld/lld-driver.cpp
+set tool_name llvm_ar
+configure ${config}/driver.cpp.in ${generated}/llvm/tools/llvm-ar/llvm-ar-driver.cpp
+set tool_name llvm_profdata
+configure ${config}/driver.cpp.in ${generated}/llvm/tools/llvm-profdata/llvm-profdata-driver.cpp
+include tablegen.txt
+include llvm.txt
+include clang.txt
+include lld.txt
+# The precompiled headers, each shared by the libraries that include what it holds
+precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen llvm-min-tblgen LLVMTargetParser
+    LLVMOption LLVMBinaryFormat LLVMDebugInfoDWARFLowLevel LLVMMC LLVMMCParser LLVMBitstreamReader llvm-profdata
+    LLVMTableGenCommon LLVMCodeGenTypes llvm-tblgen LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
+    LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMTextAPI
+    LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld clang-tblgen clangLex clangBasic
+    clangParse clangOptions clangFrontendTool clangDriver
+# ConstantFolding.cpp folds with the host's floating point exceptions, so it compiles without the PCH
+precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMAnalysis
+    LLVMTransformUtils LLVMTarget LLVMInstCombine LLVMAggressiveInstCombine LLVMScalarOpts LLVMBitWriter
+    LLVMVectorize LLVMLinker LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses LLVMCFGuard lldMachO lldELF lldCOFF
+    LLVMIRPrinter LLVMFrontendDriver LLVMABI EXCLUDE llvm/lib/Analysis/ConstantFolding
+options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
+precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
+    LLVMAArch64CodeGen clangCodeGenUtils clang
+precompile clangAST clang/AST/pch.h TARGETS clangSerialization clangSema clangEdit clangAnalysisLifetimeSafety
+    clangAnalysis clangFrontend
+precompile clangCodeGen pch.h
+options -mavx512vl FILES llvm/lib/Support/BLAKE3/blake3_avx512_x86-64_unix.S
+include toolchain.txt

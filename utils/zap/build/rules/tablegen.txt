@@ -1,0 +1,481 @@
+# TableGen: each table is written by a tblgen of these rules (TOOL) from its .td, only when it changes
+# (--write-if-changed); the depfile names the .td files it read. ${td_*}: the include directories of a
+# group of .td files, as CMake's tablegen() passes them.
+set td_out windows:--long-string-literals=0 $in --write-if-changed -o $out -d $depfile
+set td_llvm_targetparser -I${source}/llvm/include/llvm/TargetParser -I${source}/llvm/lib/Target/AArch64
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_lib_mc -I${source}/llvm/lib/MC -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_ir -I${source}/llvm/include/llvm/IR -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_analysis -I${source}/llvm/include/llvm/Analysis -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_codegen -I${source}/llvm/include/llvm/CodeGen -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_lib_target_x86 -I${source}/llvm/lib/Target/X86 -I${generated}/llvm/include -I${source}/llvm/include
+    -I${source}/llvm/lib/Target
+set td_llvm_lib_target_aarch64 -I${source}/llvm/lib/Target/AArch64 -I${generated}/llvm/include
+    -I${source}/llvm/include -I${source}/llvm/lib/Target
+set td_lld_macho -I${source}/lld/MachO -I${source}/lld/include -I${generated}/lld/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_lib_analysis -I${source}/llvm/lib/Analysis -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_lib_transforms_scalar -I${source}/llvm/lib/Transforms/Scalar -I${generated}/llvm/include
+    -I${source}/llvm/include
+set td_llvm_lib_transforms_instcombine -I${source}/llvm/lib/Transforms/InstCombine -I${generated}/llvm/include
+    -I${source}/llvm/include
+set td_llvm_lib_codegen -I${source}/llvm/lib/CodeGen -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_lib_transforms_ipo -I${source}/llvm/lib/Transforms/IPO -I${generated}/llvm/include
+    -I${source}/llvm/include
+set td_llvm_lib_transforms_vectorize -I${source}/llvm/lib/Transforms/Vectorize -I${generated}/llvm/include
+    -I${source}/llvm/include
+set td_llvm_lib_transforms_instrumentation -I${source}/llvm/lib/Transforms/Instrumentation
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_llvm_lib_passes -I${source}/llvm/lib/Passes -I${generated}/llvm/include -I${source}/llvm/include
+set td_lld_elf -I${source}/lld/ELF -I${source}/lld/include -I${generated}/lld/include -I${generated}/llvm/include
+    -I${source}/llvm/include
+set td_lld_coff -I${source}/lld/COFF -I${source}/lld/include -I${generated}/lld/include -I${generated}/llvm/include
+    -I${source}/llvm/include
+set td_clang_lib_headers -I${source}/clang/lib/Headers -I${source}/clang/include/clang/Basic
+    -I${source}/clang/include -I${generated}/clang/include -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_serialization -I${source}/clang/include/clang/Serialization -I${source}/clang/include
+    -I${generated}/clang/include -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_sema -I${source}/clang/include/clang/Sema -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_parse -I${source}/clang/include/clang/Parse -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_options -I${source}/clang/include/clang/Options -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_basic -I${source}/clang/include/clang/Basic -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_basic -I${source}/clang/include/clang/Basic -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_ast -I${source}/clang/include/clang/AST -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+set td_clang_lib_ast -I${source}/clang/lib/AST -I${source}/clang/include -I${generated}/clang/include
+    -I${generated}/llvm/include -I${source}/llvm/include
+generate ${generated}/llvm/include/llvm/TargetParser/AArch64TargetParserDef.inc FROM
+    llvm/lib/Target/AArch64/AArch64TargetParserDef.td DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-arm-target-def
+    ${td_llvm_targetparser} ${td_out}
+generate ${generated}/llvm/lib/MC/MCCLOptions.inc FROM llvm/lib/MC/MCCLOptions.td DEPFILE $out.d TOOL
+    llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_mc} ${td_out}
+generate ${generated}/llvm/lib/MC/MCToolOptions.inc FROM llvm/lib/MC/MCToolOptions.td DEPFILE $out.d TOOL
+    llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_mc} ${td_out}
+generate ${generated}/llvm/include/llvm/IR/RuntimeLibcalls.inc FROM llvm/include/llvm/IR/RuntimeLibcalls.td DEPFILE
+    $out.d TOOL llvm-min-tblgen RUN -gen-runtime-libcalls ${td_llvm_ir} ${td_out}
+generate ${generated}/llvm/include/llvm/IR/IntrinsicsX86.h FROM llvm/include/llvm/IR/Intrinsics.td DEPFILE $out.d
+    TOOL llvm-min-tblgen RUN -gen-intrinsic-enums -intrinsic-prefix=x86 ${td_llvm_ir} ${td_out}
+generate ${generated}/llvm/include/llvm/IR/IntrinsicsAArch64.h FROM llvm/include/llvm/IR/Intrinsics.td DEPFILE
+    $out.d TOOL llvm-min-tblgen RUN -gen-intrinsic-enums -intrinsic-prefix=aarch64 ${td_llvm_ir} ${td_out}
+generate ${generated}/llvm/include/llvm/IR/IntrinsicImpl.inc FROM llvm/include/llvm/IR/Intrinsics.td DEPFILE $out.d
+    TOOL llvm-min-tblgen RUN -gen-intrinsic-impl ${td_llvm_ir} ${td_out}
+generate ${generated}/llvm/include/llvm/IR/IntrinsicEnums.inc FROM llvm/include/llvm/IR/Intrinsics.td DEPFILE $out.d
+    TOOL llvm-min-tblgen RUN -gen-intrinsic-enums ${td_llvm_ir} ${td_out}
+generate ${generated}/llvm/include/llvm/IR/Attributes.inc FROM llvm/include/llvm/IR/Attributes.td DEPFILE $out.d
+    TOOL llvm-min-tblgen RUN -gen-attrs ${td_llvm_ir} ${td_out}
+generate ${generated}/llvm/include/llvm/Analysis/TargetLibraryInfo.inc FROM
+    llvm/include/llvm/Analysis/TargetLibraryInfo.td DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-target-library-info
+    ${td_llvm_analysis} ${td_out}
+generate ${generated}/llvm/include/llvm/CodeGen/GenVT.inc FROM llvm/include/llvm/CodeGen/ValueTypes.td DEPFILE
+    $out.d TOOL llvm-min-tblgen RUN -gen-vt ${td_llvm_codegen} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenSubtargetInfo.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d
+    TOOL llvm-tblgen RUN -gen-subtarget ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenSDNodeInfo.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-sd-node-info ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenRegisterInfo.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-register-info ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenMnemonicTables.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d
+    TOOL llvm-tblgen RUN -gen-x86-mnemonic-tables -asmwriternum=1 ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenInstrMapping.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-x86-instr-mapping ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenInstrInfo.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-instr-info -instr-info-expand-mi-operand-info=0 ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenFoldTables.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-x86-fold-tables -asmwriternum=1 ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenFastISel.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-fast-isel ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenDAGISel.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -omit-comments -gen-dag-isel ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenCallingConv.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-callingconv ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenAsmWriter1.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-asm-writer -asmwriternum=1 ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenAsmWriter.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-asm-writer ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/X86/X86GenAsmMatcher.inc FROM llvm/lib/Target/X86/X86.td DEPFILE $out.d TOOL
+    llvm-tblgen RUN -gen-asm-matcher ${td_llvm_lib_target_x86} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenSystemOperands.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-searchable-tables ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenSubtargetInfo.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-subtarget ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenSDNodeInfo.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-sd-node-info ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenRegisterInfo.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-register-info ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenMCPseudoLowering.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-pseudo-lowering ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenMCCodeEmitter.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-emitter ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenInstrInfo.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-instr-info ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenFastISel.inc FROM llvm/lib/Target/AArch64/AArch64.td DEPFILE
+    $out.d TOOL llvm-tblgen RUN -gen-fast-isel ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenDAGISel.inc FROM llvm/lib/Target/AArch64/AArch64.td DEPFILE
+    $out.d TOOL llvm-tblgen RUN -omit-comments -gen-dag-isel ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenCallingConv.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-callingconv ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmWriter1.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-writer -asmwriternum=1 ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmWriter.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-writer ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/llvm/lib/Target/AArch64/AArch64GenAsmMatcher.inc FROM llvm/lib/Target/AArch64/AArch64.td
+    DEPFILE $out.d TOOL llvm-tblgen RUN -gen-asm-matcher ${td_llvm_lib_target_aarch64} ${td_out}
+generate ${generated}/lld/MachO/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
+    -gen-opt-parser-defs ${td_lld_macho} ${td_out}
+generate ${generated}/llvm/lib/Analysis/AnalysisOptions.inc FROM llvm/lib/Analysis/AnalysisOptions.td DEPFILE $out.d
+    TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_analysis} ${td_out}
+generate ${generated}/llvm/lib/Transforms/Scalar/ScalarOptions.inc FROM llvm/lib/Transforms/Scalar/ScalarOptions.td
+    DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_transforms_scalar} ${td_out}
+generate ${generated}/llvm/lib/Transforms/InstCombine/InstCombineCLOptions.inc FROM
+    llvm/lib/Transforms/InstCombine/InstCombineCLOptions.td DEPFILE $out.d TOOL llvm-min-tblgen RUN
+    -gen-opt-parser-defs ${td_llvm_lib_transforms_instcombine} ${td_out}
+generate ${generated}/llvm/lib/CodeGen/CodeGenOptions.inc FROM llvm/lib/CodeGen/CodeGenOptions.td DEPFILE $out.d
+    TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_codegen} ${td_out}
+generate ${generated}/llvm/lib/Transforms/IPO/IPOOptions.inc FROM llvm/lib/Transforms/IPO/IPOOptions.td DEPFILE
+    $out.d TOOL llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_transforms_ipo} ${td_out}
+generate ${generated}/llvm/lib/Transforms/Vectorize/VectorizeOptions.inc FROM
+    llvm/lib/Transforms/Vectorize/VectorizeOptions.td DEPFILE $out.d TOOL llvm-min-tblgen RUN -gen-opt-parser-defs
+    ${td_llvm_lib_transforms_vectorize} ${td_out}
+generate ${generated}/llvm/lib/Transforms/Instrumentation/InstrumentationOptions.inc FROM
+    llvm/lib/Transforms/Instrumentation/InstrumentationOptions.td DEPFILE $out.d TOOL llvm-min-tblgen RUN
+    -gen-opt-parser-defs ${td_llvm_lib_transforms_instrumentation} ${td_out}
+generate ${generated}/llvm/lib/Passes/PassesOptions.inc FROM llvm/lib/Passes/PassesOptions.td DEPFILE $out.d TOOL
+    llvm-min-tblgen RUN -gen-opt-parser-defs ${td_llvm_lib_passes} ${td_out}
+generate ${generated}/lld/ELF/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
+    -gen-opt-parser-defs ${td_lld_elf} ${td_out}
+generate ${generated}/lld/COFF/Options.inc FROM lld/Common/Options.td DEPFILE $out.d TOOL llvm-tblgen RUN
+    -gen-opt-parser-defs ${td_lld_coff} ${td_out}
+generate ${generated}/lld/COFF/Directives.inc FROM lld/COFF/Directives.td DEPFILE $out.d TOOL llvm-tblgen RUN
+    -gen-opt-parser-defs ${td_lld_coff} ${td_out}
+generate ${generated}/clang/lib/Headers/arm_fp16.h FROM clang/include/clang/Basic/arm_fp16.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-arm-fp16 ${td_clang_lib_headers} ${td_out}
+generate ${generated}/clang/lib/Headers/arm_neon.h FROM clang/include/clang/Basic/arm_neon.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-arm-neon ${td_clang_lib_headers} ${td_out}
+generate ${generated}/clang/lib/Headers/arm_vector_types.h FROM clang/include/clang/Basic/arm_neon.td DEPFILE $out.d
+    TOOL clang-tblgen RUN -gen-arm-vector-type ${td_clang_lib_headers} ${td_out}
+generate ${generated}/clang/lib/Headers/arm_bf16.h FROM clang/include/clang/Basic/arm_bf16.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-arm-bf16 ${td_clang_lib_headers} ${td_out}
+generate ${generated}/clang/lib/Headers/arm_sme.h FROM clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-arm-sme-header ${td_clang_lib_headers} ${td_out}
+generate ${generated}/clang/lib/Headers/arm_sve.h FROM clang/include/clang/Basic/arm_sve.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-arm-sve-header ${td_clang_lib_headers} ${td_out}
+generate ${generated}/clang/include/clang/Serialization/AttrPCHWrite.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-pch-write ${td_clang_serialization} ${td_out}
+generate ${generated}/clang/include/clang/Serialization/AttrPCHRead.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-pch-read ${td_clang_serialization} ${td_out}
+generate ${generated}/clang/include/clang/Sema/AttrTemplateInstantiate.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-template-instantiate ${td_clang_sema} ${td_out}
+generate ${generated}/clang/include/clang/Sema/AttrSpellingListIndex.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-spelling-index ${td_clang_sema} ${td_out}
+generate ${generated}/clang/include/clang/Sema/AttrParsedAttrKinds.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-parsed-attr-kinds ${td_clang_sema} ${td_out}
+generate ${generated}/clang/include/clang/Sema/AttrParsedAttrImpl.inc FROM clang/include/clang/Basic/Attr.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-attr-parsed-attr-impl ${td_clang_sema} ${td_out}
+generate ${generated}/clang/include/clang/Sema/AttrIsTypeDependent.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-is-type-dependent ${td_clang_sema} ${td_out}
+generate ${generated}/clang/include/clang/Parse/AttrSubMatchRulesParserStringSwitches.inc FROM
+    clang/include/clang/Basic/Attr.td DEPFILE $out.d TOOL clang-tblgen RUN
+    -gen-clang-attr-subject-match-rules-parser-string-switches ${td_clang_parse} ${td_out}
+generate ${generated}/clang/include/clang/Parse/AttrParserStringSwitches.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-parser-string-switches ${td_clang_parse} ${td_out}
+generate ${generated}/clang/include/clang/Options/Options.inc FROM clang/include/clang/Options/Options.td DEPFILE
+    $out.d TOOL llvm-tblgen RUN -gen-opt-parser-defs ${td_clang_options} ${td_out}
+generate ${generated}/clang/include/clang/Basic/RegularKeywordAttrInfo.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-regular-keyword-attr-info ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticTrapInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Trap ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticTrapEnums.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums -clang-component=Trap ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticTrapCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Trap ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticTrapKinds.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs -clang-component=Trap ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticStableIDs.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-stable-ids ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSerializationInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Serialization ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSerializationEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Serialization ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSerializationCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Serialization ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSerializationKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Serialization ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSemaInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Sema ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSemaEnums.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums -clang-component=Sema ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSemaCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Sema ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticSemaKinds.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs -clang-component=Sema ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticParseInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Parse ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticParseEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Parse ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticParseCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Parse ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticParseKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Parse ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticLexInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Lex ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticLexEnums.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums -clang-component=Lex ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticLexCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Lex ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticLexKinds.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs -clang-component=Lex ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticIndexName.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-index-name ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticGroups.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diag-groups ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticFrontendInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Frontend ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticFrontendEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Frontend ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticFrontendCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Frontend ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticFrontendKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Frontend ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticDriverInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Driver ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticDriverEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Driver ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticDriverCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Driver ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticDriverKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Driver ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommonInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Common ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommonEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Common ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommonCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Common ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommonKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Common ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommentInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Comment ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommentEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Comment ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommentCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Comment ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCommentKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Comment ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=CodeGen ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=CodeGen ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=CodeGen ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticCodeGenKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=CodeGen ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticAnalysisInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=Analysis ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticAnalysisEnums.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums
+    -clang-component=Analysis ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticAnalysisCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=Analysis ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticAnalysisKinds.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs
+    -clang-component=Analysis ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticAllCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticASTInterface.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-iface
+    -clang-component=AST ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticASTEnums.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-enums -clang-component=AST ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticASTCompatIDs.inc FROM
+    clang/include/clang/Basic/Diagnostic.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-compat-ids
+    -clang-component=AST ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/DiagnosticASTKinds.inc FROM clang/include/clang/Basic/Diagnostic.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-diags-defs -clang-component=AST ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/BuiltinsX86_64.inc FROM clang/include/clang/Basic/BuiltinsX86_64.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-builtins ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/BuiltinsX86.inc FROM clang/include/clang/Basic/BuiltinsX86.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-builtins ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/BuiltinsAArch64.inc FROM
+    clang/include/clang/Basic/BuiltinsAArch64.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-builtins
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/Builtins.inc FROM clang/include/clang/Basic/Builtins.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-builtins ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/BuiltinTraits.inc FROM clang/include/clang/Basic/BuiltinTraits.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-builtin-traits ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/BuiltinTemplates.inc FROM
+    clang/include/clang/Basic/BuiltinTemplates.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-builtin-templates
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/AttrSubMatchRulesList.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-subject-match-rule-list ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/AttrParsedAttrList.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-parsed-attr-list ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/AttrList.inc FROM clang/include/clang/Basic/Attr.td DEPFILE $out.d
+    TOOL clang-tblgen RUN -gen-clang-attr-list ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/AttrHasAttributeImpl.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-attr-has-attribute-impl ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sve_typeflags.inc FROM clang/include/clang/Basic/arm_sve.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-typeflags ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sve_streaming_attrs.inc FROM
+    clang/include/clang/Basic/arm_sve.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-streaming-attrs
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sve_sema_rangechecks.inc FROM
+    clang/include/clang/Basic/arm_sve.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-sema-rangechecks
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sve_builtins.inc FROM clang/include/clang/Basic/arm_sve.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-builtins ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sve_builtin_cg.inc FROM clang/include/clang/Basic/arm_sve.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sve-builtin-codegen ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sme_streaming_attrs.inc FROM
+    clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-streaming-attrs
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sme_sema_rangechecks.inc FROM
+    clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-sema-rangechecks
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sme_builtins_za_state.inc FROM
+    clang/include/clang/Basic/arm_sme.td DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-builtin-za-state
+    ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sme_builtins.inc FROM clang/include/clang/Basic/arm_sme.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-builtins ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_sme_builtin_cg.inc FROM clang/include/clang/Basic/arm_sme.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-sme-builtin-codegen ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_neon.inc FROM clang/include/clang/Basic/arm_neon.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-arm-neon-sema ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_immcheck_types.inc FROM clang/include/clang/Basic/arm_sve.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-arm-immcheck-types ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/arm_fp16.inc FROM clang/include/clang/Basic/arm_fp16.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-arm-neon-sema ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/CXX11AttributeInfo.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-cxx11-attribute-info ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/Basic/AttributeSpellingList.inc FROM clang/include/clang/Basic/Attr.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-attribute-spelling-list ${td_clang_basic} ${td_out}
+generate ${generated}/clang/include/clang/AST/TypeNodes.inc FROM clang/include/clang/Basic/TypeNodes.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-type-nodes ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/StmtNodes.inc FROM clang/include/clang/Basic/StmtNodes.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-stmt-nodes ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/DeclNodes.inc FROM clang/include/clang/Basic/DeclNodes.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-decl-nodes ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/CommentNodes.inc FROM clang/include/clang/Basic/CommentNodes.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-comment-nodes ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/CommentHTMLTagsProperties.inc FROM
+    clang/include/clang/AST/CommentHTMLTags.td DEPFILE $out.d TOOL clang-tblgen RUN
+    -gen-clang-comment-html-tags-properties ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/CommentHTMLTags.inc FROM clang/include/clang/AST/CommentHTMLTags.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-comment-html-tags ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/CommentHTMLNamedCharacterReferences.inc FROM
+    clang/include/clang/AST/CommentHTMLNamedCharacterReferences.td DEPFILE $out.d TOOL clang-tblgen RUN
+    -gen-clang-comment-html-named-character-references ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/CommentCommandList.inc FROM clang/include/clang/AST/CommentCommands.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-comment-command-list ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/CommentCommandInfo.inc FROM clang/include/clang/AST/CommentCommands.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-comment-command-info ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AttrVisitor.inc FROM clang/include/clang/Basic/Attr.td DEPFILE $out.d
+    TOOL clang-tblgen RUN -gen-clang-attr-ast-visitor ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AttrNodeTraverse.inc FROM clang/include/clang/Basic/Attr.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-attr-node-traverse ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AttrTextNodeDump.inc FROM clang/include/clang/Basic/Attr.td DEPFILE
+    $out.d TOOL clang-tblgen RUN -gen-clang-attr-text-node-dump ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AttrImpl.inc FROM clang/include/clang/Basic/Attr.td DEPFILE $out.d
+    TOOL clang-tblgen RUN -gen-clang-attr-impl ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/Attrs.inc FROM clang/include/clang/Basic/Attr.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-clang-attr-classes ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AbstractTypeWriter.inc FROM clang/include/clang/AST/TypeProperties.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-type-writer ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AbstractTypeReader.inc FROM clang/include/clang/AST/TypeProperties.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-type-reader ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AbstractBasicWriter.inc FROM clang/include/clang/AST/PropertiesBase.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-basic-writer ${td_clang_ast} ${td_out}
+generate ${generated}/clang/include/clang/AST/AbstractBasicReader.inc FROM clang/include/clang/AST/PropertiesBase.td
+    DEPFILE $out.d TOOL clang-tblgen RUN -gen-clang-basic-reader ${td_clang_ast} ${td_out}
+generate ${generated}/clang/lib/AST/Opcodes.inc FROM clang/lib/AST/ByteCode/Opcodes.td DEPFILE $out.d TOOL
+    clang-tblgen RUN -gen-clang-opcodes ${td_clang_lib_ast} ${td_out}
+# The tables each library's compiles wait for, by the project and target that read them
+objects llvm_tables ${generated}/llvm/include/llvm/Analysis/ TargetLibraryInfo.inc
+    ${generated}/llvm/include/llvm/CodeGen/ GenVT.inc ${generated}/llvm/include/llvm/IR/ Attributes.inc
+    IntrinsicEnums.inc IntrinsicImpl.inc IntrinsicsAArch64.h IntrinsicsX86.h RuntimeLibcalls.inc
+    ${generated}/llvm/include/llvm/TargetParser/ AArch64TargetParserDef.inc ${generated}/llvm/lib/Analysis/
+    AnalysisOptions.inc ${generated}/llvm/lib/CodeGen/ CodeGenOptions.inc ${generated}/llvm/lib/MC/ MCCLOptions.inc
+    MCToolOptions.inc ${generated}/llvm/lib/Passes/ PassesOptions.inc ${generated}/llvm/lib/Transforms/IPO/
+    IPOOptions.inc ${generated}/llvm/lib/Transforms/InstCombine/ InstCombineCLOptions.inc
+    ${generated}/llvm/lib/Transforms/Instrumentation/ InstrumentationOptions.inc
+    ${generated}/llvm/lib/Transforms/Scalar/ ScalarOptions.inc ${generated}/llvm/lib/Transforms/Vectorize/
+    VectorizeOptions.inc
+objects x86_tables ${generated}/llvm/lib/Target/X86/ X86GenAsmMatcher.inc X86GenAsmWriter.inc X86GenAsmWriter1.inc
+    X86GenCallingConv.inc X86GenDAGISel.inc X86GenFastISel.inc X86GenFoldTables.inc X86GenInstrInfo.inc
+    X86GenInstrMapping.inc X86GenMnemonicTables.inc X86GenRegisterInfo.inc X86GenSDNodeInfo.inc
+    X86GenSubtargetInfo.inc
+objects aarch64_tables ${generated}/llvm/lib/Target/AArch64/ AArch64GenAsmMatcher.inc AArch64GenAsmWriter.inc
+    AArch64GenAsmWriter1.inc AArch64GenCallingConv.inc AArch64GenDAGISel.inc AArch64GenFastISel.inc
+    AArch64GenInstrInfo.inc AArch64GenMCCodeEmitter.inc AArch64GenMCPseudoLowering.inc AArch64GenRegisterInfo.inc
+    AArch64GenSDNodeInfo.inc AArch64GenSubtargetInfo.inc AArch64GenSystemOperands.inc
+objects clang_tables ${generated}/clang/include/clang/AST/ AbstractBasicReader.inc AbstractBasicWriter.inc
+    AbstractTypeReader.inc AbstractTypeWriter.inc AttrImpl.inc AttrNodeTraverse.inc AttrTextNodeDump.inc
+    AttrVisitor.inc Attrs.inc CommentCommandInfo.inc CommentCommandList.inc CommentHTMLNamedCharacterReferences.inc
+    CommentHTMLTags.inc CommentHTMLTagsProperties.inc CommentNodes.inc DeclNodes.inc StmtNodes.inc TypeNodes.inc
+    ${generated}/clang/include/clang/Basic/ AttrHasAttributeImpl.inc AttrList.inc AttrParsedAttrList.inc
+    AttrSubMatchRulesList.inc AttributeSpellingList.inc BuiltinTemplates.inc BuiltinTraits.inc Builtins.inc
+    BuiltinsAArch64.inc BuiltinsX86.inc BuiltinsX86_64.inc CXX11AttributeInfo.inc DiagnosticASTCompatIDs.inc
+    DiagnosticASTEnums.inc DiagnosticASTInterface.inc DiagnosticASTKinds.inc DiagnosticAllCompatIDs.inc
+    DiagnosticAnalysisCompatIDs.inc DiagnosticAnalysisEnums.inc DiagnosticAnalysisInterface.inc
+    DiagnosticAnalysisKinds.inc DiagnosticCodeGenCompatIDs.inc DiagnosticCodeGenEnums.inc
+    DiagnosticCodeGenInterface.inc DiagnosticCodeGenKinds.inc DiagnosticCommentCompatIDs.inc
+    DiagnosticCommentEnums.inc DiagnosticCommentInterface.inc DiagnosticCommentKinds.inc
+    DiagnosticCommonCompatIDs.inc DiagnosticCommonEnums.inc DiagnosticCommonInterface.inc DiagnosticCommonKinds.inc
+    DiagnosticDriverCompatIDs.inc DiagnosticDriverEnums.inc DiagnosticDriverInterface.inc DiagnosticDriverKinds.inc
+    DiagnosticFrontendCompatIDs.inc DiagnosticFrontendEnums.inc DiagnosticFrontendInterface.inc
+    DiagnosticFrontendKinds.inc DiagnosticGroups.inc DiagnosticIndexName.inc DiagnosticLexCompatIDs.inc
+    DiagnosticLexEnums.inc DiagnosticLexInterface.inc DiagnosticLexKinds.inc DiagnosticParseCompatIDs.inc
+    DiagnosticParseEnums.inc DiagnosticParseInterface.inc DiagnosticParseKinds.inc DiagnosticSemaCompatIDs.inc
+    DiagnosticSemaEnums.inc DiagnosticSemaInterface.inc DiagnosticSemaKinds.inc DiagnosticSerializationCompatIDs.inc
+    DiagnosticSerializationEnums.inc DiagnosticSerializationInterface.inc DiagnosticSerializationKinds.inc
+    DiagnosticStableIDs.inc DiagnosticTrapCompatIDs.inc DiagnosticTrapEnums.inc DiagnosticTrapInterface.inc
+    DiagnosticTrapKinds.inc RegularKeywordAttrInfo.inc arm_fp16.inc arm_immcheck_types.inc arm_neon.inc
+    arm_sme_builtin_cg.inc arm_sme_builtins.inc arm_sme_builtins_za_state.inc arm_sme_sema_rangechecks.inc
+    arm_sme_streaming_attrs.inc arm_sve_builtin_cg.inc arm_sve_builtins.inc arm_sve_sema_rangechecks.inc
+    arm_sve_streaming_attrs.inc arm_sve_typeflags.inc ${generated}/clang/include/clang/Options/ Options.inc
+    ${generated}/clang/include/clang/Parse/ AttrParserStringSwitches.inc AttrSubMatchRulesParserStringSwitches.inc
+    ${generated}/clang/include/clang/Sema/ AttrIsTypeDependent.inc AttrParsedAttrImpl.inc AttrParsedAttrKinds.inc
+    AttrSpellingListIndex.inc AttrTemplateInstantiate.inc ${generated}/clang/include/clang/Serialization/
+    AttrPCHRead.inc AttrPCHWrite.inc ${generated}/clang/lib/AST/ Opcodes.inc
+objects lld_tables ${generated}/lld/COFF/ Directives.inc Options.inc ${generated}/lld/ELF/ Options.inc
+    ${generated}/lld/MachO/ Options.inc
