@@ -20,7 +20,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineOperand.h"
@@ -60,11 +59,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
-
-STATISTIC(NumBacktracks, "Number of times scheduler backtracked");
-STATISTIC(NumUnfolds,    "Number of nodes unfolded");
-STATISTIC(NumDups,       "Number of duplicated nodes");
-STATISTIC(NumPRCopies,   "Number of physical register copies");
 
 static RegisterScheduler
   burrListDAGScheduler("list-burr",
@@ -958,8 +952,6 @@ void ScheduleDAGRRList::BacktrackBottomUp(SUnit *SU, SUnit *BtSU) {
   RestoreHazardCheckerBottomUp();
 
   ReleasePending();
-
-  ++NumBacktracks;
 }
 
 static bool isOperandOf(const SUnit *SU, SDNode *N) {
@@ -1087,8 +1079,6 @@ SUnit *ScheduleDAGRRList::TryUnfoldSU(SUnit *SU) {
   AvailableQueue->addNode(LoadSU);
   AvailableQueue->addNode(NewSU);
 
-  ++NumUnfolds;
-
   if (NewSU->NumSuccsLeft == 0)
     NewSU->isAvailable = true;
 
@@ -1179,7 +1169,6 @@ SUnit *ScheduleDAGRRList::CopyAndMoveSuccessors(SUnit *SU) {
   AvailableQueue->updateNode(SU);
   AvailableQueue->addNode(NewSU);
 
-  ++NumDups;
   return NewSU;
 }
 
@@ -1232,8 +1221,6 @@ void ScheduleDAGRRList::InsertCopiesAndMoveSuccs(SUnit *SU, unsigned Reg,
   AvailableQueue->addNode(CopyToSU);
   Copies.push_back(CopyFromSU);
   Copies.push_back(CopyToSU);
-
-  ++NumPRCopies;
 }
 
 /// CheckForLiveRegDef - Return true and update live register vector if the

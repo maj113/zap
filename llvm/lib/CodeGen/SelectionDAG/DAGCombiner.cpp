@@ -27,7 +27,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/MemoryLocation.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -61,7 +60,6 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
@@ -86,17 +84,6 @@ using namespace llvm;
 using namespace llvm::SDPatternMatch;
 
 #define DEBUG_TYPE "dagcombine"
-
-STATISTIC(NodesCombined   , "Number of dag nodes combined");
-STATISTIC(PreIndexedNodes , "Number of pre-indexed nodes created");
-STATISTIC(PostIndexedNodes, "Number of post-indexed nodes created");
-STATISTIC(OpsNarrowed     , "Number of load/op/store narrowed");
-STATISTIC(LdStFP2Int      , "Number of fp load/store pairs transformed to int");
-STATISTIC(SlicedLoads, "Number of load sliced");
-STATISTIC(NumFPLogicOpsConv, "Number of logic ops converted to fp ops");
-
-DEBUG_COUNTER(DAGCombineCounter, "dagcombine",
-              "Controls whether a DAG combine is performed for a node");
 
 static cl::opt<bool>
 CombinerGlobalAA("combiner-global-alias-analysis", cl::Hidden,
@@ -1458,7 +1445,6 @@ SDValue DAGCombiner::reassociateReduction(unsigned RedOpc, unsigned Opc,
 SDValue DAGCombiner::CombineTo(SDNode *N, const SDValue *To, unsigned NumTo,
                                bool AddTo) {
   assert(N->getNumValues() == NumTo && "Broken CombineTo call!");
-  ++NodesCombined;
   LLVM_DEBUG(dbgs() << "\nReplacing.1 "; N->dump(&DAG); dbgs() << "\nWith: ";
              To[0].dump(&DAG);
              dbgs() << " and " << NumTo - 1 << " other values\n");
@@ -1488,7 +1474,6 @@ SDValue DAGCombiner::CombineTo(SDNode *N, const SDValue *To, unsigned NumTo,
 void DAGCombiner::
 CommitTargetLoweringOpt(const TargetLowering::TargetLoweringOpt &TLO) {
   // Replace the old value with the new one.
-  ++NodesCombined;
   LLVM_DEBUG(dbgs() << "\nReplacing.2 "; TLO.Old.dump(&DAG);
              dbgs() << "\nWith: "; TLO.New.dump(&DAG); dbgs() << '\n');
 
@@ -1935,8 +1920,6 @@ void DAGCombiner::Run(CombineLevel AtLevel) {
     if (!RV.getNode())
       continue;
 
-    ++NodesCombined;
-
     // Invalidate cached info.
     ChainsWithoutMergeableStores.clear();
 
@@ -2181,9 +2164,6 @@ SDValue DAGCombiner::visit(SDNode *N) {
 }
 
 SDValue DAGCombiner::combine(SDNode *N) {
-  if (!DebugCounter::shouldExecute(DAGCombineCounter))
-    return SDValue();
-
   SDValue RV;
   if (!DisableGenericCombines)
     RV = visit(N);
@@ -18468,7 +18448,6 @@ SDValue DAGCombiner::foldBitcastedFPLogic(SDNode *N, SelectionDAG &DAG,
       IsBitCastOrFree(LogicOp0, VT)) {
     SDValue CastOp0 = DAG.getNode(ISD::BITCAST, SDLoc(N), VT, LogicOp0);
     SDValue FPOp = DAG.getNode(FPOpcode, SDLoc(N), VT, CastOp0);
-    NumFPLogicOpsConv++;
     if (N0.getOpcode() == ISD::OR)
       return DAG.getNode(ISD::FNEG, SDLoc(N), VT, FPOp);
     return FPOp;
@@ -21878,8 +21857,6 @@ bool DAGCombiner::CombineToPreIndexedLoadStore(SDNode *N) {
       Result = DAG.getIndexedMaskedStore(SDValue(N, 0), SDLoc(N), BasePtr,
                                          Offset, AM);
   }
-  ++PreIndexedNodes;
-  ++NodesCombined;
   LLVM_DEBUG(dbgs() << "\nReplacing.4 "; N->dump(&DAG); dbgs() << "\nWith: ";
              Result.dump(&DAG); dbgs() << '\n');
   WorklistRemover DeadNodes(*this);
@@ -22071,8 +22048,6 @@ bool DAGCombiner::CombineToPostIndexedLoadStore(SDNode *N) {
                                                BasePtr, Offset, AM)
                     : DAG.getIndexedMaskedStore(SDValue(N, 0), SDLoc(N),
                                                 BasePtr, Offset, AM);
-  ++PostIndexedNodes;
-  ++NodesCombined;
   LLVM_DEBUG(dbgs() << "\nReplacing.5 "; N->dump(&DAG); dbgs() << "\nWith: ";
              Result.dump(&DAG); dbgs() << '\n');
   WorklistRemover DeadNodes(*this);
@@ -23032,8 +23007,6 @@ bool DAGCombiner::SliceUpLoad(SDNode *N) {
   if (!isSlicingProfitable(LoadedSlices, UsedBits, ForCodeSize))
     return false;
 
-  ++SlicedLoads;
-
   // Rewrite each chain to use an independent load.
   // By construction, each chain can be represented by a unique load.
 
@@ -23191,7 +23164,6 @@ ShrinkLoadReplaceStoreWithStore(const std::pair<unsigned, unsigned> &MaskInfo,
     Ptr = DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(StOffset), DL);
   }
 
-  ++OpsNarrowed;
   MMOMetadata Metadata = St->getMMOMetadataForSubAccess();
   if (UseTruncStore)
     return DAG.getTruncStore(St->getChain(), SDLoc(St), IVal, Ptr,
@@ -23357,7 +23329,6 @@ SDValue DAGCombiner::ReduceLoadOpStoreWidth(SDNode *N) {
     AddToWorklist(NewVal.getNode());
     WorklistRemover DeadNodes(*this);
     DAG.ReplaceAllUsesOfValueWith(N0.getValue(1), NewLD.getValue(1));
-    ++OpsNarrowed;
     return NewST;
   }
 
@@ -23410,7 +23381,6 @@ SDValue DAGCombiner::TransformFPLoadStorePair(SDNode *N) {
     AddToWorklist(NewST.getNode());
     WorklistRemover DeadNodes(*this);
     DAG.ReplaceAllUsesOfValueWith(Value.getValue(1), NewLD.getValue(1));
-    ++LdStFP2Int;
     return NewST;
   }
 
@@ -26512,7 +26482,6 @@ SDValue DAGCombiner::visitEXTRACT_VECTOR_ELT(SDNode *N) {
     if (VecLoad && VecLoad->isSimple()) {
       if (SDValue Scalarized = TLI.scalarizeExtractedVectorLoad(
               ScalarVT, SDLoc(N), VecVT, Index, VecLoad, DAG)) {
-        ++OpsNarrowed;
         return Scalarized;
       }
     }
@@ -26611,7 +26580,6 @@ SDValue DAGCombiner::visitEXTRACT_VECTOR_ELT(SDNode *N) {
 
   if (SDValue Scalarized = TLI.scalarizeExtractedVectorLoad(ScalarVT, DL, VecVT,
                                                             Index, LN0, DAG)) {
-    ++OpsNarrowed;
     if (IsFrozen)
       return DAG.getFreeze(Scalarized);
     return Scalarized;
