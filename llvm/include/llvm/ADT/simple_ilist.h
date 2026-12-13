@@ -9,16 +9,14 @@
 #ifndef LLVM_ADT_SIMPLE_ILIST_H
 #define LLVM_ADT_SIMPLE_ILIST_H
 
+#include "llvm/ADT/Algorithms.h"
 #include "llvm/ADT/ilist_base.h"
 #include "llvm/ADT/ilist_iterator.h"
 #include "llvm/ADT/ilist_node.h"
 #include "llvm/ADT/ilist_node_options.h"
 #include "llvm/Support/Compiler.h"
-#include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <functional>
-#include <iterator>
 #include <utility>
 
 namespace llvm {
@@ -132,7 +130,9 @@ public:
   [[nodiscard]] bool empty() const { return Sentinel.empty(); }
 
   /// Calculate the size of the list in linear time.
-  [[nodiscard]] size_type size() const { return std::distance(begin(), end()); }
+  [[nodiscard]] size_type size() const {
+    return detail::signedDistance(begin(), end());
+  }
 
   reference front() { return *begin(); }
   const_reference front() const { return *begin(); }
@@ -209,7 +209,7 @@ public:
   /// Remove a node by iterator and dispose of it.
   template <class Disposer>
   iterator eraseAndDispose(iterator I, Disposer dispose) {
-    auto Next = std::next(I);
+    auto Next = detail::next(I);
     erase(I);
     dispose(&*I);
     return Next;
@@ -240,7 +240,7 @@ public:
 
   /// Splice in a node from another list.
   void splice(iterator I, simple_ilist &L2, iterator Node) {
-    splice(I, L2, Node, std::next(Node));
+    splice(I, L2, Node, detail::next(Node));
   }
 
   /// Splice in a range of nodes from another list.
@@ -253,13 +253,13 @@ public:
   ///
   /// \pre \c this and \p RHS are sorted.
   ///@{
-  void merge(simple_ilist &RHS) { merge(RHS, std::less<T>()); }
+  void merge(simple_ilist &RHS) { merge(RHS, detail::Less()); }
   template <class Compare> void merge(simple_ilist &RHS, Compare comp);
   ///@}
 
   /// Sort the list.
   ///@{
-  void sort() { sort(std::less<T>()); }
+  void sort() { sort(detail::Less()); }
   template <class Compare> void sort(Compare comp);
   ///@}
 };
@@ -275,7 +275,8 @@ void simple_ilist<T, Options...>::merge(simple_ilist &RHS, Compare comp) {
     if (comp(*RI, *LI)) {
       // Transfer a run of at least size 1 from RHS to LHS.
       iterator RunStart = RI++;
-      RI = std::find_if(RI, RE, [&](reference RV) { return !comp(RV, *LI); });
+      RI = detail::find_if(RI, RE,
+                           [&](reference RV) { return !comp(RV, *LI); });
       splice(LI, RHS, RunStart, RI);
       if (RI == RE)
         return;
@@ -290,7 +291,7 @@ template <class T, class... Options>
 template <class Compare>
 void simple_ilist<T, Options...>::sort(Compare comp) {
   // Vacuously sorted.
-  if (empty() || std::next(begin()) == end())
+  if (empty() || detail::next(begin()) == end())
     return;
 
   // Split the list in the middle.

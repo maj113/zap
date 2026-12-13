@@ -21,9 +21,10 @@
 #include "llvm/Support/AllocatorBase.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/PointerLikeTypeTraits.h"
+#include <cstddef>
 #include <initializer_list>
-#include <iterator>
 #include <type_traits>
+#include <utility>
 
 namespace llvm {
 
@@ -54,7 +55,7 @@ protected:
   }
 
   LLVM_ABI StringMapImpl(unsigned InitSize, unsigned ItemSize);
-  ~StringMapImpl() { free(TheTable); }
+  ~StringMapImpl() { __builtin_free(TheTable); }
   LLVM_ABI unsigned RehashTable(unsigned BucketNo = 0);
 
   /// LookupBucketFor - Look up the bucket that the specified string should end

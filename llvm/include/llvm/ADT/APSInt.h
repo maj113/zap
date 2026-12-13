@@ -101,9 +101,9 @@ public:
     return isSigned() ? getSExtValue() : getZExtValue();
   }
 
-  std::optional<int64_t> tryExtValue() const {
-    return isRepresentableByInt64() ? std::optional<int64_t>(getExtValue())
-                                    : std::nullopt;
+  template <typename Optional = std::optional<int64_t>>
+  Optional tryExtValue() const {
+    return isRepresentableByInt64() ? Optional(getExtValue()) : Optional();
   }
 
   APSInt trunc(uint32_t width) const {

@@ -9,11 +9,10 @@
 #ifndef LLVM_ADT_ITERATOR_H
 #define LLVM_ADT_ITERATOR_H
 
+#include "llvm/ADT/ADL.h"
 #include "llvm/ADT/iterator_range.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
-#include <cstddef>
-#include <iterator>
-#include <utility>
 
 namespace llvm {
 
@@ -75,7 +74,7 @@ namespace llvm {
 ///   - DerivedT &operator-=(DifferenceTypeT N);
 ///
 template <typename DerivedT, typename IteratorCategoryT, typename T,
-          typename DifferenceTypeT = std::ptrdiff_t, typename PointerT = T *,
+          typename DifferenceTypeT = ptrdiff_t, typename PointerT = T *,
           typename ReferenceT = T &>
 class iterator_facade_base {
 public:
@@ -89,10 +88,10 @@ public:
   // accessing protected members in derived class templates (specifically in
   // iterator_adaptor_base::operator-). Making them public fixes the build.
   enum {
-    IsRandomAccess = std::is_base_of<std::random_access_iterator_tag,
-                                     IteratorCategoryT>::value,
-    IsBidirectional = std::is_base_of<std::bidirectional_iterator_tag,
-                                      IteratorCategoryT>::value,
+    IsRandomAccess =
+        detail::CategoryIs<IteratorCategoryT, std::random_access_iterator_tag>,
+    IsBidirectional =
+        detail::CategoryIs<IteratorCategoryT, std::bidirectional_iterator_tag>,
   };
 
 protected:
@@ -106,7 +105,7 @@ protected:
 
     DerivedT I;
 
-    ReferenceProxy(DerivedT I) : I(std::move(I)) {}
+    ReferenceProxy(DerivedT I) : I(static_cast<DerivedT &&>(I)) {}
 
   public:
     operator ReferenceT() const { return *I; }
@@ -122,7 +121,7 @@ protected:
     ReferenceT R;
 
     template <typename RefT>
-    PointerProxy(RefT &&R) : R(std::forward<RefT>(R)) {}
+    PointerProxy(RefT &&R) : R(static_cast<RefT &&>(R)) {}
 
   public:
     PointerT operator->() const { return &R; }
@@ -130,7 +129,7 @@ protected:
 
 public:
   DerivedT operator+(DifferenceTypeT n) const {
-    static_assert(std::is_base_of<iterator_facade_base, DerivedT>::value,
+    static_assert(__is_base_of(iterator_facade_base, DerivedT),
                   "Must pass the derived type to this template!");
     static_assert(
         IsRandomAccess,
@@ -155,7 +154,7 @@ public:
   }
 
   DerivedT &operator++() {
-    static_assert(std::is_base_of<iterator_facade_base, DerivedT>::value,
+    static_assert(__is_base_of(iterator_facade_base, DerivedT),
                   "Must pass the derived type to this template!");
     return static_cast<DerivedT *>(this)->operator+=(1);
   }
@@ -223,18 +222,18 @@ public:
 template <
     typename DerivedT, typename WrappedIteratorT,
     typename IteratorCategoryT =
-        typename std::iterator_traits<WrappedIteratorT>::iterator_category,
-    typename T = typename std::iterator_traits<WrappedIteratorT>::value_type,
+        typename detail::IteratorTraits<WrappedIteratorT>::iterator_category,
+    typename T = typename detail::IteratorTraits<WrappedIteratorT>::value_type,
     typename DifferenceTypeT =
-        typename std::iterator_traits<WrappedIteratorT>::difference_type,
+        typename detail::IteratorTraits<WrappedIteratorT>::difference_type,
     typename PointerT = conditional_t<
-        is_same<T, typename std::iterator_traits<
+        is_same<T, typename detail::IteratorTraits<
                             WrappedIteratorT>::value_type>::value,
-        typename std::iterator_traits<WrappedIteratorT>::pointer, T *>,
+        typename detail::IteratorTraits<WrappedIteratorT>::pointer, T *>,
     typename ReferenceT = conditional_t<
-        is_same<T, typename std::iterator_traits<
+        is_same<T, typename detail::IteratorTraits<
                             WrappedIteratorT>::value_type>::value,
-        typename std::iterator_traits<WrappedIteratorT>::reference, T &>>
+        typename detail::IteratorTraits<WrappedIteratorT>::reference, T &>>
 class iterator_adaptor_base
     : public iterator_facade_base<DerivedT, IteratorCategoryT, T,
                                   DifferenceTypeT, PointerT, ReferenceT> {
@@ -245,8 +244,9 @@ protected:
 
   iterator_adaptor_base() = default;
 
-  explicit iterator_adaptor_base(WrappedIteratorT u) : I(std::move(u)) {
-    static_assert(std::is_base_of<iterator_adaptor_base, DerivedT>::value,
+  explicit iterator_adaptor_base(WrappedIteratorT u)
+      : I(static_cast<WrappedIteratorT &&>(u)) {
+    static_assert(__is_base_of(iterator_adaptor_base, DerivedT),
                   "Must pass the derived type to this template!");
   }
 
@@ -325,23 +325,23 @@ template <typename WrappedIteratorT,
 struct pointee_iterator
     : iterator_adaptor_base<
           pointee_iterator<WrappedIteratorT, T>, WrappedIteratorT,
-          typename std::iterator_traits<WrappedIteratorT>::iterator_category,
+          typename detail::IteratorTraits<WrappedIteratorT>::iterator_category,
           T> {
   pointee_iterator() = default;
   template <typename U>
   pointee_iterator(U &&u)
-      : pointee_iterator::iterator_adaptor_base(std::forward<U &&>(u)) {}
+      : pointee_iterator::iterator_adaptor_base(static_cast<U &&>(u)) {}
 
   T &operator*() const { return **this->I; }
 };
 
 template <typename RangeT, typename WrappedIteratorT =
-                               decltype(std::begin(declval<RangeT>()))>
+                               decltype(adl_begin(declval<RangeT>()))>
 iterator_range<pointee_iterator<WrappedIteratorT>>
 make_pointee_range(RangeT &&Range) {
   using PointeeIteratorT = pointee_iterator<WrappedIteratorT>;
-  return make_range(PointeeIteratorT(std::begin(std::forward<RangeT>(Range))),
-                    PointeeIteratorT(std::end(std::forward<RangeT>(Range))));
+  return make_range(PointeeIteratorT(adl_begin(Range)),
+                    PointeeIteratorT(adl_end(Range)));
 }
 
 template <typename WrappedIteratorT,
@@ -349,7 +349,7 @@ template <typename WrappedIteratorT,
 class pointer_iterator
     : public iterator_adaptor_base<
           pointer_iterator<WrappedIteratorT, T>, WrappedIteratorT,
-          typename std::iterator_traits<WrappedIteratorT>::iterator_category,
+          typename detail::IteratorTraits<WrappedIteratorT>::iterator_category,
           T> {
   mutable T Ptr;
 
@@ -357,18 +357,19 @@ public:
   pointer_iterator() = default;
 
   explicit pointer_iterator(WrappedIteratorT u)
-      : pointer_iterator::iterator_adaptor_base(std::move(u)) {}
+      : pointer_iterator::iterator_adaptor_base(
+            static_cast<WrappedIteratorT &&>(u)) {}
 
   T &operator*() const { return Ptr = &*this->I; }
 };
 
 template <typename RangeT, typename WrappedIteratorT =
-                               decltype(std::begin(declval<RangeT>()))>
+                               decltype(adl_begin(declval<RangeT>()))>
 iterator_range<pointer_iterator<WrappedIteratorT>>
 make_pointer_range(RangeT &&Range) {
   using PointerIteratorT = pointer_iterator<WrappedIteratorT>;
-  return make_range(PointerIteratorT(std::begin(std::forward<RangeT>(Range))),
-                    PointerIteratorT(std::end(std::forward<RangeT>(Range))));
+  return make_range(PointerIteratorT(adl_begin(Range)),
+                    PointerIteratorT(adl_end(Range)));
 }
 
 template <typename WrappedIteratorT,

@@ -20,12 +20,10 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/PointerLikeTypeTraits.h"
-#include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <utility>
 
 namespace llvm {
 
@@ -38,8 +36,13 @@ constexpr int bitsRequired(unsigned NumValues) {
 }
 
 template <typename... Ts> constexpr int lowBitsAvailable() {
-  return std::min(
-      {static_cast<int>(PointerLikeTypeTraits<Ts>::NumLowBitsAvailable)...});
+  int Bits[] = {
+      static_cast<int>(PointerLikeTypeTraits<Ts>::NumLowBitsAvailable)...};
+  int Min = Bits[0];
+  for (int B : Bits)
+    if (B < Min)
+      Min = B;
+  return Min;
 }
 
 /// True if all types have enough low bits for a fixed-width tag.
@@ -63,14 +66,22 @@ struct TagEntry {
   uintptr_t Mask;  // Mask covering all tag bits for this entry.
 };
 
+/// The tag entries of a union of N types.
+template <size_t N> struct TagTable {
+  TagEntry Entries[N] = {};
+
+  constexpr TagEntry &operator[](size_t I) { return Entries[I]; }
+  constexpr const TagEntry &operator[](size_t I) const { return Entries[I]; }
+};
+
 /// Compute fixed-width tag table (all types have enough bits for the tag).
 /// For example, with 4 types and 3 available bits, the tag is 2 bits wide
 /// (values 0-3) and each entry has the same mask of 0x3.
 template <typename... PTs>
-constexpr std::array<TagEntry, sizeof...(PTs)> computeFixedTags() {
+constexpr TagTable<sizeof...(PTs)> computeFixedTags() {
   constexpr size_t N = sizeof...(PTs);
   constexpr uintptr_t TagMask = (uintptr_t(1) << bitsRequired(N)) - 1;
-  std::array<TagEntry, N> Result = {};
+  TagTable<N> Result = {};
   for (size_t I = 0; I < N; ++I) {
     Result[I].Value = uintptr_t(I);
     Result[I].Mask = TagMask;
@@ -78,7 +89,13 @@ constexpr std::array<TagEntry, sizeof...(PTs)> computeFixedTags() {
   return Result;
 }
 
-/// Compute variable-width tag table, or return std::nullopt if the types
+/// A variable-width tag table, if the types fit.
+template <size_t N> struct ExtendedTags {
+  TagTable<N> Table = {};
+  bool Fits = false;
+};
+
+/// Compute variable-width tag table, or one that does not fit if the types
 /// don't fit. Types must be in non-decreasing NumLowBitsAvailable order.
 /// Groups types by available bits into tiers; each non-final tier reserves
 /// its highest code as an escape prefix.
@@ -88,10 +105,9 @@ constexpr std::array<TagEntry, sizeof...(PTs)> computeFixedTags() {
 ///   Tier 1 (3 bits): codes 0b011, escape = 0b111
 ///   Tier 2 (5 bits): codes 0b00111, 0b01111, 0b10111, 0b11111
 template <typename... PTs>
-constexpr std::optional<std::array<TagEntry, sizeof...(PTs)>>
-computeExtendedTags() {
+constexpr ExtendedTags<sizeof...(PTs)> computeExtendedTags() {
   constexpr size_t N = sizeof...(PTs);
-  std::array<TagEntry, N> Result = {};
+  ExtendedTags<N> Result = {};
   int Bits[] = {PointerLikeTypeTraits<PTs>::NumLowBitsAvailable...};
   uintptr_t EscapePrefix = 0;
   int PrevBits = 0;
@@ -103,7 +119,7 @@ computeExtendedTags() {
   while (I < N) {
     int TierBits = Bits[I];
     if (TierBits < PrevBits)
-      return std::nullopt;
+      return Result;
     int NewBits = TierBits - PrevBits;
     size_t TierEnd = I;
     while (TierEnd < N && Bits[TierEnd] == TierBits)
@@ -113,16 +129,17 @@ computeExtendedTags() {
     size_t Capacity =
         IsLastTier ? (size_t(1) << NewBits) : ((size_t(1) << NewBits) - 1);
     if (TypesInTier > Capacity)
-      return std::nullopt;
+      return Result;
     for (size_t J = 0; J < TypesInTier; ++J) {
-      Result[I + J].Value = EscapePrefix | (uintptr_t(J) << PrevBits);
-      Result[I + J].Mask = (uintptr_t(1) << TierBits) - 1;
+      Result.Table[I + J].Value = EscapePrefix | (uintptr_t(J) << PrevBits);
+      Result.Table[I + J].Mask = (uintptr_t(1) << TierBits) - 1;
     }
     uintptr_t EscapeCode = (uintptr_t(1) << NewBits) - 1;
     EscapePrefix |= EscapeCode << PrevBits;
     PrevBits = TierBits;
     I = TierEnd;
   }
+  Result.Fits = true;
   return Result;
 }
 
@@ -225,7 +242,7 @@ class PointerUnion
     return useFixedWidthTags() ? (minLowBitsAvailable() - tagBits()) : 0;
   }
 
-  using TagTable = std::array<pointer_union_detail::TagEntry, sizeof...(PTs)>;
+  using TagTable = pointer_union_detail::TagTable<sizeof...(PTs)>;
 
   /// Returns the tag lookup table for this union's encoding scheme.
   static constexpr TagTable getTagTable() {
@@ -238,9 +255,8 @@ class PointerUnion
           "NumLowBitsAvailable order");
       constexpr auto Table =
           pointer_union_detail::computeExtendedTags<PTs...>();
-      static_assert(Table.has_value(),
-                    "Too many types for the available low bits");
-      return *Table;
+      static_assert(Table.Fits, "Too many types for the available low bits");
+      return Table.Table;
     }
   }
 
@@ -271,12 +287,12 @@ class PointerUnion
 
 public:
   PointerUnion() = default;
-  PointerUnion(std::nullptr_t) : PointerUnion() {}
+  PointerUnion(decltype(nullptr)) : PointerUnion() {}
   using Base::Base;
   using Base::operator=;
 
   /// Assignment from nullptr clears the union, resetting to the first type.
-  const PointerUnion &operator=(std::nullptr_t) {
+  const PointerUnion &operator=(decltype(nullptr)) {
     this->Val = uintptr_t(0);
     return *this;
   }
@@ -353,8 +369,7 @@ struct CastInfo<To, PointerUnion<PTs...>>
   using From = PointerUnion<PTs...>;
 
   static inline bool isPossible(From &F) {
-    constexpr std::array<pointer_union_detail::TagEntry, sizeof...(PTs)> Table =
-        From::getTagTable();
+    constexpr typename From::TagTable Table = From::getTagTable();
     constexpr int Shift = From::tagShift();
     constexpr size_t Idx = FirstIndexOfType<To, PTs...>::value;
     auto V = reinterpret_cast<uintptr_t>(F.getOpaqueValue());
@@ -365,8 +380,7 @@ struct CastInfo<To, PointerUnion<PTs...>>
 
   static To doCast(From &F) {
     assert(isPossible(F) && "cast to an incompatible type!");
-    constexpr std::array<pointer_union_detail::TagEntry, sizeof...(PTs)> Table =
-        From::getTagTable();
+    constexpr typename From::TagTable Table = From::getTagTable();
     constexpr int Shift = From::tagShift();
     constexpr size_t Idx = FirstIndexOfType<To, PTs...>::value;
     constexpr uintptr_t PtrMask = ~(uintptr_t(Table[Idx].Mask) << Shift);

@@ -81,13 +81,11 @@
 #define LLVM_ADT_SEQUENCE_H
 
 #include <cassert>     // assert
-#include <iterator>    // std::random_access_iterator_tag
-#include <limits>      // std::numeric_limits
 #include <type_traits> // std::is_integral, std::is_enum, std::underlying_type,
                        // std::enable_if
 
 #include "llvm/ADT/STLForwardCompat.h" // llvm::to_underlying
-#include "llvm/Support/Error.h"        // llvm_unreachable
+#include "llvm/Support/ErrorHandling.h" // llvm_unreachable
 #include "llvm/Support/MathExtras.h"   // AddOverflow / SubOverflow
 
 namespace llvm {
@@ -114,10 +112,10 @@ namespace detail {
 // Returns whether a value of type U can be represented with type T.
 template <typename T, typename U>
 constexpr bool canTypeFitValue(const U Value) {
-  const intmax_t BotT = intmax_t(std::numeric_limits<T>::min());
-  const intmax_t BotU = intmax_t(std::numeric_limits<U>::min());
-  const uintmax_t TopT = uintmax_t(std::numeric_limits<T>::max());
-  const uintmax_t TopU = uintmax_t(std::numeric_limits<U>::max());
+  const intmax_t BotT = intmax_t(minValue<T>());
+  const intmax_t BotU = intmax_t(minValue<U>());
+  const uintmax_t TopT = uintmax_t(maxValue<T>());
+  const uintmax_t TopU = uintmax_t(maxValue<U>());
   return !((BotT > BotU && Value < static_cast<U>(BotT)) ||
            (TopT < TopU && Value > static_cast<U>(TopT)));
 }

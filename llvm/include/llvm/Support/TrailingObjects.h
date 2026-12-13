@@ -52,6 +52,7 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/type_traits.h"
 #include <new>
+#include <tuple>
 #include <type_traits>
 
 namespace llvm {
@@ -59,7 +60,11 @@ namespace llvm {
 namespace trailing_objects_internal {
 
 template <typename... T>
-inline constexpr size_t MaxAlignment = std::max({alignof(T)...});
+inline constexpr size_t MaxAlignment = [] {
+  size_t Max = 0;
+  ((Max = alignof(T) > Max ? alignof(T) : Max), ...);
+  return Max;
+}();
 
 /// The base class for TrailingObjects* classes.
 class TrailingObjectsBase {

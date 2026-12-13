@@ -11,11 +11,12 @@
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/PointerUnion.h"
+#include "llvm/ADT/ReverseIterator.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstddef>
-#include <iterator>
+#include <initializer_list>
 
 namespace llvm {
 
@@ -147,8 +148,8 @@ public:
 
   using iterator = EltTy *;
   using const_iterator = const EltTy *;
-  using reverse_iterator = std::reverse_iterator<iterator>;
-  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+  using reverse_iterator = ReverseIterator<EltTy>;
+  using const_reverse_iterator = ReverseIterator<const EltTy>;
 
   iterator begin() {
     if (isa<EltTy>(Val))
@@ -283,7 +284,7 @@ public:
     assert(I <= this->end() && "Inserting past the end of the vector.");
     if (I == end()) {
       push_back(Elt);
-      return std::prev(end());
+      return end() - 1;
     }
     assert(!Val.isNull() && "Null value with non-end insert iterator.");
     if (isa<EltTy>(Val)) {
@@ -307,7 +308,7 @@ public:
     // If we have a single value, convert to a vector.
     ptrdiff_t Offset = I - begin();
     if (Val.isNull()) {
-      if (std::next(From) == To) {
+      if (From + 1 == To) {
         Val = *From;
         return begin();
       }

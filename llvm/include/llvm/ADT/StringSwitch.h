@@ -15,10 +15,8 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/ErrorHandling.h"
-#include <cassert>
-#include <cstring>
+#include "llvm/Support/Freestanding.h"
 #include <initializer_list>
-#include <optional>
 
 namespace llvm {
 
@@ -48,15 +46,34 @@ class StringSwitch {
   /// The string we are matching.
   const StringRef Str;
 
-  /// The pointer to the result of this switch statement, once known,
-  /// null before that.
-  std::optional<T> Result;
+  /// The result of this switch statement, once known, as a std::optional<T>
+  /// would hold it.
+  union Storage {
+    char None;
+    T Value;
+    Storage() : None() {}
+    ~Storage() {}
+  } Res;
+  bool Result = false;
+
+  void setResult(T &Value) {
+    ::new ((void *)&Res.Value, PlacementNew) T(static_cast<T &&>(Value));
+    Result = true;
+  }
 
 public:
-  explicit StringSwitch(StringRef S)
-  : Str(S), Result() { }
+  explicit StringSwitch(StringRef S) : Str(S) {}
 
-  StringSwitch(StringSwitch &&) = default;
+  StringSwitch(StringSwitch &&Other) : Str(Other.Str), Result(Other.Result) {
+    if (Result)
+      ::new ((void *)&Res.Value, PlacementNew)
+          T(static_cast<T &&>(Other.Res.Value));
+  }
+
+  ~StringSwitch() {
+    if (Result)
+      Res.Value.~T();
+  }
 
   // StringSwitch is not copyable.
   StringSwitch(const StringSwitch &) = delete;
@@ -73,14 +90,14 @@ public:
 
   StringSwitch& EndsWith(StringLiteral S, T Value) {
     if (!Result && Str.ends_with(S)) {
-      Result = std::move(Value);
+      setResult(Value);
     }
     return *this;
   }
 
   StringSwitch& StartsWith(StringLiteral S, T Value) {
     if (!Result && Str.starts_with(S)) {
-      Result = std::move(Value);
+      setResult(Value);
     }
     return *this;
   }
@@ -102,14 +119,14 @@ public:
 
   StringSwitch &EndsWithLower(StringLiteral S, T Value) {
     if (!Result && Str.ends_with_insensitive(S))
-      Result = std::move(Value);
+      setResult(Value);
 
     return *this;
   }
 
   StringSwitch &StartsWithLower(StringLiteral S, T Value) {
     if (!Result && Str.starts_with_insensitive(S))
-      Result = std::move(Value);
+      setResult(Value);
 
     return *this;
   }
@@ -127,13 +144,13 @@ public:
   // returns true for the subject string.
   StringSwitch &Predicate(function_ref<bool(StringRef)> Pred, T Value) {
     if (!Result && Pred(Str))
-      Result = std::move(Value);
+      setResult(Value);
     return *this;
   }
 
   [[nodiscard]] R Default(T Value) {
     if (Result)
-      return std::move(*Result);
+      return static_cast<T &&>(Res.Value);
     return Value;
   }
 
@@ -141,7 +158,7 @@ public:
   [[nodiscard]] R DefaultUnreachable(
       const char *Message = "Fell off the end of a string-switch") {
     if (Result)
-      return std::move(*Result);
+      return static_cast<T &&>(Res.Value);
     llvm_unreachable(Message);
   }
 
@@ -157,7 +174,7 @@ private:
     if (Str != S)
       return false;
 
-    Result = std::move(Value);
+    setResult(Value);
     return true;
   }
 
@@ -170,7 +187,7 @@ private:
     if (!Str.equals_insensitive(S))
       return false;
 
-    Result = std::move(Value);
+    setResult(Value);
     return true;
   }
 };

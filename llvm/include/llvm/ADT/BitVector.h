@@ -14,17 +14,17 @@
 #ifndef LLVM_ADT_BITVECTOR_H
 #define LLVM_ADT_BITVECTOR_H
 
+#include "llvm/ADT/Algorithms.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/MathExtras.h"
-#include <algorithm>
 #include <cassert>
 #include <climits>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <iterator>
 #include <utility>
 
 namespace llvm {
@@ -531,7 +531,7 @@ public:
   bool anyCommon(const BitVector &RHS) const {
     unsigned ThisWords = Bits.size();
     unsigned RHSWords = RHS.Bits.size();
-    for (unsigned i = 0, e = std::min(ThisWords, RHSWords); i != e; ++i)
+    for (unsigned i = 0, e = detail::minOf(ThisWords, RHSWords); i != e; ++i)
       if (Bits[i] & RHS.Bits[i])
         return true;
     return false;
@@ -542,7 +542,7 @@ public:
     if (size() != RHS.size())
       return false;
     unsigned NumWords = Bits.size();
-    return std::equal(Bits.begin(), Bits.begin() + NumWords, RHS.Bits.begin());
+    return detail::equal(Bits.begin(), Bits.begin() + NumWords, RHS.Bits.begin());
   }
 
   bool operator!=(const BitVector &RHS) const { return !(*this == RHS); }
@@ -552,7 +552,7 @@ public:
     unsigned ThisWords = Bits.size();
     unsigned RHSWords = RHS.Bits.size();
     unsigned i;
-    for (i = 0; i != std::min(ThisWords, RHSWords); ++i)
+    for (i = 0; i != detail::minOf(ThisWords, RHSWords); ++i)
       Bits[i] &= RHS.Bits[i];
 
     // Any bits that are just in this bitvector become zero, because they aren't
@@ -568,7 +568,7 @@ public:
   BitVector &reset(const BitVector &RHS) {
     unsigned ThisWords = Bits.size();
     unsigned RHSWords = RHS.Bits.size();
-    for (unsigned i = 0; i != std::min(ThisWords, RHSWords); ++i)
+    for (unsigned i = 0; i != detail::minOf(ThisWords, RHSWords); ++i)
       Bits[i] &= ~RHS.Bits[i];
     return *this;
   }
@@ -579,7 +579,7 @@ public:
     unsigned ThisWords = Bits.size();
     unsigned RHSWords = RHS.Bits.size();
     unsigned i;
-    for (i = 0; i != std::min(ThisWords, RHSWords); ++i)
+    for (i = 0; i != detail::minOf(ThisWords, RHSWords); ++i)
       if ((Bits[i] & ~RHS.Bits[i]) != 0)
         return true;
 
@@ -788,9 +788,9 @@ private:
     // Since we always move Word-sized chunks of data with src and dest both
     // aligned to a word-boundary, we don't need to worry about endianness
     // here.
-    std::copy(Bits.begin(), Bits.begin() + NumWords - Count,
+    detail::copy(Bits.begin(), Bits.begin() + NumWords - Count,
               Bits.begin() + Count);
-    std::fill(Bits.begin(), Bits.begin() + Count, 0);
+    detail::fill(Bits.begin(), Bits.begin() + Count, 0);
     clear_unused_bits();
   }
 
@@ -803,8 +803,8 @@ private:
 
     uint32_t NumWords = Bits.size();
 
-    std::copy(Bits.begin() + Count, Bits.begin() + NumWords, Bits.begin());
-    std::fill(Bits.begin() + NumWords - Count, Bits.begin() + NumWords, 0);
+    detail::copy(Bits.begin() + Count, Bits.begin() + NumWords, Bits.begin());
+    detail::fill(Bits.begin() + NumWords - Count, Bits.begin() + NumWords, 0);
   }
 
   unsigned NumBitWords(unsigned S) const {
@@ -836,7 +836,7 @@ private:
   template<bool AddBits, bool InvertMask>
   void applyMask(const uint32_t *Mask, unsigned MaskWords) {
     static_assert(BITWORD_SIZE % 32 == 0, "Unsupported BitWord size.");
-    MaskWords = std::min(MaskWords, (size() + 31) / 32);
+    MaskWords = detail::minOf(MaskWords, (size() + 31) / 32);
     const unsigned Scale = BITWORD_SIZE / 32;
     unsigned i;
     for (i = 0; MaskWords >= Scale; ++i, MaskWords -= Scale) {

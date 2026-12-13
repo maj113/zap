@@ -12,8 +12,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator.h"
 #include <cassert>
-#include <iterator>
-#include <limits>
+#include <climits>
 
 namespace llvm {
 
@@ -71,7 +70,7 @@ public:
   // works.
   template <size_t N>
   constexpr StringTable(const char (&RawTable)[N]) : Table(RawTable, N) {
-    static_assert(N <= std::numeric_limits<unsigned>::max(),
+    static_assert(N <= UINT_MAX,
                   "We only support table sizes that can be indexed by an "
                   "`unsigned` offset.");
 
