@@ -21,7 +21,6 @@ namespace llvm {
 // of eagerly loading everything on program startup.
 void initGraphWriterOptions();
 void initSignalsOptions();
-void initStatisticOptions();
 void initDebugOptions();
 void initRandomSeedOptions();
 

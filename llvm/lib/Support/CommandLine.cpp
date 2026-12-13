@@ -2726,7 +2726,6 @@ static void initCommonOptions() {
   *CommonOptions;
   initGraphWriterOptions();
   initSignalsOptions();
-  initStatisticOptions();
   initDebugOptions();
   initRandomSeedOptions();
 }

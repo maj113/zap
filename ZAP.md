@@ -174,9 +174,9 @@ format helpers that the two targets and three formats use (`AArch64AttributePars
 `Win64EH`), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
 `PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
-infrastructure that the retained passes still call (`Statistic`, `Debug`, `GraphWriter`,
-`ManagedStatic`), and allocator options (`rpmalloc`). Pass 2 deleted `Timer`, `TimeProfiler`,
-`Signposts`, `DebugCounter` and `DXILABI`.
+infrastructure that the retained passes still call (`Debug`, `GraphWriter`, `ManagedStatic`), and
+allocator options (`rpmalloc`). Pass 2 deleted `Timer`, `TimeProfiler`, `Signposts`, `Statistic`,
+`DebugCounter` and `DXILABI`.
 A Support header stays only while a retained file outside Support names it;
 `android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
 
@@ -277,8 +277,8 @@ leave state behind or read process-wide state another job set):
 4. The `errs()`/`outs()` uses (935, now 741) and `dbgs()` (2,389, going with the slices'
    `LLVM_DEBUG` removal): point them at the job's output instead of the process's standard handles
    (Support's streams, ZapCore; the uses go with each slice's diagnostics cleanup).
-5. The `ManagedStatic`s (31, now 24, most in Support's `CommandLine`, `Debug`, `Statistic` and
-   `GraphWriter`, which go with the tool infrastructure) and other function-local statics that hold
+5. The `ManagedStatic`s (31, now 24, most in Support's `CommandLine`, `Debug` and `GraphWriter`,
+   which go with the tool infrastructure; `Statistic`'s are deleted) and other function-local statics that hold
    per-job state: plain data reset per job, or per-job objects (ZapCore for Support, each slice for
    its own).
 6. lld's global thread count (`parallel::strategy`, `--threads`): per job (ZapLld, with Support's
@@ -350,7 +350,7 @@ installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`
 
 | Mechanism | Count | Where |
 |---|---:|---|
-| `STATISTIC` (each a global with a constructor and a registration) | 937 | Transforms 412, CodeGen 290, Target 128, Analysis 63, MC 26 |
+| `STATISTIC` (each a global with a constructor and a registration) | 937 (0 after pass 2: deleted) | Transforms 412, CodeGen 290, Target 128, Analysis 63, MC 26 |
 | `cl::opt`/`cl::list`/`cl::bits`/`cl::alias` globals (register into the global option map before `main`) | 583 | CodeGen 322, Transforms 126, llvm/tools 41, IR 26, Analysis 22, Target 16 |
 | `INITIALIZE_PASS*` (legacy PassRegistry, `call_once` + global `PassInfo`) | 270 | CodeGen 126, Target 76, Analysis 32, Transforms 31 |
 | Target registry (`RegisterTarget*`, `TargetRegistry` hooks called from `LLVMInitialize*`) | 31 | Target 26 |
@@ -388,12 +388,12 @@ Solaris, the BSDs, Haiku, Fuchsia, Hurd, Emscripten and Cygwin in Support and th
 Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers and the backends no
 build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
 
-- Support tool infrastructure still called by retained code: `STATISTIC` (last users: clang's
-  APINotes, which ZapClang deletes, and ZapMiddle's IndirectCallPromotion), `GraphWriter`,
-  `CommandLine`'s global option registry and the TableGen'd library options. They go once their
-  callers are cut; then the `-mllvm` entry points call `parseBackendOption` directly. (`Timer` with
-  `-ftime-report`/`-time-passes`, `TimeProfiler`, `DebugCounter`, `Remarks`, `ToolDrivers/llvm-lib`,
-  CodeGen's and MC's statistics and clang's `-save-stats`/`-stats-file` are deleted.)
+- Support tool infrastructure still called by retained code: `GraphWriter` (last user:
+  `BFIDOTGraphTraitsBase`), `CommandLine`'s global option registry and the TableGen'd library
+  options. They go once their callers are cut; then the `-mllvm` entry points call
+  `parseBackendOption` directly. (`Timer` with `-ftime-report`/`-time-passes`, `TimeProfiler`,
+  `Statistic` with clang's `-save-stats`/`-stats-file`, `DebugCounter`, `Remarks`,
+  `ToolDrivers/llvm-lib` and the GraphViz viewers of clang and CodeGen are deleted.)
 - `rpmalloc`: kept until a measured replacement exists; `LLVM_ENABLE_RPMALLOC` is the only
   allocator switch (the snmalloc and mimalloc plumbing is deleted).
 - `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
