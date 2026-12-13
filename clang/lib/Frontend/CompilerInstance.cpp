@@ -92,16 +92,6 @@ void CompilerInstance::setDiagnostics(
   Diagnostics = std::move(Value);
 }
 
-void CompilerInstance::setVerboseOutputStream(raw_ostream &Value) {
-  OwnedVerboseOutputStream.reset();
-  VerboseOutputStream = &Value;
-}
-
-void CompilerInstance::setVerboseOutputStream(std::unique_ptr<raw_ostream> Value) {
-  OwnedVerboseOutputStream.swap(Value);
-  VerboseOutputStream = OwnedVerboseOutputStream.get();
-}
-
 void CompilerInstance::setTarget(TargetInfo *Value) { Target = Value; }
 
 bool CompilerInstance::createTarget() {
@@ -145,11 +135,6 @@ void CompilerInstance::setSourceManager(
 
 void CompilerInstance::setPreprocessor(std::shared_ptr<Preprocessor> Value) {
   PP = std::move(Value);
-}
-
-IntrusiveRefCntPtr<ASTContext> CompilerInstance::getASTContextPtr() const {
-  assert(Context && "Compiler instance has no AST context!");
-  return Context;
 }
 
 void CompilerInstance::setASTContext(
@@ -512,12 +497,6 @@ void CompilerInstance::createPCHExternalASTSource(
 void CompilerInstance::createSema(TranslationUnitKind TUKind) {
   TheSema.reset(new Sema(getPreprocessor(), getASTContext(), getASTConsumer(),
                          TUKind));
-
-  // Attach the external sema source if there is any.
-  if (ExternalSemaSrc) {
-    TheSema->addExternalSource(ExternalSemaSrc);
-    ExternalSemaSrc->InitializeSema(*TheSema);
-  }
 }
 
 // Output Files
@@ -577,12 +556,6 @@ std::unique_ptr<raw_pwrite_stream> CompilerInstance::createNullOutputFile() {
 }
 
 // Output Manager
-
-void CompilerInstance::setOutputManager(
-    IntrusiveRefCntPtr<llvm::vfs::OutputBackend> NewOutputs) {
-  assert(!OutputMgr && "Already has an output manager");
-  OutputMgr = std::move(NewOutputs);
-}
 
 void CompilerInstance::createOutputManager() {
   assert(!OutputMgr && "Already has an output manager");
@@ -2057,8 +2030,3 @@ CompilerInstance::lookupMissingImports(StringRef Name,
   return false;
 }
 void CompilerInstance::resetAndLeakSema() { llvm::BuryPointer(takeSema()); }
-
-void CompilerInstance::setExternalSemaSource(
-    IntrusiveRefCntPtr<ExternalSemaSource> ESS) {
-  ExternalSemaSrc = std::move(ESS);
-}
