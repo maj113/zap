@@ -529,7 +529,6 @@ void Sema::handleLambdaNumbering(
       ContextDecl, Numbering.IndexInContext);
   if (auto *Previous = Slot) {
     Class->setPreviousDecl(Previous);
-    makeMergedDefinitionVisible(Previous);
   } else {
     // Keep track of this lambda so it can be merged with another lambda that is
     // parsed or loaded later.

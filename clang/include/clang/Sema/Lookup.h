@@ -187,7 +187,6 @@ public:
       : SemaPtr(Other.SemaPtr), NameInfo(Other.NameInfo),
         LookupKind(Other.LookupKind), IDNS(Other.IDNS), Redecl(Other.Redecl),
         ExternalRedecl(Other.ExternalRedecl), HideTags(Other.HideTags),
-        AllowHidden(Other.AllowHidden),
         TemplateNameLookup(Other.TemplateNameLookup) {}
 
   // FIXME: Remove these deleted methods once the default build includes
@@ -209,7 +208,6 @@ public:
         HideTags(std::move(Other.HideTags)),
         DiagnoseAccess(std::move(Other.DiagnoseAccess)),
         DiagnoseAmbiguous(std::move(Other.DiagnoseAmbiguous)),
-        AllowHidden(std::move(Other.AllowHidden)),
         Shadowed(std::move(Other.Shadowed)),
         TemplateNameLookup(std::move(Other.TemplateNameLookup)) {
     Other.Paths = nullptr;
@@ -234,7 +232,6 @@ public:
     HideTags = std::move(Other.HideTags);
     DiagnoseAccess = std::move(Other.DiagnoseAccess);
     DiagnoseAmbiguous = std::move(Other.DiagnoseAmbiguous);
-    AllowHidden = std::move(Other.AllowHidden);
     Shadowed = std::move(Other.Shadowed);
     TemplateNameLookup = std::move(Other.TemplateNameLookup);
     Other.Paths = nullptr;
@@ -291,19 +288,6 @@ public:
     return ExternalRedecl ? RedeclarationKind::ForExternalRedeclaration
            : Redecl       ? RedeclarationKind::ForVisibleRedeclaration
                           : RedeclarationKind::NotForRedeclaration;
-  }
-
-  /// Specify whether hidden declarations are visible, e.g.,
-  /// for recovery reasons.
-  void setAllowHidden(bool AH) {
-    AllowHidden = AH;
-  }
-
-  /// Determine whether this lookup is permitted to see hidden
-  /// declarations, such as those in modules that have not yet been imported.
-  bool isHiddenDeclarationVisible(NamedDecl *ND) const {
-    return AllowHidden ||
-           (isForExternalRedeclaration() && ND->isExternallyDeclarable());
   }
 
   /// Sets whether tag declarations should be hidden by non-tag
@@ -367,59 +351,11 @@ public:
     return Paths;
   }
 
-  /// Determine whether the given declaration is visible to the
-  /// program.
-  static bool isVisible(Sema &SemaRef, NamedDecl *D);
-
-  static bool isReachable(Sema &SemaRef, NamedDecl *D);
-
-  static bool isAcceptable(Sema &SemaRef, NamedDecl *D,
-                           Sema::AcceptableKind Kind) {
-    return Kind == Sema::AcceptableKind::Visible ? isVisible(SemaRef, D)
-                                                 : isReachable(SemaRef, D);
-  }
-
-  /// Determine whether this lookup is permitted to see the declaration.
-  /// Note that a reachable but not visible declaration inhabiting a namespace
-  /// is not allowed to be seen during name lookup.
-  ///
-  /// For example:
-  /// ```
-  /// // m.cppm
-  /// export module m;
-  /// struct reachable { int v; }
-  /// export auto func() { return reachable{43}; }
-  /// // Use.cpp
-  /// import m;
-  /// auto Use() {
-  ///   // Not valid. We couldn't see reachable here.
-  ///   // So isAvailableForLookup would return false when we look
-  ///   up 'reachable' here.
-  ///   // return reachable(43).v;
-  ///   // Valid. The field name 'v' is allowed during name lookup.
-  ///   // So isAvailableForLookup would return true when we look up 'v' here.
-  ///   return func().v;
-  /// }
-  /// ```
-  static bool isAvailableForLookup(Sema &SemaRef, NamedDecl *ND);
-
   /// Retrieve the accepted (re)declaration of the given declaration,
   /// if there is one.
   NamedDecl *getAcceptableDecl(NamedDecl *D) const {
-    if (!D->isInIdentifierNamespace(IDNS))
-      return nullptr;
-
-    if (isAvailableForLookup(getSema(), D) || isHiddenDeclarationVisible(D))
-      return D;
-
-    return getAcceptableDeclSlow(D);
+    return D->isInIdentifierNamespace(IDNS) ? D : nullptr;
   }
-
-private:
-  static bool isAcceptableSlow(Sema &SemaRef, NamedDecl *D,
-                               Sema::AcceptableKind Kind);
-  static bool isReachableSlow(Sema &SemaRef, NamedDecl *D);
-  NamedDecl *getAcceptableDeclSlow(NamedDecl *D) const;
 
 public:
   /// Returns the identifier namespace mask for this lookup.
@@ -817,7 +753,6 @@ private:
   bool DiagnoseAmbiguous = false;
 
   /// True if we should allow hidden declarations to be 'visible'.
-  bool AllowHidden = false;
 
   /// True if the found declarations were shadowed by some other
   /// declaration that we skipped. This only happens when \c LookupKind
@@ -838,11 +773,6 @@ class VisibleDeclConsumer {
 public:
   /// Destroys the visible declaration consumer.
   virtual ~VisibleDeclConsumer();
-
-  /// Determine whether hidden declarations (from unimported
-  /// modules) should be given to this consumer. By default, they
-  /// are not included.
-  virtual bool includeHiddenDecls() const;
 
   /// Invoked each time \p Sema::LookupVisibleDecls() finds a
   /// declaration visible from the current scope or context.

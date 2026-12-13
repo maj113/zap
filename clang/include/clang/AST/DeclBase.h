@@ -369,21 +369,6 @@ protected:
 private:
   bool AccessDeclContextCheck() const;
 
-  /// Get the module ownership kind to use for a local lexical child of \p DC,
-  /// which may be either a local or (rarely) an imported declaration.
-  static ModuleOwnershipKind getModuleOwnershipKindForChildOf(DeclContext *DC) {
-    if (DC) {
-      auto *D = cast<Decl>(DC);
-      auto MOK = D->getModuleOwnershipKind();
-      if (MOK != ModuleOwnershipKind::Unowned &&
-          (!D->isFromASTFile() || D->hasLocalOwningModuleStorage()))
-        return MOK;
-      // If D is not local and we have no local module storage, then we don't
-      // need to track module ownership at all.
-    }
-    return ModuleOwnershipKind::Unowned;
-  }
-
 public:
   Decl() = delete;
   Decl(const Decl&) = delete;
@@ -393,7 +378,7 @@ public:
 
 protected:
   Decl(Kind DK, DeclContext *DC, SourceLocation L)
-      : NextInContextAndBits(nullptr, getModuleOwnershipKindForChildOf(DC)),
+      : NextInContextAndBits(nullptr, ModuleOwnershipKind::Unowned),
         DeclCtx(DC), Loc(L), DeclKind(DK), InvalidDecl(false), Implicit(false),
         Used(false), Referenced(false), TopLevelDeclInObjCContainer(false),
         Access(AS_none), FromASTFile(0),
@@ -702,17 +687,6 @@ public:
   /// Return this declaration's defining attribute if it has one.
   const Attr *getDefiningAttr() const;
 
-protected:
-  /// Specify that this declaration was marked as being private
-  /// to the module in which it was defined.
-  void setModulePrivate() {
-    // The module-private specifier has no effect on unowned declarations.
-    // FIXME: We should track this in some way for source fidelity.
-    if (getModuleOwnershipKind() == ModuleOwnershipKind::Unowned)
-      return;
-    setModuleOwnershipKind(ModuleOwnershipKind::ModulePrivate);
-  }
-
 public:
   /// Set the FromASTFile flag. This indicates that this declaration
   /// was deserialized and not parsed from source code and enables
@@ -805,9 +779,6 @@ public:
 private:
   Module *getOwningModuleSlow() const;
 
-protected:
-  bool hasLocalOwningModuleStorage() const;
-
 public:
   /// Get the imported owning module, if this decl is from an imported
   /// (non-local) module.
@@ -818,32 +789,14 @@ public:
     return getOwningModuleSlow();
   }
 
-  /// Get the local owning module, if known. Returns nullptr if owner is
-  /// not yet known or declaration is not from a module.
-  Module *getLocalOwningModule() const {
-    if (isFromASTFile() || !hasOwningModule())
-      return nullptr;
-
-    assert(hasLocalOwningModuleStorage() &&
-           "owned local decl but no local module storage");
-    return reinterpret_cast<Module *const *>(this)[-1];
-  }
-  void setLocalOwningModule(Module *M) {
-    assert(!isFromASTFile() && hasOwningModule() &&
-           hasLocalOwningModuleStorage() &&
-           "should not have a cached owning module");
-    reinterpret_cast<Module **>(this)[-1] = M;
-  }
-
   /// Is this declaration owned by some module?
   bool hasOwningModule() const {
     return getModuleOwnershipKind() != ModuleOwnershipKind::Unowned;
   }
 
   /// Get the module that owns this declaration (for visibility purposes).
-  Module *getOwningModule() const {
-    return isFromASTFile() ? getImportedOwningModule() : getLocalOwningModule();
-  }
+  /// Only declarations from an AST file can be owned by a module.
+  Module *getOwningModule() const { return getImportedOwningModule(); }
 
   /// Get the top level owning named module that owns this declaration if any.
   /// \returns nullptr if the declaration is not owned by a named module.
@@ -856,8 +809,7 @@ public:
   /// Determine whether this declaration is definitely visible to name lookup,
   /// independent of whether the owning module is visible.
   /// Note: The declaration may be visible even if this returns \c false if the
-  /// owning module is visible within the query context. This is a low-level
-  /// helper function; most code should be calling Sema::isVisible() instead.
+  /// owning module is visible within the query context.
   bool isUnconditionallyVisible() const {
     return (int)getModuleOwnershipKind() <= (int)ModuleOwnershipKind::Visible;
   }
@@ -886,10 +838,8 @@ public:
 
   /// Set whether this declaration is hidden from name lookup.
   void setModuleOwnershipKind(ModuleOwnershipKind MOK) {
-    assert(!(getModuleOwnershipKind() == ModuleOwnershipKind::Unowned &&
-             MOK != ModuleOwnershipKind::Unowned && !isFromASTFile() &&
-             !hasLocalOwningModuleStorage()) &&
-           "no storage available for owning module for this declaration");
+    assert((MOK == ModuleOwnershipKind::Unowned || isFromASTFile()) &&
+           "only declarations from an AST file can be owned by a module");
     NextInContextAndBits.setInt(MOK);
   }
 

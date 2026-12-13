@@ -649,8 +649,4 @@ GlobalModuleIndex *CompilerInstance::loadGlobalModuleIndex(SourceLocation) {
   return nullptr;
 }
 
-bool CompilerInstance::lookupMissingImports(StringRef, SourceLocation) {
-  return false;
-}
-
 void CompilerInstance::resetAndLeakSema() { llvm::BuryPointer(takeSema()); }

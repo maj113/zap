@@ -1582,8 +1582,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
   for (StringRef Feature : LangOpts.ModuleFeatures)
     AddString(Feature, Record);
 
-  AddString(LangOpts.CurrentModule, Record);
-
   // Comment options.
   Record.push_back(LangOpts.CommentOpts.BlockCommandNames.size());
   for (const auto &I : LangOpts.CommentOpts.BlockCommandNames) {
@@ -2701,9 +2699,7 @@ unsigned ASTWriter::getLocalOrImportedSubmoduleID(const Module *Mod) {
     return Known->second;
 
   auto *Top = Mod->getTopLevelModule();
-  if (Top != WritingModule &&
-      (getLangOpts().CompilingPCH ||
-       !Top->fullModuleNameIs(StringRef(getLangOpts().CurrentModule))))
+  if (Top != WritingModule)
     return 0;
 
   return SubmoduleIDs[Mod] = NextSubmoduleID++;
@@ -3515,46 +3511,6 @@ void ASTWriter::WriteSelectors(Sema &SemaRef) {
 // Identifier Table Serialization
 //===----------------------------------------------------------------------===//
 
-/// Determine the declaration that should be put into the name lookup table to
-/// represent the given declaration in this module. This is usually D itself,
-/// but if D was imported and merged into a local declaration, we want the most
-/// recent local declaration instead. The chosen declaration will be the most
-/// recent declaration in any module that imports this one.
-static NamedDecl *getDeclForLocalLookup(const LangOptions &LangOpts,
-                                        NamedDecl *D) {
-  if (!LangOpts.Modules || !D->isFromASTFile())
-    return D;
-
-  if (Decl *Redecl = D->getPreviousDecl()) {
-    // For Redeclarable decls, a prior declaration might be local.
-    for (; Redecl; Redecl = Redecl->getPreviousDecl()) {
-      // If we find a local decl, we're done.
-      if (!Redecl->isFromASTFile()) {
-        // Exception: in very rare cases (for injected-class-names), not all
-        // redeclarations are in the same semantic context. Skip ones in a
-        // different context. They don't go in this lookup table at all.
-        if (!Redecl->getDeclContext()->getRedeclContext()->Equals(
-                D->getDeclContext()->getRedeclContext()))
-          continue;
-        return cast<NamedDecl>(Redecl);
-      }
-
-      // If we find a decl from a (chained-)PCH stop since we won't find a
-      // local one.
-      if (Redecl->getOwningModuleID() == 0)
-        break;
-    }
-  } else if (Decl *First = D->getCanonicalDecl()) {
-    // For Mergeable decls, the first decl might be local.
-    if (!First->isFromASTFile())
-      return cast<NamedDecl>(First);
-  }
-
-  // All declarations are imported. Our most recent declaration will also be
-  // the most recent one in anyone who imports us.
-  return D;
-}
-
 namespace {
 
 bool IsInterestingIdentifier(const IdentifierInfo *II, uint64_t MacroOffset,
@@ -3585,7 +3541,6 @@ bool IsInterestingNonMacroIdentifier(const IdentifierInfo *II,
 
 class ASTIdentifierTableTrait {
   ASTWriter &Writer;
-  Preprocessor &PP;
   IdentifierResolver *IdResolver;
   bool IsModule;
   bool NeedDecls;
@@ -3610,10 +3565,10 @@ public:
   using hash_value_type = unsigned;
   using offset_type = unsigned;
 
-  ASTIdentifierTableTrait(ASTWriter &Writer, Preprocessor &PP,
-                          IdentifierResolver *IdResolver, bool IsModule,
+  ASTIdentifierTableTrait(ASTWriter &Writer, IdentifierResolver *IdResolver,
+                          bool IsModule,
                           ASTWriter::RecordData *InterestingIdentifierOffsets)
-      : Writer(Writer), PP(PP), IdResolver(IdResolver), IsModule(IsModule),
+      : Writer(Writer), IdResolver(IdResolver), IsModule(IsModule),
         NeedDecls(!IsModule || !Writer.getLangOpts().CPlusPlus),
         InterestingIdentifierOffsets(InterestingIdentifierOffsets) {}
 
@@ -3701,8 +3656,7 @@ public:
       // Only emit declarations that aren't from a chained PCH, though.
       SmallVector<NamedDecl *, 16> Decls(IdResolver->decls(II));
       for (NamedDecl *D : llvm::reverse(Decls))
-        LE.write<DeclID>((DeclID)Writer.getDeclID(
-            getDeclForLocalLookup(PP.getLangOpts(), D)));
+        LE.write<DeclID>((DeclID)Writer.getDeclID(D));
     }
   }
 };
@@ -3729,7 +3683,7 @@ void ASTWriter::WriteIdentifierTable(Preprocessor &PP,
   // strings.
   {
     llvm::OnDiskChainedHashTableGenerator<ASTIdentifierTableTrait> Generator;
-    ASTIdentifierTableTrait Trait(*this, PP, IdResolver, IsModule,
+    ASTIdentifierTableTrait Trait(*this, IdResolver, IsModule,
                                   IsModule ? &InterestingIdents : nullptr);
 
     // Create the on-disk hash table representation. We only store offsets
@@ -4123,23 +4077,19 @@ public:
   template <typename Coll> data_type getData(const Coll &Decls) {
     unsigned Start = DeclIDs.size();
     auto AddDecl = [this](NamedDecl *D) {
-      NamedDecl *DeclForLocalLookup =
-          getDeclForLocalLookup(Writer.getLangOpts(), D);
-
-      if (Writer.getDoneWritingDeclsAndTypes() &&
-          !Writer.wasDeclEmitted(DeclForLocalLookup))
+      if (Writer.getDoneWritingDeclsAndTypes() && !Writer.wasDeclEmitted(D))
         return;
 
       // Try to avoid writing internal decls to reduced BMI.
       // See comments in ASTWriter::WriteDeclContextLexicalBlock for details.
       if (Writer.isGeneratingReducedBMI() &&
-          !DeclForLocalLookup->isFromExplicitGlobalModule() &&
-          IsInternalDeclFromFileContext(DeclForLocalLookup))
+          !D->isFromExplicitGlobalModule() &&
+          IsInternalDeclFromFileContext(D))
         return;
 
-      auto ID = Writer.GetDeclRef(DeclForLocalLookup);
+      auto ID = Writer.GetDeclRef(D);
 
-      switch (getLookupVisibility(DeclForLocalLookup)) {
+      switch (getLookupVisibility(D)) {
       case LookupVisibility::ModuleLocalVisible:
         if (UnsignedOrNone PrimaryModuleHash =
                 getPrimaryModuleHash(D->getOwningModule())) {
@@ -4220,9 +4170,8 @@ public:
   data_type getData(Col &&C, Col2 &ExistingInfo) {
     unsigned Start = Specs.size();
     for (auto *D : C) {
-      NamedDecl *ND = getDeclForLocalLookup(Writer.getLangOpts(),
-                                            const_cast<NamedDecl *>(D));
-      Specs.push_back(GlobalDeclID(Writer.GetDeclRef(ND).getRawValue()));
+      Specs.push_back(GlobalDeclID(
+          Writer.GetDeclRef(const_cast<NamedDecl *>(D)).getRawValue()));
     }
     for (const serialization::reader::LazySpecializationInfo &Info :
          ExistingInfo)
@@ -4383,17 +4332,16 @@ uint64_t ASTWriter::WriteSpecializationInfoLookupTable(
 static bool isLookupResultNotInteresting(ASTWriter &Writer,
                                          StoredDeclsList &Result) {
   for (auto *D : Result.getLookupResult()) {
-    auto *LocalD = getDeclForLocalLookup(Writer.getLangOpts(), D);
-    if (LocalD->isFromASTFile())
+    if (D->isFromASTFile())
       continue;
 
     // We can only be sure whether the local declaration is reachable
     // after we done writing the declarations and types.
-    if (Writer.getDoneWritingDeclsAndTypes() && !Writer.wasDeclEmitted(LocalD))
+    if (Writer.getDoneWritingDeclsAndTypes() && !Writer.wasDeclEmitted(D))
       continue;
 
     // We don't need to emit the predefined decls.
-    if (Writer.isDeclPredefined(LocalD))
+    if (Writer.isDeclPredefined(D))
       continue;
 
     return false;
@@ -5467,10 +5415,9 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
     }
     // Sort the identifiers to visit based on their name.
     llvm::sort(IIs, llvm::deref<std::less<>>());
-    const LangOptions &LangOpts = getLangOpts();
     for (const IdentifierInfo *II : IIs)
       for (NamedDecl *D : SemaRef.IdResolver.decls(II))
-        GetDeclRef(getDeclForLocalLookup(LangOpts, D));
+        GetDeclRef(D);
   }
 
   // Write all classes that need to emit the vtable definitions if required.

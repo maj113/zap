@@ -184,7 +184,6 @@ class Preprocessor {
   IdentifierInfo *Ident__has_warning;              // __has_warning
   IdentifierInfo *Ident__is_identifier;            // __is_identifier
   IdentifierInfo *Ident__building_module;          // __building_module
-  IdentifierInfo *Ident__MODULE__;                 // __MODULE__
   IdentifierInfo *Ident__has_cpp_attribute;        // __has_cpp_attribute
   IdentifierInfo *Ident__has_c_attribute;          // __has_c_attribute
   IdentifierInfo *Ident__has_declspec;             // __has_declspec_attribute
@@ -429,136 +428,22 @@ private:
   };
   SmallVector<MacroExpandsInfo, 2> DelayedMacroExpandsCallbacks;
 
-  /// Information about a name that has been used to define a module macro.
-  struct FullModuleMacroInfo {
-    /// The most recent macro directive for this identifier.
-    MacroDirective *MD;
-
-    /// The active module macros for this identifier.
-    llvm::TinyPtrVector<ModuleMacro *> ActiveModuleMacros;
-
-    /// The generation number at which we last updated ActiveModuleMacros.
-    /// \see Preprocessor::VisibleModules.
-    unsigned ActiveModuleMacrosGeneration = 0;
-
-    /// Whether this macro name is ambiguous.
-    bool IsAmbiguous = false;
-
-    /// The module macros that are overridden by this macro.
-    llvm::TinyPtrVector<ModuleMacro *> OverriddenMacros;
-
-    FullModuleMacroInfo(MacroDirective *MD) : MD(MD) {}
-  };
-
-  /// The state of a macro for an identifier.
+  /// The state of a macro for an identifier: its latest directive.
   class MacroState {
-    mutable llvm::PointerUnion<MacroDirective *, FullModuleMacroInfo *> State;
-
-    FullModuleMacroInfo *getFullModuleInfo(Preprocessor &PP,
-                                           const IdentifierInfo *II) const {
-      if (II->isOutOfDate())
-        PP.updateOutOfDateIdentifier(*II);
-      // FIXME: Find a spare bit on IdentifierInfo and store a
-      //        HasModuleMacros flag.
-      if (!II->hasMacroDefinition() ||
-          (!PP.getLangOpts().Modules &&
-           !PP.getLangOpts().ModulesLocalVisibility) ||
-          !PP.VisibleModules.getGeneration())
-        return nullptr;
-
-      auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State);
-      if (!Info) {
-        Info = new (PP.getPreprocessorAllocator())
-            FullModuleMacroInfo(cast<MacroDirective *>(State));
-        State = Info;
-      }
-
-      if (PP.VisibleModules.getGeneration() !=
-          Info->ActiveModuleMacrosGeneration)
-        PP.updateModuleMacroInfo(II, *Info);
-      return Info;
-    }
+    MacroDirective *Latest = nullptr;
 
   public:
-    MacroState() : MacroState(nullptr) {}
-    MacroState(MacroDirective *MD) : State(MD) {}
-
-    MacroState(MacroState &&O) noexcept : State(O.State) {
-      O.State = (MacroDirective *)nullptr;
-    }
-
-    MacroState &operator=(MacroState &&O) noexcept {
-      auto S = O.State;
-      O.State = (MacroDirective *)nullptr;
-      State = S;
-      return *this;
-    }
-
-    ~MacroState() {
-      if (auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State))
-        Info->~FullModuleMacroInfo();
-    }
-
-    MacroDirective *getLatest() const {
-      if (auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State))
-        return Info->MD;
-      return cast<MacroDirective *>(State);
-    }
-
-    void setLatest(MacroDirective *MD) {
-      if (auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State))
-        Info->MD = MD;
-      else
-        State = MD;
-    }
-
-    ModuleMacroInfo getModuleInfo(Preprocessor &PP,
-                                  const IdentifierInfo *II) const {
-      if (auto *Info = getFullModuleInfo(PP, II))
-        return ModuleMacroInfo{Info->ActiveModuleMacros, Info->IsAmbiguous};
-      return {};
-    }
+    MacroDirective *getLatest() const { return Latest; }
+    void setLatest(MacroDirective *MD) { Latest = MD; }
 
     MacroDirective::DefInfo findDirectiveAtLoc(SourceLocation Loc,
                                                SourceManager &SourceMgr) const {
-      // FIXME: Incorporate module macros into the result of this.
-      if (auto *Latest = getLatest())
+      if (Latest)
         return Latest->findDirectiveAtLoc(Loc, SourceMgr);
       return {};
     }
-
-    void overrideActiveModuleMacros(Preprocessor &PP, IdentifierInfo *II) {
-      if (auto *Info = getFullModuleInfo(PP, II)) {
-        Info->OverriddenMacros.insert(Info->OverriddenMacros.end(),
-                                      Info->ActiveModuleMacros.begin(),
-                                      Info->ActiveModuleMacros.end());
-        Info->ActiveModuleMacros.clear();
-        Info->IsAmbiguous = false;
-      }
-    }
-
-    ArrayRef<ModuleMacro*> getOverriddenMacros() const {
-      if (auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State))
-        return Info->OverriddenMacros;
-      return {};
-    }
-
-    void setOverriddenMacros(Preprocessor &PP,
-                             ArrayRef<ModuleMacro *> Overrides) {
-      auto *Info = dyn_cast_if_present<FullModuleMacroInfo *>(State);
-      if (!Info) {
-        if (Overrides.empty())
-          return;
-        Info = new (PP.getPreprocessorAllocator())
-            FullModuleMacroInfo(cast<MacroDirective *>(State));
-        State = Info;
-      }
-      Info->OverriddenMacros.clear();
-      Info->OverriddenMacros.insert(Info->OverriddenMacros.end(),
-                                    Overrides.begin(), Overrides.end());
-      Info->ActiveModuleMacrosGeneration = 0;
-    }
   };
+
 
   /// For each IdentifierInfo that was associated with a macro, we
   /// keep a mapping to the history of all macro definitions and #undefs in
@@ -854,8 +739,7 @@ public:
     return isMacroDefined(&Identifiers.get(Id));
   }
   bool isMacroDefined(const IdentifierInfo *II) {
-    return II->hasMacroDefinition() &&
-           (!getLangOpts().Modules || (bool)getMacroDefinition(II));
+    return II->hasMacroDefinition();
   }
 
   MacroDefinition getMacroDefinition(const IdentifierInfo *II) {
@@ -866,8 +750,7 @@ public:
     auto *MD = S.getLatest();
     while (isa_and_nonnull<VisibilityMacroDirective>(MD))
       MD = MD->getPrevious();
-    return MacroDefinition(dyn_cast_or_null<DefMacroDirective>(MD),
-                           S.getModuleInfo(*this, II));
+    return MacroDefinition(dyn_cast_or_null<DefMacroDirective>(MD), {});
   }
 
   MacroDefinition getMacroDefinitionAtLoc(const IdentifierInfo *II,
@@ -879,8 +762,7 @@ public:
     MacroDirective::DefInfo DI;
     if (auto *MD = S.getLatest())
       DI = MD->findDirectiveAtLoc(Loc, getSourceManager());
-    // FIXME: Compute the set of active module macros at the specified location.
-    return MacroDefinition(DI.getDirective(), S.getModuleInfo(*this, II));
+    return MacroDefinition(DI.getDirective(), {});
   }
 
   /// Given an identifier, return its latest non-imported MacroDirective
@@ -1648,7 +1530,6 @@ private:
                  *Ident_AbnormalTermination;
 
   const char *getCurLexerEndPos();
-  void diagnoseMissingHeaderInUmbrellaDir(const Module &Mod);
 
 public:
 
@@ -1748,12 +1629,6 @@ public:
     TUFPEvalMethod = Val;
   }
 
-  /// Retrieves the module that we're currently building, if any.
-  Module *getCurrentModule();
-
-  /// Retrieves the module whose implementation we're current compiling, if any.
-  Module *getCurrentModuleImplementation();
-
   /// Allocate a new MacroInfo object with the provided SourceLocation.
   MacroInfo *AllocateMacroInfo(SourceLocation L);
 
@@ -1836,8 +1711,6 @@ private:
 
   /// Update the set of active module macros and ambiguity flag for a module
   /// macro name.
-  void updateModuleMacroInfo(const IdentifierInfo *II,
-                             FullModuleMacroInfo &Info);
 
   DefMacroDirective *AllocateDefMacroDirective(MacroInfo *MI,
                                                SourceLocation Loc);
@@ -2060,8 +1933,6 @@ private:
   void HandleDigitDirective(Token &Tok);
   void HandleUserDiagnosticDirective(Token &Tok, bool isWarning);
   void HandleIdentSCCSDirective(Token &Tok);
-  void HandleMacroPublicDirective(Token &Tok);
-  void HandleMacroPrivateDirective();
 
   OptionalFileEntryRef LookupHeaderIncludeOrImport(
       ConstSearchDirIterator *CurDir, StringRef &Filename,
@@ -2097,29 +1968,6 @@ public:
   static bool checkModuleIsAvailable(const LangOptions &LangOpts,
                                      const TargetInfo &TargetInfo,
                                      const Module &M, DiagnosticsEngine &Diags);
-
-  // Module inclusion testing.
-  /// Find the module that owns the source or header file that
-  /// \p Loc points to. If the location is in a file that was included
-  /// into a module, or is outside any module, returns nullptr.
-  Module *getModuleForLocation(SourceLocation Loc, bool AllowTextual);
-
-  /// We want to produce a diagnostic at location IncLoc concerning an
-  /// unreachable effect at location MLoc (eg, where a desired entity was
-  /// declared or defined). Determine whether the right way to make MLoc
-  /// reachable is by #include, and if so, what header should be included.
-  ///
-  /// This is not necessarily fast, and might load unexpected module maps, so
-  /// should only be called by code that intends to produce an error.
-  ///
-  /// \param IncLoc The location at which the missing effect was detected.
-  /// \param MLoc A location within an unimported module at which the desired
-  ///        effect occurred.
-  /// \return A file that can be #included to provide the desired effect. Null
-  ///         if no such file could be determined or if a #include is not
-  ///         appropriate (eg, if a module should be imported instead).
-  OptionalFileEntryRef getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
-                                                        SourceLocation MLoc);
 
 private:
   // Macro handling.

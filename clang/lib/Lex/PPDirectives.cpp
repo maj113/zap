@@ -886,92 +886,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
         Tok.getLocation());
 }
 
-Module *Preprocessor::getModuleForLocation(SourceLocation Loc,
-                                           bool AllowTextual) {
-  if (!SourceMgr.isInMainFile(Loc)) {
-    // Try to determine the module of the include directive.
-    // FIXME: Look into directly passing the FileEntry from LookupFile instead.
-    FileID IDOfIncl = SourceMgr.getFileID(SourceMgr.getExpansionLoc(Loc));
-    if (auto EntryOfIncl = SourceMgr.getFileEntryRefForID(IDOfIncl)) {
-      // The include comes from an included file.
-      return HeaderInfo.getModuleMap()
-          .findModuleForHeader(*EntryOfIncl, AllowTextual)
-          .getModule();
-    }
-  }
-
-  // This is either in the main file or not in a file at all. It belongs
-  // to the current module, if there is one.
-  return getLangOpts().CurrentModule.empty()
-             ? nullptr
-             : HeaderInfo.lookupModule(getLangOpts().CurrentModule, Loc);
-}
-
-OptionalFileEntryRef
-Preprocessor::getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
-                                               SourceLocation Loc) {
-  Module *IncM = getModuleForLocation(
-      IncLoc, LangOpts.ModulesValidateTextualHeaderIncludes);
-
-  // Walk up through the include stack, looking through textual headers of M
-  // until we hit a non-textual header that we can #include. (We assume textual
-  // headers of a module with non-textual headers aren't meant to be used to
-  // import entities from the module.)
-  auto &SM = getSourceManager();
-  while (!Loc.isInvalid() && !SM.isInMainFile(Loc)) {
-    auto ID = SM.getFileID(SM.getExpansionLoc(Loc));
-    auto FE = SM.getFileEntryRefForID(ID);
-    if (!FE)
-      break;
-
-    // We want to find all possible modules that might contain this header, so
-    // search all enclosing directories for module maps and load them.
-    HeaderInfo.hasModuleMap(FE->getName(), /*Root*/ nullptr,
-                            SourceMgr.isInSystemHeader(Loc));
-
-    bool InPrivateHeader = false;
-    for (auto Header : HeaderInfo.findAllModulesForHeader(*FE)) {
-      if (!Header.isAccessibleFrom(IncM)) {
-        // It's in a private header; we can't #include it.
-        // FIXME: If there's a public header in some module that re-exports it,
-        // then we could suggest including that, but it's not clear that's the
-        // expected way to make this entity visible.
-        InPrivateHeader = true;
-        continue;
-      }
-
-      // Don't suggest explicitly excluded headers.
-      if (Header.getRole() == ModuleMap::ExcludedHeader)
-        continue;
-
-      // We'll suggest including textual headers below if they're
-      // include-guarded.
-      if (Header.getRole() & ModuleMap::TextualHeader)
-        continue;
-
-      // If this is an accessible, non-textual header of M's top-level module
-      // that transitively includes the given location and makes the
-      // corresponding module visible, this is the thing to #include.
-      return *FE;
-    }
-
-    // FIXME: If we're bailing out due to a private header, we shouldn't suggest
-    // an import either.
-    if (InPrivateHeader)
-      return std::nullopt;
-
-    // If the header is includable and has an include guard, assume the
-    // intended way to expose its contents is by #include, not by importing a
-    // module that transitively includes it.
-    if (getHeaderSearchInfo().isFileMultipleIncludeGuarded(*FE))
-      return *FE;
-
-    Loc = SM.getIncludeLoc(ID);
-  }
-
-  return std::nullopt;
-}
-
 OptionalFileEntryRef Preprocessor::LookupFile(
     SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
     ConstSearchDirIterator FromDir, const FileEntry *FromFile,
@@ -1340,13 +1254,7 @@ void Preprocessor::HandleDirective(Token &Result) {
       break;
 
     case tok::pp___public_macro:
-      if (getLangOpts().Modules || getLangOpts().ModulesLocalVisibility)
-        return HandleMacroPublicDirective(Result);
-      break;
-
     case tok::pp___private_macro:
-      if (getLangOpts().Modules || getLangOpts().ModulesLocalVisibility)
-        return HandleMacroPrivateDirective();
       break;
     }
     break;
@@ -1709,60 +1617,6 @@ void Preprocessor::HandleIdentSCCSDirective(Token &Tok) {
     if (!Invalid)
       Callbacks->Ident(Tok.getLocation(), Str);
   }
-}
-
-/// Handle a #public directive.
-void Preprocessor::HandleMacroPublicDirective(Token &Tok) {
-  Token MacroNameTok;
-  ReadMacroName(MacroNameTok, MU_Undef);
-
-  // Error reading macro name?  If so, diagnostic already issued.
-  if (MacroNameTok.is(tok::eod))
-    return;
-
-  // Check to see if this is the last token on the #__public_macro line.
-  CheckEndOfDirective("__public_macro");
-
-  IdentifierInfo *II = MacroNameTok.getIdentifierInfo();
-  // Okay, we finally have a valid identifier to undef.
-  MacroDirective *MD = getLocalMacroDirective(II);
-
-  // If the macro is not defined, this is an error.
-  if (!MD) {
-    Diag(MacroNameTok, diag::err_pp_visibility_non_macro) << II;
-    return;
-  }
-
-  // Note that this macro has now been exported.
-  appendMacroDirective(II, AllocateVisibilityMacroDirective(
-                                MacroNameTok.getLocation(), /*isPublic=*/true));
-}
-
-/// Handle a #private directive.
-void Preprocessor::HandleMacroPrivateDirective() {
-  Token MacroNameTok;
-  ReadMacroName(MacroNameTok, MU_Undef);
-
-  // Error reading macro name?  If so, diagnostic already issued.
-  if (MacroNameTok.is(tok::eod))
-    return;
-
-  // Check to see if this is the last token on the #__private_macro line.
-  CheckEndOfDirective("__private_macro");
-
-  IdentifierInfo *II = MacroNameTok.getIdentifierInfo();
-  // Okay, we finally have a valid identifier to undef.
-  MacroDirective *MD = getLocalMacroDirective(II);
-
-  // If the macro is not defined, this is an error.
-  if (!MD) {
-    Diag(MacroNameTok, diag::err_pp_visibility_non_macro) << II;
-    return;
-  }
-
-  // Note that this macro has now been marked private.
-  appendMacroDirective(II, AllocateVisibilityMacroDirective(
-                               MacroNameTok.getLocation(), /*isPublic=*/false));
 }
 
 //===----------------------------------------------------------------------===//

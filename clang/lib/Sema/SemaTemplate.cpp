@@ -832,30 +832,13 @@ bool Sema::DiagnoseUninstantiableTemplate(SourceLocation PointOfInstantiation,
                                           const NamedDecl *Pattern,
                                           const NamedDecl *PatternDef,
                                           TemplateSpecializationKind TSK,
-                                          bool Complain, bool *Unreachable) {
+                                          bool Complain) {
   assert(isa<TagDecl>(Instantiation) || isa<FunctionDecl>(Instantiation) ||
          isa<VarDecl>(Instantiation));
 
-  bool IsEntityBeingDefined = false;
-  if (const TagDecl *TD = dyn_cast_or_null<TagDecl>(PatternDef))
-    IsEntityBeingDefined = TD->isBeingDefined();
-
-  if (PatternDef && !IsEntityBeingDefined) {
-    NamedDecl *SuggestedDef = nullptr;
-    if (!hasReachableDefinition(const_cast<NamedDecl *>(PatternDef),
-                                &SuggestedDef,
-                                /*OnlyNeedComplete*/ false)) {
-      if (Unreachable)
-        *Unreachable = true;
-      // If we're allowed to diagnose this and recover, do so.
-      bool Recover = Complain && !isSFINAEContext();
-      if (Complain)
-        diagnoseMissingImport(PointOfInstantiation, SuggestedDef,
-                              Sema::MissingImportKind::Definition, Recover);
-      return !Recover;
-    }
+  if (PatternDef && !(isa<TagDecl>(PatternDef) &&
+                      cast<TagDecl>(PatternDef)->isBeingDefined()))
     return false;
-  }
 
   if (!Complain || (PatternDef && PatternDef->isInvalidDecl()))
     return true;
@@ -2169,22 +2152,9 @@ DeclResult Sema::CheckClassTemplate(
     // Check for redefinition of this class template.
     if (TUK == TagUseKind::Definition) {
       if (TagDecl *Def = PrevRecordDecl->getDefinition()) {
-        // If we have a prior definition that is not visible, treat this as
-        // simply making that previous definition visible.
-        NamedDecl *Hidden = nullptr;
-        bool HiddenDefVisible = false;
-        if (SkipBody &&
-            isRedefinitionAllowedFor(Def, NameLoc, &Hidden, HiddenDefVisible)) {
+        if (SkipBody && isRedefinitionAllowedFor(Def, NameLoc)) {
           SkipBody->ShouldSkip = true;
           SkipBody->Previous = Def;
-          if (!HiddenDefVisible && Hidden) {
-            auto *Tmpl =
-                cast<CXXRecordDecl>(Hidden)->getDescribedClassTemplate();
-            assert(Tmpl && "original definition of a class template is not a "
-                           "class template?");
-            makeMergedDefinitionVisible(Hidden);
-            makeMergedDefinitionVisible(Tmpl);
-          }
         } else {
           Diag(NameLoc, diag::err_redefinition) << Name;
           Diag(Def->getLocation(), diag::note_previous_definition);
@@ -2269,8 +2239,6 @@ DeclResult Sema::CheckClassTemplate(
 
   NewClass->setDescribedClassTemplate(NewTemplate);
 
-  if (ModulePrivateLoc.isValid())
-    NewTemplate->setModulePrivate();
 
   if (IsMemberSpecialization) {
     assert(PrevClassTemplate &&
@@ -2499,7 +2467,7 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
         assert(!NewTypeParm->hasDefaultArgument() &&
                "Parameter packs can't have a default argument!");
         SawParameterPack = true;
-      } else if (OldTypeParm && hasVisibleDefaultArgument(OldTypeParm) &&
+      } else if (OldTypeParm && OldTypeParm->hasDefaultArgument() &&
                  NewTypeParm->hasDefaultArgument() &&
                  (!SkipBody || !SkipBody->ShouldSkip)) {
         OldDefaultLoc = OldTypeParm->getDefaultArgumentLoc();
@@ -2555,7 +2523,7 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
                "Parameter packs can't have a default argument!");
         if (!NewNonTypeParm->isPackExpansion())
           SawParameterPack = true;
-      } else if (OldNonTypeParm && hasVisibleDefaultArgument(OldNonTypeParm) &&
+      } else if (OldNonTypeParm && OldNonTypeParm->hasDefaultArgument() &&
                  NewNonTypeParm->hasDefaultArgument() &&
                  (!SkipBody || !SkipBody->ShouldSkip)) {
         OldDefaultLoc = OldNonTypeParm->getDefaultArgumentLoc();
@@ -2605,8 +2573,7 @@ bool Sema::CheckTemplateParameterList(TemplateParameterList *NewParams,
                "Parameter packs can't have a default argument!");
         if (!NewTemplateParm->isPackExpansion())
           SawParameterPack = true;
-      } else if (OldTemplateParm &&
-                 hasVisibleDefaultArgument(OldTemplateParm) &&
+      } else if (OldTemplateParm && OldTemplateParm->hasDefaultArgument() &&
                  NewTemplateParm->hasDefaultArgument() &&
                  (!SkipBody || !SkipBody->ShouldSkip)) {
         OldDefaultLoc = OldTemplateParm->getDefaultArgument().getLocation();
@@ -4315,7 +4282,7 @@ void Sema::CheckDeductionGuideTemplate(FunctionTemplateDecl *TD) {
   for (unsigned I = 0; I != TemplateParams->size(); ++I) {
     // A parameter pack is deducible (to an empty pack).
     auto *Param = TemplateParams->getParam(I);
-    if (Param->isParameterPack() || hasVisibleDefaultArgument(Param))
+    if (Param->isParameterPack() || templateParameterHasDefaultArgument(Param))
       DeducibleParams[I] = true;
   }
 
@@ -4616,7 +4583,6 @@ Sema::CheckVarTemplateId(VarTemplateDecl *Template, SourceLocation TemplateLoc,
   llvm::FoldingSetInsertToken InsertToken;
   if (VarTemplateSpecializationDecl *Spec =
           Template->findSpecialization(CTAI.CanonicalConverted, InsertToken)) {
-    checkSpecializationReachability(TemplateNameLoc, Spec);
     if (Spec->getType()->isUndeducedType()) {
       if (ParsingInitForAutoVars.count(Spec))
         Diag(TemplateNameLoc,
@@ -4761,8 +4727,6 @@ Sema::CheckVarTemplateId(VarTemplateDecl *Template, SourceLocation TemplateLoc,
   if (VarTemplatePartialSpecializationDecl *D =
           dyn_cast<VarTemplatePartialSpecializationDecl>(InstantiationPattern))
     Decl->setInstantiationOf(D, PartialSpecArgs);
-
-  checkSpecializationReachability(TemplateNameLoc, Decl);
 
   assert(Decl && "No variable template specialization?");
   return Decl;
@@ -5426,7 +5390,7 @@ TemplateArgumentLoc Sema::SubstDefaultTemplateArgumentIfAvailable(
   HasDefaultArg = false;
 
   if (TemplateTypeParmDecl *TypeParm = dyn_cast<TemplateTypeParmDecl>(Param)) {
-    if (!hasReachableDefaultArgument(TypeParm))
+    if (!TypeParm->hasDefaultArgument())
       return TemplateArgumentLoc();
 
     HasDefaultArg = true;
@@ -5440,7 +5404,7 @@ TemplateArgumentLoc Sema::SubstDefaultTemplateArgumentIfAvailable(
 
   if (NonTypeTemplateParmDecl *NonTypeParm
         = dyn_cast<NonTypeTemplateParmDecl>(Param)) {
-    if (!hasReachableDefaultArgument(NonTypeParm))
+    if (!NonTypeParm->hasDefaultArgument())
       return TemplateArgumentLoc();
 
     HasDefaultArg = true;
@@ -5454,7 +5418,7 @@ TemplateArgumentLoc Sema::SubstDefaultTemplateArgumentIfAvailable(
 
   TemplateTemplateParmDecl *TempTempParm
     = cast<TemplateTemplateParmDecl>(Param);
-  if (!hasReachableDefaultArgument(TempTempParm))
+  if (!TempTempParm->hasDefaultArgument())
     return TemplateArgumentLoc();
 
   HasDefaultArg = true;
@@ -5787,30 +5751,8 @@ bool Sema::CheckTemplateArgument(NamedDecl *Param, TemplateArgumentLoc &ArgLoc,
 }
 
 /// Diagnose a missing template argument.
-template <typename TemplateParmDecl>
 static void diagnoseMissingArgument(Sema &S, SourceLocation Loc,
-                                    TemplateDecl *TD,
-                                    const TemplateParmDecl *D) {
-  // Dig out the most recent declaration of the template parameter; there may be
-  // declarations of the template that are more recent than TD.
-  D = cast<TemplateParmDecl>(cast<TemplateDecl>(TD->getMostRecentDecl())
-                                 ->getTemplateParameters()
-                                 ->getParam(D->getIndex()));
-
-  // If there's a default argument that's not reachable, diagnose that we're
-  // missing a module import.
-  llvm::SmallVector<Module*, 8> Modules;
-  if (D->hasDefaultArgument() && !S.hasReachableDefaultArgument(D, &Modules)) {
-    S.diagnoseMissingImport(Loc, cast<NamedDecl>(TD),
-                            D->getDefaultArgumentLoc(), Modules,
-                            Sema::MissingImportKind::DefaultArgument,
-                            /*Recover*/true);
-    return;
-  }
-
-  // FIXME: If there's a more recent default argument that *is* visible,
-  // diagnose that it was declared too late.
-
+                                    TemplateDecl *TD) {
   TemplateParameterList *Params = TD->getTemplateParameters();
 
   S.Diag(Loc, diag::err_template_arg_list_different_arity)
@@ -6092,15 +6034,8 @@ bool Sema::CheckTemplateArgumentList(
         *Param, CTAI.SugaredConverted, CTAI.CanonicalConverted, HasDefaultArg);
 
     if (Arg.getArgument().isNull()) {
-      if (!HasDefaultArg) {
-        if (auto *TTP = dyn_cast<TemplateTypeParmDecl>(*Param))
-          diagnoseMissingArgument(*this, TemplateLoc, Template, TTP);
-        else if (auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(*Param))
-          diagnoseMissingArgument(*this, TemplateLoc, Template, NTTP);
-        else
-          diagnoseMissingArgument(*this, TemplateLoc, Template,
-                                  cast<TemplateTemplateParmDecl>(*Param));
-      }
+      if (!HasDefaultArg)
+        diagnoseMissingArgument(*this, TemplateLoc, Template);
       return true;
     }
 
@@ -9036,15 +8971,9 @@ DeclResult Sema::ActOnClassTemplateSpecialization(
   // Check that this isn't a redefinition of this specialization.
   if (TUK == TagUseKind::Definition) {
     RecordDecl *Def = Specialization->getDefinition();
-    NamedDecl *Hidden = nullptr;
-    bool HiddenDefVisible = false;
-    if (Def && SkipBody &&
-        isRedefinitionAllowedFor(Def, TemplateNameLoc, &Hidden,
-                                 HiddenDefVisible)) {
+    if (Def && SkipBody && isRedefinitionAllowedFor(Def, TemplateNameLoc)) {
       SkipBody->ShouldSkip = true;
       SkipBody->Previous = Def;
-      if (!HiddenDefVisible && Hidden)
-        makeMergedDefinitionVisible(Hidden);
     } else if (Def) {
       SourceRange Range(TemplateNameLoc, RAngleLoc);
       Diag(TemplateNameLoc, diag::err_redefinition) << Specialization << Range;
@@ -9260,8 +9189,7 @@ void Sema::CheckConceptRedefinition(ConceptDecl *NewDecl,
     AddToScope = false;
     return;
   }
-  if (hasReachableDefinition(OldConcept) &&
-      IsRedefinitionInModule(NewDecl, OldConcept)) {
+  if (IsRedefinitionInModule(NewDecl, OldConcept)) {
     Diag(NewDecl->getLocation(), diag::err_redefinition)
         << NewDecl->getDeclName();
     notePreviousDefinition(OldConcept, NewDecl->getLocation());
@@ -11674,178 +11602,6 @@ bool Sema::IsInsideALocalClassWithinATemplateFunction() {
     DC = DC->getParent();
   }
   return false;
-}
-
-namespace {
-/// Walk the path from which a declaration was instantiated, and check
-/// that every explicit specialization along that path is visible. This enforces
-/// C++ [temp.expl.spec]/6:
-///
-///   If a template, a member template or a member of a class template is
-///   explicitly specialized then that specialization shall be declared before
-///   the first use of that specialization that would cause an implicit
-///   instantiation to take place, in every translation unit in which such a
-///   use occurs; no diagnostic is required.
-///
-/// and also C++ [temp.class.spec]/1:
-///
-///   A partial specialization shall be declared before the first use of a
-///   class template specialization that would make use of the partial
-///   specialization as the result of an implicit or explicit instantiation
-///   in every translation unit in which such a use occurs; no diagnostic is
-///   required.
-class ExplicitSpecializationVisibilityChecker {
-  Sema &S;
-  SourceLocation Loc;
-  llvm::SmallVector<Module *, 8> Modules;
-  Sema::AcceptableKind Kind;
-
-public:
-  ExplicitSpecializationVisibilityChecker(Sema &S, SourceLocation Loc,
-                                          Sema::AcceptableKind Kind)
-      : S(S), Loc(Loc), Kind(Kind) {}
-
-  void check(NamedDecl *ND) {
-    if (auto *FD = dyn_cast<FunctionDecl>(ND))
-      return checkImpl(FD);
-    if (auto *RD = dyn_cast<CXXRecordDecl>(ND))
-      return checkImpl(RD);
-    if (auto *VD = dyn_cast<VarDecl>(ND))
-      return checkImpl(VD);
-    if (auto *ED = dyn_cast<EnumDecl>(ND))
-      return checkImpl(ED);
-  }
-
-private:
-  void diagnose(NamedDecl *D, bool IsPartialSpec) {
-    auto Kind = IsPartialSpec ? Sema::MissingImportKind::PartialSpecialization
-                              : Sema::MissingImportKind::ExplicitSpecialization;
-    const bool Recover = true;
-
-    // If we got a custom set of modules (because only a subset of the
-    // declarations are interesting), use them, otherwise let
-    // diagnoseMissingImport intelligently pick some.
-    if (Modules.empty())
-      S.diagnoseMissingImport(Loc, D, Kind, Recover);
-    else
-      S.diagnoseMissingImport(Loc, D, D->getLocation(), Modules, Kind, Recover);
-  }
-
-  bool CheckMemberSpecialization(const NamedDecl *D) {
-    return Kind == Sema::AcceptableKind::Visible
-               ? S.hasVisibleMemberSpecialization(D)
-               : S.hasReachableMemberSpecialization(D);
-  }
-
-  bool CheckExplicitSpecialization(const NamedDecl *D) {
-    return Kind == Sema::AcceptableKind::Visible
-               ? S.hasVisibleExplicitSpecialization(D)
-               : S.hasReachableExplicitSpecialization(D);
-  }
-
-  bool CheckDeclaration(const NamedDecl *D) {
-    return Kind == Sema::AcceptableKind::Visible ? S.hasVisibleDeclaration(D)
-                                                 : S.hasReachableDeclaration(D);
-  }
-
-  // Check a specific declaration. There are three problematic cases:
-  //
-  //  1) The declaration is an explicit specialization of a template
-  //     specialization.
-  //  2) The declaration is an explicit specialization of a member of an
-  //     templated class.
-  //  3) The declaration is an instantiation of a template, and that template
-  //     is an explicit specialization of a member of a templated class.
-  //
-  // We don't need to go any deeper than that, as the instantiation of the
-  // surrounding class / etc is not triggered by whatever triggered this
-  // instantiation, and thus should be checked elsewhere.
-  template<typename SpecDecl>
-  void checkImpl(SpecDecl *Spec) {
-    bool IsHiddenExplicitSpecialization = false;
-    TemplateSpecializationKind SpecKind = Spec->getTemplateSpecializationKind();
-    // Some invalid friend declarations are written as specializations but are
-    // instantiated implicitly.
-    if constexpr (std::is_same_v<SpecDecl, FunctionDecl>)
-      SpecKind = Spec->getTemplateSpecializationKindForInstantiation();
-    if (SpecKind == TSK_ExplicitSpecialization) {
-      IsHiddenExplicitSpecialization = Spec->getMemberSpecializationInfo()
-                                           ? !CheckMemberSpecialization(Spec)
-                                           : !CheckExplicitSpecialization(Spec);
-    } else {
-      checkInstantiated(Spec);
-    }
-
-    if (IsHiddenExplicitSpecialization)
-      diagnose(Spec->getMostRecentDecl(), false);
-  }
-
-  void checkInstantiated(FunctionDecl *FD) {
-    if (auto *TD = FD->getPrimaryTemplate())
-      checkTemplate(TD);
-  }
-
-  void checkInstantiated(CXXRecordDecl *RD) {
-    auto *SD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
-    if (!SD)
-      return;
-
-    auto From = SD->getSpecializedTemplateOrPartial();
-    if (auto *TD = dyn_cast<ClassTemplateDecl *>(From))
-      checkTemplate(TD);
-    else if (auto *TD =
-                 dyn_cast<ClassTemplatePartialSpecializationDecl *>(From)) {
-      if (!CheckDeclaration(TD))
-        diagnose(TD, true);
-      checkTemplate(TD);
-    }
-  }
-
-  void checkInstantiated(VarDecl *RD) {
-    auto *SD = dyn_cast<VarTemplateSpecializationDecl>(RD);
-    if (!SD)
-      return;
-
-    auto From = SD->getSpecializedTemplateOrPartial();
-    if (auto *TD = dyn_cast<VarTemplateDecl *>(From))
-      checkTemplate(TD);
-    else if (auto *TD =
-                 dyn_cast<VarTemplatePartialSpecializationDecl *>(From)) {
-      if (!CheckDeclaration(TD))
-        diagnose(TD, true);
-      checkTemplate(TD);
-    }
-  }
-
-  void checkInstantiated(EnumDecl *FD) {}
-
-  template<typename TemplDecl>
-  void checkTemplate(TemplDecl *TD) {
-    if (TD->isMemberSpecialization()) {
-      if (!CheckMemberSpecialization(TD))
-        diagnose(TD->getMostRecentDecl(), false);
-    }
-  }
-};
-} // end anonymous namespace
-
-void Sema::checkSpecializationVisibility(SourceLocation Loc, NamedDecl *Spec) {
-  if (!getLangOpts().Modules)
-    return;
-
-  ExplicitSpecializationVisibilityChecker(*this, Loc,
-                                          Sema::AcceptableKind::Visible)
-      .check(Spec);
-}
-
-void Sema::checkSpecializationReachability(SourceLocation Loc,
-                                           NamedDecl *Spec) {
-  if (!getLangOpts().CPlusPlusModules)
-    return checkSpecializationVisibility(Loc, Spec);
-
-  ExplicitSpecializationVisibilityChecker(*this, Loc,
-                                          Sema::AcceptableKind::Reachable)
-      .check(Spec);
 }
 
 SourceLocation Sema::getTopMostPointOfInstantiation(const NamedDecl *N) const {

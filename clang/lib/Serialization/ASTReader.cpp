@@ -768,57 +768,6 @@ bool SimpleASTReaderListener::ReadPreprocessorOptions(
                                   PP.getLangOpts(), OptionValidateNone);
 }
 
-/// Check that the specified and the existing module cache paths are equivalent.
-///
-/// \param Diags If non-null, produce diagnostics for any mismatches incurred.
-/// \returns true when the module cache paths differ.
-static bool checkModuleCachePath(FileManager &FileMgr, StringRef ContextHash,
-                                 StringRef ExistingSpecificModuleCachePath,
-                                 StringRef ASTFilename,
-                                 DiagnosticsEngine *Diags,
-                                 const LangOptions &LangOpts,
-                                 const PreprocessorOptions &PPOpts,
-                                 const HeaderSearchOptions &HSOpts,
-                                 const HeaderSearchOptions &ASTFileHSOpts) {
-  std::string SpecificModuleCachePath = createSpecificModuleCachePath(
-      FileMgr, ASTFileHSOpts.ModuleCachePath, ASTFileHSOpts.DisableModuleHash,
-      std::string(ContextHash));
-
-  if (!LangOpts.Modules || PPOpts.AllowPCHWithDifferentModulesCachePath ||
-      SpecificModuleCachePath == ExistingSpecificModuleCachePath)
-    return false;
-  auto EqualOrErr = FileMgr.getVirtualFileSystem().equivalent(
-      SpecificModuleCachePath, ExistingSpecificModuleCachePath);
-  if (EqualOrErr && *EqualOrErr)
-    return false;
-  if (Diags) {
-    // If the module cache arguments provided from the command line are the
-    // same, the mismatch must come from other arguments of the configuration
-    // and not directly the cache path.
-    EqualOrErr = FileMgr.getVirtualFileSystem().equivalent(
-        ASTFileHSOpts.ModuleCachePath, HSOpts.ModuleCachePath);
-    if (EqualOrErr && *EqualOrErr)
-      Diags->Report(clang::diag::warn_ast_file_config_mismatch) << ASTFilename;
-    else
-      Diags->Report(diag::err_ast_file_modulecache_mismatch)
-          << SpecificModuleCachePath << ExistingSpecificModuleCachePath
-          << ASTFilename;
-  }
-  return true;
-}
-
-bool PCHValidator::ReadHeaderSearchOptions(const HeaderSearchOptions &HSOpts,
-                                           StringRef ASTFilename,
-                                           StringRef ContextHash,
-                                           bool Complain) {
-  const HeaderSearch &HeaderSearchInfo = PP.getHeaderSearchInfo();
-  return checkModuleCachePath(Reader.getFileManager(), ContextHash,
-                              HeaderSearchInfo.getSpecificModuleCachePath(),
-                              ASTFilename, Complain ? &Reader.Diags : nullptr,
-                              PP.getLangOpts(), PP.getPreprocessorOpts(),
-                              HeaderSearchInfo.getHeaderSearchOpts(), HSOpts);
-}
-
 void PCHValidator::ReadCounter(const ModuleFile &M, uint32_t Value) {
   PP.setCounterValue(Value);
 }
@@ -1028,8 +977,7 @@ IdentifierInfo *ASTIdentifierLookupTrait::ReadData(const internal_key_type& k,
     II = &Reader.getIdentifierTable().getOwn(k);
     KnownII = II;
   }
-  bool IsModule = Reader.getPreprocessor().getCurrentModule() != nullptr;
-  markIdentifierFromAST(Reader, *II, IsModule);
+  markIdentifierFromAST(Reader, *II, /*IsModule=*/false);
   Reader.markIdentifierUpToDate(II);
 
   IdentifierID ID = Reader.getGlobalIdentifierID(F, RawID);
@@ -1455,11 +1403,6 @@ bool ASTReader::ReadSpecializations(ModuleFile &M, BitstreamCursor &Cursor,
 
 void ASTReader::Error(StringRef Msg) const {
   Error(diag::err_fe_ast_file_malformed, Msg);
-  if (PP.getLangOpts().Modules &&
-      !PP.getHeaderSearchInfo().getSpecificModuleCachePath().empty()) {
-    Diag(diag::note_module_cache_path)
-        << PP.getHeaderSearchInfo().getSpecificModuleCachePath();
-  }
 }
 
 void ASTReader::Error(unsigned DiagID, StringRef Arg1, StringRef Arg2,
@@ -2302,11 +2245,7 @@ void ASTReader::updateOutOfDateIdentifier(const IdentifierInfo &II) {
   // Note that we are loading an identifier.
   Deserializing AnIdentifier(this);
 
-  unsigned PriorGeneration = 0;
-  if (getContext().getLangOpts().Modules)
-    PriorGeneration = IdentifierGeneration[&II];
-
-  IdentifierLookupVisitor Visitor(II.getName(), PriorGeneration,
+  IdentifierLookupVisitor Visitor(II.getName(), /*PriorGeneration=*/0,
                                   NumIdentifierLookups,
                                   NumIdentifierLookupHits);
   ModuleMgr.visit(Visitor);
@@ -2318,10 +2257,6 @@ void ASTReader::markIdentifierUpToDate(const IdentifierInfo *II) {
     return;
 
   const_cast<IdentifierInfo *>(II)->setOutOfDate(false);
-
-  // Update the generation for this identifier.
-  if (getContext().getLangOpts().Modules)
-    IdentifierGeneration[II] = getGeneration();
 }
 
 MacroID ASTReader::ReadMacroID(ModuleFile &F, const RecordDataImpl &Record,
@@ -5052,8 +4987,6 @@ namespace {
     const CodeGenOptions &ExistingCGOpts;
     const TargetOptions &ExistingTargetOpts;
     const PreprocessorOptions &ExistingPPOpts;
-    const HeaderSearchOptions &ExistingHSOpts;
-    std::string ExistingSpecificModuleCachePath;
     FileManager &FileMgr;
     bool StrictOptionMatches;
 
@@ -5062,14 +4995,11 @@ namespace {
                        const CodeGenOptions &ExistingCGOpts,
                        const TargetOptions &ExistingTargetOpts,
                        const PreprocessorOptions &ExistingPPOpts,
-                       const HeaderSearchOptions &ExistingHSOpts,
-                       StringRef ExistingSpecificModuleCachePath,
                        FileManager &FileMgr, bool StrictOptionMatches)
         : ExistingLangOpts(ExistingLangOpts), ExistingCGOpts(ExistingCGOpts),
           ExistingTargetOpts(ExistingTargetOpts),
-          ExistingPPOpts(ExistingPPOpts), ExistingHSOpts(ExistingHSOpts),
-          ExistingSpecificModuleCachePath(ExistingSpecificModuleCachePath),
-          FileMgr(FileMgr), StrictOptionMatches(StrictOptionMatches) {}
+          ExistingPPOpts(ExistingPPOpts), FileMgr(FileMgr),
+          StrictOptionMatches(StrictOptionMatches) {}
 
     bool ReadLanguageOptions(const LangOptions &LangOpts,
                              StringRef ModuleFilename, bool Complain,
@@ -5090,14 +5020,6 @@ namespace {
                            bool AllowCompatibleDifferences) override {
       return checkTargetOptions(TargetOpts, ExistingTargetOpts, ModuleFilename,
                                 nullptr, AllowCompatibleDifferences);
-    }
-
-    bool ReadHeaderSearchOptions(const HeaderSearchOptions &HSOpts,
-                                 StringRef ASTFilename, StringRef ContextHash,
-                                 bool Complain) override {
-      return checkModuleCachePath(
-          FileMgr, ContextHash, ExistingSpecificModuleCachePath, ASTFilename,
-          nullptr, ExistingLangOpts, ExistingPPOpts, ExistingHSOpts, HSOpts);
     }
 
     bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
@@ -5394,10 +5316,8 @@ bool ASTReader::isAcceptableASTFile(
     const InMemoryModuleCache &ModCache,
     const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
     const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
-    const PreprocessorOptions &PPOpts, const HeaderSearchOptions &HSOpts,
-    StringRef SpecificModuleCachePath, bool RequireStrictOptionMatches) {
-  SimplePCHValidator validator(LangOpts, CGOpts, TargetOpts, PPOpts, HSOpts,
-                               SpecificModuleCachePath, FileMgr,
+    const PreprocessorOptions &PPOpts, bool RequireStrictOptionMatches) {
+  SimplePCHValidator validator(LangOpts, CGOpts, TargetOpts, PPOpts, FileMgr,
                                RequireStrictOptionMatches);
   return !readASTFileControlBlock(Filename, FileMgr, ModCache, PCHContainerRdr,
                                   validator,
@@ -5756,8 +5676,6 @@ bool ASTReader::ParseLanguageOptions(const RecordData &Record,
 
   for (unsigned N = Record[Idx++]; N; --N)
     LangOpts.ModuleFeatures.push_back(ReadString(Record, Idx));
-
-  LangOpts.CurrentModule = ReadString(Record, Idx);
 
   // Comment options.
   for (unsigned N = Record[Idx++]; N; --N) {
@@ -7996,14 +7914,6 @@ void ASTReader::UpdateSema() {
     }
   }
 
-  // For non-modular AST files, restore visiblity of modules.
-  for (auto &Import : PendingImportedModulesSema) {
-    if (Import.ImportLoc.isInvalid())
-      continue;
-    if (Module *Imported = getSubmodule(Import.ID)) {
-      SemaObj->makeModuleVisible(Imported, Import.ImportLoc);
-    }
-  }
   PendingImportedModulesSema.clear();
 }
 
@@ -8368,8 +8278,7 @@ IdentifierInfo *ASTReader::DecodeIdentifierInfo(IdentifierID ID) {
     auto Key = Trait.ReadKey(Data, KeyDataLen.first);
     auto &II = PP.getIdentifierTable().get(Key);
     IdentifiersLoaded[Index] = &II;
-    bool IsModule = getPreprocessor().getCurrentModule() != nullptr;
-    markIdentifierFromAST(*this, II, IsModule);
+    markIdentifierFromAST(*this, II, /*IsModule=*/false);
     if (DeserializationListener)
       DeserializationListener->IdentifierRead(ID, &II);
   }
@@ -9221,38 +9130,11 @@ void ASTReader::finishPendingActions() {
                                PBEnd = PendingBodies.end();
        PB != PBEnd; ++PB) {
     if (FunctionDecl *FD = dyn_cast<FunctionDecl>(PB->first)) {
-      // FIXME: Check for =delete/=default?
-      const FunctionDecl *Defn = nullptr;
-      if (!getContext().getLangOpts().Modules || !FD->hasBody(Defn)) {
-        FD->setLazyBody(PB->second);
-      } else {
-        auto *NonConstDefn = const_cast<FunctionDecl*>(Defn);
-        mergeDefinitionVisibility(NonConstDefn, FD);
-
-        if (!FD->isLateTemplateParsed() &&
-            !NonConstDefn->isLateTemplateParsed() &&
-            // We only perform ODR checks for decls not in the explicit
-            // global module fragment.
-            !shouldSkipCheckingODR(FD) &&
-            !shouldSkipCheckingODR(NonConstDefn) &&
-            FD->getODRHash() != NonConstDefn->getODRHash()) {
-          if (!isa<CXXMethodDecl>(FD)) {
-            PendingFunctionOdrMergeFailures[FD].push_back(NonConstDefn);
-          } else if (FD->getLexicalParent()->isFileContext() &&
-                     NonConstDefn->getLexicalParent()->isFileContext()) {
-            // Only diagnose out-of-line method definitions.  If they are
-            // in class definitions, then an error will be generated when
-            // processing the class bodies.
-            PendingFunctionOdrMergeFailures[FD].push_back(NonConstDefn);
-          }
-        }
-      }
+      FD->setLazyBody(PB->second);
       continue;
     }
 
-    ObjCMethodDecl *MD = cast<ObjCMethodDecl>(PB->first);
-    if (!getContext().getLangOpts().Modules || !MD->hasBody())
-      MD->setLazyBody(PB->second);
+    cast<ObjCMethodDecl>(PB->first)->setLazyBody(PB->second);
   }
   PendingBodies.clear();
 

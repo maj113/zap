@@ -333,9 +333,6 @@ public:
                                StringRef ModuleFilename, bool ReadMacros,
                                bool Complain,
                                std::string &SuggestedPredefines) override;
-  bool ReadHeaderSearchOptions(const HeaderSearchOptions &HSOpts,
-                               StringRef ModuleFilename, StringRef ContextHash,
-                               bool Complain) override;
   void ReadCounter(const serialization::ModuleFile &M, uint32_t Value) override;
 };
 
@@ -1815,8 +1812,7 @@ public:
       const InMemoryModuleCache &ModCache,
       const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
       const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
-      const PreprocessorOptions &PPOpts, const HeaderSearchOptions &HSOpts,
-      StringRef SpecificModuleCachePath,
+      const PreprocessorOptions &PPOpts,
       bool RequireStrictOptionMatches = false);
 
   /// Returns the suggested contents of the predefines buffer,
@@ -2455,8 +2451,7 @@ private:
 };
 
 inline bool shouldSkipCheckingODR(const Decl *D) {
-  return D->getASTContext().getLangOpts().SkipODRCheckInGMF &&
-         (D->isFromGlobalModule() || D->isFromHeaderUnit());
+  return D->isFromGlobalModule() || D->isFromHeaderUnit();
 }
 
 /// Calculate a hash value for the primary module name of the given module.

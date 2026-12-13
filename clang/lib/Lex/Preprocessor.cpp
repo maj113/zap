@@ -369,20 +369,6 @@ SourceLocation Preprocessor::SplitToken(SourceLocation Loc, unsigned Length) {
   return SM.createTokenSplitLoc(Spelling, Loc, Loc.getLocWithOffset(Length));
 }
 
-Module *Preprocessor::getCurrentModule() {
-  if (!getLangOpts().isCompilingModule())
-    return nullptr;
-
-  return getHeaderSearchInfo().lookupModule(getLangOpts().CurrentModule);
-}
-
-Module *Preprocessor::getCurrentModuleImplementation() {
-  if (!getLangOpts().isCompilingModuleImplementation())
-    return nullptr;
-
-  return getHeaderSearchInfo().lookupModule(getLangOpts().ModuleName);
-}
-
 //===----------------------------------------------------------------------===//
 // Preprocessor Initialization Methods
 //===----------------------------------------------------------------------===//

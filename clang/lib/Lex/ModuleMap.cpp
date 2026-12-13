@@ -247,47 +247,6 @@ OptionalFileEntryRef ModuleMap::findHeader(
   return NormalHdrFile;
 }
 
-/// Determine whether the given file name is the name of a builtin
-/// header, supplied by Clang to replace, override, or augment existing system
-/// headers.
-static bool isBuiltinHeaderName(StringRef FileName) {
-  return llvm::StringSwitch<bool>(FileName)
-           .Case("float.h", true)
-           .Case("iso646.h", true)
-           .Case("limits.h", true)
-           .Case("stdalign.h", true)
-           .Case("stdarg.h", true)
-           .Case("stdatomic.h", true)
-           .Case("stdbool.h", true)
-           .Case("stdckdint.h", true)
-           .Case("stdcountof.h", true)
-           .Case("stddef.h", true)
-           .Case("stdint.h", true)
-           .Case("tgmath.h", true)
-           .Case("unwind.h", true)
-           .Default(false);
-}
-
-/// Determine whether the given module name is the name of a builtin
-/// module that is cyclic with a system module  on some platforms.
-static bool isBuiltInModuleName(StringRef ModuleName) {
-  return llvm::StringSwitch<bool>(ModuleName)
-           .Case("_Builtin_float", true)
-           .Case("_Builtin_inttypes", true)
-           .Case("_Builtin_iso646", true)
-           .Case("_Builtin_limits", true)
-           .Case("_Builtin_stdalign", true)
-           .Case("_Builtin_stdarg", true)
-           .Case("_Builtin_stdatomic", true)
-           .Case("_Builtin_stdbool", true)
-           .Case("_Builtin_stddef", true)
-           .Case("_Builtin_stdint", true)
-           .Case("_Builtin_stdnoreturn", true)
-           .Case("_Builtin_tgmath", true)
-           .Case("_Builtin_unwind", true)
-           .Default(false);
-}
-
 void ModuleMap::resolveHeader(Module *Mod,
                               const Module::UnresolvedHeaderDirective &Header,
                               bool &NeedsFramework) {
@@ -309,9 +268,6 @@ void ModuleMap::resolveHeader(Module *Mod,
       addHeader(Mod, H, headerKindToRole(Header.Kind), /*Imported=*/false,
                 Header.FileNameLoc);
     }
-  } else if (Header.HasBuiltinHeader && !Header.Size && !Header.ModTime) {
-    // There's a builtin header but no corresponding on-disk header. Assume
-    // this was supposed to modularize the builtin header alone.
   } else if (Header.Kind == Module::HK_Excluded) {
     // Ignore missing excluded header files. They're optional anyway.
   } else {
@@ -325,30 +281,6 @@ void ModuleMap::resolveHeader(Module *Mod,
     if (!Header.Size && !Header.ModTime)
       Mod->markUnavailable(/*Unimportable=*/false);
   }
-}
-
-bool ModuleMap::resolveAsBuiltinHeader(
-    Module *Mod, const Module::UnresolvedHeaderDirective &Header) {
-  if (Header.Kind == Module::HK_Excluded ||
-      llvm::sys::path::is_absolute(Header.FileName) ||
-      Mod->isPartOfFramework() || !Mod->IsSystem || Header.IsUmbrella ||
-      !BuiltinIncludeDir || BuiltinIncludeDir == Mod->Directory ||
-      !LangOpts.BuiltinHeadersInSystemModules || !isBuiltinHeaderName(Header.FileName))
-    return false;
-
-  // This is a system module with a top-level header. This header
-  // may have a counterpart (or replacement) in the set of headers
-  // supplied by Clang. Find that builtin header.
-  SmallString<128> Path;
-  llvm::sys::path::append(Path, BuiltinIncludeDir->getName(), Header.FileName);
-  auto File = SourceMgr.getFileManager().getOptionalFileRef(Path);
-  if (!File)
-    return false;
-
-  Module::Header H = {Header.FileName, Header.FileName, *File};
-  auto Role = headerKindToRole(Header.Kind);
-  addHeader(Mod, H, Role);
-  return true;
 }
 
 ModuleMap::ModuleMap(SourceManager &SourceMgr, DiagnosticsEngine &Diags,
@@ -403,27 +335,9 @@ static StringRef sanitizeFilenameAsIdentifier(StringRef Name,
   return Name;
 }
 
-bool ModuleMap::isBuiltinHeader(FileEntryRef File) {
-  return File.getDir() == BuiltinIncludeDir && LangOpts.BuiltinHeadersInSystemModules &&
-         isBuiltinHeaderName(llvm::sys::path::filename(File.getName()));
-}
-
-bool ModuleMap::shouldImportRelativeToBuiltinIncludeDir(StringRef FileName,
-                                                        Module *Module) const {
-  return LangOpts.BuiltinHeadersInSystemModules && BuiltinIncludeDir &&
-         Module->IsSystem && !Module->isPartOfFramework() &&
-         isBuiltinHeaderName(FileName);
-}
-
 ModuleMap::HeadersMap::iterator ModuleMap::findKnownHeader(FileEntryRef File) {
   resolveHeaderDirectives(File);
-  HeadersMap::iterator Known = Headers.find(File);
-  if (HeaderInfo.getHeaderSearchOpts().ImplicitModuleMaps &&
-      Known == Headers.end() && ModuleMap::isBuiltinHeader(File)) {
-    HeaderInfo.loadTopLevelSystemModules();
-    return Headers.find(File);
-  }
-  return Known;
+  return Headers.find(File);
 }
 
 ModuleMap::KnownHeader ModuleMap::findHeaderInUmbrellaDirs(
@@ -504,9 +418,6 @@ ModuleMap::KnownHeader ModuleMap::findModuleForHeader(FileEntryRef File,
       // Cannot use a module if the header is excluded in it.
       if (!AllowExcluded && H.getRole() == ModuleMap::ExcludedHeader)
         continue;
-      // Prefer a header from the source module over all others.
-      if (H.getModule()->getTopLevelModule() == SourceModule)
-        return MakeResult(H);
       if (!Result || isBetterKnownHeader(H, Result))
         Result = H;
     }
@@ -779,119 +690,9 @@ Module *ModuleMap::createModule(StringRef Name, Module *Parent,
       Module(ModuleConstructorTag{}, Name, SourceLocation(), Parent,
              IsFramework, IsExplicit, NumCreatedModules++);
   if (!Parent) {
-    if (LangOpts.CurrentModule == Name)
-      SourceModule = Result;
     Modules[Name] = Result;
     ModuleScopeIDs[Result] = CurrentModuleScopeID;
   }
-  return Result;
-}
-
-Module *ModuleMap::createGlobalModuleFragmentForModuleUnit(SourceLocation Loc,
-                                                           Module *Parent) {
-  auto *Result = new (ModulesAlloc.Allocate()) Module(
-      ModuleConstructorTag{}, "<global>", Loc, Parent, /*IsFramework=*/false,
-      /*IsExplicit=*/true, NumCreatedModules++);
-  Result->Kind = Module::ExplicitGlobalModuleFragment;
-  // If the created module isn't owned by a parent, send it to PendingSubmodules
-  // to wait for its parent.
-  if (!Result->Parent)
-    PendingSubmodules.emplace_back(Result);
-  return Result;
-}
-
-Module *
-ModuleMap::createImplicitGlobalModuleFragmentForModuleUnit(SourceLocation Loc,
-                                                           Module *Parent) {
-  assert(Parent && "We should only create an implicit global module fragment "
-                   "in a module purview");
-  // Note: Here the `IsExplicit` parameter refers to the semantics in clang
-  // modules. All the non-explicit submodules in clang modules will be exported
-  // too. Here we simplify the implementation by using the concept.
-  auto *Result = new (ModulesAlloc.Allocate())
-      Module(ModuleConstructorTag{}, "<implicit global>", Loc, Parent,
-             /*IsFramework=*/false, /*IsExplicit=*/false, NumCreatedModules++);
-  Result->Kind = Module::ImplicitGlobalModuleFragment;
-  return Result;
-}
-
-Module *
-ModuleMap::createPrivateModuleFragmentForInterfaceUnit(Module *Parent,
-                                                       SourceLocation Loc) {
-  auto *Result = new (ModulesAlloc.Allocate()) Module(
-      ModuleConstructorTag{}, "<private>", Loc, Parent, /*IsFramework=*/false,
-      /*IsExplicit=*/true, NumCreatedModules++);
-  Result->Kind = Module::PrivateModuleFragment;
-  return Result;
-}
-
-Module *ModuleMap::createModuleUnitWithKind(SourceLocation Loc, StringRef Name,
-                                            Module::ModuleKind Kind) {
-  auto *Result = new (ModulesAlloc.Allocate())
-      Module(ModuleConstructorTag{}, Name, Loc, nullptr, /*IsFramework=*/false,
-             /*IsExplicit=*/false, NumCreatedModules++);
-  Result->Kind = Kind;
-
-  // Reparent any current global module fragment as a submodule of this module.
-  for (auto &Submodule : PendingSubmodules)
-    Submodule->setParent(Result);
-  PendingSubmodules.clear();
-  return Result;
-}
-
-Module *ModuleMap::createModuleForInterfaceUnit(SourceLocation Loc,
-                                                StringRef Name) {
-  assert(LangOpts.CurrentModule == Name && "module name mismatch");
-  assert(!Modules[Name] && "redefining existing module");
-
-  auto *Result =
-      createModuleUnitWithKind(Loc, Name, Module::ModuleInterfaceUnit);
-  Modules[Name] = SourceModule = Result;
-
-  // Mark the main source file as being within the newly-created module so that
-  // declarations and macros are properly visibility-restricted to it.
-  auto MainFile = SourceMgr.getFileEntryRefForID(SourceMgr.getMainFileID());
-  assert(MainFile && "no input file for module interface");
-  Headers[*MainFile].push_back(KnownHeader(Result, PrivateHeader));
-
-  return Result;
-}
-
-Module *ModuleMap::createModuleForImplementationUnit(SourceLocation Loc,
-                                                     StringRef Name) {
-  assert(LangOpts.CurrentModule == Name && "module name mismatch");
-  // The interface for this implementation must exist and be loaded.
-  assert(Modules[Name] && Modules[Name]->Kind == Module::ModuleInterfaceUnit &&
-         "creating implementation module without an interface");
-
-  // Create an entry in the modules map to own the implementation unit module.
-  // User module names must not start with a period (so that this cannot clash
-  // with any legal user-defined module name).
-  StringRef IName = ".ImplementationUnit";
-  assert(!Modules[IName] && "multiple implementation units?");
-
-  auto *Result =
-      createModuleUnitWithKind(Loc, Name, Module::ModuleImplementationUnit);
-  Modules[IName] = SourceModule = Result;
-
-  // Check that the main file is present.
-  assert(SourceMgr.getFileEntryForID(SourceMgr.getMainFileID()) &&
-         "no input file for module implementation");
-
-  return Result;
-}
-
-Module *ModuleMap::createHeaderUnit(SourceLocation Loc, StringRef Name,
-                                    Module::Header H) {
-  assert(LangOpts.CurrentModule == Name && "module name mismatch");
-  assert(!Modules[Name] && "redefining existing module");
-
-  auto *Result = new (ModulesAlloc.Allocate())
-      Module(ModuleConstructorTag{}, Name, Loc, nullptr, /*IsFramework=*/false,
-             /*IsExplicit=*/false, NumCreatedModules++);
-  Result->Kind = Module::ModuleHeaderUnit;
-  Modules[Name] = SourceModule = Result;
-  addHeader(Result, H, NormalHeader);
   return Result;
 }
 
@@ -1010,8 +811,6 @@ Module *ModuleMap::inferFrameworkModule(DirectoryEntryRef FrameworkDir,
              /*IsFramework=*/true, /*IsExplicit=*/false, NumCreatedModules++);
   setInferredModuleAllowedBy(Result, ModuleMapFID);
   if (!Parent) {
-    if (LangOpts.CurrentModule == ModuleName)
-      SourceModule = Result;
     Modules[ModuleName] = Result;
     ModuleScopeIDs[Result] = CurrentModuleScopeID;
   }
@@ -1162,18 +961,6 @@ void ModuleMap::setUmbrellaDirAsWritten(
 void ModuleMap::addUnresolvedHeader(Module *Mod,
                                     Module::UnresolvedHeaderDirective Header,
                                     bool &NeedsFramework) {
-  // If there is a builtin counterpart to this file, add it now so it can
-  // wrap the system header.
-  if (resolveAsBuiltinHeader(Mod, Header)) {
-    // If we have both a builtin and system version of the file, the
-    // builtin version may want to inject macros into the system header, so
-    // force the system header to be treated as a textual header in this
-    // case.
-    Header.Kind = headerRoleToKind(ModuleMap::ModuleHeaderRole(
-        headerKindToRole(Header.Kind) | ModuleMap::TextualHeader));
-    Header.HasBuiltinHeader = true;
-  }
-
   // If possible, don't stat the header until we need to. This requires the
   // user to have provided us with some stat information about the file.
   // FIXME: Add support for lazily stat'ing umbrella headers and excluded
@@ -1250,7 +1037,7 @@ void ModuleMap::addHeader(Module *Mod, Module::Header Header,
   HeaderList.push_back(KH);
   Mod->addHeader(headerRoleToKind(Role), std::move(Header));
 
-  bool isCompilingModuleHeader = Mod->isForBuilding(LangOpts);
+  bool isCompilingModuleHeader = Mod->isForBuilding();
   if (!Imported || isCompilingModuleHeader) {
     // When we import HeaderFileInfo, the external source is expected to
     // set the isModuleHeader flag itself.
@@ -1698,18 +1485,10 @@ void ModuleMapLoader::handleModuleDecl(const modulemap::ModuleDecl &MD) {
     //        we have just skipped had it too. Once we do that, stop checking
     //        the local framework qualifier and only rely on \c Existing.
     bool PartOfFramework = MD.Framework || Existing->isPartOfFramework();
-    //  - If we're building a (preprocessed) module and we've just loaded the
-    //    module map file from which it was created.
-    bool ParsedAsMainInput =
-        Map.LangOpts.getCompilingModule() == LangOptions::CMK_ModuleMap &&
-        Map.LangOpts.CurrentModule == ModuleName &&
-        SourceMgr.getDecomposedLoc(ModuleNameLoc).first !=
-            SourceMgr.getDecomposedLoc(Existing->DefinitionLoc).first;
     // TODO: Remove this check when we can avoid loading module maps multiple
     //       times.
     bool SameModuleDecl = ModuleNameLoc == Existing->DefinitionLoc;
-    if (LoadedFromASTFile || Inferred || PartOfFramework || ParsedAsMainInput ||
-        SameModuleDecl) {
+    if (LoadedFromASTFile || Inferred || PartOfFramework || SameModuleDecl) {
       ActiveModule = PreviousActiveModule;
       // Skip the module definition.
       return;
@@ -1931,13 +1710,7 @@ void ModuleMapLoader::handleHeaderDecl(const modulemap::HeaderDecl &HD) {
     Header.ModTime = HD.MTime;
 
   bool NeedsFramework = false;
-  // Don't add headers to the builtin modules if the builtin headers belong to
-  // the system modules, with the exception of __stddef_max_align_t.h which
-  // always had its own module.
-  if (!Map.LangOpts.BuiltinHeadersInSystemModules ||
-      !isBuiltInModuleName(ActiveModule->getTopLevelModuleName()) ||
-      ActiveModule->fullModuleNameIs({"_Builtin_stddef", "max_align_t"}))
-    Map.addUnresolvedHeader(ActiveModule, std::move(Header), NeedsFramework);
+  Map.addUnresolvedHeader(ActiveModule, std::move(Header), NeedsFramework);
 
   if (NeedsFramework)
     Diags.Report(CurrModuleDeclLoc, diag::note_mmap_add_framework_keyword)

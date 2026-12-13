@@ -128,7 +128,6 @@ public:
 
   void mangleLambdaSig(const CXXRecordDecl *Lambda, raw_ostream &) override;
 
-  void mangleModuleInitializer(const Module *Module, raw_ostream &) override;
 
   bool getNextDiscriminator(const NamedDecl *ND, unsigned &disc) {
     // Lambda closure types are already numbered.
@@ -7237,21 +7236,6 @@ void ItaniumMangleContextImpl::mangleLambdaSig(const CXXRecordDecl *Lambda,
                                                raw_ostream &Out) {
   CXXNameMangler Mangler(*this, Out);
   Mangler.mangleLambdaSig(Lambda);
-}
-
-void ItaniumMangleContextImpl::mangleModuleInitializer(const Module *M,
-                                                       raw_ostream &Out) {
-  // <special-name> ::= GI <module-name>  # module initializer function
-  CXXNameMangler Mangler(*this, Out);
-  Mangler.getStream() << "_ZGI";
-  Mangler.mangleModuleNamePrefix(M->getPrimaryModuleInterfaceName());
-  if (M->isModulePartition()) {
-    // The partition needs including, as partitions can have them too.
-    auto Partition = M->Name.find(':');
-    Mangler.mangleModuleNamePrefix(
-        StringRef(&M->Name[Partition + 1], M->Name.size() - Partition - 1),
-        /*IsPartition*/ true);
-  }
 }
 
 ItaniumMangleContext *ItaniumMangleContext::create(ASTContext &Context,

@@ -1008,8 +1008,6 @@ protected:
   DiagnosticsEngine &getDiagnostics() const;
   Preprocessor &getPreprocessor() { return PP; }
 
-  virtual Module *getEmittingModule(ASTContext &Ctx);
-
 public:
   PCHGenerator(Preprocessor &PP, StringRef OutputFile,
                StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,

@@ -486,115 +486,6 @@ void CodeGenModule::EmitCXXThreadLocalInitFunc() {
   CXXThreadLocals.clear();
 }
 
-/* Build the initializer for a C++20 module:
-   This is arranged to be run only once regardless of how many times the module
-   might be included transitively.  This arranged by using a guard variable.
-
-   If there are no initializers at all (and also no imported modules) we reduce
-   this to an empty function (since the Itanium ABI requires that this function
-   be available to a caller, which might be produced by a different
-   implementation).
-
-   First we call any initializers for imported modules.
-   We then call initializers for the Global Module Fragment (if present)
-   We then call initializers for the current module.
-   We then call initializers for the Private Module Fragment (if present)
-*/
-
-void CodeGenModule::EmitCXXModuleInitFunc(Module *Primary) {
-  assert(Primary->isInterfaceOrPartition() &&
-         "The function should only be called for C++20 named module interface"
-         " or partition.");
-
-  while (!CXXGlobalInits.empty() && !CXXGlobalInits.back())
-    CXXGlobalInits.pop_back();
-
-  // As noted above, we create the function, even if it is empty.
-  // Module initializers for imported modules are emitted first.
-
-  SmallVector<llvm::Function *, 8> ModuleInits;
-  for (Module *M : CodeGenUtils::importedModulesToInitialize(Primary, {})) {
-    llvm::FunctionType *FTy = llvm::FunctionType::get(VoidTy, false);
-    SmallString<256> FnName;
-    {
-      llvm::raw_svector_ostream Out(FnName);
-      cast<ItaniumMangleContext>(getCXXABI().getMangleContext())
-          .mangleModuleInitializer(M, Out);
-    }
-    assert(!GetGlobalValue(FnName.str()) &&
-           "We should only have one use of the initializer call");
-    llvm::Function *Fn = llvm::Function::Create(
-        FTy, llvm::Function::ExternalLinkage, FnName.str(), &getModule());
-    ModuleInits.push_back(Fn);
-  }
-
-  // Add any initializers with specified priority; this uses the same  approach
-  // as EmitCXXGlobalInitFunc().
-  if (!PrioritizedCXXGlobalInits.empty()) {
-    llvm::array_pod_sort(PrioritizedCXXGlobalInits.begin(),
-                         PrioritizedCXXGlobalInits.end());
-    for (SmallVectorImpl<GlobalInitData>::iterator
-             I = PrioritizedCXXGlobalInits.begin(),
-             E = PrioritizedCXXGlobalInits.end();
-         I != E;) {
-      SmallVectorImpl<GlobalInitData>::iterator PrioE =
-          std::upper_bound(I + 1, E, *I, GlobalInitPriorityCmp());
-
-      for (; I < PrioE; ++I)
-        ModuleInits.push_back(I->second);
-    }
-  }
-
-  // Now append the ones without specified priority.
-  for (auto *F : CXXGlobalInits)
-    ModuleInits.push_back(F);
-
-  llvm::FunctionType *FTy = llvm::FunctionType::get(VoidTy, false);
-  const CGFunctionInfo &FI = getTypes().arrangeNullaryFunction();
-
-  // We now build the initializer for this module, which has a mangled name
-  // as per the Itanium ABI .  The action of the initializer is guarded so that
-  // each init is run just once (even though a module might be imported
-  // multiple times via nested use).
-  llvm::Function *Fn;
-  {
-    SmallString<256> InitFnName;
-    llvm::raw_svector_ostream Out(InitFnName);
-    cast<ItaniumMangleContext>(getCXXABI().getMangleContext())
-        .mangleModuleInitializer(Primary, Out);
-    Fn = CreateGlobalInitOrCleanUpFunction(
-        FTy, llvm::Twine(InitFnName), FI, false,
-        llvm::GlobalVariable::ExternalLinkage);
-
-    // If we have a completely empty initializer then we do not want to create
-    // the guard variable.
-    ConstantAddress GuardAddr = ConstantAddress::invalid();
-    if (!ModuleInits.empty()) {
-      // Create the guard var.
-      llvm::GlobalVariable *Guard = new llvm::GlobalVariable(
-          getModule(), Int8Ty, /*isConstant=*/false,
-          llvm::GlobalVariable::InternalLinkage,
-          llvm::ConstantInt::get(Int8Ty, 0), InitFnName.str() + "__in_chrg");
-      CharUnits GuardAlign = CharUnits::One();
-      Guard->setAlignment(GuardAlign.getAsAlign());
-      GuardAddr = ConstantAddress(Guard, Int8Ty, GuardAlign);
-    }
-    CodeGenFunction(*this).GenerateCXXGlobalInitFunc(Fn, ModuleInits,
-                                                     GuardAddr);
-  }
-
-  // We allow for the case that a module object is added to a linked binary
-  // without a specific call to the the initializer.  This also ensures that
-  // implementation partition initializers are called when the partition
-  // is not imported as an interface.
-  AddGlobalCtor(Fn);
-
-  // We are done with the inits.
-  PrioritizedCXXGlobalInits.clear();
-  CXXGlobalInits.clear();
-  ModuleInits.clear();
-}
-
 static SmallString<128> getTransformedFileName(llvm::Module &M) {
   SmallString<128> FileName = llvm::sys::path::filename(M.getName());
 
@@ -627,28 +518,7 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
   while (!CXXGlobalInits.empty() && !CXXGlobalInits.back())
     CXXGlobalInits.pop_back();
 
-  // When we import C++20 modules, we must run their initializers first.
-  SmallVector<llvm::Function *, 8> ModuleInits;
-  if (CXX20ModuleInits)
-    for (Module *M : CodeGenUtils::importedModulesToInitialize(
-             getContext().getCurrentNamedModule(),
-             ImportedModules.getArrayRef())) {
-      llvm::FunctionType *FTy = llvm::FunctionType::get(VoidTy, false);
-      SmallString<256> FnName;
-      {
-        llvm::raw_svector_ostream Out(FnName);
-        cast<ItaniumMangleContext>(getCXXABI().getMangleContext())
-            .mangleModuleInitializer(M, Out);
-      }
-      assert(!GetGlobalValue(FnName.str()) &&
-             "We should only have one use of the initializer call");
-      llvm::Function *Fn = llvm::Function::Create(
-          FTy, llvm::Function::ExternalLinkage, FnName.str(), &getModule());
-      ModuleInits.push_back(Fn);
-    }
-
-  if (ModuleInits.empty() && CXXGlobalInits.empty() &&
-      PrioritizedCXXGlobalInits.empty())
+  if (CXXGlobalInits.empty() && PrioritizedCXXGlobalInits.empty())
     return;
 
   llvm::FunctionType *FTy = llvm::FunctionType::get(VoidTy, false);
@@ -674,13 +544,6 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
       llvm::Function *Fn = CreateGlobalInitOrCleanUpFunction(
           FTy, "_GLOBAL__I_" + getPrioritySuffix(Priority), FI);
 
-      // Prepend the module inits to the highest priority set.
-      if (!ModuleInits.empty()) {
-        for (auto *F : ModuleInits)
-          LocalCXXGlobalInits.push_back(F);
-        ModuleInits.clear();
-      }
-
       for (; I < PrioE; ++I)
         LocalCXXGlobalInits.push_back(I->second);
 
@@ -690,34 +553,16 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
     PrioritizedCXXGlobalInits.clear();
   }
 
-  for (auto *F : CXXGlobalInits)
-    ModuleInits.push_back(F);
-  CXXGlobalInits.clear();
-
   // Include the filename in the symbol name. Including "sub_" matches gcc
   // and makes sure these symbols appear lexicographically behind the symbols
-  // with priority emitted above.  Module implementation units behave the same
-  // way as a non-modular TU with imports.
-  llvm::Function *Fn;
-  if (CXX20ModuleInits && getContext().getCurrentNamedModule() &&
-      !getContext().getCurrentNamedModule()->isModuleImplementation()) {
-    SmallString<256> InitFnName;
-    llvm::raw_svector_ostream Out(InitFnName);
-    cast<ItaniumMangleContext>(getCXXABI().getMangleContext())
-        .mangleModuleInitializer(getContext().getCurrentNamedModule(), Out);
-    Fn = CreateGlobalInitOrCleanUpFunction(
-        FTy, llvm::Twine(InitFnName), FI, false,
-        llvm::GlobalVariable::ExternalLinkage);
-  } else
-    Fn = CreateGlobalInitOrCleanUpFunction(
-        FTy,
-        llvm::Twine("_GLOBAL__sub_I_", getTransformedFileName(getModule())),
-        FI);
+  // with priority emitted above.
+  llvm::Function *Fn = CreateGlobalInitOrCleanUpFunction(
+      FTy, llvm::Twine("_GLOBAL__sub_I_", getTransformedFileName(getModule())),
+      FI);
 
-  CodeGenFunction(*this).GenerateCXXGlobalInitFunc(Fn, ModuleInits);
+  CodeGenFunction(*this).GenerateCXXGlobalInitFunc(Fn, CXXGlobalInits);
   AddGlobalCtor(Fn);
-
-  ModuleInits.clear();
+  CXXGlobalInits.clear();
 }
 
 void CodeGenModule::EmitCXXGlobalCleanUpFunc() {

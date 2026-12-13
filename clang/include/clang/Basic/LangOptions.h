@@ -105,21 +105,6 @@ public:
     OB_SignedAndDefined
   };
 
-  // FIXME: Unify with TUKind.
-  enum CompilingModuleKind {
-    /// Not compiling a module interface at all.
-    CMK_None,
-
-    /// Compiling a module from a module map.
-    CMK_ModuleMap,
-
-    /// Compiling a module header unit.
-    CMK_HeaderUnit,
-
-    /// Compiling a C++ modules interface unit.
-    CMK_ModuleInterface,
-  };
-
   enum PragmaMSPointersToMembersKind {
     PPTMK_BestCase,
     PPTMK_FullGeneralitySingleInheritance,
@@ -409,16 +394,6 @@ public:
   /// If none is specified, abort (GCC-compatible behaviour).
   std::string OverflowHandler;
 
-  /// The module currently being compiled as specified by -fmodule-name.
-  std::string ModuleName;
-
-  /// The name of the current module, of which the main source file
-  /// is a part. If CompilingModule is set, we are compiling the interface
-  /// of this module, otherwise we are compiling an implementation file of
-  /// it. This starts as ModuleName in case -fmodule-name is provided and
-  /// changes during compilation to reflect the current module.
-  std::string CurrentModule;
-
   /// The names of any features to enable in module 'requires' decls
   /// in addition to the hard-coded list in Module.cpp and the target features.
   ///
@@ -498,21 +473,6 @@ public:
     Name = static_cast<unsigned>(Value);                                       \
   }
 #include "clang/Basic/LangOptions.def"
-
-  /// Are we compiling a module?
-  bool isCompilingModule() const {
-    return getCompilingModule() != CMK_None;
-  }
-
-  /// Are we compiling a module implementation?
-  bool isCompilingModuleImplementation() const {
-    return !isCompilingModule() && !ModuleName.empty();
-  }
-
-  /// Do we need to track the owning module for a local declaration?
-  bool trackLocalOwningModule() const {
-    return isCompilingModule() || ModulesLocalVisibility;
-  }
 
   bool isSignedOverflowDefined() const {
     return getSignedOverflowBehavior() == SOB_Defined;
@@ -984,9 +944,6 @@ enum TranslationUnitKind {
   /// The translation unit is a prefix to a translation unit, and is
   /// not complete.
   TU_Prefix,
-
-  /// The translation unit is a clang module.
-  TU_ClangModule,
 
   /// The translation unit is a is a complete translation unit that we might
   /// incrementally extend later.

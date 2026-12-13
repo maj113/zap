@@ -242,8 +242,6 @@ public:
 
   /// Returns whether this typo correction is correcting to a
   /// declaration that was declared in a module that has not been imported.
-  bool requiresImport() const { return RequiresImport; }
-  void setRequiresImport(bool Req) { RequiresImport = Req; }
 
   /// Extra diagnostics are printed after the first diagnostic for the typo.
   /// This can be used to attach external notes to the diag.
@@ -268,7 +266,6 @@ private:
   unsigned CallbackDistance = 0;
   SourceRange CorrectionRange;
   bool ForceSpecifierReplacement = false;
-  bool RequiresImport = false;
 
   std::vector<PartialDiagnostic> ExtraDiagnostics;
 };
@@ -336,7 +333,7 @@ public:
 
 protected:
   bool MatchesTypo(const TypoCorrection &candidate) {
-    return Typo && candidate.isResolved() && !candidate.requiresImport() &&
+    return Typo && candidate.isResolved() &&
            candidate.getCorrectionAsIdentifierInfo() == Typo &&
            // FIXME: This probably does not return true when both
            // NestedNameSpecifiers have the same textual representation.

@@ -527,7 +527,6 @@ public:
     SourceLocation FileNameLoc;
     std::string FileName;
     bool IsUmbrella = false;
-    bool HasBuiltinHeader = false;
     std::optional<off_t> Size;
     std::optional<time_t> ModTime;
   };
@@ -779,7 +778,7 @@ public:
                       Requirement &Req, Module *&ShadowingModule) const;
 
   /// Determine whether this module can be built in this compilation.
-  bool isForBuilding(const LangOptions &LangOpts) const;
+  bool isForBuilding() const;
 
   /// Determine whether this module is available for use within the
   /// current translation unit.

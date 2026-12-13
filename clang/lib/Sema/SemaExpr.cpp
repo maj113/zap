@@ -17645,16 +17645,6 @@ void Sema::MarkFunctionReferenced(SourceLocation Loc, FunctionDecl *Func,
       (OdrUse == OdrUseContext::Used ||
        (NeededForConstantEvaluation && !Func->isPureVirtual()));
 
-  // C++14 [temp.expl.spec]p6:
-  //   If a template [...] is explicitly specialized then that specialization
-  //   shall be declared before the first use of that specialization that would
-  //   cause an implicit instantiation to take place, in every translation unit
-  //   in which such a use occurs
-  if (NeedDefinition &&
-      (Func->getTemplateSpecializationKind() != TSK_Undeclared ||
-       Func->getMemberSpecializationInfo()))
-    checkSpecializationReachability(Loc, Func);
-
   // If we need a definition, try to create one.
   if (NeedDefinition && !Func->getBody()) {
     runWithSufficientStackSpace(Loc, [&] {
@@ -19081,13 +19071,6 @@ static void DoMarkVarDeclReferenced(
 
   assert(!isa<VarTemplatePartialSpecializationDecl>(Var) &&
          "Can't instantiate a partial template specialization.");
-
-  // If this might be a member specialization of a static data member, check
-  // the specialization is visible. We already did the checks for variable
-  // template specializations when we created them.
-  if (NeedDefinition && TSK != TSK_Undeclared &&
-      !isa<VarTemplateSpecializationDecl>(Var))
-    SemaRef.checkSpecializationVisibility(Loc, Var);
 
   // Perform implicit instantiation of static data members, static data member
   // templates of class templates, and variable template specializations. Delay
