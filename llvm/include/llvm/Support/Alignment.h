@@ -21,9 +21,9 @@
 #ifndef LLVM_SUPPORT_ALIGNMENT_H_
 #define LLVM_SUPPORT_ALIGNMENT_H_
 
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/MathExtras.h"
-#include <cassert>
-#include <optional>
+#include "llvm/Support/type_traits.h"
 #ifndef NDEBUG
 #include <string>
 #endif // NDEBUG
@@ -97,7 +97,7 @@ public:
   /// Allow constructions of constexpr Align from types.
   /// Compile time equivalent to Align(alignof(T)).
   template <typename T> constexpr static Align Of() {
-    return Constant<std::alignment_of_v<T>>();
+    return Constant<alignof(T)>();
   }
 };
 
@@ -107,28 +107,84 @@ inline Align assumeAligned(uint64_t Value) {
 }
 
 /// This struct is a compact representation of a valid (power of two) or
-/// undefined (0) alignment.
-struct MaybeAlign : std::optional<Align> {
+/// undefined (0) alignment. It is used as a std::optional<Align>, and converts
+/// to one.
+struct MaybeAlign {
 private:
-  using UP = std::optional<Align>;
+  Align Value;
+  bool HasValue = false;
 
 public:
+  using value_type = Align;
+
   /// Default is undefined.
-  MaybeAlign() = default;
+  constexpr MaybeAlign() = default;
   /// Do not perform checks in case of copy/move construct/assign, because the
   /// checks have been performed when building `Other`.
-  MaybeAlign(const MaybeAlign &Other) = default;
-  MaybeAlign &operator=(const MaybeAlign &Other) = default;
-  MaybeAlign(MaybeAlign &&Other) = default;
-  MaybeAlign &operator=(MaybeAlign &&Other) = default;
+  constexpr MaybeAlign(const MaybeAlign &Other) = default;
+  constexpr MaybeAlign &operator=(const MaybeAlign &Other) = default;
+  constexpr MaybeAlign(MaybeAlign &&Other) = default;
+  constexpr MaybeAlign &operator=(MaybeAlign &&Other) = default;
 
-  constexpr MaybeAlign(std::nullopt_t None) : UP(None) {}
-  constexpr MaybeAlign(Align Value) : UP(Value) {}
+  /// Undefined, from std::nullopt.
+  template <typename NulloptT,
+            typename = enable_if_t<is_same_v<NulloptT, std::nullopt_t>>>
+  constexpr MaybeAlign(NulloptT) {}
+  constexpr MaybeAlign(Align Value) : Value(Value), HasValue(true) {}
   explicit MaybeAlign(uint64_t Value) {
     assert((Value == 0 || llvm::isPowerOf2_64(Value)) &&
            "Alignment is neither 0 nor a power of 2");
     if (Value)
       emplace(Value);
+  }
+
+  /// From a std::optional<Align>.
+  template <typename Optional,
+            typename = enable_if_t<detail::IsOptional<Optional> &&
+                                   is_same_v<typename Optional::value_type,
+                                             Align>>>
+  MaybeAlign(const Optional &O) : HasValue(O.has_value()) {
+    if (HasValue)
+      Value = *O;
+  }
+
+  /// To a std::optional<Align>.
+  template <typename Optional,
+            typename = enable_if_t<detail::IsOptional<Optional> &&
+                                   is_same_v<typename Optional::value_type,
+                                             Align>>>
+  operator Optional() const {
+    return HasValue ? Optional(Value) : Optional();
+  }
+
+  constexpr bool has_value() const { return HasValue; }
+  constexpr explicit operator bool() const { return HasValue; }
+
+  constexpr const Align &value() const {
+    assert(HasValue && "MaybeAlign is undefined");
+    return Value;
+  }
+  constexpr Align &value() {
+    assert(HasValue && "MaybeAlign is undefined");
+    return Value;
+  }
+  constexpr const Align &operator*() const { return value(); }
+  constexpr Align &operator*() { return value(); }
+  constexpr const Align *operator->() const { return &value(); }
+  constexpr Align *operator->() { return &value(); }
+
+  constexpr Align value_or(Align Default) const {
+    return HasValue ? Value : Default;
+  }
+
+  void reset() {
+    Value = Align();
+    HasValue = false;
+  }
+  template <typename... ArgTs> Align &emplace(ArgTs &&...Args) {
+    Value = Align(static_cast<ArgTs &&>(Args)...);
+    HasValue = true;
+    return Value;
   }
 
   /// For convenience, returns a valid alignment or 1 if undefined.
@@ -296,10 +352,26 @@ inline bool operator==(MaybeAlign Lhs, MaybeAlign Rhs) {
 }
 inline bool operator!=(MaybeAlign Lhs, MaybeAlign Rhs) { return !(Lhs == Rhs); }
 // Allow equality comparisons with std::nullopt.
-inline bool operator==(MaybeAlign Lhs, std::nullopt_t) { return !bool(Lhs); }
-inline bool operator!=(MaybeAlign Lhs, std::nullopt_t) { return bool(Lhs); }
-inline bool operator==(std::nullopt_t, MaybeAlign Rhs) { return !bool(Rhs); }
-inline bool operator!=(std::nullopt_t, MaybeAlign Rhs) { return bool(Rhs); }
+template <typename NulloptT,
+          typename = enable_if_t<is_same_v<NulloptT, std::nullopt_t>>>
+inline bool operator==(MaybeAlign Lhs, NulloptT) {
+  return !bool(Lhs);
+}
+template <typename NulloptT,
+          typename = enable_if_t<is_same_v<NulloptT, std::nullopt_t>>>
+inline bool operator!=(MaybeAlign Lhs, NulloptT) {
+  return bool(Lhs);
+}
+template <typename NulloptT,
+          typename = enable_if_t<is_same_v<NulloptT, std::nullopt_t>>>
+inline bool operator==(NulloptT, MaybeAlign Rhs) {
+  return !bool(Rhs);
+}
+template <typename NulloptT,
+          typename = enable_if_t<is_same_v<NulloptT, std::nullopt_t>>>
+inline bool operator!=(NulloptT, MaybeAlign Rhs) {
+  return bool(Rhs);
+}
 
 #ifndef NDEBUG
 // For usage in LLVM_DEBUG macros.
