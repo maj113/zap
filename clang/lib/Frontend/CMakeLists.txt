@@ -41,7 +41,6 @@ add_clang_library(clangFrontend
   intrinsics_gen
 
   LINK_LIBS
-  clangAPINotes
   clangAST
   clangBasic
   clangOptions

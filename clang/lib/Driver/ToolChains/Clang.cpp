@@ -4963,17 +4963,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
                      options::OPT_fno_assume_sane_operator_new);
 
-  if (Args.hasFlag(options::OPT_fapinotes, options::OPT_fno_apinotes, false))
-    CmdArgs.push_back("-fapinotes");
-  if (Args.hasFlag(options::OPT_fapinotes_modules,
-                   options::OPT_fno_apinotes_modules, false))
-    CmdArgs.push_back("-fapinotes-modules");
-  Args.AddLastArg(CmdArgs, options::OPT_fapinotes_swift_version);
-
-  if (Args.hasFlag(options::OPT_fswift_version_independent_apinotes,
-                   options::OPT_fno_swift_version_independent_apinotes, false))
-    CmdArgs.push_back("-fswift-version-independent-apinotes");
-
   // -fblocks=0 is default.
   if (Args.hasFlag(options::OPT_fblocks, options::OPT_fno_blocks,
                    TC.IsBlocksDefault()) ||

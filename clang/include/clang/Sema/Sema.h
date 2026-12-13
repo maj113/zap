@@ -14,7 +14,6 @@
 #ifndef LLVM_CLANG_SEMA_SEMA_H
 #define LLVM_CLANG_SEMA_SEMA_H
 
-#include "clang/APINotes/APINotesManager.h"
 #include "clang/AST/ASTFwd.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Attr.h"
@@ -154,7 +153,6 @@ enum class OverloadCandidateParamOrder : char;
 enum OverloadCandidateRewriteKind : unsigned;
 class OverloadCandidateSet;
 class Preprocessor;
-struct APINotesSelectorDiagnosticState;
 struct ResolvedAllocation;
 class SemaARM;
 class SemaCodeCompletion;
@@ -841,7 +839,6 @@ class Sema final : public SemaBase {
   // Table of Contents
   // -----------------
   // 1. Semantic Analysis (Sema.cpp)
-  // 2. API Notes (SemaAPINotes.cpp)
   // 3. C++ Access Control (SemaAccess.cpp)
   // 4. Attributes (SemaAttr.cpp)
   // 5. Availability Attribute Handling (SemaAvailability.cpp)
@@ -1290,9 +1287,6 @@ public:
   ASTConsumer &Consumer;
   DiagnosticsEngine &Diags;
   SourceManager &SourceMgr;
-  api_notes::APINotesManager APINotes;
-
-  std::unique_ptr<APINotesSelectorDiagnosticState> APINotesSelectorDiagnostics;
 
   /// A RAII object to enter scope of a compound statement.
   class CompoundScopeRAII {
@@ -1487,39 +1481,6 @@ private:
   std::unique_ptr<SemaSwift> SwiftPtr;
   std::unique_ptr<SemaX86> X86Ptr;
 
-  ///@}
-
-  //
-  //
-  // -------------------------------------------------------------------------
-  //
-  //
-
-  /// \name API Notes
-  /// Implementations are in SemaAPINotes.cpp
-  ///@{
-
-public:
-  /// Map any API notes provided for this declaration to attributes on the
-  /// declaration.
-  ///
-  /// Triggered by declaration-attribute processing.
-  void ProcessAPINotes(Decl *D);
-  /// Apply the 'Nullability:' annotation to the specified declaration
-  void ApplyNullability(Decl *D, NullabilityKind Nullability);
-  /// Apply the 'Type:' annotation to the specified declaration
-  void ApplyAPINotesType(Decl *D, StringRef TypeString);
-
-  /// Diagnose exact API notes selectors that were not matched by any
-  /// declaration processed in this translation unit.
-  void DiagnoseUnusedAPINotesSelectors();
-
-  /// Whether APINotes should be gathered for all applicable Swift language
-  /// versions, without being applied. Leaving clients of the current module
-  /// to select and apply the correct version.
-  bool captureSwiftVersionIndependentAPINotes() {
-    return APINotes.captureVersionIndependentSwift();
-  }
   ///@}
 
   //

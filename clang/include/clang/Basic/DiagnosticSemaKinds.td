@@ -11763,13 +11763,6 @@ def warn_mismatched_func_effect_redeclaration
 
 } // end of sema category
 
-let CategoryName = "API Notes Issue" in {
-
-def err_incompatible_replacement_type : Error<
-  "API notes replacement type %0 has a different size from original type %1">;
-
-} // end of API Notes category
-
 let CategoryName = "OpenMP Issue" in {
 def err_target_unsupported_type
     : Error<"%0 requires %select{|%2 bit size}1 %3 %select{|return }4type support,"
