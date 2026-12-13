@@ -156,10 +156,6 @@ public:
     return make_filter_range(symbols(), fn);
   }
 
-  LLVM_ABI bool operator==(const SymbolSet &O) const;
-
-  bool operator!=(const SymbolSet &O) const { return !(Symbols == O.Symbols); }
-
   void *allocate(size_t Size, unsigned Align = 8) {
     return Allocator.Allocate(Size, Align);
   }

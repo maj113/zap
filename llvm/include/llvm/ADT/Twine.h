@@ -235,9 +235,6 @@ class Twine {
   /// Print one child from a twine.
   void printOneChild(raw_ostream &OS, Child Ptr, NodeKind Kind) const;
 
-  /// Print the representation of one child from a twine.
-  void printOneChildRepr(raw_ostream &OS, Child Ptr, NodeKind Kind) const;
-
   /// The contents of a std::string child (out of line: this header does not
   /// include <string>).
   LLVM_ABI static StringRef stdStringRef(const std::string *Str);
@@ -481,15 +478,9 @@ public:
   /// stream \p OS.
   LLVM_ABI void print(raw_ostream &OS) const;
 
-  /// Write the representation of this twine to the stream \p OS.
-  LLVM_ABI void printRepr(raw_ostream &OS) const;
-
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
   /// Dump the concatenated string represented by this twine to stderr.
   LLVM_DUMP_METHOD void dump() const;
-
-  /// Dump the representation of this twine to stderr.
-  LLVM_DUMP_METHOD void dumpRepr() const;
 #endif
 
   /// @}

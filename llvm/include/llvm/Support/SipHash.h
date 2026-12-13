@@ -29,10 +29,6 @@ class StringRef;
 LLVM_ABI void getSipHash_2_4_64(ArrayRef<uint8_t> In, const uint8_t (&K)[16],
                                 uint8_t (&Out)[8]);
 
-/// Computes a SipHash-2-4 128-bit result.
-LLVM_ABI void getSipHash_2_4_128(ArrayRef<uint8_t> In, const uint8_t (&K)[16],
-                                 uint8_t (&Out)[16]);
-
 /// Compute a stable 64-bit hash of the given string.
 ///
 /// The exact algorithm is the little-endian interpretation of the

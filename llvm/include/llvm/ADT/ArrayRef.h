@@ -622,9 +622,6 @@ template <typename T> hash_code hash_value(ArrayRef<T> S) {
 inline uint64_t xxh3_64bits(ArrayRef<uint8_t> data) {
   return xxh3_64bits(data.data(), data.size());
 }
-inline XXH128_hash_t xxh3_128bits(ArrayRef<uint8_t> data) {
-  return xxh3_128bits(data.data(), data.size());
-}
 
 // Provide DenseMapInfo for ArrayRefs.
 template <typename T> struct DenseMapInfo<ArrayRef<T>, void> {

@@ -97,21 +97,6 @@ public:
   // string. \arg Name is assumed to be in UTF-8 encoding too.
   LLVM_ABI static std::optional<std::string> GetEnv(StringRef name);
 
-  /// This function searches for an existing file in the list of directories
-  /// in a PATH like environment variable, and returns the first file found,
-  /// according to the order of the entries in the PATH like environment
-  /// variable.  If an ignore list is specified, then any folder which is in
-  /// the PATH like environment variable but is also in IgnoreList is not
-  /// considered.
-  LLVM_ABI static std::optional<std::string>
-  FindInEnvPath(StringRef EnvName, StringRef FileName,
-                ArrayRef<std::string> IgnoreList,
-                char Separator = EnvPathSeparator);
-
-  LLVM_ABI static std::optional<std::string>
-  FindInEnvPath(StringRef EnvName, StringRef FileName,
-                char Separator = EnvPathSeparator);
-
   // This functions ensures that the standard file descriptors (input, output,
   // and error) are properly mapped to a file descriptor before we use any of
   // them.  This should only be called by standalone programs, library
