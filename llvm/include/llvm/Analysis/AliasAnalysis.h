@@ -1063,17 +1063,6 @@ struct ExternalAAWrapperPass : ImmutablePass {
   }
 };
 
-/// A wrapper pass around a callback which can be used to populate the
-/// AAResults in the AAResultsWrapperPass from an external AA.
-///
-/// The callback provided here will be used each time we prepare an AAResults
-/// object, and will receive a reference to the function wrapper pass, the
-/// function, and the AAResults object to populate. This should be used when
-/// setting up a custom pass pipeline to inject a hook into the AA results.
-LLVM_ABI ImmutablePass *createExternalAAWrapperPass(
-    std::function<void(Pass &, Function &, AAResults &)> Callback,
-    bool RunEarly = false);
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_ALIASANALYSIS_H

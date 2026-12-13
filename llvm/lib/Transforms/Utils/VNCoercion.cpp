@@ -415,17 +415,6 @@ Value *VNCoercion::getValueForLoad(Value *SrcVal, unsigned Offset, Type *LoadTy,
   return coerceAvailableValueToLoadType(SrcVal, LoadTy, Builder, F);
 }
 
-Constant *VNCoercion::getConstantValueForLoad(Constant *SrcVal, unsigned Offset,
-                                              Type *LoadTy,
-                                              const DataLayout &DL) {
-#ifndef NDEBUG
-  unsigned SrcValSize = DL.getTypeStoreSize(SrcVal->getType()).getFixedValue();
-  unsigned LoadSize = DL.getTypeStoreSize(LoadTy).getFixedValue();
-  assert(Offset + LoadSize <= SrcValSize);
-#endif
-  return ConstantFoldLoadFromConst(SrcVal, LoadTy, APInt(32, Offset), DL);
-}
-
 /// This function is called when we have a
 /// memdep query of a load that ends up being a clobbering mem intrinsic.
 Value *VNCoercion::getMemInstValueForLoad(MemIntrinsic *SrcInst,
@@ -467,32 +456,6 @@ Value *VNCoercion::getMemInstValueForLoad(MemIntrinsic *SrcInst,
 
     return coerceAvailableValueToLoadType(Val, LoadTy, Builder,
                                           InsertPt->getFunction());
-  }
-
-  // Otherwise, this is a memcpy/memmove from a constant global.
-  MemTransferInst *MTI = cast<MemTransferInst>(SrcInst);
-  Constant *Src = cast<Constant>(MTI->getSource());
-  unsigned IndexSize = DL.getIndexTypeSizeInBits(Src->getType());
-  return ConstantFoldLoadFromConstPtr(Src, LoadTy, APInt(IndexSize, Offset),
-                                      DL);
-}
-
-Constant *VNCoercion::getConstantMemInstValueForLoad(MemIntrinsic *SrcInst,
-                                                     unsigned Offset,
-                                                     Type *LoadTy,
-                                                     const DataLayout &DL) {
-  LLVMContext &Ctx = LoadTy->getContext();
-  uint64_t LoadSize = DL.getTypeSizeInBits(LoadTy).getFixedValue() / 8;
-
-  // We know that this method is only called when the mem transfer fully
-  // provides the bits for the load.
-  if (MemSetInst *MSI = dyn_cast<MemSetInst>(SrcInst)) {
-    auto *Val = dyn_cast<ConstantInt>(MSI->getValue());
-    if (!Val)
-      return nullptr;
-
-    Val = ConstantInt::get(Ctx, APInt::getSplat(LoadSize * 8, Val->getValue()));
-    return ConstantFoldLoadFromConst(Val, LoadTy, DL);
   }
 
   // Otherwise, this is a memcpy/memmove from a constant global.

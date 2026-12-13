@@ -174,41 +174,6 @@ public:
     /// Get the final value of the loop induction variable.
     Value &getFinalIVValue() const { return FinalIVValue; }
 
-    /// Return the canonical predicate for the latch compare instruction, if
-    /// able to be calcuated. Else BAD_ICMP_PREDICATE.
-    ///
-    /// A predicate is considered as canonical if requirements below are all
-    /// satisfied:
-    /// 1. The first successor of the latch branch is the loop header
-    ///    If not, inverse the predicate.
-    /// 2. One of the operands of the latch comparison is StepInst
-    ///    If not, and
-    ///    - if the current calcuated predicate is not ne or eq, flip the
-    ///      predicate.
-    ///    - else if the loop is increasing, return slt
-    ///      (notice that it is safe to change from ne or eq to sign compare)
-    ///    - else if the loop is decreasing, return sgt
-    ///      (notice that it is safe to change from ne or eq to sign compare)
-    ///
-    /// Here is an example when both (1) and (2) are not satisfied:
-    /// \code
-    /// loop.header:
-    ///  %iv = phi [%initialiv, %loop.preheader], [%inc, %loop.header]
-    ///  %inc = add %iv, %step
-    ///  %cmp = slt %iv, %finaliv
-    ///  br %cmp, %loop.exit, %loop.header
-    /// loop.exit:
-    /// \endcode
-    /// - The second successor of the latch branch is the loop header instead
-    ///   of the first successor (slt -> sge)
-    /// - The first operand of the latch comparison (%cmp) is the IndVar (%iv)
-    ///   instead of the StepInst (%inc) (sge -> sgt)
-    ///
-    /// The predicate would be sgt if both (1) and (2) are satisfied.
-    /// getCanonicalPredicate() returns sgt for this example.
-    /// Note: The IR is not changed.
-    LLVM_ABI ICmpInst::Predicate getCanonicalPredicate() const;
-
     /// An enum for the direction of the loop
     /// - for (int i = 0; i < ub; ++i)  --> Increasing
     /// - for (int i = ub; i > 0; --i)  --> Descresing
@@ -259,16 +224,6 @@ public:
   /// true if the loop induction variable is found.
   bool getInductionDescriptor(ScalarEvolution &SE,
                               InductionDescriptor &IndDesc) const;
-
-  /// Return true if the given PHINode \p AuxIndVar is
-  /// - in the loop header
-  /// - not used outside of the loop
-  /// - incremented by a loop invariant step for each loop iteration
-  /// - step instruction opcode should be add or sub
-  /// Note: auxiliary induction variable is not required to be used in the
-  ///       conditional branch in the loop latch. (but it can be)
-  bool isAuxiliaryInductionVariable(PHINode &AuxIndVar,
-                                    ScalarEvolution &SE) const;
 
   /// Return the loop guard branch, if it exists.
   ///
@@ -372,9 +327,6 @@ public:
   /// from being unrolled more than is directed by a pragma if the loop
   /// unrolling pass is run more than once (which it generally is).
   void setLoopAlreadyUnrolled();
-
-  /// Add llvm.loop.mustprogress to this loop's loop id metadata.
-  void setLoopMustProgress();
 
   /// Add a string-only metadata attribute to this loop's loop-ID node.
   ///
@@ -647,11 +599,6 @@ LLVM_ABI bool getBooleanLoopAttribute(const Loop *TheLoop, StringRef Name);
 /// Find named metadata for a loop with an integer value.
 LLVM_ABI std::optional<int> getOptionalIntLoopAttribute(const Loop *TheLoop,
                                                         StringRef Name);
-
-/// Find named metadata for a loop with an integer value. Return \p Default if
-/// not set.
-LLVM_ABI int getIntLoopAttribute(const Loop *TheLoop, StringRef Name,
-                                 int Default = 0);
 
 /// Find string metadata for loop
 ///

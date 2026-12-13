@@ -578,34 +578,6 @@ CallBase &llvm::promoteCallWithIfThenElse(CallBase &CB, Function *Callee,
   return promoteCall(NewInst, Callee);
 }
 
-CallBase &llvm::promoteCallWithVTableCmp(CallBase &CB, Instruction *VPtr,
-                                         Function *Callee,
-                                         ArrayRef<Constant *> AddressPoints,
-                                         MDNode *BranchWeights) {
-  assert(!AddressPoints.empty() && "Caller should guarantee");
-  IRBuilder<> Builder(&CB);
-  SmallVector<Value *, 2> ICmps;
-  for (auto &AddressPoint : AddressPoints) {
-    ICmps.push_back(Builder.CreateICmpEQ(VPtr, AddressPoint));
-    // The address comparison has made the vtable address significant.
-    // Strip unnamed_addr so the vtable is recorded as address-significant
-    // and kept unique by the linker.
-    if (auto *GV =
-            dyn_cast<GlobalValue>(AddressPoint->stripInBoundsConstantOffsets()))
-      GV->setUnnamedAddr(GlobalValue::UnnamedAddr::None);
-  }
-
-  // TODO: Perform tree height reduction if the number of ICmps is high.
-  Value *Cond = Builder.CreateOr(ICmps);
-
-  // Version the indirect call site. If Cond is true, 'NewInst' will be
-  // executed, otherwise the original call site will be executed.
-  CallBase &NewInst = versionCallSiteWithCond(CB, Cond, BranchWeights);
-
-  // Promote 'NewInst' so that it directly calls the desired function.
-  return promoteCall(NewInst, Callee);
-}
-
 bool llvm::tryPromoteCall(CallBase &CB) {
   assert(!CB.getCalledFunction());
   Module *M = CB.getCaller()->getParent();

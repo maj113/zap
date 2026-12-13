@@ -207,10 +207,6 @@ bool Value::hasNUndroppableUses(unsigned int N) const {
   return hasNItems(user_begin(), user_end(), N, isUnDroppableUser);
 }
 
-bool Value::hasNUndroppableUsesOrMore(unsigned int N) const {
-  return hasNItemsOrMore(user_begin(), user_end(), N, isUnDroppableUser);
-}
-
 void Value::dropDroppableUses(
     llvm::function_ref<bool(const Use *)> ShouldDrop) {
   SmallVector<Use *, 8> ToBeEdited;
@@ -1141,25 +1137,6 @@ const Value *Value::DoPHITranslation(const BasicBlock *CurBB,
   if (PN && PN->getParent() == CurBB)
     return PN->getIncomingValueForBlock(PredBB);
   return this;
-}
-
-void Value::reverseUseList() {
-  if (!UseList || !UseList->Next)
-    // No need to reverse 0 or 1 uses.
-    return;
-
-  Use *Head = UseList;
-  Use *Current = UseList->Next;
-  Head->Next = nullptr;
-  while (Current) {
-    Use *Next = Current->Next;
-    Current->Next = Head;
-    Head->Prev = &Current->Next;
-    Head = Current;
-    Current = Next;
-  }
-  UseList = Head;
-  Head->Prev = &UseList;
 }
 
 bool Value::isSwiftError() const {

@@ -161,9 +161,6 @@ public:
   LLVM_ABI static bool intersectWithMin(AttrKind Kind);
   LLVM_ABI static bool intersectWithCustom(AttrKind Kind);
 
-  /// Whether this is an ABI attribute (for returns or arguments).
-  LLVM_ABI static bool isABIAttr(AttrKind Kind);
-
 private:
   AttributeImpl *pImpl = nullptr;
 
@@ -191,8 +188,6 @@ public:
   /// alignment set.
   LLVM_ABI static Attribute getWithAlignment(LLVMContext &Context,
                                              Align Alignment);
-  LLVM_ABI static Attribute getWithStackAlignment(LLVMContext &Context,
-                                                  Align Alignment);
   LLVM_ABI static Attribute getWithDereferenceableBytes(LLVMContext &Context,
                                                         uint64_t Bytes);
   LLVM_ABI static Attribute
@@ -208,9 +203,6 @@ public:
   LLVM_ABI static Attribute getWithByValType(LLVMContext &Context, Type *Ty);
   LLVM_ABI static Attribute getWithStructRetType(LLVMContext &Context,
                                                  Type *Ty);
-  LLVM_ABI static Attribute getWithByRefType(LLVMContext &Context, Type *Ty);
-  LLVM_ABI static Attribute getWithPreallocatedType(LLVMContext &Context,
-                                                    Type *Ty);
   LLVM_ABI static Attribute getWithInAllocaType(LLVMContext &Context, Type *Ty);
   LLVM_ABI static Attribute getWithUWTableKind(LLVMContext &Context,
                                                UWTableKind Kind);
@@ -218,8 +210,6 @@ public:
                                                  MemoryEffects ME);
   LLVM_ABI static Attribute getWithNoFPClass(LLVMContext &Context,
                                              FPClassTest Mask);
-  LLVM_ABI static Attribute getWithDeadOnReturnInfo(LLVMContext &Context,
-                                                    DeadOnReturnInfo DI);
   LLVM_ABI static Attribute getWithCaptureInfo(LLVMContext &Context,
                                                CaptureInfo CI);
 
@@ -380,10 +370,6 @@ public:
     return pImpl;
   }
 
-  /// Get an attribute from a raw pointer created by getRawPointer.
-  static Attribute fromRawPointer(void *RawPtr) {
-    return Attribute(reinterpret_cast<AttributeImpl*>(RawPtr));
-  }
 };
 
 //===----------------------------------------------------------------------===//
@@ -632,12 +618,6 @@ public:
   [[nodiscard]] LLVM_ABI AttributeList addAttributesAtIndex(
       LLVMContext &C, unsigned Index, const AttrBuilder &B) const;
 
-  /// Add attributes to the attribute set at the given index, as
-  /// AttributeSet::addAttributes does. Returns a new list because attribute
-  /// lists are immutable.
-  [[nodiscard]] LLVM_ABI AttributeList addSortedAttributesAtIndex(
-      LLVMContext &C, unsigned Index, ArrayRef<Attribute> Attrs) const;
-
   /// Add a function attribute to the list. Returns a new list because
   /// attribute lists are immutable.
   [[nodiscard]] AttributeList addFnAttribute(LLVMContext &C,
@@ -871,12 +851,6 @@ public:
   [[nodiscard]] LLVM_ABI AttributeList
   addRangeRetAttr(LLVMContext &C, const ConstantRange &CR) const;
 
-  /// Add the allocsize attribute to the attribute set at the given arg index.
-  /// Returns a new list because attribute lists are immutable.
-  [[nodiscard]] LLVM_ABI AttributeList
-  addAllocSizeParamAttr(LLVMContext &C, unsigned ArgNo, unsigned ElemSizeArg,
-                        const std::optional<unsigned> &NumElemsArg) const;
-
   /// Try to intersect this AttributeList with Other. Returns std::nullopt if
   /// the two lists are inherently incompatible (imply different behavior, not
   /// just analysis).
@@ -1014,9 +988,6 @@ public:
 
   /// Get the stack alignment of the function.
   LLVM_ABI MaybeAlign getFnStackAlignment() const;
-
-  /// Get the stack alignment of the return value.
-  LLVM_ABI MaybeAlign getRetStackAlignment() const;
 
   /// Get the number of dereferenceable bytes (or zero if unknown) of the return
   /// value.
@@ -1309,10 +1280,6 @@ public:
   addAllocSizeAttr(unsigned ElemSizeArg,
                    const std::optional<unsigned> &NumElemsArg);
 
-  /// This turns two ints into the form used internally in Attribute.
-  LLVM_ABI AttrBuilder &addVScaleRangeAttr(unsigned MinValue,
-                                           std::optional<unsigned> MaxValue);
-
   /// Add a type attribute with the given type.
   LLVM_ABI AttrBuilder &addTypeAttr(Attribute::AttrKind Kind, Type *Ty);
 
@@ -1324,9 +1291,6 @@ public:
 
   /// This turns a byref type into the form used internally in Attribute.
   LLVM_ABI AttrBuilder &addByRefAttr(Type *Ty);
-
-  /// This turns a preallocated type into the form used internally in Attribute.
-  LLVM_ABI AttrBuilder &addPreallocatedAttr(Type *Ty);
 
   /// This turns an inalloca type into the form used internally in Attribute.
   LLVM_ABI AttrBuilder &addInAllocaAttr(Type *Ty);
@@ -1369,14 +1333,6 @@ public:
   /// Add a ConstantRangeList attribute with the given ranges.
   LLVM_ABI AttrBuilder &addConstantRangeListAttr(Attribute::AttrKind Kind,
                                                  ArrayRef<ConstantRange> Val);
-
-  /// Add initializes attribute.
-  LLVM_ABI AttrBuilder &addInitializesAttr(const ConstantRangeList &CRL);
-
-  /// Add 0 or more parameter attributes which are equivalent to metadata
-  /// attached to \p I. e.g. !align -> align. This assumes the argument type is
-  /// the same as the original instruction and the attribute is compatible.
-  LLVM_ABI AttrBuilder &addFromEquivalentMetadata(const Instruction &I);
 
   ArrayRef<Attribute> attrs() const { return Attrs; }
 
@@ -1429,24 +1385,9 @@ LLVM_ABI bool areInlineCompatible(const Function &Caller,
 LLVM_ABI bool isStrictFPInlineCompatible(const Function &Caller,
                                          const Function &Callee);
 
-/// Checks  if there are any incompatible function attributes between
-/// \p A and \p B.
-///
-/// \param [in] A - The first function to be compared with.
-/// \param [in] B - The second function to be compared with.
-/// \returns true if the functions have compatible attributes.
-LLVM_ABI bool areOutlineCompatible(const Function &A, const Function &B);
-
 /// Merge caller's and callee's attributes.
 LLVM_ABI void mergeAttributesForInlining(Function &Caller,
                                          const Function &Callee);
-
-/// Merges the functions attributes from \p ToMerge into function \p Base.
-///
-/// \param [in,out] Base - The function being merged into.
-/// \param [in] ToMerge - The function to merge attributes from.
-LLVM_ABI void mergeAttributesForOutlining(Function &Base,
-                                          const Function &ToMerge);
 
 /// Update min-legal-vector-width if it is in Attribute and less than Width.
 LLVM_ABI void updateMinLegalVectorWidthAttr(Function &Fn, uint64_t Width);

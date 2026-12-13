@@ -111,8 +111,6 @@ public:
   void setProcessHook(
       std::function<void(AbstractSlotTrackerStorage *, const Function *)>);
 
-  void collectMDNodes(MachineMDNodeListType &L) const;
-
   /// Return whether a debug location should be printed inline instead of by ID.
   virtual bool shouldPrintDebugLocationInline(const DILocation *) const {
     return false;

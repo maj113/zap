@@ -27,28 +27,12 @@ class Module;
 class SMDiagnostic;
 class LLVMContext;
 
-/// Read the bitcode in \p Buffer lazily: function bodies are materialized on
-/// demand.
-LLVM_ABI std::unique_ptr<Module>
-getLazyIRModule(std::unique_ptr<MemoryBuffer> Buffer, SMDiagnostic &Err,
-                LLVMContext &Context, bool ShouldLazyLoadMetadata = false);
-
-/// Like getLazyIRModule, reading the bitcode from \p Filename.
-LLVM_ABI std::unique_ptr<Module>
-getLazyIRFileModule(StringRef Filename, SMDiagnostic &Err, LLVMContext &Context,
-                    bool ShouldLazyLoadMetadata = false);
-
 /// Read the bitcode in \p Buffer.
 LLVM_ABI std::unique_ptr<Module> parseIR(MemoryBufferRef Buffer,
                                          SMDiagnostic &Err,
                                          LLVMContext &Context,
                                          ParserCallbacks Callbacks = {});
 
-/// Like parseIR, reading the bitcode from \p Filename.
-LLVM_ABI std::unique_ptr<Module> parseIRFile(StringRef Filename,
-                                             SMDiagnostic &Err,
-                                             LLVMContext &Context,
-                                             ParserCallbacks Callbacks = {});
 } // namespace llvm
 
 #endif

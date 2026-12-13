@@ -116,17 +116,6 @@ public:
   LLVM_ABI static ConstantRange
   makeAllowedICmpRegion(CmpPredicate Pred, const ConstantRange &Other);
 
-  /// Produce the largest range such that all values in the returned range
-  /// satisfy the given predicate with all values contained within Other.
-  /// Formally, this returns a subset of
-  /// 'intersection over all y in Other . { x : icmp op x y is true }'.  If the
-  /// exact answer is not representable as a ConstantRange, the return value
-  /// will be a proper subset of the above.
-  ///
-  /// Example: Pred = ult and Other = i8 [2, 5) returns [0, 2)
-  LLVM_ABI static ConstantRange
-  makeSatisfyingICmpRegion(CmpInst::Predicate Pred, const ConstantRange &Other);
-
   /// Produce the exact range such that all values in the returned range satisfy
   /// the given predicate with any value contained within Other. Formally, this
   /// returns the exact answer when the superset of 'union over all y in Other
@@ -290,9 +279,6 @@ public:
 
   /// Return true if all values in this range are non-negative.
   LLVM_ABI bool isAllNonNegative() const;
-
-  /// Return true if all values in this range are positive.
-  LLVM_ABI bool isAllPositive() const;
 
   /// Return the largest unsigned value contained in the ConstantRange.
   LLVM_ABI APInt getUnsignedMax() const;

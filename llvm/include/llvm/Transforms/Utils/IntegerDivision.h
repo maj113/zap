@@ -42,33 +42,6 @@ LLVM_ABI bool expandRemainder(BinaryOperator *Rem);
 /// Replace Div with generated code.
 LLVM_ABI bool expandDivision(BinaryOperator *Div);
 
-/// Generate code to calculate the remainder of two integers, replacing Rem
-/// with the generated code. Uses ExpandReminder with a 32bit Rem which
-/// makes it useful for targets with little or no support for less than
-/// 32 bit arithmetic.
-///
-/// Replace Rem with generated code.
-LLVM_ABI bool expandRemainderUpTo32Bits(BinaryOperator *Rem);
-
-/// Generate code to calculate the remainder of two integers, replacing Rem
-/// with the generated code. Uses ExpandReminder with a 64bit Rem.
-///
-/// Replace Rem with generated code.
-LLVM_ABI bool expandRemainderUpTo64Bits(BinaryOperator *Rem);
-
-/// Generate code to divide two integers, replacing Div with the generated
-/// code. Uses ExpandDivision with a 32bit Div which makes it useful for
-/// targets with little or no support for less than 32 bit arithmetic.
-///
-/// Replace Rem with generated code.
-LLVM_ABI bool expandDivisionUpTo32Bits(BinaryOperator *Div);
-
-/// Generate code to divide two integers, replacing Div with the generated
-/// code. Uses ExpandDivision with a 64bit Div.
-///
-/// Replace Rem with generated code.
-LLVM_ABI bool expandDivisionUpTo64Bits(BinaryOperator *Div);
-
 } // End llvm namespace
 
 #endif

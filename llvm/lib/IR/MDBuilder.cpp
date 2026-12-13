@@ -26,15 +26,6 @@ ConstantAsMetadata *MDBuilder::createConstant(Constant *C) {
   return ConstantAsMetadata::get(C);
 }
 
-MDNode *MDBuilder::createFPMath(float Accuracy) {
-  if (Accuracy == 0.0)
-    return nullptr;
-  assert(Accuracy > 0.0 && "Invalid fpmath accuracy!");
-  auto *Op =
-      createConstant(ConstantFP::get(Type::getFloatTy(Context), Accuracy));
-  return MDNode::get(Context, Op);
-}
-
 MDNode *MDBuilder::createBranchWeights(uint32_t TrueWeight,
                                        uint32_t FalseWeight, bool IsExpected) {
   return createBranchWeights({TrueWeight, FalseWeight}, IsExpected);
@@ -129,62 +120,11 @@ MDNode *MDBuilder::createCallbackEncoding(unsigned CalleeArgNo,
   return MDNode::get(Context, Ops);
 }
 
-MDNode *MDBuilder::mergeCallbackEncodings(MDNode *ExistingCallbacks,
-                                          MDNode *NewCB) {
-  if (!ExistingCallbacks)
-    return MDNode::get(Context, {NewCB});
-
-  auto *NewCBCalleeIdxAsCM = cast<ConstantAsMetadata>(NewCB->getOperand(0));
-  uint64_t NewCBCalleeIdx =
-      cast<ConstantInt>(NewCBCalleeIdxAsCM->getValue())->getZExtValue();
-  (void)NewCBCalleeIdx;
-
-  SmallVector<Metadata *, 4> Ops;
-  unsigned NumExistingOps = ExistingCallbacks->getNumOperands();
-  Ops.resize(NumExistingOps + 1);
-
-  for (unsigned u = 0; u < NumExistingOps; u++) {
-    Ops[u] = ExistingCallbacks->getOperand(u);
-
-    auto *OldCBCalleeIdxAsCM =
-        cast<ConstantAsMetadata>(cast<MDNode>(Ops[u])->getOperand(0));
-    uint64_t OldCBCalleeIdx =
-        cast<ConstantInt>(OldCBCalleeIdxAsCM->getValue())->getZExtValue();
-    (void)OldCBCalleeIdx;
-    assert(NewCBCalleeIdx != OldCBCalleeIdx &&
-           "Cannot map a callback callee index twice!");
-  }
-
-  Ops[NumExistingOps] = NewCB;
-  return MDNode::get(Context, Ops);
-}
-
 MDNode *MDBuilder::createRTTIPointerPrologue(Constant *PrologueSig,
                                              Constant *RTTI) {
   SmallVector<Metadata *, 4> Ops;
   Ops.push_back(createConstant(PrologueSig));
   Ops.push_back(createConstant(RTTI));
-  return MDNode::get(Context, Ops);
-}
-
-MDNode *MDBuilder::createPCSections(ArrayRef<PCSection> Sections) {
-  SmallVector<Metadata *, 2> Ops;
-
-  for (const auto &Entry : Sections) {
-    const StringRef &Sec = Entry.first;
-    Ops.push_back(createString(Sec));
-
-    // If auxiliary data for this section exists, append it.
-    const SmallVector<Constant *> &AuxConsts = Entry.second;
-    if (!AuxConsts.empty()) {
-      SmallVector<Metadata *, 1> AuxMDs;
-      AuxMDs.reserve(AuxConsts.size());
-      for (Constant *C : AuxConsts)
-        AuxMDs.push_back(createConstant(C));
-      Ops.push_back(MDNode::get(Context, AuxMDs));
-    }
-  }
-
   return MDNode::get(Context, Ops);
 }
 
@@ -222,28 +162,6 @@ MDNode *MDBuilder::createAnonymousAliasScopeDomain(StringRef Description,
 
 MDNode *MDBuilder::createTBAARoot(StringRef Name) {
   return MDNode::get(Context, createString(Name));
-}
-
-/// Return metadata for a non-root TBAA node with the given name,
-/// parent in the TBAA tree, and value for 'pointsToConstantMemory'.
-MDNode *MDBuilder::createTBAANode(StringRef Name, MDNode *Parent,
-                                  bool isConstant) {
-  if (isConstant) {
-    Constant *Flags = ConstantInt::get(Type::getInt64Ty(Context), 1);
-    return MDNode::get(Context,
-                       {createString(Name), Parent, createConstant(Flags)});
-  }
-  return MDNode::get(Context, {createString(Name), Parent});
-}
-
-MDNode *MDBuilder::createAliasScopeDomain(StringRef Name, bool DisjointScopes) {
-  return MDNode::get(
-      Context, {createString(Name),
-                createConstant(ConstantInt::getBool(Context, DisjointScopes))});
-}
-
-MDNode *MDBuilder::createAliasScope(StringRef Name, MDNode *Domain) {
-  return MDNode::get(Context, {createString(Name), Domain});
 }
 
 /// Return metadata for a tbaa.struct node with the given
@@ -323,33 +241,6 @@ MDNode *MDBuilder::createTBAAAccessTag(MDNode *BaseType, MDNode *AccessType,
                                  ImmutabilityFlagNode});
   }
   return MDNode::get(Context, {BaseType, AccessType, OffsetNode, SizeNode});
-}
-
-MDNode *MDBuilder::createMutableTBAAAccessTag(MDNode *Tag) {
-  MDNode *BaseType = cast<MDNode>(Tag->getOperand(0));
-  MDNode *AccessType = cast<MDNode>(Tag->getOperand(1));
-  Metadata *OffsetNode = Tag->getOperand(2);
-  uint64_t Offset = mdconst::extract<ConstantInt>(OffsetNode)->getZExtValue();
-
-  bool NewFormat = isa<MDNode>(AccessType->getOperand(0));
-
-  // See if the tag is already mutable.
-  unsigned ImmutabilityFlagOp = NewFormat ? 4 : 3;
-  if (Tag->getNumOperands() <= ImmutabilityFlagOp)
-    return Tag;
-
-  // If Tag is already mutable then return it.
-  Metadata *ImmutabilityFlagNode = Tag->getOperand(ImmutabilityFlagOp);
-  if (!mdconst::extract<ConstantInt>(ImmutabilityFlagNode)->getValue())
-    return Tag;
-
-  // Otherwise, create another node.
-  if (!NewFormat)
-    return createTBAAStructTagNode(BaseType, AccessType, Offset);
-
-  Metadata *SizeNode = Tag->getOperand(3);
-  uint64_t Size = mdconst::extract<ConstantInt>(SizeNode)->getZExtValue();
-  return createTBAAAccessTag(BaseType, AccessType, Offset, Size);
 }
 
 MDNode *MDBuilder::createIrrLoopHeaderWeight(uint64_t Weight) {

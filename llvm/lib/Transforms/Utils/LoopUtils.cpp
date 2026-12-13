@@ -134,67 +134,6 @@ SmallVector<Instruction *, 8> llvm::findDefsUsedOutsideOfLoop(Loop *L) {
   return UsedOutside;
 }
 
-void llvm::getLoopAnalysisUsage(AnalysisUsage &AU) {
-  // By definition, all loop passes need the LoopInfo analysis and the
-  // Dominator tree it depends on. Because they all participate in the loop
-  // pass manager, they must also preserve these.
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addPreserved<DominatorTreeWrapperPass>();
-  AU.addRequired<LoopInfoWrapperPass>();
-  AU.addPreserved<LoopInfoWrapperPass>();
-
-  // We must also preserve LoopSimplify and LCSSA. We locally access their IDs
-  // here because users shouldn't directly get them from this header.
-  extern char &LoopSimplifyID;
-  extern char &LCSSAID;
-  AU.addRequiredID(LoopSimplifyID);
-  AU.addPreservedID(LoopSimplifyID);
-  AU.addRequiredID(LCSSAID);
-  AU.addPreservedID(LCSSAID);
-  // This is used in the LPPassManager to perform LCSSA verification on passes
-  // which preserve lcssa form
-  AU.addRequired<LCSSAVerificationPass>();
-  AU.addPreserved<LCSSAVerificationPass>();
-
-  // Loop passes are designed to run inside of a loop pass manager which means
-  // that any function analyses they require must be required by the first loop
-  // pass in the manager (so that it is computed before the loop pass manager
-  // runs) and preserved by all loop pasess in the manager. To make this
-  // reasonably robust, the set needed for most loop passes is maintained here.
-  // If your loop pass requires an analysis not listed here, you will need to
-  // carefully audit the loop pass manager nesting structure that results.
-  AU.addRequired<AAResultsWrapperPass>();
-  AU.addPreserved<AAResultsWrapperPass>();
-  AU.addPreserved<BasicAAWrapperPass>();
-  AU.addPreserved<GlobalsAAWrapperPass>();
-  AU.addPreserved<SCEVAAWrapperPass>();
-  AU.addRequired<ScalarEvolutionWrapperPass>();
-  AU.addPreserved<ScalarEvolutionWrapperPass>();
-  // FIXME: When all loop passes preserve MemorySSA, it can be required and
-  // preserved here instead of the individual handling in each pass.
-}
-
-/// Manually defined generic "LoopPass" dependency initialization. This is used
-/// to initialize the exact set of passes from above in \c
-/// getLoopAnalysisUsage. It can be used within a loop pass's initialization
-/// with:
-///
-///   INITIALIZE_PASS_DEPENDENCY(LoopPass)
-///
-/// As-if "LoopPass" were a pass.
-void llvm::initializeLoopPassPass(PassRegistry &Registry) {
-  INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(LoopSimplify)
-  INITIALIZE_PASS_DEPENDENCY(LCSSAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(BasicAAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(GlobalsAAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(SCEVAAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(MemorySSAWrapperPass)
-}
-
 /// Create MDNode for input string.
 static MDNode *createStringMetadata(Loop *TheLoop, StringRef Name, unsigned V) {
   LLVMContext &Context = TheLoop->getHeader()->getContext();
@@ -459,16 +398,6 @@ TransformationMode llvm::hasDistributeTransformation(const Loop *L) {
 
   if (getBooleanLoopAttribute(L, "llvm.loop.distribute.enable"))
     return TM_ForcedByUser;
-
-  if (hasDisableAllTransformsHint(L))
-    return TM_Disable;
-
-  return TM_Unspecified;
-}
-
-TransformationMode llvm::hasLICMVersioningTransformation(const Loop *L) {
-  if (getBooleanLoopAttribute(L, "llvm.loop.licm_versioning.disable"))
-    return TM_SuppressedByUser;
 
   if (hasDisableAllTransformsHint(L))
     return TM_Disable;
@@ -1054,28 +983,6 @@ void llvm::setBranchProbability(CondBrInst *B, BranchProbability P,
                    /*IsExpected=*/false);
 }
 
-bool llvm::hasIterationCountInvariantInParent(Loop *InnerLoop,
-                                              ScalarEvolution &SE) {
-  Loop *OuterL = InnerLoop->getParentLoop();
-  if (!OuterL)
-    return true;
-
-  // Get the backedge taken count for the inner loop
-  BasicBlock *InnerLoopLatch = InnerLoop->getLoopLatch();
-  const SCEV *InnerLoopBECountSC = SE.getExitCount(InnerLoop, InnerLoopLatch);
-  if (isa<SCEVCouldNotCompute>(InnerLoopBECountSC) ||
-      !InnerLoopBECountSC->getType()->isIntegerTy())
-    return false;
-
-  // Get whether count is invariant to the outer loop
-  ScalarEvolution::LoopDisposition LD =
-      SE.getLoopDisposition(InnerLoopBECountSC, OuterL);
-  if (LD != ScalarEvolution::LoopInvariant)
-    return false;
-
-  return true;
-}
-
 constexpr Intrinsic::ID llvm::getReductionIntrinsicID(RecurKind RK) {
   switch (RK) {
   default:
@@ -1650,56 +1557,6 @@ void llvm::propagateIRFlags(Value *I, ArrayRef<Value *> VL, Value *OpValue,
     if (OpValue == nullptr || Opcode == Instr->getOpcode())
       VecOp->andIRFlags(V);
   }
-}
-
-bool llvm::isKnownNegativeInLoop(const SCEV *S, const Loop *L,
-                                 ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SLT, S, Zero);
-}
-
-bool llvm::isKnownNonNegativeInLoop(const SCEV *S, const Loop *L,
-                                    ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SGE, S, Zero);
-}
-
-bool llvm::isKnownPositiveInLoop(const SCEV *S, const Loop *L,
-                                 ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SGT, S, Zero);
-}
-
-bool llvm::isKnownNonPositiveInLoop(const SCEV *S, const Loop *L,
-                                    ScalarEvolution &SE) {
-  const SCEV *Zero = SE.getZero(S->getType());
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, ICmpInst::ICMP_SLE, S, Zero);
-}
-
-bool llvm::cannotBeMinInLoop(const SCEV *S, const Loop *L, ScalarEvolution &SE,
-                             bool Signed) {
-  unsigned BitWidth = cast<IntegerType>(S->getType())->getBitWidth();
-  APInt Min = Signed ? APInt::getSignedMinValue(BitWidth) :
-    APInt::getMinValue(BitWidth);
-  auto Predicate = Signed ? ICmpInst::ICMP_SGT : ICmpInst::ICMP_UGT;
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, Predicate, S,
-                                     SE.getConstant(Min));
-}
-
-bool llvm::cannotBeMaxInLoop(const SCEV *S, const Loop *L, ScalarEvolution &SE,
-                             bool Signed) {
-  unsigned BitWidth = cast<IntegerType>(S->getType())->getBitWidth();
-  APInt Max = Signed ? APInt::getSignedMaxValue(BitWidth) :
-    APInt::getMaxValue(BitWidth);
-  auto Predicate = Signed ? ICmpInst::ICMP_SLT : ICmpInst::ICMP_ULT;
-  return SE.isAvailableAtLoopEntry(S, L) &&
-         SE.isLoopEntryGuardedByCond(L, Predicate, S,
-                                     SE.getConstant(Max));
 }
 
 //===----------------------------------------------------------------------===//

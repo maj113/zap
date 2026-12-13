@@ -79,7 +79,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Coroutines/CoroInstr.h"
 #include "llvm/Transforms/Scalar.h"
-#include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/BuildLibCalls.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <algorithm>
@@ -1863,7 +1862,6 @@ void DSEState::deleteDeadInstruction(Instruction *SI,
 
     // Try to preserve debug information attached to the dead instruction.
     salvageDebugInfo(*DeadInst);
-    salvageKnowledge(DeadInst);
 
     // Remove the Instruction from MSSA.
     MemoryAccess *MA = MSSA.getMemoryAccess(DeadInst);

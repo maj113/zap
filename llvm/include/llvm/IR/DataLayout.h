@@ -338,8 +338,6 @@ public:
 
   LLVM_ABI StringRef getAddressSpaceName(unsigned AS) const;
 
-  LLVM_ABI std::optional<unsigned> getNamedAddressSpace(StringRef Name) const;
-
   /// Return target's alignment for stack-based pointers
   /// FIXME: The defaults need to be removed once all of
   /// the backends/clients are updated.

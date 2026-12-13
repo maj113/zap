@@ -57,22 +57,6 @@ LLVM_ABI CallBase &promoteCall(CallBase &CB, Function *Callee,
 LLVM_ABI CallBase &promoteCallWithIfThenElse(CallBase &CB, Function *Callee,
                                              MDNode *BranchWeights = nullptr);
 
-/// This is similar to `promoteCallWithIfThenElse` except that the condition to
-/// promote a virtual call is that \p VPtr is the same as any of \p
-/// AddressPoints.
-///
-/// This function is expected to be used on virtual calls (a subset of indirect
-/// calls). \p VPtr is the virtual table address stored in the objects, and
-/// \p AddressPoints contains vtable address points. A vtable address point is
-/// a location inside the vtable that's referenced by vpointer in C++ objects.
-///
-/// TODO: sink the address-calculation instructions of indirect callee to the
-/// indirect call fallback after transformation.
-LLVM_ABI CallBase &promoteCallWithVTableCmp(CallBase &CB, Instruction *VPtr,
-                                            Function *Callee,
-                                            ArrayRef<Constant *> AddressPoints,
-                                            MDNode *BranchWeights);
-
 /// Try to promote (devirtualize) a virtual call on an Alloca. Return true on
 /// success.
 ///

@@ -160,11 +160,6 @@ public:
 };
 
 //===--------------------------------------------------------------------===//
-//
-// createGlobalsAAWrapperPass - This pass provides alias and mod/ref info for
-// global values that do not have their addresses taken.
-//
-LLVM_ABI ModulePass *createGlobalsAAWrapperPass();
 }
 
 #endif

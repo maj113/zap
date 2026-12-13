@@ -2886,19 +2886,20 @@ Instruction *InstCombinerImpl::visitGEPOfGEP(GetElementPtrInst &GEP,
   // Fold chained GEP with constant base into single GEP:
   // gep i8, (gep i8, %base, C1), (select Cond, C2, C3)
   // -> gep i8, %base, (select Cond, C1+C2, C1+C3)
-  if (Src->hasOneUse() && GEP.getNumIndices() == 1 &&
-      Src->getNumIndices() == 1) {
+  // Src may be a constant expression: ask for its use count last.
+  if (GEP.getNumIndices() == 1 && Src->getNumIndices() == 1) {
     Value *SrcIdx = *Src->idx_begin();
     Value *GEPIdx = *GEP.idx_begin();
     const APInt *ConstOffset, *TrueVal, *FalseVal;
     Value *Cond;
 
-    if ((match(SrcIdx, m_APInt(ConstOffset)) &&
-         match(GEPIdx,
-               m_Select(m_Value(Cond), m_APInt(TrueVal), m_APInt(FalseVal)))) ||
-        (match(GEPIdx, m_APInt(ConstOffset)) &&
-         match(SrcIdx,
-               m_Select(m_Value(Cond), m_APInt(TrueVal), m_APInt(FalseVal))))) {
+    if (((match(SrcIdx, m_APInt(ConstOffset)) &&
+          match(GEPIdx, m_Select(m_Value(Cond), m_APInt(TrueVal),
+                                 m_APInt(FalseVal)))) ||
+         (match(GEPIdx, m_APInt(ConstOffset)) &&
+          match(SrcIdx, m_Select(m_Value(Cond), m_APInt(TrueVal),
+                                 m_APInt(FalseVal))))) &&
+        Src->hasOneUse()) {
       auto *Select = isa<SelectInst>(GEPIdx) ? cast<SelectInst>(GEPIdx)
                                              : cast<SelectInst>(SrcIdx);
 

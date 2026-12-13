@@ -34,25 +34,6 @@ using namespace llvm;
 //                         Type Class Implementation
 //===----------------------------------------------------------------------===//
 
-Type *Type::getPrimitiveType(LLVMContext &C, TypeID IDNumber) {
-  switch (IDNumber) {
-  case VoidTyID      : return getVoidTy(C);
-  case HalfTyID      : return getHalfTy(C);
-  case BFloatTyID    : return getBFloatTy(C);
-  case FloatTyID     : return getFloatTy(C);
-  case DoubleTyID    : return getDoubleTy(C);
-  case X86_FP80TyID  : return getX86_FP80Ty(C);
-  case FP128TyID     : return getFP128Ty(C);
-  case PPC_FP128TyID : return getPPC_FP128Ty(C);
-  case LabelTyID     : return getLabelTy(C);
-  case MetadataTyID  : return getMetadataTy(C);
-  case X86_AMXTyID   : return getX86_AMXTy(C);
-  case TokenTyID     : return getTokenTy(C);
-  default:
-    return nullptr;
-  }
-}
-
 bool Type::isByteTy(unsigned BitWidth) const {
   return isByteTy() && cast<ByteType>(this)->getBitWidth() == BitWidth;
 }
@@ -274,7 +255,6 @@ Type *Type::getFP128Ty(LLVMContext &C) { return &C.pImpl->FP128Ty; }
 Type *Type::getPPC_FP128Ty(LLVMContext &C) { return &C.pImpl->PPC_FP128Ty; }
 Type *Type::getX86_AMXTy(LLVMContext &C) { return &C.pImpl->X86_AMXTy; }
 
-ByteType *Type::getByte1Ty(LLVMContext &C) { return &C.pImpl->Byte1Ty; }
 ByteType *Type::getByte8Ty(LLVMContext &C) { return &C.pImpl->Byte8Ty; }
 ByteType *Type::getByte16Ty(LLVMContext &C) { return &C.pImpl->Byte16Ty; }
 ByteType *Type::getByte32Ty(LLVMContext &C) { return &C.pImpl->Byte32Ty; }
@@ -303,24 +283,6 @@ Type *Type::getIntFromByteType(Type *Ty) {
   if (VectorType *VecTy = dyn_cast<VectorType>(Ty))
     return VectorType::get(IntTy, VecTy);
   return IntTy;
-}
-
-Type *Type::getByteFromIntType(Type *Ty) {
-  assert(!Ty->isPtrOrPtrVectorTy() &&
-         "Expected a non-pointer or non-pointer vector type.");
-  unsigned NumBits = Ty->getScalarSizeInBits();
-  ByteType *ByteTy = ByteType::get(Ty->getContext(), NumBits);
-  if (VectorType *VecTy = dyn_cast<VectorType>(Ty))
-    return VectorType::get(ByteTy, VecTy);
-  return ByteTy;
-}
-
-Type *Type::getWasm_ExternrefTy(LLVMContext &C) {
-  return TargetExtType::get(C, "wasm.externref", {}, {});
-}
-
-Type *Type::getWasm_FuncrefTy(LLVMContext &C) {
-  return TargetExtType::get(C, "wasm.funcref", {}, {});
 }
 
 //===----------------------------------------------------------------------===//

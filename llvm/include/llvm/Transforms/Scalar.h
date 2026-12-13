@@ -29,10 +29,6 @@ class Pass;
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
-//
-// LICM - This pass is a loop invariant code motion and memory promotion pass.
-//
-LLVM_ABI Pass *createLICMPass();
 
 //===----------------------------------------------------------------------===//
 //
@@ -65,11 +61,6 @@ LLVM_ABI FunctionPass *createCFGSimplificationPass(
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
-//
-// EarlyCSE - This pass performs a simple and fast CSE pass over the dominator
-// tree.
-//
-LLVM_ABI FunctionPass *createEarlyCSEPass();
 
 //===----------------------------------------------------------------------===//
 //

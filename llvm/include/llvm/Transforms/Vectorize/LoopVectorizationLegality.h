@@ -72,8 +72,6 @@ class LoopVectorizeHints {
     LLVM_ABI bool validate(unsigned Val);
   };
 
-  const VectorizeOptions &Opts;
-
   /// Vectorization width.
   Hint Width;
 
@@ -273,7 +271,7 @@ public:
                             LoopVectorizeHints *H, DemandedBits *DB,
                             AssumptionCache *AC, bool AllowRuntimeSCEVChecks,
                             AAResults *AA)
-      : Opts(Opts), TheLoop(L), LI(LI), PSE(PSE), TTI(TTI), TLI(TLI), DT(DT),
+      : TheLoop(L), LI(LI), PSE(PSE), TTI(TTI), TLI(TLI), DT(DT),
         LAIs(LAIs), ORE(ORE), Requirements(R), Hints(H), DB(DB), AC(AC),
         AllowRuntimeSCEVChecks(AllowRuntimeSCEVChecks), AA(AA) {}
 
@@ -633,8 +631,6 @@ private:
   /// vectorization.
   bool addConditionalInduction(PHINode *Phi,
                                const ConditionalInductionDescriptor &CondID);
-
-  const VectorizeOptions &Opts;
 
   /// The loop that we evaluate.
   Loop *TheLoop;

@@ -269,13 +269,6 @@ public:
   /// Gets the inlined-at scope for a DebugLoc.
   LLVM_ABI MDNode *getInlinedAtScope() const;
 
-  /// Rebuild the entire inline-at chain by replacing the subprogram at the
-  /// end of the chain with NewSP.
-  LLVM_ABI static DebugLoc
-  replaceInlinedAtSubprogram(const DebugLoc &DL, DISubprogram &NewSP,
-                             LLVMContext &Ctx,
-                             DenseMap<const MDNode *, MDNode *> &Cache);
-
   /// Find the debug info location for the start of the function.
   ///
   /// Walk up the scope chain of given debug loc and find line number info

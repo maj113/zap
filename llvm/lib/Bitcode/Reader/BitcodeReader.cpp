@@ -214,38 +214,6 @@ static Expected<std::string> readIdentificationBlock(BitstreamCursor &Stream) {
   }
 }
 
-static Expected<std::string> readIdentificationCode(BitstreamCursor &Stream) {
-  // We expect a number of well-defined blocks, though we don't necessarily
-  // need to understand them all.
-  while (true) {
-    if (Stream.AtEndOfStream())
-      return "";
-
-    BitstreamEntry Entry;
-    if (Error E = Stream.advance().moveInto(Entry))
-      return std::move(E);
-
-    switch (Entry.Kind) {
-    case BitstreamEntry::EndBlock:
-    case BitstreamEntry::Error:
-      return error("Malformed block");
-
-    case BitstreamEntry::SubBlock:
-      if (Entry.ID == bitc::IDENTIFICATION_BLOCK_ID)
-        return readIdentificationBlock(Stream);
-
-      // Ignore other sub-blocks.
-      if (Error Err = Stream.SkipBlock())
-        return std::move(Err);
-      continue;
-    case BitstreamEntry::Record:
-      if (Error E = Stream.skipRecord(Entry.ID).takeError())
-        return std::move(E);
-      continue;
-    }
-  }
-}
-
 static Expected<bool> hasObjCCategoryInModule(BitstreamCursor &Stream) {
   if (Error Err = Stream.EnterSubBlock(bitc::MODULE_BLOCK_ID))
     return std::move(Err);
@@ -958,19 +926,6 @@ private:
 };
 
 } // end anonymous namespace
-
-std::error_code llvm::errorToErrorCodeAndEmitErrors(LLVMContext &Ctx,
-                                                    Error Err) {
-  if (Err) {
-    std::error_code EC;
-    handleAllErrors(std::move(Err), [&](ErrorInfoBase &EIB) {
-      EC = EIB.convertToErrorCode();
-      Ctx.emitError(EIB.message());
-    });
-    return EC;
-  }
-  return std::error_code();
-}
 
 BitcodeReader::BitcodeReader(BitstreamCursor Stream, StringRef Strtab,
                              StringRef ProducerIdentification,
@@ -7573,12 +7528,4 @@ Expected<bool> llvm::isBitcodeContainingObjCCategory(MemoryBufferRef Buffer) {
     return StreamOrErr.takeError();
 
   return hasObjCCategory(*StreamOrErr);
-}
-
-Expected<std::string> llvm::getBitcodeProducerString(MemoryBufferRef Buffer) {
-  Expected<BitstreamCursor> StreamOrErr = initStream(Buffer);
-  if (!StreamOrErr)
-    return StreamOrErr.takeError();
-
-  return readIdentificationCode(*StreamOrErr);
 }

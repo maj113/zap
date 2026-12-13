@@ -17,12 +17,6 @@
 
 using namespace llvm;
 
-void PassInstrumentationCallbacks::addClassToPassName(StringRef ClassName,
-                                                      StringRef PassName) {
-  assert(!PassName.empty() && "PassName can't be empty!");
-  ClassToPassName.try_emplace(ClassName, PassName.str());
-}
-
 StringRef
 PassInstrumentationCallbacks::getPassNameForClassName(StringRef ClassName) {
   if (!ClassToPassNameCallbacks.empty()) {

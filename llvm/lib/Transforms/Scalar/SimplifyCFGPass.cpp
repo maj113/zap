@@ -224,15 +224,11 @@ static bool iterativelySimplifyCFG(Function &F, const TargetTransformInfo &TTI,
   return Changed;
 }
 
-static bool simplifyFunctionCFGImpl(Function &F, const TargetTransformInfo &TTI,
-                                    DominatorTree *DT,
-                                    const SimplifyCFGOptions &Options) {
-  DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Eager);
-
-  bool EverChanged = removeUnreachableBlocks(F, DT ? &DTU : nullptr);
-  EverChanged |=
-      tailMergeBlocksWithSimilarFunctionTerminators(F, DT ? &DTU : nullptr);
-  EverChanged |= iterativelySimplifyCFG(F, TTI, DT ? &DTU : nullptr, Options);
+static bool simplifyFunctionCFG(Function &F, const TargetTransformInfo &TTI,
+                                const SimplifyCFGOptions &Options) {
+  bool EverChanged = removeUnreachableBlocks(F, nullptr);
+  EverChanged |= tailMergeBlocksWithSimilarFunctionTerminators(F, nullptr);
+  EverChanged |= iterativelySimplifyCFG(F, TTI, nullptr, Options);
 
   // If neither pass changed anything, we're done.
   if (!EverChanged) return false;
@@ -243,33 +239,17 @@ static bool simplifyFunctionCFGImpl(Function &F, const TargetTransformInfo &TTI,
   // avoid rerunning iterativelySimplifyCFG if the second pass of
   // removeUnreachableBlocks doesn't do anything.
   // Avoid scanning instructions to reduce compile-time.
-  if (!removeUnreachableBlocks(F, DT ? &DTU : nullptr, /*MSSAU=*/nullptr,
+  if (!removeUnreachableBlocks(F, nullptr, /*MSSAU=*/nullptr,
                                /*FoldInstsToUnreachable=*/false))
     return true;
 
   do {
-    EverChanged = iterativelySimplifyCFG(F, TTI, DT ? &DTU : nullptr, Options);
-    EverChanged |=
-        removeUnreachableBlocks(F, DT ? &DTU : nullptr, /*MSSAU=*/nullptr,
-                                /*FoldInstsToUnreachable=*/false);
+    EverChanged = iterativelySimplifyCFG(F, TTI, nullptr, Options);
+    EverChanged |= removeUnreachableBlocks(F, nullptr, /*MSSAU=*/nullptr,
+                                           /*FoldInstsToUnreachable=*/false);
   } while (EverChanged);
 
   return true;
-}
-
-static bool simplifyFunctionCFG(Function &F, const TargetTransformInfo &TTI,
-                                DominatorTree *DT, SimplifyCFGOptions Options) {
-  assert((!RequireAndPreserveDomTree ||
-          (DT && DT->verify(DominatorTree::VerificationLevel::Full))) &&
-         "Original domtree is invalid?");
-
-  bool Changed = simplifyFunctionCFGImpl(F, TTI, DT, Options);
-
-  assert((!RequireAndPreserveDomTree ||
-          (DT && DT->verify(DominatorTree::VerificationLevel::Full))) &&
-         "Failed to maintain validity of domtree!");
-
-  return Changed;
 }
 
 SimplifyCFGPass::SimplifyCFGPass() = default;
@@ -306,19 +286,11 @@ PreservedAnalyses SimplifyCFGPass::run(Function &F,
                                        FunctionAnalysisManager &AM) {
   auto &TTI = AM.getResult<TargetIRAnalysis>(F);
   Options.AC = &AM.getResult<AssumptionAnalysis>(F);
-  DominatorTree *DT = nullptr;
-  if (RequireAndPreserveDomTree)
-    DT = &AM.getResult<DominatorTreeAnalysis>(F);
-  if (!simplifyFunctionCFG(F, TTI, DT, Options))
+  if (!simplifyFunctionCFG(F, TTI, Options))
     return PreservedAnalyses::all();
   // If we removed some blocks, update block numbers to keep dense numbering.
   F.renumberBlocks();
-  PreservedAnalyses PA;
-  if (RequireAndPreserveDomTree) {
-    DT->updateBlockNumbers();
-    PA.preserve<DominatorTreeAnalysis>();
-  }
-  return PA;
+  return PreservedAnalyses();
 }
 
 namespace {
@@ -339,20 +311,12 @@ struct CFGSimplifyPass : public FunctionPass {
       return false;
 
     Options.AC = &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    DominatorTree *DT = nullptr;
-    if (RequireAndPreserveDomTree)
-      DT = &getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-
     auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
-    return simplifyFunctionCFG(F, TTI, DT, Options);
+    return simplifyFunctionCFG(F, TTI, Options);
   }
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<AssumptionCacheTracker>();
-    if (RequireAndPreserveDomTree)
-      AU.addRequired<DominatorTreeWrapperPass>();
     AU.addRequired<TargetTransformInfoWrapperPass>();
-    if (RequireAndPreserveDomTree)
-      AU.addPreserved<DominatorTreeWrapperPass>();
     AU.addPreserved<GlobalsAAWrapperPass>();
   }
 };

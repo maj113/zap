@@ -29,10 +29,6 @@ RuntimeLibraryInfoWrapper::RuntimeLibraryInfoWrapper(StringRef ABIName,
 
 char RuntimeLibraryInfoWrapper::ID = 0;
 
-ModulePass *llvm::createRuntimeLibraryInfoWrapperPass() {
-  return new RuntimeLibraryInfoWrapper();
-}
-
 void RuntimeLibraryInfoWrapper::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();
 }

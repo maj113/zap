@@ -155,11 +155,6 @@ void AssumptionCache::removeAffectedValues(AssumeInst *CI) {
   }
 }
 
-void AssumptionCache::unregisterAssumption(AssumeInst *CI) {
-  removeAffectedValues(CI);
-  llvm::erase(AssumeHandles, CI);
-}
-
 void AssumptionCache::replaceAssumption(WeakVH &Handle, AssumeInst *New) {
   removeAffectedValues(cast<AssumeInst>(Handle));
   Handle = New;
@@ -215,27 +210,6 @@ void AssumptionCache::scanFunction() {
   // Update affected values.
   for (auto &A : AssumeHandles)
     updateAffectedValues(cast<AssumeInst>(A));
-}
-
-/// Check the assumptions cached for \p F, collecting them in \p Cached. Returns
-/// a description of the first invariant violated, or nullptr if there is none.
-static const char *
-findCacheViolation(const Function &F, ArrayRef<WeakVH> Assumptions,
-                   SmallPtrSetImpl<const CallInst *> &Cached) {
-  for (const WeakVH &VH : Assumptions) {
-    if (!VH)
-      continue;
-
-    const auto *CI = cast<CallInst>(VH);
-    if (CI->getFunction() != &F)
-      return "Cached assumption not inside this function";
-    if (!match(CI, m_Intrinsic<Intrinsic::assume>()))
-      return "Cached something other than a call to @llvm.assume";
-    if (!Cached.insert(CI).second)
-      return "Cache contains multiple copies of a call";
-  }
-
-  return nullptr;
 }
 
 void AssumptionCache::registerAssumption(AssumeInst *CI) {

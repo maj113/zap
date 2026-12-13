@@ -109,12 +109,6 @@ void LLVMContext::removeModule(Module *M) {
   pImpl->MachineFunctionNums.erase(M);
 }
 
-unsigned LLVMContext::generateMachineFunctionNum(Function &F) {
-  Module *M = F.getParent();
-  assert(pImpl->OwnedModules.contains(M) && "Unexpected module!");
-  return pImpl->MachineFunctionNums[M]++;
-}
-
 std::atomic<unsigned> llvm::ConcurrentContextCount{0};
 
 void LLVMContext::setConcurrent(
@@ -141,14 +135,6 @@ ConcurrentContextState &llvm::getConcurrentContextState(LLVMContext &C) {
 //===----------------------------------------------------------------------===//
 // Recoverable Backend Errors
 //===----------------------------------------------------------------------===//
-
-void LLVMContext::setDiagnosticHandlerCallBack(
-    DiagnosticHandler::DiagnosticHandlerTy DiagnosticHandler,
-    void *DiagnosticContext, bool RespectFilters) {
-  pImpl->DiagHandler->DiagHandlerCallback = DiagnosticHandler;
-  pImpl->DiagHandler->DiagnosticContext = DiagnosticContext;
-  pImpl->RespectDiagnosticFilters = RespectFilters;
-}
 
 void LLVMContext::setDiagnosticHandler(std::unique_ptr<DiagnosticHandler> &&DH,
                                       bool RespectFilters) {
@@ -196,15 +182,6 @@ LLVMContext::getVirtualFileSystemPtr() const {
 }
 void LLVMContext::setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS) {
   pImpl->FS = std::move(FS);
-}
-
-DiagnosticHandler::DiagnosticHandlerTy
-LLVMContext::getDiagnosticHandlerCallBack() const {
-  return pImpl->DiagHandler->DiagHandlerCallback;
-}
-
-void *LLVMContext::getDiagnosticContext() const {
-  return pImpl->DiagHandler->DiagnosticContext;
 }
 
 void LLVMContext::setYieldCallback(YieldCallbackTy Callback, void *OpaqueHandle)
@@ -353,8 +330,6 @@ void LLVMContext::enableDebugTypeODRUniquing() {
 
   pImpl->DITypeMap.emplace();
 }
-
-void LLVMContext::disableDebugTypeODRUniquing() { pImpl->DITypeMap.reset(); }
 
 void LLVMContext::setDiscardValueNames(bool Discard) {
   pImpl->DiscardValueNames = Discard;

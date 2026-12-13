@@ -185,21 +185,6 @@ bool ConstraintSystem::mayHaveSolutionImpl() {
                 [](ArrayRef<Entry> R) { return getConstant(R) >= 0; });
 }
 
-SmallVector<std::string> ConstraintSystem::getVarNamesList() const {
-  SmallVector<std::string> Names(Value2Index.size(), "");
-#ifndef NDEBUG
-  for (auto &[V, Index] : Value2Index) {
-    std::string OperandName;
-    if (V->getName().empty())
-      OperandName = V->getNameOrAsOperand();
-    else
-      OperandName = std::string("%") + V->getName().str();
-    Names[Index - 1] = OperandName;
-  }
-#endif
-  return Names;
-}
-
 bool ConstraintSystem::mayHaveSolution() {
   bool HasSolution = mayHaveSolutionImpl();
   return HasSolution;

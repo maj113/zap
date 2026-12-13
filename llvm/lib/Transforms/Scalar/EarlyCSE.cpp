@@ -48,7 +48,6 @@
 #include "llvm/Support/RecyclingAllocator.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
-#include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
 #include <deque>
@@ -1250,7 +1249,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
   for (Instruction &Inst : make_early_inc_range(*BB)) {
     // Dead instructions should just be removed.
     if (isInstructionTriviallyDead(&Inst, &TLI)) {
-      salvageKnowledge(&Inst, &AC);
       salvageDebugInfo(Inst);
       removeMSSA(Inst);
       Inst.eraseFromParent();
@@ -1315,7 +1313,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
             // Is the condition known to be true?
             if (isa<ConstantInt>(KnownCond) &&
                 cast<ConstantInt>(KnownCond)->isOne()) {
-              salvageKnowledge(&Inst, &AC);
               removeMSSA(Inst);
               Inst.eraseFromParent();
               Changed = true;
@@ -1346,7 +1343,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         Changed = true;
       }
       if (isInstructionTriviallyDead(&Inst, &TLI)) {
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1374,7 +1370,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (Value *V = AvailableValues.lookup(&Inst)) {
         combineIRFlags(Inst, V);
         Inst.replaceAllUsesWith(V);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1421,7 +1416,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
             combineMetadataForCSE(I, &Inst, false);
         if (!Inst.use_empty())
           Inst.replaceAllUsesWith(Op);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1463,7 +1457,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         combineIRFlags(Inst, InVal.first);
         if (!Inst.use_empty())
           Inst.replaceAllUsesWith(InVal.first);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1490,7 +1483,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (Value *V = AvailableGEPs.lookup(GEPVal)) {
         combineIRFlags(Inst, V);
         Inst.replaceAllUsesWith(V);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1523,7 +1515,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (InVal.DefInst &&
           InVal.DefInst ==
               getMatchingValue(InVal, MemInst, CurrentGeneration)) {
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1544,7 +1535,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         // location with no intervening loads.  Delete the earlier store.
         if (LastStore) {
           if (overridingStores(ParseMemoryInst(LastStore, TTI), MemInst)) {
-            salvageKnowledge(&Inst, &AC);
             removeMSSA(*LastStore);
             LastStore->eraseFromParent();
             Changed = true;
@@ -1664,58 +1654,3 @@ void EarlyCSEPass::printPipeline(
   OS << '>';
 }
 
-namespace {
-
-/// A simple and fast domtree-based CSE pass.
-///
-/// This pass does a simple depth-first walk over the dominator tree,
-/// eliminating trivially redundant instructions and using instsimplify to
-/// canonicalize things as it goes. It is intended to be fast and catch obvious
-/// cases so that instcombine and other passes are more effective. It is
-/// expected that a later pass of GVN will catch the interesting/hard cases.
-class EarlyCSELegacyPass : public FunctionPass {
-public:
-  static char ID;
-
-  EarlyCSELegacyPass() : FunctionPass(ID) {
-    initializeEarlyCSELegacyPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    auto &TLI = getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
-    auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
-    auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-    auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    EarlyCSE CSE(getScalarOptions(F), F.getDataLayout(), TLI, TTI, DT, AC,
-                 nullptr);
-
-    return CSE.run();
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.addRequired<TargetLibraryInfoWrapperPass>();
-    AU.addRequired<TargetTransformInfoWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<AAResultsWrapperPass>();
-    AU.setPreservesCFG();
-  }
-};
-
-} // end anonymous namespace
-
-char EarlyCSELegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(EarlyCSELegacyPass, "early-cse", "Early CSE", false,
-                      false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(EarlyCSELegacyPass, "early-cse", "Early CSE", false, false)
-
-FunctionPass *llvm::createEarlyCSEPass() { return new EarlyCSELegacyPass(); }

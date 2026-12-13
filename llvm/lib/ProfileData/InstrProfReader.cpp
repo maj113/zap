@@ -1506,44 +1506,6 @@ Expected<NamedInstrProfRecord> IndexedInstrProfReader::getInstrProfRecord(
   return error(instrprof_error::unknown_function);
 }
 
-Error IndexedInstrProfReader::getFunctionCounts(StringRef FuncName,
-                                                uint64_t FuncHash,
-                                                std::vector<uint64_t> &Counts) {
-  auto Record = getInstrProfRecord(FuncName, FuncHash);
-  if (Error E = Record.takeError())
-    return error(std::move(E));
-
-  Counts = Record.get().Counts;
-  return success();
-}
-
-Error IndexedInstrProfReader::getFunctionBitmap(StringRef FuncName,
-                                                uint64_t FuncHash,
-                                                BitVector &Bitmap) {
-  auto Record = getInstrProfRecord(FuncName, FuncHash);
-  if (Error E = Record.takeError())
-    return error(std::move(E));
-
-  const auto &BitmapBytes = Record.get().BitmapBytes;
-  size_t I = 0, E = BitmapBytes.size();
-  Bitmap.resize(E * CHAR_BIT);
-  BitVector::apply(
-      [&](auto X) {
-        using XTy = decltype(X);
-        alignas(XTy) uint8_t W[sizeof(X)];
-        size_t N = std::min(E - I, sizeof(W));
-        std::memset(W, 0, sizeof(W));
-        std::memcpy(W, &BitmapBytes[I], N);
-        I += N;
-        return support::endian::read<XTy, support::aligned>(
-            W, llvm::endianness::little);
-      },
-      Bitmap, Bitmap);
-  assert(I == E);
-
-  return success();
-}
-
 Error IndexedInstrProfReader::readNextRecord(NamedInstrProfRecord &Record) {
   ArrayRef<NamedInstrProfRecord> Data;
 

@@ -188,14 +188,6 @@ void Instruction::moveAfter(InstListType::iterator MovePos) {
   moveBeforeImpl(*MovePos->getParent(), MovePos, false);
 }
 
-void Instruction::moveAfterPreserving(Instruction *MovePos) {
-  auto NextIt = std::next(MovePos->getIterator());
-  // We want this instruction and its debug range to be moved to after NextIt
-  // in the instruction list, but before NextIt's debug value range.
-  NextIt.setHeadBit(true);
-  moveBeforeImpl(*MovePos->getParent(), NextIt, true);
-}
-
 void Instruction::moveBefore(BasicBlock &BB, InstListType::iterator I) {
   moveBeforeImpl(BB, I, false);
 }
@@ -1206,18 +1198,6 @@ bool Instruction::isAtomic() const {
   }
 }
 
-bool Instruction::hasAtomicLoad() const {
-  assert(isAtomic());
-  switch (getOpcode()) {
-  default:
-    return false;
-  case Instruction::AtomicCmpXchg:
-  case Instruction::AtomicRMW:
-  case Instruction::Load:
-    return true;
-  }
-}
-
 bool Instruction::hasAtomicStore() const {
   assert(isAtomic());
   switch (getOpcode()) {
@@ -1398,10 +1378,6 @@ bool Instruction::isLifetimeStartOrEnd() const {
     return false;
   Intrinsic::ID ID = II->getIntrinsicID();
   return ID == Intrinsic::lifetime_start || ID == Intrinsic::lifetime_end;
-}
-
-const DebugLoc &Instruction::getStableDebugLoc() const {
-  return getDebugLoc();
 }
 
 bool Instruction::isAssociative() const {

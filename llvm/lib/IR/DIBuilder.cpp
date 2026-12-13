@@ -294,70 +294,6 @@ DIBasicType *DIBuilder::createBasicType(StringRef Name, DIFile *File,
   return R;
 }
 
-DIFixedPointType *DIBuilder::createBinaryFixedPointType(
-    StringRef Name, DIFile *File, unsigned LineNo, DIScope *Context,
-    uint64_t SizeInBits, uint32_t AlignInBits, unsigned Encoding,
-    DINode::DIFlags Flags, int Factor) {
-  auto *R = DIFixedPointType::get(
-      VMContext, dwarf::DW_TAG_base_type, Name, File, LineNo, Context,
-      SizeInBits, AlignInBits, Encoding, Flags,
-      DIFixedPointType::FixedPointBinary, Factor, APInt(), APInt());
-  if (isa_and_nonnull<DILocalScope>(Context))
-    getSubprogramNodesTrackingVector(Context).emplace_back(R);
-  trackIfUnresolved(R);
-  return R;
-}
-
-DIFixedPointType *DIBuilder::createDecimalFixedPointType(
-    StringRef Name, DIFile *File, unsigned LineNo, DIScope *Context,
-    uint64_t SizeInBits, uint32_t AlignInBits, unsigned Encoding,
-    DINode::DIFlags Flags, int Factor) {
-  auto *R = DIFixedPointType::get(
-      VMContext, dwarf::DW_TAG_base_type, Name, File, LineNo, Context,
-      SizeInBits, AlignInBits, Encoding, Flags,
-      DIFixedPointType::FixedPointDecimal, Factor, APInt(), APInt());
-  if (isa_and_nonnull<DILocalScope>(Context))
-    getSubprogramNodesTrackingVector(Context).emplace_back(R);
-  trackIfUnresolved(R);
-  return R;
-}
-
-DIFixedPointType *DIBuilder::createRationalFixedPointType(
-    StringRef Name, DIFile *File, unsigned LineNo, DIScope *Context,
-    uint64_t SizeInBits, uint32_t AlignInBits, unsigned Encoding,
-    DINode::DIFlags Flags, APInt Numerator, APInt Denominator) {
-  auto *R = DIFixedPointType::get(
-      VMContext, dwarf::DW_TAG_base_type, Name, File, LineNo, Context,
-      SizeInBits, AlignInBits, Encoding, Flags,
-      DIFixedPointType::FixedPointRational, 0, Numerator, Denominator);
-  if (isa_and_nonnull<DILocalScope>(Context))
-    getSubprogramNodesTrackingVector(Context).emplace_back(R);
-  trackIfUnresolved(R);
-  return R;
-}
-
-DIStringType *DIBuilder::createStringType(StringRef Name, uint64_t SizeInBits) {
-  assert(!Name.empty() && "Unable to create type without name");
-  return DIStringType::get(VMContext, dwarf::DW_TAG_string_type, Name,
-                           SizeInBits, 0);
-}
-
-DIStringType *DIBuilder::createStringType(StringRef Name,
-                                          DIVariable *StringLength,
-                                          DIExpression *StrLocationExp) {
-  assert(!Name.empty() && "Unable to create type without name");
-  return DIStringType::get(VMContext, dwarf::DW_TAG_string_type, Name,
-                           StringLength, nullptr, StrLocationExp, 0, 0, 0);
-}
-
-DIStringType *DIBuilder::createStringType(StringRef Name,
-                                          DIExpression *StringLengthExp,
-                                          DIExpression *StrLocationExp) {
-  assert(!Name.empty() && "Unable to create type without name");
-  return DIStringType::get(VMContext, dwarf::DW_TAG_string_type, Name, nullptr,
-                           StringLengthExp, StrLocationExp, 0, 0, 0);
-}
-
 DIDerivedType *DIBuilder::createQualifiedType(unsigned Tag, DIType *FromTy) {
   return DIDerivedType::get(VMContext, Tag, "", nullptr, 0, nullptr, FromTy,
                             (uint64_t)0, 0, (uint64_t)0, std::nullopt,
@@ -437,14 +373,6 @@ DIBuilder::createTemplateAlias(DIType *Ty, StringRef Name, DIFile *File,
   if (isa_and_nonnull<DILocalScope>(Context))
     getSubprogramNodesTrackingVector(Context).emplace_back(T);
   return T;
-}
-
-DIDerivedType *DIBuilder::createFriend(DIType *Ty, DIType *FriendTy) {
-  assert(Ty && "Invalid type!");
-  assert(FriendTy && "Invalid friend type!");
-  return DIDerivedType::get(VMContext, dwarf::DW_TAG_friend, "", nullptr, 0, Ty,
-                            FriendTy, (uint64_t)0, 0, (uint64_t)0, std::nullopt,
-                            std::nullopt, DINode::FlagZero);
 }
 
 DIDerivedType *DIBuilder::createInheritance(DIType *Ty, DIType *BaseTy,
@@ -675,38 +603,6 @@ DICompositeType *DIBuilder::createStructType(
   return R;
 }
 
-DICompositeType *DIBuilder::createUnionType(
-    DIScope *Scope, StringRef Name, DIFile *File, unsigned LineNumber,
-    uint64_t SizeInBits, uint32_t AlignInBits, DINode::DIFlags Flags,
-    DINodeArray Elements, unsigned RunTimeLang, StringRef UniqueIdentifier,
-    DINodeArray Annotations) {
-  auto *R = DICompositeType::get(
-      VMContext, dwarf::DW_TAG_union_type, Name, File, LineNumber,
-      getNonCompileUnitScope(Scope), nullptr, SizeInBits, AlignInBits, 0, Flags,
-      Elements, RunTimeLang, /*EnumKind=*/std::nullopt, nullptr, nullptr,
-      UniqueIdentifier, nullptr, nullptr, nullptr, nullptr, nullptr,
-      Annotations);
-  trackIfUnresolved(R);
-  if (isa_and_nonnull<DILocalScope>(Scope))
-    getSubprogramNodesTrackingVector(Scope).emplace_back(R);
-  return R;
-}
-
-DICompositeType *
-DIBuilder::createVariantPart(DIScope *Scope, StringRef Name, DIFile *File,
-                             unsigned LineNumber, uint64_t SizeInBits,
-                             uint32_t AlignInBits, DINode::DIFlags Flags,
-                             DIDerivedType *Discriminator, DINodeArray Elements,
-                             StringRef UniqueIdentifier) {
-  auto *R = DICompositeType::get(
-      VMContext, dwarf::DW_TAG_variant_part, Name, File, LineNumber,
-      getNonCompileUnitScope(Scope), nullptr, SizeInBits, AlignInBits, 0, Flags,
-      Elements, 0, /*EnumKind=*/std::nullopt, nullptr, nullptr,
-      UniqueIdentifier, Discriminator);
-  trackIfUnresolved(R);
-  return R;
-}
-
 DISubroutineType *DIBuilder::createSubroutineType(DITypeArray ParameterTypes,
                                                   DINode::DIFlags Flags,
                                                   unsigned CC) {
@@ -729,20 +625,6 @@ DICompositeType *DIBuilder::createEnumerationType(
     EnumTypes.emplace_back(CTy);
   trackIfUnresolved(CTy);
   return CTy;
-}
-
-DIDerivedType *DIBuilder::createSetType(DIScope *Scope, StringRef Name,
-                                        DIFile *File, unsigned LineNo,
-                                        uint64_t SizeInBits,
-                                        uint32_t AlignInBits, DIType *Ty) {
-  auto *R = DIDerivedType::get(VMContext, dwarf::DW_TAG_set_type, Name, File,
-                               LineNo, getNonCompileUnitScope(Scope), Ty,
-                               SizeInBits, AlignInBits, 0, std::nullopt,
-                               std::nullopt, DINode::FlagZero);
-  trackIfUnresolved(R);
-  if (isa_and_nonnull<DILocalScope>(Scope))
-    getSubprogramNodesTrackingVector(Scope).emplace_back(R);
-  return R;
 }
 
 DICompositeType *
@@ -800,11 +682,6 @@ DICompositeType *DIBuilder::createVectorType(uint64_t Size,
       /*BitStride=*/BitStride);
   trackIfUnresolved(R);
   return R;
-}
-
-DISubprogram *DIBuilder::createArtificialSubprogram(DISubprogram *SP) {
-  auto NewSP = SP->cloneWithFlags(SP->getFlags() | DINode::FlagArtificial);
-  return MDNode::replaceWithDistinct(std::move(NewSP));
 }
 
 static DIType *createTypeWithFlags(const DIType *Ty,
@@ -914,31 +791,6 @@ DISubrange *DIBuilder::getOrCreateSubrange(int64_t Lo, Metadata *CountNode) {
 DISubrange *DIBuilder::getOrCreateSubrange(Metadata *CountNode, Metadata *LB,
                                            Metadata *UB, Metadata *Stride) {
   return DISubrange::get(VMContext, CountNode, LB, UB, Stride);
-}
-
-DIGenericSubrange *DIBuilder::getOrCreateGenericSubrange(
-    DIGenericSubrange::BoundType CountNode, DIGenericSubrange::BoundType LB,
-    DIGenericSubrange::BoundType UB, DIGenericSubrange::BoundType Stride) {
-  auto ConvToMetadata = [&](DIGenericSubrange::BoundType Bound) -> Metadata * {
-    return isa<DIExpression *>(Bound) ? (Metadata *)cast<DIExpression *>(Bound)
-                                      : (Metadata *)cast<DIVariable *>(Bound);
-  };
-  return DIGenericSubrange::get(VMContext, ConvToMetadata(CountNode),
-                                ConvToMetadata(LB), ConvToMetadata(UB),
-                                ConvToMetadata(Stride));
-}
-
-DISubrangeType *DIBuilder::createSubrangeType(
-    StringRef Name, DIFile *File, unsigned LineNo, DIScope *Scope,
-    uint64_t SizeInBits, uint32_t AlignInBits, DINode::DIFlags Flags,
-    DIType *Ty, Metadata *LowerBound, Metadata *UpperBound, Metadata *Stride,
-    Metadata *Bias) {
-  auto *T = DISubrangeType::get(VMContext, Name, File, LineNo, Scope,
-                                SizeInBits, AlignInBits, Flags, Ty, LowerBound,
-                                UpperBound, Stride, Bias);
-  if (isa_and_nonnull<DILocalScope>(Scope))
-    getSubprogramNodesTrackingVector(Scope).emplace_back(T);
-  return T;
 }
 
 static void checkGlobalVariableScope(DIScope *Context) {
@@ -1115,13 +967,6 @@ DISubprogram *DIBuilder::createMethod(
   return SP;
 }
 
-DICommonBlock *DIBuilder::createCommonBlock(DIScope *Scope,
-                                            DIGlobalVariable *Decl,
-                                            StringRef Name, DIFile *File,
-                                            unsigned LineNo) {
-  return DICommonBlock::get(VMContext, Scope, Decl, Name, File, LineNo);
-}
-
 DINamespace *DIBuilder::createNameSpace(DIScope *Scope, StringRef Name,
                                         bool ExportSymbols) {
 
@@ -1206,24 +1051,6 @@ DbgRecord *DIBuilder::insertDeclare(Value *Storage, DILocalVariable *VarInfo,
 
   DbgVariableRecord *DVR =
       DbgVariableRecord::createDVRDeclare(Storage, VarInfo, Expr, DL);
-  insertDbgVariableRecord(DVR, InsertPt);
-  return DVR;
-}
-
-DbgRecord *DIBuilder::insertDeclareValue(Value *Storage,
-                                         DILocalVariable *VarInfo,
-                                         DIExpression *Expr,
-                                         const DILocation *DL,
-                                         InsertPosition InsertPt) {
-  assert(VarInfo &&
-         "empty or invalid DILocalVariable* passed to dbg.declare_value");
-  assert(DL && "Expected debug loc");
-  assert(DL->getScope()->getSubprogram() ==
-             VarInfo->getScope()->getSubprogram() &&
-         "Expected matching subprograms");
-
-  DbgVariableRecord *DVR =
-      DbgVariableRecord::createDVRDeclareValue(Storage, VarInfo, Expr, DL);
   insertDbgVariableRecord(DVR, InsertPt);
   return DVR;
 }

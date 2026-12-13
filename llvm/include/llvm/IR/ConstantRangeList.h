@@ -42,8 +42,6 @@ public:
 
   // Return true if the ranges are non-overlapping and increasing.
   LLVM_ABI static bool isOrderedRanges(ArrayRef<ConstantRange> RangesRef);
-  LLVM_ABI static std::optional<ConstantRangeList>
-  getConstantRangeList(ArrayRef<ConstantRange> RangesRef);
 
   ArrayRef<ConstantRange> rangesRef() const { return Ranges; }
   SmallVectorImpl<ConstantRange>::iterator begin() { return Ranges.begin(); }

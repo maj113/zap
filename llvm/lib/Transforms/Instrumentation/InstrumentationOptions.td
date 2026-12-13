@@ -18,21 +18,6 @@ defm : ValueField<"chr-dup-threshold", "unsigned", "3",
 defm : ValueField<"chr-merge-threshold", "unsigned", "2",
   "CHR merges a group of N branches/selects where N >= this value">;
 
-// IndirectCallPromotion.cpp
-// Although comparing vtables can save a vtable load, we may need to compare
-// vtable pointer with multiple vtable address points due to class inheritance.
-// Comparing with multiple vtables inserts additional instructions on hot code
-// path, and doing so for an earlier candidate delays the comparisons for later
-// candidates. For the last candidate, only the fallback path is affected. We
-// allow multiple vtable comparison for the last function candidate and use the
-// option below to cap the number of vtables.
-defm : ValueField<"icp-max-num-vtable-last-candidate", "int", "1",
-  "The maximum number of vtable for the last candidate">;
-// Indirect call promotion pass will fall back to function-based comparison if
-// vtable-count / function-count is smaller than this threshold.
-defm : ValueField<"icp-vtable-percentage-threshold", "float", "0.995f",
-  "The percentage threshold of vtable-count / function-count for cost-benefit analysis">;
-
 // InstrProfiling.cpp
 defm : ValueField<"max-counter-promotions-per-loop", "unsigned", "20",
   "Max number counter promotions per loop to avoid increasing register pressure too much">;

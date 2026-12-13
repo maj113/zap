@@ -108,23 +108,7 @@ public:
   /// Write the profile to a string output stream \c OS
   LLVM_ABI Error write(raw_string_ostream &OS);
 
-  /// Write the profile in text format to \c OS
-  LLVM_ABI Error writeText(raw_fd_ostream &OS);
-
-  /// Write temporal profile trace data to the header in text format to \c OS
-  LLVM_ABI void writeTextTemporalProfTraceData(raw_fd_ostream &OS,
-                                               InstrProfSymtab &Symtab);
-
   LLVM_ABI Error validateRecord(const InstrProfRecord &Func);
-
-  /// Write \c Record in text format to \c OS
-  LLVM_ABI static void writeRecordInText(StringRef Name, uint64_t Hash,
-                                         const InstrProfRecord &Counters,
-                                         InstrProfSymtab &Symtab,
-                                         raw_fd_ostream &OS);
-
-  /// Write the profile, returning the raw data. For testing.
-  LLVM_ABI std::unique_ptr<MemoryBuffer> writeBuffer();
 
   /// Update the attributes of the current profile from the attributes
   /// specified. An error is returned if IR and FE profiles are mixed.
@@ -180,14 +164,6 @@ public:
 
   // Internal interfaces for testing purpose only.
   LLVM_ABI void setValueProfDataEndianness(llvm::endianness Endianness);
-  LLVM_ABI void setOutputSparse(bool Sparse);
-
-  // Compute the overlap b/w this object and Other. Program level result is
-  // stored in Overlap and function level result is stored in FuncLevelOverlap.
-  LLVM_ABI void overlapRecord(NamedInstrProfRecord &&Other,
-                              OverlapStats &Overlap,
-                              OverlapStats &FuncLevelOverlap,
-                              const OverlapFuncFilters &FuncFilter);
 
 private:
   void addRecord(StringRef Name, uint64_t Hash, InstrProfRecord &&I,

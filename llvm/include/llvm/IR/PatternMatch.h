@@ -44,6 +44,7 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/PatternMatchHelpers.h"
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 
 namespace llvm {
@@ -66,12 +67,38 @@ template <typename Pattern> bool match(ArrayRef<int> Mask, const Pattern &P) {
   return P.match(Mask);
 }
 
+/// Whether pattern P matches only instructions, and rejects any other value
+/// before binding anything. Matchers say so with a static OnlyInstructions.
+template <typename P, typename = void>
+struct MatchesOnlyInstructions : std::false_type {};
+template <typename P>
+struct MatchesOnlyInstructions<P, std::void_t<decltype(P::OnlyInstructions)>>
+    : std::bool_constant<P::OnlyInstructions> {};
+template <typename T>
+struct MatchesOnlyInstructions<match_bind<T>>
+    : std::bool_constant<std::is_base_of_v<Instruction, T>> {};
+template <typename... Ts>
+struct MatchesOnlyInstructions<match_isa<Ts...>>
+    : std::bool_constant<(std::is_base_of_v<Instruction, Ts> && ...)> {};
+template <typename T, typename... Ts>
+struct MatchesOnlyInstructions<match_combine_and<T, Ts...>>
+    : MatchesOnlyInstructions<T> {};
+template <typename... Ts>
+struct MatchesOnlyInstructions<match_combine_or<Ts...>>
+    : std::bool_constant<(MatchesOnlyInstructions<Ts>::value && ...)> {};
+
 template <typename SubPattern_t> struct OneUse_match {
   SubPattern_t SubPattern;
 
   OneUse_match(const SubPattern_t &SP) : SubPattern(SP) {}
 
   template <typename OpTy> bool match(OpTy *V) const {
+    // A value that is not an instruction fails the sub-pattern anyway; asking
+    // for its use count first would make a ConcurrentIRPhase wait when
+    // functions share its use list (a constant or a global).
+    if constexpr (MatchesOnlyInstructions<SubPattern_t>::value)
+      if (!isa<Instruction>(V))
+        return false;
     return V->hasOneUse() && SubPattern.match(V);
   }
 };
@@ -470,18 +497,6 @@ m_CheckedInt(function_ref<bool(const APInt &)> CheckFn) {
 inline cst_pred_ty<custom_checkfn<APInt>>
 m_CheckedInt(const Constant *&V, function_ref<bool(const APInt &)> CheckFn) {
   return cst_pred_ty<custom_checkfn<APInt>>{{CheckFn}, &V};
-}
-
-/// Match a float or vector where CheckFn(ele) for each element is true.
-/// For vectors, poison elements are assumed to match.
-inline cstfp_pred_ty<custom_checkfn<APFloat>>
-m_CheckedFp(function_ref<bool(const APFloat &)> CheckFn) {
-  return cstfp_pred_ty<custom_checkfn<APFloat>>{{CheckFn}};
-}
-
-inline cstfp_pred_ty<custom_checkfn<APFloat>>
-m_CheckedFp(const Constant *&V, function_ref<bool(const APFloat &)> CheckFn) {
-  return cstfp_pred_ty<custom_checkfn<APFloat>>{{CheckFn}, &V};
 }
 
 struct is_any_apint {
@@ -1145,6 +1160,7 @@ inline auto m_SpecificType(Type *RefTy, const Value *&V) {
 //
 template <typename LHS_t, typename RHS_t, bool Commutable = false>
 struct AnyBinaryOp_match {
+  static constexpr bool OnlyInstructions = true;
   LHS_t L;
   RHS_t R;
 
@@ -1171,6 +1187,7 @@ inline AnyBinaryOp_match<LHS, RHS> m_BinOp(const LHS &L, const RHS &R) {
 // TODO fuse unary, binary matcher into n-ary matcher
 //
 template <typename OP_t> struct AnyUnaryOp_match {
+  static constexpr bool OnlyInstructions = true;
   OP_t X;
 
   AnyUnaryOp_match(const OP_t &X) : X(X) {}
@@ -1193,6 +1210,7 @@ template <typename OP_t> inline AnyUnaryOp_match<OP_t> m_UnOp(const OP_t &X) {
 template <typename LHS_t, typename RHS_t, unsigned Opcode,
           bool Commutable = false>
 struct BinaryOp_match {
+  static constexpr bool OnlyInstructions = true;
   LHS_t L;
   RHS_t R;
 
@@ -1544,6 +1562,7 @@ inline SpecificBinaryOp_match<LHS, RHS> m_BinOp(unsigned Opcode, const LHS &L,
 
 template <typename LHS, typename RHS, bool Commutable = false>
 struct DisjointOr_match {
+  static constexpr bool OnlyInstructions = true;
   LHS L;
   RHS R;
 
@@ -1603,6 +1622,7 @@ m_NUWAddLike(const LHS &L, const RHS &R) {
 
 template <typename LHS, typename RHS>
 struct XorLike_match {
+  static constexpr bool OnlyInstructions = true;
   LHS L;
   RHS R;
 
@@ -1635,6 +1655,7 @@ inline auto m_c_XorLike(const LHS &L, const RHS &R) {
 template <typename LHS_t, typename RHS_t, typename Predicate,
           bool Commutable = false>
 struct BinOpPred_match : Predicate {
+  static constexpr bool OnlyInstructions = true;
   LHS_t L;
   RHS_t R;
 
@@ -1759,6 +1780,8 @@ template <typename T> inline Exact_match<T> m_Exact(const T &SubPattern) {
 template <typename LHS_t, typename RHS_t, typename Class,
           bool Commutable = false>
 struct CmpClass_match {
+  static constexpr bool OnlyInstructions =
+      std::is_base_of_v<Instruction, Class>;
   CmpPredicate *Predicate;
   LHS_t L;
   RHS_t R;
@@ -1826,6 +1849,8 @@ inline CmpClass_match<LHS, RHS, FCmpInst> m_FCmp(const LHS &L, const RHS &R) {
 template <typename LHS_t, typename RHS_t, typename Class,
           bool Commutable = false>
 struct SpecificCmpClass_match {
+  static constexpr bool OnlyInstructions =
+      std::is_base_of_v<Instruction, Class>;
   const CmpPredicate Predicate;
   LHS_t L;
   RHS_t R;
@@ -1880,6 +1905,7 @@ m_SpecificFCmp(CmpPredicate MatchPred, const LHS &L, const RHS &R) {
 
 /// Matches instructions with Opcode and three operands.
 template <typename T0, unsigned Opcode> struct OneOps_match {
+  static constexpr bool OnlyInstructions = true;
   T0 Op1;
 
   OneOps_match(const T0 &Op1) : Op1(Op1) {}
@@ -1895,6 +1921,7 @@ template <typename T0, unsigned Opcode> struct OneOps_match {
 
 /// Matches instructions with Opcode and three operands.
 template <typename T0, typename T1, unsigned Opcode> struct TwoOps_match {
+  static constexpr bool OnlyInstructions = true;
   T0 Op1;
   T1 Op2;
 
@@ -1913,6 +1940,7 @@ template <typename T0, typename T1, unsigned Opcode> struct TwoOps_match {
 template <typename T0, typename T1, typename T2, unsigned Opcode,
           bool CommutableOp2Op3 = false>
 struct ThreeOps_match {
+  static constexpr bool OnlyInstructions = true;
   T0 Op1;
   T1 Op2;
   T2 Op3;
@@ -1936,6 +1964,7 @@ struct ThreeOps_match {
 
 /// Matches instructions with Opcode and any number of operands
 template <unsigned Opcode, typename... OperandTypes> struct AnyOps_match {
+  static constexpr bool OnlyInstructions = true;
   std::tuple<OperandTypes...> Operands;
 
   AnyOps_match(const OperandTypes &...Ops) : Operands(Ops...) {}
@@ -2028,6 +2057,7 @@ m_BitExtract(const Src_t &Src, const Off_t &Off) {
 
 /// Matches shuffle.
 template <typename T0, typename T1, typename T2> struct Shuffle_match {
+  static constexpr bool OnlyInstructions = true;
   T0 Op1;
   T1 Op2;
   T2 Mask;
@@ -2176,6 +2206,8 @@ template <typename Op_t, unsigned Opcode> struct CastOperator_match {
 };
 
 template <typename Op_t, typename Class> struct CastInst_match {
+  static constexpr bool OnlyInstructions =
+      std::is_base_of_v<Instruction, Class>;
   Op_t Op;
 
   CastInst_match(const Op_t &OpMatch) : Op(OpMatch) {}
@@ -2205,6 +2237,7 @@ template <typename Op_t> struct PtrToIntSameSize_match {
 };
 
 template <typename Op_t> struct NNegZExt_match {
+  static constexpr bool OnlyInstructions = true;
   Op_t Op;
 
   NNegZExt_match(const Op_t &OpMatch) : Op(OpMatch) {}
@@ -2217,6 +2250,7 @@ template <typename Op_t> struct NNegZExt_match {
 };
 
 template <typename Op_t, unsigned WrapFlags = 0> struct NoWrapTrunc_match {
+  static constexpr bool OnlyInstructions = true;
   Op_t Op;
 
   NoWrapTrunc_match(const Op_t &OpMatch) : Op(OpMatch) {}
@@ -2237,6 +2271,7 @@ m_BitCast(const OpTy &Op) {
 }
 
 template <typename Op_t> struct ElementWiseBitCast_match {
+  static constexpr bool OnlyInstructions = true;
   Op_t Op;
 
   ElementWiseBitCast_match(const Op_t &OpMatch) : Op(OpMatch) {}
@@ -2801,6 +2836,7 @@ m_UAddWithOverflow(const LHS_t &L, const RHS_t &R, const Sum_t &S) {
 }
 
 template <typename Opnd_t> struct Argument_match {
+  static constexpr bool OnlyInstructions = true;
   unsigned OpI;
   Opnd_t Val;
 
@@ -2822,6 +2858,7 @@ inline Argument_match<Opnd_t> m_Argument(const Opnd_t &Op) {
 
 /// Intrinsic matchers.
 struct IntrinsicID_match {
+  static constexpr bool OnlyInstructions = true;
   unsigned ID;
 
   IntrinsicID_match(Intrinsic::ID IntrID) : ID(IntrID) {}
@@ -2836,6 +2873,7 @@ struct IntrinsicID_match {
 
 /// Match intrinsic calls with any of the given IDs.
 template <Intrinsic::ID... IntrIDs> struct IntrinsicIDs_match {
+  static constexpr bool OnlyInstructions = true;
   template <typename OpTy> bool match(OpTy *V) const {
     if (const auto *CI = dyn_cast<CallInst>(V))
       if (const auto *F = dyn_cast_or_null<Function>(CI->getCalledOperand())) {
@@ -3273,6 +3311,7 @@ template <typename Opnd> inline auto m_Deinterleave2(const Opnd &Op) {
 
 template <typename LHS, typename RHS, unsigned Opcode, bool Commutable = false>
 struct LogicalOp_match {
+  static constexpr bool OnlyInstructions = true;
   LHS L;
   RHS R;
 

@@ -355,12 +355,6 @@ bool Constant::containsPoisonElement() const {
       this, [&](const auto *C) { return isa<PoisonValue>(C); });
 }
 
-bool Constant::containsUndefElement() const {
-  return containsUndefinedElement(this, [&](const auto *C) {
-    return isa<UndefValue>(C) && !isa<PoisonValue>(C);
-  });
-}
-
 bool Constant::containsConstantExpression() const {
   if (isa<ConstantInt>(this) || isa<ConstantFP>(this))
     return false;
@@ -2038,44 +2032,6 @@ ConstantRange Constant::toConstantRange() const {
   return ConstantRange::getFull(BitWidth);
 }
 
-ConstantFPRange Constant::toConstantFPRange() const {
-  if (auto *CFP = dyn_cast<ConstantFP>(this))
-    return ConstantFPRange(CFP->getValue());
-
-  const fltSemantics &Sem = getType()->getScalarType()->getFltSemantics();
-  if (!getType()->isVectorTy())
-    return ConstantFPRange::getFull(Sem);
-
-  if (auto *CFP =
-          dyn_cast_or_null<ConstantFP>(getSplatValue(/*AllowPoison=*/true)))
-    return ConstantFPRange(CFP->getValue());
-
-  if (auto *CDV = dyn_cast<ConstantDataVector>(this)) {
-    ConstantFPRange CR = ConstantFPRange::getEmpty(Sem);
-    for (unsigned I = 0, E = CDV->getNumElements(); I < E; ++I)
-      CR = CR.unionWith(ConstantFPRange(CDV->getElementAsAPFloat(I)));
-    return CR;
-  }
-
-  if (auto *CV = dyn_cast<ConstantVector>(this)) {
-    ConstantFPRange CR = ConstantFPRange::getEmpty(Sem);
-    for (unsigned I = 0, E = CV->getNumOperands(); I < E; ++I) {
-      Constant *Elem = CV->getOperand(I);
-      if (!Elem)
-        return ConstantFPRange::getFull(Sem);
-      if (isa<PoisonValue>(Elem))
-        continue;
-      auto *CFP = dyn_cast<ConstantFP>(Elem);
-      if (!CFP)
-        return ConstantFPRange::getFull(Sem);
-      CR = CR.unionWith(ConstantFPRange(CFP->getValue()));
-    }
-    return CR;
-  }
-
-  return ConstantFPRange::getFull(Sem);
-}
-
 //---- ConstantPointerNull::get() implementation.
 //
 
@@ -2320,11 +2276,6 @@ ConstantPtrAuth *ConstantPtrAuth::get(Constant *Ptr, ConstantInt *Key,
   ConstantPtrAuthKeyType MapKey(ArgVec);
   LLVMContextImpl *pImpl = Ptr->getContext().pImpl;
   return pImpl->ConstantPtrAuths.getOrCreate(Ptr->getType(), MapKey);
-}
-
-ConstantPtrAuth *ConstantPtrAuth::getWithSameSchema(Constant *Pointer) const {
-  return get(Pointer, getKey(), getDiscriminator(), getAddrDiscriminator(),
-             getDeactivationSymbol());
 }
 
 ConstantPtrAuth::ConstantPtrAuth(Constant *Ptr, ConstantInt *Key,
@@ -2760,21 +2711,6 @@ Constant *ConstantExpr::getSizeOf(Type* Ty) {
   LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP
   return getPtrToInt(GEP,
                      Type::getInt64Ty(Ty->getContext()));
-}
-
-Constant *ConstantExpr::getAlignOf(Type* Ty) {
-  // alignof is implemented as: (i64) gep ({i1,Ty}*)null, 0, 1
-  // Note that a non-inbounds gep is used, as null isn't within any object.
-  Type *AligningTy = StructType::get(Type::getInt1Ty(Ty->getContext()), Ty);
-  Constant *NullPtr =
-      Constant::getNullValue(PointerType::getUnqual(AligningTy->getContext()));
-  Constant *Zero = ConstantInt::get(Type::getInt64Ty(Ty->getContext()), 0);
-  Constant *One = ConstantInt::get(Type::getInt32Ty(Ty->getContext()), 1);
-  Constant *Indices[2] = {Zero, One};
-  LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_PUSH
-  Constant *GEP = getGetElementPtr(AligningTy, NullPtr, Indices);
-  LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP
-  return getPtrToInt(GEP, Type::getInt64Ty(Ty->getContext()));
 }
 
 Constant *ConstantExpr::getGetElementPtr(Type *Ty, Constant *C,
@@ -3628,18 +3564,6 @@ APFloat ConstantDataSequential::getElementAsAPFloat(uint64_t Elt) const {
     return APFloat(APFloat::IEEEdouble(), APInt(64, EltVal));
   }
   }
-}
-
-float ConstantDataSequential::getElementAsFloat(uint64_t Elt) const {
-  assert(getElementType()->isFloatTy() &&
-         "Accessor can only be used when element is a 'float'");
-  return *reinterpret_cast<const float *>(getElementPointer(Elt));
-}
-
-double ConstantDataSequential::getElementAsDouble(uint64_t Elt) const {
-  assert(getElementType()->isDoubleTy() &&
-         "Accessor can only be used when element is a 'float'");
-  return *reinterpret_cast<const double *>(getElementPointer(Elt));
 }
 
 Constant *ConstantDataSequential::getElementAsConstant(uint64_t Elt) const {

@@ -327,12 +327,6 @@ public:
   /// @param BB  The new entry basic block of the region.
   void replaceEntry(BlockT *BB);
 
-  /// Replace the exit basic block of the region with the new basic
-  ///        block.
-  ///
-  /// @param BB  The new exit basic block of the region.
-  void replaceExit(BlockT *BB);
-
   /// Recursively replace the entry basic block of the region.
   ///
   /// This function replaces the entry basic block with a new basic block. It
@@ -341,15 +335,6 @@ public:
   ///
   /// @param NewEntry The new entry basic block.
   void replaceEntryRecursive(BlockT *NewEntry);
-
-  /// Recursively replace the exit basic block of the region.
-  ///
-  /// This function replaces the exit basic block with a new basic block. It
-  /// also updates all child regions that have the same exit basic block as
-  /// this region.
-  ///
-  /// @param NewExit The new exit basic block.
-  void replaceExitRecursive(BlockT *NewExit);
 
   /// Get the exit BasicBlock of the Region.
   /// @return The exit BasicBlock of the Region, NULL if this is the TopLevel
@@ -382,14 +367,6 @@ public:
   /// The toplevel region represents the whole function.
   bool isTopLevelRegion() const { return exit == nullptr; }
 
-  /// Return a new (non-canonical) region, that is obtained by joining
-  ///        this region with its predecessors.
-  ///
-  /// @return A region also starting at getEntry(), but reaching to the next
-  ///         basic block that forms with getEntry() a (non-canonical) region.
-  ///         NULL if such a basic block does not exist.
-  RegionT *getExpandedRegion() const;
-
   /// Return the first block of this region's single entry edge,
   ///        if existing.
   ///
@@ -419,9 +396,6 @@ public:
   /// Returns the name of the Region.
   /// @return The Name of the Region.
   std::string getNameStr() const;
-
-  /// Return the RegionInfo object, that belongs to this Region.
-  RegionInfoT *getRegionInfo() const { return RI; }
 
   /// PrintStyle - Print region in difference ways.
   enum PrintStyle { PrintNone, PrintBB, PrintRN };
@@ -517,18 +491,6 @@ public:
   /// @param moveChildren Move the children of this region, that are also
   ///                     contained in SubRegion into SubRegion.
   void addSubRegion(RegionT *SubRegion, bool moveChildren = false);
-
-  /// Remove a subregion from this Region.
-  ///
-  /// The subregion is not deleted, as it will probably be inserted into another
-  /// region.
-  /// @param SubRegion The SubRegion that will be removed.
-  RegionT *removeSubRegion(RegionT *SubRegion);
-
-  /// Move all direct child nodes of this Region to another Region.
-  ///
-  /// @param To The Region the child nodes will be transferred to.
-  void transferChildrenTo(RegionT *To);
 
   /// Verify if the region is a correct region.
   ///
@@ -807,12 +769,6 @@ public:
   /// @return The smallest region, that contains BB or NULL, if there is no
   /// region containing BB.
   RegionT *operator[](BlockT *BB) const;
-
-  /// Return the exit of the maximal refined region, that starts at a
-  /// BasicBlock.
-  ///
-  /// @param BB The BasicBlock the refined region starts.
-  BlockT *getMaxRegionExit(BlockT *BB) const;
 
   /// Find the smallest region that contains two regions.
   ///

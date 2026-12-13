@@ -779,10 +779,6 @@ public:
   }
   MDNode *mapNode(Metadata *N) { return dyn_cast_or_null<MDNode>(map(N)); }
 
-  /// Recursively remap N and all its referenced children. Does a DF post-order
-  /// traversal, so as to remap bottoms up.
-  void traverseAndRemap(MDNode *N) { traverse(N); }
-
 private:
   // Create a new DISubprogram, to replace the one given.
   DISubprogram *getReplacementSubprogram(DISubprogram *MDS) {
@@ -953,103 +949,6 @@ void DebugTypeInfoRemoval::traverse(MDNode *N) {
             !isa<DICompileUnit>(MDN))
           ToVisit.push_back(MDN);
   }
-}
-
-bool llvm::stripNonLineTableDebugInfo(Module &M) {
-  bool Changed = false;
-
-  // Delete non-CU debug info named metadata nodes.
-  for (auto NMI = M.named_metadata_begin(), NME = M.named_metadata_end();
-       NMI != NME;) {
-    NamedMDNode *NMD = &*NMI;
-    ++NMI;
-    // Specifically keep dbg.cu around.
-    if (NMD->getName() == "llvm.dbg.cu")
-      continue;
-  }
-
-  // Drop all dbg attachments from global variables.
-  for (auto &GV : M.globals())
-    GV.eraseMetadata(LLVMContext::MD_dbg);
-
-  DebugTypeInfoRemoval Mapper(M.getContext());
-  auto remap = [&](MDNode *Node) -> MDNode * {
-    if (!Node)
-      return nullptr;
-    Mapper.traverseAndRemap(Node);
-    auto *NewNode = Mapper.mapNode(Node);
-    Changed |= Node != NewNode;
-    Node = NewNode;
-    return NewNode;
-  };
-
-  // Rewrite the DebugLocs to be equivalent to what
-  // -gline-tables-only would have created.
-  for (auto &F : M) {
-    if (auto *SP = F.getSubprogram()) {
-      Mapper.traverseAndRemap(SP);
-      auto *NewSP = cast<DISubprogram>(Mapper.mapNode(SP));
-      Changed |= SP != NewSP;
-      F.setSubprogram(NewSP);
-    }
-    for (auto &BB : F) {
-      for (auto &I : BB) {
-        auto remapDebugLoc = [&](const DebugLoc &DL) -> DebugLoc {
-          auto *Scope = DL.getScope();
-          MDNode *InlinedAt = DL.getInlinedAt();
-          Scope = remap(Scope);
-          InlinedAt = remap(InlinedAt);
-          return DILocation::get(M.getContext(), DL.getLine(), DL.getCol(),
-                                 Scope, InlinedAt);
-        };
-
-        if (I.getDebugLoc() != DebugLoc())
-          I.setDebugLoc(remapDebugLoc(I.getDebugLoc()));
-
-        // Remap DILocations in llvm.loop attachments.
-        updateLoopMetadataDebugLocations(I, [&](Metadata *MD) -> Metadata * {
-          if (auto *Loc = dyn_cast_or_null<DILocation>(MD))
-            return remapDebugLoc(Loc).get();
-          return MD;
-        });
-
-        // Strip attachments that refer to non-line-table debug info:
-        // heapallocsite points into the DIType system, call_target to a
-        // DISubprogram.
-        if (I.hasMetadataOtherThanDebugLoc()) {
-          I.setMetadata("heapallocsite", nullptr);
-          I.setMetadata(LLVMContext::MD_call_target, nullptr);
-        }
-
-        // Strip any DbgRecords attached.
-        I.dropDbgRecords();
-      }
-    }
-  }
-
-  // Create a new llvm.dbg.cu, which is equivalent to the one
-  // -gline-tables-only would have created.
-  for (auto &NMD : M.named_metadata()) {
-    SmallVector<MDNode *, 8> Ops;
-    for (MDNode *Op : NMD.operands())
-      Ops.push_back(remap(Op));
-
-    if (!Changed)
-      continue;
-
-    NMD.clearOperands();
-    for (auto *Op : Ops)
-      if (Op)
-        NMD.addOperand(Op);
-  }
-  return Changed;
-}
-
-unsigned llvm::getDebugMetadataVersionFromModule(const Module &M) {
-  if (auto *Val = mdconst::dyn_extract_or_null<ConstantInt>(
-          M.getModuleFlag("Debug Info Version")))
-    return Val->getZExtValue();
-  return 0;
 }
 
 void Instruction::applyMergedLocation(DebugLoc LocA, DebugLoc LocB) {

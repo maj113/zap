@@ -66,11 +66,6 @@
 
 using namespace llvm;
 
-namespace llvm {
-// Command line option to enable vtable value profiling. Defined in
-// ProfileData/InstrProf.cpp: -enable-vtable-value-profiling=
-} // namespace llvm
-
 namespace {
 
 struct SampledInstrumentationConfig {
@@ -169,18 +164,12 @@ private:
     PerFunctionProfileData() = default;
   };
   DenseMap<GlobalVariable *, PerFunctionProfileData> ProfileDataMap;
-  // Key is virtual table variable, value is 'VTableProfData' in the form of
-  // GlobalVariable.
-  DenseMap<GlobalVariable *, GlobalVariable *> VTableDataMap;
   /// If runtime relocation is enabled, this maps functions to the load
   /// instruction that produces the profile relocation bias.
   DenseMap<const Function *, LoadInst *> FunctionToProfileBiasMap;
   std::vector<GlobalValue *> CompilerUsedVars;
   std::vector<GlobalValue *> UsedVars;
   std::vector<GlobalVariable *> ReferencedNames;
-  // The list of virtual table variables of which the VTableProfData is
-  // collected.
-  std::vector<GlobalVariable *> ReferencedVTables;
   GlobalVariable *NamesVar = nullptr;
   size_t NamesSize = 0;
 
@@ -284,14 +273,8 @@ private:
   /// Create INSTR_PROF_DATA variable for counters and bitmaps.
   void createDataVariable(InstrProfCntrInstBase *Inc);
 
-  /// Get the counters for virtual table values, creating them if necessary.
-  void getOrCreateVTableProfData(GlobalVariable *GV);
-
   /// Emit the section with compressed function names.
   void emitNameData();
-
-  /// Emit the section with compressed vtable names.
-  void emitVTableNames();
 
   /// Emit value nodes section for value profiling.
   void emitVNodes();
@@ -324,13 +307,13 @@ private:
 class PGOCounterPromoterHelper : public LoadAndStorePromoter {
 public:
   PGOCounterPromoterHelper(
-      const InstrumentationOptions &Opts, Instruction *L, Instruction *S,
-      SSAUpdater &SSA, Value *Init, BasicBlock *PH,
-      ArrayRef<BasicBlock *> ExitBlocks, ArrayRef<Instruction *> InsertPts,
+      Instruction *L, Instruction *S, SSAUpdater &SSA, Value *Init,
+      BasicBlock *PH, ArrayRef<BasicBlock *> ExitBlocks,
+      ArrayRef<Instruction *> InsertPts,
       DenseMap<Loop *, SmallVector<LoadStorePair, 8>> &LoopToCands,
       LoopInfo &LI, bool IsAtomic)
-      : LoadAndStorePromoter({L, S}, SSA), Opts(Opts), Store(S),
-        ExitBlocks(ExitBlocks), InsertPts(InsertPts),
+      : LoadAndStorePromoter({L, S}, SSA), Store(S), ExitBlocks(ExitBlocks),
+        InsertPts(InsertPts),
         LoopToCandidates(LoopToCands), LI(LI), IsAtomic(IsAtomic) {
     assert(isa<LoadInst>(L));
     assert(isa<StoreInst>(S));
@@ -380,7 +363,6 @@ public:
   }
 
 private:
-  const InstrumentationOptions &Opts;
   Instruction *Store;
   ArrayRef<BasicBlock *> ExitBlocks;
   ArrayRef<Instruction *> InsertPts;
@@ -487,7 +469,7 @@ private:
       }
 
       PGOCounterPromoterHelper Promoter(
-          Opts, Cand.first, Cand.second, SSA, InitVal, L.getLoopPreheader(),
+          Cand.first, Cand.second, SSA, InitVal, L.getLoopPreheader(),
           ExitBlocks, InsertPts, LoopToCandidates, LI, IsAtomic);
       Promoter.run(SmallVector<Instruction *, 2>({Cand.first, Cand.second}));
 
@@ -887,12 +869,6 @@ bool InstrLowerer::lower() {
     }
   }
 
-  if (EnableVTableValueProfiling)
-    for (GlobalVariable &GV : M.globals())
-      // Global variables with type metadata are virtual table variables.
-      if (GV.hasMetadata(LLVMContext::MD_type))
-        getOrCreateVTableProfData(&GV);
-
   for (Function &F : M)
     MadeChange |= lowerIntrinsics(&F);
 
@@ -906,7 +882,6 @@ bool InstrLowerer::lower() {
 
   emitVNodes();
   emitNameData();
-  emitVTableNames();
 
   emitRegistration();
   emitUses();
@@ -1365,92 +1340,6 @@ void InstrLowerer::maybeSetComdat(GlobalVariable *GV, GlobalObject *GO,
     GV->setLinkage(GlobalValue::InternalLinkage);
 }
 
-static inline bool shouldRecordVTableAddr(GlobalVariable *GV) {
-  if (!profDataReferencedByCode(*GV->getParent()))
-    return false;
-
-  if (!GV->hasLinkOnceLinkage() && !GV->hasLocalLinkage() &&
-      !GV->hasAvailableExternallyLinkage())
-    return true;
-
-  // This avoids the profile data from referencing internal symbols in
-  // COMDAT.
-  if (GV->hasLocalLinkage() && GV->hasComdat())
-    return false;
-
-  return true;
-}
-
-// FIXME: Introduce an internal alias like what's done for functions to reduce
-// the number of relocation entries.
-static inline Constant *getVTableAddrForProfData(GlobalVariable *GV) {
-  // Store a nullptr in __profvt_ if a real address shouldn't be used.
-  if (!shouldRecordVTableAddr(GV))
-    return ConstantPointerNull::get(PointerType::getUnqual(GV->getContext()));
-
-  return GV;
-}
-
-void InstrLowerer::getOrCreateVTableProfData(GlobalVariable *GV) {
-  if (GV->isDeclaration() || GV->hasAvailableExternallyLinkage())
-    return;
-
-  // Skip llvm internal global variable or __prof variables.
-  if (GV->getName().starts_with("llvm.") ||
-      GV->getName().starts_with("__llvm") ||
-      GV->getName().starts_with("__prof"))
-    return;
-
-  // VTableProfData already created
-  auto It = VTableDataMap.find(GV);
-  if (It != VTableDataMap.end() && It->second)
-    return;
-
-  GlobalValue::LinkageTypes Linkage = GV->getLinkage();
-  GlobalValue::VisibilityTypes Visibility = GV->getVisibility();
-
-  LLVMContext &Ctx = M.getContext();
-  Type *DataTypes[] = {
-#define INSTR_PROF_VTABLE_DATA(Type, LLVMType, Name, Init) LLVMType,
-#include "llvm/ProfileData/InstrProfData.inc"
-#undef INSTR_PROF_VTABLE_DATA
-  };
-
-  auto *DataTy = StructType::get(Ctx, ArrayRef(DataTypes));
-
-  // Used by INSTR_PROF_VTABLE_DATA MACRO
-  Constant *VTableAddr = getVTableAddrForProfData(GV);
-  const std::string PGOVTableName = getIRPGOObjectName(*GV);
-  // Record the length of the vtable. This is needed since vtable pointers
-  // loaded from C++ objects might be from the middle of a vtable definition.
-  uint32_t VTableSizeVal = GV->getGlobalSize(M.getDataLayout());
-
-  Constant *DataVals[] = {
-#define INSTR_PROF_VTABLE_DATA(Type, LLVMType, Name, Init) Init,
-#include "llvm/ProfileData/InstrProfData.inc"
-#undef INSTR_PROF_VTABLE_DATA
-  };
-
-  auto *Data =
-      new GlobalVariable(M, DataTy, /*constant=*/false, Linkage,
-                         ConstantStruct::get(DataTy, DataVals),
-                         getInstrProfVTableVarPrefix() + PGOVTableName);
-
-  Data->setVisibility(Visibility);
-  Data->setSection(getInstrProfSectionName(IPSK_vtab, TT.getObjectFormat()));
-  Data->setAlignment(Align(8));
-
-  maybeSetComdat(Data, GV, Data->getName());
-
-  VTableDataMap[GV] = Data;
-
-  ReferencedVTables.push_back(GV);
-
-  // VTable <Hash, Addr> is used by runtime but not referenced by other
-  // sections. Conservatively mark it linker retained.
-  UsedVars.push_back(Data);
-}
-
 GlobalVariable *InstrLowerer::setupProfileSection(InstrProfInstBase *Inc,
                                                   InstrProfSectKind IPSK) {
   GlobalVariable *NamePtr = Inc->getName();
@@ -1762,30 +1651,6 @@ void InstrLowerer::emitNameData() {
 
   for (auto *NamePtr : ReferencedNames)
     NamePtr->eraseFromParent();
-}
-
-void InstrLowerer::emitVTableNames() {
-  if (!EnableVTableValueProfiling || ReferencedVTables.empty())
-    return;
-
-  // Collect the PGO names of referenced vtables and compress them.
-  std::string CompressedVTableNames;
-  if (Error E = collectVTableStrings(ReferencedVTables, CompressedVTableNames)) {
-    report_fatal_error(Twine(toString(std::move(E))), false);
-  }
-
-  auto &Ctx = M.getContext();
-  auto *VTableNamesVal = ConstantDataArray::getString(
-      Ctx, StringRef(CompressedVTableNames), false /* AddNull */);
-  GlobalVariable *VTableNamesVar =
-      new GlobalVariable(M, VTableNamesVal->getType(), true /* constant */,
-                         GlobalValue::PrivateLinkage, VTableNamesVal,
-                         getInstrProfVTableNamesVarName());
-  VTableNamesVar->setSection(
-      getInstrProfSectionName(IPSK_vname, TT.getObjectFormat()));
-  VTableNamesVar->setAlignment(Align(1));
-  // Make VTableNames linker retained.
-  UsedVars.push_back(VTableNamesVar);
 }
 
 void InstrLowerer::emitRegistration() {

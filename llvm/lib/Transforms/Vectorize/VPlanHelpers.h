@@ -417,11 +417,6 @@ public:
     }
   }
 
-  /// Returns the name assigned to \p V, if there is one, otherwise try to
-  /// construct one from the underlying value, if there's one; else return
-  /// <badref>.
-  std::string getOrCreateName(const VPValue *V) const;
-
   /// Returns the cached metadata kind names.
   ArrayRef<StringRef> getMDNames() {
     const Module *M = getModule();
@@ -429,9 +424,6 @@ public:
       M->getContext().getMDKindNames(MDNames);
     return MDNames;
   }
-
-  /// Print a reference to metadata node \p N to \p O.
-  void printMetadataAsOperand(raw_ostream &O, const MDNode *N);
 
   /// Returns the module the plan operates on, if any.
   const Module *getModule() const { return F ? F->getParent() : nullptr; }

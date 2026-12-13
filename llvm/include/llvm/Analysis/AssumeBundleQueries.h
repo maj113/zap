@@ -6,8 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file contain tools to query into assume bundles. assume bundles can be
-// built using utilities from Transform/Utils/AssumeBundleBuilder.h
+// This file contain tools to query into assume bundles.
 //
 //===----------------------------------------------------------------------===//
 
@@ -58,13 +57,6 @@ using Assume2KnowledgeMap = DenseMap<AssumeInst *, MinMax>;
 
 using RetainedKnowledgeMap =
     DenseMap<RetainedKnowledgeKey, Assume2KnowledgeMap>;
-
-/// Insert into the map all the informations contained in the operand bundles of
-/// the llvm.assume. This should be used when many queries are going to be made
-/// on the same llvm.assume. String attributes are not inserted in the map.
-/// If the IR changes the map will be outdated.
-LLVM_ABI void fillMapFromAssume(AssumeInst &Assume,
-                                RetainedKnowledgeMap &Result);
 
 /// Represent one information held inside an operand bundle of an llvm.assume.
 /// AttrKind is the property that holds.

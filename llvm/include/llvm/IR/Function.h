@@ -353,9 +353,6 @@ public:
   /// Add return value attributes to this function.
   void addRetAttr(Attribute Attr);
 
-  /// Add return value attributes to this function.
-  void addRetAttrs(const AttrBuilder &Attrs);
-
   /// adds the attribute to the list of attributes for the given arg.
   void addParamAttr(unsigned ArgNo, Attribute::AttrKind Kind);
 
@@ -555,7 +552,6 @@ public:
   /// Determine if the function may only access memory that is
   ///  inaccessible from the IR.
   bool onlyAccessesInaccessibleMemory() const;
-  void setOnlyAccessesInaccessibleMemory();
 
   /// Determine if the function may only access memory that is
   ///  either inaccessible from the IR or pointed to by its arguments.
@@ -1022,9 +1018,6 @@ private:
 
 namespace CallingConv {
 
-// TODO: Need similar function for support of argument in position. General
-// version on FunctionType + Attributes + CallingConv::ID?
-LLVM_ABI LLVM_READNONE bool supportsNonVoidReturnType(CallingConv::ID CC);
 } // namespace CallingConv
 
 /// Check whether null pointer dereferencing is considered undefined behavior

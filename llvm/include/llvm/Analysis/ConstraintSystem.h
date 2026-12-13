@@ -76,9 +76,6 @@ private:
   /// Returns true if there may be a solution for the constraints in the system.
   bool mayHaveSolutionImpl();
 
-  /// Get list of variable names from the Value2Index map.
-  SmallVector<std::string> getVarNamesList() const;
-
 public:
   ConstraintSystem() = default;
   ConstraintSystem(ArrayRef<Value *> FunctionArgs) {

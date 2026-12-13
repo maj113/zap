@@ -166,16 +166,6 @@ ConstantRange ConstantRange::makeAllowedICmpRegion(CmpPredicate Pred,
       makeAllowedICmpRegion(Pred.getPreferredSignedPredicate(), CR));
 }
 
-ConstantRange ConstantRange::makeSatisfyingICmpRegion(CmpInst::Predicate Pred,
-                                                      const ConstantRange &CR) {
-  // Follows from De-Morgan's laws:
-  //
-  // ~(~A union ~B) == A intersect B.
-  //
-  return makeAllowedICmpRegion(CmpInst::getInversePredicate(Pred), CR)
-      .inverse();
-}
-
 ConstantRange ConstantRange::makeExactICmpRegion(CmpInst::Predicate Pred,
                                                  const APInt &C) {
   // Computes the exact range that is equal to both the constant ranges returned
@@ -527,16 +517,6 @@ bool ConstantRange::isAllNegative() const {
 bool ConstantRange::isAllNonNegative() const {
   // Empty and full set are automatically treated correctly.
   return !isSignWrappedSet() && Lower.isNonNegative();
-}
-
-bool ConstantRange::isAllPositive() const {
-  // Empty set is all positive, full set is not.
-  if (isEmptySet())
-    return true;
-  if (isFullSet())
-    return false;
-
-  return !isSignWrappedSet() && Lower.isStrictlyPositive();
 }
 
 APInt ConstantRange::getUnsignedMax() const {

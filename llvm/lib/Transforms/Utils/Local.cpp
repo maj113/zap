@@ -1896,58 +1896,6 @@ void llvm::insertDebugValuesForPHIs(BasicBlock *BB,
   }
 }
 
-bool llvm::replaceDbgDeclare(Value *Address, Value *NewAddress,
-                             DIBuilder &Builder, uint8_t DIExprFlags,
-                             int Offset) {
-  TinyPtrVector<DbgVariableRecord *> DVRDeclares = findDVRDeclares(Address);
-
-  auto ReplaceOne = [&](DbgVariableRecord *DII) {
-    assert(DII->getVariable() && "Missing variable");
-    auto *DIExpr = DII->getExpression();
-    DIExpr = DIExpression::prepend(DIExpr, DIExprFlags, Offset);
-    DII->setExpression(DIExpr);
-    DII->replaceVariableLocationOp(Address, NewAddress);
-  };
-
-  for_each(DVRDeclares, ReplaceOne);
-
-  return !DVRDeclares.empty();
-}
-
-static void updateOneDbgValueForAlloca(const DebugLoc &Loc,
-                                       DILocalVariable *DIVar,
-                                       DIExpression *DIExpr, Value *NewAddress,
-                                       DbgVariableRecord *DVR,
-                                       DIBuilder &Builder, int Offset) {
-  assert(DIVar && "Missing variable");
-
-  // This is an alloca-based dbg.value/DbgVariableRecord. The first thing it
-  // should do with the alloca pointer is dereference it. Otherwise we don't
-  // know how to handle it and give up.
-  if (!DIExpr || DIExpr->getNumElements() < 1 ||
-      DIExpr->getElement(0) != dwarf::DW_OP_deref)
-    return;
-
-  // Insert the offset before the first deref.
-  if (Offset)
-    DIExpr = DIExpression::prepend(DIExpr, 0, Offset);
-
-  DVR->setExpression(DIExpr);
-  DVR->replaceVariableLocationOp(0u, NewAddress);
-}
-
-void llvm::replaceDbgValueForAlloca(AllocaInst *AI, Value *NewAllocaAddress,
-                                    DIBuilder &Builder, int Offset) {
-  SmallVector<DbgVariableRecord *, 1> DPUsers;
-  findDbgValues(AI, DPUsers);
-
-  // Replace any DbgVariableRecords that use this alloca.
-  for (DbgVariableRecord *DVR : DPUsers)
-    updateOneDbgValueForAlloca(DVR->getDebugLoc(), DVR->getVariable(),
-                               DVR->getExpression(), NewAllocaAddress, DVR,
-                               Builder, Offset);
-}
-
 void llvm::salvageDebugInfo(Instruction &I) {
   SmallVector<DbgVariableRecord *, 1> DbgRecords;
   findDbgUsers(&I, DbgRecords);
@@ -3233,30 +3181,6 @@ unsigned llvm::replaceDominatedUsesWithIf(
   return ::replaceDominatedUsesWith(From, To, DominatesAndShouldReplace);
 }
 
-bool llvm::callsGCLeafFunction(const CallBase *Call,
-                               const TargetLibraryInfo &TLI) {
-  // Check if the function is specifically marked as a gc leaf function.
-  if (Call->hasFnAttr("gc-leaf-function"))
-    return true;
-  if (const Function *F = Call->getCalledFunction()) {
-    if (F->hasFnAttribute("gc-leaf-function"))
-      return true;
-
-    if (auto IID = F->getIntrinsicID()) {
-      // Most LLVM intrinsics do not take safepoints.
-      return IID != Intrinsic::experimental_gc_statepoint &&
-             IID != Intrinsic::experimental_deoptimize &&
-             IID != Intrinsic::memcpy_element_unordered_atomic &&
-             IID != Intrinsic::memmove_element_unordered_atomic;
-    }
-  }
-
-  // Lib calls can be materialized by some passes, and won't be
-  // marked as 'gc-leaf-function.' All available Libcalls are
-  // GC-leaf.
-  return TLI.has(TLI.getLibFunc(*Call));
-}
-
 void llvm::copyNonnullMetadata(const LoadInst &OldLI, MDNode *N,
                                LoadInst &NewLI) {
   auto *NewTy = NewLI.getType();
@@ -3900,40 +3824,6 @@ bool llvm::canReplaceOperandWithVariable(const Instruction *I, unsigned OpIdx) {
         return false;
     return true;
   }
-}
-
-Value *llvm::invertCondition(Value *Condition) {
-  // First: Check if it's a constant
-  if (Constant *C = dyn_cast<Constant>(Condition))
-    return ConstantExpr::getNot(C);
-
-  // Second: If the condition is already inverted, return the original value
-  Value *NotCondition;
-  if (match(Condition, m_Not(m_Value(NotCondition))))
-    return NotCondition;
-
-  BasicBlock *Parent = nullptr;
-  Instruction *Inst = dyn_cast<Instruction>(Condition);
-  if (Inst)
-    Parent = Inst->getParent();
-  else if (Argument *Arg = dyn_cast<Argument>(Condition))
-    Parent = &Arg->getParent()->getEntryBlock();
-  assert(Parent && "Unsupported condition to invert");
-
-  // Third: Check all the users for an invert
-  for (User *U : Condition->users())
-    if (Instruction *I = dyn_cast<Instruction>(U))
-      if (I->getParent() == Parent && match(I, m_Not(m_Specific(Condition))))
-        return I;
-
-  // Last option: Create a new instruction
-  auto *Inverted =
-      BinaryOperator::CreateNot(Condition, Condition->getName() + ".inv");
-  if (Inst && !isa<PHINode>(Inst))
-    Inverted->insertAfter(Inst->getIterator());
-  else
-    Inverted->insertBefore(Parent->getFirstInsertionPt());
-  return Inverted;
 }
 
 bool llvm::inferAttributesFromOthers(Function &F) {

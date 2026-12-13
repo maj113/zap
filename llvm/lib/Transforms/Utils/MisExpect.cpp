@@ -47,15 +47,11 @@
 using namespace llvm;
 using namespace misexpect;
 
-// Command line option to enable/disable the warning when profile data suggests
-// a mismatch with the use of the llvm.expect intrinsic
-static constexpr bool PGOWarnMisExpect = false;
-
 // Command line option for setting the diagnostic tolerance threshold
 static constexpr uint32_t MisExpectTolerance = 0;
 
 static bool isMisExpectDiagEnabled(const LLVMContext &Ctx) {
-  return PGOWarnMisExpect || Ctx.getMisExpectWarningRequested();
+  return Ctx.getMisExpectWarningRequested();
 }
 
 static uint32_t getMisExpectTolerance(const LLVMContext &Ctx) {

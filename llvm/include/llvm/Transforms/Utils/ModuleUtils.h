@@ -42,17 +42,11 @@ class Type;
 LLVM_ABI void appendToGlobalCtors(Module &M, Function *F, int Priority,
                                   Constant *Data = nullptr);
 
-/// Same as appendToGlobalCtors(), but for global dtors.
-LLVM_ABI void appendToGlobalDtors(Module &M, Function *F, int Priority,
-                                  Constant *Data = nullptr);
-
 /// Apply 'Fn' to the list of global ctors of module M and replace contructor
 /// record with the one returned by `Fn`. If `nullptr` was returned, the
 /// corresponding constructor will be removed from the array. For details see
 /// https://llvm.org/docs/LangRef.html#the-llvm-global-ctors-global-variable
 using GlobalCtorTransformFn = llvm::function_ref<Constant *(Constant *)>;
-LLVM_ABI void transformGlobalCtors(Module &M, const GlobalCtorTransformFn &Fn);
-LLVM_ABI void transformGlobalDtors(Module &M, const GlobalCtorTransformFn &Fn);
 
 /// Rename all the anon globals in the module using a hash computed from
 /// the list of public globals in the module.
@@ -63,12 +57,6 @@ LLVM_ABI void appendToUsed(Module &M, ArrayRef<GlobalValue *> Values);
 
 /// Adds global values to the llvm.compiler.used list.
 LLVM_ABI void appendToCompilerUsed(Module &M, ArrayRef<GlobalValue *> Values);
-
-/// Removes global values from the llvm.used and llvm.compiler.used arrays. \p
-/// ShouldRemove should return true for any initializer field that should not be
-/// included in the replacement global.
-LLVM_ABI void removeFromUsedLists(Module &M,
-                                  function_ref<bool(Constant *)> ShouldRemove);
 
 /// Filter out potentially dead comdat functions where other entries keep the
 /// entire comdat group alive.
@@ -97,17 +85,6 @@ filterDeadComdatFunctions(SmallVectorImpl<Function *> &DeadComdatFunctions);
 /// semantic effect if it performs global initialization), we cannot produce a
 /// unique identifier for this module, so we return the empty string.
 LLVM_ABI std::string getUniqueModuleId(Module *M);
-
-/// Embed the memory buffer \p Buf into the module \p M as a global using the
-/// specified section name. Also provide a metadata entry to identify it in the
-/// module using the same section name. If \p SectionExclude is true !exclude
-/// is applied to the global in order to apply necessary linkage flags to
-/// exclude the section from a link. If false, apply !metadata_section_kind
-/// which results in no additional section linkage flags.
-LLVM_ABI GlobalVariable *embedBufferInModule(Module &M, MemoryBufferRef Buf,
-                                             StringRef SectionName,
-                                             Align Alignment = Align(1),
-                                             bool SectionExclude = true);
 
 /// Lower all calls to ifuncs by replacing uses with indirect calls loaded out
 /// of a global table initialized in a global constructor. This will introduce

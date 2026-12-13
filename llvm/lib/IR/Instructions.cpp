@@ -709,9 +709,6 @@ void CallBase::setOnlyAccessesArgMemory() {
 bool CallBase::onlyAccessesInaccessibleMemory() const {
   return getMemoryEffects().onlyAccessesInaccessibleMem();
 }
-void CallBase::setOnlyAccessesInaccessibleMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::inaccessibleMemOnly());
-}
 
 /// Determine if the function may only access memory that is
 ///  either inaccessible from the IR or pointed to by its arguments.
@@ -1653,15 +1650,6 @@ bool GetElementPtrInst::hasAllConstantIndices() const {
 
 void GetElementPtrInst::setNoWrapFlags(GEPNoWrapFlags NW) {
   SubclassOptionalData = NW.getRaw();
-}
-
-void GetElementPtrInst::setIsInBounds(bool B) {
-  GEPNoWrapFlags NW = cast<GEPOperator>(this)->getNoWrapFlags();
-  if (B)
-    NW |= GEPNoWrapFlags::inBounds();
-  else
-    NW = NW.withoutInBounds();
-  setNoWrapFlags(NW);
 }
 
 GEPNoWrapFlags GetElementPtrInst::getNoWrapFlags() const {
@@ -2839,15 +2827,6 @@ bool BinaryOperator::swapOperands() {
 //===----------------------------------------------------------------------===//
 //                             FPMathOperator Class
 //===----------------------------------------------------------------------===//
-
-float FPMathOperator::getFPAccuracy() const {
-  const MDNode *MD =
-      cast<Instruction>(this)->getMetadata(LLVMContext::MD_fpmath);
-  if (!MD)
-    return 0.0;
-  ConstantFP *Accuracy = mdconst::extract<ConstantFP>(MD->getOperand(0));
-  return Accuracy->getValueAPF().convertToFloat();
-}
 
 //===----------------------------------------------------------------------===//
 //                                CastInst Class

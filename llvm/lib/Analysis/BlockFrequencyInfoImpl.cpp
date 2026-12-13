@@ -38,16 +38,6 @@
 using namespace llvm;
 using namespace llvm::bfi_detail;
 
-namespace llvm {
-} // namespace llvm
-
-unsigned llvm::getIterativeBFIMaxIterationsPerBlock(const LLVMContext &C) {
-  return getAnalysisOptions(C).iterative_bfi_max_iterations_per_block;
-}
-double llvm::getIterativeBFIPrecision(const LLVMContext &C) {
-  return getAnalysisOptions(C).iterative_bfi_precision;
-}
-
 ScaledNumber<uint64_t> BlockMass::toScaled() const {
   if (isFull())
     return ScaledNumber<uint64_t>(1, 0);
@@ -517,11 +507,6 @@ void BlockFrequencyInfoImplBase::setBlockFreq(const BlockNode &Node,
 std::string
 BlockFrequencyInfoImplBase::getBlockName(const BlockNode &Node) const {
   return {};
-}
-
-std::string
-BlockFrequencyInfoImplBase::getLoopName(const LoopData &Loop) const {
-  return getBlockName(Loop.getHeader()) + (Loop.isIrreducible() ? "**" : "*");
 }
 
 void IrreducibleGraph::addNodesInLoop(const BFIBase::LoopData &OuterLoop) {

@@ -710,13 +710,6 @@ MDNode::Header::~Header() {
     (O - 1)->~MDOperand();
 }
 
-void *MDNode::Header::getSmallPtr() {
-  static_assert(alignof(MDOperand) <= alignof(Header),
-                "MDOperand too strongly aligned");
-  return reinterpret_cast<char *>(const_cast<Header *>(this)) -
-         sizeof(MDOperand) * SmallSize;
-}
-
 void MDNode::Header::resize(size_t NumOps) {
   assert(IsResizable && "Node is not resizable");
   if (operands().size() == NumOps)

@@ -1340,24 +1340,6 @@ private:
 
 } // end of anonymous namespace
 
-std::vector<uint64_t>
-codelayout::computeExtTspLayout(ArrayRef<uint64_t> NodeSizes,
-                                ArrayRef<uint64_t> NodeCounts,
-                                ArrayRef<EdgeCount> EdgeCounts) {
-  // Verify correctness of the input data.
-  assert(NodeCounts.size() == NodeSizes.size() && "Incorrect input");
-  assert(NodeSizes.size() > 2 && "Incorrect input");
-
-  // Apply the reordering algorithm.
-  ExtTSPImpl Alg(NodeSizes, NodeCounts, EdgeCounts);
-  std::vector<uint64_t> Result = Alg.run();
-
-  // Verify correctness of the output.
-  assert(Result.front() == 0 && "Original entry point is not preserved");
-  assert(Result.size() == NodeSizes.size() && "Incorrect size of layout");
-  return Result;
-}
-
 double codelayout::calcExtTspScore(ArrayRef<uint64_t> Order,
                                    ArrayRef<uint64_t> NodeSizes,
                                    ArrayRef<EdgeCount> EdgeCounts) {

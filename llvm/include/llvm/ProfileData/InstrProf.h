@@ -276,11 +276,6 @@ LLVM_ABI GlobalVariable *createPGOFuncNameVar(Module &M,
 /// Return the initializer in string of the PGO name var \c NameVar.
 LLVM_ABI StringRef getPGOFuncNameVarInitializer(GlobalVariable *NameVar);
 
-/// Given a PGO function name, remove the filename prefix and return
-/// the original (static) function name.
-LLVM_ABI StringRef getFuncNameWithoutPrefix(StringRef PGOFuncName,
-                                            StringRef FileName = "<unknown>");
-
 /// Given a vector of strings (names of global objects like functions or,
 /// virtual tables) \c NameStrs, the method generates a combined string \c
 /// Result that is ready to be serialized.  The \c Result string is comprised of
@@ -297,9 +292,6 @@ LLVM_ABI Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
 /// variables.
 LLVM_ABI Error collectPGOFuncNameStrings(ArrayRef<GlobalVariable *> NameVars,
                                          std::string &Result);
-
-LLVM_ABI Error collectVTableStrings(ArrayRef<GlobalVariable *> VTables,
-                                    std::string &Result);
 
 /// Check if INSTR_PROF_RAW_VERSION_VAR is defined. This global is only being
 /// set in IR PGO compilation.
@@ -416,13 +408,6 @@ struct TemporalProfTraceTy {
                       uint64_t Weight = 1)
       : FunctionNameRefs(Trace), Weight(Weight) {}
 
-  /// Use a set of temporal profile traces to create a list of balanced
-  /// partitioning function nodes used by BalancedPartitioning to generate a
-  /// function order that reduces page faults during startup
-  LLVM_ABI static void
-  createBPFunctionNodes(ArrayRef<TemporalProfTraceTy> Traces,
-                        std::vector<BPFunctionNode> &Nodes,
-                        bool RemoveOutlierUNs = true);
 };
 
 inline std::error_code make_error_code(instrprof_error E) {
@@ -700,11 +685,6 @@ public:
   /// value. If not found, return an empty string.
   inline StringRef getFuncOrVarName(uint64_t ValMD5Hash) const;
 
-  /// Just like getFuncOrVarName, except that it will return literal string
-  /// 'External Symbol' if the function or global variable is external to
-  /// this symbol table.
-  inline StringRef getFuncOrVarNameIfDefined(uint64_t ValMD5Hash) const;
-
   /// True if Symbol is the value used to represent external symbols.
   static bool isExternalSymbol(const StringRef &Symbol) {
     return Symbol == InstrProfSymtab::getExternalSymbol();
@@ -720,8 +700,6 @@ public:
   /// Return the name section data.
   inline StringRef getNameData() const { return Data; }
 
-  /// Dump the symbols in this table.
-  LLVM_ABI void dumpNames(raw_ostream &OS) const;
 };
 
 Error InstrProfSymtab::create(StringRef D, uint64_t BaseAddr) {
@@ -766,13 +744,6 @@ void InstrProfSymtab::finalizeSymtab() const {
   llvm::sort(AddrToMD5Map, less_first());
   AddrToMD5Map.erase(llvm::unique(AddrToMD5Map), AddrToMD5Map.end());
   Sorted = true;
-}
-
-StringRef InstrProfSymtab::getFuncOrVarNameIfDefined(uint64_t MD5Hash) const {
-  StringRef Ret = getFuncOrVarName(MD5Hash);
-  if (Ret.empty())
-    return InstrProfSymtab::getExternalSymbol();
-  return Ret;
 }
 
 StringRef InstrProfSymtab::getFuncOrVarName(uint64_t MD5Hash) const {
@@ -843,7 +814,6 @@ struct OverlapStats {
   LLVM_ABI Error accumulateCounts(const std::string &BaseFilename,
                                   const std::string &TestFilename, bool IsCS);
   LLVM_ABI void addOneMismatch(const CountSumOrPercent &MismatchFunc);
-  LLVM_ABI void addOneUnique(const CountSumOrPercent &UniqueFunc);
 
   static inline double score(uint64_t Val1, uint64_t Val2, double Sum1,
                              double Sum2) {
@@ -1407,9 +1377,6 @@ struct Header {
 // Create the variable for the profile file name.
 LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
 
-// Vtable value profiling and its use in indirect-call promotion are off.
-inline constexpr bool EnableVTableValueProfiling = false;
-inline constexpr bool EnableVTableProfileUse = false;
 
 } // end namespace llvm
 #endif // LLVM_PROFILEDATA_INSTRPROF_H

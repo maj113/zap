@@ -105,78 +105,6 @@ HardwareLoopInfo::HardwareLoopInfo(Loop *L) : L(L) {
   LoopDecrement = ConstantInt::get(CountType, 1);
 }
 
-bool HardwareLoopInfo::isHardwareLoopCandidate(ScalarEvolution &SE,
-                                               LoopInfo &LI, DominatorTree &DT,
-                                               bool ForceNestedLoop,
-                                               bool ForceHardwareLoopPHI) {
-  SmallVector<BasicBlock *, 4> ExitingBlocks;
-  L->getExitingBlocks(ExitingBlocks);
-
-  for (BasicBlock *BB : ExitingBlocks) {
-    // If we pass the updated counter back through a phi, we need to know
-    // which latch the updated value will be coming from.
-    if (!L->isLoopLatch(BB)) {
-      if (ForceHardwareLoopPHI || CounterInReg)
-        continue;
-    }
-
-    const SCEV *EC = SE.getExitCount(L, BB);
-    if (isa<SCEVCouldNotCompute>(EC))
-      continue;
-    if (const SCEVConstant *ConstEC = dyn_cast<SCEVConstant>(EC)) {
-      if (ConstEC->getValue()->isZero())
-        continue;
-    } else if (!SE.isLoopInvariant(EC, L))
-      continue;
-
-    if (SE.getTypeSizeInBits(EC->getType()) > CountType->getBitWidth())
-      continue;
-
-    // If this exiting block is contained in a nested loop, it is not eligible
-    // for insertion of the branch-and-decrement since the inner loop would
-    // end up messing up the value in the CTR.
-    if (!IsNestingLegal && LI.getLoopFor(BB) != L && !ForceNestedLoop)
-      continue;
-
-    // We now have a loop-invariant count of loop iterations (which is not the
-    // constant zero) for which we know that this loop will not exit via this
-    // existing block.
-
-    // We need to make sure that this block will run on every loop iteration.
-    // For this to be true, we must dominate all blocks with backedges. Such
-    // blocks are in-loop predecessors to the header block.
-    bool NotAlways = false;
-    for (BasicBlock *Pred : predecessors(L->getHeader())) {
-      if (!L->contains(Pred))
-        continue;
-
-      if (!DT.dominates(BB, Pred)) {
-        NotAlways = true;
-        break;
-      }
-    }
-
-    if (NotAlways)
-      continue;
-
-    // Make sure this blocks ends with a conditional branch.
-    if (CondBrInst *BI = dyn_cast<CondBrInst>(BB->getTerminator()))
-      ExitBranch = BI;
-    else
-      continue;
-
-    // Note that this block may not be the loop latch block, even if the loop
-    // has a latch block.
-    ExitBlock = BB;
-    ExitCount = EC;
-    break;
-  }
-
-  if (!ExitBlock)
-    return false;
-  return true;
-}
-
 TargetTransformInfo::TargetTransformInfo(const DataLayout &DL)
     : TTIImpl(std::make_unique<NoTTIImpl>(DL)) {}
 
@@ -260,21 +188,6 @@ BranchProbability TargetTransformInfo::getPredictableBranchThreshold() const {
 
 InstructionCost TargetTransformInfo::getBranchMispredictPenalty() const {
   return TTIImpl->getBranchMispredictPenalty();
-}
-
-bool TargetTransformInfo::hasBranchDivergence(const Function *F) const {
-  return TTIImpl->hasBranchDivergence(F);
-}
-
-ValueUniformity
-llvm::TargetTransformInfo::getValueUniformity(const Value *V) const {
-  ValueUniformity VU = TTIImpl->getValueUniformity(V);
-  if (const auto *Call = dyn_cast<CallBase>(V)) {
-    if (VU == ValueUniformity::NeverUniform &&
-        Call->hasFnAttr(Attribute::NoDivergenceSource))
-      return ValueUniformity::Default;
-  }
-  return VU;
 }
 
 bool llvm::TargetTransformInfo::isValidAddrSpaceCast(unsigned FromAS,
@@ -1559,11 +1472,6 @@ bool TargetTransformInfo::isVectorShiftByScalarCheap(Type *Ty) const {
 
 bool TargetTransformInfo::allowVectorElementIndexingUsingGEP() const {
   return TTIImpl->allowVectorElementIndexingUsingGEP();
-}
-
-bool TargetTransformInfo::isUniform(const Instruction *I,
-                                    const SmallBitVector &UniformArgs) const {
-  return TTIImpl->isUniform(I, UniformArgs);
 }
 
 TargetTransformInfoImplBase::~TargetTransformInfoImplBase() = default;

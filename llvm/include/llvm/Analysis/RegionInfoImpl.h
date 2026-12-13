@@ -55,12 +55,6 @@ void RegionBase<Tr>::replaceEntry(BlockT *BB) {
 }
 
 template <class Tr>
-void RegionBase<Tr>::replaceExit(BlockT *BB) {
-  assert(exit && "No exit to replace!");
-  exit = BB;
-}
-
-template <class Tr>
 void RegionBase<Tr>::replaceEntryRecursive(BlockT *NewEntry) {
   std::vector<RegionT *> RegionQueue;
   BlockT *OldEntry = getEntry();
@@ -73,24 +67,6 @@ void RegionBase<Tr>::replaceEntryRecursive(BlockT *NewEntry) {
     R->replaceEntry(NewEntry);
     for (std::unique_ptr<RegionT> &Child : *R) {
       if (Child->getEntry() == OldEntry)
-        RegionQueue.push_back(Child.get());
-    }
-  }
-}
-
-template <class Tr>
-void RegionBase<Tr>::replaceExitRecursive(BlockT *NewExit) {
-  std::vector<RegionT *> RegionQueue;
-  BlockT *OldExit = getExit();
-
-  RegionQueue.push_back(static_cast<RegionT *>(this));
-  while (!RegionQueue.empty()) {
-    RegionT *R = RegionQueue.back();
-    RegionQueue.pop_back();
-
-    R->replaceExit(NewExit);
-    for (std::unique_ptr<RegionT> &Child : *R) {
-      if (Child->getExit() == OldExit)
         RegionQueue.push_back(Child.get());
     }
   }
@@ -353,15 +329,6 @@ typename Tr::RegionNodeT *RegionBase<Tr>::getNode(BlockT *BB) const {
 }
 
 template <class Tr>
-void RegionBase<Tr>::transferChildrenTo(RegionT *To) {
-  for (std::unique_ptr<RegionT> &R : *this) {
-    R->parent = To;
-    To->children.push_back(std::move(R));
-  }
-  children.clear();
-}
-
-template <class Tr>
 void RegionBase<Tr>::addSubRegion(RegionT *SubRegion, bool moveChildren) {
   assert(!SubRegion->parent && "SubRegion already has a parent!");
   assert(llvm::none_of(*this,
@@ -405,19 +372,6 @@ void RegionBase<Tr>::addSubRegion(RegionT *SubRegion, bool moveChildren) {
 }
 
 template <class Tr>
-typename Tr::RegionT *RegionBase<Tr>::removeSubRegion(RegionT *Child) {
-  assert(Child->parent == this && "Child is not a child of this region!");
-  Child->parent = nullptr;
-  typename RegionSet::iterator I =
-      llvm::find_if(children, [&](const std::unique_ptr<RegionT> &R) {
-        return R.get() == Child;
-      });
-  assert(I != children.end() && "Region does not exit. Unable to remove.");
-  children.erase(children.begin() + (I - begin()));
-  return Child;
-}
-
-template <class Tr>
 unsigned RegionBase<Tr>::getDepth() const {
   unsigned Depth = 0;
 
@@ -425,35 +379,6 @@ unsigned RegionBase<Tr>::getDepth() const {
     ++Depth;
 
   return Depth;
-}
-
-template <class Tr>
-typename Tr::RegionT *RegionBase<Tr>::getExpandedRegion() const {
-  unsigned NumSuccessors = Tr::getNumSuccessors(exit);
-
-  if (NumSuccessors == 0)
-    return nullptr;
-
-  RegionT *R = RI->getRegionFor(exit);
-
-  if (R->getEntry() != exit) {
-    for (BlockT *Pred : llvm::inverse_children<BlockT *>(getExit()))
-      if (!contains(Pred))
-        return nullptr;
-    if (Tr::getNumSuccessors(exit) == 1)
-      return new RegionT(getEntry(), *BlockTraits::child_begin(exit), RI, DT);
-    return nullptr;
-  }
-
-  while (R->getParent() && R->getParent()->getEntry() == exit)
-    R = R->getParent();
-
-  for (BlockT *Pred : llvm::inverse_children<BlockT *>(getExit())) {
-    if (!(contains(Pred) || R->contains(Pred)))
-      return nullptr;
-  }
-
-  return new RegionT(getEntry(), R->getExit(), RI, DT);
 }
 
 template <class Tr>
@@ -769,47 +694,6 @@ void RegionInfoBase<Tr>::setRegionFor(BlockT *BB, RegionT *R) {
 template <class Tr>
 typename Tr::RegionT *RegionInfoBase<Tr>::operator[](BlockT *BB) const {
   return getRegionFor(BB);
-}
-
-template <class Tr>
-typename RegionInfoBase<Tr>::BlockT *
-RegionInfoBase<Tr>::getMaxRegionExit(BlockT *BB) const {
-  BlockT *Exit = nullptr;
-
-  while (true) {
-    // Get largest region that starts at BB.
-    RegionT *R = getRegionFor(BB);
-    while (R && R->getParent() && R->getParent()->getEntry() == BB)
-      R = R->getParent();
-
-    // Get the single exit of BB.
-    if (R && R->getEntry() == BB)
-      Exit = R->getExit();
-    else if (std::next(BlockTraits::child_begin(BB)) ==
-             BlockTraits::child_end(BB))
-      Exit = *BlockTraits::child_begin(BB);
-    else // No single exit exists.
-      return Exit;
-
-    // Get largest region that starts at Exit.
-    RegionT *ExitR = getRegionFor(Exit);
-    while (ExitR && ExitR->getParent() &&
-           ExitR->getParent()->getEntry() == Exit)
-      ExitR = ExitR->getParent();
-
-    for (BlockT *Pred : llvm::inverse_children<BlockT *>(Exit)) {
-      if (!R->contains(Pred) && !ExitR->contains(Pred))
-        break;
-    }
-
-    // This stops infinite cycles.
-    if (DT->dominates(Exit, BB))
-      break;
-
-    BB = Exit;
-  }
-
-  return Exit;
 }
 
 template <class Tr>

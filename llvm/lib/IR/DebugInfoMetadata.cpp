@@ -997,15 +997,6 @@ bool DIFixedPointType::isSigned() const {
   return getEncoding() == dwarf::DW_ATE_signed_fixed;
 }
 
-std::optional<DIFixedPointType::FixedPointKind>
-DIFixedPointType::getFixedPointKind(StringRef Str) {
-  return StringSwitch<std::optional<FixedPointKind>>(Str)
-      .Case("Binary", FixedPointBinary)
-      .Case("Decimal", FixedPointDecimal)
-      .Case("Rational", FixedPointRational)
-      .Default(std::nullopt);
-}
-
 const char *DIFixedPointType::fixedPointKindString(FixedPointKind V) {
   switch (V) {
   case FixedPointBinary:
@@ -1180,40 +1171,6 @@ DICompositeType *DICompositeType::buildODRType(
   return CT;
 }
 
-DICompositeType *DICompositeType::getODRType(
-    LLVMContext &Context, MDString &Identifier, unsigned Tag, MDString *Name,
-    Metadata *File, unsigned Line, Metadata *Scope, Metadata *BaseType,
-    Metadata *SizeInBits, uint32_t AlignInBits, Metadata *OffsetInBits,
-    Metadata *Specification, uint32_t NumExtraInhabitants, DIFlags Flags,
-    Metadata *Elements, unsigned RuntimeLang, std::optional<uint32_t> EnumKind,
-    Metadata *VTableHolder, Metadata *TemplateParams, Metadata *Discriminator,
-    Metadata *DataLocation, Metadata *Associated, Metadata *Allocated,
-    Metadata *Rank, Metadata *Annotations, Metadata *BitStride) {
-  assert(!Identifier.getString().empty() && "Expected valid identifier");
-  if (!Context.isODRUniquingDebugTypes())
-    return nullptr;
-  auto *&CT = (*Context.pImpl->DITypeMap)[&Identifier];
-  if (!CT) {
-    CT = DICompositeType::getDistinct(
-        Context, Tag, Name, File, Line, Scope, BaseType, SizeInBits,
-        AlignInBits, OffsetInBits, Flags, Elements, RuntimeLang, EnumKind,
-        VTableHolder, TemplateParams, &Identifier, Discriminator, DataLocation,
-        Associated, Allocated, Rank, Annotations, Specification,
-        NumExtraInhabitants, BitStride);
-  } else {
-    if (CT->getTag() != Tag)
-      return nullptr;
-  }
-  return CT;
-}
-
-DICompositeType *DICompositeType::getODRTypeIfExists(LLVMContext &Context,
-                                                     MDString &Identifier) {
-  assert(!Identifier.getString().empty() && "Expected valid identifier");
-  if (!Context.isODRUniquingDebugTypes())
-    return nullptr;
-  return Context.pImpl->DITypeMap->lookup(&Identifier);
-}
 DISubroutineType::DISubroutineType(LLVMContext &C, StorageType Storage,
                                    DIFlags Flags, uint8_t CC,
                                    ArrayRef<Metadata *> Ops)
@@ -1250,15 +1207,6 @@ StringRef DIFile::getChecksumKindAsString(ChecksumKind CSKind) {
   // obsolete, but the space is still reserved in ChecksumKind, so we account
   // for it here.
   return ChecksumKindName[CSKind - 1];
-}
-
-std::optional<DIFile::ChecksumKind>
-DIFile::getChecksumKind(StringRef CSKindStr) {
-  return StringSwitch<std::optional<DIFile::ChecksumKind>>(CSKindStr)
-      .Case("CSK_MD5", DIFile::CSK_MD5)
-      .Case("CSK_SHA1", DIFile::CSK_SHA1)
-      .Case("CSK_SHA256", DIFile::CSK_SHA256)
-      .Default(std::nullopt);
 }
 
 DIFile *DIFile::getImpl(LLVMContext &Context, MDString *Filename,
@@ -1407,33 +1355,6 @@ DILocalScope *DILocalScope::getNonLexicalBlockFileScope() const {
   if (auto *File = dyn_cast<DILexicalBlockFile>(this))
     return File->getScope()->getNonLexicalBlockFileScope();
   return const_cast<DILocalScope *>(this);
-}
-
-DILocalScope *DILocalScope::cloneScopeForSubprogram(
-    DILocalScope &RootScope, DISubprogram &NewSP, LLVMContext &Ctx,
-    DenseMap<const MDNode *, MDNode *> &Cache) {
-  SmallVector<DIScope *> ScopeChain;
-  DIScope *CachedResult = nullptr;
-
-  for (DIScope *Scope = &RootScope; !isa<DISubprogram>(Scope);
-       Scope = Scope->getScope()) {
-    if (auto It = Cache.find(Scope); It != Cache.end()) {
-      CachedResult = cast<DIScope>(It->second);
-      break;
-    }
-    ScopeChain.push_back(Scope);
-  }
-
-  // Recreate the scope chain, bottom-up, starting at the new subprogram (or a
-  // cached result).
-  DIScope *UpdatedScope = CachedResult ? CachedResult : &NewSP;
-  for (DIScope *ScopeToUpdate : reverse(ScopeChain)) {
-    UpdatedScope = cloneAndReplaceParentScope(
-        cast<DILexicalBlockBase>(ScopeToUpdate), UpdatedScope);
-    Cache[ScopeToUpdate] = UpdatedScope;
-  }
-
-  return cast<DILocalScope>(UpdatedScope);
 }
 
 DISubprogram::DISPFlags DISubprogram::getFlag(StringRef Flag) {
@@ -2276,42 +2197,6 @@ bool DIExpression::hasAllLocationOps(unsigned N) const {
     if (!SeenOps.contains(Idx))
       return false;
   return true;
-}
-
-const DIExpression *DIExpression::extractAddressClass(const DIExpression *Expr,
-                                                      unsigned &AddrClass) {
-  if (!Expr->isValid())
-    return Expr;
-  auto SingleLocEltsOpt = Expr->getSingleLocationExpressionElements();
-  if (!SingleLocEltsOpt)
-    return Expr;
-  ArrayRef<uint64_t> SingleLocElts = *SingleLocEltsOpt;
-
-  // Walk the operations, rather than the raw elements, so that operands are
-  // never mistaken for opcodes.
-  SmallVector<ExprOperand, 8> Ops(expr_op_iterator(SingleLocElts.begin()),
-                                  expr_op_iterator(SingleLocElts.end()));
-  if (Ops.size() < 3)
-    return Expr;
-  const ExprOperand &AddrSpaceOp = Ops[Ops.size() - 3];
-  const ExprOperand &SwapOp = Ops[Ops.size() - 2];
-  const ExprOperand &XDerefOp = Ops[Ops.size() - 1];
-  if (!SwapOp.is(dwarf::DW_OP_swap) || !(XDerefOp.is(dwarf::DW_OP_xderef) ||
-                                         XDerefOp.is(dwarf::DW_OP_xderef_size)))
-    return Expr;
-
-  uint64_t Op = AddrSpaceOp.getOp();
-  if (Op == dwarf::DW_OP_constu)
-    AddrClass = AddrSpaceOp.getArg(0);
-  else if (isLitOp(Op))
-    AddrClass = Op - dwarf::DW_OP_lit0;
-  else
-    return Expr;
-
-  if (AddrSpaceOp.get() == SingleLocElts.begin())
-    return nullptr;
-  return DIExpression::get(Expr->getContext(),
-                           ArrayRef(SingleLocElts.begin(), AddrSpaceOp.get()));
 }
 
 DIExpression *DIExpression::prepend(const DIExpression *Expr, uint8_t Flags,

@@ -31,37 +31,6 @@ static void setError(Error E, StringRef Identifier, SMDiagnostic &Err) {
   });
 }
 
-std::unique_ptr<Module>
-llvm::getLazyIRModule(std::unique_ptr<MemoryBuffer> Buffer, SMDiagnostic &Err,
-                      LLVMContext &Context, bool ShouldLazyLoadMetadata) {
-  if (!checkBitcode(Buffer->getMemBufferRef(), Err))
-    return nullptr;
-  std::string Identifier = Buffer->getBufferIdentifier().str();
-  Expected<std::unique_ptr<Module>> ModuleOrErr = getOwningLazyBitcodeModule(
-      std::move(Buffer), Context, ShouldLazyLoadMetadata);
-  if (Error E = ModuleOrErr.takeError()) {
-    setError(std::move(E), Identifier, Err);
-    return nullptr;
-  }
-  return std::move(ModuleOrErr.get());
-}
-
-std::unique_ptr<Module> llvm::getLazyIRFileModule(StringRef Filename,
-                                                  SMDiagnostic &Err,
-                                                  LLVMContext &Context,
-                                                  bool ShouldLazyLoadMetadata) {
-  ErrorOr<std::unique_ptr<MemoryBuffer>> FileOrErr =
-      MemoryBuffer::getFileOrSTDIN(Filename);
-  if (std::error_code EC = FileOrErr.getError()) {
-    Err = SMDiagnostic(Filename, SourceMgr::DK_Error,
-                       "Could not open input file: " + EC.message());
-    return nullptr;
-  }
-
-  return getLazyIRModule(std::move(FileOrErr.get()), Err, Context,
-                         ShouldLazyLoadMetadata);
-}
-
 std::unique_ptr<Module> llvm::parseIR(MemoryBufferRef Buffer, SMDiagnostic &Err,
                                       LLVMContext &Context,
                                       ParserCallbacks Callbacks) {
@@ -74,18 +43,4 @@ std::unique_ptr<Module> llvm::parseIR(MemoryBufferRef Buffer, SMDiagnostic &Err,
     return nullptr;
   }
   return std::move(ModuleOrErr.get());
-}
-
-std::unique_ptr<Module> llvm::parseIRFile(StringRef Filename, SMDiagnostic &Err,
-                                          LLVMContext &Context,
-                                          ParserCallbacks Callbacks) {
-  ErrorOr<std::unique_ptr<MemoryBuffer>> FileOrErr =
-      MemoryBuffer::getFileOrSTDIN(Filename);
-  if (std::error_code EC = FileOrErr.getError()) {
-    Err = SMDiagnostic(Filename, SourceMgr::DK_Error,
-                       "Could not open input file: " + EC.message());
-    return nullptr;
-  }
-
-  return parseIR(FileOrErr.get()->getMemBufferRef(), Err, Context, Callbacks);
 }

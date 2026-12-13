@@ -26,17 +26,9 @@ template <typename T> class SmallVectorImpl;
 /// of llvm.experimental.guard intrinsic.
 LLVM_ABI bool isGuard(const User *U);
 
-/// Returns true iff \p V has semantics of llvm.experimental.widenable.condition
-/// call
-LLVM_ABI bool isWidenableCondition(const Value *V);
-
 /// Returns true iff \p U is a widenable branch (that is,
 /// extractWidenableCondition returns widenable condition).
 LLVM_ABI bool isWidenableBranch(const User *U);
-
-/// Returns true iff \p U has semantics of a guard expressed in a form of a
-/// widenable conditional branch to deopt block.
-LLVM_ABI bool isGuardAsWidenableBranch(const User *U);
 
 /// If U is widenable branch looking like:
 ///   %cond = ...
@@ -58,17 +50,6 @@ LLVM_ABI bool parseWidenableBranch(User *U, Use *&Cond, Use *&WC,
                                    BasicBlock *&IfTrueBB,
                                    BasicBlock *&IfFalseBB);
 
-// The guard condition is expected to be in form of:
-//   cond1 && cond2 && cond3 ...
-// or in case of widenable branch:
-//   cond1 && cond2 && cond3 && widenable_contidion ...
-// Method collects the list of checks, but skips widenable_condition.
-LLVM_ABI void parseWidenableGuard(const User *U,
-                                  llvm::SmallVectorImpl<Value *> &Checks);
-
-// Returns widenable_condition if it exists in the expression tree rooting from
-// \p U and has only one use.
-LLVM_ABI Value *extractWidenableCondition(const User *U);
 } // llvm
 
 #endif // LLVM_ANALYSIS_GUARDUTILS_H

@@ -30,21 +30,6 @@ struct EdgeCount {
   uint64_t count;
 };
 
-/// Find a layout of nodes (basic blocks) of a given CFG optimizing jump
-/// locality and thus processor I-cache utilization. This is achieved via
-/// increasing the number of fall-through jumps and co-locating frequently
-/// executed nodes together.
-/// The nodes are assumed to be indexed by integers from [0, |V|) so that the
-/// current order is the identity permutation.
-/// \p NodeSizes: The sizes of the nodes (in bytes).
-/// \p NodeCounts: The execution counts of the nodes in the profile.
-/// \p EdgeCounts: The execution counts of every edge (jump) in the profile. The
-///    map also defines the edges in CFG and should include 0-count edges.
-/// \returns The best block order found.
-LLVM_ABI std::vector<uint64_t>
-computeExtTspLayout(ArrayRef<uint64_t> NodeSizes, ArrayRef<uint64_t> NodeCounts,
-                    ArrayRef<EdgeCount> EdgeCounts);
-
 /// Estimate the "quality" of a given node order in CFG. The higher the score,
 /// the better the order is. The score is designed to reflect the locality of
 /// the given order, which is anti-correlated with the number of I-cache misses

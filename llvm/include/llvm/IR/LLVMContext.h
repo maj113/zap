@@ -164,11 +164,6 @@ public:
   /// identifiers across the context.  Off by default.
   LLVM_ABI bool isODRUniquingDebugTypes() const;
   LLVM_ABI void enableDebugTypeODRUniquing();
-  LLVM_ABI void disableDebugTypeODRUniquing();
-
-  /// generateMachineFunctionNum - Get a unique number for MachineFunction
-  /// that associated with the given Function.
-  LLVM_ABI unsigned generateMachineFunctionNum(Function &);
 
   /// While set, several threads run machine code generation on a
   /// module of this context (llvm/CodeGen/ParallelMachineCodeGen.h): its
@@ -182,18 +177,6 @@ public:
   /// \see LLVMContext::setYieldCallback.
   using YieldCallbackTy = void (*)(LLVMContext *Context, void *OpaqueHandle);
 
-  /// setDiagnosticHandlerCallBack - This method sets a handler call back
-  /// that is invoked when the backend needs to report anything to the user.
-  /// The first argument is a function pointer and the second is a context pointer
-  /// that gets passed into the DiagHandler.  The third argument should be set to
-  /// true if the handler only expects enabled diagnostics.
-  ///
-  /// LLVMContext doesn't take ownership or interpret either of these
-  /// pointers.
-  LLVM_ABI void setDiagnosticHandlerCallBack(
-      DiagnosticHandler::DiagnosticHandlerTy DiagHandler,
-      void *DiagContext = nullptr, bool RespectFilters = false);
-
   /// setDiagnosticHandler - This method sets unique_ptr to object of
   /// DiagnosticHandler to provide custom diagnostic handling. The first
   /// argument is unique_ptr of object of type DiagnosticHandler or a derived
@@ -203,15 +186,6 @@ public:
   /// Ownership of this pointer is moved to LLVMContextImpl.
   LLVM_ABI void setDiagnosticHandler(std::unique_ptr<DiagnosticHandler> &&DH,
                                      bool RespectFilters = false);
-
-  /// getDiagnosticHandlerCallBack - Return the diagnostic handler call back set by
-  /// setDiagnosticHandlerCallBack.
-  LLVM_ABI DiagnosticHandler::DiagnosticHandlerTy
-  getDiagnosticHandlerCallBack() const;
-
-  /// getDiagnosticContext - Return the diagnostic context set by
-  /// setDiagnosticContext.
-  LLVM_ABI void *getDiagnosticContext() const;
 
   /// getDiagHandlerPtr - Returns const raw pointer of DiagnosticHandler set by
   /// setDiagnosticHandler.

@@ -33,7 +33,6 @@
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/ScalarEvolution.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
-#include "llvm/Analysis/UniformityAnalysis.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constant.h"
@@ -514,7 +513,7 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
 UnrollCostEstimator::UnrollCostEstimator(
     const Loop *L, const TargetTransformInfo &TTI,
     const SmallPtrSetImpl<const Value *> &EphValues, unsigned BEInsns,
-    bool PrepareForLTO, bool TripCountIsUniform) {
+    bool PrepareForLTO) {
   CodeMetrics Metrics;
   for (BasicBlock *BB : L->blocks())
     Metrics.analyzeBasicBlock(BB, TTI, EphValues, PrepareForLTO, L);
@@ -523,12 +522,10 @@ UnrollCostEstimator::UnrollCostEstimator(
   Convergence = Metrics.Convergence;
   LoopSize = Metrics.NumInsts;
   // Convergent operations make the remainder prelude unsafe by adding a
-  // control-flow dependency, unless the trip count is uniform per
-  // UniformityInfo, in which case all paths agree and the remainder is safe.
+  // control-flow dependency.
   ConvergenceAllowsRuntime =
-      (Metrics.Convergence != ConvergenceKind::Uncontrolled &&
-       !getLoopConvergenceHeart(L)) ||
-      TripCountIsUniform;
+      Metrics.Convergence != ConvergenceKind::Uncontrolled &&
+      !getLoopConvergenceHeart(L);
 
   // Don't allow an estimate of size zero.  This would allows unrolling of loops
   // with huge iteration counts, which is a compile time problem even if it's
@@ -588,23 +585,6 @@ static bool hasUnrollEnablePragma(const Loop *L) {
 // Returns true if the loop has a runtime unroll(disable) pragma.
 static bool hasRuntimeUnrollDisablePragma(const Loop *L) {
   return getUnrollMetadataForLoop(L, "llvm.loop.unroll.runtime.disable");
-}
-
-/// Returns true if the SCEV expression is uniform, i.e., all threads in a
-/// convergent execution agree on its value. Recursively checks operands.
-/// Returns false if the SCEV could not be computed.
-static bool isSCEVUniform(const SCEV *S, UniformityInfo &UI) {
-  if (isa<SCEVCouldNotCompute>(S))
-    return false;
-  if (isa<SCEVConstant>(S))
-    return true;
-  if (auto *U = dyn_cast<SCEVUnknown>(S))
-    return UI.isUniformAtDef(U->getValue());
-  for (const SCEV *Op : S->operands()) {
-    if (!isSCEVUniform(Op, UI))
-      return false;
-  }
-  return true;
 }
 
 // If loop has an unroll_count pragma return the (necessarily
@@ -965,7 +945,7 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
                 std::optional<bool> ProvidedAllowPeeling,
                 std::optional<bool> ProvidedAllowProfileBasedPeeling,
                 std::optional<unsigned> ProvidedFullUnrollMaxCount,
-                UniformityInfo *UI = nullptr, AAResults *AA = nullptr) {
+                AAResults *AA = nullptr) {
 
   TransformationMode TM = hasUnrollTransformation(L);
   if (TM & TM_Disable) {
@@ -1033,13 +1013,7 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   SmallPtrSet<const Value *, 32> EphValues;
   CodeMetrics::collectEphemeralValues(L, &AC, EphValues);
 
-  // Check if the backedge-taken count is uniform before constructing UCE.
-  // This is used to allow runtime unrolling with a remainder for convergent
-  // loops when all threads agree on the trip count.
-  const SCEV *BTC = SE.getBackedgeTakenCount(L);
-  bool TripCountIsUniform = UI && isSCEVUniform(BTC, *UI);
-  UnrollCostEstimator UCE(L, TTI, EphValues, UP.BEInsns, PrepareForLTO,
-                          TripCountIsUniform);
+  UnrollCostEstimator UCE(L, TTI, EphValues, UP.BEInsns, PrepareForLTO);
   if (!UCE.canUnroll((TM & TM_ForcedByUser) ? &ORE : nullptr, L))
     return LoopUnrollResult::Unmodified;
 
@@ -1242,7 +1216,6 @@ PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
   // pass. Function analyses need to be preserved across loop transformations
   // but ORE cannot be preserved (see comment before the pass definition).
   OptimizationRemarkEmitter ORE(L.getHeader()->getParent());
-  const ScalarOptions &Opts = getScalarOptions(L);
 
   // Keep track of the previous loop structure so we can identify new loops
   // created by unrolling.
@@ -1328,10 +1301,6 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
   auto &ORE = AM.getResult<OptimizationRemarkEmitterAnalysis>(F);
   AAResults &AA = AM.getResult<AAManager>(F);
 
-  UniformityInfo *UI = TTI.hasBranchDivergence(&F)
-                           ? &AM.getResult<UniformityInfoAnalysis>(F)
-                           : nullptr;
-
   LoopAnalysisManager *LAM = nullptr;
   if (auto *LAMProxy = AM.getCachedResult<LoopAnalysisManagerFunctionProxy>(F))
     LAM = &LAMProxy->getManager();
@@ -1412,7 +1381,7 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
                         /*Threshold*/ std::nullopt, LocalAllowPartial,
                         LocalAllowRuntime, UnrollOpts.AllowUpperBound,
                         LocalAllowPeeling, UnrollOpts.AllowProfileBasedPeeling,
-                        UnrollOpts.FullUnrollMaxCount, UI, &AA);
+                        UnrollOpts.FullUnrollMaxCount, &AA);
     Changed |= Result != LoopUnrollResult::Unmodified;
 
     // The parent must not be damaged by unrolling!

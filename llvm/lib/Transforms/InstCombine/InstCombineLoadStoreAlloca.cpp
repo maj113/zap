@@ -1041,7 +1041,9 @@ Value *InstCombinerImpl::simplifyNonNullOperand(Value *V, bool UseProvenance,
       return Sel->getOperand(1);
   }
 
-  if (!V->hasOneUse())
+  // Only instructions (a GEP or a PHI) are simplified below.
+  auto *I = dyn_cast<Instruction>(V);
+  if (!I || !I->hasOneUse())
     return nullptr;
 
   constexpr unsigned RecursionLimit = 3;
@@ -1169,7 +1171,7 @@ Instruction *InstCombinerImpl::visitLoadInst(LoadInst &LI) {
     return replaceInstUsesWith(LI, PoisonValue::get(LI.getType()));
   }
 
-  if (Op->hasOneUse()) {
+  if (isa<Instruction>(Op) && Op->hasOneUse()) {
     // Change select and PHI nodes to select values instead of addresses: this
     // helps alias analysis out a lot, allows many others simplifications, and
     // exposes redundancy in the code.
@@ -1531,15 +1533,12 @@ Instruction *InstCombinerImpl::visitStoreInst(StoreInst &SI) {
 
   // If the RHS is an alloca with a single use, zapify the store, making the
   // alloca dead.
-  if (Ptr->hasOneUse()) {
-    if (isa<AllocaInst>(Ptr))
+  if (isa<AllocaInst>(Ptr) && Ptr->hasOneUse())
+    return eraseInstFromFunction(SI);
+  if (GetElementPtrInst *GEP = dyn_cast<GetElementPtrInst>(Ptr)) {
+    if (GEP->hasOneUse() && isa<AllocaInst>(GEP->getOperand(0)) &&
+        GEP->getOperand(0)->hasOneUse())
       return eraseInstFromFunction(SI);
-    if (GetElementPtrInst *GEP = dyn_cast<GetElementPtrInst>(Ptr)) {
-      if (isa<AllocaInst>(GEP->getOperand(0))) {
-        if (GEP->getOperand(0)->hasOneUse())
-          return eraseInstFromFunction(SI);
-      }
-    }
   }
 
   // If we have a store to a location which is known constant, we can conclude

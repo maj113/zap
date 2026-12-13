@@ -63,7 +63,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
@@ -78,15 +77,6 @@
 #include <vector>
 
 using namespace llvm;
-
-static constexpr bool EnableNoAliasConversion = true;
-
-static constexpr bool UseNoAliasIntrinsic = true;
-
-// Disabled by default, because the added alignment assumptions may increase
-// compile-time and block optimizations. This option is not suitable for use
-// with frontends that emit comprehensive parameter alignment annotations.
-static constexpr bool PreserveAlignmentAssumptions = false;
 
 static constexpr unsigned InlinerAttributeWindow = 4;
 
@@ -1064,9 +1054,6 @@ void ScopedAliasMetadataDeepCloner::remap(Function::iterator FStart,
 static void AddAliasScopeMetadata(CallBase &CB, ValueToValueMapTy &VMap,
                                   const DataLayout &DL, AAResults *CalleeAAR,
                                   ClonedCodeInfo &InlinedFunctionInfo) {
-  if (!EnableNoAliasConversion)
-    return;
-
   const Function *CalledFunc = CB.getCalledFunction();
   SmallVector<const Argument *, 4> NoAliasArgs;
 
@@ -1114,16 +1101,10 @@ static void AddAliasScopeMetadata(CallBase &CB, ValueToValueMapTy &VMap,
     MDNode *NewScope = MDB.createAnonymousAliasScope(NewDomain, Name);
     NewScopes.insert(std::make_pair(A, NewScope));
 
-    if (UseNoAliasIntrinsic) {
-      // Introduce a llvm.experimental.noalias.scope.decl for the noalias
-      // argument.
-      MDNode *AScopeList = MDNode::get(CalledFunc->getContext(), NewScope);
-      auto *NoAliasDecl =
-          IRBuilder<>(&CB).CreateNoAliasScopeDeclaration(AScopeList);
-      // Ignore the result for now. The result will be used when the
-      // llvm.noalias intrinsic is introduced.
-      (void)NoAliasDecl;
-    }
+    // Introduce a llvm.experimental.noalias.scope.decl for the noalias
+    // argument.
+    MDNode *AScopeList = MDNode::get(CalledFunc->getContext(), NewScope);
+    IRBuilder<>(&CB).CreateNoAliasScopeDeclaration(AScopeList);
   }
 
   // Iterate over all new instructions in the map; for all memory-access
@@ -1627,45 +1608,6 @@ static void AddReturnAttributes(CallBase &CB, ValueToValueMapTy &VMap,
         NewAL = NewAL.addRetAttributes(Context, ValidPG);
     }
     NewRetVal->setAttributes(NewAL);
-  }
-}
-
-/// If the inlined function has non-byval align arguments, then
-/// add @llvm.assume-based alignment assumptions to preserve this information.
-static void AddAlignmentAssumptions(CallBase &CB, InlineFunctionInfo &IFI) {
-  if (!PreserveAlignmentAssumptions || !IFI.GetAssumptionCache)
-    return;
-
-  AssumptionCache *AC = &IFI.GetAssumptionCache(*CB.getCaller());
-  auto &DL = CB.getDataLayout();
-
-  // To avoid inserting redundant assumptions, we should check for assumptions
-  // already in the caller. To do this, we might need a DT of the caller.
-  DominatorTree DT;
-  bool DTCalculated = false;
-
-  Function *CalledFunc = CB.getCalledFunction();
-  for (Argument &Arg : CalledFunc->args()) {
-    if (!Arg.getType()->isPointerTy() || Arg.hasPassPointeeByValueCopyAttr() ||
-        Arg.use_empty())
-      continue;
-    MaybeAlign Alignment = Arg.getParamAlign();
-    if (!Alignment)
-      continue;
-
-    if (!DTCalculated) {
-      DT.recalculate(*CB.getCaller());
-      DTCalculated = true;
-    }
-    // If we can already prove the asserted alignment in the context of the
-    // caller, then don't bother inserting the assumption.
-    Value *ArgVal = CB.getArgOperand(Arg.getArgNo());
-    if (getKnownAlignment(ArgVal, DL, &CB, AC, &DT) >= *Alignment)
-      continue;
-
-    CallInst *NewAsmp = IRBuilder<>(&CB).CreateAlignmentAssumption(
-        DL, ArgVal, Alignment->value());
-    AC->registerAssumption(cast<AssumeInst>(NewAsmp));
   }
 }
 
@@ -2346,18 +2288,6 @@ void llvm::InlineFunctionImpl(CallBase &CB, InlineFunctionInfo &IFI,
 
       VMap[&*I] = ActualArg;
     }
-
-    // TODO: Remove this when users have been updated to the assume bundles.
-    // Add alignment assumptions if necessary. We do this before the inlined
-    // instructions are actually cloned into the caller so that we can easily
-    // check what will be known at the start of the inlined code.
-    AddAlignmentAssumptions(CB, IFI);
-
-    AssumptionCache *AC =
-        IFI.GetAssumptionCache ? &IFI.GetAssumptionCache(*Caller) : nullptr;
-
-    /// Preserve all attributes on of the call and its parameters.
-    salvageKnowledge(&CB, AC);
 
     // We want the inliner to prune the code as it copies.  We would LOVE to
     // have no dead or constant instructions leftover after inlining occurs

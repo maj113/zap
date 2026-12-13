@@ -61,8 +61,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 };
 
-LLVM_ABI ModulePass *createRuntimeLibraryInfoWrapperPass();
-
 } // namespace llvm
 
 #endif

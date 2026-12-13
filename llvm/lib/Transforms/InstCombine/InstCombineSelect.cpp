@@ -3751,16 +3751,17 @@ static Instruction *foldNestedSelects(SelectInst &OuterSelVal,
   bool IsAndVariant = match(OuterSel.Cond, m_LogicalAnd());
   Value *InnerSelVal = IsAndVariant ? OuterSel.FalseVal : OuterSel.TrueVal;
 
-  // Profitability check - avoid increasing instruction count.
-  if (none_of(ArrayRef<Value *>({OuterSelVal.getCondition(), InnerSelVal}),
-              match_fn(m_OneUse(m_Value()))))
-    return nullptr;
-
   // The appropriate hand of the outermost `select` must be a select itself.
+  // (Checked first: InnerSelVal may be a constant.)
   DecomposedSelect InnerSel;
   if (!match(InnerSelVal,
              m_Select(m_Value(InnerSel.Cond), m_Value(InnerSel.TrueVal),
                       m_Value(InnerSel.FalseVal))))
+    return nullptr;
+
+  // Profitability check - avoid increasing instruction count.
+  if (none_of(ArrayRef<Value *>({OuterSelVal.getCondition(), InnerSelVal}),
+              match_fn(m_OneUse(m_Value()))))
     return nullptr;
 
   // Canonicalize inversion of the innermost `select`'s condition.

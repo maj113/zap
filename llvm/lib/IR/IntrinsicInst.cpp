@@ -451,61 +451,6 @@ bool VPIntrinsic::canIgnoreVectorLengthParam() const {
   return false;
 }
 
-Function *VPIntrinsic::getOrInsertDeclarationForParams(
-    Module *M, Intrinsic::ID VPID, Type *ReturnType, ArrayRef<Value *> Params) {
-  assert(isVPIntrinsic(VPID) && "not a VP intrinsic");
-  Function *VPFunc;
-  switch (VPID) {
-  default: {
-    Type *OverloadTy = Params[0]->getType();
-    if (VPReductionIntrinsic::isVPReduction(VPID))
-      OverloadTy =
-          Params[*VPReductionIntrinsic::getVectorParamPos(VPID)]->getType();
-
-    VPFunc = Intrinsic::getOrInsertDeclaration(M, VPID, OverloadTy);
-    break;
-  }
-  case Intrinsic::vp_cttz_elts:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {ReturnType, Params[0]->getType()});
-    break;
-  case Intrinsic::vp_merge:
-    VPFunc = Intrinsic::getOrInsertDeclaration(M, VPID, {Params[1]->getType()});
-    break;
-  case Intrinsic::vp_load:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {ReturnType, Params[0]->getType()});
-    break;
-  case Intrinsic::vp_load_ff:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {ReturnType->getStructElementType(0), Params[0]->getType()});
-    break;
-  case Intrinsic::experimental_vp_strided_load:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {ReturnType, Params[0]->getType(), Params[1]->getType()});
-    break;
-  case Intrinsic::vp_gather:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {ReturnType, Params[0]->getType()});
-    break;
-  case Intrinsic::vp_store:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {Params[0]->getType(), Params[1]->getType()});
-    break;
-  case Intrinsic::experimental_vp_strided_store:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID,
-        {Params[0]->getType(), Params[1]->getType(), Params[2]->getType()});
-    break;
-  case Intrinsic::vp_scatter:
-    VPFunc = Intrinsic::getOrInsertDeclaration(
-        M, VPID, {Params[0]->getType(), Params[1]->getType()});
-    break;
-  }
-  assert(VPFunc && "Could not declare VP intrinsic");
-  return VPFunc;
-}
-
 bool VPReductionIntrinsic::isVPReduction(Intrinsic::ID ID) {
   switch (ID) {
   case Intrinsic::vp_reduce_add:
@@ -647,32 +592,4 @@ Value *GCRelocateInst::getDerivedPtr() const {
   if (getDerivedPtrIndex() > GCInst->arg_size())
     return nullptr;
   return *(GCInst->arg_begin() + getDerivedPtrIndex());
-}
-
-ConvergenceControlInst *ConvergenceControlInst::CreateAnchor(BasicBlock &BB) {
-  Module *M = BB.getModule();
-  Function *Fn = Intrinsic::getOrInsertDeclaration(
-      M, llvm::Intrinsic::experimental_convergence_anchor);
-  auto *Call = CallInst::Create(Fn, "", BB.getFirstInsertionPt());
-  return cast<ConvergenceControlInst>(Call);
-}
-
-ConvergenceControlInst *ConvergenceControlInst::CreateEntry(BasicBlock &BB) {
-  Module *M = BB.getModule();
-  Function *Fn = Intrinsic::getOrInsertDeclaration(
-      M, llvm::Intrinsic::experimental_convergence_entry);
-  auto *Call = CallInst::Create(Fn, "", BB.getFirstInsertionPt());
-  return cast<ConvergenceControlInst>(Call);
-}
-
-ConvergenceControlInst *
-ConvergenceControlInst::CreateLoop(BasicBlock &BB,
-                                   ConvergenceControlInst *ParentToken) {
-  Module *M = BB.getModule();
-  Function *Fn = Intrinsic::getOrInsertDeclaration(
-      M, llvm::Intrinsic::experimental_convergence_loop);
-  llvm::Value *BundleArgs[] = {ParentToken};
-  llvm::OperandBundleDef OB("convergencectrl", BundleArgs);
-  auto *Call = CallInst::Create(Fn, {}, {OB}, "", BB.getFirstInsertionPt());
-  return cast<ConvergenceControlInst>(Call);
 }

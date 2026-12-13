@@ -174,7 +174,6 @@ LLVM_ABI bool EliminateDuplicatePHINodes(BasicBlock *BB,
 /// It returns true if a modification was made, possibly deleting the basic
 /// block that was pointed to. LoopHeaders is an optional input parameter
 /// providing the set of loop headers that SimplifyCFG should not eliminate.
-inline constexpr bool RequireAndPreserveDomTree = false;
 LLVM_ABI bool simplifyCFG(BasicBlock *BB, const TargetTransformInfo &TTI,
                           DomTreeUpdater *DTU = nullptr,
                           const SimplifyCFGOptions &Options = {},
@@ -284,23 +283,6 @@ LLVM_ABI bool LowerDbgDeclare(Function &F);
 LLVM_ABI void
 insertDebugValuesForPHIs(BasicBlock *BB,
                          SmallVectorImpl<PHINode *> &InsertedPHIs);
-
-/// Replaces dbg.declare record when the address it
-/// describes is replaced with a new value. If Deref is true, an
-/// additional DW_OP_deref is prepended to the expression. If Offset
-/// is non-zero, a constant displacement is added to the expression
-/// (between the optional Deref operations). Offset can be negative.
-LLVM_ABI bool replaceDbgDeclare(Value *Address, Value *NewAddress,
-                                DIBuilder &Builder, uint8_t DIExprFlags,
-                                int Offset);
-
-/// Replaces multiple dbg.value records when the alloca it describes
-/// is replaced with a new value. If Offset is non-zero, a constant displacement
-/// is added to the expression (after the mandatory Deref). Offset can be
-/// negative. New dbg.value records are inserted at the locations of
-/// the instructions they replace.
-LLVM_ABI void replaceDbgValueForAlloca(AllocaInst *AI, Value *NewAllocaAddress,
-                                       DIBuilder &Builder, int Offset = 0);
 
 /// Salvage debug records that use \p I before the instruction is deleted.
 /// Rewrite those uses in terms of its operands where we can, and encode the
@@ -474,17 +456,6 @@ LLVM_ABI unsigned replaceDominatedUsesWithIf(
     Value *From, Value *To, DominatorTree &DT, const Instruction *I,
     function_ref<bool(const Use &U, const Value *To)> ShouldReplace);
 
-/// Return true if this call calls a gc leaf function.
-///
-/// A leaf function is a function that does not safepoint the thread during its
-/// execution.  During a call or invoke to such a function, the callers stack
-/// does not have to be made parseable.
-///
-/// Most passes can and should ignore this information, and it is only used
-/// during lowering by the GC infrastructure.
-LLVM_ABI bool callsGCLeafFunction(const CallBase *Call,
-                                  const TargetLibraryInfo &TLI);
-
 /// Copy a nonnull metadata node to a new load instruction.
 ///
 /// This handles mapping it to range metadata if the new load is an integer
@@ -562,9 +533,6 @@ LLVM_ABI bool canReplaceOperandWithVariable(const Instruction *I,
 //===----------------------------------------------------------------------===//
 //  Value helper functions
 //
-
-/// Invert the given true/false value, possibly reusing an existing copy.
-LLVM_ABI Value *invertCondition(Value *Condition);
 
 //===----------------------------------------------------------------------===//
 //  Assorted

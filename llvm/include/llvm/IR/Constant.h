@@ -125,11 +125,6 @@ public:
   /// poison elements. Nested aggregates are inspected recursively.
   LLVM_ABI bool containsPoisonElement() const;
 
-  /// Return true if this is a vector or aggregate constant that includes any
-  /// strictly undef (not poison) elements. Nested aggregates are inspected
-  /// recursively.
-  LLVM_ABI bool containsUndefElement() const;
-
   /// Return true if this is a fixed width vector or aggregate constant
   /// that includes any constant expressions. Nested aggregates are inspected
   /// recursively.
@@ -178,11 +173,6 @@ public:
   /// Convert constant to an approximate constant range. For vectors, the
   /// range is the union over the element ranges. Poison elements are ignored.
   LLVM_ABI ConstantRange toConstantRange() const;
-
-  /// Convert constant to an approximate constant floating point range. For
-  /// vectors, the range is the union over the element ranges. Poison elements
-  /// are ignored.
-  LLVM_ABI ConstantFPRange toConstantFPRange() const;
 
   /// Called if some element of this constant is no longer valid.
   /// At this point only other constants may be on the use_list for this

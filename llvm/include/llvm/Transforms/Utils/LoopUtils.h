@@ -328,7 +328,6 @@ LLVM_ABI TransformationMode hasUnrollTransformation(const Loop *L);
 LLVM_ABI TransformationMode hasUnrollAndJamTransformation(const Loop *L);
 LLVM_ABI TransformationMode hasVectorizeTransformation(const Loop *L);
 LLVM_ABI TransformationMode hasDistributeTransformation(const Loop *L);
-LLVM_ABI TransformationMode hasLICMVersioningTransformation(const Loop *L);
 /// @}
 
 /// Set input string into loop metadata by keeping other values intact.
@@ -444,18 +443,6 @@ LLVM_ABI BranchProbability getBranchProbability(BasicBlock *Src,
 /// respectively, or vice-versa if \p ForFirstTarget is false.
 LLVM_ABI void setBranchProbability(CondBrInst *B, BranchProbability P,
                                    bool ForFirstTarget);
-
-/// Check inner loop (L) backedge count is known to be invariant on all
-/// iterations of its outer loop. If the loop has no parent, this is trivially
-/// true.
-LLVM_ABI bool hasIterationCountInvariantInParent(Loop *L, ScalarEvolution &SE);
-
-/// Helper to consistently add the set of standard passes to a loop pass's \c
-/// AnalysisUsage.
-///
-/// All loop passes should call this as part of implementing their \c
-/// getAnalysisUsage.
-LLVM_ABI void getLoopAnalysisUsage(AnalysisUsage &AU);
 
 /// Returns true if is legal to hoist or sink this instruction disregarding the
 /// possible introduction of faults.  Reasoning about potential faulting
@@ -573,33 +560,6 @@ LLVM_ABI Value *createOrderedReduction(IRBuilderBase &B, RecurKind RdxKind,
 LLVM_ABI void propagateIRFlags(Value *I, ArrayRef<Value *> VL,
                                Value *OpValue = nullptr,
                                bool IncludeWrapFlags = true);
-
-/// Returns true if we can prove that \p S is defined and always negative in
-/// loop \p L.
-LLVM_ABI bool isKnownNegativeInLoop(const SCEV *S, const Loop *L,
-                                    ScalarEvolution &SE);
-
-/// Returns true if we can prove that \p S is defined and always non-negative in
-/// loop \p L.
-LLVM_ABI bool isKnownNonNegativeInLoop(const SCEV *S, const Loop *L,
-                                       ScalarEvolution &SE);
-/// Returns true if we can prove that \p S is defined and always positive in
-/// loop \p L.
-LLVM_ABI bool isKnownPositiveInLoop(const SCEV *S, const Loop *L,
-                                    ScalarEvolution &SE);
-
-/// Returns true if we can prove that \p S is defined and always non-positive in
-/// loop \p L.
-LLVM_ABI bool isKnownNonPositiveInLoop(const SCEV *S, const Loop *L,
-                                       ScalarEvolution &SE);
-
-/// Returns true if \p S is defined and never is equal to signed/unsigned max.
-LLVM_ABI bool cannotBeMaxInLoop(const SCEV *S, const Loop *L,
-                                ScalarEvolution &SE, bool Signed);
-
-/// Returns true if \p S is defined and never is equal to signed/unsigned min.
-LLVM_ABI bool cannotBeMinInLoop(const SCEV *S, const Loop *L,
-                                ScalarEvolution &SE, bool Signed);
 
 enum ReplaceExitVal { OnlyCheapRepl, UnusedIndVarInLoop };
 

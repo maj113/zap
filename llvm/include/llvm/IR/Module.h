@@ -425,9 +425,6 @@ public:
   /// name is not found.
   GlobalValue *getNamedValue(StringRef Name) const;
 
-  /// Return the number of global values in the module.
-  unsigned getNumNamedValues() const;
-
   /// Return a unique non-zero ID for the specified metadata kind. This ID is
   /// uniqued across modules in the current LLVMContext.
   unsigned getMDKindID(StringRef Name) const;
@@ -1181,8 +1178,6 @@ public:
   std::optional<unsigned> getStackProtectorGuardValueWidth() const;
   void setStackProtectorGuardValueWidth(unsigned Width);
 
-  // Get/set flag indicating whether to emit a __stack_protector_loc section.
-  bool hasStackProtectorGuardRecord() const;
   void setStackProtectorGuardRecord(bool Flag);
 
   /// Get/set the stack alignment overridden from the default.

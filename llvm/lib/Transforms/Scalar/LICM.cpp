@@ -78,7 +78,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
-#include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
@@ -162,71 +161,18 @@ struct LoopInvariantCodeMotion {
                  bool LoopNestMode = false);
 
   LoopInvariantCodeMotion(const ScalarOptions &Opts, const LICMOptions &LO)
-      : Opts(Opts),
-        LicmMssaOptCap(LO.MssaOptCap.value_or(Opts.licm_mssa_optimization_cap)),
+      : LicmMssaOptCap(
+            LO.MssaOptCap.value_or(Opts.licm_mssa_optimization_cap)),
         LicmMssaNoAccForPromotionCap(LO.MssaNoAccForPromotionCap.value_or(
             Opts.licm_mssa_max_acc_promotion)),
         LicmAllowSpeculation(LO.AllowSpeculation) {}
 
 private:
-  const ScalarOptions &Opts;
   unsigned LicmMssaOptCap;
   unsigned LicmMssaNoAccForPromotionCap;
   bool LicmAllowSpeculation;
 };
 
-struct LegacyLICMPass : public LoopPass {
-  static char ID; // Pass identification, replacement for typeid
-  LegacyLICMPass() : LoopPass(ID) {
-    initializeLegacyLICMPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  bool runOnLoop(Loop *L, LPPassManager &LPM) override {
-    if (skipLoop(L))
-      return false;
-
-    Function *F = L->getHeader()->getParent();
-
-    auto *SE = getAnalysisIfAvailable<ScalarEvolutionWrapperPass>();
-    MemorySSA *MSSA = &getAnalysis<MemorySSAWrapperPass>().getMSSA();
-    MemorySSAUpdater MSSAU(MSSA);
-    // For the old PM, we can't use OptimizationRemarkEmitter as an analysis
-    // pass. Function analyses need to be preserved across loop transformations
-    // but ORE cannot be preserved (see comment before the pass definition).
-    OptimizationRemarkEmitter ORE(L->getHeader()->getParent());
-    const ScalarOptions &Opts = getScalarOptions(*F);
-    LoopInvariantCodeMotion LICM(Opts, LICMOptions());
-    ICFLoopSafetyInfo SafetyInfo(L);
-    LICMDependencies Deps{
-        SinkAndHoistDependencies{
-            getAnalysis<AAResultsWrapperPass>().getAAResults(),
-            getAnalysis<DominatorTreeWrapperPass>().getDomTree(), MSSAU, &ORE},
-        getAnalysis<AssumptionCacheTracker>().getAssumptionCache(*F),
-        getAnalysis<LoopInfoWrapperPass>().getLoopInfo(),
-        getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(*F),
-        getAnalysis<TargetTransformInfoWrapperPass>().getTTI(*F),
-        SE ? &SE->getSE() : nullptr,
-        SafetyInfo};
-    return LICM.runOnLoop(L, Deps);
-  }
-
-  /// This transformation requires natural loop information & requires that
-  /// loop preheaders be inserted into the CFG...
-  ///
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addPreserved<DominatorTreeWrapperPass>();
-    AU.addPreserved<LoopInfoWrapperPass>();
-    AU.addRequired<TargetLibraryInfoWrapperPass>();
-    AU.addRequired<MemorySSAWrapperPass>();
-    AU.addPreserved<MemorySSAWrapperPass>();
-    AU.addRequired<TargetTransformInfoWrapperPass>();
-    AU.addRequired<AssumptionCacheTracker>();
-    getLoopAnalysisUsage(AU);
-    LazyBlockFrequencyInfoPass::getLazyBFIAnalysisUsage(AU);
-    AU.addPreserved<LazyBlockFrequencyInfoPass>();
-    AU.addPreserved<LazyBranchProbabilityInfoPass>();
-  }
-};
 } // namespace
 
 PreservedAnalyses LICMPass::run(Loop &L, LoopAnalysisManager &AM,
@@ -306,19 +252,6 @@ void LNICMPass::printPipeline(
   OS << (Opts.AllowSpeculation ? "" : "no-") << "allowspeculation";
   OS << '>';
 }
-
-char LegacyLICMPass::ID = 0;
-INITIALIZE_PASS_BEGIN(LegacyLICMPass, "licm", "Loop Invariant Code Motion",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(LoopPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MemorySSAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LazyBFIPass)
-INITIALIZE_PASS_END(LegacyLICMPass, "licm", "Loop Invariant Code Motion", false,
-                    false)
-
-Pass *llvm::createLICMPass() { return new LegacyLICMPass(); }
 
 llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(bool IsSink, Loop &L,
                                                    MemorySSA &MSSA)
@@ -525,7 +458,6 @@ bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
       // The instruction is not used in the loop if it is dead.  In this case,
       // we just delete it instead of sinking it.
       if (isInstructionTriviallyDead(&I, &Deps.TLI)) {
-        salvageKnowledge(&I);
         salvageDebugInfo(I);
         ++II;
         eraseInstruction(I, Deps);
