@@ -356,6 +356,10 @@ protected:
 /// TargetPassConfig needs a TargetMachine; the pass registry cannot create one.
 template <> LLVM_ABI Pass *callDefaultCtor<TargetPassConfig>();
 
+/// Return true if the codegen pipeline of \p TM may run the SelectOptimize
+/// pass (-disable-select-optimize=false).
+LLVM_ABI bool isSelectOptimizeEnabled(const TargetMachine &TM);
+
 } // end namespace llvm
 
 #endif // LLVM_CODEGEN_TARGETPASSCONFIG_H
