@@ -389,22 +389,9 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
 }
 
 SanitizerArgs
-ToolChain::getSanitizerArgs(const llvm::opt::ArgList &JobArgs, BoundArch BA,
-                            Action::OffloadKind DeviceOffloadKind) const {
-  // When -fno-gpu-sanitize is specified for GPU targets, don't emit
-  // diagnostics about unsupported sanitizers for specific GPU arches,
-  // since sanitizers are disabled for the GPU anyway.
-  bool DiagnoseBoundArchErrors =
-      BoundArchSanitizerArgsChecked.insert(BA.ArchName).second;
-  if (BA && getTriple().isGPU() &&
-      !JobArgs.hasFlag(options::OPT_fgpu_sanitize,
-                       options::OPT_fno_gpu_sanitize, true)) {
-    DiagnoseBoundArchErrors = false;
-  }
-
+ToolChain::getSanitizerArgs(const llvm::opt::ArgList &JobArgs) const {
   SanitizerArgs SanArgs(*this, JobArgs,
-                        /*DiagnoseErrors=*/!SanitizerArgsChecked,
-                        DiagnoseBoundArchErrors, BA, DeviceOffloadKind);
+                        /*DiagnoseErrors=*/!SanitizerArgsChecked);
 
   SanitizerArgsChecked = true;
   return SanArgs;
@@ -542,10 +529,6 @@ StringRef ToolChain::getDefaultUniversalArchName() const {
   }
 }
 
-std::string ToolChain::getInputFilename(const InputInfo &Input) const {
-  return Input.getFilename();
-}
-
 ToolChain::UnwindTableLevel
 ToolChain::getDefaultUnwindTableLevel(const ArgList &Args) const {
   return UnwindTableLevel::None;
@@ -593,24 +576,6 @@ Tool *ToolChain::getStaticLibTool() const {
   return StaticLibTool.get();
 }
 
-Tool *ToolChain::getOffloadBundler() const {
-  if (!OffloadBundler)
-    OffloadBundler.reset(new tools::OffloadBundler(*this));
-  return OffloadBundler.get();
-}
-
-Tool *ToolChain::getOffloadPackager() const {
-  if (!OffloadPackager)
-    OffloadPackager.reset(new tools::OffloadPackager(*this));
-  return OffloadPackager.get();
-}
-
-Tool *ToolChain::getLinkerWrapper() const {
-  if (!LinkerWrapper)
-    LinkerWrapper.reset(new tools::LinkerWrapper(*this, getLink()));
-  return LinkerWrapper.get();
-}
-
 Tool *ToolChain::getTool(Action::ActionClass AC) const {
   switch (AC) {
   case Action::AssembleJobClass:
@@ -624,12 +589,9 @@ Tool *ToolChain::getTool(Action::ActionClass AC) const {
 
   case Action::InputClass:
   case Action::BindArchClass:
-  case Action::OffloadClass:
   case Action::LipoJobClass:
   case Action::DsymutilJobClass:
   case Action::VerifyDebugInfoJobClass:
-  case Action::BinaryAnalyzeJobClass:
-  case Action::BinaryTranslatorJobClass:
   case Action::ObjcopyJobClass:
     llvm_unreachable("Invalid tool kind.");
 
@@ -640,13 +602,7 @@ Tool *ToolChain::getTool(Action::ActionClass AC) const {
   case Action::BackendJobClass:
     return getClang();
 
-  case Action::OffloadBundlingJobClass:
-    return getOffloadBundler();
 
-  case Action::OffloadPackagerJobClass:
-    return getOffloadPackager();
-  case Action::LinkerWrapperJobClass:
-    return getLinkerWrapper();
   }
 
   llvm_unreachable("Invalid tool kind.");
@@ -655,7 +611,6 @@ Tool *ToolChain::getTool(Action::ActionClass AC) const {
 static StringRef getArchNameForCompilerRTLib(const ToolChain &TC,
                                              const ArgList &Args) {
   const llvm::Triple &Triple = TC.getTriple();
-  bool IsWindows = Triple.isOSWindows();
 
   if (TC.isBareMetal())
     return Triple.getArchName();
@@ -858,20 +813,6 @@ ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
   if (auto Path = getPathForTriple(T))
     return *Path;
 
-  if (T.isAMDGCN()) {
-    // Clear the subarch as a fallback.
-    // TODO: Remove this when libc and compiler-rt builds are migrated.
-    llvm::Triple AMDGPUTriple = T;
-    AMDGPUTriple.setArch(Triple::amdgpu);
-    if (auto Path = getPathForTriple(AMDGPUTriple))
-      return *Path;
-
-    // Try legacy architecture name.
-    AMDGPUTriple.setArchName("amdgcn");
-    if (auto Path = getPathForTriple(AMDGPUTriple))
-      return *Path;
-  }
-
   // Short SPIR-V spellings like "spirv64" are installed under the three-part
   // name, "spirv64-unknown-unknown".
   if (T.isSPIRV()) {
@@ -968,21 +909,6 @@ ToolChain::path_list ToolChain::getArchSpecificLibPaths() const {
   };
 
   AddPath({getTriple().str()});
-
-  // For AMDGPU, fall back to the subarch-stripped triple path, trying both the
-  // canonical "amdgpu" name and the legacy "amdgcn" name.
-  //
-  // TODO: Also try major subarch?
-  // TODO: Remove this when libc and compiler-rt builds are migrated.
-  if (getTriple().isAMDGCN()) {
-    llvm::Triple Canon(getTriple());
-    for (StringRef ArchName : {"amdgpu", "amdgcn"}) {
-      if (ArchName == getTriple().getArchName())
-        continue;
-      Canon.setArchName(ArchName);
-      AddPath({Canon.str()});
-    }
-  }
 
   AddPath({getOSLibName(), llvm::Triple::getArchTypeName(getArch())});
   return Paths;
@@ -1117,9 +1043,8 @@ bool ToolChain::HasNativeLLVMSupport() const {
 
 LTOKind ToolChain::getDefaultLTOMode() const { return LTOK_None; }
 
-bool ToolChain::isUsingLTO(const llvm::opt::ArgList &Args,
-                           Action::OffloadKind Kind) const {
-  return getLTOMode(Args, Kind) != LTOK_None;
+bool ToolChain::isUsingLTO(const llvm::opt::ArgList &Args) const {
+  return getLTOMode(Args) != LTOK_None;
 }
 
 static LTOKind parseLTOMode(const llvm::opt::ArgList &Args,
@@ -1137,30 +1062,14 @@ static LTOKind parseLTOMode(const llvm::opt::ArgList &Args,
       .Default(LTOK_Unknown);
 }
 
-LTOKind ToolChain::getLTOMode(const llvm::opt::ArgList &Args,
-                              Action::OffloadKind Kind) const {
-  bool IsOffload = Kind != Action::OFK_None;
-  auto OptEq = IsOffload ? options::OPT_foffload_lto_EQ : options::OPT_flto_EQ;
-  auto OptNeg = IsOffload ? options::OPT_fno_offload_lto : options::OPT_fno_lto;
-
-  // -fopenmp-target-jit implies -foffload-lto=full for device compilations,
-  // overriding any explicit -fno-offload-lto.
-  if (IsOffload && Args.hasFlag(options::OPT_fopenmp_target_jit,
-                                options::OPT_fno_openmp_target_jit, false)) {
-    if (Arg *A = Args.getLastArg(OptEq, OptNeg))
-      if (parseLTOMode(Args, OptEq, OptNeg) != LTOK_Full)
-        getDriver().Diag(diag::err_drv_incompatible_options)
-            << A->getSpelling() << "-fopenmp-target-jit";
-    return LTOK_Full;
-  }
-
-  if (!Args.hasArg(OptEq, OptNeg))
+LTOKind ToolChain::getLTOMode(const llvm::opt::ArgList &Args) const {
+  if (!Args.hasArg(options::OPT_flto_EQ, options::OPT_fno_lto))
     return getDefaultLTOMode();
 
-  LTOKind Mode = parseLTOMode(Args, OptEq, OptNeg);
+  LTOKind Mode = parseLTOMode(Args, options::OPT_flto_EQ, options::OPT_fno_lto);
 
   if (Mode == LTOK_Unknown) {
-    const Arg *A = Args.getLastArg(OptEq);
+    const Arg *A = Args.getLastArg(options::OPT_flto_EQ);
     getDriver().Diag(diag::err_drv_unsupported_option_argument)
         << A->getSpelling() << A->getValue();
     return LTOK_None;
@@ -1261,9 +1170,9 @@ void ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   // Each toolchain should provide the appropriate include flags.
 }
 
-void ToolChain::addClangTargetOptions(
-    const ArgList &DriverArgs, ArgStringList &CC1Args, BoundArch BA,
-    Action::OffloadKind DeviceOffloadKind) const {}
+void ToolChain::addClangTargetOptions(const ArgList &DriverArgs,
+                                      ArgStringList &CC1Args,
+                                      BoundArch BA) const {}
 
 void ToolChain::addClangCC1ASTargetOptions(const ArgList &Args,
                                            ArgStringList &CC1ASArgs) const {}
@@ -1605,14 +1514,7 @@ bool ToolChain::addFastMathRuntimeIfAvailable(const ArgList &Args,
   return false;
 }
 
-Expected<SmallVector<std::string>>
-ToolChain::getSystemGPUArchs(const llvm::opt::ArgList &Args) const {
-  return SmallVector<std::string>();
-}
-
-SanitizerMask
-ToolChain::getSupportedSanitizers(BoundArch BA,
-                                  Action::OffloadKind DeviceOffloadKind) const {
+SanitizerMask ToolChain::getSupportedSanitizers() const {
   // Return sanitizers which don't require runtime support and are not
   // platform dependent.
 
@@ -1635,21 +1537,6 @@ ToolChain::getSupportedSanitizers(BoundArch BA,
       getTriple().isAArch64(64) || getTriple().isRISCV())
     Res |= SanitizerKind::ShadowCallStack;
   return Res;
-}
-
-void ToolChain::AddCudaIncludeArgs(const ArgList &DriverArgs,
-                                   ArgStringList &CC1Args) const {}
-
-void ToolChain::AddHIPIncludeArgs(const ArgList &DriverArgs,
-                                  ArgStringList &CC1Args) const {}
-
-void ToolChain::addSYCLIncludeArgs(const ArgList &DriverArgs,
-                                   ArgStringList &CC1Args) const {}
-
-llvm::SmallVector<ToolChain::BitCodeLibraryInfo, 12>
-ToolChain::getDeviceLibs(const ArgList &DriverArgs, BoundArch BA,
-                         const Action::OffloadKind DeviceOffloadingKind) const {
-  return {};
 }
 
 void ToolChain::AddIAMCUIncludeArgs(const ArgList &DriverArgs,
@@ -1707,86 +1594,6 @@ ToolChain::computeMSVCVersion(const Driver *D,
   }
 
   return VersionTuple();
-}
-
-llvm::opt::DerivedArgList *ToolChain::TranslateOpenMPTargetArgs(
-    const llvm::opt::DerivedArgList &Args, const llvm::Triple &HostTriple,
-    SmallVectorImpl<llvm::opt::Arg *> &AllocatedArgs) const {
-  DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
-  const OptTable &Opts = getDriver().getOpts();
-  bool Modified = false;
-  bool SameTripleAsHost = getTriple() == HostTriple;
-
-  // Handle -Xopenmp-target flags
-  for (auto *A : Args) {
-    // Exclude flags which may only apply to the host toolchain.
-    // Do not exclude flags when the host triple (AuxTriple)
-    // matches the current toolchain triple. If it is not present
-    // at all, target and host share a toolchain.
-    if (A->getOption().matches(options::OPT_m_Group)) {
-      // Pass certain options to the device toolchain even when the triple
-      // differs from the host: code object version must be passed to correctly
-      // set metadata in intermediate files; linker version must be passed
-      // because the Darwin toolchain requires the host and device linker
-      // versions to match (the host version is cached in
-      // MachO::getLinkerVersion).
-      if (SameTripleAsHost ||
-          A->getOption().matches(options::OPT_mcode_object_version_EQ) ||
-          A->getOption().matches(options::OPT_mlinker_version_EQ))
-        DAL->append(A);
-      else
-        Modified = true;
-      continue;
-    }
-
-    unsigned Index;
-    unsigned Prev;
-    bool XOpenMPTargetNoTriple =
-        A->getOption().matches(options::OPT_Xopenmp_target);
-
-    if (A->getOption().matches(options::OPT_Xopenmp_target_EQ)) {
-      llvm::Triple TT = normalizeOffloadTriple(A->getValue(0));
-
-      // Passing device args: -Xopenmp-target=<triple> -opt=val.
-      if (TT.isCompatibleWith(getTriple()))
-        Index = Args.getBaseArgs().MakeIndex(A->getValue(1));
-      else
-        continue;
-    } else if (XOpenMPTargetNoTriple) {
-      // Passing device args: -Xopenmp-target -opt=val.
-      Index = Args.getBaseArgs().MakeIndex(A->getValue(0));
-    } else {
-      DAL->append(A);
-      continue;
-    }
-
-    // Parse the argument to -Xopenmp-target.
-    Prev = Index;
-    std::unique_ptr<Arg> XOpenMPTargetArg(Opts.ParseOneArg(Args, Index));
-    if (!XOpenMPTargetArg || Index > Prev + 1) {
-      if (!A->isClaimed()) {
-        getDriver().Diag(diag::err_drv_invalid_Xopenmp_target_with_args)
-            << A->getAsString(Args);
-      }
-      continue;
-    }
-    if (XOpenMPTargetNoTriple && XOpenMPTargetArg &&
-        Args.getAllArgValues(options::OPT_offload_targets_EQ).size() != 1) {
-      getDriver().Diag(diag::err_drv_Xopenmp_target_missing_triple);
-      continue;
-    }
-    XOpenMPTargetArg->setBaseArg(A);
-    A = XOpenMPTargetArg.release();
-    AllocatedArgs.push_back(A);
-    DAL->append(A);
-    Modified = true;
-  }
-
-  if (Modified)
-    return DAL;
-
-  delete DAL;
-  return nullptr;
 }
 
 // TODO: Currently argument values separated by space e.g.
@@ -1870,21 +1677,17 @@ static bool isXArchCompatibleTripleArch(const llvm::Triple &TT,
 
 llvm::opt::DerivedArgList *ToolChain::TranslateXarchArgs(
     const llvm::opt::DerivedArgList &Args, BoundArch BA,
-    Action::OffloadKind OFK,
     SmallVectorImpl<llvm::opt::Arg *> *AllocatedArgs) const {
   DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
   bool Modified = false;
 
-  bool IsDevice = OFK != Action::OFK_None && OFK != Action::OFK_Host;
   for (Arg *A : Args) {
     bool NeedTrans = false;
     bool Skip = false;
     if (A->getOption().matches(options::OPT_Xarch_device)) {
-      NeedTrans = IsDevice;
-      Skip = !IsDevice;
+      Skip = true;
     } else if (A->getOption().matches(options::OPT_Xarch_host)) {
-      NeedTrans = !IsDevice;
-      Skip = IsDevice;
+      NeedTrans = true;
     } else if (A->getOption().matches(options::OPT_Xarch__)) {
       StringRef Val = A->getValue();
       NeedTrans = Val == getArchName() || (BA && Val == BA.ArchName) ||

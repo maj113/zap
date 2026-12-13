@@ -47,22 +47,6 @@ using namespace clang::driver::tools;
 using namespace clang;
 using namespace llvm::opt;
 
-OffloadJobsOpt tools::parseOffloadJobs(const ArgList &Args) {
-  Arg *A = Args.getLastArg(options::OPT_offload_jobs_EQ);
-  if (!A)
-    return {};
-
-  StringRef Val = A->getValue();
-  if (Val.equals_insensitive("jobserver"))
-    return {OffloadJobsOpt::Kind::Jobserver, A, Val};
-
-  int NumThreads;
-  if (Val.getAsInteger(10, NumThreads) || NumThreads <= 0)
-    return {OffloadJobsOpt::Kind::Invalid, A, Val};
-
-  return {OffloadJobsOpt::Kind::Fixed, A, Val, unsigned(NumThreads)};
-}
-
 static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
                                               const llvm::Triple &Triple) {
   if (Args.hasArg(options::OPT_pg) && !Args.hasArg(options::OPT_mfentry))
@@ -399,14 +383,6 @@ void tools::AddLinkerInputs(const ToolChain &TC, const InputInfoList &Inputs,
     addDirectoryList(Args, CmdArgs, "-L", "LIBRARY_PATH");
 
   for (const auto &II : Inputs) {
-    // If the current tool chain refers to an OpenMP offloading host, we
-    // should ignore inputs that refer to OpenMP offloading devices -
-    // they will be embedded according to a proper linker script.
-    if (auto *IA = II.getAction())
-      if ((JA.isHostOffloading(Action::OFK_OpenMP) &&
-           IA->isDeviceOffloading(Action::OFK_OpenMP)))
-        continue;
-
     if (!TC.HasNativeLLVMSupport() && types::isLLVMIR(II.getType()))
       // Don't try to pass LLVM inputs unless we have native support.
       D.Diag(diag::err_drv_no_linker_llvm_support) << TC.getTripleString();
@@ -993,27 +969,9 @@ void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
   }
 }
 
-bool tools::addLLVMOffloadingRuntime(const Compilation &C,
-                                     ArgStringList &CmdArgs,
-                                     const ToolChain &TC, const ArgList &Args) {
-
-  if (!Args.hasFlag(options::OPT_foffload_via_llvm,
-                    options::OPT_fno_offload_via_llvm, false))
-    return false;
-
-  if (const Arg *A = Args.getLastArg(options::OPT_fgpu_default_stream_EQ);
-      A && StringRef(A->getValue()) == "per-thread")
-    CmdArgs.push_back(Args.MakeArgString(
-        TC.GetFilePath("LLVMOffloadKernelPerThreadDefaultStream.o")));
-
-  CmdArgs.push_back("-lLLVMOffloadKernel");
-  return true;
-}
-
 bool tools::addOpenMPRuntime(const Compilation &C, ArgStringList &CmdArgs,
                              const ToolChain &TC, const ArgList &Args,
-                             bool ForceStaticHostRuntime, bool IsOffloadingHost,
-                             bool GompNeedsRT) {
+                             bool ForceStaticHostRuntime, bool GompNeedsRT) {
   if (!Args.hasFlag(options::OPT_fopenmp, options::OPT_fopenmp_EQ,
                     options::OPT_fno_openmp, false))
     return false;
@@ -1047,31 +1005,9 @@ bool tools::addOpenMPRuntime(const Compilation &C, ArgStringList &CmdArgs,
   if (RTKind == Driver::OMPRT_GOMP && GompNeedsRT)
       CmdArgs.push_back("-lrt");
 
-  if (IsOffloadingHost)
-    CmdArgs.push_back("-lomptarget");
-
   addOpenMPRuntimeLibraryPath(TC, Args, CmdArgs);
 
   return true;
-}
-
-void tools::addOpenMPHostOffloadingArgs(const Compilation &C,
-                                        const JobAction &JA,
-                                        const llvm::opt::ArgList &Args,
-                                        llvm::opt::ArgStringList &CmdArgs) {
-  if (!JA.isHostOffloading(Action::OFK_OpenMP))
-    return;
-
-  // For all the host OpenMP offloading compile jobs we need to pass the targets
-  // information using -fopenmp-targets= option.
-  constexpr llvm::StringLiteral Targets("--offload-targets=");
-
-  SmallVector<StringRef> Triples;
-  auto TCRange = C.getOffloadToolChains<Action::OFK_OpenMP>();
-  std::transform(TCRange.first, TCRange.second, std::back_inserter(Triples),
-                 [](auto TC) { return TC.second->getTripleString(); });
-  CmdArgs.push_back(
-      Args.MakeArgString(Twine(Targets) + llvm::join(Triples, ",")));
 }
 
 static void addSanitizerRuntime(const ToolChain &TC, const ArgList &Args,
@@ -1142,45 +1078,6 @@ void tools::linkSanitizerRuntimeDeps(const ToolChain &TC,
     CmdArgs.push_back("-lresolv");
 }
 
-static bool hostNeedsOffloadRt(
-    Compilation &C, const ToolChain &HostTC,
-    llvm::function_ref<bool(const SanitizerArgs &)> NeedsRuntime) {
-  if (HostTC.getTriple().isGPU())
-    return false;
-
-  static constexpr Action::OffloadKind Kinds[] = {
-      Action::OFK_Cuda, Action::OFK_OpenMP, Action::OFK_HIP, Action::OFK_SYCL};
-  for (Action::OffloadKind Kind : Kinds) {
-    for (const auto &Entry : llvm::make_range(C.getOffloadToolChains(Kind))) {
-      const ToolChain *DevTC = Entry.second;
-      // FIXME: CUDA/HIPSPV copy the host mask and ignore device sanitizers.
-      const llvm::Triple &TT = DevTC->getTriple();
-      if (!TT.isAMDGCN())
-        continue;
-
-      for (BoundArch BA :
-           C.getDriver().getOffloadArchs(C, C.getArgs(), Kind, *DevTC)) {
-        const ArgList &DevArgs = C.getArgsForToolChain(DevTC, BA, Kind);
-        SanitizerArgs DevSan = DevTC->getSanitizerArgs(DevArgs, BA, Kind);
-        if (NeedsRuntime(DevSan))
-          return true;
-      }
-    }
-  }
-  return false;
-}
-
-static bool hostNeedsUbsanOffloadRt(Compilation &C, const ToolChain &HostTC) {
-  return hostNeedsOffloadRt(C, HostTC, [](const SanitizerArgs &S) {
-    return S.needsUbsanRt() && !S.requiresMinimalRuntime();
-  });
-}
-
-static bool hostNeedsCsanOffloadRt(Compilation &C, const ToolChain &HostTC) {
-  return hostNeedsOffloadRt(
-      C, HostTC, [](const SanitizerArgs &S) { return S.needsCsanRt(); });
-}
-
 static void
 collectSanitizerRuntimes(Compilation &C, const ToolChain &TC,
                          const ArgList &Args,
@@ -1191,10 +1088,8 @@ collectSanitizerRuntimes(Compilation &C, const ToolChain &TC,
                          SmallVectorImpl<StringRef> &RequiredSymbols) {
   assert(!TC.getTriple().isOSDarwin() && "it's not used by Darwin");
   const SanitizerArgs &SanArgs = TC.getSanitizerArgs(Args);
-  const bool NeedsUbsanOffloadRt = hostNeedsUbsanOffloadRt(C, TC);
-  const bool NeedsCsanOffloadRt = hostNeedsCsanOffloadRt(C, TC);
-  const bool NeedsUbsanRt = SanArgs.needsUbsanRt() || NeedsUbsanOffloadRt;
-  const bool NeedsCsanRt = SanArgs.needsCsanRt() || NeedsCsanOffloadRt;
+  const bool NeedsUbsanRt = SanArgs.needsUbsanRt();
+  const bool NeedsCsanRt = SanArgs.needsCsanRt();
   // Collect shared runtimes.
   if (SanArgs.needsSharedRt()) {
     if (SanArgs.needsAsanRt()) {
@@ -1235,30 +1130,9 @@ collectSanitizerRuntimes(Compilation &C, const ToolChain &TC,
   if (SanArgs.needsAsanRt())
     HelperStaticRuntimes.push_back("asan_static");
 
-  // Offloading images can live in DSOs, the host interceptors must follow. The
-  // shared runtimes already contain them.
-  if (NeedsUbsanOffloadRt && !SanArgs.needsSharedRt()) {
-    NonWholeStaticRuntimes.push_back("ubsan_offload");
-    RequiredSymbols.push_back("__ubsan_offload_init");
-  }
-  if (NeedsUbsanOffloadRt && !Args.hasArg(options::OPT_shared))
-    HelperStaticRuntimes.push_back("ubsan_offload-preinit");
-  if (NeedsCsanOffloadRt && !SanArgs.needsSharedRt()) {
-    NonWholeStaticRuntimes.push_back("csan_offload");
-    RequiredSymbols.push_back("__csan_offload_init");
-  }
-  if (NeedsCsanOffloadRt && !Args.hasArg(options::OPT_shared))
-    HelperStaticRuntimes.push_back("csan_offload-preinit");
-
   // Collect static runtimes.
   if (Args.hasArg(options::OPT_shared)) {
     // Don't link static runtimes into DSOs.
-    if (NeedsUbsanOffloadRt && !SanArgs.needsSharedRt() &&
-        !SanArgs.needsUbsanRt())
-      StaticRuntimes.push_back("ubsan_standalone");
-    if (NeedsCsanOffloadRt && !SanArgs.needsSharedRt() &&
-        !SanArgs.needsCsanRt())
-      StaticRuntimes.push_back("csan");
     return;
   }
 
@@ -1434,11 +1308,7 @@ bool tools::areOptimizationsEnabled(const ArgList &Args) {
 const char *tools::SplitDebugName(const JobAction &JA, const ArgList &Args,
                                   const InputInfo &Input,
                                   const InputInfo &Output) {
-  auto AddPostfix = [JA](auto &F) {
-    if (JA.getOffloadingDeviceKind() == Action::OFK_HIP)
-      F += (Twine("_") + JA.getOffloadingArch().ArchName).str();
-    F += ".dwo";
-  };
+  auto AddPostfix = [](auto &F) { F += ".dwo"; };
   if (Arg *A = Args.getLastArg(options::OPT_gsplit_dwarf_EQ))
     if (StringRef(A->getValue()) == "single" && Output.isFilename())
       return Args.MakeArgString(Output.getFilename());
@@ -2183,155 +2053,6 @@ void tools::addMachineOutlinerArgs(const Driver &D,
   }
 }
 
-void tools::addOpenMPDeviceRTL(const Driver &D,
-                               const llvm::opt::ArgList &DriverArgs,
-                               llvm::opt::ArgStringList &CC1Args,
-                               StringRef BitcodeSuffix,
-                               const llvm::Triple &Triple,
-                               const ToolChain &HostTC) {
-  SmallVector<StringRef, 8> LibraryPaths;
-
-  // Add user defined library paths from LIBRARY_PATH.
-  std::optional<std::string> LibPath =
-      llvm::sys::Process::GetEnv("LIBRARY_PATH");
-  if (LibPath) {
-    SmallVector<StringRef, 8> Frags;
-    const char EnvPathSeparatorStr[] = {llvm::sys::EnvPathSeparator, '\0'};
-    llvm::SplitString(*LibPath, Frags, EnvPathSeparatorStr);
-    for (StringRef Path : Frags)
-      LibraryPaths.emplace_back(Path.trim());
-  }
-
-  // Check all of the standard library search paths used by the compiler.
-  for (const auto &LibPath : HostTC.getFilePaths())
-    LibraryPaths.emplace_back(LibPath);
-
-  // Check the target specific library path for the triple as well.
-  SmallString<128> P(D.Dir);
-  llvm::sys::path::append(P, "..", "lib", Triple.getTriple());
-  LibraryPaths.emplace_back(P);
-
-  OptSpecifier LibomptargetBCPathOpt =
-      Triple.isAMDGCN()  ? options::OPT_libomptarget_amdgpu_bc_path_EQ
-      : Triple.isNVPTX() ? options::OPT_libomptarget_nvptx_bc_path_EQ
-                         : options::OPT_libomptarget_spirv_bc_path_EQ;
-
-  StringRef ArchPrefix = Triple.isAMDGCN()  ? "amdgpu"
-                         : Triple.isNVPTX() ? "nvptx"
-                                            : "spirv";
-  std::string LibOmpTargetName = ("libomptarget-" + ArchPrefix + ".bc").str();
-
-  // First check whether user specifies bc library
-  if (const Arg *A = DriverArgs.getLastArg(LibomptargetBCPathOpt)) {
-    SmallString<128> LibOmpTargetFile(A->getValue());
-    if (llvm::sys::fs::exists(LibOmpTargetFile) &&
-        llvm::sys::fs::is_directory(LibOmpTargetFile)) {
-      llvm::sys::path::append(LibOmpTargetFile, LibOmpTargetName);
-    }
-
-    if (llvm::sys::fs::exists(LibOmpTargetFile)) {
-      CC1Args.push_back("-mlink-builtin-bitcode");
-      CC1Args.push_back(DriverArgs.MakeArgString(LibOmpTargetFile));
-    } else {
-      D.Diag(diag::err_drv_omp_offload_target_bcruntime_not_found)
-          << LibOmpTargetFile;
-    }
-  } else {
-    bool FoundBCLibrary = false;
-
-    for (StringRef LibraryPath : LibraryPaths) {
-      SmallString<128> LibOmpTargetFile(LibraryPath);
-      llvm::sys::path::append(LibOmpTargetFile, LibOmpTargetName);
-      if (llvm::sys::fs::exists(LibOmpTargetFile)) {
-        CC1Args.push_back("-mlink-builtin-bitcode");
-        CC1Args.push_back(DriverArgs.MakeArgString(LibOmpTargetFile));
-        FoundBCLibrary = true;
-        break;
-      }
-    }
-
-    if (!FoundBCLibrary)
-      D.Diag(diag::err_drv_omp_offload_target_missingbcruntime)
-          << LibOmpTargetName << ArchPrefix;
-  }
-}
-
-bool tools::addOpenCLBuiltinsLib(const Driver &D, const llvm::Triple &TT,
-                                 const llvm::opt::ArgList &DriverArgs,
-                                 llvm::opt::ArgStringList &CC1Args) {
-
-  StringRef LibclcNamespec;
-  const Arg *A = DriverArgs.getLastArg(options::OPT_libclc_lib_EQ);
-  if (A) {
-    // If the namespec is of the form :filename we use it exactly.
-    LibclcNamespec = A->getValue();
-  } else {
-    if (!TT.isAMDGPU() || TT.getEnvironment() != llvm::Triple::LLVM)
-      return false;
-
-    // TODO: Should this accept following -stdlib to override?
-    if (DriverArgs.hasArg(options::OPT_no_offloadlib,
-                          options::OPT_nodefaultlibs, options::OPT_nostdlib))
-      return false;
-  }
-
-  bool FilenameSearch = LibclcNamespec.consume_front(":");
-  if (FilenameSearch) {
-    SmallString<128> LibclcFile(LibclcNamespec);
-    if (D.getVFS().exists(LibclcFile)) {
-      CC1Args.push_back("-mlink-builtin-bitcode");
-      CC1Args.push_back(DriverArgs.MakeArgString(LibclcFile));
-      return true;
-    }
-    D.Diag(diag::err_drv_device_lib_not_found) << "libclc" << LibclcFile;
-    return false;
-  }
-
-  // The OpenCL libraries are stored in <ResourceDir>/lib/<triple>.
-  SmallString<128> ResourceLibPath(D.ResourceDir);
-  llvm::sys::path::append(ResourceLibPath, "lib");
-
-  StringRef CPU;
-  if (const Arg *CPUArg = DriverArgs.getLastArg(options::OPT_mcpu_EQ))
-    CPU = CPUArg->getValue();
-
-  // Helper to check for libclc.bc in a specific triple directory.
-  auto TryTriplePath = [&](StringRef TripleStr) -> bool {
-    SmallString<128> BasePath(ResourceLibPath);
-    llvm::sys::path::append(BasePath, TripleStr);
-
-    // First check for a CPU-specific library in
-    // <ResourceDir>/lib/<triple>/<CPU>.
-    // TODO: Factor this into common logic that checks for valid subtargets.
-    if (!CPU.empty()) {
-      SmallString<128> CPUPath(BasePath);
-      llvm::sys::path::append(CPUPath, CPU, "libclc.bc");
-      if (D.getVFS().exists(CPUPath)) {
-        CC1Args.push_back("-mlink-builtin-bitcode");
-        CC1Args.push_back(DriverArgs.MakeArgString(CPUPath));
-        return true;
-      }
-    }
-
-    // Fall back to the generic library for the triple.
-    SmallString<128> GenericPath(BasePath);
-    llvm::sys::path::append(GenericPath, "libclc.bc");
-    if (D.getVFS().exists(GenericPath)) {
-      CC1Args.push_back("-mlink-builtin-bitcode");
-      CC1Args.push_back(DriverArgs.MakeArgString(GenericPath));
-      return true;
-    }
-    return false;
-  };
-
-  // First, try the exact target triple.
-  if (TryTriplePath(TT.str()))
-    return true;
-
-  D.Diag(diag::err_drv_device_lib_not_found) << "libclc" << "libclc.bc";
-  return false;
-}
-
 void tools::addOutlineAtomicsArgs(const Driver &D, const ToolChain &TC,
                                   const llvm::opt::ArgList &Args,
                                   llvm::opt::ArgStringList &CmdArgs,
@@ -2354,27 +2075,6 @@ void tools::addOutlineAtomicsArgs(const Driver &D, const ToolChain &TC,
   } else if (Triple.isAArch64() && TC.IsAArch64OutlineAtomicsDefault(Args)) {
     CmdArgs.push_back("-target-feature");
     CmdArgs.push_back("+outline-atomics");
-  }
-}
-
-void tools::addOffloadCompressArgs(const llvm::opt::ArgList &TCArgs,
-                                   llvm::opt::ArgStringList &CmdArgs,
-                                   bool EmitCompressionFormat) {
-  if (TCArgs.hasFlag(options::OPT_offload_compress,
-                     options::OPT_no_offload_compress, false))
-    CmdArgs.push_back("--compress");
-  if (auto *Arg =
-          TCArgs.getLastArg(options::OPT_offload_compression_level_EQ)) {
-    // llvm-offload-binary rejects a level unless the format is named. Pick the
-    // same default the tool would: zstd, or zlib when zstd is not built.
-    if (EmitCompressionFormat) {
-      const char *Format =
-          llvm::compression::zstd::isAvailable() ? "zstd" : "zlib";
-      CmdArgs.push_back(
-          TCArgs.MakeArgString(Twine("--compression-format=") + Format));
-    }
-    CmdArgs.push_back(
-        TCArgs.MakeArgString(Twine("--compression-level=") + Arg->getValue()));
   }
 }
 
@@ -2420,10 +2120,6 @@ void tools::addMCModel(const Driver &D, const llvm::opt::ArgList &Args,
            (CM == "large" && Triple.isRISCV64());
     } else if (Triple.getArch() == llvm::Triple::x86_64) {
       Ok = llvm::is_contained({"small", "kernel", "medium", "large"}, CM);
-    } else if (Triple.isNVPTX() || Triple.isAMDGPU() || Triple.isSPIRV()) {
-      // NVPTX/AMDGPU/SPIRV does not care about the code model and will accept
-      // whatever works for the host.
-      Ok = true;
     } else if (Triple.isSPARC64()) {
       if (CM == "medlow")
         CM = "small";

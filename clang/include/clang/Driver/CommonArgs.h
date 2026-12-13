@@ -24,19 +24,6 @@ namespace clang {
 namespace driver {
 namespace tools {
 
-struct OffloadJobsOpt {
-  enum class Kind { Missing, Invalid, Jobserver, Fixed };
-
-  Kind K = Kind::Missing;
-  llvm::opt::Arg *A = nullptr;
-  StringRef Value;
-  unsigned NumThreads = 0;
-
-  bool isValid() const { return K == Kind::Jobserver || K == Kind::Fixed; }
-};
-
-OffloadJobsOpt parseOffloadJobs(const llvm::opt::ArgList &Args);
-
 void addPathIfExists(const Driver &D, const Twine &Path,
                      ToolChain::path_list &Paths);
 
@@ -126,21 +113,11 @@ void addOpenMPRuntimeLibraryPath(const ToolChain &TC,
                                  const llvm::opt::ArgList &Args,
                                  llvm::opt::ArgStringList &CmdArgs);
 
-bool addLLVMOffloadingRuntime(const Compilation &C,
-                              llvm::opt::ArgStringList &CmdArgs,
-                              const ToolChain &TC,
-                              const llvm::opt::ArgList &Args);
-
 /// Returns true, if an OpenMP runtime has been added.
 bool addOpenMPRuntime(const Compilation &C, llvm::opt::ArgStringList &CmdArgs,
                       const ToolChain &TC, const llvm::opt::ArgList &Args,
                       bool ForceStaticHostRuntime = false,
-                      bool IsOffloadingHost = false, bool GompNeedsRT = false);
-
-/// Adds offloading options for OpenMP host compilation to \p CmdArgs.
-void addOpenMPHostOffloadingArgs(const Compilation &C, const JobAction &JA,
-                                 const llvm::opt::ArgList &Args,
-                                 llvm::opt::ArgStringList &CmdArgs);
+                      bool GompNeedsRT = false);
 
 void addAsNeededOption(const ToolChain &TC, const llvm::opt::ArgList &Args,
                        llvm::opt::ArgStringList &CmdArgs, bool as_needed);
@@ -217,26 +194,10 @@ void addMachineOutlinerArgs(const Driver &D, const llvm::opt::ArgList &Args,
                             const llvm::Triple &Triple, bool IsLTO,
                             const StringRef PluginOptPrefix = "");
 
-void addOpenMPDeviceRTL(const Driver &D, const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args,
-                        StringRef BitcodeSuffix, const llvm::Triple &Triple,
-                        const ToolChain &HostTC);
-
-/// Try to link libclc, depending on the target ABI and command line
-/// arguments.
-///
-/// \return true if libclc should be linked for the compile.
-bool addOpenCLBuiltinsLib(const Driver &D, const llvm::Triple &TT,
-                          const llvm::opt::ArgList &DriverArgs,
-                          llvm::opt::ArgStringList &CC1Args);
-
 void addOutlineAtomicsArgs(const Driver &D, const ToolChain &TC,
                            const llvm::opt::ArgList &Args,
                            llvm::opt::ArgStringList &CmdArgs,
                            const llvm::Triple &Triple);
-void addOffloadCompressArgs(const llvm::opt::ArgList &TCArgs,
-                            llvm::opt::ArgStringList &CmdArgs,
-                            bool EmitCompressionFormat = false);
 void addMCModel(const Driver &D, const llvm::opt::ArgList &Args,
                 const llvm::Triple &Triple,
                 const llvm::Reloc::Model &RelocationModel,

@@ -215,11 +215,6 @@ def warn_unknown_warning_specifier : Warning<
     "unknown %0 warning specifier: '%1'">,
     InGroup<UnknownWarningOption>;
 
-def warn_incompatible_analyzer_plugin_api : Warning<
-    "checker plugin '%0' is not compatible with this version of the analyzer">,
-    InGroup<DiagGroup<"analyzer-incompatible-plugin"> >;
-def note_incompatible_analyzer_plugin_api : Note<
-    "current API version is '%0', but plugin was compiled with version '%1'">;
 
 def err_module_build_requires_fmodules : Error<
   "module compilation requires '-fmodules'">;
@@ -419,10 +414,6 @@ def warn_ssaf_write_tu_summary_failed :
   Warning<"failed to write TU summary to '%0': %1">,
   InGroup<ScalableStaticAnalysis>, DefaultError;
 
-def warn_ssaf_tu_summary_requires_compilation_unit_id :
-  Warning<"option '--ssaf-tu-summary-file=' requires "
-          "'--ssaf-compilation-unit-id=' to be set">,
-  InGroup<ScalableStaticAnalysis>, DefaultError;
 
 def warn_ssaf_source_transformation_unknown_name :
   Warning<"no source transformation registered with name: %0">,
