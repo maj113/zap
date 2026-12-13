@@ -1977,13 +1977,14 @@ static Value *canonicalizeClampLike(SelectInst &Sel0, ICmpInst &Cmp0,
   }
 
   // Now that we've canonicalized the ICmp, we know the X we expect;
-  // the select in other hand should be one-use.
-  if (!Sel1->hasOneUse())
+  // the select in other hand should be one-use. m_SelectLike below matches
+  // only instructions.
+  if (!isa<Instruction>(Sel1) || !Sel1->hasOneUse())
     return nullptr;
 
   // If the types do not match, look through any truncs to the underlying
   // instruction.
-  if (Cmp00->getType() != X->getType() && X->hasOneUse())
+  if (Cmp00->getType() != X->getType() && isa<TruncInst>(X) && X->hasOneUse())
     match(X, m_TruncOrSelf(m_Value(X)));
 
   // We now can finish matching the condition of the outermost select:
@@ -2347,7 +2348,9 @@ Value *InstCombinerImpl::foldSelectWithConstOpToBinOp(ICmpInst *Cmp,
     Predicate = ICmpInst::getInversePredicate(Predicate);
   }
 
-  if (!match(FalseVal, m_Constant(C3)) || !TrueVal->hasOneUse())
+  // TrueVal must be a binary operator or an intrinsic call below.
+  if (!match(FalseVal, m_Constant(C3)) || !isa<Instruction>(TrueVal) ||
+      !TrueVal->hasOneUse())
     return nullptr;
 
   bool IsIntrinsic;

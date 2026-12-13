@@ -2787,7 +2787,7 @@ static Instruction *canonicalizeGEPOfConstGEPI8(GetElementPtrInst &GEP,
   APInt TypeSize(IndexSizeInBits, DL.getTypeAllocSize(BaseType));
   APInt NewOffset = TypeSize * *C2 + *C1;
   if (NewOffset.isZero() ||
-      (Src->hasOneUse() && GEP.getOperand(1)->hasOneUse())) {
+      (GEP.getOperand(1)->hasOneUse() && Src->hasOneUse())) {
     GEPNoWrapFlags Flags = GEPNoWrapFlags::none();
     if (GEP.hasNoUnsignedWrap() &&
         cast<GEPOperator>(Src)->hasNoUnsignedWrap() &&
@@ -2968,6 +2968,13 @@ Instruction *InstCombinerImpl::visitGEPOfGEP(GetElementPtrInst &GEP,
                getMergedGEPNoWrapFlags(*Src, *cast<GEPOperator>(&GEP))));
 }
 
+/// Whether inverting V would invert all of its uses. An immediate constant
+/// inverts without looking at its uses, so it does not ask for a use count,
+/// which a ConcurrentIRPhase would have to answer for a shared constant.
+static bool invertsAllUses(Value *V) {
+  return !match(V, m_ImmConstant()) && V->hasOneUse();
+}
+
 Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
                                            BuilderTy *Builder,
                                            bool &DoesConsume, unsigned Depth) {
@@ -3004,10 +3011,10 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
   // If `V` is of the form `A + B` then `-1 - V` can be folded into
   // `(-1 - B) - A` if we are willing to invert all of the uses.
   if (match(V, m_Add(m_Value(A), m_Value(B)))) {
-    if (auto *BV = getFreelyInvertedImpl(B, B->hasOneUse(), Builder,
+    if (auto *BV = getFreelyInvertedImpl(B, invertsAllUses(B), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateSub(BV, A) : NonNull;
-    if (auto *AV = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *AV = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateSub(AV, B) : NonNull;
     return nullptr;
@@ -3016,10 +3023,10 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
   // If `V` is of the form `A ^ ~B` then `~(A ^ ~B)` can be folded
   // into `A ^ B` if we are willing to invert all of the uses.
   if (match(V, m_Xor(m_Value(A), m_Value(B)))) {
-    if (auto *BV = getFreelyInvertedImpl(B, B->hasOneUse(), Builder,
+    if (auto *BV = getFreelyInvertedImpl(B, invertsAllUses(B), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateXor(A, BV) : NonNull;
-    if (auto *AV = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *AV = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateXor(AV, B) : NonNull;
     return nullptr;
@@ -3028,7 +3035,7 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
   // If `V` is of the form `B - A` then `-1 - V` can be folded into
   // `A + (-1 - B)` if we are willing to invert all of the uses.
   if (match(V, m_Sub(m_Value(A), m_Value(B)))) {
-    if (auto *AV = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *AV = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateAdd(AV, B) : NonNull;
     return nullptr;
@@ -3037,7 +3044,7 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
   // If `V` is of the form `(~A) s>> B` then `~((~A) s>> B)` can be folded
   // into `A s>> B` if we are willing to invert all of the uses.
   if (match(V, m_AShr(m_Value(A), m_Value(B)))) {
-    if (auto *AV = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *AV = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateAShr(AV, B) : NonNull;
     return nullptr;
@@ -3051,14 +3058,14 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
   // Selects/min/max with invertible operands are freely invertible
   if (IsSelect || match(V, m_MaxOrMin(m_Value(A), m_Value(B)))) {
     bool LocalDoesConsume = DoesConsume;
-    if (!getFreelyInvertedImpl(B, B->hasOneUse(), /*Builder*/ nullptr,
+    if (!getFreelyInvertedImpl(B, invertsAllUses(B), /*Builder*/ nullptr,
                                LocalDoesConsume, Depth))
       return nullptr;
-    if (Value *NotA = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (Value *NotA = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                             LocalDoesConsume, Depth)) {
       DoesConsume = LocalDoesConsume;
       if (Builder != nullptr) {
-        Value *NotB = getFreelyInvertedImpl(B, B->hasOneUse(), Builder,
+        Value *NotB = getFreelyInvertedImpl(B, invertsAllUses(B), Builder,
                                             DoesConsume, Depth);
         assert(NotB != nullptr &&
                "Unable to build inverted value for known freely invertable op");
@@ -3103,14 +3110,14 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
   }
 
   if (match(V, m_SExtLike(m_Value(A)))) {
-    if (auto *AV = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *AV = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateSExt(AV, V->getType()) : NonNull;
     return nullptr;
   }
 
   if (match(V, m_Trunc(m_Value(A)))) {
-    if (auto *AV = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *AV = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                          DoesConsume, Depth))
       return Builder ? Builder->CreateTrunc(AV, V->getType()) : NonNull;
     return nullptr;
@@ -3123,12 +3130,12 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
                                          bool IsLogical, Value *A,
                                          Value *B) -> Value * {
     bool LocalDoesConsume = DoesConsume;
-    if (!getFreelyInvertedImpl(B, B->hasOneUse(), /*Builder=*/nullptr,
+    if (!getFreelyInvertedImpl(B, invertsAllUses(B), /*Builder=*/nullptr,
                                LocalDoesConsume, Depth))
       return nullptr;
-    if (auto *NotA = getFreelyInvertedImpl(A, A->hasOneUse(), Builder,
+    if (auto *NotA = getFreelyInvertedImpl(A, invertsAllUses(A), Builder,
                                            LocalDoesConsume, Depth)) {
-      auto *NotB = getFreelyInvertedImpl(B, B->hasOneUse(), Builder,
+      auto *NotB = getFreelyInvertedImpl(B, invertsAllUses(B), Builder,
                                          LocalDoesConsume, Depth);
       DoesConsume = LocalDoesConsume;
       if (!Builder)

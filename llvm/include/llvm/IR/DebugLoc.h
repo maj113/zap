@@ -26,95 +26,7 @@ class raw_ostream;
 class DILocation;
 class Function;
 
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN
-extern bool DebugLocOriginCollectionEnabled;
-
-struct DbgLocOrigin {
-  static constexpr unsigned long MaxDepth = 16;
-  using StackTracesTy =
-      SmallVector<std::pair<int, std::array<void *, MaxDepth>>, 0>;
-  StackTracesTy StackTraces;
-  DbgLocOrigin(bool ShouldCollectTrace);
-  void addTrace();
-  const StackTracesTy &getOriginStackTraces() const { return StackTraces; };
-};
-#else
-struct DbgLocOrigin {
-  DbgLocOrigin(bool) {}
-};
-#endif
-// Used to represent different "kinds" of DebugLoc, expressing that the
-// instruction it is part of is either normal and should contain a valid
-// DILocation, or otherwise describing the reason why the instruction does
-// not contain a valid DILocation.
-enum class DebugLocKind : uint8_t {
-  // The instruction is expected to contain a valid DILocation.
-  Normal,
-  // The instruction is compiler-generated, i.e. it is not associated with any
-  // line in the original source.
-  CompilerGenerated,
-  // The instruction has intentionally had its source location removed,
-  // typically because it was moved outside of its original control-flow and
-  // presenting the prior source location would be misleading for debuggers
-  // or profilers.
-  Dropped,
-  // The instruction does not have a known or currently knowable source
-  // location, e.g. the attribution is ambiguous in a way that can't be
-  // represented, or determining the correct location is complicated and
-  // requires future developer effort.
-  Unknown,
-  // DebugLoc is attached to an instruction that we don't expect to be
-  // emitted, and so can omit a valid DILocation; we don't expect to ever try
-  // and emit these into the line table, and trying to do so is a sign that
-  // something has gone wrong (most likely a DebugLoc leaking from a transient
-  // compiler-generated instruction).
-  Temporary
-};
-
-// Extends a DILocation pointer to also store a DebugLocKind and Origin,
-// allowing Debugify to ignore intentionally-empty DebugLocs and display the
-// code responsible for generating unintentionally-empty DebugLocs.
-// Currently we only need to track the Origin of this DILoc when using a
-// DebugLoc that is not annotated (i.e. has DebugLocKind::Normal) and has a
-// null DILocation, so only collect the origin stacktrace in those cases.
-class DILocAndCoverageTracking : public DbgLocOrigin {
-  DILocation *Loc;
-
-public:
-  DebugLocKind Kind;
-  // Default constructor for empty DebugLocs.
-  DILocAndCoverageTracking()
-      : DbgLocOrigin(true), Loc(nullptr), Kind(DebugLocKind::Normal) {}
-  // Valid or nullptr DILocation*, no annotative DebugLocKind.
-  DILocAndCoverageTracking(const DILocation *Loc)
-      : DbgLocOrigin(!Loc), Loc(const_cast<DILocation *>(Loc)),
-        Kind(DebugLocKind::Normal) {}
-  // Explicit DebugLocKind, which always means a nullptr DILocation*.
-  DILocAndCoverageTracking(DebugLocKind Kind)
-      : DbgLocOrigin(Kind == DebugLocKind::Normal), Loc(nullptr), Kind(Kind) {}
-
-  operator DILocation *() const { return Loc; }
-};
-template <> struct simplify_type<DILocAndCoverageTracking> {
-  using SimpleType = DILocation *;
-
-  static DILocation *getSimplifiedValue(DILocAndCoverageTracking &MD) {
-    return MD;
-  }
-};
-template <> struct simplify_type<const DILocAndCoverageTracking> {
-  using SimpleType = DILocation *;
-
-  static DILocation *getSimplifiedValue(const DILocAndCoverageTracking &MD) {
-    return MD;
-  }
-};
-
-using DebugLocRef = DILocAndCoverageTracking;
-#else
 using DebugLocRef = DILocation *;
-#endif // LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
 
 /// A debug info location.
 ///
@@ -130,30 +42,10 @@ public:
   /// Construct from an \a DILocation.
   DebugLoc(const DILocation *L = nullptr) : Loc(const_cast<DILocation *>(L)) {}
 
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
-  DebugLoc(DebugLocKind Kind) : Loc(Kind) {}
-  DebugLocKind getKind() const { return Loc.Kind; }
-#endif
-
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
-  static inline DebugLoc getTemporary() {
-    return DebugLoc(DebugLocKind::Temporary);
-  }
-  static inline DebugLoc getUnknown() {
-    return DebugLoc(DebugLocKind::Unknown);
-  }
-  static inline DebugLoc getCompilerGenerated() {
-    return DebugLoc(DebugLocKind::CompilerGenerated);
-  }
-  static inline DebugLoc getDropped() {
-    return DebugLoc(DebugLocKind::Dropped);
-  }
-#else
   static inline DebugLoc getTemporary() { return DebugLoc(); }
   static inline DebugLoc getUnknown() { return DebugLoc(); }
   static inline DebugLoc getCompilerGenerated() { return DebugLoc(); }
   static inline DebugLoc getDropped() { return DebugLoc(); }
-#endif // LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
 
   /// When two instructions are combined into a single instruction we also
   /// need to combine the original locations into a single location.
@@ -186,38 +78,11 @@ public:
 
   /// If this DebugLoc is non-empty, returns this DebugLoc; otherwise, selects
   /// \p Other.
-  /// In coverage-tracking builds, this also accounts for whether this or
-  /// \p Other have an annotative DebugLocKind applied, such that if both are
-  /// empty but exactly one has an annotation, we prefer that annotated
-  /// location.
   DebugLoc orElse(DebugLoc Other) const {
     if (*this)
       return *this;
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
-    if (Other)
-      return Other;
-    if (getKind() != DebugLocKind::Normal)
-      return *this;
-    if (Other.getKind() != DebugLocKind::Normal)
-      return Other;
-    return *this;
-#else
     return Other;
-#endif // LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
   }
-
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN
-  const DbgLocOrigin::StackTracesTy &getOriginStackTraces() const {
-    return Loc.getOriginStackTraces();
-  }
-  DebugLoc getCopied() const {
-    DebugLoc NewDL = *this;
-    NewDL.Loc.addTrace();
-    return NewDL;
-  }
-#else
-  DebugLoc getCopied() const { return *this; }
-#endif
 
   /// Get the underlying \a DILocation.
   ///

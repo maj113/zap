@@ -87,18 +87,31 @@ template <typename... Ts>
 struct MatchesOnlyInstructions<match_combine_or<Ts...>>
     : std::bool_constant<(MatchesOnlyInstructions<Ts>::value && ...)> {};
 
+/// Whether pattern P matches only operators (instructions and constant
+/// expressions), and rejects any other value before binding anything.
+/// Matchers say so with a static OnlyOperators.
+template <typename P, typename = void>
+struct MatchesOnlyOperators : MatchesOnlyInstructions<P> {};
+template <typename P>
+struct MatchesOnlyOperators<P, std::void_t<decltype(P::OnlyOperators)>>
+    : std::bool_constant<P::OnlyOperators> {};
+
 template <typename SubPattern_t> struct OneUse_match {
   SubPattern_t SubPattern;
 
   OneUse_match(const SubPattern_t &SP) : SubPattern(SP) {}
 
   template <typename OpTy> bool match(OpTy *V) const {
-    // A value that is not an instruction fails the sub-pattern anyway; asking
-    // for its use count first would make a ConcurrentIRPhase wait when
-    // functions share its use list (a constant or a global).
-    if constexpr (MatchesOnlyInstructions<SubPattern_t>::value)
+    // A value of a kind the sub-pattern rejects fails it anyway; asking for its
+    // use count first would make a ConcurrentIRPhase wait when functions share
+    // its use list (a constant or a global).
+    if constexpr (MatchesOnlyInstructions<SubPattern_t>::value) {
       if (!isa<Instruction>(V))
         return false;
+    } else if constexpr (MatchesOnlyOperators<SubPattern_t>::value) {
+      if (!isa<Instruction, ConstantExpr>(V))
+        return false;
+    }
     return V->hasOneUse() && SubPattern.match(V);
   }
 };
@@ -108,6 +121,7 @@ template <typename T> inline OneUse_match<T> m_OneUse(const T &SubPattern) {
 }
 
 template <typename SubPattern_t, int Flag> struct AllowFmf_match {
+  static constexpr bool OnlyOperators = true;
   SubPattern_t SubPattern;
   FastMathFlags FMF;
 
@@ -1258,6 +1272,7 @@ inline BinaryOp_match<LHS, RHS, Instruction::FSub> m_FSub(const LHS &L,
 }
 
 template <typename Op_t, bool AllowFSubNegZero = false> struct FNeg_match {
+  static constexpr bool OnlyOperators = true;
   Op_t X;
 
   FNeg_match(const Op_t &Op) : X(Op) {}
@@ -1432,6 +1447,7 @@ inline ShiftLike_match<LHS, Instruction::AShr> m_AShrOrSelf(const LHS &L,
 template <typename LHS_t, typename RHS_t, unsigned Opcode,
           unsigned WrapFlags = 0, bool Commutable = false>
 struct OverflowingBinaryOp_match {
+  static constexpr bool OnlyOperators = true;
   LHS_t L;
   RHS_t R;
 
@@ -1758,6 +1774,7 @@ inline BinOpPred_match<LHS, RHS, is_irem_op> m_IRem(const LHS &L,
 // Class that matches exact binary ops.
 //
 template <typename SubPattern_t> struct Exact_match {
+  static constexpr bool OnlyOperators = true;
   SubPattern_t SubPattern;
 
   Exact_match(const SubPattern_t &SP) : SubPattern(SP) {}
@@ -2113,6 +2130,7 @@ struct m_SplatOrPoisonMask {
 };
 
 template <typename PointerOpTy, typename OffsetOpTy> struct PtrAdd_match {
+  static constexpr bool OnlyOperators = true;
   const DataLayout &DL;
   PointerOpTy PointerOp;
   OffsetOpTy OffsetOp;
@@ -2194,6 +2212,7 @@ m_PtrAdd(const DataLayout &DL, const PointerOpTy &PointerOp,
 //
 
 template <typename Op_t, unsigned Opcode> struct CastOperator_match {
+  static constexpr bool OnlyOperators = true;
   Op_t Op;
 
   CastOperator_match(const Op_t &OpMatch) : Op(OpMatch) {}
@@ -2220,6 +2239,7 @@ template <typename Op_t, typename Class> struct CastInst_match {
 };
 
 template <typename Op_t> struct PtrToIntSameSize_match {
+  static constexpr bool OnlyOperators = true;
   const DataLayout &DL;
   Op_t Op;
 
@@ -3143,6 +3163,7 @@ m_NSWNeg(const ValTy &V) {
 
 template <Intrinsic::ID IntrID, typename LHS, typename RHS>
 struct CommutativeBinaryIntrinsic_match {
+  static constexpr bool OnlyInstructions = true;
   LHS L;
   RHS R;
 
@@ -3245,6 +3266,7 @@ template <typename Val_t> inline Signum_match<Val_t> m_Signum(const Val_t &V) {
 }
 
 template <int Ind, typename Opnd_t> struct ExtractValue_match {
+  static constexpr bool OnlyInstructions = true;
   Opnd_t Val;
   ExtractValue_match(const Opnd_t &V) : Val(V) {}
 
@@ -3276,6 +3298,7 @@ inline ExtractValue_match<-1, Val_t> m_ExtractValue(const Val_t &V) {
 
 /// Matcher for a single index InsertValue instruction.
 template <int Ind, typename T0, typename T1> struct InsertValue_match {
+  static constexpr bool OnlyInstructions = true;
   T0 Op0;
   T1 Op1;
 

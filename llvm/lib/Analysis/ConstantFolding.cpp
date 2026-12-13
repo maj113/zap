@@ -2091,14 +2091,6 @@ Constant *GetConstantFoldFPValue(double V, Type *Ty) {
   llvm_unreachable("Can only constant fold half/float/double/bfloat");
 }
 
-#if defined(HAS_IEE754_FLOAT128) && defined(HAS_LOGF128)
-Constant *GetConstantFoldFPValue128(float128 V, Type *Ty) {
-  if (Ty->isFP128Ty())
-    return ConstantFP::get(Ty, V);
-  llvm_unreachable("Can only constant fold fp128");
-}
-#endif
-
 /// Clear the floating-point exception state.
 inline void llvm_fenv_clearexcept() {
 #if defined(FE_ALL_EXCEPT)
@@ -2146,20 +2138,6 @@ static APFloat FlushWithDenormKind(const APFloat &V,
     llvm_unreachable("Invalid denormal mode!");
   }
 }
-
-#if defined(HAS_IEE754_FLOAT128) && defined(HAS_LOGF128)
-Constant *ConstantFoldFP128(float128 (*NativeFP)(float128), const APFloat &V,
-                            Type *Ty) {
-  llvm_fenv_clearexcept();
-  float128 Result = NativeFP(V.convertToQuad());
-  if (llvm_fenv_testexcept()) {
-    llvm_fenv_clearexcept();
-    return nullptr;
-  }
-
-  return GetConstantFoldFPValue128(Result, Ty);
-}
-#endif
 
 Constant *ConstantFoldBinaryFP(double (*NativeFP)(double, double),
                                const APFloat &V, const APFloat &W, Type *Ty) {
@@ -2494,19 +2472,6 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
           Call && Call->getParent() ? Call->getFunction() : nullptr;
       return constantFoldCanonicalize(Ty, U, CtxF);
     }
-
-#if defined(HAS_IEE754_FLOAT128) && defined(HAS_LOGF128)
-    if (Ty->isFP128Ty()) {
-      if (IntrinsicID == Intrinsic::log) {
-        float128 Result = logf128(Op->getValueAPF().convertToQuad());
-        return GetConstantFoldFPValue128(Result, Ty);
-      }
-
-      if (TLI && TLI->getLibFunc(Name) == LibFunc_logl &&
-          TLI->has(LibFunc_logl))
-        return ConstantFoldFP128(logf128, Op->getValueAPF(), Ty);
-    }
-#endif
 
     if (!Ty->isHalfTy() && !Ty->isFloatTy() && !Ty->isDoubleTy() &&
         !Ty->isIntegerTy() && !Ty->isBFloatTy())

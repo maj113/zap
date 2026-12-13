@@ -720,8 +720,6 @@ struct LoopSimplify : public FunctionPass {
     AU.addPreserved<MemorySSAWrapperPass>();
   }
 
-  /// verifyAnalysis() - Verify LoopSimplifyForm's guarantees.
-  void verifyAnalysis() const override;
 };
 } // namespace
 
@@ -799,60 +797,4 @@ PreservedAnalyses LoopSimplifyPass::run(Function &F,
   // handled via ValueHandle callbacks w/in BPI.
   PA.preserve<BranchProbabilityAnalysis>();
   return PA;
-}
-
-// FIXME: Restore this code when we re-enable verification in verifyAnalysis
-// below.
-#if 0
-static void verifyLoop(Loop *L) {
-  // Verify subloops.
-  for (Loop::iterator I = L->begin(), E = L->end(); I != E; ++I)
-    verifyLoop(*I);
-
-  // It used to be possible to just assert L->isLoopSimplifyForm(), however
-  // with the introduction of indirectbr, there are now cases where it's
-  // not possible to transform a loop as necessary. We can at least check
-  // that there is an indirectbr near any time there's trouble.
-
-  // Indirectbr can interfere with preheader and unique backedge insertion.
-  if (!L->getLoopPreheader() || !L->getLoopLatch()) {
-    bool HasIndBrPred = false;
-    for (BasicBlock *Pred : predecessors(L->getHeader()))
-      if (isa<IndirectBrInst>(Pred->getTerminator())) {
-        HasIndBrPred = true;
-        break;
-      }
-    assert(HasIndBrPred &&
-           "LoopSimplify has no excuse for missing loop header info!");
-    (void)HasIndBrPred;
-  }
-
-  // Indirectbr can interfere with exit block canonicalization.
-  if (!L->hasDedicatedExits()) {
-    bool HasIndBrExiting = false;
-    SmallVector<BasicBlock*, 8> ExitingBlocks;
-    L->getExitingBlocks(ExitingBlocks);
-    for (unsigned i = 0, e = ExitingBlocks.size(); i != e; ++i) {
-      if (isa<IndirectBrInst>((ExitingBlocks[i])->getTerminator())) {
-        HasIndBrExiting = true;
-        break;
-      }
-    }
-
-    assert(HasIndBrExiting &&
-           "LoopSimplify has no excuse for missing exit block info!");
-    (void)HasIndBrExiting;
-  }
-}
-#endif
-
-void LoopSimplify::verifyAnalysis() const {
-  // FIXME: This routine is being called mid-way through the loop pass manager
-  // as loop passes destroy this analysis. That's actually fine, but we have no
-  // way of expressing that here. Once all of the passes that destroy this are
-  // hoisted out of the loop pass manager we can add back verification here.
-#if 0
-  for (LoopInfo::iterator I = LI->begin(), E = LI->end(); I != E; ++I)
-    verifyLoop(*I);
-#endif
 }

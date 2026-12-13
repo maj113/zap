@@ -166,9 +166,6 @@ void CodeMetrics::analyzeBasicBlock(
         this->usesDynamicAlloca = true;
     }
 
-    if (isa<ExtractElementInst>(I) || I.getType()->isVectorTy())
-      ++NumVectorInsts;
-
     if (I.getType()->isTokenTy() && !isa<ConvergenceControlInst>(I) &&
         I.isUsedOutsideOfBlock(BB)) {
       notDuplicatable = true;
@@ -200,9 +197,6 @@ void CodeMetrics::analyzeBasicBlock(
 
     NumInsts += TTI.getInstructionCost(&I, TargetTransformInfo::TCK_CodeSize);
   }
-
-  if (isa<ReturnInst>(BB->getTerminator()))
-    ++NumRets;
 
   // We never want to inline functions that contain an indirectbr.  This is
   // incorrect because all the blockaddress's (in static global initializers

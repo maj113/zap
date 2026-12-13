@@ -1072,11 +1072,9 @@ private:
     std::set<ChainEdge *, decltype(GainComparator)> Queue(GainComparator);
 
     // Insert the edges into the queue.
-    [[maybe_unused]] size_t NumActiveChains = 0;
     for (NodeT &Node : AllNodes) {
       if (Node.ExecutionCount == 0)
         continue;
-      ++NumActiveChains;
       for (const auto &[_, Edge] : Node.CurChain->Edges) {
         // Ignore self-edges.
         if (Edge->isSelfEdge())
@@ -1112,7 +1110,6 @@ private:
       MergeGainT BestGain = BestEdge->getMergeGain();
       mergeChains(BestSrcChain, BestDstChain, BestGain.mergeOffset(),
                   BestGain.mergeType());
-      --NumActiveChains;
 
       // Insert newly created edges into the queue.
       for (const auto &[_, Edge] : BestSrcChain->Edges) {
