@@ -63,8 +63,6 @@
 
 using namespace llvm;
 
-// The maximum size of a jump table, which targets set.
-static unsigned MaximumJumpTableSize = UINT_MAX;
 
 /// Minimum jump table density for normal functions.
 static constexpr unsigned JumpTableDensity = 10;

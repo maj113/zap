@@ -4872,6 +4872,9 @@ void DAGTypeLegalizer::WidenVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::AVGCEILU:
   case ISD::AVGSUBFLOORS:
   case ISD::AVGSUBFLOORU:
+    Res = WidenVecRes_Binary(N);
+    break;
+
   case ISD::MASKED_UDIV:
   case ISD::MASKED_SDIV:
   case ISD::MASKED_UREM:
