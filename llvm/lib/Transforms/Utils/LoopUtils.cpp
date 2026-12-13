@@ -134,67 +134,6 @@ SmallVector<Instruction *, 8> llvm::findDefsUsedOutsideOfLoop(Loop *L) {
   return UsedOutside;
 }
 
-void llvm::getLoopAnalysisUsage(AnalysisUsage &AU) {
-  // By definition, all loop passes need the LoopInfo analysis and the
-  // Dominator tree it depends on. Because they all participate in the loop
-  // pass manager, they must also preserve these.
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addPreserved<DominatorTreeWrapperPass>();
-  AU.addRequired<LoopInfoWrapperPass>();
-  AU.addPreserved<LoopInfoWrapperPass>();
-
-  // We must also preserve LoopSimplify and LCSSA. We locally access their IDs
-  // here because users shouldn't directly get them from this header.
-  extern char &LoopSimplifyID;
-  extern char &LCSSAID;
-  AU.addRequiredID(LoopSimplifyID);
-  AU.addPreservedID(LoopSimplifyID);
-  AU.addRequiredID(LCSSAID);
-  AU.addPreservedID(LCSSAID);
-  // This is used in the LPPassManager to perform LCSSA verification on passes
-  // which preserve lcssa form
-  AU.addRequired<LCSSAVerificationPass>();
-  AU.addPreserved<LCSSAVerificationPass>();
-
-  // Loop passes are designed to run inside of a loop pass manager which means
-  // that any function analyses they require must be required by the first loop
-  // pass in the manager (so that it is computed before the loop pass manager
-  // runs) and preserved by all loop pasess in the manager. To make this
-  // reasonably robust, the set needed for most loop passes is maintained here.
-  // If your loop pass requires an analysis not listed here, you will need to
-  // carefully audit the loop pass manager nesting structure that results.
-  AU.addRequired<AAResultsWrapperPass>();
-  AU.addPreserved<AAResultsWrapperPass>();
-  AU.addPreserved<BasicAAWrapperPass>();
-  AU.addPreserved<GlobalsAAWrapperPass>();
-  AU.addPreserved<SCEVAAWrapperPass>();
-  AU.addRequired<ScalarEvolutionWrapperPass>();
-  AU.addPreserved<ScalarEvolutionWrapperPass>();
-  // FIXME: When all loop passes preserve MemorySSA, it can be required and
-  // preserved here instead of the individual handling in each pass.
-}
-
-/// Manually defined generic "LoopPass" dependency initialization. This is used
-/// to initialize the exact set of passes from above in \c
-/// getLoopAnalysisUsage. It can be used within a loop pass's initialization
-/// with:
-///
-///   INITIALIZE_PASS_DEPENDENCY(LoopPass)
-///
-/// As-if "LoopPass" were a pass.
-void llvm::initializeLoopPassPass(PassRegistry &Registry) {
-  INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(LoopSimplify)
-  INITIALIZE_PASS_DEPENDENCY(LCSSAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(BasicAAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(GlobalsAAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(SCEVAAWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-  INITIALIZE_PASS_DEPENDENCY(MemorySSAWrapperPass)
-}
-
 /// Create MDNode for input string.
 static MDNode *createStringMetadata(Loop *TheLoop, StringRef Name, unsigned V) {
   LLVMContext &Context = TheLoop->getHeader()->getContext();

@@ -293,9 +293,6 @@ LLVM_ABI Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
 LLVM_ABI Error collectPGOFuncNameStrings(ArrayRef<GlobalVariable *> NameVars,
                                          std::string &Result);
 
-LLVM_ABI Error collectVTableStrings(ArrayRef<GlobalVariable *> VTables,
-                                    std::string &Result);
-
 /// Check if INSTR_PROF_RAW_VERSION_VAR is defined. This global is only being
 /// set in IR PGO compilation.
 LLVM_ABI bool isIRPGOFlagSet(const Module *M);
@@ -688,11 +685,6 @@ public:
   /// value. If not found, return an empty string.
   inline StringRef getFuncOrVarName(uint64_t ValMD5Hash) const;
 
-  /// Just like getFuncOrVarName, except that it will return literal string
-  /// 'External Symbol' if the function or global variable is external to
-  /// this symbol table.
-  inline StringRef getFuncOrVarNameIfDefined(uint64_t ValMD5Hash) const;
-
   /// True if Symbol is the value used to represent external symbols.
   static bool isExternalSymbol(const StringRef &Symbol) {
     return Symbol == InstrProfSymtab::getExternalSymbol();
@@ -752,13 +744,6 @@ void InstrProfSymtab::finalizeSymtab() const {
   llvm::sort(AddrToMD5Map, less_first());
   AddrToMD5Map.erase(llvm::unique(AddrToMD5Map), AddrToMD5Map.end());
   Sorted = true;
-}
-
-StringRef InstrProfSymtab::getFuncOrVarNameIfDefined(uint64_t MD5Hash) const {
-  StringRef Ret = getFuncOrVarName(MD5Hash);
-  if (Ret.empty())
-    return InstrProfSymtab::getExternalSymbol();
-  return Ret;
 }
 
 StringRef InstrProfSymtab::getFuncOrVarName(uint64_t MD5Hash) const {

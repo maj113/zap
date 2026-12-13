@@ -444,13 +444,6 @@ LLVM_ABI BranchProbability getBranchProbability(BasicBlock *Src,
 LLVM_ABI void setBranchProbability(CondBrInst *B, BranchProbability P,
                                    bool ForFirstTarget);
 
-/// Helper to consistently add the set of standard passes to a loop pass's \c
-/// AnalysisUsage.
-///
-/// All loop passes should call this as part of implementing their \c
-/// getAnalysisUsage.
-LLVM_ABI void getLoopAnalysisUsage(AnalysisUsage &AU);
-
 /// Returns true if is legal to hoist or sink this instruction disregarding the
 /// possible introduction of faults.  Reasoning about potential faulting
 /// instructions is the responsibility of the caller since it is challenging to

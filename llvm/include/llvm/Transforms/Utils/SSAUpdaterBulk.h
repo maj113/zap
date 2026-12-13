@@ -81,10 +81,6 @@ public:
 
 };
 
-LLVM_ABI bool
-EliminateNewDuplicatePHINodes(BasicBlock *BB,
-                              BasicBlock::phi_iterator FirstExistingPN);
-
 } // end namespace llvm
 
 #endif // LLVM_TRANSFORMS_UTILS_SSAUPDATERBULK_H

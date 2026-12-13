@@ -672,14 +672,6 @@ Error collectPGOFuncNameStrings(ArrayRef<GlobalVariable *> NameVars,
   return collectGlobalObjectNameStrings(NameStrs, Result);
 }
 
-Error collectVTableStrings(ArrayRef<GlobalVariable *> VTables,
-                           std::string &Result) {
-  std::vector<std::string> VTableNameStrs;
-  for (auto *VTable : VTables)
-    VTableNameStrs.push_back(getIRPGOObjectName(*VTable));
-  return collectGlobalObjectNameStrings(VTableNameStrs, Result);
-}
-
 void InstrProfRecord::accumulateCounts(CountSumOrPercent &Sum) const {
   uint64_t FuncSum = 0;
   Sum.NumEntries += Counts.size();

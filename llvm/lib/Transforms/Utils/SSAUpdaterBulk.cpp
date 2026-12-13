@@ -230,40 +230,6 @@ PHIAreRefEachOther(const iterator_range<BasicBlock::phi_iterator> NewPHIs) {
 }
 #endif
 
-static bool replaceIfIdentical(PHINode &PHI, PHINode &ReplPHI) {
-  if (!PHI.isIdenticalToWhenDefined(&ReplPHI))
-    return false;
-  PHI.replaceAllUsesWith(&ReplPHI);
-  PHI.eraseFromParent();
-  return true;
-}
-
 namespace llvm {
-
-bool EliminateNewDuplicatePHINodes(BasicBlock *BB,
-                                   BasicBlock::phi_iterator FirstExistingPN) {
-  assert(!PHIAreRefEachOther(make_range(BB->phis().begin(), FirstExistingPN)));
-
-  // Deduplicate new PHIs first to reduce the number of comparisons on the
-  // following new -> existing pass.
-  bool Changed = false;
-  for (auto I = BB->phis().begin(); I != FirstExistingPN; ++I) {
-    for (auto J = std::next(I); J != FirstExistingPN;) {
-      Changed |= replaceIfIdentical(*J++, *I);
-    }
-  }
-
-  // Iterate over existing PHIs and replace identical new PHIs.
-  for (PHINode &ExistingPHI : make_range(FirstExistingPN, BB->phis().end())) {
-    auto I = BB->phis().begin();
-    assert(I != FirstExistingPN); // Should be at least one new PHI.
-    do {
-      Changed |= replaceIfIdentical(*I++, ExistingPHI);
-    } while (I != FirstExistingPN);
-    if (BB->phis().begin() == FirstExistingPN)
-      return Changed;
-  }
-  return Changed;
-}
 
 } // end namespace llvm

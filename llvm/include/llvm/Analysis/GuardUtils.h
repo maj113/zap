@@ -26,10 +26,6 @@ template <typename T> class SmallVectorImpl;
 /// of llvm.experimental.guard intrinsic.
 LLVM_ABI bool isGuard(const User *U);
 
-/// Returns true iff \p V has semantics of llvm.experimental.widenable.condition
-/// call
-LLVM_ABI bool isWidenableCondition(const Value *V);
-
 /// Returns true iff \p U is a widenable branch (that is,
 /// extractWidenableCondition returns widenable condition).
 LLVM_ABI bool isWidenableBranch(const User *U);
