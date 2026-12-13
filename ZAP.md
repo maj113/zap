@@ -441,11 +441,14 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
 - Done in pass 2 (`android/ZapClang-p2.md`): only intrinsic and freestanding resource headers;
   attribute, builtin and diagnostic-group documentation text; the ASTImporter; interface stubs;
   HLSL; `-fdiagnostics-hotness-threshold`; the z/OS, AIX and WebAssembly exception personalities;
-  the 32-bit ARM, MVE/CDE, AltiVec and wasm builtin code; the experimental constant-expression
-  bytecode interpreter (`lib/AST/ByteCode`, `-fexperimental-new-constant-interpreter`); clang-cl
-  (the CL driver mode and names, every `/`-option, `CL`/`_CL_`, `/showIncludes`, `/Yc`/`/Yu` and
-  the `#pragma hdrstop` PCH machinery). The MSVC SDK path options stay as GNU options
+  the 32-bit ARM, MVE/CDE, AltiVec and wasm builtin code; clang-cl (the CL driver mode and names,
+  every `/`-option, `CL`/`_CL_`, `/showIncludes`, `/Yc`/`/Yu` and the `#pragma hdrstop` PCH
+  machinery). The MSVC SDK path options stay as GNU options
   (`-Xmicrosoft-windows-sys-root` and the four others).
+- The bytecode constant interpreter (`lib/AST/ByteCode`, `-fexperimental-new-constant-interpreter`)
+  stays (owner's decision): the reference app's SDK conformance unit uses it deliberately, its static_asserts
+  evaluate in a tenth of the classic evaluator's time, and that unit gates the client link. Its
+  removal (ZapClang's 16f7a68027) was reverted in wave 3.
 - The MSVC target ABI (mangling, vtables, EH, RTTI) and the Microsoft extensions (`__declspec`,
   calling conventions, `-fms-extensions`, `-fms-compatibility`, `-fms-volatile`,
   `-fms-runtime-lib=`, SEH) stay: programs compiled by Zap use them.
