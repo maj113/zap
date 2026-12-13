@@ -50,11 +50,6 @@ class SelectionDAG;
 class TargetLowering;
 struct EVT;
 
-template <typename T> class GenericSSAContext;
-using SSAContext = GenericSSAContext<Function>;
-template <typename T> class GenericUniformityInfo;
-using UniformityInfo = GenericUniformityInfo<SSAContext>;
-
 //===--------------------------------------------------------------------===//
 /// FunctionLoweringInfo - This contains information that is global to a
 /// function that is used when lowering a region of the function.
@@ -66,7 +61,6 @@ public:
   const TargetLowering *TLI;
   MachineRegisterInfo *RegInfo;
   BranchProbabilityInfo *BPI;
-  const UniformityInfo *UA;
   /// CanLowerReturn - true iff the function's return value can be lowered to
   /// registers.
   bool CanLowerReturn;
@@ -85,17 +79,6 @@ public:
   /// we must remember which virtual registers hold the values for
   /// cross-basic-block values.
   DenseMap<const Value *, Register> ValueMap;
-
-  /// VirtReg2Value map is needed by the Divergence Analysis driven
-  /// instruction selection. It is reverted ValueMap. It is computed
-  /// in lazy style - on demand. It is used to get the Value corresponding
-  /// to the live in virtual register and is called from the
-  /// TargetLowerinInfo::isSDNodeSourceOfDivergence.
-  DenseMap<Register, const Value*> VirtReg2Value;
-
-  /// This method is called from TargetLowerinInfo::isSDNodeSourceOfDivergence
-  /// to get the Value corresponding to the live-in virtual register.
-  LLVM_ABI const Value *getValueFromVirtualReg(Register Vreg);
 
   /// Track virtual registers created for exception pointers.
   DenseMap<const Value *, Register> CatchPadExceptionPointers;
@@ -186,11 +169,11 @@ public:
     return MBBMap[BB->getNumber()];
   }
 
-  LLVM_ABI Register CreateReg(MVT VT, bool isDivergent = false);
+  LLVM_ABI Register CreateReg(MVT VT);
 
   LLVM_ABI Register CreateRegs(const Value *V);
 
-  LLVM_ABI Register CreateRegs(Type *Ty, bool isDivergent = false);
+  LLVM_ABI Register CreateRegs(Type *Ty);
 
   LLVM_ABI Register InitializeRegForValue(const Value *V);
 

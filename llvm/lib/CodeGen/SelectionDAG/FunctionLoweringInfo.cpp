@@ -13,7 +13,6 @@
 
 #include "llvm/CodeGen/FunctionLoweringInfo.h"
 #include "llvm/ADT/APInt.h"
-#include "llvm/Analysis/UniformityAnalysis.h"
 #include "llvm/CodeGen/Analysis.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -93,7 +92,6 @@ void FunctionLoweringInfo::set(const Function &fn, MachineFunction &mf,
   TLI = MF->getSubtarget().getTargetLowering();
   RegInfo = &MF->getRegInfo();
   const TargetFrameLowering *TFI = MF->getSubtarget().getFrameLowering();
-  UA = DAG->getUniformityInfo();
   ExceptionModel = Fn->getParent()->getExceptionModel();
 
   // Check whether the function can return without sret-demotion.
@@ -380,7 +378,6 @@ void FunctionLoweringInfo::set(const Function &fn, MachineFunction &mf,
 void FunctionLoweringInfo::clear() {
   MBBMap.clear();
   ValueMap.clear();
-  VirtReg2Value.clear();
   StaticAllocaMap.clear();
   LiveOutRegInfo.clear();
   VisitedBBs.clear();
@@ -394,8 +391,8 @@ void FunctionLoweringInfo::clear() {
 }
 
 /// CreateReg - Allocate a single virtual register for the given type.
-Register FunctionLoweringInfo::CreateReg(MVT VT, bool isDivergent) {
-  return RegInfo->createVirtualRegister(TLI->getRegClassFor(VT, isDivergent));
+Register FunctionLoweringInfo::CreateReg(MVT VT) {
+  return RegInfo->createVirtualRegister(TLI->getRegClassFor(VT));
 }
 
 /// CreateRegs - Allocate the appropriate number of virtual registers of
@@ -405,7 +402,7 @@ Register FunctionLoweringInfo::CreateReg(MVT VT, bool isDivergent) {
 /// In the case that the given value has struct or array type, this function
 /// will assign registers for each member or element.
 ///
-Register FunctionLoweringInfo::CreateRegs(Type *Ty, bool isDivergent) {
+Register FunctionLoweringInfo::CreateRegs(Type *Ty) {
   SmallVector<EVT, 4> ValueVTs;
   ComputeValueVTs(*TLI, MF->getDataLayout(), Ty, ValueVTs);
 
@@ -415,7 +412,7 @@ Register FunctionLoweringInfo::CreateRegs(Type *Ty, bool isDivergent) {
 
     unsigned NumRegs = TLI->getNumRegisters(Ty->getContext(), ValueVT);
     for (unsigned i = 0; i != NumRegs; ++i) {
-      Register R = CreateReg(RegisterVT, isDivergent);
+      Register R = CreateReg(RegisterVT);
       if (!FirstReg) FirstReg = R;
     }
   }
@@ -423,8 +420,7 @@ Register FunctionLoweringInfo::CreateRegs(Type *Ty, bool isDivergent) {
 }
 
 Register FunctionLoweringInfo::CreateRegs(const Value *V) {
-  return CreateRegs(V->getType(), UA && UA->isDivergentAtDef(V) &&
-                                      !TLI->requiresUniformRegister(*MF, V));
+  return CreateRegs(V->getType());
 }
 
 Register FunctionLoweringInfo::InitializeRegForValue(const Value *V) {
@@ -433,7 +429,6 @@ Register FunctionLoweringInfo::InitializeRegForValue(const Value *V) {
     return 0;
   Register &R = ValueMap[V];
   assert(R == Register() && "Already initialized this value register!");
-  assert(VirtReg2Value.empty());
   return R = CreateRegs(V);
 }
 
@@ -603,23 +598,4 @@ Register FunctionLoweringInfo::getCatchPadExceptionPointerVReg(
     VReg = MRI.createVirtualRegister(RC);
   assert(VReg && "null vreg in exception pointer table!");
   return VReg;
-}
-
-const Value *
-FunctionLoweringInfo::getValueFromVirtualReg(Register Vreg) {
-  if (VirtReg2Value.empty()) {
-    SmallVector<EVT, 4> ValueVTs;
-    for (auto &P : ValueMap) {
-      ValueVTs.clear();
-      ComputeValueVTs(*TLI, Fn->getDataLayout(),
-                      P.first->getType(), ValueVTs);
-      Register Reg = P.second;
-      for (EVT VT : ValueVTs) {
-        unsigned NumRegisters = TLI->getNumRegisters(Fn->getContext(), VT);
-        for (unsigned i = 0, e = NumRegisters; i != e; ++i)
-          VirtReg2Value[Reg++] = P.first;
-      }
-    }
-  }
-  return VirtReg2Value.lookup(Vreg);
 }

@@ -91,11 +91,6 @@ class TargetMachine;
 class TargetSubtargetInfo;
 class Value;
 
-template <typename T> class GenericSSAContext;
-using SSAContext = GenericSSAContext<Function>;
-template <typename T> class GenericUniformityInfo;
-using UniformityInfo = GenericUniformityInfo<SSAContext>;
-
 /// The key SelectionDAG uniques SDNodes by.  \p Tail carries the opcode
 /// specific data, which most opcodes do not have, still serialized; a lookup
 /// site appends it through the FoldingSetNodeID-shaped forwarders below.
@@ -235,7 +230,6 @@ class SelectionDAG {
   LLVMContext *Context;
   CodeGenOptLevel OptLevel;
 
-  UniformityInfo *UA = nullptr;
   FunctionLoweringInfo * FLI = nullptr;
 
   ProfileSummaryInfo *PSI = nullptr;
@@ -456,7 +450,6 @@ private:
     Node->NumOperands = 0;
     Node->OperandList = nullptr;
   }
-  void CreateTopologicalOrder(std::vector<SDNode*>& Order);
 
 public:
   // Maximum depth for recursive analysis such as computeKnownBits, etc.
@@ -474,7 +467,7 @@ public:
   LLVM_ABI void init(MachineFunction &NewMF,
                      const TargetLibraryInfo *LibraryInfo,
                      const LibcallLoweringInfo *LibcallsInfo,
-                     UniformityInfo *UA, ProfileSummaryInfo *PSIin,
+                     ProfileSummaryInfo *PSIin,
                      BlockFrequencyInfo *BFIin,
                      FunctionVarLocs const *FnVarLocs);
 
@@ -501,7 +494,6 @@ public:
   const LibcallLoweringInfo &getLibcalls() const { return *Libcalls; }
 
   const SelectionDAGTargetInfo &getSelectionDAGInfo() const { return *TSI; }
-  const UniformityInfo *getUniformityInfo() const { return UA; }
   /// Returns the result of the AssignmentTrackingAnalysis pass if it's
   /// available, otherwise return nullptr.
   const FunctionVarLocs *getFunctionVarLocs() const { return FnVarLocs; }
@@ -553,10 +545,6 @@ public:
       checkForCycles(this);
     return Root;
   }
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  void VerifyDAGDivergence();
-#endif
 
   /// This iterates over the nodes in the SelectionDAG, folding
   /// certain types of nodes together, or eliminating superfluous nodes.  The
@@ -1719,12 +1707,6 @@ public:
   /// list.
   LLVM_ABI void setNodeMemRefs(MachineSDNode *N,
                                ArrayRef<MachineMemOperand *> NewMemRefs);
-
-  // Calculate divergence of node \p N based on its operands.
-  LLVM_ABI bool calculateDivergence(SDNode *N);
-
-  // Propagates the change in divergence to users
-  LLVM_ABI void updateDivergence(SDNode *N);
 
   /// These are used for target selectors to *mutate* the
   /// specified node to have the specified return type, Target opcode, and

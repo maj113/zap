@@ -544,9 +544,8 @@ BEGIN_TWO_BYTE_PACK()
 
     uint16_t HasDebugValue : 1;
     uint16_t IsMemIntrinsic : 1;
-    uint16_t IsDivergent : 1;
   };
-  enum { NumSDNodeBits = 3 };
+  enum { NumSDNodeBits = 2 };
 
   class ConstantSDNodeBitfields {
     friend class ConstantSDNode;
@@ -776,8 +775,6 @@ public:
 
   bool getHasDebugValue() const { return SDNodeBits.HasDebugValue; }
   void setHasDebugValue(bool b) { SDNodeBits.HasDebugValue = b; }
-
-  bool isDivergent() const { return SDNodeBits.IsDivergent; }
 
   /// Return true if there are no uses of this node.
   bool use_empty() const { return UseList == nullptr; }
@@ -1462,8 +1459,7 @@ public:
   /// encoding of the volatile flag, as well as bits used by subclasses. This
   /// function should only be used to compute a FoldingSetNodeID value.
   /// The HasDebugValue bit is masked out because CSE map needs to match
-  /// nodes with debug info with nodes without debug info. Same is about
-  /// isDivergent bit.
+  /// nodes with debug info with nodes without debug info.
   unsigned getRawSubclassData() const {
     uint16_t Data;
     union {
@@ -1472,7 +1468,6 @@ public:
     };
     memcpy(&RawSDNodeBits, &this->RawSDNodeBits, sizeof(this->RawSDNodeBits));
     SDNodeBits.HasDebugValue = 0;
-    SDNodeBits.IsDivergent = false;
     memcpy(&Data, &RawSDNodeBits, sizeof(RawSDNodeBits));
     return Data;
   }
