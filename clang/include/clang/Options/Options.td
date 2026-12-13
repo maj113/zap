@@ -161,10 +161,6 @@ def f_clang_Group : OptionGroup<"<f (clang-only) group>">,
 def pedantic_Group : OptionGroup<"<pedantic group>">, Group<f_Group>,
                      DocFlatten;
 
-def offload_Group : OptionGroup<"<offload group>">, Group<f_Group>,
-                   DocName<"Common Offloading options">,
-                   Visibility<[ClangOption]>;
-
 def m_Group : OptionGroup<"<m group>">, Group<CompileOnly_Group>,
               DocName<"Target-dependent compilation options">,
               Visibility<[ClangOption]>;
@@ -921,21 +917,6 @@ def fconvergent_functions : Flag<["-"], "fconvergent-functions">,
 def fno_convergent_functions : Flag<["-"], "fno-convergent-functions">,
   Visibility<[ClangOption, CC1Option]>;
 
-// Common offloading options
-let Group = offload_Group in {
-def offload_targets_EQ : CommaJoined<["--"], "offload-targets=">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Specify a list of target architectures to use for offloading.">;
-
-def offload_new_driver : Flag<["--"], "offload-new-driver">,
-  Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
-  HelpText<"Deprecated; the new driver is always used for offloading compilation.">;
-def no_offload_new_driver : Flag<["--"], "no-offload-new-driver">,
-  Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
-  HelpText<"Deprecated; the legacy offloading driver has been removed.">;
-
-}
-
 def emit_static_lib : Flag<["--"], "emit-static-lib">,
   HelpText<"Enable linker job to emit a static library.">;
 
@@ -1134,10 +1115,6 @@ defm experimental_library : BoolFOption<"experimental-library",
           "of features that will ship in the future for experimentation purposes">,
   NegFlag<SetFalse>>;
 
-def foffload_include_binary : Separate<["-"], "foffload-include-binary">,
-  Visibility<[CC1Option]>,
-  HelpText<"Incorporate offloading device-side binary into host object file.">,
-  MarshallingInfoString<CodeGenOpts<"OffloadBinaryToEmbedFile">>;
 def fembed_bitcode_EQ : Joined<["-"], "fembed-bitcode=">,
     Group<f_Group>, Flags<[NoXarchOption]>,
     Visibility<[ClangOption, CC1Option, CC1AsOption]>, MetaVarName<"<option>">,
@@ -3546,10 +3523,6 @@ def mbig_endian : Flag<["-"], "mbig-endian">, Group<m_Group>,
 def EB : Flag<["-"], "EB">, Alias<mbig_endian>;
 def m16 : Flag<["-"], "m16">, Group<m_Group>, Flags<[NoXarchOption]>;
 def m32 : Flag<["-"], "m32">, Group<m_Group>, Flags<[NoXarchOption]>;
-def mqdsp6_compat : Flag<["-"], "mqdsp6-compat">, Group<m_Group>,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable hexagon-qdsp6 backward compatibility">,
-  MarshallingInfoFlag<LangOpts<"HexagonQdsp6Compat">>;
 def m64 : Flag<["-"], "m64">, Group<m_Group>, Flags<[NoXarchOption]>;
 def mx32 : Flag<["-"], "mx32">, Group<m_Group>, Flags<[NoXarchOption]>;
 def miamcu : Flag<["-"], "miamcu">, Group<m_Group>, Flags<[NoXarchOption]>,
@@ -4099,13 +4072,6 @@ def nobuiltininc : Flag<["-"], "nobuiltininc">,
   Group<IncludePath_Group>,
   HelpText<"Disable builtin #include directories only">,
   MarshallingInfoNegativeFlag<HeaderSearchOpts<"UseBuiltinIncludes">>;
-defm offload_inc: BoolOptionWithoutMarshalling<"", "offload-inc",
-  PosFlag<SetTrue, [], [ClangOption], "Add include paths for CUDA/HIP and"
-   " include the default CUDA/HIP wrapper headers (default)">,
-  NegFlag<SetFalse, [], [ClangOption], "Do not add include paths for CUDA/HIP"
-   " and include the default CUDA/HIP wrapper headers">,
-   BothFlags<[]>, ["--"]>, Group<IncludePath_Group>;
-def : Flag<["-"], "nogpuinc">, Alias<no_offload_inc>;
 
 def nodefaultlibs : Flag<["-"], "nodefaultlibs">;
 def nodefaultrtlibs : Flag<["-"], "nodefaultrtlibs">;
