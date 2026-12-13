@@ -21,6 +21,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SMLoc.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
+#include <iterator>
 #include <vector>
 
 namespace llvm {
