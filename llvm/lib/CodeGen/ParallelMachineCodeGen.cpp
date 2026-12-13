@@ -605,10 +605,10 @@ bool IRRunPass::runOnModule(Module &M) {
       }
       CurIdx = I;
       if (Threads > 1)
-        Phase.setFunction(I);
+        Phase.setFunction(I, Order[I]);
       Workers[W]->run(*Order[I]);
       if (Threads > 1)
-        Phase.setFunction(~0u);
+        Phase.setFunction(~0u, nullptr);
       CurIdx = ~0u;
       {
         std::lock_guard<std::mutex> Lock(DoneMutex);
