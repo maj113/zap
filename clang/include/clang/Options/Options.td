@@ -801,10 +801,6 @@ def O0 : Flag<["-"], "O0">, Group<O_Group>, Flags<[HelpHidden]>,
   Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>;
 def O4 : Flag<["-"], "O4">, Group<O_Group>, Flags<[HelpHidden]>,
   Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>;
-def ObjCXX : Flag<["-"], "ObjC++">, Flags<[NoXarchOption]>,
-  HelpText<"Treat source input files as Objective-C++ inputs">;
-def ObjC : Flag<["-"], "ObjC">, Flags<[NoXarchOption]>,
-  HelpText<"Treat source input files as Objective-C inputs">;
 def O : Joined<["-"], "O">, Group<O_Group>,
   Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>;
 def O_flag : Flag<["-"], "O">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
@@ -1593,27 +1589,6 @@ defm constant_cfstrings : BoolFOption<"constant-cfstrings",
   NegFlag<SetTrue, [], [ClangOption, CC1Option],
           "Disable creation of CodeFoundation-type constant strings">,
   PosFlag<SetFalse>>;
-def fconstant_string_class_EQ : Joined<["-"], "fconstant-string-class=">, Group<f_Group>;
-defm objc_constant_literals : BoolFOption<"objc-constant-literals",
-  LangOpts<"ObjCConstantLiterals">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-  NegFlag<SetFalse, [], [], "Disable">,
-  BothFlags<[NoArgumentUnused], [ClangOption], " compile-time constant ObjC literals">>;
-def fconstant_array_class_EQ : Joined<["-"], "fconstant-array-class=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoString<LangOpts<"ObjCConstantArrayClass">>;
-def fconstant_dictionary_class_EQ : Joined<["-"], "fconstant-dictionary-class=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoString<LangOpts<"ObjCConstantDictionaryClass">>;
-def fconstant_integer_number_class_EQ : Joined<["-"], "fconstant-integer-number-class=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoString<LangOpts<"ObjCConstantIntegerNumberClass">>;
-def fconstant_float_number_class_EQ : Joined<["-"], "fconstant-float-number-class=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoString<LangOpts<"ObjCConstantFloatNumberClass">>;
-def fconstant_double_number_class_EQ : Joined<["-"], "fconstant-double-number-class=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoString<LangOpts<"ObjCConstantDoubleNumberClass">>;
 def fconstexpr_depth_EQ : Joined<["-"], "fconstexpr-depth=">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Set the maximum depth of recursive constexpr function calls">,
@@ -2487,8 +2462,6 @@ defm gnu89_inline : BoolFOption<"gnu89-inline",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Use the gnu89 inline semantics">,
   NegFlag<SetFalse>>, ShouldParseIf<!strconcat("!", cplusplus.KeyPath)>;
-def fgnu_runtime : Flag<["-"], "fgnu-runtime">, Group<f_Group>,
-  HelpText<"Generate output compatible with the standard GNU Objective-C runtime">;
 // This used to be a standalone flag but is now mapped to
 // -Wno-error=invalid-gnu-asm-cast, which is the only thing the flag used to
 // control.
@@ -3018,7 +2991,6 @@ def fno_knr_functions : Flag<["-"], "fno-knr-functions">, Group<f_Group>,
 def fmudflapth : Flag<["-"], "fmudflapth">, Group<f_Group>;
 def fmudflap : Flag<["-"], "fmudflap">, Group<f_Group>;
 def fnested_functions : Flag<["-"], "fnested-functions">, Group<f_Group>;
-def fnext_runtime : Flag<["-"], "fnext-runtime">, Group<f_Group>;
 def fno_asm : Flag<["-"], "fno-asm">, Group<f_Group>;
 def fno_asynchronous_unwind_tables : Flag<["-"], "fno-asynchronous-unwind-tables">, Group<f_Group>;
 def fno_assume_sane_operator_new : Flag<["-"], "fno-assume-sane-operator-new">, Group<f_Group>,
@@ -3031,21 +3003,6 @@ def fno_builtin : Flag<["-"], "fno-builtin">, Group<f_Group>,
 def fno_builtin_ : Joined<["-"], "fno-builtin-">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Disable implicit builtin knowledge of a specific function">;
-defm constant_nsnumber_literals : BoolFOption<"constant-nsnumber-literals",
-  LangOpts<"ConstantNSNumberLiterals">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-  NegFlag<SetFalse, [], [], "Disable">,
-  BothFlags<[NoArgumentUnused], [ClangOption], " compile-time constant NSNumber literals">>;
-defm constant_nsarray_literals : BoolFOption<"constant-nsarray-literals",
-  LangOpts<"ConstantNSArrayLiterals">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-  NegFlag<SetFalse, [], [], "Disable">,
-  BothFlags<[NoArgumentUnused], [ClangOption], " compile-time constant NSArray literals">>;
-defm constant_nsdictionary_literals : BoolFOption<"constant-nsdictionary-literals",
-  LangOpts<"ConstantNSDictionaryLiterals">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Enable">,
-  NegFlag<SetFalse, [], [], "Disable">,
-  BothFlags<[NoArgumentUnused], [ClangOption], " compile-time constant NSDictionary literals">>;
 def fno_common : Flag<["-"], "fno-common">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
     HelpText<"Compile common globals like normal definitions">;
@@ -3086,9 +3043,6 @@ def fno_ms_extensions : Flag<["-"], "fno-ms-extensions">, Group<f_Group>,
   Visibility<[ClangOption]>;
 def fno_ms_compatibility : Flag<["-"], "fno-ms-compatibility">, Group<f_Group>,
   Visibility<[ClangOption]>;
-def fno_objc_legacy_dispatch : Flag<["-"], "fno-objc-legacy-dispatch">, Group<f_Group>;
-def fno_objc_weak : Flag<["-"], "fno-objc-weak">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>;
 def fno_omit_frame_pointer : Flag<["-"], "fno-omit-frame-pointer">, Group<f_Group>,
   Visibility<[ClangOption, FlangOption]>;
 defm operator_names : BoolFOption<"operator-names",
@@ -3128,38 +3082,6 @@ def fno_verbose_asm : Flag<["-"], "fno-verbose-asm">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   MarshallingInfoNegativeFlag<CodeGenOpts<"AsmVerbose">>;
 def fno_working_directory : Flag<["-"], "fno-working-directory">, Group<f_Group>;
-def fobjc_arc : Flag<["-"], "fobjc-arc">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Synthesize retain and release calls for Objective-C pointers">;
-def fno_objc_arc : Flag<["-"], "fno-objc-arc">, Group<f_Group>;
-defm objc_encode_cxx_class_template_spec : BoolFOption<"objc-encode-cxx-class-template-spec",
-  LangOpts<"EncodeCXXClassTemplateSpec">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Fully encode c++ class template specialization">,
-  NegFlag<SetFalse>>;
-defm objc_convert_messages_to_runtime_calls : BoolFOption<"objc-convert-messages-to-runtime-calls",
-  CodeGenOpts<"ObjCConvertMessagesToRuntimeCalls">, DefaultTrue,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option]>,
-  PosFlag<SetTrue>>;
-defm objc_msgsend_selector_stubs : BoolFOption<"objc-msgsend-selector-stubs",
-  CodeGenOpts<"ObjCMsgSendSelectorStubs">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option]>, NegFlag<SetFalse>>;
-defm objc_msgsend_class_selector_stubs : BoolFOption<"objc-msgsend-class-selector-stubs",
-  CodeGenOpts<"ObjCMsgSendClassSelectorStubs">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option]>,
-  NegFlag<SetFalse>>;
-defm objc_arc_exceptions : BoolFOption<"objc-arc-exceptions",
-  CodeGenOpts<"ObjCAutoRefCountExceptions">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Use EH-safe code when synthesizing retains and releases in -fobjc-arc">,
-  NegFlag<SetFalse>>;
-def fobjc_atdefs : Flag<["-"], "fobjc-atdefs">, Group<clang_ignored_f_Group>;
-def fobjc_call_cxx_cdtors : Flag<["-"], "fobjc-call-cxx-cdtors">, Group<clang_ignored_f_Group>;
-defm objc_exceptions : BoolFOption<"objc-exceptions",
-  LangOpts<"ObjCExceptions">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Enable Objective-C exceptions">,
-  NegFlag<SetFalse>>;
 defm application_extension : BoolFOption<"application-extension",
   LangOpts<"AppExt">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
@@ -3187,43 +3109,6 @@ def : Flag<["-"], "faligned-new">, Alias<faligned_allocation>;
 def : Flag<["-"], "fno-aligned-new">, Alias<fno_aligned_allocation>;
 def faligned_new_EQ : Joined<["-"], "faligned-new=">;
 
-def fobjc_legacy_dispatch : Flag<["-"], "fobjc-legacy-dispatch">, Group<f_Group>;
-def fobjc_new_property : Flag<["-"], "fobjc-new-property">, Group<clang_ignored_f_Group>;
-defm objc_infer_related_result_type : BoolFOption<"objc-infer-related-result-type",
-  LangOpts<"ObjCInferRelatedResultType">, DefaultTrue,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option],
-          "do not infer Objective-C related result type based on method family">,
-  PosFlag<SetTrue>>;
-def fobjc_link_runtime: Flag<["-"], "fobjc-link-runtime">, Group<f_Group>;
-def fobjc_weak : Flag<["-"], "fobjc-weak">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable ARC-style weak references in Objective-C">;
-
-// Objective-C ABI options.
-def fobjc_runtime_EQ : Joined<["-"], "fobjc-runtime=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Specify the target Objective-C runtime kind and version">;
-def fobjc_abi_version_EQ : Joined<["-"], "fobjc-abi-version=">, Group<f_Group>;
-def fobjc_nonfragile_abi_version_EQ : Joined<["-"], "fobjc-nonfragile-abi-version=">, Group<f_Group>;
-def fobjc_nonfragile_abi : Flag<["-"], "fobjc-nonfragile-abi">, Group<f_Group>;
-def fno_objc_nonfragile_abi : Flag<["-"], "fno-objc-nonfragile-abi">, Group<f_Group>;
-
-def fobjc_sender_dependent_dispatch : Flag<["-"], "fobjc-sender-dependent-dispatch">, Group<f_Group>;
-def fobjc_disable_direct_methods_for_testing :
-  Flag<["-"], "fobjc-disable-direct-methods-for-testing">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Ignore attribute objc_direct so that direct methods can be tested">,
-  MarshallingInfoFlag<LangOpts<"ObjCDisableDirectMethodsForTesting">>;
-defm objc_avoid_heapify_local_blocks : BoolFOption<"objc-avoid-heapify-local-blocks",
-  CodeGenOpts<"ObjCAvoidHeapifyLocalBlocks">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Try">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't try">,
-  BothFlags<[], [CC1Option], " to avoid heapifying local blocks">>;
-defm objc_direct_precondition_thunk : BoolFOption<"objc-direct-precondition-thunk",
-  CodeGenOpts<"ObjCDirectPreconditionThunk">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Move precondition checks for direct methods into thunks">,
-  NegFlag<SetFalse>>;
 defm disable_block_signature_string : BoolFOption<"disable-block-signature-string",
   CodeGenOpts<"DisableBlockSignatureString">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption], "Disable">,
@@ -3893,9 +3778,6 @@ defm ptrauth_init_fini_address_discrimination : OptInCC1FFlag<"ptrauth-init-fini
   "Enable address discrimination of function pointers in init/fini arrays">;
 defm ptrauth_elf_got : OptInCC1FFlag<"ptrauth-elf-got", "Enable authentication of pointers from GOT (ELF only)">;
 defm aarch64_jump_table_hardening: OptInCC1FFlag<"aarch64-jump-table-hardening", "Use hardened lowering for jump-table dispatch">;
-defm ptrauth_objc_isa : OptInCC1FFlag<"ptrauth-objc-isa", "Enable signing and authentication of Objective-C object's 'isa' field">;
-defm ptrauth_objc_interface_sel : OptInCC1FFlag<"ptrauth-objc-interface-sel", "Enable signing and authentication of Objective-C object's 'SEL' fields">;
-defm ptrauth_objc_class_ro : OptInCC1FFlag<"ptrauth-objc-class-ro", "Enable signing and authentication for ObjC class_ro pointers">;
 defm ptrauth_block_descriptor_pointers : OptInCC1FFlag<"ptrauth-block-descriptor-pointers", "Enable signing and authentication of block descriptors">;
 }
 
@@ -5412,10 +5294,6 @@ def preload : Flag<["-"], "preload">;
 def print_file_name_EQ : Joined<["-", "--"], "print-file-name=">,
   HelpText<"Print the full library path of <file>">, MetaVarName<"<file>">,
   Visibility<[ClangOption, FlangOption]>;
-def print_ivar_layout : Flag<["-"], "print-ivar-layout">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Enable Objective-C Ivar layout bitmap print trace">,
-  MarshallingInfoFlag<LangOpts<"ObjCGCBitmapPrint">>;
 def print_libgcc_file_name : Flag<["-", "--"], "print-libgcc-file-name">,
   HelpText<"Print the library path for the currently used compiler runtime "
            "library (\"libgcc.a\" or \"libclang_rt.builtins.*.a\")">,
@@ -6915,9 +6793,6 @@ def verify_ignore_unexpected_EQ : CommaJoined<["-"], "verify-ignore-unexpected="
 def verify_directives
     : Flag<["-"], "verify-directives">,
       HelpText<"Enable additional checks on 'expected' directives themselves">;
-def Wno_rewrite_macros : Flag<["-"], "Wno-rewrite-macros">,
-  HelpText<"Silence ObjC rewriting warnings">,
-  MarshallingInfoFlag<DiagnosticOpts<"NoRewriteMacros">>;
 
 } // let Visibility = [CC1Option]
 
@@ -7201,25 +7076,6 @@ def fno_wchar : Flag<["-"], "fno-wchar">,
   HelpText<"Disable C++ builtin type wchar_t">,
   MarshallingInfoNegativeFlag<LangOpts<"WChar">, cplusplus.KeyPath>,
   ShouldParseIf<cplusplus.KeyPath>;
-def fconstant_string_class : Separate<["-"], "fconstant-string-class">,
-  MetaVarName<"<class name>">,
-  HelpText<"Specify the class to use for constant Objective-C string objects.">,
-  MarshallingInfoString<LangOpts<"ObjCConstantStringClass">>;
-def fobjc_arc_cxxlib_EQ : Joined<["-"], "fobjc-arc-cxxlib=">,
-  HelpText<"Objective-C++ Automatic Reference Counting standard library kind">,
-  Values<"libc++,libstdc++,none">,
-  NormalizedValues<["ARCXX_libcxx", "ARCXX_libstdcxx", "ARCXX_nolib"]>,
-  MarshallingInfoEnum<PreprocessorOpts<"ObjCXXARCStandardLibrary">, "ARCXX_nolib">;
-def fobjc_runtime_has_weak : Flag<["-"], "fobjc-runtime-has-weak">,
-  HelpText<"The target Objective-C runtime supports ARC weak operations">;
-def fobjc_dispatch_method_EQ : Joined<["-"], "fobjc-dispatch-method=">,
-  HelpText<"Objective-C dispatch method to use">,
-  Values<"legacy,non-legacy,mixed">,
-  NormalizedValuesScope<"CodeGenOptions">, NormalizedValues<["Legacy", "NonLegacy", "Mixed"]>,
-  MarshallingInfoEnum<CodeGenOpts<"ObjCDispatchMethod">, "Legacy">;
-def disable_objc_default_synthesize_properties : Flag<["-"], "disable-objc-default-synthesize-properties">,
-  HelpText<"disable the default synthesis of Objective-C properties">,
-  MarshallingInfoNegativeFlag<LangOpts<"ObjCDefaultSynthProperties">>;
 def fencode_extended_block_signature : Flag<["-"], "fencode-extended-block-signature">,
   HelpText<"enable extended encoding of block type signature">,
   MarshallingInfoFlag<LangOpts<"EncodeExtendedBlockSig">>;
@@ -7301,16 +7157,11 @@ def fdebugger_support : Flag<["-"], "fdebugger-support">,
 def fdebugger_cast_result_to_id : Flag<["-"], "fdebugger-cast-result-to-id">,
   HelpText<"Enable casting unknown expression results to id">,
   MarshallingInfoFlag<LangOpts<"DebuggerCastResultToId">>;
-def fdebugger_objc_literal : Flag<["-"], "fdebugger-objc-literal">,
-  HelpText<"Enable special debugger support for Objective-C subscripting and literals">,
-  MarshallingInfoFlag<LangOpts<"DebuggerObjCLiteral">>;
 defm deprecated_macro : BoolOption<"f", "deprecated-macro",
   LangOpts<"Deprecated">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption], "Defines">,
   NegFlag<SetFalse, [], [ClangOption], "Undefines">,
   BothFlags<[], [ClangOption], " the __DEPRECATED macro">>;
-def fobjc_subscripting_legacy_runtime : Flag<["-"], "fobjc-subscripting-legacy-runtime">,
-  HelpText<"Allow Objective-C array and dictionary subscripting in legacy runtime">;
 // TODO: Enforce values valid for MSVtorDispMode.
 def vtordisp_mode_EQ : Joined<["-"], "vtordisp-mode=">,
   HelpText<"Control vtordisp placement on win32 targets">,
@@ -7347,12 +7198,6 @@ def fpass_by_value_is_noalias: Flag<["-"], "fpass-by-value-is-noalias">,
            "Has no effect on non-trivially-copyable classes in C++.">, Group<f_Group>,
   MarshallingInfoFlag<CodeGenOpts<"PassByValueIsNoAlias">>;
 
-// FIXME: Remove these entirely once functionality/tests have been excised.
-def fobjc_gc_only : Flag<["-"], "fobjc-gc-only">, Group<f_Group>,
-  HelpText<"Use GC exclusively for Objective-C related memory management">;
-def fobjc_gc : Flag<["-"], "fobjc-gc">, Group<f_Group>,
-  HelpText<"Enable Objective-C garbage collection">;
-
 def fexperimental_max_bitint_width_EQ:
   Joined<["-"], "fexperimental-max-bitint-width=">, Group<f_Group>,
   MetaVarName<"<N>">,
@@ -7382,12 +7227,6 @@ def fmodules_strict_context_hash : Flag<["-"], "fmodules-strict-context-hash">,
   MarshallingInfoFlag<HeaderSearchOpts<"ModulesStrictContextHash">>;
 def c_isystem : Separate<["-"], "c-isystem">, MetaVarName<"<directory>">,
   HelpText<"Add directory to the C SYSTEM include search path">;
-def objc_isystem : Separate<["-"], "objc-isystem">,
-  MetaVarName<"<directory>">,
-  HelpText<"Add directory to the ObjC SYSTEM include search path">;
-def objcxx_isystem : Separate<["-"], "objcxx-isystem">,
-  MetaVarName<"<directory>">,
-  HelpText<"Add directory to the ObjC++ SYSTEM include search path">;
 def internal_iframework : Separate<["-"], "internal-iframework">,
   MetaVarName<"<directory>">,
   HelpText<"Add directory to the internal system framework search path; these "

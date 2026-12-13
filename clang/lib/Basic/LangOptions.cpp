@@ -71,11 +71,8 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
   // FIXME: Perhaps a better model would be for a single source file to have
   // multiple language standards (C / C++ std, ObjC std, OpenMP std)
   // simultaneously active?
-  if (Lang == Language::Asm) {
+  if (Lang == Language::Asm)
     Opts.AsmPreprocessor = 1;
-  } else if (Lang == Language::ObjC || Lang == Language::ObjCXX) {
-    Opts.ObjC = 1;
-  }
 
   if (LangStd == LangStandard::lang_unspecified)
     LangStd = getDefaultLanguageStandard(Lang, T);

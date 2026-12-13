@@ -2157,12 +2157,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     case Language::CXX:
       Lang = "c++";
       break;
-    case Language::ObjC:
-      Lang = "objective-c";
-      break;
-    case Language::ObjCXX:
-      Lang = "objective-c++";
-      break;
     case Language::Asm:
       Lang = "assembler-with-cpp";
       break;
@@ -2293,18 +2287,7 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
     DashX = llvm::StringSwitch<InputKind>(XValue)
                 .Case("c", Language::C)
                 .Case("c++", Language::CXX)
-                .Case("objective-c", Language::ObjC)
-                .Case("objective-c++", Language::ObjCXX)
                 .Default(Language::Unknown);
-
-    // "objc[++]-cpp-output" is an acceptable synonym for
-    // "objective-c[++]-cpp-output".
-    if (DashX.isUnknown() && Preprocessed && !IsHeaderFile && !ModuleMap &&
-        HUK == InputKind::HeaderUnit_None)
-      DashX = llvm::StringSwitch<InputKind>(XValue)
-                  .Case("objc", Language::ObjC)
-                  .Case("objc++", Language::ObjCXX)
-                  .Default(Language::Unknown);
 
     // Some special cases cannot be combined with suffixes.
     if (DashX.isUnknown() && !Preprocessed && !IsHeaderFile && !ModuleMap &&
@@ -2454,10 +2437,6 @@ static void GenerateHeaderSearchArgs(const HeaderSearchOptions &Opts,
     GenerateArg(Consumer, OPT_c_isystem, It->Path);
   for (; It < End && Matches(*It, {frontend::CXXSystem}, false, true); ++It)
     GenerateArg(Consumer, OPT_cxx_isystem, It->Path);
-  for (; It < End && Matches(*It, {frontend::ObjCSystem}, false, true); ++It)
-    GenerateArg(Consumer, OPT_objc_isystem, It->Path);
-  for (; It < End && Matches(*It, {frontend::ObjCXXSystem}, false, true); ++It)
-    GenerateArg(Consumer, OPT_objcxx_isystem, It->Path);
 
   // Add the internal paths from a driver that detects standard include paths.
   // Note: Some paths that came from "-internal-isystem" arguments may have
@@ -2583,10 +2562,6 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
     Opts.AddPath(A->getValue(), frontend::CSystem, false, true);
   for (const auto *A : Args.filtered(OPT_cxx_isystem))
     Opts.AddPath(A->getValue(), frontend::CXXSystem, false, true);
-  for (const auto *A : Args.filtered(OPT_objc_isystem))
-    Opts.AddPath(A->getValue(), frontend::ObjCSystem, false,true);
-  for (const auto *A : Args.filtered(OPT_objcxx_isystem))
-    Opts.AddPath(A->getValue(), frontend::ObjCXXSystem, false, true);
 
   // Add the internal paths from a driver that detects standard include paths.
   for (const auto *A :
@@ -2641,12 +2616,6 @@ static void GeneratePointerAuthArgs(const LangOptions &Opts,
     GenerateArg(Consumer, OPT_fptrauth_elf_got);
   if (Opts.AArch64JumpTableHardening)
     GenerateArg(Consumer, OPT_faarch64_jump_table_hardening);
-  if (Opts.PointerAuthObjcIsa)
-    GenerateArg(Consumer, OPT_fptrauth_objc_isa);
-  if (Opts.PointerAuthObjcInterfaceSel)
-    GenerateArg(Consumer, OPT_fptrauth_objc_interface_sel);
-  if (Opts.PointerAuthObjcClassROPointers)
-    GenerateArg(Consumer, OPT_fptrauth_objc_class_ro);
   if (Opts.PointerAuthBlockDescriptorPointers)
     GenerateArg(Consumer, OPT_fptrauth_block_descriptor_pointers);
 }
@@ -2676,14 +2645,6 @@ static void ParsePointerAuthArgs(LangOptions &Opts, ArgList &Args,
       Args.hasArg(OPT_faarch64_jump_table_hardening);
   Opts.PointerAuthBlockDescriptorPointers =
       Args.hasArg(OPT_fptrauth_block_descriptor_pointers);
-  Opts.PointerAuthObjcIsa = Args.hasArg(OPT_fptrauth_objc_isa);
-  Opts.PointerAuthObjcClassROPointers = Args.hasArg(OPT_fptrauth_objc_class_ro);
-  Opts.PointerAuthObjcInterfaceSel =
-      Args.hasArg(OPT_fptrauth_objc_interface_sel);
-
-  if (Opts.PointerAuthObjcInterfaceSel)
-    Opts.PointerAuthObjcInterfaceSelKey =
-        static_cast<unsigned>(PointerAuthSchema::ARM8_3Key::ASDB);
 }
 
 /// Check if input file kind and language standard are compatible.
@@ -2695,11 +2656,9 @@ static bool IsInputCompatibleWithStandard(InputKind IK,
     llvm_unreachable("should not parse language flags for this input");
 
   case Language::C:
-  case Language::ObjC:
     return S.getLanguage() == Language::C;
 
   case Language::CXX:
-  case Language::ObjCXX:
     return S.getLanguage() == Language::CXX;
 
   case Language::Asm:
@@ -2717,12 +2676,8 @@ static StringRef GetInputKindName(InputKind IK) {
   switch (IK.getLanguage()) {
   case Language::C:
     return "C";
-  case Language::ObjC:
-    return "Objective-C";
   case Language::CXX:
     return "C++";
-  case Language::ObjCXX:
-    return "Objective-C++";
   case Language::Asm:
     return "Asm";
   case Language::LLVM_IR:
@@ -2740,8 +2695,6 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
                                               InputKind IK) {
   if (IK.getFormat() == InputKind::Precompiled ||
       IK.getLanguage() == Language::LLVM_IR) {
-    if (Opts.ObjCAutoRefCount)
-      GenerateArg(Consumer, OPT_fobjc_arc);
     if (Opts.PICLevel != 0)
       GenerateArg(Consumer, OPT_pic_level, Twine(Opts.PICLevel));
     if (Opts.PIE)
@@ -2767,26 +2720,6 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
 #undef LANG_OPTION_WITH_MARSHALLING
 
   // The '-fcf-protection=' option is generated by CodeGenOpts generator.
-
-  if (Opts.ObjC) {
-    GenerateArg(Consumer, OPT_fobjc_runtime_EQ, Opts.ObjCRuntime.getAsString());
-
-    if (Opts.GC == LangOptions::GCOnly)
-      GenerateArg(Consumer, OPT_fobjc_gc_only);
-    else if (Opts.GC == LangOptions::HybridGC)
-      GenerateArg(Consumer, OPT_fobjc_gc);
-    else if (Opts.ObjCAutoRefCount == 1)
-      GenerateArg(Consumer, OPT_fobjc_arc);
-
-    if (Opts.ObjCWeakRuntime)
-      GenerateArg(Consumer, OPT_fobjc_runtime_has_weak);
-
-    if (Opts.ObjCWeak)
-      GenerateArg(Consumer, OPT_fobjc_weak);
-
-    if (Opts.ObjCSubscriptingLegacyRuntime)
-      GenerateArg(Consumer, OPT_fobjc_subscripting_legacy_runtime);
-  }
 
   if (Opts.GNUCVersion != 0) {
     unsigned Major = Opts.GNUCVersion / 100 / 100;
@@ -2948,11 +2881,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   if (IK.getFormat() == InputKind::Precompiled ||
       IK.getLanguage() == Language::LLVM_IR) {
-    // ObjCAAutoRefCount and Sanitize LangOpts are used to setup the
-    // PassManager in BackendUtil.cpp. They need to be initialized no matter
-    // what the input type is.
-    if (Args.hasArg(OPT_fobjc_arc))
-      Opts.ObjCAutoRefCount = 1;
     // PICLevel and PIELevel are needed during code generation and this should
     // be set regardless of the input type.
     Opts.PICLevel = getLastArgIntValue(Args, OPT_pic_level, 0, Diags);
@@ -3049,53 +2977,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
               .Default(CFBranchLabelSchemeKind::Default);
       Opts.setCFBranchLabelScheme(Scheme);
     }
-  }
-
-  if (Opts.ObjC) {
-    if (Arg *arg = Args.getLastArg(OPT_fobjc_runtime_EQ)) {
-      StringRef value = arg->getValue();
-      if (Opts.ObjCRuntime.tryParse(value))
-        Diags.Report(diag::err_drv_unknown_objc_runtime) << value;
-    }
-
-    if (Args.hasArg(OPT_fobjc_gc_only))
-      Opts.setGC(LangOptions::GCOnly);
-    else if (Args.hasArg(OPT_fobjc_gc))
-      Opts.setGC(LangOptions::HybridGC);
-    else if (Args.hasArg(OPT_fobjc_arc)) {
-      Opts.ObjCAutoRefCount = 1;
-      if (!Opts.ObjCRuntime.allowsARC())
-        Diags.Report(diag::err_arc_unsupported_on_runtime);
-    }
-
-    // ObjCWeakRuntime tracks whether the runtime supports __weak, not
-    // whether the feature is actually enabled.  This is predominantly
-    // determined by -fobjc-runtime, but we allow it to be overridden
-    // from the command line for testing purposes.
-    if (Args.hasArg(OPT_fobjc_runtime_has_weak))
-      Opts.ObjCWeakRuntime = 1;
-    else
-      Opts.ObjCWeakRuntime = Opts.ObjCRuntime.allowsWeak();
-
-    // ObjCWeak determines whether __weak is actually enabled.
-    // Note that we allow -fno-objc-weak to disable this even in ARC mode.
-    if (auto weakArg = Args.getLastArg(OPT_fobjc_weak, OPT_fno_objc_weak)) {
-      if (!weakArg->getOption().matches(OPT_fobjc_weak)) {
-        assert(!Opts.ObjCWeak);
-      } else if (Opts.getGC() != LangOptions::NonGC) {
-        Diags.Report(diag::err_objc_weak_with_gc);
-      } else if (!Opts.ObjCWeakRuntime) {
-        Diags.Report(diag::err_objc_weak_unsupported);
-      } else {
-        Opts.ObjCWeak = 1;
-      }
-    } else if (Opts.ObjCAutoRefCount) {
-      Opts.ObjCWeak = Opts.ObjCWeakRuntime;
-    }
-
-    if (Args.hasArg(OPT_fobjc_subscripting_legacy_runtime))
-      Opts.ObjCSubscriptingLegacyRuntime =
-        (Opts.ObjCRuntime.getKind() == ObjCRuntime::FragileMacOSX);
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_fgnuc_version_EQ)) {

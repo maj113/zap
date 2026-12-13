@@ -8,7 +8,6 @@
 
 #include "Darwin.h"
 #include "clang/Basic/AlignedAllocation.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
@@ -278,10 +277,6 @@ void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
   Args.AddAllArgs(CmdArgs, options::OPT_static);
   if (!Args.hasArg(options::OPT_static))
     CmdArgs.push_back("-dynamic");
-  if (Args.hasArg(options::OPT_fgnu_runtime)) {
-    // FIXME: gcc replaces -lobjc in forward args with -lobjc-gnu
-    // here. How do we wish to handle such things?
-  }
 
   if (!Args.hasArg(options::OPT_dynamiclib)) {
     AddMachOArch(Args, CmdArgs);
@@ -466,15 +461,6 @@ void darwin::Linker::AddLinkArgs(Compilation &C, const ArgList &Args,
   }
 }
 
-/// Determine whether we are linking the ObjC runtime.
-static bool isObjCRuntimeLinked(const ArgList &Args) {
-  if (isObjCAutoRefCount(Args)) {
-    Args.ClaimAllArgs(options::OPT_fobjc_link_runtime);
-    return true;
-  }
-  return Args.hasArg(options::OPT_fobjc_link_runtime);
-}
-
 // ld64.lld takes the GNU-style command line lld's linkers share, not ld64's.
 // Respell the ld64 options built above for it.
 static void respellForLD64LLD(const ArgList &Args, ArgStringList &CmdArgs) {
@@ -645,12 +631,6 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addAllArgs(CmdArgs, {options::OPT_d_Flag, options::OPT_s, options::OPT_t,
                             options::OPT_Z_Flag, options::OPT_u_Group});
 
-  // Forward -ObjC when either -ObjC or -ObjC++ is used, to force loading
-  // members of static archive libraries which implement Objective-C classes or
-  // categories.
-  if (Args.hasArg(options::OPT_ObjC) || Args.hasArg(options::OPT_ObjCXX))
-    CmdArgs.push_back("-ObjC");
-
   CmdArgs.push_back("-o");
   CmdArgs.push_back(Output.getFilename());
 
@@ -675,17 +655,6 @@ void darwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     }
 
     InputFileList.push_back(II.getFilename());
-  }
-
-  if (isObjCRuntimeLinked(Args) &&
-      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    // We use arclite library for both ARC and subscripting support.
-    getMachOToolChain().AddLinkARCArgs(Args, CmdArgs);
-
-    CmdArgs.push_back("-framework");
-    CmdArgs.push_back("Foundation");
-    // Link libobj.
-    CmdArgs.push_back("-lobjc");
   }
 
   if (LinkingOutput) {
@@ -971,15 +940,6 @@ ToolChain::CXXStdlibType Darwin::GetDefaultCXXStdlibType() const {
   return ToolChain::CST_Libcxx;
 }
 
-/// Darwin provides an ARC runtime starting in MacOS X 10.7 and iOS 5.0.
-ObjCRuntime Darwin::getDefaultObjCRuntime(bool isNonFragile) const {
-  if (isTargetIOSBased())
-    return ObjCRuntime(ObjCRuntime::iOS, TargetVersion);
-  if (isNonFragile)
-    return ObjCRuntime(ObjCRuntime::MacOSX, TargetVersion);
-  return ObjCRuntime(ObjCRuntime::FragileMacOSX, TargetVersion);
-}
-
 /// Darwin provides a blocks runtime starting in MacOS X 10.6 and iOS 3.2.
 bool Darwin::hasBlocksRuntime() const {
   if (isTargetIOSBased())
@@ -1177,96 +1137,10 @@ void DarwinClang::addClangWarningOptions(ArgStringList &CC1Args) const {
   ensureTargetInitialized();
   if (!isTargetInitialized())
     return;
-  if (getTriple().isArch64Bit()) {
-    // Always enable -Wdeprecated-objc-isa-usage and promote it
-    // to an error.
-    CC1Args.push_back("-Wdeprecated-objc-isa-usage");
-    CC1Args.push_back("-Werror=deprecated-objc-isa-usage");
-
-    // For iOS, also error about implicit function declarations,
-    // as that can impact calling conventions.
-    if (!isTargetMacOS())
-      CC1Args.push_back("-Werror=implicit-function-declaration");
-  }
-}
-
-/// Take a path that speculatively points into Xcode and return the
-/// `XCODE/Contents/Developer` path if it is an Xcode path, or an empty path
-/// otherwise.
-static StringRef getXcodeDeveloperPath(StringRef PathIntoXcode) {
-  static constexpr llvm::StringLiteral XcodeAppSuffix(
-      ".app/Contents/Developer");
-  size_t Index = PathIntoXcode.find(XcodeAppSuffix);
-  if (Index == StringRef::npos)
-    return "";
-  return PathIntoXcode.take_front(Index + XcodeAppSuffix.size());
-}
-
-void DarwinClang::AddLinkARCArgs(const ArgList &Args,
-                                 ArgStringList &CmdArgs) const {
-  // Avoid linking compatibility stubs on i386 mac.
-  if (isTargetMacOSBased() && getArch() == llvm::Triple::x86)
-    return;
-  if (isTargetAppleSiliconMac())
-    return;
-  // ARC runtime is supported everywhere on arm64e.
-  if (getTriple().isArm64e())
-    return;
-
-  ObjCRuntime runtime = getDefaultObjCRuntime(/*nonfragile*/ true);
-
-  if ((runtime.hasNativeARC() || !isObjCAutoRefCount(Args)) &&
-      runtime.hasSubscripting())
-    return;
-
-  SmallString<128> P(getDriver().DriverExecutable);
-  llvm::sys::path::remove_filename(P); // 'clang'
-  llvm::sys::path::remove_filename(P); // 'bin'
-  llvm::sys::path::append(P, "lib", "arc");
-
-  // 'libarclite' usually lives in the same toolchain as 'clang'. However, the
-  // Swift open source toolchains for macOS distribute Clang without libarclite.
-  // In that case, to allow the linker to find 'libarclite', we point to the
-  // 'libarclite' in the XcodeDefault toolchain instead.
-  if (!getVFS().exists(P)) {
-    auto updatePath = [&](const Arg *A) {
-      // Try to infer the path to 'libarclite' in the toolchain from the
-      // specified SDK path.
-      StringRef XcodePathForSDK = getXcodeDeveloperPath(A->getValue());
-      if (XcodePathForSDK.empty())
-        return false;
-
-      P = XcodePathForSDK;
-      llvm::sys::path::append(P, "Toolchains/XcodeDefault.xctoolchain/usr",
-                              "lib", "arc");
-      return getVFS().exists(P);
-    };
-
-    bool updated = false;
-    if (const Arg *A = Args.getLastArg(options::OPT_isysroot))
-      updated = updatePath(A);
-
-    if (!updated) {
-      if (const Arg *A = Args.getLastArg(options::OPT__sysroot_EQ))
-        updatePath(A);
-    }
-  }
-
-  CmdArgs.push_back("-force_load");
-  llvm::sys::path::append(P, "libarclite_");
-  // Mash in the platform.
-  if (isTargetIOSSimulator())
-    P += "iphonesimulator";
-  else if (isTargetIPhoneOS())
-    P += "iphoneos";
-  else
-    P += "macosx";
-  P += ".a";
-
-  if (!getVFS().exists(P))
-    getDriver().Diag(clang::diag::err_drv_darwin_sdk_missing_arclite) << P;
-
-  CmdArgs.push_back(Args.MakeArgString(P));
+  // For 64-bit iOS, error about implicit function declarations, as that can
+  // impact calling conventions.
+  if (getTriple().isArch64Bit() && !isTargetMacOS())
+    CC1Args.push_back("-Werror=implicit-function-declaration");
 }
 
 unsigned DarwinClang::GetDefaultDwarfVersion() const {
@@ -2969,17 +2843,6 @@ void MachO::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
             options::OPT_fptrauth_vtable_pointer_type_discrimination,
             options::OPT_fno_ptrauth_vtable_pointer_type_discrimination))
       CC1Args.push_back("-fptrauth-vtable-pointer-type-discrimination");
-
-    // Objective-C ABI
-    if (!DriverArgs.hasArg(options::OPT_fptrauth_objc_isa,
-                           options::OPT_fno_ptrauth_objc_isa))
-      CC1Args.push_back("-fptrauth-objc-isa");
-    if (!DriverArgs.hasArg(options::OPT_fptrauth_objc_class_ro,
-                           options::OPT_fno_ptrauth_objc_class_ro))
-      CC1Args.push_back("-fptrauth-objc-class-ro");
-    if (!DriverArgs.hasArg(options::OPT_fptrauth_objc_interface_sel,
-                           options::OPT_fno_ptrauth_objc_interface_sel))
-      CC1Args.push_back("-fptrauth-objc-interface-sel");
   }
 }
 
@@ -2995,23 +2858,6 @@ void Darwin::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
                                 options::OPT_fno_aligned_allocation) &&
       isAlignedAllocationUnavailable())
     CC1Args.push_back("-faligned-alloc-unavailable");
-
-  // Enable objc_msgSend selector stubs by default if the linker supports it.
-  // ld64-811.2+ does, for arm64, arm64e, and arm64_32.
-  if (!DriverArgs.hasArgNoClaim(options::OPT_fobjc_msgsend_selector_stubs,
-                                options::OPT_fno_objc_msgsend_selector_stubs) &&
-      getTriple().isAArch64() &&
-      (getLinkerVersion(DriverArgs) >= VersionTuple(811, 2)))
-    CC1Args.push_back("-fobjc-msgsend-selector-stubs");
-
-  // Enable objc_msgSend class selector stubs by default if the linker supports
-  // it. ld64-1250+ does, for arm64, arm64e, and arm64_32.
-  if (!DriverArgs.hasArgNoClaim(
-          options::OPT_fobjc_msgsend_class_selector_stubs,
-          options::OPT_fno_objc_msgsend_class_selector_stubs) &&
-      getTriple().isAArch64() &&
-      (getLinkerVersion(DriverArgs) >= VersionTuple(1250, 0)))
-    CC1Args.push_back("-fobjc-msgsend-class-selector-stubs");
 
   // Pass "-fno-sized-deallocation" only when the user hasn't manually enabled
   // or disabled sized deallocations.
@@ -3446,16 +3292,6 @@ void Darwin::addStartObjectFileArgs(const ArgList &Args,
     const char *Str = Args.MakeArgString(GetFilePath("crt3.o"));
     CmdArgs.push_back(Str);
   }
-}
-
-void Darwin::CheckObjCARC() const {
-  ensureTargetInitialized();
-  if (!isTargetInitialized())
-    return;
-  if (isTargetIOSBased() ||
-      (isTargetMacOSBased() && !isMacosxVersionLT(10, 6)))
-    return;
-  getDriver().Diag(diag::err_arc_unsupported_on_toolchain);
 }
 
 SanitizerMask Darwin::getSupportedSanitizers() const {

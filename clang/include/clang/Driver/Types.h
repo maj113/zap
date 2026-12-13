@@ -77,14 +77,12 @@ namespace types {
   /// input can be processed by -fminimize-whitespace.
   bool isDerivedFromC(ID Id);
 
-  /// isCXX - Is this a "C++" input (C++ and Obj-C++ sources and headers).
+  /// isCXX - Is this a "C++" input (C++ sources and headers).
   bool isCXX(ID Id);
 
   /// Is this LLVM IR.
   bool isLLVMIR(ID Id);
 
-  /// isObjC - Is this an "ObjC" input (Obj-C and Obj-C++ sources and headers).
-  bool isObjC(ID Id);
 
   /// isSrcFile - Is this a source file, i.e. something that still has to be
   /// preprocessed. The logic behind this is the same that decides if the first
