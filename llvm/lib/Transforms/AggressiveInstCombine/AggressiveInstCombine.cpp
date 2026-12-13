@@ -50,10 +50,6 @@ static constexpr unsigned StrNCmpInlineThreshold = 3;
 
 static constexpr unsigned MemChrInlineThreshold = 3;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-} // namespace llvm
-
 /// Try to fold a select-based split cttz pattern into a single full-width cttz.
 ///
 ///   %lo = trunc iN %val to i(N/2)
@@ -2593,8 +2589,8 @@ static bool foldMemSetZeroOrOneLength(Instruction &I, const DataLayout &DL,
       /*BranchWeights=*/nullptr, &DTU);
 
   Instruction &IsNonZeroBranch = *HeadBlock->getTerminator();
-  if (!ProfcheckDisableMetadataFixes && OneCount.has_value() &&
-      ZeroCount.has_value() && (*OneCount + *ZeroCount > 0))
+  if (OneCount.has_value() && ZeroCount.has_value() &&
+      (*OneCount + *ZeroCount > 0))
     setFittedBranchWeights(IsNonZeroBranch, {*OneCount, *ZeroCount}, false);
   else
     setExplicitlyUnknownBranchWeightsIfProfiled(IsNonZeroBranch, DEBUG_TYPE);

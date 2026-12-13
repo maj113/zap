@@ -45,10 +45,6 @@
 
 using namespace llvm;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 namespace {
 class FrameTypeBuilder;
 // Mapping from the to-be-spilled value to all the users that need reload.
@@ -1333,19 +1329,17 @@ static void rewritePHIsForCleanupPad(BasicBlock *CleanupPadBB,
     SwitchIndex++;
   }
 
-  if (!ProfcheckDisableMetadataFixes) {
-    // Add branch weights to SwitchOnDispatch, where branches are unreachable by
-    // default. We mark all branches as having equal weights because they are
-    // mutually exclusive.
-    MDBuilder MDB(CleanupPadBB->getContext());
-    SmallVector<uint32_t> Weights;
-    Weights.push_back(0);
-    for (int i = 0; i < SwitchIndex; ++i) {
-      Weights.push_back(llvm::MDBuilder::kUnlikelyBranchWeight);
-    }
-    SwitchOnDispatch->setMetadata(LLVMContext::MD_prof,
-                                  MDB.createBranchWeights(Weights));
+  // Add branch weights to SwitchOnDispatch, where branches are unreachable by
+  // default. We mark all branches as having equal weights because they are
+  // mutually exclusive.
+  MDBuilder MDB(CleanupPadBB->getContext());
+  SmallVector<uint32_t> Weights;
+  Weights.push_back(0);
+  for (int i = 0; i < SwitchIndex; ++i) {
+    Weights.push_back(llvm::MDBuilder::kUnlikelyBranchWeight);
   }
+  SwitchOnDispatch->setMetadata(LLVMContext::MD_prof,
+                                MDB.createBranchWeights(Weights));
 }
 
 static void cleanupSinglePredPHIs(Function &F) {

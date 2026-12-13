@@ -211,8 +211,6 @@ static cl::opt<bool>
                        cl::desc("Use ext-tsp for size-aware block placement."));
 
 namespace llvm {
-extern cl::opt<bool> EnableExtTspBlockPlacement;
-extern cl::opt<bool> ApplyExtTspWithoutProfile;
 extern cl::opt<unsigned> StaticLikelyProb;
 extern cl::opt<unsigned> ProfileLikelyProb;
 
@@ -3536,12 +3534,8 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
   // disabled for huge functions (exceeding a certain size).
   bool UseExtTspForPerf = false;
   bool UseExtTspForSize = false;
-  if (3 <= MF.size() && MF.size() <= ExtTspBlockPlacementMaxBlocks) {
+  if (3 <= MF.size() && MF.size() <= ExtTspBlockPlacementMaxBlocks)
     UseExtTspForSize = OptForSize && ApplyExtTspForSize;
-    UseExtTspForPerf =
-        !UseExtTspForSize && EnableExtTspBlockPlacement &&
-        (ApplyExtTspWithoutProfile || MF.getFunction().hasProfileData());
-  }
 
   // Apply tail duplication.
   if (allowTailDupPlacement(*F)) {

@@ -14,19 +14,13 @@
 #define LLVM_TRANSFORMS_UTILS_SIZEOPTS_H
 
 #include "llvm/Analysis/ProfileSummaryInfo.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
-LLVM_ABI extern cl::opt<bool> EnablePGSO;
-LLVM_ABI extern cl::opt<bool> PGSOLargeWorkingSetSizeOnly;
-LLVM_ABI extern cl::opt<bool> PGSOColdCodeOnly;
-LLVM_ABI extern cl::opt<bool> PGSOColdCodeOnlyForInstrPGO;
-LLVM_ABI extern cl::opt<bool> PGSOColdCodeOnlyForSamplePGO;
-LLVM_ABI extern cl::opt<bool> PGSOColdCodeOnlyForPartialSamplePGO;
-LLVM_ABI extern cl::opt<bool> ForcePGSO;
-LLVM_ABI extern cl::opt<int> PgsoCutoffInstrProf;
-LLVM_ABI extern cl::opt<int> PgsoCutoffSampleProf;
+// The profile summary cutoffs of the profile guided size optimizations for
+// instrumentation and sample profiles.
+inline constexpr int PgsoCutoffInstrProf = 950000;
+inline constexpr int PgsoCutoffSampleProf = 990000;
 
 class BasicBlock;
 class BlockFrequencyInfo;
@@ -38,14 +32,9 @@ enum class PGSOQueryType {
   Other,  // Others.
 };
 
+// Unless the working set is large, only cold code is optimized for size.
 static inline bool isPGSOColdCodeOnly(ProfileSummaryInfo *PSI) {
-  return PGSOColdCodeOnly ||
-         (PSI->hasInstrumentationProfile() && PGSOColdCodeOnlyForInstrPGO) ||
-         (PSI->hasSampleProfile() &&
-          ((!PSI->hasPartialSampleProfile() && PGSOColdCodeOnlyForSamplePGO) ||
-           (PSI->hasPartialSampleProfile() &&
-            PGSOColdCodeOnlyForPartialSamplePGO))) ||
-         (PGSOLargeWorkingSetSizeOnly && !PSI->hasLargeWorkingSetSize());
+  return !PSI->hasLargeWorkingSetSize();
 }
 
 template <typename FuncT, typename BFIT>
@@ -53,10 +42,6 @@ bool shouldFuncOptimizeForSizeImpl(const FuncT *F, ProfileSummaryInfo *PSI,
                                    BFIT *BFI, PGSOQueryType QueryType) {
   assert(F);
   if (!PSI || !BFI || !PSI->hasProfileSummary())
-    return false;
-  if (ForcePGSO)
-    return true;
-  if (!EnablePGSO)
     return false;
   if (isPGSOColdCodeOnly(PSI))
     return PSI->isFunctionColdInCallGraph(F, *BFI);
@@ -74,10 +59,6 @@ bool shouldOptimizeForSizeImpl(BlockTOrBlockFreq BBOrBlockFreq,
                                ProfileSummaryInfo *PSI, BFIT *BFI,
                                PGSOQueryType QueryType) {
   if (!PSI || !BFI || !PSI->hasProfileSummary())
-    return false;
-  if (ForcePGSO)
-    return true;
-  if (!EnablePGSO)
     return false;
   if (isPGSOColdCodeOnly(PSI))
     return PSI->isColdBlock(BBOrBlockFreq, BFI);

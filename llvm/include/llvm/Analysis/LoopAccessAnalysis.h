@@ -41,8 +41,6 @@ struct VectorizerParams {
   LLVM_ABI static ElementCount VectorizationFactor;
   /// Interleave factor as overridden by the user.
   LLVM_ABI static unsigned VectorizationInterleave;
-  /// True if force-vector-interleave was specified by the user.
-  LLVM_ABI static bool isInterleaveForced();
 
   /// \When performing memory disambiguation checks at runtime do not
   /// make more than this number of comparisons.

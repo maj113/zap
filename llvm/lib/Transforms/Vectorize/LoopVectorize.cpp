@@ -168,12 +168,9 @@ using namespace LoopVectorizationUtils;
 const char VerboseDebug[] = DEBUG_TYPE "-verbose";
 #endif
 
-static cl::opt<ElementCount> EpilogueVectorizationForceVF(
-    "epilogue-vectorization-force-VF", cl::init(ElementCount::getFixed(1)),
-    cl::Hidden,
-    cl::desc("When epilogue vectorization is enabled, and a value greater than "
-             "1 is specified, forces the given VF for all applicable epilogue "
-             "loops. Note: This allows all scalable VFs >= vscale x 1."));
+// The forced VF of epilogue loops; VF=1 (scalar) forces none.
+static constexpr ElementCount EpilogueVectorizationForceVF =
+    ElementCount::getFixed(1);
 
 // Returns true if the epilogue VF has been set to a non-zero value other than
 // VF=1 (scalar).

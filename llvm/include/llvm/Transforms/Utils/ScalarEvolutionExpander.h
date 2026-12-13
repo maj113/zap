@@ -23,12 +23,12 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/ValueHandle.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/InstructionCost.h"
 
 namespace llvm {
-LLVM_ABI extern cl::opt<unsigned> SCEVCheapExpansionBudget;
+/// The budget of a SCEV expansion that is considered cheap.
+inline constexpr unsigned SCEVCheapExpansionBudget = 4;
 
 /// struct for holding enough information to help calculate the cost of the
 /// given SCEV when expanded into IR.

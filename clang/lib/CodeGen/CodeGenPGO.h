@@ -31,7 +31,6 @@ private:
   std::string FuncName;
   llvm::GlobalVariable *FuncNameVar;
 
-  std::array <unsigned, llvm::IPVK_Last + 1> NumValueSites;
   unsigned NumRegionCounters;
   uint64_t FunctionHash;
   std::unique_ptr<llvm::DenseMap<const Stmt *, CounterPair>> RegionCounterMap;
@@ -42,8 +41,8 @@ private:
 
 public:
   CodeGenPGO(CodeGenModule &CGModule)
-      : CGM(CGModule), FuncNameVar(nullptr), NumValueSites({{0}}),
-        NumRegionCounters(0), FunctionHash(0), CurrentRegionCount(0) {}
+      : CGM(CGModule), FuncNameVar(nullptr), NumRegionCounters(0),
+        FunctionHash(0), CurrentRegionCount(0) {}
 
   /// Whether or not we have PGO region data for the current function. This is
   /// false both when we have no data at all and when our data has been
@@ -81,11 +80,7 @@ public:
   /// generates global variables or associates PGO data with each of the
   /// counters depending on whether we are generating or using instrumentation.
   void assignRegionCounters(GlobalDecl GD, llvm::Function *Fn);
-  // Insert instrumentation or attach profile metadata at value sites
-  void valueProfile(CGBuilderTy &Builder, uint32_t ValueKind,
-                    llvm::Instruction *ValueSite, llvm::Value *ValuePtr);
-
-  // Set a module flag indicating if value profiling is enabled.
+  // Set a module flag indicating that value profiling is disabled.
   void setValueProfilingFlag(llvm::Module &M);
 
 private:

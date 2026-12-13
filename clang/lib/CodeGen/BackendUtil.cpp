@@ -60,23 +60,6 @@
 using namespace clang;
 using namespace llvm;
 
-namespace llvm {
-// Experiment to mark cold functions as optsize/minsize/optnone.
-// TODO: remove once this is exposed as a proper driver flag.
-static cl::opt<PGOOptions::ColdFuncOpt> ClPGOColdFuncAttr(
-    "pgo-cold-func-opt", cl::init(PGOOptions::ColdFuncOpt::Default), cl::Hidden,
-    cl::desc(
-        "Function attribute to apply to cold functions as determined by PGO"),
-    cl::values(clEnumValN(PGOOptions::ColdFuncOpt::Default, "default",
-                          "Default (no attribute)"),
-               clEnumValN(PGOOptions::ColdFuncOpt::OptSize, "optsize",
-                          "Mark cold functions with optsize."),
-               clEnumValN(PGOOptions::ColdFuncOpt::MinSize, "minsize",
-                          "Mark cold functions with minsize."),
-               clEnumValN(PGOOptions::ColdFuncOpt::OptNone, "optnone",
-                          "Mark cold functions with optnone.")));
-} // namespace llvm
-
 // Path and name of file used for profile generation
 static std::string
 getProfileGenName(const cl::LibraryOptionsContext &LibraryOptions,
@@ -447,7 +430,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
     // -fprofile-generate.
     PGOOpt = PGOOptions(getProfileGenName(LibraryOptions, CodeGenOpts), "", "",
                         /*MemoryProfile=*/"", PGOOptions::IRInstr,
-                        PGOOptions::NoCSAction, ClPGOColdFuncAttr,
+                        PGOOptions::NoCSAction, PGOOptions::ColdFuncOpt::Default,
                         CodeGenOpts.DebugInfoForProfiling,
                         /*PseudoProbeForProfiling=*/false,
                         CodeGenOpts.AtomicProfileUpdate);
@@ -458,11 +441,13 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
     PGOOpt = PGOOptions(CodeGenOpts.ProfileInstrumentUsePath, "",
                         CodeGenOpts.ProfileRemappingFile,
                         /*MemoryProfile=*/"", PGOOptions::IRUse, CSAction,
-                        ClPGOColdFuncAttr, CodeGenOpts.DebugInfoForProfiling);
+                        PGOOptions::ColdFuncOpt::Default,
+                        CodeGenOpts.DebugInfoForProfiling);
   } else if (CodeGenOpts.DebugInfoForProfiling)
     // -fdebug-info-for-profiling
     PGOOpt = PGOOptions("", "", "", /*MemoryProfile=*/"", PGOOptions::NoAction,
-                        PGOOptions::NoCSAction, ClPGOColdFuncAttr, true);
+                        PGOOptions::NoCSAction, PGOOptions::ColdFuncOpt::Default,
+                        true);
 
   // Check to see if we want to generate a CS profile.
   if (CodeGenOpts.hasProfileCSIRInstr()) {
@@ -478,7 +463,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
       PGOOpt = PGOOptions(
           "", getProfileGenName(LibraryOptions, CodeGenOpts), "",
           /*MemoryProfile=*/"", PGOOptions::NoAction, PGOOptions::CSIRInstr,
-          ClPGOColdFuncAttr, CodeGenOpts.DebugInfoForProfiling);
+          PGOOptions::ColdFuncOpt::Default, CodeGenOpts.DebugInfoForProfiling);
   }
   if (TM)
     TM->setPGOOption(PGOOpt);

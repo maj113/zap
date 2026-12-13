@@ -141,8 +141,6 @@ static constexpr unsigned MaxLoopHeaderThreadingSearchBlocks = 1024;
 
 static constexpr unsigned MaxJumpThreadingLiveBlocks = 24;
 
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-
 } // end namespace llvm
 
 namespace {
@@ -5028,8 +5026,7 @@ bool SimplifyCFGOpt::simplifySwitchOnSelectRemap(SwitchInst *SI,
     uint64_t SelectTotalWeight = SelectTrueWeight + SelectFalseWeight;
     if (Negate)
       std::swap(SelectTrueWeight, SelectFalseWeight);
-    if (SwitchHasBranchWeights && SelectHasBranchWeights &&
-        !ProfcheckDisableMetadataFixes) {
+    if (SwitchHasBranchWeights && SelectHasBranchWeights) {
       // We update the branch weights by subtracting P(x=C) from the probability
       // of case K in the switch (what C redirect to before the transformation),
       // plugging the probability for case C into the switch (which we derive
@@ -7776,8 +7773,7 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
   // need a range check), and we need a mask check, we split the default case
   // into two different cases for which we cannot infer branch weights.
   // Otherwise we have a single branch for which we can infer branch weights.
-  if ((NeedMask && !IsFullyCoveredLookupTable) &&
-      !ProfcheckDisableMetadataFixes)
+  if (NeedMask && !IsFullyCoveredLookupTable)
     setExplicitlyUnknownBranchWeightsIfProfiled(*CondBranch, DEBUG_TYPE);
   else if (HasBranchWeights)
     setFittedBranchWeights(*CondBranch, {ToLookupWeight, ToDefaultWeight},

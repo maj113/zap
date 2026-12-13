@@ -39,10 +39,6 @@ using namespace PatternMatch;
 
 #define DEBUG_TYPE "instcombine"
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 namespace {
 
   /// Class representing coefficient of floating-point addend.
@@ -3284,7 +3280,7 @@ Instruction *InstCombinerImpl::visitFNeg(UnaryOperator &I) {
       Value *NegY = Builder.CreateFNegFMF(Y, &I, Y->getName() + ".neg");
       SelectInst *NewSel = SelectInst::Create(
           Cond, P, NegY, "", nullptr,
-          ProfcheckDisableMetadataFixes ? nullptr : cast<SelectInst>(Op));
+          cast<SelectInst>(Op));
       propagateSelectFMF(NewSel, P == Y);
       return NewSel;
     }
@@ -3294,7 +3290,7 @@ Instruction *InstCombinerImpl::visitFNeg(UnaryOperator &I) {
       Value *NegX = Builder.CreateFNegFMF(X, &I, X->getName() + ".neg");
       SelectInst *NewSel = SelectInst::Create(
           Cond, NegX, P, "", nullptr,
-          ProfcheckDisableMetadataFixes ? nullptr : cast<SelectInst>(Op));
+          cast<SelectInst>(Op));
       propagateSelectFMF(NewSel, P == X);
       return NewSel;
     }
@@ -3306,7 +3302,7 @@ Instruction *InstCombinerImpl::visitFNeg(UnaryOperator &I) {
       Value *NegY = Builder.CreateFNegFMF(Y, &I, Y->getName() + ".neg");
       SelectInst *NewSel = SelectInst::Create(
           Cond, NegX, NegY, "", nullptr,
-          ProfcheckDisableMetadataFixes ? nullptr : cast<SelectInst>(Op));
+          cast<SelectInst>(Op));
       propagateSelectFMF(NewSel, /*CommonOperand=*/true);
       return NewSel;
     }

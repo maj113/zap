@@ -3139,7 +3139,7 @@ Value *InstCombiner::getFreelyInvertedImpl(Value *V, bool WillInvertAllUses,
       if (IsLogical) {
         Value *InvertedLogicalOp = Builder->CreateLogicalOp(
             Opcode, NotA, NotB, "",
-            ProfcheckDisableMetadataFixes ? nullptr : dyn_cast<SelectInst>(V));
+            dyn_cast<SelectInst>(V));
         if (auto *SI = dyn_cast<SelectInst>(InvertedLogicalOp))
           SI->swapProfMetadata();
         return InvertedLogicalOp;
@@ -4717,7 +4717,7 @@ static Value *foldFrexpOfSelect(ExtractValueInst &EV, IntrinsicInst *FrexpCall,
   Value *NewSel = Builder.CreateSelectFMF(
       Cond, ConstIsTrue ? ConstantMantissa : NewEV,
       ConstIsTrue ? NewEV : ConstantMantissa, SelectInst, "select.frexp",
-      ProfcheckDisableMetadataFixes ? nullptr : SelectInst);
+      SelectInst);
   return NewSel;
 }
 Instruction *InstCombinerImpl::visitExtractValueInst(ExtractValueInst &EV) {

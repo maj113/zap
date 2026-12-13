@@ -114,7 +114,7 @@ static Value *foldMulSelectToNegate(BinaryOperator &I,
     bool HasAnyNoWrap = I.hasNoSignedWrap() || I.hasNoUnsignedWrap();
     Value *Neg = Builder.CreateNeg(OtherOp, "", HasAnyNoWrap);
     return Builder.CreateSelect(Cond, OtherOp, Neg, "",
-                                ProfcheckDisableMetadataFixes ? nullptr : SI);
+                                SI);
   }
   // mul (select Cond, -1, 1), OtherOp --> select Cond, -OtherOp, OtherOp
   // mul OtherOp, (select Cond, -1, 1) --> select Cond, -OtherOp, OtherOp
@@ -124,7 +124,7 @@ static Value *foldMulSelectToNegate(BinaryOperator &I,
     bool HasAnyNoWrap = I.hasNoSignedWrap() || I.hasNoUnsignedWrap();
     Value *Neg = Builder.CreateNeg(OtherOp, "", HasAnyNoWrap);
     return Builder.CreateSelect(Cond, Neg, OtherOp, "",
-                                ProfcheckDisableMetadataFixes ? nullptr : SI);
+                                SI);
   }
 
   // fmul (select Cond, 1.0, -1.0), OtherOp --> select Cond, OtherOp, -OtherOp
@@ -135,7 +135,7 @@ static Value *foldMulSelectToNegate(BinaryOperator &I,
                          m_Value(OtherOp))))
     return Builder.CreateSelectFMF(
         Cond, OtherOp, Builder.CreateFNegFMF(OtherOp, &I), &I, "",
-        ProfcheckDisableMetadataFixes ? nullptr : SI);
+        SI);
 
   // fmul (select Cond, -1.0, 1.0), OtherOp --> select Cond, -OtherOp, OtherOp
   // fmul OtherOp, (select Cond, -1.0, 1.0) --> select Cond, -OtherOp, OtherOp
@@ -145,7 +145,7 @@ static Value *foldMulSelectToNegate(BinaryOperator &I,
                          m_Value(OtherOp))))
     return Builder.CreateSelectFMF(
         Cond, Builder.CreateFNegFMF(OtherOp, &I), OtherOp, &I, "",
-        ProfcheckDisableMetadataFixes ? nullptr : SI);
+        SI);
 
   return nullptr;
 }

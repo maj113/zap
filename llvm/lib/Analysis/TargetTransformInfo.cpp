@@ -28,15 +28,6 @@
 using namespace llvm;
 using namespace PatternMatch;
 
-static cl::opt<unsigned> CacheLineSize(
-    "cache-line-size", cl::init(0), cl::Hidden,
-    cl::desc("Use this to override the target cache line size when "
-             "specified by the user."));
-
-static cl::opt<unsigned> MinPageSize(
-    "min-page-size", cl::init(0), cl::Hidden,
-    cl::desc("Use this to override the target's minimum page size."));
-
 namespace {
 /// No-op implementation of the TTI interface using the utility base
 /// classes.
@@ -876,8 +867,7 @@ bool TargetTransformInfo::shouldConsiderAddressTypePromotion(
 }
 
 unsigned TargetTransformInfo::getCacheLineSize() const {
-  return CacheLineSize.getNumOccurrences() > 0 ? CacheLineSize
-                                               : TTIImpl->getCacheLineSize();
+  return TTIImpl->getCacheLineSize();
 }
 
 std::optional<unsigned>
@@ -891,8 +881,7 @@ TargetTransformInfo::getCacheAssociativity(CacheLevel Level) const {
 }
 
 std::optional<unsigned> TargetTransformInfo::getMinPageSize() const {
-  return MinPageSize.getNumOccurrences() > 0 ? MinPageSize
-                                             : TTIImpl->getMinPageSize();
+  return TTIImpl->getMinPageSize();
 }
 
 unsigned TargetTransformInfo::getPrefetchDistance() const {
