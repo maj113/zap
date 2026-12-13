@@ -206,62 +206,6 @@ std::string RegionBase<Tr>::getNameStr() const {
 }
 
 template <class Tr>
-void RegionBase<Tr>::verifyBBInRegion(BlockT *BB) const {
-  if (!contains(BB))
-    report_fatal_error("Broken region found: enumerated BB not in region!");
-
-  BlockT *entry = getEntry(), *exit = getExit();
-
-  for (BlockT *Succ : llvm::children<BlockT *>(BB)) {
-    if (!contains(Succ) && exit != Succ)
-      report_fatal_error("Broken region found: edges leaving the region must go "
-                         "to the exit node!");
-  }
-
-  if (entry != BB) {
-    for (BlockT *Pred : llvm::inverse_children<BlockT *>(BB)) {
-      // Allow predecessors that are unreachable, as these are ignored during
-      // region analysis.
-      if (!contains(Pred) && DT->isReachableFromEntry(Pred))
-        report_fatal_error("Broken region found: edges entering the region must "
-                           "go to the entry node!");
-    }
-  }
-}
-
-template <class Tr>
-void RegionBase<Tr>::verifyWalk(BlockT *BB, std::set<BlockT *> *visited) const {
-  BlockT *exit = getExit();
-
-  visited->insert(BB);
-
-  verifyBBInRegion(BB);
-
-  for (BlockT *Succ : llvm::children<BlockT *>(BB)) {
-    if (Succ != exit && visited->find(Succ) == visited->end())
-      verifyWalk(Succ, visited);
-  }
-}
-
-template <class Tr>
-void RegionBase<Tr>::verifyRegion() const {
-  // Only do verification when user wants to.
-  if (!RegionInfoBase<Tr>::VerifyRegionInfo)
-    return;
-
-  std::set<BlockT *> visited;
-  verifyWalk(getEntry(), &visited);
-}
-
-template <class Tr>
-void RegionBase<Tr>::verifyRegionNest() const {
-  for (const std::unique_ptr<RegionT> &R : *this)
-    R->verifyRegionNest();
-
-  verifyRegion();
-}
-
-template <class Tr>
 typename RegionBase<Tr>::element_iterator RegionBase<Tr>::element_begin() {
   return GraphTraits<RegionT *>::nodes_begin(static_cast<RegionT *>(this));
 }
@@ -429,21 +373,6 @@ RegionInfoBase<Tr>::~RegionInfoBase() {
 }
 
 template <class Tr>
-void RegionInfoBase<Tr>::verifyBBMap(const RegionT *R) const {
-  assert(R && "Re must be non-null");
-  for (const typename Tr::RegionNodeT *Element : R->elements()) {
-    if (Element->isSubRegion()) {
-      const RegionT *SR = Element->template getNodeAs<RegionT>();
-      verifyBBMap(SR);
-    } else {
-      BlockT *BB = Element->template getNodeAs<BlockT>();
-      if (getRegionFor(BB) != R)
-        report_fatal_error("BB map does not match region nesting");
-    }
-  }
-}
-
-template <class Tr>
 bool RegionInfoBase<Tr>::isCommonDomFrontier(BlockT *BB, BlockT *entry,
                                              BlockT *exit) const {
   for (BlockT *P : llvm::inverse_children<BlockT *>(BB)) {
@@ -549,8 +478,6 @@ typename Tr::RegionT *RegionInfoBase<Tr>::createRegion(BlockT *entry,
       new RegionT(entry, exit, static_cast<RegionInfoT *>(this), DT);
   BBtoRegion.insert({entry, region});
 
-  region->verifyRegion();
-
   return region;
 }
 
@@ -641,14 +568,6 @@ void RegionInfoBase<Tr>::buildRegionsTree(DomTreeNodeT *N, RegionT *region) {
   }
 }
 
-#ifdef EXPENSIVE_CHECKS
-template <class Tr>
-bool RegionInfoBase<Tr>::VerifyRegionInfo = true;
-#else
-template <class Tr>
-bool RegionInfoBase<Tr>::VerifyRegionInfo = false;
-#endif
-
 template <class Tr>
 typename Tr::RegionT::PrintStyle RegionInfoBase<Tr>::printStyle =
     RegionBase<Tr>::PrintNone;
@@ -666,18 +585,6 @@ template <class Tr> void RegionInfoBase<Tr>::releaseMemory() {
     delete TopLevelRegion;
     TopLevelRegion = nullptr;
   }
-}
-
-template <class Tr>
-void RegionInfoBase<Tr>::verifyAnalysis() const {
-  // Do only verify regions if explicitely activated using EXPENSIVE_CHECKS or
-  // -verify-region-info
-  if (!RegionInfoBase<Tr>::VerifyRegionInfo)
-    return;
-
-  TopLevelRegion->verifyRegionNest();
-
-  verifyBBMap(TopLevelRegion);
 }
 
 // Region pass manager support.

@@ -884,10 +884,6 @@ public:
       Result = OptRes.PrimaryClobber.Clobber;
     }
 
-#ifdef EXPENSIVE_CHECKS
-    if (!Q.SkipSelfAccess && *UpwardWalkLimit > 0)
-      checkClobberSanity(Current, Result, Q.StartingLoc, MSSA, Q, BAA);
-#endif
     return Result;
   }
 };

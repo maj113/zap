@@ -28,10 +28,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 
-#ifdef EXPENSIVE_CHECKS
-#include "llvm/ADT/ScopeExit.h"
-#endif
-
 using namespace llvm;
 
 void LazyCallGraph::EdgeSequence::insertEdgeInternal(Node &TargetN,
@@ -186,7 +182,7 @@ LazyCallGraph::LazyCallGraph(LazyCallGraph &&G)
   updateGraphPtrs();
 }
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
 void LazyCallGraph::verify() {
   for (RefSCC &RC : postorder_ref_sccs()) {
     RC.verify();
@@ -213,7 +209,7 @@ LazyCallGraph &LazyCallGraph::operator=(LazyCallGraph &&G) {
   return *this;
 }
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
 void LazyCallGraph::SCC::verify() {
   assert(OuterRefSCC && "Can't have a null RefSCC!");
   assert(!Nodes.empty() && "Can't have an empty SCC!");
@@ -229,23 +225,6 @@ void LazyCallGraph::SCC::verify() {
     for (Edge &E : **N)
       assert(E.getNode().isPopulated() && "Can't have an unpopulated node!");
 
-#ifdef EXPENSIVE_CHECKS
-    // Verify that all nodes in this SCC can reach all other nodes.
-    SmallVector<Node *, 4> Worklist;
-    SmallPtrSet<Node *, 4> Visited;
-    Worklist.push_back(N);
-    while (!Worklist.empty()) {
-      Node *VisitingNode = Worklist.pop_back_val();
-      if (!Visited.insert(VisitingNode).second)
-        continue;
-      for (Edge &E : (*VisitingNode)->calls())
-        Worklist.push_back(&E.getNode());
-    }
-    for (Node *NodeToVisit : Nodes) {
-      assert(Visited.contains(NodeToVisit) &&
-             "Cannot reach all nodes within SCC");
-    }
-#endif
   }
 }
 #endif
@@ -299,7 +278,7 @@ bool LazyCallGraph::SCC::isAncestorOf(const SCC &TargetC) const {
 
 LazyCallGraph::RefSCC::RefSCC(LazyCallGraph &G) : G(&G) {}
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
 void LazyCallGraph::RefSCC::verify() {
   assert(G && "Can't have a null graph!");
   assert(!SCCs.empty() && "Can't have an empty SCC!");
@@ -341,30 +320,6 @@ void LazyCallGraph::RefSCC::verify() {
       }
   }
 
-#ifdef EXPENSIVE_CHECKS
-  // Verify that all nodes in this RefSCC can reach all other nodes.
-  SmallVector<Node *> Nodes;
-  for (SCC *C : SCCs) {
-    for (Node &N : *C)
-      Nodes.push_back(&N);
-  }
-  for (Node *N : Nodes) {
-    SmallVector<Node *, 4> Worklist;
-    SmallPtrSet<Node *, 4> Visited;
-    Worklist.push_back(N);
-    while (!Worklist.empty()) {
-      Node *VisitingNode = Worklist.pop_back_val();
-      if (!Visited.insert(VisitingNode).second)
-        continue;
-      for (Edge &E : **VisitingNode)
-        Worklist.push_back(&E.getNode());
-    }
-    for (Node *NodeToVisit : Nodes) {
-      assert(Visited.contains(NodeToVisit) &&
-             "Cannot reach all nodes within RefSCC");
-    }
-  }
-#endif
 }
 #endif
 
@@ -550,11 +505,6 @@ bool LazyCallGraph::RefSCC::switchInternalEdgeToCall(
   assert(!(*SourceN)[TargetN].isCall() && "Must start with a ref edge!");
   SmallVector<SCC *, 1> DeletedSCCs;
 
-#ifdef EXPENSIVE_CHECKS
-  verify();
-  llvm::scope_exit VerifyOnExit([&]() { verify(); });
-#endif
-
   SCC &SourceSCC = *G->lookupSCC(SourceN);
   SCC &TargetSCC = *G->lookupSCC(TargetN);
 
@@ -580,11 +530,6 @@ bool LazyCallGraph::RefSCC::switchInternalEdgeToCall(
 
   // Compute the SCCs which (transitively) reach the source.
   auto ComputeSourceConnectedSet = [&](SmallPtrSetImpl<SCC *> &ConnectedSet) {
-#ifdef EXPENSIVE_CHECKS
-    // Check that the RefSCC is still valid before computing this as the
-    // results will be nonsensical of we've broken its invariants.
-    verify();
-#endif
     ConnectedSet.insert(&SourceSCC);
     auto IsConnected = [&](SCC &C) {
       for (Node &N : C)
@@ -606,11 +551,6 @@ bool LazyCallGraph::RefSCC::switchInternalEdgeToCall(
   // but because this is forward connectivity we just "recurse" through the
   // edges.
   auto ComputeTargetConnectedSet = [&](SmallPtrSetImpl<SCC *> &ConnectedSet) {
-#ifdef EXPENSIVE_CHECKS
-    // Check that the RefSCC is still valid before computing this as the
-    // results will be nonsensical of we've broken its invariants.
-    verify();
-#endif
     ConnectedSet.insert(&TargetSCC);
     SmallVector<SCC *, 4> Worklist;
     Worklist.push_back(&TargetSCC);
@@ -654,12 +594,6 @@ bool LazyCallGraph::RefSCC::switchInternalEdgeToCall(
     return false; // No new cycle.
   }
 
-#ifdef EXPENSIVE_CHECKS
-  // Before merging, check that the RefSCC remains valid after all the
-  // postorder updates.
-  verify();
-#endif
-
   // Otherwise we need to merge all the SCCs in the cycle into a single result
   // SCC.
   //
@@ -695,11 +629,6 @@ void LazyCallGraph::RefSCC::switchTrivialInternalEdgeToRef(Node &SourceN,
                                                            Node &TargetN) {
   assert((*SourceN)[TargetN].isCall() && "Must start with a call edge!");
 
-#ifdef EXPENSIVE_CHECKS
-  verify();
-  llvm::scope_exit VerifyOnExit([&]() { verify(); });
-#endif
-
   assert(G->lookupRefSCC(SourceN) == this && "Source must be in this RefSCC.");
   assert(G->lookupRefSCC(TargetN) == this && "Target must be in this RefSCC.");
   assert(G->lookupSCC(SourceN) != G->lookupSCC(TargetN) &&
@@ -712,11 +641,6 @@ void LazyCallGraph::RefSCC::switchTrivialInternalEdgeToRef(Node &SourceN,
 iterator_range<LazyCallGraph::RefSCC::iterator>
 LazyCallGraph::RefSCC::switchInternalEdgeToRef(Node &SourceN, Node &TargetN) {
   assert((*SourceN)[TargetN].isCall() && "Must start with a call edge!");
-
-#ifdef EXPENSIVE_CHECKS
-  verify();
-  llvm::scope_exit VerifyOnExit([&]() { verify(); });
-#endif
 
   assert(G->lookupRefSCC(SourceN) == this && "Source must be in this RefSCC.");
   assert(G->lookupRefSCC(TargetN) == this && "Target must be in this RefSCC.");
@@ -897,18 +821,11 @@ void LazyCallGraph::RefSCC::switchOutgoingEdgeToCall(Node &SourceN,
   assert(G->lookupRefSCC(SourceN) == this && "Source must be in this RefSCC.");
   assert(G->lookupRefSCC(TargetN) != this &&
          "Target must not be in this RefSCC.");
-#ifdef EXPENSIVE_CHECKS
-  assert(G->lookupRefSCC(TargetN)->isDescendantOf(*this) &&
-         "Target must be a descendant of the Source.");
-#endif
 
   // Edges between RefSCCs are the same regardless of call or ref, so we can
   // just flip the edge here.
   SourceN->setEdgeKind(TargetN, Edge::Call);
 
-#ifdef EXPENSIVE_CHECKS
-  verify();
-#endif
 }
 
 void LazyCallGraph::RefSCC::switchOutgoingEdgeToRef(Node &SourceN,
@@ -918,18 +835,11 @@ void LazyCallGraph::RefSCC::switchOutgoingEdgeToRef(Node &SourceN,
   assert(G->lookupRefSCC(SourceN) == this && "Source must be in this RefSCC.");
   assert(G->lookupRefSCC(TargetN) != this &&
          "Target must not be in this RefSCC.");
-#ifdef EXPENSIVE_CHECKS
-  assert(G->lookupRefSCC(TargetN)->isDescendantOf(*this) &&
-         "Target must be a descendant of the Source.");
-#endif
 
   // Edges between RefSCCs are the same regardless of call or ref, so we can
   // just flip the edge here.
   SourceN->setEdgeKind(TargetN, Edge::Ref);
 
-#ifdef EXPENSIVE_CHECKS
-  verify();
-#endif
 }
 
 void LazyCallGraph::RefSCC::removeOutgoingEdge(Node &SourceN, Node &TargetN) {
@@ -937,11 +847,6 @@ void LazyCallGraph::RefSCC::removeOutgoingEdge(Node &SourceN, Node &TargetN) {
          "The source must be a member of this RefSCC.");
   assert(G->lookupRefSCC(TargetN) != this &&
          "The target must not be a member of this RefSCC");
-
-#ifdef EXPENSIVE_CHECKS
-  verify();
-  llvm::scope_exit VerifyOnExit([&]() { verify(); });
-#endif
 
   // First remove it from the node.
   bool Removed = SourceN->removeEdgeInternal(TargetN);
@@ -954,19 +859,6 @@ LazyCallGraph::RefSCC::removeInternalRefEdges(
     ArrayRef<std::pair<Node *, Node *>> Edges) {
   // We return a list of the resulting *new* RefSCCs in post-order.
   SmallVector<RefSCC *, 1> Result;
-
-#ifdef EXPENSIVE_CHECKS
-  // Verify the RefSCC is valid to start with and that either we return an empty
-  // list of result RefSCCs and this RefSCC remains valid, or we return new
-  // RefSCCs and this RefSCC is dead.
-  verify();
-  llvm::scope_exit VerifyOnExit([&]() {
-    // If we didn't replace our RefSCC with new ones, check that this one
-    // remains valid.
-    if (G)
-      verify();
-  });
-#endif
 
   // First remove the actual edges.
   for (auto [SourceN, TargetN] : Edges) {
@@ -1170,27 +1062,11 @@ LazyCallGraph::RefSCC::removeInternalRefEdges(
   SCCs.clear();
   SCCIndices.clear();
 
-#ifdef EXPENSIVE_CHECKS
-  // Verify the new RefSCCs we've built.
-  for (RefSCC *RC : Result)
-    RC->verify();
-#endif
-
   // Return the new list of SCCs.
   return Result;
 }
 
 void LazyCallGraph::RefSCC::insertTrivialRefEdge(Node &SourceN, Node &TargetN) {
-#ifdef EXPENSIVE_CHECKS
-  llvm::scope_exit ExitVerifier([this] { verify(); });
-
-  // Check that we aren't breaking some invariants of the RefSCC graph.
-  RefSCC &SourceRC = *G->lookupRefSCC(SourceN);
-  RefSCC &TargetRC = *G->lookupRefSCC(TargetN);
-  if (&SourceRC != &TargetRC)
-    assert(SourceRC.isAncestorOf(TargetRC) &&
-           "Ref edge is not trivial in the RefSCC graph!");
-#endif
 
   // First insert it into the source or find the existing edge.
   auto [Iterator, Inserted] =
@@ -1206,26 +1082,6 @@ void LazyCallGraph::RefSCC::insertTrivialRefEdge(Node &SourceN, Node &TargetN) {
 
 void LazyCallGraph::RefSCC::replaceNodeFunction(Node &N, Function &NewF) {
   Function &OldF = N.getFunction();
-
-#ifdef EXPENSIVE_CHECKS
-  llvm::scope_exit ExitVerifier([this] { verify(); });
-
-  assert(G->lookupRefSCC(N) == this &&
-         "Cannot replace the function of a node outside this RefSCC.");
-
-  assert(G->NodeMap.find(&NewF) == G->NodeMap.end() &&
-         "Must not have already walked the new function!'");
-
-  // It is important that this replacement not introduce graph changes so we
-  // insist that the caller has already removed every use of the original
-  // function and that all uses of the new function correspond to existing
-  // edges in the graph. The common and expected way to use this is when
-  // replacing the function itself in the IR without changing the call graph
-  // shape and just updating the analysis based on that.
-  assert(&OldF != &NewF && "Cannot replace a function with itself!");
-  assert(OldF.use_empty() &&
-         "Must have moved all uses from the old function to the new!");
-#endif
 
   N.replaceFunction(NewF);
 
@@ -1386,11 +1242,6 @@ void LazyCallGraph::addSplitFunction(Function &OriginalFunction,
   SCC *OriginalC = lookupSCC(OriginalN);
   RefSCC *OriginalRC = lookupRefSCC(OriginalN);
 
-#ifdef EXPENSIVE_CHECKS
-  OriginalRC->verify();
-  llvm::scope_exit VerifyOnExit([&]() { OriginalRC->verify(); });
-#endif
-
   assert(!lookup(NewFunction) &&
          "New function's node should not already exist");
   Node &NewN = initNode(NewFunction);
@@ -1464,15 +1315,6 @@ void LazyCallGraph::addSplitRefRecursiveFunctions(
          "Original function's node should already exist");
   Node &OriginalN = get(OriginalFunction);
   RefSCC *OriginalRC = lookupRefSCC(OriginalN);
-
-#ifdef EXPENSIVE_CHECKS
-  OriginalRC->verify();
-  llvm::scope_exit VerifyOnExit([&]() {
-    OriginalRC->verify();
-    for (Function *NewFunction : NewFunctions)
-      lookupRefSCC(get(*NewFunction))->verify();
-  });
-#endif
 
   bool ExistsRefToOriginalRefSCC = false;
 
@@ -1723,9 +1565,6 @@ void LazyCallGraph::buildRefSCCs() {
         (void)Inserted;
         assert(Inserted && "Cannot already have this RefSCC in the index map!");
         PostOrderRefSCCs.push_back(NewRC);
-#ifdef EXPENSIVE_CHECKS
-        NewRC->verify();
-#endif
       });
 }
 

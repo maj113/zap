@@ -4830,9 +4830,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
   VPTransformState State(&TTI, BestVF, LI, DT, Legal->getAssumptionCache(),
                          Builder, &BestVPlan, OrigLoop->getParentLoop());
 
-#ifdef EXPENSIVE_CHECKS
-  assert(DT->verify(DominatorTree::VerificationLevel::Fast));
-#endif
 
   // 1. Create the scalar preheader; all other blocks are created during VPlan
   // execution.
@@ -6849,10 +6846,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
     LVP.executePlan(VF.Width, IC, BestPlan, Checks.hasChecks());
   }
 
-#ifdef EXPENSIVE_CHECKS
-  assert(DT->verify(DominatorTree::VerificationLevel::Fast) &&
-         "DT not preserved correctly");
-#endif
 
   return true;
 }

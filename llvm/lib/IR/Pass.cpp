@@ -25,10 +25,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 
-#ifdef EXPENSIVE_CHECKS
-#include "llvm/IR/StructuralHash.h"
-#endif
-
 using namespace llvm;
 
 //===----------------------------------------------------------------------===//
@@ -112,16 +108,6 @@ void Pass::setResolver(AnalysisResolver *AR) {
 void Pass::print(raw_ostream &OS, const Module *) const {
   OS << "Pass::print not implemented for pass: '" << getPassName() << "'!\n";
 }
-
-#ifdef EXPENSIVE_CHECKS
-uint64_t Pass::structuralHash(Module &M) const {
-  return StructuralHash(M, true);
-}
-
-uint64_t Pass::structuralHash(Function &F) const {
-  return StructuralHash(F, true);
-}
-#endif
 
 //===----------------------------------------------------------------------===//
 // ImmutablePass Implementation

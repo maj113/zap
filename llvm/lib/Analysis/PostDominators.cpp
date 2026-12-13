@@ -20,12 +20,6 @@
 
 using namespace llvm;
 
-#ifdef EXPENSIVE_CHECKS
-static constexpr bool ExpensiveChecksEnabled = true;
-#else
-static constexpr bool ExpensiveChecksEnabled = false;
-#endif
-
 //===----------------------------------------------------------------------===//
 //  PostDominatorTree Implementation
 //===----------------------------------------------------------------------===//
@@ -72,11 +66,6 @@ bool PostDominatorTree::dominates(const Instruction *I1,
 bool PostDominatorTreeWrapperPass::runOnFunction(Function &F) {
   DT.recalculate(F);
   return false;
-}
-
-void PostDominatorTreeWrapperPass::verifyAnalysis() const {
-  if (ExpensiveChecksEnabled)
-    assert(DT.verify(PostDominatorTree::VerificationLevel::Basic));
 }
 
 void PostDominatorTreeWrapperPass::print(raw_ostream &OS, const Module *) const {

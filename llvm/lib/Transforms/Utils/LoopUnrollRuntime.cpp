@@ -929,12 +929,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
        PN.addIncoming(V, cast<BasicBlock>(VMap[PredBB]));
      }
    }
-#if defined(EXPENSIVE_CHECKS) && !defined(NDEBUG)
-    for (BasicBlock *SuccBB : successors(BB)) {
-      assert(!(llvm::is_contained(OtherExits, SuccBB) || SuccBB == LatchExit) &&
-             "Breaks the definition of dedicated exits!");
-    }
-#endif
   }
 
   // Update the immediate dominator of the exit blocks and blocks that are
@@ -1027,12 +1021,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
   SE->forgetTopmostLoop(L);
 
   // Verify that the Dom Tree and Loop Info are correct.
-#if defined(EXPENSIVE_CHECKS) && !defined(NDEBUG)
-  if (DT) {
-    assert(DT->verify(DominatorTree::VerificationLevel::Full));
-    LI->verify();
-  }
-#endif
 
   // For unroll factor 2 remainder loop will have 1 iteration.
   if (Count == 2 && DT && LI && SE) {

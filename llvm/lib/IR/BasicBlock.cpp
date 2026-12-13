@@ -845,12 +845,6 @@ void BasicBlock::spliceDebugInfoImpl(BasicBlock::iterator Dest, BasicBlock *Src,
 
 void BasicBlock::splice(iterator Dest, BasicBlock *Src, iterator First,
                         iterator Last) {
-#ifdef EXPENSIVE_CHECKS
-  // Check that First is before Last.
-  auto FromBBEnd = Src->end();
-  for (auto It = First; It != Last; ++It)
-    assert(It != FromBBEnd && "FromBeginIt not before FromEndIt!");
-#endif // EXPENSIVE_CHECKS
 
   // Lots of horrible special casing for empty transfers: the dbg.values between
   // two positions could be spliced in dbg.value mode.

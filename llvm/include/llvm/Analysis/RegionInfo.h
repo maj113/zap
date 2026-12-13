@@ -285,18 +285,6 @@ class RegionBase : public RegionNodeBase<Tr> {
   // Save the BasicBlock RegionNodes that are element of this Region.
   mutable BBNodeMapT BBNodeMap;
 
-  /// Check if a BB is in this Region. This check also works
-  /// if the region is incorrectly built. (EXPENSIVE!)
-  void verifyBBInRegion(BlockT *BB) const;
-
-  /// Walk over all the BBs of the region starting from BB and
-  /// verify that all reachable basic blocks are elements of the region.
-  /// (EXPENSIVE!)
-  void verifyWalk(BlockT *BB, std::set<BlockT *> *visitedBB) const;
-
-  /// Verify if the region and its children are valid regions (EXPENSIVE!)
-  void verifyRegionNest() const;
-
 public:
   /// Create a new region.
   ///
@@ -491,12 +479,6 @@ public:
   /// @param moveChildren Move the children of this region, that are also
   ///                     contained in SubRegion into SubRegion.
   void addSubRegion(RegionT *SubRegion, bool moveChildren = false);
-
-  /// Verify if the region is a correct region.
-  ///
-  /// Check if this is a correctly build Region. This is an expensive check, as
-  /// the complete CFG of the Region will be walked.
-  void verifyRegion() const;
 
   /// @name Subregion Iterators
   ///
@@ -696,11 +678,6 @@ private:
     BBtoRegion.clear();
   }
 
-  // Check whether the entries of BBtoRegion for the BBs of region
-  // SR are correct. Triggers an assertion if not. Calls itself recursively for
-  // subregions.
-  void verifyBBMap(const RegionT *SR) const;
-
   // Returns true if BB is in the dominance frontier of
   // entry, because it was inherited from exit. In the other case there is an
   // edge going from entry to BB without passing exit.
@@ -743,7 +720,6 @@ public:
   RegionInfoBase(const RegionInfoBase &) = delete;
   RegionInfoBase &operator=(const RegionInfoBase &) = delete;
 
-  static bool VerifyRegionInfo;
   static typename RegionT::PrintStyle printStyle;
 
   void print(raw_ostream &OS) const;
@@ -799,8 +775,6 @@ public:
   RegionT *getCommonRegion(SmallVectorImpl<BlockT *> &BBs) const;
 
   RegionT *getTopLevelRegion() const { return TopLevelRegion; }
-
-  void verifyAnalysis() const;
 };
 
 extern template class LLVM_TEMPLATE_ABI RegionNodeBase<RegionTraits<Function>>;

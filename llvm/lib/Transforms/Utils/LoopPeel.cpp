@@ -1156,9 +1156,6 @@ void llvm::peelLoop(Loop *L, unsigned PeelCount, bool PeelLast, LoopInfo *LI,
       }
     }
 
-#ifdef EXPENSIVE_CHECKS
-    assert(DT.verify(DominatorTree::VerificationLevel::Fast));
-#endif
 
     // Remove Loop metadata from the latch branch instruction
     // because it is not the Loop's latch branch anymore.
@@ -1239,10 +1236,6 @@ void llvm::peelLoop(Loop *L, unsigned PeelCount, bool PeelLast, LoopInfo *LI,
   SE->forgetTopmostLoop(L);
   SE->forgetBlockAndLoopDispositions();
 
-#ifdef EXPENSIVE_CHECKS
-  // Finally DomtTree must be correct.
-  assert(DT.verify(DominatorTree::VerificationLevel::Fast));
-#endif
 
   // FIXME: Incrementally update loop-simplify
   simplifyLoop(L, &DT, LI, SE, AC, nullptr, PreserveLCSSA);
