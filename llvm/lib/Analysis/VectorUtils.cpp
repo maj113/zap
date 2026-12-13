@@ -28,6 +28,7 @@
 #include "llvm/IR/MemoryModelRelaxationAnnotations.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/Value.h"
+#include <array>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
