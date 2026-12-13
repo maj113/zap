@@ -2,22 +2,6 @@ set(LLVM_TARGET_DEFINITIONS ../Common/Options.td)
 llvm_tablegen(Options.inc -gen-opt-parser-defs)
 add_public_tablegen_target(ELFOptionsTableGen)
 
-if(LLVM_ENABLE_ZLIB)
-  set(imported_libs ZLIB::ZLIB)
-endif()
-
-if(LLVM_ENABLE_ZSTD)
-  if(TARGET zstd::libzstd_shared AND NOT LLVM_USE_STATIC_ZSTD)
-    set(zstd_target zstd::libzstd_shared)
-  else()
-    set(zstd_target zstd::libzstd_static)
-  endif()
-endif()
-
-if(LLVM_ENABLE_ZSTD)
-  list(APPEND imported_libs ${zstd_target})
-endif()
-
 add_lld_library(lldELF
   AArch64ErrataFix.cpp
   Arch/AArch64.cpp
@@ -65,7 +49,6 @@ add_lld_library(lldELF
 
   LINK_LIBS
   lldCommon
-  ${imported_libs}
   ${LLVM_PTHREAD_LIB}
 
   DEPENDS

@@ -30,7 +30,6 @@
 #include "llvm/Support/BLAKE3.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/Process.h"
 #include "llvm/Support/RandomNumberGenerator.h"
 #include "llvm/Support/xxhash.h"
 #include <climits>
@@ -257,11 +256,6 @@ template <class ELFT> void Writer<ELFT>::run() {
   finalizeSections();
   checkExecuteOnly();
   checkExecuteOnlyReport();
-
-  // If --compressed-debug-sections is specified, compress .debug_* sections.
-  // Do it right now because it changes the size of output sections.
-  for (OutputSection *sec : ctx.outputSections)
-    sec->maybeCompress<ELFT>(ctx);
 
   if (ctx.script->hasSectionsCommand)
     ctx.script->allocateHeaders(ctx.phdrs);
@@ -914,46 +908,6 @@ findOrphanPos(Ctx &ctx, SmallVectorImpl<SectionCommand *>::iterator b,
   return i;
 }
 
-// Adds random priorities to sections not already in the map.
-static void maybeShuffle(Ctx &ctx,
-                         DenseMap<const InputSectionBase *, int> &order) {
-  if (ctx.arg.shuffleSections.empty())
-    return;
-
-  SmallVector<InputSectionBase *, 0> matched, sections = ctx.inputSections;
-  matched.reserve(sections.size());
-  for (const auto &patAndSeed : ctx.arg.shuffleSections) {
-    matched.clear();
-    for (InputSectionBase *sec : sections)
-      if (patAndSeed.first.match(sec->name))
-        matched.push_back(sec);
-    const uint32_t seed = patAndSeed.second;
-    if (seed == UINT32_MAX) {
-      // If --shuffle-sections <section-glob>=-1, reverse the section order. The
-      // section order is stable even if the number of sections changes. This is
-      // useful to catch issues like static initialization order fiasco
-      // reliably.
-      std::reverse(matched.begin(), matched.end());
-    } else {
-      // Not std::random_device: MSVC's calls rand_s, which loads advapi32.
-      std::mt19937 g(seed ? seed : llvm::sys::Process::GetRandomNumber());
-      llvm::shuffle(matched.begin(), matched.end(), g);
-    }
-    size_t i = 0;
-    for (InputSectionBase *&sec : sections)
-      if (patAndSeed.first.match(sec->name))
-        sec = matched[i++];
-  }
-
-  // Existing priorities are < 0, so use priorities >= 0 for the missing
-  // sections.
-  int prio = 0;
-  for (InputSectionBase *sec : sections) {
-    if (order.try_emplace(sec, prio).second)
-      ++prio;
-  }
-}
-
 // Return section order within an InputSectionDescription.
 // If both --symbol-ordering-file and call graph profile are present, the order
 // file takes precedence, but the call graph profile is still used for symbols
@@ -1110,7 +1064,7 @@ static void sortSection(Ctx &ctx, OutputSection &osec,
     return;
 
   // Sort input sections by priority using the list provided by
-  // --symbol-ordering-file or --shuffle-sections=. This is a least significant
+  // --symbol-ordering-file. This is a least significant
   // digit radix sort. The sections may be sorted stably again by a more
   // significant key.
   if (!order.empty())
@@ -1130,10 +1084,7 @@ static void sortSection(Ctx &ctx, OutputSection &osec,
 
 // Sort sections within each InputSectionDescription.
 template <class ELFT> void Writer<ELFT>::sortInputSections() {
-  // Assign negative priorities.
   DenseMap<const InputSectionBase *, int> order = buildSectionOrder(ctx);
-  // Assign non-negative priorities due to --shuffle-sections.
-  maybeShuffle(ctx, order);
   for (SectionCommand *cmd : ctx.script->sectionCommands)
     if (auto *osd = dyn_cast<OutputDesc>(cmd))
       sortSection(ctx, osd->osec, order);
@@ -1312,39 +1263,6 @@ static void finalizeSynthetic(Ctx &ctx, SyntheticSection *sec) {
   }
 }
 
-static bool canInsertPadding(OutputSection *sec) {
-  StringRef s = sec->name;
-  return s == ".bss" || s == ".data" || s == ".data.rel.ro" || s == ".lbss" ||
-         s == ".ldata" || s == ".lrodata" || s == ".ltext" || s == ".rodata" ||
-         s.starts_with(".text");
-}
-
-static void randomizeSectionPadding(Ctx &ctx) {
-  std::mt19937 g(*ctx.arg.randomizeSectionPadding);
-  PhdrEntry *curPtLoad = nullptr;
-  for (OutputSection *os : ctx.outputSections) {
-    if (!canInsertPadding(os))
-      continue;
-    for (SectionCommand *bc : os->commands) {
-      if (auto *isd = dyn_cast<InputSectionDescription>(bc)) {
-        SmallVector<InputSection *, 0> tmp;
-        if (os->ptLoad != curPtLoad) {
-          tmp.push_back(
-              make<PaddingSection>(ctx, g() % ctx.arg.maxPageSize, os));
-          curPtLoad = os->ptLoad;
-        }
-        for (InputSection *isec : isd->sections) {
-          // Probability of inserting padding is 1 in 16.
-          if (g() % 16 == 0)
-            tmp.push_back(make<PaddingSection>(ctx, isec->addralign, os));
-          tmp.push_back(isec);
-        }
-        isd->sections = std::move(tmp);
-      }
-    }
-  }
-}
-
 // We need to generate and finalize the content that depends on the address of
 // InputSections. As the generation of the content may also alter InputSection
 // addresses we must converge to a fixed point. We do that here. See the comment
@@ -1354,8 +1272,6 @@ template <class ELFT> void Writer<ELFT>::finalizeAddressDependentContent() {
 
   // Transforms that move input sections without reading addresses go here.
   // After the first assignAddresses, only the loop below may change layout.
-  if (ctx.arg.randomizeSectionPadding)
-    randomizeSectionPadding(ctx);
   if (ctx.arg.branchToBranch)
     ctx.target->relaxCFIJumpTables();
   ctx.script->assignAddresses();
@@ -2722,13 +2638,6 @@ template <class ELFT> void Writer<ELFT>::writeSections() {
     for (OutputSection *sec : ctx.outputSections)
       if (!isStaticRelSecType(sec->type))
         sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
-  }
-
-  // Finally, check that all dynamic relocation addends were written correctly.
-  if (ctx.arg.checkDynamicRelocs && ctx.arg.writeAddends) {
-    for (OutputSection *sec : ctx.outputSections)
-      if (isStaticRelSecType(sec->type))
-        sec->checkDynRelAddends(ctx);
   }
 }
 

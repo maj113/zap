@@ -17,7 +17,6 @@
 #include "Target.h"
 #include "lld/Common/DWARF.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/xxhash.h"
@@ -77,12 +76,9 @@ InputSectionBase::InputSectionBase(InputFile *file, StringRef name,
   }
   this->addralign = v;
 
-  // If SHF_COMPRESSED is set, parse the header. The legacy .zdebug format is no
-  // longer supported.
-  if (flags & SHF_COMPRESSED) {
-    Ctx &ctx = file->ctx;
-    parseCompressedHeader<ELF64LE>(ctx);
-  }
+  // Zap links no compression library.
+  if (flags & SHF_COMPRESSED)
+    ErrAlways(getCtx()) << this << ": compressed sections are not supported";
 }
 
 // SHF_INFO_LINK and SHF_GROUP are normally resolved and not copied to the
@@ -116,26 +112,6 @@ size_t InputSectionBase::getSize() const {
   if (auto *s = dyn_cast<SyntheticSection>(this))
     return s->getSize();
   return size - bytesDropped;
-}
-
-template <class ELFT>
-static void decompressAux(Ctx &ctx, const InputSectionBase &sec, uint8_t *out,
-                          size_t size) {
-  auto *hdr = reinterpret_cast<const typename ELFT::Chdr *>(sec.content_);
-  auto compressed = ArrayRef<uint8_t>(sec.content_, sec.compressedSize)
-                        .slice(sizeof(typename ELFT::Chdr));
-  if (Error e = hdr->ch_type == ELFCOMPRESS_ZLIB
-                    ? compression::zlib::decompress(compressed, out, size)
-                    : compression::zstd::decompress(compressed, out, size))
-    Err(ctx) << &sec << ": decompress failed: " << std::move(e);
-}
-
-void InputSectionBase::decompress() const {
-  Ctx &ctx = getCtx();
-  uint8_t *buf = makeThreadLocalN<uint8_t>(size);
-  decompressAux<ELF64LE>(ctx, *this, buf, size);
-  content_ = buf;
-  compressed = false;
 }
 
 template <class ELFT>
@@ -250,42 +226,6 @@ OutputSection *SectionBase::getOutputSection() {
   else
     return cast<OutputSection>(this);
   return sec ? sec->getParent() : nullptr;
-}
-
-// When a section is compressed, `rawData` consists with a header followed
-// by zlib-compressed data. This function parses a header to initialize
-// `uncompressedSize` member and remove the header from `rawData`.
-template <typename ELFT>
-void InputSectionBase::parseCompressedHeader(Ctx &ctx) {
-  flags &= ~(uint64_t)SHF_COMPRESSED;
-
-  // New-style header
-  if (content().size() < sizeof(typename ELFT::Chdr)) {
-    ErrAlways(ctx) << this << ": corrupted compressed section";
-    return;
-  }
-
-  auto *hdr = reinterpret_cast<const typename ELFT::Chdr *>(content().data());
-  if (hdr->ch_type == ELFCOMPRESS_ZLIB) {
-    if (!compression::zlib::isAvailable())
-      ErrAlways(ctx) << this
-                     << " is compressed with ELFCOMPRESS_ZLIB, but lld is "
-                        "not built with zlib support";
-  } else if (hdr->ch_type == ELFCOMPRESS_ZSTD) {
-    if (!compression::zstd::isAvailable())
-      ErrAlways(ctx) << this
-                     << " is compressed with ELFCOMPRESS_ZSTD, but lld is "
-                        "not built with zstd support";
-  } else {
-    ErrAlways(ctx) << this << ": unsupported compression type ("
-                   << uint32_t(hdr->ch_type) << ")";
-    return;
-  }
-
-  compressed = true;
-  compressedSize = size;
-  size = hdr->ch_size;
-  addralign = std::max<uint32_t>(hdr->ch_addralign, 1);
 }
 
 InputSection *InputSectionBase::getLinkOrderDep() const {
@@ -474,7 +414,6 @@ void InputSection::copyRelocations(Ctx &ctx, uint8_t *buf,
                                    llvm::iterator_range<RelIt> rels) {
   const TargetInfo &target = *ctx.target;
   InputSectionBase *sec = getRelocatedSection();
-  (void)sec->contentMaybeDecompress(); // uncompress if needed
 
   for (const Relocation &rel : rels) {
     RelType type = rel.type;
@@ -977,22 +916,6 @@ template <class ELFT> void InputSection::writeTo(Ctx &ctx, uint8_t *buf) {
     return;
   }
 
-  // If this is a compressed section, uncompress section contents directly
-  // to the buffer.
-  if (compressed) {
-    auto *hdr = reinterpret_cast<const typename ELFT::Chdr *>(content_);
-    auto compressed = ArrayRef<uint8_t>(content_, compressedSize)
-                          .slice(sizeof(typename ELFT::Chdr));
-    size_t size = this->size;
-    if (Error e = hdr->ch_type == ELFCOMPRESS_ZLIB
-                      ? compression::zlib::decompress(compressed, buf, size)
-                      : compression::zstd::decompress(compressed, buf, size))
-      Err(ctx) << this << ": decompress failed: " << std::move(e);
-    uint8_t *bufEnd = buf + size;
-    relocate<ELFT>(ctx, buf, bufEnd);
-    return;
-  }
-
   // Copy section contents from source object file to output file
   // and then apply relocations.
   memcpy(buf, content().data(), content().size());
@@ -1186,9 +1109,9 @@ MergeInputSection::MergeInputSection(Ctx &ctx, StringRef name, uint32_t type,
 // thread-safe (i.e. no memory allocation from the pools).
 void MergeInputSection::splitIntoPieces() {
   if (flags & SHF_STRINGS)
-    splitStrings(toStringRef(contentMaybeDecompress()), entsize);
+    splitStrings(toStringRef(content()), entsize);
   else
-    splitNonStrings(contentMaybeDecompress(), entsize);
+    splitNonStrings(content(), entsize);
 }
 
 SectionPiece &MergeInputSection::getSectionPiece(uint64_t offset) {

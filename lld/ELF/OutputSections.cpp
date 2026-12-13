@@ -16,20 +16,10 @@
 #include "lld/Common/Arrays.h"
 #include "lld/Common/Memory.h"
 #include "llvm/BinaryFormat/Dwarf.h"
-#include "llvm/Config/llvm-config.h" // LLVM_ENABLE_ZLIB, LLVM_ENABLE_ZSTD
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
 #undef in
-#if LLVM_ENABLE_ZLIB
-// Avoid introducing max as a macro from Windows headers.
-#define NOMINMAX
-#include <zlib.h>
-#endif
-#if LLVM_ENABLE_ZSTD
-#include <zstd.h>
-#endif
 
 using namespace llvm;
 using namespace llvm::dwarf;
@@ -321,155 +311,6 @@ static void fill(uint8_t *buf, size_t size,
   memcpy(buf + i, filler.data(), size - i);
 }
 
-#if LLVM_ENABLE_ZLIB
-static SmallVector<uint8_t, 0> deflateShard(Ctx &ctx, ArrayRef<uint8_t> in,
-                                            int level, int flush) {
-  // 15 and 8 are default. windowBits=-15 is negative to generate raw deflate
-  // data with no zlib header or trailer.
-  z_stream s = {};
-  auto res = deflateInit2(&s, level, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY);
-  if (res != 0) {
-    Err(ctx) << "--compress-sections: deflateInit2 returned " << res;
-    return {};
-  }
-  s.next_in = const_cast<uint8_t *>(in.data());
-  s.avail_in = in.size();
-
-  // Allocate a buffer of half of the input size, and grow it by 1.5x if
-  // insufficient.
-  SmallVector<uint8_t, 0> out;
-  size_t pos = 0;
-  out.resize_for_overwrite(std::max<size_t>(in.size() / 2, 64));
-  do {
-    if (pos == out.size())
-      out.resize_for_overwrite(out.size() * 3 / 2);
-    s.next_out = out.data() + pos;
-    s.avail_out = out.size() - pos;
-    (void)deflate(&s, flush);
-    pos = s.next_out - out.data();
-  } while (s.avail_out == 0);
-
-  out.truncate(pos);
-  deflateEnd(&s);
-  return out;
-}
-#endif
-
-// Compress certain non-SHF_ALLOC sections:
-//
-// * (if --compress-debug-sections is specified) non-empty .debug_* sections
-// * (if --compress-sections is specified) matched sections
-template <class ELFT> void OutputSection::maybeCompress(Ctx &ctx) {
-  using Elf_Chdr = typename ELFT::Chdr;
-  (void)sizeof(Elf_Chdr);
-
-  DebugCompressionType ctype = DebugCompressionType::None;
-  size_t compressedSize = sizeof(Elf_Chdr);
-  unsigned level = 0; // default compression level
-  if (!(flags & SHF_ALLOC) && ctx.arg.compressDebugSections &&
-      name.starts_with(".debug_"))
-    ctype = *ctx.arg.compressDebugSections;
-  for (auto &[glob, t, l] : ctx.arg.compressSections)
-    if (glob.match(name))
-      std::tie(ctype, level) = {t, l};
-  if (ctype == DebugCompressionType::None)
-    return;
-  if (flags & SHF_ALLOC) {
-    Err(ctx) << "--compress-sections: section '" << name
-             << "' with the SHF_ALLOC flag cannot be compressed";
-    return;
-  }
-
-  auto buf = std::make_unique<uint8_t[]>(size);
-  // Write uncompressed data to a temporary zero-initialized buffer.
-  {
-    parallel::TaskGroup tg;
-    writeTo<ELFT>(ctx, buf.get(), tg);
-  }
-  // The generic ABI specifies "The sh_size and sh_addralign fields of the
-  // section header for a compressed section reflect the requirements of the
-  // compressed section." However, 1-byte alignment has been wildly accepted
-  // and utilized for a long time. Removing alignment padding is particularly
-  // useful when there are many compressed output sections.
-  addralign = 1;
-
-  // Split input into 1-MiB shards.
-  constexpr size_t shardSize = 1 << 20;
-  auto shardsIn = split(ArrayRef<uint8_t>(buf.get(), size), shardSize);
-  const size_t numShards = shardsIn.size();
-  auto shardsOut = std::make_unique<SmallVector<uint8_t, 0>[]>(numShards);
-
-#if LLVM_ENABLE_ZSTD
-  // Use ZSTD's streaming compression API. See
-  // http://facebook.github.io/zstd/zstd_manual.html "Streaming compression -
-  // HowTo".
-  if (ctype == DebugCompressionType::Zstd) {
-    parallelFor(0, numShards, [&](size_t i) {
-      SmallVector<uint8_t, 0> out;
-      ZSTD_CCtx *cctx = ZSTD_createCCtx();
-      ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, level);
-      ZSTD_inBuffer zib = {shardsIn[i].data(), shardsIn[i].size(), 0};
-      ZSTD_outBuffer zob = {nullptr, 0, 0};
-      size_t size;
-      do {
-        // Allocate a buffer of half of the input size, and grow it by 1.5x if
-        // insufficient.
-        if (zob.pos == zob.size) {
-          out.resize_for_overwrite(
-              zob.size ? zob.size * 3 / 2 : std::max<size_t>(zib.size / 4, 64));
-          zob = {out.data(), out.size(), zob.pos};
-        }
-        size = ZSTD_compressStream2(cctx, &zob, &zib, ZSTD_e_end);
-      } while (size != 0);
-      out.truncate(zob.pos);
-      ZSTD_freeCCtx(cctx);
-      shardsOut[i] = std::move(out);
-    });
-    compressed.type = ELFCOMPRESS_ZSTD;
-    for (size_t i = 0; i != numShards; ++i)
-      compressedSize += shardsOut[i].size();
-  }
-#endif
-
-#if LLVM_ENABLE_ZLIB
-  // We chose 1 (Z_BEST_SPEED) as the default compression level because it is
-  // fast and provides decent compression ratios.
-  if (ctype == DebugCompressionType::Zlib) {
-    if (!level)
-      level = Z_BEST_SPEED;
-
-    // Compress shards and compute Alder-32 checksums. Use Z_SYNC_FLUSH for all
-    // shards but the last to flush the output to a byte boundary to be
-    // concatenated with the next shard.
-    auto shardsAdler = std::make_unique<uint32_t[]>(numShards);
-    parallelFor(0, numShards, [&](size_t i) {
-      shardsOut[i] = deflateShard(ctx, shardsIn[i], level,
-                                  i != numShards - 1 ? Z_SYNC_FLUSH : Z_FINISH);
-      shardsAdler[i] = adler32(1, shardsIn[i].data(), shardsIn[i].size());
-    });
-
-    // Update section size and combine Alder-32 checksums.
-    uint32_t checksum = 1;       // Initial Adler-32 value
-    compressedSize += 2;         // Elf_Chdir and zlib header
-    for (size_t i = 0; i != numShards; ++i) {
-      compressedSize += shardsOut[i].size();
-      checksum = adler32_combine(checksum, shardsAdler[i], shardsIn[i].size());
-    }
-    compressedSize += 4; // checksum
-    compressed.type = ELFCOMPRESS_ZLIB;
-    compressed.checksum = checksum;
-  }
-#endif
-
-  if (compressedSize >= size)
-    return;
-  compressed.uncompressedSize = size;
-  compressed.shards = std::move(shardsOut);
-  compressed.numShards = numShards;
-  size = compressedSize;
-  flags |= SHF_COMPRESSED;
-}
-
 static void writeInt(Ctx &ctx, uint8_t *buf, uint64_t data, uint64_t size) {
   if (size == 1)
     *buf = data;
@@ -490,33 +331,6 @@ void OutputSection::writeTo(Ctx &ctx, uint8_t *buf, parallel::TaskGroup &tg) {
   if (type == SHT_CREL && !(flags & SHF_ALLOC)) {
     buf += encodeULEB128(crelHeader, buf);
     memcpy(buf, crelBody.data(), crelBody.size());
-    return;
-  }
-
-  // If the section is compressed due to
-  // --compress-debug-section/--compress-sections, the content is already known.
-  if (compressed.shards) {
-    auto *chdr = reinterpret_cast<typename ELFT::Chdr *>(buf);
-    chdr->ch_type = compressed.type;
-    chdr->ch_size = compressed.uncompressedSize;
-    chdr->ch_addralign = addralign;
-    buf += sizeof(*chdr);
-
-    auto offsets = std::make_unique<size_t[]>(compressed.numShards);
-    if (compressed.type == ELFCOMPRESS_ZLIB) {
-      buf[0] = 0x78;  // CMF
-      buf[1] = 0x01;  // FLG: best speed
-      offsets[0] = 2; // zlib header
-      write32be(buf + (size - sizeof(*chdr) - 4), compressed.checksum);
-    }
-
-    // Compute shard offsets.
-    for (size_t i = 1; i != compressed.numShards; ++i)
-      offsets[i] = offsets[i - 1] + compressed.shards[i - 1].size();
-    parallelFor(0, compressed.numShards, [&](size_t i) {
-      memcpy(buf + offsets[i], compressed.shards[i].data(),
-             compressed.shards[i].size());
-    });
     return;
   }
 
@@ -852,51 +666,8 @@ std::array<uint8_t, 4> OutputSection::getFiller(Ctx &ctx) {
     return {0, 0, 0, 0};
   return ctx.target->trapInstr;
 }
-
-void OutputSection::checkDynRelAddends(Ctx &ctx) {
-  SmallVector<InputSection *, 0> storage;
-  ArrayRef<InputSection *> sections = getInputSections(*this, storage);
-  parallelFor(0, sections.size(), [&](size_t i) {
-    // When linking with -r or --emit-relocs we might also call this function
-    // for input .rel[a].<sec> sections which we simply pass through to the
-    // output. We skip over those and only look at the synthetic relocation
-    // sections created during linking.
-    if (!SyntheticSection::classof(sections[i]) ||
-        !is_contained({ELF::SHT_REL, ELF::SHT_RELA, ELF::SHT_RELR},
-                      sections[i]->type))
-      return;
-    const auto *sec = cast<RelocationBaseSection>(sections[i]);
-    if (!sec)
-      return;
-    for (const DynamicReloc &rel : sec->relocs) {
-      int64_t addend = rel.addend;
-      const OutputSection *relOsec = rel.inputSec->getOutputSection();
-      // With -z mark-plt, the JUMP_SLOT relocation's addend is the PLT entry
-      // address, but the .got.plt entry it targets holds the lazy-binding
-      // address instead, so the written value intentionally differs.
-      if (ctx.arg.zMarkPlt && rel.type == ctx.target->pltRel)
-        continue;
-      const uint8_t *relocTarget =
-          ctx.bufferStart + relOsec->offset + (rel.r_offset - relOsec->addr);
-      // For SHT_NOBITS the written addend is always zero.
-      int64_t writtenAddend =
-          relOsec->type == SHT_NOBITS
-              ? 0
-              : ctx.target->getImplicitAddend(relocTarget, rel.type);
-      if (addend != writtenAddend)
-        InternalErr(ctx, relocTarget)
-            << "wrote incorrect addend value 0x" << utohexstr(writtenAddend)
-            << " instead of 0x" << utohexstr(addend)
-            << " for dynamic relocation " << rel.type << " at offset 0x"
-            << utohexstr(rel.r_offset)
-            << (rel.sym ? " against symbol " + rel.sym->getName() : "");
-    }
-  });
-}
-
 template void OutputSection::writeHeaderTo<ELF64LE>(ELF64LE::Shdr *Shdr);
 
 template void OutputSection::writeTo<ELF64LE>(Ctx &, uint8_t *,
                                               llvm::parallel::TaskGroup &);
 
-template void OutputSection::maybeCompress<ELF64LE>(Ctx &);

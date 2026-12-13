@@ -21,14 +21,6 @@ namespace lld::elf {
 
 struct PhdrEntry;
 
-struct CompressedData {
-  std::unique_ptr<SmallVector<uint8_t, 0>[]> shards;
-  uint32_t type = 0;
-  uint32_t numShards = 0;
-  uint32_t checksum = 0;
-  uint64_t uncompressedSize;
-};
-
 // This represents a section in an output file.
 // It is composed of multiple InputSections.
 // The writer creates multiple OutputSections and assign them unique,
@@ -117,19 +109,12 @@ public:
   void finalize(Ctx &);
   template <class ELFT>
   void writeTo(Ctx &, uint8_t *buf, llvm::parallel::TaskGroup &tg);
-  // Check that the addends for dynamic relocations were written correctly.
-  void checkDynRelAddends(Ctx &);
-  template <class ELFT> void maybeCompress(Ctx &);
 
   void sort(llvm::function_ref<int(InputSectionBase *s)> order);
   void sortInitFini();
   void sortCtorsDtors();
 
   std::array<uint8_t, 4> getFiller(Ctx &);
-
-  // Used for implementation of --compress-debug-sections and
-  // --compress-sections.
-  CompressedData compressed;
 
 private:
   SmallVector<InputSection *, 0> storage;

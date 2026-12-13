@@ -41,17 +41,17 @@ template <class ELFT> LLDDwarfObj<ELFT>::LLDDwarfObj(ObjFile<ELFT> *obj) {
                 .Case(".debug_rnglists", &rnglistsSection)
                 .Case(".debug_str_offsets", &strOffsetsSection)
                 .Default(nullptr)) {
-      m->Data = toStringRef(sec->contentMaybeDecompress());
+      m->Data = toStringRef(sec->content());
       m->sec = sec;
       continue;
     }
 
     if (sec->name == ".debug_abbrev")
-      abbrevSection = toStringRef(sec->contentMaybeDecompress());
+      abbrevSection = toStringRef(sec->content());
     else if (sec->name == ".debug_str")
-      strSection = toStringRef(sec->contentMaybeDecompress());
+      strSection = toStringRef(sec->content());
     else if (sec->name == ".debug_line_str")
-      lineStrSection = toStringRef(sec->contentMaybeDecompress());
+      lineStrSection = toStringRef(sec->content());
     else if (sec->name == ".debug_info" &&
              !(objSections[i].sh_flags & ELF::SHF_GROUP)) {
       // In DWARF v5, -fdebug-types-section places type units in .debug_info
@@ -63,7 +63,7 @@ template <class ELFT> LLDDwarfObj<ELFT>::LLDDwarfObj(ObjFile<ELFT> *obj) {
       // need to perform a lightweight parsing. We drop the SHF_GROUP flag when
       // the InputSection was created, so we need to retrieve sh_flags from the
       // associated ELF section header.
-      infoSection.Data = toStringRef(sec->contentMaybeDecompress());
+      infoSection.Data = toStringRef(sec->content());
       infoSection.sec = sec;
     }
   }

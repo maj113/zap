@@ -279,7 +279,6 @@ struct Configuration {
   bool warnDebugInfoUnusable = true;
   bool warnLongSectionNames = true;
   bool warnImportedDllMain = true;
-  bool incremental = true;
   bool integrityCheck = false;
   bool repro = false;
   bool swaprunCD = false;

@@ -715,23 +715,6 @@ void RVATableChunk::writeTo(uint8_t *buf) const {
   llvm::sort(begin, begin + cnt);
 }
 
-void RVAFlagTableChunk::writeTo(uint8_t *buf) const {
-  struct RVAFlag {
-    ulittle32_t rva;
-    uint8_t flag;
-  };
-  auto flags =
-      MutableArrayRef(reinterpret_cast<RVAFlag *>(buf), syms.size());
-  for (auto t : zip(syms, flags)) {
-    const auto &sym = std::get<0>(t);
-    auto &flag = std::get<1>(t);
-    flag.rva = sym.inputChunk->getRVA() + sym.offset;
-    flag.flag = 0;
-  }
-  llvm::sort(flags,
-             [](const RVAFlag &a, const RVAFlag &b) { return a.rva < b.rva; });
-}
-
 size_t ECCodeMapChunk::getSize() const {
   return map.size() * sizeof(chpe_range_entry);
 }
