@@ -24,68 +24,18 @@
 #include "llvm/ADT/ADL.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/EpochTracker.h"
-#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/Pair.h"
 #include "llvm/ADT/STLForwardCompat.h"
+#include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/MemAlloc.h"
-#include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/type_traits.h"
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <cstring>
 #include <initializer_list>
-#include <iterator>
-#include <new>
-#include <type_traits>
-#include <utility>
 
 namespace llvm {
 
-namespace detail {
-// A bucket holds a key and a value. Don't use std::pair, which has a
-// non-trivial copy assignment, which costs is_trivially_copyable.
-template <typename KeyT, typename ValueT> struct DenseMapPair {
-  using first_type = KeyT;
-  using second_type = ValueT;
-
-  KeyT first;
-  ValueT second;
-
-  DenseMapPair() : first(), second() {}
-  DenseMapPair(const KeyT &Key, const ValueT &Value)
-      : first(Key), second(Value) {}
-  DenseMapPair(KeyT &&Key, ValueT &&Value)
-      : first(std::move(Key)), second(std::move(Value)) {}
-  DenseMapPair(const std::pair<KeyT, ValueT> &P)
-      : first(P.first), second(P.second) {}
-  DenseMapPair(std::pair<KeyT, ValueT> &&P)
-      : first(std::move(P.first)), second(std::move(P.second)) {}
-  template <typename U1, typename U2>
-  DenseMapPair(const DenseMapPair<U1, U2> &P)
-      : first(P.first), second(P.second) {}
-  template <typename U1, typename U2>
-  DenseMapPair(DenseMapPair<U1, U2> &&P)
-      : first(std::move(P.first)), second(std::move(P.second)) {}
-
-  operator std::pair<KeyT, ValueT>() const { return {first, second}; }
-  operator std::pair<const KeyT, ValueT>() const { return {first, second}; }
-
-  friend bool operator==(const DenseMapPair &LHS, const DenseMapPair &RHS) {
-    return LHS.first == RHS.first && LHS.second == RHS.second;
-  }
-  friend bool operator!=(const DenseMapPair &LHS, const DenseMapPair &RHS) {
-    return !(LHS == RHS);
-  }
-
-  KeyT &getFirst() { return first; }
-  const KeyT &getFirst() const { return first; }
-  ValueT &getSecond() { return second; }
-  const ValueT &getSecond() const { return second; }
-};
-
-} // end namespace detail
 
 namespace densemap::detail {
 // Relocating copy-constructs and runs no destructor, so it does not need
@@ -99,8 +49,10 @@ inline constexpr bool isRelocatableBucket =
 template <typename BucketT> void relocateBucket(BucketT *Dst, BucketT *Src) {
   using KeyT = remove_reference_t<decltype(Dst->getFirst())>;
   using ValueT = remove_reference_t<decltype(Dst->getSecond())>;
-  ::new (&Dst->getFirst()) KeyT(std::move(Src->getFirst()));
-  ::new (&Dst->getSecond()) ValueT(std::move(Src->getSecond()));
+  ::new ((void *)&Dst->getFirst(), PlacementNew)
+      KeyT(static_cast<KeyT &&>(Src->getFirst()));
+  ::new ((void *)&Dst->getSecond(), PlacementNew)
+      ValueT(static_cast<ValueT &&>(Src->getSecond()));
   Src->getSecond().~ValueT();
   Src->getFirst().~KeyT();
 }
@@ -122,7 +74,7 @@ inline void unsetUsed(UsedT *U, size_t I) {
   U[I >> 5] &= ~(UsedT(1) << (I & 31));
 }
 inline void clearUsed(UsedT *U, unsigned Num) {
-  std::memset(U, 0, usedWords(Num) * sizeof(UsedT));
+  __builtin_memset(U, 0, usedWords(Num) * sizeof(UsedT));
 }
 
 // Invoke Func(I) for each occupied bucket index I in [0, N). Set always_inline;
@@ -145,7 +97,7 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE void forEachUsed(const UsedT *U, unsigned N,
 // the used words.  NumBuckets is a power of two >= 4, so the bucket region size
 // is a multiple of sizeof(UsedT) and the trailing used words are aligned.
 template <typename BucketT> constexpr size_t allocAlign() {
-  return std::max(alignof(BucketT), alignof(UsedT));
+  return alignof(BucketT) < alignof(UsedT) ? alignof(UsedT) : alignof(BucketT);
 }
 inline size_t allocBytes(size_t BucketSize, unsigned Num) {
   return BucketSize * static_cast<size_t>(Num) + usedWords(Num) * sizeof(UsedT);
@@ -227,10 +179,9 @@ public:
   StorageRep<BucketT> getRep() const { return {Buckets, Used, NumBuckets}; }
 
   void swap(DenseMapStorage &RHS) {
-    std::swap(Buckets, RHS.Buckets);
-    std::swap(Used, RHS.Used);
-    std::swap(NumEntries, RHS.NumEntries);
-    std::swap(NumBuckets, RHS.NumBuckets);
+    DenseMapStorage Tmp = *this;
+    *this = RHS;
+    RHS = Tmp;
   }
 
   void setStorage(void *Storage, unsigned Num) {
@@ -270,16 +221,18 @@ public:
   }
 
   static unsigned roundUpNumBuckets(unsigned MinNumBuckets) {
-    return std::max(64u, MinNumBuckets);
+    return MinNumBuckets < 64u ? 64u : MinNumBuckets;
   }
 
   // Plan how to shrink the bucket table. Return:
   // - {false, 0} to reuse the existing bucket table
   // - {true, N} to reallocate a bucket table with N entries
-  std::pair<bool, unsigned> planShrinkAndClear() const {
+  Pair<bool, unsigned> planShrinkAndClear() const {
     unsigned NewNumBuckets = 0;
     if (NumEntries)
-      NewNumBuckets = std::max(64u, 1u << (Log2_32_Ceil(NumEntries) + 1));
+      NewNumBuckets = 64u < (1u << (Log2_32_Ceil(NumEntries) + 1))
+                          ? 1u << (Log2_32_Ceil(NumEntries) + 1)
+                          : 64u;
     if (NewNumBuckets == NumBuckets)
       return {false, 0};          // Reuse.
     return {true, NewNumBuckets}; // Reallocate.
@@ -412,12 +365,17 @@ public:
           relocateBucket(&LB[I], &RB[I]);
         }
       }
-      for (unsigned W = 0; W != InlineUsedWords; ++W)
-        std::swap(LU[W], RU[W]);
+      for (unsigned W = 0; W != InlineUsedWords; ++W) {
+        UsedT Tmp = LU[W];
+        LU[W] = RU[W];
+        RU[W] = Tmp;
+      }
       return;
     }
     if (!Small && !RHS.Small) {
-      std::swap(storage.Large, RHS.storage.Large);
+      auto Tmp = storage.Large;
+      storage.Large = RHS.storage.Large;
+      RHS.storage.Large = Tmp;
       return;
     }
 
@@ -482,18 +440,18 @@ public:
   static unsigned roundUpNumBuckets(unsigned MinNumBuckets) {
     if (MinNumBuckets <= InlineBuckets)
       return InlineBuckets;
-    return std::max(64u, MinNumBuckets);
+    return MinNumBuckets < 64u ? 64u : MinNumBuckets;
   }
 
   // Plan how to shrink the bucket table. Return:
   // - {false, 0} to reuse the existing bucket table
   // - {true, N} to reallocate a bucket table with N entries
-  std::pair<bool, unsigned> planShrinkAndClear() const {
+  Pair<bool, unsigned> planShrinkAndClear() const {
     unsigned NewNumBuckets = 0;
     if (NumEntries) {
       NewNumBuckets = 1u << (Log2_32_Ceil(NumEntries) + 1);
       if (NewNumBuckets > InlineBuckets)
-        NewNumBuckets = std::max(64u, NewNumBuckets);
+        NewNumBuckets = NewNumBuckets < 64u ? 64u : NewNumBuckets;
     }
     bool Reuse = Small ? NewNumBuckets <= InlineBuckets
                        : NewNumBuckets == storage.Large.NumBuckets;
@@ -641,6 +599,53 @@ private:
   }
 };
 
+namespace densemap::detail {
+/// The iterator of keys() and values(): it walks the buckets and dereferences
+/// to a copy of the key (\p Keys) or of the value.
+template <typename BucketIt, bool Keys> class ProjectionIterator {
+  BucketIt It;
+
+public:
+  using value_type =
+      remove_cvref_t<conditional_t<Keys,
+                                   decltype(declval<BucketIt>()->getFirst()),
+                                   decltype(declval<BucketIt>()->getSecond())>>;
+  using reference = value_type;
+  using pointer = void;
+  using difference_type = ptrdiff_t;
+  using iterator_category = std::forward_iterator_tag;
+
+  ProjectionIterator() = default;
+  explicit ProjectionIterator(BucketIt It) : It(It) {}
+
+  BucketIt getCurrent() const { return It; }
+
+  value_type operator*() const {
+    if constexpr (Keys)
+      return It->getFirst();
+    else
+      return It->getSecond();
+  }
+  ProjectionIterator &operator++() {
+    ++It;
+    return *this;
+  }
+  ProjectionIterator operator++(int) {
+    ProjectionIterator Old = *this;
+    ++It;
+    return Old;
+  }
+  friend bool operator==(const ProjectionIterator &L,
+                         const ProjectionIterator &R) {
+    return L.It == R.It;
+  }
+  friend bool operator!=(const ProjectionIterator &L,
+                         const ProjectionIterator &R) {
+    return L.It != R.It;
+  }
+};
+} // namespace densemap::detail
+
 template <typename StorageT, typename KeyT, typename ValueT, typename KeyInfoT,
           typename BucketT>
 class DenseMapBase : public DebugEpochBase {
@@ -658,6 +663,9 @@ public:
   using iterator = DenseMapIterator<KeyT, ValueT, KeyInfoT, BucketT>;
   using const_iterator =
       DenseMapIterator<KeyT, ValueT, KeyInfoT, BucketT, true>;
+  /// What insert and try_emplace return: the element's iterator and whether
+  /// it was inserted. It converts to a std::pair.
+  using InsertResult = Pair<iterator, bool>;
 
   [[nodiscard]] inline iterator begin() {
     return iterator::makeBegin(getBuckets(), getUsed(), getNumBuckets(),
@@ -675,22 +683,26 @@ public:
                                    *this);
   }
 
-  // Return an iterator to iterate over keys in the map.
+  // Return an iterator to iterate over copies of the keys in the map.
   [[nodiscard]] inline auto keys() {
-    return map_range(*this, [](const BucketT &P) { return P.getFirst(); });
+    using It = densemap::detail::ProjectionIterator<iterator, true>;
+    return iterator_range<It>(It(begin()), It(end()));
   }
 
-  // Return an iterator to iterate over values in the map.
+  // Return an iterator to iterate over copies of the values in the map.
   [[nodiscard]] inline auto values() {
-    return map_range(*this, [](const BucketT &P) { return P.getSecond(); });
+    using It = densemap::detail::ProjectionIterator<iterator, false>;
+    return iterator_range<It>(It(begin()), It(end()));
   }
 
   [[nodiscard]] inline auto keys() const {
-    return map_range(*this, [](const BucketT &P) { return P.getFirst(); });
+    using It = densemap::detail::ProjectionIterator<const_iterator, true>;
+    return iterator_range<It>(It(begin()), It(end()));
   }
 
   [[nodiscard]] inline auto values() const {
-    return map_range(*this, [](const BucketT &P) { return P.getSecond(); });
+    using It = densemap::detail::ProjectionIterator<const_iterator, false>;
+    return iterator_range<It>(It(begin()), It(end()));
   }
 
   [[nodiscard]] bool empty() const { return getNumEntries() == 0; }
@@ -789,14 +801,14 @@ public:
 
   /// Return the entry for the specified key, or abort if no such entry exists.
   [[nodiscard]] ValueT &at(const_arg_type_t<KeyT> Val) {
-    auto Iter = find(std::move(Val));
+    auto Iter = find(Val);
     assert(Iter != end() && "DenseMap::at failed due to a missing key");
     return Iter->second;
   }
 
   /// Return the entry for the specified key, or abort if no such entry exists.
   [[nodiscard]] const ValueT &at(const_arg_type_t<KeyT> Val) const {
-    auto Iter = find(std::move(Val));
+    auto Iter = find(Val);
     assert(Iter != end() && "DenseMap::at failed due to a missing key");
     return Iter->second;
   }
@@ -804,45 +816,61 @@ public:
   // Inserts key,value pair into the map if the key isn't already in the map.
   // If the key is already in the map, it returns false and doesn't update the
   // value.
-  std::pair<iterator, bool> insert(const std::pair<KeyT, ValueT> &KV) {
+  // A braced {Key, Value} or a Pair<KeyT, ValueT>.
+  InsertResult insert(const Pair<KeyT, ValueT> &KV) {
     return try_emplace_impl(KV.first, KV.second);
   }
 
-  // Inserts key,value pair into the map if the key isn't already in the map.
-  // If the key is already in the map, it returns false and doesn't update the
-  // value.
-  std::pair<iterator, bool> insert(std::pair<KeyT, ValueT> &&KV) {
-    return try_emplace_impl(std::move(KV.first), std::move(KV.second));
+  InsertResult insert(Pair<KeyT, ValueT> &&KV) {
+    return try_emplace_impl(static_cast<KeyT &&>(KV.first),
+                            static_cast<ValueT &&>(KV.second));
   }
 
-  template <
-      typename B = BucketT,
-      typename = enable_if_t<!is_same_v<B, std::pair<KeyT, ValueT>>>>
-  std::pair<iterator, bool> insert(const BucketT &KV) {
-    return try_emplace_impl(KV.first, KV.second);
+  // A std::pair or another pair: its key and value are converted to KeyT and
+  // ValueT first, as when it was passed as a std::pair<KeyT, ValueT>.
+  template <typename P, typename = enable_if_t<
+                            detail::IsPair<remove_cvref_t<P>> &&
+                            !is_same_v<remove_cvref_t<P>, Pair<KeyT, ValueT>>>>
+  InsertResult insert(P &&KV) {
+    using PairT = remove_cvref_t<P>;
+    if constexpr (is_same_v<typename PairT::first_type, KeyT> &&
+                  is_same_v<typename PairT::second_type, ValueT>)
+      return try_emplace_impl(static_cast<P &&>(KV).first,
+                              static_cast<P &&>(KV).second);
+    else
+      return try_emplace_impl(KeyT(static_cast<P &&>(KV).first),
+                              ValueT(static_cast<P &&>(KV).second));
   }
 
-  template <
-      typename B = BucketT,
-      typename = enable_if_t<!is_same_v<B, std::pair<KeyT, ValueT>>>>
-  std::pair<iterator, bool> insert(BucketT &&KV) {
-    return try_emplace_impl(std::move(KV.first), std::move(KV.second));
+  // A bucket of a map with its own bucket type.
+  template <typename B = BucketT,
+            typename = enable_if_t<!is_same_v<B, Pair<KeyT, ValueT>>>>
+  InsertResult insert(const BucketT &KV) {
+    return try_emplace_impl(KV.getFirst(), KV.getSecond());
+  }
+
+  template <typename B = BucketT,
+            typename = enable_if_t<!is_same_v<B, Pair<KeyT, ValueT>>>>
+  InsertResult insert(BucketT &&KV) {
+    return try_emplace_impl(static_cast<KeyT &&>(KV.getFirst()),
+                            static_cast<ValueT &&>(KV.getSecond()));
   }
 
   // Inserts key,value pair into the map if the key isn't already in the map.
   // The value is constructed in-place if the key is not in the map, otherwise
   // it is not moved.
   template <typename... Ts>
-  std::pair<iterator, bool> try_emplace(KeyT &&Key, Ts &&...Args) {
-    return try_emplace_impl(std::move(Key), std::forward<Ts>(Args)...);
+  InsertResult try_emplace(KeyT &&Key, Ts &&...Args) {
+    return try_emplace_impl(static_cast<KeyT &&>(Key),
+                            static_cast<Ts &&>(Args)...);
   }
 
   // Inserts key,value pair into the map if the key isn't already in the map.
   // The value is constructed in-place if the key is not in the map, otherwise
   // it is not moved.
   template <typename... Ts>
-  std::pair<iterator, bool> try_emplace(const KeyT &Key, Ts &&...Args) {
-    return try_emplace_impl(Key, std::forward<Ts>(Args)...);
+  InsertResult try_emplace(const KeyT &Key, Ts &&...Args) {
+    return try_emplace_impl(Key, static_cast<Ts &&>(Args)...);
   }
 
   /// Alternate version of insert() which allows a different, and possibly
@@ -851,16 +879,17 @@ public:
   /// getHashValue(LookupKeyT) and isEqual(LookupKeyT, KeyT) for each key
   /// type used.
   template <typename LookupKeyT>
-  std::pair<iterator, bool> insert_as(std::pair<KeyT, ValueT> &&KV,
-                                      const LookupKeyT &Val) {
+  InsertResult insert_as(Pair<KeyT, ValueT> &&KV, const LookupKeyT &Val) {
     BucketT *TheBucket;
     if (LookupBucketFor(Val, TheBucket))
       return {makeIterator(TheBucket), false}; // Already in map.
 
     // Otherwise, insert the new element.
     TheBucket = findBucketForInsertion(Val, TheBucket);
-    ::new (&TheBucket->getFirst()) KeyT(std::move(KV.first));
-    ::new (&TheBucket->getSecond()) ValueT(std::move(KV.second));
+    ::new ((void *)&TheBucket->getFirst(), PlacementNew)
+        KeyT(static_cast<KeyT &&>(KV.first));
+    ::new ((void *)&TheBucket->getSecond(), PlacementNew)
+        ValueT(static_cast<ValueT &&>(KV.second));
     return {makeIterator(TheBucket), true};
   }
 
@@ -876,34 +905,35 @@ public:
   }
 
   template <typename V>
-  std::pair<iterator, bool> insert_or_assign(const KeyT &Key, V &&Val) {
-    auto Ret = try_emplace(Key, std::forward<V>(Val));
+  InsertResult insert_or_assign(const KeyT &Key, V &&Val) {
+    auto Ret = try_emplace(Key, static_cast<V &&>(Val));
     if (!Ret.second)
-      Ret.first->second = std::forward<V>(Val);
+      Ret.first->second = static_cast<V &&>(Val);
     return Ret;
   }
 
   template <typename V>
-  std::pair<iterator, bool> insert_or_assign(KeyT &&Key, V &&Val) {
-    auto Ret = try_emplace(std::move(Key), std::forward<V>(Val));
+  InsertResult insert_or_assign(KeyT &&Key, V &&Val) {
+    auto Ret = try_emplace(static_cast<KeyT &&>(Key), static_cast<V &&>(Val));
     if (!Ret.second)
-      Ret.first->second = std::forward<V>(Val);
+      Ret.first->second = static_cast<V &&>(Val);
     return Ret;
   }
 
   template <typename... Ts>
-  std::pair<iterator, bool> emplace_or_assign(const KeyT &Key, Ts &&...Args) {
-    auto Ret = try_emplace(Key, std::forward<Ts>(Args)...);
+  InsertResult emplace_or_assign(const KeyT &Key, Ts &&...Args) {
+    auto Ret = try_emplace(Key, static_cast<Ts &&>(Args)...);
     if (!Ret.second)
-      Ret.first->second = ValueT(std::forward<Ts>(Args)...);
+      Ret.first->second = ValueT(static_cast<Ts &&>(Args)...);
     return Ret;
   }
 
   template <typename... Ts>
-  std::pair<iterator, bool> emplace_or_assign(KeyT &&Key, Ts &&...Args) {
-    auto Ret = try_emplace(std::move(Key), std::forward<Ts>(Args)...);
+  InsertResult emplace_or_assign(KeyT &&Key, Ts &&...Args) {
+    auto Ret =
+        try_emplace(static_cast<KeyT &&>(Key), static_cast<Ts &&>(Args)...);
     if (!Ret.second)
-      Ret.first->second = ValueT(std::forward<Ts>(Args)...);
+      Ret.first->second = ValueT(static_cast<Ts &&>(Args)...);
     return Ret;
   }
 
@@ -949,7 +979,7 @@ public:
   }
 
   ValueT &operator[](KeyT &&Key) {
-    return lookupOrInsertIntoBucket(std::move(Key)).first->second;
+    return lookupOrInsertIntoBucket(static_cast<KeyT &&>(Key)).first->second;
   }
 
   void swap(DenseMapBase &RHS) {
@@ -973,7 +1003,7 @@ public:
 
   template <typename InputIt>
   DenseMapBase(const InputIt &I, const InputIt &E)
-      : DenseMapBase(std::distance(I, E)) {
+      : DenseMapBase(detail::distance(I, E)) {
     insert(I, E);
   }
 
@@ -1103,15 +1133,18 @@ private:
     const unsigned NumBuckets = getNumBuckets();
     UsedT *U = getUsed();
     const UsedT *OtherU = other.getUsed();
-    std::memcpy(U, OtherU,
-                llvm::densemap::detail::usedWords(NumBuckets) * sizeof(UsedT));
+    __builtin_memcpy(U, OtherU,
+                     llvm::densemap::detail::usedWords(NumBuckets) *
+                         sizeof(UsedT));
     if constexpr (densemap::detail::isRelocatableBucket<BucketT>) {
-      memcpy(reinterpret_cast<void *>(Buckets), OtherBuckets,
-             NumBuckets * sizeof(BucketT));
+      __builtin_memcpy(reinterpret_cast<void *>(Buckets), OtherBuckets,
+                       NumBuckets * sizeof(BucketT));
     } else {
       llvm::densemap::detail::forEachUsed(U, NumBuckets, [&](unsigned I) {
-        ::new (&Buckets[I].getFirst()) KeyT(OtherBuckets[I].getFirst());
-        ::new (&Buckets[I].getSecond()) ValueT(OtherBuckets[I].getSecond());
+        ::new ((void *)&Buckets[I].getFirst(), PlacementNew)
+            KeyT(OtherBuckets[I].getFirst());
+        ::new ((void *)&Buckets[I].getSecond(), PlacementNew)
+            ValueT(OtherBuckets[I].getSecond());
       });
     }
   }
@@ -1146,23 +1179,25 @@ private:
   }
 
   template <typename KeyArgT, typename... Ts>
-  std::pair<BucketT *, bool> lookupOrInsertIntoBucket(KeyArgT &&Key,
-                                                      Ts &&...Args) {
+  Pair<BucketT *, bool> lookupOrInsertIntoBucket(KeyArgT &&Key,
+                                                 Ts &&...Args) {
     BucketT *TheBucket = nullptr;
     if (LookupBucketFor(Key, TheBucket))
       return {TheBucket, false}; // Already in the map.
 
     // Otherwise, insert the new element.
     TheBucket = findBucketForInsertion(Key, TheBucket);
-    ::new (&TheBucket->getFirst()) KeyT(std::forward<KeyArgT>(Key));
-    ::new (&TheBucket->getSecond()) ValueT(std::forward<Ts>(Args)...);
+    ::new ((void *)&TheBucket->getFirst(), PlacementNew)
+        KeyT(static_cast<KeyArgT &&>(Key));
+    ::new ((void *)&TheBucket->getSecond(), PlacementNew)
+        ValueT(static_cast<Ts &&>(Args)...);
     return {TheBucket, true};
   }
 
   template <typename KeyArgT, typename... Ts>
-  std::pair<iterator, bool> try_emplace_impl(KeyArgT &&Key, Ts &&...Args) {
+  InsertResult try_emplace_impl(KeyArgT &&Key, Ts &&...Args) {
     auto [Bucket, Inserted] = lookupOrInsertIntoBucket(
-        std::forward<KeyArgT>(Key), std::forward<Ts>(Args)...);
+        static_cast<KeyArgT &&>(Key), static_cast<Ts &&>(Args)...);
     return {makeIterator(Bucket), Inserted};
   }
 
@@ -1207,7 +1242,7 @@ private:
       StorageT Tmp;
       initWithExactBucketCount(Tmp, NumBuckets);
       moveFrom(Tmp, Storage);
-      if (Storage.maybeMoveFast(std::move(Tmp)))
+      if (Storage.maybeMoveFast(static_cast<StorageT &&>(Tmp)))
         return;
       initWithExactBucketCount(Storage, NumBuckets);
       moveFrom(Storage, Tmp);

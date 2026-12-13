@@ -17,13 +17,13 @@
 #include "llvm/ADT/ADL.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseMapInfo.h"
+#include "llvm/ADT/Pair.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/type_traits.h"
 #include <initializer_list>
-#include <iterator>
-#include <utility>
 
 namespace llvm {
 
@@ -68,7 +68,7 @@ public:
 
   template <typename InputIt>
   DenseSetImpl(const InputIt &I, const InputIt &E)
-      : DenseSetImpl(PowerOf2Ceil(std::distance(I, E))) {
+      : DenseSetImpl(PowerOf2Ceil(detail::distance(I, E))) {
     insert(I, E);
   }
 
@@ -207,24 +207,24 @@ public:
   void erase(iterator I) { return TheMap.erase(I.I); }
   void erase(const_iterator CI) { return TheMap.erase(CI.I); }
 
-  std::pair<iterator, bool> insert(const ValueT &V) {
+  Pair<iterator, bool> insert(const ValueT &V) {
     return TheMap.try_emplace(V);
   }
 
-  std::pair<iterator, bool> insert(ValueT &&V) {
-    return TheMap.try_emplace(std::move(V));
+  Pair<iterator, bool> insert(ValueT &&V) {
+    return TheMap.try_emplace(static_cast<ValueT &&>(V));
   }
 
   /// Alternative version of insert that uses a different (and possibly less
   /// expensive) key type.
   template <typename LookupKeyT>
-  std::pair<iterator, bool> insert_as(const ValueT &V,
-                                      const LookupKeyT &LookupKey) {
+  Pair<iterator, bool> insert_as(const ValueT &V, const LookupKeyT &LookupKey) {
     return TheMap.insert_as({V, detail::DenseSetEmpty()}, LookupKey);
   }
   template <typename LookupKeyT>
-  std::pair<iterator, bool> insert_as(ValueT &&V, const LookupKeyT &LookupKey) {
-    return TheMap.insert_as({std::move(V), detail::DenseSetEmpty()}, LookupKey);
+  Pair<iterator, bool> insert_as(ValueT &&V, const LookupKeyT &LookupKey) {
+    return TheMap.insert_as(
+        {static_cast<ValueT &&>(V), detail::DenseSetEmpty()}, LookupKey);
   }
 
   // Range insertion of values.

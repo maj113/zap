@@ -17,21 +17,15 @@
 
 #include "llvm/ADT/ADL.h"
 #include "llvm/ADT/EpochTracker.h"
+#include "llvm/ADT/Pair.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/type_traits.h"
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <cstdlib>
-#include <cstring>
 #include <initializer_list>
-#include <iterator>
-#include <limits>
-#include <utility>
 
 namespace llvm {
 
@@ -89,7 +83,7 @@ protected:
 
   ~SmallPtrSetImplBase() {
     if (!isSmall())
-      free(CurArray);
+      __builtin_free(CurArray);
   }
 
 public:
@@ -109,7 +103,7 @@ public:
       if (size() * 4 < CurArraySize && CurArraySize > 32)
         return shrink_and_clear();
       // Fill the array with empty markers.
-      memset(CurArray, -1, CurArraySize * sizeof(void *));
+      __builtin_memset(CurArray, -1, CurArraySize * sizeof(void *));
     }
 
     NumEntries = 0;
@@ -132,7 +126,7 @@ public:
     size_type NewSize = NewNumEntries + (NewNumEntries / 2);
     NewSize = llvm::bit_ceil(NewSize);
     // Like insert_imp_big, always allocate at least 128 elements.
-    NewSize = std::max(128u, NewSize);
+    NewSize = NewSize < 128u ? 128u : NewSize;
     Grow(NewSize);
   }
 
@@ -166,7 +160,7 @@ protected:
   /// insert_imp - This returns true if the pointer was new to the set, false if
   /// it was already in the set.  This is hidden from the client so that the
   /// derived class can check that the right type of pointer is passed in.
-  std::pair<const void *const *, bool> insert_imp(const void *Ptr) {
+  Pair<const void *const *, bool> insert_imp(const void *Ptr) {
     if (isSmall()) {
       // Check to see if it is already in the set.
       for (const void *&Bucket : small_buckets()) {
@@ -244,7 +238,7 @@ protected:
   bool isSmall() const { return IsSmall; }
 
 private:
-  LLVM_ABI std::pair<const void *const *, bool> insert_imp_big(const void *Ptr);
+  LLVM_ABI Pair<const void *const *, bool> insert_imp_big(const void *Ptr);
 
   LLVM_ABI const void *const *doFind(const void *Ptr) const;
   LLVM_ABI void shrink_and_clear();
@@ -301,7 +295,7 @@ public:
   using value_type = PtrTy;
   using reference = PtrTy;
   using pointer = PtrTy;
-  using difference_type = std::ptrdiff_t;
+  using difference_type = ptrdiff_t;
   using iterator_category = std::forward_iterator_tag;
 
   SmallPtrSetIterator() = default;
@@ -367,7 +361,7 @@ public:
   /// Ptr. The bool component of the returned pair is true if and only if the
   /// insertion takes place, and the iterator component of the pair points to
   /// the element equal to Ptr.
-  std::pair<iterator, bool> insert(PtrType Ptr) {
+  Pair<iterator, bool> insert(PtrType Ptr) {
     auto p = insert_imp(PtrTraits::getAsVoidPointer(Ptr));
     return {makeIterator(p.first), p.second};
   }
@@ -523,7 +517,7 @@ public:
   SmallPtrSet(const SmallPtrSet &that) : BaseT(SmallStorage, that) {}
   SmallPtrSet(SmallPtrSet &&that)
       : BaseT(SmallStorage, SmallSizePowTwo, that.SmallStorage,
-              std::move(that)) {}
+              static_cast<SmallPtrSet &&>(that)) {}
 
   template <typename It>
   SmallPtrSet(It I, It E) : BaseT(SmallStorage, SmallSizePowTwo) {
@@ -550,7 +544,7 @@ public:
   operator=(SmallPtrSet<PtrType, SmallSize> &&RHS) {
     if (&RHS != this)
       this->moveFrom(SmallStorage, SmallSizePowTwo, RHS.SmallStorage,
-                     std::move(RHS));
+                     static_cast<SmallPtrSet &&>(RHS));
     return *this;
   }
 
