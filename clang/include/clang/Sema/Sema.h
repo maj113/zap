@@ -61,8 +61,12 @@
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/Redeclaration.h"
 #include "clang/Sema/Scope.h"
+#include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaBase.h"
 #include "clang/Sema/SemaConcept.h"
+#include "clang/Sema/SemaPseudoObject.h"
+#include "clang/Sema/SemaSwift.h"
+#include "clang/Sema/SemaX86.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "clang/Sema/Weak.h"
 #include "llvm/ADT/APInt.h"
@@ -153,11 +157,7 @@ enum OverloadCandidateRewriteKind : unsigned;
 class OverloadCandidateSet;
 class Preprocessor;
 struct ResolvedAllocation;
-class SemaARM;
 class SemaObjC;
-class SemaPseudoObject;
-class SemaSwift;
-class SemaX86;
 class StandardConversionSequence;
 class TemplateArgument;
 class TemplateArgumentLoc;
@@ -1330,30 +1330,18 @@ public:
   /// CurContext - This is the current declaration context of parsing.
   DeclContext *CurContext;
 
-  SemaARM &ARM() {
-    assert(ARMPtr);
-    return *ARMPtr;
-  }
+  SemaARM &ARM() { return ARMSema; }
 
   SemaObjC &ObjC() {
     assert(ObjCPtr);
     return *ObjCPtr;
   }
 
-  SemaPseudoObject &PseudoObject() {
-    assert(PseudoObjectPtr);
-    return *PseudoObjectPtr;
-  }
+  SemaPseudoObject &PseudoObject() { return PseudoObjectSema; }
 
-  SemaSwift &Swift() {
-    assert(SwiftPtr);
-    return *SwiftPtr;
-  }
+  SemaSwift &Swift() { return SwiftSema; }
 
-  SemaX86 &X86() {
-    assert(X86Ptr);
-    return *X86Ptr;
-  }
+  SemaX86 &X86() { return X86Sema; }
 
   /// Source of additional semantic information.
   IntrusiveRefCntPtr<ExternalSemaSource> ExternalSource;
@@ -1387,11 +1375,11 @@ private:
 
   mutable IdentifierInfo *Ident_super;
 
-  std::unique_ptr<SemaARM> ARMPtr;
+  SemaARM ARMSema;
   std::unique_ptr<SemaObjC> ObjCPtr;
-  std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
-  std::unique_ptr<SemaSwift> SwiftPtr;
-  std::unique_ptr<SemaX86> X86Ptr;
+  SemaPseudoObject PseudoObjectSema;
+  SemaSwift SwiftSema;
+  SemaX86 X86Sema;
 
   ///@}
 
