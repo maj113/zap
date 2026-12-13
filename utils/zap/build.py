@@ -31,8 +31,8 @@ so a PGO run takes a host with compiler-rt's profile runtime added (--host). The
 LTO. A BUILD_DIR keeps its mode: asking for another one starts it over.
 
 A rebuild of an existing BUILD_DIR is incremental (--clean starts over). The slot is the shared build slot of
-C:/Users/Maj/AppData/Local/Temp/android/slot.sh (three slots; a waiting slot_take_all blocks new takes), worth
-five parallel jobs; --no-slot skips it, for callers that already hold one (slot_take_all: --jobs 16). Exit
+C:/Users/Maj/AppData/Local/Temp/android/slot.sh (its SLOT_COUNT slots; a waiting slot_take_all blocks new takes),
+worth its SLOT_JOBS parallel jobs; --no-slot skips it, for callers that already hold one (slot_take_all: --jobs 16). Exit
 status: 0 when the toolchain is installed.
 """
 
@@ -46,9 +46,22 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOCKS = "C:/Users/Maj/AppData/Local/Temp/android/locks"
-SLOTS = 3
-SLOT_JOBS = 5  # parallel jobs one slot is worth (slot.sh); a slot_take_all holder passes --jobs 16
+SLOT_SH = "C:/Users/Maj/AppData/Local/Temp/android/slot.sh"
+
+
+def _slot_settings():
+    """slot.sh's LOCKS, SLOT_COUNT and SLOT_JOBS (its NAME=value lines), so both protocols count the same slots."""
+    settings = {}
+    with open(SLOT_SH) as f:
+        for line in f:
+            name, eq, value = line.strip().partition("=")
+            if eq and name in ("LOCKS", "SLOT_COUNT", "SLOT_JOBS") and name not in settings:
+                settings[name] = value
+    return settings["LOCKS"], int(settings["SLOT_COUNT"]), int(settings["SLOT_JOBS"])
+
+
+# SLOT_JOBS: the parallel jobs one slot is worth; a slot_take_all holder passes --jobs 16.
+LOCKS, SLOTS, SLOT_JOBS = _slot_settings()
 BOOTSTRAP = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Zap-toolchain", "toolchain-2026.11.30.2", "bin")
 TARGETS = ["clang", "lld", "llvm-ar", "llvm-profdata"]
 HEADER_COMPONENTS = ["core", "x86", "arm-common", "aarch64", "windows", "utility"]
