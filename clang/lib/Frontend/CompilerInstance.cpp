@@ -937,8 +937,6 @@ void CompilerInstance::parseLLVMArgs() {
 /// Determine the appropriate source input kind based on language
 /// options.
 static Language getLanguageFromOptions(const LangOptions &LangOpts) {
-  if (LangOpts.ObjC)
-    return LangOpts.CPlusPlus ? Language::ObjCXX : Language::ObjC;
   return LangOpts.CPlusPlus ? Language::CXX : Language::C;
 }
 

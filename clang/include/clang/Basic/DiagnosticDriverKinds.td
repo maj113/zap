@@ -89,9 +89,6 @@ def warn_drv_unsupported_diag_option_for_flang : Warning<
 def warn_drv_unsupported_option_for_processor : Warning<
   "ignoring '%0' option as it is not currently supported for processor '%1'">,
   InGroup<OptionIgnored>;
-def warn_drv_unsupported_option_for_runtime : Warning<
-  "ignoring '%0' option as it is not currently supported for runtime '%1'">,
-  InGroup<OptionIgnored>;
 def warn_drv_hexagon_reserved_caller_saved_reg : Warning<
   "reserving the caller-saved register '%0' may lead to incorrect code if it "
   "is not also reserved in all other translation units and libraries; you are "
@@ -258,23 +255,11 @@ def err_invalid_macos_32bit_deployment_target : Error<
 def err_drv_invalid_os_in_arg : Error<"invalid OS value '%0' in '%1'">;
 def err_drv_conflicting_deployment_targets : Error<
   "conflicting deployment targets, both '%0' and '%1' are present in environment">;
-def err_arc_unsupported_on_runtime : Error<
-  "-fobjc-arc is not supported on platforms using the legacy runtime">;
-def err_arc_unsupported_on_toolchain : Error< // feel free to generalize this
-  "-fobjc-arc is not supported on versions of OS X prior to 10.6">;
-def err_objc_weak_with_gc : Error<
-  "-fobjc-weak is not supported in Objective-C garbage collection">;
-def err_objc_weak_unsupported : Error<
-  "-fobjc-weak is not supported on the current deployment target">;
 def err_drv_mg_requires_m_or_mm : Error<
   "option '-MG' requires '-M' or '-MM'">;
-def err_drv_unknown_objc_runtime : Error<
-  "unknown or ill-formed Objective-C runtime '%0'">;
 def err_drv_invalid_cf_runtime_abi
   : Error<"invalid CoreFoundation Runtime ABI '%0'; must be one of "
           "'objc', 'standalone', 'swift', 'swift-5.0', 'swift-4.2', 'swift-4.1'">;
-def err_drv_gnustep_objc_runtime_incompatible_binary : Error<
-  "GNUstep Objective-C runtime version %0 incompatible with target binary format">;
 def err_drv_emit_llvm_link : Error<
    "-emit-llvm cannot be used when linking">;
 def err_drv_optimization_remark_pattern : Error<
@@ -575,8 +560,6 @@ def warn_drv_darwin_sdk_invalid_settings : Warning<
   InGroup<DiagGroup<"darwin-sdk-settings">>;
 
 def err_missing_sysroot : Error<"no such sysroot directory: '%0'">;
-def err_drv_darwin_sdk_missing_arclite : Error<
-  "SDK does not contain 'libarclite' at the path '%0'; try increasing the minimum deployment target">;
 
 def err_drv_trivial_auto_var_init_stop_after_missing_dependency : Error<
   "'-ftrivial-auto-var-init-stop-after=*' is used without "

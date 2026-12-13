@@ -9,7 +9,6 @@
 #include "clang/Driver/ToolChain.h"
 #include "ToolChains/Arch/AArch64.h"
 #include "ToolChains/Clang.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/Sanitizers.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
@@ -986,11 +985,6 @@ LTOKind ToolChain::getLTOMode(const llvm::opt::ArgList &Args) const {
 bool ToolChain::isCrossCompiling() const {
   llvm::Triple HostTriple(LLVM_HOST_TRIPLE);
   return HostTriple.getArch() != getArch();
-}
-
-ObjCRuntime ToolChain::getDefaultObjCRuntime(bool isNonFragile) const {
-  return ObjCRuntime(isNonFragile ? ObjCRuntime::GNUstep : ObjCRuntime::GCC,
-                     VersionTuple());
 }
 
 llvm::ExceptionHandling

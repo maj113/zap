@@ -48,7 +48,6 @@ class DerivedArgList;
 
 namespace clang {
 
-class ObjCRuntime;
 
 namespace driver {
 
@@ -453,14 +452,6 @@ public:
   /// -fencode-extended-block-signature by default.
   virtual bool IsEncodeExtendedBlockSignatureDefault() const { return false; }
 
-  /// IsObjCNonFragileABIDefault - Does this tool chain set
-  /// -fobjc-nonfragile-abi by default.
-  virtual bool IsObjCNonFragileABIDefault() const { return false; }
-
-  /// UseObjCMixedDispatchDefault - When using non-legacy dispatch, should the
-  /// mixed dispatch method be used?
-  virtual bool UseObjCMixedDispatch() const { return false; }
-
   /// Check whether to enable x86 relax relocations by default.
   virtual bool useRelaxRelocations() const;
 
@@ -551,9 +542,6 @@ public:
   /// SupportsProfiling - Does this tool chain support -pg.
   virtual bool SupportsProfiling() const { return true; }
 
-  /// Complain if this tool chain doesn't support Objective-C ARC.
-  virtual void CheckObjCARC() const {}
-
   /// Get the default debug info format. Typically, this is DWARF.
   virtual llvm::codegenoptions::DebugInfoFormat getDefaultDebugFormat() const {
     return llvm::codegenoptions::DIF_DWARF;
@@ -636,12 +624,6 @@ public:
   virtual std::string
   ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args, BoundArch BA = {},
                               types::ID InputType = types::TY_INVALID) const;
-
-  /// getDefaultObjCRuntime - Return the default Objective-C runtime
-  /// for this platform.
-  ///
-  /// FIXME: this really belongs on some sort of DeploymentTarget abstraction
-  virtual ObjCRuntime getDefaultObjCRuntime(bool isNonFragile) const;
 
   /// hasBlocksRuntime - Given that the user is compiling with
   /// -fblocks, does this tool chain guarantee the existence of a
