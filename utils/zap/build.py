@@ -2,7 +2,8 @@
 """Builds Zap on Windows from a worktree into a build directory, inside a build slot.
 
 Usage: build.py BUILD_DIR [--source WORKTREE] [--host BIN] [--slot NAME] [--no-slot] [--jobs N (default 5)]
-                [--lto thin|full] [--profile FILE.profdata | --instrument] [--clean] [--configure-only]
+                [--lto thin|full] [--profile FILE.profdata | --instrument] [--multicall] [--clean]
+                [--configure-only]
 
 The configuration is the llvm-pe Windows release workflow's (windows-toolchain-release.yml) without ThinLTO:
 clang-cl from the workflow's bootstrap release (toolchain-2026.11.30.2), Release, static MSVC runtime, rpmalloc,
@@ -11,7 +12,8 @@ code generation options (-enable-ipra, -x86-ipra-nocsr=false, -x86-function-alig
 lld-link's /OPT:LLDBRANCHRELAX). It builds clang, lld, llvm-ar and llvm-profdata in BUILD_DIR/build and
 installs a toolchain into BUILD_DIR/toolchain: bin/ with every driver name the reference app and the release use (clang,
 clang++, lld-link, ld.lld, llvm-ar: hard links to clang.exe, lld.exe and llvm-ar.exe, plus
-llvm-profdata.exe), clang's resource headers (the release's components core, x86, arm-common, aarch64, windows,
+llvm-profdata.exe; with --multicall, one zap.exe built as LLVM's multicall llvm-driver, and every name a hard link
+to it), clang's resource headers (the release's components core, x86, arm-common, aarch64, windows,
 utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it. Then it
 runs audit_imports.py (the import tables name only ntdll, kernel32 and kernelbase) and check_loads.py (every tool's
 process loads only those three, under cdb) over the installed bin directory; either failing fails the build.
@@ -193,6 +195,8 @@ def configure(source, build, env, host, mode, jobs):
         "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /clang:-O3 /DNDEBUG",
         "-DCMAKE_EXE_LINKER_FLAGS=%s" % link_options, "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
     ]
+    if mode["multicall"]:
+        options.append("-DLLVM_TOOL_LLVM_DRIVER_BUILD=ON")
     if mode["lto"]:
         options.append("-DLLVM_ENABLE_LTO=%s" % mode["lto"].capitalize())
     if mode["profile"]:
@@ -206,12 +210,17 @@ def configure(source, build, env, host, mode, jobs):
                    env=env, check=True)
 
 
-def install(source, build, toolchain, env):
+def install(source, build, toolchain, env, multicall):
     if os.path.exists(toolchain):
         shutil.rmtree(toolchain)
     bin_dir = os.path.join(toolchain, "bin")
     os.makedirs(bin_dir)
     first = {}
+    if multicall:
+        # One zap.exe; every driver name is a hard link to it and picks its personality from its name.
+        zap = os.path.join(bin_dir, "zap.exe")
+        shutil.copy2(os.path.join(build, "bin", "llvm.exe"), zap)
+        first = {built: zap for built in TOOLS.values()}
     for name, built in TOOLS.items():
         if built in first:
             os.link(first[built], os.path.join(bin_dir, name))
@@ -241,6 +250,9 @@ def main():
     group.add_argument("--profile", help="release mode: an instrumentation profile (.profdata) to optimise with")
     group.add_argument("--instrument", action="store_true",
                        help="build an instrumented toolchain that writes raw profiles to BUILD_DIR/profiles")
+    parser.add_argument("--multicall", action="store_true",
+                        help="build one zap.exe (LLVM_TOOL_LLVM_DRIVER_BUILD) and install the driver names as hard "
+                             "links to it")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--configure-only", action="store_true")
     args = parser.parse_args()
@@ -251,7 +263,7 @@ def main():
     if not os.path.exists(os.path.join(args.host, "clang-cl.exe")):
         sys.exit("build: no host clang-cl.exe in %s" % args.host)
     mode = {"lto": args.lto, "profile": os.path.abspath(args.profile) if args.profile else None,
-            "instrument": args.instrument}
+            "instrument": args.instrument, "multicall": args.multicall}
     if mode["profile"] and not os.path.isfile(mode["profile"]):
         sys.exit("build: no profile %s" % mode["profile"])
     if mode["instrument"] and not glob.glob(os.path.join(args.host, "..", "lib", "clang", "*", "lib", "windows",
@@ -262,7 +274,8 @@ def main():
     if os.path.exists(build) and not args.clean:
         try:
             with open(stamp) as f:
-                args.clean = json.load(f) != mode
+                # A stamp from before --multicall existed describes a four-binary build.
+                args.clean = dict({"multicall": False}, **json.load(f)) != mode
         except OSError:
             args.clean = any(mode.values())
     if args.clean and os.path.exists(build):
@@ -278,11 +291,12 @@ def main():
         configured = time.monotonic()
         if args.configure_only:
             return 0
-        if subprocess.run(["ninja", "-C", build, "-j", str(args.jobs)] + TARGETS, env=env).returncode:
+        targets = ["llvm-driver"] if args.multicall else TARGETS
+        if subprocess.run(["ninja", "-C", build, "-j", str(args.jobs)] + targets, env=env).returncode:
             print("build: ninja failed", file=sys.stderr)
             return 1
         built = time.monotonic()
-    install(source, build, toolchain, env)
+    install(source, build, toolchain, env, args.multicall)
     installed = time.monotonic()
     # Phase 2 rule 1: the import tables name only ntdll, kernel32 and kernelbase, and the processes load nothing else.
     bin_dir = os.path.join(toolchain, "bin")
