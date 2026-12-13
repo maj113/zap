@@ -3635,7 +3635,7 @@ void TypoCorrectionConsumer::addCorrection(TypoCorrection Correction) {
     return;
 
   TypoResultList &CList =
-      CorrectionResults[Correction.getEditDistance(false)][Name];
+      getResultsAtDistance(Correction.getEditDistance(false))[Name];
 
   if (!CList.empty() && !CList.back().isResolved())
     CList.pop_back();
@@ -3676,7 +3676,18 @@ void TypoCorrectionConsumer::addCorrection(TypoCorrection Correction) {
     CList.push_back(Correction);
 
   while (CorrectionResults.size() > MaxTypoDistanceResultSets)
-    CorrectionResults.erase(std::prev(CorrectionResults.end()));
+    CorrectionResults.pop_back();
+}
+
+TypoCorrectionConsumer::TypoResultsMap &
+TypoCorrectionConsumer::getResultsAtDistance(unsigned ED) {
+  auto I = llvm::lower_bound(CorrectionResults, ED,
+                             [](const EditDistanceResults &R, unsigned ED) {
+                               return R.EditDistance < ED;
+                             });
+  if (I == CorrectionResults.end() || I->EditDistance != ED)
+    I = CorrectionResults.insert(I, EditDistanceResults{ED, {}});
+  return I->Results;
 }
 
 void TypoCorrectionConsumer::addNamespaces(
@@ -3716,14 +3727,14 @@ const TypoCorrection &TypoCorrectionConsumer::getNextCorrection() {
   CurrentTCIndex = ValidatedCorrections.size();
   while (!CorrectionResults.empty()) {
     auto DI = CorrectionResults.begin();
-    if (DI->second.empty()) {
+    if (DI->Results.empty()) {
       CorrectionResults.erase(DI);
       continue;
     }
 
-    auto RI = DI->second.begin();
+    auto RI = DI->Results.begin();
     if (RI->second.empty()) {
-      DI->second.erase(RI);
+      DI->Results.erase(RI);
       performQualifiedLookups();
       continue;
     }
@@ -3882,7 +3893,18 @@ TypoCorrectionConsumer::NamespaceSpecifierSet::NamespaceSpecifierSet(
   // Add the global context as a NestedNameSpecifier
   SpecifierInfo SI = {cast<DeclContext>(Context.getTranslationUnitDecl()),
                       NestedNameSpecifier::getGlobal(), 1};
-  DistanceMap[1].push_back(SI);
+  addSpecifier(SI);
+}
+
+void TypoCorrectionConsumer::NamespaceSpecifierSet::addSpecifier(
+    const SpecifierInfo &SI) {
+  auto I = llvm::lower_bound(DistanceMap, SI.EditDistance,
+                             [](const DistanceGroup &G, unsigned ED) {
+                               return G.EditDistance < ED;
+                             });
+  if (I == DistanceMap.end() || I->EditDistance != SI.EditDistance)
+    I = DistanceMap.insert(I, DistanceGroup{SI.EditDistance, {}});
+  I->Specifiers.push_back(SI);
 }
 
 auto TypoCorrectionConsumer::NamespaceSpecifierSet::buildContextChain(
@@ -3973,7 +3995,7 @@ void TypoCorrectionConsumer::NamespaceSpecifierSet::addNameSpecifier(
   }
 
   SpecifierInfo SI = {Ctx, NNS, NumSpecifiers};
-  DistanceMap[NumSpecifiers].push_back(SI);
+  addSpecifier(SI);
 }
 
 /// Perform name lookup for a possible result for typo correction.
