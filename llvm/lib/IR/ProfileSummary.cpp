@@ -247,11 +247,3 @@ ProfileSummary *ProfileSummary::getFromMD(Metadata *MD) {
                             NumCounts, NumFunctions, IsPartialProfile,
                             PartialProfileRatio);
 }
-
-void ProfileSummary::printSummary(raw_ostream &OS) const {
-  OS << "Total functions: " << NumFunctions << "\n";
-  OS << "Maximum function count: " << MaxFunctionCount << "\n";
-  OS << "Maximum internal block count: " << MaxInternalCount << "\n";
-  OS << "Total number of blocks: " << NumCounts << "\n";
-  OS << "Total count: " << TotalCount << "\n";
-}

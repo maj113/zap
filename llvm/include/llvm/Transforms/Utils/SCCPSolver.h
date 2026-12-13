@@ -193,7 +193,6 @@ public:
   LLVM_ABI void markFunctionUnreachable(Function *F);
 
   LLVM_ABI void visit(Instruction *I);
-  LLVM_ABI void visitCall(CallInst &I);
 
   LLVM_ABI bool simplifyInstsInBlock(BasicBlock &BB,
                                      SmallPtrSetImpl<Value *> &InsertedValues);

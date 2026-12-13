@@ -273,13 +273,6 @@ static bool checkFnAllocKind(const Function *F, AllocFnKind Wanted) {
   return (getAllocFnKind(F) & Wanted) != AllocFnKind::Unknown;
 }
 
-/// Tests if a value is a call or invoke to a library function that
-/// allocates or reallocates memory (either malloc, calloc, realloc, or strdup
-/// like).
-bool llvm::isAllocationFn(const Value *V, const TargetLibraryInfo *TLI) {
-  return getAllocationData(V, AnyAlloc, TLI).has_value() ||
-         checkFnAllocKind(V, AllocFnKind::Alloc | AllocFnKind::Realloc);
-}
 bool llvm::isAllocationFn(
     const Value *V,
     function_ref<const TargetLibraryInfo &(Function &)> GetTLI) {

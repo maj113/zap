@@ -224,9 +224,6 @@ public:
   /// Return if hotness threshold is requested from PSI.
   LLVM_ABI bool isDiagnosticsHotnessThresholdSetFromPSI() const;
 
-  /// The virtual filesystem used for inputs.
-  /// Clients that enable the IO sandbox must set one to prevent violations.
-  LLVM_ABI vfs::FileSystem &getVirtualFileSystem() const;
   LLVM_ABI IntrusiveRefCntPtr<vfs::FileSystem> getVirtualFileSystemPtr() const;
   LLVM_ABI void setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS);
 

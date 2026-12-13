@@ -158,20 +158,6 @@ void DILayerLocList::recalculateHash() {
   setHash(DILayerLocListInfo::KeyTy::calculateHash(this));
 }
 
-DILocation *DILocation::getMergedLocations(ArrayRef<DILocation *> Locs) {
-  if (Locs.empty())
-    return nullptr;
-  if (Locs.size() == 1)
-    return Locs[0];
-  auto *Merged = Locs[0];
-  for (DILocation *L : llvm::drop_begin(Locs)) {
-    Merged = getMergedLocation(Merged, L);
-    if (Merged == nullptr)
-      break;
-  }
-  return Merged;
-}
-
 static DILexicalBlockBase *cloneAndReplaceParentScope(DILexicalBlockBase *LBB,
                                                       DIScope *NewParent) {
   TempMDNode ClonedScope = LBB->clone();

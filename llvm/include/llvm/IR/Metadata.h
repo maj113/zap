@@ -1290,16 +1290,6 @@ public:
     return cast<T>(N.release()->replaceWithDistinctImpl());
   }
 
-  /// Print in tree shape.
-  ///
-  /// Prints definition of \c this in tree shape.
-  ///
-  /// If \c M is provided, metadata nodes will be numbered canonically;
-  /// otherwise, pointer addresses are substituted.
-  /// @{
-  LLVM_ABI void printTree(raw_ostream &OS, const Module *M = nullptr) const;
-  LLVM_ABI void printTree(raw_ostream &OS, ModuleSlotTracker &MST,
-                          const Module *M = nullptr) const;
   /// @}
 
   /// User-friendly dump in tree shape.

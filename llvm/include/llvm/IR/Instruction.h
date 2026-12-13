@@ -537,9 +537,6 @@ public:
   /// Sets the AA metadata on this instruction from the AAMDNodes structure.
   LLVM_ABI void setAAMetadata(const AAMDNodes &N);
 
-  /// Sets the nosanitize metadata on this instruction.
-  LLVM_ABI void setNoSanitizeMetadata();
-
   /// Retrieve total raw weight values of a branch.
   /// Returns true on success with profile total weights filled in.
   /// Returns false if no metadata was found.

@@ -120,11 +120,6 @@ ConstantInt *InstrProfCntrInstBase::getIndex() const {
   return cast<ConstantInt>(getArgOperand(3));
 }
 
-void InstrProfCntrInstBase::setIndex(uint32_t Idx) {
-  assert(isa<InstrProfCntrInstBase>(this));
-  setArgOperand(3, ConstantInt::get(Type::getInt32Ty(getContext()), Idx));
-}
-
 Value *InstrProfIncrementInst::getStep() const {
   if (InstrProfIncrementInstStep::classof(this)) {
     return getArgOperand(4);
@@ -132,13 +127,6 @@ Value *InstrProfIncrementInst::getStep() const {
   const Module *M = getModule();
   LLVMContext &Context = M->getContext();
   return ConstantInt::get(Type::getInt64Ty(Context), 1);
-}
-
-Value *InstrProfCallsite::getCallee() const { return getArgOperand(4); }
-
-void InstrProfCallsite::setCallee(Value *Callee) {
-  assert(isa<InstrProfCallsite>(this));
-  setArgOperand(4, Callee);
 }
 
 std::optional<RoundingMode> ConstrainedFPIntrinsic::getRoundingMode() const {
@@ -162,22 +150,6 @@ ConstrainedFPIntrinsic::getExceptionBehavior() const {
   if (!MD || !isa<MDString>(MD))
     return std::nullopt;
   return convertStrToExceptionBehavior(cast<MDString>(MD)->getString());
-}
-
-bool ConstrainedFPIntrinsic::isDefaultFPEnvironment() const {
-  std::optional<fp::ExceptionBehavior> Except = getExceptionBehavior();
-  if (Except) {
-    if (*Except != fp::ebIgnore)
-      return false;
-  }
-
-  std::optional<RoundingMode> Rounding = getRoundingMode();
-  if (Rounding) {
-    if (*Rounding != RoundingMode::NearestTiesToEven)
-      return false;
-  }
-
-  return true;
 }
 
 static FCmpInst::Predicate getFPPredicateFromMD(const Value *Op) {

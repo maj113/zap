@@ -50,10 +50,6 @@ class Type;
 class UndefValue;
 class Value;
 
-/// Tests if a value is a call or invoke to a library function that
-/// allocates or reallocates memory (either malloc, calloc, realloc, or strdup
-/// like).
-LLVM_ABI bool isAllocationFn(const Value *V, const TargetLibraryInfo *TLI);
 LLVM_ABI bool
 isAllocationFn(const Value *V,
                function_ref<const TargetLibraryInfo &(Function &)> GetTLI);

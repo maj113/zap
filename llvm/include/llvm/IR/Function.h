@@ -340,9 +340,6 @@ public:
   /// adds the attribute to the list of attributes for the given arg.
   void addParamAttr(unsigned ArgNo, Attribute Attr);
 
-  /// adds the attributes to the list of attributes for the given arg.
-  void addParamAttrs(unsigned ArgNo, const AttrBuilder &Attrs);
-
   /// removes the attribute from the list of attributes.
   void removeAttributeAtIndex(unsigned i, Attribute::AttrKind Kind);
 
@@ -359,9 +356,6 @@ public:
 
   /// removes the attribute from the return value list of attributes.
   void removeRetAttr(Attribute::AttrKind Kind);
-
-  /// removes the attribute from the return value list of attributes.
-  void removeRetAttr(StringRef Kind);
 
   /// removes the attributes from the return value list of attributes.
   void removeRetAttrs(const AttributeMask &Attrs);
@@ -519,25 +513,13 @@ public:
 
   /// Determine if the function does not access or only reads memory.
   bool onlyReadsMemory() const;
-  void setOnlyReadsMemory();
 
   /// Determine if the function does not access or only writes memory.
   bool onlyWritesMemory() const;
-  void setOnlyWritesMemory();
 
   /// Determine if the call can access memory only using pointers based
   /// on its arguments.
   bool onlyAccessesArgMemory() const;
-  void setOnlyAccessesArgMemory();
-
-  /// Determine if the function may only access memory that is
-  ///  inaccessible from the IR.
-  bool onlyAccessesInaccessibleMemory() const;
-
-  /// Determine if the function may only access memory that is
-  ///  either inaccessible from the IR or pointed to by its arguments.
-  bool onlyAccessesInaccessibleMemOrArgMem() const;
-  void setOnlyAccessesInaccessibleMemOrArgMem();
 
   /// Determine if the function cannot return.
   bool doesNotReturn() const {

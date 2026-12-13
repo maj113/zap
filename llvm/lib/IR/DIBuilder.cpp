@@ -248,13 +248,6 @@ DIMacroFile *DIBuilder::createTempMacroFile(DIMacroFile *Parent,
   return MF;
 }
 
-DIEnumerator *DIBuilder::createEnumerator(StringRef Name, uint64_t Val,
-                                          bool IsUnsigned) {
-  assert(!Name.empty() && "Unable to create enumerator without name");
-  return DIEnumerator::get(VMContext, APInt(64, Val, !IsUnsigned), IsUnsigned,
-                           Name);
-}
-
 DIEnumerator *DIBuilder::createEnumerator(StringRef Name, const APSInt &Value) {
   assert(!Name.empty() && "Unable to create enumerator without name");
   return DIEnumerator::get(VMContext, APInt(Value), Value.isUnsigned(), Name);
@@ -277,21 +270,6 @@ DIBasicType *DIBuilder::createBasicType(StringRef Name, uint64_t SizeInBits,
   return DIBasicType::get(VMContext, dwarf::DW_TAG_base_type, Name, nullptr, 0,
                           nullptr, SizeInBits, 0, Encoding, NumExtraInhabitants,
                           DataSizeInBits, Flags);
-}
-
-DIBasicType *DIBuilder::createBasicType(StringRef Name, DIFile *File,
-                                        unsigned LineNo, DIScope *Context,
-                                        uint64_t SizeInBits, unsigned Encoding,
-                                        DINode::DIFlags Flags,
-                                        uint32_t NumExtraInhabitants,
-                                        uint32_t DataSizeInBits) {
-  auto *R = DIBasicType::get(VMContext, dwarf::DW_TAG_base_type, Name, File,
-                             LineNo, Context, SizeInBits, 0, Encoding,
-                             NumExtraInhabitants, DataSizeInBits, Flags);
-  if (isa_and_nonnull<DILocalScope>(Context))
-    getSubprogramNodesTrackingVector(Context).emplace_back(R);
-  trackIfUnresolved(R);
-  return R;
 }
 
 DIDerivedType *DIBuilder::createQualifiedType(unsigned Tag, DIType *FromTy) {
@@ -754,12 +732,6 @@ DISubrange *DIBuilder::getOrCreateSubrange(int64_t Lo, int64_t Count) {
       ConstantInt::getSigned(Type::getInt64Ty(VMContext), Lo));
   auto *CountNode = ConstantAsMetadata::get(
       ConstantInt::getSigned(Type::getInt64Ty(VMContext), Count));
-  return DISubrange::get(VMContext, CountNode, LB, nullptr, nullptr);
-}
-
-DISubrange *DIBuilder::getOrCreateSubrange(int64_t Lo, Metadata *CountNode) {
-  auto *LB = ConstantAsMetadata::get(
-      ConstantInt::getSigned(Type::getInt64Ty(VMContext), Lo));
   return DISubrange::get(VMContext, CountNode, LB, nullptr, nullptr);
 }
 

@@ -101,9 +101,6 @@ public:
   // Add a new loop into the loop queue.
   void addLoop(Loop &L);
 
-  // Mark \p L as deleted.
-  void markLoopAsDeleted(Loop &L);
-
 private:
   std::deque<Loop *> LQ;
   LoopInfo *LI;

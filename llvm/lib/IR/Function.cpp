@@ -637,10 +637,6 @@ void Function::addParamAttr(unsigned ArgNo, Attribute Attr) {
   AttributeSets = AttributeSets.addParamAttribute(getContext(), ArgNo, Attr);
 }
 
-void Function::addParamAttrs(unsigned ArgNo, const AttrBuilder &Attrs) {
-  AttributeSets = AttributeSets.addParamAttributes(getContext(), ArgNo, Attrs);
-}
-
 void Function::removeAttributeAtIndex(unsigned i, Attribute::AttrKind Kind) {
   AttributeSets = AttributeSets.removeAttributeAtIndex(getContext(), i, Kind);
 }
@@ -662,10 +658,6 @@ void Function::removeFnAttrs(const AttributeMask &AM) {
 }
 
 void Function::removeRetAttr(Attribute::AttrKind Kind) {
-  AttributeSets = AttributeSets.removeRetAttribute(getContext(), Kind);
-}
-
-void Function::removeRetAttr(StringRef Kind) {
   AttributeSets = AttributeSets.removeRetAttribute(getContext(), Kind);
 }
 
@@ -841,41 +833,16 @@ void Function::setDoesNotAccessMemory() {
 bool Function::onlyReadsMemory() const {
   return getMemoryEffects().onlyReadsMemory();
 }
-void Function::setOnlyReadsMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::readOnly());
-}
 
 /// Determine if the function does not access or only writes memory.
 bool Function::onlyWritesMemory() const {
   return getMemoryEffects().onlyWritesMemory();
-}
-void Function::setOnlyWritesMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::writeOnly());
 }
 
 /// Determine if the call can access memory only using pointers based
 /// on its arguments.
 bool Function::onlyAccessesArgMemory() const {
   return getMemoryEffects().onlyAccessesArgPointees();
-}
-void Function::setOnlyAccessesArgMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::argMemOnly());
-}
-
-/// Determine if the function may only access memory that is
-///  inaccessible from the IR.
-bool Function::onlyAccessesInaccessibleMemory() const {
-  return getMemoryEffects().onlyAccessesInaccessibleMem();
-}
-
-/// Determine if the function may only access memory that is
-///  either inaccessible from the IR or pointed to by its arguments.
-bool Function::onlyAccessesInaccessibleMemOrArgMem() const {
-  return getMemoryEffects().onlyAccessesInaccessibleOrArgMem();
-}
-void Function::setOnlyAccessesInaccessibleMemOrArgMem() {
-  setMemoryEffects(getMemoryEffects() &
-                   MemoryEffects::inaccessibleOrArgMemOnly());
 }
 
 bool Function::isTargetIntrinsic() const {

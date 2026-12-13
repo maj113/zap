@@ -4728,15 +4728,3 @@ void Metadata::print(raw_ostream &OS, ModuleSlotTracker &MST,
   printMetadataImpl(OS, *this, MST, M, /* OnlyAsOperand */ false);
 }
 
-void MDNode::printTree(raw_ostream &OS, const Module *M) const {
-  ModuleSlotTracker MST(M);
-  printMetadataImpl(OS, *this, MST, M, /* OnlyAsOperand */ false,
-                    /*PrintAsTree=*/true);
-}
-
-void MDNode::printTree(raw_ostream &OS, ModuleSlotTracker &MST,
-                       const Module *M) const {
-  printMetadataImpl(OS, *this, MST, M, /* OnlyAsOperand */ false,
-                    /*PrintAsTree=*/true);
-}
-

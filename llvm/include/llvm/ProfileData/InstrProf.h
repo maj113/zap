@@ -72,7 +72,6 @@ public:
 
   [[nodiscard]] LLVM_ABI uint64_t tell() const;
   LLVM_ABI void write(uint64_t V);
-  LLVM_ABI void write32(uint32_t V);
   LLVM_ABI void writeByte(uint8_t V);
 
   // \c patch can only be called when all data is written and flushed.
