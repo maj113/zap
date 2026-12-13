@@ -21,8 +21,6 @@
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/thread.h"
 
-#include <future>
-
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -73,47 +71,26 @@ public:
   /// Returns the maximum number of worker this pool can eventually grow to.
   virtual unsigned getMaxConcurrency() const = 0;
 
-  /// Asynchronous submission of a task to the pool. The returned future can be
-  /// used to wait for the task to finish and is *non-blocking* on destruction.
+  /// Asynchronous submission of a task to the pool; wait() waits for it, and
+  /// its result, if any, is dropped.
   template <typename Function, typename... Args>
-  auto async(Function &&F, Args &&...ArgList) {
-    auto Task =
-        std::bind(std::forward<Function>(F), std::forward<Args>(ArgList)...);
-    return async(std::move(Task));
+  void async(Function &&F, Args &&...ArgList) {
+    async(std::bind(std::forward<Function>(F), std::forward<Args>(ArgList)...));
   }
 
   /// Overload, task will be in the given task group.
   template <typename Function, typename... Args>
-  auto async(ThreadPoolTaskGroup &Group, Function &&F, Args &&...ArgList) {
-    auto Task =
-        std::bind(std::forward<Function>(F), std::forward<Args>(ArgList)...);
-    return async(Group, std::move(Task));
+  void async(ThreadPoolTaskGroup &Group, Function &&F, Args &&...ArgList) {
+    async(Group,
+          std::bind(std::forward<Function>(F), std::forward<Args>(ArgList)...));
   }
 
-  /// Asynchronous submission of a task to the pool. The returned future can be
-  /// used to wait for the task to finish and is *non-blocking* on destruction.
-  template <typename Func>
-  auto async(Func &&F) -> std::shared_future<decltype(F())> {
-    return asyncImpl(
-        llvm::unique_function<decltype(F())()>(std::forward<Func>(F)), nullptr);
+  template <typename Func> void async(Func &&F) {
+    asyncEnqueue(llvm::unique_function<void()>(std::forward<Func>(F)), nullptr);
   }
 
-  template <typename Func>
-  auto async(ThreadPoolTaskGroup &Group, Func &&F)
-      -> std::shared_future<decltype(F())> {
-    return asyncImpl(
-        llvm::unique_function<decltype(F())()>(std::forward<Func>(F)), &Group);
-  }
-
-private:
-  /// Asynchronous submission of a task to the pool. The returned future can be
-  /// used to wait for the task to finish and is *non-blocking* on destruction.
-  template <typename ResTy>
-  std::shared_future<ResTy> asyncImpl(llvm::unique_function<ResTy()> Task,
-                                      ThreadPoolTaskGroup *Group) {
-    auto Future = std::async(std::launch::deferred, std::move(Task)).share();
-    asyncEnqueue([Future]() { Future.wait(); }, Group);
-    return Future;
+  template <typename Func> void async(ThreadPoolTaskGroup &Group, Func &&F) {
+    asyncEnqueue(llvm::unique_function<void()>(std::forward<Func>(F)), &Group);
   }
 };
 
@@ -273,9 +250,9 @@ public:
 
   /// Calls ThreadPool::async() for this group.
   template <typename Function, typename... Args>
-  inline auto async(Function &&F, Args &&...ArgList) {
-    return Pool.async(*this, std::forward<Function>(F),
-                      std::forward<Args>(ArgList)...);
+  void async(Function &&F, Args &&...ArgList) {
+    Pool.async(*this, std::forward<Function>(F),
+               std::forward<Args>(ArgList)...);
   }
 
   /// Calls ThreadPool::wait() for this group.
