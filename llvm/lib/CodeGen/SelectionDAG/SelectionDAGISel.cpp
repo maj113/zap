@@ -395,6 +395,10 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
 
   SelectAllBasicBlocks(Fn);
 
+  // Release the function's scheduler.
+  delete Scheduler;
+  Scheduler = nullptr;
+
   // Replace forward-declared registers with the registers containing
   // the desired value.
   // Note: it is important that this happens **before** the call to
@@ -785,7 +789,8 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
             CurDAG->dump(DumpSortedDAG));
 
   // Schedule machine code.
-  ScheduleDAGSDNodes *Scheduler = CreateScheduler();
+  if (!Scheduler)
+    Scheduler = CreateScheduler();
   {
     Scheduler->Run(CurDAG, FuncInfo->MBB);
   }
@@ -803,11 +808,6 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   // update PHI nodes later on.
   if (FirstMBB != LastMBB)
     SDB->UpdateSplitBlock(FirstMBB, LastMBB);
-
-  // Free the scheduler state.
-  {
-    delete Scheduler;
-  }
 
   // Free the SelectionDAG state, now that we're finished with it.
   CurDAG->clear();

@@ -533,6 +533,10 @@ private:
   ///
   ScheduleDAGSDNodes *CreateScheduler();
 
+  /// The current function's scheduler, created for its first block and run
+  /// again for every later one.
+  ScheduleDAGSDNodes *Scheduler = nullptr;
+
   /// OpcodeOffset - This is a cache used to dispatch efficiently into isel
   /// state machines that start with a OPC_SwitchOpcode node.
   std::vector<unsigned> OpcodeOffset;
