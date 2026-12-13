@@ -19,6 +19,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
+#include <vector>
 
 namespace llvm {
 namespace object {
