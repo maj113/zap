@@ -86,6 +86,7 @@
 
 #include "llvm/ADT/STLForwardCompat.h" // llvm::to_underlying
 #include "llvm/Support/ErrorHandling.h" // llvm_unreachable
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/MathExtras.h"   // AddOverflow / SubOverflow
 
 namespace llvm {
@@ -112,10 +113,10 @@ namespace detail {
 // Returns whether a value of type U can be represented with type T.
 template <typename T, typename U>
 constexpr bool canTypeFitValue(const U Value) {
-  const intmax_t BotT = intmax_t(minValue<T>());
-  const intmax_t BotU = intmax_t(minValue<U>());
-  const uintmax_t TopT = uintmax_t(maxValue<T>());
-  const uintmax_t TopU = uintmax_t(maxValue<U>());
+  const intmax_t BotT = intmax_t(IntegerMin<T>);
+  const intmax_t BotU = intmax_t(IntegerMin<U>);
+  const uintmax_t TopT = uintmax_t(IntegerMax<T>);
+  const uintmax_t TopU = uintmax_t(IntegerMax<U>);
   return !((BotT > BotU && Value < static_cast<U>(BotT)) ||
            (TopT < TopU && Value > static_cast<U>(TopT)));
 }

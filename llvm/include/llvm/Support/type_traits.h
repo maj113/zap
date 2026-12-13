@@ -69,24 +69,6 @@ template <typename T> struct type_identity {
 /// A non-deduced context, as std::type_identity_t.
 template <typename T> using type_identity_t = typename type_identity<T>::type;
 
-/// The largest value of integral type \p T, as std::numeric_limits<T>::max().
-template <typename T> constexpr T maxValue() {
-  static_assert(__is_integral(T), "maxValue needs an integral type");
-  if constexpr (T(-1) < T(0))
-    return T(static_cast<__make_unsigned(T)>(~0ULL) >> 1);
-  else
-    return T(~T(0));
-}
-
-/// The smallest value of integral type \p T, as std::numeric_limits<T>::min().
-template <typename T> constexpr T minValue() {
-  static_assert(__is_integral(T), "minValue needs an integral type");
-  if constexpr (T(-1) < T(0))
-    return T(-maxValue<T>() - 1);
-  else
-    return T(0);
-}
-
 /// \p T, named so that it depends on \p Dep: a template can then use T before
 /// T is complete, as long as it is complete where the template is
 /// instantiated.
