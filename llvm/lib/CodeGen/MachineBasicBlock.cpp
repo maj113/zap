@@ -43,11 +43,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "codegen"
 
-static cl::opt<bool> PrintSlotIndexes(
-    "print-slotindexes",
-    cl::desc("When printing machine IR, annotate instructions and blocks with "
-             "SlotIndexes when available"),
-    cl::init(true), cl::Hidden);
+// Printed machine IR annotates instructions and blocks with SlotIndexes when
+// available.
+static constexpr bool PrintSlotIndexes = true;
 
 MachineBasicBlock::MachineBasicBlock(MachineFunction &MF, const BasicBlock *B)
     : BB(B), Number(-1), xParent(&MF) {

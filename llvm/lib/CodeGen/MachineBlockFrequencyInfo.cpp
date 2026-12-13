@@ -29,9 +29,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-block-freq"
 
-static cl::opt<bool>
-    PrintMachineBlockFreq("print-machine-bfi", cl::init(false), cl::Hidden,
-                          cl::desc("Print the machine block frequency info."));
+static constexpr bool PrintMachineBlockFreq = false;
 
 INITIALIZE_PASS_BEGIN(MachineBlockFrequencyInfoWrapperPass, DEBUG_TYPE,
                       "Machine Block Frequency Analysis", true, true)

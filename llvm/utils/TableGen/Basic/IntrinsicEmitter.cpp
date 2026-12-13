@@ -17,7 +17,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/ModRef.h"
@@ -37,12 +36,6 @@
 #include <utility>
 #include <vector>
 using namespace llvm;
-
-static cl::OptionCategory GenIntrinsicCat("Options for -gen-intrinsic-enums");
-static cl::opt<std::string>
-    IntrinsicPrefix("intrinsic-prefix",
-                    cl::desc("Generate intrinsics with this target prefix"),
-                    cl::value_desc("target prefix"), cl::cat(GenIntrinsicCat));
 
 namespace {
 class IntrinsicEmitter {

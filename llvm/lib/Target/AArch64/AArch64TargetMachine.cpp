@@ -33,7 +33,6 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Option/LibraryOptions.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/BackendOptions.h"
@@ -60,7 +59,6 @@ LLVMInitializeAArch64Target() {
   RegisterTargetMachine<AArch64leTargetMachine> Z(getTheARM64Target());
   RegisterTargetMachine<AArch64leTargetMachine> W(getTheARM64_32Target());
   RegisterTargetMachine<AArch64leTargetMachine> V(getTheAArch64_32Target());
-  static opt::RegisterLibraryOptions<AArch64Options> O;
   auto &PR = *PassRegistry::getPassRegistry();
   initializeAArch64A53Fix835769LegacyPass(PR);
   initializeAArch64A57FPLoadBalancingLegacyPass(PR);
@@ -170,8 +168,6 @@ AArch64TargetMachine::AArch64TargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT, computeDefaultCPU(TT, CPU), FS, Options,
                                getEffectiveRelocModel(TT, RM),
                                getEffectiveAArch64CodeModel(TT, CM, JIT), OL),
-      CLOpts(cl::LibraryOptionsContext::get<AArch64Options>(
-          Options.MCOptions.LibraryOptions)),
       TLOF(createTLOF(getTargetTriple())), isLittle(LittleEndian) {
   initAsmInfo();
 
@@ -362,11 +358,9 @@ namespace {
 
 /// AArch64 Code Generator Pass Configuration Options.
 class AArch64PassConfig : public TargetPassConfig {
-  const AArch64Options &CLOpts;
-
 public:
   AArch64PassConfig(AArch64TargetMachine &TM, PassManagerBase &PM)
-      : TargetPassConfig(TM, PM), CLOpts(TM.getCLOpts()) {
+      : TargetPassConfig(TM, PM) {
     if (TM.getOptLevel() != CodeGenOptLevel::None)
       substitutePass(&PostRASchedulerID, &PostMachineSchedulerID);
     setEnableSinkAndFold(true);
@@ -482,11 +476,11 @@ bool AArch64PassConfig::addPreISel() {
   // FIXME: On AArch64, this depends on the type.
   // Basically, the addressable offsets are up to 4095 * Ty.getSizeInBytes().
   // and the offset has to be a multiple of the related size in bytes.
-  if (valueOr(CLOpts.enable_global_merge,
+  if (valueOr(BackendOpts.AArch64EnableGlobalMerge,
               TM->getOptLevel() != CodeGenOptLevel::None)) {
     bool OnlyOptimizeForSize =
         (TM->getOptLevel() < CodeGenOptLevel::Aggressive) &&
-        (CLOpts.enable_global_merge == BoolOrDefault::Default);
+        (BackendOpts.AArch64EnableGlobalMerge == BoolOrDefault::Default);
 
     // Merging of extern globals is enabled by default on non-Mach-O as we
     // expect it to be generally either beneficial or harmless. On Mach-O it
@@ -556,7 +550,7 @@ void AArch64PassConfig::addPostRegAlloc() {
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64RedundantCopyEliminationPass());
 
-  if (TM->getOptLevel() != CodeGenOptLevel::None && usingDefaultRegAlloc())
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     // Improve performance for some FP/SIMD code for A57.
     addPass(createAArch64A57FPLoadBalancingLegacyPass());
 }

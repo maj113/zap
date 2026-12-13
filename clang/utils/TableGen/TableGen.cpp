@@ -12,7 +12,7 @@
 
 #include "ASTTableGen.h"
 #include "TableGenBackends.h" // Declares all backends.
-#include "llvm/Support/CommandLine.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Signals.h"
@@ -91,165 +91,88 @@ enum ActionType {
 };
 
 namespace {
-cl::opt<ActionType> Action(
-    cl::desc("Action to perform:"),
-    cl::values(
-        clEnumValN(PrintRecords, "print-records",
-                   "Print all records to stdout (default)"),
-        clEnumValN(DumpJSON, "dump-json",
-                   "Dump all records as machine-readable JSON"),
-        clEnumValN(GenClangAttrClasses, "gen-clang-attr-classes",
-                   "Generate clang attribute clases"),
-        clEnumValN(GenClangAttrParserStringSwitches,
-                   "gen-clang-attr-parser-string-switches",
-                   "Generate all parser-related attribute string switches"),
-        clEnumValN(GenClangAttrSubjectMatchRulesParserStringSwitches,
-                   "gen-clang-attr-subject-match-rules-parser-string-switches",
-                   "Generate all parser-related attribute subject match rule"
-                   "string switches"),
-        clEnumValN(GenClangAttrImpl, "gen-clang-attr-impl",
-                   "Generate clang attribute implementations"),
-        clEnumValN(GenClangAttrList, "gen-clang-attr-list",
-                   "Generate a clang attribute list"),
-        clEnumValN(GenClangAttrSubjectMatchRuleList,
-                   "gen-clang-attr-subject-match-rule-list",
-                   "Generate a clang attribute subject match rule list"),
-        clEnumValN(GenClangAttrPCHRead, "gen-clang-attr-pch-read",
-                   "Generate clang PCH attribute reader"),
-        clEnumValN(GenClangAttrPCHWrite, "gen-clang-attr-pch-write",
-                   "Generate clang PCH attribute writer"),
-        clEnumValN(GenClangRegularKeywordAttributeInfo,
-                   "gen-clang-regular-keyword-attr-info",
-                   "Generate a list of regular keyword attributes with info "
-                   "about their arguments"),
-        clEnumValN(GenClangAttrHasAttributeImpl,
-                   "gen-clang-attr-has-attribute-impl",
-                   "Generate a clang attribute spelling list"),
-        clEnumValN(GenClangAttrSpellingListIndex,
-                   "gen-clang-attr-spelling-index",
-                   "Generate a clang attribute spelling index"),
-        clEnumValN(GenClangAttrASTVisitor, "gen-clang-attr-ast-visitor",
-                   "Generate a recursive AST visitor for clang attributes"),
-        clEnumValN(GenClangAttrTemplateInstantiate,
-                   "gen-clang-attr-template-instantiate",
-                   "Generate a clang template instantiate code"),
-        clEnumValN(GenClangAttrParsedAttrList,
-                   "gen-clang-attr-parsed-attr-list",
-                   "Generate a clang parsed attribute list"),
-        clEnumValN(GenClangAttrParsedAttrImpl,
-                   "gen-clang-attr-parsed-attr-impl",
-                   "Generate the clang parsed attribute helpers"),
-        clEnumValN(GenClangAttrParsedAttrKinds,
-                   "gen-clang-attr-parsed-attr-kinds",
-                   "Generate a clang parsed attribute kinds"),
-        clEnumValN(GenClangAttrIsTypeDependent,
-                   "gen-clang-attr-is-type-dependent",
-                   "Generate clang is type dependent attribute code"),
-        clEnumValN(GenClangAttrTextNodeDump, "gen-clang-attr-text-node-dump",
-                   "Generate clang attribute text node dumper"),
-        clEnumValN(GenClangAttrNodeTraverse, "gen-clang-attr-node-traverse",
-                   "Generate clang attribute traverser"),
-        clEnumValN(GenClangBuiltins, "gen-clang-builtins",
-                   "Generate clang builtins list"),
-        clEnumValN(GenClangBuiltinTemplates, "gen-clang-builtin-templates",
-                   "Generate clang builtins list"),
-        clEnumValN(GenClangDiagsCompatIDs, "gen-clang-diags-compat-ids",
-                   "Generate Clang diagnostic compatibility ids"),
-        clEnumValN(GenClangDiagsDefs, "gen-clang-diags-defs",
-                   "Generate Clang diagnostics definitions"),
-        clEnumValN(GenClangDiagsEnums, "gen-clang-diags-enums",
-                   "Generate Clang diagnostic enums for selects"),
-        clEnumValN(GenClangDiagGroups, "gen-clang-diag-groups",
-                   "Generate Clang diagnostic groups"),
-        clEnumValN(GenClangDiagsIndexName, "gen-clang-diags-index-name",
-                   "Generate Clang diagnostic name index"),
-        clEnumValN(GenClangDiagsStableIDs, "gen-clang-diags-stable-ids",
-                   "Generate Clang diagnostic stable IDs"),
-        clEnumValN(GenClangDiagsInterface, "gen-clang-diags-iface",
-                   "Generate Clang diagnostic interface headers"),
-        clEnumValN(GenClangBasicReader, "gen-clang-basic-reader",
-                   "Generate Clang BasicReader classes"),
-        clEnumValN(GenClangBasicWriter, "gen-clang-basic-writer",
-                   "Generate Clang BasicWriter classes"),
-        clEnumValN(GenClangCommentNodes, "gen-clang-comment-nodes",
-                   "Generate Clang AST comment nodes"),
-        clEnumValN(GenClangDeclNodes, "gen-clang-decl-nodes",
-                   "Generate Clang AST declaration nodes"),
-        clEnumValN(GenClangStmtNodes, "gen-clang-stmt-nodes",
-                   "Generate Clang AST statement nodes"),
-        clEnumValN(GenClangTypeNodes, "gen-clang-type-nodes",
-                   "Generate Clang AST type nodes"),
-        clEnumValN(GenClangTypeReader, "gen-clang-type-reader",
-                   "Generate Clang AbstractTypeReader class"),
-        clEnumValN(GenClangTypeWriter, "gen-clang-type-writer",
-                   "Generate Clang AbstractTypeWriter class"),
-        clEnumValN(GenClangOpcodes, "gen-clang-opcodes",
-                   "Generate Clang constexpr interpreter opcodes"),
-        clEnumValN(GenClangCommentHTMLTags, "gen-clang-comment-html-tags",
-                   "Generate efficient matchers for HTML tag "
-                   "names that are used in documentation comments"),
-        clEnumValN(GenClangCommentHTMLTagsProperties,
-                   "gen-clang-comment-html-tags-properties",
-                   "Generate efficient matchers for HTML tag "
-                   "properties"),
-        clEnumValN(GenClangCommentHTMLNamedCharacterReferences,
-                   "gen-clang-comment-html-named-character-references",
-                   "Generate function to translate named character "
-                   "references to UTF-8 sequences"),
-        clEnumValN(GenClangCommentCommandInfo, "gen-clang-comment-command-info",
-                   "Generate command properties for commands that "
-                   "are used in documentation comments"),
-        clEnumValN(GenClangCommentCommandList, "gen-clang-comment-command-list",
-                   "Generate list of commands that are used in "
-                   "documentation comments"),
-        clEnumValN(GenCXX11AttributeInfo, "gen-cxx11-attribute-info",
-                   "Generate CXX11 attributes info"),
-        clEnumValN(GenAttributeSpellingList, "gen-attribute-spelling-list",
-                   "Generate attribute spelling list"),
-        clEnumValN(GenArmNeon, "gen-arm-neon", "Generate arm_neon.h for clang"),
-        clEnumValN(GenArmFP16, "gen-arm-fp16", "Generate arm_fp16.h for clang"),
-        clEnumValN(GenArmBF16, "gen-arm-bf16", "Generate arm_bf16.h for clang"),
-        clEnumValN(GenArmVectorType, "gen-arm-vector-type",
-                   "Generate arm_vector_types.h for clang"),
-        clEnumValN(GenArmNeonSema, "gen-arm-neon-sema",
-                   "Generate ARM NEON sema support for clang"),
-        clEnumValN(
-            GenArmImmCheckTypes, "gen-arm-immcheck-types",
-            "Generate arm_immcheck_types.inc (immediate range check types)"
-            " for clang"),
-        clEnumValN(GenArmSveHeader, "gen-arm-sve-header",
-                   "Generate arm_sve.h for clang"),
-        clEnumValN(GenArmSveBuiltins, "gen-arm-sve-builtins",
-                   "Generate arm_sve_builtins.inc for clang"),
-        clEnumValN(GenArmSveBuiltinCG, "gen-arm-sve-builtin-codegen",
-                   "Generate arm_sve_builtin_cg_map.inc for clang"),
-        clEnumValN(GenArmSveTypeFlags, "gen-arm-sve-typeflags",
-                   "Generate arm_sve_typeflags.inc for clang"),
-        clEnumValN(GenArmSveRangeChecks, "gen-arm-sve-sema-rangechecks",
-                   "Generate arm_sve_sema_rangechecks.inc for clang"),
-        clEnumValN(GenArmSveStreamingAttrs, "gen-arm-sve-streaming-attrs",
-                   "Generate arm_sve_streaming_attrs.inc for clang"),
-        clEnumValN(GenArmSmeHeader, "gen-arm-sme-header",
-                   "Generate arm_sme.h for clang"),
-        clEnumValN(GenArmSmeBuiltins, "gen-arm-sme-builtins",
-                   "Generate arm_sme_builtins.inc for clang"),
-        clEnumValN(GenArmSmeBuiltinCG, "gen-arm-sme-builtin-codegen",
-                   "Generate arm_sme_builtin_cg_map.inc for clang"),
-        clEnumValN(GenArmSmeRangeChecks, "gen-arm-sme-sema-rangechecks",
-                   "Generate arm_sme_sema_rangechecks.inc for clang"),
-        clEnumValN(GenArmSmeStreamingAttrs, "gen-arm-sme-streaming-attrs",
-                   "Generate arm_sme_streaming_attrs.inc for clang"),
-        clEnumValN(GenArmSmeBuiltinZAState, "gen-arm-sme-builtin-za-state",
-                   "Generate arm_sme_builtins_za_state.inc for clang"),
-        clEnumValN(GenClangBuiltinTraits, "gen-clang-builtin-traits",
-                   "Generate BuiltinTraits.inc for clang")));
-
-cl::opt<std::string>
-ClangComponent("clang-component",
-               cl::desc("Only use warnings from specified component"),
-               cl::value_desc("component"), cl::Hidden);
+// The action options (-print-records is the default) and what they run.
+const struct {
+  StringRef Name;
+  ActionType Action;
+} Actions[] = {
+        {"print-records", PrintRecords},
+        {"dump-json", DumpJSON},
+        {"gen-clang-attr-classes", GenClangAttrClasses},
+        {"gen-clang-attr-parser-string-switches", GenClangAttrParserStringSwitches},
+        {"gen-clang-attr-subject-match-rules-parser-string-switches", GenClangAttrSubjectMatchRulesParserStringSwitches},
+        {"gen-clang-attr-impl", GenClangAttrImpl},
+        {"gen-clang-attr-list", GenClangAttrList},
+        {"gen-clang-attr-subject-match-rule-list", GenClangAttrSubjectMatchRuleList},
+        {"gen-clang-attr-pch-read", GenClangAttrPCHRead},
+        {"gen-clang-attr-pch-write", GenClangAttrPCHWrite},
+        {"gen-clang-regular-keyword-attr-info", GenClangRegularKeywordAttributeInfo},
+        {"gen-clang-attr-has-attribute-impl", GenClangAttrHasAttributeImpl},
+        {"gen-clang-attr-spelling-index", GenClangAttrSpellingListIndex},
+        {"gen-clang-attr-ast-visitor", GenClangAttrASTVisitor},
+        {"gen-clang-attr-template-instantiate", GenClangAttrTemplateInstantiate},
+        {"gen-clang-attr-parsed-attr-list", GenClangAttrParsedAttrList},
+        {"gen-clang-attr-parsed-attr-impl", GenClangAttrParsedAttrImpl},
+        {"gen-clang-attr-parsed-attr-kinds", GenClangAttrParsedAttrKinds},
+        {"gen-clang-attr-is-type-dependent", GenClangAttrIsTypeDependent},
+        {"gen-clang-attr-text-node-dump", GenClangAttrTextNodeDump},
+        {"gen-clang-attr-node-traverse", GenClangAttrNodeTraverse},
+        {"gen-clang-builtins", GenClangBuiltins},
+        {"gen-clang-builtin-templates", GenClangBuiltinTemplates},
+        {"gen-clang-diags-compat-ids", GenClangDiagsCompatIDs},
+        {"gen-clang-diags-defs", GenClangDiagsDefs},
+        {"gen-clang-diags-enums", GenClangDiagsEnums},
+        {"gen-clang-diag-groups", GenClangDiagGroups},
+        {"gen-clang-diags-index-name", GenClangDiagsIndexName},
+        {"gen-clang-diags-stable-ids", GenClangDiagsStableIDs},
+        {"gen-clang-diags-iface", GenClangDiagsInterface},
+        {"gen-clang-basic-reader", GenClangBasicReader},
+        {"gen-clang-basic-writer", GenClangBasicWriter},
+        {"gen-clang-comment-nodes", GenClangCommentNodes},
+        {"gen-clang-decl-nodes", GenClangDeclNodes},
+        {"gen-clang-stmt-nodes", GenClangStmtNodes},
+        {"gen-clang-type-nodes", GenClangTypeNodes},
+        {"gen-clang-type-reader", GenClangTypeReader},
+        {"gen-clang-type-writer", GenClangTypeWriter},
+        {"gen-clang-opcodes", GenClangOpcodes},
+        {"gen-clang-comment-html-tags", GenClangCommentHTMLTags},
+        {"gen-clang-comment-html-tags-properties", GenClangCommentHTMLTagsProperties},
+        {"gen-clang-comment-html-named-character-references", GenClangCommentHTMLNamedCharacterReferences},
+        {"gen-clang-comment-command-info", GenClangCommentCommandInfo},
+        {"gen-clang-comment-command-list", GenClangCommentCommandList},
+        {"gen-cxx11-attribute-info", GenCXX11AttributeInfo},
+        {"gen-attribute-spelling-list", GenAttributeSpellingList},
+        {"gen-arm-neon", GenArmNeon},
+        {"gen-arm-fp16", GenArmFP16},
+        {"gen-arm-bf16", GenArmBF16},
+        {"gen-arm-vector-type", GenArmVectorType},
+        {"gen-arm-neon-sema", GenArmNeonSema},
+        {"gen-arm-immcheck-types", GenArmImmCheckTypes},
+        {"gen-arm-sve-header", GenArmSveHeader},
+        {"gen-arm-sve-builtins", GenArmSveBuiltins},
+        {"gen-arm-sve-builtin-codegen", GenArmSveBuiltinCG},
+        {"gen-arm-sve-typeflags", GenArmSveTypeFlags},
+        {"gen-arm-sve-sema-rangechecks", GenArmSveRangeChecks},
+        {"gen-arm-sve-streaming-attrs", GenArmSveStreamingAttrs},
+        {"gen-arm-sme-header", GenArmSmeHeader},
+        {"gen-arm-sme-builtins", GenArmSmeBuiltins},
+        {"gen-arm-sme-builtin-codegen", GenArmSmeBuiltinCG},
+        {"gen-arm-sme-sema-rangechecks", GenArmSmeRangeChecks},
+        {"gen-arm-sme-streaming-attrs", GenArmSmeStreamingAttrs},
+        {"gen-arm-sme-builtin-za-state", GenArmSmeBuiltinZAState},
+        {"gen-clang-builtin-traits", GenClangBuiltinTraits}};
 
 bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
+  ActionType Action = PrintRecords;
+  if (StringRef Name = TableGen::getAction(); !Name.empty()) {
+    const auto *It =
+        llvm::find_if(Actions, [&](const auto &A) { return A.Name == Name; });
+    if (It == std::end(Actions)) {
+      errs() << "clang-tblgen: unknown action -" << Name << "\n";
+      return true;
+    }
+    Action = It->Action;
+  }
   switch (Action) {
   case PrintRecords:
     OS << Records;           // No argument, dump all contents
@@ -457,11 +380,10 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
 int main(int argc, char **argv) {
   sys::PrintStackTraceOnErrorSignal(argv[0]);
   PrettyStackTraceProgram X(argc, argv);
-  cl::ParseCommandLineOptions(argc, argv);
 
   llvm_shutdown_obj Y;
 
-  return TableGenMain(argv[0], &ClangTableGenMain);
+  return TableGenMain(argc, argv, &ClangTableGenMain);
 }
 
 #ifdef __has_feature

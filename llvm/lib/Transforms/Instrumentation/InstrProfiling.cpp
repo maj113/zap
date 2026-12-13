@@ -48,6 +48,7 @@
 #include "llvm/IR/Type.h"
 #include "llvm/Pass.h"
 #include "llvm/ProfileData/InstrProf.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
@@ -784,7 +785,7 @@ bool InstrLowerer::isRuntimeCounterRelocationEnabled() const {
   if (TT.isOSBinFormatMachO())
     return false;
 
-  return valueOr(Opts.runtime_counter_relocation, false);
+  return valueOr(BackendOpts.RuntimeCounterRelocation, false);
 }
 
 bool InstrLowerer::isSamplingEnabled() const {

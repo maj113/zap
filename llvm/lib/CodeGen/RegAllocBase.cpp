@@ -35,12 +35,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-// Temporary verification option until we can put verification inside
-// MachineVerifier.
-static cl::opt<bool, true>
-    VerifyRegAlloc("verify-regalloc", cl::location(RegAllocBase::VerifyEnabled),
-                   cl::Hidden, cl::desc("Verify during register allocation"));
-
 bool RegAllocBase::VerifyEnabled = false;
 
 //===----------------------------------------------------------------------===//

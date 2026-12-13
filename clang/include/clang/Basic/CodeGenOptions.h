@@ -258,9 +258,6 @@ public:
   /// (-mlarge-data-threshold).
   uint64_t LargeDataThreshold;
 
-  /// Enable additional debugging information.
-  std::string DebugPass;
-
   /// The string to embed in debug information as the current working directory.
   std::string DebugCompilationDir;
 

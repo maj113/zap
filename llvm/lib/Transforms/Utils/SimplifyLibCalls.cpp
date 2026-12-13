@@ -58,70 +58,19 @@ enum class OptimizeExistingHotColdNewKind {
   Cold,
   Always,
 };
-static cl::opt<OptimizeExistingHotColdNewKind> OptimizeExistingHotColdNew(
-    "optimize-existing-hot-cold-new", cl::Hidden,
-    cl::desc(
-        "Enable optimization of existing hot/cold operator new library calls"),
-    cl::values(
-        clEnumValN(
-            OptimizeExistingHotColdNewKind::None, "none",
-            "Do not optimize existing hot/cold operator new library calls"),
-        clEnumValN(OptimizeExistingHotColdNewKind::Cold, "cold",
-                   "Only optimize existing hot/cold operator new library calls "
-                   "if determined to be cold"),
-        clEnumValN(
-            OptimizeExistingHotColdNewKind::Always, "always",
-            "Always optimize existing hot/cold operator new library calls"),
-        clEnumValN(
-            OptimizeExistingHotColdNewKind::Always, "",
-            "Always optimize existing hot/cold operator new library calls")),
-    cl::init(OptimizeExistingHotColdNewKind::None), cl::ValueOptional);
+static constexpr OptimizeExistingHotColdNewKind OptimizeExistingHotColdNew =
+    OptimizeExistingHotColdNewKind::None;
 static constexpr bool OptimizeNoBuiltinHotColdNew = false;
 static constexpr bool MinExistingHotColdNewHint = false;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-} // namespace llvm
-
-namespace {
-
-// Specialized parser to ensure the hint is an 8 bit value (we can't specify
-// uint8_t to opt<> as that is interpreted to mean that we are passing a char
-// option with a specific set of values.
-struct HotColdHintParser : public cl::parser<unsigned> {
-  HotColdHintParser(cl::Option &O) : cl::parser<unsigned>(O) {}
-
-  bool parse(cl::Option &O, StringRef ArgName, StringRef Arg, unsigned &Value) {
-    if (Arg.getAsInteger(0, Value))
-      return O.error("'" + Arg + "' value invalid for uint argument!");
-
-    if (Value > 255)
-      return O.error("'" + Arg + "' value must be in the range [0, 255]!");
-
-    return false;
-  }
-};
-
-} // end anonymous namespace
-
 // Hot/cold operator new takes an 8 bit hotness hint, where 0 is the coldest
-// and 255 is the hottest. Default to 1 value away from the coldest and hottest
-// hints, so that the compiler hinted allocations are slightly less strong than
-// manually inserted hints at the two extremes.
-static cl::opt<unsigned, false, HotColdHintParser> ColdNewHintValue(
-    "cold-new-hint-value", cl::Hidden, cl::init(1),
-    cl::desc("Value to pass to hot/cold operator new for cold allocation"));
-static cl::opt<unsigned, false, HotColdHintParser>
-    NotColdNewHintValue("notcold-new-hint-value", cl::Hidden, cl::init(128),
-                        cl::desc("Value to pass to hot/cold operator new for "
-                                 "notcold (warm) allocation"));
-static cl::opt<unsigned, false, HotColdHintParser> HotNewHintValue(
-    "hot-new-hint-value", cl::Hidden, cl::init(254),
-    cl::desc("Value to pass to hot/cold operator new for hot allocation"));
-static cl::opt<unsigned, false, HotColdHintParser> AmbiguousNewHintValue(
-    "ambiguous-new-hint-value", cl::Hidden, cl::init(222),
-    cl::desc(
-        "Value to pass to hot/cold operator new for ambiguous allocation"));
+// and 255 is the hottest. 1 value away from the coldest and hottest hints, so
+// that the compiler hinted allocations are slightly less strong than manually
+// inserted hints at the two extremes.
+static constexpr uint8_t ColdNewHintValue = 1;
+static constexpr uint8_t NotColdNewHintValue = 128;
+static constexpr uint8_t HotNewHintValue = 254;
+static constexpr uint8_t AmbiguousNewHintValue = 222;
 
 //===----------------------------------------------------------------------===//
 // Helper Functions
@@ -1070,7 +1019,7 @@ Value *LibCallSimplifier::optimizeStringLength(CallInst *CI, IRBuilderBase &B,
       return B.CreateSelect(SI->getCondition(),
                             ConstantInt::get(CI->getType(), LenTrue - 1),
                             ConstantInt::get(CI->getType(), LenFalse - 1), "",
-                            ProfcheckDisableMetadataFixes ? nullptr : SI);
+                            SI);
     }
   }
 
@@ -2485,13 +2434,11 @@ Value *LibCallSimplifier::replacePowWithSqrt(CallInst *Pow, IRBuilderBase &B) {
     Sqrt = B.CreateSelect(FCmp, PosInf, Sqrt);
     // We assume that the case where x == -infinity is unlikely, so we assign
     // unlikely branch weights to that arm of the select.
-    if (!ProfcheckDisableMetadataFixes) {
-      if (auto *SqrtSI = dyn_cast<SelectInst>(Sqrt))
-        setBranchWeights(
-            *SqrtSI,
-            {MDBuilder::kUnlikelyBranchWeight, MDBuilder::kLikelyBranchWeight},
-            /*IsExpected=*/false);
-    }
+    if (auto *SqrtSI = dyn_cast<SelectInst>(Sqrt))
+      setBranchWeights(
+          *SqrtSI,
+          {MDBuilder::kUnlikelyBranchWeight, MDBuilder::kLikelyBranchWeight},
+          /*IsExpected=*/false);
   }
 
   // If the exponent is negative, then get the reciprocal.
@@ -3375,8 +3322,6 @@ Value *LibCallSimplifier::optimizeFFS(CallInst *CI, IRBuilderBase &B) {
 
   Value *Cond = B.CreateICmpNE(Op, Constant::getNullValue(ArgType));
   Value *S = B.CreateSelect(Cond, V, ConstantInt::get(RetType, 0));
-  if (ProfcheckDisableMetadataFixes)
-    return S;
   if (auto *SI = dyn_cast<SelectInst>(S))
     setBranchWeights(
         *SI, {MDBuilder::kLikelyBranchWeight, MDBuilder::kUnlikelyBranchWeight},

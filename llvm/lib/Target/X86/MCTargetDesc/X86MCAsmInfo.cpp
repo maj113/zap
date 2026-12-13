@@ -11,10 +11,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "X86MCAsmInfo.h"
-#include "X86MCOptions.h"
 #include "llvm/ADT/Enum.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/TargetParser/Triple.h"
 using namespace llvm;
 
@@ -59,7 +59,7 @@ X86MCAsmInfoDarwin::X86MCAsmInfoDarwin(const Triple &T,
   if (is64Bit)
     CodePointerSize = CalleeSaveStackSlotSize = 8;
 
-  AssemblerDialect = X86_MC::getCLOpts(Options).asm_syntax;
+  AssemblerDialect = BackendOpts.X86AsmSyntax;
 
   if (!is64Bit)
     Data64bitsDirective = nullptr;       // we can't emit a 64-bit unit
@@ -108,7 +108,7 @@ X86ELFMCAsmInfo::X86ELFMCAsmInfo(const Triple &T,
   // OTOH, stack slot size is always 8 for x86-64, even with the x32 ABI.
   CalleeSaveStackSlotSize = is64Bit ? 8 : 4;
 
-  AssemblerDialect = X86_MC::getCLOpts(Options).asm_syntax;
+  AssemblerDialect = BackendOpts.X86AsmSyntax;
 
   // Debug Information
   SupportsDebugInformation = true;
@@ -142,7 +142,7 @@ X86MCAsmInfoMicrosoft::X86MCAsmInfoMicrosoft(const Triple &Triple,
     WinEHEncodingType = WinEH::EncodingType::X86;
   }
 
-  AssemblerDialect = X86_MC::getCLOpts(Options).asm_syntax;
+  AssemblerDialect = BackendOpts.X86AsmSyntax;
 
   AllowAtInName = true;
 
@@ -175,7 +175,7 @@ X86MCAsmInfoGNUCOFF::X86MCAsmInfoGNUCOFF(const Triple &Triple,
     WinEHEncodingType = WinEH::EncodingType::Itanium;
   }
 
-  AssemblerDialect = X86_MC::getCLOpts(Options).asm_syntax;
+  AssemblerDialect = BackendOpts.X86AsmSyntax;
 
   AllowAtInName = true;
 

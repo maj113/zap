@@ -7,6 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/BackendOptions.h"
+#include "DebugOptions.h"
+#include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemAlloc.h"
 #include <cstddef>
@@ -25,12 +27,20 @@ enum class Kind : uint8_t {
   Unsigned,      // -<name>=<n> or -<name> <n>
   Outliner,      // -<name>[=<mode>]
   SymbolList,    // -<name>=<a,b,...> or -<name> <a,b,...>
+  AsmSyntax,     // -<name>=<att|intel> or -<name> <att|intel>
+  OptUnsigned,   // -<name>=<n> or -<name> <n>, into a std::optional
+  String,        // -<name>=<s> or -<name> <s>
+  OptString,     // -<name>=<s> or -<name> <s>, into a std::optional
+  DebuggerTune,  // -<name>=<gdb|lldb|dbx|sce> or -<name> <...>
+  VectorLibrary, // -<name>=<library> or -<name> <library>
+  DebugFlag,     // -debug[=<bool>]: DebugFlag
+  DebugOnly,     // -debug-only=<type[:level],...> or -debug-only <...>
 };
 
 struct Entry {
   StringLiteral Name;
   Kind K;
-  uint8_t Offset;
+  uint16_t Offset;
 };
 
 } // namespace
@@ -55,6 +65,44 @@ static constexpr Entry Table[] = {
     ENTRY("homogeneous-prolog-epilog", Bool, HomogeneousPrologEpilog),
     ENTRY("aarch64-outliner-ipra-regsave", Bool, AArch64OutlinerIPRARegSave),
     ENTRY("aarch64-ipra-nocsr", Bool, AArch64IPRANoCSR),
+    ENTRY("limit-float-precision", Unsigned, LimitFloatPrecision),
+    ENTRY("x86-asm-syntax", AsmSyntax, X86AsmSyntax),
+    ENTRY("aarch64-enable-global-merge", BoolOrDefault,
+          AArch64EnableGlobalMerge),
+    ENTRY("aarch64-mark-bti-property", Bool, AArch64MarkBTIProperty),
+    ENTRY("runtime-counter-relocation", BoolOrDefault,
+          RuntimeCounterRelocation),
+    ENTRY("disable-atexit-based-global-dtor-lowering", Bool,
+          DisableAtexitBasedGlobalDtorLowering),
+    ENTRY("x86-branches-within-32B-boundaries", Bool,
+          X86BranchesWithin32BBoundaries),
+    ENTRY("x86-align-branch-boundary", OptUnsigned, X86AlignBranchBoundary),
+    ENTRY("x86-align-branch", OptString, X86AlignBranch),
+    ENTRY("x86-pad-max-prefix-size", OptUnsigned, X86PadMaxPrefixSize),
+    ENTRY("pgo-instrument-cold-function-only", Bool,
+          PGOInstrumentColdFunctionOnly),
+    ENTRY("pgo-function-entry-coverage", Bool, PGOFunctionEntryCoverage),
+    ENTRY("pgo-temporal-instrumentation", Bool, PGOTemporalInstrumentation),
+    ENTRY("mcpu", String, CPU),
+    ENTRY("function-sections", BoolOrDefault, FunctionSections),
+    ENTRY("data-sections", BoolOrDefault, DataSections),
+    ENTRY("emulated-tls", BoolOrDefault, EmulatedTLS),
+    ENTRY("enable-tlsdesc", BoolOrDefault, EnableTLSDESC),
+    ENTRY("debugger-tune", DebuggerTune, DebuggerTune),
+    ENTRY("stack-size-section", Bool, StackSizeSection),
+    ENTRY("call-graph-section", Bool, CallGraphSection),
+    ENTRY("vector-library", VectorLibrary, VectorLibrary),
+    ENTRY("vectorize-loops", Bool, VectorizeLoops),
+    ENTRY("vectorize-slp", Bool, VectorizeSLP),
+    ENTRY("crel", Bool, Crel),
+    ENTRY("implicit-mapsyms", Bool, ImplicitMapSyms),
+#ifndef NDEBUG
+    // The LLVM_DEBUG output of builds with assertions; Offset is unused for
+    // the debug kinds.
+    ENTRY("debug", DebugFlag, DebugBufferSize),
+    ENTRY("debug-only", DebugOnly, DebugBufferSize),
+    ENTRY("debug-buffer-size", Unsigned, DebugBufferSize),
+#endif
 };
 
 #undef ENTRY
@@ -82,6 +130,31 @@ static bool parseOutliner(StringRef S, RunOutliner &R) {
   else
     return false;
   return true;
+}
+
+// The values -debugger-tune and -vector-library accept; a member refers to the
+// matching literal.
+static constexpr StringLiteral DebuggerTunings[] = {"gdb", "lldb", "dbx",
+                                                    "sce"};
+static constexpr StringLiteral VectorLibraries[] = {
+    "none",  "Accelerate", "Darwin_libsystem_m", "LIBMVEC", "MASSV",
+    "SVML",  "sleefgnuabi", "ArmPL",             "AMDLIBM"};
+
+static bool parseChoice(StringRef S, ArrayRef<StringLiteral> Choices,
+                        StringRef &V) {
+  for (StringLiteral C : Choices)
+    if (S == C) {
+      V = C;
+      return true;
+    }
+  return false;
+}
+
+// Returns a heap copy of S that lives as long as the process.
+static StringRef copyString(StringRef S) {
+  char *P = static_cast<char *>(safe_malloc(S.size() ? S.size() : 1));
+  std::memcpy(P, S.data(), S.size());
+  return StringRef(P, S.size());
 }
 
 // Appends the comma-separated Names to List, which owns its heap copy for the
@@ -119,7 +192,9 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
     return Error::success();
 
   Consumed = 1;
-  if (!HasValue && (E->K == Kind::Unsigned || E->K == Kind::SymbolList)) {
+  bool NeedsValue = E->K != Kind::Bool && E->K != Kind::BoolOrDefault &&
+                    E->K != Kind::Outliner && E->K != Kind::DebugFlag;
+  if (!HasValue && NeedsValue) {
     if (Args.size() < 2)
       return createStringError("for the -%s option: requires a value",
                                E->Name.data());
@@ -156,7 +231,55 @@ Error llvm::parseBackendOption(ArrayRef<const char *> Args,
   case Kind::SymbolList:
     appendSymbols(*static_cast<StringRef *>(Member), Value);
     return Error::success();
+  case Kind::AsmSyntax:
+    if (Value != "att" && Value != "intel")
+      break;
+    *static_cast<unsigned *>(Member) = Value == "intel";
+    return Error::success();
+  case Kind::OptUnsigned: {
+    unsigned N;
+    if (Value.getAsInteger(0, N))
+      break;
+    *static_cast<std::optional<unsigned> *>(Member) = N;
+    return Error::success();
+  }
+  case Kind::String:
+    *static_cast<StringRef *>(Member) = copyString(Value);
+    return Error::success();
+  case Kind::OptString:
+    *static_cast<std::optional<StringRef> *>(Member) = copyString(Value);
+    return Error::success();
+  case Kind::DebuggerTune:
+    if (!parseChoice(Value, DebuggerTunings, *static_cast<StringRef *>(Member)))
+      break;
+    return Error::success();
+  case Kind::VectorLibrary:
+    if (!parseChoice(Value, VectorLibraries, *static_cast<StringRef *>(Member)))
+      break;
+    return Error::success();
+  case Kind::DebugFlag:
+    if (!parseBool(Value, B))
+      break;
+    DebugFlag = B;
+    return Error::success();
+  case Kind::DebugOnly:
+    addDebugOnlyTypes(Value);
+    return Error::success();
   }
   return createStringError("for the -%s option: invalid value '%s'",
                            E->Name.data(), Value.str().c_str());
 }
+
+Error llvm::parseBackendOptions(ArrayRef<const char *> Args) {
+  while (!Args.empty()) {
+    unsigned Consumed;
+    if (Error E = parseBackendOption(Args, Consumed))
+      return E;
+    if (!Consumed)
+      return createStringError("unknown command line argument '%s'", Args[0]);
+    Args = Args.drop_front(Consumed);
+  }
+  return Error::success();
+}
+
+void llvm::resetBackendOptions() { BackendOpts = BackendOptions(); }

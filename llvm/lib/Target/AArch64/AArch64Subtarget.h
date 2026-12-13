@@ -24,9 +24,6 @@
 #include "llvm/TargetParser/Triple.h"
 #include <optional>
 
-#define OPTIONS_STRUCT_DECL
-#include "AArch64Options.inc"
-
 #define GET_SUBTARGETINFO_HEADER
 #include "AArch64GenSubtargetInfo.inc"
 
@@ -35,8 +32,6 @@ class GlobalValue;
 class StringRef;
 
 class AArch64Subtarget final : public AArch64GenSubtargetInfo {
-  const AArch64Options &CLOpts;
-
 public:
   enum ARMProcFamilyEnum : uint8_t {
     Generic,
@@ -120,8 +115,6 @@ public:
                    unsigned MaxSVEVectorSizeInBitsOverride = 0,
                    bool IsStreaming = false, bool IsStreamingCompatible = false,
                    bool HasMinSize = false);
-
-  const AArch64Options &getCLOpts() const { return CLOpts; }
 
 // Getters for SubtargetFeatures defined in tablegen
 #define GET_SUBTARGETINFO_MACRO(ATTRIBUTE, DEFAULT, GETTER)                    \

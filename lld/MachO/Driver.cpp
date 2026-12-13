@@ -41,6 +41,7 @@
 #include "llvm/LTO/LTO.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Option/ArgList.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Parallel.h"
@@ -1000,13 +1001,9 @@ static const char *getReproduceOption(InputArgList &args) {
 }
 
 static void parseClangOption(StringRef opt, const Twine &msg) {
-  std::string err;
-  raw_string_ostream os(err);
-
-  const char *argv[] = {"lld", opt.data()};
-  if (cl::parseCommandLineOptions(config->libraryOptions, argv, "", &os))
-    return;
-  error(msg + ": " + StringRef(err).trim());
+  const char *argv[] = {opt.data()};
+  if (Error e = parseBackendOptions(argv))
+    error(msg + ": " + toString(std::move(e)));
 }
 
 static uint32_t parseDylibVersion(const ArgList &args, unsigned id) {
@@ -2234,7 +2231,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
         reexportHandler(arg, extensions);
     }
 
-    cl::ResetAllOptionOccurrences();
+    resetBackendOptions();
 
     // Parse LTO options.
     if (const Arg *arg = args.getLastArg(OPT_plugin_opt_mcpu_eq))

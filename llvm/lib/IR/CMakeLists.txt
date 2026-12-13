@@ -40,7 +40,6 @@ add_llvm_component_library(LLVMCore
   Globals.cpp
   Intrinsics.cpp
   IRBuilder.cpp
-  IROptions.cpp
   IRPrintingPasses.cpp
   SSAContext.cpp
   InlineAsm.cpp

@@ -8,16 +8,17 @@
 //
 // Declaring a library's options as the members of a struct. A .td with an
 // OptionsStruct def generates a struct named after the def in \p namespace,
-// with one member per BoolField or ValueField.
-// `defm : BoolField<"foo-bar", ...>` declares member foo_bar, and
-// `defm Name : ...` names it. Only -help-hidden lists the options.
+// with one static constexpr member per BoolField or ValueField, holding its
+// default: nothing sets library options. `defm : BoolField<"foo-bar", ...>`
+// declares member foo_bar, and `defm Name : ...` names it. The spellings,
+// help, values and aliases document the options that the members replace.
 //
 //===----------------------------------------------------------------------===//
 
 include "llvm/Option/OptParser.td"
 
 // A row whose spelling starts with prefix names its member without it.
-// perContext makes Global private; read through cl::LibraryOptionsContext::get.
+// perContext readers go through cl::LibraryOptionsContext::get.
 class OptionsStruct<string namespace = "llvm", string prefix = "", bit perContext = true> {
   string Namespace = namespace;
   string MemberPrefix = prefix;
@@ -31,8 +32,7 @@ class BuildCondition<code expr> {
 def AssertsOnly : BuildCondition<"!defined(NDEBUG)">;
 
 // The member an option sets, and the member's type and default value.
-// `let Condition = AssertsOnly in` makes the option unknown, and removes the
-// member, in other builds.
+// `let Condition = AssertsOnly in` removes the member in other builds.
 class Field<string name, string type, code default> {
   string FieldName = name;
   string FieldType = type;

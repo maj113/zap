@@ -60,6 +60,7 @@
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -75,11 +76,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "machine-cp"
-
-static cl::opt<bool> MCPUseCopyInstr("mcp-use-is-copy-instr", cl::init(false),
-                                     cl::Hidden);
-static cl::opt<cl::boolOrDefault>
-    EnableSpillageCopyElimination("enable-spill-copy-elim", cl::Hidden);
 
 namespace {
 
@@ -478,7 +474,7 @@ class MachineCopyPropagation {
 
 public:
   MachineCopyPropagation(bool CopyInstr = false)
-      : UseCopyInstr(CopyInstr || MCPUseCopyInstr) {}
+      : UseCopyInstr(CopyInstr) {}
 
   bool run(MachineFunction &MF);
 
@@ -1580,19 +1576,8 @@ bool MachineCopyPropagationLegacy::runOnMachineFunction(MachineFunction &MF) {
 }
 
 bool MachineCopyPropagation::run(MachineFunction &MF) {
-  bool IsSpillageCopyElimEnabled = false;
-  switch (EnableSpillageCopyElimination) {
-  case cl::boolOrDefault::BOU_UNSET:
-    IsSpillageCopyElimEnabled =
-        MF.getSubtarget().enableSpillageCopyElimination();
-    break;
-  case cl::boolOrDefault::BOU_TRUE:
-    IsSpillageCopyElimEnabled = true;
-    break;
-  case cl::boolOrDefault::BOU_FALSE:
-    IsSpillageCopyElimEnabled = false;
-    break;
-  }
+  bool IsSpillageCopyElimEnabled =
+      MF.getSubtarget().enableSpillageCopyElimination();
 
   Changed = false;
 

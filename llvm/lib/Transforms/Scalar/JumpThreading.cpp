@@ -79,10 +79,6 @@ using namespace jumpthreading;
 
 #define DEBUG_TYPE "jump-threading"
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 JumpThreadingPass::JumpThreadingPass(int T) {
   DefaultBBDupThreshold = (T == -1) ? 6 : unsigned(T);
 }
@@ -2956,7 +2952,7 @@ bool JumpThreadingPass::tryToUnfoldSelectInCurrBB(BasicBlock *BB) {
 
     auto *BPI = getBPI();
     auto *BFI = getBFI();
-    if (!ProfcheckDisableMetadataFixes && BranchWeights) {
+    if (BranchWeights) {
       SmallVector<uint32_t, 2> BW;
       [[maybe_unused]] bool Extracted = extractBranchWeights(BranchWeights, BW);
       assert(Extracted);

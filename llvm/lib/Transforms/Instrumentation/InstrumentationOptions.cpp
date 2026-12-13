@@ -10,14 +10,8 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Option/LibraryOptions.h"
-
-#define OPTIONS_STRUCT_DEFS
-#include "InstrumentationOptions.inc"
 
 using namespace llvm;
-
-LLVM_REGISTER_LIBRARY_OPTIONS(llvm::InstrumentationOptions)
 
 const InstrumentationOptions &
 llvm::getInstrumentationOptions(const LLVMContext &C) {

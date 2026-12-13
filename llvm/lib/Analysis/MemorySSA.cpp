@@ -72,10 +72,6 @@ bool llvm::VerifyMemorySSA = true;
 bool llvm::VerifyMemorySSA = false;
 #endif
 
-static cl::opt<bool, true>
-    VerifyMemorySSAX("verify-memoryssa", cl::location(VerifyMemorySSA),
-                     cl::Hidden, cl::desc("Enable verification of MemorySSA."));
-
 const static char LiveOnEntryStr[] = "liveOnEntry";
 
 namespace {

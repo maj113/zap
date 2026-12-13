@@ -40,22 +40,10 @@
 
 using namespace llvm;
 
-static cl::opt<bool> DisableHazardRecognizer(
-  "disable-sched-hazard", cl::Hidden, cl::init(false),
-  cl::desc("Disable hazard detection during preRA scheduling"));
-
-static cl::opt<bool> EnableAccReassociation(
-    "acc-reassoc", cl::Hidden, cl::init(true),
-    cl::desc("Enable reassociation of accumulation chains"));
-
-static cl::opt<unsigned int>
-    MinAccumulatorDepth("acc-min-depth", cl::Hidden, cl::init(8),
-                        cl::desc("Minimum length of accumulator chains "
-                                 "required for the optimization to kick in"));
-
-static cl::opt<unsigned int> MaxAccumulatorWidth(
-    "acc-max-width", cl::Hidden, cl::init(3),
-    cl::desc("Maximum number of branches in the accumulator tree"));
+// Accumulation chains of at least the minimum length are reassociated into a
+// tree of at most the maximum number of branches.
+static constexpr unsigned MinAccumulatorDepth = 8;
+static constexpr unsigned MaxAccumulatorWidth = 3;
 
 TargetInstrInfo::~TargetInstrInfo() = default;
 
@@ -922,9 +910,6 @@ void TargetInstrInfo::getAccumulatorChain(
 /// ILP.
 bool TargetInstrInfo::getAccumulatorReassociationPatterns(
     MachineInstr &Root, SmallVectorImpl<unsigned> &Patterns) const {
-  if (!EnableAccReassociation)
-    return false;
-
   unsigned Opc = Root.getOpcode();
   if (!isAccumulationOpcode(Opc))
     return false;
@@ -1584,7 +1569,7 @@ bool TargetInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
 // Provide a global flag for disabling the PreRA hazard recognizer that targets
 // may choose to honor.
 bool TargetInstrInfo::usePreRAHazardRecognizer() const {
-  return !DisableHazardRecognizer;
+  return true;
 }
 
 // Default implementation of CreateTargetRAHazardRecognizer.

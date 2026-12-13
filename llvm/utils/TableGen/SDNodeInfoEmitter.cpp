@@ -8,7 +8,6 @@
 
 #include "Basic/SequenceToOffsetTable.h"
 #include "Common/CodeGenDAGPatterns.h" // For SDNodeInfo.
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/TableGen/CodeGenHelpers.h"
 #include "llvm/TableGen/Error.h"
@@ -17,15 +16,11 @@
 
 using namespace llvm;
 
-static cl::OptionCategory SDNodeInfoEmitterCat("Options for -gen-sdnode-info");
+// The target SDNode namespace: <Target>ISD.
+static std::string TargetSDNodeNamespace;
 
-static cl::opt<std::string> TargetSDNodeNamespace(
-    "sdnode-namespace", cl::cat(SDNodeInfoEmitterCat),
-    cl::desc("Specify target SDNode namespace (default=<Target>ISD)"));
-
-static cl::opt<bool> WarnOnSkippedNodes(
-    "warn-on-skipped-nodes", cl::cat(SDNodeInfoEmitterCat),
-    cl::desc("Explain why a node was skipped (default=true)"), cl::init(true));
+// Explain why a node was skipped.
+static constexpr bool WarnOnSkippedNodes = true;
 
 namespace {
 
@@ -89,8 +84,7 @@ SDNodeInfoEmitter::SDNodeInfoEmitter(const RecordKeeper &RK)
   const CodeGenHwModes &HwModes = Target.getHwModes();
 
   // Figure out target SDNode namespace.
-  if (!TargetSDNodeNamespace.getNumOccurrences())
-    TargetSDNodeNamespace = Target.getName().str() + "ISD";
+  TargetSDNodeNamespace = Target.getName().str() + "ISD";
 
   // Filter nodes by the target SDNode namespace and create a mapping
   // from an enum name to a list of nodes that have that name.

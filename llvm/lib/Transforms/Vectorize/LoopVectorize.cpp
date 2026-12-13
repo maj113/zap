@@ -129,6 +129,7 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
@@ -168,12 +169,9 @@ using namespace LoopVectorizationUtils;
 const char VerboseDebug[] = DEBUG_TYPE "-verbose";
 #endif
 
-static cl::opt<ElementCount> EpilogueVectorizationForceVF(
-    "epilogue-vectorization-force-VF", cl::init(ElementCount::getFixed(1)),
-    cl::Hidden,
-    cl::desc("When epilogue vectorization is enabled, and a value greater than "
-             "1 is specified, forces the given VF for all applicable epilogue "
-             "loops. Note: This allows all scalable VFs >= vscale x 1."));
+// The forced VF of epilogue loops; VF=1 (scalar) forces none.
+static constexpr ElementCount EpilogueVectorizationForceVF =
+    ElementCount::getFixed(1);
 
 // Returns true if the epilogue VF has been set to a non-zero value other than
 // VF=1 (scalar).
@@ -7192,7 +7190,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // benefit from vectorization, respectively.
 
   if (!Hints.allowVectorization(L, VectorizeOnlyWhenForced ||
-                                       !Opts.vectorize_loops)) {
+                                       !BackendOpts.VectorizeLoops)) {
     return false;
   }
 

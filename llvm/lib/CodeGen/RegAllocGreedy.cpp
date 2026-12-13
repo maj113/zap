@@ -45,7 +45,8 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
 #include "llvm/CodeGen/RegAllocPriorityAdvisor.h"
-#include "llvm/CodeGen/RegAllocRegistry.h"
+#include "llvm/CodeGen/Passes.h"
+#include "llvm/CodeGen/RegAllocCommon.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/SpillPlacement.h"
@@ -74,75 +75,22 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-static cl::opt<SplitEditor::ComplementSpillMode> SplitSpillMode(
-    "split-spill-mode", cl::Hidden,
-    cl::desc("Spill mode for splitting live ranges"),
-    cl::values(clEnumValN(SplitEditor::SM_Partition, "default", "Default"),
-               clEnumValN(SplitEditor::SM_Size, "size", "Optimize for size"),
-               clEnumValN(SplitEditor::SM_Speed, "speed", "Optimize for speed")),
-    cl::init(SplitEditor::SM_Speed));
+// Split live ranges optimizing for speed.
+static constexpr SplitEditor::ComplementSpillMode SplitSpillMode =
+    SplitEditor::SM_Speed;
 
-static cl::opt<unsigned>
-LastChanceRecoloringMaxDepth("lcr-max-depth", cl::Hidden,
-                             cl::desc("Last chance recoloring max depth"),
-                             cl::init(5));
+// Last chance recoloring: its maximum depth and maximum number of considered
+// interferences at a time.
+static constexpr unsigned LastChanceRecoloringMaxDepth = 5;
+static constexpr unsigned LastChanceRecoloringMaxInterference = 8;
+static constexpr bool ExhaustiveSearch = false;
 
-static cl::opt<unsigned> LastChanceRecoloringMaxInterference(
-    "lcr-max-interf", cl::Hidden,
-    cl::desc("Last chance recoloring maximum number of considered"
-             " interference at a time"),
-    cl::init(8));
+// growRegion() does not scale with the number of BB edges, so its budget is
+// limited.
+static constexpr unsigned long GrowRegionComplexityBudget = 10000;
 
-static cl::opt<bool> ExhaustiveSearch(
-    "exhaustive-register-search", cl::NotHidden,
-    cl::desc("Exhaustive Search for registers bypassing the depth "
-             "and interference cutoffs of last chance recoloring"),
-    cl::Hidden);
-
-static cl::opt<bool> CompactSlotIndexes(
-    "greedy-compact-slot-indexes", cl::Hidden, cl::init(false),
-    cl::desc("Drop SlotIndexes entries for erased instructions before "
-             "allocating, so live range sizes reflect real code distance"));
-
-// This option should be deprecated!
-// FIXME: Find a good default for this flag and remove the flag.
-static cl::opt<unsigned>
-CSRFirstTimeCost("regalloc-csr-first-time-cost",
-              cl::desc("Cost for first time use of callee-saved register."),
-              cl::init(0), cl::Hidden);
-
-static cl::opt<unsigned> CSRCostScale(
-    "regalloc-csr-cost-scale",
-    cl::desc("Scale for the callee-saved register cost, in percentage."),
-    cl::init(80), cl::Hidden);
-
-static cl::opt<unsigned long> GrowRegionComplexityBudget(
-    "grow-region-complexity-budget",
-    cl::desc("growRegion() does not scale with the number of BB edges, so "
-             "limit its budget and bail out once we reach the limit."),
-    cl::init(10000), cl::Hidden);
-
-static cl::opt<bool> GreedyRegClassPriorityTrumpsGlobalness(
-    "greedy-regclass-priority-trumps-globalness",
-    cl::desc("Change the greedy register allocator's live range priority "
-             "calculation to make the AllocationPriority of the register class "
-             "more important then whether the range is global"),
-    cl::Hidden);
-
-static cl::opt<bool> GreedyReverseLocalAssignment(
-    "greedy-reverse-local-assignment",
-    cl::desc("Reverse allocation order of local live ranges, such that "
-             "shorter local live ranges will tend to be allocated first"),
-    cl::Hidden);
-
-static cl::opt<unsigned> SplitThresholdForRegWithHint(
-    "split-threshold-for-reg-with-hint",
-    cl::desc("The threshold for splitting a virtual register with a hint, in "
-             "percentage"),
-    cl::init(75), cl::Hidden);
-
-static RegisterRegAlloc greedyRegAlloc("greedy", "greedy register allocator",
-                                       createGreedyRegisterAllocator);
+// The threshold for splitting a virtual register with a hint, in percent.
+static constexpr unsigned SplitThresholdForRegWithHint = 75;
 
 namespace {
 class RAGreedyLegacy : public MachineFunctionPass {
@@ -2450,17 +2398,8 @@ void RAGreedy::aboutToRemoveInterval(const LiveInterval &LI) {
 }
 
 void RAGreedy::initializeCSRCost() {
-  if (!CSRCostScale.getNumOccurrences() &&
-      (CSRFirstTimeCost.getNumOccurrences() || TRI->getCSRCost())) {
-    // We should deprecate the usage of CSRFirstTimeCost!
-    // We use the command-line option if it is explicitly set, otherwise use the
-    // larger one out of the command-line option and the value reported by TRI.
-    CSRCost = BlockFrequency(
-        CSRFirstTimeCost.getNumOccurrences()
-            ? CSRFirstTimeCost
-            : std::max((unsigned)CSRFirstTimeCost, TRI->getCSRCost()));
-    if (!CSRCost.getFrequency())
-      return;
+  if (TRI->getCSRCost()) {
+    CSRCost = BlockFrequency(TRI->getCSRCost());
 
     // Raw cost is relative to Entry == 2^14; scale it appropriately.
     uint64_t ActualEntry = MBFI->getEntryFreq().getFrequency();
@@ -2483,10 +2422,6 @@ void RAGreedy::initializeCSRCost() {
     uint64_t EntryFreq = MBFI->getEntryFreq().getFrequency();
     CSRCost = BlockFrequency(TRI->getCSRFirstUseCost(*MF) * EntryFreq);
     unsigned Scale = TRI->getCSRCostScale(*MF);
-    // Command line specified CSRCostScale can override target's default value.
-    if (CSRCostScale.getNumOccurrences())
-      Scale = CSRCostScale;
-
     if (Scale < 100)
       CSRCost *= BranchProbability(Scale, 100);
     else
@@ -2977,10 +2912,7 @@ bool RAGreedy::run(MachineFunction &mf) {
 
   // Renumber to get accurate and consistent results from
   // SlotIndexes::getApproxInstrDistance.
-  bool Compact = CompactSlotIndexes.getNumOccurrences()
-                     ? CompactSlotIndexes
-                     : TRI->shouldCompactSlotIndexes(*MF);
-  if (Compact) {
+  if (TRI->shouldCompactSlotIndexes(*MF)) {
     // Compaction unlinks what it erases; this is what makes that safe.
     LIS->removeUnreferencedIntervals();
     Indexes->compactIndexes();
@@ -2991,14 +2923,8 @@ bool RAGreedy::run(MachineFunction &mf) {
   initializeCSRCost();
 
   RegCosts = TRI->getRegisterCosts(*MF);
-  RegClassPriorityTrumpsGlobalness =
-      GreedyRegClassPriorityTrumpsGlobalness.getNumOccurrences()
-          ? GreedyRegClassPriorityTrumpsGlobalness
-          : TRI->regClassPriorityTrumpsGlobalness(*MF);
-
-  ReverseLocalAssignment = GreedyReverseLocalAssignment.getNumOccurrences()
-                               ? GreedyReverseLocalAssignment
-                               : TRI->reverseLocalAssignment();
+  RegClassPriorityTrumpsGlobalness = TRI->regClassPriorityTrumpsGlobalness(*MF);
+  ReverseLocalAssignment = TRI->reverseLocalAssignment();
 
   ExtraInfo.emplace();
 

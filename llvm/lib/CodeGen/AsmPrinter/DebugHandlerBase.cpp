@@ -28,7 +28,7 @@ using namespace llvm;
 
 /// If true, we drop variable location ranges which exist entirely outside the
 /// variable's lexical scope instruction ranges.
-static cl::opt<bool> TrimVarLocs("trim-var-locs", cl::Hidden, cl::init(true));
+static constexpr bool TrimVarLocs = true;
 
 std::optional<DbgVariableLocation>
 DbgVariableLocation::extractFromMachineInstruction(

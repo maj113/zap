@@ -50,14 +50,9 @@
 
 using namespace llvm;
 
-static cl::opt<bool>
-VerboseDAGDumping("dag-dump-verbose", cl::Hidden,
-                  cl::desc("Display more information when dumping selection "
-                           "DAG nodes."));
+static constexpr bool VerboseDAGDumping = false;
 
-static cl::opt<bool>
-    PrintSDNodeAddrs("print-sdnode-addrs", cl::Hidden,
-                     cl::desc("Print addresses of SDNodes when dumping"));
+static constexpr bool PrintSDNodeAddrs = false;
 
 StringRef ISD::getCondCodeName(ISD::CondCode Operation) {
   switch (Operation) {

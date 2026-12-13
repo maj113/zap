@@ -14,8 +14,6 @@ defm : ValueField<"as-secure-log-file", "StringRef", "",
   "As secure log file name">;
 defm : BoolField<"asm-show-inst", "false",
   "Emit internal instruction representation to assembly file">;
-defm : BoolField<"crel", "false",
-  "Use CREL relocation format for ELF">;
 defm : ValueField<"dwarf-version", "int", "0",
   "Dwarf version">;
 defm : BoolField<"dwarf64", "false",
@@ -33,8 +31,6 @@ defm : BoolField<"fdpic", "false",
   "Use the FDPIC ABI">;
 defm : BoolField<"gsframe", "false",
   "Whether to emit .sframe unwind sections">;
-defm : BoolField<"implicit-mapsyms", "false",
-  "Allow mapping symbol at section beginning to be implicit, lowering number of mapping symbols at the expense of some portability. Recommended for projects that can build all their object files using this option">;
 defm : BoolField<"incremental-linker-compatible", "false",
   "When used with filetype=obj, emit an object file which can be used with an incremental linker">;
 defm : BoolField<"large-eh-encoding", "false",

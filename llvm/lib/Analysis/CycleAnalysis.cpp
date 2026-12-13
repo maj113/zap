@@ -19,10 +19,6 @@ bool llvm::VerifyCycleInfo = true;
 #else
 bool llvm::VerifyCycleInfo = false;
 #endif
-static cl::opt<bool, true>
-    VerifyCycleInfoX("verify-cycle-info", cl::location(VerifyCycleInfo),
-                     cl::Hidden,
-                     cl::desc("Verify cycle info (time consuming)"));
 
 namespace llvm {
 class Module;

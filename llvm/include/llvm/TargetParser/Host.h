@@ -56,8 +56,7 @@ LLVM_ABI StringRef getHostCPUName();
 /// fails.
 LLVM_ABI StringMap<bool, MallocAllocator> getHostCPUFeatures();
 
-/// This is a function compatible with cl::AddExtraVersionPrinter, which adds
-/// info about the current target triple and detected CPU.
+/// Prints info about the current target triple and detected CPU.
 LLVM_ABI void printDefaultTargetAndDetectedCPU(raw_ostream &OS);
 
 namespace detail {

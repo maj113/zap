@@ -40,9 +40,6 @@ class Value;
 using namespace llvm;
 
 bool llvm::VerifyDomInfo = false;
-static cl::opt<bool, true>
-    VerifyDomInfoX("verify-dom-info", cl::location(VerifyDomInfo), cl::Hidden,
-                   cl::desc("Verify dominator info (time consuming)"));
 
 #ifdef EXPENSIVE_CHECKS
 static constexpr bool ExpensiveChecksEnabled = true;

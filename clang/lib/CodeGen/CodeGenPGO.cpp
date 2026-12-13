@@ -23,11 +23,6 @@
 #include "llvm/Support/MD5.h"
 #include <optional>
 
-static llvm::cl::opt<bool>
-    EnableValueProfiling("enable-value-profiling",
-                         llvm::cl::desc("Enable value profiling"),
-                         llvm::cl::Hidden, llvm::cl::init(false));
-
 using namespace clang;
 using namespace CodeGen;
 
@@ -936,58 +931,7 @@ void CodeGenPGO::emitCounterSetOrIncrement(CGBuilderTy &Builder, const Stmt *S,
 
 void CodeGenPGO::setValueProfilingFlag(llvm::Module &M) {
   if (CGM.getCodeGenOpts().hasProfileClangInstr())
-    M.addModuleFlag(llvm::Module::Warning, "EnableValueProfiling",
-                    uint32_t(EnableValueProfiling));
-}
-
-// This method either inserts a call to the profile run-time during
-// instrumentation or puts profile data into metadata for PGO use.
-void CodeGenPGO::valueProfile(CGBuilderTy &Builder, uint32_t ValueKind,
-    llvm::Instruction *ValueSite, llvm::Value *ValuePtr) {
-
-  if (!EnableValueProfiling)
-    return;
-
-  if (!ValuePtr || !ValueSite || !Builder.GetInsertBlock())
-    return;
-
-  if (isa<llvm::Constant>(ValuePtr))
-    return;
-
-  bool InstrumentValueSites = CGM.getCodeGenOpts().hasProfileClangInstr();
-  if (InstrumentValueSites && RegionCounterMap) {
-    auto BuilderInsertPoint = Builder.saveIP();
-    Builder.SetInsertPoint(ValueSite);
-    llvm::Value *Args[5] = {
-        FuncNameVar,
-        Builder.getInt64(FunctionHash),
-        Builder.CreatePtrToInt(ValuePtr, Builder.getInt64Ty()),
-        Builder.getInt32(ValueKind),
-        Builder.getInt32(NumValueSites[ValueKind]++)
-    };
-    Builder.CreateCall(
-        CGM.getIntrinsic(llvm::Intrinsic::instrprof_value_profile), Args);
-    Builder.restoreIP(BuilderInsertPoint);
-    return;
-  }
-
-  llvm::IndexedInstrProfReader *PGOReader = CGM.getPGOReader();
-  if (PGOReader && haveRegionCounts()) {
-    // We record the top most called three functions at each call site.
-    // Profile metadata contains "VP" string identifying this metadata
-    // as value profiling data, then a uint32_t value for the value profiling
-    // kind, a uint64_t value for the total number of times the call is
-    // executed, followed by the function hash and execution count (uint64_t)
-    // pairs for each function.
-    if (NumValueSites[ValueKind] >= ProfRecord->getNumValueSites(ValueKind))
-      return;
-
-    llvm::annotateValueSite(CGM.getModule(), *ValueSite, *ProfRecord,
-                            (llvm::InstrProfValueKind)ValueKind,
-                            NumValueSites[ValueKind]);
-
-    NumValueSites[ValueKind]++;
-  }
+    M.addModuleFlag(llvm::Module::Warning, "EnableValueProfiling", 0u);
 }
 
 void CodeGenPGO::loadRegionCounts(llvm::IndexedInstrProfReader *PGOReader,

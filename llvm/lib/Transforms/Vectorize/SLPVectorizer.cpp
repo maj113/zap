@@ -86,6 +86,7 @@
 #include "llvm/IR/Verifier.h"
 #endif
 #include "llvm/Pass.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
@@ -25620,11 +25621,10 @@ void BoUpSLP::versionBlocksForRuntimeChecks() {
   // The scalar fallback is taken only when the runtime alias check detects a
   // conflict, which is expected to be rare, so bias the guard towards the
   // vector path.
-  if (!ProfcheckDisableMetadataFixes)
-    setBranchWeights(
-        *Guard,
-        {MDBuilder::kUnlikelyBranchWeight, MDBuilder::kLikelyBranchWeight},
-        /*IsExpected=*/false);
+  setBranchWeights(
+      *Guard,
+      {MDBuilder::kUnlikelyBranchWeight, MDBuilder::kLikelyBranchWeight},
+      /*IsExpected=*/false);
 
   // The continuation block is the new predecessor of the original successors.
   for (BasicBlock *Succ : successors(Term))
@@ -29231,7 +29231,7 @@ bool SLPVectorizerPass::runImpl(Function &F, ScalarEvolution *SE_,
                                 AssumptionCache *AC_, DemandedBits *DB_,
                                 OptimizationRemarkEmitter *ORE_) {
   Opts = &getVectorizeOptions(F);
-  if (!Opts->vectorize_slp)
+  if (!BackendOpts.VectorizeSLP)
     return false;
   SE = SE_;
   TTI = TTI_;

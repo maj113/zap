@@ -26,9 +26,8 @@ class StringRef;
 /// A random number generator.
 ///
 /// Instances of this class should not be shared across threads. The
-/// seed should be set by passing the -rng-seed=<uint64> option. Use
-/// Module::createRNG to create a new RNG instance for use with that
-/// module.
+/// seed is 0. Use Module::createRNG to create a new RNG instance for use
+/// with that module.
 class RandomNumberGenerator {
 
   // 64-bit Mersenne Twister by Matsumoto and Nishimura, 2000

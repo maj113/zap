@@ -62,9 +62,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool>
-    PrintMIAddrs("print-mi-addrs", cl::Hidden,
-                 cl::desc("Print addresses of MachineInstrs when dumping"));
+static constexpr bool PrintMIAddrs = false;
 
 static const MachineFunction *getMFIfAvailable(const MachineInstr &MI) {
   if (const MachineBasicBlock *MBB = MI.getParent())

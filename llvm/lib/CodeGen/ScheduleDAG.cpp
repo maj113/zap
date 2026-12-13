@@ -36,22 +36,12 @@ using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
 
-#ifndef NDEBUG
-static cl::opt<bool> StressSchedOpt(
-  "stress-sched", cl::Hidden, cl::init(false),
-  cl::desc("Stress test instruction scheduling"));
-#endif
-
 void SchedulingPriorityQueue::anchor() {}
 
 ScheduleDAG::ScheduleDAG(MachineFunction &mf)
     : TM(mf.getTarget()), TII(mf.getSubtarget().getInstrInfo()),
       TRI(mf.getSubtarget().getRegisterInfo()), MF(mf),
-      MRI(mf.getRegInfo()) {
-#ifndef NDEBUG
-  StressSched = StressSchedOpt;
-#endif
-}
+      MRI(mf.getRegInfo()) {}
 
 ScheduleDAG::~ScheduleDAG() = default;
 

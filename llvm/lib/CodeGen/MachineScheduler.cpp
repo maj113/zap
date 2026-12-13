@@ -30,8 +30,8 @@
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/RegisterPressure.h"
 #include "llvm/CodeGen/ScheduleDAG.h"
@@ -73,127 +73,44 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-scheduler"
 
-static cl::opt<MISched::Direction> PreRADirection(
-    "misched-prera-direction", cl::Hidden,
-    cl::desc("Pre reg-alloc list scheduling direction"),
-    cl::init(MISched::Unspecified),
-    cl::values(
-        clEnumValN(MISched::TopDown, "topdown",
-                   "Force top-down pre reg-alloc list scheduling"),
-        clEnumValN(MISched::BottomUp, "bottomup",
-                   "Force bottom-up pre reg-alloc list scheduling"),
-        clEnumValN(MISched::Bidirectional, "bidirectional",
-                   "Force bidirectional pre reg-alloc list scheduling")));
+// The scheduling directions before and after register allocation: the
+// strategy's choice.
+static constexpr MISched::Direction PreRADirection = MISched::Unspecified;
+static constexpr MISched::Direction PostRADirection = MISched::Unspecified;
 
-static cl::opt<MISched::Direction> PostRADirection(
-    "misched-postra-direction", cl::Hidden,
-    cl::desc("Post reg-alloc list scheduling direction"),
-    cl::init(MISched::Unspecified),
-    cl::values(
-        clEnumValN(MISched::TopDown, "topdown",
-                   "Force top-down post reg-alloc list scheduling"),
-        clEnumValN(MISched::BottomUp, "bottomup",
-                   "Force bottom-up post reg-alloc list scheduling"),
-        clEnumValN(MISched::Bidirectional, "bidirectional",
-                   "Force bidirectional post reg-alloc list scheduling")));
-
-static cl::opt<bool>
-    DumpCriticalPathLength("misched-dcpl", cl::Hidden,
-                           cl::desc("Print critical path length to stdout"));
-
-static cl::opt<TargetSubtargetInfo::AntiDepBreakMode> PostRABreakAntiDeps(
-    "misched-postra-break-antideps", cl::Hidden,
-    cl::desc("Set the post-RA MISched anti-dependency break mode"),
-    cl::init(TargetSubtargetInfo::ANTIDEP_NONE),
-    cl::values(clEnumValN(TargetSubtargetInfo::ANTIDEP_NONE, "none",
-                          "No anti-dependency breaking"),
-               clEnumValN(TargetSubtargetInfo::ANTIDEP_CRITICAL, "critical",
-                          "Break critical-path anti-dependencies"),
-               clEnumValN(TargetSubtargetInfo::ANTIDEP_ALL, "all",
-                          "Break all anti-dependencies")));
-
-static cl::opt<bool> VerifyScheduling(
-    "verify-misched", cl::Hidden,
-    cl::desc("Verify machine instrs before and after machine scheduling"));
-
-MISched::Direction llvm::getPreRADirection() { return PreRADirection; }
-TargetSubtargetInfo::AntiDepBreakMode llvm::getPostRABreakAntiDeps() {
-  return PostRABreakAntiDeps;
-}
-bool llvm::shouldVerifyScheduling() { return VerifyScheduling; }
+static constexpr bool DumpCriticalPathLength = false;
+static constexpr bool VerifyScheduling = false;
+static constexpr bool PrintDAGs = false;
+static constexpr bool MischedDetailResourceBooking = false;
+#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
+static constexpr bool MISchedDumpReservedCycles = false;
+#endif
 
 #ifndef NDEBUG
-cl::opt<bool> llvm::PrintDAGs("misched-print-dags", cl::Hidden,
-                              cl::desc("Print schedule DAGs"));
-static cl::opt<bool> MISchedDumpReservedCycles(
-    "misched-dump-reserved-cycles", cl::Hidden, cl::init(false),
-    cl::desc("Dump resource usage at schedule boundary."));
-static cl::opt<bool> MischedDetailResourceBooking(
-    "misched-detail-resource-booking", cl::Hidden, cl::init(false),
-    cl::desc("Show details of invoking getNextResoufceCycle."));
-#else
-const bool llvm::PrintDAGs = false;
-static const bool MischedDetailResourceBooking = false;
-#ifdef LLVM_ENABLE_DUMP
-static const bool MISchedDumpReservedCycles = false;
-#endif // LLVM_ENABLE_DUMP
-#endif // NDEBUG
-
-#ifndef NDEBUG
-static cl::opt<unsigned> MISchedCutoff("misched-cutoff", cl::Hidden,
-  cl::desc("Stop scheduling after N instructions"), cl::init(~0U));
-
-static cl::opt<std::string> SchedOnlyFunc("misched-only-func", cl::Hidden,
-  cl::desc("Only schedule this function"));
-static cl::opt<unsigned> SchedOnlyBlock("misched-only-block", cl::Hidden,
-                                        cl::desc("Only schedule this MBB#"));
-#endif // NDEBUG
+static constexpr unsigned MISchedCutoff = ~0U;
+#endif
 
 /// Avoid quadratic complexity in unusually large basic blocks by limiting the
 /// size of the ready lists.
-static cl::opt<unsigned> ReadyListLimit("misched-limit", cl::Hidden,
-  cl::desc("Limit ready list to N instructions"), cl::init(256));
+static constexpr unsigned ReadyListLimit = 256;
 
-static cl::opt<bool> EnableRegPressure("misched-regpressure", cl::Hidden,
-  cl::desc("Enable register pressure scheduling."), cl::init(true));
-
-static cl::opt<bool> EnableCyclicPath("misched-cyclicpath", cl::Hidden,
-  cl::desc("Enable cyclic critical path analysis."), cl::init(true));
-
-static cl::opt<bool> EnableMemOpCluster("misched-cluster", cl::Hidden,
-                                        cl::desc("Enable memop clustering."),
-                                        cl::init(true));
-static cl::opt<bool>
-    ForceFastCluster("force-fast-cluster", cl::Hidden,
-                     cl::desc("Switch to fast cluster algorithm with the lost "
-                              "of some fusion opportunities"),
-                     cl::init(false));
-static cl::opt<unsigned>
-    FastClusterThreshold("fast-cluster-threshold", cl::Hidden,
-                         cl::desc("The threshold for fast cluster"),
-                         cl::init(1000));
+static constexpr bool EnableRegPressure = true;
+static constexpr bool EnableCyclicPath = true;
+static constexpr bool EnableMemOpCluster = true;
+// The fast cluster algorithm loses some fusion opportunities; it runs above
+// the threshold.
+static constexpr bool ForceFastCluster = false;
+static constexpr unsigned FastClusterThreshold = 1000;
 
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static cl::opt<bool> MISchedDumpScheduleTrace(
-    "misched-dump-schedule-trace", cl::Hidden, cl::init(false),
-    cl::desc("Dump resource usage at schedule boundary."));
-static cl::opt<unsigned>
-    HeaderColWidth("misched-dump-schedule-trace-col-header-width", cl::Hidden,
-                   cl::desc("Set width of the columns with "
-                            "the resources and schedule units"),
-                   cl::init(19));
-static cl::opt<unsigned>
-    ColWidth("misched-dump-schedule-trace-col-width", cl::Hidden,
-             cl::desc("Set width of the columns showing resource booking."),
-             cl::init(5));
-static cl::opt<bool> MISchedSortResourcesInTrace(
-    "misched-sort-resources-in-trace", cl::Hidden, cl::init(true),
-    cl::desc("Sort the resources printed in the dump trace"));
+static constexpr bool MISchedDumpScheduleTrace = false;
+static constexpr unsigned HeaderColWidth = 19;
+static constexpr unsigned ColWidth = 5;
+static constexpr bool MISchedSortResourcesInTrace = true;
 #endif
 
-static cl::opt<unsigned>
-    MIResourceCutOff("misched-resource-cutoff", cl::Hidden,
-                     cl::desc("Number of intervals to track"), cl::init(10));
+// The number of intervals to track.
+static constexpr unsigned MIResourceCutOff = 10;
 
 // DAG subtrees must have at least this many nodes.
 static const unsigned MinSubtreeSize = 8;
@@ -426,41 +343,6 @@ void PostMachineSchedulerLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
-MachinePassRegistry<MachineSchedRegistry::ScheduleDAGCtor>
-    MachineSchedRegistry::Registry;
-
-/// A dummy default scheduler factory indicates whether the scheduler
-/// is overridden on the command line.
-static ScheduleDAGInstrs *useDefaultMachineSched(MachineSchedContext *C) {
-  return nullptr;
-}
-
-/// MachineSchedOpt allows command line selection of the scheduler.
-static cl::opt<MachineSchedRegistry::ScheduleDAGCtor, false,
-               RegisterPassParser<MachineSchedRegistry>>
-MachineSchedOpt("misched",
-                cl::init(&useDefaultMachineSched), cl::Hidden,
-                cl::desc("Machine instruction scheduler to use"));
-
-static MachineSchedRegistry
-DefaultSchedRegistry("default", "Use the target's default scheduler choice.",
-                     useDefaultMachineSched);
-
-static cl::opt<bool> EnableMachineSched(
-    "enable-misched",
-    cl::desc("Enable the machine instruction scheduling pass."), cl::init(true),
-    cl::Hidden);
-
-static cl::opt<bool> EnableSSAMachineSched(
-    "enable-ssa-misched",
-    cl::desc("Enable the machine instruction scheduling pass in SSA."),
-    cl::init(false), cl::Hidden);
-
-static cl::opt<bool> EnablePostRAMachineSched(
-    "enable-post-misched",
-    cl::desc("Enable the post-ra machine instruction scheduling pass."),
-    cl::init(true), cl::Hidden);
-
 /// Decrement this iterator until reaching the top or a non-debug instr.
 static MachineBasicBlock::const_iterator
 priorNonDebug(MachineBasicBlock::const_iterator I,
@@ -503,11 +385,6 @@ nextIfDebug(MachineBasicBlock::iterator I,
 
 /// Instantiate a ScheduleDAGInstrs that will be owned by the caller.
 ScheduleDAGInstrs *MachineSchedulerImpl::createMachineScheduler() {
-  // Select the scheduler, or set the default.
-  MachineSchedRegistry::ScheduleDAGCtor Ctor = MachineSchedOpt;
-  if (Ctor != useDefaultMachineSched)
-    return Ctor(this);
-
   // Get the default scheduler set by the target for this function.
   ScheduleDAGInstrs *Scheduler = TM->createMachineScheduler(this);
   if (Scheduler)
@@ -647,12 +524,8 @@ bool MachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
 
-  if (EnableMachineSched.getNumOccurrences()) {
-    if (!EnableMachineSched)
-      return false;
-  } else if (!MF.getSubtarget().enableMachineScheduler()) {
+  if (!MF.getSubtarget().enableMachineScheduler())
     return false;
-  }
 
   LLVM_DEBUG(dbgs() << "Before MISched:\n"; MF.print(dbgs()));
 
@@ -672,12 +545,8 @@ bool SSAMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
 
-  if (EnableSSAMachineSched.getNumOccurrences()) {
-    if (!EnableSSAMachineSched)
-      return false;
-  } else if (!MF.getSubtarget().enableSSAMachineScheduler()) {
+  if (!MF.getSubtarget().enableSSAMachineScheduler())
     return false;
-  }
 
   auto &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
   auto &TM = getAnalysis<TargetPassConfig>().getTM<TargetMachine>();
@@ -695,10 +564,7 @@ bool PostMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
 
-  if (EnablePostRAMachineSched.getNumOccurrences()) {
-    if (!EnablePostRAMachineSched)
-      return false;
-  } else if (!MF.getSubtarget().enablePostRAMachineScheduler()) {
+  if (!MF.getSubtarget().enablePostRAMachineScheduler()) {
     LLVM_DEBUG(dbgs() << "Subtarget disables post-MI-sched.\n");
     return false;
   }
@@ -781,14 +647,6 @@ void MachineSchedulerBase::scheduleRegions(ScheduleDAGInstrs &Scheduler,
   // loop tree. Then we can optionally compute global RegPressure.
   for (MachineFunction::iterator MBB = MF->begin(), MBBEnd = MF->end();
        MBB != MBBEnd; ++MBB) {
-#ifndef NDEBUG
-    if (SchedOnlyFunc.getNumOccurrences() && SchedOnlyFunc != MF->getName())
-      continue;
-    if (SchedOnlyBlock.getNumOccurrences()
-        && (int)SchedOnlyBlock != MBB->getNumber())
-      continue;
-#endif
-
     Scheduler.startBlock(&*MBB);
 
     // Break the block into scheduling regions [I, RegionEnd). RegionEnd
@@ -4275,14 +4133,6 @@ void GenericScheduler::schedNode(SUnit *SU, bool IsTopNode) {
   }
 }
 
-static ScheduleDAGInstrs *createConvergingSched(MachineSchedContext *C) {
-  return createSchedLive(C);
-}
-
-static MachineSchedRegistry
-GenericSchedRegistry("converge", "Standard converging scheduler.",
-                     createConvergingSched);
-
 //===----------------------------------------------------------------------===//
 // PostGenericScheduler - Generic PostRA implementation of MachineSchedStrategy.
 //===----------------------------------------------------------------------===//
@@ -4568,216 +4418,6 @@ void PostGenericScheduler::schedNode(SUnit *SU, bool IsTopNode) {
     Bot.bumpNode(SU);
   }
 }
-
-//===----------------------------------------------------------------------===//
-// ILP Scheduler. Currently for experimental analysis of heuristics.
-//===----------------------------------------------------------------------===//
-
-namespace {
-
-/// Order nodes by the ILP metric.
-struct ILPOrder {
-  const SchedDFSResult *DFSResult = nullptr;
-  const BitVector *ScheduledTrees = nullptr;
-  bool MaximizeILP;
-
-  ILPOrder(bool MaxILP) : MaximizeILP(MaxILP) {}
-
-  /// Apply a less-than relation on node priority.
-  ///
-  /// (Return true if A comes after B in the Q.)
-  bool operator()(const SUnit *A, const SUnit *B) const {
-    unsigned SchedTreeA = DFSResult->getSubtreeID(A);
-    unsigned SchedTreeB = DFSResult->getSubtreeID(B);
-    if (SchedTreeA != SchedTreeB) {
-      // Unscheduled trees have lower priority.
-      if (ScheduledTrees->test(SchedTreeA) != ScheduledTrees->test(SchedTreeB))
-        return ScheduledTrees->test(SchedTreeB);
-
-      // Trees with shallower connections have lower priority.
-      if (DFSResult->getSubtreeLevel(SchedTreeA)
-          != DFSResult->getSubtreeLevel(SchedTreeB)) {
-        return DFSResult->getSubtreeLevel(SchedTreeA)
-          < DFSResult->getSubtreeLevel(SchedTreeB);
-      }
-    }
-    if (MaximizeILP)
-      return DFSResult->getILP(A) < DFSResult->getILP(B);
-    else
-      return DFSResult->getILP(A) > DFSResult->getILP(B);
-  }
-};
-
-/// Schedule based on the ILP metric.
-class ILPScheduler : public MachineSchedStrategy {
-  ScheduleDAGMILive *DAG = nullptr;
-  ILPOrder Cmp;
-
-  std::vector<SUnit*> ReadyQ;
-
-public:
-  ILPScheduler(bool MaximizeILP) : Cmp(MaximizeILP) {}
-
-  void initialize(ScheduleDAGMI *dag) override {
-    assert(dag->hasVRegLiveness() && "ILPScheduler needs vreg liveness");
-    DAG = static_cast<ScheduleDAGMILive*>(dag);
-    DAG->computeDFSResult();
-    Cmp.DFSResult = DAG->getDFSResult();
-    Cmp.ScheduledTrees = &DAG->getScheduledTrees();
-    ReadyQ.clear();
-  }
-
-  void registerRoots() override {
-    // Restore the heap in ReadyQ with the updated DFS results.
-    std::make_heap(ReadyQ.begin(), ReadyQ.end(), Cmp);
-  }
-
-  /// Implement MachineSchedStrategy interface.
-  /// -----------------------------------------
-
-  /// Callback to select the highest priority node from the ready Q.
-  SUnit *pickNode(bool &IsTopNode) override {
-    if (ReadyQ.empty()) return nullptr;
-    std::pop_heap(ReadyQ.begin(), ReadyQ.end(), Cmp);
-    SUnit *SU = ReadyQ.back();
-    ReadyQ.pop_back();
-    IsTopNode = false;
-    LLVM_DEBUG(dbgs() << "Pick node " << *SU << " "
-                      << " ILP: " << DAG->getDFSResult()->getILP(SU)
-                      << " Tree: " << DAG->getDFSResult()->getSubtreeID(SU)
-                      << " @"
-                      << DAG->getDFSResult()->getSubtreeLevel(
-                             DAG->getDFSResult()->getSubtreeID(SU))
-                      << '\n'
-                      << "Scheduling " << *SU->getInstr());
-    return SU;
-  }
-
-  /// Scheduler callback to notify that a new subtree is scheduled.
-  void scheduleTree(unsigned SubtreeID) override {
-    std::make_heap(ReadyQ.begin(), ReadyQ.end(), Cmp);
-  }
-
-  /// Callback after a node is scheduled. Mark a newly scheduled tree, notify
-  /// DFSResults, and resort the priority Q.
-  void schedNode(SUnit *SU, bool IsTopNode) override {
-    assert(!IsTopNode && "SchedDFSResult needs bottom-up");
-  }
-
-  void releaseTopNode(SUnit *) override { /*only called for top roots*/ }
-
-  void releaseBottomNode(SUnit *SU) override {
-    ReadyQ.push_back(SU);
-    std::push_heap(ReadyQ.begin(), ReadyQ.end(), Cmp);
-  }
-};
-
-} // end anonymous namespace
-
-static ScheduleDAGInstrs *createILPMaxScheduler(MachineSchedContext *C) {
-  return new ScheduleDAGMILive(C, std::make_unique<ILPScheduler>(true));
-}
-static ScheduleDAGInstrs *createILPMinScheduler(MachineSchedContext *C) {
-  return new ScheduleDAGMILive(C, std::make_unique<ILPScheduler>(false));
-}
-
-static MachineSchedRegistry ILPMaxRegistry(
-  "ilpmax", "Schedule bottom-up for max ILP", createILPMaxScheduler);
-static MachineSchedRegistry ILPMinRegistry(
-  "ilpmin", "Schedule bottom-up for min ILP", createILPMinScheduler);
-
-//===----------------------------------------------------------------------===//
-// Machine Instruction Shuffler for Correctness Testing
-//===----------------------------------------------------------------------===//
-
-#ifndef NDEBUG
-namespace {
-
-/// Apply a less-than relation on the node order, which corresponds to the
-/// instruction order prior to scheduling. IsReverse implements greater-than.
-template<bool IsReverse>
-struct SUnitOrder {
-  bool operator()(SUnit *A, SUnit *B) const {
-    if (IsReverse)
-      return A->NodeNum > B->NodeNum;
-    else
-      return A->NodeNum < B->NodeNum;
-  }
-};
-
-/// Reorder instructions as much as possible.
-class InstructionShuffler : public MachineSchedStrategy {
-  bool IsAlternating;
-  bool IsTopDown;
-
-  // Using a less-than relation (SUnitOrder<false>) for the TopQ priority
-  // gives nodes with a higher number higher priority causing the latest
-  // instructions to be scheduled first.
-  PriorityQueue<SUnit*, std::vector<SUnit*>, SUnitOrder<false>>
-    TopQ;
-
-  // When scheduling bottom-up, use greater-than as the queue priority.
-  PriorityQueue<SUnit*, std::vector<SUnit*>, SUnitOrder<true>>
-    BottomQ;
-
-public:
-  InstructionShuffler(bool alternate, bool topdown)
-    : IsAlternating(alternate), IsTopDown(topdown) {}
-
-  void initialize(ScheduleDAGMI*) override {
-    TopQ.clear();
-    BottomQ.clear();
-  }
-
-  /// Implement MachineSchedStrategy interface.
-  /// -----------------------------------------
-
-  SUnit *pickNode(bool &IsTopNode) override {
-    SUnit *SU;
-    if (IsTopDown) {
-      do {
-        if (TopQ.empty()) return nullptr;
-        SU = TopQ.top();
-        TopQ.pop();
-      } while (SU->isScheduled);
-      IsTopNode = true;
-    } else {
-      do {
-        if (BottomQ.empty()) return nullptr;
-        SU = BottomQ.top();
-        BottomQ.pop();
-      } while (SU->isScheduled);
-      IsTopNode = false;
-    }
-    if (IsAlternating)
-      IsTopDown = !IsTopDown;
-    return SU;
-  }
-
-  void schedNode(SUnit *SU, bool IsTopNode) override {}
-
-  void releaseTopNode(SUnit *SU) override {
-    TopQ.push(SU);
-  }
-  void releaseBottomNode(SUnit *SU) override {
-    BottomQ.push(SU);
-  }
-};
-
-} // end anonymous namespace
-
-static ScheduleDAGInstrs *createInstructionShuffler(MachineSchedContext *C) {
-  bool Alternate =
-      PreRADirection != MISched::TopDown && PreRADirection != MISched::BottomUp;
-  bool TopDown = PreRADirection != MISched::BottomUp;
-  return new ScheduleDAGMILive(
-      C, std::make_unique<InstructionShuffler>(Alternate, TopDown));
-}
-
-static MachineSchedRegistry ShufflerRegistry(
-  "shuffle", "Shuffle machine instructions alternating directions",
-  createInstructionShuffler);
-#endif // !NDEBUG
 
 /// Sort predicate for the intervals stored in an instance of
 /// ResourceSegments. Intervals are always disjoint (no intersection

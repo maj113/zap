@@ -43,7 +43,6 @@
 #include "llvm/CodeGen/MachineMemOperand.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SchedulerRegistry.h"
 #include "llvm/CodeGen/SelectionDAG.h"
@@ -109,29 +108,15 @@ using namespace llvm;
 #define DEBUG_TYPE "isel"
 #define ISEL_DUMP_DEBUG_TYPE DEBUG_TYPE "-dump"
 
-static cl::opt<int> EnableFastISelAbort(
-    "fast-isel-abort", cl::Hidden,
-    cl::desc("Enable abort calls when \"fast\" instruction selection "
-             "fails to lower an instruction: 0 disable the abort, 1 will "
-             "abort but for args, calls and terminators, 2 will also "
-             "abort for argument lowering, and 3 will never fallback "
-             "to SelectionDAG."));
+// FastISel failures fall back to SelectionDAG without an abort or a
+// diagnostic.
+static constexpr int EnableFastISelAbort = 0;
+static constexpr bool EnableFastISelFallbackReport = false;
 
-static cl::opt<bool> EnableFastISelFallbackReport(
-    "fast-isel-report-on-fallback", cl::Hidden,
-    cl::desc("Emit a diagnostic when \"fast\" instruction selection "
-             "falls back to SelectionDAG."));
-
-static cl::opt<bool>
-UseMBPI("use-mbpi",
-        cl::desc("use Machine Branch Probability Info"),
-        cl::init(true), cl::Hidden);
+static constexpr bool UseMBPI = true;
 
 #ifndef NDEBUG
-static cl::opt<bool>
-    DumpSortedDAG("dump-sorted-dags", cl::Hidden,
-                  cl::desc("Print DAGs with sorted nodes in debug dump"),
-                  cl::init(false));
+static constexpr bool DumpSortedDAG = false;
 #endif
 
 #ifndef NDEBUG
@@ -146,30 +131,6 @@ static cl::opt<bool>
 #else
 #define ISEL_DUMP(X) do { } while (false)
 #endif
-
-//===---------------------------------------------------------------------===//
-///
-/// RegisterScheduler class - Track the registration of instruction schedulers.
-///
-//===---------------------------------------------------------------------===//
-MachinePassRegistry<RegisterScheduler::FunctionPassCtor>
-    RegisterScheduler::Registry;
-
-//===---------------------------------------------------------------------===//
-///
-/// ISHeuristic command line option for instruction schedulers.
-///
-//===---------------------------------------------------------------------===//
-static cl::opt<RegisterScheduler::FunctionPassCtor, false,
-               RegisterPassParser<RegisterScheduler>>
-ISHeuristic("pre-RA-sched",
-            cl::init(&createDefaultScheduler), cl::Hidden,
-            cl::desc("Instruction schedulers available (before register"
-                     " allocation):"));
-
-static RegisterScheduler
-defaultListDAGScheduler("default", "Best scheduler for the target",
-                        createDefaultScheduler);
 
 static bool dontUseFastISelFor(const Function &Fn) {
   // Don't enable FastISel for functions with swiftasync Arguments.
@@ -248,11 +209,6 @@ namespace llvm {
                                              CodeGenOptLevel OptLevel) {
     const TargetLowering *TLI = IS->TLI;
     const TargetSubtargetInfo &ST = IS->MF->getSubtarget();
-
-    // Try first to see if the Target has its own way of selecting a scheduler
-    if (auto *SchedulerCtor = ST.getDAGScheduler(OptLevel)) {
-      return SchedulerCtor(IS, OptLevel);
-    }
 
     if (OptLevel == CodeGenOptLevel::None ||
         (ST.enableMachineScheduler() && ST.enableMachineSchedDefaultSched()) ||
@@ -1849,7 +1805,7 @@ SelectionDAGISel::FinishBasicBlock() {
 /// one preferred by the target.
 ///
 ScheduleDAGSDNodes *SelectionDAGISel::CreateScheduler() {
-  return ISHeuristic(this, OptLevel);
+  return createDefaultScheduler(this, OptLevel);
 }
 
 //===----------------------------------------------------------------------===//

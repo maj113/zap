@@ -81,12 +81,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "codegen"
 
-static cl::opt<unsigned> AlignAllFunctions(
-    "align-all-functions",
-    cl::desc("Force the alignment of all functions in log2 format (e.g. 4 "
-             "means align on 16B boundaries)."),
-    cl::init(0), cl::Hidden);
-
 static const char *getPropertyName(MachineFunctionProperties::Property Prop) {
   using P = MachineFunctionProperties::Property;
 
@@ -217,9 +211,6 @@ void MachineFunction::init() {
   // -mno-unaligned-access.
   if (F.hasMetadata(LLVMContext::MD_func_sanitize))
     Alignment = std::max(Alignment, Align(4));
-
-  if (AlignAllFunctions)
-    Alignment = Align::fromLog2(AlignAllFunctions);
 
   JumpTableInfo = nullptr;
 

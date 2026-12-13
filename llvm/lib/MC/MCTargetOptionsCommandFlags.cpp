@@ -13,19 +13,13 @@
 
 #include "llvm/MC/MCTargetOptionsCommandFlags.h"
 #include "llvm/MC/MCTargetOptions.h"
-#include "llvm/Option/LibraryOptions.h"
+#include "llvm/Support/BackendOptions.h"
+#include "llvm/Support/LibraryOptionsContext.h"
 
 using namespace llvm;
 
 #define OPTIONS_STRUCT_DECL
 #include "MCToolOptions.inc"
-
-#define OPTIONS_STRUCT_DEFS
-#include "MCToolOptions.inc"
-
-llvm::mc::RegisterMCToolOptions::RegisterMCToolOptions() {
-  static opt::RegisterLibraryOptions<MCToolOptions> Registration;
-}
 
 StringRef llvm::mc::getABIName(const cl::LibraryOptionsContext &C) {
   return C.get<MCToolOptions>().target_abi;
@@ -47,8 +41,8 @@ llvm::mc::getMCTargetOptions(const cl::LibraryOptionsContext &C) {
   Options.MCNoDeprecatedWarn = Opts.no_deprecated_warn;
   Options.MCNoTypeCheck = Opts.no_type_check;
   Options.MCSaveTempLabels = Opts.save_temp_labels;
-  Options.Crel = Opts.crel;
-  Options.ImplicitMapSyms = Opts.implicit_mapsyms;
+  Options.Crel = BackendOpts.Crel;
+  Options.ImplicitMapSyms = BackendOpts.ImplicitMapSyms;
   Options.X86RelaxRelocations = Opts.x86_relax_relocations;
   Options.X86Sse2Avx = Opts.x86_sse2avx;
   Options.DisableIntegratedAS = Opts.no_integrated_as;

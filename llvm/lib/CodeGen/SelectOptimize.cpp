@@ -44,45 +44,22 @@ using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "select-optimize"
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
+// The maximum frequency of a path for an operand to be considered cold, and
+// the maximum cost multiplier of TCC_expensive for the dependence slice of a
+// cold operand to be considered inexpensive.
+static constexpr unsigned ColdOperandThreshold = 20;
+static constexpr unsigned ColdOperandMaxCostMultiplier = 1;
 
-static cl::opt<unsigned> ColdOperandThreshold(
-    "cold-operand-threshold",
-    cl::desc("Maximum frequency of path for an operand to be considered cold."),
-    cl::init(20), cl::Hidden);
+// The loop-level heuristics: the gradient gain threshold (%), the minimum gain
+// per loop (cycles) and the minimum relative gain per loop (1/X: 12.5%).
+static constexpr unsigned GainGradientThreshold = 25;
+static constexpr unsigned GainCycleThreshold = 4;
+static constexpr unsigned GainRelativeThreshold = 8;
 
-static cl::opt<unsigned> ColdOperandMaxCostMultiplier(
-    "cold-operand-max-cost-multiplier",
-    cl::desc("Maximum cost multiplier of TCC_expensive for the dependence "
-             "slice of a cold operand to be considered inexpensive."),
-    cl::init(1), cl::Hidden);
+// The default mispredict rate (%).
+static constexpr unsigned MispredictDefaultRate = 25;
 
-static cl::opt<unsigned>
-    GainGradientThreshold("select-opti-loop-gradient-gain-threshold",
-                          cl::desc("Gradient gain threshold (%)."),
-                          cl::init(25), cl::Hidden);
-
-static cl::opt<unsigned>
-    GainCycleThreshold("select-opti-loop-cycle-gain-threshold",
-                       cl::desc("Minimum gain per loop (in cycles) threshold."),
-                       cl::init(4), cl::Hidden);
-
-static cl::opt<unsigned> GainRelativeThreshold(
-    "select-opti-loop-relative-gain-threshold",
-    cl::desc(
-        "Minimum relative gain per loop threshold (1/X). Defaults to 12.5%"),
-    cl::init(8), cl::Hidden);
-
-static cl::opt<unsigned> MispredictDefaultRate(
-    "mispredict-default-rate", cl::Hidden, cl::init(25),
-    cl::desc("Default mispredict rate (initialized to 25%)."));
-
-static cl::opt<bool>
-    DisableLoopLevelHeuristics("disable-loop-level-heuristics", cl::Hidden,
-                               cl::init(false),
-                               cl::desc("Disable loop-level heuristics."));
+static constexpr bool DisableLoopLevelHeuristics = false;
 
 namespace {
 
@@ -706,7 +683,7 @@ void SelectOptimizeImpl::convertProfitableSIGroups(SelectGroups &ProfSIGroups) {
       PN->setDebugLoc(SI.getI()->getDebugLoc());
     }
     Instruction *CondBr = IB.CreateCondBr(CondFr, TT, FT, SI.getI());
-    if (!ProfcheckDisableMetadataFixes && SelectWithProfile) {
+    if (SelectWithProfile) {
       CondBr->copyMetadata(*SelectWithProfile, {llvm::LLVMContext::MD_prof});
       if (SelectWithProfileIsInverted)
         CondBr->swapProfMetadata();

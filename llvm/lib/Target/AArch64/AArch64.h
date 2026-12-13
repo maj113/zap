@@ -33,7 +33,6 @@ struct SLSHardeningInserter;
 
 namespace llvm {
 
-struct AArch64Options;
 class AArch64Subtarget;
 class AArch64TargetMachine;
 enum class CodeGenOptLevel;

@@ -54,10 +54,6 @@
 using namespace llvm;
 using namespace PatternMatch;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 /// Replace a select operand based on an equality comparison with the identity
 /// constant of a binop.
 static Instruction *foldSelectBinOpIdentity(SelectInst &Sel,
@@ -408,10 +404,10 @@ Instruction *InstCombinerImpl::foldSelectOpOp(SelectInst &SI, Instruction *TI,
 
           Value *SelectVal = Builder.CreateSelect(
               Cond, LdexpVal0, LdexpVal1, "",
-              ProfcheckDisableMetadataFixes ? nullptr : &SI);
+              &SI);
           Value *SelectExp = Builder.CreateSelect(
               Cond, LdexpExp0, LdexpExp1, "",
-              ProfcheckDisableMetadataFixes ? nullptr : &SI);
+              &SI);
 
           Value *NewLdexp = Builder.CreateIntrinsic(
               TII->getType(), Intrinsic::ldexp, {SelectVal, SelectExp}, FMF);
@@ -3608,10 +3604,9 @@ foldSelectOfOrderedFAbsCmpOfNaNScrubbedValue(SelectInst &SI,
   uint64_t WeightNewSelFalse =
       WeightNaN * (WeightComparisonTrue + WeightComparisonFalse) +
       WeightNotNaN * WeightComparisonFalse;
-  if (!ProfcheckDisableMetadataFixes)
-    setFittedBranchWeights(*cast<SelectInst>(NewSel),
-                           {WeightNewSelTrue, WeightNewSelFalse},
-                           /*IsExpected*/ false);
+  setFittedBranchWeights(*cast<SelectInst>(NewSel),
+                         {WeightNewSelTrue, WeightNewSelFalse},
+                         /*IsExpected*/ false);
   return NewSelUsesReplaced;
 }
 
@@ -3813,7 +3808,7 @@ static Instruction *foldNestedSelects(SelectInst &OuterSelVal,
   SelectInst *SI = SelectInst::Create(
       InnerSel.Cond, IsAndVariant ? SelInner : InnerSel.TrueVal,
       !IsAndVariant ? SelInner : InnerSel.FalseVal, "", nullptr,
-      ProfcheckDisableMetadataFixes ? nullptr : cast<Instruction>(InnerSelVal));
+      cast<Instruction>(InnerSelVal));
   if (SwapInnerSelCond)
     SI->swapProfMetadata();
   return SI;
@@ -4826,7 +4821,7 @@ Instruction *InstCombinerImpl::visitSelectInst(SelectInst &SI) {
           FMF.setNoInfs(true);
         Value *NewSel = Builder.CreateSelectFMF(
             NewCond, FalseVal, TrueVal, FMF, "",
-            ProfcheckDisableMetadataFixes ? nullptr : &SI);
+            &SI);
         if (auto *NewSI = dyn_cast<SelectInst>(NewSel))
           NewSI->swapProfMetadata();
         return replaceInstUsesWith(SI, NewSel);
@@ -5393,7 +5388,7 @@ Instruction *InstCombinerImpl::visitSelectInst(SelectInst &SI) {
                                       SQ.getWithInstruction(&SI))) {
       SelectInst *NewSI = SelectInst::Create(
           A, IsAnd ? V : TrueVal, IsAnd ? FalseVal : V, "", nullptr,
-          ProfcheckDisableMetadataFixes ? nullptr : MDFrom);
+          MDFrom);
       if (!MDFrom)
         setExplicitlyUnknownBranchWeightsIfProfiled(*NewSI, DEBUG_TYPE, &F);
       return NewSI;
@@ -5405,7 +5400,7 @@ Instruction *InstCombinerImpl::visitSelectInst(SelectInst &SI) {
         if (Value *V = canonicalizeSPF(*Cmp, TrueVal, FalseVal, *this)) {
           SelectInst *NewSI = SelectInst::Create(
               A, IsAnd ? V : TrueVal, IsAnd ? FalseVal : V, "", nullptr,
-              ProfcheckDisableMetadataFixes ? nullptr : MDFrom);
+              MDFrom);
           if (!MDFrom)
             setExplicitlyUnknownBranchWeightsIfProfiled(*NewSI, DEBUG_TYPE, &F);
           return NewSI;

@@ -23,9 +23,7 @@
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/CodeGen/Passes.h"
-#include "llvm/CodeGen/RegAllocRegistry.h"
 #include "llvm/IR/IRPrintingPasses.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
@@ -388,7 +386,7 @@ void TargetPassConfig::addIRPasses() {
   // For MachO, lower @llvm.global_dtors into @llvm.global_ctors with
   // __cxa_atexit() calls to avoid emitting the deprecated __mod_term_func.
   if (TM->getTargetTriple().isOSBinFormatMachO() &&
-      !Opts.disable_atexit_based_global_dtor_lowering)
+      !BackendOpts.DisableAtexitBasedGlobalDtorLowering)
     addPass(createLowerGlobalDtorsLegacyPass());
 
   // Make sure that no unreachable blocks are instruction selected.
@@ -546,13 +544,6 @@ bool TargetPassConfig::addISelPasses() {
 
   return addCoreISelPasses();
 }
-
-/// -regalloc=... command line option.
-static FunctionPass *useDefaultRegisterAllocator() { return nullptr; }
-static cl::opt<RegisterRegAlloc::FunctionPassCtor, false,
-               RegisterPassParser<RegisterRegAlloc>>
-    RegAlloc("regalloc", cl::Hidden, cl::init(&useDefaultRegisterAllocator),
-             cl::desc("Register allocator to use"));
 
 /// Add the complete set of target-independent postISel code generator passes.
 ///
@@ -722,29 +713,7 @@ void TargetPassConfig::addMachineSSAOptimization() {
 /// Register Allocation Pass Configuration
 //===---------------------------------------------------------------------===//
 
-/// A dummy default pass factory indicates whether the register allocator is
-/// overridden on the command line.
-static llvm::once_flag InitializeDefaultRegisterAllocatorFlag;
-
-static RegisterRegAlloc
-defaultRegAlloc("default",
-                "pick register allocator based on -O option",
-                useDefaultRegisterAllocator);
-
-static void initializeDefaultRegisterAllocatorOnce() {
-  if (!RegisterRegAlloc::getDefault())
-    RegisterRegAlloc::setDefault(RegAlloc);
-}
-
 bool TargetPassConfig::getOptimizeRegAlloc() const {
-  // An explicit -regalloc choice implies its pipeline: only the fast
-  // allocator uses the unoptimized one.
-  llvm::call_once(InitializeDefaultRegisterAllocatorFlag,
-                  initializeDefaultRegisterAllocatorOnce);
-  RegisterRegAlloc::FunctionPassCtor Ctor = RegisterRegAlloc::getDefault();
-  if (Ctor != (RegisterRegAlloc::FunctionPassCtor)&useDefaultRegisterAllocator)
-    return Ctor !=
-           (RegisterRegAlloc::FunctionPassCtor)&createFastRegisterAllocator;
   return getOptLevel() != CodeGenOptLevel::None;
 }
 
@@ -754,8 +723,7 @@ bool TargetPassConfig::getOptimizeRegAlloc() const {
 /// in the optimized case.
 ///
 /// A target that uses the standard regalloc pass order for fast or optimized
-/// allocation may still override this for per-target regalloc
-/// selection. But -regalloc=... always takes precedence.
+/// allocation may still override this for per-target regalloc selection.
 FunctionPass *TargetPassConfig::createTargetRegisterAllocator(bool Optimized) {
   if (Optimized)
     return createGreedyRegisterAllocator();
@@ -766,34 +734,11 @@ FunctionPass *TargetPassConfig::createTargetRegisterAllocator(bool Optimized) {
 /// Find and instantiate the register allocation pass requested by this target
 /// at the current optimization level.  Different register allocators are
 /// defined as separate passes because they may require different analysis.
-///
-/// This helper ensures that the regalloc= option is always available,
-/// even for targets that override the default allocator.
-///
-/// FIXME: When MachinePassRegistry register pass IDs instead of function ptrs,
-/// this can be folded into addPass.
 FunctionPass *TargetPassConfig::createRegAllocPass(bool Optimized) {
-  // getOptimizeRegAlloc, called before the pipeline branches, has initialized
-  // the global default.
-  RegisterRegAlloc::FunctionPassCtor Ctor = RegisterRegAlloc::getDefault();
-  if (Ctor != useDefaultRegisterAllocator)
-    return Ctor();
-
-  // With no -regalloc= override, ask the target for a regalloc pass.
   return createTargetRegisterAllocator(Optimized);
 }
 
-bool TargetPassConfig::isCustomizedRegAlloc() {
-  return RegAlloc !=
-         (RegisterRegAlloc::FunctionPassCtor)&useDefaultRegisterAllocator;
-}
-
 bool TargetPassConfig::addRegAssignAndRewriteFast() {
-  if (RegAlloc != (RegisterRegAlloc::FunctionPassCtor)&useDefaultRegisterAllocator &&
-      RegAlloc != (RegisterRegAlloc::FunctionPassCtor)&createFastRegisterAllocator)
-    reportFatalUsageError(
-        "Must use fast (default) register allocator for unoptimized regalloc.");
-
   addPass(createRegAllocPass(false));
 
   return true;
@@ -809,12 +754,6 @@ bool TargetPassConfig::addRegAssignAndRewriteOptimized() {
   // Finally rewrite virtual registers.
   addPass(&VirtRegRewriterID);
   return true;
-}
-
-/// Return true if the default global register allocator is in use and
-/// has not be overriden on the command line with '-regalloc=...'
-bool TargetPassConfig::usingDefaultRegAlloc() const {
-  return RegAlloc.getNumOccurrences() == 0;
 }
 
 /// Add the minimum set of target-independent passes that are required for

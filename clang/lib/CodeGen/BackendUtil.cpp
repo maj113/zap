@@ -39,10 +39,12 @@
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Passes/RunCodeGen.h"
 #include "llvm/Passes/StandardInstrumentations.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BuryPointer.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Program.h"
@@ -59,23 +61,6 @@
 #include <optional>
 using namespace clang;
 using namespace llvm;
-
-namespace llvm {
-// Experiment to mark cold functions as optsize/minsize/optnone.
-// TODO: remove once this is exposed as a proper driver flag.
-static cl::opt<PGOOptions::ColdFuncOpt> ClPGOColdFuncAttr(
-    "pgo-cold-func-opt", cl::init(PGOOptions::ColdFuncOpt::Default), cl::Hidden,
-    cl::desc(
-        "Function attribute to apply to cold functions as determined by PGO"),
-    cl::values(clEnumValN(PGOOptions::ColdFuncOpt::Default, "default",
-                          "Default (no attribute)"),
-               clEnumValN(PGOOptions::ColdFuncOpt::OptSize, "optsize",
-                          "Mark cold functions with optsize."),
-               clEnumValN(PGOOptions::ColdFuncOpt::MinSize, "minsize",
-                          "Mark cold functions with minsize."),
-               clEnumValN(PGOOptions::ColdFuncOpt::OptNone, "optnone",
-                          "Mark cold functions with optnone.")));
-} // namespace llvm
 
 // Path and name of file used for profile generation
 static std::string
@@ -359,31 +344,18 @@ getInstrProfOptions(const CodeGenOptions &CodeGenOpts,
   return Options;
 }
 
-static void setCommandLineOpts(const CodeGenOptions &CodeGenOpts,
-                               vfs::FileSystem &VFS) {
-  SmallVector<const char *, 16> BackendArgs;
-  BackendArgs.push_back("clang"); // Fake program name.
-  if (!CodeGenOpts.DebugPass.empty()) {
-    BackendArgs.push_back("-debug-pass");
-    BackendArgs.push_back(CodeGenOpts.DebugPass.c_str());
-  }
-  if (!CodeGenOpts.LimitFloatPrecision.empty()) {
-    BackendArgs.push_back("-limit-float-precision");
-    BackendArgs.push_back(CodeGenOpts.LimitFloatPrecision.c_str());
-  }
-
-  // Check for the default "clang" invocation that won't set any cl::opt values.
-  // Skip trying to parse the command line invocation to avoid the issues
-  // described below.
-  if (BackendArgs.size() == 1)
+// Sets the backend option of -mlimit-float-precision. BackendOpts is process
+// state shared with any other compilation in the process.
+static void setCommandLineOpts(const CodeGenOptions &CodeGenOpts) {
+  if (CodeGenOpts.LimitFloatPrecision.empty())
     return;
-  BackendArgs.push_back(nullptr);
-  // FIXME: The command line parser below is not thread-safe and shares a global
-  // state, so this call might crash or overwrite the options of another Clang
-  // instance in the same process.
-  llvm::cl::ParseCommandLineOptions(BackendArgs.size() - 1, BackendArgs.data(),
-                                    /*Overview=*/"", /*Errs=*/nullptr,
-                                    /*VFS=*/&VFS);
+  const char *BackendArgs[] = {"-limit-float-precision",
+                               CodeGenOpts.LimitFloatPrecision.c_str()};
+  if (Error E = parseBackendOptions(BackendArgs)) {
+    errs() << "clang (LLVM option parsing): " << toString(std::move(E))
+           << '\n';
+    exit(1);
+  }
 }
 
 void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
@@ -447,7 +419,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
     // -fprofile-generate.
     PGOOpt = PGOOptions(getProfileGenName(LibraryOptions, CodeGenOpts), "", "",
                         /*MemoryProfile=*/"", PGOOptions::IRInstr,
-                        PGOOptions::NoCSAction, ClPGOColdFuncAttr,
+                        PGOOptions::NoCSAction, PGOOptions::ColdFuncOpt::Default,
                         CodeGenOpts.DebugInfoForProfiling,
                         /*PseudoProbeForProfiling=*/false,
                         CodeGenOpts.AtomicProfileUpdate);
@@ -458,11 +430,13 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
     PGOOpt = PGOOptions(CodeGenOpts.ProfileInstrumentUsePath, "",
                         CodeGenOpts.ProfileRemappingFile,
                         /*MemoryProfile=*/"", PGOOptions::IRUse, CSAction,
-                        ClPGOColdFuncAttr, CodeGenOpts.DebugInfoForProfiling);
+                        PGOOptions::ColdFuncOpt::Default,
+                        CodeGenOpts.DebugInfoForProfiling);
   } else if (CodeGenOpts.DebugInfoForProfiling)
     // -fdebug-info-for-profiling
     PGOOpt = PGOOptions("", "", "", /*MemoryProfile=*/"", PGOOptions::NoAction,
-                        PGOOptions::NoCSAction, ClPGOColdFuncAttr, true);
+                        PGOOptions::NoCSAction, PGOOptions::ColdFuncOpt::Default,
+                        true);
 
   // Check to see if we want to generate a CS profile.
   if (CodeGenOpts.hasProfileCSIRInstr()) {
@@ -478,7 +452,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
       PGOOpt = PGOOptions(
           "", getProfileGenName(LibraryOptions, CodeGenOpts), "",
           /*MemoryProfile=*/"", PGOOptions::NoAction, PGOOptions::CSIRInstr,
-          ClPGOColdFuncAttr, CodeGenOpts.DebugInfoForProfiling);
+          PGOOptions::ColdFuncOpt::Default, CodeGenOpts.DebugInfoForProfiling);
   }
   if (TM)
     TM->setPGOOption(PGOOpt);
@@ -621,7 +595,7 @@ void EmitAssemblyHelper::RunCodegenPipeline(
 void EmitAssemblyHelper::emitAssembly(BackendAction Action,
                                       std::unique_ptr<raw_pwrite_stream> OS,
                                       BackendConsumer *BC) {
-  setCommandLineOpts(CodeGenOpts, CI.getVirtualFileSystem());
+  setCommandLineOpts(CodeGenOpts);
 
   bool RequiresCodeGen = actionRequiresCodeGen(Action);
   CreateTargetMachine(RequiresCodeGen);
@@ -631,9 +605,6 @@ void EmitAssemblyHelper::emitAssembly(BackendAction Action,
   if (TM && TheModule->getDataLayout().isDefault())
     TheModule->setDataLayout(TheModule->getTargetTriple().computeDataLayout(
         TM->getTargetABIName(*TheModule)));
-
-  // Before executing passes, print the final values of the LLVM options.
-  cl::PrintOptionValues();
 
   std::unique_ptr<llvm::ToolOutputFile> DwoOS;
   RunOptimizationPipeline(Action, OS, BC);

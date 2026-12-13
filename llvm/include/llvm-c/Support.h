@@ -36,29 +36,6 @@ LLVM_C_EXTERN_C_BEGIN
 LLVM_C_ABI LLVMBool LLVMLoadLibraryPermanently(const char *Filename);
 
 /**
- * This function parses the given arguments using the LLVM command line parser.
- * Note that the only stable thing about this function is its signature; you
- * cannot rely on any particular set of command line arguments being interpreted
- * the same way across LLVM versions.
- *
- * Library options, which passes read from their LLVMContext, apply to contexts
- * that the C API creates afterwards, including the global context, which is
- * created on first use.
- *
- * @see llvm::cl::ParseCommandLineOptions()
- */
-LLVM_C_ABI void LLVMParseCommandLineOptions(int argc, const char *const *argv,
-                                            const char *Overview);
-
-/**
- * Like LLVMParseCommandLineOptions() but returns non-zero and sets
- * *ErrorMessage on error. Use LLVMDisposeMessage to free the error message.
- */
-LLVM_C_ABI LLVMBool
-LLVMParseCommandLineOptionsWithError(int argc, const char *const *argv,
-                                     const char *Overview, char **ErrorMessage);
-
-/**
  * This function will search through all previously loaded dynamic
  * libraries for the symbol \p symbolName. If it is found, the address of
  * that symbol is returned. If not, null is returned.

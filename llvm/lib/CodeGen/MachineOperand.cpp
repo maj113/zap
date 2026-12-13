@@ -32,12 +32,8 @@
 
 using namespace llvm;
 
-static cl::opt<int>
-    PrintRegMaskNumRegs("print-regmask-num-regs",
-                        cl::desc("Number of registers to limit to when "
-                                 "printing regmask operands in IR dumps. "
-                                 "unlimited = -1"),
-                        cl::init(32), cl::Hidden);
+// The number of registers printed of a regmask operand in IR dumps.
+static constexpr int PrintRegMaskNumRegs = 32;
 
 static const MachineFunction *getMFIfAvailable(const MachineOperand &MO) {
   if (const MachineInstr *MI = MO.getParent())

@@ -49,13 +49,9 @@ using namespace llvm;
 #define DEBUG_TYPE "machine-cse"
 
 // Threshold to avoid excessive cost to compute isProfitableToCSE.
-static cl::opt<int>
-    CSUsesThreshold("csuses-threshold", cl::Hidden, cl::init(1024),
-                    cl::desc("Threshold for the size of CSUses"));
+static constexpr int CSUsesThreshold = 1024;
 
-static cl::opt<bool> AggressiveMachineCSE(
-    "aggressive-machine-cse", cl::Hidden, cl::init(false),
-    cl::desc("Override the profitability heuristics for Machine CSE"));
+static constexpr bool AggressiveMachineCSE = false;
 
 namespace {
 

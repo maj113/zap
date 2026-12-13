@@ -16,12 +16,6 @@ llvm_tablegen(AArch64GenSDNodeInfo.inc -gen-sd-node-info)
 llvm_tablegen(AArch64GenSubtargetInfo.inc -gen-subtarget)
 llvm_tablegen(AArch64GenSystemOperands.inc -gen-searchable-tables)
 
-set(LLVM_TARGET_DEFINITIONS AArch64Options.td)
-llvm_tablegen(AArch64Options.inc -gen-opt-parser-defs)
-
-set(LLVM_TARGET_DEFINITIONS MCTargetDesc/AArch64MCOptions.td)
-llvm_tablegen(AArch64MCOptions.inc -gen-opt-parser-defs)
-
 add_public_tablegen_target(AArch64CommonTableGen)
 
 add_llvm_target(AArch64CodeGen

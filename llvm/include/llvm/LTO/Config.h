@@ -172,8 +172,6 @@ struct LTOLLVMContext : LLVMContext {
     enableDebugTypeODRUniquing();
     setDiagnosticHandler(
         std::make_unique<LTOLLVMDiagnosticHandler>(&DiagHandler), true);
-    if (C.LibraryOptions)
-      getLibraryOptions().assign(*C.LibraryOptions);
   }
   DiagnosticHandlerFunction DiagHandler;
 };

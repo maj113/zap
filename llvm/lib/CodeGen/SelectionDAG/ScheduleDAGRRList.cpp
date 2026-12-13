@@ -60,68 +60,28 @@ using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
 
-static RegisterScheduler
-  burrListDAGScheduler("list-burr",
-                       "Bottom-up register reduction list scheduling",
-                       createBURRListDAGScheduler);
-
-static RegisterScheduler
-  sourceListDAGScheduler("source",
-                         "Similar to list-burr but schedules in source "
-                         "order when possible",
-                         createSourceListDAGScheduler);
-
-static RegisterScheduler
-  hybridListDAGScheduler("list-hybrid",
-                         "Bottom-up register pressure aware list scheduling "
-                         "which tries to balance latency and register pressure",
-                         createHybridListDAGScheduler);
-
-static RegisterScheduler
-  ILPListDAGScheduler("list-ilp",
-                      "Bottom-up register pressure aware list scheduling "
-                      "which tries to balance ILP and register pressure",
-                      createILPListDAGScheduler);
-
-static cl::opt<bool> DisableSchedCycles(
-  "disable-sched-cycles", cl::Hidden, cl::init(false),
-  cl::desc("Disable cycle-level precision during preRA scheduling"));
+// Cycle-level precision during preRA scheduling.
+static constexpr bool DisableSchedCycles = false;
 
 // Temporary sched=list-ilp flags until the heuristics are robust.
 // Some options are also available under sched=list-hybrid.
-static cl::opt<bool> DisableSchedRegPressure(
-  "disable-sched-reg-pressure", cl::Hidden, cl::init(false),
-  cl::desc("Disable regpressure priority in sched=list-ilp"));
-static cl::opt<bool> DisableSchedLiveUses(
-  "disable-sched-live-uses", cl::Hidden, cl::init(true),
-  cl::desc("Disable live use priority in sched=list-ilp"));
-static cl::opt<bool> DisableSchedVRegCycle(
-  "disable-sched-vrcycle", cl::Hidden, cl::init(false),
-  cl::desc("Disable virtual register cycle interference checks"));
-static cl::opt<bool> DisableSchedPhysRegJoin(
-  "disable-sched-physreg-join", cl::Hidden, cl::init(false),
-  cl::desc("Disable physreg def-use affinity"));
-static cl::opt<bool> DisableSchedStalls(
-  "disable-sched-stalls", cl::Hidden, cl::init(true),
-  cl::desc("Disable no-stall priority in sched=list-ilp"));
-static cl::opt<bool> DisableSchedCriticalPath(
-  "disable-sched-critical-path", cl::Hidden, cl::init(false),
-  cl::desc("Disable critical path priority in sched=list-ilp"));
-static cl::opt<bool> DisableSchedHeight(
-  "disable-sched-height", cl::Hidden, cl::init(false),
-  cl::desc("Disable scheduled-height priority in sched=list-ilp"));
-static cl::opt<bool> Disable2AddrHack(
-  "disable-2addr-hack", cl::Hidden, cl::init(true),
-  cl::desc("Disable scheduler's two-address hack"));
+// The priorities of sched=list-ilp, virtual register cycle interference
+// checks, physreg def-use affinity and the two-address hack.
+static constexpr bool DisableSchedRegPressure = false;
+static constexpr bool DisableSchedLiveUses = true;
+static constexpr bool DisableSchedVRegCycle = false;
+static constexpr bool DisableSchedPhysRegJoin = false;
+static constexpr bool DisableSchedStalls = true;
+static constexpr bool DisableSchedCriticalPath = false;
+static constexpr bool DisableSchedHeight = false;
+static constexpr bool Disable2AddrHack = true;
 
-static cl::opt<int> MaxReorderWindow(
-  "max-sched-reorder", cl::Hidden, cl::init(6),
-  cl::desc("Number of instructions to allow ahead of the critical path "
-           "in sched=list-ilp"));
+// The number of instructions sched=list-ilp allows ahead of the critical
+// path.
+static constexpr int MaxReorderWindow = 6;
 
-static cl::opt<unsigned>
-    AvgIPC("sched-avg-ipc", cl::Hidden, cl::init(1),
-           cl::desc("Average inst/cycle when no target itinerary exists."));
+// The average instructions per cycle when no target itinerary exists.
+static constexpr unsigned AvgIPC = 1;
 
 namespace {
 

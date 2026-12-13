@@ -19,7 +19,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringTable.h"
 #include "llvm/CodeGen/MacroFusion.h"
-#include "llvm/CodeGen/SchedulerRegistry.h"
+#include "llvm/CodeGen/Register.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Support/CodeGen.h"
@@ -107,12 +107,6 @@ public:
   virtual const SelectionDAGTargetInfo *getSelectionDAGInfo() const {
     return nullptr;
   }
-  /// Target can subclass this hook to select a different DAG scheduler.
-  virtual RegisterScheduler::FunctionPassCtor
-  getDAGScheduler(CodeGenOptLevel) const {
-    return nullptr;
-  }
-
   /// Return the target's register information.
   virtual const TargetRegisterInfo *getRegisterInfo() const = 0;
   /// getInstrItineraryData - Returns instruction itinerary data for the target

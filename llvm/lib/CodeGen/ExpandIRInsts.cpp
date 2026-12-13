@@ -61,22 +61,6 @@
 
 using namespace llvm;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
-static cl::opt<unsigned>
-    ExpandFpConvertBits("expand-fp-convert-bits", cl::Hidden,
-                        cl::init(IntegerType::MAX_INT_BITS),
-                        cl::desc("fp convert instructions on integers with "
-                                 "more than <N> bits are expanded."));
-
-static cl::opt<unsigned>
-    ExpandDivRemBits("expand-div-rem-bits", cl::Hidden,
-                     cl::init(IntegerType::MAX_INT_BITS),
-                     cl::desc("div and rem instructions on integers with "
-                              "more than <N> bits are expanded."));
-
 static bool isConstantPowerOfTwo(Value *V, bool SignedOp) {
   auto *C = dyn_cast<ConstantInt>(V);
   if (!C)
@@ -997,14 +981,12 @@ static void expandIToFP(Instruction *IToFP) {
   // default case first (SwDefault), followed by each explicit case in the
   // order they were added (SwBB, then SwEpilog). Because the following cases
   // are rare, the defalut case is given a likely weight.
-  if (!ProfcheckDisableMetadataFixes) {
-    SI->setMetadata(
-        LLVMContext::MD_prof,
-        MDBuilder(SI->getContext())
-            .createBranchWeights({llvm::MDBuilder::kLikelyBranchWeight,
-                                  llvm::MDBuilder::kUnlikelyBranchWeight,
-                                  llvm::MDBuilder::kUnlikelyBranchWeight}));
-  }
+  SI->setMetadata(
+      LLVMContext::MD_prof,
+      MDBuilder(SI->getContext())
+          .createBranchWeights({llvm::MDBuilder::kLikelyBranchWeight,
+                                llvm::MDBuilder::kUnlikelyBranchWeight,
+                                llvm::MDBuilder::kUnlikelyBranchWeight}));
 
   // sw.bb:
   Builder.SetInsertPoint(SwBB);
@@ -1279,12 +1261,7 @@ static bool runImpl(Function &F, const TargetLowering &TLI,
 
   unsigned MaxLegalFpConvertBitWidth =
       TLI.getMaxLargeFPConvertBitWidthSupported();
-  if (ExpandFpConvertBits != IntegerType::MAX_INT_BITS)
-    MaxLegalFpConvertBitWidth = ExpandFpConvertBits;
-
   unsigned MaxLegalDivRemBitWidth = TLI.getMaxDivRemBitWidthSupported();
-  if (ExpandDivRemBits != IntegerType::MAX_INT_BITS)
-    MaxLegalDivRemBitWidth = ExpandDivRemBits;
 
   bool DisableExpandLargeFp =
       MaxLegalFpConvertBitWidth >= IntegerType::MAX_INT_BITS;

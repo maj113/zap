@@ -29,12 +29,6 @@ namespace mc {
 
 LLVM_ABI StringRef getABIName(const cl::LibraryOptionsContext &C);
 
-/// Create this object with static storage to register mc-related command
-/// line options.
-struct RegisterMCToolOptions {
-  LLVM_ABI RegisterMCToolOptions();
-};
-
 LLVM_ABI MCTargetOptions getMCTargetOptions(const cl::LibraryOptionsContext &C);
 
 } // namespace mc

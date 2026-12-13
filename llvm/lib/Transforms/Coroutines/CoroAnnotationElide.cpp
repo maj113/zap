@@ -35,7 +35,6 @@ using namespace llvm;
 #define DEBUG_TYPE "coro-annotation-elide"
 
 static constexpr float CoroElideBranchRatio = 0.55;
-extern cl::opt<unsigned> MinBlockCounterExecution;
 
 static Instruction *getFirstNonAllocaInTheEntryBlock(Function *F) {
   for (Instruction &I : F->getEntryBlock())

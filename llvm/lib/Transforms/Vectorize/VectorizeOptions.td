@@ -125,8 +125,6 @@ defm : ValueField<"small-loop-cost", "unsigned", "20",
 defm : OptionalEnumField<"tail-folding-policy", "TailFoldingPolicyTy", "dont-fold-tail,prefer-fold-tail,must-fold-tail",
   ["TailFoldingPolicyTy::None", "TailFoldingPolicyTy::PreferFoldTail", "TailFoldingPolicyTy::MustFoldTail"],
   "Tail-folding preferences over creating an epilogue loop">;
-defm : BoolField<"vectorize-loops", "true",
-  "Run the Loop vectorization passes">;
 // The number of stores in a loop that are allowed to need predication.
 defm : ValueField<"vectorize-num-stores-pred", "unsigned", "1",
   "Max number of stores to be predicated behind an if">;
@@ -270,8 +268,6 @@ defm : BoolField<"slp-vectorize-poor-throughput", "true",
 // Enable versioning of a basic block with runtime alias checks.
 defm : BoolField<"slp-vectorize-with-runtime-alias-checks", "true",
   "Allow SLP to version a block with runtime alias checks to vectorize trees blocked by may-alias memory dependencies">;
-defm : BoolField<"vectorize-slp", "true",
-  "Run the SLP vectorization passes">;
 
 // VectorCombine.cpp
 defm : BoolField<"disable-binop-extract-shuffle", "false",

@@ -47,10 +47,6 @@
 
 using namespace llvm;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 static constexpr unsigned ObjectSizeOffsetVisitorMaxVisitInstructions = 100;
 
 // clang-format off
@@ -1418,10 +1414,10 @@ SizeOffsetValue ObjectSizeOffsetEvaluator::visitSelectInst(SelectInst &I) {
 
   Value *Size =
       Builder.CreateSelect(I.getCondition(), TrueSide.Size, FalseSide.Size, "",
-                           ProfcheckDisableMetadataFixes ? nullptr : &I);
+                           &I);
   Value *Offset =
       Builder.CreateSelect(I.getCondition(), TrueSide.Offset, FalseSide.Offset,
-                           "", ProfcheckDisableMetadataFixes ? nullptr : &I);
+                           "", &I);
   return SizeOffsetValue(Size, Offset);
 }
 

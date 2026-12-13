@@ -31,6 +31,7 @@
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/Option.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/LEB128.h"
@@ -1409,13 +1410,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Parse and evaluate -mllvm options.
   std::vector<const char *> v;
-  v.push_back("lld-link (LLVM option parsing)");
   for (const auto *arg : args.filtered(OPT_mllvm))
     v.push_back(arg->getValue());
-  {
-    cl::ResetAllOptionOccurrences();
-    cl::parseCommandLineOptions(config->libraryOptions, v);
-  }
+  resetBackendOptions();
+  if (Error e = parseBackendOptions(v))
+    Fatal(ctx) << "/mllvm: " << toString(std::move(e));
 
   // Handle --error-limit early, because error() depends on it.
   if (auto *arg = args.getLastArg(OPT_error_limit)) {
