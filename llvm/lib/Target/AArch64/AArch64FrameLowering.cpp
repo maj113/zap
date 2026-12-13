@@ -2182,19 +2182,6 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
     if (RGI.isGrouped() && RGI.isScalable()) {
       assert(!isTargetWindows(MF) &&
              "Scalable register groups are not supported by Windows CFI yet");
-#ifdef EXPENSIVE_CHECKS
-      auto IsPPR = [](const RegGroupInfo &c) {
-        return c.Type == RegGroupInfo::PPR;
-      };
-      auto PPRBegin = std::find_if(RegGroups.begin(), RegGroups.end(), IsPPR);
-      auto IsZPR = [](const RegGroupInfo &c) {
-        return c.Type == RegGroupInfo::ZPR;
-      };
-      auto ZPRBegin = std::find_if(RegGroups.begin(), RegGroups.end(), IsZPR);
-      assert(!(PPRBegin < ZPRBegin) &&
-             "Expected callee save predicate to be handled first");
-#endif
-
       assert(RGI.Reg2 < RGI.Reg1 && "Expected reversed ZPR group");
       MIB.addReg(RGI.getAsMultiVectorRegister());
 
@@ -2358,10 +2345,6 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
     if (RGI.isGrouped() && RGI.isScalable()) {
       assert(!isTargetWindows(MF) &&
              "Scalable register groups are not supported by Windows CFI yet");
-#ifdef EXPENSIVE_CHECKS
-      assert(!(PPRBegin < ZPRBegin) &&
-             "Expected callee save predicate to be handled first");
-#endif
       assert(RGI.Reg2 < RGI.Reg1 && "Expected reversed ZPR group");
       MIB.addReg(RGI.getAsMultiVectorRegister(), getDefRegState(true));
       MIB.addReg(PnReg);

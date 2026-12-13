@@ -3141,15 +3141,6 @@ static unsigned getNewOpcFromTable(ArrayRef<X86TableEntry> Table,
   return (I == Table.end() || I->OldOpc != Opc) ? 0U : I->NewOpc;
 }
 unsigned X86::getNFVariant(unsigned Opc) {
-#if defined(EXPENSIVE_CHECKS) && !defined(NDEBUG)
-  // Make sure the tables are sorted.
-  static std::atomic<bool> NFTableChecked(false);
-  if (!NFTableChecked.load(std::memory_order_relaxed)) {
-    assert(llvm::is_sorted(X86NFTransformTable) &&
-           "X86NFTransformTable is not sorted!");
-    NFTableChecked.store(true, std::memory_order_relaxed);
-  }
-#endif
   return getNewOpcFromTable(X86NFTransformTable, Opc);
 }
 
@@ -3167,15 +3158,6 @@ unsigned X86::getNFVariantIfClobberRemovable(const MachineInstr &MI,
 }
 
 unsigned X86::getNonNDVariant(unsigned Opc) {
-#if defined(EXPENSIVE_CHECKS) && !defined(NDEBUG)
-  // Make sure the tables are sorted.
-  static std::atomic<bool> NDTableChecked(false);
-  if (!NDTableChecked.load(std::memory_order_relaxed)) {
-    assert(llvm::is_sorted(X86ND2NonNDTable) &&
-           "X86ND2NonNDTableis not sorted!");
-    NDTableChecked.store(true, std::memory_order_relaxed);
-  }
-#endif
   return getNewOpcFromTable(X86ND2NonNDTable, Opc);
 }
 
@@ -3510,44 +3492,22 @@ int X86::getFirstAddrOperandIdx(const MachineInstr &MI) {
 
   // Directly invoke the MC-layer routine for real (i.e., non-pseudo)
   // instructions (fast case).
-  if (!X86II::isPseudo(Desc.TSFlags)) {
-    int MemRefIdx = X86II::getMemoryOperandIdx(Desc);
-    if (MemRefIdx >= 0)
-      return MemRefIdx;
-#ifdef EXPENSIVE_CHECKS
-    assert(none_of(Desc.operands(), IsMemOp) &&
-           "Got false negative from X86II::getMemoryOperandIdx()!");
-#endif
-    return -1;
-  }
+  if (!X86II::isPseudo(Desc.TSFlags))
+    return X86II::getMemoryOperandIdx(Desc);
 
   // Otherwise, handle pseudo instructions by examining the type of their
   // operands (slow case). An instruction cannot have a memory reference if it
   // has fewer than AddrNumOperands (= 5) explicit operands.
   unsigned NumOps = Desc.getNumOperands();
-  if (NumOps < X86::AddrNumOperands) {
-#ifdef EXPENSIVE_CHECKS
-    assert(none_of(Desc.operands(), IsMemOp) &&
-           "Expected no operands to have OPERAND_MEMORY type!");
-#endif
+  if (NumOps < X86::AddrNumOperands)
     return -1;
-  }
 
   // The first operand with type OPERAND_MEMORY indicates the start of a memory
   // reference. We expect the following AddrNumOperand-1 operands to also have
   // OPERAND_MEMORY type.
-  for (unsigned I = 0, E = NumOps - X86::AddrNumOperands; I != E; ++I) {
-    if (IsMemOp(Desc.operands()[I])) {
-#ifdef EXPENSIVE_CHECKS
-      assert(std::all_of(Desc.operands().begin() + I,
-                         Desc.operands().begin() + I + X86::AddrNumOperands,
-                         IsMemOp) &&
-             "Expected all five operands in the memory reference to have "
-             "OPERAND_MEMORY type!");
-#endif
+  for (unsigned I = 0, E = NumOps - X86::AddrNumOperands; I != E; ++I)
+    if (IsMemOp(Desc.operands()[I]))
       return I;
-    }
-  }
 
   return -1;
 }

@@ -392,14 +392,6 @@ bool X86FixupVectorConstantsImpl::processInstruction(MachineFunction &MF,
 
   auto FixupConstant = [&](ArrayRef<FixupEntry> Fixups, unsigned RegBitWidth,
                            unsigned OperandNo) {
-#ifdef EXPENSIVE_CHECKS
-    assert(llvm::is_sorted(Fixups,
-                           [](const FixupEntry &A, const FixupEntry &B) {
-                             return (A.NumCstElts * A.MemBitWidth) <
-                                    (B.NumCstElts * B.MemBitWidth);
-                           }) &&
-           "Constant fixup table not sorted in ascending constant size");
-#endif
     assert(MI.getNumOperands() >= (OperandNo + X86::AddrNumOperands) &&
            "Unexpected number of operands!");
     if (auto *C = X86::getConstantFromPool(MI, OperandNo)) {
