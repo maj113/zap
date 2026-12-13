@@ -612,12 +612,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
     }
 
     void endLexPass(const char *Hashptr) {
-      if (!BeginPtr) {
-        // Not doing normal lexing.
-        assert(PP.CurLexer->isDependencyDirectivesLexer());
-        return;
-      }
-
       // Finished skipping a block, record the range if it's first time visited.
       if (!*SkipRangePtr) {
         *SkipRangePtr = Hashptr - BeginPtr;
@@ -629,88 +623,84 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
   } SkippingRangeState(*this);
 
   while (true) {
-    if (CurLexer->isDependencyDirectivesLexer()) {
-      CurLexer->LexDependencyDirectiveTokenWhileSkipping(Tok);
-    } else {
-      SkippingRangeState.beginLexPass();
-      while (true) {
-        CurLexer->Lex(Tok);
+    SkippingRangeState.beginLexPass();
+    while (true) {
+      CurLexer->Lex(Tok);
 
-        if (Tok.is(tok::code_completion)) {
-          setCodeCompletionReached();
-          if (CodeComplete)
-            CodeComplete->CodeCompleteInConditionalExclusion();
-          continue;
-        }
+      if (Tok.is(tok::code_completion)) {
+        setCodeCompletionReached();
+        if (CodeComplete)
+          CodeComplete->CodeCompleteInConditionalExclusion();
+        continue;
+      }
 
-        // There is actually no "skipped block" in the above because the module
-        // directive is not a text-line (https://wg21.link/cpp.pre#2) nor
-        // anything else that is allowed in a group
-        // (https://eel.is/c++draft/cpp.pre#nt:group-part).
-        //
-        // A preprocessor diagnostic (effective with -E) that triggers whenever
-        // a module directive is encountered where a control-line or a text-line
-        // is required.
-        if (getLangOpts().CPlusPlusModules && Tok.isAtStartOfLine() &&
-            Tok.is(tok::raw_identifier) &&
-            (Tok.getRawIdentifier() == "export" ||
-             Tok.getRawIdentifier() == "module")) {
-          llvm::SaveAndRestore ModuleDirectiveSkipping(LastExportKeyword);
-          LastExportKeyword.startToken();
-          LookUpIdentifierInfo(Tok);
-          IdentifierInfo *II = Tok.getIdentifierInfo();
+      // There is actually no "skipped block" in the above because the module
+      // directive is not a text-line (https://wg21.link/cpp.pre#2) nor
+      // anything else that is allowed in a group
+      // (https://eel.is/c++draft/cpp.pre#nt:group-part).
+      //
+      // A preprocessor diagnostic (effective with -E) that triggers whenever
+      // a module directive is encountered where a control-line or a text-line
+      // is required.
+      if (getLangOpts().CPlusPlusModules && Tok.isAtStartOfLine() &&
+          Tok.is(tok::raw_identifier) &&
+          (Tok.getRawIdentifier() == "export" ||
+           Tok.getRawIdentifier() == "module")) {
+        llvm::SaveAndRestore ModuleDirectiveSkipping(LastExportKeyword);
+        LastExportKeyword.startToken();
+        LookUpIdentifierInfo(Tok);
+        IdentifierInfo *II = Tok.getIdentifierInfo();
 
-          if (II->getName()[0] == 'e') { // export
-            HandleModuleContextualKeyword(Tok);
-            CurLexer->Lex(Tok);
-            if (Tok.is(tok::raw_identifier)) {
-              LookUpIdentifierInfo(Tok);
-              II = Tok.getIdentifierInfo();
-            }
-          }
-
-          if (II->getName()[0] == 'm') { // module
-            // HandleModuleContextualKeyword changes the lexer state, so we need
-            // to save RawLexingMode
-            llvm::SaveAndRestore RestoreLexingRawMode(CurPPLexer->LexingRawMode,
-                                                      false);
-            if (HandleModuleContextualKeyword(Tok)) {
-              // We just parsed a # character at the start of a line, so we're
-              // in directive mode.  Tell the lexer this so any newlines we see
-              // will be converted into an EOD token (this terminates the
-              // macro).
-              CurPPLexer->ParsingPreprocessorDirective = true;
-              SourceLocation StartLoc = Tok.getLocation();
-              SourceLocation End = DiscardUntilEndOfDirective().getEnd();
-              Diag(StartLoc, diag::err_pp_cond_span_module_decl)
-                  << SourceRange(StartLoc, End);
-              CurPPLexer->ParsingPreprocessorDirective = false;
-              // Restore comment saving mode.
-              if (CurLexer)
-                CurLexer->resetExtendedTokenMode();
-              continue;
-            }
+        if (II->getName()[0] == 'e') { // export
+          HandleModuleContextualKeyword(Tok);
+          CurLexer->Lex(Tok);
+          if (Tok.is(tok::raw_identifier)) {
+            LookUpIdentifierInfo(Tok);
+            II = Tok.getIdentifierInfo();
           }
         }
 
-        // If this is the end of the buffer, we have an error.
-        if (Tok.is(tok::eof)) {
-          // We don't emit errors for unterminated conditionals here,
-          // Lexer::LexEndOfFile can do that properly.
-          // Just return and let the caller lex after this #include.
-          if (PreambleConditionalStack.isRecording())
-            PreambleConditionalStack.SkipInfo.emplace(HashTokenLoc, IfTokenLoc,
-                                                      FoundNonSkipPortion,
-                                                      FoundElse, ElseLoc);
-          break;
+        if (II->getName()[0] == 'm') { // module
+          // HandleModuleContextualKeyword changes the lexer state, so we need
+          // to save RawLexingMode
+          llvm::SaveAndRestore RestoreLexingRawMode(CurPPLexer->LexingRawMode,
+                                                    false);
+          if (HandleModuleContextualKeyword(Tok)) {
+            // We just parsed a # character at the start of a line, so we're
+            // in directive mode.  Tell the lexer this so any newlines we see
+            // will be converted into an EOD token (this terminates the
+            // macro).
+            CurPPLexer->ParsingPreprocessorDirective = true;
+            SourceLocation StartLoc = Tok.getLocation();
+            SourceLocation End = DiscardUntilEndOfDirective().getEnd();
+            Diag(StartLoc, diag::err_pp_cond_span_module_decl)
+                << SourceRange(StartLoc, End);
+            CurPPLexer->ParsingPreprocessorDirective = false;
+            // Restore comment saving mode.
+            if (CurLexer)
+              CurLexer->resetExtendedTokenMode();
+            continue;
+          }
         }
+      }
 
-        // If this token is not a preprocessor directive, just skip it.
-        if (Tok.isNot(tok::hash) || !Tok.isAtStartOfLine())
-          continue;
-
+      // If this is the end of the buffer, we have an error.
+      if (Tok.is(tok::eof)) {
+        // We don't emit errors for unterminated conditionals here,
+        // Lexer::LexEndOfFile can do that properly.
+        // Just return and let the caller lex after this #include.
+        if (PreambleConditionalStack.isRecording())
+          PreambleConditionalStack.SkipInfo.emplace(HashTokenLoc, IfTokenLoc,
+                                                    FoundNonSkipPortion,
+                                                    FoundElse, ElseLoc);
         break;
       }
+
+      // If this token is not a preprocessor directive, just skip it.
+      if (Tok.isNot(tok::hash) || !Tok.isAtStartOfLine())
+        continue;
+
+      break;
     }
     if (Tok.is(tok::eof))
       break;

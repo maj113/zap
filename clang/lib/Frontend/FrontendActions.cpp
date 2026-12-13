@@ -19,7 +19,6 @@
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/MultiplexConsumer.h"
 #include "clang/Frontend/Utils.h"
-#include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
@@ -951,35 +950,3 @@ void DumpCompilerOptionsAction::ExecuteAction() {
 
   OS << "}";
 }
-
-void PrintDependencyDirectivesSourceMinimizerAction::ExecuteAction() {
-  CompilerInstance &CI = getCompilerInstance();
-  SourceManager &SM = CI.getPreprocessor().getSourceManager();
-  llvm::MemoryBufferRef FromFile = SM.getBufferOrFake(SM.getMainFileID());
-
-  llvm::SmallVector<dependency_directives_scan::Token, 16> Tokens;
-  llvm::SmallVector<dependency_directives_scan::Directive, 32> Directives;
-  if (scanSourceForDependencyDirectives(
-          FromFile.getBuffer(), Tokens, Directives, &CI.getDiagnostics(),
-          SM.getLocForStartOfFile(SM.getMainFileID()))) {
-    assert(CI.getDiagnostics().hasErrorOccurred() &&
-           "no errors reported for failure");
-
-    // Preprocess the source when verifying the diagnostics to capture the
-    // 'expected' comments.
-    if (CI.getDiagnosticOpts().VerifyDiagnostics) {
-      // Make sure we don't emit new diagnostics!
-      CI.getDiagnostics().setSuppressAllDiagnostics(true);
-      Preprocessor &PP = getCompilerInstance().getPreprocessor();
-      PP.EnterMainSourceFile();
-      Token Tok;
-      do {
-        PP.Lex(Tok);
-      } while (Tok.isNot(tok::eof));
-    }
-    return;
-  }
-  printDependencyDirectivesAsSource(FromFile.getBuffer(), Directives,
-                                    llvm::outs());
-}
-

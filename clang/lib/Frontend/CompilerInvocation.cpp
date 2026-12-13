@@ -2064,8 +2064,6 @@ static const auto &getFrontendActionTable() {
       {frontend::PrintPreamble, OPT_print_preamble},
       {frontend::PrintPreprocessedInput, OPT_E},
       {frontend::RunPreprocessorOnly, OPT_Eonly},
-      {frontend::PrintDependencyDirectivesSourceMinimizerOutput,
-       OPT_print_dependency_directives_minimized_source},
   };
 
   return Table;
@@ -3475,7 +3473,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::PrintPreamble:
   case frontend::PrintPreprocessedInput:
   case frontend::RunPreprocessorOnly:
-  case frontend::PrintDependencyDirectivesSourceMinimizerOutput:
     return true;
   }
   llvm_unreachable("invalid frontend action");

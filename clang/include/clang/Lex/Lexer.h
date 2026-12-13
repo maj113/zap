@@ -16,7 +16,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TokenKinds.h"
-#include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Lex/Token.h"
 #include "llvm/ADT/SmallVector.h"
@@ -36,6 +35,7 @@ class MemoryBufferRef;
 namespace clang {
 
 class DiagnosticBuilder;
+class DiagnosticsEngine;
 class Preprocessor;
 class SourceManager;
 class LangOptions;
@@ -151,13 +151,6 @@ class Lexer : public PreprocessorLexer {
   // CurrentConflictMarkerState - The kind of conflict marker we are handling.
   ConflictMarkerKind CurrentConflictMarkerState;
 
-  /// Non-empty if this \p Lexer is \p isDependencyDirectivesLexer().
-  ArrayRef<dependency_directives_scan::Directive> DepDirectives;
-
-  /// If this \p Lexer is \p isDependencyDirectivesLexer(), it represents the
-  /// next token to use from the current dependency directive.
-  unsigned NextDepDirectiveTokenIndex = 0;
-
   void InitLexer(const char *BufStart, const char *BufPtr, const char *BufEnd);
 
 public:
@@ -202,25 +195,7 @@ public:
   /// return the tok::eof token.  This implicitly involves the preprocessor.
   bool Lex(Token &Result);
 
-private:
-  /// Called when the preprocessor is in 'dependency scanning lexing mode'.
-  bool LexDependencyDirectiveToken(Token &Result);
 
-  /// Called when the preprocessor is in 'dependency scanning lexing mode' and
-  /// is skipping a conditional block.
-  bool LexDependencyDirectiveTokenWhileSkipping(Token &Result);
-
-  /// True when the preprocessor is in 'dependency scanning lexing mode' and
-  /// created this \p Lexer for lexing a set of dependency directive tokens.
-  bool isDependencyDirectivesLexer() const { return !DepDirectives.empty(); }
-
-  /// Initializes \p Result with data from \p DDTok and advances \p BufferPtr to
-  /// the position just after the token.
-  /// \returns the buffer pointer at the beginning of the token.
-  const char *convertDependencyDirectiveToken(
-      const dependency_directives_scan::Token &DDTok, Token &Result);
-
-public:
   /// isPragmaLexer - Returns true if this Lexer is being used to lex a pragma.
   bool isPragmaLexer() const { return Is_PragmaLexer; }
 
