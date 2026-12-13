@@ -121,13 +121,6 @@ public:
     return getSubclassDataFromValue() & (1<<0);
   }
 
-  /// \see BasicBlock::convertToNewDbgValues.
-  void convertToNewDbgValues();
-
-  /// \see BasicBlock::convertFromNewDbgValues.
-  /// Returns true if the conversion modified the function's IR.
-  bool convertFromNewDbgValues();
-
 private:
   friend class TargetLibraryInfoImpl;
 

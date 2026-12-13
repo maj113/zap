@@ -46,69 +46,6 @@ DbgMarker *BasicBlock::createMarker(InstListType::iterator It) {
   return DM;
 }
 
-void BasicBlock::convertToNewDbgValues() {
-  // Iterate over all instructions in the instruction list, collecting debug
-  // info intrinsics and converting them to DbgRecords. Once we find a "real"
-  // instruction, attach all those DbgRecords to a DbgMarker in that
-  // instruction.
-  SmallVector<DbgRecord *, 4> DbgVarRecs;
-  for (Instruction &I : make_early_inc_range(InstList)) {
-    if (DbgVariableIntrinsic *DVI = dyn_cast<DbgVariableIntrinsic>(&I)) {
-      // Convert this dbg.value to a DbgVariableRecord.
-      DbgVariableRecord *Value = new DbgVariableRecord(DVI);
-      DbgVarRecs.push_back(Value);
-      DVI->eraseFromParent();
-      continue;
-    }
-
-    if (DbgLabelInst *DLI = dyn_cast<DbgLabelInst>(&I)) {
-      DbgVarRecs.push_back(
-          new DbgLabelRecord(DLI->getLabel(), DLI->getDebugLoc()));
-      DLI->eraseFromParent();
-      continue;
-    }
-
-    if (DbgVarRecs.empty())
-      continue;
-
-    // Create a marker to store DbgRecords in.
-    createMarker(&I);
-    DbgMarker *Marker = I.getDbgMarker();
-
-    for (DbgRecord *DVR : DbgVarRecs)
-      Marker->insertDbgRecord(DVR, false);
-
-    DbgVarRecs.clear();
-  }
-}
-
-bool BasicBlock::convertFromNewDbgValues() {
-  bool Modified = false;
-  invalidateOrders();
-
-  // Iterate over the block, finding instructions annotated with DbgMarkers.
-  // Convert any attached DbgRecords to debug intrinsics and insert ahead of
-  // the instruction.
-  for (auto &Inst : *this) {
-    DbgMarker *Marker = Inst.getDbgMarker();
-    if (!Marker)
-      continue;
-
-    for (DbgRecord &DR : Marker->getDbgRecordRange())
-      InstList.insert(Inst.getIterator(),
-                      DR.createDebugIntrinsic(getModule(), nullptr));
-
-    Marker->eraseFromParent();
-    Modified = true;
-  }
-
-  // Assume no trailing DbgRecords: we could technically create them at the end
-  // of the block, after a terminator, but this would be non-cannonical and
-  // indicates that something else is broken somewhere.
-  assert(!getTrailingDbgRecords());
-  return Modified;
-}
-
 ValueSymbolTable *BasicBlock::getValueSymbolTable() {
   if (Function *F = getParent())
     return F->getValueSymbolTable();

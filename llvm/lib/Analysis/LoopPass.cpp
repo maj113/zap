@@ -193,8 +193,6 @@ bool LPPassManager::runOnFunction(Function &F) {
 
         // Then call the regular verifyAnalysis functions.
         verifyPreservedAnalysis(P);
-
-        F.getContext().yield();
       }
 
       if (LocalChanged)

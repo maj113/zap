@@ -136,7 +136,6 @@ extern template class LLVM_TEMPLATE_ABI DbgRecordParamRef<DILocalVariable>;
 ///   clone
 ///   isIdenticalToWhenDefined
 ///   both print methods
-///   createDebugIntrinsic
 class DbgRecord : public ilist_node<DbgRecord> {
 public:
   /// Marker that this DbgRecord is linked into.
@@ -161,11 +160,6 @@ public:
   LLVM_ABI void print(raw_ostream &O, ModuleSlotTracker &MST,
                       bool IsForDebug) const;
   LLVM_ABI bool isIdenticalToWhenDefined(const DbgRecord &R) const;
-  /// Convert this DbgRecord back into an appropriate llvm.dbg.* intrinsic.
-  /// \p InsertBefore Optional position to insert this intrinsic.
-  /// \returns A new llvm.dbg.* intrinsic representing this DbgRecord.
-  LLVM_ABI DbgInfoIntrinsic *
-  createDebugIntrinsic(Module *M, Instruction *InsertBefore) const;
   ///@}
 
   /// Same as isIdenticalToWhenDefined but checks DebugLoc too.
@@ -257,8 +251,6 @@ public:
   LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
                       bool IsForDebug) const;
-  LLVM_ABI DbgLabelInst *createDebugIntrinsic(Module *M,
-                                              Instruction *InsertBefore) const;
 
   void setLabel(DILabel *NewLabel) { Label = NewLabel; }
   DILabel *getLabel() const { return Label.get(); }
@@ -303,9 +295,6 @@ public:
   DbgRecordParamRef<DIExpression> AddressExpression;
 
 public:
-  /// Create a new DbgVariableRecord representing the intrinsic \p DVI, for
-  /// example the assignment represented by a dbg.value.
-  LLVM_ABI DbgVariableRecord(const DbgVariableIntrinsic *DVI);
   LLVM_ABI DbgVariableRecord(const DbgVariableRecord &DVR);
   /// Directly construct a new DbgVariableRecord representing a dbg.value
   /// intrinsic assigning \p Location to the DV / Expr / DI variable.
@@ -549,12 +538,6 @@ public:
   /// @}
 
   LLVM_ABI DbgVariableRecord *clone() const;
-  /// Convert this DbgVariableRecord back into a dbg.value intrinsic.
-  /// \p InsertBefore Optional position to insert this intrinsic.
-  /// \returns A new dbg.value intrinsic representing this DbgVariableRecord.
-  LLVM_ABI DbgVariableIntrinsic *
-  createDebugIntrinsic(Module *M, Instruction *InsertBefore) const;
-
   LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
                       bool IsForDebug) const;

@@ -47,7 +47,6 @@ class FunctionType;
 class GVMaterializer;
 class LLVMContext;
 class MemoryBuffer;
-class RandomNumberGenerator;
 class StructType;
 class VersionTuple;
 
@@ -253,31 +252,6 @@ private:
 /// @name Constructors
 /// @{
 public:
-  /// Used when printing this module in the new debug info format; removes all
-  /// declarations of debug intrinsics that are replaced by non-intrinsic
-  /// records in the new format.
-  void removeDebugIntrinsicDeclarations();
-
-  /// \see BasicBlock::convertToNewDbgValues.
-  void convertToNewDbgValues() {
-    for (auto &F : *this) {
-      F.convertToNewDbgValues();
-    }
-
-    removeDebugIntrinsicDeclarations();
-  }
-
-  /// \see BasicBlock::convertFromNewDbgValues.
-  /// Returns true if any function's conversion modified the module.
-  bool convertFromNewDbgValues() {
-    bool Modified = false;
-    for (auto &F : *this) {
-      if (F.convertFromNewDbgValues())
-        Modified = true;
-    }
-    return Modified;
-  }
-
   /// The Module constructor. Note that there is no default constructor. You
   /// must provide a name for the module upon construction.
   explicit Module(StringRef ModuleID, LLVMContext& C);
@@ -340,16 +314,6 @@ public:
 
   /// Return whether there is any module-scope inline assembly.
   bool hasModuleInlineAsm() const { return !GlobalScopeAsm.empty(); }
-
-  /// Get a RandomNumberGenerator salted for use with this module. The
-  /// RNG is salted with the ModuleID and the provided pass salt. The
-  /// returned RNG should not be shared across threads or passes.
-  ///
-  /// A unique RNG per pass ensures a reproducible random stream even
-  /// when other randomness consuming passes are added or removed. In
-  /// addition, the random stream will be reproducible across LLVM
-  /// versions when the pass does not change.
-  std::unique_ptr<RandomNumberGenerator> createRNG(const StringRef Name) const;
 
   /// Return true if size-info optimization remark is enabled, false
   /// otherwise.
@@ -543,15 +507,6 @@ public:
   /// arbitrary type. This method returns null if a global with the specified
   /// name is not found.
   GlobalAlias *getNamedAlias(StringRef Name) const;
-
-/// @}
-/// @name Global IFunc Accessors
-/// @{
-
-  /// Return the global ifunc in the module with the specified name, of
-  /// arbitrary type. This method returns null if a global with the specified
-  /// name is not found.
-  GlobalIFunc *getNamedIFunc(StringRef Name) const;
 
 /// @}
 /// @name Named Metadata Accessors

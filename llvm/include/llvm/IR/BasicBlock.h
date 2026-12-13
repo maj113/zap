@@ -81,16 +81,6 @@ public:
   LLVM_ABI DbgMarker *createMarker(Instruction *I);
   LLVM_ABI DbgMarker *createMarker(InstListType::iterator It);
 
-  /// Convert variable location debugging information stored in dbg.value
-  /// intrinsics into DbgMarkers / DbgRecords. Deletes all dbg.values in
-  /// the process and sets IsNewDbgInfoFormat = true.
-  LLVM_ABI void convertToNewDbgValues();
-
-  /// Convert variable location debugging information stored in DbgMarkers and
-  /// DbgRecords into the dbg.value intrinsic representation. Sets
-  /// IsNewDbgInfoFormat = false.
-  LLVM_ABI bool convertFromNewDbgValues();
-
   unsigned getNumber() const {
     assert(getParent() && "only basic blocks in functions have valid numbers");
     return Number;

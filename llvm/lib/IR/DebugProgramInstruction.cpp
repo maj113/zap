@@ -32,33 +32,6 @@ template class LLVM_EXPORT_TEMPLATE DbgRecordParamRef<DILabel>;
 template class LLVM_EXPORT_TEMPLATE DbgRecordParamRef<DILocalVariable>;
 } // namespace llvm
 
-DbgVariableRecord::DbgVariableRecord(const DbgVariableIntrinsic *DVI)
-    : DbgRecord(ValueKind, DVI->getDebugLoc()),
-      DebugValueUser({DVI->getRawLocation(), nullptr, nullptr}),
-      Variable(DVI->getVariable()), Expression(DVI->getExpression()),
-      AddressExpression() {
-  switch (DVI->getIntrinsicID()) {
-  case Intrinsic::dbg_value:
-    Type = LocationType::Value;
-    break;
-  case Intrinsic::dbg_declare:
-    Type = LocationType::Declare;
-    break;
-  case Intrinsic::dbg_assign: {
-    Type = LocationType::Assign;
-    const DbgAssignIntrinsic *Assign =
-        static_cast<const DbgAssignIntrinsic *>(DVI);
-    resetDebugValue(1, Assign->getRawAddress());
-    AddressExpression = Assign->getAddressExpression();
-    setAssignId(Assign->getAssignID());
-    break;
-  }
-  default:
-    llvm_unreachable(
-        "Trying to create a DbgVariableRecord with an invalid intrinsic type!");
-  }
-}
-
 DbgVariableRecord::DbgVariableRecord(const DbgVariableRecord &DVR)
     : DbgRecord(ValueKind, DVR.getDebugLoc()), DebugValueUser(DVR.DebugValues),
       Type(DVR.getType()), Variable(DVR.getVariable()),
@@ -133,17 +106,6 @@ bool DbgRecord::isIdenticalToWhenDefined(const DbgRecord &R) const {
 
 bool DbgRecord::isEquivalentTo(const DbgRecord &R) const {
   return getDebugLoc() == R.getDebugLoc() && isIdenticalToWhenDefined(R);
-}
-
-DbgInfoIntrinsic *
-DbgRecord::createDebugIntrinsic(Module *M, Instruction *InsertBefore) const {
-  switch (RecordKind) {
-  case ValueKind:
-    return cast<DbgVariableRecord>(this)->createDebugIntrinsic(M, InsertBefore);
-  case LabelKind:
-    return cast<DbgLabelRecord>(this)->createDebugIntrinsic(M, InsertBefore);
-  };
-  llvm_unreachable("unsupported DbgRecord kind");
 }
 
 DbgLabelRecord::DbgLabelRecord(MDNode *Label)
@@ -416,82 +378,6 @@ DbgVariableRecord *DbgVariableRecord::clone() const {
 
 DbgLabelRecord *DbgLabelRecord::clone() const {
   return new DbgLabelRecord(getLabel(), getDebugLoc());
-}
-
-DbgVariableIntrinsic *
-DbgVariableRecord::createDebugIntrinsic(Module *M,
-                                        Instruction *InsertBefore) const {
-  [[maybe_unused]] DICompileUnit *Unit =
-      getDebugLoc()->getScope()->getSubprogram()->getUnit();
-  assert(M && Unit &&
-         "Cannot clone from BasicBlock that is not part of a Module or "
-         "DICompileUnit!");
-  LLVMContext &Context = getDebugLoc()->getContext();
-  Function *IntrinsicFn;
-
-  // Work out what sort of intrinsic we're going to produce.
-  switch (getType()) {
-  case DbgVariableRecord::LocationType::Declare:
-    IntrinsicFn = Intrinsic::getOrInsertDeclaration(M, Intrinsic::dbg_declare);
-    break;
-  case DbgVariableRecord::LocationType::Value:
-    IntrinsicFn = Intrinsic::getOrInsertDeclaration(M, Intrinsic::dbg_value);
-    break;
-  case DbgVariableRecord::LocationType::Assign:
-    IntrinsicFn = Intrinsic::getOrInsertDeclaration(M, Intrinsic::dbg_assign);
-    break;
-  case DbgVariableRecord::LocationType::End:
-  case DbgVariableRecord::LocationType::Any:
-    llvm_unreachable("Invalid LocationType");
-    break;
-  case DbgVariableRecord::LocationType::DeclareValue:
-    llvm_unreachable(
-        "#dbg_declare_value should never be converted to an intrinsic");
-  }
-
-  // Create the intrinsic from this DbgVariableRecord's information, optionally
-  // insert into the target location.
-  DbgVariableIntrinsic *DVI;
-  assert(getRawLocation() &&
-         "DbgVariableRecord's RawLocation should be non-null.");
-  if (isDbgAssign()) {
-    Value *AssignArgs[] = {
-        MetadataAsValue::get(Context, getRawLocation()),
-        MetadataAsValue::get(Context, getVariable()),
-        MetadataAsValue::get(Context, getExpression()),
-        MetadataAsValue::get(Context, getAssignID()),
-        MetadataAsValue::get(Context, getRawAddress()),
-        MetadataAsValue::get(Context, getAddressExpression())};
-    DVI = cast<DbgVariableIntrinsic>(CallInst::Create(
-        IntrinsicFn->getFunctionType(), IntrinsicFn, AssignArgs));
-  } else {
-    Value *Args[] = {MetadataAsValue::get(Context, getRawLocation()),
-                     MetadataAsValue::get(Context, getVariable()),
-                     MetadataAsValue::get(Context, getExpression())};
-    DVI = cast<DbgVariableIntrinsic>(
-        CallInst::Create(IntrinsicFn->getFunctionType(), IntrinsicFn, Args));
-  }
-  DVI->setTailCall();
-  DVI->setDebugLoc(getDebugLoc());
-  if (InsertBefore)
-    DVI->insertBefore(InsertBefore->getIterator());
-
-  return DVI;
-}
-
-DbgLabelInst *
-DbgLabelRecord::createDebugIntrinsic(Module *M,
-                                     Instruction *InsertBefore) const {
-  auto *LabelFn = Intrinsic::getOrInsertDeclaration(M, Intrinsic::dbg_label);
-  Value *Args[] = {
-      MetadataAsValue::get(getDebugLoc()->getContext(), getLabel())};
-  DbgLabelInst *DbgLabel = cast<DbgLabelInst>(
-      CallInst::Create(LabelFn->getFunctionType(), LabelFn, Args));
-  DbgLabel->setTailCall();
-  DbgLabel->setDebugLoc(getDebugLoc());
-  if (InsertBefore)
-    DbgLabel->insertBefore(InsertBefore->getIterator());
-  return DbgLabel;
 }
 
 Value *DbgVariableRecord::getAddress() const {
