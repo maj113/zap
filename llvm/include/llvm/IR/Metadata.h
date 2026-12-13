@@ -125,8 +125,6 @@ public:
   /// If \c M is provided, metadata nodes will be numbered canonically;
   /// otherwise, pointer addresses are substituted.
   /// @{
-  LLVM_ABI void printAsOperand(raw_ostream &OS,
-                               const Module *M = nullptr) const;
   LLVM_ABI void printAsOperand(raw_ostream &OS, ModuleSlotTracker &MST,
                                const Module *M = nullptr) const;
   /// @}
@@ -1824,7 +1822,6 @@ public:
   LLVM_ABI void addOperand(MDNode *M);
   LLVM_ABI void setOperand(unsigned I, MDNode *New);
   LLVM_ABI StringRef getName() const;
-  LLVM_ABI void print(raw_ostream &ROS, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
                       bool IsForDebug = false) const;
 

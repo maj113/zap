@@ -64,18 +64,6 @@ void DbgRecord::deleteRecord() {
   llvm_unreachable("unsupported DbgRecord kind");
 }
 
-void DbgRecord::print(raw_ostream &O, bool IsForDebug) const {
-  switch (RecordKind) {
-  case ValueKind:
-    cast<DbgVariableRecord>(this)->print(O, IsForDebug);
-    return;
-  case LabelKind:
-    cast<DbgLabelRecord>(this)->print(O, IsForDebug);
-    return;
-  };
-  llvm_unreachable("unsupported DbgRecord kind");
-}
-
 void DbgRecord::print(raw_ostream &O, ModuleSlotTracker &MST,
                       bool IsForDebug) const {
   switch (RecordKind) {
