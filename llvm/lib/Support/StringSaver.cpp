@@ -9,6 +9,7 @@
 #include "llvm/Support/StringSaver.h"
 
 #include "llvm/ADT/SmallString.h"
+#include <cstring>
 
 using namespace llvm;
 
