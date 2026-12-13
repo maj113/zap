@@ -88,24 +88,9 @@ public:
     return cast<ConstantInt>(getArgOperand(IDPos))->getZExtValue();
   }
 
-  /// Number of arguments to be passed to the actual callee.
-  int getNumCallArgs() const {
-    return cast<ConstantInt>(getArgOperand(NumCallArgsPos))->getZExtValue();
-  }
-
   uint64_t getFlags() const {
     return cast<ConstantInt>(getArgOperand(FlagsPos))->getZExtValue();
   }
-
-
-  /// Return the number of arguments to the underlying call.
-  size_t actual_arg_size() const { return getNumCallArgs(); }
-  /// Return an iterator to the begining of the arguments to the underlying call
-  const_op_iterator actual_arg_begin() const {
-    assert(CallArgsBeginPos <= (int)arg_size());
-    return arg_begin() + CallArgsBeginPos;
-  }
-
 
   /// Get list of all gc reloactes linked to this statepoint
   /// May contain several relocations for the same base/derived pair.

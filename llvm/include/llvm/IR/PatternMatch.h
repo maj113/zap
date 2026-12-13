@@ -192,9 +192,6 @@ inline auto m_Constant() { return m_Isa<Constant>(); }
 /// Match an arbitrary ConstantInt and ignore it.
 inline auto m_ConstantInt() { return m_Isa<ConstantInt>(); }
 
-/// Match an arbitrary ConstantFP and ignore it.
-inline auto m_ConstantFP() { return m_Isa<ConstantFP>(); }
-
 template <typename SPTy> struct ContainsMatchingVectorElement_match {
   SPTy SubPattern;
   ContainsMatchingVectorElement_match(const SPTy &SP) : SubPattern(SP) {}
@@ -863,9 +860,6 @@ inline match_bind<Constant> m_Constant(Constant *&C) { return C; }
 
 /// Match a ConstantInt, capturing the value if we match.
 inline match_bind<ConstantInt> m_ConstantInt(ConstantInt *&CI) { return CI; }
-
-/// Match a ConstantFP, capturing the value if we match.
-inline match_bind<ConstantFP> m_ConstantFP(ConstantFP *&C) { return C; }
 
 /// Match a ConstantExpr, capturing the value if we match.
 inline match_bind<ConstantExpr> m_ConstantExpr(ConstantExpr *&C) { return C; }
@@ -1914,15 +1908,6 @@ m_Select(const Cond &C, const LHS &L, const RHS &R) {
   return ThreeOps_match<Cond, LHS, RHS, Instruction::Select>(C, L, R);
 }
 
-/// This matches a select of two constants, e.g.:
-/// m_SelectCst<-1, 0>(m_Value(V))
-template <int64_t L, int64_t R, typename Cond>
-inline ThreeOps_match<Cond, constantint_match<L>, constantint_match<R>,
-                      Instruction::Select>
-m_SelectCst(const Cond &C) {
-  return m_Select(C, m_ConstantInt<L>(), m_ConstantInt<R>());
-}
-
 /// Match Select(C, LHS, RHS) or Select(C, RHS, LHS)
 template <typename LHS, typename RHS>
 inline ThreeOps_match<decltype(m_Value()), LHS, RHS, Instruction::Select, true>
@@ -2557,66 +2542,6 @@ struct ufmin_pred_ty {
     return Pred == CmpInst::FCMP_ULT || Pred == CmpInst::FCMP_ULE;
   }
 };
-
-/// Match an 'ordered' floating point maximum function.
-/// Floating point has one special value 'NaN'. Therefore, there is no total
-/// order. However, if we can ignore the 'NaN' value (for example, because of a
-/// 'no-nans-float-math' flag) a combination of a fcmp and select has 'maximum'
-/// semantics. In the presence of 'NaN' we have to preserve the original
-/// select(fcmp(ogt/ge, L, R), L, R) semantics matched by this predicate.
-///
-///                         max(L, R)  iff L and R are not NaN
-///  m_OrdFMax(L, R) =      R          iff L or R are NaN
-template <typename LHS, typename RHS>
-inline FMaxMin_match<LHS, RHS, ofmax_pred_ty> m_OrdFMax(const LHS &L,
-                                                        const RHS &R) {
-  return FMaxMin_match<LHS, RHS, ofmax_pred_ty>(L, R);
-}
-
-/// Match an 'ordered' floating point minimum function.
-/// Floating point has one special value 'NaN'. Therefore, there is no total
-/// order. However, if we can ignore the 'NaN' value (for example, because of a
-/// 'no-nans-float-math' flag) a combination of a fcmp and select has 'minimum'
-/// semantics. In the presence of 'NaN' we have to preserve the original
-/// select(fcmp(olt/le, L, R), L, R) semantics matched by this predicate.
-///
-///                         min(L, R)  iff L and R are not NaN
-///  m_OrdFMin(L, R) =      R          iff L or R are NaN
-template <typename LHS, typename RHS>
-inline FMaxMin_match<LHS, RHS, ofmin_pred_ty> m_OrdFMin(const LHS &L,
-                                                        const RHS &R) {
-  return FMaxMin_match<LHS, RHS, ofmin_pred_ty>(L, R);
-}
-
-/// Match an 'unordered' floating point maximum function.
-/// Floating point has one special value 'NaN'. Therefore, there is no total
-/// order. However, if we can ignore the 'NaN' value (for example, because of a
-/// 'no-nans-float-math' flag) a combination of a fcmp and select has 'maximum'
-/// semantics. In the presence of 'NaN' we have to preserve the original
-/// select(fcmp(ugt/ge, L, R), L, R) semantics matched by this predicate.
-///
-///                         max(L, R)  iff L and R are not NaN
-///  m_UnordFMax(L, R) =    L          iff L or R are NaN
-template <typename LHS, typename RHS>
-inline FMaxMin_match<LHS, RHS, ufmax_pred_ty> m_UnordFMax(const LHS &L,
-                                                          const RHS &R) {
-  return FMaxMin_match<LHS, RHS, ufmax_pred_ty>(L, R);
-}
-
-/// Match an 'unordered' floating point minimum function.
-/// Floating point has one special value 'NaN'. Therefore, there is no total
-/// order. However, if we can ignore the 'NaN' value (for example, because of a
-/// 'no-nans-float-math' flag) a combination of a fcmp and select has 'minimum'
-/// semantics. In the presence of 'NaN' we have to preserve the original
-/// select(fcmp(ult/le, L, R), L, R) semantics matched by this predicate.
-///
-///                          min(L, R)  iff L and R are not NaN
-///  m_UnordFMin(L, R) =     L          iff L or R are NaN
-template <typename LHS, typename RHS>
-inline FMaxMin_match<LHS, RHS, ufmin_pred_ty> m_UnordFMin(const LHS &L,
-                                                          const RHS &R) {
-  return FMaxMin_match<LHS, RHS, ufmin_pred_ty>(L, R);
-}
 
 /// Match an 'ordered' or 'unordered' floating point maximum function.
 /// Floating point has one special value 'NaN'. Therefore, there is no total

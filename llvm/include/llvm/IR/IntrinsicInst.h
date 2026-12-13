@@ -930,10 +930,6 @@ public:
   Value *getRawSource() const {
     return const_cast<Value *>(BaseCL::getArgOperand(ARG_SOURCE));
   }
-  const Use &getRawSourceUse() const {
-    return BaseCL::getArgOperandUse(ARG_SOURCE);
-  }
-  Use &getRawSourceUse() { return BaseCL::getArgOperandUse(ARG_SOURCE); }
 
   /// This is just like getRawSource, but it strips off any cast
   /// instructions that feed it, giving the original input.  The returned
@@ -978,8 +974,6 @@ public:
   Value *getValue() const {
     return const_cast<Value *>(BaseCL::getArgOperand(ARG_VALUE));
   }
-  const Use &getValueUse() const { return BaseCL::getArgOperandUse(ARG_VALUE); }
-  Use &getValueUse() { return BaseCL::getArgOperandUse(ARG_VALUE); }
 
   void setValue(Value *Val) {
     assert(getValue()->getType() == Val->getType() &&

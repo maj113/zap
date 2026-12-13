@@ -195,10 +195,6 @@ public:
   }
   void erase(iterator I) { return Map.erase(I.base()); }
 
-  value_type &FindAndConstruct(const KeyT &Key) {
-    return Map.FindAndConstruct(Wrap(Key));
-  }
-
   ValueT &operator[](const KeyT &Key) { return Map[Wrap(Key)]; }
 
 private:

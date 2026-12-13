@@ -1675,16 +1675,6 @@ public:
     return Insert(new AllocaInst(Ty, AddrSpace, ArraySize, AllocaAlign), Name);
   }
 
-  CallInst *CreateStructuredAlloca(Type *BaseType, const Twine &Name = "") {
-    const DataLayout &DL = getDataLayout();
-    PointerType *PtrTy = DL.getAllocaPtrType(Context);
-    auto *Output = CreateIntrinsicWithoutFolding(Intrinsic::structured_alloca,
-                                                 {PtrTy}, {}, {}, Name);
-    Output->addRetAttr(
-        Attribute::get(getContext(), Attribute::ElementType, BaseType));
-    return Output;
-  }
-
   /// Provided to resolve 'CreateLoad(Ty, Ptr, "...")' correctly, instead of
   /// converting the string to 'bool' for the isVolatile parameter.
   LoadInst *CreateLoad(Type *Ty, Value *Ptr, const char *Name) {
@@ -1845,24 +1835,6 @@ public:
                                     const Twine &Name = "") {
     Value *Idx = ConstantInt::get(Type::getInt64Ty(Context), Idx0);
     return CreateGEP(Ty, Ptr, Idx, Name, GEPNoWrapFlags::inBounds());
-  }
-
-  Value *CreateConstGEP2_64(Type *Ty, Value *Ptr, uint64_t Idx0, uint64_t Idx1,
-                            const Twine &Name = "") {
-    Value *Idxs[] = {
-      ConstantInt::get(Type::getInt64Ty(Context), Idx0),
-      ConstantInt::get(Type::getInt64Ty(Context), Idx1)
-    };
-    return CreateGEP(Ty, Ptr, Idxs, Name, GEPNoWrapFlags::none());
-  }
-
-  Value *CreateConstInBoundsGEP2_64(Type *Ty, Value *Ptr, uint64_t Idx0,
-                                    uint64_t Idx1, const Twine &Name = "") {
-    Value *Idxs[] = {
-      ConstantInt::get(Type::getInt64Ty(Context), Idx0),
-      ConstantInt::get(Type::getInt64Ty(Context), Idx1)
-    };
-    return CreateGEP(Ty, Ptr, Idxs, Name, GEPNoWrapFlags::inBounds());
   }
 
   Value *CreateStructGEP(Type *Ty, Value *Ptr, unsigned Idx,
@@ -2293,11 +2265,6 @@ public:
   Value *CreateFCmpULT(Value *LHS, Value *RHS, const Twine &Name = "",
                        MDNode *FPMathTag = nullptr) {
     return CreateFCmp(FCmpInst::FCMP_ULT, LHS, RHS, Name, FPMathTag);
-  }
-
-  Value *CreateFCmpULE(Value *LHS, Value *RHS, const Twine &Name = "",
-                       MDNode *FPMathTag = nullptr) {
-    return CreateFCmp(FCmpInst::FCMP_ULE, LHS, RHS, Name, FPMathTag);
   }
 
   Value *CreateFCmpUNE(Value *LHS, Value *RHS, const Twine &Name = "",

@@ -248,10 +248,6 @@ Attribute Attribute::getWithStructRetType(LLVMContext &Context, Type *Ty) {
   return get(Context, StructRet, Ty);
 }
 
-Attribute Attribute::getWithInAllocaType(LLVMContext &Context, Type *Ty) {
-  return get(Context, InAlloca, Ty);
-}
-
 Attribute Attribute::getWithUWTableKind(LLVMContext &Context,
                                         UWTableKind Kind) {
   return get(Context, UWTable, uint64_t(Kind));

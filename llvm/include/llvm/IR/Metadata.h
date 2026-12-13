@@ -1290,19 +1290,6 @@ public:
 
   /// @}
 
-  /// User-friendly dump in tree shape.
-  ///
-  /// If \c M is provided, metadata nodes will be numbered canonically;
-  /// otherwise, pointer addresses are substituted.
-  ///
-  /// Note: this uses an explicit overload instead of default arguments so that
-  /// the nullptr version is easy to call from a debugger.
-  ///
-  /// @{
-  LLVM_ABI void dumpTree() const;
-  LLVM_ABI void dumpTree(const Module *M) const;
-  /// @}
-
 private:
   LLVM_ABI MDNode *replaceWithPermanentImpl();
   LLVM_ABI MDNode *replaceWithUniquedImpl();
