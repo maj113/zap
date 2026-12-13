@@ -604,6 +604,13 @@ public:
   TargetLibraryAnalysis(TargetLibraryInfoImpl BaselineInfoImpl)
       : BaselineInfoImpl(std::move(BaselineInfoImpl)) {}
 
+  /// Construct a library analysis on module-level info owned by the caller,
+  /// which must outlive every result. Analysis managers that share results
+  /// (the parallel function pass adaptor's workers) use this, so a result
+  /// never points into one manager's analysis object.
+  explicit TargetLibraryAnalysis(const TargetLibraryInfoImpl *ExternalImpl)
+      : ExternalImpl(ExternalImpl) {}
+
   LLVM_ABI TargetLibraryInfo run(const Function &F, FunctionAnalysisManager &);
 
 private:
@@ -611,6 +618,7 @@ private:
   LLVM_ABI static AnalysisKey Key;
 
   std::optional<TargetLibraryInfoImpl> BaselineInfoImpl;
+  const TargetLibraryInfoImpl *ExternalImpl = nullptr;
 };
 
 class LLVM_ABI TargetLibraryInfoWrapperPass : public ImmutablePass {
