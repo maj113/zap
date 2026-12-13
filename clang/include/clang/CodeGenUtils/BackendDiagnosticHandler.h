@@ -70,10 +70,6 @@ public:
   /// locations.
   void setSourceManager(SourceManager *SM) { this->SM = SM; }
 
-  /// Set the module currently being linked in, used to name DK_Linker
-  /// diagnostics.
-  void setCurLinkModule(llvm::Module *M) { CurLinkModule = M; }
-
   /// Record the source location of the function with the given mangled
   /// name, used to approximate a location for backend diagnostics (e.g.
   /// stack-size warnings) that don't carry debug-info locations of their
@@ -138,7 +134,6 @@ private:
   DiagnosticsEngine &Diags;
   const CodeGenOptions &CodeGenOpts;
   SourceManager *SM = nullptr;
-  llvm::Module *CurLinkModule = nullptr;
 
   // A map from mangled names to their function's source location, used for
   // backend diagnostics as the clang AST may be unavailable. We actually use

@@ -43,7 +43,6 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Frontend/Debug/Options.h"
 #include "llvm/IR/DebugInfoMetadata.h"
-#include "llvm/Linker/Linker.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
@@ -753,20 +752,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
           << Args.getLastArg(OPT_mcmodel_EQ)->getAsString(Args);
     else
       Opts.FunctionReturnThunks = static_cast<unsigned>(Val);
-  }
-
-  for (auto *A :
-       Args.filtered(OPT_mlink_bitcode_file, OPT_mlink_builtin_bitcode)) {
-    CodeGenOptions::BitcodeFileToLink F;
-    F.Filename = A->getValue();
-    if (A->getOption().matches(OPT_mlink_builtin_bitcode)) {
-      F.LinkFlags = llvm::Linker::Flags::LinkOnlyNeeded;
-      // When linking CUDA bitcode, propagate function attributes so that
-      // e.g. libdevice gets fast-math attrs if we're building with fast-math.
-      F.PropagateAttrs = true;
-      F.Internalize = true;
-    }
-    Opts.LinkBitcodeFiles.push_back(F);
   }
 
   if (Arg *A = Args.getLastArg(OPT_fdenormal_fp_math_EQ)) {
