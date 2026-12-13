@@ -111,6 +111,7 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/Format.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -8872,7 +8873,7 @@ void ASTReader::StartTranslationUnit(ASTConsumer *Consumer) {
 }
 
 void ASTReader::PrintStats() {
-  std::fprintf(stderr, "*** AST File Statistics:\n");
+  llvm::errs() << "*** AST File Statistics:\n";
 
   unsigned NumTypesLoaded =
       TypesLoaded.size() - llvm::count(TypesLoaded.materialized(), QualType());
@@ -8888,86 +8889,95 @@ void ASTReader::PrintStats() {
       SelectorsLoaded.size() - llvm::count(SelectorsLoaded, Selector());
 
   if (unsigned TotalNumSLocEntries = getTotalNumSLocs())
-    std::fprintf(stderr, "  %u/%u source location entries read (%f%%)\n",
-                 NumSLocEntriesRead, TotalNumSLocEntries,
-                 ((float)NumSLocEntriesRead/TotalNumSLocEntries * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u source location entries read (%f%%)\n", NumSLocEntriesRead,
+        TotalNumSLocEntries,
+        ((float)NumSLocEntriesRead / TotalNumSLocEntries * 100));
   if (!TypesLoaded.empty())
-    std::fprintf(stderr, "  %u/%u types read (%f%%)\n",
-                 NumTypesLoaded, (unsigned)TypesLoaded.size(),
-                 ((float)NumTypesLoaded/TypesLoaded.size() * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u types read (%f%%)\n", NumTypesLoaded,
+        (unsigned)TypesLoaded.size(),
+        ((float)NumTypesLoaded / TypesLoaded.size() * 100));
   if (!DeclsLoaded.empty())
-    std::fprintf(stderr, "  %u/%u declarations read (%f%%)\n",
-                 NumDeclsLoaded, (unsigned)DeclsLoaded.size(),
-                 ((float)NumDeclsLoaded/DeclsLoaded.size() * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u declarations read (%f%%)\n", NumDeclsLoaded,
+        (unsigned)DeclsLoaded.size(),
+        ((float)NumDeclsLoaded / DeclsLoaded.size() * 100));
   if (!IdentifiersLoaded.empty())
-    std::fprintf(stderr, "  %u/%u identifiers read (%f%%)\n",
-                 NumIdentifiersLoaded, (unsigned)IdentifiersLoaded.size(),
-                 ((float)NumIdentifiersLoaded/IdentifiersLoaded.size() * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u identifiers read (%f%%)\n", NumIdentifiersLoaded,
+        (unsigned)IdentifiersLoaded.size(),
+        ((float)NumIdentifiersLoaded / IdentifiersLoaded.size() * 100));
   if (!MacrosLoaded.empty())
-    std::fprintf(stderr, "  %u/%u macros read (%f%%)\n",
-                 NumMacrosLoaded, (unsigned)MacrosLoaded.size(),
-                 ((float)NumMacrosLoaded/MacrosLoaded.size() * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u macros read (%f%%)\n", NumMacrosLoaded,
+        (unsigned)MacrosLoaded.size(),
+        ((float)NumMacrosLoaded / MacrosLoaded.size() * 100));
   if (!SelectorsLoaded.empty())
-    std::fprintf(stderr, "  %u/%u selectors read (%f%%)\n",
-                 NumSelectorsLoaded, (unsigned)SelectorsLoaded.size(),
-                 ((float)NumSelectorsLoaded/SelectorsLoaded.size() * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u selectors read (%f%%)\n", NumSelectorsLoaded,
+        (unsigned)SelectorsLoaded.size(),
+        ((float)NumSelectorsLoaded / SelectorsLoaded.size() * 100));
   if (TotalNumStatements)
-    std::fprintf(stderr, "  %u/%u statements read (%f%%)\n",
-                 NumStatementsRead, TotalNumStatements,
-                 ((float)NumStatementsRead/TotalNumStatements * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u statements read (%f%%)\n", NumStatementsRead,
+        TotalNumStatements,
+        ((float)NumStatementsRead / TotalNumStatements * 100));
   if (TotalNumMacros)
-    std::fprintf(stderr, "  %u/%u macros read (%f%%)\n",
-                 NumMacrosRead, TotalNumMacros,
-                 ((float)NumMacrosRead/TotalNumMacros * 100));
+    llvm::errs() << llvm::format("  %u/%u macros read (%f%%)\n", NumMacrosRead,
+                                 TotalNumMacros,
+                                 ((float)NumMacrosRead / TotalNumMacros * 100));
   if (TotalLexicalDeclContexts)
-    std::fprintf(stderr, "  %u/%u lexical declcontexts read (%f%%)\n",
-                 NumLexicalDeclContextsRead, TotalLexicalDeclContexts,
-                 ((float)NumLexicalDeclContextsRead/TotalLexicalDeclContexts
-                  * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u lexical declcontexts read (%f%%)\n",
+        NumLexicalDeclContextsRead, TotalLexicalDeclContexts,
+        ((float)NumLexicalDeclContextsRead / TotalLexicalDeclContexts * 100));
   if (TotalVisibleDeclContexts)
-    std::fprintf(stderr, "  %u/%u visible declcontexts read (%f%%)\n",
-                 NumVisibleDeclContextsRead, TotalVisibleDeclContexts,
-                 ((float)NumVisibleDeclContextsRead/TotalVisibleDeclContexts
-                  * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u visible declcontexts read (%f%%)\n",
+        NumVisibleDeclContextsRead, TotalVisibleDeclContexts,
+        ((float)NumVisibleDeclContextsRead / TotalVisibleDeclContexts * 100));
   if (TotalModuleLocalVisibleDeclContexts)
-    std::fprintf(
-        stderr, "  %u/%u module local visible declcontexts read (%f%%)\n",
+    llvm::errs() << llvm::format(
+        "  %u/%u module local visible declcontexts read (%f%%)\n",
         NumModuleLocalVisibleDeclContexts, TotalModuleLocalVisibleDeclContexts,
         ((float)NumModuleLocalVisibleDeclContexts /
          TotalModuleLocalVisibleDeclContexts * 100));
   if (TotalTULocalVisibleDeclContexts)
-    std::fprintf(stderr, "  %u/%u visible declcontexts in GMF read (%f%%)\n",
-                 NumTULocalVisibleDeclContexts, TotalTULocalVisibleDeclContexts,
-                 ((float)NumTULocalVisibleDeclContexts /
-                  TotalTULocalVisibleDeclContexts * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u visible declcontexts in GMF read (%f%%)\n",
+        NumTULocalVisibleDeclContexts, TotalTULocalVisibleDeclContexts,
+        ((float)NumTULocalVisibleDeclContexts /
+         TotalTULocalVisibleDeclContexts * 100));
   if (TotalNumMethodPoolEntries)
-    std::fprintf(stderr, "  %u/%u method pool entries read (%f%%)\n",
-                 NumMethodPoolEntriesRead, TotalNumMethodPoolEntries,
-                 ((float)NumMethodPoolEntriesRead/TotalNumMethodPoolEntries
-                  * 100));
+    llvm::errs() << llvm::format(
+        "  %u/%u method pool entries read (%f%%)\n", NumMethodPoolEntriesRead,
+        TotalNumMethodPoolEntries,
+        ((float)NumMethodPoolEntriesRead / TotalNumMethodPoolEntries * 100));
   if (NumMethodPoolLookups)
-    std::fprintf(stderr, "  %u/%u method pool lookups succeeded (%f%%)\n",
-                 NumMethodPoolHits, NumMethodPoolLookups,
-                 ((float)NumMethodPoolHits/NumMethodPoolLookups * 100.0));
+    llvm::errs() << llvm::format(
+        "  %u/%u method pool lookups succeeded (%f%%)\n", NumMethodPoolHits,
+        NumMethodPoolLookups,
+        ((float)NumMethodPoolHits / NumMethodPoolLookups * 100.0));
   if (NumMethodPoolTableLookups)
-    std::fprintf(stderr, "  %u/%u method pool table lookups succeeded (%f%%)\n",
-                 NumMethodPoolTableHits, NumMethodPoolTableLookups,
-                 ((float)NumMethodPoolTableHits/NumMethodPoolTableLookups
-                  * 100.0));
+    llvm::errs() << llvm::format(
+        "  %u/%u method pool table lookups succeeded (%f%%)\n",
+        NumMethodPoolTableHits, NumMethodPoolTableLookups,
+        ((float)NumMethodPoolTableHits / NumMethodPoolTableLookups * 100.0));
   if (NumIdentifierLookupHits)
-    std::fprintf(stderr,
-                 "  %u / %u identifier table lookups succeeded (%f%%)\n",
-                 NumIdentifierLookupHits, NumIdentifierLookups,
-                 (double)NumIdentifierLookupHits*100.0/NumIdentifierLookups);
+    llvm::errs() << llvm::format(
+        "  %u / %u identifier table lookups succeeded (%f%%)\n",
+        NumIdentifierLookupHits, NumIdentifierLookups,
+        (double)NumIdentifierLookupHits * 100.0 / NumIdentifierLookups);
 
   if (GlobalIndex) {
-    std::fprintf(stderr, "\n");
+    llvm::errs() << "\n";
     GlobalIndex->printStats();
   }
 
-  std::fprintf(stderr, "\n");
+  llvm::errs() << "\n";
   dump();
-  std::fprintf(stderr, "\n");
+  llvm::errs() << "\n";
 }
 
 template<typename Key, typename ModuleFile, unsigned InitialCapacity>
