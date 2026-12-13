@@ -761,14 +761,12 @@ void FindUnreachableCode(AnalysisDeclContext &AC, Preprocessor &PP,
   if (numReachable == cfg->getNumBlockIDs())
     return;
 
-  // If there aren't explicit EH edges, we should include the 'try' dispatch
-  // blocks as roots.
-  if (!AC.getCFGBuildOptions().AddEHEdges) {
-    for (const CFGBlock *B : cfg->try_blocks())
-      numReachable += scanMaybeReachableFromBlock(B, PP, reachable);
-    if (numReachable == cfg->getNumBlockIDs())
-      return;
-  }
+  // The CFG has no explicit EH edges, so include the 'try' dispatch blocks as
+  // roots.
+  for (const CFGBlock *B : cfg->try_blocks())
+    numReachable += scanMaybeReachableFromBlock(B, PP, reachable);
+  if (numReachable == cfg->getNumBlockIDs())
+    return;
 
   // There are some unreachable blocks.  We need to find the root blocks that
   // contain code that should be considered unreachable.

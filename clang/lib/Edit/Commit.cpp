@@ -19,25 +19,6 @@
 using namespace clang;
 using namespace edit;
 
-SourceLocation Commit::Edit::getFileLocation(SourceManager &SM) const {
-  SourceLocation Loc = SM.getLocForStartOfFile(Offset.getFID());
-  Loc = Loc.getLocWithOffset(Offset.getOffset());
-  assert(Loc.isFileID());
-  return Loc;
-}
-
-CharSourceRange Commit::Edit::getFileRange(SourceManager &SM) const {
-  SourceLocation Loc = getFileLocation(SM);
-  return CharSourceRange::getCharRange(Loc, Loc.getLocWithOffset(Length));
-}
-
-CharSourceRange Commit::Edit::getInsertFromRange(SourceManager &SM) const {
-  SourceLocation Loc = SM.getLocForStartOfFile(InsertFromRangeOffs.getFID());
-  Loc = Loc.getLocWithOffset(InsertFromRangeOffs.getOffset());
-  assert(Loc.isFileID());
-  return CharSourceRange::getCharRange(Loc, Loc.getLocWithOffset(Length));
-}
-
 bool Commit::insert(SourceLocation loc, StringRef text,
                     bool afterToken, bool beforePreviousInsertions) {
   if (text.empty())
@@ -100,39 +81,6 @@ bool Commit::replace(CharSourceRange range, StringRef text) {
 
   addRemove(range.getBegin(), Offs, Len);
   addInsert(range.getBegin(), Offs, text, false);
-  return true;
-}
-
-bool Commit::replaceWithInner(CharSourceRange range,
-                              CharSourceRange replacementRange) {
-  FileOffset OuterBegin;
-  unsigned OuterLen;
-  if (!canRemoveRange(range, OuterBegin, OuterLen)) {
-    IsCommitable = false;
-    return false;
-  }
-
-  FileOffset InnerBegin;
-  unsigned InnerLen;
-  if (!canRemoveRange(replacementRange, InnerBegin, InnerLen)) {
-    IsCommitable = false;
-    return false;
-  }
-
-  FileOffset OuterEnd = OuterBegin.getWithOffset(OuterLen);
-  FileOffset InnerEnd = InnerBegin.getWithOffset(InnerLen);
-  if (OuterBegin.getFID() != InnerBegin.getFID() ||
-      InnerBegin < OuterBegin ||
-      InnerBegin > OuterEnd ||
-      InnerEnd > OuterEnd) {
-    IsCommitable = false;
-    return false;
-  }
-
-  addRemove(range.getBegin(),
-            OuterBegin, InnerBegin.getOffset() - OuterBegin.getOffset());
-  addRemove(replacementRange.getEnd(),
-            InnerEnd, OuterEnd.getOffset() - InnerEnd.getOffset());
   return true;
 }
 

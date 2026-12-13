@@ -17,7 +17,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprObjC.h"
-#include "clang/Analysis/ConstructionContext.h"
 #include "clang/Analysis/Support/BumpVector.h"
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/DenseMap.h"
@@ -44,7 +43,6 @@ class CXXBindTemporaryExpr;
 class CXXCtorInitializer;
 class CXXDeleteExpr;
 class CXXDestructorDecl;
-class CXXNewExpr;
 class CXXRecordDecl;
 class Decl;
 class FieldDecl;
@@ -57,21 +55,9 @@ public:
   enum Kind {
     // main kind
     Initializer,
-    NewAllocator,
-    LoopExit,
     FullExprCleanup,
-    // scope marker kind
-    ScopeBegin,
-    ScopeEnd,
     LifetimeEnds,
-    SCOPE_BEGIN = ScopeBegin,
-    SCOPE_END = LifetimeEnds,
-    // stmt kind
     Statement,
-    Constructor,
-    CXXRecordTypedCall,
-    STMT_BEGIN = Statement,
-    STMT_END = CXXRecordTypedCall,
     // dtor kind
     AutomaticObjectDtor,
     DeleteDtor,
@@ -130,9 +116,7 @@ public:
 
 class CFGStmt : public CFGElement {
 public:
-  explicit CFGStmt(const Stmt *S, Kind K = Statement) : CFGElement(K, S) {
-    assert(isKind(*this));
-  }
+  explicit CFGStmt(const Stmt *S) : CFGElement(Statement, S) {}
 
   const Stmt *getStmt() const {
     return static_cast<const Stmt *>(Data1.getPointer());
@@ -142,83 +126,11 @@ private:
   friend class CFGElement;
 
   static bool isKind(const CFGElement &E) {
-    return E.getKind() >= STMT_BEGIN && E.getKind() <= STMT_END;
+    return E.getKind() == Statement;
   }
 
 protected:
   CFGStmt() = default;
-};
-
-/// Represents C++ constructor call. Maintains information necessary to figure
-/// out what memory is being initialized by the constructor expression. For now
-/// this is only used by the analyzer's CFG.
-class CFGConstructor : public CFGStmt {
-public:
-  explicit CFGConstructor(const CXXConstructExpr *CE,
-                          const ConstructionContext *C)
-      : CFGStmt(CE, Constructor) {
-    assert(C);
-    Data2.setPointer(C);
-  }
-
-  const ConstructionContext *getConstructionContext() const {
-    return static_cast<const ConstructionContext *>(Data2.getPointer());
-  }
-
-private:
-  friend class CFGElement;
-
-  CFGConstructor() = default;
-
-  static bool isKind(const CFGElement &E) {
-    return E.getKind() == Constructor;
-  }
-};
-
-/// Represents a function call that returns a C++ object by value. This, like
-/// constructor, requires a construction context in order to understand the
-/// storage of the returned object . In C such tracking is not necessary because
-/// no additional effort is required for destroying the object or modeling copy
-/// elision. Like CFGConstructor, this element is for now only used by the
-/// analyzer's CFG.
-class CFGCXXRecordTypedCall : public CFGStmt {
-public:
-  /// Returns true when call expression \p CE needs to be represented
-  /// by CFGCXXRecordTypedCall, as opposed to a regular CFGStmt.
-  static bool isCXXRecordTypedCall(const Expr *E) {
-    assert(isa<CallExpr>(E) || isa<ObjCMessageExpr>(E));
-    // There is no such thing as reference-type expression. If the function
-    // returns a reference, it'll return the respective lvalue or xvalue
-    // instead, and we're only interested in objects.
-    return !E->isGLValue() &&
-           E->getType().getCanonicalType()->getAsCXXRecordDecl();
-  }
-
-  explicit CFGCXXRecordTypedCall(const Expr *E, const ConstructionContext *C)
-      : CFGStmt(E, CXXRecordTypedCall) {
-    assert(isCXXRecordTypedCall(E));
-    assert(C && (isa<TemporaryObjectConstructionContext>(C) ||
-                 // These are possible in C++17 due to mandatory copy elision.
-                 isa<ReturnedValueConstructionContext>(C) ||
-                 isa<VariableConstructionContext>(C) ||
-                 isa<ConstructorInitializerConstructionContext>(C) ||
-                 isa<ArgumentConstructionContext>(C) ||
-                 isa<LambdaCaptureConstructionContext>(C)));
-    Data2.setPointer(C);
-  }
-
-  const ConstructionContext *getConstructionContext() const {
-    return static_cast<const ConstructionContext *>(Data2.getPointer());
-  }
-
-private:
-  friend class CFGElement;
-
-  CFGCXXRecordTypedCall() = default;
-
-  static bool isKind(const CFGElement &E) {
-    return E.getKind() == CXXRecordTypedCall;
-  }
 };
 
 /// Represents C++ base or member initializer from constructor's initialization
@@ -242,80 +154,15 @@ private:
   }
 };
 
-/// Represents C++ allocator call.
-class CFGNewAllocator : public CFGElement {
+/// Represents the point where the lifetime of an automatic object ends
+class CFGLifetimeEnds : public CFGElement {
 public:
-  explicit CFGNewAllocator(const CXXNewExpr *S)
-    : CFGElement(NewAllocator, S) {}
+  explicit CFGLifetimeEnds(const VarDecl *Var, const Stmt *Stmt)
+      : CFGElement(LifetimeEnds, Stmt, Var) {}
 
-  // Get the new expression.
-  const CXXNewExpr *getAllocatorExpr() const {
-    return static_cast<const CXXNewExpr *>(Data1.getPointer());
-  }
-
-private:
-  friend class CFGElement;
-
-  CFGNewAllocator() = default;
-
-  static bool isKind(const CFGElement &elem) {
-    return elem.getKind() == NewAllocator;
-  }
-};
-
-/// Represents the point where a loop ends.
-/// This element is only produced when building the CFG for the static
-/// analyzer and hidden behind the 'cfg-loopexit' analyzer config flag.
-///
-/// Note: a loop exit element can be reached even when the loop body was never
-/// entered.
-class CFGLoopExit : public CFGElement {
-public:
-  explicit CFGLoopExit(const Stmt *stmt) : CFGElement(LoopExit, stmt) {}
-
-  const Stmt *getLoopStmt() const {
-    return static_cast<const Stmt *>(Data1.getPointer());
-  }
-
-private:
-  friend class CFGElement;
-
-  CFGLoopExit() = default;
-
-  static bool isKind(const CFGElement &elem) {
-    return elem.getKind() == LoopExit;
-  }
-};
-
-/// Base class for representing elements related to the lifetime of automatic
-/// objects.
-class CFGScopeMarker : public CFGElement {
-public:
   LLVM_ATTRIBUTE_RETURNS_NONNULL const Stmt *getTriggerStmt() const {
     return static_cast<const Stmt *>(Data1.getPointer());
   }
-
-private:
-  friend class CFGElement;
-
-  static bool isKind(const CFGElement &E) {
-    return E.getKind() >= SCOPE_BEGIN && E.getKind() <= SCOPE_END;
-  }
-
-protected:
-  CFGScopeMarker() = default;
-
-  explicit CFGScopeMarker(Kind K, const Stmt *S, const void *Ptr2 = nullptr)
-      : CFGElement(K, S, Ptr2) {
-    assert(isKind(*this));
-  }
-};
-
-/// Represents the point where the lifetime of an automatic object ends
-class CFGLifetimeEnds : public CFGScopeMarker {
-public:
-  explicit CFGLifetimeEnds(const VarDecl *Var, const Stmt *Stmt)
-      : CFGScopeMarker(LifetimeEnds, Stmt, Var) {}
 
   const VarDecl *getVarDecl() const {
     return static_cast<const VarDecl *>(Data2.getPointer());
@@ -361,45 +208,6 @@ private:
 
   static bool isKind(const CFGElement &elem) {
     return elem.getKind() == FullExprCleanup;
-  }
-};
-
-/// Represents beginning of a scope implicitly generated
-/// by the compiler on encountering a CompoundStmt
-class CFGScopeBegin : public CFGScopeMarker {
-public:
-  CFGScopeBegin() {}
-  CFGScopeBegin(const VarDecl *VD, const Stmt *S)
-      : CFGScopeMarker(ScopeBegin, S, VD) {}
-
-  // Get VD that triggered a new scope.
-  const VarDecl *getVarDecl() const {
-    return static_cast<const VarDecl *>(Data2.getPointer());
-  }
-
-private:
-  friend class CFGElement;
-  static bool isKind(const CFGElement &Elem) {
-    return Elem.getKind() == ScopeBegin;
-  }
-};
-
-/// Represents end of a scope implicitly generated by
-/// the compiler after the last Stmt in a CompoundStmt's body
-class CFGScopeEnd : public CFGScopeMarker {
-public:
-  CFGScopeEnd() {}
-  CFGScopeEnd(const VarDecl *VD, const Stmt *S)
-      : CFGScopeMarker(ScopeEnd, S, VD) {}
-
-  const VarDecl *getVarDecl() const {
-    return static_cast<const VarDecl *>(Data2.getPointer());
-  }
-
-private:
-  friend class CFGElement;
-  static bool isKind(const CFGElement &elem) {
-    return elem.getKind() == ScopeEnd;
   }
 };
 
@@ -579,15 +387,11 @@ public:
     /// terminator statement is the same statement that branches control flow
     /// in evaluation of matching full expression.
     TemporaryDtorsBranch,
-    /// A shortcut around virtual base initializers. It gets taken when
-    /// virtual base classes have already been initialized by the constructor
-    /// of the most derived class while we're in the base class.
-    VirtualBaseBranch,
 
     /// Number of different kinds, for assertions. We subtract 1 so that
     /// to keep receiving compiler warnings when we don't cover all enum values
     /// in a switch.
-    NumKindsMinusOne = VirtualBaseBranch
+    NumKindsMinusOne = TemporaryDtorsBranch
   };
 
 private:
@@ -610,9 +414,6 @@ public:
   }
   bool isTemporaryDtorsBranch() const {
     return getKind() == TemporaryDtorsBranch;
-  }
-  bool isVirtualBaseBranch() const {
-    return getKind() == VirtualBaseBranch;
   }
 };
 
@@ -1160,34 +961,9 @@ public:
     Elements.push_back(CFGStmt(statement), C);
   }
 
-  void appendConstructor(CXXConstructExpr *CE, const ConstructionContext *CC,
-                         BumpVectorContext &C) {
-    Elements.push_back(CFGConstructor(CE, CC), C);
-  }
-
-  void appendCXXRecordTypedCall(Expr *E,
-                                const ConstructionContext *CC,
-                                BumpVectorContext &C) {
-    Elements.push_back(CFGCXXRecordTypedCall(E, CC), C);
-  }
-
   void appendInitializer(CXXCtorInitializer *initializer,
                         BumpVectorContext &C) {
     Elements.push_back(CFGInitializer(initializer), C);
-  }
-
-  void appendNewAllocator(CXXNewExpr *NE,
-                          BumpVectorContext &C) {
-    Elements.push_back(CFGNewAllocator(NE), C);
-  }
-
-  void appendScopeBegin(const VarDecl *VD, const Stmt *S,
-                        BumpVectorContext &C) {
-    Elements.push_back(CFGScopeBegin(VD, S), C);
-  }
-
-  void appendScopeEnd(const VarDecl *VD, const Stmt *S, BumpVectorContext &C) {
-    Elements.push_back(CFGScopeEnd(VD, S), C);
   }
 
   void appendBaseDtor(const CXXBaseSpecifier *BS, BumpVectorContext &C) {
@@ -1218,10 +994,6 @@ public:
                              const ExprWithCleanups *CleanupExpr,
                              BumpVectorContext &C) {
     Elements.push_back(CFGFullExprCleanup(BV, CleanupExpr), C);
-  }
-
-  void appendLoopExit(const Stmt *LoopStmt, BumpVectorContext &C) {
-    Elements.push_back(CFGLoopExit(LoopStmt), C);
   }
 
   void appendDeleteDtor(CXXRecordDecl *RD, CXXDeleteExpr *DE, BumpVectorContext &C) {
@@ -1269,7 +1041,6 @@ public:
     ForcedBlkExprs **forcedBlkExprs = nullptr;
     CFGCallback *Observer = nullptr;
     bool PruneTriviallyFalseEdges = true;
-    bool AddEHEdges = false;
     bool AddInitializers = false;
     bool AddImplicitDtors = false;
     bool AddLifetime = false;
@@ -1278,18 +1049,8 @@ public:
     // analyses could still choose to include these in the callee's CFG to
     // represent the lifetime ends of parameters on function exit.
     bool AddParameterLifetimes = false;
-    bool AddLoopExit = false;
     bool AddTemporaryDtors = false;
-    bool AddScopes = false;
-    bool AddStaticInitBranches = false;
-    bool AddCXXNewAllocator = false;
     bool AddCXXDefaultInitExprInCtors = false;
-    bool AddCXXDefaultInitExprInAggregates = false;
-    bool AddRichCXXConstructors = false;
-    bool MarkElidedCXXConstructors = false;
-    bool AddVirtualBaseBranches = false;
-    bool OmitImplicitValueInitializers = false;
-    bool AssumeReachableDefaultInSwitchStatements = false;
 
     BuildOptions() = default;
 
@@ -1487,8 +1248,6 @@ private:
   /// source DeclStmt.
   llvm::DenseMap<const DeclStmt *, const DeclStmt *> SyntheticDeclStmts;
 };
-
-Expr *extractElementInitializerFromNestedAILE(const ArrayInitLoopExpr *AILE);
 
 //===----------------------------------------------------------------------===//
 // GraphTraits specializations for CFG basic block graphs (source-level CFGs)

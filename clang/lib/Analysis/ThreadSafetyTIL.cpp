@@ -46,11 +46,3 @@ StringRef til::getBinaryOpcodeString(TIL_BinaryOpcode Op) {
   }
   return {};
 }
-
-SExpr* Future::force() {
-  Status = FS_evaluating;
-  Result = compute();
-  Status = FS_done;
-  return Result;
-}
-

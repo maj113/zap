@@ -978,19 +978,14 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
     ConstSearchDirIterator FromDir, const FileEntry *FromFile,
     ConstSearchDirIterator *CurDirArg, SmallVectorImpl<char> *SearchPath,
-    SmallVectorImpl<char> *RelativePath,
-    ModuleMap::KnownHeader *SuggestedModule, bool *IsMapped,
+    SmallVectorImpl<char> *RelativePath, bool *IsMapped,
     bool *IsFrameworkFound, bool SkipCache, bool OpenFile, bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
   ConstSearchDirIterator &CurDir = CurDirArg ? *CurDirArg : CurDirLocal;
 
-  Module *RequestingModule = getModuleForLocation(
-      FilenameLoc, LangOpts.ModulesValidateTextualHeaderIncludes);
-
   // If the header lookup mechanism may be relative to the current inclusion
   // stack, record the parent #includes.
   SmallVector<std::pair<OptionalFileEntryRef, DirectoryEntryRef>, 16> Includers;
-  bool BuildSystemModule = false;
   if (!FromDir && !FromFile) {
     FileID FID = getCurrentFileLexer()->getFileID();
     OptionalFileEntryRef FileEnt = SourceMgr.getFileEntryRefForID(FID);
@@ -1009,13 +1004,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     // map file.
     if (!FileEnt) {
       if (FID == SourceMgr.getMainFileID() && MainFileDir) {
-        auto IncludeDir =
-            HeaderInfo.getModuleMap().shouldImportRelativeToBuiltinIncludeDir(
-                Filename, getCurrentModule())
-                ? HeaderInfo.getModuleMap().getBuiltinDir()
-                : MainFileDir;
-        Includers.push_back(std::make_pair(std::nullopt, *IncludeDir));
-        BuildSystemModule = getCurrentModule()->IsSystem;
+        Includers.push_back(std::make_pair(std::nullopt, *MainFileDir));
       } else if ((FileEnt = SourceMgr.getFileEntryRefForID(
                       SourceMgr.getMainFileID()))) {
         auto CWD = FileMgr.getOptionalDirectoryRef(".");
@@ -1046,8 +1035,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     ConstSearchDirIterator TmpFromDir = nullptr;
     while (OptionalFileEntryRef FE = HeaderInfo.LookupFile(
                Filename, FilenameLoc, isAngled, TmpFromDir, &TmpCurDir,
-               Includers, SearchPath, RelativePath, RequestingModule,
-               SuggestedModule, /*IsMapped=*/nullptr,
+               Includers, SearchPath, RelativePath, /*IsMapped=*/nullptr,
                /*IsFrameworkFound=*/nullptr, SkipCache)) {
       // Keep looking as if this file did a #include_next.
       TmpFromDir = TmpCurDir;
@@ -1064,8 +1052,8 @@ OptionalFileEntryRef Preprocessor::LookupFile(
   // Do a standard file entry lookup.
   OptionalFileEntryRef FE = HeaderInfo.LookupFile(
       Filename, FilenameLoc, isAngled, FromDir, &CurDir, Includers, SearchPath,
-      RelativePath, RequestingModule, SuggestedModule, IsMapped,
-      IsFrameworkFound, SkipCache, BuildSystemModule, OpenFile, CacheFailures);
+      RelativePath, IsMapped, IsFrameworkFound, SkipCache, OpenFile,
+      CacheFailures);
   if (FE)
     return FE;
 
@@ -1076,8 +1064,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
   if (IsFileLexer()) {
     if ((CurFileEnt = CurPPLexer->getFileEntry())) {
       if (OptionalFileEntryRef FE = HeaderInfo.LookupSubframeworkHeader(
-              Filename, *CurFileEnt, SearchPath, RelativePath, RequestingModule,
-              SuggestedModule)) {
+              Filename, *CurFileEnt, SearchPath, RelativePath)) {
         return FE;
       }
     }
@@ -1087,8 +1074,7 @@ OptionalFileEntryRef Preprocessor::LookupFile(
     if (IsFileLexer(ISEntry)) {
       if ((CurFileEnt = ISEntry.ThePPLexer->getFileEntry())) {
         if (OptionalFileEntryRef FE = HeaderInfo.LookupSubframeworkHeader(
-                Filename, *CurFileEnt, SearchPath, RelativePath,
-                RequestingModule, SuggestedModule)) {
+                Filename, *CurFileEnt, SearchPath, RelativePath)) {
           return FE;
         }
       }
@@ -1996,32 +1982,16 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
 OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     ConstSearchDirIterator *CurDir, StringRef &Filename,
     SourceLocation FilenameLoc, CharSourceRange FilenameRange,
-    const Token &FilenameTok, bool &IsFrameworkFound, bool &IsMapped, ConstSearchDirIterator LookupFrom,
-    const FileEntry *LookupFromFile, StringRef &LookupFilename,
-    SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
-    ModuleMap::KnownHeader &SuggestedModule, bool isAngled) {
-  auto DiagnoseHeaderInclusion = [&](FileEntryRef FE) {
-    if (LangOpts.AsmPreprocessor)
-      return;
-
-    Module *RequestingModule = getModuleForLocation(
-        FilenameLoc, LangOpts.ModulesValidateTextualHeaderIncludes);
-    bool RequestingModuleIsModuleInterface =
-        !SourceMgr.isInMainFile(FilenameLoc);
-
-    HeaderInfo.getModuleMap().diagnoseHeaderInclusion(
-        RequestingModule, RequestingModuleIsModuleInterface, FilenameLoc,
-        Filename, FE);
-  };
-
+    const Token &FilenameTok, bool &IsFrameworkFound, bool &IsMapped,
+    ConstSearchDirIterator LookupFrom, const FileEntry *LookupFromFile,
+    StringRef &LookupFilename, SmallVectorImpl<char> &RelativePath,
+    SmallVectorImpl<char> &SearchPath, bool isAngled) {
   OptionalFileEntryRef File = LookupFile(
       FilenameLoc, LookupFilename, isAngled, LookupFrom, LookupFromFile, CurDir,
       Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-      &SuggestedModule, &IsMapped, &IsFrameworkFound);
-  if (File) {
-    DiagnoseHeaderInclusion(*File);
+      &IsMapped, &IsFrameworkFound);
+  if (File)
     return File;
-  }
 
   // Give the clients a chance to silently skip this include.
   if (Callbacks && Callbacks->FileNotFound(Filename))
@@ -2037,10 +2007,8 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     OptionalFileEntryRef File = LookupFile(
         FilenameLoc, LookupFilename, false, LookupFrom, LookupFromFile, CurDir,
         Callbacks ? &SearchPath : nullptr, Callbacks ? &RelativePath : nullptr,
-        &SuggestedModule, &IsMapped,
-        /*IsFrameworkFound=*/nullptr);
+        &IsMapped, /*IsFrameworkFound=*/nullptr);
     if (File) {
-      DiagnoseHeaderInclusion(*File);
       Diag(FilenameTok, diag::err_pp_file_not_found_angled_include_not_fatal)
           << Filename << 0
           << FixItHint::CreateReplacement(FilenameRange,
@@ -2068,10 +2036,9 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     OptionalFileEntryRef File = LookupFile(
         FilenameLoc, TypoCorrectionLookupName, isAngled, LookupFrom,
         LookupFromFile, CurDir, Callbacks ? &SearchPath : nullptr,
-        Callbacks ? &RelativePath : nullptr, &SuggestedModule, &IsMapped,
+        Callbacks ? &RelativePath : nullptr, &IsMapped,
         /*IsFrameworkFound=*/nullptr);
     if (File) {
-      DiagnoseHeaderInclusion(*File);
       auto Hint =
           isAngled ? FixItHint::CreateReplacement(
                          FilenameRange, "<" + TypoCorrectionName.str() + ">")
@@ -2174,9 +2141,6 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   ConstSearchDirIterator CurDir = nullptr;
   SmallString<1024> SearchPath;
   SmallString<1024> RelativePath;
-  // We get the raw path only if we have 'Callbacks' to which we later pass
-  // the path.
-  ModuleMap::KnownHeader SuggestedModule;
   SourceLocation FilenameLoc = FilenameTok.getLocation();
   StringRef LookupFilename = Filename;
 
@@ -2194,7 +2158,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   OptionalFileEntryRef File = LookupHeaderIncludeOrImport(
       &CurDir, Filename, FilenameLoc, FilenameRange, FilenameTok,
       IsFrameworkFound, IsMapped, LookupFrom, LookupFromFile,
-      LookupFilename, RelativePath, SearchPath, SuggestedModule, isAngled);
+      LookupFilename, RelativePath, SearchPath, isAngled);
 
   // Should we enter the source file? Set to Skip if the source file is known
   // to have no effect, e.g. if it's got an include guard that is already
@@ -2215,11 +2179,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   if (File)
     FileCharacter = std::max(HeaderInfo.getFileDirFlavor(*File), FileCharacter);
 
-  // If this is a '#import' or an import-declaration, don't re-enter the file.
-  //
-  // FIXME: If we have a suggested module for a '#include', and we've already
-  // visited this file, don't bother entering it again. We know it has no
-  // further effect.
+  // If this is a '#import', don't re-enter the file.
   bool EnterOnce =
       IncludeTok.getIdentifierInfo()->getPPKeywordID() == tok::pp_import;
 
@@ -2229,8 +2189,6 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
   // this file will have no effect.
   if (Action == Enter && File &&
       !HeaderInfo.ShouldEnterIncludeFile(*this, *File, EnterOnce,
-                                         getLangOpts().Modules,
-                                         SuggestedModule.getModule(),
                                          IsFirstIncludeOfFile))
     Action = Skip;
 
@@ -2239,8 +2197,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
     // FIXME: Use a different callback for a pp-import?
     Callbacks->InclusionDirective(
         HashLoc, IncludeTok, LookupFilename, isAngled, FilenameRange, File,
-        SearchPath, RelativePath, SuggestedModule.getModule(),
-        /*ModuleImported=*/false, FileCharacter);
+        SearchPath, RelativePath, FileCharacter);
     if (Action == Skip && File)
       Callbacks->FileSkipped(*File, FilenameTok, FileCharacter);
   }

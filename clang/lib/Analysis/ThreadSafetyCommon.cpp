@@ -37,29 +37,6 @@
 using namespace clang;
 using namespace threadSafety;
 
-// From ThreadSafetyUtil.h
-std::string threadSafety::getSourceLiteralString(const Expr *CE) {
-  switch (CE->getStmtClass()) {
-    case Stmt::IntegerLiteralClass:
-      return toString(cast<IntegerLiteral>(CE)->getValue(), 10, true);
-    case Stmt::StringLiteralClass: {
-      std::string ret("\"");
-      ret += cast<StringLiteral>(CE)->getString();
-      ret += "\"";
-      return ret;
-    }
-    case Stmt::CharacterLiteralClass:
-    case Stmt::CXXNullPtrLiteralExprClass:
-    case Stmt::GNUNullExprClass:
-    case Stmt::CXXBoolLiteralExprClass:
-    case Stmt::FloatingLiteralClass:
-    case Stmt::ImaginaryLiteralClass:
-    case Stmt::ObjCStringLiteralClass:
-    default:
-      return "#lit";
-  }
-}
-
 static constexpr std::pair<StringRef, bool> ClassifyCapabilityFallback{
     /*Kind=*/StringRef("mutex"),
     /*Reentrant=*/false};
@@ -400,8 +377,6 @@ static const ParmVarDecl *getCanonicalParamDecl(const Decl *D, unsigned I) {
 static const ValueDecl *getValueDeclFromSExpr(const til::SExpr *E) {
   if (const auto *V = dyn_cast<til::Variable>(E))
     return V->clangDecl();
-  if (const auto *Ph = dyn_cast<til::Phi>(E))
-    return Ph->clangDecl();
   if (const auto *P = dyn_cast<til::Project>(E))
     return P->clangDecl();
   if (const auto *L = dyn_cast<til::LiteralPtr>(E))
@@ -943,7 +918,6 @@ static void maybeUpdateVD(til::SExpr *E, const ValueDecl *VD) {
 til::SExpr *SExprBuilder::addVarDecl(const ValueDecl *VD, til::SExpr *E) {
   maybeUpdateVD(E, VD);
   LVarIdxMap.insert(std::make_pair(VD, CurrentLVarMap.size()));
-  CurrentLVarMap.makeWritable();
   CurrentLVarMap.push_back(std::make_pair(VD, E));
   return E;
 }
@@ -957,7 +931,6 @@ til::SExpr *SExprBuilder::updateVarDecl(const ValueDecl *VD, til::SExpr *E) {
     til::SExpr *St  = new (Arena) til::Store(Ptr, E);
     return St;
   }
-  CurrentLVarMap.makeWritable();
-  CurrentLVarMap.elem(It->second).second = E;
+  CurrentLVarMap[It->second].second = E;
   return E;
 }

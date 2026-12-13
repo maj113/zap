@@ -52,7 +52,7 @@ library clangAnalysisLifetimeSafety clang/lib/Analysis/LifetimeSafety/ Checker F
     INCLUDES clang/lib/Analysis/LifetimeSafety clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC
     FLAGS linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAnalysis clang/lib/Analysis/ AnalysisDeclContext CFG CFGReachabilityAnalysis
-    CallGraph ConstructionContext Consumed PostOrderCFGView ReachableCode ThreadSafety
+    CallGraph Consumed PostOrderCFGView ReachableCode ThreadSafety
     ThreadSafetyCommon ThreadSafetyTIL UninitializedValues
     INCLUDES clang/lib/Analysis clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables

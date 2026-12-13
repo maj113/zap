@@ -41,10 +41,6 @@ public:
     FileOffset InsertFromRangeOffs;
     unsigned Length;
     bool BeforePrev;
-
-    SourceLocation getFileLocation(SourceManager &SM) const;
-    CharSourceRange getFileRange(SourceManager &SM) const;
-    CharSourceRange getInsertFromRange(SourceManager &SM) const;
   };
 
 private:
@@ -72,15 +68,9 @@ public:
   bool remove(CharSourceRange range);
 
   bool replace(CharSourceRange range, StringRef text);
-  bool replaceWithInner(CharSourceRange range, CharSourceRange innerRange);
 
   bool remove(SourceRange TokenRange) {
     return remove(CharSourceRange::getTokenRange(TokenRange));
-  }
-
-  bool replaceWithInner(SourceRange TokenRange, SourceRange TokenInnerRange) {
-    return replaceWithInner(CharSourceRange::getTokenRange(TokenRange),
-                            CharSourceRange::getTokenRange(TokenInnerRange));
   }
 
   using edit_iterator = SmallVectorImpl<Edit>::const_iterator;

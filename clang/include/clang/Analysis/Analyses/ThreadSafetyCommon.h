@@ -314,12 +314,11 @@ private:
   til::SExpr *translateDeclStmt(const DeclStmt *S, CallingContext *Ctx);
   til::SExpr *translateStmtExpr(const StmtExpr *SE, CallingContext *Ctx);
 
-  // Map from clang local variables to indices in a LVarDefinitionMap.
+  // Map from clang local variables to indices in CurrentLVarMap.
   using LVarIndexMap = llvm::DenseMap<const ValueDecl *, unsigned>;
 
   // Map from local variable indices to SSA variables (or constants).
   using NameVarPair = std::pair<const ValueDecl *, til::SExpr *>;
-  using LVarDefinitionMap = CopyOnWriteVector<NameVarPair>;
 
   til::SExpr *lookupVarDecl(const ValueDecl *VD);
   til::SExpr *addVarDecl(const ValueDecl *VD, til::SExpr *E);
@@ -338,7 +337,7 @@ private:
   // Indices of clang local vars.
   LVarIndexMap LVarIdxMap;
 
-  LVarDefinitionMap CurrentLVarMap;
+  SmallVector<NameVarPair, 0> CurrentLVarMap;
 
   // The closure that captures state required for the lookup; this may be
   // mutable, so we have to save/restore before/after recursive lookups.

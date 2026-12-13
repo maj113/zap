@@ -293,9 +293,6 @@ class HeaderSearch {
 
   /// Keeps track of each lookup performed by LookupFile.
   struct LookupFileCacheInfo {
-    // The requesting module for the lookup we cached.
-    const Module *RequestingModule = nullptr;
-
     /// Starting search directory iterator that the cached search was performed
     /// from. If there is a hit and this value doesn't match the current query,
     /// the cache has to be ignored.
@@ -311,9 +308,7 @@ class HeaderSearch {
     /// Default constructor -- Initialize all members with zero.
     LookupFileCacheInfo() = default;
 
-    void reset(const Module *NewRequestingModule,
-               ConstSearchDirIterator NewStartIt) {
-      RequestingModule = NewRequestingModule;
+    void reset(ConstSearchDirIterator NewStartIt) {
       StartIt = NewStartIt;
       MappedName = nullptr;
     }
@@ -545,10 +540,6 @@ public:
   /// SearchPath at which the file was found. This only differs from the
   /// Filename for framework includes.
   ///
-  /// \param SuggestedModule If non-null, and the file found is semantically
-  /// part of a known module, this will be set to the module that should
-  /// be imported instead of preprocessing/parsing the file found.
-  ///
   /// \param IsMapped If non-null, and the search involved header maps, set to
   /// true.
   ///
@@ -561,10 +552,8 @@ public:
       ConstSearchDirIterator FromDir, ConstSearchDirIterator *CurDir,
       ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
       SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-      Module *RequestingModule, ModuleMap::KnownHeader *SuggestedModule,
       bool *IsMapped, bool *IsFrameworkFound, bool SkipCache = false,
-      bool BuildSystemModule = false, bool OpenFile = true,
-      bool CacheFailures = true);
+      bool OpenFile = true, bool CacheFailures = true);
 
   /// Look up a subframework for the specified \#include file.
   ///
@@ -574,8 +563,7 @@ public:
   /// the FileEntry for the designated file, otherwise return null.
   OptionalFileEntryRef LookupSubframeworkHeader(
       StringRef Filename, FileEntryRef ContextFileEnt,
-      SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-      Module *RequestingModule, ModuleMap::KnownHeader *SuggestedModule);
+      SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath);
 
   /// Look up the specified framework name in our framework cache.
   /// \returns The DirectoryEntry it is in if we know, null otherwise.
@@ -588,12 +576,8 @@ public:
   ///
   /// \return false if \#including the file will have no effect or true
   /// if we should include it.
-  ///
-  /// \param M The module to which `File` belongs (this should usually be the
-  /// SuggestedModule returned by LookupFile/LookupSubframeworkHeader)
   bool ShouldEnterIncludeFile(Preprocessor &PP, FileEntryRef File,
-                              bool isImport, bool ModulesEnabled, Module *M,
-                              bool &IsFirstIncludeOfFile);
+                              bool isImport, bool &IsFirstIncludeOfFile);
 
   /// Return whether the specified file is a normal header,
   /// a system header, or a C++ friendly system header.
@@ -864,37 +848,11 @@ private:
   /// of the given search directory.
   void parseSubdirectoryModuleMaps(DirectoryLookup &SearchDir, bool Load);
 
-  /// Diagnose headers that are a symlink and not covered by a module map.
-  void diagnoseUncoveredSymlink(FileEntryRef File,
-                                ModuleMap::KnownHeader &Module,
-                                const DirectoryEntry *Root);
-
-  /// Find and suggest a usable module for the given file.
-  ///
-  /// \return \c true if the file can be used, \c false if we are not permitted to
-  ///         find this file due to requirements from \p RequestingModule.
-  bool findUsableModuleForHeader(FileEntryRef File, const DirectoryEntry *Root,
-                                 Module *RequestingModule,
-                                 ModuleMap::KnownHeader *SuggestedModule,
-                                 bool IsSystemHeaderDir);
-
-  /// Find and suggest a usable module for the given file, which is part of
-  /// the specified framework.
-  ///
-  /// \return \c true if the file can be used, \c false if we are not permitted to
-  ///         find this file due to requirements from \p RequestingModule.
-  bool findUsableModuleForFrameworkHeader(
-      FileEntryRef File, StringRef FrameworkName, Module *RequestingModule,
-      ModuleMap::KnownHeader *SuggestedModule, bool IsSystemFramework);
-
-  /// Look up the file with the specified name and determine its owning
-  /// module.
-  OptionalFileEntryRef
-  getFileAndSuggestModule(StringRef FileName, SourceLocation IncludeLoc,
-                          const DirectoryEntry *Dir, bool IsSystemHeaderDir,
-                          Module *RequestingModule,
-                          ModuleMap::KnownHeader *SuggestedModule,
-                          bool OpenFile = true, bool CacheFailures = true);
+  /// Look up the file with the specified name, diagnosing unusual errors.
+  OptionalFileEntryRef lookupFileRef(StringRef FileName,
+                                     SourceLocation IncludeLoc,
+                                     bool OpenFile = true,
+                                     bool CacheFailures = true);
 
   /// Cache the result of a successful lookup at the given include location
   /// using the search path at \c HitIt.

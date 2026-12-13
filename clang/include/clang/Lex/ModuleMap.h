@@ -367,11 +367,6 @@ private:
   /// associated with a specific module (e.g. in /usr/include).
   HeadersMap::iterator findKnownHeader(FileEntryRef File);
 
-  /// Warn if a header is owned by multiple top-level modules.
-  void diagnoseDuplicateHeaderOwnership(SourceLocation FilenameLoc,
-                                        StringRef Filename, FileEntryRef File,
-                                        HeadersMap::iterator Known);
-
   /// Searches for a module whose umbrella directory contains \p File.
   ///
   /// \param File The header to search for.
@@ -488,25 +483,6 @@ public:
   /// is not set, all headers are resolved.
   void resolveHeaderDirectives(Module *Mod,
                                std::optional<const FileEntry *> File) const;
-
-  /// Reports errors if a module must not include a specific file.
-  ///
-  /// \param RequestingModule The module including a file.
-  ///
-  /// \param RequestingModuleIsModuleInterface \c true if the inclusion is in
-  ///        the interface of RequestingModule, \c false if it's in the
-  ///        implementation of RequestingModule. Value is ignored and
-  ///        meaningless if RequestingModule is nullptr.
-  ///
-  /// \param FilenameLoc The location of the inclusion's filename.
-  ///
-  /// \param Filename The included filename as written.
-  ///
-  /// \param File The included file.
-  void diagnoseHeaderInclusion(Module *RequestingModule,
-                               bool RequestingModuleIsModuleInterface,
-                               SourceLocation FilenameLoc, StringRef Filename,
-                               FileEntryRef File);
 
   /// Determine whether the given header is part of a module
   /// marked 'unavailable'.
