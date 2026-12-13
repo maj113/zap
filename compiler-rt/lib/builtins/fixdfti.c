@@ -8,7 +8,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
 #define DOUBLE_PRECISION
 #include "fp_lib.h"
 
@@ -18,4 +17,3 @@ typedef tu_int fixuint_t;
 
 COMPILER_RT_ABI ti_int __fixdfti(fp_t a) { return __fixint(a); }
 
-#endif // CRT_HAS_128BIT

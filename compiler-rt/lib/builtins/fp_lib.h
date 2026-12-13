@@ -82,7 +82,7 @@ static __inline void wideMultiply(rep_t a, rep_t b, rep_t *hi, rep_t *lo) {
 #undef hiWord
 
 #elif defined QUAD_PRECISION
-#if defined(CRT_HAS_F128) && defined(CRT_HAS_128BIT)
+#if defined(CRT_HAS_F128)
 typedef uint64_t half_rep_t;
 typedef __uint128_t rep_t;
 typedef __int128_t srep_t;
@@ -98,15 +98,9 @@ typedef tf_float fp_t;
 static __inline int rep_clz(rep_t a) {
   const union {
     __uint128_t ll;
-#if _YUGA_BIG_ENDIAN
-    struct {
-      uint64_t high, low;
-    } s;
-#else
     struct {
       uint64_t low, high;
     } s;
-#endif
   } uu = {.ll = a};
 
   uint64_t word;
@@ -184,7 +178,7 @@ static __inline void wideMultiply(rep_t a, rep_t b, rep_t *hi, rep_t *lo) {
 #endif // defined(CRT_HAS_IEEE_TF)
 #else
 typedef long double fp_t;
-#endif // defined(CRT_HAS_F128) && defined(CRT_HAS_128BIT)
+#endif // defined(CRT_HAS_F128)
 #else
 #error SINGLE_PRECISION, DOUBLE_PRECISION or QUAD_PRECISION must be defined.
 #endif

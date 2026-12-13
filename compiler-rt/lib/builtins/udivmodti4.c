@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns the 128 bit division result by 64 bit. Result must fit in 64 bits.
 // Remainder stored in r.
 // Taken and adjusted from libdivide libdivide_128_div_64_to_64 division
@@ -155,4 +153,3 @@ COMPILER_RT_ABI tu_int __udivmodti4(tu_int a, tu_int b, tu_int *rem) {
   return quotient.all;
 }
 
-#endif // CRT_HAS_128BIT

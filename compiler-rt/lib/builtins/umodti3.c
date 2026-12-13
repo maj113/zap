@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: a % b
 
 COMPILER_RT_ABI tu_int __umodti3(tu_int a, tu_int b) {
@@ -22,4 +20,3 @@ COMPILER_RT_ABI tu_int __umodti3(tu_int a, tu_int b) {
   return r;
 }
 
-#endif // CRT_HAS_128BIT

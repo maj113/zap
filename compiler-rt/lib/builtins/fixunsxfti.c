@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: convert a to a unsigned long long, rounding toward zero.
 //          Negative values all become zero.
 
@@ -41,4 +39,3 @@ COMPILER_RT_ABI tu_int __fixunsxfti(xf_float a) {
   return r;
 }
 
-#endif // CRT_HAS_128BIT

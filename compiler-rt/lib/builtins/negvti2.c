@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: -a
 
 // Effects: aborts if -a overflows
@@ -25,4 +23,3 @@ COMPILER_RT_ABI ti_int __negvti2(ti_int a) {
   return -a;
 }
 
-#endif // CRT_HAS_128BIT

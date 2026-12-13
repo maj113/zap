@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: a / b
 
 #define fixint_t ti_int
@@ -23,4 +21,3 @@
 
 COMPILER_RT_ABI ti_int __divti3(ti_int a, ti_int b) { return __divXi3(a, b); }
 
-#endif // CRT_HAS_128BIT
