@@ -309,10 +309,6 @@ public:
     return false;
   }
 
-  virtual bool isLegalStridedLoadStore(Type *DataType, Align Alignment) const {
-    return false;
-  }
-
   virtual bool
   hasMultiVectorLoadStore(unsigned NumVectors, TTI::MaskSource Mask,
                           VectorType *VectorTy, bool IsStore,

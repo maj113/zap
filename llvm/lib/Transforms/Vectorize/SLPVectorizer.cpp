@@ -176,15 +176,8 @@ class slpvectorizer::BoUpSLP {
   class ShuffleInstructionBuilder;
 
 public:
-  /// If we decide to generate strided load / store, this struct contains all
-  /// the necessary info. It's fields are calculated by analyzeRtStrideCandidate
-  /// and analyzeConstantStrideCandidate. Note that Stride can be given either
-  /// as a SCEV or as a Value if it already exists. To get the stride in bytes,
-  /// StrideVal (or value obtained from StrideSCEV) has to by multiplied by the
-  /// size of element of FixedVectorType.
+  /// The widened vector type an expanded (masked) store writes.
   struct StridedPtrInfo {
-    Value *StrideVal = nullptr;
-    const SCEV *StrideSCEV = nullptr;
     FixedVectorType *Ty = nullptr;
   };
 
@@ -193,7 +186,6 @@ public:
     Gather,
     Vectorize,
     ScatterVectorize,
-    StridedVectorize,
     CompressVectorize,
     BlendedLoadVectorize
   };
@@ -732,76 +724,6 @@ public:
   /// effectively than the base graph.
   bool isTreeNotExtendable() const;
 
-  bool isStridedLoad(ArrayRef<Value *> PointerOps, Type *ScalarTy,
-                     Align Alignment, const int64_t Diff,
-                     const size_t Sz) const;
-
-  /// Returns true for widened strided loads, where each lane of the strided
-  /// load covers a group of consecutive scalars. Reversed widened strided
-  /// loads must be emitted with a positive stride and a reorder shuffle.
-  bool isWidenedStridedLoad(const TreeEntry *E) const;
-
-  /// Return true if an array of scalar loads can be replaced with a strided
-  ///  load (with constant stride).
-  ///
-  ///  It is possible that the load gets "widened". Suppose that originally each
-  ///  load loads `k` bytes and `PointerOps` can be arranged as follows (`%s` is
-  ///  constant): %b + 0 * %s + 0 %b + 0 * %s + 1 %b + 0 * %s + 2
-  ///  ...
-  ///  %b + 0 * %s + (w - 1)
-  ///
-  ///  %b + 1 * %s + 0
-  ///  %b + 1 * %s + 1
-  ///  %b + 1 * %s + 2
-  ///  ...
-  ///  %b + 1 * %s + (w - 1)
-  ///  ...
-  ///
-  ///  %b + (n - 1) * %s + 0
-  ///  %b + (n - 1) * %s + 1
-  ///  %b + (n - 1) * %s + 2
-  ///  ...
-  ///  %b + (n - 1) * %s + (w - 1)
-  ///
-  /// In this case we will generate a strided load of type `<n x (k * w)>`.
-  ///
-  /// \param PointerOps list of pointer arguments of loads.
-  /// \param ElemTy original scalar type of loads.
-  /// \param Alignment alignment of the first load.
-  /// \param SortedIndices is the order of PointerOps as returned by
-  /// `sortPtrAccesses`
-  /// \param Diff Pointer difference between the lowest and the highes pointer
-  /// in `PointerOps` as returned by `getPointersDiff`.
-  /// \param Ptr0 first pointer in `PointersOps`.
-  /// \param PtrN last pointer in `PointersOps`.
-  /// \param SPtrInfo If the function return `true`, it also sets all the fields
-  /// of `SPtrInfo` necessary to generate the strided load later.
-  bool analyzeConstantStrideCandidate(
-      const ArrayRef<Value *> PointerOps, Type *ElemTy, Align Alignment,
-      const SmallVectorImpl<unsigned> &SortedIndices, const int64_t Diff,
-      Value *Ptr0, StridedPtrInfo &SPtrInfo) const;
-
-  /// Return true if an array of scalar loads can be replaced with a strided
-  /// load (with run-time stride).
-  /// \param PointerOps list of pointer arguments of loads.
-  /// \param ScalarTy type of loads.
-  /// \param CommonAlignment common alignement of loads as computed by
-  /// `computeCommonAlignment<LoadInst>`.
-  /// \param SortedIndicies is a list of indicies computed by this function such
-  /// that the sequence `PointerOps[SortedIndices[0]],
-  /// PointerOps[SortedIndicies[1]], ..., PointerOps[SortedIndices[n]]` is
-  /// ordered by the coefficient of the stride. For example, if PointerOps is
-  /// `%base + %stride, %base, %base + 2 * stride` the `SortedIndices` will be
-  /// `[1, 0, 2]`. We follow the convention that if `SortedIndices` has to be
-  /// `0, 1, 2, 3, ...` we return empty vector for `SortedIndicies`.
-  /// \param SPtrInfo If the function return `true`, it also sets all the fields
-  /// of `SPtrInfo` necessary to generate the strided load later.
-  /// \param IsLoad Is this a strided load (true) or strided store (false)
-  bool analyzeRtStrideCandidate(ArrayRef<Value *> PointerOps, Type *ScalarTy,
-                                Align CommonAlignment,
-                                SmallVectorImpl<unsigned> &SortedIndices,
-                                StridedPtrInfo &SPtrInfo, bool IsLoad) const;
-
   /// Checks if the given array of loads can be represented as a vectorized,
   /// scatter or just simple gather.
   /// \param VL list of loads.
@@ -815,7 +737,6 @@ public:
   LoadsState canVectorizeLoads(ArrayRef<Value *> VL, const Value *VL0,
                                SmallVectorImpl<unsigned> &Order,
                                SmallVectorImpl<Value *> &PointerOps,
-                               StridedPtrInfo &SPtrInfo,
                                unsigned *BestVF = nullptr,
                                bool TryRecursiveCheck = true) const;
 
@@ -2695,7 +2616,6 @@ private:
     enum EntryState {
       Vectorize,            ///< The node is regularly vectorized.
       ScatterVectorize,     ///< Masked scatter/gather node.
-      StridedVectorize,     ///< Strided loads (and stores)
       ExpandVectorize,      ///< Masked stores, the values are expanded into
                             ///< a wider vector and vectorized with a mask.
       CompressVectorize,    ///< (Masked) load with compress.
@@ -5498,391 +5418,10 @@ BoUpSLP::findReusedOrderedScalars(const BoUpSLP::TreeEntry &TE,
   return std::move(CurrentOrder);
 }
 
-/// Checks if strided loads can be generated out of \p VL loads with pointers \p
-/// PointerOps:
-/// 1. Target with strided load support is detected.
-/// 2. The number of loads is greater than MinProfitableStridedLoads, or the
-/// potential stride <= MaxProfitableStride and the potential stride is
-/// power-of-2 (to avoid perf regressions for the very small number of loads)
-/// and max distance > number of loads, or potential stride is -1.
-/// 3. The loads are ordered, or number of unordered loads <=
-/// MaxProfitableUnorderedLoads, or loads are in reversed order. (this check is
-/// to avoid extra costs for very expensive shuffles).
-/// 4. Any pointer operand is an instruction with the users outside of the
-/// current graph (for masked gathers extra extractelement instructions
-/// might be required).
-bool BoUpSLP::isStridedLoad(ArrayRef<Value *> PointerOps, Type *ScalarTy,
-                            Align Alignment, const int64_t Diff,
-                            const size_t Sz) const {
-  if (Diff % (Sz - 1) != 0)
-    return false;
-
-  // Try to generate strided load node.
-  auto IsAnyPointerUsedOutGraph =
-      any_of(make_isa_range<Instruction>(PointerOps), [&](Instruction *I) {
-        return any_of(I->users(), [&](User *U) {
-          return !isVectorized(U) && !MustGather.contains(U);
-        });
-      });
-
-  const uint64_t AbsoluteDiff = std::abs(Diff);
-  auto *VecTy = getWidenedType(ScalarTy, Sz);
-  if (IsAnyPointerUsedOutGraph ||
-      (AbsoluteDiff > Sz &&
-       (Sz > Opts.slp_min_strided_loads ||
-        (AbsoluteDiff <= Opts.slp_max_stride * Sz && AbsoluteDiff % Sz == 0 &&
-         has_single_bit(AbsoluteDiff / Sz)))) ||
-      Diff == -(static_cast<int64_t>(Sz) - 1)) {
-    int64_t Stride = Diff / static_cast<int64_t>(Sz - 1);
-    if (Diff != Stride * static_cast<int64_t>(Sz - 1))
-      return false;
-    if (!TTI->isLegalStridedLoadStore(VecTy, Alignment))
-      return false;
-    return true;
-  }
-  return false;
-}
-
-bool BoUpSLP::isWidenedStridedLoad(const TreeEntry *E) const {
-  if (E->State != TreeEntry::StridedVectorize ||
-      E->getOpcode() != Instruction::Load)
-    return false;
-  const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
-  return SPtrInfo.Ty->getNumElements() != E->Scalars.size();
-}
-
-bool BoUpSLP::analyzeConstantStrideCandidate(
-    const ArrayRef<Value *> PointerOps, Type *ScalarTy, Align Alignment,
-    const SmallVectorImpl<unsigned> &SortedIndices, const int64_t Diff,
-    Value *Ptr0, StridedPtrInfo &SPtrInfo) const {
-  const size_t Sz = PointerOps.size();
-  SmallVector<int64_t> SortedOffsetsFromBase(Sz);
-  // Go through `PointerOps` in sorted order and record offsets from
-  // PointerOps[0]. We use PointerOps[0] rather than Ptr0 because
-  // sortPtrAccesses only validates getPointersDiff for pairs relative to
-  // PointerOps[0]. This is safe since only offset differences are used below.
-  for (unsigned I : seq<unsigned>(Sz)) {
-    Value *Ptr =
-        SortedIndices.empty() ? PointerOps[I] : PointerOps[SortedIndices[I]];
-    std::optional<int64_t> Offset =
-        getPointersDiff(ScalarTy, PointerOps[0], ScalarTy, Ptr, *DL, *SE);
-    assert(Offset && "sortPtrAccesses should have validated this pointer");
-    SortedOffsetsFromBase[I] = *Offset;
-  }
-
-  // The code below checks that `SortedOffsetsFromBase` looks as follows:
-  // ```
-  // [
-  //   (e_{0, 0}, e_{0, 1}, ..., e_{0, GroupSize - 1}), // first group
-  //   (e_{1, 0}, e_{1, 1}, ..., e_{1, GroupSize - 1}), // secon group
-  //   ...
-  //   (e_{NumGroups - 1, 0}, e_{NumGroups - 1, 1}, ..., e_{NumGroups - 1,
-  //   GroupSize - 1}), // last group
-  // ]
-  // ```
-  // The distance between consecutive elements within each group should all be
-  // the same `StrideWithinGroup`. The distance between the first elements of
-  // consecutive groups should all be the same `StrideBetweenGroups`.
-
-  int64_t StrideWithinGroup =
-      SortedOffsetsFromBase[1] - SortedOffsetsFromBase[0];
-  // Determine size of the first group. Later we will check that all other
-  // groups have the same size.
-  auto IsEndOfGroupIndex = [=, &SortedOffsetsFromBase](unsigned Idx) {
-    return SortedOffsetsFromBase[Idx] - SortedOffsetsFromBase[Idx - 1] !=
-           StrideWithinGroup;
-  };
-  auto Indices = seq<unsigned>(1, Sz);
-  auto FoundIt = llvm::find_if(Indices, IsEndOfGroupIndex);
-  unsigned GroupSize = FoundIt != Indices.end() ? *FoundIt : Sz;
-
-  unsigned VecSz = Sz;
-  Type *NewScalarTy = ScalarTy;
-
-  // Quick detour: at this point we can say what the type of strided load would
-  // be if all the checks pass. Check if this type is legal for the target.
-  bool NeedsWidening = Sz != GroupSize;
-  const uint64_t UnitBitWidth = DL->getTypeSizeInBits(ScalarTy).getFixedValue();
-  if (NeedsWidening) {
-    if (Sz % GroupSize != 0)
-      return false;
-
-    if (StrideWithinGroup != 1)
-      return false;
-    VecSz = Sz / GroupSize;
-    NewScalarTy = Type::getIntNTy(SE->getContext(), UnitBitWidth * GroupSize);
-  } else if (ScalarTy->isVectorTy()) {
-    NewScalarTy = Type::getIntNTy(SE->getContext(), UnitBitWidth);
-  }
-
-  if (!isStridedLoad(PointerOps, NewScalarTy, Alignment, Diff, VecSz))
-    return false;
-
-  int64_t StrideIntVal = StrideWithinGroup;
-  if (NeedsWidening) {
-    // Continue with checking the "shape" of `SortedOffsetsFromBase`.
-    // Check that the strides between groups are all the same.
-    unsigned CurrentGroupStartIdx = GroupSize;
-    int64_t StrideBetweenGroups =
-        SortedOffsetsFromBase[GroupSize] - SortedOffsetsFromBase[0];
-    StrideIntVal = StrideBetweenGroups;
-    for (; CurrentGroupStartIdx < Sz; CurrentGroupStartIdx += GroupSize) {
-      if (SortedOffsetsFromBase[CurrentGroupStartIdx] -
-              SortedOffsetsFromBase[CurrentGroupStartIdx - GroupSize] !=
-          StrideBetweenGroups)
-        return false;
-    }
-
-    auto CheckGroup = [=](const unsigned StartIdx) -> bool {
-      auto Indices = seq<unsigned>(StartIdx + 1, Sz);
-      auto FoundIt = llvm::find_if(Indices, IsEndOfGroupIndex);
-      unsigned GroupEndIdx = FoundIt != Indices.end() ? *FoundIt : Sz;
-      return GroupEndIdx - StartIdx == GroupSize;
-    };
-    for (unsigned I = 0; I < Sz; I += GroupSize) {
-      if (!CheckGroup(I))
-        return false;
-    }
-  }
-
-  Type *StrideTy = DL->getIndexType(Ptr0->getType());
-  SPtrInfo.StrideVal =
-      ConstantInt::getSigned(StrideTy, StrideIntVal, /*ImplicitTrunc=*/true);
-  SPtrInfo.Ty = cast<FixedVectorType>(getWidenedType(NewScalarTy, VecSz));
-  return true;
-}
-
-bool BoUpSLP::analyzeRtStrideCandidate(ArrayRef<Value *> PointerOps,
-                                       Type *BaseTy, Align CommonAlignment,
-                                       SmallVectorImpl<unsigned> &SortedIndices,
-                                       StridedPtrInfo &SPtrInfo,
-                                       bool IsLoad) const {
-  const unsigned Sz = PointerOps.size();
-  const unsigned MinProfitableStridedOps =
-      IsLoad ? Opts.slp_min_strided_loads : Opts.slp_min_strided_stores;
-  if (Sz * getNumElements(BaseTy) < MinProfitableStridedOps)
-    return false;
-
-  // The element type of the strided access is fixed by the number of distinct
-  // constant offsets the pointers fall into, which has to divide their number.
-  auto GetStridedTy = [&](unsigned NumOffsets) -> FixedVectorType * {
-    Type *NewScalarTy = BaseTy;
-    if (NumOffsets > 1 || BaseTy->isVectorTy())
-      NewScalarTy = Type::getIntNTy(
-          SE->getContext(),
-          DL->getTypeSizeInBits(BaseTy).getFixedValue() * NumOffsets);
-    return dyn_cast<FixedVectorType>(
-        getWidenedType(NewScalarTy, Sz / NumOffsets));
-  };
-  auto IsLegalStridedTy = [&](FixedVectorType *StridedTy) {
-    return StridedTy && TTI->isTypeLegal(StridedTy) &&
-           TTI->isLegalStridedLoadStore(StridedTy, CommonAlignment);
-  };
-  // Determining the offsets below builds SCEVs for every pointer, which is
-  // expensive. Bail out if the target does not support any strided accesses at
-  // all.
-  if (none_of(seq<unsigned>(1, Sz), [&](unsigned NumOffsets) {
-        return Sz % NumOffsets == 0 &&
-               IsLegalStridedTy(GetStridedTy(NumOffsets));
-      }))
-    return false;
-
-  // If each value in `PointerOps` is of the form `%x + Offset` where `Offset`
-  // is constant, we partition `PointerOps` sequence into subsequences of
-  // pointers with the same offset. For each offset we record values from
-  // `PointerOps` and their indicies in `PointerOps`.
-  SmallDenseMap<int64_t, std::pair<SmallVector<Value *>, SmallVector<unsigned>>>
-      OffsetToPointerOpIdxMap;
-  // Track to make sure that only VecSz different stride multiples are consumed
-  // Prevents cases such as:
-  // 1, x + 0, x + 1, 2x + 0 from being recognized as legal RT strided as there
-  // are 2 "0" and 2 "1" offsets and a stride of "x" between both offsets
-  SmallDenseSet<const SCEV *> StrideMultiples;
-  for (auto [Idx, Ptr] : enumerate(PointerOps)) {
-    const SCEV *PtrSCEV = SE->getSCEV(Ptr);
-    if (!PtrSCEV)
-      return false;
-
-    const auto *Add = dyn_cast<SCEVAddExpr>(PtrSCEV);
-    int64_t Offset = 0;
-    const SCEV *StrideMultiple = PtrSCEV;
-    if (Add) {
-      // `Offset` is non-zero.
-      for (int I : seq<int>(Add->getNumOperands())) {
-        const auto *SC = dyn_cast<SCEVConstant>(Add->getOperand(I));
-        if (!SC)
-          continue;
-        Offset = SC->getAPInt().getSExtValue();
-        if (Offset >= std::numeric_limits<int64_t>::max() - 1) {
-          Offset = 0;
-          continue;
-        }
-        StrideMultiple = SE->getMinusSCEV(StrideMultiple, SC);
-        break;
-      }
-    }
-    OffsetToPointerOpIdxMap[Offset].first.push_back(Ptr);
-    OffsetToPointerOpIdxMap[Offset].second.push_back(Idx);
-    StrideMultiples.insert(StrideMultiple);
-  }
-  unsigned NumOffsets = OffsetToPointerOpIdxMap.size();
-
-  // Quick detour: at this point we can say what the type of strided load would
-  // be if all the checks pass. Check if this type is legal for the target.
-  unsigned VecSz = Sz;
-  if (NumOffsets > 1) {
-    if (Sz % NumOffsets != 0)
-      return false;
-    VecSz = Sz / NumOffsets;
-  }
-
-  if (StrideMultiples.size() != VecSz)
-    return false;
-
-  auto *StridedLoadTy = GetStridedTy(NumOffsets);
-  if (!IsLegalStridedTy(StridedLoadTy))
-    return false;
-
-  // Check if the offsets are contiguous and that each group has the required
-  // size.
-  SmallVector<int64_t> SortedOffsetsV(NumOffsets);
-  for (auto [Idx, MapPair] : enumerate(OffsetToPointerOpIdxMap)) {
-    if (MapPair.second.first.size() != VecSz)
-      return false;
-    SortedOffsetsV[Idx] = MapPair.first;
-  }
-  sort(SortedOffsetsV);
-
-  if (NumOffsets > 1) {
-    int64_t BaseBytes = DL->getTypeStoreSize(BaseTy);
-    for (int I : seq<int>(1, SortedOffsetsV.size())) {
-      if (SortedOffsetsV[I] - SortedOffsetsV[I - 1] != BaseBytes)
-        return false;
-    }
-  }
-
-  // Introduce some notation for the explanations below. Let `PointerOps_j`
-  // denote  the subsequence of `PointerOps` with offsets equal to
-  // `SortedOffsetsV[j]`. Let `SortedIndices_j` be a such that the sequence
-  // ```
-  // PointerOps_j[SortedIndices_j[0]],
-  // PointerOps_j[SortedIndices_j[1]],
-  // PointerOps_j[SortedIndices_j[2]],
-  // ...
-  // ```
-  // is sorted. Also, let `IndicesInAllPointerOps_j` be the vector
-  // of indices of the subsequence `PointerOps_j` in all of `PointerOps`,
-  // i.e `PointerOps_j[i] = PointerOps[IndicesInAllPointerOps_j[i]]`.
-  // The entire sorted `PointerOps` looks like this:
-  // ```
-  // PointerOps_0[SortedIndices_0[0]] = PointerOps[IndicesInAllPointerOps_0[0]],
-  // PointerOps_1[SortedIndices_1[0]] = PointerOps[IndicesInAllPointerOps_1[0]],
-  // PointerOps_2[SortedIndices_2[0]] = PointerOps[IndicesInAllPointerOps_2[0]],
-  // ...
-  // PointerOps_(NumOffsets - 1)[SortedIndices_(NumOffsets - 1)[0]] =
-  // PointerOps[IndicesInAllPointerOps_(NumOffsets - 1)[0]],
-  //
-  // PointerOps_0[SortedIndices_0[1]] = PointerOps[IndicesInAllPointerOps_0[1]],
-  // PointerOps_1[SortedIndices_1[1]] = PointerOps[IndicesInAllPointerOps_1[1]],
-  // PointerOps_2[SortedIndices_2[1]] = PointerOps[IndicesInAllPointerOps_2[1]],
-  // ...
-  // PointerOps_(NumOffsets - 1)[SortedIndices_(NumOffsets - 1)[1]] =
-  // PointerOps[IndicesInAllPointerOps_(NumOffsets - 1)[1]],
-  //
-  // PointerOps_0[SortedIndices_0[2]] = PointerOps[IndicesInAllPointerOps_0[2]],
-  // PointerOps_1[SortedIndices_1[2]] = PointerOps[IndicesInAllPointerOps_1[2]],
-  // PointerOps_2[SortedIndices_2[2]] = PointerOps[IndicesInAllPointerOps_2[2]],
-  // ...
-  // PointerOps_(NumOffsets - 1)[SortedIndices_(NumOffsets - 1)[2]] =
-  // PointerOps[IndicesInAllPointerOps_(NumOffsets - 1)[2]],
-  // ...
-  // ...
-  // ...
-  // PointerOps_0[SortedIndices_0[VecSz - 1]] =
-  // PointerOps[IndicesInAllPointerOps_0[VecSz - 1]],
-  // PointerOps_1[SortedIndices_1[VecSz - 1]] =
-  // PointerOps[IndicesInAllPointerOps_1[VecSz - 1]],
-  // PointerOps_2[SortedIndices_2[VecSz - 1]] =
-  // PointerOps[IndicesInAllPointerOps_2[VecSz - 1]],
-  // ...
-  // PointerOps_(NumOffsets - 1)[SortedIndices_(NumOffsets - 1)[VecSz - 1]] =
-  // PointerOps[IndicesInAllPointerOps_(NumOffsets - 1)[VecSz - 1]],
-  // ```
-  // In order to be able to generate a strided load, for each `PointerOps_j`
-  // check that the distance between adjacent pointers are all equal to the same
-  // value (stride).
-  //
-  // As we do that, also calculate SortedIndices. Since we should not modify
-  // `SortedIndices` unless we know that all the checks succeed, record the
-  // indicies into `SortedIndicesDraft`.
-  SmallVector<unsigned> SortedIndicesDraft(Sz);
-
-  // Given sorted indices for a particular offset (as calculated by
-  // calculateRtStride), update the `SortedIndicesDraft` for all of PointerOps.
-  // Let `Offset` be `SortedOffsetsV[OffsetNum]`.
-  // \param `OffsetNum` the index of `Offset` in `SortedOffsetsV`.
-  // \param `IndicesInAllPointerOps` vector of indices of the
-  // subsequence `PointerOps_OffsetNum` in `PointerOps`, i.e. using the above
-  // notation `IndicesInAllPointerOps = IndicesInAllPointerOps_OffsetNum`.
-  // \param `SortedIndicesForOffset = SortedIndices_OffsetNum`
-  auto UpdateSortedIndices =
-      [&](SmallVectorImpl<unsigned> &SortedIndicesForOffset,
-          ArrayRef<unsigned> IndicesInAllPointerOps, const int64_t OffsetNum) {
-        if (SortedIndicesForOffset.empty()) {
-          SortedIndicesForOffset.resize(IndicesInAllPointerOps.size());
-          std::iota(SortedIndicesForOffset.begin(),
-                    SortedIndicesForOffset.end(), 0);
-        }
-        for (const auto [Num, Idx] : enumerate(SortedIndicesForOffset)) {
-          SortedIndicesDraft[Num * NumOffsets + OffsetNum] =
-              IndicesInAllPointerOps[Idx];
-        }
-      };
-
-  int64_t LowestOffset = SortedOffsetsV[0];
-  ArrayRef<Value *> PointerOps0 = OffsetToPointerOpIdxMap[LowestOffset].first;
-
-  SmallVector<unsigned> SortedIndicesForOffset0;
-  const SCEV *Stride0 =
-      calculateRtStride(PointerOps0, BaseTy, *DL, *SE, SortedIndicesForOffset0);
-  if (!Stride0)
-    return false;
-
-  ArrayRef<unsigned> IndicesInAllPointerOps0 =
-      OffsetToPointerOpIdxMap[LowestOffset].second;
-  UpdateSortedIndices(SortedIndicesForOffset0, IndicesInAllPointerOps0, 0);
-
-  // Now that we know what the common stride and coefficients has to be check
-  // the remaining `PointerOps_j`.
-  SmallVector<unsigned> SortedIndicesForOffset;
-  for (int J : seq<int>(1, NumOffsets)) {
-    SortedIndicesForOffset.clear();
-
-    int64_t Offset = SortedOffsetsV[J];
-    ArrayRef<Value *> PointerOpsForOffset =
-        OffsetToPointerOpIdxMap[Offset].first;
-    ArrayRef<unsigned> IndicesInAllPointerOps =
-        OffsetToPointerOpIdxMap[Offset].second;
-    const SCEV *StrideWithinGroup = calculateRtStride(
-        PointerOpsForOffset, BaseTy, *DL, *SE, SortedIndicesForOffset);
-
-    if (!StrideWithinGroup || StrideWithinGroup != Stride0)
-      return false;
-
-    UpdateSortedIndices(SortedIndicesForOffset, IndicesInAllPointerOps, J);
-  }
-
-  SortedIndices.clear();
-  SortedIndices = std::move(SortedIndicesDraft);
-  SPtrInfo.StrideSCEV = Stride0;
-  SPtrInfo.Ty = StridedLoadTy;
-  return true;
-}
-
 BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
     ArrayRef<Value *> VL, const Value *VL0, SmallVectorImpl<unsigned> &Order,
-    SmallVectorImpl<Value *> &PointerOps, StridedPtrInfo &SPtrInfo,
-    unsigned *BestVF, bool TryRecursiveCheck) const {
+    SmallVectorImpl<Value *> &PointerOps, unsigned *BestVF,
+    bool TryRecursiveCheck) const {
   // Check that a vectorized load would load the same memory as a scalar
   // load. For example, we don't want to vectorize loads that are smaller
   // than 8-bit. Even though we have a packed struct {<i2, i2, i2, i2>} LLVM
@@ -5954,10 +5493,6 @@ BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
                                cast<LoadInst>(VL0)->getPointerAddressSpace()))
       return LoadsState::BlendedLoadVectorize;
 
-    if (analyzeRtStrideCandidate(PointerOps, ScalarTy, CommonAlignment, Order,
-                                 SPtrInfo, /*isLoad=*/true))
-      return LoadsState::StridedVectorize;
-
     if (!IsMaskedGatherLegal())
       return LoadsState::Gather;
 
@@ -6003,11 +5538,6 @@ BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
                                            UserIgnoreList);
             }, Cache))
       return LoadsState::CompressVectorize;
-    // Widened strided loads must be legal for every group, not just the first
-    // pointer, which may have a stronger alignment than the remaining loads.
-    if (analyzeConstantStrideCandidate(PointerOps, ScalarTy, CommonAlignment,
-                                       Order, Diff, Ptr0, SPtrInfo))
-      return LoadsState::StridedVectorize;
   }
   if (!IsMaskedGatherLegal())
     return LoadsState::Gather;
@@ -6096,7 +5626,7 @@ BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
         SmallVector<unsigned> Order;
         SmallVector<Value *> PointerOps;
         LoadsState LS = canVectorizeLoads(Slice, Slice.front(), Order,
-                                          PointerOps, SPtrInfo, BestVF,
+                                          PointerOps, BestVF,
                                           /*TryRecursiveCheck=*/false);
         // Check that the sorted loads are consecutive.
         if (LS == LoadsState::Gather) {
@@ -6109,7 +5639,6 @@ BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
         }
         // If need the reorder - consider as high-cost masked gather for now.
         if ((LS == LoadsState::Vectorize ||
-             LS == LoadsState::StridedVectorize ||
              LS == LoadsState::CompressVectorize) &&
             !Order.empty() && !isReverseOrder(Order))
           LS = LoadsState::ScatterVectorize;
@@ -6163,15 +5692,6 @@ BoUpSLP::LoadsState BoUpSLP::canVectorizeLoads(
                            Instruction::Load, SubVecTy, LI0->getAlign(),
                            LI0->getPointerAddressSpace(), CostKind,
                            TTI::getOperandInfo(LI0->getPointerOperand())) +
-                       VectorGEPCost;
-          break;
-        case LoadsState::StridedVectorize:
-          VecLdCost += TTI.getMemIntrinsicInstrCost(
-                           MemIntrinsicCostAttributes(
-                               Intrinsic::experimental_vp_strided_load,
-                               SubVecTy, LI0->getPointerOperand(),
-                               /*VariableMask=*/false, CommonAlignment),
-                           CostKind) +
                        VectorGEPCost;
           break;
         case LoadsState::CompressVectorize:
@@ -6400,14 +5920,8 @@ BoUpSLP::getReorderingData(const TreeEntry &TE, bool TopToBottom,
       return std::nullopt; // No need to reorder.
     return std::move(ResOrder);
   }
-  if (TE.State == TreeEntry::StridedVectorize && !TopToBottom &&
-      (!TE.UserTreeIndex || !TE.UserTreeIndex.UserTE->hasState() ||
-       !Instruction::isBinaryOp(TE.UserTreeIndex.UserTE->getOpcode())) &&
-      (TE.ReorderIndices.empty() || TE.isReverse()))
-    return std::nullopt;
   if (TE.State == TreeEntry::SplitVectorize ||
       ((TE.State == TreeEntry::Vectorize ||
-        TE.State == TreeEntry::StridedVectorize ||
         TE.State == TreeEntry::ExpandVectorize ||
         TE.State == TreeEntry::CompressVectorize ||
         TE.State == TreeEntry::BlendedLoadVectorize) &&
@@ -6624,11 +6138,10 @@ BoUpSLP::getReorderingData(const TreeEntry &TE, bool TopToBottom,
     // extra analysis later, so include such nodes into a special list.
     if (TE.hasState() && TE.getOpcode() == Instruction::Load) {
       SmallVector<Value *> PointerOps;
-      StridedPtrInfo SPtrInfo;
       OrdersType CurrentOrder;
       LoadsState Res = canVectorizeLoads(TE.Scalars, TE.Scalars.front(),
-                                         CurrentOrder, PointerOps, SPtrInfo);
-      if (Res == LoadsState::Vectorize || Res == LoadsState::StridedVectorize ||
+                                         CurrentOrder, PointerOps);
+      if (Res == LoadsState::Vectorize ||
           Res == LoadsState::CompressVectorize ||
           Res == LoadsState::BlendedLoadVectorize)
         return std::move(CurrentOrder);
@@ -6901,7 +6414,6 @@ void BoUpSLP::reorderTopToBottom() {
       }
       VFToOrderedEntries[TE->getVectorFactor()].insert(TE.get());
       if (!(TE->State == TreeEntry::Vectorize ||
-            TE->State == TreeEntry::StridedVectorize ||
             TE->State == TreeEntry::ExpandVectorize ||
             TE->State == TreeEntry::SplitVectorize ||
             TE->State == TreeEntry::CompressVectorize ||
@@ -7079,7 +6591,6 @@ void BoUpSLP::reorderTopToBottom() {
       if ((TE->State == TreeEntry::SplitVectorize &&
            TE->ReuseShuffleIndices.empty()) ||
           ((TE->State == TreeEntry::Vectorize ||
-            TE->State == TreeEntry::StridedVectorize ||
             TE->State == TreeEntry::ExpandVectorize ||
             TE->State == TreeEntry::CompressVectorize ||
             TE->State == TreeEntry::BlendedLoadVectorize) &&
@@ -7135,7 +6646,6 @@ void BoUpSLP::buildReorderableOperands(
     if (any_of(Edges, [I](const std::pair<unsigned, TreeEntry *> &OpData) {
           return OpData.first == I &&
                  (OpData.second->State == TreeEntry::Vectorize ||
-                  OpData.second->State == TreeEntry::StridedVectorize ||
                   OpData.second->State == TreeEntry::ExpandVectorize ||
                   OpData.second->State == TreeEntry::CompressVectorize ||
                   OpData.second->State == TreeEntry::BlendedLoadVectorize ||
@@ -7153,12 +6663,10 @@ void BoUpSLP::buildReorderableOperands(
         continue;
       if (UserTE->getOpcode() == Instruction::Store && I == 1 &&
           (UserTE->State == TreeEntry::Vectorize ||
-           UserTE->State == TreeEntry::StridedVectorize ||
            UserTE->State == TreeEntry::ExpandVectorize))
         continue;
       if (UserTE->getOpcode() == Instruction::Load &&
           (UserTE->State == TreeEntry::Vectorize ||
-           UserTE->State == TreeEntry::StridedVectorize ||
            UserTE->State == TreeEntry::CompressVectorize ||
            UserTE->State == TreeEntry::BlendedLoadVectorize))
         continue;
@@ -7200,7 +6708,6 @@ void BoUpSLP::reorderBottomToTop(bool IgnoreReorder) {
   SmallPtrSet<const TreeEntry *, 4> NonVectorized;
   for (const std::unique_ptr<TreeEntry> &TE : VectorizableTree) {
     if (TE->State != TreeEntry::Vectorize &&
-        TE->State != TreeEntry::StridedVectorize &&
         TE->State != TreeEntry::ExpandVectorize &&
         TE->State != TreeEntry::CompressVectorize &&
         TE->State != TreeEntry::BlendedLoadVectorize &&
@@ -7210,7 +6717,6 @@ void BoUpSLP::reorderBottomToTop(bool IgnoreReorder) {
             getReorderingData(*TE, /*TopToBottom=*/false, IgnoreReorder)) {
       Queue.push(TE.get());
       if (!(TE->State == TreeEntry::Vectorize ||
-            TE->State == TreeEntry::StridedVectorize ||
             TE->State == TreeEntry::ExpandVectorize ||
             TE->State == TreeEntry::CompressVectorize ||
             TE->State == TreeEntry::BlendedLoadVectorize ||
@@ -7241,7 +6747,6 @@ void BoUpSLP::reorderBottomToTop(bool IgnoreReorder) {
     }
     for (TreeEntry *TE : make_filter_range(OrderedOps, [&](TreeEntry *TE) {
            return (TE->State == TreeEntry::Vectorize ||
-                   TE->State == TreeEntry::StridedVectorize ||
                    TE->State == TreeEntry::ExpandVectorize ||
                    TE->State == TreeEntry::CompressVectorize ||
                    TE->State == TreeEntry::BlendedLoadVectorize ||
@@ -7564,7 +7069,6 @@ void BoUpSLP::reorderBottomToTop(bool IgnoreReorder) {
         }
         // Gathers are processed separately.
         if (TE->State != TreeEntry::Vectorize &&
-            TE->State != TreeEntry::StridedVectorize &&
             TE->State != TreeEntry::ExpandVectorize &&
             TE->State != TreeEntry::CompressVectorize &&
             TE->State != TreeEntry::BlendedLoadVectorize &&
@@ -7642,12 +7146,6 @@ void BoUpSLP::reorderBottomToTop(bool IgnoreReorder) {
 }
 
 Instruction *BoUpSLP::getRootEntryInstruction(const TreeEntry &Entry) const {
-  if (Entry.hasState() &&
-      (Entry.getOpcode() == Instruction::Store ||
-       Entry.getOpcode() == Instruction::Load) &&
-      Entry.State == TreeEntry::StridedVectorize && Entry.isReverse() &&
-      !isWidenedStridedLoad(&Entry))
-    return dyn_cast<Instruction>(Entry.Scalars[Entry.ReorderIndices.front()]);
   return Entry.hasState() ? Entry.getMainOp()
                           : dyn_cast<Instruction>(Entry.Scalars.front());
 }
@@ -7810,51 +7308,6 @@ void BoUpSLP::buildExternalUses(
         if (!U)
           break;
       }
-    }
-  }
-
-  // The expansion of the runtime stride may reuse an in-tree instruction with
-  // the matching SCEV, which gets erased upon vectorization. Register an
-  // external use for it to replace the stride operand with the extract.
-  SmallVector<std::pair<const SCEV *, BasicBlock *>> Strides;
-  for (const auto &[StridedTE, SPtrInfo] : TreeEntryToStridedPtrInfoMap)
-    if (SPtrInfo.StrideSCEV && !SPtrInfo.StrideVal &&
-        !DeletedNodes.contains(StridedTE) &&
-        !TransformedToGatherNodes.contains(StridedTE))
-      Strides.emplace_back(SPtrInfo.StrideSCEV,
-                           StridedTE->getMainOp()->getParent());
-  if (Strides.empty())
-    return;
-  for (const std::unique_ptr<TreeEntry> &TEPtr : VectorizableTree) {
-    TreeEntry *Entry = TEPtr.get();
-    if (Entry->isGather() || Entry->State == TreeEntry::SplitVectorize ||
-        DeletedNodes.contains(Entry) ||
-        TransformedToGatherNodes.contains(Entry))
-      continue;
-    for (Instruction *Scalar : make_isa_range<Instruction>(Entry->Scalars)) {
-      if (Entry->isCopyableElement(Scalar) ||
-          !SE->isSCEVable(Scalar->getType()))
-        continue;
-      const SCEV *ScalarSCEV = SE->getSCEV(Scalar);
-      if (isa<SCEVConstant>(ScalarSCEV) ||
-          none_of(Strides, [&](const auto &Stride) {
-            return DT->dominates(Scalar, Stride.second->getTerminator()) &&
-                   SCEVExprContains(Stride.first, [ScalarSCEV](const SCEV *S) {
-                     return S == ScalarSCEV;
-                   });
-          }))
-        continue;
-      auto It = ScalarToExtUses.find(Scalar);
-      if (It != ScalarToExtUses.end()) {
-        // Replace all uses: the stride operand is emitted later, during the
-        // codegen.
-        ExternalUses[It->second].User = nullptr;
-        continue;
-      }
-      unsigned FoundLane = Entry->findLaneForValue(Scalar);
-      ScalarToExtUses.try_emplace(Scalar, ExternalUses.size());
-      ExternalUses.emplace_back(Scalar, nullptr, *Entry, FoundLane);
-      ExternalUsesWithNonUsers.insert(Scalar);
     }
   }
 }
@@ -8285,9 +7738,8 @@ void BoUpSLP::tryToVectorizeGatheredLoads(
           // Try to build vector load.
           ArrayRef<Value *> Values(
               reinterpret_cast<Value *const *>(Slice.begin()), Slice.size());
-          StridedPtrInfo SPtrInfo;
           LoadsState LS = canVectorizeLoads(Values, Slice.front(), CurrentOrder,
-                                            PointerOps, SPtrInfo, &BestVF);
+                                            PointerOps, &BestVF);
           if (LS != LoadsState::Gather ||
               (BestVF > 1 && static_cast<unsigned>(NumElts) == 2 * BestVF)) {
             if (LS == LoadsState::ScatterVectorize) {
@@ -8481,7 +7933,6 @@ void BoUpSLP::tryToVectorizeGatheredLoads(
                 unsigned VF = *CommonVF;
                 OrdersType Order;
                 SmallVector<Value *> PointerOps;
-                StridedPtrInfo SPtrInfo;
                 // Segmented load detected - vectorize at maximum vector factor.
                 if (InterleaveFactor <= Slice.size() &&
                     TTI.isLegalInterleavedAccessType(
@@ -8491,8 +7942,8 @@ void BoUpSLP::tryToVectorizeGatheredLoads(
                         cast<LoadInst>(Slice.front())->getAlign(),
                         cast<LoadInst>(Slice.front())
                             ->getPointerAddressSpace()) &&
-                    canVectorizeLoads(Slice, Slice.front(), Order, PointerOps,
-                                      SPtrInfo) == LoadsState::Vectorize) {
+                    canVectorizeLoads(Slice, Slice.front(), Order,
+                                      PointerOps) == LoadsState::Vectorize) {
                   UserMaxVF = InterleaveFactor * VF;
                 } else {
                   InterleaveFactor = 0;
@@ -8514,9 +7965,8 @@ void BoUpSLP::tryToVectorizeGatheredLoads(
                            ArrayRef<Value *> VL = TE.Scalars;
                            OrdersType Order;
                            SmallVector<Value *> PointerOps;
-                           StridedPtrInfo SPtrInfo;
                            LoadsState State = canVectorizeLoads(
-                               VL, VL.front(), Order, PointerOps, SPtrInfo);
+                               VL, VL.front(), Order, PointerOps);
                            if (State == LoadsState::ScatterVectorize ||
                                State == LoadsState::CompressVectorize ||
                                State == LoadsState::BlendedLoadVectorize)
@@ -8535,11 +7985,11 @@ void BoUpSLP::tryToVectorizeGatheredLoads(
                          [&, Slice = Slice](unsigned Idx) {
                            OrdersType Order;
                            SmallVector<Value *> PointerOps;
-                           StridedPtrInfo SPtrInfo;
                            return canVectorizeLoads(
                                       Slice.slice(Idx * UserMaxVF, UserMaxVF),
-                                      Slice[Idx * UserMaxVF], Order, PointerOps,
-                                      SPtrInfo) == LoadsState::ScatterVectorize;
+                                      Slice[Idx * UserMaxVF], Order,
+                                      PointerOps) ==
+                                  LoadsState::ScatterVectorize;
                          }))
                 UserMaxVF = MaxVF;
               if (Slice.size() != ConsecutiveNodesSize)
@@ -8911,7 +8361,7 @@ BoUpSLP::TreeEntry::EntryState BoUpSLP::getScalarsVectorizationState(
       });
     };
     LoadsState LS =
-        canVectorizeLoads(VL, VL0, CurrentOrder, PointerOps, SPtrInfo);
+        canVectorizeLoads(VL, VL0, CurrentOrder, PointerOps);
     // The copyable loads from the predecessor block are covered only by the
     // consecutive wide load in the successor block.
     for (auto *LI : make_isa_range<LoadInst>(VL))
@@ -8938,14 +8388,6 @@ BoUpSLP::TreeEntry::EntryState BoUpSLP::getScalarsVectorizationState(
       }
       return IsGatheredNode() ? TreeEntry::NeedToGather
                               : TreeEntry::ScatterVectorize;
-    case LoadsState::StridedVectorize:
-      if (!IsGraphTransformMode && VectorizableTree.size() > 1) {
-        // Delay slow vectorized nodes for better vectorization attempts.
-        LoadEntriesToVectorize.insert(VectorizableTree.size());
-        return TreeEntry::NeedToGather;
-      }
-      return IsGatheredNode() ? TreeEntry::NeedToGather
-                              : TreeEntry::StridedVectorize;
     case LoadsState::BlendedLoadVectorize:
       if (!IsGraphTransformMode && VectorizableTree.size() > 1) {
         // Delay slow vectorized nodes for better vectorization attempts.
@@ -9396,15 +8838,12 @@ static bool tryToFindDuplicates(const VectorizeOptions &Opts,
       assert(S && S.getOpcode() == Instruction::Load && "Expected load.");
       BoUpSLP::OrdersType Order;
       SmallVector<Value *> PointerOps;
-      BoUpSLP::StridedPtrInfo SPtrInfo;
-      return R.canVectorizeLoads(Loads, S.getMainOp(), Order, PointerOps,
-                                 SPtrInfo);
+      return R.canVectorizeLoads(Loads, S.getMainOp(), Order, PointerOps);
     };
     auto CheckLoads = [&](ArrayRef<Value *> Loads, bool IncludeGather) {
       BoUpSLP::LoadsState Res = GetLoadsState(Loads);
       return (IncludeGather && Res == BoUpSLP::LoadsState::Gather) ||
              Res == BoUpSLP::LoadsState::ScatterVectorize ||
-             Res == BoUpSLP::LoadsState::StridedVectorize ||
              Res == BoUpSLP::LoadsState::CompressVectorize ||
              Res == BoUpSLP::LoadsState::BlendedLoadVectorize;
     };
@@ -11556,9 +10995,8 @@ getReassocColumnsQuality(ArrayRef<BoUpSLP::ValueList> Columns, const BoUpSLP &R,
     if (all_of(Col, IsaPred<LoadInst>)) {
       BoUpSLP::OrdersType Order;
       SmallVector<Value *> PointerOps;
-      BoUpSLP::StridedPtrInfo SPtrInfo;
       BoUpSLP::LoadsState LS =
-          R.canVectorizeLoads(Col, Col.front(), Order, PointerOps, SPtrInfo);
+          R.canVectorizeLoads(Col, Col.front(), Order, PointerOps);
       if (LS == BoUpSLP::LoadsState::Vectorize)
         ++NumConsecutiveLoadCols;
       else if (LS != BoUpSLP::LoadsState::Gather)
@@ -12043,12 +11481,6 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
         TE = newTreeEntry(VL, TreeEntry::CompressVectorize, Bundle, S,
                           UserTreeIdx, ReuseShuffleIndices, CurrentOrder);
         break;
-      case TreeEntry::StridedVectorize:
-        // Vectorizing non-consecutive loads with `llvm.masked.gather`.
-        TE = newTreeEntry(VL, TreeEntry::StridedVectorize, Bundle, S,
-                          UserTreeIdx, ReuseShuffleIndices, CurrentOrder);
-        TreeEntryToStridedPtrInfoMap[TE] = SPtrInfo;
-        break;
       case TreeEntry::ScatterVectorize:
         // Vectorizing non-consecutive loads with `llvm.masked.gather`.
         TE = newTreeEntry(VL, TreeEntry::ScatterVectorize, Bundle, S,
@@ -12282,15 +11714,6 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
     case Instruction::Store: {
       assert(CurrentOrder.empty() &&
              "Expected ordered store during tree building");
-      if (State == TreeEntry::StridedVectorize) {
-        TreeEntry *TE =
-            newTreeEntry(VL, TreeEntry::StridedVectorize, Bundle, S,
-                         UserTreeIdx, ReuseShuffleIndices, CurrentOrder);
-        TreeEntryToStridedPtrInfoMap[TE] = SPtrInfo;
-        TE->setOperands(Operands);
-        buildTreeRec(TE->getOperand(0), Depth + 1, {TE, 0});
-        return;
-      }
       if (State == TreeEntry::ExpandVectorize) {
         assert(ReuseShuffleIndices.empty() &&
                "Expected no reuse shuffle for an expanded masked store.");
@@ -14018,11 +13441,9 @@ void BoUpSLP::transformNodes() {
               if (S.getOpcode() == Instruction::Load) {
                 OrdersType Order;
                 SmallVector<Value *> PointerOps;
-                StridedPtrInfo SPtrInfo;
                 LoadsState Res = canVectorizeLoads(Slice, Slice.front(), Order,
-                                                   PointerOps, SPtrInfo);
-                AllStrided &= Res == LoadsState::StridedVectorize ||
-                              Res == LoadsState::ScatterVectorize ||
+                                                   PointerOps);
+                AllStrided &= Res == LoadsState::ScatterVectorize ||
                               Res == LoadsState::Gather;
                 // Do not vectorize gathers.
                 if (Res == LoadsState::ScatterVectorize ||
@@ -14103,52 +13524,6 @@ void BoUpSLP::transformNodes() {
     if (!E.hasState())
       continue;
     switch (E.getOpcode()) {
-    case Instruction::Load: {
-      // No need to reorder masked gather loads, just reorder the scalar
-      // operands.
-      // Lanes without a load would break the common alignment below.
-      if (E.State != TreeEntry::Vectorize ||
-          any_of(E.Scalars, IsaPred<UndefValue>))
-        break;
-      Type *ScalarTy = E.getMainOp()->getType();
-      auto *VecTy =
-          cast<FixedVectorType>(getWidenedType(ScalarTy, E.Scalars.size()));
-      Align CommonAlignment = computeCommonAlignment<LoadInst>(E.Scalars);
-      // Check if profitable to represent consecutive load + reverse as strided
-      // load with stride -1.
-      if (E.isReverse() &&
-          TTI->isLegalStridedLoadStore(VecTy, CommonAlignment)) {
-        SmallVector<int> Mask;
-        inversePermutation(E.ReorderIndices, Mask);
-        auto *BaseLI = cast<LoadInst>(E.Scalars.back());
-        InstructionCost OriginalVecCost =
-            TTI->getMemoryOpCost(
-                Instruction::Load, VecTy, BaseLI->getAlign(),
-                BaseLI->getPointerAddressSpace(), CostKind,
-                TTI::getOperandInfo(BaseLI->getPointerOperand())) +
-            getShuffleCost(*TTI, TTI::SK_Reverse, VecTy, CostKind, Mask);
-        Type *StrideTy = DL->getIndexType(BaseLI->getPointerOperandType());
-        InstructionCost StridedCost = TTI->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(
-                Intrinsic::experimental_vp_strided_load, VecTy,
-                BaseLI->getPointerOperand(),
-                /*VariableMask=*/false, CommonAlignment, BaseLI,
-                ConstantInt::getSigned(
-                    StrideTy,
-                    -static_cast<int64_t>(DL->getTypeAllocSize(ScalarTy)))),
-            CostKind);
-        if (StridedCost < OriginalVecCost) {
-          // Strided load is more profitable than consecutive load + reverse -
-          // transform the node to strided load.
-          StridedPtrInfo SPtrInfo;
-          SPtrInfo.StrideVal = ConstantInt::get(StrideTy, 1);
-          SPtrInfo.Ty = VecTy;
-          TreeEntryToStridedPtrInfoMap[&E] = SPtrInfo;
-          E.State = TreeEntry::StridedVectorize;
-        }
-      }
-      break;
-    }
     case Instruction::Store: {
       if (E.State == TreeEntry::ExpandVectorize)
         break;
@@ -14156,39 +13531,7 @@ void BoUpSLP::transformNodes() {
           cast<StoreInst>(E.getMainOp())->getValueOperand()->getType();
       auto *VecTy =
           cast<FixedVectorType>(getWidenedType(ScalarTy, E.Scalars.size()));
-      Align CommonAlignment = computeCommonAlignment<StoreInst>(E.Scalars);
-      // Check if profitable to represent consecutive load + reverse as strided
-      // load with stride -1.
-      if (E.isReverse() &&
-          TTI->isLegalStridedLoadStore(VecTy, CommonAlignment)) {
-        SmallVector<int> Mask;
-        inversePermutation(E.ReorderIndices, Mask);
-        auto *BaseSI = cast<StoreInst>(E.Scalars.back());
-        InstructionCost OriginalVecCost =
-            TTI->getMemoryOpCost(Instruction::Store, VecTy, BaseSI->getAlign(),
-                                 BaseSI->getPointerAddressSpace(), CostKind,
-                                 TTI::getOperandInfo(E.getOperand(0))) +
-            getShuffleCost(*TTI, TTI::SK_Reverse, VecTy, CostKind, Mask);
-        Type *StrideTy = DL->getIndexType(BaseSI->getPointerOperandType());
-        InstructionCost StridedCost = TTI->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(
-                Intrinsic::experimental_vp_strided_store, VecTy,
-                BaseSI->getPointerOperand(),
-                /*VariableMask=*/false, CommonAlignment, BaseSI,
-                ConstantInt::getSigned(
-                    StrideTy,
-                    -static_cast<int64_t>(DL->getTypeAllocSize(ScalarTy)))),
-            CostKind);
-        if (StridedCost < OriginalVecCost) {
-          // Strided store is more profitable than reverse + consecutive store -
-          // transform the node to strided store.
-          E.State = TreeEntry::StridedVectorize;
-          StridedPtrInfo SPtrInfo;
-          SPtrInfo.StrideVal = ConstantInt::getSigned(StrideTy, -1);
-          SPtrInfo.Ty = VecTy;
-          TreeEntryToStridedPtrInfoMap[&E] = SPtrInfo;
-        }
-      } else if (!E.ReorderIndices.empty()) {
+      if (!E.ReorderIndices.empty()) {
         // Check for interleaved stores.
         auto IsInterleaveMask = [&, &TTI = *TTI](ArrayRef<int> Mask) {
           auto *BaseSI = cast<StoreInst>(E.Scalars.front());
@@ -15571,8 +14914,7 @@ const BoUpSLP::TreeEntry *BoUpSLP::getOperandEntry(const TreeEntry *E,
 }
 
 TTI::CastContextHint BoUpSLP::getCastContextHint(const TreeEntry &TE) const {
-  if (TE.State == TreeEntry::ScatterVectorize ||
-      TE.State == TreeEntry::StridedVectorize)
+  if (TE.State == TreeEntry::ScatterVectorize)
     return TTI::CastContextHint::GatherScatter;
   if (TE.State == TreeEntry::CompressVectorize ||
       TE.State == TreeEntry::BlendedLoadVectorize)
@@ -15989,9 +15331,7 @@ BoUpSLP::getEntryCost(const TreeEntry *E, ArrayRef<Value *> VectorizedVals,
   }
   InstructionCost CommonCost = 0;
   SmallVector<int> Mask;
-  if (!E->ReorderIndices.empty() && E->State != TreeEntry::CompressVectorize &&
-      (E->State != TreeEntry::StridedVectorize || !E->isReverse() ||
-       isWidenedStridedLoad(E))) {
+  if (!E->ReorderIndices.empty() && E->State != TreeEntry::CompressVectorize) {
     SmallVector<int> NewMask;
     if (E->getOpcode() == Instruction::Store) {
       // For stores the order is actually a mask.
@@ -16013,7 +15353,6 @@ BoUpSLP::getEntryCost(const TreeEntry *E, ArrayRef<Value *> VectorizedVals,
   }
   assert((E->State == TreeEntry::Vectorize ||
           E->State == TreeEntry::ScatterVectorize ||
-          E->State == TreeEntry::StridedVectorize ||
           E->State == TreeEntry::ExpandVectorize ||
           E->State == TreeEntry::CompressVectorize ||
           E->State == TreeEntry::BlendedLoadVectorize) &&
@@ -16148,11 +15487,10 @@ BoUpSLP::getEntryCost(const TreeEntry *E, ArrayRef<Value *> VectorizedVals,
   // Negative value means vectorizing is profitable.
   auto GetGEPCostDiff = [=](ArrayRef<Value *> Ptrs, Value *BasePtr) {
     assert((E->State == TreeEntry::Vectorize ||
-            E->State == TreeEntry::StridedVectorize ||
             E->State == TreeEntry::ExpandVectorize ||
             E->State == TreeEntry::CompressVectorize) &&
-           "Entry state expected to be Vectorize, StridedVectorize, "
-           "ExpandVectorize or CompressVectorize here.");
+           "Entry state expected to be Vectorize, ExpandVectorize or "
+           "CompressVectorize here.");
     InstructionCost ScalarCost = 0;
     InstructionCost VecCost = 0;
     std::tie(ScalarCost, VecCost) =
@@ -17094,28 +16432,6 @@ BoUpSLP::getEntryCost(const TreeEntry *E, ArrayRef<Value *> VectorizedVals,
               TTI::getOperandInfo(FirstLI->getPointerOperand()));
         }
         break;
-      case TreeEntry::StridedVectorize: {
-        const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
-        FixedVectorType *StridedLoadTy = SPtrInfo.Ty;
-        assert(StridedLoadTy && "Missing StridedPointerInfo for tree entry.");
-        Align CommonAlignment =
-            computeCommonAlignment<LoadInst>(UniqueValues.getArrayRef());
-        bool IsReverse = E->isReverse() && !isWidenedStridedLoad(E);
-        Value *Stride = getStrideBytesIfConstant(SPtrInfo.StrideVal, ScalarTy,
-                                                 *DL, IsReverse);
-        VecLdCost = TTI->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(Intrinsic::experimental_vp_strided_load,
-                                       StridedLoadTy, LI0->getPointerOperand(),
-                                       /*VariableMask=*/false, CommonAlignment,
-                                       /*I=*/nullptr, Stride),
-            CostKind);
-        if (StridedLoadTy != VecTy)
-          VecLdCost +=
-              getWidenedStridedCastCost(*TTI, StridedLoadTy, VecTy, *DL,
-                                        getCastContextHint(*E), CostKind);
-
-        break;
-      }
       case TreeEntry::CompressVectorize: {
         bool IsMasked;
         unsigned InterleaveFactor;
@@ -17220,26 +16536,7 @@ BoUpSLP::getEntryCost(const TreeEntry *E, ArrayRef<Value *> VectorizedVals,
     auto GetVectorCost = [=](InstructionCost CommonCost) {
       // We know that we can merge the stores. Calculate the cost.
       InstructionCost VecStCost;
-      if (E->State == TreeEntry::StridedVectorize) {
-        const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
-        FixedVectorType *StridedStoreTy = SPtrInfo.Ty;
-        assert(StridedStoreTy && "Missing StridedPointerInfo for tree entry.");
-        Align CommonAlignment =
-            computeCommonAlignment<StoreInst>(UniqueValues.getArrayRef());
-        Value *Stride =
-            getStrideBytesIfConstant(SPtrInfo.StrideVal, ScalarTy, *DL);
-        VecStCost = TTI->getMemIntrinsicInstrCost(
-            MemIntrinsicCostAttributes(Intrinsic::experimental_vp_strided_store,
-                                       StridedStoreTy,
-                                       BaseSI->getPointerOperand(),
-                                       /*VariableMask=*/false, CommonAlignment,
-                                       /*I=*/nullptr, Stride),
-            CostKind);
-        if (StridedStoreTy != VecTy)
-          VecStCost +=
-              getWidenedStridedCastCost(*TTI, VecTy, StridedStoreTy, *DL,
-                                        getCastContextHint(*E), CostKind);
-      } else if (E->State == TreeEntry::ExpandVectorize) {
+      if (E->State == TreeEntry::ExpandVectorize) {
         const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
         FixedVectorType *MaskedStoreTy = SPtrInfo.Ty;
         assert(MaskedStoreTy && "Missing StridedPointerInfo for tree entry.");
@@ -17254,7 +16551,7 @@ BoUpSLP::getEntryCost(const TreeEntry *E, ArrayRef<Value *> VectorizedVals,
             CostKind);
       } else {
         assert(E->State == TreeEntry::Vectorize &&
-               "Expected either strided, consecutive, or expanded stores.");
+               "Expected either consecutive or expanded stores.");
         if (unsigned Factor = E->getInterleaveFactor()) {
           assert(E->ReuseShuffleIndices.empty() && !E->ReorderIndices.empty() &&
                  "No reused shuffles expected");
@@ -17545,7 +16842,6 @@ bool BoUpSLP::isFullyVectorizableTinyTree(bool ForReduction) const {
   // We only handle trees of heights 1 and 2.
   if (VectorizableTree.size() == 1 &&
       (VectorizableTree[0]->State == TreeEntry::Vectorize ||
-       VectorizableTree[0]->State == TreeEntry::StridedVectorize ||
        VectorizableTree[0]->State == TreeEntry::ExpandVectorize ||
        VectorizableTree[0]->State == TreeEntry::CompressVectorize ||
        VectorizableTree[0]->State == TreeEntry::BlendedLoadVectorize ||
@@ -17571,7 +16867,6 @@ bool BoUpSLP::isFullyVectorizableTinyTree(bool ForReduction) const {
   if (VectorizableTree[0]->isGather() ||
       (VectorizableTree[1]->isGather() &&
        VectorizableTree[0]->State != TreeEntry::ScatterVectorize &&
-       VectorizableTree[0]->State != TreeEntry::StridedVectorize &&
        VectorizableTree[0]->State != TreeEntry::ExpandVectorize &&
        VectorizableTree[0]->State != TreeEntry::CompressVectorize &&
        VectorizableTree[0]->State != TreeEntry::BlendedLoadVectorize))
@@ -19084,9 +18379,7 @@ BoUpSLP::calculateTreeCostAndTrimNonProfitable(ArrayRef<Value *> VectorizedVals,
         /*Insert=*/true, /*Extract=*/false, CostKind);
     SmallVector<int> Mask;
     if (!TE->ReorderIndices.empty() &&
-        TE->State != TreeEntry::CompressVectorize &&
-        (TE->State != TreeEntry::StridedVectorize || !TE->isReverse() ||
-         isWidenedStridedLoad(TE))) {
+        TE->State != TreeEntry::CompressVectorize) {
       SmallVector<int> NewMask;
       if (TE->getOpcode() == Instruction::Store) {
         // For stores the order is actually a mask.
@@ -22958,7 +22251,6 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
     return Vec;
   }
 
-  bool IsReverseOrder = E->isReverse() && !isWidenedStridedLoad(E);
   auto FinalShuffle = [&](Value *V, const TreeEntry *E) {
     if (isa<StructType>(ScalarTy)) {
       // TODO: Reordering of struct types is not supported.
@@ -22969,12 +22261,10 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
       return V;
     }
     ShuffleInstructionBuilder ShuffleBuilder(ScalarTy, Builder, *this);
-    if ((E->State == TreeEntry::StridedVectorize && IsReverseOrder) ||
-        E->State == TreeEntry::CompressVectorize) {
+    if (E->State == TreeEntry::CompressVectorize) {
       ShuffleBuilder.addOrdered(V, {});
     } else if (E->getOpcode() == Instruction::Store &&
                (E->State == TreeEntry::Vectorize ||
-                E->State == TreeEntry::StridedVectorize ||
                 E->State == TreeEntry::ExpandVectorize)) {
       ArrayRef<int> Mask =
           ArrayRef(reinterpret_cast<const int *>(E->ReorderIndices.begin()),
@@ -24140,7 +23430,6 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
 
       LoadInst *LI = cast<LoadInst>(VL0);
       Instruction *NewLI;
-      FixedVectorType *StridedLoadTy = nullptr;
       Value *PO = LI->getPointerOperand();
       if (E->State == TreeEntry::Vectorize) {
         LI = E->getFirstLoad();
@@ -24172,44 +23461,6 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
         // TODO: include this cost into CommonCost.
         NewLI =
             cast<Instruction>(Builder.CreateShuffleVector(NewLI, CompressMask));
-      } else if (E->State == TreeEntry::StridedVectorize) {
-        Value *Ptr0 = cast<LoadInst>(E->Scalars.front())->getPointerOperand();
-        Value *PtrN = cast<LoadInst>(E->Scalars.back())->getPointerOperand();
-        PO = IsReverseOrder ? PtrN : Ptr0;
-        Type *StrideTy = DL->getIndexType(PO->getType());
-        Value *StrideVal;
-        const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
-        StridedLoadTy = SPtrInfo.Ty;
-        assert(StridedLoadTy && "Missing StridedPointerInfo for tree entry.");
-        unsigned StridedLoadEC =
-            StridedLoadTy->getElementCount().getKnownMinValue();
-
-        Value *Stride = SPtrInfo.StrideVal;
-        if (!Stride) {
-          const SCEV *StrideSCEV = SPtrInfo.StrideSCEV;
-          assert(StrideSCEV && "Neither StrideVal nor StrideSCEV were set.");
-          SCEVExpander Expander(*SE, "strided-load-vec");
-          Stride = Expander.expandCodeFor(StrideSCEV, StrideSCEV->getType(),
-                                          &*Builder.GetInsertPoint());
-        }
-        Value *NewStride =
-            Builder.CreateIntCast(Stride, StrideTy, /*isSigned=*/true);
-        StrideVal = Builder.CreateMul(
-            NewStride, ConstantInt::getSigned(
-                           StrideTy, (IsReverseOrder ? -1 : 1) *
-                                         static_cast<int>(
-                                             DL->getTypeAllocSize(ScalarTy))));
-        Align CommonAlignment = computeCommonAlignment<LoadInst>(E->Scalars);
-        auto *Inst = Builder.CreateIntrinsicWithoutFolding(
-            Intrinsic::experimental_vp_strided_load,
-            {StridedLoadTy, PO->getType(), StrideTy},
-            {PO, StrideVal,
-             Builder.getAllOnesMask(ElementCount::getFixed(StridedLoadEC)),
-             Builder.getInt32(StridedLoadEC)});
-        Inst->addParamAttr(
-            /*ArgNo=*/0,
-            Attribute::getWithAlignment(Inst->getContext(), CommonAlignment));
-        NewLI = Inst;
       } else if (E->State == TreeEntry::BlendedLoadVectorize) {
         // Two masked loads from the candidate bases, blended by the vectorized
         // per-lane condition operand. E->Scalars stays in natural lane order,
@@ -24245,8 +23496,6 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
                      ? NewLI
                      : PropagateIRFlags(NewLI);
 
-      if (StridedLoadTy != VecTy)
-        V = createWidenedStridedCast(Builder, V, VecTy, *DL);
       // The memory of the undef and poison lanes may hold poison, but these
       // lanes may be used, so they must not be poison.
       if (HasUndefLanes)
@@ -24270,7 +23519,9 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
       Instruction *ST;
       if (E->State == TreeEntry::Vectorize) {
         ST = Builder.CreateAlignedStore(VecValue, Ptr, SI->getAlign());
-      } else if (E->State == TreeEntry::ExpandVectorize) {
+      } else {
+        assert(E->State == TreeEntry::ExpandVectorize &&
+               "Expected either masked or consecutive stores.");
         const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
         FixedVectorType *StridedStoreTy = SPtrInfo.Ty;
         assert(StridedStoreTy && "Missing StridedPointerInfo for tree entry.");
@@ -24290,43 +23541,6 @@ Value *BoUpSLP::vectorizeTree(TreeEntry *E) {
             MaskValues[I] = ConstantInt::getTrue(VecTy->getContext());
         ST = Builder.CreateMaskedStore(VecValue, BasePtr, CommonAlignment,
                                        ConstantVector::get(MaskValues));
-      } else {
-        assert(E->State == TreeEntry::StridedVectorize &&
-               "Expected either strided, masked or consecutive stores.");
-        bool IsReverseOrder = E->isReverse();
-        if (IsReverseOrder) {
-          SI = cast<StoreInst>(E->Scalars[E->ReorderIndices.front()]);
-          Ptr = SI->getPointerOperand();
-        }
-        Align CommonAlignment = computeCommonAlignment<StoreInst>(E->Scalars);
-        Type *StrideTy = DL->getIndexType(SI->getPointerOperandType());
-
-        const StridedPtrInfo &SPtrInfo = TreeEntryToStridedPtrInfoMap.at(E);
-        FixedVectorType *StridedStoreTy = SPtrInfo.Ty;
-        assert(StridedStoreTy && "Missing StridedPointerInfo for tree entry.");
-        unsigned StridedStoreEC = getNumElements(StridedStoreTy);
-        Value *Stride = SPtrInfo.StrideVal;
-        assert(Stride && "Missing StridedPointerInfo for tree entry.");
-        Value *StrideVal =
-            Builder.CreateIntCast(Stride, StrideTy, /*isSigned=*/true);
-        // vp_strided_store::stride is defined in bytes
-        StrideVal = Builder.CreateMul(
-            StrideVal,
-            ConstantInt::getSigned(
-                StrideTy, static_cast<int>(DL->getTypeAllocSize(ScalarTy))));
-        if (StridedStoreTy != VecTy)
-          VecValue =
-              createWidenedStridedCast(Builder, VecValue, StridedStoreTy, *DL);
-        auto *Inst = Builder.CreateIntrinsicWithoutFolding(
-            Intrinsic::experimental_vp_strided_store,
-            {StridedStoreTy, Ptr->getType(), StrideTy},
-            {VecValue, Ptr, StrideVal,
-             Builder.getAllOnesMask(ElementCount::getFixed(StridedStoreEC)),
-             Builder.getInt32(StridedStoreEC)});
-        Inst->addParamAttr(
-            /*ArgNo=*/1,
-            Attribute::getWithAlignment(Inst->getContext(), CommonAlignment));
-        ST = Inst;
       }
 
       Value *V = PropagateIRFlags(ST);
@@ -25783,14 +24997,11 @@ BoUpSLP::vectorizeTree(const ExtraValueToDebugLocsMap &ExternallyUsedValues,
                  ArrayRef<TreeEntry *> UseEntries = getTreeEntries(U);
                  return !UseEntries.empty() &&
                         (E->State == TreeEntry::Vectorize ||
-                         E->State == TreeEntry::StridedVectorize ||
                          E->State == TreeEntry::ExpandVectorize ||
                          E->State == TreeEntry::CompressVectorize ||
                          E->State == TreeEntry::BlendedLoadVectorize) &&
                         any_of(UseEntries, [&, TTI = TTI](TreeEntry *UseEntry) {
                           return (UseEntry->State == TreeEntry::Vectorize ||
-                                  UseEntry->State ==
-                                      TreeEntry::StridedVectorize ||
                                   UseEntry->State ==
                                       TreeEntry::ExpandVectorize ||
                                   UseEntry->State ==
