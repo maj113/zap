@@ -2481,20 +2481,6 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
     return Stream.JumpToBit(MaybeCurrentBit.get());
   }
 
-  // Compute the delta between the bitcode indices in the VST (the word offset
-  // to the word-aligned ENTER_SUBBLOCK for the function block, and that
-  // expected by the lazy reader. The reader's EnterSubBlock expects to have
-  // already read the ENTER_SUBBLOCK code (size getAbbrevIDWidth) and BlockID
-  // (size BlockIDWidth). Note that we access the stream's AbbrevID width here
-  // just before entering the VST subblock because: 1) the EnterSubBlock
-  // changes the AbbrevID width; 2) the VST block is nested within the same
-  // outer MODULE_BLOCK as the FUNCTION_BLOCKs and therefore have the same
-  // AbbrevID width before calling EnterSubBlock; and 3) when we want to
-  // jump to the FUNCTION_BLOCK using this offset later, we don't want
-  // to rely on the stream's AbbrevID width being that of the MODULE_BLOCK.
-  unsigned FuncBitcodeOffsetDelta =
-      Stream.getAbbrevIDWidth() + bitc::BlockIDWidth;
-
   if (Error Err = Stream.EnterSubBlock(bitc::VALUE_SYMTAB_BLOCK_ID))
     return Err;
 
@@ -2533,19 +2519,6 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
       if (Error Err = ValOrErr.takeError())
         return Err;
       ValOrErr.get();
-      break;
-    }
-    case bitc::VST_CODE_FNENTRY: {
-      // VST_CODE_FNENTRY: [valueid, offset, namechar x N]
-      Expected<Value *> ValOrErr = recordValue(Record, 2);
-      if (Error Err = ValOrErr.takeError())
-        return Err;
-      Value *V = ValOrErr.get();
-
-      // Ignore function offsets emitted for aliases of functions in older
-      // versions of LLVM.
-      if (auto *F = dyn_cast<Function>(V))
-        setDeferredFunctionInfo(FuncBitcodeOffsetDelta, F, Record);
       break;
     }
     case bitc::VST_CODE_BBENTRY: {
@@ -3748,22 +3721,15 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
           return Err;
         break;
       case bitc::VALUE_SYMTAB_BLOCK_ID:
-        if (!SeenValueSymbolTable) {
-          // Either this is an old form VST without function index and an
-          // associated VST forward declaration record (which would have caused
-          // the VST to be jumped to and parsed before it was encountered
-          // normally in the stream), or there were no function blocks to
-          // trigger an earlier parsing of the VST.
-          assert(VSTOffset == 0 || FunctionsWithBodies.empty());
-          if (Error Err = parseValueSymbolTable())
-            return Err;
-          SeenValueSymbolTable = true;
-        } else {
-          // We must have had a VST forward declaration record, which caused
-          // the parser to jump to and parse the VST earlier.
-          assert(VSTOffset > 0);
+        // The module-level VST: read through its forward declaration when the
+        // first function body was reached; without function bodies, here.
+        if (SeenValueSymbolTable) {
           if (Error Err = Stream.SkipBlock())
             return Err;
+        } else {
+          if (Error Err = parseGlobalValueSymbolTable())
+            return Err;
+          SeenValueSymbolTable = true;
         }
         break;
       case bitc::CONSTANTS_BLOCK_ID:
