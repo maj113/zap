@@ -1535,16 +1535,3 @@ Error IndexedInstrProfReader::printBinaryIds(raw_ostream &OS) {
   return Error::success();
 }
 
-void InstrProfReader::accumulateCounts(CountSumOrPercent &Sum, bool IsCS) {
-  uint64_t NumFuncs = 0;
-  for (const auto &Func : *this) {
-    if (isIRLevelProfile()) {
-      bool FuncIsCS = NamedInstrProfRecord::hasCSFlagInHash(Func.Hash);
-      if (FuncIsCS != IsCS)
-        continue;
-    }
-    Func.accumulateCounts(Sum);
-    ++NumFuncs;
-  }
-  Sum.NumEntries = NumFuncs;
-}
