@@ -23,7 +23,6 @@
 #include "llvm/TextAPI/FileTypes.h"
 #include "llvm/TextAPI/PackedVersion.h"
 #include "llvm/TextAPI/Platform.h"
-#include "llvm/TextAPI/RecordsSlice.h"
 #include "llvm/TextAPI/Symbol.h"
 #include "llvm/TextAPI/SymbolSet.h"
 #include "llvm/TextAPI/Target.h"
@@ -402,14 +401,6 @@ public:
   /// \param Overwrite Whether to overwrite preexisting inlined library.
   LLVM_ABI void inlineLibrary(std::shared_ptr<InterfaceFile> Library,
                               bool Overwrite = false);
-
-  /// Set InterfaceFile properties from pre-gathered binary attributes,
-  /// if they are not set already.
-  ///
-  /// \param BA Attributes typically represented in load commands.
-  /// \param Targ MachO Target slice to add attributes to.
-  LLVM_ABI void setFromBinaryAttrs(const RecordsSlice::BinaryAttrs &BA,
-                                   const Target &Targ);
 
   /// The equality is determined by attributes that impact linking
   /// compatibilities. Path, & FileKind are irrelevant since these by
