@@ -394,17 +394,6 @@ def err_roptr_requires_data_sections: Error<"-mxcoff-roptr is supported only wit
 def err_invalid_cxx_abi : Error<"invalid C++ ABI name '%0'">;
 def err_unsupported_cxx_abi : Error<"C++ ABI '%0' is not supported on target triple '%1'">;
 
-def note_cc1_round_trip_original : Note<"original arguments in round-trip: %0">;
-def note_cc1_round_trip_generated : Note<
-  "generated arguments #%0 in round-trip: %1">;
-def remark_cc1_round_trip_generated : Remark<
-  "generated arguments #%0 in round-trip: %1">, InGroup<RoundTripCC1Args>;
-def err_cc1_round_trip_fail_then_ok : Error<
-  "original arguments parse failed, then succeeded in round-trip">;
-def err_cc1_round_trip_ok_then_fail : Error<
-  "generated arguments parse failed in round-trip">;
-def err_cc1_round_trip_mismatch : Error<
-  "generated arguments do not match in round-trip">;
 def err_cc1_unbounded_vscale_min : Error<
   "minimum vscale must be an unsigned integer greater than 0">;
 
