@@ -69,12 +69,6 @@ void MultiplexASTDeserializationListener::SelectorRead(
     Listeners[i]->SelectorRead(ID, Sel);
 }
 
-void MultiplexASTDeserializationListener::MacroDefinitionRead(
-    serialization::PreprocessedEntityID ID, MacroDefinitionRecord *MD) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->MacroDefinitionRead(ID, MD);
-}
-
 void MultiplexASTDeserializationListener::ModuleRead(
     serialization::SubmoduleID ID, Module *Mod) {
   for (auto &Listener : Listeners)

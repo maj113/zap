@@ -6021,9 +6021,6 @@ def internal_externc_isystem : Separate<["-"], "internal-externc-isystem">,
 
 let Visibility = [CC1Option] in {
 
-def detailed_preprocessing_record : Flag<["-"], "detailed-preprocessing-record">,
-  HelpText<"include a detailed record of preprocessing actions">,
-  MarshallingInfoFlag<PreprocessorOpts<"DetailedRecord">>;
 def source_date_epoch : Separate<["-"], "source-date-epoch">,
   MetaVarName<"<time since Epoch in seconds>">,
   HelpText<"Time to be used in __DATE__, __TIME__, and __TIMESTAMP__ macros">;

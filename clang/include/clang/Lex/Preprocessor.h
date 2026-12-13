@@ -77,7 +77,6 @@ class HeaderSearch;
 class MacroArgs;
 class PragmaHandler;
 class PragmaNamespace;
-class PreprocessingRecord;
 class PreprocessorLexer;
 class PreprocessorOptions;
 class ScratchBuffer;
@@ -1073,13 +1072,6 @@ private:
   SmallVector<Token, 16> MacroExpandedTokens;
   std::vector<std::pair<TokenLexer *, size_t>> MacroExpandingLexersStack;
 
-  /// A record of the macro definitions and expansions that
-  /// occurred during preprocessing.
-  ///
-  /// This is an optional side structure that can be enabled with
-  /// \c createPreprocessingRecord() prior to preprocessing.
-  PreprocessingRecord *Record = nullptr;
-
   /// Cached tokens state.
   using CachedTokensTy = SmallVector<Token, 1>;
 
@@ -1508,14 +1500,6 @@ public:
   ///
   /// It is an error to remove a handler that has not been registered.
   void removeCommentHandler(CommentHandler *Handler);
-
-  /// Retrieve the preprocessing record, or NULL if there is no
-  /// preprocessing record.
-  PreprocessingRecord *getPreprocessingRecord() const { return Record; }
-
-  /// Create a new preprocessing record, which will keep track of
-  /// all macro expansions, macro definitions, etc.
-  void createPreprocessingRecord();
 
   /// Enter the specified FileID as the main source file,
   /// which implicitly adds the builtin defines etc.

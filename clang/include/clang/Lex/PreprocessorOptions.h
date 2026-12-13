@@ -88,10 +88,6 @@ public:
   /// Indicates whether to predefine target OS macros.
   bool DefineTargetOSMacros = false;
 
-  /// Whether we should maintain a detailed record of all macro
-  /// definitions and expansions.
-  bool DetailedRecord = false;
-
   /// The implicit PCH included at the start of the translation unit, or empty.
   std::string ImplicitPCHInclude;
 

@@ -322,9 +322,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   getTarget().adjust(getDiagnostics(), getLangOpts());
   PP->Initialize(getTarget());
 
-  if (PPOpts.DetailedRecord)
-    PP->createPreprocessingRecord();
-
   // Predefine macros and configure the preprocessor.
   InitializePreprocessor(*PP, PPOpts, getPCHContainerReader(),
                          getFrontendOpts(), getCodeGenOpts());

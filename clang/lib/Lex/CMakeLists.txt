@@ -24,7 +24,6 @@ add_clang_library(clangLex
   PPLexerChange.cpp
   PPMacroExpansion.cpp
   Pragma.cpp
-  PreprocessingRecord.cpp
   Preprocessor.cpp
   PreprocessorLexer.cpp
   ScratchBuffer.cpp

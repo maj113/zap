@@ -38,8 +38,6 @@ public:
   void DeclRead(GlobalDeclID ID, const Decl *D) override;
   void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override;
   void SelectorRead(serialization::SelectorID iD, Selector Sel) override;
-  void MacroDefinitionRead(serialization::PreprocessedEntityID,
-                           MacroDefinitionRecord *MD) override;
   void ModuleRead(serialization::SubmoduleID ID, Module *Mod) override;
   void ModuleImportRead(serialization::SubmoduleID ID,
                         SourceLocation ImportLoc) override;

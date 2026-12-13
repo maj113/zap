@@ -22,7 +22,6 @@
 #include "clang/Basic/Version.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
 #include "clang/Lex/HeaderSearch.h"
-#include "clang/Lex/PreprocessingRecord.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Sema/ExternalSemaSource.h"
 #include "clang/Sema/IdentifierResolver.h"
@@ -409,7 +408,6 @@ struct LookupBlockOffsets : VisibleLookupBlockOffsets {
 /// required when traversing the AST. Only those AST nodes that are
 /// actually required will be de-serialized.
 class ASTReader : public ExternalPreprocessorSource,
-                  public ExternalPreprocessingRecordSource,
                   public ExternalHeaderFileInfoSource,
                   public ExternalSemaSource,
                   public IdentifierInfoLookup,
@@ -829,21 +827,6 @@ private:
   /// Mapping from identifiers that have a macro history to the global
   /// IDs have not yet been deserialized to the global IDs of those macros.
   PendingMacroIDsMap PendingMacroIDs;
-
-  using GlobalPreprocessedEntityMapType =
-      ContinuousRangeMap<unsigned, ModuleFile *, 4>;
-
-  /// Mapping from global preprocessing entity IDs to the module in
-  /// which the preprocessed entity resides along with the offset that should be
-  /// added to the global preprocessing entity ID to produce a local ID.
-  GlobalPreprocessedEntityMapType GlobalPreprocessedEntityMap;
-
-  using GlobalSkippedRangeMapType =
-      ContinuousRangeMap<unsigned, ModuleFile *, 4>;
-
-  /// Mapping from global skipped range base IDs to the module in which
-  /// the skipped ranges reside.
-  GlobalSkippedRangeMapType GlobalSkippedRangeMap;
 
   /// \name CodeGen-relevant special data
   /// Fields containing data that is relevant to CodeGen.
@@ -1588,29 +1571,6 @@ private:
   RecordLocation getLocalBitOffset(uint64_t GlobalOffset);
   uint64_t getGlobalBitOffset(ModuleFile &M, uint64_t LocalOffset);
 
-  /// Returns the first preprocessed entity ID that begins or ends after
-  /// \arg Loc.
-  unsigned findPreprocessedEntity(SourceLocation Loc, bool EndsAfter) const;
-
-  /// Find the next module that contains entities and return the ID
-  /// of the first entry.
-  ///
-  /// \param SLocMapI points at a chunk of a module that contains no
-  /// preprocessed entities or the entities it contains are not the
-  /// ones we are looking for.
-  unsigned findNextPreprocessedEntity(
-      GlobalSLocOffsetMapType::const_iterator SLocMapI) const;
-
-  /// Returns (ModuleFile, Local index) pair for \p GlobalIndex of a
-  /// preprocessed entity.
-  std::pair<ModuleFile *, unsigned>
-    getModulePreprocessedEntity(unsigned GlobalIndex);
-
-  /// Returns (begin, end) pair for the preprocessed entities of a
-  /// particular module.
-  llvm::iterator_range<PreprocessingRecord::iterator>
-  getModulePreprocessedEntities(ModuleFile &Mod) const;
-
   bool canRecoverFromOutOfDate(StringRef ModuleFileName,
                                unsigned ClientLoadCapabilities);
 
@@ -1685,9 +1645,6 @@ private:
   /// array and the corresponding module file.
   std::pair<ModuleFile *, unsigned>
   translateMacroIDToIndex(serialization::MacroID ID) const;
-
-  unsigned translatePreprocessedEntityIDToIndex(
-      serialization::PreprocessedEntityID ID) const;
 
   /// Translate an \param TypeID ID to the index of TypesLoaded
   /// array and the corresponding module file.
@@ -1959,25 +1916,6 @@ public:
   /// build prior to including the precompiled header.
   const std::string &getSuggestedPredefines() { return SuggestedPredefines; }
 
-  /// Read a preallocated preprocessed entity from the external source.
-  ///
-  /// \returns null if an error occurred that prevented the preprocessed
-  /// entity from being loaded.
-  PreprocessedEntity *ReadPreprocessedEntity(unsigned Index) override;
-
-  /// Returns a pair of [Begin, End) indices of preallocated
-  /// preprocessed entities that \p Range encompasses.
-  std::pair<unsigned, unsigned>
-      findPreprocessedEntitiesInRange(SourceRange Range) override;
-
-  /// Optionally returns true or false if the preallocated preprocessed
-  /// entity with index \p Index came from file \p FID.
-  std::optional<bool> isPreprocessedEntityInFileID(unsigned Index,
-                                                   FileID FID) override;
-
-  /// Read a preallocated skipped range from the external source.
-  SourceRange ReadSkippedRange(unsigned Index) override;
-
   /// Read the header file information for the given file entry.
   HeaderFileInfo GetHeaderFileInfo(FileEntryRef FE) override;
 
@@ -2016,15 +1954,6 @@ public:
   /// Returns the number of selectors found in the chain.
   unsigned getTotalNumSelectors() const {
     return static_cast<unsigned>(SelectorsLoaded.size());
-  }
-
-  /// Returns the number of preprocessed entities known to the AST
-  /// reader.
-  unsigned getTotalNumPreprocessedEntities() const {
-    unsigned Result = 0;
-    for (const auto &M : ModuleMgr)
-      Result += M.NumPreprocessedEntities;
-    return Result;
   }
 
   /// Resolve a type ID into a type, potentially building a new
@@ -2522,11 +2451,6 @@ public:
 
   /// Reads the macro record located at the given offset.
   MacroInfo *ReadMacroRecord(ModuleFile &F, uint64_t Offset);
-
-  /// Determine the global preprocessed entity ID that corresponds to
-  /// the given local ID within the given module.
-  serialization::PreprocessedEntityID getGlobalPreprocessedEntityID(
-      ModuleFile &M, serialization::PreprocessedEntityID LocalID) const;
 
   /// Add a macro to deserialize its macro directive history.
   ///
