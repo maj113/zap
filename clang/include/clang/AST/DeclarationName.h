@@ -412,9 +412,6 @@ public:
   /// callee in a call expression with dependent arguments.
   bool isDependentName() const;
 
-  /// Retrieve the human-readable string for this name.
-  std::string getAsString() const;
-
   /// Retrieve the IdentifierInfo * stored in this declaration name,
   /// or null if this declaration name isn't a simple identifier.
   IdentifierInfo *getAsIdentifierInfo() const {
@@ -873,9 +870,6 @@ public:
   /// Determine whether this name contains an unexpanded
   /// parameter pack.
   bool containsUnexpandedParameterPack() const;
-
-  /// getAsString - Retrieve the human-readable string for this name.
-  std::string getAsString() const;
 
   /// printName - Print the human-readable name to a stream.
   void printName(raw_ostream &OS, PrintingPolicy Policy) const;

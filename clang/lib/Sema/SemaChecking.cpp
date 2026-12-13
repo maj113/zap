@@ -2997,8 +2997,8 @@ static ExprResult BuiltinInvoke(Sema &S, CallExpr *TheCall) {
       // a class T and remove_cvref_t<decltype(t1)> is a specialization of
       // reference_wrapper;
       if (const auto *RD = ObjectT->getAsCXXRecordDecl()) {
-        if (RD->isInStdNamespace() &&
-            RD->getDeclName().getAsString() == "reference_wrapper") {
+        if (RD->isInStdNamespace() && RD->getIdentifier() &&
+            RD->getName() == "reference_wrapper") {
           CXXScopeSpec SS;
           IdentifierInfo *GetName = &S.Context.Idents.get("get");
           UnqualifiedId GetID;

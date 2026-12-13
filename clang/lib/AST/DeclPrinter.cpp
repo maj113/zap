@@ -678,8 +678,11 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     D->getNameInfo().printName(OS, Policy);
   }
 
-  if (GuideDecl)
-    Proto = GuideDecl->getDeducedTemplate()->getDeclName().getAsString();
+  if (GuideDecl) {
+    Proto.clear();
+    llvm::raw_string_ostream(Proto)
+        << GuideDecl->getDeducedTemplate()->getDeclName();
+  }
   if (D->isFunctionTemplateSpecialization()) {
     llvm::raw_string_ostream POut(Proto);
     DeclPrinter TArgPrinter(POut, SubPolicy, Context, Indentation);

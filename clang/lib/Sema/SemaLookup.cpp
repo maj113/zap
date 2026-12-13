@@ -667,8 +667,7 @@ void LookupResult::setAmbiguousBaseSubobjectTypes(CXXBasePaths &P) {
 }
 
 LLVM_DUMP_METHOD void LookupResult::dump() {
-  llvm::errs() << "lookup results for " << getLookupName().getAsString()
-               << ":\n";
+  llvm::errs() << "lookup results for " << getLookupName() << ":\n";
   for (NamedDecl *D : *this)
     D->dump();
 }
@@ -5138,16 +5137,20 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
     // Prefer 'super' when we're completing in a message-receiver
     // context.
 
-    if (BestTC.getCorrection().getAsString() != "super") {
-      if (SecondBestTC.getCorrection().getAsString() == "super")
+    SmallString<16> BestName, SecondBestName;
+    llvm::raw_svector_ostream(BestName) << BestTC.getCorrection();
+    llvm::raw_svector_ostream(SecondBestName) << SecondBestTC.getCorrection();
+    if (BestName.str() != "super") {
+      if (SecondBestName.str() == "super")
         BestTC = std::move(SecondBestTC);
       else if ((*Consumer)["super"].front().isKeyword())
         BestTC = (*Consumer)["super"].front();
     }
     // Don't correct to a keyword that's the same as the typo; the keyword
     // wasn't actually in scope.
-    if (BestTC.getEditDistance() == 0 ||
-        BestTC.getCorrection().getAsString() != "super")
+    BestName.clear();
+    llvm::raw_svector_ostream(BestName) << BestTC.getCorrection();
+    if (BestTC.getEditDistance() == 0 || BestName.str() != "super")
       return FailedCorrection(Typo, TypoName.getLoc(), RecordFailure);
 
     BestTC.setCorrectionRange(SS, TypoName);
@@ -5181,7 +5184,9 @@ std::string TypoCorrection::getAsString(const LangOptions &LO) const {
     return PrefixOStream.str();
   }
 
-  return CorrectionName.getAsString();
+  std::string Result;
+  llvm::raw_string_ostream(Result) << CorrectionName;
+  return Result;
 }
 
 bool CorrectionCandidateCallback::ValidateCandidate(

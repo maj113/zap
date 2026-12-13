@@ -364,8 +364,11 @@ void JSONNodeDumper::writeBareDeclRef(const Decl *D) {
     return;
 
   JOS.attribute("kind", (llvm::Twine(D->getDeclKindName()) + "Decl").str());
-  if (const auto *ND = dyn_cast<NamedDecl>(D))
-    JOS.attribute("name", ND->getDeclName().getAsString());
+  if (const auto *ND = dyn_cast<NamedDecl>(D)) {
+    SmallString<64> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
+    JOS.attribute("name", Name.str());
+  }
   if (const auto *VD = dyn_cast<ValueDecl>(D))
     JOS.attribute("type", createQualType(VD->getType()));
 }
@@ -376,8 +379,11 @@ llvm::json::Object JSONNodeDumper::createBareDeclRef(const Decl *D) {
     return Ret;
 
   Ret["kind"] = (llvm::Twine(D->getDeclKindName()) + "Decl").str();
-  if (const auto *ND = dyn_cast<NamedDecl>(D))
-    Ret["name"] = ND->getDeclName().getAsString();
+  if (const auto *ND = dyn_cast<NamedDecl>(D)) {
+    SmallString<64> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
+    Ret["name"] = Name.str().str();
+  }
   if (const auto *VD = dyn_cast<ValueDecl>(D))
     Ret["type"] = createQualType(VD->getType());
   return Ret;
@@ -1504,7 +1510,9 @@ void JSONNodeDumper::VisitSizeOfPackExpr(const SizeOfPackExpr *SOPE) {
 void JSONNodeDumper::VisitUnresolvedLookupExpr(
     const UnresolvedLookupExpr *ULE) {
   JOS.attribute("usesADL", ULE->requiresADL());
-  JOS.attribute("name", ULE->getName().getAsString());
+  SmallString<64> Name;
+  llvm::raw_svector_ostream(Name) << ULE->getName();
+  JOS.attribute("name", Name.str());
 
   JOS.attributeArray("lookups", [this, ULE] {
     for (const NamedDecl *D : ULE->decls())
@@ -1644,7 +1652,9 @@ void JSONNodeDumper::VisitLambdaExpr(const LambdaExpr *LE) {
 void JSONNodeDumper::VisitCXXDependentScopeMemberExpr(
     const CXXDependentScopeMemberExpr *DSME) {
   JOS.attribute("isArrow", DSME->isArrow());
-  JOS.attribute("member", DSME->getMember().getAsString());
+  SmallString<64> Member;
+  llvm::raw_svector_ostream(Member) << DSME->getMember();
+  JOS.attribute("member", Member.str());
   attributeOnlyIfTrue("hasTemplateKeyword", DSME->hasTemplateKeyword());
   attributeOnlyIfTrue("hasExplicitTemplateArgs",
                       DSME->hasExplicitTemplateArgs());

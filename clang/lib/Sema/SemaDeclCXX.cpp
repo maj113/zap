@@ -14084,19 +14084,20 @@ bool Sema::CheckUsingDeclQualifier(SourceLocation UsingLoc, bool HasTypename,
       } else if (R->getAsSingle<TypeDecl>()) {
         if (getLangOpts().CPlusPlus11) {
           // Convert 'using X::Y;' to 'using Y = X::Y;'.
+          SmallString<32> Code;
+          llvm::raw_svector_ostream(Code) << NameInfo.getName() << " = ";
           Diag(SS.getBeginLoc(), diag::note_using_decl_class_member_workaround)
               << diag::MemClassWorkaround::AliasDecl
-              << FixItHint::CreateInsertion(SS.getBeginLoc(),
-                                            NameInfo.getName().getAsString() +
-                                                " = ");
+              << FixItHint::CreateInsertion(SS.getBeginLoc(), Code);
         } else {
           // Convert 'using X::Y;' to 'typedef X::Y Y;'.
           SourceLocation InsertLoc = getLocForEndOfToken(NameInfo.getEndLoc());
+          SmallString<32> Code;
+          llvm::raw_svector_ostream(Code) << " " << NameInfo.getName();
           Diag(InsertLoc, diag::note_using_decl_class_member_workaround)
               << diag::MemClassWorkaround::TypedefDecl
               << FixItHint::CreateReplacement(UsingLoc, "typedef")
-              << FixItHint::CreateInsertion(
-                     InsertLoc, " " + NameInfo.getName().getAsString());
+              << FixItHint::CreateInsertion(InsertLoc, Code);
         }
       } else if (R->getAsSingle<VarDecl>()) {
         // Don't provide a fixit outside C++11 mode; we don't want to suggest
@@ -14104,8 +14105,10 @@ bool Sema::CheckUsingDeclQualifier(SourceLocation UsingLoc, bool HasTypename,
         FixItHint FixIt;
         if (getLangOpts().CPlusPlus11) {
           // Convert 'using X::Y;' to 'auto &Y = X::Y;'.
-          FixIt = FixItHint::CreateReplacement(
-              UsingLoc, "auto &" + NameInfo.getName().getAsString() + " = ");
+          SmallString<32> Code;
+          llvm::raw_svector_ostream(Code)
+              << "auto &" << NameInfo.getName() << " = ";
+          FixIt = FixItHint::CreateReplacement(UsingLoc, Code);
         }
 
         Diag(UsingLoc, diag::note_using_decl_class_member_workaround)
@@ -14117,9 +14120,10 @@ bool Sema::CheckUsingDeclQualifier(SourceLocation UsingLoc, bool HasTypename,
         FixItHint FixIt;
         if (getLangOpts().CPlusPlus11) {
           // Convert 'using X::Y;' to 'auto &Y = X::Y;'.
-          FixIt = FixItHint::CreateReplacement(
-              UsingLoc,
-              "constexpr auto " + NameInfo.getName().getAsString() + " = ");
+          SmallString<64> Code;
+          llvm::raw_svector_ostream(Code)
+              << "constexpr auto " << NameInfo.getName() << " = ";
+          FixIt = FixItHint::CreateReplacement(UsingLoc, Code);
         }
 
         Diag(UsingLoc, diag::note_using_decl_class_member_workaround)

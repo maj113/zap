@@ -363,8 +363,7 @@ namespace {
 
     void writeValue(raw_ostream &OS) const override {
       if (type == "FunctionDecl *")
-        OS << "\" << get" << getUpperName()
-           << "()->getNameInfo().getAsString() << \"";
+        OS << "\" << get" << getUpperName() << "()->getNameInfo() << \"";
       else if (type == "const IdentifierInfo *")
         // Some non-optional (comma required) identifier arguments can be the
         // empty string but are then recorded as a nullptr.
