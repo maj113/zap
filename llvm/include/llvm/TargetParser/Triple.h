@@ -13,6 +13,7 @@
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/VersionTuple.h"
+#include <string>
 
 namespace llvm {
 enum class ExceptionHandling;

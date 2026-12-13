@@ -24,6 +24,7 @@
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/SubtargetFeature.h"
+#include <optional>
 #include <set>
 #include <vector>
 
