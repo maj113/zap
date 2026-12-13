@@ -9,10 +9,8 @@ set(LLVM_LINK_COMPONENTS
 add_clang_library(clangSema
   AnalysisBasedWarnings.cpp
   CheckExprLifetime.cpp
-  CodeCompleteConsumer.cpp
   DeclSpec.cpp
   DelayedDiagnostic.cpp
-  HeuristicResolver.cpp
   IdentifierResolver.cpp
   JumpDiagnostics.cpp
   MultiplexExternalSemaSource.cpp
@@ -29,7 +27,6 @@ add_clang_library(clangSema
   SemaCXXScopeSpec.cpp
   SemaCast.cpp
   SemaChecking.cpp
-  SemaCodeComplete.cpp
   SemaConcept.cpp
   SemaConsumer.cpp
   SemaCoroutine.cpp

@@ -22,7 +22,6 @@
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/STLExtras.h"
@@ -144,12 +143,6 @@ Retry:
       AtLoc = ConsumeToken();  // consume @
       return ParseObjCAtStatement(AtLoc, StmtCtx);
     }
-
-  case tok::code_completion:
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteOrdinaryName(
-        getCurScope(), SemaCodeCompletion::PCC_Statement);
-    return StmtError();
 
   case tok::identifier:
   ParseIdentifier: {
@@ -800,12 +793,6 @@ StmtResult Parser::ParseCaseStatement(ParsedStmtContext StmtCtx,
                                            ConsumeToken();  // eat the 'case'.
     ColonLoc = SourceLocation();
 
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteCase(getCurScope());
-      return StmtError();
-    }
-
     /// We don't want to treat 'case x : y' as a potential typo for 'case x::y'.
     /// Disable this form of error recovery while we're parsing the case
     /// expression.
@@ -1441,11 +1428,6 @@ StmtResult Parser::ParseIfStatement(SourceLocation *TrailingElseLoc) {
       DiagCompat(Tok, diag_compat::consteval_if);
       IsConsteval = true;
       ConstevalLoc = ConsumeToken();
-    } else if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteKeywordAfterIf(
-          NotLocation.isValid());
-      return StmtError();
     }
   }
   if (!IsConsteval && (NotLocation.isValid() || Tok.isNot(tok::l_paren))) {
@@ -1581,10 +1563,6 @@ StmtResult Parser::ParseIfStatement(SourceLocation *TrailingElseLoc) {
 
     // Pop the 'else' scope if needed.
     InnerScope.Exit();
-  } else if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteAfterIf(getCurScope(), IsBracedThen);
-    return StmtError();
   } else if (InnerStatementTrailingElseLoc.isValid()) {
     Diag(InnerStatementTrailingElseLoc, diag::warn_dangling_else);
   }
@@ -1998,13 +1976,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
   };
 
   assert(!ESD || Actions.CurContext->isExpansionStmt());
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteOrdinaryName(
-        getCurScope(), C99orCXXorObjC ? SemaCodeCompletion::PCC_ForInit
-                                      : SemaCodeCompletion::PCC_Expression);
-    return StmtError();
-  }
 
   ParsedAttributes attrs(AttrFactory);
   MaybeParseCXX11Attributes(attrs);
@@ -2083,12 +2054,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
         // ObjC: for (id x in expr)
         ConsumeToken(); // consume 'in'
 
-        if (Tok.is(tok::code_completion)) {
-          cutOffParsing();
-          Actions.CodeCompletion().CodeCompleteObjCForCollection(getCurScope(),
-                                                                 DG);
-          return StmtError();
-        }
         Collection = ParseExpression();
       } else {
         Diag(Tok, diag::err_expected_semi_for);
@@ -2124,12 +2089,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
     } else if (ForEach) {
       ConsumeToken(); // consume 'in'
 
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteObjCForCollection(getCurScope(),
-                                                               nullptr);
-        return StmtError();
-      }
       Collection = ParseExpression();
     } else if (getLangOpts().CPlusPlus11 && Tok.is(tok::colon) && FirstPart.get()) {
       // User tried to write the reasonable, but ill-formed, for-range-statement
@@ -2406,16 +2365,6 @@ StmtResult Parser::ParseReturnStatement() {
 
   ExprResult R;
   if (Tok.isNot(tok::semi)) {
-    if (!IsCoreturn)
-      PreferredType.enterReturn(Actions, Tok.getLocation());
-    // FIXME: Code completion for co_return.
-    if (Tok.is(tok::code_completion) && !IsCoreturn) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteExpression(
-          getCurScope(), PreferredType.get(Tok.getLocation()));
-      return StmtError();
-    }
-
     if (Tok.is(tok::l_brace) && getLangOpts().CPlusPlus) {
       R = ParseInitializer();
       if (R.isUsable())
@@ -2554,46 +2503,6 @@ Decl *Parser::ParseFunctionTryBlock(Decl *Decl, ParseScope &BodyScope) {
 
   BodyScope.Exit();
   return Actions.ActOnFinishFunctionBody(Decl, FnBody.get());
-}
-
-bool Parser::trySkippingFunctionBody() {
-  assert(SkipFunctionBodies &&
-         "Should only be called when SkipFunctionBodies is enabled");
-  if (!PP.isCodeCompletionEnabled()) {
-    SkipFunctionBody();
-    return true;
-  }
-
-  // We're in code-completion mode. Skip parsing for all function bodies unless
-  // the body contains the code-completion point.
-  TentativeParsingAction PA(*this);
-  bool IsTryCatch = Tok.is(tok::kw_try);
-  CachedTokens Toks;
-  bool ErrorInPrologue = ConsumeAndStoreFunctionPrologue(Toks);
-  if (llvm::any_of(Toks, [](const Token &Tok) {
-        return Tok.is(tok::code_completion);
-      })) {
-    PA.Revert();
-    return false;
-  }
-  if (ErrorInPrologue) {
-    PA.Commit();
-    SkipMalformedDecl();
-    return true;
-  }
-  if (!SkipUntil(tok::r_brace, StopAtCodeCompletion)) {
-    PA.Revert();
-    return false;
-  }
-  while (IsTryCatch && Tok.is(tok::kw_catch)) {
-    if (!SkipUntil(tok::l_brace, StopAtCodeCompletion) ||
-        !SkipUntil(tok::r_brace, StopAtCodeCompletion)) {
-      PA.Revert();
-      return false;
-    }
-  }
-  PA.Commit();
-  return true;
 }
 
 StmtResult Parser::ParseCXXTryBlock() {

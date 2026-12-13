@@ -562,10 +562,6 @@ def note_drv_verify_prefix_spelling : Note<
   "-verify prefixes must start with a letter and contain only alphanumeric"
   " characters, hyphens, and underscores">;
 
-def note_command_line_code_loc_requirement
-    : Note<"-code-completion-at=<file>:<line>:<column> requires <line> and "
-           "<column> to be integers greater than zero">;
-
 def warn_drv_moutline_unsupported_opt : Warning<
   "'%0' does not support '-moutline'; flag ignored">,
   InGroup<OptionIgnored>;

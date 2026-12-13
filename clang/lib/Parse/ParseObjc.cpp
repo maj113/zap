@@ -21,7 +21,6 @@
 #include "clang/Parse/RAIIObjectsForParser.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/SmallVector.h"
@@ -46,12 +45,6 @@ Parser::ParseObjCAtDirectives(ParsedAttributes &DeclAttrs,
   DeclAttrs.takeAllPrependingFrom(DeclSpecAttrs);
 
   SourceLocation AtLoc = ConsumeToken(); // the "@"
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCAtDirective(getCurScope());
-    return nullptr;
-  }
 
   switch (Tok.getObjCKeywordID()) {
   case tok::objc_interface:
@@ -139,11 +132,6 @@ Parser::ParseObjCAtClassDeclaration(SourceLocation atLoc) {
 
   while (true) {
     MaybeSkipAttributes(tok::objc_class);
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCClassForwardDecl(getCurScope());
-      return Actions.ConvertDeclToDeclGroup(nullptr);
-    }
     if (expectIdentifier()) {
       SkipUntil(tok::semi);
       return Actions.ConvertDeclToDeclGroup(nullptr);
@@ -196,12 +184,6 @@ Decl *Parser::ParseObjCAtInterfaceDeclaration(SourceLocation AtLoc,
   ConsumeToken(); // the "interface" identifier
 
   // Code completion after '@interface'.
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCInterfaceDecl(getCurScope());
-    return nullptr;
-  }
-
   MaybeSkipAttributes(tok::objc_interface);
 
   if (expectIdentifier())
@@ -230,13 +212,6 @@ Decl *Parser::ParseObjCAtInterfaceDeclaration(SourceLocation AtLoc,
 
     SourceLocation categoryLoc;
     IdentifierInfo *categoryId = nullptr;
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCInterfaceCategory(
-          getCurScope(), nameId, nameLoc);
-      return nullptr;
-    }
-
     // For ObjC2, the category name is optional (not an error).
     if (Tok.is(tok::identifier)) {
       categoryId = Tok.getIdentifierInfo();
@@ -286,13 +261,6 @@ Decl *Parser::ParseObjCAtInterfaceDeclaration(SourceLocation AtLoc,
     ConsumeToken();
 
     // Code completion of superclass names.
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCSuperclass(getCurScope(), nameId,
-                                                          nameLoc);
-      return nullptr;
-    }
-
     if (expectIdentifier())
       return nullptr; // missing super class name.
     superClassId = Tok.getIdentifierInfo();
@@ -439,17 +407,6 @@ ObjCTypeParamList *Parser::parseObjCTypeParamListOrProtocolRefs(
     // Parse the identifier.
     if (!Tok.is(tok::identifier)) {
       // Code completion.
-      if (Tok.is(tok::code_completion)) {
-        // FIXME: If these aren't protocol references, we'll need different
-        // completions.
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteObjCProtocolReferences(
-            protocolIdents);
-
-        // FIXME: Better recovery here?.
-        return nullptr;
-      }
-
       Diag(Tok, diag::err_objc_expected_type_parameter);
       invalid = true;
       break;
@@ -602,15 +559,6 @@ void Parser::ParseObjCInterfaceDeclList(tok::ObjCKeywordKind contextKey,
       break;
 
     // Code completion within an Objective-C interface.
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteOrdinaryName(
-          getCurScope(), CurParsedObjCImpl
-                             ? SemaCodeCompletion::PCC_ObjCImplementation
-                             : SemaCodeCompletion::PCC_ObjCInterface);
-      return;
-    }
-
     // If we don't have an @ directive, parse it as a function definition.
     if (Tok.isNot(tok::at)) {
       // The code below does not consume '}'s because it is afraid of eating the
@@ -642,12 +590,6 @@ void Parser::ParseObjCInterfaceDeclList(tok::ObjCKeywordKind contextKey,
     // Otherwise, we have an @ directive, peak at the next token
     SourceLocation AtLoc = Tok.getLocation();
     const auto &NextTok = NextToken();
-    if (NextTok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCAtDirective(getCurScope());
-      return;
-    }
-
     tok::ObjCKeywordKind DirectiveKind = NextTok.getObjCKeywordID();
     if (DirectiveKind == tok::objc_end) { // @end -> terminate list
       ConsumeToken();                     // the "@"
@@ -792,11 +734,6 @@ void Parser::ParseObjCPropertyAttribute(ObjCDeclSpec &DS) {
   T.consumeOpen();
 
   while (true) {
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCPropertyFlags(getCurScope(), DS);
-      return;
-    }
     const IdentifierInfo *II = Tok.getIdentifierInfo();
 
     // If this is not an identifier at all, bail out early.
@@ -836,17 +773,6 @@ void Parser::ParseObjCPropertyAttribute(ObjCDeclSpec &DS) {
 
       if (ExpectAndConsume(tok::equal, DiagID)) {
         SkipUntil(tok::r_paren, StopAtSemi);
-        return;
-      }
-
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        if (IsSetter)
-          Actions.CodeCompletion().CodeCompleteObjCPropertySetter(
-              getCurScope());
-        else
-          Actions.CodeCompletion().CodeCompleteObjCPropertyGetter(
-              getCurScope());
         return;
       }
 
@@ -991,13 +917,6 @@ void Parser::ParseObjCTypeQualifierList(ObjCDeclSpec &DS,
          Context == DeclaratorContext::ObjCResult);
 
   while (true) {
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCPassingType(
-          getCurScope(), DS, Context == DeclaratorContext::ObjCParameter);
-      return;
-    }
-
     if (Tok.isNot(tok::identifier))
       return;
 
@@ -1166,14 +1085,6 @@ Decl *Parser::ParseObjCMethodDecl(SourceLocation mLoc,
                                   bool MethodDefinition) {
   ParsingDeclRAIIObject PD(*this, ParsingDeclRAIIObject::NoParent);
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCMethodDecl(getCurScope(),
-                                                        mType == tok::minus,
-                                                        /*ReturnType=*/nullptr);
-    return nullptr;
-  }
-
   // Parse the return type if present.
   ParsedType ReturnType;
   ObjCDeclSpec DSRet;
@@ -1185,13 +1096,6 @@ Decl *Parser::ParseObjCMethodDecl(SourceLocation mLoc,
   ParsedAttributes methodAttrs(AttrFactory);
   MaybeParseAttributes(PAKM_CXX11 | (getLangOpts().ObjC ? PAKM_GNU : 0),
                        methodAttrs);
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCMethodDecl(
-        getCurScope(), mType == tok::minus, ReturnType);
-    return nullptr;
-  }
 
   // Now parse the selector.
   SourceLocation selLoc;
@@ -1248,15 +1152,6 @@ Decl *Parser::ParseObjCMethodDecl(SourceLocation mLoc,
     ArgInfo.ArgAttrs = paramAttrs;
 
     // Code completion for the next piece of the selector.
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      KeyIdents.push_back(SelIdent);
-      Actions.CodeCompletion().CodeCompleteObjCMethodDeclSelector(
-          getCurScope(), mType == tok::minus,
-          /*AtParameterName=*/true, ReturnType, KeyIdents);
-      return nullptr;
-    }
-
     if (expectIdentifier())
       break; // missing argument name.
 
@@ -1272,14 +1167,6 @@ Decl *Parser::ParseObjCMethodDecl(SourceLocation mLoc,
     allParamAttrs.takeAllFrom(paramAttrs.getPool());
 
     // Code completion for the next piece of the selector.
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCMethodDeclSelector(
-          getCurScope(), mType == tok::minus,
-          /*AtParameterName=*/false, ReturnType, KeyIdents);
-      return nullptr;
-    }
-
     // Check for another keyword selector.
     SelIdent = ParseObjCSelectorPiece(selLoc);
     if (!SelIdent && Tok.isNot(tok::colon))
@@ -1367,13 +1254,6 @@ ParseObjCProtocolReferences(SmallVectorImpl<Decl *> &Protocols,
   SmallVector<IdentifierLoc, 8> ProtocolIdents;
 
   while (true) {
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCProtocolReferences(
-          ProtocolIdents);
-      return true;
-    }
-
     if (expectIdentifier()) {
       SkipUntil(tok::greater, StopAtSemi);
       return true;
@@ -1449,25 +1329,6 @@ void Parser::parseObjCTypeArgsOrProtocolQualifiers(
       identifiers.push_back(Tok.getIdentifierInfo());
       identifierLocs.push_back(ConsumeToken());
       continue;
-    }
-
-    if (Tok.is(tok::code_completion)) {
-      // FIXME: Also include types here.
-      SmallVector<IdentifierLoc, 4> identifierLocPairs;
-      for (unsigned i = 0, n = identifiers.size(); i != n; ++i) {
-        identifierLocPairs.emplace_back(identifierLocs[i], identifiers[i]);
-      }
-
-      QualType BaseT = Actions.GetTypeFromParser(baseType);
-      cutOffParsing();
-      if (!BaseT.isNull() && BaseT->acceptsObjCTypeParams()) {
-        Actions.CodeCompletion().CodeCompleteOrdinaryName(
-            getCurScope(), SemaCodeCompletion::PCC_Type);
-      } else {
-        Actions.CodeCompletion().CodeCompleteObjCProtocolReferences(
-            identifierLocPairs);
-      }
-      return;
     }
 
     allSingleIdentifiers = false;
@@ -1717,12 +1578,6 @@ void Parser::ParseObjCClassInstanceVariables(ObjCContainerDecl *interfaceDecl,
 
     // Set the default visibility to private.
     if (TryConsumeToken(tok::at)) { // parse objc-visibility-spec
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteObjCAtVisibility(getCurScope());
-        return;
-      }
-
       switch (Tok.getObjCKeywordID()) {
       case tok::objc_private:
       case tok::objc_public:
@@ -1746,13 +1601,6 @@ void Parser::ParseObjCClassInstanceVariables(ObjCContainerDecl *interfaceDecl,
         Diag(Tok, diag::err_objc_illegal_visibility_spec);
         continue;
       }
-    }
-
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteOrdinaryName(
-          getCurScope(), SemaCodeCompletion::PCC_ObjCInstanceVariableList);
-      return;
     }
 
     // This needs to duplicate a small amount of code from
@@ -1800,12 +1648,6 @@ Parser::ParseObjCAtProtocolDeclaration(SourceLocation AtLoc,
   assert(Tok.isObjCAtKeyword(tok::objc_protocol) &&
          "ParseObjCAtProtocolDeclaration(): Expected @protocol");
   ConsumeToken(); // the "protocol" identifier
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCProtocolDecl(getCurScope());
-    return nullptr;
-  }
 
   MaybeSkipAttributes(tok::objc_protocol);
 
@@ -1888,12 +1730,6 @@ Parser::ParseObjCAtImplementationDeclaration(SourceLocation AtLoc,
   ConsumeToken(); // the "implementation" identifier
 
   // Code completion after '@implementation'.
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCImplementationDecl(getCurScope());
-    return nullptr;
-  }
-
   MaybeSkipAttributes(tok::objc_implementation);
 
   if (expectIdentifier())
@@ -1925,13 +1761,6 @@ Parser::ParseObjCAtImplementationDeclaration(SourceLocation AtLoc,
     ConsumeParen();
     SourceLocation categoryLoc, rparenLoc;
     IdentifierInfo *categoryId = nullptr;
-
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCImplementationCategory(
-          getCurScope(), nameId, nameLoc);
-      return nullptr;
-    }
 
     if (Tok.is(tok::identifier)) {
       categoryId = Tok.getIdentifierInfo();
@@ -2090,13 +1919,6 @@ Decl *Parser::ParseObjCPropertySynthesize(SourceLocation atLoc) {
   ConsumeToken(); // consume synthesize
 
   while (true) {
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCPropertyDefinition(
-          getCurScope());
-      return nullptr;
-    }
-
     if (Tok.isNot(tok::identifier)) {
       Diag(Tok, diag::err_synthesized_property_name);
       SkipUntil(tok::semi);
@@ -2109,13 +1931,6 @@ Decl *Parser::ParseObjCPropertySynthesize(SourceLocation atLoc) {
     SourceLocation propertyIvarLoc;
     if (TryConsumeToken(tok::equal)) {
       // property '=' ivar-name
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteObjCPropertySynthesizeIvar(
-            getCurScope(), propertyId);
-        return nullptr;
-      }
-
       if (expectIdentifier())
         break;
       propertyIvar = Tok.getIdentifierInfo();
@@ -2162,13 +1977,6 @@ Decl *Parser::ParseObjCPropertyDynamic(SourceLocation atLoc) {
   }
 
   while (true) {
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteObjCPropertyDefinition(
-          getCurScope());
-      return nullptr;
-    }
-
     if (expectIdentifier()) {
       SkipUntil(tok::semi);
       return nullptr;
@@ -2393,8 +2201,8 @@ Parser::ParseObjCAutoreleasePoolStmt(SourceLocation atLoc) {
 }
 
 void Parser::StashAwayMethodOrFunctionBodyTokens(Decl *MDecl) {
-  if (SkipFunctionBodies && (!MDecl || Actions.canSkipFunctionBody(MDecl)) &&
-      trySkippingFunctionBody()) {
+  if (SkipFunctionBodies && (!MDecl || Actions.canSkipFunctionBody(MDecl))) {
+    SkipFunctionBody();
     Actions.ActOnSkippedFunctionBody(MDecl);
     return;
   }
@@ -2478,12 +2286,6 @@ Decl *Parser::ParseObjCMethodDefinition() {
 
 StmtResult Parser::ParseObjCAtStatement(SourceLocation AtLoc,
                                         ParsedStmtContext StmtCtx) {
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCAtStatement(getCurScope());
-    return StmtError();
-  }
-
   if (Tok.isObjCAtKeyword(tok::objc_try))
     return ParseObjCTryStmt(AtLoc);
 
@@ -2519,11 +2321,6 @@ StmtResult Parser::ParseObjCAtStatement(SourceLocation AtLoc,
 
 ExprResult Parser::ParseObjCAtExpression(SourceLocation AtLoc) {
   switch (Tok.getKind()) {
-  case tok::code_completion:
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCAtExpression(getCurScope());
-    return ExprError();
-
   case tok::minus:
   case tok::plus: {
     tok::TokenKind Kind = Tok.getKind();
@@ -2728,12 +2525,6 @@ ExprResult Parser::ParseObjCMessageExpression() {
   assert(Tok.is(tok::l_square) && "'[' expected");
   SourceLocation LBracLoc = ConsumeBracket(); // consume '['
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCMessageReceiver(getCurScope());
-    return ExprError();
-  }
-
   InMessageExpressionRAIIObject InMessage(*this, true);
 
   if (getLangOpts().CPlusPlus) {
@@ -2826,20 +2617,6 @@ Parser::ParseObjCMessageExpressionBody(SourceLocation LBracLoc,
                                        Expr *ReceiverExpr) {
   InMessageExpressionRAIIObject InMessage(*this, true);
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    if (SuperLoc.isValid())
-      Actions.CodeCompletion().CodeCompleteObjCSuperMessage(
-          getCurScope(), SuperLoc, {}, false);
-    else if (ReceiverType)
-      Actions.CodeCompletion().CodeCompleteObjCClassMessage(
-          getCurScope(), ReceiverType, {}, false);
-    else
-      Actions.CodeCompletion().CodeCompleteObjCInstanceMessage(
-          getCurScope(), ReceiverExpr, {}, false);
-    return ExprError();
-  }
-
   // Parse objc-selector
   SourceLocation Loc;
   IdentifierInfo *selIdent = ParseObjCSelectorPiece(Loc);
@@ -2864,24 +2641,6 @@ Parser::ParseObjCMessageExpressionBody(SourceLocation LBracLoc,
 
       ///  Parse the expression after ':'
 
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        if (SuperLoc.isValid())
-          Actions.CodeCompletion().CodeCompleteObjCSuperMessage(
-              getCurScope(), SuperLoc, KeyIdents,
-              /*AtArgumentExpression=*/true);
-        else if (ReceiverType)
-          Actions.CodeCompletion().CodeCompleteObjCClassMessage(
-              getCurScope(), ReceiverType, KeyIdents,
-              /*AtArgumentExpression=*/true);
-        else
-          Actions.CodeCompletion().CodeCompleteObjCInstanceMessage(
-              getCurScope(), ReceiverExpr, KeyIdents,
-              /*AtArgumentExpression=*/true);
-
-        return ExprError();
-      }
-
       ExprResult Expr;
       if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace)) {
         Diag(Tok, diag::compat_cxx11_generalized_initializer_lists);
@@ -2902,23 +2661,6 @@ Parser::ParseObjCMessageExpressionBody(SourceLocation LBracLoc,
       KeyExprs.push_back(Res.get());
 
       // Code completion after each argument.
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        if (SuperLoc.isValid())
-          Actions.CodeCompletion().CodeCompleteObjCSuperMessage(
-              getCurScope(), SuperLoc, KeyIdents,
-              /*AtArgumentExpression=*/false);
-        else if (ReceiverType)
-          Actions.CodeCompletion().CodeCompleteObjCClassMessage(
-              getCurScope(), ReceiverType, KeyIdents,
-              /*AtArgumentExpression=*/false);
-        else
-          Actions.CodeCompletion().CodeCompleteObjCInstanceMessage(
-              getCurScope(), ReceiverExpr, KeyIdents,
-              /*AtArgumentExpression=*/false);
-        return ExprError();
-      }
-
       // Check for another keyword selector.
       selIdent = ParseObjCSelectorPiece(Loc);
       if (!selIdent && Tok.isNot(tok::colon))
@@ -3216,12 +2958,6 @@ ExprResult Parser::ParseObjCSelectorExpression(SourceLocation AtLoc) {
   if (HasOptionalParen)
     ConsumeParen();
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteObjCSelector(getCurScope(), KeyIdents);
-    return ExprError();
-  }
-
   IdentifierInfo *SelIdent = ParseObjCSelectorPiece(SelectorNameLoc);
   if (!SelIdent &&  // missing selector name.
       Tok.isNot(tok::colon) && Tok.isNot(tok::coloncolon))
@@ -3241,13 +2977,6 @@ ExprResult Parser::ParseObjCSelectorExpression(SourceLocation AtLoc) {
 
       if (Tok.is(tok::r_paren))
         break;
-
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteObjCSelector(getCurScope(),
-                                                          KeyIdents);
-        return ExprError();
-      }
 
       // Check for another keyword selector.
       SourceLocation Loc;
@@ -3289,7 +3018,7 @@ void Parser::ParseLexedObjCMethodDefs(LexedMethod &LM, bool parseMethod) {
   PP.EnterTokenStream(LM.Toks, true, /*IsReinject*/true);
 
   // Consume the previously pushed token.
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+  ConsumeAnyToken();
 
   assert(Tok.isOneOf(tok::l_brace, tok::kw_try, tok::colon) &&
          "Inline objective-c method not starting with '{' or 'try' or ':'");

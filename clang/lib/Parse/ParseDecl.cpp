@@ -27,7 +27,6 @@
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallSet.h"
@@ -266,12 +265,6 @@ void Parser::ParseGNUAttributes(ParsedAttributes &Attrs,
       // Expect an identifier or declaration specifier (const, int, etc.)
       if (Tok.isAnnotation())
         break;
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteAttribute(
-            AttributeCommonInfo::Syntax::AS_GNU);
-        break;
-      }
 
       if (ParseSingleGNUAttribute(Attrs, EndLoc, LateAttrs, D))
         break;
@@ -468,16 +461,6 @@ bool Parser::ParseAttributeArgumentList(
 
     if (Tok.is(tok::ellipsis))
       Expr = Actions.ActOnPackExpansion(Expr.get(), ConsumeToken());
-    else if (Tok.is(tok::code_completion)) {
-      // There's nothing to suggest in here as we parsed a full expression.
-      // Instead fail and propagate the error since caller might have something
-      // the suggest, e.g. signature help in function call. Note that this is
-      // performed before pushing the \p Expr, so that signature help can report
-      // current argument correctly.
-      SawError = true;
-      cutOffParsing();
-      break;
-    }
 
     if (Expr.isInvalid()) {
       SawError = true;
@@ -941,13 +924,6 @@ void Parser::ParseMicrosoftDeclSpecs(ParsedAttributes &Attrs) {
       if (TryConsumeToken(tok::comma))
         continue;
 
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteAttribute(
-            AttributeCommonInfo::AS_Declspec);
-        return;
-      }
-
       // We expect either a well-known identifier or a generic string.  Anything
       // else is a malformed declspec.
       bool IsString = Tok.getKind() == tok::string_literal;
@@ -1111,7 +1087,7 @@ VersionTuple Parser::ParseVersionTuple(SourceRange &Range) {
   if (!Tok.is(tok::numeric_constant)) {
     Diag(Tok, diag::err_expected_version);
     SkipUntil(tok::comma, tok::r_paren,
-              StopAtSemi | StopBeforeMatch | StopAtCodeCompletion);
+              StopAtSemi | StopBeforeMatch);
     return VersionTuple();
   }
 
@@ -1140,7 +1116,7 @@ VersionTuple Parser::ParseVersionTuple(SourceRange &Range) {
   if (AfterMajor == 0) {
     Diag(Tok, diag::err_expected_version);
     SkipUntil(tok::comma, tok::r_paren,
-              StopAtSemi | StopBeforeMatch | StopAtCodeCompletion);
+              StopAtSemi | StopBeforeMatch);
     return VersionTuple();
   }
 
@@ -1161,7 +1137,7 @@ VersionTuple Parser::ParseVersionTuple(SourceRange &Range) {
       || (AfterMajor + 1 == ActualLength)) {
     Diag(Tok, diag::err_expected_version);
     SkipUntil(tok::comma, tok::r_paren,
-              StopAtSemi | StopBeforeMatch | StopAtCodeCompletion);
+              StopAtSemi | StopBeforeMatch);
     return VersionTuple();
   }
 
@@ -1190,7 +1166,7 @@ VersionTuple Parser::ParseVersionTuple(SourceRange &Range) {
   if (!VersionNumberSeparator(AfterMinorSeparator)) {
     Diag(Tok, diag::err_expected_version);
     SkipUntil(tok::comma, tok::r_paren,
-              StopAtSemi | StopBeforeMatch | StopAtCodeCompletion);
+              StopAtSemi | StopBeforeMatch);
     return VersionTuple();
   }
 
@@ -1209,7 +1185,7 @@ VersionTuple Parser::ParseVersionTuple(SourceRange &Range) {
   if (AfterSubminor != ActualLength) {
     Diag(Tok, diag::err_expected_version);
     SkipUntil(tok::comma, tok::r_paren,
-              StopAtSemi | StopBeforeMatch | StopAtCodeCompletion);
+              StopAtSemi | StopBeforeMatch);
     return VersionTuple();
   }
   ConsumeToken();
@@ -1978,7 +1954,6 @@ bool Parser::MightBeDeclarator(DeclaratorContext Context) {
   case tok::annot_cxxscope:
   case tok::annot_template_id:
   case tok::caret:
-  case tok::code_completion:
   case tok::coloncolon:
   case tok::ellipsis:
   case tok::kw___attribute:
@@ -2000,7 +1975,6 @@ bool Parser::MightBeDeclarator(DeclaratorContext Context) {
 
   case tok::identifier:
     switch (NextToken().getKind()) {
-    case tok::code_completion:
     case tok::coloncolon:
     case tok::comma:
     case tok::equal:
@@ -2187,11 +2161,6 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
     }
 
     // Check to see if we have a function *definition* which must have a body.
-    if (Tok.is(tok::equal) && NextToken().is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteAfterFunctionEquals(D);
-      return nullptr;
-    }
     // We're at the point where the parsing of function declarator is finished.
     //
     // A common error is that users accidently add a virtual specifier
@@ -2592,15 +2561,6 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
     } else {
       InitializerScopeRAII InitScope(*this, D, ThisDecl);
 
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteInitializer(getCurScope(),
-                                                         ThisDecl);
-        Actions.FinalizeDeclaration(ThisDecl);
-        return nullptr;
-      }
-
-      PreferredType.enterVariableInit(Tok.getLocation(), ThisDecl);
       ExprResult Init = ParseInitializer(ThisDecl);
 
       // If this is the only decl in (possibly) range based for statement,
@@ -2638,39 +2598,7 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
 
     InitializerScopeRAII InitScope(*this, D, ThisDecl);
 
-    auto ThisVarDecl = dyn_cast_or_null<VarDecl>(ThisDecl);
-    auto RunSignatureHelp = [&]() {
-      QualType PreferredType =
-          Actions.CodeCompletion().ProduceConstructorSignatureHelp(
-              ThisVarDecl->getType()->getCanonicalTypeInternal(),
-              ThisDecl->getLocation(), Exprs, T.getOpenLocation(),
-              /*Braced=*/false);
-      CalledSignatureHelp = true;
-      return PreferredType;
-    };
-    auto SetPreferredType = [&] {
-      PreferredType.enterFunctionArgument(Tok.getLocation(), RunSignatureHelp);
-    };
-
-    llvm::function_ref<void()> ExpressionStarts;
-    if (ThisVarDecl) {
-      // ParseExpressionList can sometimes succeed even when ThisDecl is not
-      // VarDecl. This is an error and it is reported in a call to
-      // Actions.ActOnInitializerError(). However, we call
-      // ProduceConstructorSignatureHelp only on VarDecls.
-      ExpressionStarts = SetPreferredType;
-    }
-
-    bool SawError = ParseExpressionList(Exprs, ExpressionStarts);
-
-    if (SawError) {
-      if (ThisVarDecl && PP.isCodeCompletionReached() && !CalledSignatureHelp) {
-        Actions.CodeCompletion().ProduceConstructorSignatureHelp(
-            ThisVarDecl->getType()->getCanonicalTypeInternal(),
-            ThisDecl->getLocation(), Exprs, T.getOpenLocation(),
-            /*Braced=*/false);
-        CalledSignatureHelp = true;
-      }
+    if (ParseExpressionList(Exprs)) {
       Actions.ActOnInitializerError(ThisDecl);
       SkipUntil(tok::r_paren, StopAtSemi);
     } else {
@@ -2691,7 +2619,6 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
 
     InitializerScopeRAII InitScope(*this, D, ThisDecl);
 
-    PreferredType.enterVariableInit(Tok.getLocation(), ThisDecl);
     ExprResult Init(ParseBraceInitializer());
 
     if (Init.isInvalid()) {
@@ -3472,43 +3399,6 @@ void Parser::ParseDeclarationSpecifiers(
       ParseCXX11Attributes(attrs);
       AttrsLastTime = true;
       continue;
-
-    case tok::code_completion: {
-      SemaCodeCompletion::ParserCompletionContext CCC =
-          SemaCodeCompletion::PCC_Namespace;
-      if (DS.hasTypeSpecifier()) {
-        bool AllowNonIdentifiers
-          = (getCurScope()->getFlags() & (Scope::ControlScope |
-                                          Scope::BlockScope |
-                                          Scope::TemplateParamScope |
-                                          Scope::FunctionPrototypeScope |
-                                          Scope::AtCatchScope)) == 0;
-        bool AllowNestedNameSpecifiers
-          = DSContext == DeclSpecContext::DSC_top_level ||
-            (DSContext == DeclSpecContext::DSC_class && DS.isFriendSpecified());
-
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteDeclSpec(
-            getCurScope(), DS, AllowNonIdentifiers, AllowNestedNameSpecifiers);
-        return;
-      }
-
-      // Class context can appear inside a function/block, so prioritise that.
-      if (TemplateInfo.Kind != ParsedTemplateKind::NonTemplate)
-        CCC = DSContext == DeclSpecContext::DSC_class
-                  ? SemaCodeCompletion::PCC_MemberTemplate
-                  : SemaCodeCompletion::PCC_Template;
-      else if (DSContext == DeclSpecContext::DSC_class)
-        CCC = SemaCodeCompletion::PCC_Class;
-      else if (getCurScope()->getFnParent() || getCurScope()->getBlockParent())
-        CCC = SemaCodeCompletion::PCC_LocalDeclarationSpecifiers;
-      else if (CurParsedObjCImpl)
-        CCC = SemaCodeCompletion::PCC_ObjCImplementation;
-
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteOrdinaryName(getCurScope(), CCC);
-      return;
-    }
 
     case tok::coloncolon: // ::foo::bar
       // C++ scope specifier.  Annotate and loop, or bail out on error.
@@ -4717,7 +4607,7 @@ ParsedAttributes Parser::ParseLexedAttributeTokens(LateParsedAttribute &LPA) {
 
   // Drop the current token and bring the first cached one. It's the same token
   // as when we entered this function.
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+  ConsumeAnyToken();
 
   ParsedAttributes Attrs(AttrFactory);
 
@@ -4928,14 +4818,6 @@ void Parser::ParseEnumSpecifier(SourceLocation StartLoc, DeclSpec &DS,
                                 const ParsedTemplateInfo &TemplateInfo,
                                 AccessSpecifier AS, DeclSpecContext DSC) {
   // Parse the tag portion of this.
-  if (Tok.is(tok::code_completion)) {
-    // Code completion for an enum name.
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteTag(getCurScope(), DeclSpec::TST_enum);
-    DS.SetTypeSpecError(); // Needed by ActOnUsingDeclaration.
-    return;
-  }
-
   // If attributes exist after tag, parse them.
   ParsedAttributes attrs(AttrFactory);
   MaybeParseAttributes(PAKM_GNU | PAKM_Declspec | PAKM_CXX11, attrs);
@@ -6043,8 +5925,7 @@ bool Parser::isConstructorDeclarator(bool IsUnqualified, bool DeductionGuide,
 
 void Parser::ParseTypeQualifierListOpt(
     DeclSpec &DS, unsigned AttrReqs, bool AtomicOrPtrauthAllowed,
-    bool IdentifierRequired, llvm::function_ref<void()> CodeCompletionHandler,
-    LateParsedAttrList *LateAttrs) {
+    bool IdentifierRequired, LateParsedAttrList *LateAttrs) {
   if ((AttrReqs & AR_CXX11AttributesParsed) &&
       isAllowedCXX11AttributeSpecifier()) {
     ParsedAttributes Attrs(AttrFactory);
@@ -6061,14 +5942,6 @@ void Parser::ParseTypeQualifierListOpt(
     SourceLocation Loc = Tok.getLocation();
 
     switch (Tok.getKind()) {
-    case tok::code_completion:
-      cutOffParsing();
-      if (CodeCompletionHandler)
-        CodeCompletionHandler();
-      else
-        Actions.CodeCompletion().CodeCompleteTypeQualifiers(DS);
-      return;
-
     case tok::kw_const:
       isInvalid = DS.SetTypeQual(DeclSpec::TQ_const   , Loc, PrevSpec, DiagID,
                                  getLangOpts());
@@ -6266,10 +6139,7 @@ void Parser::ParseDeclaratorInternal(Declarator &D,
                                        /*MayBePseudoDestructor=*/nullptr,
                                        /*IsTypename=*/false, /*LastII=*/nullptr,
                                        /*OnlyNamespace=*/false,
-                                       /*InUsingDeclaration=*/false,
-                                       /*Disambiguation=*/EnteringContext,
-                                       /*IsAddressOfOperand=*/false,
-                                       /*IsInDeclarationContext=*/true) ||
+                                       /*Disambiguation=*/EnteringContext) ||
 
         SS.isEmpty() || SS.isInvalid() || !EnteringContext ||
         Tok.is(tok::star)) {
@@ -7119,12 +6989,8 @@ void Parser::ParseFunctionDeclarator(Declarator &D,
       // with the pure-specifier in the same way.
 
       // Parse cv-qualifier-seq[opt].
-      ParseTypeQualifierListOpt(
-          DS, AR_NoAttributesParsed,
-          /*AtomicOrPtrauthAllowed=*/false,
-          /*IdentifierRequired=*/false, [&]() {
-            Actions.CodeCompletion().CodeCompleteFunctionQualifiers(DS, D);
-          });
+      ParseTypeQualifierListOpt(DS, AR_NoAttributesParsed,
+                                /*AtomicOrPtrauthAllowed=*/false);
       if (!DS.getSourceRange().getEnd().isInvalid()) {
         EndLoc = DS.getSourceRange().getEnd();
       }
@@ -7654,10 +7520,6 @@ void Parser::ParseBracketDeclarator(Declarator &D) {
                                             T.getOpenLocation(),
                                             T.getCloseLocation()),
                   std::move(attrs), T.getCloseLocation());
-    return;
-  } else if (Tok.getKind() == tok::code_completion) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteBracketDeclarator(getCurScope());
     return;
   }
 

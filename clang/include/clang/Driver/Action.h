@@ -65,7 +65,6 @@ public:
     LipoJobClass,
     DsymutilJobClass,
     VerifyDebugInfoJobClass,
-    VerifyPCHJobClass,
     StaticLibJobClass,
     ObjcopyJobClass,
 
@@ -263,8 +262,7 @@ public:
   VerifyJobAction(ActionClass Kind, Action *Input, types::ID Type);
 
   static bool classof(const Action *A) {
-    return A->getKind() == VerifyDebugInfoJobClass ||
-           A->getKind() == VerifyPCHJobClass;
+    return A->getKind() == VerifyDebugInfoJobClass;
   }
 };
 
@@ -276,17 +274,6 @@ public:
 
   static bool classof(const Action *A) {
     return A->getKind() == VerifyDebugInfoJobClass;
-  }
-};
-
-class VerifyPCHJobAction : public VerifyJobAction {
-  void anchor() override;
-
-public:
-  VerifyPCHJobAction(Action *Input, types::ID Type);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == VerifyPCHJobClass;
   }
 };
 

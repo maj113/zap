@@ -25,7 +25,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/Support/Path.h"
 using namespace clang;
@@ -69,13 +68,11 @@ bool Parser::isTokenSEHExcept() {
 }
 
 Parser::Parser(Preprocessor &pp, Sema &actions, bool skipFunctionBodies)
-    : PP(pp),
-      PreferredType(&actions.getASTContext(), pp.isCodeCompletionEnabled()),
-      Actions(actions), Diags(PP.getDiagnostics()), StackHandler(Diags),
+    : PP(pp), Actions(actions), Diags(PP.getDiagnostics()), StackHandler(Diags),
       GreaterThanIsOperator(true), ColonIsSacred(false),
       ParsingGenericAssociationType(false), InMessageExpression(false),
       ParsingInObjCContainer(false), TemplateParameterDepth(0) {
-  SkipFunctionBodies = pp.isCodeCompletionEnabled() || skipFunctionBodies;
+  SkipFunctionBodies = skipFunctionBodies;
   Tok = Token::createEof();
   Actions.CurScope = nullptr;
   NumCachedScopes = 0;
@@ -87,8 +84,6 @@ Parser::Parser(Preprocessor &pp, Sema &actions, bool skipFunctionBodies)
 
   CommentSemaHandler.reset(new ActionCommentHandler(actions));
   PP.addCommentHandler(CommentSemaHandler.get());
-
-  PP.setCodeCompletionHandler(*this);
 
   Actions.ParseTypeFromStringCallback =
       [this](StringRef TypeStr, StringRef Context, SourceLocation IncludeLoc) {
@@ -138,7 +133,7 @@ static bool IsCommonTypo(tok::TokenKind ExpectedTok, const Token &Tok) {
 
 bool Parser::ExpectAndConsume(tok::TokenKind ExpectedTok, unsigned DiagID,
                               StringRef Msg) {
-  if (Tok.is(ExpectedTok) || Tok.is(tok::code_completion)) {
+  if (Tok.is(ExpectedTok)) {
     ConsumeAnyToken();
     return false;
   }
@@ -185,11 +180,6 @@ bool Parser::ExpectAndConsume(tok::TokenKind ExpectedTok, unsigned DiagID,
 bool Parser::ExpectAndConsumeSemi(unsigned DiagID, StringRef TokenUsed) {
   if (TryConsumeToken(tok::semi))
     return false;
-
-  if (Tok.is(tok::code_completion)) {
-    handleUnexpectedCodeCompletionToken();
-    return false;
-  }
 
   if ((Tok.is(tok::r_paren) || Tok.is(tok::r_square)) &&
       NextToken().is(tok::semi)) {
@@ -323,8 +313,7 @@ bool Parser::SkipUntil(ArrayRef<tok::TokenKind> Toks, SkipUntilFlags Flags) {
     // skip the rest of the file. Do this without recursing, since we can
     // get here precisely because the caller detected too much recursion.
     if (Toks.size() == 1 && Toks[0] == tok::eof &&
-        !HasFlagsSet(Flags, StopAtSemi) &&
-        !HasFlagsSet(Flags, StopAtCodeCompletion)) {
+        !HasFlagsSet(Flags, StopAtSemi)) {
       while (Tok.isNot(tok::eof))
         ConsumeAnyToken();
       return true;
@@ -343,42 +332,26 @@ bool Parser::SkipUntil(ArrayRef<tok::TokenKind> Toks, SkipUntilFlags Flags) {
       // we're trying to skip to EOF).
       return false;
 
-    case tok::code_completion:
-      if (!HasFlagsSet(Flags, StopAtCodeCompletion))
-        handleUnexpectedCodeCompletionToken();
-      return false;
-
     case tok::l_paren:
       // Recursively skip properly-nested parens.
       ConsumeParen();
-      if (HasFlagsSet(Flags, StopAtCodeCompletion))
-        SkipUntil(tok::r_paren, StopAtCodeCompletion);
-      else
-        SkipUntil(tok::r_paren);
+      SkipUntil(tok::r_paren);
       break;
     case tok::l_square:
       // Recursively skip properly-nested square brackets.
       ConsumeBracket();
-      if (HasFlagsSet(Flags, StopAtCodeCompletion))
-        SkipUntil(tok::r_square, StopAtCodeCompletion);
-      else
-        SkipUntil(tok::r_square);
+      SkipUntil(tok::r_square);
       break;
     case tok::l_brace:
       // Recursively skip properly-nested braces.
       ConsumeBrace();
-      if (HasFlagsSet(Flags, StopAtCodeCompletion))
-        SkipUntil(tok::r_brace, StopAtCodeCompletion);
-      else
-        SkipUntil(tok::r_brace);
+      SkipUntil(tok::r_brace);
       break;
     case tok::question:
       // Recursively skip ? ... : pairs; these function as brackets. But
       // still stop at a semicolon if requested.
       ConsumeToken();
-      SkipUntil(tok::colon,
-                SkipUntilFlags(unsigned(Flags) &
-                               unsigned(StopAtCodeCompletion | StopAtSemi)));
+      SkipUntil(tok::colon, SkipUntilFlags(unsigned(Flags) & StopAtSemi));
       break;
 
     // Okay, we found a ']' or '}' or ')', which we think should be balanced.
@@ -476,8 +449,6 @@ Parser::~Parser() {
   resetPragmaHandlers();
 
   PP.removeCommentHandler(CommentSemaHandler.get());
-
-  PP.clearCodeCompletionHandler();
 
   DestroyTemplateIds();
 }
@@ -727,11 +698,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
   DestroyTemplateIdAnnotationsRAIIObj CleanupRAII(*this);
   ParenBraceBracketBalancer BalancerRAIIObj(*this);
 
-  if (PP.isCodeCompletionReached()) {
-    cutOffParsing();
-    return nullptr;
-  }
-
   Decl *SingleDecl = nullptr;
   switch (Tok.getKind()) {
   case tok::annot_pragma_vis:
@@ -847,26 +813,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
     }
     SingleDecl = ParseObjCMethodDefinition();
     break;
-  case tok::code_completion:
-    cutOffParsing();
-    if (CurParsedObjCImpl) {
-      // Code-complete Objective-C methods even without leading '-'/'+' prefix.
-      Actions.CodeCompletion().CodeCompleteObjCMethodDecl(
-          getCurScope(),
-          /*IsInstanceMethod=*/std::nullopt,
-          /*ReturnType=*/nullptr);
-    }
-
-    SemaCodeCompletion::ParserCompletionContext PCC;
-    if (CurParsedObjCImpl) {
-      PCC = SemaCodeCompletion::PCC_ObjCImplementation;
-    } else if (PP.isIncrementalProcessingEnabled()) {
-      PCC = SemaCodeCompletion::PCC_TopLevelOrExpression;
-    } else {
-      PCC = SemaCodeCompletion::PCC_Namespace;
-    };
-    Actions.CodeCompletion().CodeCompleteOrdinaryName(getCurScope(), PCC);
-    return nullptr;
   case tok::kw_import: {
     Sema::ModuleImportState IS = Sema::ModuleImportState::NotACXX20Module;
     if (getLangOpts().CPlusPlusModules) {
@@ -1212,8 +1158,8 @@ Decl *Parser::ParseFunctionDefinition(ParsingDeclarator &D,
     D.complete(DP);
     D.getMutableDeclSpec().abort();
 
-    if (SkipFunctionBodies && (!DP || Actions.canSkipFunctionBody(DP)) &&
-        trySkippingFunctionBody()) {
+    if (SkipFunctionBodies && (!DP || Actions.canSkipFunctionBody(DP))) {
+      SkipFunctionBody();
       BodyScope.Exit();
       return Actions.ActOnSkippedFunctionBody(DP);
     }
@@ -1347,8 +1293,8 @@ Decl *Parser::ParseFunctionDefinition(ParsingDeclarator &D,
     ParseLexedAttributeList(*LateParsedAttrs, Res, /*EnterScope=*/false,
                             /*OnDefinition=*/true);
 
-  if (SkipFunctionBodies && (!Res || Actions.canSkipFunctionBody(Res)) &&
-      trySkippingFunctionBody()) {
+  if (SkipFunctionBodies && (!Res || Actions.canSkipFunctionBody(Res))) {
+    SkipFunctionBody();
     BodyScope.Exit();
     Actions.ActOnSkippedFunctionBody(Res);
     return Actions.ActOnFinishFunctionBody(Res, nullptr, false);
@@ -1832,7 +1778,7 @@ bool Parser::TryKeywordIdentFallback(bool DisableKeyword) {
 }
 
 bool Parser::TryAnnotateTypeOrScopeToken(
-    ImplicitTypenameContext AllowImplicitTypename, bool IsAddressOfOperand) {
+    ImplicitTypenameContext AllowImplicitTypename) {
   assert((Tok.is(tok::identifier) || Tok.is(tok::coloncolon) ||
           Tok.is(tok::kw_typename) || Tok.is(tok::annot_cxxscope) ||
           Tok.is(tok::kw_decltype) || Tok.is(tok::annot_template_id) ||
@@ -1948,11 +1894,9 @@ bool Parser::TryAnnotateTypeOrScopeToken(
 
   CXXScopeSpec SS;
   if (getLangOpts().CPlusPlus)
-    if (ParseOptionalCXXScopeSpecifier(
-            SS, /*ObjectType=*/nullptr,
-            /*ObjectHasErrors=*/false,
-            /*EnteringContext=*/false,
-            /*IsAddressOfOperand=*/IsAddressOfOperand))
+    if (ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
+                                       /*ObjectHasErrors=*/false,
+                                       /*EnteringContext=*/false))
       return true;
 
   return TryAnnotateTypeOrScopeTokenAfterScopeSpec(SS, !WasScopeAnnotation,
@@ -2119,71 +2063,6 @@ bool Parser::isTokenEqualOrEqualTypo() {
   case tok::equal:
     return true;
   }
-}
-
-SourceLocation Parser::handleUnexpectedCodeCompletionToken() {
-  assert(Tok.is(tok::code_completion));
-  PrevTokLocation = Tok.getLocation();
-
-  for (Scope *S = getCurScope(); S; S = S->getParent()) {
-    if (S->isFunctionScope()) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteOrdinaryName(
-          getCurScope(), SemaCodeCompletion::PCC_RecoveryInFunction);
-      return PrevTokLocation;
-    }
-
-    if (S->isClassScope()) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteOrdinaryName(
-          getCurScope(), SemaCodeCompletion::PCC_Class);
-      return PrevTokLocation;
-    }
-  }
-
-  cutOffParsing();
-  Actions.CodeCompletion().CodeCompleteOrdinaryName(
-      getCurScope(), SemaCodeCompletion::PCC_Namespace);
-  return PrevTokLocation;
-}
-
-// Code-completion pass-through functions
-
-void Parser::CodeCompleteDirective(bool InConditional) {
-  Actions.CodeCompletion().CodeCompletePreprocessorDirective(InConditional);
-}
-
-void Parser::CodeCompleteInConditionalExclusion() {
-  Actions.CodeCompletion().CodeCompleteInPreprocessorConditionalExclusion(
-      getCurScope());
-}
-
-void Parser::CodeCompleteMacroName(bool IsDefinition) {
-  Actions.CodeCompletion().CodeCompletePreprocessorMacroName(IsDefinition);
-}
-
-void Parser::CodeCompletePreprocessorExpression() {
-  Actions.CodeCompletion().CodeCompletePreprocessorExpression();
-}
-
-void Parser::CodeCompleteMacroArgument(IdentifierInfo *Macro,
-                                       MacroInfo *MacroInfo,
-                                       unsigned ArgumentIndex) {
-  Actions.CodeCompletion().CodeCompletePreprocessorMacroArgument(
-      getCurScope(), Macro, MacroInfo, ArgumentIndex);
-}
-
-void Parser::CodeCompleteIncludedFile(llvm::StringRef Dir, bool IsAngled) {
-  Actions.CodeCompletion().CodeCompleteIncludedFile(Dir, IsAngled);
-}
-
-void Parser::CodeCompleteNaturalLanguage() {
-  Actions.CodeCompletion().CodeCompleteNaturalLanguage();
-}
-
-void Parser::CodeCompleteModuleImport(SourceLocation ImportLoc,
-                                      ModuleIdPath Path) {
-  Actions.CodeCompletion().CodeCompleteModuleImport(ImportLoc, Path);
 }
 
 bool Parser::ParseMicrosoftIfExistsCondition(IfExistsCondition& Result) {

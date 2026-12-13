@@ -35,7 +35,6 @@
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Lex/TextEncoding.h"
-#include "clang/Sema/CodeCompleteConsumer.h"
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Serialization/ASTReader.h"
@@ -175,10 +174,6 @@ void CompilerInstance::setASTConsumer(std::unique_ptr<ASTConsumer> Value) {
 
   if (Context && Consumer)
     getASTConsumer().Initialize(getASTContext());
-}
-
-void CompilerInstance::setCodeCompletionConsumer(CodeCompleteConsumer *Value) {
-  CompletionConsumer.reset(Value);
 }
 
 std::unique_ptr<Sema> CompilerInstance::takeSema() {
@@ -659,58 +654,9 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
   return nullptr;
 }
 
-// Code Completion
-
-static bool EnableCodeCompletion(Preprocessor &PP,
-                                 StringRef Filename,
-                                 unsigned Line,
-                                 unsigned Column) {
-  // Tell the source manager to chop off the given file at a specific
-  // line and column.
-  auto Entry = PP.getFileManager().getOptionalFileRef(Filename);
-  if (!Entry) {
-    PP.getDiagnostics().Report(diag::err_fe_invalid_code_complete_file)
-      << Filename;
-    return true;
-  }
-
-  // Truncate the named file at the given line/column.
-  PP.SetCodeCompletionPoint(*Entry, Line, Column);
-  return false;
-}
-
-void CompilerInstance::createCodeCompletionConsumer() {
-  const ParsedSourceLocation &Loc = getFrontendOpts().CodeCompletionAt;
-  if (!CompletionConsumer) {
-    setCodeCompletionConsumer(createCodeCompletionConsumer(
-        getPreprocessor(), Loc.FileName, Loc.Line, Loc.Column,
-        getFrontendOpts().CodeCompleteOpts, llvm::outs()));
-    return;
-  } else if (EnableCodeCompletion(getPreprocessor(), Loc.FileName,
-                                  Loc.Line, Loc.Column)) {
-    setCodeCompletionConsumer(nullptr);
-    return;
-  }
-}
-
-CodeCompleteConsumer *
-CompilerInstance::createCodeCompletionConsumer(Preprocessor &PP,
-                                               StringRef Filename,
-                                               unsigned Line,
-                                               unsigned Column,
-                                               const CodeCompleteOptions &Opts,
-                                               raw_ostream &OS) {
-  if (EnableCodeCompletion(PP, Filename, Line, Column))
-    return nullptr;
-
-  // Set up the creation routine for code-completion.
-  return new PrintingCodeCompleteConsumer(Opts, OS);
-}
-
-void CompilerInstance::createSema(TranslationUnitKind TUKind,
-                                  CodeCompleteConsumer *CompletionConsumer) {
+void CompilerInstance::createSema(TranslationUnitKind TUKind) {
   TheSema.reset(new Sema(getPreprocessor(), getASTContext(), getASTConsumer(),
-                         TUKind, CompletionConsumer));
+                         TUKind));
 
   // Attach the external sema source if there is any.
   if (ExternalSemaSrc) {

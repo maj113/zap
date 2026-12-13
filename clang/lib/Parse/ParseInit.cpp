@@ -18,7 +18,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 using namespace clang;
 
@@ -113,8 +112,7 @@ static void CheckArrayDesignatorSyntax(Parser &P, SourceLocation Loc,
     P.Diag(Loc, diag::err_expected_equal_designator);
 }
 
-ExprResult Parser::ParseInitializerWithPotentialDesignator(
-    DesignatorCompletionInfo DesignatorCompletion) {
+ExprResult Parser::ParseInitializerWithPotentialDesignator() {
   // If this is the old-style GNU extension:
   //   designation ::= identifier ':'
   // Handle it as a field designator.  Otherwise, this must be the start of a
@@ -138,8 +136,6 @@ ExprResult Parser::ParseInitializerWithPotentialDesignator(
     Designation D;
     D.AddDesignator(Designator::CreateFieldDesignator(
         FieldName, SourceLocation(), NameLoc));
-    PreferredType.enterDesignatedInitializer(
-        Tok.getLocation(), DesignatorCompletion.PreferredBaseType, D);
     return Actions.ActOnDesignatedInitializer(D, ColonLoc, true,
                                               ParseInitializer());
   }
@@ -155,13 +151,6 @@ ExprResult Parser::ParseInitializerWithPotentialDesignator(
       // designator: '.' identifier
       SourceLocation DotLoc = ConsumeToken();
 
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteDesignator(
-            DesignatorCompletion.PreferredBaseType,
-            DesignatorCompletion.InitExprs, Desig);
-        return ExprError();
-      }
       if (Tok.isNot(tok::identifier)) {
         Diag(Tok.getLocation(), diag::err_expected_field_designator);
         return ExprError();
@@ -347,8 +336,6 @@ ExprResult Parser::ParseInitializerWithPotentialDesignator(
   // Handle a normal designator sequence end, which is an equal.
   if (Tok.is(tok::equal)) {
     SourceLocation EqualLoc = ConsumeToken();
-    PreferredType.enterDesignatedInitializer(
-        Tok.getLocation(), DesignatorCompletion.PreferredBaseType, Desig);
     return Actions.ActOnDesignatedInitializer(Desig, EqualLoc, false,
                                               ParseInitializer());
   }
@@ -357,8 +344,6 @@ ExprResult Parser::ParseInitializerWithPotentialDesignator(
   // direct-list-initialization of the aggregate element. We allow this as an
   // extension from C++11 onwards (when direct-list-initialization was added).
   if (Tok.is(tok::l_brace) && getLangOpts().CPlusPlus11) {
-    PreferredType.enterDesignatedInitializer(
-        Tok.getLocation(), DesignatorCompletion.PreferredBaseType, Desig);
     return Actions.ActOnDesignatedInitializer(Desig, SourceLocation(), false,
                                               ParseBraceInitializer());
   }
@@ -435,22 +420,8 @@ ExprResult Parser::ParseBraceInitializer() {
       Actions, EnterExpressionEvaluationContext::InitList);
 
   bool InitExprsOk = true;
-  QualType LikelyType = PreferredType.get(T.getOpenLocation());
-  DesignatorCompletionInfo DesignatorCompletion{InitExprs, LikelyType};
-  bool CalledSignatureHelp = false;
-  auto RunSignatureHelp = [&] {
-    QualType PreferredType;
-    if (!LikelyType.isNull())
-      PreferredType = Actions.CodeCompletion().ProduceConstructorSignatureHelp(
-          LikelyType->getCanonicalTypeInternal(), T.getOpenLocation(),
-          InitExprs, T.getOpenLocation(), /*Braced=*/true);
-    CalledSignatureHelp = true;
-    return PreferredType;
-  };
 
   while (true) {
-    PreferredType.enterFunctionArgument(Tok.getLocation(), RunSignatureHelp);
-
     // Handle Microsoft __if_exists/if_not_exists if necessary.
     if (getLangOpts().MicrosoftExt && (Tok.is(tok::kw___if_exists) ||
         Tok.is(tok::kw___if_not_exists))) {
@@ -468,7 +439,7 @@ ExprResult Parser::ParseBraceInitializer() {
     // initializer directly.
     ExprResult SubElt;
     if (MayBeDesignationStart())
-      SubElt = ParseInitializerWithPotentialDesignator(DesignatorCompletion);
+      SubElt = ParseInitializerWithPotentialDesignator();
     else if (Tok.getKind() == tok::annot_embed)
       SubElt = createEmbedExpr();
     else
@@ -523,7 +494,7 @@ ExprResult Parser::ParseExpansionInitList() {
   ExprVector InitExprs;
 
   if (!Tok.is(tok::r_brace) &&
-      ParseExpressionList(InitExprs, /*ExpressionStarts=*/{},
+      ParseExpressionList(InitExprs,
                           /*FailImmediatelyOnInvalidExpr=*/false,
                           /*ParsingExpansionStmtInitList=*/true)) {
     T.consumeClose();
@@ -564,17 +535,13 @@ bool Parser::ParseMicrosoftIfExistsBraceInitializer(ExprVector &InitExprs,
     return false;
   }
 
-  DesignatorCompletionInfo DesignatorCompletion{
-      InitExprs,
-      PreferredType.get(Braces.getOpenLocation()),
-  };
   while (!isEofOrEom()) {
     trailingComma = false;
     // If we know that this cannot be a designation, just parse the nested
     // initializer directly.
     ExprResult SubElt;
     if (MayBeDesignationStart())
-      SubElt = ParseInitializerWithPotentialDesignator(DesignatorCompletion);
+      SubElt = ParseInitializerWithPotentialDesignator();
     else
       SubElt = ParseInitializer();
 

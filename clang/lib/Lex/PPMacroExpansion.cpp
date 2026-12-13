@@ -19,7 +19,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TargetInfo.h"
-#include "clang/Lex/CodeCompletionHandler.h"
 #include "clang/Lex/DirectoryLookup.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
 #include "clang/Lex/HeaderSearch.h"
@@ -729,16 +728,12 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
   // argument is separated by an EOF token.  Use a SmallVector so we can avoid
   // heap allocations in the common case.
   SmallVector<Token, 64> ArgTokens;
-  bool ContainsCodeCompletionTok = false;
   bool FoundElidedComma = false;
 
   SourceLocation TooManyArgsLoc;
 
   unsigned NumActuals = 0;
   while (Tok.isNot(tok::r_paren)) {
-    if (ContainsCodeCompletionTok && Tok.isOneOf(tok::eof, tok::eod))
-      break;
-
     assert(Tok.isOneOf(tok::l_paren, tok::comma) &&
            "only expect argument separators here");
 
@@ -755,19 +750,12 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
       LexUnexpandedToken(Tok);
 
       if (Tok.isOneOf(tok::eof, tok::eod)) { // "#if f(<eof>" & "#if f(\n"
-        if (!ContainsCodeCompletionTok) {
-          Diag(MacroName, diag::err_unterm_macro_invoc);
-          Diag(MI->getDefinitionLoc(), diag::note_macro_here)
-            << MacroName.getIdentifierInfo();
-          // Do not lose the EOF/EOD.  Return it to the client.
-          MacroName = Tok;
-          return nullptr;
-        }
-        // Do not lose the EOF/EOD.
-        auto Toks = std::make_unique<Token[]>(1);
-        Toks[0] = Tok;
-        EnterTokenStream(std::move(Toks), 1, true, /*IsReinject*/ false);
-        break;
+        Diag(MacroName, diag::err_unterm_macro_invoc);
+        Diag(MI->getDefinitionLoc(), diag::note_macro_here)
+          << MacroName.getIdentifierInfo();
+        // Do not lose the EOF/EOD.  Return it to the client.
+        MacroName = Tok;
+        return nullptr;
       } else if (Tok.is(tok::r_paren)) {
         // If we found the ) token, the macro arg list is done.
         if (NumParens-- == 0) {
@@ -814,14 +802,6 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
         if (MacroInfo *MI = getMacroInfo(Tok.getIdentifierInfo()))
           if (!MI->isEnabled())
             Tok.setFlag(Token::DisableExpand);
-      } else if (Tok.is(tok::code_completion)) {
-        ContainsCodeCompletionTok = true;
-        if (CodeComplete)
-          CodeComplete->CodeCompleteMacroArgument(MacroName.getIdentifierInfo(),
-                                                  MI, NumActuals);
-        // Don't mark that we reached the code-completion point because the
-        // parser is going to handle the token and there will be another
-        // code-completion callback.
       }
 
       ArgTokens.push_back(Tok);
@@ -854,7 +834,7 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
     Token EOFTok = Token::createEof(Tok.getLocation());
     ArgTokens.push_back(EOFTok);
     ++NumActuals;
-    if (!ContainsCodeCompletionTok && NumFixedArgsLeft != 0)
+    if (NumFixedArgsLeft != 0)
       --NumFixedArgsLeft;
   }
 
@@ -864,8 +844,7 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
 
   // If this is not a variadic macro, and too many args were specified, emit
   // an error.
-  if (!isVariadic && NumActuals > MinArgsExpected &&
-      !ContainsCodeCompletionTok) {
+  if (!isVariadic && NumActuals > MinArgsExpected) {
     // Emit the diagnostic at the macro name in case there is a missing ).
     // Emitting it at the , could be far away from the macro name.
     Diag(TooManyArgsLoc, diag::err_too_many_args_in_macro_invoc);
@@ -905,13 +884,6 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
 
   // See MacroArgs instance var for description of this.
   bool isVarargsElided = false;
-
-  if (ContainsCodeCompletionTok) {
-    // Recover from not-fully-formed macro invocation during code-completion.
-    Token EOFTok = Token::createEof(Tok.getLocation());
-    for (; NumActuals < MinArgsExpected; ++NumActuals)
-      ArgTokens.push_back(EOFTok);
-  }
 
   if (NumActuals < MinArgsExpected) {
     // There are several cases where too few arguments is ok, handle them now.
@@ -957,7 +929,7 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
       //   #define C(...) blah(a, ## __VA_ARGS__)
       //  A(x) B(x) C()
       isVarargsElided = true;
-    } else if (!ContainsCodeCompletionTok) {
+    } else {
       // Otherwise, emit the error.
       Diag(Tok, diag::err_too_few_args_in_macro_invoc);
       Diag(MI->getDefinitionLoc(), diag::note_macro_here)
@@ -974,8 +946,7 @@ MacroArgs *Preprocessor::ReadMacroCallArgumentList(Token &MacroName,
     if (NumActuals == 0 && MinArgsExpected == 2)
       ArgTokens.push_back(Tok);
 
-  } else if (NumActuals > MinArgsExpected && !MI->isVariadic() &&
-             !ContainsCodeCompletionTok) {
+  } else if (NumActuals > MinArgsExpected && !MI->isVariadic()) {
     // Emit the diagnostic at the macro name in case there is a missing ).
     // Emitting it at the , could be far away from the macro name.
     Diag(MacroName, diag::err_too_many_args_in_macro_invoc);

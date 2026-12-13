@@ -589,7 +589,6 @@ Tool *ToolChain::getTool(Action::ActionClass AC) const {
   case Action::CompileJobClass:
   case Action::PrecompileJobClass:
   case Action::PreprocessJobClass:
-  case Action::VerifyPCHJobClass:
   case Action::BackendJobClass:
     return getClang();
 

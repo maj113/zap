@@ -2083,32 +2083,6 @@ bool Lexer::LexIdentifierContinue(Token &Result, const char *CurPtr) {
   // Fill in Result.IdentifierInfo and update the token kind,
   // looking up the identifier in the identifier table.
   const IdentifierInfo *II = PP->LookUpIdentifierInfo(Result);
-  // Note that we have to call PP->LookUpIdentifierInfo() even for code
-  // completion, it writes IdentifierInfo into Result, and callers rely on it.
-
-  // If the completion point is at the end of an identifier, we want to treat
-  // the identifier as incomplete even if it resolves to a macro or a keyword.
-  // This allows e.g. 'class^' to complete to 'classifier'.
-  if (isCodeCompletionPoint(CurPtr)) {
-    // Return the code-completion token.
-    Result.setKind(tok::code_completion);
-    // Skip the code-completion char and all immediate identifier characters.
-    // This ensures we get consistent behavior when completing at any point in
-    // an identifier (i.e. at the start, in the middle, at the end). Note that
-    // only simple cases (i.e. [a-zA-Z0-9_]) are supported to keep the code
-    // simpler.
-    assert(*CurPtr == 0 && "Completion character must be 0");
-    ++CurPtr;
-    // Note that code completion token is not added as a separate character
-    // when the completion point is at the end of the buffer. Therefore, we need
-    // to check if the buffer has ended.
-    if (CurPtr < BufferEnd) {
-      while (isAsciiIdentifierContinue(*CurPtr))
-        ++CurPtr;
-    }
-    BufferPtr = CurPtr;
-    return true;
-  }
 
   // Finally, now that we know we have an identifier, pass this off to the
   // preprocessor, which may macro expand it or something.
@@ -2300,7 +2274,6 @@ const char *Lexer::LexUDSuffix(Token &Result, const char *CurPtr,
 /// either " or L" or u8" or u" or U".
 bool Lexer::LexStringLiteral(Token &Result, const char *CurPtr,
                              tok::TokenKind Kind) {
-  const char *AfterQuote = CurPtr;
   // Does this string contain the \0 character?
   const char *NulCharacter = nullptr;
 
@@ -2346,19 +2319,8 @@ bool Lexer::LexStringLiteral(Token &Result, const char *CurPtr,
       return true;
     }
 
-    if (C == 0) {
-      if (isCodeCompletionPoint(CurPtr-1)) {
-        if (ParsingFilename)
-          codeCompleteIncludedFile(AfterQuote, CurPtr - 1, /*IsAngled=*/false);
-        else
-          PP->CodeCompleteNaturalLanguage();
-        FormTokenWithChars(Result, CurPtr - 1, tok::unknown);
-        cutOffLexing();
-        return true;
-      }
-
+    if (C == 0)
       NulCharacter = CurPtr-1;
-    }
     C = getAndAdvanceChar(CurPtr, Result);
   }
 
@@ -2473,7 +2435,6 @@ bool Lexer::LexRawStringLiteral(Token &Result, const char *CurPtr,
 bool Lexer::LexAngledStringLiteral(Token &Result, const char *CurPtr) {
   // Does this string contain the \0 character?
   const char *NulCharacter = nullptr;
-  const char *AfterLessPos = CurPtr;
   char C = getAndAdvanceChar(CurPtr, Result);
   while (C != '>') {
     // Skip escaped characters.  Escaped newlines will already be processed by
@@ -2487,15 +2448,8 @@ bool Lexer::LexAngledStringLiteral(Token &Result, const char *CurPtr) {
       return false;
     }
 
-    if (C == 0) {
-      if (isCodeCompletionPoint(CurPtr - 1)) {
-        codeCompleteIncludedFile(AfterLessPos, CurPtr - 1, /*IsAngled=*/true);
-        cutOffLexing();
-        FormTokenWithChars(Result, CurPtr - 1, tok::unknown);
-        return true;
-      }
+    if (C == 0)
       NulCharacter = CurPtr-1;
-    }
     C = getAndAdvanceChar(CurPtr, Result);
   }
 
@@ -2508,39 +2462,6 @@ bool Lexer::LexAngledStringLiteral(Token &Result, const char *CurPtr) {
   FormTokenWithChars(Result, CurPtr, tok::header_name);
   Result.setLiteralData(TokStart);
   return true;
-}
-
-void Lexer::codeCompleteIncludedFile(const char *PathStart,
-                                     const char *CompletionPoint,
-                                     bool IsAngled) {
-  // Completion only applies to the filename, after the last slash.
-  StringRef PartialPath(PathStart, CompletionPoint - PathStart);
-  llvm::StringRef SlashChars = LangOpts.MSVCCompat ? "/\\" : "/";
-  auto Slash = PartialPath.find_last_of(SlashChars);
-  StringRef Dir =
-      (Slash == StringRef::npos) ? "" : PartialPath.take_front(Slash);
-  const char *StartOfFilename =
-      (Slash == StringRef::npos) ? PathStart : PathStart + Slash + 1;
-  // Code completion filter range is the filename only, up to completion point.
-  PP->setCodeCompletionIdentifierInfo(&PP->getIdentifierTable().get(
-      StringRef(StartOfFilename, CompletionPoint - StartOfFilename)));
-  // We should replace the characters up to the closing quote or closest slash,
-  // if any.
-  while (CompletionPoint < BufferEnd) {
-    char Next = *(CompletionPoint + 1);
-    if (Next == 0 || Next == '\r' || Next == '\n')
-      break;
-    ++CompletionPoint;
-    if (Next == (IsAngled ? '>' : '"'))
-      break;
-    if (SlashChars.contains(Next))
-      break;
-  }
-
-  PP->setCodeCompletionTokenRange(
-      FileLoc.getLocWithOffset(StartOfFilename - BufferStart),
-      FileLoc.getLocWithOffset(CompletionPoint - BufferStart));
-  PP->CodeCompleteIncludedFile(Dir, IsAngled);
 }
 
 /// LexCharConstant - Lex the remainder of a character constant, after having
@@ -2582,16 +2503,8 @@ bool Lexer::LexCharConstant(Token &Result, const char *CurPtr,
       return true;
     }
 
-    if (C == 0) {
-      if (isCodeCompletionPoint(CurPtr-1)) {
-        PP->CodeCompleteNaturalLanguage();
-        FormTokenWithChars(Result, CurPtr-1, tok::unknown);
-        cutOffLexing();
-        return true;
-      }
-
+    if (C == 0)
       NulCharacter = CurPtr-1;
-    }
     C = getAndAdvanceChar(CurPtr, Result);
   }
 
@@ -2808,12 +2721,6 @@ bool Lexer::SkipLineComment(Token &Result, const char *CurPtr) {
       --CurPtr;
       break;
     }
-
-    if (C == '\0' && isCodeCompletionPoint(CurPtr-1)) {
-      PP->CodeCompleteNaturalLanguage();
-      cutOffLexing();
-      return false;
-    }
   }
 
   // Found but did not consume the newline.  Notify comment handlers about the
@@ -3012,10 +2919,7 @@ bool Lexer::SkipBlockComment(Token &Result, const char *CurPtr) {
   while (true) {
     // Skip over all non-interesting characters until we find end of buffer or a
     // (probably ending) '/' character.
-    if (CurPtr + 24 < BufferEnd &&
-        // If there is a code-completion point avoid the fast scan because it
-        // doesn't check for '\0'.
-        !(PP && PP->getCodeCompletionFileLoc() == FileLoc)) {
+    if (CurPtr + 24 < BufferEnd) {
       // While not aligned to a 16-byte boundary.
       while (C != '/' && (intptr_t)CurPtr % 16 != 0) {
         if (!isASCII(C))
@@ -3145,10 +3049,6 @@ bool Lexer::SkipBlockComment(Token &Result, const char *CurPtr) {
 
       BufferPtr = CurPtr;
       return false;
-    } else if (C == '\0' && isCodeCompletionPoint(CurPtr-1)) {
-      PP->CodeCompleteNaturalLanguage();
-      cutOffLexing();
-      return false;
     }
 
     C = *CurPtr++;
@@ -3208,12 +3108,6 @@ void Lexer::ReadToEndOfLine(SmallVectorImpl<char> *Result) {
     case 0:  // Null.
       // Found end of file?
       if (CurPtr-1 != BufferEnd) {
-        if (isCodeCompletionPoint(CurPtr-1)) {
-          PP->CodeCompleteNaturalLanguage();
-          cutOffLexing();
-          return;
-        }
-
         // Nope, normal character, continue.
         if (Result)
           Result->push_back(Char);
@@ -3229,11 +3123,6 @@ void Lexer::ReadToEndOfLine(SmallVectorImpl<char> *Result) {
 
       // Next, lex the character, which should handle the EOD transition.
       Lex(Tmp);
-      if (Tmp.is(tok::code_completion)) {
-        if (PP)
-          PP->CodeCompleteNaturalLanguage();
-        Lex(Tmp);
-      }
       assert(Tmp.is(tok::eod) && "Unexpected token!");
 
       // Finally, we're done;
@@ -3285,9 +3174,8 @@ bool Lexer::LexEndOfFile(Token &Result, const char *CurPtr) {
 
   // If we are in a #if directive, emit an error.
   while (!ConditionalStack.empty()) {
-    if (PP->getCodeCompletionFileLoc() != FileLoc)
-      PP->Diag(ConditionalStack.back().IfLoc,
-               diag::err_pp_unterminated_conditional);
+    PP->Diag(ConditionalStack.back().IfLoc,
+             diag::err_pp_unterminated_conditional);
     ConditionalStack.pop_back();
   }
 
@@ -3475,15 +3363,6 @@ bool Lexer::lexEditorPlaceholder(Token &Result, const char *CurPtr) {
   Result.setFlag(Token::IsEditorPlaceholder);
   BufferPtr = End;
   return true;
-}
-
-bool Lexer::isCodeCompletionPoint(const char *CurPtr) const {
-  if (PP && PP->isCodeCompletionEnabled()) {
-    SourceLocation Loc = FileLoc.getLocWithOffset(CurPtr-BufferStart);
-    return Loc == PP->getCodeCompletionLoc();
-  }
-
-  return false;
 }
 
 void Lexer::DiagnoseDelimitedOrNamedEscapeSequence(SourceLocation Loc,
@@ -3882,14 +3761,6 @@ LexStart:
     // Found end of file?
     if (CurPtr-1 == BufferEnd)
       return LexEndOfFile(Result, CurPtr-1);
-
-    // Check if we are performing code completion.
-    if (isCodeCompletionPoint(CurPtr-1)) {
-      // Return the code-completion token.
-      Result.startToken();
-      FormTokenWithChars(Result, CurPtr, tok::code_completion);
-      return true;
-    }
 
     if (!isLexingRawMode())
       Diag(CurPtr-1, diag::null_in_file);

@@ -25,7 +25,6 @@
 #include "clang/Basic/TargetOptions.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
-#include "clang/Frontend/CommandLineSourceLoc.h"
 #include "clang/Frontend/DependencyOutputOptions.h"
 #include "clang/Frontend/FrontendOptions.h"
 #include "clang/Frontend/PreprocessorOutputOptions.h"
@@ -2052,8 +2051,6 @@ static const auto &getFrontendActionTable() {
       {frontend::GeneratePCH, OPT_emit_pch},
       {frontend::InitOnly, OPT_init_only},
       {frontend::ParseSyntaxOnly, OPT_fsyntax_only},
-      {frontend::ModuleFileInfo, OPT_module_file_info},
-      {frontend::VerifyPCH, OPT_verify_pch},
       {frontend::PrintPreamble, OPT_print_preamble},
       {frontend::PrintPreprocessedInput, OPT_E},
       {frontend::RunPreprocessorOnly, OPT_Eonly},
@@ -2126,10 +2123,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
       }
     };
   }
-
-  if (!Opts.CodeCompletionAt.FileName.empty())
-    GenerateArg(Consumer, OPT_code_completion_at,
-                Opts.CodeCompletionAt.ToString());
 
   // ASTDumpDecls and ASTDumpAll already handled with ProgramAction.
 
@@ -2249,16 +2242,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
           break;
         }
       }
-    }
-  }
-
-  if (const Arg *A = Args.getLastArg(OPT_code_completion_at)) {
-    Opts.CodeCompletionAt =
-      ParsedSourceLocation::FromString(A->getValue());
-    if (Opts.CodeCompletionAt.FileName.empty()) {
-      Diags.Report(diag::err_drv_invalid_value)
-          << A->getAsString(Args) << A->getValue();
-      Diags.Report(diag::note_command_line_code_loc_requirement);
     }
   }
 
@@ -3434,8 +3417,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::GenerateHeaderUnit:
   case frontend::GeneratePCH:
   case frontend::ParseSyntaxOnly:
-  case frontend::ModuleFileInfo:
-  case frontend::VerifyPCH:
     return false;
 
   case frontend::DumpCompilerOptions:
@@ -4035,7 +4016,6 @@ void CowCompilerInvocation::visitMutPaths(
     RETURN_IF(FrontendOpts, Input.File);
   }
   // TODO: Also report output files such as FrontendOpts->OutputFile;
-  RETURN_IF(FrontendOpts, FrontendOpts->CodeCompletionAt.FileName);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModuleMapFiles);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModuleFiles);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModulesEmbedFiles);

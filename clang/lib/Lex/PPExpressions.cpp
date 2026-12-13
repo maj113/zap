@@ -20,7 +20,6 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TokenKinds.h"
-#include "clang/Lex/CodeCompletionHandler.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/LiteralSupport.h"
 #include "clang/Lex/MacroInfo.h"
@@ -113,13 +112,6 @@ static bool EvaluateDefined(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
   if (PeekTok.is(tok::l_paren)) {
     // Found a paren, remember we saw it and skip it.
     LParenLoc = PeekTok.getLocation();
-    PP.LexUnexpandedNonComment(PeekTok);
-  }
-
-  if (PeekTok.is(tok::code_completion)) {
-    if (PP.getCodeCompletionHandler())
-      PP.getCodeCompletionHandler()->CodeCompleteMacroName(false);
-    PP.setCodeCompletionReached();
     PP.LexUnexpandedNonComment(PeekTok);
   }
 
@@ -236,13 +228,6 @@ static bool EvaluateValue(PPValue &Result, Token &PeekTok, DefinedTracker &DT,
   DT.State = DefinedTracker::Unknown;
 
   Result.setIdentifier(nullptr);
-
-  if (PeekTok.is(tok::code_completion)) {
-    if (PP.getCodeCompletionHandler())
-      PP.getCodeCompletionHandler()->CodeCompletePreprocessorExpression();
-    PP.setCodeCompletionReached();
-    PP.LexNonComment(PeekTok);
-  }
 
   switch (PeekTok.getKind()) {
   default:

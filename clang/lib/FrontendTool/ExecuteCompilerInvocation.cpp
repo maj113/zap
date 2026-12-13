@@ -57,9 +57,6 @@ CreateFrontendBaseAction(CompilerInstance &CI) {
   case GeneratePCH:            return std::make_unique<GeneratePCHAction>();
   case InitOnly:               return std::make_unique<InitOnlyAction>();
   case ParseSyntaxOnly:        return std::make_unique<SyntaxOnlyAction>();
-  case ModuleFileInfo:         return std::make_unique<DumpModuleInfoAction>();
-  case VerifyPCH:
-    return std::make_unique<VerifyPCHAction>();
   case PrintPreamble:          return std::make_unique<PrintPreambleAction>();
   case PrintPreprocessedInput:
     return std::make_unique<PrintPreprocessedAction>();

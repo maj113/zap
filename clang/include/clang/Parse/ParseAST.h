@@ -19,7 +19,6 @@ namespace clang {
   class Preprocessor;
   class ASTConsumer;
   class ASTContext;
-  class CodeCompleteConsumer;
   class Sema;
 
   /// Parse the entire file specified, notifying the ASTConsumer as
@@ -30,15 +29,12 @@ namespace clang {
   ///
   /// \param PrintStats Whether to print LLVM statistics related to parsing.
   /// \param TUKind The kind of translation unit being parsed.
-  /// \param CompletionConsumer If given, an object to consume code completion
-  /// results.
   /// \param SkipFunctionBodies Whether to skip parsing of function bodies.
   /// This option can be used, for example, to speed up searches for
   /// declarations/definitions when indexing.
   void ParseAST(Preprocessor &pp, ASTConsumer *C,
                 ASTContext &Ctx, bool PrintStats = false,
                 TranslationUnitKind TUKind = TU_Complete,
-                CodeCompleteConsumer *CompletionConsumer = nullptr,
                 bool SkipFunctionBodies = false);
 
   /// Parse the main file known to the preprocessor, producing an

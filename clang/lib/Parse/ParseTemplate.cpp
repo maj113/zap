@@ -1068,7 +1068,7 @@ bool Parser::ParseTemplateIdAfterTemplateName(bool ConsumeLastToken,
     GreaterThanIsOperatorScope G(GreaterThanIsOperator, false);
     if (!Tok.isOneOf(tok::greater, tok::greatergreater, tok::greaterequal,
                      tok::greatergreaterequal))
-      Invalid = ParseTemplateArgumentList(TemplateArgs, Template, LAngleLoc);
+      Invalid = ParseTemplateArgumentList(TemplateArgs);
 
     if (Invalid) {
       // Try to find the closing '>'.
@@ -1374,32 +1374,18 @@ ParsedTemplateArgument Parser::ParseTemplateArgument() {
                                 ExprArg.get(), Loc);
 }
 
-bool Parser::ParseTemplateArgumentList(TemplateArgList &TemplateArgs,
-                                       TemplateTy Template,
-                                       SourceLocation OpenLoc) {
+bool Parser::ParseTemplateArgumentList(TemplateArgList &TemplateArgs) {
 
   ColonProtectionRAIIObject ColonProtection(*this, false);
 
-  auto RunSignatureHelp = [&] {
-    if (!Template)
-      return QualType();
-    CalledSignatureHelp = true;
-    return Actions.CodeCompletion().ProduceTemplateArgumentSignatureHelp(
-        Template, TemplateArgs, OpenLoc);
-  };
-
   do {
-    PreferredType.enterFunctionArgument(Tok.getLocation(), RunSignatureHelp);
     ParsedTemplateArgument Arg = ParseTemplateArgument();
     SourceLocation EllipsisLoc;
     if (TryConsumeToken(tok::ellipsis, EllipsisLoc))
       Arg = Actions.ActOnPackExpansion(Arg, EllipsisLoc);
 
-    if (Arg.isInvalid()) {
-      if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
-        RunSignatureHelp();
+    if (Arg.isInvalid())
       return true;
-    }
 
     // Save this template argument.
     TemplateArgs.push_back(Arg);
@@ -1493,7 +1479,7 @@ void Parser::ParseLateTemplatedFuncDef(LateParsedTemplate &LPT) {
   PP.EnterTokenStream(LPT.Toks, true, /*IsReinject*/true);
 
   // Consume the previously pushed token.
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+  ConsumeAnyToken();
   assert(Tok.isOneOf(tok::l_brace, tok::colon, tok::kw_try) &&
          "Inline method not starting with '{', ':' or 'try'");
 

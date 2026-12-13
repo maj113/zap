@@ -22,7 +22,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -1846,16 +1845,6 @@ void Parser::HandlePragmaAttribute() {
       return SkipToEnd();
     if (ExpectAndConsume(tok::l_paren, diag::err_expected_lparen_after, "("))
       return SkipToEnd();
-
-    // FIXME: The practical usefulness of completion here is limited because
-    // we only get here if the line has balanced parens.
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      // FIXME: suppress completion of unsupported attributes?
-      Actions.CodeCompletion().CodeCompleteAttribute(
-          AttributeCommonInfo::Syntax::AS_GNU);
-      return SkipToEnd();
-    }
 
     // Parse the comma-separated list of attributes.
     do {

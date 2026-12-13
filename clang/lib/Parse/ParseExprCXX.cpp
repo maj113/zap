@@ -24,7 +24,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <numeric>
@@ -107,8 +106,7 @@ void Parser::CheckForTemplateAndDigraph(Token &Next, ParsedType ObjectType,
 bool Parser::ParseOptionalCXXScopeSpecifier(
     CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHadErrors,
     bool EnteringContext, bool *MayBePseudoDestructor, bool IsTypename,
-    const IdentifierInfo **LastII, bool OnlyNamespace, bool InUsingDeclaration,
-    bool Disambiguation, bool IsAddressOfOperand, bool IsInDeclarationContext) {
+    const IdentifierInfo **LastII, bool OnlyNamespace, bool Disambiguation) {
   assert(getLangOpts().CPlusPlus &&
          "Call sites of this function should be guarded by checking for C++");
 
@@ -248,26 +246,8 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
       SS.MakeTrivial(Actions.getASTContext(), SS.getScopeRep(), Range);
   };
 
-  // Preferred type might change when parsing qualifiers, we need the original.
-  auto SavedType = PreferredType;
   while (true) {
     if (HasScopeSpecifier) {
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        // Code completion for a nested-name-specifier, where the code
-        // completion token follows the '::'.
-        Actions.CodeCompletion().CodeCompleteQualifiedId(
-            getCurScope(), SS, EnteringContext, InUsingDeclaration,
-            IsAddressOfOperand, IsInDeclarationContext, ObjectType.get(),
-            SavedType.get(SS.getBeginLoc()));
-        // Include code completion token into the range of the scope otherwise
-        // when we try to annotate the scope tokens the dangling code completion
-        // token will cause assertion in
-        // Preprocessor::AnnotatePreviousCachedTokens.
-        SS.setEndLoc(Tok.getLocation());
-        return true;
-      }
-
       // C++ [basic.lookup.classref]p5:
       //   If the qualified-id has the form
       //
@@ -836,19 +816,6 @@ bool Parser::ParseLambdaIntroducer(LambdaIntroducer &Intro,
   while (Tok.isNot(tok::r_square)) {
     if (!First) {
       if (Tok.isNot(tok::comma)) {
-        // Provide a completion for a lambda introducer here. Except
-        // in Objective-C, where this is Almost Surely meant to be a message
-        // send. In that case, fail here and let the ObjC message
-        // expression parser perform the completion.
-        if (Tok.is(tok::code_completion) &&
-            !(getLangOpts().ObjC && Tentative)) {
-          cutOffParsing();
-          Actions.CodeCompletion().CodeCompleteLambdaIntroducer(
-              getCurScope(), Intro,
-              /*AfterAmpersand=*/false);
-          break;
-        }
-
         return Result([&] {
           Diag(Tok.getLocation(), diag::err_expected_comma_or_rsquare);
         });
@@ -856,18 +823,6 @@ bool Parser::ParseLambdaIntroducer(LambdaIntroducer &Intro,
       ConsumeToken();
     }
 
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      // If we're in Objective-C++ and we have a bare '[', then this is more
-      // likely to be a message receiver.
-      if (getLangOpts().ObjC && Tentative && First)
-        Actions.CodeCompletion().CodeCompleteObjCMessageReceiver(getCurScope());
-      else
-        Actions.CodeCompletion().CodeCompleteLambdaIntroducer(
-            getCurScope(), Intro,
-            /*AfterAmpersand=*/false);
-      break;
-    }
 
     First = false;
 
@@ -909,14 +864,6 @@ bool Parser::ParseLambdaIntroducer(LambdaIntroducer &Intro,
       if (Tok.is(tok::amp)) {
         Kind = LCK_ByRef;
         ConsumeToken();
-
-        if (Tok.is(tok::code_completion)) {
-          cutOffParsing();
-          Actions.CodeCompletion().CodeCompleteLambdaIntroducer(
-              getCurScope(), Intro,
-              /*AfterAmpersand=*/true);
-          break;
-        }
       }
 
       TryConsumeToken(tok::ellipsis, EllipsisLocs[1]);
@@ -1774,7 +1721,6 @@ Parser::ParseCXXTypeConstructExpression(const DeclSpec &DS) {
          && "Expected '(' or '{'!");
 
   if (Tok.is(tok::l_brace)) {
-    PreferredType.enterTypeCast(Tok.getLocation(), TypeRep.get());
     ExprResult Init = ParseBraceInitializer();
     if (Init.isInvalid())
       return Init;
@@ -1786,28 +1732,10 @@ Parser::ParseCXXTypeConstructExpression(const DeclSpec &DS) {
     BalancedDelimiterTracker T(*this, tok::l_paren);
     T.consumeOpen();
 
-    PreferredType.enterTypeCast(Tok.getLocation(), TypeRep.get());
-
     ExprVector Exprs;
 
-    auto RunSignatureHelp = [&]() {
-      QualType PreferredType;
-      if (TypeRep)
-        PreferredType =
-            Actions.CodeCompletion().ProduceConstructorSignatureHelp(
-                TypeRep.get()->getCanonicalTypeInternal(), DS.getEndLoc(),
-                Exprs, T.getOpenLocation(), /*Braced=*/false);
-      CalledSignatureHelp = true;
-      return PreferredType;
-    };
-
     if (Tok.isNot(tok::r_paren)) {
-      if (ParseExpressionList(Exprs, [&] {
-            PreferredType.enterFunctionArgument(Tok.getLocation(),
-                                                RunSignatureHelp);
-          })) {
-        if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
-          RunSignatureHelp();
+      if (ParseExpressionList(Exprs)) {
         SkipUntil(tok::r_paren, StopAtSemi);
         return ExprError();
       }
@@ -1851,14 +1779,6 @@ Sema::ConditionResult Parser::ParseCondition(StmtResult *InitStmt,
                                              bool MissingOK, ForRangeInfo *FRI,
                                              bool AfterInitStmt) {
   ParenBraceBracketBalancer BalancerRAIIObj(*this);
-  PreferredType.enterCondition(Actions, Tok.getLocation());
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteOrdinaryName(
-        getCurScope(), SemaCodeCompletion::PCC_Condition);
-    return Sema::ConditionError();
-  }
 
   std::optional<ExtensionRAIIObject> ExtensionGuard;
   SourceLocation ExtLoc;
@@ -2071,7 +1991,6 @@ Sema::ConditionResult Parser::ParseCondition(StmtResult *InitStmt,
     Diag(Tok.getLocation(), diag::compat_cxx11_generalized_initializer_lists);
     InitExpr = ParseBraceInitializer();
   } else if (CopyInitialization) {
-    PreferredType.enterVariableInit(Tok.getLocation(), DeclOut);
     InitExpr = ParseAssignmentExpression();
   } else if (Tok.is(tok::l_paren)) {
     // This was probably an attempt to initialize the variable.
@@ -2472,13 +2391,6 @@ bool Parser::ParseUnqualifiedIdOperator(CXXScopeSpec &SS, bool EnteringContext,
       break;
     }
 
-    case tok::code_completion: {
-      // Don't try to parse any further.
-      cutOffParsing();
-      // Code completion for the operator name.
-      Actions.CodeCompletion().CodeCompleteOperatorName(getCurScope());
-      return true;
-    }
     default:
       break;
   }
@@ -2972,28 +2884,7 @@ Parser::ParseCXXNewExpression(bool UseGlobal, SourceLocation Start) {
     T.consumeOpen();
     ConstructorLParen = T.getOpenLocation();
     if (Tok.isNot(tok::r_paren)) {
-      auto RunSignatureHelp = [&]() {
-        ParsedType TypeRep = Actions.ActOnTypeName(DeclaratorInfo).get();
-        QualType PreferredType;
-        // ActOnTypeName might adjust DeclaratorInfo and return a null type even
-        // the passing DeclaratorInfo is valid, e.g. running SignatureHelp on
-        // `new decltype(invalid) (^)`.
-        if (TypeRep)
-          PreferredType =
-              Actions.CodeCompletion().ProduceConstructorSignatureHelp(
-                  TypeRep.get()->getCanonicalTypeInternal(),
-                  DeclaratorInfo.getEndLoc(), ConstructorArgs,
-                  ConstructorLParen,
-                  /*Braced=*/false);
-        CalledSignatureHelp = true;
-        return PreferredType;
-      };
-      if (ParseExpressionList(ConstructorArgs, [&] {
-            PreferredType.enterFunctionArgument(Tok.getLocation(),
-                                                RunSignatureHelp);
-          })) {
-        if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
-          RunSignatureHelp();
+      if (ParseExpressionList(ConstructorArgs)) {
         SkipUntil(tok::semi, StopAtSemi | StopBeforeMatch);
         return ExprError();
       }
