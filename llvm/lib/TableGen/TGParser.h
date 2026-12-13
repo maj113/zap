@@ -16,6 +16,7 @@
 #include "TGLexer.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
+#include <functional>
 #include <map>
 #include <optional>
 
