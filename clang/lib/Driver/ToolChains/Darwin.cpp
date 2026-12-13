@@ -12,7 +12,6 @@
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Option/ArgList.h"
@@ -1304,14 +1303,6 @@ void Darwin::addProfileRTLibs(const ArgList &Args,
   }
 }
 
-void DarwinClang::AddLinkSanitizerLibArgs(const ArgList &Args,
-                                          ArgStringList &CmdArgs,
-                                          StringRef Sanitizer,
-                                          bool Shared) const {
-  auto RLO = RuntimeLinkOptions(RLO_AlwaysLink | (Shared ? RLO_AddRPath : 0U));
-  AddLinkRuntimeLib(Args, CmdArgs, Sanitizer, RLO, Shared);
-}
-
 ToolChain::RuntimeLibType DarwinClang::GetRuntimeLibType(
     const ArgList &Args) const {
   if (Arg* A = Args.getLastArg(options::OPT_rtlib_EQ)) {
@@ -1346,70 +1337,6 @@ void DarwinClang::AddLinkRuntimeLibArgs(const ArgList &Args,
   if (const Arg *A = Args.getLastArg(options::OPT_static_libgcc)) {
     getDriver().Diag(diag::err_drv_unsupported_opt) << A->getAsString(Args);
     return;
-  }
-
-  const SanitizerArgs &Sanitize = getSanitizerArgs(Args);
-
-  if (!Sanitize.needsSharedRt()) {
-    const char *sanitizer = nullptr;
-    if (Sanitize.needsUbsanRt()) {
-      sanitizer = "UndefinedBehaviorSanitizer";
-    } else if (Sanitize.needsRtsanRt()) {
-      sanitizer = "RealtimeSanitizer";
-    } else if (Sanitize.needsAsanRt()) {
-      sanitizer = "AddressSanitizer";
-    } else if (Sanitize.needsTsanRt()) {
-      sanitizer = "ThreadSanitizer";
-    }
-    if (sanitizer) {
-      getDriver().Diag(diag::err_drv_unsupported_static_sanitizer_darwin)
-          << sanitizer;
-      return;
-    }
-  }
-
-  if (Sanitize.linkRuntimes()) {
-    if (Sanitize.needsAsanRt()) {
-      if (Sanitize.needsStableAbi()) {
-        AddLinkSanitizerLibArgs(Args, CmdArgs, "asan_abi", /*shared=*/false);
-      } else {
-        assert(Sanitize.needsSharedRt() &&
-               "Static sanitizer runtimes not supported");
-        AddLinkSanitizerLibArgs(Args, CmdArgs, "asan");
-      }
-    }
-    if (Sanitize.needsRtsanRt()) {
-      assert(Sanitize.needsSharedRt() &&
-             "Static sanitizer runtimes not supported");
-      AddLinkSanitizerLibArgs(Args, CmdArgs, "rtsan");
-    }
-    if (Sanitize.needsLsanRt())
-      AddLinkSanitizerLibArgs(Args, CmdArgs, "lsan");
-    if (Sanitize.needsUbsanRt()) {
-      assert(Sanitize.needsSharedRt() &&
-             "Static sanitizer runtimes not supported");
-      AddLinkSanitizerLibArgs(
-          Args, CmdArgs,
-          Sanitize.requiresMinimalRuntime() ? "ubsan_minimal" : "ubsan");
-    }
-    if (Sanitize.needsTsanRt()) {
-      assert(Sanitize.needsSharedRt() &&
-             "Static sanitizer runtimes not supported");
-      AddLinkSanitizerLibArgs(Args, CmdArgs, "tsan");
-    }
-    if (Sanitize.needsTysanRt())
-      AddLinkSanitizerLibArgs(Args, CmdArgs, "tysan");
-    if (Sanitize.needsFuzzer() && !Args.hasArg(options::OPT_dynamiclib)) {
-      AddLinkSanitizerLibArgs(Args, CmdArgs, "fuzzer", /*shared=*/false);
-
-      // Libfuzzer is written in C++ and requires libcxx.
-      // Since darwin::Linker::ConstructJob already adds -lc++ for clang++
-      // by default if ShouldLinkCXXStdlib(Args), we only add the option if
-      // !ShouldLinkCXXStdlib(Args). This avoids duplicate library errors
-      // on Darwin.
-      if (!ShouldLinkCXXStdlib(Args))
-        AddCXXStdlibLibArgs(Args, CmdArgs);
-    }
   }
 
   // Otherwise link libSystem, then the dynamic runtime library, and finally any
@@ -3298,9 +3225,4 @@ void Darwin::addStartObjectFileArgs(const ArgList &Args,
   }
 }
 
-SanitizerMask Darwin::getSupportedSanitizers() const {
-  SanitizerMask Res = ToolChain::getSupportedSanitizers();
-  Res |= SanitizerKind::ObjCCast;
-  return Res;
-}
 

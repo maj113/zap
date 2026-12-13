@@ -112,7 +112,6 @@ public:
   std::string ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args,
                                           BoundArch BA,
                                           types::ID InputType) const override;
-  SanitizerMask getSupportedSanitizers() const override;
 
   bool FoundMSVCInstall() const { return !vcToolChainPath().empty(); }
 
