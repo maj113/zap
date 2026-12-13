@@ -4342,10 +4342,12 @@ void Sema::CheckVirtualDtorCall(CXXDestructorDecl *dtor, SourceLocation Loc,
                                                   << ClassType;
   }
   if (!IsDelete) {
-    std::string TypeStr;
-    ClassType.getAsStringInternal(TypeStr, getPrintingPolicy());
+    SmallString<64> TypeStr;
+    llvm::raw_svector_ostream TypeOS(TypeStr);
+    ClassType.print(TypeOS, getPrintingPolicy());
+    TypeOS << "::";
     Diag(DtorLoc, diag::note_delete_non_virtual)
-        << FixItHint::CreateInsertion(DtorLoc, TypeStr + "::");
+        << FixItHint::CreateInsertion(DtorLoc, TypeStr);
   }
 }
 

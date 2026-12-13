@@ -44,9 +44,6 @@ public:
   QualType getType() const { return getCanonicalTypeInternal(); }
   TypeSourceInfo *getTypeSourceInfo() const { return DeclInfo; }
 
-  void getAsStringInternal(std::string &Str,
-                           const PrintingPolicy &Policy) const;
-
   static bool classof(const Type *T) {
     return T->getTypeClass() == (TypeClass)LocInfo;
   }

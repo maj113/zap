@@ -1349,18 +1349,6 @@ public:
                     const Twine &PlaceHolder,
                     unsigned Indentation = 0);
 
-  void getAsStringInternal(std::string &Str,
-                           const PrintingPolicy &Policy) const;
-
-  static void getAsStringInternal(SplitQualType split, std::string &out,
-                                  const PrintingPolicy &policy) {
-    return getAsStringInternal(split.Ty, split.Quals, out, policy);
-  }
-
-  static void getAsStringInternal(const Type *ty, Qualifiers qs,
-                                  std::string &out,
-                                  const PrintingPolicy &policy);
-
   class StreamedQualTypeHelper {
     const QualType &T;
     const PrintingPolicy &Policy;
