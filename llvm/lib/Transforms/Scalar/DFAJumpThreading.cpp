@@ -472,8 +472,7 @@ private:
         // likely that it will also be on the enumerated paths, causing us to
         // exit after we have enumerated all the paths. This heuristic save
         // compile time because a search for all the paths can become expensive.
-        if (Opts.dfa_early_exit_heuristic &&
-            L->contains(LI->getLoopFor(CurrentIncomingBB))) {
+        if (L->contains(LI->getLoopFor(CurrentIncomingBB))) {
           return false;
         }
 

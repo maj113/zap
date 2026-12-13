@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/PHITransAddr.h"
-#include "AnalysisOptions.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Config/llvm-config.h"
@@ -427,30 +426,6 @@ Value *PHITransAddr::insertTranslatedSubExpr(
     Result->setNoWrapFlags(GEP->getNoWrapFlags());
     NewInsts.push_back(Result);
     return Result;
-  }
-
-  // Handle add with a constant RHS.
-  if (Inst->getOpcode() == Instruction::Add &&
-      isa<ConstantInt>(Inst->getOperand(1)) &&
-      getAnalysisOptions(Inst->getContext()).gvn_add_phi_translation) {
-
-    // FIXME: This code works, but it is unclear that we actually want to insert
-    // a big chain of computation in order to make a value available in a block.
-    // This needs to be evaluated carefully to consider its cost trade offs.
-
-    // PHI translate the LHS.
-    Value *OpVal = insertTranslatedSubExpr(Inst->getOperand(0), CurBB, PredBB,
-                                           DT, NewInsts);
-    if (OpVal == nullptr)
-      return nullptr;
-
-    BinaryOperator *Res = BinaryOperator::CreateAdd(
-        OpVal, Inst->getOperand(1), InVal->getName() + ".phi.trans.insert",
-        PredBB->getTerminator()->getIterator());
-    Res->setHasNoSignedWrap(cast<BinaryOperator>(Inst)->hasNoSignedWrap());
-    Res->setHasNoUnsignedWrap(cast<BinaryOperator>(Inst)->hasNoUnsignedWrap());
-    NewInsts.push_back(Res);
-    return Res;
   }
 
   return nullptr;

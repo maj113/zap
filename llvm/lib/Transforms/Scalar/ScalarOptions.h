@@ -17,7 +17,6 @@
 #include <optional>
 
 namespace llvm {
-enum class CRCStrategyKind { Disable, Auto, Table, Clmul };
 enum class LoopInterchangeRule {
   PerLoopCacheAnalysis,
   PerInstrOrderCost,

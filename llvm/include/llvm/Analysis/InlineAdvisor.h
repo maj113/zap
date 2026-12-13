@@ -39,7 +39,6 @@ struct InlineContext {
   InlinePass Pass;
 };
 
-LLVM_ABI std::string AnnotateInlinePassName(InlineContext IC);
 
 class InlineAdvisor;
 /// Capture state between an inlining decision having had been made, and
@@ -166,10 +165,7 @@ public:
   /// to prepare for a partial update, based on the optional SCC.
   virtual void onPassExit(LazyCallGraph::SCC *SCC = nullptr) {}
 
-  /// NOTE pass name is annotated only when inline advisor constructor provides InlineContext.
-  const char *getAnnotatedInlinePassName() const {
-    return AnnotatedInlinePassName.c_str();
-  }
+  const char *getAnnotatedInlinePassName() const { return "inline"; }
 
 protected:
   InlineAdvisor(Module &M, FunctionAnalysisManager &FAM,
@@ -181,7 +177,6 @@ protected:
   Module &M;
   FunctionAnalysisManager &FAM;
   const std::optional<InlineContext> IC;
-  const std::string AnnotatedInlinePassName;
 
   enum class MandatoryInliningKind { NotMandatory, Always, Never };
 
@@ -266,11 +261,5 @@ LLVM_ABI void emitInlinedIntoBasedOnCost(
 
 /// Add location info to ORE message.
 LLVM_ABI void addLocationToRemarks(OptimizationRemark &Remark, DebugLoc DLoc);
-
-/// Set the inline-remark attribute.
-LLVM_ABI void setInlineRemark(CallBase &CB, StringRef Message);
-
-/// Utility for extracting the inline cost message to a string.
-LLVM_ABI std::string inlineCostStr(const InlineCost &IC);
 } // namespace llvm
 #endif // LLVM_ANALYSIS_INLINEADVISOR_H

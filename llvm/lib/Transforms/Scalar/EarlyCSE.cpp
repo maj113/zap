@@ -254,14 +254,6 @@ static unsigned getHashValueImpl(SimpleValue Val) {
 }
 
 unsigned DenseMapInfo<SimpleValue>::getHashValue(SimpleValue Val) {
-#ifndef NDEBUG
-  // If -earlycse-debug-hash was specified, return a constant -- this
-  // will force all hashing to collide, so we'll exhaustively search
-  // the table for a match, and the assertion in isEqual will fire if
-  // there's a bug causing equal keys to hash differently.
-  if (getScalarOptions(*Val.Inst->getFunction()).earlycse_debug_hash)
-    return 0;
-#endif
   return getHashValueImpl(Val);
 }
 

@@ -353,7 +353,7 @@ bool IndirectCallPromoter::isValidTarget(uint64_t Target,
     });
     return false;
   }
-  if (!Opts.icp_allow_decls && TargetFunction->isDeclaration()) {
+  if (TargetFunction->isDeclaration()) {
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "NoTargetDef", &CB)
              << "Do not promote indirect call: target with md5sum "
@@ -392,28 +392,9 @@ IndirectCallPromoter::getPromotionCandidatesForCallSite(
     (void)TotalCount;
     uint64_t Target = ValueDataRef[I].Value;
 
-    if (Opts.icp_invoke_only && isa<CallInst>(CB)) {
-      ORE.emit([&]() {
-        return OptimizationRemarkMissed(DEBUG_TYPE, "UserOptions", &CB)
-               << " Not promote: User options";
-      });
-      break;
-    }
-    if (Opts.icp_call_only && isa<InvokeInst>(CB)) {
-      ORE.emit([&]() {
-        return OptimizationRemarkMissed(DEBUG_TYPE, "UserOptions", &CB)
-               << " Not promote: User options";
-      });
-      break;
-    }
-
     Function *TargetFunction = Symtab->getFunction(Target);
-    if (!isValidTarget(Target, TargetFunction, CB, Count)) {
-      if (Opts.icp_allow_candidate_skip)
-        continue;
-      else
-        break;
-    }
+    if (!isValidTarget(Target, TargetFunction, CB, Count))
+      break;
 
     Ret.push_back(PromotionCandidate(TargetFunction, Count, I));
     TotalCount -= Count;
@@ -744,11 +725,7 @@ bool IndirectCallPromoter::processFunction(ProfileSummaryInfo *PSI) {
       // Only promote hot if -icp-allow-hot-only is true. ICP has its own cutoff
       // threshold for hotness, which defaults to ProfileSummaryCutoffHot if
       // unspecified.
-      if (Opts.icp_allow_hot_only &&
-          !PSI->isHotCountNthPercentile(Opts.hot_func_cutoff_for_icp == -1
-                                            ? ProfileSummaryCutoffHot
-                                            : Opts.hot_func_cutoff_for_icp,
-                                        TotalCount)) {
+      if (!PSI->isHotCountNthPercentile(ProfileSummaryCutoffHot, TotalCount)) {
         continue;
       }
     }
@@ -897,8 +874,6 @@ computeVirtualCallSiteTypeInfoMap(Module &M, ModuleAnalysisManager &MAM,
 static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
                                  ProfileSummaryInfo *PSI, bool InLTO,
                                  bool SamplePGO, ModuleAnalysisManager &MAM) {
-  if (Opts.disable_icp)
-    return false;
   InstrProfSymtab Symtab;
   if (Error E = Symtab.create(M, InLTO)) {
     std::string SymtabFailure = toString(std::move(E));
@@ -947,8 +922,7 @@ PreservedAnalyses PGOIndirectCallPromotion::run(Module &M,
   ProfileSummaryInfo *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
 
   const InstrumentationOptions &Opts = getInstrumentationOptions(M);
-  if (!promoteIndirectCalls(Opts, M, PSI, InLTO | Opts.icp_lto,
-                            SamplePGO | Opts.icp_samplepgo, MAM))
+  if (!promoteIndirectCalls(Opts, M, PSI, InLTO, SamplePGO, MAM))
     return PreservedAnalyses::all();
 
   return PreservedAnalyses::none();

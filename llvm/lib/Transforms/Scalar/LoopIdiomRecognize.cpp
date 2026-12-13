@@ -28,7 +28,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/LoopIdiomRecognize.h"
-#include "ScalarOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -110,7 +109,6 @@ bool DisableLIRP::HashRecognize;
 namespace {
 
 class LoopIdiomRecognize {
-  const ScalarOptions &Opts;
   Loop *CurLoop = nullptr;
   AliasAnalysis *AA;
   DominatorTree *DT;
@@ -124,13 +122,13 @@ class LoopIdiomRecognize {
   std::unique_ptr<MemorySSAUpdater> MSSAU;
 
 public:
-  explicit LoopIdiomRecognize(const ScalarOptions &Opts, AliasAnalysis *AA,
-                              DominatorTree *DT, LoopInfo *LI,
-                              ScalarEvolution *SE, TargetLibraryInfo *TLI,
+  explicit LoopIdiomRecognize(AliasAnalysis *AA, DominatorTree *DT,
+                              LoopInfo *LI, ScalarEvolution *SE,
+                              TargetLibraryInfo *TLI,
                               const TargetTransformInfo *TTI, MemorySSA *MSSA,
                               const DataLayout *DL,
                               OptimizationRemarkEmitter &ORE)
-      : Opts(Opts), AA(AA), DT(DT), LI(LI), SE(SE), TLI(TLI), TTI(TTI), DL(DL),
+      : AA(AA), DT(DT), LI(LI), SE(SE), TLI(TLI), TTI(TTI), DL(DL),
         ORE(ORE) {
     if (MSSA)
       MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
@@ -245,8 +243,7 @@ PreservedAnalyses LoopIdiomRecognizePass::run(Loop &L, LoopAnalysisManager &AM,
   // but ORE cannot be preserved (see comment before the pass definition).
   OptimizationRemarkEmitter ORE(L.getHeader()->getParent());
 
-  const ScalarOptions &Opts = getScalarOptions(L);
-  LoopIdiomRecognize LIR(Opts, &AR.AA, &AR.DT, &AR.LI, &AR.SE, &AR.TLI, &AR.TTI,
+  LoopIdiomRecognize LIR(&AR.AA, &AR.DT, &AR.LI, &AR.SE, &AR.TLI, &AR.TTI,
                          AR.MSSA, DL, ORE);
   if (!LIR.runOnLoop(&L))
     return PreservedAnalyses::all();
@@ -283,7 +280,7 @@ bool LoopIdiomRecognize::runOnLoop(Loop *L) {
 
   // Determine if code size heuristics need to be applied.
   ApplyCodeSizeHeuristics =
-      L->getHeader()->getParent()->hasOptSize() && Opts.use_lir_code_size_heurs;
+      L->getHeader()->getParent()->hasOptSize();
 
   HasMemset = TLI->has(LibFunc_memset);
   // TODO: Unconditionally enable use of the memset pattern intrinsic (or at
@@ -294,8 +291,7 @@ bool LoopIdiomRecognize::runOnLoop(Loop *L) {
   HasMemsetPattern = TLI->has(LibFunc_memset_pattern16);
   HasMemcpy = TLI->has(LibFunc_memcpy);
 
-  if (HasMemset || HasMemsetPattern ||
-      Opts.loop_idiom_force_memset_pattern_intrinsic || HasMemcpy ||
+  if (HasMemset || HasMemsetPattern || HasMemcpy ||
       !DisableLIRP::HashRecognize)
     if (SE->hasLoopInvariantBackedgeTakenCount(L))
       return runOnCountableLoop();
@@ -335,8 +331,7 @@ bool LoopIdiomRecognize::runOnCountableLoop() {
   }
 
   // Attempt to optimize a CRC loop if one is detected by HashRecognize.
-  if (!DisableLIRP::HashRecognize &&
-      Opts.loop_idiom_crc_strategy != CRCStrategyKind::Disable)
+  if (!DisableLIRP::HashRecognize)
     if (auto Res = HashRecognize(*CurLoop, *SE).getResult())
       MadeChange |= optimizeCRCLoop(*Res);
 
@@ -457,8 +452,7 @@ LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
     return LegalStoreKind::Memset;
   }
   if (!MustPreserveExternalState && !UnorderedAtomic &&
-      (HasMemsetPattern || Opts.loop_idiom_force_memset_pattern_intrinsic) &&
-      !DisableLIRP::Memset &&
+      HasMemsetPattern && !DisableLIRP::Memset &&
       // Don't create memset_pattern16s with address spaces.
       StorePtr->getType()->getPointerAddressSpace() == 0 &&
       getMemSetPatternValue(StoredVal, DL)) {
@@ -1117,8 +1111,7 @@ bool LoopIdiomRecognize::processLoopStridedStore(
   std::optional<int64_t> BytesWritten;
   uint64_t PatternRepsPerTrip = 0;
 
-  if (PatternValue &&
-      (HasMemsetPattern || Opts.loop_idiom_force_memset_pattern_intrinsic)) {
+  if (PatternValue && HasMemsetPattern) {
     const SCEV *TripCountS =
         SE->getTripCountFromExitCount(BECount, IntIdxTy, CurLoop);
     if (!Expander.isSafeToExpand(TripCountS))
@@ -1175,8 +1168,7 @@ bool LoopIdiomRecognize::processLoopStridedStore(
       addRangeAttrFromTripCount(
           NewCall, ConstStoreSize->getValue()->getZExtValue(), CurLoop, SE);
     }
-  } else if (Opts.loop_idiom_force_memset_pattern_intrinsic ||
-             isLibFuncEmittable(M, TLI, LibFunc_memset_pattern16)) {
+  } else if (isLibFuncEmittable(M, TLI, LibFunc_memset_pattern16)) {
     assert(isa<SCEVConstant>(StoreSizeSCEV) && "Expected constant store size");
 
     NewCall = Builder.CreateIntrinsicWithoutFolding(
@@ -1613,50 +1605,30 @@ bool LoopIdiomRecognize::optimizeCRCLoop(const PolynomialInfo &Info) {
     });
   };
 
-  switch (Opts.loop_idiom_crc_strategy) {
-  default:
-    ReportMissed("disabled by user");
+  // When using the auto strategy, bail if we are optimizing for size since
+  // there's usually not a clear size benefit.
+  // TODO: The clmul optimization is around the same size in many cases, so it
+  // could be worth it to take advantage of that fact, especially if it would
+  // be much faster than the original loop.
+  if (ApplyCodeSizeHeuristics) {
+    ReportMissed("optimizing for size");
     return false;
-  case CRCStrategyKind::Table:
-    // The table strategy is not possible in its current form without a byte-
-    // multiple trip count.
-    if (Info.TripCount % 8 == 0) {
-      optimizeCRCLoopUsingTableLookup(Info);
-      ReportOptimized("table", "forced by user");
-      return true;
-    }
-    ReportMissed("table strategy forced, but not possible");
-    return false;
-  case CRCStrategyKind::Clmul:
-    optimizeCRCLoopUsingClmul(Info);
-    ReportOptimized("clmul", "forced by user");
-    return true;
-  case CRCStrategyKind::Auto:
-    // When using the auto strategy, bail if we are optimizing for size since
-    // there's usually not a clear size benefit.
-    // TODO: The clmul optimization is around the same size in many cases, so it
-    // could be worth it to take advantage of that fact, especially if it would
-    // be much faster than the original loop.
-    if (ApplyCodeSizeHeuristics) {
-      ReportMissed("optimizing for size");
-      return false;
-    }
-
-    // Only apply an optimization if there's a clear benefit to doing so.
-    if (std::min(TableStrategyCost, ClmulStrategyCost) >= OrigLoopCost) {
-      ReportMissed("no profitable strategy");
-      return false;
-    }
-
-    if (TableStrategyCost <= ClmulStrategyCost) {
-      optimizeCRCLoopUsingTableLookup(Info);
-      ReportOptimized("table", "most profitable strategy");
-    } else {
-      optimizeCRCLoopUsingClmul(Info);
-      ReportOptimized("clmul", "most profitable strategy");
-    }
-    return true;
   }
+
+  // Only apply an optimization if there's a clear benefit to doing so.
+  if (std::min(TableStrategyCost, ClmulStrategyCost) >= OrigLoopCost) {
+    ReportMissed("no profitable strategy");
+    return false;
+  }
+
+  if (TableStrategyCost <= ClmulStrategyCost) {
+    optimizeCRCLoopUsingTableLookup(Info);
+    ReportOptimized("table", "most profitable strategy");
+  } else {
+    optimizeCRCLoopUsingClmul(Info);
+    ReportOptimized("clmul", "most profitable strategy");
+  }
+  return true;
 }
 
 // The algorithm used in this optimization is a Polynomial (GF(2)) Barrett

@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ScalarOptions.h"
 #include "llvm/InitializePasses.h"
 
 #include "llvm/ADT/DepthFirstIterator.h"
@@ -36,11 +35,10 @@ namespace {
 /// Loop prefetch implementation class.
 class LoopDataPrefetch {
 public:
-  LoopDataPrefetch(const ScalarOptions &Opts, AssumptionCache *AC,
-                   DominatorTree *DT, LoopInfo *LI, ScalarEvolution *SE,
-                   const TargetTransformInfo *TTI,
+  LoopDataPrefetch(AssumptionCache *AC, DominatorTree *DT, LoopInfo *LI,
+                   ScalarEvolution *SE, const TargetTransformInfo *TTI,
                    OptimizationRemarkEmitter *ORE)
-      : Opts(Opts), AC(AC), DT(DT), LI(LI), SE(SE), TTI(TTI), ORE(ORE) {}
+      : AC(AC), DT(DT), LI(LI), SE(SE), TTI(TTI), ORE(ORE) {}
 
   bool run();
 
@@ -55,29 +53,22 @@ private:
                                 unsigned NumStridedMemAccesses,
                                 unsigned NumPrefetches,
                                 bool HasCall) {
-    if (Opts.min_prefetch_stride)
-      return *Opts.min_prefetch_stride;
     return TTI->getMinPrefetchStride(NumMemAccesses, NumStridedMemAccesses,
                                      NumPrefetches, HasCall);
   }
 
   unsigned getPrefetchDistance() {
-    if (Opts.prefetch_distance)
-      return *Opts.prefetch_distance;
     return TTI->getPrefetchDistance();
   }
 
   unsigned getMaxPrefetchIterationsAhead() {
-    if (Opts.max_prefetch_iters_ahead)
-      return *Opts.max_prefetch_iters_ahead;
     return TTI->getMaxPrefetchIterationsAhead();
   }
 
   bool doPrefetchWrites() {
-    return valueOr(Opts.loop_prefetch_writes, TTI->enableWritePrefetching());
+    return TTI->enableWritePrefetching();
   }
 
-  const ScalarOptions &Opts;
   AssumptionCache *AC;
   DominatorTree *DT;
   LoopInfo *LI;
@@ -158,8 +149,7 @@ bool LoopDataPrefetchLegacyPass::runOnFunction(Function &F) {
   const TargetTransformInfo *TTI =
       &getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
 
-  const ScalarOptions &Opts = getScalarOptions(F);
-  LoopDataPrefetch LDP(Opts, AC, DT, LI, SE, TTI, ORE);
+  LoopDataPrefetch LDP(AC, DT, LI, SE, TTI, ORE);
   return LDP.run();
 }
 

@@ -122,8 +122,7 @@ void ProfileSummaryInfo::computeThresholds() {
   }
   assert(ColdCountThreshold < HotCountThreshold &&
          "Cold count threshold should be less than hot count threshold!");
-  if (!hasPartialSampleProfile() ||
-      !Opts.scale_partial_sample_profile_working_set_size) {
+  if (!hasPartialSampleProfile()) {
     HasHugeWorkingSetSize =
         HotEntry.NumCounts > ProfileSummaryHugeWorkingSetSizeThreshold;
     HasLargeWorkingSetSize =
@@ -221,7 +220,7 @@ bool ProfileSummaryInfo::isColdCallSite(const CallBase &CB,
 bool ProfileSummaryInfo::hasPartialSampleProfile() const {
   return hasProfileSummary() &&
          Summary->getKind() == ProfileSummary::PSK_Sample &&
-         (Opts.partial_profile || Summary->isPartialProfile());
+         Summary->isPartialProfile();
 }
 
 INITIALIZE_PASS(ProfileSummaryInfoWrapperPass, "profile-summary-info",

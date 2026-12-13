@@ -18,7 +18,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/InstructionPrecedenceTracking.h"
-#include "AnalysisOptions.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/PatternMatch.h"
 
@@ -27,12 +26,7 @@ using namespace llvm;
 const Instruction *InstructionPrecedenceTracking::getFirstSpecialInstruction(
     const BasicBlock *BB) {
 #ifndef NDEBUG
-  // If there is a bug connected to invalid cache, turn on
-  // -ipt-expensive-asserts to catch this situation as early as possible.
-  if (getAnalysisOptions(BB->getContext()).ipt_expensive_asserts)
-    validateAll();
-  else
-    validate(BB);
+  validate(BB);
 #endif
 
   auto [It, Inserted] = FirstSpecialInsts.try_emplace(BB);

@@ -24,7 +24,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/IndVarSimplify.h"
-#include "ScalarOptions.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
@@ -83,7 +82,6 @@ using namespace SCEVPatternMatch;
 namespace {
 
 class IndVarSimplify {
-  const ScalarOptions &Opts;
   LoopInfo *LI;
   ScalarEvolution *SE;
   DominatorTree *DT;
@@ -120,11 +118,10 @@ class IndVarSimplify {
   bool sinkUnusedInvariants(Loop *L);
 
 public:
-  IndVarSimplify(const ScalarOptions &Opts, LoopInfo *LI, ScalarEvolution *SE,
-                 DominatorTree *DT, const DataLayout &DL,
-                 TargetLibraryInfo *TLI, TargetTransformInfo *TTI,
-                 MemorySSA *MSSA, bool WidenIndVars)
-      : Opts(Opts), LI(LI), SE(SE), DT(DT), DL(DL), TLI(TLI), TTI(TTI),
+  IndVarSimplify(LoopInfo *LI, ScalarEvolution *SE, DominatorTree *DT,
+                 const DataLayout &DL, TargetLibraryInfo *TLI,
+                 TargetTransformInfo *TTI, MemorySSA *MSSA, bool WidenIndVars)
+      : LI(LI), SE(SE), DT(DT), DL(DL), TLI(TLI), TTI(TTI),
         WidenIndVars(WidenIndVars) {
     if (MSSA)
       MSSAU = std::make_unique<MemorySSAUpdater>(MSSA);
@@ -697,7 +694,7 @@ bool IndVarSimplify::simplifyAndExtend(Loop *L,
       unsigned Widened;
       if (PHINode *WidePhi = createWideIV(
               WideIVs.back(), LI, SE, Rewriter, DT, DeadInsts, ElimExt, Widened,
-              HasGuards, Opts.indvars_post_increment_ranges)) {
+              HasGuards, /*UsePostIncrementRanges=*/true)) {
         Changed = true;
         LoopPhis.push_back(WidePhi);
       }
@@ -1789,9 +1786,6 @@ bool IndVarSimplify::predicateLoopExits(Loop *L, SCEVExpander &Rewriter) {
   // This transformation looks a lot like a restricted form of dead loop
   // elimination, but restricted to read-only loops and without neccesssarily
   // needing to kill the loop entirely.
-  if (!Opts.indvars_predicate_loops)
-    return false;
-
   // Note: ExactBTC is the exact backedge taken count *iff* the loop exits
   // through *explicit* control flow.  We have to eliminate the possibility of
   // implicit exits (see below) before we know it's truly exact.
@@ -1898,8 +1892,6 @@ bool IndVarSimplify::predicateLoopExits(Loop *L, SCEVExpander &Rewriter) {
     for (auto &I : *BB) {
       // TODO:isGuaranteedToTransfer
       if (I.mayHaveSideEffects()) {
-        if (!Opts.indvars_predicate_loop_traps)
-          return false;
         HasThreadLocalSideEffects = true;
         if (StoreInst *SI = dyn_cast<StoreInst>(&I)) {
           // Simple stores cannot be observed by other threads.
@@ -2030,9 +2022,8 @@ bool IndVarSimplify::run(Loop *L) {
   // that are recurrent in the loop, and substitute the exit values from the
   // loop into any instructions outside of the loop that use the final values
   // of the current expressions.
-  if (Opts.replexitval != NeverRepl &&
-      rewriteLoopExitValues(L, LI, TLI, SE, TTI, Rewriter, DT,
-                            Opts.replexitval, DeadInsts))
+  if (rewriteLoopExitValues(L, LI, TLI, SE, TTI, Rewriter, DT, OnlyCheapRepl,
+                            DeadInsts))
     Changed = true;
 
   // Eliminate redundant IV cycles.
@@ -2061,53 +2052,51 @@ bool IndVarSimplify::run(Loop *L) {
 
   // If we have a trip count expression, rewrite the loop's exit condition
   // using it.
-  if (!Opts.disable_lftr) {
-    BasicBlock *PreHeader = L->getLoopPreheader();
+  BasicBlock *PreHeader = L->getLoopPreheader();
 
-    SmallVector<BasicBlock*, 16> ExitingBlocks;
-    L->getExitingBlocks(ExitingBlocks);
-    for (BasicBlock *ExitingBB : ExitingBlocks) {
-      // Can't rewrite non-branch yet.
-      if (!isa<CondBrInst>(ExitingBB->getTerminator()))
-        continue;
+  SmallVector<BasicBlock*, 16> ExitingBlocks;
+  L->getExitingBlocks(ExitingBlocks);
+  for (BasicBlock *ExitingBB : ExitingBlocks) {
+    // Can't rewrite non-branch yet.
+    if (!isa<CondBrInst>(ExitingBB->getTerminator()))
+      continue;
 
-      // If our exitting block exits multiple loops, we can only rewrite the
-      // innermost one.  Otherwise, we're changing how many times the innermost
-      // loop runs before it exits.
-      if (LI->getLoopFor(ExitingBB) != L)
-        continue;
+    // If our exitting block exits multiple loops, we can only rewrite the
+    // innermost one.  Otherwise, we're changing how many times the innermost
+    // loop runs before it exits.
+    if (LI->getLoopFor(ExitingBB) != L)
+      continue;
 
-      if (!needsLFTR(L, ExitingBB))
-        continue;
+    if (!needsLFTR(L, ExitingBB))
+      continue;
 
-      const SCEV *ExitCount = SE->getExitCount(L, ExitingBB);
-      if (isa<SCEVCouldNotCompute>(ExitCount))
-        continue;
+    const SCEV *ExitCount = SE->getExitCount(L, ExitingBB);
+    if (isa<SCEVCouldNotCompute>(ExitCount))
+      continue;
 
-      // This was handled above, but as we form SCEVs, we can sometimes refine
-      // existing ones; this allows exit counts to be folded to zero which
-      // weren't when optimizeLoopExits saw them.  Arguably, we should iterate
-      // until stable to handle cases like this better.
-      if (ExitCount->isZero())
-        continue;
+    // This was handled above, but as we form SCEVs, we can sometimes refine
+    // existing ones; this allows exit counts to be folded to zero which
+    // weren't when optimizeLoopExits saw them.  Arguably, we should iterate
+    // until stable to handle cases like this better.
+    if (ExitCount->isZero())
+      continue;
 
-      PHINode *IndVar = FindLoopCounter(L, ExitingBB, ExitCount, SE, DT);
-      if (!IndVar)
-        continue;
+    PHINode *IndVar = FindLoopCounter(L, ExitingBB, ExitCount, SE, DT);
+    if (!IndVar)
+      continue;
 
-      // Avoid high cost expansions.  Note: This heuristic is questionable in
-      // that our definition of "high cost" is not exactly principled.
-      if (Rewriter.isHighCostExpansion(ExitCount, L, SCEVCheapExpansionBudget,
-                                       TTI, PreHeader->getTerminator()))
-        continue;
+    // Avoid high cost expansions.  Note: This heuristic is questionable in
+    // that our definition of "high cost" is not exactly principled.
+    if (Rewriter.isHighCostExpansion(ExitCount, L, SCEVCheapExpansionBudget,
+                                     TTI, PreHeader->getTerminator()))
+      continue;
 
-      if (!Rewriter.isSafeToExpand(ExitCount))
-        continue;
+    if (!Rewriter.isSafeToExpand(ExitCount))
+      continue;
 
-      Changed |= linearFunctionTestReplace(L, ExitingBB,
-                                           ExitCount, IndVar,
-                                           Rewriter);
-    }
+    Changed |= linearFunctionTestReplace(L, ExitingBB,
+                                         ExitCount, IndVar,
+                                         Rewriter);
   }
   // Clear the rewriter cache, because values that are in the rewriter's cache
   // can be deleted in the loop below, causing the AssertingVH in the cache to
@@ -2154,10 +2143,9 @@ PreservedAnalyses IndVarSimplifyPass::run(Loop &L, LoopAnalysisManager &AM,
                                           LPMUpdater &) {
   Function *F = L.getHeader()->getParent();
   const DataLayout &DL = F->getDataLayout();
-  const ScalarOptions &Opts = getScalarOptions(*F);
 
-  IndVarSimplify IVS(Opts, &AR.LI, &AR.SE, &AR.DT, DL, &AR.TLI, &AR.TTI,
-                     AR.MSSA, WidenIndVars && Opts.indvars_widen_indvars);
+  IndVarSimplify IVS(&AR.LI, &AR.SE, &AR.DT, DL, &AR.TLI, &AR.TTI, AR.MSSA,
+                     WidenIndVars);
   if (!IVS.run(&L))
     return PreservedAnalyses::all();
 

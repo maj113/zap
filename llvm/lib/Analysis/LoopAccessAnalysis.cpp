@@ -3011,8 +3011,7 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
     // couldPreventStoreLoadForward, even if it changed MinDepDistBytes, since a
     // forward dependency will allow vectorization using any width.
 
-    if (IsTrueDataDependence &&
-        Opts.store_to_load_forwarding_conflict_detection) {
+    if (IsTrueDataDependence) {
       if (!ConstDist) {
         return CheckCompletelyBeforeOrAfter() ? Dependence::NoDep
                                               : Dependence::Unknown;
@@ -3107,8 +3106,7 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
       std::min(static_cast<uint64_t>(MinDistance), MinDepDistBytes);
 
   bool IsTrueDataDependence = (!AIsWrite && BIsWrite);
-  if (IsTrueDataDependence &&
-      Opts.store_to_load_forwarding_conflict_detection && ConstDist &&
+  if (IsTrueDataDependence && ConstDist &&
       couldPreventStoreLoadForward(MinDistance, TypeByteSize, *CommonStride))
     return Dependence::BackwardVectorizableButPreventsForwarding;
 
@@ -3286,7 +3284,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   const bool IsAnnotatedParallel = TheLoop->isAnnotatedParallel();
 
   const bool EnableMemAccessVersioningOfLoop =
-      Opts.enable_mem_access_versioning &&
       !TheLoop->getHeader()->getParent()->hasOptSize();
 
   // Traverse blocks in fixed RPOT order, regardless of their storage in the
@@ -3772,10 +3769,6 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
 
   if (match(StrideExpr, m_scev_UndefOrPoison()))
     return;
-
-  if (!Opts.laa_speculate_unit_stride) {
-    return;
-  }
 
   // Avoid adding the "Stride == 1" predicate when we know that
   // Stride >= Trip-Count. Such a predicate will effectively optimize a single

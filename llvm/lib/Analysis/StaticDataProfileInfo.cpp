@@ -1,5 +1,4 @@
 #include "llvm/Analysis/StaticDataProfileInfo.h"
-#include "AnalysisOptions.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/Constants.h"
@@ -13,12 +12,7 @@ using namespace llvm;
 
 bool StaticDataProfileInfo::shouldPreserveHotDataSectionPrefix(
     const LLVMContext &C) {
-  return getAnalysisOptions(C).preserve_hot_data_section_prefix;
-}
-
-bool llvm::memprof::shouldAnnotateStringLiteralSectionPrefix(
-    const LLVMContext &C) {
-  return getAnalysisOptions(C).memprof_annotate_string_literal_section_prefix;
+  return true;
 }
 
 namespace llvm {
@@ -109,7 +103,7 @@ StringRef StaticDataProfileInfo::hotnessToStr(StaticDataHotness Hotness) const {
   case StaticDataHotness::Cold:
     return "unlikely";
   case StaticDataHotness::Hot:
-    return Opts.preserve_hot_data_section_prefix ? "hot" : "";
+    return "hot";
   default:
     return "";
   }
@@ -141,9 +135,7 @@ StringRef StaticDataProfileInfo::getConstantSectionPrefix(
     // have potentially hot symbols if possible, to avoid the penalty of access
     // cold pages.
     if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(C);
-        GV && llvm::memprof::IsAnnotationOK(*GV) &&
-        (Opts.memprof_annotate_string_literal_section_prefix ||
-         !GV->getName().starts_with(".str"))) {
+        GV && llvm::memprof::IsAnnotationOK(*GV)) {
       // Note a global var is covered by data access profiles iff the
       // symbol name is preserved in the symbol table; most notably, a string
       // literal with private linkage (e.g., those not externalized by ThinLTO
@@ -186,8 +178,7 @@ computeStaticDataProfileInfo(Module &M) {
   if (auto *MD = mdconst::extract_or_null<ConstantInt>(
           M.getModuleFlag("EnableDataAccessProf")))
     EnableDataAccessProf = MD->getZExtValue();
-  return std::make_unique<StaticDataProfileInfo>(getAnalysisOptions(M),
-                                                 EnableDataAccessProf);
+  return std::make_unique<StaticDataProfileInfo>(EnableDataAccessProf);
 }
 
 bool StaticDataProfileInfoWrapperPass::doInitialization(Module &M) {

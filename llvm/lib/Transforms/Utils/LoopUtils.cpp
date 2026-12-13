@@ -1933,8 +1933,8 @@ int llvm::rewriteLoopExitValues(Loop *L, LoopInfo *LI, TargetLibraryInfo *TLI,
         // away. Avoid doing so unless we know we have a value which computes
         // the ExitValue already. TODO: This should be merged into SCEV
         // expander to leverage its knowledge of existing expressions.
-        if (ReplaceExitValue != AlwaysRepl && !isa<SCEVConstant>(ExitValue) &&
-            !isa<SCEVUnknown>(ExitValue) && hasHardUserWithinLoop(L, Inst))
+        if (!isa<SCEVConstant>(ExitValue) && !isa<SCEVUnknown>(ExitValue) &&
+            hasHardUserWithinLoop(L, Inst))
           continue;
 
         // Check if expansions of this SCEV would count as being high cost.
@@ -1970,9 +1970,7 @@ int llvm::rewriteLoopExitValues(Loop *L, LoopInfo *LI, TargetLibraryInfo *TLI,
 
     // Only do the rewrite when the ExitValue can be expanded cheaply.
     // If LoopCanBeDel is true, rewrite exit value aggressively.
-    if ((ReplaceExitValue == OnlyCheapRepl ||
-         ReplaceExitValue == UnusedIndVarInLoop) &&
-        !LoopCanBeDel && Phi.HighCost)
+    if (!LoopCanBeDel && Phi.HighCost)
       continue;
 
     Value *ExitVal = Rewriter.expandCodeFor(

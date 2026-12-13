@@ -73,8 +73,6 @@ private:
 void DefaultInlineAdvice::recordUnsuccessfulInliningImpl(
     const InlineResult &Result) {
   using namespace ore;
-  llvm::setInlineRemark(*OriginalCB, std::string(Result.getFailureReason()) +
-                                         "; " + inlineCostStr(*OIC));
   ORE.emit([&]() {
     return OptimizationRemarkMissed(Advisor->getAnnotatedInlinePassName(),
                                     "NotInlined", DLoc, Block)
@@ -132,9 +130,7 @@ std::optional<llvm::InlineCost> static getDefaultInlineAdvice(
                          GetEphValuesCache);
   };
   return llvm::shouldInline(CB, CallerTTI, GetInlineCost, ORE,
-                            Params.EnableDeferral
-                                ? *Params.EnableDeferral
-                                : getAnalysisOptions(Caller).inline_deferral);
+                            Params.EnableDeferral.value_or(false));
 }
 
 std::unique_ptr<InlineAdvice>
@@ -285,21 +281,6 @@ decltype(auto) operator<<(RemarkT &&R, const InlineCost &IC) {
 }
 } // namespace llvm
 
-std::string llvm::inlineCostStr(const InlineCost &IC) {
-  std::string Buffer;
-  raw_string_ostream Remark(Buffer);
-  Remark << IC;
-  return Remark.str();
-}
-
-void llvm::setInlineRemark(CallBase &CB, StringRef Message) {
-  if (!getAnalysisOptions(CB.getContext()).inline_remark_attribute)
-    return;
-
-  Attribute Attr = Attribute::get(CB.getContext(), "inline-remark", Message);
-  CB.addFnAttr(Attr);
-}
-
 /// Return the cost only if the inliner should attempt to inline at the given
 /// CallSite. If we return the cost, we will emit an optimisation remark later
 /// using that cost, so we won't do so from this function. Return std::nullopt
@@ -335,7 +316,6 @@ llvm::shouldInline(CallBase &CB, TargetTransformInfo &CallerTTI,
                << IC;
       });
     }
-    setInlineRemark(CB, inlineCostStr(IC));
     return std::nullopt;
   }
 
@@ -349,7 +329,6 @@ llvm::shouldInline(CallBase &CB, TargetTransformInfo &CallerTTI,
              << "' increases the cost of inlining '" << NV("Caller", Caller)
              << "' in other contexts";
     });
-    setInlineRemark(CB, "deferred");
     return std::nullopt;
   }
 
@@ -415,11 +394,7 @@ void llvm::emitInlinedIntoBasedOnCost(
 
 InlineAdvisor::InlineAdvisor(Module &M, FunctionAnalysisManager &FAM,
                              std::optional<InlineContext> IC)
-    : M(M), FAM(FAM), IC(IC),
-      AnnotatedInlinePassName(
-          (IC && getAnalysisOptions(M).annotate_inline_phase)
-              ? llvm::AnnotateInlinePassName(*IC)
-              : DEBUG_TYPE) {}
+    : M(M), FAM(FAM), IC(IC) {}
 
 InlineAdvisor::~InlineAdvisor() = default;
 
@@ -427,38 +402,6 @@ std::unique_ptr<InlineAdvice> InlineAdvisor::getMandatoryAdvice(CallBase &CB,
                                                                 bool Advice) {
   return std::make_unique<MandatoryInlineAdvice>(this, CB, getCallerORE(CB),
                                                  Advice);
-}
-
-static inline const char *getLTOPhase(ThinOrFullLTOPhase LTOPhase) {
-  switch (LTOPhase) {
-  case (ThinOrFullLTOPhase::None):
-    return "main";
-  case (ThinOrFullLTOPhase::ThinLTOPreLink):
-  case (ThinOrFullLTOPhase::FullLTOPreLink):
-    return "prelink";
-  case (ThinOrFullLTOPhase::ThinLTOPostLink):
-  case (ThinOrFullLTOPhase::FullLTOPostLink):
-    return "postlink";
-  }
-  llvm_unreachable("unreachable");
-}
-
-static inline const char *getInlineAdvisorContext(InlinePass IP) {
-  switch (IP) {
-  case (InlinePass::AlwaysInliner):
-    return "always-inline";
-  case (InlinePass::CGSCCInliner):
-    return "cgscc-inline";
-  case (InlinePass::EarlyInliner):
-    return "early-inline";
-  }
-
-  llvm_unreachable("unreachable");
-}
-
-std::string llvm::AnnotateInlinePassName(InlineContext IC) {
-  return std::string(getLTOPhase(IC.LTOPhase)) + "-" +
-         std::string(getInlineAdvisorContext(IC.Pass));
 }
 
 InlineAdvisor::MandatoryInliningKind

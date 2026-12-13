@@ -100,7 +100,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
-#include "AnalysisOptions.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/MemoryLocation.h"
@@ -675,19 +674,15 @@ bool TypeBasedAAResult::Aliases(const MDNode *A, const MDNode *B) const {
   return matchAccessTags(A, B);
 }
 
-TypeBasedAAResult::TypeBasedAAResult(const LLVMContext &C,
-                                     bool UsingTypeSanitizer)
-    : Opts(getAnalysisOptions(C)), UsingTypeSanitizer(UsingTypeSanitizer) {}
+TypeBasedAAResult::TypeBasedAAResult(bool UsingTypeSanitizer)
+    : UsingTypeSanitizer(UsingTypeSanitizer) {}
 
-bool TypeBasedAAResult::shouldUseTBAA() const {
-  return Opts.enable_tbaa && !UsingTypeSanitizer;
-}
+bool TypeBasedAAResult::shouldUseTBAA() const { return !UsingTypeSanitizer; }
 
 AnalysisKey TypeBasedAA::Key;
 
 TypeBasedAAResult TypeBasedAA::run(Function &F, FunctionAnalysisManager &AM) {
-  return TypeBasedAAResult(F.getContext(),
-                           F.hasFnAttribute(Attribute::SanitizeType));
+  return TypeBasedAAResult(F.hasFnAttribute(Attribute::SanitizeType));
 }
 
 char TypeBasedAAWrapperPass::ID = 0;
@@ -701,8 +696,7 @@ ImmutablePass *llvm::createTypeBasedAAWrapperPass() {
 TypeBasedAAWrapperPass::TypeBasedAAWrapperPass() : ImmutablePass(ID) {}
 
 bool TypeBasedAAWrapperPass::doInitialization(Module &M) {
-  Result.reset(
-      new TypeBasedAAResult(M.getContext(), /*UsingTypeSanitizer=*/false));
+  Result.reset(new TypeBasedAAResult(/*UsingTypeSanitizer=*/false));
   return false;
 }
 

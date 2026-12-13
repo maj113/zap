@@ -120,9 +120,7 @@ bool ConstantHoistingLegacyPass::runOnFunction(Function &Fn) {
 
   const ScalarOptions &Opts = getScalarOptions(Fn);
   auto GetBFI = [&]() {
-    return Opts.consthoist_with_block_frequency
-               ? &getAnalysis<LazyBlockFrequencyInfoPass>().getBFI()
-               : nullptr;
+    return &getAnalysis<LazyBlockFrequencyInfoPass>().getBFI();
   };
   bool MadeChange =
       Impl.runImpl(Fn, getAnalysis<TargetTransformInfoWrapperPass>().getTTI(Fn),
@@ -442,10 +440,6 @@ void ConstantHoistingPass::collectConstantCandidates(
 
   // Visit constant expressions that have constant integers.
   if (auto ConstExpr = dyn_cast<ConstantExpr>(Opnd)) {
-    // Handle constant gep expressions.
-    if (Opts->consthoist_gep && isa<GEPOperator>(ConstExpr))
-      collectConstantCandidates(ConstCandMap, Inst, Idx, ConstExpr);
-
     // Only visit constant cast expressions.
     if (!ConstExpr->isCast())
       return;
@@ -912,9 +906,7 @@ PreservedAnalyses ConstantHoistingPass::run(Function &F,
   auto &TTI = AM.getResult<TargetIRAnalysis>(F);
   const ScalarOptions &CLOpts = getScalarOptions(F);
   auto GetBFI = [&]() {
-    return CLOpts.consthoist_with_block_frequency
-               ? &AM.getResult<BlockFrequencyAnalysis>(F)
-               : nullptr;
+    return &AM.getResult<BlockFrequencyAnalysis>(F);
   };
   auto &MAMProxy = AM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
   auto *PSI = MAMProxy.getCachedResult<ProfileSummaryAnalysis>(*F.getParent());

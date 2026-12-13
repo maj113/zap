@@ -2208,13 +2208,11 @@ bool DependenceInfo::tryDelinearizeFixedSize(
   // impossible to verify this at compile-time. As such we can only delinearize
   // iff the subscripts are positive and are less than the range of the
   // dimension.
-  if (Opts.da_delinearization_checks) {
-    if (!validateDelinearizationResult(*SE, SrcSizes, SrcSubscripts) ||
-        !validateDelinearizationResult(*SE, DstSizes, DstSubscripts)) {
-      SrcSubscripts.clear();
-      DstSubscripts.clear();
-      return false;
-    }
+  if (!validateDelinearizationResult(*SE, SrcSizes, SrcSubscripts) ||
+      !validateDelinearizationResult(*SE, DstSizes, DstSubscripts)) {
+    SrcSubscripts.clear();
+    DstSubscripts.clear();
+    return false;
   }
   return true;
 }
@@ -2267,10 +2265,9 @@ bool DependenceInfo::tryDelinearizeParametricSize(
   // and dst.
   // FIXME: It may be better to record these sizes and add them as constraints
   // to the dependency checks.
-  if (Opts.da_delinearization_checks)
-    if (!validateDelinearizationResult(*SE, Sizes, SrcSubscripts) ||
-        !validateDelinearizationResult(*SE, Sizes, DstSubscripts))
-      return false;
+  if (!validateDelinearizationResult(*SE, Sizes, SrcSubscripts) ||
+      !validateDelinearizationResult(*SE, Sizes, DstSubscripts))
+    return false;
 
   return true;
 }
@@ -2401,11 +2398,8 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   SmallVector<Subscript, 2> Pair(Pairs);
   Pair[0].Src = SrcEv;
   Pair[0].Dst = DstEv;
-  if (Opts.da_delinearize) {
-    if (tryDelinearize(Src, Dst, Pair)) {
-      Pairs = Pair.size();
-    }
-  }
+  if (tryDelinearize(Src, Dst, Pair))
+    Pairs = Pair.size();
 
   // Establish loop nesting levels considering SameSD loops as common
   establishNestingLevels(Src, Dst);

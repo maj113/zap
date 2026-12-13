@@ -40,8 +40,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
-#include "llvm/Transforms/Utils/Cloning.h"
-#include "llvm/Transforms/Utils/ValueMapper.h"
 
 #include <optional>
 #include <string>
@@ -1855,150 +1853,6 @@ static void dumpUnpackedICmp(raw_ostream &OS, ICmpInst::Predicate Pred,
 }
 #endif
 
-namespace {
-/// Helper to keep track of a condition and if it should be treated as negated
-/// for reproducer construction.
-/// Pred == Predicate::BAD_ICMP_PREDICATE indicates that this entry is a
-/// placeholder to keep the ReproducerCondStack in sync with DFSInStack.
-struct ReproducerEntry {
-  ICmpInst::Predicate Pred;
-  Value *LHS;
-  Value *RHS;
-
-  ReproducerEntry(ICmpInst::Predicate Pred, Value *LHS, Value *RHS)
-      : Pred(Pred), LHS(LHS), RHS(RHS) {}
-};
-} // namespace
-
-/// Helper function to generate a reproducer function for simplifying \p Cond.
-/// The reproducer function contains a series of @llvm.assume calls, one for
-/// each condition in \p Stack. For each condition, the operand instruction are
-/// cloned until we reach operands that have an entry in \p Value2Index. Those
-/// will then be added as function arguments. \p DT is used to order cloned
-/// instructions. The reproducer function will get added to \p M, if it is
-/// non-null. Otherwise no reproducer function is generated.
-static void generateReproducer(Instruction *Cond, bool IsSigned, Module *M,
-                               ArrayRef<ReproducerEntry> Stack,
-                               ConstraintInfo &Info, DominatorTree &DT) {
-  if (!M)
-    return;
-
-  LLVMContext &Ctx = Cond->getContext();
-
-  ValueToValueMapTy Old2New;
-  SmallVector<Value *> Args;
-  SmallPtrSet<Value *, 8> Seen;
-  // Traverse Cond and its operands recursively until we reach a value that's in
-  // Value2Index or not an instruction, or not a operation that
-  // ConstraintElimination can decompose. Such values will be considered as
-  // external inputs to the reproducer, they are collected and added as function
-  // arguments later.
-  auto CollectArguments = [&](ArrayRef<Value *> Ops, bool IsSigned) {
-    auto &Value2Index = Info.getValue2Index(IsSigned);
-    SmallVector<Value *, 4> WorkList(Ops);
-    while (!WorkList.empty()) {
-      Value *V = WorkList.pop_back_val();
-      if (!Seen.insert(V).second)
-        continue;
-      if (Old2New.find(V) != Old2New.end())
-        continue;
-      if (isa<Constant>(V))
-        continue;
-
-      auto *I = dyn_cast<Instruction>(V);
-      if (Value2Index.contains(V) || !I ||
-          !isa<CmpInst, BinaryOperator, GEPOperator, CastInst>(V)) {
-        Old2New[V] = V;
-        Args.push_back(V);
-      } else {
-        append_range(WorkList, I->operands());
-      }
-    }
-  };
-
-  for (auto &Entry : Stack)
-    if (Entry.Pred != ICmpInst::BAD_ICMP_PREDICATE)
-      CollectArguments({Entry.LHS, Entry.RHS}, ICmpInst::isSigned(Entry.Pred));
-  CollectArguments(Cond, IsSigned);
-
-  SmallVector<Type *> ParamTys;
-  for (auto *P : Args)
-    ParamTys.push_back(P->getType());
-
-  FunctionType *FTy = FunctionType::get(Cond->getType(), ParamTys,
-                                        /*isVarArg=*/false);
-  Function *F = Function::Create(FTy, Function::ExternalLinkage,
-                                 Cond->getModule()->getName() +
-                                     Cond->getFunction()->getName() + "repro",
-                                 M);
-  // Add arguments to the reproducer function for each external value collected.
-  for (unsigned I = 0; I < Args.size(); ++I) {
-    F->getArg(I)->setName(Args[I]->getName());
-    Old2New[Args[I]] = F->getArg(I);
-  }
-
-  BasicBlock *Entry = BasicBlock::Create(Ctx, "entry", F);
-  IRBuilder<> Builder(Entry);
-  Builder.CreateRet(Builder.getTrue());
-  Builder.SetInsertPoint(Entry->getTerminator());
-
-  // Clone instructions in \p Ops and their operands recursively until reaching
-  // an value in Value2Index (external input to the reproducer). Update Old2New
-  // mapping for the original and cloned instructions. Sort instructions to
-  // clone by dominance, then insert the cloned instructions in the function.
-  auto CloneInstructions = [&](ArrayRef<Value *> Ops, bool IsSigned) {
-    SmallVector<Value *, 4> WorkList(Ops);
-    SmallVector<Instruction *> ToClone;
-    auto &Value2Index = Info.getValue2Index(IsSigned);
-    while (!WorkList.empty()) {
-      Value *V = WorkList.pop_back_val();
-      if (Old2New.find(V) != Old2New.end())
-        continue;
-
-      auto *I = dyn_cast<Instruction>(V);
-      if (!Value2Index.contains(V) && I) {
-        Old2New[V] = nullptr;
-        ToClone.push_back(I);
-        append_range(WorkList, I->operands());
-      }
-    }
-
-    sort(ToClone,
-         [&DT](Instruction *A, Instruction *B) { return DT.dominates(A, B); });
-    for (Instruction *I : ToClone) {
-      Instruction *Cloned = I->clone();
-      Old2New[I] = Cloned;
-      Old2New[I]->setName(I->getName());
-      Cloned->insertBefore(Builder.GetInsertPoint());
-      Cloned->dropUnknownNonDebugMetadata();
-      Cloned->setDebugLoc({});
-    }
-  };
-
-  // Materialize the assumptions for the reproducer using the entries in Stack.
-  // That is, first clone the operands of the condition recursively until we
-  // reach an external input to the reproducer and add them to the reproducer
-  // function. Then add an ICmp for the condition (with the inverse predicate if
-  // the entry is negated) and an assert using the ICmp.
-  for (auto &Entry : Stack) {
-    if (Entry.Pred == ICmpInst::BAD_ICMP_PREDICATE)
-      continue;
-
-    CloneInstructions({Entry.LHS, Entry.RHS}, CmpInst::isSigned(Entry.Pred));
-
-    auto *Cmp = Builder.CreateICmp(Entry.Pred, Entry.LHS, Entry.RHS);
-    Builder.CreateAssumption(Cmp);
-  }
-
-  // Finally, clone the condition to reproduce and remap instruction operands in
-  // the reproducer using Old2New.
-  CloneInstructions(Cond, IsSigned);
-  Entry->getTerminator()->setOperand(0, Cond);
-  remapInstructionsInBlocks({Entry}, Old2New);
-
-  assert(!verifyFunction(*F, &dbgs()));
-}
-
 /// If \p V is a variable in the system and constraint \p C does not contain \p
 /// V, we managed to decompose \p V at this point, but likely not earlier when
 /// the fact involving \p V was added. In that case, return a new row for
@@ -2079,12 +1933,9 @@ static std::optional<bool> checkCondition(CmpInst::Predicate Pred, Value *A,
 static bool checkAndReplaceCondition(
     CmpPredicate Pred, Value *A, Value *B, Instruction *CheckInst,
     ConstraintInfo &Info, unsigned NumIn, unsigned NumOut,
-    Instruction *ContextInst, Module *ReproducerModule,
-    ArrayRef<ReproducerEntry> ReproducerCondStack, DominatorTree &DT,
+    Instruction *ContextInst, DominatorTree &DT,
     SmallVectorImpl<Instruction *> &ToRemove) {
   auto ReplaceCmpWithConstant = [&](Instruction *CheckInst, bool IsTrue) {
-    generateReproducer(CheckInst, ICmpInst::isSigned(Pred), ReproducerModule,
-                       ReproducerCondStack, Info, DT);
     Constant *ConstantC = ConstantInt::getBool(
         CmpInst::makeCmpResultType(CheckInst->getType()), IsTrue);
     bool Changed = CheckInst->replaceUsesWithIf(ConstantC, [&](Use &U) {
@@ -2202,8 +2053,6 @@ static bool checkAndReplaceUSubSat(SaturatingInst *USub, ConstraintInfo &Info,
 
 static void
 removeEntryFromStack(const StackEntry &E, ConstraintInfo &Info,
-                     Module *ReproducerModule,
-                     SmallVectorImpl<ReproducerEntry> &ReproducerCondStack,
                      SmallVectorImpl<StackEntry> &DFSInStack) {
   Info.getDecomposeCache().clear();
   Info.popLastConstraint(E.IsSigned);
@@ -2213,15 +2062,12 @@ removeEntryFromStack(const StackEntry &E, ConstraintInfo &Info,
     Mapping.erase(V);
   Info.popLastNVariables(E.IsSigned, E.ValuesToRelease.size());
   DFSInStack.pop_back();
-  if (ReproducerModule)
-    ReproducerCondStack.pop_back();
 }
 
 /// Check if either the first condition of an AND or OR is implied by the
 /// (negated in case of OR) second condition or vice versa.
 static bool checkOrAndOpImpliedByOther(
-    FactOrCheck &CB, ConstraintInfo &Info, Module *ReproducerModule,
-    SmallVectorImpl<ReproducerEntry> &ReproducerCondStack,
+    FactOrCheck &CB, ConstraintInfo &Info,
     SmallVectorImpl<StackEntry> &DFSInStack,
     SmallVectorImpl<Instruction *> &ToRemove) {
   Instruction *JoinOp = CB.getContextInst();
@@ -2242,8 +2088,7 @@ static bool checkOrAndOpImpliedByOther(
     // Remove entries again.
     while (OldSize < DFSInStack.size()) {
       StackEntry E = DFSInStack.back();
-      removeEntryFromStack(E, Info, ReproducerModule, ReproducerCondStack,
-                           DFSInStack);
+      removeEntryFromStack(E, Info, DFSInStack);
     }
   });
   bool IsOr = match(JoinOp, m_LogicalOr());
@@ -2455,10 +2300,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
   SmallVector<Value *> FunctionArgs(llvm::make_pointer_range(F.args()));
   ConstraintInfo Info(F.getDataLayout(), FunctionArgs);
   State S(DT, LI, SE, TLI);
-  std::unique_ptr<Module> ReproducerModule(
-      Opts.constraint_elimination_dump_reproducers
-          ? new Module(F.getName(), F.getContext())
-          : nullptr);
 
   // First, collect conditions implied by branches and blocks with their
   // Dominator DFS in and out numbers.
@@ -2505,7 +2346,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
 
   // Finally, process ordered worklist and eliminate implied conditions.
   SmallVector<StackEntry, 16> DFSInStack;
-  SmallVector<ReproducerEntry> ReproducerCondStack;
   for (FactOrCheck &CB : S.WorkList) {
     // First, pop entries from the stack that are out-of-scope for CB. Remove
     // the corresponding entry from the constraint system.
@@ -2514,8 +2354,7 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
       assert(E.NumIn <= CB.NumIn);
       if (CB.NumOut <= E.NumOut)
         break;
-      removeEntryFromStack(E, Info, ReproducerModule.get(), ReproducerCondStack,
-                           DFSInStack);
+      removeEntryFromStack(E, Info, DFSInStack);
     }
 
     CmpPredicate Pred;
@@ -2535,12 +2374,11 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
       } else if (match(Inst, m_ICmpLike(Pred, m_Value(A), m_Value(B)))) {
         bool Simplified = checkAndReplaceCondition(
             Pred, A, B, Inst, Info, CB.NumIn, CB.NumOut, CB.getContextInst(),
-            ReproducerModule.get(), ReproducerCondStack, S.DT, ToRemove);
+            S.DT, ToRemove);
         if (!Simplified &&
             match(CB.getContextInst(), m_LogicalOp(m_Value(), m_Value()))) {
-          Simplified = checkOrAndOpImpliedByOther(
-              CB, Info, ReproducerModule.get(), ReproducerCondStack, DFSInStack,
-              ToRemove);
+          Simplified =
+              checkOrAndOpImpliedByOther(CB, Info, DFSInStack, ToRemove);
         }
         Changed |= Simplified;
       } else if (auto *MinMax = dyn_cast<MinMaxIntrinsic>(Inst)) {
@@ -2561,8 +2399,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
       }
 
       Info.addFact(Pred, A, B, CB.NumIn, CB.NumOut, DFSInStack);
-      if (ReproducerModule && DFSInStack.size() > ReproducerCondStack.size())
-        ReproducerCondStack.emplace_back(Pred, A, B);
 
       if (ICmpInst::isRelational(Pred)) {
         // If samesign is present on the ICmp, simply flip the sign of the
@@ -2598,17 +2434,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
             Worklist.push_back(Op);
             Info.addFact(Pred, Op, B, CB.NumIn, CB.NumOut, DFSInStack);
           }
-        }
-      }
-
-      if (ReproducerModule && DFSInStack.size() > ReproducerCondStack.size()) {
-        // Add dummy entries to ReproducerCondStack to keep it in sync with
-        // DFSInStack.
-        for (unsigned I = 0,
-                      E = (DFSInStack.size() - ReproducerCondStack.size());
-             I < E; ++I) {
-          ReproducerCondStack.emplace_back(ICmpInst::BAD_ICMP_PREDICATE,
-                                           nullptr, nullptr);
         }
       }
     };
@@ -2735,15 +2560,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
              "Must have an assume intrinsic with a icmp like operand");
     }
     AddFact(Pred, A, B);
-  }
-
-  if (ReproducerModule && !ReproducerModule->functions().empty()) {
-    std::string S;
-    raw_string_ostream StringS(S);
-    ReproducerModule->print(StringS, nullptr);
-    OptimizationRemark Rem(DEBUG_TYPE, "Reproducer", &F);
-    Rem << ore::NV("module") << S;
-    ORE.emit(Rem);
   }
 
 #ifndef NDEBUG

@@ -14,7 +14,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/ADCE.h"
-#include "ScalarOptions.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/GraphTraits.h"
 #include "llvm/ADT/PostOrderIterator.h"
@@ -75,7 +74,6 @@ struct ADCEChanged {
 };
 
 class AggressiveDeadCodeElimination {
-  const ScalarOptions &Opts;
   Function &F;
 
   // ADCE does not use DominatorTree per se, but it updates it to preserve the
@@ -156,9 +154,9 @@ class AggressiveDeadCodeElimination {
   void makeUnconditional(BasicBlock *BB, BasicBlock *Target);
 
 public:
-  AggressiveDeadCodeElimination(const ScalarOptions &Opts, Function &F,
-                                DominatorTree *DT, PostDominatorTree &PDT)
-      : Opts(Opts), F(F), DT(DT), PDT(PDT) {}
+  AggressiveDeadCodeElimination(Function &F, DominatorTree *DT,
+                                PostDominatorTree &PDT)
+      : F(F), DT(DT), PDT(PDT) {}
 
   ADCEChanged performDeadCodeElimination();
 };
@@ -183,16 +181,11 @@ void AggressiveDeadCodeElimination::initialize() {
     if (isAlwaysLive(I))
       markLive(&I);
 
-  if (!Opts.adce_remove_control_flow)
-    return;
-
-  if (!Opts.adce_remove_loops) {
-    // Mark all terminators that have backedges as live.
-    SmallVector<std::pair<const BasicBlock *, const BasicBlock *>> Backedges;
-    FindFunctionBackedges(F, Backedges);
-    for (const auto &[Src, Dst] : Backedges)
-      markLive(const_cast<Instruction *>(Src->getTerminator()));
-  }
+  // Mark all terminators that have backedges as live.
+  SmallVector<std::pair<const BasicBlock *, const BasicBlock *>> Backedges;
+  FindFunctionBackedges(F, Backedges);
+  for (const auto &[Src, Dst] : Backedges)
+    markLive(const_cast<Instruction *>(Src->getTerminator()));
 
   // Mark blocks live if there is no path from the block to a
   // return of the function.
@@ -234,8 +227,7 @@ bool AggressiveDeadCodeElimination::isAlwaysLive(Instruction &I) {
   }
   if (!I.isTerminator())
     return false;
-  if (Opts.adce_remove_control_flow &&
-      isa<UncondBrInst, CondBrInst, SwitchInst>(I))
+  if (isa<UncondBrInst, CondBrInst, SwitchInst>(I))
     return false;
   return true;
 }
@@ -552,8 +544,7 @@ PreservedAnalyses ADCEPass::run(Function &F, FunctionAnalysisManager &FAM) {
   // to update analysis if it is already available.
   auto *DT = FAM.getCachedResult<DominatorTreeAnalysis>(F);
   auto &PDT = FAM.getResult<PostDominatorTreeAnalysis>(F);
-  const ScalarOptions &Opts = getScalarOptions(F);
-  ADCEChanged Changed = AggressiveDeadCodeElimination(Opts, F, DT, PDT)
+  ADCEChanged Changed = AggressiveDeadCodeElimination(F, DT, PDT)
                             .performDeadCodeElimination();
   if (!Changed.ChangedAnything)
     return PreservedAnalyses::all();

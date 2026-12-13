@@ -23,7 +23,6 @@
 
 namespace llvm {
 
-struct AnalysisOptions;
 class AssumptionCache;
 class DataLayout;
 class DominatorTree;
@@ -42,7 +41,6 @@ class Value;
 /// to preserve information from query to query. However it does retain handles
 /// to various other analyses and must be recomputed when those analyses are.
 class BasicAAResult : public AAResultBase {
-  const AnalysisOptions &Opts;
   const DataLayout &DL;
   const Function &F;
   const TargetLibraryInfo &TLI;
@@ -61,11 +59,11 @@ public:
                          DominatorTree *DT = nullptr);
 
   BasicAAResult(const BasicAAResult &Arg)
-      : AAResultBase(Arg), Opts(Arg.Opts), DL(Arg.DL), F(Arg.F), TLI(Arg.TLI),
-        AC(Arg.AC), DT_(Arg.DT_) {}
+      : AAResultBase(Arg), DL(Arg.DL), F(Arg.F), TLI(Arg.TLI), AC(Arg.AC),
+        DT_(Arg.DT_) {}
   BasicAAResult(BasicAAResult &&Arg)
-      : AAResultBase(std::move(Arg)), Opts(Arg.Opts), DL(Arg.DL), F(Arg.F),
-        TLI(Arg.TLI), AC(Arg.AC), DT_(Arg.DT_) {}
+      : AAResultBase(std::move(Arg)), DL(Arg.DL), F(Arg.F), TLI(Arg.TLI),
+        AC(Arg.AC), DT_(Arg.DT_) {}
 
   /// Handle invalidation events in the new pass manager.
   LLVM_ABI bool invalidate(Function &Fn, const PreservedAnalyses &PA,

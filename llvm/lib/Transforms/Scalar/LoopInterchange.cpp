@@ -86,13 +86,6 @@ static bool noDuplicateRulesAndIgnore(ArrayRef<LoopInterchangeRule> Rules) {
   return true;
 }
 
-static void printDepMatrix(CharMatrix &DepMatrix) {
-  for (auto &Row : DepMatrix) {
-    // Drop the last element because it is a flag indicating whether this is
-    // forward dependency or not, which doesn't affect the legality check.
-  }
-}
-
 /// Return true if \p Src appears before \p Dst in the same basic block.
 /// Precondition: \p Src and \Dst are distinct instructions within the same
 /// basic block.
@@ -427,31 +420,9 @@ public:
 
   ArrayRef<Instruction *> getHasNoInfInsts() const { return HasNoInfInsts; }
 
-  /// Record reductions in the inner loop. Currently supported reductions:
-  /// - initialized from a constant.
-  /// - reduction PHI node has only one user.
-  /// - located in the innermost loop.
-  struct InnerReduction {
-    /// The reduction itself.
-    PHINode *Reduction;
-    Value *Init;
-    Value *Next;
-    /// The Lcssa PHI.
-    PHINode *LcssaPhi;
-    /// Store reduction result into memory object.
-    StoreInst *LcssaStore;
-    /// The memory Location.
-    Value *MemRef;
-    Type *ElemTy;
-  };
-
-  ArrayRef<InnerReduction> getInnerReductions() const {
-    return InnerReductions;
-  }
-
 private:
   bool tightlyNested(Loop *Outer, Loop *Inner);
-  bool containsUnsafeInstructions(BasicBlock *BB, Instruction *Skip);
+  bool containsUnsafeInstructions(BasicBlock *BB);
 
   /// Traverse all PHI nodes in the header of each loop in the loop nest
   /// starting from \p OuterLoop, and perform the following checks:
@@ -464,19 +435,6 @@ private:
   /// variable is found in the child loop of \p OuterLoop. Otherwise return
   /// true.
   bool checkInductionsAndReductions(Loop *OuterLoop);
-
-  /// Detect and record the reduction of the inner loop. Add them to
-  /// InnerReductions.
-  ///
-  ///    innerloop:
-  ///        Re = phi<0.0, Next>
-  ///        Next = Re op ...
-  ///    OuterLoopLatch:
-  ///        Lcssa = phi<Next>    ; lcssa phi
-  ///        store Lcssa, MemRef  ; LcssaStore
-  ///
-  bool isInnerReduction(Loop *L, PHINode *Phi,
-                        SmallVectorImpl<Instruction *> &HasNoWrapInsts);
 
   const ScalarOptions &Opts;
   Loop *OuterLoop;
@@ -503,9 +461,6 @@ private:
   /// Hold instructions that have ninf flags and involved in reductions. Those
   /// flags must be dropped when interchanging the loops.
   SmallVector<Instruction *, 4> HasNoInfInsts;
-
-  /// Vector of reductions in the inner loop.
-  SmallVector<InnerReduction, 8> InnerReductions;
 };
 
 /// Manages information utilized by the profitability check for cache. The main
@@ -578,7 +533,6 @@ public:
   /// Interchange OuterLoop and InnerLoop.
   void transform(ArrayRef<Instruction *> DropNoWrapInsts,
                  ArrayRef<Instruction *> DropNoInfInsts);
-  void reduction2Memory();
   void restructureLoops(Loop *NewInner, Loop *NewOuter,
                         BasicBlock *OrigInnerPreHeader,
                         BasicBlock *OrigOuterPreHeader);
@@ -771,11 +725,8 @@ struct LoopInterchange {
 
 } // end anonymous namespace
 
-bool LoopInterchangeLegality::containsUnsafeInstructions(BasicBlock *BB,
-                                                         Instruction *Skip) {
-  return any_of(*BB, [Skip](const Instruction &I) {
-    if (&I == Skip)
-      return false;
+bool LoopInterchangeLegality::containsUnsafeInstructions(BasicBlock *BB) {
+  return any_of(*BB, [](const Instruction &I) {
     return I.mayHaveSideEffects() || I.mayReadFromMemory();
   });
 }
@@ -865,26 +816,17 @@ bool LoopInterchangeLegality::tightlyNested(Loop *OuterLoop, Loop *InnerLoop) {
     if (Succ != InnerLoopPreHeader && Succ != InnerLoop->getHeader())
       return false;
 
-  // The inner loop reduction pattern requires storing the LCSSA PHI in
-  // the OuterLoop Latch. Therefore, when reduction2Memory is enabled, skip
-  // that store during checks.
-  Instruction *Skip = nullptr;
-  assert(InnerReductions.size() <= 1 &&
-         "So far we only support at most one reduction.");
-  if (InnerReductions.size() == 1)
-    Skip = InnerReductions[0].LcssaStore;
-
   // We do not have any basic block in between now make sure the outer header
   // and outer loop latch doesn't contain any unsafe instructions.
-  if (containsUnsafeInstructions(OuterLoopHeader, Skip) ||
-      containsUnsafeInstructions(OuterLoopLatch, Skip))
+  if (containsUnsafeInstructions(OuterLoopHeader) ||
+      containsUnsafeInstructions(OuterLoopLatch))
     return false;
 
   // Also make sure the inner loop preheader does not contain any unsafe
   // instructions. Note that all instructions in the preheader will be moved to
   // the outer loop header when interchanging.
   if (InnerLoopPreHeader != OuterLoopHeader &&
-      containsUnsafeInstructions(InnerLoopPreHeader, Skip))
+      containsUnsafeInstructions(InnerLoopPreHeader))
     return false;
 
   BasicBlock *InnerLoopExit = InnerLoop->getExitBlock();
@@ -898,7 +840,7 @@ bool LoopInterchangeLegality::tightlyNested(Loop *OuterLoop, Loop *InnerLoop) {
   // The inner loop exit block does flow to the outer loop latch and not some
   // other BBs, now make sure it contains safe instructions, since it will be
   // moved into the (new) inner loop after interchange.
-  if (containsUnsafeInstructions(InnerLoopExit, Skip))
+  if (containsUnsafeInstructions(InnerLoopExit))
     return false;
 
   // We have a perfect loop nest.
@@ -1136,122 +1078,6 @@ findInnerReductionPhi(Loop *L, Value *V,
   return nullptr;
 }
 
-bool LoopInterchangeLegality::isInnerReduction(
-    Loop *L, PHINode *Phi, SmallVectorImpl<Instruction *> &HasNoWrapInsts) {
-
-  // Only support reduction2Mem when the loop nest to be interchanged is
-  // the innermost two loops.
-  if (!L->isInnermost()) {
-    ORE->emit([&]() {
-      return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
-                                      L->getStartLoc(), L->getHeader())
-             << "Only supported when the loop is the innermost.";
-    });
-    return false;
-  }
-
-  if (Phi->getNumIncomingValues() != 2)
-    return false;
-
-  Value *Init = Phi->getIncomingValueForBlock(L->getLoopPreheader());
-  Value *Next = Phi->getIncomingValueForBlock(L->getLoopLatch());
-
-  // So far only supports constant initial value.
-  if (!isa<Constant>(Init)) {
-    ORE->emit([&]() {
-      return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
-                                      L->getStartLoc(), L->getHeader())
-             << "Only supported for the reduction with a constant initial "
-                "value.";
-    });
-    return false;
-  }
-
-  // The reduction result must live in the inner loop.
-  if (Instruction *I = dyn_cast<Instruction>(Next)) {
-    BasicBlock *BB = I->getParent();
-    if (!L->contains(BB))
-      return false;
-  }
-
-  // The reduction should have only one user.
-  if (!Phi->hasOneUser())
-    return false;
-
-  // Check the reduction kind.
-  if (!checkReductionKind(L, Phi, HasNoWrapInsts, HasNoInfInsts))
-    return false;
-
-  // Find lcssa_phi in OuterLoop's Latch
-  BasicBlock *ExitBlock = L->getExitBlock();
-  if (!ExitBlock)
-    return false;
-
-  PHINode *Lcssa = NULL;
-  for (auto *U : Next->users()) {
-    if (auto *P = dyn_cast<PHINode>(U)) {
-      if (P == Phi)
-        continue;
-
-      if (Lcssa == NULL && P->getParent() == ExitBlock &&
-          P->getIncomingValueForBlock(L->getLoopLatch()) == Next)
-        Lcssa = P;
-      else
-        return false;
-    } else
-      return false;
-  }
-  if (!Lcssa)
-    return false;
-
-  if (!Lcssa->hasOneUser()) {
-    ORE->emit([&]() {
-      return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
-                                      L->getStartLoc(), L->getHeader())
-             << "Only supported when the reduction is used once in the outer "
-                "loop.";
-    });
-    return false;
-  }
-
-  StoreInst *LcssaStore =
-      dyn_cast<StoreInst>(Lcssa->getUniqueUndroppableUser());
-  if (!LcssaStore || LcssaStore->getParent() != ExitBlock)
-    return false;
-
-  Value *MemRef = LcssaStore->getOperand(1);
-  Type *ElemTy = LcssaStore->getOperand(0)->getType();
-
-  // LcssaStore stores the reduction result in BB.
-  // When the reduction is initialized from a constant value, we need to load
-  // from the memory object into the target basic block of the inner loop. This
-  // means the memory reference was used prematurely. So we must ensure that the
-  // memory reference does not dominate the target basic block.
-  // TODO: Move the memory reference definition into the loop header.
-  if (!DT->dominates(dyn_cast<Instruction>(MemRef), L->getHeader())) {
-    ORE->emit([&]() {
-      return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
-                                      L->getStartLoc(), L->getHeader())
-             << "Only supported when memory reference dominate the inner "
-                "loop.";
-    });
-    return false;
-  }
-
-  // Found a reduction in the inner loop.
-  InnerReduction SR;
-  SR.Reduction = Phi;
-  SR.Init = Init;
-  SR.Next = Next;
-  SR.LcssaPhi = Lcssa;
-  SR.LcssaStore = LcssaStore;
-  SR.MemRef = MemRef;
-  SR.ElemTy = ElemTy;
-
-  InnerReductions.push_back(SR);
-  return true;
-}
-
 bool LoopInterchangeLegality::checkInductionsAndReductions(Loop *OuterLoop) {
   auto ChildLoop = [](Loop *L) {
     assert(L->getSubLoops().size() <= 1 &&
@@ -1316,32 +1142,16 @@ bool LoopInterchangeLegality::checkInductionsAndReductions(Loop *OuterLoop) {
 
         OuterInnerReductions.insert(&PHI);
         OuterInnerReductions.insert(InnerRedPhi);
-      } else {
-        if (OuterInnerReductions.count(&PHI)) {
-        } else if (Opts.loop_interchange_reduction_to_mem &&
-                   isInnerReduction(CurLoop, &PHI, HasNoWrapReductions)) {
-        } else {
-          ORE->emit([&]() {
-            return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedPHIInner",
-                                            CurLoop->getStartLoc(),
-                                            CurLoop->getHeader())
-                   << "Only inner loops with induction or reduction PHI nodes "
-                      "can be interchanged currently.";
-          });
-          return false;
-        }
+      } else if (!OuterInnerReductions.count(&PHI)) {
+        ORE->emit([&]() {
+          return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedPHIInner",
+                                          CurLoop->getStartLoc(),
+                                          CurLoop->getHeader())
+                 << "Only inner loops with induction or reduction PHI nodes "
+                    "can be interchanged currently.";
+        });
+        return false;
       }
-    }
-
-    // For now we only support at most one reduction.
-    if (InnerReductions.size() > 1) {
-      ORE->emit([&]() {
-        return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
-                                        CurLoop->getStartLoc(),
-                                        CurLoop->getHeader())
-               << "Only supports at most one reduction.";
-      });
-      return false;
     }
   }
 
@@ -1419,18 +1229,13 @@ bool LoopInterchangeLegality::currentLimitations() {
 /// the inner loop.
 static bool
 areInnerLoopExitPHIsSupported(Loop *OuterL, Loop *InnerL,
-                              SmallPtrSetImpl<PHINode *> &Reductions,
-                              PHINode *LcssaReduction) {
+                              SmallPtrSetImpl<PHINode *> &Reductions) {
   BasicBlock *InnerExit = InnerL->getUniqueExitBlock();
   for (PHINode &PHI : InnerExit->phis()) {
     // The reduction LCSSA PHI will have only one incoming block, which comes
     // from the loop latch.
     if (PHI.getNumIncomingValues() > 1)
       return false;
-    // The reduction LCSSA PHI's store user is rewritten by reduction2Memory();
-    // skip its user-check but keep validating the remaining LCSSA PHIs.
-    if (&PHI == LcssaReduction)
-      continue;
     if (any_of(PHI.users(), [&Reductions, OuterL](User *U) {
           PHINode *PN = dyn_cast<PHINode>(U);
           if (!PN)
@@ -1602,16 +1407,8 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
     return false;
   }
 
-  // The LCSSA PHI for the reduction has passed checks before; its user
-  // is a store instruction.
-  PHINode *LcssaReduction = nullptr;
-  assert(InnerReductions.size() <= 1 &&
-         "So far we only support at most one reduction.");
-  if (InnerReductions.size() == 1)
-    LcssaReduction = InnerReductions[0].LcssaPhi;
-
-  if (!areInnerLoopExitPHIsSupported(OuterLoop, InnerLoop, OuterInnerReductions,
-                                     LcssaReduction)) {
+  if (!areInnerLoopExitPHIsSupported(OuterLoop, InnerLoop,
+                                     OuterInnerReductions)) {
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedExitPHI",
                                       InnerLoop->getStartLoc(),
@@ -2028,76 +1825,9 @@ void LoopInterchangeTransform::restructureLoops(
   SE->forgetLoop(NewOuter);
 }
 
-///  User can write, or optimizers can generate the reduction for inner loop.
-///  To make the interchange valid, apply Reduction2Mem by moving the
-///  initializer and store instructions into the inner loop. So far we only
-///  handle cases where the reduction variable is initialized to a constant.
-///  For example, below code:
-///
-///  loop:
-///    re = phi<0.0, next>
-///    next = re op ...
-///  endloop
-///  reduc_sum = phi<next>       // lcssa phi
-///  MEM_REF[idx] = reduc_sum    // LcssaStore
-///
-///  is transformed into:
-///
-///  loop:
-///    tmp = MEM_REF[idx];
-///    new_var = !first_iteration ? tmp : 0.0;
-///    next = new_var op ...
-///    MEM_REF[idx] = next;		// after moving
-///  endloop
-///
-///  In this way the initial const is used in the first iteration of loop.
-void LoopInterchangeTransform::reduction2Memory() {
-  ArrayRef<LoopInterchangeLegality::InnerReduction> InnerReductions =
-      LIL.getInnerReductions();
-
-  assert(InnerReductions.size() == 1 &&
-         "So far we only support at most one reduction.");
-
-  LoopInterchangeLegality::InnerReduction SR = InnerReductions[0];
-  BasicBlock *InnerLoopHeader = InnerLoop->getHeader();
-  IRBuilder<> Builder(InnerLoopHeader->getFirstNonPHIIt());
-
-  // Check if it's the first iteration.
-  LLVMContext &Context = InnerLoopHeader->getContext();
-  PHINode *FirstIter =
-      Builder.CreatePHI(Type::getInt1Ty(Context), 2, "first.iter");
-  FirstIter->addIncoming(ConstantInt::get(Type::getInt1Ty(Context), 1),
-                         InnerLoop->getLoopPreheader());
-  FirstIter->addIncoming(ConstantInt::get(Type::getInt1Ty(Context), 0),
-                         InnerLoop->getLoopLatch());
-  assert(FirstIter->isComplete() && "The FirstIter PHI node is not complete.");
-
-  // When the reduction is initialized from a constant value, we need to add
-  // a stmt loading from the memory object to target basic block in inner
-  // loop.
-  Instruction *LoadMem = Builder.CreateLoad(SR.ElemTy, SR.MemRef);
-
-  // Init new_var to MEM_REF or CONST depending on if it is the first iteration.
-  Value *NewVar = Builder.CreateSelect(FirstIter, SR.Init, LoadMem, "new.var");
-
-  // Replace all uses of the reduction variable with a new variable.
-  SR.Reduction->replaceAllUsesWith(NewVar);
-
-  // Move store instruction into inner loop, just after reduction next's
-  // definition.
-  SR.LcssaStore->setOperand(0, SR.Next);
-  SR.LcssaStore->moveAfter(dyn_cast<Instruction>(SR.Next));
-}
-
 void LoopInterchangeTransform::transform(
     ArrayRef<Instruction *> DropNoWrapInsts,
     ArrayRef<Instruction *> DropNoInfInsts) {
-
-  ArrayRef<LoopInterchangeLegality::InnerReduction> InnerReductions =
-      LIL.getInnerReductions();
-  if (InnerReductions.size() == 1)
-    reduction2Memory();
-
   auto &InductionPHIs = LIL.getInnerLoopInductions();
   assert(!InductionPHIs.empty() &&
          "Expected at least one induction variable in the inner loop");

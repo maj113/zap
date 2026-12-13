@@ -1079,14 +1079,12 @@ public:
       bool PrintInstructionComments = false)
       : CallAnalyzer(Callee, Call, TTI, GetAssumptionCache, GetBFI, GetTLI, PSI,
                      ORE, GetEphValuesCache),
-        ComputeFullInlineCost(Opts.inline_cost_full ||
-                              Params.ComputeFullInlineCost || ORE ||
+        ComputeFullInlineCost(Params.ComputeFullInlineCost || ORE ||
                               isCostBenefitAnalysisEnabled()),
         Params(Params), Threshold(Params.DefaultThreshold),
         BoostIndirectCalls(BoostIndirect), IgnoreThreshold(IgnoreThreshold),
         CostBenefitAnalysisEnabled(isCostBenefitAnalysisEnabled()),
-        PrintInstructionComments(Opts.print_instruction_comments ||
-                                 PrintInstructionComments),
+        PrintInstructionComments(PrintInstructionComments),
         Writer(this) {
     AllowRecursiveCall = *Params.AllowRecursiveCall;
   }
@@ -1403,9 +1401,8 @@ bool CallAnalyzer::visitGetElementPtr(GetElementPtrInst &I) {
     return true;
   };
 
-  if (Opts.gep_const_evaluation)
-    if (simplifyInstruction(I))
-      return true;
+  if (simplifyInstruction(I))
+    return true;
 
   if ((I.isInBounds() && canFoldInboundsGEP(I)) || IsGEPOffsetConstant(I)) {
     if (SROAArg)
@@ -2755,7 +2752,7 @@ static bool functionsHaveCompatibleAttributes(
   // GetTLI call). Therefore we copy the first result.
   auto CalleeTLI = GetTLI(*Callee);
   return GetTLI(*Caller).areInlineCompatible(
-             CalleeTLI, Opts.inline_caller_superset_nobuiltin) &&
+             CalleeTLI, /*AllowCallerSuperset=*/true) &&
          AttributeFuncs::areInlineCompatible(*Caller, *Callee);
 }
 
@@ -2854,9 +2851,7 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
   // Inlining into a function with less target features is unsound, so enforce
   // this even if alwaysinline is used.
   Function *Caller = Call.getCaller();
-  const AnalysisOptions &Opts = getAnalysisOptions(*Caller);
-  if (!Opts.ignore_tti_inline_compatible &&
-      !CallerTTI.areInlineCompatible(Caller, Callee))
+  if (!CallerTTI.areInlineCompatible(Caller, Callee))
     return InlineResult::failure("conflicting target features");
 
   // Calls to functions with always-inline attributes should be inlined
@@ -2928,11 +2923,6 @@ InlineCost llvm::getInlineCost(
       return llvm::InlineCost::getAlways("always inline attribute");
     return llvm::InlineCost::getNever(UserDecision->getFailureReason());
   }
-
-  if (getAnalysisOptions(*Callee).inline_all_viable_calls &&
-      isInlineViable(*Callee).isSuccess())
-    return llvm::InlineCost::getAlways(
-        "Inlining forced by -inline-all-viable-calls");
 
   // If requested, make the analysis independent of any profile information by
   // not providing the profile summary or block frequency info.

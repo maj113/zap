@@ -37,8 +37,6 @@
 
 namespace llvm {
 
-struct AnalysisOptions;
-
 /// This class is used to track the last run of a set of module/function passes.
 /// Invalidation are conservatively handled by the pass manager if a pass
 /// doesn't explicitly preserve the result.
@@ -84,13 +82,12 @@ public:
 
 private:
   friend class LastRunTrackingAnalysis;
-  explicit LastRunTrackingInfo(const AnalysisOptions &Opts) : Opts(Opts) {}
+  LastRunTrackingInfo() = default;
 
   LLVM_ABI bool shouldSkipImpl(PassID ID, OptionPtr Ptr) const;
   LLVM_ABI void updateImpl(PassID ID, bool Changed,
                            CompatibilityCheckFn CheckFn);
 
-  const AnalysisOptions &Opts;
   DenseMap<PassID, CompatibilityCheckFn> TrackedPasses;
 };
 

@@ -20,7 +20,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Scalar/Reassociate.h"
-#include "ScalarOptions.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
@@ -2508,52 +2507,50 @@ void ReassociatePass::ReassociateExpression(BinaryOperator *I) {
     // reordering on the values that live in the first seen basic block.
     // The main idea is that we want to avoid forming expressions that would
     // become loop dependent.
-    if (UseCSELocal) {
-      const BasicBlock *FirstSeenBB = nullptr;
-      int StartIdx = Ops.size() - 1;
-      // Skip the first value of the expression since we need at least two
-      // values to materialize an expression. I.e., even if this value is
-      // anchored in a different basic block, the actual first sub expression
-      // will be anchored on the second value.
-      for (int i = StartIdx - 1; i != -1; --i) {
-        const Value *Val = Ops[i].Op;
-        const auto *CurrLeafInstr = dyn_cast<Instruction>(Val);
-        const BasicBlock *SeenBB = nullptr;
-        if (!CurrLeafInstr) {
-          // The value is free of any CFG dependencies.
-          // Do as if it lives in the entry block.
-          //
-          // We do this to make sure all the values falling on this path are
-          // seen through the same anchor point. The rationale is these values
-          // can be combined together to from a sub expression free of any CFG
-          // dependencies so we want them to stay together.
-          // We could be cleverer and postpone the anchor down to the first
-          // anchored value, but that's likely complicated to get right.
-          // E.g., we wouldn't want to do that if that means being stuck in a
-          // loop.
-          //
-          // For instance, we wouldn't want to change:
-          // res = arg1 op arg2 op arg3 op ... op loop_val1 op loop_val2 ...
-          // into
-          // res = loop_val1 op arg1 op arg2 op arg3 op ... op loop_val2 ...
-          // Because all the sub expressions with arg2..N would be stuck between
-          // two loop dependent values.
-          SeenBB = &I->getParent()->getParent()->getEntryBlock();
-        } else {
-          SeenBB = CurrLeafInstr->getParent();
-        }
+    const BasicBlock *FirstSeenBB = nullptr;
+    int StartIdx = Ops.size() - 1;
+    // Skip the first value of the expression since we need at least two
+    // values to materialize an expression. I.e., even if this value is
+    // anchored in a different basic block, the actual first sub expression
+    // will be anchored on the second value.
+    for (int i = StartIdx - 1; i != -1; --i) {
+      const Value *Val = Ops[i].Op;
+      const auto *CurrLeafInstr = dyn_cast<Instruction>(Val);
+      const BasicBlock *SeenBB = nullptr;
+      if (!CurrLeafInstr) {
+        // The value is free of any CFG dependencies.
+        // Do as if it lives in the entry block.
+        //
+        // We do this to make sure all the values falling on this path are
+        // seen through the same anchor point. The rationale is these values
+        // can be combined together to from a sub expression free of any CFG
+        // dependencies so we want them to stay together.
+        // We could be cleverer and postpone the anchor down to the first
+        // anchored value, but that's likely complicated to get right.
+        // E.g., we wouldn't want to do that if that means being stuck in a
+        // loop.
+        //
+        // For instance, we wouldn't want to change:
+        // res = arg1 op arg2 op arg3 op ... op loop_val1 op loop_val2 ...
+        // into
+        // res = loop_val1 op arg1 op arg2 op arg3 op ... op loop_val2 ...
+        // Because all the sub expressions with arg2..N would be stuck between
+        // two loop dependent values.
+        SeenBB = &I->getParent()->getParent()->getEntryBlock();
+      } else {
+        SeenBB = CurrLeafInstr->getParent();
+      }
 
-        if (!FirstSeenBB) {
-          FirstSeenBB = SeenBB;
-          continue;
-        }
-        if (FirstSeenBB != SeenBB) {
-          // ith value is in a different basic block.
-          // Rewind the index once to point to the last value on the same basic
-          // block.
-          LimitIdx = i + 1;
-          break;
-        }
+      if (!FirstSeenBB) {
+        FirstSeenBB = SeenBB;
+        continue;
+      }
+      if (FirstSeenBB != SeenBB) {
+        // ith value is in a different basic block.
+        // Rewind the index once to point to the last value on the same basic
+        // block.
+        LimitIdx = i + 1;
+        break;
       }
     }
     for (unsigned i = Ops.size() - 1; i > LimitIdx; --i) {
@@ -2681,7 +2678,6 @@ PreservedAnalyses ReassociatePass::run(Function &F,
 
 PreservedAnalyses ReassociatePass::runImpl(Function &F, UniformityInfo &UI) {
   UA = &UI;
-  UseCSELocal = getScalarOptions(F).reassociate_use_cse_local;
 
   // Get the functions basic blocks in Reverse Post Order. This order is used by
   // BuildRankMap to pre calculate ranks correctly. It also excludes dead basic
