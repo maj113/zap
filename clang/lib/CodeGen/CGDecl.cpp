@@ -14,7 +14,6 @@
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGOpenMPRuntime.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
@@ -27,7 +26,6 @@
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/CodeGen/CGFunctionInfo.h"
@@ -127,11 +125,6 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::MSGuid:    // __declspec(uuid("..."))
   case Decl::UnnamedGlobalConstant:
   case Decl::TemplateParamObject:
-  case Decl::OMPThreadPrivate:
-  case Decl::OMPGroupPrivate:
-  case Decl::OMPAllocate:
-  case Decl::OMPCapturedExpr:
-  case Decl::OMPRequires:
   case Decl::Empty:
   case Decl::Concept:
   case Decl::ImplicitConceptSpecialization:
@@ -178,12 +171,6 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
 
     return;
   }
-
-  case Decl::OMPDeclareReduction:
-    return CGM.EmitOMPDeclareReduction(cast<OMPDeclareReductionDecl>(&D), this);
-
-  case Decl::OMPDeclareMapper:
-    return CGM.EmitOMPDeclareMapper(cast<OMPDeclareMapperDecl>(&D), this);
 
 
   case Decl::Typedef:      // typedef int X;
@@ -325,11 +312,8 @@ llvm::Constant *CodeGenModule::getOrCreateStaticVarDecl(
     // never defer them.
     assert(isa<ObjCMethodDecl>(DC) && "unexpected parent code decl");
   }
-  if (GD.getDecl()) {
-    // Disable emission of the parent function for the OpenMP device codegen.
-    CGOpenMPRuntime::DisableAutoDeclareTargetRAII NoDeclTarget(*this);
+  if (GD.getDecl())
     (void)GetAddrOfGlobal(GD);
-  }
 
   return Addr;
 }
@@ -552,16 +536,6 @@ namespace {
     void Emit(CodeGenFunction &CGF, Flags flags) override {
       llvm::Value *V = CGF.Builder.CreateLoad(Stack);
       CGF.Builder.CreateStackRestore(V);
-    }
-  };
-
-  struct KmpcAllocFree final : EHScopeStack::Cleanup {
-    std::pair<llvm::Value *, llvm::Value *> AddrSizePair;
-    KmpcAllocFree(const std::pair<llvm::Value *, llvm::Value *> &AddrSizePair)
-        : AddrSizePair(AddrSizePair) {}
-    void Emit(CodeGenFunction &CGF, Flags EmissionFlags) override {
-      auto &RT = CGF.CGM.getOpenMPRuntime();
-      RT.getKmpcFreeShared(CGF, AddrSizePair);
     }
   };
 
@@ -1486,21 +1460,9 @@ CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
 
   Address address = Address::invalid();
   RawAddress AllocaAddr = RawAddress::invalid();
-  Address OpenMPLocalAddr = Address::invalid();
-  if (CGM.getLangOpts().OpenMPIRBuilder)
-    OpenMPLocalAddr = OMPBuilderCBHelpers::getAddressOfLocalVariable(*this, &D);
-  else
-    OpenMPLocalAddr =
-        getLangOpts().OpenMP
-            ? CGM.getOpenMPRuntime().getAddressOfLocalVariable(*this, &D)
-            : Address::invalid();
-
   bool NRVO = getLangOpts().ElideConstructors && D.isNRVOVariable();
 
-  if (getLangOpts().OpenMP && OpenMPLocalAddr.isValid()) {
-    address = OpenMPLocalAddr;
-    AllocaAddr = OpenMPLocalAddr;
-  } else if (Ty->isConstantSizeType()) {
+  if (Ty->isConstantSizeType()) {
     // If this value is an array or struct with a statically determinable
     // constant initializer, there are optimizations we can do.
     //
@@ -1536,7 +1498,6 @@ CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
     // A normal fixed sized variable becomes an alloca in the entry block,
     // unless:
     // - it's an NRVO variable.
-    // - we are compiling OpenMP and it's an OpenMP local variable.
     if (NRVO) {
       // The named return value optimization: allocate this variable in the
       // return slot, so that we can elide the copy when returning this
@@ -1664,59 +1625,28 @@ CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
   } else {
     EnsureInsertPoint();
 
-    // Delayed globalization for variable length declarations. This ensures that
-    // the expression representing the length has been emitted and can be used
-    // by the definition of the VLA. Since this is an escaped declaration, in
-    // OpenMP we have to use a call to __kmpc_alloc_shared(). The matching
-    // deallocation call to __kmpc_free_shared() is emitted later.
-    bool VarAllocated = false;
-    if (getLangOpts().OpenMPIsTargetDevice) {
-      auto &RT = CGM.getOpenMPRuntime();
-      if (RT.isDelayedVariableLengthDecl(*this, &D)) {
-        // Emit call to __kmpc_alloc_shared() instead of the alloca.
-        std::pair<llvm::Value *, llvm::Value *> AddrSizePair =
-            RT.getKmpcAllocShared(*this, &D);
+    if (!DidCallStackSave) {
+      // Save the stack.
+      Address Stack =
+          CreateDefaultAlignTempAlloca(AllocaInt8PtrTy, "saved_stack");
 
-        // Save the address of the allocation:
-        LValue Base = MakeAddrLValue(AddrSizePair.first, D.getType(),
-                                     CGM.getContext().getDeclAlign(&D),
-                                     AlignmentSource::Decl);
-        address = Base.getAddress();
+      llvm::Value *V = Builder.CreateStackSave();
+      assert(V->getType() == AllocaInt8PtrTy);
+      Builder.CreateStore(V, Stack);
 
-        // Push a cleanup block to emit the call to __kmpc_free_shared in the
-        // appropriate location at the end of the scope of the
-        // __kmpc_alloc_shared functions:
-        pushKmpcAllocFree(NormalCleanup, AddrSizePair);
+      DidCallStackSave = true;
 
-        // Mark variable as allocated:
-        VarAllocated = true;
-      }
+      // Push a cleanup block and restore the stack there.
+      // FIXME: in general circumstances, this should be an EH cleanup.
+      pushStackRestore(NormalCleanup, Stack);
     }
 
-    if (!VarAllocated) {
-      if (!DidCallStackSave) {
-        // Save the stack.
-        Address Stack =
-            CreateDefaultAlignTempAlloca(AllocaInt8PtrTy, "saved_stack");
+    auto VlaSize = getVLASize(Ty);
+    llvm::Type *llvmTy = ConvertTypeForMem(VlaSize.Type);
 
-        llvm::Value *V = Builder.CreateStackSave();
-        assert(V->getType() == AllocaInt8PtrTy);
-        Builder.CreateStore(V, Stack);
-
-        DidCallStackSave = true;
-
-        // Push a cleanup block and restore the stack there.
-        // FIXME: in general circumstances, this should be an EH cleanup.
-        pushStackRestore(NormalCleanup, Stack);
-      }
-
-      auto VlaSize = getVLASize(Ty);
-      llvm::Type *llvmTy = ConvertTypeForMem(VlaSize.Type);
-
-      // Allocate memory for the array.
-      address = CreateTempAlloca(llvmTy, alignment, "vla", VlaSize.NumElts,
-                                 &AllocaAddr);
-    }
+    // Allocate memory for the array.
+    address = CreateTempAlloca(llvmTy, alignment, "vla", VlaSize.NumElts,
+                               &AllocaAddr);
 
     // If we have debug info enabled, properly describe the VLA dimensions for
     // this type by registering the vla size expression for each of the
@@ -2380,11 +2310,6 @@ void CodeGenFunction::pushStackRestore(CleanupKind Kind, Address SPMem) {
       static_cast<CleanupKind>(Kind | StackRestore), SPMem);
 }
 
-void CodeGenFunction::pushKmpcAllocFree(
-    CleanupKind Kind, std::pair<llvm::Value *, llvm::Value *> AddrSizePair) {
-  EHStack.pushCleanup<KmpcAllocFree>(Kind, AddrSizePair);
-}
-
 void CodeGenFunction::pushLifetimeExtendedDestroy(CleanupKind cleanupKind,
                                                   Address addr, QualType type,
                                                   Destroyer *destroyer,
@@ -2790,19 +2715,9 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
       }
     }
   } else {
-    // Check if the parameter address is controlled by OpenMP runtime.
-    Address OpenMPLocalAddr =
-        getLangOpts().OpenMP
-            ? CGM.getOpenMPRuntime().getAddressOfLocalVariable(*this, &D)
-            : Address::invalid();
-    if (getLangOpts().OpenMP && OpenMPLocalAddr.isValid()) {
-      DeclPtr = OpenMPLocalAddr;
-      AllocaPtr = DeclPtr;
-    } else {
-      // Otherwise, create a casted temporary to hold the value.
-      DeclPtr = CreateMemTemp(Ty, getContext().getDeclAlign(&D),
-                              D.getName() + ".addr", &AllocaPtr);
-    }
+    // Create a casted temporary to hold the value.
+    DeclPtr = CreateMemTemp(Ty, getContext().getDeclAlign(&D),
+                            D.getName() + ".addr", &AllocaPtr);
     DoStore = true;
   }
 
@@ -2920,90 +2835,3 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
   }
 }
 
-void CodeGenModule::EmitOMPDeclareReduction(const OMPDeclareReductionDecl *D,
-                                            CodeGenFunction *CGF) {
-  if (!LangOpts.OpenMP || (!LangOpts.EmitAllDecls && !D->isUsed()))
-    return;
-  getOpenMPRuntime().emitUserDefinedReduction(CGF, D);
-}
-
-void CodeGenModule::EmitOMPDeclareMapper(const OMPDeclareMapperDecl *D,
-                                         CodeGenFunction *CGF) {
-  if (!LangOpts.OpenMP || LangOpts.OpenMPSimd ||
-      (!LangOpts.EmitAllDecls && !D->isUsed()))
-    return;
-  getOpenMPRuntime().emitUserDefinedMapper(D, CGF);
-}
-
-void CodeGenModule::EmitOMPRequiresDecl(const OMPRequiresDecl *D) {
-  getOpenMPRuntime().processRequiresDirective(D);
-}
-
-void CodeGenModule::EmitOMPAllocateDecl(const OMPAllocateDecl *D) {
-  for (const Expr *E : D->varlist()) {
-    const auto *DE = cast<DeclRefExpr>(E);
-    const auto *VD = cast<VarDecl>(DE->getDecl());
-
-    // Skip all but globals.
-    if (!VD->hasGlobalStorage())
-      continue;
-
-    // Check if the global has been materialized yet or not. If not, we are done
-    // as any later generation will utilize the OMPAllocateDeclAttr. However, if
-    // we already emitted the global we might have done so before the
-    // OMPAllocateDeclAttr was attached, leading to the wrong address space
-    // (potentially). While not pretty, common practise is to remove the old IR
-    // global and generate a new one, so we do that here too. Uses are replaced
-    // properly.
-    StringRef MangledName = getMangledName(VD);
-    llvm::GlobalValue *Entry = GetGlobalValue(MangledName);
-    if (!Entry)
-      continue;
-
-    // We can also keep the existing global if the address space is what we
-    // expect it to be, if not, it is replaced.
-    clang::LangAS GVAS = GetGlobalVarAddressSpace(VD);
-    auto TargetAS = getContext().getTargetAddressSpace(GVAS);
-    if (Entry->getType()->getAddressSpace() == TargetAS)
-      continue;
-
-    llvm::PointerType *PTy = llvm::PointerType::get(getLLVMContext(), TargetAS);
-
-    // Replace all uses of the old global with a cast. Since we mutate the type
-    // in place we neeed an intermediate that takes the spot of the old entry
-    // until we can create the cast.
-    llvm::GlobalVariable *DummyGV = new llvm::GlobalVariable(
-        getModule(), Entry->getValueType(), false,
-        llvm::GlobalValue::CommonLinkage, nullptr, "dummy", nullptr,
-        llvm::GlobalVariable::NotThreadLocal, Entry->getAddressSpace());
-    Entry->replaceAllUsesWith(DummyGV);
-
-    Entry->mutateType(PTy);
-    llvm::Constant *NewPtrForOldDecl =
-        llvm::ConstantExpr::getAddrSpaceCast(Entry, DummyGV->getType());
-
-    // Now we have a casted version of the changed global, the dummy can be
-    // replaced and deleted.
-    DummyGV->replaceAllUsesWith(NewPtrForOldDecl);
-    DummyGV->eraseFromParent();
-  }
-}
-
-std::optional<CharUnits>
-CodeGenModule::getOMPAllocateAlignment(const VarDecl *VD) {
-  if (const auto *AA = VD->getAttr<OMPAllocateDeclAttr>()) {
-    if (Expr *Alignment = AA->getAlignment()) {
-      unsigned UserAlign =
-          Alignment->EvaluateKnownConstInt(getContext()).getExtValue();
-      CharUnits NaturalAlign =
-          getNaturalTypeAlignment(VD->getType().getNonReferenceType());
-
-      // OpenMP5.1 pg 185 lines 7-10
-      //   Each item in the align modifier list must be aligned to the maximum
-      //   of the specified alignment and the type's natural alignment.
-      return CharUnits::fromQuantity(
-          std::max<unsigned>(UserAlign, NaturalAlign.getQuantity()));
-    }
-  }
-  return std::nullopt;
-}

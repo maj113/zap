@@ -23,7 +23,6 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaInternal.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/Template.h"
 #include "llvm/ADT/STLExtras.h"
 #include <optional>
@@ -1487,10 +1486,6 @@ void Sema::ActOnStartOfLambdaDefinition(LambdaIntroducer &Intro,
   if (Context.getTargetInfo().getTriple().isAArch64())
     ARM().CheckSMEFunctionDefAttributes(Method);
 
-  // OpenMP lambdas might get assumumption attributes.
-  if (LangOpts.OpenMP)
-    OpenMP().ActOnFinishedFunctionDefinitionInOpenMPAssumeScope(Method);
-
   handleLambdaNumbering(Class, Method);
 
   for (auto &&C : LSI->Captures) {
@@ -1908,8 +1903,7 @@ static void addBlockPointerConversion(Sema &S,
 }
 
 ExprResult Sema::BuildCaptureInit(const Capture &Cap,
-                                  SourceLocation ImplicitCaptureLoc,
-                                  bool IsOpenMPMapping) {
+                                  SourceLocation ImplicitCaptureLoc) {
   // VLA captures don't have a stored initialization expression.
   if (Cap.isVLATypeCapture())
     return ExprResult();
@@ -1948,28 +1942,10 @@ ExprResult Sema::BuildCaptureInit(const Capture &Cap,
   } else {
     assert(Cap.isVariableCapture() && "unknown kind of capture");
     ValueDecl *Var = Cap.getVariable();
-    // For OpenMP structured bindings, capture the decomposed decl, not the
-    // binding.
-    auto *BD = dyn_cast<BindingDecl>(Var);
-    if (IsOpenMPMapping && BD)
-      // When capturing a BindingDecl in an OpenMP mapping context, we need to
-      // capture the DecompositionDecl instead. BindingDecls are references to
-      // storage owned by the DecompositionDecl.
-      // Example:
-      //   auto [a, b] = p;
-      //   auto lambda = [a]() { return a; };  // In OpenMP context.
-      // This is reached during lambda capture for OpenMP mappings.
-      Var = BD->getDecomposedDecl();
     Name = Var->getIdentifier();
     Init = BuildDeclarationNameExpr(
         CXXScopeSpec(), DeclarationNameInfo(Var->getDeclName(), Loc), Var);
   }
-
-  // In OpenMP, the capture kind doesn't actually describe how to capture:
-  // variables are "mapped" onto the device in a process that does not formally
-  // make a copy, even for a "copy capture".
-  if (IsOpenMPMapping)
-    return Init;
 
   if (Init.isInvalid())
     return ExprError();
@@ -2065,32 +2041,13 @@ bool Sema::DiagnoseUnusedLambdaCapture(SourceRange CaptureRange,
 
 /// Create a field within the lambda class or captured statement record for the
 /// given capture.
-FieldDecl *Sema::BuildCaptureField(RecordDecl *RD, const sema::Capture &Capture,
-                                   bool IsOpenMP) {
+FieldDecl *Sema::BuildCaptureField(RecordDecl *RD,
+                                   const sema::Capture &Capture) {
   SourceLocation Loc = Capture.getLocation();
   QualType FieldType = Capture.getCaptureType();
   TypeSourceInfo *TSI = nullptr;
   if (Capture.isVariableCapture()) {
-    const VarDecl *Var = nullptr;
-    if (IsOpenMP) {
-      if (auto *BD = dyn_cast_or_null<BindingDecl>(Capture.getVariable())) {
-        Var = cast<VarDecl>(BD->getDecomposedDecl());
-        FieldType = Var->getType().getNonReferenceType();
-        if (Capture.isReferenceCapture())
-          FieldType = Context.getLValueReferenceType(FieldType);
-      } else if (auto *DD = dyn_cast_or_null<DecompositionDecl>(
-                     Capture.getVariable())) {
-        // OpenMP already transformed BindingDecl to DecompositionDecl
-        // before buildCapturedStmtCaptureList. Use the DecompositionDecl
-        // type.
-        Var = DD;
-        FieldType = DD->getType().getNonReferenceType();
-        if (Capture.isReferenceCapture())
-          FieldType = Context.getLValueReferenceType(DD->getType());
-      }
-    }
-    if (!Var)
-      Var = dyn_cast_or_null<VarDecl>(Capture.getVariable());
+    const auto *Var = dyn_cast_or_null<VarDecl>(Capture.getVariable());
     if (Var && Var->isInitCapture())
       TSI = Var->getTypeSourceInfo();
   }

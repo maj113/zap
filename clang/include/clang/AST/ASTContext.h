@@ -123,7 +123,6 @@ class ObjCPropertyDecl;
 class ObjCPropertyImplDecl;
 class ObjCProtocolDecl;
 class ObjCTypeParamDecl;
-class OMPTraitInfo;
 class ParentMapContext;
 struct ParsedTargetAttr;
 class Preprocessor;
@@ -1350,8 +1349,6 @@ public:
   CanQualType ObjCBuiltinIdTy, ObjCBuiltinClassTy, ObjCBuiltinSelTy;
   CanQualType ObjCBuiltinBoolTy;
   CanQualType IncompleteMatrixIdxTy;
-  CanQualType ArraySectionTy;
-  CanQualType OMPArrayShapingTy, OMPIteratorTy;
 #define SVE_TYPE(Name, Id, SingletonId) \
   CanQualType SingletonId;
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -2709,9 +2706,6 @@ public:
   TypeInfo getTypeInfo(const Type *T) const;
   TypeInfo getTypeInfo(QualType T) const { return getTypeInfo(T.getTypePtr()); }
 
-  /// Get default simd alignment of the specified complete type in bits.
-  unsigned getOpenMPDefaultSimdAlign(QualType T) const;
-
   /// Return the size of the specified (complete) type \p T, in bits.
   uint64_t getTypeSize(QualType T) const { return getTypeInfo(T).Width; }
   uint64_t getTypeSize(const Type *T) const { return getTypeInfo(T).Width; }
@@ -3809,9 +3803,6 @@ public:
 
   llvm::StringMap<SectionInfo> SectionInfos;
 
-  /// Return a new OMPTraitInfo object owned by this context.
-  OMPTraitInfo &getNewOMPTraitInfo();
-
   /// Resolve the root record to be used to derive the vtable pointer
   /// authentication policy for the specified record.
   const CXXRecordDecl *
@@ -3839,10 +3830,6 @@ public:
   void recordOffsetOfEvaluation(const OffsetOfExpr *E);
 
 private:
-  /// All OMPTraitInfo objects live in this collection, one per
-  /// `pragma omp [begin] declare variant` directive.
-  SmallVector<std::unique_ptr<OMPTraitInfo>, 4> OMPTraitInfoVector;
-
   llvm::DenseMap<GlobalDecl, llvm::StringSet<>> ThunksToBeAbbreviated;
 };
 

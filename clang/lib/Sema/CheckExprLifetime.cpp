@@ -640,12 +640,6 @@ static void visitLocalsRetainedByReferenceBinding(IndirectLocalPath &Path,
     break;
   }
 
-  case Stmt::ArraySectionExprClass: {
-    visitLocalsRetainedByInitializer(
-        Path, cast<ArraySectionExpr>(Init)->getBase(), Visit, true);
-    break;
-  }
-
   case Stmt::ConditionalOperatorClass:
   case Stmt::BinaryConditionalOperatorClass: {
     auto *C = cast<AbstractConditionalOperator>(Init);

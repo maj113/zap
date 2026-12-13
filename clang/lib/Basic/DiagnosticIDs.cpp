@@ -40,7 +40,7 @@ extern const StaticDiagInfoRec StaticDiagInfo[];
 
 const uint32_t StaticDiagInfoStableIDOffsets[] = {
 #define DIAG(ENUM, CLASS, DEFAULT_SEVERITY, DESC, GROUP, SFINAE, NOWERROR,     \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, DEFERRABLE, CATEGORY, STABLE_ID, \
+             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
              LEGACY_STABLE_IDS)                                                \
   STABLE_ID,
 #include "clang/Basic/AllDiagnosticKinds.inc"
@@ -49,7 +49,7 @@ const uint32_t StaticDiagInfoStableIDOffsets[] = {
 
 const uint32_t StaticDiagInfoLegacyStableIDStartOffsets[] = {
 #define DIAG(ENUM, CLASS, DEFAULT_SEVERITY, DESC, GROUP, SFINAE, NOWERROR,     \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, DEFERRABLE, CATEGORY, STABLE_ID, \
+             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
              LEGACY_STABLE_IDS)                                                \
   LEGACY_STABLE_IDS,
 #include "clang/Basic/AllDiagnosticKinds.inc"
@@ -95,8 +95,6 @@ struct StaticDiagInfoRec {
 
   LLVM_PREFERRED_TYPE(diag::Group)
   uint16_t OptionGroupIndex : 14;
-  LLVM_PREFERRED_TYPE(bool)
-  uint16_t Deferrable : 1;
 
   uint16_t DescriptionOffsetLow : 16;
   uint16_t DescriptionOffsetHigh : 4;
@@ -177,7 +175,7 @@ VALIDATE_DIAG_SIZE(TRAP)
 const StaticDiagInfoRec StaticDiagInfo[] = {
 // clang-format off
 #define DIAG(ENUM, CLASS, DEFAULT_SEVERITY, DESC, GROUP, SFINAE, NOWERROR,     \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, DEFERRABLE, CATEGORY, STABLE_ID, \
+             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
              LEGACY_STABLE_IDS)                                                \
   {                                                                            \
       diag::ENUM,                                                              \
@@ -189,7 +187,6 @@ const StaticDiagInfoRec StaticDiagInfo[] = {
       SHOWINSYSHEADER,                                                         \
       SHOWINSYSMACRO,                                                          \
       GROUP,                                                                   \
-      DEFERRABLE,                                                              \
       uint16_t(DIAG_DESC_OFFSET_##ENUM),                                       \
       uint16_t(DIAG_DESC_OFFSET_##ENUM >> 16),                                 \
       STR_SIZE(DESC, uint16_t)},
@@ -395,12 +392,6 @@ DiagnosticIDs::getDiagnosticSFINAEResponse(unsigned DiagID) {
   if (const StaticDiagInfoRec *Info = GetDiagInfo(DiagID))
     return static_cast<DiagnosticIDs::SFINAEResponse>(Info->SFINAE);
   return SFINAE_Report;
-}
-
-bool DiagnosticIDs::isDeferrable(unsigned DiagID) {
-  if (const StaticDiagInfoRec *Info = GetDiagInfo(DiagID))
-    return Info->Deferrable;
-  return false;
 }
 
 //===----------------------------------------------------------------------===//

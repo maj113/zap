@@ -536,32 +536,6 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
   return Target;
 }
 
-/// Compute the desired OpenMP runtime from the flags provided.
-Driver::OpenMPRuntimeKind Driver::getOpenMPRuntime(const ArgList &Args) const {
-  StringRef RuntimeName("libomp");
-
-  const Arg *A = Args.getLastArg(options::OPT_fopenmp_EQ);
-  if (A)
-    RuntimeName = A->getValue();
-
-  auto RT = llvm::StringSwitch<OpenMPRuntimeKind>(RuntimeName)
-                .Case("libomp", OMPRT_OMP)
-                .Case("libgomp", OMPRT_GOMP)
-                .Case("libiomp5", OMPRT_IOMP5)
-                .Default(OMPRT_Unknown);
-
-  if (RT == OMPRT_Unknown) {
-    if (A)
-      Diag(diag::err_drv_unsupported_option_argument)
-          << A->getSpelling() << A->getValue();
-    else
-      // FIXME: We could use a nicer diagnostic here.
-      Diag(diag::err_drv_unsupported_opt) << "-fopenmp";
-  }
-
-  return RT;
-}
-
 static void appendOneArg(InputArgList &Args, const Arg *Opt) {
   // The args for config files or /clang: flags belong to different InputArgList
   // objects than Args. This copies an Arg from one of those other InputArgLists

@@ -265,7 +265,6 @@ void LateParsedDeclaration::ParseLexedMethodDeclarations() {}
 void LateParsedDeclaration::ParseLexedMemberInitializers() {}
 void LateParsedDeclaration::ParseLexedMethodDefs() {}
 void LateParsedDeclaration::ParseLexedAttributes() {}
-void LateParsedDeclaration::ParseLexedPragmas() {}
 
 Parser::LateParsedClass::LateParsedClass(Parser *P, ParsingClass *C)
   : Self(P), Class(C) {}
@@ -290,10 +289,6 @@ void Parser::LateParsedClass::ParseLexedAttributes() {
   Self->ParseLexedAttributes(*Class);
 }
 
-void Parser::LateParsedClass::ParseLexedPragmas() {
-  Self->ParseLexedPragmas(*Class);
-}
-
 void Parser::LateParsedMethodDeclaration::ParseLexedMethodDeclarations() {
   Self->ParseLexedMethodDeclaration(*this);
 }
@@ -311,10 +306,6 @@ void LateParsedAttribute::ParseLexedAttributes() {
 }
 
 void LateParsedTypeAttribute::ParseLexedAttributes() {}
-
-void Parser::LateParsedPragma::ParseLexedPragmas() {
-  Self->ParseLexedPragma(*this);
-}
 
 struct Parser::ReenterTemplateScopeRAII {
   Parser &P;
@@ -846,34 +837,6 @@ void Parser::ParseLexedAttribute(LateParsedAttribute &LPA, bool EnterScope,
     OutAttrs->takeAllAppendingFrom(Attrs);
 }
 
-void Parser::ParseLexedPragmas(ParsingClass &Class) {
-  ReenterClassScopeRAII InClassScope(*this, Class);
-
-  for (LateParsedDeclaration *D : Class.LateParsedDeclarations)
-    D->ParseLexedPragmas();
-}
-
-void Parser::ParseLexedPragma(LateParsedPragma &LP) {
-  PP.EnterToken(Tok, /*IsReinject=*/true);
-  PP.EnterTokenStream(LP.toks(), /*DisableMacroExpansion=*/true,
-                      /*IsReinject=*/true);
-
-  // Consume the previously pushed token.
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
-  assert(Tok.isAnnotation() && "Expected annotation token.");
-  switch (Tok.getKind()) {
-  case tok::annot_attr_openmp:
-  case tok::annot_pragma_openmp: {
-    AccessSpecifier AS = LP.getAccessSpecifier();
-    ParsedAttributes Attrs(AttrFactory);
-    (void)ParseOpenMPDeclarativeDirectiveWithExtDecl(AS, Attrs);
-    break;
-  }
-  default:
-    llvm_unreachable("Unexpected token.");
-  }
-}
-
 bool Parser::ConsumeAndStoreUntil(tok::TokenKind T1, tok::TokenKind T2,
                                   CachedTokens &Toks,
                                   bool StopAtSemi, bool ConsumeFinalToken) {
@@ -897,24 +860,6 @@ bool Parser::ConsumeAndStoreUntil(tok::TokenKind T1, tok::TokenKind T2,
     case tok::annot_module_include:
       // Ran out of tokens.
       return false;
-
-    case tok::annot_pragma_openmp:
-    case tok::annot_attr_openmp: {
-      // Ignore any tokens inside of a OMP pragma, as these should just be taken
-      // as 1.
-      tok::TokenKind EndKind = tok::annot_pragma_openmp_end;
-      Toks.push_back(Tok);
-      ConsumeAnnotationToken();
-      while (Tok.isNot(EndKind) && Tok.isNot(tok::eof)) {
-        Toks.push_back(Tok);
-        ConsumeAnyToken();
-      }
-      if (Tok.is(EndKind)) {
-        Toks.push_back(Tok);
-        ConsumeAnnotationToken();
-      }
-      break;
-    }
 
     case tok::l_paren:
       // Recursively consume properly-nested parens.

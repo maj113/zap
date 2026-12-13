@@ -187,8 +187,6 @@ public:
 
   void Visit(const CXXCtorInitializer *Init);
 
-  void Visit(const OMPClause *C);
-
 
   void Visit(const BlockDecl::Capture &C);
 
@@ -324,7 +322,6 @@ public:
   void VisitObjCSubscriptRefExpr(const ObjCSubscriptRefExpr *Node);
   void VisitObjCIvarRefExpr(const ObjCIvarRefExpr *Node);
   void VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *Node);
-  void VisitOMPIteratorExpr(const OMPIteratorExpr *Node);
   void VisitConceptSpecializationExpr(const ConceptSpecializationExpr *Node);
   void VisitRequiresExpr(const RequiresExpr *Node);
 
@@ -372,10 +369,6 @@ public:
   void VisitImportDecl(const ImportDecl *D);
   void VisitPragmaCommentDecl(const PragmaCommentDecl *D);
   void VisitPragmaDetectMismatchDecl(const PragmaDetectMismatchDecl *D);
-  void VisitOMPExecutableDirective(const OMPExecutableDirective *D);
-  void VisitOMPDeclareReductionDecl(const OMPDeclareReductionDecl *D);
-  void VisitOMPRequiresDecl(const OMPRequiresDecl *D);
-  void VisitOMPCapturedExprDecl(const OMPCapturedExprDecl *D);
   void VisitNamespaceDecl(const NamespaceDecl *D);
   void VisitUsingDirectiveDecl(const UsingDirectiveDecl *D);
   void VisitNamespaceAliasDecl(const NamespaceAliasDecl *D);
@@ -415,7 +408,6 @@ public:
   void VisitConceptDecl(const ConceptDecl *D);
   void
   VisitLifetimeExtendedTemporaryDecl(const LifetimeExtendedTemporaryDecl *D);
-  void VisitOMPCaptureKindAttr(const OMPCaptureKindAttr *A);
   void VisitEmbedExpr(const EmbedExpr *S);
   void VisitAtomicExpr(const AtomicExpr *AE);
   void VisitConvertVectorExpr(const ConvertVectorExpr *S);

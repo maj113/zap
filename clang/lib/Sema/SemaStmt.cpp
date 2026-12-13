@@ -34,7 +34,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
@@ -342,11 +341,6 @@ void DiagnoseUnused(Sema &S, const Expr *E, std::optional<unsigned> DiagID) {
       return;
   } else if (const PseudoObjectExpr *POE = dyn_cast<PseudoObjectExpr>(E)) {
     const Expr *Source = POE->getSyntacticForm();
-    // Handle the actually selected call of an OpenMP specialized call.
-    if (S.LangOpts.OpenMP && isa<CallExpr>(Source) &&
-        POE->getNumSemanticExprs() == 1 &&
-        isa<CallExpr>(POE->getSemanticExpr(0)))
-      return DiagnoseUnused(S, POE->getSemanticExpr(0), DiagID);
     if (isa<ObjCSubscriptRefExpr>(Source))
       DiagID = diag::warn_unused_container_subscript_expr;
     else if (isa<ObjCPropertyRefExpr>(Source))
@@ -3077,11 +3071,6 @@ StmtResult Sema::BuildCXXForRangeStmt(
   if (Kind == BFRK_Check)
     return StmtResult();
 
-  // In OpenMP loop region loop control variable must be private. Perform
-  // analysis of first part (if any).
-  if (getLangOpts().OpenMP >= 50 && BeginDeclStmt.isUsable())
-    OpenMP().ActOnOpenMPLoopInitialization(ForLoc, BeginDeclStmt.get());
-
   // P2718R0 - Lifetime extension in range-based for loops.
   if (getLangOpts().CPlusPlus23)
     ApplyForRangeOrExpansionStatementLifetimeExtension(RangeVar,
@@ -3422,10 +3411,6 @@ StmtResult Sema::ActOnBreakStmt(SourceLocation BreakLoc, Scope *CurScope,
     // C99 6.8.6.3p1: A break shall appear only in or as a switch/loop body.
     return StmtError(Diag(BreakLoc, diag::err_break_not_in_loop_or_switch));
   }
-
-  if (S->isOpenMPLoopScope())
-    return StmtError(Diag(BreakLoc, diag::err_omp_loop_cannot_use_stmt)
-                     << "break");
 
   CheckJumpOutOfSEHFinallyOrDefer(*this, BreakLoc, *S,
                                   diag::DeferJumpKind::Break);
@@ -4486,13 +4471,8 @@ void Sema::DiagnoseExceptionUse(SourceLocation Loc, bool IsTry) {
   if (CurContext->isDependentContext())
     return;
 
-  if (getCurScope() && getCurScope()->isOpenMPSimdDirectiveScope()) {
-    Diag(Loc, diag::err_omp_simd_region_cannot_use_exceptions) << IsTry;
-    return;
-  }
-
   if (!getLangOpts().CXXExceptions && !getSourceManager().isInSystemHeader(Loc))
-    targetDiag(Loc, diag::err_exceptions_disabled) << IsTry;
+    Diag(Loc, diag::err_exceptions_disabled) << IsTry;
 }
 
 StmtResult Sema::ActOnSEHTryBlock(bool IsCXXTry, SourceLocation TryLoc,
@@ -4621,58 +4601,22 @@ Sema::CreateCapturedStmtRecordDecl(CapturedDecl *&CD, SourceLocation Loc,
   return RD;
 }
 
-static bool
+static void
 buildCapturedStmtCaptureList(Sema &S, CapturedRegionScopeInfo *RSI,
                              SmallVectorImpl<CapturedStmt::Capture> &Captures,
                              SmallVectorImpl<Expr *> &CaptureInits) {
-  bool HasError = false; // Track if any errors occurred.
-  llvm::SmallPtrSet<VarDecl *, 4> CapturedDecomposed;
   for (const sema::Capture &Cap : RSI->Captures) {
     if (Cap.isInvalid())
       continue;
 
-    ValueDecl *CapVar = nullptr;
-    if (Cap.isVariableCapture()) {
-      CapVar = Cap.getVariable();
-      if (auto *BD = dyn_cast<BindingDecl>(CapVar)) {
-        // Detect structured bindings in OpenMP captured regions.
-        // When a BindingDecl (e.g., 'a' from 'auto [a, b] = p')
-        // is referenced inside an OpenMP region.
-        // isVariableCapturable() in SemaExpr.cpp already resets this to the
-        // DecompositionDecl during per-use expression checking. This runs
-        // later, at region-end (ActOnCapturedRegionEnd), over the
-        // already-built capture list, catching captures added without going
-        // through that per-use path (e.g. via explicit map clauses).
-        if (RSI->CapRegionKind == CR_OpenMP && BD->getHoldingVar()) {
-          S.Diag(Cap.getLocation(), diag::err_capture_tuple_binding_openmp)
-              << CapVar;
-          S.Diag(CapVar->getLocation(), diag::note_entity_declared_at)
-              << CapVar;
-          HasError = true; // Mark error but continue.
-          continue;        // Skip this capture, move to next.
-        }
-        CapVar = cast<VarDecl>(BD->getDecomposedDecl());
-      }
-      if (RSI->CapRegionKind == CR_OpenMP) {
-        if (auto *DD = dyn_cast<DecompositionDecl>(CapVar)) {
-          if (!CapturedDecomposed.insert(DD).second) {
-            continue; // Skip duplicate
-          }
-        }
-      }
-    }
-
     // Form the initializer for the capture.
-    ExprResult Init = S.BuildCaptureInit(Cap, Cap.getLocation(),
-                                         RSI->CapRegionKind == CR_OpenMP);
+    ExprResult Init = S.BuildCaptureInit(Cap, Cap.getLocation());
 
     // FIXME: Bail out now if the capture is not used and the initializer has
     // no side-effects.
 
-    // Build the capture field. For OpenMP, pass IsOpenMP=true to handle
-    // DecompositionDecl captures correctly.
-    FieldDecl *Field = S.BuildCaptureField(RSI->TheRecordDecl, Cap,
-                                           RSI->CapRegionKind == CR_OpenMP);
+    // Create a field for this capture.
+    S.BuildCaptureField(RSI->TheRecordDecl, Cap);
 
     // Add the capture to our list of captures.
     if (Cap.isThisCapture()) {
@@ -4683,47 +4627,18 @@ buildCapturedStmtCaptureList(Sema &S, CapturedRegionScopeInfo *RSI,
           CapturedStmt::Capture(Cap.getLocation(), CapturedStmt::VCK_VLAType));
     } else {
       assert(Cap.isVariableCapture() && "unknown kind of capture");
-
-      if (S.getLangOpts().OpenMP && RSI->CapRegionKind == CR_OpenMP) {
-        const ValueDecl *DSAVar = Cap.getVariable();
-        // DSAs are tracked per binding; a captured DecompositionDecl has no
-        // own DSA entry.
-        if (const auto *DD = dyn_cast<DecompositionDecl>(DSAVar))
-          if (!DD->bindings().empty())
-            DSAVar = *DD->bindings().begin();
-        S.OpenMP().setOpenMPCaptureKind(Field, DSAVar, RSI->OpenMPLevel);
-      }
       Captures.emplace_back(Cap.getLocation(),
                             Cap.isReferenceCapture() ? CapturedStmt::VCK_ByRef
                                                      : CapturedStmt::VCK_ByCopy,
-                            cast<VarDecl>(CapVar));
+                            cast<VarDecl>(Cap.getVariable()));
     }
     CaptureInits.push_back(Init.get());
   }
-  return HasError;
-}
-
-static std::optional<int>
-isOpenMPCapturedRegionInArmSMEFunction(Sema const &S, CapturedRegionKind Kind) {
-  if (!S.getLangOpts().OpenMP || Kind != CR_OpenMP)
-    return {};
-  if (const FunctionDecl *FD = S.getCurFunctionDecl(/*AllowLambda=*/true)) {
-    if (IsArmStreamingFunction(FD, /*IncludeLocallyStreaming=*/true))
-      return /* in streaming functions */ 0;
-    if (hasArmZAState(FD))
-      return /* in functions with ZA state */ 1;
-    if (hasArmZT0State(FD))
-      return /* in fuctions with ZT0 state */ 2;
-  }
-  return {};
 }
 
 void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
                                     CapturedRegionKind Kind,
                                     unsigned NumParams) {
-  if (auto ErrorIndex = isOpenMPCapturedRegionInArmSMEFunction(*this, Kind))
-    Diag(Loc, diag::err_sme_openmp_captured_region) << *ErrorIndex;
-
   CapturedDecl *CD = nullptr;
   RecordDecl *RD = CreateCapturedStmtRecordDecl(CD, Loc, NumParams);
 
@@ -4754,11 +4669,7 @@ void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
 
 void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
                                     CapturedRegionKind Kind,
-                                    ArrayRef<CapturedParamNameType> Params,
-                                    unsigned OpenMPCaptureLevel) {
-  if (auto ErrorIndex = isOpenMPCapturedRegionInArmSMEFunction(*this, Kind))
-    Diag(Loc, diag::err_sme_openmp_captured_region) << *ErrorIndex;
-
+                                    ArrayRef<CapturedParamNameType> Params) {
   CapturedDecl *CD = nullptr;
   RecordDecl *RD = CreateCapturedStmtRecordDecl(CD, Loc, Params.size());
 
@@ -4805,7 +4716,7 @@ void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
     CD->setContextParam(ParamNum, Param);
   }
   // Enter the capturing scope for this captured region.
-  PushCapturedRegionScope(CurScope, CD, RD, Kind, OpenMPCaptureLevel);
+  PushCapturedRegionScope(CurScope, CD, RD, Kind);
 
   if (CurScope)
     PushDeclContext(CurScope, CD);
@@ -4842,8 +4753,7 @@ StmtResult Sema::ActOnCapturedRegionEnd(Stmt *S) {
 
   SmallVector<CapturedStmt::Capture, 4> Captures;
   SmallVector<Expr *, 4> CaptureInits;
-  if (buildCapturedStmtCaptureList(*this, RSI, Captures, CaptureInits))
-    return StmtError();
+  buildCapturedStmtCaptureList(*this, RSI, Captures, CaptureInits);
 
   CapturedDecl *CD = RSI->TheCapturedDecl;
   RecordDecl *RD = RSI->TheRecordDecl;

@@ -806,14 +806,6 @@ LinkageComputer::getLVForNamespaceScopeDecl(const NamedDecl *D,
     if (Function->getStorageClass() == SC_PrivateExtern)
       LV.mergeVisibility(HiddenVisibility, true);
 
-    // OpenMP target declare device functions are not callable from the host so
-    // they should not be exported from the device image. This applies to all
-    // functions as the host-callable kernel functions are emitted at codegen.
-    if (Context.getLangOpts().OpenMP &&
-        Context.getLangOpts().OpenMPIsTargetDevice &&
-        OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(Function))
-      LV.mergeVisibility(HiddenVisibility, /*newExplicit=*/false);
-
     // Note that Sema::MergeCompatibleFunctionDecls already takes care of
     // merging storage classes and visibility attributes, so we don't have to
     // look at previous decls in here.
@@ -991,15 +983,6 @@ LinkageComputer::getLVForClassMember(const NamedDecl *D,
     } else if (isExplicitMemberSpecialization(MD)) {
       explicitSpecSuppressor = MD;
     }
-
-    // OpenMP target declare device functions are not callable from the host so
-    // they should not be exported from the device image. This applies to all
-    // functions as the host-callable kernel functions are emitted at codegen.
-    ASTContext &Context = D->getASTContext();
-    if (Context.getLangOpts().OpenMP &&
-        Context.getLangOpts().OpenMPIsTargetDevice &&
-        OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(MD))
-      LV.mergeVisibility(HiddenVisibility, /*newExplicit=*/false);
 
   } else if (const auto *RD = dyn_cast<CXXRecordDecl>(D)) {
     if (const auto *spec = dyn_cast<ClassTemplateSpecializationDecl>(RD)) {
@@ -2146,14 +2129,10 @@ void VarDecl::setStorageClass(StorageClass SC) {
 VarDecl::TLSKind VarDecl::getTLSKind() const {
   switch (VarDeclBits.TSCSpec) {
   case TSCS_unspecified:
-    if (!hasAttr<ThreadAttr>() &&
-        !(getASTContext().getLangOpts().OpenMPUseTLS &&
-          getASTContext().getTargetInfo().isTLSSupported() &&
-          hasAttr<OMPThreadPrivateDeclAttr>()))
+    if (!hasAttr<ThreadAttr>())
       return TLS_None;
-    return ((getASTContext().getLangOpts().isCompatibleWithMSVC(
-                LangOptions::MSVC2015)) ||
-            hasAttr<OMPThreadPrivateDeclAttr>())
+    return getASTContext().getLangOpts().isCompatibleWithMSVC(
+               LangOptions::MSVC2015)
                ? TLS_Dynamic
                : TLS_Static;
   case TSCS___thread: // Fall through.

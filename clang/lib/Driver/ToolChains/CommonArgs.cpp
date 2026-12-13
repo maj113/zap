@@ -778,17 +778,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
         Args.MakeArgString(Twine(PluginOptPrefix) + "-implicit-mapsyms"));
 }
 
-void tools::addOpenMPRuntimeLibraryPath(const ToolChain &TC,
-                                        const ArgList &Args,
-                                        ArgStringList &CmdArgs) {
-  // Default to clang lib / lib64 folder, i.e. the same location as device
-  // runtime.
-  SmallString<256> DefaultLibPath =
-      llvm::sys::path::parent_path(TC.getDriver().Dir);
-  llvm::sys::path::append(DefaultLibPath, CLANG_INSTALL_LIBDIR_BASENAME);
-  CmdArgs.push_back(Args.MakeArgString("-L" + DefaultLibPath));
-}
-
 void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
                                  ArgStringList &CmdArgs) {
   if (!Args.hasFlag(options::OPT_frtlib_add_rpath,
@@ -817,47 +806,6 @@ void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
       CmdArgs.push_back(Args.MakeArgString(CandidateRPath));
     }
   }
-}
-
-bool tools::addOpenMPRuntime(const Compilation &C, ArgStringList &CmdArgs,
-                             const ToolChain &TC, const ArgList &Args,
-                             bool ForceStaticHostRuntime, bool GompNeedsRT) {
-  if (!Args.hasFlag(options::OPT_fopenmp, options::OPT_fopenmp_EQ,
-                    options::OPT_fno_openmp, false))
-    return false;
-
-  Driver::OpenMPRuntimeKind RTKind = TC.getDriver().getOpenMPRuntime(Args);
-
-  if (RTKind == Driver::OMPRT_Unknown)
-    // Already diagnosed.
-    return false;
-
-  if (ForceStaticHostRuntime)
-    CmdArgs.push_back("-Bstatic");
-
-  switch (RTKind) {
-  case Driver::OMPRT_OMP:
-    CmdArgs.push_back("-lomp");
-    break;
-  case Driver::OMPRT_GOMP:
-    CmdArgs.push_back("-lgomp");
-    break;
-  case Driver::OMPRT_IOMP5:
-    CmdArgs.push_back("-liomp5");
-    break;
-  case Driver::OMPRT_Unknown:
-    break;
-  }
-
-  if (ForceStaticHostRuntime)
-    CmdArgs.push_back("-Bdynamic");
-
-  if (RTKind == Driver::OMPRT_GOMP && GompNeedsRT)
-      CmdArgs.push_back("-lrt");
-
-  addOpenMPRuntimeLibraryPath(TC, Args, CmdArgs);
-
-  return true;
 }
 
 static void addSanitizerRuntime(const ToolChain &TC, const ArgList &Args,

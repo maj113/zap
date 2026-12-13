@@ -2189,21 +2189,6 @@ static void AddAttributesFromFunctionProtoType(ASTContext &Ctx,
     FuncAttrs.addAttribute("aarch64_inout_zt0");
 }
 
-static void AddAttributesFromOMPAssumes(llvm::AttrBuilder &FuncAttrs,
-                                        const Decl *Callee) {
-  if (!Callee)
-    return;
-
-  SmallVector<StringRef, 4> Attrs;
-
-  for (const OMPAssumeAttr *AA : Callee->specific_attrs<OMPAssumeAttr>())
-    AA->getAssumption().split(Attrs, ",");
-
-  if (!Attrs.empty())
-    FuncAttrs.addAttribute(llvm::AssumptionAttrKey,
-                           llvm::join(Attrs.begin(), Attrs.end(), ","));
-}
-
 bool CodeGenModule::MayDropFunctionReturn(const ASTContext &Context,
                                           QualType ReturnType) const {
   // We can't just discard the return value for a record type with a
@@ -2693,10 +2678,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
   AddAttributesFromFunctionProtoType(getContext(), FuncAttrs,
                                      CalleeInfo.getCalleeFunctionProtoType());
   const Decl *TargetDecl = CalleeInfo.getCalleeDecl().getDecl();
-
-  // Attach assumption attributes to the declaration. If this is a call
-  // site, attach assumptions from the caller to the call as well.
-  AddAttributesFromOMPAssumes(FuncAttrs, TargetDecl);
 
   bool HasOptnone = false;
   // The NoBuiltinAttr attached to the target FunctionDecl.

@@ -117,20 +117,6 @@ bool CompilerInstance::createTarget() {
   if (!hasTarget())
     return false;
 
-  // Check whether AuxTarget exists, if not, then create TargetInfo for the
-  // other side of OpenMP compilation.
-  if (!getAuxTarget() && getLangOpts().isTargetDevice() &&
-      !getFrontendOpts().AuxTriple.empty()) {
-    auto &TO = AuxTargetOpts = std::make_unique<TargetOptions>();
-    TO->Triple = llvm::Triple::normalize(getFrontendOpts().AuxTriple);
-    if (getFrontendOpts().AuxTargetCPU)
-      TO->CPU = *getFrontendOpts().AuxTargetCPU;
-    if (getFrontendOpts().AuxTargetFeatures)
-      TO->FeaturesAsWritten = *getFrontendOpts().AuxTargetFeatures;
-    TO->HostTriple = getTarget().getTriple().str();
-    setAuxTarget(TargetInfo::CreateTargetInfo(getDiagnostics(), *TO));
-  }
-
   if (!getTarget().hasStrictFP() && !getLangOpts().ExpStrictFP) {
     if (getLangOpts().RoundingMath) {
       getDiagnostics().Report(diag::warn_fe_backend_unsupported_fp_rounding);

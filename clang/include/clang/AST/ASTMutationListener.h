@@ -128,36 +128,6 @@ public:
   /// \param D the declaration marked used
   virtual void DeclarationMarkedUsed(const Decl *D) {}
 
-  /// A declaration is marked as OpenMP threadprivate which was not
-  /// previously marked as threadprivate.
-  ///
-  /// \param D the declaration marked OpenMP threadprivate.
-  virtual void DeclarationMarkedOpenMPThreadPrivate(const Decl *D) {}
-
-  /// A declaration is marked as OpenMP groupprivate which was not
-  /// previously marked as groupprivate.
-  ///
-  /// \param D the declaration marked OpenMP groupprivate.
-  virtual void DeclarationMarkedOpenMPGroupPrivate(const Decl *D) {}
-
-  /// A declaration is marked as OpenMP declaretarget which was not
-  /// previously marked as declaretarget.
-  ///
-  /// \param D the declaration marked OpenMP declaretarget.
-  /// \param Attr the added attribute.
-  virtual void DeclarationMarkedOpenMPDeclareTarget(const Decl *D,
-                                                    const Attr *Attr) {}
-
-  /// A declaration is marked as a variable with OpenMP allocator.
-  ///
-  /// \param D the declaration marked as a variable with OpenMP allocator.
-  virtual void DeclarationMarkedOpenMPAllocate(const Decl *D, const Attr *A) {}
-
-  /// A declaration is marked as an OpenMP indirect call target.
-  ///
-  /// \param D the declaration marked as an indirect call target.
-  virtual void DeclarationMarkedOpenMPIndirectCall(const Decl *D) {}
-
   /// A definition has been made visible by being redefined locally.
   ///
   /// \param D The definition that was previously not visible.

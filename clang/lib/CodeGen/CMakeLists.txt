@@ -10,8 +10,6 @@ set(LLVM_LINK_COMPONENTS
   Coroutines
   Demangle
   FrontendDriver
-  FrontendOpenMP
-  FrontendOffloading
   IPO
   IRPrinter
   IRReader
@@ -79,12 +77,9 @@ add_clang_library(clangCodeGen
   CGObjCGNU.cpp
   CGObjCMac.cpp
   CGObjCRuntime.cpp
-  CGOpenMPRuntime.cpp
-  CGOpenMPRuntimeGPU.cpp
   CGPointerAuth.cpp
   CGRecordLayoutBuilder.cpp
   CGStmt.cpp
-  CGStmtOpenMP.cpp
   CGVTT.cpp
   CGVTables.cpp
   CodeGenABITypes.cpp

@@ -1016,16 +1016,8 @@ private:
   SmallVector<std::pair<ModuleFile *, SmallVector<uint64_t, 1>>, 4>
       LateParsedTemplates;
 
-  /// The IDs of all decls to be checked for deferred diags.
-  ///
-  /// Sema tracks these to emit deferred diags.
-  llvm::SmallSetVector<GlobalDeclID, 4> DeclsToCheckForDeferredDiags;
-
   /// The IDs of all decls with function effects to be checked.
   SmallVector<GlobalDeclID> DeclsWithEffectsToVerify;
-
-  /// OpenMP 'requires' directives read from the AST file.
-  SmallVector<GlobalDeclID> OpenMPRequiresDecls;
 
 private:
   struct ImportedSubmodule {
@@ -2286,9 +2278,6 @@ public:
 
   void ReadUnusedLocalTypedefNameCandidates(
       llvm::SmallPtrSetImpl<const TypedefNameDecl *> &Decls) override;
-
-  void ReadDeclsToCheckForDeferredDiags(
-      llvm::SmallSetVector<Decl *, 4> &Decls) override;
 
   void ReadReferencedSelectors(
            SmallVectorImpl<std::pair<Selector, SourceLocation>> &Sels) override;

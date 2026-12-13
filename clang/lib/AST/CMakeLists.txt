@@ -1,7 +1,6 @@
 set(LLVM_LINK_COMPONENTS
   BinaryFormat
   Core
-  FrontendOpenMP
   Support
   TargetParser
   )
@@ -41,7 +40,6 @@ add_clang_library(clangAST
   DeclFriend.cpp
   DeclGroup.cpp
   DeclObjC.cpp
-  DeclOpenMP.cpp
   DeclPrinter.cpp
   DeclTemplate.cpp
   DynamicRecursiveASTVisitor.cpp
@@ -54,7 +52,6 @@ add_clang_library(clangAST
   ExprObjC.cpp
   ExternalASTSource.cpp
   FormatString.cpp
-  GlobalDecl.cpp
   InferAlloc.cpp
   ByteCode/BitcastBuffer.cpp
   ByteCode/Block.cpp
@@ -94,7 +91,6 @@ add_clang_library(clangAST
   NSAPI.cpp
   ODRDiagsEmitter.cpp
   ODRHash.cpp
-  OpenMPClause.cpp
   OSLog.cpp
   ParentMap.cpp
   PrintfFormatString.cpp
@@ -109,7 +105,6 @@ add_clang_library(clangAST
   StmtCXX.cpp
   StmtIterator.cpp
   StmtObjC.cpp
-  StmtOpenMP.cpp
   StmtPrinter.cpp
   StmtProfile.cpp
   TemplateBase.cpp
@@ -130,7 +125,6 @@ add_clang_library(clangAST
 
   DEPENDS
   Opcodes
-  omp_gen
   ClangDriverOptions
   intrinsics_gen
   # These generated headers are included transitively.

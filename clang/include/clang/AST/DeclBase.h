@@ -173,12 +173,6 @@ public:
     /// invisible friend declarations, but are also visible to unqualified
     /// lookup within the scope of the declaring function.
     IDNS_LocalExtern         = 0x0800,
-
-    /// This declaration is an OpenMP user defined reduction construction.
-    IDNS_OMPReduction        = 0x1000,
-
-    /// This declaration is an OpenMP user defined mapper.
-    IDNS_OMPMapper           = 0x2000,
   };
 
   /// ObjCDeclQualifier - 'Qualifiers' written next to the return and
@@ -1442,7 +1436,6 @@ enum class DeductionCandidate : unsigned char {
 };
 
 enum class RecordArgPassingKind;
-enum class OMPDeclareReductionInitKind;
 enum class ObjCImplementationControl;
 enum class LinkageSpecLanguageIDs;
 
@@ -1454,8 +1447,6 @@ enum class LinkageSpecLanguageIDs;
 ///   ExternCContext
 ///   NamespaceDecl
 ///   TagDecl
-///   OMPDeclareReductionDecl
-///   OMPDeclareMapperDecl
 ///   FunctionDecl
 ///   ObjCMethodDecl
 ///   ObjCContainerDecl
@@ -1715,25 +1706,6 @@ protected:
 
   /// Number of inherited and non-inherited bits in RecordDeclBitfields.
   enum { NumRecordDeclBits = NumTagDeclBits + 41 };
-
-  /// Stores the bits used by OMPDeclareReductionDecl.
-  /// If modified NumOMPDeclareReductionDeclBits and the accessor
-  /// methods in OMPDeclareReductionDecl should be updated appropriately.
-  class OMPDeclareReductionDeclBitfields {
-    friend class OMPDeclareReductionDecl;
-    /// For the bits in DeclContextBitfields
-    LLVM_PREFERRED_TYPE(DeclContextBitfields)
-    uint64_t : NumDeclContextBits;
-
-    /// Kind of initializer,
-    /// function call or omp_priv<init_expr> initialization.
-    LLVM_PREFERRED_TYPE(OMPDeclareReductionInitKind)
-    uint64_t InitializerKind : 2;
-  };
-
-  /// Number of inherited and non-inherited bits in
-  /// OMPDeclareReductionDeclBitfields.
-  enum { NumOMPDeclareReductionDeclBits = NumDeclContextBits + 2 };
 
   /// Stores the bits used by FunctionDecl.
   /// If modified NumFunctionDeclBits and the accessor
@@ -2038,7 +2010,6 @@ protected:
     TagDeclBitfields TagDeclBits;
     EnumDeclBitfields EnumDeclBits;
     RecordDeclBitfields RecordDeclBits;
-    OMPDeclareReductionDeclBitfields OMPDeclareReductionDeclBits;
     FunctionDeclBitfields FunctionDeclBits;
     CXXConstructorDeclBitfields CXXConstructorDeclBits;
     ObjCMethodDeclBitfields ObjCMethodDeclBits;
@@ -2056,8 +2027,6 @@ protected:
                   "EnumDeclBitfields is larger than 8 bytes!");
     static_assert(sizeof(RecordDeclBitfields) <= 8,
                   "RecordDeclBitfields is larger than 8 bytes!");
-    static_assert(sizeof(OMPDeclareReductionDeclBitfields) <= 8,
-                  "OMPDeclareReductionDeclBitfields is larger than 8 bytes!");
     static_assert(sizeof(FunctionDeclBitfields) <= 8,
                   "FunctionDeclBitfields is larger than 8 bytes!");
     static_assert(sizeof(CXXConstructorDeclBitfields) <= 8,

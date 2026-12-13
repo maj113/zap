@@ -159,7 +159,6 @@ struct ResolvedAllocation;
 class SemaARM;
 class SemaCodeCompletion;
 class SemaObjC;
-class SemaOpenMP;
 class SemaPseudoObject;
 class SemaSwift;
 class SemaX86;
@@ -996,9 +995,6 @@ public:
 
   void emitAndClearUnusedLocalTypedefWarnings();
 
-  // Emit all deferred diagnostics.
-  void emitDeferredDiags();
-
   /// This is called before the very first declaration in the translation unit
   /// is parsed. Note that the ASTContext may have already injected some
   /// declarations.
@@ -1032,8 +1028,7 @@ public:
   void RecordParsingTemplateParameterDepth(unsigned Depth);
 
   void PushCapturedRegionScope(Scope *RegionScope, CapturedDecl *CD,
-                               RecordDecl *RD, CapturedRegionKind K,
-                               unsigned OpenMPCaptureLevel = 0);
+                               RecordDecl *RD, CapturedRegionKind K);
 
   /// Custom deleter to allow FunctionScopeInfos to be kept alive for a short
   /// time after they've been popped.
@@ -1139,14 +1134,6 @@ public:
 
   DeclContext *getCurLexicalContext() const {
     return OriginalLexicalContext ? OriginalLexicalContext : CurContext;
-  }
-
-  SemaDiagnosticBuilder targetDiag(SourceLocation Loc, unsigned DiagID,
-                                   const FunctionDecl *FD = nullptr);
-  SemaDiagnosticBuilder targetDiag(SourceLocation Loc,
-                                   const PartialDiagnostic &PD,
-                                   const FunctionDecl *FD = nullptr) {
-    return targetDiag(Loc, PD.getDiagID(), FD) << PD;
   }
 
   /// Check if the type is allowed to be used for the current target.
@@ -1428,26 +1415,6 @@ public:
     return DelayedDiagnostics.push(pool);
   }
 
-  /// Diagnostics that are emitted only if we discover that the given function
-  /// must be codegen'ed.  Because handling these correctly adds overhead to
-  /// compilation, this is currently only used for OpenMP.
-  SemaDiagnosticBuilder::DeferredDiagnosticsType DeviceDeferredDiags;
-
-  struct FunctionDeclAndLoc {
-    CanonicalDeclPtr<const FunctionDecl> FD;
-    SourceLocation Loc;
-  };
-
-  /// An inverse call graph, mapping known-emitted functions to their
-  /// known-emitted callers (plus the location of the call).
-  ///
-  /// Functions that we can tell a priori must be emitted aren't added to this
-  /// map. A function may have multiple callers that force it into device
-  /// context, so we store all of them to produce complete diagnostics.
-  llvm::DenseMap</* Callee = */ CanonicalDeclPtr<const FunctionDecl>,
-                 /* Callers = */ llvm::SmallVector<FunctionDeclAndLoc, 1>>
-      DeviceKnownEmittedFns;
-
   /// CurContext - This is the current declaration context of parsing.
   DeclContext *CurContext;
 
@@ -1464,11 +1431,6 @@ public:
   SemaObjC &ObjC() {
     assert(ObjCPtr);
     return *ObjCPtr;
-  }
-
-  SemaOpenMP &OpenMP() {
-    assert(OpenMPPtr && "SemaOpenMP is dead");
-    return *OpenMPPtr;
   }
 
   SemaPseudoObject &PseudoObject() {
@@ -1521,7 +1483,6 @@ private:
   std::unique_ptr<SemaARM> ARMPtr;
   std::unique_ptr<SemaCodeCompletion> CodeCompletionPtr;
   std::unique_ptr<SemaObjC> ObjCPtr;
-  std::unique_ptr<SemaOpenMP> OpenMPPtr;
   std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
   std::unique_ptr<SemaSwift> SwiftPtr;
   std::unique_ptr<SemaX86> X86Ptr;
@@ -4787,20 +4748,6 @@ public:
                             SourceLocation PragmaLoc,
                             SourceLocation WeakNameLoc,
                             SourceLocation AliasNameLoc);
-
-  /// Status of the function emission on the OpenMP host/device attrs.
-  enum class FunctionEmissionStatus {
-    Emitted,
-    OMPDiscarded,      // Discarded due to OpenMP hostness
-    TemplateDiscarded, // Discarded due to uninstantiated templates
-    Unknown,
-  };
-  FunctionEmissionStatus getEmissionStatus(const FunctionDecl *Decl,
-                                           bool Final = false);
-
-  /// Function or variable declarations to be checked for whether the deferred
-  /// diagnostics should be emitted.
-  llvm::SmallSetVector<Decl *, 4> DeclsToCheckForDeferredDiags;
 
 private:
   /// Map of current shadowing declarations to shadowed declarations. Warn if
@@ -9195,13 +9142,11 @@ public:
                                    const sema::Capture &From);
 
   /// Build a FieldDecl suitable to hold the given capture.
-  FieldDecl *BuildCaptureField(RecordDecl *RD, const sema::Capture &Capture,
-                               bool IsOpenMP = false);
+  FieldDecl *BuildCaptureField(RecordDecl *RD, const sema::Capture &Capture);
 
   /// Initialize the given capture with a suitable expression.
   ExprResult BuildCaptureInit(const sema::Capture &Capture,
-                              SourceLocation ImplicitCaptureLoc,
-                              bool IsOpenMPMapping = false);
+                              SourceLocation ImplicitCaptureLoc);
 
   /// Complete a lambda-expression having processed and attached the
   /// lambda body.
@@ -9370,10 +9315,6 @@ public:
     LookupObjCProtocolName,
     /// Look up implicit 'self' parameter of an objective-c method.
     LookupObjCImplicitSelfParam,
-    /// Look up the name of an OpenMP user-defined reduction operation.
-    LookupOMPReductionName,
-    /// Look up the name of an OpenMP user-defined mapper.
-    LookupOMPMapperName,
     /// Look up any declaration with any name.
     LookupAnyName
   };
@@ -11267,8 +11208,7 @@ public:
   typedef std::pair<StringRef, QualType> CapturedParamNameType;
   void ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
                                 CapturedRegionKind Kind,
-                                ArrayRef<CapturedParamNameType> Params,
-                                unsigned OpenMPCaptureLevel = 0);
+                                ArrayRef<CapturedParamNameType> Params);
   StmtResult ActOnCapturedRegionEnd(Stmt *S);
   void ActOnCapturedRegionError();
   RecordDecl *CreateCapturedStmtRecordDecl(CapturedDecl *&CD,

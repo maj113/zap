@@ -808,21 +808,6 @@ void CodeGenVTables::addVTableComponent(ConstantArrayBuilder &builder,
 
       // The Microsoft ABI uses the same function name for pure and deleted
       // virtual functions.
-      if (!F->empty())
-        return F;
-
-      // For device compilation, provide a weak definition that
-      // traps, otherwise linking ends up with unresolved references.
-      if (CGM.getLangOpts().isTargetDevice()) {
-        F->setLinkage(llvm::GlobalValue::WeakAnyLinkage);
-        CodeGenFunction CGF(CGM);
-        const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
-        CGF.StartFunction(GlobalDecl(), CGM.getContext().VoidTy, F, FI,
-                          FunctionArgList{});
-        CGF.EmitTrapCallAndMakeUnreachable();
-        CGF.FinishFunction();
-      }
-
       return F;
     };
 
@@ -1122,13 +1107,9 @@ CodeGenModule::getVTableLinkage(const CXXRecordDecl *RD) {
     switch (Kind) {
     case TSK_Undeclared:
     case TSK_ExplicitSpecialization:
-      // Under OpenMP offloading we force-emit vtable definitions for classes
-      // mapped into target regions even when the key function is defined in
-      // another TU, so the linkage may legitimately be queried here.
       assert(
           (IsInNamedModule || def || CodeGenOpts.OptimizationLevel > 0 ||
-           CodeGenOpts.getDebugInfo() != llvm::codegenoptions::NoDebugInfo ||
-           getLangOpts().OpenMP) &&
+           CodeGenOpts.getDebugInfo() != llvm::codegenoptions::NoDebugInfo) &&
           "Shouldn't query vtable linkage without the class in module units, "
           "key function, optimizations, or debug info");
       if (IsExternalDefinition && CodeGenOpts.OptimizationLevel > 0)

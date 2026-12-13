@@ -21,7 +21,6 @@
 #include "clang/AST/DeclContextInternals.h"
 #include "clang/AST/DeclFriend.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DependentDiagnostic.h"
 #include "clang/AST/ExternalASTSource.h"
@@ -977,12 +976,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case UnresolvedUsingIfExists:
       return IDNS_Type | IDNS_Ordinary;
 
-    case OMPDeclareReduction:
-      return IDNS_OMPReduction;
-
-    case OMPDeclareMapper:
-      return IDNS_OMPMapper;
-
     // Never have names.
     case Friend:
     case FriendTemplate:
@@ -1015,11 +1008,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case ObjCCategory:
     case ObjCCategoryImpl:
     case Import:
-    case OMPThreadPrivate:
-    case OMPGroupPrivate:
-    case OMPAllocate:
-    case OMPRequires:
-    case OMPCapturedExpr:
     case Empty:
     case LifetimeExtendedTemporary:
     case RequiresExprBody:
@@ -1495,8 +1483,6 @@ DeclContext *DeclContext::getPrimaryContext() {
   case Decl::Block:
   case Decl::Captured:
   case Decl::OutlinedFunction:
-  case Decl::OMPDeclareReduction:
-  case Decl::OMPDeclareMapper:
   case Decl::RequiresExprBody:
   case Decl::CXXExpansionStmt:
     // There is only one DeclContext for these entities.

@@ -1,5 +1,4 @@
 set(LLVM_LINK_COMPONENTS
-  FrontendOpenMP
   Support
   )
 
@@ -28,7 +27,6 @@ add_clang_library(clangAnalysis
   clangLex
 
   DEPENDS
-  omp_gen
   ClangDriverOptions
   )
 

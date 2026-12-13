@@ -311,7 +311,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
 
     TargetInfo::ConstraintInfo Info(ConstraintStr, OutputName);
     if (!Context.getTargetInfo().validateOutputConstraint(Info)) {
-      targetDiag(Constraint->getBeginLoc(),
+      Diag(Constraint->getBeginLoc(),
                  diag::err_asm_invalid_output_constraint)
           << Info.getConstraintStr();
       return CreateGCCAsmStmt();
@@ -380,7 +380,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
             FeatureMap,
             GCCAsmStmt::ExtractStringFromGCCAsmStmtComponent(Constraint),
             Size)) {
-      targetDiag(OutputExpr->getBeginLoc(), diag::err_asm_invalid_output_size)
+      Diag(OutputExpr->getBeginLoc(), diag::err_asm_invalid_output_size)
           << Info.getConstraintStr();
       return CreateGCCAsmStmt();
     }
@@ -407,7 +407,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     TargetInfo::ConstraintInfo Info(ConstraintStr, InputName);
     if (!Context.getTargetInfo().validateInputConstraint(OutputConstraintInfos,
                                                          Info)) {
-      targetDiag(Constraint->getBeginLoc(),
+      Diag(Constraint->getBeginLoc(),
                  diag::err_asm_invalid_input_constraint)
           << Info.getConstraintStr();
       return CreateGCCAsmStmt();
@@ -497,7 +497,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     unsigned Size = Context.getTypeSize(Ty);
     if (!Context.getTargetInfo().validateInputSize(FeatureMap, ConstraintStr,
                                                    Size))
-      return targetDiag(InputExpr->getBeginLoc(),
+      return Diag(InputExpr->getBeginLoc(),
                         diag::err_asm_invalid_input_size)
              << Info.getConstraintStr();
   }
@@ -518,7 +518,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     }
 
     if (!Context.getTargetInfo().isValidClobber(Clobber)) {
-      targetDiag(ClobberExpr->getBeginLoc(),
+      Diag(ClobberExpr->getBeginLoc(),
                  diag::err_asm_unknown_register_name)
           << Clobber;
       return new (Context) GCCAsmStmt(
@@ -534,7 +534,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
 
   // Using unwind clobber and asm-goto together is not supported right now.
   if (UnwindClobberLoc && NumLabels > 0) {
-    targetDiag(*UnwindClobberLoc, diag::err_asm_unwind_and_goto);
+    Diag(*UnwindClobberLoc, diag::err_asm_unwind_and_goto);
     return CreateGCCAsmStmt();
   }
 
@@ -551,7 +551,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
   SmallVector<GCCAsmStmt::AsmStringPiece, 8> Pieces;
   unsigned DiagOffs;
   if (unsigned DiagID = NS->AnalyzeAsmString(Pieces, Context, DiagOffs)) {
-    targetDiag(GetLocation(asmString, DiagOffs), DiagID)
+    Diag(GetLocation(asmString, DiagOffs), DiagID)
         << asmString->getSourceRange();
     return NS;
   }
@@ -593,11 +593,11 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     if (!Context.getTargetInfo().validateConstraintModifier(
             GCCAsmStmt::ExtractStringFromGCCAsmStmtComponent(Constraint),
             Piece.getModifier(), Size, SuggestedModifier)) {
-      targetDiag(Exprs[ConstraintIdx]->getBeginLoc(),
+      Diag(Exprs[ConstraintIdx]->getBeginLoc(),
                  diag::warn_asm_mismatched_size_modifier);
 
       if (!SuggestedModifier.empty()) {
-        auto B = targetDiag(Piece.getRange().getBegin(),
+        auto B = Diag(Piece.getRange().getBegin(),
                             diag::note_asm_missing_constraint_modifier)
                  << SuggestedModifier;
         if (isa<StringLiteral>(Constraint)) {
@@ -618,7 +618,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     if (NumAlternatives == ~0U) {
       NumAlternatives = AltCount;
     } else if (NumAlternatives != AltCount) {
-      targetDiag(NS->getOutputExpr(i)->getBeginLoc(),
+      Diag(NS->getOutputExpr(i)->getBeginLoc(),
                  diag::err_asm_unexpected_constraint_alternatives)
           << NumAlternatives << AltCount;
       return NS;
@@ -633,7 +633,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     if (NumAlternatives == ~0U) {
       NumAlternatives = AltCount;
     } else if (NumAlternatives != AltCount) {
-      targetDiag(NS->getInputExpr(i)->getBeginLoc(),
+      Diag(NS->getInputExpr(i)->getBeginLoc(),
                  diag::err_asm_unexpected_constraint_alternatives)
           << NumAlternatives << AltCount;
       return NS;
@@ -652,10 +652,10 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     // Make sure no more than one input constraint matches each output.
     assert(TiedTo < InputMatchedToOutput.size() && "TiedTo value out of range");
     if (InputMatchedToOutput[TiedTo] != ~0U) {
-      targetDiag(NS->getInputExpr(i)->getBeginLoc(),
+      Diag(NS->getInputExpr(i)->getBeginLoc(),
                  diag::err_asm_input_duplicate_match)
           << TiedTo;
-      targetDiag(NS->getInputExpr(InputMatchedToOutput[TiedTo])->getBeginLoc(),
+      Diag(NS->getInputExpr(InputMatchedToOutput[TiedTo])->getBeginLoc(),
                  diag::note_asm_input_duplicate_first)
           << TiedTo;
       return NS;
@@ -738,7 +738,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
           OutSize <= Context.getTargetInfo().getRegisterWidth() &&
           !Context.getIntTypeForBitwidth(OutSize, /*Signed*/ false).isNull();
       if (OutputDomain == AD_Other && !FitsInGeneralPurposeRegister) {
-        targetDiag(OutputExpr->getExprLoc(), diag::err_store_value_to_reg);
+        Diag(OutputExpr->getExprLoc(), diag::err_store_value_to_reg);
         return NS;
       }
 
@@ -760,7 +760,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
       continue;
     }
 
-    targetDiag(InputExpr->getBeginLoc(), diag::err_asm_tying_incompatible_types)
+    Diag(InputExpr->getBeginLoc(), diag::err_asm_tying_incompatible_types)
         << InTy << OutTy << OutputExpr->getSourceRange()
         << InputExpr->getSourceRange();
     return NS;
@@ -771,7 +771,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
       Exprs, constraints.data(), clobbers.data(), NumClobbers, NumLabels,
       Context.getTargetInfo(), Context);
   if (ConstraintLoc.isValid())
-    targetDiag(ConstraintLoc, diag::error_inoutput_conflict_with_clobber);
+    Diag(ConstraintLoc, diag::error_inoutput_conflict_with_clobber);
 
   // Check for duplicate asm operand name between input, output and label lists.
   typedef std::pair<StringRef , Expr *> NamedOperand;

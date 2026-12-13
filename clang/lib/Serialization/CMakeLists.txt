@@ -37,6 +37,5 @@ add_clang_library(clangSerialization
   clangSema
 
   DEPENDS
-  omp_gen
   ClangDriverOptions
   )

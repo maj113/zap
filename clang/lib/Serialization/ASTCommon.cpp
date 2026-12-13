@@ -249,15 +249,6 @@ serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {
   case BuiltinType::IncompleteMatrixIdx:
     ID = PREDEF_TYPE_INCOMPLETE_MATRIX_IDX;
     break;
-  case BuiltinType::ArraySection:
-    ID = PREDEF_TYPE_ARRAY_SECTION;
-    break;
-  case BuiltinType::OMPArrayShaping:
-    ID = PREDEF_TYPE_OMP_ARRAY_SHAPING;
-    break;
-  case BuiltinType::OMPIterator:
-    ID = PREDEF_TYPE_OMP_ITERATOR;
-    break;
   case BuiltinType::BFloat16:
     ID = PREDEF_TYPE_BFLOAT16_ID;
     break;
@@ -419,13 +410,6 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::OutlinedFunction:
   case Decl::Captured:
   case Decl::Import:
-  case Decl::OMPThreadPrivate:
-  case Decl::OMPGroupPrivate:
-  case Decl::OMPAllocate:
-  case Decl::OMPRequires:
-  case Decl::OMPCapturedExpr:
-  case Decl::OMPDeclareReduction:
-  case Decl::OMPDeclareMapper:
   case Decl::BuiltinTemplate:
   case Decl::Decomposition:
   case Decl::Binding:

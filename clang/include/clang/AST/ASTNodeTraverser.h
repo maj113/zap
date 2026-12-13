@@ -53,7 +53,6 @@ struct {
   void Visit(TypeLoc);
   void Visit(const Decl *D);
   void Visit(const CXXCtorInitializer *Init);
-  void Visit(const OMPClause *C);
   void Visit(const BlockDecl::Capture &C);
   void Visit(const GenericSelectionExpr::ConstAssociation &A);
   void Visit(const concepts::Requirement *R);
@@ -238,14 +237,6 @@ public:
     });
   }
 
-  void Visit(const OMPClause *C) {
-    getNodeDelegate().AddChild([=] {
-      getNodeDelegate().Visit(C);
-      for (const auto *S : C->children())
-        Visit(S);
-    });
-  }
-
   void Visit(const GenericSelectionExpr::ConstAssociation &A) {
     getNodeDelegate().AddChild([=] {
       getNodeDelegate().Visit(A);
@@ -314,8 +305,6 @@ public:
     else if (const auto *TL = N.get<TypeLoc>())
       Visit(*TL);
     else if (const auto *C = N.get<CXXCtorInitializer>())
-      Visit(C);
-    else if (const auto *C = N.get<OMPClause>())
       Visit(C);
     else if (const auto *T = N.get<TemplateArgument>())
       Visit(*T);
@@ -584,38 +573,6 @@ public:
 
   void VisitCapturedDecl(const CapturedDecl *D) { Visit(D->getBody()); }
 
-  void VisitOMPThreadPrivateDecl(const OMPThreadPrivateDecl *D) {
-    for (const auto *E : D->varlist())
-      Visit(E);
-  }
-
-  void VisitOMPGroupPrivateDecl(const OMPGroupPrivateDecl *D) {
-    for (const auto *E : D->varlist())
-      Visit(E);
-  }
-
-  void VisitOMPDeclareReductionDecl(const OMPDeclareReductionDecl *D) {
-    Visit(D->getCombiner());
-    if (const auto *Initializer = D->getInitializer())
-      Visit(Initializer);
-  }
-
-  void VisitOMPDeclareMapperDecl(const OMPDeclareMapperDecl *D) {
-    for (const auto *C : D->clauselists())
-      Visit(C);
-  }
-
-  void VisitOMPCapturedExprDecl(const OMPCapturedExprDecl *D) {
-    Visit(D->getInit());
-  }
-
-  void VisitOMPAllocateDecl(const OMPAllocateDecl *D) {
-    for (const auto *E : D->varlist())
-      Visit(E);
-    for (const auto *C : D->clauselists())
-      Visit(C);
-  }
-
   template <typename SpecializationDecl>
   void dumpTemplateDeclSpecialization(const SpecializationDecl *D) {
     for (const auto *Redecl : D->redecls())
@@ -820,11 +777,6 @@ public:
 
   void VisitCapturedStmt(const CapturedStmt *Node) {
     Visit(Node->getCapturedDecl());
-  }
-
-  void VisitOMPExecutableDirective(const OMPExecutableDirective *Node) {
-    for (const auto *C : Node->clauses())
-      Visit(C);
   }
 
   void VisitInitListExpr(const InitListExpr *ILE) {

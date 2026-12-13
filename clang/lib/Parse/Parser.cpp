@@ -335,14 +335,6 @@ bool Parser::SkipUntil(ArrayRef<tok::TokenKind> Toks, SkipUntilFlags Flags) {
       // Ran out of tokens.
       return false;
 
-    case tok::annot_pragma_openmp:
-    case tok::annot_attr_openmp:
-    case tok::annot_pragma_openmp_end:
-      // Stop before an OpenMP pragma boundary.
-      if (OpenMPDirectiveParsing)
-        return false;
-      ConsumeAnnotationToken();
-      break;
     case tok::annot_module_begin:
     case tok::annot_module_end:
     case tok::annot_module_include:
@@ -782,11 +774,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
   case tok::annot_pragma_fp:
     HandlePragmaFP();
     break;
-  case tok::annot_attr_openmp:
-  case tok::annot_pragma_openmp: {
-    AccessSpecifier AS = AS_none;
-    return ParseOpenMPDeclarativeDirectiveWithExtDecl(AS, Attrs);
-  }
   case tok::annot_pragma_ms_pointers_to_members:
     HandlePragmaMSPointersToMembers();
     return nullptr;

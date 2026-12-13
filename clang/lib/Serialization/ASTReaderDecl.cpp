@@ -24,7 +24,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclVisitor.h"
 #include "clang/AST/DeclarationName.h"
@@ -32,7 +31,6 @@
 #include "clang/AST/ExternalASTSource.h"
 #include "clang/AST/LambdaCapture.h"
 #include "clang/AST/NestedNameSpecifier.h"
-#include "clang/AST/OpenMPClause.h"
 #include "clang/AST/Redeclarable.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/TemplateBase.h"
@@ -446,12 +444,6 @@ public:
   void VisitObjCCompatibleAliasDecl(ObjCCompatibleAliasDecl *D);
   void VisitObjCPropertyDecl(ObjCPropertyDecl *D);
   void VisitObjCPropertyImplDecl(ObjCPropertyImplDecl *D);
-  void VisitOMPThreadPrivateDecl(OMPThreadPrivateDecl *D);
-  void VisitOMPAllocateDecl(OMPAllocateDecl *D);
-  void VisitOMPDeclareReductionDecl(OMPDeclareReductionDecl *D);
-  void VisitOMPDeclareMapperDecl(OMPDeclareMapperDecl *D);
-  void VisitOMPRequiresDecl(OMPRequiresDecl *D);
-  void VisitOMPCapturedExprDecl(OMPCapturedExprDecl *D);
 };
 } // namespace clang
 
@@ -3126,49 +3118,6 @@ void ASTDeclReader::mergeMergeable(Mergeable<T> *D) {
                                                Existing->getCanonicalDecl());
 }
 
-void ASTDeclReader::VisitOMPThreadPrivateDecl(OMPThreadPrivateDecl *D) {
-  Record.readOMPChildren(D->Data);
-  VisitDecl(D);
-}
-
-void ASTDeclReader::VisitOMPAllocateDecl(OMPAllocateDecl *D) {
-  Record.readOMPChildren(D->Data);
-  VisitDecl(D);
-}
-
-void ASTDeclReader::VisitOMPRequiresDecl(OMPRequiresDecl * D) {
-  Record.readOMPChildren(D->Data);
-  VisitDecl(D);
-}
-
-void ASTDeclReader::VisitOMPDeclareReductionDecl(OMPDeclareReductionDecl *D) {
-  VisitValueDecl(D);
-  D->setLocation(readSourceLocation());
-  Expr *In = Record.readExpr();
-  Expr *Out = Record.readExpr();
-  D->setCombinerData(In, Out);
-  Expr *Combiner = Record.readExpr();
-  D->setCombiner(Combiner);
-  Expr *Orig = Record.readExpr();
-  Expr *Priv = Record.readExpr();
-  D->setInitializerData(Orig, Priv);
-  Expr *Init = Record.readExpr();
-  auto IK = static_cast<OMPDeclareReductionInitKind>(Record.readInt());
-  D->setInitializer(Init, IK);
-  D->PrevDeclInScope = readDeclID().getRawValue();
-}
-
-void ASTDeclReader::VisitOMPDeclareMapperDecl(OMPDeclareMapperDecl *D) {
-  Record.readOMPChildren(D->Data);
-  VisitValueDecl(D);
-  D->VarName = Record.readDeclarationName();
-  D->PrevDeclInScope = readDeclID().getRawValue();
-}
-
-void ASTDeclReader::VisitOMPCapturedExprDecl(OMPCapturedExprDecl *D) {
-  VisitVarDecl(D);
-}
-
 //===----------------------------------------------------------------------===//
 // Attribute Reading
 //===----------------------------------------------------------------------===//
@@ -3213,8 +3162,6 @@ public:
   VersionTuple readVersionTuple() {
     return Reader.readVersionTuple();
   }
-
-  OMPTraitInfo *readOMPTraitInfo() { return Reader.readOMPTraitInfo(); }
 
   template <typename T> T *readDeclAs() { return Reader.readDeclAs<T>(); }
 };
@@ -3299,13 +3246,9 @@ bool ASTReader::isConsumerInterestedIn(Decl *D) {
   if (isa<FileScopeAsmDecl, TopLevelStmtDecl, ObjCProtocolDecl, ObjCImplDecl,
           ImportDecl, PragmaCommentDecl, PragmaDetectMismatchDecl>(D))
     return true;
-  if (isa<OMPThreadPrivateDecl, OMPDeclareReductionDecl, OMPDeclareMapperDecl,
-          OMPAllocateDecl, OMPRequiresDecl>(D))
-    return !D->getDeclContext()->isFunctionOrMethod();
   if (const auto *Var = dyn_cast<VarDecl>(D))
     return Var->isFileVarDecl() &&
-           (Var->isThisDeclarationADefinition() == VarDecl::Definition ||
-            OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(Var));
+           Var->isThisDeclarationADefinition() == VarDecl::Definition;
   if (const auto *Func = dyn_cast<FunctionDecl>(D))
     return Func->doesThisDeclarationHaveABody() || PendingBodies.count(D);
 
@@ -4262,38 +4205,6 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
     // locations.
     D = ImportDecl::CreateDeserialized(Context, ID, Record.back());
     break;
-  case DECL_OMP_THREADPRIVATE: {
-    Record.skipInts(1);
-    unsigned NumChildren = Record.readInt();
-    Record.skipInts(1);
-    D = OMPThreadPrivateDecl::CreateDeserialized(Context, ID, NumChildren);
-    break;
-  }
-  case DECL_OMP_ALLOCATE: {
-    unsigned NumClauses = Record.readInt();
-    unsigned NumVars = Record.readInt();
-    Record.skipInts(1);
-    D = OMPAllocateDecl::CreateDeserialized(Context, ID, NumVars, NumClauses);
-    break;
-  }
-  case DECL_OMP_REQUIRES: {
-    unsigned NumClauses = Record.readInt();
-    Record.skipInts(2);
-    D = OMPRequiresDecl::CreateDeserialized(Context, ID, NumClauses);
-    break;
-  }
-  case DECL_OMP_DECLARE_REDUCTION:
-    D = OMPDeclareReductionDecl::CreateDeserialized(Context, ID);
-    break;
-  case DECL_OMP_DECLARE_MAPPER: {
-    unsigned NumClauses = Record.readInt();
-    Record.skipInts(2);
-    D = OMPDeclareMapperDecl::CreateDeserialized(Context, ID, NumClauses);
-    break;
-  }
-  case DECL_OMP_CAPTUREDEXPR:
-    D = OMPCapturedExprDecl::CreateDeserialized(Context, ID);
-    break;
   case DECL_PRAGMA_COMMENT:
     D = PragmaCommentDecl::CreateDeserialized(Context, ID, Record.readInt());
     break;
@@ -5021,27 +4932,6 @@ void ASTDeclReader::UpdateDecl(Decl *D) {
                                                Record.readInt());
       break;
 
-    case DeclUpdateKind::DeclMarkedOpenMPThreadPrivate:
-      D->addAttr(OMPThreadPrivateDeclAttr::CreateImplicit(Reader.getContext(),
-                                                          readSourceRange()));
-      break;
-
-    case DeclUpdateKind::DeclMarkedOpenMPAllocate: {
-      auto AllocatorKind =
-          static_cast<OMPAllocateDeclAttr::AllocatorTypeTy>(Record.readInt());
-      Expr *Allocator = Record.readExpr();
-      Expr *Alignment = Record.readExpr();
-      SourceRange SR = readSourceRange();
-      D->addAttr(OMPAllocateDeclAttr::CreateImplicit(
-          Reader.getContext(), AllocatorKind, Allocator, Alignment, SR));
-      break;
-    }
-
-    case DeclUpdateKind::DeclMarkedOpenMPIndirectCall:
-      D->addAttr(OMPTargetIndirectCallAttr::CreateImplicit(Reader.getContext(),
-                                                           readSourceRange()));
-      break;
-
     case DeclUpdateKind::DeclExported: {
       unsigned SubmoduleID = readSubmoduleID();
       auto *Exported = cast<NamedDecl>(D);
@@ -5051,17 +4941,6 @@ void ASTDeclReader::UpdateDecl(Decl *D) {
       break;
     }
 
-    case DeclUpdateKind::DeclMarkedOpenMPDeclareTarget: {
-      auto MapType = Record.readEnum<OMPDeclareTargetDeclAttr::MapTypeTy>();
-      auto DevType = Record.readEnum<OMPDeclareTargetDeclAttr::DevTypeTy>();
-      Expr *IndirectE = Record.readExpr();
-      bool Indirect = Record.readBool();
-      unsigned Level = Record.readInt();
-      D->addAttr(OMPDeclareTargetDeclAttr::CreateImplicit(
-          Reader.getContext(), MapType, DevType, IndirectE, Indirect, Level,
-          readSourceRange()));
-      break;
-    }
 
     case DeclUpdateKind::AddedAttrToRecord:
       AttrVec Attrs;

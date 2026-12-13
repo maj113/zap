@@ -1215,7 +1215,7 @@ public:
   bool isInternalLinkageFileVar() const {
     // Calling isExternallyVisible() can trigger linkage computation/caching,
     // which may produce stale results when a decl's DeclContext changes after
-    // creation (e.g., OpenMP declare mapper variables), so here we determine
+    // creation, so here we determine
     // it syntactically instead.
     if (!isFileVarDecl())
       return false;
@@ -5417,13 +5417,6 @@ inline bool IsEnumDeclComplete(EnumDecl *ED) {
 /// Type.h and Decl.h.
 inline bool IsEnumDeclScoped(EnumDecl *ED) {
   return ED->isScoped();
-}
-
-/// OpenMP variants are mangled early based on their OpenMP context selector.
-/// The new name looks likes this:
-///  <name> + OpenMPVariantManglingSeparatorStr + <mangled OpenMP context>
-static constexpr StringRef getOpenMPVariantManglingSeparatorStr() {
-  return "$ompvariant";
 }
 
 /// Returns whether the given FunctionDecl has an __arm[_locally]_streaming

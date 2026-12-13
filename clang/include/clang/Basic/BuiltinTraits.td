@@ -601,12 +601,6 @@ def VecStep : UnaryExprOrTypeTrait {
   let KeyFlags = [KEYALTIVEC, KEYZVECTOR];
 }
 
-// OpenMP Type Traits
-def OpenMPRequiredSimdAlign : UnaryExprOrTypeTrait {
-  let Spelling = "__builtin_omp_required_simd_align";
-  let KeyFlags = [KEYALL];
-}
-
 // Clang Extensions.
 def VectorElements : UnaryExprOrTypeTrait {
   let Spelling = "__builtin_vectorelements";
