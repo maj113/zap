@@ -18,6 +18,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 
 using namespace llvm;
 using object::SectionedAddress;
