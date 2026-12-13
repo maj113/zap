@@ -16,14 +16,18 @@
 #include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/Constant.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instruction.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
@@ -41,6 +45,7 @@ namespace {
 
 /// The function this thread runs passes on, and its run's next change.
 thread_local unsigned CurFn = ~0u;
+thread_local const Function *CurFunction = nullptr;
 thread_local uint32_t CurSeq = 0;
 /// Set while getOrInsertFunction adds a declaration to the module.
 thread_local bool InModuleInsert = false;
@@ -80,6 +85,16 @@ struct ConcurrentIRPhase::Impl {
     unsigned BaseUses = 0;
     SmallDenseMap<const User *, unsigned, 4> BaseUsers;
     std::vector<Event> Events;
+    /// The users seen that are constants, noted while they were in the list:
+    /// a later question must not look at a user another thread may have
+    /// deleted since.
+    SmallPtrSet<const User *, 4> ConstUsers;
+
+    void push(const Event &E) {
+      Events.push_back(E);
+      if (isa<Constant>(E.Usr))
+        ConstUsers.insert(E.Usr);
+    }
   };
   DenseMap<const Value *, ValueState> Values;
   /// The key of each use the phase added that is still in a use list.
@@ -104,13 +119,22 @@ struct ConcurrentIRPhase::Impl {
     return &V.getContext() == &M.getContext();
   }
 
-  /// Whether the functions of the phase share V's use list.
+  /// Whether the functions of the phase share V's use list: constants with a
+  /// use list (globals included), metadata as values and inline asm. Values
+  /// local to a function (instructions, arguments, blocks, MemorySSA
+  /// accesses) are not.
   bool isShared(const Value &V) const {
-    return V.hasUseList() && !isa<Instruction>(V) && !isa<Argument>(V) &&
-           !isa<BasicBlock>(V) && covers(V);
+    return V.hasUseList() &&
+           (isa<Constant>(V) || isa<MetadataAsValue>(V) ||
+            isa<InlineAsm>(V)) &&
+           covers(V);
   }
 
   ValueState &state(const Value &V);
+  /// V's users and how many uses each has in the serial order before \p Now.
+  /// The caller holds UseLock.
+  void serialUsers(const Value &V, uint64_t Now,
+                   SmallDenseMap<const User *, unsigned, 4> &UserUses);
   void serialView(const Value &V, unsigned &Uses, unsigned &Users);
 };
 
@@ -124,6 +148,8 @@ ConcurrentIRPhase::Impl::state(const Value &V) {
          U = ConcurrentIRAccess::nextUse(*U)) {
       ++It->second.BaseUses;
       ++It->second.BaseUsers[U->getUser()];
+      if (isa<Constant>(U->getUser()))
+        It->second.ConstUsers.insert(U->getUser());
     }
   }
   return It->second;
@@ -154,9 +180,10 @@ ConcurrentIRPhase::ConcurrentIRPhase(Module &M,
 
 ConcurrentIRPhase::~ConcurrentIRPhase() = default;
 
-void ConcurrentIRPhase::setFunction(unsigned Index) {
+void ConcurrentIRPhase::setFunction(unsigned Index, const Function *F) {
   ActiveIRPhase = Index == ~0u ? nullptr : this;
   CurFn = Index;
+  CurFunction = F;
   CurSeq = 0;
 }
 
@@ -229,7 +256,7 @@ void ConcurrentIRAccess::addUse(Value &V, Use &U) {
   std::lock_guard<std::mutex> Lock(I.UseLock);
   ConcurrentIRPhase::Impl::ValueState &S = I.state(V);
   uint64_t Key = nextKey();
-  S.Events.push_back({Key, U.getUser(), &U, true});
+  S.push({Key, U.getUser(), &U, true});
   I.UseKeys[&U] = Key;
   U.addToList(&V.UseList);
 }
@@ -241,7 +268,7 @@ void ConcurrentIRAccess::removeUse(Use &U) {
     return U.unlinkFromList();
   std::lock_guard<std::mutex> Lock(I.UseLock);
   ConcurrentIRPhase::Impl::ValueState &S = I.state(V);
-  S.Events.push_back({nextKey(), U.getUser(), &U, false});
+  S.push({nextKey(), U.getUser(), &U, false});
   I.UseKeys.erase(&U);
   U.unlinkFromList();
 }
@@ -272,14 +299,28 @@ void ConcurrentIRAccess::swapUses(Use &A, Use &B) {
     return;
   if (SharedA) {
     auto &S = I.state(*A.Val);
-    S.Events.push_back({nextKey(), A.getUser(), &A, false});
-    S.Events.push_back({nextKey(), B.getUser(), &B, true});
+    S.push({nextKey(), A.getUser(), &A, false});
+    S.push({nextKey(), B.getUser(), &B, true});
   }
   if (SharedB) {
     auto &S = I.state(*B.Val);
-    S.Events.push_back({nextKey(), B.getUser(), &B, false});
-    S.Events.push_back({nextKey(), A.getUser(), &A, true});
+    S.push({nextKey(), B.getUser(), &B, false});
+    S.push({nextKey(), A.getUser(), &A, true});
   }
+}
+
+void ConcurrentIRPhase::Impl::serialUsers(
+    const Value &V, uint64_t Now,
+    SmallDenseMap<const User *, unsigned, 4> &UserUses) {
+  ValueState &S = state(V);
+  UserUses = S.BaseUsers;
+  for (const Event &E : S.Events)
+    if (E.Key < Now) {
+      if (E.Add)
+        ++UserUses[E.Usr];
+      else
+        --UserUses[E.Usr];
+    }
 }
 
 void ConcurrentIRPhase::Impl::serialView(const Value &V, unsigned &Uses,
@@ -288,22 +329,52 @@ void ConcurrentIRPhase::Impl::serialView(const Value &V, unsigned &Uses,
   // functions before this one are done.
   uint64_t Now = currentKey();
   std::lock_guard<std::mutex> Lock(UseLock);
-  ValueState &S = state(V);
-  SmallDenseMap<const User *, unsigned, 4> UserUses = S.BaseUsers;
-  int64_t Count = S.BaseUses;
-  for (const Event &E : S.Events) {
-    if (E.Key >= Now)
-      continue;
-    if (E.Add) {
-      ++Count;
-      ++UserUses[E.Usr];
-    } else {
-      --Count;
-      --UserUses[E.Usr];
-    }
+  SmallDenseMap<const User *, unsigned, 4> UserUses;
+  serialUsers(V, Now, UserUses);
+  Uses = 0;
+  Users = 0;
+  for (const auto &[Usr, N] : UserUses) {
+    Uses += N;
+    Users += N != 0;
   }
-  Uses = unsigned(Count);
-  Users = count_if(UserUses, [](const auto &Entry) { return Entry.second; });
+}
+
+bool ConcurrentIRAccess::hasNLiveUses(const Value &V, unsigned N,
+                                      bool &Result) {
+  ConcurrentIRPhase::Impl &I = impl();
+  if (!I.isShared(V))
+    return false;
+  uint64_t Now = currentKey();
+  I.WaitForPrefix(unsigned(Now >> 32));
+  std::lock_guard<std::mutex> Lock(I.UseLock);
+  // Constant::hasNLiveUses in the serial view: a use is live unless its user
+  // is a constant other than a global whose users are all dead constants.
+  // Constants stay alive through the phase; a user that is not a constant is
+  // never looked at.
+  auto IsDead = [&I, Now](auto &Self, const Value &C) -> bool {
+    if (isa<GlobalValue>(C))
+      return false;
+    SmallDenseMap<const User *, unsigned, 4> Users;
+    I.serialUsers(C, Now, Users);
+    const auto &Consts = I.state(C).ConstUsers;
+    for (const auto &[Usr, Uses] : Users)
+      if (Uses && (!Consts.count(Usr) || !Self(Self, *Usr)))
+        return false;
+    return true;
+  };
+  SmallDenseMap<const User *, unsigned, 4> Users;
+  I.serialUsers(V, Now, Users);
+  const auto &Consts = I.state(V).ConstUsers;
+  unsigned Live = 0;
+  for (const auto &[Usr, Uses] : Users)
+    if (Uses && (!Consts.count(Usr) || !IsDead(IsDead, *Usr)))
+      Live += Uses;
+  Result = Live == N;
+  return true;
+}
+
+const Function *ConcurrentIRAccess::currentFunction() {
+  return ActiveIRPhase ? CurFunction : nullptr;
 }
 
 bool ConcurrentIRAccess::countUses(const Value &V, unsigned &Uses,
@@ -322,6 +393,34 @@ void ConcurrentIRAccess::walkUses(const Value &V) {
                        V.getName() +
                        "', which other functions use too; it cannot run on "
                        "several threads");
+}
+
+void llvm::forEachUseIn(const Value &V, const Function &F,
+                        function_ref<bool(const Use &)> Fn) {
+  // A user another thread deletes keeps its memory and its use in the list
+  // until that use is unlinked, which waits for the lock held below; its
+  // parent is null once it left its block, and a block outlives the uses of
+  // its instructions.
+  auto IsInF = [&F](const Use &U) {
+    auto *I = dyn_cast<Instruction>(U.getUser());
+    if (!I)
+      return false;
+    const BasicBlock *BB = I->getParent();
+    return BB && BB->getParent() == &F;
+  };
+  ConcurrentIRPhase *Phase = ActiveIRPhase;
+  if (!Phase || !Phase->impl().isShared(V)) {
+    for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
+         U = ConcurrentIRAccess::nextUse(*U))
+      if (IsInF(*U) && !Fn(*U))
+        return;
+    return;
+  }
+  std::lock_guard<std::mutex> Lock(Phase->impl().UseLock);
+  for (const Use *U = ConcurrentIRAccess::firstUse(V); U;
+       U = ConcurrentIRAccess::nextUse(*U))
+    if (IsInF(*U) && !Fn(*U))
+      return;
 }
 
 void ConcurrentIRAccess::valueDestroyed(const Value &V) {

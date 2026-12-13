@@ -26,6 +26,7 @@ template <typename> struct simplify_type;
 class AttributeList;
 class ConcurrentIRPhase;
 class FunctionCallee;
+class Function;
 class FunctionType;
 class GlobalValue;
 class Module;
@@ -64,6 +65,12 @@ struct ConcurrentIRAccess {
   /// A uniqued constant (or inline asm) was asked for (\p Created: and
   /// created).
   LLVM_ABI static void constantRequested(Value &C, bool Created);
+  /// Constant::hasNLiveUses(N) for \p V; false if the phase does not share
+  /// V's use list.
+  LLVM_ABI static bool hasNLiveUses(const Value &V, unsigned N,
+                                    bool &Result);
+  /// The function the calling thread runs passes on in a phase, or null.
+  LLVM_ABI static const Function *currentFunction();
   /// The phase's raw access to use lists.
   LLVM_ABI static Use *firstUse(const Value &V);
   LLVM_ABI static Use *nextUse(const Use &U);

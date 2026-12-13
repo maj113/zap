@@ -824,6 +824,10 @@ bool Constant::hasOneLiveUse() const { return hasNLiveUses(1); }
 bool Constant::hasZeroLiveUses() const { return hasNLiveUses(0); }
 
 bool Constant::hasNLiveUses(unsigned N) const {
+  bool Result;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::hasNLiveUses(*this, N, Result))
+    return Result;
   unsigned NumUses = 0;
   for (const Use &U : uses()) {
     const Constant *User = dyn_cast<Constant>(U.getUser());
