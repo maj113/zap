@@ -850,7 +850,6 @@ public:
     Value = (Value & ~NAME##Mask) | (storage_type(value) << NAME##Shift);      \
   }
 #include "clang/Basic/FPOptions.def"
-  LLVM_DUMP_METHOD void dump();
 };
 
 /// Represents difference between two FPOptions values.
@@ -975,7 +974,6 @@ public:
     OverrideMask |= FPOptions::NAME##Mask;                                     \
   }
 #include "clang/Basic/FPOptions.def"
-  LLVM_DUMP_METHOD void dump();
 };
 
 inline FPOptionsOverride FPOptions::getChangesFrom(const FPOptions &Base) const {

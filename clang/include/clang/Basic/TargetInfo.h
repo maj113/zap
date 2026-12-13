@@ -276,9 +276,6 @@ protected:
   // TargetInfo Constructor.  Default initializes all fields.
   TargetInfo(const llvm::Triple &T);
 
-  /// Set the data layout to the given string.
-  void resetDataLayout(StringRef DL);
-
   /// Set the data layout based on current triple and ABI.
   void resetDataLayout();
 

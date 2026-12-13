@@ -336,9 +336,6 @@ namespace clang {
   };
   using NullabilityKindOrNone = OptionalUnsigned<NullabilityKind>;
 
-  /// Prints human-readable debug representation.
-  llvm::raw_ostream &operator<<(llvm::raw_ostream&, NullabilityKind);
-
   /// Return true if \p L has a weaker nullability annotation than \p R. The
   /// ordering is: Unspecified < Nullable < NonNull.
   inline bool hasWeakerNullability(NullabilityKind L, NullabilityKind R) {
