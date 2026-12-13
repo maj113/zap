@@ -15,7 +15,6 @@
 #define LLVM_CLANG_SERIALIZATION_ASTRECORDWRITER_H
 
 #include "clang/AST/AbstractBasicWriter.h"
-#include "clang/AST/OpenMPClause.h"
 #include "clang/Serialization/ASTReader.h"
 #include "clang/Serialization/ASTWriter.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
@@ -300,14 +299,6 @@ public:
 
   /// Emit information about the initializer of a VarDecl.
   void AddVarDeclInit(const VarDecl *VD);
-
-  /// Write an OMPTraitInfo object.
-  void writeOMPTraitInfo(const OMPTraitInfo *TI);
-
-  void writeOMPClause(OMPClause *C);
-
-  /// Writes data related to the OpenMP directives.
-  void writeOMPChildren(OMPChildren *Data);
 
   /// Emit a string.
   void AddString(StringRef Str) {

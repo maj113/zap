@@ -28,7 +28,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclContextInternals.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/DependenceFlags.h"
@@ -80,7 +79,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Frontend/OpenMP/OMPIRBuilder.h"
 #include "llvm/Support/Capacity.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
@@ -1393,12 +1391,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
   // Placeholder type for builtin functions.
   InitBuiltinType(BuiltinFnTy,  BuiltinType::BuiltinFn);
 
-  // Placeholder type for OMP array sections.
-  if (LangOpts.OpenMP) {
-    InitBuiltinType(ArraySectionTy, BuiltinType::ArraySection);
-    InitBuiltinType(OMPArrayShapingTy, BuiltinType::OMPArrayShaping);
-    InitBuiltinType(OMPIteratorTy, BuiltinType::OMPIterator);
-  }
   if (LangOpts.MatrixTypes)
     InitBuiltinType(IncompleteMatrixIdxTy, BuiltinType::IncompleteMatrixIdx);
 
@@ -1757,12 +1749,8 @@ const llvm::fltSemantics &ASTContext::getFloatTypeSemantics(QualType T) const {
   case BuiltinType::Ibm128:
     return Target->getIbm128Format();
   case BuiltinType::LongDouble:
-    if (getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice)
-      return AuxTarget->getLongDoubleFormat();
     return Target->getLongDoubleFormat();
   case BuiltinType::Float128:
-    if (getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice)
-      return AuxTarget->getFloat128Format();
     return Target->getFloat128Format();
   }
 }
@@ -2208,24 +2196,12 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
       if (Target->hasBFloat16Type()) {
         Width = Target->getBFloat16Width();
         Align = Target->getBFloat16Align();
-      } else if (getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice &&
-                 AuxTarget->hasBFloat16Type()) {
-        Width = AuxTarget->getBFloat16Width();
-        Align = AuxTarget->getBFloat16Align();
       }
       break;
     case BuiltinType::Float16:
     case BuiltinType::Half:
-      if (Target->hasFloat16Type() || !getLangOpts().OpenMP ||
-          !getLangOpts().OpenMPIsTargetDevice) {
-        Width = Target->getHalfWidth();
-        Align = Target->getHalfAlign();
-      } else {
-        assert(getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice &&
-               "Expected OpenMP device compilation.");
-        Width = AuxTarget->getHalfWidth();
-        Align = AuxTarget->getHalfAlign();
-      }
+      Width = Target->getHalfWidth();
+      Align = Target->getHalfAlign();
       break;
     case BuiltinType::Float:
       Width = Target->getFloatWidth();
@@ -2240,31 +2216,16 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
       Align = Target->getIbm128Align();
       break;
     case BuiltinType::LongDouble:
-      if (getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice &&
-          (Target->getLongDoubleWidth() != AuxTarget->getLongDoubleWidth() ||
-           Target->getLongDoubleAlign() != AuxTarget->getLongDoubleAlign())) {
-        Width = AuxTarget->getLongDoubleWidth();
-        Align = AuxTarget->getLongDoubleAlign();
-      } else {
-        Width = Target->getLongDoubleWidth();
-        Align = Target->getLongDoubleAlign();
-      }
+      Width = Target->getLongDoubleWidth();
+      Align = Target->getLongDoubleAlign();
       // x87 extended precision (fp80) has its natural alignment resist
       // reduction by #pragma pack in MSVC record layout.
       if (&Target->getLongDoubleFormat() == &llvm::APFloat::x87DoubleExtended())
         AlignRequirement = AlignRequirementKind::ResistPragmaPack;
       break;
     case BuiltinType::Float128:
-      if (Target->hasFloat128Type() || !getLangOpts().OpenMP ||
-          !getLangOpts().OpenMPIsTargetDevice) {
-        Width = Target->getFloat128Width();
-        Align = Target->getFloat128Align();
-      } else {
-        assert(getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice &&
-               "Expected OpenMP device compilation.");
-        Width = AuxTarget->getFloat128Width();
-        Align = AuxTarget->getFloat128Align();
-      }
+      Width = Target->getFloat128Width();
+      Align = Target->getFloat128Align();
       break;
     case BuiltinType::NullPtr:
       // C++ 3.9.1p11: sizeof(nullptr_t) == sizeof(void*)
@@ -2554,12 +2515,6 @@ unsigned ASTContext::getTypeUnadjustedAlign(const Type *T) const {
 
   MemoizedUnadjustedAlign[T] = UnadjustedAlign;
   return UnadjustedAlign;
-}
-
-unsigned ASTContext::getOpenMPDefaultSimdAlign(QualType T) const {
-  unsigned SimdAlign = llvm::OpenMPIRBuilder::getOpenMPDefaultSimdAlign(
-      getTargetInfo().getTriple(), Target->getTargetOpts().FeatureMap);
-  return SimdAlign;
 }
 
 /// toCharUnitsFromBits - Convert a size in bits to a size in characters.
@@ -11572,21 +11527,8 @@ std::optional<QualType> ASTContext::tryMergeOverflowBehaviorTypes(
 QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
                                 bool Unqualified, bool BlockReturnType,
                                 bool IsConditionalOperator) {
-  // For C++ we will not reach this code with reference types (see below),
-  // for OpenMP variant call overloading we might.
-  //
-  // C++ [expr]: If an expression initially has the type "reference to T", the
-  // type is adjusted to "T" prior to any further analysis, the expression
-  // designates the object or function denoted by the reference, and the
-  // expression is an lvalue unless the reference is an rvalue reference and
-  // the expression is a function call (possibly inside parentheses).
-  auto *LHSRefTy = LHS->getAs<ReferenceType>();
-  auto *RHSRefTy = RHS->getAs<ReferenceType>();
-  if (LangOpts.OpenMP && LHSRefTy && RHSRefTy &&
-      LHS->getTypeClass() == RHS->getTypeClass())
-    return mergeTypes(LHSRefTy->getPointeeType(), RHSRefTy->getPointeeType(),
-                      OfBlockPointer, Unqualified, BlockReturnType);
-  if (LHSRefTy || RHSRefTy)
+  // For C++ we will not reach this code with reference types.
+  if (LHS->getAs<ReferenceType>() || RHS->getAs<ReferenceType>())
     return {};
 
   if (std::optional<QualType> MergedOBT =
@@ -12936,14 +12878,6 @@ bool ASTContext::DeclMustBeEmitted(const Decl *D) {
     return true;
   else if (isa<PragmaDetectMismatchDecl>(D))
     return true;
-  else if (isa<OMPRequiresDecl>(D))
-    return true;
-  else if (isa<OMPThreadPrivateDecl>(D))
-    return !D->getDeclContext()->isDependentContext();
-  else if (isa<OMPAllocateDecl>(D))
-    return !D->getDeclContext()->isDependentContext();
-  else if (isa<OMPDeclareReductionDecl>(D) || isa<OMPDeclareMapperDecl>(D))
-    return !D->getDeclContext()->isDependentContext();
   else if (isa<ImportDecl>(D))
     return true;
   else
@@ -12993,12 +12927,6 @@ bool ASTContext::DeclMustBeEmitted(const Decl *D) {
 
   const auto *VD = cast<VarDecl>(D);
   assert(VD->isFileVarDecl() && "Expected file scoped var");
-
-  // If the decl is marked as `declare target to`, it should be emitted for the
-  // host and for the device.
-  if (LangOpts.OpenMP &&
-      OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(VD))
-    return true;
 
   if (VD->isThisDeclarationADefinition() == VarDecl::DeclarationOnly &&
       !isMSStaticDataMemberInlineDefinition(VD))
@@ -14928,11 +14856,6 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
   } else {
     FeatureMap = Target->getTargetOpts().FeatureMap;
   }
-}
-
-OMPTraitInfo &ASTContext::getNewOMPTraitInfo() {
-  OMPTraitInfoVector.emplace_back(new OMPTraitInfo());
-  return *OMPTraitInfoVector.back();
 }
 
 const StreamingDiagnostic &clang::

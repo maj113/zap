@@ -69,7 +69,7 @@ public:
     IgnoredAttribute,
     UnknownAttribute,
   };
-  enum class Scope { NONE, CLANG, GNU, MSVC, OMP, GSL, RISCV };
+  enum class Scope { NONE, CLANG, GNU, MSVC, GSL, RISCV };
   enum class AttrArgsInfo {
     None,
     Optional,

@@ -133,7 +133,6 @@ static std::string ReadPCHRecord(StringRef type) {
       .Case("const IdentifierInfo *", "Record.readIdentifier()")
       .Case("StringRef", "Record.readString()")
       .Case("ParamIdx", "ParamIdx::deserialize(Record.readInt())")
-      .Case("OMPTraitInfo *", "Record.readOMPTraitInfo()")
       .Default("Record.readInt()");
 }
 
@@ -156,7 +155,6 @@ static std::string WritePCHRecord(StringRef type, StringRef name) {
                    "AddIdentifierRef(" + name.str() + ");\n")
              .Case("StringRef", "AddString(" + name.str() + ");\n")
              .Case("ParamIdx", "push_back(" + name.str() + ".serialize());\n")
-             .Case("OMPTraitInfo *", "writeOMPTraitInfo(" + name.str() + ");\n")
              .Default("push_back(" + name.str() + ");\n");
 }
 
@@ -407,8 +405,6 @@ namespace {
           OS << "    if (SA->get" << getUpperName() << "().isValid())\n  ";
         OS << "    OS << \" \" << SA->get" << getUpperName()
            << "().getSourceIndex();\n";
-      } else if (type == "OMPTraitInfo *") {
-        OS << "    OS << \" \" << SA->get" << getUpperName() << "();\n";
       } else {
         llvm_unreachable("Unknown SimpleArgument type!");
       }
@@ -875,191 +871,6 @@ namespace {
     std::string emitAttrArgProfileCall() const override {
       std::string LN = getLowerName().str();
       return "profileAttrArg(ID, Ctx, " + LN + "_begin(), " + LN + "_end())";
-    }
-  };
-
-  class VariadicOMPInteropInfoArgument : public VariadicArgument {
-  public:
-    VariadicOMPInteropInfoArgument(const Record &Arg, StringRef Attr)
-        : VariadicArgument(Arg, Attr, "OMPInteropInfo") {}
-
-    void writeDump(raw_ostream &OS) const override {
-      OS << "    for (" << getAttrName() << "Attr::" << getLowerName()
-         << "_iterator I = SA->" << getLowerName() << "_begin(), E = SA->"
-         << getLowerName() << "_end(); I != E; ++I) {\n";
-      OS << "      if (I->IsTarget && I->IsTargetSync)\n";
-      OS << "        OS << \" Target_TargetSync\";\n";
-      OS << "      else if (I->IsTarget)\n";
-      OS << "        OS << \" Target\";\n";
-      OS << "      else\n";
-      OS << "        OS << \" TargetSync\";\n";
-      OS << "    }\n";
-    }
-
-    void writePCHReadDecls(raw_ostream &OS) const override {
-      OS << "    unsigned " << getLowerName() << "Size = Record.readInt();\n";
-      OS << "    SmallVector<OMPInteropInfo, 4> " << getLowerName() << ";\n";
-      OS << "    " << getLowerName() << ".reserve(" << getLowerName()
-         << "Size);\n";
-      OS << "    for (unsigned I = 0, E = " << getLowerName() << "Size; ";
-      OS << "I != E; ++I) {\n";
-      OS << "      bool IsTarget = Record.readBool();\n";
-      OS << "      bool IsTargetSync = Record.readBool();\n";
-      OS << "      OMPInteropInfo Info(IsTarget, IsTargetSync);\n";
-      OS << "      Info.HasPreferAttrs = Record.readBool();\n";
-      OS << "      unsigned prefsSize = Record.readInt();\n";
-      OS << "      Info.Prefs.reserve(prefsSize);\n";
-      OS << "      for (unsigned J = 0; J < prefsSize; ++J) {\n";
-      OS << "        bool hasFr = Record.readBool();\n";
-      OS << "        Expr *Fr = hasFr ? Record.readExpr() : nullptr;\n";
-      OS << "        unsigned attrsSize = Record.readInt();\n";
-      OS << "        llvm::SmallVector<Expr *, 2> Attrs;\n";
-      OS << "        Attrs.reserve(attrsSize);\n";
-      OS << "        for (unsigned K = 0; K < attrsSize; ++K)\n";
-      OS << "          Attrs.push_back(Record.readExpr());\n";
-      OS << "        Info.Prefs.emplace_back(Fr, std::move(Attrs));\n";
-      OS << "      }\n";
-      OS << "      " << getLowerName() << ".push_back(Info);\n";
-      OS << "    }\n";
-    }
-
-    void writePCHWrite(raw_ostream &OS) const override {
-      OS << "    Record.push_back(SA->" << getLowerName() << "_size());\n";
-      OS << "    for (" << getAttrName() << "Attr::" << getLowerName()
-         << "_iterator I = SA->" << getLowerName() << "_begin(), E = SA->"
-         << getLowerName() << "_end(); I != E; ++I) {\n";
-      OS << "      Record.writeBool(I->IsTarget);\n";
-      OS << "      Record.writeBool(I->IsTargetSync);\n";
-      OS << "      Record.writeBool(I->HasPreferAttrs);\n";
-      OS << "      Record.push_back(I->Prefs.size());\n";
-      OS << "      for (auto &P : I->Prefs) {\n";
-      OS << "        Record.writeBool(P.Fr != nullptr);\n";
-      OS << "        if (P.Fr) Record.AddStmt(P.Fr);\n";
-      OS << "        Record.push_back(P.Attrs.size());\n";
-      OS << "        for (Expr *A : P.Attrs) Record.AddStmt(A);\n";
-      OS << "      }\n";
-      OS << "    }\n";
-    }
-
-    void writeASTVisitorTraversal(raw_ostream &OS) const override {
-      OS << "  {\n";
-      OS << "    OMPInteropInfo *I = A->" << getLowerName() << "_begin();\n";
-      OS << "    " << getType() << " *E = A->" << getLowerName() << "_end();\n";
-      OS << "    for (; I != E; ++I) {\n";
-      OS << "      for (auto &P : I->Prefs) {\n";
-      OS << "        if (P.Fr && !getDerived().TraverseStmt(P.Fr))\n";
-      OS << "          return false;\n";
-      OS << "        for (Expr *A : P.Attrs)\n";
-      OS << "          if (!getDerived().TraverseStmt(A))\n";
-      OS << "            return false;\n";
-      OS << "      }\n";
-      OS << "    }\n";
-      OS << "  }\n";
-    }
-
-    void writeDumpChildren(raw_ostream &OS) const override {
-      OS << "    for (" << getAttrName() << "Attr::" << getLowerName()
-         << "_iterator I = SA->" << getLowerName() << "_begin(), E = SA->"
-         << getLowerName() << "_end(); I != E; ++I) {\n";
-      OS << "      for (auto &P : I->Prefs) {\n";
-      OS << "        if (P.Fr) Visit(P.Fr);\n";
-      OS << "        for (Expr *A : P.Attrs) Visit(A);\n";
-      OS << "      }\n";
-      OS << "    }\n";
-    }
-  };
-
-  class VariadicOMPAdjustArgsDescriptorArgument : public VariadicArgument {
-  public:
-    VariadicOMPAdjustArgsDescriptorArgument(const Record &Arg, StringRef Attr)
-        : VariadicArgument(Arg, Attr, "OMPAdjustArgsDescriptor *") {}
-
-    void writeDump(raw_ostream &OS) const override {
-      OS << "    for (" << getAttrName() << "Attr::" << getLowerName()
-         << "_iterator I = SA->" << getLowerName() << "_begin(), E = SA->"
-         << getLowerName() << "_end(); I != E; ++I)\n";
-      OS << "      OS << \" \" << getOpenMPSimpleClauseTypeName("
-            "llvm::omp::OMPC_adjust_args, (*I)->AdjustOp);\n";
-    }
-
-    void writePCHReadDecls(raw_ostream &OS) const override {
-      OS << "    unsigned " << getLowerName() << "Size = Record.readInt();\n";
-      OS << "    SmallVector<OMPAdjustArgsDescriptor *, 4> " << getLowerName()
-         << ";\n";
-      OS << "    " << getLowerName() << ".reserve(" << getLowerName()
-         << "Size);\n";
-      OS << "    for (unsigned I = 0, E = " << getLowerName()
-         << "Size; I != E; ++I) {\n";
-      OS << "      OpenMPAdjustArgsOpKind AdjustOp = "
-            "static_cast<OpenMPAdjustArgsOpKind>(Record.readInt());\n";
-      OS << "      OpenMPNeedDevicePtrModifier NeedDevicePtrModifier = "
-            "static_cast<OpenMPNeedDevicePtrModifier>(Record.readInt());\n";
-      OS << "      unsigned NumItems = Record.readInt();\n";
-      OS << "      SmallVector<OMPAdjustArgsItem, 4> Items;\n";
-      OS << "      Items.reserve(NumItems);\n";
-      OS << "      for (unsigned J = 0; J != NumItems; ++J) {\n";
-      OS << "        OMPAdjustArgsItem Item;\n";
-      OS << "        Item.Kind = static_cast<OMPAdjustArgsItem::ItemKind>("
-            "Record.readInt());\n";
-      OS << "        if (Record.readBool()) Item.E = Record.readExpr();\n";
-      for (StringRef Bound : {"Lower", "Upper"}) {
-        OS << "        Item." << Bound
-           << ".Kind = static_cast<OMPAdjustArgsItem::Bound::BoundKind>("
-              "Record.readInt());\n";
-        OS << "        if (Record.readBool()) Item." << Bound
-           << ".E = Record.readExpr();\n";
-        OS << "        Item." << Bound
-           << ".IsSubtraction = Record.readBool();\n";
-      }
-      OS << "        Items.push_back(Item);\n";
-      OS << "      }\n";
-      OS << "      " << getLowerName()
-         << ".push_back(OMPAdjustArgsDescriptor::Create("
-            "Context, AdjustOp, NeedDevicePtrModifier, Items));\n";
-      OS << "    }\n";
-    }
-
-    void writePCHWrite(raw_ostream &OS) const override {
-      OS << "    Record.push_back(SA->" << getLowerName() << "_size());\n";
-      OS << "    for (const OMPAdjustArgsDescriptor *Desc : SA->"
-         << getLowerName() << "()) {\n";
-      OS << "      Record.push_back(Desc->AdjustOp);\n";
-      OS << "      Record.push_back(Desc->NeedDevicePtrModifier);\n";
-      OS << "      Record.push_back(Desc->items().size());\n";
-      OS << "      for (const OMPAdjustArgsItem &Item : Desc->items()) {\n";
-      OS << "        Record.push_back(Item.Kind);\n";
-      OS << "        Record.writeBool(Item.E != nullptr);\n";
-      OS << "        if (Item.E) Record.AddStmt(Item.E);\n";
-      for (StringRef Bound : {"Lower", "Upper"}) {
-        OS << "        Record.push_back(Item." << Bound << ".Kind);\n";
-        OS << "        Record.writeBool(Item." << Bound << ".E != nullptr);\n";
-        OS << "        if (Item." << Bound << ".E) Record.AddStmt(Item."
-           << Bound << ".E);\n";
-        OS << "        Record.writeBool(Item." << Bound << ".IsSubtraction);\n";
-      }
-      OS << "      }\n";
-      OS << "    }\n";
-    }
-
-    void writeASTVisitorTraversal(raw_ostream &OS) const override {
-      OS << "  for (OMPAdjustArgsDescriptor *Desc : A->" << getLowerName()
-         << "())\n";
-      OS << "    for (const OMPAdjustArgsItem &Item : Desc->items()) {\n";
-      for (StringRef E : {"Item.E", "Item.Lower.E", "Item.Upper.E"}) {
-        OS << "      if (" << E << " && !getDerived().TraverseStmt(" << E
-           << "))\n";
-        OS << "        return false;\n";
-      }
-      OS << "    }\n";
-    }
-
-    void writeDumpChildren(raw_ostream &OS) const override {
-      OS << "    for (const OMPAdjustArgsDescriptor *Desc : SA->"
-         << getLowerName() << "())\n";
-      OS << "      for (const OMPAdjustArgsItem &Item : Desc->items()) {\n";
-      for (StringRef E : {"Item.E", "Item.Lower.E", "Item.Upper.E"})
-        OS << "        if (" << E << ") Visit(" << E << ");\n";
-      OS << "      }\n";
     }
   };
 
@@ -1748,12 +1559,6 @@ createArgument(const Record &Arg, StringRef Attr,
     Ptr = std::make_unique<VersionArgument>(Arg, Attr);
   else if (ArgName == "WrappedAttr")
     Ptr = std::make_unique<WrappedAttr>(Arg, Attr);
-  else if (ArgName == "OMPTraitInfoArgument")
-    Ptr = std::make_unique<SimpleArgument>(Arg, Attr, "OMPTraitInfo *");
-  else if (ArgName == "VariadicOMPInteropInfoArgument")
-    Ptr = std::make_unique<VariadicOMPInteropInfoArgument>(Arg, Attr);
-  else if (ArgName == "VariadicOMPAdjustArgsDescriptorArgument")
-    Ptr = std::make_unique<VariadicOMPAdjustArgsDescriptorArgument>(Arg, Attr);
 
   if (!Ptr) {
     // Search in reverse order so that the most-derived type is handled first.

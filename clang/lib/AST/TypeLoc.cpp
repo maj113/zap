@@ -412,9 +412,6 @@ TypeSpecifierType BuiltinTypeLoc::getWrittenTypeSpec() const {
 #include "clang/Basic/SPIRVTypes.def"
   case BuiltinType::BuiltinFn:
   case BuiltinType::IncompleteMatrixIdx:
-  case BuiltinType::ArraySection:
-  case BuiltinType::OMPArrayShaping:
-  case BuiltinType::OMPIterator:
   case BuiltinType::MetaInfo:
     return TST_unspecified;
   }

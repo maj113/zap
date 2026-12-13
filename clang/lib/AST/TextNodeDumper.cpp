@@ -13,7 +13,6 @@
 #include "clang/AST/TextNodeDumper.h"
 #include "clang/AST/APValue.h"
 #include "clang/AST/DeclFriend.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/LocInfoType.h"
 #include "clang/AST/NestedNameSpecifier.h"
@@ -361,27 +360,6 @@ void TextNodeDumper::Visit(const BlockDecl::Capture &C) {
     OS << ' ';
     dumpBareDeclRef(C.getVariable());
   }
-}
-
-void TextNodeDumper::Visit(const OMPClause *C) {
-  if (!C) {
-    ColorScope Color(OS, ShowColors, ASTDumpColor::Null);
-    OS << "<<<NULL>>> OMPClause";
-    return;
-  }
-  {
-    ColorScope Color(OS, ShowColors, ASTDumpColor::Attr);
-    OpenMPClauseKind CKind = C->getClauseKind();
-    StringRef ClauseName(CKind == llvm::omp::Clause::OMPC_update_depend_objects
-                             ? StringRef("UpdateDependObjects")
-                             : llvm::omp::getOpenMPClauseName(CKind));
-    OS << "OMP" << ClauseName.substr(/*Start=*/0, /*N=*/1).upper()
-       << ClauseName.drop_front() << "Clause";
-  }
-  dumpPointer(C);
-  dumpSourceRange(SourceRange(C->getBeginLoc(), C->getEndLoc()));
-  if (C->isImplicit())
-    OS << " <implicit>";
 }
 
 void TextNodeDumper::Visit(const GenericSelectionExpr::ConstAssociation &A) {
@@ -1919,23 +1897,6 @@ void TextNodeDumper::VisitObjCBoolLiteralExpr(const ObjCBoolLiteralExpr *Node) {
   OS << " " << (Node->getValue() ? "__objc_yes" : "__objc_no");
 }
 
-void TextNodeDumper::VisitOMPIteratorExpr(const OMPIteratorExpr *Node) {
-  OS << " ";
-  for (unsigned I = 0, E = Node->numOfIterators(); I < E; ++I) {
-    Visit(Node->getIteratorDecl(I));
-    OS << " = ";
-    const OMPIteratorExpr::IteratorRange Range = Node->getIteratorRange(I);
-    OS << " begin ";
-    Visit(Range.Begin);
-    OS << " end ";
-    Visit(Range.End);
-    if (Range.Step) {
-      OS << " step ";
-      Visit(Range.Step);
-    }
-  }
-}
-
 void TextNodeDumper::VisitConceptSpecializationExpr(
     const ConceptSpecializationExpr *Node) {
   OS << " ";
@@ -2561,60 +2522,6 @@ void TextNodeDumper::VisitPragmaDetectMismatchDecl(
   OS << " \"" << D->getName() << "\" \"" << D->getValue() << "\"";
 }
 
-void TextNodeDumper::VisitOMPExecutableDirective(
-    const OMPExecutableDirective *D) {
-  if (D->isStandaloneDirective())
-    OS << " openmp_standalone_directive";
-}
-
-void TextNodeDumper::VisitOMPDeclareReductionDecl(
-    const OMPDeclareReductionDecl *D) {
-  dumpName(D);
-  dumpType(D->getType());
-  OS << " combiner";
-  dumpPointer(D->getCombiner());
-  if (const auto *Initializer = D->getInitializer()) {
-    OS << " initializer";
-    dumpPointer(Initializer);
-    switch (D->getInitializerKind()) {
-    case OMPDeclareReductionInitKind::Direct:
-      OS << " omp_priv = ";
-      break;
-    case OMPDeclareReductionInitKind::Copy:
-      OS << " omp_priv ()";
-      break;
-    case OMPDeclareReductionInitKind::Call:
-      break;
-    }
-  }
-}
-
-void TextNodeDumper::VisitOMPRequiresDecl(const OMPRequiresDecl *D) {
-  for (const auto *C : D->clauselists()) {
-    AddChild([=] {
-      if (!C) {
-        ColorScope Color(OS, ShowColors, ASTDumpColor::Null);
-        OS << "<<<NULL>>> OMPClause";
-        return;
-      }
-      {
-        ColorScope Color(OS, ShowColors, ASTDumpColor::Attr);
-        StringRef ClauseName(
-            llvm::omp::getOpenMPClauseName(C->getClauseKind()));
-        OS << "OMP" << ClauseName.substr(/*Start=*/0, /*N=*/1).upper()
-           << ClauseName.drop_front() << "Clause";
-      }
-      dumpPointer(C);
-      dumpSourceRange(SourceRange(C->getBeginLoc(), C->getEndLoc()));
-    });
-  }
-}
-
-void TextNodeDumper::VisitOMPCapturedExprDecl(const OMPCapturedExprDecl *D) {
-  dumpName(D);
-  dumpType(D->getType());
-}
-
 void TextNodeDumper::VisitNamespaceDecl(const NamespaceDecl *D) {
   dumpName(D);
   if (D->isInline())
@@ -3139,10 +3046,6 @@ void TextNodeDumper::VisitCompoundStmt(const CompoundStmt *S) {
   VisitStmt(S);
   if (S->hasStoredFPFeatures())
     printFPOptions(S->getStoredFPFeatures());
-}
-
-void TextNodeDumper::VisitOMPCaptureKindAttr(const OMPCaptureKindAttr *A) {
-  OS << " " << llvm::omp::getOpenMPClauseName(A->getCaptureKind());
 }
 
 void TextNodeDumper::VisitEmbedExpr(const EmbedExpr *S) {

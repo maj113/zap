@@ -1252,44 +1252,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (TI.getTriple().isOSDarwin() && TI.getTriple().isSimulatorEnvironment())
     Builder.defineMacro("__APPLE_EMBEDDED_SIMULATOR__", "1");
 
-  // OpenMP definition
-  // OpenMP 2.2:
-  //   In implementations that support a preprocessor, the _OPENMP
-  //   macro name is defined to have the decimal value yyyymm where
-  //   yyyy and mm are the year and the month designations of the
-  //   version of the OpenMP API that the implementation support.
-  if (!LangOpts.OpenMPSimd) {
-    switch (LangOpts.OpenMP) {
-    case 0:
-      break;
-    case 31:
-      Builder.defineMacro("_OPENMP", "201107");
-      break;
-    case 40:
-      Builder.defineMacro("_OPENMP", "201307");
-      break;
-    case 45:
-      Builder.defineMacro("_OPENMP", "201511");
-      break;
-    case 50:
-      Builder.defineMacro("_OPENMP", "201811");
-      break;
-    case 51:
-      Builder.defineMacro("_OPENMP", "202011");
-      break;
-    case 52:
-      Builder.defineMacro("_OPENMP", "202111");
-      break;
-    case 60:
-      Builder.defineMacro("_OPENMP", "202411");
-      break;
-    default: // case 51:
-      // Default version is OpenMP 5.1
-      Builder.defineMacro("_OPENMP", "202011");
-      break;
-    }
-  }
-
   if (TI.hasInt128Type() && LangOpts.CPlusPlus && LangOpts.GNUMode) {
     // For each extended integer type, g++ defines a macro mapping the
     // index of the type (0 in this case) in some list of extended types
@@ -1371,13 +1333,6 @@ void clang::InitializePreprocessor(Preprocessor &PP,
 
   // Install things like __POWERPC__, __GNUC__, etc into the macro table.
   if (InitOpts.UsePredefines) {
-    // FIXME: This will create multiple definitions for most of the predefined
-    // macros. This is not the right way to handle this.
-    if (LangOpts.isTargetDevice() && PP.getAuxTargetInfo())
-      InitializePredefinedMacros(*PP.getAuxTargetInfo(), LangOpts,
-                                 PP.getPreprocessorOpts(), CodeGenOpts,
-                                 Builder);
-
     InitializePredefinedMacros(PP.getTargetInfo(), LangOpts,
                                PP.getPreprocessorOpts(), CodeGenOpts, Builder);
 

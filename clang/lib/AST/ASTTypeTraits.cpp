@@ -19,7 +19,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
 #include "clang/AST/NestedNameSpecifier.h"
-#include "clang/AST/OpenMPClause.h"
 #include "clang/AST/TypeLoc.h"
 
 using namespace clang;
@@ -47,10 +46,6 @@ const ASTNodeKind::KindInfo ASTNodeKind::AllKindInfo[] = {
     {NKI_None, "Type"},
 #define TYPE(DERIVED, BASE) { NKI_##BASE, #DERIVED "Type" },
 #include "clang/AST/TypeNodes.inc"
-    {NKI_None, "OMPClause"},
-#define GEN_CLANG_CLAUSE_CLASS
-#define CLAUSE_CLASS(Enum, Str, Class) {NKI_OMPClause, #Class},
-#include "llvm/Frontend/OpenMP/OMP.inc"
     {NKI_None, "Attr"},
 #define ATTR(A) {NKI_Attr, #A "Attr"},
 #include "clang/Basic/AttrList.inc"
@@ -160,20 +155,6 @@ ASTNodeKind ASTNodeKind::getFromNode(const Type &T) {
    llvm_unreachable("invalid typeloc kind");
  }
 
-ASTNodeKind ASTNodeKind::getFromNode(const OMPClause &C) {
-  switch (C.getClauseKind()) {
-#define GEN_CLANG_CLAUSE_CLASS
-#define CLAUSE_CLASS(Enum, Str, Class)                                         \
-  case llvm::omp::Clause::Enum:                                                \
-    return ASTNodeKind(NKI_##Class);
-#define CLAUSE_NO_CLASS(Enum, Str)                                             \
-  case llvm::omp::Clause::Enum:                                                \
-    llvm_unreachable("unexpected OpenMP clause kind");
-#include "llvm/Frontend/OpenMP/OMP.inc"
-  }
-  llvm_unreachable("invalid omp clause kind");
-}
-
 ASTNodeKind ASTNodeKind::getFromNode(const Attr &A) {
   switch (A.getKind()) {
 #define ATTR(A)                                                                \
@@ -270,8 +251,6 @@ SourceRange DynTypedNode::getSourceRange(bool IncludeQualifier) const {
     return S->getSourceRange();
   if (const TemplateArgumentLoc *TAL = get<TemplateArgumentLoc>())
     return TAL->getSourceRange();
-  if (const auto *C = get<OMPClause>())
-    return SourceRange(C->getBeginLoc(), C->getEndLoc());
   if (const auto *CBS = get<CXXBaseSpecifier>())
     return CBS->getSourceRange();
   if (const auto *A = get<Attr>())

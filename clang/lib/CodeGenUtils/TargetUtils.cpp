@@ -129,8 +129,7 @@ bool requiresAMDGPUProtectedVisibility(const Decl *D,
   if (!HasHiddenVisibility)
     return false;
 
-  return !D->hasAttr<OMPDeclareTargetDeclAttr>() &&
-         D->hasAttr<DeviceKernelAttr>();
+  return D->hasAttr<DeviceKernelAttr>();
 }
 
 } // namespace clang::CodeGenUtils

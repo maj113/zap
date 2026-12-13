@@ -175,9 +175,6 @@ static bool builtinIsSupported(const llvm::StringTable &Strings,
   /* ObjC Unsupported */
   if (!LangOpts.ObjC && BuiltinInfo.Langs == OBJC_LANG)
     return false;
-  /* OpenMP Unsupported */
-  if (!LangOpts.OpenMP && BuiltinInfo.Langs == OMP_LANG)
-    return false;
   /* CPlusPlus Unsupported */
   if (!LangOpts.CPlusPlus && BuiltinInfo.Langs == CXX_LANG)
     return false;

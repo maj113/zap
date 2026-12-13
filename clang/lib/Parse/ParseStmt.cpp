@@ -24,7 +24,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -472,16 +471,6 @@ Retry:
     ProhibitAttributes(GNUAttrs);
     return HandlePragmaCaptured();
 
-  case tok::annot_pragma_openmp:
-    // Prohibit attributes that are not OpenMP attributes, but only before
-    // processing a #pragma omp clause.
-    ProhibitAttributes(CXX11Attrs);
-    ProhibitAttributes(GNUAttrs);
-    [[fallthrough]];
-  case tok::annot_attr_openmp:
-    // Do not prohibit attributes if they were OpenMP attributes.
-    return ParseOpenMPDeclarativeOrExecutableDirective(StmtCtx);
-
   case tok::annot_pragma_ms_pointers_to_members:
     ProhibitAttributes(CXX11Attrs);
     ProhibitAttributes(GNUAttrs);
@@ -709,11 +698,6 @@ StmtResult Parser::ParseLabeledStatement(ParsedAttributes &Attrs,
   assert(Tok.is(tok::identifier) && Tok.getIdentifierInfo() &&
          "Not an identifier!");
 
-  // [OpenMP 5.1] 2.1.3: A stand-alone directive may not be used in place of a
-  // substatement in a selection statement, in place of the loop body in an
-  // iteration statement, or in place of the statement that follows a label.
-  StmtCtx &= ~ParsedStmtContext::AllowStandaloneOpenMPDirectives;
-
   Token IdentTok = Tok;  // Save the whole token.
   ConsumeToken();  // eat the identifier.
 
@@ -785,11 +769,6 @@ StmtResult Parser::ParseLabeledStatement(ParsedAttributes &Attrs,
 StmtResult Parser::ParseCaseStatement(ParsedStmtContext StmtCtx,
                                       bool MissingCase, ExprResult Expr) {
   assert((MissingCase || Tok.is(tok::kw_case)) && "Not a case stmt!");
-
-  // [OpenMP 5.1] 2.1.3: A stand-alone directive may not be used in place of a
-  // substatement in a selection statement, in place of the loop body in an
-  // iteration statement, or in place of the statement that follows a label.
-  StmtCtx &= ~ParsedStmtContext::AllowStandaloneOpenMPDirectives;
 
   // It is very common for code to contain many case statements recursively
   // nested, as in (but usually without indentation):
@@ -935,11 +914,6 @@ StmtResult Parser::ParseCaseStatement(ParsedStmtContext StmtCtx,
 
 StmtResult Parser::ParseDefaultStatement(ParsedStmtContext StmtCtx) {
   assert(Tok.is(tok::kw_default) && "Not a default stmt!");
-
-  // [OpenMP 5.1] 2.1.3: A stand-alone directive may not be used in place of a
-  // substatement in a selection statement, in place of the loop body in an
-  // iteration statement, or in place of the statement that follows a label.
-  StmtCtx &= ~ParsedStmtContext::AllowStandaloneOpenMPDirectives;
 
   SourceLocation DefaultLoc = ConsumeToken();  // eat the 'default'.
 
@@ -2289,12 +2263,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
     // statement immediately in order to close over temporaries correctly.
     ForEachStmt = Actions.ObjC().ActOnObjCForCollectionStmt(
         ForLoc, FirstPart.get(), Collection.get(), T.getCloseLocation());
-  } else {
-    // In OpenMP loop region loop control variable must be captured and be
-    // private. Perform analysis of first part (if any).
-    if (getLangOpts().OpenMP && FirstPart.isUsable()) {
-      Actions.OpenMP().ActOnOpenMPLoopInitialization(ForLoc, FirstPart.get());
-    }
   }
 
   // Set this only right before parsing the body to disallow break/continue in

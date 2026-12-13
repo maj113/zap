@@ -22,7 +22,6 @@
 #include "clang/Basic/AttributeCommonInfo.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/OpenMPKinds.h"
 #include "clang/Basic/Sanitizers.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Support/Compiler.h"
@@ -37,8 +36,6 @@ namespace clang {
 class ASTContext;
 class AttributeCommonInfo;
 class FunctionDecl;
-class OMPAdjustArgsDescriptor;
-class OMPTraitInfo;
 struct StructuralEquivalenceContext;
 
 /// Attr - This represents one attribute.

@@ -279,14 +279,6 @@ static inline unsigned getIDNS(Sema::LookupNameKind NameKind,
     IDNS = Decl::IDNS_ObjCProtocol;
     break;
 
-  case Sema::LookupOMPReductionName:
-    IDNS = Decl::IDNS_OMPReduction;
-    break;
-
-  case Sema::LookupOMPMapperName:
-    IDNS = Decl::IDNS_OMPMapper;
-    break;
-
   case Sema::LookupAnyName:
     IDNS = Decl::IDNS_Ordinary | Decl::IDNS_Tag | Decl::IDNS_Member
       | Decl::IDNS_Using | Decl::IDNS_Namespace | Decl::IDNS_ObjCProtocol

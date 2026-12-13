@@ -44,7 +44,6 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaProxy.h"
 #include "clang/Sema/Template.h"
 #include "clang/Sema/TemplateDeduction.h"
@@ -997,9 +996,6 @@ Sema::ActOnDecompositionDeclarator(Scope *S, Declarator &D,
     S->AddDecl(New);
     CurContext->addHiddenDecl(New);
   }
-
-  if (OpenMP().isInOpenMPDeclareTargetContext())
-    OpenMP().checkDeclIsAllowedInOpenMPTarget(nullptr, New);
 
   return New;
 }
@@ -19779,16 +19775,6 @@ void Sema::MarkVTableUsed(SourceLocation Loc, CXXRecordDecl *Class,
   if (!Class->isDynamicClass() || Class->isDependentContext() ||
       CurContext->isDependentContext() || isUnevaluatedContext())
     return;
-  // Do not mark as used if compiling for the device outside of the target
-  // region.
-  if (TUKind != TU_Prefix && LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice &&
-      !OpenMP().isInOpenMPDeclareTargetContext() &&
-      !OpenMP().isInOpenMPTargetExecutionDirective()) {
-    if (!DefinitionRequired)
-      MarkVirtualMembersReferenced(Loc, Class);
-    return;
-  }
-
   // Try to insert this class into the map.
   LoadExternalVTableUses();
   Class = Class->getCanonicalDecl();

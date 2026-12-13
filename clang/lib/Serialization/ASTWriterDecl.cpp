@@ -16,7 +16,6 @@
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclVisitor.h"
 #include "clang/AST/Expr.h"
-#include "clang/AST/OpenMPClause.h"
 #include "clang/AST/PrettyDeclStackTrace.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Serialization/ASTReader.h"
@@ -169,12 +168,6 @@ namespace clang {
     void VisitObjCCompatibleAliasDecl(ObjCCompatibleAliasDecl *D);
     void VisitObjCPropertyDecl(ObjCPropertyDecl *D);
     void VisitObjCPropertyImplDecl(ObjCPropertyImplDecl *D);
-    void VisitOMPThreadPrivateDecl(OMPThreadPrivateDecl *D);
-    void VisitOMPAllocateDecl(OMPAllocateDecl *D);
-    void VisitOMPRequiresDecl(OMPRequiresDecl *D);
-    void VisitOMPDeclareReductionDecl(OMPDeclareReductionDecl *D);
-    void VisitOMPDeclareMapperDecl(OMPDeclareMapperDecl *D);
-    void VisitOMPCapturedExprDecl(OMPCapturedExprDecl *D);
 
 
     /// Add an Objective-C type parameter list to the given record.
@@ -2345,55 +2338,6 @@ void ASTDeclWriter::VisitRedeclarable(Redeclarable<T> *D) {
   }
 }
 
-void ASTDeclWriter::VisitOMPThreadPrivateDecl(OMPThreadPrivateDecl *D) {
-  Record.writeOMPChildren(D->Data);
-  VisitDecl(D);
-  Code = serialization::DECL_OMP_THREADPRIVATE;
-}
-
-void ASTDeclWriter::VisitOMPAllocateDecl(OMPAllocateDecl *D) {
-  Record.writeOMPChildren(D->Data);
-  VisitDecl(D);
-  Code = serialization::DECL_OMP_ALLOCATE;
-}
-
-void ASTDeclWriter::VisitOMPRequiresDecl(OMPRequiresDecl *D) {
-  Record.writeOMPChildren(D->Data);
-  VisitDecl(D);
-  Code = serialization::DECL_OMP_REQUIRES;
-}
-
-void ASTDeclWriter::VisitOMPDeclareReductionDecl(OMPDeclareReductionDecl *D) {
-  static_assert(DeclContext::NumOMPDeclareReductionDeclBits == 14,
-                "You need to update the serializer after you change the "
-                "NumOMPDeclareReductionDeclBits");
-
-  VisitValueDecl(D);
-  Record.AddSourceLocation(D->getBeginLoc());
-  Record.AddStmt(D->getCombinerIn());
-  Record.AddStmt(D->getCombinerOut());
-  Record.AddStmt(D->getCombiner());
-  Record.AddStmt(D->getInitOrig());
-  Record.AddStmt(D->getInitPriv());
-  Record.AddStmt(D->getInitializer());
-  Record.push_back(llvm::to_underlying(D->getInitializerKind()));
-  Record.AddDeclRef(D->getPrevDeclInScope());
-  Code = serialization::DECL_OMP_DECLARE_REDUCTION;
-}
-
-void ASTDeclWriter::VisitOMPDeclareMapperDecl(OMPDeclareMapperDecl *D) {
-  Record.writeOMPChildren(D->Data);
-  VisitValueDecl(D);
-  Record.AddDeclarationName(D->getVarName());
-  Record.AddDeclRef(D->getPrevDeclInScope());
-  Code = serialization::DECL_OMP_DECLARE_MAPPER;
-}
-
-void ASTDeclWriter::VisitOMPCapturedExprDecl(OMPCapturedExprDecl *D) {
-  VisitVarDecl(D);
-  Code = serialization::DECL_OMP_CAPTUREDEXPR;
-}
-
 //===----------------------------------------------------------------------===//
 // ASTWriter Implementation
 //===----------------------------------------------------------------------===//
@@ -3053,8 +2997,7 @@ static bool isRequiredDecl(const Decl *D, ASTContext &Context,
   // An ObjCMethodDecl is never considered as "required" because its
   // implementation container always is.
 
-  // File scoped assembly or obj-c or OMP declare target implementation must be
-  // seen.
+  // File scoped assembly or obj-c implementation must be seen.
   if (isa<FileScopeAsmDecl, TopLevelStmtDecl, ObjCImplDecl>(D))
     return true;
 

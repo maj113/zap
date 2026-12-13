@@ -17,8 +17,6 @@
 #include "CGCall.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
-#include "CGOpenMPRuntime.h"
-#include "CGOpenMPRuntimeGPU.h"
 #include "CodeGenFunction.h"
 #include "CodeGenPGO.h"
 #include "ConstantEmitter.h"
@@ -421,8 +419,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
 
   if (LangOpts.ObjC)
     createObjCRuntime();
-  if (LangOpts.OpenMP)
-    createOpenMPRuntime();
 
   // Enable TBAA unless it's suppressed. TSan and TySan need TBAA even at O0.
   if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
@@ -497,17 +493,6 @@ void CodeGenModule::createObjCRuntime() {
     return;
   }
   llvm_unreachable("bad runtime kind");
-}
-
-void CodeGenModule::createOpenMPRuntime() {
-  if (!LangOpts.OMPHostIRFile.empty() && !FS->exists(LangOpts.OMPHostIRFile))
-    Diags.Report(diag::err_omp_host_ir_file_not_found)
-        << LangOpts.OMPHostIRFile;
-
-  if (LangOpts.OpenMPSimd)
-    OpenMPRuntime.reset(new CGOpenMPSIMDRuntime(*this));
-  else
-    OpenMPRuntime.reset(new CGOpenMPRuntime(*this));
 }
 
 void CodeGenModule::addReplacement(StringRef Name, llvm::Constant *C) {
@@ -782,8 +767,6 @@ void CodeGenModule::clear() {
   DeferredDeclsToEmit.clear();
   EmittedDeferredDecls.clear();
   DeferredAnnotations.clear();
-  if (OpenMPRuntime)
-    OpenMPRuntime->clear();
 }
 
 void InstrProfStats::reportDiagnostics(DiagnosticsEngine &Diags,
@@ -928,10 +911,6 @@ void CodeGenModule::Release() {
   if (ObjCRuntime)
     if (llvm::Function *ObjCInitFunction = ObjCRuntime->ModuleInitFunction())
       AddGlobalCtor(ObjCInitFunction);
-  if (OpenMPRuntime) {
-    OpenMPRuntime->createOffloadEntriesAndInfoMetadata();
-    OpenMPRuntime->clear();
-  }
   if (PGOReader) {
     getModule().setProfileSummary(
         PGOReader->getSummary(/* UseCS */ false).getMD(VMContext),
@@ -1335,13 +1314,6 @@ void CodeGenModule::Release() {
     getModule().addModuleFlag(llvm::Module::Warning, "winx64-eh-unwind",
                               static_cast<unsigned>(UnwindMode));
 
-  // Indicate whether this Module was compiled with -fopenmp
-  if (getLangOpts().OpenMP && !getLangOpts().OpenMPSimd)
-    getModule().addModuleFlag(llvm::Module::Max, "openmp", LangOpts.OpenMP);
-  if (getLangOpts().OpenMPIsTargetDevice)
-    getModule().addModuleFlag(llvm::Module::Max, "openmp-device",
-                              LangOpts.OpenMP);
-
   if (uint32_t PLevel = Context.getLangOpts().PICLevel) {
     assert(PLevel < 3 && "Invalid PIC Level");
     getModule().setPICLevel(static_cast<llvm::PICLevel::Level>(PLevel));
@@ -1634,19 +1606,6 @@ void CodeGenModule::setGlobalVisibility(llvm::GlobalValue *GV,
   // Set visibility for definitions, and for declarations if requested globally
   // or set explicitly.
   LinkageInfo LV = D->getLinkageAndVisibility();
-
-  // OpenMP declare target variables must be visible to the host so they can
-  // be registered. We require protected visibility unless the variable has
-  // the DT_nohost modifier and does not need to be registered.
-  if (Context.getLangOpts().OpenMP &&
-      Context.getLangOpts().OpenMPIsTargetDevice && isa<VarDecl>(D) &&
-      D->hasAttr<OMPDeclareTargetDeclAttr>() &&
-      D->getAttr<OMPDeclareTargetDeclAttr>()->getDevType() !=
-          OMPDeclareTargetDeclAttr::DT_NoHost &&
-      LV.getVisibility() == HiddenVisibility) {
-    GV->setVisibility(llvm::GlobalValue::ProtectedVisibility);
-    return;
-  }
 
   if (GV->hasDLLExportStorageClass() || GV->hasDLLImportStorageClass()) {
     // Reject incompatible dlllstorage and visibility annotations.
@@ -2853,9 +2812,6 @@ void CodeGenModule::SetFunctionAttributes(GlobalDecl GD, llvm::Function *F,
   if (CodeGenOpts.CallGraphSection)
     createIndirectFunctionTypeMD(FD, F);
 
-  if (getLangOpts().OpenMP && FD->hasAttr<OMPDeclareSimdDeclAttr>())
-    getOpenMPRuntime().emitDeclareSimdFunction(FD, F);
-
   if (CodeGenOpts.InlineMaxStackSize != UINT_MAX)
     F->addFnAttr("inline-max-stacksize", llvm::utostr(CodeGenOpts.InlineMaxStackSize));
 
@@ -3168,10 +3124,6 @@ void CodeGenModule::EmitModuleLinkOptions() {
 }
 
 void CodeGenModule::EmitDeferred() {
-  // Emit deferred declare target declarations.
-  if (getLangOpts().OpenMP && !getLangOpts().OpenMPSimd)
-    getOpenMPRuntime().emitDeferredTargetDecls();
-
   // Emit code for any potentially referenced deferred decls.  Since a
   // previously unused static decl may become used during the generation of code
   // for a static function, iterate until no changes are made.
@@ -3229,10 +3181,6 @@ void CodeGenModule::EmitDeferred() {
 
     // GetAddrOfGlobal may itself cause the declaration to be emitted.
     if (!GV->isDeclaration())
-      continue;
-
-    // If this is OpenMP, check if it is legal to emit this global normally.
-    if (LangOpts.OpenMP && OpenMPRuntime && OpenMPRuntime->emitTargetGlobal(D))
       continue;
 
     // Otherwise, emit the definition and move on to the next one.
@@ -3500,25 +3448,6 @@ bool CodeGenModule::MustBeEmitted(const ValueDecl *Global) {
 }
 
 bool CodeGenModule::MayBeEmittedEagerly(const ValueDecl *Global) {
-  // In an OpenMP compilation Sema may defer a function's diagnostics to the end
-  // of the TU (see Sema::emitDeferredDiags). Emitting it before then would let
-  // code with pending errors reach CodeGen.
-  if (LangOpts.OpenMP && !LangOpts.OpenMPSimd && isa<FunctionDecl>(Global))
-    return false;
-
-  // In OpenMP 5.0 variables and function may be marked as
-  // device_type(host/nohost) and we should not emit them eagerly unless we sure
-  // that they must be emitted on the host/device. To be sure we need to have
-  // seen a declare target with an explicit mentioning of the function, we know
-  // we have if the level of the declare target attribute is -1. Note that we
-  // check somewhere else if we should emit this at all.
-  if (LangOpts.OpenMP >= 50 && !LangOpts.OpenMPSimd) {
-    std::optional<OMPDeclareTargetDeclAttr *> ActiveAttr =
-        OMPDeclareTargetDeclAttr::getActiveAttr(Global);
-    if (!ActiveAttr || (*ActiveAttr)->getLevel() != (unsigned)-1)
-      return false;
-  }
-
   if (const auto *FD = dyn_cast<FunctionDecl>(Global)) {
     if (FD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation)
       // Implicit template instantiations may change linkage if they are later
@@ -3542,14 +3471,6 @@ bool CodeGenModule::MayBeEmittedEagerly(const ValueDecl *Global) {
       return false;
     }
   }
-  // If OpenMP is enabled and threadprivates must be generated like TLS, delay
-  // codegen for global variables, because they may be marked as threadprivate.
-  if (LangOpts.OpenMP && LangOpts.OpenMPUseTLS &&
-      getContext().getTargetInfo().isTLSSupported() && isa<VarDecl>(Global) &&
-      !Global->getType().isConstantStorage(getContext(), false, false) &&
-      !OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(Global))
-    return false;
-
   return true;
 }
 
@@ -3695,25 +3616,6 @@ ConstantAddress CodeGenModule::GetWeakRefReference(const ValueDecl *VD) {
   return ConstantAddress(Aliasee, DeclTy, Alignment);
 }
 
-static bool shouldSkipAliasEmission(const CodeGenModule &CGM,
-                                    const ValueDecl *Global) {
-  const LangOptions &LangOpts = CGM.getLangOpts();
-  if (!LangOpts.OpenMPIsTargetDevice)
-    return false;
-
-  const auto *AA = Global->getAttr<AliasAttr>();
-  GlobalDecl AliaseeGD;
-
-  // Check if the aliasee exists, if the aliasee is not found, skip the alias
-  // emission. This is executed for both the host and device.
-  if (!CGM.lookupRepresentativeDecl(AA->getAliasee(), AliaseeGD))
-    return true;
-
-  const auto *AliaseeDecl = dyn_cast<ValueDecl>(AliaseeGD.getDecl());
-  return !AliaseeDecl ||
-         !OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(AliaseeDecl);
-}
-
 void CodeGenModule::EmitGlobal(GlobalDecl GD) {
   const auto *Global = cast<ValueDecl>(GD.getDecl());
 
@@ -3723,11 +3625,8 @@ void CodeGenModule::EmitGlobal(GlobalDecl GD) {
 
   // If this is an alias definition (which otherwise looks like a declaration)
   // emit it now.
-  if (Global->hasAttr<AliasAttr>()) {
-    if (shouldSkipAliasEmission(*this, Global))
-      return;
+  if (Global->hasAttr<AliasAttr>())
     return EmitAliasDefinition(GD);
-  }
 
   // IFunc like an alias whose value is resolved at runtime by calling resolver.
   if (Global->hasAttr<IFuncAttr>())
@@ -3736,22 +3635,6 @@ void CodeGenModule::EmitGlobal(GlobalDecl GD) {
   // If this is a cpu_dispatch multiversion function, emit the resolver.
   if (Global->hasAttr<CPUDispatchAttr>())
     return emitCPUDispatchDefinition(GD);
-
-  if (LangOpts.OpenMP) {
-    // If this is OpenMP, check if it is legal to emit this global normally.
-    if (OpenMPRuntime && OpenMPRuntime->emitTargetGlobal(GD))
-      return;
-    if (auto *DRD = dyn_cast<OMPDeclareReductionDecl>(Global)) {
-      if (MustBeEmitted(Global))
-        EmitOMPDeclareReduction(DRD);
-      return;
-    }
-    if (auto *DMD = dyn_cast<OMPDeclareMapperDecl>(Global)) {
-      if (MustBeEmitted(Global))
-        EmitOMPDeclareMapper(DMD);
-      return;
-    }
-  }
 
   // Ignore declarations, they will be emitted on their first use.
   if (const auto *FD = dyn_cast<FunctionDecl>(Global)) {
@@ -3784,37 +3667,6 @@ void CodeGenModule::EmitGlobal(GlobalDecl GD) {
     assert(VD->isFileVarDecl() && "Cannot emit local var decl as global.");
     if (VD->isThisDeclarationADefinition() != VarDecl::Definition &&
         !Context.isMSStaticDataMemberInlineDefinition(VD)) {
-      if (LangOpts.OpenMP) {
-        // Emit declaration of the must-be-emitted declare target variable.
-        if (std::optional<OMPDeclareTargetDeclAttr::MapTypeTy> Res =
-                OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(VD)) {
-
-          // If this variable has external storage and doesn't require special
-          // link handling we defer to its canonical definition.
-          if (VD->hasExternalStorage() &&
-              Res != OMPDeclareTargetDeclAttr::MT_Link)
-            return;
-
-          bool UnifiedMemoryEnabled =
-              getOpenMPRuntime().hasRequiresUnifiedSharedMemory();
-          if (*Res == OMPDeclareTargetDeclAttr::MT_Local ||
-              ((*Res == OMPDeclareTargetDeclAttr::MT_To ||
-                *Res == OMPDeclareTargetDeclAttr::MT_Enter) &&
-               !UnifiedMemoryEnabled)) {
-            (void)GetAddrOfGlobalVar(VD);
-          } else {
-            assert(((*Res == OMPDeclareTargetDeclAttr::MT_Link) ||
-                    ((*Res == OMPDeclareTargetDeclAttr::MT_To ||
-                      *Res == OMPDeclareTargetDeclAttr::MT_Enter) &&
-                     UnifiedMemoryEnabled)) &&
-                   "Link clause or to clause with unified memory expected.");
-            (void)getOpenMPRuntime().getAddrOfDeclareTargetVar(VD);
-          }
-
-          return;
-        }
-      }
-
       // If this declaration may have caused an inline variable definition to
       // change linkage, make sure that it's emitted.
       if (Context.getInlineVariableDefinitionKind(VD) ==
@@ -4548,22 +4400,6 @@ llvm::Constant *CodeGenModule::GetOrCreateLLVMFunction(
 
   std::string NameWithoutMultiVersionMangling;
   if (const FunctionDecl *FD = cast_or_null<FunctionDecl>(D)) {
-    // For the device mark the function as one that should be emitted.
-    if (getLangOpts().OpenMPIsTargetDevice && OpenMPRuntime &&
-        !OpenMPRuntime->markAsGlobalTarget(GD) && FD->isDefined() &&
-        !DontDefer && !IsForDefinition) {
-      if (const FunctionDecl *FDDef = FD->getDefinition()) {
-        GlobalDecl GDDef;
-        if (const auto *CD = dyn_cast<CXXConstructorDecl>(FDDef))
-          GDDef = GlobalDecl(CD, GD.getCtorType());
-        else if (const auto *DD = dyn_cast<CXXDestructorDecl>(FDDef))
-          GDDef = GlobalDecl(DD, GD.getDtorType());
-        else
-          GDDef = GlobalDecl(FDDef);
-        EmitGlobal(GDDef);
-      }
-    }
-
     // Any attempts to use a MultiVersion function should result in retrieving
     // the iFunc instead. Name Mangling will handle the rest of the changes.
     if (FD->isMultiVersion()) {
@@ -4918,9 +4754,6 @@ CodeGenModule::GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty,
     if (D && shouldDropDLLAttribute(D, Entry))
       Entry->setDLLStorageClass(llvm::GlobalValue::DefaultStorageClass);
 
-    if (LangOpts.OpenMP && !LangOpts.OpenMPSimd && D)
-      getOpenMPRuntime().registerTargetGlobalVariable(D, Entry);
-
     if (Entry->getValueType() == Ty && Entry->getAddressSpace() == TargetAS)
       return Entry;
 
@@ -4988,9 +4821,6 @@ CodeGenModule::GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty,
 
   // Handle things which are present even on external declarations.
   if (D) {
-    if (LangOpts.OpenMP && !LangOpts.OpenMPSimd)
-      getOpenMPRuntime().registerTargetGlobalVariable(D, GV);
-
     // FIXME: This code is overly simple and should be merged with other global
     // handling.
     GV->setConstant(D->getType().isConstantStorage(getContext(), false, false));
@@ -5242,11 +5072,6 @@ CharUnits CodeGenModule::GetTargetTypeStoreSize(llvm::Type *Ty) const {
 }
 
 LangAS CodeGenModule::GetGlobalVarAddressSpace(const VarDecl *D) {
-  if (LangOpts.OpenMP) {
-    LangAS AS;
-    if (OpenMPRuntime->hasAllocateAttributeForGlobalVar(D, AS))
-      return AS;
-  }
   return getTargetCodeGenInfo().getGlobalVarAddressSpace(*this, D);
 }
 
@@ -5327,12 +5152,6 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
   QualType ASTTy = D->getType();
 
   // TODO(Reflection): add support for consteval-only types.
-
-  // If this is OpenMP device, check if it is legal to emit this global
-  // normally.
-  if (LangOpts.OpenMPIsTargetDevice && OpenMPRuntime &&
-      OpenMPRuntime->emitTargetGlobalVariable(D))
-    return;
 
   llvm::TrackingVH<llvm::Constant> Init;
   bool NeedsGlobalCtor = false;
@@ -5481,12 +5300,7 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
       GV->setConstant(true);
   }
 
-  CharUnits AlignVal = getContext().getDeclAlign(D);
-  // Check for alignment specifed in an 'omp allocate' directive.
-  if (std::optional<CharUnits> AlignValFromAllocate =
-          getOMPAllocateAlignment(D))
-    AlignVal = *AlignValFromAllocate;
-  GV->setAlignment(AlignVal.getAsAlign());
+  GV->setAlignment(getContext().getDeclAlign(D).getAsAlign());
 
   // On Darwin, unlike other Itanium C++ ABI platforms, the thread-wrapper
   // function is only defined alongside the variable, not also alongside
@@ -5836,8 +5650,6 @@ void CodeGenModule::EmitGlobalFunctionDefinition(GlobalDecl GD,
     AddGlobalCtor(Fn, GetPriority(CA));
   if (const DestructorAttr *DA = D->getAttr<DestructorAttr>())
     AddGlobalDtor(Fn, GetPriority(DA), true);
-  if (getLangOpts().OpenMP && D->hasAttr<OMPDeclareTargetDeclAttr>())
-    getOpenMPRuntime().emitDeclareTargetFunction(D, GV);
 }
 
 void CodeGenModule::EmitAliasDefinition(GlobalDecl GD) {
@@ -6877,9 +6689,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     break;
 
   case Decl::FileScopeAsm: {
-    // File-scope asm is ignored during device-side OpenMP compilation.
-    if (LangOpts.OpenMPIsTargetDevice)
-      break;
     auto *AD = cast<FileScopeAsmDecl>(D);
 
     const TargetOptions &TargetOpts = getTarget().getTargetOpts();
@@ -6948,26 +6757,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
 
   case Decl::Export:
     EmitDeclContext(cast<ExportDecl>(D));
-    break;
-
-  case Decl::OMPThreadPrivate:
-    EmitOMPThreadPrivateDecl(cast<OMPThreadPrivateDecl>(D));
-    break;
-
-  case Decl::OMPAllocate:
-    EmitOMPAllocateDecl(cast<OMPAllocateDecl>(D));
-    break;
-
-  case Decl::OMPDeclareReduction:
-    EmitOMPDeclareReduction(cast<OMPDeclareReductionDecl>(D));
-    break;
-
-  case Decl::OMPDeclareMapper:
-    EmitOMPDeclareMapper(cast<OMPDeclareMapperDecl>(D));
-    break;
-
-  case Decl::OMPRequires:
-    EmitOMPRequiresDecl(cast<OMPRequiresDecl>(D));
     break;
 
   case Decl::Typedef:
@@ -7206,25 +6995,6 @@ llvm::Constant *CodeGenModule::GetAddrOfRTTIDescriptor(QualType Ty,
     return ObjCRuntime->GetEHType(Ty);
 
   return getCXXABI().getAddrOfRTTIDescriptor(Ty);
-}
-
-void CodeGenModule::EmitOMPThreadPrivateDecl(const OMPThreadPrivateDecl *D) {
-  // Do not emit threadprivates in simd-only mode.
-  if (LangOpts.OpenMP && LangOpts.OpenMPSimd)
-    return;
-  for (auto RefExpr : D->varlist()) {
-    auto *VD = cast<VarDecl>(cast<DeclRefExpr>(RefExpr)->getDecl());
-    bool PerformInit =
-        VD->getAnyInitializer() &&
-        !VD->getAnyInitializer()->isConstantInitializer(getContext());
-
-    Address Addr(GetAddrOfGlobalVar(VD),
-                 getTypes().ConvertTypeForMem(VD->getType()),
-                 getContext().getDeclAlign(VD));
-    if (auto InitFunction = getOpenMPRuntime().emitThreadPrivateVarDefinition(
-            VD, Addr, RefExpr->getBeginLoc(), PerformInit))
-      CXXGlobalInits.push_back(InitFunction);
-  }
 }
 
 llvm::Metadata *CodeGenModule::CreateMetadataIdentifierImpl(
