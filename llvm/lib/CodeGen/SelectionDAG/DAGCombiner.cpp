@@ -511,16 +511,11 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
     SDValue visitMHISTOGRAM(SDNode *N);
     SDValue visitPARTIAL_REDUCE_MLA(SDNode *N);
     SDValue visitLOOP_DEPENDENCE_MASK(SDNode *N);
-    SDValue visitVPGATHER(SDNode *N);
-    SDValue visitVPSCATTER(SDNode *N);
-    SDValue visitVP_STRIDED_LOAD(SDNode *N);
-    SDValue visitVP_STRIDED_STORE(SDNode *N);
     SDValue visitFP_TO_FP16(SDNode *N);
     SDValue visitFP16_TO_FP(SDNode *N);
     SDValue visitFP_TO_BF16(SDNode *N);
     SDValue visitBF16_TO_FP(SDNode *N);
     SDValue visitVECREDUCE(SDNode *N);
-    SDValue visitVPOp(SDNode *N);
     SDValue visitGET_FPENV_MEM(SDNode *N);
     SDValue visitSET_FPENV_MEM(SDNode *N);
 
@@ -2100,9 +2095,6 @@ SDValue DAGCombiner::visit(SDNode *N) {
   case ISD::VECREDUCE_FMINIMUM:
   case ISD::VECREDUCE_FMAXIMUMNUM:
   case ISD::VECREDUCE_FMINIMUMNUM:  return visitVECREDUCE(N);
-#define BEGIN_REGISTER_VP_SDNODE(SDOPC, ...) case ISD::SDOPC:
-#include "llvm/IR/VPIntrinsics.def"
-    return visitVPOp(N);
   }
   // clang-format on
   return SDValue();
@@ -13907,37 +13899,6 @@ bool refineIndexType(SDValue &Index, ISD::MemIndexType &IndexType, EVT DataVT,
   return false;
 }
 
-SDValue DAGCombiner::visitVPSCATTER(SDNode *N) {
-  VPScatterSDNode *MSC = cast<VPScatterSDNode>(N);
-  SDValue Mask = MSC->getMask();
-  SDValue Chain = MSC->getChain();
-  SDValue Index = MSC->getIndex();
-  SDValue Scale = MSC->getScale();
-  SDValue StoreVal = MSC->getValue();
-  SDValue BasePtr = MSC->getBasePtr();
-  SDValue VL = MSC->getVectorLength();
-  ISD::MemIndexType IndexType = MSC->getIndexType();
-  SDLoc DL(N);
-
-  // Zap scatters with a zero mask.
-  if (ISD::isConstantSplatVectorAllZeros(Mask.getNode()))
-    return Chain;
-
-  if (refineUniformBase(BasePtr, Index, MSC->isIndexScaled(), DAG, DL)) {
-    SDValue Ops[] = {Chain, StoreVal, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getScatterVP(DAG.getVTList(MVT::Other), MSC->getMemoryVT(),
-                            DL, Ops, MSC->getMemOperand(), IndexType);
-  }
-
-  if (refineIndexType(Index, IndexType, StoreVal.getValueType(), DAG)) {
-    SDValue Ops[] = {Chain, StoreVal, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getScatterVP(DAG.getVTList(MVT::Other), MSC->getMemoryVT(),
-                            DL, Ops, MSC->getMemOperand(), IndexType);
-  }
-
-  return SDValue();
-}
-
 SDValue DAGCombiner::visitMSCATTER(SDNode *N) {
   MaskedScatterSDNode *MSC = cast<MaskedScatterSDNode>(N);
   SDValue Mask = MSC->getMask();
@@ -14112,21 +14073,6 @@ SDValue DAGCombiner::visitMSTORE(SDNode *N) {
   return SDValue();
 }
 
-SDValue DAGCombiner::visitVP_STRIDED_STORE(SDNode *N) {
-  auto *SST = cast<VPStridedStoreSDNode>(N);
-  EVT EltVT = SST->getValue().getValueType().getVectorElementType();
-  // Combine strided stores with unit-stride to a regular VP store.
-  if (auto *CStride = dyn_cast<ConstantSDNode>(SST->getStride());
-      CStride && CStride->getZExtValue() == EltVT.getStoreSize()) {
-    return DAG.getStoreVP(SST->getChain(), SDLoc(N), SST->getValue(),
-                          SST->getBasePtr(), SST->getOffset(), SST->getMask(),
-                          SST->getVectorLength(), SST->getMemoryVT(),
-                          SST->getMemOperand(), SST->getAddressingMode(),
-                          SST->isTruncatingStore(), SST->isCompressingStore());
-  }
-  return SDValue();
-}
-
 SDValue DAGCombiner::visitVECTOR_COMPRESS(SDNode *N) {
   SDLoc DL(N);
   SDValue Vec = N->getOperand(0);
@@ -14171,34 +14117,6 @@ SDValue DAGCombiner::visitVECTOR_COMPRESS(SDNode *N) {
       Ops.push_back(Val);
     }
     return DAG.getBuildVector(VecVT, DL, Ops);
-  }
-
-  return SDValue();
-}
-
-SDValue DAGCombiner::visitVPGATHER(SDNode *N) {
-  VPGatherSDNode *MGT = cast<VPGatherSDNode>(N);
-  SDValue Mask = MGT->getMask();
-  SDValue Chain = MGT->getChain();
-  SDValue Index = MGT->getIndex();
-  SDValue Scale = MGT->getScale();
-  SDValue BasePtr = MGT->getBasePtr();
-  SDValue VL = MGT->getVectorLength();
-  ISD::MemIndexType IndexType = MGT->getIndexType();
-  SDLoc DL(N);
-
-  if (refineUniformBase(BasePtr, Index, MGT->isIndexScaled(), DAG, DL)) {
-    SDValue Ops[] = {Chain, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getGatherVP(
-        DAG.getVTList(N->getValueType(0), MVT::Other), MGT->getMemoryVT(), DL,
-        Ops, MGT->getMemOperand(), IndexType);
-  }
-
-  if (refineIndexType(Index, IndexType, N->getValueType(0), DAG)) {
-    SDValue Ops[] = {Chain, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getGatherVP(
-        DAG.getVTList(N->getValueType(0), MVT::Other), MGT->getMemoryVT(), DL,
-        Ops, MGT->getMemOperand(), IndexType);
   }
 
   return SDValue();
@@ -14312,21 +14230,19 @@ SDValue DAGCombiner::visitPARTIAL_REDUCE_MLA(SDNode *N) {
 // partial_reduce_*mla(acc, sel(p, mul(*ext(a), splat(C)), splat(0)), splat(1))
 // -> partial_reduce_*mla(acc, sel(p, a, splat(0)), splat(C))
 //
-// `sel` could either be VSELECT or VP_MERGE.
+// `sel` is a VSELECT.
 SDValue DAGCombiner::foldPartialReduceMLAMulOp(SDNode *N) {
   SDLoc DL(N);
   auto *Context = DAG.getContext();
   SDValue Tmp;
   SDValue Acc = N->getOperand(0);
   SDValue Op1 = N->getOperand(1);
-  SDValue OrigOp1 = Op1;
   SDValue Op2 = N->getOperand(2);
   unsigned Opc = Op1->getOpcode();
 
-  // Handle predication by moving the VSELECT / VP_MERGE into the operand of the
-  // MUL.
+  // Handle predication by moving the VSELECT into the operand of the MUL.
   SDValue Pred;
-  if ((Opc == ISD::VSELECT || Opc == ISD::VP_MERGE) &&
+  if (Opc == ISD::VSELECT &&
       (isZeroOrZeroSplat(Op1->getOperand(2)) ||
        isZeroOrZeroSplatFP(Op1->getOperand(2)))) {
     Pred = Op1->getOperand(0);
@@ -14392,11 +14308,7 @@ SDValue DAGCombiner::foldPartialReduceMLAMulOp(SDNode *N) {
       EVT OpVT = Op.getValueType();
       SDValue Zero = OpVT.isFloatingPoint() ? DAG.getConstantFP(0.0, DL, OpVT)
                                             : DAG.getConstant(0, DL, OpVT);
-      if (OrigOp1.getOpcode() == ISD::VP_MERGE)
-        Op = DAG.getNode(ISD::VP_MERGE, DL, OpVT, Pred, Op, Zero,
-                         OrigOp1.getOperand(3));
-      else
-        Op = DAG.getSelect(DL, OpVT, Pred, Op, Zero);
+      Op = DAG.getSelect(DL, OpVT, Pred, Op, Zero);
       OtherOp = DAG.getFreeze(OtherOp);
     }
   };
@@ -14571,22 +14483,6 @@ SDValue DAGCombiner::visitLOOP_DEPENDENCE_MASK(SDNode *N) {
       VT.getVectorElementCount() == ElementCount::getFixed(1))
     return DAG.getBoolConstant(true, DL, VT, VT);
 
-  return SDValue();
-}
-
-SDValue DAGCombiner::visitVP_STRIDED_LOAD(SDNode *N) {
-  auto *SLD = cast<VPStridedLoadSDNode>(N);
-  EVT EltVT = SLD->getValueType(0).getVectorElementType();
-  // Combine strided loads with unit-stride to a regular VP load.
-  if (auto *CStride = dyn_cast<ConstantSDNode>(SLD->getStride());
-      CStride && CStride->getZExtValue() == EltVT.getStoreSize()) {
-    SDValue NewLd = DAG.getLoadVP(
-        SLD->getAddressingMode(), SLD->getExtensionType(), SLD->getValueType(0),
-        SDLoc(N), SLD->getChain(), SLD->getBasePtr(), SLD->getOffset(),
-        SLD->getMask(), SLD->getVectorLength(), SLD->getMemoryVT(),
-        SLD->getMemOperand(), SLD->isExpandingLoad());
-    return CombineTo(N, NewLd, NewLd.getValue(1));
-  }
   return SDValue();
 }
 
@@ -30790,57 +30686,6 @@ SDValue DAGCombiner::visitVECREDUCE(SDNode *N) {
                               N0.getOperand(0));
     return DAG.getNode(N0.getOpcode(), SDLoc(N), N->getValueType(0), Red);
   }
-  return SDValue();
-}
-
-SDValue DAGCombiner::visitVPOp(SDNode *N) {
-
-  if (N->getOpcode() == ISD::VP_GATHER)
-    if (SDValue SD = visitVPGATHER(N))
-      return SD;
-
-  if (N->getOpcode() == ISD::VP_SCATTER)
-    if (SDValue SD = visitVPSCATTER(N))
-      return SD;
-
-  if (N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD)
-    if (SDValue SD = visitVP_STRIDED_LOAD(N))
-      return SD;
-
-  if (N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_STORE)
-    if (SDValue SD = visitVP_STRIDED_STORE(N))
-      return SD;
-
-  // VP operations in which all vector elements are disabled - either by
-  // determining that the mask is all false or that the EVL is 0 - can be
-  // eliminated.
-  bool AreAllEltsDisabled = false;
-  if (auto EVLIdx = ISD::getVPExplicitVectorLengthIdx(N->getOpcode()))
-    AreAllEltsDisabled |= isNullConstant(N->getOperand(*EVLIdx));
-  if (auto MaskIdx = ISD::getVPMaskIdx(N->getOpcode()))
-    AreAllEltsDisabled |=
-        ISD::isConstantSplatVectorAllZeros(N->getOperand(*MaskIdx).getNode());
-
-  // This is the only generic VP combine we support for now.
-  if (!AreAllEltsDisabled)
-    return SDValue();
-
-  // Binary operations can be replaced by UNDEF.
-  if (ISD::isVPBinaryOp(N->getOpcode()))
-    return DAG.getUNDEF(N->getValueType(0));
-
-  // VP Memory operations can be replaced by either the chain (stores) or the
-  // chain + undef (loads).
-  if (const auto *MemSD = dyn_cast<MemSDNode>(N)) {
-    if (MemSD->writeMem())
-      return MemSD->getChain();
-    return CombineTo(N, DAG.getUNDEF(N->getValueType(0)), MemSD->getChain());
-  }
-
-  // Reduction operations return the start operand when no elements are active.
-  if (ISD::isVPReduction(N->getOpcode()))
-    return N->getOperand(0);
-
   return SDValue();
 }
 

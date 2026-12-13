@@ -667,12 +667,6 @@ std::string SDNode::getOperationName(const SelectionDAG *G) const {
     return "masked_urem";
   case ISD::MASKED_SREM:
     return "masked_srem";
-
-    // Vector Predication
-#define BEGIN_REGISTER_VP_SDNODE(SDID, LEGALARG, NAME, ...)                    \
-  case ISD::SDID:                                                              \
-    return #NAME;
-#include "llvm/IR/VPIntrinsics.def"
   }
 }
 

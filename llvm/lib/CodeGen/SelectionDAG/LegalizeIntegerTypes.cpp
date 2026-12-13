@@ -72,16 +72,11 @@ void DAGTypeLegalizer::PromoteIntegerResult(SDNode *N, unsigned ResNo) {
   case ISD::CTTZ:        Res = PromoteIntRes_CTTZ(N); break;
   case ISD::CTTZ_ELTS_ZERO_POISON:
   case ISD::CTTZ_ELTS:
-  case ISD::VP_CTTZ_ELTS_ZERO_POISON:
-  case ISD::VP_CTTZ_ELTS:
-    Res = PromoteIntRes_VP_CttzElements(N);
+    Res = PromoteIntRes_CttzElements(N);
     break;
   case ISD::EXTRACT_VECTOR_ELT:
                          Res = PromoteIntRes_EXTRACT_VECTOR_ELT(N); break;
   case ISD::LOAD:        Res = PromoteIntRes_LOAD(cast<LoadSDNode>(N)); break;
-  case ISD::VP_LOAD:
-    Res = PromoteIntRes_VP_LOAD(cast<VPLoadSDNode>(N));
-    break;
   case ISD::MLOAD:       Res = PromoteIntRes_MLOAD(cast<MaskedLoadSDNode>(N));
     break;
   case ISD::MGATHER:     Res = PromoteIntRes_MGATHER(cast<MaskedGatherSDNode>(N));
@@ -91,7 +86,6 @@ void DAGTypeLegalizer::PromoteIntegerResult(SDNode *N, unsigned ResNo) {
     break;
   case ISD::SELECT:
   case ISD::VSELECT:
-  case ISD::VP_MERGE:
     Res = PromoteIntRes_Select(N);
     break;
   case ISD::SELECT_CC:   Res = PromoteIntRes_SELECT_CC(N); break;
@@ -206,16 +200,12 @@ void DAGTypeLegalizer::PromoteIntegerResult(SDNode *N, unsigned ResNo) {
   case ISD::AVGCEILS:
   case ISD::AVGFLOORS:
   case ISD::SDIV:
-  case ISD::SREM:
-  case ISD::VP_SDIV:
-  case ISD::VP_SREM:      Res = PromoteIntRes_SExtIntBinOp(N); break;
+  case ISD::SREM:         Res = PromoteIntRes_SExtIntBinOp(N); break;
 
   case ISD::AVGCEILU:
   case ISD::AVGFLOORU:
   case ISD::UDIV:
-  case ISD::UREM:
-  case ISD::VP_UDIV:
-  case ISD::VP_UREM:     Res = PromoteIntRes_ZExtIntBinOp(N); break;
+  case ISD::UREM:        Res = PromoteIntRes_ZExtIntBinOp(N); break;
 
   case ISD::UMIN:
   case ISD::UMAX:
@@ -306,18 +296,6 @@ void DAGTypeLegalizer::PromoteIntegerResult(SDNode *N, unsigned ResNo) {
   case ISD::VECREDUCE_UMAX:
   case ISD::VECREDUCE_UMIN:
     Res = PromoteIntRes_VECREDUCE(N);
-    break;
-
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
-    Res = PromoteIntRes_VP_REDUCE(N);
     break;
 
   case ISD::LOOP_DEPENDENCE_WAR_MASK:
@@ -815,7 +793,7 @@ SDValue DAGTypeLegalizer::PromoteIntRes_CTTZ(SDNode *N) {
   return DAG.getNode(NewOpc, dl, NVT, Op);
 }
 
-SDValue DAGTypeLegalizer::PromoteIntRes_VP_CttzElements(SDNode *N) {
+SDValue DAGTypeLegalizer::PromoteIntRes_CttzElements(SDNode *N) {
   SDLoc DL(N);
   EVT NewVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
   return DAG.getNode(N->getOpcode(), DL, NewVT, N->ops());
@@ -942,8 +920,8 @@ SDValue DAGTypeLegalizer::PromoteIntRes_INT_EXTEND(SDNode *N) {
     assert(Res.getValueType().bitsLE(NVT) && "Extension doesn't make sense!");
 
     // If the result and operand types are the same after promotion, simplify
-    // to an in-register extension. Unless this is a VP_*_EXTEND.
-    if (NVT == Res.getValueType() && N->getNumOperands() == 1) {
+    // to an in-register extension.
+    if (NVT == Res.getValueType()) {
       // The high bits are not guaranteed to be anything.  Insert an extend.
       if (N->getOpcode() == ISD::SIGN_EXTEND)
         return DAG.getNode(ISD::SIGN_EXTEND_INREG, dl, NVT, Res,
@@ -968,23 +946,6 @@ SDValue DAGTypeLegalizer::PromoteIntRes_LOAD(LoadSDNode *N) {
   SDValue Res = DAG.getExtLoad(ExtType, dl, NVT, N->getChain(), N->getBasePtr(),
                                N->getMemoryVT(), N->getMemOperand());
 
-  // Legalize the chain result - switch anything that used the old chain to
-  // use the new one.
-  ReplaceValueWith(SDValue(N, 1), Res.getValue(1));
-  return Res;
-}
-
-SDValue DAGTypeLegalizer::PromoteIntRes_VP_LOAD(VPLoadSDNode *N) {
-  assert(!N->isIndexed() && "Indexed vp_load during type legalization!");
-  EVT NVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
-  ISD::LoadExtType ExtType = (N->getExtensionType() == ISD::NON_EXTLOAD)
-                                 ? ISD::EXTLOAD
-                                 : N->getExtensionType();
-  SDLoc dl(N);
-  SDValue Res =
-      DAG.getExtLoadVP(ExtType, dl, NVT, N->getChain(), N->getBasePtr(),
-                       N->getMask(), N->getVectorLength(), N->getMemoryVT(),
-                       N->getMemOperand(), N->isExpandingLoad());
   // Legalize the chain result - switch anything that used the old chain to
   // use the new one.
   ReplaceValueWith(SDValue(N, 1), Res.getValue(1));
@@ -1355,11 +1316,8 @@ SDValue DAGTypeLegalizer::PromoteIntRes_Select(SDNode *N) {
   SDValue LHS = GetPromotedInteger(N->getOperand(1));
   SDValue RHS = GetPromotedInteger(N->getOperand(2));
 
-  unsigned Opcode = N->getOpcode();
-  if (Opcode == ISD::VP_MERGE)
-    return DAG.getNode(Opcode, SDLoc(N), LHS.getValueType(), Mask, LHS, RHS,
-                       N->getOperand(3));
-  return DAG.getNode(Opcode, SDLoc(N), LHS.getValueType(), Mask, LHS, RHS);
+  return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), Mask, LHS,
+                     RHS);
 }
 
 SDValue DAGTypeLegalizer::PromoteIntRes_SELECT_CC(SDNode *N) {
@@ -1459,31 +1417,14 @@ SDValue DAGTypeLegalizer::PromoteIntRes_SExtIntBinOp(SDNode *N) {
   // Sign extend the input.
   SDValue LHS = SExtPromotedInteger(N->getOperand(0));
   SDValue RHS = SExtPromotedInteger(N->getOperand(1));
-  if (N->getNumOperands() == 2)
-    return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), LHS, RHS);
-  assert(N->getNumOperands() == 4 && "Unexpected number of operands!");
-  assert((N->getOpcode() == ISD::VP_SDIV || N->getOpcode() == ISD::VP_SREM) &&
-         "Expected VP opcode");
-  SDValue Mask = N->getOperand(2);
-  SDValue EVL = N->getOperand(3);
-  return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), LHS, RHS,
-                     Mask, EVL);
+  return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), LHS, RHS);
 }
 
 SDValue DAGTypeLegalizer::PromoteIntRes_ZExtIntBinOp(SDNode *N) {
   // Zero extend the input.
   SDValue LHS = ZExtPromotedInteger(N->getOperand(0));
   SDValue RHS = ZExtPromotedInteger(N->getOperand(1));
-  if (N->getNumOperands() == 2)
-    return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), LHS, RHS);
-  assert(N->getNumOperands() == 4 && "Unexpected number of operands!");
-  assert((N->getOpcode() == ISD::VP_UDIV || N->getOpcode() == ISD::VP_UREM) &&
-         "Expected VP opcode");
-  // Zero extend the input.
-  SDValue Mask = N->getOperand(2);
-  SDValue EVL = N->getOperand(3);
-  return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), LHS, RHS,
-                     Mask, EVL);
+  return DAG.getNode(N->getOpcode(), SDLoc(N), LHS.getValueType(), LHS, RHS);
 }
 
 SDValue DAGTypeLegalizer::PromoteIntRes_ZExtMaskedIntBinOp(SDNode *N) {
@@ -2038,9 +1979,6 @@ bool DAGTypeLegalizer::PromoteIntegerOperand(SDNode *N, unsigned OpNo) {
   case ISD::STRICT_SINT_TO_FP: Res = PromoteIntOp_STRICT_SINT_TO_FP(N); break;
   case ISD::STORE:        Res = PromoteIntOp_STORE(cast<StoreSDNode>(N),
                                                    OpNo); break;
-  case ISD::VP_STORE:
-    Res = PromoteIntOp_VP_STORE(cast<VPStoreSDNode>(N), OpNo);
-    break;
   case ISD::MSTORE:       Res = PromoteIntOp_MSTORE(cast<MaskedStoreSDNode>(N),
                                                     OpNo); break;
   case ISD::MLOAD:        Res = PromoteIntOp_MLOAD(cast<MaskedLoadSDNode>(N),
@@ -2105,28 +2043,10 @@ bool DAGTypeLegalizer::PromoteIntegerOperand(SDNode *N, unsigned OpNo) {
   case ISD::VECREDUCE_SMIN:
   case ISD::VECREDUCE_UMAX:
   case ISD::VECREDUCE_UMIN: Res = PromoteIntOp_VECREDUCE(N); break;
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
-    Res = PromoteIntOp_VP_REDUCE(N, OpNo);
-    break;
 
   case ISD::SET_ROUNDING: Res = PromoteIntOp_SET_ROUNDING(N); break;
   case ISD::WRITE_REGISTER:
     Res = PromoteIntOp_WRITE_REGISTER(N, OpNo);
-    break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-  case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-    Res = PromoteIntOp_VP_STRIDED(N, OpNo);
-    break;
-  case ISD::EXPERIMENTAL_VP_SPLICE:
-    Res = PromoteIntOp_VP_SPLICE(N, OpNo);
     break;
   case ISD::EXPERIMENTAL_VECTOR_HISTOGRAM:
     Res = PromoteIntOp_VECTOR_HISTOGRAM(N, OpNo);
@@ -2586,19 +2506,6 @@ SDValue DAGTypeLegalizer::PromoteIntOp_STORE(StoreSDNode *N, unsigned OpNo){
                            N->getMemoryVT(), N->getMemOperand());
 }
 
-SDValue DAGTypeLegalizer::PromoteIntOp_VP_STORE(VPStoreSDNode *N,
-                                                unsigned OpNo) {
-
-  assert(OpNo == 1 && "Unexpected operand for promotion");
-  assert(!N->isIndexed() && "expecting unindexed vp_store!");
-
-  SDValue DataOp = GetPromotedInteger(N->getValue());
-  return DAG.getTruncStoreVP(N->getChain(), SDLoc(N), DataOp, N->getBasePtr(),
-                             N->getMask(), N->getVectorLength(),
-                             N->getMemoryVT(), N->getMemOperand(),
-                             N->isCompressingStore());
-}
-
 SDValue DAGTypeLegalizer::PromoteIntOp_MSTORE(MaskedStoreSDNode *N,
                                               unsigned OpNo) {
   SDValue DataOp = N->getValue();
@@ -2825,21 +2732,12 @@ static unsigned getExtendForIntVecReduction(SDNode *N) {
   case ISD::VECREDUCE_AND:
   case ISD::VECREDUCE_OR:
   case ISD::VECREDUCE_XOR:
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
     return ISD::ANY_EXTEND;
   case ISD::VECREDUCE_SMAX:
   case ISD::VECREDUCE_SMIN:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
     return ISD::SIGN_EXTEND;
   case ISD::VECREDUCE_UMAX:
   case ISD::VECREDUCE_UMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
     return ISD::ZERO_EXTEND;
   }
 }
@@ -2921,38 +2819,6 @@ SDValue DAGTypeLegalizer::PromoteIntOp_VECREDUCE(SDNode *N) {
   return DAG.getNode(ISD::TRUNCATE, dl, ResVT, Reduce);
 }
 
-SDValue DAGTypeLegalizer::PromoteIntOp_VP_REDUCE(SDNode *N, unsigned OpNo) {
-  SDLoc DL(N);
-  SDValue Op = N->getOperand(OpNo);
-  SmallVector<SDValue, 4> NewOps(N->ops());
-
-  if (OpNo == 2) { // Mask
-    // Update in place.
-    NewOps[2] = PromoteTargetBoolean(Op, N->getOperand(1).getValueType());
-    return SDValue(DAG.UpdateNodeOperands(N, NewOps), 0);
-  }
-
-  assert(OpNo == 1 && "Unexpected operand for promotion");
-
-  Op = PromoteIntOpVectorReduction(N, Op);
-
-  NewOps[OpNo] = Op;
-
-  EVT VT = N->getValueType(0);
-  EVT EltVT = Op.getValueType().getScalarType();
-
-  if (VT.bitsGE(EltVT))
-    return DAG.getNode(N->getOpcode(), SDLoc(N), VT, NewOps);
-
-  // Result size must be >= element/start-value size. If this is not the case
-  // after promotion, also promote both the start value and result type and
-  // then truncate.
-  NewOps[0] =
-      DAG.getNode(getExtendForIntVecReduction(N), DL, EltVT, N->getOperand(0));
-  SDValue Reduce = DAG.getNode(N->getOpcode(), DL, EltVT, NewOps);
-  return DAG.getNode(ISD::TRUNCATE, DL, VT, Reduce);
-}
-
 SDValue DAGTypeLegalizer::PromoteIntOp_SET_ROUNDING(SDNode *N) {
   SDValue Op = ZExtPromotedInteger(N->getOperand(1));
   return SDValue(DAG.UpdateNodeOperands(N, N->getOperand(0), Op), 0);
@@ -2965,36 +2831,6 @@ SDValue DAGTypeLegalizer::PromoteIntOp_WRITE_REGISTER(SDNode *N,
       "cannot use llvm.write_register with illegal type", Fn,
       N->getDebugLoc()));
   return N->getOperand(0);
-}
-
-SDValue DAGTypeLegalizer::PromoteIntOp_VP_STRIDED(SDNode *N, unsigned OpNo) {
-  assert((N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD && OpNo == 3) ||
-         (N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_STORE && OpNo == 4));
-
-  SmallVector<SDValue, 8> NewOps(N->ops());
-  NewOps[OpNo] = SExtPromotedInteger(N->getOperand(OpNo));
-  SDNode *Res = DAG.UpdateNodeOperands(N, NewOps);
-  if (Res == N)
-    return SDValue(Res, 0);
-
-  // Update triggered CSE, do our own replacement since caller can't.
-  ReplaceValueWith(SDValue(N, 0), SDValue(Res, 0));
-  ReplaceValueWith(SDValue(N, 1), SDValue(Res, 1));
-  return SDValue();
-}
-
-SDValue DAGTypeLegalizer::PromoteIntOp_VP_SPLICE(SDNode *N, unsigned OpNo) {
-  SmallVector<SDValue, 6> NewOps(N->ops());
-
-  if (OpNo == 2) { // Offset operand
-    NewOps[OpNo] = SExtPromotedInteger(N->getOperand(OpNo));
-    return SDValue(DAG.UpdateNodeOperands(N, NewOps), 0);
-  }
-
-  assert((OpNo == 4 || OpNo == 5) && "Unexpected operand for promotion");
-
-  NewOps[OpNo] = ZExtPromotedInteger(N->getOperand(OpNo));
-  return SDValue(DAG.UpdateNodeOperands(N, NewOps), 0);
 }
 
 SDValue DAGTypeLegalizer::PromoteIntOp_VECTOR_HISTOGRAM(SDNode *N,
@@ -5768,10 +5604,6 @@ bool DAGTypeLegalizer::ExpandIntegerOperand(SDNode *N, unsigned OpNo) {
   case ISD::UCMP:              Res = ExpandIntOp_CMP(N); break;
 
   case ISD::ATOMIC_STORE:      Res = ExpandIntOp_ATOMIC_STORE(N); break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-  case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-    Res = ExpandIntOp_VP_STRIDED(N, OpNo);
-    break;
   case ISD::WRITE_REGISTER:
     Res = ExpandIntOp_WRITE_REGISTER(N, OpNo);
     break;
@@ -6157,17 +5989,6 @@ SDValue DAGTypeLegalizer::ExpandIntOp_ATOMIC_STORE(SDNode *N) {
                     N->getOperand(0), N->getOperand(2), N->getOperand(1),
                     cast<AtomicSDNode>(N)->getMemOperand());
   return Swap.getValue(1);
-}
-
-SDValue DAGTypeLegalizer::ExpandIntOp_VP_STRIDED(SDNode *N, unsigned OpNo) {
-  assert((N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD && OpNo == 3) ||
-         (N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_STORE && OpNo == 4));
-
-  SDValue Hi; // The upper half is dropped out.
-  SmallVector<SDValue, 8> NewOps(N->ops());
-  GetExpandedInteger(NewOps[OpNo], NewOps[OpNo], Hi);
-
-  return SDValue(DAG.UpdateNodeOperands(N, NewOps), 0);
 }
 
 SDValue DAGTypeLegalizer::ExpandIntOp_WRITE_REGISTER(SDNode *N, unsigned OpNo) {
@@ -6571,16 +6392,6 @@ SDValue DAGTypeLegalizer::PromoteIntRes_VECREDUCE(SDNode *N) {
   SDLoc dl(N);
   EVT NVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
   return DAG.getNode(N->getOpcode(), dl, NVT, N->ops());
-}
-
-SDValue DAGTypeLegalizer::PromoteIntRes_VP_REDUCE(SDNode *N) {
-  // The VP_REDUCE result size may be larger than the element size, so we can
-  // simply change the result type. However the start value and result must be
-  // the same.
-  SDLoc DL(N);
-  SDValue Start = PromoteIntOpVectorReduction(N, N->getOperand(0));
-  return DAG.getNode(N->getOpcode(), DL, Start.getValueType(), Start,
-                     N->getOperand(1), N->getOperand(2), N->getOperand(3));
 }
 
 SDValue DAGTypeLegalizer::PromoteIntRes_READ_REGISTER(SDNode *N) {

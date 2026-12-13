@@ -1524,8 +1524,7 @@ void DAGTypeLegalizer::SplitVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::AssertZext:   SplitVecRes_AssertZext(N, Lo, Hi); break;
   case ISD::AssertSext:   SplitVecRes_AssertSext(N, Lo, Hi); break;
   case ISD::VSELECT:
-  case ISD::SELECT:
-  case ISD::VP_MERGE:     SplitRes_Select(N, Lo, Hi); break;
+  case ISD::SELECT:       SplitRes_Select(N, Lo, Hi); break;
   case ISD::SELECT_CC:    SplitRes_SELECT_CC(N, Lo, Hi); break;
   case ISD::POISON:
   case ISD::UNDEF:        SplitRes_UNDEF(N, Lo, Hi); break;
@@ -1553,20 +1552,10 @@ void DAGTypeLegalizer::SplitVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::LOAD:
     SplitVecRes_LOAD(cast<LoadSDNode>(N), Lo, Hi);
     break;
-  case ISD::VP_LOAD:
-    SplitVecRes_VP_LOAD(cast<VPLoadSDNode>(N), Lo, Hi);
-    break;
-  case ISD::VP_LOAD_FF:
-    SplitVecRes_VP_LOAD_FF(cast<VPLoadFFSDNode>(N), Lo, Hi);
-    break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-    SplitVecRes_VP_STRIDED_LOAD(cast<VPStridedLoadSDNode>(N), Lo, Hi);
-    break;
   case ISD::MLOAD:
     SplitVecRes_MLOAD(cast<MaskedLoadSDNode>(N), Lo, Hi);
     break;
   case ISD::MGATHER:
-  case ISD::VP_GATHER:
     SplitVecRes_Gather(cast<MemSDNode>(N), Lo, Hi, /*SplitSETCC*/ true);
     break;
   case ISD::VECTOR_COMPRESS:
@@ -1700,8 +1689,8 @@ void DAGTypeLegalizer::SplitVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::FMAXIMUM:
   case ISD::FMINIMUMNUM:
   case ISD::FMAXIMUMNUM:
-  case ISD::SDIV: case ISD::VP_SDIV:
-  case ISD::UDIV: case ISD::VP_UDIV:
+  case ISD::SDIV:
+  case ISD::UDIV:
   case ISD::FDIV:
   case ISD::FPOW:
   case ISD::FATAN2:
@@ -1711,8 +1700,8 @@ void DAGTypeLegalizer::SplitVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::SHL:
   case ISD::SRA:
   case ISD::SRL:
-  case ISD::UREM: case ISD::VP_UREM:
-  case ISD::SREM: case ISD::VP_SREM:
+  case ISD::UREM:
+  case ISD::SREM:
   case ISD::FREM:
   case ISD::SMIN:
   case ISD::SMAX:
@@ -1772,12 +1761,6 @@ void DAGTypeLegalizer::SplitVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::UDIVFIX:
   case ISD::UDIVFIXSAT:
     SplitVecRes_FIX(N, Lo, Hi);
-    break;
-  case ISD::EXPERIMENTAL_VP_SPLICE:
-    SplitVecRes_VP_SPLICE(N, Lo, Hi);
-    break;
-  case ISD::EXPERIMENTAL_VP_REVERSE:
-    SplitVecRes_VP_REVERSE(N, Lo, Hi);
     break;
   case ISD::PARTIAL_REDUCE_UMLA:
   case ISD::PARTIAL_REDUCE_SMLA:
@@ -1844,28 +1827,8 @@ void DAGTypeLegalizer::SplitVecRes_BinOp(SDNode *N, SDValue &Lo, SDValue &Hi) {
 
   const SDNodeFlags Flags = N->getFlags();
   unsigned Opcode = N->getOpcode();
-  if (N->getNumOperands() == 2) {
-    Lo = DAG.getNode(Opcode, dl, LHSLo.getValueType(), LHSLo, RHSLo, Flags);
-    Hi = DAG.getNode(Opcode, dl, LHSHi.getValueType(), LHSHi, RHSHi, Flags);
-    return;
-  }
-
-  assert(N->getNumOperands() == 4 && "Unexpected number of operands!");
-  assert((N->getOpcode() == ISD::VP_UDIV || N->getOpcode() == ISD::VP_SDIV ||
-          N->getOpcode() == ISD::VP_UREM || N->getOpcode() == ISD::VP_SREM) &&
-         "Expected VP opcode");
-
-  SDValue MaskLo, MaskHi;
-  std::tie(MaskLo, MaskHi) = SplitMask(N->getOperand(2));
-
-  SDValue EVLLo, EVLHi;
-  std::tie(EVLLo, EVLHi) =
-      DAG.SplitEVL(N->getOperand(3), N->getValueType(0), dl);
-
-  Lo = DAG.getNode(Opcode, dl, LHSLo.getValueType(),
-                   {LHSLo, RHSLo, MaskLo, EVLLo}, Flags);
-  Hi = DAG.getNode(Opcode, dl, LHSHi.getValueType(),
-                   {LHSHi, RHSHi, MaskHi, EVLHi}, Flags);
+  Lo = DAG.getNode(Opcode, dl, LHSLo.getValueType(), LHSLo, RHSLo, Flags);
+  Hi = DAG.getNode(Opcode, dl, LHSHi.getValueType(), LHSHi, RHSHi, Flags);
 }
 
 void DAGTypeLegalizer::SplitVecRes_MaskedBinOp(SDNode *N, SDValue &Lo,
@@ -2610,206 +2573,6 @@ void DAGTypeLegalizer::SplitVecRes_LOAD(LoadSDNode *LD, SDValue &Lo,
   ReplaceValueWith(SDValue(LD, 1), Ch);
 }
 
-void DAGTypeLegalizer::SplitVecRes_VP_LOAD(VPLoadSDNode *LD, SDValue &Lo,
-                                           SDValue &Hi) {
-  assert(LD->isUnindexed() && "Indexed VP load during type legalization!");
-  EVT LoVT, HiVT;
-  SDLoc dl(LD);
-  std::tie(LoVT, HiVT) = DAG.GetSplitDestVTs(LD->getValueType(0));
-
-  ISD::LoadExtType ExtType = LD->getExtensionType();
-  SDValue Ch = LD->getChain();
-  SDValue Ptr = LD->getBasePtr();
-  SDValue Offset = LD->getOffset();
-  assert(Offset.isUndef() && "Unexpected indexed variable-length load offset");
-  Align Alignment = LD->getBaseAlign();
-  SDValue Mask = LD->getMask();
-  SDValue EVL = LD->getVectorLength();
-  EVT MemoryVT = LD->getMemoryVT();
-
-  EVT LoMemVT, HiMemVT;
-  bool HiIsEmpty = false;
-  std::tie(LoMemVT, HiMemVT) =
-      DAG.GetDependentSplitDestVTs(MemoryVT, LoVT, &HiIsEmpty);
-
-  // Split Mask operand
-  SDValue MaskLo, MaskHi;
-  if (Mask.getOpcode() == ISD::SETCC) {
-    SplitVecRes_SETCC(Mask.getNode(), MaskLo, MaskHi);
-  } else {
-    if (getTypeAction(Mask.getValueType()) == TargetLowering::TypeSplitVector)
-      GetSplitVector(Mask, MaskLo, MaskHi);
-    else
-      std::tie(MaskLo, MaskHi) = DAG.SplitVector(Mask, dl);
-  }
-
-  // Split EVL operand
-  SDValue EVLLo, EVLHi;
-  std::tie(EVLLo, EVLHi) = DAG.SplitEVL(EVL, LD->getValueType(0), dl);
-
-  MachineMemOperand *MMO = DAG.getMachineFunction().getMachineMemOperand(
-      LD->getPointerInfo(), MachineMemOperand::MOLoad,
-      LocationSize::beforeOrAfterPointer(), Alignment,
-      MMOMetadata(LD->getAAInfo(), LD->getRanges()));
-
-  Lo =
-      DAG.getLoadVP(LD->getAddressingMode(), ExtType, LoVT, dl, Ch, Ptr, Offset,
-                    MaskLo, EVLLo, LoMemVT, MMO, LD->isExpandingLoad());
-
-  if (HiIsEmpty) {
-    // The hi vp_load has zero storage size. We therefore simply set it to
-    // the low vp_load and rely on subsequent removal from the chain.
-    Hi = Lo;
-  } else {
-    // Generate hi vp_load.
-    Ptr = TLI.IncrementMemoryAddress(Ptr, MaskLo, dl, LoMemVT, DAG,
-                                     LD->isExpandingLoad());
-
-    MachinePointerInfo MPI;
-    if (LoMemVT.isScalableVector())
-      MPI = MachinePointerInfo(LD->getPointerInfo().getAddrSpace());
-    else
-      MPI = LD->getPointerInfo().getWithOffset(
-          LoMemVT.getStoreSize().getFixedValue());
-
-    MMO = DAG.getMachineFunction().getMachineMemOperand(
-        MPI, MachineMemOperand::MOLoad, LocationSize::beforeOrAfterPointer(),
-        Alignment, MMOMetadata(LD->getAAInfo(), LD->getRanges()));
-
-    Hi = DAG.getLoadVP(LD->getAddressingMode(), ExtType, HiVT, dl, Ch, Ptr,
-                       Offset, MaskHi, EVLHi, HiMemVT, MMO,
-                       LD->isExpandingLoad());
-  }
-
-  // Build a factor node to remember that this load is independent of the
-  // other one.
-  Ch = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Lo.getValue(1),
-                   Hi.getValue(1));
-
-  // Legalize the chain result - switch anything that used the old chain to
-  // use the new one.
-  ReplaceValueWith(SDValue(LD, 1), Ch);
-}
-
-void DAGTypeLegalizer::SplitVecRes_VP_LOAD_FF(VPLoadFFSDNode *LD, SDValue &Lo,
-                                              SDValue &Hi) {
-  SDLoc dl(LD);
-  auto [LoVT, HiVT] = DAG.GetSplitDestVTs(LD->getValueType(0));
-
-  SDValue Ch = LD->getChain();
-  SDValue Ptr = LD->getBasePtr();
-  Align Alignment = LD->getBaseAlign();
-  SDValue Mask = LD->getMask();
-  SDValue EVL = LD->getVectorLength();
-
-  // Split Mask operand
-  SDValue MaskLo, MaskHi;
-  if (Mask.getOpcode() == ISD::SETCC) {
-    SplitVecRes_SETCC(Mask.getNode(), MaskLo, MaskHi);
-  } else {
-    if (getTypeAction(Mask.getValueType()) == TargetLowering::TypeSplitVector)
-      GetSplitVector(Mask, MaskLo, MaskHi);
-    else
-      std::tie(MaskLo, MaskHi) = DAG.SplitVector(Mask, dl);
-  }
-
-  // Split EVL operand
-  auto [EVLLo, EVLHi] = DAG.SplitEVL(EVL, LD->getValueType(0), dl);
-
-  MachineMemOperand *MMO = DAG.getMachineFunction().getMachineMemOperand(
-      LD->getPointerInfo(), MachineMemOperand::MOLoad,
-      LocationSize::beforeOrAfterPointer(), Alignment,
-      MMOMetadata(LD->getAAInfo(), LD->getRanges()));
-
-  Lo = DAG.getLoadFFVP(LoVT, dl, Ch, Ptr, MaskLo, EVLLo, MMO);
-
-  // Fill the upper half with poison.
-  Hi = DAG.getPOISON(HiVT);
-
-  ReplaceValueWith(SDValue(LD, 1), Lo.getValue(1));
-  ReplaceValueWith(SDValue(LD, 2), Lo.getValue(2));
-}
-
-void DAGTypeLegalizer::SplitVecRes_VP_STRIDED_LOAD(VPStridedLoadSDNode *SLD,
-                                                   SDValue &Lo, SDValue &Hi) {
-  assert(SLD->isUnindexed() &&
-         "Indexed VP strided load during type legalization!");
-  assert(SLD->getOffset().isUndef() &&
-         "Unexpected indexed variable-length load offset");
-
-  SDLoc DL(SLD);
-
-  EVT LoVT, HiVT;
-  std::tie(LoVT, HiVT) = DAG.GetSplitDestVTs(SLD->getValueType(0));
-
-  EVT LoMemVT, HiMemVT;
-  bool HiIsEmpty = false;
-  std::tie(LoMemVT, HiMemVT) =
-      DAG.GetDependentSplitDestVTs(SLD->getMemoryVT(), LoVT, &HiIsEmpty);
-
-  SDValue Mask = SLD->getMask();
-  SDValue LoMask, HiMask;
-  if (Mask.getOpcode() == ISD::SETCC) {
-    SplitVecRes_SETCC(Mask.getNode(), LoMask, HiMask);
-  } else {
-    if (getTypeAction(Mask.getValueType()) == TargetLowering::TypeSplitVector)
-      GetSplitVector(Mask, LoMask, HiMask);
-    else
-      std::tie(LoMask, HiMask) = DAG.SplitVector(Mask, DL);
-  }
-
-  SDValue LoEVL, HiEVL;
-  std::tie(LoEVL, HiEVL) =
-      DAG.SplitEVL(SLD->getVectorLength(), SLD->getValueType(0), DL);
-
-  // Generate the low vp_strided_load
-  Lo = DAG.getStridedLoadVP(
-      SLD->getAddressingMode(), SLD->getExtensionType(), LoVT, DL,
-      SLD->getChain(), SLD->getBasePtr(), SLD->getOffset(), SLD->getStride(),
-      LoMask, LoEVL, LoMemVT, SLD->getMemOperand(), SLD->isExpandingLoad());
-
-  if (HiIsEmpty) {
-    // The high vp_strided_load has zero storage size. We therefore simply set
-    // it to the low vp_strided_load and rely on subsequent removal from the
-    // chain.
-    Hi = Lo;
-  } else {
-    // Generate the high vp_strided_load.
-    // To calculate the high base address, we need to sum to the low base
-    // address stride number of bytes for each element already loaded by low,
-    // that is: Ptr = Ptr + (LoEVL * Stride)
-    EVT PtrVT = SLD->getBasePtr().getValueType();
-    SDValue Increment =
-        DAG.getNode(ISD::MUL, DL, PtrVT, LoEVL,
-                    DAG.getSExtOrTrunc(SLD->getStride(), DL, PtrVT));
-    SDValue Ptr =
-        DAG.getNode(ISD::ADD, DL, PtrVT, SLD->getBasePtr(), Increment);
-
-    Align Alignment = SLD->getBaseAlign();
-    if (LoMemVT.isScalableVector())
-      Alignment = commonAlignment(
-          Alignment, LoMemVT.getSizeInBits().getKnownMinValue() / 8);
-
-    MachineMemOperand *MMO = DAG.getMachineFunction().getMachineMemOperand(
-        MachinePointerInfo(SLD->getPointerInfo().getAddrSpace()),
-        MachineMemOperand::MOLoad, LocationSize::beforeOrAfterPointer(),
-        Alignment, MMOMetadata(SLD->getAAInfo(), SLD->getRanges()));
-
-    Hi = DAG.getStridedLoadVP(SLD->getAddressingMode(), SLD->getExtensionType(),
-                              HiVT, DL, SLD->getChain(), Ptr, SLD->getOffset(),
-                              SLD->getStride(), HiMask, HiEVL, HiMemVT, MMO,
-                              SLD->isExpandingLoad());
-  }
-
-  // Build a factor node to remember that this load is independent of the
-  // other one.
-  SDValue Ch = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Lo.getValue(1),
-                           Hi.getValue(1));
-
-  // Legalize the chain result - switch anything that used the old chain to
-  // use the new one.
-  ReplaceValueWith(SDValue(SLD, 1), Ch);
-}
 
 void DAGTypeLegalizer::SplitVecRes_MLOAD(MaskedLoadSDNode *MLD,
                                          SDValue &Lo, SDValue &Hi) {
@@ -2910,11 +2673,8 @@ void DAGTypeLegalizer::SplitVecRes_Gather(MemSDNode *N, SDValue &Lo,
     SDValue Index;
     SDValue Scale;
   } Ops = [&]() -> Operands {
-    if (auto *MSC = dyn_cast<MaskedGatherSDNode>(N)) {
-      return {MSC->getMask(), MSC->getIndex(), MSC->getScale()};
-    }
-    auto *VPSC = cast<VPGatherSDNode>(N);
-    return {VPSC->getMask(), VPSC->getIndex(), VPSC->getScale()};
+    auto *MSC = cast<MaskedGatherSDNode>(N);
+    return {MSC->getMask(), MSC->getIndex(), MSC->getScale()};
   }();
 
   EVT MemoryVT = N->getMemoryVT();
@@ -2944,39 +2704,24 @@ void DAGTypeLegalizer::SplitVecRes_Gather(MemSDNode *N, SDValue &Lo,
       N->getPointerInfo(), MMOFlags, LocationSize::beforeOrAfterPointer(),
       Alignment, MMOMetadata(N->getAAInfo(), N->getRanges()));
 
-  if (auto *MGT = dyn_cast<MaskedGatherSDNode>(N)) {
-    SDValue PassThru = MGT->getPassThru();
-    SDValue PassThruLo, PassThruHi;
-    if (getTypeAction(PassThru.getValueType()) ==
-        TargetLowering::TypeSplitVector)
-      GetSplitVector(PassThru, PassThruLo, PassThruHi);
-    else
-      std::tie(PassThruLo, PassThruHi) = DAG.SplitVector(PassThru, dl);
+  auto *MGT = cast<MaskedGatherSDNode>(N);
+  SDValue PassThru = MGT->getPassThru();
+  SDValue PassThruLo, PassThruHi;
+  if (getTypeAction(PassThru.getValueType()) == TargetLowering::TypeSplitVector)
+    GetSplitVector(PassThru, PassThruLo, PassThruHi);
+  else
+    std::tie(PassThruLo, PassThruHi) = DAG.SplitVector(PassThru, dl);
 
-    ISD::LoadExtType ExtType = MGT->getExtensionType();
-    ISD::MemIndexType IndexTy = MGT->getIndexType();
+  ISD::LoadExtType ExtType = MGT->getExtensionType();
+  ISD::MemIndexType IndexTy = MGT->getIndexType();
 
-    SDValue OpsLo[] = {Ch, PassThruLo, MaskLo, Ptr, IndexLo, Ops.Scale};
-    Lo = DAG.getMaskedGather(DAG.getVTList(LoVT, MVT::Other), LoMemVT, dl,
-                             OpsLo, MMO, IndexTy, ExtType);
+  SDValue OpsLo[] = {Ch, PassThruLo, MaskLo, Ptr, IndexLo, Ops.Scale};
+  Lo = DAG.getMaskedGather(DAG.getVTList(LoVT, MVT::Other), LoMemVT, dl, OpsLo,
+                           MMO, IndexTy, ExtType);
 
-    SDValue OpsHi[] = {Ch, PassThruHi, MaskHi, Ptr, IndexHi, Ops.Scale};
-    Hi = DAG.getMaskedGather(DAG.getVTList(HiVT, MVT::Other), HiMemVT, dl,
-                             OpsHi, MMO, IndexTy, ExtType);
-  } else {
-    auto *VPGT = cast<VPGatherSDNode>(N);
-    SDValue EVLLo, EVLHi;
-    std::tie(EVLLo, EVLHi) =
-        DAG.SplitEVL(VPGT->getVectorLength(), MemoryVT, dl);
-
-    SDValue OpsLo[] = {Ch, Ptr, IndexLo, Ops.Scale, MaskLo, EVLLo};
-    Lo = DAG.getGatherVP(DAG.getVTList(LoVT, MVT::Other), LoMemVT, dl, OpsLo,
-                         MMO, VPGT->getIndexType());
-
-    SDValue OpsHi[] = {Ch, Ptr, IndexHi, Ops.Scale, MaskHi, EVLHi};
-    Hi = DAG.getGatherVP(DAG.getVTList(HiVT, MVT::Other), HiMemVT, dl, OpsHi,
-                         MMO, VPGT->getIndexType());
-  }
+  SDValue OpsHi[] = {Ch, PassThruHi, MaskHi, Ptr, IndexHi, Ops.Scale};
+  Hi = DAG.getMaskedGather(DAG.getVTList(HiVT, MVT::Other), HiMemVT, dl, OpsHi,
+                           MMO, IndexTy, ExtType);
 
   // Build a factor node to remember that this load is independent of the
   // other one.
@@ -3675,162 +3420,6 @@ void DAGTypeLegalizer::SplitVecRes_VECTOR_SPLICE(SDNode *N, SDValue &Lo,
   std::tie(Lo, Hi) = DAG.SplitVector(Expanded, DL);
 }
 
-void DAGTypeLegalizer::SplitVecRes_VP_REVERSE(SDNode *N, SDValue &Lo,
-                                              SDValue &Hi) {
-  EVT VT = N->getValueType(0);
-  SDValue Val = N->getOperand(0);
-  SDValue Mask = N->getOperand(1);
-  SDValue EVL = N->getOperand(2);
-  SDLoc DL(N);
-
-  // The stack round-trip uses a byte stride, so a sub-byte element (e.g. i1)
-  // would get stride 0 and alias every lane. Widen to a byte integer, reverse,
-  // then truncate back.
-  EVT OrigVT = VT;
-  if (!VT.getVectorElementType().isByteSized()) {
-    EVT WideEltVT = VT.getVectorElementType().changeTypeToInteger();
-    WideEltVT = WideEltVT.getRoundIntegerType(*DAG.getContext());
-    VT = VT.changeVectorElementType(*DAG.getContext(), WideEltVT);
-    Val = DAG.getNode(ISD::ANY_EXTEND, DL, VT, Val);
-  }
-
-  // Fallback to VP_STRIDED_STORE to stack followed by VP_LOAD.
-  Align Alignment = DAG.getReducedAlign(VT, /*UseABI=*/false);
-
-  EVT MemVT = EVT::getVectorVT(*DAG.getContext(), VT.getVectorElementType(),
-                               VT.getVectorElementCount());
-  SDValue StackPtr = DAG.CreateStackTemporary(MemVT.getStoreSize(), Alignment);
-  EVT PtrVT = StackPtr.getValueType();
-  auto &MF = DAG.getMachineFunction();
-  auto FrameIndex = cast<FrameIndexSDNode>(StackPtr.getNode())->getIndex();
-  auto PtrInfo = MachinePointerInfo::getFixedStack(MF, FrameIndex);
-
-  MachineMemOperand *StoreMMO = DAG.getMachineFunction().getMachineMemOperand(
-      PtrInfo, MachineMemOperand::MOStore, LocationSize::beforeOrAfterPointer(),
-      Alignment);
-  MachineMemOperand *LoadMMO = DAG.getMachineFunction().getMachineMemOperand(
-      PtrInfo, MachineMemOperand::MOLoad, LocationSize::beforeOrAfterPointer(),
-      Alignment);
-
-  unsigned EltWidth = VT.getScalarSizeInBits() / 8;
-  SDValue NumElemMinus1 =
-      DAG.getNode(ISD::SUB, DL, PtrVT, DAG.getZExtOrTrunc(EVL, DL, PtrVT),
-                  DAG.getConstant(1, DL, PtrVT));
-  SDValue StartOffset = DAG.getNode(ISD::MUL, DL, PtrVT, NumElemMinus1,
-                                    DAG.getConstant(EltWidth, DL, PtrVT));
-  SDValue StorePtr = DAG.getNode(ISD::ADD, DL, PtrVT, StackPtr, StartOffset);
-  SDValue Stride = DAG.getConstant(-(int64_t)EltWidth, DL, PtrVT);
-
-  SDValue TrueMask = DAG.getBoolConstant(true, DL, Mask.getValueType(), VT);
-  SDValue Store = DAG.getStridedStoreVP(DAG.getEntryNode(), DL, Val, StorePtr,
-                                        DAG.getPOISON(PtrVT), Stride, TrueMask,
-                                        EVL, MemVT, StoreMMO, ISD::UNINDEXED);
-
-  SDValue Load = DAG.getLoadVP(VT, DL, Store, StackPtr, Mask, EVL, LoadMMO);
-
-  // Truncate back if we widened above.
-  if (OrigVT != VT)
-    Load = DAG.getNode(ISD::TRUNCATE, DL, OrigVT, Load);
-
-  std::tie(Lo, Hi) = DAG.SplitVector(Load, DL);
-}
-
-void DAGTypeLegalizer::SplitVecRes_VP_SPLICE(SDNode *N, SDValue &Lo,
-                                             SDValue &Hi) {
-  EVT VT = N->getValueType(0);
-  SDValue V1 = N->getOperand(0);
-  SDValue V2 = N->getOperand(1);
-  int64_t Imm = cast<ConstantSDNode>(N->getOperand(2))->getSExtValue();
-  SDValue Mask = N->getOperand(3);
-  SDValue EVL1 = N->getOperand(4);
-  SDValue EVL2 = N->getOperand(5);
-  SDLoc DL(N);
-
-  // Since EVL2 is considered the real VL it gets promoted during
-  // SelectionDAGBuilder. Promote EVL1 here if needed.
-  if (getTypeAction(EVL1.getValueType()) == TargetLowering::TypePromoteInteger)
-    EVL1 = ZExtPromotedInteger(EVL1);
-
-  // The stack splice addresses elements by byte offset/stride, which breaks for
-  // a sub-byte element (e.g. i1): getVectorElementPointer asserts and the
-  // stride is 0. Widen to a byte integer, splice, then truncate back.
-  EVT OrigVT = VT;
-  if (!VT.getVectorElementType().isByteSized()) {
-    EVT WideEltVT = VT.getVectorElementType().changeTypeToInteger();
-    WideEltVT = WideEltVT.getRoundIntegerType(*DAG.getContext());
-    VT = VT.changeVectorElementType(*DAG.getContext(), WideEltVT);
-    V1 = DAG.getNode(ISD::ANY_EXTEND, DL, VT, V1);
-    V2 = DAG.getNode(ISD::ANY_EXTEND, DL, VT, V2);
-  }
-
-  Align Alignment = DAG.getReducedAlign(VT, /*UseABI=*/false);
-
-  EVT MemVT = EVT::getVectorVT(*DAG.getContext(), VT.getVectorElementType(),
-                               VT.getVectorElementCount() * 2);
-  SDValue StackPtr = DAG.CreateStackTemporary(MemVT.getStoreSize(), Alignment);
-  EVT PtrVT = StackPtr.getValueType();
-  auto &MF = DAG.getMachineFunction();
-  auto FrameIndex = cast<FrameIndexSDNode>(StackPtr.getNode())->getIndex();
-  auto PtrInfo = MachinePointerInfo::getFixedStack(MF, FrameIndex);
-
-  MachineMemOperand *StoreMMO = DAG.getMachineFunction().getMachineMemOperand(
-      PtrInfo, MachineMemOperand::MOStore, LocationSize::beforeOrAfterPointer(),
-      Alignment);
-  MachineMemOperand *LoadMMO = DAG.getMachineFunction().getMachineMemOperand(
-      PtrInfo, MachineMemOperand::MOLoad, LocationSize::beforeOrAfterPointer(),
-      Alignment);
-
-  SDValue EltByteSize =
-      DAG.getTypeSize(DL, PtrVT, VT.getVectorElementType().getStoreSize());
-  SDValue EVL1Ptr = DAG.getZExtOrTrunc(EVL1, DL, PtrVT);
-  SDValue EVL1Bytes = DAG.getNode(ISD::MUL, DL, PtrVT, EVL1Ptr, EltByteSize);
-  // Clip EVL1Bytes to make sure we stay within the stack object.
-  SDValue VTBytes = DAG.getTypeSize(DL, PtrVT, VT.getStoreSize());
-  EVL1Bytes = DAG.getNode(ISD::UMIN, DL, PtrVT, EVL1Bytes, VTBytes);
-  SDValue StackPtr2 = DAG.getMemBasePlusOffset(StackPtr, EVL1Bytes, DL);
-  SDValue PoisonPtr = DAG.getPOISON(PtrVT);
-
-  SDValue TrueMask = DAG.getBoolConstant(true, DL, Mask.getValueType(), VT);
-  SDValue StoreV1 =
-      DAG.getStoreVP(DAG.getEntryNode(), DL, V1, StackPtr, PoisonPtr, TrueMask,
-                     EVL1, V1.getValueType(), StoreMMO, ISD::UNINDEXED);
-
-  SDValue StoreV2 =
-      DAG.getStoreVP(StoreV1, DL, V2, StackPtr2, PoisonPtr, TrueMask, EVL2,
-                     V2.getValueType(), StoreMMO, ISD::UNINDEXED);
-
-  SDValue Load;
-  if (Imm >= 0) {
-    StackPtr = TLI.getVectorElementPointer(DAG, StackPtr, VT, N->getOperand(2));
-    Load = DAG.getLoadVP(VT, DL, StoreV2, StackPtr, Mask, EVL2, LoadMMO);
-  } else {
-    uint64_t TrailingElts = -Imm;
-    unsigned EltWidth = VT.getScalarSizeInBits() / 8;
-    SDValue TrailingBytes = DAG.getConstant(TrailingElts * EltWidth, DL, PtrVT);
-
-    // Make sure TrailingBytes doesn't exceed the size of vec1.
-    SDValue OffsetToV2 = DAG.getNode(ISD::SUB, DL, PtrVT, StackPtr2, StackPtr);
-    TrailingBytes =
-        DAG.getNode(ISD::UMIN, DL, PtrVT, TrailingBytes, OffsetToV2);
-
-    // Calculate the start address of the spliced result.
-    StackPtr2 = DAG.getNode(ISD::SUB, DL, PtrVT, StackPtr2, TrailingBytes);
-    Load = DAG.getLoadVP(VT, DL, StoreV2, StackPtr2, Mask, EVL2, LoadMMO);
-  }
-
-  // Truncate back if we widened above.
-  if (OrigVT != VT)
-    Load = DAG.getNode(ISD::TRUNCATE, DL, OrigVT, Load);
-
-  EVT LoVT, HiVT;
-  std::tie(LoVT, HiVT) = DAG.GetSplitDestVTs(OrigVT);
-  Lo = DAG.getNode(ISD::EXTRACT_SUBVECTOR, DL, LoVT, Load,
-                   DAG.getVectorIdxConstant(0, DL));
-  Hi =
-      DAG.getNode(ISD::EXTRACT_SUBVECTOR, DL, HiVT, Load,
-                  DAG.getVectorIdxConstant(LoVT.getVectorMinNumElements(), DL));
-}
-
 void DAGTypeLegalizer::SplitVecRes_PARTIAL_REDUCE_MLA(SDNode *N, SDValue &Lo,
                                                       SDValue &Hi) {
   SDLoc DL(N);
@@ -3993,21 +3582,13 @@ bool DAGTypeLegalizer::SplitVectorOperand(SDNode *N, unsigned OpNo) {
   case ISD::ATOMIC_STORE:
     Res = SplitVecOp_ATOMIC_STORE(cast<AtomicSDNode>(N));
     break;
-  case ISD::VP_STORE:
-    Res = SplitVecOp_VP_STORE(cast<VPStoreSDNode>(N), OpNo);
-    break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-    Res = SplitVecOp_VP_STRIDED_STORE(cast<VPStridedStoreSDNode>(N), OpNo);
-    break;
   case ISD::MSTORE:
     Res = SplitVecOp_MSTORE(cast<MaskedStoreSDNode>(N), OpNo);
     break;
   case ISD::MSCATTER:
-  case ISD::VP_SCATTER:
     Res = SplitVecOp_Scatter(cast<MemSDNode>(N), OpNo);
     break;
   case ISD::MGATHER:
-  case ISD::VP_GATHER:
     Res = SplitVecOp_Gather(cast<MemSDNode>(N), OpNo);
     break;
   case ISD::VSELECT:
@@ -4093,32 +3674,9 @@ bool DAGTypeLegalizer::SplitVectorOperand(SDNode *N, unsigned OpNo) {
   case ISD::VECREDUCE_SEQ_FMUL:
     Res = SplitVecOp_VECREDUCE_SEQ(N);
     break;
-  case ISD::VP_REDUCE_FADD:
-  case ISD::VP_REDUCE_SEQ_FADD:
-  case ISD::VP_REDUCE_FMUL:
-  case ISD::VP_REDUCE_SEQ_FMUL:
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
-  case ISD::VP_REDUCE_FMAX:
-  case ISD::VP_REDUCE_FMIN:
-  case ISD::VP_REDUCE_FMAXIMUM:
-  case ISD::VP_REDUCE_FMINIMUM:
-    Res = SplitVecOp_VP_REDUCE(N, OpNo);
-    break;
   case ISD::CTTZ_ELTS:
   case ISD::CTTZ_ELTS_ZERO_POISON:
     Res = SplitVecOp_CttzElts(N);
-    break;
-  case ISD::VP_CTTZ_ELTS:
-  case ISD::VP_CTTZ_ELTS_ZERO_POISON:
-    Res = SplitVecOp_VP_CttzElements(N);
     break;
   case ISD::EXPERIMENTAL_VECTOR_HISTOGRAM:
     Res = SplitVecOp_VECTOR_HISTOGRAM(N);
@@ -4284,33 +3842,6 @@ SDValue DAGTypeLegalizer::SplitVecOp_VECREDUCE_SEQ(SDNode *N) {
 
   // Reduce high half, using low half result as initial value.
   return DAG.getNode(N->getOpcode(), dl, ResVT, Partial, Hi, Flags);
-}
-
-SDValue DAGTypeLegalizer::SplitVecOp_VP_REDUCE(SDNode *N, unsigned OpNo) {
-  assert(N->isVPOpcode() && "Expected VP opcode");
-  assert(OpNo == 1 && "Can only split reduce vector operand");
-
-  unsigned Opc = N->getOpcode();
-  EVT ResVT = N->getValueType(0);
-  SDValue Lo, Hi;
-  SDLoc dl(N);
-
-  SDValue VecOp = N->getOperand(OpNo);
-  EVT VecVT = VecOp.getValueType();
-  assert(VecVT.isVector() && "Can only split reduce vector operand");
-  GetSplitVector(VecOp, Lo, Hi);
-
-  SDValue MaskLo, MaskHi;
-  std::tie(MaskLo, MaskHi) = SplitMask(N->getOperand(2));
-
-  SDValue EVLLo, EVLHi;
-  std::tie(EVLLo, EVLHi) = DAG.SplitEVL(N->getOperand(3), VecVT, dl);
-
-  const SDNodeFlags Flags = N->getFlags();
-
-  SDValue ResLo =
-      DAG.getNode(Opc, dl, ResVT, {N->getOperand(0), Lo, MaskLo, EVLLo}, Flags);
-  return DAG.getNode(Opc, dl, ResVT, {ResLo, Hi, MaskHi, EVLHi}, Flags);
 }
 
 SDValue DAGTypeLegalizer::SplitVecOp_UnaryOp(SDNode *N) {
@@ -4587,159 +4118,6 @@ SDValue DAGTypeLegalizer::SplitVecOp_Gather(MemSDNode *N, unsigned OpNo) {
   return SDValue();
 }
 
-SDValue DAGTypeLegalizer::SplitVecOp_VP_STORE(VPStoreSDNode *N, unsigned OpNo) {
-  assert(N->isUnindexed() && "Indexed vp_store of vector?");
-  SDValue Ch = N->getChain();
-  SDValue Ptr = N->getBasePtr();
-  SDValue Offset = N->getOffset();
-  assert(Offset.isUndef() && "Unexpected VP store offset");
-  SDValue Mask = N->getMask();
-  SDValue EVL = N->getVectorLength();
-  SDValue Data = N->getValue();
-  Align Alignment = N->getBaseAlign();
-  SDLoc DL(N);
-
-  SDValue DataLo, DataHi;
-  if (getTypeAction(Data.getValueType()) == TargetLowering::TypeSplitVector)
-    // Split Data operand
-    GetSplitVector(Data, DataLo, DataHi);
-  else
-    std::tie(DataLo, DataHi) = DAG.SplitVector(Data, DL);
-
-  // Split Mask operand
-  SDValue MaskLo, MaskHi;
-  if (OpNo == 1 && Mask.getOpcode() == ISD::SETCC) {
-    SplitVecRes_SETCC(Mask.getNode(), MaskLo, MaskHi);
-  } else {
-    if (getTypeAction(Mask.getValueType()) == TargetLowering::TypeSplitVector)
-      GetSplitVector(Mask, MaskLo, MaskHi);
-    else
-      std::tie(MaskLo, MaskHi) = DAG.SplitVector(Mask, DL);
-  }
-
-  EVT MemoryVT = N->getMemoryVT();
-  EVT LoMemVT, HiMemVT;
-  bool HiIsEmpty = false;
-  std::tie(LoMemVT, HiMemVT) =
-      DAG.GetDependentSplitDestVTs(MemoryVT, DataLo.getValueType(), &HiIsEmpty);
-
-  // Split EVL
-  SDValue EVLLo, EVLHi;
-  std::tie(EVLLo, EVLHi) = DAG.SplitEVL(EVL, Data.getValueType(), DL);
-
-  SDValue Lo, Hi;
-  MachineMemOperand *MMO = DAG.getMachineFunction().getMachineMemOperand(
-      N->getPointerInfo(), MachineMemOperand::MOStore,
-      LocationSize::beforeOrAfterPointer(), Alignment,
-      MMOMetadata(N->getAAInfo(), N->getRanges()));
-
-  Lo = DAG.getStoreVP(Ch, DL, DataLo, Ptr, Offset, MaskLo, EVLLo, LoMemVT, MMO,
-                      N->getAddressingMode(), N->isTruncatingStore(),
-                      N->isCompressingStore());
-
-  // If the hi vp_store has zero storage size, only the lo vp_store is needed.
-  if (HiIsEmpty)
-    return Lo;
-
-  Ptr = TLI.IncrementMemoryAddress(Ptr, MaskLo, DL, LoMemVT, DAG,
-                                   N->isCompressingStore());
-
-  MachinePointerInfo MPI;
-  if (LoMemVT.isScalableVector()) {
-    Alignment = commonAlignment(Alignment,
-                                LoMemVT.getSizeInBits().getKnownMinValue() / 8);
-    MPI = MachinePointerInfo(N->getPointerInfo().getAddrSpace());
-  } else
-    MPI = N->getPointerInfo().getWithOffset(
-        LoMemVT.getStoreSize().getFixedValue());
-
-  MMO = DAG.getMachineFunction().getMachineMemOperand(
-      MPI, MachineMemOperand::MOStore, LocationSize::beforeOrAfterPointer(),
-      Alignment, MMOMetadata(N->getAAInfo(), N->getRanges()));
-
-  Hi = DAG.getStoreVP(Ch, DL, DataHi, Ptr, Offset, MaskHi, EVLHi, HiMemVT, MMO,
-                      N->getAddressingMode(), N->isTruncatingStore(),
-                      N->isCompressingStore());
-
-  // Build a factor node to remember that this store is independent of the
-  // other one.
-  return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Lo, Hi);
-}
-
-SDValue DAGTypeLegalizer::SplitVecOp_VP_STRIDED_STORE(VPStridedStoreSDNode *N,
-                                                      unsigned OpNo) {
-  assert(N->isUnindexed() && "Indexed vp_strided_store of a vector?");
-  assert(N->getOffset().isUndef() && "Unexpected VP strided store offset");
-
-  SDLoc DL(N);
-
-  SDValue Data = N->getValue();
-  SDValue LoData, HiData;
-  if (getTypeAction(Data.getValueType()) == TargetLowering::TypeSplitVector)
-    GetSplitVector(Data, LoData, HiData);
-  else
-    std::tie(LoData, HiData) = DAG.SplitVector(Data, DL);
-
-  EVT LoMemVT, HiMemVT;
-  bool HiIsEmpty = false;
-  std::tie(LoMemVT, HiMemVT) = DAG.GetDependentSplitDestVTs(
-      N->getMemoryVT(), LoData.getValueType(), &HiIsEmpty);
-
-  SDValue Mask = N->getMask();
-  SDValue LoMask, HiMask;
-  if (OpNo == 1 && Mask.getOpcode() == ISD::SETCC)
-    SplitVecRes_SETCC(Mask.getNode(), LoMask, HiMask);
-  else if (getTypeAction(Mask.getValueType()) ==
-           TargetLowering::TypeSplitVector)
-    GetSplitVector(Mask, LoMask, HiMask);
-  else
-    std::tie(LoMask, HiMask) = DAG.SplitVector(Mask, DL);
-
-  SDValue LoEVL, HiEVL;
-  std::tie(LoEVL, HiEVL) =
-      DAG.SplitEVL(N->getVectorLength(), Data.getValueType(), DL);
-
-  // Generate the low vp_strided_store
-  SDValue Lo = DAG.getStridedStoreVP(
-      N->getChain(), DL, LoData, N->getBasePtr(), N->getOffset(),
-      N->getStride(), LoMask, LoEVL, LoMemVT, N->getMemOperand(),
-      N->getAddressingMode(), N->isTruncatingStore(), N->isCompressingStore());
-
-  // If the high vp_strided_store has zero storage size, only the low
-  // vp_strided_store is needed.
-  if (HiIsEmpty)
-    return Lo;
-
-  // Generate the high vp_strided_store.
-  // To calculate the high base address, we need to sum to the low base
-  // address stride number of bytes for each element already stored by low,
-  // that is: Ptr = Ptr + (LoEVL * Stride)
-  EVT PtrVT = N->getBasePtr().getValueType();
-  SDValue Increment =
-      DAG.getNode(ISD::MUL, DL, PtrVT, LoEVL,
-                  DAG.getSExtOrTrunc(N->getStride(), DL, PtrVT));
-  SDValue Ptr = DAG.getNode(ISD::ADD, DL, PtrVT, N->getBasePtr(), Increment);
-
-  Align Alignment = N->getBaseAlign();
-  if (LoMemVT.isScalableVector())
-    Alignment = commonAlignment(Alignment,
-                                LoMemVT.getSizeInBits().getKnownMinValue() / 8);
-
-  MachineMemOperand *MMO = DAG.getMachineFunction().getMachineMemOperand(
-      MachinePointerInfo(N->getPointerInfo().getAddrSpace()),
-      MachineMemOperand::MOStore, LocationSize::beforeOrAfterPointer(),
-      Alignment, MMOMetadata(N->getAAInfo(), N->getRanges()));
-
-  SDValue Hi = DAG.getStridedStoreVP(
-      N->getChain(), DL, HiData, Ptr, N->getOffset(), N->getStride(), HiMask,
-      HiEVL, HiMemVT, MMO, N->getAddressingMode(), N->isTruncatingStore(),
-      N->isCompressingStore());
-
-  // Build a factor node to remember that this store is independent of the
-  // other one.
-  return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Lo, Hi);
-}
-
 SDValue DAGTypeLegalizer::SplitVecOp_MSTORE(MaskedStoreSDNode *N,
                                             unsigned OpNo) {
   assert(N->isUnindexed() && "Indexed masked store of vector?");
@@ -4833,13 +4211,8 @@ SDValue DAGTypeLegalizer::SplitVecOp_Scatter(MemSDNode *N, unsigned OpNo) {
     SDValue Scale;
     SDValue Data;
   } Ops = [&]() -> Operands {
-    if (auto *MSC = dyn_cast<MaskedScatterSDNode>(N)) {
-      return {MSC->getMask(), MSC->getIndex(), MSC->getScale(),
-              MSC->getValue()};
-    }
-    auto *VPSC = cast<VPScatterSDNode>(N);
-    return {VPSC->getMask(), VPSC->getIndex(), VPSC->getScale(),
-            VPSC->getValue()};
+    auto *MSC = cast<MaskedScatterSDNode>(N);
+    return {MSC->getMask(), MSC->getIndex(), MSC->getScale(), MSC->getValue()};
   }();
   // Split all operands
 
@@ -4874,35 +4247,18 @@ SDValue DAGTypeLegalizer::SplitVecOp_Scatter(MemSDNode *N, unsigned OpNo) {
       N->getPointerInfo(), MMOFlags, LocationSize::beforeOrAfterPointer(),
       Alignment, MMOMetadata(N->getAAInfo(), N->getRanges()));
 
-  if (auto *MSC = dyn_cast<MaskedScatterSDNode>(N)) {
-    SDValue OpsLo[] = {Ch, DataLo, MaskLo, Ptr, IndexLo, Ops.Scale};
-    Lo =
-        DAG.getMaskedScatter(DAG.getVTList(MVT::Other), LoMemVT, DL, OpsLo, MMO,
-                             MSC->getIndexType(), MSC->isTruncatingStore());
-
-    // The order of the Scatter operation after split is well defined. The "Hi"
-    // part comes after the "Lo". So these two operations should be chained one
-    // after another.
-    SDValue OpsHi[] = {Lo, DataHi, MaskHi, Ptr, IndexHi, Ops.Scale};
-    return DAG.getMaskedScatter(DAG.getVTList(MVT::Other), HiMemVT, DL, OpsHi,
-                                MMO, MSC->getIndexType(),
-                                MSC->isTruncatingStore());
-  }
-  auto *VPSC = cast<VPScatterSDNode>(N);
-  SDValue EVLLo, EVLHi;
-  std::tie(EVLLo, EVLHi) =
-      DAG.SplitEVL(VPSC->getVectorLength(), Ops.Data.getValueType(), DL);
-
-  SDValue OpsLo[] = {Ch, DataLo, Ptr, IndexLo, Ops.Scale, MaskLo, EVLLo};
-  Lo = DAG.getScatterVP(DAG.getVTList(MVT::Other), LoMemVT, DL, OpsLo, MMO,
-                        VPSC->getIndexType());
+  auto *MSC = cast<MaskedScatterSDNode>(N);
+  SDValue OpsLo[] = {Ch, DataLo, MaskLo, Ptr, IndexLo, Ops.Scale};
+  Lo = DAG.getMaskedScatter(DAG.getVTList(MVT::Other), LoMemVT, DL, OpsLo, MMO,
+                            MSC->getIndexType(), MSC->isTruncatingStore());
 
   // The order of the Scatter operation after split is well defined. The "Hi"
   // part comes after the "Lo". So these two operations should be chained one
   // after another.
-  SDValue OpsHi[] = {Lo, DataHi, Ptr, IndexHi, Ops.Scale, MaskHi, EVLHi};
-  return DAG.getScatterVP(DAG.getVTList(MVT::Other), HiMemVT, DL, OpsHi, MMO,
-                          VPSC->getIndexType());
+  SDValue OpsHi[] = {Lo, DataHi, MaskHi, Ptr, IndexHi, Ops.Scale};
+  return DAG.getMaskedScatter(DAG.getVTList(MVT::Other), HiMemVT, DL, OpsHi,
+                              MMO, MSC->getIndexType(),
+                              MSC->isTruncatingStore());
 }
 
 SDValue DAGTypeLegalizer::SplitVecOp_STORE(StoreSDNode *N, unsigned OpNo) {
@@ -5274,29 +4630,6 @@ SDValue DAGTypeLegalizer::SplitVecOp_CttzElts(SDNode *N) {
                        DAG.getNode(ISD::ADD, DL, ResVT, VL, ResHi));
 }
 
-SDValue DAGTypeLegalizer::SplitVecOp_VP_CttzElements(SDNode *N) {
-  SDLoc DL(N);
-  EVT ResVT = N->getValueType(0);
-
-  SDValue Lo, Hi;
-  SDValue VecOp = N->getOperand(0);
-  GetSplitVector(VecOp, Lo, Hi);
-
-  auto [MaskLo, MaskHi] = SplitMask(N->getOperand(1));
-  auto [EVLLo, EVLHi] =
-      DAG.SplitEVL(N->getOperand(2), VecOp.getValueType(), DL);
-  SDValue VLo = DAG.getZExtOrTrunc(EVLLo, DL, ResVT);
-
-  // if VP_CTTZ_ELTS(Lo) != EVLLo => VP_CTTZ_ELTS(Lo).
-  // else => EVLLo + (VP_CTTZ_ELTS(Hi) or VP_CTTZ_ELTS_ZERO_POISON(Hi)).
-  SDValue ResLo = DAG.getNode(ISD::VP_CTTZ_ELTS, DL, ResVT, Lo, MaskLo, EVLLo);
-  SDValue ResLoNotEVL =
-      DAG.getSetCC(DL, getSetCCResultType(ResVT), ResLo, VLo, ISD::SETNE);
-  SDValue ResHi = DAG.getNode(N->getOpcode(), DL, ResVT, Hi, MaskHi, EVLHi);
-  return DAG.getSelect(DL, ResVT, ResLoNotEVL, ResLo,
-                       DAG.getNode(ISD::ADD, DL, ResVT, VLo, ResHi));
-}
-
 SDValue DAGTypeLegalizer::SplitVecOp_VECTOR_HISTOGRAM(SDNode *N) {
   MaskedHistogramSDNode *HG = cast<MaskedHistogramSDNode>(N);
   SDLoc DL(HG);
@@ -5461,7 +4794,6 @@ void DAGTypeLegalizer::WidenVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::SIGN_EXTEND_INREG: Res = WidenVecRes_InregOp(N); break;
   case ISD::VSELECT:
   case ISD::SELECT:
-  case ISD::VP_MERGE:
     Res = WidenVecRes_Select(N);
     break;
   case ISD::SELECT_CC:         Res = WidenVecRes_SELECT_CC(N); break;
@@ -5471,15 +4803,6 @@ void DAGTypeLegalizer::WidenVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::VECTOR_SHUFFLE:
     Res = WidenVecRes_VECTOR_SHUFFLE(cast<ShuffleVectorSDNode>(N));
     break;
-  case ISD::VP_LOAD:
-    Res = WidenVecRes_VP_LOAD(cast<VPLoadSDNode>(N));
-    break;
-  case ISD::VP_LOAD_FF:
-    Res = WidenVecRes_VP_LOAD_FF(cast<VPLoadFFSDNode>(N));
-    break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-    Res = WidenVecRes_VP_STRIDED_LOAD(cast<VPStridedLoadSDNode>(N));
-    break;
   case ISD::VECTOR_COMPRESS:
     Res = WidenVecRes_VECTOR_COMPRESS(N);
     break;
@@ -5488,9 +4811,6 @@ void DAGTypeLegalizer::WidenVectorResult(SDNode *N, unsigned ResNo) {
     break;
   case ISD::MGATHER:
     Res = WidenVecRes_MGATHER(cast<MaskedGatherSDNode>(N));
-    break;
-  case ISD::VP_GATHER:
-    Res = WidenVecRes_VP_GATHER(cast<VPGatherSDNode>(N));
     break;
   case ISD::VECTOR_REVERSE:
     Res = WidenVecRes_VECTOR_REVERSE(N);
@@ -5552,18 +4872,6 @@ void DAGTypeLegalizer::WidenVectorResult(SDNode *N, unsigned ResNo) {
   case ISD::AVGCEILU:
   case ISD::AVGSUBFLOORS:
   case ISD::AVGSUBFLOORU:
-  // Vector-predicated binary op widening. Note that -- unlike the
-  // unpredicated versions -- we don't have to worry about trapping on
-  // operations like UDIV, FADD, etc., as we pass on the original vector
-  // length parameter. This means the widened elements containing garbage
-  // aren't active.
-  case ISD::VP_SDIV:
-  case ISD::VP_UDIV:
-  case ISD::VP_SREM:
-  case ISD::VP_UREM:
-    Res = WidenVecRes_Binary(N);
-    break;
-
   case ISD::MASKED_UDIV:
   case ISD::MASKED_SDIV:
   case ISD::MASKED_UREM:
@@ -5759,19 +5067,7 @@ SDValue DAGTypeLegalizer::WidenVecRes_Binary(SDNode *N) {
   EVT WidenVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
   SDValue InOp1 = GetWidenedVector(N->getOperand(0));
   SDValue InOp2 = GetWidenedVector(N->getOperand(1));
-  if (N->getNumOperands() == 2)
-    return DAG.getNode(N->getOpcode(), dl, WidenVT, InOp1, InOp2,
-                       N->getFlags());
-
-  assert(N->getNumOperands() == 4 && "Unexpected number of operands!");
-  assert((N->getOpcode() == ISD::VP_UDIV || N->getOpcode() == ISD::VP_SDIV ||
-          N->getOpcode() == ISD::VP_UREM || N->getOpcode() == ISD::VP_SREM) &&
-         "Expected VP opcode");
-
-  SDValue Mask =
-      GetWidenedMask(N->getOperand(2), WidenVT.getVectorElementCount());
-  return DAG.getNode(N->getOpcode(), dl, WidenVT,
-                     {InOp1, InOp2, Mask, N->getOperand(3)}, N->getFlags());
+  return DAG.getNode(N->getOpcode(), dl, WidenVT, InOp1, InOp2, N->getFlags());
 }
 
 SDValue DAGTypeLegalizer::WidenVecRes_MaskedBinary(SDNode *N) {
@@ -5918,26 +5214,6 @@ SDValue DAGTypeLegalizer::WidenVecRes_BinaryCanTrap(SDNode *N) {
     SDValue InOp1 = GetWidenedVector(N->getOperand(0));
     SDValue InOp2 = GetWidenedVector(N->getOperand(1));
     return DAG.getNode(Opcode, dl, WidenVT, InOp1, InOp2, Flags);
-  }
-
-  // Generate a vp.op if it is custom/legal for the target.  This avoids need
-  // to split and tile the subvectors (below), because the inactive lanes can
-  // simply be disabled. To avoid possible recursion, only do this if the
-  // widened mask type is legal.
-  if (auto VPOpcode = ISD::getVPForBaseOpcode(Opcode);
-      VPOpcode && TLI.isOperationLegalOrCustom(*VPOpcode, WidenVT)) {
-    if (EVT WideMaskVT = EVT::getVectorVT(*DAG.getContext(), MVT::i1,
-                                          WidenVT.getVectorElementCount());
-        TLI.isTypeLegal(WideMaskVT)) {
-      SDValue InOp1 = GetWidenedVector(N->getOperand(0));
-      SDValue InOp2 = GetWidenedVector(N->getOperand(1));
-      SDValue Mask = DAG.getAllOnesConstant(dl, WideMaskVT);
-      SDValue EVL =
-          DAG.getElementCount(dl, TLI.getVPExplicitVectorLengthTy(),
-                              N->getValueType(0).getVectorElementCount());
-      return DAG.getNode(*VPOpcode, dl, WidenVT, InOp1, InOp2, Mask, EVL,
-                         Flags);
-    }
   }
 
   // No legal vector version so unroll the vector operation and then widen.
@@ -6986,33 +6262,8 @@ SDValue DAGTypeLegalizer::WidenVecRes_LOAD(SDNode *N) {
     return SDValue();
   }
 
-  // Generate a vector-predicated load if it is custom/legal on the target. To
-  // avoid possible recursion, only do this if the widened mask type is legal.
-  // FIXME: Not all targets may support EVL in VP_LOAD. These will have been
-  // removed from the IR by the ExpandVectorPredication pass but we're
-  // reintroducing them here.
   EVT VT = LD->getValueType(0);
   EVT WideVT = TLI.getTypeToTransformTo(*DAG.getContext(), VT);
-  EVT WideMaskVT = getSetCCResultType(WideVT);
-
-  if (ExtType == ISD::NON_EXTLOAD &&
-      TLI.isOperationLegalOrCustom(ISD::VP_LOAD, WideVT) &&
-      TLI.isTypeLegal(WideMaskVT)) {
-    SDLoc DL(N);
-    SDValue Mask = DAG.getAllOnesConstant(DL, WideMaskVT);
-    SDValue EVL = DAG.getElementCount(DL, TLI.getVPExplicitVectorLengthTy(),
-                                      VT.getVectorElementCount());
-    SDValue NewLoad =
-        DAG.getLoadVP(LD->getAddressingMode(), ISD::NON_EXTLOAD, WideVT, DL,
-                      LD->getChain(), LD->getBasePtr(), LD->getOffset(), Mask,
-                      EVL, LD->getMemoryVT(), LD->getMemOperand());
-
-    // Modified the chain - switch anything that used the old chain to use
-    // the new one.
-    ReplaceValueWith(SDValue(N, 1), NewLoad.getValue(1));
-
-    return NewLoad;
-  }
 
   SDValue Result;
   SmallVector<SDValue, 16> LdChain; // Chain for the series of load
@@ -7056,83 +6307,6 @@ SDValue DAGTypeLegalizer::WidenVecRes_LOAD(SDNode *N) {
   report_fatal_error("Unable to widen vector load");
 }
 
-SDValue DAGTypeLegalizer::WidenVecRes_VP_LOAD(VPLoadSDNode *N) {
-  EVT WidenVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
-  SDValue Mask = N->getMask();
-  SDValue EVL = N->getVectorLength();
-  ISD::LoadExtType ExtType = N->getExtensionType();
-  SDLoc dl(N);
-
-  // The mask should be widened as well
-  assert(getTypeAction(Mask.getValueType()) ==
-             TargetLowering::TypeWidenVector &&
-         "Unable to widen binary VP op");
-  Mask = GetWidenedVector(Mask);
-  assert(Mask.getValueType().getVectorElementCount() ==
-             TLI.getTypeToTransformTo(*DAG.getContext(), Mask.getValueType())
-                 .getVectorElementCount() &&
-         "Unable to widen vector load");
-
-  SDValue Res =
-      DAG.getLoadVP(N->getAddressingMode(), ExtType, WidenVT, dl, N->getChain(),
-                    N->getBasePtr(), N->getOffset(), Mask, EVL,
-                    N->getMemoryVT(), N->getMemOperand(), N->isExpandingLoad());
-  // Legalize the chain result - switch anything that used the old chain to
-  // use the new one.
-  ReplaceValueWith(SDValue(N, 1), Res.getValue(1));
-  return Res;
-}
-
-SDValue DAGTypeLegalizer::WidenVecRes_VP_LOAD_FF(VPLoadFFSDNode *N) {
-  EVT WidenVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
-  SDValue Mask = N->getMask();
-  SDValue EVL = N->getVectorLength();
-  SDLoc dl(N);
-
-  // The mask should be widened as well
-  assert(getTypeAction(Mask.getValueType()) ==
-             TargetLowering::TypeWidenVector &&
-         "Unable to widen binary VP op");
-  Mask = GetWidenedVector(Mask);
-  assert(Mask.getValueType().getVectorElementCount() ==
-             TLI.getTypeToTransformTo(*DAG.getContext(), Mask.getValueType())
-                 .getVectorElementCount() &&
-         "Unable to widen vector load");
-
-  SDValue Res = DAG.getLoadFFVP(WidenVT, dl, N->getChain(), N->getBasePtr(),
-                                Mask, EVL, N->getMemOperand());
-  ReplaceValueWith(SDValue(N, 1), Res.getValue(1));
-  ReplaceValueWith(SDValue(N, 2), Res.getValue(2));
-  return Res;
-}
-
-SDValue DAGTypeLegalizer::WidenVecRes_VP_STRIDED_LOAD(VPStridedLoadSDNode *N) {
-  SDLoc DL(N);
-
-  // The mask should be widened as well
-  SDValue Mask = N->getMask();
-  assert(getTypeAction(Mask.getValueType()) ==
-             TargetLowering::TypeWidenVector &&
-         "Unable to widen VP strided load");
-  Mask = GetWidenedVector(Mask);
-
-  EVT WidenVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
-  assert(Mask.getValueType().getVectorElementCount() ==
-             WidenVT.getVectorElementCount() &&
-         "Data and mask vectors should have the same number of elements");
-
-  SDValue Res = DAG.getStridedLoadVP(
-      N->getAddressingMode(), N->getExtensionType(), WidenVT, DL, N->getChain(),
-      N->getBasePtr(), N->getOffset(), N->getStride(), Mask,
-      N->getVectorLength(), N->getMemoryVT(), N->getMemOperand(),
-      N->isExpandingLoad());
-
-  // Legalize the chain result - switch anything that used the old chain to
-  // use the new one.
-  ReplaceValueWith(SDValue(N, 1), Res.getValue(1));
-  return Res;
-}
-
 SDValue DAGTypeLegalizer::WidenVecRes_VECTOR_COMPRESS(SDNode *N) {
   SDValue Vec = N->getOperand(0);
   SDValue Mask = N->getOperand(1);
@@ -7162,40 +6336,6 @@ SDValue DAGTypeLegalizer::WidenVecRes_MLOAD(MaskedLoadSDNode *N) {
   EVT WideMaskVT =
       EVT::getVectorVT(*DAG.getContext(), MaskVT.getVectorElementType(),
                        WidenVT.getVectorElementCount());
-
-  if (ExtType == ISD::NON_EXTLOAD && !N->isExpandingLoad() &&
-      TLI.isOperationLegalOrCustom(ISD::VP_LOAD, WidenVT) &&
-      TLI.isTypeLegal(WideMaskVT) &&
-      // If there is a passthru, we shouldn't use vp.load. However,
-      // type legalizer will struggle on masked.load with
-      // scalable vectors, so for scalable vectors, we still use vp.load
-      // but manually merge the load result with the passthru using vp.select.
-      (N->getPassThru()->isUndef() || VT.isScalableVector())) {
-    Mask = DAG.getInsertSubvector(dl, DAG.getPOISON(WideMaskVT), Mask, 0);
-    SDValue EVL = DAG.getElementCount(dl, TLI.getVPExplicitVectorLengthTy(),
-                                      VT.getVectorElementCount());
-    SDValue NewLoad =
-        DAG.getLoadVP(N->getAddressingMode(), ISD::NON_EXTLOAD, WidenVT, dl,
-                      N->getChain(), N->getBasePtr(), N->getOffset(), Mask, EVL,
-                      N->getMemoryVT(), N->getMemOperand());
-    SDValue NewVal = NewLoad;
-
-    // Manually merge with vselect
-    if (!N->getPassThru()->isUndef()) {
-      assert(WidenVT.isScalableVector());
-      NewVal = DAG.getNode(ISD::VSELECT, dl, WidenVT, Mask, NewVal, PassThru);
-      // The lanes past EVL are poison.
-      NewVal = DAG.getNode(ISD::VP_MERGE, dl, WidenVT,
-                           DAG.getAllOnesConstant(dl, WideMaskVT), NewVal,
-                           DAG.getPOISON(WidenVT), EVL);
-    }
-
-    // Modified the chain - switch anything that used the old chain to use
-    // the new one.
-    ReplaceValueWith(SDValue(N, 1), NewLoad.getValue(1));
-
-    return NewVal;
-  }
 
   // The mask should be widened as well
   Mask = ModifyToType(Mask, WideMaskVT, true);
@@ -7239,29 +6379,6 @@ SDValue DAGTypeLegalizer::WidenVecRes_MGATHER(MaskedGatherSDNode *N) {
   SDValue Res = DAG.getMaskedGather(DAG.getVTList(WideVT, MVT::Other),
                                     WideMemVT, dl, Ops, N->getMemOperand(),
                                     N->getIndexType(), N->getExtensionType());
-
-  // Legalize the chain result - switch anything that used the old chain to
-  // use the new one.
-  ReplaceValueWith(SDValue(N, 1), Res.getValue(1));
-  return Res;
-}
-
-SDValue DAGTypeLegalizer::WidenVecRes_VP_GATHER(VPGatherSDNode *N) {
-  EVT WideVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
-  SDValue Mask = N->getMask();
-  SDValue Scale = N->getScale();
-  ElementCount WideEC = WideVT.getVectorElementCount();
-  SDLoc dl(N);
-
-  SDValue Index = GetWidenedVector(N->getIndex());
-  EVT WideMemVT = EVT::getVectorVT(*DAG.getContext(),
-                                   N->getMemoryVT().getScalarType(), WideEC);
-  Mask = GetWidenedMask(Mask, WideEC);
-
-  SDValue Ops[] = {N->getChain(), N->getBasePtr(),     Index, Scale,
-                   Mask,          N->getVectorLength()};
-  SDValue Res = DAG.getGatherVP(DAG.getVTList(WideVT, MVT::Other), WideMemVT,
-                                dl, Ops, N->getMemOperand(), N->getIndexType());
 
   // Legalize the chain result - switch anything that used the old chain to
   // use the new one.
@@ -7697,9 +6814,6 @@ SDValue DAGTypeLegalizer::WidenVecRes_Select(SDNode *N) {
   SDValue InOp1 = GetWidenedVector(N->getOperand(1));
   SDValue InOp2 = GetWidenedVector(N->getOperand(2));
   assert(InOp1.getValueType() == WidenVT && InOp2.getValueType() == WidenVT);
-  if (Opcode == ISD::VP_MERGE)
-    return DAG.getNode(Opcode, SDLoc(N), WidenVT, Cond1, InOp1, InOp2,
-                       N->getOperand(3));
   return DAG.getNode(Opcode, SDLoc(N), WidenVT, Cond1, InOp1, InOp2);
 }
 
@@ -8010,10 +7124,6 @@ bool DAGTypeLegalizer::WidenVectorOperand(SDNode *N, unsigned OpNo) {
   case ISD::ATOMIC_STORE:
     Res = WidenVecOp_ATOMIC_STORE(cast<AtomicSDNode>(N));
     break;
-  case ISD::VP_STORE:           Res = WidenVecOp_VP_STORE(N, OpNo); break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-    Res = WidenVecOp_VP_STRIDED_STORE(N, OpNo);
-    break;
   case ISD::ANY_EXTEND_VECTOR_INREG:
   case ISD::SIGN_EXTEND_VECTOR_INREG:
   case ISD::ZERO_EXTEND_VECTOR_INREG:
@@ -8022,7 +7132,6 @@ bool DAGTypeLegalizer::WidenVectorOperand(SDNode *N, unsigned OpNo) {
   case ISD::MSTORE:             Res = WidenVecOp_MSTORE(N, OpNo); break;
   case ISD::MGATHER:            Res = WidenVecOp_MGATHER(N, OpNo); break;
   case ISD::MSCATTER:           Res = WidenVecOp_MSCATTER(N, OpNo); break;
-  case ISD::VP_SCATTER:         Res = WidenVecOp_VP_SCATTER(N, OpNo); break;
   case ISD::SETCC:              Res = WidenVecOp_SETCC(N); break;
   case ISD::STRICT_FSETCC:
   case ISD::STRICT_FSETCCS:     Res = WidenVecOp_STRICT_FSETCC(N); break;
@@ -8094,32 +7203,9 @@ bool DAGTypeLegalizer::WidenVectorOperand(SDNode *N, unsigned OpNo) {
   case ISD::VECREDUCE_SEQ_FMUL:
     Res = WidenVecOp_VECREDUCE_SEQ(N);
     break;
-  case ISD::VP_REDUCE_FADD:
-  case ISD::VP_REDUCE_SEQ_FADD:
-  case ISD::VP_REDUCE_FMUL:
-  case ISD::VP_REDUCE_SEQ_FMUL:
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
-  case ISD::VP_REDUCE_FMAX:
-  case ISD::VP_REDUCE_FMIN:
-  case ISD::VP_REDUCE_FMAXIMUM:
-  case ISD::VP_REDUCE_FMINIMUM:
-    Res = WidenVecOp_VP_REDUCE(N);
-    break;
   case ISD::CTTZ_ELTS:
   case ISD::CTTZ_ELTS_ZERO_POISON:
     Res = WidenVecOp_CttzElements(N);
-    break;
-  case ISD::VP_CTTZ_ELTS:
-  case ISD::VP_CTTZ_ELTS_ZERO_POISON:
-    Res = WidenVecOp_VP_CttzElements(N);
     break;
   case ISD::VECTOR_FIND_LAST_ACTIVE:
     Res = WidenVecOp_VECTOR_FIND_LAST_ACTIVE(N);
@@ -8630,29 +7716,9 @@ SDValue DAGTypeLegalizer::WidenVecOp_STORE(SDNode *N) {
   if (ST->isTruncatingStore())
     return TLI.scalarizeVectorStore(ST, DAG);
 
-  // Generate a vector-predicated store if it is custom/legal on the target.
-  // To avoid possible recursion, only do this if the widened mask type is
-  // legal.
-  // FIXME: Not all targets may support EVL in VP_STORE. These will have been
-  // removed from the IR by the ExpandVectorPredication pass but we're
-  // reintroducing them here.
   SDValue StVal = ST->getValue();
   EVT StVT = StVal.getValueType();
   EVT WideVT = TLI.getTypeToTransformTo(*DAG.getContext(), StVT);
-  EVT WideMaskVT = getSetCCResultType(WideVT);
-
-  if (TLI.isOperationLegalOrCustom(ISD::VP_STORE, WideVT) &&
-      TLI.isTypeLegal(WideMaskVT)) {
-    // Widen the value.
-    SDLoc DL(N);
-    StVal = GetWidenedVector(StVal);
-    SDValue Mask = DAG.getAllOnesConstant(DL, WideMaskVT);
-    SDValue EVL = DAG.getElementCount(DL, TLI.getVPExplicitVectorLengthTy(),
-                                      StVT.getVectorElementCount());
-    return DAG.getStoreVP(ST->getChain(), DL, StVal, ST->getBasePtr(),
-                          ST->getOffset(), Mask, EVL, StVT, ST->getMemOperand(),
-                          ST->getAddressingMode());
-  }
 
   SmallVector<SDValue, 16> StChain;
   if (GenWidenVectorStores(StChain, ST)) {
@@ -8708,77 +7774,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_ATOMIC_STORE(AtomicSDNode *ST) {
                        ST->getBasePtr(), ST->getMemOperand());
 }
 
-SDValue DAGTypeLegalizer::WidenVecOp_VP_STORE(SDNode *N, unsigned OpNo) {
-  assert((OpNo == 1 || OpNo == 3) &&
-         "Can widen only data or mask operand of vp_store");
-  VPStoreSDNode *ST = cast<VPStoreSDNode>(N);
-  SDValue Mask = ST->getMask();
-  SDValue StVal = ST->getValue();
-  SDLoc dl(N);
-
-  if (OpNo == 1) {
-    // Widen the value.
-    StVal = GetWidenedVector(StVal);
-
-    // We only handle the case where the mask needs widening to an
-    // identically-sized type as the vector inputs.
-    assert(getTypeAction(Mask.getValueType()) ==
-               TargetLowering::TypeWidenVector &&
-           "Unable to widen VP store");
-    Mask = GetWidenedVector(Mask);
-  } else {
-    Mask = GetWidenedVector(Mask);
-
-    // We only handle the case where the stored value needs widening to an
-    // identically-sized type as the mask.
-    assert(getTypeAction(StVal.getValueType()) ==
-               TargetLowering::TypeWidenVector &&
-           "Unable to widen VP store");
-    StVal = GetWidenedVector(StVal);
-  }
-
-  assert(Mask.getValueType().getVectorElementCount() ==
-             StVal.getValueType().getVectorElementCount() &&
-         "Mask and data vectors should have the same number of elements");
-  return DAG.getStoreVP(ST->getChain(), dl, StVal, ST->getBasePtr(),
-                        ST->getOffset(), Mask, ST->getVectorLength(),
-                        ST->getMemoryVT(), ST->getMemOperand(),
-                        ST->getAddressingMode(), ST->isTruncatingStore(),
-                        ST->isCompressingStore());
-}
-
-SDValue DAGTypeLegalizer::WidenVecOp_VP_STRIDED_STORE(SDNode *N,
-                                                      unsigned OpNo) {
-  assert((OpNo == 1 || OpNo == 4) &&
-         "Can widen only data or mask operand of vp_strided_store");
-  VPStridedStoreSDNode *SST = cast<VPStridedStoreSDNode>(N);
-  SDValue Mask = SST->getMask();
-  SDValue StVal = SST->getValue();
-  SDLoc DL(N);
-
-  if (OpNo == 1)
-    assert(getTypeAction(Mask.getValueType()) ==
-               TargetLowering::TypeWidenVector &&
-           "Unable to widen VP strided store");
-  else
-    assert(getTypeAction(StVal.getValueType()) ==
-               TargetLowering::TypeWidenVector &&
-           "Unable to widen VP strided store");
-
-  StVal = GetWidenedVector(StVal);
-  Mask = GetWidenedVector(Mask);
-
-  assert(StVal.getValueType().getVectorElementCount() ==
-             Mask.getValueType().getVectorElementCount() &&
-         "Data and mask vectors should have the same number of elements");
-
-  return DAG.getStridedStoreVP(
-      SST->getChain(), DL, StVal, SST->getBasePtr(), SST->getOffset(),
-      SST->getStride(), Mask, SST->getVectorLength(), SST->getMemoryVT(),
-      SST->getMemOperand(), SST->getAddressingMode(), SST->isTruncatingStore(),
-      SST->isCompressingStore());
-}
-
 SDValue DAGTypeLegalizer::WidenVecOp_MSTORE(SDNode *N, unsigned OpNo) {
   assert((OpNo == 1 || OpNo == 4) &&
          "Can widen only data or mask operand of mstore");
@@ -8786,7 +7781,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_MSTORE(SDNode *N, unsigned OpNo) {
   SDValue Mask = MST->getMask();
   EVT MaskVT = Mask.getValueType();
   SDValue StVal = MST->getValue();
-  EVT VT = StVal.getValueType();
   SDLoc dl(N);
 
   EVT WideVT, WideMaskVT;
@@ -8804,16 +7798,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_MSTORE(SDNode *N, unsigned OpNo) {
     EVT ValueVT = StVal.getValueType();
     WideVT = EVT::getVectorVT(*DAG.getContext(), ValueVT.getVectorElementType(),
                               WideMaskVT.getVectorElementCount());
-  }
-
-  if (TLI.isOperationLegalOrCustom(ISD::VP_STORE, WideVT) &&
-      TLI.isTypeLegal(WideMaskVT) && !MST->isCompressingStore()) {
-    Mask = DAG.getInsertSubvector(dl, DAG.getPOISON(WideMaskVT), Mask, 0);
-    SDValue EVL = DAG.getElementCount(dl, TLI.getVPExplicitVectorLengthTy(),
-                                      VT.getVectorElementCount());
-    return DAG.getStoreVP(MST->getChain(), dl, StVal, MST->getBasePtr(),
-                          MST->getOffset(), Mask, EVL, MST->getMemoryVT(),
-                          MST->getMemOperand(), MST->getAddressingMode());
   }
 
   if (OpNo == 1) {
@@ -8896,34 +7880,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_MSCATTER(SDNode *N, unsigned OpNo) {
                               MSC->isTruncatingStore());
 }
 
-SDValue DAGTypeLegalizer::WidenVecOp_VP_SCATTER(SDNode *N, unsigned OpNo) {
-  VPScatterSDNode *VPSC = cast<VPScatterSDNode>(N);
-  SDValue DataOp = VPSC->getValue();
-  SDValue Mask = VPSC->getMask();
-  SDValue Index = VPSC->getIndex();
-  SDValue Scale = VPSC->getScale();
-  EVT WideMemVT = VPSC->getMemoryVT();
-
-  if (OpNo == 1) {
-    DataOp = GetWidenedVector(DataOp);
-    Index = GetWidenedVector(Index);
-    const auto WideEC = DataOp.getValueType().getVectorElementCount();
-    Mask = GetWidenedMask(Mask, WideEC);
-    WideMemVT = EVT::getVectorVT(*DAG.getContext(),
-                                 VPSC->getMemoryVT().getScalarType(), WideEC);
-  } else if (OpNo == 3) {
-    // Just widen the index. It's allowed to have extra elements.
-    Index = GetWidenedVector(Index);
-  } else
-    llvm_unreachable("Can't widen this operand of VP_SCATTER");
-
-  SDValue Ops[] = {
-      VPSC->getChain(),       DataOp, VPSC->getBasePtr(), Index, Scale, Mask,
-      VPSC->getVectorLength()};
-  return DAG.getScatterVP(DAG.getVTList(MVT::Other), WideMemVT, SDLoc(N), Ops,
-                          VPSC->getMemOperand(), VPSC->getIndexType());
-}
-
 SDValue DAGTypeLegalizer::WidenVecOp_SETCC(SDNode *N) {
   SDValue InOp0 = GetWidenedVector(N->getOperand(0));
   SDValue InOp1 = GetWidenedVector(N->getOperand(1));
@@ -8991,25 +7947,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_STRICT_FSETCC(SDNode *N) {
   return DAG.getBuildVector(VT, dl, Scalars);
 }
 
-static unsigned getExtendForIntVecReduction(unsigned Opc) {
-  switch (Opc) {
-  default:
-    llvm_unreachable("Expected integer vector reduction");
-  case ISD::VECREDUCE_ADD:
-  case ISD::VECREDUCE_MUL:
-  case ISD::VECREDUCE_AND:
-  case ISD::VECREDUCE_OR:
-  case ISD::VECREDUCE_XOR:
-    return ISD::ANY_EXTEND;
-  case ISD::VECREDUCE_SMAX:
-  case ISD::VECREDUCE_SMIN:
-    return ISD::SIGN_EXTEND;
-  case ISD::VECREDUCE_UMAX:
-  case ISD::VECREDUCE_UMIN:
-    return ISD::ZERO_EXTEND;
-  }
-}
-
 SDValue DAGTypeLegalizer::WidenVecOp_VECREDUCE(SDNode *N) {
   SDLoc dl(N);
   SDValue Op = GetWidenedVector(N->getOperand(0));
@@ -9027,23 +7964,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_VECREDUCE(SDNode *N) {
   // Pad the vector with the neutral element.
   unsigned OrigElts = OrigVT.getVectorMinNumElements();
   unsigned WideElts = WideVT.getVectorMinNumElements();
-
-  // Generate a vp.reduce_op if it is custom/legal for the target.  This avoids
-  // needing to pad the source vector, because the inactive lanes can simply be
-  // disabled and not contribute to the result.
-  if (auto VPOpcode = ISD::getVPForBaseOpcode(Opc);
-      VPOpcode && TLI.isOperationLegalOrCustom(*VPOpcode, WideVT)) {
-    SDValue Start = NeutralElem;
-    if (VT.isInteger())
-      Start = DAG.getNode(getExtendForIntVecReduction(Opc), dl, VT, Start);
-    assert(Start.getValueType() == VT);
-    EVT WideMaskVT = EVT::getVectorVT(*DAG.getContext(), MVT::i1,
-                                      WideVT.getVectorElementCount());
-    SDValue Mask = DAG.getAllOnesConstant(dl, WideMaskVT);
-    SDValue EVL = DAG.getElementCount(dl, TLI.getVPExplicitVectorLengthTy(),
-                                      OrigVT.getVectorElementCount());
-    return DAG.getNode(*VPOpcode, dl, VT, {Start, Op, Mask, EVL}, Flags);
-  }
 
   if (WideVT.isScalableVector()) {
     unsigned GCD = std::gcd(OrigElts, WideElts);
@@ -9081,19 +8001,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_VECREDUCE_SEQ(SDNode *N) {
   unsigned OrigElts = OrigVT.getVectorMinNumElements();
   unsigned WideElts = WideVT.getVectorMinNumElements();
 
-  // Generate a vp.reduce_op if it is custom/legal for the target.  This avoids
-  // needing to pad the source vector, because the inactive lanes can simply be
-  // disabled and not contribute to the result.
-  if (auto VPOpcode = ISD::getVPForBaseOpcode(Opc);
-      VPOpcode && TLI.isOperationLegalOrCustom(*VPOpcode, WideVT)) {
-    EVT WideMaskVT = EVT::getVectorVT(*DAG.getContext(), MVT::i1,
-                                      WideVT.getVectorElementCount());
-    SDValue Mask = DAG.getAllOnesConstant(dl, WideMaskVT);
-    SDValue EVL = DAG.getElementCount(dl, TLI.getVPExplicitVectorLengthTy(),
-                                      OrigVT.getVectorElementCount());
-    return DAG.getNode(*VPOpcode, dl, VT, {AccOp, Op, Mask, EVL}, Flags);
-  }
-
   if (WideVT.isScalableVector()) {
     unsigned GCD = std::gcd(OrigElts, WideElts);
     EVT SplatVT = EVT::getVectorVT(*DAG.getContext(), ElemVT,
@@ -9108,19 +8015,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_VECREDUCE_SEQ(SDNode *N) {
     Op = DAG.getInsertVectorElt(dl, Op, NeutralElem, Idx);
 
   return DAG.getNode(Opc, dl, VT, AccOp, Op, Flags);
-}
-
-SDValue DAGTypeLegalizer::WidenVecOp_VP_REDUCE(SDNode *N) {
-  assert(N->isVPOpcode() && "Expected VP opcode");
-
-  SDLoc dl(N);
-  SDValue Op = GetWidenedVector(N->getOperand(1));
-  SDValue Mask = GetWidenedMask(N->getOperand(2),
-                                Op.getValueType().getVectorElementCount());
-
-  return DAG.getNode(N->getOpcode(), dl, N->getValueType(0),
-                     {N->getOperand(0), Op, Mask, N->getOperand(3)},
-                     N->getFlags());
 }
 
 SDValue DAGTypeLegalizer::WidenVecOp_VSELECT(SDNode *N) {
@@ -9169,17 +8063,6 @@ SDValue DAGTypeLegalizer::WidenVecOp_CttzElements(SDNode *N) {
 
   return DAG.getNode(N->getOpcode(), DL, N->getValueType(0), WideSource,
                      N->getFlags());
-}
-
-SDValue DAGTypeLegalizer::WidenVecOp_VP_CttzElements(SDNode *N) {
-  SDLoc DL(N);
-  SDValue Source = GetWidenedVector(N->getOperand(0));
-  EVT SrcVT = Source.getValueType();
-  SDValue Mask =
-      GetWidenedMask(N->getOperand(1), SrcVT.getVectorElementCount());
-
-  return DAG.getNode(N->getOpcode(), DL, N->getValueType(0),
-                     {Source, Mask, N->getOperand(2)}, N->getFlags());
 }
 
 SDValue DAGTypeLegalizer::WidenVecOp_VECTOR_FIND_LAST_ACTIVE(SDNode *N) {

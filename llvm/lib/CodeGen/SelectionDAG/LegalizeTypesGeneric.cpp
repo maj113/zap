@@ -562,18 +562,8 @@ void DAGTypeLegalizer::SplitRes_Select(SDNode *N, SDValue &Lo, SDValue &Hi) {
       std::tie(CL, CH) = DAG.SplitVector(Cond, dl);
   }
 
-  if (Opcode != ISD::VP_MERGE) {
-    Lo = DAG.getNode(Opcode, dl, LL.getValueType(), CL, LL, RL);
-    Hi = DAG.getNode(Opcode, dl, LH.getValueType(), CH, LH, RH);
-    return;
-  }
-
-  SDValue EVLLo, EVLHi;
-  std::tie(EVLLo, EVLHi) =
-      DAG.SplitEVL(N->getOperand(3), N->getValueType(0), dl);
-
-  Lo = DAG.getNode(Opcode, dl, LL.getValueType(), CL, LL, RL, EVLLo);
-  Hi = DAG.getNode(Opcode, dl, LH.getValueType(), CH, LH, RH, EVLHi);
+  Lo = DAG.getNode(Opcode, dl, LL.getValueType(), CL, LL, RL);
+  Hi = DAG.getNode(Opcode, dl, LH.getValueType(), CH, LH, RH);
 }
 
 void DAGTypeLegalizer::SplitRes_SELECT_CC(SDNode *N, SDValue &Lo,
