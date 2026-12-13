@@ -72,6 +72,9 @@ public:
 
     ~ImmediateDiagBuilder();
 
+    /// False once the diagnostic was handed to another builder or emitted.
+    using DiagnosticBuilder::isActive;
+
     /// Teach operator<< to produce an object of the correct type.
     template <typename T>
     friend const ImmediateDiagBuilder &
@@ -111,13 +114,13 @@ public:
     ///
     ///   if (Diag(...) << foo << bar)
     ///     return ExprError();
-    operator bool() const { return ImmediateDiag.has_value(); }
+    operator bool() const { return ImmediateDiag.isActive(); }
 
     template <typename T>
     friend const SemaDiagnosticBuilder &
     operator<<(const SemaDiagnosticBuilder &Diag, const T &Value) {
-      if (Diag.ImmediateDiag)
-        *Diag.ImmediateDiag << Value;
+      if (Diag.ImmediateDiag.isActive())
+        Diag.ImmediateDiag << Value;
       return Diag;
     }
 
@@ -127,8 +130,8 @@ public:
     template <typename T,
               typename = std::enable_if_t<!std::is_lvalue_reference<T>::value>>
     const SemaDiagnosticBuilder &operator<<(T &&V) const {
-      if (ImmediateDiag)
-        *ImmediateDiag << std::move(V);
+      if (ImmediateDiag.isActive())
+        ImmediateDiag << std::move(V);
       return *this;
     }
 
@@ -150,7 +153,8 @@ public:
     operator MemInitResult() const { return MemInitResult(true); }
 
   private:
-    std::optional<ImmediateDiagBuilder> ImmediateDiag;
+    /// Inactive once moved from.
+    ImmediateDiagBuilder ImmediateDiag;
   };
 
   /// Emit a diagnostic.

@@ -35,30 +35,27 @@ PartialDiagnostic SemaBase::PDiag(unsigned DiagID) {
 const SemaBase::SemaDiagnosticBuilder &
 operator<<(const SemaBase::SemaDiagnosticBuilder &Diag,
            const PartialDiagnostic &PD) {
-  if (Diag.ImmediateDiag)
-    PD.Emit(*Diag.ImmediateDiag);
+  if (Diag.ImmediateDiag.isActive())
+    PD.Emit(Diag.ImmediateDiag);
   return Diag;
 }
 
 void SemaBase::SemaDiagnosticBuilder::AddFixItHint(
     const FixItHint &Hint) const {
-  if (ImmediateDiag)
-    ImmediateDiag->AddFixItHint(Hint);
+  if (ImmediateDiag.isActive())
+    ImmediateDiag.AddFixItHint(Hint);
 }
 
 SemaBase::SemaDiagnosticBuilder::SemaDiagnosticBuilder(SourceLocation Loc,
                                                        unsigned DiagID,
-                                                       Sema &S) {
-  ImmediateDiag.emplace(
-      ImmediateDiagBuilder(S.Diags.Report(Loc, DiagID), S, DiagID));
-}
+                                                       Sema &S)
+    : ImmediateDiag(S.Diags.Report(Loc, DiagID), S, DiagID) {}
 
+// Copying the ImmediateDiagBuilder takes the diagnostic and leaves D's
+// builder inactive.
 SemaBase::SemaDiagnosticBuilder::SemaDiagnosticBuilder(
     SemaDiagnosticBuilder &&D)
-    : ImmediateDiag(D.ImmediateDiag) {
-  // Clean the previous diagnostic.
-  D.ImmediateDiag.reset();
-}
+    : ImmediateDiag(D.ImmediateDiag) {}
 
 Sema::SemaDiagnosticBuilder SemaBase::Diag(SourceLocation Loc,
                                            unsigned DiagID) {
