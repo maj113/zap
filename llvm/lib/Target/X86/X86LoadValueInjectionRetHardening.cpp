@@ -50,7 +50,7 @@ char X86LoadValueInjectionRetHardeningLegacy::ID = 0;
 
 static bool runX86LoadValueInjectionRetHardening(MachineFunction &MF) {
   const X86Subtarget *Subtarget = &MF.getSubtarget<X86Subtarget>();
-  if (!Subtarget->useLVIControlFlowIntegrity() || !Subtarget->is64Bit())
+  if (!Subtarget->useLVIControlFlowIntegrity())
     return false; // FIXME: support 32-bit
 
   const X86RegisterInfo *TRI = Subtarget->getRegisterInfo();

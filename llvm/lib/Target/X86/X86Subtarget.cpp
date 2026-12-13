@@ -63,45 +63,25 @@ X86Subtarget::classifyLocalReference(const GlobalValue *GV) const {
   if (!isPositionIndependent())
     return X86II::MO_NO_FLAG;
 
-  if (is64Bit()) {
-    // 64-bit ELF PIC local references may use GOTOFF relocations.
-    if (isTargetELF()) {
-      assert(CM != CodeModel::Tiny &&
-             "Tiny codesize model not supported on X86");
-      // In the large code model, all text is far from any global data, so we
-      // use GOTOFF.
-      if (CM == CodeModel::Large)
-        return X86II::MO_GOTOFF;
-      // Large GlobalValues use GOTOFF, otherwise use RIP-rel access.
-      if (GV)
-        return TM.isLargeGlobalValue(GV) ? X86II::MO_GOTOFF : X86II::MO_NO_FLAG;
-      // GV == nullptr is for all other non-GlobalValue global data like the
-      // constant pool, jump tables, labels, etc. The small and medium code
-      // models treat these as accessible with a RIP-rel access.
-      return X86II::MO_NO_FLAG;
-    }
-
-    // Otherwise, this is either a RIP-relative reference or a 64-bit movabsq,
-    // both of which use MO_NO_FLAG.
+  // 64-bit ELF PIC local references may use GOTOFF relocations.
+  if (isTargetELF()) {
+    assert(CM != CodeModel::Tiny && "Tiny codesize model not supported on X86");
+    // In the large code model, all text is far from any global data, so we
+    // use GOTOFF.
+    if (CM == CodeModel::Large)
+      return X86II::MO_GOTOFF;
+    // Large GlobalValues use GOTOFF, otherwise use RIP-rel access.
+    if (GV)
+      return TM.isLargeGlobalValue(GV) ? X86II::MO_GOTOFF : X86II::MO_NO_FLAG;
+    // GV == nullptr is for all other non-GlobalValue global data like the
+    // constant pool, jump tables, labels, etc. The small and medium code
+    // models treat these as accessible with a RIP-rel access.
     return X86II::MO_NO_FLAG;
   }
 
-  // The COFF dynamic linker just patches the executable sections.
-  if (isTargetCOFF())
-    return X86II::MO_NO_FLAG;
-
-  if (isTargetDarwin()) {
-    // 32 bit macho has no relocation for a-b if a is undefined, even if
-    // b is in the section that is being relocated.
-    // This means we have to use o load even for GVs that are known to be
-    // local to the dso.
-    if (GV && (GV->isDeclarationForLinker() || GV->hasCommonLinkage()))
-      return X86II::MO_DARWIN_NONLAZY_PIC_BASE;
-
-    return X86II::MO_PIC_BASE_OFFSET;
-  }
-
-  return X86II::MO_GOTOFF;
+  // Otherwise, this is either a RIP-relative reference or a 64-bit movabsq,
+  // both of which use MO_NO_FLAG.
+  return X86II::MO_NO_FLAG;
 }
 
 unsigned char X86Subtarget::classifyGlobalReference(const GlobalValue *GV,
@@ -138,31 +118,17 @@ unsigned char X86Subtarget::classifyGlobalReference(const GlobalValue *GV,
   if (isOSWindows())
     return X86II::MO_NO_FLAG;
 
-  if (is64Bit()) {
-    // ELF supports a large, truly PIC code model with non-PC relative GOT
-    // references. Other object file formats do not. Use the no-flag, 64-bit
-    // reference for them.
-    if (TM.getCodeModel() == CodeModel::Large)
-      return isTargetELF() ? X86II::MO_GOT : X86II::MO_NO_FLAG;
-    // Tagged globals have non-zero upper bits, which makes direct references
-    // require a 64-bit immediate. So we can't let the linker relax the
-    // relocation to a 32-bit RIP-relative direct reference.
-    if (AllowTaggedGlobals && GV && !isa<Function>(GV))
-      return X86II::MO_GOTPCREL_NORELAX;
-    return X86II::MO_GOTPCREL;
-  }
-
-  if (isTargetDarwin()) {
-    if (!isPositionIndependent())
-      return X86II::MO_DARWIN_NONLAZY;
-    return X86II::MO_DARWIN_NONLAZY_PIC_BASE;
-  }
-
-  // 32-bit ELF references GlobalAddress directly in static relocation model.
-  // We cannot use MO_GOT because EBX may not be set up.
-  if (TM.getRelocationModel() == Reloc::Static)
-    return X86II::MO_NO_FLAG;
-  return X86II::MO_GOT;
+  // ELF supports a large, truly PIC code model with non-PC relative GOT
+  // references. Other object file formats do not. Use the no-flag, 64-bit
+  // reference for them.
+  if (TM.getCodeModel() == CodeModel::Large)
+    return isTargetELF() ? X86II::MO_GOT : X86II::MO_NO_FLAG;
+  // Tagged globals have non-zero upper bits, which makes direct references
+  // require a 64-bit immediate. So we can't let the linker relax the
+  // relocation to a 32-bit RIP-relative direct reference.
+  if (AllowTaggedGlobals && GV && !isa<Function>(GV))
+    return X86II::MO_GOTPCREL_NORELAX;
+  return X86II::MO_GOTPCREL;
 }
 
 unsigned char
@@ -191,31 +157,24 @@ X86Subtarget::classifyGlobalFunctionReference(const GlobalValue *GV,
   const Function *F = dyn_cast_or_null<Function>(GV);
 
   if (isTargetELF()) {
-    if (is64Bit() && F && (CallingConv::X86_RegCall == F->getCallingConv()))
+    if (F && (CallingConv::X86_RegCall == F->getCallingConv()))
       // According to psABI, PLT stub clobbers XMM8-XMM15.
       // In Regcall calling convention those registers are used for passing
       // parameters. Thus we need to prevent lazy binding in Regcall.
       return X86II::MO_GOTPCREL;
     // If PLT must be avoided then the call should be via GOTPCREL.
     if (((F && F->hasFnAttribute(Attribute::NonLazyBind)) ||
-         (!F && M.getRtLibUseGOT())) &&
-        is64Bit())
-       return X86II::MO_GOTPCREL;
+         (!F && M.getRtLibUseGOT())))
+      return X86II::MO_GOTPCREL;
     // Reference ExternalSymbol directly in static relocation model.
-    if (!is64Bit() && !GV && TM.getRelocationModel() == Reloc::Static)
-      return X86II::MO_NO_FLAG;
     return X86II::MO_PLT;
   }
 
-  if (is64Bit()) {
-    if (F && F->hasFnAttribute(Attribute::NonLazyBind))
-      // If the function is marked as non-lazy, generate an indirect call
-      // which loads from the GOT directly. This avoids runtime overhead
-      // at the cost of eager binding (and one extra byte of encoding).
-      return X86II::MO_GOTPCREL;
-    return X86II::MO_NO_FLAG;
-  }
-
+  if (F && F->hasFnAttribute(Attribute::NonLazyBind))
+    // If the function is marked as non-lazy, generate an indirect call
+    // which loads from the GOT directly. This avoids runtime overhead
+    // at the cost of eager binding (and one extra byte of encoding).
+    return X86II::MO_GOTPCREL;
   return X86II::MO_NO_FLAG;
 }
 
@@ -224,9 +183,7 @@ bool X86Subtarget::isLegalToCallImmediateAddr() const {
   // FIXME: I386 PE/COFF supports PC relative calls using IMAGE_REL_I386_REL32
   // but WinCOFFObjectWriter::RecordRelocation cannot emit them.  Once it does,
   // the following check for Win32 should be removed.
-  if (Is64Bit || isTargetWin32() || isPositionIndependent())
-    return false;
-  return isTargetELF() || TM.getRelocationModel() == Reloc::Static;
+  return false;
 }
 
 void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
@@ -261,7 +218,7 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   if (hasSSE42() || hasSSE4A())
     IsUnalignedMem16Slow = false;
 
-  if (Is64Bit && !HasX86_64)
+  if (!HasX86_64)
     reportFatalUsageError("64-bit code requested on a subtarget that doesn't "
                           "support it!");
 
@@ -271,7 +228,7 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   // Stack alignment is 16 bytes on Darwin, Linux and for all 64-bit targets.
   if (StackAlignOverride)
     stackAlignment = *StackAlignOverride;
-  else if (isTargetDarwin() || isTargetLinux() || Is64Bit)
+  else
     stackAlignment = Align(16);
 
   // Consume the vector width attribute or apply any target specific limit.
@@ -309,14 +266,8 @@ X86Subtarget::X86Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
     // With the large code model, None forces all memory accesses to be indirect
     // rather than RIP-relative.
     setPICStyle(PICStyles::Style::None);
-  else if (is64Bit())
+  else
     setPICStyle(PICStyles::Style::RIPRel);
-  else if (isTargetCOFF())
-    setPICStyle(PICStyles::Style::None);
-  else if (isTargetDarwin())
-    setPICStyle(PICStyles::Style::StubPIC);
-  else if (isTargetELF())
-    setPICStyle(PICStyles::Style::GOT);
 }
 
 // Define the virtual destructor out-of-line for build efficiency.

@@ -43,10 +43,6 @@ using namespace llvm;
 
 static const char RetpolineNamePrefix[] = "__llvm_retpoline_";
 static const char R11RetpolineName[] = "__llvm_retpoline_r11";
-static const char EAXRetpolineName[] = "__llvm_retpoline_eax";
-static const char ECXRetpolineName[] = "__llvm_retpoline_ecx";
-static const char EDXRetpolineName[] = "__llvm_retpoline_edx";
-static const char EDIRetpolineName[] = "__llvm_retpoline_edi";
 
 static const char LVIThunkNamePrefix[] = "__llvm_lvi_thunk_";
 static const char R11LVIThunkName[] = "__llvm_lvi_thunk_r11";
@@ -115,72 +111,26 @@ bool RetpolineThunkInserter::insertThunks(MachineModuleInfo &MMI,
                                           bool ExistingThunks) {
   if (ExistingThunks)
     return false;
-  if (MMI.getTarget().getTargetTriple().isX86_64())
-    createThunkFunction(MMI, R11RetpolineName);
-  else
-    for (StringRef Name : {EAXRetpolineName, ECXRetpolineName, EDXRetpolineName,
-                           EDIRetpolineName})
-      createThunkFunction(MMI, Name);
+  createThunkFunction(MMI, R11RetpolineName);
   return true;
 }
 
 void RetpolineThunkInserter::populateThunk(MachineFunction &MF) {
-  bool Is64Bit = MF.getFunction().getParent()->getTargetTriple().isX86_64();
   Register ThunkReg;
-  if (Is64Bit) {
-    assert(MF.getName() == "__llvm_retpoline_r11" &&
-           "Should only have an r11 thunk on 64-bit targets");
+  assert(MF.getName() == "__llvm_retpoline_r11" &&
+         "Should only have an r11 thunk on 64-bit targets");
 
-    // __llvm_retpoline_r11:
-    //   callq .Lr11_call_target
-    // .Lr11_capture_spec:
-    //   pause
-    //   lfence
-    //   jmp .Lr11_capture_spec
-    // .align 16
-    // .Lr11_call_target:
-    //   movq %r11, (%rsp)
-    //   retq
-    ThunkReg = X86::R11;
-  } else {
-    // For 32-bit targets we need to emit a collection of thunks for various
-    // possible scratch registers as well as a fallback that uses EDI, which is
-    // normally callee saved.
-    //   __llvm_retpoline_eax:
-    //         calll .Leax_call_target
-    //   .Leax_capture_spec:
-    //         pause
-    //         jmp .Leax_capture_spec
-    //   .align 16
-    //   .Leax_call_target:
-    //         movl %eax, (%esp)  # Clobber return addr
-    //         retl
-    //
-    //   __llvm_retpoline_ecx:
-    //   ... # Same setup
-    //         movl %ecx, (%esp)
-    //         retl
-    //
-    //   __llvm_retpoline_edx:
-    //   ... # Same setup
-    //         movl %edx, (%esp)
-    //         retl
-    //
-    //   __llvm_retpoline_edi:
-    //   ... # Same setup
-    //         movl %edi, (%esp)
-    //         retl
-    if (MF.getName() == EAXRetpolineName)
-      ThunkReg = X86::EAX;
-    else if (MF.getName() == ECXRetpolineName)
-      ThunkReg = X86::ECX;
-    else if (MF.getName() == EDXRetpolineName)
-      ThunkReg = X86::EDX;
-    else if (MF.getName() == EDIRetpolineName)
-      ThunkReg = X86::EDI;
-    else
-      llvm_unreachable("Invalid thunk name on x86-32!");
-  }
+  // __llvm_retpoline_r11:
+  //   callq .Lr11_call_target
+  // .Lr11_capture_spec:
+  //   pause
+  //   lfence
+  //   jmp .Lr11_capture_spec
+  // .align 16
+  // .Lr11_call_target:
+  //   movq %r11, (%rsp)
+  //   retq
+  ThunkReg = X86::R11;
 
   const TargetInstrInfo *TII = MF.getSubtarget<X86Subtarget>().getInstrInfo();
   assert (MF.size() == 1);
@@ -195,8 +145,8 @@ void RetpolineThunkInserter::populateThunk(MachineFunction &MF) {
   MF.push_back(CaptureSpec);
   MF.push_back(CallTarget);
 
-  const unsigned CallOpc = Is64Bit ? X86::CALL64pcrel32 : X86::CALLpcrel32;
-  const unsigned RetOpc = Is64Bit ? X86::RET64 : X86::RET32;
+  const unsigned CallOpc = X86::CALL64pcrel32;
+  const unsigned RetOpc = X86::RET64;
 
   Entry->addLiveIn(ThunkReg);
   BuildMI(Entry, DebugLoc(), TII->get(CallOpc)).addSym(TargetSym);
@@ -225,8 +175,8 @@ void RetpolineThunkInserter::populateThunk(MachineFunction &MF) {
   CallTarget->setAlignment(Align(16));
 
   // Insert return address clobber
-  const unsigned MovOpc = Is64Bit ? X86::MOV64mr : X86::MOV32mr;
-  const Register SPReg = Is64Bit ? X86::RSP : X86::ESP;
+  const unsigned MovOpc = X86::MOV64mr;
+  const Register SPReg = X86::RSP;
   addRegOffset(BuildMI(CallTarget, DebugLoc(), TII->get(MovOpc)), SPReg, 0)
       .addReg(ThunkReg);
 

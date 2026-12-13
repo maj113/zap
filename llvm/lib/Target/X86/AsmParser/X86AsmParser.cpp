@@ -1143,18 +1143,6 @@ private:
 
   bool ParseZ(std::unique_ptr<X86Operand> &Z, SMLoc StartLoc);
 
-  bool is64BitMode() const {
-    // FIXME: Can tablegen auto-generate this?
-    return getSTI().hasFeature(X86::Is64Bit);
-  }
-  bool is32BitMode() const {
-    // FIXME: Can tablegen auto-generate this?
-    return getSTI().hasFeature(X86::Is32Bit);
-  }
-  bool is16BitMode() const {
-    // FIXME: Can tablegen auto-generate this?
-    return getSTI().hasFeature(X86::Is16Bit);
-  }
   void SwitchMode(unsigned mode) {
     MCSubtargetInfo &STI = copySTI();
     FeatureBitset AllModes({X86::Is64Bit, X86::Is32Bit, X86::Is16Bit});
@@ -1166,12 +1154,7 @@ private:
     assert(FeatureBitset({mode}) == (STI.getFeatureBits() & AllModes));
   }
 
-  unsigned getPointerWidth() {
-    if (is16BitMode()) return 16;
-    if (is32BitMode()) return 32;
-    if (is64BitMode()) return 64;
-    llvm_unreachable("invalid mode");
-  }
+  unsigned getPointerWidth() { return 64; }
 
   bool isParsingIntelSyntax() {
     return getParser().getAssemblerDialect();
@@ -1222,7 +1205,6 @@ public:
 
 static bool CheckBaseRegAndIndexRegAndScale(MCRegister BaseReg,
                                             MCRegister IndexReg, unsigned Scale,
-                                            bool Is64BitMode,
                                             StringRef &ErrMsg) {
   // If we have both a base register and an index register make sure they are
   // both 64-bit or 32-bit registers.
@@ -1258,9 +1240,7 @@ static bool CheckBaseRegAndIndexRegAndScale(MCRegister BaseReg,
 
   // Check for use of invalid 16-bit registers. Only BX/BP/SI/DI are allowed,
   // and then only in non-64-bit modes.
-  if (getX86MCRegisterClass(X86::GR16RegClassID).contains(BaseReg) &&
-      (Is64BitMode || (BaseReg != X86::BX && BaseReg != X86::BP &&
-                       BaseReg != X86::SI && BaseReg != X86::DI))) {
+  if (getX86MCRegisterClass(X86::GR16RegClassID).contains(BaseReg)) {
     ErrMsg = "invalid 16-bit base register";
     return true;
   }
@@ -1301,10 +1281,6 @@ static bool CheckBaseRegAndIndexRegAndScale(MCRegister BaseReg,
   }
 
   // RIP/EIP-relative addressing is only supported in 64-bit mode.
-  if (!Is64BitMode && (BaseReg == X86::RIP || BaseReg == X86::EIP)) {
-    ErrMsg = "IP-relative addressing requires 64-bit mode";
-    return true;
-  }
 
   return checkScale(Scale, ErrMsg);
 }
@@ -1327,19 +1303,6 @@ bool X86AsmParser::MatchRegisterByName(MCRegister &RegNo, StringRef RegName,
       (RegNo == X86::EFLAGS || RegNo == X86::MXCSR))
     RegNo = MCRegister();
 
-  if (!is64BitMode()) {
-    // FIXME: This should be done using Requires<Not64BitMode> and
-    // Requires<In64BitMode> so "eiz" usage in 64-bit instructions can be also
-    // checked.
-    if (RegNo == X86::RIZ || RegNo == X86::RIP ||
-        getX86MCRegisterClass(X86::GR64RegClassID).contains(RegNo) ||
-        X86II::isX86_64NonExtLowByteReg(RegNo) ||
-        X86II::isX86_64ExtendedReg(RegNo)) {
-      return Error(StartLoc,
-                   "register %" + RegName + " is only available in 64-bit mode",
-                   SMRange(StartLoc, EndLoc));
-    }
-  }
 
   if (X86II::isApxExtendedReg(RegNo))
     UseApxExtendedReg = true;
@@ -1527,9 +1490,7 @@ ParseStatus X86AsmParser::tryParseRegister(MCRegister &Reg, SMLoc &StartLoc,
 }
 
 std::unique_ptr<X86Operand> X86AsmParser::DefaultMemSIOperand(SMLoc Loc) {
-  bool Parse32 = is32BitMode() || Code16GCC;
-  MCRegister Basereg =
-      is64BitMode() ? X86::RSI : (Parse32 ? X86::ESI : X86::SI);
+  MCRegister Basereg = X86::RSI;
   const MCExpr *Disp = MCConstantExpr::create(0, getContext());
   return X86Operand::CreateMem(getPointerWidth(), /*SegReg=*/0, Disp,
                                /*BaseReg=*/Basereg, /*IndexReg=*/0, /*Scale=*/1,
@@ -1537,9 +1498,7 @@ std::unique_ptr<X86Operand> X86AsmParser::DefaultMemSIOperand(SMLoc Loc) {
 }
 
 std::unique_ptr<X86Operand> X86AsmParser::DefaultMemDIOperand(SMLoc Loc) {
-  bool Parse32 = is32BitMode() || Code16GCC;
-  MCRegister Basereg =
-      is64BitMode() ? X86::RDI : (Parse32 ? X86::EDI : X86::DI);
+  MCRegister Basereg = X86::RDI;
   const MCExpr *Disp = MCConstantExpr::create(0, getContext());
   return X86Operand::CreateMem(getPointerWidth(), /*SegReg=*/0, Disp,
                                /*BaseReg=*/Basereg, /*IndexReg=*/0, /*Scale=*/1,
@@ -2429,16 +2388,14 @@ bool X86AsmParser::parseIntelOperand(OperandVector &Operands, StringRef Name) {
     std::swap(BaseReg, IndexReg);
 
   if ((BaseReg || IndexReg) &&
-      CheckBaseRegAndIndexRegAndScale(BaseReg, IndexReg, Scale, is64BitMode(),
-                                      ErrMsg))
+      CheckBaseRegAndIndexRegAndScale(BaseReg, IndexReg, Scale, ErrMsg))
     return Error(Start, ErrMsg);
   bool IsUnconditionalBranch =
       Name.equals_insensitive("jmp") || Name.equals_insensitive("call");
   if (isParsingMSInlineAsm())
-    return CreateMemForMSInlineAsm(RegNo, Disp, BaseReg, IndexReg, Scale,
-                                   IsUnconditionalBranch && is64BitMode(),
-                                   Start, End, Size, SM.getSymName(),
-                                   SM.getIdentifierInfo(), Operands);
+    return CreateMemForMSInlineAsm(
+        RegNo, Disp, BaseReg, IndexReg, Scale, IsUnconditionalBranch, Start,
+        End, Size, SM.getSymName(), SM.getIdentifierInfo(), Operands);
 
   bool MaybeDirectBranchDest = true;
   if (IsUnconditionalBranch) {
@@ -2879,8 +2836,7 @@ bool X86AsmParser::ParseMemOperand(MCRegister SegReg, const MCExpr *Disp,
     return false;
   }
 
-  if (CheckBaseRegAndIndexRegAndScale(BaseReg, IndexReg, Scale, is64BitMode(),
-                                      ErrMsg))
+  if (CheckBaseRegAndIndexRegAndScale(BaseReg, IndexReg, Scale, ErrMsg))
     return Error(BaseLoc, ErrMsg);
 
   if (CheckDispOverflow(BaseReg, IndexReg, Disp, BaseLoc))
@@ -3228,32 +3184,8 @@ bool X86AsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     PatchedName = Name;
 
   // Hacks to handle 'data16' and 'data32'
-  if (PatchedName == "data16" && is16BitMode()) {
-    return Error(NameLoc, "redundant data16 prefix");
-  }
   if (PatchedName == "data32") {
-    if (is32BitMode())
-      return Error(NameLoc, "redundant data32 prefix");
-    if (is64BitMode())
-      return Error(NameLoc, "'data32' is not supported in 64-bit mode");
-    // Hack to 'data16' for the table lookup.
-    PatchedName = "data16";
-
-    if (getLexer().isNot(AsmToken::EndOfStatement)) {
-      StringRef Next = Parser.getTok().getString();
-      getLexer().Lex();
-      // data32 effectively changes the instruction suffix.
-      // TODO Generalize.
-      if (Next == "callw")
-        Next = "calll";
-      if (Next == "ljmpw")
-        Next = "ljmpl";
-
-      Name = Next;
-      PatchedName = Name;
-      ForcedDataPrefix = X86::Is32Bit;
-      IsPrefix = false;
-    }
+    return Error(NameLoc, "'data32' is not supported in 64-bit mode");
   }
 
   Operands.push_back(X86Operand::CreateToken(PatchedName, NameLoc));
@@ -3345,13 +3277,12 @@ bool X86AsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
         (getX86MCRegisterClass(X86::GR16RegClassID).contains(Op1.getReg()) ||
          getX86MCRegisterClass(X86::GR32RegClassID).contains(Op1.getReg()))) {
       // Change instruction name to match new instruction.
-      if (Name != "mov" && Name[3] == (is16BitMode() ? 'l' : 'w')) {
-        Name = is16BitMode() ? "movw" : "movl";
+      if (Name != "mov" && Name[3] == ('w')) {
+        Name = "movl";
         Operands[0] = X86Operand::CreateToken(Name, NameLoc);
       }
       // Select the correct equivalent 16-/32-bit source register.
-      MCRegister Reg =
-          getX86SubSuperRegister(Op1.getReg(), is16BitMode() ? 16 : 32);
+      MCRegister Reg = getX86SubSuperRegister(Op1.getReg(), 32);
       Operands[1] = X86Operand::CreateReg(Reg, Loc, Loc);
     }
   }
@@ -3527,7 +3458,7 @@ bool X86AsmParser::processInstruction(MCInst &Inst, const OperandVector &Ops) {
     // NOTE: 16-bit mode uses 16-bit displacement even though it says {disp32}.
     // This matches GNU assembler.
     if (ForcedDispEncoding == DispEncoding_Disp32) {
-      Inst.setOpcode(is16BitMode() ? X86::JMP_2 : X86::JMP_4);
+      Inst.setOpcode(X86::JMP_4);
       return true;
     }
 
@@ -3537,7 +3468,7 @@ bool X86AsmParser::processInstruction(MCInst &Inst, const OperandVector &Ops) {
     // NOTE: 16-bit mode uses 16-bit displacement even though it says {disp32}.
     // This matches GNU assembler.
     if (ForcedDispEncoding == DispEncoding_Disp32) {
-      Inst.setOpcode(is16BitMode() ? X86::JCC_2 : X86::JCC_4);
+      Inst.setOpcode(X86::JCC_4);
       return true;
     }
 
@@ -3850,10 +3781,8 @@ unsigned X86AsmParser::checkTargetMatchPredicate(MCInst &Inst) {
       return Match_Unsupported;
     break;
   case OpcodePrefix_EVEX:
-    if (is64BitMode() && (TSFlags & X86II::EncodingMask) != X86II::EVEX &&
-        !X86::isCMP(Opc) && !X86::isTEST(Opc))
-      return Match_Unsupported;
-    if (!is64BitMode() && (TSFlags & X86II::EncodingMask) != X86II::EVEX)
+    if ((TSFlags & X86II::EncodingMask) != X86II::EVEX && !X86::isCMP(Opc) &&
+        !X86::isTEST(Opc))
       return Match_Unsupported;
     break;
   }
@@ -4159,9 +4088,7 @@ bool X86AsmParser::matchAndEmitIntelInstruction(
           (isIntN(Size, CE->getValue()) || isUIntN(Size, CE->getValue()))) {
         SmallString<16> Tmp;
         Tmp += Base;
-        Tmp += (is64BitMode())
-                   ? "q"
-                   : (is32BitMode()) ? "l" : (is16BitMode()) ? "w" : " ";
+        Tmp += "q";
         Op.setTokenValue(Tmp);
         // Do match in ATT mode to allow explicit suffix usage.
         Match.push_back(MatchInstruction(Operands, Inst, ErrorInfo,
@@ -4442,30 +4369,20 @@ bool X86AsmParser::ParseDirectiveCode(StringRef IDVal, SMLoc L) {
   Code16GCC = false;
   if (IDVal == ".code16") {
     Parser.Lex();
-    if (!is16BitMode()) {
-      SwitchMode(X86::Is16Bit);
-      getTargetStreamer().emitCode16();
-    }
+    SwitchMode(X86::Is16Bit);
+    getTargetStreamer().emitCode16();
   } else if (IDVal == ".code16gcc") {
     // .code16gcc parses as if in 32-bit mode, but emits code in 16-bit mode.
     Parser.Lex();
     Code16GCC = true;
-    if (!is16BitMode()) {
-      SwitchMode(X86::Is16Bit);
-      getTargetStreamer().emitCode16();
-    }
+    SwitchMode(X86::Is16Bit);
+    getTargetStreamer().emitCode16();
   } else if (IDVal == ".code32") {
     Parser.Lex();
-    if (!is32BitMode()) {
-      SwitchMode(X86::Is32Bit);
-      getTargetStreamer().emitCode32();
-    }
+    SwitchMode(X86::Is32Bit);
+    getTargetStreamer().emitCode32();
   } else if (IDVal == ".code64") {
     Parser.Lex();
-    if (!is64BitMode()) {
-      SwitchMode(X86::Is64Bit);
-      getTargetStreamer().emitCode64();
-    }
   } else {
     Error(L, "unknown directive " + IDVal);
     return false;

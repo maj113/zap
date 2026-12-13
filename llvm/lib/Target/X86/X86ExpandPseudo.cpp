@@ -324,14 +324,12 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MachineOperand &DestAddr = MBBI->getOperand(0);
     assert(DestAddr.isReg() && "Offset should be in register!");
     Register StackPtr = TRI->getStackRegister();
-    BuildMI(MBB, MBBI, DL,
-            TII->get(STI->is64Bit() ? X86::MOV64rr : X86::MOV32rr), StackPtr)
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV64rr), StackPtr)
         .addReg(DestAddr.getReg());
     if (STI->hasSHSTK()) {
-      unsigned PopOpcode = STI->is64Bit() ? X86::POP64r : X86::POP32r;
+      unsigned PopOpcode = X86::POP64r;
       unsigned JumpOpcode = X86::JMP32r;
-      if (STI->is64Bit())
-        JumpOpcode = STI->isTargetWin64() ? X86::JMP64r_REX : X86::JMP64r;
+      JumpOpcode = STI->isTargetWin64() ? X86::JMP64r_REX : X86::JMP64r;
       BuildMI(MBB, MBBI, DL, TII->get(PopOpcode))
           .addReg(DestAddr.getReg(), RegState::Define);
       BuildMI(MBB, MBBI, DL, TII->get(JumpOpcode)).addReg(DestAddr.getReg());
@@ -345,9 +343,9 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     int64_t StackAdj = MBBI->getOperand(0).getImm();
     X86FL->emitSPUpdate(MBB, MBBI, DL, StackAdj, true);
     // Replace pseudo with machine iret
-    unsigned RetOp = STI->is64Bit() ? X86::IRET64 : X86::IRET32;
+    unsigned RetOp = X86::IRET64;
     // Use UIRET if UINTR is present (except for building kernel)
-    if (STI->is64Bit() && STI->hasUINTR() &&
+    if (STI->hasUINTR() &&
         MBB.getParent()->getTarget().getCodeModel() != CodeModel::Kernel)
       RetOp = X86::UIRET;
     BuildMI(MBB, MBBI, DL, TII->get(RetOp));
@@ -359,21 +357,10 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     int64_t StackAdj = MBBI->getOperand(0).getImm();
     MachineInstrBuilder MIB;
     if (StackAdj == 0) {
-      MIB = BuildMI(MBB, MBBI, DL,
-                    TII->get(STI->is64Bit() ? X86::RET64 : X86::RET32));
-    } else if (isUInt<16>(StackAdj)) {
-      MIB = BuildMI(MBB, MBBI, DL,
-                    TII->get(STI->is64Bit() ? X86::RETI64 : X86::RETI32))
-                .addImm(StackAdj);
+      MIB = BuildMI(MBB, MBBI, DL, TII->get(X86::RET64));
     } else {
-      assert(!STI->is64Bit() &&
-             "shouldn't need to do this for x86_64 targets!");
-      // A ret can only handle immediates as big as 2**16-1.  If we need to pop
-      // off bytes before the return address, we must do it manually.
-      BuildMI(MBB, MBBI, DL, TII->get(X86::POP32r)).addReg(X86::ECX, RegState::Define);
-      X86FL->emitSPUpdate(MBB, MBBI, DL, StackAdj, /*InEpilogue=*/true);
-      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH32r)).addReg(X86::ECX);
-      MIB = BuildMI(MBB, MBBI, DL, TII->get(X86::RET32));
+      assert(isUInt<16>(StackAdj) && "ret can only pop 2**16-1 bytes");
+      MIB = BuildMI(MBB, MBBI, DL, TII->get(X86::RETI64)).addImm(StackAdj);
     }
     for (unsigned I = 1, E = MBBI->getNumOperands(); I != E; ++I)
       MIB.add(MBBI->getOperand(I));
@@ -698,7 +685,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // There can only be one of three: SIB, segment override register, ADSIZE
     Register Index = MI.getOperand(MemOpNo + X86::AddrIndexReg).getReg();
     unsigned Count = !!MI.getOperand(MemOpNo + X86::AddrSegmentReg).getReg();
-    if (X86II::needSIB(Base, Index, /*In64BitMode=*/true))
+    if (X86II::needSIB(Base, Index))
       ++Count;
     if (getX86MCRegisterClass(X86::GR32RegClassID).contains(Base) ||
         getX86MCRegisterClass(X86::GR32RegClassID).contains(Index))

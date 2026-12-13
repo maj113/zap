@@ -115,9 +115,6 @@ MVT X86TargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
   }
 
   // We will use more GPRs for f64 and f80 on 32 bits when x87 is disabled.
-  if ((VT == MVT::f64 || VT == MVT::f80) && !Subtarget.is64Bit() &&
-      !Subtarget.hasX87())
-    return MVT::i32;
 
   if (isTypeLegal(MVT::f16)) {
     if (VT.isVectorOf(MVT::bf16))
@@ -152,12 +149,6 @@ unsigned X86TargetLowering::getNumRegistersForCallingConv(LLVMContext &Context,
 
   // We have to split f64 to 2 registers and f80 to 3 registers on 32 bits if
   // x87 is disabled.
-  if (!Subtarget.is64Bit() && !Subtarget.hasX87()) {
-    if (VT == MVT::f64)
-      return 2;
-    if (VT == MVT::f80)
-      return 3;
-  }
 
   if (VT.isVectorOf(MVT::bf16) && isTypeLegal(MVT::f16))
     return getNumRegistersForCallingConv(
@@ -237,50 +228,15 @@ bool X86TargetLowering::functionArgumentNeedsConsecutiveRegisters(
     return true;
 
   // On x86-32, fp128 acts the same as i128.
-  if (Subtarget.is32Bit() && Ty->isFP128Ty())
-    return true;
 
   return false;
 }
 
-/// Helper for getByValTypeAlignment to determine
-/// the desired ByVal argument alignment.
-static void getMaxByValAlign(Type *Ty, Align &MaxAlign) {
-  if (MaxAlign == 16)
-    return;
-  if (VectorType *VTy = dyn_cast<VectorType>(Ty)) {
-    if (VTy->getPrimitiveSizeInBits().getFixedValue() == 128)
-      MaxAlign = Align(16);
-  } else if (ArrayType *ATy = dyn_cast<ArrayType>(Ty)) {
-    Align EltAlign;
-    getMaxByValAlign(ATy->getElementType(), EltAlign);
-    if (EltAlign > MaxAlign)
-      MaxAlign = EltAlign;
-  } else if (StructType *STy = dyn_cast<StructType>(Ty)) {
-    for (auto *EltTy : STy->elements()) {
-      Align EltAlign;
-      getMaxByValAlign(EltTy, EltAlign);
-      if (EltAlign > MaxAlign)
-        MaxAlign = EltAlign;
-      if (MaxAlign == 16)
-        break;
-    }
-  }
-}
-
 /// Return the desired alignment for ByVal aggregate
-/// function arguments in the caller parameter area. For X86, aggregates
-/// that contain SSE vectors are placed at 16-byte boundaries while the rest
-/// are at 4-byte boundaries.
+/// function arguments in the caller parameter area: at least 8 bytes.
 Align X86TargetLowering::getByValTypeAlignment(Type *Ty,
                                                const DataLayout &DL) const {
-  if (Subtarget.is64Bit())
-    return std::max(DL.getABITypeAlign(Ty), Align::Constant<8>());
-
-  Align Alignment(4);
-  if (Subtarget.hasSSE1())
-    getMaxByValAlign(Ty, Alignment);
-  return Alignment;
+  return std::max(DL.getABITypeAlign(Ty), Align::Constant<8>());
 }
 
 /// It returns EVT::Other if the type should be determined using generic
@@ -312,25 +268,14 @@ EVT X86TargetLowering::getOptimalMemOpType(
         return MVT::v16i8;
       // TODO: Can SSE1 handle a byte vector?
       // If we have SSE1 registers we should be able to use them.
-      if (Subtarget.hasSSE1() && (Subtarget.is64Bit() || Subtarget.hasX87()) &&
-          (Subtarget.getPreferVectorWidth() >= 128))
+      if (Subtarget.hasSSE1() && (Subtarget.getPreferVectorWidth() >= 128))
         return MVT::v4f32;
-    } else if (((Op.isMemcpyOrMemmove() && !Op.isMemcpyStrSrc()) ||
-                Op.isZeroMemset()) &&
-               Op.size() >= 8 && !Subtarget.is64Bit() && Subtarget.hasSSE2()) {
-      // Do not use f64 to lower memcpy if source is string constant. It's
-      // better to use i32 to avoid the loads.
-      // Also, do not use f64 to lower memset unless this is a memset of zeros.
-      // The gymnastics of splatting a byte value into an XMM register and then
-      // only using 8-byte stores (because this is a CPU with slow unaligned
-      // 16-byte accesses) makes that a loser.
-      return MVT::f64;
     }
   }
   // This is a compromise. If we reach here, unaligned accesses may be slow on
   // this target. However, creating smaller, aligned accesses could be even
   // slower and would certainly be a lot more code.
-  if (Subtarget.is64Bit() && Op.size() >= 8)
+  if (Op.size() >= 8)
     return MVT::i64;
   return MVT::i32;
 }
@@ -444,28 +389,7 @@ void X86TargetLowering::markLibCallAttributes(MachineFunction *MF, unsigned CC,
                                               ArgListTy &Args) const {
 
   // Only relabel X86-32 for C / Stdcall CCs.
-  if (Subtarget.is64Bit())
-    return;
-  if (CC != CallingConv::C && CC != CallingConv::X86_StdCall)
-    return;
-  unsigned ParamRegs = 0;
-  if (auto *M = MF->getFunction().getParent())
-    ParamRegs = M->getNumberRegisterParameters();
-
-  // Mark the first N int arguments as having reg
-  for (auto &Arg : Args) {
-    Type *T = Arg.Ty;
-    if (T->isIntOrPtrTy())
-      if (MF->getDataLayout().getTypeAllocSize(T) <= 8) {
-        unsigned numRegs = 1;
-        if (MF->getDataLayout().getTypeAllocSize(T) > 4)
-          numRegs = 2;
-        if (ParamRegs < numRegs)
-          return;
-        ParamRegs -= numRegs;
-        Arg.IsInReg = true;
-      }
-  }
+  return;
 }
 
 const MCExpr *
@@ -481,11 +405,6 @@ X86TargetLowering::LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
 /// Returns relocation base for the given PIC jumptable.
 SDValue X86TargetLowering::getPICJumpTableRelocBase(SDValue Table,
                                                     SelectionDAG &DAG) const {
-  if (!Subtarget.is64Bit())
-    // This doesn't have SDLoc associated with it, but is not really the
-    // same as a Register.
-    return DAG.getNode(X86ISD::GlobalBaseReg, SDLoc(),
-                       getPointerTy(DAG.getDataLayout()));
   return Table;
 }
 
@@ -496,8 +415,7 @@ getPICJumpTableRelocBaseExpr(const MachineFunction *MF, unsigned JTI,
                              MCContext &Ctx) const {
   // X86-64 uses RIP relative addressing based on the jump table label.
   if (Subtarget.isPICStyleRIPRel() ||
-      (Subtarget.is64Bit() &&
-       getTargetMachine().getCodeModel() == CodeModel::Large))
+      (getTargetMachine().getCodeModel() == CodeModel::Large))
     return TargetLowering::getPICJumpTableRelocBaseExpr(MF, JTI, Ctx);
 
   // Otherwise, the reference is relative to the PIC base.
@@ -513,7 +431,7 @@ X86TargetLowering::findRepresentativeClass(const TargetRegisterInfo *TRI,
   default:
     return TargetLowering::findRepresentativeClass(TRI, VT);
   case MVT::i8: case MVT::i16: case MVT::i32: case MVT::i64:
-    RRC = Subtarget.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass;
+    RRC = &X86::GR64RegClass;
     break;
   case MVT::x86mmx:
     RRC = &X86::VR64RegClass;
@@ -532,10 +450,8 @@ X86TargetLowering::findRepresentativeClass(const TargetRegisterInfo *TRI,
 }
 
 unsigned X86TargetLowering::getAddressSpace() const {
-  if (Subtarget.is64Bit())
-    return (getTargetMachine().getCodeModel() == CodeModel::Kernel) ? X86AS::GS
-                                                                    : X86AS::FS;
-  return X86AS::GS;
+  return (getTargetMachine().getCodeModel() == CodeModel::Kernel) ? X86AS::GS
+                                                                  : X86AS::FS;
 }
 
 static bool hasStackGuardSlotTLS(const Triple &TargetTriple) {
@@ -566,7 +482,7 @@ X86TargetLowering::getIRStackGuard(IRBuilderBase &IRB,
     // %fs:0x28, unless we're using a Kernel code model, in which case
     // it's %gs:0x28.  gs:0x14 on i386.
     if (Offset == INT_MAX)
-      Offset = (Subtarget.is64Bit()) ? 0x28 : 0x14;
+      Offset = 0x28;
 
     StringRef GuardReg = M->getStackProtectorGuardReg();
     if (GuardReg == "fs")
@@ -579,8 +495,7 @@ X86TargetLowering::getIRStackGuard(IRBuilderBase &IRB,
     if (!GuardSymb.empty()) {
       GlobalVariable *GV = M->getGlobalVariable(GuardSymb);
       if (!GV) {
-        Type *Ty = Subtarget.is64Bit() ? Type::getInt64Ty(M->getContext())
-                                       : Type::getInt32Ty(M->getContext());
+        Type *Ty = Type::getInt64Ty(M->getContext());
         GV = new GlobalVariable(*M, Ty, false, GlobalValue::ExternalLinkage,
                                 nullptr, GuardSymb, nullptr,
                                 GlobalValue::NotThreadLocal, AddressSpace);
@@ -719,29 +634,6 @@ static SDValue lowerMasksToReg(const SDValue &ValArg, const EVT &ValLoc,
   return DAG.getNode(ISD::ANY_EXTEND, DL, ValLoc, ValArg);
 }
 
-/// Breaks v64i1 value into two registers and adds the new node to the DAG
-static void Passv64i1ArgInRegs(
-    const SDLoc &DL, SelectionDAG &DAG, SDValue &Arg,
-    SmallVectorImpl<std::pair<Register, SDValue>> &RegsToPass, CCValAssign &VA,
-    CCValAssign &NextVA, const X86Subtarget &Subtarget) {
-  assert(Subtarget.hasBWI() && "Expected AVX512BW target!");
-  assert(Subtarget.is32Bit() && "Expecting 32 bit target");
-  assert(Arg.getValueType() == MVT::i64 && "Expecting 64 bit value");
-  assert(VA.isRegLoc() && NextVA.isRegLoc() &&
-         "The value should reside in two registers");
-
-  // Before splitting the value we cast it to i64
-  Arg = DAG.getBitcast(MVT::i64, Arg);
-
-  // Splitting the value into two i32 types
-  SDValue Lo, Hi;
-  std::tie(Lo, Hi) = DAG.SplitScalar(Arg, DL, MVT::i32, MVT::i32);
-
-  // Attach the two i32 types into corresponding registers
-  RegsToPass.push_back(std::make_pair(VA.getLocReg(), Lo));
-  RegsToPass.push_back(std::make_pair(NextVA.getLocReg(), Hi));
-}
-
 SDValue
 X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
                                bool isVarArg,
@@ -824,33 +716,19 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 
     // 64-bit vector (MMX) values are returned in XMM0 / XMM1 except for v1i64
     // which is returned in RAX / RDX.
-    if (Subtarget.is64Bit()) {
-      if (ValVT == MVT::x86mmx) {
-        if (VA.getLocReg() == X86::XMM0 || VA.getLocReg() == X86::XMM1) {
-          ValToCopy = DAG.getBitcast(MVT::i64, ValToCopy);
-          ValToCopy = DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64,
-                                  ValToCopy);
-          // If we don't have SSE2 available, convert to v4f32 so the generated
-          // register is legal.
-          if (!Subtarget.hasSSE2())
-            ValToCopy = DAG.getBitcast(MVT::v4f32, ValToCopy);
-        }
+    if (ValVT == MVT::x86mmx) {
+      if (VA.getLocReg() == X86::XMM0 || VA.getLocReg() == X86::XMM1) {
+        ValToCopy = DAG.getBitcast(MVT::i64, ValToCopy);
+        ValToCopy =
+            DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, ValToCopy);
+        // If we don't have SSE2 available, convert to v4f32 so the generated
+        // register is legal.
+        if (!Subtarget.hasSSE2())
+          ValToCopy = DAG.getBitcast(MVT::v4f32, ValToCopy);
       }
     }
 
-    if (VA.needsCustom()) {
-      assert(VA.getValVT() == MVT::v64i1 &&
-             "Currently the only custom case is when we split v64i1 to 2 regs");
-
-      Passv64i1ArgInRegs(dl, DAG, ValToCopy, RetVals, VA, RVLocs[++I],
-                         Subtarget);
-
-      // Add the second register to the CalleeSaveDisableRegs list.
-      if (ShouldDisableCalleeSavedRegister)
-        MF.getRegInfo().disableCalleeSavedRegister(RVLocs[I].getLocReg());
-    } else {
-      RetVals.push_back(std::make_pair(VA.getLocReg(), ValToCopy));
-    }
+    RetVals.push_back(std::make_pair(VA.getLocReg(), ValToCopy));
   }
 
   SDValue Glue;
@@ -908,7 +786,7 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     SDValue Val = DAG.getCopyFromReg(RetOps[0], dl, SRetReg,
                                      getPointerTy(MF.getDataLayout()));
 
-    Register RetValReg = Subtarget.is64Bit() ? X86::RAX : X86::EAX;
+    Register RetValReg = X86::RAX;
     Chain = DAG.getCopyToReg(Chain, dl, RetValReg, Val, Glue);
     Glue = Chain.getValue(1);
 
@@ -1003,63 +881,6 @@ EVT X86TargetLowering::getTypeForExtReturn(LLVMContext &Context, EVT VT,
   return VT.bitsLT(MinVT) ? MinVT : VT;
 }
 
-/// Reads two 32 bit registers and creates a 64 bit mask value.
-/// \param VA The current 32 bit value that need to be assigned.
-/// \param NextVA The next 32 bit value that need to be assigned.
-/// \param Root The parent DAG node.
-/// \param [in,out] InGlue Represents SDvalue in the parent DAG node for
-///                        glue purposes. In the case the DAG is already using
-///                        physical register instead of virtual, we should glue
-///                        our new SDValue to InGlue SDvalue.
-/// \return a new SDvalue of size 64bit.
-static SDValue getv64i1Argument(CCValAssign &VA, CCValAssign &NextVA,
-                                SDValue &Root, SelectionDAG &DAG,
-                                const SDLoc &DL, const X86Subtarget &Subtarget,
-                                SDValue *InGlue = nullptr) {
-  assert((Subtarget.hasBWI()) && "Expected AVX512BW target!");
-  assert(Subtarget.is32Bit() && "Expecting 32 bit target");
-  assert(VA.getValVT() == MVT::v64i1 &&
-         "Expecting first location of 64 bit width type");
-  assert(NextVA.getValVT() == VA.getValVT() &&
-         "The locations should have the same type");
-  assert(VA.isRegLoc() && NextVA.isRegLoc() &&
-         "The values should reside in two registers");
-
-  SDValue Lo, Hi;
-  SDValue ArgValueLo, ArgValueHi;
-
-  MachineFunction &MF = DAG.getMachineFunction();
-  const TargetRegisterClass *RC = &X86::GR32RegClass;
-
-  // Read a 32 bit value from the registers.
-  if (nullptr == InGlue) {
-    // When no physical register is present,
-    // create an intermediate virtual register.
-    Register Reg = MF.addLiveIn(VA.getLocReg(), RC);
-    ArgValueLo = DAG.getCopyFromReg(Root, DL, Reg, MVT::i32);
-    Reg = MF.addLiveIn(NextVA.getLocReg(), RC);
-    ArgValueHi = DAG.getCopyFromReg(Root, DL, Reg, MVT::i32);
-  } else {
-    // When a physical register is available read the value from it and glue
-    // the reads together.
-    ArgValueLo =
-      DAG.getCopyFromReg(Root, DL, VA.getLocReg(), MVT::i32, *InGlue);
-    *InGlue = ArgValueLo.getValue(2);
-    ArgValueHi =
-      DAG.getCopyFromReg(Root, DL, NextVA.getLocReg(), MVT::i32, *InGlue);
-    *InGlue = ArgValueHi.getValue(2);
-  }
-
-  // Convert the i32 type into v32i1 type.
-  Lo = DAG.getBitcast(MVT::v32i1, ArgValueLo);
-
-  // Convert the i32 type into v32i1 type.
-  Hi = DAG.getBitcast(MVT::v32i1, ArgValueHi);
-
-  // Concatenate the two values together.
-  return DAG.getNode(ISD::CONCAT_VECTORS, DL, MVT::v64i1, Lo, Hi);
-}
-
 /// The function will lower a register of various sizes (8/16/32/64)
 /// to a mask value of the expected size (v8i1/v16i1/v32i1/v64i1)
 /// \returns a DAG node contains the operand after lowering to mask type.
@@ -1072,7 +893,6 @@ static SDValue lowerRegToMasks(const SDValue &ValArg, const EVT &ValVT,
     return DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, MVT::v1i1, ValReturned);
 
   if (ValVT == MVT::v64i1) {
-    // In 32 bit machine, this case is handled by getv64i1Argument
     assert(ValLoc == MVT::i64 && "Expecting only i64 locations");
     // In 64 bit machine, There is no need to truncate the value only bitcast
   } else {
@@ -1163,21 +983,14 @@ SDValue X86TargetLowering::LowerCallResult(
     }
 
     SDValue Val;
-    if (VA.needsCustom()) {
-      assert(VA.getValVT() == MVT::v64i1 &&
-             "Currently the only custom case is when we split v64i1 to 2 regs");
-      Val =
-          getv64i1Argument(VA, RVLocs[++I], Chain, DAG, dl, Subtarget, &InGlue);
-    } else {
-      Chain =
-          X87Result
-              ? getPopFromX87Reg(DAG, Chain, dl, VA.getLocReg(), CopyVT, InGlue)
-                    .getValue(1)
-              : DAG.getCopyFromReg(Chain, dl, VA.getLocReg(), CopyVT, InGlue)
-                    .getValue(1);
-      Val = Chain.getValue(0);
-      InGlue = Chain.getValue(2);
-    }
+    Chain =
+        X87Result
+            ? getPopFromX87Reg(DAG, Chain, dl, VA.getLocReg(), CopyVT, InGlue)
+                  .getValue(1)
+            : DAG.getCopyFromReg(Chain, dl, VA.getLocReg(), CopyVT, InGlue)
+                  .getValue(1);
+    Val = Chain.getValue(0);
+    InGlue = Chain.getValue(2);
 
     if (RoundAfterCopy)
       Val = DAG.getNode(ISD::FP_ROUND, dl, VA.getValVT(), Val,
@@ -1369,9 +1182,6 @@ X86TargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
   }
 
   MaybeAlign Alignment;
-  if (Subtarget.isTargetWindowsMSVC() && !Subtarget.is64Bit() &&
-      ValVT != MVT::f80)
-    Alignment = MaybeAlign(4);
   SDValue FIN = DAG.getFrameIndex(FI, PtrVT);
   SDValue Val = DAG.getLoad(
       ValVT, dl, Chain, FIN,
@@ -1387,7 +1197,6 @@ X86TargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
 // FIXME: Get this from tablegen.
 static ArrayRef<MCPhysReg> get64BitArgumentGPRs(CallingConv::ID CallConv,
                                                 const X86Subtarget &Subtarget) {
-  assert(Subtarget.is64Bit());
 
   if (Subtarget.isCallingConvWin64(CallConv)) {
     static const MCPhysReg GPR64ArgRegsWin64[] = {
@@ -1406,7 +1215,6 @@ static ArrayRef<MCPhysReg> get64BitArgumentGPRs(CallingConv::ID CallConv,
 static ArrayRef<MCPhysReg> get64BitArgumentXMMs(MachineFunction &MF,
                                                 CallingConv::ID CallConv,
                                                 const X86Subtarget &Subtarget) {
-  assert(Subtarget.is64Bit());
   if (Subtarget.isCallingConvWin64(CallConv)) {
     // The XMM registers which might contain var arg parameters are shadowed
     // in their paired GPR.  So we only need to save the GPR to their home
@@ -1460,7 +1268,6 @@ private:
 
   void forwardMustTailParameters(SDValue &Chain);
 
-  bool is64Bit() const { return Subtarget.is64Bit(); }
   bool isWin64() const { return Subtarget.isCallingConvWin64(CallConv); }
 
   X86MachineFunctionInfo *FuncInfo;
@@ -1482,120 +1289,110 @@ void VarArgsLoweringHelper::createVarArgAreaAndStoreRegisters(
   // If the function takes variable number of arguments, make a frame index for
   // the start of the first vararg value... for expansion of llvm.va_start. We
   // can skip this if there are no va_start calls.
-  if (is64Bit() || (CallConv != CallingConv::X86_FastCall &&
-                    CallConv != CallingConv::X86_ThisCall)) {
-    FuncInfo->setVarArgsFrameIndex(
-        FrameInfo.CreateFixedObject(1, StackSize, true));
-  }
+  FuncInfo->setVarArgsFrameIndex(
+      FrameInfo.CreateFixedObject(1, StackSize, true));
 
   // 64-bit calling conventions support varargs and register parameters, so we
   // have to do extra work to spill them in the prologue.
-  if (is64Bit()) {
-    // Find the first unallocated argument registers.
-    ArrayRef<MCPhysReg> ArgGPRs = get64BitArgumentGPRs(CallConv, Subtarget);
-    ArrayRef<MCPhysReg> ArgXMMs =
-        get64BitArgumentXMMs(TheMachineFunction, CallConv, Subtarget);
-    unsigned NumIntRegs = CCInfo.getFirstUnallocated(ArgGPRs);
-    unsigned NumXMMRegs = CCInfo.getFirstUnallocated(ArgXMMs);
+  // Find the first unallocated argument registers.
+  ArrayRef<MCPhysReg> ArgGPRs = get64BitArgumentGPRs(CallConv, Subtarget);
+  ArrayRef<MCPhysReg> ArgXMMs =
+      get64BitArgumentXMMs(TheMachineFunction, CallConv, Subtarget);
+  unsigned NumIntRegs = CCInfo.getFirstUnallocated(ArgGPRs);
+  unsigned NumXMMRegs = CCInfo.getFirstUnallocated(ArgXMMs);
 
-    assert(!(NumXMMRegs && !Subtarget.hasSSE1()) &&
-           "SSE register cannot be used when SSE is disabled!");
+  assert(!(NumXMMRegs && !Subtarget.hasSSE1()) &&
+         "SSE register cannot be used when SSE is disabled!");
 
-    if (isWin64()) {
-      // Get to the caller-allocated home save location.  Add 8 to account
-      // for the return address.
-      int HomeOffset = FrameLowering.getOffsetOfLocalArea() + 8;
-      FuncInfo->setRegSaveFrameIndex(
-          FrameInfo.CreateFixedObject(1, NumIntRegs * 8 + HomeOffset, false));
-      // Fixup to set vararg frame on shadow area (4 x i64).
-      if (NumIntRegs < 4)
-        FuncInfo->setVarArgsFrameIndex(FuncInfo->getRegSaveFrameIndex());
-    } else {
-      // For X86-64, if there are vararg parameters that are passed via
-      // registers, then we must store them to their spots on the stack so
-      // they may be loaded by dereferencing the result of va_next.
-      FuncInfo->setVarArgsGPOffset(NumIntRegs * 8);
-      FuncInfo->setVarArgsFPOffset(ArgGPRs.size() * 8 + NumXMMRegs * 16);
-      FuncInfo->setRegSaveFrameIndex(FrameInfo.CreateStackObject(
-          ArgGPRs.size() * 8 + ArgXMMs.size() * 16, Align(16), false));
-    }
-
-    SmallVector<SDValue, 6>
-        LiveGPRs; // list of SDValue for GPR registers keeping live input value
-    SmallVector<SDValue, 8> LiveXMMRegs; // list of SDValue for XMM registers
-                                         // keeping live input value
-    SDValue ALVal; // if applicable keeps SDValue for %al register
-
-    // Gather all the live in physical registers.
-    for (MCPhysReg Reg : ArgGPRs.slice(NumIntRegs)) {
-      Register GPR = TheMachineFunction.addLiveIn(Reg, &X86::GR64RegClass);
-      LiveGPRs.push_back(DAG.getCopyFromReg(Chain, DL, GPR, MVT::i64));
-    }
-    const auto &AvailableXmms = ArgXMMs.slice(NumXMMRegs);
-    if (!AvailableXmms.empty()) {
-      Register AL = TheMachineFunction.addLiveIn(X86::AL, &X86::GR8RegClass);
-      ALVal = DAG.getCopyFromReg(Chain, DL, AL, MVT::i8);
-      for (MCPhysReg Reg : AvailableXmms) {
-        // FastRegisterAllocator spills virtual registers at basic
-        // block boundary. That leads to usages of xmm registers
-        // outside of check for %al. Pass physical registers to
-        // VASTART_SAVE_XMM_REGS to avoid unneccessary spilling.
-        TheMachineFunction.getRegInfo().addLiveIn(Reg);
-        LiveXMMRegs.push_back(DAG.getRegister(Reg, MVT::v4f32));
-      }
-    }
-
-    // Store the integer parameter registers.
-    SmallVector<SDValue, 8> MemOps;
-    SDValue RSFIN =
-        DAG.getFrameIndex(FuncInfo->getRegSaveFrameIndex(),
-                          TargLowering.getPointerTy(DAG.getDataLayout()));
-    unsigned Offset = FuncInfo->getVarArgsGPOffset();
-    for (SDValue Val : LiveGPRs) {
-      SDValue FIN = DAG.getNode(ISD::ADD, DL,
-                                TargLowering.getPointerTy(DAG.getDataLayout()),
-                                RSFIN, DAG.getIntPtrConstant(Offset, DL));
-      SDValue Store =
-          DAG.getStore(Val.getValue(1), DL, Val, FIN,
-                       MachinePointerInfo::getFixedStack(
-                           DAG.getMachineFunction(),
-                           FuncInfo->getRegSaveFrameIndex(), Offset));
-      MemOps.push_back(Store);
-      Offset += 8;
-    }
-
-    // Now store the XMM (fp + vector) parameter registers.
-    if (!LiveXMMRegs.empty()) {
-      SmallVector<SDValue, 12> SaveXMMOps;
-      SaveXMMOps.push_back(Chain);
-      SaveXMMOps.push_back(ALVal);
-      SaveXMMOps.push_back(RSFIN);
-      SaveXMMOps.push_back(
-          DAG.getTargetConstant(FuncInfo->getVarArgsFPOffset(), DL, MVT::i32));
-      llvm::append_range(SaveXMMOps, LiveXMMRegs);
-      MachineMemOperand *StoreMMO =
-          DAG.getMachineFunction().getMachineMemOperand(
-              MachinePointerInfo::getFixedStack(
-                  DAG.getMachineFunction(), FuncInfo->getRegSaveFrameIndex(),
-                  Offset),
-              MachineMemOperand::MOStore, 128, Align(16));
-      MemOps.push_back(DAG.getMemIntrinsicNode(X86ISD::VASTART_SAVE_XMM_REGS,
-                                               DL, DAG.getVTList(MVT::Other),
-                                               SaveXMMOps, MVT::i8, StoreMMO));
-    }
-
-    if (!MemOps.empty())
-      Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOps);
+  if (isWin64()) {
+    // Get to the caller-allocated home save location.  Add 8 to account
+    // for the return address.
+    int HomeOffset = FrameLowering.getOffsetOfLocalArea() + 8;
+    FuncInfo->setRegSaveFrameIndex(
+        FrameInfo.CreateFixedObject(1, NumIntRegs * 8 + HomeOffset, false));
+    // Fixup to set vararg frame on shadow area (4 x i64).
+    if (NumIntRegs < 4)
+      FuncInfo->setVarArgsFrameIndex(FuncInfo->getRegSaveFrameIndex());
+  } else {
+    // For X86-64, if there are vararg parameters that are passed via
+    // registers, then we must store them to their spots on the stack so
+    // they may be loaded by dereferencing the result of va_next.
+    FuncInfo->setVarArgsGPOffset(NumIntRegs * 8);
+    FuncInfo->setVarArgsFPOffset(ArgGPRs.size() * 8 + NumXMMRegs * 16);
+    FuncInfo->setRegSaveFrameIndex(FrameInfo.CreateStackObject(
+        ArgGPRs.size() * 8 + ArgXMMs.size() * 16, Align(16), false));
   }
+
+  SmallVector<SDValue, 6>
+      LiveGPRs; // list of SDValue for GPR registers keeping live input value
+  SmallVector<SDValue, 8> LiveXMMRegs; // list of SDValue for XMM registers
+                                       // keeping live input value
+  SDValue ALVal; // if applicable keeps SDValue for %al register
+
+  // Gather all the live in physical registers.
+  for (MCPhysReg Reg : ArgGPRs.slice(NumIntRegs)) {
+    Register GPR = TheMachineFunction.addLiveIn(Reg, &X86::GR64RegClass);
+    LiveGPRs.push_back(DAG.getCopyFromReg(Chain, DL, GPR, MVT::i64));
+  }
+  const auto &AvailableXmms = ArgXMMs.slice(NumXMMRegs);
+  if (!AvailableXmms.empty()) {
+    Register AL = TheMachineFunction.addLiveIn(X86::AL, &X86::GR8RegClass);
+    ALVal = DAG.getCopyFromReg(Chain, DL, AL, MVT::i8);
+    for (MCPhysReg Reg : AvailableXmms) {
+      // FastRegisterAllocator spills virtual registers at basic
+      // block boundary. That leads to usages of xmm registers
+      // outside of check for %al. Pass physical registers to
+      // VASTART_SAVE_XMM_REGS to avoid unneccessary spilling.
+      TheMachineFunction.getRegInfo().addLiveIn(Reg);
+      LiveXMMRegs.push_back(DAG.getRegister(Reg, MVT::v4f32));
+    }
+  }
+
+  // Store the integer parameter registers.
+  SmallVector<SDValue, 8> MemOps;
+  SDValue RSFIN =
+      DAG.getFrameIndex(FuncInfo->getRegSaveFrameIndex(),
+                        TargLowering.getPointerTy(DAG.getDataLayout()));
+  unsigned Offset = FuncInfo->getVarArgsGPOffset();
+  for (SDValue Val : LiveGPRs) {
+    SDValue FIN = DAG.getNode(ISD::ADD, DL,
+                              TargLowering.getPointerTy(DAG.getDataLayout()),
+                              RSFIN, DAG.getIntPtrConstant(Offset, DL));
+    SDValue Store = DAG.getStore(Val.getValue(1), DL, Val, FIN,
+                                 MachinePointerInfo::getFixedStack(
+                                     DAG.getMachineFunction(),
+                                     FuncInfo->getRegSaveFrameIndex(), Offset));
+    MemOps.push_back(Store);
+    Offset += 8;
+  }
+
+  // Now store the XMM (fp + vector) parameter registers.
+  if (!LiveXMMRegs.empty()) {
+    SmallVector<SDValue, 12> SaveXMMOps;
+    SaveXMMOps.push_back(Chain);
+    SaveXMMOps.push_back(ALVal);
+    SaveXMMOps.push_back(RSFIN);
+    SaveXMMOps.push_back(
+        DAG.getTargetConstant(FuncInfo->getVarArgsFPOffset(), DL, MVT::i32));
+    llvm::append_range(SaveXMMOps, LiveXMMRegs);
+    MachineMemOperand *StoreMMO = DAG.getMachineFunction().getMachineMemOperand(
+        MachinePointerInfo::getFixedStack(
+            DAG.getMachineFunction(), FuncInfo->getRegSaveFrameIndex(), Offset),
+        MachineMemOperand::MOStore, 128, Align(16));
+    MemOps.push_back(DAG.getMemIntrinsicNode(X86ISD::VASTART_SAVE_XMM_REGS, DL,
+                                             DAG.getVTList(MVT::Other),
+                                             SaveXMMOps, MVT::i8, StoreMMO));
+  }
+
+  if (!MemOps.empty())
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOps);
 }
 
 void VarArgsLoweringHelper::forwardMustTailParameters(SDValue &Chain) {
   // Find the largest legal vector type.
   MVT VecVT = MVT::Other;
   // FIXME: Only some x86_32 calling conventions support AVX512.
-  if (Subtarget.useAVX512Regs() &&
-      (is64Bit() || (CallConv == CallingConv::X86_VectorCall ||
-                     CallConv == CallingConv::Intel_OCL_BI)))
+  if (Subtarget.useAVX512Regs())
     VecVT = MVT::v16f32;
   else if (Subtarget.hasAVX())
     VecVT = MVT::v8f32;
@@ -1604,7 +1401,7 @@ void VarArgsLoweringHelper::forwardMustTailParameters(SDValue &Chain) {
 
   // We forward some GPRs and some vector types.
   SmallVector<MVT, 2> RegParmTypes;
-  MVT IntVT = is64Bit() ? MVT::i64 : MVT::i32;
+  MVT IntVT = MVT::i64;
   RegParmTypes.push_back(IntVT);
   if (VecVT != MVT::Other)
     RegParmTypes.push_back(VecVT);
@@ -1615,7 +1412,7 @@ void VarArgsLoweringHelper::forwardMustTailParameters(SDValue &Chain) {
   CCInfo.analyzeMustTailForwardedRegisters(Forwards, RegParmTypes, CC_X86);
 
   // Forward AL for SysV x86_64 targets, since it is used for varargs.
-  if (is64Bit() && !isWin64() && !CCInfo.isAllocated(X86::AL)) {
+  if (!isWin64() && !CCInfo.isAllocated(X86::AL)) {
     Register ALVReg = TheMachineFunction.addLiveIn(X86::AL, &X86::GR8RegClass);
     Forwards.push_back(ForwardedRegister(ALVReg, X86::AL, MVT::i8));
   }
@@ -1657,14 +1454,13 @@ SDValue X86TargetLowering::LowerFormalArguments(
     FuncInfo->setForceFramePointer(true);
 
   MachineFrameInfo &MFI = MF.getFrameInfo();
-  bool Is64Bit = Subtarget.is64Bit();
   bool IsWin64 = Subtarget.isCallingConvWin64(CallConv);
 
   // On x86_64 with x87 disabled, x86_fp80 cannot be handled: the type would
   // need to be returned/passed in x87 registers (FP0/FP1) which are
   // unavailable. Emit a clear diagnostic instead of crashing later with
   // "Cannot select: build_pair".
-  if (Is64Bit && !Subtarget.hasX87()) {
+  if (!Subtarget.hasX87()) {
     if (F.getReturnType()->isX86_FP80Ty() ||
         any_of(F.args(), [](const Argument &Arg) {
           return Arg.getType()->isX86_FP80Ty();
@@ -1706,59 +1502,48 @@ SDValue X86TargetLowering::LowerFormalArguments(
 
     if (VA.isRegLoc()) {
       EVT RegVT = VA.getLocVT();
-      if (VA.needsCustom()) {
-        assert(
-            VA.getValVT() == MVT::v64i1 &&
-            "Currently the only custom case is when we split v64i1 to 2 regs");
+      const TargetRegisterClass *RC;
+      if (RegVT == MVT::i8)
+        RC = &X86::GR8RegClass;
+      else if (RegVT == MVT::i16)
+        RC = &X86::GR16RegClass;
+      else if (RegVT == MVT::i32)
+        RC = &X86::GR32RegClass;
+      else if (RegVT == MVT::i64)
+        RC = &X86::GR64RegClass;
+      else if (RegVT == MVT::f16)
+        RC = Subtarget.hasAVX512() ? &X86::FR16XRegClass : &X86::FR16RegClass;
+      else if (RegVT == MVT::f32)
+        RC = Subtarget.hasAVX512() ? &X86::FR32XRegClass : &X86::FR32RegClass;
+      else if (RegVT == MVT::f64)
+        RC = Subtarget.hasAVX512() ? &X86::FR64XRegClass : &X86::FR64RegClass;
+      else if (RegVT == MVT::f80)
+        RC = &X86::RFP80RegClass;
+      else if (RegVT == MVT::f128)
+        RC = &X86::VR128RegClass;
+      else if (RegVT.is512BitVector())
+        RC = &X86::VR512RegClass;
+      else if (RegVT.is256BitVector())
+        RC = Subtarget.hasVLX() ? &X86::VR256XRegClass : &X86::VR256RegClass;
+      else if (RegVT.is128BitVector())
+        RC = Subtarget.hasVLX() ? &X86::VR128XRegClass : &X86::VR128RegClass;
+      else if (RegVT == MVT::x86mmx)
+        RC = &X86::VR64RegClass;
+      else if (RegVT == MVT::v1i1)
+        RC = &X86::VK1RegClass;
+      else if (RegVT == MVT::v8i1)
+        RC = &X86::VK8RegClass;
+      else if (RegVT == MVT::v16i1)
+        RC = &X86::VK16RegClass;
+      else if (RegVT == MVT::v32i1)
+        RC = &X86::VK32RegClass;
+      else if (RegVT == MVT::v64i1)
+        RC = &X86::VK64RegClass;
+      else
+        llvm_unreachable("Unknown argument type!");
 
-        // v64i1 values, in regcall calling convention, that are
-        // compiled to 32 bit arch, are split up into two registers.
-        ArgValue =
-            getv64i1Argument(VA, ArgLocs[++I], Chain, DAG, dl, Subtarget);
-      } else {
-        const TargetRegisterClass *RC;
-        if (RegVT == MVT::i8)
-          RC = &X86::GR8RegClass;
-        else if (RegVT == MVT::i16)
-          RC = &X86::GR16RegClass;
-        else if (RegVT == MVT::i32)
-          RC = &X86::GR32RegClass;
-        else if (Is64Bit && RegVT == MVT::i64)
-          RC = &X86::GR64RegClass;
-        else if (RegVT == MVT::f16)
-          RC = Subtarget.hasAVX512() ? &X86::FR16XRegClass : &X86::FR16RegClass;
-        else if (RegVT == MVT::f32)
-          RC = Subtarget.hasAVX512() ? &X86::FR32XRegClass : &X86::FR32RegClass;
-        else if (RegVT == MVT::f64)
-          RC = Subtarget.hasAVX512() ? &X86::FR64XRegClass : &X86::FR64RegClass;
-        else if (RegVT == MVT::f80)
-          RC = &X86::RFP80RegClass;
-        else if (RegVT == MVT::f128)
-          RC = &X86::VR128RegClass;
-        else if (RegVT.is512BitVector())
-          RC = &X86::VR512RegClass;
-        else if (RegVT.is256BitVector())
-          RC = Subtarget.hasVLX() ? &X86::VR256XRegClass : &X86::VR256RegClass;
-        else if (RegVT.is128BitVector())
-          RC = Subtarget.hasVLX() ? &X86::VR128XRegClass : &X86::VR128RegClass;
-        else if (RegVT == MVT::x86mmx)
-          RC = &X86::VR64RegClass;
-        else if (RegVT == MVT::v1i1)
-          RC = &X86::VK1RegClass;
-        else if (RegVT == MVT::v8i1)
-          RC = &X86::VK8RegClass;
-        else if (RegVT == MVT::v16i1)
-          RC = &X86::VK16RegClass;
-        else if (RegVT == MVT::v32i1)
-          RC = &X86::VK32RegClass;
-        else if (RegVT == MVT::v64i1)
-          RC = &X86::VK64RegClass;
-        else
-          llvm_unreachable("Unknown argument type!");
-
-        Register Reg = MF.addLiveIn(VA.getLocReg(), RC);
-        ArgValue = DAG.getCopyFromReg(Chain, dl, Reg, RegVT);
-      }
+      Register Reg = MF.addLiveIn(VA.getLocReg(), RC);
+      ArgValue = DAG.getCopyFromReg(Chain, dl, Reg, RegVT);
 
       // If this is an 8 or 16-bit value, it is really passed promoted to 32
       // bits.  Insert an assert[sz]ext to capture this, then truncate to the
@@ -1807,7 +1592,7 @@ SDValue X86TargetLowering::LowerFormalArguments(
       if (X86::isExtendedSwiftAsyncFrameSupported(Subtarget, MF))
         X86FI->setHasSwiftAsyncContext(true);
       else {
-        int PtrSize = Subtarget.is64Bit() ? 8 : 4;
+        int PtrSize = 8;
         int FI =
             MF.getFrameInfo().CreateStackObject(PtrSize, Align(PtrSize), false);
         X86FI->setSwiftAsyncContextFrameIdx(FI);
@@ -1852,20 +1637,15 @@ SDValue X86TargetLowering::LowerFormalArguments(
         .lowerVarArgsParameters(Chain, StackSize);
 
   // Some CCs need callee pop.
-  if (X86::isCalleePop(CallConv, Is64Bit, IsVarArg,
+  if (X86::isCalleePop(CallConv, IsVarArg,
                        MF.getTarget().Options.GuaranteedTailCallOpt)) {
     FuncInfo->setBytesToPopOnReturn(StackSize); // Callee pops everything.
   } else if (CallConv == CallingConv::X86_INTR && Ins.size() == 2) {
     // X86 interrupts must pop the error code (and the alignment padding) if
     // present.
-    FuncInfo->setBytesToPopOnReturn(Is64Bit ? 16 : 4);
+    FuncInfo->setBytesToPopOnReturn(16);
   } else {
     FuncInfo->setBytesToPopOnReturn(0); // Callee pops nothing.
-  }
-
-  if (!Is64Bit) {
-    // RegSaveFrameIndex is X86-64 only.
-    FuncInfo->setRegSaveFrameIndex(0xAAAAAAA);
   }
 
   FuncInfo->setArgumentStackSize(StackSize);
@@ -1873,7 +1653,6 @@ SDValue X86TargetLowering::LowerFormalArguments(
   if (WinEHFuncInfo *EHInfo = MF.getWinEHFuncInfo()) {
     EHPersonality Personality = classifyEHPersonality(F.getPersonalityFn());
     if (Personality == EHPersonality::CoreCLR) {
-      assert(Is64Bit);
       // TODO: Add a mechanism to frame lowering that will allow us to indicate
       // that we'd prefer this slot be allocated towards the bottom of the frame
       // (i.e. near the stack pointer after allocating the frame).  Every
@@ -1920,9 +1699,6 @@ SDValue X86TargetLowering::LowerMemOpCallTo(SDValue Chain, SDValue StackPtr,
     return CreateCopyOfByValArgument(Arg, PtrOff, Chain, Flags, DAG, dl);
 
   MaybeAlign Alignment;
-  if (Subtarget.isTargetWindowsMSVC() && !Subtarget.is64Bit() &&
-      Arg.getSimpleValueType() != MVT::f80)
-    Alignment = MaybeAlign(4);
   return DAG.getStore(
       Chain, dl, Arg, PtrOff,
       MachinePointerInfo::getStack(DAG.getMachineFunction(), LocMemOffset),
@@ -1931,9 +1707,11 @@ SDValue X86TargetLowering::LowerMemOpCallTo(SDValue Chain, SDValue StackPtr,
 
 /// Emit a load of return address if tail call
 /// optimization is performed and it is required.
-SDValue X86TargetLowering::EmitTailCallLoadRetAddr(
-    SelectionDAG &DAG, SDValue &OutRetAddr, SDValue Chain, bool IsTailCall,
-    bool Is64Bit, int FPDiff, const SDLoc &dl) const {
+SDValue X86TargetLowering::EmitTailCallLoadRetAddr(SelectionDAG &DAG,
+                                                   SDValue &OutRetAddr,
+                                                   SDValue Chain,
+                                                   bool IsTailCall, int FPDiff,
+                                                   const SDLoc &dl) const {
   // Adjust the Return address stack slot.
   EVT VT = getPointerTy(DAG.getDataLayout());
   OutRetAddr = getReturnAddressFrameIndex(DAG);
@@ -2033,7 +1811,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   const auto *CB                        = CLI.CB;
 
   MachineFunction &MF = DAG.getMachineFunction();
-  bool Is64Bit        = Subtarget.is64Bit();
   bool IsWin64 = Subtarget.isCallingConvWin64(CallConv);
   bool ShouldGuaranteeTCO = shouldGuaranteeTCO(
       CallConv, MF.getTarget().Options.GuaranteedTailCallOpt);
@@ -2243,7 +2020,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // Load return address for tail calls.
   if (isTailCall && FPDiff)
     Chain = EmitTailCallLoadRetAddr(DAG, RetAddrFrIdx, Chain, isTailCall,
-                                    Is64Bit, FPDiff, dl);
+                                    FPDiff, dl);
 
   SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
   SmallVector<SDValue, 8> MemOpChains;
@@ -2321,12 +2098,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     }
     }
 
-    if (VA.needsCustom()) {
-      assert(VA.getValVT() == MVT::v64i1 &&
-             "Currently the only custom case is when we split v64i1 to 2 regs");
-      // Split v64i1 value into two registers
-      Passv64i1ArgInRegs(dl, DAG, Arg, RegsToPass, VA, ArgLocs[++I], Subtarget);
-    } else if (VA.isRegLoc()) {
+    if (VA.isRegLoc()) {
       RegsToPass.push_back(std::make_pair(VA.getLocReg(), Arg));
       const TargetOptions &Options = DAG.getTarget().Options;
       if (Options.EmitCallSiteInfo)
@@ -2388,7 +2160,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     }
   }
 
-  if (Is64Bit && isVarArg && !IsWin64 && !IsMustTail &&
+  if (isVarArg && !IsWin64 && !IsMustTail &&
       (Subtarget.hasSSE1() || !M->getModuleFlag("SkipRaxSetup"))) {
     // From AMD64 ABI document:
     // For calls that may call functions that use varargs or stdargs
@@ -2443,17 +2215,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
          ++I, ++OutsIndex) {
       CCValAssign &VA = ArgLocs[I];
 
-      if (VA.isRegLoc()) {
-        if (VA.needsCustom()) {
-          assert((CallConv == CallingConv::X86_RegCall) &&
-                 "Expecting custom case only in regcall calling convention");
-          // This means that we are in special case where one argument was
-          // passed through two register locations - Skip the next location
-          ++I;
-        }
-
+      if (VA.isRegLoc())
         continue;
-      }
 
       assert(VA.isMemLoc());
       SDValue Arg = OutVals[OutsIndex];
@@ -2503,7 +2266,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool IsImpCall = false;
   bool IsCFGuardCall = false;
   if (DAG.getTarget().getCodeModel() == CodeModel::Large) {
-    assert(Is64Bit && "Large code model is only legal in 64-bit mode.");
     // In the 64-bit large code model, we have to make all calls
     // through a register, since the call instruction's 32-bit
     // pc-relative offset may not be large enough to hold the whole
@@ -2515,7 +2277,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     // to allow direct calls to be selected without first materializing the
     // address into a register.
     Callee = LowerGlobalOrExternal(Callee, DAG, /*ForCall=*/true, &IsImpCall);
-  } else if (Is64Bit && CB && isCFGuardCall(CB)) {
+  } else if (CB && isCFGuardCall(CB)) {
     // We'll use a specific psuedo instruction for tail calls to control flow
     // guard functions to guarantee the instruction used for the call. To do
     // this we need to unwrap the load now and use the CFG Func GV as the
@@ -2532,7 +2294,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         GA->getGlobal(), dl, GA->getValueType(0), 0, X86II::MO_NO_FLAG);
   }
 
-  if (Is64Bit && Callee.getValueType() == MVT::i32) {
+  if (Callee.getValueType() == MVT::i32) {
     // On 64-bit targets, extend 32-bit MS __ptr32 callees before the call.
     // Use sign-extension for __sptr and zero-extension for __uptr.
     assert(CB && "CallBase expected for 32-bit callee");
@@ -2593,15 +2355,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // is thrown, the runtime will not restore CSRs.
   // FIXME: Model this more precisely so that we can register allocate across
   // the normal edge and spill and fill across the exceptional edge.
-  if (!Is64Bit && CLI.CB && isa<InvokeInst>(CLI.CB)) {
-    const Function &CallerFn = MF.getFunction();
-    EHPersonality Pers =
-        CallerFn.hasPersonalityFn()
-            ? classifyEHPersonality(CallerFn.getPersonalityFn())
-            : EHPersonality::Unknown;
-    if (isFuncletEHPersonality(Pers))
-      Mask = RegInfo->getNoPreservedMask();
-  }
 
   // Define a new register mask from the existing mask.
   uint32_t *RegMask = nullptr;
@@ -2677,7 +2430,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   // Create the CALLSEQ_END node.
   unsigned NumBytesForCalleeToPop = 0; // Callee pops nothing.
-  if (X86::isCalleePop(CallConv, Is64Bit, isVarArg,
+  if (X86::isCalleePop(CallConv, isVarArg,
                        DAG.getTarget().Options.GuaranteedTailCallOpt)) {
     NumBytesForCalleeToPop = NumBytes;    // Callee pops everything
   }
@@ -3027,42 +2780,13 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
       }
     }
 
-    bool PositionIndependent = isPositionIndependent();
-    // If the tailcall address may be in a register, then make sure it's
-    // possible to register allocate for it. In 32-bit, the call address can
-    // only target EAX, EDX, or ECX since the tail call must be scheduled after
-    // callee-saved registers are restored. These happen to be the same
-    // registers used to pass 'inreg' arguments so watch out for those.
-    if (!Subtarget.is64Bit() && ((!isa<GlobalAddressSDNode>(Callee) &&
-                                  !isa<ExternalSymbolSDNode>(Callee)) ||
-                                 PositionIndependent)) {
-      unsigned NumInRegs = 0;
-      // In PIC we need an extra register to formulate the address computation
-      // for the callee.
-      unsigned MaxInRegs = PositionIndependent ? 2 : 3;
-
-      for (const auto &VA : ArgLocs) {
-        if (!VA.isRegLoc())
-          continue;
-        Register Reg = VA.getLocReg();
-        switch (Reg) {
-        default: break;
-        case X86::EAX: case X86::EDX: case X86::ECX:
-          if (++NumInRegs == MaxInRegs)
-            return false;
-          break;
-        }
-      }
-    }
-
     const MachineRegisterInfo &MRI = MF.getRegInfo();
     if (!parametersInCSRMatch(MRI, CallerPreserved, ArgLocs, OutVals))
       return false;
   }
 
-  bool CalleeWillPop =
-      X86::isCalleePop(CalleeCC, Subtarget.is64Bit(), isVarArg,
-                       MF.getTarget().Options.GuaranteedTailCallOpt);
+  bool CalleeWillPop = X86::isCalleePop(
+      CalleeCC, isVarArg, MF.getTarget().Options.GuaranteedTailCallOpt);
 
   if (unsigned BytesToPop = FuncInfo->getBytesToPopOnReturn()) {
     // If we have bytes to pop, the callee must pop them.
@@ -3079,20 +2803,12 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
 
 /// Determines whether the callee is required to pop its own arguments.
 /// Callee pop is necessary to support tail calls.
-bool X86::isCalleePop(CallingConv::ID CallingConv,
-                      bool is64Bit, bool IsVarArg, bool GuaranteeTCO) {
+bool X86::isCalleePop(CallingConv::ID CallingConv, bool IsVarArg,
+                      bool GuaranteeTCO) {
   // If GuaranteeTCO is true, we force some calls to be callee pop so that we
   // can guarantee TCO.
   if (!IsVarArg && shouldGuaranteeTCO(CallingConv, GuaranteeTCO))
     return true;
 
-  switch (CallingConv) {
-  default:
-    return false;
-  case CallingConv::X86_StdCall:
-  case CallingConv::X86_FastCall:
-  case CallingConv::X86_ThisCall:
-  case CallingConv::X86_VectorCall:
-    return !is64Bit;
-  }
+  return false;
 }

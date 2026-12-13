@@ -76,56 +76,37 @@ static bool initGlobalBaseReg(MachineFunction &MF) {
   else
     PC = GlobalBaseReg;
 
-  if (STI.is64Bit()) {
-    if (TM->getCodeModel() == CodeModel::Large) {
-      // In the large code model, we are aiming for this code, though the
-      // register allocation may vary:
-      //   leaq .LN$pb(%rip), %rax
-      //   movq $_GLOBAL_OFFSET_TABLE_ - .LN$pb, %rcx
-      //   addq %rcx, %rax
-      // RAX now holds address of _GLOBAL_OFFSET_TABLE_.
-      Register PBReg = RegInfo.createVirtualRegister(&X86::GR64RegClass);
-      Register GOTReg = RegInfo.createVirtualRegister(&X86::GR64RegClass);
-      BuildMI(FirstMBB, MBBI, DL, TII->get(X86::LEA64r), PBReg)
-          .addReg(X86::RIP)
-          .addImm(0)
-          .addReg(0)
-          .addSym(MF.getPICBaseSymbol())
-          .addReg(0);
-      std::prev(MBBI)->setPreInstrSymbol(MF, MF.getPICBaseSymbol());
-      BuildMI(FirstMBB, MBBI, DL, TII->get(X86::MOV64ri), GOTReg)
-          .addExternalSymbol("_GLOBAL_OFFSET_TABLE_",
-                             X86II::MO_PIC_BASE_OFFSET);
-      BuildMI(FirstMBB, MBBI, DL, TII->get(X86::ADD64rr), PC)
-          .addReg(PBReg)
-          .addReg(GOTReg)
-          .setOperandDead(3); // implicit-def $eflags
-    } else {
-      // In other code models, use a RIP-relative LEA to materialize the
-      // GOT.
-      BuildMI(FirstMBB, MBBI, DL, TII->get(X86::LEA64r), PC)
-          .addReg(X86::RIP)
-          .addImm(0)
-          .addReg(0)
-          .addExternalSymbol("_GLOBAL_OFFSET_TABLE_")
-          .addReg(0);
-    }
+  if (TM->getCodeModel() == CodeModel::Large) {
+    // In the large code model, we are aiming for this code, though the
+    // register allocation may vary:
+    //   leaq .LN$pb(%rip), %rax
+    //   movq $_GLOBAL_OFFSET_TABLE_ - .LN$pb, %rcx
+    //   addq %rcx, %rax
+    // RAX now holds address of _GLOBAL_OFFSET_TABLE_.
+    Register PBReg = RegInfo.createVirtualRegister(&X86::GR64RegClass);
+    Register GOTReg = RegInfo.createVirtualRegister(&X86::GR64RegClass);
+    BuildMI(FirstMBB, MBBI, DL, TII->get(X86::LEA64r), PBReg)
+        .addReg(X86::RIP)
+        .addImm(0)
+        .addReg(0)
+        .addSym(MF.getPICBaseSymbol())
+        .addReg(0);
+    std::prev(MBBI)->setPreInstrSymbol(MF, MF.getPICBaseSymbol());
+    BuildMI(FirstMBB, MBBI, DL, TII->get(X86::MOV64ri), GOTReg)
+        .addExternalSymbol("_GLOBAL_OFFSET_TABLE_", X86II::MO_PIC_BASE_OFFSET);
+    BuildMI(FirstMBB, MBBI, DL, TII->get(X86::ADD64rr), PC)
+        .addReg(PBReg)
+        .addReg(GOTReg)
+        .setOperandDead(3); // implicit-def $eflags
   } else {
-    // Operand of MovePCtoStack is completely ignored by asm printer. It's
-    // only used in JIT code emission as displacement to pc.
-    BuildMI(FirstMBB, MBBI, DL, TII->get(X86::MOVPC32r), PC).addImm(0);
-
-    // If we're using vanilla 'GOT' PIC style, we should use relative
-    // addressing not to pc, but to _GLOBAL_OFFSET_TABLE_ external.
-    if (STI.isPICStyleGOT()) {
-      // Generate addl $__GLOBAL_OFFSET_TABLE_ + [.-piclabel],
-      // %some_register
-      BuildMI(FirstMBB, MBBI, DL, TII->get(X86::ADD32ri), GlobalBaseReg)
-          .addReg(PC)
-          .addExternalSymbol("_GLOBAL_OFFSET_TABLE_",
-                             X86II::MO_GOT_ABSOLUTE_ADDRESS)
-          .setOperandDead(3); // implicit-def $eflags
-    }
+    // In other code models, use a RIP-relative LEA to materialize the
+    // GOT.
+    BuildMI(FirstMBB, MBBI, DL, TII->get(X86::LEA64r), PC)
+        .addReg(X86::RIP)
+        .addImm(0)
+        .addReg(0)
+        .addExternalSymbol("_GLOBAL_OFFSET_TABLE_")
+        .addReg(0);
   }
 
   return true;

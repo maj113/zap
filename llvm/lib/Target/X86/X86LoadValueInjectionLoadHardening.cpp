@@ -157,8 +157,6 @@ bool X86LoadValueInjectionLoadHardeningImpl::run(
     const MachineDominatorTree &MDT, const MachineDominanceFrontier &MDF) {
   STI = &MF.getSubtarget<X86Subtarget>();
   // FIXME: support 32-bit
-  if (!STI->is64Bit())
-    report_fatal_error("LVI load hardening is only supported on 64-bit", false);
 
   TII = STI->getInstrInfo();
   TRI = STI->getRegisterInfo();

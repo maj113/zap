@@ -70,10 +70,8 @@ void X86SelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
   case X86ISD::TC_RETURN:
   case X86ISD::TC_RETURN_GLOBALADDR: {
     // The call target is an integer as wide as the subtarget's registers.
-    const X86Subtarget &Subtarget =
-        DAG.getMachineFunction().getSubtarget<X86Subtarget>();
     SDValue Target = N->getOperand(1);
-    EVT ExpectedVT = Subtarget.is64Bit() ? MVT::i64 : MVT::i32;
+    EVT ExpectedVT = MVT::i64;
     EVT VT = Target.getValueType();
     if (VT != ExpectedVT)
       report_fatal_error("invalid node: " + Twine(N->getOperationName(&DAG)) +
@@ -106,7 +104,7 @@ static MVT getOptimalRepType(const X86Subtarget &Subtarget, Align Alignment) {
   case 4:
     return MVT::i32;
   default:
-    return Subtarget.is64Bit() ? MVT::i64 : MVT::i32;
+    return MVT::i64;
   }
 }
 
@@ -130,7 +128,6 @@ bool X86SelectionDAGInfo::isBaseRegConflictPossible(
 static SDValue emitRepstos(const X86Subtarget &Subtarget, SelectionDAG &DAG,
                            const SDLoc &dl, SDValue Chain, SDValue Dst,
                            SDValue Val, SDValue Size, MVT AVT) {
-  const bool Use64BitRegs = Subtarget.is64Bit();
   unsigned AX = X86::AL;
   switch (AVT.getSizeInBits()) {
   case 8:
@@ -147,8 +144,8 @@ static SDValue emitRepstos(const X86Subtarget &Subtarget, SelectionDAG &DAG,
     break;
   }
 
-  const unsigned CX = Use64BitRegs ? X86::RCX : X86::ECX;
-  const unsigned DI = Use64BitRegs ? X86::RDI : X86::EDI;
+  const unsigned CX = X86::RCX;
+  const unsigned DI = X86::RDI;
 
   SDValue InGlue;
   Chain = DAG.getCopyToReg(Chain, dl, AX, Val, InGlue);
@@ -274,8 +271,6 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
 
   // REP STOS uses EDI on x86-32. Fall back if the user reserved EDI, so the
   // generic expander can avoid emitting REP STOS.
-  if (!Subtarget.is64Bit() && Subtarget.isRegisterReservedByUser(X86::EDI))
-    return SDValue();
 
   // If the base register might conflict with our physical registers, bail out.
   const MCPhysReg ClobberSet[] = {X86::RCX, X86::RAX, X86::RDI,
@@ -296,10 +291,9 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
 static SDValue emitRepmovs(const X86Subtarget &Subtarget, SelectionDAG &DAG,
                            const SDLoc &dl, SDValue Chain, SDValue Dst,
                            SDValue Src, SDValue Size, MVT AVT) {
-  const bool Use64BitRegs = Subtarget.is64Bit();
-  const unsigned CX = Use64BitRegs ? X86::RCX : X86::ECX;
-  const unsigned DI = Use64BitRegs ? X86::RDI : X86::EDI;
-  const unsigned SI = Use64BitRegs ? X86::RSI : X86::ESI;
+  const unsigned CX = X86::RCX;
+  const unsigned DI = X86::RDI;
+  const unsigned SI = X86::RSI;
 
   SDValue InGlue;
   Chain = DAG.getCopyToReg(Chain, dl, CX, Size, InGlue);
@@ -395,8 +389,6 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
 
   // REP MOVS uses EDI/ESI on x86-32. fall back only when EDI is
   // reserved so the generic expander can avoid emitting REP MOVS.
-  if (!Subtarget.is64Bit() && Subtarget.isRegisterReservedByUser(X86::EDI))
-    return SDValue();
 
   // If the base registers conflict with our physical registers, use the default
   // lowering.

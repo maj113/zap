@@ -50,15 +50,7 @@ std::string X86_MC::ParseX86Triple(const Triple &TT) {
 }
 
 unsigned X86_MC::getDwarfRegFlavour(const Triple &TT, bool isEH) {
-  if (TT.isX86_64())
-    return DWARFFlavour::X86_64;
-
-  if (TT.isOSDarwin())
-    return isEH ? DWARFFlavour::X86_32_DarwinEH : DWARFFlavour::X86_32_Generic;
-  if (TT.isOSCygMing())
-    // Unsupported by now, just quick fallback
-    return DWARFFlavour::X86_32_Generic;
-  return DWARFFlavour::X86_32_Generic;
+  return DWARFFlavour::X86_64;
 }
 
 bool X86_MC::hasLockPrefix(const MCInst &MI) {
@@ -76,12 +68,6 @@ static bool isMemOperand(const MCInst &MI, unsigned Op, unsigned RegClassID) {
 
 bool X86_MC::is16BitMemOperand(const MCInst &MI, unsigned Op,
                                const MCSubtargetInfo &STI) {
-  const MCOperand &Base = MI.getOperand(Op + X86::AddrBaseReg);
-  const MCOperand &Index = MI.getOperand(Op + X86::AddrIndexReg);
-
-  if (STI.hasFeature(X86::Is16Bit) && Base.isReg() && !Base.getReg() &&
-      Index.isReg() && !Index.getReg())
-    return true;
   return isMemOperand(MI, Op, X86::GR16RegClassID);
 }
 
@@ -107,12 +93,7 @@ bool X86_MC::needsAddressSizeOverride(const MCInst &MI,
                                       const MCSubtargetInfo &STI,
                                       int MemoryOperand, uint64_t TSFlags) {
   uint64_t AdSize = TSFlags & X86II::AdSizeMask;
-  bool Is16BitMode = STI.hasFeature(X86::Is16Bit);
-  bool Is32BitMode = STI.hasFeature(X86::Is32Bit);
-  bool Is64BitMode = STI.hasFeature(X86::Is64Bit);
-  if ((Is16BitMode && AdSize == X86II::AdSize32) ||
-      (Is32BitMode && AdSize == X86II::AdSize16) ||
-      (Is64BitMode && AdSize == X86II::AdSize32))
+  if (AdSize == X86II::AdSize32)
     return true;
   uint64_t Form = TSFlags & X86II::FormMask;
   switch (Form) {
@@ -124,18 +105,15 @@ bool X86_MC::needsAddressSizeOverride(const MCInst &MI,
             (siReg == X86::ESI && MI.getOperand(0).getReg() == X86::EDI) ||
             (siReg == X86::RSI && MI.getOperand(0).getReg() == X86::RDI)) &&
            "SI and DI register sizes do not match");
-    return (!Is32BitMode && siReg == X86::ESI) ||
-           (Is32BitMode && siReg == X86::SI);
+    return (siReg == X86::ESI);
   }
   case X86II::RawFrmSrc: {
     MCRegister siReg = MI.getOperand(0).getReg();
-    return (!Is32BitMode && siReg == X86::ESI) ||
-           (Is32BitMode && siReg == X86::SI);
+    return (siReg == X86::ESI);
   }
   case X86II::RawFrmDst: {
     MCRegister siReg = MI.getOperand(0).getReg();
-    return (!Is32BitMode && siReg == X86::EDI) ||
-           (Is32BitMode && siReg == X86::DI);
+    return (siReg == X86::EDI);
   }
   }
 
@@ -143,17 +121,8 @@ bool X86_MC::needsAddressSizeOverride(const MCInst &MI,
   if (MemoryOperand < 0)
     return false;
 
-  if (STI.hasFeature(X86::Is64Bit)) {
-    assert(!is16BitMemOperand(MI, MemoryOperand, STI));
-    return is32BitMemOperand(MI, MemoryOperand);
-  }
-  if (STI.hasFeature(X86::Is32Bit)) {
-    assert(!is64BitMemOperand(MI, MemoryOperand));
-    return is16BitMemOperand(MI, MemoryOperand, STI);
-  }
-  assert(STI.hasFeature(X86::Is16Bit));
-  assert(!is64BitMemOperand(MI, MemoryOperand));
-  return !is16BitMemOperand(MI, MemoryOperand, STI);
+  assert(!is16BitMemOperand(MI, MemoryOperand, STI));
+  return is32BitMemOperand(MI, MemoryOperand);
 }
 
 void X86_MC::initLLVMToSEHAndCVRegMapping(MCRegisterInfo *MRI) {
@@ -462,8 +431,7 @@ static MCInstrInfo *createX86MCInstrInfo() {
 }
 
 static MCRegisterInfo *createX86MCRegisterInfo(const Triple &TT) {
-  unsigned RA = TT.isX86_64() ? X86::RIP  // Should have dwarf #16.
-                              : X86::EIP; // Should have dwarf #8.
+  unsigned RA = X86::RIP; // Should have dwarf #16.
 
   MCRegisterInfo *X = new MCRegisterInfo();
   InitX86MCRegisterInfo(X, RA, X86_MC::getDwarfRegFlavour(TT, false),
@@ -499,14 +467,10 @@ static void populateReservedIdentifiers(MCAsmInfo &MAI,
 static MCAsmInfo *createX86MCAsmInfo(const MCRegisterInfo &MRI,
                                      const Triple &TheTriple,
                                      const MCTargetOptions &Options) {
-  bool is64Bit = TheTriple.isX86_64();
 
   MCAsmInfo *MAI;
   if (TheTriple.isOSBinFormatMachO()) {
-    if (is64Bit)
-      MAI = new X86_64MCAsmInfoDarwin(TheTriple, Options);
-    else
-      MAI = new X86MCAsmInfoDarwin(TheTriple, Options);
+    MAI = new X86_64MCAsmInfoDarwin(TheTriple, Options);
   } else if (TheTriple.isOSBinFormatELF()) {
     // Force the use of an ELF container.
     MAI = new X86ELFMCAsmInfo(TheTriple, Options);
@@ -528,16 +492,16 @@ static MCAsmInfo *createX86MCAsmInfo(const MCRegisterInfo &MRI,
 
   // Initialize initial frame state.
   // Calculate amount of bytes used for return address storing
-  int stackGrowth = is64Bit ? -8 : -4;
+  int stackGrowth = -8;
 
   // Initial state of the frame pointer is esp+stackGrowth.
-  unsigned StackPtr = is64Bit ? X86::RSP : X86::ESP;
+  unsigned StackPtr = X86::RSP;
   MCCFIInstruction Inst = MCCFIInstruction::cfiDefCfa(
       nullptr, MRI.getDwarfRegNum(StackPtr, true), -stackGrowth);
   MAI->addInitialFrameState(Inst);
 
   // Add return address to move list
-  unsigned InstPtr = is64Bit ? X86::RIP : X86::EIP;
+  unsigned InstPtr = X86::RIP;
   MCCFIInstruction Inst2 = MCCFIInstruction::createOffset(
       nullptr, MRI.getDwarfRegNum(InstPtr, true), stackGrowth);
   MAI->addInitialFrameState(Inst2);

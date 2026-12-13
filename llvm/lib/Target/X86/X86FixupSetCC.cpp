@@ -110,8 +110,7 @@ static bool fixupSetCC(MachineFunction &MF) {
         continue;
 
       // On 32-bit, we need to be careful to force an ABCD register.
-      const TargetRegisterClass *RC =
-          ST->is64Bit() ? &X86::GR32RegClass : &X86::GR32_ABCDRegClass;
+      const TargetRegisterClass *RC = &X86::GR32RegClass;
       if (!MRI->constrainRegClass(ZExt->getOperand(0).getReg(), RC)) {
         // If we cannot constrain the register, we would need an additional copy
         // and are better off keeping the MOVZX32rr8 we have now.

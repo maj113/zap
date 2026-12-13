@@ -1380,7 +1380,7 @@ inline bool isKMergeMasked(uint64_t TSFlags) {
 }
 
 /// \returns true if the instruction needs a SIB.
-inline bool needSIB(MCRegister BaseReg, MCRegister IndexReg, bool In64BitMode) {
+inline bool needSIB(MCRegister BaseReg, MCRegister IndexReg) {
   // The SIB byte must be used if there is an index register.
   if (IndexReg)
     return true;
@@ -1392,7 +1392,7 @@ inline bool needSIB(MCRegister BaseReg, MCRegister IndexReg, bool In64BitMode) {
   default:
     // If there is no base register and we're in 64-bit mode, we need a SIB
     // byte to emit an addr that is just 'disp32' (the non-RIP relative form).
-    return In64BitMode && !BaseReg;
+    return !BaseReg;
   case X86::ESP:
   case X86::RSP:
   case X86::R12:

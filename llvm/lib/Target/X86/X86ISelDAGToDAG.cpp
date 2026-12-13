@@ -1496,9 +1496,7 @@ void X86DAGToDAGISel::PreprocessISelDAG() {
         !Subtarget->useIndirectThunkCalls() &&
         ((N->getOpcode() == X86ISD::CALL && !Subtarget->slowTwoMemOps() &&
           !Subtarget->slowIndirectCall()) ||
-         (N->getOpcode() == X86ISD::TC_RETURN &&
-          (Subtarget->is64Bit() ||
-           !getTargetMachine().isPositionIndependent())))) {
+         (N->getOpcode() == X86ISD::TC_RETURN))) {
       /// Also try moving call address load from outside callseq_start to just
       /// before the call to allow it to be folded.
       ///
@@ -1980,24 +1978,13 @@ bool X86DAGToDAGISel::foldOffsetIntoAddress(uint64_t Offset,
     return true;
 
   CodeModel::Model M = TM.getCodeModel();
-  if (Subtarget->is64Bit()) {
-    if (Val != 0 &&
-        !X86::isOffsetSuitableForCodeModel(Val, M,
-                                           AM.hasSymbolicDisplacement()))
-      return true;
-    // In addition to the checks required for a register base, check that
-    // we do not try to use an unsafe Disp with a frame index.
-    if (AM.BaseType == X86ISelAddressMode::FrameIndexBase &&
-        !isDispSafeForFrameIndexOrRegBase(Val))
-      return true;
-  } else if (Subtarget->is16Bit()) {
-    // In 16-bit mode, displacements are limited to [-65535,65535] for FK_Data_2
-    // fixups of unknown signedness. See X86AsmBackend::applyFixup.
-    if (Val < -(int64_t)UINT16_MAX || Val > (int64_t)UINT16_MAX)
-      return true;
-  } else if (AM.hasBaseOrIndexReg() && !isDispSafeForFrameIndexOrRegBase(Val))
-    // For 32-bit X86, make sure the displacement still isn't close to the
-    // expressible limit.
+  if (Val != 0 &&
+      !X86::isOffsetSuitableForCodeModel(Val, M, AM.hasSymbolicDisplacement()))
+    return true;
+  // In addition to the checks required for a register base, check that
+  // we do not try to use an unsafe Disp with a frame index.
+  if (AM.BaseType == X86ISelAddressMode::FrameIndexBase &&
+      !isDispSafeForFrameIndexOrRegBase(Val))
     return true;
   AM.Disp = Val;
   return false;
@@ -2055,7 +2042,7 @@ bool X86DAGToDAGISel::matchWrapper(SDValue N, X86ISelAddressMode &AM) {
   // That signifies access to globals that are known to be "near",
   // such as the GOT itself.
   CodeModel::Model M = TM.getCodeModel();
-  if (Subtarget->is64Bit() && M == CodeModel::Large && !IsRIPRelTLS)
+  if (M == CodeModel::Large && !IsRIPRelTLS)
     return true;
 
   // Base and index reg must be 0 in order to use %rip as base.
@@ -2092,8 +2079,7 @@ bool X86DAGToDAGISel::matchWrapper(SDValue N, X86ISelAddressMode &AM) {
     llvm_unreachable("Unhandled symbol reference node.");
 
   // Can't use an addressing mode with large globals.
-  if (Subtarget->is64Bit() && !IsRIPRel && AM.GV &&
-      TM.isLargeGlobalValue(AM.GV)) {
+  if (!IsRIPRel && AM.GV && TM.isLargeGlobalValue(AM.GV)) {
     AM = Backup;
     return true;
   }
@@ -2131,8 +2117,8 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   // Post-processing: Convert foo to foo(%rip), even in non-PIC mode,
   // because it has a smaller encoding.
   if (TM.getCodeModel() != CodeModel::Large &&
-      (!AM.GV || !TM.isLargeGlobalValue(AM.GV)) && Subtarget->is64Bit() &&
-      AM.Scale == 1 && AM.BaseType == X86ISelAddressMode::RegBase &&
+      (!AM.GV || !TM.isLargeGlobalValue(AM.GV)) && AM.Scale == 1 &&
+      AM.BaseType == X86ISelAddressMode::RegBase &&
       AM.Base_Reg.getNode() == nullptr && AM.IndexReg.getNode() == nullptr &&
       AM.SymbolFlags == X86II::MO_NO_FLAG && AM.hasSymbolicDisplacement()) {
     // However, when GV is a local function symbol and in the same section as
@@ -2775,7 +2761,7 @@ bool X86DAGToDAGISel::matchAddressRecursively(SDValue N, X86ISelAddressMode &AM,
   case ISD::FrameIndex:
     if (AM.BaseType == X86ISelAddressMode::RegBase &&
         AM.Base_Reg.getNode() == nullptr &&
-        (!Subtarget->is64Bit() || isDispSafeForFrameIndexOrRegBase(AM.Disp))) {
+        (isDispSafeForFrameIndexOrRegBase(AM.Disp))) {
       AM.BaseType = X86ISelAddressMode::FrameIndexBase;
       AM.Base_FrameIndex = cast<FrameIndexSDNode>(N)->getIndex();
       return false;
@@ -3407,10 +3393,7 @@ bool X86DAGToDAGISel::selectLEAAddr(SDValue N,
   // convertToThreeAddress() at register allocation time.
   if (AM.hasSymbolicDisplacement()) {
     // For X86-64, always use LEA to materialize RIP-relative addresses.
-    if (Subtarget->is64Bit())
-      Complexity = 4;
-    else
-      Complexity += 2;
+    Complexity = 4;
   }
 
   // Heuristic: try harder to form an LEA from ADD if the operands set flags.
@@ -3472,10 +3455,6 @@ bool X86DAGToDAGISel::selectTLSADDRAddr(SDValue N, SDValue &Base,
     AM.SymbolFlags = SA->getTargetFlags();
   }
 
-  if (Subtarget->is32Bit()) {
-    AM.Scale = 1;
-    AM.IndexReg = CurDAG->getRegister(X86::EBX, MVT::i32);
-  }
 
   MVT VT = N.getSimpleValueType();
   getAddressOperands(AM, SDLoc(N), VT, Base, Scale, Index, Disp, Segment);
@@ -3779,41 +3758,18 @@ bool X86DAGToDAGISel::checkTCRetEnoughRegs(SDNode *N) const {
   unsigned AvailGPRs;
   // The register classes below must stay in sync with what's used for
   // TCRETURNri, TCRETURN_HIPE32ri, TCRETURN_WIN64ri, etc).
-  if (Subtarget->is64Bit()) {
-    const TargetRegisterClass *TCGPRs =
-        Subtarget->isCallingConvWin64(MF->getFunction().getCallingConv())
-            ? &X86::GR64_TCW64RegClass
-            : &X86::GR64_TCRegClass;
-    // Can't use RSP or RIP for the load in general.
-    assert(TCGPRs->contains(X86::RSP));
-    assert(TCGPRs->contains(X86::RIP));
-    AvailGPRs = TCGPRs->getNumRegs() - 2;
-  } else {
-    const TargetRegisterClass *TCGPRs =
-        MF->getFunction().getCallingConv() == CallingConv::HiPE
-            ? &X86::GR32RegClass
-            : &X86::GR32_TCRegClass;
-    // Can't use ESP for the address in general.
-    assert(TCGPRs->contains(X86::ESP));
-    AvailGPRs = TCGPRs->getNumRegs() - 1;
-  }
+  const TargetRegisterClass *TCGPRs =
+      Subtarget->isCallingConvWin64(MF->getFunction().getCallingConv())
+          ? &X86::GR64_TCW64RegClass
+          : &X86::GR64_TCRegClass;
+  // Can't use RSP or RIP for the load in general.
+  assert(TCGPRs->contains(X86::RSP));
+  assert(TCGPRs->contains(X86::RIP));
+  AvailGPRs = TCGPRs->getNumRegs() - 2;
 
   // The load's base and index need up to two registers.
   unsigned LoadGPRs = 2;
 
-  if (Subtarget->is32Bit()) {
-    // FIXME: This was carried from X86tcret_1reg which was used for 32-bit,
-    // but it could apply to 64-bit too.
-    if (isa<FrameIndexSDNode>(BasePtr)) {
-      LoadGPRs -= 2; // Base is fixed index off ESP; no regs needed.
-    } else if (BasePtr.getOpcode() == X86ISD::Wrapper &&
-               isa<GlobalAddressSDNode>(BasePtr->getOperand(0))) {
-      if (getTargetMachine().isPositionIndependent())
-        return false;
-      LoadGPRs -= 1; // Base is a global (immediate since this is non-PIC), no
-                     // reg needed.
-    }
-  }
 
   unsigned ArgGPRs = 0;
   for (unsigned I = 3, E = N->getNumOperands(); I != E; ++I) {
@@ -6399,73 +6355,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       InGlue = Result.getValue(2);
       ReplaceUses(SDValue(Node, 1), Result);
     }
-    CurDAG->RemoveDeadNode(Node);
-    return;
-  }
-
-  case X86ISD::FCMP:
-  case X86ISD::STRICT_FCMP:
-  case X86ISD::STRICT_FCMPS: {
-    bool IsStrictCmp = Node->getOpcode() == X86ISD::STRICT_FCMP ||
-                       Node->getOpcode() == X86ISD::STRICT_FCMPS;
-    SDValue N0 = Node->getOperand(IsStrictCmp ? 1 : 0);
-    SDValue N1 = Node->getOperand(IsStrictCmp ? 2 : 1);
-
-    // Save the original VT of the compare.
-    MVT CmpVT = N0.getSimpleValueType();
-
-    // Floating point needs special handling if we don't have FCOMI.
-    if (Subtarget->canUseCMOV())
-      break;
-
-    bool IsSignaling = Node->getOpcode() == X86ISD::STRICT_FCMPS;
-
-    unsigned Opc;
-    switch (CmpVT.SimpleTy) {
-    default: llvm_unreachable("Unexpected type!");
-    case MVT::f32:
-      Opc = IsSignaling ? X86::COM_Fpr32 : X86::UCOM_Fpr32;
-      break;
-    case MVT::f64:
-      Opc = IsSignaling ? X86::COM_Fpr64 : X86::UCOM_Fpr64;
-      break;
-    case MVT::f80:
-      Opc = IsSignaling ? X86::COM_Fpr80 : X86::UCOM_Fpr80;
-      break;
-    }
-
-    SDValue Chain =
-        IsStrictCmp ? Node->getOperand(0) : CurDAG->getEntryNode();
-    SDValue Glue;
-    if (IsStrictCmp) {
-      SDVTList VTs = CurDAG->getVTList(MVT::Other, MVT::Glue);
-      Chain = SDValue(CurDAG->getMachineNode(Opc, dl, VTs, {N0, N1, Chain}), 0);
-      Glue = Chain.getValue(1);
-    } else {
-      Glue = SDValue(CurDAG->getMachineNode(Opc, dl, MVT::Glue, N0, N1), 0);
-    }
-
-    // Move FPSW to AX.
-    SDValue FNSTSW =
-        SDValue(CurDAG->getMachineNode(X86::FNSTSW16r, dl, MVT::i16, Glue), 0);
-
-    // Extract upper 8-bits of AX.
-    SDValue Extract =
-        CurDAG->getTargetExtractSubreg(X86::sub_8bit_hi, dl, MVT::i8, FNSTSW);
-
-    // Move AH into flags.
-    // Some 64-bit targets lack SAHF support, but they do support FCOMI.
-    assert(Subtarget->canUseLAHFSAHF() &&
-           "Target doesn't support SAHF or FCOMI?");
-    SDValue AH = CurDAG->getCopyToReg(Chain, dl, X86::AH, Extract, SDValue());
-    Chain = AH;
-    SDValue SAHF = SDValue(
-        CurDAG->getMachineNode(X86::SAHF, dl, MVT::i32, AH.getValue(1)), 0);
-
-    if (IsStrictCmp)
-      ReplaceUses(SDValue(Node, 1), Chain);
-
-    ReplaceUses(SDValue(Node, 0), SAHF);
     CurDAG->RemoveDeadNode(Node);
     return;
   }

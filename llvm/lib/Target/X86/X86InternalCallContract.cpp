@@ -170,7 +170,7 @@ bool X86InternalCallContract::runOnModule(Module &M) {
   if (!BackendOpts.X86InternalCC || skipModule(M))
     return false;
   const Triple &TT = M.getTargetTriple();
-  if (!TT.isOSWindows() || !TT.isX86_64())
+  if (!TT.isOSWindows())
     return false;
   return assignInternalCC(M);
 }
@@ -418,7 +418,7 @@ PreservedAnalyses X86InternalReturnsPass::run(Module &M,
   if (!isEnabled())
     return PreservedAnalyses::all();
   const Triple &TT = M.getTargetTriple();
-  if (!TT.isOSWindows() || !TT.isX86_64())
+  if (!TT.isOSWindows())
     return PreservedAnalyses::all();
   FunctionAnalysisManager &FAM =
       MAM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();

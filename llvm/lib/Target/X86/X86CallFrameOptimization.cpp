@@ -501,7 +501,6 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
   TII->setFrameAdjustment(*FrameSetup, Context.ExpectedDist);
 
   const DebugLoc &DL = FrameSetup->getDebugLoc();
-  bool Is64Bit = STI->is64Bit();
   // Now, iterate through the vector in reverse order, and replace the store to
   // stack with pushes. MOVmi/MOVmr doesn't have any defs, so no need to
   // replace uses.
@@ -521,7 +520,7 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
     case X86::OR64mi32:
     case X86::MOV32mi:
     case X86::MOV64mi32:
-      PushOpcode = Is64Bit ? X86::PUSH64i32 : X86::PUSH32i;
+      PushOpcode = X86::PUSH64i32;
       Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode)).add(PushOp);
       Push->cloneMemRefs(MF, *Store);
       break;
@@ -532,7 +531,7 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
       // If storing a 32-bit vreg on 64-bit targets, extend to a 64-bit vreg
       // in preparation for the PUSH64. The upper 32 bits can be undef.
       bool RegIsUndef = PushOp.isUndef();
-      if (Is64Bit && Store->getOpcode() == X86::MOV32mr) {
+      if (Store->getOpcode() == X86::MOV32mr) {
         Register UndefReg = MRI->createVirtualRegister(&X86::GR64RegClass);
         Reg = MRI->createVirtualRegister(&X86::GR64RegClass);
         BuildMI(MBB, Context.Call, DL, TII->get(X86::IMPLICIT_DEF), UndefReg);
@@ -551,7 +550,7 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
       // conservative about that.
       MachineInstr *DefMov = nullptr;
       if (!SlowPUSHrmm && (DefMov = canFoldIntoRegPush(FrameSetup, Reg))) {
-        PushOpcode = Is64Bit ? X86::PUSH64rmm : X86::PUSH32rmm;
+        PushOpcode = X86::PUSH64rmm;
         Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode));
 
         unsigned NumOps = DefMov->getDesc().getNumOperands();
@@ -560,7 +559,7 @@ void X86CallFrameOptimizationImpl::adjustCallSequence(
         Push->cloneMergedMemRefs(MF, {DefMov, &*Store});
         DefMov->eraseFromParent();
       } else {
-        PushOpcode = Is64Bit ? X86::PUSH64r : X86::PUSH32r;
+        PushOpcode = X86::PUSH64r;
         Push = BuildMI(MBB, Context.Call, DL, TII->get(PushOpcode))
                    .addReg(Reg, getUndefRegState(RegIsUndef))
                    .getInstr();

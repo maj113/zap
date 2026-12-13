@@ -67,8 +67,7 @@ static bool runX86ReturnThunks(MachineFunction &MF) {
     return Modified;
 
   const auto &ST = MF.getSubtarget<X86Subtarget>();
-  const bool Is64Bit = ST.getTargetTriple().isX86_64();
-  const unsigned RetOpc = Is64Bit ? X86::RET64 : X86::RET32;
+  const unsigned RetOpc = X86::RET64;
   SmallVector<MachineInstr *, 16> Rets;
 
   for (MachineBasicBlock &MBB : MF)

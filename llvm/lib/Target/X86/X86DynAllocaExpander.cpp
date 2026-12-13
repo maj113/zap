@@ -222,7 +222,6 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
 
   // These two variables differ on x32, which is a 64-bit target with a
   // 32-bit alloca.
-  bool Is64Bit = STI->is64Bit();
   bool Is64BitAlloca = MI->getOpcode() == X86::DYN_ALLOCA_64;
   bool DeadEFLAGS = MI->registerDefIsDead(X86::EFLAGS, /*TRI=*/nullptr);
   assert(SlotSize == 4 || SlotSize == 8);
@@ -238,9 +237,8 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
     assert(Amount >= SlotSize);
 
     // Use a push to touch the top of the stack.
-    unsigned RegA = Is64Bit ? X86::RAX : X86::EAX;
-    BuildMI(*MBB, I, DL, TII->get(Is64Bit ? X86::PUSH64r : X86::PUSH32r))
-        .addReg(RegA, RegState::Undef);
+    unsigned RegA = X86::RAX;
+    BuildMI(*MBB, I, DL, TII->get(X86::PUSH64r)).addReg(RegA, RegState::Undef);
     Amount -= SlotSize;
     if (!Amount)
       break;
@@ -252,8 +250,8 @@ void X86DynAllocaExpander::lower(MachineInstr *MI, Lowering L) {
     assert(Amount > 0);
     if (Amount == SlotSize) {
       // Use push to save size.
-      unsigned RegA = Is64Bit ? X86::RAX : X86::EAX;
-      BuildMI(*MBB, I, DL, TII->get(Is64Bit ? X86::PUSH64r : X86::PUSH32r))
+      unsigned RegA = X86::RAX;
+      BuildMI(*MBB, I, DL, TII->get(X86::PUSH64r))
           .addReg(RegA, RegState::Undef);
     } else {
       // Sub.

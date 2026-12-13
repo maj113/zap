@@ -40,30 +40,20 @@ using namespace llvm;
 #include "X86GenRegisterInfo.inc"
 
 X86RegisterInfo::X86RegisterInfo(const Triple &TT)
-    : X86GenRegisterInfo((TT.isX86_64() ? X86::RIP : X86::EIP),
-                         X86_MC::getDwarfRegFlavour(TT, false),
-                         X86_MC::getDwarfRegFlavour(TT, true),
-                         (TT.isX86_64() ? X86::RIP : X86::EIP)) {
+    : X86GenRegisterInfo((X86::RIP), X86_MC::getDwarfRegFlavour(TT, false),
+                         X86_MC::getDwarfRegFlavour(TT, true), (X86::RIP)) {
   X86_MC::initLLVMToSEHAndCVRegMapping(this);
 
   // Cache some information.
-  Is64Bit = TT.isX86_64();
-  IsWin64 = Is64Bit && TT.isOSWindows();
+  IsWin64 = TT.isOSWindows();
 
   // Use a callee-saved register as the base pointer.  These registers must
   // not conflict with any ABI requirements.  For example, in 32-bit mode PIC
   // requires GOT in the EBX register before function calls via PLT GOT pointer.
-  if (Is64Bit) {
-    SlotSize = 8;
-    StackPtr = X86::RSP;
-    FramePtr = X86::RBP;
-    BasePtr = X86::RBX;
-  } else {
-    SlotSize = 4;
-    StackPtr = X86::ESP;
-    FramePtr = X86::EBP;
-    BasePtr = X86::ESI;
-  }
+  SlotSize = 8;
+  StackPtr = X86::RSP;
+  FramePtr = X86::RBP;
+  BasePtr = X86::RBX;
 }
 
 const TargetRegisterClass *
@@ -71,8 +61,6 @@ X86RegisterInfo::getSubClassWithSubReg(const TargetRegisterClass *RC,
                                        unsigned Idx) const {
   // The sub_8bit sub-register index is more constrained in 32-bit mode.
   // It behaves just like the sub_8bit_hi index.
-  if (!Is64Bit && Idx == X86::sub_8bit)
-    Idx = X86::sub_8bit_hi;
 
   // Forward to TableGen's default version.
   return X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
@@ -83,11 +71,6 @@ X86RegisterInfo::getMatchingSuperRegClass(const TargetRegisterClass *A,
                                           const TargetRegisterClass *B,
                                           unsigned SubIdx) const {
   // The sub_8bit sub-register index is more constrained in 32-bit mode.
-  if (!Is64Bit && SubIdx == X86::sub_8bit) {
-    A = X86GenRegisterInfo::getSubClassWithSubReg(A, X86::sub_8bit_hi);
-    if (!A)
-      return nullptr;
-  }
   return X86GenRegisterInfo::getMatchingSuperRegClass(A, B, SubIdx);
 }
 
@@ -175,10 +158,7 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
 const TargetRegisterClass *
 X86RegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {
   if (RC == &X86::CCRRegClass) {
-    if (Is64Bit)
-      return &X86::GR64RegClass;
-    else
-      return &X86::GR32RegClass;
+    return &X86::GR64RegClass;
   }
   return RC;
 }
@@ -197,7 +177,7 @@ X86RegisterInfo::getRegPressureLimit(const TargetRegisterClass *RC,
   case X86::GR64RegClassID:
     return 12 - FPDiff;
   case X86::VR128RegClassID:
-    return Is64Bit ? 10 : 4;
+    return 10;
   case X86::VR64RegClassID:
     return 4;
   }
@@ -248,45 +228,35 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   case CallingConv::PreserveNone:
     return CSR_64_NoneRegs_SaveList;
   case CallingConv::CXX_FAST_TLS:
-    if (Is64Bit)
-      return MF->getInfo<X86MachineFunctionInfo>()->isSplitCSR() ?
-             CSR_64_CXX_TLS_Darwin_PE_SaveList : CSR_64_TLS_Darwin_SaveList;
-    break;
+    return MF->getInfo<X86MachineFunctionInfo>()->isSplitCSR()
+               ? CSR_64_CXX_TLS_Darwin_PE_SaveList
+               : CSR_64_TLS_Darwin_SaveList;
   case CallingConv::Intel_OCL_BI: {
     if (HasAVX512 && IsWin64)
       return HasEGPR ? CSR_Win64_APX_Intel_OCL_BI_AVX512_SaveList
                      : CSR_Win64_Intel_OCL_BI_AVX512_SaveList;
-    if (HasAVX512 && Is64Bit)
+    if (HasAVX512)
       return CSR_64_Intel_OCL_BI_AVX512_SaveList;
     if (HasAVX && IsWin64)
       return HasEGPR ? CSR_Win64_APX_Intel_OCL_BI_AVX_SaveList
                      : CSR_Win64_Intel_OCL_BI_AVX_SaveList;
-    if (HasAVX && Is64Bit)
+    if (HasAVX)
       return CSR_64_Intel_OCL_BI_AVX_SaveList;
-    if (!HasAVX && !IsWin64 && Is64Bit)
+    if (!HasAVX && !IsWin64)
       return CSR_64_Intel_OCL_BI_SaveList;
     break;
   }
   case CallingConv::X86_RegCall:
-    if (Is64Bit) {
-      if (IsWin64) {
-        if (HasSSE)
-          return HasEGPR ? CSR_Win64_APX_RegCall_SaveList
-                         : CSR_Win64_RegCall_SaveList;
-        return CSR_Win64_RegCall_NoSSE_SaveList;
-      }
-      return HasSSE ? CSR_SysV64_RegCall_SaveList
-                    : CSR_SysV64_RegCall_NoSSE_SaveList;
+    if (IsWin64) {
+      if (HasSSE)
+        return HasEGPR ? CSR_Win64_APX_RegCall_SaveList
+                       : CSR_Win64_RegCall_SaveList;
+      return CSR_Win64_RegCall_NoSSE_SaveList;
     }
-    return HasSSE ? CSR_32_RegCall_SaveList : CSR_32_RegCall_NoSSE_SaveList;
-  case CallingConv::CFGuard_Check:
-    assert(!Is64Bit && "CFGuard check mechanism only used on 32-bit X86");
-    return HasSSE ? CSR_Win32_CFGuard_Check_SaveList
-                  : CSR_Win32_CFGuard_Check_NoSSE_SaveList;
+    return HasSSE ? CSR_SysV64_RegCall_SaveList
+                  : CSR_SysV64_RegCall_NoSSE_SaveList;
   case CallingConv::Cold:
-    if (Is64Bit)
-      return CSR_64_MostRegs_SaveList;
-    break;
+    return CSR_64_MostRegs_SaveList;
   case CallingConv::Win64:
     if (HasSSE)
       return HasEGPR ? CSR_Win64_APX_SaveList : CSR_Win64_SaveList;
@@ -294,8 +264,6 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   case X86::InternalCC:
     return HasSSE ? CSR_Win64_SaveList : CSR_Win64_NoSSE_SaveList;
   case CallingConv::SwiftTail:
-    if (!Is64Bit)
-      return CSR_32_SaveList;
     if (IsWin64)
       return HasEGPR ? CSR_Win64_APX_SwiftTail_SaveList
                      : CSR_Win64_SwiftTail_SaveList;
@@ -305,46 +273,33 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
       return CSR_64EHRet_SaveList;
     return CSR_64_SaveList;
   case CallingConv::X86_INTR:
-    if (Is64Bit) {
-      if (HasAVX512)
-        return HasEGPR ? CSR_64_APX_AllRegs_AVX512_SaveList
-                       : CSR_64_AllRegs_AVX512_SaveList;
-      if (HasAVX)
-        return HasEGPR ? CSR_64_APX_AllRegs_AVX_SaveList
-                       : CSR_64_AllRegs_AVX_SaveList;
-      if (HasSSE)
-        return HasEGPR ? CSR_64_APX_AllRegs_SaveList : CSR_64_AllRegs_SaveList;
-      return HasEGPR ? CSR_64_APX_AllRegs_NoSSE_SaveList
-                     : CSR_64_AllRegs_NoSSE_SaveList;
-    }
     if (HasAVX512)
-      return CSR_32_AllRegs_AVX512_SaveList;
+      return HasEGPR ? CSR_64_APX_AllRegs_AVX512_SaveList
+                     : CSR_64_AllRegs_AVX512_SaveList;
     if (HasAVX)
-      return CSR_32_AllRegs_AVX_SaveList;
+      return HasEGPR ? CSR_64_APX_AllRegs_AVX_SaveList
+                     : CSR_64_AllRegs_AVX_SaveList;
     if (HasSSE)
-      return CSR_32_AllRegs_SSE_SaveList;
-    return CSR_32_AllRegs_SaveList;
+      return HasEGPR ? CSR_64_APX_AllRegs_SaveList : CSR_64_AllRegs_SaveList;
+    return HasEGPR ? CSR_64_APX_AllRegs_NoSSE_SaveList
+                   : CSR_64_AllRegs_NoSSE_SaveList;
   default:
     break;
   }
 
-  if (Is64Bit) {
-    if (IsWin64) {
-      if (HasSSE)
-        return HasEGPR ? CSR_Win64_APX_SaveList : CSR_Win64_SaveList;
-      return CSR_Win64_NoSSE_SaveList;
-    }
-    if (CallsEHReturn)
-      return CSR_64EHRet_SaveList;
-    return CSR_64_SaveList;
+  if (IsWin64) {
+    if (HasSSE)
+      return HasEGPR ? CSR_Win64_APX_SaveList : CSR_Win64_SaveList;
+    return CSR_Win64_NoSSE_SaveList;
   }
-
-  return CallsEHReturn ? CSR_32EHRet_SaveList : CSR_32_SaveList;
+  if (CallsEHReturn)
+    return CSR_64EHRet_SaveList;
+  return CSR_64_SaveList;
 }
 
 const MCPhysReg *
 X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
-  return Is64Bit ? CSR_IPRA_64_SaveList : CSR_IPRA_32_SaveList;
+  return CSR_IPRA_64_SaveList;
 }
 
 const MCPhysReg *X86RegisterInfo::getCalleeSavedRegsViaCopy(
@@ -387,56 +342,43 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   case CallingConv::PreserveNone:
     return CSR_64_NoneRegs_RegMask;
   case CallingConv::CXX_FAST_TLS:
-    if (Is64Bit)
-      return CSR_64_TLS_Darwin_RegMask;
-    break;
+    return CSR_64_TLS_Darwin_RegMask;
   case CallingConv::Intel_OCL_BI: {
     if (HasAVX512 && IsWin64)
       return HasEGPR ? CSR_Win64_APX_Intel_OCL_BI_AVX512_RegMask
                      : CSR_Win64_Intel_OCL_BI_AVX512_RegMask;
-    if (HasAVX512 && Is64Bit)
+    if (HasAVX512)
       return CSR_64_Intel_OCL_BI_AVX512_RegMask;
     if (HasAVX && IsWin64)
       return HasEGPR ? CSR_Win64_APX_Intel_OCL_BI_AVX_RegMask
                      : CSR_Win64_Intel_OCL_BI_AVX_RegMask;
-    if (HasAVX && Is64Bit)
+    if (HasAVX)
       return CSR_64_Intel_OCL_BI_AVX_RegMask;
-    if (!HasAVX && !IsWin64 && Is64Bit)
+    if (!HasAVX && !IsWin64)
       return CSR_64_Intel_OCL_BI_RegMask;
     break;
   }
   case CallingConv::X86_RegCall:
-    if (Is64Bit) {
-      if (IsWin64) {
-        if (HasSSE)
-          return HasEGPR ? CSR_Win64_APX_RegCall_RegMask
-                         : CSR_Win64_RegCall_RegMask;
-        return CSR_Win64_RegCall_NoSSE_RegMask;
-      }
-      return HasSSE ? CSR_SysV64_RegCall_RegMask
-                    : CSR_SysV64_RegCall_NoSSE_RegMask;
-    }
-    return HasSSE ? CSR_32_RegCall_RegMask : CSR_32_RegCall_NoSSE_RegMask;
-  case CallingConv::CFGuard_Check:
-    if (Is64Bit) {
+    if (IsWin64) {
       if (HasSSE)
-        return HasEGPR ? CSR_Win64_APX_CFGuard_Check_RegMask
-                       : CSR_Win64_CFGuard_Check_RegMask;
-      return CSR_Win64_CFGuard_Check_NoSSE_RegMask;
+        return HasEGPR ? CSR_Win64_APX_RegCall_RegMask
+                       : CSR_Win64_RegCall_RegMask;
+      return CSR_Win64_RegCall_NoSSE_RegMask;
     }
-    return HasSSE ? CSR_Win32_CFGuard_Check_RegMask
-                  : CSR_Win32_CFGuard_Check_NoSSE_RegMask;
+    return HasSSE ? CSR_SysV64_RegCall_RegMask
+                  : CSR_SysV64_RegCall_NoSSE_RegMask;
+  case CallingConv::CFGuard_Check:
+    if (HasSSE)
+      return HasEGPR ? CSR_Win64_APX_CFGuard_Check_RegMask
+                     : CSR_Win64_CFGuard_Check_RegMask;
+    return CSR_Win64_CFGuard_Check_NoSSE_RegMask;
   case CallingConv::Cold:
-    if (Is64Bit)
-      return CSR_64_MostRegs_RegMask;
-    break;
+    return CSR_64_MostRegs_RegMask;
   case CallingConv::Win64:
     return HasEGPR ? CSR_Win64_APX_RegMask : CSR_Win64_RegMask;
   case X86::InternalCC:
     return CSR_Win64_RegMask;
   case CallingConv::SwiftTail:
-    if (!Is64Bit)
-      return CSR_32_RegMask;
     if (IsWin64)
       return HasEGPR ? CSR_Win64_APX_SwiftTail_RegMask
                      : CSR_Win64_SwiftTail_RegMask;
@@ -446,35 +388,22 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   case CallingConv::X86_INTR:
     // Callers keep R16-R31 clobbered: callees built without EGPR or by older
     // compilers may not save them (see CSR_64_APX_AllRegs).
-    if (Is64Bit) {
-      if (HasAVX512)
-        return CSR_64_AllRegs_AVX512_RegMask;
-      if (HasAVX)
-        return CSR_64_AllRegs_AVX_RegMask;
-      if (HasSSE)
-        return CSR_64_AllRegs_RegMask;
-      return CSR_64_AllRegs_NoSSE_RegMask;
-    }
     if (HasAVX512)
-      return CSR_32_AllRegs_AVX512_RegMask;
+      return CSR_64_AllRegs_AVX512_RegMask;
     if (HasAVX)
-      return CSR_32_AllRegs_AVX_RegMask;
+      return CSR_64_AllRegs_AVX_RegMask;
     if (HasSSE)
-      return CSR_32_AllRegs_SSE_RegMask;
-    return CSR_32_AllRegs_RegMask;
+      return CSR_64_AllRegs_RegMask;
+    return CSR_64_AllRegs_NoSSE_RegMask;
   default:
     break;
   }
 
   // Unlike getCalleeSavedRegs(), we don't have MMI so we can't check
   // callsEHReturn().
-  if (Is64Bit) {
-    if (IsWin64)
-      return HasEGPR ? CSR_Win64_APX_RegMask : CSR_Win64_RegMask;
-    return CSR_64_RegMask;
-  }
-
-  return CSR_32_RegMask;
+  if (IsWin64)
+    return HasEGPR ? CSR_Win64_APX_RegMask : CSR_Win64_RegMask;
+  return CSR_64_RegMask;
 }
 
 const uint32_t*
@@ -508,22 +437,16 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 
   auto &ST = MF.getSubtarget<X86Subtarget>();
   if (ST.hasUserReservedRegisters()) {
-    if (ST.is64Bit()) {
-      // Set r# as reserved register if user required.
-      for (unsigned Reg = X86::R8; Reg <= X86::R15; ++Reg)
+    // Set r# as reserved register if user required.
+    for (unsigned Reg = X86::R8; Reg <= X86::R15; ++Reg)
+      if (ST.isRegisterReservedByUser(Reg))
+        for (const MCPhysReg &SubReg : subregs_inclusive(Reg))
+          Reserved.set(SubReg);
+    if (ST.hasEGPR())
+      for (unsigned Reg = X86::R16; Reg <= X86::R31; ++Reg)
         if (ST.isRegisterReservedByUser(Reg))
           for (const MCPhysReg &SubReg : subregs_inclusive(Reg))
             Reserved.set(SubReg);
-      if (ST.hasEGPR())
-        for (unsigned Reg = X86::R16; Reg <= X86::R31; ++Reg)
-          if (ST.isRegisterReservedByUser(Reg))
-            for (const MCPhysReg &SubReg : subregs_inclusive(Reg))
-              Reserved.set(SubReg);
-    } else {
-      if (ST.isRegisterReservedByUser(X86::EDI))
-        for (const MCPhysReg &SubReg : sub_and_superregs_inclusive(X86::EDI))
-          Reserved.set(SubReg);
-    }
   }
 
   // Set the instruction pointer register and its aliases as reserved.
@@ -573,29 +496,7 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
       Reserved.set(X86::FP0 + n);
 
   // Reserve the registers that only exist in 64-bit mode.
-  if (!Is64Bit) {
-    // These 8-bit registers are part of the x86-64 extension even though their
-    // super-registers are old 32-bits.
-    Reserved.set(X86::SIL);
-    Reserved.set(X86::DIL);
-    Reserved.set(X86::BPL);
-    Reserved.set(X86::SPL);
-    Reserved.set(X86::SIH);
-    Reserved.set(X86::DIH);
-    Reserved.set(X86::BPH);
-    Reserved.set(X86::SPH);
-
-    for (unsigned n = 0; n != 8; ++n) {
-      // R8, R9, ...
-      for (MCRegAliasIterator AI(X86::R8 + n, this, true); AI.isValid(); ++AI)
-        Reserved.set(*AI);
-
-      // XMM8, XMM9, ...
-      for (MCRegAliasIterator AI(X86::XMM8 + n, this, true); AI.isValid(); ++AI)
-        Reserved.set(*AI);
-    }
-  }
-  if (!Is64Bit || !MF.getSubtarget<X86Subtarget>().hasAVX512()) {
+  if (!MF.getSubtarget<X86Subtarget>().hasAVX512()) {
     for (unsigned n = 0; n != 16; ++n) {
       for (MCRegAliasIterator AI(X86::XMM16 + n, this, true); AI.isValid();
            ++AI)
@@ -604,7 +505,7 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   }
 
   // Reserve the extended general purpose registers.
-  if (!Is64Bit || !MF.getSubtarget<X86Subtarget>().hasEGPR())
+  if (!MF.getSubtarget<X86Subtarget>().hasEGPR())
     Reserved.set(X86::R16, X86::R31WH + 1);
 
   // Due to specifics of setjmp unwinding in Win64 APX ABI, the unwinder
@@ -679,11 +580,6 @@ bool X86RegisterInfo::isArgumentRegister(const MachineFunction &MF,
     return TRI.isSuperOrSubRegisterEq(RegA, RegB);
   };
 
-  if (!ST.is64Bit())
-    return llvm::any_of(
-               SmallVector<MCRegister>{X86::EAX, X86::ECX, X86::EDX},
-               [&](MCRegister &RegA) { return IsSubReg(RegA, Reg); }) ||
-           (ST.hasMMX() && X86::VR64RegClass.contains(Reg));
 
   CallingConv::ID CC = MF.getFunction().getCallingConv();
 
@@ -780,10 +676,7 @@ bool X86RegisterInfo::canRealignStack(const MachineFunction &MF) const {
 }
 
 bool X86RegisterInfo::shouldRealignStack(const MachineFunction &MF) const {
-  if (TargetRegisterInfo::shouldRealignStack(MF))
-    return true;
-
-  return !Is64Bit && MF.getFunction().getCallingConv() == CallingConv::X86_INTR;
+  return TargetRegisterInfo::shouldRealignStack(MF);
 }
 
 // tryOptimizeLEAtoMOV - helper function that tries to replace a LEA instruction
@@ -844,7 +737,7 @@ void X86RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     // Offset is a 32-bit integer.
     int Imm = (int)(MI.getOperand(FIOperandNum + 3).getImm());
     int Offset = FIOffset + Imm;
-    assert((!Is64Bit || isInt<32>((long long)FIOffset + Imm)) &&
+    assert((isInt<32>((long long)FIOffset + Imm)) &&
            "Requesting 64-bit offset in 32-bit immediate!");
     if (Offset != 0)
       MI.getOperand(FIOperandNum + 3).ChangeToImmediate(Offset);
@@ -878,7 +771,7 @@ X86RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
            "Return instruction can only reference SP relative frame objects");
     FIOffset =
         TFI->getFrameIndexReferenceSP(MF, FrameIndex, BasePtr, 0).getFixed();
-  } else if (TFI->Is64Bit && (MBB.isEHFuncletEntry() || IsEHFuncletEpilogue)) {
+  } else if (MBB.isEHFuncletEntry() || IsEHFuncletEpilogue) {
     FIOffset = TFI->getWin64EHFrameIndexRef(MF, FrameIndex, BasePtr);
   } else {
     FIOffset = TFI->getFrameIndexReference(MF, FrameIndex, BasePtr).getFixed();
@@ -919,7 +812,7 @@ X86RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     bool FitsIn32Bits = isInt<32>(Offset);
     // If the offset will not fit in a 32-bit displacement, then for 64-bit
     // targets, scavenge a register to hold it. Otherwise...
-    if (Is64Bit && !FitsIn32Bits) {
+    if (!FitsIn32Bits) {
       assert(RS && "RegisterScavenger was NULL");
 
       RS->enterBasicBlockEnd(MBB);
@@ -952,12 +845,6 @@ X86RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     }
 
     // ... for 32-bit targets, this is a bug!
-    if (!Is64Bit && !FitsIn32Bits) {
-      MI.emitGenericError("64-bit offset calculated but target is 32-bit");
-      // Trap so that the instruction verification pass does not fail if run.
-      BuildMI(MBB, MBBI, DL, TII->get(X86::TRAP));
-      return false;
-    }
 
     if (Offset != 0 || !tryOptimizeLEAtoMOV(II))
       MI.getOperand(FIOperandNum + 3).ChangeToImmediate(Offset);
@@ -1004,8 +891,7 @@ unsigned X86RegisterInfo::findDeadCallerSavedReg(
     LRU.addLiveOuts(MBB);
     LRU.stepBackward(*MBBI);
 
-    const TargetRegisterClass &RC =
-        Is64Bit ? X86::GR64_NOSPRegClass : X86::GR32_NOSPRegClass;
+    const TargetRegisterClass &RC = X86::GR64_NOSPRegClass;
     for (MCRegister Reg : RC) {
       if (LRU.available(Reg) && !MRI.isReserved(Reg))
         return Reg;
@@ -1196,7 +1082,7 @@ unsigned X86RegisterInfo::getCSRFirstUseCost(const MachineFunction &MF) const {
   // PPX push/pop pairs don't access memory, but they still execute, so use a
   // non-zero cost to let RAGreedy keep CSR saves off hot paths.
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.is64Bit() && ST.hasPPX())
+  if (ST.hasPPX())
     return 1;
 
   // push + pop.
