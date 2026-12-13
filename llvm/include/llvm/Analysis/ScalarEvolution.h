@@ -908,11 +908,6 @@ public:
   LLVM_ABI const SCEV *getNoopOrSignExtend(const SCEV *V, Type *Ty);
 
   /// Return a SCEV corresponding to a conversion of the input value to the
-  /// specified type. If the type must be extended, it is extended with
-  /// unspecified bits. The conversion must not be narrowing.
-  LLVM_ABI const SCEV *getNoopOrAnyExtend(const SCEV *V, Type *Ty);
-
-  /// Return a SCEV corresponding to a conversion of the input value to the
   /// specified type.  The conversion must not be widening.
   LLVM_ABI const SCEV *getTruncateOrNoop(const SCEV *V, Type *Ty);
 

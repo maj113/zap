@@ -40,24 +40,6 @@ using namespace PatternMatch;
 //                              Constant Class
 //===----------------------------------------------------------------------===//
 
-bool Constant::isNegativeZeroValue() const {
-  // Floating point values have an explicit -0.0 value.
-  if (const ConstantFP *CFP = dyn_cast<ConstantFP>(this))
-    return CFP->isZero() && CFP->isNegative();
-
-  // Equivalent for a vector of -0.0's.
-  if (getType()->isVectorTy())
-    if (const auto *SplatCFP = dyn_cast_or_null<ConstantFP>(getSplatValue()))
-      return SplatCFP->isNegativeZeroValue();
-
-  // We've already handled true FP case; any other FP vectors can't represent -0.0.
-  if (getType()->isFPOrFPVectorTy())
-    return false;
-
-  // Otherwise, just use +0.0.
-  return isNullValue();
-}
-
 bool Constant::isAllOnesValue() const {
   // Check for -1 integers
   if (const ConstantInt *CI = dyn_cast<ConstantInt>(this))
@@ -2326,18 +2308,6 @@ Value *ConstantPtrAuth::handleOperandChangeImpl(Value *From, Value *ToV) {
 
   return getContext().pImpl->ConstantPtrAuths.replaceOperandsInPlace(
       Values, this, From, To, NumUpdated, OperandNo);
-}
-
-bool ConstantPtrAuth::hasSpecialAddressDiscriminator(uint64_t Value) const {
-  const auto *CastV = dyn_cast<ConstantExpr>(getAddrDiscriminator());
-  if (!CastV || CastV->getOpcode() != Instruction::IntToPtr)
-    return false;
-
-  const auto *IntVal = dyn_cast<ConstantInt>(CastV->getOperand(0));
-  if (!IntVal)
-    return false;
-
-  return IntVal->getValue() == Value;
 }
 
 bool ConstantPtrAuth::isKnownCompatibleWith(const Value *Key,

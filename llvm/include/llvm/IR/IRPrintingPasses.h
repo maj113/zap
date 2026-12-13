@@ -22,19 +22,7 @@ namespace llvm {
 class raw_ostream;
 class StringRef;
 class FunctionPass;
-class ModulePass;
 class Pass;
-
-/// Create and return a pass that writes the module to the specified
-/// \c raw_ostream.
-LLVM_ABI ModulePass *
-createPrintModulePass(raw_ostream &OS, const std::string &Banner = "",
-                      bool ShouldPreserveUseListOrder = false);
-
-LLVM_ABI ModulePass *createPrintModulePass(raw_ostream &OS,
-                                           const std::string &Banner,
-                                           bool ShouldPreserveUseListOrder,
-                                           bool ShouldRenumberMetadata);
 
 /// Create and return a pass that prints functions to the specified
 /// \c raw_ostream as they are processed.

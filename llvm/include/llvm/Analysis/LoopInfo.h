@@ -137,10 +137,8 @@ public:
   /// \endcode
   ///
   /// - getBounds
-  ///   - getInitialIVValue      --> lb
   ///   - getStepInst            --> i_2 = i_1 + step
   ///   - getStepValue           --> step
-  ///   - getFinalIVValue        --> ub
   ///   - getCanonicalPredicate  --> '<'
   ///   - getDirection           --> Increasing
   ///
@@ -148,7 +146,6 @@ public:
   /// - isAuxiliaryInductionVariable(x) --> true if x == i_1
   /// - getLoopGuardBranch()
   ///                 --> `if (guardcmp) goto preheader; else goto afterloop`
-  /// - isGuarded()                     --> true
   /// - isCanonical                     --> false
   struct LoopBounds {
     /// Return the LoopBounds object if
@@ -161,18 +158,12 @@ public:
     LLVM_ABI static std::optional<Loop::LoopBounds>
     getBounds(const Loop &L, PHINode &IndVar, ScalarEvolution &SE);
 
-    /// Get the initial value of the loop induction variable.
-    Value &getInitialIVValue() const { return InitialIVValue; }
-
     /// Get the instruction that updates the loop induction variable.
     Instruction &getStepInst() const { return StepInst; }
 
     /// Get the step that the loop induction variable gets updated by in each
     /// loop iteration. Return nullptr if not found.
     Value *getStepValue() const { return StepValue; }
-
-    /// Get the final value of the loop induction variable.
-    Value &getFinalIVValue() const { return FinalIVValue; }
 
     /// An enum for the direction of the loop
     /// - for (int i = 0; i < ub; ++i)  --> Increasing
@@ -184,13 +175,8 @@ public:
     LLVM_ABI Direction getDirection() const;
 
   private:
-    LoopBounds(Value &I, Instruction &SI, Value *SV, Value &F,
-               ScalarEvolution &SE)
-        : InitialIVValue(I), StepInst(SI), StepValue(SV), FinalIVValue(F),
-          SE(SE) {}
-
-    // The initial value of the loop induction variable
-    Value &InitialIVValue;
+    LoopBounds(Instruction &SI, Value *SV, ScalarEvolution &SE)
+        : StepInst(SI), StepValue(SV), SE(SE) {}
 
     // The instruction that updates the loop induction variable
     Instruction &StepInst;
@@ -198,9 +184,6 @@ public:
     // The value that the loop induction variable gets updated by in each loop
     // iteration
     Value *StepValue;
-
-    // The final value of the loop induction variable
-    Value &FinalIVValue;
 
     ScalarEvolution &SE;
   };
@@ -242,11 +225,6 @@ public:
   /// ExitSucc:
   /// \endcode
   CondBrInst *getLoopGuardBranch() const;
-
-  /// Return true iff the loop is
-  /// - in simplify rotated form, and
-  /// - guarded by a loop guard branch.
-  bool isGuarded() const { return (getLoopGuardBranch() != nullptr); }
 
   /// Return true if the loop is in rotated form.
   ///
@@ -343,8 +321,6 @@ public:
   /// first.
   void addIntLoopAttribute(StringRef Name, unsigned Value,
                            ArrayRef<StringRef> RemovePrefixes = {}) const;
-
-  void dumpVerbose() const;
 
   /// Return the debug location of the start of this loop.
   /// This looks for a BB terminating instruction with a known debug

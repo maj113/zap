@@ -65,40 +65,6 @@ void IRBuilderBase::SetInstDebugLocation(Instruction *I) const {
   I->setDebugLoc(StoredDL.orElse(I->getDebugLoc()));
 }
 
-Value *IRBuilderBase::CreateAggregateCast(Value *V, Type *DestTy) {
-  Type *SrcTy = V->getType();
-  if (SrcTy == DestTy)
-    return V;
-
-  if (SrcTy->isAggregateType()) {
-    unsigned NumElements;
-    if (SrcTy->isStructTy()) {
-      assert(DestTy->isStructTy() && "Expected StructType");
-      assert(SrcTy->getStructNumElements() == DestTy->getStructNumElements() &&
-             "Expected StructTypes with equal number of elements");
-      NumElements = SrcTy->getStructNumElements();
-    } else {
-      assert(SrcTy->isArrayTy() && DestTy->isArrayTy() && "Expected ArrayType");
-      assert(SrcTy->getArrayNumElements() == DestTy->getArrayNumElements() &&
-             "Expected ArrayTypes with equal number of elements");
-      NumElements = SrcTy->getArrayNumElements();
-    }
-
-    Value *Result = PoisonValue::get(DestTy);
-    for (unsigned I = 0; I < NumElements; ++I) {
-      Type *ElementTy = SrcTy->isStructTy() ? DestTy->getStructElementType(I)
-                                            : DestTy->getArrayElementType();
-      Value *Element =
-          CreateAggregateCast(CreateExtractValue(V, ArrayRef(I)), ElementTy);
-
-      Result = CreateInsertValue(Result, Element, ArrayRef(I));
-    }
-    return Result;
-  }
-
-  return CreateBitOrPointerCast(V, DestTy);
-}
-
 Value *IRBuilderBase::CreateBitPreservingCastChain(const DataLayout &DL,
                                                    Value *V, Type *NewTy) {
   Type *OldTy = V->getType();
@@ -278,20 +244,6 @@ CallInst *IRBuilderBase::CreateMemSetInline(Value *Dst, MaybeAlign DstAlign,
   return CI;
 }
 
-CallInst *IRBuilderBase::CreateElementUnorderedAtomicMemSet(
-    Value *Ptr, Value *Val, Value *Size, Align Alignment, uint32_t ElementSize,
-    const AAMDNodes &AAInfo) {
-
-  Value *Ops[] = {Ptr, Val, Size, getInt32(ElementSize)};
-  Type *Tys[] = {Ptr->getType(), Size->getType()};
-
-  auto *CI = cast<AnyMemSetInst>(CreateIntrinsicWithoutFolding(
-      Intrinsic::memset_element_unordered_atomic, Tys, Ops));
-  CI->setDestAlignment(Alignment);
-  CI->setAAMetadata(AAInfo);
-  return CI;
-}
-
 CallInst *IRBuilderBase::CreateMemTransferInst(Intrinsic::ID IntrID, Value *Dst,
                                                MaybeAlign DstAlign, Value *Src,
                                                MaybeAlign SrcAlign, Value *Size,
@@ -332,63 +284,6 @@ CallInst *IRBuilderBase::CreateElementUnorderedAtomicMemCpy(
   AMCI->setSourceAlignment(SrcAlign);
   AMCI->setAAMetadata(AAInfo);
   return AMCI;
-}
-
-/// isConstantOne - Return true only if val is constant int 1
-static bool isConstantOne(const Value *Val) {
-  assert(Val && "isConstantOne does not work with nullptr Val");
-  const ConstantInt *CVal = dyn_cast<ConstantInt>(Val);
-  return CVal && CVal->isOne();
-}
-
-CallInst *IRBuilderBase::CreateMalloc(Type *IntPtrTy, Value *AllocSize,
-                                      Value *ArraySize,
-                                      ArrayRef<OperandBundleDef> OpB,
-                                      Function *MallocF, const Twine &Name) {
-  // malloc(type) becomes:
-  //       i8* malloc(typeSize)
-  // malloc(type, arraySize) becomes:
-  //       i8* malloc(typeSize*arraySize)
-  if (!ArraySize)
-    ArraySize = ConstantInt::get(IntPtrTy, 1);
-  else if (ArraySize->getType() != IntPtrTy)
-    ArraySize = CreateIntCast(ArraySize, IntPtrTy, false);
-
-  if (!isConstantOne(ArraySize)) {
-    if (isConstantOne(AllocSize)) {
-      AllocSize = ArraySize; // Operand * 1 = Operand
-    } else {
-      // Multiply type size by the array size...
-      AllocSize = CreateMul(ArraySize, AllocSize, "mallocsize");
-    }
-  }
-
-  assert(AllocSize->getType() == IntPtrTy && "malloc arg is wrong size");
-  // Create the call to Malloc.
-  Module *M = getModule();
-  Type *BPTy = PointerType::getUnqual(Context);
-  FunctionCallee MallocFunc = MallocF;
-  if (!MallocFunc)
-    // prototype malloc as "void *malloc(size_t)"
-    MallocFunc = M->getOrInsertFunction("malloc", BPTy, IntPtrTy);
-  CallInst *MCall = CreateCall(MallocFunc, AllocSize, OpB, Name);
-
-  MCall->setTailCall();
-  if (Function *F = dyn_cast<Function>(MallocFunc.getCallee())) {
-    MCall->setCallingConv(F->getCallingConv());
-    F->setReturnDoesNotAlias();
-  }
-
-  assert(!MCall->getType()->isVoidTy() && "Malloc has void return type");
-
-  return MCall;
-}
-
-CallInst *IRBuilderBase::CreateMalloc(Type *IntPtrTy, Value *AllocSize,
-                                      Value *ArraySize, Function *MallocF,
-                                      const Twine &Name) {
-
-  return CreateMalloc(IntPtrTy, AllocSize, ArraySize, {}, MallocF, Name);
 }
 
 Value *IRBuilderBase::getReductionIntrinsic(Intrinsic::ID ID, Value *Src) {
@@ -944,23 +839,6 @@ static SmallVector<int, 8> getSpliceMask(int64_t Imm, unsigned NumElts) {
   for (unsigned I = 0; I < NumElts; ++I)
     Mask.push_back(Idx + I);
   return Mask;
-}
-
-Value *IRBuilderBase::CreateVectorSpliceLeft(Value *V1, Value *V2,
-                                             Value *Offset, const Twine &Name) {
-  assert(isa<VectorType>(V1->getType()) && "Unexpected type");
-  assert(V1->getType() == V2->getType() &&
-         "Splice expects matching operand types!");
-
-  // Emit a shufflevector for fixed vectors with a constant offset
-  if (auto *COffset = dyn_cast<ConstantInt>(Offset))
-    if (auto *FVTy = dyn_cast<FixedVectorType>(V1->getType()))
-      return CreateShuffleVector(
-          V1, V2,
-          getSpliceMask(COffset->getZExtValue(), FVTy->getNumElements()));
-
-  return CreateIntrinsic(Intrinsic::vector_splice_left, V1->getType(),
-                         {V1, V2, Offset}, {}, Name);
 }
 
 Value *IRBuilderBase::CreateVectorSpliceRight(Value *V1, Value *V2,

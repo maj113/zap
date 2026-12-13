@@ -330,41 +330,6 @@ namespace llvm {
                      uint64_t OffsetInBits, DINode::DIFlags Flags, DIType *Ty,
                      DINodeArray Annotations = nullptr);
 
-    /// Create debugging information entry for a variant.  A variant
-    /// normally should be a member of a variant part.
-    /// \param Scope        Member scope.
-    /// \param Name         Member name.
-    /// \param File         File where this member is defined.
-    /// \param LineNo       Line number.
-    /// \param SizeInBits   Member size.
-    /// \param AlignInBits  Member alignment.
-    /// \param OffsetInBits Member offset.
-    /// \param Flags        Flags to encode member attribute, e.g. private
-    /// \param Discriminant The discriminant for this branch; null for
-    ///                     the default branch.  This may be a
-    ///                     ConstantDataArray if the variant applies
-    ///                     for multiple discriminants.
-    /// \param Ty           Parent type.
-    LLVM_ABI DIDerivedType *createVariantMemberType(
-        DIScope *Scope, StringRef Name, DIFile *File, unsigned LineNo,
-        uint64_t SizeInBits, uint32_t AlignInBits, uint64_t OffsetInBits,
-        Constant *Discriminant, DINode::DIFlags Flags, DIType *Ty);
-
-    /// Create debugging information entry for a variant.  A variant
-    /// created this way "inlines" multiple members into the enclosing
-    /// variant part.
-    /// \param Scope        Scope in which this variant is defined.
-    /// \param Elements     Variant elements.
-    /// \param Discriminant The discriminant for this branch; null for
-    ///                     the default branch.  This may be a
-    ///                     ConstantDataArray if the variant applies
-    ///                     for multiple discriminants.
-    /// \param Ty           Parent type.
-    LLVM_ABI DIDerivedType *createVariantMemberType(DIScope *Scope,
-                                                    DINodeArray Elements,
-                                                    Constant *Discriminant,
-                                                    DIType *Ty);
-
     /// Create debugging information entry for a bit field member.
     /// \param Scope               Member scope.
     /// \param Name                Member name.
@@ -416,33 +381,6 @@ namespace llvm {
                                                    DINode::DIFlags Flags,
                                                    Constant *Val, unsigned Tag,
                                                    uint32_t AlignInBits = 0);
-
-    /// Create debugging information entry for a class.
-    /// \param Scope        Scope in which this class is defined.
-    /// \param Name         class name.
-    /// \param File         File where this member is defined.
-    /// \param LineNumber   Line number.
-    /// \param SizeInBits   Member size.
-    /// \param AlignInBits  Member alignment.
-    /// \param OffsetInBits Member offset.
-    /// \param Flags        Flags to encode member attribute, e.g. private
-    /// \param Elements     class members.
-    /// \param RunTimeLang  Optional parameter, Objective-C runtime version.
-    /// \param VTableHolder Debug info of the base class that contains vtable
-    ///                     for this type. This is used in
-    ///                     DW_AT_containing_type. See DWARF documentation
-    ///                     for more info.
-    /// \param TemplateParms Template type parameters.
-    /// \param UniqueIdentifier A unique identifier for the class.
-    /// \param Annotations  Attribute annotations, emitted as
-    /// DW_TAG_LLVM_annotation entries.
-    LLVM_ABI DICompositeType *createClassType(
-        DIScope *Scope, StringRef Name, DIFile *File, unsigned LineNumber,
-        uint64_t SizeInBits, uint32_t AlignInBits, uint64_t OffsetInBits,
-        DINode::DIFlags Flags, DIType *DerivedFrom, DINodeArray Elements,
-        unsigned RunTimeLang = 0, DIType *VTableHolder = nullptr,
-        MDNode *TemplateParms = nullptr, StringRef UniqueIdentifier = "",
-        DINodeArray Annotations = nullptr);
 
     /// Create debugging information entry for a struct.
     /// \param Scope        Scope in which this struct is defined.

@@ -281,15 +281,6 @@ public:
             isElementwise()};
   }
 
-  /// Sets the properties of this load instruction.
-  void setProperties(const LoadStoreInstProperties &Props) {
-    setVolatile(Props.IsVolatile);
-    setAlignment(Props.Alignment);
-    setOrdering(Props.Ordering);
-    setSyncScopeID(Props.SSID);
-    setElementwise(Props.IsElementwise);
-  }
-
   bool isSimple() const { return !isAtomic() && !isVolatile(); }
 
   bool isUnordered() const {
@@ -428,15 +419,6 @@ public:
   LoadStoreInstProperties getProperties() const {
     return {isVolatile(), getAlign(), getOrdering(), getSyncScopeID(),
             isElementwise()};
-  }
-
-  /// Sets the properties of this store instruction.
-  void setProperties(const LoadStoreInstProperties &Props) {
-    setVolatile(Props.IsVolatile);
-    setAlignment(Props.Alignment);
-    setOrdering(Props.Ordering);
-    setSyncScopeID(Props.SSID);
-    setElementwise(Props.IsElementwise);
   }
 
   bool isSimple() const { return !isAtomic() && !isVolatile(); }
@@ -4048,13 +4030,6 @@ public:
   /// Return the number of callbr indirect dest labels.
   ///
   unsigned getNumIndirectDests() const { return NumIndirectDests; }
-
-  /// getIndirectDestLabel - Return the i-th indirect dest label.
-  ///
-  Value *getIndirectDestLabel(unsigned i) const {
-    assert(i < getNumIndirectDests() && "Out of bounds!");
-    return getOperand(i + arg_size() + getNumTotalBundleOperands() + 1);
-  }
 
   // Return the destination basic blocks...
   BasicBlock *getDefaultDest() const {

@@ -574,38 +574,6 @@ public:
                                         bool IsVolatile = false,
                                         const AAMDNodes &AAInfo = AAMDNodes());
 
-  /// Create and insert an element unordered-atomic memset of the region of
-  /// memory starting at the given pointer to the given value.
-  ///
-  /// If the pointer isn't an i8*, it will be converted. If alias metadata is
-  /// specified, it will be added to the instruction.
-  CallInst *
-  CreateElementUnorderedAtomicMemSet(Value *Ptr, Value *Val, uint64_t Size,
-                                     Align Alignment, uint32_t ElementSize,
-                                     const AAMDNodes &AAInfo = AAMDNodes()) {
-    return CreateElementUnorderedAtomicMemSet(
-        Ptr, Val, getInt64(Size), Align(Alignment), ElementSize, AAInfo);
-  }
-
-  LLVM_ABI CallInst *CreateMalloc(Type *IntPtrTy, Value *AllocSize,
-                                  Value *ArraySize,
-                                  ArrayRef<OperandBundleDef> OpB,
-                                  Function *MallocF = nullptr,
-                                  const Twine &Name = "");
-
-  /// CreateMalloc - Generate the IR for a call to malloc:
-  /// 1. Compute the malloc call's argument as AllocSize, possibly multiplied
-  ///    by the array size if the array size is not constant 1.
-  /// 2. Call malloc with that argument.
-  LLVM_ABI CallInst *CreateMalloc(Type *IntPtrTy, Value *AllocSize,
-                                  Value *ArraySize, Function *MallocF = nullptr,
-                                  const Twine &Name = "");
-
-  LLVM_ABI CallInst *
-  CreateElementUnorderedAtomicMemSet(Value *Ptr, Value *Val, Value *Size,
-                                     Align Alignment, uint32_t ElementSize,
-                                     const AAMDNodes &AAInfo = AAMDNodes());
-
   /// Create and insert a memcpy between the specified pointers.
   ///
   /// If the pointers aren't i8*, they will be converted.  If alias metadata is
@@ -1707,16 +1675,6 @@ public:
     return Insert(new AllocaInst(Ty, AddrSpace, ArraySize, AllocaAlign), Name);
   }
 
-  CallInst *CreateStructuredAlloca(Type *BaseType, const Twine &Name = "") {
-    const DataLayout &DL = getDataLayout();
-    PointerType *PtrTy = DL.getAllocaPtrType(Context);
-    auto *Output = CreateIntrinsicWithoutFolding(Intrinsic::structured_alloca,
-                                                 {PtrTy}, {}, {}, Name);
-    Output->addRetAttr(
-        Attribute::get(getContext(), Attribute::ElementType, BaseType));
-    return Output;
-  }
-
   /// Provided to resolve 'CreateLoad(Ty, Ptr, "...")' correctly, instead of
   /// converting the string to 'bool' for the isVolatile parameter.
   LoadInst *CreateLoad(Type *Ty, Value *Ptr, const char *Name) {
@@ -1877,24 +1835,6 @@ public:
                                     const Twine &Name = "") {
     Value *Idx = ConstantInt::get(Type::getInt64Ty(Context), Idx0);
     return CreateGEP(Ty, Ptr, Idx, Name, GEPNoWrapFlags::inBounds());
-  }
-
-  Value *CreateConstGEP2_64(Type *Ty, Value *Ptr, uint64_t Idx0, uint64_t Idx1,
-                            const Twine &Name = "") {
-    Value *Idxs[] = {
-      ConstantInt::get(Type::getInt64Ty(Context), Idx0),
-      ConstantInt::get(Type::getInt64Ty(Context), Idx1)
-    };
-    return CreateGEP(Ty, Ptr, Idxs, Name, GEPNoWrapFlags::none());
-  }
-
-  Value *CreateConstInBoundsGEP2_64(Type *Ty, Value *Ptr, uint64_t Idx0,
-                                    uint64_t Idx1, const Twine &Name = "") {
-    Value *Idxs[] = {
-      ConstantInt::get(Type::getInt64Ty(Context), Idx0),
-      ConstantInt::get(Type::getInt64Ty(Context), Idx1)
-    };
-    return CreateGEP(Ty, Ptr, Idxs, Name, GEPNoWrapFlags::inBounds());
   }
 
   Value *CreateStructGEP(Type *Ty, Value *Ptr, unsigned Idx,
@@ -2216,13 +2156,6 @@ public:
   // isSigned parameter.
   Value *CreateIntCast(Value *, Type *, const char *) = delete;
 
-  /// Cast between aggregate types that must have identical structure but may
-  /// differ in their leaf types. The leaf values are recursively extracted,
-  /// casted, and then reinserted into a value of type DestTy. The leaf types
-  /// must be castable using a bitcast or ptrcast, because signedness is
-  /// not specified.
-  LLVM_ABI Value *CreateAggregateCast(Value *V, Type *DestTy);
-
   /// Create a chain of casts to convert V to NewTy, preserving the bit pattern
   /// of V. This may involve multiple casts (e.g., ptr -> i64 -> <2 x i32>).
   /// The created cast instructions are inserted into the current basic block.
@@ -2332,11 +2265,6 @@ public:
   Value *CreateFCmpULT(Value *LHS, Value *RHS, const Twine &Name = "",
                        MDNode *FPMathTag = nullptr) {
     return CreateFCmp(FCmpInst::FCMP_ULT, LHS, RHS, Name, FPMathTag);
-  }
-
-  Value *CreateFCmpULE(Value *LHS, Value *RHS, const Twine &Name = "",
-                       MDNode *FPMathTag = nullptr) {
-    return CreateFCmp(FCmpInst::FCMP_ULE, LHS, RHS, Name, FPMathTag);
   }
 
   Value *CreateFCmpUNE(Value *LHS, Value *RHS, const Twine &Name = "",
@@ -2645,17 +2573,6 @@ public:
 
   /// Return a vector value that contains the vector V reversed
   LLVM_ABI Value *CreateVectorReverse(Value *V, const Twine &Name = "");
-
-  /// Create a vector.splice.left intrinsic call, or a shufflevector that
-  /// produces the same result if the result type is a fixed-length vector and
-  /// \p Offset is a constant.
-  LLVM_ABI Value *CreateVectorSpliceLeft(Value *V1, Value *V2, Value *Offset,
-                                         const Twine &Name = "");
-
-  Value *CreateVectorSpliceLeft(Value *V1, Value *V2, uint32_t Offset,
-                                const Twine &Name = "") {
-    return CreateVectorSpliceLeft(V1, V2, getInt32(Offset), Name);
-  }
 
   /// Create a vector.splice.right intrinsic call, or a shufflevector that
   /// produces the same result if the result type is a fixed-length vector and

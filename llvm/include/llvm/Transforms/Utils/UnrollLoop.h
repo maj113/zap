@@ -27,7 +27,6 @@ class AssumptionCache;
 class AAResults;
 class BasicBlock;
 class BlockFrequencyInfo;
-class DependenceInfo;
 class DominatorTree;
 class Loop;
 class LoopInfo;
@@ -100,16 +99,6 @@ LLVM_ABI bool UnrollRuntimeLoopRemainder(
     Loop **ResultLoop = nullptr,
     std::optional<unsigned> OriginalTripCount = std::nullopt,
     BranchProbability OriginalLoopProb = BranchProbability::getUnknown());
-
-LLVM_ABI LoopUnrollResult UnrollAndJamLoop(
-    Loop *L, unsigned Count, unsigned TripCount, unsigned TripMultiple,
-    bool UnrollRemainder, LoopInfo *LI, ScalarEvolution *SE, DominatorTree *DT,
-    AssumptionCache *AC, const TargetTransformInfo *TTI,
-    OptimizationRemarkEmitter *ORE, Loop **EpilogueLoop = nullptr);
-
-LLVM_ABI bool isSafeToUnrollAndJam(Loop *L, ScalarEvolution &SE,
-                                   DominatorTree &DT, DependenceInfo &DI,
-                                   LoopInfo &LI);
 
 LLVM_ABI void simplifyLoopAfterUnroll(Loop *L, bool SimplifyIVs, LoopInfo *LI,
                                       ScalarEvolution *SE, DominatorTree *DT,

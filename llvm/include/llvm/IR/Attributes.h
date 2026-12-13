@@ -204,7 +204,6 @@ public:
   LLVM_ABI static Attribute getWithByValType(LLVMContext &Context, Type *Ty);
   LLVM_ABI static Attribute getWithStructRetType(LLVMContext &Context,
                                                  Type *Ty);
-  LLVM_ABI static Attribute getWithInAllocaType(LLVMContext &Context, Type *Ty);
   LLVM_ABI static Attribute getWithUWTableKind(LLVMContext &Context,
                                                UWTableKind Kind);
   LLVM_ABI static Attribute getWithMemoryEffects(LLVMContext &Context,

@@ -222,13 +222,3 @@ void LLVMContextImpl::getSyncScopeNames(
   for (const auto &SSE : SSC)
     SSNs[SSE.second] = SSE.first();
 }
-
-std::optional<StringRef>
-LLVMContextImpl::getSyncScopeName(SyncScope::ID Id) const {
-  for (const auto &SSE : SSC) {
-    if (SSE.second != Id)
-      continue;
-    return SSE.first();
-  }
-  return std::nullopt;
-}

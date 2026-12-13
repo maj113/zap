@@ -91,37 +91,6 @@ struct InstrProfOptions {
 // Create the variable for profile sampling.
 LLVM_ABI void createProfileSamplingVar(Module &M);
 
-// Options for sanitizer coverage instrumentation.
-struct SanitizerCoverageOptions {
-  enum Type {
-    SCK_None = 0,
-    SCK_Function,
-    SCK_BB,
-    SCK_Edge
-  } CoverageType = SCK_None;
-  bool IndirectCalls = false;
-  bool TraceBB = false;
-  bool TraceCmp = false;
-  bool TraceDiv = false;
-  bool TraceGep = false;
-  bool Use8bitCounters = false;
-  bool TracePC = false;
-  bool TracePCEntryExit = false;
-  bool TracePCGuard = false;
-  bool Inline8bitCounters = false;
-  bool InlineBoolFlag = false;
-  bool PCTable = false;
-  bool NoPrune = false;
-  bool StackDepth = false;
-  bool TraceLoads = false;
-  bool TraceStores = false;
-  bool CollectControlFlow = false;
-  bool GatedCallbacks = false;
-  int StackDepthCallbackMin = 0;
-
-  SanitizerCoverageOptions() = default;
-};
-
 // Use to ensure the inserted instrumentation has a DebugLocation; if none is
 // attached to the source instruction, try to use a DILocation with offset 0
 // scoped to surrounding function (if it has a DebugLocation).

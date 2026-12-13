@@ -112,23 +112,11 @@ public:
   /// getSrc - Returns the source instruction for this dependence.
   Instruction *getSrc() const { return Src; }
 
-  /// getDst - Returns the destination instruction for this dependence.
-  Instruction *getDst() const { return Dst; }
-
   /// isInput - Returns true if this is an input dependence.
   bool isInput() const;
 
   /// isOutput - Returns true if this is an output dependence.
   bool isOutput() const;
-
-  /// isFlow - Returns true if this is a flow (aka true) dependence.
-  bool isFlow() const;
-
-  /// isAnti - Returns true if this is an anti dependence.
-  bool isAnti() const;
-
-  /// isOrdered - Returns true if dependence is Output, Flow, or Anti
-  bool isOrdered() const { return isOutput() || isFlow() || isAnti(); }
 
   /// isUnordered - Returns true if dependence is Input
   bool isUnordered() const { return isInput(); }
@@ -185,29 +173,11 @@ public:
   /// the induction variable associated with the loop at this level.
   virtual bool isScalar(unsigned Level, bool SameSD = false) const;
 
-  /// getNextPredecessor - Returns the value of the NextPredecessor field.
-  const Dependence *getNextPredecessor() const { return NextPredecessor; }
-
-  /// getNextSuccessor - Returns the value of the NextSuccessor field.
-  const Dependence *getNextSuccessor() const { return NextSuccessor; }
-
-  /// setNextPredecessor - Sets the value of the NextPredecessor
-  /// field.
-  void setNextPredecessor(const Dependence *pred) { NextPredecessor = pred; }
-
-  /// setNextSuccessor - Sets the value of the NextSuccessor field.
-  void setNextSuccessor(const Dependence *succ) { NextSuccessor = succ; }
-
-  /// getRuntimeAssumptions - Returns the runtime assumptions under which this
-  /// Dependence relation is valid.
-  SCEVUnionPredicate getRuntimeAssumptions() const { return Assumptions; }
-
 protected:
   Instruction *Src, *Dst;
 
 private:
   SCEVUnionPredicate Assumptions;
-  const Dependence *NextPredecessor = nullptr, *NextSuccessor = nullptr;
   friend class DependenceInfo;
 };
 
