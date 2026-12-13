@@ -236,22 +236,10 @@ public:
   /// This can be 0 if the MemBuffer was not actually expanded.
   unsigned getSizeBytesMapped() const;
 
-  /// Returns the kind of memory used to back the memory buffer for
-  /// this content cache.  This is used for performance analysis.
-  llvm::MemoryBuffer::BufferKind getMemoryBufferKind() const;
-
   /// Return the buffer, only if it has been loaded.
   std::optional<llvm::MemoryBufferRef> getBufferIfLoaded() const {
     if (Buffer)
       return Buffer->getMemBufferRef();
-    return std::nullopt;
-  }
-
-  /// Return a StringRef to the source buffer data, only if it has already
-  /// been loaded.
-  std::optional<StringRef> getBufferDataIfLoaded() const {
-    if (Buffer)
-      return Buffer->getBuffer();
     return std::nullopt;
   }
 
@@ -808,13 +796,6 @@ class SourceManager : public RefCountedBase<SourceManager> {
 
   mutable std::unique_ptr<SrcMgr::SLocEntry> FakeSLocEntryForRecovery;
 
-  /// Lazily computed map of macro argument chunks to their expanded
-  /// source location.
-  using MacroArgsMap = std::map<unsigned, SourceLocation>;
-
-  mutable llvm::DenseMap<FileID, std::unique_ptr<MacroArgsMap>>
-      MacroArgsCacheMap;
-
   /// The stack of modules being built, which is used to detect
   /// cycles in the module dependency graph as modules are being built, as
   /// well as to describe why we're rebuilding a particular module.
@@ -941,15 +922,6 @@ public:
   std::optional<llvm::MemoryBufferRef>
   getMemoryBufferForFileOrNone(FileEntryRef File);
 
-  /// Retrieve the memory buffer associated with the given file.
-  ///
-  /// Returns a fake buffer if there isn't a real one.
-  llvm::MemoryBufferRef getMemoryBufferForFileOrFake(FileEntryRef File) {
-    if (auto B = getMemoryBufferForFileOrNone(File))
-      return *B;
-    return getFakeBufferForRecovery();
-  }
-
   /// Override the contents of the given source file by providing an
   /// already-allocated buffer.
   ///
@@ -1060,12 +1032,6 @@ public:
   ///
   /// \param FID The file ID whose contents will be returned.
   std::optional<StringRef> getBufferDataOrNone(FileID FID) const;
-
-  /// Return a StringRef to the source buffer data for the
-  /// specified FileID, returning std::nullopt if it's not yet loaded.
-  ///
-  /// \param FID The file ID whose contents will be returned.
-  std::optional<StringRef> getBufferDataIfLoaded(FileID FID) const;
 
   /// Get the number of FileIDs (files and macros) that were created
   /// during preprocessing of \p FID, including it.
@@ -1578,22 +1544,6 @@ public:
     return ContentCacheAlloc.getTotalMemory();
   }
 
-  struct MemoryBufferSizes {
-    const size_t malloc_bytes;
-    const size_t mmap_bytes;
-
-    MemoryBufferSizes(size_t malloc_bytes, size_t mmap_bytes)
-      : malloc_bytes(malloc_bytes), mmap_bytes(mmap_bytes) {}
-  };
-
-  /// Return the amount of memory used by memory buffers, breaking down
-  /// by heap-backed versus mmap'ed memory.
-  MemoryBufferSizes getMemoryBufferSizes() const;
-
-  /// Return the amount of memory used for various side tables and
-  /// data structures in the SourceManager.
-  size_t getDataStructureSizes() const;
-
   //===--------------------------------------------------------------------===//
   // Other miscellaneous methods.
   //===--------------------------------------------------------------------===//
@@ -1618,17 +1568,6 @@ public:
   /// Returns null location if \p FID is not a file SLocEntry.
   SourceLocation translateLineCol(FileID FID,
                                   unsigned Line, unsigned Col) const;
-
-  /// If \p Loc points inside a function macro argument, the returned
-  /// location will be the macro location in which the argument was expanded.
-  /// If a macro argument is used multiple times, the expanded location will
-  /// be at the first expansion of the argument.
-  /// e.g.
-  ///   MY_MACRO(foo);
-  ///             ^
-  /// Passing a file location pointing at 'foo', will yield a macro location
-  /// where 'foo' was expanded into.
-  SourceLocation getMacroArgExpandedLocation(SourceLocation Loc) const;
 
   /// Determines the order of 2 source locations in the translation unit.
   ///
@@ -1696,8 +1635,6 @@ public:
 
   /// Print statistics to stderr.
   void PrintStats() const;
-
-  void dump() const;
 
   // Produce notes describing the current source location address space usage.
   void noteSLocAddressSpaceUsage(DiagnosticsEngine &Diag,
@@ -1938,13 +1875,6 @@ private:
   SourceLocation getSpellingLocSlowCase(SourceLocation Loc) const;
   SourceLocation getFileLocSlowCase(SourceLocation Loc,
                                     unsigned MaxDepth) const;
-
-  void computeMacroArgsCache(MacroArgsMap &MacroArgsCache, FileID FID) const;
-  void associateFileChunkWithMacroArgExp(MacroArgsMap &MacroArgsCache,
-                                         FileID FID,
-                                         SourceLocation SpellLoc,
-                                         SourceLocation ExpansionLoc,
-                                         unsigned ExpansionLength) const;
 };
 
 /// Comparison function object.
@@ -1975,29 +1905,6 @@ public:
   bool operator()(SourceRange LHS, SourceRange RHS) const {
     return SM.isBeforeInTranslationUnit(LHS.getBegin(), RHS.getBegin());
   }
-};
-
-/// SourceManager and necessary dependencies (e.g. VFS, FileManager) for a
-/// single in-memorty file.
-class SourceManagerForFile {
-public:
-  /// Creates SourceManager and necessary dependencies (e.g. VFS, FileManager).
-  /// The main file in the SourceManager will be \p FileName with \p Content.
-  SourceManagerForFile(StringRef FileName, StringRef Content);
-
-  SourceManager &get() {
-    assert(SourceMgr);
-    return *SourceMgr;
-  }
-
-private:
-  // The order of these fields are important - they should be in the same order
-  // as they are created in `createSourceManagerForFile` so that they can be
-  // deleted in the reverse order as they are created.
-  std::unique_ptr<FileManager> FileMgr;
-  std::unique_ptr<DiagnosticOptions> DiagOpts;
-  std::unique_ptr<DiagnosticsEngine> Diagnostics;
-  std::unique_ptr<SourceManager> SourceMgr;
 };
 
 } // namespace clang

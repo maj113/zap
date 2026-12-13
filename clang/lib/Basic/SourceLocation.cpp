@@ -91,16 +91,6 @@ SourceLocation::printToString(const SourceManager &SM) const {
   return S;
 }
 
-LLVM_DUMP_METHOD void SourceLocation::dump(const SourceManager &SM) const {
-  print(llvm::errs(), SM);
-  llvm::errs() << '\n';
-}
-
-LLVM_DUMP_METHOD void SourceRange::dump(const SourceManager &SM) const {
-  print(llvm::errs(), SM);
-  llvm::errs() << '\n';
-}
-
 static PresumedLoc PrintDifference(raw_ostream &OS, const SourceManager &SM,
                                    SourceLocation Loc, PresumedLoc Previous) {
   if (Loc.isFileID()) {
@@ -142,13 +132,6 @@ void SourceRange::print(raw_ostream &OS, const SourceManager &SM) const {
   OS << '>';
 }
 
-LLVM_DUMP_METHOD std::string
-SourceRange::printToString(const SourceManager &SM) const {
-  std::string S;
-  llvm::raw_string_ostream OS(S);
-  print(OS, SM);
-  return S;
-}
 
 //===----------------------------------------------------------------------===//
 // FullSourceLoc
@@ -188,11 +171,6 @@ PresumedLoc FullSourceLoc::getPresumedLoc(bool UseLineDirectives) const {
 bool FullSourceLoc::isMacroArgExpansion(FullSourceLoc *StartLoc) const {
   assert(isValid());
   return SrcMgr->isMacroArgExpansion(*this, StartLoc);
-}
-
-FullSourceLoc FullSourceLoc::getImmediateMacroCallerLoc() const {
-  assert(isValid());
-  return FullSourceLoc(SrcMgr->getImmediateMacroCallerLoc(*this), *SrcMgr);
 }
 
 std::pair<FullSourceLoc, StringRef> FullSourceLoc::getModuleImportLoc() const {
@@ -245,35 +223,7 @@ unsigned FullSourceLoc::getSpellingLineNumber(bool *Invalid) const {
   return SrcMgr->getSpellingLineNumber(*this, Invalid);
 }
 
-unsigned FullSourceLoc::getSpellingColumnNumber(bool *Invalid) const {
-  assert(isValid());
-  return SrcMgr->getSpellingColumnNumber(*this, Invalid);
-}
-
-bool FullSourceLoc::isInSystemHeader() const {
-  assert(isValid());
-  return SrcMgr->isInSystemHeader(*this);
-}
-
-bool FullSourceLoc::isBeforeInTranslationUnitThan(SourceLocation Loc) const {
-  assert(isValid());
-  return SrcMgr->isBeforeInTranslationUnit(*this, Loc);
-}
-
-LLVM_DUMP_METHOD void FullSourceLoc::dump() const {
-  SourceLocation::dump(*SrcMgr);
-}
-
-const char *FullSourceLoc::getCharacterData(bool *Invalid) const {
-  assert(isValid());
-  return SrcMgr->getCharacterData(*this, Invalid);
-}
-
 StringRef FullSourceLoc::getBufferData(bool *Invalid) const {
   assert(isValid());
   return SrcMgr->getBufferData(SrcMgr->getFileID(*this), Invalid);
-}
-
-FileIDAndOffset FullSourceLoc::getDecomposedLoc() const {
-  return SrcMgr->getDecomposedLoc(*this);
 }

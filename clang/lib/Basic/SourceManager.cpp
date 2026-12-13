@@ -72,16 +72,6 @@ unsigned ContentCache::getSizeBytesMapped() const {
   return Buffer ? Buffer->getBufferSize() : 0;
 }
 
-/// Returns the kind of memory used to back the memory buffer for
-/// this content cache.  This is used for performance analysis.
-llvm::MemoryBuffer::BufferKind ContentCache::getMemoryBufferKind() const {
-  if (Buffer == nullptr) {
-    assert(0 && "Buffer should never be null");
-    return llvm::MemoryBuffer::MemoryBuffer_Malloc;
-  }
-  return Buffer->getBufferKind();
-}
-
 /// getSize - Returns the size of the content encapsulated by this ContentCache.
 ///  This can be the size of the source file or the size of an arbitrary
 ///  scratch buffer.  If the ContentCache encapsulates a source file, that
@@ -726,13 +716,6 @@ StringRef SourceManager::getBufferData(FileID FID, bool *Invalid) const {
   if (Invalid)
     *Invalid = !B;
   return B ? *B : "<<<<<INVALID SOURCE LOCATION>>>>>";
-}
-
-std::optional<StringRef>
-SourceManager::getBufferDataIfLoaded(FileID FID) const {
-  if (const SrcMgr::SLocEntry *Entry = getSLocEntryForFile(FID))
-    return Entry->getFile().getContentCache().getBufferDataIfLoaded();
-  return std::nullopt;
 }
 
 std::optional<StringRef> SourceManager::getBufferDataOrNone(FileID FID) const {
@@ -1628,198 +1611,6 @@ SourceLocation SourceManager::translateLineCol(FileID FID,
   return FileLoc.getLocWithOffset(FilePos + i);
 }
 
-/// Compute a map of macro argument chunks to their expanded source
-/// location. Chunks that are not part of a macro argument will map to an
-/// invalid source location. e.g. if a file contains one macro argument at
-/// offset 100 with length 10, this is how the map will be formed:
-///     0   -> SourceLocation()
-///     100 -> Expanded macro arg location
-///     110 -> SourceLocation()
-void SourceManager::computeMacroArgsCache(MacroArgsMap &MacroArgsCache,
-                                          FileID FID) const {
-  assert(FID.isValid());
-
-  // Initially no macro argument chunk is present.
-  MacroArgsCache.try_emplace(0);
-
-  int ID = FID.ID;
-  while (true) {
-    ++ID;
-    // Stop if there are no more FileIDs to check.
-    if (ID > 0) {
-      if (unsigned(ID) >= local_sloc_entry_size())
-        return;
-    } else if (ID == -1) {
-      return;
-    }
-
-    bool Invalid = false;
-    const SrcMgr::SLocEntry &Entry = getSLocEntryByID(ID, &Invalid);
-    if (Invalid)
-      return;
-    if (Entry.isFile()) {
-      auto& File = Entry.getFile();
-      if (File.getFileCharacteristic() == C_User_ModuleMap ||
-          File.getFileCharacteristic() == C_System_ModuleMap)
-        continue;
-
-      SourceLocation IncludeLoc = File.getIncludeLoc();
-      bool IncludedInFID =
-          (IncludeLoc.isValid() && isInFileID(IncludeLoc, FID)) ||
-          // Predefined header doesn't have a valid include location in main
-          // file, but any files created by it should still be skipped when
-          // computing macro args expanded in the main file.
-          (FID == MainFileID && Entry.getFile().getName() == "<built-in>");
-      if (IncludedInFID) {
-        // Skip the files/macros of the #include'd file, we only care about
-        // macros that lexed macro arguments from our file.
-        if (Entry.getFile().NumCreatedFIDs)
-          ID += Entry.getFile().NumCreatedFIDs - 1 /*because of next ++ID*/;
-        continue;
-      }
-      // If file was included but not from FID, there is no more files/macros
-      // that may be "contained" in this file.
-      if (IncludeLoc.isValid())
-        return;
-      continue;
-    }
-
-    const ExpansionInfo &ExpInfo = Entry.getExpansion();
-
-    if (ExpInfo.getExpansionLocStart().isFileID()) {
-      if (!isInFileID(ExpInfo.getExpansionLocStart(), FID))
-        return; // No more files/macros that may be "contained" in this file.
-    }
-
-    if (!ExpInfo.isMacroArgExpansion())
-      continue;
-
-    associateFileChunkWithMacroArgExp(MacroArgsCache, FID,
-                                 ExpInfo.getSpellingLoc(),
-                                 SourceLocation::getMacroLoc(Entry.getOffset()),
-                                 getFileIDSize(FileID::get(ID)));
-  }
-}
-
-void SourceManager::associateFileChunkWithMacroArgExp(
-                                         MacroArgsMap &MacroArgsCache,
-                                         FileID FID,
-                                         SourceLocation SpellLoc,
-                                         SourceLocation ExpansionLoc,
-                                         unsigned ExpansionLength) const {
-  if (!SpellLoc.isFileID()) {
-    SourceLocation::UIntTy SpellBeginOffs = SpellLoc.getOffset();
-    SourceLocation::UIntTy SpellEndOffs = SpellBeginOffs + ExpansionLength;
-
-    // The spelling range for this macro argument expansion can span multiple
-    // consecutive FileID entries. Go through each entry contained in the
-    // spelling range and if one is itself a macro argument expansion, recurse
-    // and associate the file chunk that it represents.
-
-    // Current FileID in the spelling range.
-    auto [SpellFID, SpellRelativeOffs] = getDecomposedLoc(SpellLoc);
-    while (true) {
-      const SLocEntry &Entry = getSLocEntry(SpellFID);
-      SourceLocation::UIntTy SpellFIDBeginOffs = Entry.getOffset();
-      unsigned SpellFIDSize = getFileIDSize(SpellFID);
-      SourceLocation::UIntTy SpellFIDEndOffs = SpellFIDBeginOffs + SpellFIDSize;
-      const ExpansionInfo &Info = Entry.getExpansion();
-      if (Info.isMacroArgExpansion()) {
-        unsigned CurrSpellLength;
-        if (SpellFIDEndOffs < SpellEndOffs)
-          CurrSpellLength = SpellFIDSize - SpellRelativeOffs;
-        else
-          CurrSpellLength = ExpansionLength;
-        associateFileChunkWithMacroArgExp(MacroArgsCache, FID,
-                      Info.getSpellingLoc().getLocWithOffset(SpellRelativeOffs),
-                      ExpansionLoc, CurrSpellLength);
-      }
-
-      if (SpellFIDEndOffs >= SpellEndOffs)
-        return; // we covered all FileID entries in the spelling range.
-
-      // Move to the next FileID entry in the spelling range.
-      unsigned advance = SpellFIDSize - SpellRelativeOffs + 1;
-      ExpansionLoc = ExpansionLoc.getLocWithOffset(advance);
-      ExpansionLength -= advance;
-      ++SpellFID.ID;
-      SpellRelativeOffs = 0;
-    }
-  }
-
-  assert(SpellLoc.isFileID());
-
-  unsigned BeginOffs;
-  if (!isInFileID(SpellLoc, FID, &BeginOffs))
-    return;
-
-  unsigned EndOffs = BeginOffs + ExpansionLength;
-
-  // Add a new chunk for this macro argument. A previous macro argument chunk
-  // may have been lexed again, so e.g. if the map is
-  //     0   -> SourceLocation()
-  //     100 -> Expanded loc #1
-  //     110 -> SourceLocation()
-  // and we found a new macro FileID that lexed from offset 105 with length 3,
-  // the new map will be:
-  //     0   -> SourceLocation()
-  //     100 -> Expanded loc #1
-  //     105 -> Expanded loc #2
-  //     108 -> Expanded loc #1
-  //     110 -> SourceLocation()
-  //
-  // Since re-lexed macro chunks will always be the same size or less of
-  // previous chunks, we only need to find where the ending of the new macro
-  // chunk is mapped to and update the map with new begin/end mappings.
-
-  MacroArgsMap::iterator I = MacroArgsCache.upper_bound(EndOffs);
-  --I;
-  SourceLocation EndOffsMappedLoc = I->second;
-  MacroArgsCache[BeginOffs] = ExpansionLoc;
-  MacroArgsCache[EndOffs] = EndOffsMappedLoc;
-}
-
-/// If \arg Loc points inside a function macro argument, the returned
-/// location will be the macro location in which the argument was expanded.
-/// If a macro argument is used multiple times, the expanded location will
-/// be at the first expansion of the argument.
-/// e.g.
-///   MY_MACRO(foo);
-///             ^
-/// Passing a file location pointing at 'foo', will yield a macro location
-/// where 'foo' was expanded into.
-SourceLocation
-SourceManager::getMacroArgExpandedLocation(SourceLocation Loc) const {
-  if (Loc.isInvalid() || !Loc.isFileID())
-    return Loc;
-
-  auto [FID, Offset] = getDecomposedLoc(Loc);
-  if (FID.isInvalid())
-    return Loc;
-
-  std::unique_ptr<MacroArgsMap> &MacroArgsCache = MacroArgsCacheMap[FID];
-  if (!MacroArgsCache) {
-    MacroArgsCache = std::make_unique<MacroArgsMap>();
-    computeMacroArgsCache(*MacroArgsCache, FID);
-  }
-
-  assert(!MacroArgsCache->empty());
-  MacroArgsMap::iterator I = MacroArgsCache->upper_bound(Offset);
-  // In case every element in MacroArgsCache is greater than Offset we can't
-  // decrement the iterator.
-  if (I == MacroArgsCache->begin())
-    return Loc;
-
-  --I;
-
-  SourceLocation::UIntTy MacroArgBeginOffs = I->first;
-  SourceLocation MacroArgExpandedLoc = I->second;
-  if (MacroArgExpandedLoc.isValid())
-    return MacroArgExpandedLoc.getLocWithOffset(Offset - MacroArgBeginOffs);
-
-  return Loc;
-}
-
 FileIDAndOffset SourceManager::getDecomposedIncludedLoc(FileID FID) const {
   if (FID.isInvalid())
     return std::make_pair(FileID(), 0);
@@ -2090,69 +1881,11 @@ void SourceManager::PrintStats() const {
     NumLineNumsComputed += bool(I->second->SourceLineCache);
     NumFileBytesMapped  += I->second->getSizeBytesMapped();
   }
-  unsigned NumMacroArgsComputed = MacroArgsCacheMap.size();
 
   llvm::errs() << NumFileBytesMapped << " bytes of files mapped, "
-               << NumLineNumsComputed << " files with line #'s computed, "
-               << NumMacroArgsComputed << " files with macro args computed.\n";
+               << NumLineNumsComputed << " files with line #'s computed.\n";
   llvm::errs() << "FileID scans: " << NumLinearScans << " linear, "
                << NumBinaryProbes << " binary.\n";
-}
-
-LLVM_DUMP_METHOD void SourceManager::dump() const {
-  llvm::raw_ostream &out = llvm::errs();
-
-  auto DumpSLocEntry = [&](int ID, const SrcMgr::SLocEntry &Entry,
-                           std::optional<SourceLocation::UIntTy> NextStart) {
-    out << "SLocEntry <FileID " << ID << "> " << (Entry.isFile() ? "file" : "expansion")
-        << " <SourceLocation " << Entry.getOffset() << ":";
-    if (NextStart)
-      out << *NextStart << ">\n";
-    else
-      out << "???\?>\n";
-    if (Entry.isFile()) {
-      auto &FI = Entry.getFile();
-      if (FI.NumCreatedFIDs)
-        out << "  covers <FileID " << ID << ":" << int(ID + FI.NumCreatedFIDs)
-            << ">\n";
-      if (FI.getIncludeLoc().isValid())
-        out << "  included from " << FI.getIncludeLoc().getOffset() << "\n";
-      auto &CC = FI.getContentCache();
-      out << "  for " << (CC.OrigEntry ? CC.OrigEntry->getName() : "<none>")
-          << "\n";
-      if (CC.BufferOverridden)
-        out << "  contents overridden\n";
-      if (CC.ContentsEntry != CC.OrigEntry) {
-        out << "  contents from "
-            << (CC.ContentsEntry ? CC.ContentsEntry->getName() : "<none>")
-            << "\n";
-      }
-    } else {
-      auto &EI = Entry.getExpansion();
-      out << "  spelling from " << EI.getSpellingLoc().getOffset() << "\n";
-      out << "  macro " << (EI.isMacroArgExpansion() ? "arg" : "body")
-          << " range <" << EI.getExpansionLocStart().getOffset() << ":"
-          << EI.getExpansionLocEnd().getOffset() << ">\n";
-    }
-  };
-
-  // Dump local SLocEntries.
-  for (unsigned ID = 0, NumIDs = LocalSLocEntryTable.size(); ID != NumIDs; ++ID) {
-    DumpSLocEntry(ID, LocalSLocEntryTable[ID],
-                  ID == NumIDs - 1 ? NextLocalOffset
-                                   : LocalSLocEntryTable[ID + 1].getOffset());
-  }
-  // Dump loaded SLocEntries.
-  std::optional<SourceLocation::UIntTy> NextStart;
-  for (unsigned Index = 0; Index != LoadedSLocEntryTable.size(); ++Index) {
-    int ID = -(int)Index - 2;
-    if (SLocEntryLoaded[Index]) {
-      DumpSLocEntry(ID, LoadedSLocEntryTable[Index], NextStart);
-      NextStart = LoadedSLocEntryTable[Index].getOffset();
-    } else {
-      NextStart = std::nullopt;
-    }
-  }
 }
 
 void SourceManager::noteSLocAddressSpaceUsage(
@@ -2246,58 +1979,3 @@ void SourceManager::noteSLocAddressSpaceUsage(
 
 ExternalSLocEntrySource::~ExternalSLocEntrySource() = default;
 
-/// Return the amount of memory used by memory buffers, breaking down
-/// by heap-backed versus mmap'ed memory.
-SourceManager::MemoryBufferSizes SourceManager::getMemoryBufferSizes() const {
-  size_t malloc_bytes = 0;
-  size_t mmap_bytes = 0;
-
-  for (unsigned i = 0, e = MemBufferInfos.size(); i != e; ++i)
-    if (size_t sized_mapped = MemBufferInfos[i]->getSizeBytesMapped())
-      switch (MemBufferInfos[i]->getMemoryBufferKind()) {
-        case llvm::MemoryBuffer::MemoryBuffer_MMap:
-          mmap_bytes += sized_mapped;
-          break;
-        case llvm::MemoryBuffer::MemoryBuffer_Malloc:
-          malloc_bytes += sized_mapped;
-          break;
-      }
-
-  return MemoryBufferSizes(malloc_bytes, mmap_bytes);
-}
-
-size_t SourceManager::getDataStructureSizes() const {
-  size_t size = llvm::capacity_in_bytes(MemBufferInfos) +
-                llvm::capacity_in_bytes(FileIDContentCaches) +
-                llvm::capacity_in_bytes(LocalSLocEntryTable) +
-                llvm::capacity_in_bytes(LoadedSLocEntryTable) +
-                llvm::capacity_in_bytes(SLocEntryLoaded) +
-                llvm::capacity_in_bytes(FileInfos);
-
-  return size;
-}
-
-SourceManagerForFile::SourceManagerForFile(StringRef FileName,
-                                           StringRef Content) {
-  auto InMemoryFileSystem =
-      llvm::makeIntrusiveRefCnt<llvm::vfs::InMemoryFileSystem>();
-  InMemoryFileSystem->addFile(
-      FileName, 0,
-      llvm::MemoryBuffer::getMemBuffer(Content, FileName,
-                                       /*RequiresNullTerminator=*/false));
-  // This is passed to `SM` as reference, so the pointer has to be referenced
-  // in `Environment` so that `FileMgr` can out-live this function scope.
-  FileMgr = std::make_unique<FileManager>(FileSystemOptions(),
-                                          std::move(InMemoryFileSystem));
-  DiagOpts = std::make_unique<DiagnosticOptions>();
-  // This is passed to `SM` as reference, so the pointer has to be referenced
-  // by `Environment` due to the same reason above.
-  Diagnostics =
-      std::make_unique<DiagnosticsEngine>(DiagnosticIDs::create(), *DiagOpts);
-  SourceMgr = std::make_unique<SourceManager>(*Diagnostics, *FileMgr);
-  FileEntryRef FE = llvm::cantFail(FileMgr->getFileRef(FileName));
-  FileID ID =
-      SourceMgr->createFileID(FE, SourceLocation(), clang::SrcMgr::C_User);
-  assert(ID.isValid());
-  SourceMgr->setMainFileID(ID);
-}
