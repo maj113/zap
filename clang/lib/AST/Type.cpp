@@ -2990,12 +2990,6 @@ bool QualType::isBitwiseCloneableType(const ASTContext &Context) const {
   if (RD->isInvalidDecl())
     return false;
 
-  // Never allow memcpy when we're adding poisoned padding bits to the struct.
-  // Accessing these posioned bits will trigger false alarms on
-  // SanitizeAddressFieldPadding etc.
-  if (RD->mayInsertExtraPadding())
-    return false;
-
   for (auto *const Field : RD->fields()) {
     if (!Field->getType().isBitwiseCloneableType(Context))
       return false;
@@ -3640,12 +3634,6 @@ QualType QualType::getNonLValueExprType(const ASTContext &Context) const {
   return *this;
 }
 
-bool FunctionType::getCFIUncheckedCalleeAttr() const {
-  if (const auto *FPT = getAs<FunctionProtoType>())
-    return FPT->hasCFIUncheckedCallee();
-  return false;
-}
-
 StringRef FunctionType::getNameForCallConv(CallingConv CC) {
   switch (CC) {
   case CC_C:
@@ -3709,7 +3697,6 @@ FunctionProtoType::FunctionProtoType(QualType result, ArrayRef<QualType> params,
   FunctionTypeBits.HasExtParameterInfos = !!epi.ExtParameterInfos;
   FunctionTypeBits.Variadic = epi.Variadic;
   FunctionTypeBits.HasTrailingReturn = epi.HasTrailingReturn;
-  FunctionTypeBits.CFIUncheckedCallee = epi.CFIUncheckedCallee;
 
   if (epi.requiresFunctionProtoTypeExtraBitfields()) {
     FunctionTypeBits.HasExtraBitfields = true;
@@ -3717,16 +3704,6 @@ FunctionProtoType::FunctionProtoType(QualType result, ArrayRef<QualType> params,
     ExtraBits = FunctionTypeExtraBitfields();
   } else {
     FunctionTypeBits.HasExtraBitfields = false;
-  }
-
-  // Propagate any extra attribute information.
-  if (epi.requiresFunctionProtoTypeExtraAttributeInfo()) {
-    auto &ExtraAttrInfo = *getTrailingObjects<FunctionTypeExtraAttributeInfo>();
-    ExtraAttrInfo.CFISalt = epi.ExtraAttributeInfo.CFISalt;
-
-    // Also set the bit in FunctionTypeExtraBitfields.
-    auto &ExtraBits = *getTrailingObjects<FunctionTypeExtraBitfields>();
-    ExtraBits.HasExtraAttributeInfo = true;
   }
 
   if (epi.requiresFunctionProtoTypeArmAttributes()) {
@@ -3996,14 +3973,12 @@ void FunctionProtoType::Profile(llvm::FoldingSetNodeID &ID, QualType Result,
   }
 
   epi.ExtInfo.Profile(ID);
-  epi.ExtraAttributeInfo.Profile(ID);
 
   unsigned EffectCount = epi.FunctionEffects.size();
   bool HasConds = !epi.FunctionEffects.Conditions.empty();
 
   ID.AddInteger((EffectCount << 3) | (HasConds << 2) |
                 (epi.AArch64SMEAttributes << 1) | epi.HasTrailingReturn);
-  ID.AddInteger(epi.CFIUncheckedCallee);
 
   for (unsigned Idx = 0; Idx != EffectCount; ++Idx) {
     ID.AddInteger(epi.FunctionEffects.Effects[Idx].toOpaqueInt32());

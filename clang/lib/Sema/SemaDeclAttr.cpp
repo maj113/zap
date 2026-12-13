@@ -933,21 +933,6 @@ static void handleDiagnoseIfAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
       cast<NamedDecl>(D)));
 }
 
-static void handleCFIUncheckedCalleeAttr(Sema &S, Decl *D,
-                                         const ParsedAttr &Attrs) {
-  if (hasDeclarator(D))
-    return;
-
-  if (!isa<ObjCMethodDecl>(D)) {
-    S.Diag(Attrs.getLoc(), diag::warn_attribute_wrong_decl_type)
-        << Attrs << Attrs.isRegularKeywordAttribute()
-        << ExpectedFunctionOrMethod;
-    return;
-  }
-
-  D->addAttr(::new (S.Context) CFIUncheckedCalleeAttr(S.Context, Attrs));
-}
-
 static void handleNoBuiltinAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   static constexpr const StringRef kWildcard = "*";
 
@@ -5994,85 +5979,6 @@ static void handleDeprecatedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (S.Context) DeprecatedAttr(S.Context, AL, Str, Replacement));
 }
 
-static bool isGlobalVar(const Decl *D) {
-  if (const auto *S = dyn_cast<VarDecl>(D))
-    return S->hasGlobalStorage();
-  return false;
-}
-
-static bool isSanitizerAttributeAllowedOnGlobals(StringRef Sanitizer) {
-  return Sanitizer == "address" || Sanitizer == "hwaddress" ||
-         Sanitizer == "memtag";
-}
-
-static void handleNoSanitizeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (!AL.checkAtLeastNumArgs(S, 1))
-    return;
-
-  std::vector<StringRef> Sanitizers;
-
-  for (unsigned I = 0, E = AL.getNumArgs(); I != E; ++I) {
-    StringRef SanitizerName;
-    SourceLocation LiteralLoc;
-
-    if (!S.checkStringLiteralArgumentAttr(AL, I, SanitizerName, &LiteralLoc))
-      return;
-
-    if (parseSanitizerValue(SanitizerName, /*AllowGroups=*/true) ==
-            SanitizerMask() &&
-        SanitizerName != "coverage")
-      S.Diag(LiteralLoc, diag::warn_unknown_sanitizer_ignored) << SanitizerName;
-    else if (isGlobalVar(D) && !isSanitizerAttributeAllowedOnGlobals(SanitizerName))
-      S.Diag(D->getLocation(), diag::warn_attribute_type_not_supported_global)
-          << AL << SanitizerName;
-    Sanitizers.push_back(SanitizerName);
-  }
-
-  D->addAttr(::new (S.Context) NoSanitizeAttr(S.Context, AL, Sanitizers.data(),
-                                              Sanitizers.size()));
-}
-
-static AttributeCommonInfo
-getNoSanitizeAttrInfo(const ParsedAttr &NoSanitizeSpecificAttr) {
-  // FIXME: Rather than create a NoSanitizeSpecificAttr, this creates a
-  // NoSanitizeAttr object; but we need to calculate the correct spelling list
-  // index rather than incorrectly assume the index for NoSanitizeSpecificAttr
-  // has the same spellings as the index for NoSanitizeAttr. We don't have a
-  // general way to "translate" between the two, so this hack attempts to work
-  // around the issue with hard-coded indices. This is critical for calling
-  // getSpelling() or prettyPrint() on the resulting semantic attribute object
-  // without failing assertions.
-  unsigned TranslatedSpellingIndex = 0;
-  if (NoSanitizeSpecificAttr.isStandardAttributeSyntax())
-    TranslatedSpellingIndex = 1;
-
-  AttributeCommonInfo Info = NoSanitizeSpecificAttr;
-  Info.setAttributeSpellingListIndex(TranslatedSpellingIndex);
-  return Info;
-}
-
-static void handleNoSanitizeAddressAttr(Sema &S, Decl *D,
-                                        const ParsedAttr &AL) {
-  StringRef SanitizerName = "address";
-  AttributeCommonInfo Info = getNoSanitizeAttrInfo(AL);
-  D->addAttr(::new (S.Context)
-                 NoSanitizeAttr(S.Context, Info, &SanitizerName, 1));
-}
-
-static void handleNoSanitizeThreadAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  StringRef SanitizerName = "thread";
-  AttributeCommonInfo Info = getNoSanitizeAttrInfo(AL);
-  D->addAttr(::new (S.Context)
-                 NoSanitizeAttr(S.Context, Info, &SanitizerName, 1));
-}
-
-static void handleNoSanitizeMemoryAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  StringRef SanitizerName = "memory";
-  AttributeCommonInfo Info = getNoSanitizeAttrInfo(AL);
-  D->addAttr(::new (S.Context)
-                 NoSanitizeAttr(S.Context, Info, &SanitizerName, 1));
-}
-
 static void handleInternalLinkageAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (InternalLinkageAttr *Internal = S.mergeInternalLinkageAttr(D, AL))
     D->addAttr(Internal);
@@ -6818,9 +6724,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_NoBuiltin:
     handleNoBuiltinAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_CFIUncheckedCallee:
-    handleCFIUncheckedCalleeAttr(S, D, AL);
-    break;
   case ParsedAttr::AT_ExtVectorType:
     handleExtVectorTypeAttr(S, D, AL);
     break;
@@ -7170,18 +7073,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   // Thread safety attributes:
   case ParsedAttr::AT_PtGuardedVar:
     handlePtGuardedVarAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitize:
-    handleNoSanitizeAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitizeAddress:
-    handleNoSanitizeAddressAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitizeThread:
-    handleNoSanitizeThreadAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitizeMemory:
-    handleNoSanitizeMemoryAttr(S, D, AL);
     break;
   case ParsedAttr::AT_GuardedBy:
     handleGuardedByAttr(S, D, AL);

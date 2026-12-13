@@ -57,7 +57,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Linkage.h"
 #include "clang/Basic/Module.h"
-#include "clang/Basic/NoSanitizeList.h"
 #include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/SourceLocation.h"
@@ -828,50 +827,6 @@ ASTContext::insertCanonicalTemplateTemplateParmDeclInternal(
   return CanonTTP;
 }
 
-/// For the purposes of overflow pattern exclusion, does this match the
-/// while(i--) pattern?
-static bool matchesPostDecrInWhile(const UnaryOperator *UO, ASTContext &Ctx) {
-  if (UO->getOpcode() != UO_PostDec)
-    return false;
-
-  if (!UO->getType()->isUnsignedIntegerType())
-    return false;
-
-  // -fsanitize-undefined-ignore-overflow-pattern=unsigned-post-decr-while
-  if (!Ctx.getLangOpts().isOverflowPatternExcluded(
-          LangOptions::OverflowPatternExclusionKind::PostDecrInWhile))
-    return false;
-
-  // all Parents (usually just one) must be a WhileStmt
-  return llvm::all_of(
-      Ctx.getParentMapContext().getParents(*UO),
-      [](const DynTypedNode &P) { return P.get<WhileStmt>() != nullptr; });
-}
-
-bool ASTContext::isUnaryOverflowPatternExcluded(const UnaryOperator *UO) {
-  // -fsanitize-undefined-ignore-overflow-pattern=negated-unsigned-const
-  // ... like -1UL;
-  if (UO->getOpcode() == UO_Minus &&
-      getLangOpts().isOverflowPatternExcluded(
-          LangOptions::OverflowPatternExclusionKind::NegUnsignedConst) &&
-      UO->isIntegerConstantExpr(*this)) {
-    return true;
-  }
-
-  if (matchesPostDecrInWhile(UO, *this))
-    return true;
-
-  return false;
-}
-
-/// Check if a type can have its sanitizer instrumentation elided based on its
-/// presence within an ignorelist.
-bool ASTContext::isTypeIgnoredBySanitizer(const SanitizerMask &Mask,
-                                          const QualType &Ty) const {
-  std::string TyName = Ty.getUnqualifiedType().getAsString(getPrintingPolicy());
-  return NoSanitizeL->containsType(Mask, TyName);
-}
-
 TargetCXXABI::Kind ASTContext::getCXXABIKind() const {
   auto Kind = getTargetInfo().getCXXABI().getKind();
   return getLangOpts().CXXABI.value_or(Kind);
@@ -928,7 +883,6 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
       SubstTemplateTemplateParmPacks(this_()), DeducedTemplates(this_()),
       PackIndexingTemplates(this_()), ArrayParameterTypes(this_()),
       CanonTemplateTemplateParms(this_()), SourceMgr(SM), LangOpts(LOpts),
-      NoSanitizeL(new NoSanitizeList(LangOpts.NoSanitizeFiles, SM)),
       ProfList(new ProfileList(LangOpts.ProfileListFiles, SM)),
       PrintingPolicy(LOpts), ParentMapCtx(new ParentMapContext(*this)),
       Idents(idents), Selectors(sels), BuiltinInfo(builtins), TUKind(TUKind),
@@ -975,7 +929,6 @@ void ASTContext::cleanup() {
   ModuleInitializers.clear();
 
   TUDecl = nullptr;
-  NoSanitizeL.reset();
 }
 
 ASTContext::~ASTContext() { cleanup(); }
@@ -4898,12 +4851,10 @@ QualType ASTContext::getFunctionTypeInternal(
       EPI.ExceptionSpec.Type, EPI.ExceptionSpec.Exceptions.size());
   size_t Size = FunctionProtoType::totalSizeToAlloc<
       QualType, SourceLocation, FunctionType::FunctionTypeExtraBitfields,
-      FunctionType::FunctionTypeExtraAttributeInfo,
       FunctionType::FunctionTypeArmAttributes, FunctionType::ExceptionType,
       Expr *, FunctionDecl *, FunctionProtoType::ExtParameterInfo, Qualifiers,
       FunctionEffect, EffectConditionExpr>(
       NumArgs, EPI.Variadic, EPI.requiresFunctionProtoTypeExtraBitfields(),
-      EPI.requiresFunctionProtoTypeExtraAttributeInfo(),
       EPI.requiresFunctionProtoTypeArmAttributes(), ESH.NumExceptionType,
       ESH.NumExprPtr, ESH.NumFunctionDeclPtr,
       EPI.ExtParameterInfos ? NumArgs : 0,
@@ -11092,11 +11043,6 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
       return {};
 
     if (lproto->getMethodQuals() != rproto->getMethodQuals())
-      return {};
-
-    // Function protos with different 'cfi_salt' values aren't compatible.
-    if (lproto->getExtraAttributeInfo().CFISalt !=
-        rproto->getExtraAttributeInfo().CFISalt)
       return {};
 
     // Function effects are handled similarly to noreturn, see above.

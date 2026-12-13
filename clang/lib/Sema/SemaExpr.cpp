@@ -12437,16 +12437,9 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
       CastKind Kind = AddrSpaceL != AddrSpaceR ? CK_AddressSpaceConversion
                                                : CK_BitCast;
 
-      const FunctionType *LFn = LCanPointeeTy->getAs<FunctionType>();
-      const FunctionType *RFn = RCanPointeeTy->getAs<FunctionType>();
-      bool LHSHasCFIUncheckedCallee = LFn && LFn->getCFIUncheckedCalleeAttr();
-      bool RHSHasCFIUncheckedCallee = RFn && RFn->getCFIUncheckedCalleeAttr();
-      bool ChangingCFIUncheckedCallee =
-          LHSHasCFIUncheckedCallee != RHSHasCFIUncheckedCallee;
-
       if (LHSIsNull && !RHSIsNull)
         LHS = ImpCastExprToType(LHS.get(), RHSType, Kind);
-      else if (!ChangingCFIUncheckedCallee)
+      else
         RHS = ImpCastExprToType(RHS.get(), LHSType, Kind);
     }
     return computeResultTy();

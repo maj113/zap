@@ -146,8 +146,6 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_Blocking:                                                \
   case ParsedAttr::AT_Allocating:                                              \
   case ParsedAttr::AT_Regparm:                                                 \
-  case ParsedAttr::AT_CFIUncheckedCallee:                                      \
-  case ParsedAttr::AT_CFISalt:                                                 \
   case ParsedAttr::AT_ArmStreaming:                                            \
   case ParsedAttr::AT_ArmStreamingCompatible:                                  \
   case ParsedAttr::AT_ArmPreserves:                                            \
@@ -7543,27 +7541,6 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
     return true;
   }
 
-  if (attr.getKind() == ParsedAttr::AT_CFIUncheckedCallee) {
-    // Delay if this is not a prototyped function type.
-    if (!unwrapped.isFunctionType())
-      return false;
-
-    if (!unwrapped.get()->isFunctionProtoType()) {
-      S.Diag(attr.getLoc(), diag::warn_attribute_wrong_decl_type)
-          << attr << attr.isRegularKeywordAttribute()
-          << ExpectedFunctionWithProtoType;
-      attr.setInvalid();
-      return true;
-    }
-
-    const auto *FPT = unwrapped.get()->getAs<FunctionProtoType>();
-    type = S.Context.getFunctionType(
-        FPT->getReturnType(), FPT->getParamTypes(),
-        FPT->getExtProtoInfo().withCFIUncheckedCallee(true));
-    type = unwrapped.wrap(S, cast<FunctionType>(type.getTypePtr()));
-    return true;
-  }
-
   // ns_returns_retained is not always a type attribute, but if we got
   // here, we're treating it as one right now.
   if (attr.getKind() == ParsedAttr::AT_NSReturnsRetained) {
@@ -7649,36 +7626,6 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
     FunctionType::ExtInfo EI =
       unwrapped.get()->getExtInfo().withRegParm(value);
     type = unwrapped.wrap(S, S.Context.adjustFunctionType(unwrapped.get(), EI));
-    return true;
-  }
-
-  if (attr.getKind() == ParsedAttr::AT_CFISalt) {
-    if (attr.getNumArgs() != 1)
-      return true;
-
-    StringRef Argument;
-    if (!S.checkStringLiteralArgumentAttr(attr, 0, Argument))
-      return true;
-
-    // Delay if this is not a function type.
-    if (!unwrapped.isFunctionType())
-      return false;
-
-    const auto *FnTy = unwrapped.get()->getAs<FunctionProtoType>();
-    if (!FnTy) {
-      S.Diag(attr.getLoc(), diag::err_attribute_wrong_decl_type)
-          << attr << attr.isRegularKeywordAttribute()
-          << ExpectedFunctionWithProtoType;
-      attr.setInvalid();
-      return true;
-    }
-
-    FunctionProtoType::ExtProtoInfo EPI = FnTy->getExtProtoInfo();
-    EPI.ExtraAttributeInfo.CFISalt = Argument;
-
-    QualType newtype = S.Context.getFunctionType(FnTy->getReturnType(),
-                                                 FnTy->getParamTypes(), EPI);
-    type = unwrapped.wrap(S, newtype->getAs<FunctionType>());
     return true;
   }
 

@@ -110,7 +110,6 @@ class MemberSpecializationInfo;
 class Module;
 struct MSGuidDeclParts;
 class NestedNameSpecifier;
-class NoSanitizeList;
 class ObjCCategoryDecl;
 class ObjCCategoryImplDecl;
 class ObjCContainerDecl;
@@ -782,10 +781,6 @@ private:
   ///  this ASTContext object.
   LangOptions &LangOpts;
 
-  /// NoSanitizeList object that is used by sanitizers to decide which
-  /// entities should not be instrumented.
-  std::unique_ptr<NoSanitizeList> NoSanitizeL;
-
   /// ProfileList object that is used by the profile instrumentation
   /// to decide which entities should be instrumented.
   std::unique_ptr<ProfileList> ProfList;
@@ -970,13 +965,6 @@ public:
   bool isDependenceAllowed() const {
     return LangOpts.CPlusPlus || LangOpts.RecoveryAST;
   }
-
-  const NoSanitizeList &getNoSanitizeList() const { return *NoSanitizeL; }
-
-  bool isTypeIgnoredBySanitizer(const SanitizerMask &Mask,
-                                const QualType &Ty) const;
-
-  bool isUnaryOverflowPatternExcluded(const UnaryOperator *UO);
 
   const ProfileList &getProfileList() const { return *ProfList; }
 
