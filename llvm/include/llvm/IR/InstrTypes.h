@@ -1607,16 +1607,6 @@ public:
     Attrs = Attrs.removeParamAttributes(getContext(), ArgNo, AttrsToRemove);
   }
 
-  /// adds the dereferenceable attribute to the list of attributes.
-  void addDereferenceableParamAttr(unsigned i, uint64_t Bytes) {
-    Attrs = Attrs.addDereferenceableParamAttr(getContext(), i, Bytes);
-  }
-
-  /// adds the dereferenceable attribute to the list of attributes.
-  void addDereferenceableRetAttr(uint64_t Bytes) {
-    Attrs = Attrs.addDereferenceableRetAttr(getContext(), Bytes);
-  }
-
   /// adds the range attribute to the list of attributes.
   void addRangeRetAttr(const ConstantRange &CR) {
     Attrs = Attrs.addRangeRetAttr(getContext(), CR);

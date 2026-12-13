@@ -1846,21 +1846,6 @@ AttributeList::removeAttributesAtIndex(LLVMContext &C,
   return setAttributesAtIndex(C, WithoutIndex, AttributeSet());
 }
 
-AttributeList AttributeList::addDereferenceableRetAttr(LLVMContext &C,
-                                                       uint64_t Bytes) const {
-  AttrBuilder B(C);
-  B.addDereferenceableAttr(Bytes);
-  return addRetAttributes(C, B);
-}
-
-AttributeList AttributeList::addDereferenceableParamAttr(LLVMContext &C,
-                                                         unsigned Index,
-                                                         uint64_t Bytes) const {
-  AttrBuilder B(C);
-  B.addDereferenceableAttr(Bytes);
-  return addParamAttributes(C, Index, B);
-}
-
 AttributeList
 AttributeList::addDereferenceableOrNullParamAttr(LLVMContext &C, unsigned Index,
                                                  uint64_t Bytes) const {
