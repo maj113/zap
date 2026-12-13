@@ -1688,8 +1688,10 @@ static Instruction *narrowInsElt(InsertElementInst &InsElt,
   // use, that would mean we end up with 2 vector extends, so avoid that.
   // TODO: We could ease the use-clause to "if at least one op has one use"
   //       (assuming that the source types match - see next TODO comment).
+  // Only an extend instruction qualifies (checked first: Vec may be a
+  // constant).
   Value *Vec = InsElt.getOperand(0);
-  if (!Vec->hasOneUse())
+  if (!isa<Instruction>(Vec) || !Vec->hasOneUse())
     return nullptr;
 
   Value *Scalar = InsElt.getOperand(1);
@@ -1827,10 +1829,10 @@ Instruction *InstCombinerImpl::visitInsertElementInst(InsertElementInst &IE) {
   Value *VecSrc;
   if (match(VecOp, m_BitCast(m_Value(VecSrc))) &&
       match(ScalarOp, m_BitCast(m_Value(ScalarSrc))) &&
-      (VecOp->hasOneUse() || ScalarOp->hasOneUse()) &&
       VecSrc->getType()->isVectorTy() && !ScalarSrc->getType()->isVectorTy() &&
       cast<VectorType>(VecSrc->getType())->getElementType() ==
-          ScalarSrc->getType()) {
+          ScalarSrc->getType() &&
+      (VecOp->hasOneUse() || ScalarOp->hasOneUse())) {
     // inselt (bitcast VecSrc), (bitcast ScalarSrc), IdxOp -->
     //   bitcast (inselt VecSrc, ScalarSrc, IdxOp)
     Value *NewInsElt = Builder.CreateInsertElement(VecSrc, ScalarSrc, IdxOp);

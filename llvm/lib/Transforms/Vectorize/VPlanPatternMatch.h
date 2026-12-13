@@ -389,12 +389,6 @@ m_Broadcast(const Op0_t &Op0) {
 }
 
 template <typename Op0_t>
-inline VPInstruction_match<VPInstruction::ExplicitVectorLength, Op0_t>
-m_EVL(const Op0_t &Op0) {
-  return m_VPInstruction<VPInstruction::ExplicitVectorLength>(Op0);
-}
-
-template <typename Op0_t>
 inline VPInstruction_match<VPInstruction::ExtractLastLane, Op0_t>
 m_ExtractLastLane(const Op0_t &Op0) {
   return m_VPInstruction<VPInstruction::ExtractLastLane>(Op0);

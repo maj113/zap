@@ -1662,8 +1662,7 @@ void VPlanTransforms::simplifyReverses(VPlan &Plan) {
 }
 
 /// Reassociate (headermask && x) && y -> headermask && (x && y) to allow the
-/// header mask to be simplified further when tail folding, e.g. in
-/// optimizeEVLMasks.
+/// header mask to be simplified further when tail folding.
 static void reassociateHeaderMask(VPlan &Plan) {
   VPValue *HeaderMask = Plan.getVectorLoopRegion()->getHeaderMask();
   if (!HeaderMask)

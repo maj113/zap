@@ -87,10 +87,8 @@ bool VPRecipeBase::mayWriteToMemory() const {
       return false;
     return VPI->opcodeMayReadOrWriteFromMemory();
   }
-  case VPInterleaveEVLSC:
   case VPInterleaveSC:
     return cast<VPInterleaveBase>(this)->getNumStoreOperands() > 0;
-  case VPWidenStoreEVLSC:
   case VPWidenStoreSC:
     return true;
   case VPReplicateSC:
@@ -104,7 +102,6 @@ bool VPRecipeBase::mayWriteToMemory() const {
   case VPWidenIntrinsicSC:
     return cast<VPWidenIntrinsicRecipe>(this)->mayWriteToMemory();
   case VPActiveLaneMaskPHISC:
-  case VPCurrentIterationPHISC:
   case VPBranchOnMaskSC:
   case VPDerivedIVSC:
   case VPFirstOrderRecurrencePHISC:
@@ -115,7 +112,6 @@ bool VPRecipeBase::mayWriteToMemory() const {
   case VPConditionalInductionPHISC:
     return false;
   case VPBlendSC:
-  case VPReductionEVLSC:
   case VPReductionSC:
   case VPVectorPointerSC:
   case VPVectorEndPointerSC:
@@ -123,7 +119,6 @@ bool VPRecipeBase::mayWriteToMemory() const {
   case VPWidenCastSC:
   case VPWidenGEPSC:
   case VPWidenIntOrFpInductionSC:
-  case VPWidenLoadEVLSC:
   case VPWidenLoadSC:
   case VPWidenPHISC:
   case VPWidenPointerInductionSC:
@@ -151,7 +146,6 @@ bool VPRecipeBase::mayReadFromMemory() const {
       return false;
     return VPI->opcodeMayReadOrWriteFromMemory();
   }
-  case VPWidenLoadEVLSC:
   case VPWidenLoadSC:
     return true;
   case VPReplicateSC:
@@ -167,18 +161,15 @@ bool VPRecipeBase::mayReadFromMemory() const {
   case VPActiveLaneMaskPHISC:
   case VPBranchOnMaskSC:
   case VPDerivedIVSC:
-  case VPCurrentIterationPHISC:
   case VPFirstOrderRecurrencePHISC:
   case VPReductionPHISC:
   case VPPredInstPHISC:
   case VPScalarIVStepsSC:
-  case VPWidenStoreEVLSC:
   case VPWidenStoreSC:
   case VPExpandSCEVSC:
   case VPConditionalInductionPHISC:
     return false;
   case VPBlendSC:
-  case VPReductionEVLSC:
   case VPReductionSC:
   case VPVectorPointerSC:
   case VPVectorEndPointerSC:
@@ -208,7 +199,6 @@ bool VPRecipeBase::mayHaveSideEffects() const {
     return cast<VPExpressionRecipe>(this)->mayHaveSideEffects();
   case VPActiveLaneMaskPHISC:
   case VPDerivedIVSC:
-  case VPCurrentIterationPHISC:
   case VPFirstOrderRecurrencePHISC:
   case VPReductionPHISC:
   case VPPredInstPHISC:
@@ -238,7 +228,6 @@ bool VPRecipeBase::mayHaveSideEffects() const {
   case VPWidenIntrinsicSC:
     return cast<VPWidenIntrinsicRecipe>(this)->mayHaveSideEffects();
   case VPBlendSC:
-  case VPReductionEVLSC:
   case VPReductionSC:
   case VPScalarIVStepsSC:
   case VPVectorPointerSC:
@@ -256,12 +245,9 @@ bool VPRecipeBase::mayHaveSideEffects() const {
            "underlying instruction has side-effects");
     return false;
   }
-  case VPInterleaveEVLSC:
   case VPInterleaveSC:
     return mayWriteToMemory();
-  case VPWidenLoadEVLSC:
   case VPWidenLoadSC:
-  case VPWidenStoreEVLSC:
   case VPWidenStoreSC:
     assert(
         cast<VPWidenMemoryRecipe>(this)->getIngredient().mayHaveSideEffects() ==
@@ -507,9 +493,6 @@ Type *llvm::computeScalarTypeForInstruction(unsigned Opcode,
     for (unsigned Idx = 1; Idx != Operands.size(); ++Idx)
       AssertOperandType(Idx, Op0Ty);
     return IntegerType::get(Ctx, 1);
-  case VPInstruction::ExplicitVectorLength:
-    assert(Op0Ty->isIntegerTy() && "expected integer operand");
-    return IntegerType::get(Ctx, 32);
   case Instruction::Select: {
     assert((!Op0Ty || Op0Ty->isIntegerTy(1)) &&
            "select condition must be bool");
@@ -630,7 +613,6 @@ unsigned VPInstruction::getNumOperandsForOpcode() const {
   case VPInstruction::BranchOnCond:
   case VPInstruction::Broadcast:
   case VPInstruction::ExitingIVValue:
-  case VPInstruction::ExplicitVectorLength:
   case VPInstruction::ExtractLastLane:
   case VPInstruction::ExtractLastPart:
   case VPInstruction::ExtractPenultimateElement:
@@ -707,7 +689,6 @@ bool VPInstruction::doesGenerateSingleScalar() const {
   case VPInstruction::BranchOnCount:
   case VPInstruction::CanonicalIVIncrementForPart:
   case VPInstruction::PtrAdd:
-  case VPInstruction::ExplicitVectorLength:
   case VPInstruction::AnyOf:
   case VPInstruction::Not:
     return vputils::onlyFirstLaneUsed(this);
@@ -867,24 +848,6 @@ Value *VPInstruction::generate(VPTransformState &State,
       return V1;
     Value *V2 = State.get(getOperand(1));
     return Builder.CreateVectorSpliceRight(V1, V2, 1, Name);
-  }
-  case VPInstruction::ExplicitVectorLength: {
-    // TODO: Restructure this code with an explicit remainder loop, vsetvli can
-    // be outside of the main loop.
-    assert(GenerateSingleScalar &&
-           "Can only generate first lane for ExplicitVectorLength");
-    Value *AVL = State.get(getOperand(0), /*NeedsSingleScalar=*/true);
-    // Compute EVL
-    assert(AVL->getType()->isIntegerTy() &&
-           "Requested vector length should be an integer.");
-
-    assert(State.VF.isScalable() && "Expected scalable vector factor.");
-    Value *VFArg = Builder.getInt32(State.VF.getKnownMinValue());
-
-    Value *EVL = Builder.CreateIntrinsic(
-        Builder.getInt32Ty(), Intrinsic::experimental_get_vector_length,
-        {AVL, VFArg, Builder.getTrue()});
-    return EVL;
   }
   case VPInstruction::BranchOnCond: {
     assert(GenerateSingleScalar &&
@@ -1401,11 +1364,6 @@ InstructionCost VPInstruction::computeCost(ElementCount VF,
   // the trunc, zext and sext opcodes.
   // TODO: Update VF arg to use onlyFirstLaneUsed once WidenCast is unified.
   if (Instruction::isCast(getOpcode())) {
-    // A scalar zext/trunc that only adjusts the width of an
-    // ExplicitVectorLength to the canonical IV type is free: it feeds only
-    // the IV increment and AVL decrement, which are modeled as free below.
-    if (match(this, m_ZExtOrTrunc(m_EVL(m_VPValue()))))
-      return 0;
     return getCostForRecipeWithOpcode(getOpcode(), ElementCount::getFixed(1),
                                       Ctx);
   }
@@ -1519,14 +1477,6 @@ InstructionCost VPInstruction::computeCost(ElementCount VF,
                                   {ArgTy, ArgTy});
     return Ctx.TTI.getIntrinsicInstrCost(Attrs, Ctx.CostKind);
   }
-  case VPInstruction::ExplicitVectorLength: {
-    Type *Arg0Ty = getOperand(0)->getScalarType();
-    Type *I32Ty = Type::getInt32Ty(Ctx.LLVMCtx);
-    Type *I1Ty = Type::getInt1Ty(Ctx.LLVMCtx);
-    IntrinsicCostAttributes Attrs(Intrinsic::experimental_get_vector_length,
-                                  I32Ty, {Arg0Ty, I32Ty, I1Ty});
-    return Ctx.TTI.getIntrinsicInstrCost(Attrs, Ctx.CostKind);
-  }
   case VPInstruction::Reverse: {
     assert(VF.isVector() && "Reverse operation must be vector type");
     Type *EltTy = this->getScalarType();
@@ -1628,7 +1578,6 @@ bool VPInstruction::isSingleScalar() const {
   switch (getOpcode()) {
   case Instruction::Load:
   case Instruction::PHI:
-  case VPInstruction::ExplicitVectorLength:
   case VPInstruction::ResumeForEpilogue:
   case VPInstruction::Intrinsic:
     return true;
@@ -1734,7 +1683,6 @@ bool VPInstruction::opcodeMayReadOrWriteFromMemory() const {
   case VPInstruction::ActiveLaneMask:
   case VPInstruction::WideActiveLaneMask:
   case VPInstruction::ExitingIVValue:
-  case VPInstruction::ExplicitVectorLength:
   case VPInstruction::FirstActiveLane:
   case VPInstruction::LastActiveLane:
   case VPInstruction::ExtractLastActive:
@@ -1779,7 +1727,6 @@ bool VPInstruction::usesFirstLaneOnly(const VPValue *Op) const {
   case Instruction::Load:
   case VPInstruction::ActiveLaneMask:
   case VPInstruction::WideActiveLaneMask:
-  case VPInstruction::ExplicitVectorLength:
   case VPInstruction::CanonicalIVIncrementForPart:
   case VPInstruction::BranchOnCount:
   case VPInstruction::BranchOnCond:
@@ -2925,62 +2872,6 @@ void VPReductionRecipe::execute(VPTransformState &State) {
   State.set(this, NextInChain, /*IsScalar*/ !isPartialReduction());
 }
 
-void VPReductionEVLRecipe::execute(VPTransformState &State) {
-
-  assert(State.VF.isVector() &&
-         "Shouldn't generate VPReductionEVLRecipe with scalar VF");
-  auto &Builder = State.Builder;
-  // Propagate the fast-math flags carried by the underlying instruction.
-  IRBuilderBase::FastMathFlagGuard FMFGuard(Builder);
-  Builder.setFastMathFlags(getFastMathFlagsOrNone());
-
-  RecurKind Kind = getRecurrenceKind();
-  Value *Prev =
-      State.get(getChainOp(), /*NeedsSingleScalar=*/!isPartialReduction());
-  Value *VecOp = State.get(getVecOp());
-  Value *EVL = State.get(getEVL(), VPLane(0));
-
-  Value *Mask;
-  if (VPValue *CondOp = getCondOp())
-    Mask = State.get(CondOp);
-  else
-    Mask = Builder.CreateVectorSplat(State.VF, Builder.getTrue());
-
-  Value *NewRed;
-  if (isPartialReduction()) {
-    // For partial reductions, we need to generate a predicated select
-    // (vp.merge) since `@llvm.vector.partial.reduce()` doesn't have a vector
-    // predicated version.
-    VectorType *VecTy = cast<VectorType>(VecOp->getType());
-    Value *Identity = getRecurrenceIdentity(Kind, VecTy->getElementType(),
-                                            getFastMathFlagsOrNone());
-    Identity =
-        State.Builder.CreateVectorSplat(VecTy->getElementCount(), Identity);
-
-    // TODO: Calculate the predicate cost for the partial reduction.
-    Value *NewVecOp = State.Builder.CreateIntrinsic(
-        VecTy, Intrinsic::vp_merge, {Mask, VecOp, Identity, EVL});
-    assert((Kind == RecurKind::Add || Kind == RecurKind::FAdd) &&
-           "Unexpected partial reduction kind");
-    NewRed = State.Builder.CreateIntrinsic(
-        Prev->getType(),
-        Kind == RecurKind::Add ? Intrinsic::vector_partial_reduce_add
-                               : Intrinsic::vector_partial_reduce_fadd,
-        {Prev, NewVecOp}, State.Builder.getFastMathFlags(), "partial.reduce");
-  } else if (isOrdered()) {
-    NewRed = createOrderedReduction(Builder, Kind, VecOp, Prev, Mask, EVL);
-  } else {
-    NewRed = createSimpleReduction(Builder, VecOp, Kind, Mask, EVL);
-    if (RecurrenceDescriptor::isMinMaxRecurrenceKind(Kind))
-      NewRed = createMinMaxOp(Builder, Kind, NewRed, Prev);
-    else
-      NewRed = Builder.CreateBinOp(
-          (Instruction::BinaryOps)RecurrenceDescriptor::getOpcode(Kind), NewRed,
-          Prev);
-  }
-  State.set(this, NewRed, !isPartialReduction());
-}
-
 InstructionCost VPReductionRecipe::computeCost(ElementCount VF,
                                                VPCostContext &Ctx) const {
   RecurKind RdxKind = getRecurrenceKind();
@@ -3489,19 +3380,13 @@ void VPPredInstPHIRecipe::execute(VPTransformState &State) {
 VPRecipeBase *VPWidenLoadRecipe::getAsRecipe() { return this; }
 const VPRecipeBase *VPWidenLoadRecipe::getAsRecipe() const { return this; }
 
-VPRecipeBase *VPWidenLoadEVLRecipe::getAsRecipe() { return this; }
-const VPRecipeBase *VPWidenLoadEVLRecipe::getAsRecipe() const { return this; }
-
 VPRecipeBase *VPWidenStoreRecipe::getAsRecipe() { return this; }
 const VPRecipeBase *VPWidenStoreRecipe::getAsRecipe() const { return this; }
-
-VPRecipeBase *VPWidenStoreEVLRecipe::getAsRecipe() { return this; }
-const VPRecipeBase *VPWidenStoreEVLRecipe::getAsRecipe() const { return this; }
 
 InstructionCost VPWidenMemoryRecipe::computeCost(ElementCount VF,
                                                  VPCostContext &Ctx) const {
   const VPRecipeBase *R = getAsRecipe();
-  bool IsLoad = isa<VPWidenLoadRecipe, VPWidenLoadEVLRecipe>(R);
+  bool IsLoad = isa<VPWidenLoadRecipe>(R);
   Type *ScalarTy = IsLoad ? cast<VPSingleDefRecipe>(R)->getScalarType()
                           : R->getOperand(1)->getScalarType();
   Type *Ty = toVectorTy(ScalarTy, VF);
@@ -3521,10 +3406,8 @@ InstructionCost VPWidenMemoryRecipe::computeCost(ElementCount VF,
     if (!vputils::isSingleScalar(getAddr()))
       PtrTy = toVectorTy(PtrTy, VF);
 
-    unsigned IID = isa<VPWidenLoadRecipe>(R)      ? Intrinsic::masked_gather
-                   : isa<VPWidenStoreRecipe>(R)   ? Intrinsic::masked_scatter
-                   : isa<VPWidenLoadEVLRecipe>(R) ? Intrinsic::vp_gather
-                                                  : Intrinsic::vp_scatter;
+    unsigned IID =
+        IsLoad ? Intrinsic::masked_gather : Intrinsic::masked_scatter;
     return Ctx.TTI.getAddressComputationCost(PtrTy, nullptr, nullptr,
                                              Ctx.CostKind) +
            Ctx.TTI.getMemIntrinsicInstrCost(
@@ -3541,8 +3424,7 @@ InstructionCost VPWidenMemoryRecipe::computeCost(ElementCount VF,
         MemIntrinsicCostAttributes(IID, Ty, Alignment, AS), Ctx.CostKind);
   } else {
     TTI::OperandValueInfo OpInfo = Ctx.getOperandInfo(
-        isa<VPWidenLoadRecipe, VPWidenLoadEVLRecipe>(R) ? R->getOperand(0)
-                                                        : R->getOperand(1));
+        IsLoad ? R->getOperand(0) : R->getOperand(1));
     Cost += Ctx.TTI.getMemoryOpCost(Opcode, Ty, Alignment, AS, Ctx.CostKind,
                                     OpInfo, &Ingredient);
   }
@@ -3575,53 +3457,6 @@ void VPWidenLoadRecipe::execute(VPTransformState &State) {
   State.set(this, NewLI);
 }
 
-void VPWidenLoadEVLRecipe::execute(VPTransformState &State) {
-  Type *ScalarDataTy = getScalarType();
-  auto *DataTy = VectorType::get(ScalarDataTy, State.VF);
-  bool CreateGather = !isConsecutive();
-
-  auto &Builder = State.Builder;
-  CallInst *NewLI;
-  Value *EVL = State.get(getEVL(), VPLane(0));
-  Value *Addr = State.get(getAddr(), !CreateGather);
-  Value *Mask = nullptr;
-  if (VPValue *VPMask = getMask())
-    Mask = State.get(VPMask);
-  else
-    Mask = Builder.CreateVectorSplat(State.VF, Builder.getTrue());
-
-  if (CreateGather) {
-    NewLI = Builder.CreateIntrinsicWithoutFolding(DataTy, Intrinsic::vp_gather,
-                                                  {Addr, Mask, EVL}, nullptr,
-                                                  "wide.masked.gather");
-  } else {
-    NewLI = Builder.CreateIntrinsicWithoutFolding(
-        DataTy, Intrinsic::vp_load, {Addr, Mask, EVL}, nullptr, "vp.op.load");
-  }
-  NewLI->addParamAttr(
-      0, Attribute::getWithAlignment(NewLI->getContext(), Alignment));
-  applyMetadata(*NewLI);
-  State.set(this, NewLI);
-}
-
-InstructionCost VPWidenLoadEVLRecipe::computeCost(ElementCount VF,
-                                                  VPCostContext &Ctx) const {
-  if (!Consecutive || IsMasked)
-    return VPWidenMemoryRecipe::computeCost(VF, Ctx);
-
-  // We need to use the getMemIntrinsicInstrCost() instead of getMemoryOpCost()
-  // here because the EVL recipes using EVL to replace the tail mask. But in the
-  // legacy model, it will always calculate the cost of mask.
-  // TODO: Using getMemoryOpCost() instead of getMemIntrinsicInstrCost  when we
-  // don't need to compare to the legacy cost model.
-  Type *Ty = toVectorTy(getScalarType(), VF);
-  unsigned AS =
-      cast<PointerType>(getAddr()->getScalarType())->getAddressSpace();
-  return Ctx.TTI.getMemIntrinsicInstrCost(
-      MemIntrinsicCostAttributes(Intrinsic::vp_load, Ty, Alignment, AS),
-      Ctx.CostKind);
-}
-
 void VPWidenStoreRecipe::execute(VPTransformState &State) {
   VPValue *StoredVPValue = getStoredValue();
   bool CreateScatter = !isConsecutive();
@@ -3642,54 +3477,6 @@ void VPWidenStoreRecipe::execute(VPTransformState &State) {
   else
     NewSI = Builder.CreateAlignedStore(StoredVal, Addr, Alignment);
   applyMetadata(*NewSI);
-}
-
-void VPWidenStoreEVLRecipe::execute(VPTransformState &State) {
-  VPValue *StoredValue = getStoredValue();
-  bool CreateScatter = !isConsecutive();
-
-  auto &Builder = State.Builder;
-
-  CallInst *NewSI = nullptr;
-  Value *StoredVal = State.get(StoredValue);
-  Value *EVL = State.get(getEVL(), VPLane(0));
-  Value *Mask = nullptr;
-  if (VPValue *VPMask = getMask())
-    Mask = State.get(VPMask);
-  else
-    Mask = Builder.CreateVectorSplat(State.VF, Builder.getTrue());
-
-  Value *Addr = State.get(getAddr(), !CreateScatter);
-  if (CreateScatter) {
-    NewSI = Builder.CreateIntrinsicWithoutFolding(
-        Type::getVoidTy(EVL->getContext()), Intrinsic::vp_scatter,
-        {StoredVal, Addr, Mask, EVL});
-  } else {
-    NewSI = Builder.CreateIntrinsicWithoutFolding(
-        Type::getVoidTy(EVL->getContext()), Intrinsic::vp_store,
-        {StoredVal, Addr, Mask, EVL});
-  }
-  NewSI->addParamAttr(
-      1, Attribute::getWithAlignment(NewSI->getContext(), Alignment));
-  applyMetadata(*NewSI);
-}
-
-InstructionCost VPWidenStoreEVLRecipe::computeCost(ElementCount VF,
-                                                   VPCostContext &Ctx) const {
-  if (!Consecutive || IsMasked)
-    return VPWidenMemoryRecipe::computeCost(VF, Ctx);
-
-  // We need to use the getMemIntrinsicInstrCost() instead of getMemoryOpCost()
-  // here because the EVL recipes using EVL to replace the tail mask. But in the
-  // legacy model, it will always calculate the cost of mask.
-  // TODO: Using getMemoryOpCost() instead of getMemIntrinsicInstrCost when we
-  // don't need to compare to the legacy cost model.
-  Type *Ty = toVectorTy(getStoredValue()->getScalarType(), VF);
-  unsigned AS =
-      cast<PointerType>(getAddr()->getScalarType())->getAddressSpace();
-  return Ctx.TTI.getMemIntrinsicInstrCost(
-      MemIntrinsicCostAttributes(Intrinsic::vp_store, Ty, Alignment, AS),
-      Ctx.CostKind);
 }
 
 static Value *createBitOrPointerCast(IRBuilderBase &Builder, Value *V,
@@ -3945,117 +3732,6 @@ void VPInterleaveRecipe::execute(VPTransformState &State) {
   applyMetadata(*NewStoreInstr);
   // TODO: Also manage existing metadata using VPIRMetadata.
   Group->addMetadata(NewStoreInstr);
-}
-
-void VPInterleaveEVLRecipe::execute(VPTransformState &State) {
-  assert(State.VF.isScalable() &&
-         "Only support scalable VF for EVL tail-folding.");
-  assert(!needsMaskForGaps() &&
-         "Masking gaps for scalable vectors is not yet supported.");
-  const InterleaveGroup<Instruction> *Group = getInterleaveGroup();
-  Instruction *Instr = Group->getInsertPos();
-
-  // Prepare for the vector type of the interleaved load/store.
-  Type *ScalarTy = getLoadStoreType(Instr);
-  unsigned InterleaveFactor = Group->getFactor();
-  assert(InterleaveFactor <= 8 &&
-         "Unsupported deinterleave/interleave factor for scalable vectors");
-  ElementCount WideVF = State.VF * InterleaveFactor;
-  auto *VecTy = VectorType::get(ScalarTy, WideVF);
-
-  VPValue *Addr = getAddr();
-  Value *ResAddr = State.get(Addr, VPLane(0));
-  Value *EVL = State.get(getEVL(), VPLane(0));
-  Value *InterleaveEVL = State.Builder.CreateMul(
-      EVL, ConstantInt::get(EVL->getType(), InterleaveFactor), "interleave.evl",
-      /* NUW= */ true, /* NSW= */ true);
-  LLVMContext &Ctx = State.Builder.getContext();
-
-  Value *GroupMask = nullptr;
-  if (VPValue *BlockInMask = getMask()) {
-    SmallVector<Value *> Ops(InterleaveFactor, State.get(BlockInMask));
-    GroupMask = interleaveVectors(State.Builder, Ops, "interleaved.mask");
-  } else {
-    GroupMask =
-        State.Builder.CreateVectorSplat(WideVF, State.Builder.getTrue());
-  }
-
-  // Vectorize the interleaved load group.
-  if (isa<LoadInst>(Instr)) {
-    CallInst *NewLoad = State.Builder.CreateIntrinsicWithoutFolding(
-        VecTy, Intrinsic::vp_load, {ResAddr, GroupMask, InterleaveEVL}, nullptr,
-        "wide.vp.load");
-    NewLoad->addParamAttr(0,
-                          Attribute::getWithAlignment(Ctx, Group->getAlign()));
-
-    applyMetadata(*NewLoad);
-    // TODO: Also manage existing metadata using VPIRMetadata.
-    Group->addMetadata(NewLoad);
-
-    // Scalable vectors cannot use arbitrary shufflevectors (only splats),
-    // so must use intrinsics to deinterleave.
-    NewLoad = State.Builder.CreateIntrinsicWithoutFolding(
-        Intrinsic::getDeinterleaveIntrinsicID(InterleaveFactor),
-        NewLoad->getType(), NewLoad,
-        /*FMFSource=*/nullptr, "strided.vec");
-
-    const DataLayout &DL = Instr->getDataLayout();
-    for (unsigned I = 0, J = 0; I < InterleaveFactor; ++I) {
-      Instruction *Member = Group->getMember(I);
-      // Skip the gaps in the group.
-      if (!Member)
-        continue;
-
-      Value *StridedVec = State.Builder.CreateExtractValue(NewLoad, I);
-      // If this member has different type, cast the result type.
-      if (Member->getType() != ScalarTy) {
-        VectorType *OtherVTy = VectorType::get(Member->getType(), State.VF);
-        StridedVec =
-            createBitOrPointerCast(State.Builder, StridedVec, OtherVTy, DL);
-      }
-
-      State.set(getVPValue(J), StridedVec);
-      ++J;
-    }
-    return;
-  } // End for interleaved load.
-
-  // The sub vector type for current instruction.
-  auto *SubVT = VectorType::get(ScalarTy, State.VF);
-  // Vectorize the interleaved store group.
-  ArrayRef<VPValue *> StoredValues = getStoredValues();
-  // Collect the stored vector from each member.
-  SmallVector<Value *, 4> StoredVecs;
-  const DataLayout &DL = Instr->getDataLayout();
-  for (unsigned I = 0, StoredIdx = 0; I < InterleaveFactor; I++) {
-    Instruction *Member = Group->getMember(I);
-    // Skip the gaps in the group.
-    if (!Member) {
-      StoredVecs.push_back(PoisonValue::get(SubVT));
-      continue;
-    }
-
-    Value *StoredVec = State.get(StoredValues[StoredIdx]);
-    // If this member has different type, cast it to a unified type.
-    if (StoredVec->getType() != SubVT)
-      StoredVec = createBitOrPointerCast(State.Builder, StoredVec, SubVT, DL);
-
-    StoredVecs.push_back(StoredVec);
-    ++StoredIdx;
-  }
-
-  // Interleave all the smaller vectors into one wider vector.
-  Value *IVec = interleaveVectors(State.Builder, StoredVecs, "interleaved.vec");
-  CallInst *NewStore = State.Builder.CreateIntrinsicWithoutFolding(
-      Type::getVoidTy(Ctx), Intrinsic::vp_store,
-      {IVec, ResAddr, GroupMask, InterleaveEVL});
-
-  NewStore->addParamAttr(1,
-                         Attribute::getWithAlignment(Ctx, Group->getAlign()));
-
-  applyMetadata(*NewStore);
-  // TODO: Also manage existing metadata using VPIRMetadata.
-  Group->addMetadata(NewStore);
 }
 
 InstructionCost VPInterleaveBase::computeCost(ElementCount VF,

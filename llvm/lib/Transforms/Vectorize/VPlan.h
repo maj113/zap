@@ -397,9 +397,7 @@ public:
     VPExpressionSC,
     VPIRInstructionSC,
     VPInstructionSC,
-    VPInterleaveEVLSC,
     VPInterleaveSC,
-    VPReductionEVLSC,
     VPReductionSC,
     VPReplicateSC,
     VPScalarIVStepsSC,
@@ -411,9 +409,7 @@ public:
     VPWidenGEPSC,
     VPWidenIntrinsicSC,
     VPWidenMemIntrinsicSC,
-    VPWidenLoadEVLSC,
     VPWidenLoadSC,
-    VPWidenStoreEVLSC,
     VPWidenStoreSC,
     VPWidenSC,
     VPBlendSC,
@@ -422,7 +418,6 @@ public:
     VPPredInstPHISC,
     // START: SubclassID for recipes that inherit VPHeaderPHIRecipe.
     // VPHeaderPHIRecipe need to be kept together.
-    VPCurrentIterationPHISC,
     VPActiveLaneMaskPHISC,
     VPFirstOrderRecurrencePHISC,
     VPWidenIntOrFpInductionSC,
@@ -432,7 +427,7 @@ public:
     // END: SubclassID for recipes that inherit VPHeaderPHIRecipe
     // END: Phi-like recipes
     VPFirstPHISC = VPWidenPHISC,
-    VPFirstHeaderPHISC = VPCurrentIterationPHISC,
+    VPFirstHeaderPHISC = VPActiveLaneMaskPHISC,
     VPLastHeaderPHISC = VPConditionalInductionPHISC,
     VPLastPHISC = VPConditionalInductionPHISC,
   };
@@ -577,7 +572,6 @@ public:
     case VPRecipeBase::VPExpandSCEVSC:
     case VPRecipeBase::VPExpressionSC:
     case VPRecipeBase::VPInstructionSC:
-    case VPRecipeBase::VPReductionEVLSC:
     case VPRecipeBase::VPReductionSC:
     case VPRecipeBase::VPReplicateSC:
     case VPRecipeBase::VPScalarIVStepsSC:
@@ -592,22 +586,18 @@ public:
     case VPRecipeBase::VPWidenSC:
     case VPRecipeBase::VPBlendSC:
     case VPRecipeBase::VPPredInstPHISC:
-    case VPRecipeBase::VPCurrentIterationPHISC:
     case VPRecipeBase::VPActiveLaneMaskPHISC:
     case VPRecipeBase::VPFirstOrderRecurrencePHISC:
     case VPRecipeBase::VPWidenPHISC:
     case VPRecipeBase::VPWidenIntOrFpInductionSC:
     case VPRecipeBase::VPWidenPointerInductionSC:
     case VPRecipeBase::VPReductionPHISC:
-    case VPRecipeBase::VPWidenLoadEVLSC:
     case VPRecipeBase::VPWidenLoadSC:
     case VPRecipeBase::VPConditionalInductionPHISC:
       return true;
     case VPRecipeBase::VPBranchOnMaskSC:
-    case VPRecipeBase::VPInterleaveEVLSC:
     case VPRecipeBase::VPInterleaveSC:
     case VPRecipeBase::VPIRInstructionSC:
-    case VPRecipeBase::VPWidenStoreEVLSC:
     case VPRecipeBase::VPWidenStoreSC:
       return false;
     }
@@ -1058,7 +1048,6 @@ struct VPRecipeWithIRFlags : public VPSingleDefRecipe, public VPIRFlags {
            R->getVPRecipeID() == VPRecipeBase::VPWidenIntrinsicSC ||
            R->getVPRecipeID() == VPRecipeBase::VPWidenMemIntrinsicSC ||
            R->getVPRecipeID() == VPRecipeBase::VPReductionSC ||
-           R->getVPRecipeID() == VPRecipeBase::VPReductionEVLSC ||
            R->getVPRecipeID() == VPRecipeBase::VPReplicateSC ||
            R->getVPRecipeID() == VPRecipeBase::VPVectorEndPointerSC ||
            R->getVPRecipeID() == VPRecipeBase::VPVectorPointerSC ||
@@ -1291,7 +1280,6 @@ public:
     WideVectorStore,
     // Extracts each unrolled part of a (VF * UF) widened vector/mask.
     ExtractVectorForPart,
-    ExplicitVectorLength,
     // Increment the canonical IV separately for each unrolled part.
     CanonicalIVIncrementForPart,
     // Abstract instruction that compares two values and branches. This is
@@ -2279,7 +2267,6 @@ protected:
 ///  * VPFirstOrderRecurrencePHIRecipe
 ///  * VPReductionPHIRecipe
 ///  * VPActiveLaneMaskPHIRecipe
-///  * VPEVLBasedIVPHIRecipe
 ///
 /// Note that the canonical IV is modeled as a VPRegionValue associated with
 /// its loop region.
@@ -2936,8 +2923,7 @@ public:
   VPInterleaveBase *clone() override = 0;
 
   static inline bool classof(const VPRecipeBase *R) {
-    return R->getVPRecipeID() == VPRecipeBase::VPInterleaveSC ||
-           R->getVPRecipeID() == VPRecipeBase::VPInterleaveEVLSC;
+    return R->getVPRecipeID() == VPRecipeBase::VPInterleaveSC;
   }
 
   static inline bool classof(const VPUser *U) {
@@ -3025,51 +3011,6 @@ public:
 protected:
 };
 
-/// A recipe for interleaved memory operations with vector-predication
-/// intrinsics. The first operand is the address, the second operand is the
-/// explicit vector length. Stored values and mask are optional operands.
-class LLVM_ABI_FOR_TEST VPInterleaveEVLRecipe final : public VPInterleaveBase {
-public:
-  VPInterleaveEVLRecipe(VPInterleaveRecipe &R, VPValue &EVL, VPValue *Mask)
-      : VPInterleaveBase(VPRecipeBase::VPInterleaveEVLSC,
-                         R.getInterleaveGroup(), {R.getAddr(), &EVL},
-                         R.getStoredValues(), Mask, R.needsMaskForGaps(), R,
-                         R.getDebugLoc()) {
-    assert(!getInterleaveGroup()->isReverse() &&
-           "Reversed interleave-group with tail folding is not supported.");
-    assert(!needsMaskForGaps() && "Interleaved access with gap mask is not "
-                                  "supported for scalable vector.");
-  }
-
-  ~VPInterleaveEVLRecipe() override = default;
-
-  VPInterleaveEVLRecipe *clone() override {
-    llvm_unreachable("cloning not implemented yet");
-  }
-
-  VP_CLASSOF_IMPL(VPRecipeBase::VPInterleaveEVLSC)
-
-  /// The VPValue of the explicit vector length.
-  VPValue *getEVL() const { return getOperand(1); }
-
-  /// Generate the wide load or store, and shuffles.
-  void execute(VPTransformState &State) override;
-
-  /// The recipe only uses the first lane of the address, and EVL operand.
-  bool usesFirstLaneOnly(const VPValue *Op) const override {
-    assert(is_contained(operands(), Op) &&
-           "Op must be an operand of the recipe");
-    return (Op == getAddr() && !llvm::is_contained(getStoredValues(), Op)) ||
-           Op == getEVL();
-  }
-
-  unsigned getNumStoreOperands() const override {
-    return getNumOperands() - (getMask() ? 3 : 2);
-  }
-
-protected:
-};
-
 /// A recipe to represent inloop, ordered or partial reduction operations. It
 /// performs a reduction on a vector operand into a scalar (vector in the case
 /// of a partial reduction) value, and adds the result to a chain. The Operands
@@ -3091,10 +3032,7 @@ protected:
         RdxKind(RdxKind), Style(Style) {
     assert(all_of(Operands,
                   [this](VPValue *VPV) {
-                    return VPV->getScalarType() == getScalarType() ||
-                           (isa<VPInstruction>(VPV) &&
-                            cast<VPInstruction>(VPV)->getOpcode() ==
-                                VPInstruction::ExplicitVectorLength);
+                    return VPV->getScalarType() == getScalarType();
                   }) &&
            "all incoming values must have the same type");
     if (CondOp) {
@@ -3128,8 +3066,7 @@ public:
   }
 
   static inline bool classof(const VPRecipeBase *R) {
-    return R->getVPRecipeID() == VPRecipeBase::VPReductionSC ||
-           R->getVPRecipeID() == VPRecipeBase::VPReductionEVLSC;
+    return R->getVPRecipeID() == VPRecipeBase::VPReductionSC;
   }
 
   static inline bool classof(const VPUser *U) {
@@ -3181,46 +3118,6 @@ public:
   unsigned getVFScaleFactor() const {
     auto *Partial = std::get_if<RdxUnordered>(&Style);
     return Partial ? Partial->VFScaleFactor : 1;
-  }
-
-protected:
-};
-
-/// A recipe to represent inloop reduction operations with vector-predication
-/// intrinsics, performing a reduction on a vector operand with the explicit
-/// vector length (EVL) into a scalar value, and adding the result to a chain.
-/// The Operands are {ChainOp, VecOp, EVL, [Condition]}.
-class LLVM_ABI_FOR_TEST VPReductionEVLRecipe : public VPReductionRecipe {
-public:
-  VPReductionEVLRecipe(VPReductionRecipe &R, VPValue &EVL, VPValue *CondOp,
-                       DebugLoc DL = DebugLoc::getUnknown())
-      : VPReductionRecipe(VPRecipeBase::VPReductionEVLSC, R.getRecurrenceKind(),
-                          R.getFastMathFlagsOrNone(),
-                          cast_or_null<Instruction>(R.getUnderlyingValue()),
-                          {R.getChainOp(), R.getVecOp(), &EVL}, CondOp,
-                          getReductionStyle(R.isInLoop(), R.isOrdered(),
-                                            R.getVFScaleFactor()),
-                          DL) {}
-
-  ~VPReductionEVLRecipe() override = default;
-
-  VPReductionEVLRecipe *clone() override {
-    llvm_unreachable("cloning not implemented yet");
-  }
-
-  VP_CLASSOF_IMPL(VPRecipeBase::VPReductionEVLSC)
-
-  /// Generate the reduction in the loop
-  void execute(VPTransformState &State) override;
-
-  /// The VPValue of the explicit vector length.
-  VPValue *getEVL() const { return getOperand(2); }
-
-  /// Returns true if the recipe only uses the first lane of operand \p Op.
-  bool usesFirstLaneOnly(const VPValue *Op) const override {
-    assert(is_contained(operands(), Op) &&
-           "Op must be an operand of the recipe");
-    return Op == getEVL();
   }
 
 protected:
@@ -3667,56 +3564,6 @@ protected:
 
 };
 
-/// A recipe for widening load operations with vector-predication intrinsics,
-/// using the address to load from, the explicit vector length and an optional
-/// mask.
-struct LLVM_ABI_FOR_TEST VPWidenLoadEVLRecipe final
-    : public VPSingleDefRecipe,
-      public VPWidenMemoryRecipe {
-  VPWidenLoadEVLRecipe(VPWidenLoadRecipe &L, VPValue *Addr, VPValue &EVL,
-                       VPValue *Mask)
-      : VPSingleDefRecipe(VPRecipeBase::VPWidenLoadEVLSC, {Addr, &EVL},
-                          L.getIngredient().getType(), &L.getIngredient(),
-                          L.getDebugLoc()),
-        VPWidenMemoryRecipe(L.getIngredient(), L.getAlign(), L.isConsecutive(),
-                            L) {
-    setMask(Mask);
-  }
-
-  VPWidenLoadEVLRecipe *clone() override {
-    llvm_unreachable("cloning not supported");
-  }
-
-  VP_CLASSOF_IMPL(VPRecipeBase::VPWidenLoadEVLSC)
-
-  /// Returns the opcode of the widened load.
-  unsigned getOpcode() const { return Instruction::Load; }
-
-  /// Return the EVL operand.
-  VPValue *getEVL() const { return getOperand(1); }
-
-  /// Generate the wide load or gather.
-  void execute(VPTransformState &State) override;
-
-  /// Return the cost of this VPWidenLoadEVLRecipe.
-  InstructionCost computeCost(ElementCount VF,
-                              VPCostContext &Ctx) const override;
-
-  /// Returns true if the recipe only uses the first lane of operand \p Op.
-  bool usesFirstLaneOnly(const VPValue *Op) const override {
-    assert(is_contained(operands(), Op) &&
-           "Op must be an operand of the recipe");
-    // Widened loads only demand the first lane of EVL and consecutive loads
-    // only demand the first lane of their address.
-    return Op == getEVL() || (Op == getAddr() && isConsecutive());
-  }
-
-protected:
-  VPRecipeBase *getAsRecipe() override;
-  const VPRecipeBase *getAsRecipe() const override;
-
-};
-
 /// A recipe for widening store operations, using the stored value, the address
 /// to store to and an optional mask.
 struct LLVM_ABI_FOR_TEST VPWidenStoreRecipe final : public VPRecipeBase,
@@ -3755,60 +3602,6 @@ struct LLVM_ABI_FOR_TEST VPWidenStoreRecipe final : public VPRecipeBase,
            "Op must be an operand of the recipe");
     // Widened, consecutive stores only demand the first lane of their address,
     // unless the same operand is also stored.
-    return Op == getAddr() && isConsecutive() && Op != getStoredValue();
-  }
-
-protected:
-  VPRecipeBase *getAsRecipe() override;
-  const VPRecipeBase *getAsRecipe() const override;
-
-};
-
-/// A recipe for widening store operations with vector-predication intrinsics,
-/// using the value to store, the address to store to, the explicit vector
-/// length and an optional mask.
-struct LLVM_ABI_FOR_TEST VPWidenStoreEVLRecipe final
-    : public VPRecipeBase,
-      public VPWidenMemoryRecipe {
-  VPWidenStoreEVLRecipe(VPWidenStoreRecipe &S, VPValue *Addr,
-                        VPValue *StoredVal, VPValue &EVL, VPValue *Mask)
-      : VPRecipeBase(VPRecipeBase::VPWidenStoreEVLSC, {Addr, StoredVal, &EVL},
-                     S.getDebugLoc()),
-        VPWidenMemoryRecipe(S.getIngredient(), S.getAlign(), S.isConsecutive(),
-                            S) {
-    setMask(Mask);
-  }
-
-  VPWidenStoreEVLRecipe *clone() override {
-    llvm_unreachable("cloning not supported");
-  }
-
-  VP_CLASSOF_IMPL(VPRecipeBase::VPWidenStoreEVLSC)
-
-  /// Return the address accessed by this recipe.
-  VPValue *getStoredValue() const { return getOperand(1); }
-
-  /// Return the EVL operand.
-  VPValue *getEVL() const { return getOperand(2); }
-
-  /// Generate the wide store or scatter.
-  void execute(VPTransformState &State) override;
-
-  /// Return the cost of this VPWidenStoreEVLRecipe.
-  InstructionCost computeCost(ElementCount VF,
-                              VPCostContext &Ctx) const override;
-
-  /// Returns true if the recipe only uses the first lane of operand \p Op.
-  bool usesFirstLaneOnly(const VPValue *Op) const override {
-    assert(is_contained(operands(), Op) &&
-           "Op must be an operand of the recipe");
-    if (Op == getEVL()) {
-      assert(getStoredValue() != Op && "unexpected store of EVL");
-      return true;
-    }
-    // Widened, consecutive memory operations only demand the first lane of
-    // their address, unless the same operand is also stored. That latter can
-    // happen with opaque pointers.
     return Op == getAddr() && isConsecutive() && Op != getStoredValue();
   }
 
@@ -3876,46 +3669,6 @@ public:
 
   /// Generate the active lane mask phi of the vector loop.
   void execute(VPTransformState &State) override;
-
-protected:
-};
-
-/// A recipe for generating the phi node tracking the current scalar iteration
-/// index. It starts at the start value of the canonical induction and gets
-/// incremented by the number of scalar iterations processed by the vector loop
-/// iteration. The increment does not have to be loop invariant.
-class LLVM_ABI_FOR_TEST VPCurrentIterationPHIRecipe : public VPHeaderPHIRecipe {
-public:
-  VPCurrentIterationPHIRecipe(VPValue *StartIV, DebugLoc DL)
-      : VPHeaderPHIRecipe(VPRecipeBase::VPCurrentIterationPHISC, nullptr,
-                          StartIV, StartIV->getScalarType(), DL) {}
-
-  ~VPCurrentIterationPHIRecipe() override = default;
-
-  VPCurrentIterationPHIRecipe *clone() override {
-    llvm_unreachable("cloning not implemented yet");
-  }
-
-  VP_CLASSOF_IMPL(VPRecipeBase::VPCurrentIterationPHISC)
-
-  void execute(VPTransformState &State) override {
-    llvm_unreachable("cannot execute this recipe, should be replaced by a "
-                     "scalar phi recipe");
-  }
-
-  /// Return the cost of this VPCurrentIterationPHIRecipe.
-  InstructionCost computeCost(ElementCount VF,
-                              VPCostContext &Ctx) const override {
-    // For now, match the behavior of the legacy cost model.
-    return 0;
-  }
-
-  /// Returns true if the recipe only uses the first lane of operand \p Op.
-  bool usesFirstLaneOnly(const VPValue *Op) const override {
-    assert(is_contained(operands(), Op) &&
-           "Op must be an operand of the recipe");
-    return true;
-  }
 
 protected:
 };
@@ -4143,8 +3896,7 @@ struct CastInfo<VPPhiAccessors, VPRecipeBase>
 template <>
 struct CastInfo<VPWidenMemoryRecipe, VPRecipeBase *>
     : vpdetail::CastInfoMixinImpl<VPWidenMemoryRecipe, VPWidenLoadRecipe,
-                                  VPWidenLoadEVLRecipe, VPWidenStoreRecipe,
-                                  VPWidenStoreEVLRecipe> {};
+                                  VPWidenStoreRecipe> {};
 template <>
 struct CastInfo<VPWidenMemoryRecipe, const VPRecipeBase *>
     : public ConstStrippingForwardingCast<
@@ -4154,8 +3906,7 @@ struct CastInfo<VPWidenMemoryRecipe, const VPRecipeBase *>
 /// Support casting from VPSingleDefRecipe -> VPWidenMemoryRecipe (loads only).
 template <>
 struct CastInfo<VPWidenMemoryRecipe, VPSingleDefRecipe *>
-    : vpdetail::CastInfoMixinImpl<VPWidenMemoryRecipe, VPWidenLoadRecipe,
-                                  VPWidenLoadEVLRecipe> {};
+    : vpdetail::CastInfoMixinImpl<VPWidenMemoryRecipe, VPWidenLoadRecipe> {};
 template <>
 struct CastInfo<VPWidenMemoryRecipe, const VPSingleDefRecipe *>
     : public ConstStrippingForwardingCast<

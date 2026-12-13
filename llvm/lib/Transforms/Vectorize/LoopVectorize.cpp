@@ -659,9 +659,7 @@ public:
   }
 
   /// Selects and saves TailFoldingStyle.
-  /// \param IsScalableVF true if scalable vector factors enabled.
-  /// \param UserIC User specific interleave count.
-  void setTailFoldingStyle(bool IsScalableVF, unsigned UserIC) {
+  void setTailFoldingStyle() {
     assert(ChosenTailFoldingStyle == TailFoldingStyle::None &&
            "Tail folding must not be selected yet.");
     if (!Legal->canFoldTailByMasking()) {
@@ -669,24 +667,7 @@ public:
       return;
     }
 
-    // Default to TTI preference, but allow command line override.
     ChosenTailFoldingStyle = TTI.getPreferredTailFoldingStyle();
-
-    if (ChosenTailFoldingStyle != TailFoldingStyle::DataWithEVL)
-      return;
-    // Override EVL styles if needed.
-    // FIXME: Investigate opportunity for fixed vector factor.
-    bool EVLIsLegal = UserIC <= 1 && IsScalableVF &&
-                      TTI.hasActiveVectorLength();
-    if (EVLIsLegal)
-      return;
-    // If for some reason EVL mode is unsupported, fallback to an epilogue
-    // if it's allowed, or DataWithoutLaneMask otherwise.
-    if (EpilogueLoweringStatus == CM_EpilogueAllowed ||
-        EpilogueLoweringStatus == CM_EpilogueNotNeededFoldTail)
-      ChosenTailFoldingStyle = TailFoldingStyle::None;
-    else
-      ChosenTailFoldingStyle = TailFoldingStyle::DataWithoutLaneMask;
   }
 
   /// Returns true if all loop blocks should be masked to fold tail loop.
@@ -701,21 +682,10 @@ public:
     return foldTailByMasking() || Legal->blockNeedsPredication(BB);
   }
 
-  /// Returns true if VP intrinsics with explicit vector length support should
-  /// be generated in the tail folded loop.
-  bool foldTailWithEVL() const {
-    return getTailFoldingStyle() == TailFoldingStyle::DataWithEVL;
-  }
-
   /// Returns true if the predicated reduction select should be used to set the
   /// incoming value for the reduction phi.
   bool usePredicatedReductionSelect(RecurKind RecurrenceKind,
                                     bool HasUsesOutsideReductionChain) const {
-    // Force to use predicated reduction select since the EVL of the
-    // second-to-last iteration might not be VF*UF.
-    if (foldTailWithEVL())
-      return true;
-
     // Note: For FindLast recurrences and multi-use reductions we prefer a
     // predicated select to simplify matching in handleFindLastReductions() and
     // handleMultiUseReductions() respectively, rather than handle multiple
@@ -2421,19 +2391,9 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
   // found modulo the vectorization factor is not zero, try to fold the tail
   // by masking.
   // FIXME: look for a smaller MaxVF that does divide TC rather than masking.
-  bool ContainsScalableVF = MaxFactors.ScalableVF.isNonZero();
-  setTailFoldingStyle(ContainsScalableVF, UserIC);
-  if (foldTailByMasking()) {
-    if (foldTailWithEVL()) {
-      // Tail folded loop using VP intrinsics restricts the VF to be scalable
-      // for now.
-      // TODO: extend it for fixed vectors, if required.
-      assert(ContainsScalableVF && "Expected scalable vector factor.");
-
-      MaxFactors.FixedVF = ElementCount::getFixed(1);
-    }
+  setTailFoldingStyle();
+  if (foldTailByMasking())
     return MaxFactors;
-  }
 
   // If there was a tail-folding hint/switch, but we can't fold the tail by
   // masking, fallback to a vectorization with an epilogue.
@@ -2531,11 +2491,6 @@ void LoopVectorizationPlanner::emitInvalidCostRemarks(
             .Case(
                 [](const VPWidenStoreRecipe *R) { return Instruction::Store; })
             .Case([](const VPWidenLoadRecipe *R) { return Instruction::Load; })
-            .Case([](const VPWidenStoreEVLRecipe *R) {
-              return Instruction::Store;
-            })
-            .Case(
-                [](const VPWidenLoadEVLRecipe *R) { return Instruction::Load; })
             .Case<VPWidenCallRecipe, VPWidenIntrinsicRecipe>(
                 [](const auto *R) { return Instruction::Call; })
             .Case<VPInstruction, VPWidenRecipe, VPReplicateRecipe,
@@ -2613,7 +2568,6 @@ static bool willGenerateVectors(VPlan &Plan, ElementCount VF,
       case VPRecipeBase::VPScalarIVStepsSC:
       case VPRecipeBase::VPReplicateSC:
       case VPRecipeBase::VPInstructionSC:
-      case VPRecipeBase::VPCurrentIterationPHISC:
       case VPRecipeBase::VPVectorPointerSC:
       case VPRecipeBase::VPVectorEndPointerSC:
       case VPRecipeBase::VPExpandSCEVSC:
@@ -2636,11 +2590,8 @@ static bool willGenerateVectors(VPlan &Plan, ElementCount VF,
       case VPRecipeBase::VPWidenIntOrFpInductionSC:
       case VPRecipeBase::VPWidenPointerInductionSC:
       case VPRecipeBase::VPReductionPHISC:
-      case VPRecipeBase::VPInterleaveEVLSC:
       case VPRecipeBase::VPInterleaveSC:
-      case VPRecipeBase::VPWidenLoadEVLSC:
       case VPRecipeBase::VPWidenLoadSC:
-      case VPRecipeBase::VPWidenStoreEVLSC:
       case VPRecipeBase::VPWidenStoreSC:
         break;
       default:
@@ -2665,7 +2616,7 @@ static bool willGenerateVectors(VPlan &Plan, ElementCount VF,
 
       // If no def nor is a store, e.g., branches, continue - no value to check.
       if (R.getNumDefinedValues() == 0 &&
-          !isa<VPWidenStoreRecipe, VPWidenStoreEVLRecipe, VPInterleaveBase>(&R))
+          !isa<VPWidenStoreRecipe, VPInterleaveBase>(&R))
         continue;
       // For multi-def recipes, currently only interleaved loads, suffice to
       // check first def only.
@@ -2880,11 +2831,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
   if (!CM->isEpilogueAllowed())
     return 1;
 
-  if (any_of(Plan.getVectorLoopRegion()->getEntryBasicBlock()->phis(),
-             IsaPred<VPCurrentIterationPHIRecipe>)) {
-    return 1;
-  }
-
   // We used the distance for the interleave count.
   if (!Legal->isSafeForAnyVectorWidth())
     return 1;
@@ -3080,11 +3026,11 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
     for (VPBasicBlock *VPBB : VPBlockUtils::blocksOnly<VPBasicBlock>(
              vp_depth_first_deep(Plan.getVectorLoopRegion()->getEntry()))) {
       for (VPRecipeBase &R : *VPBB) {
-        if (isa<VPWidenLoadRecipe, VPWidenLoadEVLRecipe>(&R)) {
+        if (isa<VPWidenLoadRecipe>(&R)) {
           NumLoads++;
           continue;
         }
-        if (isa<VPWidenStoreRecipe, VPWidenStoreEVLRecipe>(&R)) {
+        if (isa<VPWidenStoreRecipe>(&R)) {
           NumStores++;
           continue;
         }
@@ -4066,17 +4012,6 @@ LoopVectorizationCostModel::getInstructionCost(Instruction *I,
                  CmpInst::BAD_ICMP_PREDICATE, Config.CostKind);
     }
 
-    // When tail folding with EVL, if the phi is part of an out of loop
-    // reduction then it will be transformed into a wide vp_merge.
-    if (VF.isVector() && foldTailWithEVL() &&
-        Legal->getReductionVars().contains(Phi) &&
-        !Config.isInLoopReduction(Phi)) {
-      IntrinsicCostAttributes ICA(
-          Intrinsic::vp_merge, toVectorTy(Phi->getType(), VF),
-          {toVectorTy(Type::getInt1Ty(Phi->getContext()), VF)});
-      return TTI.getIntrinsicInstrCost(ICA, Config.CostKind);
-    }
-
     return TTI.getCFInstrCost(Instruction::PHI, Config.CostKind);
   }
   case Instruction::UDiv:
@@ -4848,8 +4783,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
   RUN_VPLAN_PASS(VPlanTransforms::removeDeadRecipes, BestVPlan);
 
   RUN_VPLAN_PASS(VPlanTransforms::convertToConcreteRecipes, BestVPlan);
-  // Convert the exit condition to AVLNext == 0 for EVL tail folded loops.
-  RUN_VPLAN_PASS(VPlanTransforms::convertEVLExitCond, BestVPlan);
   // Regions are dissolved after optimizing for VF and UF, which completely
   // removes unneeded loop regions first.
   const bool HasTailFolded = BestVPlan.hasTailFolded();
@@ -4857,8 +4790,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
   // Expand BranchOnTwoConds after dissolution, when latch has direct access to
   // its successors.
   RUN_VPLAN_PASS(VPlanTransforms::expandBranchOnTwoConds, BestVPlan);
-  // Convert loops with variable-length stepping after regions are dissolved.
-  RUN_VPLAN_PASS(VPlanTransforms::convertToVariableLengthStep, BestVPlan);
   // Remove dead back-edges for single-iteration loops with BranchOnCond(true).
   // Only process loop latches to avoid removing edges from the middle block,
   // which may be needed for epilogue vectorization.
@@ -4888,7 +4819,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
                      /*OnlyLatches=*/EpilogueVecKind !=
                          EpilogueVectorizationKind::None))
     RUN_VPLAN_PASS(VPlanTransforms::combineRecipes, BestVPlan);
-  RUN_VPLAN_PASS(VPlanTransforms::simplifyKnownEVL, BestVPlan, BestVF, PSE);
   if (BestVPlan.getEntry()->getSingleSuccessor() ==
       BestVPlan.getScalarPreheader()) {
     // TODO: The vector loop would be dead, should not even try to vectorize.
@@ -5492,12 +5422,6 @@ void LoopVectorizationPlanner::buildVPlans(VPlan &VPlan1, ElementCount MinVF,
     RUN_VPLAN_PASS(VPlanTransforms::truncateToMinimalBitwidths, *Plan,
                    Config.getMinimalBitwidths());
     RUN_VPLAN_PASS(VPlanTransforms::optimize, *Plan);
-    // TODO: try to put addExplicitVectorLength close to addActiveLaneMask
-    if (PlanCM.foldTailWithEVL()) {
-      RUN_VPLAN_PASS(VPlanTransforms::addExplicitVectorLength, *Plan,
-                     Config.getMaxSafeElements());
-      RUN_VPLAN_PASS(VPlanTransforms::optimizeEVLMasks, *Plan);
-    }
 
     if (auto P =
             RUN_VPLAN_PASS(VPlanTransforms::narrowInterleaveGroups, *Plan, TTI))
