@@ -23,7 +23,6 @@
 #include "llvm/Support/Job.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Signals.h"
-#include <cctype>
 
 #if !defined(_MSC_VER) && !defined(__MINGW32__)
 #include <unistd.h>
@@ -76,8 +75,7 @@ namespace {
 
     if (is_style_windows(style)) {
       // C:
-      if (path.size() >= 2 &&
-          std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':')
+      if (path.size() >= 2 && isAlpha(path[0]) && path[1] == ':')
         return path.substr(0, 2);
     }
 

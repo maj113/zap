@@ -14,8 +14,6 @@
 #include "llvm/Support/Format.h"
 #include "llvm/Support/NativeFormatting.h"
 #include "llvm/Support/raw_ostream.h"
-#include <cctype>
-#include <cerrno>
 #include <memory>
 #include <optional>
 
@@ -392,28 +390,21 @@ bool Parser::parseNumber(char First, Value &Out) {
   S.push_back(First);
   while (isNumber(peek()))
     S.push_back(next());
-  char *End;
-  // Try first to parse as integer, and if so preserve full 64 bits.
-  // We check for errno for out of bounds errors and for End == S.end()
-  // to make sure that the numeric string is not malformed.
-  errno = 0;
-  int64_t I = std::strtoll(S.c_str(), &End, 10);
-  if (End == S.end() && errno != ERANGE) {
+  // Try first to parse as integer, and if so preserve full 64 bits: the
+  // whole string must be decimal digits in range.
+  int64_t I;
+  if (!StringRef(S).getAsInteger(10, I)) {
     Out = I;
     return true;
   }
-  // strtroull has a special handling for negative numbers, but in this
-  // case we don't want to do that because negative numbers were already
-  // handled in the previous block.
-  if (First != '-') {
-    errno = 0;
-    uint64_t UI = std::strtoull(S.c_str(), &End, 10);
-    if (End == S.end() && errno != ERANGE) {
-      Out = UI;
-      return true;
-    }
+  // Negative numbers were handled in the previous block.
+  uint64_t UI;
+  if (First != '-' && !StringRef(S).getAsInteger(10, UI)) {
+    Out = UI;
+    return true;
   }
   // If it's not an integer
+  char *End;
   Out = std::strtod(S.c_str(), &End);
   return End == S.end() || parseError("Invalid JSON value (number?)");
 }
@@ -503,7 +494,7 @@ bool Parser::parseUnicode(std::string &Out) {
     Out = 0;
     char Bytes[] = {next(), next(), next(), next()};
     for (unsigned char C : Bytes) {
-      if (!std::isxdigit(C))
+      if (!isHexDigit(C))
         return parseError("Invalid \\u escape sequence");
       Out <<= 4;
       Out |= (C > '9') ? (C & ~0x20) - 'A' + 10 : (C - '0');
