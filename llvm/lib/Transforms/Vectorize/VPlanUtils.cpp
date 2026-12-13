@@ -667,13 +667,6 @@ VPBlockUtils::blocksInSingleSuccessorChainBetween(VPBasicBlock *FirstBB,
   return Blocks;
 }
 
-VPValue *vputils::findIncomingAliasMask(const VPlan &Plan) {
-  for (VPRecipeBase &R : *Plan.getVectorPreheader())
-    if (match(&R, m_VPInstruction<VPInstruction::IncomingAliasMask>()))
-      return cast<VPInstruction>(&R);
-  return nullptr;
-}
-
 SmallVector<std::pair<VPBasicBlock *, VPIRBasicBlock *>>
 vputils::getEarlyExits(const VPlan &Plan, const VPBlockBase *MiddleVPBB) {
   SmallVector<std::pair<VPBasicBlock *, VPIRBasicBlock *>> Exits;
