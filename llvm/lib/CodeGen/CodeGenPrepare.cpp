@@ -21,7 +21,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -109,31 +108,6 @@ using namespace llvm;
 using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "codegenprepare"
-
-STATISTIC(NumBlocksElim, "Number of blocks eliminated");
-STATISTIC(NumPHIsElim, "Number of trivial PHIs eliminated");
-STATISTIC(NumGEPsElim, "Number of GEPs converted to casts");
-STATISTIC(NumCmpUses, "Number of uses of Cmp expressions replaced with uses of "
-                      "sunken Cmps");
-STATISTIC(NumCastUses, "Number of uses of Cast expressions replaced with uses "
-                       "of sunken Casts");
-STATISTIC(NumMemoryInsts, "Number of memory instructions whose address "
-                          "computations were sunk");
-STATISTIC(NumMemoryInstsPhiCreated,
-          "Number of phis created when address "
-          "computations were sunk to memory instructions");
-STATISTIC(NumMemoryInstsSelectCreated,
-          "Number of select created when address "
-          "computations were sunk to memory instructions");
-STATISTIC(NumExtsMoved, "Number of [s|z]ext instructions combined with loads");
-STATISTIC(NumExtUses, "Number of uses of [s|z]ext instructions optimized");
-STATISTIC(NumAndsAdded,
-          "Number of and mask instructions added to form ext loads");
-STATISTIC(NumAndUses, "Number of uses of and mask instructions optimized");
-STATISTIC(NumRetsDup, "Number of return instructions duplicated");
-STATISTIC(NumDbgValueMoved, "Number of debug value instructions moved");
-STATISTIC(NumSelectsExpanded, "Number of selects turned into branches");
-STATISTIC(NumStoreExtractExposed, "Number of store(extractelement) exposed");
 
 namespace {
 
@@ -1023,7 +997,6 @@ bool CodeGenPrepare::eliminateMostlyEmptyBlock(BasicBlock *BB) {
   BB->replaceAllUsesWith(DestBB);
   DTU->applyUpdates(DTUpdates);
   DTU->deleteBB(BB);
-  ++NumBlocksElim;
 
   LLVM_DEBUG(dbgs() << "AFTER:\n" << *DestBB << "\n\n\n");
   return true;
@@ -1080,7 +1053,6 @@ static bool SinkCast(CastInst *CI) {
     // Replace a use of the cast with a use of the new cast.
     TheUse = InsertedCast;
     MadeChange = true;
-    ++NumCastUses;
   }
 
   // If we removed all uses, nuke the cast.
@@ -1583,7 +1555,6 @@ static bool sinkCmpExpression(CmpInst *Cmp, const TargetLowering &TLI,
     // Replace a use of the cmp with a use of the new cmp.
     TheUse = InsertedCmp;
     MadeChange = true;
-    ++NumCmpUses;
   }
 
   // If we removed all uses, nuke the cmp.
@@ -1999,7 +1970,6 @@ static bool sinkAndCmp0Expression(Instruction *AndI, const TargetLowering &TLI,
 
     // Replace a use of the 'and' with a use of the new 'and'.
     TheUse = InsertedAnd;
-    ++NumAndUses;
     LLVM_DEBUG(User->getParent()->dump());
   }
 
@@ -2753,7 +2723,6 @@ bool CodeGenPrepare::dupRetToEnableTailCallOpts(BasicBlock *BB,
                       (BFI->getBlockFreq(BB) - BFI->getBlockFreq(TailCallBB)));
     ModifiedDT = ModifyDT::ModifyBBDT;
     Changed = true;
-    ++NumRetsDup;
   }
 
   // If we eliminated all predecessors of the block, delete the block now.
@@ -3952,12 +3921,7 @@ private:
       return nullptr;
     }
 
-    auto *Result = ST.Get(Map.find(Original)->second);
-    if (Result) {
-      NumMemoryInstsPhiCreated += ST.countNewPhiNodes() + PhiNotMatchedCount;
-      NumMemoryInstsSelectCreated += ST.countNewSelectNodes();
-    }
-    return Result;
+    return ST.Get(Map.find(Original)->second);
   }
 
   /// Try to match PHI node to Candidate.
@@ -5877,7 +5841,6 @@ bool CodeGenPrepare::optimizeMemoryInst(Instruction *MemoryInst, Value *Addr,
           [&](Value *V) { removeAllAssertingVHReferences(V); });
     });
   }
-  ++NumMemoryInsts;
   return true;
 }
 
@@ -6844,7 +6807,6 @@ bool CodeGenPrepare::optimizeExt(Instruction *&Inst) {
     TPT.commit();
     // Move the extend into the same block as the load.
     ExtFedByLoad->moveAfter(LI);
-    ++NumExtsMoved;
     Inst = ExtFedByLoad;
     return true;
   }
@@ -6997,7 +6959,6 @@ bool CodeGenPrepare::optimizeExtUses(Instruction *I) {
 
     // Replace a use of the {s|z}ext source with a use of the result.
     U = InsertedTrunc;
-    ++NumExtUses;
     MadeChange = true;
   }
 
@@ -7187,14 +7148,12 @@ bool CodeGenPrepare::optimizeLoadExt(LoadInst *Load) {
       if (&*CurInstIterator == And)
         CurInstIterator = std::next(And->getIterator());
       And->eraseFromParent();
-      ++NumAndUses;
     }
 
   // NSW flags may not longer hold.
   for (auto *Inst : DropFlags)
     Inst->setHasNoSignedWrap(false);
 
-  ++NumAndsAdded;
   return true;
 }
 
@@ -7516,7 +7475,6 @@ bool CodeGenPrepare::optimizeSelectInst(SelectInst *SI) {
     replaceAllUsesWith(SI, PN, FreshBBs, IsHugeFunc);
     SI->eraseFromParent();
     INS.erase(SI);
-    ++NumSelectsExpanded;
   }
 
   // Instruct OptimizeBlock to skip to the next block.
@@ -8132,9 +8090,7 @@ bool CodeGenPrepare::optimizeExtractElementInst(Instruction *Inst) {
       LLVM_DEBUG(dbgs() << "Assume " << *Inst << '\n'
                         << "will be combined with: " << *ToBePromoted << '\n');
       VPH.recordCombineInstruction(ToBePromoted);
-      bool Changed = VPH.promote();
-      NumStoreExtractExposed += Changed;
-      return Changed;
+      return VPH.promote();
     }
 
     LLVM_DEBUG(dbgs() << "Try promoting.\n");
@@ -8663,7 +8619,6 @@ bool CodeGenPrepare::optimizeInst(Instruction *I, ModifyDT &ModifiedDT) {
       LargeOffsetGEPMap.erase(P);
       replaceAllUsesWith(P, V, FreshBBs, IsHugeFunc);
       P->eraseFromParent();
-      ++NumPHIsElim;
       return true;
     }
 
@@ -8785,7 +8740,6 @@ bool CodeGenPrepare::optimizeInst(Instruction *I, ModifyDT &ModifiedDT) {
       RecursivelyDeleteTriviallyDeadInstructions(
           GEPI, TLInfo, nullptr,
           [&](Value *V) { removeAllAssertingVHReferences(V); });
-      ++NumGEPsElim;
       optimizeInst(NC, ModifiedDT);
       return true;
     }
@@ -8998,7 +8952,6 @@ bool CodeGenPrepare::placeDbgValues(Function &F) {
                         << *DbgItem << ' ' << *VI);
       DbgInserterHelper(DbgItem, VI->getIterator());
       MadeChange = true;
-      ++NumDbgValueMoved;
     }
   };
 

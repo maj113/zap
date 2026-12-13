@@ -19,7 +19,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/CalcSpillWeights.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervals.h"
@@ -62,16 +61,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(numJoins, "Number of interval joins performed");
-STATISTIC(numCrossRCs, "Number of cross class joins performed");
-STATISTIC(numCommutes, "Number of instruction commuting performed");
-STATISTIC(numExtends, "Number of copies extended");
-STATISTIC(NumReMats, "Number of instructions re-materialized");
-STATISTIC(NumInflated, "Number of register classes inflated");
-STATISTIC(NumLaneConflicts, "Number of dead lane conflicts tested");
-STATISTIC(NumLaneResolves, "Number of dead lane conflicts resolved");
-STATISTIC(NumShrinkToUses, "Number of shrinkToUses called");
 
 static cl::opt<bool> EnableJoining("join-liveintervals",
                                    cl::desc("Coalesce copies (default=true)"),
@@ -356,7 +345,6 @@ class RegisterCoalescer : private LiveRangeEdit::Delegate {
   /// mentioned method returns true.
   void shrinkToUses(LiveInterval *LI,
                     SmallVectorImpl<MachineInstr *> *Dead = nullptr) {
-    NumShrinkToUses++;
     if (LIS->shrinkToUses(LI, Dead)) {
       /// Check whether or not \p LI is composed by multiple connected
       /// components and if that is the case, fix that.
@@ -770,7 +758,6 @@ bool RegisterCoalescer::adjustCopiesBackFrom(const CoalescerPair &CP,
   if (RecomputeLiveRange)
     shrinkToUses(&IntA);
 
-  ++numExtends;
   return true;
 }
 
@@ -1068,7 +1055,6 @@ RegisterCoalescer::removeCopyByCommutingDef(const CoalescerPair &CP,
   LIS->removeVRegDefAt(IntA, AValNo->def);
 
   LLVM_DEBUG(dbgs() << "\t\ttrimmed:  " << IntA << '\n');
-  ++numCommutes;
   return {true, ShrinkB};
 }
 
@@ -1707,7 +1693,6 @@ bool RegisterCoalescer::reMaterializeDef(const CoalescerPair &CP,
   }
 
   LLVM_DEBUG(dbgs() << "Remat: " << NewMI);
-  ++NumReMats;
 
   // If the virtual SrcReg is completely eliminated, update all DBG_VALUEs
   // to describe DstReg instead.
@@ -2278,7 +2263,6 @@ RegisterCoalescer::JoinResult RegisterCoalescer::joinCopy(
   // Coalescing to a virtual register that is of a sub-register class of the
   // other. Make sure the resulting register is set to the right register class.
   if (CP.isCrossClass()) {
-    ++numCrossRCs;
     MRI->setRegClass(CP.getDstReg(), CP.getNewRC());
   }
 
@@ -2327,7 +2311,6 @@ RegisterCoalescer::JoinResult RegisterCoalescer::joinCopy(
     dbgs() << '\n';
   });
 
-  ++numJoins;
   return JoinResult::Joined;
 }
 
@@ -3253,7 +3236,6 @@ bool JoinVals::resolveConflicts(JoinVals &Other) {
     if (SubRangeJoin)
       return false;
 
-    ++NumLaneConflicts;
     assert(V.OtherVNI && "Inconsistent conflict resolution.");
     VNInfo *VNI = LR.getValNumInfo(i);
     const Val &OtherV = Other.Vals[V.OtherVNI->id];
@@ -3304,7 +3286,6 @@ bool JoinVals::resolveConflicts(JoinVals &Other) {
 
     // The tainted lanes are unused.
     V.Resolution = CR_Replace;
-    ++NumLaneResolves;
   }
   return true;
 }
@@ -4416,7 +4397,6 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
     if (MRI->recomputeRegClass(Reg)) {
       LLVM_DEBUG(dbgs() << printReg(Reg) << " inflated to "
                         << TRI->getRegClassName(MRI->getRegClass(Reg)) << '\n');
-      ++NumInflated;
 
       LiveInterval &LI = LIS->getInterval(Reg);
       if (LI.hasSubRanges()) {

@@ -19,7 +19,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -100,21 +99,6 @@ DisableHoistingToHotterBlocks("disable-hoisting-to-hotter-blocks",
                               "enable the feature when using profile data"),
                               clEnumValN(UseBFI::All, "all",
                               "enable the feature with/wo profile data")));
-
-STATISTIC(NumHoisted,
-          "Number of machine instructions hoisted out of loops");
-STATISTIC(NumLowRP,
-          "Number of instructions hoisted in low reg pressure situation");
-STATISTIC(NumHighLatency,
-          "Number of high latency instructions hoisted");
-STATISTIC(NumCSEed,
-          "Number of hoisted machine instructions CSEed");
-STATISTIC(NumPostRAHoisted,
-          "Number of machine instructions hoisted out of loops post regalloc");
-STATISTIC(NumStoreConst,
-          "Number of stores of const phys reg hoisted out of loops");
-STATISTIC(NumNotHoistedDueToHotness,
-          "Number of instructions not hoisted due to block frequency");
 
 namespace {
   enum HoistResult { NotHoisted = 1, Hoisted = 2, ErasedMI = 4 };
@@ -737,7 +721,6 @@ void MachineLICMImpl::HoistPostRA(MachineInstr *MI, Register Def,
   // important to ensure later passes do not scavenge the def register.
   AddToLiveIns(Def, CurLoop);
 
-  ++NumPostRAHoisted;
   Changed = true;
 }
 
@@ -1286,7 +1269,6 @@ bool MachineLICMImpl::IsProfitableToHoist(MachineInstr &MI,
       continue;
     if (MO.isDef() && HasHighOperandLatency(MI, i, Reg, CurLoop)) {
       LLVM_DEBUG(dbgs() << "Hoist High Latency: " << MI);
-      ++NumHighLatency;
       return true;
     }
   }
@@ -1304,7 +1286,6 @@ bool MachineLICMImpl::IsProfitableToHoist(MachineInstr &MI,
   // high register pressure, then it's safe to proceed.
   if (!CanCauseHighRegPressure(Cost, CheapInstr)) {
     LLVM_DEBUG(dbgs() << "Hoist non-reg-pressure: " << MI);
-    ++NumLowRP;
     return true;
   }
 
@@ -1549,7 +1530,6 @@ bool MachineLICMImpl::EliminateCSE(
     }
 
     MI->eraseFromParent();
-    ++NumCSEed;
     return true;
   }
   return false;
@@ -1590,7 +1570,6 @@ unsigned MachineLICMImpl::Hoist(MachineInstr *MI, MachineBasicBlock *Preheader,
   if ((DisableHoistingToHotterBlocks == UseBFI::All ||
       (DisableHoistingToHotterBlocks == UseBFI::PGO && HasProfileData)) &&
       isTgtHotterThanSrc(SrcBlock, Preheader)) {
-    ++NumNotHoistedDueToHotness;
     return HoistResult::NotHoisted;
   }
   // First check whether we should hoist this instruction.
@@ -1603,11 +1582,6 @@ unsigned MachineLICMImpl::Hoist(MachineInstr *MI, MachineBasicBlock *Preheader,
       return HoistResult::NotHoisted;
     HasExtractHoistableLoad = true;
   }
-
-  // If we have hoisted an instruction that may store, it can only be a constant
-  // store.
-  if (MI->mayStore())
-    NumStoreConst++;
 
   // Now move the instructions to the predecessor, inserting it before any
   // terminator instructions.
@@ -1660,7 +1634,6 @@ unsigned MachineLICMImpl::Hoist(MachineInstr *MI, MachineBasicBlock *Preheader,
     CSEMap[Preheader][Opcode].push_back(MI);
   }
 
-  ++NumHoisted;
   Changed = true;
 
   if (HasCSEDone || HasExtractHoistableLoad)

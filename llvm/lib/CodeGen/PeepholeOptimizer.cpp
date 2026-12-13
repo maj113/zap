@@ -69,7 +69,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -131,15 +130,6 @@ static cl::opt<unsigned> MaxRecurrenceChain(
     "recurrence-chain-limit", cl::Hidden, cl::init(3),
     cl::desc("Maximum length of recurrence chain when evaluating the benefit "
              "of commuting operands"));
-
-STATISTIC(NumReuse, "Number of extension results reused");
-STATISTIC(NumCmps, "Number of compares eliminated");
-STATISTIC(NumImmFold, "Number of move immediate folded");
-STATISTIC(NumLoadFold, "Number of loads folded");
-STATISTIC(NumSelects, "Number of selects optimized");
-STATISTIC(NumUncoalescableCopies, "Number of uncoalescable copies optimized");
-STATISTIC(NumRewrittenCopies, "Number of copies rewritten");
-STATISTIC(NumNAPhysCopies, "Number of non-allocatable physical copies removed");
 
 namespace {
 
@@ -934,7 +924,6 @@ bool PeepholeOptimizer::optimizeExtInstr(
 
       UseMO->setReg(NewVR);
       LLVM_DEBUG(dbgs() << "        to: " << *UseMI);
-      ++NumReuse;
       Changed = true;
     }
   }
@@ -964,7 +953,6 @@ bool PeepholeOptimizer::optimizeCmpInstr(
 
   LLVM_DEBUG(dbgs() << "  -> Successfully optimized compare!\n");
   LocalMIs.erase(&MI);
-  ++NumCmps;
 
   // The eliminated compare may have been the extra use preventing a
   // load from being folded into the flag-setting instruction.
@@ -992,7 +980,6 @@ bool PeepholeOptimizer::optimizeSelect(
     return false;
   LLVM_DEBUG(dbgs() << "Deleting select: " << MI);
   MI.eraseFromParent();
-  ++NumSelects;
   return true;
 }
 
@@ -1274,7 +1261,6 @@ bool PeepholeOptimizer::optimizeCoalescableCopyImpl(Rewriter &&CpyRewriter) {
   // => v0 = COPY v1
   // Currently we haven't seen motivating example for that and we
   // want to avoid untested code.
-  NumRewrittenCopies += Changed;
   return Changed;
 }
 
@@ -1415,7 +1401,6 @@ bool PeepholeOptimizer::optimizeUncoalescableCopy(
   // MI is now dead.
   LLVM_DEBUG(dbgs() << "Deleting uncoalescable copy: " << MI);
   MI.eraseFromParent();
-  ++NumUncoalescableCopies;
   return true;
 }
 
@@ -1463,7 +1448,6 @@ PeepholeOptimizer::foldLoadInto(MachineFunction &MF, MachineInstr &MI,
   MI.eraseFromParent();
   DefMI->eraseFromParent();
   MRI->markUsesInDebugValueAsUndef(FoldReg);
-  ++NumLoadFold;
   return FoldMI;
 }
 
@@ -1505,7 +1489,6 @@ bool PeepholeOptimizer::foldImmediate(
     auto II = ImmDefMIs.find(Reg);
     assert(II != ImmDefMIs.end() && "couldn't find immediate definition");
     if (TII->foldImmediate(MI, *II->second, Reg, MRI)) {
-      ++NumImmFold;
       // foldImmediate can delete ImmDefMI if MI was its only user. If ImmDefMI
       // is not deleted, and we happened to get a same MI, we can delete MI and
       // replace its users.
@@ -1612,7 +1595,6 @@ bool PeepholeOptimizer::foldRedundantNAPhysCopy(
     // Remove the virt->phys copy: we saw the virtual register definition, and
     // the non-allocatable physical register's state hasn't changed since then.
     LLVM_DEBUG(dbgs() << "NAPhysCopy: erasing " << MI);
-    ++NumNAPhysCopies;
     return true;
   }
 

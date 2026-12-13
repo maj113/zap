@@ -21,7 +21,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/Analysis.h"
 #include "llvm/CodeGen/MBFIWrapper.h"
@@ -66,12 +65,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "branch-folder"
-
-STATISTIC(NumDeadBlocks, "Number of dead blocks removed");
-STATISTIC(NumBranchOpts, "Number of branches optimized");
-STATISTIC(NumTailMerge , "Number of block tails merged");
-STATISTIC(NumHoist     , "Number of times common instructions are hoisted");
-STATISTIC(NumTailCalls,  "Number of tail calls optimized");
 
 static cl::opt<cl::boolOrDefault>
     FlagEnableTailMerge("enable-tail-merge",
@@ -430,7 +423,6 @@ void BranchFolder::replaceTailWithBranchTo(MachineBasicBlock::iterator OldInst,
   }
 
   TII->ReplaceTailWithBranchTo(OldInst, &NewDest);
-  ++NumTailMerge;
 }
 
 MachineBasicBlock *BranchFolder::SplitMBBAt(MachineBasicBlock &CurMBB,
@@ -1266,7 +1258,6 @@ bool BranchFolder::OptimizeBranches(MachineFunction &MF) {
         !MBB.isEHPad()) {
       RemoveDeadBlock(&MBB);
       MadeChange = true;
-      ++NumDeadBlocks;
     }
   }
 
@@ -1453,7 +1444,6 @@ ReoptimizeBlock:
       if (PriorTBB != MBB)
         TII->insertBranch(PrevBB, PriorTBB, nullptr, PriorCond, Dl);
       MadeChange = true;
-      ++NumBranchOpts;
       goto ReoptimizeBlock;
     }
 
@@ -1498,7 +1488,6 @@ ReoptimizeBlock:
     if (PriorTBB == MBB && !PriorFBB) {
       TII->removeBranch(PrevBB);
       MadeChange = true;
-      ++NumBranchOpts;
       goto ReoptimizeBlock;
     }
 
@@ -1509,7 +1498,6 @@ ReoptimizeBlock:
       TII->removeBranch(PrevBB);
       TII->insertBranch(PrevBB, PriorTBB, nullptr, PriorCond, Dl);
       MadeChange = true;
-      ++NumBranchOpts;
       goto ReoptimizeBlock;
     }
 
@@ -1523,7 +1511,6 @@ ReoptimizeBlock:
         TII->removeBranch(PrevBB);
         TII->insertBranch(PrevBB, PriorFBB, nullptr, NewPriorCond, Dl);
         MadeChange = true;
-        ++NumBranchOpts;
         goto ReoptimizeBlock;
       }
     }
@@ -1540,7 +1527,6 @@ ReoptimizeBlock:
       TII->removeBranch(PrevBB);
       PrevBB.removeSuccessor(CurTBB);
       MadeChange = true;
-      ++NumBranchOpts;
       goto ReoptimizeBlock;
     }
 
@@ -1580,7 +1566,6 @@ ReoptimizeBlock:
           // Move this block to the end of the function.
           MBB->moveAfter(&MF.back());
           MadeChange = true;
-          ++NumBranchOpts;
           return MadeChange;
         }
       }
@@ -1618,7 +1603,6 @@ ReoptimizeBlock:
         // improving it.
       }
       if (!PredsChanged.empty()) {
-        NumTailCalls += PredsChanged.size();
         for (auto &Pred : PredsChanged)
           Pred->removeSuccessor(MBB);
 
@@ -1640,7 +1624,6 @@ ReoptimizeBlock:
         TII->removeBranch(*MBB);
         TII->insertBranch(*MBB, CurFBB, CurTBB, NewCond, Dl);
         MadeChange = true;
-        ++NumBranchOpts;
         goto ReoptimizeBlock;
       }
     }
@@ -1725,7 +1708,6 @@ ReoptimizeBlock:
                 TII->insertBranch(*PMBB, NewCurTBB, nullptr, NewCurCond,
                                   PrevDl);
                 MadeChange = true;
-                ++NumBranchOpts;
               }
             }
           }
@@ -1734,7 +1716,6 @@ ReoptimizeBlock:
           if (MachineJumpTableInfo *MJTI = MF.getJumpTableInfo())
             MJTI->ReplaceMBBInJumpTables(MBB, CurTBB);
           if (DidChange) {
-            ++NumBranchOpts;
             MadeChange = true;
             if (!HasBranchToSelf) return MadeChange;
           }
@@ -2202,6 +2183,5 @@ bool BranchFolder::HoistCommonCodeInSuccs(MachineBasicBlock *MBB) {
   if (UpdateLiveIns)
     fullyRecomputeLiveIns({TBB, FBB});
 
-  ++NumHoist;
   return true;
 }

@@ -12,7 +12,6 @@
 
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -44,20 +43,6 @@ using namespace llvm;
 using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "select-optimize"
-
-STATISTIC(NumSelectOptAnalyzed,
-          "Number of select groups considered for conversion to branch");
-STATISTIC(NumSelectConvertedExpColdOperand,
-          "Number of select groups converted due to expensive cold operand");
-STATISTIC(NumSelectConvertedHighPred,
-          "Number of select groups converted due to high-predictability");
-STATISTIC(NumSelectUnPred,
-          "Number of select groups not converted due to unpredictability");
-STATISTIC(NumSelectColdBB,
-          "Number of select groups not converted due to cold basic block");
-STATISTIC(NumSelectConvertedLoop,
-          "Number of select groups converted due to loop-level analysis");
-STATISTIC(NumSelectsConverted, "Number of selects converted");
 
 namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
@@ -719,7 +704,6 @@ void SelectOptimizeImpl::convertProfitableSIGroups(SelectGroups &ProfSIGroups) {
       PN->addIncoming(TV, TrueBlock);
       PN->addIncoming(FV, FalseBlock);
       PN->setDebugLoc(SI.getI()->getDebugLoc());
-      ++NumSelectsConverted;
     }
     Instruction *CondBr = IB.CreateCondBr(CondFr, TT, FT, SI.getI());
     if (!ProfcheckDisableMetadataFixes && SelectWithProfile) {
@@ -912,7 +896,6 @@ void SelectOptimizeImpl::collectSelectGroups(BasicBlock &BB,
 void SelectOptimizeImpl::findProfitableSIGroupsBase(
     SelectGroups &SIGroups, SelectGroups &ProfSIGroups) {
   for (SelectGroup &ASI : SIGroups) {
-    ++NumSelectOptAnalyzed;
     if (isConvertToBranchProfitableBase(ASI))
       ProfSIGroups.push_back(ASI);
   }
@@ -926,7 +909,6 @@ static void EmitAndPrintRemark(OptimizationRemarkEmitter *ORE,
 
 void SelectOptimizeImpl::findProfitableSIGroupsInnerLoops(
     const Loop *L, SelectGroups &SIGroups, SelectGroups &ProfSIGroups) {
-  NumSelectOptAnalyzed += SIGroups.size();
   // For each select group in an inner-most loop,
   // a branch is more preferable than a select/conditional-move if:
   // i) conversion to branches for all the select groups of the loop satisfies
@@ -961,7 +943,6 @@ void SelectOptimizeImpl::findProfitableSIGroupsInnerLoops(
          << BranchCost.toString() << ", SelectCost=" << SelectCost.toString()
          << ". ";
       EmitAndPrintRemark(ORE, OR);
-      ++NumSelectConvertedLoop;
       ProfSIGroups.push_back(ASI);
     } else {
       OptimizationRemarkMissed ORmiss(DEBUG_TYPE, "SelectOpti",
@@ -984,7 +965,6 @@ bool SelectOptimizeImpl::isConvertToBranchProfitableBase(
 
   // Skip cold basic blocks. Better to optimize for size for cold blocks.
   if (PSI->isColdBlock(SI.getI()->getParent(), BFI)) {
-    ++NumSelectColdBB;
     ORmiss << "Not converted to branch because of cold basic block. ";
     EmitAndPrintRemark(ORE, ORmiss);
     return false;
@@ -992,7 +972,6 @@ bool SelectOptimizeImpl::isConvertToBranchProfitableBase(
 
   // If unpredictable, branch form is less profitable.
   if (SI.getI()->getMetadata(LLVMContext::MD_unpredictable)) {
-    ++NumSelectUnPred;
     ORmiss << "Not converted to branch because of unpredictable branch. ";
     EmitAndPrintRemark(ORE, ORmiss);
     return false;
@@ -1001,7 +980,6 @@ bool SelectOptimizeImpl::isConvertToBranchProfitableBase(
   // If highly predictable, branch form is more profitable, unless a
   // predictable select is inexpensive in the target architecture.
   if (isSelectHighlyPredictable(SI) && TLI->isPredictableSelectExpensive()) {
-    ++NumSelectConvertedHighPred;
     OR << "Converted to branch because of highly predictable branch. ";
     EmitAndPrintRemark(ORE, OR);
     return true;
@@ -1010,7 +988,6 @@ bool SelectOptimizeImpl::isConvertToBranchProfitableBase(
   // Look for expensive instructions in the cold operand's (if any) dependence
   // slice of any of the selects in the group.
   if (hasExpensiveColdOperand(ASI)) {
-    ++NumSelectConvertedExpColdOperand;
     OR << "Converted to branch because of expensive cold operand.";
     EmitAndPrintRemark(ORE, OR);
     return true;

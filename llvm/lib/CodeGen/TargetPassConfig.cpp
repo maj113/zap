@@ -909,9 +909,5 @@ void TargetPassConfig::addMachineLateOptimization() {
 
 /// Add standard basic block placement passes.
 void TargetPassConfig::addBlockPlacement() {
-  if (addPass(&MachineBlockPlacementID)) {
-    // Run a separate pass to collect block placement statistics.
-    if (Opts.enable_block_placement_stats)
-      addPass(&MachineBlockPlacementStatsID);
-  }
+  addPass(&MachineBlockPlacementID);
 }

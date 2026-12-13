@@ -119,8 +119,6 @@ defm : BoolField<"disable-ssc", "false",
   "Disable Stack Slot Coloring">;
 defm : BoolField<"disable-tail-duplicate", "false",
   "Disable tail duplication">;
-defm : BoolField<"enable-block-placement-stats", "false",
-  "Collect probability-driven block placement stats">;
 // -fast-isel selects FastISel at any optimization level, and -fast-isel=0
 // disables it at -O0, where it is used by default.
 defm : OptionalBoolField<"fast-isel",

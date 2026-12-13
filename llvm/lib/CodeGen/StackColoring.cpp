@@ -25,7 +25,6 @@
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -90,12 +89,6 @@ static cl::opt<bool>
 LifetimeStartOnFirstUse("stackcoloring-lifetime-start-on-first-use",
         cl::init(true), cl::Hidden,
         cl::desc("Treat stack lifetimes as starting on first use, not on START marker."));
-
-
-STATISTIC(NumMarkerSeen,  "Number of lifetime markers found.");
-STATISTIC(StackSpaceSaved, "Number of bytes saved due to merging slots.");
-STATISTIC(StackSlotMerged, "Number of stack slot merged.");
-STATISTIC(EscapedAllocas, "Number of allocas that escaped the lifetime region");
 
 //===----------------------------------------------------------------------===//
 //                           StackColoring Pass
@@ -787,8 +780,6 @@ unsigned StackColoring::collectMarkers(unsigned NumSlot) {
     }
   }
 
-  // Update statistics.
-  NumMarkerSeen += MarkersFound;
   return MarkersFound;
 }
 
@@ -1190,7 +1181,6 @@ void StackColoring::removeInvalidSlotRanges() {
         if (Interval->find(Index) == Interval->end()) {
           Interval->clear();
           LLVM_DEBUG(dbgs() << "Invalidating range #" << Slot << "\n");
-          EscapedAllocas++;
         }
       }
     }
@@ -1376,9 +1366,6 @@ bool StackColoring::run(MachineFunction &Func, bool OnlyRemoveMarkers) {
     }
   }// While changed.
 
-  // Record statistics.
-  StackSpaceSaved += ReducedSize;
-  StackSlotMerged += RemovedSlots;
   LLVM_DEBUG(dbgs() << "Merge " << RemovedSlots << " slots. Saved "
                     << ReducedSize << " bytes\n");
 

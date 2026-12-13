@@ -53,7 +53,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -78,11 +77,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-cp"
 
-STATISTIC(NumDeletes, "Number of dead copies deleted");
-STATISTIC(NumCopyForwards, "Number of copy uses forwarded");
-STATISTIC(NumCopyBackwardPropagated, "Number of copy defs backward propagated");
-STATISTIC(SpillageChainsLength, "Length of spillage chains");
-STATISTIC(NumSpillageChains, "Number of spillage chains");
 DEBUG_COUNTER(FwdCounter, "machine-cp-fwd",
               "Controls which register COPYs are forwarded");
 
@@ -668,7 +662,6 @@ bool MachineCopyPropagation::eraseIfRedundant(MachineInstr &Copy,
 
   Copy.eraseFromParent();
   Changed = true;
-  ++NumDeletes;
   return true;
 }
 
@@ -917,7 +910,6 @@ void MachineCopyPropagation::forwardUses(MachineInstr &MI) {
          make_range(Copy->getIterator(), std::next(MI.getIterator())))
       KMI.clearRegisterKills(CopySrc, TRI);
 
-    ++NumCopyForwards;
     Changed = true;
   }
 }
@@ -1058,7 +1050,6 @@ void MachineCopyPropagation::forwardCopyPropagateBlock(MachineBasicBlock &MBB) {
 
         MaybeDead->eraseFromParent();
         Changed = true;
-        ++NumDeletes;
       }
     }
 
@@ -1103,7 +1094,6 @@ void MachineCopyPropagation::forwardCopyPropagateBlock(MachineBasicBlock &MBB) {
 
       MaybeDead->eraseFromParent();
       Changed = true;
-      ++NumDeletes;
     }
   }
 
@@ -1176,7 +1166,6 @@ void MachineCopyPropagation::propagateDefs(MachineInstr &MI) {
     LLVM_DEBUG(dbgs() << "MCP: After replacement: " << MI << "\n");
     MaybeDeadCopies.insert(Copy);
     Changed = true;
-    ++NumCopyBackwardPropagated;
   }
 }
 
@@ -1254,7 +1243,6 @@ void MachineCopyPropagation::backwardCopyPropagateBlock(
 
     MRI->updateDbgUsersToReg(Src, Dst, MaybeDeadDbgUsers);
     Copy->eraseFromParent();
-    ++NumDeletes;
   }
 
   MaybeDeadCopies.clear();
@@ -1389,8 +1377,6 @@ void MachineCopyPropagation::eliminateSpillageCopies(MachineBasicBlock &MBB) {
                                  getDstMCReg(OuterMostReloadCopy)))
           return;
 
-        SpillageChainsLength += SC.size() + RC.size();
-        NumSpillageChains += 1;
         UpdateReg(SC[0], InnerMostSpillCopy.Destination,
                   OuterMostSpillCopy.Source);
         UpdateReg(RC[0], InnerMostReloadCopy.Source,
@@ -1399,7 +1385,6 @@ void MachineCopyPropagation::eliminateSpillageCopies(MachineBasicBlock &MBB) {
         for (size_t I = 1; I < SC.size() - 1; ++I) {
           SC[I]->eraseFromParent();
           RC[I]->eraseFromParent();
-          NumDeletes += 2;
         }
       };
 

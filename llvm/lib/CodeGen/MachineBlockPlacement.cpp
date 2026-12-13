@@ -31,7 +31,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BlockFrequencyInfoImpl.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
@@ -77,13 +76,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "block-placement"
-
-STATISTIC(NumCondBranches, "Number of conditional branches");
-STATISTIC(NumUncondBranches, "Number of unconditional branches");
-STATISTIC(CondBranchTakenFreq,
-          "Potential frequency of taking conditional branches");
-STATISTIC(UncondBranchTakenFreq,
-          "Potential frequency of taking unconditional branches");
 
 static cl::opt<unsigned> AlignAllBlock(
     "align-all-blocks",
@@ -3801,86 +3793,4 @@ void MachineBlockPlacement::createCFGChainExtTsp() {
       continue; // Ignore head of the chain
     FunctionChain->merge(&MBB, nullptr);
   }
-}
-
-namespace {
-
-/// A pass to compute block placement statistics.
-///
-/// A separate pass to compute interesting statistics for evaluating block
-/// placement. This is separate from the actual placement pass so that they can
-/// be computed in the absence of any placement transformations or when using
-/// alternative placement strategies.
-class MachineBlockPlacementStats {
-  /// A handle to the branch probability pass.
-  const MachineBranchProbabilityInfo *MBPI;
-
-  /// A handle to the function-wide block frequency pass.
-  const MachineBlockFrequencyInfo *MBFI;
-
-public:
-  MachineBlockPlacementStats(const MachineBranchProbabilityInfo *MBPI,
-                             const MachineBlockFrequencyInfo *MBFI)
-      : MBPI(MBPI), MBFI(MBFI) {}
-  bool run(MachineFunction &MF);
-};
-
-class MachineBlockPlacementStatsLegacy : public MachineFunctionPass {
-public:
-  static char ID; // Pass identification, replacement for typeid
-
-  MachineBlockPlacementStatsLegacy() : MachineFunctionPass(ID) {}
-
-  bool runOnMachineFunction(MachineFunction &F) override {
-    auto *MBPI =
-        &getAnalysis<MachineBranchProbabilityInfoWrapperPass>().getMBPI();
-    auto *MBFI = &getAnalysis<MachineBlockFrequencyInfoWrapperPass>().getMBFI();
-    return MachineBlockPlacementStats(MBPI, MBFI).run(F);
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<MachineBranchProbabilityInfoWrapperPass>();
-    AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();
-    AU.setPreservesAll();
-    MachineFunctionPass::getAnalysisUsage(AU);
-  }
-};
-
-} // end anonymous namespace
-
-char MachineBlockPlacementStatsLegacy::ID = 0;
-
-char &llvm::MachineBlockPlacementStatsID = MachineBlockPlacementStatsLegacy::ID;
-
-INITIALIZE_PASS_BEGIN(MachineBlockPlacementStatsLegacy, "block-placement-stats",
-                      "Basic Block Placement Stats", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
-INITIALIZE_PASS_END(MachineBlockPlacementStatsLegacy, "block-placement-stats",
-                    "Basic Block Placement Stats", false, false)
-
-bool MachineBlockPlacementStats::run(MachineFunction &F) {
-  // Check for single-block functions and skip them.
-  if (std::next(F.begin()) == F.end())
-    return false;
-
-  for (MachineBasicBlock &MBB : F) {
-    BlockFrequency BlockFreq = MBFI->getBlockFreq(&MBB);
-    Statistic &NumBranches =
-        (MBB.succ_size() > 1) ? NumCondBranches : NumUncondBranches;
-    Statistic &BranchTakenFreq =
-        (MBB.succ_size() > 1) ? CondBranchTakenFreq : UncondBranchTakenFreq;
-    for (MachineBasicBlock *Succ : MBB.successors()) {
-      // Skip if this successor is a fallthrough.
-      if (MBB.isLayoutSuccessor(Succ))
-        continue;
-
-      BlockFrequency EdgeFreq =
-          BlockFreq * MBPI->getEdgeProbability(&MBB, Succ);
-      ++NumBranches;
-      BranchTakenFreq += EdgeFreq.getFrequency();
-    }
-  }
-
-  return false;
 }

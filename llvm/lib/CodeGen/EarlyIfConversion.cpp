@@ -20,7 +20,6 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SparseSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
@@ -81,16 +80,6 @@ static cl::opt<unsigned> ColdEdgeThreshold(
     "early-ifcvt-cold-edge-threshold", cl::Hidden, cl::init(1),
     cl::desc("Cold edge probability threshold in percent for using no "
              "critical-path extension budget (0 disables the threshold)"));
-
-STATISTIC(NumDiamondsSeen,  "Number of diamonds");
-STATISTIC(NumDiamondsConv,  "Number of diamonds converted");
-STATISTIC(NumTrianglesSeen, "Number of triangles");
-STATISTIC(NumTrianglesConv, "Number of triangles converted");
-STATISTIC(NumDataDependant,
-          "Number of data dependent conditional branches encountered");
-STATISTIC(NumLikelyBiased, "Number of branches with a hot path encountered");
-STATISTIC(NumStronglyBiased,
-          "Number of branches with reduced critical-path budget");
 
 //===----------------------------------------------------------------------===//
 //                                 SSAIfConv
@@ -495,10 +484,6 @@ bool SSAIfConv::canConvertIf(MachineBasicBlock *MBB) {
   if (!findInsertionPoint())
     return false;
 
-  if (isTriangle())
-    ++NumTrianglesSeen;
-  else
-    ++NumDiamondsSeen;
   return true;
 }
 
@@ -623,12 +608,6 @@ void SSAIfConv::rewritePHIOperands() {
 ///
 void SSAIfConv::convertIf(SmallVectorImpl<MachineBasicBlock *> &RemoveBlocks) {
   assert(Head && Tail && TBB && FBB && "Call canConvertIf first.");
-
-  // Update statistics.
-  if (isTriangle())
-    ++NumTrianglesConv;
-  else
-    ++NumDiamondsConv;
 
   // Move all instructions into Head, except for the terminators.
   if (TBB != Tail)
@@ -1013,7 +992,6 @@ bool EarlyIfConverter::isConditionDataDependent() {
   auto TBBProb = MBPI.getEdgeProbability(IfConv.Head, IfConv.TBB);
   auto FBBProb = MBPI.getEdgeProbability(IfConv.Head, IfConv.FBB);
   if (TBBProb != FBBProb) {
-    ++NumLikelyBiased;
     return false;
   }
 
@@ -1021,7 +999,6 @@ bool EarlyIfConverter::isConditionDataDependent() {
   // from memory, starting by the ConditionDef itself and walking up the use-def
   // chain.
   if (doOperandsComeFromMemory(MBP.ConditionDef)) {
-    ++NumDataDependant;
     return true;
   }
 
@@ -1115,7 +1092,6 @@ bool EarlyIfConverter::shouldConvertIf() {
       ColdProb < BranchProbability(ColdEdgePercent, 100);
   if (StronglyBiased) {
     CritLimit = 0;
-    ++NumStronglyBiased;
   }
 
   MachineBasicBlock &MBB = *IfConv.Head;
