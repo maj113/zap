@@ -53,6 +53,7 @@
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Sema/AnalysisBasedWarnings.h"
 #include "clang/Sema/Attr.h"
+#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/CleanupInfo.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/ExternalSemaSource.h"
@@ -61,8 +62,12 @@
 #include "clang/Sema/ParsedAttr.h"
 #include "clang/Sema/Redeclaration.h"
 #include "clang/Sema/Scope.h"
+#include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaBase.h"
 #include "clang/Sema/SemaConcept.h"
+#include "clang/Sema/SemaPseudoObject.h"
+#include "clang/Sema/SemaSwift.h"
+#include "clang/Sema/SemaX86.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "clang/Sema/Weak.h"
 #include "llvm/ADT/APInt.h"
@@ -121,7 +126,6 @@ class ASTReader;
 class ASTWriter;
 class CXXBasePath;
 class CXXBasePaths;
-class CXXFieldCollector;
 enum class ComparisonCategoryType : unsigned char;
 class ConstraintSatisfaction;
 class DarwinSDKInfo;
@@ -153,11 +157,7 @@ enum OverloadCandidateRewriteKind : unsigned;
 class OverloadCandidateSet;
 class Preprocessor;
 struct ResolvedAllocation;
-class SemaARM;
 class SemaObjC;
-class SemaPseudoObject;
-class SemaSwift;
-class SemaX86;
 class StandardConversionSequence;
 class TemplateArgument;
 class TemplateArgumentLoc;
@@ -973,8 +973,6 @@ public:
   PopFunctionScopeInfo(const sema::AnalysisBasedWarnings::Policy *WP = nullptr,
                        Decl *D = nullptr, QualType BlockType = QualType());
 
-  sema::FunctionScopeInfo *getEnclosingFunction() const;
-
   void setFunctionHasBranchIntoScope();
   void setFunctionHasBranchProtectedScope();
   void setFunctionHasIndirectGoto();
@@ -1097,13 +1095,6 @@ public:
   /// Warn when implicitly changing function effects.
   void diagnoseFunctionEffectConversion(QualType DstType, QualType SrcType,
                                         SourceLocation Loc);
-
-  /// makeUnavailableInSystemHeader - There is an error in the current
-  /// context.  If we're still in a system header, and we can plausibly
-  /// make the relevant declaration unavailable instead of erroring, do
-  /// so and return true.
-  bool makeUnavailableInSystemHeader(SourceLocation loc,
-                                     UnavailableAttr::ImplicitReason reason);
 
   /// Retrieve a suitable printing policy for diagnostics.
   PrintingPolicy getPrintingPolicy() const {
@@ -1330,30 +1321,18 @@ public:
   /// CurContext - This is the current declaration context of parsing.
   DeclContext *CurContext;
 
-  SemaARM &ARM() {
-    assert(ARMPtr);
-    return *ARMPtr;
-  }
+  SemaARM &ARM() { return ARMSema; }
 
   SemaObjC &ObjC() {
     assert(ObjCPtr);
     return *ObjCPtr;
   }
 
-  SemaPseudoObject &PseudoObject() {
-    assert(PseudoObjectPtr);
-    return *PseudoObjectPtr;
-  }
+  SemaPseudoObject &PseudoObject() { return PseudoObjectSema; }
 
-  SemaSwift &Swift() {
-    assert(SwiftPtr);
-    return *SwiftPtr;
-  }
+  SemaSwift &Swift() { return SwiftSema; }
 
-  SemaX86 &X86() {
-    assert(X86Ptr);
-    return *X86Ptr;
-  }
+  SemaX86 &X86() { return X86Sema; }
 
   /// Source of additional semantic information.
   IntrusiveRefCntPtr<ExternalSemaSource> ExternalSource;
@@ -1387,11 +1366,11 @@ private:
 
   mutable IdentifierInfo *Ident_super;
 
-  std::unique_ptr<SemaARM> ARMPtr;
+  SemaARM ARMSema;
   std::unique_ptr<SemaObjC> ObjCPtr;
-  std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
-  std::unique_ptr<SemaSwift> SwiftPtr;
-  std::unique_ptr<SemaX86> X86Ptr;
+  SemaPseudoObject PseudoObjectSema;
+  SemaSwift SwiftSema;
+  SemaX86 X86Sema;
 
   ///@}
 
@@ -1497,26 +1476,6 @@ public:
 
   /// Checks access to all the declarations in the given result set.
   void CheckLookupAccess(const LookupResult &R);
-
-  /// Checks access to Target from the given class. The check will take access
-  /// specifiers into account, but no member access expressions and such.
-  ///
-  /// \param Target the declaration to check if it can be accessed
-  /// \param NamingClass the class in which the lookup was started.
-  /// \param BaseType type of the left side of member access expression.
-  ///        \p BaseType and \p NamingClass are used for C++ access control.
-  ///        Depending on the lookup case, they should be set to the following:
-  ///        - lhs.target (member access without a qualifier):
-  ///          \p BaseType and \p NamingClass are both the type of 'lhs'.
-  ///        - lhs.X::target (member access with a qualifier):
-  ///          BaseType is the type of 'lhs', NamingClass is 'X'
-  ///        - X::target (qualified lookup without member access):
-  ///          BaseType is null, NamingClass is 'X'.
-  ///        - target (unqualified lookup).
-  ///          BaseType is null, NamingClass is the parent class of 'target'.
-  /// \return true if the Target is accessible from the Class, false otherwise.
-  bool IsSimplyAccessible(NamedDecl *Decl, CXXRecordDecl *NamingClass,
-                          QualType BaseType);
 
   /// Is the given member accessible for the purposes of deciding whether to
   /// define a special member function as deleted?
@@ -2821,8 +2780,7 @@ private:
                                    Expr *Init);
 
   /// A map from magic value to type information.
-  std::unique_ptr<llvm::DenseMap<TypeTagMagicValue, TypeTagData>>
-      TypeTagForDatatypeMagicValues;
+  llvm::DenseMap<TypeTagMagicValue, TypeTagData> TypeTagForDatatypeMagicValues;
 
   /// Peform checks on a call of a function with argument_with_type_tag
   /// or pointer_with_type_tag attributes.
@@ -4564,9 +4522,8 @@ public:
   bool checkUInt32Argument(const AttrInfo &AI, const Expr *Expr, uint32_t &Val,
                            unsigned Idx = UINT_MAX,
                            bool StrictlyUnsigned = false) {
-    std::optional<llvm::APSInt> I = llvm::APSInt(32);
-    if (Expr->isTypeDependent() ||
-        !(I = Expr->getIntegerConstantExpr(Context))) {
+    llvm::APSInt I(32);
+    if (Expr->isTypeDependent() || !Expr->getIntegerConstantExpr(I, Context)) {
       if (Idx != UINT_MAX)
         Diag(getAttrLoc(AI), diag::err_attribute_argument_n_type)
             << &AI << Idx << AANT_ArgumentIntegerConstant
@@ -4577,19 +4534,19 @@ public:
       return false;
     }
 
-    if (!I->isIntN(32)) {
+    if (!I.isIntN(32)) {
       Diag(Expr->getExprLoc(), diag::err_ice_too_large)
-          << toString(*I, 10, false) << 32 << /* Unsigned */ 1;
+          << toString(I, 10, false) << 32 << /* Unsigned */ 1;
       return false;
     }
 
-    if (StrictlyUnsigned && I->isSigned() && I->isNegative()) {
+    if (StrictlyUnsigned && I.isSigned() && I.isNegative()) {
       Diag(getAttrLoc(AI), diag::err_attribute_requires_positive_integer)
           << &AI << /*non-negative*/ 1;
       return false;
     }
 
-    Val = (uint32_t)I->getZExtValue();
+    Val = (uint32_t)I.getZExtValue();
     return true;
   }
 
@@ -4866,9 +4823,9 @@ public:
     unsigned NumParams =
         HP ? getFunctionOrMethodNumParams(D, /*IncludeThis=*/true) : 0;
 
-    std::optional<llvm::APSInt> IdxInt;
+    llvm::APSInt IdxInt;
     if (IdxExpr->isTypeDependent() ||
-        !(IdxInt = IdxExpr->getIntegerConstantExpr(Context))) {
+        !IdxExpr->getIntegerConstantExpr(IdxInt, Context)) {
       Diag(getAttrLoc(AI), diag::err_attribute_argument_n_type)
           << &AI << AttrArgNum << AANT_ArgumentIntegerConstant
           << IdxExpr->getSourceRange();
@@ -4876,7 +4833,7 @@ public:
     }
 
     constexpr unsigned Limit = 1 << ParamIdx::IdxBitWidth;
-    unsigned IdxSource = IdxInt->getLimitedValue(Limit);
+    unsigned IdxSource = IdxInt.getLimitedValue(Limit);
     if (IdxSource < 1 || IdxSource == Limit ||
         ((!IV || !CanIndexVariadicArguments) && IdxSource > NumParams)) {
       Diag(getAttrLoc(AI), diag::err_attribute_argument_out_of_bounds)
@@ -6167,7 +6124,7 @@ public:
   SmallVector<InventedTemplateParameterInfo, 4> InventedParameterInfos;
 
   /// FieldCollector - Collects CXXFieldDecls during parsing of C++ classes.
-  std::unique_ptr<CXXFieldCollector> FieldCollector;
+  CXXFieldCollector FieldCollector;
 
   typedef llvm::SmallSetVector<const NamedDecl *, 16> NamedDeclSetType;
   /// Set containing all declared private fields that are not used.
@@ -6178,7 +6135,7 @@ public:
   /// PureVirtualClassDiagSet - a set of class declarations which we have
   /// emitted a list of pure virtual functions. Used to prevent emitting the
   /// same list more than once.
-  std::unique_ptr<RecordDeclSetTy> PureVirtualClassDiagSet;
+  RecordDeclSetTy PureVirtualClassDiagSet;
 
   typedef LazyVector<CXXConstructorDecl *,
                      &ExternalSemaSource::ReadDelegatingConstructors, 2, 2>
@@ -7458,10 +7415,9 @@ public:
                     bool IsConstexpr)
         : ConditionVar(ConditionVar), Condition(Condition), Invalid(false) {
       if (IsConstexpr && Condition.get()) {
-        if (std::optional<llvm::APSInt> Val =
-                Condition.get()->getIntegerConstantExpr(S.Context)) {
-          KnownValue = !!(*Val);
-        }
+        llvm::APSInt Val;
+        if (Condition.get()->getIntegerConstantExpr(Val, S.Context))
+          KnownValue = !!Val;
       }
     }
     explicit ConditionResult(bool Invalid)
@@ -8133,9 +8089,6 @@ public:
 
   /// ActOnCXXBoolLiteral - Parse {true,false} literals.
   ExprResult ActOnCXXBoolLiteral(SourceLocation OpLoc, tok::TokenKind Kind);
-
-  /// Build a boolean-typed literal expression.
-  ExprResult BuildBoolLiteral(SourceLocation Loc, bool Value);
 
   /// ActOnCXXNullPtrLiteral - Parse 'nullptr'.
   ExprResult ActOnCXXNullPtrLiteral(SourceLocation Loc);
@@ -9910,15 +9863,6 @@ public:
       OverloadCandidateParamOrder PO = {},
       bool AggregateCandidateDeduction = false, bool StrictPackMatch = false);
 
-  /// Add all of the function declarations in the given function set to
-  /// the overload candidate set.
-  void AddFunctionCandidates(
-      const UnresolvedSetImpl &Functions, ArrayRef<Expr *> Args,
-      OverloadCandidateSet &CandidateSet,
-      TemplateArgumentListInfo *ExplicitTemplateArgs = nullptr,
-      bool SuppressUserConversions = false, bool PartialOverloading = false,
-      bool FirstArgumentIsBase = false);
-
   /// AddMethodCandidate - Adds a named decl (which is some kind of
   /// method) as a method candidate to the given overload set.
   void AddMethodCandidate(DeclAccessPair FoundDecl, QualType ObjectType,
@@ -10715,8 +10659,6 @@ public:
                                         bool IsIfExists, CXXScopeSpec &SS,
                                         UnqualifiedId &Name, Stmt *Nested);
 
-  void ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
-                                CapturedRegionKind Kind, unsigned NumParams);
   typedef std::pair<StringRef, QualType> CapturedParamNameType;
   void ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
                                 CapturedRegionKind Kind,
@@ -15132,10 +15074,11 @@ private:
   ///@{
 
 public:
-  /// Get a string to suggest for zero-initialization of a type.
-  std::string getFixItZeroInitializerForType(QualType T,
-                                             SourceLocation Loc) const;
-  std::string getFixItZeroLiteralForType(QualType T, SourceLocation Loc) const;
+  /// Get a string to suggest for zero-initialization of a type. The result
+  /// is a string literal.
+  StringRef getFixItZeroInitializerForType(QualType T,
+                                           SourceLocation Loc) const;
+  StringRef getFixItZeroLiteralForType(QualType T, SourceLocation Loc) const;
 
   ///@}
 

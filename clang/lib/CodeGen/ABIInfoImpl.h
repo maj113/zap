@@ -132,10 +132,6 @@ const Type *isSingleElementRecord(QualType T, ASTContext &Context);
 Address EmitVAArgInstr(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
                        const ABIArgInfo &AI);
 
-bool isSIMDVectorType(ASTContext &Context, QualType Ty);
-
-bool isRecordWithSIMDVectorType(ASTContext &Context, QualType Ty);
-
 } // namespace clang::CodeGen
 
 #endif // LLVM_CLANG_LIB_CODEGEN_ABIINFOIMPL_H

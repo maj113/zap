@@ -1956,8 +1956,10 @@ void ThreadSafetyAnalyzer::warnIfMutexNotHeld(
     // Negative capabilities act like locks excluded
     const FactEntry *LDat = FSet.findLock(FactMan, !Cp);
     if (LDat) {
-      Handler.handleFunExcludesLock(Cp.getKind(), D->getNameAsString(),
-                                    (!Cp).toString(), Loc);
+      SmallString<32> FunName;
+      llvm::raw_svector_ostream(FunName) << D->getDeclName();
+      Handler.handleFunExcludesLock(Cp.getKind(), FunName, (!Cp).toString(),
+                                    Loc);
       return;
     }
 
@@ -2044,8 +2046,9 @@ void ThreadSafetyAnalyzer::warnIfMutexHeld(const FactSet &FSet,
 
   const FactEntry *LDat = FSet.findLock(FactMan, Cp);
   if (LDat) {
-    Handler.handleFunExcludesLock(Cp.getKind(), D->getNameAsString(),
-                                  Cp.toString(), Loc);
+    SmallString<32> FunName;
+    llvm::raw_svector_ostream(FunName) << D->getDeclName();
+    Handler.handleFunExcludesLock(Cp.getKind(), FunName, Cp.toString(), Loc);
   }
 }
 

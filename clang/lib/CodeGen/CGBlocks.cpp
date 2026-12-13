@@ -2194,9 +2194,10 @@ const BlockByrefInfo &CodeGenFunction::getBlockByrefInfo(const VarDecl *D) {
   }
   types.push_back(varTy);
 
-  llvm::StructType *byrefType = llvm::StructType::create(
-      getLLVMContext(), types, "struct.__block_byref_" + D->getNameAsString(),
-      packed);
+  SmallString<64> ByrefName("struct.__block_byref_");
+  llvm::raw_svector_ostream(ByrefName) << D->getDeclName();
+  llvm::StructType *byrefType =
+      llvm::StructType::create(getLLVMContext(), types, ByrefName, packed);
 
   BlockByrefInfo info;
   info.Type = byrefType;

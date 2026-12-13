@@ -33,7 +33,6 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/LiteralSupport.h"
 #include "clang/Lex/Preprocessor.h"
-#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Initialization.h"
@@ -2810,10 +2809,11 @@ CXXBaseSpecifier *Sema::CheckBaseSpecifier(CXXRecordDecl *Class,
     }
 
     if (BaseType.hasQualifiers()) {
-      std::string Quals =
-          BaseType.getQualifiers().getAsString(Context.getPrintingPolicy());
+      SmallString<32> Quals;
+      llvm::raw_svector_ostream QualsOS(Quals);
+      BaseType.getQualifiers().print(QualsOS, Context.getPrintingPolicy());
       Diag(BaseLoc, diag::warn_qual_base_type)
-          << Quals << llvm::count(Quals, ' ') + 1 << BaseType;
+          << Quals.str() << llvm::count(Quals, ' ') + 1 << BaseType;
       Diag(BaseLoc, diag::note_base_class_specified_here) << BaseType;
     }
 
@@ -3255,11 +3255,11 @@ std::string Sema::getAmbiguousPathsDisplayString(CXXBasePaths &Paths) {
     if (DisplayedPaths.insert(Path.back().SubobjectNumber).second) {
       // We haven't displayed a path to this particular base
       // class subobject yet.
-      PathDisplayStr += "\n    ";
-      PathDisplayStr += QualType(Context.getCanonicalTagType(Paths.getOrigin()))
-                            .getAsString();
+      llvm::raw_string_ostream PathOS(PathDisplayStr);
+      PathOS << "\n    "
+             << QualType(Context.getCanonicalTagType(Paths.getOrigin()));
       for (const CXXBasePathElement &Element : Path)
-        PathDisplayStr += " -> " + Element.Base->getType().getAsString();
+        PathOS << " -> " << Element.Base->getType();
     }
   }
 
@@ -3757,7 +3757,7 @@ Sema::ActOnCXXMemberDeclarator(Scope *S, AccessSpecifier AS, Declarator &D,
 
   if (isInstField) {
     FieldDecl *FD = cast<FieldDecl>(Member);
-    FieldCollector->Add(FD);
+    FieldCollector.Add(FD);
 
     if (!Diags.isIgnored(diag::warn_unused_private_field, FD->getLocation()) &&
         IsUnusedPrivateField(FD)) {
@@ -6074,7 +6074,7 @@ bool Sema::RequireNonAbstractType(SourceLocation Loc, QualType T,
 void Sema::DiagnoseAbstractType(const CXXRecordDecl *RD) {
   // Check if we've already emitted the list of pure virtual functions
   // for this class.
-  if (PureVirtualClassDiagSet && PureVirtualClassDiagSet->count(RD))
+  if (PureVirtualClassDiagSet.count(RD))
     return;
 
   // If the diagnostic is suppressed, don't emit the notes. We're only
@@ -6112,9 +6112,7 @@ void Sema::DiagnoseAbstractType(const CXXRecordDecl *RD) {
     }
   }
 
-  if (!PureVirtualClassDiagSet)
-    PureVirtualClassDiagSet.reset(new RecordDeclSetTy);
-  PureVirtualClassDiagSet->insert(RD);
+  PureVirtualClassDiagSet.insert(RD);
 }
 
 namespace {
@@ -11212,8 +11210,8 @@ void Sema::ActOnFinishCXXMemberSpecification(
   ActOnFields(S, RLoc, TagDecl,
               llvm::ArrayRef(
                   // strict aliasing violation!
-                  reinterpret_cast<Decl **>(FieldCollector->getCurFields()),
-                  FieldCollector->getCurNumFields()),
+                  reinterpret_cast<Decl **>(FieldCollector.getCurFields()),
+                  FieldCollector.getCurNumFields()),
               LBrac, RBrac, AttrList);
 
   CheckCompletedCXXClass(S, cast<CXXRecordDecl>(TagDecl));
@@ -12970,9 +12968,11 @@ static bool TryNamespaceTypoCorrection(Sema &S, LookupResult &R, Scope *Sc,
         Corrected.requiresImport()) {
       DiagnoseInvisibleNamespace(Corrected, S);
     } else if (DeclContext *DC = S.computeDeclContext(SS, false)) {
-      std::string CorrectedStr(Corrected.getAsString(S.getLangOpts()));
-      bool DroppedSpecifier =
-          Corrected.WillReplaceSpecifier() && Ident->getName() == CorrectedStr;
+      SmallString<32> CorrectedStr;
+      llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+      Corrected.print(CorrectedOS, S.getLangOpts());
+      bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                              Ident->getName() == CorrectedStr.str();
       S.diagnoseTypo(Corrected,
                      S.PDiag(diag::err_using_directive_member_suggest)
                        << Ident << DC << DroppedSpecifier << SS.getRange(),
@@ -14084,19 +14084,20 @@ bool Sema::CheckUsingDeclQualifier(SourceLocation UsingLoc, bool HasTypename,
       } else if (R->getAsSingle<TypeDecl>()) {
         if (getLangOpts().CPlusPlus11) {
           // Convert 'using X::Y;' to 'using Y = X::Y;'.
+          SmallString<32> Code;
+          llvm::raw_svector_ostream(Code) << NameInfo.getName() << " = ";
           Diag(SS.getBeginLoc(), diag::note_using_decl_class_member_workaround)
               << diag::MemClassWorkaround::AliasDecl
-              << FixItHint::CreateInsertion(SS.getBeginLoc(),
-                                            NameInfo.getName().getAsString() +
-                                                " = ");
+              << FixItHint::CreateInsertion(SS.getBeginLoc(), Code);
         } else {
           // Convert 'using X::Y;' to 'typedef X::Y Y;'.
           SourceLocation InsertLoc = getLocForEndOfToken(NameInfo.getEndLoc());
+          SmallString<32> Code;
+          llvm::raw_svector_ostream(Code) << " " << NameInfo.getName();
           Diag(InsertLoc, diag::note_using_decl_class_member_workaround)
               << diag::MemClassWorkaround::TypedefDecl
               << FixItHint::CreateReplacement(UsingLoc, "typedef")
-              << FixItHint::CreateInsertion(
-                     InsertLoc, " " + NameInfo.getName().getAsString());
+              << FixItHint::CreateInsertion(InsertLoc, Code);
         }
       } else if (R->getAsSingle<VarDecl>()) {
         // Don't provide a fixit outside C++11 mode; we don't want to suggest
@@ -14104,8 +14105,10 @@ bool Sema::CheckUsingDeclQualifier(SourceLocation UsingLoc, bool HasTypename,
         FixItHint FixIt;
         if (getLangOpts().CPlusPlus11) {
           // Convert 'using X::Y;' to 'auto &Y = X::Y;'.
-          FixIt = FixItHint::CreateReplacement(
-              UsingLoc, "auto &" + NameInfo.getName().getAsString() + " = ");
+          SmallString<32> Code;
+          llvm::raw_svector_ostream(Code)
+              << "auto &" << NameInfo.getName() << " = ";
+          FixIt = FixItHint::CreateReplacement(UsingLoc, Code);
         }
 
         Diag(UsingLoc, diag::note_using_decl_class_member_workaround)
@@ -14117,9 +14120,10 @@ bool Sema::CheckUsingDeclQualifier(SourceLocation UsingLoc, bool HasTypename,
         FixItHint FixIt;
         if (getLangOpts().CPlusPlus11) {
           // Convert 'using X::Y;' to 'auto &Y = X::Y;'.
-          FixIt = FixItHint::CreateReplacement(
-              UsingLoc,
-              "constexpr auto " + NameInfo.getName().getAsString() + " = ");
+          SmallString<64> Code;
+          llvm::raw_svector_ostream(Code)
+              << "constexpr auto " << NameInfo.getName() << " = ";
+          FixIt = FixItHint::CreateReplacement(UsingLoc, Code);
         }
 
         Diag(UsingLoc, diag::note_using_decl_class_member_workaround)

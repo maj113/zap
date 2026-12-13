@@ -1157,13 +1157,14 @@ private:
 
   /// The fixit that needs to be applied to make this initialization
   /// succeed.
-  std::string ZeroInitializationFixit;
+  /// A string literal from Sema::getFixItZeroInitializerForType.
+  StringRef ZeroInitializationFixit;
   SourceLocation ZeroInitializationFixitLoc;
 
 public:
   /// Call for initializations are invalid but that would be valid
   /// zero initialzations if Fixit was applied.
-  void SetZeroInitializationFixit(const std::string& Fixit, SourceLocation L) {
+  void SetZeroInitializationFixit(StringRef Fixit, SourceLocation L) {
     ZeroInitializationFixit = Fixit;
     ZeroInitializationFixitLoc = L;
   }

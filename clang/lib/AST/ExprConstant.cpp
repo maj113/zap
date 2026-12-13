@@ -1470,10 +1470,10 @@ namespace {
       set(B, true);
     }
 
-    std::string toString(ASTContext &Ctx, QualType T) const {
+    void print(raw_ostream &OS, ASTContext &Ctx, QualType T) const {
       APValue Printable;
       moveInto(Printable);
-      return Printable.getAsString(Ctx, T);
+      Printable.printPretty(OS, Ctx, T);
     }
 
   private:
@@ -1744,7 +1744,7 @@ static bool EvaluateAtomic(const Expr *E, const LValue *This, APValue &Result,
 static bool EvaluateAsRValue(EvalInfo &Info, const Expr *E, APValue &Result);
 static std::optional<uint64_t>
 EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
-                      std::string *StringResult = nullptr);
+                      SmallVectorImpl<char> *StringResult = nullptr);
 
 /// Evaluate an integer or fixed point expression into an APResult.
 static bool EvaluateFixedPointOrInteger(const Expr *E, APFixedPoint &Result,
@@ -4672,12 +4672,11 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
       } else {
         if (!IsAccess)
           return CompleteObject(LVal.getLValueBase(), nullptr, BaseType);
-        APValue Val;
-        LVal.moveInto(Val);
+        SmallString<64> Val;
+        llvm::raw_svector_ostream ValOS(Val);
+        LVal.print(ValOS, Info.Ctx, Info.Ctx.getLValueReferenceType(LValType));
         Info.FFDiag(E, diag::note_constexpr_access_unreadable_object)
-            << AK
-            << Val.getAsString(Info.Ctx,
-                               Info.Ctx.getLValueReferenceType(LValType));
+            << AK << Val.str();
         NoteLValueLocation(Info, LVal.Base);
         return CompleteObject();
       }
@@ -6345,12 +6344,13 @@ static bool checkDynamicType(EvalInfo &Info, const Expr *E, const LValue &This,
       // not be able to read a notional 'vptr' value.
       if (!Info.checkingPotentialConstantExpression() ||
           !This.AllowConstexprUnknown) {
-        APValue Val;
-        This.moveInto(Val);
         QualType StarThisType =
             Info.Ctx.getLValueReferenceType(This.Designator.getType(Info.Ctx));
+        SmallString<64> Val;
+        llvm::raw_svector_ostream ValOS(Val);
+        This.print(ValOS, Info.Ctx, StarThisType);
         Info.FFDiag(E, diag::note_constexpr_polymorphic_unknown_dynamic_type)
-            << AK << Val.getAsString(Info.Ctx, StarThisType);
+            << AK << Val.str();
       }
       return false;
     }
@@ -7259,11 +7259,12 @@ static bool HandleDestructionImpl(EvalInfo &Info, SourceRange CallRange,
   // is in its lifetime; it usually doesn't matter. Perhaps we should model it
   // as indeterminate instead?
   if (Value.isAbsent() && !T->isNullPtrType()) {
-    APValue Printable;
-    This.moveInto(Printable);
+    SmallString<64> Printable;
+    llvm::raw_svector_ostream PrintableOS(Printable);
+    This.print(PrintableOS, Info.Ctx, Info.Ctx.getLValueReferenceType(T));
     Info.FFDiag(CallRange.getBegin(),
                 diag::note_constexpr_destroy_out_of_lifetime)
-        << Printable.getAsString(Info.Ctx, Info.Ctx.getLValueReferenceType(T));
+        << Printable.str();
     return false;
   }
 
@@ -7591,7 +7592,10 @@ static std::optional<DynAlloc *> CheckDeleteKind(EvalInfo &Info, const Expr *E,
                                                  const LValue &Pointer,
                                                  DynAllocKind DeallocKind) {
   auto PointerAsString = [&] {
-    return Pointer.toString(Info.Ctx, Info.Ctx.VoidPtrTy);
+    SmallString<64> Str;
+    llvm::raw_svector_ostream OS(Str);
+    Pointer.print(OS, Info.Ctx, Info.Ctx.VoidPtrTy);
+    return Str;
   };
 
   DynamicAllocLValue DA = Pointer.Base.dyn_cast<DynamicAllocLValue>();
@@ -10612,11 +10616,11 @@ bool PointerExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
     // try to determine the type of the copied objects, because there aren't
     // any.
     if (!Src.Base || !Dest.Base) {
-      APValue Val;
-      (!Src.Base ? Src : Dest).moveInto(Val);
+      SmallString<64> Val;
+      llvm::raw_svector_ostream ValOS(Val);
+      (!Src.Base ? Src : Dest).print(ValOS, Info.Ctx, E->getArg(0)->getType());
       Info.FFDiag(E, diag::note_constexpr_memcpy_null)
-          << Move << WChar << !!Src.Base
-          << Val.getAsString(Info.Ctx, E->getArg(0)->getType());
+          << Move << WChar << !!Src.Base << Val.str();
       return false;
     }
     if (Src.Designator.Invalid || Dest.Designator.Invalid)
@@ -10793,8 +10797,8 @@ bool PointerExprEvaluator::VisitCXXNewExpr(const CXXNewExpr *E) {
   const CXXConstructExpr *ResizedArrayCCE = nullptr;
   bool ValueInit = false;
 
-  if (std::optional<const Expr *> ArraySize = E->getArraySize()) {
-    const Expr *Stripped = *ArraySize;
+  if (const Expr *ArraySize = E->getArraySize()) {
+    const Expr *Stripped = ArraySize;
     for (; auto *ICE = dyn_cast<ImplicitCastExpr>(Stripped);
          Stripped = ICE->getSubExpr())
       if (ICE->getCastKind() != CK_NoOp &&
@@ -10813,14 +10817,14 @@ bool PointerExprEvaluator::VisitCXXNewExpr(const CXXNewExpr *E) {
       if (IsNothrow)
         return ZeroInitialization(E);
 
-      Info.FFDiag(*ArraySize, diag::note_constexpr_new_negative)
-          << ArrayBound << (*ArraySize)->getSourceRange();
+      Info.FFDiag(ArraySize, diag::note_constexpr_new_negative)
+          << ArrayBound << ArraySize->getSourceRange();
       return false;
     }
 
     //   -- its value is such that the size of the allocated object would
     //      exceed the implementation-defined limit
-    if (!Info.CheckArraySize(ArraySize.value()->getExprLoc(),
+    if (!Info.CheckArraySize(ArraySize->getExprLoc(),
                              ConstantArrayType::getNumAddressingBits(
                                  Info.Ctx, AllocType, ArrayBound),
                              ArrayBound.getZExtValue(), /*Diag=*/!IsNothrow)) {
@@ -10851,10 +10855,10 @@ bool PointerExprEvaluator::VisitCXXNewExpr(const CXXNewExpr *E) {
         if (IsNothrow)
           return ZeroInitialization(E);
 
-        Info.FFDiag(*ArraySize, diag::note_constexpr_new_too_small)
+        Info.FFDiag(ArraySize, diag::note_constexpr_new_too_small)
             << toString(AllocBound, 10, /*Signed=*/false)
             << toString(InitBound, 10, /*Signed=*/false)
-            << (*ArraySize)->getSourceRange();
+            << ArraySize->getSourceRange();
         return false;
       }
 
@@ -19054,10 +19058,12 @@ EvaluateComparisonBinaryOperator(EvalInfo &Info, const BinaryOperator *E,
           (LHSValue.AllowConstexprUnknown || RHSValue.AllowConstexprUnknown))
         return false;
       auto DiagComparison = [&] (unsigned DiagID, bool Reversed = false) {
-        std::string LHS = LHSValue.toString(Info.Ctx, E->getLHS()->getType());
-        std::string RHS = RHSValue.toString(Info.Ctx, E->getRHS()->getType());
-        Info.FFDiag(E, DiagID)
-            << (Reversed ? RHS : LHS) << (Reversed ? LHS : RHS);
+        SmallString<64> LHS, RHS;
+        llvm::raw_svector_ostream LHSOS(LHS), RHSOS(RHS);
+        LHSValue.print(LHSOS, Info.Ctx, E->getLHS()->getType());
+        RHSValue.print(RHSOS, Info.Ctx, E->getRHS()->getType());
+        Info.FFDiag(E, DiagID) << (Reversed ? RHS.str() : LHS.str())
+                               << (Reversed ? LHS.str() : RHS.str());
         return false;
       };
       // Inequalities and subtractions between unrelated pointers have
@@ -19415,9 +19421,11 @@ bool IntExprEvaluator::VisitBinaryOperator(const BinaryOperator *E) {
       const Expr *RHSExpr = RHSValue.Base.dyn_cast<const Expr *>();
 
       auto DiagArith = [&](unsigned DiagID) {
-        std::string LHS = LHSValue.toString(Info.Ctx, E->getLHS()->getType());
-        std::string RHS = RHSValue.toString(Info.Ctx, E->getRHS()->getType());
-        Info.FFDiag(E, DiagID) << LHS << RHS;
+        SmallString<64> LHS, RHS;
+        llvm::raw_svector_ostream LHSOS(LHS), RHSOS(RHS);
+        LHSValue.print(LHSOS, Info.Ctx, E->getLHS()->getType());
+        RHSValue.print(RHSOS, Info.Ctx, E->getRHS()->getType());
+        Info.FFDiag(E, DiagID) << LHS.str() << RHS.str();
         if (LHSExpr && LHSExpr == RHSExpr)
           Info.Note(LHSExpr->getExprLoc(),
                     diag::note_constexpr_repeated_literal_eval)
@@ -19574,14 +19582,13 @@ bool IntExprEvaluator::VisitUnaryExprOrTypeTraitExpr(
         return false;
       }
 
-      std::optional<APSInt> Res =
-          VAT->getSizeExpr()->getIntegerConstantExpr(Info.Ctx);
-      if (Res) {
+      APSInt Res;
+      if (VAT->getSizeExpr()->getIntegerConstantExpr(Res, Info.Ctx)) {
         // The resulting value always has type size_t, so we need to make the
         // returned APInt have the correct sign and bit-width.
         APInt Val{
             static_cast<unsigned>(Info.Ctx.getTypeSize(Info.Ctx.getSizeType())),
-            Res->getZExtValue()};
+            Res.getZExtValue()};
         return Success(Val, E);
       }
     }
@@ -22731,24 +22738,19 @@ bool Expr::isIntegerConstantExpr(const ASTContext &Ctx) const {
   return true;
 }
 
-std::optional<llvm::APSInt>
-Expr::getIntegerConstantExpr(const ASTContext &Ctx,
-                             bool AllowRelaxedEval) const {
+bool Expr::getIntegerConstantExpr(llvm::APSInt &Result, const ASTContext &Ctx,
+                                  bool AllowRelaxedEval) const {
   if (isValueDependent()) {
     // Expression evaluator can't succeed on a dependent expression.
-    return std::nullopt;
+    return false;
   }
 
-  if (Ctx.getLangOpts().CPlusPlus11) {
-    APSInt Value;
-    if (EvaluateCPlusPlus11IntegralConstantExpr(Ctx, this, &Value,
-                                                AllowRelaxedEval))
-      return Value;
-    return std::nullopt;
-  }
+  if (Ctx.getLangOpts().CPlusPlus11)
+    return EvaluateCPlusPlus11IntegralConstantExpr(Ctx, this, &Result,
+                                                   AllowRelaxedEval);
 
   if (!isIntegerConstantExpr(Ctx))
-    return std::nullopt;
+    return false;
 
   // The only possible side-effects here are due to UB discovered in the
   // evaluation (for instance, INT_MAX + 1). In such a case, we are still
@@ -22763,7 +22765,8 @@ Expr::getIntegerConstantExpr(const ASTContext &Ctx,
     if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this,
                                                  ExprResult.Val))
       llvm_unreachable("ICE cannot be evaluated!");
-    return ExprResult.Val.getInt();
+    Result = ExprResult.Val.getInt();
+    return true;
   }
 
   Expr::EvalStatus Status;
@@ -22774,7 +22777,8 @@ Expr::getIntegerConstantExpr(const ASTContext &Ctx,
   if (!::EvaluateAsInt(this, ExprResult, Ctx, SE_AllowSideEffects, Info))
     llvm_unreachable("ICE cannot be evaluated!");
 
-  return ExprResult.Val.getInt();
+  Result = ExprResult.Val.getInt();
+  return true;
 }
 
 bool Expr::isCXX98IntegralConstantExpr(const ASTContext &Ctx) const {
@@ -22990,26 +22994,32 @@ bool Expr::isPotentialConstantExprUnevaluated(Expr *E,
   return Diags.empty();
 }
 
-std::optional<uint64_t> Expr::tryEvaluateObjectSize(const ASTContext &Ctx,
-                                                    unsigned Type) const {
+bool Expr::tryEvaluateObjectSize(uint64_t &Size, const ASTContext &Ctx,
+                                 unsigned Type) const {
   if (!getType()->isPointerType())
-    return std::nullopt;
+    return false;
 
   Expr::EvalStatus Status;
+  std::optional<uint64_t> Result;
   if (Ctx.getLangOpts().EnableNewConstInterp) {
     interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
                                   /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().tryEvaluateObjectSize(Settings, this, Type,
-                                                        /*IsDynamic=*/false);
+    Result = Ctx.getInterpContext().tryEvaluateObjectSize(Settings, this, Type,
+                                                          /*IsDynamic=*/false);
+  } else {
+    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
+                  EvaluationMode::ConstantFold);
+    Result = tryEvaluateBuiltinObjectSize(this, Type, Info);
   }
-
-  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
-  return tryEvaluateBuiltinObjectSize(this, Type, Info);
+  if (!Result)
+    return false;
+  Size = *Result;
+  return true;
 }
 
 static std::optional<uint64_t>
 EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
-                      std::string *StringResult) {
+                      SmallVectorImpl<char> *StringResult) {
   if (!E->getType()->hasPointerRepresentation() || !E->isPRValue())
     return std::nullopt;
 
@@ -23028,7 +23038,7 @@ EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
       if (StringResult) {
         if (ZeroIndex)
           Str = Str.substr(Off, *ZeroIndex);
-        *StringResult = Str;
+        StringResult->assign(Str.begin(), Str.end());
       }
 
       return ZeroIndex.value_or(Str.size());
@@ -23052,22 +23062,18 @@ EvaluateBuiltinStrLen(const Expr *E, EvalInfo &Info,
   }
 }
 
-std::optional<std::string> Expr::tryEvaluateString(ASTContext &Ctx) const {
+bool Expr::tryEvaluateString(SmallVectorImpl<char> &Result,
+                             ASTContext &Ctx) const {
   Expr::EvalStatus Status;
-  std::string StringResult;
 
   if (Ctx.getLangOpts().EnableNewConstInterp) {
     interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
                                   /*SProxy=*/nullptr);
-    if (!Ctx.getInterpContext().evaluateString(Settings, this, StringResult))
-      return std::nullopt;
-    return StringResult;
+    return Ctx.getInterpContext().evaluateString(Settings, this, Result);
   }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
-  if (EvaluateBuiltinStrLen(this, Info, &StringResult))
-    return StringResult;
-  return std::nullopt;
+  return EvaluateBuiltinStrLen(this, Info, &Result).has_value();
 }
 
 template <typename T>
@@ -23148,16 +23154,22 @@ bool Expr::EvaluateCharRangeAsString(APValue &Result,
                                        PtrExpression, Ctx, SProxy, Status);
 }
 
-std::optional<uint64_t> Expr::tryEvaluateStrLen(const ASTContext &Ctx) const {
+bool Expr::tryEvaluateStrLen(uint64_t &Length, const ASTContext &Ctx) const {
   Expr::EvalStatus Status;
-
+  std::optional<uint64_t> Result;
   if (Ctx.getLangOpts().EnableNewConstInterp) {
     interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
                                   /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().evaluateStrlen(Settings, this);
+    Result = Ctx.getInterpContext().evaluateStrlen(Settings, this);
+  } else {
+    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
+                  EvaluationMode::ConstantFold);
+    Result = EvaluateBuiltinStrLen(this, Info);
   }
-  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
-  return EvaluateBuiltinStrLen(this, Info);
+  if (!Result)
+    return false;
+  Length = *Result;
+  return true;
 }
 
 namespace {

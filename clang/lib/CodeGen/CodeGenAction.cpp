@@ -28,7 +28,6 @@
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Serialization/ASTWriter.h"
 #include "llvm/ADT/ScopeExit.h"
-#include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/GlobalValue.h"
@@ -52,18 +51,12 @@ namespace clang {
 
 BackendConsumer::BackendConsumer(CompilerInstance &CI, BackendAction Action,
                                  IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
-                                 LLVMContext &C,
-                                 SmallVector<LinkModule, 4> LinkModules,
-                                 StringRef InFile,
-                                 std::unique_ptr<raw_pwrite_stream> OS,
-                                 llvm::Module *CurLinkModule)
+                                 LLVMContext &C, StringRef InFile,
+                                 std::unique_ptr<raw_pwrite_stream> OS)
     : CI(CI), Diags(CI.getDiagnostics()), CodeGenOpts(CI.getCodeGenOpts()),
-      TargetOpts(CI.getTargetOpts()), LangOpts(CI.getLangOpts()),
-      AsmOutStream(std::move(OS)), FS(VFS), Action(Action),
-      Gen(CreateLLVMCodeGen(CI, InFile, C)),
-      LinkModules(std::move(LinkModules)), DiagConsumer(Diags, CodeGenOpts) {
-  DiagConsumer.setCurLinkModule(CurLinkModule);
-}
+      TargetOpts(CI.getTargetOpts()), AsmOutStream(std::move(OS)), FS(VFS),
+      Action(Action),
+      Gen(CreateLLVMCodeGen(CI, InFile, C)), DiagConsumer(Diags, CodeGenOpts) {}
 
 llvm::Module* BackendConsumer::getModule() const {
   return Gen->GetModule();
@@ -110,20 +103,6 @@ void BackendConsumer::HandleInterestingDecl(DeclGroupRef D) {
   HandleTopLevelDecl(D);
 }
 
-// Links each entry in LinkModules into our module. Returns true on error.
-bool BackendConsumer::LinkInModules(llvm::Module *M) {
-  // Builtin bitcode is internalized into the module that links it, so each
-  // PTU of an incremental session needs its own copy. Plain bitcode files are
-  // still linked once.
-  if (LangOpts.IncrementalExtensions && LinkModules.empty() &&
-      loadLinkModules(CI, M->getContext(), LinkModules,
-                      /*OnlyInternalized=*/true))
-    return true;
-
-  return linkInModules(*M, LinkModules, CodeGenOpts, LangOpts, TargetOpts,
-                       DiagConsumer);
-}
-
 void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
   {
     PrettyStackTraceString CrashInfo("Per-file LLVM IR generation");
@@ -157,10 +136,6 @@ void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
       CodeGenOpts.DiagnosticsMisExpectTolerance);
   }
 
-  // Link each LinkModule into our module.
-  if (!CodeGenOpts.LinkBitcodePostopt && LinkInModules(getModule()))
-    return;
-
   for (auto &F : getModule()->functions()) {
     if (const Decl *FD = Gen->GetDeclForMangledName(F.getName())) {
       auto Loc = FD->getASTContext().getFullLoc(FD->getLocation());
@@ -183,7 +158,7 @@ void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
   EmbedBitcode(getModule(), CodeGenOpts, llvm::MemoryBufferRef());
 
   emitBackendOutput(CI, CI.getCodeGenOpts(), getModule(), Action, FS,
-                    std::move(AsmOutStream), this);
+                    std::move(AsmOutStream));
 }
 
 void BackendConsumer::HandleTagDeclDefinition(TagDecl *D) {
@@ -275,14 +250,9 @@ CodeGenAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
   if (BA != Backend_EmitNothing && !OS)
     return nullptr;
 
-  // Load bitcode modules to link with, if we need to.
-  if (clang::loadLinkModules(CI, *VMContext, LinkModules,
-                             /*OnlyInternalized=*/false))
-    return nullptr;
-
-  std::unique_ptr<BackendConsumer> Result(new BackendConsumer(
-      CI, BA, CI.getVirtualFileSystemPtr(), *VMContext, std::move(LinkModules),
-      InFile, std::move(OS)));
+  std::unique_ptr<BackendConsumer> Result(
+      new BackendConsumer(CI, BA, CI.getVirtualFileSystemPtr(), *VMContext,
+                          InFile, std::move(OS)));
   BEConsumer = Result.get();
 
   // Enable generating macro debug info only when debug info is not disabled and
@@ -303,20 +273,6 @@ CodeGenAction::loadModule(MemoryBufferRef MBRef) {
   CompilerInstance &CI = getCompilerInstance();
   SourceManager &SM = CI.getSourceManager();
 
-  auto DiagErrors = [&](Error E) -> std::unique_ptr<llvm::Module> {
-    unsigned DiagID =
-        CI.getDiagnostics().getCustomDiagID(DiagnosticsEngine::Error, "%0");
-    handleAllErrors(std::move(E), [&](ErrorInfoBase &EIB) {
-      CI.getDiagnostics().Report(DiagID) << EIB.message();
-    });
-    return {};
-  };
-
-  // Load bitcode modules to link with, if we need to.
-  if (clang::loadLinkModules(CI, *VMContext, LinkModules,
-                             /*OnlyInternalized=*/false))
-    return nullptr;
-
   // Handle textual IR and bitcode file with one single module.
   llvm::SMDiagnostic Err;
   if (std::unique_ptr<llvm::Module> M = parseIR(MBRef, Err, *VMContext)) {
@@ -330,30 +286,6 @@ CodeGenAction::loadModule(MemoryBufferRef MBRef) {
     }
     return M;
   }
-
-  // If MBRef is a bitcode with multiple modules (e.g., -fsplit-lto-unit
-  // output), place the extra modules (actually only one, a regular LTO module)
-  // into LinkModules as if we are using -mlink-bitcode-file.
-  Expected<std::vector<BitcodeModule>> BMsOrErr = getBitcodeModuleList(MBRef);
-  if (BMsOrErr && BMsOrErr->size()) {
-    std::unique_ptr<llvm::Module> FirstM;
-    for (auto &BM : *BMsOrErr) {
-      Expected<std::unique_ptr<llvm::Module>> MOrErr =
-          BM.parseModule(*VMContext);
-      if (!MOrErr)
-        return DiagErrors(MOrErr.takeError());
-      if (FirstM)
-        LinkModules.push_back({std::move(*MOrErr), /*PropagateAttrs=*/false,
-                               /*Internalize=*/false, /*LinkFlags=*/{}});
-      else
-        FirstM = std::move(*MOrErr);
-    }
-    if (FirstM)
-      return FirstM;
-  }
-  // If BMsOrErr fails, consume the error and use the error message from
-  // parseIR.
-  consumeError(BMsOrErr.takeError());
 
   // Translate from the diagnostic info to the SourceManager location if
   // available.
@@ -441,12 +373,8 @@ void CodeGenAction::ExecuteAction() {
 
   // Set clang diagnostic handler. To do this we need to create a fake
   // BackendConsumer.
-  BackendConsumer Result(CI, BA, CI.getVirtualFileSystemPtr(), *VMContext,
-                         std::move(LinkModules), "", nullptr, TheModule.get());
-
-  // Link in each pending link module.
-  if (!CodeGenOpts.LinkBitcodePostopt && Result.LinkInModules(&*TheModule))
-    return;
+  BackendConsumer Result(CI, BA, CI.getVirtualFileSystemPtr(), *VMContext, "",
+                         nullptr);
 
   // Textual IR needs value names while parsing; discard new names afterwards.
   Ctx.setDiscardValueNames(CodeGenOpts.DiscardValueNames);
@@ -477,14 +405,6 @@ EmitBCAction::EmitBCAction(llvm::LLVMContext *_VMContext)
 void EmitLLVMAction::anchor() { }
 EmitLLVMAction::EmitLLVMAction(llvm::LLVMContext *_VMContext)
   : CodeGenAction(Backend_EmitLL, _VMContext) {}
-
-void EmitLLVMOnlyAction::anchor() { }
-EmitLLVMOnlyAction::EmitLLVMOnlyAction(llvm::LLVMContext *_VMContext)
-  : CodeGenAction(Backend_EmitNothing, _VMContext) {}
-
-void EmitCodeGenOnlyAction::anchor() { }
-EmitCodeGenOnlyAction::EmitCodeGenOnlyAction(llvm::LLVMContext *_VMContext)
-  : CodeGenAction(Backend_EmitMCNull, _VMContext) {}
 
 void EmitObjAction::anchor() { }
 EmitObjAction::EmitObjAction(llvm::LLVMContext *_VMContext)

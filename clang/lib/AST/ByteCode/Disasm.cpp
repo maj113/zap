@@ -152,7 +152,7 @@ LLVM_DUMP_METHOD void Function::dump(llvm::raw_ostream &OS,
       FD->getNameForDiagnostic(OS, FD->getASTContext().getPrintingPolicy(),
                                /*Qualified=*/true);
     } else {
-      OS << getName();
+      printName(OS);
     }
     OS << " " << (const void *)this << "\n";
   }
@@ -445,11 +445,11 @@ LLVM_DUMP_METHOD void Descriptor::dump(llvm::raw_ostream &OS) const {
        << primTypeToString(getPrimType());
   else if (isCompositeArray())
     OS << " composite-array " << getNumElems();
-  else if (isUnion())
-    OS << " union(" << ElemRecord->getName() << ")";
-  else if (isRecord())
-    OS << " record(" << ElemRecord->getName() << ")";
-  else if (isPrimitive())
+  else if (isUnion() || isRecord()) {
+    OS << (isUnion() ? " union(" : " record(");
+    ElemRecord->printName(OS);
+    OS << ")";
+  } else if (isPrimitive())
     OS << " primitive " << primTypeToString(getPrimType());
 
   if (isZeroSizeArray())
@@ -543,7 +543,9 @@ LLVM_DUMP_METHOD void InterpFrame::dump(llvm::raw_ostream &OS,
   }
   OS.indent(Spaces) << "Function: " << getFunction();
   if (const Function *F = getFunction()) {
-    OS << " (" << F->getName() << ")";
+    OS << " (";
+    F->printName(OS);
+    OS << ")";
   }
   OS << "\n";
   if (hasThisPointer())
@@ -573,7 +575,8 @@ LLVM_DUMP_METHOD void Record::dump(llvm::raw_ostream &OS, unsigned Indentation,
   OS.indent(Indent);
   {
     ColorScope SC(OS, true, {llvm::raw_ostream::BLUE, true});
-    OS << getName() << "\n";
+    printName(OS);
+    OS << "\n";
   }
 
   unsigned I = 0;

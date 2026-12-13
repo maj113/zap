@@ -4200,7 +4200,7 @@ maybeRecoverWithZeroInitialization(Sema &S, InitializationSequence &Sequence,
 
   QualType VariableTy = VD->getType().getCanonicalType();
   SourceLocation Loc = S.getLocForEndOfToken(VD->getEndLoc());
-  std::string Init = S.getFixItZeroInitializerForType(VariableTy, Loc);
+  StringRef Init = S.getFixItZeroInitializerForType(VariableTy, Loc);
   if (!Init.empty()) {
     Sequence.AddZeroInitializationStep(Entity.getType());
     Sequence.SetZeroInitializationFixit(Init, Loc);
@@ -9076,11 +9076,14 @@ static void DiagnoseNarrowingInInitList(Sema &S,
 
   case NK_Constant_Narrowing: {
     // A constant value was narrowed.
+    SmallString<64> Value;
+    llvm::raw_svector_ostream ValueOS(Value);
+    ConstantValue.printPretty(ValueOS, S.getASTContext(), ConstantType);
     MakeDiag(EntityType.getNonReferenceType() != EntityType,
              diag::ext_init_list_constant_narrowing,
              diag::ext_init_list_constant_narrowing_const_reference,
              diag::warn_init_list_constant_narrowing)
-        << ConstantValue.getAsString(S.getASTContext(), ConstantType)
+        << Value.str()
         << EntityType.getNonReferenceType().getLocalUnqualifiedType();
     break;
   }
@@ -9105,7 +9108,7 @@ static void DiagnoseNarrowingInInitList(Sema &S,
     // fixit doesn't break code using types like int64_t.
     //
     // FIXME: This will break if the typedef requires qualification.  But
-    // getQualifiedNameAsString() includes non-machine-parsable components.
+    // printQualifiedName() includes non-machine-parsable components.
     OS << *TT->getDecl();
   } else if (const BuiltinType *BT = EntityType->getAs<BuiltinType>())
     OS << BT->getName(S.getLangOpts());
@@ -9141,10 +9144,14 @@ static void CheckC23ConstexprInitConversion(Sema &S, QualType FromType,
   switch (getNarrowingKindWithEmbedExpanded(S, ICS.Standard, Init, Value,
                                             PreNarrowingType)) {
   // The value doesn't fit.
-  case NK_Constant_Narrowing:
+  case NK_Constant_Narrowing: {
+    SmallString<64> ValueStr;
+    llvm::raw_svector_ostream ValueOS(ValueStr);
+    Value.printPretty(ValueOS, S.Context, PreNarrowingType);
     S.Diag(Init->getBeginLoc(), diag::err_c23_constexpr_init_not_representable)
-        << Value.getAsString(S.Context, PreNarrowingType) << ToType;
+        << ValueStr.str() << ToType;
     return;
+  }
 
   // Conversion to a narrower type.
   case NK_Type_Narrowing:

@@ -2378,32 +2378,16 @@ public:
 
   bool isArray() const { return CXXNewExprBits.IsArray; }
 
-  /// This might return std::nullopt even if isArray() returns true,
-  /// since there might not be an array size expression.
-  /// If the result is not std::nullopt, it will never wrap a nullptr.
-  std::optional<Expr *> getArraySize() {
+  /// Returns the array size expression, or null if this is not an array new
+  /// or no size was written (it is then deduced from the initializer).
+  Expr *getArraySize() {
     if (!isArray())
-      return std::nullopt;
-
-    if (auto *Result =
-            cast_or_null<Expr>(getTrailingObjects<Stmt *>()[arraySizeOffset()]))
-      return Result;
-
-    return std::nullopt;
+      return nullptr;
+    return cast_or_null<Expr>(getTrailingObjects<Stmt *>()[arraySizeOffset()]);
   }
 
-  /// This might return std::nullopt even if isArray() returns true,
-  /// since there might not be an array size expression.
-  /// If the result is not std::nullopt, it will never wrap a nullptr.
-  std::optional<const Expr *> getArraySize() const {
-    if (!isArray())
-      return std::nullopt;
-
-    if (auto *Result =
-            cast_or_null<Expr>(getTrailingObjects<Stmt *>()[arraySizeOffset()]))
-      return Result;
-
-    return std::nullopt;
+  const Expr *getArraySize() const {
+    return const_cast<CXXNewExpr *>(this)->getArraySize();
   }
 
   unsigned getNumPlacementArgs() const {

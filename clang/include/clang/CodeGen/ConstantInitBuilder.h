@@ -87,8 +87,6 @@ private:
                             llvm::Constant *initializer);
 
   void resolveSelfReferences(llvm::GlobalVariable *GV);
-
-  void abandon(size_t newEnd);
 };
 
 /// A concrete base class for struct and array aggregate
@@ -169,12 +167,6 @@ public:
   /// Return true if no elements have yet been added to this struct or array.
   bool empty() const {
     return size() == 0;
-  }
-
-  /// Abandon this builder completely.
-  void abandon() {
-    markFinished();
-    Builder.abandon(Begin);
   }
 
   /// Add a new value to this initializer.

@@ -203,8 +203,11 @@ void FactManager::dump(const CFG &Cfg, AnalysisDeclContext &AC,
   llvm::dbgs() << "       Lifetime Analysis Facts:\n";
   llvm::dbgs() << "==========================================\n";
   if (const Decl *D = AC.getDecl())
-    if (const auto *ND = dyn_cast<NamedDecl>(D))
-      llvm::dbgs() << "Function: " << ND->getQualifiedNameAsString() << "\n";
+    if (const auto *ND = dyn_cast<NamedDecl>(D)) {
+      llvm::dbgs() << "Function: ";
+      ND->printQualifiedName(llvm::dbgs());
+      llvm::dbgs() << "\n";
+    }
   // Print blocks in the order as they appear in code for a stable ordering.
   for (const CFGBlock *B : *AC.getPostOrderCFGView()) {
     llvm::dbgs() << "  Block B" << B->getBlockID() << ":\n";

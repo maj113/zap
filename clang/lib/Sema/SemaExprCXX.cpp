@@ -412,9 +412,11 @@ ParsedType Sema::getDestructorName(const IdentifierInfo &II,
       Destroyed = SearchType->getAsCXXRecordDecl();
     else if (S)
       Destroyed = dyn_cast_or_null<CXXRecordDecl>(S->getEntity());
-    if (Destroyed)
-      return FixItHint::CreateReplacement(SourceRange(NameLoc),
-                                          Destroyed->getNameAsString());
+    if (Destroyed) {
+      SmallString<32> Name;
+      llvm::raw_svector_ostream(Name) << Destroyed->getDeclName();
+      return FixItHint::CreateReplacement(SourceRange(NameLoc), Name);
+    }
     return FixItHint();
   };
 
@@ -2047,8 +2049,10 @@ void Sema::diagnoseUnavailableAlignedAllocation(const FunctionDecl &FD,
     VersionTuple OSVersion = alignedAllocMinVersion(T.getOS());
 
     bool IsDelete = FD.getDeclName().isAnyOperatorDelete();
+    SmallString<64> FnType;
+    llvm::raw_svector_ostream(FnType) << FD.getType();
     Diag(Loc, diag::err_aligned_allocation_unavailable)
-        << IsDelete << FD.getType().getAsString() << OSName
+        << IsDelete << FnType.str() << OSName
         << OSVersion.getAsString() << OSVersion.empty();
     Diag(Loc, diag::note_silence_aligned_allocation_unavailable);
   }
@@ -2295,19 +2299,19 @@ ExprResult Sema::BuildCXXNew(SourceRange Range, bool UseGlobal,
     // FIXME: Per CWG1464, we are required to check the value prior to
     // converting to size_t. This will never find a negative array size in
     // C++14 onwards, because Value is always unsigned here!
-    if (std::optional<llvm::APSInt> Value =
-            (*ArraySize)->getIntegerConstantExpr(Context)) {
-      if (Value->isSigned() && Value->isNegative()) {
+    if (llvm::APSInt Value;
+        (*ArraySize)->getIntegerConstantExpr(Value, Context)) {
+      if (Value.isSigned() && Value.isNegative()) {
         return ExprError(Diag((*ArraySize)->getBeginLoc(),
                               diag::err_typecheck_negative_array_size)
                          << (*ArraySize)->getSourceRange());
       }
 
-      if (checkArrayTooLarge(AllocType, *Value, (*ArraySize)->getBeginLoc(),
+      if (checkArrayTooLarge(AllocType, Value, (*ArraySize)->getBeginLoc(),
                              (*ArraySize)->getSourceRange()))
         return ExprError();
 
-      KnownArraySize = Value->getZExtValue();
+      KnownArraySize = Value.getZExtValue();
     } else if (TypeIdParens.isValid()) {
       // Can't have dynamic array size when the type-id is in parentheses.
       Diag((*ArraySize)->getBeginLoc(), diag::ext_new_paren_array_nonconst)
@@ -2592,10 +2596,13 @@ bool Sema::CheckAllocatedType(QualType AllocType, SourceLocation Loc,
   else if (AllocType->isVariablyModifiedType())
     return Diag(Loc, diag::err_variably_modified_new_type)
              << AllocType;
-  else if (AllocType.getAddressSpace() != LangAS::Default)
+  else if (AllocType.getAddressSpace() != LangAS::Default) {
+    SmallString<32> AS;
+    llvm::raw_svector_ostream ASOS(AS);
+    Qualifiers::printAddrSpace(ASOS, AllocType.getAddressSpace());
     return Diag(Loc, diag::err_address_space_qualified_new)
-           << AllocType.getUnqualifiedType()
-           << Qualifiers::getAddrSpaceAsString(AllocType.getAddressSpace());
+           << AllocType.getUnqualifiedType() << AS.str();
+  }
 
   return false;
 }
@@ -4001,11 +4008,14 @@ Sema::ActOnCXXDelete(SourceLocation StartLoc, bool UseGlobal,
     QualType Pointee = Type->castAs<PointerType>()->getPointeeType();
     QualType PointeeElem = Context.getBaseElementType(Pointee);
 
-    if (Pointee.getAddressSpace() != LangAS::Default)
+    if (Pointee.getAddressSpace() != LangAS::Default) {
+      SmallString<32> AS;
+      llvm::raw_svector_ostream ASOS(AS);
+      Qualifiers::printAddrSpace(ASOS, Pointee.getAddressSpace());
       return Diag(Ex.get()->getBeginLoc(),
                   diag::err_address_space_qualified_delete)
-             << Pointee.getUnqualifiedType()
-             << Qualifiers::getAddrSpaceAsString(Pointee.getAddressSpace());
+             << Pointee.getUnqualifiedType() << AS.str();
+    }
 
     CXXRecordDecl *PointeeRD = nullptr;
     if (Pointee->isVoidType() && !isSFINAEContext()) {
@@ -4332,10 +4342,12 @@ void Sema::CheckVirtualDtorCall(CXXDestructorDecl *dtor, SourceLocation Loc,
                                                   << ClassType;
   }
   if (!IsDelete) {
-    std::string TypeStr;
-    ClassType.getAsStringInternal(TypeStr, getPrintingPolicy());
+    SmallString<64> TypeStr;
+    llvm::raw_svector_ostream TypeOS(TypeStr);
+    ClassType.print(TypeOS, getPrintingPolicy());
+    TypeOS << "::";
     Diag(DtorLoc, diag::note_delete_non_virtual)
-        << FixItHint::CreateInsertion(DtorLoc, TypeStr + "::");
+        << FixItHint::CreateInsertion(DtorLoc, TypeStr);
   }
 }
 

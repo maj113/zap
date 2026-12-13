@@ -8,7 +8,6 @@
 
 #include "clang/CodeGen/BackendUtil.h"
 #include "BackendConsumer.h"
-#include "LinkInModulesPass.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticFrontend.h"
@@ -119,8 +118,7 @@ class EmitAssemblyHelper {
   }
 
   void RunOptimizationPipeline(BackendAction Action,
-                               std::unique_ptr<raw_pwrite_stream> &OS,
-                               BackendConsumer *BC);
+                               std::unique_ptr<raw_pwrite_stream> &OS);
   void RunCodegenPipeline(BackendAction Action,
                           std::unique_ptr<raw_pwrite_stream> &OS,
                           std::unique_ptr<llvm::ToolOutputFile> &DwoOS);
@@ -142,8 +140,8 @@ public:
   std::unique_ptr<TargetMachine> TM;
 
   // Emit output using the new pass manager for the optimization pipeline.
-  void emitAssembly(BackendAction Action, std::unique_ptr<raw_pwrite_stream> OS,
-                    BackendConsumer *BC);
+  void emitAssembly(BackendAction Action,
+                    std::unique_ptr<raw_pwrite_stream> OS);
 };
 } // namespace
 
@@ -407,8 +405,7 @@ static OptimizationLevel mapToLevel(const CodeGenOptions &Opts) {
 }
 
 void EmitAssemblyHelper::RunOptimizationPipeline(
-    BackendAction Action, std::unique_ptr<raw_pwrite_stream> &OS,
-    BackendConsumer *BC) {
+    BackendAction Action, std::unique_ptr<raw_pwrite_stream> &OS) {
   const cl::LibraryOptionsContext &LibraryOptions =
       TheModule->getContext().getLibraryOptions();
   std::optional<PGOOptions> PGOOpt;
@@ -539,12 +536,6 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
       MPM.addPass(PB.buildPerModuleDefaultPipeline(Level));
   }
 
-  // Link against bitcodes supplied via the -mlink-builtin-bitcode option
-  if (CodeGenOpts.LinkBitcodePostopt) {
-    MPM.addPass(LinkInModulesPass(BC));
-    MPM.addPass(AssignGUIDPass());
-  }
-
   // Add a verifier pass if requested. We don't have to do this if the action
   // requires code generation because there will already be a verifier pass in
   // the code-generation pipeline.
@@ -591,8 +582,7 @@ void EmitAssemblyHelper::RunCodegenPipeline(
 }
 
 void EmitAssemblyHelper::emitAssembly(BackendAction Action,
-                                      std::unique_ptr<raw_pwrite_stream> OS,
-                                      BackendConsumer *BC) {
+                                      std::unique_ptr<raw_pwrite_stream> OS) {
   setCommandLineOpts(CodeGenOpts);
 
   bool RequiresCodeGen = actionRequiresCodeGen(Action);
@@ -605,7 +595,7 @@ void EmitAssemblyHelper::emitAssembly(BackendAction Action,
         TM->getTargetABIName(*TheModule)));
 
   std::unique_ptr<llvm::ToolOutputFile> DwoOS;
-  RunOptimizationPipeline(Action, OS, BC);
+  RunOptimizationPipeline(Action, OS);
   RunCodegenPipeline(Action, OS, DwoOS);
 
   if (DwoOS)
@@ -615,12 +605,11 @@ void EmitAssemblyHelper::emitAssembly(BackendAction Action,
 void clang::emitBackendOutput(CompilerInstance &CI, CodeGenOptions &CGOpts,
                               llvm::Module *M, BackendAction Action,
                               IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
-                              std::unique_ptr<raw_pwrite_stream> OS,
-                              BackendConsumer *BC) {
+                              std::unique_ptr<raw_pwrite_stream> OS) {
   DiagnosticsEngine &Diags = CI.getDiagnostics();
 
   EmitAssemblyHelper AsmHelper(CI, CGOpts, M, VFS);
-  AsmHelper.emitAssembly(Action, std::move(OS), BC);
+  AsmHelper.emitAssembly(Action, std::move(OS));
 
   // Verify the module's DataLayout against the one the target computes for the
   // module's ABI. This respects the target-abi module flag rather than assuming

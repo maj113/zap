@@ -177,14 +177,6 @@ public:
 
   TypeLoc IgnoreParens() const;
 
-  /// Find a type with the location of an explicit type qualifier.
-  ///
-  /// The result, if non-null, will be one of:
-  ///   QualifiedTypeLoc
-  ///   AtomicTypeLoc
-  ///   AttributedTypeLoc, for those type attributes that behave as qualifiers
-  TypeLoc findExplicitQualifierLoc() const;
-
   /// Get the typeloc of an AutoType whose type will be deduced for a variable
   /// with an initializer of this type. This looks through declarators like
   /// pointer types, but not through decltype or typedefs.
@@ -230,10 +222,6 @@ public:
   friend bool operator!=(const TypeLoc &LHS, const TypeLoc &RHS) {
     return !(LHS == RHS);
   }
-
-  /// Find the location of the nullability specifier (__nonnull,
-  /// __nullable, or __null_unspecifier), if there is one.
-  SourceLocation findNullabilityLoc() const;
 
 private:
   static bool isKind(const TypeLoc&) {

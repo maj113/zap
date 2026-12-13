@@ -97,7 +97,6 @@ class CXXConstructorDecl;
 class CXXMethodDecl;
 class CXXRecordDecl;
 class DiagnosticsEngine;
-class DynTypedNodeList;
 class Expr;
 class ExplicitInstantiationDecl;
 enum class FloatModeKind;
@@ -122,7 +121,6 @@ class ObjCPropertyDecl;
 class ObjCPropertyImplDecl;
 class ObjCProtocolDecl;
 class ObjCTypeParamDecl;
-class ParentMapContext;
 struct ParsedTargetAttr;
 class Preprocessor;
 class ProfileList;
@@ -808,7 +806,6 @@ private:
   const TargetInfo *Target = nullptr;
   clang::PrintingPolicy PrintingPolicy;
   mutable std::unique_ptr<interp::Context> InterpContext;
-  std::unique_ptr<ParentMapContext> ParentMapCtx;
 
   /// Keeps track of the deallocated DeclListNodes for future reuse.
   DeclListNode *ListNodeFreeList = nullptr;
@@ -824,20 +821,6 @@ public:
 
   /// Returns the clang bytecode interpreter context.
   interp::Context &getInterpContext() const;
-
-  /// Returns the dynamic AST node parent map context.
-  ParentMapContext &getParentMapContext() { return *ParentMapCtx; }
-
-  // A traversal scope limits the parts of the AST visible to certain analyses.
-  // RecursiveASTVisitor only visits specified children of TranslationUnitDecl.
-  // getParents() will only observe reachable parent edges.
-  //
-  // The scope is the entire TU, represented by {getTranslationUnitDecl()}.
-  ArrayRef<Decl *> getTraversalScope() const { return TraversalScope; }
-
-  /// Forwards to get node parents from the ParentMapContext. New callers should
-  /// use ParentMapContext::getParents() directly.
-  template <typename NodeT> DynTypedNodeList getParents(const NodeT &Node);
 
   const clang::PrintingPolicy &getPrintingPolicy() const {
     return PrintingPolicy;
@@ -978,28 +961,9 @@ public:
   /// lazily.
   mutable llvm::DenseMap<RawCommentLookupKey, const RawComment *> RawComments;
 
-  /// Mapping from canonical declaration to the first redeclaration in chain
-  /// that has a comment attached.
+  /// Attaches \p Comment to \p Original (a declaration or macro).
   ///
-  /// Raw comments are owned by Comments list.  This mapping is populated
-  /// lazily.
-  mutable llvm::DenseMap<const Decl *, const Decl *> RedeclChainComments;
-
-  /// Keeps track of redeclaration chains that don't have any comment attached.
-  /// Mapping from canonical declaration to redeclaration chain that has no
-  /// comments attached to any redeclaration. Specifically it's mapping to
-  /// the last redeclaration we've checked.
-  ///
-  /// Shall not contain declarations that have comments attached to any
-  /// redeclaration in their chain.
-  mutable llvm::DenseMap<const Decl *, const Decl *> CommentlessRedeclChains;
-
-  /// Attaches \p Comment to \p Original (a declaration or macro), and to its
-  /// redeclaration chain when \p Original is a declaration. Removes the
-  /// redeclaration chain from the set of commentless chains.
-  ///
-  /// Don't do anything if a comment has already been attached to \p Original
-  /// or its redeclaration chain.
+  /// Don't do anything if a comment has already been attached to \p Original.
   void cacheRawComment(RawCommentLookupKey Original,
                        const RawComment &Comment) const;
 
@@ -1018,17 +982,6 @@ public:
 
 public:
   void addComment(const RawComment &RC);
-
-  /// Return the documentation comment attached to a given declaration or
-  /// macro.  Returns nullptr if no comment is attached.
-  ///
-  /// \param OriginalDecl if not nullptr, is set to declaration AST node that
-  /// had the comment, if the comment we found comes from a redeclaration.
-  /// Macros have no redeclaration chain, so this is set to nullptr when
-  /// \p Key is a \c MacroInfo.
-  const RawComment *
-  getRawCommentForAnyRedecl(RawCommentLookupKey Key,
-                            const Decl **OriginalDecl = nullptr) const;
 
   /// Searches existing comments for doc comments that should be attached to \p
   /// Decls. If any doc comment is found, it is parsed.
@@ -1237,8 +1190,6 @@ public:
   void addTranslationUnitDecl() {
     assert(!TUDecl || TUKind == TU_Incremental);
     TranslationUnitDecl *NewTUDecl = TranslationUnitDecl::Create(*this);
-    if (TraversalScope.empty() || TraversalScope.back() == TUDecl)
-      TraversalScope = {NewTUDecl};
     if (TUDecl)
       NewTUDecl->setPreviousDecl(TUDecl);
     TUDecl = NewTUDecl;
@@ -2583,15 +2534,13 @@ public:
   CharUnits getTypeSizeInChars(QualType T) const;
   CharUnits getTypeSizeInChars(const Type *T) const;
 
-  std::optional<CharUnits> getTypeSizeInCharsIfKnown(QualType Ty) const {
+  /// If the size of \p Ty is known, store it in \p Size and return true.
+  bool getTypeSizeInCharsIfKnown(QualType Ty, CharUnits &Size) const {
     if (Ty->isIncompleteType() || Ty->isDependentType() ||
         Ty->isUndeducedType() || Ty->isSizelessType())
-      return std::nullopt;
-    return getTypeSizeInChars(Ty);
-  }
-
-  std::optional<CharUnits> getTypeSizeInCharsIfKnown(const Type *Ty) const {
-    return getTypeSizeInCharsIfKnown(QualType(Ty, 0));
+      return false;
+    Size = getTypeSizeInChars(Ty);
+    return true;
   }
 
   /// Return the ABI-specified alignment of a (complete) type \p T, in
@@ -3608,8 +3557,6 @@ private:
   // by DeclContext objects.  This probably should not be in ASTContext,
   // but we include it here so that ASTContext can quickly deallocate them.
   llvm::PointerIntPair<StoredDeclsMap *, 1> LastSDM;
-
-  std::vector<Decl *> TraversalScope;
 
   std::unique_ptr<VTableContextBase> VTContext;
 

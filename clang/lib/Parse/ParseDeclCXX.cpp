@@ -3407,11 +3407,14 @@ void Parser::ParseCXXMemberSpecification(SourceLocation RecordLoc,
 
         // The Microsoft extension __interface does not permit nested classes.
         if (getCurrentClass().IsInterface) {
+          SmallString<64> Name;
+          llvm::raw_svector_ostream OS(Name);
+          if (isa<NamedDecl>(TagDecl))
+            cast<NamedDecl>(TagDecl)->printQualifiedName(OS);
+          else
+            OS << "(anonymous)";
           Diag(RecordLoc, diag::err_invalid_member_in_interface)
-              << /*ErrorType=*/6
-              << (isa<NamedDecl>(TagDecl)
-                      ? cast<NamedDecl>(TagDecl)->getQualifiedNameAsString()
-                      : "(anonymous)");
+              << /*ErrorType=*/6 << Name.str();
         }
         break;
       }

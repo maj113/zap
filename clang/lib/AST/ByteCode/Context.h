@@ -85,7 +85,7 @@ public:
   /// Evaluate \param E and if it can be evaluated to a null-terminated string,
   /// copy the result into \param Result.
   bool evaluateString(const EvalSettings &Settings, const Expr *E,
-                      std::string &Result);
+                      SmallVectorImpl<char> &Result);
 
   /// Evalute \param E and if it can be evaluated to a string literal,
   /// run strlen() on it.

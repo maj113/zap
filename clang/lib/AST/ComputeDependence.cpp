@@ -727,9 +727,8 @@ ExprDependence clang::computeDependence(CXXNewExpr *E) {
   auto D = toExprDependenceAsWritten(
       E->getAllocatedTypeSourceInfo()->getType()->getDependence());
   D |= toExprDependenceForImpliedType(E->getAllocatedType()->getDependence());
-  auto Size = E->getArraySize();
-  if (Size && *Size)
-    D |= turnTypeToValueDependence((*Size)->getDependence());
+  if (Expr *Size = E->getArraySize())
+    D |= turnTypeToValueDependence(Size->getDependence());
   if (auto *I = E->getInitializer())
     D |= turnTypeToValueDependence(I->getDependence());
   for (auto *A : E->placement_arguments())

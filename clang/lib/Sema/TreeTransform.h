@@ -9426,8 +9426,8 @@ TreeTransform<Derived>::TransformCXXNewExpr(CXXNewExpr *E) {
   std::optional<Expr *> ArraySize;
   if (E->isArray()) {
     ExprResult NewArraySize;
-    if (std::optional<Expr *> OldArraySize = E->getArraySize()) {
-      NewArraySize = getDerived().TransformExpr(*OldArraySize);
+    if (Expr *OldArraySize = E->getArraySize()) {
+      NewArraySize = getDerived().TransformExpr(OldArraySize);
       if (NewArraySize.isInvalid())
         return ExprError();
     }
@@ -9469,7 +9469,8 @@ TreeTransform<Derived>::TransformCXXNewExpr(CXXNewExpr *E) {
 
   if (!getDerived().AlwaysRebuild() &&
       AllocTypeInfo == E->getAllocatedTypeSourceInfo() &&
-      ArraySize == E->getArraySize() &&
+      (!E->isArray() ||
+       (E->getArraySize() && *ArraySize == E->getArraySize())) &&
       NewInit.get() == OldInit &&
       OperatorNew == E->getOperatorNew() &&
       OperatorDelete == E->getOperatorDelete() &&

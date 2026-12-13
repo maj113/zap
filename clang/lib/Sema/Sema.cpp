@@ -31,7 +31,6 @@
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/Preprocessor.h"
-#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ExternalSemaSource.h"
 #include "clang/Sema/Initialization.h"
@@ -249,11 +248,9 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       AnalysisWarnings(*this), ThreadSafetyDeclCache(nullptr),
       LateTemplateParser(nullptr), OpaqueParser(nullptr), CurContext(nullptr),
       ExternalSource(nullptr), StackHandler(Diags), CurScope(nullptr),
-      Ident_super(nullptr), ARMPtr(std::make_unique<SemaARM>(*this)),
-      ObjCPtr(std::make_unique<SemaObjC>(*this)),
-      PseudoObjectPtr(std::make_unique<SemaPseudoObject>(*this)),
-      SwiftPtr(std::make_unique<SemaSwift>(*this)),
-      X86Ptr(std::make_unique<SemaX86>(*this)),
+      Ident_super(nullptr), ARMSema(*this),
+      ObjCPtr(std::make_unique<SemaObjC>(*this)), PseudoObjectSema(*this),
+      SwiftSema(*this), X86Sema(*this),
       MSPointerToMemberRepresentationMethod(
           LangOpts.getMSPointerToMemberRepresentationMethod()),
       MSStructPragmaOn(false), VtorDispStack(LangOpts.getVtorDispMode()),
@@ -276,8 +273,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
   TUScope = nullptr;
 
   LoadedExternalKnownNamespaces = false;
-  if (getLangOpts().CPlusPlus)
-    FieldCollector.reset(new CXXFieldCollector());
 
   // Tell diagnostics how to render things from the AST library.
   Diags.SetArgToStringFn(&FormatASTNodeDiagnosticArgument, &Context);
@@ -411,27 +406,6 @@ Sema::~Sema() {
 void Sema::runWithSufficientStackSpace(SourceLocation Loc,
                                        llvm::function_ref<void()> Fn) {
   StackHandler.runWithSufficientStackSpace(Loc, Fn);
-}
-
-bool Sema::makeUnavailableInSystemHeader(SourceLocation loc,
-                                      UnavailableAttr::ImplicitReason reason) {
-  // If we're not in a function, it's an error.
-  FunctionDecl *fn = dyn_cast<FunctionDecl>(CurContext);
-  if (!fn) return false;
-
-  // If we're in template instantiation, it's an error.
-  if (inTemplateInstantiation())
-    return false;
-
-  // If that function's not in a system header, it's an error.
-  if (!Context.getSourceManager().isInSystemHeader(loc))
-    return false;
-
-  // If the function is already unavailable, it's not an error.
-  if (fn->hasAttr<UnavailableAttr>()) return true;
-
-  fn->addAttr(UnavailableAttr::CreateImplicit(Context, "", reason, loc));
-  return true;
 }
 
 ASTMutationListener *Sema::getASTMutationListener() const {
@@ -1869,18 +1843,6 @@ BlockScopeInfo *Sema::getCurBlock() {
   }
 
   return CurBSI;
-}
-
-FunctionScopeInfo *Sema::getEnclosingFunction() const {
-  if (FunctionScopes.empty())
-    return nullptr;
-
-  for (int e = FunctionScopes.size() - 1; e >= 0; --e) {
-    if (isa<sema::BlockScopeInfo>(FunctionScopes[e]))
-      continue;
-    return FunctionScopes[e];
-  }
-  return nullptr;
 }
 
 CapturingScopeInfo *Sema::getEnclosingLambdaOrBlock() const {

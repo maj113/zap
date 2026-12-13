@@ -4863,13 +4863,6 @@ def output_asm_variant : Joined<["--"], "output-asm-variant=">,
 } // let Visibility = [CC1Option, CC1AsOption]
 
 let Visibility = [CC1Option] in {
-def mlink_builtin_bitcode : Separate<["-"], "mlink-builtin-bitcode">,
-  HelpText<"Link and internalize needed symbols from the given bitcode file "
-           "before performing optimizations.">;
-def mlink_bitcode_file
-    : Separate<["-"], "mlink-bitcode-file">,
-      HelpText<"Link the given bitcode file before performing optimizations.">;
-
 def vectorize_loops : Flag<["-"], "vectorize-loops">,
   HelpText<"Run the Loop vectorization passes">,
   MarshallingInfoFlag<CodeGenOpts<"VectorizeLoop">>;
@@ -4965,11 +4958,6 @@ defm constructor_aliases
                   BothFlags<[], [ClangOption, CC1Option],
                             " emitting complete constructors and destructors "
                             "as aliases when possible">>;
-defm link_builtin_bitcode_postopt: BoolMOption<"link-builtin-bitcode-postopt",
-  CodeGenOpts<"LinkBitcodePostopt">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Link builtin bitcodes after the "
-  "optimization pipeline">,
-  NegFlag<SetFalse, [], [ClangOption]>>;
 def linker_option : Joined<["--"], "linker-option=">,
   HelpText<"Add linker option">,
   MarshallingInfoStringVector<CodeGenOpts<"LinkerOptions">>;

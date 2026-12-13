@@ -33,16 +33,16 @@ library clangEdit clang/lib/Edit/ Commit EditedSource
     INCLUDES clang/lib/Edit clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDiagnostic ASTDumper
-    ASTStructuralEquivalence ASTTypeTraits AttrImpl Availability Comment CommentBriefParser CommentCommandTraits
+    ASTStructuralEquivalence AttrImpl Availability Comment CommentCommandTraits
     CommentLexer CommentParser CommentSema ComparisonCategories ComputeDependence CXXInheritance Decl
     DeclarationName DeclBase DeclCXX DeclFriend DeclGroup DeclObjC DeclPrinter DeclTemplate
-    DynamicRecursiveASTVisitor ParentMapContext Expr ExprClassification ExprConcepts ExprConstant ExprCXX ExprObjC
+    DynamicRecursiveASTVisitor Expr ExprClassification ExprConcepts ExprConstant ExprCXX ExprObjC
     ExternalASTSource FormatString InferAlloc clang/lib/AST/ByteCode/ BitcastBuffer Block ByteCodeEmitter Compiler
     Context Descriptor Disasm EvalEmitter Function InterpBuiltin InterpBuiltinBitCast InterpBuiltinObjectSize
     Floating EvaluationResult DynamicAllocator InitMap Interp InterpFrame InterpStack InterpState Pointer PrimType
     Program Record Source State MemberPointer InterpShared clang/lib/AST/ ItaniumCXXABI ItaniumMangle JSONNodeDumper
     Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRDiagsEmitter ODRHash OSLog ParentMap
-    PrintfFormatString QualTypeNames Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
+    PrintfFormatString Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
     SelectorLocationsKind Stmt StmtCXX StmtIterator StmtObjC StmtPrinter StmtProfile TemplateBase TemplateName
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder
     INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include DEFINES
@@ -87,8 +87,8 @@ library clangCodeGen clang/lib/CodeGen/ ABIInfo ABIInfoImpl BackendUtil CGAtomic
     CGCall CGClass CGCleanup CGCoroutine CGDebugInfo CGDecl CGDeclCXX CGException CGExpr CGExprAgg CGExprCXX
     CGExprComplex CGExprConstant CGExprScalar CGLoopInfo CGNonTrivialStruct CGPointerAuth CGRecordLayoutBuilder
     CGStmt CGVTT CGVTables CodeGenAction CodeGenFunction CodeGenModule CodeGenPGO CodeGenTBAA
-    CodeGenTypes ConstantInitBuilder ItaniumCXXABI LinkInModulesPass MacroPPCallbacks MicrosoftCXXABI ModuleBuilder
-    ModuleLinker PatternInit QualTypeMapper SwiftCallingConv
+    CodeGenTypes ConstantInitBuilder ItaniumCXXABI MacroPPCallbacks MicrosoftCXXABI ModuleBuilder PatternInit
+    QualTypeMapper SwiftCallingConv
     clang/lib/CodeGen/TargetBuiltins/ ARM X86 clang/lib/CodeGen/ TargetInfo clang/lib/CodeGen/Targets/ AArch64 X86
     clang/lib/CodeGen/ VarBypassDetector
     INCLUDES clang/lib/CodeGen clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
@@ -107,7 +107,7 @@ program clang CRT clang/tools/driver/ driver cc1_main cc1as_main ${generated}/cl
     LLVMTransformUtils LLVMVectorize clangBasic clangCodeGen clangDriver clangFrontend clangFrontendTool
     clangOptions clangSerialization LLVMAsmPrinter LLVMDebugInfoCodeView LLVMDebugInfoDWARF LLVMCFGuard
     LLVMSelectionDAG linux:clangCodeGen LLVMPasses clangCodeGenUtils linux:LLVMCodeGen LLVMCodeGenTypes LLVMTarget
-    LLVMABI LLVMCoroutines linux:LLVMipo linux:LLVMVectorize LLVMBitWriter LLVMLinker linux:LLVMScalarOpts
+    LLVMABI LLVMCoroutines linux:LLVMipo linux:LLVMVectorize LLVMBitWriter linux:LLVMScalarOpts
     linux:LLVMAggressiveInstCombine linux:LLVMInstCombine LLVMFrontendDriver linux:LLVMInstrumentation
     linux:LLVMTransformUtils LLVMIRPrinter linux:LLVMAnalysis linux:clangDriver LLVMWindowsDriver
     linux:clangFrontend linux:clangSerialization LLVMProfileData LLVMObject LLVMIRReader LLVMBitReader clangEdit

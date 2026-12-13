@@ -312,11 +312,10 @@ public:
     return Result;
   }
 
-  std::string getAsString() const;
-  std::string getAsString(const PrintingPolicy &Policy) const;
-
   bool isEmptyWhenPrinted(const PrintingPolicy &Policy) const;
   void print(raw_ostream &OS, const PrintingPolicy &Policy) const;
+  /// Prints with the default printing policy.
+  void print(raw_ostream &OS) const;
 
   void Profile(llvm::FoldingSetNodeID &ID) const { ID.AddInteger(Data); }
 };
@@ -791,10 +790,11 @@ public:
     return L;
   }
 
-  std::string getAsString() const;
-  std::string getAsString(const PrintingPolicy &Policy) const;
+  /// Prints the spelling of address space AS (nothing for the default one).
+  static void printAddrSpace(raw_ostream &OS, LangAS AS);
 
-  static std::string getAddrSpaceAsString(LangAS AS);
+  /// Prints with the default printing policy.
+  void print(raw_ostream &OS) const;
 
   bool isEmptyWhenPrinted(const PrintingPolicy &Policy) const;
   void print(raw_ostream &OS, const PrintingPolicy &Policy,
@@ -1334,16 +1334,6 @@ public:
     return LHS.Value < RHS.Value;
   }
 
-  static std::string getAsString(SplitQualType split,
-                                 const PrintingPolicy &Policy) {
-    return getAsString(split.Ty, split.Quals, Policy);
-  }
-  static std::string getAsString(const Type *ty, Qualifiers qs,
-                                 const PrintingPolicy &Policy);
-
-  std::string getAsString() const;
-  std::string getAsString(const PrintingPolicy &Policy) const;
-
   void print(raw_ostream &OS, const PrintingPolicy &Policy,
              const Twine &PlaceHolder = Twine(),
              unsigned Indentation = 0) const;
@@ -1358,18 +1348,6 @@ public:
                     raw_ostream &OS, const PrintingPolicy &policy,
                     const Twine &PlaceHolder,
                     unsigned Indentation = 0);
-
-  void getAsStringInternal(std::string &Str,
-                           const PrintingPolicy &Policy) const;
-
-  static void getAsStringInternal(SplitQualType split, std::string &out,
-                                  const PrintingPolicy &policy) {
-    return getAsStringInternal(split.Ty, split.Quals, out, policy);
-  }
-
-  static void getAsStringInternal(const Type *ty, Qualifiers qs,
-                                  std::string &out,
-                                  const PrintingPolicy &policy);
 
   class StreamedQualTypeHelper {
     const QualType &T;

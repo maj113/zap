@@ -554,8 +554,9 @@ public:
       LangOptions::StrictFlexArraysLevelKind StrictFlexArraysLevel,
       bool IgnoreTemplateOrMacroSubstitution = false) const;
 
-  /// isIntegerConstantExpr - Return the value if this expression is a valid
-  /// integer constant expression.  If not a valid i-c-e, return std::nullopt.
+  /// getIntegerConstantExpr - If this expression is a valid integer constant
+  /// expression, store its value in \p Result and return true. Otherwise
+  /// return false and leave \p Result unchanged.
   ///
   /// Note: This does not perform the implicit conversions required by C++11
   /// [expr.const]p5.
@@ -563,9 +564,8 @@ public:
   /// If \p AllowRelaxedEval is \c true, this will allow certain constructs that
   /// are not valid per the specification.
   // FIXME: Add proper documentation about the constructs we allow.
-  std::optional<llvm::APSInt>
-  getIntegerConstantExpr(const ASTContext &Ctx,
-                         bool AllowRelaxedEval = false) const;
+  bool getIntegerConstantExpr(llvm::APSInt &Result, const ASTContext &Ctx,
+                              bool AllowRelaxedEval = false) const;
   bool isIntegerConstantExpr(const ASTContext &Ctx) const;
 
   /// isCXX98IntegralConstantExpr - Return true if this expression is an
@@ -815,14 +815,14 @@ public:
   ///
   /// \param Type - How to evaluate the size of the Expr, as defined by the
   /// "type" parameter of __builtin_object_size
-  std::optional<uint64_t> tryEvaluateObjectSize(const ASTContext &Ctx,
-                                                unsigned Type) const;
+  bool tryEvaluateObjectSize(uint64_t &Size, const ASTContext &Ctx,
+                             unsigned Type) const;
 
   /// If the current Expr is a pointer, this will try to statically
   /// determine the strlen of the string pointed to.
   /// Returns true if all of the above holds and we were able to figure out the
   /// strlen, false otherwise.
-  std::optional<uint64_t> tryEvaluateStrLen(const ASTContext &Ctx) const;
+  bool tryEvaluateStrLen(uint64_t &Length, const ASTContext &Ctx) const;
 
   bool EvaluateCharRangeAsString(std::string &Result,
                                  const Expr *SizeExpression,
@@ -834,9 +834,9 @@ public:
                                  SemaProxy &SProxy, EvalResult &Status) const;
 
   /// If the current Expr can be evaluated to a pointer to a null-terminated
-  /// constant string, return the constant string (without the terminating
-  /// null).
-  std::optional<std::string> tryEvaluateString(ASTContext &Ctx) const;
+  /// constant string, store the constant string (without the terminating
+  /// null) in the empty buffer \p Result and return true.
+  bool tryEvaluateString(SmallVectorImpl<char> &Result, ASTContext &Ctx) const;
 
   /// Enumeration used to describe the kind of Null pointer constant
   /// returned from \c isNullPointerConstant().
@@ -984,19 +984,6 @@ public:
   Expr *IgnoreConversionOperatorSingleStep() LLVM_READONLY;
   const Expr *IgnoreConversionOperatorSingleStep() const {
     return const_cast<Expr *>(this)->IgnoreConversionOperatorSingleStep();
-  }
-
-  /// Skip past any parentheses and lvalue casts which might surround this
-  /// expression until reaching a fixed point. Skips:
-  /// * What IgnoreParens() skips
-  /// * What IgnoreCasts() skips, except that only lvalue-to-rvalue
-  ///   casts are skipped
-  /// FIXME: This is intended purely as a temporary workaround for code
-  /// that hasn't yet been rewritten to do the right thing about those
-  /// casts, and may disappear along with the last internal use.
-  Expr *IgnoreParenLValueCasts() LLVM_READONLY;
-  const Expr *IgnoreParenLValueCasts() const {
-    return const_cast<Expr *>(this)->IgnoreParenLValueCasts();
   }
 
   /// Skip past any parentheses and casts which do not change the value
@@ -2128,9 +2115,11 @@ public:
     return getIdentKindName(getIdentKind());
   }
 
-  static std::string ComputeName(PredefinedIdentKind IK,
-                                 const Decl *CurrentDecl,
-                                 bool ForceElaboratedPrinting = false);
+  /// Prints the value of the predefined identifier \p IK (__func__,
+  /// __PRETTY_FUNCTION__, ...) for \p CurrentDecl.
+  static void printName(raw_ostream &OS, PredefinedIdentKind IK,
+                        const Decl *CurrentDecl,
+                        bool ForceElaboratedPrinting = false);
 
   SourceLocation getBeginLoc() const { return getLocation(); }
   SourceLocation getEndLoc() const { return getLocation(); }

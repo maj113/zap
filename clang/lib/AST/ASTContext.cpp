@@ -18,7 +18,6 @@
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/ASTMutationListener.h"
 #include "clang/AST/ASTStructuralEquivalence.h"
-#include "clang/AST/ASTTypeTraits.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/AttrIterator.h"
 #include "clang/AST/CharUnits.h"
@@ -37,7 +36,6 @@
 #include "clang/AST/Mangle.h"
 #include "clang/AST/MangleNumberingContext.h"
 #include "clang/AST/NestedNameSpecifier.h"
-#include "clang/AST/ParentMapContext.h"
 #include "clang/AST/RawCommentList.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/Stmt.h"
@@ -358,113 +356,10 @@ void ASTContext::addComment(const RawComment &RC) {
   Comments.addComment(RC, LangOpts.CommentOpts, BumpAlloc);
 }
 
-const RawComment *
-ASTContext::getRawCommentForAnyRedecl(RawCommentLookupKey Key,
-                                      const Decl **OriginalDecl) const {
-  if (Key.isNull()) {
-    if (OriginalDecl)
-      *OriginalDecl = nullptr;
-    return nullptr;
-  }
-
-  // Macros have no redeclaration chain: look up directly, populate the cache,
-  // and return.
-  if (const auto *MI = dyn_cast<const MacroInfo *>(Key)) {
-    if (OriginalDecl)
-      *OriginalDecl = nullptr;
-    auto Existing = RawComments.find(Key);
-    if (Existing != RawComments.end())
-      return Existing->second;
-    if (const RawComment *RC = getRawCommentNoCache(Key)) {
-      cacheRawComment(MI, *RC);
-      return RC;
-    }
-    return nullptr;
-  }
-
-  const Decl *D = cast<const Decl *>(Key);
-  D = &adjustDeclToTemplate(*D);
-
-  // Any comment directly attached to D?
-  {
-    auto DeclComment = RawComments.find(D);
-    if (DeclComment != RawComments.end()) {
-      if (OriginalDecl)
-        *OriginalDecl = D;
-      return DeclComment->second;
-    }
-  }
-
-  // Any comment attached to any redeclaration of D?
-  const Decl *CanonicalD = D->getCanonicalDecl();
-  if (!CanonicalD)
-    return nullptr;
-
-  {
-    auto RedeclComment = RedeclChainComments.find(CanonicalD);
-    if (RedeclComment != RedeclChainComments.end()) {
-      if (OriginalDecl)
-        *OriginalDecl = RedeclComment->second;
-      auto CommentAtRedecl = RawComments.find(RedeclComment->second);
-      assert(CommentAtRedecl != RawComments.end() &&
-             "This decl is supposed to have comment attached.");
-      return CommentAtRedecl->second;
-    }
-  }
-
-  // Any redeclarations of D that we haven't checked for comments yet?
-  const Decl *LastCheckedRedecl = [&]() {
-    const Decl *LastChecked = CommentlessRedeclChains.lookup(CanonicalD);
-    bool CanUseCommentlessCache = false;
-    if (LastChecked) {
-      for (auto *Redecl : CanonicalD->redecls()) {
-        if (Redecl == D) {
-          CanUseCommentlessCache = true;
-          break;
-        }
-        if (Redecl == LastChecked)
-          break;
-      }
-    }
-    // FIXME: This could be improved so that even if CanUseCommentlessCache
-    // is false, once we've traversed past CanonicalD we still skip ahead
-    // LastChecked.
-    return CanUseCommentlessCache ? LastChecked : nullptr;
-  }();
-
-  for (const Decl *Redecl : D->redecls()) {
-    assert(Redecl);
-    // Skip all redeclarations that have been checked previously.
-    if (LastCheckedRedecl) {
-      if (LastCheckedRedecl == Redecl) {
-        LastCheckedRedecl = nullptr;
-      }
-      continue;
-    }
-    const RawComment *RedeclComment = getRawCommentNoCache(Redecl);
-    if (RedeclComment) {
-      cacheRawComment(Redecl, *RedeclComment);
-      if (OriginalDecl)
-        *OriginalDecl = Redecl;
-      return RedeclComment;
-    }
-    CommentlessRedeclChains[CanonicalD] = Redecl;
-  }
-
-  if (OriginalDecl)
-    *OriginalDecl = nullptr;
-  return nullptr;
-}
-
 void ASTContext::cacheRawComment(RawCommentLookupKey Original,
                                  const RawComment &Comment) const {
   assert(Comment.isDocumentation() || LangOpts.CommentOpts.ParseAllComments);
   RawComments.try_emplace(Original, &Comment);
-  if (const auto *D = dyn_cast<const Decl *>(Original)) {
-    const Decl *const CanonicalDecl = D->getCanonicalDecl();
-    RedeclChainComments.try_emplace(CanonicalDecl, D);
-    CommentlessRedeclChains.erase(CanonicalDecl);
-  }
 }
 
 void ASTContext::attachCommentsToJustParsedDecls(ArrayRef<Decl *> Decls,
@@ -720,7 +615,7 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
       PackIndexingTemplates(this_()), ArrayParameterTypes(this_()),
       CanonTemplateTemplateParms(this_()), SourceMgr(SM), LangOpts(LOpts),
       ProfList(new ProfileList(LangOpts.ProfileListFiles, SM)),
-      PrintingPolicy(LOpts), ParentMapCtx(new ParentMapContext(*this)),
+      PrintingPolicy(LOpts),
       Idents(idents), Selectors(sels), BuiltinInfo(builtins), TUKind(TUKind),
       DeclarationNames(*this), Comments(SM),
       CommentCommandTraits(BumpAlloc, LOpts.CommentOpts),
@@ -8334,7 +8229,7 @@ ASTContext::getObjCEncodingForPropertyDecl(const ObjCPropertyDecl *PD,
   if (SynthesizePID) {
     const ObjCIvarDecl *OID = SynthesizePID->getPropertyIvarDecl();
     S += ",V";
-    S += OID->getNameAsString();
+    llvm::raw_string_ostream(S) << OID->getDeclName();
   }
 
   // FIXME: OBJCGC: weak & strong
@@ -8721,7 +8616,7 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
         for (const auto *Field : RDecl->fields()) {
           if (FD) {
             S += '"';
-            S += Field->getNameAsString();
+            llvm::raw_string_ostream(S) << Field->getDeclName();
             S += '"';
           }
 
@@ -8971,9 +8866,9 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
       (CurLayObj == FieldOrBaseOffsets.end() || CurLayObj->first != 0)) {
     if (FD) {
       S += "\"_vptr$";
-      std::string recname = CXXRec->getNameAsString();
-      if (recname.empty()) recname = "?";
-      S += recname;
+      SmallString<32> RecName;
+      llvm::raw_svector_ostream(RecName) << CXXRec->getDeclName();
+      S += RecName.empty() ? StringRef("?") : RecName.str();
       S += '"';
     }
     S += "^^?";
@@ -9024,7 +8919,7 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
       const auto *field = cast<FieldDecl>(dcl);
       if (FD) {
         S += '"';
-        S += field->getNameAsString();
+        llvm::raw_string_ostream(S) << field->getDeclName();
         S += '"';
       }
 
@@ -11052,10 +10947,10 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
           const ConstantArrayType* CAT)
           -> std::pair<bool,llvm::APInt> {
         if (VAT) {
-          std::optional<llvm::APSInt> TheInt;
+          llvm::APSInt TheInt;
           Expr *E = VAT->getSizeExpr();
-          if (E && (TheInt = E->getIntegerConstantExpr(*this)))
-            return std::make_pair(true, *TheInt);
+          if (E && E->getIntegerConstantExpr(TheInt, *this))
+            return std::make_pair(true, TheInt);
           return std::make_pair(false, llvm::APSInt());
         }
         if (CAT)
@@ -13689,8 +13584,9 @@ static QualType getCommonSugarTypeNode(const ASTContext &Ctx, const Type *X,
       return QualType();
     // Two declarations with the same integer constant may still differ in their
     // expression pointers, so we need to evaluate them.
-    llvm::APSInt VX = *CEX->getIntegerConstantExpr(Ctx);
-    llvm::APSInt VY = *CEY->getIntegerConstantExpr(Ctx);
+    llvm::APSInt VX, VY;
+    CEX->getIntegerConstantExpr(VX, Ctx);
+    CEY->getIntegerConstantExpr(VY, Ctx);
     if (VX != VY)
       return QualType();
     return Ctx.getCountAttributedType(Ctx.getQualifiedType(Underlying), CEX,

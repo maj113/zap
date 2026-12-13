@@ -824,7 +824,7 @@ private:
           if (const auto *Attr = Param->getAttr<LifetimeBoundAttr>())
             IsInferred = Attr->isImplicit();
           ParamName = Param->getIdentifier()
-                          ? "'" + Param->getNameAsString() + "'"
+                          ? ("'" + Param->getName() + "'").str()
                           : "'<unnamed>'";
         } else if (const auto *Attr = getImplicitObjectParamLifetimeBoundAttr(
                        cast<const CXXMethodDecl *>(*ParamInfo))) {

@@ -1696,9 +1696,9 @@ void MicrosoftCXXNameMangler::mangleIntegerLiteral(
 void MicrosoftCXXNameMangler::mangleExpression(
     const Expr *E, const NonTypeTemplateParmDecl *PD) {
   // See if this is a constant expression.
-  if (std::optional<llvm::APSInt> Value =
-          E->getIntegerConstantExpr(Context.getASTContext())) {
-    mangleIntegerLiteral(*Value, PD, E->getType());
+  llvm::APSInt Value;
+  if (E->getIntegerConstantExpr(Value, Context.getASTContext())) {
+    mangleIntegerLiteral(Value, PD, E->getType());
     return;
   }
 

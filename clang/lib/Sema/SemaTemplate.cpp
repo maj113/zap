@@ -554,9 +554,12 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
         AllowFunctionTemplatesInLookup = true;
         Found.setLookupName(Corrected.getCorrection());
         if (LookupCtx) {
-          std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
+          SmallString<32> CorrectedStr, NameStr;
+          llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+          Corrected.print(CorrectedOS, getLangOpts());
+          llvm::raw_svector_ostream(NameStr) << Name;
           bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
-                                  Name.getAsString() == CorrectedStr;
+                                  NameStr.str() == CorrectedStr.str();
           diagnoseTypo(Corrected, PDiag(diag::err_no_member_template_suggest)
                                     << Name << LookupCtx << DroppedSpecifier
                                     << SS.getRange());
@@ -731,9 +734,12 @@ void Sema::diagnoseExprIntendedAsTemplateName(Scope *S, ExprResult TemplateName,
       ND = getAsTemplateNameDecl(ND);
     if (ND || Corrected.isKeyword()) {
       if (LookupCtx) {
-        std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
+        SmallString<32> CorrectedStr, NameStr;
+        llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+        Corrected.print(CorrectedOS, getLangOpts());
+        llvm::raw_svector_ostream(NameStr) << Name;
         bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
-                                Name.getAsString() == CorrectedStr;
+                                NameStr.str() == CorrectedStr.str();
         diagnoseTypo(Corrected,
                      PDiag(diag::err_non_template_in_member_template_id_suggest)
                          << Name << LookupCtx << DroppedSpecifier
@@ -6599,8 +6605,10 @@ isNullPointerValueTemplateArgument(Sema &S, NamedDecl *Param,
     // We found a pointer that isn't null, but doesn't refer to an object.
     // We could just return NPV_NotNullPointer, but we can print a better
     // message with the information we have here.
-    S.Diag(Arg->getExprLoc(), diag::err_template_arg_invalid)
-      << EvalResult.Val.getAsString(S.Context, ParamType);
+    SmallString<64> Value;
+    llvm::raw_svector_ostream ValueOS(Value);
+    EvalResult.Val.printPretty(ValueOS, S.Context, ParamType);
+    S.Diag(Arg->getExprLoc(), diag::err_template_arg_invalid) << Value.str();
     S.NoteTemplateParameterLocation(*Param);
     return NPV_Error;
   }
@@ -6608,7 +6616,8 @@ isNullPointerValueTemplateArgument(Sema &S, NamedDecl *Param,
   // If we don't have a null pointer value, but we do have a NULL pointer
   // constant, suggest a cast to the appropriate type.
   if (Arg->isNullPointerConstant(S.Context, Expr::NPC_NeverValueDependent)) {
-    std::string Code = "static_cast<" + ParamType.getAsString() + ">(";
+    SmallString<32> Code;
+    llvm::raw_svector_ostream(Code) << "static_cast<" << ParamType << ">(";
     S.Diag(Arg->getExprLoc(), diag::err_template_arg_untyped_null_constant)
         << ParamType << FixItHint::CreateInsertion(Arg->getBeginLoc(), Code)
         << FixItHint::CreateInsertion(S.getLocForEndOfToken(Arg->getEndLoc()),
@@ -7353,8 +7362,11 @@ ExprResult Sema::CheckTemplateArgument(NamedDecl *Param, QualType ParamType,
       if (!getLangOpts().CPlusPlus20) {
         if (!Value.hasLValuePath() || Value.getLValuePath().size() ||
             Value.isLValueOnePastTheEnd()) {
+          SmallString<64> ValueStr;
+          llvm::raw_svector_ostream ValueOS(ValueStr);
+          Value.printPretty(ValueOS, Context, ParamType);
           Diag(StartLoc, diag::err_non_type_template_arg_subobject)
-              << Value.getAsString(Context, ParamType);
+              << ValueStr.str();
           return ExprError();
         }
         assert((VD || !ParamType->isReferenceType()) &&

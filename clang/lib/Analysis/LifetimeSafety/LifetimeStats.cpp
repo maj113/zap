@@ -23,7 +23,7 @@ void printStats(const LifetimeSafetyStats &Stats) {
   for (const auto &[ExprType, MissingOriginCount] :
        Stats.ExprTypeToMissingOriginCount) {
     QualType QT = QualType(ExprType, 0);
-    llvm::errs() << QT.getAsString() << " : " << MissingOriginCount << '\n';
+    llvm::errs() << QT << " : " << MissingOriginCount << '\n';
     TotalMissingOrigins += MissingOriginCount;
   }
   llvm::errs() << "\n\n*** LifetimeSafety Missing Origin per StmtClassName: "

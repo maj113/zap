@@ -860,6 +860,13 @@ TSTToUnaryTransformType(DeclSpec::TST SwitchTST) {
   }
 }
 
+/// The spelling of T, as a diagnostic text argument.
+static SmallString<32> getTypeSpelling(QualType T) {
+  SmallString<32> Spelling;
+  llvm::raw_svector_ostream(Spelling) << T;
+  return Spelling;
+}
+
 /// Convert the specified declspec to the appropriate type
 /// object.
 /// \param state Specifies the declarator containing the declaration specifier
@@ -1450,13 +1457,13 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       StringRef SpecifierName =
           DeclSpec::getSpecifierName(DS.getOverflowBehaviorState());
       S.Diag(Loc, diag::err_overflow_behavior_atomic_type)
-          << SpecifierName << Result.getAsString() << 1;
+          << SpecifierName << getTypeSpelling(Result) << 1;
     } else if (!Result->isIntegerType()) {
       SourceLocation Loc = DS.getOverflowBehaviorLoc();
       StringRef SpecifierName =
           DeclSpec::getSpecifierName(DS.getOverflowBehaviorState());
       S.Diag(Loc, diag::err_overflow_behavior_non_integer_type)
-          << SpecifierName << Result.getAsString() << 1;
+          << SpecifierName << getTypeSpelling(Result) << 1;
     } else {
       OverflowBehaviorType::OverflowBehaviorKind Kind =
           DS.isWrapSpecified()
@@ -1470,11 +1477,13 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
   return Result;
 }
 
-static std::string getPrintableNameForEntity(DeclarationName Entity) {
+static SmallString<32> getPrintableNameForEntity(DeclarationName Entity) {
+  SmallString<32> Name;
   if (Entity)
-    return Entity.getAsString();
-
-  return "type name";
+    llvm::raw_svector_ostream(Name) << Entity;
+  else
+    Name = "type name";
+  return Name;
 }
 
 QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
@@ -1575,8 +1584,11 @@ QualType Sema::BuildParenType(QualType T) {
   return Context.getParenType(T);
 }
 
-static std::string getFunctionQualifiersAsString(const FunctionProtoType *FnTy){
-  std::string Quals = FnTy->getMethodQuals().getAsString();
+static SmallString<32>
+getFunctionQualifiersAsString(const FunctionProtoType *FnTy) {
+  SmallString<32> Quals;
+  llvm::raw_svector_ostream QualsOS(Quals);
+  FnTy->getMethodQuals().print(QualsOS);
 
   switch (FnTy->getRefQualifier()) {
   case RQ_None:
@@ -1943,11 +1955,13 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
     // values 1 and -1 are always used.
     if (const auto *CondExpr = dyn_cast_if_present<ConditionalOperator>(
             ArraySize->IgnoreParenImpCasts())) {
-      std::optional<llvm::APSInt> LHS =
-          CondExpr->getLHS()->getIntegerConstantExpr(Context);
-      std::optional<llvm::APSInt> RHS =
-          CondExpr->getRHS()->getIntegerConstantExpr(Context);
-      return LHS && RHS && LHS->isNegative() != RHS->isNegative();
+      llvm::APSInt LHS, RHS;
+      bool LHSConstant =
+          CondExpr->getLHS()->getIntegerConstantExpr(LHS, Context);
+      bool RHSConstant =
+          CondExpr->getRHS()->getIntegerConstantExpr(RHS, Context);
+      return LHSConstant && RHSConstant &&
+             LHS.isNegative() != RHS.isNegative();
     }
     return false;
   };
@@ -2103,16 +2117,15 @@ QualType Sema::BuildVectorType(QualType CurType, Expr *SizeExpr,
     return Context.getDependentVectorType(CurType, SizeExpr, AttrLoc,
                                           VectorKind::Generic);
 
-  std::optional<llvm::APSInt> VecSize =
-      SizeExpr->getIntegerConstantExpr(Context);
-  if (!VecSize) {
+  llvm::APSInt VecSize;
+  if (!SizeExpr->getIntegerConstantExpr(VecSize, Context)) {
     Diag(AttrLoc, diag::err_attribute_argument_type)
         << "vector_size" << AANT_ArgumentIntegerConstant
         << SizeExpr->getSourceRange();
     return QualType();
   }
 
-  if (VecSize->isNegative()) {
+  if (VecSize.isNegative()) {
     Diag(SizeExpr->getExprLoc(), diag::err_attribute_vec_negative_size);
     return QualType();
   }
@@ -2122,12 +2135,12 @@ QualType Sema::BuildVectorType(QualType CurType, Expr *SizeExpr,
                                           VectorKind::Generic);
 
   // vecSize is specified in bytes - convert to bits.
-  if (VecSize->ugt(MaxVectorSizeInBits / 8)) {
+  if (VecSize.ugt(MaxVectorSizeInBits / 8)) {
     Diag(AttrLoc, diag::err_attribute_size_too_large)
         << SizeExpr->getSourceRange() << "vector";
     return QualType();
   }
-  uint64_t VectorSizeBits = VecSize->getZExtValue() * 8;
+  uint64_t VectorSizeBits = VecSize.getZExtValue() * 8;
   unsigned TypeSize = static_cast<unsigned>(Context.getTypeSize(CurType));
 
   if (VectorSizeBits == 0) {
@@ -2170,28 +2183,27 @@ QualType Sema::BuildExtVectorType(QualType T, Expr *SizeExpr,
     return QualType();
 
   if (!SizeExpr->isTypeDependent() && !SizeExpr->isValueDependent()) {
-    std::optional<llvm::APSInt> VecSize =
-        SizeExpr->getIntegerConstantExpr(Context);
-    if (!VecSize) {
+    llvm::APSInt VecSize;
+    if (!SizeExpr->getIntegerConstantExpr(VecSize, Context)) {
       Diag(AttrLoc, diag::err_attribute_argument_type)
           << "ext_vector_type" << AANT_ArgumentIntegerConstant
           << SizeExpr->getSourceRange();
       return QualType();
     }
 
-    if (VecSize->isNegative()) {
+    if (VecSize.isNegative()) {
       Diag(SizeExpr->getExprLoc(), diag::err_attribute_vec_negative_size);
       return QualType();
     }
 
     // Unlike gcc's vector_size attribute, the size is specified as the
     // number of elements, not the number of bytes.
-    if (VecSize->ugt(MaxVectorElements)) {
+    if (VecSize.ugt(MaxVectorElements)) {
       Diag(AttrLoc, diag::err_attribute_size_too_large)
           << SizeExpr->getSourceRange() << "vector";
       return QualType();
     }
-    unsigned VectorSize = static_cast<unsigned>(VecSize->getZExtValue());
+    unsigned VectorSize = static_cast<unsigned>(VecSize.getZExtValue());
 
     if (VectorSize == 0) {
       Diag(AttrLoc, diag::err_attribute_zero_size)
@@ -2234,16 +2246,15 @@ QualType Sema::BuildMatrixType(QualType ElementTy, Expr *NumRows, Expr *NumCols,
     return Context.getDependentSizedMatrixType(ElementTy, NumRows, NumCols,
                                                AttrLoc);
 
-  std::optional<llvm::APSInt> ValueRows =
-      NumRows->getIntegerConstantExpr(Context);
-  std::optional<llvm::APSInt> ValueColumns =
-      NumCols->getIntegerConstantExpr(Context);
+  llvm::APSInt ValueRows, ValueColumns;
+  bool HasRows = NumRows->getIntegerConstantExpr(ValueRows, Context);
+  bool HasColumns = NumCols->getIntegerConstantExpr(ValueColumns, Context);
 
   auto const RowRange = NumRows->getSourceRange();
   auto const ColRange = NumCols->getSourceRange();
 
   // Both are row and column expressions are invalid.
-  if (!ValueRows && !ValueColumns) {
+  if (!HasRows && !HasColumns) {
     Diag(AttrLoc, diag::err_attribute_argument_type)
         << "matrix_type" << AANT_ArgumentIntegerConstant << RowRange
         << ColRange;
@@ -2251,22 +2262,22 @@ QualType Sema::BuildMatrixType(QualType ElementTy, Expr *NumRows, Expr *NumCols,
   }
 
   // Only the row expression is invalid.
-  if (!ValueRows) {
+  if (!HasRows) {
     Diag(AttrLoc, diag::err_attribute_argument_type)
         << "matrix_type" << AANT_ArgumentIntegerConstant << RowRange;
     return QualType();
   }
 
   // Only the column expression is invalid.
-  if (!ValueColumns) {
+  if (!HasColumns) {
     Diag(AttrLoc, diag::err_attribute_argument_type)
         << "matrix_type" << AANT_ArgumentIntegerConstant << ColRange;
     return QualType();
   }
 
   // Check the matrix dimensions.
-  unsigned MatrixRows = static_cast<unsigned>(ValueRows->getZExtValue());
-  unsigned MatrixColumns = static_cast<unsigned>(ValueColumns->getZExtValue());
+  unsigned MatrixRows = static_cast<unsigned>(ValueRows.getZExtValue());
+  unsigned MatrixColumns = static_cast<unsigned>(ValueColumns.getZExtValue());
   if (MatrixRows == 0 && MatrixColumns == 0) {
     Diag(AttrLoc, diag::err_attribute_zero_size)
         << "matrix" << RowRange << ColRange;
@@ -3187,7 +3198,7 @@ static void warnAboutAmbiguousFunction(Sema &S, Declarator &D,
       S.Diag(DeclType.Loc, diag::note_empty_parens_default_ctor)
         << FixItHint::CreateRemoval(ParenRange);
     else {
-      std::string Init =
+      StringRef Init =
           S.getFixItZeroInitializerForType(RT, ParenRange.getBegin());
       if (Init.empty() && S.LangOpts.CPlusPlus11)
         Init = "{}";
@@ -4276,7 +4287,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                            : DeclSpec::OverflowBehaviorState::Trap;
         S.Diag(DeclType.Ptr.OverflowBehaviorLoc,
                diag::err_overflow_behavior_non_integer_type)
-            << DeclSpec::getSpecifierName(OBState) << T.getAsString() << 1;
+            << DeclSpec::getSpecifierName(OBState) << getTypeSpelling(T) << 1;
         D.setInvalidType(true);
       }
       break;
@@ -5744,13 +5755,6 @@ ParsedType Sema::CreateParsedType(QualType T, TypeSourceInfo *TInfo) {
   return ParsedType::make(QualType(LocT, 0));
 }
 
-void LocInfoType::getAsStringInternal(std::string &Str,
-                                      const PrintingPolicy &Policy) const {
-  llvm_unreachable("LocInfoType leaked into the type system; an opaque TypeTy*"
-         " was used directly instead of getting the QualType through"
-         " GetTypeFromParser");
-}
-
 TypeResult Sema::ActOnTypeName(Declarator &D) {
   // C99 6.7.6: Type names have no identifier.  This is already validated by
   // the parser.
@@ -5795,15 +5799,13 @@ static bool BuildAddressSpaceIndex(Sema &S, LangAS &ASIdx,
                                    const Expr *AddrSpace,
                                    SourceLocation AttrLoc) {
   if (!AddrSpace->isValueDependent()) {
-    std::optional<llvm::APSInt> OptAddrSpace =
-        AddrSpace->getIntegerConstantExpr(S.Context);
-    if (!OptAddrSpace) {
+    llvm::APSInt addrSpace;
+    if (!AddrSpace->getIntegerConstantExpr(addrSpace, S.Context)) {
       S.Diag(AttrLoc, diag::err_attribute_argument_type)
           << "'address_space'" << AANT_ArgumentIntegerConstant
           << AddrSpace->getSourceRange();
       return false;
     }
-    llvm::APSInt &addrSpace = *OptAddrSpace;
 
     // Bounds checking.
     if (addrSpace.isSigned()) {
@@ -5969,7 +5971,7 @@ static void HandleOverflowBehaviorAttr(QualType &Type, const ParsedAttr &Attr,
   // Verify we aren't dealing with an atomic type
   if (Type->isAtomicType()) {
     S.Diag(Attr.getLoc(), diag::err_overflow_behavior_atomic_type)
-        << Attr << Type.getAsString() << 0; // 0 for attribute
+        << Attr << getTypeSpelling(Type) << 0; // 0 for attribute
     Attr.setInvalid();
     return;
   }
@@ -5977,7 +5979,7 @@ static void HandleOverflowBehaviorAttr(QualType &Type, const ParsedAttr &Attr,
   // Check that the underlying type is an integer type
   if (!Type->isIntegerType()) {
     S.Diag(Attr.getLoc(), diag::err_overflow_behavior_non_integer_type)
-        << Attr << Type.getAsString() << 0; // 0 for attribute
+        << Attr << getTypeSpelling(Type) << 0; // 0 for attribute
     Attr.setInvalid();
     return;
   }
@@ -6796,9 +6798,10 @@ bool Sema::CheckVarDeclSizeAddressSpace(const VarDecl *VD, LangAS AS) {
   // is determined by how far a pointer in that address space can reach.
   llvm::APInt MaxSizeForAddrSpace =
       llvm::APInt::getMaxValue(Context.getTargetInfo().getPointerWidth(AS));
-  std::optional<CharUnits> TSizeInChars = Context.getTypeSizeInCharsIfKnown(T);
-  if (TSizeInChars && static_cast<uint64_t>(TSizeInChars->getQuantity()) >
-                          MaxSizeForAddrSpace.getZExtValue()) {
+  CharUnits TSizeInChars;
+  if (Context.getTypeSizeInCharsIfKnown(T, TSizeInChars) &&
+      static_cast<uint64_t>(TSizeInChars.getQuantity()) >
+          MaxSizeForAddrSpace.getZExtValue()) {
     Diag(VD->getLocation(), diag::err_type_too_large_for_address_space)
         << T << MaxSizeForAddrSpace;
     return false;
@@ -6997,9 +7000,8 @@ Sema::ActOnEffectExpression(Expr *CondExpr, StringRef AttributeName) {
   if (CondExpr->isTypeDependent() || CondExpr->isValueDependent())
     return FunctionEffectMode::Dependent;
 
-  std::optional<llvm::APSInt> ConditionValue =
-      CondExpr->getIntegerConstantExpr(Context);
-  if (!ConditionValue) {
+  llvm::APSInt ConditionValue;
+  if (!CondExpr->getIntegerConstantExpr(ConditionValue, Context)) {
     // FIXME: err_attribute_argument_type doesn't quote the attribute
     // name but needs to; users are inconsistent.
     Diag(CondExpr->getExprLoc(), diag::err_attribute_argument_type)
@@ -7007,8 +7009,8 @@ Sema::ActOnEffectExpression(Expr *CondExpr, StringRef AttributeName) {
         << CondExpr->getSourceRange();
     return std::nullopt;
   }
-  return !ConditionValue->isZero() ? FunctionEffectMode::True
-                                   : FunctionEffectMode::False;
+  return !ConditionValue.isZero() ? FunctionEffectMode::True
+                                  : FunctionEffectMode::False;
 }
 
 static bool
@@ -7648,11 +7650,8 @@ static bool verifyValidIntegerConstantExpr(Sema &S, const ParsedAttr &Attr,
                                            llvm::APSInt &Result) {
   const auto *AttrExpr = Attr.getArgAsExpr(0);
   if (!AttrExpr->isTypeDependent()) {
-    if (std::optional<llvm::APSInt> Res =
-            AttrExpr->getIntegerConstantExpr(S.Context)) {
-      Result = *Res;
+    if (AttrExpr->getIntegerConstantExpr(Result, S.Context))
       return true;
-    }
   }
   S.Diag(Attr.getLoc(), diag::err_attribute_argument_type)
       << Attr << AANT_ArgumentIntegerConstant << AttrExpr->getSourceRange();

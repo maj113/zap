@@ -584,17 +584,21 @@ void ConsumedStmtVisitor::checkCallability(const PropagationInfo &PInfo,
     if (VarState == CS_None || isCallableInState(CWAttr, VarState))
       return;
 
+    SmallString<32> FunName, VarName;
+    llvm::raw_svector_ostream(FunName) << FunDecl->getDeclName();
+    llvm::raw_svector_ostream(VarName) << PInfo.getVar()->getDeclName();
     Analyzer.WarningsHandler.warnUseInInvalidState(
-      FunDecl->getNameAsString(), PInfo.getVar()->getNameAsString(),
-      stateToString(VarState), BlameLoc);
+        FunName, VarName, stateToString(VarState), BlameLoc);
   } else {
     ConsumedState TmpState = PInfo.getAsState(StateMap);
 
     if (TmpState == CS_None || isCallableInState(CWAttr, TmpState))
       return;
 
+    SmallString<32> FunName;
+    llvm::raw_svector_ostream(FunName) << FunDecl->getDeclName();
     Analyzer.WarningsHandler.warnUseOfTempInInvalidState(
-      FunDecl->getNameAsString(), stateToString(TmpState), BlameLoc);
+        FunName, stateToString(TmpState), BlameLoc);
   }
 }
 
@@ -1091,10 +1095,13 @@ void ConsumedStateMap::checkParamsForReturnTypestate(SourceLocation BlameLoc,
         continue;
 
       ConsumedState ExpectedState = mapReturnTypestateAttrState(RTA);
-      if (DM.second != ExpectedState)
-        WarningsHandler.warnParamReturnTypestateMismatch(BlameLoc,
-          Param->getNameAsString(), stateToString(ExpectedState),
-          stateToString(DM.second));
+      if (DM.second != ExpectedState) {
+        SmallString<32> ParamName;
+        llvm::raw_svector_ostream(ParamName) << Param->getDeclName();
+        WarningsHandler.warnParamReturnTypestateMismatch(
+            BlameLoc, ParamName, stateToString(ExpectedState),
+            stateToString(DM.second));
+      }
     }
   }
 }
@@ -1152,8 +1159,9 @@ void ConsumedStateMap::intersectAtLoopHead(const CFGBlock *LoopHead,
 
     if (LocalState != DM.second) {
       VarMap[DM.first] = CS_Unknown;
-      WarningsHandler.warnLoopStateMismatch(BlameLoc,
-                                            DM.first->getNameAsString());
+      SmallString<32> VarName;
+      llvm::raw_svector_ostream(VarName) << DM.first->getDeclName();
+      WarningsHandler.warnLoopStateMismatch(BlameLoc, VarName);
     }
   }
 }
@@ -1199,8 +1207,10 @@ void ConsumedAnalyzer::determineExpectedReturnState(AnalysisDeclContext &AC,
       //        attributes at template specialization definition, not
       //        declaration. When it is removed the test needs to be enabled
       //        in SemaDeclAttr.cpp.
+      SmallString<32> TypeName;
+      llvm::raw_svector_ostream(TypeName) << ReturnType;
       WarningsHandler.warnReturnTypestateForUnconsumableType(
-          RTSAttr->getLocation(), ReturnType.getAsString());
+          RTSAttr->getLocation(), TypeName);
       ExpectedReturnState = CS_None;
     } else
       ExpectedReturnState = mapReturnTypestateAttrState(RTSAttr);

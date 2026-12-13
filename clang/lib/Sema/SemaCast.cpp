@@ -1725,10 +1725,11 @@ TryCastResult TryStaticDowncast(Sema &Self, CanQualType SrcType,
       if (DisplayedPaths.insert(Path.back().SubobjectNumber).second) {
         // We haven't displayed a path to this particular base
         // class subobject yet.
-        PathDisplayStr += "\n    ";
+        llvm::raw_string_ostream PathOS(PathDisplayStr);
+        PathOS << "\n    ";
         for (CXXBasePathElement &PE : llvm::reverse(Path))
-          PathDisplayStr += PE.Base->getType().getAsString() + " -> ";
-        PathDisplayStr += QualType(DestType).getAsString();
+          PathOS << PE.Base->getType() << " -> ";
+        PathOS << QualType(DestType);
       }
     }
 

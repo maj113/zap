@@ -92,7 +92,10 @@ void JSONNodeDumper::Visit(QualType T) {
   JOS.attribute("id", createPointerRepresentation(T.getAsOpaquePtr()));
   JOS.attribute("kind", "QualType");
   JOS.attribute("type", createQualType(T));
-  JOS.attribute("qualifiers", T.split().Quals.getAsString());
+  SmallString<32> Quals;
+  llvm::raw_svector_ostream QualsOS(Quals);
+  T.split().Quals.print(QualsOS);
+  JOS.attribute("qualifiers", Quals.str());
 }
 
 void JSONNodeDumper::Visit(TypeLoc TL) {
@@ -342,15 +345,19 @@ std::string JSONNodeDumper::createPointerRepresentation(const void *Ptr) {
 
 llvm::json::Object JSONNodeDumper::createQualType(QualType QT, bool Desugar) {
   SplitQualType SQT = QT.split();
-  std::string SQTS = QualType::getAsString(SQT, PrintPolicy);
-  llvm::json::Object Ret{{"qualType", SQTS}};
+  SmallString<64> SQTS;
+  llvm::raw_svector_ostream SQTOS(SQTS);
+  QualType::print(SQT, SQTOS, PrintPolicy, Twine());
+  llvm::json::Object Ret{{"qualType", SQTS.str().str()}};
 
   if (Desugar && !QT.isNull()) {
     SplitQualType DSQT = QT.getSplitDesugaredType();
     if (DSQT != SQT) {
-      std::string DSQTS = QualType::getAsString(DSQT, PrintPolicy);
-      if (DSQTS != SQTS)
-        Ret["desugaredQualType"] = DSQTS;
+      SmallString<64> DSQTS;
+      llvm::raw_svector_ostream DSQTOS(DSQTS);
+      QualType::print(DSQT, DSQTOS, PrintPolicy, Twine());
+      if (DSQTS.str() != SQTS.str())
+        Ret["desugaredQualType"] = DSQTS.str().str();
     }
     if (const auto *TT = QT->getAs<TypedefType>())
       Ret["typeAliasDeclId"] = createPointerRepresentation(TT->getDecl());
@@ -364,8 +371,11 @@ void JSONNodeDumper::writeBareDeclRef(const Decl *D) {
     return;
 
   JOS.attribute("kind", (llvm::Twine(D->getDeclKindName()) + "Decl").str());
-  if (const auto *ND = dyn_cast<NamedDecl>(D))
-    JOS.attribute("name", ND->getDeclName().getAsString());
+  if (const auto *ND = dyn_cast<NamedDecl>(D)) {
+    SmallString<64> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
+    JOS.attribute("name", Name.str());
+  }
   if (const auto *VD = dyn_cast<ValueDecl>(D))
     JOS.attribute("type", createQualType(VD->getType()));
 }
@@ -376,8 +386,11 @@ llvm::json::Object JSONNodeDumper::createBareDeclRef(const Decl *D) {
     return Ret;
 
   Ret["kind"] = (llvm::Twine(D->getDeclKindName()) + "Decl").str();
-  if (const auto *ND = dyn_cast<NamedDecl>(D))
-    Ret["name"] = ND->getDeclName().getAsString();
+  if (const auto *ND = dyn_cast<NamedDecl>(D)) {
+    SmallString<64> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
+    Ret["name"] = Name.str().str();
+  }
   if (const auto *VD = dyn_cast<ValueDecl>(D))
     Ret["type"] = createQualType(VD->getType());
   return Ret;
@@ -703,9 +716,11 @@ void JSONNodeDumper::VisitArrayType(const ArrayType *AT) {
     break;
   }
 
-  std::string Str = AT->getIndexTypeQualifiers().getAsString();
+  SmallString<32> Str;
+  llvm::raw_svector_ostream StrOS(Str);
+  AT->getIndexTypeQualifiers().print(StrOS);
   if (!Str.empty())
-    JOS.attribute("indexTypeQualifiers", Str);
+    JOS.attribute("indexTypeQualifiers", Str.str());
 }
 
 void JSONNodeDumper::VisitConstantArrayType(const ConstantArrayType *CAT) {
@@ -837,7 +852,9 @@ void JSONNodeDumper::VisitMemberPointerType(const MemberPointerType *MPT) {
 
 void JSONNodeDumper::VisitNamedDecl(const NamedDecl *ND) {
   if (ND && ND->getDeclName()) {
-    JOS.attribute("name", ND->getNameAsString());
+    SmallString<64> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
+    JOS.attribute("name", Name.str());
     // FIXME: There are likely other contexts in which it makes no sense to ask
     // for a mangled name.
     if (isa<RequiresExprBodyDecl>(ND->getDeclContext()))
@@ -895,13 +912,12 @@ void JSONNodeDumper::VisitNamespaceAliasDecl(const NamespaceAliasDecl *NAD) {
 }
 
 void JSONNodeDumper::VisitUsingDecl(const UsingDecl *UD) {
-  std::string Name;
-  if (NestedNameSpecifier Qualifier = UD->getQualifier()) {
-    llvm::raw_string_ostream SOS(Name);
+  SmallString<64> Name;
+  llvm::raw_svector_ostream SOS(Name);
+  if (NestedNameSpecifier Qualifier = UD->getQualifier())
     Qualifier.print(SOS, UD->getASTContext().getPrintingPolicy());
-  }
-  Name += UD->getNameAsString();
-  JOS.attribute("name", Name);
+  SOS << UD->getDeclName();
+  JOS.attribute("name", Name.str());
 }
 
 void JSONNodeDumper::VisitUsingEnumDecl(const UsingEnumDecl *UED) {
@@ -1424,7 +1440,10 @@ void JSONNodeDumper::VisitMemberExpr(const MemberExpr *ME) {
   // Note, we always write this Boolean field because the information it conveys
   // is critical to understanding the AST node.
   ValueDecl *VD = ME->getMemberDecl();
-  JOS.attribute("name", VD && VD->getDeclName() ? VD->getNameAsString() : "");
+  SmallString<64> Name;
+  if (VD && VD->getDeclName())
+    llvm::raw_svector_ostream(Name) << VD->getDeclName();
+  JOS.attribute("name", Name.str());
   JOS.attribute("isArrow", ME->isArrow());
   JOS.attribute("referencedMemberDecl", createPointerRepresentation(VD));
   switch (ME->isNonOdrUse()) {
@@ -1500,7 +1519,9 @@ void JSONNodeDumper::VisitSizeOfPackExpr(const SizeOfPackExpr *SOPE) {
 void JSONNodeDumper::VisitUnresolvedLookupExpr(
     const UnresolvedLookupExpr *ULE) {
   JOS.attribute("usesADL", ULE->requiresADL());
-  JOS.attribute("name", ULE->getName().getAsString());
+  SmallString<64> Name;
+  llvm::raw_svector_ostream(Name) << ULE->getName();
+  JOS.attribute("name", Name.str());
 
   JOS.attributeArray("lookups", [this, ULE] {
     for (const NamedDecl *D : ULE->decls())
@@ -1640,7 +1661,9 @@ void JSONNodeDumper::VisitLambdaExpr(const LambdaExpr *LE) {
 void JSONNodeDumper::VisitCXXDependentScopeMemberExpr(
     const CXXDependentScopeMemberExpr *DSME) {
   JOS.attribute("isArrow", DSME->isArrow());
-  JOS.attribute("member", DSME->getMember().getAsString());
+  SmallString<64> Member;
+  llvm::raw_svector_ostream(Member) << DSME->getMember();
+  JOS.attribute("member", Member.str());
   attributeOnlyIfTrue("hasTemplateKeyword", DSME->hasTemplateKeyword());
   attributeOnlyIfTrue("hasExplicitTemplateArgs",
                       DSME->hasExplicitTemplateArgs());

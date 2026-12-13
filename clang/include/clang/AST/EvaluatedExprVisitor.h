@@ -108,9 +108,10 @@ public:
 
   void VisitIfStmt(PTR(IfStmt) If) {
     if (!getDerived().shouldVisitDiscardedStmt()) {
-      if (auto SubStmt = If->getNondiscardedCase(Context)) {
-        if (*SubStmt)
-          this->Visit(*SubStmt);
+      PTR(Stmt) SubStmt;
+      if (If->getNondiscardedCase(Context, SubStmt)) {
+        if (SubStmt)
+          this->Visit(SubStmt);
         return;
       }
     }

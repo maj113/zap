@@ -654,13 +654,12 @@ Value *CodeGenFunction::EmitCommonNeonBuiltinExpr(
   // for this overloaded intrinsic.
   // TODO: Move to the parent code that takes care of argument processing.
   const Expr *Arg = E->getArg(E->getNumArgs() - 1);
-  std::optional<llvm::APSInt> NeonTypeConst =
-      Arg->getIntegerConstantExpr(getContext());
-  if (!NeonTypeConst)
+  llvm::APSInt NeonTypeConst;
+  if (!Arg->getIntegerConstantExpr(NeonTypeConst, getContext()))
     return nullptr;
 
   // Determine the type of this overloaded NEON intrinsic.
-  NeonTypeFlags Type(NeonTypeConst->getZExtValue());
+  NeonTypeFlags Type(NeonTypeConst.getZExtValue());
   const bool Usgn = Type.isUnsigned();
   const bool Quad = Type.isQuad();
   const bool Floating = Type.isFloatingPoint();
@@ -1663,7 +1662,9 @@ static Value *EmitAtomicFetchWithHintBuiltin(CodeGenFunction &CGF,
 
 template<typename Integer>
 static Integer GetIntegerConstantValue(const Expr *E, ASTContext &Context) {
-  return E->getIntegerConstantExpr(Context)->getExtValue();
+  llvm::APSInt Value;
+  E->getIntegerConstantExpr(Value, Context);
+  return Value.getExtValue();
 }
 
 static Value *EmitAArch64TblBuiltinExpr(CodeGenFunction &CGF, unsigned BuiltinID,
@@ -1708,13 +1709,12 @@ static Value *EmitAArch64TblBuiltinExpr(CodeGenFunction &CGF, unsigned BuiltinID
 
   // Get the last argument, which specifies the vector type.
   const Expr *Arg = E->getArg(E->getNumArgs() - 1);
-  std::optional<llvm::APSInt> Result =
-      Arg->getIntegerConstantExpr(CGF.getContext());
-  if (!Result)
+  llvm::APSInt Result;
+  if (!Arg->getIntegerConstantExpr(Result, CGF.getContext()))
     return nullptr;
 
   // Determine the type of this overloaded NEON intrinsic.
-  NeonTypeFlags Type = Result->getZExtValue();
+  NeonTypeFlags Type = Result.getZExtValue();
   llvm::FixedVectorType *Ty = GetNeonType(&CGF, Type);
   if (!Ty)
     return nullptr;
@@ -2544,15 +2544,16 @@ void CodeGenFunction::GetAArch64SVEProcessedOperands(
     if (IsICE) {
       // If this is required to be a constant, constant fold it so that we know
       // that the generated intrinsic gets a ConstantInt.
-      std::optional<llvm::APSInt> Result =
-          E->getArg(i)->getIntegerConstantExpr(getContext());
-      assert(Result && "Expected argument to be a constant");
+      llvm::APSInt Result;
+      [[maybe_unused]] bool IsConstant =
+          E->getArg(i)->getIntegerConstantExpr(Result, getContext());
+      assert(IsConstant && "Expected argument to be a constant");
 
       // Immediates for SVE llvm intrinsics are always 32bit.  We can safely
       // truncate because the immediate has been range checked and no valid
       // immediate requires more than a handful of bits.
-      *Result = Result->extOrTrunc(32);
-      Ops.push_back(llvm::ConstantInt::get(getLLVMContext(), *Result));
+      Result = Result.extOrTrunc(32);
+      Ops.push_back(llvm::ConstantInt::get(getLLVMContext(), Result));
       continue;
     }
 
@@ -4010,10 +4011,10 @@ Value *CodeGenFunction::EmitAArch64BuiltinExpr(unsigned BuiltinID,
 
   const Expr *Arg = E->getArg(E->getNumArgs()-1);
   NeonTypeFlags Type(0);
-  if (std::optional<llvm::APSInt> Result =
-          Arg->getIntegerConstantExpr(getContext()))
+  llvm::APSInt TypeConst;
+  if (Arg->getIntegerConstantExpr(TypeConst, getContext()))
     // Determine the type of this overloaded NEON intrinsic.
-    Type = NeonTypeFlags(Result->getZExtValue());
+    Type = NeonTypeFlags(TypeConst.getZExtValue());
 
   bool usgn = Type.isUnsigned();
   bool quad = Type.isQuad();

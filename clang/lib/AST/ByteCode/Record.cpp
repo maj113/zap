@@ -23,12 +23,9 @@ Record::Record(const RecordDecl *Decl, ArrayRef<Base> Bases,
     BaseMap[cast<RecordDecl>(B.Decl->getFirstDecl())] = &B;
 }
 
-std::string Record::getName() const {
-  std::string Ret;
-  llvm::raw_string_ostream OS(Ret);
+void Record::printName(llvm::raw_ostream &OS) const {
   Decl->getNameForDiagnostic(OS, Decl->getASTContext().getPrintingPolicy(),
                              /*Qualified=*/true);
-  return Ret;
 }
 
 bool Record::hasTrivialDtor() const {

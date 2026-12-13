@@ -667,8 +667,7 @@ void LookupResult::setAmbiguousBaseSubobjectTypes(CXXBasePaths &P) {
 }
 
 LLVM_DUMP_METHOD void LookupResult::dump() {
-  llvm::errs() << "lookup results for " << getLookupName().getAsString()
-               << ":\n";
+  llvm::errs() << "lookup results for " << getLookupName() << ":\n";
   for (NamedDecl *D : *this)
     D->dump();
 }
@@ -4400,13 +4399,14 @@ void TypoCorrectionConsumer::addCorrection(TypoCorrection Correction) {
 
       // Prefer non deprecated Corrections over deprecated and only then
       // sort using an alphabetical order.
-      std::pair<bool, std::string> NewKey = {
-          IsDeprecated(Correction.getFoundDecl()),
-          Correction.getAsString(SemaRef.getLangOpts())};
-
-      std::pair<bool, std::string> PrevKey = {
-          IsDeprecated(RI->getFoundDecl()),
-          RI->getAsString(SemaRef.getLangOpts())};
+      SmallString<32> NewName, PrevName;
+      llvm::raw_svector_ostream NewOS(NewName), PrevOS(PrevName);
+      Correction.print(NewOS, SemaRef.getLangOpts());
+      RI->print(PrevOS, SemaRef.getLangOpts());
+      std::pair<bool, StringRef> NewKey = {
+          IsDeprecated(Correction.getFoundDecl()), NewName.str()};
+      std::pair<bool, StringRef> PrevKey = {IsDeprecated(RI->getFoundDecl()),
+                                            PrevName.str()};
 
       if (NewKey < PrevKey)
         *RI = std::move(Correction);
@@ -4568,15 +4568,16 @@ void TypoCorrectionConsumer::performQualifiedLookups() {
       case LookupResultKind::Found:
       case LookupResultKind::FoundOverloaded: {
         if (SS && SS->isValid()) {
-          std::string NewQualified = TC.getAsString(SemaRef.getLangOpts());
-          std::string OldQualified;
-          llvm::raw_string_ostream OldOStream(OldQualified);
+          SmallString<64> NewQualified, OldQualified;
+          llvm::raw_svector_ostream NewOStream(NewQualified),
+              OldOStream(OldQualified);
+          TC.print(NewOStream, SemaRef.getLangOpts());
           SS->getScopeRep().print(OldOStream, SemaRef.getPrintingPolicy());
           OldOStream << Typo->getName();
           // If correction candidate would be an identical written qualified
           // identifier, then the existing CXXScopeSpec probably included a
           // typedef that didn't get accounted for properly.
-          if (OldOStream.str() == NewQualified)
+          if (OldQualified.str() == NewQualified.str())
             break;
         }
         for (LookupResult::iterator TRD = Result.begin(), TRDEnd = Result.end();
@@ -5138,16 +5139,20 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
     // Prefer 'super' when we're completing in a message-receiver
     // context.
 
-    if (BestTC.getCorrection().getAsString() != "super") {
-      if (SecondBestTC.getCorrection().getAsString() == "super")
+    SmallString<16> BestName, SecondBestName;
+    llvm::raw_svector_ostream(BestName) << BestTC.getCorrection();
+    llvm::raw_svector_ostream(SecondBestName) << SecondBestTC.getCorrection();
+    if (BestName.str() != "super") {
+      if (SecondBestName.str() == "super")
         BestTC = std::move(SecondBestTC);
       else if ((*Consumer)["super"].front().isKeyword())
         BestTC = (*Consumer)["super"].front();
     }
     // Don't correct to a keyword that's the same as the typo; the keyword
     // wasn't actually in scope.
-    if (BestTC.getEditDistance() == 0 ||
-        BestTC.getCorrection().getAsString() != "super")
+    BestName.clear();
+    llvm::raw_svector_ostream(BestName) << BestTC.getCorrection();
+    if (BestTC.getEditDistance() == 0 || BestName.str() != "super")
       return FailedCorrection(Typo, TypoName.getLoc(), RecordFailure);
 
     BestTC.setCorrectionRange(SS, TypoName);
@@ -5172,16 +5177,10 @@ void TypoCorrection::addCorrectionDecl(NamedDecl *CDecl) {
     CorrectionName = CDecl->getDeclName();
 }
 
-std::string TypoCorrection::getAsString(const LangOptions &LO) const {
-  if (CorrectionNameSpec) {
-    std::string tmpBuffer;
-    llvm::raw_string_ostream PrefixOStream(tmpBuffer);
-    CorrectionNameSpec.print(PrefixOStream, PrintingPolicy(LO));
-    PrefixOStream << CorrectionName;
-    return PrefixOStream.str();
-  }
-
-  return CorrectionName.getAsString();
+void TypoCorrection::print(raw_ostream &OS, const LangOptions &LO) const {
+  if (CorrectionNameSpec)
+    CorrectionNameSpec.print(OS, PrintingPolicy(LO));
+  OS << CorrectionName;
 }
 
 bool CorrectionCandidateCallback::ValidateCandidate(
@@ -5439,10 +5438,12 @@ void Sema::diagnoseTypo(const TypoCorrection &Correction,
                         const PartialDiagnostic &TypoDiag,
                         const PartialDiagnostic &PrevNote,
                         bool ErrorRecovery) {
-  std::string CorrectedStr = Correction.getAsString(getLangOpts());
-  std::string CorrectedQuotedStr = Correction.getQuoted(getLangOpts());
+  SmallString<64> CorrectedQuotedStr("'");
+  llvm::raw_svector_ostream CorrectedOS(CorrectedQuotedStr);
+  Correction.print(CorrectedOS, getLangOpts());
   FixItHint FixTypo = FixItHint::CreateReplacement(
-      Correction.getCorrectionRange(), CorrectedStr);
+      Correction.getCorrectionRange(), CorrectedQuotedStr.str().drop_front());
+  CorrectedOS << "'";
 
   // Maybe we're just missing a module import.
   if (Correction.requiresImport()) {

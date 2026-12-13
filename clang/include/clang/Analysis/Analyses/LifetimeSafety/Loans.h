@@ -59,7 +59,7 @@ public:
 
   void dump(llvm::raw_ostream &OS) const {
     if (isField())
-      OS << "." << FD->getNameAsString();
+      OS << "." << FD->getDeclName();
     else
       OS << ".*";
   }

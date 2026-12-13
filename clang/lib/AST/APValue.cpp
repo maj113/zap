@@ -903,9 +903,9 @@ void APValue::printPretty(raw_ostream &Out, const PrintingPolicy &Policy,
     if (!hasLValuePath()) {
       // No lvalue path: just print the offset.
       CharUnits O = getLValueOffset();
-      CharUnits S = Ctx ? Ctx->getTypeSizeInCharsIfKnown(InnerTy).value_or(
-                              CharUnits::Zero())
-                        : CharUnits::Zero();
+      CharUnits S = CharUnits::Zero();
+      if (Ctx)
+        Ctx->getTypeSizeInCharsIfKnown(InnerTy, S);
       if (!O.isZero()) {
         if (IsReference)
           Out << "*(";
@@ -1094,13 +1094,6 @@ void APValue::printPretty(raw_ostream &Out, const PrintingPolicy &Policy,
     return;
   }
   llvm_unreachable("Unknown APValue kind!");
-}
-
-std::string APValue::getAsString(const ASTContext &Ctx, QualType Ty) const {
-  std::string Result;
-  llvm::raw_string_ostream Out(Result);
-  printPretty(Out, Ctx, Ty);
-  return Result;
 }
 
 bool APValue::toIntegralConstant(APSInt &Result, QualType SrcTy,

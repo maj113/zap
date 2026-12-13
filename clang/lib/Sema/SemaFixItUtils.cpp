@@ -168,58 +168,58 @@ static bool isMacroDefined(const Sema &S, SourceLocation Loc, StringRef Name) {
                                             Loc);
 }
 
-static std::string getScalarZeroExpressionForType(
-    const Type &T, SourceLocation Loc, const Sema &S) {
+/// Returns " = <zero literal>" for a scalar type, or "" if there is none.
+/// The literal itself is the result without its 3-character " = " prefix.
+static StringRef getScalarZeroInitializerForType(const Type &T,
+                                                 SourceLocation Loc,
+                                                 const Sema &S) {
   assert(T.isScalarType() && "use scalar types only");
   // Suggest "0" for non-enumeration scalar types, unless we can find a
   // better initializer.
   if (T.isEnumeralType())
-    return std::string();
+    return "";
   if ((T.isObjCObjectPointerType() || T.isBlockPointerType()) &&
       isMacroDefined(S, Loc, "nil"))
-    return "nil";
+    return " = nil";
   if (T.isRealFloatingType())
-    return "0.0";
+    return " = 0.0";
   if (T.isBooleanType() &&
       (S.LangOpts.CPlusPlus || isMacroDefined(S, Loc, "false")))
-    return "false";
+    return " = false";
   if (T.isPointerType() || T.isMemberPointerType()) {
     if (S.LangOpts.CPlusPlus11)
-      return "nullptr";
+      return " = nullptr";
     if (isMacroDefined(S, Loc, "NULL"))
-      return "NULL";
+      return " = NULL";
   }
   if (T.isCharType())
-    return "'\\0'";
+    return " = '\\0'";
   if (T.isWideCharType())
-    return "L'\\0'";
+    return " = L'\\0'";
   if (T.isChar16Type())
-    return "u'\\0'";
+    return " = u'\\0'";
   if (T.isChar32Type())
-    return "U'\\0'";
-  return "0";
+    return " = U'\\0'";
+  return " = 0";
 }
 
-std::string
-Sema::getFixItZeroInitializerForType(QualType T, SourceLocation Loc) const {
-  if (T->isScalarType()) {
-    std::string s = getScalarZeroExpressionForType(*T, Loc, *this);
-    if (!s.empty())
-      s = " = " + s;
-    return s;
-  }
+StringRef Sema::getFixItZeroInitializerForType(QualType T,
+                                               SourceLocation Loc) const {
+  if (T->isScalarType())
+    return getScalarZeroInitializerForType(*T, Loc, *this);
 
   const CXXRecordDecl *RD = T->getAsCXXRecordDecl();
   if (!RD || !RD->hasDefinition())
-    return std::string();
+    return "";
   if (LangOpts.CPlusPlus11 && !RD->hasUserProvidedDefaultConstructor())
     return "{}";
   if (RD->isAggregate())
     return " = {}";
-  return std::string();
+  return "";
 }
 
-std::string
-Sema::getFixItZeroLiteralForType(QualType T, SourceLocation Loc) const {
-  return getScalarZeroExpressionForType(*T, Loc, *this);
+StringRef Sema::getFixItZeroLiteralForType(QualType T,
+                                           SourceLocation Loc) const {
+  StringRef Init = getScalarZeroInitializerForType(*T, Loc, *this);
+  return Init.empty() ? Init : Init.drop_front(3);
 }

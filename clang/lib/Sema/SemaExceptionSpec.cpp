@@ -424,7 +424,7 @@ bool Sema::CheckEquivalentExceptionSpec(FunctionDecl *Old, FunctionDecl *New) {
       else
         OS << ", ";
 
-      OS << E.getAsString(getPrintingPolicy());
+      E.print(OS, getPrintingPolicy());
     }
     OS << ")";
     break;
@@ -1474,8 +1474,8 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
 
     // For 'if constexpr', consider only the non-discarded case.
     // FIXME: We should add a DiscardedStmt marker to the AST.
-    if (std::optional<const Stmt *> Case = IS->getNondiscardedCase(Context))
-      return *Case ? mergeCanThrow(CT, canThrow(*Case)) : CT;
+    if (const Stmt *Case; IS->getNondiscardedCase(Context, Case))
+      return Case ? mergeCanThrow(CT, canThrow(Case)) : CT;
 
     CanThrowResult Then = canThrow(IS->getThen());
     CanThrowResult Else = IS->getElse() ? canThrow(IS->getElse()) : CT_Cannot;

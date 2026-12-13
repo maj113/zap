@@ -165,12 +165,12 @@ static bool checkBuiltinVerboseTrap(CallExpr *Call, Sema &S) {
     if (Arg->isValueDependent())
       continue;
 
-    std::optional<std::string> ArgString = Arg->tryEvaluateString(S.Context);
+    SmallString<64> ArgString;
     int DiagMsgKind = -1;
     // Arguments must be pointers to constant strings and cannot use '$'.
-    if (!ArgString.has_value())
+    if (!Arg->tryEvaluateString(ArgString, S.Context))
       DiagMsgKind = 0;
-    else if (ArgString->find('$') != std::string::npos)
+    else if (ArgString.str().contains('$'))
       DiagMsgKind = 1;
 
     if (DiagMsgKind >= 0) {
@@ -547,7 +547,9 @@ struct BuiltinDumpStructGenerator {
   }
 
   Expr *getTypeString(QualType T) {
-    return getStringLiteral(T.getAsString(Policy));
+    SmallString<64> Str;
+    llvm::raw_svector_ostream(Str) << T.stream(Policy);
+    return getStringLiteral(Str);
   }
 
   bool appendFormatSpecifier(QualType T, llvm::SmallVectorImpl<char> &Str) {
@@ -1206,10 +1208,10 @@ public:
       return std::nullopt;
 
     const Expr *ObjArg = TheCall->getArg(*IndexOptional);
-    if (std::optional<uint64_t> ObjSize =
-            ObjArg->tryEvaluateObjectSize(S.getASTContext(), BOSType)) {
+    uint64_t ObjSize;
+    if (ObjArg->tryEvaluateObjectSize(ObjSize, S.getASTContext(), BOSType)) {
       // Get the object size in the target's size_t width.
-      return llvm::APSInt::getUnsigned(*ObjSize).extOrTrunc(SizeTypeWidth);
+      return llvm::APSInt::getUnsigned(ObjSize).extOrTrunc(SizeTypeWidth);
     }
     return std::nullopt;
   }
@@ -1238,10 +1240,10 @@ public:
 
     const Expr *ObjArg = TheCall->getArg(NewIndex);
 
-    if (std::optional<uint64_t> Result =
-            ObjArg->tryEvaluateStrLen(S.getASTContext())) {
+    uint64_t Result;
+    if (ObjArg->tryEvaluateStrLen(Result, S.getASTContext())) {
       // Add 1 for null byte.
-      return llvm::APSInt::getUnsigned(*Result + 1).extOrTrunc(SizeTypeWidth);
+      return llvm::APSInt::getUnsigned(Result + 1).extOrTrunc(SizeTypeWidth);
     }
     return std::nullopt;
   }
@@ -1525,9 +1527,8 @@ void Sema::checkFortifiedBuiltinMemoryFunction(FunctionDecl *FD,
           !TheCall->getArg(3)->getType()->isPointerType())
         return;
     }
-    std::optional<CharUnits> ElemSize =
-        Context.getTypeSizeInCharsIfKnown(PointeeTy);
-    if (!ElemSize)
+    CharUnits ElemSize;
+    if (!Context.getTypeSizeInCharsIfKnown(PointeeTy, ElemSize))
       return;
     std::optional<llvm::APSInt> Count =
         Checker.ComputeExplicitObjectSizeArgument(1);
@@ -1536,7 +1537,7 @@ void Sema::checkFortifiedBuiltinMemoryFunction(FunctionDecl *FD,
     DiagID = diag::warn_fortify_source_size_mismatch;
     unsigned WideWidth = SizeTypeWidth * 2;
     AccessSize = Count->extOrTrunc(WideWidth) *
-                 llvm::APSInt(llvm::APInt(WideWidth, ElemSize->getQuantity()),
+                 llvm::APSInt(llvm::APInt(WideWidth, ElemSize.getQuantity()),
                               /*isUnsigned=*/true);
     BufferSize = Checker.ComputeSizeArgument(0);
     break;
@@ -1791,19 +1792,19 @@ static bool checkPointerAuthKey(Sema &S, Expr *&Arg) {
 
 bool Sema::checkConstantPointerAuthKey(Expr *Arg, unsigned &Result) {
   // Attempt to constant-evaluate the expression.
-  std::optional<llvm::APSInt> KeyValue = Arg->getIntegerConstantExpr(Context);
-  if (!KeyValue) {
+  llvm::APSInt KeyValue;
+  if (!Arg->getIntegerConstantExpr(KeyValue, Context)) {
     Diag(Arg->getExprLoc(), diag::err_expr_not_ice)
         << 0 << Arg->getSourceRange();
     return true;
   }
 
   // Ask the target to validate the key parameter.
-  if (!Context.getTargetInfo().validatePointerAuthKey(*KeyValue)) {
+  if (!Context.getTargetInfo().validatePointerAuthKey(KeyValue)) {
     llvm::SmallString<32> Value;
     {
       llvm::raw_svector_ostream Str(Value);
-      Str << *KeyValue;
+      Str << KeyValue;
     }
 
     Diag(Arg->getExprLoc(), diag::err_ptrauth_invalid_key)
@@ -1811,7 +1812,7 @@ bool Sema::checkConstantPointerAuthKey(Expr *Arg, unsigned &Result) {
     return true;
   }
 
-  Result = KeyValue->getZExtValue();
+  Result = KeyValue.getZExtValue();
   return false;
 }
 
@@ -1823,8 +1824,8 @@ bool Sema::checkPointerAuthDiscriminatorArg(Expr *Arg,
     return true;
   }
 
-  std::optional<llvm::APSInt> Result = Arg->getIntegerConstantExpr(Context);
-  if (!Result) {
+  llvm::APSInt Result;
+  if (!Arg->getIntegerConstantExpr(Result, Context)) {
     Diag(Arg->getExprLoc(), diag::err_ptrauth_arg_not_ice);
     return false;
   }
@@ -1842,18 +1843,18 @@ bool Sema::checkPointerAuthDiscriminatorArg(Expr *Arg,
     break;
   };
 
-  if (*Result < 0 || *Result > Max) {
+  if (Result < 0 || Result > Max) {
     if (IsAddrDiscArg)
       Diag(Arg->getExprLoc(), diag::err_ptrauth_address_discrimination_invalid)
-          << Result->getExtValue();
+          << Result.getExtValue();
     else
       Diag(Arg->getExprLoc(), diag::err_ptrauth_extra_discriminator_invalid)
-          << Result->getExtValue() << Max;
+          << Result.getExtValue() << Max;
 
     return false;
   };
 
-  IntVal = Result->getZExtValue();
+  IntVal = Result.getZExtValue();
   return true;
 }
 
@@ -2997,8 +2998,8 @@ static ExprResult BuiltinInvoke(Sema &S, CallExpr *TheCall) {
       // a class T and remove_cvref_t<decltype(t1)> is a specialization of
       // reference_wrapper;
       if (const auto *RD = ObjectT->getAsCXXRecordDecl()) {
-        if (RD->isInStdNamespace() &&
-            RD->getDeclName().getAsString() == "reference_wrapper") {
+        if (RD->isInStdNamespace() && RD->getIdentifier() &&
+            RD->getName() == "reference_wrapper") {
           CXXScopeSpec SS;
           IdentifierInfo *GetName = &S.Context.Idents.get("get");
           UnqualifiedId GetID;
@@ -5363,23 +5364,23 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   // If the memory orders are constants, check they are valid.
   if (SubExprs.size() >= 2 && Form != Init) {
-    std::optional<llvm::APSInt> Success =
-        SubExprs[1]->getIntegerConstantExpr(Context);
-    if (Success && !isValidOrderingForOp(Success->getSExtValue(), Op)) {
+    llvm::APSInt Success;
+    if (SubExprs[1]->getIntegerConstantExpr(Success, Context) &&
+        !isValidOrderingForOp(Success.getSExtValue(), Op)) {
       Diag(SubExprs[1]->getBeginLoc(),
            diag::warn_atomic_op_has_invalid_memory_order)
           << /*success=*/(Form == C11CmpXchg || Form == GNUCmpXchg)
           << SubExprs[1]->getSourceRange();
     }
     if (SubExprs.size() >= 5) {
-      if (std::optional<llvm::APSInt> Failure =
-              SubExprs[3]->getIntegerConstantExpr(Context)) {
+      llvm::APSInt Failure;
+      if (SubExprs[3]->getIntegerConstantExpr(Failure, Context)) {
         if (!llvm::is_contained(
                 {llvm::AtomicOrderingCABI::relaxed,
                  llvm::AtomicOrderingCABI::consume,
                  llvm::AtomicOrderingCABI::acquire,
                  llvm::AtomicOrderingCABI::seq_cst},
-                (llvm::AtomicOrderingCABI)Failure->getSExtValue())) {
+                (llvm::AtomicOrderingCABI)Failure.getSExtValue())) {
           Diag(SubExprs[3]->getBeginLoc(),
                diag::warn_atomic_op_has_invalid_memory_order)
               << /*failure=*/2 << SubExprs[3]->getSourceRange();
@@ -5390,9 +5391,9 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   if (auto ScopeModel = AtomicExpr::getScopeModel(Op)) {
     auto *Scope = Args[Args.size() - 1];
-    if (std::optional<llvm::APSInt> Result =
-            Scope->getIntegerConstantExpr(Context)) {
-      if (!ScopeModel->isValid(Result->getZExtValue()))
+    llvm::APSInt Result;
+    if (Scope->getIntegerConstantExpr(Result, Context)) {
+      if (!ScopeModel->isValid(Result.getZExtValue()))
         Diag(Scope->getBeginLoc(), diag::err_atomic_op_has_invalid_sync_scope)
             << Scope->getSourceRange();
     }
@@ -6032,9 +6033,9 @@ bool Sema::BuiltinVAStart(unsigned BuiltinID, CallExpr *TheCall) {
   }
 
   const Expr *Arg = TheCall->getArg(1)->IgnoreParenCasts();
-  if (std::optional<llvm::APSInt> Val =
-          TheCall->getArg(1)->getIntegerConstantExpr(Context);
-      Val && LangOpts.C23 && *Val == 0 &&
+  if (llvm::APSInt Val;
+      TheCall->getArg(1)->getIntegerConstantExpr(Val, Context) &&
+      LangOpts.C23 && Val == 0 &&
       BuiltinID != Builtin::BI__builtin_c23_va_start) {
     Diag(TheCall->getExprLoc(), diag::warn_c17_compat_va_start_one_arg);
     return false;
@@ -6395,22 +6396,22 @@ ExprResult Sema::BuiltinShuffleVector(CallExpr *TheCall) {
     if (Arg->isTypeDependent() || Arg->isValueDependent())
       continue;
 
-    std::optional<llvm::APSInt> Result = Arg->getIntegerConstantExpr(Context);
-    if (!Result)
+    llvm::APSInt Result;
+    if (!Arg->getIntegerConstantExpr(Result, Context))
       return ExprError(Diag(TheCall->getBeginLoc(),
                             diag::err_shufflevector_nonconstant_argument)
                        << Arg->getSourceRange());
 
     // Allow -1 which will be translated to undef in the IR.
-    if (Result->isSigned() && Result->isAllOnes())
+    if (Result.isSigned() && Result.isAllOnes())
       ;
-    else if (Result->getActiveBits() > 64 ||
-             Result->getZExtValue() >= NumElements * 2)
+    else if (Result.getActiveBits() > 64 ||
+             Result.getZExtValue() >= NumElements * 2)
       return ExprError(Diag(TheCall->getBeginLoc(),
                             diag::err_shufflevector_argument_too_large)
                        << Arg->getSourceRange());
 
-    TheCall->setArg(I, ConstantExpr::Create(Context, Arg, APValue(*Result)));
+    TheCall->setArg(I, ConstantExpr::Create(Context, Arg, APValue(Result)));
   }
 
   auto *Result = new (Context) ShuffleVectorExpr(
@@ -6676,14 +6677,12 @@ bool Sema::BuiltinConstantArg(CallExpr *TheCall, unsigned ArgNum,
   if (Arg->isTypeDependent() || Arg->isValueDependent())
     return false;
 
-  std::optional<llvm::APSInt> R = Arg->getIntegerConstantExpr(Context);
-  if (!R) {
+  if (!Arg->getIntegerConstantExpr(Result, Context)) {
     auto *DRE = cast<DeclRefExpr>(TheCall->getCallee()->IgnoreParenCasts());
     auto *FDecl = cast<FunctionDecl>(DRE->getDecl());
     return Diag(TheCall->getBeginLoc(), diag::err_constant_integer_arg_type)
            << FDecl->getDeclName() << Arg->getSourceRange();
   }
-  Result = *R;
 
   return false;
 }
@@ -11188,7 +11187,7 @@ void Sema::CheckStrncatArguments(const CallExpr *CE,
 }
 
 namespace {
-void CheckFreeArgumentsOnLvalue(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsOnLvalue(Sema &S, StringRef CalleeName,
                                 const UnaryOperator *UnaryExpr, const Decl *D) {
   if (isa<FieldDecl, FunctionDecl, VarDecl>(D)) {
     S.Diag(UnaryExpr->getBeginLoc(), diag::warn_free_nonheap_object)
@@ -11197,7 +11196,7 @@ void CheckFreeArgumentsOnLvalue(Sema &S, const std::string &CalleeName,
   }
 }
 
-void CheckFreeArgumentsAddressof(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsAddressof(Sema &S, StringRef CalleeName,
                                  const UnaryOperator *UnaryExpr) {
   if (const auto *Lvalue = dyn_cast<DeclRefExpr>(UnaryExpr->getSubExpr())) {
     const Decl *D = Lvalue->getDecl();
@@ -11212,7 +11211,7 @@ void CheckFreeArgumentsAddressof(Sema &S, const std::string &CalleeName,
                                       Lvalue->getMemberDecl());
 }
 
-void CheckFreeArgumentsPlus(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsPlus(Sema &S, StringRef CalleeName,
                             const UnaryOperator *UnaryExpr) {
   const auto *Lambda = dyn_cast<LambdaExpr>(
       UnaryExpr->getSubExpr()->IgnoreImplicitAsWritten()->IgnoreParens());
@@ -11223,7 +11222,7 @@ void CheckFreeArgumentsPlus(Sema &S, const std::string &CalleeName,
       << CalleeName << 2 /*object: lambda expression*/;
 }
 
-void CheckFreeArgumentsStackArray(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsStackArray(Sema &S, StringRef CalleeName,
                                   const DeclRefExpr *Lvalue) {
   const auto *Var = dyn_cast<VarDecl>(Lvalue->getDecl());
   if (Var == nullptr)
@@ -11233,7 +11232,7 @@ void CheckFreeArgumentsStackArray(Sema &S, const std::string &CalleeName,
       << CalleeName << 0 /*object: */ << Var;
 }
 
-void CheckFreeArgumentsCast(Sema &S, const std::string &CalleeName,
+void CheckFreeArgumentsCast(Sema &S, StringRef CalleeName,
                             const CastExpr *Cast) {
   SmallString<128> SizeString;
   llvm::raw_svector_ostream OS(SizeString);
@@ -11265,8 +11264,9 @@ void CheckFreeArgumentsCast(Sema &S, const std::string &CalleeName,
 } // namespace
 
 void Sema::CheckFreeArguments(const CallExpr *E) {
-  const std::string CalleeName =
-      cast<FunctionDecl>(E->getCalleeDecl())->getQualifiedNameAsString();
+  SmallString<64> CalleeName;
+  llvm::raw_svector_ostream CalleeOS(CalleeName);
+  cast<FunctionDecl>(E->getCalleeDecl())->printQualifiedName(CalleeOS);
 
   { // Prefer something that doesn't involve a cast to make things simpler.
     const Expr *Arg = E->getArg(0)->IgnoreParenCasts();
@@ -11800,13 +11800,13 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
 
       // If the shift amount is a positive constant, drop the width by
       // that much.
-      if (std::optional<llvm::APSInt> shift =
-              BO->getRHS()->getIntegerConstantExpr(C)) {
-        if (shift->isNonNegative()) {
-          if (shift->uge(L->Width))
+      llvm::APSInt shift;
+      if (BO->getRHS()->getIntegerConstantExpr(shift, C)) {
+        if (shift.isNonNegative()) {
+          if (shift.uge(L->Width))
             L->Width = (L->NonNegative ? 0 : 1);
           else
-            L->Width -= shift->getZExtValue();
+            L->Width -= shift.getZExtValue();
         }
       }
 
@@ -11846,9 +11846,9 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
         return std::nullopt;
 
       // If the divisor is constant, use that.
-      if (std::optional<llvm::APSInt> divisor =
-              BO->getRHS()->getIntegerConstantExpr(C)) {
-        unsigned log2 = divisor->logBase2(); // floor(log_2(divisor))
+      llvm::APSInt divisor;
+      if (BO->getRHS()->getIntegerConstantExpr(divisor, C)) {
+        unsigned log2 = divisor.logBase2(); // floor(log_2(divisor))
         if (log2 >= L->Width)
           L->Width = (L->NonNegative ? 0 : 1);
         else
@@ -12370,22 +12370,20 @@ static void AnalyzeComparison(Sema &S, BinaryOperator *E) {
   Expr *RHS = E->getRHS();
 
   if (T->isIntegralType(S.Context)) {
-    std::optional<llvm::APSInt> RHSValue =
-        RHS->getIntegerConstantExpr(S.Context);
-    std::optional<llvm::APSInt> LHSValue =
-        LHS->getIntegerConstantExpr(S.Context);
+    llvm::APSInt RHSValue, LHSValue;
+    bool RhsConstant = RHS->getIntegerConstantExpr(RHSValue, S.Context);
+    bool LhsConstant = LHS->getIntegerConstantExpr(LHSValue, S.Context);
 
     // We don't care about expressions whose result is a constant.
-    if (RHSValue && LHSValue)
+    if (RhsConstant && LhsConstant)
       return AnalyzeImpConvsInComparison(S, E);
 
     // We only care about expressions where just one side is literal
-    if ((bool)RHSValue ^ (bool)LHSValue) {
+    if (RhsConstant ^ LhsConstant) {
       // Is the constant on the RHS or LHS?
-      const bool RhsConstant = (bool)RHSValue;
       Expr *Const = RhsConstant ? RHS : LHS;
       Expr *Other = RhsConstant ? LHS : RHS;
-      const llvm::APSInt &Value = RhsConstant ? *RHSValue : *LHSValue;
+      const llvm::APSInt &Value = RhsConstant ? RHSValue : LHSValue;
 
       // Check whether an integer constant comparison results in a value
       // of 'true' or 'false'.
@@ -13341,8 +13339,8 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
     if (SourcePrecision > 0 && TargetPrecision > 0 &&
         SourcePrecision > TargetPrecision) {
 
-      if (std::optional<llvm::APSInt> SourceInt =
-              E->getIntegerConstantExpr(Context)) {
+      llvm::APSInt SourceInt;
+      if (E->getIntegerConstantExpr(SourceInt, Context)) {
         // If the source integer is a constant, convert it to the target
         // floating point type. Issue a warning if the value changes
         // during the whole conversion.
@@ -13350,12 +13348,12 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
             Context.getFloatTypeSemantics(QualType(TargetBT, 0)));
         llvm::APFloat::opStatus ConversionStatus =
             TargetFloatValue.convertFromAPInt(
-                *SourceInt, SourceBT->isSignedInteger(),
+                SourceInt, SourceBT->isSignedInteger(),
                 llvm::APFloat::rmNearestTiesToEven);
 
         if (ConversionStatus != llvm::APFloat::opOK) {
           SmallString<32> PrettySourceValue;
-          SourceInt->toString(PrettySourceValue, 10);
+          SourceInt.toString(PrettySourceValue, 10);
           SmallString<32> PrettyTargetValue;
           TargetFloatValue.toString(PrettyTargetValue, TargetPrecision);
 
@@ -14182,8 +14180,8 @@ void Sema::CheckForIntOverflow (const Expr *E) {
       Exprs.push_back(Compound->getInitializer());
     else if (const auto *New = dyn_cast<CXXNewExpr>(E);
              New && New->isArray()) {
-      if (auto ArraySize = New->getArraySize())
-        Exprs.push_back(*ArraySize);
+      if (const Expr *ArraySize = New->getArraySize())
+        Exprs.push_back(ArraySize);
     } else if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(OriginalE))
       Exprs.push_back(MTE->getSubExpr());
   } while (!Exprs.empty());
@@ -15250,8 +15248,8 @@ getAlignmentAndOffsetFromBinAddOrSub(const Expr *PtrE, const Expr *IntE,
     return std::nullopt;
 
   CharUnits EltSize = Ctx.getTypeSizeInChars(PointeeType);
-  if (std::optional<llvm::APSInt> IdxRes = IntE->getIntegerConstantExpr(Ctx)) {
-    CharUnits Offset = EltSize * IdxRes->getExtValue();
+  if (llvm::APSInt IdxRes; IntE->getIntegerConstantExpr(IdxRes, Ctx)) {
+    CharUnits Offset = EltSize * IdxRes.getExtValue();
     if (IsSub)
       Offset = -Offset;
     return std::make_pair(P->first, P->second + Offset);
@@ -15530,13 +15528,14 @@ void Sema::CheckArrayAccess(const Expr *BaseExpr, const Expr *IndexExpr,
           EffectiveType->getCanonicalTypeInternal().getAddressSpace());
       if (index.getBitWidth() < AddrBits)
         index = index.zext(AddrBits);
-      std::optional<CharUnits> ElemCharUnits =
-          ASTC.getTypeSizeInCharsIfKnown(EffectiveType);
+      CharUnits ElemCharUnits;
       // PR50741 - If EffectiveType has unknown size (e.g., if it's a void
       // pointer) bounds-checking isn't meaningful.
-      if (!ElemCharUnits || ElemCharUnits->isZero())
+      if (!ASTC.getTypeSizeInCharsIfKnown(QualType(EffectiveType, 0),
+                                          ElemCharUnits) ||
+          ElemCharUnits.isZero())
         return;
-      llvm::APInt ElemBytes(index.getBitWidth(), ElemCharUnits->getQuantity());
+      llvm::APInt ElemBytes(index.getBitWidth(), ElemCharUnits.getQuantity());
       // If index has more active bits than address space, we already know
       // we have a bounds violation to warn about.  Otherwise, compute
       // address of (index + 1)th element, and warn about bounds violation
@@ -15566,7 +15565,7 @@ void Sema::CheckArrayAccess(const Expr *BaseExpr, const Expr *IndexExpr,
       // dependent CharUnits)
       DiagRuntimeBehavior(BaseExpr->getBeginLoc(), BaseExpr,
                           PDiag(DiagID) << index << AddrBits
-                                        << (unsigned)ASTC.toBits(*ElemCharUnits)
+                                        << (unsigned)ASTC.toBits(ElemCharUnits)
                                         << ElemBytes << MaxElems
                                         << MaxElems.getZExtValue()
                                         << IndexExpr->getSourceRange());
@@ -16213,7 +16212,7 @@ static bool GetMatchingCType(
     const IdentifierInfo *ArgumentKind, const Expr *TypeExpr,
     const ASTContext &Ctx,
     const llvm::DenseMap<Sema::TypeTagMagicValue, Sema::TypeTagData>
-        *MagicValues,
+        &MagicValues,
     bool &FoundWrongKind, Sema::TypeTagData &TypeInfo,
     bool isConstantEvaluated) {
   FoundWrongKind = false;
@@ -16240,13 +16239,10 @@ static bool GetMatchingCType(
     return false;
   }
 
-  if (!MagicValues)
-    return false;
-
   llvm::DenseMap<Sema::TypeTagMagicValue,
                  Sema::TypeTagData>::const_iterator I =
-      MagicValues->find(std::make_pair(ArgumentKind, MagicValue));
-  if (I == MagicValues->end())
+      MagicValues.find(std::make_pair(ArgumentKind, MagicValue));
+  if (I == MagicValues.end())
     return false;
 
   TypeInfo = I->second;
@@ -16257,12 +16253,8 @@ void Sema::RegisterTypeTagForDatatype(const IdentifierInfo *ArgumentKind,
                                       uint64_t MagicValue, QualType Type,
                                       bool LayoutCompatible,
                                       bool MustBeNull) {
-  if (!TypeTagForDatatypeMagicValues)
-    TypeTagForDatatypeMagicValues.reset(
-        new llvm::DenseMap<TypeTagMagicValue, TypeTagData>);
-
   TypeTagMagicValue Magic(ArgumentKind, MagicValue);
-  (*TypeTagForDatatypeMagicValues)[Magic] =
+  TypeTagForDatatypeMagicValues[Magic] =
       TypeTagData(Type, LayoutCompatible, MustBeNull);
 }
 
@@ -16301,7 +16293,7 @@ void Sema::CheckArgumentWithTypeTag(const ArgumentWithTypeTagAttr *Attr,
   bool FoundWrongKind;
   TypeTagData TypeInfo;
   if (!GetMatchingCType(ArgumentKind, TypeTagExpr, Context,
-                        TypeTagForDatatypeMagicValues.get(), FoundWrongKind,
+                        TypeTagForDatatypeMagicValues, FoundWrongKind,
                         TypeInfo, isConstantEvaluatedContext())) {
     if (FoundWrongKind)
       Diag(TypeTagExpr->getExprLoc(),
@@ -16758,13 +16750,13 @@ ExprResult Sema::BuiltinMatrixTranspose(CallExpr *TheCall,
 // Get and verify the matrix dimensions.
 static std::optional<unsigned>
 getAndVerifyMatrixDimension(Expr *Expr, StringRef Name, Sema &S) {
-  std::optional<llvm::APSInt> Value = Expr->getIntegerConstantExpr(S.Context);
-  if (!Value) {
+  llvm::APSInt Value;
+  if (!Expr->getIntegerConstantExpr(Value, S.Context)) {
     S.Diag(Expr->getBeginLoc(), diag::err_builtin_matrix_scalar_unsigned_arg)
         << Name;
     return {};
   }
-  uint64_t Dim = Value->getZExtValue();
+  uint64_t Dim = Value.getZExtValue();
   if (Dim == 0 || Dim > S.Context.getLangOpts().MaxMatrixDimension) {
     S.Diag(Expr->getBeginLoc(), diag::err_builtin_matrix_invalid_dimension)
         << Name << S.Context.getLangOpts().MaxMatrixDimension;
@@ -16878,9 +16870,9 @@ ExprResult Sema::BuiltinMatrixColumnMajorLoad(CallExpr *TheCall,
   TheCall->setArg(3, StrideExpr);
 
   if (MaybeRows) {
-    if (std::optional<llvm::APSInt> Value =
-            StrideExpr->getIntegerConstantExpr(Context)) {
-      uint64_t Stride = Value->getZExtValue();
+    llvm::APSInt Value;
+    if (StrideExpr->getIntegerConstantExpr(Value, Context)) {
+      uint64_t Stride = Value.getZExtValue();
       if (Stride < *MaybeRows) {
         Diag(StrideExpr->getBeginLoc(),
              diag::err_builtin_matrix_stride_too_small);
@@ -16991,9 +16983,9 @@ ExprResult Sema::BuiltinMatrixColumnMajorStore(CallExpr *TheCall,
 
   // Check stride argument.
   if (MatrixTy) {
-    if (std::optional<llvm::APSInt> Value =
-            StrideExpr->getIntegerConstantExpr(Context)) {
-      uint64_t Stride = Value->getZExtValue();
+    llvm::APSInt Value;
+    if (StrideExpr->getIntegerConstantExpr(Value, Context)) {
+      uint64_t Stride = Value.getZExtValue();
       if (Stride < MatrixTy->getNumRows()) {
         Diag(StrideExpr->getBeginLoc(),
              diag::err_builtin_matrix_stride_too_small);

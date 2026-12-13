@@ -65,8 +65,8 @@ public:
 public:
   /// Returns the underlying declaration.
   const RecordDecl *getDecl() const { return Decl; }
-  /// Returns the name of the underlying declaration.
-  std::string getName() const;
+  /// Prints the name of the underlying declaration.
+  void printName(llvm::raw_ostream &OS) const;
   /// Checks if the record is a union.
   bool isUnion() const { return IsUnion; }
   /// Checks if the record is an anonymous union.

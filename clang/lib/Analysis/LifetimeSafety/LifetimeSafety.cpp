@@ -37,8 +37,10 @@ static void DebugOnlyFunction(AnalysisDeclContext &AC, const CFG &Cfg,
                               const LoanPropagationAnalysis *LPA) {
   std::string Name;
   if (const Decl *D = AC.getDecl()) {
-    if (const auto *ND = dyn_cast<NamedDecl>(D))
-      Name = ND->getQualifiedNameAsString();
+    if (const auto *ND = dyn_cast<NamedDecl>(D)) {
+      llvm::raw_string_ostream OS(Name);
+      ND->printQualifiedName(OS);
+    }
   };
   DEBUG_WITH_TYPE(Name.c_str(), AC.getDecl()->dumpColor());
   DEBUG_WITH_TYPE(Name.c_str(), FactMgr.dump(Cfg, AC, LPA));
@@ -56,8 +58,11 @@ void LifetimeSafetyAnalysis::run() {
     DEBUG_WITH_TYPE(
         "LifetimeSafety", std::string FuncName = "<unknown>";
         if (const Decl *D = AC.getDecl()) if (const auto *ND =
-                                                  dyn_cast<NamedDecl>(D))
-            FuncName = ND->getQualifiedNameAsString();
+                                                  dyn_cast<NamedDecl>(D)) {
+          FuncName.clear();
+          llvm::raw_string_ostream OS(FuncName);
+          ND->printQualifiedName(OS);
+        }
         llvm::dbgs() << "LifetimeSafety: Skipping function " << FuncName
                      << "due to large CFG: " << Cfg.getNumBlockIDs()
                      << " blocks (threshold: " << LSOpts.MaxCFGBlocks << ")\n");

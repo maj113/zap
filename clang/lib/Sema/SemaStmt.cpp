@@ -1718,17 +1718,17 @@ Sema::DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
   if (Diags.isIgnored(diag::warn_not_in_enum_assignment, SrcExpr->getExprLoc()))
     return;
 
-  std::optional<llvm::APSInt> RHSVal = SrcExpr->getIntegerConstantExpr(Context);
-  if (!RHSVal)
+  llvm::APSInt RHSVal;
+  if (!SrcExpr->getIntegerConstantExpr(RHSVal, Context))
     return;
 
   // Get the bitwidth of the enum value before promotions.
   unsigned DstWidth = Context.getIntWidth(DstType);
   bool DstIsSigned = DstType->isSignedIntegerOrEnumerationType();
-  AdjustAPSInt(*RHSVal, DstWidth, DstIsSigned);
+  AdjustAPSInt(RHSVal, DstWidth, DstIsSigned);
 
   if (ED->hasAttr<FlagEnumAttr>()) {
-    if (!IsValueInFlagEnum(ED, *RHSVal, /*AllowMask=*/true))
+    if (!IsValueInFlagEnum(ED, RHSVal, /*AllowMask=*/true))
       Diag(SrcExpr->getExprLoc(), diag::warn_not_in_enum_assignment)
           << DstType.getUnqualifiedType();
     return;
@@ -1753,7 +1753,7 @@ Sema::DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
     Values.erase(llvm::unique(Values), Values.end());
   }
 
-  if (llvm::binary_search(Values, *RHSVal))
+  if (llvm::binary_search(Values, RHSVal))
     return;
 
   Diag(SrcExpr->getExprLoc(), diag::warn_not_in_enum_assignment)
@@ -4544,37 +4544,6 @@ buildCapturedStmtCaptureList(Sema &S, CapturedRegionScopeInfo *RSI,
     }
     CaptureInits.push_back(Init.get());
   }
-}
-
-void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
-                                    CapturedRegionKind Kind,
-                                    unsigned NumParams) {
-  CapturedDecl *CD = nullptr;
-  RecordDecl *RD = CreateCapturedStmtRecordDecl(CD, Loc, NumParams);
-
-  // Build the context parameter
-  DeclContext *DC = CapturedDecl::castToDeclContext(CD);
-  IdentifierInfo *ParamName = &Context.Idents.get("__context");
-  CanQualType ParamType =
-      Context.getPointerType(Context.getCanonicalTagType(RD));
-  auto *Param =
-      ImplicitParamDecl::Create(Context, DC, Loc, ParamName, ParamType,
-                                ImplicitParamKind::CapturedContext);
-  DC->addDecl(Param);
-
-  CD->setContextParam(0, Param);
-
-  // Enter the capturing scope for this captured region.
-  PushCapturedRegionScope(CurScope, CD, RD, Kind);
-
-  if (CurScope)
-    PushDeclContext(CurScope, CD);
-  else
-    CurContext = CD;
-
-  PushExpressionEvaluationContext(
-      ExpressionEvaluationContext::PotentiallyEvaluated);
-  ExprEvalContexts.back().InImmediateEscalatingFunctionContext = false;
 }
 
 void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,

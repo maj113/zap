@@ -363,8 +363,7 @@ namespace {
 
     void writeValue(raw_ostream &OS) const override {
       if (type == "FunctionDecl *")
-        OS << "\" << get" << getUpperName()
-           << "()->getNameInfo().getAsString() << \"";
+        OS << "\" << get" << getUpperName() << "()->getNameInfo() << \"";
       else if (type == "const IdentifierInfo *")
         // Some non-optional (comma required) identifier arguments can be the
         // empty string but are then recorded as a nullptr.
@@ -373,7 +372,7 @@ namespace {
       else if (type == "VarDecl *")
         OS << "\" << get" << getUpperName() << "()->getName() << \"";
       else if (type == "TypeSourceInfo *")
-        OS << "\" << get" << getUpperName() << "().getAsString() << \"";
+        OS << "\" << get" << getUpperName() << "() << \"";
       else if (type == "ParamIdx")
         OS << "\" << get" << getUpperName() << "().getSourceIndex() << \"";
       else
@@ -393,8 +392,7 @@ namespace {
       } else if (type == "TypeSourceInfo *") {
         if (isOptional())
           OS << "    if (SA->get" << getUpperName() << "Loc())";
-        OS << "    OS << \" \" << SA->get" << getUpperName()
-           << "().getAsString();\n";
+        OS << "    OS << \" \" << SA->get" << getUpperName() << "();\n";
       } else if (type == "bool") {
         OS << "    if (SA->get" << getUpperName() << "()) OS << \" "
            << getUpperName() << "\";\n";

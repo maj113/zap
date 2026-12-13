@@ -710,17 +710,20 @@ Pointer::computeLayoutOffset(const ASTContext &ASTCtx) const {
   return Result;
 }
 
-std::string Pointer::toDiagnosticString(const ASTContext &Ctx) const {
-  if (isZero())
-    return "nullptr";
-
-  if (isIntegralPointer())
-    return (Twine("&(") + Twine(asIntPointer().Value + Offset) + ")").str();
-
-  QualType Ty = getType();
-  if (Ty->isLValueReferenceType())
-    Ty = Ty->getPointeeType();
-  return toAPValue(Ctx).getAsString(Ctx, Ty);
+SmallString<64> Pointer::toDiagnosticString(const ASTContext &Ctx) const {
+  SmallString<64> Str;
+  llvm::raw_svector_ostream OS(Str);
+  if (isZero()) {
+    OS << "nullptr";
+  } else if (isIntegralPointer()) {
+    OS << "&(" << (asIntPointer().Value + Offset) << ")";
+  } else {
+    QualType Ty = getType();
+    if (Ty->isLValueReferenceType())
+      Ty = Ty->getPointeeType();
+    toAPValue(Ctx).printPretty(OS, Ctx, Ty);
+  }
+  return Str;
 }
 
 bool PtrView::isElementInitialized(unsigned Index) const {

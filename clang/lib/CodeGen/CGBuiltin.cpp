@@ -808,9 +808,9 @@ CodeGenFunction::evaluateOrEmitBuiltinObjectSize(const Expr *E, unsigned Type,
                                                  llvm::IntegerType *ResType,
                                                  llvm::Value *EmittedE,
                                                  bool IsDynamic) {
-  if (std::optional<uint64_t> ObjectSize =
-          E->tryEvaluateObjectSize(getContext(), Type))
-    return ConstantInt::get(ResType, *ObjectSize, /*isSigned=*/true);
+  uint64_t ObjectSize;
+  if (E->tryEvaluateObjectSize(ObjectSize, getContext(), Type))
+    return ConstantInt::get(ResType, ObjectSize, /*isSigned=*/true);
   return emitBuiltinObjectSize(E, Type, ResType, EmittedE, IsDynamic);
 }
 
@@ -3845,9 +3845,11 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     llvm::DebugLoc CallLocation = Builder.getCurrentDebugLocation();
     llvm::DILocation *TrapLocation = CallLocation;
     if (getDebugInfo()) {
+      SmallString<64> Category, Message;
+      E->getArg(0)->tryEvaluateString(Category, getContext());
+      E->getArg(1)->tryEvaluateString(Message, getContext());
       TrapLocation = getDebugInfo()->CreateTrapFailureMessageFor(
-          TrapLocation, *E->getArg(0)->tryEvaluateString(getContext()),
-          *E->getArg(1)->tryEvaluateString(getContext()));
+          TrapLocation, Category, Message);
       // Keep the trap on the builtin's source line. A line-zero location would
       // leave the trap attributed to the preceding line in the line table.
       TrapLocation = llvm::DILocation::get(

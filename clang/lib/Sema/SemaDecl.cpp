@@ -37,7 +37,6 @@
 #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
 #include "clang/Lex/ModuleLoader.h" // TODO: Sema shouldn't depend on Lex
 #include "clang/Lex/Preprocessor.h"
-#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/DelayedDiagnostic.h"
 #include "clang/Sema/Initialization.h"
@@ -746,9 +745,11 @@ void Sema::DiagnoseUnknownTypeName(IdentifierInfo *&II,
                                           : diag::err_unknown_typename_suggest)
                          << II, CanRecover);
       } else if (DeclContext *DC = computeDeclContext(*SS, false)) {
-        std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
-        bool DroppedSpecifier =
-            Corrected.WillReplaceSpecifier() && II->getName() == CorrectedStr;
+        SmallString<32> CorrectedStr;
+        llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+        Corrected.print(CorrectedOS, getLangOpts());
+        bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                                II->getName() == CorrectedStr.str();
         diagnoseTypo(Corrected,
                      PDiag(IsTemplateName
                                ? diag::err_no_member_template_suggest
@@ -984,9 +985,11 @@ Corrected:
         if (SS.isEmpty()) {
           diagnoseTypo(Corrected, PDiag(UnqualifiedDiag) << Name);
         } else {// FIXME: is this even reachable? Test it.
-          std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
+          SmallString<32> CorrectedStr;
+          llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+          Corrected.print(CorrectedOS, getLangOpts());
           bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
-                                  Name->getName() == CorrectedStr;
+                                  Name->getName() == CorrectedStr.str();
           diagnoseTypo(Corrected, PDiag(QualifiedDiag)
                                     << Name << computeDeclContext(SS, false)
                                     << DroppedSpecifier << SS.getRange());
@@ -5757,7 +5760,7 @@ Decl *Sema::BuildAnonymousStructOrUnion(Scope *S, DeclSpec &DS,
     ProcessDeclAttributes(S, Anon, Dc);
 
     if (getLangOpts().CPlusPlus)
-      FieldCollector->Add(cast<FieldDecl>(Anon));
+      FieldCollector.Add(cast<FieldDecl>(Anon));
   } else {
     DeclSpec::SCS SCSpec = DS.getStorageClassSpec();
     if (SCSpec == DeclSpec::SCS_mutable) {
@@ -14172,20 +14175,20 @@ void Sema::FinalizeDeclaration(Decl *ThisDecl) {
     if (!MagicValueExpr) {
       continue;
     }
-    std::optional<llvm::APSInt> MagicValueInt;
-    if (!(MagicValueInt = MagicValueExpr->getIntegerConstantExpr(Context))) {
+    llvm::APSInt MagicValueInt;
+    if (!MagicValueExpr->getIntegerConstantExpr(MagicValueInt, Context)) {
       Diag(I->getRange().getBegin(),
            diag::err_type_tag_for_datatype_not_ice)
         << LangOpts.CPlusPlus << MagicValueExpr->getSourceRange();
       continue;
     }
-    if (MagicValueInt->getActiveBits() > 64) {
+    if (MagicValueInt.getActiveBits() > 64) {
       Diag(I->getRange().getBegin(),
            diag::err_type_tag_for_datatype_too_large)
         << LangOpts.CPlusPlus << MagicValueExpr->getSourceRange();
       continue;
     }
-    uint64_t MagicValue = MagicValueInt->getZExtValue();
+    uint64_t MagicValue = MagicValueInt.getZExtValue();
     RegisterTypeTagForDatatype(I->getArgumentKind(),
                                MagicValue,
                                I->getMatchingCType(),
@@ -17528,7 +17531,7 @@ void Sema::ActOnStartCXXMemberDeclarations(Scope *S, Decl *TagD,
   AdjustDeclIfTemplate(TagD);
   CXXRecordDecl *Record = cast<CXXRecordDecl>(TagD);
 
-  FieldCollector->StartClass();
+  FieldCollector.StartClass();
 
   if (!Record->getIdentifier())
     return;
@@ -17575,7 +17578,7 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
   }
 
   if (isa<CXXRecordDecl>(Tag))
-    FieldCollector->FinishClass();
+    FieldCollector.FinishClass();
 
   // Exit this scope of this tag's definition.
   PopDeclContext();

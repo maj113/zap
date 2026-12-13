@@ -2165,10 +2165,11 @@ Sema::ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks,
     } else {
       Exp.setKind(tok::string_literal);
     }
-    OS << '"'
-       << Lexer::Stringify(PredefinedExpr::ComputeName(
-              getPredefinedExprKind(Tok.getKind()), CurrentDecl))
-       << '"';
+    SmallString<256> Name;
+    llvm::raw_svector_ostream NameOS(Name);
+    PredefinedExpr::printName(NameOS, getPredefinedExprKind(Tok.getKind()),
+                              CurrentDecl);
+    OS << '"' << Lexer::Stringify(Name.str()) << '"';
     PP.CreateString(OS.str(), Exp, Tok.getLocation(), Tok.getEndLoc());
   }
   return ExpandedToks;
@@ -2601,9 +2602,12 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
   if (S && (Corrected =
                 CorrectTypo(R.getLookupNameInfo(), R.getLookupKind(), S, &SS,
                             CCC, CorrectTypoKind::ErrorRecovery, LookupCtx))) {
-    std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
-    bool DroppedSpecifier =
-        Corrected.WillReplaceSpecifier() && Name.getAsString() == CorrectedStr;
+    SmallString<32> CorrectedStr, NameStr;
+    llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+    Corrected.print(CorrectedOS, getLangOpts());
+    llvm::raw_svector_ostream(NameStr) << Name;
+    bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                            NameStr.str() == CorrectedStr.str();
     R.setLookupName(Corrected.getCorrection());
 
     bool AcceptableWithRecovery = false;
@@ -3556,9 +3560,10 @@ ExprResult Sema::BuildPredefinedExpr(SourceLocation Loc,
     // the string.
     bool ForceElaboratedPrinting =
         IK == PredefinedIdentKind::Function && getLangOpts().MSVCCompat;
-    auto Str =
-        PredefinedExpr::ComputeName(IK, currentDecl, ForceElaboratedPrinting);
-    unsigned Length = Str.length();
+    SmallString<256> Str;
+    llvm::raw_svector_ostream StrOS(Str);
+    PredefinedExpr::printName(StrOS, IK, currentDecl, ForceElaboratedPrinting);
+    unsigned Length = Str.size();
 
     llvm::APInt LengthI(32, Length + 1);
     if (IK == PredefinedIdentKind::LFunction ||
@@ -3656,20 +3661,6 @@ ExprResult Sema::ActOnIntegerConstant(SourceLocation Loc, int64_t Val) {
   return IntegerLiteral::Create(Context,
                                 llvm::APInt(IntSize, Val, /*isSigned=*/true),
                                 Context.IntTy, Loc);
-}
-
-ExprResult Sema::BuildBoolLiteral(SourceLocation Loc, bool Value) {
-  ExprResult Inner;
-  if (getLangOpts().CPlusPlus) {
-    Inner = ActOnCXXBoolLiteral(Loc, Value ? tok::kw_true : tok::kw_false);
-  } else {
-    // C doesn't actually have a way to represent literal values of type
-    // _Bool. So, we'll use 0/1 and implicit cast to _Bool.
-    Inner = ActOnIntegerConstant(Loc, Value ? 1 : 0);
-    Inner =
-        ImpCastExprToType(Inner.get(), Context.BoolTy, CK_IntegralToBoolean);
-  }
-  return Inner;
 }
 
 static Expr *BuildFloatingLiteral(Sema &S, NumericLiteralParser &Literal,
@@ -5061,9 +5052,9 @@ ExprResult Sema::CreateBuiltinMatrixSubscriptExpr(Expr *Base, Expr *RowIdx,
       return nullptr;
     }
 
-    if (std::optional<llvm::APSInt> Idx =
-            IndexExpr->getIntegerConstantExpr(Context)) {
-      if ((*Idx < 0 || *Idx >= Dim)) {
+    llvm::APSInt Idx;
+    if (IndexExpr->getIntegerConstantExpr(Idx, Context)) {
+      if ((Idx < 0 || Idx >= Dim)) {
         Diag(IndexExpr->getBeginLoc(), diag::err_matrix_index_outside_range)
             << IsColumnIdx << Dim;
         return nullptr;
@@ -5262,10 +5253,10 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
   if ((IndexExpr->getType()->isSpecificBuiltinType(BuiltinType::Char_S) ||
        IndexExpr->getType()->isSpecificBuiltinType(BuiltinType::Char_U)) &&
       !IndexExpr->isTypeDependent()) {
-    std::optional<llvm::APSInt> IntegerContantExpr =
-        IndexExpr->getIntegerConstantExpr(getASTContext());
-    if (!IntegerContantExpr.has_value() ||
-        IntegerContantExpr.value().isNegative())
+    llvm::APSInt IntegerContantExpr;
+    if (!IndexExpr->getIntegerConstantExpr(IntegerContantExpr,
+                                           getASTContext()) ||
+        IntegerContantExpr.isNegative())
       Diag(LLoc, diag::warn_subscript_is_char) << IndexExpr->getSourceRange();
   }
 
@@ -6221,14 +6212,15 @@ Sema::CheckStaticArrayArgument(SourceLocation CallLoc,
     return;
   }
 
-  std::optional<CharUnits> ArgSize =
-      getASTContext().getTypeSizeInCharsIfKnown(ArgCAT);
-  std::optional<CharUnits> ParmSize =
-      getASTContext().getTypeSizeInCharsIfKnown(CAT);
-  if (ArgSize && ParmSize && *ArgSize < *ParmSize) {
+  CharUnits ArgSize, ParmSize;
+  bool HasArgSize =
+      getASTContext().getTypeSizeInCharsIfKnown(QualType(ArgCAT, 0), ArgSize);
+  bool HasParmSize =
+      getASTContext().getTypeSizeInCharsIfKnown(QualType(CAT, 0), ParmSize);
+  if (HasArgSize && HasParmSize && ArgSize < ParmSize) {
     Diag(CallLoc, diag::warn_static_array_too_small)
-        << ArgExpr->getSourceRange() << (unsigned)ArgSize->getQuantity()
-        << (unsigned)ParmSize->getQuantity() << 1;
+        << ArgExpr->getSourceRange() << (unsigned)ArgSize.getQuantity()
+        << (unsigned)ParmSize.getQuantity() << 1;
     DiagnoseCalleeStaticArrayParam(*this, Param);
   }
 }
@@ -6525,9 +6517,11 @@ static void DiagnosedUnqualifiedCallsToStdFunctions(Sema &S,
   if (BuiltinID != Builtin::BImove && BuiltinID != Builtin::BIforward)
     return;
 
+  SmallString<32> Name;
+  llvm::raw_svector_ostream OS(Name);
+  FD->printQualifiedName(OS);
   S.Diag(DRE->getLocation(), diag::warn_unqualified_call_to_std_cast_function)
-      << FD->getQualifiedNameAsString()
-      << FixItHint::CreateInsertion(DRE->getLocation(), "std::");
+      << Name.str() << FixItHint::CreateInsertion(DRE->getLocation(), "std::");
 }
 
 ExprResult Sema::ActOnCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
@@ -7738,12 +7732,12 @@ static void CheckSufficientAllocSize(Sema &S, QualType DestType,
   QualType TargetType = DestType->getPointeeType();
   // Find the destination size. As a special case function types have size of
   // one byte to match the sizeof operator behavior.
-  auto LhsSize = TargetType->isFunctionType()
-                     ? CharUnits::One()
-                     : S.Context.getTypeSizeInCharsIfKnown(TargetType);
-  if (LhsSize && Size < LhsSize)
+  CharUnits LhsSize = CharUnits::One();
+  if ((TargetType->isFunctionType() ||
+       S.Context.getTypeSizeInCharsIfKnown(TargetType, LhsSize)) &&
+      Size < LhsSize)
     S.Diag(E->getExprLoc(), diag::warn_alloc_size)
-        << Size.getQuantity() << TargetType << LhsSize->getQuantity();
+        << Size.getQuantity() << TargetType << LhsSize.getQuantity();
 }
 
 ExprResult
@@ -8176,10 +8170,10 @@ OpenCLConvertScalarsToVectors(Sema &S, ExprResult &LHS, ExprResult &RHS,
       != S.Context.getTypeSize(ResTy)) {
     // Since VectorTy is created internally, it does not pretty print
     // with an OpenCL name. Instead, we just print a description.
-    std::string EleTyName = ResTy.getUnqualifiedType().getAsString();
     SmallString<64> Str;
     llvm::raw_svector_ostream OS(Str);
-    OS << "(vector of " << NumElements << " '" << EleTyName << "' values)";
+    OS << "(vector of " << NumElements << " '" << ResTy.getUnqualifiedType()
+       << "' values)";
     S.Diag(QuestionLoc, diag::err_conditional_vector_element_size)
       << CondTy << OS.str();
     return QualType();
@@ -10402,7 +10396,9 @@ static void diagnoseScopedEnums(Sema &S, const SourceLocation Loc,
                            ->getDecl()
                            ->getDefinitionOrSelf()
                            ->getIntegerType();
-    std::string InsertionString = "static_cast<" + IntType.getAsString() + ">(";
+    SmallString<32> InsertionString;
+    llvm::raw_svector_ostream(InsertionString)
+        << "static_cast<" << IntType << ">(";
     S.Diag(BeginLoc, diag::note_no_implicit_conversion_for_scoped_enum)
         << FixItHint::CreateInsertion(BeginLoc, InsertionString)
         << FixItHint::CreateInsertion(expr->getEndLoc(), ")");
@@ -10924,11 +10920,11 @@ static bool isProvablyZeroSize(const ASTContext &Ctx, QualType T) {
       if (CAT->isZeroSize())
         return true;
     } else if (const auto *VAT = dyn_cast<VariableArrayType>(AT)) {
-      if (const Expr *Bound = VAT->getSizeExpr())
-        if (std::optional<llvm::APSInt> Size =
-                Bound->getIntegerConstantExpr(Ctx))
-          if (*Size == 0)
-            return true;
+      if (const Expr *Bound = VAT->getSizeExpr()) {
+        llvm::APSInt Size;
+        if (Bound->getIntegerConstantExpr(Size, Ctx) && Size == 0)
+          return true;
+      }
     }
     T = AT->getElementType();
   }
@@ -11796,13 +11792,16 @@ static bool checkThreeWayNarrowingConversion(Sema &S, QualType ToType, Expr *E,
   case NK_Not_Narrowing:
     return false;
 
-  case NK_Constant_Narrowing:
+  case NK_Constant_Narrowing: {
     // Implicit conversion to a narrower type, and the value is not a constant
     // expression.
+    SmallString<64> Value;
+    llvm::raw_svector_ostream ValueOS(Value);
+    PreNarrowingValue.printPretty(ValueOS, S.Context, PreNarrowingType);
     S.Diag(E->getBeginLoc(), diag::err_spaceship_argument_narrowing)
-        << /*Constant*/ 1
-        << PreNarrowingValue.getAsString(S.Context, PreNarrowingType) << ToType;
+        << /*Constant*/ 1 << Value.str() << ToType;
     return true;
+  }
 
   case NK_Variable_Narrowing:
     // Implicit conversion to a narrower type, and the value is not a constant

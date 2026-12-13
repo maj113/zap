@@ -2729,11 +2729,6 @@ public:
     return getIdentifier()->getName();
   }
 
-  /// Get the name of the class associated with this interface.
-  //
-  // FIXME: Move to StringRef API.
-  std::string getNameAsString() const { return std::string(getName()); }
-
   /// Produce a name to be used for class's metadata. It comes either via
   /// class's objc_runtime_name attribute or class name.
   StringRef getObjCRuntimeNameAsString() const;

@@ -1875,9 +1875,12 @@ static bool IsMicrosoftUsingDeclarationAccessBug(Sema& S,
       if (Entity.getTargetDecl()->getAccess() == AS_private &&
           (OrigDecl->getAccess() == AS_public ||
            OrigDecl->getAccess() == AS_protected)) {
+        SmallString<64> UsingName, OrigName;
+        llvm::raw_svector_ostream UsingOS(UsingName), OrigOS(OrigName);
+        UD->printQualifiedName(UsingOS);
+        OrigDecl->printQualifiedName(OrigOS);
         S.Diag(AccessLoc, diag::ext_ms_using_declaration_inaccessible)
-            << UD->getQualifiedNameAsString()
-            << OrigDecl->getQualifiedNameAsString();
+            << UsingName.str() << OrigName.str();
         return true;
       }
     }
@@ -2510,60 +2513,3 @@ void Sema::CheckLookupAccess(const LookupResult &R) {
   }
 }
 
-bool Sema::IsSimplyAccessible(NamedDecl *Target, CXXRecordDecl *NamingClass,
-                              QualType BaseType) {
-  // Perform the C++ accessibility checks first.
-  if (Target->isCXXClassMember() && NamingClass) {
-    if (!getLangOpts().CPlusPlus)
-      return false;
-    // The unprivileged access is AS_none as we don't know how the member was
-    // accessed, which is described by the access in DeclAccessPair.
-    // `IsAccessible` will examine the actual access of Target (i.e.
-    // Decl->getAccess()) when calculating the access.
-    AccessTarget Entity(Context, AccessedEntity::Member, NamingClass,
-                        DeclAccessPair::make(Target, AS_none), BaseType);
-    EffectiveContext EC(CurContext);
-    return ::IsAccessible(*this, EC, Entity, /*FailedTSC=*/nullptr) !=
-           ::AR_inaccessible;
-  }
-
-  if (ObjCIvarDecl *Ivar = dyn_cast<ObjCIvarDecl>(Target)) {
-    // @public and @package ivars are always accessible.
-    if (Ivar->getCanonicalAccessControl() == ObjCIvarDecl::Public ||
-        Ivar->getCanonicalAccessControl() == ObjCIvarDecl::Package)
-      return true;
-
-    // If we are inside a class or category implementation, determine the
-    // interface we're in.
-    ObjCInterfaceDecl *ClassOfMethodDecl = nullptr;
-    if (ObjCMethodDecl *MD = getCurMethodDecl())
-      ClassOfMethodDecl =  MD->getClassInterface();
-    else if (FunctionDecl *FD = getCurFunctionDecl()) {
-      if (ObjCImplDecl *Impl
-            = dyn_cast<ObjCImplDecl>(FD->getLexicalDeclContext())) {
-        if (ObjCImplementationDecl *IMPD
-              = dyn_cast<ObjCImplementationDecl>(Impl))
-          ClassOfMethodDecl = IMPD->getClassInterface();
-        else if (ObjCCategoryImplDecl* CatImplClass
-                   = dyn_cast<ObjCCategoryImplDecl>(Impl))
-          ClassOfMethodDecl = CatImplClass->getClassInterface();
-      }
-    }
-
-    // If we're not in an interface, this ivar is inaccessible.
-    if (!ClassOfMethodDecl)
-      return false;
-
-    // If we're inside the same interface that owns the ivar, we're fine.
-    if (declaresSameEntity(ClassOfMethodDecl, Ivar->getContainingInterface()))
-      return true;
-
-    // If the ivar is private, it's inaccessible.
-    if (Ivar->getCanonicalAccessControl() == ObjCIvarDecl::Private)
-      return false;
-
-    return Ivar->getContainingInterface()->isSuperClassOf(ClassOfMethodDecl);
-  }
-
-  return true;
-}

@@ -39,7 +39,8 @@ void checkTargetFeatures(ASTContext &Ctx, DiagnosticsEngine &Diags,
         BuiltinID == X86::BI__builtin_ia32_cmpsd) {
       llvm::StringMap<bool> TargetFeatureMap;
       Ctx.getFunctionFeatureMap(TargetFeatureMap, Caller);
-      llvm::APSInt Result = *(E->getArg(2)->getIntegerConstantExpr(Ctx));
+      llvm::APSInt Result;
+      E->getArg(2)->getIntegerConstantExpr(Result, Ctx);
       if (Result.getSExtValue() > 7 && !TargetFeatureMap.lookup("avx"))
         Diags.Report(E->getBeginLoc(), diag::err_builtin_needs_feature)
             << TargetDecl->getDeclName() << "avx";

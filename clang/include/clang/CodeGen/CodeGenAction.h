@@ -9,7 +9,6 @@
 #ifndef LLVM_CLANG_CODEGEN_CODEGENACTION_H
 #define LLVM_CLANG_CODEGEN_CODEGENACTION_H
 
-#include "clang/CodeGen/ModuleLinker.h"
 #include "clang/Frontend/FrontendAction.h"
 #include <memory>
 
@@ -27,8 +26,6 @@ private:
   unsigned Act;
   std::unique_ptr<llvm::Module> TheModule;
 
-  /// Bitcode modules to link in to our module.
-  SmallVector<LinkModule, 4> LinkModules;
   llvm::LLVMContext *VMContext;
   bool OwnsVMContext;
 
@@ -71,18 +68,6 @@ class EmitLLVMAction : public CodeGenAction {
   virtual void anchor();
 public:
   EmitLLVMAction(llvm::LLVMContext *_VMContext = nullptr);
-};
-
-class EmitLLVMOnlyAction : public CodeGenAction {
-  virtual void anchor();
-public:
-  EmitLLVMOnlyAction(llvm::LLVMContext *_VMContext = nullptr);
-};
-
-class EmitCodeGenOnlyAction : public CodeGenAction {
-  virtual void anchor();
-public:
-  EmitCodeGenOnlyAction(llvm::LLVMContext *_VMContext = nullptr);
 };
 
 class EmitObjAction : public CodeGenAction {

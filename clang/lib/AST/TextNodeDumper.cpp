@@ -237,7 +237,8 @@ void TextNodeDumper::Visit(QualType T) {
   dumpPointer(T.getAsOpaquePtr());
   OS << " ";
   dumpBareType(T, false);
-  OS << " " << T.split().Quals.getAsString();
+  OS << " ";
+  T.split().Quals.print(OS);
 }
 
 void TextNodeDumper::Visit(TypeLoc TL) {
@@ -784,7 +785,9 @@ void TextNodeDumper::dumpBareType(QualType T, bool Desugar) {
   ColorScope Color(OS, ShowColors, ASTDumpColor::Type);
 
   SplitQualType T_split = T.split();
-  std::string T_str = QualType::getAsString(T_split, PrintPolicy);
+  SmallString<64> T_str;
+  llvm::raw_svector_ostream T_OS(T_str);
+  QualType::print(T_split, T_OS, PrintPolicy, Twine());
   OS << "'" << T_str << "'";
 
   if (Desugar && !T.isNull()) {
@@ -792,9 +795,11 @@ void TextNodeDumper::dumpBareType(QualType T, bool Desugar) {
     // it is visibly different.
     SplitQualType D_split = T.getSplitDesugaredType();
     if (T_split != D_split) {
-      std::string D_str = QualType::getAsString(D_split, PrintPolicy);
-      if (T_str != D_str)
-        OS << ":'" << QualType::getAsString(D_split, PrintPolicy) << "'";
+      SmallString<64> D_str;
+      llvm::raw_svector_ostream D_OS(D_str);
+      QualType::print(D_split, D_OS, PrintPolicy, Twine());
+      if (T_str.str() != D_str.str())
+        OS << ":'" << D_str << "'";
     }
   }
 }
@@ -1664,7 +1669,7 @@ void TextNodeDumper::VisitAddrLabelExpr(const AddrLabelExpr *Node) {
 
 void TextNodeDumper::VisitCXXNamedCastExpr(const CXXNamedCastExpr *Node) {
   OS << " " << Node->getCastName() << "<"
-     << Node->getTypeAsWritten().getAsString() << ">"
+     << Node->getTypeAsWritten() << ">"
      << " <" << Node->getCastKindName();
   dumpBasePath(OS, Node);
   OS << ">";
@@ -1684,7 +1689,7 @@ void TextNodeDumper::VisitCXXThisExpr(const CXXThisExpr *Node) {
 
 void TextNodeDumper::VisitCXXFunctionalCastExpr(
     const CXXFunctionalCastExpr *Node) {
-  OS << " functional cast to " << Node->getTypeAsWritten().getAsString() << " <"
+  OS << " functional cast to " << Node->getTypeAsWritten() << " <"
      << Node->getCastKindName() << ">";
   if (Node->hasStoredFPFeatures())
     printFPOptions(Node->getFPFeatures());
@@ -1925,7 +1930,8 @@ void TextNodeDumper::VisitArrayType(const ArrayType *T) {
     OS << " *";
     break;
   }
-  OS << " " << T->getIndexTypeQualifiers().getAsString();
+  OS << " ";
+  T->getIndexTypeQualifiers().print(OS);
 }
 
 void TextNodeDumper::VisitConstantArrayType(const ConstantArrayType *T) {
@@ -2313,7 +2319,9 @@ void TextNodeDumper::VisitFunctionDecl(const FunctionDecl *D) {
       auto dumpOverride = [=](const CXXMethodDecl *D) {
         SplitQualType T_split = D->getType().split();
         OS << D << " " << D->getParent()->getName() << "::" << D->getDeclName()
-           << " '" << QualType::getAsString(T_split, PrintPolicy) << "'";
+           << " '";
+        QualType::print(T_split, OS, PrintPolicy, Twine());
+        OS << "'";
       };
 
       AddChild([=] {

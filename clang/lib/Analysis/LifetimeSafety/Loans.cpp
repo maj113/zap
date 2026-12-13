@@ -12,17 +12,17 @@ namespace clang::lifetimes::internal {
 
 void AccessPath::dump(llvm::raw_ostream &OS) const {
   if (const clang::ValueDecl *VD = getAsValueDecl())
-    OS << VD->getNameAsString();
+    OS << VD->getDeclName();
   else if (const clang::MaterializeTemporaryExpr *MTE =
                getAsMaterializeTemporaryExpr())
     OS << "MaterializeTemporaryExpr at " << MTE;
   else if (const PlaceholderBase *PB = getAsPlaceholderBase()) {
     if (const auto *PVD = PB->getParmVarDecl())
-      OS << "$" << PVD->getNameAsString();
+      OS << "$" << PVD->getDeclName();
     else if (PB->getImplicitThisParent())
       OS << "$this";
     else if (const auto *FD = PB->getFieldDecl())
-      OS << "$this." << FD->getNameAsString();
+      OS << "$this." << FD->getDeclName();
   } else if (const auto *E = getAsAllocation()) {
     if (isa<CXXNewExpr>(E))
       OS << "NewAllocation at " << E;

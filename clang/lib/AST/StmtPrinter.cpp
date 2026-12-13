@@ -1826,10 +1826,11 @@ void StmtPrinter::VisitLambdaExpr(LambdaExpr *Node) {
       } else {
         NeedComma = true;
       }
-      std::string ParamStr =
-          (Policy.CleanUglifiedParameters && P->getIdentifier())
-              ? P->getIdentifier()->deuglifiedName().str()
-              : P->getNameAsString();
+      SmallString<32> ParamStr;
+      if (Policy.CleanUglifiedParameters && P->getIdentifier())
+        ParamStr = P->getIdentifier()->deuglifiedName();
+      else
+        llvm::raw_svector_ostream(ParamStr) << P->getDeclName();
       P->getOriginalType().print(OS, Policy, ParamStr);
     }
     if (Method->isVariadic()) {
@@ -1892,8 +1893,8 @@ void StmtPrinter::VisitCXXNewExpr(CXXNewExpr *E) {
   if (E->isArray()) {
     llvm::raw_string_ostream s(TypeS);
     s << '[';
-    if (std::optional<Expr *> Size = E->getArraySize())
-      (*Size)->printPretty(s, Helper, Policy);
+    if (Expr *Size = E->getArraySize())
+      Size->printPretty(s, Helper, Policy);
     s << ']';
   }
   E->getAllocatedType().print(OS, Policy, TypeS);
@@ -2329,7 +2330,8 @@ void StmtPrinter::VisitBlockExpr(BlockExpr *Node) {
     for (BlockDecl::param_iterator AI = BD->param_begin(),
          E = BD->param_end(); AI != E; ++AI) {
       if (AI != BD->param_begin()) OS << ", ";
-      std::string ParamStr = (*AI)->getNameAsString();
+      SmallString<32> ParamStr;
+      llvm::raw_svector_ostream(ParamStr) << (*AI)->getDeclName();
       (*AI)->getType().print(OS, Policy, ParamStr);
     }
 

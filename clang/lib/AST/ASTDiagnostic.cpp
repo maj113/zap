@@ -256,15 +256,23 @@ break; \
 /// \param Ty the type to print
 /// \param QualTypeVals pointer values to QualTypes which are used in the
 /// diagnostic message
-static std::string
-ConvertTypeToDiagnosticString(ASTContext &Context, QualType Ty,
-                            ArrayRef<DiagnosticsEngine::ArgumentValue> PrevArgs,
-                            ArrayRef<intptr_t> QualTypeVals) {
-  // FIXME: Playing with std::string is really slow.
+static void
+PrintTypeForDiagnostic(raw_ostream &OS, ASTContext &Context, QualType Ty,
+                       ArrayRef<DiagnosticsEngine::ArgumentValue> PrevArgs,
+                       ArrayRef<intptr_t> QualTypeVals) {
+  const PrintingPolicy &Policy = Context.getPrintingPolicy();
+  // Prints T into Buf (replacing its contents) and returns the text.
+  auto Print = [&](QualType T, SmallVectorImpl<char> &Buf) -> StringRef {
+    Buf.clear();
+    llvm::raw_svector_ostream BufOS(Buf);
+    T.print(BufOS, Policy);
+    return StringRef(Buf.data(), Buf.size());
+  };
   bool ForceAKA = false;
   QualType CanTy = Ty.getCanonicalType();
-  std::string S = Ty.getAsString(Context.getPrintingPolicy());
-  std::string CanS = CanTy.getAsString(Context.getPrintingPolicy());
+  SmallString<64> SBuf, CanSBuf, CompareBuf;
+  StringRef S = Print(Ty, SBuf);
+  StringRef CanS = Print(CanTy, CanSBuf);
 
   for (const intptr_t &QualTypeVal : QualTypeVals) {
     QualType CompareTy =
@@ -276,19 +284,15 @@ ConvertTypeToDiagnosticString(ASTContext &Context, QualType Ty,
     QualType CompareCanTy = CompareTy.getCanonicalType();
     if (CompareCanTy == CanTy)
       continue;  // Same canonical types
-    std::string CompareS = CompareTy.getAsString(Context.getPrintingPolicy());
     bool ShouldAKA = false;
     QualType CompareDesugar =
         desugarForDiagnostic(Context, CompareTy, ShouldAKA);
-    std::string CompareDesugarStr =
-        CompareDesugar.getAsString(Context.getPrintingPolicy());
-    if (CompareS != S && CompareDesugarStr != S)
+    if (Print(CompareTy, CompareBuf) != S &&
+        Print(CompareDesugar, CompareBuf) != S)
       continue;  // The type string is different than the comparison string
                  // and the desugared comparison string.
-    std::string CompareCanS =
-        CompareCanTy.getAsString(Context.getPrintingPolicy());
 
-    if (CompareCanS == CanS)
+    if (Print(CompareCanTy, CompareBuf) == CanS)
       continue;  // No new info from canonical type
 
     ForceAKA = true;
@@ -319,10 +323,10 @@ ConvertTypeToDiagnosticString(ASTContext &Context, QualType Ty,
       if (DesugaredTy == Ty) {
         DesugaredTy = Ty.getCanonicalType();
       }
-      std::string akaStr = DesugaredTy.getAsString(Context.getPrintingPolicy());
-      if (akaStr != S) {
-        S = "'" + S + "' (aka '" + akaStr + "')";
-        return S;
+      StringRef AkaStr = Print(DesugaredTy, CompareBuf);
+      if (AkaStr != S) {
+        OS << "'" << S << "' (aka '" << AkaStr << "')";
+        return;
       }
     }
 
@@ -330,18 +334,15 @@ ConvertTypeToDiagnosticString(ASTContext &Context, QualType Ty,
     // or displaying complex __attribute__ expressions so add details of the
     // type and element count.
     if (const auto *VTy = Ty->getAs<VectorType>()) {
-      std::string DecoratedString;
-      llvm::raw_string_ostream OS(DecoratedString);
       const char *Values = VTy->getNumElements() > 1 ? "values" : "value";
-      OS << "'" << S << "' (vector of " << VTy->getNumElements() << " '"
-         << VTy->getElementType().getAsString(Context.getPrintingPolicy())
-         << "' " << Values << ")";
-      return DecoratedString;
+      OS << "'" << S << "' (vector of " << VTy->getNumElements() << " '";
+      VTy->getElementType().print(OS, Policy);
+      OS << "' " << Values << ")";
+      return;
     }
   }
 
-  S = "'" + S + "'";
-  return S;
+  OS << "'" << S << "'";
 }
 
 static bool FormatTemplateTypeDiff(ASTContext &Context, QualType FromType,
@@ -370,13 +371,15 @@ void clang::FormatASTNodeDiagnosticArgument(
       assert(Modifier.empty() && Argument.empty() &&
              "Invalid modifier for Qualifiers argument");
 
-      auto S = Qualifiers::getAddrSpaceAsString(static_cast<LangAS>(Val));
-      if (S.empty()) {
+      auto AS = static_cast<LangAS>(Val);
+      if (AS == LangAS::Default) {
         OS << "generic";
         OS << " address space";
       } else {
         OS << "address space";
-        OS << " '" << S << "'";
+        OS << " '";
+        Qualifiers::printAddrSpace(OS, AS);
+        OS << "'";
       }
       NeedQuotes = false;
       break;
@@ -386,7 +389,9 @@ void clang::FormatASTNodeDiagnosticArgument(
              "Invalid modifier for Qualifiers argument");
 
       Qualifiers Q(Qualifiers::fromOpaqueValue(Val));
-      auto S = Q.getAsString();
+      SmallString<32> S;
+      llvm::raw_svector_ostream SOS(S);
+      Q.print(SOS);
       if (S.empty()) {
         OS << "unqualified";
         NeedQuotes = false;
@@ -428,7 +433,7 @@ void clang::FormatASTNodeDiagnosticArgument(
              "Invalid modifier for QualType argument");
 
       QualType Ty(QualType::getFromOpaquePtr(reinterpret_cast<void*>(Val)));
-      OS << ConvertTypeToDiagnosticString(Context, Ty, PrevArgs, QualTypeVals);
+      PrintTypeForDiagnostic(OS, Context, Ty, PrevArgs, QualTypeVals);
       NeedQuotes = false;
       break;
     }
@@ -479,8 +484,8 @@ void clang::FormatASTNodeDiagnosticArgument(
       } else if (isLambdaCallOperator(DC)) {
         OS << "lambda expression";
       } else if (TypeDecl *Type = dyn_cast<TypeDecl>(DC)) {
-        OS << ConvertTypeToDiagnosticString(
-            Context, Context.getTypeDeclType(Type), PrevArgs, QualTypeVals);
+        PrintTypeForDiagnostic(OS, Context, Context.getTypeDeclType(Type),
+                               PrevArgs, QualTypeVals);
       } else {
         assert(isa<NamedDecl>(DC) && "Expected a NamedDecl");
         NamedDecl *ND = cast<NamedDecl>(DC);
@@ -1719,7 +1724,7 @@ class TemplateDiff {
            "Only one template argument may be missing.");
 
     if (Same) {
-      OS << FromType.getAsString(Policy);
+      FromType.print(OS, Policy);
       return;
     }
 
@@ -1733,17 +1738,26 @@ class TemplateDiff {
       return;
     }
 
-    std::string FromTypeStr = FromType.isNull() ? "(no argument)"
-                                                : FromType.getAsString(Policy);
-    std::string ToTypeStr =
-        ToType.isNull() ? "(no argument)" : ToType.getAsString(Policy);
+    SmallString<64> FromTypeStr, ToTypeStr;
+    auto PrintOrNoArgument = [&](QualType T, SmallVectorImpl<char> &Buf) {
+      Buf.clear();
+      llvm::raw_svector_ostream BufOS(Buf);
+      if (T.isNull())
+        BufOS << "(no argument)";
+      else
+        T.print(BufOS, Policy);
+    };
+    PrintOrNoArgument(FromType, FromTypeStr);
+    PrintOrNoArgument(ToType, ToTypeStr);
     // TODO: merge this with other aka printing above.
-    if (FromTypeStr == ToTypeStr) {
+    if (FromTypeStr.str() == ToTypeStr.str()) {
       // Switch to canonical typename if it is better.
-      std::string FromCanTypeStr =
-          FromType.getCanonicalType().getAsString(Policy);
-      std::string ToCanTypeStr = ToType.getCanonicalType().getAsString(Policy);
-      if (FromCanTypeStr != ToCanTypeStr) {
+      SmallString<64> FromCanTypeStr, ToCanTypeStr;
+      llvm::raw_svector_ostream FromCanOS(FromCanTypeStr),
+          ToCanOS(ToCanTypeStr);
+      FromType.getCanonicalType().print(FromCanOS, Policy);
+      ToType.getCanonicalType().print(ToCanOS, Policy);
+      if (FromCanTypeStr.str() != ToCanTypeStr.str()) {
         FromTypeStr = FromCanTypeStr;
         ToTypeStr = ToCanTypeStr;
       }
@@ -1805,12 +1819,14 @@ class TemplateDiff {
                              bool FromDefault, bool ToDefault, bool Same) {
     assert((FromTD || ToTD) && "Only one template argument may be missing.");
 
-    std::string FromName =
-        std::string(FromTD ? FromTD->getName() : "(no argument)");
-    std::string ToName = std::string(ToTD ? ToTD->getName() : "(no argument)");
-    if (FromTD && ToTD && FromName == ToName) {
-      FromName = FromTD->getQualifiedNameAsString();
-      ToName = ToTD->getQualifiedNameAsString();
+    SmallString<64> FromName(FromTD ? FromTD->getName() : "(no argument)");
+    SmallString<64> ToName(ToTD ? ToTD->getName() : "(no argument)");
+    if (FromTD && ToTD && FromName.str() == ToName.str()) {
+      FromName.clear();
+      ToName.clear();
+      llvm::raw_svector_ostream FromOS(FromName), ToOS(ToName);
+      FromTD->printQualifiedName(FromOS);
+      ToTD->printQualifiedName(ToOS);
     }
 
     if (Same) {

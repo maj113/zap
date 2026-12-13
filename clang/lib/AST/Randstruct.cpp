@@ -200,8 +200,8 @@ bool randomizeStructureLayout(const ASTContext &Context, RecordDecl *RD,
         FlexibleArray = RandomizedFields.pop_back_val();
   }
 
-  std::string Seed =
-      Context.getLangOpts().RandstructSeed + RD->getNameAsString();
+  SmallString<64> Seed(Context.getLangOpts().RandstructSeed);
+  llvm::raw_svector_ostream(Seed) << RD->getDeclName();
   std::seed_seq SeedSeq(Seed.begin(), Seed.end());
   std::mt19937 RNG(SeedSeq);
 

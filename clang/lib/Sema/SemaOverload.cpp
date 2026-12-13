@@ -360,22 +360,22 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
       if (Initializer->isValueDependent())
         return NK_Dependent_Narrowing;
 
-      if (std::optional<llvm::APSInt> IntConstantValue =
-              Initializer->getIntegerConstantExpr(Ctx)) {
+      if (llvm::APSInt IntConstantValue;
+          Initializer->getIntegerConstantExpr(IntConstantValue, Ctx)) {
         // Convert the integer to the floating type.
         llvm::APFloat Result(Ctx.getFloatTypeSemantics(ToType));
-        Result.convertFromAPInt(*IntConstantValue, IntConstantValue->isSigned(),
+        Result.convertFromAPInt(IntConstantValue, IntConstantValue.isSigned(),
                                 llvm::APFloat::rmNearestTiesToEven);
         // And back.
-        llvm::APSInt ConvertedValue = *IntConstantValue;
+        llvm::APSInt ConvertedValue = IntConstantValue;
         bool ignored;
         llvm::APFloat::opStatus Status = Result.convertToInteger(
             ConvertedValue, llvm::APFloat::rmTowardZero, &ignored);
         // If the converted-back integer has unspecified value, or if the
         // resulting value is different, this was a narrowing conversion.
         if (Status == llvm::APFloat::opInvalidOp ||
-            *IntConstantValue != ConvertedValue) {
-          ConstantValue = APValue(*IntConstantValue);
+            IntConstantValue != ConvertedValue) {
+          ConstantValue = APValue(IntConstantValue);
           ConstantType = Initializer->getType();
           return NK_Constant_Narrowing;
         }
@@ -493,9 +493,9 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
     if (Initializer->isValueDependent())
       return NK_Dependent_Narrowing;
 
-    std::optional<llvm::APSInt> OptInitializerValue =
-        Initializer->getIntegerConstantExpr(Ctx, AllowRelaxedEval);
-    if (!OptInitializerValue) {
+    llvm::APSInt InitializerValue;
+    if (!Initializer->getIntegerConstantExpr(InitializerValue, Ctx,
+                                             AllowRelaxedEval)) {
       // If the bit-field width was dependent, it might end up being small
       // enough to fit in the target type (unless the target type is unsigned
       // and the source type is signed, in which case it will never fit)
@@ -505,7 +505,6 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
       // Otherwise, such a conversion is always narrowing
       return NK_Variable_Narrowing;
     }
-    llvm::APSInt &InitializerValue = *OptInitializerValue;
     bool Narrowing = false;
     if (FromWidth < ToWidth) {
       // Negative -> unsigned is narrowing. Otherwise, more bits is never
@@ -2377,22 +2376,22 @@ bool Sema::IsIntegralPromotion(Expr *From, QualType FromType, QualType ToType) {
   // compatibility.
   if (From) {
     if (FieldDecl *MemberDecl = From->getSourceBitField()) {
-      std::optional<llvm::APSInt> BitWidth;
+      llvm::APSInt BitWidth;
       if (FromType->isIntegralType(Context) &&
-          (BitWidth =
-               MemberDecl->getBitWidth()->getIntegerConstantExpr(Context))) {
-        llvm::APSInt ToSize(BitWidth->getBitWidth(), BitWidth->isUnsigned());
+          MemberDecl->getBitWidth()->getIntegerConstantExpr(BitWidth,
+                                                            Context)) {
+        llvm::APSInt ToSize(BitWidth.getBitWidth(), BitWidth.isUnsigned());
         ToSize = Context.getTypeSize(ToType);
 
         // Are we promoting to an int from a bitfield that fits in an int?
-        if (*BitWidth < ToSize ||
-            (FromType->isSignedIntegerType() && *BitWidth <= ToSize)) {
+        if (BitWidth < ToSize ||
+            (FromType->isSignedIntegerType() && BitWidth <= ToSize)) {
           return To->getKind() == BuiltinType::Int;
         }
 
         // Are we promoting to an unsigned int from an unsigned bitfield
         // that fits into an unsigned int?
-        if (FromType->isUnsignedIntegerType() && *BitWidth <= ToSize) {
+        if (FromType->isUnsignedIntegerType() && BitWidth <= ToSize) {
           return To->getKind() == BuiltinType::UInt;
         }
 
@@ -5869,9 +5868,13 @@ static ExprResult BuildConvertedConstantExpression(Sema &S, Expr *From,
       ReturnPreNarrowingValue = true;
       break;
     }
-    S.Diag(From->getBeginLoc(), diag::ext_cce_narrowing)
-        << CCE << /*Constant*/ 1
-        << PreNarrowingValue.getAsString(S.Context, PreNarrowingType) << T;
+    {
+      SmallString<64> Value;
+      llvm::raw_svector_ostream ValueOS(Value);
+      PreNarrowingValue.printPretty(ValueOS, S.Context, PreNarrowingType);
+      S.Diag(From->getBeginLoc(), diag::ext_cce_narrowing)
+          << CCE << /*Constant*/ 1 << Value.str() << T;
+    }
     // If this is an SFINAE Context, treat the result as invalid so it stops
     // substitution at this point, respecting C++26 [temp.deduct.general]p7.
     // FIXME: Should do this whenever the above diagnostic is an error, but
@@ -6169,12 +6172,13 @@ diagnoseNoViableConversion(Sema &SemaRef, SourceLocation Loc, Expr *&From,
     // The user probably meant to invoke the given explicit
     // conversion; use it.
     QualType ConvTy = Conversion->getConversionType().getNonReferenceType();
-    std::string TypeStr;
-    ConvTy.getAsStringInternal(TypeStr, SemaRef.getPrintingPolicy());
+    SmallString<64> Cast("static_cast<");
+    llvm::raw_svector_ostream CastOS(Cast);
+    ConvTy.print(CastOS, SemaRef.getPrintingPolicy());
+    CastOS << ">(";
 
     Converter.diagnoseExplicitConv(SemaRef, Loc, T, ConvTy)
-        << FixItHint::CreateInsertion(From->getBeginLoc(),
-                                      "static_cast<" + TypeStr + ">(")
+        << FixItHint::CreateInsertion(From->getBeginLoc(), Cast)
         << FixItHint::CreateInsertion(
                SemaRef.getLocForEndOfToken(From->getEndLoc()), ")");
     Converter.noteExplicitConv(SemaRef, Conversion, ConvTy);
@@ -6935,74 +6939,6 @@ bool Sema::diagnoseArgIndependentDiagnoseIfAttrs(const NamedDecl *ND,
         return DIA->getCond()->EvaluateAsBooleanCondition(Result, Context) &&
                Result;
       });
-}
-
-void Sema::AddFunctionCandidates(const UnresolvedSetImpl &Fns,
-                                 ArrayRef<Expr *> Args,
-                                 OverloadCandidateSet &CandidateSet,
-                                 TemplateArgumentListInfo *ExplicitTemplateArgs,
-                                 bool SuppressUserConversions,
-                                 bool PartialOverloading,
-                                 bool FirstArgumentIsBase) {
-  for (UnresolvedSetIterator F = Fns.begin(), E = Fns.end(); F != E; ++F) {
-    NamedDecl *D = F.getDecl()->getUnderlyingDecl();
-    ArrayRef<Expr *> FunctionArgs = Args;
-
-    FunctionTemplateDecl *FunTmpl = dyn_cast<FunctionTemplateDecl>(D);
-    FunctionDecl *FD =
-        FunTmpl ? FunTmpl->getTemplatedDecl() : cast<FunctionDecl>(D);
-
-    if (isa<CXXMethodDecl>(FD) && !cast<CXXMethodDecl>(FD)->isStatic()) {
-      QualType ObjectType;
-      Expr::Classification ObjectClassification;
-      if (Args.size() > 0) {
-        if (Expr *E = Args[0]) {
-          // Use the explicit base to restrict the lookup:
-          ObjectType = E->getType();
-          // Pointers in the object arguments are implicitly dereferenced, so we
-          // always classify them as l-values.
-          if (!ObjectType.isNull() && ObjectType->isPointerType())
-            ObjectClassification = Expr::Classification::makeSimpleLValue();
-          else
-            ObjectClassification = E->Classify(Context);
-        } // .. else there is an implicit base.
-        FunctionArgs = Args.slice(1);
-      }
-      if (FunTmpl) {
-        AddMethodTemplateCandidate(
-            FunTmpl, F.getPair(),
-            cast<CXXRecordDecl>(FunTmpl->getDeclContext()),
-            ExplicitTemplateArgs, ObjectType, ObjectClassification,
-            FunctionArgs, CandidateSet, SuppressUserConversions,
-            PartialOverloading);
-      } else {
-        AddMethodCandidate(cast<CXXMethodDecl>(FD), F.getPair(),
-                           cast<CXXMethodDecl>(FD)->getParent(), ObjectType,
-                           ObjectClassification, FunctionArgs, CandidateSet,
-                           SuppressUserConversions, PartialOverloading);
-      }
-    } else {
-      // This branch handles both standalone functions and static methods.
-
-      // Slice the first argument (which is the base) when we access
-      // static method as non-static.
-      if (Args.size() > 0 &&
-          (!Args[0] || (FirstArgumentIsBase && isa<CXXMethodDecl>(FD) &&
-                        !isa<CXXConstructorDecl>(FD)))) {
-        assert(cast<CXXMethodDecl>(FD)->isStatic());
-        FunctionArgs = Args.slice(1);
-      }
-      if (FunTmpl) {
-        AddTemplateOverloadCandidate(FunTmpl, F.getPair(),
-                                     ExplicitTemplateArgs, FunctionArgs,
-                                     CandidateSet, SuppressUserConversions,
-                                     PartialOverloading);
-      } else {
-        AddOverloadCandidate(FD, F.getPair(), FunctionArgs, CandidateSet,
-                             SuppressUserConversions, PartialOverloading);
-      }
-    }
-  }
 }
 
 void Sema::AddMethodCandidate(DeclAccessPair FoundDecl, QualType ObjectType,
@@ -11125,11 +11061,14 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
     }
 
     if (!FromQs.getPointerAuth().isEquivalent(ToQs.getPointerAuth())) {
+      SmallString<32> FromAuth, ToAuth;
+      llvm::raw_svector_ostream FromAuthOS(FromAuth), ToAuthOS(ToAuth);
+      FromQs.getPointerAuth().print(FromAuthOS);
+      ToQs.getPointerAuth().print(ToAuthOS);
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_ptrauth)
           << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
-          << FromTy << !!FromQs.getPointerAuth()
-          << FromQs.getPointerAuth().getAsString() << !!ToQs.getPointerAuth()
-          << ToQs.getPointerAuth().getAsString() << I + 1
+          << FromTy << !!FromQs.getPointerAuth() << FromAuth.str()
+          << !!ToQs.getPointerAuth() << ToAuth.str() << I + 1
           << (FromExpr ? FromExpr->getSourceRange() : SourceRange());
       MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
       return;
@@ -11970,19 +11909,13 @@ static void NoteBuiltinOperatorCandidate(Sema &S, StringRef Opc,
                                          SourceLocation OpLoc,
                                          OverloadCandidate *Cand) {
   assert(Cand->Conversions.size() <= 2 && "builtin operator is not binary");
-  std::string TypeStr("operator");
-  TypeStr += Opc;
-  TypeStr += "(";
-  TypeStr += Cand->BuiltinParamTypes[0].getAsString();
-  if (Cand->Conversions.size() == 1) {
-    TypeStr += ")";
-    S.Diag(OpLoc, diag::note_ovl_builtin_candidate) << TypeStr;
-  } else {
-    TypeStr += ", ";
-    TypeStr += Cand->BuiltinParamTypes[1].getAsString();
-    TypeStr += ")";
-    S.Diag(OpLoc, diag::note_ovl_builtin_candidate) << TypeStr;
-  }
+  SmallString<64> TypeStr;
+  llvm::raw_svector_ostream TypeOS(TypeStr);
+  TypeOS << "operator" << Opc << "(" << Cand->BuiltinParamTypes[0];
+  if (Cand->Conversions.size() != 1)
+    TypeOS << ", " << Cand->BuiltinParamTypes[1];
+  TypeOS << ")";
+  S.Diag(OpLoc, diag::note_ovl_builtin_candidate) << TypeStr.str();
 }
 
 static void NoteAmbiguousUserConversions(Sema &S, SourceLocation OpLoc,
@@ -13498,9 +13431,13 @@ static bool DiagnoseTwoPhaseLookup(
           // Never suggest declaring a function within a namespace with a
           // reserved name, like __gnu_cxx.
           NamespaceDecl *NS = dyn_cast<NamespaceDecl>(*it);
-          if (NS &&
-              NS->getQualifiedNameAsString().find("__") != std::string::npos)
-            continue;
+          if (NS) {
+            SmallString<64> NSName;
+            llvm::raw_svector_ostream OS(NSName);
+            NS->printQualifiedName(OS);
+            if (NSName.str().contains("__"))
+              continue;
+          }
 
           SuggestedNamespaces.insert(*it);
         }
@@ -15171,11 +15108,13 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
     difference.removeObjCGCAttr();
     difference.removeAddressSpace();
     if (difference) {
-      std::string qualsString = difference.getAsString();
+      SmallString<32> qualsString;
+      llvm::raw_svector_ostream QualsOS(qualsString);
+      difference.print(QualsOS);
       Diag(LParenLoc, diag::err_pointer_to_member_call_drops_quals)
         << fnType.getUnqualifiedType()
-        << qualsString
-        << (qualsString.find(' ') == std::string::npos ? 1 : 2);
+        << qualsString.str()
+        << (qualsString.str().contains(' ') ? 2 : 1);
     }
 
     CXXMemberCallExpr *call = CXXMemberCallExpr::Create(

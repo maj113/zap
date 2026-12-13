@@ -2444,10 +2444,11 @@ public:
     return static_cast<IfStatementKind>(IfStmtBits.Kind);
   }
 
-  /// If this is an 'if constexpr', determine which substatement will be taken.
-  /// Otherwise, or if the condition is value-dependent, returns std::nullopt.
-  std::optional<const Stmt *> getNondiscardedCase(const ASTContext &Ctx) const;
-  std::optional<Stmt *> getNondiscardedCase(const ASTContext &Ctx);
+  /// If this is an 'if constexpr' with a value-independent condition, store
+  /// the substatement that will be taken (possibly null) in \p Case and return
+  /// true. Otherwise return false.
+  bool getNondiscardedCase(const ASTContext &Ctx, const Stmt *&Case) const;
+  bool getNondiscardedCase(const ASTContext &Ctx, Stmt *&Case);
 
   bool isObjCAvailabilityCheck() const;
 

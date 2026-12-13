@@ -2713,14 +2713,12 @@ bool Compiler<Emitter>::VisitUnaryExprOrTypeTraitExpr(
     const auto *VAT = ASTCtx.getAsVariableArrayType(Ty);
     assert(VAT);
     if (VAT->getElementType()->isArrayType()) {
-      std::optional<APSInt> Res =
-          VAT->getSizeExpr()
-              ? VAT->getSizeExpr()->getIntegerConstantExpr(ASTCtx)
-              : std::nullopt;
-      if (Res) {
+      APSInt Res;
+      if (VAT->getSizeExpr() &&
+          VAT->getSizeExpr()->getIntegerConstantExpr(Res, ASTCtx)) {
         if (DiscardResult)
           return true;
-        return this->emitConst(*Res, E);
+        return this->emitConst(Res, E);
       }
     }
   }
@@ -4136,11 +4134,10 @@ bool Compiler<Emitter>::VisitCXXNewExpr(const CXXNewExpr *E) {
   }
 
   if (E->isArray()) {
-    std::optional<const Expr *> ArraySizeExpr = E->getArraySize();
-    if (!ArraySizeExpr)
+    const Expr *Stripped = E->getArraySize();
+    if (!Stripped)
       return false;
 
-    const Expr *Stripped = *ArraySizeExpr;
     for (; auto *ICE = dyn_cast<ImplicitCastExpr>(Stripped);
          Stripped = ICE->getSubExpr())
       if (ICE->getCastKind() != CK_NoOp &&
