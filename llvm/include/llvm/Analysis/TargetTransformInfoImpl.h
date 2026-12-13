@@ -133,26 +133,11 @@ public:
     return true;
   }
 
-  virtual unsigned getFlatAddressSpace() const { return -1; }
-
-  virtual bool collectFlatAddressOperands(SmallVectorImpl<int> &OpIndexes,
-                                          Intrinsic::ID IID) const {
-    return false;
-  }
-
   virtual bool isNoopAddrSpaceCast(unsigned, unsigned) const { return false; }
-
-  virtual unsigned getAssumedAddrSpace(const Value *V) const { return -1; }
 
   virtual std::pair<const Value *, unsigned>
   getPredicatedAddrSpace(const Value *V) const {
     return std::make_pair(nullptr, -1);
-  }
-
-  virtual Value *rewriteIntrinsicWithAddressSpace(IntrinsicInst *II,
-                                                  Value *OldV,
-                                                  Value *NewV) const {
-    return nullptr;
   }
 
   virtual bool isLoweredToCall(const Function *F) const {
@@ -299,11 +284,6 @@ public:
   virtual bool isLegalMaskedLoad(Type *DataType, Align Alignment,
                                  unsigned AddressSpace,
                                  TTI::MaskKind MaskKind) const {
-    return false;
-  }
-
-  virtual bool isLegalSpeculativeLoad(Type *DataType,
-                                      unsigned AddressSpace) const {
     return false;
   }
 
@@ -997,10 +977,6 @@ public:
     return false;
   }
 
-  virtual unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const {
-    return 128;
-  }
-
   virtual bool isLegalToVectorizeReduction(const RecurrenceDescriptor &RdxDesc,
                                            ElementCount VF) const {
     return true;
@@ -1038,8 +1014,6 @@ public:
   getPreferredExpandedReductionShuffle(const IntrinsicInst *II) const {
     return TTI::ReductionShuffle::SplitHalf;
   }
-
-  virtual unsigned getGISelRematGlobalCost() const { return 1; }
 
   virtual unsigned getMinTripCountTailFoldingThreshold() const { return 0; }
 

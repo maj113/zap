@@ -189,32 +189,14 @@ bool llvm::TargetTransformInfo::addrspacesMayAlias(unsigned FromAS,
   return TTIImpl->addrspacesMayAlias(FromAS, ToAS);
 }
 
-unsigned TargetTransformInfo::getFlatAddressSpace() const {
-  return TTIImpl->getFlatAddressSpace();
-}
-
-bool TargetTransformInfo::collectFlatAddressOperands(
-    SmallVectorImpl<int> &OpIndexes, Intrinsic::ID IID) const {
-  return TTIImpl->collectFlatAddressOperands(OpIndexes, IID);
-}
-
 bool TargetTransformInfo::isNoopAddrSpaceCast(unsigned FromAS,
                                               unsigned ToAS) const {
   return TTIImpl->isNoopAddrSpaceCast(FromAS, ToAS);
 }
 
-unsigned TargetTransformInfo::getAssumedAddrSpace(const Value *V) const {
-  return TTIImpl->getAssumedAddrSpace(V);
-}
-
 std::pair<const Value *, unsigned>
 TargetTransformInfo::getPredicatedAddrSpace(const Value *V) const {
   return TTIImpl->getPredicatedAddrSpace(V);
-}
-
-Value *TargetTransformInfo::rewriteIntrinsicWithAddressSpace(
-    IntrinsicInst *II, Value *OldV, Value *NewV) const {
-  return TTIImpl->rewriteIntrinsicWithAddressSpace(II, OldV, NewV);
 }
 
 bool TargetTransformInfo::isLoweredToCall(const Function *F) const {
@@ -340,11 +322,6 @@ bool TargetTransformInfo::isLegalMaskedLoad(Type *DataType, Align Alignment,
                                             TTI::MaskKind MaskKind) const {
   return TTIImpl->isLegalMaskedLoad(DataType, Alignment, AddressSpace,
                                     MaskKind);
-}
-
-bool TargetTransformInfo::isLegalSpeculativeLoad(Type *DataType,
-                                                 unsigned AddressSpace) const {
-  return TTIImpl->isLegalSpeculativeLoad(DataType, AddressSpace);
 }
 
 bool TargetTransformInfo::isLegalNTStore(Type *DataType,
@@ -1108,15 +1085,6 @@ InstructionCost TargetTransformInfo::getInsertExtractValueCost(
   return Cost;
 }
 
-InstructionCost TargetTransformInfo::getReplicationShuffleCost(
-    Type *EltTy, int ReplicationFactor, int VF, const APInt &DemandedDstElts,
-    TTI::TargetCostKind CostKind) const {
-  InstructionCost Cost = TTIImpl->getReplicationShuffleCost(
-      EltTy, ReplicationFactor, VF, DemandedDstElts, CostKind);
-  assert(Cost >= 0 && "TTI should not produce negative costs!");
-  return Cost;
-}
-
 InstructionCost TargetTransformInfo::getMemoryOpCost(
     unsigned Opcode, Type *Src, Align Alignment, unsigned AddressSpace,
     TTI::TargetCostKind CostKind, TTI::OperandValueInfo OpInfo,
@@ -1174,12 +1142,6 @@ InstructionCost TargetTransformInfo::getAddressComputationCost(
     TTI::TargetCostKind CostKind) const {
   InstructionCost Cost =
       TTIImpl->getAddressComputationCost(PtrTy, SE, Ptr, CostKind);
-  assert(Cost >= 0 && "TTI should not produce negative costs!");
-  return Cost;
-}
-
-InstructionCost TargetTransformInfo::getMemcpyCost(const Instruction *I) const {
-  InstructionCost Cost = TTIImpl->getMemcpyCost(I);
   assert(Cost >= 0 && "TTI should not produce negative costs!");
   return Cost;
 }
@@ -1291,10 +1253,6 @@ bool TargetTransformInfo::isIndexedStoreLegal(MemIndexedMode Mode,
   return TTIImpl->isIndexedStoreLegal(Mode, Ty);
 }
 
-unsigned TargetTransformInfo::getLoadStoreVecRegBitWidth(unsigned AS) const {
-  return TTIImpl->getLoadStoreVecRegBitWidth(AS);
-}
-
 bool TargetTransformInfo::isLegalToVectorizeReduction(
     const RecurrenceDescriptor &RdxDesc, ElementCount VF) const {
   return TTIImpl->isLegalToVectorizeReduction(RdxDesc, VF);
@@ -1347,10 +1305,6 @@ TargetTransformInfo::ReductionShuffle
 TargetTransformInfo::getPreferredExpandedReductionShuffle(
     const IntrinsicInst *II) const {
   return TTIImpl->getPreferredExpandedReductionShuffle(II);
-}
-
-unsigned TargetTransformInfo::getGISelRematGlobalCost() const {
-  return TTIImpl->getGISelRematGlobalCost();
 }
 
 unsigned TargetTransformInfo::getMinTripCountTailFoldingThreshold() const {
