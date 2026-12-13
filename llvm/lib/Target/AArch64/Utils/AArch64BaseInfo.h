@@ -27,6 +27,7 @@
 #include "llvm/ADT/StringTable.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/TargetParser/SubtargetFeature.h"
+#include <optional>
 
 namespace llvm {
 
