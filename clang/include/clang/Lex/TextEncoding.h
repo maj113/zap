@@ -11,6 +11,7 @@
 
 #include "clang/Basic/LangOptions.h"
 #include "llvm/ADT/StringRef.h"
+#include <memory>
 
 namespace llvm {
 class TextEncodingConverter;
