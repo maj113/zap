@@ -57,7 +57,8 @@ private:
 
   enum VisitFlag { NotVisited = 0, Visited = 1, Pending = 2 };
   llvm::DenseMap<const FunctionDecl*, VisitFlag> VisitedFD;
-  std::multimap<VarDecl *, PossiblyUnreachableDiag>
+  /// The diagnostics registered for each variable, in registration order.
+  llvm::DenseMap<VarDecl *, SmallVector<PossiblyUnreachableDiag, 1>>
       VarDeclPossiblyUnreachableDiags;
 
   Policy PolicyOverrides;

@@ -22,7 +22,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include <list>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -51,7 +50,7 @@ namespace consumed {
 
   using OptionalNotes = SmallVector<PartialDiagnosticAt, 1>;
   using DelayedDiag = std::pair<PartialDiagnosticAt, OptionalNotes>;
-  using DiagList = std::list<DelayedDiag>;
+  using DiagList = SmallVector<DelayedDiag, 4>;
 
   class ConsumedWarningsHandlerBase {
   public:

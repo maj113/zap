@@ -1225,7 +1225,8 @@ public:
 
   void fillReachableBlocks(CFG *Cfg) {
     assert(ReachableBlocks.empty() && "ReachableBlocks already filled");
-    std::deque<const CFGBlock *> BlockQueue;
+    // A FIFO queue: BlockQueue[Head] is the next block to visit.
+    SmallVector<const CFGBlock *, 32> BlockQueue;
 
     ReachableBlocks.insert(&Cfg->getEntry());
     BlockQueue.push_back(&Cfg->getEntry());
@@ -1239,9 +1240,8 @@ public:
         BlockQueue.push_back(B);
     }
 
-    while (!BlockQueue.empty()) {
-      const CFGBlock *P = BlockQueue.front();
-      BlockQueue.pop_front();
+    for (unsigned Head = 0; Head != BlockQueue.size(); ++Head) {
+      const CFGBlock *P = BlockQueue[Head];
       for (const CFGBlock *B : P->succs()) {
         if (B && ReachableBlocks.insert(B).second)
           BlockQueue.push_back(B);
@@ -1256,10 +1256,10 @@ public:
     int UnannotatedCnt = 0;
     AnnotatedCnt = 0;
 
-    std::deque<const CFGBlock *> BlockQueue(B.pred_begin(), B.pred_end());
-    while (!BlockQueue.empty()) {
-      const CFGBlock *P = BlockQueue.front();
-      BlockQueue.pop_front();
+    // A FIFO queue: BlockQueue[Head] is the next block to visit.
+    SmallVector<const CFGBlock *, 16> BlockQueue(B.pred_begin(), B.pred_end());
+    for (unsigned Head = 0; Head != BlockQueue.size(); ++Head) {
+      const CFGBlock *P = BlockQueue[Head];
       if (!P)
         continue;
 
@@ -1314,8 +1314,7 @@ public:
 
         if (!LastStmt) { // This block contains no executable statements.
           // Traverse its predecessors.
-          std::copy(P->pred_begin(), P->pred_end(),
-                    std::back_inserter(BlockQueue));
+          BlockQueue.append(P->pred_begin(), P->pred_end());
           continue;
         }
 
@@ -1491,7 +1490,7 @@ namespace clang {
 namespace {
 typedef SmallVector<PartialDiagnosticAt, 1> OptionalNotes;
 typedef std::pair<PartialDiagnosticAt, OptionalNotes> DelayedDiag;
-typedef std::list<DelayedDiag> DiagList;
+typedef SmallVector<DelayedDiag, 4> DiagList;
 
 struct SortDiagBySourceLocation {
   SourceManager &SM;
@@ -1694,7 +1693,7 @@ class ThreadSafetyReporter : public clang::threadSafety::ThreadSafetyHandler {
   /// the lockset in deterministic order, so this function orders diagnostics
   /// and outputs them.
   void emitDiagnostics() {
-    Warnings.sort(SortDiagBySourceLocation(S.getSourceManager()));
+    llvm::stable_sort(Warnings, SortDiagBySourceLocation(S.getSourceManager()));
     for (const auto &Diag : Warnings) {
       S.Diag(Diag.first.first, Diag.first.second);
       for (const auto &Note : Diag.second)
@@ -2039,7 +2038,7 @@ public:
   ConsumedWarningsHandler(Sema &S) : S(S) {}
 
   void emitDiagnostics() override {
-    Warnings.sort(SortDiagBySourceLocation(S.getSourceManager()));
+    llvm::stable_sort(Warnings, SortDiagBySourceLocation(S.getSourceManager()));
     for (const auto &Diag : Warnings) {
       S.Diag(Diag.first.first, Diag.first.second);
       for (const auto &Note : Diag.second)
@@ -2208,15 +2207,15 @@ static void flushDiagnostics(Sema &S, const sema::FunctionScopeInfo *fscope) {
     S.Diag(D.Loc, D.PD);
 }
 
-template <typename Iterator>
-static void emitPossiblyUnreachableDiags(Sema &S, AnalysisDeclContext &AC,
-                                         std::pair<Iterator, Iterator> PUDs) {
+static void
+emitPossiblyUnreachableDiags(Sema &S, AnalysisDeclContext &AC,
+                             ArrayRef<sema::PossiblyUnreachableDiag> PUDs) {
 
-  if (PUDs.first == PUDs.second)
+  if (PUDs.empty())
     return;
 
-  for (auto I = PUDs.first; I != PUDs.second; ++I) {
-    for (const Stmt *S : I->Stmts)
+  for (const auto &D : PUDs) {
+    for (const Stmt *S : D.Stmts)
       AC.registerForcedBlockExpression(S);
   }
 
@@ -2224,8 +2223,7 @@ static void emitPossiblyUnreachableDiags(Sema &S, AnalysisDeclContext &AC,
     CFGReverseBlockReachabilityAnalysis *Analysis =
         AC.getCFGReachablityAnalysis();
 
-    for (auto I = PUDs.first; I != PUDs.second; ++I) {
-      const auto &D = *I;
+    for (const auto &D : PUDs) {
       if (llvm::all_of(D.Stmts, [&](const Stmt *St) {
             const CFGBlock *Block = AC.getBlockForRegisteredExpression(St);
             // FIXME: We should be able to assert that block is non-null, but
@@ -2240,19 +2238,20 @@ static void emitPossiblyUnreachableDiags(Sema &S, AnalysisDeclContext &AC,
       }
     }
   } else {
-    for (auto I = PUDs.first; I != PUDs.second; ++I)
-      S.Diag(I->Loc, I->PD);
+    for (const auto &D : PUDs)
+      S.Diag(D.Loc, D.PD);
   }
 }
 
 void sema::AnalysisBasedWarnings::registerVarDeclWarning(
     VarDecl *VD, clang::sema::PossiblyUnreachableDiag PUD) {
-  VarDeclPossiblyUnreachableDiags.emplace(VD, PUD);
+  VarDeclPossiblyUnreachableDiags[VD].push_back(PUD);
 }
 
 void sema::AnalysisBasedWarnings::issueWarningsForRegisteredVarDecl(
     VarDecl *VD) {
-  if (!llvm::is_contained(VarDeclPossiblyUnreachableDiags, VD))
+  auto Found = VarDeclPossiblyUnreachableDiags.find(VD);
+  if (Found == VarDeclPossiblyUnreachableDiags.end())
     return;
 
   AnalysisDeclContext AC(VD);
@@ -2263,11 +2262,7 @@ void sema::AnalysisBasedWarnings::issueWarningsForRegisteredVarDecl(
   AC.getCFGBuildOptions().AddTemporaryDtors = true;
   AC.getCFGBuildOptions().AddCXXDefaultInitExprInCtors = true;
 
-  auto Range = VarDeclPossiblyUnreachableDiags.equal_range(VD);
-  auto SecondRange =
-      llvm::make_second_range(llvm::make_range(Range.first, Range.second));
-  emitPossiblyUnreachableDiags(
-      S, AC, std::make_pair(SecondRange.begin(), SecondRange.end()));
+  emitPossiblyUnreachableDiags(S, AC, Found->second);
 }
 
 // CFG build options for running the lifetime safety analysis on a function.
@@ -2438,8 +2433,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   }
 
   // Emit delayed diagnostics.
-  auto &PUDs = fscope->PossiblyUnreachableDiags;
-  emitPossiblyUnreachableDiags(S, AC, std::make_pair(PUDs.begin(), PUDs.end()));
+  emitPossiblyUnreachableDiags(S, AC, fscope->PossiblyUnreachableDiags);
 
   // Warning: check missing 'return'
   if (P.enableCheckFallThrough) {
