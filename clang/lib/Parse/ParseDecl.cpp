@@ -6357,8 +6357,6 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
       Diag(PP.getLocForEndOfToken(D.getEllipsisLoc()),
            diag::ext_abstract_pack_declarator_parens);
   } else {
-    if (Tok.getKind() == tok::annot_pragma_parser_crash)
-      LLVM_BUILTIN_TRAP;
     if (Tok.is(tok::l_square))
       return ParseMisplacedBracketDeclarator(D);
     if (D.getContext() == DeclaratorContext::Member) {

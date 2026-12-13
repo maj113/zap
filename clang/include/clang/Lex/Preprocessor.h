@@ -1396,11 +1396,6 @@ public:
     return {};
   }
 
-  /// Get the list of submodules that we're currently building.
-  ArrayRef<BuildingSubmoduleInfo> getBuildingSubmodules() const {
-    return BuildingSubmoduleStack;
-  }
-
   /// \{
   /// Iterators for the macro history table. Currently defined macros have
   /// IdentifierInfo::hasMacroDefinition() set and an empty
@@ -2084,9 +2079,6 @@ public:
                                SourceLocation *MacroEnd = nullptr) const {
     return Lexer::isAtEndOfMacroExpansion(loc, SourceMgr, LangOpts, MacroEnd);
   }
-
-  /// Print the token to stderr, used for debugging.
-  void dumpMacroInfo(const IdentifierInfo *II);
 
   /// Given a location that specifies the start of a
   /// token, return a new location that specifies a character within the token.

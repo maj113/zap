@@ -3393,9 +3393,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclarationWithPragmas(
   case tok::annot_pragma_export:
     HandlePragmaExport();
     return nullptr;
-  case tok::annot_pragma_dump:
-    HandlePragmaDump();
-    return nullptr;
 
   case tok::kw_namespace:
     // If we see a namespace here, a close brace was missing somewhere.

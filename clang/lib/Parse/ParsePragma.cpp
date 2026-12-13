@@ -652,40 +652,6 @@ void Parser::HandlePragmaAlign() {
   ConsumeAnnotationToken();
 }
 
-void Parser::HandlePragmaDump() {
-  assert(Tok.is(tok::annot_pragma_dump));
-  ConsumeAnnotationToken();
-  if (Tok.is(tok::eod)) {
-    PP.Diag(Tok, diag::warn_pragma_debug_missing_argument) << "dump";
-  } else if (NextToken().is(tok::eod)) {
-    if (Tok.isNot(tok::identifier)) {
-      PP.Diag(Tok, diag::warn_pragma_debug_unexpected_argument);
-      ConsumeAnyToken();
-      ExpectAndConsume(tok::eod);
-      return;
-    }
-    IdentifierInfo *II = Tok.getIdentifierInfo();
-    Actions.ActOnPragmaDump(getCurScope(), Tok.getLocation(), II);
-    ConsumeToken();
-  } else {
-    SourceLocation StartLoc = Tok.getLocation();
-    EnterExpressionEvaluationContext Ctx(
-      Actions, Sema::ExpressionEvaluationContext::Unevaluated);
-    ExprResult E = ParseExpression();
-    if (!E.isUsable() || E.get()->containsErrors()) {
-      // Diagnostics were emitted during parsing. No action needed.
-    } else if (E.get()->getDependence() != ExprDependence::None) {
-      PP.Diag(StartLoc, diag::warn_pragma_debug_dependent_argument)
-        << E.get()->isTypeDependent()
-        << SourceRange(StartLoc, Tok.getLocation());
-    } else {
-      Actions.ActOnPragmaDump(E.get());
-    }
-    SkipUntil(tok::eod, StopBeforeMatch);
-  }
-  ExpectAndConsume(tok::eod);
-}
-
 void Parser::HandlePragmaWeak() {
   assert(Tok.is(tok::annot_pragma_weak));
   SourceLocation PragmaLoc = ConsumeAnnotationToken();
@@ -821,34 +787,6 @@ void Parser::HandlePragmaCXLimitedRange() {
 
   SourceLocation PragmaLoc = ConsumeAnnotationToken();
   Actions.ActOnPragmaCXLimitedRange(PragmaLoc, Range);
-}
-
-StmtResult Parser::HandlePragmaCaptured()
-{
-  assert(Tok.is(tok::annot_pragma_captured));
-  ConsumeAnnotationToken();
-
-  if (Tok.isNot(tok::l_brace)) {
-    PP.Diag(Tok, diag::err_expected) << tok::l_brace;
-    return StmtError();
-  }
-
-  SourceLocation Loc = Tok.getLocation();
-
-  ParseScope CapturedRegionScope(this, Scope::FnScope | Scope::DeclScope |
-                                           Scope::CompoundStmtScope);
-  Actions.ActOnCapturedRegionStart(Loc, getCurScope(), CR_Default,
-                                   /*NumParams=*/1);
-
-  StmtResult R = ParseCompoundStatement();
-  CapturedRegionScope.Exit();
-
-  if (R.isInvalid()) {
-    Actions.ActOnCapturedRegionError();
-    return StmtError();
-  }
-
-  return Actions.ActOnCapturedRegionEnd(R.get());
 }
 
 void Parser::HandlePragmaMSPointersToMembers() {

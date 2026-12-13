@@ -450,11 +450,6 @@ Retry:
     ConsumeAnnotationToken();
     return StmtError();
 
-  case tok::annot_pragma_captured:
-    ProhibitAttributes(CXX11Attrs);
-    ProhibitAttributes(GNUAttrs);
-    return HandlePragmaCaptured();
-
   case tok::annot_pragma_ms_pointers_to_members:
     ProhibitAttributes(CXX11Attrs);
     ProhibitAttributes(GNUAttrs);
@@ -478,12 +473,6 @@ Retry:
     ProhibitAttributes(GNUAttrs);
     return ParsePragmaLoopHint(Stmts, StmtCtx, TrailingElseLoc, CXX11Attrs,
                                PrecedingLabel);
-
-  case tok::annot_pragma_dump:
-    ProhibitAttributes(CXX11Attrs);
-    ProhibitAttributes(GNUAttrs);
-    HandlePragmaDump();
-    return StmtEmpty();
 
   case tok::annot_pragma_attribute:
     ProhibitAttributes(CXX11Attrs);
@@ -1003,9 +992,6 @@ void Parser::ParseCompoundStatementLeadingPragmas() {
       break;
     case tok::annot_pragma_ms_vtordisp:
       HandlePragmaMSVtorDisp();
-      break;
-    case tok::annot_pragma_dump:
-      HandlePragmaDump();
       break;
     case tok::annot_pragma_export:
       HandlePragmaExport();
