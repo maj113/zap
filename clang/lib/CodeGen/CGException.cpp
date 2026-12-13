@@ -70,14 +70,6 @@ llvm::FunctionCallee CodeGenModule::getTerminateFn() {
   return CreateRuntimeFunction(FTy, name);
 }
 
-static llvm::FunctionCallee getCatchallRethrowFn(CodeGenModule &CGM,
-                                                 StringRef Name) {
-  llvm::FunctionType *FTy =
-    llvm::FunctionType::get(CGM.VoidTy, CGM.Int8PtrTy, /*isVarArg=*/false);
-
-  return CGM.CreateRuntimeFunction(FTy, Name);
-}
-
 namespace clang::CodeGen {
 
 const EHPersonality &getEHPersonality(CodeGenModule &CGM,
@@ -1188,19 +1180,6 @@ llvm::BasicBlock *CodeGenFunction::getEHResumeBlock(bool isCleanup) {
   // We emit a jump to a notional label at the outermost unwind state.
   EHResumeBlock = createBasicBlock("eh.resume");
   Builder.SetInsertPoint(EHResumeBlock);
-
-  const EHPersonality &Personality = getEHPersonality(*this);
-
-  // This can always be a call because we necessarily didn't find
-  // anything on the EH stack which needs our help.
-  const char *RethrowName = Personality.CatchallRethrowFn;
-  if (RethrowName != nullptr && !isCleanup) {
-    EmitRuntimeCall(getCatchallRethrowFn(CGM, RethrowName),
-                    getExceptionFromSlot())->setDoesNotReturn();
-    Builder.CreateUnreachable();
-    Builder.restoreIP(SavedIP);
-    return EHResumeBlock;
-  }
 
   // Recreate the landingpad's return value for the 'resume' instruction.
   llvm::Value *Exn = getExceptionFromSlot();

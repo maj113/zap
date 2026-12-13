@@ -18,7 +18,6 @@
 #include "clang/Basic/CommentOptions.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangStandard.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/TargetCXXABI.h"
 #include "clang/Basic/Visibility.h"
 #include "llvm/ADT/FloatingPointMode.h"
@@ -69,7 +68,6 @@ public:
     Benign,
   };
 
-  enum GCMode { NonGC, GCOnly, HybridGC };
   enum StackProtectorMode { SSPOff, SSPOn, SSPStrong, SSPReq };
 
   // Automatic variables live on the stack, and when trivial they're usually
@@ -403,16 +401,7 @@ public:
   /// (files, functions) should or should not be instrumented.
   std::vector<std::string> ProfileListFiles;
 
-  clang::ObjCRuntime ObjCRuntime;
-
   CoreFoundationABI CFRuntime = CoreFoundationABI::Unspecified;
-
-  std::string ObjCConstantStringClass;
-  std::string ObjCConstantArrayClass;
-  std::string ObjCConstantDictionaryClass;
-  std::string ObjCConstantIntegerNumberClass;
-  std::string ObjCConstantFloatNumberClass;
-  std::string ObjCConstantDoubleNumberClass;
 
   /// The name of the handler function to be called when -ftrapv is
   /// specified.
@@ -529,11 +518,6 @@ public:
     return getSignedOverflowBehavior() == SOB_Defined;
   }
 
-  bool isSubscriptPointerArithmetic() const {
-    return ObjCRuntime.isSubscriptPointerArithmetic() &&
-           !ObjCSubscriptingLegacyRuntime;
-  }
-
   bool isCompatibleWith(ClangABI Version) const {
     return getClangABICompat() <= Version;
   }
@@ -551,11 +535,6 @@ public:
   /// Is this a libc/libm function that is no longer recognized as a
   /// builtin because a -fno-builtin-* option has been specified?
   bool isNoBuiltinFunc(StringRef Name) const;
-
-  /// True if any ObjC types may have non-trivial lifetime qualifiers.
-  bool allowsNonTrivialObjCLifetimeQualifiers() const {
-    return ObjCAutoRefCount || ObjCWeak;
-  }
 
   bool assumeFunctionsAreConvergent() const {
     return ConvergentFunctions;

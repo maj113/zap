@@ -2927,7 +2927,7 @@ SourceRange ParmVarDecl::getSourceRange() const {
 bool ParmVarDecl::isDestroyedInCallee() const {
   // ns_consumed only affects code generation in ARC
   if (hasAttr<NSConsumedAttr>())
-    return getASTContext().getLangOpts().ObjCAutoRefCount;
+    return false;
 
   // FIXME: isParamDestroyedInCallee() should probably imply
   // isDestructedType()

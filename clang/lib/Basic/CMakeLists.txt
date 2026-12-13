@@ -71,7 +71,6 @@ add_clang_library(clangBasic
   LangStandards.cpp
   MakeSupport.cpp
   Module.cpp
-  ObjCRuntime.cpp
   OperatorPrecedence.cpp
   ProfileList.cpp
   SimpleTypoCorrection.cpp

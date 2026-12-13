@@ -1260,11 +1260,6 @@ def err_duplicate_ivar_declaration : Error<
 def note_conv_function_declared_at : Note<"type conversion function declared here">;
 def note_property_attribute : Note<"property %0 is declared "
   "%select{deprecated|unavailable|partial}1 here">;
-def warn_objc_cdirective_format_string :
-  Warning<"using %0 directive in %select{NSString|CFString}1 "
-          "which is being passed as a formatting argument to the formatting "
-          "%select{method|CFfunction}2">,
-  InGroup<ObjCCStringFormat>, DefaultIgnore;
 def warn_objc_isa_use : Warning<
   "direct access to Objective-C's isa is deprecated in favor of "
   "object_getClass()">, InGroup<DeprecatedObjCIsaUsage>;
@@ -1275,22 +1270,6 @@ def warn_objc_pointer_masking : Warning<
   "bitmasking for introspection of Objective-C object pointers is strongly "
   "discouraged">,
   InGroup<ObjCPointerIntrospect>;
-def warn_objc_pointer_masking_performSelector : Warning<warn_objc_pointer_masking.Summary>,
-  InGroup<ObjCPointerIntrospectPerformSelector>;
-def warn_arc_repeated_use_of_weak : Warning <
-  "weak %select{variable|property|implicit property|instance variable}0 %1 is "
-  "accessed multiple times in this %select{function|method|block|lambda}2 "
-  "but may be unpredictably set to nil; assign to a strong variable to keep "
-  "the object alive">,
-  InGroup<ARCRepeatedUseOfWeak>, DefaultIgnore;
-def warn_arc_possible_repeated_use_of_weak : Warning <
-  "weak %select{variable|property|implicit property|instance variable}0 %1 may "
-  "be accessed multiple times in this %select{function|method|block|lambda}2 "
-  "and may be unpredictably set to nil; assign to a strong variable to keep "
-  "the object alive">,
-  InGroup<ARCRepeatedUseOfWeakMaybe>, DefaultIgnore;
-def note_arc_weak_also_accessed_here : Note<
-  "also accessed here">;
 
 def warn_potentially_direct_selector_expression : Warning<
   "@selector expression formed with potentially direct selector %0">,
@@ -3282,9 +3261,6 @@ def warn_attribute_void_function_method : Warning<
 def warn_attribute_weak_on_field : Warning<
   "__weak attribute cannot be specified on a field declaration">,
   InGroup<IgnoredAttributes>;
-def warn_gc_attribute_weak_on_local : Warning<
-  "Objective-C GC does not allow weak variables on the stack">,
-  InGroup<IgnoredAttributes>;
 def warn_nsobject_attribute : Warning<
   "'NSObject' attribute may be put on a typedef only; attribute is ignored">,
   InGroup<NSobjectAttribute>;
@@ -4267,9 +4243,6 @@ def warn_ns_attribute_wrong_return_type : Warning<
   "%0 attribute only applies to %select{functions|methods|properties}1 that "
   "return %select{an Objective-C object|a pointer|a non-retainable pointer}2">,
   InGroup<IgnoredAttributes>;
-def err_ns_attribute_wrong_parameter_type : Error<
-  "%0 attribute only applies to "
-  "%select{Objective-C object|pointer|pointer-to-CF-pointer}1 parameters">;
 def warn_ns_attribute_wrong_parameter_type : Warning<
   "%0 attribute only applies to "
   "%select{Objective-C object|pointer|pointer-to-CF-pointer|pointer/reference-to-OSObject-pointer}1 parameters">,
@@ -4283,36 +4256,6 @@ def err_attribute_builtin_alias : Error<
 // called-once attribute diagnostics.
 def err_called_once_attribute_wrong_type : Error<
   "'called_once' attribute only applies to function-like parameters">;
-
-def warn_completion_handler_never_called : Warning<
-  "%select{|captured }1completion handler is never called">,
-  InGroup<CompletionHandler>, DefaultIgnore;
-def warn_called_once_never_called : Warning<
-  "%select{|captured }1%0 parameter marked 'called_once' is never called">,
-  InGroup<CalledOnceParameter>;
-
-def warn_completion_handler_never_called_when : Warning<
-  "completion handler is never %select{used|called}1 when "
-  "%select{taking true branch|taking false branch|"
-  "handling this case|none of the cases applies|"
-  "entering the loop|skipping the loop|taking one of the branches}2">,
-  InGroup<CompletionHandler>, DefaultIgnore;
-def warn_called_once_never_called_when : Warning<
-  "%0 parameter marked 'called_once' is never %select{used|called}1 when "
-  "%select{taking true branch|taking false branch|"
-  "handling this case|none of the cases applies|"
-  "entering the loop|skipping the loop|taking one of the branches}2">,
-  InGroup<CalledOnceParameter>;
-
-def warn_completion_handler_called_twice : Warning<
-  "completion handler is called twice">,
-  InGroup<CompletionHandler>, DefaultIgnore;
-def warn_called_once_gets_called_twice : Warning<
-  "%0 parameter marked 'called_once' is called twice">,
-  InGroup<CalledOnceParameter>;
-def note_called_once_gets_called_twice : Note<
-  "previous call is here%select{; set to nil to indicate "
-  "it cannot be called afterwards|}0">;
 
 def err_designated_init_attr_non_init : Error<
   "'objc_designated_initializer' attribute only applies to init methods "
@@ -6470,46 +6413,22 @@ def err_arc_weak_unavailable_assign : Error<
 
 let CategoryName = "ARC Restrictions" in {
 
-def err_unavailable_in_arc : Error<
-  "%0 is unavailable in ARC">;
 def note_arc_forbidden_type : Note<
   "declaration uses type that is ill-formed in ARC">;
 def note_performs_forbidden_arc_conversion : Note<
   "inline function performs a conversion which is forbidden in ARC">;
 def note_arc_init_returns_unrelated : Note<
   "init method must return a type related to its receiver type">;
-def note_arc_weak_disabled : Note<
-  "declaration uses __weak, but ARC is disabled">;
 def note_arc_weak_no_runtime : Note<"declaration uses __weak, which "
   "the current deployment target does not support">;
 def note_arc_field_with_ownership : Note<
   "field has non-trivial ownership qualification">;
 
-def err_arc_unused_init_message : Error<
-  "the result of a delegate init call must be immediately returned "
-  "or assigned to 'self'">;
-
 } // end "ARC Restrictions" category
 
-def err_typecheck_arc_assign_self : Error<
-  "cannot assign to 'self' outside of a method in the init family">;
-def err_typecheck_arc_assign_self_class_method : Error<
-  "cannot assign to 'self' in a class method">;
-def err_typecheck_arr_assign_enumeration : Error<
-  "fast enumeration variables cannot be modified in ARC by default; "
-  "declare the variable __strong to allow this">;
-def err_typecheck_arc_assign_externally_retained : Error<
-  "variable declared with 'objc_externally_retained' "
-  "cannot be modified in ARC">;
-def err_arc_new_array_without_ownership : Error<
-  "'new' cannot allocate an array of %0 with no explicit ownership">;
 def err_arc_autoreleasing_capture : Error<
   "cannot capture __autoreleasing variable in a "
   "%select{block|lambda by copy}0">;
-def err_arc_indirect_no_ownership : Error<
-  "%select{pointer|reference}1 to non-const type %0 with no explicit ownership">;
-def err_arc_array_param_no_ownership : Error<
-  "must explicitly describe intended ownership of an object array parameter">;
 def err_arc_pseudo_dtor_inconstant_quals : Error<
   "pseudo-destructor destroys object of type %0 with inconsistently-qualified "
   "type %1">;
@@ -6788,9 +6707,6 @@ def warn_sizeof_array_decay : Warning<
 def err_sizeof_nonfragile_interface : Error<
   "application of '%select{alignof|sizeof}1' to interface %0 is "
   "not supported on this architecture and platform">;
-def err_subscript_nonfragile_interface : Error<
-  "subscript requires size of interface %0, which is not constant for "
-  "this architecture and platform">;
 
 def err_arithmetic_nonfragile_interface : Error<
   "arithmetic on pointer to interface %0, which is not a constant size for "
@@ -7373,11 +7289,6 @@ def err_imaginary_not_supported : Error<"imaginary types are not supported">;
 
 def err_attribute_multiple_objc_gc : Error<
   "multiple garbage collection attributes specified for type">;
-def warn_objc_pointer_cxx_catch_fragile : Warning<
-  "cannot catch an exception thrown with @throw in C++ in the non-unified "
-  "exception model">, InGroup<ObjCNonUnifiedException>;
-def err_objc_object_catch : Error<
-  "cannot catch an Objective-C object by value">;
 def err_attribute_arm_builtin_alias : Error<
   "'__clang_arm_builtin_alias' attribute can only be applied to an ARM builtin">;
 
@@ -10335,9 +10246,6 @@ def ext_mixed_decls_code : Extension<
 def warn_mixed_decls_code : Warning<
   "mixing declarations and code is incompatible with standards before C99">,
   InGroup<DeclarationAfterStatement>, DefaultIgnore;
-
-def err_non_variable_decl_in_for : Error<
-  "non-variable declaration in 'for' loop">;
 
 def err_invalid_conversion_between_ext_vectors : Error<
   "invalid conversion between ext-vector type %0 and %1">;

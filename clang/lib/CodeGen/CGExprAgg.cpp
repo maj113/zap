@@ -99,13 +99,6 @@ public:
                             const ComparisonCategoryInfo &CmpInfo,
                             llvm::Value *ResultValue);
 
-  AggValueSlot::NeedsGCBarriers_t needsGC(QualType T) {
-    if (CGF.getLangOpts().getGC() && TypeRequiresGCollection(T))
-      return AggValueSlot::NeedsGCBarriers;
-    return AggValueSlot::DoesNotNeedGCBarriers;
-  }
-
-  bool TypeRequiresGCollection(QualType T);
 
   //===--------------------------------------------------------------------===//
   //                            Visitor Methods
@@ -260,23 +253,6 @@ void AggExprEmitter::EmitAggLoadOfLValue(const Expr *E) {
   EmitFinalDestCopy(E->getType(), LV);
 }
 
-/// True if the given aggregate type requires special GC API calls.
-bool AggExprEmitter::TypeRequiresGCollection(QualType T) {
-  // Only record types have members that might require garbage collection.
-  const auto *Record = T->getAsRecordDecl();
-  if (!Record)
-    return false;
-
-  // Don't mess with non-trivial C++ types.
-  if (isa<CXXRecordDecl>(Record) &&
-      (cast<CXXRecordDecl>(Record)->hasNonTrivialCopyConstructor() ||
-       !cast<CXXRecordDecl>(Record)->hasTrivialDestructor()))
-    return false;
-
-  // Check whether the type has an object member.
-  return Record->hasObjectMember();
-}
-
 void AggExprEmitter::withReturnValueSlot(
     const Expr *E, llvm::function_ref<RValue(ReturnValueSlot)> EmitCall) {
   QualType RetTy = E->getType();
@@ -400,8 +376,8 @@ void AggExprEmitter::EmitFinalDestCopy(
   }
 
   AggValueSlot srcAgg = AggValueSlot::forLValue(
-      src, AggValueSlot::IsDestructed, needsGC(type), AggValueSlot::IsAliased,
-      AggValueSlot::MayOverlap);
+      src, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
+      AggValueSlot::IsAliased, AggValueSlot::MayOverlap);
   EmitCopy(type, Dest, srcAgg);
 }
 
@@ -1154,7 +1130,7 @@ void AggExprEmitter::VisitBinAssign(const BinaryOperator *E) {
 
     EmitCopy(E->getLHS()->getType(),
              AggValueSlot::forLValue(LHS, AggValueSlot::IsDestructed,
-                                     needsGC(E->getLHS()->getType()),
+                                     AggValueSlot::DoesNotNeedGCBarriers,
                                      AggValueSlot::IsAliased,
                                      AggValueSlot::MayOverlap),
              Dest);
@@ -1175,7 +1151,7 @@ void AggExprEmitter::VisitBinAssign(const BinaryOperator *E) {
 
   // Codegen the RHS so that it stores directly into the LHS.
   AggValueSlot LHSSlot = AggValueSlot::forLValue(
-      LHS, AggValueSlot::IsDestructed, needsGC(E->getLHS()->getType()),
+      LHS, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
       AggValueSlot::IsAliased, AggValueSlot::MayOverlap);
   // A non-volatile aggregate destination might have volatile member.
   if (!LHSSlot.isVolatile() && CGF.hasVolatileMember(E->getLHS()->getType()))

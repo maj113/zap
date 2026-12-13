@@ -47,12 +47,6 @@ enum IncludeDirGroup {
   /// Like System, but only used for C++.
   CXXSystem,
 
-  /// Like System, but only used for ObjC.
-  ObjCSystem,
-
-  /// Like System, but only used for ObjC++.
-  ObjCXXSystem,
-
   /// Like System, but searched after the system directories.
   After
 };

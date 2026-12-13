@@ -2299,8 +2299,7 @@ void Sema::ActOnPopScope(SourceLocation Loc, Scope *S) {
     // Partial translation units that are created in incremental processing must
     // not clean up the IdResolver because PTUs should take into account the
     // declarations that came from previous PTUs.
-    if (!PP.isIncrementalProcessingEnabled() || getLangOpts().ObjC ||
-        getLangOpts().CPlusPlus)
+    if (!PP.isIncrementalProcessingEnabled() || getLangOpts().CPlusPlus)
       IdResolver.RemoveDecl(D);
 
     // Warn on it if we are shadowing a declaration.
@@ -2542,50 +2541,6 @@ void Sema::MergeTypedefNameDecl(Scope *S, TypedefNameDecl *New,
   // If the new decl is known invalid already, don't bother doing any
   // merging checks.
   if (New->isInvalidDecl()) return;
-
-  // Allow multiple definitions for ObjC built-in typedefs.
-  // FIXME: Verify the underlying types are equivalent!
-  if (getLangOpts().ObjC) {
-    const IdentifierInfo *TypeID = New->getIdentifier();
-    switch (TypeID->getLength()) {
-    default: break;
-    case 2:
-      {
-        if (!TypeID->isStr("id"))
-          break;
-        QualType T = New->getUnderlyingType();
-        if (!T->isPointerType())
-          break;
-        if (!T->isVoidPointerType()) {
-          QualType PT = T->castAs<PointerType>()->getPointeeType();
-          if (!PT->isStructureType())
-            break;
-        }
-        Context.setObjCIdRedefinitionType(T);
-        // Install the built-in type for 'id', ignoring the current definition.
-        New->setModedTypeSourceInfo(New->getTypeSourceInfo(),
-                                    Context.getObjCIdType());
-        return;
-      }
-    case 5:
-      if (!TypeID->isStr("Class"))
-        break;
-      Context.setObjCClassRedefinitionType(New->getUnderlyingType());
-      // Install the built-in type for 'Class', ignoring the current definition.
-      New->setModedTypeSourceInfo(New->getTypeSourceInfo(),
-                                  Context.getObjCClassType());
-      return;
-    case 3:
-      if (!TypeID->isStr("SEL"))
-        break;
-      Context.setObjCSelRedefinitionType(New->getUnderlyingType());
-      // Install the built-in type for 'SEL', ignoring the current definition.
-      New->setModedTypeSourceInfo(New->getTypeSourceInfo(),
-                                  Context.getObjCSelType());
-      return;
-    }
-    // Fall through - the typedef name was not a builtin type.
-  }
 
   // Verify the old decl was also a type.
   TypeDecl *Old = OldDecls.getAsSingle<TypeDecl>();
@@ -8648,12 +8603,7 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
 
   if (NewVD->hasLocalStorage() && T.isObjCGCWeak()
       && !NewVD->hasAttr<BlocksAttr>()) {
-    if (getLangOpts().getGC() != LangOptions::NonGC)
-      Diag(NewVD->getLocation(), diag::warn_gc_attribute_weak_on_local);
-    else {
-      assert(!getLangOpts().ObjCAutoRefCount);
-      Diag(NewVD->getLocation(), diag::warn_attribute_weak_on_local);
-    }
+    Diag(NewVD->getLocation(), diag::warn_attribute_weak_on_local);
   }
 
   bool isVM = T->isVariablyModifiedType();
@@ -13802,23 +13752,6 @@ void Sema::addLifetimeBoundToImplicitThis(CXXMethodDecl *MD) {
 void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
   if (var->isInvalidDecl()) return;
 
-  // In Objective-C, don't allow jumps past the implicit initialization of a
-  // local retaining variable.
-  if (getLangOpts().ObjC &&
-      var->hasLocalStorage()) {
-    switch (var->getType().getObjCLifetime()) {
-    case Qualifiers::OCL_None:
-    case Qualifiers::OCL_ExplicitNone:
-    case Qualifiers::OCL_Autoreleasing:
-      break;
-
-    case Qualifiers::OCL_Weak:
-    case Qualifiers::OCL_Strong:
-      setFunctionHasBranchProtectedScope();
-      break;
-    }
-  }
-
   if (var->hasLocalStorage() &&
       var->getType().isDestructedType() == QualType::DK_nontrivial_c_struct)
     setFunctionHasBranchProtectedScope();
@@ -14745,33 +14678,6 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
                                   SourceLocation NameLoc,
                                   const IdentifierInfo *Name, QualType T,
                                   TypeSourceInfo *TSInfo, StorageClass SC) {
-  // In ARC, infer a lifetime qualifier for appropriate parameter types.
-  if (getLangOpts().ObjCAutoRefCount &&
-      T.getObjCLifetime() == Qualifiers::OCL_None &&
-      T->isObjCLifetimeType()) {
-
-    Qualifiers::ObjCLifetime lifetime;
-
-    // Special cases for arrays:
-    //   - if it's const, use __unsafe_unretained
-    //   - otherwise, it's an error
-    if (T->isArrayType()) {
-      if (!T.isConstQualified()) {
-        if (DelayedDiagnostics.shouldDelayDiagnostics())
-          DelayedDiagnostics.add(
-              sema::DelayedDiagnostic::makeForbiddenType(
-              NameLoc, diag::err_arc_array_param_no_ownership, T, false));
-        else
-          Diag(NameLoc, diag::err_arc_array_param_no_ownership)
-              << TSInfo->getTypeLoc().getSourceRange();
-      }
-      lifetime = Qualifiers::OCL_ExplicitNone;
-    } else {
-      lifetime = T->getObjCARCImplicitLifetime();
-    }
-    T = Context.getLifetimeQualifiedType(T, lifetime);
-  }
-
   ParmVarDecl *New = ParmVarDecl::Create(Context, DC, StartLoc, NameLoc, Name,
                                          Context.getAdjustedParameterType(T),
                                          TSInfo, SC, nullptr);
@@ -18197,22 +18103,6 @@ bool Sema::CheckNontrivialField(FieldDecl *FD) {
       member = CXXSpecialMemberKind::Destructor;
 
     if (member != CXXSpecialMemberKind::Invalid) {
-      if (!getLangOpts().CPlusPlus11 && getLangOpts().ObjCAutoRefCount &&
-          RDecl->hasObjectMember()) {
-        // Objective-C++ ARC: it is an error to have a non-trivial field of
-        // a union. However, system headers in Objective-C programs
-        // occasionally have Objective-C lifetime objects within unions,
-        // and rather than cause the program to fail, we make those
-        // members unavailable.
-        SourceLocation Loc = FD->getLocation();
-        if (getSourceManager().isInSystemHeader(Loc)) {
-          if (!FD->hasAttr<UnavailableAttr>())
-            FD->addAttr(UnavailableAttr::CreateImplicit(
-                Context, "", UnavailableAttr::IR_ARCFieldWithOwnership, Loc));
-          return false;
-        }
-      }
-
       Diag(FD->getLocation(),
            getLangOpts().CPlusPlus11
                ? diag::warn_cxx98_compat_nontrivial_union_or_anon_struct_member
@@ -18224,39 +18114,6 @@ bool Sema::CheckNontrivialField(FieldDecl *FD) {
   }
 
   return false;
-}
-
-void Sema::ActOnLastBitfield(SourceLocation DeclLoc,
-                             SmallVectorImpl<Decl *> &AllIvarDecls) {
-  if (LangOpts.ObjCRuntime.isFragile() || AllIvarDecls.empty())
-    return;
-
-  Decl *ivarDecl = AllIvarDecls[AllIvarDecls.size()-1];
-  ObjCIvarDecl *Ivar = cast<ObjCIvarDecl>(ivarDecl);
-
-  if (!Ivar->isBitField() || Ivar->isZeroLengthBitField())
-    return;
-  ObjCInterfaceDecl *ID = dyn_cast<ObjCInterfaceDecl>(CurContext);
-  if (!ID) {
-    if (ObjCCategoryDecl *CD = dyn_cast<ObjCCategoryDecl>(CurContext)) {
-      if (!CD->IsClassExtension())
-        return;
-    }
-    // No need to add this to end of @implementation.
-    else
-      return;
-  }
-  // All conditions are met. Add a new bitfield to the tail end of ivars.
-  llvm::APInt Zero(Context.getTypeSize(Context.IntTy), 0);
-  Expr * BW = IntegerLiteral::Create(Context, Zero, Context.IntTy, DeclLoc);
-  Expr *BitWidth =
-      ConstantExpr::Create(Context, BW, APValue(llvm::APSInt(Zero)));
-
-  Ivar = ObjCIvarDecl::Create(
-      Context, cast<ObjCContainerDecl>(CurContext), DeclLoc, DeclLoc, nullptr,
-      Context.CharTy, Context.getTrivialTypeSourceInfo(Context.CharTy, DeclLoc),
-      ObjCIvarDecl::Private, BitWidth, true);
-  AllIvarDecls.push_back(Ivar);
 }
 
 /// [class.dtor]p4:
@@ -18696,21 +18553,6 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
       FD->addAttr(UnavailableAttr::CreateImplicit(
           Context, "", UnavailableAttr::IR_ARCFieldWithOwnership,
           FD->getLocation()));
-    } else if (getLangOpts().ObjC &&
-               getLangOpts().getGC() != LangOptions::NonGC && Record &&
-               !Record->hasObjectMember()) {
-      if (FD->getType()->isObjCObjectPointerType() ||
-          FD->getType().isObjCGCStrong())
-        Record->setHasObjectMember(true);
-      else if (Context.getAsArrayType(FD->getType())) {
-        QualType BaseType = Context.getBaseElementType(FD->getType());
-        if (const auto *RD = BaseType->getAsRecordDecl();
-            RD && RD->hasObjectMember())
-          Record->setHasObjectMember(true);
-        else if (BaseType->isObjCObjectPointerType() ||
-                 BaseType.isObjCGCStrong())
-               Record->setHasObjectMember(true);
-      }
     }
 
     if (Record && !getLangOpts().CPlusPlus &&

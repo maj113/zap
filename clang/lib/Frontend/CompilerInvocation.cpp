@@ -19,7 +19,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/LangStandard.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TargetOptions.h"
 #include "clang/Basic/Version.h"
@@ -2087,7 +2086,6 @@ std::string CompilerInvocation::computeContextHash() const {
 
   HBuilder.addRange(getLangOpts().ModuleFeatures);
 
-  HBuilder.add(getLangOpts().ObjCRuntime);
   HBuilder.addRange(getLangOpts().CommentOpts.BlockCommandNames);
   HBuilder.add(getLangOpts().CommentOpts.RetainCommentsFromSystemHeaders);
 

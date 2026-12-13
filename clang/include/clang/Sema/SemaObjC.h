@@ -49,13 +49,6 @@ public:
 
   IdentifierInfo *getNSErrorIdent();
 
-  bool GetFormatNSStringIdx(const FormatAttr *Format, unsigned &Idx);
-
-  /// Diagnose use of %s directive in an NSString which is being passed
-  /// as formatting string to formatting method.
-  void DiagnoseCStringFormatDirectiveInCFAPI(const NamedDecl *FDecl,
-                                             Expr **Args, unsigned NumArgs);
-
   bool isCFStringType(QualType T);
 
   void handleIBOutlet(Decl *D, const ParsedAttr &AL);

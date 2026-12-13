@@ -57,7 +57,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Linkage.h"
 #include "clang/Basic/Module.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
@@ -6610,16 +6609,6 @@ bool ASTContext::UnwrapSimilarTypes(QualType &T1, QualType &T2,
     return true;
   }
 
-  if (getLangOpts().ObjC) {
-    const auto *T1OPType = T1->getAs<ObjCObjectPointerType>();
-    const auto *T2OPType = T2->getAs<ObjCObjectPointerType>();
-    if (T1OPType && T2OPType) {
-      T1 = T1OPType->getPointeeType();
-      T2 = T2OPType->getPointeeType();
-      return true;
-    }
-  }
-
   // FIXME: Block pointers, too?
 
   return false;
@@ -7771,25 +7760,6 @@ QualType ASTContext::getPromotedIntegerType(QualType Promotable) const {
   return (PromotableSize != IntSize) ? IntTy : UnsignedIntTy;
 }
 
-/// Recurses in pointer/array types until it finds an objc retainable
-/// type and returns its ownership.
-Qualifiers::ObjCLifetime ASTContext::getInnerObjCOwnership(QualType T) const {
-  while (!T.isNull()) {
-    if (T.getObjCLifetime() != Qualifiers::OCL_None)
-      return T.getObjCLifetime();
-    if (T->isArrayType())
-      T = getBaseElementType(T);
-    else if (const auto *PT = T->getAs<PointerType>())
-      T = PT->getPointeeType();
-    else if (const auto *RT = T->getAs<ReferenceType>())
-      T = RT->getPointeeType();
-    else
-      break;
-  }
-
-  return Qualifiers::OCL_None;
-}
-
 static const Type *getIntegerTypeForEnum(const EnumType *ET) {
   // Incomplete enum types are not treated as integer types.
   // FIXME: In C++, enum types are never integer types.
@@ -8076,28 +8046,6 @@ bool ASTContext::BlockRequiresCopying(QualType Ty,
   }
   return (Ty->isBlockPointerType() || isObjCNSObjectType(Ty) ||
           Ty->isObjCObjectPointerType());
-}
-
-bool ASTContext::getByrefLifetime(QualType Ty,
-                              Qualifiers::ObjCLifetime &LifeTime,
-                              bool &HasByrefExtendedLayout) const {
-  if (!getLangOpts().ObjC ||
-      getLangOpts().getGC() != LangOptions::NonGC)
-    return false;
-
-  HasByrefExtendedLayout = false;
-  if (Ty->isRecordType()) {
-    HasByrefExtendedLayout = true;
-    LifeTime = Qualifiers::OCL_None;
-  } else if ((LifeTime = Ty.getObjCLifetime())) {
-    // Honor the ARC qualifiers.
-  } else if (Ty->isObjCObjectPointerType() || Ty->isBlockPointerType()) {
-    // The MRR rule.
-    LifeTime = Qualifiers::OCL_ExplicitNone;
-  } else {
-    LifeTime = Qualifiers::OCL_None;
-  }
-  return true;
 }
 
 CanQualType ASTContext::getNSUIntegerType() const {
@@ -8635,26 +8583,6 @@ static void EncodeBitField(const ASTContext *Ctx, std::string& S,
   // information is not especially sensible, but we're stuck with it for
   // compatibility with GCC, although providing it breaks anything that
   // actually uses runtime introspection and wants to work on both runtimes...
-  if (Ctx->getLangOpts().ObjCRuntime.isGNUFamily()) {
-    uint64_t Offset;
-
-    if (const auto *IVD = dyn_cast<ObjCIvarDecl>(FD)) {
-      Offset = Ctx->lookupFieldBitOffset(IVD->getContainingInterface(), IVD);
-    } else {
-      const RecordDecl *RD = FD->getParent();
-      const ASTRecordLayout &RL = Ctx->getASTRecordLayout(RD);
-      Offset = RL.getFieldOffset(FD->getFieldIndex());
-    }
-
-    S += llvm::utostr(Offset);
-
-    if (const auto *ET = T->getAsCanonical<EnumType>())
-      S += ObjCEncodingForEnumDecl(Ctx, ET->getDecl());
-    else {
-      const auto *BT = T->castAs<BuiltinType>();
-      S += getObjCEncodingForPrimitiveType(Ctx, BT);
-    }
-  }
   S += llvm::utostr(FD->getBitWidthValue());
 }
 
@@ -9905,37 +9833,6 @@ CanQualType ASTContext::getFromTargetType(unsigned Type) const {
 //===----------------------------------------------------------------------===//
 //                        Type Predicates.
 //===----------------------------------------------------------------------===//
-
-/// getObjCGCAttr - Returns one of GCNone, Weak or Strong objc's
-/// garbage collection attribute.
-///
-Qualifiers::GC ASTContext::getObjCGCAttrKind(QualType Ty) const {
-  if (getLangOpts().getGC() == LangOptions::NonGC)
-    return Qualifiers::GCNone;
-
-  assert(getLangOpts().ObjC);
-  Qualifiers::GC GCAttrs = Ty.getObjCGCAttr();
-
-  // Default behaviour under objective-C's gc is for ObjC pointers
-  // (or pointers to them) be treated as though they were declared
-  // as __strong.
-  if (GCAttrs == Qualifiers::GCNone) {
-    if (Ty->isObjCObjectPointerType() || Ty->isBlockPointerType())
-      return Qualifiers::Strong;
-    else if (Ty->isPointerType())
-      return getObjCGCAttrKind(Ty->castAs<PointerType>()->getPointeeType());
-  } else {
-    // It's not valid to set GC attributes on anything that isn't a
-    // pointer.
-#ifndef NDEBUG
-    QualType CT = Ty->getCanonicalTypeInternal();
-    while (const auto *AT = dyn_cast<ArrayType>(CT))
-      CT = AT->getElementType();
-    assert(CT->isAnyPointerType() || CT->isBlockPointerType());
-#endif
-  }
-  return GCAttrs;
-}
 
 //===----------------------------------------------------------------------===//
 //                        Type Compatibility Testing

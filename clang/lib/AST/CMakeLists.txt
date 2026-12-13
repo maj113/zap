@@ -88,7 +88,6 @@ add_clang_library(clangAST
   MicrosoftCXXABI.cpp
   MicrosoftMangle.cpp
   NestedNameSpecifier.cpp
-  NSAPI.cpp
   ODRDiagsEmitter.cpp
   ODRHash.cpp
   OSLog.cpp

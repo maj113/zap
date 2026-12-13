@@ -5244,17 +5244,6 @@ bool Sema::CheckTemplateTypeArgument(
   if (CheckTemplateArgument(TSI))
     return true;
 
-  // Objective-C ARC:
-  //   If an explicitly-specified template argument type is a lifetime type
-  //   with no lifetime qualifier, the __strong lifetime qualifier is inferred.
-  if (getLangOpts().ObjCAutoRefCount &&
-      ArgType->isObjCLifetimeType() &&
-      !ArgType.getObjCLifetime()) {
-    Qualifiers Qs;
-    Qs.setObjCLifetime(Qualifiers::OCL_Strong);
-    ArgType = Context.getQualifiedType(ArgType, Qs);
-  }
-
   SugaredConverted.push_back(TemplateArgument(ArgType));
   CanonicalConverted.push_back(
       TemplateArgument(Context.getCanonicalType(ArgType)));

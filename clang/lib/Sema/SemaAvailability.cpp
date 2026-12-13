@@ -531,42 +531,26 @@ static void DoEmitAvailabilityWarning(Sema &S, AvailabilityResult K,
 
     if (auto AL = OffendingDecl->getAttr<UnavailableAttr>()) {
       if (AL->isImplicit() && AL->getImplicitReason()) {
-        // Most of these failures are due to extra restrictions in ARC;
-        // reflect that in the primary diagnostic when applicable.
-        auto flagARCError = [&] {
-          if (S.getLangOpts().ObjCAutoRefCount &&
-              S.getSourceManager().isInSystemHeader(
-                  OffendingDecl->getLocation()))
-            diag = diag::err_unavailable_in_arc;
-        };
-
         switch (AL->getImplicitReason()) {
         case UnavailableAttr::IR_None: break;
 
         case UnavailableAttr::IR_ARCForbiddenType:
-          flagARCError();
           diag_available_here = diag::note_arc_forbidden_type;
           break;
 
         case UnavailableAttr::IR_ForbiddenWeak:
-          if (S.getLangOpts().ObjCWeakRuntime)
-            diag_available_here = diag::note_arc_weak_disabled;
-          else
-            diag_available_here = diag::note_arc_weak_no_runtime;
+          diag_available_here = diag::note_arc_weak_no_runtime;
           break;
 
         case UnavailableAttr::IR_ARCForbiddenConversion:
-          flagARCError();
           diag_available_here = diag::note_performs_forbidden_arc_conversion;
           break;
 
         case UnavailableAttr::IR_ARCInitReturnsUnrelated:
-          flagARCError();
           diag_available_here = diag::note_arc_init_returns_unrelated;
           break;
 
         case UnavailableAttr::IR_ARCFieldWithOwnership:
-          flagARCError();
           diag_available_here = diag::note_arc_field_with_ownership;
           break;
         }
@@ -815,7 +799,7 @@ public:
 
   bool VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E) override {
     SemaRef.Diag(E->getBeginLoc(), diag::warn_at_available_unchecked_use)
-        << (!SemaRef.getLangOpts().ObjC);
+        << true;
     return true;
   }
 
@@ -878,8 +862,7 @@ void DiagnoseUnguardedAvailability::DiagnoseDeclAvailability(
     auto FixitDiag =
         SemaRef.Diag(Range.getBegin(), diag::note_unguarded_available_silence)
         << Range << D
-        << (SemaRef.getLangOpts().ObjC ? /*@available*/ 0
-                                       : /*__builtin_available*/ 1);
+        << /*__builtin_available*/ 1;
 
     // Find the statement which should be enclosed in the if @available check.
     if (StmtStack.empty())
@@ -935,8 +918,7 @@ void DiagnoseUnguardedAvailability::DiagnoseDeclAvailability(
       FixItVersion = AA->getEffectiveIntroduced();
     }
     FixItOS << "if ("
-            << (SemaRef.getLangOpts().ObjC ? "@available"
-                                           : "__builtin_available")
+            << "__builtin_available"
             << "(" << FixItPlatformName << " " << FixItVersion.getAsString()
             << ", *)) {\n"
             << Indentation << ExtraIndentation;

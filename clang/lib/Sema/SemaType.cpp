@@ -1575,58 +1575,6 @@ QualType Sema::BuildParenType(QualType T) {
   return Context.getParenType(T);
 }
 
-/// Given that we're building a pointer or reference to the given
-static QualType inferARCLifetimeForPointee(Sema &S, QualType type,
-                                           SourceLocation loc,
-                                           bool isReference) {
-  // Bail out if retention is unrequired or already specified.
-  if (!type->isObjCLifetimeType() ||
-      type.getObjCLifetime() != Qualifiers::OCL_None)
-    return type;
-
-  Qualifiers::ObjCLifetime implicitLifetime = Qualifiers::OCL_None;
-
-  // If the object type is const-qualified, we can safely use
-  // __unsafe_unretained.  This is safe (because there are no read
-  // barriers), and it'll be safe to coerce anything but __weak* to
-  // the resulting type.
-  if (type.isConstQualified()) {
-    implicitLifetime = Qualifiers::OCL_ExplicitNone;
-
-  // Otherwise, check whether the static type does not require
-  // retaining.  This currently only triggers for Class (possibly
-  // protocol-qualifed, and arrays thereof).
-  } else if (type->isObjCARCImplicitlyUnretainedType()) {
-    implicitLifetime = Qualifiers::OCL_ExplicitNone;
-
-  // If we are in an unevaluated context, like sizeof, skip adding a
-  // qualification.
-  } else if (S.isUnevaluatedContext()) {
-    return type;
-
-  // If that failed, give an error and recover using __strong.  __strong
-  // is the option most likely to prevent spurious second-order diagnostics,
-  // like when binding a reference to a field.
-  } else {
-    // These types can show up in private ivars in system headers, so
-    // we need this to not be an error in those cases.  Instead we
-    // want to delay.
-    if (S.DelayedDiagnostics.shouldDelayDiagnostics()) {
-      S.DelayedDiagnostics.add(
-          sema::DelayedDiagnostic::makeForbiddenType(loc,
-              diag::err_arc_indirect_no_ownership, type, isReference));
-    } else {
-      S.Diag(loc, diag::err_arc_indirect_no_ownership) << type << isReference;
-    }
-    implicitLifetime = Qualifiers::OCL_Strong;
-  }
-  assert(implicitLifetime && "didn't infer any lifetime!");
-
-  Qualifiers qs;
-  qs.addObjCLifetime(implicitLifetime);
-  return S.Context.getQualifiedType(type, qs);
-}
-
 static std::string getFunctionQualifiersAsString(const FunctionProtoType *FnTy){
   std::string Quals = FnTy->getMethodQuals().getAsString();
 
@@ -1706,10 +1654,6 @@ QualType Sema::BuildPointerType(QualType T,
   if (T->isObjCObjectType())
     return Context.getObjCObjectPointerType(T);
 
-  // In ARC, it is forbidden to build pointers to unqualified pointers.
-  if (getLangOpts().ObjCAutoRefCount)
-    T = inferARCLifetimeForPointee(*this, T, Loc, /*reference*/ false);
-
   // Build the pointer type.
   return Context.getPointerType(T);
 }
@@ -1752,10 +1696,6 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
 
   if (checkQualifiedFunction(*this, T, Loc, QFK_Reference))
     return QualType();
-
-  // In ARC, it is forbidden to build references to unqualified pointers.
-  if (getLangOpts().ObjCAutoRefCount)
-    T = inferARCLifetimeForPointee(*this, T, Loc, /*reference*/ true);
 
   // Handle restrict on references.
   if (LValueRef)
@@ -2578,108 +2518,6 @@ QualType Sema::GetTypeFromParser(ParsedType Ty, TypeSourceInfo **TInfo) {
   if (TInfo)
     *TInfo = TSI;
   return QT;
-}
-
-static void transferARCOwnershipToDeclaratorChunk(TypeProcessingState &state,
-                                            Qualifiers::ObjCLifetime ownership,
-                                            unsigned chunkIndex);
-
-/// Given that this is the declaration of a parameter under ARC,
-/// attempt to infer attributes and such for pointer-to-whatever
-/// types.
-static void inferARCWriteback(TypeProcessingState &state,
-                              QualType &declSpecType) {
-  Sema &S = state.getSema();
-  Declarator &declarator = state.getDeclarator();
-
-  // TODO: should we care about decl qualifiers?
-
-  // Check whether the declarator has the expected form.  We walk
-  // from the inside out in order to make the block logic work.
-  unsigned outermostPointerIndex = 0;
-  bool isBlockPointer = false;
-  unsigned numPointers = 0;
-  for (unsigned i = 0, e = declarator.getNumTypeObjects(); i != e; ++i) {
-    unsigned chunkIndex = i;
-    DeclaratorChunk &chunk = declarator.getTypeObject(chunkIndex);
-    switch (chunk.Kind) {
-    case DeclaratorChunk::Paren:
-      // Ignore parens.
-      break;
-
-    case DeclaratorChunk::Reference:
-    case DeclaratorChunk::Pointer:
-      // Count the number of pointers.  Treat references
-      // interchangeably as pointers; if they're mis-ordered, normal
-      // type building will discover that.
-      outermostPointerIndex = chunkIndex;
-      numPointers++;
-      break;
-
-    case DeclaratorChunk::BlockPointer:
-      // If we have a pointer to block pointer, that's an acceptable
-      // indirect reference; anything else is not an application of
-      // the rules.
-      if (numPointers != 1) return;
-      numPointers++;
-      outermostPointerIndex = chunkIndex;
-      isBlockPointer = true;
-
-      // We don't care about pointer structure in return values here.
-      goto done;
-
-    case DeclaratorChunk::Array: // suppress if written (id[])?
-    case DeclaratorChunk::Function:
-    case DeclaratorChunk::MemberPointer:
-      return;
-    }
-  }
- done:
-
-  // If we have *one* pointer, then we want to throw the qualifier on
-  // the declaration-specifiers, which means that it needs to be a
-  // retainable object type.
-  if (numPointers == 1) {
-    // If it's not a retainable object type, the rule doesn't apply.
-    if (!declSpecType->isObjCRetainableType()) return;
-
-    // If it already has lifetime, don't do anything.
-    if (declSpecType.getObjCLifetime()) return;
-
-    // Otherwise, modify the type in-place.
-    Qualifiers qs;
-
-    if (declSpecType->isObjCARCImplicitlyUnretainedType())
-      qs.addObjCLifetime(Qualifiers::OCL_ExplicitNone);
-    else
-      qs.addObjCLifetime(Qualifiers::OCL_Autoreleasing);
-    declSpecType = S.Context.getQualifiedType(declSpecType, qs);
-
-  // If we have *two* pointers, then we want to throw the qualifier on
-  // the outermost pointer.
-  } else if (numPointers == 2) {
-    // If we don't have a block pointer, we need to check whether the
-    // declaration-specifiers gave us something that will turn into a
-    // retainable object pointer after we slap the first pointer on it.
-    if (!isBlockPointer && !declSpecType->isObjCObjectType())
-      return;
-
-    // Look for an explicit lifetime attribute there.
-    DeclaratorChunk &chunk = declarator.getTypeObject(outermostPointerIndex);
-    if (chunk.Kind != DeclaratorChunk::Pointer &&
-        chunk.Kind != DeclaratorChunk::BlockPointer)
-      return;
-    for (const ParsedAttr &AL : chunk.getAttrs())
-      if (AL.getKind() == ParsedAttr::AT_ObjCOwnership)
-        return;
-
-    transferARCOwnershipToDeclaratorChunk(state, Qualifiers::OCL_Autoreleasing,
-                                          outermostPointerIndex);
-
-  // Any other number of pointers/references does not trigger the rule.
-  } else return;
-
-  // TODO: mark whether we did this inference?
 }
 
 void Sema::diagnoseIgnoredQualifiers(unsigned DiagID, unsigned Quals,
@@ -4429,13 +4267,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                               DeclType.EndLoc, DeclType.getAttrs(),
                               state.getDeclarator().getAttributePool());
 
-      if (LangOpts.ObjC && T->getAs<ObjCObjectType>()) {
-        T = Context.getObjCObjectPointerType(T);
-        if (DeclType.Ptr.TypeQuals)
-          T = S.BuildQualifiedType(T, DeclType.Loc, DeclType.Ptr.TypeQuals);
-        break;
-      }
-
       T = S.BuildPointerType(T, DeclType.Loc, Name);
       if (DeclType.Ptr.TypeQuals)
         T = S.BuildQualifiedType(T, DeclType.Loc, DeclType.Ptr.TypeQuals);
@@ -4957,11 +4788,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
             }
           }
 
-          if (LangOpts.ObjCAutoRefCount && Param->hasAttr<NSConsumedAttr>()) {
-            ExtParameterInfos[i] = ExtParameterInfos[i].withIsConsumed(true);
-            HasAnyInterestingExtParameterInfos = true;
-          }
-
           if (auto attr = Param->getAttr<ParameterABIAttr>()) {
             ExtParameterInfos[i] =
               ExtParameterInfos[i].withABI(attr->getABI());
@@ -5348,107 +5174,7 @@ TypeSourceInfo *Sema::GetTypeForDeclarator(Declarator &D) {
 
   TypeSourceInfo *ReturnTypeInfo = nullptr;
   QualType T = GetDeclSpecTypeForDeclarator(state, ReturnTypeInfo);
-  if (D.isPrototypeContext() && getLangOpts().ObjCAutoRefCount)
-    inferARCWriteback(state, T);
-
   return GetFullTypeForDeclarator(state, T, ReturnTypeInfo);
-}
-
-static void transferARCOwnershipToDeclSpec(Sema &S,
-                                           QualType &declSpecTy,
-                                           Qualifiers::ObjCLifetime ownership) {
-  if (declSpecTy->isObjCRetainableType() &&
-      declSpecTy.getObjCLifetime() == Qualifiers::OCL_None) {
-    Qualifiers qs;
-    qs.addObjCLifetime(ownership);
-    declSpecTy = S.Context.getQualifiedType(declSpecTy, qs);
-  }
-}
-
-static void transferARCOwnershipToDeclaratorChunk(TypeProcessingState &state,
-                                            Qualifiers::ObjCLifetime ownership,
-                                            unsigned chunkIndex) {
-  Sema &S = state.getSema();
-  Declarator &D = state.getDeclarator();
-
-  // Look for an explicit lifetime attribute.
-  DeclaratorChunk &chunk = D.getTypeObject(chunkIndex);
-  if (chunk.getAttrs().hasAttribute(ParsedAttr::AT_ObjCOwnership))
-    return;
-
-  const char *attrStr = nullptr;
-  switch (ownership) {
-  case Qualifiers::OCL_None: llvm_unreachable("no ownership!");
-  case Qualifiers::OCL_ExplicitNone: attrStr = "none"; break;
-  case Qualifiers::OCL_Strong: attrStr = "strong"; break;
-  case Qualifiers::OCL_Weak: attrStr = "weak"; break;
-  case Qualifiers::OCL_Autoreleasing: attrStr = "autoreleasing"; break;
-  }
-
-  IdentifierLoc *Arg = new (S.Context) IdentifierLoc;
-  Arg->setIdentifierInfo(&S.Context.Idents.get(attrStr));
-
-  ArgsUnion Args(Arg);
-
-  // If there wasn't one, add one (with an invalid source location
-  // so that we don't make an AttributedType for it).
-  ParsedAttr *attr =
-      D.getAttributePool().create(&S.Context.Idents.get("objc_ownership"),
-                                  SourceLocation(), AttributeScopeInfo(),
-                                  /*args*/ &Args, 1, ParsedAttr::Form::GNU());
-  chunk.getAttrs().addAtEnd(attr);
-  // TODO: mark whether we did this inference?
-}
-
-/// Used for transferring ownership in casts resulting in l-values.
-static void transferARCOwnership(TypeProcessingState &state,
-                                 QualType &declSpecTy,
-                                 Qualifiers::ObjCLifetime ownership) {
-  Sema &S = state.getSema();
-  Declarator &D = state.getDeclarator();
-
-  int inner = -1;
-  bool hasIndirection = false;
-  for (unsigned i = 0, e = D.getNumTypeObjects(); i != e; ++i) {
-    DeclaratorChunk &chunk = D.getTypeObject(i);
-    switch (chunk.Kind) {
-    case DeclaratorChunk::Paren:
-      // Ignore parens.
-      break;
-
-    case DeclaratorChunk::Array:
-    case DeclaratorChunk::Reference:
-    case DeclaratorChunk::Pointer:
-      if (inner != -1)
-        hasIndirection = true;
-      inner = i;
-      break;
-
-    case DeclaratorChunk::BlockPointer:
-      if (inner != -1)
-        transferARCOwnershipToDeclaratorChunk(state, ownership, i);
-      return;
-
-    case DeclaratorChunk::Function:
-    case DeclaratorChunk::MemberPointer:
-      return;
-    }
-  }
-
-  if (inner == -1)
-    return;
-
-  DeclaratorChunk &chunk = D.getTypeObject(inner);
-  if (chunk.Kind == DeclaratorChunk::Pointer) {
-    if (declSpecTy->isObjCRetainableType())
-      return transferARCOwnershipToDeclSpec(S, declSpecTy, ownership);
-    if (declSpecTy->isObjCObjectType() && hasIndirection)
-      return transferARCOwnershipToDeclaratorChunk(state, ownership, inner);
-  } else {
-    assert(chunk.Kind == DeclaratorChunk::Array ||
-           chunk.Kind == DeclaratorChunk::Reference);
-    return transferARCOwnershipToDeclSpec(S, declSpecTy, ownership);
-  }
 }
 
 TypeSourceInfo *Sema::GetTypeForDeclaratorCast(Declarator &D, QualType FromTy) {
@@ -5456,12 +5182,6 @@ TypeSourceInfo *Sema::GetTypeForDeclaratorCast(Declarator &D, QualType FromTy) {
 
   TypeSourceInfo *ReturnTypeInfo = nullptr;
   QualType declSpecTy = GetDeclSpecTypeForDeclarator(state, ReturnTypeInfo);
-
-  if (getLangOpts().ObjC) {
-    Qualifiers::ObjCLifetime ownership = Context.getInnerObjCOwnership(FromTy);
-    if (ownership != Qualifiers::OCL_None)
-      transferARCOwnership(state, declSpecTy, ownership);
-  }
 
   return GetFullTypeForDeclarator(state, declSpecTy, ReturnTypeInfo);
 }
@@ -6399,8 +6119,7 @@ static bool handleObjCOwnershipTypeAttr(TypeProcessingState &state,
 
   // Just ignore lifetime attributes other than __weak and __unsafe_unretained
   // outside of ARC mode.
-  if (!S.getLangOpts().ObjCAutoRefCount &&
-      lifetime != Qualifiers::OCL_Weak &&
+  if (lifetime != Qualifiers::OCL_Weak &&
       lifetime != Qualifiers::OCL_ExplicitNone) {
     return true;
   }
@@ -6458,8 +6177,7 @@ static bool handleObjCOwnershipTypeAttr(TypeProcessingState &state,
   // Doing this does means we miss some trivial consistency checks that
   // would've triggered in ARC, but that's better than trying to solve all
   // the coexistence problems with __unsafe_unretained.
-  if (!S.getLangOpts().ObjCAutoRefCount &&
-      lifetime == Qualifiers::OCL_ExplicitNone) {
+  if (lifetime == Qualifiers::OCL_ExplicitNone) {
     type = state.getAttributedType(
         createSimpleAttr<ObjCInertUnsafeUnretainedAttr>(S.Context, attr),
         type, type);
@@ -6491,16 +6209,9 @@ static bool handleObjCOwnershipTypeAttr(TypeProcessingState &state,
   };
 
   // Sometimes, __weak isn't allowed.
-  if (lifetime == Qualifiers::OCL_Weak &&
-      !S.getLangOpts().ObjCWeak && !NonObjCPointer) {
-
-    // Use a specialized diagnostic if the runtime just doesn't support them.
-    unsigned diagnostic =
-      (S.getLangOpts().ObjCWeakRuntime ? diag::err_arc_weak_disabled
-                                       : diag::err_arc_weak_no_runtime);
-
-    // In any case, delay the diagnostic until we know what we're parsing.
-    diagnoseOrDelay(S, AttrLoc, diagnostic, type);
+  if (lifetime == Qualifiers::OCL_Weak && !NonObjCPointer) {
+    // Delay the diagnostic until we know what we're parsing.
+    diagnoseOrDelay(S, AttrLoc, diag::err_arc_weak_no_runtime, type);
 
     attr.setInvalid();
     return true;
@@ -7528,16 +7239,8 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
             attr.getLoc(), unwrapped.get()->getReturnType()))
       return true;
 
-    // Only actually change the underlying type in ARC builds.
-    QualType origType = type;
-    if (state.getSema().getLangOpts().ObjCAutoRefCount) {
-      FunctionType::ExtInfo EI
-        = unwrapped.get()->getExtInfo().withProducesResult(true);
-      type = unwrapped.wrap(S, S.Context.adjustFunctionType(unwrapped.get(), EI));
-    }
     type = state.getAttributedType(
-        createSimpleAttr<NSReturnsRetainedAttr>(S.Context, attr),
-        origType, type);
+        createSimpleAttr<NSReturnsRetainedAttr>(S.Context, attr), type, type);
     return true;
   }
 

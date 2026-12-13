@@ -319,11 +319,9 @@ def MicrosoftExt : LangOpt<"MicrosoftExt">;
 def Borland : LangOpt<"Borland">;
 def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
-def ObjC : LangOpt<"ObjC">;
+def ObjC : LangOpt<"", "false">;
 def BlocksSupported : LangOpt<"Blocks">;
-def ObjCAutoRefCount : LangOpt<"ObjCAutoRefCount">;
-def ObjCNonFragileRuntime
-    : LangOpt<"", "LangOpts.ObjCRuntime.allowsClassStubs()">;
+def ObjCNonFragileRuntime : LangOpt<"", "true">;
 
 // Language option for CMSE extensions
 def Cmse : LangOpt<"Cmse">;
@@ -3526,7 +3524,7 @@ def LoaderUninitialized : Attr {
 }
 
 def ObjCExternallyRetained : InheritableAttr {
-  let LangOpts = [ObjCAutoRefCount];
+  let LangOpts = [ObjC];
   let Spellings = [Clang<"objc_externally_retained">];
   let Subjects = SubjectList<[NonParmVar, Function, Block, ObjCMethod]>;
 }

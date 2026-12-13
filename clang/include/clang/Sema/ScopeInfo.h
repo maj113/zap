@@ -141,28 +141,6 @@ public:
   /// unavailable.
   bool HasPotentialAvailabilityViolations : 1;
 
-  /// A flag that is set when parsing a method that must call super's
-  /// implementation, such as \c -dealloc, \c -finalize, or any method marked
-  /// with \c __attribute__((objc_requires_super)).
-  bool ObjCShouldCallSuper : 1;
-
-  /// True when this is a method marked as a designated initializer.
-  bool ObjCIsDesignatedInit : 1;
-
-  /// This starts true for a method marked as designated initializer and will
-  /// be set to false if there is an invocation to a designated initializer of
-  /// the super class.
-  bool ObjCWarnForNoDesignatedInitChain : 1;
-
-  /// True when this is an initializer method not marked as a designated
-  /// initializer within a class that has at least one initializer marked as a
-  /// designated initializer.
-  bool ObjCIsSecondaryInit : 1;
-
-  /// This starts true for a secondary initializer method and will be set to
-  /// false if there is an invocation of an initializer on 'self'.
-  bool ObjCWarnForNoInitDelegation : 1;
-
   /// True only when this function has not already built, or attempted
   /// to build, the initial and final coroutine suspend points
   bool NeedsCoroutineSuspends : 1;
@@ -247,138 +225,6 @@ public:
   /// The set of GNU address of label extension "&&label".
   llvm::SmallVector<AddrLabelExpr *, 4> AddrLabels;
 
-public:
-  /// Represents a simple identification of a weak object.
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  ///
-  /// This is used to determine if two weak accesses refer to the same object.
-  /// Here are some examples of how various accesses are "profiled":
-  ///
-  /// Access Expression |     "Base" Decl     |          "Property" Decl
-  /// :---------------: | :-----------------: | :------------------------------:
-  /// self.property     | self (VarDecl)      | property (ObjCPropertyDecl)
-  /// self.implicitProp | self (VarDecl)      | -implicitProp (ObjCMethodDecl)
-  /// self->ivar.prop   | ivar (ObjCIvarDecl) | prop (ObjCPropertyDecl)
-  /// cxxObj.obj.prop   | obj (FieldDecl)     | prop (ObjCPropertyDecl)
-  /// [self foo].prop   | 0 (unknown)         | prop (ObjCPropertyDecl)
-  /// self.prop1.prop2  | prop1 (ObjCPropertyDecl)    | prop2 (ObjCPropertyDecl)
-  /// MyClass.prop      | MyClass (ObjCInterfaceDecl) | -prop (ObjCMethodDecl)
-  /// MyClass.foo.prop  | +foo (ObjCMethodDecl)       | -prop (ObjCPropertyDecl)
-  /// weakVar           | 0 (known)           | weakVar (VarDecl)
-  /// self->weakIvar    | self (VarDecl)      | weakIvar (ObjCIvarDecl)
-  ///
-  /// Objects are identified with only two Decls to make it reasonably fast to
-  /// compare them.
-  class WeakObjectProfileTy {
-    /// The base object decl, as described in the class documentation.
-    ///
-    /// The extra flag is "true" if the Base and Property are enough to uniquely
-    /// identify the object in memory.
-    ///
-    /// \sa isExactProfile()
-    using BaseInfoTy = llvm::PointerIntPair<const NamedDecl *, 1, bool>;
-    BaseInfoTy Base;
-
-    /// The "property" decl, as described in the class documentation.
-    ///
-    /// Note that this may not actually be an ObjCPropertyDecl, e.g. in the
-    /// case of "implicit" properties (regular methods accessed via dot syntax).
-    const NamedDecl *Property = nullptr;
-
-    /// Used to find the proper base profile for a given base expression.
-    static BaseInfoTy getBaseInfo(const Expr *BaseE);
-
-    inline WeakObjectProfileTy();
-    static inline WeakObjectProfileTy getSentinel();
-
-  public:
-    WeakObjectProfileTy(const ObjCPropertyRefExpr *RE);
-    WeakObjectProfileTy(const Expr *Base, const ObjCPropertyDecl *Property);
-    WeakObjectProfileTy(const DeclRefExpr *RE);
-    WeakObjectProfileTy(const ObjCIvarRefExpr *RE);
-
-    const NamedDecl *getBase() const { return Base.getPointer(); }
-    const NamedDecl *getProperty() const { return Property; }
-
-    /// Returns true if the object base specifies a known object in memory,
-    /// rather than, say, an instance variable or property of another object.
-    ///
-    /// Note that this ignores the effects of aliasing; that is, \c foo.bar is
-    /// considered an exact profile if \c foo is a local variable, even if
-    /// another variable \c foo2 refers to the same object as \c foo.
-    ///
-    /// For increased precision, accesses with base variables that are
-    /// properties or ivars of 'self' (e.g. self.prop1.prop2) are considered to
-    /// be exact, though this is not true for arbitrary variables
-    /// (foo.prop1.prop2).
-    bool isExactProfile() const {
-      return Base.getInt();
-    }
-
-    bool operator==(const WeakObjectProfileTy &Other) const {
-      return Base == Other.Base && Property == Other.Property;
-    }
-
-    // For use in DenseMap.
-    // We can't specialize the usual llvm::DenseMapInfo at the end of the file
-    // because by that point the DenseMap in FunctionScopeInfo has already been
-    // instantiated.
-    class DenseMapInfo {
-    public:
-      static unsigned getHashValue(const WeakObjectProfileTy &Val) {
-        using Pair = std::pair<BaseInfoTy, const NamedDecl *>;
-
-        return llvm::DenseMapInfo<Pair>::getHashValue(Pair(Val.Base,
-                                                           Val.Property));
-      }
-
-      static bool isEqual(const WeakObjectProfileTy &LHS,
-                          const WeakObjectProfileTy &RHS) {
-        return LHS == RHS;
-      }
-    };
-  };
-
-  /// Represents a single use of a weak object.
-  ///
-  /// Stores both the expression and whether the access is potentially unsafe
-  /// (i.e. it could potentially be warned about).
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  class WeakUseTy {
-    llvm::PointerIntPair<const Expr *, 1, bool> Rep;
-
-  public:
-    WeakUseTy(const Expr *Use, bool IsRead) : Rep(Use, IsRead) {}
-
-    const Expr *getUseExpr() const { return Rep.getPointer(); }
-    bool isUnsafe() const { return Rep.getInt(); }
-    void markSafe() { Rep.setInt(false); }
-
-    bool operator==(const WeakUseTy &Other) const {
-      return Rep == Other.Rep;
-    }
-  };
-
-  /// Used to collect uses of a particular weak object in a function body.
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  using WeakUseVector = SmallVector<WeakUseTy, 4>;
-
-  /// Used to collect all uses of weak objects in a function body.
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  using WeakObjectUseMap =
-      llvm::SmallDenseMap<WeakObjectProfileTy, WeakUseVector, 8,
-                          WeakObjectProfileTy::DenseMapInfo>;
-
-private:
-  /// Used to collect all uses of weak objects in this function body.
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  WeakObjectUseMap WeakObjectUses;
-
 protected:
   FunctionScopeInfo(const FunctionScopeInfo&) = default;
 
@@ -388,10 +234,7 @@ public:
         HasBranchIntoScope(false), HasIndirectGoto(false), HasMustTail(false),
         HasDroppedStmt(false),
         HasFallthroughStmt(false), UsesFPIntrin(false),
-        HasPotentialAvailabilityViolations(false), ObjCShouldCallSuper(false),
-        ObjCIsDesignatedInit(false), ObjCWarnForNoDesignatedInitChain(false),
-        ObjCIsSecondaryInit(false), ObjCWarnForNoInitDelegation(false),
-        NeedsCoroutineSuspends(true), FoundImmediateEscalatingExpression(false),
+        HasPotentialAvailabilityViolations(false), NeedsCoroutineSuspends(true), FoundImmediateEscalatingExpression(false),
         ErrorTrap(Diag) {}
 
   virtual ~FunctionScopeInfo();
@@ -405,25 +248,6 @@ public:
   /// it's ready.
   bool hasUnrecoverableErrorOccurred() const {
     return ErrorTrap.hasUnrecoverableErrorOccurred();
-  }
-
-  /// Record that a weak object was accessed.
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  template <typename ExprT>
-  inline void recordUseOfWeak(const ExprT *E, bool IsRead = true);
-
-  void recordUseOfWeak(const ObjCMessageExpr *Msg,
-                       const ObjCPropertyDecl *Prop);
-
-  /// Record that a given expression is a "safe" access of a weak object (e.g.
-  /// assigning it to a strong variable.)
-  ///
-  /// Part of the implementation of -Wrepeated-use-of-weak.
-  void markSafeWeakUse(const Expr *E);
-
-  const WeakObjectUseMap &getWeakObjectUses() const {
-    return WeakObjectUses;
   }
 
   void setHasBranchIntoScope() {
@@ -1057,23 +881,6 @@ public:
 
   bool lambdaCaptureShouldBeConst() const;
 };
-
-FunctionScopeInfo::WeakObjectProfileTy::WeakObjectProfileTy()
-    : Base(nullptr, false) {}
-
-FunctionScopeInfo::WeakObjectProfileTy
-FunctionScopeInfo::WeakObjectProfileTy::getSentinel() {
-  FunctionScopeInfo::WeakObjectProfileTy Result;
-  Result.Base.setInt(true);
-  return Result;
-}
-
-template <typename ExprT>
-void FunctionScopeInfo::recordUseOfWeak(const ExprT *E, bool IsRead) {
-  assert(E);
-  WeakUseVector &Uses = WeakObjectUses[WeakObjectProfileTy(E)];
-  Uses.push_back(WeakUseTy(E, IsRead));
-}
 
 inline void CapturingScopeInfo::addThisCapture(bool isNested,
                                                SourceLocation Loc,

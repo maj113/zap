@@ -80,47 +80,6 @@ StmtResult Sema::ActOnDeclStmt(DeclGroupPtrTy dg, SourceLocation StartLoc,
   return new (Context) DeclStmt(DG, StartLoc, EndLoc);
 }
 
-void Sema::ActOnForEachDeclStmt(DeclGroupPtrTy dg) {
-  DeclGroupRef DG = dg.get();
-
-  // If we don't have a declaration, or we have an invalid declaration,
-  // just return.
-  if (DG.isNull() || !DG.isSingleDecl())
-    return;
-
-  Decl *decl = DG.getSingleDecl();
-  if (!decl || decl->isInvalidDecl())
-    return;
-
-  // Only variable declarations are permitted.
-  VarDecl *var = dyn_cast<VarDecl>(decl);
-  if (!var) {
-    Diag(decl->getLocation(), diag::err_non_variable_decl_in_for);
-    decl->setInvalidDecl();
-    return;
-  }
-
-  // foreach variables are never actually initialized in the way that
-  // the parser came up with.
-  var->setInit(nullptr);
-
-  // In ARC, we don't need to retain the iteration variable of a fast
-  // enumeration loop.  Rather than actually trying to catch that
-  // during declaration processing, we remove the consequences here.
-  if (getLangOpts().ObjCAutoRefCount) {
-    QualType type = var->getType();
-
-    // Only do this if we inferred the lifetime.  Inferred lifetime
-    // will show up as a local qualifier because explicit lifetime
-    // should have shown up as an AttributedType instead.
-    if (type.getLocalQualifiers().getObjCLifetime() == Qualifiers::OCL_Strong) {
-      // Add 'const' and mark the variable as pseudo-strong.
-      var->setType(type.withConst());
-      var->setARCPseudoStrong(true);
-    }
-  }
-}
-
 /// Diagnose unused comparisons, both builtin and overloaded operators.
 /// For '==' and '!=', suggest fixits for '=' or '|='.
 ///
@@ -330,11 +289,6 @@ void DiagnoseUnused(Sema &S, const Expr *E, std::optional<unsigned> DiagID) {
 
   E = WarnExpr;
   if (const ObjCMessageExpr *ME = dyn_cast<ObjCMessageExpr>(E)) {
-    if (S.getLangOpts().ObjCAutoRefCount && ME->isDelegateInitCall()) {
-      S.Diag(Loc, diag::err_arc_unused_init_message) << R1;
-      return;
-    }
-
     auto [OffendingDecl, A] = ME->getUnusedResultAttr(S.Context);
     if (DiagnoseNoDiscard(S, OffendingDecl, A, Loc, R1, R2,
                           /*isCtor=*/false))
@@ -2321,19 +2275,6 @@ StmtResult Sema::ActOnForStmt(SourceLocation ForLoc, SourceLocation LParenLoc,
   return new (Context)
       ForStmt(Context, First, Second.get().second, Second.get().first, Third,
               Body, ForLoc, LParenLoc, RParenLoc);
-}
-
-StmtResult Sema::ActOnForEachLValueExpr(Expr *E) {
-  // Reduce placeholder expressions here.  Note that this rejects the
-  // use of pseudo-object l-values in this position.
-  ExprResult result = CheckPlaceholderExpr(E);
-  if (result.isInvalid()) return StmtError();
-  E = result.get();
-
-  ExprResult FullExpr = ActOnFinishFullExpr(E, /*DiscardedValue*/ false);
-  if (FullExpr.isInvalid())
-    return StmtError();
-  return StmtResult(static_cast<Stmt*>(FullExpr.get()));
 }
 
 /// Finish building a variable declaration for a for-range statement.

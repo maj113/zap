@@ -1010,7 +1010,7 @@ Preprocessor::getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
       // If we have a module import syntax, we shouldn't include a header to
       // make a particular module visible. Let the caller know they should
       // suggest an import instead.
-      if (getLangOpts().ObjC || getLangOpts().CPlusPlusModules)
+      if (getLangOpts().CPlusPlusModules)
         return std::nullopt;
 
       // If this is an accessible, non-textual header of M's top-level module
@@ -1399,8 +1399,6 @@ void Preprocessor::HandleDirective(Token &Result) {
       switch (Introducer.getKind()) {
       case tok::hash:
         return HandleImportDirective(Introducer.getLocation(), Result);
-      case tok::at:
-        return HandleObjCImportDirective(Introducer, Result);
       case tok::kw_import:
         return HandleCXXImportDirective(Result);
       default:
@@ -2772,11 +2770,9 @@ void Preprocessor::HandleMicrosoftImportDirective(Token &Tok) {
 ///
 void Preprocessor::HandleImportDirective(SourceLocation HashLoc,
                                          Token &ImportTok) {
-  if (!LangOpts.ObjC) {  // #import is standard for ObjC.
-    if (LangOpts.MSVCCompat)
-      return HandleMicrosoftImportDirective(ImportTok);
-    Diag(ImportTok, diag::ext_pp_import_directive);
-  }
+  if (LangOpts.MSVCCompat)
+    return HandleMicrosoftImportDirective(ImportTok);
+  Diag(ImportTok, diag::ext_pp_import_directive);
   return HandleIncludeDirective(HashLoc, ImportTok);
 }
 
@@ -3182,11 +3178,6 @@ MacroInfo *Preprocessor::ReadOptionalMacroParameterListAndBody(
   return MI;
 }
 
-static bool isObjCProtectedMacro(const IdentifierInfo *II) {
-  return II->isStr("__strong") || II->isStr("__weak") ||
-         II->isStr("__unsafe_unretained") || II->isStr("__autoreleasing");
-}
-
 /// HandleDefineDirective - Implements \#define.  This consumes the entire macro
 /// line then lets the caller lex the next real token.
 void Preprocessor::HandleDefineDirective(
@@ -3242,24 +3233,6 @@ void Preprocessor::HandleDefineDirective(
     // would silently allow in the past.
     if (MacroNameTok.getIdentifierInfo()->isFinal())
       emitFinalMacroWarning(MacroNameTok, /*IsUndef=*/false);
-
-    // In Objective-C, ignore attempts to directly redefine the builtin
-    // definitions of the ownership qualifiers.  It's still possible to
-    // #undef them.
-    if (getLangOpts().ObjC &&
-        SourceMgr.getFileID(OtherMI->getDefinitionLoc()) ==
-            getPredefinesFileID() &&
-        isObjCProtectedMacro(MacroNameTok.getIdentifierInfo())) {
-      // Warn if it changes the tokens.
-      if ((!getDiagnostics().getSuppressSystemWarnings() ||
-           !SourceMgr.isInSystemHeader(DefineTok.getLocation())) &&
-          !MI->isIdenticalTo(*OtherMI, *this,
-                             /*Syntactic=*/LangOpts.MicrosoftExt)) {
-        Diag(MI->getDefinitionLoc(), diag::warn_pp_objc_macro_redef_ignored);
-      }
-      assert(!OtherMI->isWarnIfUnused());
-      return;
-    }
 
     // It is very common for system headers to have tons of macro redefinitions
     // and for warnings to be disabled in system headers.  If this is the case,
@@ -4261,60 +4234,6 @@ void Preprocessor::HandleCXXModuleDirective(Token ModuleTok) {
   // then lexed inside the fragment (ahead of the rest of the main file).
   if (IsGMFIntroducer)
     EnterDeferredGMFInputs(End);
-
-  EnterModuleSuffixTokenStream(DirToks);
-}
-
-/// Lex a token following the 'import' contextual keyword.
-///
-///     pp-import:
-/// [ObjC]    @ import module-name ;
-///
-///     module-name:
-///           module-name-qualifier[opt] identifier
-///
-///     module-name-qualifier
-///           module-name-qualifier[opt] identifier .
-///
-/// We respond to a pp-import by importing macros from the named module.
-void Preprocessor::HandleObjCImportDirective(Token &AtTok, Token &ImportTok) {
-  assert(getLangOpts().ObjC && AtTok.is(tok::at) &&
-         ImportTok.isObjCAtKeyword(tok::objc_import));
-  ImportTok.setKind(tok::kw_import);
-  SmallVector<Token, 32> DirToks{AtTok, ImportTok};
-  SmallVector<IdentifierLoc, 3> Path;
-  SourceLocation UseLoc = ImportTok.getLocation();
-  ModuleImportLoc = ImportTok.getLocation();
-  Token Tok;
-  Lex(Tok);
-  if (HandleModuleName(ImportTok.getIdentifierInfo()->getName(), UseLoc, Tok,
-                       Path, DirToks,
-                       /*AllowMacroExpansion=*/true,
-                       /*IsPartition=*/false))
-    return;
-
-  // Consume the pp-import-suffix and expand any macros in it now, if we're not
-  // at the semicolon already.
-  if (!DirToks.back().isOneOf(tok::semi, tok::eod))
-    CollectPPImportSuffix(DirToks);
-
-  SourceLocation End =
-      DirToks.back().isNot(tok::eod)
-          ? CheckEndOfDirective(ImportTok.getIdentifierInfo()->getName(),
-                                /*EnableMacros=*/false, &DirToks)
-
-          : DirToks.pop_back_val().getLocation();
-
-  Module *Imported = nullptr;
-  if (getLangOpts().Modules) {
-    Imported = TheModuleLoader.loadModule(ModuleImportLoc, Path, Module::Hidden,
-                                          /*IsInclusionDirective=*/false);
-    if (Imported)
-      makeModuleVisible(Imported, End);
-  }
-
-  if (Callbacks)
-    Callbacks->moduleImport(ModuleImportLoc, Path, Imported);
 
   EnterModuleSuffixTokenStream(DirToks);
 }

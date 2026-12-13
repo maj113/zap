@@ -382,11 +382,8 @@ void InitHeaderSearch::Realize(const LangOptions &Lang) {
 
   for (auto &Include : IncludePath)
     if (Include.Group == System || Include.Group == ExternCSystem ||
-        (!Lang.ObjC && !Lang.CPlusPlus && Include.Group == CSystem) ||
-        (/*FIXME !Lang.ObjC && */ Lang.CPlusPlus &&
-         Include.Group == CXXSystem) ||
-        (Lang.ObjC && !Lang.CPlusPlus && Include.Group == ObjCSystem) ||
-        (Lang.ObjC && Lang.CPlusPlus && Include.Group == ObjCXXSystem))
+        (!Lang.CPlusPlus && Include.Group == CSystem) ||
+        (Lang.CPlusPlus && Include.Group == CXXSystem))
       SearchList.push_back(Include);
 
   for (auto &Include : IncludePath)

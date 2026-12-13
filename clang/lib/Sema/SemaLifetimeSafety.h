@@ -106,10 +106,6 @@ inline bool ShouldSuggestLifetimeAnnotations(Sema &S, const Decl *D) {
 }
 
 inline bool IsLifetimeSafetyEnabled(Sema &S, const Decl *D) {
-  // TODO: Enable ObjectiveC later when we know it's stable enough.
-  if (S.getLangOpts().ObjC)
-    return false;
-
   // TODO: Default this flag to on in the future.
   if (!S.getLangOpts().CPlusPlus && !S.getLangOpts().EnableLifetimeSafetyInC)
     return false;

@@ -58,15 +58,10 @@ LANGOPT(CPlusPlus20       , 1, 0, NotCompatible, "C++20")
 LANGOPT(CPlusPlus23       , 1, 0, NotCompatible, "C++23")
 LANGOPT(CPlusPlus26       , 1, 0, NotCompatible, "C++26")
 LANGOPT(CPlusPlus29       , 1, 0, NotCompatible, "C++29")
-LANGOPT(ObjC              , 1, 0, NotCompatible, "Objective-C")
-LANGOPT(ObjCDefaultSynthProperties , 1, 0, Benign,
-        "Objective-C auto-synthesized properties")
 LANGOPT(EncodeExtendedBlockSig , 1, 0, Benign,
         "Encoding extended block type signature")
 LANGOPT(EncodeCXXClassTemplateSpec , 1, 0, Benign,
         "Fully encode c++ class template specialization")
-LANGOPT(ObjCInferRelatedResultType , 1, 1, Benign,
-        "Objective-C related result type inference")
 LANGOPT(AppExt            , 1, 0, NotCompatible, "Objective-C App Extension")
 LANGOPT(Trigraphs         , 1, 0, NotCompatible, "trigraphs")
 LANGOPT(LineComment       , 1, 0, NotCompatible, "'//' comments")
@@ -93,7 +88,6 @@ ENUM_LANGOPT(LaxVectorConversions, LaxVectorConversionKind, 2,
              LaxVectorConversionKind::All, NotCompatible, "lax vector conversions")
 LANGOPT(ConvergentFunctions, 1, 1, NotCompatible, "Assume convergent functions")
 LANGOPT(Exceptions        , 1, 0, NotCompatible, "exception handling")
-LANGOPT(ObjCExceptions    , 1, 0, NotCompatible, "Objective-C exceptions")
 LANGOPT(CXXExceptions     , 1, 0, NotCompatible, "C++ exceptions")
 LANGOPT(EHAsynch          , 1, 0, NotCompatible, "C/C++ EH Asynch exceptions")
 LANGOPT(IgnoreExceptions  , 1, 0, NotCompatible, "ignore exceptions")
@@ -199,7 +193,6 @@ LANGOPT(DeferTS           , 1, 0, Benign, "C '_Defer' Technical Specification")
 
 ENUM_LANGOPT(ComplexRange, ComplexRangeKind, 3, CX_None, NotCompatible, "Enable use of range reduction for complex arithmetics.")
 
-LANGOPT(ObjCGCBitmapPrint , 1, 0, Benign, "printing of GC's bitmap layout for __weak/__strong ivars")
 
 LANGOPT(AccessControl     , 1, 1, Benign, "C++ access control")
 LANGOPT(CharIsSigned      , 1, 1, NotCompatible, "signed char")
@@ -227,7 +220,6 @@ LANGOPT(DumpRecordLayoutsCanonical , 1, 0, Benign, "dumping the AST layout of re
 LANGOPT(DumpRecordLayoutsComplete , 1, 0, Benign, "dumping the AST layout of all complete records")
 LANGOPT(DumpVTableLayouts , 1, 0, Benign, "dumping the layouts of emitted vtables")
 LANGOPT(NoConstantCFStrings , 1, 0, NotCompatible, "no constant CoreFoundation strings")
-LANGOPT(ObjCConstantLiterals , 1, 0, NotCompatible, "constant Objective-C literals")
 LANGOPT(ConstantNSNumberLiterals , 1, 0, NotCompatible, "constant number literals")
 LANGOPT(ConstantNSArrayLiterals , 1, 0, NotCompatible, "constant array literals")
 LANGOPT(ConstantNSDictionaryLiterals , 1, 0, NotCompatible, "constant dictionary literals")
@@ -243,7 +235,6 @@ LANGOPT(NewInfallible , 1, 0, NotCompatible, "Treats throwing global C++ operato
 LANGOPT(ParseUnknownAnytype, 1, 0, Benign, "__unknown_anytype")
 LANGOPT(DebuggerSupport , 1, 0, Benign, "debugger support")
 LANGOPT(DebuggerCastResultToId, 1, 0, Benign, "for 'po' in the debugger, cast the result to id if it is of unknown type")
-LANGOPT(DebuggerObjCLiteral , 1, 0, Benign, "debugger Objective-C literals and subscripting support")
 
 LANGOPT(SpellChecking , 1, 1, Benign, "spell-checking")
 /// FP_CONTRACT mode (on/off/fast).
@@ -255,15 +246,9 @@ ENUM_LANGOPT(FPEvalMethod, FPEvalMethodKind, 2, FEM_UnsetOnCommandLine, Benign, 
 ENUM_LANGOPT(Float16ExcessPrecision, ExcessPrecisionKind, 2, FPP_Standard, NotCompatible, "Intermediate truncation behavior for Float16 arithmetic")
 ENUM_LANGOPT(BFloat16ExcessPrecision, ExcessPrecisionKind, 2, FPP_Standard, NotCompatible, "Intermediate truncation behavior for BFloat16 arithmetic")
 LANGOPT(NoBitFieldTypeAlign , 1, 0, NotCompatible, "bit-field type alignment")
-LANGOPT(ObjCAutoRefCount , 1, 0, NotCompatible, "Objective-C automated reference counting")
-LANGOPT(ObjCWeakRuntime     , 1, 0, NotCompatible, "__weak support in the ARC runtime")
-LANGOPT(ObjCWeak            , 1, 0, NotCompatible, "Objective-C __weak in ARC and MRC files")
-LANGOPT(ObjCSubscriptingLegacyRuntime         , 1, 0, NotCompatible, "Subscripting support in legacy ObjectiveC runtime")
 LANGOPT(CompatibilityQualifiedIdBlockParamTypeChecking, 1, 0, Benign,
         "compatibility mode for type checking block parameters "
         "involving qualified id types")
-LANGOPT(ObjCDisableDirectMethodsForTesting, 1, 0, NotCompatible,
-        "Disable recognition of objc_direct methods")
 LANGOPT(CFProtectionBranch , 1, 0, NotCompatible, "Control-Flow Branch Protection enabled")
 ENUM_LANGOPT(CFBranchLabelScheme, CFBranchLabelSchemeKind, 2, CFBranchLabelSchemeKind::Default, NotCompatible,
              "Control-Flow Branch Protection Label Scheme")
@@ -277,7 +262,6 @@ LANGOPT(
     "Require member pointer base types to be complete at the point where the "
     "type's inheritance model would be determined under the Microsoft ABI")
 
-ENUM_LANGOPT(GC, GCMode, 2, NonGC, NotCompatible, "Objective-C Garbage Collection mode")
 ENUM_LANGOPT(ValueVisibilityMode, Visibility, 3, DefaultVisibility, Benign,
              "default visibility for functions and variables [-fvisibility]")
 ENUM_LANGOPT(TypeVisibilityMode, Visibility, 3, DefaultVisibility, Benign,

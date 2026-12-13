@@ -22,7 +22,6 @@
 #include "clang/AST/Type.h"
 #include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
-#include "clang/Analysis/DomainSpecific/ObjCNoReturn.h"
 #include "clang/Analysis/FlowSensitive/DataflowWorklist.h"
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/BitVector.h"
@@ -468,7 +467,6 @@ class TransferFunctions : public ConstStmtVisitor<TransferFunctions> {
   const CFGBlock *block;
   AnalysisDeclContext &ac;
   const ClassifyRefs &classification;
-  ObjCNoReturn objCNoRet;
   UninitVariablesHandler &handler;
 
 public:
@@ -477,8 +475,7 @@ public:
                     const ClassifyRefs &classification,
                     UninitVariablesHandler &handler)
       : vals(vals), cfg(cfg), block(block), ac(ac),
-        classification(classification), objCNoRet(ac.getASTContext()),
-        handler(handler) {}
+        classification(classification), handler(handler) {}
 
   void reportUse(const Expr *ex, const VarDecl *vd);
   void reportConstRefUse(const Expr *ex, const VarDecl *vd);
@@ -491,7 +488,6 @@ public:
   void VisitDeclStmt(const DeclStmt *ds);
   void VisitGCCAsmStmt(const GCCAsmStmt *as);
   void VisitObjCForCollectionStmt(const ObjCForCollectionStmt *FS);
-  void VisitObjCMessageExpr(const ObjCMessageExpr *ME);
 
   bool isTrackedVar(const VarDecl *vd) {
     return ::isTrackedVar(vd, cast<DeclContext>(ac.getDecl()));
@@ -810,14 +806,6 @@ void TransferFunctions::VisitGCCAsmStmt(const GCCAsmStmt *as) {
     if (const VarDecl *VD = findVar(Ex).getDecl())
       if (vals[VD] != Initialized)
         vals[VD] = MayUninitialized;
-  }
-}
-
-void TransferFunctions::VisitObjCMessageExpr(const ObjCMessageExpr *ME) {
-  // If the Objective-C message expression is an implicit no-return that
-  // is not modeled in the CFG, set the tracked dataflow values to Unknown.
-  if (objCNoRet.isImplicitNoReturn(ME)) {
-    vals.setAllScratchValues(Unknown);
   }
 }
 

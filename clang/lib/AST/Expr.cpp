@@ -2808,16 +2808,6 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
 
   case ObjCMessageExprClass: {
     const ObjCMessageExpr *ME = cast<ObjCMessageExpr>(this);
-    if (Ctx.getLangOpts().ObjCAutoRefCount &&
-        ME->isInstanceMessage() &&
-        !ME->getType()->isVoidType() &&
-        ME->getMethodFamily() == OMF_init) {
-      WarnE = this;
-      Loc = getExprLoc();
-      R1 = ME->getSourceRange();
-      return true;
-    }
-
     if (ME->hasUnusedResultAttr(Ctx)) {
       WarnE = this;
       Loc = getExprLoc();
@@ -2996,8 +2986,7 @@ bool Expr::isOBJCGCCandidate(ASTContext &Ctx) const {
       QualType T = VD->getType();
       // dereferencing to a  pointer is always a gc'able candidate,
       // unless it is __weak.
-      return T->isPointerType() &&
-             (Ctx.getObjCGCAttrKind(T) != Qualifiers::Weak);
+      return T->isPointerType();
     }
     return false;
   }

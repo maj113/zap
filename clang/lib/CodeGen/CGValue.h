@@ -269,7 +269,7 @@ private:
                               LValueBaseInfo BaseInfo, TBAAAccessInfo TBAAInfo,
                               ASTContext &Context) {
     Qualifiers QS = Type.getQualifiers();
-    QS.setObjCGCAttr(Context.getObjCGCAttrKind(Type));
+    QS.removeObjCGCAttr();
     LVType = Simple;
     Initialize(Type, QS, Addr, BaseInfo, TBAAInfo);
     assert(Addr.getBasePointer()->getType()->isPointerTy());
