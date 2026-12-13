@@ -16594,23 +16594,6 @@ ExprResult Sema::BuildVAArgExpr(SourceLocation BuiltinLoc,
   // Get the va_list type
   QualType VaListType = Context.getBuiltinVaListType();
 
-  // It might be a __builtin_zos_va_list!
-  if (!E->isTypeDependent() && Context.getTargetInfo().hasBuiltinZOSVaList()) {
-    // E->getType() can be:
-    //  - va_list: equal to array (char*)[2] (inside function)
-    //  - char **: decayed array (va_list passed as parameter)
-    // We need to check for both cases.
-    QualType ZOSVaListType = Context.getBuiltinZOSVaListType();
-    assert(ZOSVaListType->isArrayType() &&
-           "__builtin_zos_va_list must be an array type");
-    QualType DecayedType = Context.getArrayDecayedType(ZOSVaListType);
-    if (Context.hasSameType(ZOSVaListType, E->getType()) ||
-        Context.hasSameType(DecayedType, E->getType())) {
-      VAKind = VAArgExpr::VA_ZOS;
-      VaListType = ZOSVaListType;
-    }
-  }
-
   if (VAKind != VAArgExpr::VA_MS) {
     if (VaListType->isArrayType()) {
       // Deal with implicit array decay; for example, on x86-64,
