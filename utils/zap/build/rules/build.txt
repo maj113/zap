@@ -116,12 +116,13 @@ include llvm.txt
 include clang.txt
 include lld.txt
 include multicall.txt
-# The precompiled headers, each shared by the libraries that include what it holds
+# The precompiled headers, each shared by the libraries that include what it holds (Support's Runtime.cpp
+# defines the C library's memory and string functions, so it must not see their declarations in pch.h)
 precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
     LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
     LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
     clangLex clangBasic clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects
-    EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+    EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext llvm/lib/Support/Runtime
 precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
 precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic LLVMTableGenCommon llvm-min-tblgen llvm-tblgen
