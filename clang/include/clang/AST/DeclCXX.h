@@ -306,12 +306,6 @@ private:
     LLVM_PREFERRED_TYPE(bool)
     unsigned ComputedVisibleConversions : 1;
 
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned HasODRHash : 1;
-
-    /// A hash of parts of the class to help in ODR checking.
-    unsigned ODRHash = 0;
-
     /// The number of base class specifiers in Bases.
     unsigned NumBases = 0;
 
@@ -591,8 +585,6 @@ public:
   bool isParsingBaseSpecifiers() const {
     return data().IsParsingBaseSpecifiers;
   }
-
-  unsigned getODRHash() const;
 
   /// Sets the base classes of this struct or class.
   void setBases(CXXBaseSpecifier const * const *Bases, unsigned NumBases);

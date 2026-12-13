@@ -4962,8 +4962,6 @@ EnumDecl::EnumDecl(ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
   setScoped(Scoped);
   setScopedUsingClassTag(ScopedUsingClassTag);
   setFixed(Fixed);
-  setHasODRHash(false);
-  ODRHash = 0;
 }
 
 void EnumDecl::anchor() {}
@@ -5061,17 +5059,6 @@ void EnumDecl::setInstantiationOfMemberEnum(ASTContext &C, EnumDecl *ED,
   SpecializationInfo = new (C) MemberSpecializationInfo(ED, TSK);
 }
 
-unsigned EnumDecl::getODRHash() {
-  if (hasODRHash())
-    return ODRHash;
-
-  class ODRHash Hash;
-  Hash.AddEnumDecl(this);
-  setHasODRHash(true);
-  ODRHash = Hash.CalculateHash();
-  return ODRHash;
-}
-
 SourceRange EnumDecl::getSourceRange() const {
   auto Res = TagDecl::getSourceRange();
   // Set end-point to enum-base, e.g. enum foo : ^bar
@@ -5123,7 +5110,6 @@ RecordDecl::RecordDecl(Kind DK, TagKind TK, const ASTContext &C,
   setParamDestroyedInCallee(false);
   setArgPassingRestrictions(RecordArgPassingKind::CanPassInRegs);
   setIsRandomized(false);
-  setODRHash(0);
 }
 
 RecordDecl *RecordDecl::Create(const ASTContext &C, TagKind TK, DeclContext *DC,
@@ -5238,20 +5224,6 @@ const FieldDecl *RecordDecl::findFirstNamedDataMember() const {
 
   // We didn't find a named data member.
   return nullptr;
-}
-
-unsigned RecordDecl::getODRHash() {
-  if (hasODRHash())
-    return RecordDeclBits.ODRHash;
-
-  // Only calculate hash on first call of getODRHash per record.
-  ODRHash Hash;
-  Hash.AddRecordDecl(this);
-  // For RecordDecl the ODRHash is stored in the remaining
-  // bits of RecordDeclBits, adjust the hash to accommodate.
-  static_assert(sizeof(Hash.CalculateHash()) * CHAR_BIT == 32);
-  setODRHash(Hash.CalculateHash() >> (32 - NumOdrHashBits));
-  return RecordDeclBits.ODRHash;
 }
 
 //===----------------------------------------------------------------------===//

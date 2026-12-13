@@ -4180,11 +4180,6 @@ class EnumDecl : public TagDecl {
   /// information.
   MemberSpecializationInfo *SpecializationInfo = nullptr;
 
-  /// Store the ODRHash after first calculation.
-  /// The corresponding flag HasODRHash is in EnumDeclBits
-  /// and can be accessed with the provided accessors.
-  unsigned ODRHash;
-
   /// Source range covering the enum key:
   ///  - 'enum'              (unscoped)
   ///  - 'enum class|struct' (scoped)
@@ -4231,12 +4226,6 @@ public:
 
   void setEnumKeyRange(SourceRange Range) { EnumKeyRange = Range; }
 
-private:
-  /// True if a valid hash is stored in ODRHash.
-  bool hasODRHash() const { return EnumDeclBits.HasODRHash; }
-  void setHasODRHash(bool Hash = true) { EnumDeclBits.HasODRHash = Hash; }
-
-public:
   friend class ASTDeclReader;
 
   EnumDecl *getCanonicalDecl() override {
@@ -4377,8 +4366,6 @@ public:
   /// Returns true if this is an Objective-C, C++11, or
   /// Microsoft-style enumeration with a fixed underlying type.
   bool isFixed() const { return EnumDeclBits.IsFixed; }
-
-  unsigned getODRHash();
 
   /// Returns true if this can be considered a complete type.
   bool isComplete() const {
@@ -4712,16 +4699,9 @@ public:
   /// nullptr is returned if no named data member exists.
   const FieldDecl *findFirstNamedDataMember() const;
 
-  /// Get precomputed ODRHash or add a new one.
-  unsigned getODRHash();
-
 private:
   /// Deserialize just the fields.
   void LoadFieldsFromExternalStorage() const;
-
-  /// True if a valid hash is stored in ODRHash.
-  bool hasODRHash() const { return RecordDeclBits.ODRHash; }
-  void setODRHash(unsigned Hash) { RecordDeclBits.ODRHash = Hash; }
 };
 
 class FileScopeAsmDecl : public Decl {

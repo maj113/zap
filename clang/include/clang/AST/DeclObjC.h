@@ -1218,13 +1218,6 @@ class ObjCInterfaceDecl : public ObjCContainerDecl
     LLVM_PREFERRED_TYPE(InheritedDesignatedInitializersState)
     mutable unsigned InheritedDesignatedInitializers : 2;
 
-    /// Tracks whether a ODR hash has been computed for this interface.
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned HasODRHash : 1;
-
-    /// A hash of parts of the class to help in ODR checking.
-    unsigned ODRHash = 0;
-
     /// The location of the last location in this declaration, before
     /// the properties/methods. For example, this will be the '>', '}', or
     /// identifier,
@@ -1233,7 +1226,7 @@ class ObjCInterfaceDecl : public ObjCContainerDecl
     DefinitionData()
         : ExternallyCompleted(false), IvarListMissingImplementation(true),
           HasDesignatedInitializers(false),
-          InheritedDesignatedInitializers(IDI_Unknown), HasODRHash(false) {}
+          InheritedDesignatedInitializers(IDI_Unknown) {}
   };
 
   /// The type parameters associated with this class, if any.
@@ -1922,17 +1915,10 @@ public:
   const Type *getTypeForDecl() const { return TypeForDecl; }
   void setTypeForDecl(const Type *TD) const { TypeForDecl = TD; }
 
-  /// Get precomputed ODRHash or add a new one.
-  unsigned getODRHash();
-
   static bool classof(const Decl *D) { return classofKind(D->getKind()); }
   static bool classofKind(Kind K) { return K == ObjCInterface; }
 
 private:
-  /// True if a valid hash is stored in ODRHash.
-  bool hasODRHash() const;
-  void setHasODRHash(bool HasHash);
-
   const ObjCInterfaceDecl *findInterfaceWithDesignatedInitializers() const;
   bool inheritsDesignatedInitializers() const;
 };
@@ -2091,13 +2077,6 @@ class ObjCProtocolDecl : public ObjCContainerDecl,
 
     /// Referenced protocols
     ObjCProtocolList ReferencedProtocols;
-
-    /// Tracks whether a ODR hash has been computed for this protocol.
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned HasODRHash : 1;
-
-    /// A hash of parts of the class to help in ODR checking.
-    unsigned ODRHash = 0;
   };
 
   /// Contains a pointer to the data associated with this class,
@@ -2133,10 +2112,6 @@ class ObjCProtocolDecl : public ObjCContainerDecl,
   ObjCProtocolDecl *getMostRecentDeclImpl() override {
     return getMostRecentDecl();
   }
-
-  /// True if a valid hash is stored in ODRHash.
-  bool hasODRHash() const;
-  void setHasODRHash(bool HasHash);
 
 public:
   friend class ASTDeclMerger;
@@ -2304,9 +2279,6 @@ public:
   void collectInheritedProtocolProperties(const ObjCPropertyDecl *Property,
                                           ProtocolPropertySet &PS,
                                           PropertyDeclOrder &PO) const;
-
-  /// Get precomputed ODRHash or add a new one.
-  unsigned getODRHash();
 
   static bool classof(const Decl *D) { return classofKind(D->getKind()); }
   static bool classofKind(Kind K) { return K == ObjCProtocol; }
