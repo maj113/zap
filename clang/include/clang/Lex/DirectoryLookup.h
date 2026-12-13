@@ -156,12 +156,6 @@ public:
   /// SearchPath at which the file was found. This only differs from the
   /// Filename for framework includes.
   ///
-  /// \param RequestingModule The module in which the lookup was performed.
-  ///
-  /// \param SuggestedModule If non-null, and the file found is semantically
-  /// part of a known module, this will be set to the module that should
-  /// be imported instead of preprocessing/parsing the file found.
-  ///
   /// \param [out] InUserSpecifiedSystemFramework If the file is found,
   /// set to true if the file is located in a framework that has been
   /// user-specified to be treated as a system framework.
@@ -175,8 +169,7 @@ public:
   OptionalFileEntryRef
   LookupFile(StringRef &Filename, HeaderSearch &HS, SourceLocation IncludeLoc,
              SmallVectorImpl<char> *SearchPath,
-             SmallVectorImpl<char> *RelativePath, Module *RequestingModule,
-             ModuleMap::KnownHeader *SuggestedModule,
+             SmallVectorImpl<char> *RelativePath,
              bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound,
              bool &IsInHeaderMap, SmallVectorImpl<char> &MappedName,
              bool OpenFile = true) const;
@@ -184,9 +177,8 @@ public:
 private:
   OptionalFileEntryRef DoFrameworkLookup(
       StringRef Filename, HeaderSearch &HS, SmallVectorImpl<char> *SearchPath,
-      SmallVectorImpl<char> *RelativePath, Module *RequestingModule,
-      ModuleMap::KnownHeader *SuggestedModule,
-      bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound) const;
+      SmallVectorImpl<char> *RelativePath, bool &InUserSpecifiedSystemFramework,
+      bool &IsFrameworkFound) const;
 };
 
 }  // end namespace clang

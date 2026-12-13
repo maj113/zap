@@ -114,11 +114,9 @@ class HeaderIncludesDirectPerFileCallback : public PPCallbacks {
   struct HeaderIncludeInfo {
     SourceLocation Location;
     FileEntryRef File;
-    const Module *ImportedModule;
 
-    HeaderIncludeInfo(SourceLocation Location, FileEntryRef File,
-                      const Module *ImportedModule)
-        : Location(Location), File(File), ImportedModule(ImportedModule) {}
+    HeaderIncludeInfo(SourceLocation Location, FileEntryRef File)
+        : Location(Location), File(File) {}
   };
 
   SourceManager &SM;
@@ -152,8 +150,7 @@ public:
                           StringRef FileName, bool IsAngled,
                           CharSourceRange FilenameRange,
                           OptionalFileEntryRef File, StringRef SearchPath,
-                          StringRef RelativePath, const Module *SuggestedModule,
-                          bool ModuleImported,
+                          StringRef RelativePath,
                           SrcMgr::CharacteristicKind FileType) override;
 };
 }
@@ -381,28 +378,14 @@ void HeaderIncludesDirectPerFileCallback::EndOfMainFile() {
           SmallVector<HeaderIncludeInfo> &Deps = Dependencies[S];
           JOS.attribute("source", S.getName().str());
           JOS.attributeArray("includes", [&] {
-            for (unsigned I = 0, N = Deps.size(); I != N; ++I) {
-              if (!Deps[I].ImportedModule) {
-                JOS.object([&] {
-                  JOS.attribute("location", Deps[I].Location.printToString(SM));
-                  JOS.attribute("file", Deps[I].File.getName());
-                });
-              }
+            for (const HeaderIncludeInfo &Dep : Deps) {
+              JOS.object([&] {
+                JOS.attribute("location", Dep.Location.printToString(SM));
+                JOS.attribute("file", Dep.File.getName());
+              });
             }
           });
-          JOS.attributeArray("imports", [&] {
-            for (unsigned I = 0, N = Deps.size(); I != N; ++I) {
-              if (Deps[I].ImportedModule) {
-                JOS.object([&] {
-                  JOS.attribute("location", Deps[I].Location.printToString(SM));
-                  JOS.attribute(
-                      "module",
-                      Deps[I].ImportedModule->getTopLevelModuleName());
-                  JOS.attribute("file", Deps[I].File.getName());
-                });
-              }
-            }
-          });
+          JOS.attributeArray("imports", [] {});
         });
       }
     });
@@ -421,8 +404,8 @@ void HeaderIncludesDirectPerFileCallback::EndOfMainFile() {
 void HeaderIncludesDirectPerFileCallback::InclusionDirective(
     SourceLocation HashLoc, const Token &IncludeTok, StringRef FileName,
     bool IsAngled, CharSourceRange FilenameRange, OptionalFileEntryRef File,
-    StringRef SearchPath, StringRef RelativePath, const Module *SuggestedModule,
-    bool ModuleImported, SrcMgr::CharacteristicKind FileType) {
+    StringRef SearchPath, StringRef RelativePath,
+    SrcMgr::CharacteristicKind FileType) {
   if (!File)
     return;
 
@@ -433,17 +416,6 @@ void HeaderIncludesDirectPerFileCallback::InclusionDirective(
   if (!FromFile)
     return;
 
-  FileEntryRef HeaderOrModuleMapFile = *File;
-  if (ModuleImported && SuggestedModule) {
-    OptionalFileEntryRef ModuleMapFile =
-        HSI.getModuleMap().getModuleMapFileForUniquing(SuggestedModule);
-    if (ModuleMapFile) {
-      HeaderOrModuleMapFile = *ModuleMapFile;
-    }
-  }
-
-  HeaderIncludeInfo DependenciesEntry(
-      Loc, HeaderOrModuleMapFile, (ModuleImported ? SuggestedModule : nullptr));
-  Dependencies[*FromFile].push_back(DependenciesEntry);
+  Dependencies[*FromFile].push_back(HeaderIncludeInfo(Loc, *File));
 }
 
