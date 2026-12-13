@@ -449,12 +449,6 @@ public:
 
   std::vector<std::string> DefaultFunctionAttrs;
 
-  /// List of global variables explicitly specified by the user as toc-data.
-  std::vector<std::string> TocDataVarsUserSpecified;
-
-  /// List of global variables that over-ride the toc-data default.
-  std::vector<std::string> NoTocDataVars;
-
   /// The guard style used for stack protector to get a initial value, this
   /// value usually be gotten from TLS or get from __stack_chk_guard, or some
   /// other styles we may implement in the future.
