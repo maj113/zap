@@ -24,6 +24,7 @@
 #include "llvm/Bitstream/BitstreamWriter.h"
 #include "llvm/Support/DJB.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Format.h"
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/LockFileManager.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -353,13 +354,14 @@ bool GlobalModuleIndex::loadedModuleFile(ModuleFile *File) {
 }
 
 void GlobalModuleIndex::printStats() {
-  std::fprintf(stderr, "*** Global Module Index Statistics:\n");
+  llvm::errs() << "*** Global Module Index Statistics:\n";
   if (NumIdentifierLookups) {
-    fprintf(stderr, "  %u / %u identifier lookups succeeded (%f%%)\n",
-            NumIdentifierLookupHits, NumIdentifierLookups,
-            (double)NumIdentifierLookupHits*100.0/NumIdentifierLookups);
+    llvm::errs() << llvm::format(
+        "  %u / %u identifier lookups succeeded (%f%%)\n",
+        NumIdentifierLookupHits, NumIdentifierLookups,
+        (double)NumIdentifierLookupHits * 100.0 / NumIdentifierLookups);
   }
-  std::fprintf(stderr, "\n");
+  llvm::errs() << "\n";
 }
 
 LLVM_DUMP_METHOD void GlobalModuleIndex::dump() {

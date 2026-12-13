@@ -38,6 +38,7 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/Parallel.h"
+#include "llvm/Support/Process.h"
 #include <cinttypes>
 #include <cstdlib>
 #include <numeric>
@@ -61,9 +62,10 @@ static ArrayRef<uint8_t> getVersion(Ctx &ctx) {
   // Check LLD_VERSION first for ease of testing.
   // You can get consistent output by using the environment variable.
   // This is only for testing.
-  StringRef s = getenv("LLD_VERSION");
-  if (s.empty())
-    s = ctx.saver.save(Twine("Linker: ") + getLLDVersion());
+  std::optional<std::string> env = sys::Process::GetEnv("LLD_VERSION");
+  StringRef s = env && !env->empty()
+                    ? ctx.saver.save(*env)
+                    : ctx.saver.save(Twine("Linker: ") + getLLDVersion());
 
   // +1 to include the terminating '\0'.
   return {(const uint8_t *)s.data(), s.size() + 1};

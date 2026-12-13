@@ -203,9 +203,23 @@ UniqueID file_status::getUniqueID() const {
 
 uint32_t file_status::getLinkCount() const { return fs_st_nlinks; }
 
+// The path the operating system sees: inside a job (Support/Job.h), a relative
+// path is the job's, not the process's.
+static StringRef nativePath(const Twine &Path, SmallVectorImpl<char> &Storage) {
+  JobContext *Job = currentJob();
+  if (!Job || Job->Cwd.empty())
+    return Path.toNullTerminatedStringRef(Storage);
+  Path.toVector(Storage);
+  path::make_absolute(Job->Cwd, Storage);
+  Storage.push_back(0);
+  Storage.pop_back();
+  return StringRef(Storage.data(), Storage.size());
+}
+
 ErrorOr<space_info> disk_space(const Twine &Path) {
   struct STATVFS Vfs;
-  if (::STATVFS(const_cast<char *>(Path.str().c_str()), &Vfs))
+  SmallString<128> Storage;
+  if (::STATVFS(const_cast<char *>(nativePath(Path, Storage).data()), &Vfs))
     return errnoAsErrorCode();
   auto FrSize = STATVFS_F_FRSIZE(Vfs);
   space_info SpaceInfo;
@@ -217,6 +231,11 @@ ErrorOr<space_info> disk_space(const Twine &Path) {
 
 std::error_code current_path(SmallVectorImpl<char> &result) {
   sandbox::violationIfEnabled();
+
+  if (JobContext *Job = currentJob(); Job && !Job->Cwd.empty()) {
+    result.assign(Job->Cwd.begin(), Job->Cwd.end());
+    return std::error_code();
+  }
 
   result.clear();
 
@@ -253,8 +272,11 @@ std::error_code current_path(SmallVectorImpl<char> &result) {
 std::error_code set_current_path(const Twine &path) {
   sandbox::violationIfEnabled();
 
+  if (JobContext *Job = currentJob())
+    return setJobCurrentPath(*Job, path);
+
   SmallString<128> path_storage;
-  StringRef p = path.toNullTerminatedStringRef(path_storage);
+  StringRef p = nativePath(path, path_storage);
 
   if (::chdir(p.begin()) == -1)
     return errnoAsErrorCode();
@@ -265,7 +287,7 @@ std::error_code set_current_path(const Twine &path) {
 std::error_code create_directory(const Twine &path, bool IgnoreExisting,
                                  perms Perms) {
   SmallString<128> path_storage;
-  StringRef p = path.toNullTerminatedStringRef(path_storage);
+  StringRef p = nativePath(path, path_storage);
 
   if (::mkdir(p.begin(), Perms) == -1) {
     if (errno != EEXIST || !IgnoreExisting)
@@ -279,7 +301,8 @@ std::error_code create_symlink(const Twine &to, const Twine &from) {
   // Get arguments.
   SmallString<128> from_storage;
   SmallString<128> to_storage;
-  StringRef f = from.toNullTerminatedStringRef(from_storage);
+  StringRef f = nativePath(from, from_storage);
+  // The link's content, not a path to resolve.
   StringRef t = to.toNullTerminatedStringRef(to_storage);
 
   if (::symlink(t.begin(), f.begin()) == -1)
@@ -299,8 +322,8 @@ std::error_code create_hard_link(const Twine &to, const Twine &from) {
   // Get arguments.
   SmallString<128> from_storage;
   SmallString<128> to_storage;
-  StringRef f = from.toNullTerminatedStringRef(from_storage);
-  StringRef t = to.toNullTerminatedStringRef(to_storage);
+  StringRef f = nativePath(from, from_storage);
+  StringRef t = nativePath(to, to_storage);
 
   if (::link(t.begin(), f.begin()) == -1)
     return errnoAsErrorCode();
@@ -310,7 +333,7 @@ std::error_code create_hard_link(const Twine &to, const Twine &from) {
 
 std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
   SmallString<128> path_storage;
-  StringRef p = path.toNullTerminatedStringRef(path_storage);
+  StringRef p = nativePath(path, path_storage);
 
   struct stat buf;
   if (lstat(p.begin(), &buf) != 0) {
@@ -363,7 +386,8 @@ std::error_code is_local(const Twine &Path, bool &Result) {
   sandbox::violationIfEnabled();
 
   struct STATVFS Vfs;
-  if (::STATVFS(const_cast<char *>(Path.str().c_str()), &Vfs))
+  SmallString<128> Storage;
+  if (::STATVFS(const_cast<char *>(nativePath(Path, Storage).data()), &Vfs))
     return errnoAsErrorCode();
 
   Result = is_local_impl(Vfs);
@@ -385,8 +409,8 @@ std::error_code rename(const Twine &from, const Twine &to) {
   // Get arguments.
   SmallString<128> from_storage;
   SmallString<128> to_storage;
-  StringRef f = from.toNullTerminatedStringRef(from_storage);
-  StringRef t = to.toNullTerminatedStringRef(to_storage);
+  StringRef f = nativePath(from, from_storage);
+  StringRef t = nativePath(to, to_storage);
 
   if (::rename(f.begin(), t.begin()) == -1)
     return errnoAsErrorCode();
@@ -424,7 +448,7 @@ std::error_code access(const Twine &Path, AccessMode Mode) {
   sandbox::violationIfEnabled();
 
   SmallString<128> PathStorage;
-  StringRef P = Path.toNullTerminatedStringRef(PathStorage);
+  StringRef P = nativePath(Path, PathStorage);
 
   if (::access(P.begin(), convertAccessMode(Mode)) == -1)
     return errnoAsErrorCode();
@@ -572,7 +596,7 @@ std::error_code status(const Twine &Path, file_status &Result, bool Follow) {
   sandbox::violationIfEnabled();
 
   SmallString<128> PathStorage;
-  StringRef P = Path.toNullTerminatedStringRef(PathStorage);
+  StringRef P = nativePath(Path, PathStorage);
 
   struct stat Status;
   int StatRet = (Follow ? ::stat : ::lstat)(P.begin(), &Status);
@@ -601,7 +625,7 @@ unsigned getUmask() {
 
 std::error_code setPermissions(const Twine &Path, perms Permissions) {
   SmallString<128> PathStorage;
-  StringRef P = Path.toNullTerminatedStringRef(PathStorage);
+  StringRef P = nativePath(Path, PathStorage);
 
   if (::chmod(P.begin(), Permissions))
     return errnoAsErrorCode();
@@ -738,7 +762,8 @@ std::error_code detail::directory_iterator_construct(detail::DirIterState &it,
   sandbox::violationIfEnabled();
 
   SmallString<128> path_null(path);
-  DIR *directory = ::opendir(path_null.c_str());
+  SmallString<128> Storage;
+  DIR *directory = ::opendir(nativePath(path, Storage).data());
   if (!directory)
     return errnoAsErrorCode();
 
@@ -861,7 +886,7 @@ std::error_code openFile(const Twine &Name, int &ResultFD,
   int OpenFlags = nativeOpenFlags(Disp, Flags, Access);
 
   SmallString<128> Storage;
-  StringRef P = Name.toNullTerminatedStringRef(Storage);
+  StringRef P = nativePath(Name, Storage);
   // Call ::open in a lambda to avoid overload resolution in RetryAfterSignal
   // when open is overloaded, such as in Bionic.
   auto Open = [&]() { return ::open(P.begin(), OpenFlags, Mode); };
@@ -922,7 +947,7 @@ std::error_code openFileForRead(const Twine &Name, int &ResultFD,
   } else {
 #endif
     SmallString<128> Storage;
-    StringRef P = Name.toNullTerminatedStringRef(Storage);
+    StringRef P = nativePath(Name, Storage);
 
     // Use ::realpath to get the real path name
     if (::realpath(P.begin(), Buffer) != nullptr)
@@ -1071,7 +1096,7 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
   }
 
   SmallString<128> Storage;
-  StringRef P = path.toNullTerminatedStringRef(Storage);
+  StringRef P = nativePath(path, Storage);
   char Buffer[PATH_MAX];
   if (::realpath(P.begin(), Buffer) == nullptr)
     return errnoAsErrorCode();
@@ -1083,7 +1108,7 @@ std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
   dest.clear();
 
   SmallString<128> Storage;
-  StringRef P = path.toNullTerminatedStringRef(Storage);
+  StringRef P = nativePath(path, Storage);
 
   // Call ::readlink in a loop, growing the buffer until the result fits. We
   // can't use lstat to get the size ahead of time because it's racy (the
@@ -1123,7 +1148,8 @@ namespace path {
 
 bool home_directory(SmallVectorImpl<char> &result) {
   std::unique_ptr<char[]> Buf;
-  char *RequestedDir = getenv("HOME");
+  std::optional<std::string> Home = Process::GetEnv("HOME");
+  const char *RequestedDir = Home ? Home->c_str() : nullptr;
   if (!RequestedDir) {
     long BufSize = sysconf(_SC_GETPW_R_SIZE_MAX);
     if (BufSize <= 0)
@@ -1177,9 +1203,9 @@ bool user_config_directory(SmallVectorImpl<char> &result) {
 #else
   // XDG_CONFIG_HOME as defined in the XDG Base Directory Specification:
   // http://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
-  if (const char *RequestedDir = getenv("XDG_CONFIG_HOME")) {
-    result.clear();
-    result.append(RequestedDir, RequestedDir + strlen(RequestedDir));
+  if (std::optional<std::string> RequestedDir =
+          Process::GetEnv("XDG_CONFIG_HOME")) {
+    result.assign(RequestedDir->begin(), RequestedDir->end());
     return true;
   }
 #endif
@@ -1199,9 +1225,9 @@ bool cache_directory(SmallVectorImpl<char> &result) {
 #else
   // XDG_CACHE_HOME as defined in the XDG Base Directory Specification:
   // http://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
-  if (const char *RequestedDir = getenv("XDG_CACHE_HOME")) {
-    result.clear();
-    result.append(RequestedDir, RequestedDir + strlen(RequestedDir));
+  if (std::optional<std::string> RequestedDir =
+          Process::GetEnv("XDG_CACHE_HOME")) {
+    result.assign(RequestedDir->begin(), RequestedDir->end());
     return true;
   }
 #endif
@@ -1212,16 +1238,16 @@ bool cache_directory(SmallVectorImpl<char> &result) {
   return true;
 }
 
-static const char *getEnvTempDir() {
+static std::optional<std::string> getEnvTempDir() {
   // Check whether the temporary directory is specified by an environment
   // variable.
   const char *EnvironmentVariables[] = {"TMPDIR", "TMP", "TEMP", "TEMPDIR"};
   for (const char *Env : EnvironmentVariables) {
-    if (const char *Dir = std::getenv(Env))
+    if (std::optional<std::string> Dir = Process::GetEnv(Env))
       return Dir;
   }
 
-  return nullptr;
+  return std::nullopt;
 }
 
 static const char *getDefaultTempDir(bool ErasedOnReboot) {
@@ -1240,8 +1266,8 @@ void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
 
   if (ErasedOnReboot) {
     // There is no env variable for the cache directory.
-    if (const char *RequestedDir = getEnvTempDir()) {
-      Result.append(RequestedDir, RequestedDir + strlen(RequestedDir));
+    if (std::optional<std::string> RequestedDir = getEnvTempDir()) {
+      Result.append(RequestedDir->begin(), RequestedDir->end());
       return;
     }
   }

@@ -63,10 +63,9 @@
 
 using namespace llvm;
 
-// The minimum number of entries of a jump table and its maximum size, which
-// targets set.
-static unsigned MinimumJumpTableEntries = 4;
-static unsigned MaximumJumpTableSize = UINT_MAX;
+/// The minimum number of entries of a jump table (targets override
+/// getMinimumJumpTableEntries()).
+static constexpr unsigned MinimumJumpTableEntries = 4;
 
 /// Minimum jump table density for normal functions.
 static constexpr unsigned JumpTableDensity = 10;
@@ -2020,10 +2019,6 @@ Function *TargetLoweringBase::getSSPStackGuardCheck(
 
 unsigned TargetLoweringBase::getMinimumJumpTableEntries() const {
   return MinimumJumpTableEntries;
-}
-
-void TargetLoweringBase::setMinimumJumpTableEntries(unsigned Val) {
-  MinimumJumpTableEntries = Val;
 }
 
 unsigned TargetLoweringBase::getMinimumJumpTableDensity(bool OptForSize) const {

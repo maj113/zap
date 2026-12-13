@@ -2677,9 +2677,6 @@ protected:
     SchedPreferenceInfo = Pref;
   }
 
-  /// Indicate the minimum number of blocks to generate jump tables.
-  void setMinimumJumpTableEntries(unsigned Val);
-
   /// Indicate the maximum number of entries in jump tables.
   /// Set to zero to generate unlimited jump tables.
   void setMaximumJumpTableSize(unsigned);
@@ -3772,6 +3769,9 @@ private:
   Align PrefLoopAlignment;
   /// The maximum amount of bytes permitted to be emitted for alignment.
   unsigned MaxBytesForAlignment;
+
+  /// The maximum number of entries in a jump table (UINT_MAX: no limit).
+  unsigned MaximumJumpTableSize = UINT_MAX;
 
   /// Size in bits of the maximum atomics size the backend supports.
   /// Accesses larger than this will be expanded by AtomicExpandPass.

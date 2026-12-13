@@ -7,10 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/Parallel.h"
-#include "llvm/ADT/ScopeExit.h"
 #include "llvm/Config/llvm-config.h"
-#include "llvm/Support/ExponentialBackoff.h"
-#include "llvm/Support/Jobserver.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/thread.h"
@@ -36,9 +33,6 @@ namespace {
 class ThreadPoolExecutor {
 public:
   explicit ThreadPoolExecutor(ThreadPoolStrategy S) {
-    if (S.UseJobserver)
-      TheJobserver = JobserverClient::getInstance();
-
     ThreadCount = S.compute_thread_count();
     // Spawn all but one of the threads in another thread as spawning threads
     // can take a while.
@@ -85,13 +79,6 @@ public:
 
   ~ThreadPoolExecutor() { stop(); }
 
-  struct Creator {
-    static void *call() { return new ThreadPoolExecutor(strategy); }
-  };
-  struct Deleter {
-    static void call(void *Ptr) { ((ThreadPoolExecutor *)Ptr)->stop(); }
-  };
-
   struct WorkItem {
     std::function<void()> F;
     std::reference_wrapper<parallel::detail::Latch> L;
@@ -136,52 +123,12 @@ private:
   void work(ThreadPoolStrategy S, unsigned ThreadID) {
     threadIndex = ThreadID;
     S.apply_thread_strategy(ThreadID);
-    // Note on jobserver deadlock avoidance:
-    // GNU Make grants each invoked process one implicit job slot. Our
-    // JobserverClient models this by returning an implicit JobSlot on the
-    // first successful tryAcquire() in a process. This guarantees forward
-    // progress without requiring a dedicated "always-on" thread here.
-
     while (true) {
-      if (TheJobserver) {
-        // Jobserver-mode scheduling:
-        // - Acquire one job slot (with exponential backoff to avoid busy-wait).
-        // - While holding the slot, drain and run tasks from the local queue.
-        // - Release the slot when the queue is empty or when shutting down.
-        // Rationale: Holding a slot amortizes acquire/release overhead over
-        // multiple tasks and avoids requeue/yield churn, while still enforcing
-        // the jobserver’s global concurrency limit. With K available slots,
-        // up to K workers run tasks in parallel; within each worker tasks run
-        // sequentially until the local queue is empty.
-        ExponentialBackoff Backoff(std::chrono::hours(24));
-        JobSlot Slot;
-        do {
-          if (Stop)
-            return;
-          Slot = TheJobserver->tryAcquire();
-          if (Slot.isValid())
-            break;
-        } while (Backoff.waitForNextAttempt());
-
-        llvm::scope_exit SlotReleaser(
-            [&] { TheJobserver->release(std::move(Slot)); });
-
-        while (true) {
-          std::unique_lock<std::mutex> Lock(Mutex);
-          Cond.wait(Lock, [&] { return Stop || !WorkStack.empty(); });
-          if (Stop && WorkStack.empty())
-            return;
-          if (WorkStack.empty())
-            break;
-          popAndRun(Lock);
-        }
-      } else {
-        std::unique_lock<std::mutex> Lock(Mutex);
-        Cond.wait(Lock, [&] { return Stop || !WorkStack.empty(); });
-        if (Stop)
-          break;
-        popAndRun(Lock);
-      }
+      std::unique_lock<std::mutex> Lock(Mutex);
+      Cond.wait(Lock, [&] { return Stop || !WorkStack.empty(); });
+      if (Stop)
+        break;
+      popAndRun(Lock);
     }
   }
 
@@ -192,8 +139,57 @@ private:
   std::promise<void> ThreadsCreated;
   std::vector<llvm::thread> Threads;
   unsigned ThreadCount;
+};
+} // namespace
 
-  JobserverClient *TheJobserver = nullptr;
+namespace {
+/// The default executor follows parallel::strategy. A worker process runs many
+/// jobs (Support/Job.h), and a job may ask for another thread count than the
+/// job before it: the executor is then rebuilt, before the job's first parallel
+/// work (a job sets its strategy before it starts any).
+class DefaultExecutor {
+public:
+  ThreadPoolExecutor *get() {
+    ThreadPoolExecutor *E = Exec.load(std::memory_order_acquire);
+    if (E && sameStrategy())
+      return E;
+    std::lock_guard<std::mutex> Lock(Mutex);
+    E = Exec.load(std::memory_order_relaxed);
+    if (E && sameStrategy())
+      return E;
+    assert(threadIndex == UINT_MAX &&
+           "the thread strategy changed inside parallel work");
+    delete E; // Stops and joins its threads.
+    Built = strategy;
+    E = new ThreadPoolExecutor(strategy);
+    Exec.store(E, std::memory_order_release);
+    return E;
+  }
+
+  void stop() {
+    if (ThreadPoolExecutor *E = Exec.load())
+      E->stop();
+  }
+
+  ~DefaultExecutor() { delete Exec.load(); }
+
+  struct Creator {
+    static void *call() { return new DefaultExecutor; }
+  };
+  struct Deleter {
+    static void call(void *Ptr) { ((DefaultExecutor *)Ptr)->stop(); }
+  };
+
+private:
+  bool sameStrategy() const {
+    return Built.ThreadsRequested == strategy.ThreadsRequested &&
+           Built.UseHyperThreads == strategy.UseHyperThreads &&
+           Built.Limit == strategy.Limit;
+  }
+
+  std::mutex Mutex;
+  std::atomic<ThreadPoolExecutor *> Exec{nullptr};
+  ThreadPoolStrategy Built; // The strategy Exec was built with.
 };
 } // namespace
 
@@ -203,18 +199,18 @@ static ThreadPoolExecutor *getDefaultExecutor() {
   // llvm_shutdown() on Windows. This is important to avoid various race
   // conditions at process exit that can cause crashes or deadlocks.
 
-  static ManagedStatic<ThreadPoolExecutor, ThreadPoolExecutor::Creator,
-                       ThreadPoolExecutor::Deleter>
+  static ManagedStatic<DefaultExecutor, DefaultExecutor::Creator,
+                       DefaultExecutor::Deleter>
       ManagedExec;
-  static std::unique_ptr<ThreadPoolExecutor> Exec(&(*ManagedExec));
-  return Exec.get();
+  static std::unique_ptr<DefaultExecutor> Exec(&(*ManagedExec));
+  return Exec->get();
 #else
   // ManagedStatic is not desired on other platforms. When `Exec` is destroyed
   // by llvm_shutdown(), worker threads will clean up and invoke TLS
   // destructors. This can lead to race conditions if other threads attempt to
   // access TLS objects that have already been destroyed.
-  static ThreadPoolExecutor Exec(strategy);
-  return &Exec;
+  static DefaultExecutor Exec;
+  return Exec.get();
 #endif
 }
 

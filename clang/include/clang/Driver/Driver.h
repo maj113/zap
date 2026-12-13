@@ -27,6 +27,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
 
@@ -466,7 +467,7 @@ public:
       return false;
     if (CS != CommandStatus::Crash)
       Diags.Report(diag::err_drv_force_crash)
-          << !::getenv("FORCE_CLANG_DIAGNOSTICS_CRASH");
+          << !llvm::sys::Process::GetEnv("FORCE_CLANG_DIAGNOSTICS_CRASH");
     // Hack to ensure that diagnostic notes get emitted.
     Diags.setLastDiagnosticIgnored(false);
     generateCompilationDiagnostics(C, FailingCommand, AdditionalInformation,

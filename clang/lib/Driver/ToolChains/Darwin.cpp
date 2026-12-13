@@ -18,9 +18,10 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/Triple.h"
-#include <cstdlib> // ::getenv
+#include <cstdlib> // ::free
 
 #ifdef CLANG_USE_XCSELECT
 #include <xcselect.h> // ::xcselect_host_sdk_path
@@ -1860,8 +1861,8 @@ getDeploymentTargetFromEnvironmentVariables(const Driver &TheDriver,
   };
   std::string Targets[std::size(EnvVars)];
   for (const auto &I : llvm::enumerate(llvm::ArrayRef(EnvVars))) {
-    if (char *Env = ::getenv(I.value()))
-      Targets[I.index()] = Env;
+    if (std::optional<std::string> Env = llvm::sys::Process::GetEnv(I.value()))
+      Targets[I.index()] = std::move(*Env);
   }
 
   // Allow conflicts among OSX and iOS for historical reasons, but choose the
@@ -2081,13 +2082,14 @@ void Darwin::AddDeploymentTarget(DerivedArgList &Args) const {
     // Warn if the path does not exist.
     if (!getVFS().exists(A->getValue()))
       getDriver().Diag(clang::diag::warn_missing_sysroot) << A->getValue();
-  } else if (const char *env = ::getenv("SDKROOT")) {
+  } else if (std::optional<std::string> env =
+                 llvm::sys::Process::GetEnv("SDKROOT")) {
     // We only use this value as the default if it is an absolute path,
     // exists, and it is not the root path.
-    if (llvm::sys::path::is_absolute(env) && getVFS().exists(env) &&
-        StringRef(env) != "/") {
+    if (llvm::sys::path::is_absolute(*env) && getVFS().exists(*env) &&
+        *env != "/") {
       Args.append(Args.MakeSeparateArg(
-          nullptr, Opts.getOption(options::OPT_isysroot), env));
+          nullptr, Opts.getOption(options::OPT_isysroot), *env));
     }
   } else {
     TryXcselect = !Args.hasArg(options::OPT__sysroot_EQ) &&
@@ -3016,14 +3018,16 @@ ToolChain::UnwindTableLevel MachO::getDefaultUnwindTableLevel(const ArgList &Arg
 }
 
 bool MachO::UseDwarfDebugFlags() const {
-  if (const char *S = ::getenv("RC_DEBUG_OPTIONS"))
-    return S[0] != '\0';
+  if (std::optional<std::string> S =
+          llvm::sys::Process::GetEnv("RC_DEBUG_OPTIONS"))
+    return !S->empty();
   return false;
 }
 
 std::string MachO::GetGlobalDebugPathRemapping() const {
-  if (const char *S = ::getenv("RC_DEBUG_PREFIX_MAP"))
-    return S;
+  if (std::optional<std::string> S =
+          llvm::sys::Process::GetEnv("RC_DEBUG_PREFIX_MAP"))
+    return std::move(*S);
   return {};
 }
 

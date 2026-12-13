@@ -21,6 +21,7 @@
 #include "lld/Common/Filesystem.h"
 #include "lld/Common/Version.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/Magic.h"
@@ -34,6 +35,7 @@
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Parallel.h"
@@ -80,8 +82,13 @@ uint64_t coff::errCount(COFFLinkerContext &ctx) { return ctx.e.errorCount; }
 namespace lld::coff {
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
           llvm::raw_ostream &stderrOS) {
-  // The context is never freed: the process exits through exitLld().
+  // A one-shot process exits through exitLld() without freeing the context; a
+  // process that runs more jobs (Support/Job.h) frees it.
   auto *ctx = new COFFLinkerContext;
+  llvm::scope_exit freeContext([ctx] {
+    if (sys::jobFreesMemory())
+      delete ctx;
+  });
 
   ctx->e.initialize(stdoutOS, stderrOS);
   ctx->e.logName = args::getFilenameWithoutExe(args[0]);
@@ -1316,8 +1323,8 @@ std::optional<std::string> getReproduceFile(const opt::InputArgList &args) {
 
   // This is intentionally not guarded by OPT_lldignoreenv since writing
   // a repro tar file doesn't affect the main output.
-  if (auto *path = getenv("LLD_REPRODUCE"))
-    return std::string(path);
+  if (std::optional<std::string> path = Process::GetEnv("LLD_REPRODUCE"))
+    return path;
 
   return std::nullopt;
 }

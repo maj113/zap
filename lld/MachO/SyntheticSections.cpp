@@ -951,6 +951,7 @@ void StubHelperSection::setUp() {
 
 LLVM_NO_DESTROY llvm::DenseMap<llvm::CachedHashStringRef, ConcatInputSection *>
     ObjCSelRefsHelper::methnameToSelref;
+void ObjCSelRefsHelper::cleanup() { methnameToSelref.clear(); }
 void ObjCSelRefsHelper::initialize() {
   // Do not fold selrefs without ICF.
   if (config->icfLevel == ICFLevel::none)

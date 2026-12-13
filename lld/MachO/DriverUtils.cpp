@@ -220,6 +220,8 @@ std::optional<StringRef> macho::resolveDylibPath(StringRef dylibPath) {
 LLVM_NO_DESTROY static DenseMap<CachedHashStringRef, DylibFile *>
     loadedDylibs;
 
+void macho::resetLoadedDylibs() { loadedDylibs.clear(); }
+
 static StringRef realPathIfDifferent(StringRef path) {
   SmallString<128> realPathBuf;
   if (fs::real_path(path, realPathBuf))

@@ -25,6 +25,7 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
+#include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdio>
@@ -467,14 +468,16 @@ void IdentifierTable::PrintStats() const {
       MaxIdentifierLength = IdLen;
   }
 
-  fprintf(stderr, "\n*** Identifier Table Stats:\n");
-  fprintf(stderr, "# Identifiers:   %d\n", NumIdentifiers);
-  fprintf(stderr, "# Empty Buckets: %d\n", NumEmptyBuckets);
-  fprintf(stderr, "Hash density (#identifiers per bucket): %f\n",
-          NumIdentifiers/(double)NumBuckets);
-  fprintf(stderr, "Ave identifier length: %f\n",
-          (AverageIdentifierSize/(double)NumIdentifiers));
-  fprintf(stderr, "Max identifier length: %d\n", MaxIdentifierLength);
+  llvm::errs() << "\n*** Identifier Table Stats:\n";
+  llvm::errs() << llvm::format("# Identifiers:   %d\n", NumIdentifiers);
+  llvm::errs() << llvm::format("# Empty Buckets: %d\n", NumEmptyBuckets);
+  llvm::errs() << llvm::format("Hash density (#identifiers per bucket): %f\n",
+                               NumIdentifiers / (double)NumBuckets);
+  llvm::errs() << llvm::format(
+      "Ave identifier length: %f\n",
+      (AverageIdentifierSize / (double)NumIdentifiers));
+  llvm::errs() << llvm::format("Max identifier length: %d\n",
+                               MaxIdentifierLength);
 
   // Compute statistics about the memory allocated for identifiers.
   HashTable.getAllocator().PrintStats();

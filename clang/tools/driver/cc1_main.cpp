@@ -38,6 +38,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/IOSandbox.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
@@ -218,6 +219,12 @@ int cc1_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
   auto Invocation = std::make_shared<CompilerInvocation>();
   bool Success =
       CompilerInvocation::CreateFromArgs(*Invocation, Argv, Diags, Argv0);
+  // -disable-free leaks the job's memory for a process that exits after it; a
+  // process that runs more jobs (Support/Job.h) frees it.
+  if (llvm::sys::jobFreesMemory()) {
+    Invocation->getFrontendOpts().DisableFree = false;
+    Invocation->getCodeGenOpts().DisableFree = false;
+  }
 
   auto Clang = std::make_unique<CompilerInstance>(std::move(Invocation),
                                                   std::move(PCHOps));

@@ -44,6 +44,7 @@
 #include "lld/Common/Strings.h"
 #include "lld/Common/Version.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -55,9 +56,11 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/GlobPattern.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/TarWriter.h"
 #include "llvm/Support/TargetSelect.h"
@@ -119,8 +122,13 @@ namespace lld {
 namespace elf {
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
           llvm::raw_ostream &stderrOS) {
-  // The context is never freed: the process exits through exitLld().
+  // A one-shot process exits through exitLld() without freeing the context; a
+  // process that runs more jobs (Support/Job.h) frees it.
   auto *context = new Ctx;
+  llvm::scope_exit freeContext([context] {
+    if (sys::jobFreesMemory())
+      delete context;
+  });
   Ctx &ctx = *context;
   LinkerScript script(ctx);
   ctx.e.initialize(stdoutOS, stderrOS);
@@ -344,10 +352,11 @@ static void checkOptions(Ctx &ctx) {
     ErrAlways(ctx) << "-z force-ibt may not be used with -z retpolineplt";
 }
 
-static const char *getReproduceOption(opt::InputArgList &args) {
+static std::optional<std::string>
+getReproduceOption(opt::InputArgList &args) {
   if (auto *arg = args.getLastArg(OPT_reproduce))
-    return arg->getValue();
-  return getenv("LLD_REPRODUCE");
+    return std::string(arg->getValue());
+  return sys::Process::GetEnv("LLD_REPRODUCE");
 }
 
 static bool hasZOption(opt::InputArgList &args, StringRef key) {
@@ -527,11 +536,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (args.hasArg(OPT_v) || args.hasArg(OPT_version))
     Msg(ctx) << getLLDVersion() << " (compatible with GNU linkers)";
 
-  if (const char *path = getReproduceOption(args); !ctx.inDynDbgLink && path) {
+  if (std::optional<std::string> path = getReproduceOption(args);
+      !ctx.inDynDbgLink && path) {
     // Note that --reproduce is a debug option so you can ignore it
     // if you are trying to understand the whole picture of the code.
     Expected<std::unique_ptr<TarWriter>> errOrWriter =
-        TarWriter::create(path, path::stem(path));
+        TarWriter::create(*path, path::stem(*path));
     if (errOrWriter) {
       ctx.tar = std::move(*errOrWriter);
       ctx.tar->append("response.txt", createResponseFile(args));

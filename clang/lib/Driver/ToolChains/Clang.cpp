@@ -773,9 +773,10 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_ffile_reproducible,
                   options::OPT_fno_file_reproducible);
 
-  if (const char *Epoch = std::getenv("SOURCE_DATE_EPOCH")) {
+  if (std::optional<std::string> Epoch =
+          llvm::sys::Process::GetEnv("SOURCE_DATE_EPOCH")) {
     CmdArgs.push_back("-source-date-epoch");
-    CmdArgs.push_back(Args.MakeArgString(Epoch));
+    CmdArgs.push_back(Args.MakeArgString(*Epoch));
   }
 
   Args.addOptInFlag(CmdArgs, options::OPT_fdefine_target_os_macros,
@@ -1506,9 +1507,10 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
       C.getDriver().embedBitcodeMarkerOnly())
     Args.AddLastArg(CmdArgs, options::OPT_fembed_bitcode_EQ);
 
-  if (const char *AsSecureLogFile = getenv("AS_SECURE_LOG_FILE")) {
+  if (std::optional<std::string> AsSecureLogFile =
+          llvm::sys::Process::GetEnv("AS_SECURE_LOG_FILE")) {
     CmdArgs.push_back("-as-secure-log-file");
-    CmdArgs.push_back(Args.MakeArgString(AsSecureLogFile));
+    CmdArgs.push_back(Args.MakeArgString(*AsSecureLogFile));
   }
 }
 
@@ -2355,10 +2357,10 @@ static void RenderBuiltinOptions(const ToolChain &TC, const llvm::Triple &T,
 }
 
 bool Driver::getDefaultModuleCachePath(SmallVectorImpl<char> &Result) {
-  if (const char *Str = std::getenv("CLANG_MODULE_CACHE_PATH")) {
-    Twine Path{Str};
-    Path.toVector(Result);
-    return Path.getSingleStringRef() != "";
+  if (std::optional<std::string> Str =
+          llvm::sys::Process::GetEnv("CLANG_MODULE_CACHE_PATH")) {
+    Result.append(Str->begin(), Str->end());
+    return !Str->empty();
   }
   if (llvm::sys::path::cache_directory(Result)) {
     llvm::sys::path::append(Result, "clang");

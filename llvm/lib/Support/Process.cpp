@@ -15,9 +15,13 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Config/config.h"
 #include "llvm/Config/llvm-config.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Job.h"
+#include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <optional>
 #include <stdlib.h> // for _Exit
@@ -118,6 +122,44 @@ bool Process::AreCoreFilesPrevented() { return coreFilesPrevented; }
     ExitNoCleanup(RetCode);
   else
     exitWithCleanup(RetCode);
+}
+
+static JobContext *TheJob;
+
+JobContext *sys::currentJob() { return TheJob; }
+
+void sys::beginJob(JobContext &Job) {
+  TheJob = &Job;
+  resetBackendOptions();
+  parallel::strategy = ThreadPoolStrategy();
+}
+
+void sys::endJob() {
+  if (TheJob->Out)
+    TheJob->Out->flush();
+  if (TheJob->Err)
+    TheJob->Err->flush();
+  TheJob = nullptr;
+}
+
+// Process::GetEnv inside a job: the variable from the job's environment.
+// Windows compares names without case, as its own environment does.
+static std::optional<std::string> getJobEnv(const char *const *Env,
+                                            StringRef Name) {
+  for (; *Env; ++Env) {
+    StringRef Var(*Env);
+    // From 1: Windows' per-drive directory variables start with '='.
+    size_t Eq = Var.find('=', 1);
+    if (Eq == StringRef::npos)
+      continue;
+#ifdef _WIN32
+    if (Var.take_front(Eq).equals_insensitive(Name))
+#else
+    if (Var.take_front(Eq) == Name)
+#endif
+      return Var.drop_front(Eq + 1).str();
+  }
+  return std::nullopt;
 }
 
 // Include the platform-specific parts of this class.

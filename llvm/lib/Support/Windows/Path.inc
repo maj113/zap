@@ -18,6 +18,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/IOSandbox.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/WindowsError.h"
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -128,10 +129,16 @@ std::error_code widenPath(const Twine &Path8, SmallVectorImpl<wchar_t> &Path16,
   if (Path8Str.starts_with("//?/"))
     llvm::sys::path::native(Path8Str, path::Style::windows_backslash);
 
+  bool IsAbsolute = llvm::sys::path::is_absolute(Path8Str);
+  // Inside a job, a relative path is the job's, not the process's.
+  if (JobContext *Job = currentJob(); !IsAbsolute && Job && !Job->Cwd.empty()) {
+    llvm::sys::path::make_absolute(Job->Cwd, Path8Str);
+    IsAbsolute = true;
+  }
+
   if (std::error_code EC = UTF8ToUTF16(Path8Str, Path16))
     return EC;
 
-  const bool IsAbsolute = llvm::sys::path::is_absolute(Path8);
   size_t CurPathLen;
   if (IsAbsolute)
     CurPathLen = 0; // No contribution from current_path needed.
@@ -298,6 +305,11 @@ uint32_t file_status::getLinkCount() const { return NumLinks; }
 std::error_code current_path(SmallVectorImpl<char> &result) {
   sandbox::violationIfEnabled();
 
+  if (JobContext *Job = currentJob(); Job && !Job->Cwd.empty()) {
+    result.assign(Job->Cwd.begin(), Job->Cwd.end());
+    return std::error_code();
+  }
+
   SmallVector<wchar_t, MAX_PATH> cur_path;
   DWORD len = MAX_PATH;
 
@@ -327,6 +339,9 @@ std::error_code current_path(SmallVectorImpl<char> &result) {
 
 std::error_code set_current_path(const Twine &path) {
   sandbox::violationIfEnabled();
+
+  if (JobContext *Job = currentJob())
+    return setJobCurrentPath(*Job, path);
 
   // Convert to utf-16.
   SmallVector<wchar_t, 128> wide_path;
@@ -1981,24 +1996,16 @@ std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
 } // end namespace fs
 
 namespace path {
-static bool getTempDirEnvVar(const wchar_t *Var, SmallVectorImpl<char> &Res) {
-  SmallVector<wchar_t, 1024> Buf;
-  size_t Size = 1024;
-  do {
-    Buf.resize_for_overwrite(Size);
-    Size = GetEnvironmentVariableW(Var, Buf.data(), Buf.size());
-    if (Size == 0)
-      return false;
-
-    // Try again with larger buffer.
-  } while (Size > Buf.size());
-  Buf.truncate(Size);
-
-  return !windows::UTF16ToUTF8(Buf.data(), Size, Res);
+static bool getTempDirEnvVar(const char *Var, SmallVectorImpl<char> &Res) {
+  std::optional<std::string> Value = Process::GetEnv(Var);
+  if (!Value || Value->empty())
+    return false;
+  Res.assign(Value->begin(), Value->end());
+  return true;
 }
 
 static bool getTempDirEnvVar(SmallVectorImpl<char> &Res) {
-  const wchar_t *EnvironmentVariables[] = {L"TMP", L"TEMP", L"USERPROFILE"};
+  const char *EnvironmentVariables[] = {"TMP", "TEMP", "USERPROFILE"};
   for (auto *Env : EnvironmentVariables) {
     if (getTempDirEnvVar(Env, Res))
       return true;
@@ -2008,8 +2015,7 @@ static bool getTempDirEnvVar(SmallVectorImpl<char> &Res) {
 
 // The known folders from the environment Windows sets up for every process
 // (SHGetKnownFolderPath would load shell32 and its dependencies).
-static bool getFolderEnvVar(const wchar_t *Var,
-                            SmallVectorImpl<char> &Result) {
+static bool getFolderEnvVar(const char *Var, SmallVectorImpl<char> &Result) {
   Result.clear();
   if (!getTempDirEnvVar(Var, Result))
     return false;
@@ -2018,17 +2024,17 @@ static bool getFolderEnvVar(const wchar_t *Var,
 }
 
 bool home_directory(SmallVectorImpl<char> &result) {
-  return getFolderEnvVar(L"USERPROFILE", result);
+  return getFolderEnvVar("USERPROFILE", result);
 }
 
 bool user_config_directory(SmallVectorImpl<char> &result) {
   // Either local or roaming appdata may be suitable in some cases, depending
   // on the data. Local is more conservative, Roaming may not always be correct.
-  return getFolderEnvVar(L"LOCALAPPDATA", result);
+  return getFolderEnvVar("LOCALAPPDATA", result);
 }
 
 bool cache_directory(SmallVectorImpl<char> &result) {
-  return getFolderEnvVar(L"LOCALAPPDATA", result);
+  return getFolderEnvVar("LOCALAPPDATA", result);
 }
 
 void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
