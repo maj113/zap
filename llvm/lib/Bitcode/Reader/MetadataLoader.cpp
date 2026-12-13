@@ -233,22 +233,7 @@ public:
   DistinctMDOperandPlaceholder &getPlaceholderOp(unsigned ID);
   void flush(BitcodeReaderMetadataList &MetadataList);
 
-  /// Return the list of temporaries nodes in the queue, these need to be
-  /// loaded before we can flush the queue.
-  void getTemporaries(BitcodeReaderMetadataList &MetadataList,
-                      DenseSet<unsigned> &Temporaries) {
-    for (auto &PH : PHs) {
-      auto ID = PH.getID();
-      auto *MD = MetadataList.lookup(ID);
-      if (!MD) {
-        Temporaries.insert(ID);
-        continue;
-      }
-      auto *N = dyn_cast_or_null<MDNode>(MD);
-      if (N && N->isTemporary())
-        Temporaries.insert(ID);
-    }
-  }
+
 };
 
 } // end anonymous namespace
@@ -285,45 +270,6 @@ class MetadataLoader::MetadataLoaderImpl {
   Module &TheModule;
   MetadataLoaderCallbacks Callbacks;
 
-  /// Cursor associated with the lazy-loading of Metadata. This is the easy way
-  /// to keep around the right "context" (Abbrev list) to be able to jump in
-  /// the middle of the metadata block and load any record.
-  BitstreamCursor IndexCursor;
-
-  /// Index that keeps track of MDString values.
-  std::vector<StringRef> MDStringRef;
-
-  /// On-demand loading of a single MDString. Requires the index above to be
-  /// populated.
-  MDString *lazyLoadOneMDString(unsigned Idx);
-
-  /// Index that keeps track of where to find a metadata record in the stream.
-  std::vector<uint64_t> GlobalMetadataBitPosIndex;
-
-  /// Cursor position of the start of the global decl attachments, to enable
-  /// loading using the index built for lazy loading, instead of forward
-  /// references.
-  uint64_t GlobalDeclAttachmentPos = 0;
-
-#ifndef NDEBUG
-  /// Baisic correctness check that we end up parsing all of the global decl
-  /// attachments.
-  unsigned NumGlobalDeclAttachSkipped = 0;
-  unsigned NumGlobalDeclAttachParsed = 0;
-#endif
-
-  /// Load the global decl attachments, using the index built for lazy loading.
-  Expected<bool> loadGlobalDeclAttachments();
-
-  /// Populate the index above to enable lazily loading of metadata, and load
-  /// the named metadata as well as the transitively referenced global
-  /// Metadata.
-  Expected<bool> lazyLoadModuleMetadataBlock();
-
-  /// On-demand loading of a single metadata. Requires the index above to be
-  /// populated.
-  void lazyLoadOneMetadata(unsigned Idx, PlaceholderQueue &Placeholders);
-
   /// retainedNodes of these subprograms should be cleaned up from incorrectly
   /// scoped local types.
   /// See \ref DISubprogram::cleanupRetainedNodes.
@@ -334,9 +280,6 @@ class MetadataLoader::MetadataLoaderImpl {
 
   /// Map DILocalScope to the enclosing DISubprogram, if any.
   DenseMap<DILocalScope *, DISubprogram *> ParentSubprogram;
-
-  /// True if metadata is being parsed for a module being ThinLTO imported.
-  bool IsImporting = false;
 
   Error parseOneMetadata(SmallVectorImpl<uint64_t> &Record, unsigned Code,
                          PlaceholderQueue &Placeholders, StringRef Blob,
@@ -448,29 +391,16 @@ class MetadataLoader::MetadataLoaderImpl {
 public:
   MetadataLoaderImpl(BitstreamCursor &Stream, Module &TheModule,
                      BitcodeReaderValueList &ValueList,
-                     MetadataLoaderCallbacks Callbacks, bool IsImporting)
+                     MetadataLoaderCallbacks Callbacks)
       : MetadataList(TheModule.getContext(), Stream.SizeInBytes()),
         ValueList(ValueList), Stream(Stream), Context(TheModule.getContext()),
-        TheModule(TheModule), Callbacks(std::move(Callbacks)),
-        IsImporting(IsImporting) {}
+        TheModule(TheModule), Callbacks(std::move(Callbacks)) {}
 
   Error parseMetadata(bool ModuleLevel);
 
   bool hasFwdRefs() const { return MetadataList.hasFwdRefs(); }
 
   Metadata *getMetadataFwdRefOrLoad(unsigned ID) {
-    if (ID < MDStringRef.size())
-      return lazyLoadOneMDString(ID);
-    if (auto *MD = MetadataList.lookup(ID))
-      return MD;
-    // If lazy-loading is enabled, we try recursively to load the operand
-    // instead of creating a temporary.
-    if (ID < (MDStringRef.size() + GlobalMetadataBitPosIndex.size())) {
-      PlaceholderQueue Placeholders;
-      lazyLoadOneMetadata(ID, Placeholders);
-      resolveLoadedMetadata(Placeholders);
-      return MetadataList.lookup(ID);
-    }
     return MetadataList.getMetadataFwdRef(ID);
   }
 
@@ -483,279 +413,6 @@ public:
   unsigned size() const { return MetadataList.size(); }
   void shrinkTo(unsigned N) { MetadataList.shrinkTo(N); }
 };
-
-Expected<bool>
-MetadataLoader::MetadataLoaderImpl::lazyLoadModuleMetadataBlock() {
-  IndexCursor = Stream;
-  SmallVector<uint64_t, 64> Record;
-  GlobalDeclAttachmentPos = 0;
-  // Get the abbrevs, and preload record positions to make them lazy-loadable.
-  while (true) {
-    uint64_t SavedPos = IndexCursor.GetCurrentBitNo();
-    BitstreamEntry Entry;
-    if (Error E =
-            IndexCursor
-                .advanceSkippingSubblocks(BitstreamCursor::AF_DontPopBlockAtEnd)
-                .moveInto(Entry))
-      return std::move(E);
-
-    switch (Entry.Kind) {
-    case BitstreamEntry::SubBlock: // Handled for us already.
-    case BitstreamEntry::Error:
-      return error("Malformed block");
-    case BitstreamEntry::EndBlock: {
-      return true;
-    }
-    case BitstreamEntry::Record: {
-      // The interesting case.
-      uint64_t CurrentPos = IndexCursor.GetCurrentBitNo();
-      unsigned Code;
-      if (Error E = IndexCursor.skipRecord(Entry.ID).moveInto(Code))
-        return std::move(E);
-      switch (Code) {
-      case bitc::METADATA_STRINGS: {
-        // Rewind and parse the strings.
-        if (Error Err = IndexCursor.JumpToBit(CurrentPos))
-          return std::move(Err);
-        StringRef Blob;
-        Record.clear();
-        if (Expected<unsigned> MaybeRecord =
-                IndexCursor.readRecord(Entry.ID, Record, &Blob))
-          ;
-        else
-          return MaybeRecord.takeError();
-        unsigned NumStrings = Record[0];
-        MDStringRef.reserve(NumStrings);
-        auto IndexNextMDString = [&](StringRef Str) {
-          MDStringRef.push_back(Str);
-        };
-        if (auto Err = parseMetadataStrings(Record, Blob, IndexNextMDString))
-          return std::move(Err);
-        break;
-      }
-      case bitc::METADATA_INDEX_OFFSET: {
-        // This is the offset to the index, when we see this we skip all the
-        // records and load only an index to these.
-        if (Error Err = IndexCursor.JumpToBit(CurrentPos))
-          return std::move(Err);
-        Record.clear();
-        if (Expected<unsigned> MaybeRecord =
-                IndexCursor.readRecord(Entry.ID, Record))
-          ;
-        else
-          return MaybeRecord.takeError();
-        if (Record.size() != 2)
-          return error("Invalid record");
-        auto Offset = Record[0] + (Record[1] << 32);
-        auto BeginPos = IndexCursor.GetCurrentBitNo();
-        if (Error Err = IndexCursor.JumpToBit(BeginPos + Offset))
-          return std::move(Err);
-        Expected<BitstreamEntry> MaybeEntry =
-            IndexCursor.advanceSkippingSubblocks(
-                BitstreamCursor::AF_DontPopBlockAtEnd);
-        if (!MaybeEntry)
-          return MaybeEntry.takeError();
-        Entry = MaybeEntry.get();
-        assert(Entry.Kind == BitstreamEntry::Record &&
-               "Corrupted bitcode: Expected `Record` when trying to find the "
-               "Metadata index");
-        Record.clear();
-        if (Expected<unsigned> MaybeCode =
-                IndexCursor.readRecord(Entry.ID, Record))
-          assert(MaybeCode.get() == bitc::METADATA_INDEX &&
-                 "Corrupted bitcode: Expected `METADATA_INDEX` when trying to "
-                 "find the Metadata index");
-        else
-          return MaybeCode.takeError();
-        // Delta unpack
-        auto CurrentValue = BeginPos;
-        GlobalMetadataBitPosIndex.reserve(Record.size());
-        for (auto &Elt : Record) {
-          CurrentValue += Elt;
-          GlobalMetadataBitPosIndex.push_back(CurrentValue);
-        }
-        break;
-      }
-      case bitc::METADATA_INDEX:
-        // We don't expect to get there, the Index is loaded when we encounter
-        // the offset.
-        return error("Corrupted Metadata block");
-      case bitc::METADATA_NAME: {
-        // Named metadata need to be materialized now and aren't deferred.
-        if (Error Err = IndexCursor.JumpToBit(CurrentPos))
-          return std::move(Err);
-        Record.clear();
-
-        unsigned Code;
-        if (Expected<unsigned> MaybeCode =
-                IndexCursor.readRecord(Entry.ID, Record)) {
-          Code = MaybeCode.get();
-          assert(Code == bitc::METADATA_NAME);
-        } else
-          return MaybeCode.takeError();
-
-        // Read name of the named metadata.
-        SmallString<8> Name(Record.begin(), Record.end());
-        if (Expected<unsigned> MaybeCode = IndexCursor.ReadCode())
-          Code = MaybeCode.get();
-        else
-          return MaybeCode.takeError();
-
-        // Named Metadata comes in two parts, we expect the name to be followed
-        // by the node
-        Record.clear();
-        if (Expected<unsigned> MaybeNextBitCode =
-                IndexCursor.readRecord(Code, Record))
-          assert(MaybeNextBitCode.get() == bitc::METADATA_NAMED_NODE);
-        else
-          return MaybeNextBitCode.takeError();
-
-        // Read named metadata elements.
-        unsigned Size = Record.size();
-        NamedMDNode *NMD = TheModule.getOrInsertNamedMetadata(Name);
-        for (unsigned i = 0; i != Size; ++i) {
-          // FIXME: We could use a placeholder here, however NamedMDNode are
-          // taking MDNode as operand and not using the Metadata infrastructure.
-          // It is acknowledged by 'TODO: Inherit from Metadata' in the
-          // NamedMDNode class definition.
-          MDNode *MD = MetadataList.getMDNodeFwdRefOrNull(Record[i]);
-          assert(MD && "Invalid metadata: expect fwd ref to MDNode");
-          NMD->addOperand(MD);
-        }
-        break;
-      }
-      case bitc::METADATA_GLOBAL_DECL_ATTACHMENT: {
-        if (!GlobalDeclAttachmentPos)
-          GlobalDeclAttachmentPos = SavedPos;
-#ifndef NDEBUG
-        NumGlobalDeclAttachSkipped++;
-#endif
-        break;
-      }
-      case bitc::METADATA_KIND:
-      case bitc::METADATA_VALUE:
-      case bitc::METADATA_DISTINCT_NODE:
-      case bitc::METADATA_NODE:
-      case bitc::METADATA_LOCATION:
-      case bitc::METADATA_GENERIC_DEBUG:
-      case bitc::METADATA_SUBRANGE:
-      case bitc::METADATA_ENUMERATOR:
-      case bitc::METADATA_BASIC_TYPE:
-      case bitc::METADATA_STRING_TYPE:
-      case bitc::METADATA_DERIVED_TYPE:
-      case bitc::METADATA_COMPOSITE_TYPE:
-      case bitc::METADATA_SUBROUTINE_TYPE:
-      case bitc::METADATA_MODULE:
-      case bitc::METADATA_FILE:
-      case bitc::METADATA_COMPILE_UNIT:
-      case bitc::METADATA_SUBPROGRAM:
-      case bitc::METADATA_LEXICAL_BLOCK:
-      case bitc::METADATA_LEXICAL_BLOCK_FILE:
-      case bitc::METADATA_NAMESPACE:
-      case bitc::METADATA_COMMON_BLOCK:
-      case bitc::METADATA_MACRO:
-      case bitc::METADATA_MACRO_FILE:
-      case bitc::METADATA_TEMPLATE_TYPE:
-      case bitc::METADATA_TEMPLATE_VALUE:
-      case bitc::METADATA_GLOBAL_VAR:
-      case bitc::METADATA_LOCAL_VAR:
-      case bitc::METADATA_ASSIGN_ID:
-      case bitc::METADATA_LABEL:
-      case bitc::METADATA_EXPRESSION:
-      case bitc::METADATA_OBJC_PROPERTY:
-      case bitc::METADATA_PROPERTY:
-      case bitc::METADATA_IMPORTED_ENTITY:
-      case bitc::METADATA_GLOBAL_VAR_EXPR:
-      case bitc::METADATA_GENERIC_SUBRANGE:
-        // We don't expect to see any of these, if we see one, give up on
-        // lazy-loading and fallback.
-        MDStringRef.clear();
-        GlobalMetadataBitPosIndex.clear();
-        return false;
-      }
-      break;
-    }
-    }
-  }
-}
-
-// Load the global decl attachments after building the lazy loading index.
-// We don't load them "lazily" - all global decl attachments must be
-// parsed since they aren't materialized on demand. However, by delaying
-// their parsing until after the index is created, we can use the index
-// instead of creating temporaries.
-Expected<bool> MetadataLoader::MetadataLoaderImpl::loadGlobalDeclAttachments() {
-  // Nothing to do if we didn't find any of these metadata records.
-  if (!GlobalDeclAttachmentPos)
-    return true;
-  // Use a temporary cursor so that we don't mess up the main Stream cursor or
-  // the lazy loading IndexCursor (which holds the necessary abbrev ids).
-  BitstreamCursor TempCursor = Stream;
-  SmallVector<uint64_t, 64> Record;
-  // Jump to the position before the first global decl attachment, so we can
-  // scan for the first BitstreamEntry record.
-  if (Error Err = TempCursor.JumpToBit(GlobalDeclAttachmentPos))
-    return std::move(Err);
-  while (true) {
-    BitstreamEntry Entry;
-    if (Error E =
-            TempCursor
-                .advanceSkippingSubblocks(BitstreamCursor::AF_DontPopBlockAtEnd)
-                .moveInto(Entry))
-      return std::move(E);
-
-    switch (Entry.Kind) {
-    case BitstreamEntry::SubBlock: // Handled for us already.
-    case BitstreamEntry::Error:
-      return error("Malformed block");
-    case BitstreamEntry::EndBlock:
-      // Check that we parsed them all.
-      assert(NumGlobalDeclAttachSkipped == NumGlobalDeclAttachParsed);
-      return true;
-    case BitstreamEntry::Record:
-      break;
-    }
-    uint64_t CurrentPos = TempCursor.GetCurrentBitNo();
-    Expected<unsigned> MaybeCode = TempCursor.skipRecord(Entry.ID);
-    if (!MaybeCode)
-      return MaybeCode.takeError();
-    if (MaybeCode.get() != bitc::METADATA_GLOBAL_DECL_ATTACHMENT) {
-      // Anything other than a global decl attachment signals the end of
-      // these records. Check that we parsed them all.
-      assert(NumGlobalDeclAttachSkipped == NumGlobalDeclAttachParsed);
-      return true;
-    }
-#ifndef NDEBUG
-    NumGlobalDeclAttachParsed++;
-#endif
-    // FIXME: we need to do this early because we don't materialize global
-    // value explicitly.
-    if (Error Err = TempCursor.JumpToBit(CurrentPos))
-      return std::move(Err);
-    Record.clear();
-    if (Expected<unsigned> MaybeRecord =
-            TempCursor.readRecord(Entry.ID, Record))
-      ;
-    else
-      return MaybeRecord.takeError();
-    if (Record.size() % 2 == 0)
-      return error("Invalid record");
-    unsigned ValueID = Record[0];
-    if (ValueID >= ValueList.size())
-      return error("Invalid record");
-    if (auto *GO = dyn_cast<GlobalObject>(ValueList[ValueID])) {
-      // Need to save and restore the current position since
-      // parseGlobalObjectAttachment will resolve all forward references which
-      // would require parsing from locations stored in the index.
-      CurrentPos = TempCursor.GetCurrentBitNo();
-      if (Error Err = parseGlobalObjectAttachment(
-              *GO, ArrayRef<uint64_t>(Record).slice(1)))
-        return std::move(Err);
-      if (Error Err = TempCursor.JumpToBit(CurrentPos))
-        return std::move(Err);
-    }
-  }
-}
 
 void MetadataLoader::MetadataLoaderImpl::callMDTypeCallback(Metadata **Val,
                                                             unsigned TypeID) {
@@ -771,54 +428,11 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
   if (!ModuleLevel && MetadataList.hasFwdRefs())
     return error("Invalid metadata: fwd refs into function blocks");
 
-  // Record the entry position so that we can jump back here and efficiently
-  // skip the whole block in case we lazy-load.
-  auto EntryPos = Stream.GetCurrentBitNo();
-
   if (Error Err = Stream.EnterSubBlock(bitc::METADATA_BLOCK_ID))
     return Err;
 
   SmallVector<uint64_t, 64> Record;
   PlaceholderQueue Placeholders;
-
-  // We lazy-load module-level metadata: we build an index for each record, and
-  // then load individual record as needed, starting with the named metadata.
-  if (ModuleLevel && IsImporting && MetadataList.empty()) {
-    auto SuccessOrErr = lazyLoadModuleMetadataBlock();
-    if (!SuccessOrErr)
-      return SuccessOrErr.takeError();
-    if (SuccessOrErr.get()) {
-      // An index was successfully created and we will be able to load metadata
-      // on-demand.
-      MetadataList.resize(MDStringRef.size() +
-                          GlobalMetadataBitPosIndex.size());
-
-      // Now that we have built the index, load the global decl attachments
-      // that were deferred during that process. This avoids creating
-      // temporaries.
-      SuccessOrErr = loadGlobalDeclAttachments();
-      if (!SuccessOrErr)
-        return SuccessOrErr.takeError();
-      assert(SuccessOrErr.get());
-
-      // Reading the named metadata created forward references and/or
-      // placeholders, that we flush here.
-      resolveLoadedMetadata(Placeholders, ModuleLevel);
-      // Return at the beginning of the block, since it is easy to skip it
-      // entirely from there.
-      Stream.ReadBlockEnd(); // Pop the abbrev block context.
-      if (Error Err = IndexCursor.JumpToBit(EntryPos))
-        return Err;
-      if (Error Err = Stream.SkipBlock()) {
-        // FIXME this drops the error on the floor, which
-        // ThinLTO/X86/debuginfo-cu-import.ll relies on.
-        consumeError(std::move(Err));
-        return Error::success();
-      }
-      return Error::success();
-    }
-    // Couldn't load an index, fallback to loading all the block "old-style".
-  }
 
   unsigned NextMetadataNo = MetadataList.size();
 
@@ -853,79 +467,12 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
   }
 }
 
-MDString *MetadataLoader::MetadataLoaderImpl::lazyLoadOneMDString(unsigned ID) {
-  if (Metadata *MD = MetadataList.lookup(ID))
-    return cast<MDString>(MD);
-  auto MDS = MDString::get(Context, MDStringRef[ID]);
-  MetadataList.assignValue(MDS, ID);
-  return MDS;
-}
-
-void MetadataLoader::MetadataLoaderImpl::lazyLoadOneMetadata(
-    unsigned ID, PlaceholderQueue &Placeholders) {
-  assert(ID < (MDStringRef.size()) + GlobalMetadataBitPosIndex.size());
-  assert(ID >= MDStringRef.size() && "Unexpected lazy-loading of MDString");
-  // Lookup first if the metadata hasn't already been loaded.
-  if (auto *MD = MetadataList.lookup(ID)) {
-    auto *N = dyn_cast<MDNode>(MD);
-    // If the node is not an MDNode, or if it is not temporary, then
-    // we're done.
-    if (!N || !N->isTemporary())
-      return;
-  }
-  SmallVector<uint64_t, 64> Record;
-  StringRef Blob;
-  if (Error Err = IndexCursor.JumpToBit(
-          GlobalMetadataBitPosIndex[ID - MDStringRef.size()]))
-    report_fatal_error("lazyLoadOneMetadata failed jumping: " +
-                       Twine(toString(std::move(Err))));
-  BitstreamEntry Entry;
-  if (Error E = IndexCursor.advanceSkippingSubblocks().moveInto(Entry))
-    // FIXME this drops the error on the floor.
-    report_fatal_error("lazyLoadOneMetadata failed advanceSkippingSubblocks: " +
-                       Twine(toString(std::move(E))));
-  if (Expected<unsigned> MaybeCode =
-          IndexCursor.readRecord(Entry.ID, Record, &Blob)) {
-    if (Error Err =
-            parseOneMetadata(Record, MaybeCode.get(), Placeholders, Blob, ID))
-      report_fatal_error("Can't lazyload MD, parseOneMetadata: " +
-                         Twine(toString(std::move(Err))));
-  } else
-    report_fatal_error("Can't lazyload MD: " +
-                       Twine(toString(MaybeCode.takeError())));
-}
-
-/// Ensure that all forward-references and placeholders are resolved.
-/// Iteratively lazy-loading metadata on-demand if needed.
+/// Resolve the forward references and placeholders of a block read whole:
+/// drop RAUW support, mark cycles as resolved and point the placeholders'
+/// operands at their nodes.
 void MetadataLoader::MetadataLoaderImpl::resolveForwardRefsAndPlaceholders(
     PlaceholderQueue &Placeholders) {
-  DenseSet<unsigned> Temporaries;
-  while (true) {
-    // Populate Temporaries with the placeholders that haven't been loaded yet.
-    Placeholders.getTemporaries(MetadataList, Temporaries);
-
-    // If we don't have any temporary, or FwdReference, we're done!
-    if (Temporaries.empty() && !MetadataList.hasFwdRefs())
-      break;
-
-    // First, load all the temporaries. This can add new placeholders or
-    // forward references.
-    for (auto ID : Temporaries)
-      lazyLoadOneMetadata(ID, Placeholders);
-    Temporaries.clear();
-
-    // Second, load the forward-references. This can also add new placeholders
-    // or forward references.
-    while (MetadataList.hasFwdRefs())
-      lazyLoadOneMetadata(MetadataList.getNextFwdRef(), Placeholders);
-  }
-  // At this point we don't have any forward reference remaining, or temporary
-  // that haven't been loaded. We can safely drop RAUW support and mark cycles
-  // as resolved.
   MetadataList.tryToResolveCycles();
-
-  // Finally, everything is in place, we can replace the placeholders operands
-  // with the final node they refer to.
   Placeholders.flush(MetadataList);
 }
 
@@ -955,24 +502,8 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
 
   bool IsDistinct = false;
   auto getMD = [&](unsigned ID) -> Metadata * {
-    if (ID < MDStringRef.size())
-      return lazyLoadOneMDString(ID);
-    if (!IsDistinct) {
-      if (auto *MD = MetadataList.lookup(ID))
-        return MD;
-      // If lazy-loading is enabled, we try recursively to load the operand
-      // instead of creating a temporary.
-      if (ID < (MDStringRef.size() + GlobalMetadataBitPosIndex.size())) {
-        // Create a temporary for the node that is referencing the operand we
-        // will lazy-load. It is needed before recursing in case there are
-        // uniquing cycles.
-        MetadataList.getMetadataFwdRef(NextMetadataNo);
-        lazyLoadOneMetadata(ID, Placeholders);
-        return MetadataList.lookup(ID);
-      }
-      // Return a temporary.
+    if (!IsDistinct)
       return MetadataList.getMetadataFwdRef(ID);
-    }
     if (auto *MD = MetadataList.getMetadataIfResolved(ID))
       return MD;
     return &Placeholders.getPlaceholderOp(ID);
@@ -1408,62 +939,32 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     Metadata *Specification = nullptr;
     Metadata *BitStride = nullptr;
     auto *Identifier = getMDString(Record[15]);
-    // If this module is being parsed so that it can be ThinLTO imported
-    // into another module, composite types only need to be imported as
-    // type declarations (unless full type definitions are requested).
-    // Create type declarations up front to save memory. This is only
-    // done for types which have an Identifier, and are therefore
-    // subject to the ODR.
-    //
-    // buildODRType handles the case where this is type ODRed with a
-    // definition needed by the importing module, in which case the
-    // existing definition is used.
-    //
-    // We always import full definitions for anonymous composite types,
-    // as without a name, debuggers cannot easily resolve a declaration
-    // to its definition.
-    if (IsImporting && Identifier &&
-        Name &&
-        (Tag == dwarf::DW_TAG_enumeration_type ||
-         Tag == dwarf::DW_TAG_class_type ||
-         Tag == dwarf::DW_TAG_structure_type ||
-         Tag == dwarf::DW_TAG_union_type)) {
-      Flags = Flags | DINode::FlagFwdDecl;
-      // This is a hack around preserving template parameters for simplified
-      // template names - it should probably be replaced with a
-      // DICompositeType flag specifying whether template parameters are
-      // required on declarations of this type.
-      StringRef NameStr = Name->getString();
-      if (!NameStr.contains('<') || NameStr.starts_with("_STN|"))
-        TemplateParams = getMDOrNull(Record[14]);
-    } else {
-      BaseType = getMDOrNull(Record[6]);
+    BaseType = getMDOrNull(Record[6]);
 
-      OffsetInBits = getMetadataOrConstant(SizeIsMetadata, Record[9]);
+    OffsetInBits = getMetadataOrConstant(SizeIsMetadata, Record[9]);
 
-      Elements = getMDOrNull(Record[11]);
-      VTableHolder = getMDOrNull(Record[13]);
-      TemplateParams = getMDOrNull(Record[14]);
-      if (Record.size() > 16)
-        Discriminator = getMDOrNull(Record[16]);
-      if (Record.size() > 17)
-        DataLocation = getMDOrNull(Record[17]);
-      if (Record.size() > 19) {
-        Associated = getMDOrNull(Record[18]);
-        Allocated = getMDOrNull(Record[19]);
-      }
-      if (Record.size() > 20) {
-        Rank = getMDOrNull(Record[20]);
-      }
-      if (Record.size() > 21) {
-        Annotations = getMDOrNull(Record[21]);
-      }
-      if (Record.size() > 23) {
-        Specification = getMDOrNull(Record[23]);
-      }
-      if (Record.size() > 25)
-        BitStride = getMDOrNull(Record[25]);
+    Elements = getMDOrNull(Record[11]);
+    VTableHolder = getMDOrNull(Record[13]);
+    TemplateParams = getMDOrNull(Record[14]);
+    if (Record.size() > 16)
+      Discriminator = getMDOrNull(Record[16]);
+    if (Record.size() > 17)
+      DataLocation = getMDOrNull(Record[17]);
+    if (Record.size() > 19) {
+      Associated = getMDOrNull(Record[18]);
+      Allocated = getMDOrNull(Record[19]);
     }
+    if (Record.size() > 20) {
+      Rank = getMDOrNull(Record[20]);
+    }
+    if (Record.size() > 21) {
+      Annotations = getMDOrNull(Record[21]);
+    }
+    if (Record.size() > 23) {
+      Specification = getMDOrNull(Record[23]);
+    }
+    if (Record.size() > 25)
+      BitStride = getMDOrNull(Record[25]);
 
     if (Record.size() > 24 && Record[24] != dwarf::DW_APPLE_ENUM_KIND_invalid)
       EnumKind = Record[24];
@@ -2089,14 +1590,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
         if (I == MDKindMap.end())
           return error("Invalid ID");
         auto Idx = Record[i + 1];
-        if (Idx < (MDStringRef.size() + GlobalMetadataBitPosIndex.size()) &&
-            !MetadataList.lookup(Idx)) {
-          // Load the attachment if it is in the lazy-loadable range and hasn't
-          // been loaded yet.
-          lazyLoadOneMetadata(Idx, Placeholders);
-          resolveLoadedMetadata(Placeholders);
-        }
-
         Metadata *Node = MetadataList.getMetadataFwdRef(Idx);
         if (isa<LocalAsMetadata>(Node))
           // Drop the attachment.  This used to be legal, but there's no
@@ -2180,10 +1673,9 @@ MetadataLoader::MetadataLoader(MetadataLoader &&RHS)
 MetadataLoader::~MetadataLoader() = default;
 MetadataLoader::MetadataLoader(BitstreamCursor &Stream, Module &TheModule,
                                BitcodeReaderValueList &ValueList,
-                               bool IsImporting,
                                MetadataLoaderCallbacks Callbacks)
-    : Pimpl(std::make_unique<MetadataLoaderImpl>(
-          Stream, TheModule, ValueList, std::move(Callbacks), IsImporting)) {}
+    : Pimpl(std::make_unique<MetadataLoaderImpl>(Stream, TheModule, ValueList,
+                                                 std::move(Callbacks))) {}
 
 Error MetadataLoader::parseMetadata(bool ModuleLevel) {
   return Pimpl->parseMetadata(ModuleLevel);

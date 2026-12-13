@@ -349,8 +349,7 @@ static Expected<FileContents> upgrade(ArrayRef<BitcodeModule> BMs) {
   std::vector<std::unique_ptr<Module>> OwnedMods;
   for (auto BM : BMs) {
     Expected<std::unique_ptr<Module>> MOrErr =
-        BM.getLazyModule(Ctx, /*ShouldLazyLoadMetadata*/ true,
-                         /*IsImporting*/ false);
+        BM.getLazyModule(Ctx, /*ShouldLazyLoadMetadata*/ true);
     if (!MOrErr)
       return MOrErr.takeError();
 
