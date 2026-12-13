@@ -37,6 +37,7 @@ using namespace llvm::object;
 using namespace llvm::ELF;
 using namespace lld;
 using namespace lld::elf;
+using llvm::support::endian::write32le;
 
 namespace {
 
@@ -172,7 +173,7 @@ void AArch64Thunk::writeTo(uint8_t *buf) {
   }
   uint64_t s = getDestVA();
   uint64_t p = getThunkTargetSym()->getVA(ctx);
-  write32(ctx, buf, 0x14000000); // b S
+  write32le(buf, 0x14000000); // b S
   ctx.target->relocateNoSym(buf, R_AARCH64_CALL26, s - p);
 }
 
@@ -277,7 +278,7 @@ void AArch64BTILandingPadThunk::writeTo(uint8_t *buf) {
     writeLong(buf);
     return;
   }
-  write32(ctx, buf, 0xd503245f); // BTI c
+  write32le(buf, 0xd503245f); // BTI c
   // Control falls through to target in following section.
 }
 
@@ -302,8 +303,8 @@ bool AArch64BTILandingPadThunk::getMayUseShortThunk() {
 void AArch64BTILandingPadThunk::writeLong(uint8_t *buf) {
   uint64_t s = destination.getVA(ctx, addend);
   uint64_t p = getThunkTargetSym()->getVA(ctx) + 4;
-  write32(ctx, buf, 0xd503245f);     // BTI c
-  write32(ctx, buf + 4, 0x14000000); // B S
+  write32le(buf, 0xd503245f);     // BTI c
+  write32le(buf + 4, 0x14000000); // B S
   ctx.target->relocateNoSym(buf + 4, R_AARCH64_CALL26, s - p);
 }
 

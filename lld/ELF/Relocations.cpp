@@ -551,22 +551,7 @@ static void reportUndefinedSymbol(Ctx &ctx, const UndefinedDiag &undef,
     }
   };
 
-  switch (ctx.arg.ekind) {
-  case ELF32LEKind:
-    maybeReportDiscarded<ELF32LE>(ctx, msg, sym);
-    break;
-  case ELF32BEKind:
-    maybeReportDiscarded<ELF32BE>(ctx, msg, sym);
-    break;
-  case ELF64LEKind:
-    maybeReportDiscarded<ELF64LE>(ctx, msg, sym);
-    break;
-  case ELF64BEKind:
-    maybeReportDiscarded<ELF64BE>(ctx, msg, sym);
-    break;
-  default:
-    llvm_unreachable("");
-  }
+  maybeReportDiscarded<ELF64LE>(ctx, msg, sym);
   if (msg.str().empty())
     msg << "undefined " << visibility() << "symbol: " << &sym;
 
@@ -1077,7 +1062,7 @@ void TargetInfo::scanSection1(InputSectionBase &sec, unsigned shard) {
 }
 
 void TargetInfo::scanSection(InputSectionBase &sec, unsigned shard) {
-  invokeELFT(scanSection1, sec, shard);
+  scanSection1<ELF64LE>(sec, shard);
 }
 
 void RelocScan::scanEhSection(EhInputSection &s) {
@@ -1242,7 +1227,7 @@ void elf::postScanRelocations(Ctx &ctx) {
                   ctx.target->pltRel, sym);
     if (flags & NEEDS_COPY) {
       if (sym.isObject()) {
-        invokeELFT(addCopyRelSymbol, ctx, cast<SharedSymbol>(sym));
+        addCopyRelSymbol<ELF64LE>(ctx, cast<SharedSymbol>(sym));
         // NEEDS_COPY is cleared for sym and its aliases so that in
         // later iterations aliases won't cause redundant copies.
         assert(!sym.hasFlag(NEEDS_COPY));
@@ -1884,12 +1869,6 @@ template <class ELFT> void elf::checkNoCrossRefs(Ctx &ctx) {
   }
 }
 
-template void elf::scanRelocations<ELF32LE>(Ctx &);
-template void elf::scanRelocations<ELF32BE>(Ctx &);
 template void elf::scanRelocations<ELF64LE>(Ctx &);
-template void elf::scanRelocations<ELF64BE>(Ctx &);
 
-template void elf::checkNoCrossRefs<ELF32LE>(Ctx &);
-template void elf::checkNoCrossRefs<ELF32BE>(Ctx &);
 template void elf::checkNoCrossRefs<ELF64LE>(Ctx &);
-template void elf::checkNoCrossRefs<ELF64BE>(Ctx &);

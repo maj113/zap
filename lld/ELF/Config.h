@@ -82,13 +82,9 @@ class SyntheticSection;
 class VersionDefinitionSection;
 class VersionTableSection;
 
-enum ELFKind : uint8_t {
-  ELFNoneKind,
-  ELF32LEKind,
-  ELF32BEKind,
-  ELF64LEKind,
-  ELF64BEKind
-};
+// Zap links ELF64 little-endian objects only; ELFNoneKind until the first
+// input file or -m sets it.
+enum ELFKind : uint8_t { ELFNoneKind, ELF64LEKind };
 
 // For -Bno-symbolic, -Bsymbolic-non-weak-functions, -Bsymbolic-functions,
 // -Bsymbolic-non-weak, -Bsymbolic.
@@ -326,7 +322,6 @@ struct Config {
   bool nostdlib;
   bool oFormatBinary;
   bool omagic;
-  bool optEB = false;
   bool optEL = false;
   bool optimizeBBJumps;
   bool picThunk;
@@ -418,15 +413,6 @@ struct Config {
   // output file. Usually false because we consume relocations.
   bool copyRelocs;
 
-  // True if the target is ELF64. False if ELF32.
-  bool is64;
-
-  // True if the target is little-endian. False if big-endian.
-  bool isLE;
-
-  // endianness::little if isLE is true. endianness::big otherwise.
-  llvm::endianness endianness;
-
   // The ELF spec defines two types of relocation table entries, RELA and
   // REL. RELA is a triplet of (offset, info, addend) while REL is a
   // tuple of (offset, info). Addends for REL are implicit and read from
@@ -446,7 +432,7 @@ struct Config {
   // True if we are creating position-independent code.
   bool isPic;
 
-  // 4 for ELF32, 8 for ELF64.
+  // 8: the size of an ELF64 word.
   int wordsize;
 
   // Mode of MTE to write to the dynamic array. Should be one of NT_MEMTAG_ASYNC

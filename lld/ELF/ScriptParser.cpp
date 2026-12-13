@@ -459,30 +459,25 @@ void ScriptParser::readOutputArch() {
 
 static std::pair<ELFKind, uint16_t> parseBfdName(StringRef s) {
   return StringSwitch<std::pair<ELFKind, uint16_t>>(s)
-      .Case("elf32-x86-64", {ELF32LEKind, EM_X86_64})
       .Case("elf64-aarch64", {ELF64LEKind, EM_AARCH64})
       .Case("elf64-littleaarch64", {ELF64LEKind, EM_AARCH64})
-      .Case("elf64-bigaarch64", {ELF64BEKind, EM_AARCH64})
       .Case("elf64-x86-64", {ELF64LEKind, EM_X86_64})
       .Default({ELFNoneKind, EM_NONE});
 }
 
 // Parse OUTPUT_FORMAT(bfdname) or OUTPUT_FORMAT(default, big, little). Choose
-// big if -EB is specified, little if -EL is specified, or default if neither is
-// specified.
+// little if -EL is specified, or default otherwise.
 void ScriptParser::readOutputFormat() {
   expect("(");
 
   StringRef s = readName();
   if (!consume(")")) {
     expect(",");
-    StringRef tmp = readName();
-    if (ctx.arg.optEB)
-      s = tmp;
+    readName();
     expect(",");
-    tmp = readName();
+    StringRef little = readName();
     if (ctx.arg.optEL)
-      s = tmp;
+      s = little;
     consume(")");
   }
   // If more than one OUTPUT_FORMAT is specified, only the first is checked.
@@ -494,9 +489,6 @@ void ScriptParser::readOutputFormat() {
     ctx.arg.oFormatBinary = true;
     return;
   }
-
-  if (s.consume_back("-freebsd"))
-    ctx.arg.osabi = ELFOSABI_FREEBSD;
 
   std::tie(ctx.arg.ekind, ctx.arg.emachine) = parseBfdName(s);
   if (ctx.arg.emachine == EM_NONE)

@@ -658,7 +658,4 @@ template <class ELFT> void elf::markLive(Ctx &ctx) {
       os << "removing unused section " << toStr(ctx, sec) << '\n';
 }
 
-template void elf::markLive<ELF32LE>(Ctx &);
-template void elf::markLive<ELF32BE>(Ctx &);
 template void elf::markLive<ELF64LE>(Ctx &);
-template void elf::markLive<ELF64BE>(Ctx &);

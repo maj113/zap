@@ -478,11 +478,11 @@ static void writeInt(Ctx &ctx, uint8_t *buf, uint64_t data, uint64_t size) {
   if (size == 1)
     *buf = data;
   else if (size == 2)
-    write16(ctx, buf, data);
+    write16le(buf, data);
   else if (size == 4)
-    write32(ctx, buf, data);
+    write32le(buf, data);
   else if (size == 8)
-    write64(ctx, buf, data);
+    write64le(buf, data);
   else
     llvm_unreachable("unsupported Size argument");
 }
@@ -527,7 +527,7 @@ void OutputSection::writeTo(Ctx &ctx, uint8_t *buf, parallel::TaskGroup &tg) {
   // Write leading padding.
   ArrayRef<InputSection *> sections = getInputSections(*this, storage);
   std::array<uint8_t, 4> filler = getFiller(ctx);
-  bool nonZeroFiller = read32(ctx, filler.data()) != 0;
+  bool nonZeroFiller = read32le(filler.data()) != 0;
   if (nonZeroFiller)
     fill(buf, sections.empty() ? size : sections[0]->outSecOff, filler);
 
@@ -609,7 +609,7 @@ static void finalizeShtGroup(Ctx &ctx, OutputSection *os,
   DenseSet<uint32_t> seen;
   ArrayRef<InputSectionBase *> sections = section->file->getSections();
   for (auto &idx : section->getDataAs<std::array<char, 4>>().slice(1))
-    if (OutputSection *osec = sections[read32(ctx, &idx)]->getOutputSection())
+    if (OutputSection *osec = sections[read32le(&idx)]->getOutputSection())
       seen.insert(osec->sectionIndex);
   os->size = (1 + seen.size()) * sizeof(uint32_t);
 }
@@ -660,7 +660,7 @@ encodeOneCrel(Ctx &ctx, raw_svector_ostream &os,
 
 template <class ELFT>
 static size_t relToCrel(Ctx &ctx, raw_svector_ostream &os,
-                        Elf_Crel<ELFT::Is64Bits> &out, InputSection *relSec,
+                        Elf_Crel<true> &out, InputSection *relSec,
                         InputSectionBase *sec) {
   const auto &file = *cast<ELFFileBase>(relSec->file);
   if (relSec->type == SHT_REL) {
@@ -679,20 +679,20 @@ static size_t relToCrel(Ctx &ctx, raw_svector_ostream &os,
 
 // Compute the content of a non-alloc CREL section due to -r or --emit-relocs.
 // Input CREL sections are decoded while REL[A] need to be converted.
-template <bool is64> void OutputSection::finalizeNonAllocCrel(Ctx &ctx) {
-  using uint = typename Elf_Crel_Impl<is64>::uint;
+void OutputSection::finalizeNonAllocCrel(Ctx &ctx) {
+  using uint = typename Elf_Crel_Impl<true>::uint;
   raw_svector_ostream os(crelBody);
   uint64_t totalCount = 0;
-  Elf_Crel<is64> out{};
+  Elf_Crel<true> out{};
   assert(commands.size() == 1);
   auto *isd = cast<InputSectionDescription>(commands[0]);
   for (InputSection *relSec : isd->sections) {
     const auto &file = *cast<ELFFileBase>(relSec->file);
     InputSectionBase *sec = relSec->getRelocatedSection();
     if (relSec->type == SHT_CREL) {
-      RelocsCrel<is64> entries(relSec->content_);
+      RelocsCrel<true> entries(relSec->content_);
       totalCount += entries.size();
-      for (Elf_Crel_Impl<is64> r : entries) {
+      for (Elf_Crel_Impl<true> r : entries) {
         encodeOneCrel<uint>(ctx, os, out, uint(sec->getVA(r.r_offset)),
                             file.getSymbol(r.r_symidx), r.r_type, r.r_addend);
       }
@@ -700,15 +700,7 @@ template <bool is64> void OutputSection::finalizeNonAllocCrel(Ctx &ctx) {
     }
 
     // Convert REL[A] to CREL.
-    if constexpr (is64) {
-      totalCount += ctx.arg.isLE
-                        ? relToCrel<ELF64LE>(ctx, os, out, relSec, sec)
-                        : relToCrel<ELF64BE>(ctx, os, out, relSec, sec);
-    } else {
-      totalCount += ctx.arg.isLE
-                        ? relToCrel<ELF32LE>(ctx, os, out, relSec, sec)
-                        : relToCrel<ELF32BE>(ctx, os, out, relSec, sec);
-    }
+    totalCount += relToCrel<ELF64LE>(ctx, os, out, relSec, sec);
   }
 
   crelHeader = totalCount * 8 + 4;
@@ -750,12 +742,8 @@ void OutputSection::finalize(Ctx &ctx) {
   info = s->getOutputSection()->sectionIndex;
   flags |= SHF_INFO_LINK;
   // Finalize the content of non-alloc CREL.
-  if (type == SHT_CREL) {
-    if (ctx.arg.is64)
-      finalizeNonAllocCrel<true>(ctx);
-    else
-      finalizeNonAllocCrel<false>(ctx);
-  }
+  if (type == SHT_CREL)
+    finalizeNonAllocCrel(ctx);
 }
 
 // Returns true if S is in one of the many forms the compiler driver may pass
@@ -917,21 +905,9 @@ void OutputSection::checkDynRelAddends(Ctx &ctx) {
   });
 }
 
-template void OutputSection::writeHeaderTo<ELF32LE>(ELF32LE::Shdr *Shdr);
-template void OutputSection::writeHeaderTo<ELF32BE>(ELF32BE::Shdr *Shdr);
 template void OutputSection::writeHeaderTo<ELF64LE>(ELF64LE::Shdr *Shdr);
-template void OutputSection::writeHeaderTo<ELF64BE>(ELF64BE::Shdr *Shdr);
 
-template void OutputSection::writeTo<ELF32LE>(Ctx &, uint8_t *,
-                                              llvm::parallel::TaskGroup &);
-template void OutputSection::writeTo<ELF32BE>(Ctx &, uint8_t *,
-                                              llvm::parallel::TaskGroup &);
 template void OutputSection::writeTo<ELF64LE>(Ctx &, uint8_t *,
                                               llvm::parallel::TaskGroup &);
-template void OutputSection::writeTo<ELF64BE>(Ctx &, uint8_t *,
-                                              llvm::parallel::TaskGroup &);
 
-template void OutputSection::maybeCompress<ELF32LE>(Ctx &);
-template void OutputSection::maybeCompress<ELF32BE>(Ctx &);
 template void OutputSection::maybeCompress<ELF64LE>(Ctx &);
-template void OutputSection::maybeCompress<ELF64BE>(Ctx &);
