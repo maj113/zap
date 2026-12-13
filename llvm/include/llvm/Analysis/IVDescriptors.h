@@ -510,6 +510,9 @@ public:
   /// This is the value it increments by when the predicate is satisfied.
   const SCEV *getStepSCEV() const { return StepSCEV; }
 
+  /// Returns the SCEV no-wrap flags that apply to StepInst.
+  SCEVFlags getSCEVNoWrapFlags() const { return NoWrapFlags; }
+
   /// Returns an over-approximation of the conditional induction as a SCEVAddRec
   /// assuming the condition is always true. The loop \p L must be the loop
   /// containing the conditional induction.

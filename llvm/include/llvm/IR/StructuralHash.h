@@ -80,21 +80,6 @@ struct FunctionHashInfo {
         IndexOperandHashMap(std::move(IndexOperandHashMap)) {}
 };
 
-/// Computes a structural hash of a given function, considering the structure
-/// and content of the function's instructions while allowing for selective
-/// ignoring of certain operands based on custom criteria. This hash can be used
-/// to identify functions that are structurally similar or identical, which is
-/// useful in optimizations, deduplication, or analysis tasks.
-/// \param F The function to hash.
-/// \param IgnoreOp A callable that takes an instruction and an operand index,
-/// and returns true if the operand should be ignored in the hash computation.
-/// \param SourceQualifyLocalGlobals Whether to qualify the hashes of globals
-/// with local linkage with their module's source file name.
-/// \return A FunctionHashInfo structure
-LLVM_ABI FunctionHashInfo
-StructuralHashWithDifferences(const Function &F, IgnoreOperandFunc IgnoreOp,
-                              bool SourceQualifyLocalGlobals = false);
-
 } // end namespace llvm
 
 #endif

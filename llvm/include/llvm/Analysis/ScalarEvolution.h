@@ -2582,11 +2582,6 @@ private:
   SCEV *findExistingSCEVInCache(SCEVTypes SCEVType, ArrayRef<SCEVUse> Ops,
                                 const Loop *L = nullptr);
 
-  /// Get reachable blocks in this function, making limited use of SCEV
-  /// reasoning about conditions.
-  void getReachableBlocks(SmallPtrSetImpl<BasicBlock *> &Reachable,
-                          Function &F);
-
   /// Return the given SCEV expression with a new set of operands.
   /// This preserves the origial nowrap flags.
   const SCEV *getWithOperands(const SCEV *S, SmallVectorImpl<SCEVUse> &NewOps);

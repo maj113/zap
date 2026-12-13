@@ -442,51 +442,6 @@ namespace llvm {
                                                    Constant *Val, unsigned Tag,
                                                    uint32_t AlignInBits = 0);
 
-    /// Create debugging information entry for Objective-C
-    /// instance variable.
-    /// \param Name         Member name.
-    /// \param File         File where this member is defined.
-    /// \param LineNo       Line number.
-    /// \param SizeInBits   Member size.
-    /// \param AlignInBits  Member alignment.
-    /// \param OffsetInBits Member offset.
-    /// \param Flags        Flags to encode member attribute, e.g. private
-    /// \param Ty           Parent type.
-    /// \param PropertyNode Property associated with this ivar.
-    LLVM_ABI DIDerivedType *createObjCIVar(StringRef Name, DIFile *File,
-                                           unsigned LineNo, uint64_t SizeInBits,
-                                           uint32_t AlignInBits,
-                                           uint64_t OffsetInBits,
-                                           DINode::DIFlags Flags, DIType *Ty,
-                                           MDNode *PropertyNode);
-
-    /// Create debugging information entry for Objective-C
-    /// property.
-    /// \param Name         Property name.
-    /// \param File         File where this property is defined.
-    /// \param LineNumber   Line number.
-    /// \param GetterName   Name of the Objective C property getter selector.
-    /// \param SetterName   Name of the Objective C property setter selector.
-    /// \param PropertyAttributes Objective C property attributes.
-    /// \param Ty           Type.
-    LLVM_ABI DIObjCProperty *
-    createObjCProperty(StringRef Name, DIFile *File, unsigned LineNumber,
-                       StringRef GetterName, StringRef SetterName,
-                       unsigned PropertyAttributes, DIType *Ty);
-
-    /// Create debugging information entry for a property, i.e. an entity that
-    /// is accessed like a data member but whose access is implemented by an
-    /// accessor.
-    /// \param Name          Property name.
-    /// \param File          File where this property is defined.
-    /// \param LineNumber    Line number.
-    /// \param Ty            Type of the property.
-    /// \param BackingStorage The data member holding the property's backing
-    ///                      storage.
-    LLVM_ABI DIProperty *createProperty(StringRef Name, DIFile *File,
-                                        unsigned LineNumber, DIType *Ty,
-                                        DIDerivedType *BackingStorage);
-
     /// Create debugging information entry for a class.
     /// \param Scope        Scope in which this class is defined.
     /// \param Name         class name.

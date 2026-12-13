@@ -14396,43 +14396,6 @@ ScalarEvolution::getUsedLoops(const SCEV *S,
   SCEVTraversal<FindUsedLoops>(F).visitAll(S);
 }
 
-void ScalarEvolution::getReachableBlocks(
-    SmallPtrSetImpl<BasicBlock *> &Reachable, Function &F) {
-  SmallVector<BasicBlock *> Worklist;
-  Worklist.push_back(&F.getEntryBlock());
-  while (!Worklist.empty()) {
-    BasicBlock *BB = Worklist.pop_back_val();
-    if (!Reachable.insert(BB).second)
-      continue;
-
-    Value *Cond;
-    BasicBlock *TrueBB, *FalseBB;
-    if (match(BB->getTerminator(), m_Br(m_Value(Cond), m_BasicBlock(TrueBB),
-                                        m_BasicBlock(FalseBB)))) {
-      if (auto *C = dyn_cast<ConstantInt>(Cond)) {
-        Worklist.push_back(C->isOne() ? TrueBB : FalseBB);
-        continue;
-      }
-
-      if (auto *Cmp = dyn_cast<ICmpInst>(Cond)) {
-        const SCEV *L = getSCEV(Cmp->getOperand(0));
-        const SCEV *R = getSCEV(Cmp->getOperand(1));
-        if (isKnownPredicateViaConstantRanges(Cmp->getCmpPredicate(), L, R)) {
-          Worklist.push_back(TrueBB);
-          continue;
-        }
-        if (isKnownPredicateViaConstantRanges(Cmp->getInverseCmpPredicate(), L,
-                                              R)) {
-          Worklist.push_back(FalseBB);
-          continue;
-        }
-      }
-    }
-
-    append_range(Worklist, successors(BB));
-  }
-}
-
 bool ScalarEvolution::invalidate(
     Function &F, const PreservedAnalyses &PA,
     FunctionAnalysisManager::Invalidator &Inv) {
