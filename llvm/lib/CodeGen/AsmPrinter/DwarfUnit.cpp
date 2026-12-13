@@ -358,11 +358,6 @@ void DwarfUnit::addLabel(DIELoc &Die, dwarf::Form Form, const MCSymbol *Label) {
   addLabel(Die, (dwarf::Attribute)0, Form, Label);
 }
 
-void DwarfUnit::addSectionOffset(DIE &Die, dwarf::Attribute Attribute,
-                                 uint64_t Integer) {
-  addUInt(Die, Attribute, DD->getDwarfSectionOffsetForm(), Integer);
-}
-
 void DwarfUnit::addPoolOpAddress(DIEValueList &Die, const MCSymbol *Label) {
   uint32_t Index = DD->getAddressPool().getIndex(Label);
 

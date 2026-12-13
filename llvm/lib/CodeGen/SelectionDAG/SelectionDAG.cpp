@@ -1831,31 +1831,6 @@ SDValue SelectionDAG::getConstantPool(const Constant *C, EVT VT,
   return V;
 }
 
-SDValue SelectionDAG::getConstantPool(MachineConstantPoolValue *C, EVT VT,
-                                      MaybeAlign Alignment, int Offset,
-                                      bool isTarget, unsigned TargetFlags) {
-  assert((TargetFlags == 0 || isTarget) &&
-         "Cannot set target flags on target-independent globals");
-  if (!Alignment)
-    Alignment = getDataLayout().getPrefTypeAlign(C->getType());
-  unsigned Opc = isTarget ? ISD::TargetConstantPool : ISD::ConstantPool;
-  SDVTList VTs = getVTList(VT);
-  SDNodeKey ID(Opc, VTs, {});
-  ID.AddInteger(Alignment->value());
-  ID.AddInteger(Offset);
-  C->addSelectionDAGCSEId(ID.Tail);
-  ID.AddInteger(TargetFlags);
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, InsertToken))
-    return SDValue(E, 0);
-
-  auto *N = newSDNode<ConstantPoolSDNode>(isTarget, C, VTs, Offset, *Alignment,
-                                          TargetFlags);
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  return SDValue(N, 0);
-}
-
 SDValue SelectionDAG::getBasicBlock(MachineBasicBlock *MBB) {
   SDNodeKey ID(ISD::BasicBlock, getVTList(MVT::Other), {});
   ID.AddPointer(MBB);
@@ -1913,12 +1888,6 @@ SDValue SelectionDAG::getTargetExternalSymbol(const char *Sym, EVT VT,
   N = newSDNode<ExternalSymbolSDNode>(true, Sym, TargetFlags, getVTList(VT));
   InsertNode(N);
   return SDValue(N, 0);
-}
-
-SDValue SelectionDAG::getTargetExternalSymbol(RTLIB::LibcallImpl Libcall,
-                                              EVT VT, unsigned TargetFlags) {
-  StringRef SymName = RTLIB::RuntimeLibcallsInfo::getLibcallImplName(Libcall);
-  return getTargetExternalSymbol(SymName.data(), VT, TargetFlags);
 }
 
 SDValue SelectionDAG::getCondCode(ISD::CondCode Cond) {
@@ -11814,19 +11783,6 @@ SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
 }
 
 SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
-                                   EVT VT1, EVT VT2) {
-  SDVTList VTs = getVTList(VT1, VT2);
-  return SelectNodeTo(N, MachineOpc, VTs, {});
-}
-
-SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
-                                   EVT VT1, EVT VT2, EVT VT3,
-                                   ArrayRef<SDValue> Ops) {
-  SDVTList VTs = getVTList(VT1, VT2, VT3);
-  return SelectNodeTo(N, MachineOpc, VTs, Ops);
-}
-
-SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
                                    EVT VT1, EVT VT2,
                                    SDValue Op1, SDValue Op2) {
   SDVTList VTs = getVTList(VT1, VT2);
@@ -12704,106 +12660,6 @@ void SelectionDAG::ReplaceAllUsesOfValueWith(SDValue From, SDValue To){
   // If we just RAUW'd the root, take note.
   if (From == getRoot())
     setRoot(To);
-}
-
-namespace {
-
-/// UseMemo - This class is used by SelectionDAG::ReplaceAllUsesOfValuesWith
-/// to record information about a use.
-struct UseMemo {
-  SDNode *User;
-  unsigned Index;
-  SDUse *Use;
-};
-
-/// operator< - Sort Memos by User.
-bool operator<(const UseMemo &L, const UseMemo &R) {
-  return (intptr_t)L.User < (intptr_t)R.User;
-}
-
-/// RAUOVWUpdateListener - Helper for ReplaceAllUsesOfValuesWith - When the node
-/// pointed to by a UseMemo is deleted, set the User to nullptr to indicate that
-/// the node already has been taken care of recursively.
-class RAUOVWUpdateListener : public SelectionDAG::DAGUpdateListener {
-  SmallVectorImpl<UseMemo> &Uses;
-
-  void NodeDeleted(SDNode *N, SDNode *E) override {
-    for (UseMemo &Memo : Uses)
-      if (Memo.User == N)
-        Memo.User = nullptr;
-  }
-
-public:
-  RAUOVWUpdateListener(SelectionDAG &d, SmallVectorImpl<UseMemo> &uses)
-      : SelectionDAG::DAGUpdateListener(d), Uses(uses) {}
-};
-
-} // end anonymous namespace
-
-/// ReplaceAllUsesOfValuesWith - Replace any uses of From with To, leaving
-/// uses of other values produced by From.getNode() alone.  The same value
-/// may appear in both the From and To list.  The Deleted vector is
-/// handled the same way as for ReplaceAllUsesWith.
-void SelectionDAG::ReplaceAllUsesOfValuesWith(const SDValue *From,
-                                              const SDValue *To,
-                                              unsigned Num){
-  // Handle the simple, trivial case efficiently.
-  if (Num == 1)
-    return ReplaceAllUsesOfValueWith(*From, *To);
-
-  transferDbgValues(*From, *To);
-  copyExtraInfo(From->getNode(), To->getNode());
-
-  // Read up all the uses and make records of them. This helps
-  // processing new uses that are introduced during the
-  // replacement process.
-  SmallVector<UseMemo, 4> Uses;
-  for (unsigned i = 0; i != Num; ++i) {
-    unsigned FromResNo = From[i].getResNo();
-    SDNode *FromNode = From[i].getNode();
-    for (SDUse &Use : FromNode->uses()) {
-      if (Use.getResNo() == FromResNo) {
-        UseMemo Memo = {Use.getUser(), i, &Use};
-        Uses.push_back(Memo);
-      }
-    }
-  }
-
-  // Sort the uses, so that all the uses from a given User are together.
-  llvm::sort(Uses);
-  RAUOVWUpdateListener Listener(*this, Uses);
-
-  for (unsigned UseIndex = 0, UseIndexEnd = Uses.size();
-       UseIndex != UseIndexEnd; ) {
-    // We know that this user uses some value of From.  If it is the right
-    // value, update it.
-    SDNode *User = Uses[UseIndex].User;
-    // If the node has been deleted by recursive CSE updates when updating
-    // another node, then just skip this entry.
-    if (User == nullptr) {
-      ++UseIndex;
-      continue;
-    }
-
-    // This node is about to morph, remove its old self from the CSE maps.
-    RemoveNodeFromCSEMaps(User);
-
-    // The Uses array is sorted, so all the uses for a given User
-    // are next to each other in the list.
-    // To help reduce the number of CSE recomputations, process all
-    // the uses of this user that we can find this way.
-    do {
-      unsigned i = Uses[UseIndex].Index;
-      SDUse &Use = *Uses[UseIndex].Use;
-      ++UseIndex;
-
-      Use.set(To[i]);
-    } while (UseIndex != UseIndexEnd && Uses[UseIndex].User == User);
-
-    // Now that we have modified User, add it back to the CSE maps.  If it
-    // already exists there, recursively merge the results together.
-    AddModifiedNodeToCSEMaps(User);
-  }
 }
 
 /// AssignTopologicalOrder - Assign a unique node id for each node in the DAG

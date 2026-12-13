@@ -73,16 +73,6 @@ bool EVT::isExtendedVector() const {
   return LLVMTy->isVectorTy();
 }
 
-bool EVT::isExtended16BitVector() const {
-  return isExtendedVector() &&
-         getExtendedSizeInBits() == TypeSize::getFixed(16);
-}
-
-bool EVT::isExtended32BitVector() const {
-  return isExtendedVector() &&
-         getExtendedSizeInBits() == TypeSize::getFixed(32);
-}
-
 bool EVT::isExtended64BitVector() const {
   return isExtendedVector() &&
          getExtendedSizeInBits() == TypeSize::getFixed(64);
@@ -101,16 +91,6 @@ bool EVT::isExtended256BitVector() const {
 bool EVT::isExtended512BitVector() const {
   return isExtendedVector() &&
          getExtendedSizeInBits() == TypeSize::getFixed(512);
-}
-
-bool EVT::isExtended1024BitVector() const {
-  return isExtendedVector() &&
-         getExtendedSizeInBits() == TypeSize::getFixed(1024);
-}
-
-bool EVT::isExtended2048BitVector() const {
-  return isExtendedVector() &&
-         getExtendedSizeInBits() == TypeSize::getFixed(2048);
 }
 
 bool EVT::isExtendedFixedLengthVector() const {
