@@ -1100,8 +1100,6 @@ private:
                        SmallVectorImpl<SDValue> &Ops, EVT EltVT);
 
   // Generic Result Expansion.
-  void ExpandRes_MERGE_VALUES      (SDNode *N, unsigned ResNo,
-                                    SDValue &Lo, SDValue &Hi);
   void ExpandRes_BITCAST           (SDNode *N, SDValue &Lo, SDValue &Hi);
   void ExpandRes_BUILD_PAIR        (SDNode *N, SDValue &Lo, SDValue &Hi);
   void ExpandRes_EXTRACT_ELEMENT   (SDNode *N, SDValue &Lo, SDValue &Hi);

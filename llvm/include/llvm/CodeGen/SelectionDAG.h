@@ -1000,12 +1000,6 @@ public:
     return IsSigned ? getSExtOrTrunc(Op, DL, VT) : getZExtOrTrunc(Op, DL, VT);
   }
 
-  /// Convert Op, which must be of integer type, to the
-  /// integer type VT, by first bitcasting (from potential vector) to
-  /// corresponding scalar type then either any-extending or truncating it.
-  LLVM_ABI SDValue getBitcastedAnyExtOrTrunc(SDValue Op, const SDLoc &DL,
-                                             EVT VT);
-
   /// Return the expression required to zero extend the Op
   /// value assuming it was the smaller SrcTy value.
   LLVM_ABI SDValue getZeroExtendInReg(SDValue Op, const SDLoc &DL, EVT VT);
@@ -1188,42 +1182,6 @@ public:
   /// loaded from the stack. This is used in tail call lowering to protect
   /// stack arguments from being clobbered.
   LLVM_ABI SDValue getStackArgumentTokenFactor(SDValue Chain);
-
-  /// Lower a memccpy operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue>
-  getMemccpy(SDValue Chain, const SDLoc &dl, SDValue Dst, SDValue Src,
-             SDValue C, SDValue Size, const CallInst *CI);
-
-  /// Lower a memcmp operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getMemcmp(SDValue Chain, const SDLoc &dl,
-                                                 SDValue Dst, SDValue Src,
-                                                 SDValue Size,
-                                                 const CallInst *CI);
-
-  /// Lower a strcmp operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getStrcmp(SDValue Chain, const SDLoc &dl,
-                                                 SDValue S0, SDValue S1,
-                                                 const CallInst *CI);
-
-  /// Lower a strcpy operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getStrcpy(SDValue Chain, const SDLoc &dl,
-                                                 SDValue Dst, SDValue Src,
-                                                 const CallInst *CI);
-
-  /// Lower a strlen operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue>
-  getStrlen(SDValue Chain, const SDLoc &dl, SDValue Src, const CallInst *CI);
-
-  /// Lower a strstr operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getStrstr(SDValue Chain, const SDLoc &dl,
-                                                 SDValue S0, SDValue S1,
-                                                 const CallInst *CI);
 
   /* \p CI if not null is the memset call being lowered.
    * \p OverrideTailCall is an optional parameter that can be used to override
@@ -1578,13 +1536,6 @@ public:
 
   /// Expand the specified \c ISD::VACOPY node as the Legalize pass would.
   LLVM_ABI SDValue expandVACopy(SDNode *Node);
-
-  /// Return a GlobalAddress of the function from the current module with
-  /// name matching the given ExternalSymbol. Additionally can provide the
-  /// matched function.
-  /// Panic if the function doesn't exist.
-  LLVM_ABI SDValue getSymbolFunctionGlobalAddress(
-      SDValue Op, Function **TargetFunction = nullptr);
 
   /// *Mutate* the specified node in-place to have the
   /// specified operands.  If the resultant node already exists in the DAG,

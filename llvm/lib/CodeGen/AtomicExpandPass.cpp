@@ -1646,9 +1646,7 @@ bool AtomicExpandImpl::expandAtomicCmpXchg(AtomicCmpXchgInst *CI) {
   // do it even on minsize.
   // A fence between the LL and SC may clear the reservation on some targets.
   // Strong cmpxchg retries, but weak cmpxchg cannot recover.
-  bool UseUnconditionalReleaseBarrier =
-      (F->hasMinSize() && !CI->isWeak()) ||
-      (CI->isWeak() && TLI->fenceClearsLoadLinkedReservation());
+  bool UseUnconditionalReleaseBarrier = F->hasMinSize() && !CI->isWeak();
 
   // Given: cmpxchg some_op iN* %addr, iN %desired, iN %new success_ord fail_ord
   //

@@ -1724,20 +1724,6 @@ Register FastISel::fastEmitInst_rii(unsigned MachineInstOpcode,
   return ResultReg;
 }
 
-Register FastISel::fastEmitInst_f(unsigned MachineInstOpcode,
-                                  const TargetRegisterClass *RC,
-                                  const ConstantFP *FPImm) {
-  const MCInstrDesc &II = TII.get(MachineInstOpcode);
-
-  Register ResultReg = createResultReg(RC);
-
-  assert(II.getNumDefs() >= 1 && "instruction must define the result");
-  BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, II, ResultReg)
-      .addFPImm(FPImm)
-      ->setImplicitPhysRegDefsDead();
-  return ResultReg;
-}
-
 Register FastISel::fastEmitInst_rri(unsigned MachineInstOpcode,
                                     const TargetRegisterClass *RC, Register Op0,
                                     Register Op1, uint64_t Imm) {

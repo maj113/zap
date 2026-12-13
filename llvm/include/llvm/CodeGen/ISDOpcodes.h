@@ -1575,8 +1575,7 @@ enum NodeType {
   /// Outputs: [rv], output chain, glue
   PATCHPOINT,
 
-  /// PTRADD represents pointer arithmetic semantics, for targets that opt in
-  /// using shouldPreservePtrArith().
+  /// PTRADD represents pointer arithmetic semantics.
   /// ptr = PTRADD ptr, offset
   PTRADD,
 
