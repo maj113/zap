@@ -1099,10 +1099,6 @@ void ConsumedStateMap::checkParamsForReturnTypestate(SourceLocation BlameLoc,
   }
 }
 
-void ConsumedStateMap::clearTemporaries() {
-  TmpMap.clear();
-}
-
 ConsumedState ConsumedStateMap::getState(const VarDecl *Var) const {
   VarMapType::const_iterator Entry = VarMap.find(Var);
 
@@ -1308,7 +1304,7 @@ void ConsumedAnalyzer::run(AnalysisDeclContext &AC) {
 
   determineExpectedReturnState(AC, D);
 
-  PostOrderCFGView *SortedGraph = AC.getAnalysis<PostOrderCFGView>();
+  PostOrderCFGView *SortedGraph = AC.getPostOrderCFGView();
 
   BlockInfo = ConsumedBlockInfo(CFGraph->getNumBlockIDs(), SortedGraph);
 

@@ -41,8 +41,6 @@ static void DebugOnlyFunction(AnalysisDeclContext &AC, const CFG &Cfg,
       Name = ND->getQualifiedNameAsString();
   };
   DEBUG_WITH_TYPE(Name.c_str(), AC.getDecl()->dumpColor());
-  DEBUG_WITH_TYPE(Name.c_str(), Cfg.dump(AC.getASTContext().getLangOpts(),
-                                         /*ShowColors=*/true));
   DEBUG_WITH_TYPE(Name.c_str(), FactMgr.dump(Cfg, AC, LPA));
 }
 #endif
@@ -95,9 +93,6 @@ void LifetimeSafetyAnalysis::run() {
   runLifetimeChecker(*LoanPropagation, *MovedLoans, *LiveOrigins, *FactMgr, AC,
                      SemaHelper, LSOpts);
 
-  DEBUG_WITH_TYPE("PrintCFG", Cfg.dump(AC.getASTContext().getLangOpts(),
-                                       /*ShowColors=*/true));
-
   DEBUG_WITH_TYPE("LifetimeFacts",
                   FactMgr->dump(Cfg, AC, LoanPropagation.get()));
 
@@ -105,8 +100,6 @@ void LifetimeSafetyAnalysis::run() {
   // -debug-only=EnableFilterByFunctionName,YourFunctionNameFoo
   DEBUG_WITH_TYPE("EnableFilterByFunctionName",
                   DebugOnlyFunction(AC, Cfg, *FactMgr, LoanPropagation.get()));
-  DEBUG_WITH_TYPE("LiveOrigins",
-                  LiveOrigins->dump(llvm::dbgs(), FactMgr->getTestPoints()));
 }
 
 void collectLifetimeStats(AnalysisDeclContext &AC, OriginManager &OM,

@@ -164,9 +164,6 @@ namespace consumed {
     void checkParamsForReturnTypestate(SourceLocation BlameLoc,
       ConsumedWarningsHandlerBase &WarningsHandler) const;
 
-    /// Clear the TmpMap.
-    void clearTemporaries();
-
     /// Get the consumed state of a given variable.
     ConsumedState getState(const VarDecl *Var) const;
 

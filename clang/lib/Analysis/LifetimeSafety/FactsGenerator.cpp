@@ -133,7 +133,7 @@ void FactsGenerator::run() {
   llvm::SmallVector<Fact *> PlaceholderLoanFacts = issuePlaceholderLoans();
   // Iterate through the CFG blocks in reverse post-order to ensure that
   // initializations and destructions are processed in the correct sequence.
-  for (const CFGBlock *Block : *AC.getAnalysis<PostOrderCFGView>()) {
+  for (const CFGBlock *Block : *AC.getPostOrderCFGView()) {
     CurrentBlockFacts.clear();
     EscapesInCurrentBlock.clear();
     CurrentBlock = Block;
