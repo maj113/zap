@@ -2369,13 +2369,6 @@ static bool FinishForRangeVarDecl(Sema &SemaRef, VarDecl *Decl, Expr *Init,
   }
   Decl->setType(InitType);
 
-  // In ARC, infer lifetime.
-  // FIXME: ARC may want to turn this into 'const __unsafe_unretained' if
-  // we're doing the equivalent of fast iteration.
-  if (SemaRef.getLangOpts().ObjCAutoRefCount &&
-      SemaRef.ObjC().inferObjCARCLifetime(Decl))
-    Decl->setInvalidDecl();
-
   SemaRef.AddInitializerToDecl(Decl, Init, /*DirectInit=*/false);
   SemaRef.FinalizeDeclaration(Decl);
   SemaRef.CurContext->addHiddenDecl(Decl);
@@ -2437,11 +2430,6 @@ VarDecl *Sema::BuildForRangeVarDecl(SourceLocation Loc, QualType Type,
   return Decl;
 }
 
-static bool ObjCEnumerationCollection(Expr *Collection) {
-  return !Collection->isTypeDependent()
-          && Collection->getType()->getAs<ObjCObjectPointerType>() != nullptr;
-}
-
 StmtResult Sema::BuildCXXForRangeRangeVar(Scope *S, Expr *Range, QualType Type,
                                           bool IsConstexpr) {
 
@@ -2470,14 +2458,6 @@ StmtResult Sema::ActOnCXXForRangeStmt(
   // FIXME: recover in order to allow the body to be parsed.
   if (!First)
     return StmtError();
-
-  if (Range && ObjCEnumerationCollection(Range)) {
-    // FIXME: Support init-statements in Objective-C++20 ranged for statement.
-    if (InitStmt)
-      return Diag(InitStmt->getBeginLoc(), diag::err_objc_for_range_init_stmt)
-                 << InitStmt->getSourceRange();
-    return ObjC().ActOnObjCForCollectionStmt(ForLoc, First, Range, RParenLoc);
-  }
 
   DeclStmt *DS = dyn_cast<DeclStmt>(First);
   assert(DS && "first part of for range not a decl stmt");
@@ -3264,9 +3244,6 @@ static void DiagnoseForRangeVariableCopies(Sema &SemaRef,
 StmtResult Sema::FinishCXXForRangeStmt(Stmt *S, Stmt *B) {
   if (!S || !B)
     return StmtError();
-
-  if (isa<ObjCForCollectionStmt>(S))
-    return ObjC().FinishObjCForCollectionStmt(S, B);
 
   CXXForRangeStmt *ForStmt = cast<CXXForRangeStmt>(S);
   ForStmt->setBody(B);

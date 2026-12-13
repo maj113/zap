@@ -3720,33 +3720,6 @@ classifyPointerDeclarator(Sema &S, QualType type, Declarator &declarator,
                                    : PointerDeclaratorKind::SingleLevelPointer;
     }
 
-    // Look at Objective-C object pointers.
-    if (auto objcObjectPtr = type->getAs<ObjCObjectPointerType>()) {
-      ++numNormalPointers;
-      ++numTypeSpecifierPointers;
-
-      // If this is NSError**, report that.
-      if (auto objcClassDecl = objcObjectPtr->getInterfaceDecl()) {
-        if (objcClassDecl->getIdentifier() == S.ObjC().getNSErrorIdent() &&
-            numNormalPointers == 2 && numTypeSpecifierPointers < 2) {
-          return PointerDeclaratorKind::NSErrorPointerPointer;
-        }
-      }
-
-      break;
-    }
-
-    // Look at Objective-C class types.
-    if (auto objcClass = type->getAs<ObjCInterfaceType>()) {
-      if (objcClass->getInterface()->getIdentifier() ==
-          S.ObjC().getNSErrorIdent()) {
-        if (numNormalPointers == 2 && numTypeSpecifierPointers < 2)
-          return PointerDeclaratorKind::NSErrorPointerPointer;
-      }
-
-      break;
-    }
-
     // If at this point we haven't seen a pointer, we won't see one.
     if (numNormalPointers == 0)
       return PointerDeclaratorKind::NonPointer;

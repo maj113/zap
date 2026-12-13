@@ -474,10 +474,6 @@ def warn_unused_but_set_global : Warning<"variable %0 set but not used">,
 def warn_unused_local_typedef : Warning<
   "unused %select{typedef|type alias}0 %1">,
   InGroup<UnusedLocalTypedef>, DefaultIgnore;
-def warn_unused_property_backing_ivar :
-  Warning<"ivar %0 which backs the property is not "
-  "referenced in this property's accessor">,
-  InGroup<UnusedPropertyIvar>, DefaultIgnore;
 def warn_unused_const_variable : Warning<"unused variable %0">,
   InGroup<UnusedConstVariable>, DefaultIgnore;
 def warn_unused_exception_param : Warning<"unused exception parameter %0">,
@@ -1296,250 +1292,23 @@ def err_pragma_attr_attr_no_push : Error<
   "'#pragma clang attribute' attribute with no matching "
   "'#pragma clang attribute push'">;
 
-/// Objective-C parser diagnostics
-def err_duplicate_class_def : Error<
-  "duplicate interface definition for class %0">;
-def err_undef_superclass : Error<
-  "cannot find interface declaration for %0, superclass of %1">;
-def err_forward_superclass : Error<
-  "attempting to use the forward class %0 as superclass of %1">;
-def err_no_nsconstant_string_class : Error<
-  "cannot find interface declaration for %0">;
-def err_recursive_superclass : Error<
-  "trying to recursively use %0 as superclass of %1">;
-def err_conflicting_aliasing_type : Error<"conflicting types for alias %0">;
-def warn_undef_interface : Warning<"cannot find interface declaration for %0">;
-def warn_duplicate_protocol_def : Warning<
-  "duplicate protocol definition of %0 is ignored">,
-  InGroup<DiagGroup<"duplicate-protocol">>;
-def err_protocol_has_circular_dependency : Error<
-  "protocol has circular dependency">;
-def err_undeclared_protocol : Error<"cannot find protocol declaration for %0">;
-def warn_undef_protocolref : Warning<"cannot find protocol definition for %0">;
-def err_atprotocol_protocol : Error<
-  "@protocol is using a forward protocol declaration of %0">;
-def warn_readonly_property : Warning<
-  "attribute 'readonly' of property %0 restricts attribute "
-  "'readwrite' of property inherited from %1">,
-  InGroup<PropertyAttr>;
-
-def warn_property_attribute : Warning<
-  "'%1' attribute on property %0 does not match the property inherited from %2">,
-  InGroup<PropertyAttr>;
-def warn_property_types_are_incompatible : Warning<
-  "property type %0 is incompatible with type %1 inherited from %2">,
-  InGroup<DiagGroup<"incompatible-property-type">>;
 def warn_protocol_property_mismatch : Warning<
   "property %select{of type %1|with attribute '%1'|without attribute '%1'|with "
   "getter %1|with setter %1}0 was selected for synthesis">,
   InGroup<DiagGroup<"protocol-property-synthesis-ambiguity">>;
-def err_protocol_property_mismatch: Error<warn_protocol_property_mismatch.Summary>;
-def err_undef_interface : Error<"cannot find interface declaration for %0">;
-def err_category_forward_interface : Error<
-  "cannot define %select{category|class extension}0 for undefined class %1">;
-def err_class_extension_after_impl : Error<
-  "cannot declare class extension for %0 after class implementation">;
-def note_implementation_declared : Note<
-  "class implementation is declared here">;
-def note_while_in_implementation : Note<
-  "detected while default synthesizing properties in class implementation">;
 def note_class_declared : Note<
   "class is declared here">;
-def note_receiver_class_declared : Note<
-  "receiver is instance of class declared here">;
-def note_receiver_expr_here : Note<
-  "receiver expression is here">;
-def note_receiver_is_id : Note<
-  "receiver is treated with 'id' type for purpose of method lookup">;
-def note_suppressed_class_declare : Note<
-  "class with specified objc_requires_property_definitions attribute is declared here">;
-def err_objc_root_class_subclass : Error<
-  "objc_root_class attribute may only be specified on a root class declaration">;
-def err_restricted_superclass_mismatch : Error<
-  "cannot subclass a class that was declared with the "
-  "'objc_subclassing_restricted' attribute">;
-def err_class_stub_subclassing_mismatch : Error<
-  "'objc_class_stub' attribute cannot be specified on a class that does not "
-  "have the 'objc_subclassing_restricted' attribute">;
-def err_implementation_of_class_stub : Error<
-  "cannot declare implementation of a class declared with the "
-  "'objc_class_stub' attribute">;
-def warn_objc_root_class_missing : Warning<
-  "class %0 defined without specifying a base class">,
-  InGroup<ObjCRootClass>;
-def err_objc_runtime_visible_category : Error<
-  "cannot implement a category for class %0 that is only visible via the "
-  "Objective-C runtime">;
-def err_objc_runtime_visible_subclass : Error<
-  "cannot implement subclass %0 of a superclass %1 that is only visible via the "
-  "Objective-C runtime">;
-def note_objc_needs_superclass : Note<
-  "add a super class to fix this problem">;
-def err_conflicting_super_class : Error<"conflicting super class name %0">;
-def err_dup_implementation_class : Error<"reimplementation of class %0">;
-def err_dup_implementation_category : Error<
-  "reimplementation of category %1 for class %0">;
-def err_conflicting_ivar_type : Error<
-  "instance variable %0 has conflicting type%diff{: $ vs $|}1,2">;
 def err_duplicate_ivar_declaration : Error<
   "instance variable is already declared">;
-def warn_on_superclass_use : Warning<
-  "class implementation may not have super class">;
-def err_conflicting_ivar_bitwidth : Error<
-  "instance variable %0 has conflicting bit-field width">;
-def err_conflicting_ivar_name : Error<
-  "conflicting instance variable names: %0 vs %1">;
-def err_inconsistent_ivar_count : Error<
-  "inconsistent number of instance variables specified">;
-def warn_undef_method_impl : Warning<"method definition for %0 not found">,
-  InGroup<DiagGroup<"incomplete-implementation">>;
-def warn_objc_boxing_invalid_utf8_string : Warning<
-  "string is ill-formed as UTF-8 and will become a null %0 when boxed">,
-  InGroup<ObjCBoxing>;
 
-def err_objc_non_runtime_protocol_in_protocol_expr : Error<
-  "cannot use a protocol declared 'objc_non_runtime_protocol' in a @protocol expression">;
-def err_objc_direct_on_protocol : Error<
-  "'objc_direct' attribute cannot be applied to %select{methods|properties}0 "
-  "declared in an Objective-C protocol">;
-def err_objc_direct_duplicate_decl : Error<
-  "%select{|direct }0%select{method|property}1 declaration conflicts "
-  "with previous %select{|direct }2declaration of %select{method|property}1 %3">;
-def err_objc_direct_impl_decl_mismatch : Error<
-  "direct method was declared in %select{the primary interface|an extension|a category}0 "
-  "but is implemented in %select{the primary interface|a category|a different category}1">;
-def err_objc_direct_missing_on_decl : Error<
-  "direct method implementation was previously declared not direct">;
-def err_objc_direct_on_override : Error<
-  "methods that %select{override superclass methods|implement protocol requirements}0 cannot be direct">;
-def err_objc_override_direct_method : Error<
-  "cannot override a method that is declared direct by a superclass">;
-def warn_objc_direct_ignored : Warning<
-  "%0 attribute isn't implemented by this Objective-C runtime">,
-  InGroup<IgnoredAttributes>;
-def warn_objc_direct_property_ignored : Warning<
-  "direct attribute on property %0 ignored (not implemented by this Objective-C runtime)">,
-  InGroup<IgnoredAttributes>;
-def err_objc_direct_dynamic_property : Error<
-  "direct property cannot be @dynamic">;
-def err_objc_direct_protocol_conformance : Error<
-  "%select{category %1|class extension}0 cannot conform to protocol %2 because "
-  "of direct members declared in interface %3">;
-def note_direct_member_here : Note<"direct member declared here">;
-
-def warn_conflicting_overriding_ret_types : Warning<
-  "conflicting return type in "
-  "declaration of %0%diff{: $ vs $|}1,2">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_conflicting_ret_types : Warning<
-  "conflicting return type in "
-  "implementation of %0%diff{: $ vs $|}1,2">,
-  InGroup<MismatchedReturnTypes>;
-
-def warn_conflicting_overriding_ret_type_modifiers : Warning<
-  "conflicting distributed object modifiers on return type "
-  "in declaration of %0">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_conflicting_ret_type_modifiers : Warning<
-  "conflicting distributed object modifiers on return type "
-  "in implementation of %0">,
-  InGroup<DistributedObjectModifiers>;
-
-def warn_non_covariant_overriding_ret_types : Warning<
-  "conflicting return type in "
-  "declaration of %0: %1 vs %2">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_non_covariant_ret_types : Warning<
-  "conflicting return type in "
-  "implementation of %0: %1 vs %2">,
-  InGroup<MethodSignatures>, DefaultIgnore;
-
-def warn_conflicting_overriding_param_types : Warning<
-  "conflicting parameter types in "
-  "declaration of %0%diff{: $ vs $|}1,2">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_conflicting_param_types : Warning<
-  "conflicting parameter types in "
-  "implementation of %0%diff{: $ vs $|}1,2">,
-  InGroup<MismatchedParameterTypes>;
-
-def warn_conflicting_param_modifiers : Warning<
-  "conflicting distributed object modifiers on parameter type "
-  "in implementation of %0">,
-  InGroup<DistributedObjectModifiers>;
-
-def warn_conflicting_overriding_param_modifiers : Warning<
-  "conflicting distributed object modifiers on parameter type "
-  "in declaration of %0">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_non_contravariant_overriding_param_types : Warning<
-  "conflicting parameter types in "
-  "declaration of %0: %1 vs %2">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_non_contravariant_param_types : Warning<
-  "conflicting parameter types in "
-  "implementation of %0: %1 vs %2">,
-  InGroup<MethodSignatures>, DefaultIgnore;
-
-def warn_conflicting_overriding_variadic :Warning<
-  "conflicting variadic declaration of method and its "
-  "implementation">,
-  InGroup<OverridingMethodMismatch>, DefaultIgnore;
-
-def warn_conflicting_variadic :Warning<
-  "conflicting variadic declaration of method and its "
-  "implementation">;
-
-def warn_category_method_impl_match:Warning<
-  "category is implementing a method which will also be implemented"
-  " by its primary class">, InGroup<ObjCProtocolMethodImpl>;
-
-def warn_implements_nscopying : Warning<
-"default assign attribute on property %0 which implements "
-"NSCopying protocol is not appropriate with -fobjc-gc[-only]">;
-
-def warn_multiple_method_decl : Warning<"multiple methods named %0 found">,
-  InGroup<ObjCMultipleMethodNames>;
-def warn_strict_multiple_method_decl : Warning<
-  "multiple methods named %0 found">, InGroup<StrictSelector>, DefaultIgnore;
-def warn_accessor_property_type_mismatch : Warning<
-  "type of property %0 does not match type of accessor %1">;
 def note_conv_function_declared_at : Note<"type conversion function declared here">;
-def note_method_declared_at : Note<"method %0 declared here">;
-def note_direct_method_declared_at : Note<"direct method %0 declared here">;
 def note_property_attribute : Note<"property %0 is declared "
   "%select{deprecated|unavailable|partial}1 here">;
-def err_setter_type_void : Error<"type of setter must be void">;
-def err_duplicate_method_decl : Error<"duplicate declaration of method %0">;
-def warn_duplicate_method_decl :
-  Warning<"multiple declarations of method %0 found and ignored">,
-  InGroup<MethodDuplicate>, DefaultIgnore;
 def warn_objc_cdirective_format_string :
   Warning<"using %0 directive in %select{NSString|CFString}1 "
           "which is being passed as a formatting argument to the formatting "
           "%select{method|CFfunction}2">,
   InGroup<ObjCCStringFormat>, DefaultIgnore;
-def err_objc_var_decl_inclass :
-    Error<"cannot declare variable inside @interface or @protocol">;
-def err_missing_method_context : Error<
-  "missing context for method declaration">;
-def err_objc_property_attr_mutually_exclusive : Error<
-  "property attributes '%0' and '%1' are mutually exclusive">;
-def err_objc_property_requires_object : Error<
-  "property with '%0' attribute must be of object type">;
-def warn_objc_property_assign_on_object : Warning<
-  "'assign' property of object type may become a dangling reference; consider using 'unsafe_unretained'">,
-  InGroup<ObjCPropertyAssignOnObjectType>, DefaultIgnore;
-def warn_objc_property_no_assignment_attribute : Warning<
-  "no 'assign', 'retain', or 'copy' attribute is specified - "
-  "'assign' is assumed">,
-  InGroup<ObjCPropertyNoAttribute>;
 def warn_objc_isa_use : Warning<
   "direct access to Objective-C's isa is deprecated in favor of "
   "object_getClass()">, InGroup<DeprecatedObjCIsaUsage>;
@@ -1552,145 +1321,12 @@ def warn_objc_pointer_masking : Warning<
   InGroup<ObjCPointerIntrospect>;
 def warn_objc_pointer_masking_performSelector : Warning<warn_objc_pointer_masking.Summary>,
   InGroup<ObjCPointerIntrospectPerformSelector>;
-def warn_objc_property_default_assign_on_object : Warning<
-  "default property attribute 'assign' not appropriate for object">,
-  InGroup<ObjCPropertyNoAttribute>;
-def warn_property_attr_mismatch : Warning<
-  "property attribute in class extension does not match the primary class">,
-  InGroup<PropertyAttr>;
-def warn_property_implicitly_mismatched : Warning <
-  "primary property declaration is implicitly strong while redeclaration "
-  "in class extension is weak">,
-  InGroup<DiagGroup<"objc-property-implicit-mismatch">>;
-def warn_objc_property_copy_missing_on_block : Warning<
-    "'copy' attribute must be specified for the block property "
-    "when -fobjc-gc-only is specified">;
-def warn_objc_property_retain_of_block : Warning<
-    "retain'ed block property does not copy the block "
-    "- use copy attribute instead">, InGroup<ObjCRetainBlockProperty>;
-def warn_objc_readonly_property_has_setter : Warning<
-    "setter cannot be specified for a readonly property">,
-    InGroup<ObjCReadonlyPropertyHasSetter>;
-def warn_atomic_property_rule : Warning<
-  "writable atomic property %0 cannot pair a synthesized %select{getter|setter}1 "
-  "with a user defined %select{getter|setter}2">,
-  InGroup<DiagGroup<"atomic-property-with-user-defined-accessor">>;
-def note_atomic_property_fixup_suggest : Note<"setter and getter must both be "
-  "synthesized, or both be user defined, or the property must be nonatomic">;
-def err_atomic_property_nontrivial_assign_op : Error<
-  "atomic property of reference type %0 cannot have non-trivial assignment"
-  " operator">;
-def warn_cocoa_naming_owned_rule : Warning<
-  "property follows Cocoa naming"
-  " convention for returning 'owned' objects">,
-  InGroup<DiagGroup<"objc-property-matches-cocoa-ownership-rule">>;
-def err_cocoa_naming_owned_rule : Error<
-  "property follows Cocoa naming"
-  " convention for returning 'owned' objects">;
-def note_cocoa_naming_declare_family : Note<
-  "explicitly declare getter %objcinstance0 with '%1' to return an 'unowned' "
-  "object">;
-def warn_auto_synthesizing_protocol_property :Warning<
-  "auto property synthesis will not synthesize property %0"
-  " declared in protocol %1">,
-  InGroup<DiagGroup<"objc-protocol-property-synthesis">>;
-def note_add_synthesize_directive : Note<
-  "add a '@synthesize' directive">;
-def warn_no_autosynthesis_shared_ivar_property : Warning <
-  "auto property synthesis will not synthesize property "
-  "%0 because it cannot share an ivar with another synthesized property">,
-  InGroup<ObjCNoPropertyAutoSynthesis>;
-def warn_no_autosynthesis_property : Warning<
-  "auto property synthesis will not synthesize property "
-  "%0 because it is 'readwrite' but it will be synthesized 'readonly' "
-  "via another property">,
-  InGroup<ObjCNoPropertyAutoSynthesis>;
-def warn_autosynthesis_property_in_superclass : Warning<
-  "auto property synthesis will not synthesize property "
-  "%0; it will be implemented by its superclass, use @dynamic to "
-  "acknowledge intention">,
-  InGroup<ObjCNoPropertyAutoSynthesis>;
-def warn_autosynthesis_property_ivar_match :Warning<
-  "autosynthesized property %0 will use %select{|synthesized}1 instance variable "
-  "%2, not existing instance variable %3">,
-  InGroup<DiagGroup<"objc-autosynthesis-property-ivar-name-match">>;
-def warn_missing_explicit_synthesis : Warning <
-  "auto property synthesis is synthesizing property not explicitly synthesized">,
-  InGroup<DiagGroup<"objc-missing-property-synthesis">>, DefaultIgnore;
-def warn_property_getter_owning_mismatch : Warning<
-  "property declared as returning non-retained objects"
-  "; getter returning retained objects">;
-def warn_property_redecl_getter_mismatch : Warning<
-  "getter name mismatch between property redeclaration (%1) and its original "
-  "declaration (%0)">, InGroup<PropertyAttr>;
-def err_property_setter_ambiguous_use : Error<
-  "synthesized properties %0 and %1 both claim setter %2 -"
-  " use of this setter will cause unexpected behavior">;
-def warn_default_atomic_custom_getter_setter : Warning<
-  "atomic by default property %0 has a user defined %select{getter|setter}1 "
-  "(property should be marked 'atomic' if this is intended)">,
-  InGroup<CustomAtomic>, DefaultIgnore;
-def err_use_continuation_class : Error<
-  "illegal redeclaration of property in class extension %0"
-  " (attribute must be 'readwrite', while its primary must be 'readonly')">;
-def err_type_mismatch_continuation_class : Error<
-  "type of property %0 in class extension does not match "
-  "property type in primary class">;
-def err_use_continuation_class_redeclaration_readwrite : Error<
-  "illegal redeclaration of 'readwrite' property in class extension %0"
-  " (perhaps you intended this to be a 'readwrite' redeclaration of a "
-  "'readonly' public property?)">;
-def err_continuation_class : Error<"class extension has no primary class">;
-def err_property_type : Error<"property cannot have array or function type %0">;
-def err_missing_property_context : Error<
-  "missing context for property implementation declaration">;
-def err_bad_property_decl : Error<
-  "property implementation must have its declaration in interface %0 or one of "
-  "its extensions">;
-def err_category_property : Error<
-  "property declared in category %0 cannot be implemented in "
-  "class implementation">;
-def note_property_declare : Note<
-  "property declared here">;
-def note_protocol_property_declare : Note<
-  "it could also be property "
-  "%select{of type %1|without attribute '%1'|with attribute '%1'|with getter "
-  "%1|with setter %1}0 declared here">;
-def note_property_synthesize : Note<
-  "property synthesized here">;
-def err_synthesize_category_decl : Error<
-  "@synthesize not allowed in a category's implementation">;
-def err_synthesize_on_class_property : Error<
-  "@synthesize not allowed on a class property %0">;
-def err_missing_property_interface : Error<
-  "property implementation in a category with no category declaration">;
-def err_bad_category_property_decl : Error<
-  "property implementation must have its declaration in the category %0">;
-def err_bad_property_context : Error<
-  "property implementation must be in a class or category implementation">;
-def err_missing_property_ivar_decl : Error<
-  "synthesized property %0 must either be named the same as a compatible"
-  " instance variable or must explicitly name an instance variable">;
-def err_arc_perform_selector_retains : Error<
-  "performSelector names a selector which retains the object">;
-def warn_arc_perform_selector_leaks : Warning<
-  "performSelector may cause a leak because its selector is unknown">,
-  InGroup<DiagGroup<"arc-performSelector-leaks">>;
-def warn_dealloc_in_category : Warning<
-"-dealloc is being overridden in a category">,
-InGroup<DeallocInCategory>;
-def err_gc_weak_property_strong_type : Error<
-  "weak attribute declared on a __strong type property in GC mode">;
 def warn_arc_repeated_use_of_weak : Warning <
   "weak %select{variable|property|implicit property|instance variable}0 %1 is "
   "accessed multiple times in this %select{function|method|block|lambda}2 "
   "but may be unpredictably set to nil; assign to a strong variable to keep "
   "the object alive">,
   InGroup<ARCRepeatedUseOfWeak>, DefaultIgnore;
-def warn_implicitly_retains_self : Warning <
-  "block implicitly retains 'self'; explicitly mention 'self' to indicate "
-  "this is intended behavior">,
-  InGroup<DiagGroup<"implicit-retain-self">>, DefaultIgnore;
 def warn_arc_possible_repeated_use_of_weak : Warning <
   "weak %select{variable|property|implicit property|instance variable}0 %1 may "
   "be accessed multiple times in this %select{function|method|block|lambda}2 "
@@ -1699,82 +1335,15 @@ def warn_arc_possible_repeated_use_of_weak : Warning <
   InGroup<ARCRepeatedUseOfWeakMaybe>, DefaultIgnore;
 def note_arc_weak_also_accessed_here : Note<
   "also accessed here">;
-def err_incomplete_synthesized_property : Error<
-  "cannot synthesize property %0 with incomplete type %1">;
 
-def err_property_ivar_type : Error<
-  "type of property %0 (%1) does not match type of instance variable %2 (%3)">;
-def err_property_accessor_type : Error<
-  "type of property %0 (%1) does not match type of accessor %2 (%3)">;
-def err_ivar_in_superclass_use : Error<
-  "property %0 attempting to use instance variable %1 declared in super class %2">;
-def err_weak_property : Error<
-  "existing instance variable %1 for __weak property %0 must be __weak">;
-def err_strong_property : Error<
-  "existing instance variable %1 for strong property %0 may not be __weak">;
-def err_dynamic_property_ivar_decl : Error<
-  "dynamic property cannot have instance variable specification">;
-def err_duplicate_ivar_use : Error<
-  "synthesized properties %0 and %1 both claim instance variable %2">;
-def err_property_implemented : Error<"property %0 is already implemented">;
-def warn_objc_missing_super_call : Warning<
-  "method possibly missing a [super %0] call">,
-  InGroup<ObjCMissingSuperCalls>;
-def err_dealloc_bad_result_type : Error<
-  "dealloc return type must be correctly specified as 'void' under ARC, "
-  "instead of %0">;
-def warn_undeclared_selector : Warning<
-  "undeclared selector %0">, InGroup<UndeclaredSelector>, DefaultIgnore;
-def warn_undeclared_selector_with_typo : Warning<
-  "undeclared selector %0; did you mean %1?">,
-  InGroup<UndeclaredSelector>, DefaultIgnore;
-def warn_implicit_atomic_property : Warning<
-  "property is assumed atomic by default">, InGroup<ImplicitAtomic>, DefaultIgnore;
-def note_auto_readonly_iboutlet_fixup_suggest : Note<
-  "property should be changed to be readwrite">;
-def warn_auto_readonly_iboutlet_property : Warning<
-  "readonly IBOutlet property %0 when auto-synthesized may "
-  "not work correctly with 'nib' loader">,
-  InGroup<DiagGroup<"readonly-iboutlet-property">>;
-def warn_auto_implicit_atomic_property : Warning<
-  "property is assumed atomic when auto-synthesizing the property">,
-  InGroup<ImplicitAtomic>, DefaultIgnore;
-def warn_unimplemented_selector:  Warning<
-  "no method with selector %0 is implemented in this translation unit">,
-  InGroup<Selector>, DefaultIgnore;
-def warn_unimplemented_protocol_method : Warning<
-  "method %0 in protocol %1 not implemented">, InGroup<Protocol>;
-def warn_multiple_selectors: Warning<
-  "several methods with selector %0 of mismatched types are found "
-  "for the @selector expression">,
-  InGroup<SelectorTypeMismatch>, DefaultIgnore;
-def err_direct_selector_expression : Error<
-  "@selector expression formed with direct selector %0">;
 def warn_potentially_direct_selector_expression : Warning<
   "@selector expression formed with potentially direct selector %0">,
   InGroup<ObjCPotentiallyDirectSelector>;
-def warn_strict_potentially_direct_selector_expression : Warning<
-  warn_potentially_direct_selector_expression.Summary>,
-  InGroup<ObjCStrictPotentiallyDirectSelector>, DefaultIgnore;
 
 def err_objc_kindof_nonobject : Error<
   "'__kindof' specifier cannot be applied to non-object type %0">;
 def err_objc_kindof_wrong_position : Error<
   "'__kindof' type specifier must precede the declarator">;
-
-def err_objc_method_unsupported_param_ret_type : Error<
-  "%0 %select{parameter|return}1 type is unsupported; "
-  "support for vector types for this target is introduced in %2">;
-
-def warn_messaging_unqualified_id : Warning<
-  "messaging unqualified id">, DefaultIgnore,
-  InGroup<DiagGroup<"objc-messaging-id">>;
-def err_messaging_unqualified_id_with_direct_method : Error<
-  "messaging unqualified id with a method that is possibly direct">;
-def err_messaging_super_with_direct_method : Error<
-  "messaging super with a direct method">;
-def err_messaging_class_with_direct_method : Error<
-  "messaging a Class with a method that is possibly direct">;
 
 // C++ declarations
 def err_static_assert_expression_is_not_constant : Error<
@@ -1786,7 +1355,6 @@ def err_static_assert_requirement_failed : Error<
   "static assertion failed due to requirement '%0'%select{: %2|}1">;
 def note_expr_evaluates_to : Note<
   "expression evaluates to '%0 %1 %2'">;
-
 
 def subst_user_defined_msg : TextSubstitution<
   "%select{the message|the expression}0 in "
@@ -2127,10 +1695,6 @@ def err_access_dtor_field :
 def err_access_dtor_var :
     Error<"variable of type %1 has %select{private|protected}2 destructor">,
     AccessControl;
-def err_access_dtor_ivar :
-    Error<"instance variable of type %0 has %select{private|protected}1 "
-          "destructor">,
-    AccessControl;
 def note_previous_access_declaration : Note<
   "previously declared '%1' here">;
 def note_access_natural : Note<
@@ -2358,8 +1922,6 @@ def warn_overriding_method_missing_noescape : Warning<
   "__attribute__((noescape))">, InGroup<MissingNoEscape>;
 def note_overridden_marked_noescape : Note<
   "parameter of overridden method is annotated with __attribute__((noescape))">;
-def note_cat_conform_to_noescape_prot : Note<
-  "%select{category|class extension}0 conforms to protocol %1 which defines method %2">;
 
 def err_covariant_return_inaccessible_base : Error<
   "invalid covariant return for virtual function: %1 is a "
@@ -2843,7 +2405,6 @@ def warn_ctad_maybe_unsupported : Warning<
 def note_suppress_ctad_maybe_unsupported : Note<
   "add a deduction guide to suppress this warning">;
 
-
 // C++14 deduced return types
 def err_auto_fn_deduction_failure : Error<
   "cannot deduce return type %0 from returned value of type %1">;
@@ -2994,9 +2555,6 @@ def warn_for_range_copy : Warning<
   "loop variable %0 creates a copy from type %1">,
   InGroup<RangeLoopConstruct>, DefaultIgnore;
 def note_use_reference_type : Note<"use reference type %0 to prevent copying">;
-def err_objc_for_range_init_stmt : Error<
-  "initialization statement is not supported when iterating over Objective-C "
-  "collection">;
 
 // C++11 constexpr
 def warn_cxx98_compat_constexpr : Warning<
@@ -3268,9 +2826,6 @@ def err_integer_sequence_integral_element_type : Error<
 def err_type_pack_element_out_of_bounds : Error<
   "a parameter pack may not be accessed at an out of bounds index">;
 
-// Objective-C++
-def err_objc_decls_may_only_appear_in_global_scope : Error<
-  "Objective-C declarations may only appear in global scope">;
 def warn_auto_var_is_id : Warning<
   "'auto' deduced as 'id' in declaration of %0">,
   InGroup<DiagGroup<"auto-var-id">>;
@@ -3573,8 +3128,6 @@ def warn_deprecated_capture_by_special_entity : Warning<
   "'lifetime_capture_by(%0)' is deprecated; use '%1' instead">,
   InGroup<DeprecatedAttributes>;
 
-def err_init_method_bad_return_type : Error<
-  "init methods must return an object pointer type, not %0">;
 def err_attribute_invalid_size : Error<
   "vector size not an integral multiple of component size">;
 def err_attribute_vec_negative_size
@@ -3629,70 +3182,11 @@ def err_address_space_mismatch_templ_inst : Error<
   "conflicting address space qualifiers are provided between types %0 and %1">;
 def err_attr_objc_ownership_redundant : Error<
   "the type %0 is already explicitly ownership-qualified">;
-def err_invalid_nsnumber_type : Error<
-  "%0 is not a valid literal type for NSNumber">;
-def err_objc_illegal_boxed_expression_type : Error<
-  "illegal type %0 used in a boxed expression">;
-def err_objc_non_trivially_copyable_boxed_expression_type : Error<
-  "non-trivially copyable type %0 cannot be used in a boxed expression">;
-def err_objc_incomplete_boxed_expression_type : Error<
-  "incomplete type %0 used in a boxed expression">;
-def err_undeclared_objc_literal_class : Error<
-  "definition of class %0 must be available to use Objective-C "
-  "%select{array literals|dictionary literals|numeric literals|boxed expressions|"
-  "string literals}1">;
-def err_undeclared_boxing_method : Error<
-  "declaration of %0 is missing in %1 class">;
-def err_objc_literal_method_sig : Error<
-  "literal construction method %0 has incompatible signature">;
-def note_objc_literal_method_param : Note<
-  "%select{first|second|third}0 parameter has unexpected type %1 "
-  "(should be %2)">;
-def note_objc_literal_method_return : Note<
-  "method returns unexpected type %0 (should be an object type)">;
-def err_invalid_collection_element : Error<
-  "collection element of type %0 is not an Objective-C object">;
-def err_box_literal_collection : Error<
-  "%select{string|character|boolean|numeric}0 literal must be prefixed by '@' "
-  "in a collection">;
-def err_objc_literal_nonconstant_at_file_scope : Error<
-  "%select{an array|a dictionary|a numeric literal|a boxed expression|}0 "
-  "literal can only be used at file scope if %select{its contents are all "
-  "also constant literals|its contents are all also constant literals and "
-  "its keys are string literals|constant|constant}0">;
 
-def warn_objc_literal_comparison : Warning<
-  "direct comparison of %select{an array literal|a dictionary literal|"
-  "a numeric literal|a boxed expression|}0 has undefined behavior">,
-  InGroup<ObjCLiteralComparison>;
-def err_missing_atsign_prefix : Error<
-  "%select{string|numeric}0 literal must be prefixed by '@'">;
-def warn_objc_string_literal_comparison : Warning<
-  "direct comparison of a string literal has undefined behavior">,
-  InGroup<ObjCStringComparison>;
 def warn_concatenated_literal_array_init : Warning<
   "suspicious concatenation of string literals in an array initialization; "
   "did you mean to separate the elements with a comma?">,
   InGroup<StringConcatation>, DefaultIgnore;
-def warn_concatenated_nsarray_literal : Warning<
-  "concatenated NSString literal for an NSArray expression - "
-  "possibly missing a comma">,
-  InGroup<ObjCStringConcatenation>;
-def note_objc_literal_comparison_isequal : Note<
-  "use 'isEqual:' instead">;
-def warn_objc_collection_literal_element : Warning<
-  "object of type %0 is not compatible with "
-  "%select{array element type|dictionary key type|dictionary value type}1 %2">,
-  InGroup<ObjCLiteralConversion>;
-def warn_nsdictionary_duplicate_key : Warning<
-  "duplicate key in dictionary literal">,
-  InGroup<DiagGroup<"objc-dictionary-duplicate-keys">>;
-def note_nsdictionary_duplicate_key_here : Note<
-  "previous equal key is here">;
-def warn_objc_dictionary_ill_formed_utf8_key : Warning<
-  "dictionary key is ill-formed as UTF-8 and will be truncated in a static "
-  "constant dictionary, so it may not be found at runtime">,
-  InGroup<DiagGroup<"objc-dictionary-invalid-utf8-key">>;
 def err_swift_param_attr_not_swiftcall : Error<
   "'%0' parameter can only be used with swiftcall or swiftasynccall calling "
   "conventions">;
@@ -3706,20 +3200,11 @@ def err_attribute_argument_invalid : Error<
   "min must not be greater than max}1">;
 def err_attribute_argument_is_zero : Error<
   "%0 attribute must be greater than 0">;
-def err_property_function_in_objc_container : Error<
-  "use of Objective-C property in function nested in Objective-C "
-  "container not supported, move function outside its container">;
-
-let CategoryName = "Cocoa API Issue" in {
-def warn_objc_redundant_literal_use : Warning<
-  "using %0 with a literal is redundant">, InGroup<ObjCRedundantLiteralUse>;
-}
 
 def err_attr_tlsmodel_arg : Error<"tls_model must be \"global-dynamic\", "
   "\"local-dynamic\", \"initial-exec\" or \"local-exec\"">;
 
 def err_attr_codemodel_arg : Error<"code model '%0' is not supported on this target">;
-
 
 def err_tls_var_aligned_over_maximum : Error<
   "alignment (%0) of thread-local variable %1 is greater than the maximum supported "
@@ -4028,9 +3513,6 @@ def warn_attribute_on_void_param: Warning<
   InGroup<IgnoredAttributes>;
 def err_type_attribute_wrong_type : Error<
   warn_type_attribute_wrong_type.Summary>;
-def warn_incomplete_encoded_type : Warning<
-  "encoding of %0 type is incomplete because %1 component has unknown encoding">,
-  InGroup<DiagGroup<"encode-type">>;
 def warn_gnu_inline_attribute_requires_inline : Warning<
   "'gnu_inline' attribute requires function to be marked 'inline',"
   " attribute ignored">,
@@ -4547,10 +4029,6 @@ def warn_impcast_single_bit_bitield_precision_constant : Warning<
 def warn_impcast_bitfield_precision_constant : Warning<
   "implicit truncation from %2 to bit-field changes value from %0 to %1">,
   InGroup<BitFieldConstantConversion>;
-def warn_impcast_constant_value_to_objc_bool : Warning<
-  "implicit conversion from constant value %0 to 'BOOL'; "
-  "the only well defined values for 'BOOL' are YES and NO">,
-  InGroup<ObjCBoolConstantConversion>;
 
 def warn_impcast_fixed_point_range : Warning<
   "implicit conversion from %0 cannot fit within the range of values for %1">,
@@ -4565,12 +4043,6 @@ def warn_impcast_literal_float_to_integer_out_of_range : Warning<
 def warn_impcast_float_integer : Warning<
   "implicit conversion turns floating-point number into integer: %0 to %1">,
   InGroup<FloatConversion>, DefaultIgnore;
-def warn_impcast_float_to_objc_signed_char_bool : Warning<
-  "implicit conversion from floating-point type %0 to 'BOOL'">,
-  InGroup<ObjCSignedCharBoolImplicitFloatConversion>;
-def warn_impcast_int_to_objc_signed_char_bool : Warning<
-  "implicit conversion from integral type %0 to 'BOOL'">,
-  InGroup<ObjCSignedCharBoolImplicitIntConversion>, DefaultIgnore;
 
 // Implicit int -> float conversion precision loss warnings.
 def warn_impcast_integer_float_precision : Warning<
@@ -4884,9 +4356,6 @@ def err_iboutletcollection_builtintype : Error<
 def warn_iboutlet_object_type : Warning<
   "%select{instance variable|property}2 with %0 attribute must "
   "be an object type (invalid %1)">, InGroup<ObjCInvalidIBOutletProperty>;
-def warn_iboutletcollection_property_assign : Warning<
-  "IBOutletCollection properties should be copy/strong and not assign">,
-  InGroup<ObjCInvalidIBOutletProperty>;
 
 def err_attribute_overloadable_mismatch : Error<
   "redeclaration of %0 must %select{not |}1have the 'overloadable' attribute">;
@@ -4917,13 +4386,6 @@ def warn_ns_attribute_wrong_parameter_type : Warning<
   "%0 attribute only applies to "
   "%select{Objective-C object|pointer|pointer-to-CF-pointer|pointer/reference-to-OSObject-pointer}1 parameters">,
   InGroup<IgnoredAttributes>;
-def warn_objc_requires_super_protocol : Warning<
-  "%0 attribute cannot be applied to %select{methods in protocols|dealloc}1">,
-  InGroup<DiagGroup<"requires-super-attribute">>;
-def note_protocol_decl : Note<
-  "protocol is declared here">;
-def note_protocol_decl_undefined : Note<
-  "protocol %0 has no definition">;
 def err_attribute_not_typedef_for_specialization
     : Error<"argument %0 to %1 attribute is not a typedef for "
             "a specialization of %2">;
@@ -4964,27 +4426,6 @@ def note_called_once_gets_called_twice : Note<
   "previous call is here%select{; set to nil to indicate "
   "it cannot be called afterwards|}0">;
 
-// objc_designated_initializer attribute diagnostics.
-def warn_objc_designated_init_missing_super_call : Warning<
-  "designated initializer missing a 'super' call to a designated initializer of the super class">,
-  InGroup<ObjCDesignatedInit>;
-def note_objc_designated_init_marked_here : Note<
-  "method marked as designated initializer of the class here">;
-def warn_objc_designated_init_non_super_designated_init_call : Warning<
-  "designated initializer should only invoke a designated initializer on 'super'">,
-  InGroup<ObjCDesignatedInit>;
-def warn_objc_designated_init_non_designated_init_call : Warning<
-  "designated initializer invoked a non-designated initializer">,
-  InGroup<ObjCDesignatedInit>;
-def warn_objc_secondary_init_super_init_call : Warning<
-  "convenience initializer should not invoke an initializer on 'super'">,
-  InGroup<ObjCDesignatedInit>;
-def warn_objc_secondary_init_missing_init_call : Warning<
-  "convenience initializer missing a 'self' call to another initializer">,
-  InGroup<ObjCDesignatedInit>;
-def warn_objc_implementation_missing_designated_init_override : Warning<
-  "method override for the designated initializer of the superclass %objcinstance0 not found">,
-  InGroup<ObjCDesignatedInit>;
 def err_designated_init_attr_non_init : Error<
   "'objc_designated_initializer' attribute only applies to init methods "
   "of interface or class extension declarations">;
@@ -4996,26 +4437,6 @@ def err_objc_attr_typedef_not_id : Error<
   "parameter of %0 attribute must be 'id' when used on a typedef">;
 def err_objc_attr_typedef_not_void_pointer : Error<
   "'objc_bridge(id)' is only allowed on structs and typedefs of void pointers">;
-def err_objc_cf_bridged_not_interface : Error<
-  "CF object of type %0 is bridged to %1, which is not an Objective-C class">;
-def err_objc_ns_bridged_invalid_cfobject : Error<
-  "Objective-C object of type %0 is bridged to %1, which is not valid CF object">;
-def warn_objc_invalid_bridge : Warning<
-  "%0 bridges to %1, not %2">, InGroup<ObjCBridge>;
-def warn_objc_invalid_bridge_to_cf : Warning<
-  "%0 cannot bridge to %1">, InGroup<ObjCBridge>;
-
-// objc_bridge_related attribute diagnostics.
-def err_objc_bridged_related_invalid_class : Error<
-  "could not find Objective-C class %0 to convert %1 to %2">;
-def err_objc_bridged_related_invalid_class_name : Error<
-  "%0 must be name of an Objective-C class to be able to convert %1 to %2">;
-def err_objc_bridged_related_known_method : Error<
- "%0 must be explicitly converted to %1; use %select{%objcclass2|%objcinstance2}3 "
- "method for this conversion">;
-
-def err_objc_attr_protocol_requires_definition : Error<
-  "attribute %0 can only be applied to @protocol definitions, not forward declarations">;
 
 // Swift attributes.
 def warn_attr_swift_name_function
@@ -5086,11 +4507,6 @@ def err_swift_async_error_no_error_parameter : Error<
 def err_swift_async_error_non_integral : Error<
   "%0 attribute with '%1' convention must have an integral-typed parameter "
   "in completion handler at index %2, type here is %3">;
-
-def warn_ignored_objc_externally_retained : Warning<
-  "'objc_externally_retained' can only be applied to local variables "
-  "%select{of retainable type|with strong ownership}0">,
-  InGroup<IgnoredAttributes>;
 
 // Function Parameter Semantic Analysis.
 def err_param_with_void_type : Error<"argument may not have 'void' type">;
@@ -6325,12 +5741,6 @@ def warn_deprecated_anonymous_namespace : Warning<
 def warn_deprecated_fwdclass_message : Warning<
     "%0 may be deprecated because the receiver type is unknown">,
     InGroup<DeprecatedDeclarations>;
-def warn_deprecated_def : Warning<
-  "implementing deprecated %select{method|class|category}0">,
-  InGroup<DeprecatedImplementations>, DefaultIgnore;
-def warn_unavailable_def : Warning<
-  "implementing unavailable method">,
-  InGroup<DeprecatedImplementations>, DefaultIgnore;
 def warn_deprecated_builtin : Warning<
   "builtin %0 is deprecated; use %1 instead">,
   InGroup<DeprecatedBuiltins>;
@@ -6570,9 +5980,6 @@ def err_redefinition_different_namespace_alias : Error<
   "redefinition of %0 as an alias for a different namespace">;
 def note_previous_namespace_alias : Note<
   "previously defined as an alias for %0">;
-def warn_forward_class_redefinition : Warning<
-  "redefinition of forward class %0 of a typedef name of an object type is ignored">,
-  InGroup<DiagGroup<"objc-forward-class-redefinition">>;
 def err_redefinition_different_typedef : Error<
   "%select{typedef|type alias|type alias template}0 "
   "redefinition with different types%diff{ ($ vs $)|}1,2">;
@@ -6628,11 +6035,6 @@ def ext_forward_ref_enum_def : Extension<
 
 def err_redefinition_of_enumerator : Error<"redefinition of enumerator %0">;
 def err_duplicate_member : Error<"duplicate member %0">;
-def err_misplaced_ivar : Error<
-  "instance variables may not be placed in %select{categories|class extension}0">;
-def warn_ivars_in_interface : Warning<
-  "declaration of instance variables in the interface is deprecated">,
-  InGroup<DiagGroup<"objc-interface-ivars">>, DefaultIgnore;
 def ext_c23_enum_value_not_int : Extension<
   "%select{|incremented }0enumerator value which exceeds the range of 'int' is "
   "a C23 extension (%1 is too %select{small|large}2)">, InGroup<C23>;
@@ -7085,24 +6487,8 @@ def ext_flexible_array_union_gnu : Extension<
 def err_flexible_array_not_at_end : Error<
   "flexible array member %0 with type %1 is not at the end of"
   " %select{struct|interface|union|class|enum}2">;
-def err_objc_variable_sized_type_not_at_end : Error<
-  "field %0 with variable sized type %1 is not at the end of class">;
 def note_next_field_declaration : Note<
   "next field declaration is here">;
-def note_next_ivar_declaration : Note<
-  "next %select{instance variable declaration|synthesized instance variable}0"
-  " is here">;
-def err_synthesize_variable_sized_ivar : Error<
-  "synthesized property with variable size type %0"
-  " requires an existing instance variable">;
-def err_flexible_array_arc_retainable : Error<
-  "ARC forbids flexible array members with retainable object type">;
-def warn_variable_sized_ivar_visibility : Warning<
-  "field %0 with variable sized type %1 is not visible to subclasses and"
-  " can conflict with their instance variables">, InGroup<ObjCFlexibleArray>;
-def warn_superclass_variable_sized_type_not_at_end : Warning<
-  "field %0 can overwrite instance variable %1 with variable sized type %2"
-  " in superclass %3">, InGroup<ObjCFlexibleArray>;
 
 def err_count_attr_param_not_in_same_struct : Error<
   "'%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null}1' field %0 isn't within the same struct as the annotated %select{pointer|flexible array}2">;
@@ -7197,23 +6583,10 @@ def err_arc_weak_no_runtime : Error<
   "does not support weak references">;
 def err_arc_weak_disabled : Error<
   "cannot create __weak reference in file using manual reference counting">;
-def err_synthesizing_arc_weak_property_disabled : Error<
-  "cannot synthesize weak property in file using manual reference counting">;
-def err_synthesizing_arc_weak_property_no_runtime : Error<
-  "cannot synthesize weak property because the current deployment target "
-  "does not support weak references">;
 def err_arc_unsupported_weak_class : Error<
   "class is incompatible with __weak references">;
 def err_arc_weak_unavailable_assign : Error<
   "assignment of a weak-unavailable object to a __weak object">;
-def err_arc_weak_unavailable_property : Error<
-  "synthesizing __weak instance variable of type %0, which does not "
-  "support weak references">;
-def note_implemented_by_class : Note<
-  "when implemented by class %0">;
-def err_arc_convesion_of_weak_unavailable : Error<
-  "%select{implicit conversion|cast}0 of weak-unavailable object of type %1 to"
-  " a __weak object of type %2">;
 
 } // end "ARC Weak References" category
 
@@ -7234,43 +6607,12 @@ def note_arc_weak_no_runtime : Note<"declaration uses __weak, which "
 def note_arc_field_with_ownership : Note<
   "field has non-trivial ownership qualification">;
 
-def err_arc_illegal_explicit_message : Error<
-  "ARC forbids explicit message send of %0">;
 def err_arc_unused_init_message : Error<
   "the result of a delegate init call must be immediately returned "
   "or assigned to 'self'">;
-def err_arc_mismatched_cast : Error<
-  "%select{implicit conversion|cast}0 of "
-  "%select{%2|a non-Objective-C pointer type %2|a block pointer|"
-  "an Objective-C pointer|an indirect pointer to an Objective-C pointer}1"
-  " to %3 is disallowed with ARC">;
-def err_arc_nolifetime_behavior : Error<
-  "explicit ownership qualifier on cast result has no effect">;
-def err_arc_objc_property_default_assign_on_object : Error<
-  "ARC forbids synthesizing a property of an Objective-C object "
-  "with unspecified ownership or storage attribute">;
-def err_arc_illegal_selector : Error<
-  "ARC forbids use of %0 in a @selector">;
-def err_arc_illegal_method_def : Error<
-  "ARC forbids %select{implementation|synthesis}0 of %1">;
-def warn_arc_strong_pointer_objc_pointer : Warning<
-  "method parameter of type %0 with no explicit ownership">,
-  InGroup<DiagGroup<"explicit-ownership-type">>, DefaultIgnore;
 
 } // end "ARC Restrictions" category
 
-def err_arc_lost_method_convention : Error<
-  "method was declared as %select{an 'alloc'|a 'copy'|an 'init'|a 'new'}0 "
-  "method, but its implementation doesn't match because %select{"
-  "its result type is not an object pointer|"
-  "its result type is unrelated to its receiver type}1">;
-def note_arc_lost_method_convention : Note<"declaration in interface">;
-def err_arc_gained_method_convention : Error<
-  "method implementation does not match its declaration">;
-def note_arc_gained_method_convention : Note<
-  "declaration in interface is not in the '%select{alloc|copy|init|new}0' "
-  "family because %select{its result type is not an object pointer|"
-  "its result type is unrelated to its receiver type}1">;
 def err_typecheck_arc_assign_self : Error<
   "cannot assign to 'self' outside of a method in the init family">;
 def err_typecheck_arc_assign_self_class_method : Error<
@@ -7281,30 +6623,11 @@ def err_typecheck_arr_assign_enumeration : Error<
 def err_typecheck_arc_assign_externally_retained : Error<
   "variable declared with 'objc_externally_retained' "
   "cannot be modified in ARC">;
-def warn_arc_retained_assign : Warning<
-  "assigning retained object to %select{weak|unsafe_unretained}0 "
-  "%select{property|variable}1"
-  "; object will be released after assignment">,
-  InGroup<ARCUnsafeRetainedAssign>;
-def warn_arc_retained_property_assign : Warning<
-  "assigning retained object to unsafe property"
-  "; object will be released after assignment">,
-  InGroup<ARCUnsafeRetainedAssign>;
-def warn_arc_literal_assign : Warning<
-  "assigning %select{array literal|dictionary literal|numeric literal|boxed expression|<should not happen>|block literal}0"
-  " to a weak %select{property|variable}1"
-  "; object will be released after assignment">,
-  InGroup<ARCUnsafeRetainedAssign>;
 def err_arc_new_array_without_ownership : Error<
   "'new' cannot allocate an array of %0 with no explicit ownership">;
-def err_arc_autoreleasing_var : Error<
-  "%select{__block variables|global variables|fields|instance variables}0 cannot have "
-  "__autoreleasing ownership">;
 def err_arc_autoreleasing_capture : Error<
   "cannot capture __autoreleasing variable in a "
   "%select{block|lambda by copy}0">;
-def err_arc_thread_ownership : Error<
-  "thread-local variable has non-trivial ownership: type is %0">;
 def err_arc_indirect_no_ownership : Error<
   "%select{pointer|reference}1 to non-const type %0 with no explicit ownership">;
 def err_arc_array_param_no_ownership : Error<
@@ -7312,27 +6635,11 @@ def err_arc_array_param_no_ownership : Error<
 def err_arc_pseudo_dtor_inconstant_quals : Error<
   "pseudo-destructor destroys object of type %0 with inconsistently-qualified "
   "type %1">;
-def err_arc_init_method_unrelated_result_type : Error<
-  "init methods must return a type related to the receiver type">;
 def err_arc_nonlocal_writeback : Error<
   "passing address of %select{non-local|non-scalar}0 object to "
   "__autoreleasing parameter for write-back">;
-def err_arc_method_not_found : Error<
-  "no known %select{instance|class}1 method for selector %0">;
-def err_arc_receiver_forward_class : Error<
-  "receiver %0 for class message is a forward declaration">;
 def err_arc_may_not_respond : Error<
   "no visible @interface for %0 declares the selector %1">;
-def err_arc_receiver_forward_instance : Error<
-  "receiver type %0 for instance message is a forward declaration">;
-def warn_receiver_forward_instance : Warning<
-  "receiver type %0 for instance message is a forward declaration">,
-  InGroup<ForwardClassReceiver>, DefaultIgnore;
-def err_arc_collection_forward : Error<
-  "collection expression type %0 is a forward declaration">;
-def err_arc_multiple_method_decl : Error<
-  "multiple methods named %0 found with mismatched result, "
-  "parameter type or attributes">;
 def warn_arc_lifetime_result_type : Warning<
   "ARC %select{unused|__unsafe_unretained|__strong|__weak|__autoreleasing}0 "
   "lifetime qualifier on return type is ignored">,
@@ -7344,34 +6651,11 @@ def warn_excess_precision_not_supported : Warning<
   "cannot be honored were found but not diagnosed}0">,
   InGroup<DiagGroup<"higher-precision-for-complex-division">>;
 
-let CategoryName = "ARC Retain Cycle" in {
-
-def warn_arc_retain_cycle : Warning<
-  "capturing %0 strongly in this block is likely to lead to a retain cycle">,
-  InGroup<ARCRetainCycles>;
-def note_arc_retain_cycle_owner : Note<
-  "block will be retained by %select{the captured object|an object strongly "
-  "retained by the captured object}0">;
-
-} // end "ARC Retain Cycle" category
 
 def warn_arc_object_memaccess : Warning<
   "%select{destination for|source of}0 this %1 call is a pointer to "
   "ownership-qualified type %2">, InGroup<ARCNonPodMemAccess>;
 
-let CategoryName = "ARC and @properties" in {
-
-def err_arc_strong_property_ownership : Error<
-  "existing instance variable %1 for strong property %0 may not be "
-  "%select{|__unsafe_unretained||__weak}2">;
-def err_arc_assign_property_ownership : Error<
-  "existing instance variable %1 for property %0 with %select{unsafe_unretained|assign}2 "
-  "attribute must be __unsafe_unretained">;
-def err_arc_inconsistent_property_ownership : Error<
-  "%select{|unsafe_unretained|strong|weak}1 property %0 may not also be "
-  "declared %select{|__unsafe_unretained|__strong|__weak|__autoreleasing}2">;
-
-} // end "ARC and @properties" category
 
 def warn_block_capture_autoreleasing : Warning<
   "block captures an autoreleasing out-parameter, which may result in "
@@ -7390,30 +6674,6 @@ let CategoryName = "ARC Casting Rules" in {
 def err_arc_bridge_cast_incompatible : Error<
   "incompatible types casting %0 to %1 with a %select{__bridge|"
   "__bridge_transfer|__bridge_retained}2 cast">;
-def err_arc_bridge_cast_wrong_kind : Error<
-  "cast of %select{Objective-C|block|C}0 pointer type %1 to "
-  "%select{Objective-C|block|C}2 pointer type %3 cannot use %select{__bridge|"
-  "__bridge_transfer|__bridge_retained}4">;
-def err_arc_cast_requires_bridge : Error<
-  "%select{cast|implicit conversion}0 of %select{Objective-C|block|C}1 "
-  "pointer type %2 to %select{Objective-C|block|C}3 pointer type %4 "
-  "requires a bridged cast">;
-def note_arc_bridge : Note<
-  "use __bridge to convert directly (no change in ownership)">;
-def note_arc_cstyle_bridge : Note<
-  "use __bridge with C-style cast to convert directly (no change in ownership)">;
-def note_arc_bridge_transfer : Note<
-  "use %select{__bridge_transfer|CFBridgingRelease call}1 to transfer "
-  "ownership of a +1 %0 into ARC">;
-def note_arc_cstyle_bridge_transfer : Note<
-  "use __bridge_transfer with C-style cast to transfer "
-  "ownership of a +1 %0 into ARC">;
-def note_arc_bridge_retained : Note<
-  "use %select{__bridge_retained|CFBridgingRetain call}1 to make an "
-  "ARC object available as a +1 %0">;
-def note_arc_cstyle_bridge_retained : Note<
-  "use __bridge_retained with C-style cast to make an "
-  "ARC object available as a +1 %0">;
 
 } // ARC Casting category
 
@@ -7425,8 +6685,6 @@ def err_illegal_decl_array_of_functions : Error<
   "'%0' declared as array of functions of type %1">;
 def err_array_incomplete_or_sizeless_type : Error<
   "array has %select{incomplete|sizeless}0 element type %1">;
-def err_illegal_message_expr_incomplete_type : Error<
-  "Objective-C message has incomplete result type %0">;
 def err_illegal_decl_array_of_references : Error<
   "'%0' declared as array of references of type %1">;
 def err_decl_negative_array_size : Error<
@@ -7654,8 +6912,6 @@ def warn_sizeof_array_decay : Warning<
 def err_sizeof_nonfragile_interface : Error<
   "application of '%select{alignof|sizeof}1' to interface %0 is "
   "not supported on this architecture and platform">;
-def err_atdef_nonfragile_interface : Error<
-  "use of @defs is not supported on this architecture and platform">;
 def err_subscript_nonfragile_interface : Error<
   "subscript requires size of interface %0, which is not constant for "
   "this architecture and platform">;
@@ -7688,11 +6944,6 @@ def ext_gnu_subscript_void_type : Extension<
   InGroup<GNUPointerArith>;
 def err_typecheck_member_reference_struct_union : Error<
   "member reference base type %0 is not a structure or union">;
-def err_typecheck_member_reference_ivar : Error<
-  "%0 does not have a member named %1">;
-def err_arc_weak_ivar_access : Error<
-  "dereferencing a __weak pointer is not allowed due to possible "
-  "null value caused by race condition, assign it to strong variable first">;
 def err_typecheck_member_reference_arrow : Error<
   "member reference type %0 is not a pointer">;
 def err_typecheck_member_reference_suggestion : Error<
@@ -7788,10 +7039,6 @@ def note_local_decl_close_match : Note<"local declaration nearly matches">;
 def note_local_decl_close_param_match : Note<
   "type of %ordinal0 parameter of local declaration does not match definition"
   "%diff{ ($ vs $)|}1,2">;
-def err_typecheck_ivar_variable_size : Error<
-  "instance variables must have a constant size">;
-def err_ivar_reference_type : Error<
-  "instance variables cannot be of reference type">;
 def err_typecheck_illegal_increment_decrement : Error<
   "cannot %select{decrement|increment}1 value of type %0">;
 def err_typecheck_expect_int : Error<
@@ -7977,11 +7224,6 @@ def err_typecheck_comparison_of_pointer_integer : Error<
 def ext_typecheck_comparison_of_distinct_pointers : ExtWarn<
   "comparison of distinct pointer types%diff{ ($ and $)|}0,1">,
   InGroup<CompareDistinctPointerType>;
-def ext_typecheck_cond_incompatible_operands : ExtWarn<
-  "incompatible operand types (%0 and %1)">;
-def err_cond_voidptr_arc : Error <
-  "operands to conditional of types%diff{ $ and $|}0,1 are incompatible "
-  "in ARC mode">;
 def err_typecheck_comparison_of_distinct_pointers : Error<
   "comparison of distinct pointer types%diff{ ($ and $)|}0,1">;
 def err_typecheck_op_on_nonoverlapping_address_space_pointers : Error<
@@ -8097,10 +7339,6 @@ def warn_tautological_constant_compare : Warning<
   "result of comparison %select{%3|%1}0 %2 "
   "%select{%1|%3}0 is always %4">,
   InGroup<TautologicalTypeLimitCompare>, DefaultIgnore;
-def warn_tautological_compare_objc_bool : Warning<
-  "result of comparison of constant %0 with expression of type 'BOOL'"
-  " is always %1, as the only well defined values for 'BOOL' are YES and NO">,
-  InGroup<TautologicalObjCBoolCompare>;
 def subst_int_range : TextSubstitution<"%0-bit %select{signed|unsigned}1 value">;
 def warn_tautological_compare_value_range : Warning<
   "result of comparison of "
@@ -8230,51 +7468,8 @@ def err_ref_flexarray_type : Error<
   "inside block">;
 def err_ref_array_type : Error<
   "cannot refer to declaration with an array type inside block">;
-def err_property_not_found : Error<
-  "property %0 not found on object of type %1">;
-def err_invalid_property_name : Error<
-  "%0 is not a valid property name (accessing an object of type %1)">;
-def err_getter_not_found : Error<
-  "no getter method for read from property">;
-def err_objc_subscript_method_not_found : Error<
-  "expected method to %select{read|write}1 %select{dictionary|array}2 element not "
-  "found on object of type %0">;
-def err_objc_subscript_index_type : Error<
-  "method index parameter type %0 is not integral type">;
-def err_objc_subscript_key_type : Error<
-  "method key parameter type %0 is not object type">;
-def err_objc_subscript_dic_object_type : Error<
-  "method object parameter type %0 is not object type">;
-def err_objc_subscript_object_type : Error<
-  "cannot assign to this %select{dictionary|array}1 because assigning method's "
-  "2nd parameter of type %0 is not an Objective-C pointer type">;
-def err_objc_subscript_base_type : Error<
-  "%select{dictionary|array}1 subscript base type %0 is not an Objective-C object">;
-def err_objc_multiple_subscript_type_conversion : Error<
-  "indexing expression is invalid because subscript type %0 has "
-  "multiple type conversion functions">;
-def err_objc_subscript_type_conversion : Error<
-  "indexing expression is invalid because subscript type %0 is not an integral"
-  " or Objective-C pointer type">;
-def err_objc_subscript_pointer : Error<
-  "indexing expression is invalid because subscript type %0 is not an"
-  " Objective-C pointer">;
-def err_objc_indexing_method_result_type : Error<
-  "method for accessing %select{dictionary|array}1 element must have Objective-C"
-  " object return type instead of %0">;
-def err_objc_index_incomplete_class_type : Error<
-  "Objective-C index expression has incomplete class type %0">;
-def err_illegal_container_subscripting_op : Error<
-  "illegal operation on Objective-C container subscripting">;
-def err_property_not_found_forward_class : Error<
-  "property %0 cannot be found in forward class object %1">;
-def err_property_not_as_forward_class : Error<
-  "property %0 refers to an incomplete Objective-C class %1 "
-  "(with no @interface available)">;
 def note_forward_class : Note<
   "forward declaration of class here">;
-def err_duplicate_property : Error<
-  "property has a previous declaration">;
 def ext_gnu_void_ptr : Extension<
   "arithmetic on%select{ a|}0 pointer%select{|s}0 to void is a GNU extension">,
   InGroup<GNUPointerArith>;
@@ -8297,130 +7492,32 @@ def err_readonly_message_assignment : Error<
   "assigning to 'readonly' return result of an Objective-C message not allowed">;
 def ext_integer_complement_complex : Extension<
   "ISO C does not support '~' for complex conjugation of %0">;
-def err_nosetter_property_assignment : Error<
-  "%select{assignment to readonly property|"
-  "no setter method %1 for assignment to property}0">;
-def err_nosetter_property_incdec : Error<
-  "%select{%select{increment|decrement}1 of readonly property|"
-  "no setter method %2 for %select{increment|decrement}1 of property}0">;
-def err_nogetter_property_compound_assignment : Error<
-  "a getter method is needed to perform a compound assignment on a property">;
-def err_nogetter_property_incdec : Error<
-  "no getter method %1 for %select{increment|decrement}0 of property">;
 def err_no_subobject_property_setting : Error<
   "expression is not assignable">;
-def err_qualified_objc_access : Error<"%select{property|instance variable}0 "
-                                      "access cannot be qualified with %1">;
 
 def ext_freestanding_complex : Extension<
   "complex numbers are an extension in a freestanding C99 implementation">;
 
 def err_imaginary_not_supported : Error<"imaginary types are not supported">;
 
-// Obj-c expressions
-def warn_root_inst_method_not_found : Warning<
-  "instance method %0 is being used on 'Class' which is not in the root class">,
-  InGroup<MethodAccess>;
-def warn_class_method_not_found : Warning<
-  "class method %objcclass0 not found (return type defaults to 'id')">,
-  InGroup<MethodAccess>;
-def warn_instance_method_on_class_found : Warning<
-  "instance method %0 found instead of class method %1">,
-  InGroup<MethodAccess>;
-def warn_inst_method_not_found : Warning<
-  "instance method %objcinstance0 not found (return type defaults to 'id')">,
-  InGroup<MethodAccess>;
-def warn_instance_method_not_found_with_typo : Warning<
-  "instance method %objcinstance0 not found (return type defaults to 'id')"
-  "; did you mean %objcinstance2?">, InGroup<MethodAccess>;
-def warn_class_method_not_found_with_typo : Warning<
-  "class method %objcclass0 not found (return type defaults to 'id')"
-  "; did you mean %objcclass2?">, InGroup<MethodAccess>;
-def err_method_not_found_with_typo : Error<
-  "%select{instance|class}1 method %0 not found "
-  "; did you mean %2?">;
-def err_no_super_class_message : Error<
-  "no @interface declaration found in class messaging of %0">;
-def err_root_class_cannot_use_super : Error<
-  "%0 cannot use 'super' because it is a root class">;
-def err_invalid_receiver_to_message_super : Error<
-  "'super' is only valid in a method body">;
-def err_invalid_receiver_class_message : Error<
-  "receiver type %0 is not an Objective-C class">;
-def err_missing_open_square_message_send : Error<
-  "missing '[' at start of message send expression">;
-def warn_bad_receiver_type : Warning<
-  "receiver type %0 is not 'id' or interface pointer, consider "
-  "casting it to 'id'">,InGroup<ObjCReceiver>;
-def err_bad_receiver_type : Error<"bad receiver type %0">;
-def err_incomplete_receiver_type : Error<"incomplete receiver type %0">;
-def err_unknown_receiver_suggest : Error<
-  "unknown receiver %0; did you mean %1?">;
-def err_objc_throw_expects_object : Error<
-  "@throw requires an Objective-C object type (%0 invalid)">;
-def err_objc_synchronized_expects_object : Error<
-  "@synchronized requires an Objective-C object type (%0 invalid)">;
-def err_rethrow_used_outside_catch : Error<
-  "@throw (rethrow) used outside of a @catch block">;
 def err_attribute_multiple_objc_gc : Error<
   "multiple garbage collection attributes specified for type">;
-def err_catch_param_not_objc_type : Error<
-  "@catch parameter is not a pointer to an interface type">;
-def err_illegal_qualifiers_on_catch_parm : Error<
-  "illegal qualifiers on @catch parameter">;
-def err_storage_spec_on_catch_parm : Error<
-  "@catch parameter cannot have storage specifier '%0'">;
-def warn_register_objc_catch_parm : Warning<
-  "'register' storage specifier on @catch parameter will be ignored">;
-def err_qualified_objc_catch_parm : Error<
-  "@catch parameter declarator cannot be qualified">;
 def warn_objc_pointer_cxx_catch_fragile : Warning<
   "cannot catch an exception thrown with @throw in C++ in the non-unified "
   "exception model">, InGroup<ObjCNonUnifiedException>;
 def err_objc_object_catch : Error<
   "cannot catch an Objective-C object by value">;
-def err_incomplete_type_objc_at_encode : Error<
-  "'@encode' of incomplete type %0">;
-def warn_objc_circular_container : Warning<
-  "adding %0 to %1 might cause circular dependency in container">,
-  InGroup<DiagGroup<"objc-circular-container">>;
-def note_objc_circular_container_declared_here : Note<"%0 declared here">;
-def warn_objc_unsafe_perform_selector : Warning<
-  "%0 is incompatible with selectors that return a "
-  "%select{struct|union|vector}1 type">,
-  InGroup<DiagGroup<"objc-unsafe-perform-selector">>;
-def note_objc_unsafe_perform_selector_method_declared_here :  Note<
-  "method %0 that returns %1 declared here">;
 def err_attribute_arm_builtin_alias : Error<
   "'__clang_arm_builtin_alias' attribute can only be applied to an ARM builtin">;
 def err_attribute_webassembly_funcref : Error<
   "'__funcref' attribute can only be applied to a function pointer type">;
 
-def warn_setter_getter_impl_required : Warning<
-  "property %0 requires method %1 to be defined - "
-  "use @synthesize, @dynamic or provide a method implementation "
-  "in this class implementation">,
-  InGroup<ObjCPropertyImpl>;
-def warn_setter_getter_impl_required_in_category : Warning<
-  "property %0 requires method %1 to be defined - "
-  "use @dynamic or provide a method implementation in this category">,
-  InGroup<ObjCPropertyImpl>;
 def note_parameter_named_here : Note<
   "passing argument to parameter %0 here">;
 def note_parameter_here : Note<
   "passing argument to parameter here">;
 def note_method_return_type_change : Note<
   "compiler has implicitly changed method %0 return type">;
-
-def warn_impl_required_for_class_property : Warning<
-  "class property %0 requires method %1 to be defined - "
-  "use @dynamic or provide a method implementation "
-  "in this class implementation">,
-  InGroup<ObjCPropertyImpl>;
-def warn_impl_required_in_category_for_class_property : Warning<
-  "class property %0 requires method %1 to be defined - "
-  "use @dynamic or provide a method implementation in this category">,
-  InGroup<ObjCPropertyImpl>;
 
 // C++ casts
 // These messages adhere to the TryCast pattern: %0 is an int specifying the
@@ -8703,8 +7800,6 @@ def warn_exception_caught_by_earlier_handler : Warning<
 def note_previous_exception_handler : Note<"for type %0">;
 def err_exceptions_disabled : Error<
   "cannot use '%select{throw|try}0' with exceptions disabled">;
-def err_objc_exceptions_disabled : Error<
-  "cannot use '%0' with Objective-C exceptions disabled">;
 def warn_throw_in_noexcept_func : Warning<
   "%0 has a non-throwing exception specification but can still throw">,
   InGroup<Exceptions>;
@@ -9010,10 +8105,6 @@ def warn_free_nonheap_object
   : Warning<"attempt to call %0 on non-heap %select{object %2|object: block expression|object: lambda-to-function-pointer conversion}1">,
     InGroup<FreeNonHeapObject>;
 
-// Completely identical except off by default.
-def warn_condition_is_idiomatic_assignment : Warning<"using the result "
-  "of an assignment as a condition without parentheses">,
-  InGroup<DiagGroup<"idiomatic-parentheses">>, DefaultIgnore;
 def note_condition_assign_to_comparison : Note<
   "use '==' to turn this assignment into an equality comparison">;
 def note_condition_or_assign_to_comparison : Note<
@@ -11446,23 +10537,8 @@ def warn_mixed_decls_code : Warning<
   "mixing declarations and code is incompatible with standards before C99">,
   InGroup<DeclarationAfterStatement>, DefaultIgnore;
 
-def err_non_local_variable_decl_in_for : Error<
-  "declaration of non-local variable in 'for' loop">;
 def err_non_variable_decl_in_for : Error<
   "non-variable declaration in 'for' loop">;
-
-def err_toomany_element_decls : Error<
-  "only one element declaration is allowed">;
-def err_selector_element_not_lvalue : Error<
-  "selector element is not a valid lvalue">;
-def err_selector_element_type : Error<
-  "selector element type %0 is not a valid object">;
-def err_selector_element_const_type : Error<
-  "selector element of type %0 cannot be a constant lvalue expression">;
-def err_collection_expr_type : Error<
-  "the type %0 is not a pointer to a fast-enumerable object">;
-def warn_collection_expr_type : Warning<
-  "collection expression type %0 may not respond to %1">;
 
 def err_invalid_conversion_between_ext_vectors : Error<
   "invalid conversion between ext-vector type %0 and %1">;
@@ -11486,10 +10562,6 @@ def warn_sync_fetch_and_nand_semantics_change : Warning<
 // Type
 def ext_wchar_t_sign_spec : ExtWarn<"'%0' cannot be signed or unsigned">,
   InGroup<DiagGroup<"signed-unsigned-wchar">>, DefaultError;
-def warn_receiver_forward_class : Warning<
-  "receiver %0 is a forward class and corresponding @interface may not exist">,
-  InGroup<ForwardClassReceiver>;
-def note_method_sent_forward_class : Note<"method %0 is used for the forward class">;
 def ext_missing_type_specifier : ExtWarn<
   "type specifier missing, defaults to 'int'; ISO C99 and later do not support "
   "implicit int">, InGroup<ImplicitInt>, DefaultError;
@@ -11517,43 +10589,6 @@ def err_nserrordomain_invalid_decl : Error<
   "domain argument %select{|%1 }0does not refer to global constant">;
 def err_nserrordomain_wrong_type : Error<
   "domain argument %0 does not point to an NSString or CFString constant">;
-
-def warn_nsconsumed_attribute_mismatch : Warning<
-  err_nsconsumed_attribute_mismatch.Summary>, InGroup<NSConsumedMismatch>;
-def warn_nsreturns_retained_attribute_mismatch : Warning<
-  err_nsreturns_retained_attribute_mismatch.Summary>, InGroup<NSReturnsMismatch>;
-
-def note_getter_unavailable : Note<
-  "or because setter is declared here, but no getter method %0 is found">;
-def err_invalid_protocol_qualifiers : Error<
-  "invalid protocol qualifiers on non-ObjC type">;
-def warn_ivar_use_hidden : Warning<
-  "local declaration of %0 hides instance variable">,
-   InGroup<ShadowIvar>;
-def warn_direct_initialize_call : Warning<
-  "explicit call to +initialize results in duplicate call to +initialize">,
-   InGroup<ExplicitInitializeCall>;
-def warn_direct_super_initialize_call : Warning<
-  "explicit call to [super initialize] should only be in implementation "
-  "of +initialize">,
-   InGroup<ExplicitInitializeCall>;
-def err_ivar_use_in_class_method : Error<
-  "instance variable %0 accessed in class method">;
-def err_private_ivar_access : Error<"instance variable %0 is private">,
-  AccessControl;
-def err_protected_ivar_access : Error<"instance variable %0 is protected">,
-  AccessControl;
-def warn_maynot_respond : Warning<"%0 may not respond to %1">;
-def ext_typecheck_base_super : Warning<
-  "method parameter type "
-  "%diff{$ does not match super class method parameter type $|"
-  "does not match super class method parameter type}0,1">,
-   InGroup<SuperSubClassMismatch>, DefaultIgnore;
-def warn_missing_method_return_type : Warning<
-  "method has no return type specified; defaults to 'id'">,
-  InGroup<MissingMethodReturnType>, DefaultIgnore;
-def warn_direct_ivar_access : Warning<"instance variable %0 is being "
-  "directly accessed">, InGroup<DiagGroup<"direct-ivar-access">>, DefaultIgnore;
 
 // Spell-checking diagnostics
 def err_unknown_typename : Error<
@@ -11591,29 +10626,6 @@ def err_mem_init_not_member_or_class_suggest : Error<
 def err_field_designator_unknown_suggest : Error<
   "field designator %0 does not refer to any field in type %1; did you mean "
   "%2?">;
-def err_typecheck_member_reference_ivar_suggest : Error<
-  "%0 does not have a member named %1; did you mean %2?">;
-def err_property_not_found_suggest : Error<
-  "property %0 not found on object of type %1; did you mean %2?">;
-def err_class_property_found : Error<
-  "property %0 is a class property; did you mean to access it with class '%1'?">;
-def err_ivar_access_using_property_syntax_suggest : Error<
-  "property %0 not found on object of type %1; did you mean to access instance variable %2?">;
-def warn_property_access_suggest : Warning<
-"property %0 not found on object of type %1; did you mean to access property %2?">,
-InGroup<PropertyAccessDotSyntax>;
-def err_property_found_suggest : Error<
-  "property %0 found on object of type %1; did you mean to access "
-  "it with the \".\" operator?">;
-def err_undef_interface_suggest : Error<
-  "cannot find interface declaration for %0; did you mean %1?">;
-def warn_undef_interface_suggest : Warning<
-  "cannot find interface declaration for %0; did you mean %1?">;
-def err_undef_superclass_suggest : Error<
-  "cannot find interface declaration for %0, superclass of %1; did you mean "
-  "%2?">;
-def err_undeclared_protocol_suggest : Error<
-  "cannot find protocol declaration for %0; did you mean %1?">;
 def note_base_class_specified_here : Note<
   "base class %0 specified here">;
 def err_using_directive_suggest : Error<
@@ -11770,27 +10782,6 @@ def err_target_unsupported_type
 } // end of OpenMP category
 
 let CategoryName = "Related Result Type Issue" in {
-// Objective-C related result type compatibility
-def warn_related_result_type_compatibility_class : Warning<
-  "method is expected to return an instance of its class type "
-  "%diff{$, but is declared to return $|"
-  ", but is declared to return different type}0,1">;
-def warn_related_result_type_compatibility_protocol : Warning<
-  "protocol method is expected to return an instance of the implementing "
-  "class, but is declared to return %0">;
-def note_related_result_type_family : Note<
-  "%select{overridden|current}0 method is part of the '%select{|alloc|copy|init|"
-  "mutableCopy|new|autorelease|dealloc|finalize|release|retain|retainCount|"
-  "self}1' method family%select{| and is expected to return an instance of its "
-  "class type}0">;
-def note_related_result_type_overridden : Note<
-  "overridden method returns an instance of its class type">;
-def note_related_result_type_inferred : Note<
-  "%select{class|instance}0 method %1 is assumed to return an instance of "
-  "its receiver type (%2)">;
-def note_related_result_type_explicit : Note<
-  "%select{overridden|current}0 method is explicitly declared 'instancetype'"
-  "%select{| and is expected to return an instance of its class type}0">;
 def err_invalid_type_for_program_scope_var : Error<
   "the %0 type cannot be used to declare a program scope variable">;
 }
@@ -12087,10 +11078,6 @@ def note_nullability_type_specifier : Note<
   "use nullability type specifier %0 to affect the innermost "
   "pointer type of %1">;
 
-def warn_null_resettable_setter : Warning<
-  "synthesized setter %0 for null_resettable property %1 does not handle nil">,
-  InGroup<Nullability>;
-
 def warn_nullability_missing : Warning<
   "%select{pointer|block pointer|member pointer}0 is missing a nullability "
   "type specifier (_Nonnull, _Nullable, or _Null_unspecified)">,
@@ -12109,93 +11096,12 @@ def warn_nullability_inferred_on_nested_type : Warning<
   "deprecated">,
   InGroup<NullabilityInferredOnNestedType>;
 
-def err_objc_type_arg_explicit_nullability : Error<
-  "type argument %0 cannot explicitly specify nullability">;
-
-def err_objc_type_param_bound_explicit_nullability : Error<
-  "type parameter %0 bound %1 cannot explicitly specify nullability">;
-
 }
 
-let CategoryName = "Generics Issue" in {
-
-def err_objc_type_param_bound_nonobject : Error<
-  "type bound %0 for type parameter %1 is not an Objective-C pointer type">;
-
-def err_objc_type_param_bound_missing_pointer : Error<
-  "missing '*' in type bound %0 for type parameter %1">;
-def err_objc_type_param_bound_qualified : Error<
-  "type bound %1 for type parameter %0 cannot be qualified with '%2'">;
-
-def err_objc_type_param_redecl : Error<
-  "redeclaration of type parameter %0">;
-
-def err_objc_type_param_arity_mismatch : Error<
-  "%select{forward class declaration|class definition|category|extension}0 has "
-  "too %select{few|many}1 type parameters (expected %2, have %3)">;
-
-def err_objc_type_param_bound_conflict : Error<
-  "type bound %0 for type parameter %1 conflicts with "
-  "%select{implicit|previous}2 bound %3%select{for type parameter %5|}4">;
-
-def err_objc_type_param_variance_conflict : Error<
-  "%select{in|co|contra}0variant type parameter %1 conflicts with previous "
-  "%select{in|co|contra}2variant type parameter %3">;
-
-def note_objc_type_param_here : Note<"type parameter %0 declared here">;
-
-def err_objc_type_param_bound_missing : Error<
-  "missing type bound %0 for type parameter %1 in %select{@interface|@class}2">;
-
-def err_objc_parameterized_category_nonclass : Error<
-  "%select{extension|category}0 of non-parameterized class %1 cannot have type "
-  "parameters">;
-
-def err_objc_parameterized_forward_class : Error<
-  "forward declaration of non-parameterized class %0 cannot have type "
-  "parameters">;
-
-def err_objc_parameterized_forward_class_first : Error<
-  "class %0 previously declared with type parameters">;
-
-def err_objc_type_arg_missing_star : Error<
-  "type argument %0 must be a pointer (requires a '*')">;
-def err_objc_type_arg_qualified : Error<
-  "type argument %0 cannot be qualified with '%1'">;
-
-def err_objc_type_arg_missing : Error<
-  "no type or protocol named %0">;
-
-def err_objc_type_args_and_protocols : Error<
-  "angle brackets contain both a %select{type|protocol}0 (%1) and a "
-  "%select{protocol|type}0 (%2)">;
-
-def err_objc_type_args_non_class : Error<
-  "type arguments cannot be applied to non-class type %0">;
-
-def err_objc_type_args_non_parameterized_class : Error<
-  "type arguments cannot be applied to non-parameterized class %0">;
-
-def err_objc_type_args_specialized_class : Error<
-  "type arguments cannot be applied to already-specialized class type %0">;
-
-def err_objc_type_args_wrong_arity : Error<
-  "too %select{many|few}0 type arguments for class %1 (have %2, expected %3)">;
-}
 
 def err_type_available_only_in_default_eval_method : Error<
   "cannot use type '%0' within '#pragma clang fp eval_method'; type is set "
   "according to the default eval method for the translation unit">;
-
-def err_objc_type_arg_not_id_compatible : Error<
-  "type argument %0 is neither an Objective-C object nor a block type">;
-
-def err_objc_type_arg_does_not_match_bound : Error<
-  "type argument %0 does not satisfy the bound (%1) of type parameter %2">;
-
-def warn_objc_redundant_qualified_class_type : Warning<
-  "parameterized class %0 already conforms to the protocols listed; did you "
-  "forget a '*'?">, InGroup<ObjCProtocolQualifiers>;
 
 def warn_block_literal_attributes_on_omitted_return_type : Warning<
   "attribute %0 ignored, because it cannot be applied to omitted return type">,

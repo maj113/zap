@@ -17863,10 +17863,6 @@ VarDecl *Sema::BuildExceptionDeclaration(Scope *S, TypeSourceInfo *TInfo,
                                     ExDeclType, TInfo, SC_None);
   ExDecl->setExceptionVariable(true);
 
-  // In ARC, infer 'retaining' for variables of retainable type.
-  if (getLangOpts().ObjCAutoRefCount && ObjC().inferObjCARCLifetime(ExDecl))
-    Invalid = true;
-
   if (!Invalid && !ExDeclType->isDependentType()) {
     if (auto *ClassDecl = ExDeclType->getAsCXXRecordDecl()) {
       // Insulate this from anything else we might currently be parsing.

@@ -3573,8 +3573,7 @@ static void handleFormatArgAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   // Make sure the format string is really a string.
   QualType Ty = getFunctionOrMethodParamType(D, Idx.getASTIndex());
 
-  bool NotNSStringTy = !S.ObjC().isNSStringType(Ty);
-  if (NotNSStringTy && !S.ObjC().isCFStringType(Ty) &&
+  if (!S.ObjC().isCFStringType(Ty) &&
       (!Ty->isPointerType() ||
        !Ty->castAs<PointerType>()->getPointeeType()->isCharType())) {
     S.Diag(AL.getLoc(), diag::err_format_attribute_not)
@@ -3582,21 +3581,11 @@ static void handleFormatArgAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     return;
   }
   Ty = getFunctionOrMethodResultType(D);
-  // replace instancetype with the class type
-  auto *Instancetype = cast<TypedefType>(S.Context.getTypedefType(
-      ElaboratedTypeKeyword::None, /*Qualifier=*/std::nullopt,
-      S.Context.getObjCInstanceTypeDecl()));
-  if (Ty->getAs<TypedefType>() == Instancetype)
-    if (auto *OMD = dyn_cast<ObjCMethodDecl>(D))
-      if (auto *Interface = OMD->getClassInterface())
-        Ty = S.Context.getObjCObjectPointerType(
-            QualType(Interface->getTypeForDecl(), 0));
-  if (!S.ObjC().isNSStringType(Ty, /*AllowNSAttributedString=*/true) &&
-      !S.ObjC().isCFStringType(Ty) &&
+  if (!S.ObjC().isCFStringType(Ty) &&
       (!Ty->isPointerType() ||
        !Ty->castAs<PointerType>()->getPointeeType()->isCharType())) {
     S.Diag(AL.getLoc(), diag::err_format_attribute_result_not)
-        << (NotNSStringTy ? "string type" : "NSString")
+        << "string type"
         << IdxExpr->getSourceRange() << getFunctionOrMethodParamRange(D, 0);
     return;
   }
@@ -3812,7 +3801,7 @@ static bool handleFormatAttrCommon(Sema &S, Decl *D, const ParsedAttr &AL,
   // make sure the format string is really a string
   QualType Ty = getFunctionOrMethodParamType(D, ArgIdx);
 
-  if (!S.ObjC().isNSStringType(Ty, true) && !S.ObjC().isCFStringType(Ty) &&
+  if (!S.ObjC().isCFStringType(Ty) &&
       (!Ty->isPointerType() ||
        !Ty->castAs<PointerType>()->getPointeeType()->isCharType())) {
     S.Diag(AL.getLoc(), diag::err_format_attribute_not)
@@ -6821,12 +6810,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_ObjCPreciseLifetime:
     S.ObjC().handlePreciseLifetimeAttr(D, AL);
     break;
-  case ParsedAttr::AT_ObjCReturnsInnerPointer:
-    S.ObjC().handleReturnsInnerPointerAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCRequiresSuper:
-    S.ObjC().handleRequiresSuperAttr(D, AL);
-    break;
   case ParsedAttr::AT_ObjCBridge:
     S.ObjC().handleBridgeAttr(D, AL);
     break;
@@ -6835,12 +6818,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_ObjCBridgeRelated:
     S.ObjC().handleBridgeRelatedAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCDesignatedInitializer:
-    S.ObjC().handleDesignatedInitializer(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCRuntimeName:
-    S.ObjC().handleRuntimeName(D, AL);
     break;
   case ParsedAttr::AT_ObjCBoxable:
     S.ObjC().handleBoxable(D, AL);
@@ -6918,16 +6895,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_Unavailable:
     handleAttrWithMessage<UnavailableAttr>(S, D, AL);
     break;
-  case ParsedAttr::AT_ObjCDirect:
-    S.ObjC().handleDirectAttr(D, AL);
-    break;
-  case ParsedAttr::AT_ObjCDirectMembers:
-    S.ObjC().handleDirectMembersAttr(D, AL);
-    handleSimpleAttribute<ObjCDirectMembersAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_ObjCExplicitProtocolImpl:
-    S.ObjC().handleSuppresProtocolAttr(D, AL);
-    break;
   case ParsedAttr::AT_Unused:
     handleUnusedAttr(S, D, AL);
     break;
@@ -6948,9 +6915,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_TransparentUnion:
     handleTransparentUnionAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_ObjCMethodFamily:
-    S.ObjC().handleMethodFamilyAttr(D, AL);
     break;
   case ParsedAttr::AT_ObjCNSObject:
     S.ObjC().handleNSObject(D, AL);
@@ -7185,9 +7149,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     handleUninitializedAttr(S, D, AL);
     break;
 
-  case ParsedAttr::AT_ObjCExternallyRetained:
-    S.ObjC().handleExternallyRetainedAttr(D, AL);
-    break;
 
   case ParsedAttr::AT_MIGServerRoutine:
     handleMIGServerRoutineAttr(S, D, AL);
@@ -7691,10 +7652,8 @@ void Sema::ActOnCleanupAttr(Decl *D, const Attr *A) {
   // If this ever proves to be a problem it should be easy to fix.
   QualType Ty = this->Context.getPointerType(VD->getType());
   QualType ParamTy = FD->getParamDecl(0)->getType();
-  if (QualType ConvertedTy;
-      !this->IsAssignConvertCompatible(this->CheckAssignmentConstraints(
-          FD->getParamDecl(0)->getLocation(), ParamTy, Ty)) &&
-      !ObjC().isObjCWritebackConversion(Ty, ParamTy, ConvertedTy)) {
+  if (!this->IsAssignConvertCompatible(this->CheckAssignmentConstraints(
+          FD->getParamDecl(0)->getLocation(), ParamTy, Ty))) {
     this->Diag(Attr->getArgLoc(),
                diag::err_attribute_cleanup_func_arg_incompatible_type)
         << NI.getName() << ParamTy << Ty;

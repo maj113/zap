@@ -898,33 +898,6 @@ public:
                                     const CXXScopeSpec &SS, CXXRecordDecl *Cls,
                                     SourceLocation Sigil);
 
-  QualType RebuildObjCTypeParamType(const ObjCTypeParamDecl *Decl,
-                                    SourceLocation ProtocolLAngleLoc,
-                                    ArrayRef<ObjCProtocolDecl *> Protocols,
-                                    ArrayRef<SourceLocation> ProtocolLocs,
-                                    SourceLocation ProtocolRAngleLoc);
-
-  /// Build an Objective-C object type.
-  ///
-  /// By default, performs semantic analysis when building the object type.
-  /// Subclasses may override this routine to provide different behavior.
-  QualType RebuildObjCObjectType(QualType BaseType,
-                                 SourceLocation Loc,
-                                 SourceLocation TypeArgsLAngleLoc,
-                                 ArrayRef<TypeSourceInfo *> TypeArgs,
-                                 SourceLocation TypeArgsRAngleLoc,
-                                 SourceLocation ProtocolLAngleLoc,
-                                 ArrayRef<ObjCProtocolDecl *> Protocols,
-                                 ArrayRef<SourceLocation> ProtocolLocs,
-                                 SourceLocation ProtocolRAngleLoc);
-
-  /// Build a new Objective-C object pointer type given the pointee type.
-  ///
-  /// By default, directly builds the pointer type, with no additional semantic
-  /// analysis.
-  QualType RebuildObjCObjectPointerType(QualType PointeeType,
-                                        SourceLocation Star);
-
   /// Build a new array type given the element type, size
   /// modifier, size of the array (if known), size expression, and index type
   /// qualifiers.
@@ -1593,103 +1566,6 @@ public:
     return getSema().BuildCoroutineBodyStmt(Args);
   }
 
-  /// Build a new Objective-C \@try statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCAtTryStmt(SourceLocation AtLoc,
-                                        Stmt *TryBody,
-                                        MultiStmtArg CatchStmts,
-                                        Stmt *Finally) {
-    return getSema().ObjC().ActOnObjCAtTryStmt(AtLoc, TryBody, CatchStmts,
-                                               Finally);
-  }
-
-  /// Rebuild an Objective-C exception declaration.
-  ///
-  /// By default, performs semantic analysis to build the new declaration.
-  /// Subclasses may override this routine to provide different behavior.
-  VarDecl *RebuildObjCExceptionDecl(VarDecl *ExceptionDecl,
-                                    TypeSourceInfo *TInfo, QualType T) {
-    return getSema().ObjC().BuildObjCExceptionDecl(
-        TInfo, T, ExceptionDecl->getInnerLocStart(),
-        ExceptionDecl->getLocation(), ExceptionDecl->getIdentifier());
-  }
-
-  /// Build a new Objective-C \@catch statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCAtCatchStmt(SourceLocation AtLoc,
-                                          SourceLocation RParenLoc,
-                                          VarDecl *Var,
-                                          Stmt *Body) {
-    return getSema().ObjC().ActOnObjCAtCatchStmt(AtLoc, RParenLoc, Var, Body);
-  }
-
-  /// Build a new Objective-C \@finally statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCAtFinallyStmt(SourceLocation AtLoc,
-                                            Stmt *Body) {
-    return getSema().ObjC().ActOnObjCAtFinallyStmt(AtLoc, Body);
-  }
-
-  /// Build a new Objective-C \@throw statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCAtThrowStmt(SourceLocation AtLoc,
-                                          Expr *Operand) {
-    return getSema().ObjC().BuildObjCAtThrowStmt(AtLoc, Operand);
-  }
-
-  /// Rebuild the operand to an Objective-C \@synchronized statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCAtSynchronizedOperand(SourceLocation atLoc,
-                                              Expr *object) {
-    return getSema().ObjC().ActOnObjCAtSynchronizedOperand(atLoc, object);
-  }
-
-  /// Build a new Objective-C \@synchronized statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCAtSynchronizedStmt(SourceLocation AtLoc,
-                                           Expr *Object, Stmt *Body) {
-    return getSema().ObjC().ActOnObjCAtSynchronizedStmt(AtLoc, Object, Body);
-  }
-
-  /// Build a new Objective-C \@autoreleasepool statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCAutoreleasePoolStmt(SourceLocation AtLoc,
-                                            Stmt *Body) {
-    return getSema().ObjC().ActOnObjCAutoreleasePoolStmt(AtLoc, Body);
-  }
-
-  /// Build a new Objective-C fast enumeration statement.
-  ///
-  /// By default, performs semantic analysis to build the new statement.
-  /// Subclasses may override this routine to provide different behavior.
-  StmtResult RebuildObjCForCollectionStmt(SourceLocation ForLoc,
-                                          Stmt *Element,
-                                          Expr *Collection,
-                                          SourceLocation RParenLoc,
-                                          Stmt *Body) {
-    StmtResult ForEachStmt = getSema().ObjC().ActOnObjCForCollectionStmt(
-        ForLoc, Element, Collection, RParenLoc);
-    if (ForEachStmt.isInvalid())
-      return StmtError();
-
-    return getSema().ObjC().FinishObjCForCollectionStmt(ForEachStmt.get(),
-                                                        Body);
-  }
-
   /// Build a new C++ exception declaration.
   ///
   /// By default, performs semantic analysis to build the new decaration.
@@ -1735,30 +1611,11 @@ public:
       SourceLocation ColonLoc, Stmt *Range, Stmt *Begin, Stmt *End, Expr *Cond,
       Expr *Inc, Stmt *LoopVar, SourceLocation RParenLoc,
       ArrayRef<MaterializeTemporaryExpr *> LifetimeExtendTemps) {
-    // If we've just learned that the range is actually an Objective-C
-    // collection, treat this as an Objective-C fast enumeration loop.
-    if (DeclStmt *RangeStmt = dyn_cast<DeclStmt>(Range)) {
-      if (RangeStmt->isSingleDecl()) {
-        if (VarDecl *RangeVar = dyn_cast<VarDecl>(RangeStmt->getSingleDecl())) {
+    if (DeclStmt *RangeStmt = dyn_cast<DeclStmt>(Range))
+      if (RangeStmt->isSingleDecl())
+        if (VarDecl *RangeVar = dyn_cast<VarDecl>(RangeStmt->getSingleDecl()))
           if (RangeVar->isInvalidDecl())
             return StmtError();
-
-          Expr *RangeExpr = RangeVar->getInit();
-          if (!RangeExpr->isTypeDependent() &&
-              RangeExpr->getType()->isObjCObjectPointerType()) {
-            // FIXME: Support init-statements in Objective-C++20 ranged for
-            // statement.
-            if (Init) {
-              return SemaRef.Diag(Init->getBeginLoc(),
-                                  diag::err_objc_for_range_init_stmt)
-                         << Init->getSourceRange();
-            }
-            return getSema().ObjC().ActOnObjCForCollectionStmt(
-                ForLoc, LoopVar, RangeExpr, RParenLoc);
-          }
-        }
-      }
-    }
 
     return getSema().BuildCXXForRangeStmt(
         ForLoc, CoawaitLoc, Init, ColonLoc, Range, Begin, End, Cond, Inc,
@@ -2827,170 +2684,6 @@ public:
 
   concepts::NestedRequirement *RebuildNestedRequirement(Expr *Constraint) {
     return SemaRef.BuildNestedRequirement(Constraint);
-  }
-
-  /// \brief Build a new Objective-C boxed expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCBoxedExpr(SourceRange SR, Expr *ValueExpr) {
-    return getSema().ObjC().BuildObjCBoxedExpr(SR, ValueExpr);
-  }
-
-  /// Build a new Objective-C array literal.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCArrayLiteral(SourceRange Range,
-                                     Expr **Elements, unsigned NumElements) {
-    return getSema().ObjC().BuildObjCArrayLiteral(
-        Range, MultiExprArg(Elements, NumElements));
-  }
-
-  ExprResult RebuildObjCSubscriptRefExpr(SourceLocation RB,
-                                         Expr *Base, Expr *Key,
-                                         ObjCMethodDecl *getterMethod,
-                                         ObjCMethodDecl *setterMethod) {
-    return getSema().ObjC().BuildObjCSubscriptExpression(
-        RB, Base, Key, getterMethod, setterMethod);
-  }
-
-  /// Build a new Objective-C dictionary literal.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCDictionaryLiteral(SourceRange Range,
-                              MutableArrayRef<ObjCDictionaryElement> Elements) {
-    return getSema().ObjC().BuildObjCDictionaryLiteral(Range, Elements);
-  }
-
-  /// Build a new Objective-C \@encode expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCEncodeExpr(SourceLocation AtLoc,
-                                         TypeSourceInfo *EncodeTypeInfo,
-                                         SourceLocation RParenLoc) {
-    return SemaRef.ObjC().BuildObjCEncodeExpression(AtLoc, EncodeTypeInfo,
-                                                    RParenLoc);
-  }
-
-  /// Build a new Objective-C class message.
-  ExprResult RebuildObjCMessageExpr(TypeSourceInfo *ReceiverTypeInfo,
-                                          Selector Sel,
-                                          ArrayRef<SourceLocation> SelectorLocs,
-                                          ObjCMethodDecl *Method,
-                                          SourceLocation LBracLoc,
-                                          MultiExprArg Args,
-                                          SourceLocation RBracLoc) {
-    return SemaRef.ObjC().BuildClassMessage(
-        ReceiverTypeInfo, ReceiverTypeInfo->getType(),
-        /*SuperLoc=*/SourceLocation(), Sel, Method, LBracLoc, SelectorLocs,
-        RBracLoc, Args);
-  }
-
-  /// Build a new Objective-C instance message.
-  ExprResult RebuildObjCMessageExpr(Expr *Receiver,
-                                          Selector Sel,
-                                          ArrayRef<SourceLocation> SelectorLocs,
-                                          ObjCMethodDecl *Method,
-                                          SourceLocation LBracLoc,
-                                          MultiExprArg Args,
-                                          SourceLocation RBracLoc) {
-    return SemaRef.ObjC().BuildInstanceMessage(Receiver, Receiver->getType(),
-                                               /*SuperLoc=*/SourceLocation(),
-                                               Sel, Method, LBracLoc,
-                                               SelectorLocs, RBracLoc, Args);
-  }
-
-  /// Build a new Objective-C instance/class message to 'super'.
-  ExprResult RebuildObjCMessageExpr(SourceLocation SuperLoc,
-                                    Selector Sel,
-                                    ArrayRef<SourceLocation> SelectorLocs,
-                                    QualType SuperType,
-                                    ObjCMethodDecl *Method,
-                                    SourceLocation LBracLoc,
-                                    MultiExprArg Args,
-                                    SourceLocation RBracLoc) {
-    return Method->isInstanceMethod()
-               ? SemaRef.ObjC().BuildInstanceMessage(
-                     nullptr, SuperType, SuperLoc, Sel, Method, LBracLoc,
-                     SelectorLocs, RBracLoc, Args)
-               : SemaRef.ObjC().BuildClassMessage(nullptr, SuperType, SuperLoc,
-                                                  Sel, Method, LBracLoc,
-                                                  SelectorLocs, RBracLoc, Args);
-  }
-
-  /// Build a new Objective-C ivar reference expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCIvarRefExpr(Expr *BaseArg, ObjCIvarDecl *Ivar,
-                                          SourceLocation IvarLoc,
-                                          bool IsArrow, bool IsFreeIvar) {
-    CXXScopeSpec SS;
-    DeclarationNameInfo NameInfo(Ivar->getDeclName(), IvarLoc);
-    ExprResult Result = getSema().BuildMemberReferenceExpr(
-        BaseArg, BaseArg->getType(),
-        /*FIXME:*/ IvarLoc, IsArrow, SS, SourceLocation(),
-        /*FirstQualifierInScope=*/nullptr, NameInfo,
-        /*TemplateArgs=*/nullptr,
-        /*S=*/nullptr);
-    if (IsFreeIvar && Result.isUsable())
-      cast<ObjCIvarRefExpr>(Result.get())->setIsFreeIvar(IsFreeIvar);
-    return Result;
-  }
-
-  /// Build a new Objective-C property reference expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCPropertyRefExpr(Expr *BaseArg,
-                                        ObjCPropertyDecl *Property,
-                                        SourceLocation PropertyLoc) {
-    CXXScopeSpec SS;
-    DeclarationNameInfo NameInfo(Property->getDeclName(), PropertyLoc);
-    return getSema().BuildMemberReferenceExpr(BaseArg, BaseArg->getType(),
-                                              /*FIXME:*/PropertyLoc,
-                                              /*IsArrow=*/false,
-                                              SS, SourceLocation(),
-                                              /*FirstQualifierInScope=*/nullptr,
-                                              NameInfo,
-                                              /*TemplateArgs=*/nullptr,
-                                              /*S=*/nullptr);
-  }
-
-  /// Build a new Objective-C property reference expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCPropertyRefExpr(Expr *Base, QualType T,
-                                        ObjCMethodDecl *Getter,
-                                        ObjCMethodDecl *Setter,
-                                        SourceLocation PropertyLoc) {
-    // Since these expressions can only be value-dependent, we do not
-    // need to perform semantic analysis again.
-    return Owned(
-      new (getSema().Context) ObjCPropertyRefExpr(Getter, Setter, T,
-                                                  VK_LValue, OK_ObjCProperty,
-                                                  PropertyLoc, Base));
-  }
-
-  /// Build a new Objective-C "isa" expression.
-  ///
-  /// By default, performs semantic analysis to build the new expression.
-  /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildObjCIsaExpr(Expr *BaseArg, SourceLocation IsaLoc,
-                                SourceLocation OpLoc, bool IsArrow) {
-    CXXScopeSpec SS;
-    DeclarationNameInfo NameInfo(&getSema().Context.Idents.get("isa"), IsaLoc);
-    return getSema().BuildMemberReferenceExpr(BaseArg, BaseArg->getType(),
-                                              OpLoc, IsArrow,
-                                              SS, SourceLocation(),
-                                              /*FirstQualifierInScope=*/nullptr,
-                                              NameInfo,
-                                              /*TemplateArgs=*/nullptr,
-                                              /*S=*/nullptr);
   }
 
   /// Build a new shuffle vector expression.
@@ -6805,188 +6498,28 @@ template<typename Derived>
 QualType
 TreeTransform<Derived>::TransformObjCInterfaceType(TypeLocBuilder &TLB,
                                                    ObjCInterfaceTypeLoc TL) {
-  // ObjCInterfaceType is never dependent.
-  TLB.pushFullCopy(TL);
-  return TL.getType();
+  llvm_unreachable("Objective-C types are not supported");
 }
 
 template<typename Derived>
 QualType
 TreeTransform<Derived>::TransformObjCTypeParamType(TypeLocBuilder &TLB,
                                                    ObjCTypeParamTypeLoc TL) {
-  const ObjCTypeParamType *T = TL.getTypePtr();
-  ObjCTypeParamDecl *OTP = cast_or_null<ObjCTypeParamDecl>(
-      getDerived().TransformDecl(T->getDecl()->getLocation(), T->getDecl()));
-  if (!OTP)
-    return QualType();
-
-  QualType Result = TL.getType();
-  if (getDerived().AlwaysRebuild() ||
-      OTP != T->getDecl()) {
-    Result = getDerived().RebuildObjCTypeParamType(
-        OTP, TL.getProtocolLAngleLoc(),
-        llvm::ArrayRef(TL.getTypePtr()->qual_begin(), TL.getNumProtocols()),
-        TL.getProtocolLocs(), TL.getProtocolRAngleLoc());
-    if (Result.isNull())
-      return QualType();
-  }
-
-  ObjCTypeParamTypeLoc NewTL = TLB.push<ObjCTypeParamTypeLoc>(Result);
-  if (TL.getNumProtocols()) {
-    NewTL.setProtocolLAngleLoc(TL.getProtocolLAngleLoc());
-    for (unsigned i = 0, n = TL.getNumProtocols(); i != n; ++i)
-      NewTL.setProtocolLoc(i, TL.getProtocolLoc(i));
-    NewTL.setProtocolRAngleLoc(TL.getProtocolRAngleLoc());
-  }
-  return Result;
+  llvm_unreachable("Objective-C types are not supported");
 }
 
 template<typename Derived>
 QualType
 TreeTransform<Derived>::TransformObjCObjectType(TypeLocBuilder &TLB,
                                                 ObjCObjectTypeLoc TL) {
-  // Transform base type.
-  QualType BaseType = getDerived().TransformType(TLB, TL.getBaseLoc());
-  if (BaseType.isNull())
-    return QualType();
-
-  bool AnyChanged = BaseType != TL.getBaseLoc().getType();
-
-  // Transform type arguments.
-  SmallVector<TypeSourceInfo *, 4> NewTypeArgInfos;
-  for (unsigned i = 0, n = TL.getNumTypeArgs(); i != n; ++i) {
-    TypeSourceInfo *TypeArgInfo = TL.getTypeArgTInfo(i);
-    TypeLoc TypeArgLoc = TypeArgInfo->getTypeLoc();
-    QualType TypeArg = TypeArgInfo->getType();
-    if (auto PackExpansionLoc = TypeArgLoc.getAs<PackExpansionTypeLoc>()) {
-      AnyChanged = true;
-
-      // We have a pack expansion. Instantiate it.
-      const auto *PackExpansion = PackExpansionLoc.getType()
-                                    ->castAs<PackExpansionType>();
-      SmallVector<UnexpandedParameterPack, 2> Unexpanded;
-      SemaRef.collectUnexpandedParameterPacks(PackExpansion->getPattern(),
-                                              Unexpanded);
-      assert(!Unexpanded.empty() && "Pack expansion without parameter packs?");
-
-      // Determine whether the set of unexpanded parameter packs can
-      // and should be expanded.
-      TypeLoc PatternLoc = PackExpansionLoc.getPatternLoc();
-      bool Expand = false;
-      bool RetainExpansion = false;
-      UnsignedOrNone NumExpansions = PackExpansion->getNumExpansions();
-      if (getDerived().TryExpandParameterPacks(
-              PackExpansionLoc.getEllipsisLoc(), PatternLoc.getSourceRange(),
-              Unexpanded, /*FailOnPackProducingTemplates=*/true, Expand,
-              RetainExpansion, NumExpansions))
-        return QualType();
-
-      if (!Expand) {
-        // We can't expand this pack expansion into separate arguments yet;
-        // just substitute into the pattern and create a new pack expansion
-        // type.
-        Sema::ArgPackSubstIndexRAII SubstIndex(getSema(), std::nullopt);
-
-        TypeLocBuilder TypeArgBuilder;
-        TypeArgBuilder.reserve(PatternLoc.getFullDataSize());
-        QualType NewPatternType = getDerived().TransformType(TypeArgBuilder,
-                                                             PatternLoc);
-        if (NewPatternType.isNull())
-          return QualType();
-
-        QualType NewExpansionType = SemaRef.Context.getPackExpansionType(
-                                      NewPatternType, NumExpansions);
-        auto NewExpansionLoc = TLB.push<PackExpansionTypeLoc>(NewExpansionType);
-        NewExpansionLoc.setEllipsisLoc(PackExpansionLoc.getEllipsisLoc());
-        NewTypeArgInfos.push_back(
-          TypeArgBuilder.getTypeSourceInfo(SemaRef.Context, NewExpansionType));
-        continue;
-      }
-
-      // Substitute into the pack expansion pattern for each slice of the
-      // pack.
-      for (unsigned ArgIdx = 0; ArgIdx != *NumExpansions; ++ArgIdx) {
-        Sema::ArgPackSubstIndexRAII SubstIndex(getSema(), ArgIdx);
-
-        TypeLocBuilder TypeArgBuilder;
-        TypeArgBuilder.reserve(PatternLoc.getFullDataSize());
-
-        QualType NewTypeArg = getDerived().TransformType(TypeArgBuilder,
-                                                         PatternLoc);
-        if (NewTypeArg.isNull())
-          return QualType();
-
-        NewTypeArgInfos.push_back(
-          TypeArgBuilder.getTypeSourceInfo(SemaRef.Context, NewTypeArg));
-      }
-
-      continue;
-    }
-
-    TypeLocBuilder TypeArgBuilder;
-    TypeArgBuilder.reserve(TypeArgLoc.getFullDataSize());
-    QualType NewTypeArg =
-        getDerived().TransformType(TypeArgBuilder, TypeArgLoc);
-    if (NewTypeArg.isNull())
-      return QualType();
-
-    // If nothing changed, just keep the old TypeSourceInfo.
-    if (NewTypeArg == TypeArg) {
-      NewTypeArgInfos.push_back(TypeArgInfo);
-      continue;
-    }
-
-    NewTypeArgInfos.push_back(
-      TypeArgBuilder.getTypeSourceInfo(SemaRef.Context, NewTypeArg));
-    AnyChanged = true;
-  }
-
-  QualType Result = TL.getType();
-  if (getDerived().AlwaysRebuild() || AnyChanged) {
-    // Rebuild the type.
-    Result = getDerived().RebuildObjCObjectType(
-        BaseType, TL.getBeginLoc(), TL.getTypeArgsLAngleLoc(), NewTypeArgInfos,
-        TL.getTypeArgsRAngleLoc(), TL.getProtocolLAngleLoc(),
-        llvm::ArrayRef(TL.getTypePtr()->qual_begin(), TL.getNumProtocols()),
-        TL.getProtocolLocs(), TL.getProtocolRAngleLoc());
-
-    if (Result.isNull())
-      return QualType();
-  }
-
-  ObjCObjectTypeLoc NewT = TLB.push<ObjCObjectTypeLoc>(Result);
-  NewT.setHasBaseTypeAsWritten(true);
-  NewT.setTypeArgsLAngleLoc(TL.getTypeArgsLAngleLoc());
-  for (unsigned i = 0, n = TL.getNumTypeArgs(); i != n; ++i)
-    NewT.setTypeArgTInfo(i, NewTypeArgInfos[i]);
-  NewT.setTypeArgsRAngleLoc(TL.getTypeArgsRAngleLoc());
-  NewT.setProtocolLAngleLoc(TL.getProtocolLAngleLoc());
-  for (unsigned i = 0, n = TL.getNumProtocols(); i != n; ++i)
-    NewT.setProtocolLoc(i, TL.getProtocolLoc(i));
-  NewT.setProtocolRAngleLoc(TL.getProtocolRAngleLoc());
-  return Result;
+  llvm_unreachable("Objective-C types are not supported");
 }
 
 template<typename Derived>
 QualType
 TreeTransform<Derived>::TransformObjCObjectPointerType(TypeLocBuilder &TLB,
                                                ObjCObjectPointerTypeLoc TL) {
-  QualType PointeeType = getDerived().TransformType(TLB, TL.getPointeeLoc());
-  if (PointeeType.isNull())
-    return QualType();
-
-  QualType Result = TL.getType();
-  if (getDerived().AlwaysRebuild() ||
-      PointeeType != TL.getPointeeLoc().getType()) {
-    Result = getDerived().RebuildObjCObjectPointerType(PointeeType,
-                                                       TL.getStarLoc());
-    if (Result.isNull())
-      return QualType();
-  }
-
-  ObjCObjectPointerTypeLoc NewT = TLB.push<ObjCObjectPointerTypeLoc>(Result);
-  NewT.setStarLoc(TL.getStarLoc());
-  return Result;
+  llvm_unreachable("Objective-C types are not supported");
 }
 
 //===----------------------------------------------------------------------===//
@@ -7839,196 +7372,46 @@ TreeTransform<Derived>::TransformCoyieldExpr(CoyieldExpr *E) {
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCAtTryStmt(ObjCAtTryStmt *S) {
-  // Transform the body of the @try.
-  StmtResult TryBody = getDerived().TransformStmt(S->getTryBody());
-  if (TryBody.isInvalid())
-    return StmtError();
-
-  // Transform the @catch statements (if present).
-  bool AnyCatchChanged = false;
-  SmallVector<Stmt*, 8> CatchStmts;
-  for (unsigned I = 0, N = S->getNumCatchStmts(); I != N; ++I) {
-    StmtResult Catch = getDerived().TransformStmt(S->getCatchStmt(I));
-    if (Catch.isInvalid())
-      return StmtError();
-    if (Catch.get() != S->getCatchStmt(I))
-      AnyCatchChanged = true;
-    CatchStmts.push_back(Catch.get());
-  }
-
-  // Transform the @finally statement (if present).
-  StmtResult Finally;
-  if (S->getFinallyStmt()) {
-    Finally = getDerived().TransformStmt(S->getFinallyStmt());
-    if (Finally.isInvalid())
-      return StmtError();
-  }
-
-  // If nothing changed, just retain this statement.
-  if (!getDerived().AlwaysRebuild() &&
-      TryBody.get() == S->getTryBody() &&
-      !AnyCatchChanged &&
-      Finally.get() == S->getFinallyStmt())
-    return S;
-
-  // Build a new statement.
-  return getDerived().RebuildObjCAtTryStmt(S->getAtTryLoc(), TryBody.get(),
-                                           CatchStmts, Finally.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCAtCatchStmt(ObjCAtCatchStmt *S) {
-  // Transform the @catch parameter, if there is one.
-  VarDecl *Var = nullptr;
-  if (VarDecl *FromVar = S->getCatchParamDecl()) {
-    TypeSourceInfo *TSInfo = nullptr;
-    if (FromVar->getTypeSourceInfo()) {
-      TSInfo = getDerived().TransformType(FromVar->getTypeSourceInfo());
-      if (!TSInfo)
-        return StmtError();
-    }
-
-    QualType T;
-    if (TSInfo)
-      T = TSInfo->getType();
-    else {
-      T = getDerived().TransformType(FromVar->getType());
-      if (T.isNull())
-        return StmtError();
-    }
-
-    Var = getDerived().RebuildObjCExceptionDecl(FromVar, TSInfo, T);
-    if (!Var)
-      return StmtError();
-  }
-
-  StmtResult Body = getDerived().TransformStmt(S->getCatchBody());
-  if (Body.isInvalid())
-    return StmtError();
-
-  return getDerived().RebuildObjCAtCatchStmt(S->getAtCatchLoc(),
-                                             S->getRParenLoc(),
-                                             Var, Body.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCAtFinallyStmt(ObjCAtFinallyStmt *S) {
-  // Transform the body.
-  StmtResult Body = getDerived().TransformStmt(S->getFinallyBody());
-  if (Body.isInvalid())
-    return StmtError();
-
-  // If nothing changed, just retain this statement.
-  if (!getDerived().AlwaysRebuild() &&
-      Body.get() == S->getFinallyBody())
-    return S;
-
-  // Build a new statement.
-  return getDerived().RebuildObjCAtFinallyStmt(S->getAtFinallyLoc(),
-                                               Body.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCAtThrowStmt(ObjCAtThrowStmt *S) {
-  ExprResult Operand;
-  if (S->getThrowExpr()) {
-    Operand = getDerived().TransformExpr(S->getThrowExpr());
-    if (Operand.isInvalid())
-      return StmtError();
-  }
-
-  if (!getDerived().AlwaysRebuild() &&
-      Operand.get() == S->getThrowExpr())
-    return S;
-
-  return getDerived().RebuildObjCAtThrowStmt(S->getThrowLoc(), Operand.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCAtSynchronizedStmt(
                                                   ObjCAtSynchronizedStmt *S) {
-  // Transform the object we are locking.
-  ExprResult Object = getDerived().TransformExpr(S->getSynchExpr());
-  if (Object.isInvalid())
-    return StmtError();
-  Object =
-    getDerived().RebuildObjCAtSynchronizedOperand(S->getAtSynchronizedLoc(),
-                                                  Object.get());
-  if (Object.isInvalid())
-    return StmtError();
-
-  // Transform the body.
-  StmtResult Body = getDerived().TransformStmt(S->getSynchBody());
-  if (Body.isInvalid())
-    return StmtError();
-
-  // If nothing change, just retain the current statement.
-  if (!getDerived().AlwaysRebuild() &&
-      Object.get() == S->getSynchExpr() &&
-      Body.get() == S->getSynchBody())
-    return S;
-
-  // Build a new statement.
-  return getDerived().RebuildObjCAtSynchronizedStmt(S->getAtSynchronizedLoc(),
-                                                    Object.get(), Body.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCAutoreleasePoolStmt(
                                               ObjCAutoreleasePoolStmt *S) {
-  // Transform the body.
-  StmtResult Body = getDerived().TransformStmt(S->getSubStmt());
-  if (Body.isInvalid())
-    return StmtError();
-
-  // If nothing changed, just retain this statement.
-  if (!getDerived().AlwaysRebuild() &&
-      Body.get() == S->getSubStmt())
-    return S;
-
-  // Build a new statement.
-  return getDerived().RebuildObjCAutoreleasePoolStmt(
-                        S->getAtLoc(), Body.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template<typename Derived>
 StmtResult
 TreeTransform<Derived>::TransformObjCForCollectionStmt(
                                                   ObjCForCollectionStmt *S) {
-  // Transform the element statement.
-  StmtResult Element = getDerived().TransformStmt(
-      S->getElement(), StmtDiscardKind::NotDiscarded);
-  if (Element.isInvalid())
-    return StmtError();
-
-  // Transform the collection expression.
-  ExprResult Collection = getDerived().TransformExpr(S->getCollection());
-  if (Collection.isInvalid())
-    return StmtError();
-
-  // Transform the body.
-  StmtResult Body = getDerived().TransformStmt(S->getBody());
-  if (Body.isInvalid())
-    return StmtError();
-
-  // If nothing changed, just retain this statement.
-  if (!getDerived().AlwaysRebuild() &&
-      Element.get() == S->getElement() &&
-      Collection.get() == S->getCollection() &&
-      Body.get() == S->getBody())
-    return S;
-
-  // Build a new statement.
-  return getDerived().RebuildObjCForCollectionStmt(S->getForLoc(),
-                                                   Element.get(),
-                                                   Collection.get(),
-                                                   S->getRParenLoc(),
-                                                   Body.get());
+  llvm_unreachable("Objective-C statements are not supported");
 }
 
 template <typename Derived>
@@ -12217,216 +11600,50 @@ TreeTransform<Derived>::TransformCXXStdInitializerListExpr(
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCStringLiteral(ObjCStringLiteral *E) {
-  return SemaRef.MaybeBindToTemporary(E);
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCBoolLiteralExpr(ObjCBoolLiteralExpr *E) {
-  return E;
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCBoxedExpr(ObjCBoxedExpr *E) {
-  ExprResult SubExpr = getDerived().TransformExpr(E->getSubExpr());
-  if (SubExpr.isInvalid())
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() &&
-      SubExpr.get() == E->getSubExpr())
-    return E;
-
-  return getDerived().RebuildObjCBoxedExpr(E->getSourceRange(), SubExpr.get());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCArrayLiteral(ObjCArrayLiteral *E) {
-  // Transform each of the elements.
-  SmallVector<Expr *, 8> Elements;
-  bool ArgChanged = false;
-  if (getDerived().TransformExprs(E->getElements(), E->getNumElements(),
-                                  /*IsCall=*/false, Elements, &ArgChanged))
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() && !ArgChanged)
-    return SemaRef.MaybeBindToTemporary(E);
-
-  return getDerived().RebuildObjCArrayLiteral(E->getSourceRange(),
-                                              Elements.data(),
-                                              Elements.size());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCDictionaryLiteral(
                                                     ObjCDictionaryLiteral *E) {
-  // Transform each of the elements.
-  SmallVector<ObjCDictionaryElement, 8> Elements;
-  bool ArgChanged = false;
-  for (unsigned I = 0, N = E->getNumElements(); I != N; ++I) {
-    ObjCDictionaryElement OrigElement = E->getKeyValueElement(I);
-
-    if (OrigElement.isPackExpansion()) {
-      // This key/value element is a pack expansion.
-      SmallVector<UnexpandedParameterPack, 2> Unexpanded;
-      getSema().collectUnexpandedParameterPacks(OrigElement.Key, Unexpanded);
-      getSema().collectUnexpandedParameterPacks(OrigElement.Value, Unexpanded);
-      assert(!Unexpanded.empty() && "Pack expansion without parameter packs?");
-
-      // Determine whether the set of unexpanded parameter packs can
-      // and should be expanded.
-      bool Expand = true;
-      bool RetainExpansion = false;
-      UnsignedOrNone OrigNumExpansions = OrigElement.NumExpansions;
-      UnsignedOrNone NumExpansions = OrigNumExpansions;
-      SourceRange PatternRange(OrigElement.Key->getBeginLoc(),
-                               OrigElement.Value->getEndLoc());
-      if (getDerived().TryExpandParameterPacks(
-              OrigElement.EllipsisLoc, PatternRange, Unexpanded,
-              /*FailOnPackProducingTemplates=*/true, Expand, RetainExpansion,
-              NumExpansions))
-        return ExprError();
-
-      if (!Expand) {
-        // The transform has determined that we should perform a simple
-        // transformation on the pack expansion, producing another pack
-        // expansion.
-        Sema::ArgPackSubstIndexRAII SubstIndex(getSema(), std::nullopt);
-        ExprResult Key = getDerived().TransformExpr(OrigElement.Key);
-        if (Key.isInvalid())
-          return ExprError();
-
-        if (Key.get() != OrigElement.Key)
-          ArgChanged = true;
-
-        ExprResult Value = getDerived().TransformExpr(OrigElement.Value);
-        if (Value.isInvalid())
-          return ExprError();
-
-        if (Value.get() != OrigElement.Value)
-          ArgChanged = true;
-
-        ObjCDictionaryElement Expansion = {
-          Key.get(), Value.get(), OrigElement.EllipsisLoc, NumExpansions
-        };
-        Elements.push_back(Expansion);
-        continue;
-      }
-
-      // Record right away that the argument was changed.  This needs
-      // to happen even if the array expands to nothing.
-      ArgChanged = true;
-
-      // The transform has determined that we should perform an elementwise
-      // expansion of the pattern. Do so.
-      for (unsigned I = 0; I != *NumExpansions; ++I) {
-        Sema::ArgPackSubstIndexRAII SubstIndex(getSema(), I);
-        ExprResult Key = getDerived().TransformExpr(OrigElement.Key);
-        if (Key.isInvalid())
-          return ExprError();
-
-        ExprResult Value = getDerived().TransformExpr(OrigElement.Value);
-        if (Value.isInvalid())
-          return ExprError();
-
-        ObjCDictionaryElement Element = {
-          Key.get(), Value.get(), SourceLocation(), NumExpansions
-        };
-
-        // If any unexpanded parameter packs remain, we still have a
-        // pack expansion.
-        // FIXME: Can this really happen?
-        if (Key.get()->containsUnexpandedParameterPack() ||
-            Value.get()->containsUnexpandedParameterPack())
-          Element.EllipsisLoc = OrigElement.EllipsisLoc;
-
-        Elements.push_back(Element);
-      }
-
-      // FIXME: Retain a pack expansion if RetainExpansion is true.
-
-      // We've finished with this pack expansion.
-      continue;
-    }
-
-    // Transform and check key.
-    ExprResult Key = getDerived().TransformExpr(OrigElement.Key);
-    if (Key.isInvalid())
-      return ExprError();
-
-    if (Key.get() != OrigElement.Key)
-      ArgChanged = true;
-
-    // Transform and check value.
-    ExprResult Value
-      = getDerived().TransformExpr(OrigElement.Value);
-    if (Value.isInvalid())
-      return ExprError();
-
-    if (Value.get() != OrigElement.Value)
-      ArgChanged = true;
-
-    ObjCDictionaryElement Element = {Key.get(), Value.get(), SourceLocation(),
-                                     std::nullopt};
-    Elements.push_back(Element);
-  }
-
-  if (!getDerived().AlwaysRebuild() && !ArgChanged)
-    return SemaRef.MaybeBindToTemporary(E);
-
-  return getDerived().RebuildObjCDictionaryLiteral(E->getSourceRange(),
-                                                   Elements);
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCEncodeExpr(ObjCEncodeExpr *E) {
-  TypeSourceInfo *EncodedTypeInfo
-    = getDerived().TransformType(E->getEncodedTypeSourceInfo());
-  if (!EncodedTypeInfo)
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() &&
-      EncodedTypeInfo == E->getEncodedTypeSourceInfo())
-    return E;
-
-  return getDerived().RebuildObjCEncodeExpr(E->getAtLoc(),
-                                            EncodedTypeInfo,
-                                            E->getRParenLoc());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult TreeTransform<Derived>::
 TransformObjCIndirectCopyRestoreExpr(ObjCIndirectCopyRestoreExpr *E) {
-  // This is a kind of implicit conversion, and it needs to get dropped
-  // and recomputed for the same general reasons that ImplicitCastExprs
-  // do, as well a more specific one: this expression is only valid when
-  // it appears *immediately* as an argument expression.
-  return getDerived().TransformExpr(E->getSubExpr());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult TreeTransform<Derived>::
 TransformObjCBridgedCastExpr(ObjCBridgedCastExpr *E) {
-  TypeSourceInfo *TSInfo
-    = getDerived().TransformType(E->getTypeInfoAsWritten());
-  if (!TSInfo)
-    return ExprError();
-
-  ExprResult Result = getDerived().TransformExpr(E->getSubExpr());
-  if (Result.isInvalid())
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() &&
-      TSInfo == E->getTypeInfoAsWritten() &&
-      Result.get() == E->getSubExpr())
-    return E;
-
-  return SemaRef.ObjC().BuildObjCBridgedCast(
-      E->getLParenLoc(), E->getBridgeKind(), E->getBridgeKeywordLoc(), TSInfo,
-      Result.get());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template <typename Derived>
@@ -12438,184 +11655,43 @@ ExprResult TreeTransform<Derived>::TransformObjCAvailabilityCheckExpr(
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCMessageExpr(ObjCMessageExpr *E) {
-  // Transform arguments.
-  bool ArgChanged = false;
-  SmallVector<Expr*, 8> Args;
-  Args.reserve(E->getNumArgs());
-  if (getDerived().TransformExprs(E->getArgs(), E->getNumArgs(), false, Args,
-                                  &ArgChanged))
-    return ExprError();
-
-  if (E->getReceiverKind() == ObjCMessageExpr::Class) {
-    // Class message: transform the receiver type.
-    TypeSourceInfo *ReceiverTypeInfo
-      = getDerived().TransformType(E->getClassReceiverTypeInfo());
-    if (!ReceiverTypeInfo)
-      return ExprError();
-
-    // If nothing changed, just retain the existing message send.
-    if (!getDerived().AlwaysRebuild() &&
-        ReceiverTypeInfo == E->getClassReceiverTypeInfo() && !ArgChanged)
-      return SemaRef.MaybeBindToTemporary(E);
-
-    // Build a new class message send.
-    SmallVector<SourceLocation, 16> SelLocs;
-    E->getSelectorLocs(SelLocs);
-    return getDerived().RebuildObjCMessageExpr(ReceiverTypeInfo,
-                                               E->getSelector(),
-                                               SelLocs,
-                                               E->getMethodDecl(),
-                                               E->getLeftLoc(),
-                                               Args,
-                                               E->getRightLoc());
-  }
-  else if (E->getReceiverKind() == ObjCMessageExpr::SuperClass ||
-           E->getReceiverKind() == ObjCMessageExpr::SuperInstance) {
-    if (!E->getMethodDecl())
-      return ExprError();
-
-    // Build a new class message send to 'super'.
-    SmallVector<SourceLocation, 16> SelLocs;
-    E->getSelectorLocs(SelLocs);
-    return getDerived().RebuildObjCMessageExpr(E->getSuperLoc(),
-                                               E->getSelector(),
-                                               SelLocs,
-                                               E->getReceiverType(),
-                                               E->getMethodDecl(),
-                                               E->getLeftLoc(),
-                                               Args,
-                                               E->getRightLoc());
-  }
-
-  // Instance message: transform the receiver
-  assert(E->getReceiverKind() == ObjCMessageExpr::Instance &&
-         "Only class and instance messages may be instantiated");
-  ExprResult Receiver
-    = getDerived().TransformExpr(E->getInstanceReceiver());
-  if (Receiver.isInvalid())
-    return ExprError();
-
-  // If nothing changed, just retain the existing message send.
-  if (!getDerived().AlwaysRebuild() &&
-      Receiver.get() == E->getInstanceReceiver() && !ArgChanged)
-    return SemaRef.MaybeBindToTemporary(E);
-
-  // Build a new instance message send.
-  SmallVector<SourceLocation, 16> SelLocs;
-  E->getSelectorLocs(SelLocs);
-  return getDerived().RebuildObjCMessageExpr(Receiver.get(),
-                                             E->getSelector(),
-                                             SelLocs,
-                                             E->getMethodDecl(),
-                                             E->getLeftLoc(),
-                                             Args,
-                                             E->getRightLoc());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCSelectorExpr(ObjCSelectorExpr *E) {
-  return E;
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCProtocolExpr(ObjCProtocolExpr *E) {
-  return E;
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCIvarRefExpr(ObjCIvarRefExpr *E) {
-  // Transform the base expression.
-  ExprResult Base = getDerived().TransformExpr(E->getBase());
-  if (Base.isInvalid())
-    return ExprError();
-
-  // We don't need to transform the ivar; it will never change.
-
-  // If nothing changed, just retain the existing expression.
-  if (!getDerived().AlwaysRebuild() &&
-      Base.get() == E->getBase())
-    return E;
-
-  return getDerived().RebuildObjCIvarRefExpr(Base.get(), E->getDecl(),
-                                             E->getLocation(),
-                                             E->isArrow(), E->isFreeIvar());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCPropertyRefExpr(ObjCPropertyRefExpr *E) {
-  // 'super' and types never change. Property never changes. Just
-  // retain the existing expression.
-  if (!E->isObjectReceiver())
-    return E;
-
-  // Transform the base expression.
-  ExprResult Base = getDerived().TransformExpr(E->getBase());
-  if (Base.isInvalid())
-    return ExprError();
-
-  // We don't need to transform the property; it will never change.
-
-  // If nothing changed, just retain the existing expression.
-  if (!getDerived().AlwaysRebuild() &&
-      Base.get() == E->getBase())
-    return E;
-
-  if (E->isExplicitProperty())
-    return getDerived().RebuildObjCPropertyRefExpr(Base.get(),
-                                                   E->getExplicitProperty(),
-                                                   E->getLocation());
-
-  return getDerived().RebuildObjCPropertyRefExpr(Base.get(),
-                                                 SemaRef.Context.PseudoObjectTy,
-                                                 E->getImplicitPropertyGetter(),
-                                                 E->getImplicitPropertySetter(),
-                                                 E->getLocation());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCSubscriptRefExpr(ObjCSubscriptRefExpr *E) {
-  // Transform the base expression.
-  ExprResult Base = getDerived().TransformExpr(E->getBaseExpr());
-  if (Base.isInvalid())
-    return ExprError();
-
-  // Transform the key expression.
-  ExprResult Key = getDerived().TransformExpr(E->getKeyExpr());
-  if (Key.isInvalid())
-    return ExprError();
-
-  // If nothing changed, just retain the existing expression.
-  if (!getDerived().AlwaysRebuild() &&
-      Key.get() == E->getKeyExpr() && Base.get() == E->getBaseExpr())
-    return E;
-
-  return getDerived().RebuildObjCSubscriptRefExpr(E->getRBracket(),
-                                                  Base.get(), Key.get(),
-                                                  E->getAtIndexMethodDecl(),
-                                                  E->setAtIndexMethodDecl());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformObjCIsaExpr(ObjCIsaExpr *E) {
-  // Transform the base expression.
-  ExprResult Base = getDerived().TransformExpr(E->getBase());
-  if (Base.isInvalid())
-    return ExprError();
-
-  // If nothing changed, just retain the existing expression.
-  if (!getDerived().AlwaysRebuild() &&
-      Base.get() == E->getBase())
-    return E;
-
-  return getDerived().RebuildObjCIsaExpr(Base.get(), E->getIsaMemberLoc(),
-                                         E->getOpLoc(),
-                                         E->isArrow());
+  llvm_unreachable("Objective-C expressions are not supported");
 }
 
 template<typename Derived>
@@ -12785,43 +11861,6 @@ QualType TreeTransform<Derived>::RebuildMemberPointerType(
     SourceLocation Sigil) {
   return SemaRef.BuildMemberPointerType(PointeeType, SS, Cls, Sigil,
                                         getDerived().getBaseEntity());
-}
-
-template<typename Derived>
-QualType TreeTransform<Derived>::RebuildObjCTypeParamType(
-           const ObjCTypeParamDecl *Decl,
-           SourceLocation ProtocolLAngleLoc,
-           ArrayRef<ObjCProtocolDecl *> Protocols,
-           ArrayRef<SourceLocation> ProtocolLocs,
-           SourceLocation ProtocolRAngleLoc) {
-  return SemaRef.ObjC().BuildObjCTypeParamType(
-      Decl, ProtocolLAngleLoc, Protocols, ProtocolLocs, ProtocolRAngleLoc,
-      /*FailOnError=*/true);
-}
-
-template<typename Derived>
-QualType TreeTransform<Derived>::RebuildObjCObjectType(
-           QualType BaseType,
-           SourceLocation Loc,
-           SourceLocation TypeArgsLAngleLoc,
-           ArrayRef<TypeSourceInfo *> TypeArgs,
-           SourceLocation TypeArgsRAngleLoc,
-           SourceLocation ProtocolLAngleLoc,
-           ArrayRef<ObjCProtocolDecl *> Protocols,
-           ArrayRef<SourceLocation> ProtocolLocs,
-           SourceLocation ProtocolRAngleLoc) {
-  return SemaRef.ObjC().BuildObjCObjectType(
-      BaseType, Loc, TypeArgsLAngleLoc, TypeArgs, TypeArgsRAngleLoc,
-      ProtocolLAngleLoc, Protocols, ProtocolLocs, ProtocolRAngleLoc,
-      /*FailOnError=*/true,
-      /*Rebuilding=*/true);
-}
-
-template<typename Derived>
-QualType TreeTransform<Derived>::RebuildObjCObjectPointerType(
-           QualType PointeeType,
-           SourceLocation Star) {
-  return SemaRef.Context.getObjCObjectPointerType(PointeeType);
 }
 
 template <typename Derived>

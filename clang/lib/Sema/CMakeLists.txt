@@ -33,13 +33,11 @@ add_clang_library(clangSema
   SemaDecl.cpp
   SemaDeclAttr.cpp
   SemaDeclCXX.cpp
-  SemaDeclObjC.cpp
   SemaExceptionSpec.cpp
   SemaExpand.cpp
   SemaExpr.cpp
   SemaExprCXX.cpp
   SemaExprMember.cpp
-  SemaExprObjC.cpp
   SemaFixItUtils.cpp
   SemaFunctionEffects.cpp
   SemaInit.cpp
@@ -47,7 +45,6 @@ add_clang_library(clangSema
   SemaLookup.cpp
   SemaModule.cpp
   SemaObjC.cpp
-  SemaObjCProperty.cpp
   SemaOverload.cpp
   SemaProxy.cpp
   SemaPseudoObject.cpp
@@ -77,6 +74,5 @@ add_clang_library(clangSema
   clangAnalysis
   clangAnalysisLifetimeSafety
   clangBasic
-  clangEdit
   clangLex
   )

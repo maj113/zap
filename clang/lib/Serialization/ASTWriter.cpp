@@ -3697,7 +3697,7 @@ void ASTWriter::WriteSelectors(Sema &SemaRef) {
   using namespace llvm;
 
   // Do we have to do anything at all?
-  if (SemaRef.ObjC().MethodPool.empty() && SelectorIDs.empty())
+  if (SelectorIDs.empty())
     return;
   unsigned NumTableEntries = 0;
   // Create and write out the blob that contains selectors and the method pool.
@@ -3711,44 +3711,11 @@ void ASTWriter::WriteSelectors(Sema &SemaRef) {
     for (auto &SelectorAndID : SelectorIDs) {
       Selector S = SelectorAndID.first;
       SelectorID ID = SelectorAndID.second;
-      SemaObjC::GlobalMethodPool::iterator F =
-          SemaRef.ObjC().MethodPool.find(S);
-      ASTMethodPoolTrait::data_type Data = {
-        ID,
-        ObjCMethodList(),
-        ObjCMethodList()
-      };
-      if (F != SemaRef.ObjC().MethodPool.end()) {
-        Data.Instance = F->second.first;
-        Data.Factory = F->second.second;
-      }
-      // Only write this selector if it's not in an existing AST or something
-      // changed.
-      if (Chain && ID < FirstSelectorID) {
-        // Selector already exists. Did it change?
-        bool changed = false;
-        for (ObjCMethodList *M = &Data.Instance; M && M->getMethod();
-             M = M->getNext()) {
-          if (!M->getMethod()->isFromASTFile()) {
-            changed = true;
-            Data.Instance = *M;
-            break;
-          }
-        }
-        for (ObjCMethodList *M = &Data.Factory; M && M->getMethod();
-             M = M->getNext()) {
-          if (!M->getMethod()->isFromASTFile()) {
-            changed = true;
-            Data.Factory = *M;
-            break;
-          }
-        }
-        if (!changed)
-          continue;
-      } else if (Data.Instance.getMethod() || Data.Factory.getMethod()) {
-        // A new method pool entry.
-        ++NumTableEntries;
-      }
+      // Only write this selector if it's not in an existing AST.
+      if (Chain && ID < FirstSelectorID)
+        continue;
+      ASTMethodPoolTrait::data_type Data = {ID, ObjCMethodList(),
+                                            ObjCMethodList()};
       Generator.insert(S, Data, Trait);
     }
 
@@ -3797,28 +3764,6 @@ void ASTWriter::WriteSelectors(Sema &SemaRef) {
                                 bytes(SelectorOffsets));
     }
   }
-}
-
-/// Write the selectors referenced in @selector expression into AST file.
-void ASTWriter::WriteReferencedSelectorsPool(Sema &SemaRef) {
-  using namespace llvm;
-
-  if (SemaRef.ObjC().ReferencedSelectors.empty())
-    return;
-
-  RecordData Record;
-  ASTRecordWriter Writer(SemaRef.Context, *this, Record);
-
-  // Note: this writes out all references even for a dependent AST. But it is
-  // very tricky to fix, and given that @selector shouldn't really appear in
-  // headers, probably not worth it. It's not a correctness issue.
-  for (auto &SelectorAndLocation : SemaRef.ObjC().ReferencedSelectors) {
-    Selector Sel = SelectorAndLocation.first;
-    SourceLocation Loc = SelectorAndLocation.second;
-    Writer.AddSelectorRef(Sel);
-    Writer.AddSourceLocation(Loc);
-  }
-  Writer.Emit(REFERENCED_SELECTOR_POOL);
 }
 
 //===----------------------------------------------------------------------===//
@@ -6055,21 +6000,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
     Stream.EmitRecord(METADATA_OLD_FORMAT, Record);
   }
 
-  // For method pool in the module, if it contains an entry for a selector,
-  // the entry should be complete, containing everything introduced by that
-  // module and all modules it imports. It's possible that the entry is out of
-  // date, so we need to pull in the new content here.
-
-  // It's possible that updateOutOfDateSelector can update SelectorIDs. To be
-  // safe, we copy all selectors out.
-  if (SemaPtr) {
-    llvm::SmallVector<Selector, 256> AllSelectors;
-    for (auto &SelectorAndID : SelectorIDs)
-      AllSelectors.push_back(SelectorAndID.first);
-    for (auto &Selector : AllSelectors)
-      SemaPtr->ObjC().updateOutOfDateSelector(Selector);
-  }
-
   if (Chain) {
     // Write the mapping information describing our module dependencies and how
     // each of those modules were mapped into our own offset/ID space, so that
@@ -6144,7 +6074,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   WriteHeaderSearch(PP->getHeaderSearchInfo());
   if (SemaPtr) {
     WriteSelectors(*SemaPtr);
-    WriteReferencedSelectorsPool(*SemaPtr);
     WriteLateParsedTemplates(*SemaPtr);
   }
   WriteIdentifierTable(*PP, SemaPtr ? &SemaPtr->IdResolver : nullptr, isModule);
@@ -6803,12 +6732,6 @@ SelectorID ASTWriter::getSelectorRef(Selector Sel) {
   }
 
   SelectorID SID = SelectorIDs[Sel];
-  if (SID == 0 && Chain) {
-    // This might trigger a ReadSelector callback, which will set the ID for
-    // this selector.
-    Chain->LoadSelector(Sel);
-    SID = SelectorIDs[Sel];
-  }
   if (SID == 0) {
     SID = NextSelectorID++;
     SelectorIDs[Sel] = SID;

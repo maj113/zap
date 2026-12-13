@@ -823,23 +823,6 @@ void Sema::DiagnoseUnknownTypeName(IdentifierInfo *&II,
   }
 }
 
-/// Determine whether the given result set contains either a type name
-/// or
-static bool isResultTypeOrTemplate(LookupResult &R, const Token &NextToken) {
-  bool CheckTemplate = R.getSema().getLangOpts().CPlusPlus &&
-                       NextToken.is(tok::less);
-
-  for (LookupResult::iterator I = R.begin(), IEnd = R.end(); I != IEnd; ++I) {
-    if (isa<TypeDecl>(*I) || isa<ObjCInterfaceDecl>(*I))
-      return true;
-
-    if (CheckTemplate && isa<TemplateDecl>(*I))
-      return true;
-  }
-
-  return false;
-}
-
 static bool isTagTypeWithMissingTag(Sema &SemaRef, LookupResult &Result,
                                     Scope *S, CXXScopeSpec &SS,
                                     IdentifierInfo *&Name,
@@ -895,7 +878,6 @@ Sema::NameClassification Sema::ClassifyName(Scope *S, CXXScopeSpec &SS,
                                             const Token &NextToken,
                                             CorrectionCandidateCallback *CCC) {
   DeclarationNameInfo NameInfo(Name, NameLoc);
-  ObjCMethodDecl *CurMethod = getCurMethodDecl();
 
   assert(NextToken.isNot(tok::coloncolon) &&
          "parse nested name specifiers before calling ClassifyName");
@@ -910,7 +892,7 @@ Sema::NameClassification Sema::ClassifyName(Scope *S, CXXScopeSpec &SS,
 
   LookupResult Result(*this, Name, NameLoc, LookupOrdinaryName);
   LookupParsedName(Result, S, &SS, /*ObjectType=*/QualType(),
-                   /*AllowBuiltinCreation=*/!CurMethod);
+                   /*AllowBuiltinCreation=*/true);
 
   if (SS.isInvalid())
     return NameClassification::Error();
@@ -921,22 +903,6 @@ Sema::NameClassification Sema::ClassifyName(Scope *S, CXXScopeSpec &SS,
     if (ParsedType TypeInBase =
             recoverFromTypeInKnownDependentBase(*this, *Name, NameLoc))
       return TypeInBase;
-  }
-
-  // Perform lookup for Objective-C instance variables (including automatically
-  // synthesized instance variables), if we're in an Objective-C method.
-  // FIXME: This lookup really, really needs to be folded in to the normal
-  // unqualified lookup mechanism.
-  if (SS.isEmpty() && CurMethod && !isResultTypeOrTemplate(Result, NextToken)) {
-    DeclResult Ivar = ObjC().LookupIvarInObjCMethod(Result, S, Name);
-    if (Ivar.isInvalid())
-      return NameClassification::Error();
-    if (Ivar.isUsable())
-      return NameClassification::NonType(cast<NamedDecl>(Ivar.get()));
-
-    // We defer builtin creation until after ivar lookup inside ObjC methods.
-    if (Result.empty())
-      LookupBuiltin(Result);
   }
 
   bool SecondTry = false;
@@ -1039,19 +1005,6 @@ Corrected:
         Result.setLookupName(Corrected.getCorrection());
         if (FirstDecl)
           Result.addDecl(FirstDecl);
-
-        // If we found an Objective-C instance variable, let
-        // LookupInObjCMethod build the appropriate expression to
-        // reference the ivar.
-        // FIXME: This is a gross hack.
-        if (ObjCIvarDecl *Ivar = Result.getAsSingle<ObjCIvarDecl>()) {
-          DeclResult R =
-              ObjC().LookupIvarInObjCMethod(Result, S, Ivar->getIdentifier());
-          if (R.isInvalid())
-            return NameClassification::Error();
-          if (R.isUsable())
-            return NameClassification::NonType(Ivar);
-        }
 
         goto Corrected;
       }
@@ -1304,10 +1257,6 @@ ExprResult Sema::ActOnNameClassifiedAsNonType(Scope *S, const CXXScopeSpec &SS,
                                               NamedDecl *Found,
                                               SourceLocation NameLoc,
                                               const Token &NextToken) {
-  if (getCurMethodDecl() && SS.isEmpty())
-    if (auto *Ivar = dyn_cast<ObjCIvarDecl>(Found->getUnderlyingDecl()))
-      return ObjC().BuildIvarRefExpr(S, NameLoc, Ivar);
-
   // Reconstruct the lookup result.
   LookupResult Result(*this, Found->getDeclName(), NameLoc, LookupOrdinaryName);
   Result.addDecl(Found);
@@ -4470,31 +4419,6 @@ bool Sema::MergeCompatibleFunctionDecls(FunctionDecl *New, FunctionDecl *Old,
     New->setType(Merged);
 
   return false;
-}
-
-void Sema::mergeObjCMethodDecls(ObjCMethodDecl *newMethod,
-                                ObjCMethodDecl *oldMethod) {
-  // Merge the attributes, including deprecated/unavailable
-  AvailabilityMergeKind MergeKind =
-      isa<ObjCProtocolDecl>(oldMethod->getDeclContext())
-          ? (oldMethod->isOptional()
-                 ? AvailabilityMergeKind::OptionalProtocolImplementation
-                 : AvailabilityMergeKind::ProtocolImplementation)
-      : isa<ObjCImplDecl>(newMethod->getDeclContext())
-          ? AvailabilityMergeKind::Redeclaration
-          : AvailabilityMergeKind::Override;
-
-  mergeDeclAttributes(newMethod, oldMethod, MergeKind);
-
-  // Merge attributes from the parameters.
-  ObjCMethodDecl::param_const_iterator oi = oldMethod->param_begin(),
-                                       oe = oldMethod->param_end();
-  for (ObjCMethodDecl::param_iterator
-         ni = newMethod->param_begin(), ne = newMethod->param_end();
-       ni != ne && oi != oe; ++ni, ++oi)
-    mergeParamDeclAttributes(*ni, *oi, *this);
-
-  ObjC().CheckObjCMethodOverride(newMethod, oldMethod);
 }
 
 static void diagnoseVarDeclTypeMismatch(Sema &S, VarDecl *New, VarDecl* Old) {
@@ -8085,11 +8009,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
   assert(!NewVD->hasAttr<DLLImportAttr>() ||
          NewVD->getAttr<DLLImportAttr>()->isInherited() ||
          NewVD->isStaticDataMember() || NewVD->getStorageClass() != SC_None);
-
-  // In auto-retain/release, infer strong retension for variables of
-  // retainable type.
-  if (getLangOpts().ObjCAutoRefCount && ObjC().inferObjCARCLifetime(NewVD))
-    NewVD->setInvalidDecl();
 
   // Check the ASM label here, as we need to know all other attributes of the
   // Decl first.
@@ -12031,69 +11950,6 @@ bool Sema::CheckForConstantInitializer(Expr *Init, unsigned DiagID) {
   if (Init->isConstantInitializer(Context, /*ForRef=*/false, &Culprit))
     return false;
 
-  // The culprit reported by isConstantInitializer() may be wrapped in implicit
-  // casts and parentheses that it does not look through: under ARC an
-  // object-pointer initializer is an `ImplicitCastExpr
-  // <ARCReclaimReturnedObject>`, an `id`-typed (or otherwise differently-typed)
-  // variable adds an `ImplicitCastExpr <BitCast>` on top, and a parenthesized
-  // initializer such as `(@{...})` adds a `ParenExpr`. Strip all of these so
-  // the ObjC-specific classification and per-element reporting below can see
-  // the underlying literal regardless of how it is wrapped.
-  const Expr *CulpritLiteral = Culprit->IgnoreParenImpCasts();
-
-  // Emit ObjC-specific diagnostics for non-constant literals at file scope.
-  if (getLangOpts().ObjCConstantLiterals &&
-      isa<ObjCObjectLiteral>(CulpritLiteral)) {
-
-    // For collection literals, iterate the elements to point at the specific
-    // offender. These per-element checks mirror the constant-initializer rules
-    // applied when the literal was built (see SemaObjC::BuildObjCArrayLiteral
-    // and SemaObjC::BuildObjCDictionaryLiteral): each element must itself be a
-    // constant object literal, and dictionary keys must additionally be string
-    // literals. Elements, keys and values are wrapped in an implicit BitCast to
-    // `id`, so the isa<> classification is done on the unwrapped expression.
-    if (const auto *ALE = dyn_cast<ObjCArrayLiteral>(CulpritLiteral)) {
-      for (const Expr *Elm : ALE->elements()) {
-        if (!isa<ObjCObjectLiteral>(Elm->IgnoreImpCasts()) ||
-            !Elm->isConstantInitializer(Context)) {
-          Diag(Elm->getExprLoc(),
-               diag::err_objc_literal_nonconstant_at_file_scope)
-              << ObjC().CheckLiteralKind(Init) << Elm->getSourceRange();
-          return true;
-        }
-      }
-    }
-
-    if (const auto *DLE = dyn_cast<ObjCDictionaryLiteral>(CulpritLiteral)) {
-      for (size_t I = 0, N = DLE->getNumElements(); I != N; ++I) {
-        const ObjCDictionaryElement Elm = DLE->getKeyValueElement(I);
-
-        // Keys must be constant string literals.
-        if (!isa<ObjCStringLiteral>(Elm.Key->IgnoreImpCasts()) ||
-            !Elm.Key->isConstantInitializer(Context)) {
-          Diag(Elm.Key->getExprLoc(),
-               diag::err_objc_literal_nonconstant_at_file_scope)
-              << ObjC().CheckLiteralKind(Init) << Elm.Key->getSourceRange();
-          return true;
-        }
-
-        // Values must be constant object literals.
-        if (!isa<ObjCObjectLiteral>(Elm.Value->IgnoreImpCasts()) ||
-            !Elm.Value->isConstantInitializer(Context)) {
-          Diag(Elm.Value->getExprLoc(),
-               diag::err_objc_literal_nonconstant_at_file_scope)
-              << ObjC().CheckLiteralKind(Init) << Elm.Value->getSourceRange();
-          return true;
-        }
-      }
-    }
-
-    Diag(CulpritLiteral->getExprLoc(),
-         diag::err_objc_literal_nonconstant_at_file_scope)
-        << ObjC().CheckLiteralKind(Init) << CulpritLiteral->getSourceRange();
-    return true;
-  }
-
   Diag(Culprit->getExprLoc(), DiagID) << Culprit->getSourceRange();
   return true;
 }
@@ -12624,10 +12480,6 @@ bool Sema::DeduceVariableDeclarationType(VarDecl *VDecl, bool DirectInit,
 
   VDecl->setType(DeducedType);
   assert(VDecl->isLinkageValid());
-
-  // In ARC, infer lifetime.
-  if (getLangOpts().ObjCAutoRefCount && ObjC().inferObjCARCLifetime(VDecl))
-    VDecl->setInvalidDecl();
 
   // If this is a redeclaration, check that the type we just deduced matches
   // the previously declared type.
@@ -13309,27 +13161,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
   // "ary" transitions from an IncompleteArrayType to a ConstantArrayType.
   if (!VDecl->isInvalidDecl() && (DclT != SavT))
     VDecl->setType(DclT);
-
-  if (!VDecl->isInvalidDecl()) {
-    checkUnsafeAssigns(VDecl->getLocation(), VDecl->getType(), Init);
-
-    if (VDecl->hasAttr<BlocksAttr>())
-      ObjC().checkRetainCycles(VDecl, Init);
-
-    // It is safe to assign a weak reference into a strong variable.
-    // Although this code can still have problems:
-    //   id x = self.weakProp;
-    //   id y = self.weakProp;
-    // we do not warn to warn spuriously when 'x' and 'y' are on separate
-    // paths through the function. This should be revisited if
-    // -Wrepeated-use-of-weak is made flow-sensitive.
-    if (FunctionScopeInfo *FSI = getCurFunction())
-      if ((VDecl->getType().getObjCLifetime() == Qualifiers::OCL_Strong ||
-           VDecl->getType().isNonWeakInMRRWithObjCWeak(Context)) &&
-          !Diags.isIgnored(diag::warn_arc_repeated_use_of_weak,
-                           Init->getBeginLoc()))
-        FSI->markSafeWeakUse(Init);
-  }
 
   // The initialization is usually a full-expression.
   //
@@ -15570,36 +15401,6 @@ private:
   bool IsLambda = false;
 };
 
-static void diagnoseImplicitlyRetainedSelf(Sema &S) {
-  llvm::DenseMap<const BlockDecl *, bool> EscapeInfo;
-
-  auto IsOrNestedInEscapingBlock = [&](const BlockDecl *BD) {
-    auto [It, Inserted] = EscapeInfo.try_emplace(BD);
-    if (!Inserted)
-      return It->second;
-
-    bool R = false;
-    const BlockDecl *CurBD = BD;
-
-    do {
-      R = !CurBD->doesNotEscape();
-      if (R)
-        break;
-      CurBD = CurBD->getParent()->getInnermostBlockDecl();
-    } while (CurBD);
-
-    return It->second = R;
-  };
-
-  // If the location where 'self' is implicitly retained is inside a escaping
-  // block, emit a diagnostic.
-  for (const std::pair<SourceLocation, const BlockDecl *> &P :
-       S.ImplicitlyRetainedSelfLocs)
-    if (IsOrNestedInEscapingBlock(P.second))
-      S.Diag(P.first, diag::warn_implicitly_retains_self)
-          << FixItHint::CreateInsertion(P.first, "self->");
-}
-
 static bool methodHasName(const FunctionDecl *FD, StringRef Name) {
   return isa<CXXMethodDecl>(FD) && FD->param_empty() &&
          FD->getDeclName().isIdentifier() && FD->getName() == Name;
@@ -15902,57 +15703,6 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
 
       assert((FD == getCurFunctionDecl(/*AllowLambdas=*/true)) &&
              "Function parsing confused");
-    } else if (ObjCMethodDecl *MD = dyn_cast_or_null<ObjCMethodDecl>(dcl)) {
-      assert(MD == getCurMethodDecl() && "Method parsing confused");
-      MD->setBody(Body);
-      if (!MD->isInvalidDecl()) {
-        DiagnoseSizeOfParametersAndReturnValue(MD->parameters(),
-                                               MD->getReturnType(), MD);
-
-        if (Body)
-          computeNRVO(Body, FSI);
-      }
-      if (FSI->ObjCShouldCallSuper) {
-        Diag(MD->getEndLoc(), diag::warn_objc_missing_super_call)
-            << MD->getSelector().getAsString();
-        FSI->ObjCShouldCallSuper = false;
-      }
-      if (FSI->ObjCWarnForNoDesignatedInitChain) {
-        const ObjCMethodDecl *InitMethod = nullptr;
-        bool isDesignated =
-            MD->isDesignatedInitializerForTheInterface(&InitMethod);
-        assert(isDesignated && InitMethod);
-        (void)isDesignated;
-
-        auto superIsNSObject = [&](const ObjCMethodDecl *MD) {
-          auto IFace = MD->getClassInterface();
-          if (!IFace)
-            return false;
-          auto SuperD = IFace->getSuperClass();
-          if (!SuperD)
-            return false;
-          return SuperD->getIdentifier() ==
-                 ObjC().NSAPIObj->getNSClassId(NSAPI::ClassId_NSObject);
-        };
-        // Don't issue this warning for unavailable inits or direct subclasses
-        // of NSObject.
-        if (!MD->isUnavailable() && !superIsNSObject(MD)) {
-          Diag(MD->getLocation(),
-               diag::warn_objc_designated_init_missing_super_call);
-          Diag(InitMethod->getLocation(),
-               diag::note_objc_designated_init_marked_here);
-        }
-        FSI->ObjCWarnForNoDesignatedInitChain = false;
-      }
-      if (FSI->ObjCWarnForNoInitDelegation) {
-        // Don't issue this warning for unavailable inits.
-        if (!MD->isUnavailable())
-          Diag(MD->getLocation(),
-               diag::warn_objc_secondary_init_missing_init_call);
-        FSI->ObjCWarnForNoInitDelegation = false;
-      }
-
-      diagnoseImplicitlyRetainedSelf(*this);
     } else {
       // Parsing the function declaration failed in some way. Pop the fake scope
       // we pushed on.
@@ -18410,11 +18160,6 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
       CheckAlignasUnderalignment(NewFD);
   }
 
-  // In auto-retain/release, infer strong retension for fields of
-  // retainable type.
-  if (getLangOpts().ObjCAutoRefCount && ObjC().inferObjCARCLifetime(NewFD))
-    NewFD->setInvalidDecl();
-
   if (T.isObjCGCWeak())
     Diag(Loc, diag::warn_attribute_weak_on_field);
 
@@ -19197,65 +18942,6 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
                              : diag::ext_no_named_members_in_struct_union)
             << Record->isUnion();
       }
-    }
-  } else {
-    ObjCIvarDecl **ClsFields =
-      reinterpret_cast<ObjCIvarDecl**>(RecFields.data());
-    if (ObjCInterfaceDecl *ID = dyn_cast<ObjCInterfaceDecl>(EnclosingDecl)) {
-      ID->setEndOfDefinitionLoc(RBrac);
-      // Add ivar's to class's DeclContext.
-      for (unsigned i = 0, e = RecFields.size(); i != e; ++i) {
-        ClsFields[i]->setLexicalDeclContext(ID);
-        ID->addDecl(ClsFields[i]);
-      }
-      // Must enforce the rule that ivars in the base classes may not be
-      // duplicates.
-      if (ID->getSuperClass())
-        ObjC().DiagnoseDuplicateIvars(ID, ID->getSuperClass());
-    } else if (ObjCImplementationDecl *IMPDecl =
-                  dyn_cast<ObjCImplementationDecl>(EnclosingDecl)) {
-      assert(IMPDecl && "ActOnFields - missing ObjCImplementationDecl");
-      for (unsigned I = 0, N = RecFields.size(); I != N; ++I)
-        // Ivar declared in @implementation never belongs to the implementation.
-        // Only it is in implementation's lexical context.
-        ClsFields[I]->setLexicalDeclContext(IMPDecl);
-      ObjC().CheckImplementationIvars(IMPDecl, ClsFields, RecFields.size(),
-                                      RBrac);
-      IMPDecl->setIvarLBraceLoc(LBrac);
-      IMPDecl->setIvarRBraceLoc(RBrac);
-    } else if (ObjCCategoryDecl *CDecl =
-                dyn_cast<ObjCCategoryDecl>(EnclosingDecl)) {
-      // case of ivars in class extension; all other cases have been
-      // reported as errors elsewhere.
-      // FIXME. Class extension does not have a LocEnd field.
-      // CDecl->setLocEnd(RBrac);
-      // Add ivar's to class extension's DeclContext.
-      // Diagnose redeclaration of private ivars.
-      ObjCInterfaceDecl *IDecl = CDecl->getClassInterface();
-      for (unsigned i = 0, e = RecFields.size(); i != e; ++i) {
-        if (IDecl) {
-          if (const ObjCIvarDecl *ClsIvar =
-              IDecl->getIvarDecl(ClsFields[i]->getIdentifier())) {
-            Diag(ClsFields[i]->getLocation(),
-                 diag::err_duplicate_ivar_declaration);
-            Diag(ClsIvar->getLocation(), diag::note_previous_definition);
-            continue;
-          }
-          for (const auto *Ext : IDecl->known_extensions()) {
-            if (const ObjCIvarDecl *ClsExtIvar
-                  = Ext->getIvarDecl(ClsFields[i]->getIdentifier())) {
-              Diag(ClsFields[i]->getLocation(),
-                   diag::err_duplicate_ivar_declaration);
-              Diag(ClsExtIvar->getLocation(), diag::note_previous_definition);
-              continue;
-            }
-          }
-        }
-        ClsFields[i]->setLexicalDeclContext(CDecl);
-        CDecl->addDecl(ClsFields[i]);
-      }
-      CDecl->setIvarLBraceLoc(LBrac);
-      CDecl->setIvarRBraceLoc(RBrac);
     }
   }
 }

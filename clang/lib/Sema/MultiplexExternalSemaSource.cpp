@@ -235,16 +235,6 @@ void MultiplexExternalSemaSource::ForgetSema() {
     Sources[i]->ForgetSema();
 }
 
-void MultiplexExternalSemaSource::ReadMethodPool(Selector Sel) {
-  for(size_t i = 0; i < Sources.size(); ++i)
-    Sources[i]->ReadMethodPool(Sel);
-}
-
-void MultiplexExternalSemaSource::updateOutOfDateSelector(Selector Sel) {
-  for(size_t i = 0; i < Sources.size(); ++i)
-    Sources[i]->updateOutOfDateSelector(Sel);
-}
-
 void MultiplexExternalSemaSource::ReadKnownNamespaces(
                                    SmallVectorImpl<NamespaceDecl*> &Namespaces){
   for(size_t i = 0; i < Sources.size(); ++i)
@@ -300,12 +290,6 @@ void MultiplexExternalSemaSource::ReadUnusedLocalTypedefNameCandidates(
     llvm::SmallPtrSetImpl<const TypedefNameDecl *> &Decls) {
   for(size_t i = 0; i < Sources.size(); ++i)
     Sources[i]->ReadUnusedLocalTypedefNameCandidates(Decls);
-}
-
-void MultiplexExternalSemaSource::ReadReferencedSelectors(
-                  SmallVectorImpl<std::pair<Selector, SourceLocation> > &Sels) {
-  for(size_t i = 0; i < Sources.size(); ++i)
-    Sources[i]->ReadReferencedSelectors(Sels);
 }
 
 void MultiplexExternalSemaSource::ReadWeakUndeclaredIdentifiers(
