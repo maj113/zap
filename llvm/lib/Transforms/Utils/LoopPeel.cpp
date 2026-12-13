@@ -51,10 +51,6 @@ using namespace llvm::SCEVPatternMatch;
 namespace llvm {
 static constexpr unsigned UnrollPeelMaxCount = 7;
 
-static constexpr bool DisableAdvancedPeeling = false;
-
-static constexpr bool EnablePeelingForIV = false;
-
 static const char *PeeledCountMetaData = "llvm.loop.peeled.count";
 
 } // namespace llvm
@@ -64,20 +60,7 @@ bool llvm::canPeel(const Loop *L) {
   // Make sure the loop is in simplified form
   if (!L->isLoopSimplifyForm())
     return false;
-  if (!DisableAdvancedPeeling)
-    return true;
-
-  SmallVector<BasicBlock *, 4> Exits;
-  L->getUniqueNonLatchExitBlocks(Exits);
-  // The latch must either be the only exiting block or all non-latch exit
-  // blocks have either a deopt or unreachable terminator or compose a chain of
-  // blocks where the last one is either deopt or unreachable terminated. Both
-  // deopt and unreachable terminators are a strong indication they are not
-  // taken. Note that this is a profitability check, not a legality check. Also
-  // note that LoopPeeling currently can only update the branch weights of latch
-  // blocks and branch weights to blocks with deopt or unreachable do not need
-  // updating.
-  return llvm::all_of(Exits, IsBlockFollowedByDeoptOrUnreachable);
+  return true;
 }
 
 namespace {
@@ -131,38 +114,12 @@ namespace {
 // corresponding calls to g are determined and the code for computing
 // x, y, and a can be removed.
 //
-// Similarly, there are cases where peeling makes Phi nodes loop-inductions
-// (i.e., the value is increased or decreased by a fixed amount on every
-// iteration). For example, consider the following function.
-//
-//   #define N 100
-//   void f(int a[], int b[]) {
-//     int im = N - 1;
-//     for (int i = 0; i < N; i++) {
-//       a[i] = b[i] + b[im];
-//       im = i;
-//     }
-//   }
-//
-// The IR of the loop will look something like the following.
-//
-//   %i = phi i32 [ 0, %entry ], [ %i.next, %for.body ]
-//   %im = phi i32 [ 99, %entry ], [ %i, %for.body ]
-//   ...
-//   %i.next = add nuw nsw i32 %i, 1
-//   ...
-//
-// In this case, %im becomes a loop-induction variable by peeling 1 iteration,
-// because %i is a loop-induction one. The peeling count can be determined by
-// the same algorithm with loop-invariant case. Such peeling is profitable for
-// loop-vectorization.
-//
 // The PhiAnalyzer class calculates how many times a loop should be
 // peeled based on the above analysis of the phi nodes in the loop while
 // respecting the maximum specified.
 class PhiAnalyzer {
 public:
-  PhiAnalyzer(const Loop &L, unsigned MaxIterations, bool PeelForIV);
+  PhiAnalyzer(const Loop &L, unsigned MaxIterations);
 
   // Calculate the sufficient minimum number of iterations of the loop to peel
   // such that phi instructions become determined (subject to allowable limits)
@@ -171,7 +128,6 @@ public:
 protected:
   enum class PeelCounterType {
     Invariant,
-    Induction,
   };
 
   using PeelCounterValue = std::pair<unsigned, PeelCounterType>;
@@ -201,96 +157,27 @@ protected:
                                const PeelCounterValue &LHS,
                                const PeelCounterValue &RHS) const;
 
-  // Returns true if the \p Phi is an induction in the target loop. This is a
-  // lightweight check and possible to detect an IV in some cases.
-  bool isInductionPHI(const PHINode *Phi) const;
-
   const Loop &L;
   const unsigned MaxIterations;
-  const bool PeelForIV;
 
   // Map of Values to number of iterations to invariance or induction
   SmallDenseMap<const Value *, PeelCounter> IterationsToInvarianceOrInduction;
 };
 
-PhiAnalyzer::PhiAnalyzer(const Loop &L, unsigned MaxIterations, bool PeelForIV)
-    : L(L), MaxIterations(MaxIterations), PeelForIV(PeelForIV) {
+PhiAnalyzer::PhiAnalyzer(const Loop &L, unsigned MaxIterations)
+    : L(L), MaxIterations(MaxIterations) {
   assert(canPeel(&L) && "loop is not suitable for peeling");
   assert(MaxIterations > 0 && "no peeling is allowed?");
 }
 
-/// Test whether \p Phi is an induction variable. Although this can be
-/// determined using SCEV analysis, it is expensive to compute here. Instead,
-/// we perform cheaper checks that may not detect complex cases but are
-/// sufficient for some situations.
-bool PhiAnalyzer::isInductionPHI(const PHINode *Phi) const {
-  // Currently we only support a loop that has single latch.
-  BasicBlock *Latch = L.getLoopLatch();
-  if (Latch == nullptr)
-    return false;
-
-  Value *Cur = Phi->getIncomingValueForBlock(Latch);
-  SmallPtrSet<Value *, 4> Visited;
-  bool VisitBinOp = false;
-
-  // Starting from the incoming value of the Phi, we follow the use-def chain.
-  // We consider Phi to be an IV if we can reach it again by traversing only
-  // add, sub, or cast instructions.
-  while (true) {
-    if (Cur == Phi)
-      break;
-
-    // Avoid infinite loop.
-    if (!Visited.insert(Cur).second)
-      return false;
-
-    auto *I = dyn_cast<Instruction>(Cur);
-    if (!I || !L.contains(I))
-      return false;
-
-    if (auto *Cast = dyn_cast<CastInst>(I)) {
-      Cur = Cast->getOperand(0);
-    } else if (auto *BinOp = dyn_cast<BinaryOperator>(I)) {
-      if (BinOp->getOpcode() != Instruction::Add &&
-          BinOp->getOpcode() != Instruction::Sub)
-        return false;
-      if (!isa<ConstantInt>(BinOp->getOperand(1)))
-        return false;
-
-      VisitBinOp = true;
-      Cur = BinOp->getOperand(0);
-    } else {
-      return false;
-    }
-  }
-
-  // Ignore cases where no binary operations are visited.
-  return VisitBinOp;
-}
-
-/// When either \p LHS or \p RHS is an IV, the result of \p CmpOrBinaryOp is
-/// considered an IV only if it is an addition or a subtraction. Otherwise the
-/// result can be a value that is neither a loop-invariant nor an IV.
-///
-/// If both \p LHS and \p RHS are loop-invariants, then the result of
-/// \CmpOrBinaryOp is also a loop-invariant.
+/// The result of \p CmpOrBinaryOp becomes a loop-invariant once both \p LHS
+/// and \p RHS are.
 PhiAnalyzer::PeelCounter
 PhiAnalyzer::mergeTwoCounters(const Instruction &CmpOrBinaryOp,
                               const PeelCounterValue &LHS,
                               const PeelCounterValue &RHS) const {
-  auto &[LVal, LTy] = LHS;
-  auto &[RVal, RTy] = RHS;
-  unsigned NewVal = std::max(LVal, RVal);
-
-  if (LTy == PeelCounterType::Induction || RTy == PeelCounterType::Induction) {
-    if (const auto *BinOp = dyn_cast<BinaryOperator>(&CmpOrBinaryOp)) {
-      if (BinOp->getOpcode() == Instruction::Add ||
-          BinOp->getOpcode() == Instruction::Sub)
-        return PeelCounter({NewVal, PeelCounterType::Induction});
-    }
-    return Unknown;
-  }
-  return PeelCounter({NewVal, PeelCounterType::Invariant});
+  return PeelCounter(
+      {std::max(LHS.first, RHS.first), PeelCounterType::Invariant});
 }
 
 // This function calculates the number of iterations after which the value
@@ -327,11 +214,6 @@ PhiAnalyzer::PeelCounter PhiAnalyzer::calculate(const Value &V) {
              "unexpected value saved");
       return Unknown;
     }
-
-    // If Phi is an induction, register it as a starting point.
-    if (PeelForIV && isInductionPHI(Phi))
-      return (IterationsToInvarianceOrInduction[&V] =
-                  makeZero(PeelCounterType::Induction));
 
     // We need to analyze the input from the back edge and add 1.
     Value *Input = Phi->getIncomingValueForBlock(L.getLoopLatch());
@@ -763,8 +645,7 @@ void llvm::computePeelCount(Loop *L, unsigned LoopSize,
   // values, thus turning all those Phis into invariants or inductions.
   if (MaxPeelCount > DesiredPeelCount) {
     // Check how many iterations are useful for resolving Phis
-    auto NumPeels = PhiAnalyzer(*L, MaxPeelCount, EnablePeelingForIV)
-                        .calculateIterationsToPeel();
+    auto NumPeels = PhiAnalyzer(*L, MaxPeelCount).calculateIterationsToPeel();
     if (NumPeels)
       DesiredPeelCount = std::max(DesiredPeelCount, *NumPeels);
   }

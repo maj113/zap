@@ -105,25 +105,9 @@ static constexpr unsigned PHINodeFoldingThreshold = 2;
 
 static constexpr unsigned TwoEntryPHINodeFoldingThreshold = 4;
 
-static constexpr bool HoistCommon = true;
-
-static constexpr bool HoistLoadsWithCondFaulting = true;
-
-static constexpr bool HoistStoresWithCondFaulting = true;
-
 static constexpr unsigned HoistLoadsStoresWithCondFaultingThreshold = 6;
 
 static constexpr unsigned HoistCommonSkipLimit = 20;
-
-static constexpr bool SinkCommon = true;
-
-static constexpr bool HoistCondStores = true;
-
-static constexpr bool MergeCondStores = true;
-
-static constexpr bool MergeCondStoresAggressively = false;
-
-static constexpr bool SpeculateOneExpensiveInst = true;
 
 static constexpr unsigned MaxSpeculationDepth = 10;
 
@@ -133,8 +117,6 @@ static constexpr int MaxSmallBlockSize = 10;
 static constexpr unsigned BranchFoldThreshold = 2;
 
 static constexpr unsigned BranchFoldToCommonDestVectorMultiplier = 2;
-
-static constexpr bool EnableMergeCompatibleInvokes = true;
 
 static constexpr unsigned MaxSwitchCasesPerResult = 16;
 
@@ -421,8 +403,7 @@ static bool dominatesMergePoint(
   // is expected to be undone in CodeGenPrepare if the speculation has not
   // enabled further IR optimizations.
   if (Cost > Budget &&
-      (!SpeculateOneExpensiveInst || !AggressiveInsts.empty() || Depth > 0 ||
-       !Cost.isValid()))
+      (!AggressiveInsts.empty() || Depth > 0 || !Cost.isValid()))
     return false;
 
   // Okay, we can only really hoist these out if their operands do
@@ -1742,10 +1723,10 @@ static bool isSafeCheapLoadStore(const Instruction *I,
   // Not handle volatile or atomic.
   bool IsStore = false;
   if (auto *L = dyn_cast<LoadInst>(I)) {
-    if (!L->isSimple() || !HoistLoadsWithCondFaulting)
+    if (!L->isSimple())
       return false;
   } else if (auto *S = dyn_cast<StoreInst>(I)) {
-    if (!S->isSimple() || !HoistStoresWithCondFaulting)
+    if (!S->isSimple())
       return false;
     IsStore = true;
   } else
@@ -2871,9 +2852,6 @@ static void mergeCompatibleInvokesImpl(ArrayRef<InvokeInst *> Invokes,
 /// edges invoke0->cont0 and invoke1->cont1 are "compatible",
 /// and the invoked functions are "compatible".
 static bool mergeCompatibleInvokes(BasicBlock *BB, DomTreeUpdater *DTU) {
-  if (!EnableMergeCompatibleInvokes)
-    return false;
-
   bool Changed = false;
 
   // FIXME: generalize to all exception handling blocks?
@@ -3197,7 +3175,7 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
     // Don't hoist the instruction if it's unsafe or expensive.
     if (!IsSafeCheapLoadStore &&
         !isSafeToSpeculativelyExecute(&I, BI, Options.AC) &&
-        !(HoistCondStores && !SpeculatedStoreValue &&
+        !(!SpeculatedStoreValue &&
           (SpeculatedStoreValue = isSafeToSpeculateStore(&I, BB, ThenBB, EndBB,
                                                          PreviousStoreAccess))))
       return false;
@@ -4407,9 +4385,8 @@ static bool mergeConditionalStoreToAddress(
   };
 
   const std::array<StoreInst *, 2> FreeStores = {PStore, QStore};
-  if (!MergeCondStoresAggressively &&
-      (!IsWorthwhile(PTB, FreeStores) || !IsWorthwhile(PFB, FreeStores) ||
-       !IsWorthwhile(QTB, FreeStores) || !IsWorthwhile(QFB, FreeStores)))
+  if (!IsWorthwhile(PTB, FreeStores) || !IsWorthwhile(PFB, FreeStores) ||
+      !IsWorthwhile(QTB, FreeStores) || !IsWorthwhile(QFB, FreeStores))
     return false;
 
   // If PostBB has more than two predecessors, we need to split it so we can
@@ -4699,7 +4676,7 @@ static bool SimplifyCondBranchToCondBranch(CondBrInst *PBI, CondBrInst *BI,
   // If both branches are conditional and both contain stores to the same
   // address, remove the stores from the conditionals and create a conditional
   // merged store at the end.
-  if (MergeCondStores && mergeConditionalStores(PBI, BI, DTU, DL, TTI))
+  if (mergeConditionalStores(PBI, BI, DTU, DL, TTI))
     return true;
 
   // If this is a conditional branch in an empty block, and if any
@@ -8509,8 +8486,7 @@ bool SimplifyCFGOpt::simplifySwitch(SwitchInst *SI, IRBuilder<> &Builder) {
   if (reduceSwitchRange(SI, Builder, DL, TTI))
     return requestResimplify();
 
-  if (HoistCommon &&
-      hoistCommonCodeFromSuccessors(SI, !Options.HoistCommonInsts))
+  if (hoistCommonCodeFromSuccessors(SI, !Options.HoistCommonInsts))
     return requestResimplify();
 
   // We can merge identical switch arms early to enhance more aggressive
@@ -8890,8 +8866,7 @@ bool SimplifyCFGOpt::simplifyCondBranch(CondBrInst *BI, IRBuilder<> &Builder) {
   // can hoist it up to the branching block.
   if (BI->getSuccessor(0)->getSinglePredecessor()) {
     if (BI->getSuccessor(1)->getSinglePredecessor()) {
-      if (HoistCommon &&
-          hoistCommonCodeFromSuccessors(BI, !Options.HoistCommonInsts))
+      if (hoistCommonCodeFromSuccessors(BI, !Options.HoistCommonInsts))
         return requestResimplify();
 
       if (BI && Options.HoistLoadsStoresWithCondFaulting &&
@@ -8954,12 +8929,11 @@ bool SimplifyCFGOpt::simplifyCondBranch(CondBrInst *BI, IRBuilder<> &Builder) {
           return requestResimplify();
 
   // Look for diamond patterns.
-  if (MergeCondStores)
-    if (BasicBlock *PrevBB = allPredecessorsComeFromSameSource(BB))
-      if (CondBrInst *PBI = dyn_cast<CondBrInst>(PrevBB->getTerminator()))
-        if (PBI != BI)
-          if (mergeConditionalStores(PBI, BI, DTU, DL, TTI))
-            return requestResimplify();
+  if (BasicBlock *PrevBB = allPredecessorsComeFromSameSource(BB))
+    if (CondBrInst *PBI = dyn_cast<CondBrInst>(PrevBB->getTerminator()))
+      if (PBI != BI)
+        if (mergeConditionalStores(PBI, BI, DTU, DL, TTI))
+          return requestResimplify();
 
   // Look for nested conditional branches.
   if (mergeNestedCondBranch(BI, DTU))
@@ -9210,7 +9184,7 @@ bool SimplifyCFGOpt::simplifyOnce(BasicBlock *BB) {
   if (MergeBlockIntoPredecessor(BB, DTU))
     return true;
 
-  if (SinkCommon && Options.SinkCommonInsts) {
+  if (Options.SinkCommonInsts) {
     if (sinkCommonCodeFromPredecessors(BB, DTU) ||
         mergeCompatibleInvokes(BB, DTU)) {
       // sinkCommonCodeFromPredecessors() does not automatically CSE PHI's,

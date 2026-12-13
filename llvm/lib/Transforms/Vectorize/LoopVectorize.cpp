@@ -168,17 +168,6 @@ using namespace LoopVectorizationUtils;
 const char VerboseDebug[] = DEBUG_TYPE "-verbose";
 #endif
 
-// The forced VF of epilogue loops; VF=1 (scalar) forces none.
-static constexpr ElementCount EpilogueVectorizationForceVF =
-    ElementCount::getFixed(1);
-
-// Returns true if the epilogue VF has been set to a non-zero value other than
-// VF=1 (scalar).
-static bool hasForcedEpilogueVF() {
-  return EpilogueVectorizationForceVF.isNonZero() &&
-         EpilogueVectorizationForceVF != ElementCount::getFixed(1);
-}
-
 // Likelyhood of bypassing the vectorized loop because there are zero trips left
 // after prolog. See `emitIterationCountCheck`.
 static constexpr uint32_t MinItersBypassWeights[] = {1, 127};
@@ -2757,26 +2746,6 @@ std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
     return nullptr;
   }
 
-  if (hasForcedEpilogueVF()) {
-    if (estimateElementCount(EpilogueVectorizationForceVF,
-                             Config.getVScaleForTuning()) >=
-        IC * estimateElementCount(MainLoopVF, Config.getVScaleForTuning())) {
-      // Note that the main loop leaves IC * MainLoopVF iterations iff a scalar
-      // epilogue is required, but then the epilogue loop also requires a scalar
-      // epilogue.
-      return nullptr;
-    }
-
-    if (hasPlanWithVF(EpilogueVectorizationForceVF)) {
-      std::unique_ptr<VPlan> Clone(
-          getPlanFor(EpilogueVectorizationForceVF).duplicate());
-      Clone->setVF(EpilogueVectorizationForceVF);
-      return Clone;
-    }
-
-    return nullptr;
-  }
-
   if (OrigLoop->getHeader()->getParent()->hasOptSize()) {
     return nullptr;
   }
@@ -4562,14 +4531,6 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
       if (!VPlans.empty() && (VPlans.front()->getSingleVF() == UserVF) &&
           (UserVF.isScalar() ||
            cost(*VPlans.front(), UserVF, /*RU=*/nullptr, *CM).isValid())) {
-        // Plan for epilogue only if we succeeded in building the Vplan for the
-        // main loop.
-        ElementCount EpilogueUserVF = EpilogueVectorizationForceVF;
-        if (EpilogueUserVF.isVector() &&
-            ElementCount::isKnownLT(EpilogueUserVF, UserVF)) {
-          CM->collectNonVectorizedAndSetWideningDecisions(EpilogueUserVF);
-          buildVPlans(*VPlan1, EpilogueUserVF, EpilogueUserVF, *CM);
-        }
         return;
       }
       VPlans.clear();
@@ -4755,19 +4716,11 @@ LoopVectorizationPlanner::computeBestVF() {
   // If there is a single VPlan with a single VF, return it directly.
   VPlan &FirstPlan = *VPlans[0];
 
-  ElementCount UserVF = Config.getHints().getWidth();
   if (VPlans.size() == 1) {
-    assert((FirstPlan.hasScalarVFOnly() || hasPlanWithVF(UserVF)) &&
+    assert((FirstPlan.hasScalarVFOnly() ||
+            hasPlanWithVF(Config.getHints().getWidth())) &&
            "must have a single scalar VF or UserVF");
     return {VectorizationFactor(FirstPlan.getSingleVF(), 0, 0), &FirstPlan};
-  }
-
-  if (hasPlanWithVF(UserVF) && hasForcedEpilogueVF() && VPlans.size() == 2) {
-    assert(VPlans[0]->getSingleVF() == UserVF &&
-           "expected second plan to be for the forced UserVF");
-    assert(VPlans[1]->getSingleVF() == EpilogueVectorizationForceVF &&
-           "expected first plan to be for the forced epilogue VF");
-    return {VectorizationFactor(UserVF, 0, 0), VPlans[0].get()};
   }
 
   ElementCount ScalarVF = ElementCount::getFixed(1);

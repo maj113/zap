@@ -25,8 +25,6 @@ using namespace llvm;
 
 namespace llvm {
 
-static constexpr bool ForceSpecialization = false;
-
 static constexpr unsigned MaxClones = 3;
 
 static constexpr unsigned MaxDiscoveryIterations = 100;
@@ -44,10 +42,6 @@ static constexpr unsigned MinCodeSizeSavings = 20;
 static constexpr unsigned MinLatencySavings = 20;
 
 static constexpr unsigned MinInliningBonus = 300;
-
-static constexpr bool SpecializeOnAddress = false;
-
-static constexpr bool SpecializeLiteralConstant = true;
 
 } // end namespace llvm
 
@@ -626,24 +620,11 @@ bool FunctionSpecializer::run() {
         Metrics.analyzeBasicBlock(&BB, GetTTI(F), EphValues);
     }
 
-    // When specializing literal constants is enabled, always require functions
-    // to be larger than MinFunctionSize, to prevent excessive specialization.
-    const bool RequireMinSize =
-        !ForceSpecialization &&
-        (SpecializeLiteralConstant || !F.hasFnAttribute(Attribute::NoInline));
-
     // If the code metrics reveal that we shouldn't duplicate the function,
     // or if the code size implies that this function is easy to get inlined,
     // then we shouldn't specialize it.
     if (Metrics.notDuplicatable || !Metrics.NumInsts.isValid() ||
-        (RequireMinSize && Metrics.NumInsts < MinFunctionSize))
-      continue;
-
-    // When specialization on literal constants is disabled, only consider
-    // recursive functions when running multiple times to save wasted analysis,
-    // as we will not be able to specialize on any newly found literal constant
-    // return values.
-    if (!SpecializeLiteralConstant && !Inserted && !Metrics.isRecursive)
+        Metrics.NumInsts < MinFunctionSize)
       continue;
 
     int64_t Sz = Metrics.NumInsts.getValue();
@@ -877,10 +858,6 @@ bool FunctionSpecializer::findSpecializations(Function *F, unsigned FuncSize,
       unsigned SpecSize = FuncSize - CodeSizeSavings;
 
       auto IsProfitable = [&]() -> bool {
-        // No check required.
-        if (ForceSpecialization)
-          return true;
-
         // Minimum inlining bonus.
         if (Score > MinInliningBonus * FuncSize / 100)
           return true;
@@ -1039,8 +1016,8 @@ bool FunctionSpecializer::isArgumentInteresting(Argument *A) {
     return false;
 
   Type *Ty = A->getType();
-  if (!Ty->isPointerTy() && (!SpecializeLiteralConstant ||
-      (!Ty->isIntegerTy() && !Ty->isFloatingPointTy() && !Ty->isStructTy())))
+  if (!Ty->isPointerTy() && !Ty->isIntegerTy() && !Ty->isFloatingPointTy() &&
+      !Ty->isStructTy())
     return false;
 
   // SCCP solver does not record an argument that will be constructed on
@@ -1078,7 +1055,7 @@ Constant *FunctionSpecializer::getCandidateConstant(Value *V) {
   // global variable, unless explicitly enabled.
   if (C && C->getType()->isPointerTy() && !C->isNullValue())
     if (auto *GV = dyn_cast<GlobalVariable>(getUnderlyingObject(C));
-        GV && !(GV->isConstant() || SpecializeOnAddress))
+        GV && !GV->isConstant())
       return nullptr;
 
   return C;
