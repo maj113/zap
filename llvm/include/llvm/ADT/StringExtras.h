@@ -21,15 +21,15 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator.h"
 #include "llvm/Support/Compiler.h"
-#include <cassert>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <iterator>
-#include <string>
+#include <tuple>
+#include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -46,9 +46,10 @@ inline char hexdigit(unsigned X, bool LowerCase = false) {
 
 /// Given an array of c-style strings terminated by a null pointer, construct
 /// a vector of StringRefs representing the same strings without the terminating
-/// null string.
-inline std::vector<StringRef> toStringRefArray(const char *const *Strings) {
-  std::vector<StringRef> Result;
+/// null string. The result is a std::vector (which needs <vector>).
+template <typename Vector = std::vector<StringRef, std::allocator<StringRef>>>
+Vector toStringRefArray(const char *const *Strings) {
+  Vector Result;
   while (*Strings)
     Result.push_back(*Strings++);
   return Result;
@@ -176,10 +177,13 @@ inline char toUpper(char x) {
   return x;
 }
 
-inline std::string utohexstr(uint64_t X, bool LowerCase = false,
-                             unsigned Width = 0) {
+// The functions below that return a std::string are templates defaulting to
+// it, so that only their callers need <string>.
+
+template <typename String = std::string>
+String utohexstr(uint64_t X, bool LowerCase = false, unsigned Width = 0) {
   char Buffer[17];
-  char *BufPtr = std::end(Buffer);
+  char *BufPtr = Buffer + sizeof(Buffer);
 
   if (X == 0 && !Width)
     *--BufPtr = '0';
@@ -190,7 +194,7 @@ inline std::string utohexstr(uint64_t X, bool LowerCase = false,
     X >>= 4;
   }
 
-  return std::string(BufPtr, std::end(Buffer));
+  return String(BufPtr, Buffer + sizeof(Buffer));
 }
 
 /// Convert buffer \p Input to its hexadecimal representation.
@@ -207,14 +211,16 @@ inline void toHex(ArrayRef<uint8_t> Input, bool LowerCase,
   }
 }
 
-inline std::string toHex(ArrayRef<uint8_t> Input, bool LowerCase = false) {
+template <typename String = std::string>
+String toHex(ArrayRef<uint8_t> Input, bool LowerCase = false) {
   SmallString<16> Output;
   toHex(Input, LowerCase, Output);
-  return std::string(Output);
+  return String(Output.data(), Output.size());
 }
 
-inline std::string toHex(StringRef Input, bool LowerCase = false) {
-  return toHex(arrayRefFromStringRef(Input), LowerCase);
+template <typename String = std::string>
+String toHex(StringRef Input, bool LowerCase = false) {
+  return toHex<String>(arrayRefFromStringRef(Input), LowerCase);
 }
 
 /// Store the binary representation of the two provided values, \p MSB and
@@ -245,7 +251,8 @@ inline uint8_t hexFromNibbles(char MSB, char LSB) {
 /// the result in \p Output. Returns true if the binary representation could be
 /// converted from the hexadecimal string. Returns false if \p Input contains
 /// non-hexadecimal digits. The output string is half the size of \p Input.
-inline bool tryGetFromHex(StringRef Input, std::string &Output) {
+template <typename String>
+bool tryGetFromHex(StringRef Input, String &Output) {
   if (Input.empty())
     return true;
 
@@ -280,8 +287,8 @@ inline bool tryGetFromHex(StringRef Input, std::string &Output) {
 
 /// Convert hexadecimal string \p Input to its binary representation.
 /// The return string is half the size of \p Input.
-inline std::string fromHex(StringRef Input) {
-  std::string Hex;
+template <typename String = std::string> String fromHex(StringRef Input) {
+  String Hex;
   bool GotHex = tryGetFromHex(Input, Hex);
   (void)GotHex;
   assert(GotHex && "Input contains non hex digits");
@@ -321,9 +328,10 @@ inline bool to_float(const Twine &T, long double &Num) {
   return detail::to_float(T, Num, strtold);
 }
 
-inline std::string utostr(uint64_t X, bool isNeg = false) {
+template <typename String = std::string>
+String utostr(uint64_t X, bool isNeg = false) {
   char Buffer[21];
-  char *BufPtr = std::end(Buffer);
+  char *BufPtr = Buffer + sizeof(Buffer);
 
   if (X == 0) *--BufPtr = '0';  // Handle special case...
 
@@ -333,27 +341,29 @@ inline std::string utostr(uint64_t X, bool isNeg = false) {
   }
 
   if (isNeg) *--BufPtr = '-';   // Add negative sign...
-  return std::string(BufPtr, std::end(Buffer));
+  return String(BufPtr, Buffer + sizeof(Buffer));
 }
 
-inline std::string itostr(int64_t X) {
+template <typename String = std::string> String itostr(int64_t X) {
   if (X < 0)
-    return utostr(static_cast<uint64_t>(1) + ~static_cast<uint64_t>(X), true);
+    return utostr<String>(static_cast<uint64_t>(1) + ~static_cast<uint64_t>(X),
+                          true);
   else
-    return utostr(static_cast<uint64_t>(X));
+    return utostr<String>(static_cast<uint64_t>(X));
 }
 
-inline std::string toString(const APInt &I, unsigned Radix, bool Signed,
-                            bool formatAsCLiteral = false,
-                            bool UpperCase = true,
-                            bool InsertSeparators = false) {
+template <typename String = std::string>
+String toString(const APInt &I, unsigned Radix, bool Signed,
+                bool formatAsCLiteral = false, bool UpperCase = true,
+                bool InsertSeparators = false) {
   SmallString<40> S;
   I.toString(S, Radix, Signed, formatAsCLiteral, UpperCase, InsertSeparators);
-  return std::string(S);
+  return String(S.data(), S.size());
 }
 
-inline std::string toString(const APSInt &I, unsigned Radix) {
-  return toString(I, Radix, I.isSigned());
+template <typename String = std::string>
+String toString(const APSInt &I, unsigned Radix) {
+  return toString<String>(I, Radix, I.isSigned());
 }
 
 /// getToken - This function extracts one token from source, ignoring any
@@ -421,29 +431,27 @@ LLVM_ABI std::string convertToCamelFromSnakeCase(StringRef input,
 
 namespace detail {
 
+/// std::string, named so that it depends on \p T.
+template <typename T>
+using StringFor = typename DependentType<T, std::string>::type;
+
 template <typename IteratorT>
-inline std::string join_impl(IteratorT Begin, IteratorT End,
-                             StringRef Separator, std::input_iterator_tag) {
-  std::string S;
+StringFor<IteratorT> join_impl(IteratorT Begin, IteratorT End,
+                               StringRef Separator) {
+  StringFor<IteratorT> S;
   if (Begin == End)
     return S;
 
-  S += (*Begin);
-  while (++Begin != End) {
-    S += Separator;
+  if constexpr (!HasIteratorTag<IteratorT, std::forward_iterator_tag>) {
     S += (*Begin);
-  }
-  return S;
-}
-
-template <typename IteratorT>
-inline std::string join_impl(IteratorT Begin, IteratorT End,
-                             StringRef Separator, std::forward_iterator_tag) {
-  std::string S;
-  if (Begin == End)
+    while (++Begin != End) {
+      S += Separator;
+      S += (*Begin);
+    }
     return S;
+  }
 
-  size_t Len = (std::distance(Begin, End) - 1) * Separator.size();
+  size_t Len = (detail::distance(Begin, End) - 1) * Separator.size();
   for (IteratorT I = Begin; I != End; ++I)
     Len += StringRef(*I).size();
   S.reserve(Len);
@@ -458,17 +466,16 @@ inline std::string join_impl(IteratorT Begin, IteratorT End,
   return S;
 }
 
-template <typename Sep>
-inline void join_items_impl(std::string &Result, Sep Separator) {}
+template <typename String, typename Sep>
+inline void join_items_impl(String &Result, Sep Separator) {}
 
-template <typename Sep, typename Arg>
-inline void join_items_impl(std::string &Result, Sep Separator,
-                            const Arg &Item) {
+template <typename String, typename Sep, typename Arg>
+inline void join_items_impl(String &Result, Sep Separator, const Arg &Item) {
   Result += Item;
 }
 
-template <typename Sep, typename Arg1, typename... Args>
-inline void join_items_impl(std::string &Result, Sep Separator, const Arg1 &A1,
+template <typename String, typename Sep, typename Arg1, typename... Args>
+inline void join_items_impl(String &Result, Sep Separator, const Arg1 &A1,
                             Args &&... Items) {
   Result += A1;
   Result += Separator;
@@ -491,15 +498,15 @@ template <typename... Args> inline size_t join_items_size(Args &&...Items) {
 /// Joins the strings in the range [Begin, End), adding Separator between
 /// the elements.
 template <typename IteratorT>
-inline std::string join(IteratorT Begin, IteratorT End, StringRef Separator) {
-  using tag = typename std::iterator_traits<IteratorT>::iterator_category;
-  return detail::join_impl(Begin, End, Separator, tag());
+detail::StringFor<IteratorT> join(IteratorT Begin, IteratorT End,
+                                  StringRef Separator) {
+  return detail::join_impl(Begin, End, Separator);
 }
 
 /// Joins the strings in the range [R.begin(), R.end()), adding Separator
 /// between the elements.
 template <typename Range>
-inline std::string join(Range &&R, StringRef Separator) {
+detail::StringFor<Range> join(Range &&R, StringRef Separator) {
   return join(R.begin(), R.end(), Separator);
 }
 
@@ -508,8 +515,8 @@ inline std::string join(Range &&R, StringRef Separator) {
 /// std::string, or there should be an overload of std::string::operator+=()
 /// that accepts the argument explicitly.
 template <typename Sep, typename... Args>
-inline std::string join_items(Sep Separator, Args &&... Items) {
-  std::string Result;
+detail::StringFor<Sep> join_items(Sep Separator, Args &&... Items) {
+  detail::StringFor<Sep> Result;
   if (sizeof...(Items) == 0)
     return Result;
 
