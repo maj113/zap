@@ -42,6 +42,10 @@
 
 namespace llvm {
 
+namespace sys::fs {
+class file_status;
+} // end namespace sys::fs
+
 namespace vfs {
 class File;
 class Status;
@@ -115,28 +119,41 @@ class FileManager : public RefCountedBase<FileManager> {
   unsigned NumDirCacheMisses = 0;
   unsigned NumFileCacheMisses = 0;
 
-  /// \param UseListing Whether a cached failure is acceptable: a name missing
-  /// from its directory's listing (see Listings) then fails without a file
-  /// system call.
+  /// \param UseListing Whether a cached answer is acceptable: a name its
+  /// directory's listing (see Listings) lacks then fails, and one it has gets
+  /// the listed status, without a file system call for either.
   std::error_code getStatValue(StringRef Path, llvm::vfs::Status &Status,
                                bool isFile, std::unique_ptr<llvm::vfs::File> *F,
                                bool IsText = true, bool UseListing = false);
 
 #ifdef _WIN32
-  /// The names in a directory, read in one pass (sys::fs::readDirectoryNames)
-  /// once two lookups in it have missed; header search then answers misses
-  /// without opening the file. Names are ASCII, lowercased: Windows compares
-  /// them without case. A directory with another name isn't used.
+  /// The entries of a directory with their status, read in one pass
+  /// (sys::fs::readDirectoryEntries) once two lookups in it have missed;
+  /// header search then answers later lookups there, misses and hits, without
+  /// a file system call. Keys are the names ASCII-lowercased: Windows compares them without
+  /// case. A directory with another name, or a case-sensitive one, isn't used.
+  struct ListedEntry {
+    /// Null for an entry the listing can't describe (readDirectoryEntries).
+    const llvm::sys::fs::file_status *Status;
+    /// The name as the directory spells it.
+    StringRef Name;
+  };
   struct DirectoryListing {
     unsigned Misses = 0;
     bool Usable = false;
-    llvm::StringSet<llvm::Arena &> Names;
-    explicit DirectoryListing(llvm::Arena &Storage) : Names(Storage) {}
+    /// The directory's real path; empty if unknown.
+    StringRef RealPath;
+    llvm::StringMap<ListedEntry, llvm::Arena &> Entries;
+    explicit DirectoryListing(llvm::Arena &Storage) : Entries(Storage) {}
   };
   llvm::StringMap<DirectoryListing, llvm::Arena &> Listings{Storage};
+  /// Whether FS is the real file system the listings read.
+  bool ListsFS = false;
 
-  /// Whether Path is known not to exist from its directory's listing.
-  bool isListedAbsent(StringRef Path);
+  /// What Path's directory listing says of it: absent (null), or present
+  /// (its entry). std::nullopt when there is no listing to ask.
+  std::optional<const ListedEntry *> lookUpListing(StringRef Path,
+                                                   StringRef &RealDir);
   /// Counts a lookup of Path that missed, and reads its directory after two.
   void noteMissingPath(StringRef Path);
 #endif
