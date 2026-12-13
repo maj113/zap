@@ -168,11 +168,11 @@ withExplicitVisibilityAlready(LVComputationKind Kind) {
   return Kind;
 }
 
-static std::optional<Visibility> getExplicitVisibility(const NamedDecl *D,
-                                                       LVComputationKind kind) {
+static bool getExplicitVisibility(const NamedDecl *D, LVComputationKind kind,
+                                  Visibility &Vis) {
   assert(!kind.IgnoreExplicitVisibility &&
          "asking for explicit visibility when we shouldn't be");
-  return D->getExplicitVisibility(kind.getExplicitVisibilityKind());
+  return D->getExplicitVisibility(kind.getExplicitVisibilityKind(), Vis);
 }
 
 /// Is the given declaration a "type" or a "value" for the purposes of
@@ -217,23 +217,27 @@ static Visibility getVisibilityFromAttr(const T *attr) {
   llvm_unreachable("bad visibility kind");
 }
 
-/// Return the explicit visibility of the given declaration.
-static std::optional<Visibility>
-getVisibilityOf(const NamedDecl *D, NamedDecl::ExplicitVisibilityKind kind) {
+/// Store the explicit visibility of the given declaration in \p Vis and return
+/// true, or return false if it has none.
+static bool getVisibilityOf(const NamedDecl *D,
+                            NamedDecl::ExplicitVisibilityKind kind,
+                            Visibility &Vis) {
   // If we're ultimately computing the visibility of a type, look for
   // a 'type_visibility' attribute before looking for 'visibility'.
   if (kind == NamedDecl::VisibilityForType) {
     if (const auto *A = D->getAttr<TypeVisibilityAttr>()) {
-      return getVisibilityFromAttr(A);
+      Vis = getVisibilityFromAttr(A);
+      return true;
     }
   }
 
   // If this declaration has an explicit visibility attribute, use it.
   if (const auto *A = D->getAttr<VisibilityAttr>()) {
-    return getVisibilityFromAttr(A);
+    Vis = getVisibilityFromAttr(A);
+    return true;
   }
 
-  return std::nullopt;
+  return false;
 }
 
 LinkageInfo LinkageComputer::getLVForType(const Type &T,
@@ -698,8 +702,8 @@ LinkageComputer::getLVForNamespaceScopeDecl(const NamedDecl *D,
   LinkageInfo LV = getExternalLinkageFor(D);
 
   if (!hasExplicitVisibilityAlready(computation)) {
-    if (std::optional<Visibility> Vis = getExplicitVisibility(D, computation)) {
-      LV.mergeVisibility(*Vis, true);
+    if (Visibility Vis; getExplicitVisibility(D, computation, Vis)) {
+      LV.mergeVisibility(Vis, true);
     } else {
       // If we're declared in a namespace with a visibility attribute,
       // use that namespace's visibility, and it still counts as explicit.
@@ -708,9 +712,8 @@ LinkageComputer::getLVForNamespaceScopeDecl(const NamedDecl *D,
            DC = DC->getParent()) {
         const auto *ND = dyn_cast<NamespaceDecl>(DC);
         if (!ND) continue;
-        if (std::optional<Visibility> Vis =
-                getExplicitVisibility(ND, computation)) {
-          LV.mergeVisibility(*Vis, true);
+        if (getExplicitVisibility(ND, computation, Vis)) {
+          LV.mergeVisibility(Vis, true);
           break;
         }
       }
@@ -926,8 +929,8 @@ LinkageComputer::getLVForClassMember(const NamedDecl *D,
 
   // If we have an explicit visibility attribute, merge that in.
   if (!hasExplicitVisibilityAlready(computation)) {
-    if (std::optional<Visibility> Vis = getExplicitVisibility(D, computation))
-      LV.mergeVisibility(*Vis, true);
+    if (Visibility Vis; getExplicitVisibility(D, computation, Vis))
+      LV.mergeVisibility(Vis, true);
     // If we're paying attention to global visibility, apply
     // -finline-visibility-hidden if this is an inline method.
     //
@@ -1208,25 +1211,24 @@ LinkageInfo NamedDecl::getLinkageAndVisibility() const {
   return LinkageComputer{}.getDeclLinkageAndVisibility(this);
 }
 
-static std::optional<Visibility>
-getExplicitVisibilityAux(const NamedDecl *ND,
-                         NamedDecl::ExplicitVisibilityKind kind,
-                         bool IsMostRecent) {
+static bool getExplicitVisibilityAux(const NamedDecl *ND,
+                                     NamedDecl::ExplicitVisibilityKind kind,
+                                     bool IsMostRecent, Visibility &Vis) {
   assert(!IsMostRecent || ND == ND->getMostRecentDecl());
 
   if (isa<ConceptDecl>(ND))
-    return {};
+    return false;
 
   // Check the declaration itself first.
-  if (std::optional<Visibility> V = getVisibilityOf(ND, kind))
-    return V;
+  if (getVisibilityOf(ND, kind, Vis))
+    return true;
 
   // If this is a member class of a specialization of a class template
   // and the corresponding decl has explicit visibility, use that.
   if (const auto *RD = dyn_cast<CXXRecordDecl>(ND)) {
     CXXRecordDecl *InstantiatedFrom = RD->getInstantiatedFromMemberClass();
     if (InstantiatedFrom)
-      return getVisibilityOf(InstantiatedFrom, kind);
+      return getVisibilityOf(InstantiatedFrom, kind, Vis);
   }
 
   // If there wasn't explicit visibility there, and this is a
@@ -1237,33 +1239,32 @@ getExplicitVisibilityAux(const NamedDecl *ND,
     // explicit visibility attributes.
     const auto *TD = spec->getSpecializedTemplate()->getTemplatedDecl();
     while (TD != nullptr) {
-      auto Vis = getVisibilityOf(TD, kind);
-      if (Vis != std::nullopt)
-        return Vis;
+      if (getVisibilityOf(TD, kind, Vis))
+        return true;
       TD = TD->getPreviousDecl();
     }
-    return std::nullopt;
+    return false;
   }
 
   // Use the most recent declaration.
   if (!IsMostRecent && !isa<NamespaceDecl>(ND)) {
     const NamedDecl *MostRecent = ND->getMostRecentDecl();
     if (MostRecent != ND)
-      return getExplicitVisibilityAux(MostRecent, kind, true);
+      return getExplicitVisibilityAux(MostRecent, kind, true, Vis);
   }
 
   if (const auto *Var = dyn_cast<VarDecl>(ND)) {
     if (Var->isStaticDataMember()) {
       VarDecl *InstantiatedFrom = Var->getInstantiatedFromStaticDataMember();
       if (InstantiatedFrom)
-        return getVisibilityOf(InstantiatedFrom, kind);
+        return getVisibilityOf(InstantiatedFrom, kind, Vis);
     }
 
     if (const auto *VTSD = dyn_cast<VarTemplateSpecializationDecl>(Var))
       return getVisibilityOf(VTSD->getSpecializedTemplate()->getTemplatedDecl(),
-                             kind);
+                             kind, Vis);
 
-    return std::nullopt;
+    return false;
   }
   // Also handle function template specializations.
   if (const auto *fn = dyn_cast<FunctionDecl>(ND)) {
@@ -1272,27 +1273,27 @@ getExplicitVisibilityAux(const NamedDecl *ND,
     if (FunctionTemplateSpecializationInfo *templateInfo
           = fn->getTemplateSpecializationInfo())
       return getVisibilityOf(templateInfo->getTemplate()->getTemplatedDecl(),
-                             kind);
+                             kind, Vis);
 
     // If the function is a member of a specialization of a class template
     // and the corresponding decl has explicit visibility, use that.
     FunctionDecl *InstantiatedFrom = fn->getInstantiatedFromMemberFunction();
     if (InstantiatedFrom)
-      return getVisibilityOf(InstantiatedFrom, kind);
+      return getVisibilityOf(InstantiatedFrom, kind, Vis);
 
-    return std::nullopt;
+    return false;
   }
 
   // The visibility of a template is stored in the templated decl.
   if (const auto *TD = dyn_cast<TemplateDecl>(ND))
-    return getVisibilityOf(TD->getTemplatedDecl(), kind);
+    return getVisibilityOf(TD->getTemplatedDecl(), kind, Vis);
 
-  return std::nullopt;
+  return false;
 }
 
-std::optional<Visibility>
-NamedDecl::getExplicitVisibility(ExplicitVisibilityKind kind) const {
-  return getExplicitVisibilityAux(this, kind, false);
+bool NamedDecl::getExplicitVisibility(ExplicitVisibilityKind kind,
+                                      Visibility &Vis) const {
+  return getExplicitVisibilityAux(this, kind, false, Vis);
 }
 
 LinkageInfo LinkageComputer::getLVForClosure(const DeclContext *DC,
@@ -1347,9 +1348,8 @@ LinkageInfo LinkageComputer::getLVForLocalDecl(const NamedDecl *D,
 
     LinkageInfo LV;
     if (!hasExplicitVisibilityAlready(computation)) {
-      if (std::optional<Visibility> Vis =
-              getExplicitVisibility(Function, computation))
-        LV.mergeVisibility(*Vis, true);
+      if (Visibility Vis; getExplicitVisibility(Function, computation, Vis))
+        LV.mergeVisibility(Vis, true);
     }
 
     // Note that Sema::MergeCompatibleFunctionDecls already takes care of
@@ -1368,9 +1368,8 @@ LinkageInfo LinkageComputer::getLVForLocalDecl(const NamedDecl *D,
       if (Var->getStorageClass() == SC_PrivateExtern)
         LV.mergeVisibility(HiddenVisibility, true);
       else if (!hasExplicitVisibilityAlready(computation)) {
-        if (std::optional<Visibility> Vis =
-                getExplicitVisibility(Var, computation))
-          LV.mergeVisibility(*Vis, true);
+        if (Visibility Vis; getExplicitVisibility(Var, computation, Vis))
+          LV.mergeVisibility(Vis, true);
       }
 
       if (const VarDecl *Prev = Var->getPreviousDecl()) {

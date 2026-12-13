@@ -1386,7 +1386,8 @@ void Sema::AddPushedVisibilityAttribute(Decl *D) {
     return;
 
   NamedDecl *ND = dyn_cast<NamedDecl>(D);
-  if (ND && ND->getExplicitVisibility(NamedDecl::VisibilityForValue))
+  Visibility Vis;
+  if (ND && ND->getExplicitVisibility(NamedDecl::VisibilityForValue, Vis))
     return;
 
   VisStack *Stack = static_cast<VisStack*>(VisContext);
