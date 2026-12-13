@@ -1274,8 +1274,7 @@ void DeclSpec::CheckTypeSpec(Sema &S, const PrintingPolicy &Policy) {
       // has a number of conflicting semantics and continuing to support it
       // is a disservice to users.
       if (S.getLangOpts().ZVector ||
-          !S.Context.getTargetInfo().hasFeature("vsx") ||
-          S.Context.getTargetInfo().getTriple().isOSAIX())
+          !S.Context.getTargetInfo().hasFeature("vsx"))
         S.Diag(TSWRange.getBegin(), diag::err_invalid_vector_long_decl_spec);
       else
         S.Diag(TSWRange.getBegin(),

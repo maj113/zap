@@ -650,11 +650,9 @@ CodeGenModule::EmitCXXGlobalVarDeclInitFunc(const VarDecl *D,
 
     // If we used a COMDAT key for the global ctor, the init function can be
     // discarded if the global ctor entry is discarded.
-    // FIXME: Do we need to restrict this to ELF and Wasm?
+    // FIXME: Do we need to restrict this to ELF?
     llvm::Comdat *C = Addr->getComdat();
-    if (COMDATKey && C &&
-        (getTarget().getTriple().isOSBinFormatELF() ||
-         getTarget().getTriple().isOSBinFormatWasm())) {
+    if (COMDATKey && C && getTarget().getTriple().isOSBinFormatELF()) {
       Fn->setComdat(C);
     }
   } else {
@@ -794,10 +792,7 @@ void CodeGenModule::EmitCXXModuleInitFunc(Module *Primary) {
   assert(!getLangOpts().CUDA || !getLangOpts().CUDAIsDevice ||
          getLangOpts().GPUAllowDeviceInit);
   if (getLangOpts().HIP && getLangOpts().CUDAIsDevice) {
-    if (getTriple().isSPIRV())
-      Fn->setCallingConv(llvm::CallingConv::SPIR_KERNEL);
-    else
-      Fn->setCallingConv(llvm::CallingConv::AMDGPU_KERNEL);
+    Fn->setCallingConv(llvm::CallingConv::AMDGPU_KERNEL);
     Fn->addFnAttr("device-init");
   }
 
@@ -949,10 +944,7 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
   assert(!getLangOpts().CUDA || !getLangOpts().CUDAIsDevice ||
          getLangOpts().GPUAllowDeviceInit);
   if (getLangOpts().HIP && getLangOpts().CUDAIsDevice) {
-    if (getTriple().isSPIRV())
-      Fn->setCallingConv(llvm::CallingConv::SPIR_KERNEL);
-    else
-      Fn->setCallingConv(llvm::CallingConv::AMDGPU_KERNEL);
+    Fn->setCallingConv(llvm::CallingConv::AMDGPU_KERNEL);
     Fn->addFnAttr("device-init");
   }
 
@@ -1130,8 +1122,6 @@ void CodeGenFunction::GenerateCXXGlobalCleanUpFunc(
 
       bool IsConvergent = getLangOpts().assumeFunctionsAreConvergent();
       SmallVector<llvm::OperandBundleDef> BundleList;
-      if (IsConvergent)
-        addConvergenceControlBundle(BundleList);
 
       llvm::CallBase *CI = nullptr;
       if (Arg == nullptr) {

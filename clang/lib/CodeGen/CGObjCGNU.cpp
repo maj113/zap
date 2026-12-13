@@ -2379,8 +2379,7 @@ CGObjCGNU::CGObjCGNU(CodeGenModule &cgm, unsigned runtimeABIVersion,
   msgSendMDKind = VMContext.getMDKindID("GNUObjCMessageSend");
   usesSEHExceptions = Triple.isWindowsMSVCEnvironment();
   usesCxxExceptions =
-      (Triple.isOSCygMing() && isRuntime(ObjCRuntime::GNUstep, 2)) ||
-      Triple.isWasm();
+      Triple.isOSCygMing() && isRuntime(ObjCRuntime::GNUstep, 2);
 
   CodeGenTypes &Types = CGM.getTypes();
   IntTy = cast<llvm::IntegerType>(
@@ -2973,15 +2972,6 @@ CGObjCGNU::GenerateMessageSend(CodeGenFunction &CGF,
     // If there's a consumed argument, we need a nil check.
     if (Method && Method->hasParamDestroyedInCallee()) {
       hasParamDestroyedInCallee = true;
-    }
-
-    // WebAssembly indirect calls require an exact function type match.
-    // Therfore, we cannot use libobjc2's nil-IMP stubs for WebAssembly
-    // and must always emit a null check and optionally zero the result.
-    if (CGM.getTriple().isWasm() && !isDirect) {
-      requiresExplicitZeroResult =
-          !Return.isUnused() && !ResultType->isVoidType();
-      return true;
     }
 
     // If the return value isn't flagged as unused, and the result

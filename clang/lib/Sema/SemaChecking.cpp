@@ -2344,21 +2344,6 @@ static ExprResult BuiltinTriviallyRelocate(Sema &S, CallExpr *TheCall) {
   return TheCall;
 }
 
-// Emit an error and return true if the current object format type is in the
-// list of unsupported types.
-static bool CheckBuiltinTargetNotInUnsupported(
-    Sema &S, unsigned BuiltinID, CallExpr *TheCall,
-    ArrayRef<llvm::Triple::ObjectFormatType> UnsupportedObjectFormatTypes) {
-  llvm::Triple::ObjectFormatType CurObjFormat =
-      S.getASTContext().getTargetInfo().getTriple().getObjectFormat();
-  if (llvm::is_contained(UnsupportedObjectFormatTypes, CurObjFormat)) {
-    S.Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported)
-        << TheCall->getSourceRange();
-    return true;
-  }
-  return false;
-}
-
 // Emit an error and return true if the current architecture is not in the list
 // of supported architectures.
 static bool
@@ -2467,9 +2452,7 @@ static bool BuiltinCpu(Sema &S, const TargetInfo &TI, CallExpr *TheCall,
   if ((!IsCPUSupports && !TheTI->supportsCpuIs()) ||
       (IsCPUSupports && !TheTI->supportsCpuSupports()))
     return S.Diag(TheCall->getBeginLoc(),
-                  TI.getTriple().isOSAIX()
-                      ? diag::err_builtin_aix_os_unsupported
-                      : diag::err_builtin_target_unsupported)
+                  diag::err_builtin_target_unsupported)
            << SourceRange(TheCall->getBeginLoc(), TheCall->getEndLoc());
 
   Expr *Arg = TheCall->getArg(0)->IgnoreParenImpCasts();
@@ -3164,12 +3147,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     }
     break;
   case Builtin::BI__builtin___CFStringMakeConstantString:
-    // CFStringMakeConstantString is currently not implemented for GOFF (i.e.,
-    // on z/OS) and for XCOFF (i.e., on AIX). Emit unsupported
-    if (CheckBuiltinTargetNotInUnsupported(
-            *this, BuiltinID, TheCall,
-            {llvm::Triple::GOFF, llvm::Triple::XCOFF}))
-      return ExprError();
     assert(TheCall->getNumArgs() == 1 &&
            "Wrong # arguments to builtin CFStringMakeConstantString");
     if (ObjC().CheckObjCString(TheCall->getArg(0)))
@@ -3186,8 +3163,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI__va_start: {
     switch (Context.getTargetInfo().getTriple().getArch()) {
     case llvm::Triple::aarch64:
-    case llvm::Triple::arm:
-    case llvm::Triple::thumb:
       if (BuiltinVAStartARMMicrosoft(TheCall))
         return ExprError();
       break;
@@ -3206,9 +3181,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI_interlockedbittestandreset_acq:
   case Builtin::BI_interlockedbittestandreset_rel:
   case Builtin::BI_interlockedbittestandreset_nf:
-    if (CheckBuiltinTargetInSupported(
-            *this, TheCall,
-            {llvm::Triple::arm, llvm::Triple::thumb, llvm::Triple::aarch64}))
+    if (CheckBuiltinTargetInSupported(*this, TheCall, {llvm::Triple::aarch64}))
       return ExprError();
     break;
 
@@ -3220,9 +3193,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI_interlockedbittestandreset64:
   case Builtin::BI_interlockedbittestandset64:
     if (CheckBuiltinTargetInSupported(
-            *this, TheCall,
-            {llvm::Triple::x86_64, llvm::Triple::arm, llvm::Triple::thumb,
-             llvm::Triple::aarch64, llvm::Triple::amdgpu}))
+            *this, TheCall, {llvm::Triple::x86_64, llvm::Triple::aarch64}))
       return ExprError();
     break;
 
@@ -3240,10 +3211,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI__builtin_set_flt_rounds:
     if (CheckBuiltinTargetInSupported(
             *this, TheCall,
-            {llvm::Triple::x86, llvm::Triple::x86_64, llvm::Triple::arm,
-             llvm::Triple::thumb, llvm::Triple::aarch64, llvm::Triple::amdgpu,
-             llvm::Triple::ppc, llvm::Triple::ppc64, llvm::Triple::ppcle,
-             llvm::Triple::ppc64le}))
+            {llvm::Triple::x86, llvm::Triple::x86_64, llvm::Triple::aarch64}))
       return ExprError();
     break;
 
@@ -3566,7 +3534,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
 #include "clang/Basic/Builtins.inc"
   case Builtin::BI__annotation: {
     const llvm::Triple &TT = Context.getTargetInfo().getTriple();
-    if (!TT.isOSWindows() && !TT.isUEFI()) {
+    if (!TT.isOSWindows()) {
       Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported)
           << TheCall->getSourceRange();
       return ExprError();
@@ -6224,7 +6192,7 @@ static bool checkVAStartABI(Sema &S, unsigned BuiltinID, Expr *Fn) {
   bool IsX64 = TT.getArch() == llvm::Triple::x86_64;
   bool IsAArch64 = (TT.getArch() == llvm::Triple::aarch64 ||
                     TT.getArch() == llvm::Triple::aarch64_32);
-  bool IsWindowsOrUEFI = TT.isOSWindows() || TT.isUEFI();
+  bool IsWindows = TT.isOSWindows();
   bool IsMSVAStart = BuiltinID == Builtin::BI__builtin_ms_va_start;
   if (IsX64 || IsAArch64) {
     CallingConv CC = CC_C;
@@ -6232,7 +6200,7 @@ static bool checkVAStartABI(Sema &S, unsigned BuiltinID, Expr *Fn) {
       CC = FD->getType()->castAs<FunctionType>()->getCallConv();
     if (IsMSVAStart) {
       // Don't allow this in System V ABI functions.
-      if (CC == CC_X86_64SysV || (!IsWindowsOrUEFI && CC != CC_Win64))
+      if (CC == CC_X86_64SysV || (!IsWindows && CC != CC_Win64))
         return S.Diag(Fn->getBeginLoc(),
                       diag::err_ms_va_start_used_in_sysv_function);
     } else {
@@ -6240,11 +6208,11 @@ static bool checkVAStartABI(Sema &S, unsigned BuiltinID, Expr *Fn) {
       // On x64 Windows, don't allow this in System V ABI functions.
       // (Yes, that means there's no corresponding way to support variadic
       // System V ABI functions on Windows.)
-      if ((IsWindowsOrUEFI && CC == CC_X86_64SysV) ||
-          (!IsWindowsOrUEFI && CC == CC_Win64))
+      if ((IsWindows && CC == CC_X86_64SysV) ||
+          (!IsWindows && CC == CC_Win64))
         return S.Diag(Fn->getBeginLoc(),
                       diag::err_va_start_used_in_wrong_abi_function)
-               << !IsWindowsOrUEFI;
+               << !IsWindows;
     }
     return false;
   }
@@ -9360,7 +9328,7 @@ bool CheckPrintfHandler::HandlePrintfSpecifier(
 
   const llvm::Triple &Triple = Target.getTriple();
   if (CS.getKind() == ConversionSpecifier::nArg &&
-      (Triple.isAndroid() || Triple.isOSFuchsia())) {
+      Triple.isAndroid()) {
     EmitFormatDiagnostic(S.PDiag(diag::warn_printf_narg_not_supported),
                          getLocationOfByte(CS.getStart()),
                          /*IsStringLocation*/ false,

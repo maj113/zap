@@ -43,19 +43,6 @@ PlatformType mapToPlatformType(const Triple &Target) {
     if (Target.getEnvironment() == Triple::MacABI)
       return PLATFORM_MACCATALYST;
     return PLATFORM_IOS;
-  case Triple::TvOS:
-    return Target.isSimulatorEnvironment() ? PLATFORM_TVOSSIMULATOR
-                                           : PLATFORM_TVOS;
-  case Triple::WatchOS:
-    return Target.isSimulatorEnvironment() ? PLATFORM_WATCHOSSIMULATOR
-                                           : PLATFORM_WATCHOS;
-  case Triple::BridgeOS:
-    return PLATFORM_BRIDGEOS;
-  case Triple::DriverKit:
-    return PLATFORM_DRIVERKIT;
-  case Triple::XROS:
-    return Target.isSimulatorEnvironment() ? PLATFORM_XROS_SIMULATOR
-                                           : PLATFORM_XROS;
   }
 }
 

@@ -55,44 +55,6 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
   if (Triple.isAndroid())
     return true;
 
-  switch (Triple.getArch()) {
-  case llvm::Triple::xcore:
-  case llvm::Triple::wasm32:
-  case llvm::Triple::wasm64:
-  case llvm::Triple::msp430:
-    // XCore never wants frame pointers, regardless of OS.
-    // WebAssembly never wants frame pointers.
-    return false;
-  case llvm::Triple::ppc:
-  case llvm::Triple::ppcle:
-  case llvm::Triple::ppc64:
-  case llvm::Triple::ppc64le:
-  case llvm::Triple::riscv32:
-  case llvm::Triple::riscv64:
-  case llvm::Triple::riscv32be:
-  case llvm::Triple::riscv64be:
-  case llvm::Triple::sparc:
-  case llvm::Triple::sparcel:
-  case llvm::Triple::sparcv9:
-  case llvm::Triple::amdgpu:
-  case llvm::Triple::r600:
-  case llvm::Triple::csky:
-  case llvm::Triple::loongarch32:
-  case llvm::Triple::loongarch64:
-  case llvm::Triple::m68k:
-  case llvm::Triple::mips64:
-  case llvm::Triple::mips64el:
-  case llvm::Triple::mips:
-  case llvm::Triple::mipsel:
-    return !clang::driver::tools::areOptimizationsEnabled(Args);
-  default:
-    break;
-  }
-
-  if (Triple.isOSFuchsia() || Triple.isOSNetBSD()) {
-    return !clang::driver::tools::areOptimizationsEnabled(Args);
-  }
-
   if (Triple.isOSLinux()) {
     switch (Triple.getArch()) {
     // Don't use a frame pointer on linux if optimizing for certain targets.
@@ -121,71 +83,21 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
 }
 
 static bool useLeafFramePointerForTargetByDefault(const llvm::Triple &Triple) {
-  if (Triple.isAArch64() || Triple.isPS() || Triple.isVE() ||
-      (Triple.isAndroid() && !Triple.isARM()))
-    return false;
-
-  if ((Triple.isARM() || Triple.isThumb()) && Triple.isOSBinFormatMachO())
-    return false;
-
-  return true;
-}
-
-static bool mustUseNonLeafFramePointerForTarget(const llvm::Triple &Triple) {
-  switch (Triple.getArch()) {
-  default:
-    return false;
-  case llvm::Triple::arm:
-  case llvm::Triple::thumb:
-    // ARM Darwin targets require a frame pointer to be always present to aid
-    // offline debugging via backtraces.
-    return Triple.isOSDarwin();
-  }
+  return !Triple.isAArch64() && !Triple.isAndroid();
 }
 
 // True if a target-specific option requires the frame chain to be preserved,
 // even if new frame records are not created.
-static bool mustMaintainValidFrameChain(const llvm::opt::ArgList &Args,
-                                        const llvm::Triple &Triple) {
+static bool mustMaintainValidFrameChain(const llvm::Triple &Triple) {
   switch (Triple.getArch()) {
   default:
     return false;
-  case llvm::Triple::arm:
-  case llvm::Triple::armeb:
-  case llvm::Triple::thumb:
-  case llvm::Triple::thumbeb:
-    // For 32-bit Arm, the -mframe-chain=aapcs and -mframe-chain=aapcs+leaf
-    // options require the frame pointer register to be reserved (or point to a
-    // new AAPCS-compilant frame record), even with	-fno-omit-frame-pointer.
-    if (Arg *A = Args.getLastArg(options::OPT_mframe_chain)) {
-      StringRef V = A->getValue();
-      return V != "none";
-    }
-    return false;
-
   case llvm::Triple::aarch64:
-    // Arm64 Windows (and UEFI, which follows the same ABI) requires that the
-    // frame chain is valid, as there is no way to indicate during a stack walk
-    // that a frame has used the frame pointer as a general purpose register.
-    return Triple.isOSWindowsOrUEFI();
+    // Arm64 Windows requires that the frame chain is valid, as there is no way
+    // to indicate during a stack walk that a frame has used the frame pointer
+    // as a general purpose register.
+    return Triple.isOSWindows();
   }
-}
-
-// True if a target-specific option causes -fno-omit-frame-pointer to also
-// cause frame records to be created in leaf functions.
-static bool framePointerImpliesLeafFramePointer(const llvm::opt::ArgList &Args,
-                                                const llvm::Triple &Triple) {
-  if (Triple.isARM() || Triple.isThumb()) {
-    // For 32-bit Arm, the -mframe-chain=aapcs+leaf option causes the
-    // -fno-omit-frame-pointer optiion to imply -mno-omit-leaf-frame-pointer,
-    // but does not by itself imply either option.
-    if (Arg *A = Args.getLastArg(options::OPT_mframe_chain)) {
-      StringRef V = A->getValue();
-      return V == "aapcs+leaf";
-    }
-    return false;
-  }
-  return false;
 }
 
 clang::CodeGenOptions::FramePointerKind
@@ -225,26 +137,21 @@ getFramePointerKind(const llvm::opt::ArgList &Args,
   // | Y        | Y    | Y        | N    | Invalid
   // | Y        | Y    | Y        | Y    | FramePointerKind::All
   //
-  // The FramePointerKind::Reserved case is currently only reachable for Arm,
-  // which has the -mframe-chain= option which can (in combination with
-  // -fno-omit-frame-pointer) specify that the frame chain must be valid,
-  // without requiring new frame records to be created.
+  // The FramePointerKind::Reserved case is only reachable through
+  // -mreserve-frame-pointer-reg.
 
   bool DefaultFP = useFramePointerForTargetByDefault(Args, Triple);
-  bool EnableFP = mustUseNonLeafFramePointerForTarget(Triple) ||
-                  Args.hasFlag(options::OPT_fno_omit_frame_pointer,
+  bool EnableFP = Args.hasFlag(options::OPT_fno_omit_frame_pointer,
                                options::OPT_fomit_frame_pointer, DefaultFP);
 
-  bool DefaultLeafFP =
-      useLeafFramePointerForTargetByDefault(Triple) ||
-      (EnableFP && framePointerImpliesLeafFramePointer(Args, Triple));
+  bool DefaultLeafFP = useLeafFramePointerForTargetByDefault(Triple);
   bool EnableLeafFP =
       Args.hasFlag(options::OPT_mno_omit_leaf_frame_pointer,
                    options::OPT_momit_leaf_frame_pointer, DefaultLeafFP);
 
   bool FPRegReserved = Args.hasFlag(options::OPT_mreserve_frame_pointer_reg,
                                     options::OPT_mno_reserve_frame_pointer_reg,
-                                    mustMaintainValidFrameChain(Args, Triple));
+                                    mustMaintainValidFrameChain(Triple));
 
   if (EnableFP) {
     if (EnableLeafFP)
@@ -405,10 +312,6 @@ void tools::AddLinkerInputs(const ToolChain &TC, const InputInfoList &Inputs,
       TC.AddCXXStdlibLibArgs(Args, CmdArgs);
     else if (A.getOption().matches(options::OPT_Z_reserved_lib_cckext))
       TC.AddCCKextLibArgs(Args, CmdArgs);
-    // Do not pass OPT_rpath to linker in AIX
-    else if (A.getOption().matches(options::OPT_rpath) &&
-             TC.getTriple().isOSAIX())
-      continue;
     else
       A.renderAsInput(Args, CmdArgs);
   }
@@ -570,22 +473,15 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   }
 }
 
-// PS4/PS5 uses -ffunction-sections and -fdata-sections by default.
-bool tools::isUseSeparateSections(const llvm::Triple &Triple) {
-  return Triple.isPS();
-}
-
 void tools::addSeparateSectionFlags(const llvm::Triple &Triple,
                                     const ArgList &Args,
                                     ArgStringList &CmdArgs) {
-  bool UseSeparateSections = isUseSeparateSections(Triple);
   if (Args.hasFlag(options::OPT_ffunction_sections,
-                   options::OPT_fno_function_sections, UseSeparateSections))
+                   options::OPT_fno_function_sections, false))
     CmdArgs.push_back("-ffunction-sections");
 
-  bool HasDefaultDataSections = Triple.isOSBinFormatXCOFF();
   if (Args.hasFlag(options::OPT_fdata_sections, options::OPT_fno_data_sections,
-                   UseSeparateSections || HasDefaultDataSections))
+                   false))
     CmdArgs.push_back("-fdata-sections");
 }
 
@@ -598,10 +494,7 @@ bool tools::isTLSDESCEnabled(const ToolChain &TC,
   StringRef V = A->getValue();
   bool SupportedArgument = false, EnableTLSDESC = false;
   bool Unsupported = !Triple.isOSBinFormatELF();
-  if (Triple.isLoongArch() || Triple.isRISCV()) {
-    SupportedArgument = V == "desc" || V == "trad";
-    EnableTLSDESC = V == "desc";
-  } else if (Triple.isX86()) {
+  if (Triple.isX86()) {
     SupportedArgument = V == "gnu" || V == "gnu2";
     EnableTLSDESC = V == "gnu2";
   } else {
@@ -620,23 +513,17 @@ bool tools::isTLSDESCEnabled(const ToolChain &TC,
 void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
                           ArgStringList &CmdArgs, const InputInfo &Output) {
   const llvm::Triple &Triple = ToolChain.getTriple();
-  const bool IsOSAIX = Triple.isOSAIX();
-  const bool IsAMDGCN = Triple.isAMDGCN();
   StringRef Linker = Args.getLastArgValue(options::OPT_fuse_ld_EQ);
   const char *LinkerPath = Args.MakeArgString(ToolChain.GetLinkerPath());
   const Driver &D = ToolChain.getDriver();
 
   if (Linker != "lld" && Linker != "lld-link" &&
       llvm::sys::path::filename(LinkerPath) != "ld.lld" &&
-      llvm::sys::path::stem(LinkerPath) != "ld.lld" && !Triple.isOSOpenBSD()) {
+      llvm::sys::path::stem(LinkerPath) != "ld.lld") {
     // Tell the linker to load the plugin. This has to come before
-    // AddLinkerInputs as gold requires -plugin and AIX ld requires -bplugin to
-    // come before any -plugin-opt/-bplugin_opt that -Wl might forward.
-    const char *PluginPrefix = IsOSAIX ? "-bplugin:" : "";
-    const char *PluginName = IsOSAIX ? "/libLTO" : "/LLVMgold";
-
-    if (!IsOSAIX)
-      CmdArgs.push_back("-plugin");
+    // AddLinkerInputs as gold requires -plugin to come before any -plugin-opt
+    // that -Wl might forward.
+    CmdArgs.push_back("-plugin");
 
 #if defined(_WIN32)
     const char *Suffix = ".dll";
@@ -649,9 +536,9 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     SmallString<1024> Plugin;
     llvm::sys::path::native(Twine(D.Dir) +
                                 "/../" CLANG_INSTALL_LIBDIR_BASENAME +
-                                PluginName + Suffix,
+                                "/LLVMgold" + Suffix,
                             Plugin);
-    CmdArgs.push_back(Args.MakeArgString(Twine(PluginPrefix) + Plugin));
+    CmdArgs.push_back(Args.MakeArgString(Plugin));
   } else {
     if (Args.hasArg(options::OPT_flto_partitions_EQ)) {
       int Value = 0;
@@ -665,8 +552,7 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     }
   }
 
-  const char *PluginOptPrefix = IsOSAIX ? "-bplugin_opt:" : "-plugin-opt=";
-  const char *ExtraDash = IsOSAIX ? "-" : "";
+  const char *PluginOptPrefix = "-plugin-opt=";
 
   // Note, this solution is far from perfect, better to encode it into IR
   // metadata, but this may not be worth it, since it looks like aranges is on
@@ -706,16 +592,13 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   std::string CPU = getCPUName(D, Args, Triple);
   if (!CPU.empty())
     CmdArgs.push_back(
-        Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash + "mcpu=" + CPU));
+        Args.MakeArgString(Twine(PluginOptPrefix) + "mcpu=" + CPU));
 
   if (Args.getLastArg(options::OPT_O_Group)) {
     unsigned OptimizationLevel =
         getOptimizationLevel(Args, InputKind(), D.getDiags());
-    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash +
+    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
                                          "O" + Twine(OptimizationLevel)));
-    if (IsAMDGCN)
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine("--lto-CGO") + Twine(OptimizationLevel)));
   }
 
   if (Args.hasArg(options::OPT_gsplit_dwarf)) {
@@ -764,63 +647,30 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
           Args.MakeArgString(Twine(PluginOptPrefix) + "-debugger-tune=gdb"));
   }
 
-  if (IsOSAIX) {
-    if (!ToolChain.useIntegratedAs())
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine(PluginOptPrefix) + "-no-integrated-as=1"));
-
-    // On AIX, clang assumes strict-dwarf is true if any debug option is
-    // specified, unless it is told explicitly not to assume so.
-    Arg *A = Args.getLastArg(options::OPT_g_Group);
-    bool EnableDebugInfo = A && !A->getOption().matches(options::OPT_g0) &&
-                           !A->getOption().matches(options::OPT_ggdb0);
-    if (EnableDebugInfo && Args.hasFlag(options::OPT_gstrict_dwarf,
-                                        options::OPT_gno_strict_dwarf, true))
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine(PluginOptPrefix) + "-strict-dwarf=true"));
-  }
-
-  bool UseSeparateSections =
-      isUseSeparateSections(ToolChain.getEffectiveTriple());
-
   if (Args.hasFlag(options::OPT_ffunction_sections,
-                   options::OPT_fno_function_sections, UseSeparateSections))
+                   options::OPT_fno_function_sections, false))
     CmdArgs.push_back(
         Args.MakeArgString(Twine(PluginOptPrefix) + "-function-sections=1"));
   else if (Args.hasArg(options::OPT_fno_function_sections))
     CmdArgs.push_back(
         Args.MakeArgString(Twine(PluginOptPrefix) + "-function-sections=0"));
 
-  bool DataSectionsTurnedOff = false;
   if (Args.hasFlag(options::OPT_fdata_sections, options::OPT_fno_data_sections,
-                   UseSeparateSections)) {
+                   false)) {
     CmdArgs.push_back(
         Args.MakeArgString(Twine(PluginOptPrefix) + "-data-sections=1"));
   } else if (Args.hasArg(options::OPT_fno_data_sections)) {
-    DataSectionsTurnedOff = true;
     CmdArgs.push_back(
         Args.MakeArgString(Twine(PluginOptPrefix) + "-data-sections=0"));
   }
 
+  // -mxcoff-roptr is AIX-only.
   if (Args.hasArg(options::OPT_mxcoff_roptr) ||
       Args.hasArg(options::OPT_mno_xcoff_roptr)) {
     bool HasRoptr = Args.hasFlag(options::OPT_mxcoff_roptr,
                                  options::OPT_mno_xcoff_roptr, false);
     StringRef OptStr = HasRoptr ? "-mxcoff-roptr" : "-mno-xcoff-roptr";
-    if (!IsOSAIX)
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << OptStr << Triple.str();
-
-    if (HasRoptr) {
-      // The data sections option is on by default on AIX. We only need to error
-      // out when -fno-data-sections is specified explicitly to turn off data
-      // sections.
-      if (DataSectionsTurnedOff)
-        D.Diag(diag::err_roptr_requires_data_sections);
-
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine(PluginOptPrefix) + "-mxcoff-roptr"));
-    }
+    D.Diag(diag::err_drv_unsupported_opt_for_target) << OptStr << Triple.str();
   }
 
   if (auto *A =
@@ -833,24 +683,24 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   }
 
   if (auto *CSPGOGenerateArg = getLastCSProfileGenerateArg(Args)) {
-    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash +
+    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
                                          "cs-profile-generate"));
     if (CSPGOGenerateArg->getOption().matches(
             options::OPT_fcs_profile_generate_EQ)) {
       SmallString<128> Path(CSPGOGenerateArg->getValue());
       llvm::sys::path::append(Path, "default_%m.profraw");
-      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash +
+      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
                                            "cs-profile-path=" + Path));
     } else
       CmdArgs.push_back(
-          Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash +
+          Args.MakeArgString(Twine(PluginOptPrefix) +
                              "cs-profile-path=default_%m.profraw"));
   } else if (auto *ProfileUseArg = getLastProfileUseArg(Args)) {
     SmallString<128> Path(
         ProfileUseArg->getNumValues() == 0 ? "" : ProfileUseArg->getValue());
     if (Path.empty() || llvm::sys::fs::is_directory(Path))
       llvm::sys::path::append(Path, "default.profdata");
-    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash +
+    CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
                                          "cs-profile-path=" + Path));
   }
 
@@ -916,7 +766,7 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     }
   }
   if (Crel) {
-    if (IsELF && !Triple.isMIPS()) {
+    if (IsELF) {
       CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + "-crel"));
     } else {
       D.Diag(diag::err_drv_unsupported_opt_for_target)
@@ -1039,8 +889,6 @@ void tools::addAsNeededOption(const ToolChain &TC,
                               const llvm::opt::ArgList &Args,
                               llvm::opt::ArgStringList &CmdArgs,
                               bool as_needed) {
-  assert(!TC.getTriple().isOSAIX() &&
-         "AIX linker does not support any form of --as-needed option yet.");
   CmdArgs.push_back(as_needed ? "--as-needed" : "--no-as-needed");
 }
 
@@ -1050,27 +898,14 @@ void tools::linkSanitizerRuntimeDeps(const ToolChain &TC,
   // Force linking against the system libraries sanitizers depends on
   // (see PR15823 why this is necessary).
   addAsNeededOption(TC, Args, CmdArgs, false);
-  // There's no libpthread or librt on RTEMS & Android.
-  if (TC.getTriple().getOS() != llvm::Triple::RTEMS &&
-      !TC.getTriple().isAndroid() && !TC.getTriple().isOHOSFamily()) {
+  // There's no libpthread or librt on Android.
+  if (!TC.getTriple().isAndroid()) {
     CmdArgs.push_back("-lpthread");
-    if (!TC.getTriple().isOSOpenBSD() && !TC.getTriple().isOSHaiku())
-      CmdArgs.push_back("-lrt");
+    CmdArgs.push_back("-lrt");
   }
   CmdArgs.push_back("-lm");
-  // There's no libdl on all OSes.
-  if (!TC.getTriple().isOSFreeBSD() && !TC.getTriple().isOSNetBSD() &&
-      !TC.getTriple().isOSOpenBSD() && !TC.getTriple().isOSDragonFly() &&
-      !TC.getTriple().isOSHaiku() &&
-      TC.getTriple().getOS() != llvm::Triple::RTEMS)
-    CmdArgs.push_back("-ldl");
-  // Required for backtrace on some OSes
-  if (TC.getTriple().isOSFreeBSD() || TC.getTriple().isOSNetBSD() ||
-      TC.getTriple().isOSOpenBSD() || TC.getTriple().isOSDragonFly())
-    CmdArgs.push_back("-lexecinfo");
-  if (TC.getTriple().isOSHaiku())
-    CmdArgs.push_back("-lbsd");
-  // There is no libresolv on Android, FreeBSD, OpenBSD, etc. On musl
+  CmdArgs.push_back("-ldl");
+  // There is no libresolv on Android. On musl
   // libresolv.a, even if exists, is an empty archive to satisfy POSIX -lresolv
   // requirement.
   if (TC.getTriple().isOSLinux() && !TC.getTriple().isAndroid() &&
@@ -1268,7 +1103,7 @@ bool tools::addSanitizerRuntimes(const ToolChain &TC, const ArgList &Args,
   }
   // If there is a static runtime with no dynamic list, force all the symbols
   // to be dynamic to be sure we export sanitizer interface functions.
-  if (AddExportDynamic && !TC.getTriple().isNVPTX())
+  if (AddExportDynamic)
     CmdArgs.push_back("--export-dynamic");
 
   if (SanArgs.hasCrossDsoCfi() && !AddExportDynamic)
@@ -1448,32 +1283,6 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
     }
   }
 
-  // OHOS-specific defaults for PIC/PIE
-  if (Triple.isOHOSFamily() && Triple.getArch() == llvm::Triple::aarch64)
-    PIC = true;
-
-  // OpenBSD-specific defaults for PIE
-  if (Triple.isOSOpenBSD()) {
-    switch (ToolChain.getArch()) {
-    case llvm::Triple::arm:
-    case llvm::Triple::aarch64:
-    case llvm::Triple::mips64:
-    case llvm::Triple::mips64el:
-    case llvm::Triple::x86:
-    case llvm::Triple::x86_64:
-      IsPICLevelTwo = false; // "-fpie"
-      break;
-
-    case llvm::Triple::ppc:
-    case llvm::Triple::sparcv9:
-      IsPICLevelTwo = true; // "-fPIE"
-      break;
-
-    default:
-      break;
-    }
-  }
-
   // The last argument relating to either PIC or PIE wins, and no
   // other argument is used. If the last argument is any flavor of the
   // '-fno-...' arguments, both PIC and PIE are disabled. Any PIE
@@ -1506,31 +1315,19 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
             O.matches(options::OPT_fPIE) || O.matches(options::OPT_fPIC);
       } else {
         PIE = PIC = false;
-        if (EffectiveTriple.isPS()) {
-          Arg *ModelArg = Args.getLastArg(options::OPT_mcmodel_EQ);
-          StringRef Model = ModelArg ? ModelArg->getValue() : "";
-          if (Model != "kernel") {
-            PIC = true;
-            ToolChain.getDriver().Diag(diag::warn_drv_ps_force_pic)
-                << LastPICArg->getSpelling()
-                << (EffectiveTriple.isPS4() ? "PS4" : "PS5");
-          }
-        }
       }
     }
   }
 
-  // Introduce a Darwin and PS4/PS5-specific hack. If the default is PIC, but
-  // the PIC level would've been set to level 1, force it back to level 2 PIC
-  // instead.
-  if (PIC && (Triple.isOSDarwin() || EffectiveTriple.isPS()))
+  // Introduce a Darwin-specific hack. If the default is PIC, but the PIC level
+  // would've been set to level 1, force it back to level 2 PIC instead.
+  if (PIC && Triple.isOSDarwin())
     IsPICLevelTwo |= ToolChain.isPICDefault();
 
   // This kernel flags are a trump-card: they will disable PIC/PIE
   // generation, independent of the argument order.
   if (KernelOrKext &&
-      ((!EffectiveTriple.isiOS() || EffectiveTriple.isOSVersionLT(6)) &&
-       !EffectiveTriple.isWatchOS() && !EffectiveTriple.isDriverKit()))
+      (!EffectiveTriple.isiOS() || EffectiveTriple.isOSVersionLT(6)))
     PIC = PIE = false;
 
   if (Arg *A = Args.getLastArg(options::OPT_mdynamic_no_pic)) {
@@ -1550,32 +1347,18 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
     return std::make_tuple(llvm::Reloc::DynamicNoPIC, PIC ? 2U : 0U, false);
   }
 
-  bool EmbeddedPISupported;
-  switch (Triple.getArch()) {
-    case llvm::Triple::arm:
-    case llvm::Triple::armeb:
-    case llvm::Triple::thumb:
-    case llvm::Triple::thumbeb:
-      EmbeddedPISupported = true;
-      break;
-    default:
-      EmbeddedPISupported = false;
-      break;
-  }
-
+  // ROPI and RWPI are only supported on 32-bit Arm.
   bool ROPI = false, RWPI = false;
   Arg* LastROPIArg = Args.getLastArg(options::OPT_fropi, options::OPT_fno_ropi);
   if (LastROPIArg && LastROPIArg->getOption().matches(options::OPT_fropi)) {
-    if (!EmbeddedPISupported)
-      ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
-          << LastROPIArg->getSpelling() << Triple.str();
+    ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
+        << LastROPIArg->getSpelling() << Triple.str();
     ROPI = true;
   }
   Arg *LastRWPIArg = Args.getLastArg(options::OPT_frwpi, options::OPT_fno_rwpi);
   if (LastRWPIArg && LastRWPIArg->getOption().matches(options::OPT_frwpi)) {
-    if (!EmbeddedPISupported)
-      ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
-          << LastRWPIArg->getSpelling() << Triple.str();
+    ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
+        << LastRWPIArg->getSpelling() << Triple.str();
     RWPI = true;
   }
 
@@ -1722,9 +1505,6 @@ unsigned tools::getDwarfVersion(const ToolChain &TC,
   if (const Arg *GDwarfN = getDwarfNArg(Args))
     if (int N = DwarfVersionNum(GDwarfN->getSpelling())) {
       DwarfVersion = N;
-      if (DwarfVersion == 5 && TC.getTriple().isOSAIX())
-        TC.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
-            << GDwarfN->getSpelling() << TC.getTriple().str();
     }
   if (DwarfVersion == 0) {
     DwarfVersion = TC.GetDefaultDwarfVersion();
@@ -1821,15 +1601,8 @@ static LibGccType getLibGccType(const ToolChain &TC, const Driver &D,
 static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
                              ArgStringList &CmdArgs, const ArgList &Args) {
   ToolChain::UnwindLibType UNW = TC.GetUnwindLibType(Args);
-  // By default OHOS binaries are linked statically to libunwind.
-  if (TC.getTriple().isOHOSFamily() && UNW == ToolChain::UNW_CompilerRT) {
-    CmdArgs.push_back("-l:libunwind.a");
-    return;
-  }
-
   // Targets that don't use unwind libraries.
   if ((TC.getTriple().isAndroid() && UNW == ToolChain::UNW_Libgcc) ||
-      TC.getTriple().isOSIAMCU() || TC.getTriple().isOSBinFormatWasm() ||
       TC.getTriple().isWindowsMSVCEnvironment() || UNW == ToolChain::UNW_None)
     return;
 
@@ -1837,7 +1610,7 @@ static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
   bool AsNeeded = LGT == LibGccType::UnspecifiedLibGcc &&
                   (UNW == ToolChain::UNW_CompilerRT || !D.CCCIsCXX()) &&
                   !TC.getTriple().isAndroid() &&
-                  !TC.getTriple().isOSCygMing() && !TC.getTriple().isOSAIX();
+                  !TC.getTriple().isOSCygMing();
   if (AsNeeded)
     addAsNeededOption(TC, Args, CmdArgs, true);
 
@@ -1852,12 +1625,7 @@ static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
     break;
   }
   case ToolChain::UNW_CompilerRT:
-    if (TC.getTriple().isOSAIX()) {
-      // AIX only has libunwind as a shared library. So do not pass
-      // anything in if -static is specified.
-      if (LGT != LibGccType::StaticLibGcc)
-        CmdArgs.push_back("-lunwind");
-    } else if (LGT == LibGccType::StaticLibGcc) {
+    if (LGT == LibGccType::StaticLibGcc) {
       CmdArgs.push_back("-l:libunwind.a");
     } else if (LGT == LibGccType::SharedLibGcc) {
       if (TC.getTriple().isOSCygMing())
@@ -2032,11 +1800,10 @@ void tools::addMachineOutlinerArgs(const Driver &D,
   if (Arg *A = Args.getLastArg(options::OPT_moutline,
                                options::OPT_mno_outline)) {
     if (A->getOption().matches(options::OPT_moutline)) {
-      // We only support -moutline in AArch64, ARM, RISC-V and X86 targets right
-      // now. If we're compiling for these, add the proper mllvm flags.
-      // Otherwise, emit a warning and ignore the flag.
-      if (Triple.isARM() || Triple.isThumb() || Triple.isAArch64() ||
-          Triple.isRISCV() || Triple.isX86()) {
+      // We only support -moutline in AArch64 and X86 targets right now. If
+      // we're compiling for these, add the proper mllvm flags. Otherwise, emit
+      // a warning and ignore the flag.
+      if (Triple.isAArch64() || Triple.isX86()) {
         addArg(Twine("-enable-machine-outliner"));
       } else {
         D.Diag(diag::warn_drv_moutline_unsupported_opt) << Triple.getArchName();
@@ -2085,51 +1852,14 @@ void tools::addMCModel(const Driver &D, const llvm::opt::ArgList &Args,
   if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ)) {
     StringRef CM = A->getValue();
     bool Ok = false;
-    if (Triple.isOSAIX() && CM == "medium")
-      CM = "large";
     if (Triple.isAArch64(64)) {
       Ok = CM == "tiny" || CM == "small" || CM == "large";
       if (CM == "large" && !Triple.isOSBinFormatMachO() &&
           RelocationModel != llvm::Reloc::Static)
         D.Diag(diag::err_drv_argument_only_allowed_with)
             << A->getAsString(Args) << "-fno-pic";
-    } else if (Triple.isLoongArch()) {
-      if (CM == "extreme" &&
-          Args.hasFlagNoClaim(options::OPT_fplt, options::OPT_fno_plt, false))
-        D.Diag(diag::err_drv_argument_not_allowed_with)
-            << A->getAsString(Args) << "-fplt";
-      Ok = CM == "normal" || CM == "medium" || CM == "extreme";
-      // Convert to LLVM recognizable names.
-      if (Ok)
-        CM = llvm::StringSwitch<StringRef>(CM)
-                 .Case("normal", "small")
-                 .Case("extreme", "large")
-                 .Default(CM);
-    } else if (Triple.isPPC64() || Triple.isOSAIX()) {
-      Ok = CM == "small" || CM == "medium" || CM == "large";
-    } else if (Triple.isRISCV()) {
-      // Large code model is disallowed to be used with PIC code model.
-      if (CM == "large" && RelocationModel != llvm::Reloc::Static)
-        D.Diag(diag::err_drv_argument_not_allowed_with)
-            << A->getAsString(Args) << "-fpic";
-      if (CM == "medlow")
-        CM = "small";
-      else if (CM == "medany")
-        CM = "medium";
-      Ok = CM == "small" || CM == "medium" ||
-           (CM == "large" && Triple.isRISCV64());
     } else if (Triple.getArch() == llvm::Triple::x86_64) {
       Ok = llvm::is_contained({"small", "kernel", "medium", "large"}, CM);
-    } else if (Triple.isSPARC64()) {
-      if (CM == "medlow")
-        CM = "small";
-      else if (CM == "medmid")
-        CM = "medium";
-      else if (CM == "medany")
-        CM = "large";
-      Ok = CM == "small" || CM == "medium" || CM == "large";
-    } else if (Triple.getArch() == llvm::Triple::lanai) {
-      Ok = llvm::is_contained({"small", "medium", "large"}, CM);
     }
     if (Ok) {
       CmdArgs.push_back(Args.MakeArgString("-mcmodel=" + CM));
@@ -2227,8 +1957,7 @@ const char *tools::renderEscapedCommandLine(const ToolChain &TC,
 bool tools::shouldRecordCommandLine(const ToolChain &TC,
                                     const llvm::opt::ArgList &Args,
                                     bool &FRecordCommandLine,
-                                    bool &GRecordCommandLine,
-                                    bool &DXRecordCommandLine) {
+                                    bool &GRecordCommandLine) {
   const Driver &D = TC.getDriver();
   const llvm::Triple &Triple = TC.getEffectiveTriple();
   const std::string &TripleStr = Triple.getTriple();
@@ -2239,15 +1968,13 @@ bool tools::shouldRecordCommandLine(const ToolChain &TC,
   GRecordCommandLine =
       Args.hasFlag(options::OPT_grecord_command_line,
                    options::OPT_gno_record_command_line, false);
-  DXRecordCommandLine = Triple.isDXIL() && Args.hasArg(options::OPT_g_Flag);
   if (FRecordCommandLine && !Triple.isOSBinFormatELF() &&
-      !Triple.isOSBinFormatXCOFF() && !Triple.isOSBinFormatMachO())
+      !Triple.isOSBinFormatMachO())
     D.Diag(diag::err_drv_unsupported_opt_for_target)
         << Args.getLastArg(options::OPT_frecord_command_line)->getAsString(Args)
         << TripleStr;
 
-  return FRecordCommandLine || TC.UseDwarfDebugFlags() || GRecordCommandLine ||
-         DXRecordCommandLine;
+  return FRecordCommandLine || TC.UseDwarfDebugFlags() || GRecordCommandLine;
 }
 
 void tools::renderCommonIntegerOverflowOptions(const ArgList &Args,

@@ -92,17 +92,10 @@ void tools::gcc::Common::ConstructJob(Compilation &C, const JobAction &JA,
   default:
     break;
   case llvm::Triple::x86:
-  case llvm::Triple::ppc:
-  case llvm::Triple::ppcle:
     CmdArgs.push_back("-m32");
     break;
   case llvm::Triple::x86_64:
-  case llvm::Triple::ppc64:
-  case llvm::Triple::ppc64le:
     CmdArgs.push_back("-m64");
-    break;
-  case llvm::Triple::sparcel:
-    CmdArgs.push_back("-EL");
     break;
   }
 
@@ -274,15 +267,9 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
 
   const llvm::Triple::ArchType Arch = ToolChain.getArch();
-  const bool isOHOSFamily = ToolChain.getTriple().isOHOSFamily();
   const bool isAndroid = ToolChain.getTriple().isAndroid();
-  const bool IsIAMCU = ToolChain.getTriple().isOSIAMCU();
-  const bool IsVE = ToolChain.getTriple().isVE();
   const bool IsStaticPIE = getStaticPIE(Args, ToolChain);
   const bool IsStatic = getStatic(Args);
-  const bool HasCRTBeginEndFiles =
-      ToolChain.getTriple().hasEnvironment() ||
-      (ToolChain.getTriple().getVendor() != llvm::Triple::MipsTechnologies);
 
   ArgStringList CmdArgs;
 
@@ -303,7 +290,7 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Most Android ARM64 targets should enable the linker fix for erratum
   // 843419. Only non-Cortex-A53 devices are allowed to skip this flag.
-  if (Arch == llvm::Triple::aarch64 && (isAndroid || isOHOSFamily) &&
+  if (Arch == llvm::Triple::aarch64 && isAndroid &&
       Args.hasFlag(options::OPT_mfix_cortex_a53_843419,
                    options::OPT_mno_fix_cortex_a53_843419, true)) {
     std::string CPU = getCPUName(D, Args, Triple);
@@ -356,7 +343,7 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles,
                    options::OPT_r)) {
-    if (!isAndroid && !IsIAMCU) {
+    if (!isAndroid) {
       const char *crt1 = nullptr;
       if (!Args.hasArg(options::OPT_shared)) {
         if (Args.hasArg(options::OPT_pg))
@@ -374,36 +361,27 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString(ToolChain.GetFilePath("crti.o")));
     }
 
-    if (IsVE) {
-      CmdArgs.push_back("-z");
-      CmdArgs.push_back("max-page-size=0x4000000");
+    std::string P;
+    if (ToolChain.GetRuntimeLibType(Args) == ToolChain::RLT_CompilerRT &&
+        !isAndroid) {
+      std::string crtbegin = ToolChain.getCompilerRT(Args, "crtbegin",
+                                                     ToolChain::FT_Object);
+      if (ToolChain.getVFS().exists(crtbegin))
+        P = crtbegin;
     }
-
-    if (IsIAMCU)
-      CmdArgs.push_back(Args.MakeArgString(ToolChain.GetFilePath("crt0.o")));
-    else if (HasCRTBeginEndFiles) {
-      std::string P;
-      if (ToolChain.GetRuntimeLibType(Args) == ToolChain::RLT_CompilerRT &&
-          !isAndroid) {
-        std::string crtbegin = ToolChain.getCompilerRT(Args, "crtbegin",
-                                                       ToolChain::FT_Object);
-        if (ToolChain.getVFS().exists(crtbegin))
-          P = crtbegin;
-      }
-      if (P.empty()) {
-        const char *crtbegin;
-        if (Args.hasArg(options::OPT_shared))
-          crtbegin = isAndroid ? "crtbegin_so.o" : "crtbeginS.o";
-        else if (IsStatic)
-          crtbegin = isAndroid ? "crtbegin_static.o" : "crtbeginT.o";
-        else if (IsPIE || IsStaticPIE)
-          crtbegin = isAndroid ? "crtbegin_dynamic.o" : "crtbeginS.o";
-        else
-          crtbegin = isAndroid ? "crtbegin_dynamic.o" : "crtbegin.o";
-        P = ToolChain.GetFilePath(crtbegin);
-      }
-      CmdArgs.push_back(Args.MakeArgString(P));
+    if (P.empty()) {
+      const char *crtbegin;
+      if (Args.hasArg(options::OPT_shared))
+        crtbegin = isAndroid ? "crtbegin_so.o" : "crtbeginS.o";
+      else if (IsStatic)
+        crtbegin = isAndroid ? "crtbegin_static.o" : "crtbeginT.o";
+      else if (IsPIE || IsStaticPIE)
+        crtbegin = isAndroid ? "crtbegin_dynamic.o" : "crtbeginS.o";
+      else
+        crtbegin = isAndroid ? "crtbegin_dynamic.o" : "crtbegin.o";
+      P = ToolChain.GetFilePath(crtbegin);
     }
+    CmdArgs.push_back(Args.MakeArgString(P));
 
     // Add crtfastmath.o if available and fast math is enabled.
     ToolChain.addFastMathRuntimeIfAvailable(Args, CmdArgs);
@@ -474,19 +452,8 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
       AddRunTimeLibs(ToolChain, D, CmdArgs, Args);
 
-      // LLVM support for atomics on 32-bit SPARC V8+ is incomplete, so
-      // forcibly link with libatomic as a workaround.
-      // TODO: Issue #41880 and D118021.
-      if (getToolChain().getTriple().getArch() == llvm::Triple::sparc) {
-        CmdArgs.push_back("--push-state");
-        CmdArgs.push_back("--as-needed");
-        CmdArgs.push_back("-latomic");
-        CmdArgs.push_back("--pop-state");
-      }
-
-      // We don't need libpthread neither for bionic (Android) nor for musl,
-      // (used by OHOS as runtime library).
-      if (WantPthread && !isAndroid && !isOHOSFamily)
+      // We don't need libpthread for bionic (Android).
+      if (WantPthread && !isAndroid)
         CmdArgs.push_back("-lpthread");
 
       if (Args.hasArg(options::OPT_fsplit_stack))
@@ -512,45 +479,32 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
           CmdArgs.push_back("-lssp_nonshared");
       }
 
-      // Add IAMCU specific libs, if needed.
-      if (IsIAMCU)
-        CmdArgs.push_back("-lgloss");
-
       if (IsStatic || IsStaticPIE)
         CmdArgs.push_back("--end-group");
       else
         AddRunTimeLibs(ToolChain, D, CmdArgs, Args);
-
-      // Add IAMCU specific libs (outside the group), if needed.
-      if (IsIAMCU) {
-        CmdArgs.push_back("--as-needed");
-        CmdArgs.push_back("-lsoftfp");
-        CmdArgs.push_back("--no-as-needed");
-      }
     }
 
-    if (!Args.hasArg(options::OPT_nostartfiles) && !IsIAMCU) {
-      if (HasCRTBeginEndFiles) {
-        std::string P;
-        if (ToolChain.GetRuntimeLibType(Args) == ToolChain::RLT_CompilerRT &&
-            !isAndroid) {
-          std::string crtend = ToolChain.getCompilerRT(Args, "crtend",
-                                                       ToolChain::FT_Object);
-          if (ToolChain.getVFS().exists(crtend))
-            P = crtend;
-        }
-        if (P.empty()) {
-          const char *crtend;
-          if (Args.hasArg(options::OPT_shared))
-            crtend = isAndroid ? "crtend_so.o" : "crtendS.o";
-          else if (IsPIE || IsStaticPIE)
-            crtend = isAndroid ? "crtend_android.o" : "crtendS.o";
-          else
-            crtend = isAndroid ? "crtend_android.o" : "crtend.o";
-          P = ToolChain.GetFilePath(crtend);
-        }
-        CmdArgs.push_back(Args.MakeArgString(P));
+    if (!Args.hasArg(options::OPT_nostartfiles)) {
+      std::string P;
+      if (ToolChain.GetRuntimeLibType(Args) == ToolChain::RLT_CompilerRT &&
+          !isAndroid) {
+        std::string crtend = ToolChain.getCompilerRT(Args, "crtend",
+                                                     ToolChain::FT_Object);
+        if (ToolChain.getVFS().exists(crtend))
+          P = crtend;
       }
+      if (P.empty()) {
+        const char *crtend;
+        if (Args.hasArg(options::OPT_shared))
+          crtend = isAndroid ? "crtend_so.o" : "crtendS.o";
+        else if (IsPIE || IsStaticPIE)
+          crtend = isAndroid ? "crtend_android.o" : "crtendS.o";
+        else
+          crtend = isAndroid ? "crtend_android.o" : "crtend.o";
+        P = ToolChain.GetFilePath(crtend);
+      }
+      CmdArgs.push_back(Args.MakeArgString(P));
       if (!isAndroid)
         CmdArgs.push_back(Args.MakeArgString(ToolChain.GetFilePath("crtn.o")));
     }
@@ -583,10 +537,6 @@ void tools::gnutools::Assembler::ConstructJob(Compilation &C,
   unsigned PICLevel;
   bool IsPIE;
   const char *DefaultAssembler = "as";
-  // Enforce GNU as on Solaris; the native assembler's input syntax isn't fully
-  // compatible.
-  if (getToolChain().getTriple().isOSSolaris())
-    DefaultAssembler = "gas";
   std::tie(RelocationModel, PICLevel, IsPIE) =
       ParsePICArgs(getToolChain(), Args);
 
@@ -708,21 +658,6 @@ static bool findBiarchMultilibs(const Driver &D,
   // crtbegin.o without the subdirectory.
 
   StringRef Suff64 = "/64";
-  // Solaris uses platform-specific suffixes instead of /64.
-  if (TargetTriple.isOSSolaris()) {
-    switch (TargetTriple.getArch()) {
-    case llvm::Triple::x86:
-    case llvm::Triple::x86_64:
-      Suff64 = "/amd64";
-      break;
-    case llvm::Triple::sparc:
-    case llvm::Triple::sparcv9:
-      Suff64 = "/sparcv9";
-      break;
-    default:
-      break;
-    }
-  }
 
   Multilib Alt64 = MultilibBuilder()
                        .gccSuffix(Suff64)
@@ -752,9 +687,7 @@ static bool findBiarchMultilibs(const Driver &D,
                             .flag("-m64", /*Disallow=*/true)
                             .makeMultilib();
 
-  // GCC toolchain for IAMCU doesn't have crtbegin.o, so look for libgcc.a.
-  FilterNonExistent NonExistent(
-      Path, TargetTriple.isOSIAMCU() ? "/libgcc.a" : "/crtbegin.o", D.getVFS());
+  FilterNonExistent NonExistent(Path, "/crtbegin.o", D.getVFS());
 
   // Determine default multilib from: 32, 64, x32
   // Also handle cases such as 64 on 32, 32 on 64, etc.
@@ -1258,15 +1191,11 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
     break;
   case llvm::Triple::x86:
     LibDirs.append(begin(X86LibDirs), end(X86LibDirs));
-    // MCU toolchain is 32 bit only and its triple alias is TargetTriple
-    // itself, which will be appended below.
-    if (!TargetTriple.isOSIAMCU()) {
-      TripleAliases.append(begin(X86Triples), end(X86Triples));
-      BiarchLibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
-      BiarchTripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
-      BiarchLibDirs.append(begin(X32LibDirs), end(X32LibDirs));
-      BiarchTripleAliases.append(begin(X32Triples), end(X32Triples));
-    }
+    TripleAliases.append(begin(X86Triples), end(X86Triples));
+    BiarchLibDirs.append(begin(X86_64LibDirs), end(X86_64LibDirs));
+    BiarchTripleAliases.append(begin(X86_64Triples), end(X86_64Triples));
+    BiarchLibDirs.append(begin(X32LibDirs), end(X32LibDirs));
+    BiarchTripleAliases.append(begin(X32Triples), end(X32Triples));
     break;
   default:
     // By default, just rely on the standard lib directories and the original
@@ -1352,15 +1281,7 @@ void Generic_GCC::GCCInstallationDetector::ScanLibDirForGCCTriple(
       {"gcc/" + CandidateTriple.str(), "../..", GCCDirExists},
 
       // Debian puts cross-compilers in gcc-cross.
-      {"gcc-cross/" + CandidateTriple.str(), "../..", GCCCrossDirExists},
-
-      // The Freescale PPC SDK has the gcc libraries in
-      // <sysroot>/usr/lib/<triple>/x.y.z so have a look there as well. Only do
-      // this on Freescale triples, though, since some systems put a *lot* of
-      // files in that location, not just GCC installation data.
-      {CandidateTriple.str(), "..",
-       TargetTriple.getVendor() == llvm::Triple::Freescale ||
-           TargetTriple.getVendor() == llvm::Triple::OpenEmbedded}};
+      {"gcc-cross/" + CandidateTriple.str(), "../..", GCCCrossDirExists}};
 
   SmallVector<GCCInstallCandidate, 3> Installations;
   for (auto &Suffix : Suffixes) {
@@ -1537,15 +1458,6 @@ Generic_GCC::getDefaultUnwindTableLevel(const ArgList &Args) const {
   switch (getArch()) {
   case llvm::Triple::aarch64:
   case llvm::Triple::aarch64_be:
-  case llvm::Triple::amdgpu:
-  case llvm::Triple::ppc:
-  case llvm::Triple::ppcle:
-  case llvm::Triple::ppc64:
-  case llvm::Triple::ppc64le:
-  case llvm::Triple::riscv32:
-  case llvm::Triple::riscv64:
-  case llvm::Triple::riscv32be:
-  case llvm::Triple::riscv64be:
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return UnwindTableLevel::Asynchronous;
@@ -1558,9 +1470,6 @@ bool Generic_GCC::isPICDefault() const {
   switch (getArch()) {
   case llvm::Triple::x86_64:
     return getTriple().isOSWindows();
-  case llvm::Triple::mips64:
-  case llvm::Triple::mips64el:
-    return true;
   default:
     return false;
   }
@@ -1574,16 +1483,7 @@ bool Generic_GCC::isPICDefaultForced() const {
   return getArch() == llvm::Triple::x86_64 && getTriple().isOSWindows();
 }
 
-bool Generic_GCC::IsIntegratedAssemblerDefault() const {
-  switch (getTriple().getArch()) {
-  case llvm::Triple::nvptx:
-  case llvm::Triple::nvptx64:
-  case llvm::Triple::xcore:
-    return false;
-  default:
-    return true;
-  }
-}
+bool Generic_GCC::IsIntegratedAssemblerDefault() const { return true; }
 
 void Generic_GCC::PushPPaths(ToolChain::path_list &PPaths) {
   // Cross-compiling binutils and GCC installations (vanilla and openSUSE at

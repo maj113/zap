@@ -4328,23 +4328,8 @@ static const char *getSectionNameForBitcode(const Triple &T) {
     return "__LLVM,__bitcode";
   case Triple::COFF:
   case Triple::ELF:
-  case Triple::Wasm:
   case Triple::UnknownObjectFormat:
     return ".llvmbc";
-  case Triple::GOFF:
-    llvm_unreachable("GOFF is not yet implemented");
-    break;
-  case Triple::SPIRV:
-    if (T.getVendor() == Triple::AMD)
-      return ".llvmbc";
-    llvm_unreachable("SPIRV is not yet implemented");
-    break;
-  case Triple::XCOFF:
-    llvm_unreachable("XCOFF is not yet implemented");
-    break;
-  case Triple::DXContainer:
-    llvm_unreachable("DXContainer is not yet implemented");
-    break;
   }
   llvm_unreachable("Unimplemented ObjectFormatType");
 }
@@ -4355,23 +4340,8 @@ static const char *getSectionNameForCommandline(const Triple &T) {
     return "__LLVM,__cmdline";
   case Triple::COFF:
   case Triple::ELF:
-  case Triple::Wasm:
   case Triple::UnknownObjectFormat:
     return ".llvmcmd";
-  case Triple::GOFF:
-    llvm_unreachable("GOFF is not yet implemented");
-    break;
-  case Triple::SPIRV:
-    if (T.getVendor() == Triple::AMD)
-      return ".llvmcmd";
-    llvm_unreachable("SPIRV is not yet implemented");
-    break;
-  case Triple::XCOFF:
-    llvm_unreachable("XCOFF is not yet implemented");
-    break;
-  case Triple::DXContainer:
-    llvm_unreachable("DXC is not yet implemented");
-    break;
   }
   llvm_unreachable("Unimplemented ObjectFormatType");
 }

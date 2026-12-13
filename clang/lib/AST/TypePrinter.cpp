@@ -1809,9 +1809,6 @@ void TypePrinter::printAttributedBefore(const AttributedType *T,
     spaceBeforePlaceHolder(OS);
   }
 
-  if (T->isWebAssemblyFuncrefSpec())
-    OS << "__funcref";
-
   // Print nullability type specifiers.
   if (T->getImmediateNullability()) {
     if (T->getAttrKind() == attr::TypeNonNull)
@@ -1846,7 +1843,7 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   // Some attributes are printed as qualifiers before the type, so we have
   // nothing left to do.
   if (T->getAttrKind() == attr::ObjCKindOf || T->isMSTypeSpec() ||
-      T->getImmediateNullability() || T->isWebAssemblyFuncrefSpec())
+      T->getImmediateNullability())
     return;
 
   // Don't print the inert __unsafe_unretained attribute at all.
@@ -1952,9 +1949,7 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::UPtr:
   case attr::PointerAuth:
   case attr::AddressSpace:
-  case attr::CmseNSCall:
   case attr::AnnotateType:
-  case attr::WebAssemblyFuncref:
   case attr::ArmAgnostic:
   case attr::ArmStreaming:
   case attr::ArmStreamingCompatible:
@@ -2008,12 +2003,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
     break;
   case attr::M68kRTD:
     OS << "m68k_rtd";
-    break;
-  case attr::RISCVVectorCC:
-    OS << "riscv_vector_cc";
-    break;
-  case attr::RISCVVLSCC:
-    OS << "riscv_vls_cc";
     break;
   case attr::NoDeref:
     OS << "noderef";

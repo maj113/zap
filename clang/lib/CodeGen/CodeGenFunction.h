@@ -47,7 +47,6 @@
 
 namespace llvm {
 class BasicBlock;
-class ConvergenceControlInst;
 class LLVMContext;
 class MDNode;
 class SwitchInst;
@@ -327,9 +326,6 @@ public:
   /// case it would be ambiguous into which of the two (or more) loops the loop
   /// nest would extend.
   SmallVector<llvm::CanonicalLoopInfo *, 4> OMPLoopNestStack;
-
-  /// Stack to track the controlled convergence tokens.
-  SmallVector<llvm::ConvergenceControlInst *, 4> ConvergenceTokenStack;
 
   /// Number of nested loop to be consumed by the last surrounding
   /// loop-associated directive.
@@ -4739,8 +4735,6 @@ public:
                                 ReturnValueSlot ReturnValue,
                                 llvm::CallBase **CallOrInvoke);
 
-  RValue EmitNVPTXDevicePrintfCallExpr(const CallExpr *E);
-
   RValue EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
                          const CallExpr *E, ReturnValueSlot ReturnValue);
 
@@ -4777,10 +4771,6 @@ public:
   EmitAArch64CompareBuiltinExpr(llvm::Value *Op, llvm::Type *Ty,
                                 const llvm::CmpInst::Predicate Pred,
                                 const llvm::Twine &Name = "");
-  llvm::Value *EmitCMSEClearRecord(llvm::Value *V, llvm::IntegerType *ITy,
-                                   QualType RTy);
-  llvm::Value *EmitCMSEClearRecord(llvm::Value *V, llvm::ArrayType *ATy,
-                                   QualType RTy);
 
   llvm::Value *
   EmitCommonNeonBuiltinExpr(unsigned BuiltinID, unsigned LLVMIntrinsic,
@@ -5375,24 +5365,10 @@ public:
   void maybeAttachRangeForLoad(llvm::LoadInst *Load, QualType Ty,
                                SourceLocation Loc);
 
-  // Emits a convergence_loop instruction for the given |BB|, with |ParentToken|
-  // as it's parent convergence instr.
-  llvm::ConvergenceControlInst *emitConvergenceLoopToken(llvm::BasicBlock *BB);
-
 private:
-  // Adds a convergencectrl bundle with the current convergence token to
-  // |Bundles|, if convergence tokens are used.
-  void
-  addConvergenceControlBundle(SmallVectorImpl<llvm::OperandBundleDef> &Bundles);
-
   // Marks |Call| convergent if |IsConvergent| and its callee does not already
   // imply it.
   void setConvergentCallSite(llvm::CallBase *Call, bool IsConvergent);
-
-  // Find the convergence_entry instruction |F|, or emits ones if none exists.
-  // Returns the convergence instruction.
-  llvm::ConvergenceControlInst *
-  getOrEmitConvergenceEntryToken(llvm::Function *F);
 
 private:
   llvm::MDNode *getRangeForLoadFromType(QualType Ty);

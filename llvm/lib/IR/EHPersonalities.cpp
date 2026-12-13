@@ -102,10 +102,7 @@ StringRef llvm::getEHPersonalityName(EHPersonality Pers) {
 }
 
 EHPersonality llvm::getDefaultEHPersonality(const Triple &T) {
-  if (T.isPS5())
-    return EHPersonality::GNU_CXX;
-  else
-    return EHPersonality::GNU_C;
+  return EHPersonality::GNU_C;
 }
 
 bool llvm::canSimplifyInvokeNoUnwind(const Function *F) {

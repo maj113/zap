@@ -556,8 +556,6 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
     }
     if (LangOpts.CUDAIsDevice) {
       Builder.defineMacro("__HIP_DEVICE_COMPILE__");
-      if (TI.getTriple().getEnvironment() == llvm::Triple::LLVM)
-        Builder.defineMacro("__HIP_LLVM__");
       if (!TI.hasHIPImageSupport()) {
         Builder.defineMacro("__HIP_NO_IMAGE_SUPPORT__", "1");
         // Deprecated.
@@ -971,9 +969,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
     Builder.defineMacro("__USING_SJLJ_EXCEPTIONS__");
   else if (CGOpts.hasSEHExceptions())
     Builder.defineMacro("__SEH__");
-  else if (CGOpts.hasDWARFExceptions() &&
-           (TI.getTriple().isThumb() || TI.getTriple().isARM()))
-    Builder.defineMacro("__ARM_DWARF_EH__");
 
   if (LangOpts.Deprecated)
     Builder.defineMacro("__DEPRECATED");
@@ -995,7 +990,7 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   Builder.defineMacro("__clang_literal_encoding__",
                       Twine("\"" +
                             (LangOpts.LiteralEncoding.empty()
-                                 ? TI.getDefaultOrdinaryLiteralEncoding()
+                                 ? "UTF-8"
                                  : LangOpts.LiteralEncoding) +
                             "\""));
 
@@ -1443,9 +1438,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   // OpenCL definitions.
   if (LangOpts.OpenCL) {
     InitializeOpenCLFeatureTestMacros(TI, LangOpts, Builder);
-
-    if (TI.getTriple().isSPIR() || TI.getTriple().isSPIRV())
-      Builder.defineMacro("__IMAGE_SUPPORT__");
   }
 
   if (TI.hasInt128Type() && LangOpts.CPlusPlus && LangOpts.GNUMode) {

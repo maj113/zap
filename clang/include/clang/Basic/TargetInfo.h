@@ -1343,16 +1343,7 @@ public:
   /// Microsoft C++ code using dllimport/export attributes?
   virtual bool shouldDLLImportComdatSymbols() const {
     return getTriple().isWindowsMSVCEnvironment() ||
-           getTriple().isWindowsItaniumEnvironment() || getTriple().isPS();
-  }
-
-  // Does this target have PS4 specific dllimport/export handling?
-  virtual bool hasPS4DLLImportExport() const {
-    return getTriple().isPS() ||
-           // Windows Itanium support allows for testing the SCEI flavour of
-           // dllimport/export handling on a Windows system.
-           (getTriple().isWindowsItaniumEnvironment() &&
-            getTriple().getVendor() == llvm::Triple::SCEI);
+           getTriple().isWindowsItaniumEnvironment();
   }
 
   /// Set forced language options.
@@ -1577,8 +1568,7 @@ public:
   /// Identify whether this target supports multiversioning of functions,
   /// which requires support for cpu_supports and cpu_is functionality.
   bool supportsMultiVersioning() const {
-    return getTriple().isX86() || getTriple().isAArch64() ||
-           getTriple().isRISCV() || getTriple().isOSAIX();
+    return getTriple().isX86() || getTriple().isAArch64();
   }
 
   /// Identify whether this target supports IFuncs.
@@ -1587,21 +1577,8 @@ public:
       return true;
     if (getTriple().isOSWindows() && getTriple().isAArch64())
       return true;
-    if (getTriple().getArch() == llvm::Triple::ArchType::avr)
-      return true;
-    if (getTriple().isOSAIX())
-      return getTriple().getOSMajorVersion() == 0 ||
-             getTriple().getOSVersion() >= VersionTuple(7, 2);
-    return getTriple().isOSBinFormatELF() &&
-           ((getTriple().isOSLinux() && !getTriple().isMusl()) ||
-            getTriple().isOSFreeBSD());
-  }
-
-  // Default encoding on z/OS is IBM-1047 and UTF-8 otherwise
-  StringRef getDefaultOrdinaryLiteralEncoding() const {
-    if (getTriple().getOS() == llvm::Triple::ZOS)
-      return "IBM-1047";
-    return "UTF-8";
+    return getTriple().isOSBinFormatELF() && getTriple().isOSLinux() &&
+           !getTriple().isMusl();
   }
 
   // Identify whether this target supports __builtin_cpu_supports and
@@ -1682,8 +1659,7 @@ public:
   bool isSEHTrySupported() const {
     return getTriple().isOSWindows() &&
            (getTriple().isX86() ||
-            getTriple().getArch() == llvm::Triple::aarch64 ||
-            getTriple().isThumb());
+            getTriple().getArch() == llvm::Triple::aarch64);
   }
 
   /// Return true if {|} are normal characters in the asm string.

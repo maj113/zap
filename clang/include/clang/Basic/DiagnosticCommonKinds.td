@@ -373,19 +373,6 @@ def warn_target_unrecognized_env : Warning<
 def err_target_unsupported_abi_with_fpu : Error<
   "'%0' ABI is not supported with FPU">;
 
-def err_ppc_impossible_musttail: Error<
-  "'musttail' attribute for this call is impossible because %select{"
-  "long calls cannot be tail called on PPC|"
-  "indirect calls cannot be tail called on PPC|"
-  "external calls cannot be tail called on PPC}0"
-  >;
-def err_mips_impossible_musttail: Error<
-  "'musttail' attribute for this call is impossible because %select{"
-  "the MIPS16 ABI does not support tail calls|"
-  "calls outside the current linkage unit cannot be tail called on MIPS}0"
-  >;
-def err_aix_musttail_unsupported: Error<
-  "'musttail' attribute is not supported on AIX">;
 def err_musttail_noexcept_mismatch: Error<
   "'musttail' in a noexcept function requires a noexcept callee">;
 
@@ -473,9 +460,4 @@ def err_opencl_extension_and_feature_differs : Error<
   "options %0 and %1 are set to different values">;
 def err_opencl_feature_requires : Error<
   "feature %0 requires support of %1 feature">;
-
-def warn_exceptions_not_valid_on_target : Warning<
-  "target '%0' does not support exception handling;"
-  " %select{'throw' is assumed to be never reached|'catch' block is ignored}1">,
-  InGroup<OpenMPTargetException>;
 }

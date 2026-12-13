@@ -47,9 +47,7 @@ OffloadArch StringToOffloadArch(llvm::StringRef S) {
 
 llvm::Triple OffloadArchToTriple(const llvm::Triple &DefaultToolchainTriple,
                                  OffloadArch ID) {
-  if (ID.isAMDGCNSPIRV())
-    return llvm::Triple(llvm::Triple::spirv64, llvm::Triple::NoSubArch,
-                        llvm::Triple::AMD, llvm::Triple::AMDHSA);
+  // The SPIR-V triple of AMDGCN SPIR-V does not exist in Zap.
   return {};
 }
 

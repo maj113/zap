@@ -1476,16 +1476,6 @@ static IdentifierInfo *ExpectFeatureIdentifierInfo(Token &Tok,
 static bool isTargetArch(const TargetInfo &TI, const IdentifierInfo *II) {
   llvm::Triple Arch(II->getName().lower() + "--");
   const llvm::Triple &TT = TI.getTriple();
-  if (TT.isThumb()) {
-    // arm matches thumb or thumbv7. armv7 matches thumbv7.
-    if ((Arch.getSubArch() == llvm::Triple::NoSubArch ||
-         Arch.getSubArch() == TT.getSubArch()) &&
-        ((TT.getArch() == llvm::Triple::thumb &&
-          Arch.getArch() == llvm::Triple::arm) ||
-         (TT.getArch() == llvm::Triple::thumbeb &&
-          Arch.getArch() == llvm::Triple::armeb)))
-      return true;
-  }
   // Check the parsed arch when it has no sub arch to allow Clang to
   // match thumb to thumbv7 but to prohibit matching thumbv6 to thumbv7.
   return (Arch.getSubArch() == llvm::Triple::NoSubArch ||

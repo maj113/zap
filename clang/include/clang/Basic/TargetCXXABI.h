@@ -62,12 +62,6 @@ public:
   }
   static bool isABI(StringRef Name) { return getABIMap().contains(Name); }
 
-  // Return true if this target should use the relative vtables C++ ABI by
-  // default.
-  static bool usesRelativeVTables(const llvm::Triple &T) {
-    return T.isOSFuchsia();
-  }
-
   /// A bogus initialization of the platform ABI.
   TargetCXXABI() : TheKind(GenericItanium) {}
 
@@ -87,7 +81,7 @@ public:
   static bool isSupportedCXXABI(const llvm::Triple &T, Kind Kind) {
     switch (Kind) {
     case GenericARM:
-      return T.isARM() || T.isAArch64();
+      return T.isAArch64();
 
     case iOS:
     case WatchOS:
@@ -95,19 +89,15 @@ public:
       return T.isOSDarwin();
 
     case Fuchsia:
-      return T.isOSFuchsia();
+      return false;
 
     case GenericAArch64:
       return T.isAArch64();
 
     case GenericMIPS:
-      return T.isMIPS();
-
     case WebAssembly:
-      return T.isWasm();
-
     case XL:
-      return T.isOSAIX();
+      return false;
 
     case GenericItanium:
       return true;

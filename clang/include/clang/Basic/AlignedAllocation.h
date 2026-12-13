@@ -28,13 +28,8 @@ inline llvm::VersionTuple alignedAllocMinVersion(llvm::Triple::OSType OS) {
   case llvm::Triple::Darwin:
   case llvm::Triple::MacOSX: // Earliest supporting version is 10.13.
     return llvm::VersionTuple(10U, 13U);
-  case llvm::Triple::IOS:
-  case llvm::Triple::TvOS: // Earliest supporting version is 11.0.0.
+  case llvm::Triple::IOS: // Earliest supporting version is 11.0.0.
     return llvm::VersionTuple(11U);
-  case llvm::Triple::WatchOS: // Earliest supporting version is 4.0.0.
-    return llvm::VersionTuple(4U);
-  case llvm::Triple::ZOS:
-    return llvm::VersionTuple(); // All z/OS versions have no support.
   }
 
   llvm_unreachable("Unexpected OS");

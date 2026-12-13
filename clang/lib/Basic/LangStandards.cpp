@@ -88,9 +88,6 @@ LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,
     return LangStandard::lang_openclcpp10;
   case Language::Asm:
   case Language::C:
-    // The PS4 uses C99 as the default C standard.
-    if (T.isPS4())
-      return LangStandard::lang_gnu99;
     return LangStandard::lang_gnu17;
   case Language::ObjC:
     return LangStandard::lang_gnu11;

@@ -51,18 +51,9 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
     if (Triple.isMacOSX() && !Triple.isOSVersionLT(10, 12))
       return "penryn";
 
-    if (Triple.isDriverKit())
-      return "nehalem";
-
     // The oldest x86_64 Macs have core2/Merom; the oldest x86 Macs have Yonah.
     return Is64Bit ? "core2" : "yonah";
   }
-
-  // Set up default CPU name for PS4/PS5 compilers.
-  if (Triple.isPS4())
-    return "btver2";
-  if (Triple.isPS5())
-    return "znver2";
 
   // On Android use targets compatible with gcc
   if (Triple.isAndroid())
@@ -72,16 +63,8 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
   if (Is64Bit)
     return "x86-64";
 
-  switch (Triple.getOS()) {
-  case llvm::Triple::NetBSD:
-    return "i486";
-  case llvm::Triple::Haiku:
-  case llvm::Triple::OpenBSD:
-    return "i586";
-  default:
-    // Fallback to p4.
-    return "pentium4";
-  }
+  // Fallback to p4.
+  return "pentium4";
 }
 
 void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
@@ -91,7 +74,7 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
   // "ms_abi" as default function attributes.
   if (const Arg *A = Args.getLastArg(options::OPT_mabi_EQ)) {
     StringRef DefaultAbi =
-        (Triple.isOSWindows() || Triple.isUEFI()) ? "ms" : "sysv";
+        Triple.isOSWindows() ? "ms" : "sysv";
     if (A->getValue() != DefaultAbi)
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getSpelling() << Triple.getTriple();

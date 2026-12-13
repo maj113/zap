@@ -492,11 +492,9 @@ bool AsmPrinter::doInitialization(Module &M) {
 
   if (MAI.doesSupportDebugInformation()) {
     bool EmitCodeView = M.getCodeViewFlag();
-    // On Windows and UEFI targets, emit minimal CodeView compiler info even
-    // when debug info is disabled. UEFI follows the MSVC toolchain
-    // conventions, so it is treated the same way as Windows here.
-    if ((Target.isOSWindows() || Target.isUEFI()) &&
-        M.getNamedMetadata("llvm.dbg.cu"))
+    // On Windows targets, emit minimal CodeView compiler info even when debug
+    // info is disabled.
+    if (Target.isOSWindows() && M.getNamedMetadata("llvm.dbg.cu"))
       Handlers.push_back(std::make_unique<CodeViewDebug>(this));
     if (!EmitCodeView || M.getDwarfVersion()) {
       if (hasDebugInfo()) {
@@ -3936,8 +3934,7 @@ static void emitGlobalConstantImpl(const DataLayout &DL, const Constant *CV,
                                    AsmPrinter &AP, const Constant *BaseCV,
                                    uint64_t Offset,
                                    AsmPrinter::AliasMapTy *AliasList) {
-  assert((!AliasList || AP.TM.getTargetTriple().isOSBinFormatXCOFF()) &&
-         "AliasList only expected for XCOFF");
+  assert(!AliasList && "AliasList only expected for XCOFF");
   emitGlobalAliasInline(AP, Offset, AliasList);
   uint64_t Size = DL.getTypeAllocSize(CV->getType());
 
@@ -4130,8 +4127,7 @@ const MCExpr *AsmPrinter::lowerBlockAddressConstant(const BlockAddress &BA) {
 
 /// GetCPISymbol - Return the symbol for the specified constant pool entry.
 MCSymbol *AsmPrinter::GetCPISymbol(unsigned CPID) const {
-  if (getSubtargetInfo().getTargetTriple().isWindowsMSVCEnvironment() ||
-      getSubtargetInfo().getTargetTriple().isUEFI()) {
+  if (getSubtargetInfo().getTargetTriple().isWindowsMSVCEnvironment()) {
     const MachineConstantPoolEntry &CPE =
         MF->getConstantPool()->getConstants()[CPID];
     if (!CPE.isMachineConstantPoolEntry()) {

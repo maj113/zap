@@ -679,7 +679,7 @@ ItaniumMangleContextImpl::getEffectiveDeclContext(const Decl *D) {
   // mangling in order for -fsanitize=cfi-icall to work.
   if (D == getASTContext().getVaListTagDecl()) {
     const llvm::Triple &T = getASTContext().getTargetInfo().getTriple();
-    if (T.isARM() || T.isThumb() || T.isAArch64())
+    if (T.isAArch64())
       return getStdNamespace();
   }
 
@@ -1168,25 +1168,8 @@ void CXXNameMangler::mangleUnscopedName(GlobalDecl GD, const DeclContext *DC,
   //                  ::= St <unqualified-name>   # ::std::
 
   assert(!isa<LinkageSpecDecl>(DC) && "unskipped LinkageSpecDecl");
-  if (isStdNamespace(DC)) {
-    if (getASTContext().getTargetInfo().getTriple().isOSSolaris()) {
-      const NamedDecl *ND = cast<NamedDecl>(GD.getDecl());
-      if (const RecordDecl *RD = dyn_cast<RecordDecl>(ND)) {
-        // Issue #33114: Need non-standard mangling of std::tm etc. for
-        // Solaris ABI compatibility.
-        //
-        // <substitution> ::= tm # ::std::tm, same for the others
-        if (const IdentifierInfo *II = RD->getIdentifier()) {
-          StringRef type = II->getName();
-          if (llvm::is_contained({"div_t", "ldiv_t", "lconv", "tm"}, type)) {
-            Out << type.size() << type;
-            return;
-          }
-        }
-      }
-    }
+  if (isStdNamespace(DC))
     Out << "St";
-  }
 
   mangleUnqualifiedName(GD, DC, AdditionalAbiTags);
 }
@@ -2958,8 +2941,7 @@ void CXXNameMangler::mangleQualifiers(Qualifiers Quals, const DependentAddressSp
         // For z/OS, there are no special mangling rules applied to the ptr32
         // qualifier. Ex: void foo(int * __ptr32 p) -> _Z3f2Pi. The mangling for
         // "p" is treated the same as a regular integer pointer.
-        if (!getASTContext().getTargetInfo().getTriple().isOSzOS())
-          ASString = "ptr32_uptr";
+        ASString = "ptr32_uptr";
         break;
       case LangAS::ptr64:
         ASString = "ptr64";

@@ -122,7 +122,7 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
     AArch64ABIKind Kind = AArch64ABIKind::AAPCS;
     if (Target.getABI() == "darwinpcs")
       Kind = AArch64ABIKind::DarwinPCS;
-    else if (Triple.isOSWindowsOrUEFI())
+    else if (Triple.isOSWindows())
       return createWindowsAArch64TargetCodeGenInfo(CGM, AArch64ABIKind::Win64);
     else if (Target.getABI() == "aapcs-soft")
       Kind = AArch64ABIKind::AAPCSSoft;
@@ -150,13 +150,9 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
                                : ABI == "avx"  ? X86AVXABILevel::AVX
                                                : X86AVXABILevel::None);
 
-    switch (Triple.getOS()) {
-    case llvm::Triple::UEFI:
-    case llvm::Triple::Win32:
+    if (Triple.isOSWindows())
       return createWinX86_64TargetCodeGenInfo(CGM, AVXLevel);
-    default:
-      return createX86_64TargetCodeGenInfo(CGM, AVXLevel);
-    }
+    return createX86_64TargetCodeGenInfo(CGM, AVXLevel);
   }
   }
 }
@@ -172,19 +168,12 @@ bool CodeGenModule::shouldUseLLVMABILowering(unsigned CallingConv) const {
     return false;
 
   const llvm::Triple &T = getTriple();
-  if (T.isBPF())
-    return true;
-
-  // AMDGCN-flavored SPIR-V follows the AMDGPU ABI instead.
-  if (T.isSPIRV())
-    return T.getVendor() != llvm::Triple::AMD;
-
   if (T.getArch() == llvm::Triple::aarch64 ||
       T.getArch() == llvm::Triple::aarch64_32 ||
       T.getArch() == llvm::Triple::aarch64_be)
     return true;
 
-  if (T.getArch() == llvm::Triple::x86_64 && !T.isOSWindows() && !T.isUEFI() &&
+  if (T.getArch() == llvm::Triple::x86_64 && !T.isOSWindows() &&
       !T.isOSDarwin() && !T.isOSCygMing()) {
     switch (CallingConv) {
     case llvm::CallingConv::Win64:
@@ -217,18 +206,16 @@ static void initializeX86ABICompatInfo(llvm::abi::X86ABICompatInfo &CompatInfo,
                                        const llvm::Triple &T,
                                        const LangOptions::ClangABI Compat) {
   initializeCommonABICompatInfo(CompatInfo, Compat);
-  CompatInfo.ClassifyIntegerMMXAsSSE = Compat > LangOptions::ClangABI::Ver3_8 &&
-                                       !T.isOSDarwin() && !T.isPS() &&
-                                       !T.isOSFreeBSD();
+  CompatInfo.ClassifyIntegerMMXAsSSE =
+      Compat > LangOptions::ClangABI::Ver3_8 && !T.isOSDarwin();
   CompatInfo.HonorsRevision98 = !T.isOSDarwin();
   CompatInfo.PassInt128VectorsInMem =
-      Compat > LangOptions::ClangABI::Ver9 && (T.isOSLinux() || T.isOSNetBSD());
-  // Clang <= 20.0 did not do this, and PlayStation does not do this.
+      Compat > LangOptions::ClangABI::Ver9 && T.isOSLinux();
+  // Clang <= 20.0 did not do this.
   CompatInfo.ReturnCXXRecordGreaterThan128InMem =
-      Compat > LangOptions::ClangABI::Ver20 && !T.isPS();
-  CompatInfo.Clang11Compat = Compat <= LangOptions::ClangABI::Ver11 || T.isPS();
-  CompatInfo.ClassifyUnnamedBitFields =
-      Compat > LangOptions::ClangABI::Ver23 && !T.isPS();
+      Compat > LangOptions::ClangABI::Ver20;
+  CompatInfo.Clang11Compat = Compat <= LangOptions::ClangABI::Ver11;
+  CompatInfo.ClassifyUnnamedBitFields = Compat > LangOptions::ClangABI::Ver23;
 }
 
 const llvm::abi::TargetInfo &
@@ -259,7 +246,7 @@ CodeGenModule::getLLVMABITargetInfo(llvm::abi::TypeBuilder &TB) {
     Opts.IsILP32 = T.getArch() == llvm::Triple::aarch64_32;
     Opts.IsCXX = getLangOpts().CPlusPlus;
     Opts.IsMachO = T.isOSBinFormatMachO();
-    Opts.IsAndroidOrOHOS = T.isAndroid() || T.isOHOSFamily();
+    Opts.IsAndroidOrOHOS = T.isAndroid();
     Opts.IsWindowsArm64EC = T.isWindowsArm64EC();
     Opts.IsMicrosoftCXXABI = getTarget().getCXXABI().isMicrosoft();
     Opts.IsBigEndian = !T.isLittleEndian();
@@ -321,14 +308,9 @@ static void checkDataLayoutConsistency(const TargetInfo &Target,
         Target.IntAlign);
   Check("long", llvm::Type::getIntNTy(Context, Target.LongWidth),
         Target.LongAlign);
-  // FIXME: M68k specifies incorrect long long alignment in both LLVM and Clang.
-  if (Triple.getArch() != llvm::Triple::m68k)
-    Check("long long", llvm::Type::getIntNTy(Context, Target.LongLongWidth),
-          Target.LongLongAlign);
-  // FIXME: There are int128 alignment mismatches on multiple targets.
-  if (Target.hasInt128Type() && !Target.getTargetOpts().ForceEnableInt128 &&
-      !Triple.isAMDGPU() && !Triple.isSPIRV() &&
-      Triple.getArch() != llvm::Triple::ve)
+  Check("long long", llvm::Type::getIntNTy(Context, Target.LongLongWidth),
+        Target.LongLongAlign);
+  if (Target.hasInt128Type() && !Target.getTargetOpts().ForceEnableInt128)
     Check("__int128", llvm::Type::getIntNTy(Context, 128), Target.Int128Align);
 
   if (Target.hasFloat16Type())
@@ -457,8 +439,8 @@ CodeGenModule::CodeGenModule(ASTContext &C,
   // If debug info generation is enabled, create the CGDebugInfo object.
   if (CodeGenOpts.getDebugInfo() != llvm::codegenoptions::NoDebugInfo)
     DebugInfo.reset(new CGDebugInfo(*this));
-  else if (getTriple().isOSWindows() || getTriple().isUEFI())
-    // On Windows and UEFI targets, we want to emit compiler info even if debug
+  else if (getTriple().isOSWindows())
+    // On Windows targets, we want to emit compiler info even if debug
     // info is otherwise disabled. Use a temporary CGDebugInfo instance to emit
     // only basic compiler metadata.
     CGDebugInfo(*this);
@@ -532,25 +514,10 @@ void CodeGenModule::createOpenMPRuntime() {
     Diags.Report(diag::err_omp_host_ir_file_not_found)
         << LangOpts.OMPHostIRFile;
 
-  // Select a specialized code generation class based on the target, if any.
-  // If it does not exist use the default implementation.
-  switch (getTriple().getArch()) {
-  case llvm::Triple::nvptx:
-  case llvm::Triple::nvptx64:
-  case llvm::Triple::amdgpu:
-  case llvm::Triple::spirv64:
-    assert(
-        getLangOpts().OpenMPIsTargetDevice &&
-        "OpenMP AMDGPU/NVPTX/SPIRV is only prepared to deal with device code.");
-    OpenMPRuntime.reset(new CGOpenMPRuntimeGPU(*this));
-    break;
-  default:
-    if (LangOpts.OpenMPSimd)
-      OpenMPRuntime.reset(new CGOpenMPSIMDRuntime(*this));
-    else
-      OpenMPRuntime.reset(new CGOpenMPRuntime(*this));
-    break;
-  }
+  if (LangOpts.OpenMPSimd)
+    OpenMPRuntime.reset(new CGOpenMPSIMDRuntime(*this));
+  else
+    OpenMPRuntime.reset(new CGOpenMPRuntime(*this));
 }
 
 void CodeGenModule::createCUDARuntime() {
@@ -639,14 +606,6 @@ static bool checkAliasedGlobal(
     return false;
   }
 
-  if (GV->hasCommonLinkage()) {
-    const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
-    if (Triple.getObjectFormat() == llvm::Triple::XCOFF) {
-      Diags.Report(Location, diag::err_alias_to_common);
-      return false;
-    }
-  }
-
   if (GV->isDeclaration()) {
     Diags.Report(Location, diag::err_alias_to_undefined) << IsIFunc << IsIFunc;
     Diags.Report(Location, diag::note_alias_requires_mangled_name)
@@ -686,26 +645,6 @@ static bool checkAliasedGlobal(
   }
 
   return true;
-}
-
-// Emit a warning if toc-data attribute is requested for global variables that
-// have aliases and remove the toc-data attribute.
-static void checkAliasForTocData(llvm::GlobalVariable *GVar,
-                                 const CodeGenOptions &CodeGenOpts,
-                                 DiagnosticsEngine &Diags,
-                                 SourceLocation Location) {
-  if (GVar->hasAttribute("toc-data")) {
-    auto GVId = GVar->getName();
-    // Is this a global variable specified by the user as local?
-    if ((llvm::binary_search(CodeGenOpts.TocDataVarsUserSpecified, GVId))) {
-      Diags.Report(Location, diag::warn_toc_unsupported_type)
-          << GVId << "the variable has an alias";
-    }
-    llvm::AttributeSet CurrAttributes = GVar->getAttributes();
-    llvm::AttributeSet NewAttributes =
-        CurrAttributes.removeAttribute(GVar->getContext(), "toc-data");
-    GVar->setAttributes(NewAttributes);
-  }
 }
 
 void CodeGenModule::checkAliases() {
@@ -800,11 +739,6 @@ void CodeGenModule::checkAliases() {
       }
     }
 
-    if (getContext().getTargetInfo().getTriple().isOSAIX())
-      if (const llvm::GlobalVariable *GVar =
-              dyn_cast<const llvm::GlobalVariable>(GV))
-        checkAliasForTocData(const_cast<llvm::GlobalVariable *>(GVar),
-                             getCodeGenOpts(), Diags, Location);
 
     llvm::Constant *Aliasee =
         IsIFunc ? cast<llvm::GlobalIFunc>(Alias)->getResolver()
@@ -956,8 +890,6 @@ static void setVisibilityFromDLLStorageClass(const clang::LangOptions &LO,
 static bool isStackProtectorOn(const LangOptions &LangOpts,
                                const llvm::Triple &Triple,
                                clang::LangOptions::StackProtectorMode Mode) {
-  if (Triple.isGPU())
-    return false;
   return LangOpts.getStackProtector() == Mode;
 }
 
@@ -1039,52 +971,6 @@ void CodeGenModule::Release() {
     CodeGenFunction(*this).EmitCfiCheckStub();
   }
   emitAtAvailableLinkGuard();
-  if (Context.getTargetInfo().getTriple().isWasm())
-    EmitMainVoidAlias();
-
-  if (getTriple().isAMDGPU() ||
-      (getTriple().isSPIRV() && getTriple().getVendor() == llvm::Triple::AMD)) {
-    // Emit amdhsa_code_object_version module flag, which is code object version
-    // times 100.
-    if (getTarget().getTargetOpts().CodeObjectVersion !=
-        llvm::CodeObjectVersionKind::COV_None) {
-      getModule().addModuleFlag(llvm::Module::Error,
-                                "amdhsa_code_object_version",
-                                getTarget().getTargetOpts().CodeObjectVersion);
-    }
-
-    // Currently, "-mprintf-kind" option is only supported for HIP
-    if (LangOpts.HIP) {
-      auto *MDStr = llvm::MDString::get(
-          getLLVMContext(), (getTarget().getTargetOpts().AMDGPUPrintfKindVal ==
-                             TargetOptions::AMDGPUPrintfKind::Hostcall)
-                                ? "hostcall"
-                                : "buffered");
-      getModule().addModuleFlag(llvm::Module::Error, "amdgpu_printf_kind",
-                                MDStr);
-    }
-
-    const TargetOptions &TargetOpts = getTarget().getTargetOpts();
-
-    if (TargetOpts.AMDGPUXnackState != TargetOptions::AMDGPUFeatureState::Any) {
-      // TODO: Avoid emitting the xnack flag on targets which do not support
-      // xnack configuration.
-      getModule().addModuleFlag(
-          llvm::Module::Error, "amdgpu.xnack",
-          llvm::ConstantInt::get(
-              Int32Ty, TargetOpts.AMDGPUXnackState ==
-                           TargetOptions::AMDGPUFeatureState::Enabled));
-    }
-
-    if (TargetOpts.AMDGPUSramEccState !=
-        TargetOptions::AMDGPUFeatureState::Any) {
-      getModule().addModuleFlag(
-          llvm::Module::Error, "amdgpu.sramecc",
-          llvm::ConstantInt::get(
-              Int32Ty, TargetOpts.AMDGPUSramEccState ==
-                           TargetOptions::AMDGPUFeatureState::Enabled));
-    }
-  }
 
   // Emit a global array containing all external kernels or device variables
   // used by host functions and mark it as used for CUDA/HIP. This is necessary
@@ -1214,7 +1100,7 @@ void CodeGenModule::Release() {
                               "StrictVTablePointersRequirement",
                               llvm::MDNode::get(VMContext, Ops));
   }
-  if (getModuleDebugInfo() || getTriple().isOSWindows() || getTriple().isUEFI())
+  if (getModuleDebugInfo() || getTriple().isOSWindows())
     // We support a single version in the linked module. The LLVM
     // parser will drop debug info with a different version number
     // (and warn about it, too).
@@ -1289,53 +1175,7 @@ void CodeGenModule::Release() {
   if (CodeGenOpts.getDebuggerTuning() != llvm::DebuggerKind::Default)
     getModule().setDebuggerTuning(CodeGenOpts.getDebuggerTuning());
 
-  if (getTriple().isOSzOS()) {
-    getModule().addModuleFlag(llvm::Module::Warning,
-                              "zos_product_major_version",
-                              uint32_t(CLANG_VERSION_MAJOR));
-    getModule().addModuleFlag(llvm::Module::Warning,
-                              "zos_product_minor_version",
-                              uint32_t(CLANG_VERSION_MINOR));
-    getModule().addModuleFlag(llvm::Module::Warning, "zos_product_patchlevel",
-                              uint32_t(CLANG_VERSION_PATCHLEVEL));
-    std::string ProductId = getClangVendor() + "clang";
-    getModule().addModuleFlag(llvm::Module::Error, "zos_product_id",
-                              llvm::MDString::get(VMContext, ProductId));
-
-    // Record the language because we need it for the PPA2.
-    StringRef lang_str = languageToString(
-        LangStandard::getLangStandardForKind(LangOpts.LangStd).Language);
-    getModule().addModuleFlag(llvm::Module::Error, "zos_cu_language",
-                              llvm::MDString::get(VMContext, lang_str));
-
-    time_t TT = PreprocessorOpts.SourceDateEpoch
-                    ? *PreprocessorOpts.SourceDateEpoch
-                    : std::time(nullptr);
-    getModule().addModuleFlag(llvm::Module::Max, "zos_translation_time",
-                              static_cast<uint64_t>(TT));
-
-    // Multiple modes will be supported here.
-    getModule().addModuleFlag(llvm::Module::Error, "zos_le_char_mode",
-                              llvm::MDString::get(VMContext, "ascii"));
-  }
-
   llvm::Triple T = Context.getTargetInfo().getTriple();
-
-  // TODO: This should probably be just generally emitted for non-empty ABI
-  // names. Other targets have no apparent need for the ABI name, but set a
-  // non-empty value.
-  if (StringRef ABIStr = Target.getABI();
-      !ABIStr.empty() && (T.isARM() || T.isThumb() || T.isRISCV() ||
-                          T.isPPC() || T.isLoongArch() || T.isWasm())) {
-    getModule().addModuleFlag(llvm::Module::Error, "target-abi",
-                              llvm::MDString::get(VMContext, ABIStr));
-  }
-
-  if (T.isARM() || T.isThumb()) {
-    // The minimum width of an enum in bytes
-    uint32_t EnumWidth = Context.getLangOpts().ShortEnums ? 1 : 4;
-    getModule().addModuleFlag(llvm::Module::Error, "min_enum_size", EnumWidth);
-  }
 
   if (CodeGenOpts.SanitizeCfiCrossDso) {
     // Indicate that we want cross-DSO control flow integrity checks.
@@ -1400,7 +1240,7 @@ void CodeGenModule::Release() {
   if (CodeGenOpts.IndirectBranchCSPrefix)
     getModule().addModuleFlag(llvm::Module::Override, "indirect_branch_cs_prefix", 1);
 
-  if (T.isARM() || T.isThumb() || T.isAArch64()) {
+  if (T.isAArch64()) {
     // Previously 1 is used and meant for the backed to derive the function
     // attribute form it. 2 now means function attributes already set for all
     // functions in this module, so no need to propagate those from the module
@@ -1519,37 +1359,6 @@ void CodeGenModule::Release() {
           llvm::Module::Error, "aarch64-elf-pauthabi-version", PAuthABIVersion);
     }
   }
-  if ((T.isARM() || T.isThumb()) && getTriple().isTargetAEABI() &&
-      getTriple().isOSBinFormatELF()) {
-    uint32_t TagVal = 0;
-    llvm::Module::ModFlagBehavior DenormalTagBehavior = llvm::Module::Max;
-    if (getCodeGenOpts().FPDenormalMode ==
-        llvm::DenormalMode::getPositiveZero()) {
-      TagVal = llvm::ARMBuildAttrs::PositiveZero;
-    } else if (getCodeGenOpts().FPDenormalMode ==
-               llvm::DenormalMode::getIEEE()) {
-      TagVal = llvm::ARMBuildAttrs::IEEEDenormals;
-      DenormalTagBehavior = llvm::Module::Override;
-    } else if (getCodeGenOpts().FPDenormalMode ==
-               llvm::DenormalMode::getPreserveSign()) {
-      TagVal = llvm::ARMBuildAttrs::PreserveFPSign;
-    }
-    getModule().addModuleFlag(DenormalTagBehavior, "arm-eabi-fp-denormal",
-                              TagVal);
-
-    if (getLangOpts().getDefaultExceptionMode() !=
-        LangOptions::FPExceptionModeKind::FPE_Ignore)
-      getModule().addModuleFlag(llvm::Module::Min, "arm-eabi-fp-exceptions",
-                                llvm::ARMBuildAttrs::Allowed);
-
-    if (getLangOpts().NoHonorNaNs && getLangOpts().NoHonorInfs)
-      TagVal = llvm::ARMBuildAttrs::AllowIEEENormal;
-    else
-      TagVal = llvm::ARMBuildAttrs::AllowIEEE754;
-    getModule().addModuleFlag(llvm::Module::Min, "arm-eabi-fp-number-model",
-                              TagVal);
-  }
-
   if (CodeGenOpts.StackClashProtector)
     getModule().addModuleFlag(
         llvm::Module::Override, "probe-stack",
@@ -1558,15 +1367,6 @@ void CodeGenModule::Release() {
   if (CodeGenOpts.StackProbeSize && CodeGenOpts.StackProbeSize != 4096)
     getModule().addModuleFlag(llvm::Module::Min, "stack-probe-size",
                               CodeGenOpts.StackProbeSize);
-
-  if (LangOpts.CUDAIsDevice && getTriple().isNVPTX()) {
-    // Indicate whether __nvvm_reflect should be configured to flush denormal
-    // floating point values to 0.  (This corresponds to its "__CUDA_FTZ"
-    // property.)
-    getModule().addModuleFlag(llvm::Module::Override, "nvvm-reflect-ftz",
-                              CodeGenOpts.FP32DenormalMode.Output !=
-                                  llvm::DenormalMode::IEEE);
-  }
 
   if (LangOpts.EHAsynch)
     getModule().addModuleFlag(llvm::Module::Warning, "eh-asynch", 1);
@@ -1602,27 +1402,9 @@ void CodeGenModule::Release() {
     getModule().addModuleFlag(llvm::Module::Max, "openmp-device",
                               LangOpts.OpenMP);
 
-  // Emit OpenCL specific module metadata: OpenCL/SPIR version.
-  if (LangOpts.OpenCL || (LangOpts.CUDAIsDevice && getTriple().isSPIRV())) {
+  // Emit OpenCL specific module metadata: OpenCL version.
+  if (LangOpts.OpenCL)
     EmitOpenCLMetadata();
-    // Emit SPIR version.
-    if (getTriple().isSPIR()) {
-      // SPIR v2.0 s2.12 - The SPIR version used by the module is stored in the
-      // opencl.spir.version named metadata.
-      // C++ for OpenCL has a distinct mapping for version compatibility with
-      // OpenCL.
-      auto Version = LangOpts.getOpenCLCompatibleVersion();
-      llvm::Metadata *SPIRVerElts[] = {
-          llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
-              Int32Ty, Version / 100)),
-          llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
-              Int32Ty, (Version / 100 > 1) ? 0 : 2))};
-      llvm::NamedMDNode *SPIRVerMD =
-          TheModule.getOrInsertNamedMetadata("opencl.spir.version");
-      llvm::LLVMContext &Ctx = TheModule.getContext();
-      SPIRVerMD->addOperand(llvm::MDNode::get(Ctx, SPIRVerElts));
-    }
-  }
 
   if (uint32_t PLevel = Context.getLangOpts().PICLevel) {
     assert(PLevel < 3 && "Invalid PIC Level");
@@ -1739,44 +1521,6 @@ void CodeGenModule::Release() {
   // before anything that might act on these.
   setVisibilityFromDLLStorageClass(LangOpts, getModule());
 
-  // Check the tail call symbols are truly undefined.
-  if (!MustTailCallUndefinedGlobals.empty()) {
-    if (getTriple().isPPC()) {
-      for (auto &I : MustTailCallUndefinedGlobals) {
-        if (!I.first->isDefined())
-          getDiags().Report(I.second, diag::err_ppc_impossible_musttail) << 2;
-        else {
-          StringRef MangledName = getMangledName(GlobalDecl(I.first));
-          llvm::GlobalValue *Entry = GetGlobalValue(MangledName);
-          if (!Entry || Entry->isWeakForLinker() ||
-              Entry->isDeclarationForLinker())
-            getDiags().Report(I.second, diag::err_ppc_impossible_musttail) << 2;
-        }
-      }
-    } else if (getTriple().isMIPS()) {
-      for (auto &I : MustTailCallUndefinedGlobals) {
-        const FunctionDecl *FD = I.first;
-        StringRef MangledName = getMangledName(GlobalDecl(FD));
-        llvm::GlobalValue *Entry = GetGlobalValue(MangledName);
-
-        if (!Entry)
-          continue;
-
-        bool CalleeIsLocal;
-        if (Entry->isDeclarationForLinker()) {
-          // For declarations, only visibility can indicate locality.
-          CalleeIsLocal =
-              Entry->hasHiddenVisibility() || Entry->hasProtectedVisibility();
-        } else {
-          CalleeIsLocal = Entry->isDSOLocal();
-        }
-
-        if (!CalleeIsLocal)
-          getDiags().Report(I.second, diag::err_mips_impossible_musttail) << 1;
-      }
-    }
-  }
-
   // Emit `!llvm.errno.tbaa`, a module-level metadata that specifies the TBAA
   // for an int access. This allows LLVM to reason about what memory can be
   // accessed by certain library calls that only touch errno.
@@ -1830,11 +1574,6 @@ void CodeGenModule::EmitOpenCLMetadata() {
 
 void CodeGenModule::EmitBackendOptionsMetadata(
     const CodeGenOptions &CodeGenOpts) {
-  if (getTriple().isRISCV()) {
-    getModule().addModuleFlag(llvm::Module::Min, "SmallDataLimit",
-                              CodeGenOpts.SmallDataLimit);
-  }
-
   // Set AllocToken configuration for backend pipeline.
   if (LangOpts.AllocTokenMode) {
     StringRef S = llvm::getAllocTokenModeAsString(*LangOpts.AllocTokenMode);
@@ -2123,10 +1862,6 @@ static bool shouldAssumeDSOLocal(const CodeGenModule &CGM,
   // 0 if it turns out the symbol is undefined. While this is ABI and relocation
   // depended, it seems worth it to handle it here.
   if (RM == llvm::Reloc::PIC_ && GV->hasExternalWeakLinkage())
-    return false;
-
-  // PowerPC64 prefers TOC indirection to avoid copy relocations.
-  if (TT.isPPC64())
     return false;
 
   if (CGOpts.DirectAccessExternalData) {
@@ -2532,8 +2267,7 @@ void CodeGenModule::AddGlobalCtor(llvm::Function *Ctor, int Priority,
 /// when the module is unloaded.
 void CodeGenModule::AddGlobalDtor(llvm::Function *Dtor, int Priority,
                                   bool IsDtorAttrFunc) {
-  if (CodeGenOpts.RegisterGlobalDtorsWithAtExit &&
-      (!getContext().getTargetInfo().getTriple().isOSAIX() || IsDtorAttrFunc)) {
+  if (CodeGenOpts.RegisterGlobalDtorsWithAtExit) {
     DtorsUsingAtExit[Priority].push_back(Dtor);
     return;
   }
@@ -3136,24 +2870,6 @@ void CodeGenModule::SetCommonAttributes(GlobalDecl GD, llvm::GlobalValue *GV) {
         addUsedOrCompilerUsedGlobal(GV);
 }
 
-/// Get the feature delta from the default feature map for the given target CPU.
-static std::vector<std::string>
-getFeatureDeltaFromDefault(const CodeGenModule &CGM, StringRef TargetCPU,
-                           llvm::StringMap<bool> &FeatureMap) {
-  llvm::StringMap<bool> DefaultFeatureMap;
-  CGM.getTarget().initFeatureMap(
-      DefaultFeatureMap, CGM.getContext().getDiagnostics(), TargetCPU, {});
-
-  std::vector<std::string> Delta;
-  for (const auto &[K, V] : FeatureMap) {
-    auto DefaultIt = DefaultFeatureMap.find(K);
-    if (DefaultIt == DefaultFeatureMap.end() || DefaultIt->getValue() != V)
-      Delta.push_back((V ? "+" : "-") + K.str());
-  }
-
-  return Delta;
-}
-
 bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
                                                 llvm::AttrBuilder &Attrs,
                                                 bool SetTargetFeatures) {
@@ -3180,7 +2896,7 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
     // get and parse the target/target_clones attribute so we can
     // get the cpu for the function.
     StringRef FeatureStr = TD ? TD->getFeaturesStr() : StringRef();
-    if (TC && (getTriple().isOSAIX() || getTriple().isX86()))
+    if (TC && getTriple().isX86())
       FeatureStr = TC->getFeatureStr(GD.getMultiVersionIndex());
     if (!FeatureStr.empty()) {
       ParsedTargetAttr ParsedAttr = Target.parseTargetAttr(FeatureStr);
@@ -3200,38 +2916,14 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
       TuneCPU = SD->getCPUName(GD.getMultiVersionIndex())->getName();
     }
 
-    // For AMDGPU, only emit delta features (features that differ from the
-    // target CPU's defaults). Other targets might want to follow a similar
-    // pattern.
-    if (getTarget().getTriple().isAMDGPU()) {
-      Features = getFeatureDeltaFromDefault(*this, TargetCPU, FeatureMap);
-    } else {
-      // Produce the canonical string for this set of features.
-      for (const llvm::StringMap<bool>::value_type &Entry : FeatureMap)
-        Features.push_back((Entry.getValue() ? "+" : "-") +
-                           Entry.getKey().str());
-    }
+    // Produce the canonical string for this set of features.
+    for (const llvm::StringMap<bool>::value_type &Entry : FeatureMap)
+      Features.push_back((Entry.getValue() ? "+" : "-") +
+                         Entry.getKey().str());
   } else {
     // Otherwise just add the existing target cpu and target features to the
     // function.
-    if (SetTargetFeatures && getTarget().getTriple().isAMDGPU()) {
-      llvm::StringMap<bool> FeatureMap;
-      if (FD) {
-        getContext().getFunctionFeatureMap(FeatureMap, GD);
-      } else {
-        getTarget().initFeatureMap(FeatureMap, getContext().getDiagnostics(),
-                                   TargetCPU,
-                                   getTarget().getTargetOpts().Features);
-      }
-      Features = getFeatureDeltaFromDefault(*this, TargetCPU, FeatureMap);
-    } else if (getTarget().getTriple().isSPIRV() &&
-               getTarget().getTriple().getVendor() == llvm::Triple::AMD) {
-      // The AMDGCN-flavored SPIR-V target unions every GPU's features so it can
-      // report all builtins as supported, but that union is meaningless in the
-      // emitted IR.
-    } else {
-      Features = getTarget().getTargetOpts().Features;
-    }
+    Features = getTarget().getTargetOpts().Features;
   }
 
   if (!TargetCPU.empty()) {
@@ -3628,9 +3320,6 @@ void CodeGenModule::AddDependentLib(StringRef Lib) {
 /// pragmas in the same TU are ignored with a warning at the parse level.
 void CodeGenModule::ProcessPragmaCommentCopyright(StringRef Comment,
                                                   bool isFromASTFile) {
-  assert(getTriple().isOSAIX() &&
-         "pragma comment copyright is supported only when targeting AIX");
-
   // Interaction with C++20 Modules and PCH:
   // When a module interface unit containing a copyright pragma is imported,
   // Clang deserializes the PragmaCommentDecl from the precompiled module file
@@ -4785,7 +4474,7 @@ getFMVPriority(const TargetInfo &TI,
 static llvm::GlobalValue::LinkageTypes
 getMultiversionLinkage(CodeGenModule &CGM, GlobalDecl GD) {
   const FunctionDecl *FD = cast<FunctionDecl>(GD.getDecl());
-  if (FD->getFormalLinkage() == Linkage::Internal || CGM.getTriple().isOSAIX())
+  if (FD->getFormalLinkage() == Linkage::Internal)
     return llvm::GlobalValue::InternalLinkage;
   return llvm::GlobalValue::WeakODRLinkage;
 }
@@ -4871,8 +4560,7 @@ void CodeGenModule::emitMultiVersionFunctions() {
     if (auto *IFunc = dyn_cast<llvm::GlobalIFunc>(ResolverConstant)) {
       ResolverConstant = IFunc->getResolver();
       if (FD->isTargetClonesMultiVersion() &&
-          !getTarget().getTriple().isAArch64() &&
-          !getTarget().getTriple().isOSAIX()) {
+          !getTarget().getTriple().isAArch64()) {
         std::string MangledName = getMangledNameImpl(
             *this, GD, FD, /*OmitMultiVersionMangling=*/true);
         if (!GetGlobalValue(MangledName + ".ifunc")) {
@@ -5173,10 +4861,7 @@ llvm::Constant *CodeGenModule::GetOrCreateMultiVersionResolver(GlobalDecl GD) {
         MangledName + ".resolver", ResolverType, GlobalDecl{},
         /*ForVTable=*/false);
 
-    // on AIX, the FMV is ignored on a declaration, and so we don't need the
-    // ifunc, which is only generated on FMV definitions, to be weak.
-    auto Linkage = getTriple().isOSAIX() ? getFunctionLinkage(GD)
-                                         : getMultiversionLinkage(*this, GD);
+    auto Linkage = getMultiversionLinkage(*this, GD);
 
     llvm::GlobalIFunc *GIF = llvm::GlobalIFunc::create(DeclTy, AS, Linkage, "",
                                                        Resolver, &getModule());
@@ -5276,15 +4961,6 @@ llvm::Constant *CodeGenModule::GetOrCreateLLVMFunction(
         // without FMV mangling (it may or may not be replaced later).
         if (getTarget().getTriple().isAArch64()) {
           AddDeferredMultiVersionResolverToEmit(GD);
-          NameWithoutMultiVersionMangling = getMangledNameImpl(
-              *this, GD, FD, /*OmitMultiVersionMangling=*/true);
-        }
-        // On AIX, a declared (but not defined) FMV shall be treated like a
-        // regular non-FMV function. If a definition is later seen, then
-        // GetOrCreateMultiVersionResolver will get called (when processing said
-        // definition) which will replace the IR declaration we're creating here
-        // with the FMV ifunc (see replaceDeclarationWith).
-        else if (getTriple().isOSAIX() && !FD->isDefined()) {
           NameWithoutMultiVersionMangling = getMangledNameImpl(
               *this, GD, FD, /*OmitMultiVersionMangling=*/true);
         } else
@@ -5742,13 +5418,6 @@ CodeGenModule::GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty,
       if (const SectionAttr *SA = D->getAttr<SectionAttr>())
         GV->setSection(SA->getName());
     }
-
-    // Handle XCore specific ABI requirements.
-    if (getTriple().getArch() == llvm::Triple::xcore &&
-        D->getLanguageLinkage() == CLanguageLinkage &&
-        D->getType().isConstant(Context) &&
-        isExternallyVisible(D->getLinkageAndVisibility().getLinkage()))
-      GV->setSection(".cp.rodata");
 
     // Handle code model attribute
     if (const auto *CMA = D->getAttr<CodeModelAttr>())
@@ -6607,9 +6276,6 @@ void CodeGenModule::EmitGlobalFunctionDefinition(GlobalDecl GD,
   auto *Fn = cast<llvm::Function>(GV);
   setFunctionLinkage(GD, Fn);
 
-  if (getTriple().isOSAIX() && D->isTargetClonesMultiVersion())
-    Fn->setLinkage(llvm::GlobalValue::InternalLinkage);
-
   // FIXME: this is redundant with part of setFunctionDefinitionAttributes
   setGVProperties(Fn, GD);
 
@@ -7045,14 +6711,8 @@ CodeGenModule::GetAddrOfConstantCFString(const StringLiteral *Literal) {
   switch (Triple.getObjectFormat()) {
   case llvm::Triple::UnknownObjectFormat:
     llvm_unreachable("unknown file format");
-  case llvm::Triple::DXContainer:
-  case llvm::Triple::GOFF:
-  case llvm::Triple::SPIRV:
-  case llvm::Triple::XCOFF:
-    llvm_unreachable("unimplemented");
   case llvm::Triple::COFF:
   case llvm::Triple::ELF:
-  case llvm::Triple::Wasm:
     GV->setSection("cfstring");
     break;
   case llvm::Triple::MachO:
@@ -7858,19 +7518,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     // function. Need to recode Decl::Kind to do that easily.
     assert(isa<TypeDecl>(D) && "Unsupported decl kind");
     break;
-  }
-}
-
-void CodeGenModule::EmitMainVoidAlias() {
-  // In order to transition away from "__original_main" gracefully, emit an
-  // alias for "main" in the no-argument case so that libc can detect when
-  // new-style no-argument main is in used.
-  if (llvm::Function *F = getModule().getFunction("main")) {
-    if (!F->isDeclaration() && F->arg_size() == 0 && !F->isVarArg() &&
-        F->getReturnType()->isIntegerTy(Context.getTargetInfo().getIntWidth())) {
-      auto *GA = llvm::GlobalAlias::create("__main_void", F);
-      GA->setVisibility(llvm::GlobalValue::HiddenVisibility);
-    }
   }
 }
 

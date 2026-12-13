@@ -1622,10 +1622,6 @@ getMachoVersionMinLoadCommandType(const Triple &Target) {
     assert(!Target.isMacCatalystEnvironment() &&
            "mac Catalyst should use LC_BUILD_VERSION");
     return MCVM_IOSVersionMin;
-  case Triple::TvOS:
-    return MCVM_TvOSVersionMin;
-  case Triple::WatchOS:
-    return MCVM_WatchOSVersionMin;
   default:
     break;
   }
@@ -1643,15 +1639,6 @@ static VersionTuple getMachoBuildVersionSupportedOS(const Triple &Target) {
     if (Target.isMacCatalystEnvironment())
       return VersionTuple();
     [[fallthrough]];
-  case Triple::TvOS:
-    return VersionTuple(12);
-  case Triple::WatchOS:
-    return VersionTuple(5);
-  case Triple::DriverKit:
-  case Triple::BridgeOS:
-  case Triple::XROS:
-    // DriverKit/BridgeOS/XROS always use the build version load command.
-    return VersionTuple();
   default:
     break;
   }
@@ -1670,19 +1657,6 @@ getMachoBuildVersionPlatformType(const Triple &Target) {
       return MachO::PLATFORM_MACCATALYST;
     return Target.isSimulatorEnvironment() ? MachO::PLATFORM_IOSSIMULATOR
                                            : MachO::PLATFORM_IOS;
-  case Triple::TvOS:
-    return Target.isSimulatorEnvironment() ? MachO::PLATFORM_TVOSSIMULATOR
-                                           : MachO::PLATFORM_TVOS;
-  case Triple::WatchOS:
-    return Target.isSimulatorEnvironment() ? MachO::PLATFORM_WATCHOSSIMULATOR
-                                           : MachO::PLATFORM_WATCHOS;
-  case Triple::DriverKit:
-    return MachO::PLATFORM_DRIVERKIT;
-  case Triple::XROS:
-    return Target.isSimulatorEnvironment() ? MachO::PLATFORM_XROS_SIMULATOR
-                                           : MachO::PLATFORM_XROS;
-  case Triple::BridgeOS:
-    return MachO::PLATFORM_BRIDGEOS;
   default:
     break;
   }
@@ -1706,18 +1680,7 @@ void MCStreamer::emitVersionForTarget(
     Target.getMacOSXVersion(Version);
     break;
   case Triple::IOS:
-  case Triple::TvOS:
     Version = Target.getiOSVersion();
-    break;
-  case Triple::WatchOS:
-    Version = Target.getWatchOSVersion();
-    break;
-  case Triple::DriverKit:
-    Version = Target.getDriverKitVersion();
-    break;
-  case Triple::XROS:
-  case Triple::BridgeOS:
-    Version = Target.getOSVersion();
     break;
   default:
     llvm_unreachable("unexpected OS type");

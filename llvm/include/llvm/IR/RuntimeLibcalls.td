@@ -16,10 +16,8 @@ class DuplicateLibcallImplWithPrefix<RuntimeLibcallImpl Impl, string prefix>
     : RuntimeLibcallImpl<Impl.Provides, prefix#Impl.LibCallFuncName>;
 
 def IsOSDarwin : LibcallPredicate<[{TT.isOSDarwin()}]>;
-def IsOSOpenBSD : LibcallPredicate<[{TT.isOSOpenBSD()}]>;
 def IsOSWindows : LibcallPredicate<[{TT.isOSWindows()}]>;
 def IsOSMSVCRT : LibcallPredicate<[{TT.isOSMSVCRT()}]>;
-def IsPS : LibcallPredicate<[{TT.isPS()}]>;
 def IsMacOSX : LibcallPredicate<[{TT.isMacOSX()}]>;
 
 def IsWindowsMSVCEnv : LibcallPredicate<[{TT.isWindowsMSVCEnvironment()}]>;
@@ -29,17 +27,11 @@ def IsWindowsArm64EC : LibcallPredicate<[{TT.isWindowsArm64EC()}]>;
 
 def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
-def IsOSFuchsia : LibcallPredicate<[{TT.isOSFuchsia()}]>;
 
 
 def IsAArch64 : LibcallPredicate<[{TT.isAArch64()}]>;
 def IsIsiOS : LibcallPredicate<[{TT.isiOS()}]>;
 def IsIOS : LibcallPredicate<[{TT.getOS() == Triple::IOS}]>;
-def IsTvOS : LibcallPredicate<[{TT.isTvOS()}]>;
-def IsWatchOS : LibcallPredicate<[{TT.isWatchOS()}]>;
-def IsDriverKit : LibcallPredicate<[{TT.isDriverKit()}]>;
-def IsXROS : LibcallPredicate<[{TT.isXROS()}]>;
-def IsBridgeOS : LibcallPredicate<[{TT.getOS() == Triple::BridgeOS}]>;
 
 class MacOSXVersionAtLeast<int major, int minor>
   : LibcallPredicate<[{!TT.isMacOSXVersionLT(}] # !cast<string>(major)
@@ -47,9 +39,6 @@ class MacOSXVersionAtLeast<int major, int minor>
 class OSVersionAtLeast<int major, int minor>
   : LibcallPredicate<[{!TT.isOSVersionLT(}] # !cast<string>(major)
                      # [{, }] # !cast<string>(minor) # [{)}]>;
-
-
-// A numbered EABI (4/5) rather than GNU, i.e. not GNU/Musl AEABI.
 
 // The format of the C `long double` type, which selects the type of
 // the `l`-suffixed libm/compiler-rt entries. At most one holds for a
@@ -59,39 +48,20 @@ def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 def IsLongDoublePPCF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::PPCDoubleDouble}]>;
 
-def IsARM : LibcallPredicate<[{TT.isARM()}]>;
-def IsThumb : LibcallPredicate<[{TT.isThumb()}]>;
-def IsHexagon : LibcallPredicate<[{TT.getArch() == Triple::hexagon}]>;
 
-def IsPPC : LibcallPredicate<[{TT.isPPC()}]>;
 
-def IsRISCV : LibcallPredicate<[{TT.isRISCV()}]>;
-def IsSPARC : LibcallPredicate<[{TT.isSPARC()}]>;
 
 def IsX86_32 : LibcallPredicate<[{TT.getArch() == Triple::x86}]>;
 def IsX86_64 : LibcallPredicate<[{TT.getArch() == Triple::x86_64}]>;
 def IsX86 : LibcallPredicate<[{TT.isX86()}]>;
-def IsXCore : LibcallPredicate<[{TT.getArch() == Triple::xcore}]>;
 
-def IsOSzOS : LibcallPredicate<[{TT.isOSzOS()}]>;
-def IsSystemZ : LibcallPredicate<[{TT.isSystemZ()}]>;
 def IsArch64Bit : LibcallPredicate<[{TT.isArch64Bit()}]>;
 
 def IsOSCygMing : LibcallPredicate<[{TT.isOSCygMing()}]>;
-def IsOSWindowsOrUEFI : LibcallPredicate<[{TT.isOSWindowsOrUEFI()}]>;
 
-def IsMIPS : LibcallPredicate<[{TT.isMIPS()}]>;
-def IsLoongArch : LibcallPredicate<[{TT.isLoongArch()}]>;
-def IsVE : LibcallPredicate<[{TT.isVE()}]>;
-def IsBPF : LibcallPredicate<[{TT.isBPF()}]>;
-def IsArchCSKY : LibcallPredicate<[{TT.getArch() == Triple::csky}]>;
-def IsArchArc : LibcallPredicate<[{TT.getArch() == Triple::arc}]>;
-def IsArchM68k : LibcallPredicate<[{TT.getArch() == Triple::m68k}]>;
-def IsArchXtensa : LibcallPredicate<[{TT.getArch() == Triple::xtensa}]>;
 
 /// Libcall Predicates
 def isOSDarwin : RuntimeLibcallAvailability<(all_of IsOSDarwin)>;
-def isOSOpenBSD : RuntimeLibcallAvailability<(all_of IsOSOpenBSD)>;
 
 // The i128 helpers apply on 64-bit targets.
 def isArch64Bit : RuntimeLibcallAvailability<(all_of IsArch64Bit)>;
@@ -110,16 +80,15 @@ def isLongDoubleWide : RuntimeLibcallAvailability<
 // The l-suffixed sincos exists only when hasSinCos and the long double type
 // matches the width.
 def isLongDoubleX87AndHasSinCos : RuntimeLibcallAvailability<
-  (all_of IsLongDoubleX87, (any_of IsGNUEnv, IsOSFuchsia, IsAndroid))>;
+  (all_of IsLongDoubleX87, (any_of IsGNUEnv, IsAndroid))>;
 def isLongDoubleF128AndHasSinCos : RuntimeLibcallAvailability<
-  (all_of IsLongDoubleF128, (any_of IsGNUEnv, IsOSFuchsia, IsAndroid))>;
+  (all_of IsLongDoubleF128, (any_of IsGNUEnv, IsAndroid))>;
 def isLongDoubleWideAndHasSinCos : RuntimeLibcallAvailability<
   (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
-          (any_of IsGNUEnv, IsOSFuchsia, IsAndroid))>;
+          (any_of IsGNUEnv, IsAndroid))>;
 
 def isOSWindows : RuntimeLibcallAvailability<(all_of IsOSWindows)>;
 def isNotOSMSVCRT : RuntimeLibcallAvailability<(not IsOSMSVCRT)>;
-def isPS : RuntimeLibcallAvailability<(all_of IsPS)>;
 def isMacOSX : RuntimeLibcallAvailability<(all_of IsMacOSX)>;
 def isNotOSWindowsOrIsCygwinMinGW
   : RuntimeLibcallAvailability<(any_of (not IsOSWindows), IsOSCygMing)>;
@@ -129,13 +98,11 @@ def isWindowsMSVCEnvironment
 
 
 
-def isNotPS : RuntimeLibcallAvailability<(not IsPS)>;
 
 // OpenBSD uses __guard_local. AIX uses __ssp_canary_word, MSVC/Windows
 // Itanium uses __security_cookie
 def hasStackChkFail : RuntimeLibcallAvailability<
-  (all_of (not IsOSOpenBSD), (not IsWindowsMSVCEnv),
-          (not IsWindowsItaniumEnv))>;
+  (all_of (not IsWindowsMSVCEnv), (not IsWindowsItaniumEnv))>;
 
 def isWindowsMSVCOrItaniumEnvironment
   : RuntimeLibcallAvailability<(any_of IsWindowsMSVCEnv, IsWindowsItaniumEnv)>;
@@ -151,23 +118,18 @@ def darwinHasSinCosStret : RuntimeLibcallAvailability<
 
 def darwinHasExp10 : RuntimeLibcallAvailability<
   (any_of (all_of IsMacOSX, MacOSXVersionAtLeast<10, 9>),
-          (all_of IsIOS, OSVersionAtLeast<7, 0>),
-          IsDriverKit, IsTvOS, IsWatchOS, IsXROS, IsBridgeOS)>;
+          (all_of IsIOS, OSVersionAtLeast<7, 0>))>;
 
 // memset_pattern{4,8,16} is only available on iOS 3.0 and Mac OS X
 // 10.5 and later. All versions of watchOS support it.
 def darwinHasMemsetPattern : RuntimeLibcallAvailability<
   (any_of (all_of IsMacOSX, MacOSXVersionAtLeast<10, 5>),
-          (all_of IsIsiOS, OSVersionAtLeast<3, 0>),
-          IsWatchOS)>;
+          (all_of IsIsiOS, OSVersionAtLeast<3, 0>))>;
 
 def hasExp10 : RuntimeLibcallAvailability<(not IsOSDarwin)>;
 
 def hasSinCos
-  : RuntimeLibcallAvailability<(any_of IsGNUEnv, IsOSFuchsia, IsAndroid)>;
-
-def hasSinCos_f32_f64
-  : RuntimeLibcallAvailability<(any_of IsGNUEnv, IsOSFuchsia, IsAndroid, IsPS)>;
+  : RuntimeLibcallAvailability<(any_of IsGNUEnv, IsAndroid)>;
 
 def IsExceptionModelNone
   : LibcallPredicate<[{ExceptionModel == ExceptionHandling::None}]>;
@@ -2122,16 +2084,12 @@ defvar SecurityCheckCookieIfWinMSVC =
     LibcallImpls<(add __security_check_cookie, __security_cookie),
                  isWindowsMSVCOrItaniumEnvironment>;
 
-// The Windows CRT security cookie and stack probes are part of libc. UEFI
-// follows the Windows ARM64 ABI and uses the same stack probe helper.
+// The Windows CRT security cookie and stack probes are part of libc.
 def isWindowsAArch64NotArm64EC : RuntimeLibcallAvailability<
-  (all_of IsOSWindowsOrUEFI, IsAArch64, (not IsWindowsArm64EC))>;
-def isWindowsARM : RuntimeLibcallAvailability<
-  (all_of IsOSWindows, (any_of IsARM, IsThumb))>;
+  (all_of IsOSWindows, IsAArch64, (not IsWindowsArm64EC))>;
 def WindowsCRTLibc : LibcallLibrary<"libc", (add SecurityCheckCookieIfWinMSVC)>;
 def WindowsCRTLibcAArch64 : LibcallLibrary<"libc",
   (add __chkstk), isWindowsAArch64NotArm64EC>;
-def WindowsCRTLibcARM : LibcallLibrary<"libc", (add __chkstk), isWindowsARM>;
 
 defvar LibmHasSincoslF128 =
     LibcallImpls<(add sincosl), isLongDoubleF128AndHasSinCos>;
@@ -2145,22 +2103,15 @@ defvar LibmHasLdexpF32 = LibcallImpls<(add ldexpf), isNotOSWindowsOrIsCygwinMinG
 defvar has__stack_chk_fail = LibcallImpls<(add __stack_chk_fail), hasStackChkFail>;
 defvar has__stack_chk_guard =
     LibcallImpls<(add __stack_chk_guard), hasStackChkFail>;
-defvar has__stack_smash_handler = LibcallImpls<(add __stack_smash_handler), isOSOpenBSD>;
-defvar has___guard_local = LibcallImpls<(add __guard_local), isOSOpenBSD>;
-
-defvar DefaultStackProtector = (add has__stack_chk_fail, has__stack_chk_guard,
-    has__stack_smash_handler, has___guard_local);
+defvar DefaultStackProtector = (add has__stack_chk_fail, has__stack_chk_guard);
 
 // The SafeStack runtime globals live in compiler-rt and apply only to targets
 // supporting the SafeStack pass. __safestack_pointer_address is further limited
 // to Android.
-def isSafeStackArch : RuntimeLibcallAvailability<(any_of
-    IsAArch64, IsARM, IsThumb, IsHexagon, IsRISCV, IsSPARC, IsX86,
-    IsMIPS, IsLoongArch, IsVE, IsBPF, IsArchCSKY, IsArchArc, IsArchM68k,
-    IsArchXtensa, (all_of IsSystemZ, (not IsOSzOS)))>;
+def isSafeStackArch : RuntimeLibcallAvailability<(any_of IsAArch64, IsX86)>;
 
 def isSafeStackPointerAddress : RuntimeLibcallAvailability<
-    (all_of (any_of IsAArch64, IsARM, IsThumb, IsX86), IsAndroid)>;
+    (all_of (any_of IsAArch64, IsX86), IsAndroid)>;
 
 def SafeStackRuntime : LibcallLibrary<"compiler-rt",
   (add __safestack_unsafe_stack_ptr,
@@ -2244,14 +2195,8 @@ def LLVMClientRuntime : LibcallLibrary<"llvm-client-runtime",
 
 def Libc : LibcallLibrary<"libc", (add LibcCoreImpls)>;
 
-// PPC and SPARC provide their own stack protector, and XCore has none.
-def isStackProtectorDefault : RuntimeLibcallAvailability<
-    (all_of (not IsPPC), (not IsSPARC), (not IsXCore))>;
-
 // The glibc-style stack protector.
-def DefaultStackProtectorLibc : LibcallLibrary<"libc", DefaultStackProtector> {
-  let Pred = isStackProtectorDefault;
-}
+def DefaultStackProtectorLibc : LibcallLibrary<"libc", DefaultStackProtector>;
 
 // Darwin variants of libm and libc. These merge by name into the generic
 // libraries, so only the Darwin extras are emitted under the isOSDarwin guard.
@@ -2505,9 +2450,9 @@ def isCygwinMinGW32
   : RuntimeLibcallAvailability<(all_of IsOSCygMing, IsX86_32)>;
 
 def isWin32NotCygMing : RuntimeLibcallAvailability<
-  (all_of IsX86_32, IsOSWindowsOrUEFI, (not IsOSCygMing))>;
+  (all_of IsX86_32, IsOSWindows, (not IsOSCygMing))>;
 def isWin64NotCygMing : RuntimeLibcallAvailability<
-  (all_of IsX86_64, IsOSWindowsOrUEFI, (not IsOSCygMing))>;
+  (all_of IsX86_64, IsOSWindows, (not IsOSCygMing))>;
 
 // X86's Windows CRT stack probes.
 def WindowsCRTLibcX86 : LibcallLibrary<"libc",
@@ -2541,16 +2486,14 @@ def X86CompilerRt : LibcallLibrary<"compiler-rt",
                     isX86_32NotWindowsMSVCOrItanium>),
   isX86>;
 
-// X86's libc extras. Darwin uses __bzero instead of bzero, and PS has
-// no mem*_chk functions.
+// X86's libc extras. Darwin uses __bzero instead of bzero.
 def X86Libc : LibcallLibrary<"libc",
-  (add LibcallImpls<(add __bzero), darwinHas__bzero>,
-       LibcallImpls<(add MemChkLibcalls), isNotPS>), isX86>;
+  (add LibcallImpls<(add __bzero), darwinHas__bzero>, MemChkLibcalls), isX86>;
 
 // X86's libm extras.
 def X86Libm : LibcallLibrary<"libm",
   (add X86_F128_Libcalls,
-       LibcallImpls<(add sincosf, sincos), hasSinCos_f32_f64>,
+       LibcallImpls<(add sincosf, sincos), hasSinCos>,
        // frexpl/ldexpl are available on Windows too.
        LibcallImpls<(add frexpl, ldexpl), isLongDoubleWide>,
        LibcallImpls<(add sincosl), isLongDoubleX87AndHasSinCos>), isX86>;

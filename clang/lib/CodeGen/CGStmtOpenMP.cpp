@@ -55,23 +55,8 @@ getEffectiveDirectiveKind(const OMPExecutableDirective &S);
 static bool canEmitGPUFusedDistSchedule(const CodeGenModule &CGM,
                                         const OMPLoopDirective &S,
                                         OpenMPDirectiveKind DKind) {
-  // 'teams loop' is always emitted as 'distribute', and 'target teams loop'
-  // only becomes 'distribute parallel for' if canBeParallelFor() holds.
-  // Without the inner worksharing loop, there is nothing that would schedule
-  // the iteration space if the outer distribute loop is omitted.
-  if (DKind == OMPD_teams_loop)
-    return false;
-  if (const auto *TTLD = dyn_cast<OMPTargetTeamsGenericLoopDirective>(&S);
-      TTLD && !TTLD->canBeParallelFor())
-    return false;
-  // Reduction-only for now. Non-reduction cases might follow in the future, but
-  // need more analysis for maximum profit.
-  return CGM.getLangOpts().OpenMPIsTargetDevice && CGM.getTriple().isGPU() &&
-         isOpenMPLoopBoundSharingDirective(DKind) &&
-         S.hasClausesOfKind<OMPReductionClause>() &&
-         !S.getSingleClause<OMPDistScheduleClause>() &&
-         !S.getSingleClause<OMPScheduleClause>() &&
-         !S.getSingleClause<OMPOrderedClause>();
+  // The fused schedule is only used for GPU offload targets.
+  return false;
 }
 
 namespace {
@@ -675,11 +660,6 @@ static llvm::Function *emitOutlinedFunctionPrologue(
       llvm::Function::Create(FuncLLVMTy, llvm::GlobalValue::InternalLinkage,
                              FO.FunctionName, &CGM.getModule());
   CGM.SetInternalFunctionAttributes(CD, F, FuncInfo);
-
-  // Adjust the calling convention for SPIR-V targets to avoid mismatches
-  // between callee and caller.
-  if (CGM.getTriple().isSPIRV() && !FO.IsDeviceKernel)
-    F->setCallingConv(llvm::CallingConv::SPIR_FUNC);
 
   if (CD->isNothrow())
     F->setDoesNotThrow();

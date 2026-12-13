@@ -380,24 +380,10 @@ class TargetSpec {
 class TargetArch<list<string> arches> : TargetSpec {
   let Arches = arches;
 }
-def TargetARM : TargetArch<["arm", "thumb", "armeb", "thumbeb"]>;
 def TargetAArch64 : TargetArch<["aarch64", "aarch64_be", "aarch64_32"]>;
-def TargetAMDGPU : TargetArch<["amdgpu", "r600"]>;
-def TargetAnyArm : TargetArch<!listconcat(TargetARM.Arches, TargetAArch64.Arches)>;
-def TargetAVR : TargetArch<["avr"]>;
-def TargetBPF : TargetArch<["bpfel", "bpfeb"]>;
-def TargetLoongArch : TargetArch<["loongarch32", "loongarch64"]>;
-def TargetMips32 : TargetArch<["mips", "mipsel"]>;
-def TargetAnyMips : TargetArch<["mips", "mipsel", "mips64", "mips64el"]>;
-def TargetMSP430 : TargetArch<["msp430"]>;
-def TargetM68k : TargetArch<["m68k"]>;
-def TargetRISCV : TargetArch<["riscv32", "riscv64", "riscv32be", "riscv64be"]>;
 def TargetX86 : TargetArch<["x86"]>;
 def TargetX86_64 : TargetArch<["x86_64"]>;
 def TargetAnyX86 : TargetArch<["x86", "x86_64"]>;
-def TargetSPIRV : TargetArch<["spirv", "spirv32", "spirv64"]>;
-def TargetWebAssembly : TargetArch<["wasm32", "wasm64"]>;
-def TargetNVPTX : TargetArch<["nvptx", "nvptx64"]>;
 def TargetWindows : TargetSpec {
   let OSes = ["Win32"];
 }
@@ -408,18 +394,13 @@ def TargetItaniumCXXABI : TargetSpec {
   let CustomCode = [{ Target.getCXXABI().isItaniumFamily() }];
 }
 
-def TargetMicrosoftCXXABI : TargetArch<["x86", "x86_64", "arm", "thumb", "aarch64"]> {
+def TargetMicrosoftCXXABI : TargetArch<["x86", "x86_64", "aarch64"]> {
   let CustomCode = [{ Target.getCXXABI().isMicrosoft() }];
 }
 
-// The target follows Microsoft record layout. Usually this happens in two
-// cases: 1. the target itself has Microsoft C++ ABI, e.g. x86_64 in MSVC
-// environment on Windows 2. an offloading target e.g. amdgcn or nvptx with
-// a host target in MSVC environment on Windows.
-def TargetMicrosoftRecordLayout : TargetArch<["x86", "x86_64", "arm", "thumb",
-                                              "aarch64", "amdgpu", "nvptx",
-                                              "nvptx64", "spirv", "spirv32",
-                                              "spirv64"]> {
+// The target follows Microsoft record layout, i.e. it has the Microsoft C++
+// ABI, e.g. x86_64 in MSVC environment on Windows.
+def TargetMicrosoftRecordLayout : TargetArch<["x86", "x86_64", "aarch64"]> {
   let CustomCode = [{ Target.hasMicrosoftRecordLayout() }];
 }
 
@@ -779,7 +760,7 @@ def BuiltinAlias : Attr {
   let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
-def ArmBuiltinAlias : InheritableAttr, TargetSpecificAttr<TargetAnyArm> {
+def ArmBuiltinAlias : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [Clang<"__clang_arm_builtin_alias">];
   let Args = [IdentifierArgument<"BuiltinName">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
@@ -853,9 +834,7 @@ def Artificial : InheritableAttr {
 def PatchableFunctionEntry
     : InheritableAttr,
       TargetSpecificAttr<
-          TargetArch<["aarch64", "aarch64_be", "loongarch32", "loongarch64",
-                      "riscv32", "riscv64", "x86", "x86_64", "ppc", "ppc64",
-                      "ppc64le", "systemz"]>> {
+          TargetArch<["aarch64", "aarch64_be", "x86", "x86_64"]>> {
   let Spellings = [GCC<"patchable_function_entry">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
   let Args = [UnsignedArgument<"Count">, DefaultIntArgument<"Offset", 0>,
@@ -906,44 +885,6 @@ def AnnotateType : TypeAttr {
   let Args = [StringArgument<"Annotation">, VariadicExprArgument<"Args">];
   let HasCustomParsing = 1;
   let AcceptsExprPack = 1;
-}
-
-def ARMInterrupt : InheritableAttr, TargetSpecificAttr<TargetARM> {
-  // NOTE: If you add any additional spellings, M68kInterrupt's,
-  // MSP430Interrupt's, MipsInterrupt's and AnyX86Interrupt's spellings
-  // must match.
-  let Spellings = [GCC<"interrupt">];
-  let Args = [EnumArgument<"Interrupt", "InterruptType", /*is_string=*/true,
-                           ["IRQ", "FIQ", "SWI", "ABORT", "UNDEF", ""],
-                           ["IRQ", "FIQ", "SWI", "ABORT", "UNDEF", "Generic"],
-                           1>];
-  let ParseKind = "Interrupt";
-  let HasCustomParsing = 1;
-}
-
-def ARMInterruptSaveFP : InheritableAttr, TargetSpecificAttr<TargetARM> {
-  let Spellings = [GNU<"interrupt_save_fp">];
-  let Args = [EnumArgument<"Interrupt", "InterruptType", /*is_string=*/true,
-                           ["IRQ", "FIQ", "SWI", "ABORT", "UNDEF", ""],
-                           ["IRQ", "FIQ", "SWI", "ABORT", "UNDEF", "Generic"],
-                           1>];
-  let HasCustomParsing = 0;
-}
-
-def ARMSaveFP : InheritableAttr, TargetSpecificAttr<TargetARM> {
-  let Spellings = [];
-  let Subjects = SubjectList<[Function]>;
-}
-
-def AVRInterrupt : InheritableAttr, TargetSpecificAttr<TargetAVR> {
-  let Spellings = [GCC<"interrupt">];
-  let Subjects = SubjectList<[Function]>;
-  let ParseKind = "Interrupt";
-}
-
-def AVRSignal : InheritableAttr, TargetSpecificAttr<TargetAVR> {
-  let Spellings = [GCC<"signal">];
-  let Subjects = SubjectList<[Function]>;
 }
 
 def AsmLabel : InheritableAttr {
@@ -1066,24 +1007,7 @@ static std::vector<llvm::StringRef> equivalentPlatformNames(llvm::StringRef Plat
              .Default({Platform});
 }
 static llvm::Triple::EnvironmentType getEnvironmentType(llvm::StringRef Environment) {
-    return llvm::StringSwitch<llvm::Triple::EnvironmentType>(Environment)
-             .Case("pixel", llvm::Triple::Pixel)
-             .Case("vertex", llvm::Triple::Vertex)
-             .Case("geometry", llvm::Triple::Geometry)
-             .Case("hull", llvm::Triple::Hull)
-             .Case("domain", llvm::Triple::Domain)
-             .Case("compute", llvm::Triple::Compute)
-             .Case("raygeneration", llvm::Triple::RayGeneration)
-             .Case("intersection", llvm::Triple::Intersection)
-             .Case("anyhit", llvm::Triple::AnyHit)
-             .Case("closesthit", llvm::Triple::ClosestHit)
-             .Case("miss", llvm::Triple::Miss)
-             .Case("callable", llvm::Triple::Callable)
-             .Case("mesh", llvm::Triple::Mesh)
-             .Case("amplification", llvm::Triple::Amplification)
-             .Case("rootsignature", llvm::Triple::RootSignature)
-             .Case("library", llvm::Triple::Library)
-             .Default(llvm::Triple::UnknownEnvironment);
+    return llvm::Triple::UnknownEnvironment;
 }
 
 static llvm::Triple::OSType getOSType(llvm::StringRef Platform) {
@@ -1092,17 +1016,9 @@ static llvm::Triple::OSType getOSType(llvm::StringRef Platform) {
              .Case("ios", OSType::IOS)
              .Case("macos", OSType::MacOSX)
              .Case("maccatalyst", OSType::IOS)
-             .Case("tvos", OSType::TvOS)
-             .Case("watchos", OSType::WatchOS)
-             .Case("bridgeos", OSType::BridgeOS)
-             .Case("driverkit", OSType::DriverKit)
              .Case("ios_app_extension", OSType::IOS)
              .Case("maccatalyst_app_extension", OSType::IOS)
              .Case("macos_app_extension", OSType::MacOSX)
-             .Case("tvos_app_extension", OSType::TvOS)
-             .Case("watchos_app_extension", OSType::WatchOS)
-             .Case("xros", OSType::XROS)
-             .Case("xros_app_extension", OSType::XROS)
              .Default(OSType::UnknownOS);
 }
 
@@ -1187,7 +1103,6 @@ def CFConsumed : InheritableParamAttr {
   let Spellings = [Clang<"cf_consumed">];
   let Subjects = SubjectList<[ParmVar]>;
 }
-
 
 // coro_only_destroy_when_complete indicates the coroutines whose return type
 // is marked by coro_only_destroy_when_complete can only be destroyed when the
@@ -1289,17 +1204,6 @@ public:
     void setArgLoc(const SourceLocation &Loc) { ArgLoc = Loc; }
     auto getArgLoc() const { return ArgLoc; }
   }];
-}
-
-def CmseNSEntry : InheritableAttr, TargetSpecificAttr<TargetARM> {
-  let Spellings = [GNU<"cmse_nonsecure_entry">];
-  let Subjects = SubjectList<[Function]>;
-  let LangOpts = [Cmse];
-}
-
-def CmseNSCall : TypeAttr, TargetSpecificAttr<TargetARM> {
-  let Spellings = [GNU<"cmse_nonsecure_call">];
-  let LangOpts = [Cmse];
 }
 
 def Cold : InheritableAttr {
@@ -1915,67 +1819,6 @@ def MSABI : DeclOrTypeAttr {
 //  let Subjects = [Function, ObjCMethod];
 }
 
-def MSP430Interrupt : InheritableAttr, TargetSpecificAttr<TargetMSP430> {
-  // NOTE: If you add any additional spellings, ARMInterrupt's, M68kInterrupt's,
-  // MipsInterrupt's and AnyX86Interrupt's spellings must match.
-  let Spellings = [GCC<"interrupt">];
-  let Args = [UnsignedArgument<"Number">];
-  let ParseKind = "Interrupt";
-  let HasCustomParsing = 1;
-}
-
-def Mips16 : InheritableAttr, TargetSpecificAttr<TargetMips32> {
-  let Spellings = [GCC<"mips16">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def MipsInterrupt : InheritableAttr, TargetSpecificAttr<TargetMips32> {
-  // NOTE: If you add any additional spellings, ARMInterrupt's,
-  // M68kInterrupt's, MSP430Interrupt's and AnyX86Interrupt's spellings
-  // must match.
-  let Spellings = [GCC<"interrupt">];
-  let Subjects = SubjectList<[Function]>;
-  let Args = [EnumArgument<"Interrupt", "InterruptType", /*is_string=*/true,
-                           ["vector=sw0", "vector=sw1", "vector=hw0",
-                            "vector=hw1", "vector=hw2", "vector=hw3",
-                            "vector=hw4", "vector=hw5", "eic", ""],
-                           ["sw0", "sw1", "hw0", "hw1", "hw2", "hw3",
-                            "hw4", "hw5", "eic", "eic"]
-                           >];
-  let ParseKind = "Interrupt";
-}
-def : MutualExclusions<[Mips16, MipsInterrupt]>;
-
-def MicroMips : InheritableAttr, TargetSpecificAttr<TargetMips32> {
-  let Spellings = [GCC<"micromips">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-def : MutualExclusions<[Mips16, MicroMips]>;
-
-def MipsLongCall : InheritableAttr, TargetSpecificAttr<TargetAnyMips> {
-  let Spellings = [GCC<"long_call">, GCC<"far">];
-  let Subjects = SubjectList<[Function]>;
-  let SimpleHandler = 1;
-}
-
-def MipsShortCall : InheritableAttr, TargetSpecificAttr<TargetAnyMips> {
-  let Spellings = [GCC<"short_call">, GCC<"near">];
-  let Subjects = SubjectList<[Function]>;
-  let SimpleHandler = 1;
-}
-def : MutualExclusions<[MipsLongCall, MipsShortCall]>;
-
-def M68kInterrupt : InheritableAttr, TargetSpecificAttr<TargetM68k> {
-  // NOTE: If you add any additional spellings, ARMInterrupt's, MipsInterrupt's
-  // MSP430Interrupt's and AnyX86Interrupt's spellings must match.
-  let Spellings = [GNU<"interrupt">];
-  let Args = [UnsignedArgument<"Number">];
-  let ParseKind = "Interrupt";
-  let HasCustomParsing = 1;
-}
-
 def Mode : Attr {
   let Spellings = [GCC<"mode">];
   let Subjects = SubjectList<[Var, Enum, TypedefName, Field], ErrorDiag>;
@@ -2102,61 +1945,10 @@ def NoOutline : DeclOrStmtAttr {
   let SimpleHandler = true;
 }
 
-def NoMips16 : InheritableAttr, TargetSpecificAttr<TargetMips32> {
-  let Spellings = [GCC<"nomips16">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def NoMicroMips : InheritableAttr, TargetSpecificAttr<TargetMips32> {
-  let Spellings = [GCC<"nomicromips">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def RISCVInterrupt : InheritableAttr, TargetSpecificAttr<TargetRISCV> {
-  let Spellings = [GCC<"interrupt">];
-  let Subjects = SubjectList<[Function]>;
-  let Args = [VariadicEnumArgument<"Interrupt", "InterruptType", /*is_string=*/true,
-                                   [
-                                     "supervisor",
-                                     "machine",
-                                     "rnmi",
-                                     "qci-nest",
-                                     "qci-nonest",
-                                     "SiFive-CLIC-preemptible",
-                                     "SiFive-CLIC-stack-swap",
-                                   ],
-                                   [
-                                     "supervisor",
-                                     "machine",
-                                     "rnmi",
-                                     "qcinest",
-                                     "qcinonest",
-                                     "SiFiveCLICPreemptible",
-                                     "SiFiveCLICStackSwap",
-                                   ]>];
-  let ParseKind = "Interrupt";
-}
-
 def AMDGPUNamedBarrierWrapper : InheritableAttr {
   let Spellings = [];
   let Args = [];
   let SemaHandler = 0;
-}
-
-def BPFPreserveAccessIndex : InheritableAttr,
-                             TargetSpecificAttr<TargetBPF>  {
-  let Spellings = [Clang<"preserve_access_index">];
-  let Subjects = SubjectList<[Record], ErrorDiag>;
-  let LangOpts = [COnly];
-}
-
-def BPFPreserveStaticOffset : InheritableAttr,
-                              TargetSpecificAttr<TargetBPF>  {
-  let Spellings = [Clang<"preserve_static_offset">];
-  let Subjects = SubjectList<[Record], ErrorDiag>;
-  let LangOpts = [COnly];
 }
 
 def BTFDeclTag : InheritableAttr {
@@ -2171,35 +1963,6 @@ def BTFTypeTag : TypeAttr {
   let Spellings = [Clang<"btf_type_tag">];
   let Args = [StringArgument<"BTFTypeTag">];
   let LangOpts = [COnly];
-}
-
-def BPFFastCall : InheritableAttr,
-                  TargetSpecificAttr<TargetBPF> {
-  let Spellings = [Clang<"bpf_fastcall">];
-  let Subjects = SubjectList<[FunctionLike]>;
-  let LangOpts = [COnly];
-  let SimpleHandler = 1;
-}
-
-def WebAssemblyExportName : InheritableAttr,
-                            TargetSpecificAttr<TargetWebAssembly> {
-  let Spellings = [Clang<"export_name">];
-  let Args = [StringArgument<"ExportName">];
-  let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
-}
-
-def WebAssemblyImportModule : InheritableAttr,
-                              TargetSpecificAttr<TargetWebAssembly> {
-  let Spellings = [Clang<"import_module">];
-  let Args = [StringArgument<"ImportModule">];
-  let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
-}
-
-def WebAssemblyImportName : InheritableAttr,
-                            TargetSpecificAttr<TargetWebAssembly> {
-  let Spellings = [Clang<"import_name">];
-  let Args = [StringArgument<"ImportName">];
-  let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
 }
 
 def NoSplitStack : InheritableAttr {
@@ -2694,7 +2457,6 @@ def ArmLocallyStreaming : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
   let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
-
 def Pure : InheritableAttr {
   let Spellings = [GCC<"pure">];
   let Subjects = SubjectList<[Function]>;
@@ -2970,9 +2732,7 @@ def PragmaClangTextSection : InheritableAttr {
 // rather than warn on it.
 def CodeModel
     : InheritableAttr,
-      TargetSpecificAttr<TargetArch<!listconcat(
-          TargetLoongArch.Arches, TargetX86_64.Arches, TargetNVPTX.Arches,
-          TargetAMDGPU.Arches, TargetSPIRV.Arches)>> {
+      TargetSpecificAttr<TargetX86_64> {
   let Spellings = [GCC<"model">];
   let Args = [EnumArgument<
       "Model", "llvm::CodeModel::Model",
@@ -3109,19 +2869,6 @@ def PreserveNone : DeclOrTypeAttr,
   let Subjects = SubjectList<[FunctionLike]>;
 }
 
-def RISCVVectorCC: DeclOrTypeAttr, TargetSpecificAttr<TargetRISCV> {
- let Spellings = [CXX11<"riscv", "vector_cc">,
-                  C23<"riscv", "vector_cc">,
-                  Clang<"riscv_vector_cc">];
-}
-
-def RISCVVLSCC: DeclOrTypeAttr, TargetSpecificAttr<TargetRISCV> {
- let Spellings = [CXX11<"riscv", "vls_cc">,
-                  C23<"riscv", "vls_cc">,
-                  Clang<"riscv_vls_cc">];
- let Args = [UnsignedArgument<"VectorWidth", /*opt*/1>];
-}
-
 def Target : InheritableAttr {
   let Spellings = [GCC<"target">];
   let Args = [StringArgument<"featuresStr">];
@@ -3159,7 +2906,7 @@ def Target : InheritableAttr {
   }];
 }
 
-def TargetVersion : InheritableAttr, TargetSpecificAttr<TargetArch<!listconcat(TargetAArch64.Arches, TargetRISCV.Arches)>> {
+def TargetVersion : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [GCC<"target_version">];
   let Args = [StringArgument<"NamesStr">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
@@ -3465,8 +3212,6 @@ def LTOVisibilityPublic : InheritableAttr {
 }
 
 def AnyX86Interrupt : InheritableAttr, TargetSpecificAttr<TargetAnyX86> {
-  // NOTE: If you add any additional spellings, ARMInterrupt's,
-  // M68kInterrupt's, MSP430Interrupt's and MipsInterrupt's spellings must match.
   let Spellings = [GCC<"interrupt">];
   let Subjects = SubjectList<[HasFunctionProto]>;
   let ParseKind = "Interrupt";
@@ -3950,7 +3695,6 @@ def DLLExportStaticLocal : InheritableAttr, TargetSpecificAttr<TargetHasDLLImpor
 def DLLImport : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
   let Spellings = [Declspec<"dllimport">, GCC<"dllimport">];
   let Subjects = SubjectList<[Function, Var, CXXRecord, ObjCInterface]>;
-
 
   let AdditionalMembers = [{
 private:
@@ -4479,11 +4223,6 @@ def FunctionReturnThunks : InheritableAttr,
     ["Keep", "Extern"]
   >];
   let Subjects = SubjectList<[Function]>;
-}
-
-def WebAssemblyFuncref : TypeAttr, TargetSpecificAttr<TargetWebAssembly> {
-  let Spellings = [CustomKeyword<"__funcref">];
-  let Subjects = SubjectList<[FunctionPointer], ErrorDiag>;
 }
 
 def ReadOnlyPlacement : InheritableAttr {

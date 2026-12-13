@@ -1076,12 +1076,8 @@ NumericLiteralParser::NumericLiteralParser(StringRef TokSpelling,
 
       // CUDA host and device may have different _Float16 support, therefore
       // allows f16 literals to avoid false alarm.
-      // When we compile for OpenMP target offloading on NVPTX, f16 suffix
-      // should also be supported.
       // ToDo: more precise check for CUDA.
-      // TODO: AMDGPU might also support it in the future.
-      if ((Target.hasFloat16Type() || LangOpts.CUDA ||
-           (LangOpts.OpenMPIsTargetDevice && Target.getTriple().isNVPTX())) &&
+      if ((Target.hasFloat16Type() || LangOpts.CUDA) &&
           s + 2 < ThisTokEnd && s[1] == '1' && s[2] == '6') {
         s += 2; // success, eat up 2 characters.
         isFloat16 = true;

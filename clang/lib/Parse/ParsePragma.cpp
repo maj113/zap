@@ -440,8 +440,7 @@ void Parser::initializePragmaHandlers() {
   PP.AddPragmaHandler(OpenMPHandler.get());
 
   if (getLangOpts().MicrosoftExt ||
-      getTargetInfo().getTriple().isOSBinFormatELF() ||
-      getTargetInfo().getTriple().isOSAIX()) {
+      getTargetInfo().getTriple().isOSBinFormatELF()) {
     MSCommentHandler = std::make_unique<PragmaCommentHandler>(Actions);
     PP.AddPragmaHandler(MSCommentHandler.get());
   }
@@ -561,8 +560,7 @@ void Parser::resetPragmaHandlers() {
 
 
   if (getLangOpts().MicrosoftExt ||
-      getTargetInfo().getTriple().isOSBinFormatELF() ||
-      getTargetInfo().getTriple().isOSAIX()) {
+      getTargetInfo().getTriple().isOSBinFormatELF()) {
     PP.RemovePragmaHandler(MSCommentHandler.get());
     MSCommentHandler.reset();
   }
@@ -3225,14 +3223,6 @@ void PragmaCommentHandler::HandlePragma(Preprocessor &PP,
           .Default(PCK_Unknown);
   if (Kind == PCK_Unknown) {
     PP.Diag(Tok.getLocation(), diag::err_pragma_comment_unknown_kind);
-    return;
-  }
-
-  if (PP.getTargetInfo().getTriple().isOSAIX() && Kind != PCK_Copyright) {
-    // Currently, pragma comment kinds aside from "copyright" are not fully
-    // implemented by Clang for AIX targets.
-    PP.Diag(Tok.getLocation(), diag::warn_pragma_comment_ignored)
-        << II->getName();
     return;
   }
 

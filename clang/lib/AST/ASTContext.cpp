@@ -1430,38 +1430,16 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
 #include "clang/Basic/AArch64ACLETypes.def"
   }
 
-  if (Target.getTriple().isPPC64()) {
-#define PPC_VECTOR_MMA_TYPE(Name, Id, Size) \
-      InitBuiltinType(Id##Ty, BuiltinType::Id);
-#include "clang/Basic/PPCTypes.def"
-#define PPC_VECTOR_VSX_TYPE(Name, Id, Size) \
-    InitBuiltinType(Id##Ty, BuiltinType::Id);
-#include "clang/Basic/PPCTypes.def"
-  }
-
   if (Target.hasRISCVVTypes()) {
 #define RVV_TYPE(Name, Id, SingletonId)                                        \
   InitBuiltinType(SingletonId, BuiltinType::Id);
 #include "clang/Basic/RISCVVTypes.def"
   }
 
-  if (Target.getTriple().isWasm() && Target.hasFeature("reference-types")) {
-#define WASM_TYPE(Name, Id, SingletonId)                                       \
-  InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-  }
-
   if (Target.hasAMDGPUTypes() || (AuxTarget && (AuxTarget->hasAMDGPUTypes()))) {
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
   InitBuiltinType(SingletonId, BuiltinType::Id);
 #include "clang/Basic/AMDGPUTypes.def"
-  }
-
-  if (Target.getTriple().isSPIRV() ||
-      (AuxTarget && AuxTarget->getTriple().isSPIRV())) {
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/SPIRVTypes.def"
   }
 
   // Builtin type for __objc_yes and __objc_no
@@ -4575,19 +4553,6 @@ ASTContext::getBuiltinVectorTypeInfo(const BuiltinType *Ty) const {
     return {BoolTy, llvm::ElementCount::getScalable(NumEls), 1};
 #include "clang/Basic/RISCVVTypes.def"
   }
-}
-
-/// getExternrefType - Return a WebAssembly externref type, which represents an
-/// opaque reference to a host value.
-QualType ASTContext::getWebAssemblyExternrefType() const {
-  if (Target->getTriple().isWasm() && Target->hasFeature("reference-types")) {
-#define WASM_REF_TYPE(Name, MangledName, Id, SingletonId, AS)                  \
-  if (BuiltinType::Id == BuiltinType::WasmExternRef)                           \
-    return SingletonId;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-  }
-  llvm_unreachable(
-      "shouldn't try to generate type externref outside WebAssembly target");
 }
 
 /// getScalableVectorType - Return the unique reference to a scalable vector
@@ -10354,11 +10319,6 @@ TypedefDecl *ASTContext::getBuiltinZOSVaListDecl() const {
 }
 
 bool ASTContext::canBuiltinBeRedeclared(const FunctionDecl *FD) const {
-  // Allow redecl custom type checking builtin for SPIR-V.
-  if (getTargetInfo().getTriple().isSPIROrSPIRV() &&
-      BuiltinInfo.isTSBuiltin(FD->getBuiltinID()) &&
-      BuiltinInfo.hasCustomTypechecking(FD->getBuiltinID()))
-    return true;
   return BuiltinInfo.canBeRedeclared(FD->getBuiltinID());
 }
 
@@ -15259,26 +15219,6 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
                       Target->getTargetOpts().FeaturesAsWritten.begin(),
                       Target->getTargetOpts().FeaturesAsWritten.end());
       Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
-    } else if (Target->getTriple().isRISCV()) {
-      StringRef VersionStr = TC->getFeatureStr(GD.getMultiVersionIndex());
-      std::vector<std::string> Features;
-      if (VersionStr != "default") {
-        ParsedTargetAttr ParsedAttr = Target->parseTargetAttr(VersionStr);
-        Features.insert(Features.begin(), ParsedAttr.Features.begin(),
-                        ParsedAttr.Features.end());
-      }
-      Features.insert(Features.begin(),
-                      Target->getTargetOpts().FeaturesAsWritten.begin(),
-                      Target->getTargetOpts().FeaturesAsWritten.end());
-      Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
-    } else if (Target->getTriple().isOSAIX()) {
-      std::vector<std::string> Features;
-      StringRef VersionStr = TC->getFeatureStr(GD.getMultiVersionIndex());
-      if (VersionStr.starts_with("cpu="))
-        TargetCPU = VersionStr.drop_front(sizeof("cpu=") - 1);
-      else if (VersionStr != "default")
-        Features = Target->parseTargetAttr(VersionStr).Features;
-      Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
     } else {
       std::vector<std::string> Features;
       StringRef VersionStr = TC->getFeatureStr(GD.getMultiVersionIndex());
@@ -15289,17 +15229,10 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
       Target->initFeatureMap(FeatureMap, getDiagnostics(), TargetCPU, Features);
     }
   } else if (const auto *TV = FD->getAttr<TargetVersionAttr>()) {
-    std::vector<std::string> Features;
-    if (Target->getTriple().isRISCV()) {
-      ParsedTargetAttr ParsedAttr = Target->parseTargetAttr(TV->getName());
-      Features.insert(Features.begin(), ParsedAttr.Features.begin(),
-                      ParsedAttr.Features.end());
-    } else {
-      assert(Target->getTriple().isAArch64());
-      llvm::SmallVector<StringRef, 8> Feats;
-      TV->getFeatures(Feats);
-      Features = getFMVBackendFeaturesFor(Feats);
-    }
+    assert(Target->getTriple().isAArch64());
+    llvm::SmallVector<StringRef, 8> Feats;
+    TV->getFeatures(Feats);
+    std::vector<std::string> Features = getFMVBackendFeaturesFor(Feats);
     Features.insert(Features.begin(),
                     Target->getTargetOpts().FeaturesAsWritten.begin(),
                     Target->getTargetOpts().FeaturesAsWritten.end());

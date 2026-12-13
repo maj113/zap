@@ -59,9 +59,6 @@ void MCAsmBaseStreamer::addEncodingComment(const MCInst &Inst,
 
   getAssembler().getEmitter().encodeInstruction(Inst, Code, Fixups, STI);
 
-  // RISC-V instructions are always little-endian, even on BE systems.
-  bool ForceLE = getContext().getTargetTriple().isRISCV();
-
   const MCAsmInfo &MAI = getContext().getAsmInfo();
 
   // If we are showing fixups, create symbolic markers in the encoded
@@ -129,7 +126,7 @@ void MCAsmBaseStreamer::addEncodingComment(const MCInst &Inst,
         // RISC-V instructions are always little-endian.
         // The FixupMap is indexed by actual bit positions in the LE
         // instruction.
-        if (MAI.isLittleEndian() || ForceLE)
+        if (MAI.isLittleEndian())
           FixupBit = I * 8 + J;
         else
           FixupBit = I * 8 + (7 - J);
@@ -2174,9 +2171,6 @@ void MCAsmStreamer::emitWinEHHandler(const MCSymbol *Sym, bool Unwind,
   OS << "\t.seh_handler ";
   Sym->print(OS, MAI);
   char Marker = '@';
-  const Triple &T = getContext().getTargetTriple();
-  if (T.getArch() == Triple::arm || T.getArch() == Triple::thumb)
-    Marker = '%';
   if (Unwind)
     OS << ", " << Marker << "unwind";
   if (Except)

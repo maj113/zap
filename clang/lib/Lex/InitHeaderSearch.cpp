@@ -211,35 +211,12 @@ void InitHeaderSearch::AddDefaultCIncludePaths(const llvm::Triple &triple,
 bool InitHeaderSearch::ShouldAddDefaultIncludePaths(
     const llvm::Triple &triple) {
   switch (triple.getOS()) {
-  case llvm::Triple::AIX:
-  case llvm::Triple::DragonFly:
-  case llvm::Triple::ELFIAMCU:
-  case llvm::Triple::Emscripten:
-  case llvm::Triple::FreeBSD:
-  case llvm::Triple::Fuchsia:
-  case llvm::Triple::Haiku:
-  case llvm::Triple::Hurd:
   case llvm::Triple::Linux:
-  case llvm::Triple::LiteOS:
-  case llvm::Triple::Managarm:
-  case llvm::Triple::NetBSD:
-  case llvm::Triple::OpenBSD:
-  case llvm::Triple::PS4:
-  case llvm::Triple::PS5:
-  case llvm::Triple::RTEMS:
-  case llvm::Triple::Serenity:
-  case llvm::Triple::Solaris:
-  case llvm::Triple::UEFI:
-  case llvm::Triple::WASI:
-  case llvm::Triple::WASIp1:
-  case llvm::Triple::WASIp2:
-  case llvm::Triple::WASIp3:
   case llvm::Triple::Win32:
-  case llvm::Triple::ZOS:
     return false;
 
   case llvm::Triple::UnknownOS:
-    if (triple.isWasm() || triple.isAppleMachO())
+    if (triple.isAppleMachO())
       return false;
     break;
 
@@ -248,10 +225,6 @@ bool InitHeaderSearch::ShouldAddDefaultIncludePaths(
   }
 
   if (triple.isOSDarwin())
-    return false;
-
-  // On hexagon, include paths are managed by the driver.
-  if (triple.getArch() == llvm::Triple::hexagon)
     return false;
 
   return true; // Everything else uses AddDefaultIncludePaths().

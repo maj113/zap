@@ -567,14 +567,6 @@ private:
   typedef std::pair<OrderGlobalInitsOrStermFinalizers, llvm::Function *>
       GlobalInitData;
 
-  // When a tail call is performed on an "undefined" symbol, on PPC without pc
-  // relative feature, the tail call is not allowed. In "EmitCall" for such
-  // tail calls, the "undefined" symbols may be forward declarations, their
-  // definitions are provided in the module after the callsites. For such tail
-  // calls, diagnose message should not be emitted.
-  llvm::SmallSetVector<std::pair<const FunctionDecl *, SourceLocation>, 4>
-      MustTailCallUndefinedGlobals;
-
   struct GlobalInitPriorityCmp {
     bool operator()(const GlobalInitData &LHS,
                     const GlobalInitData &RHS) const {
@@ -1142,8 +1134,7 @@ public:
 
   // Return whether RTTI information should be emitted for this target.
   bool shouldEmitRTTI(bool ForEH = false) {
-    return (ForEH || getLangOpts().RTTI) &&
-           (!getLangOpts().isTargetDevice() || !getTriple().isGPU());
+    return ForEH || getLangOpts().RTTI;
   }
 
   /// Get the address of the RTTI descriptor for the given type.
@@ -1311,9 +1302,6 @@ public:
 
   /// Emit code for a single top level declaration.
   void EmitTopLevelDecl(Decl *D);
-
-  /// Emit an alias for "main" if it has no arguments (needed for wasm).
-  void EmitMainVoidAlias();
 
   /// Tell the consumer that this variable has been instantiated.
   void HandleCXXStaticMemberVarInstantiation(VarDecl *VD);
@@ -1815,19 +1803,6 @@ public:
                      llvm::Constant *AssociatedData = nullptr);
   void AddGlobalDtor(llvm::Function *Dtor, int Priority = 65535,
                      bool IsDtorAttrFunc = false);
-
-  // Return whether structured convergence intrinsics should be generated for
-  // this target.
-  bool shouldEmitConvergenceTokens() const {
-    // TODO: this should probably become unconditional once the controlled
-    // convergence becomes the norm.
-    return getTriple().isSPIRVLogical() || getTriple().isDXIL();
-  }
-
-  void addUndefinedGlobalForTailCall(
-      std::pair<const FunctionDecl *, SourceLocation> Global) {
-    MustTailCallUndefinedGlobals.insert(Global);
-  }
 
   bool shouldZeroInitPadding() const {
     // In C23 (N3096) $6.7.10:

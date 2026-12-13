@@ -455,18 +455,6 @@ def warn_anyx86_excessive_regsave : Warning<
   " with attribute 'no_caller_saved_registers'"
   " or be compiled with '-mgeneral-regs-only'">,
   InGroup<DiagGroup<"excessive-regsave">>;
-def warn_arm_interrupt_vfp_clobber : Warning<
-  "interrupt service routine with vfp enabled may clobber the "
-  "interruptee's vfp state; "
-  "consider using the `interrupt_save_fp` attribute to prevent this behavior">,
-  InGroup<DiagGroup<"arm-interrupt-vfp-clobber">>;
-def warn_arm_interrupt_save_fp_without_vfp_unit : Warning<
-   "`interrupt_save_fp` only applies to targets that have a VFP unit enabled "
-   "for this compilation; this will be treated as a regular `interrupt` "
-   "attribute">,
-   InGroup<DiagGroup<"arm-interrupt-save-fp-no-vfp-unit">>;
-def err_arm_interrupt_called : Error<
-  "interrupt service routine cannot be called directly">;
 def warn_interrupt_signal_attribute_invalid
     : Warning<"%select{MIPS|MSP430|RISC-V|AVR}0 '%select{interrupt|signal}1' "
               "attribute only applies to functions that have "
@@ -1213,9 +1201,6 @@ def warn_pragma_options_align_reset_failed : Warning<
   InGroup<IgnoredPragmas>;
 def err_pragma_options_align_mac68k_target_unsupported : Error<
   "mac68k alignment pragma is not supported on this target">;
-def warn_pragma_align_not_xl_compatible : Warning<
-  "#pragma align(packed) may not be compatible with objects generated with AIX XL C/C++">,
-  InGroup<AIXCompat>;
 def warn_pragma_pack_invalid_alignment : Warning<
   "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'">,
   InGroup<IgnoredPragmas>;
@@ -3487,13 +3472,6 @@ def warn_unsupported_target_attribute
 def err_attribute_unsupported
     : Error<"%0 attribute is not supported on targets missing %1;"
             " specify an appropriate -march= or -mcpu=">;
-def err_attribute_unsupported_m_profile
-    : Error<"on M-profile architectures %0 attribute is not supported on targets missing %1;"
-            " specify an appropriate -march= or -mcpu=">;
-def err_duplicate_target_attribute
-    : Error<"%select{unsupported|duplicate|unknown}0%select{| CPU|"
-              " tune CPU}1 '%2' in the '%select{target|target_clones|target_version}3' "
-              "attribute string;">;
 // The err_*_attribute_argument_not_int are separate because they're used by
 // VerifyIntegerConstantExpression.
 def err_aligned_attribute_argument_not_int : Error<
@@ -3511,8 +3489,6 @@ def err_alignas_mismatch : Error<
   "redeclaration has different alignment requirement (%1 vs %0)">;
 def err_alignas_underaligned : Error<
   "requested alignment is less than minimum alignment of %1 for type %0">;
-def warn_aligned_attr_underaligned : Warning<err_alignas_underaligned.Summary>,
-  InGroup<IgnoredAttributes>;
 def err_attribute_sizeless_type : Error<
   "%0 attribute cannot be applied to sizeless type %1">;
 def err_attribute_argument_n_type : Error<
@@ -3669,8 +3645,6 @@ def warn_attribute_address_multiple_identical_qualifiers : Warning<
   InGroup<DuplicateDeclSpecifier>;
 def err_attribute_not_clinkage : Error<
   "function type with %0 attribute must have C linkage">;
-def err_function_decl_cmse_ns_call : Error<
-  "functions may not be declared with 'cmse_nonsecure_call' attribute">;
 def err_attribute_address_function_type : Error<
   "function type may not be qualified with an address space">;
 def err_as_qualified_auto_decl : Error<
@@ -3781,7 +3755,6 @@ def err_attr_tlsmodel_arg : Error<"tls_model must be \"global-dynamic\", "
 
 def err_attr_codemodel_arg : Error<"code model '%0' is not supported on this target">;
 
-def err_aix_attr_unsupported : Error<"%0 attribute is not yet supported on AIX">;
 
 def err_tls_var_aligned_over_maximum : Error<
   "alignment (%0) of thread-local variable %1 is greater than the maximum supported "
@@ -3969,13 +3942,6 @@ def warn_attribute_weak_on_local : Warning<
   InGroup<IgnoredAttributes>;
 def warn_weak_identifier_undeclared : Warning<
   "weak identifier %0 never declared">;
-def warn_attribute_cmse_entry_static : Warning<
-  "'cmse_nonsecure_entry' cannot be applied to functions with internal linkage">,
-  InGroup<IgnoredAttributes>;
-def warn_cmse_nonsecure_union : Warning<
-  "passing union across security boundary via %select{parameter %1|return value}0 "
-  "may leak information">,
-  InGroup<DiagGroup<"cmse-union-leak">>;
 def err_attribute_weak_static : Error<
   "weak declaration cannot have internal linkage">;
 def err_attribute_selectany_non_extern_data : Error<
@@ -8772,11 +8738,6 @@ def warn_deprecated_altivec_src_compat : Warning<
   "'-altivec-compat=xl' option">,
   InGroup<DiagGroup<"deprecated-altivec-src-compat">>;
 
-def warn_deprecated_lax_vec_conv_all : Warning<
-  "implicit conversion between vector types ('%0' and '%1') is deprecated; "
-  "in the future, the behavior implied by '-fno-lax-vector-conversions' "
-  "will be the default">,
-  InGroup<DiagGroup<"deprecate-lax-vec-conv-all">>;
 
 def err_catch_incomplete_ptr : Error<
   "cannot catch pointer to incomplete type %0">;
@@ -9805,7 +9766,6 @@ def warn_kern_is_inline : Warning<
   InGroup<CudaCompat>;
 def err_va_arg_in_device : Error<
 "CUDA device code does not support va_arg">;
-def err_alias_not_supported_on_nvptx : Error<"CUDA older than 10.0 does not support .alias">;
 def err_cuda_unattributed_constexpr_cannot_overload_device : Error<
   "constexpr function %0 without __host__ or __device__ attributes cannot "
   "overload __device__ function with the same signature; add a __host__ "
@@ -11657,8 +11617,6 @@ def err_x86_builtin_tile_arg_duplicate : Error<
 
 def err_builtin_target_unsupported : Error<
   "builtin is not supported on this target">;
-def err_builtin_aix_os_unsupported : Error<
-  "this builtin is available only on AIX 7.2 and later operating systems">;
 def err_builtin_longjmp_unsupported : Error<
   "__builtin_longjmp is not supported for the current target">;
 def err_builtin_setjmp_unsupported : Error<
@@ -13622,12 +13580,6 @@ def err_modular_format_attribute_no_format
 def err_modular_format_duplicate_aspect
     : Error<"duplicate aspect '%0' in 'modular_format' attribute">;
 
-def err_cluster_attr_not_supported : Error<
-  "%0 is not supported for this GPU architecture">;
-
-def err_cluster_dims_too_large : Error<
-  "cluster does not support more than %0 thread blocks; %1 provided">;
-
 // VTable pointer authentication errors
 def err_non_polymorphic_vtable_pointer_auth : Error<
   "cannot set vtable pointer authentication on monomorphic type %0">;
@@ -13724,10 +13676,6 @@ def err_builtin_pass_in_regs_non_class : Error<
 
 
 // WebAssembly reference type and table diagnostics.
-def err_wasm_reference_pr : Error<
-  "%select{pointer|reference}0 to WebAssembly reference type is not allowed">;
-def err_wasm_ca_reference : Error<
-  "cannot %select{capture|take address of}0 WebAssembly reference">;
 def err_wasm_funcref_not_wasm : Error<
   "invalid use of '__funcref' keyword outside the WebAssembly triple">;
 def err_wasm_table_pr : Error<
@@ -13738,8 +13686,6 @@ def err_wasm_table_in_function : Error<
   "WebAssembly table cannot be declared within a function">;
 def err_wasm_table_as_function_parameter : Error<
   "cannot use WebAssembly table as a function parameter">;
-def err_wasm_table_invalid_uett_operand : Error<
-  "invalid application of '%0' to WebAssembly table">;
 def err_wasm_cast_table : Error<
   "cannot cast %select{to|from}0 a WebAssembly table">;
 def err_wasm_table_conditional_expression : Error<
@@ -13752,8 +13698,6 @@ def err_wasm_reftype_exception_spec : Error<
   "WebAssembly reference type not allowed in exception specification">;
 def err_wasm_table_must_be_static : Error<
   "WebAssembly table must be static">;
-def err_wasm_reftype_multidimensional_array : Error<
-  "multi-dimensional arrays of WebAssembly references are not allowed">;
 def err_wasm_builtin_arg_must_be_table_type : Error <
   "%ordinal0 argument must be a WebAssembly table">;
 def err_wasm_builtin_arg_must_be_externref_type : Error <
