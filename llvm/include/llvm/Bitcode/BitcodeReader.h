@@ -74,14 +74,6 @@ struct ParserCallbacks {
   /// The MDType callback is called for every value in metadata.
   std::optional<MDTypeCallbackTy> MDType;
 
-  /// If true, do not auto-upgrade debug intrinsic calls (llvm.dbg.*) to
-  /// non-instruction debug records during bitcode read. This flag allows
-  /// direct manipulation of the old intrinsic-form debug info; beware that
-  /// LLVM does not support using these intrinsics any more. The caller is
-  /// responsible for performing the upgrade manually (e.g. via
-  /// Module::convertToNewDbgValues()).
-  bool SkipDebugIntrinsicUpgrade = false;
-
   ParserCallbacks() = default;
   explicit ParserCallbacks(DataLayoutCallbackFuncTy DataLayout)
       : DataLayout(DataLayout) {}
@@ -91,23 +83,20 @@ struct ParserCallbacks {
 
   /// Represents a module in a bitcode file.
   class BitcodeModule {
-    // This covers the identification (if present) and module blocks.
+    // This covers the identification and module blocks.
     ArrayRef<uint8_t> Buffer;
     StringRef ModuleIdentifier;
 
     // The string table used to interpret this module.
     StringRef Strtab;
 
-    // The bitstream location of the IDENTIFICATION_BLOCK.
-    uint64_t IdentificationBit;
-
     // The bitstream location of this module's MODULE_BLOCK.
     uint64_t ModuleBit;
 
     BitcodeModule(ArrayRef<uint8_t> Buffer, StringRef ModuleIdentifier,
-                  uint64_t IdentificationBit, uint64_t ModuleBit)
+                  uint64_t ModuleBit)
         : Buffer(Buffer), ModuleIdentifier(ModuleIdentifier),
-          IdentificationBit(IdentificationBit), ModuleBit(ModuleBit) {}
+          ModuleBit(ModuleBit) {}
 
     // Calls the ctor.
     LLVM_ABI friend Expected<BitcodeFileContents>

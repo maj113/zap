@@ -25,7 +25,6 @@
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/AttributeMask.h"
 #include "llvm/IR/Attributes.h"
-#include "llvm/IR/AutoUpgrade.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/Comdat.h"
@@ -154,62 +153,48 @@ static bool convertToString(ArrayRef<uint64_t> Record, unsigned Idx,
   return false;
 }
 
-// Strip all the TBAA attachment for the module.
-static void stripTBAA(Module *M) {
-  for (auto &F : *M) {
-    if (F.isMaterializable())
-      continue;
-    for (auto &I : instructions(F))
-      I.setMetadata(LLVMContext::MD_tbaa, nullptr);
-  }
-}
-
-/// Read the "IDENTIFICATION_BLOCK_ID" block, do some basic enforcement on the
-/// "epoch" encoded in the bitcode, and return the producer name if any.
-static Expected<std::string> readIdentificationBlock(BitstreamCursor &Stream) {
+/// Read the "IDENTIFICATION_BLOCK_ID" block: Zap reads only the bitcode its own
+/// writer of the same build produced ("Zap<version>", the current epoch).
+static Error checkIdentificationBlock(BitstreamCursor &Stream) {
   if (Error Err = Stream.EnterSubBlock(bitc::IDENTIFICATION_BLOCK_ID))
-    return std::move(Err);
+    return Err;
 
-  // Read all the records.
   SmallVector<uint64_t, 64> Record;
-
-  std::string ProducerIdentification;
-
+  std::string Producer;
+  bool CurrentEpoch = false;
   while (true) {
     BitstreamEntry Entry;
     if (Error E = Stream.advance().moveInto(Entry))
-      return std::move(E);
+      return E;
 
     switch (Entry.Kind) {
     default:
     case BitstreamEntry::Error:
       return error("Malformed block");
     case BitstreamEntry::EndBlock:
-      return ProducerIdentification;
+      if (Producer != "Zap" LLVM_VERSION_STRING || !CurrentEpoch)
+        return error("bitcode from '" + Producer +
+                     "': Zap reads only bitcode written by Zap " +
+                     LLVM_VERSION_STRING);
+      return Error::success();
     case BitstreamEntry::Record:
-      // The interesting case.
       break;
     }
 
-    // Read a record.
     Record.clear();
     Expected<unsigned> MaybeBitCode = Stream.readRecord(Entry.ID, Record);
     if (!MaybeBitCode)
       return MaybeBitCode.takeError();
     switch (MaybeBitCode.get()) {
-    default: // Default behavior: reject
+    default:
       return error("Invalid value");
     case bitc::IDENTIFICATION_CODE_STRING: // IDENTIFICATION: [strchr x N]
-      convertToString(Record, 0, ProducerIdentification);
+      convertToString(Record, 0, Producer);
       break;
-    case bitc::IDENTIFICATION_CODE_EPOCH: { // EPOCH: [epoch#]
-      unsigned epoch = (unsigned)Record[0];
-      if (epoch != bitc::BITCODE_CURRENT_EPOCH) {
-        return error(
-          Twine("Incompatible epoch: Bitcode '") + Twine(epoch) +
-          "' vs current: '" + Twine(bitc::BITCODE_CURRENT_EPOCH) + "'");
-      }
-    }
+    case bitc::IDENTIFICATION_CODE_EPOCH: // EPOCH: [epoch#]
+      CurrentEpoch = Record.size() == 1 &&
+                     Record[0] == bitc::BITCODE_CURRENT_EPOCH;
+      break;
     }
   }
 }
@@ -392,51 +377,18 @@ protected:
   BitstreamCursor Stream;
   StringRef Strtab;
 
-  /// In version 2 of the bitcode we store names of global values and comdats in
-  /// a string table rather than in the VST.
-  bool UseStrtab = false;
-
-  Expected<unsigned> parseVersionRecord(ArrayRef<uint64_t> Record);
-
-  /// If this module uses a string table, pop the reference to the string table
-  /// and return the referenced string and the rest of the record. Otherwise
-  /// just return the record itself.
+  /// Pop the reference to the string table (names of global values and
+  /// comdats) and return the referenced string and the rest of the record.
   std::pair<StringRef, ArrayRef<uint64_t>>
   readNameFromStrtab(ArrayRef<uint64_t> Record);
 
   Error readBlockInfo();
-
-  // Contains an arbitrary and optional string identifying the bitcode producer
-  std::string ProducerIdentification;
-
-  Error error(const Twine &Message);
 };
 
 } // end anonymous namespace
 
-Error BitcodeReaderBase::error(const Twine &Message) {
-  std::string FullMsg = Message.str();
-  if (!ProducerIdentification.empty())
-    FullMsg += " (Producer: '" + ProducerIdentification + "' Reader: 'LLVM " +
-               LLVM_VERSION_STRING "')";
-  return ::error(FullMsg);
-}
-
-Expected<unsigned>
-BitcodeReaderBase::parseVersionRecord(ArrayRef<uint64_t> Record) {
-  if (Record.empty())
-    return error("Invalid version record");
-  unsigned ModuleVersion = Record[0];
-  if (ModuleVersion > 2)
-    return error("Invalid value");
-  UseStrtab = ModuleVersion >= 2;
-  return ModuleVersion;
-}
-
 std::pair<StringRef, ArrayRef<uint64_t>>
 BitcodeReaderBase::readNameFromStrtab(ArrayRef<uint64_t> Record) {
-  if (!UseStrtab)
-    return {"", Record};
   // Invalid reference. Let the caller complain about the record being empty.
   // Both values are read from the file. Compare without adding them: the sum
   // wraps for a large strtab_offset, which would pass this check and yield a
@@ -571,7 +523,6 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   BitcodeReaderValueList ValueList;
   std::optional<MetadataLoader> MDLoader;
   std::vector<Comdat *> ComdatList;
-  DenseSet<GlobalObject *> ImplicitComdatObjects;
   SmallVector<Instruction *, 64> InstructionList;
 
   std::vector<std::pair<GlobalVariable *, unsigned>> GlobalInits;
@@ -602,7 +553,7 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
 
   // When intrinsic functions are encountered which require upgrading they are
   // stored here with their replacement function.
-  DenseMap<Function *, Function *> UpgradedIntrinsics;
+  DenseMap<Function *, Function *> RemangledIntrinsics;
 
   // Several operations happen after the module header has been read, but
   // before function bodies are processed. This keeps track of whether
@@ -631,14 +582,6 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   /// gets moved into another Module.
   std::vector<Function *> BackwardRefFunctions;
 
-  /// Indicates that we are using a new encoding for instruction operands where
-  /// most operands in the current FUNCTION_BLOCK are encoded relative to the
-  /// instruction number, for a more compact encoding.  Some instruction
-  /// operands are not relative to the instruction ID: basic block numbers, and
-  /// types. Once the old style function blocks have been phased out, we would
-  /// not need this flag.
-  bool UseRelativeIDs = false;
-
   /// True if all functions will be materialized, negating the need to process
   /// (e.g.) blockaddress forward references.
   bool WillMaterializeAllForwardRefs = false;
@@ -649,7 +592,6 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   bool SeenDebugRecord = false;
 
   bool StripDebugInfo = false;
-  TBAAVerifier TBAAVerifyHelper;
 
   std::vector<std::string> BundleTags;
   SmallVector<SyncScope::ID, 8> SSIDs;
@@ -659,24 +601,8 @@ class BitcodeReader : public BitcodeReaderBase, public GVMaterializer {
   /// A list of GUIDs defined by this module. Indexed by ValueID.
   std::vector<GlobalValue::GUID> GUIDList;
 
-  /// True if a MODULE_CODE_GUIDLIST record was seen. Bitcode produced before
-  /// GUIDs were assigned and recorded in metadata has no such record (it is
-  /// emitted unconditionally, even when empty, by newer writers). For such
-  /// legacy bitcode we assign GUIDs during upgrade (see upgradeGUIDs()).
-  bool SeenGUIDList = false;
-
-  /// True once legacy GUIDs have been computed for this module.
-  bool UpgradedGUIDs = false;
-
-  /// Mirrors ParserCallbacks::SkipDebugIntrinsicUpgrade. When set, debug
-  /// intrinsic calls (llvm.dbg.*) are not auto-upgraded to non-instruction
-  /// debug records by globalCleanup(); the caller is expected to perform the
-  /// upgrade manually after any custom processing.
-  bool SkipDebugIntrinsicUpgrade = false;
-
 public:
-  BitcodeReader(BitstreamCursor Stream, StringRef Strtab,
-                StringRef ProducerIdentification, LLVMContext &Context);
+  BitcodeReader(BitstreamCursor Stream, StringRef Strtab, LLVMContext &Context);
 
   Error materializeForwardReferencedFunctions();
 
@@ -704,7 +630,6 @@ private:
   static constexpr unsigned InvalidTypeID = ~0u;
 
   Type *getTypeByID(unsigned ID);
-  Type *getPtrElementTypeByID(unsigned ID);
   unsigned getContainedTypeID(unsigned ID, unsigned Idx = 0);
   unsigned getVirtualTypeID(Type *Ty, ArrayRef<unsigned> ContainedTypeIDs = {});
 
@@ -742,9 +667,8 @@ private:
                         BasicBlock *ConstExprInsertBB) {
     if (Slot == Record.size()) return true;
     unsigned ValNo = (unsigned)Record[Slot++];
-    // Adjust the ValNo, if it was encoded relative to the InstNum.
-    if (UseRelativeIDs)
-      ValNo = InstNum - ValNo;
+    // The ValNo is encoded relative to the InstNum.
+    ValNo = InstNum - ValNo;
     if (ValNo < InstNum) {
       // If this is not a forward reference, just return the value we already
       // have.
@@ -809,9 +733,8 @@ private:
                   BasicBlock *ConstExprInsertBB) {
     if (Slot == Record.size()) return nullptr;
     unsigned ValNo = (unsigned)Record[Slot];
-    // Adjust the ValNo, if it was encoded relative to the InstNum.
-    if (UseRelativeIDs)
-      ValNo = InstNum - ValNo;
+    // The ValNo is encoded relative to the InstNum.
+    ValNo = InstNum - ValNo;
     return getFnValueByID(ValNo, Ty, TyID, ConstExprInsertBB);
   }
 
@@ -821,9 +744,8 @@ private:
                         BasicBlock *ConstExprInsertBB) {
     if (Slot == Record.size()) return nullptr;
     unsigned ValNo = (unsigned)decodeSignRotatedValue(Record[Slot]);
-    // Adjust the ValNo, if it was encoded relative to the InstNum.
-    if (UseRelativeIDs)
-      ValNo = InstNum - ValNo;
+    // The ValNo is encoded relative to the InstNum.
+    ValNo = InstNum - ValNo;
     return getFnValueByID(ValNo, Ty, TyID, ConstExprInsertBB);
   }
 
@@ -877,7 +799,6 @@ private:
   /// Upgrades old-style typeless byval/sret/inalloca attributes by adding the
   /// corresponding argument's pointee type. Also upgrades intrinsics that now
   /// require an elementtype attribute.
-  Error propagateAttributeTypes(CallBase *CB, ArrayRef<unsigned> ArgsTys);
 
   /// Converts alignment exponent (i.e. power of two (or zero)) to the
   /// corresponding alignment to use. If alignment is too large, returns
@@ -901,7 +822,7 @@ private:
   Error parseSyncScopeNames();
 
   Expected<Value *> recordValue(SmallVectorImpl<uint64_t> &Record,
-                                unsigned NameIndex, Triple &TT);
+                                unsigned NameIndex);
   void setDeferredFunctionInfo(unsigned FuncBitcodeOffsetDelta, Function *F,
                                ArrayRef<uint64_t> Record);
   Error parseValueSymbolTable(uint64_t Offset = 0);
@@ -914,8 +835,6 @@ private:
   Error typeCheckLoadStoreInst(Type *ValType, Type *PtrType);
   Error parseFunctionBody(Function *F);
   Error globalCleanup();
-  void upgradeGUIDs();
-  void attachUpgradedGUIDMetadata(GlobalObject &GO);
   Error resolveGlobalAndIndirectSymbolInits();
   Error parseUseLists();
   Error findFunctionInStream(
@@ -928,16 +847,12 @@ private:
 } // end anonymous namespace
 
 BitcodeReader::BitcodeReader(BitstreamCursor Stream, StringRef Strtab,
-                             StringRef ProducerIdentification,
                              LLVMContext &Context)
-    : BitcodeReaderBase(std::move(Stream), Strtab),
-      Context(Context),
+    : BitcodeReaderBase(std::move(Stream), Strtab), Context(Context),
       ValueList(this->Stream.SizeInBytes(),
                 [this](unsigned ValID, BasicBlock *InsertBB) {
                   return materializeValue(ValID, InsertBB);
-                }) {
-  this->ProducerIdentification = std::string(ProducerIdentification);
-}
+                }) {}
 
 Error BitcodeReader::materializeForwardReferencedFunctions() {
   if (WillMaterializeAllForwardRefs)
@@ -981,18 +896,6 @@ Error BitcodeReader::materializeForwardReferencedFunctions() {
 //  Helper functions to implement forward reference resolution, etc.
 //===----------------------------------------------------------------------===//
 
-static bool hasImplicitComdat(size_t Val) {
-  switch (Val) {
-  default:
-    return false;
-  case 1:  // Old WeakAnyLinkage
-  case 4:  // Old LinkOnceAnyLinkage
-  case 10: // Old WeakODRLinkage
-  case 11: // Old LinkOnceODRLinkage
-    return true;
-  }
-}
-
 static GlobalValue::LinkageTypes getDecodedLinkage(unsigned Val) {
   switch (Val) {
   default: // Map unknown/new linkages to external
@@ -1002,10 +905,6 @@ static GlobalValue::LinkageTypes getDecodedLinkage(unsigned Val) {
     return GlobalValue::AppendingLinkage;
   case 3:
     return GlobalValue::InternalLinkage;
-  case 5:
-    return GlobalValue::ExternalLinkage; // Obsolete DLLImportLinkage
-  case 6:
-    return GlobalValue::ExternalLinkage; // Obsolete DLLExportLinkage
   case 7:
     return GlobalValue::ExternalWeakLinkage;
   case 8:
@@ -1014,22 +913,12 @@ static GlobalValue::LinkageTypes getDecodedLinkage(unsigned Val) {
     return GlobalValue::PrivateLinkage;
   case 12:
     return GlobalValue::AvailableExternallyLinkage;
-  case 13:
-    return GlobalValue::PrivateLinkage; // Obsolete LinkerPrivateLinkage
-  case 14:
-    return GlobalValue::PrivateLinkage; // Obsolete LinkerPrivateWeakLinkage
-  case 15:
-    return GlobalValue::ExternalLinkage; // Obsolete LinkOnceODRAutoHideLinkage
-  case 1: // Old value with implicit comdat.
   case 16:
     return GlobalValue::WeakAnyLinkage;
-  case 10: // Old value with implicit comdat.
   case 17:
     return GlobalValue::WeakODRLinkage;
-  case 4: // Old value with implicit comdat.
   case 18:
     return GlobalValue::LinkOnceAnyLinkage;
-  case 11: // Old value with implicit comdat.
   case 19:
     return GlobalValue::LinkOnceODRLinkage;
   }
@@ -1260,16 +1149,6 @@ static FastMathFlags getDecodedFastMathFlags(unsigned Val) {
   return FMF;
 }
 
-static void upgradeDLLImportExportLinkage(GlobalValue *GV, unsigned Val) {
-  // A GlobalValue with local linkage cannot have a DLL storage class.
-  if (GV->hasLocalLinkage())
-    return;
-  switch (Val) {
-  case 5: GV->setDLLStorageClass(GlobalValue::DLLImportStorageClass); break;
-  case 6: GV->setDLLStorageClass(GlobalValue::DLLExportStorageClass); break;
-  }
-}
-
 Type *BitcodeReader::getTypeByID(unsigned ID) {
   // The type table size is always specified correctly.
   if (ID >= TypeList.size())
@@ -1292,17 +1171,6 @@ unsigned BitcodeReader::getContainedTypeID(unsigned ID, unsigned Idx) {
     return InvalidTypeID;
 
   return It->second[Idx];
-}
-
-Type *BitcodeReader::getPtrElementTypeByID(unsigned ID) {
-  if (ID >= TypeList.size())
-    return nullptr;
-
-  Type *Ty = TypeList[ID];
-  if (!Ty->isPointerTy())
-    return nullptr;
-
-  return getTypeByID(getContainedTypeID(ID, 0));
 }
 
 unsigned BitcodeReader::getVirtualTypeID(Type *Ty,
@@ -1422,9 +1290,7 @@ Expected<Value *> BitcodeReader::materializeValue(unsigned StartValID,
     if (isConstExprSupported(BC) && ConstOps.size() == Ops.size()) {
       Constant *C;
       if (Instruction::isCast(BC->Opcode)) {
-        C = UpgradeBitCastExpr(BC->Opcode, ConstOps[0], BC->getType());
-        if (!C)
-          C = ConstantExpr::getCast(BC->Opcode, ConstOps[0], BC->getType());
+        C = ConstantExpr::getCast(BC->Opcode, ConstOps[0], BC->getType());
       } else if (Instruction::isBinaryOp(BC->Opcode)) {
         C = ConstantExpr::get(BC->Opcode, ConstOps[0], ConstOps[1], BC->Flags);
       } else {
@@ -1678,160 +1544,6 @@ StructType *BitcodeReader::createIdentifiedStructType(LLVMContext &Context) {
 //  Functions for parsing blocks from the bitcode file
 //===----------------------------------------------------------------------===//
 
-static uint64_t getRawAttributeMask(Attribute::AttrKind Val) {
-  switch (Val) {
-  case Attribute::EndAttrKinds:
-  case Attribute::EmptyKey:
-  case Attribute::TombstoneKey:
-    llvm_unreachable("Synthetic enumerators which should never get here");
-
-  case Attribute::None:            return 0;
-  case Attribute::ZExt:            return 1 << 0;
-  case Attribute::SExt:            return 1 << 1;
-  case Attribute::NoReturn:        return 1 << 2;
-  case Attribute::InReg:           return 1 << 3;
-  case Attribute::StructRet:       return 1 << 4;
-  case Attribute::NoUnwind:        return 1 << 5;
-  case Attribute::NoAlias:         return 1 << 6;
-  case Attribute::ByVal:           return 1 << 7;
-  case Attribute::Nest:            return 1 << 8;
-  case Attribute::ReadNone:        return 1 << 9;
-  case Attribute::ReadOnly:        return 1 << 10;
-  case Attribute::NoInline:        return 1 << 11;
-  case Attribute::AlwaysInline:    return 1 << 12;
-  case Attribute::OptimizeForSize: return 1 << 13;
-  case Attribute::StackProtect:    return 1 << 14;
-  case Attribute::StackProtectReq: return 1 << 15;
-  case Attribute::Alignment:       return 31 << 16;
-  // 1ULL << 21 is NoCapture, which is upgraded separately.
-  case Attribute::NoRedZone:       return 1 << 22;
-  case Attribute::NoImplicitFloat: return 1 << 23;
-  case Attribute::Naked:           return 1 << 24;
-  case Attribute::InlineHint:      return 1 << 25;
-  case Attribute::StackAlignment:  return 7 << 26;
-  case Attribute::ReturnsTwice:    return 1 << 29;
-  case Attribute::UWTable:         return 1 << 30;
-  case Attribute::NonLazyBind:     return 1U << 31;
-  case Attribute::SanitizeAddress: return 1ULL << 32;
-  case Attribute::MinSize:         return 1ULL << 33;
-  case Attribute::NoDuplicate:     return 1ULL << 34;
-  case Attribute::StackProtectStrong: return 1ULL << 35;
-  case Attribute::SanitizeThread:  return 1ULL << 36;
-  case Attribute::SanitizeMemory:  return 1ULL << 37;
-  case Attribute::NoBuiltin:       return 1ULL << 38;
-  case Attribute::Returned:        return 1ULL << 39;
-  case Attribute::Cold:            return 1ULL << 40;
-  case Attribute::Builtin:         return 1ULL << 41;
-  case Attribute::OptimizeNone:    return 1ULL << 42;
-  case Attribute::InAlloca:        return 1ULL << 43;
-  case Attribute::NonNull:         return 1ULL << 44;
-  case Attribute::JumpTable:       return 1ULL << 45;
-  case Attribute::Convergent:      return 1ULL << 46;
-  case Attribute::SafeStack:       return 1ULL << 47;
-  case Attribute::NoRecurse:       return 1ULL << 48;
-  // 1ULL << 49 is InaccessibleMemOnly, which is upgraded separately.
-  // 1ULL << 50 is InaccessibleMemOrArgMemOnly, which is upgraded separately.
-  case Attribute::SwiftSelf:       return 1ULL << 51;
-  case Attribute::SwiftError:      return 1ULL << 52;
-  case Attribute::WriteOnly:       return 1ULL << 53;
-  case Attribute::Speculatable:    return 1ULL << 54;
-  case Attribute::StrictFP:        return 1ULL << 55;
-  case Attribute::SanitizeHWAddress: return 1ULL << 56;
-  case Attribute::NoCfCheck:       return 1ULL << 57;
-  case Attribute::OptForFuzzing:   return 1ULL << 58;
-  case Attribute::ShadowCallStack: return 1ULL << 59;
-  case Attribute::SpeculativeLoadHardening:
-    return 1ULL << 60;
-  case Attribute::ImmArg:
-    return 1ULL << 61;
-  case Attribute::WillReturn:
-    return 1ULL << 62;
-  case Attribute::NoFree:
-    return 1ULL << 63;
-  default:
-    // Other attributes are not supported in the raw format,
-    // as we ran out of space.
-    return 0;
-  }
-  llvm_unreachable("Unsupported attribute type");
-}
-
-static void addRawAttributeValue(AttrBuilder &B, uint64_t Val) {
-  if (!Val) return;
-
-  for (Attribute::AttrKind I = Attribute::None; I != Attribute::EndAttrKinds;
-       I = Attribute::AttrKind(I + 1)) {
-    if (uint64_t A = (Val & getRawAttributeMask(I))) {
-      if (I == Attribute::Alignment)
-        B.addAlignmentAttr(1ULL << ((A >> 16) - 1));
-      else if (I == Attribute::StackAlignment)
-        B.addStackAlignmentAttr(1ULL << ((A >> 26)-1));
-      else if (Attribute::isTypeAttrKind(I))
-        B.addTypeAttr(I, nullptr); // Type will be auto-upgraded.
-      else
-        B.addAttribute(I);
-    }
-  }
-}
-
-/// This fills an AttrBuilder object with the LLVM attributes that have
-/// been decoded from the given integer.
-static void decodeLLVMAttributesForBitcode(AttrBuilder &B,
-                                           uint64_t EncodedAttrs,
-                                           uint64_t AttrIdx) {
-  // The alignment is stored as a 16-bit raw value from bits 31--16.  We shift
-  // the bits above 31 down by 11 bits.
-  unsigned Alignment = (EncodedAttrs & (0xffffULL << 16)) >> 16;
-  assert((!Alignment || isPowerOf2_32(Alignment)) &&
-         "Alignment must be a power of two.");
-
-  if (Alignment)
-    B.addAlignmentAttr(Alignment);
-
-  uint64_t Attrs = ((EncodedAttrs & (0xfffffULL << 32)) >> 11) |
-                   (EncodedAttrs & 0xffff);
-
-  if (AttrIdx == AttributeList::FunctionIndex) {
-    // Upgrade old memory attributes.
-    MemoryEffects ME = MemoryEffects::unknown();
-    if (Attrs & (1ULL << 9)) {
-      // ReadNone
-      Attrs &= ~(1ULL << 9);
-      ME &= MemoryEffects::none();
-    }
-    if (Attrs & (1ULL << 10)) {
-      // ReadOnly
-      Attrs &= ~(1ULL << 10);
-      ME &= MemoryEffects::readOnly();
-    }
-    if (Attrs & (1ULL << 49)) {
-      // InaccessibleMemOnly
-      Attrs &= ~(1ULL << 49);
-      ME &= MemoryEffects::inaccessibleMemOnly();
-    }
-    if (Attrs & (1ULL << 50)) {
-      // InaccessibleMemOrArgMemOnly
-      Attrs &= ~(1ULL << 50);
-      ME &= MemoryEffects::inaccessibleOrArgMemOnly();
-    }
-    if (Attrs & (1ULL << 53)) {
-      // WriteOnly
-      Attrs &= ~(1ULL << 53);
-      ME &= MemoryEffects::writeOnly();
-    }
-    if (ME != MemoryEffects::unknown())
-      B.addMemoryAttr(ME);
-  }
-
-  // Upgrade nocapture to captures(none).
-  if (Attrs & (1ULL << 21)) {
-    Attrs &= ~(1ULL << 21);
-    B.addCapturesAttr(CaptureInfo::none());
-  }
-
-  addRawAttributeValue(B, Attrs);
-}
-
 Error BitcodeReader::parseAttributeBlock() {
   if (Error Err = Stream.EnterSubBlock(bitc::PARAMATTR_BLOCK_ID))
     return Err;
@@ -1868,20 +1580,6 @@ Error BitcodeReader::parseAttributeBlock() {
       return MaybeRecord.takeError();
     switch (MaybeRecord.get()) {
     default:  // Default behavior: ignore.
-      break;
-    case bitc::PARAMATTR_CODE_ENTRY_OLD: // ENTRY: [paramidx0, attr0, ...]
-      // Deprecated, but still needed to read old bitcode files.
-      if (Record.size() & 1)
-        return error("Invalid parameter attribute record");
-
-      for (unsigned i = 0, e = Record.size(); i != e; i += 2) {
-        AttrBuilder B(Context);
-        decodeLLVMAttributesForBitcode(B, Record[i+1], Record[i]);
-        Attrs.push_back(AttributeList::get(Context, Record[i], B));
-      }
-
-      MAttributes.push_back(AttributeList::get(Context, Attrs));
-      Attrs.clear();
       break;
     case bitc::PARAMATTR_CODE_ENTRY: // ENTRY: [attrgrp0, attrgrp1, ...]
       for (uint64_t Val : Record)
@@ -2135,31 +1833,6 @@ Error BitcodeReader::parseAttrKind(uint64_t Code, Attribute::AttrKind *Kind) {
   return Error::success();
 }
 
-static bool upgradeOldMemoryAttribute(MemoryEffects &ME, uint64_t EncodedKind) {
-  switch (EncodedKind) {
-  case bitc::ATTR_KIND_READ_NONE:
-    ME &= MemoryEffects::none();
-    return true;
-  case bitc::ATTR_KIND_READ_ONLY:
-    ME &= MemoryEffects::readOnly();
-    return true;
-  case bitc::ATTR_KIND_WRITEONLY:
-    ME &= MemoryEffects::writeOnly();
-    return true;
-  case bitc::ATTR_KIND_ARGMEMONLY:
-    ME &= MemoryEffects::argMemOnly();
-    return true;
-  case bitc::ATTR_KIND_INACCESSIBLEMEM_ONLY:
-    ME &= MemoryEffects::inaccessibleMemOnly();
-    return true;
-  case bitc::ATTR_KIND_INACCESSIBLEMEM_OR_ARGMEMONLY:
-    ME &= MemoryEffects::inaccessibleOrArgMemOnly();
-    return true;
-  default:
-    return false;
-  }
-}
-
 Error BitcodeReader::parseAttributeGroupBlock() {
   if (Error Err = Stream.EnterSubBlock(bitc::PARAMATTR_GROUP_BLOCK_ID))
     return Err;
@@ -2203,40 +1876,14 @@ Error BitcodeReader::parseAttributeGroupBlock() {
       uint64_t Idx = Record[1]; // Index of the object this attribute refers to.
 
       AttrBuilder B(Context);
-      MemoryEffects ME = MemoryEffects::unknown();
       for (unsigned i = 2, e = Record.size(); i != e; ++i) {
         if (Record[i] == 0) {        // Enum attribute
           Attribute::AttrKind Kind;
-          uint64_t EncodedKind = Record[++i];
-          if (Idx == AttributeList::FunctionIndex &&
-              upgradeOldMemoryAttribute(ME, EncodedKind))
-            continue;
-
-          if (EncodedKind == bitc::ATTR_KIND_NO_CAPTURE) {
-            B.addCapturesAttr(CaptureInfo::none());
-            continue;
-          }
-
-          if (Error Err = parseAttrKind(EncodedKind, &Kind))
+          if (Error Err = parseAttrKind(Record[++i], &Kind))
             return Err;
-
-          // Upgrade old-style byval attribute to one with a type, even if it's
-          // nullptr. We will have to insert the real type when we associate
-          // this AttributeList with a function.
-          if (Kind == Attribute::ByVal)
-            B.addByValAttr(nullptr);
-          else if (Kind == Attribute::StructRet)
-            B.addStructRetAttr(nullptr);
-          else if (Kind == Attribute::InAlloca)
-            B.addInAllocaAttr(nullptr);
-          else if (Kind == Attribute::UWTable)
-            B.addUWTableAttr(UWTableKind::Default);
-          else if (Kind == Attribute::DeadOnReturn)
-            B.addDeadOnReturnAttr(DeadOnReturnInfo());
-          else if (Attribute::isEnumAttrKind(Kind))
-            B.addAttribute(Kind);
-          else
+          if (!Attribute::isEnumAttrKind(Kind))
             return error("Not an enum attribute");
+          B.addAttribute(Kind);
         } else if (Record[i] == 1) { // Integer attribute
           Attribute::AttrKind Kind;
           if (Error Err = parseAttrKind(Record[++i], &Kind))
@@ -2263,43 +1910,10 @@ Error BitcodeReader::parseAttributeGroupBlock() {
           else if (Kind == Attribute::AllocKind)
             B.addAllocKindAttr(static_cast<AllocFnKind>(Record[++i]));
           else if (Kind == Attribute::Memory) {
-            uint64_t EncodedME = Record[++i];
-            const uint8_t Version = (EncodedME >> 56);
-            if (Version == 0) {
-              // Errno memory location was previously encompassed into default
-              // memory. Ensure this is taken into account while reconstructing
-              // the memory attribute prior to its introduction.
-              ModRefInfo ArgMem = ModRefInfo((EncodedME >> 0) & 3);
-              ModRefInfo InaccessibleMem = ModRefInfo((EncodedME >> 2) & 3);
-              ModRefInfo OtherMem = ModRefInfo((EncodedME >> 4) & 3);
-              auto ME = MemoryEffects::inaccessibleMemOnly(InaccessibleMem) |
-                        MemoryEffects::argMemOnly(ArgMem) |
-                        MemoryEffects::errnoMemOnly(OtherMem) |
-                        MemoryEffects::otherMemOnly(OtherMem);
-              // Old bitcode encoded AArch64 state as inaccessible memory.
-              // Upgrade those effects to target-specific memory locations.
-              if (getTargetTriple().isAArch64())
-                ME = ME.getWithModRef(IRMemLocation::TargetMem0,
-                                      InaccessibleMem) |
-                     ME.getWithModRef(IRMemLocation::TargetMem1,
-                                      InaccessibleMem);
-              B.addMemoryAttr(ME);
-            } else {
-              // Construct the memory attribute directly from the encoded base
-              // on newer versions.
-              auto ME = MemoryEffects::createFromIntValue(
-                  EncodedME & 0x00FFFFFFFFFFFFFFULL);
-              // Upgrade to target-specific memory locations introduced in
-              // version 2.
-              if (Version == 1 && getTargetTriple().isAArch64())
-                ME = ME.getWithModRef(
-                         IRMemLocation::TargetMem0,
-                         ME.getModRef(IRMemLocation::InaccessibleMem)) |
-                     ME.getWithModRef(
-                         IRMemLocation::TargetMem1,
-                         ME.getModRef(IRMemLocation::InaccessibleMem));
-              B.addMemoryAttr(ME);
-            }
+            // The top byte is the encoding's version (2), the rest the
+            // effects.
+            B.addMemoryAttr(MemoryEffects::createFromIntValue(
+                Record[++i] & 0x00FFFFFFFFFFFFFFULL));
           } else if (Kind == Attribute::Captures)
             B.addCapturesAttr(CaptureInfo::createFromIntValue(Record[++i]));
           else if (Kind == Attribute::NoFPClass)
@@ -2383,10 +1997,6 @@ Error BitcodeReader::parseAttributeGroupBlock() {
         }
       }
 
-      if (ME != MemoryEffects::unknown())
-        B.addMemoryAttr(ME);
-
-      UpgradeAttributes(B);
       MAttributeGroups[GrpID] = AttributeList::get(Context, Idx, B);
       break;
     }
@@ -2477,11 +2087,6 @@ Error BitcodeReader::parseTypeTableBody() {
     case bitc::TYPE_CODE_METADATA:  // METADATA
       ResultTy = Type::getMetadataTy(Context);
       break;
-    case bitc::TYPE_CODE_X86_MMX:   // X86_MMX
-      // Deprecated: decodes as <1 x i64>
-      ResultTy =
-          llvm::FixedVectorType::get(llvm::IntegerType::get(Context, 64), 1);
-      break;
     case bitc::TYPE_CODE_X86_AMX:   // X86_AMX
       ResultTy = Type::getX86_AMXTy(Context);
       break;
@@ -2510,47 +2115,11 @@ Error BitcodeReader::parseTypeTableBody() {
       ResultTy = IntegerType::get(Context, NumBits);
       break;
     }
-    case bitc::TYPE_CODE_POINTER: { // POINTER: [pointee type] or
-                                    //          [pointee type, address space]
-      if (Record.empty())
-        return error("Invalid pointer record");
-      unsigned AddressSpace = 0;
-      if (Record.size() == 2)
-        AddressSpace = Record[1];
-      ResultTy = getTypeByID(Record[0]);
-      if (!ResultTy ||
-          !PointerType::isValidElementType(ResultTy))
-        return error("Invalid type");
-      ContainedIDs.push_back(Record[0]);
-      ResultTy = PointerType::get(ResultTy->getContext(), AddressSpace);
-      break;
-    }
     case bitc::TYPE_CODE_OPAQUE_POINTER: { // OPAQUE_POINTER: [addrspace]
       if (Record.size() != 1)
         return error("Invalid opaque pointer record");
       unsigned AddressSpace = Record[0];
       ResultTy = PointerType::get(Context, AddressSpace);
-      break;
-    }
-    case bitc::TYPE_CODE_FUNCTION_OLD: {
-      // Deprecated, but still needed to read old bitcode files.
-      // FUNCTION: [vararg, attrid, retty, paramty x N]
-      if (Record.size() < 3)
-        return error("Invalid function record");
-      SmallVector<Type*, 8> ArgTys;
-      for (unsigned i = 3, e = Record.size(); i != e; ++i) {
-        if (Type *T = getTypeByID(Record[i]))
-          ArgTys.push_back(T);
-        else
-          break;
-      }
-
-      ResultTy = getTypeByID(Record[2]);
-      if (!ResultTy || ArgTys.size() < Record.size()-3)
-        return error("Invalid type");
-
-      ContainedIDs.append(Record.begin() + 2, Record.end());
-      ResultTy = FunctionType::get(ResultTy, ArgTys, Record[0]);
       break;
     }
     case bitc::TYPE_CODE_FUNCTION: {
@@ -2805,7 +2374,7 @@ Error BitcodeReader::parseSyncScopeNames() {
 
 /// Associate a value with its name from the given index in the provided record.
 Expected<Value *> BitcodeReader::recordValue(SmallVectorImpl<uint64_t> &Record,
-                                             unsigned NameIndex, Triple &TT) {
+                                             unsigned NameIndex) {
   SmallString<128> ValueName;
   if (convertToString(Record, NameIndex, ValueName))
     return error("Invalid record");
@@ -2818,9 +2387,6 @@ Expected<Value *> BitcodeReader::recordValue(SmallVectorImpl<uint64_t> &Record,
   if (NameStr.contains(0))
     return error("Invalid value name");
   V->setName(NameStr);
-  auto *GO = dyn_cast<GlobalObject>(V);
-  if (GO && ImplicitComdatObjects.contains(GO) && TT.supportsCOMDAT())
-    GO->setComdat(TheModule->getOrInsertComdat(V->getName()));
   return V;
 }
 
@@ -2903,7 +2469,6 @@ Error BitcodeReader::parseGlobalValueSymbolTable() {
 /// Parse the value symbol table at either the current parsing location or
 /// at the given bit offset if provided.
 Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
-  uint64_t CurrentBit;
   // Pass in the Offset to distinguish between calling for the module-level
   // VST (where we want to jump to the VST offset) and the function-level
   // VST (where we don't).
@@ -2911,17 +2476,9 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
     Expected<uint64_t> MaybeCurrentBit = jumpToValueSymbolTable(Offset, Stream);
     if (!MaybeCurrentBit)
       return MaybeCurrentBit.takeError();
-    CurrentBit = MaybeCurrentBit.get();
-    // If this module uses a string table, read this as a module-level VST.
-    if (UseStrtab) {
-      if (Error Err = parseGlobalValueSymbolTable())
-        return Err;
-      if (Error JumpFailed = Stream.JumpToBit(CurrentBit))
-        return JumpFailed;
-      return Error::success();
-    }
-    // Otherwise, the VST will be in a similar format to a function-level VST,
-    // and will contain symbol names.
+    if (Error Err = parseGlobalValueSymbolTable())
+      return Err;
+    return Stream.JumpToBit(MaybeCurrentBit.get());
   }
 
   // Compute the delta between the bitcode indices in the VST (the word offset
@@ -2943,8 +2500,6 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
 
   SmallVector<uint64_t, 64> Record;
 
-  Triple TT(TheModule->getTargetTriple());
-
   // Read all the records for this value table.
   SmallString<128> ValueName;
 
@@ -2959,9 +2514,6 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
     case BitstreamEntry::Error:
       return error("Malformed block");
     case BitstreamEntry::EndBlock:
-      if (Offset > 0)
-        if (Error JumpFailed = Stream.JumpToBit(CurrentBit))
-          return JumpFailed;
       return Error::success();
     case BitstreamEntry::Record:
       // The interesting case.
@@ -2977,7 +2529,7 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
     default:  // Default behavior: unknown type.
       break;
     case bitc::VST_CODE_ENTRY: {  // VST_CODE_ENTRY: [valueid, namechar x N]
-      Expected<Value *> ValOrErr = recordValue(Record, 1, TT);
+      Expected<Value *> ValOrErr = recordValue(Record, 1);
       if (Error Err = ValOrErr.takeError())
         return Err;
       ValOrErr.get();
@@ -2985,7 +2537,7 @@ Error BitcodeReader::parseValueSymbolTable(uint64_t Offset) {
     }
     case bitc::VST_CODE_FNENTRY: {
       // VST_CODE_FNENTRY: [valueid, offset, namechar x N]
-      Expected<Value *> ValOrErr = recordValue(Record, 2, TT);
+      Expected<Value *> ValOrErr = recordValue(Record, 2);
       if (Error Err = ValOrErr.takeError())
         return Err;
       Value *V = ValOrErr.get();
@@ -3127,7 +2679,6 @@ Error BitcodeReader::parseConstants() {
   Type *CurTy = Type::getInt32Ty(Context);
   unsigned Int32TyID = getVirtualTypeID(CurTy);
   unsigned CurTyID = Int32TyID;
-  Type *CurElemTy = nullptr;
   unsigned NextCstNo = ValueList.size();
 
   while (true) {
@@ -3173,7 +2724,6 @@ Error BitcodeReader::parseConstants() {
         return error("Invalid constant type");
       CurTyID = Record[0];
       CurTy = TypeList[CurTyID];
-      CurElemTy = getPtrElementTypeByID(CurTyID);
       continue;  // Skip the ValueList manipulation.
     case bitc::CST_CODE_NULL:      // NULL
       if (CurTy->isVoidTy() || CurTy->isFunctionTy() || CurTy->isLabelTy())
@@ -3302,17 +2852,6 @@ Error BitcodeReader::parseConstants() {
               : ConstantDataArray::getRaw(RawData.str(), Record.size(), EltTy);
       break;
     }
-    case bitc::CST_CODE_CE_UNOP: {  // CE_UNOP: [opcode, opval]
-      if (Record.size() < 2)
-        return error("Invalid unary op constexpr record");
-      int Opc = getDecodedUnaryOpcode(Record[0], CurTy);
-      if (Opc < 0) {
-        V = PoisonValue::get(CurTy);  // Unknown unop.
-      } else {
-        V = BitcodeConstant::create(Alloc, CurTy, Opc, (unsigned)Record[1]);
-      }
-      break;
-    }
     case bitc::CST_CODE_CE_BINOP: {  // CE_BINOP: [opcode, opval, opval]
       if (Record.size() < 3)
         return error("Invalid binary op constexpr record");
@@ -3358,42 +2897,22 @@ Error BitcodeReader::parseConstants() {
       }
       break;
     }
-    case bitc::CST_CODE_CE_INBOUNDS_GEP: // [ty, n x operands]
-    case bitc::CST_CODE_CE_GEP_OLD:      // [ty, n x operands]
-    case bitc::CST_CODE_CE_GEP_WITH_INRANGE_INDEX_OLD: // [ty, flags, n x
-                                                       // operands]
     case bitc::CST_CODE_CE_GEP:                // [ty, flags, n x operands]
     case bitc::CST_CODE_CE_GEP_WITH_INRANGE: { // [ty, flags, start, end, n x
                                                // operands]
       if (Record.size() < 2)
         return error("Constant GEP record must have at least two elements");
       unsigned OpNum = 0;
-      Type *PointeeType = nullptr;
-      if (BitCode == bitc::CST_CODE_CE_GEP_WITH_INRANGE_INDEX_OLD ||
-          BitCode == bitc::CST_CODE_CE_GEP_WITH_INRANGE ||
-          BitCode == bitc::CST_CODE_CE_GEP || Record.size() % 2)
-        PointeeType = getTypeByID(Record[OpNum++]);
-
-      uint64_t Flags = 0;
+      Type *PointeeType = getTypeByID(Record[OpNum++]);
+      uint64_t Flags = Record[OpNum++];
       std::optional<ConstantRange> InRange;
-      if (BitCode == bitc::CST_CODE_CE_GEP_WITH_INRANGE_INDEX_OLD) {
-        uint64_t Op = Record[OpNum++];
-        Flags = Op & 1; // inbounds
-        unsigned InRangeIndex = Op >> 1;
-        // "Upgrade" inrange by dropping it. The feature is too niche to
-        // bother.
-        (void)InRangeIndex;
-      } else if (BitCode == bitc::CST_CODE_CE_GEP_WITH_INRANGE) {
-        Flags = Record[OpNum++];
+      if (BitCode == bitc::CST_CODE_CE_GEP_WITH_INRANGE) {
         Expected<ConstantRange> MaybeInRange =
             readBitWidthAndConstantRange(Record, OpNum);
         if (!MaybeInRange)
           return MaybeInRange.takeError();
         InRange = MaybeInRange.get();
-      } else if (BitCode == bitc::CST_CODE_CE_GEP) {
-        Flags = Record[OpNum++];
-      } else if (BitCode == bitc::CST_CODE_CE_INBOUNDS_GEP)
-        Flags = (1 << bitc::GEP_INBOUNDS);
+      }
 
       SmallVector<unsigned, 16> Elts;
       unsigned BaseTypeID = Record[OpNum];
@@ -3414,29 +2933,13 @@ Error BitcodeReader::parseConstants() {
         BaseType = getTypeByID(BaseTypeID);
       }
 
-      PointerType *OrigPtrTy = dyn_cast_or_null<PointerType>(BaseType);
-      if (!OrigPtrTy)
-        return error("GEP base operand must be pointer or vector of pointer");
-
-      if (!PointeeType) {
-        PointeeType = getPtrElementTypeByID(BaseTypeID);
-        if (!PointeeType)
-          return error("Missing element type for old-style constant GEP");
-      }
+      if (!PointeeType || !isa_and_nonnull<PointerType>(BaseType))
+        return error("Invalid getelementptr constexpr record");
 
       V = BitcodeConstant::create(
           Alloc, CurTy,
           {Instruction::GetElementPtr, uint8_t(Flags), PointeeType, InRange},
           Elts);
-      break;
-    }
-    case bitc::CST_CODE_CE_SELECT: {  // CE_SELECT: [opval#, opval#, opval#]
-      if (Record.size() < 3)
-        return error("Invalid select constexpr record");
-
-      V = BitcodeConstant::create(
-          Alloc, CurTy, Instruction::Select,
-          {(unsigned)Record[0], (unsigned)Record[1], (unsigned)Record[2]});
       break;
     }
     case bitc::CST_CODE_CE_EXTRACTELT
@@ -3504,107 +3007,6 @@ Error BitcodeReader::parseConstants() {
           {(unsigned)Record[1], (unsigned)Record[2], (unsigned)Record[3]});
       break;
     }
-    case bitc::CST_CODE_CE_CMP: {     // CE_CMP: [opty, opval, opval, pred]
-      if (Record.size() < 4)
-        return error("Invalid cmp constexpt record");
-      unsigned OpTyID = Record[0];
-      Type *OpTy = getTypeByID(OpTyID);
-      if (!OpTy)
-        return error("Invalid cmp constexpr record");
-      V = BitcodeConstant::create(
-          Alloc, CurTy,
-          {(uint8_t)(OpTy->isFPOrFPVectorTy() ? Instruction::FCmp
-                                              : Instruction::ICmp),
-           (uint8_t)Record[3]},
-          {(unsigned)Record[1], (unsigned)Record[2]});
-      break;
-    }
-    // This maintains backward compatibility, pre-asm dialect keywords.
-    // Deprecated, but still needed to read old bitcode files.
-    case bitc::CST_CODE_INLINEASM_OLD: {
-      if (Record.size() < 2)
-        return error("Invalid inlineasm record");
-      std::string AsmStr, ConstrStr;
-      bool HasSideEffects = Record[0] & 1;
-      bool IsAlignStack = Record[0] >> 1;
-      unsigned AsmStrSize = Record[1];
-      if (2+AsmStrSize >= Record.size())
-        return error("Invalid inlineasm record");
-      unsigned ConstStrSize = Record[2+AsmStrSize];
-      if (3+AsmStrSize+ConstStrSize > Record.size())
-        return error("Invalid inlineasm record");
-
-      for (unsigned i = 0; i != AsmStrSize; ++i)
-        AsmStr += (char)Record[2+i];
-      for (unsigned i = 0; i != ConstStrSize; ++i)
-        ConstrStr += (char)Record[3+AsmStrSize+i];
-      UpgradeInlineAsmString(&AsmStr);
-      if (!CurElemTy)
-        return error("Missing element type for old-style inlineasm");
-      V = InlineAsm::get(cast<FunctionType>(CurElemTy), AsmStr, ConstrStr,
-                         HasSideEffects, IsAlignStack);
-      break;
-    }
-    // This version adds support for the asm dialect keywords (e.g.,
-    // inteldialect).
-    case bitc::CST_CODE_INLINEASM_OLD2: {
-      if (Record.size() < 2)
-        return error("Invalid inlineasm record");
-      std::string AsmStr, ConstrStr;
-      bool HasSideEffects = Record[0] & 1;
-      bool IsAlignStack = (Record[0] >> 1) & 1;
-      unsigned AsmDialect = Record[0] >> 2;
-      unsigned AsmStrSize = Record[1];
-      if (2+AsmStrSize >= Record.size())
-        return error("Invalid inlineasm record");
-      unsigned ConstStrSize = Record[2+AsmStrSize];
-      if (3+AsmStrSize+ConstStrSize > Record.size())
-        return error("Invalid inlineasm record");
-
-      for (unsigned i = 0; i != AsmStrSize; ++i)
-        AsmStr += (char)Record[2+i];
-      for (unsigned i = 0; i != ConstStrSize; ++i)
-        ConstrStr += (char)Record[3+AsmStrSize+i];
-      UpgradeInlineAsmString(&AsmStr);
-      if (!CurElemTy)
-        return error("Missing element type for old-style inlineasm");
-      V = InlineAsm::get(cast<FunctionType>(CurElemTy), AsmStr, ConstrStr,
-                         HasSideEffects, IsAlignStack,
-                         InlineAsm::AsmDialect(AsmDialect));
-      break;
-    }
-    // This version adds support for the unwind keyword.
-    case bitc::CST_CODE_INLINEASM_OLD3: {
-      if (Record.size() < 2)
-        return error("Invalid inlineasm record");
-      unsigned OpNum = 0;
-      std::string AsmStr, ConstrStr;
-      bool HasSideEffects = Record[OpNum] & 1;
-      bool IsAlignStack = (Record[OpNum] >> 1) & 1;
-      unsigned AsmDialect = (Record[OpNum] >> 2) & 1;
-      bool CanThrow = (Record[OpNum] >> 3) & 1;
-      ++OpNum;
-      unsigned AsmStrSize = Record[OpNum];
-      ++OpNum;
-      if (OpNum + AsmStrSize >= Record.size())
-        return error("Invalid inlineasm record");
-      unsigned ConstStrSize = Record[OpNum + AsmStrSize];
-      if (OpNum + 1 + AsmStrSize + ConstStrSize > Record.size())
-        return error("Invalid inlineasm record");
-
-      for (unsigned i = 0; i != AsmStrSize; ++i)
-        AsmStr += (char)Record[OpNum + i];
-      ++OpNum;
-      for (unsigned i = 0; i != ConstStrSize; ++i)
-        ConstrStr += (char)Record[OpNum + AsmStrSize + i];
-      UpgradeInlineAsmString(&AsmStr);
-      if (!CurElemTy)
-        return error("Missing element type for old-style inlineasm");
-      V = InlineAsm::get(cast<FunctionType>(CurElemTy), AsmStr, ConstrStr,
-                         HasSideEffects, IsAlignStack,
-                         InlineAsm::AsmDialect(AsmDialect), CanThrow);
-      break;
-    }
     // This version adds explicit function type.
     case bitc::CST_CODE_INLINEASM: {
       if (Record.size() < 3)
@@ -3633,7 +3035,6 @@ Error BitcodeReader::parseConstants() {
       ++OpNum;
       for (unsigned i = 0; i != ConstStrSize; ++i)
         ConstrStr += (char)Record[OpNum + AsmStrSize + i];
-      UpgradeInlineAsmString(&AsmStr);
       V = InlineAsm::get(FnTy, AsmStr, ConstrStr, HasSideEffects, IsAlignStack,
                          InlineAsm::AsmDialect(AsmDialect), CanThrow);
       break;
@@ -3671,16 +3072,6 @@ Error BitcodeReader::parseConstants() {
         return error("Invalid no_cfi record");
       V = BitcodeConstant::create(Alloc, CurTy, BitcodeConstant::NoCFIOpcode,
                                   Record[1]);
-      break;
-    }
-    case bitc::CST_CODE_PTRAUTH: {
-      if (Record.size() < 4)
-        return error("Invalid ptrauth record");
-      // Ptr, Key, Disc, AddrDisc
-      V = BitcodeConstant::create(Alloc, CurTy,
-                                  BitcodeConstant::ConstantPtrAuthOpcode,
-                                  {(unsigned)Record[0], (unsigned)Record[1],
-                                   (unsigned)Record[2], (unsigned)Record[3]});
       break;
     }
     case bitc::CST_CODE_PTRAUTH2: {
@@ -3798,27 +3189,6 @@ Error BitcodeReader::materializeMetadata() {
       return Err;
   }
 
-  // Upgrade "Linker Options" module flag to "llvm.linker.options" module-level
-  // metadata. Only upgrade if the new option doesn't exist to avoid upgrade
-  // multiple times.
-  if (!TheModule->getNamedMetadata("llvm.linker.options")) {
-    if (Metadata *Val = TheModule->getModuleFlag("Linker Options")) {
-      NamedMDNode *LinkerOpts =
-          TheModule->getOrInsertNamedMetadata("llvm.linker.options");
-      for (const MDOperand &MDOptions : cast<MDNode>(Val)->operands())
-        LinkerOpts->addOperand(cast<MDNode>(MDOptions));
-    }
-  }
-
-  UpgradeCFIFunctionsMetadata(*TheModule);
-
-  // Attach !guid metadata to global variable definitions of legacy bitcode.
-  // Functions are handled when their bodies are materialized, as unmaterialized
-  // functions may not carry metadata.
-  if (UpgradedGUIDs)
-    for (GlobalVariable &GV : TheModule->globals())
-      attachUpgradedGUIDMetadata(GV);
-
   DeferredMetadataInfo.clear();
   return Error::success();
 }
@@ -3855,27 +3225,20 @@ Error BitcodeReader::globalCleanup() {
   if (!GlobalInits.empty() || !IndirectSymbolInits.empty())
     return error("Malformed global initializer set");
 
-  // Look for intrinsic functions which need to be upgraded at some point
-  // and functions that need to have their function attributes upgraded.
+  // Intrinsic declarations: an overload on a struct type renamed on import
+  // (struct.T.0) is remangled, and the attributes are the intrinsic's own.
   for (Function &F : *TheModule) {
-    MDLoader->upgradeDebugIntrinsics(F);
-    Function *NewFn;
-    if (UpgradeIntrinsicFunction(&F,
-                                 NewFn, /*CanUpgradeDebugIntrinsicsToRecords=*/
-                                 !SkipDebugIntrinsicUpgrade))
-      UpgradedIntrinsics[&F] = NewFn;
-    // Look for functions that rely on old function attribute behavior.
-    UpgradeFunctionAttributes(F);
-  }
-
-  // Look for global variables which need to be renamed.
-  std::vector<std::pair<GlobalVariable *, GlobalVariable *>> UpgradedVariables;
-  for (GlobalVariable &GV : TheModule->globals())
-    if (GlobalVariable *Upgraded = UpgradeGlobalVariable(&GV))
-      UpgradedVariables.emplace_back(&GV, Upgraded);
-  for (auto &Pair : UpgradedVariables) {
-    Pair.first->eraseFromParent();
-    TheModule->insertGlobalVariable(Pair.second);
+    Function *Fn = &F;
+    if (std::optional<Function *> Remangled =
+            Intrinsic::remangleIntrinsicFunction(&F)) {
+      Fn = *Remangled;
+      RemangledIntrinsics[&F] = Fn;
+    }
+    Intrinsic::ID ID = Fn->getIntrinsicID();
+    SmallVector<Type *> OverloadTys;
+    if (ID && Intrinsic::isSignatureValid(ID, Fn->getFunctionType(), OverloadTys))
+      Fn->setAttributes(
+          Intrinsic::getAttributes(Context, ID, Fn->getFunctionType()));
   }
 
   for (size_t ValueID = 0; ValueID < GUIDList.size(); ValueID++) {
@@ -3887,57 +3250,11 @@ Error BitcodeReader::globalCleanup() {
     TheModule->insertGUID(Value, GUID);
   }
 
-  // Legacy bitcode predating GUID assignment has no MODULE_CODE_GUIDLIST
-  // record. Compute GUIDs from the original names and linkages now, before
-  // any client (e.g. LTO) can mutate them. Names are only known once the
-  // string table or the value symbol table has been read, and globalCleanup()
-  // can be invoked before the VST is parsed for older bitcode, so wait until
-  // then.
-  if (!SeenGUIDList && !UpgradedGUIDs && (UseStrtab || SeenValueSymbolTable))
-    upgradeGUIDs();
-
   // Force deallocation of memory for these vectors to favor the client that
   // want lazy deserialization.
   std::vector<std::pair<GlobalVariable *, unsigned>>().swap(GlobalInits);
   std::vector<std::pair<GlobalValue *, unsigned>>().swap(IndirectSymbolInits);
   return Error::success();
-}
-
-/// Record the GUIDs of all definitions in a module that predates GUID
-/// assignment, mirroring what AssignGUIDPass would have computed at the time
-/// the module was produced. The GUIDs are stored in the module's value-to-GUID
-/// map, which serves unmaterialized (lazily loaded) values; the corresponding
-/// !guid metadata is attached once metadata and function bodies are
-/// materialized (see attachUpgradedGUIDMetadata()).
-void BitcodeReader::upgradeGUIDs() {
-  assert(!SeenGUIDList && !UpgradedGUIDs);
-  UpgradedGUIDs = true;
-  for (GlobalVariable &GV : TheModule->globals()) {
-    if (GV.isDeclaration())
-      continue;
-    TheModule->insertGUID(&GV, GV.getGUIDOrFallback());
-  }
-  for (Function &F : TheModule->functions()) {
-    if (F.isDeclaration())
-      continue;
-    TheModule->insertGUID(&F, F.getGUIDOrFallback());
-  }
-}
-
-/// Attach !guid metadata to \p GO from the GUID recorded by upgradeGUIDs(), so
-/// that the GUID survives operations that only transfer metadata (e.g. module
-/// linking and cloning). Must only be called once \p GO can legally carry
-/// metadata, i.e. after module metadata is loaded and, for functions, after
-/// the body is materialized.
-void BitcodeReader::attachUpgradedGUIDMetadata(GlobalObject &GO) {
-  assert(UpgradedGUIDs);
-  if (GO.isDeclaration() || GO.getMetadata(LLVMContext::MD_guid))
-    return;
-  if (auto GUID = TheModule->getGUID(&GO))
-    GO.setMetadata(
-        LLVMContext::MD_guid,
-        MDNode::get(Context, {ConstantAsMetadata::get(ConstantInt::get(
-                                 Type::getInt64Ty(Context), *GUID))}));
 }
 
 /// Support for lazy parsing of function bodies. This is required if we
@@ -3995,26 +3312,13 @@ Error BitcodeReaderBase::readBlockInfo() {
 }
 
 Error BitcodeReader::parseComdatRecord(ArrayRef<uint64_t> Record) {
-  // v1: [selection_kind, name]
-  // v2: [strtab_offset, strtab_size, selection_kind]
+  // [strtab_offset, strtab_size, selection_kind]
   StringRef Name;
   std::tie(Name, Record) = readNameFromStrtab(Record);
 
   if (Record.empty())
     return error("Invalid comdat record");
   Comdat::SelectionKind SK = getDecodedComdatSelectionKind(Record[0]);
-  std::string OldFormatName;
-  if (!UseStrtab) {
-    if (Record.size() < 2)
-      return error("Invalid comdat record");
-    unsigned ComdatNameSize = Record[1];
-    if (ComdatNameSize > Record.size() - 2)
-      return error("Comdat name size too large");
-    OldFormatName.reserve(ComdatNameSize);
-    for (unsigned i = 0; i != ComdatNameSize; ++i)
-      OldFormatName += (char)Record[2 + i];
-    Name = OldFormatName;
-  }
   Comdat *C = TheModule->getOrInsertComdat(Name);
   C->setSelectionKind(SK);
   ComdatList.push_back(C);
@@ -4072,8 +3376,7 @@ Error BitcodeReader::parseGlobalVarRecord(ArrayRef<uint64_t> Record) {
       return error("Missing element type for old-style global");
   }
 
-  uint64_t RawLinkage = Record[3];
-  GlobalValue::LinkageTypes Linkage = getDecodedLinkage(RawLinkage);
+  GlobalValue::LinkageTypes Linkage = getDecodedLinkage(Record[3]);
   MaybeAlign Alignment;
   if (Error Err = parseAlignmentValue(Record[4], Alignment))
     return Err;
@@ -4111,14 +3414,9 @@ Error BitcodeReader::parseGlobalVarRecord(ArrayRef<uint64_t> Record) {
   NewGV->setVisibility(Visibility);
   NewGV->setUnnamedAddr(UnnamedAddr);
 
-  if (Record.size() > 10) {
-    // A GlobalValue with local linkage cannot have a DLL storage class.
-    if (!NewGV->hasLocalLinkage()) {
-      NewGV->setDLLStorageClass(getDecodedDLLStorageClass(Record[10]));
-    }
-  } else {
-    upgradeDLLImportExportLinkage(NewGV, RawLinkage);
-  }
+  // A GlobalValue with local linkage cannot have a DLL storage class.
+  if (Record.size() > 10 && !NewGV->hasLocalLinkage())
+    NewGV->setDLLStorageClass(getDecodedDLLStorageClass(Record[10]));
 
   ValueList.push_back(NewGV, getVirtualTypeID(NewGV->getType(), TyID));
 
@@ -4132,8 +3430,6 @@ Error BitcodeReader::parseGlobalVarRecord(ArrayRef<uint64_t> Record) {
         return error("Invalid global variable comdat ID");
       NewGV->setComdat(ComdatList[ComdatID - 1]);
     }
-  } else if (hasImplicitComdat(RawLinkage)) {
-    ImplicitComdatObjects.insert(NewGV);
   }
 
   if (Record.size() > 12) {
@@ -4215,58 +3511,9 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
 
   Func->setCallingConv(CC);
   bool isProto = Record[2];
-  uint64_t RawLinkage = Record[3];
-  Func->setLinkage(getDecodedLinkage(RawLinkage));
+  Func->setLinkage(getDecodedLinkage(Record[3]));
   Func->setAttributes(getAttributes(Record[4]));
   callValueTypeCallback(Func, FTyID);
-
-  // Upgrade any old-style byval or sret without a type by propagating the
-  // argument's pointee type. There should be no opaque pointers where the byval
-  // type is implicit.
-  for (unsigned i = 0; i != Func->arg_size(); ++i) {
-    for (Attribute::AttrKind Kind : {Attribute::ByVal, Attribute::StructRet,
-                                     Attribute::InAlloca}) {
-      if (!Func->hasParamAttribute(i, Kind))
-        continue;
-
-      if (Func->getParamAttribute(i, Kind).getValueAsType())
-        continue;
-
-      Func->removeParamAttr(i, Kind);
-
-      unsigned ParamTypeID = getContainedTypeID(FTyID, i + 1);
-      Type *PtrEltTy = getPtrElementTypeByID(ParamTypeID);
-      if (!PtrEltTy)
-        return error("Missing param element type for attribute upgrade");
-
-      Attribute NewAttr;
-      switch (Kind) {
-      case Attribute::ByVal:
-        NewAttr = Attribute::getWithByValType(Context, PtrEltTy);
-        break;
-      case Attribute::StructRet:
-        NewAttr = Attribute::getWithStructRetType(Context, PtrEltTy);
-        break;
-      case Attribute::InAlloca:
-        NewAttr = Attribute::getWithInAllocaType(Context, PtrEltTy);
-        break;
-      default:
-        llvm_unreachable("not an upgraded type attribute");
-      }
-
-      Func->addParamAttr(i, NewAttr);
-    }
-  }
-
-  if (Func->getCallingConv() == CallingConv::X86_INTR &&
-      !Func->arg_empty() && !Func->hasParamAttribute(0, Attribute::ByVal)) {
-    unsigned ParamTypeID = getContainedTypeID(FTyID, 1);
-    Type *ByValTy = getPtrElementTypeByID(ParamTypeID);
-    if (!ByValTy)
-      return error("Missing param element type for x86_intrcc upgrade");
-    Attribute NewAttr = Attribute::getWithByValType(Context, ByValTy);
-    Func->addParamAttr(0, NewAttr);
-  }
 
   MaybeAlign Alignment;
   if (Error Err = parseAlignmentValue(Record[5], Alignment))
@@ -4296,14 +3543,9 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
   if (Record.size() > 10)
     OperandInfo.Prologue = Record[10];
 
-  if (Record.size() > 11) {
-    // A GlobalValue with local linkage cannot have a DLL storage class.
-    if (!Func->hasLocalLinkage()) {
-      Func->setDLLStorageClass(getDecodedDLLStorageClass(Record[11]));
-    }
-  } else {
-    upgradeDLLImportExportLinkage(Func, RawLinkage);
-  }
+  // A GlobalValue with local linkage cannot have a DLL storage class.
+  if (Record.size() > 11 && !Func->hasLocalLinkage())
+    Func->setDLLStorageClass(getDecodedDLLStorageClass(Record[11]));
 
   if (Record.size() > 12) {
     if (unsigned ComdatID = Record[12]) {
@@ -4311,8 +3553,6 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
         return error("Invalid function comdat ID");
       Func->setComdat(ComdatList[ComdatID - 1]);
     }
-  } else if (hasImplicitComdat(RawLinkage)) {
-    ImplicitComdatObjects.insert(Func);
   }
 
   if (Record.size() > 13)
@@ -4359,7 +3599,6 @@ Error BitcodeReader::parseFunctionRecord(ArrayRef<uint64_t> Record) {
 
 Error BitcodeReader::parseGlobalIndirectSymbolRecord(
     unsigned BitCode, ArrayRef<uint64_t> Record) {
-  // v1 ALIAS_OLD: [alias type, aliasee val#, linkage] (name in VST)
   // v1 ALIAS: [alias type, addrspace, aliasee val#, linkage, visibility,
   // dllstorageclass, threadlocal, unnamed_addr,
   // preemption specifier] (name in VST)
@@ -4370,34 +3609,18 @@ Error BitcodeReader::parseGlobalIndirectSymbolRecord(
   StringRef Name;
   std::tie(Name, Record) = readNameFromStrtab(Record);
 
-  bool NewRecord = BitCode != bitc::MODULE_CODE_ALIAS_OLD;
-  if (Record.size() < (3 + (unsigned)NewRecord))
+  if (Record.size() < 4)
     return error("Invalid global indirect symbol record");
   unsigned OpNum = 0;
   unsigned TypeID = Record[OpNum++];
   Type *Ty = getTypeByID(TypeID);
   if (!Ty)
     return error("Invalid global indirect symbol record");
-
-  unsigned AddrSpace;
-  if (!NewRecord) {
-    auto *PTy = dyn_cast<PointerType>(Ty);
-    if (!PTy)
-      return error("Invalid type for value");
-    AddrSpace = PTy->getAddressSpace();
-    TypeID = getContainedTypeID(TypeID);
-    Ty = getTypeByID(TypeID);
-    if (!Ty)
-      return error("Missing element type for old-style indirect symbol");
-  } else {
-    AddrSpace = Record[OpNum++];
-  }
-
+  unsigned AddrSpace = Record[OpNum++];
   auto Val = Record[OpNum++];
   auto Linkage = Record[OpNum++];
   GlobalValue *NewGA;
-  if (BitCode == bitc::MODULE_CODE_ALIAS ||
-      BitCode == bitc::MODULE_CODE_ALIAS_OLD)
+  if (BitCode == bitc::MODULE_CODE_ALIAS)
     NewGA = GlobalAlias::create(Ty, AddrSpace, getDecodedLinkage(Linkage), Name,
                                 TheModule);
   else
@@ -4405,22 +3628,18 @@ Error BitcodeReader::parseGlobalIndirectSymbolRecord(
                                 nullptr, TheModule);
 
   // Local linkage must have default visibility.
-  // auto-upgrade `hidden` and `protected` for old bitcode.
   if (OpNum != Record.size()) {
     auto VisInd = OpNum++;
     if (!NewGA->hasLocalLinkage())
       NewGA->setVisibility(getDecodedVisibility(Record[VisInd]));
   }
-  if (BitCode == bitc::MODULE_CODE_ALIAS ||
-      BitCode == bitc::MODULE_CODE_ALIAS_OLD) {
+  if (BitCode == bitc::MODULE_CODE_ALIAS) {
     if (OpNum != Record.size()) {
       auto S = Record[OpNum++];
       // A GlobalValue with local linkage cannot have a DLL storage class.
       if (!NewGA->hasLocalLinkage())
         NewGA->setDLLStorageClass(getDecodedDLLStorageClass(S));
     }
-    else
-      upgradeDLLImportExportLinkage(NewGA, Linkage);
     if (OpNum != Record.size())
       NewGA->setThreadLocalMode(getDecodedThreadLocalMode(Record[OpNum++]));
     if (OpNum != Record.size())
@@ -4474,10 +3693,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
 
     // Datalayout and triple can't be parsed after this point.
     ResolvedDataLayout = true;
-
-    // Auto-upgrade the layout string
-    TentativeDataLayoutStr = llvm::UpgradeDataLayoutString(
-        TentativeDataLayoutStr, TheModule->getTargetTriple().str());
 
     // Apply override
     if (Callbacks.DataLayout) {
@@ -4653,13 +3868,10 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
       return MaybeBitCode.takeError();
     switch (unsigned BitCode = MaybeBitCode.get()) {
     default: break;  // Default behavior, ignore unknown content.
-    case bitc::MODULE_CODE_VERSION: {
-      Expected<unsigned> VersionOrErr = parseVersionRecord(Record);
-      if (!VersionOrErr)
-        return VersionOrErr.takeError();
-      UseRelativeIDs = *VersionOrErr >= 1;
+    case bitc::MODULE_CODE_VERSION: // Version 2: string table, relative IDs.
+      if (Record.empty() || Record[0] != 2)
+        return error("Invalid version record");
       break;
-    }
     case bitc::MODULE_CODE_TRIPLE: {  // TRIPLE: [strchr x N]
       if (ResolvedDataLayout)
         return error("target triple too late in module");
@@ -4693,14 +3905,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
         return error("Invalid asm record");
       TheModule->appendModuleInlineAsm(Module::GlobalAsmFragment(S, Props));
       Props = {};
-      break;
-    }
-    case bitc::MODULE_CODE_DEPLIB: {  // DEPLIB: [strchr x N]
-      // Deprecated, but still needed to read old bitcode files.
-      std::string S;
-      if (convertToString(Record, 0, S))
-        return error("Invalid deplib record");
-      // Ignore value.
       break;
     }
     case bitc::MODULE_CODE_SECTIONNAME: {  // SECTIONNAME: [strchr x N]
@@ -4738,7 +3942,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
       break;
     case bitc::MODULE_CODE_IFUNC:
     case bitc::MODULE_CODE_ALIAS:
-    case bitc::MODULE_CODE_ALIAS_OLD:
       if (Error Err = parseGlobalIndirectSymbolRecord(BitCode, Record))
         return Err;
       break;
@@ -4754,7 +3957,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
     // MODULE_CODE_GUIDLIST: [i64 x N]
     case bitc::MODULE_CODE_GUIDLIST:
       assert(Record.size() % 2 == 0);
-      SeenGUIDList = true;
       GUIDList.reserve(GUIDList.size() + Record.size() / 2);
       for (size_t i = 0; i < Record.size(); i += 2)
         GUIDList.push_back(Record[i] << 32 | Record[i + 1]);
@@ -4785,7 +3987,6 @@ Error BitcodeReader::parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata,
   };
   MDCallbacks.MDType = Callbacks.MDType;
   MDLoader = MetadataLoader(Stream, *M, ValueList, IsImporting, MDCallbacks);
-  SkipDebugIntrinsicUpgrade = Callbacks.SkipDebugIntrinsicUpgrade;
   return parseModule(0, ShouldLazyLoadMetadata, Callbacks);
 }
 
@@ -4794,93 +3995,6 @@ Error BitcodeReader::typeCheckLoadStoreInst(Type *ValType, Type *PtrType) {
     return error("Load/Store operand is not a pointer type");
   if (!PointerType::isLoadableOrStorableType(ValType))
     return error("Cannot load/store from pointer");
-  return Error::success();
-}
-
-Error BitcodeReader::propagateAttributeTypes(CallBase *CB,
-                                             ArrayRef<unsigned> ArgTyIDs) {
-  AttributeList Attrs = CB->getAttributes();
-  for (unsigned i = 0; i != CB->arg_size(); ++i) {
-    for (Attribute::AttrKind Kind : {Attribute::ByVal, Attribute::StructRet,
-                                     Attribute::InAlloca}) {
-      if (!Attrs.hasParamAttr(i, Kind) ||
-          Attrs.getParamAttr(i, Kind).getValueAsType())
-        continue;
-
-      Type *PtrEltTy = getPtrElementTypeByID(ArgTyIDs[i]);
-      if (!PtrEltTy)
-        return error("Missing element type for typed attribute upgrade");
-
-      Attribute NewAttr;
-      switch (Kind) {
-      case Attribute::ByVal:
-        NewAttr = Attribute::getWithByValType(Context, PtrEltTy);
-        break;
-      case Attribute::StructRet:
-        NewAttr = Attribute::getWithStructRetType(Context, PtrEltTy);
-        break;
-      case Attribute::InAlloca:
-        NewAttr = Attribute::getWithInAllocaType(Context, PtrEltTy);
-        break;
-      default:
-        llvm_unreachable("not an upgraded type attribute");
-      }
-
-      Attrs = Attrs.addParamAttribute(Context, i, NewAttr);
-    }
-  }
-
-  if (CB->isInlineAsm()) {
-    const InlineAsm *IA = cast<InlineAsm>(CB->getCalledOperand());
-    unsigned ArgNo = 0;
-    for (const InlineAsm::ConstraintInfo &CI : IA->ParseConstraints()) {
-      if (!CI.hasArg())
-        continue;
-
-      if (CI.isIndirect && !Attrs.getParamElementType(ArgNo)) {
-        Type *ElemTy = getPtrElementTypeByID(ArgTyIDs[ArgNo]);
-        if (!ElemTy)
-          return error("Missing element type for inline asm upgrade");
-        Attrs = Attrs.addParamAttribute(
-            Context, ArgNo,
-            Attribute::get(Context, Attribute::ElementType, ElemTy));
-      }
-
-      ArgNo++;
-    }
-  }
-
-  switch (CB->getIntrinsicID()) {
-  case Intrinsic::preserve_array_access_index:
-  case Intrinsic::preserve_struct_access_index:
-  case Intrinsic::aarch64_ldaxr:
-  case Intrinsic::aarch64_ldxr:
-  case Intrinsic::aarch64_stlxr:
-  case Intrinsic::aarch64_stxr: {
-    unsigned ArgNo;
-    switch (CB->getIntrinsicID()) {
-    case Intrinsic::aarch64_stlxr:
-    case Intrinsic::aarch64_stxr:
-      ArgNo = 1;
-      break;
-    default:
-      ArgNo = 0;
-      break;
-    }
-    if (!Attrs.getParamElementType(ArgNo)) {
-      Type *ElTy = getPtrElementTypeByID(ArgTyIDs[ArgNo]);
-      if (!ElTy)
-        return error("Missing element type for elementtype upgrade");
-      Attribute NewAttr = Attribute::get(Context, Attribute::ElementType, ElTy);
-      Attrs = Attrs.addParamAttribute(Context, ArgNo, NewAttr);
-    }
-    break;
-  }
-  default:
-    break;
-  }
-
-  CB->setAttributes(Attrs);
   return Error::success();
 }
 
@@ -5175,19 +4289,10 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
 
       if (Opc == -1 || !ResTy)
         return error("Invalid cast record");
-      Instruction *Temp = nullptr;
-      if ((I = UpgradeBitCastInst(Opc, Op, ResTy, Temp))) {
-        if (Temp) {
-          InstructionList.push_back(Temp);
-          assert(CurBB && "No current BB?");
-          Temp->insertInto(CurBB, CurBB->end());
-        }
-      } else {
-        auto CastOp = (Instruction::CastOps)Opc;
-        if (!CastInst::castIsValid(CastOp, Op, ResTy))
-          return error("Invalid cast");
-        I = CastInst::Create(CastOp, Op, ResTy);
-      }
+      auto CastOp = (Instruction::CastOps)Opc;
+      if (!CastInst::castIsValid(CastOp, Op, ResTy))
+        return error("Invalid cast");
+      I = CastInst::Create(CastOp, Op, ResTy);
 
       if (OpNum < Record.size()) {
         if (Opc == Instruction::ZExt || Opc == Instruction::UIToFP) {
@@ -5215,38 +4320,19 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       InstructionList.push_back(I);
       break;
     }
-    case bitc::FUNC_CODE_INST_INBOUNDS_GEP_OLD:
-    case bitc::FUNC_CODE_INST_GEP_OLD:
     case bitc::FUNC_CODE_INST_GEP: { // GEP: type, [n x operands]
       unsigned OpNum = 0;
-
-      unsigned TyID;
-      Type *Ty;
-      GEPNoWrapFlags NW;
-
-      if (BitCode == bitc::FUNC_CODE_INST_GEP) {
-        NW = toGEPNoWrapFlags(Record[OpNum++]);
-        TyID = Record[OpNum++];
-        Ty = getTypeByID(TyID);
-      } else {
-        if (BitCode == bitc::FUNC_CODE_INST_INBOUNDS_GEP_OLD)
-          NW = GEPNoWrapFlags::inBounds();
-        TyID = InvalidTypeID;
-        Ty = nullptr;
-      }
+      GEPNoWrapFlags NW = toGEPNoWrapFlags(Record[OpNum++]);
+      unsigned TyID = Record[OpNum++];
+      Type *Ty = getTypeByID(TyID);
 
       Value *BasePtr;
       unsigned BasePtrTypeID;
       if (getValueTypePair(Record, OpNum, NextValueNo, BasePtr, BasePtrTypeID,
                            CurBB))
         return error("Invalid gep record");
-
-      if (!Ty) {
-        TyID = getContainedTypeID(BasePtrTypeID);
-        if (BasePtr->getType()->isVectorTy())
-          TyID = getContainedTypeID(TyID);
-        Ty = getTypeByID(TyID);
-      }
+      if (!Ty)
+        return error("Invalid gep record");
 
       SmallVector<Value*, 16> GEPIdx;
       while (OpNum != Record.size()) {
@@ -5380,26 +4466,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       break;
     }
 
-    case bitc::FUNC_CODE_INST_SELECT: { // SELECT: [opval, ty, opval, opval]
-      // obsolete form of select
-      // handles select i1 ... in old bitcode
-      unsigned OpNum = 0;
-      Value *TrueVal, *FalseVal, *Cond;
-      unsigned TypeID;
-      Type *CondType = Type::getInt1Ty(Context);
-      if (getValueTypePair(Record, OpNum, NextValueNo, TrueVal, TypeID,
-                           CurBB) ||
-          popValue(Record, OpNum, NextValueNo, TrueVal->getType(), TypeID,
-                   FalseVal, CurBB) ||
-          popValue(Record, OpNum, NextValueNo, CondType,
-                   getVirtualTypeID(CondType), Cond, CurBB))
-        return error("Invalid select record");
-
-      I = SelectInst::Create(Cond, TrueVal, FalseVal);
-      ResTypeID = TypeID;
-      InstructionList.push_back(I);
-      break;
-    }
 
     case bitc::FUNC_CODE_INST_VSELECT: {// VSELECT: [ty,opval,opval,predty,pred]
       // new form of select
@@ -5536,10 +4602,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       break;
     }
 
-    case bitc::FUNC_CODE_INST_CMP:   // CMP: [opty, opval, opval, pred]
-      // Old form of ICmp/FCmp returning bool
-      // Existed to differentiate between icmp/fcmp and vicmp/vfcmp which were
-      // both legal on vectors but had different behaviour.
     case bitc::FUNC_CODE_INST_CMP2: { // CMP2: [opty, opval, opval, pred]
       // FCmp/ICmp returning bool or vector of bool
 
@@ -5895,12 +4957,10 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         return error("Insufficient operands to call");
 
       SmallVector<Value*, 16> Ops;
-      SmallVector<unsigned, 16> ArgTyIDs;
       for (unsigned i = 0, e = FTy->getNumParams(); i != e; ++i, ++OpNum) {
         unsigned ArgTyID = getContainedTypeID(FTyID, i + 1);
         Ops.push_back(getValue(Record, OpNum, NextValueNo, FTy->getParamType(i),
                                ArgTyID, CurBB));
-        ArgTyIDs.push_back(ArgTyID);
         if (!Ops.back())
           return error("Invalid invoke record");
       }
@@ -5916,13 +4976,8 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
           if (getValueTypePair(Record, OpNum, NextValueNo, Op, OpTypeID, CurBB))
             return error("Invalid invoke record");
           Ops.push_back(Op);
-          ArgTyIDs.push_back(OpTypeID);
         }
       }
-
-      // Upgrade the bundles if needed.
-      if (!OperandBundles.empty())
-        UpgradeOperandBundles(OperandBundles);
 
       I = InvokeInst::Create(FTy, Callee, NormalBB, UnwindBB, Ops,
                              OperandBundles);
@@ -5932,10 +4987,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       cast<InvokeInst>(I)->setCallingConv(
           static_cast<CallingConv::ID>(CallingConv::MaxID & CCInfo));
       cast<InvokeInst>(I)->setAttributes(PAL);
-      if (Error Err = propagateAttributeTypes(cast<CallBase>(I), ArgTyIDs)) {
-        I->deleteValue();
-        return Err;
-      }
 
       break;
     }
@@ -5989,7 +5040,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         return error("Insufficient operands to call");
 
       SmallVector<Value*, 16> Args;
-      SmallVector<unsigned, 16> ArgTyIDs;
       // Read the fixed params.
       for (unsigned i = 0, e = FTy->getNumParams(); i != e; ++i, ++OpNum) {
         Value *Arg;
@@ -6002,7 +5052,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         if (!Arg)
           return error("Invalid callbr record");
         Args.push_back(Arg);
-        ArgTyIDs.push_back(ArgTyID);
       }
 
       // Read type/value pairs for varargs params.
@@ -6016,66 +5065,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
           if (getValueTypePair(Record, OpNum, NextValueNo, Op, OpTypeID, CurBB))
             return error("Invalid callbr record");
           Args.push_back(Op);
-          ArgTyIDs.push_back(OpTypeID);
-        }
-      }
-
-      // Upgrade the bundles if needed.
-      if (!OperandBundles.empty())
-        UpgradeOperandBundles(OperandBundles);
-
-      if (auto *IA = dyn_cast<InlineAsm>(Callee)) {
-        InlineAsm::ConstraintInfoVector ConstraintInfo = IA->ParseConstraints();
-        auto IsLabelConstraint = [](const InlineAsm::ConstraintInfo &CI) {
-          return CI.Type == InlineAsm::isLabel;
-        };
-        if (none_of(ConstraintInfo, IsLabelConstraint)) {
-          // Upgrade explicit blockaddress arguments to label constraints.
-          // Verify that the last arguments are blockaddress arguments that
-          // match the indirect destinations. Clang always generates callbr
-          // in this form. We could support reordering with more effort.
-          unsigned FirstBlockArg = Args.size() - IndirectDests.size();
-          for (unsigned ArgNo = FirstBlockArg; ArgNo < Args.size(); ++ArgNo) {
-            unsigned LabelNo = ArgNo - FirstBlockArg;
-            auto *BA = dyn_cast<BlockAddress>(Args[ArgNo]);
-            if (!BA || BA->getFunction() != F ||
-                LabelNo > IndirectDests.size() ||
-                BA->getBasicBlock() != IndirectDests[LabelNo])
-              return error("callbr argument does not match indirect dest");
-          }
-
-          // Remove blockaddress arguments.
-          Args.erase(Args.begin() + FirstBlockArg, Args.end());
-          ArgTyIDs.erase(ArgTyIDs.begin() + FirstBlockArg, ArgTyIDs.end());
-
-          // Recreate the function type with less arguments.
-          SmallVector<Type *> ArgTys;
-          for (Value *Arg : Args)
-            ArgTys.push_back(Arg->getType());
-          FTy =
-              FunctionType::get(FTy->getReturnType(), ArgTys, FTy->isVarArg());
-
-          // Update constraint string to use label constraints.
-          std::string Constraints = IA->getConstraintString().str();
-          unsigned ArgNo = 0;
-          size_t Pos = 0;
-          for (const auto &CI : ConstraintInfo) {
-            if (CI.hasArg()) {
-              if (ArgNo >= FirstBlockArg)
-                Constraints.insert(Pos, "!");
-              ++ArgNo;
-            }
-
-            // Go to next constraint in string.
-            Pos = Constraints.find(',', Pos);
-            if (Pos == std::string::npos)
-              break;
-            ++Pos;
-          }
-
-          Callee = InlineAsm::get(FTy, IA->getAsmString(), Constraints,
-                                  IA->hasSideEffects(), IA->isAlignStack(),
-                                  IA->getDialect(), IA->canThrow());
         }
       }
 
@@ -6087,10 +5076,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       cast<CallBrInst>(I)->setCallingConv(
           static_cast<CallingConv::ID>((0x7ff & CCInfo) >> bitc::CALL_CCONV));
       cast<CallBrInst>(I)->setAttributes(PAL);
-      if (Error Err = propagateAttributeTypes(cast<CallBase>(I), ArgTyIDs)) {
-        I->deleteValue();
-        return Err;
-      }
       break;
     }
     case bitc::FUNC_CODE_INST_UNREACHABLE: // UNREACHABLE
@@ -6153,11 +5138,8 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         // With the new function encoding, it is possible that operands have
         // negative IDs (for forward references).  Use a signed VBR
         // representation to keep the encoding small.
-        Value *V;
-        if (UseRelativeIDs)
-          V = getValueSigned(Record, i * 2 + 1, NextValueNo, Ty, TyID, EdgeBB);
-        else
-          V = getValue(Record, i * 2 + 1, NextValueNo, Ty, TyID, EdgeBB);
+        Value *V =
+            getValueSigned(Record, i * 2 + 1, NextValueNo, Ty, TyID, EdgeBB);
         if (!V) {
           PN->deleteValue();
           PhiConstExprBB->eraseFromParent();
@@ -6185,34 +5167,15 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       break;
     }
 
-    case bitc::FUNC_CODE_INST_LANDINGPAD:
-    case bitc::FUNC_CODE_INST_LANDINGPAD_OLD: {
+    case bitc::FUNC_CODE_INST_LANDINGPAD: {
       // LANDINGPAD: [ty, val, val, num, (id0,val0 ...)?]
       unsigned Idx = 0;
-      if (BitCode == bitc::FUNC_CODE_INST_LANDINGPAD) {
-        if (Record.size() < 3)
-          return error("Invalid landingpad record");
-      } else {
-        assert(BitCode == bitc::FUNC_CODE_INST_LANDINGPAD_OLD);
-        if (Record.size() < 4)
-          return error("Invalid landingpad record");
-      }
+      if (Record.size() < 3)
+        return error("Invalid landingpad record");
       ResTypeID = Record[Idx++];
       Type *Ty = getTypeByID(ResTypeID);
       if (!Ty)
         return error("Invalid landingpad record");
-      if (BitCode == bitc::FUNC_CODE_INST_LANDINGPAD_OLD) {
-        Value *PersFn = nullptr;
-        unsigned PersFnTypeID;
-        if (getValueTypePair(Record, Idx, NextValueNo, PersFn, PersFnTypeID,
-                             nullptr))
-          return error("Invalid landingpad record");
-
-        if (!F->hasPersonalityFn())
-          F->setPersonalityFn(cast<Constant>(PersFn));
-        else if (F->getPersonalityFn() != cast<Constant>(PersFn))
-          return error("Personality function mismatch");
-      }
 
       bool IsCleanup = !!Record[Idx++];
       unsigned NumClauses = Record[Idx++];
@@ -6379,23 +5342,13 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       InstructionList.push_back(I);
       break;
     }
-    case bitc::FUNC_CODE_INST_STORE:
-    case bitc::FUNC_CODE_INST_STORE_OLD: { // STORE2:[ptrty, ptr, val, align, vol]
+    case bitc::FUNC_CODE_INST_STORE: { // STORE: [ptrty, ptr, val, align, vol]
       unsigned OpNum = 0;
       Value *Val, *Ptr;
       unsigned PtrTypeID, ValTypeID;
-      if (getValueTypePair(Record, OpNum, NextValueNo, Ptr, PtrTypeID, CurBB))
+      if (getValueTypePair(Record, OpNum, NextValueNo, Ptr, PtrTypeID, CurBB) ||
+          getValueTypePair(Record, OpNum, NextValueNo, Val, ValTypeID, CurBB))
         return error("Invalid store record");
-
-      if (BitCode == bitc::FUNC_CODE_INST_STORE) {
-        if (getValueTypePair(Record, OpNum, NextValueNo, Val, ValTypeID, CurBB))
-          return error("Invalid store record");
-      } else {
-        ValTypeID = getContainedTypeID(PtrTypeID);
-        if (popValue(Record, OpNum, NextValueNo, getTypeByID(ValTypeID),
-                     ValTypeID, Val, CurBB))
-          return error("Invalid store record");
-      }
 
       if (OpNum + 2 != Record.size())
         return error("Invalid store record");
@@ -6413,25 +5366,16 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       InstructionList.push_back(I);
       break;
     }
-    case bitc::FUNC_CODE_INST_STOREATOMIC:
-    case bitc::FUNC_CODE_INST_STOREATOMIC_OLD: {
+    case bitc::FUNC_CODE_INST_STOREATOMIC: {
       // STOREATOMIC: [ptrty, ptr, val, align, vol, ordering, ssid,
       // elementwise?]
       unsigned OpNum = 0;
       Value *Val, *Ptr;
       unsigned PtrTypeID, ValTypeID;
       if (getValueTypePair(Record, OpNum, NextValueNo, Ptr, PtrTypeID, CurBB) ||
-          !isa<PointerType>(Ptr->getType()))
+          !isa<PointerType>(Ptr->getType()) ||
+          getValueTypePair(Record, OpNum, NextValueNo, Val, ValTypeID, CurBB))
         return error("Invalid store atomic record");
-      if (BitCode == bitc::FUNC_CODE_INST_STOREATOMIC) {
-        if (getValueTypePair(Record, OpNum, NextValueNo, Val, ValTypeID, CurBB))
-          return error("Invalid store atomic record");
-      } else {
-        ValTypeID = getContainedTypeID(PtrTypeID);
-        if (popValue(Record, OpNum, NextValueNo, getTypeByID(ValTypeID),
-                     ValTypeID, Val, CurBB))
-          return error("Invalid store atomic record");
-      }
 
       if (OpNum + 4 != Record.size() && OpNum + 5 != Record.size())
         return error("Invalid store atomic record");
@@ -6460,74 +5404,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
           LoadStoreInstProperties{/*IsVolatile=*/Record[OpNum + 1] != 0, *Align,
                                   Ordering, SSID, IsElementwise},
           /*InsertBefore=*/nullptr);
-      InstructionList.push_back(I);
-      break;
-    }
-    case bitc::FUNC_CODE_INST_CMPXCHG_OLD: {
-      // CMPXCHG_OLD: [ptrty, ptr, cmp, val, vol, ordering, syncscope,
-      // failure_ordering?, weak?]
-      const size_t NumRecords = Record.size();
-      unsigned OpNum = 0;
-      Value *Ptr = nullptr;
-      unsigned PtrTypeID;
-      if (getValueTypePair(Record, OpNum, NextValueNo, Ptr, PtrTypeID, CurBB))
-        return error("Invalid cmpxchg record");
-
-      if (!isa<PointerType>(Ptr->getType()))
-        return error("Cmpxchg operand is not a pointer type");
-
-      Value *Cmp = nullptr;
-      unsigned CmpTypeID = getContainedTypeID(PtrTypeID);
-      if (popValue(Record, OpNum, NextValueNo, getTypeByID(CmpTypeID),
-                   CmpTypeID, Cmp, CurBB))
-        return error("Invalid cmpxchg record");
-
-      Value *New = nullptr;
-      if (popValue(Record, OpNum, NextValueNo, Cmp->getType(), CmpTypeID,
-                   New, CurBB) ||
-          NumRecords < OpNum + 3 || NumRecords > OpNum + 5)
-        return error("Invalid cmpxchg record");
-
-      const AtomicOrdering SuccessOrdering =
-          getDecodedOrdering(Record[OpNum + 1]);
-      if (SuccessOrdering == AtomicOrdering::NotAtomic ||
-          SuccessOrdering == AtomicOrdering::Unordered)
-        return error("Invalid cmpxchg record");
-
-      const SyncScope::ID SSID = getDecodedSyncScopeID(Record[OpNum + 2]);
-
-      if (Error Err = typeCheckLoadStoreInst(Cmp->getType(), Ptr->getType()))
-        return Err;
-
-      const AtomicOrdering FailureOrdering =
-          NumRecords < 7
-              ? AtomicCmpXchgInst::getStrongestFailureOrdering(SuccessOrdering)
-              : getDecodedOrdering(Record[OpNum + 3]);
-
-      if (FailureOrdering == AtomicOrdering::NotAtomic ||
-          FailureOrdering == AtomicOrdering::Unordered)
-        return error("Invalid cmpxchg record");
-
-      const Align Alignment(
-          TheModule->getDataLayout().getTypeStoreSize(Cmp->getType()));
-
-      I = new AtomicCmpXchgInst(Ptr, Cmp, New, Alignment, SuccessOrdering,
-                                FailureOrdering, SSID);
-      cast<AtomicCmpXchgInst>(I)->setVolatile(Record[OpNum]);
-
-      if (NumRecords < 8) {
-        // Before weak cmpxchgs existed, the instruction simply returned the
-        // value loaded from memory, so bitcode files from that era will be
-        // expecting the first component of a modern cmpxchg.
-        I->insertInto(CurBB, CurBB->end());
-        I = ExtractValueInst::Create(I, 0);
-        ResTypeID = CmpTypeID;
-      } else {
-        cast<AtomicCmpXchgInst>(I)->setWeak(Record[OpNum + 4]);
-        unsigned I1TypeID = getVirtualTypeID(Type::getInt1Ty(Context));
-        ResTypeID = getVirtualTypeID(I->getType(), {CmpTypeID, I1TypeID});
-      }
-
       InstructionList.push_back(I);
       break;
     }
@@ -6597,9 +5473,7 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       InstructionList.push_back(I);
       break;
     }
-    case bitc::FUNC_CODE_INST_ATOMICRMW_OLD:
     case bitc::FUNC_CODE_INST_ATOMICRMW: {
-      // ATOMICRMW_OLD: [ptrty, ptr, val, op, vol, ordering, ssid, align?]
       // ATOMICRMW: [ptrty, ptr, valty, val, op, vol, ordering, ssid, align?]
       const size_t NumRecords = Record.size();
       unsigned OpNum = 0;
@@ -6614,15 +5488,8 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
 
       Value *Val = nullptr;
       unsigned ValTypeID = InvalidTypeID;
-      if (BitCode == bitc::FUNC_CODE_INST_ATOMICRMW_OLD) {
-        ValTypeID = getContainedTypeID(PtrTypeID);
-        if (popValue(Record, OpNum, NextValueNo,
-                     getTypeByID(ValTypeID), ValTypeID, Val, CurBB))
-          return error("Invalid atomicrmw record");
-      } else {
-        if (getValueTypePair(Record, OpNum, NextValueNo, Val, ValTypeID, CurBB))
-          return error("Invalid atomicrmw record");
-      }
+      if (getValueTypePair(Record, OpNum, NextValueNo, Val, ValTypeID, CurBB))
+        return error("Invalid atomicrmw record");
 
       if (!(NumRecords == (OpNum + 4) || NumRecords == (OpNum + 5)))
         return error("Invalid atomicrmw record");
@@ -6815,7 +5682,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         return error("Insufficient operands to call");
 
       SmallVector<Value*, 16> Args;
-      SmallVector<unsigned, 16> ArgTyIDs;
       // Read the fixed params.
       for (unsigned i = 0, e = FTy->getNumParams(); i != e; ++i, ++OpNum) {
         unsigned ArgTyID = getContainedTypeID(FTyID, i + 1);
@@ -6824,7 +5690,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
         else
           Args.push_back(getValue(Record, OpNum, NextValueNo,
                                   FTy->getParamType(i), ArgTyID, CurBB));
-        ArgTyIDs.push_back(ArgTyID);
         if (!Args.back())
           return error("Invalid call record");
       }
@@ -6840,13 +5705,8 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
           if (getValueTypePair(Record, OpNum, NextValueNo, Op, OpTypeID, CurBB))
             return error("Invalid call record");
           Args.push_back(Op);
-          ArgTyIDs.push_back(OpTypeID);
         }
       }
-
-      // Upgrade the bundles if needed.
-      if (!OperandBundles.empty())
-        UpgradeOperandBundles(OperandBundles);
 
       I = CallInst::Create(FTy, Callee, Args, OperandBundles);
       ResTypeID = getContainedTypeID(FTyID);
@@ -6865,19 +5725,6 @@ Error BitcodeReader::parseFunctionBody(Function *F) {
       cast<CallInst>(I)->setAttributes(PAL);
       if (isa<DbgInfoIntrinsic>(I))
         SeenDebugIntrinsic = true;
-      if (auto *Decl = dyn_cast<NoAliasScopeDeclInst>(I)) {
-        unsigned ArgNo = Intrinsic::NoAliasScopeDeclScopeArg;
-        if (auto *ListAsValue =
-                dyn_cast<MetadataAsValue>(Decl->getOperand(ArgNo)))
-          if (auto *List = dyn_cast<MDNode>(ListAsValue->getMetadata()))
-            Decl->setOperand(
-                ArgNo, MetadataAsValue::get(
-                           Context, MDLoader->upgradeAliasScopeList(List)));
-      }
-      if (Error Err = propagateAttributeTypes(cast<CallBase>(I), ArgTyIDs)) {
-        I->deleteValue();
-        return Err;
-      }
       if (FMF.any()) {
         if (!isa<FPMathOperator>(I))
           return error("Fast-math-flags specified for call without "
@@ -7073,89 +5920,12 @@ Error BitcodeReader::materialize(GlobalValue *GV) {
   if (StripDebugInfo)
     stripDebugInfo(*F);
 
-  // Finish fn->subprogram upgrade for materialized functions.
-  if (DISubprogram *SP = MDLoader->lookupSubprogramForFunction(F))
-    F->setSubprogram(SP);
-
-  // Finish the GUID upgrade for legacy bitcode now that the function can
-  // carry metadata.
-  if (UpgradedGUIDs)
-    attachUpgradedGUIDMetadata(*F);
-
-  // Check if the TBAA Metadata are valid, otherwise we will need to strip them.
-  if (!MDLoader->isStrippingTBAA()) {
-    for (auto &I : instructions(F)) {
-      MDNode *TBAA = I.getMetadata(LLVMContext::MD_tbaa);
-      if (!TBAA || TBAAVerifyHelper.visitTBAAMetadata(&I, TBAA))
-        continue;
-      MDLoader->setStripTBAA(true);
-      stripTBAA(F->getParent());
-    }
-  }
-
-  for (auto &I : make_early_inc_range(instructions(F))) {
-    // "Upgrade" older incorrect branch weights by dropping them.
-    if (auto *MD = I.getMetadata(LLVMContext::MD_prof)) {
-      if (MD->getOperand(0) != nullptr && isa<MDString>(MD->getOperand(0))) {
-        MDString *MDS = cast<MDString>(MD->getOperand(0));
-        StringRef ProfName = MDS->getString();
-        // Check consistency of !prof branch_weights metadata.
-        if (ProfName != MDProfLabels::BranchWeights)
-          continue;
-        unsigned ExpectedNumOperands = 0;
-        if (isa<CondBrInst>(&I))
-          ExpectedNumOperands = 2;
-        else if (SwitchInst *SI = dyn_cast<SwitchInst>(&I))
-          ExpectedNumOperands = SI->getNumSuccessors();
-        else if (isa<CallInst>(&I))
-          ExpectedNumOperands = 1;
-        else if (IndirectBrInst *IBI = dyn_cast<IndirectBrInst>(&I))
-          ExpectedNumOperands = IBI->getNumDestinations();
-        else if (isa<SelectInst>(&I))
-          ExpectedNumOperands = 2;
-        else
-          continue; // ignore and continue.
-
-        unsigned Offset = getBranchWeightOffset(MD);
-
-        // If branch weight doesn't match, just strip branch weight.
-        if (MD->getNumOperands() != Offset + ExpectedNumOperands)
-          I.setMetadata(LLVMContext::MD_prof, nullptr);
-      }
-    }
-
-    if (auto *CI = dyn_cast<CallBase>(&I)) {
-      // Remove incompatible attributes on function calls.
-      CI->removeRetAttrs(AttributeFuncs::typeIncompatible(
-          CI->getFunctionType()->getReturnType(), CI->getRetAttributes()));
-
-      for (unsigned ArgNo = 0; ArgNo < CI->arg_size(); ++ArgNo)
-        CI->removeParamAttrs(ArgNo, AttributeFuncs::typeIncompatible(
-                                        CI->getArgOperand(ArgNo)->getType(),
-                                        CI->getParamAttributes(ArgNo)));
-
-      // Upgrade intrinsics.
-      if (Function *OldFn = CI->getCalledFunction()) {
-        auto It = UpgradedIntrinsics.find(OldFn);
-        if (It != UpgradedIntrinsics.end())
-          UpgradeIntrinsicCall(CI, It->second);
-      }
-    } else if (auto *BC = dyn_cast<BitCastInst>(&I);
-               BC && BC->getSrcTy() == BC->getDestTy() &&
-               isa_and_nonnull<ReturnInst>(BC->getNextNode())) {
-      // Old bitcode allowed an optional bitcast between a musttail call and its
-      // return. Under opaque pointers that cast is always a no-op, and the
-      // verifier no longer accepts it, so drop it.
-      if (auto *CI = dyn_cast<CallInst>(BC->getOperand(0));
-          CI && CI->isMustTailCall() && CI->getNextNode() == BC) {
-        BC->replaceAllUsesWith(CI);
-        BC->eraseFromParent();
-      }
-    }
-  }
-
-  // Look for functions that rely on old function attribute behavior.
-  UpgradeFunctionAttributes(*F);
+  // Calls to a remangled intrinsic (see globalCleanup).
+  if (!RemangledIntrinsics.empty())
+    for (auto &I : instructions(F))
+      if (auto *CI = dyn_cast<CallBase>(&I))
+        if (Function *NewFn = RemangledIntrinsics.lookup(CI->getCalledFunction()))
+          CI->setCalledFunction(NewFn);
 
   // Bring in any functions that this function forward-referenced via
   // blockaddresses.
@@ -7189,31 +5959,13 @@ Error BitcodeReader::materializeModule() {
   if (!BasicBlockFwdRefs.empty())
     return error("Never resolved function from blockaddress");
 
-  // Upgrade any intrinsic calls that slipped through (should not happen!) and
-  // delete the old functions to clean up. We can't do this unless the entire
-  // module is materialized because there could always be another function body
-  // with calls to the old function.
-  for (auto &[OldFn, NewFn] : UpgradedIntrinsics) {
-    for (User *U : OldFn->users()) {
-      if (auto *CI = dyn_cast<CallInst>(U))
-        UpgradeIntrinsicCall(CI, NewFn);
-    }
-    if (OldFn != NewFn) {
-      if (!OldFn->use_empty())
-        OldFn->replaceAllUsesWith(NewFn);
-      OldFn->eraseFromParent();
-    }
+  // Replace the remangled intrinsics: only now can no function body still
+  // refer to the old declaration.
+  for (auto &[OldFn, NewFn] : RemangledIntrinsics) {
+    OldFn->replaceAllUsesWith(NewFn);
+    OldFn->eraseFromParent();
   }
-  UpgradedIntrinsics.clear();
-
-  UpgradeDebugInfo(*TheModule);
-
-  UpgradeModuleFlags(*TheModule);
-
-  UpgradeARCRuntime(*TheModule);
-
-  copyModuleAttrToFunctions(*TheModule);
-
+  RemangledIntrinsics.clear();
   return Error::success();
 }
 
@@ -7326,35 +6078,30 @@ llvm::getBitcodeFileContents(MemoryBufferRef Buffer) {
       return error("Malformed block");
 
     case BitstreamEntry::SubBlock: {
-      uint64_t IdentificationBit = -1ull;
+      // Each module follows the identification of its producer.
       if (Entry.ID == bitc::IDENTIFICATION_BLOCK_ID) {
-        IdentificationBit = Stream.GetCurrentBitNo() - BCBegin * 8;
-        if (Error Err = Stream.SkipBlock())
+        if (Error Err = checkIdentificationBlock(Stream))
           return std::move(Err);
-
-        {
-          Expected<llvm::BitstreamEntry> MaybeEntry = Stream.advance();
-          if (!MaybeEntry)
-            return MaybeEntry.takeError();
-          Entry = MaybeEntry.get();
-        }
-
+        Expected<llvm::BitstreamEntry> MaybeEntry = Stream.advance();
+        if (!MaybeEntry)
+          return MaybeEntry.takeError();
+        Entry = MaybeEntry.get();
         if (Entry.Kind != BitstreamEntry::SubBlock ||
             Entry.ID != bitc::MODULE_BLOCK_ID)
           return error("Malformed block");
-      }
 
-      if (Entry.ID == bitc::MODULE_BLOCK_ID) {
         uint64_t ModuleBit = Stream.GetCurrentBitNo() - BCBegin * 8;
         if (Error Err = Stream.SkipBlock())
           return std::move(Err);
 
         F.Mods.push_back({Stream.getBitcodeBytes().slice(
                               BCBegin, Stream.getCurrentByteNo() - BCBegin),
-                          Buffer.getBufferIdentifier(), IdentificationBit,
-                          ModuleBit});
+                          Buffer.getBufferIdentifier(), ModuleBit});
         continue;
       }
+      if (Entry.ID == bitc::MODULE_BLOCK_ID)
+        return error("bitcode without a producer identification: Zap reads "
+                     "only bitcode written by Zap " LLVM_VERSION_STRING);
 
       if (Entry.ID == bitc::STRTAB_BLOCK_ID) {
         Expected<StringRef> Strtab =
@@ -7420,20 +6167,9 @@ BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
                              bool ShouldLazyLoadMetadata, bool IsImporting,
                              ParserCallbacks Callbacks) {
   BitstreamCursor Stream(Buffer);
-
-  std::string ProducerIdentification;
-  if (IdentificationBit != -1ull) {
-    if (Error JumpFailed = Stream.JumpToBit(IdentificationBit))
-      return std::move(JumpFailed);
-    if (Error E =
-            readIdentificationBlock(Stream).moveInto(ProducerIdentification))
-      return std::move(E);
-  }
-
   if (Error JumpFailed = Stream.JumpToBit(ModuleBit))
     return std::move(JumpFailed);
-  auto *R = new BitcodeReader(std::move(Stream), Strtab, ProducerIdentification,
-                              Context);
+  auto *R = new BitcodeReader(std::move(Stream), Strtab, Context);
 
   std::unique_ptr<Module> M =
       std::make_unique<Module>(ModuleIdentifier, Context);
