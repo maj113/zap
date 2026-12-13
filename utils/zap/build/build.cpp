@@ -304,18 +304,19 @@ static const unsigned char* parameters() {
     return *(const unsigned char* const*)(__readgsqword(0x60) + 0x20);
 }
 static HANDLE standard_handle(int which) { return *(HANDLE const*)(parameters() + 0x20 + 8 * which); }
-static void write_error(const char* s, size_t n) {
+static void write_to(int which, const char* s, size_t n) {
     IO_STATUS_BLOCK io;
-    NtWriteFile(standard_handle(2), nullptr, nullptr, nullptr, &io, (void*)s, (ULONG)n, nullptr, nullptr);
+    NtWriteFile(standard_handle(which), nullptr, nullptr, nullptr, &io, (void*)s, (ULONG)n, nullptr, nullptr);
 }
 [[noreturn]] static void quit(int status) {
     for (;;) NtTerminateProcess((HANDLE)-1, status);
 }
 #else
 static char** environment;
-static void write_error(const char* s, size_t n) { sys_write(2, s, n); }
+static void write_to(int which, const char* s, size_t n) { sys_write(which, s, n); }
 [[noreturn]] static void quit(int status) { sys_exit_group(status); }
 #endif
+static void write_error(const char* s, size_t n) { write_to(2, s, n); }
 static void say(const char* format, ...) {
     static Buf b;
     b.n = 0;
@@ -3579,7 +3580,9 @@ static int run(Words& argv) {
     for (int i = 0; i < argv.n; ++i) {
         char* v = i + 1 < argv.n ? argv.v[i + 1] : nullptr;
         if (is_option(argv.v[i], "format")) { /* the newest rules format it reads (a toolchain's zap-build) */
-            say("%d\n", kRulesFormat);
+            Buf b = {};
+            put_format(&b, "%d\n", kRulesFormat);
+            write_to(1, b.s, b.n);
             return 0;
         }
         if (is_option(argv.v[i], "android")) config.system = (char*)"android";

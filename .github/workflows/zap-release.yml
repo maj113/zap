@@ -141,7 +141,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The packaged llvm-ar failed.' }
           # clang's driver finds the MSVC and SDK libraries and runs lld-link with them.
           & (Join-Path $bin 'clang.exe') --target=x86_64-pc-windows-msvc -fuse-ld=lld "$smoke\smoke.lib" `
-            -Wl,--undefined=main -o "$smoke\smoke.exe"
+            '-Wl,--undefined=main' -o "$smoke\smoke.exe"
           if ($LASTEXITCODE -ne 0) { throw 'The packaged lld-link failed.' }
           $result = & "$smoke\smoke.exe"
           if ($LASTEXITCODE -ne 0 -or $result -ne '1') { throw "The smoke test printed '$result' (exit code $LASTEXITCODE)." }
