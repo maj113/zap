@@ -101,10 +101,11 @@ void PassBuilder::registerLoopAnalyses(LoopAnalysisManager &LAM) {
 }
 
 void PassBuilder::addFunctionPipeline(
-    ModulePassManager &MPM, std::function<FunctionPassManager()> Build) {
+    ModulePassManager &MPM, std::function<FunctionPassManager()> Build,
+    bool EagerlyInvalidate) {
   unsigned Threads = TM ? TM->Options.MachineCodeGenThreads : 0;
   if (Threads <= 1) {
-    MPM.addPass(createModuleToFunctionPassAdaptor(Build()));
+    MPM.addPass(createModuleToFunctionPassAdaptor(Build(), EagerlyInvalidate));
     return;
   }
   // A thread's analysis managers register what the module's do, except the
@@ -142,7 +143,7 @@ void PassBuilder::addFunctionPipeline(
   KeepWhenMoving.abandon<LoopAnalysisManagerFunctionProxy>();
   MPM.addPass(ParallelModuleToFunctionPassAdaptor(
       std::move(MakeWorker), std::move(Prepare), std::move(KeepWhenMoving),
-      Threads));
+      Threads, EagerlyInvalidate));
 }
 
 void PassBuilder::crossRegisterProxies(LoopAnalysisManager &LAM,

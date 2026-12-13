@@ -1178,13 +1178,16 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   // simplification opportunities, and both can propagate functions through
   // function pointers.  When this happens, we often have to resolve varargs
   // calls, etc, so let instcombine do this.
-  FunctionPassManager PeepholeFPM;
-  PeepholeFPM.addPass(InstCombinePass());
-  if (Level >= OptimizationLevel::O2)
-    PeepholeFPM.addPass(AggressiveInstCombinePass());
-
-  MPM.addPass(createModuleToFunctionPassAdaptor(
-      std::move(PeepholeFPM), *PTO.EagerlyInvalidateAnalyses));
+  addFunctionPipeline(
+      MPM,
+      [Level] {
+        FunctionPassManager PeepholeFPM;
+        PeepholeFPM.addPass(InstCombinePass());
+        if (Level >= OptimizationLevel::O2)
+          PeepholeFPM.addPass(AggressiveInstCombinePass());
+        return PeepholeFPM;
+      },
+      *PTO.EagerlyInvalidateAnalyses);
 
   // Note: historically, the PruneEH pass was run first to deduce nounwind and
   // generally clean up exception handling overhead. It isn't clear this is
@@ -1211,14 +1214,6 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   CGPM.addPass(CoroAnnotationElidePass());
   MPM.addPass(createModuleToPostOrderCGSCCPassAdaptor(std::move(CGPM)));
 
-  FunctionPassManager FPM;
-  // The IPO Passes may leave cruft around. Clean up after them.
-  FPM.addPass(InstCombinePass());
-
-  FPM.addPass(ConstraintEliminationPass());
-
-  FPM.addPass(JumpThreadingPass());
-
   // Do a post inline PGO instrumentation and use pass. This is a context
   // sensitive PGO pass.
   if (PGOOpt) {
@@ -1232,17 +1227,28 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
                         PGOOpt->ProfileFile, PGOOpt->ProfileRemappingFile);
   }
 
-  // Break up allocas
-  FPM.addPass(SROAPass(SROAOptions::ModifyCFG));
-
-  // LTO provides additional opportunities for tailcall elimination due to
-  // link-time inlining, and visibility of nocapture attribute.
-  FPM.addPass(
-      TailCallElimPass(/*UpdateFunctionEntryCount=*/isInstrumentedPGOUse()));
-
   // Run a few AA driver optimizations here and now to cleanup the code.
-  MPM.addPass(createModuleToFunctionPassAdaptor(
-      std::move(FPM), *PTO.EagerlyInvalidateAnalyses));
+  addFunctionPipeline(
+      MPM,
+      [this] {
+        FunctionPassManager FPM;
+        // The IPO Passes may leave cruft around. Clean up after them.
+        FPM.addPass(InstCombinePass());
+
+        FPM.addPass(ConstraintEliminationPass());
+
+        FPM.addPass(JumpThreadingPass());
+
+        // Break up allocas
+        FPM.addPass(SROAPass(SROAOptions::ModifyCFG));
+
+        // LTO provides additional opportunities for tailcall elimination due
+        // to link-time inlining, and visibility of nocapture attribute.
+        FPM.addPass(TailCallElimPass(
+            /*UpdateFunctionEntryCount=*/isInstrumentedPGOUse()));
+        return FPM;
+      },
+      *PTO.EagerlyInvalidateAnalyses);
 
   MPM.addPass(
       createModuleToPostOrderCGSCCPassAdaptor(PostOrderFunctionAttrsPass()));
@@ -1255,43 +1261,48 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   MPM.addPass(
       createModuleToFunctionPassAdaptor(InvalidateAnalysisPass<AAManager>()));
 
-  FunctionPassManager MainFPM;
-  MainFPM.addPass(createFunctionToLoopPassAdaptor(
-      LICMPass(*PTO.LicmMssaOptCap, *PTO.LicmMssaNoAccForPromotionCap,
-               /*AllowSpeculation=*/true),
-      /*USeMemorySSA=*/true));
+  addFunctionPipeline(
+      MPM,
+      [this, Level] {
+        FunctionPassManager MainFPM;
+        MainFPM.addPass(createFunctionToLoopPassAdaptor(
+            LICMPass(*PTO.LicmMssaOptCap, *PTO.LicmMssaNoAccForPromotionCap,
+                     /*AllowSpeculation=*/true),
+            /*USeMemorySSA=*/true));
 
-  MainFPM.addPass(GVNPass());
+        MainFPM.addPass(GVNPass());
 
-  // Remove dead memcpy()'s.
-  MainFPM.addPass(MemCpyOptPass());
+        // Remove dead memcpy()'s.
+        MainFPM.addPass(MemCpyOptPass());
 
-  // Nuke dead stores.
-  MainFPM.addPass(DSEPass());
-  MainFPM.addPass(MoveAutoInitPass());
-  MainFPM.addPass(MergedLoadStoreMotionPass());
+        // Nuke dead stores.
+        MainFPM.addPass(DSEPass());
+        MainFPM.addPass(MoveAutoInitPass());
+        MainFPM.addPass(MergedLoadStoreMotionPass());
 
-  MainFPM.addPass(LowerConstantIntrinsicsPass());
+        MainFPM.addPass(LowerConstantIntrinsicsPass());
 
-  LoopPassManager LPM;
-  LPM.addPass(IndVarSimplifyPass());
-  LPM.addPass(LoopDeletionPass());
-  // FIXME: Add loop interchange.
+        LoopPassManager LPM;
+        LPM.addPass(IndVarSimplifyPass());
+        LPM.addPass(LoopDeletionPass());
+        // FIXME: Add loop interchange.
 
-  // The loop passes in LPM (LoopFullUnrollPass) do not preserve MemorySSA.
-  // *All* loop passes must preserve it, in order to be able to use it.
-  // TODO: Explore enabling MemorySSA for loop passes after we remove the
-  // LoopFullUnrollPass.
-  MainFPM.addPass(
-      createFunctionToLoopPassAdaptor(std::move(LPM), /*UseMemorySSA=*/false));
+        // The loop passes in LPM (LoopFullUnrollPass) do not preserve
+        // MemorySSA. *All* loop passes must preserve it, in order to be able
+        // to use it.
+        // TODO: Explore enabling MemorySSA for loop passes after we remove the
+        // LoopFullUnrollPass.
+        MainFPM.addPass(createFunctionToLoopPassAdaptor(
+            std::move(LPM), /*UseMemorySSA=*/false));
 
-  MainFPM.addPass(LoopDistributePass());
+        MainFPM.addPass(LoopDistributePass());
 
-  addVectorPasses(Level, MainFPM, ThinOrFullLTOPhase::FullLTOPostLink);
+        addVectorPasses(Level, MainFPM, ThinOrFullLTOPhase::FullLTOPostLink);
 
-  MainFPM.addPass(JumpThreadingPass());
-  MPM.addPass(createModuleToFunctionPassAdaptor(
-      std::move(MainFPM), *PTO.EagerlyInvalidateAnalyses));
+        MainFPM.addPass(JumpThreadingPass());
+        return MainFPM;
+      },
+      *PTO.EagerlyInvalidateAnalyses);
 
   // Lower type metadata and the type.test intrinsic.
   MPM.addPass(LowerTypeTestsPass());
