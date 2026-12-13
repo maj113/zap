@@ -12,7 +12,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Compression.h"
 #include <optional>
 #include <string>
 #include <utility>
@@ -101,9 +100,6 @@ public:
     DefaultDwarfDirectory
   };
   DwarfDirectory MCUseDwarfDirectory;
-
-  // Whether to compress DWARF debug sections.
-  DebugCompressionType CompressDebugSections = DebugCompressionType::None;
 
   std::string ABIName;
   std::string AssemblyLanguage;

@@ -22,22 +22,6 @@ if (HAS_WERROR_GLOBAL_CTORS)
   endif()
 endif()
 
-if(LLVM_ENABLE_ZLIB)
-  list(APPEND imported_libs ZLIB::ZLIB)
-endif()
-
-if(LLVM_ENABLE_ZSTD)
-  if(TARGET zstd::libzstd_shared AND NOT LLVM_USE_STATIC_ZSTD)
-    set(zstd_target zstd::libzstd_shared)
-  else()
-    set(zstd_target zstd::libzstd_static)
-  endif()
-endif()
-
-if(LLVM_ENABLE_ZSTD)
-  list(APPEND imported_libs ${zstd_target})
-endif()
-
 if( WIN32 )
   # Zap's Windows images import only ntdll, kernel32 and kernelbase.
   set(system_libs ${system_libs} ntdll)
@@ -140,7 +124,6 @@ add_llvm_component_library(LLVMSupport
   circular_raw_ostream.cpp
   Chrono.cpp
   CommandLine.cpp
-  Compression.cpp
   CRC.cpp
   ConvertUTF.cpp
   ConvertEBCDIC.cpp
@@ -278,41 +261,7 @@ if(ICU_FOUND AND NOT HAVE_WINDOWS_ICU)
   )
 endif()
 
-set(llvm_system_libs ${system_libs})
-
-# This block is only needed for llvm-config. When we deprecate llvm-config and
-# move to using CMake export, this block can be removed.
-if(LLVM_ENABLE_ZLIB)
-  # CMAKE_BUILD_TYPE is only meaningful to single-configuration generators.
-  if(CMAKE_BUILD_TYPE)
-    string(TOUPPER ${CMAKE_BUILD_TYPE} build_type)
-    get_property(zlib_library TARGET ZLIB::ZLIB PROPERTY LOCATION_${build_type})
-  endif()
-  if(NOT zlib_library)
-    get_property(zlib_library TARGET ZLIB::ZLIB PROPERTY LOCATION)
-  endif()
-  get_library_name(${zlib_library} zlib_library)
-  set(llvm_system_libs ${llvm_system_libs} "${zlib_library}")
-endif()
-
-if(LLVM_ENABLE_ZSTD)
-  # CMAKE_BUILD_TYPE is only meaningful to single-configuration generators.
-  if(CMAKE_BUILD_TYPE)
-    string(TOUPPER ${CMAKE_BUILD_TYPE} build_type)
-    get_property(zstd_library TARGET ${zstd_target} PROPERTY LOCATION_${build_type})
-  endif()
-  if(NOT zstd_library)
-    get_property(zstd_library TARGET ${zstd_target} PROPERTY LOCATION)
-  endif()
-  if (zstd_target STREQUAL zstd::libzstd_shared)
-    get_library_name(${zstd_library} zstd_library)
-    set(llvm_system_libs ${llvm_system_libs} "${zstd_library}")
-  else()
-    set(llvm_system_libs ${llvm_system_libs} "${zstd_STATIC_LIBRARY}")
-  endif()
-endif()
-
-set_property(TARGET LLVMSupport PROPERTY LLVM_SYSTEM_LIBS "${llvm_system_libs}")
+set_property(TARGET LLVMSupport PROPERTY LLVM_SYSTEM_LIBS "${system_libs}")
 
 target_include_directories(LLVMSupport
   PRIVATE
