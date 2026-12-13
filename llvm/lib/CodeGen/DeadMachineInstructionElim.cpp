@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -24,8 +23,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "dead-mi-elimination"
-
-STATISTIC(NumDeletes,          "Number of dead instructions deleted");
 
 namespace {
 class DeadMachineInstructionElimImpl {
@@ -112,7 +109,6 @@ bool DeadMachineInstructionElimImpl::eliminateDeadMI(
         // analysis.
         MI.eraseFromParent();
         AnyChanges = true;
-        ++NumDeletes;
         continue;
       }
 

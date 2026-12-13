@@ -23,7 +23,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -37,9 +36,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "remove-loads-into-fake-uses"
-
-STATISTIC(NumLoadsDeleted, "Number of dead load instructions deleted");
-STATISTIC(NumFakeUsesDeleted, "Number of FAKE_USE instructions deleted");
 
 class RemoveLoadsIntoFakeUsesLegacy : public MachineFunctionPass {
 public:
@@ -145,13 +141,11 @@ bool RemoveLoadsIntoFakeUses::run(MachineFunction &MF) {
           // for this load; otherwise, deleting this would be incorrect.
           MI.eraseFromParent();
           AnyChanges = true;
-          ++NumLoadsDeleted;
           for (MachineInstr *FakeUse : FakeUsesToDelete) {
             LLVM_DEBUG(dbgs()
                        << "RemoveLoadsIntoFakeUses: DELETING: " << *FakeUse);
             FakeUse->eraseFromParent();
           }
-          NumFakeUsesDeleted += FakeUsesToDelete.size();
         }
         continue;
       }

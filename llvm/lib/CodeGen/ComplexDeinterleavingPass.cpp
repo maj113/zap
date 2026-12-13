@@ -62,7 +62,6 @@
 #include "llvm/CodeGen/ComplexDeinterleavingPass.h"
 #include "llvm/ADT/AllocatorList.h"
 #include "llvm/ADT/MapVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
@@ -80,8 +79,6 @@ using namespace llvm;
 using namespace PatternMatch;
 
 #define DEBUG_TYPE "complex-deinterleaving"
-
-STATISTIC(NumComplexTransformations, "Amount of complex patterns transformed");
 
 static cl::opt<bool> ComplexDeinterleavingEnabled(
     "enable-complex-deinterleaving",
@@ -2415,7 +2412,6 @@ Value *ComplexDeinterleavingGraph::replaceNode(IRBuilderBase &Builder,
   }
 
   assert(ReplacementNode && "Target failed to create Intrinsic call.");
-  NumComplexTransformations += 1;
   Node->ReplacementNode = ReplacementNode;
   return ReplacementNode;
 }

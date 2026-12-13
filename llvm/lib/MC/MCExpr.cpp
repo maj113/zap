@@ -8,7 +8,6 @@
 
 #include "llvm/MC/MCExpr.h"
 #include "llvm/ADT/ScopeExit.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -29,14 +28,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "mcexpr"
-
-namespace {
-namespace stats {
-
-STATISTIC(MCExprEvaluate, "Number of MCExpr evaluations");
-
-} // end namespace stats
-} // end anonymous namespace
 
 static int getPrecedence(MCBinaryExpr::Opcode Op) {
   switch (Op) {
@@ -456,7 +447,6 @@ bool MCExpr::evaluateAsValue(MCValue &Res, const MCAssembler &Asm) const {
 
 bool MCExpr::evaluateAsRelocatableImpl(MCValue &Res, const MCAssembler *Asm,
                                        bool InSet) const {
-  ++stats::MCExprEvaluate;
   switch (getKind()) {
   case Target:
     return cast<MCTargetExpr>(this)->evaluateAsRelocatableImpl(Res, Asm);

@@ -16,7 +16,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervals.h"
@@ -170,10 +169,6 @@ public:
 };
 
 } // end anonymous namespace
-
-STATISTIC(NumLowered, "Number of phis lowered");
-STATISTIC(NumCriticalEdgesSplit, "Number of critical edges split");
-STATISTIC(NumReused, "Number of reused lowered phis");
 
 char PHIElimination::ID = 0;
 
@@ -338,8 +333,6 @@ static bool allPhiOperandsUndefined(const MachineInstr &MPhi,
 void PHIEliminationImpl::LowerPHINode(MachineBasicBlock &MBB,
                                       MachineBasicBlock::iterator LastPHIIt,
                                       bool AllEdgesCritical) {
-  ++NumLowered;
-
   MachineBasicBlock::iterator AfterPHIsIt = std::next(LastPHIIt);
 
   // Unlink the PHI node from the basic block, but don't delete the PHI yet.
@@ -377,7 +370,6 @@ void PHIEliminationImpl::LowerPHINode(MachineBasicBlock &MBB,
       // An identical PHI node was already lowered. Reuse the incoming register.
       IncomingReg = *Entry;
       reusedIncoming = true;
-      ++NumReused;
       LLVM_DEBUG(dbgs() << "Reusing " << printReg(IncomingReg) << " for "
                         << *MPhi);
     } else {
@@ -740,7 +732,6 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
       }
 
       Changed = true;
-      ++NumCriticalEdgesSplit;
     }
   }
   return Changed;

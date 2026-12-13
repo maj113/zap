@@ -22,7 +22,6 @@
 #include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/MemorySSA.h"
 #include "llvm/Analysis/MemorySSAUpdater.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
@@ -54,9 +53,6 @@ using namespace llvm;
 #define DEBUG_TYPE "interleaved-load-combine"
 
 namespace {
-
-/// Statistic counter
-STATISTIC(NumInterleavedLoadCombine, "Number of combined loads");
 
 /// Option to disable the pass
 static cl::opt<bool> DisableInterleavedLoadCombine(
@@ -1243,7 +1239,6 @@ bool InterleavedLoadCombineImpl::combine(ArrayRef<VectorInfo *> InterleavedLoad,
     i++;
   }
 
-  NumInterleavedLoadCombine++;
   ORE.emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "Combined Interleaved Load", LI)
            << "Load interleaved combined with factor "

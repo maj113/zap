@@ -51,7 +51,6 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -89,11 +88,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "shrink-wrap"
-
-STATISTIC(NumFunc, "Number of functions");
-STATISTIC(NumCandidates, "Number of shrink-wrapping candidates");
-STATISTIC(NumCandidatesDropped,
-          "Number of shrink-wrapping candidates dropped because of frequency");
 
 static cl::opt<bool> EnablePostShrinkWrapOpt(
     "enable-shrink-wrap-region-split", cl::init(true), cl::Hidden,
@@ -232,8 +226,6 @@ class ShrinkWrapImpl {
     Entry = &MF.front();
     CurrentCSRs.clear();
     MachineFunc = &MF;
-
-    ++NumFunc;
   }
 
   /// Check whether or not Save and Restore points are still interesting for
@@ -934,7 +926,6 @@ bool ShrinkWrapImpl::performShrinkWrapping(
   } while (Save && Restore);
 
   if (!ArePointsInteresting()) {
-    ++NumCandidatesDropped;
     return false;
   }
   return true;
@@ -989,7 +980,6 @@ bool ShrinkWrapImpl::run(MachineFunction &MF) {
 
   MFI.setSavePoints(SavePoints);
   MFI.setRestorePoints(RestorePoints);
-  ++NumCandidates;
   return Changed;
 }
 

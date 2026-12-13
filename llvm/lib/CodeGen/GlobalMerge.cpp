@@ -66,7 +66,6 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/CodeGen/Passes.h"
@@ -148,8 +147,6 @@ static cl::opt<unsigned>
                            cl::desc("The minimum size in bytes of each global "
                                     "that should considered in merging."),
                            cl::init(0), cl::Hidden);
-
-STATISTIC(NumMerged, "Number of globals merged");
 
 namespace {
 
@@ -593,8 +590,6 @@ bool GlobalMergeImpl::doMerge(const SmallVectorImpl<GlobalVariable *> &Globals,
         GA->setVisibility(Visibility);
         GA->setDLLStorageClass(DLLStorage);
       }
-
-      NumMerged++;
     }
     AssignGUIDPass::assignGUIDForMergedGV(*MergedGV);
     Changed = true;

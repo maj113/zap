@@ -30,7 +30,6 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -59,10 +58,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(NumStores, "Number of stores added");
-STATISTIC(NumLoads, "Number of loads added");
-STATISTIC(NumCoalesced, "Number of copies coalesced");
 
 static RegisterRegAlloc fastRegAlloc("fast", "fast register allocator",
                                      createFastRegisterAllocator);
@@ -646,7 +641,6 @@ void RegAllocFastImpl::spill(MachineBasicBlock::iterator Before,
 
   const TargetRegisterClass &RC = *MRI->getRegClass(VirtReg);
   TII->storeRegToStackSlot(*MBB, Before, AssignedReg, Kill, FI, &RC, VirtReg);
-  ++NumStores;
 
   MachineBasicBlock::iterator FirstTerm = MBB->getFirstTerminator();
 
@@ -703,7 +697,6 @@ void RegAllocFastImpl::reload(MachineBasicBlock::iterator Before,
   int FI = getStackSpaceFor(VirtReg);
   const TargetRegisterClass &RC = *MRI->getRegClass(VirtReg);
   TII->loadRegFromStackSlot(*MBB, Before, PhysReg, FI, &RC, VirtReg);
-  ++NumLoads;
 }
 
 /// Get basic block begin insertion point.
@@ -1225,7 +1218,6 @@ void RegAllocFastImpl::defineVirtReg(MachineInstr &MI, MachineOperand &MO,
             MachineBasicBlock *Succ = MO.getMBB();
             TII->storeRegToStackSlot(*Succ, Succ->begin(), PhysReg, Kill, FI,
                                      &RC, VirtReg);
-            ++NumStores;
             Succ->addLiveIn(PhysReg);
           }
         }
@@ -1997,7 +1989,6 @@ void RegAllocFastImpl::allocateBasicBlock(MachineBasicBlock &MBB) {
   // LiveVirtRegs might refer to the instrs.
   for (MachineInstr *MI : Coalesced)
     MBB.erase(MI);
-  NumCoalesced += Coalesced.size();
 
   for (auto &UDBGPair : DanglingDbgValues) {
     for (MachineInstr *DbgValue : UDBGPair.second) {

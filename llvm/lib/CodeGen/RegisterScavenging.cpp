@@ -18,7 +18,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -44,8 +43,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "reg-scavenging"
-
-STATISTIC(NumScavengedRegs, "Number of frame index regs scavenged");
 
 void RegScavenger::setRegUsed(Register Reg, LaneBitmask LaneMask) {
   LiveUnits.addRegMasked(Reg, LaneMask);
@@ -391,7 +388,6 @@ static Register scavengeVReg(MachineRegisterInfo &MRI, RegScavenger &RS,
   Register SReg = RS.scavengeRegisterBackwards(RC, DefMI.getIterator(),
                                                ReserveAfter, SPAdj);
   MRI.replaceRegWith(VReg, SReg);
-  ++NumScavengedRegs;
   return SReg;
 }
 

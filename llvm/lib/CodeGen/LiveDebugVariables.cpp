@@ -26,7 +26,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/LexicalScopes.h"
@@ -69,12 +68,6 @@ using namespace llvm;
 static cl::opt<bool>
 EnableLDV("live-debug-variables", cl::init(true),
           cl::desc("Enable the live debug variables pass"), cl::Hidden);
-
-STATISTIC(NumInsertedDebugValues, "Number of DBG_VALUEs inserted");
-STATISTIC(NumInsertedDebugLabels, "Number of DBG_LABELs inserted");
-STATISTIC(NumStaleIndexes, "Number of stale SlotIndexes repaired");
-STATISTIC(NumMergedIntervals,
-          "Number of debug value intervals merged while repairing indexes");
 
 char LiveDebugVariablesWrapperLegacy::ID = 0;
 
@@ -1553,7 +1546,6 @@ void UserValue::canonicalizeIndexes(const SlotIndexes &SI) {
     NumStale += SI.isStaleIndex(I.start()) + SI.isStaleIndex(I.stop());
   for (SlotIndex Idx : trimmedDefs)
     NumStale += SI.isStaleIndex(Idx);
-  NumStaleIndexes += NumStale;
 
   if (NumStale) {
     // trimmedDefs is looked up by interval start. Remapping it here is safe:
@@ -1595,7 +1587,6 @@ void UserValue::canonicalizeIndexes(const SlotIndexes &SI) {
           // later one overrides the earlier before it covers anything.
           Prev.Stop = std::max(Prev.Stop, Stop);
           Prev.Value = I.value();
-          ++NumMergedIntervals;
           continue;
         }
         Prev.Stop = std::min(Prev.Stop, Start);
@@ -1633,7 +1624,7 @@ void LiveDebugVariables::LDVImpl::canonicalizeIndexes(const SlotIndexes &SI) {
   for (auto &userValue : userValues)
     userValue->canonicalizeIndexes(SI);
   for (auto &userLabel : userLabels)
-    NumStaleIndexes += userLabel->canonicalizeIndex(SI);
+    userLabel->canonicalizeIndex(SI);
 
   // emitDebugValues() walks forwards to the next live instruction, which is the
   // same iterator as inserting after the preceding one, and stays inside
@@ -1642,7 +1633,6 @@ void LiveDebugVariables::LDVImpl::canonicalizeIndexes(const SlotIndexes &SI) {
   for (InstrPos &Stashed : StashedDebugInstrs) {
     if (!SI.isStaleIndex(Stashed.Idx))
       continue;
-    ++NumStaleIndexes;
     Stashed.Idx = SI.canonicalizeIndex(Stashed.Idx);
     assert(!SI.isStaleIndex(Stashed.Idx) &&
            "Canonicalized debug instr still refers to an erased instruction");
@@ -1851,8 +1841,6 @@ void UserValue::insertDebugValue(MachineBasicBlock *MBB, SlotIndex StartIdx,
       MOs.push_back(locations[LocNo]);
   }
 
-  ++NumInsertedDebugValues;
-
   assert(cast<DILocalVariable>(Variable)
              ->isValidLocationForIntrinsic(getDebugLoc()) &&
          "Expected inlined-at fields to agree");
@@ -1900,7 +1888,6 @@ void UserLabel::insertDebugLabel(MachineBasicBlock *MBB, SlotIndex Idx,
                                  LiveIntervals &LIS, const TargetInstrInfo &TII,
                                  InsertLocCache &Cache) {
   MachineBasicBlock::iterator I = findInsertLocation(MBB, Idx, LIS, Cache);
-  ++NumInsertedDebugLabels;
   BuildMI(*MBB, I, getDebugLoc(), TII.get(TargetOpcode::DBG_LABEL))
       .addMetadata(Label);
 }

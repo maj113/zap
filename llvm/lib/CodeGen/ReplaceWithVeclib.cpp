@@ -13,7 +13,6 @@
 
 #include "llvm/CodeGen/ReplaceWithVeclib.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/DemandedBits.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -33,15 +32,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "replace-with-veclib"
-
-STATISTIC(NumCallsReplaced,
-          "Number of calls to intrinsics that have been replaced.");
-
-STATISTIC(NumTLIFuncDeclAdded,
-          "Number of vector library function declarations added.");
-
-STATISTIC(NumFuncUsedAdded,
-          "Number of functions added to `llvm.compiler.used`");
 
 /// Returns a vector Function that it adds to the Module \p M. When an \p
 /// ScalarFunc is not null, it copies its attributes to the newly created
@@ -63,13 +53,11 @@ Function *getTLIFunction(Module *M, FunctionType *VectorFTy,
                       << TLIName << "` of type `" << *(TLIFunc->getType())
                       << "` to module.\n");
 
-    ++NumTLIFuncDeclAdded;
     // Add the freshly created function to llvm.compiler.used, similar to as it
     // is done in InjectTLIMappings.
     appendToCompilerUsed(*M, {TLIFunc});
     LLVM_DEBUG(dbgs() << DEBUG_TYPE << ": Adding `" << TLIName
                       << "` to `@llvm.compiler.used`.\n");
-    ++NumFuncUsedAdded;
   }
   return TLIFunc;
 }
@@ -206,7 +194,6 @@ static bool replaceWithCallToVeclib(const TargetLibraryInfo &TLI,
   replaceWithTLIFunction(II, *OptInfo, TLIFunc);
   LLVM_DEBUG(dbgs() << DEBUG_TYPE << ": Replaced call to `" << ScalarName
                     << "` with call to `" << TLIFunc->getName() << "`.\n");
-  ++NumCallsReplaced;
   return true;
 }
 

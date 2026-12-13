@@ -13,7 +13,6 @@
 #include "llvm/ADT/IntervalMap.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/UniqueVector.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/BinaryFormat/Dwarf.h"
@@ -41,11 +40,6 @@
 
 using namespace llvm;
 #define DEBUG_TYPE "debug-ata"
-
-STATISTIC(NumDefsScanned, "Number of dbg locs that get scanned for removal");
-STATISTIC(NumDefsRemoved, "Number of dbg locs removed");
-STATISTIC(NumWedgesScanned, "Number of dbg wedges scanned");
-STATISTIC(NumWedgesChanged, "Number of dbg wedges changed");
 
 static cl::opt<unsigned>
     MaxNumBlocks("debug-ata-max-blocks", cl::init(10000),
@@ -2585,14 +2579,12 @@ removeRedundantDbgLocsUsingBackwardScan(const BasicBlock *BB,
       if (!Locs)
         return;
 
-      NumWedgesScanned++;
       bool ChangedThisWedge = false;
       // The new pruned set of defs, reversed because we're scanning backwards.
       SmallVector<VarLocInfo> NewDefsReversed;
 
       // Iterate over the existing defs in reverse.
       for (auto RIt = Locs->rbegin(), REnd = Locs->rend(); RIt != REnd; ++RIt) {
-        NumDefsScanned++;
         DebugAggregate Aggr =
             getAggregate(FnVarLocs.getVariable(RIt->VariableID));
         uint64_t SizeInBits = Aggr.first->getSizeInBits().value_or(0);
@@ -2637,14 +2629,12 @@ removeRedundantDbgLocsUsingBackwardScan(const BasicBlock *BB,
         // Redundant def found: throw it away. Since the wedge of defs is being
         // rebuilt, doing nothing is the same as deleting an entry.
         ChangedThisWedge = true;
-        NumDefsRemoved++;
       }
 
       // Un-reverse the defs and replace the wedge with the pruned version.
       if (ChangedThisWedge) {
         std::reverse(NewDefsReversed.begin(), NewDefsReversed.end());
         FnVarLocs.setWedge(WedgePosition, std::move(NewDefsReversed));
-        NumWedgesChanged++;
         Changed = true;
       }
     };
@@ -2680,14 +2670,12 @@ removeRedundantDbgLocsUsingForwardScan(const BasicBlock *BB,
       if (!Locs)
         return;
 
-      NumWedgesScanned++;
       bool ChangedThisWedge = false;
       // The new pruned set of defs.
       SmallVector<VarLocInfo> NewDefs;
 
       // Iterate over the existing defs.
       for (const VarLocInfo &Loc : *Locs) {
-        NumDefsScanned++;
         DebugVariable Key(FnVarLocs.getVariable(Loc.VariableID).getVariable(),
                           std::nullopt, Loc.DL.getInlinedAt());
         auto [VMI, Inserted] = VariableMap.try_emplace(Key);
@@ -2703,13 +2691,11 @@ removeRedundantDbgLocsUsingForwardScan(const BasicBlock *BB,
 
         // Did not insert this Loc, which is the same as removing it.
         ChangedThisWedge = true;
-        NumDefsRemoved++;
       }
 
       // Replace the existing wedge with the pruned version.
       if (ChangedThisWedge) {
         FnVarLocs.setWedge(WedgePosition, std::move(NewDefs));
-        NumWedgesChanged++;
         Changed = true;
       }
     };
@@ -2767,14 +2753,12 @@ removeUndefDbgLocsFromEntryBlock(const BasicBlock *BB,
       if (!Locs)
         return;
 
-      NumWedgesScanned++;
       bool ChangedThisWedge = false;
       // The new pruned set of defs.
       SmallVector<VarLocInfo> NewDefs;
 
       // Iterate over the existing defs.
       for (const VarLocInfo &Loc : *Locs) {
-        NumDefsScanned++;
         DebugAggregate Aggr{FnVarLocs.getVariable(Loc.VariableID).getVariable(),
                             Loc.DL.getInlinedAt()};
         DebugVariable Var = FnVarLocs.getVariable(Loc.VariableID);
@@ -2783,7 +2767,6 @@ removeUndefDbgLocsFromEntryBlock(const BasicBlock *BB,
         // intrinsics from the entry block.
         if (Loc.Values.isKillLocation(Loc.Expr) && !HasDefinedBits(Aggr, Var)) {
           // Did not insert this Loc, which is the same as removing it.
-          NumDefsRemoved++;
           ChangedThisWedge = true;
           continue;
         }
@@ -2795,7 +2778,6 @@ removeUndefDbgLocsFromEntryBlock(const BasicBlock *BB,
       // Replace the existing wedge with the pruned version.
       if (ChangedThisWedge) {
         FnVarLocs.setWedge(WedgePosition, std::move(NewDefs));
-        NumWedgesChanged++;
         Changed = true;
       }
     };

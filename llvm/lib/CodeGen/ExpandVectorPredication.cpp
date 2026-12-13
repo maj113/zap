@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/ExpandVectorPredication.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
@@ -73,9 +72,6 @@ static bool anyExpandVPOverridesSet() {
 }
 
 #define DEBUG_TYPE "expandvp"
-
-STATISTIC(NumFoldedVL, "Number of folded vector length params");
-STATISTIC(NumLoweredVPOps, "Number of folded vector predication operations");
 
 ///// Helpers {
 
@@ -540,7 +536,6 @@ CachingVPExpander::expandVectorPredication(VPIntrinsic &VPI) {
   case VPLegalization::Convert:
     if (foldEVLIntoMask(VPI)) {
       Changed = VPExpansionDetails::IntrinsicUpdated;
-      ++NumFoldedVL;
     }
     break;
   }
@@ -553,7 +548,6 @@ CachingVPExpander::expandVectorPredication(VPIntrinsic &VPI) {
     llvm_unreachable("Invalid strategy for operators.");
   case VPLegalization::Convert:
     if (expandPredication(VPI)) {
-      ++NumLoweredVPOps;
       Changed = VPExpansionDetails::IntrinsicReplaced;
     }
     break;

@@ -16,7 +16,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -32,9 +31,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "ip-regalloc"
-
-STATISTIC(NumCSROpt,
-          "Number of functions optimized for callee saved registers");
 
 namespace {
 
@@ -179,7 +175,6 @@ bool RegUsageInfoCollector::run(MachineFunction &MF) {
 
   if (TargetFrameLowering::isSafeForNoCSROpt(F) &&
       MF.getSubtarget().getFrameLowering()->isProfitableForNoCSROpt(F)) {
-    ++NumCSROpt;
     LLVM_DEBUG(dbgs() << MF.getName()
                       << " function optimized for not having CSR.\n");
   }

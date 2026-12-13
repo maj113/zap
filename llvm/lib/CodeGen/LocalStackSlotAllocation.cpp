@@ -16,7 +16,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -41,10 +40,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "localstackalloc"
-
-STATISTIC(NumAllocations, "Number of frame indices allocated into local block");
-STATISTIC(NumBaseRegisters, "Number of virtual frame base registers allocated");
-STATISTIC(NumReplacements, "Number of frame indices references replaced");
 
 namespace {
 
@@ -177,8 +172,6 @@ void LocalStackSlotImpl::AdjustStackOffset(MachineFrameInfo &MFI, int FrameIdx,
 
   if (!StackGrowsDown)
     Offset += MFI.getObjectSize(FrameIdx);
-
-  ++NumAllocations;
 }
 
 /// AssignProtectedObjSet - Helper function to assign large stack objects (i.e.,
@@ -441,8 +434,6 @@ bool LocalStackSlotImpl::insertFrameReferenceRegisters(MachineFunction &Fn) {
       // by the instruction, so account for that so it doesn't get
       // applied twice.
       Offset = -InstrOffset;
-
-      ++NumBaseRegisters;
     }
     assert(BaseReg && "Unable to allocate virtual base register!");
 
@@ -450,8 +441,6 @@ bool LocalStackSlotImpl::insertFrameReferenceRegisters(MachineFunction &Fn) {
     // than the frame index operand.
     TRI->resolveFrameIndex(MI, BaseReg, Offset);
     LLVM_DEBUG(dbgs() << "Resolved: " << MI);
-
-    ++NumReplacements;
   }
 
   return BaseReg.isValid();

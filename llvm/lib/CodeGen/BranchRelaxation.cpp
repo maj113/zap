@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -36,10 +35,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "branch-relaxation"
-
-STATISTIC(NumSplit, "Number of basic blocks split");
-STATISTIC(NumConditionalRelaxed, "Number of conditional branches relaxed");
-STATISTIC(NumUnconditionalRelaxed, "Number of unconditional branches relaxed");
 
 #define BRANCH_RELAX_NAME "Branch relaxation pass"
 
@@ -345,8 +340,6 @@ BranchRelaxation::splitBlockBeforeInstr(MachineInstr &MI,
   // Need to fix live-in lists if we track liveness.
   if (TRI->trackLivenessAfterRegAlloc(*MF))
     computeAndAddLiveIns(LiveRegs, *NewBB);
-
-  ++NumSplit;
 
   return NewBB;
 }
@@ -716,7 +709,6 @@ bool BranchRelaxation::relaxBranchInstructions() {
         if (!isBlockInRange(*Last, *DestBB) && !TII->isTailCall(*Last) &&
             !RelaxedUnconditionals.contains({&MBB, DestBB})) {
           fixupUnconditionalBranch(*Last);
-          ++NumUnconditionalRelaxed;
           Changed = true;
         }
       }
@@ -747,7 +739,6 @@ bool BranchRelaxation::relaxBranchInstructions() {
           splitBlockBeforeInstr(*Next, DestBB);
         } else {
           fixupConditionalBranch(MI);
-          ++NumConditionalRelaxed;
         }
 
         Changed = true;

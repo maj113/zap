@@ -15,7 +15,6 @@
 
 #include "llvm/CodeGen/StackProtector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/MemoryLocation.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
@@ -53,10 +52,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "stack-protector"
-
-STATISTIC(NumFunProtected, "Number of functions protected");
-STATISTIC(NumAddrTaken, "Number of local variables that have their address"
-                        " taken.");
 
 static cl::opt<bool> EnableSelectionDAGSP("enable-selectiondag-sp",
                                           cl::init(true), cl::Hidden);
@@ -152,7 +147,6 @@ bool StackProtector::runOnFunction(Function &Fn) {
 
   const TargetLowering *TLI = Subtarget->getTargetLowering();
 
-  ++NumFunProtected;
   bool Changed =
       InsertStackProtectors(*TLI, Libcalls, F, DTU ? &*DTU : nullptr,
                             LayoutInfo.HasPrologue, LayoutInfo.HasIRCheck);
@@ -461,7 +455,6 @@ bool StackProtector::requiresStackProtector(Function *F,
           std::optional<TypeSize> AllocSize =
               AI->getAllocationSize(M->getDataLayout());
           if (!AllocSize || HasAddressTaken(AI, *AllocSize, M, VisitedPHIs)) {
-            ++NumAddrTaken;
             if (!Layout)
               return true;
             Layout->insert(std::make_pair(AI, MachineFrameInfo::SSPLK_AddrOf));

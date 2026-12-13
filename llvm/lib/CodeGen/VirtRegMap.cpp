@@ -17,7 +17,6 @@
 
 #include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveDebugVariables.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervals.h"
@@ -49,9 +48,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(NumSpillSlots, "Number of spill slots allocated");
-STATISTIC(NumIdCopies,   "Number of identity moves eliminated after rewriting");
 
 //===----------------------------------------------------------------------===//
 //  VirtRegMap implementation
@@ -104,7 +100,6 @@ unsigned VirtRegMap::createSpillSlot(const TargetRegisterClass *RC) {
   }
   int SS = MF->getFrameInfo().CreateSpillStackObject(Size, Alignment,
                                                      TRI->getSpillStackID(*RC));
-  ++NumSpillSlots;
   return SS;
 }
 
@@ -436,7 +431,6 @@ void VirtRegRewriter::handleIdentityCopy(MachineInstr &MI) {
   if (!MI.isIdentityCopy())
     return;
   LLVM_DEBUG(dbgs() << "Identity copy: " << MI);
-  ++NumIdCopies;
 
   Register DstReg = MI.getOperand(0).getReg();
 

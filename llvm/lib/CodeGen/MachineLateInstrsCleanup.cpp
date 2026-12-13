@@ -15,7 +15,6 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -31,8 +30,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "machine-latecleanup"
-
-STATISTIC(NumRemoved, "Number of redundant instructions removed.");
 
 namespace {
 
@@ -153,7 +150,6 @@ void MachineLateInstrsCleanup::removeRedundantDef(MachineInstr *MI) {
   BitVector VisitedPreds(MI->getMF()->getNumBlockIDs());
   clearKillsForDef(Reg, MI->getParent(), VisitedPreds, MI);
   MI->eraseFromParent();
-  ++NumRemoved;
 }
 
 // Return true if MI is a potential candidate for reuse/removal and if so

@@ -13,7 +13,6 @@
 #include "llvm/CodeGen/LiveRegMatrix.h"
 #include "RegisterCoalescer.h"
 #include "llvm/ADT/DenseSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervalUnion.h"
 #include "llvm/CodeGen/LiveIntervals.h"
@@ -34,9 +33,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(NumAssigned   , "Number of registers assigned");
-STATISTIC(NumUnassigned , "Number of registers unassigned");
 
 char LiveRegMatrixWrapperLegacy::ID = 0;
 INITIALIZE_PASS_BEGIN(LiveRegMatrixWrapperLegacy, "liveregmatrix",
@@ -124,7 +120,6 @@ void LiveRegMatrix::assign(const LiveInterval &VirtReg, MCRegister PhysReg) {
         return false;
       });
 
-  ++NumAssigned;
   LLVM_DEBUG(dbgs() << '\n');
 }
 
@@ -148,7 +143,6 @@ void LiveRegMatrix::unassign(const LiveInterval &VirtReg,
     }
   }
 
-  ++NumUnassigned;
   LLVM_DEBUG(dbgs() << '\n');
 }
 

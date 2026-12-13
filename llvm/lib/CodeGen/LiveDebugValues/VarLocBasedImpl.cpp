@@ -118,7 +118,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/LexicalScopes.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -157,8 +156,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "live-debug-values"
-
-STATISTIC(NumInserted, "Number of DBG_VALUE instructions inserted");
 
 /// If \p Op is a stack or frame register return true, otherwise return false.
 /// This is used to avoid basing the debug entry values on the registers, since
@@ -542,7 +539,6 @@ private:
       bool Indirect = MI.isIndirectDebugValue();
       const auto &IID = MI.getDesc();
       const DILocalVariable *Var = MI.getDebugVariable();
-      NumInserted++;
 
       const DIExpression *DIExpr = Expr;
       SmallVector<MachineOperand, 8> MOs;
