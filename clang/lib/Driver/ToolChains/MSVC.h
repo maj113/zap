@@ -87,6 +87,7 @@ public:
                                   llvm::Triple::ArchType TargetArch) const;
 
   bool getIsVS2017OrNewer() const {
+    vcToolChainPath();
     return VSLayout == llvm::ToolsetLayout::VS2017OrNewer;
   }
 
@@ -115,7 +116,7 @@ public:
   getSupportedSanitizers(BoundArch BA,
                          Action::OffloadKind DeviceOffloadKind) const override;
 
-  bool FoundMSVCInstall() const { return !VCToolChainPath.empty(); }
+  bool FoundMSVCInstall() const { return !vcToolChainPath().empty(); }
 
   void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
@@ -141,9 +142,17 @@ protected:
   Tool *buildAssembler() const override;
 
 private:
+  /// The Visual C++ toolset directory (empty if none), searched on first use:
+  /// a compile that names its include directories and its MSVC version never
+  /// searches.
+  const std::string &vcToolChainPath() const;
+
+  std::optional<llvm::StringRef> VCToolsDir, VCToolsVersion;
   std::optional<llvm::StringRef> WinSdkDir, WinSdkVersion, WinSysRoot;
-  std::string VCToolChainPath;
-  llvm::ToolsetLayout VSLayout = llvm::ToolsetLayout::OlderVS;
+  mutable std::optional<std::string> VCToolChainPath;
+  mutable llvm::ToolsetLayout VSLayout = llvm::ToolsetLayout::OlderVS;
+  /// cl.exe's version, read once (getMSVCVersionFromExe).
+  mutable std::optional<VersionTuple> ExeVersion;
   mutable std::unique_ptr<tools::ARM64XObjcopy> Objcopy;
 };
 
