@@ -14674,7 +14674,7 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
           QualType ThisTypeFromDecl = Context.getPointerType(
               cast<CXXMethodDecl>(FnDecl)->getFunctionObjectParameterType());
 
-          CheckArgAlignment(OpLoc, FnDecl, "'this'", ThisType,
+          CheckArgAlignment(OpLoc, FnDecl, /*ParamNumber=*/0, ThisType,
                             ThisTypeFromDecl);
         }
 

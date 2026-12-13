@@ -2710,8 +2710,10 @@ private:
   /// object that is less aligned than the parameter. This can happen when
   /// creating a typedef with a lower alignment than the original type and then
   /// calling functions defined in terms of the original type.
+  /// ParamNumber is the 1-based argument number, or 0 for 'this'.
   void CheckArgAlignment(SourceLocation Loc, NamedDecl *FDecl,
-                         StringRef ParamName, QualType ArgTy, QualType ParamTy);
+                         unsigned ParamNumber, QualType ArgTy,
+                         QualType ParamTy);
 
   ExprResult CheckOSLogFormatStringArg(Expr *Arg);
 
