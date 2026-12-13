@@ -3194,9 +3194,11 @@ ASTReader::ReadControlBlock(ModuleFile &F,
 
       // All user input files reside at the index range [0, NumUserInputs), and
       // system input files reside at [NumUserInputs, NumInputs). For explicitly
-      // loaded module files, ignore missing inputs.
-      if (!DisableValidation && F.Kind != MK_ExplicitModule &&
-          F.Kind != MK_PrebuiltModule) {
+      // loaded module files, ignore missing inputs. A PCH comes from the build
+      // tool, which rebuilds it whenever an input changes, so its inputs are
+      // not checked.
+      if (!DisableValidation && F.Kind != MK_PCH &&
+          F.Kind != MK_ExplicitModule && F.Kind != MK_PrebuiltModule) {
         bool Complain =
             !canRecoverFromOutOfDate(F.FileName, ClientLoadCapabilities);
 
