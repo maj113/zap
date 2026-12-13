@@ -990,7 +990,7 @@ bool ToolChain::isThreadModelSupported(const StringRef Model) const {
   return false;
 }
 
-std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, BoundArch BA,
+std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, StringRef BA,
                                          types::ID InputType) const {
   switch (getTriple().getArch()) {
   default:
@@ -1030,7 +1030,7 @@ std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, BoundArch BA,
 }
 
 std::string ToolChain::ComputeEffectiveClangTriple(const ArgList &Args,
-                                                   BoundArch BA,
+                                                   StringRef BA,
                                                    types::ID InputType) const {
   return ComputeLLVMTriple(Args, BA, InputType);
 }
@@ -1046,7 +1046,7 @@ void ToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 
 void ToolChain::addClangTargetOptions(const ArgList &DriverArgs,
                                       ArgStringList &CC1Args,
-                                      BoundArch BA) const {}
+                                      StringRef BA) const {}
 
 void ToolChain::addClangCC1ASTargetOptions(const ArgList &Args,
                                            ArgStringList &CC1ASArgs) const {}
@@ -1521,7 +1521,7 @@ static bool isXArchCompatibleTripleArch(const llvm::Triple &TT,
 }
 
 llvm::opt::DerivedArgList *ToolChain::TranslateXarchArgs(
-    const llvm::opt::DerivedArgList &Args, BoundArch BA,
+    const llvm::opt::DerivedArgList &Args, StringRef BA,
     SmallVectorImpl<llvm::opt::Arg *> *AllocatedArgs) const {
   DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
   bool Modified = false;
@@ -1535,7 +1535,7 @@ llvm::opt::DerivedArgList *ToolChain::TranslateXarchArgs(
       NeedTrans = true;
     } else if (A->getOption().matches(options::OPT_Xarch__)) {
       StringRef Val = A->getValue();
-      NeedTrans = Val == getArchName() || (BA && Val == BA.ArchName) ||
+      NeedTrans = Val == getArchName() || (!BA.empty() && Val == BA) ||
                   isXArchCompatibleTripleArch(Triple, Val);
       Skip = !NeedTrans;
     }

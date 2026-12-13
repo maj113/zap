@@ -145,7 +145,7 @@ protected:
   void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
                         llvm::opt::ArgStringList &CC1Args,
-                        BoundArch BA) const override;
+                        StringRef BA) const override;
 
 private:
   mutable std::unique_ptr<tools::darwin::Lipo> Lipo;
@@ -243,7 +243,7 @@ public:
 
   llvm::opt::DerivedArgList *
   TranslateArgs(const llvm::opt::DerivedArgList &Args,
-                BoundArch BA) const override;
+                StringRef BA) const override;
 
   bool IsBlocksDefault() const override {
     // Always allow blocks on Apple; users interested in versioning are
@@ -371,7 +371,7 @@ public:
   ~Darwin() override;
 
   std::string ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args,
-                                          BoundArch BA,
+                                          StringRef BA,
                                           types::ID InputType) const override;
 
   /// @name Darwin Specific Toolchain Implementation
@@ -520,7 +520,7 @@ protected:
   void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
                         llvm::opt::ArgStringList &CC1Args,
-                        BoundArch BA) const override;
+                        StringRef BA) const override;
 
   void addClangCC1ASTargetOptions(
       const llvm::opt::ArgList &Args,
@@ -542,7 +542,7 @@ public:
 
   llvm::opt::DerivedArgList *
   TranslateArgs(const llvm::opt::DerivedArgList &Args,
-                BoundArch BA) const override;
+                StringRef BA) const override;
 
   CXXStdlibType GetDefaultCXXStdlibType() const override;
   bool hasBlocksRuntime() const override;

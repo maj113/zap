@@ -238,7 +238,7 @@ std::string Linux::computeSysRoot() const {
 }
 
 std::string Linux::ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args,
-                                               BoundArch BA,
+                                               StringRef BA,
                                                types::ID InputType) const {
   std::string TripleString =
       Generic_ELF::ComputeEffectiveClangTriple(Args, BA, InputType);

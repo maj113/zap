@@ -11,7 +11,6 @@
 
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Multilib.h"
 #include "clang/Driver/Types.h"
@@ -336,7 +335,7 @@ public:
   ///
   /// \param BA - The bound architecture.
   virtual llvm::opt::DerivedArgList *
-  TranslateArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA) const {
+  TranslateArgs(const llvm::opt::DerivedArgList &Args, StringRef BA) const {
     return nullptr;
   }
 
@@ -352,7 +351,7 @@ public:
   /// a null pointer, otherwise return a DerivedArgList containing the
   /// translated arguments.
   virtual llvm::opt::DerivedArgList *
-  TranslateXarchArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA,
+  TranslateXarchArgs(const llvm::opt::DerivedArgList &Args, StringRef BA,
                      SmallVectorImpl<llvm::opt::Arg *> *AllocatedArgs) const;
 
   /// Choose a tool to use to handle the action \p JA.
@@ -605,7 +604,7 @@ public:
   /// ComputeLLVMTriple - Return the LLVM target triple to use, after taking
   /// command line arguments into account.
   virtual std::string
-  ComputeLLVMTriple(const llvm::opt::ArgList &Args, BoundArch BA = {},
+  ComputeLLVMTriple(const llvm::opt::ArgList &Args, StringRef BA = {},
                     types::ID InputType = types::TY_INVALID) const;
 
   /// ComputeEffectiveClangTriple - Return the Clang triple to use for this
@@ -614,7 +613,7 @@ public:
   /// sets the deployment target) determines the version in the triple passed to
   /// Clang.
   virtual std::string
-  ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args, BoundArch BA = {},
+  ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args, StringRef BA = {},
                               types::ID InputType = types::TY_INVALID) const;
 
   /// hasBlocksRuntime - Given that the user is compiling with
@@ -639,7 +638,7 @@ public:
   /// Add options that need to be passed to cc1 for this target.
   virtual void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args, BoundArch BA) const;
+                        llvm::opt::ArgStringList &CC1Args, StringRef BA) const;
 
   /// Add options that need to be passed to cc1as for this target.
   virtual void
