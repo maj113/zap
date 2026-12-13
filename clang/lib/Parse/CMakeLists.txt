@@ -22,7 +22,6 @@ add_clang_library(clangParse
   ParseTemplate.cpp
   ParseTentative.cpp
   Parser.cpp
-  ParseOpenACC.cpp
   ParseReflect.cpp
 
   LINK_LIBS

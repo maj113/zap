@@ -1255,13 +1255,6 @@ void DarwinClang::addClangWarningOptions(ArgStringList &CC1Args) const {
   }
 }
 
-void DarwinClang::addClangTargetOptions(
-    const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args,
-    BoundArch BA, Action::OffloadKind DeviceOffloadKind) const {
-
-  Darwin::addClangTargetOptions(DriverArgs, CC1Args, BA, DeviceOffloadKind);
-}
-
 /// Take a path that speculatively points into Xcode and return the
 /// `XCODE/Contents/Developer` path if it is an Xcode path, or an empty path
 /// otherwise.
@@ -1495,27 +1488,6 @@ StringRef Darwin::getOSLibraryNameSuffix(bool IgnoreSim) const {
     break;
   }
   llvm_unreachable("Unsupported platform");
-}
-
-/// Check if the link command contains a symbol export directive.
-static bool hasExportSymbolDirective(const ArgList &Args) {
-  for (Arg *A : Args) {
-    if (A->getOption().matches(options::OPT_exported__symbols__list))
-      return true;
-    if (!A->getOption().matches(options::OPT_Wl_COMMA) &&
-        !A->getOption().matches(options::OPT_Xlinker))
-      continue;
-    if (A->containsValue("-exported_symbols_list") ||
-        A->containsValue("-exported_symbol"))
-      return true;
-  }
-  return false;
-}
-
-/// Add an export directive for \p Symbol to the link command.
-static void addExportedSymbol(ArgStringList &CmdArgs, const char *Symbol) {
-  CmdArgs.push_back("-exported_symbol");
-  CmdArgs.push_back(Symbol);
 }
 
 /// Add a sectalign directive for \p Segment and \p Section to the maximum
@@ -3031,8 +3003,8 @@ void DarwinClang::AddCCKextLibArgs(const ArgList &Args,
     CmdArgs.push_back(Args.MakeArgString(P));
 }
 
-DerivedArgList *MachO::TranslateArgs(const DerivedArgList &Args, BoundArch BA,
-                                     Action::OffloadKind) const {
+DerivedArgList *MachO::TranslateArgs(const DerivedArgList &Args,
+                                     BoundArch BA) const {
   DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
   const OptTable &Opts = getDriver().getOpts();
 
@@ -3277,10 +3249,9 @@ bool Darwin::isSizedDeallocationUnavailable() const {
 
 void MachO::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
                                   llvm::opt::ArgStringList &CC1Args,
-                                  BoundArch BA,
-                                  Action::OffloadKind DeviceOffloadKind) const {
+                                  BoundArch BA) const {
 
-  ToolChain::addClangTargetOptions(DriverArgs, CC1Args, BA, DeviceOffloadKind);
+  ToolChain::addClangTargetOptions(DriverArgs, CC1Args, BA);
 
   // On arm64e, we enable all the features required for the Darwin userspace
   // ABI
@@ -3325,17 +3296,11 @@ void MachO::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
   }
 }
 
-void Darwin::addClangTargetOptions(
-    const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args,
-    BoundArch BA, Action::OffloadKind DeviceOffloadKind) const {
+void Darwin::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
+                                   llvm::opt::ArgStringList &CC1Args,
+                                   BoundArch BA) const {
 
-  MachO::addClangTargetOptions(DriverArgs, CC1Args, BA, DeviceOffloadKind);
-
-  // When compiling device code (e.g. SPIR-V for HIP), skip host-specific
-  // flags like -faligned-alloc-unavailable and -fno-sized-deallocation
-  // that depend on the host OS version and are irrelevant to device code.
-  if (DeviceOffloadKind != Action::OFK_None)
-    return;
+  MachO::addClangTargetOptions(DriverArgs, CC1Args, BA);
 
   // Pass "-faligned-alloc-unavailable" only when the user hasn't manually
   // enabled or disabled aligned allocations.
@@ -3466,10 +3431,9 @@ void Darwin::addClangCC1ASTargetOptions(
 }
 
 DerivedArgList *
-Darwin::TranslateArgs(const DerivedArgList &Args, BoundArch BA,
-                      Action::OffloadKind DeviceOffloadKind) const {
+Darwin::TranslateArgs(const DerivedArgList &Args, BoundArch BA) const {
   // First get the generic Apple args, before moving onto Darwin-specific ones.
-  DerivedArgList *DAL = MachO::TranslateArgs(Args, BA, DeviceOffloadKind);
+  DerivedArgList *DAL = MachO::TranslateArgs(Args, BA);
 
   // If no architecture is bound, none of the translations here are relevant.
   if (!BA)
@@ -3856,10 +3820,8 @@ void Darwin::CheckObjCARC() const {
   getDriver().Diag(diag::err_arc_unsupported_on_toolchain);
 }
 
-SanitizerMask
-Darwin::getSupportedSanitizers(BoundArch BA,
-                               Action::OffloadKind DeviceOffloadKind) const {
-  SanitizerMask Res = ToolChain::getSupportedSanitizers(BA, DeviceOffloadKind);
+SanitizerMask Darwin::getSupportedSanitizers() const {
+  SanitizerMask Res = ToolChain::getSupportedSanitizers();
   Res |= SanitizerKind::ObjCCast;
   return Res;
 }

@@ -1929,11 +1929,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::OpenCLLocalAddressSpace:
   case attr::OpenCLConstantAddressSpace:
   case attr::OpenCLGenericAddressSpace:
-  case attr::SYCLPrivateAddressSpace:
-  case attr::SYCLGlobalAddressSpace:
-  case attr::SYCLLocalAddressSpace:
-  case attr::SYCLConstantAddressSpace:
-  case attr::SYCLGenericAddressSpace:
     // FIXME: Update printAttributedBefore to print these once we generate
     // AttributedType nodes for them.
     llvm_unreachable("Address space attributes handled separately");

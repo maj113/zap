@@ -994,16 +994,15 @@ MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, BoundArch BA,
   return Triple.getTriple();
 }
 
-SanitizerMask MSVCToolChain::getSupportedSanitizers(
-    BoundArch BA, Action::OffloadKind DeviceOffloadKind) const {
-  SanitizerMask Res = ToolChain::getSupportedSanitizers(BA, DeviceOffloadKind);
+SanitizerMask MSVCToolChain::getSupportedSanitizers() const {
+  SanitizerMask Res = ToolChain::getSupportedSanitizers();
   Res &= ~SanitizerKind::CFIMFCall;
   return Res;
 }
 
-void MSVCToolChain::addClangTargetOptions(
-    const ArgList &DriverArgs, ArgStringList &CC1Args, BoundArch BA,
-    Action::OffloadKind DeviceOffloadKind) const {
+void MSVCToolChain::addClangTargetOptions(const ArgList &DriverArgs,
+                                          ArgStringList &CC1Args,
+                                          BoundArch BA) const {
   // MSVC STL kindly allows removing all usages of typeid by defining
   // _HAS_STATIC_RTTI to 0. Do so, when compiling with -fno-rtti
   if (DriverArgs.hasFlag(options::OPT_fno_rtti, options::OPT_frtti,

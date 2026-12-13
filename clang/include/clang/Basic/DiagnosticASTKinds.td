@@ -1075,7 +1075,6 @@ def err_unsupported_itanium_mangling : Error<
     "vector type}"
     "|%TernaryWithOmittedMiddleOperand{?: operator with omitted middle "
     "operand}"
-    "|%OpenACCAsteriskSizeExpr{OpenACC Asterisk Size expression}"
     "|%UnnamedUnionNTTP{unnamed union non-type template parameter}"
     "|%RequiresExprWithSubstitutionFailure{requires-expression "
     "containing a substitution failure}"

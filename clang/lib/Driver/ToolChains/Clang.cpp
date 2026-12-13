@@ -75,28 +75,6 @@ static void CheckCodeGenerationOptions(const Driver &D, const ArgList &Args) {
                                                       << "-static";
 }
 
-/// Apply \a Work on the current tool chain \a RegularToolChain and any other
-/// offloading tool chain that is associated with the current action \a JA.
-static void
-forAllAssociatedToolChains(Compilation &C, const JobAction &JA,
-                           const ToolChain &RegularToolChain,
-                           llvm::function_ref<void(const ToolChain &)> Work) {
-  // Apply Work on the current/regular tool chain.
-  Work(RegularToolChain);
-
-  // Apply Work on all the offloading tool chains associated with the current
-  // action.
-  for (Action::OffloadKind Kind : {Action::OFK_Cuda, Action::OFK_OpenMP,
-                                   Action::OFK_HIP, Action::OFK_SYCL}) {
-    if (JA.isHostOffloading(Kind)) {
-      auto TCs = C.getOffloadToolChains(Kind);
-      for (auto II = TCs.first, IE = TCs.second; II != IE; ++II)
-        Work(*II->second);
-    } else if (JA.isDeviceOffloading(Kind))
-      Work(*C.getSingleOffloadToolChain<Action::OFK_Host>());
-  }
-}
-
 static bool
 shouldUseExceptionTablesForObjCExceptions(const ObjCRuntime &runtime,
                                           const llvm::Triple &Triple) {
@@ -120,7 +98,6 @@ shouldUseExceptionTablesForObjCExceptions(const ObjCRuntime &runtime,
 /// disable C++ exceptions but enable Objective-C exceptions.
 static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
                              const ToolChain &TC, bool KernelOrKext,
-                             bool IsDeviceOffloadAction,
                              const ObjCRuntime &objcRuntime,
                              ArgStringList &CmdArgs) {
   const llvm::Triple &Triple = TC.getTriple();
@@ -167,7 +144,7 @@ static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
     // Disable C++ EH by default on XCore, PS4/PS5 and GPU targets.
     bool CXXExceptionsEnabled = Triple.getArch() != llvm::Triple::xcore &&
                                 !Triple.isPS() && !Triple.isDriverKit() &&
-                                !(Triple.isGPU() && !IsDeviceOffloadAction);
+                                !Triple.isGPU();
     Arg *ExceptionArg = Args.getLastArg(
         options::OPT_fcxx_exceptions, options::OPT_fno_cxx_exceptions,
         options::OPT_fexceptions, options::OPT_fno_exceptions);
@@ -196,18 +173,13 @@ static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
   return EH;
 }
 
-static bool ShouldEnableAutolink(const ArgList &Args, const ToolChain &TC,
-                                 const JobAction &JA) {
+static bool ShouldEnableAutolink(const ArgList &Args, const ToolChain &TC) {
   bool Default = true;
   if (TC.getTriple().isOSDarwin()) {
     // The native darwin assembler doesn't support the linker_option directives,
     // so we disable them if we think the .s file will be passed to it.
     Default = TC.useIntegratedAs();
   }
-  // The linker_option directives are intended for host compilation.
-  if (JA.isDeviceOffloading(Action::OFK_Cuda) ||
-      JA.isDeviceOffloading(Action::OFK_HIP))
-    Default = false;
   return Args.hasFlag(options::OPT_fautolink, options::OPT_fno_autolink,
                       Default);
 }
@@ -642,30 +614,21 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
     ArgM = ArgMD;
 
   if (ArgM) {
-    if (!JA.isDeviceOffloading(Action::OFK_HIP)) {
-      // Determine the output location.
-      const char *DepFile;
-      if (Arg *MF = Args.getLastArg(options::OPT_MF)) {
-        DepFile = MF->getValue();
-        C.addFailureResultFile(DepFile, &JA);
-      } else if (Output.getType() == types::TY_Dependencies) {
-        DepFile = Output.getFilename();
-      } else if (!ArgMD) {
-        DepFile = "-";
-      } else {
-        DepFile = getDependencyFileName(Args, Inputs);
-        C.addFailureResultFile(DepFile, &JA);
-      }
-      CmdArgs.push_back("-dependency-file");
-      CmdArgs.push_back(DepFile);
+    // Determine the output location.
+    const char *DepFile;
+    if (Arg *MF = Args.getLastArg(options::OPT_MF)) {
+      DepFile = MF->getValue();
+      C.addFailureResultFile(DepFile, &JA);
+    } else if (Output.getType() == types::TY_Dependencies) {
+      DepFile = Output.getFilename();
+    } else if (!ArgMD) {
+      DepFile = "-";
+    } else {
+      DepFile = getDependencyFileName(Args, Inputs);
+      C.addFailureResultFile(DepFile, &JA);
     }
-    // Cmake generates dependency files using all compilation options specified
-    // by users. Claim those not used for dependency files.
-    if (JA.isOffloading(Action::OFK_HIP)) {
-      Args.ClaimAllArgs(options::OPT_offload_compress);
-      Args.ClaimAllArgs(options::OPT_no_offload_compress);
-      Args.ClaimAllArgs(options::OPT_offload_jobs_EQ);
-    }
+    CmdArgs.push_back("-dependency-file");
+    CmdArgs.push_back(DepFile);
 
     bool HasTarget = false;
     for (const Arg *A : Args.filtered(options::OPT_MT, options::OPT_MQ)) {
@@ -737,73 +700,6 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
 
   Args.AddLastArg(CmdArgs, options::OPT_MP);
   Args.AddLastArg(CmdArgs, options::OPT_MV);
-
-  bool UsesLLVMOffloading = Args.hasFlag(
-      options::OPT_foffload_via_llvm, options::OPT_fno_offload_via_llvm, false);
-  bool UsesOffloadInclude =
-      Args.hasFlag(options::OPT_offload_inc, options::OPT_no_offload_inc, true);
-  bool NoBuiltinInc = Args.hasArg(options::OPT_nobuiltininc);
-
-  // Add offload include arguments for CUDA/HIP when using LLVM offloading. We
-  // want to pull in our wrappers instead of the vendor headers.
-  if (UsesLLVMOffloading) {
-    if (UsesOffloadInclude && !NoBuiltinInc) {
-      auto AddOffloadHeadersInclude = [&](StringRef IncludeSubdir,
-                                          StringRef RuntimeHeader) {
-        SmallString<128> OffloadInclude(D.Dir);
-        llvm::sys::path::append(OffloadInclude, "..", "include", "offload");
-        if (!IncludeSubdir.empty())
-          llvm::sys::path::append(OffloadInclude, IncludeSubdir);
-        CmdArgs.append({"-internal-isystem", Args.MakeArgString(OffloadInclude),
-                        "-include", Args.MakeArgString(RuntimeHeader)});
-      };
-      auto AddForcedInclude = [&](StringRef Header) {
-        CmdArgs.push_back("-include");
-        CmdArgs.push_back(Args.MakeArgString(Header));
-      };
-      AddForcedInclude("__clang_gpu_runtime_wrapper.h");
-      AddForcedInclude("__clang_gpu_builtin_vars.h");
-      AddForcedInclude("__clang_gpu_device_functions.h");
-      AddForcedInclude("__clang_gpu_intrinsics.h");
-      if (JA.isOffloading(Action::OFK_Cuda))
-        AddOffloadHeadersInclude("cuda", "cuda_runtime.h");
-      if (JA.isOffloading(Action::OFK_HIP) &&
-          !Args.hasArg(options::OPT_nohipwrapperinc)) {
-        // HIP code commonly includes this as "hip/hip_runtime.h".
-        AddOffloadHeadersInclude("", "hip/hip_runtime.h");
-      }
-    }
-  } else {
-    // Add offload include arguments specific for CUDA/HIP/SYCL. This must
-    // happen before we -I or -include anything else, because we must pick up
-    // the CUDA/HIP/SYCL headers from the particular CUDA/ROCm/SYCL
-    // installation, rather than from e.g. /usr/local/include.
-    if (JA.isOffloading(Action::OFK_Cuda))
-      getToolChain().AddCudaIncludeArgs(Args, CmdArgs);
-    if (JA.isOffloading(Action::OFK_HIP))
-      getToolChain().AddHIPIncludeArgs(Args, CmdArgs);
-    if (JA.isOffloading(Action::OFK_SYCL))
-      getToolChain().addSYCLIncludeArgs(Args, CmdArgs);
-
-    // If we are offloading to a target via OpenMP we need to include the
-    // openmp_wrappers folder which contains alternative system headers.
-    if (JA.isDeviceOffloading(Action::OFK_OpenMP) &&
-        !Args.hasArg(options::OPT_nostdinc) && UsesOffloadInclude &&
-        getToolChain().getTriple().isGPU()) {
-      if (!NoBuiltinInc) {
-        // Add openmp_wrappers/* to our system include path.  This lets us
-        // wrap standard library headers.
-        SmallString<128> P(D.ResourceDir);
-        llvm::sys::path::append(P, "include");
-        llvm::sys::path::append(P, "openmp_wrappers");
-        CmdArgs.push_back("-internal-isystem");
-        CmdArgs.push_back(Args.MakeArgString(P));
-      }
-
-      CmdArgs.push_back("-include");
-      CmdArgs.push_back("__clang_openmp_device_functions.h");
-    }
-  }
 
   // Add -i* options, and automatically translate to
   // -include-pch/-include-pth for transparent PCH support. It's
@@ -908,47 +804,17 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
   // OBJCPLUS_INCLUDE_PATH - system includes enabled when compiling ObjC++.
   addDirectoryList(Args, CmdArgs, "-objcxx-isystem", "OBJCPLUS_INCLUDE_PATH");
 
-  // While adding the include arguments, we also attempt to retrieve the
-  // arguments of related offloading toolchains or arguments that are specific
-  // of an offloading programming model.
-
   // Add C++ include arguments, if needed.
   if (types::isCXX(Inputs[0].getType())) {
-    bool HasStdlibxxIsystem = Args.hasArg(options::OPT_stdlibxx_isystem);
-    forAllAssociatedToolChains(
-        C, JA, getToolChain(),
-        [&Args, &CmdArgs, HasStdlibxxIsystem](const ToolChain &TC) {
-          HasStdlibxxIsystem ? TC.AddClangCXXStdlibIsystemArgs(Args, CmdArgs)
-                             : TC.AddClangCXXStdlibIncludeArgs(Args, CmdArgs);
-        });
-  }
-
-  // If we are compiling for a GPU target with the LLVM environment we want to
-  // override the system headers with ones created by the 'libc' project if
-  // present.
-  // TODO: This should be moved to `AddClangSystemIncludeArgs` by passing the
-  //       OffloadKind as an argument.
-  bool OffloadUsesLLVMLibc =
-      C.getActiveOffloadKinds() == Action::OFK_OpenMP ||
-      (C.getActiveOffloadKinds() != Action::OFK_None &&
-       getToolChain().getTriple().getEnvironment() == llvm::Triple::LLVM);
-  if (!Args.hasArg(options::OPT_nostdinc) &&
-      Args.hasFlag(options::OPT_offload_inc, options::OPT_no_offload_inc,
-                   true) &&
-      !Args.hasArg(options::OPT_nobuiltininc) && OffloadUsesLLVMLibc) {
-    SmallString<128> P(D.ResourceDir);
-    llvm::sys::path::append(P, "include");
-    llvm::sys::path::append(P, "llvm_libc_wrappers");
-    CmdArgs.push_back("-internal-isystem");
-    CmdArgs.push_back(Args.MakeArgString(P));
+    if (Args.hasArg(options::OPT_stdlibxx_isystem))
+      getToolChain().AddClangCXXStdlibIsystemArgs(Args, CmdArgs);
+    else
+      getToolChain().AddClangCXXStdlibIncludeArgs(Args, CmdArgs);
   }
 
   // Add system include arguments for all targets but IAMCU.
   if (!IsIAMCU)
-    forAllAssociatedToolChains(C, JA, getToolChain(),
-                               [&Args, &CmdArgs](const ToolChain &TC) {
-                                 TC.AddClangSystemIncludeArgs(Args, CmdArgs);
-                               });
+    getToolChain().AddClangSystemIncludeArgs(Args, CmdArgs);
   else {
     // For IAMCU add special include arguments.
     getToolChain().AddIAMCUIncludeArgs(Args, CmdArgs);
@@ -1911,15 +1777,10 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
   llvm::DenormalMode DenormalFP32Math =
       TC.getDefaultDenormalModeForType(Args, JA, &llvm::APFloat::IEEEsingle());
 
-  // CUDA and HIP don't rely on the frontend to pass an ffp-contract option.
-  // If one wasn't given by the user, don't pass it here.
-  StringRef FPContract;
+  StringRef FPContract = "on";
   StringRef LastSeenFfpContractOption;
   StringRef LastFpContractOverrideOption;
   bool SeenUnsafeMathModeOption = false;
-  if (!JA.isDeviceOffloading(Action::OFK_Cuda) &&
-      !JA.isOffloading(Action::OFK_HIP))
-    FPContract = "on";
   bool StrictFPModel = false;
   StringRef Float16ExcessPrecision = "";
   StringRef BFloat16ExcessPrecision = "";
@@ -1955,20 +1816,16 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
 
   // Lambda to consolidate common handling for fp-contract
   auto restoreFPContractState = [&]() {
-    // CUDA and HIP don't rely on the frontend to pass an ffp-contract option.
-    // For other targets, if the state has been changed by one of the
-    // unsafe-math umbrella options a subsequent -fno-fast-math or
-    // -fno-unsafe-math-optimizations option reverts to the last value seen for
-    // the -ffp-contract option or "on" if we have not seen the -ffp-contract
-    // option. If we have not seen an unsafe-math option or -ffp-contract,
-    // we leave the FPContract state unchanged.
-    if (!JA.isDeviceOffloading(Action::OFK_Cuda) &&
-        !JA.isOffloading(Action::OFK_HIP)) {
-      if (LastSeenFfpContractOption != "")
-        FPContract = LastSeenFfpContractOption;
-      else if (SeenUnsafeMathModeOption)
-        FPContract = "on";
-    }
+    // If the state has been changed by one of the unsafe-math umbrella
+    // options a subsequent -fno-fast-math or -fno-unsafe-math-optimizations
+    // option reverts to the last value seen for the -ffp-contract option or
+    // "on" if we have not seen the -ffp-contract option. If we have not seen
+    // an unsafe-math option or -ffp-contract, we leave the FPContract state
+    // unchanged.
+    if (LastSeenFfpContractOption != "")
+      FPContract = LastSeenFfpContractOption;
+    else if (SeenUnsafeMathModeOption)
+      FPContract = "on";
     // In this case, we're reverting to the last explicit fp-contract option
     // or the platform default
     LastFpContractOverrideOption = "";
@@ -2816,14 +2673,6 @@ static void RenderOpenCLOptions(const ArgList &Args, ArgStringList &CmdArgs,
     CmdArgs.push_back("-finclude-default-header");
     CmdArgs.push_back("-fdeclare-opencl-builtins");
   }
-}
-
-static void RenderOpenACCOptions(const Driver &D, const ArgList &Args,
-                                 ArgStringList &CmdArgs, types::ID InputType) {
-  if (!Args.hasArg(options::OPT_fopenacc))
-    return;
-
-  CmdArgs.push_back("-fopenacc");
 }
 
 static void RenderBuiltinOptions(const ToolChain &TC, const llvm::Triple &T,
@@ -3877,28 +3726,6 @@ static void ProcessVSRuntimeLibrary(const ToolChain &TC, const ArgList &Args,
     CmdArgs.push_back("--dependent-lib=oldnames");
   }
 
-  // SYCL: Add SYCL runtime library dependency
-  // SYCL runtime is a required dependency similar to CRT, so we use
-  // --dependent-lib to embed it in the object file metadata
-  if (Args.hasFlag(options::OPT_fsycl, options::OPT_fno_sycl, false) &&
-      !Args.hasArg(options::OPT_nolibsycl) &&
-      !Args.hasArg(options::OPT_fms_omit_default_lib)) {
-
-    // Determine debug vs release based on CRT flags
-    bool IsDebugBuild = false;
-
-    // Check -fms-runtime-lib=dll_dbg
-    if (const Arg *A = Args.getLastArg(options::OPT_fms_runtime_lib_EQ)) {
-      StringRef RuntimeVal = A->getValue();
-      if (RuntimeVal == "dll_dbg")
-        IsDebugBuild = true;
-    }
-
-    // Add appropriate SYCL runtime library dependency
-    CmdArgs.push_back(IsDebugBuild ? "--dependent-lib=LLVMSYCLd"
-                                   : "--dependent-lib=LLVMSYCL");
-  }
-
   // All Arm64EC object files implicitly add softintrin.lib. This is necessary
   // even if the file doesn't actually refer to any of the routines because
   // the CRT itself has incomplete dependency markings.
@@ -3920,51 +3747,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   ArgStringList CmdArgs;
 
   assert(Inputs.size() >= 1 && "Must have at least one input.");
-  // CUDA/HIP compilation may have multiple inputs (source file + results of
-  // device-side compilations). OpenMP device jobs also take the host IR as a
-  // second input. Module precompilation accepts a list of header files to
-  // include as part of the module. API extraction accepts a list of header
-  // files whose API information is emitted in the output. All other jobs are
-  // expected to have exactly one input. SYCL compilation only expects a
-  // single input.
-  bool IsCuda = JA.isOffloading(Action::OFK_Cuda);
-  bool IsCudaDevice = JA.isDeviceOffloading(Action::OFK_Cuda);
-  bool IsHIP = JA.isOffloading(Action::OFK_HIP);
-  bool IsHIPDevice = JA.isDeviceOffloading(Action::OFK_HIP);
-  bool IsSYCL = JA.isOffloading(Action::OFK_SYCL);
-  bool IsSYCLDevice = JA.isDeviceOffloading(Action::OFK_SYCL);
-  bool IsOpenMPDevice = JA.isDeviceOffloading(Action::OFK_OpenMP);
-  bool UsesLLVMOffloading = Args.hasFlag(
-      options::OPT_foffload_via_llvm, options::OPT_fno_offload_via_llvm, false);
-  bool IsDeviceOffloadAction = !(JA.isDeviceOffloading(Action::OFK_None) ||
-                                 JA.isDeviceOffloading(Action::OFK_Host));
-  bool IsHostOffloadingAction =
-      JA.isHostOffloading(Action::OFK_OpenMP) ||
-      JA.isHostOffloading(Action::OFK_SYCL) ||
-      (JA.isHostOffloading(C.getActiveOffloadKinds()));
-
-  // SYCL defaults to RDC; CUDA/HIP default to non-RDC.
-  bool IsRDCMode = Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc,
-                                /*Default=*/IsSYCL);
-
-  auto LTOMode = TC.getLTOMode(Args, JA.getOffloadingDeviceKind());
+  auto LTOMode = TC.getLTOMode(Args);
   bool IsUsingLTO = LTOMode != LTOK_None;
 
   const InputInfo &Input = Inputs[0];
-
-  InputInfoList HostOffloadingInputs;
-  const InputInfo *OpenMPDeviceInput = nullptr;
-  for (const InputInfo &I : Inputs) {
-    if (&I == &Input || I.getType() == types::TY_Nothing) {
-      // This is the primary input or contains nothing.
-    } else if (IsHostOffloadingAction) {
-      HostOffloadingInputs.push_back(I);
-    } else if (IsOpenMPDevice && !OpenMPDeviceInput) {
-      OpenMPDeviceInput = &I;
-    } else {
-      llvm_unreachable("unexpectedly given multiple inputs");
-    }
-  }
 
   bool IsUEFI = RawTriple.isUEFI();
   bool IsIAMCU = RawTriple.isOSIAMCU();
@@ -3984,32 +3770,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   bool IsWindowsMSVC = RawTriple.isWindowsMSVCEnvironment();
 
-  const llvm::Triple *AuxTriple = TC.getAuxTriple();
-  if (AuxTriple) {
-    CmdArgs.push_back("-aux-triple");
-    CmdArgs.push_back(Args.MakeArgStringRef(AuxTriple->str()));
-
-    // Adjust IsWindowsXYZ for CUDA/HIP/SYCL compilations.  Even when compiling
-    // in device mode (i.e., getToolchain().getTriple() is NVPTX/AMDGCN, not
-    // Windows), we need to pass Windows-specific flags to cc1.
-    IsWindowsMSVC |= AuxTriple->isWindowsMSVCEnvironment();
-  } else if (JA.getOffloadingHostActiveKinds() != Action::OFK_None) {
-    // Figure out the device side triple for the host-side compilation.
-    for (unsigned I = Action::OFK_DeviceFirst; I <= Action::OFK_DeviceLast;
-         ++I) {
-      Compilation::const_offload_toolchains_range OffloadToolChains =
-          C.getOffloadToolChains(static_cast<Action::OffloadKind>(I));
-      if (OffloadToolChains.first == OffloadToolChains.second)
-        continue;
-
-      const llvm::Triple &DeviceAuxTriple =
-          OffloadToolChains.first->second->getTriple();
-      CmdArgs.push_back("-aux-triple");
-      CmdArgs.push_back(Args.MakeArgStringRef(DeviceAuxTriple.str()));
-      break;
-    }
-  }
-
   if (const Arg *MJ = Args.getLastArg(options::OPT_MJ)) {
     DumpCompilationDatabase(C, MJ->getValue(), TripleStr, Output, Input, Args);
     Args.ClaimAllArgs(options::OPT_MJ);
@@ -4018,20 +3778,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     DumpCompilationDatabaseFragmentToDir(GenCDBFragment->getValue(), C,
                                          TripleStr, Output, Input, Args);
     Args.ClaimAllArgs(options::OPT_gen_cdb_fragment_path);
-  }
-
-  if ((getToolChain().getTriple().isAMDGPU() ||
-       (getToolChain().getTriple().isSPIRV() &&
-        getToolChain().getTriple().getVendor() == llvm::Triple::AMD))) {
-    // Device side compilation printf
-    if (Args.getLastArg(options::OPT_mprintf_kind_EQ)) {
-      CmdArgs.push_back(Args.MakeArgString(
-          "-mprintf-kind=" +
-          Args.getLastArgValue(options::OPT_mprintf_kind_EQ)));
-      // Force compiler error on invalid conversion specifiers
-      CmdArgs.push_back(
-          Args.MakeArgStringRef("-Werror=format-invalid-specifier"));
-    }
   }
 
   // Optimization level for CodeGen.
@@ -4047,41 +3793,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // Unconditionally claim the printf option now to avoid unused diagnostic.
   if (const Arg *PF = Args.getLastArg(options::OPT_mprintf_kind_EQ))
     PF->claim();
-
-  if (IsSYCL) {
-    if (IsSYCLDevice) {
-      // We want to compile sycl kernels.
-      CmdArgs.push_back("-fsycl-is-device");
-
-      // Set O2 optimization level by default
-      if (!Args.getLastArg(options::OPT_O_Group))
-        CmdArgs.push_back("-O2");
-    } else {
-      // Add any options that are needed specific to SYCL offload while
-      // performing the host side compilation.
-
-      // Let the front-end host compilation flow know about SYCL offload
-      // compilation.
-      CmdArgs.push_back("-fsycl-is-host");
-    }
-
-    // Set options for both host and device.
-    Arg *SYCLStdArg = Args.getLastArg(options::OPT_sycl_std_EQ);
-    if (SYCLStdArg) {
-      SYCLStdArg->render(Args, CmdArgs);
-    } else {
-      // Ensure the default version in SYCL mode is 2020.
-      CmdArgs.push_back("-sycl-std=2020");
-    }
-  }
-
-  if (IsOpenMPDevice) {
-    // We have to pass the triple of the host if compiling for an OpenMP device.
-    const llvm::Triple &HostTriple =
-        C.getSingleOffloadToolChain<Action::OFK_Host>()->getTriple();
-    CmdArgs.push_back("-aux-triple");
-    CmdArgs.push_back(HostTriple.str().c_str());
-  }
 
   if (Triple.isOSWindows() && (Triple.getArch() == llvm::Triple::arm ||
                                Triple.getArch() == llvm::Triple::thumb)) {
@@ -4140,10 +3851,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     Args.ClaimAllArgs(options::OPT_femit_dwarf_unwind_EQ);
   }
 
-  bool IsAMDSPIRVForHIPDevice =
-      IsHIPDevice && getToolChain().getTriple().isSPIRV() &&
-      getToolChain().getTriple().getVendor() == llvm::Triple::AMD;
-
   if (isa<PreprocessJobAction>(JA)) {
     if (Output.getType() == types::TY_Dependencies)
       CmdArgs.push_back("-Eonly");
@@ -4186,13 +3893,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-emit-llvm");
     } else if (JA.getType() == types::TY_LLVM_BC ||
                JA.getType() == types::TY_LTO_BC) {
-      // Emit textual llvm IR for AMDGPU offloading for -emit-llvm -S
-      if (Triple.isAMDGCN() && IsOpenMPDevice && Args.hasArg(options::OPT_S) &&
-          Args.hasArg(options::OPT_emit_llvm)) {
-        CmdArgs.push_back("-emit-llvm");
-      } else {
-        CmdArgs.push_back("-emit-llvm-bc");
-      }
+      CmdArgs.push_back("-emit-llvm-bc");
     } else if (JA.getType() == types::TY_PP_Asm) {
       CmdArgs.push_back("-S");
     } else if (JA.getType() == types::TY_AST) {
@@ -4200,8 +3901,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         CmdArgs.push_back("-emit-pch");
     } else if (JA.getType() == types::TY_ModuleFile) {
       CmdArgs.push_back("-module-file-info");
-    } else if (JA.getType() == types::TY_Image && IsAMDSPIRVForHIPDevice) {
-      CmdArgs.push_back("-emit-obj");
     } else {
       assert(JA.getType() == types::TY_PP_Asm && "Unexpected output type!");
     }
@@ -4214,18 +3913,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-emit-llvm-uselists");
 
     if (IsUsingLTO) {
-      const Arg *LTOArg = Args.getLastArg(options::OPT_foffload_lto,
-                                          options::OPT_foffload_lto_EQ);
-      if (Triple.isNVPTX() && !IsRDCMode &&
-          JA.isDeviceOffloading(Action::OFK_Cuda)) {
-        D.Diag(diag::err_drv_unsupported_opt_for_language_mode)
-            << (LTOArg ? LTOArg->getAsString(Args) : "-foffload-lto")
-            << "-fno-gpu-rdc";
-      } else {
-        assert(LTOMode == LTOK_Full);
-        CmdArgs.push_back("-flto=full");
-        CmdArgs.push_back("-flto-unit");
-      }
+      assert(LTOMode == LTOK_Full);
+      CmdArgs.push_back("-flto=full");
+      CmdArgs.push_back("-flto-unit");
     }
   }
 
@@ -4248,8 +3938,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("-disable-llvm-passes");
 
     // Render target options.
-    TC.addClangTargetOptions(Args, CmdArgs, JA.getOffloadingArch(),
-                             JA.getOffloadingDeviceKind());
+    TC.addClangTargetOptions(Args, CmdArgs, /*BA=*/{});
 
     // reject options that shouldn't be supported in bitcode
     // also reject kernel/kext
@@ -4928,9 +4617,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddLastArg(CmdArgs, options::OPT_fno_knr_functions);
 
-  BoundArch OffloadArch = JA.getOffloadingArch();
-  auto SanitizeArgs =
-      TC.getSanitizerArgs(Args, OffloadArch, JA.getOffloadingDeviceKind());
+  auto SanitizeArgs = TC.getSanitizerArgs(Args);
   Args.AddLastArg(CmdArgs,
                   options::OPT_fallow_runtime_check_skip_hot_cutoff_EQ);
 
@@ -4965,22 +4652,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
           << A->getOption().getName() << TripleStr;
   }
 
-  // Prepare `-aux-target-cpu` and `-aux-target-feature` unless
-  // `--gpu-use-aux-triple-only` is specified.
-  if (AuxTriple && !Args.getLastArg(options::OPT_gpu_use_aux_triple_only)) {
-    const ArgList &HostArgs =
-        C.getArgsForToolChain(nullptr, BoundArch(), Action::OFK_None);
-    std::string HostCPU = getCPUName(D, HostArgs, *AuxTriple, /*FromAs*/ false);
-    if (!HostCPU.empty()) {
-      CmdArgs.push_back("-aux-target-cpu");
-      CmdArgs.push_back(Args.MakeArgString(HostCPU));
-    }
-    getTargetFeatures(D, *TC.getAuxTriple(), HostArgs, CmdArgs,
-                      /*ForAS*/ false, /*IsAux*/ true);
-  }
-
-  TC.addClangTargetOptions(Args, CmdArgs, JA.getOffloadingArch(),
-                           JA.getOffloadingDeviceKind());
+  TC.addClangTargetOptions(Args, CmdArgs, /*BA=*/{});
 
   addMCModel(D, Args, Triple, RelocationModel, CmdArgs);
 
@@ -5232,19 +4904,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       else
         CmdArgs.push_back("-std=c89");
     else {
-      if (IsSYCL) {
-        const LangStandard *LangStd =
-            LangStandard::getLangStandardForName(Std->getValue());
-        if (LangStd) {
-          // Use of -std= with 'C' is not supported for SYCL.
-          if (LangStd->getLanguage() == Language::C)
-            D.Diag(diag::err_drv_argument_not_allowed_with)
-                << Std->getAsString(Args) << "-fsycl";
-          // SYCL requires C++17 or later.
-          else if (LangStd->isCPlusPlus() && !LangStd->isCPlusPlus17())
-            D.Diag(diag::err_drv_sycl_requires_cxx17) << Std->getAsString(Args);
-        }
-      }
       Std->render(Args, CmdArgs);
     }
 
@@ -5266,12 +4925,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                                 /*Joined=*/true);
     else if (IsWindowsMSVC)
       ImplyVCPPCXXVer = true;
-
-    if (IsSYCL && types::isCXX(InputType) && !IsWindowsMSVC)
-      // For SYCL, we default to -std=c++17 for all compilations. Use of -std
-      // on the command line will override. On Windows MSVC, this is handled
-      // by the ImplyVCPPCXXVer path below.
-      CmdArgs.push_back("-std=c++17");
 
     Args.AddLastArg(CmdArgs, options::OPT_ftrigraphs,
                     options::OPT_fno_trigraphs);
@@ -5314,7 +4967,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-fno-gnu-keywords");
   }
 
-  if (!ShouldEnableAutolink(Args, TC, JA))
+  if (!ShouldEnableAutolink(Args, TC))
     CmdArgs.push_back("-fno-autolink");
 
   Args.AddLastArg(CmdArgs, options::OPT_ftemplate_depth_EQ);
@@ -5459,11 +5112,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-fvisibility=hidden");
       CmdArgs.push_back("-ftype-visibility=default");
     }
-  } else if (IsOpenMPDevice) {
-    // When compiling for the OpenMP device we want protected visibility by
-    // default. This prevents the device from accidentally preempting code on
-    // the host, makes the system more robust, and improves performance.
-    CmdArgs.push_back("-fvisibility=protected");
   }
 
   // PS4/PS5 process these options in addClangTargetOptions.
@@ -5552,14 +5200,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_fdiagnostics_show_template_tree);
   Args.AddLastArg(CmdArgs, options::OPT_fno_elide_type);
 
-  // Forward flags for OpenMP. We don't do this if the current action is an
-  // device offloading action other than OpenMP.
+  // Forward flags for OpenMP.
   if (Args.hasFlag(options::OPT_fopenmp, options::OPT_fopenmp_EQ,
                    options::OPT_fno_openmp, false) &&
       !Args.hasFlag(options::OPT_foffload_via_llvm,
-                    options::OPT_fno_offload_via_llvm, false) &&
-      (JA.isDeviceOffloading(Action::OFK_None) ||
-       JA.isDeviceOffloading(Action::OFK_OpenMP))) {
+                    options::OPT_fno_offload_via_llvm, false)) {
 
     // Determine if target-fast optimizations should be enabled
     bool TargetFastUsed =
@@ -5852,39 +5497,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // Forward -cl options to -cc1
   RenderOpenCLOptions(Args, CmdArgs, InputType);
 
-  // Forward OpenACC options to -cc1
-  RenderOpenACCOptions(D, Args, CmdArgs, InputType);
-
-  if (IsHIP) {
-    if (Args.hasFlag(options::OPT_fhip_new_launch_api,
-                     options::OPT_fno_hip_new_launch_api, true))
-      CmdArgs.push_back("-fhip-new-launch-api");
-    Args.addOptInFlag(CmdArgs, options::OPT_fgpu_allow_device_init,
-                      options::OPT_fno_gpu_allow_device_init);
-    Args.AddLastArg(CmdArgs, options::OPT_hipstdpar);
-    Args.AddLastArg(CmdArgs, options::OPT_hipstdpar_interpose_alloc);
-    Args.addOptInFlag(CmdArgs, options::OPT_fhip_kernel_arg_name,
-                      options::OPT_fno_hip_kernel_arg_name);
-  }
-
-  if ((IsCuda || IsHIP || IsSYCL) && IsRDCMode)
-    CmdArgs.push_back("-fgpu-rdc");
-
-  if (IsCuda || IsHIP) {
-    Args.addOptInFlag(CmdArgs, options::OPT_fgpu_defer_diag,
-                      options::OPT_fno_gpu_defer_diag);
-    if (Args.hasFlag(options::OPT_fgpu_exclude_wrong_side_overloads,
-                     options::OPT_fno_gpu_exclude_wrong_side_overloads,
-                     false)) {
-      CmdArgs.push_back("-fgpu-exclude-wrong-side-overloads");
-      CmdArgs.push_back("-fgpu-defer-diag");
-    }
-  }
-
-  // Forward --no-offloadlib to -cc1.
-  if (!Args.hasFlag(options::OPT_offloadlib, options::OPT_no_offloadlib, true))
-    CmdArgs.push_back("--no-offloadlib");
-
   if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ)) {
     CmdArgs.push_back(
         Args.MakeArgString(Twine("-fcf-protection=") + A->getValue()));
@@ -5906,11 +5518,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_mindirect_branch_cs_prefix);
 
   // Forward -f options with positive and negative forms; we translate these by
-  // hand.  Do not propagate PGO options to the GPU-side compilations as the
-  // profile info is for the host-side compilation only.
-  if (!(IsCudaDevice || IsHIPDevice)) {
-    Args.AddLastArg(CmdArgs, options::OPT_fprofile_remapping_file_EQ);
-  }
+  // hand.
+  Args.AddLastArg(CmdArgs, options::OPT_fprofile_remapping_file_EQ);
   RenderBuiltinOptions(TC, RawTriple, Args, CmdArgs);
 
   Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
@@ -5971,7 +5580,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                    TC.getArch() == llvm::Triple::hexagon || Triple.isOSzOS()))
     CmdArgs.push_back("-fshort-enums");
 
-  RenderCharacterOptions(Args, AuxTriple ? *AuxTriple : RawTriple, CmdArgs);
+  RenderCharacterOptions(Args, RawTriple, CmdArgs);
 
   // -fuse-cxa-atexit is default.
   if (!Args.hasFlag(
@@ -6121,10 +5730,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   bool IsMSVC2015Compatible = MSVT.getMajor() >= 19;
   if (ImplyVCPPCXXVer) {
-    if (IsSYCL)
-      // For SYCL, C++17 is the default.
-      CmdArgs.push_back("-std=c++17");
-    else if (IsMSVC2015Compatible)
+    if (IsMSVC2015Compatible)
       CmdArgs.push_back("-std=c++14");
     else
       CmdArgs.push_back("-std=c++11");
@@ -6239,8 +5845,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("-fapplication-extension");
 
   // Handle GCC-style exception args.
-  bool EH = addExceptionArgs(Args, InputType, TC, KernelOrKext,
-                             IsDeviceOffloadAction, Runtime, CmdArgs);
+  bool EH =
+      addExceptionArgs(Args, InputType, TC, KernelOrKext, Runtime, CmdArgs);
 
   if (Arg *A = Args.getLastArg(options::OPT_fms_cxx_eh4,
                                options::OPT_fno_ms_cxx_eh4)) {
@@ -6510,14 +6116,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                    false))
     CmdArgs.push_back("-fexperimental-allow-pointer-field-protection-attr");
 
-  if (!IsCudaDevice) {
-    Args.addOptInFlag(
-        CmdArgs, options::OPT_fexperimental_pointer_field_protection_abi,
-        options::OPT_fno_experimental_pointer_field_protection_abi);
-    Args.addOptInFlag(
-        CmdArgs, options::OPT_fexperimental_pointer_field_protection_tagged,
-        options::OPT_fno_experimental_pointer_field_protection_tagged);
-  }
+  Args.addOptInFlag(CmdArgs,
+                    options::OPT_fexperimental_pointer_field_protection_abi,
+                    options::OPT_fno_experimental_pointer_field_protection_abi);
+  Args.addOptInFlag(
+      CmdArgs, options::OPT_fexperimental_pointer_field_protection_tagged,
+      options::OPT_fno_experimental_pointer_field_protection_tagged);
 
   // Setup statistics file output.
   SmallString<128> StatsFile = getStatsFileName(Args, Output, Input, D);
@@ -6567,8 +6171,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // FIXME: -fembed-bitcode -save-temps will save optimized bitcode instead of
   // pristine IR generated by the frontend. Ideally, a new compile action should
   // be added so both IR can be captured.
-  if ((C.getDriver().isSaveTempsEnabled() ||
-       JA.isHostOffloading(Action::OFK_OpenMP)) &&
+  if (C.getDriver().isSaveTempsEnabled() &&
       !(C.getDriver().embedBitcodeInObject() && !IsUsingLTO) &&
       isa<CompileJobAction>(JA))
     CmdArgs.push_back("-disable-llvm-passes");
@@ -6602,54 +6205,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // Host-side offloading compilation receives all device-side outputs. Include
-  // them in the host compilation depending on the target.
-  if (!HostOffloadingInputs.empty()) {
-    bool UseOffloadIncludeBinary =
-        (IsCuda || IsHIP) &&
-        (!IsRDCMode || Args.hasArg(options::OPT_cuda_emit_nvcc_abi)) &&
-        !UsesLLVMOffloading;
-    UseOffloadIncludeBinary |= IsSYCL && !IsRDCMode;
-    if (UseOffloadIncludeBinary) {
-      assert(HostOffloadingInputs.size() == 1 && "Only one input expected");
-      CmdArgs.push_back("-foffload-include-binary");
-      CmdArgs.push_back(HostOffloadingInputs.front().getFilename());
-    }
-  }
-
-  if (IsCuda) {
-    if (Args.hasArg(options::OPT_cuda_emit_nvcc_abi))
-      CmdArgs.push_back("--cuda-emit-nvcc-abi");
-  }
-
-  if (IsCuda || IsHIP) {
-    // Determine the original source input.
-    const Action *SourceAction = &JA;
-    while (SourceAction->getKind() != Action::InputClass) {
-      assert(!SourceAction->getInputs().empty() && "unexpected root action!");
-      SourceAction = SourceAction->getInputs()[0];
-    }
-    auto CUID = cast<InputAction>(SourceAction)->getId();
-    if (!CUID.empty())
-      CmdArgs.push_back(Args.MakeArgString(Twine("-cuid=") + Twine(CUID)));
-
-    // -ffast-math turns on -fgpu-approx-transcendentals implicitly, but will
-    // be overriden by -fno-gpu-approx-transcendentals.
-    bool UseApproxTranscendentals = Args.hasFlag(
-        options::OPT_ffast_math, options::OPT_fno_fast_math, false);
-    if (Args.hasFlag(options::OPT_fgpu_approx_transcendentals,
-                     options::OPT_fno_gpu_approx_transcendentals,
-                     UseApproxTranscendentals))
-      CmdArgs.push_back("-fgpu-approx-transcendentals");
-  } else {
-    Args.claimAllArgs(options::OPT_fgpu_approx_transcendentals,
-                      options::OPT_fno_gpu_approx_transcendentals);
-  }
-
-  if (IsHIP) {
-    CmdArgs.push_back("-fcuda-allow-variadic-functions");
-    Args.AddLastArg(CmdArgs, options::OPT_fgpu_default_stream_EQ);
-  }
+  Args.claimAllArgs(options::OPT_fgpu_approx_transcendentals,
+                    options::OPT_fno_gpu_approx_transcendentals);
 
   Args.AddAllArgs(CmdArgs,
                   options::OPT_fsanitize_undefined_ignore_overflow_pattern_EQ);
@@ -6659,40 +6216,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   Args.AddLastArg(CmdArgs, options::OPT_foffload_implicit_host_device_templates,
                   options::OPT_fno_offload_implicit_host_device_templates);
-
-  if (IsCudaDevice || IsHIPDevice) {
-    StringRef InlineThresh =
-        Args.getLastArgValue(options::OPT_fgpu_inline_threshold_EQ);
-    if (!InlineThresh.empty()) {
-      std::string ArgStr =
-          std::string("-inline-threshold=") + InlineThresh.str();
-      CmdArgs.append({"-mllvm", Args.MakeArgStringRef(ArgStr)});
-    }
-  }
-
-  if (IsHIPDevice)
-    Args.addOptOutFlag(CmdArgs,
-                       options::OPT_fhip_fp32_correctly_rounded_divide_sqrt,
-                       options::OPT_fno_hip_fp32_correctly_rounded_divide_sqrt);
-
-  // OpenMP offloading device jobs take the argument -fopenmp-host-ir-file-path
-  // to specify the result of the compile phase on the host, so the meaningful
-  // device declarations can be identified. Also, -fopenmp-is-target-device is
-  // passed along to tell the frontend that it is generating code for a device,
-  // so that only the relevant declarations are emitted.
-  if (IsOpenMPDevice) {
-    CmdArgs.push_back("-fopenmp-is-target-device");
-    // If we are offloading cuda/hip via llvm, it's also "cuda device code".
-    if (Args.hasArg(options::OPT_foffload_via_llvm))
-      CmdArgs.push_back("-fcuda-is-device");
-
-    if (OpenMPDeviceInput) {
-      CmdArgs.push_back("-fopenmp-host-ir-file-path");
-      CmdArgs.push_back(Args.MakeArgString(OpenMPDeviceInput->getFilename()));
-    }
-  }
-
-  addOpenMPHostOffloadingArgs(C, JA, Args, CmdArgs);
 
   if (Args.hasFlag(options::OPT_fdevirtualize_speculatively,
                    options::OPT_fno_devirtualize_speculatively,
@@ -6723,18 +6246,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (WholeProgramVTables) {
-    // Check if we passed LTO options but they were suppressed because this is a
-    // device offloading action, or we passed device offload LTO options which
-    // were suppressed because this is not the device offload action.
-    // Otherwise, issue an error.
-
-    auto OtherLTOMode = TC.getLTOMode(
-        Args, IsDeviceOffloadAction ? Action::OFK_None
-                                    : static_cast<Action::OffloadKind>(
-                                          C.getActiveOffloadKinds()));
-    auto OtherIsUsingLTO = OtherLTOMode != LTOK_None;
-
-    if (!IsUsingLTO && !OtherIsUsingLTO)
+    if (!IsUsingLTO)
       D.Diag(diag::err_drv_argument_only_allowed_with)
           << "-fwhole-program-vtables" << "-flto";
 
@@ -7307,494 +6819,4 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
         JA, *this, ResponseFileSupport::AtFileUTF8(), Exec, CmdArgs, Inputs,
         Output, D.getPrependArg()));
   }
-}
-
-// Begin OffloadBundler
-void OffloadBundler::ConstructJob(Compilation &C, const JobAction &JA,
-                                  const InputInfo &Output,
-                                  const InputInfoList &Inputs,
-                                  const llvm::opt::ArgList &TCArgs,
-                                  const char *LinkingOutput) const {
-  // The version with only one output is expected to refer to a bundling job.
-  assert(isa<OffloadBundlingJobAction>(JA) && "Expecting bundling job!");
-
-  // The bundling command looks like this:
-  // clang-offload-bundler -type=bc
-  //   -targets=host-triple,openmp-triple1,openmp-triple2
-  //   -output=output_file
-  //   -input=unbundle_file_host
-  //   -input=unbundle_file_tgt1
-  //   -input=unbundle_file_tgt2
-
-  ArgStringList CmdArgs;
-
-  // Get the type.
-  CmdArgs.push_back(TCArgs.MakeArgString(
-      Twine("-type=") + types::getTypeTempSuffix(Output.getType())));
-
-  assert(JA.getInputs().size() == Inputs.size() &&
-         "Not have inputs for all dependence actions??");
-
-  // Get the targets.
-  SmallString<128> Triples;
-  Triples += "-targets=";
-  for (unsigned I = 0; I < Inputs.size(); ++I) {
-    if (I)
-      Triples += ',';
-
-    // Find ToolChain for this input.
-    Action::OffloadKind CurKind = Action::OFK_Host;
-    const ToolChain *CurTC = &getToolChain();
-    const Action *CurDep = JA.getInputs()[I];
-
-    if (const auto *OA = dyn_cast<OffloadAction>(CurDep)) {
-      CurTC = nullptr;
-      OA->doOnEachDependence([&](Action *A, const ToolChain *TC, BoundArch BA) {
-        assert(CurTC == nullptr && "Expected one dependence!");
-        CurKind = A->getOffloadingDeviceKind();
-        CurTC = TC;
-      });
-    }
-    Triples += Action::GetOffloadKindName(CurKind);
-    Triples += '-';
-    Triples += llvm::Triple(CurTC->ComputeEffectiveClangTriple(
-                                TCArgs, CurDep->getOffloadingArch()))
-                   .normalize(llvm::Triple::CanonicalForm::FOUR_IDENT);
-
-    if ((CurKind != Action::OFK_Host) && !CurDep->getOffloadingArch().empty()) {
-      Triples += '-';
-      Triples += CurDep->getOffloadingArch().ArchName;
-    }
-  }
-  CmdArgs.push_back(TCArgs.MakeArgString(Triples));
-
-  // Get bundled file command.
-  CmdArgs.push_back(
-      TCArgs.MakeArgString(Twine("-output=") + Output.getFilename()));
-
-  // Get unbundled files command.
-  for (unsigned I = 0; I < Inputs.size(); ++I) {
-    SmallString<128> UB;
-    UB += "-input=";
-
-    // Find ToolChain for this input.
-    const ToolChain *CurTC = &getToolChain();
-    if (const auto *OA = dyn_cast<OffloadAction>(JA.getInputs()[I])) {
-      CurTC = nullptr;
-      OA->doOnEachDependence([&](Action *, const ToolChain *TC, BoundArch) {
-        assert(CurTC == nullptr && "Expected one dependence!");
-        CurTC = TC;
-      });
-      UB += C.addTempFile(
-          C.getArgs().MakeArgString(CurTC->getInputFilename(Inputs[I])));
-    } else {
-      UB += CurTC->getInputFilename(Inputs[I]);
-    }
-    CmdArgs.push_back(TCArgs.MakeArgString(UB));
-  }
-  addOffloadCompressArgs(TCArgs, CmdArgs);
-  if (TCArgs.hasArg(options::OPT_v))
-    CmdArgs.push_back("--verbose");
-  // All the inputs are encoded as commands.
-  C.addCommand(std::make_unique<Command>(
-      JA, *this, ResponseFileSupport::None(),
-      TCArgs.MakeArgString(getToolChain().GetProgramPath(getShortName())),
-      CmdArgs, ArrayRef<InputInfo>(), Output));
-}
-
-void OffloadPackager::ConstructJob(Compilation &C, const JobAction &JA,
-                                   const InputInfo &Output,
-                                   const InputInfoList &Inputs,
-                                   const llvm::opt::ArgList &Args,
-                                   const char *LinkingOutput) const {
-  ArgStringList CmdArgs;
-
-  // Add the output file name.
-  assert(Output.isFilename() && "Invalid output.");
-  CmdArgs.push_back("-o");
-  CmdArgs.push_back(Output.getFilename());
-
-  // Create the inputs to bundle the needed metadata.
-  for (const InputInfo &Input : Inputs) {
-    const Action *OffloadAction = Input.getAction();
-    const ToolChain *TC = OffloadAction->getOffloadingToolChain();
-    const ArgList &TCArgs =
-        C.getArgsForToolChain(TC, OffloadAction->getOffloadingArch(),
-                              OffloadAction->getOffloadingDeviceKind());
-    StringRef File = C.getArgs().MakeArgString(TC->getInputFilename(Input));
-    BoundArch Arch = OffloadAction->getOffloadingArch();
-    if (Arch.empty())
-      Arch = BoundArch(TCArgs.getLastArgValue(options::OPT_march_EQ));
-
-    StringRef Kind =
-      Action::GetOffloadKindName(OffloadAction->getOffloadingDeviceKind());
-
-    ArgStringList Features;
-    SmallVector<StringRef> FeatureArgs;
-    getTargetFeatures(TC->getDriver(), TC->getTriple(), TCArgs, Features,
-                      false);
-    llvm::copy_if(Features, std::back_inserter(FeatureArgs),
-                  [](StringRef Arg) { return !Arg.starts_with("-target"); });
-
-    // TODO: We need to pass in the full target-id and handle it properly in the
-    // linker wrapper.
-    SmallVector<std::string> Parts{
-        "file=" + File.str(),
-        "triple=" + TC->ComputeEffectiveClangTriple(TCArgs, Arch),
-        "arch=" + (Arch.empty() ? "generic" : Arch.ArchName.str()),
-        "kind=" + Kind.str(),
-    };
-
-    if (TC->isUsingLTO(TCArgs, OffloadAction->getOffloadingDeviceKind()))
-      for (StringRef Feature : FeatureArgs)
-        Parts.emplace_back("feature=" + Feature.str());
-
-    CmdArgs.push_back(Args.MakeArgString("--image=" + llvm::join(Parts, ",")));
-  }
-
-  // FIXME: --offload-compress is HIP only until the OpenMP runtime accepts it.
-  if (JA.isDeviceOffloading(Action::OFK_HIP) &&
-      Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc, false))
-    addOffloadCompressArgs(Args, CmdArgs, /*EmitCompressionFormat=*/true);
-
-  C.addCommand(std::make_unique<Command>(
-      JA, *this, ResponseFileSupport::AtFileUTF8(),
-      Args.MakeArgString(getToolChain().GetProgramPath(getShortName())),
-      CmdArgs, Inputs, Output));
-}
-
-// Options that need the profile compiler-rt library on the target toolchain.
-static bool requiresProfileRT(unsigned ID) {
-  switch (ID) {
-  case options::OPT_fprofile_generate:
-  case options::OPT_fprofile_generate_EQ:
-  case options::OPT_fprofile_instr_generate:
-  case options::OPT_fprofile_instr_generate_EQ:
-  case options::OPT_ffile_compilation_dir_EQ:
-    return true;
-  default:
-    return false;
-  }
-}
-
-// Options that need the ubsan compiler-rt library on the target toolchain.
-static bool requiresUBSanRT(unsigned ID) {
-  switch (ID) {
-  case options::OPT_fsanitize_EQ:
-  case options::OPT_fno_sanitize_EQ:
-  case options::OPT_fsanitize_minimal_runtime:
-  case options::OPT_fno_sanitize_minimal_runtime:
-    return true;
-  default:
-    return false;
-  }
-}
-
-void LinkerWrapper::ConstructJob(Compilation &C, const JobAction &JA,
-                                 const InputInfo &Output,
-                                 const InputInfoList &Inputs,
-                                 const ArgList &Args,
-                                 const char *LinkingOutput) const {
-  using namespace options;
-
-  // A list of permitted options that will be forwarded to the embedded device
-  // compilation job.
-  const llvm::DenseSet<unsigned> CompilerOptions{
-      OPT_v,
-      OPT_hip_path_EQ,
-      OPT_O_Group,
-      OPT_g_Group,
-      OPT_g_flags_Group,
-      OPT_R_value_Group,
-      OPT_R_Group,
-      OPT_Xcuda_ptxas,
-      OPT_ptxas_path_EQ,
-      OPT_save_temps,
-      OPT_save_temps_EQ,
-      OPT_mcode_object_version_EQ,
-      OPT_no_canonical_prefixes,
-      OPT_fno_lto,
-      OPT_flto,
-      OPT_flto_partitions_EQ,
-      OPT_flto_EQ,
-      OPT_hipspv_pass_plugin_EQ,
-      OPT_use_spirv_backend,
-      OPT_no_use_spirv_backend,
-      OPT_fmultilib_flag,
-      OPT_fprofile_generate,
-      OPT_fprofile_generate_EQ,
-      OPT_fprofile_instr_generate,
-      OPT_fprofile_instr_generate_EQ,
-      OPT_ffile_compilation_dir_EQ,
-      OPT_fsanitize_EQ,
-      OPT_fno_sanitize_EQ,
-      OPT_fsanitize_minimal_runtime,
-      OPT_fno_sanitize_minimal_runtime,
-      OPT_fsanitize_trap_EQ,
-      OPT_fno_sanitize_trap_EQ,
-      OPT_fvectorize,
-      OPT_fno_vectorize,
-      OPT_fslp_vectorize,
-      OPT_fno_slp_vectorize,
-      OPT_hipstdpar};
-  const llvm::DenseSet<unsigned> LinkerOptions{OPT_mllvm, OPT_Zlinker_input};
-  // Suppress verbose output for HIP non-RDC fat binaries because it confuses
-  // CMake implicit linker argument parsing.
-  bool SuppressHIPNoRDCVerbose =
-      JA.getType() == types::TY_HIP_FATBIN &&
-      !Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc, false);
-  auto ToolChainHasRT = [&](const ToolChain &TC, StringRef Name) {
-    return TC.getVFS().exists(
-        TC.getCompilerRT(Args, Name, ToolChain::FT_Static));
-  };
-  auto ToolChainHasSanitizerRT = [&](const ToolChain &TC, const ArgList &TCArgs,
-                                     Action::OffloadKind Kind) {
-    if (TC.getSanitizerArgs(TCArgs, /*BA=*/{}, Kind).needsCsanRt())
-      return ToolChainHasRT(TC, "csan");
-    return ToolChainHasRT(TC, "ubsan_minimal") ||
-           ToolChainHasRT(TC, "ubsan_standalone");
-  };
-  auto ShouldForwardForToolChain = [&](Arg *A, const ToolChain &TC,
-                                       bool HasSanitizerRT) {
-    unsigned ID = A->getOption().getID();
-    // Don't forward profiling arguments if the toolchain doesn't support it.
-    // Without this check using it on the host would result in linker errors.
-    // Coverage mapping flags require -fprofile-instr-generate, so drop them
-    // together to avoid a device cc1 diagnostic.
-    if (requiresProfileRT(ID) && !ToolChainHasRT(TC, "profile"))
-      return false;
-    // Don't forward sanitizer arguments if the toolchain doesn't support it.
-    // Without this check using it on the host would result in linker errors.
-    if (requiresUBSanRT(ID) && !HasSanitizerRT)
-      return false;
-    // Don't forward -mllvm to toolchains that don't support LLVM.
-    return TC.HasNativeLLVMSupport() || ID != OPT_mllvm;
-  };
-  auto ShouldForward = [&](const llvm::DenseSet<unsigned> &Set, Arg *A,
-                           const ToolChain &TC, bool HasSanitizerRT) {
-    if (A->getOption().matches(OPT_v) && SuppressHIPNoRDCVerbose)
-      return false;
-    return (Set.contains(A->getOption().getID()) ||
-            (A->getOption().getGroup().isValid() &&
-             Set.contains(A->getOption().getGroup().getID()))) &&
-           ShouldForwardForToolChain(A, TC, HasSanitizerRT);
-  };
-
-  ArgStringList CmdArgs;
-  for (Action::OffloadKind Kind : {Action::OFK_Cuda, Action::OFK_OpenMP,
-                                   Action::OFK_HIP, Action::OFK_SYCL}) {
-    auto TCRange = C.getOffloadToolChains(Kind);
-    for (auto &I : llvm::make_range(TCRange)) {
-      const ToolChain *TC = I.second;
-
-      // We do not use a bound architecture here so options passed only to a
-      // specific architecture via -Xarch_<cpu> will not be forwarded.
-      ArgStringList CompilerArgs;
-      ArgStringList LinkerArgs;
-      const DerivedArgList &ToolChainArgs =
-          C.getArgsForToolChain(TC, /*BA=*/{}, Kind);
-      const bool HasSanitizerRT =
-          ToolChainHasSanitizerRT(*TC, ToolChainArgs, Kind);
-      for (Arg *A : ToolChainArgs) {
-        if (A->getOption().matches(OPT_Zlinker_input))
-          LinkerArgs.emplace_back(A->getValue());
-        else if (ShouldForward(CompilerOptions, A, *TC, HasSanitizerRT)) {
-          A->claim();
-          A->render(Args, CompilerArgs);
-        } else if (ShouldForward(LinkerOptions, A, *TC, HasSanitizerRT)) {
-          A->claim();
-          A->render(Args, LinkerArgs);
-        }
-      }
-
-      // If the user explicitly requested it via `--offload-arch` we should
-      // extract it from any static libraries if present. Device images are
-      // labeled with the canonical target ID, so request that.
-      for (StringRef Arg : ToolChainArgs.getAllArgValues(OPT_offload_arch_EQ)) {
-        std::optional<std::string> TargetID =
-            getCanonicalTargetID(TC->getTriple(), Arg);
-        CmdArgs.emplace_back(Args.MakeArgString(
-            "--should-extract=" + (TargetID ? StringRef(*TargetID) : Arg)));
-      }
-
-      // If this is OpenMP the device linker will need `-lompdevice`.
-      if (Kind == Action::OFK_OpenMP && !Args.hasArg(OPT_no_offloadlib) &&
-          (TC->getTriple().isAMDGPU() || TC->getTriple().isNVPTX()))
-        LinkerArgs.emplace_back("-lompdevice");
-
-      // For SPIR-V, pass some extra flags to `spirv-link`, the out-of-tree
-      // SPIR-V linker. `spirv-link` isn't called in LTO mode so restrict these
-      // flags to normal compilation.
-      // SPIR-V for AMD doesn't use spirv-link and therefore doesn't need these
-      // flags. SYCL uses clang-sycl-linker instead of spirv-link, so skip it.
-      if (TC->getTriple().isSPIRV() &&
-          TC->getTriple().getVendor() != llvm::Triple::VendorType::AMD &&
-          Kind != Action::OFK_SYCL && !TC->isUsingLTO(ToolChainArgs, Kind)) {
-        // For SPIR-V some functions will be defined by the runtime so allow
-        // unresolved symbols in `spirv-link`.
-        LinkerArgs.emplace_back("--allow-partial-linkage");
-        // Don't optimize out exported symbols.
-        LinkerArgs.emplace_back("--create-library");
-      }
-
-      // Forward the SYCL device image split option to clang-sycl-linker.
-      // The driver and clang-sycl-linker share the same value vocabulary, so
-      // the value is passed through verbatim after validation.
-      if (Kind == Action::OFK_SYCL) {
-        if (Arg *A =
-                ToolChainArgs.getLastArg(OPT_fsycl_device_image_split_EQ)) {
-          StringRef Mode = A->getValue();
-          if (Mode != "kernel" && Mode != "translation_unit" &&
-              Mode != "link_unit")
-            C.getDriver().Diag(clang::diag::err_drv_invalid_value)
-                << A->getSpelling() << Mode;
-          else
-            LinkerArgs.emplace_back(
-                Args.MakeArgString("--module-split-mode=" + Mode));
-        }
-      }
-
-      // Forward all of these to the appropriate toolchain.
-      for (StringRef Arg : CompilerArgs)
-        CmdArgs.push_back(Args.MakeArgString(
-            "--device-compiler=" + TC->getTripleString() + "=" + Arg));
-      for (StringRef Arg : LinkerArgs)
-        CmdArgs.push_back(Args.MakeArgString(
-            "--device-linker=" + TC->getTripleString() + "=" + Arg));
-
-      // Forward the LTO mode for this toolchain.
-      auto DeviceLTOMode = TC->getLTOMode(ToolChainArgs, Kind);
-      if (DeviceLTOMode == LTOK_Full)
-        CmdArgs.push_back(Args.MakeArgString(
-            "--device-compiler=" + TC->getTripleString() + "=-flto=full"));
-    }
-  }
-
-  if (const llvm::Triple *AuxTriple = getToolChain().getAuxTriple())
-    CmdArgs.push_back(
-        Args.MakeArgString("--host-triple=" + AuxTriple->getTriple()));
-  else
-    CmdArgs.push_back(Args.MakeArgString("--host-triple=" +
-                                         getToolChain().getTripleString()));
-
-  if (Args.hasArg(options::OPT_v) && !SuppressHIPNoRDCVerbose)
-    CmdArgs.push_back("--wrapper-verbose");
-  if (Arg *A = Args.getLastArg(options::OPT_cuda_path_EQ)) {
-    CmdArgs.push_back(
-        Args.MakeArgString(Twine("--cuda-path=") + A->getValue()));
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine("--device-compiler=--cuda-path=") + A->getValue()));
-  }
-  if (Arg *A = Args.getLastArg(options::OPT_rocm_path_EQ)) {
-    CmdArgs.push_back(Args.MakeArgString(
-        Twine("--device-compiler=--rocm-path=") + A->getValue()));
-  }
-
-  // Construct the link job so we can wrap around it.
-  Linker->ConstructJob(C, JA, Output, Inputs, Args, LinkingOutput);
-  const auto &LinkCommand = C.getJobs().getJobs().back();
-
-  // Forward -Xoffload-{compiler,linker}<-triple> arguments to the linker
-  // wrapper.
-  for (Arg *A :
-       Args.filtered(options::OPT_Xoffload_compiler, OPT_Xoffload_linker)) {
-    StringRef Val = A->getValue(0);
-    bool IsLinkJob = A->getOption().getID() == OPT_Xoffload_linker;
-    auto WrapperOption =
-        IsLinkJob ? Twine("--device-linker=") : Twine("--device-compiler=");
-    if (Val.empty())
-      CmdArgs.push_back(Args.MakeArgString(WrapperOption + A->getValue(1)));
-    else
-      CmdArgs.push_back(Args.MakeArgString(
-          WrapperOption +
-          ToolChain::normalizeOffloadTriple(Val.drop_front()).str() + "=" +
-          A->getValue(1)));
-  }
-  Args.ClaimAllArgs(options::OPT_Xoffload_compiler);
-  Args.ClaimAllArgs(options::OPT_Xoffload_linker);
-
-  // Embed bitcode instead of an object in JIT mode.
-  if (Args.hasFlag(options::OPT_fopenmp_target_jit,
-                   options::OPT_fno_openmp_target_jit, false))
-    CmdArgs.push_back("--embed-bitcode");
-
-  // Save temporary files created by the linker wrapper.
-  if (Args.hasArg(options::OPT_save_temps_EQ) ||
-      Args.hasArg(options::OPT_save_temps))
-    CmdArgs.push_back("--save-temps");
-
-  // Pass in the C library for GPUs if present and not disabled.
-  if (Args.hasFlag(options::OPT_offloadlib, OPT_no_offloadlib, true) &&
-      !Args.hasArg(options::OPT_nostdlib, options::OPT_r,
-                   options::OPT_nodefaultlibs, options::OPT_nolibc,
-                   options::OPT_nogpulibc)) {
-    forAllAssociatedToolChains(C, JA, getToolChain(), [&](const ToolChain &TC) {
-      // The device C library is only available for NVPTX and AMDGPU targets
-      // and we only link it by default for OpenMP currently.
-      if ((!TC.getTriple().isNVPTX() && !TC.getTriple().isAMDGPU()) ||
-          !JA.isHostOffloading(Action::OFK_OpenMP))
-        return;
-      bool HasLibC = TC.getStdlibIncludePath().has_value();
-      if (HasLibC) {
-        CmdArgs.push_back(Args.MakeArgString(
-            "--device-linker=" + TC.getTripleString() + "=" + "-lc"));
-        CmdArgs.push_back(Args.MakeArgString(
-            "--device-linker=" + TC.getTripleString() + "=" + "-lm"));
-      }
-      auto HasCompilerRT = getToolChain().getVFS().exists(
-          TC.getCompilerRT(Args, "builtins", ToolChain::FT_Static));
-      if (HasCompilerRT)
-        CmdArgs.push_back(
-            Args.MakeArgString("--device-linker=" + TC.getTripleString() + "=" +
-                               "-lclang_rt.builtins"));
-    });
-  }
-
-  // Add the linker arguments to be forwarded by the wrapper.
-  CmdArgs.push_back(Args.MakeArgString(Twine("--linker-path=") +
-                                       LinkCommand->getExecutable()));
-
-  // We use action type to differentiate two use cases of the linker wrapper.
-  // TY_Image for normal linker wrapper work.
-  // TY_HIP_FATBIN and TY_SYCL_FATBIN for device-only links emitting a fat
-  // binary directly.
-  assert(JA.getType() == types::TY_HIP_FATBIN ||
-         JA.getType() == types::TY_SYCL_FATBIN ||
-         JA.getType() == types::TY_Image);
-  if (JA.getType() != types::TY_Image) {
-    CmdArgs.push_back("--emit-fatbin-only");
-    CmdArgs.append({"-o", Output.getFilename()});
-    for (auto Input : Inputs)
-      CmdArgs.push_back(Input.getFilename());
-  } else {
-    for (const char *LinkArg : LinkCommand->getArguments())
-      CmdArgs.push_back(LinkArg);
-  }
-
-  addOffloadCompressArgs(Args, CmdArgs);
-
-  OffloadJobsOpt OffloadJobs = parseOffloadJobs(Args);
-  if (OffloadJobs.A) {
-    if (OffloadJobs.K == OffloadJobsOpt::Kind::Jobserver) {
-      CmdArgs.push_back(Args.MakeArgString("--wrapper-jobs=jobserver"));
-    } else if (OffloadJobs.K == OffloadJobsOpt::Kind::Fixed) {
-      CmdArgs.push_back(Args.MakeArgString("--wrapper-jobs=" +
-                                           Twine(OffloadJobs.NumThreads)));
-    } else if (!OffloadJobs.A->isClaimed()) {
-      C.getDriver().Diag(diag::err_drv_invalid_int_value)
-          << OffloadJobs.A->getAsString(Args) << OffloadJobs.Value;
-    }
-  }
-
-  // Propagate -no-canonical-prefixes.
-  if (Args.hasArg(options::OPT_no_canonical_prefixes))
-    CmdArgs.push_back("--no-canonical-prefixes");
-
-  const char *Exec =
-      Args.MakeArgString(getToolChain().GetProgramPath("clang-linker-wrapper"));
-
-  // Replace the executable and arguments of the link job with the
-  // wrapper.
-  LinkCommand->replaceExecutable(Exec);
-  LinkCommand->replaceArguments(CmdArgs);
 }

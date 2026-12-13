@@ -768,7 +768,6 @@ def NonNull : DiagGroup<"nonnull">;
 def NonPODVarargs : DiagGroup<"non-pod-varargs">;
 def ClassVarargs : DiagGroup<"class-varargs", [NonPODVarargs]>;
 def : DiagGroup<"nonportable-cfstrings">;
-def NonPortableSYCL : DiagGroup<"nonportable-sycl">;
 def NonVirtualDtor : DiagGroup<"non-virtual-dtor">;
 def GNUNullPointerArithmetic : DiagGroup<"gnu-null-pointer-arithmetic">;
 def NullPointerArithmetic
@@ -1592,10 +1591,6 @@ def OpenMP : DiagGroup<"openmp", [
     OpenMPMapping, OpenMP51Ext, OpenMPExtensions, OpenMPTargetException,
     OpenMPFuture
   ]>;
-
-// OpenACC warnings.
-def SourceUsesOpenACC : DiagGroup<"source-uses-openacc">;
-def OpenACC : DiagGroup<"openacc", [SourceUsesOpenACC]>;
 
 // ClangIR (CIR) warnings emitted by MLIR-side passes routed through clang.
 def ClangIR : DiagGroup<"clangir">;

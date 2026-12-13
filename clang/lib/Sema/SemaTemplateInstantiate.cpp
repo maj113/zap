@@ -590,8 +590,6 @@ bool Sema::CodeSynthesisContext::isInstantiationRecord() const {
   case BuildingDeductionGuides:
   case TypeAliasTemplateInstantiation:
   case PartialOrderingTTP:
-  case SYCLKernelLaunchLookup:
-  case SYCLKernelLaunchOverloadResolution:
     return false;
 
   // This function should never be called when Kind's value is Memoization.
@@ -890,26 +888,6 @@ static std::string convertCallArgsToString(Sema &S,
     Arg->IgnoreParens()->printPretty(OS, nullptr,
                                      S.Context.getPrintingPolicy());
   }
-  return Result;
-}
-
-static std::string
-convertCallArgsValueCategoryAndTypeToString(Sema &S,
-                                            llvm::ArrayRef<const Expr *> Args) {
-  std::string Result;
-  llvm::raw_string_ostream OS(Result);
-  llvm::ListSeparator Comma;
-  OS << "(";
-  for (const Expr *Arg : Args) {
-    ExprValueKind EVK = Arg->getValueKind();
-    const char *ValueCategory =
-        (EVK == VK_LValue ? "lvalue"
-                          : (EVK == VK_XValue ? "xvalue" : "prvalue"));
-    OS << Comma << ValueCategory << " of type '";
-    Arg->getType().print(OS, S.getPrintingPolicy());
-    OS << "'";
-  }
-  OS << ")";
   return Result;
 }
 
@@ -1277,33 +1255,6 @@ void Sema::PrintInstantiationStack(InstantiationContextDiagFuncRef DiagFunc) {
                                << /*isTemplateTemplateParam=*/true
                                << Active->InstantiationRange);
       break;
-    case CodeSynthesisContext::SYCLKernelLaunchLookup: {
-      const auto *SKEPAttr =
-          Active->Entity->getAttr<SYCLKernelEntryPointAttr>();
-      assert(SKEPAttr && "Missing sycl_kernel_entry_point attribute");
-      assert(!SKEPAttr->isInvalidAttr() &&
-             "sycl_kernel_entry_point attribute is invalid");
-      DiagFunc(SKEPAttr->getLocation(), PDiag(diag::note_sycl_runtime_defect));
-      DiagFunc(SKEPAttr->getLocation(),
-               PDiag(diag::note_sycl_kernel_launch_lookup_here)
-                   << SKEPAttr->getKernelName());
-      break;
-    }
-    case CodeSynthesisContext::SYCLKernelLaunchOverloadResolution: {
-      const auto *SKEPAttr =
-          Active->Entity->getAttr<SYCLKernelEntryPointAttr>();
-      assert(SKEPAttr && "Missing sycl_kernel_entry_point attribute");
-      assert(!SKEPAttr->isInvalidAttr() &&
-             "sycl_kernel_entry_point attribute is invalid");
-      DiagFunc(SKEPAttr->getLocation(), PDiag(diag::note_sycl_runtime_defect));
-      DiagFunc(SKEPAttr->getLocation(),
-               PDiag(diag::note_sycl_kernel_launch_overload_resolution_here)
-                   << SKEPAttr->getKernelName()
-                   << convertCallArgsValueCategoryAndTypeToString(
-                          *this, llvm::ArrayRef(Active->CallArgs,
-                                                Active->NumCallArgs)));
-      break;
-    }
     case CodeSynthesisContext::ExpansionStmtInstantiation:
       Diags.Report(Active->PointOfInstantiation,
                    diag::note_expansion_stmt_instantiation_here);
@@ -1594,8 +1545,6 @@ namespace {
     TransformStmtAlwaysInlineAttr(const Stmt *OrigS, const Stmt *InstS,
                                   const AlwaysInlineAttr *A);
     const CodeAlignAttr *TransformCodeAlignAttr(const CodeAlignAttr *CA);
-    const OpenACCRoutineDeclAttr *
-    TransformOpenACCRoutineDeclAttr(const OpenACCRoutineDeclAttr *A);
     ExprResult TransformPredefinedExpr(PredefinedExpr *E);
     ExprResult TransformDeclRefExpr(DeclRefExpr *E);
     ExprResult TransformCXXDefaultArgExpr(CXXDefaultArgExpr *E);
@@ -2382,12 +2331,6 @@ const CodeAlignAttr *
 TemplateInstantiator::TransformCodeAlignAttr(const CodeAlignAttr *CA) {
   Expr *TransformedExpr = getDerived().TransformExpr(CA->getAlignment()).get();
   return getSema().BuildCodeAlignAttr(*CA, TransformedExpr);
-}
-const OpenACCRoutineDeclAttr *
-TemplateInstantiator::TransformOpenACCRoutineDeclAttr(
-    const OpenACCRoutineDeclAttr *A) {
-  llvm_unreachable("RoutineDecl should only be a declaration attribute, as it "
-                   "applies to a Function Decl (and a few places for VarDecl)");
 }
 
 ExprResult TemplateInstantiator::RebuildVarDeclRefExpr(ValueDecl *PD,

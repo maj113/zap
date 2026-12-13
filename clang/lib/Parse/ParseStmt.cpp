@@ -24,7 +24,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenACC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/STLExtras.h"
@@ -490,9 +489,6 @@ Retry:
   case tok::annot_attr_openmp:
     // Do not prohibit attributes if they were OpenMP attributes.
     return ParseOpenMPDeclarativeOrExecutableDirective(StmtCtx);
-
-  case tok::annot_pragma_openacc:
-    return ParseOpenACCDirectiveStmt();
 
   case tok::annot_pragma_ms_pointers_to_members:
     ProhibitAttributes(CXX11Attrs);
@@ -1800,10 +1796,6 @@ StmtResult Parser::ParseWhileStatement(SourceLocation *TrailingElseLoc,
                                 Sema::ConditionKind::Boolean, LParen, RParen))
     return StmtError();
 
-  // OpenACC Restricts a while-loop inside of certain construct/clause
-  // combinations, so diagnose that here in OpenACC mode.
-  SemaOpenACC::LoopInConstructRAII LCR{getActions().OpenACC()};
-  getActions().OpenACC().ActOnWhileStmt(WhileLoc);
   getCurScope()->EnterLoopBody(PrecedingLabel);
 
   // C99 6.8.5p5 - In C99, the body of the while statement is a scope, even if
@@ -1845,10 +1837,6 @@ StmtResult Parser::ParseDoStatement(LabelDecl *PrecedingLabel) {
   unsigned ScopeFlags = getLangOpts().C99 ? Scope::DeclScope : Scope::NoScope;
   ParseScope DoScope(this, ScopeFlags);
 
-  // OpenACC Restricts a do-while-loop inside of certain construct/clause
-  // combinations, so diagnose that here in OpenACC mode.
-  SemaOpenACC::LoopInConstructRAII LCR{getActions().OpenACC()};
-  getActions().OpenACC().ActOnDoStmt(DoLoc);
   getCurScope()->EnterLoopBody(PrecedingLabel);
 
   // C99 6.8.5p5 - In C99, the body of the do statement is a scope, even if
@@ -2320,17 +2308,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
     }
   }
 
-  // OpenACC Restricts a for-loop inside of certain construct/clause
-  // combinations, so diagnose that here in OpenACC mode.
-  SemaOpenACC::LoopInConstructRAII LCR{getActions().OpenACC()};
-  if (ESD)
-    ; // Nothing.
-  else if (ForRangeInfo.ParsedForRangeDecl())
-    getActions().OpenACC().ActOnRangeForStmtBegin(ForLoc, ForRangeStmt.get());
-  else
-    getActions().OpenACC().ActOnForStmtBegin(
-        ForLoc, FirstPart.get(), SecondPart.get().second, ThirdPart.get());
-
   // Set this only right before parsing the body to disallow break/continue in
   // the other parts.
   getCurScope()->EnterLoopBody(PrecedingLabel);
@@ -2369,8 +2346,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
 
   // Pop the body scope if needed.
   InnerScope.Exit();
-
-  getActions().OpenACC().ActOnForStmtEnd(ForLoc, Body);
 
   // Leave the for-scope.
   ForScope.Exit();

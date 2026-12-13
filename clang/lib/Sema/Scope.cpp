@@ -237,11 +237,8 @@ void Scope::dumpImpl(raw_ostream &OS) const {
       {ExpansionStmtScope, "ExpansionStmtScope"},
       {OpenMPOrderClauseScope, "OpenMPOrderClauseScope"},
       {LambdaScope, "LambdaScope"},
-      {OpenACCComputeConstructScope, "OpenACCComputeConstructScope"},
       {TypeAliasScope, "TypeAliasScope"},
-      {FriendScope, "FriendScope"},
-      {OpenACCComputeConstructScope, "OpenACCComputeConstructScope"},
-      {OpenACCLoopConstructScope, "OpenACCLoopConstructScope"}};
+      {FriendScope, "FriendScope"}};
 
   for (auto Info : FlagInfo) {
     if (Flags & Info.first) {

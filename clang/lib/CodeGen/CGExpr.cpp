@@ -5149,9 +5149,6 @@ static Address emitOMPArraySectionBase(CodeGenFunction &CGF, const Expr *Base,
 LValue CodeGenFunction::EmitArraySectionExpr(const ArraySectionExpr *E,
                                              bool IsLowerBound) {
 
-  assert(!E->isOpenACCArraySection() &&
-         "OpenACC Array section codegen not implemented");
-
   QualType BaseTy = ArraySectionExpr::getBaseOriginalType(E->getBase());
   QualType ResultExprTy;
   if (auto *AT = getContext().getAsArrayType(BaseTy))

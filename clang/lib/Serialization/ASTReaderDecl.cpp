@@ -413,8 +413,6 @@ public:
   void VisitEmptyDecl(EmptyDecl *D);
   void VisitLifetimeExtendedTemporaryDecl(LifetimeExtendedTemporaryDecl *D);
 
-  void VisitOpenACCDeclareDecl(OpenACCDeclareDecl *D);
-  void VisitOpenACCRoutineDecl(OpenACCRoutineDecl *D);
 
   void VisitDeclContext(DeclContext *DC, LookupBlockOffsets &Offsets);
 
@@ -1146,26 +1144,6 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   for (unsigned I = 0; I != NumParams; ++I)
     Params.push_back(readDeclAs<ParmVarDecl>());
   FD->setParams(Reader.getContext(), Params);
-
-  // If the declaration is a SYCL kernel entry point function as indicated by
-  // the presence of a sycl_kernel_entry_point attribute, register it so that
-  // associated metadata is recreated.
-  if (FD->hasAttr<SYCLKernelEntryPointAttr>()) {
-    auto *SKEPAttr = FD->getAttr<SYCLKernelEntryPointAttr>();
-    ASTContext &C = Reader.getContext();
-    const SYCLKernelInfo *SKI = C.findSYCLKernelInfo(SKEPAttr->getKernelName());
-    if (SKI) {
-      if (!declaresSameEntity(FD, SKI->getKernelEntryPointDecl())) {
-        Reader.Diag(FD->getLocation(), diag::err_sycl_kernel_name_conflict)
-            << SKEPAttr;
-        Reader.Diag(SKI->getKernelEntryPointDecl()->getLocation(),
-                    diag::note_previous_declaration);
-        SKEPAttr->setInvalidAttr();
-      }
-    } else {
-      C.registerSYCLEntryPointFunction(FD);
-    }
-  }
 }
 
 void ASTDeclReader::VisitObjCMethodDecl(ObjCMethodDecl *MD) {
@@ -3193,23 +3171,6 @@ void ASTDeclReader::VisitOMPCapturedExprDecl(OMPCapturedExprDecl *D) {
   VisitVarDecl(D);
 }
 
-void ASTDeclReader::VisitOpenACCDeclareDecl(OpenACCDeclareDecl *D) {
-  VisitDecl(D);
-  D->DirKind = Record.readEnum<OpenACCDirectiveKind>();
-  D->DirectiveLoc = Record.readSourceLocation();
-  D->EndLoc = Record.readSourceLocation();
-  Record.readOpenACCClauseList(D->Clauses);
-}
-void ASTDeclReader::VisitOpenACCRoutineDecl(OpenACCRoutineDecl *D) {
-  VisitDecl(D);
-  D->DirKind = Record.readEnum<OpenACCDirectiveKind>();
-  D->DirectiveLoc = Record.readSourceLocation();
-  D->EndLoc = Record.readSourceLocation();
-  D->ParensLoc = Record.readSourceRange();
-  D->FuncRef = Record.readExpr();
-  Record.readOpenACCClauseList(D->Clauses);
-}
-
 //===----------------------------------------------------------------------===//
 // Attribute Reading
 //===----------------------------------------------------------------------===//
@@ -4354,12 +4315,6 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
   case DECL_IMPLICIT_CONCEPT_SPECIALIZATION:
     D = ImplicitConceptSpecializationDecl::CreateDeserialized(Context, ID,
                                                               Record.readInt());
-    break;
-  case DECL_OPENACC_DECLARE:
-    D = OpenACCDeclareDecl::CreateDeserialized(Context, ID, Record.readInt());
-    break;
-  case DECL_OPENACC_ROUTINE:
-    D = OpenACCRoutineDecl::CreateDeserialized(Context, ID, Record.readInt());
     break;
   }
 

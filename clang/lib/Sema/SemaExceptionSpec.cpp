@@ -15,7 +15,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/StmtObjC.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/SourceManager.h"
@@ -1252,18 +1251,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
     return CT;
   }
 
-  case Stmt::SYCLKernelCallStmtClass: {
-    auto *SKCS = cast<SYCLKernelCallStmt>(S);
-    if (getLangOpts().SYCLIsDevice)
-      return canSubStmtsThrow(*this,
-                              SKCS->getOutlinedFunctionDecl()->getBody());
-    assert(getLangOpts().SYCLIsHost);
-    return canSubStmtsThrow(*this, SKCS->getKernelLaunchStmt());
-  }
-
-  case Stmt::UnresolvedSYCLKernelCallStmtClass:
-    return CT_Dependent;
-
     // ObjC message sends are like function calls, but never have exception
     // specs.
   case Expr::ObjCMessageExprClass:
@@ -1421,14 +1408,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
   case Expr::EmbedExprClass:
   case Expr::ConceptSpecializationExprClass:
   case Expr::RequiresExprClass:
-  case Stmt::OpenACCEnterDataConstructClass:
-  case Stmt::OpenACCExitDataConstructClass:
-  case Stmt::OpenACCWaitConstructClass:
-  case Stmt::OpenACCCacheConstructClass:
-  case Stmt::OpenACCInitConstructClass:
-  case Stmt::OpenACCShutdownConstructClass:
-  case Stmt::OpenACCSetConstructClass:
-  case Stmt::OpenACCUpdateConstructClass:
     // These expressions can never throw.
     return CT_Cannot;
 
@@ -1437,12 +1416,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
     llvm_unreachable("Invalid class for expression");
 
     // Most statements can throw if any substatement can throw.
-  case Stmt::OpenACCComputeConstructClass:
-  case Stmt::OpenACCLoopConstructClass:
-  case Stmt::OpenACCCombinedConstructClass:
-  case Stmt::OpenACCDataConstructClass:
-  case Stmt::OpenACCHostDataConstructClass:
-  case Stmt::OpenACCAtomicConstructClass:
   case Stmt::AttributedStmtClass:
   case Stmt::BreakStmtClass:
   case Stmt::CapturedStmtClass:
@@ -1641,10 +1614,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
     return mergeCanThrow(CT, canThrow(TS->getTryBody()));
   }
 
-  case Stmt::SYCLUniqueStableNameExprClass:
-    return CT_Cannot;
-  case Stmt::OpenACCAsteriskSizeExprClass:
-    return CT_Cannot;
   case Stmt::NoStmtClass:
     llvm_unreachable("Invalid class for statement");
   }

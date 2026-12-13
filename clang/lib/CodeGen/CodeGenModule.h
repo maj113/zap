@@ -1652,13 +1652,6 @@ public:
   void EmitOMPDeclareMapper(const OMPDeclareMapperDecl *D,
                             CodeGenFunction *CGF = nullptr);
 
-  // Emit code for the OpenACC Declare declaration.
-  void EmitOpenACCDeclare(const OpenACCDeclareDecl *D,
-                          CodeGenFunction *CGF = nullptr);
-  // Emit code for the OpenACC Routine declaration.
-  void EmitOpenACCRoutine(const OpenACCRoutineDecl *D,
-                          CodeGenFunction *CGF = nullptr);
-
   /// Emit a code for requires directive.
   /// \param D Requires declaration
   void EmitOMPRequiresDecl(const OMPRequiresDecl *D);
@@ -2087,18 +2080,6 @@ private:
 
   /// Emits OpenCL specific Metadata e.g. OpenCL version.
   void EmitOpenCLMetadata();
-
-  /// Given a sycl_kernel_entry_point attributed function, emit the
-  /// corresponding SYCL kernel caller offload entry point function.
-  void EmitSYCLKernelCaller(const FunctionDecl *KernelEntryPointFn,
-                            ASTContext &Ctx);
-
-  /// Attach the "sycl-module-id" function attribute to \p Fn, to record the
-  /// module ID for the translation unit. This attribute is applied to SYCL
-  /// kernel entry point functions and functions declared with the
-  /// sycl_external attribute to enable them to be identified as entry points
-  /// by clang-sycl-linker during device-code splitting.
-  void addSYCLModuleIdAttr(llvm::Function *Fn);
 
   /// Determine whether the definition must be emitted; if this returns \c
   /// false, the definition can be emitted lazily if it's used.

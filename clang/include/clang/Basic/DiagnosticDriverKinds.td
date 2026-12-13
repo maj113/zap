@@ -51,49 +51,10 @@ def warn_drv_avr_stdlib_not_linked: Warning<
   "standard library not linked and so no interrupt vector table or "
   "compiler runtime routines will be linked">,
   InGroup<AVRRtlibLinkingQuirks>;
-def err_drv_cuda_bad_gpu_arch : Error<"unsupported CUDA gpu architecture: %0">;
-def err_drv_offload_bad_gpu_arch : Error<"unsupported %0 gpu architecture: %1">;
-def err_drv_offload_missing_gpu_arch : Error<
-  "must pass in an explicit %0 gpu architecture to '%1'">;
-def err_drv_no_cuda_installation : Error<
-  "cannot find CUDA installation; provide its path via '--cuda-path', or pass "
-  "'-nocudainc' to build without CUDA includes">;
-def err_drv_no_cuda_libdevice : Error<
-  "cannot find libdevice for %0; provide path to different CUDA installation "
-  "via '--cuda-path', or pass '-nocudalib' to build without linking with "
-  "libdevice">;
 
-def err_drv_no_rocm_device_lib : Error<
-  "cannot find ROCm device library%select{| for %1| for ABI version %1"
-  "%select{|, which requires ROCm %3 or higher}2}0; provide its path via "
-  "'--rocm-path' or '--rocm-device-lib-path', or pass '-nogpulib' to build "
-  "without ROCm device library">;
-def err_drv_no_hip_runtime : Error<
-  "cannot find HIP runtime; provide its path via '--rocm-path', or pass "
-  "'-nogpuinc' to build without HIP runtime">;
-def err_drv_no_hipstdpar_lib : Error<
-  "cannot find HIP Standard Parallelism Acceleration library; provide it via "
-  "'--hipstdpar-path'">;
-def err_drv_no_hipstdpar_thrust_lib : Error<
-  "cannot find rocThrust, which is required by the HIP Standard Parallelism "
-  "Acceleration library; provide it via "
-  "'--hipstdpar-thrust-path'">;
-def err_drv_no_hipstdpar_prim_lib : Error<
-  "cannot find rocPrim, which is required by the HIP Standard Parallelism "
-  "Acceleration library; provide it via '--hipstdpar-prim-path'">;
 
-def err_drv_no_hipspv_device_lib : Error<
-  "cannot find HIP device library%select{| for %1}0; provide its path via "
-  "'--hip-path' or '--hip-device-lib-path', or pass '-nogpulib' to build "
-  "without HIP device library">;
-def err_drv_hipspv_no_hip_path : Error<
-  "'--hip-path' must be specified when offloading to SPIR-V unless '-nogpuinc' "
-  "is given">;
 
-def err_drv_sycl_no_rdc_multiple_targets : Error<
-  "'%0' is not supported with multiple SYCL offloading targets">;
 
-// SYCL Windows-specific diagnostics
 
 def err_drv_no_spv_tools : Error<"cannot find SPIR-V Tools binary '%0', which "
                                  "is required for SPIR-V compilation. "
@@ -101,46 +62,11 @@ def err_drv_no_spv_tools : Error<"cannot find SPIR-V Tools binary '%0', which "
                                  "manager or from KhronosGroup/SPIRV-Tools "
                                  "on GitHub">;
 
-def err_drv_undetermined_gpu_arch : Error<
-  "cannot determine %0 architecture: %1; consider passing it via '%2'; "
-  "environment variable CLANG_TOOLCHAIN_PROGRAM_TIMEOUT specifies the tool "
-  "timeout (integer secs, <=0 is infinite)">;
 
-def warn_drv_multi_gpu_arch : Warning<
-  "multiple %0 architectures are detected: %1; only the first one is used for "
-  "'%2'">, InGroup<MultiGPU>;
-def err_drv_cuda_version_unsupported : Error<
-  "GPU arch %0 is supported by CUDA versions between %1 and %2 (inclusive), "
-  "but installation at %3 is %4; use '--cuda-path' to specify a different CUDA "
-  "install, pass a different GPU arch with '--cuda-gpu-arch', or pass "
-  "'--no-cuda-version-check'">;
-def warn_drv_new_cuda_version: Warning<
-  "CUDA version%0 is newer than the latest%select{| partially}1 supported version %2">,
-  InGroup<CudaUnknownVersion>;
-def warn_drv_partially_supported_cuda_version: Warning<
-  "CUDA version %0 is only partially supported">,
-  InGroup<CudaUnknownVersion>;
-def err_drv_cuda_host_arch : Error<
-  "unsupported architecture '%0' for host compilation">;
-def err_drv_mix_cuda_hip : Error<
-  "mixed CUDA and HIP compilation is not supported">;
-def err_drv_mix_offload : Error<
-  "mixed %0 and %1 offloading compilation is not supported">;
 def err_drv_bad_target_id : Error<
   "invalid target ID '%0'; format is a processor name followed by an optional "
   "colon-delimited list of features followed by an enable/disable sign (e.g., "
   "'gfx908:sramecc+:xnack-')">;
-def err_drv_bad_offload_arch_combo : Error<
-  "invalid offload arch combinations: '%0' and '%1' (for a specific processor, "
-  "a feature should either exist in all offload archs, or not exist in any "
-  "offload archs)">;
-def err_drv_unsupported_option_for_offload_arch_req_feature : Error<
-  "'%0' option for offload arch '%1' is not currently supported "
-  "there. Use it with an offload arch containing '%2' instead">;
-def warn_drv_unsupported_option_for_offload_arch_req_feature : Warning<
-  "ignoring '%0' option for offload arch '%1' as it is not currently supported "
-  "there. Use it with an offload arch containing '%2' instead">,
-  InGroup<OptionIgnored>;
 def warn_drv_unsupported_option_for_target : Warning<
   "ignoring '%0' option as it is not currently supported for target '%1'">,
   InGroup<OptionIgnored>;
@@ -171,16 +97,6 @@ def warn_drv_hexagon_reserved_caller_saved_reg : Warning<
   "is not also reserved in all other translation units and libraries; you are "
   "responsible for ensuring the register is managed consistently">,
   InGroup<DiagGroup<"hexagon-reserved-caller-saved">>;
-def warn_drv_unsupported_openmp_library : Warning<
-  "the library '%0=%1' is not supported, OpenMP will not be enabled">,
-  InGroup<OptionIgnored>;
-def warn_openmp_impl_incomplete : Warning<
-  "OpenMP support for version %0 in flang is still incomplete">,
-  InGroup<ExperimentalOption>;
-def warn_openmp_spec_incomplete : Warning<
-  "the specification for OpenMP version %0 is still under development; "
-  "the syntax and semantics of new features may be subject to change">,
-  InGroup<ExperimentalOption>;
 def err_drv_invalid_thread_model_for_target : Error<
   "invalid thread model '%0' in '%1' for this target">;
 def err_drv_invalid_linker_name : Error<
@@ -222,10 +138,6 @@ def err_drv_missing_argument : Error<
   "argument to '%0' is missing (expected %1 value%s1)">;
 def err_drv_invalid_Xarch_argument_with_args : Error<
   "invalid Xarch argument: '%0', options requiring arguments are unsupported">;
-def err_drv_Xopenmp_target_missing_triple : Error<
-  "cannot deduce implicit triple value for -Xopenmp-target, specify triple using -Xopenmp-target=<triple>">;
-def err_drv_invalid_Xopenmp_target_with_args : Error<
-  "invalid -Xopenmp-target argument: '%0', options requiring arguments are unsupported">;
 def err_drv_argument_only_allowed_with : Error<
   "invalid argument '%0' only allowed with '%1'">;
 def err_drv_opt_unsupported_input_type : Error<
@@ -237,8 +149,6 @@ def err_drv_argument_not_allowed_with : Error<
 def warn_drv_argument_not_allowed_with : Warning<
   "invalid argument '%0' not allowed with '%1'">,
   InGroup<OptionIgnored>;
-def err_drv_sycl_requires_cxx17 : Error<
-  "SYCL requires C++17 or later; '%0' is not supported">;
 def err_drv_cannot_open_randomize_layout_seed_file : Error<
   "cannot read randomize layout seed file '%0'">;
 def err_drv_invalid_version_number : Error<
@@ -374,22 +284,9 @@ def err_drv_invalid_omp_target : Error<"OpenMP target is invalid: '%0'">;
 def err_drv_incompatible_omp_arch : Error<"OpenMP target architecture '%0' pointer size is incompatible with host '%1'">;
 def err_drv_omp_host_target_not_supported : Error<
   "target '%0' is not a supported OpenMP host target">;
-def err_drv_expecting_fopenmp_with_fopenmp_targets : Error<
-  "'-fopenmp-targets' must be used in conjunction with a '-fopenmp' option "
-  "compatible with offloading; e.g., '-fopenmp=libomp' or '-fopenmp=libiomp5'">;
 def err_drv_failed_to_deduce_target_from_arch : Error<
   "failed to deduce triple for target architecture '%0'; specify the triple "
   "using '-fopenmp-targets' and '-Xopenmp-target' instead">;
-def err_drv_omp_offload_target_missingbcruntime : Error<
-  "no library '%0' found in the default clang lib directory or in LIBRARY_PATH"
-  "; use '--libomptarget-%1-bc-path' to specify %1 bitcode library">;
-def err_drv_omp_offload_target_bcruntime_not_found : Error<
-  "bitcode library '%0' does not exist">;
-def err_drv_omp_offload_target_cuda_version_not_support : Error<
-  "NVPTX target requires CUDA 9.2 or above; CUDA %0 detected">;
-def warn_drv_omp_offload_target_duplicate : Warning<
-  "OpenMP offloading target '%0' is similar to target '%1' already specified; "
-  "will be ignored">, InGroup<OpenMPTarget>;
 def err_drv_unsupported_embed_bitcode
     : Error<"%0 is not supported with -fembed-bitcode">;
 def err_drv_bitcode_unsupported_on_toolchain : Error<
@@ -560,8 +457,6 @@ def err_analyzer_checker_option_unknown : Error<
   "checker '%0' has no option called '%1'">;
 def err_analyzer_checker_option_invalid_input : Error<
   "invalid input for checker option '%0', that expects %1">;
-def err_analyzer_checker_incompatible_analyzer_option : Error<
-  "checker cannot be enabled with analyzer option '%0' == %1">;
 def err_analyzer_not_built_with_z3 : Error<
   "analyzer constraint manager 'unsupported-z3' is only available if LLVM was "
   "built with -DLLVM_ENABLE_Z3_SOLVER=ON">;
@@ -622,9 +517,6 @@ def warn_target_unsupported_abslegacy : Warning<
 def warn_target_unsupported_abs2008 : Warning<
   "ignoring '-mabs=2008' option because the '%0' architecture does not support it">,
   InGroup<UnsupportedAbs>;
-def warn_target_unsupported_compact_branches : Warning<
-  "ignoring '-mcompact-branches=' option because the '%0' architecture does not"
-  " support it">, InGroup<UnsupportedCB>;
 def warn_target_unsupported_extension : Warning<
   "ignoring extension '%0' because the '%1' architecture does not support it">,
    InGroup<InvalidCommandLineArgument>;
@@ -735,8 +627,6 @@ def err_drv_cannot_mix_options : Error<"cannot specify '%1' along with '%0'">;
 def err_drv_invalid_object_mode : Error<
   "OBJECT_MODE setting %0 is not recognized and is not a valid setting">;
 
-def err_drv_compile_mode_unsupported_aix : Error<
-  "32-bit compile mode is not supported. Use OBJECT_MODE=64, -maix64 or -m64">;
 
 def err_roptr_requires_data_sections: Error<"-mxcoff-roptr is supported only with -fdata-sections">;
 def err_roptr_cannot_build_shared: Error<"-mxcoff-roptr is not supported with -shared">;
@@ -767,12 +657,6 @@ def err_drv_using_omit_rtti_component_without_no_rtti : Error<
 def err_drv_ssp_missing_offset_argument : Error<
   "'%0' is used without '-mstack-protector-guard-offset', and there is no default">;
 
-def err_drv_only_one_offload_target_supported : Error<
-  "only one offload target is supported">;
-def err_drv_invalid_or_unsupported_offload_target : Error<
-  "invalid or unsupported offload target: '%0'">;
-def err_drv_cuda_offload_only_emit_bc : Error<
-  "CUDA offload target is supported only along with --emit-llvm">;
 
 
 def err_drv_target_variant_invalid : Error<

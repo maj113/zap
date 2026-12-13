@@ -13,7 +13,6 @@
 #include "ToolChains/Linux.h"
 #include "ToolChains/MSVC.h"
 #include "clang/Basic/DiagnosticDriver.h"
-#include "clang/Basic/TargetID.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
@@ -52,7 +51,6 @@
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/JSON.h"
-#include "llvm/Support/MD5.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/PrettyStackTrace.h"
@@ -110,53 +108,12 @@ static void printCXXStdlibIncludeDirs(const ToolChain &TC,
   }
 }
 
-CUIDOptions::CUIDOptions(llvm::opt::DerivedArgList &Args, const Driver &D)
-    : UseCUID(Kind::Hash) {
-  if (Arg *A = Args.getLastArg(options::OPT_fuse_cuid_EQ)) {
-    StringRef UseCUIDStr = A->getValue();
-    UseCUID = llvm::StringSwitch<Kind>(UseCUIDStr)
-                  .Case("hash", Kind::Hash)
-                  .Case("random", Kind::Random)
-                  .Case("none", Kind::None)
-                  .Default(Kind::Invalid);
-    if (UseCUID == Kind::Invalid)
-      D.Diag(clang::diag::err_drv_invalid_value)
-          << A->getAsString(Args) << UseCUIDStr;
-  }
-
-  FixedCUID = Args.getLastArgValue(options::OPT_cuid_EQ);
-  if (!FixedCUID.empty())
-    UseCUID = Kind::Fixed;
-}
-
-std::string CUIDOptions::getCUID(StringRef InputFile,
-                                 llvm::opt::DerivedArgList &Args) const {
-  std::string CUID = FixedCUID.str();
-  if (CUID.empty()) {
-    if (UseCUID == Kind::Random)
-      CUID = llvm::utohexstr(llvm::sys::Process::GetRandomNumber(),
-                             /*LowerCase=*/true);
-    else if (UseCUID == Kind::Hash) {
-      llvm::MD5 Hasher;
-      llvm::MD5::MD5Result Hash;
-      Hasher.update(InputFile);
-      for (auto *A : Args) {
-        if (A->getOption().matches(options::OPT_INPUT))
-          continue;
-        Hasher.update(A->getAsString(Args));
-      }
-      Hasher.final(Hash);
-      CUID = llvm::utohexstr(Hash.low(), /*LowerCase=*/true);
-    }
-  }
-  return CUID;
-}
 Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
                DiagnosticsEngine &Diags, std::string Title,
                IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS)
     : Diags(Diags), VFS(std::move(VFS)), Mode(GCCMode),
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
-      Offload(OffloadHostDevice), CXX20HeaderType(HeaderMode_None),
+      CXX20HeaderType(HeaderMode_None),
       ModulesModeCXX20(false), DriverExecutable(DriverExecutable),
       SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCCPrintBindings(false),
       CCPrintOptions(false), CCLogDiagnostics(false), CCGenDiagnostics(false),
@@ -625,301 +582,6 @@ Driver::OpenMPRuntimeKind Driver::getOpenMPRuntime(const ArgList &Args) const {
   return RT;
 }
 
-// Handles `native` offload architectures by using the 'offload-arch' utility.
-static llvm::SmallVector<std::string>
-getSystemOffloadArchs(Compilation &C, Action::OffloadKind Kind) {
-  StringRef Program = C.getArgs().getLastArgValue(
-      options::OPT_offload_arch_tool_EQ, "offload-arch");
-
-  SmallVector<std::string> GPUArchs;
-  if (llvm::ErrorOr<std::string> Executable =
-          llvm::sys::findProgramByName(Program, {C.getDriver().Dir})) {
-    llvm::SmallVector<StringRef> Args{*Executable};
-    bool UsesLLVMOffloading =
-        C.getArgs().hasFlag(options::OPT_foffload_via_llvm,
-                            options::OPT_fno_offload_via_llvm, false);
-    if (!UsesLLVMOffloading) {
-      if (Kind == Action::OFK_HIP)
-        Args.push_back("--only=amdgpu");
-      else if (Kind == Action::OFK_Cuda)
-        Args.push_back("--only=nvptx");
-      else if (Kind == Action::OFK_SYCL)
-        Args.push_back("--only=intel");
-    }
-    auto StdoutOrErr = C.getDriver().executeProgram(Args);
-
-    if (!StdoutOrErr) {
-      C.getDriver().Diag(diag::err_drv_undetermined_gpu_arch)
-          << Action::GetOffloadKindName(Kind) << StdoutOrErr.takeError()
-          << "--offload-arch";
-      return GPUArchs;
-    }
-    if ((*StdoutOrErr)->getBuffer().empty()) {
-      C.getDriver().Diag(diag::err_drv_undetermined_gpu_arch)
-          << Action::GetOffloadKindName(Kind) << "No GPU detected in the system"
-          << "--offload-arch";
-      return GPUArchs;
-    }
-
-    for (StringRef Arch : llvm::split((*StdoutOrErr)->getBuffer(), "\n"))
-      if (!Arch.empty())
-        GPUArchs.push_back(Arch.str());
-  } else {
-    C.getDriver().Diag(diag::err_drv_command_failure) << "offload-arch";
-  }
-  return GPUArchs;
-}
-
-using TripleSet = std::multiset<llvm::Triple>;
-
-/// \return the SPIR-V target for SYCL on \p HostTriple: spirv64 on a 64-bit
-/// host, spirv32 otherwise.
-static llvm::Triple getSYCLDefaultTriple(const llvm::Triple &HostTriple) {
-  return llvm::Triple(HostTriple.isArch64Bit() ? llvm::Triple::spirv64
-                                               : llvm::Triple::spirv32);
-}
-
-// Attempts to infer the correct offloading toolchain triple by looking at the
-// requested offloading kind and architectures.
-static TripleSet inferOffloadToolchains(Compilation &C,
-                                        Action::OffloadKind Kind) {
-  std::set<std::string> Archs;
-  for (Arg *A : C.getInputArgs()) {
-    for (StringRef Arch : A->getValues()) {
-      if (A->getOption().matches(options::OPT_offload_arch_EQ)) {
-        if (Arch == "native") {
-          for (StringRef Str : getSystemOffloadArchs(C, Kind))
-            Archs.insert(Str.str());
-        } else {
-          Archs.insert(Arch.str());
-        }
-      } else if (A->getOption().matches(options::OPT_no_offload_arch_EQ)) {
-        if (Arch == "all")
-          Archs.clear();
-        else
-          Archs.erase(Arch.str());
-      }
-    }
-  }
-
-  TripleSet Triples;
-  for (llvm::StringRef Arch : Archs) {
-    OffloadArch ID = StringToOffloadArch(Arch);
-    if (ID.isUnknown()) {
-      llvm::Triple AMDGPUTriple(llvm::Triple::amdgpu, llvm::Triple::NoSubArch,
-                                llvm::Triple::AMD, llvm::Triple::AMDHSA);
-      ID = StringToOffloadArch(getProcessorFromTargetID(AMDGPUTriple, Arch));
-    }
-
-    bool UsesLLVMOffloading =
-        C.getArgs().hasFlag(options::OPT_foffload_via_llvm,
-                            options::OPT_fno_offload_via_llvm, false);
-    if (!UsesLLVMOffloading) {
-      if (Kind == Action::OFK_HIP && !ID.isAMDGPU() && !ID.isAMDGCNSPIRV()) {
-        C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-            << "HIP" << Arch;
-        return {};
-      }
-      if (Kind == Action::OFK_Cuda && !ID.isNVPTX()) {
-        C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-            << "CUDA" << Arch;
-        return {};
-      }
-    }
-    if (Kind == Action::OFK_OpenMP && (ID.isUnknown() || ID.isUnused())) {
-      C.getDriver().Diag(clang::diag::err_drv_failed_to_deduce_target_from_arch)
-          << Arch;
-      return {};
-    }
-    if (ID.isUnknown() || ID.isUnused()) {
-      C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-          << "offload" << Arch;
-      return {};
-    }
-
-    llvm::Triple Triple =
-        OffloadArchToTriple(C.getDefaultToolChain().getTriple(), ID);
-    // For SYCL, compile an Intel GPU or CPU, an IGCA target or "generic" for
-    // SPIR-V: spirv64-unknown-unknown on a 64-bit host, spirv32-unknown-unknown
-    // otherwise.
-    if (Kind == Action::OFK_SYCL && (ID.isIntel() || ID.isGeneric()))
-      Triple = getSYCLDefaultTriple(C.getDefaultToolChain().getTriple());
-    if (UsesLLVMOffloading)
-      Triple.setEnvironment(llvm::Triple::LLVM);
-
-    // Make a new argument that dispatches this argument to the appropriate
-    // toolchain. This is required when we infer it and create potentially
-    // incompatible toolchains from the global option.
-    Option Opt = C.getDriver().getOpts().getOption(options::OPT_Xarch__);
-    unsigned Index = C.getArgs().getBaseArgs().MakeIndex("-Xarch_");
-    Arg *A = new Arg(Opt, C.getArgs().getArgString(Index), Index,
-                     C.getArgs().MakeArgString(Triple.getArchName()),
-                     C.getArgs().MakeArgString("--offload-arch=" + Arch));
-    A->claim();
-    C.getArgs().append(A);
-    C.getArgs().AddSynthesizedArg(A);
-
-    auto It = Triples.lower_bound(Triple);
-    if (It == Triples.end() || *It != Triple)
-      Triples.insert(It, Triple);
-  }
-
-  // Infer the default target triple if no specific architectures are given.
-  if (Archs.empty() && Kind == Action::OFK_HIP) {
-    Triples.insert(llvm::Triple(llvm::Triple::amdgpu, llvm::Triple::NoSubArch,
-                                llvm::Triple::AMD, llvm::Triple::AMDHSA));
-  } else if (Archs.empty() && Kind == Action::OFK_Cuda) {
-    llvm::Triple::ArchType Arch =
-        C.getDefaultToolChain().getTriple().isArch64Bit()
-            ? llvm::Triple::nvptx64
-            : llvm::Triple::nvptx;
-    Triples.insert(llvm::Triple(Arch, llvm::Triple::NoSubArch,
-                                llvm::Triple::NVIDIA, llvm::Triple::CUDA));
-  } else if (Archs.empty() && Kind == Action::OFK_SYCL)
-    Triples.insert(getSYCLDefaultTriple(C.getDefaultToolChain().getTriple()));
-
-  // We need to dispatch these to the appropriate toolchain now.
-  C.getArgs().eraseArg(options::OPT_offload_arch_EQ);
-  C.getArgs().eraseArg(options::OPT_no_offload_arch_EQ);
-
-  return Triples;
-}
-
-void Driver::CreateOffloadingDeviceToolChains(Compilation &C,
-                                              InputList &Inputs) {
-  bool IsCuda =
-      llvm::any_of(Inputs, [](std::pair<types::ID, const llvm::opt::Arg *> &I) {
-        return types::isCuda(I.first);
-      });
-  bool IsHIP =
-      (llvm::any_of(Inputs,
-                    [](std::pair<types::ID, const llvm::opt::Arg *> &I) {
-                      return types::isHIP(I.first);
-                    }) ||
-       C.getInputArgs().hasArg(options::OPT_hip_link) ||
-       C.getInputArgs().hasArg(options::OPT_hipstdpar));
-  bool IsSYCL = C.getInputArgs().hasFlag(options::OPT_fsycl,
-                                         options::OPT_fno_sycl, false);
-  bool IsOpenMPOffloading =
-      (C.getInputArgs().hasFlag(options::OPT_fopenmp, options::OPT_fopenmp_EQ,
-                                options::OPT_fno_openmp, false) &&
-       (C.getInputArgs().hasArg(options::OPT_offload_targets_EQ) ||
-        (C.getInputArgs().hasArg(options::OPT_offload_arch_EQ) &&
-         !(IsCuda || IsHIP))));
-
-  llvm::SmallSet<Action::OffloadKind, 4> Kinds;
-  const std::pair<bool, Action::OffloadKind> ActiveKinds[] = {
-      {IsCuda, Action::OFK_Cuda},
-      {IsHIP, Action::OFK_HIP},
-      {IsOpenMPOffloading, Action::OFK_OpenMP},
-      {IsSYCL, Action::OFK_SYCL}};
-  for (const auto &[Active, Kind] : ActiveKinds)
-    if (Active)
-      Kinds.insert(Kind);
-
-  // We currently don't support any kind of mixed offloading.
-  if (Kinds.size() > 1) {
-    Diag(clang::diag::err_drv_mix_offload)
-        << Action::GetOffloadKindName(*Kinds.begin()).upper()
-        << Action::GetOffloadKindName(*(++Kinds.begin())).upper();
-    return;
-  }
-
-  // Initialize the compilation identifier used for unique CUDA / HIP names.
-  if (IsCuda || IsHIP)
-    CUIDOpts = CUIDOptions(C.getArgs(), *this);
-
-  // Get the list of requested offloading toolchains. If they were not
-  // explicitly specified we will infer them based on the offloading language
-  // and requested architectures.
-  TripleSet Triples;
-  if (C.getInputArgs().hasArg(options::OPT_offload_targets_EQ)) {
-    std::vector<std::string> ArgValues =
-        C.getInputArgs().getAllArgValues(options::OPT_offload_targets_EQ);
-    for (llvm::StringRef Target : ArgValues) {
-      Triples.insert(ToolChain::normalizeOffloadTriple(Target));
-    }
-
-    if (ArgValues.empty())
-      Diag(clang::diag::warn_drv_empty_joined_argument)
-          << C.getInputArgs()
-                 .getLastArg(options::OPT_offload_targets_EQ)
-                 ->getAsString(C.getInputArgs());
-  } else {
-    for (Action::OffloadKind Kind : Kinds)
-      Triples = inferOffloadToolchains(C, Kind);
-  }
-
-  // Build an offloading toolchain for every requested target and kind.
-  llvm::StringMap<StringRef> FoundNormalizedTriples;
-  bool UsesLLVMOffloading = C.getInputArgs().hasFlag(
-      options::OPT_foffload_via_llvm, options::OPT_fno_offload_via_llvm, false);
-  for (const llvm::Triple &Target : Triples) {
-    // OpenMP offloading requires a compatible libomp.
-    if (Kinds.contains(Action::OFK_OpenMP)) {
-      OpenMPRuntimeKind RuntimeKind = getOpenMPRuntime(C.getInputArgs());
-      if (RuntimeKind != OMPRT_OMP && RuntimeKind != OMPRT_IOMP5) {
-        Diag(clang::diag::err_drv_expecting_fopenmp_with_fopenmp_targets);
-        return;
-      }
-    }
-
-    // Certain options are not allowed when combined with SYCL compilation.
-    if (Kinds.contains(Action::OFK_SYCL)) {
-      for (auto ID :
-           {options::OPT_static_libstdcxx, options::OPT_ffreestanding})
-        if (Arg *IncompatArg = C.getInputArgs().getLastArg(ID))
-          Diag(clang::diag::err_drv_argument_not_allowed_with)
-              << IncompatArg->getSpelling() << "-fsycl";
-
-      // The CUDA toolchain supports only CUDA and OpenMP, so diagnose SYCL
-      // offloading to an NVIDIA GPU here, unless it uses -foffload-via-llvm.
-      if (Target.isNVPTX() && !UsesLLVMOffloading) {
-        Diag(diag::err_drv_invalid_or_unsupported_offload_target)
-            << Target.str();
-        continue;
-      }
-    }
-
-    // Create a device toolchain for every specified kind and triple.
-    for (Action::OffloadKind Kind : Kinds) {
-      if (Target.getArch() == llvm::Triple::ArchType::UnknownArch) {
-        Diag(diag::err_drv_invalid_or_unsupported_offload_target)
-            << Target.str();
-        continue;
-      }
-
-      std::string NormalizedName = Target.normalize();
-      auto [TripleIt, Inserted] =
-          FoundNormalizedTriples.try_emplace(NormalizedName, Target.str());
-      if (!Inserted) {
-        Diag(clang::diag::warn_drv_omp_offload_target_duplicate)
-            << Target.str() << TripleIt->second;
-        continue;
-      }
-
-      auto &TC = getOffloadToolChain(C.getInputArgs(), Kind, Target,
-                                     C.getDefaultToolChain().getTriple());
-
-      C.addOffloadDeviceToolChain(&TC, Kind);
-    }
-  }
-
-  // Non-RDC SYCL device code is finalized by a clang-linker-wrapper job
-  // bound to one device toolchain, so only one SYCL target can be requested
-  // for now. This restriction might be relaxed in future updates.
-  if (Kinds.contains(Action::OFK_SYCL)) {
-    const Arg *RDCArg = C.getInputArgs().getLastArg(options::OPT_fgpu_rdc,
-                                                    options::OPT_fno_gpu_rdc);
-    if (RDCArg && RDCArg->getOption().matches(options::OPT_fno_gpu_rdc)) {
-      auto TCRange = C.getOffloadToolChains<Action::OFK_SYCL>();
-      if (std::distance(TCRange.first, TCRange.second) > 1)
-        Diag(clang::diag::err_drv_sycl_no_rdc_multiple_targets)
-            << RDCArg->getAsString(C.getInputArgs());
-    }
-  }
-}
-
 static void appendOneArg(InputArgList &Args, const Arg *Opt) {
   // The args for config files or /clang: flags belong to different InputArgList
   // objects than Args. This copies an Arg from one of those other InputArgLists
@@ -1309,17 +971,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
                     .Default(SaveTempsCwd);
   }
 
-  if (const Arg *A = Args.getLastArg(options::OPT_offload_host_only,
-                                     options::OPT_offload_device_only,
-                                     options::OPT_offload_host_device)) {
-    if (A->getOption().matches(options::OPT_offload_host_only))
-      Offload = OffloadHost;
-    else if (A->getOption().matches(options::OPT_offload_device_only))
-      Offload = OffloadDevice;
-    else
-      Offload = OffloadHostDevice;
-  }
-
   // Process -fembed-bitcode= flags.
   if (Arg *A = Args.getLastArg(options::OPT_fembed_bitcode_EQ)) {
     StringRef Name = A->getValue();
@@ -1463,9 +1114,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
       BuildInputs(C->getDefaultToolChain(), TranslatedLinkerIns, Inputs);
     }
   }
-
-  // Populate the tool chains for the offloading devices, if any.
-  CreateOffloadingDeviceToolChains(*C, Inputs);
 
   // Construct the list of abstract actions to perform for this compilation. On
   // MachO targets this uses the driver-driver and universal actions.
@@ -2335,14 +1983,13 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     ToolChain::RuntimeLibType RLT = TC.GetRuntimeLibType(C.getArgs());
     const llvm::Triple Triple(TC.ComputeEffectiveClangTriple(C.getArgs()));
     // The 'Darwin' toolchain is initialized only when its arguments are
-    // computed. Get the default arguments for OFK_None to ensure that
+    // computed. Get the default arguments to ensure that
     // initialization is performed before trying to access properties of
     // the toolchain in the functions below.
     // FIXME: Remove when darwin's toolchain is initialized during construction.
     // FIXME: For some more esoteric targets the default toolchain is not the
     //        correct one.
-    C.getArgsForToolChain(&TC, BoundArch(Triple.getArchName()),
-                          Action::OFK_Host);
+    C.getArgsForToolChain(&TC, BoundArch(Triple.getArchName()));
     RegisterEffectiveTriple TripleRAII(TC, Triple);
     switch (RLT) {
     case ToolChain::RLT_CompilerRT:
@@ -2435,28 +2082,6 @@ static unsigned PrintActions1(const Compilation &C, Action *A,
   } else if (BindArchAction *BIA = dyn_cast<BindArchAction>(A)) {
     os << '"' << BIA->getArch().ArchName << '"' << ", {"
        << PrintActions1(C, *BIA->input_begin(), Ids, SibIndent, SibKind) << "}";
-  } else if (OffloadAction *OA = dyn_cast<OffloadAction>(A)) {
-    bool IsFirst = true;
-    OA->doOnEachDependence([&](Action *A, const ToolChain *TC, BoundArch BA) {
-      assert(TC && "Unknown host toolchain");
-      // E.g. for two CUDA device dependences whose bound arch is sm_20 and
-      // sm_35 this will generate:
-      // "cuda-device" (nvptx64-nvidia-cuda:sm_20) {#ID}, "cuda-device"
-      // (nvptx64-nvidia-cuda:sm_35) {#ID}
-      if (!IsFirst)
-        os << ", ";
-      os << '"';
-      os << A->getOffloadingKindPrefix();
-      os << " (";
-      os << TC->getTripleString();
-      if (!BA.empty())
-        os << ":" << BA.ArchName;
-      os << ")";
-      os << '"';
-      os << " {" << PrintActions1(C, A, Ids, SibIndent, SibKind) << "}";
-      IsFirst = false;
-      SibKind = OtherSibAction;
-    });
   } else {
     const ActionList *AL = &A->getInputs();
 
@@ -2472,20 +2097,6 @@ static unsigned PrintActions1(const Compilation &C, Action *A,
       os << "{}";
   }
 
-  // Append offload info for all options other than the offloading action
-  // itself (e.g. (cuda-device, sm_20) or (cuda-host)).
-  std::string offload_str;
-  llvm::raw_string_ostream offload_os(offload_str);
-  if (!isa<OffloadAction>(A)) {
-    auto S = A->getOffloadingKindPrefix();
-    if (!S.empty()) {
-      offload_os << ", (" << S;
-      if (!A->getOffloadingArch().empty())
-        offload_os << ", " << A->getOffloadingArch().ArchName;
-      offload_os << ")";
-    }
-  }
-
   auto getSelfIndent = [](int K) -> Twine {
     return (K == HeadSibAction) ? "+- " : (K == OtherSibAction) ? "|- " : "";
   };
@@ -2493,7 +2104,7 @@ static unsigned PrintActions1(const Compilation &C, Action *A,
   unsigned Id = Ids.size();
   Ids[A] = Id;
   llvm::errs() << Indent + getSelfIndent(Kind) << Id << ": " << os.str() << ", "
-               << types::getTypeName(A->getType()) << offload_os.str() << "\n";
+               << types::getTypeName(A->getType()) << "\n";
 
   return Id;
 }
@@ -2675,8 +2286,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
       Diag(clang::diag::warn_drv_unused_x) << LastXArg->getValue();
   }
 
-  bool IsSYCL = Args.hasFlag(options::OPT_fsycl, options::OPT_fno_sycl, false);
-
   for (Arg *A : Args) {
     if (A->getOption().getKind() == Option::InputClass) {
       const char *Value = A->getValue();
@@ -2690,20 +2299,16 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
 
         // stdin must be handled specially.
         if (strcmp(Value, "-") == 0) {
-          if (IsSYCL) {
-            Ty = types::TY_CXX;
-          } else {
-            // If running with -E, treat as a C input (this changes the
-            // builtin macros, for example). This may be overridden by -ObjC
-            // below.
-            //
-            // Otherwise emit an error but still use a valid type to avoid
-            // spurious errors (e.g., no inputs).
-            assert(!CCGenDiagnostics && "stdin produces no crash reproducer");
-            if (!Args.hasArgNoClaim(options::OPT_E) && !CCCIsCPP())
-              Diag(clang::diag::err_drv_unknown_stdin_type);
-            Ty = types::TY_C;
-          }
+          // If running with -E, treat as a C input (this changes the
+          // builtin macros, for example). This may be overridden by -ObjC
+          // below.
+          //
+          // Otherwise emit an error but still use a valid type to avoid
+          // spurious errors (e.g., no inputs).
+          assert(!CCGenDiagnostics && "stdin produces no crash reproducer");
+          if (!Args.hasArgNoClaim(options::OPT_E) && !CCCIsCPP())
+            Diag(clang::diag::err_drv_unknown_stdin_type);
+          Ty = types::TY_C;
         } else {
           // Otherwise lookup by extension.
           // Fallback is C if invoked as C preprocessor, or Object otherwise.
@@ -2758,10 +2363,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
         InputTypeArg->claim();
       }
 
-      if ((Ty == types::TY_C || Ty == types::TY_CXX) &&
-          Args.hasArgNoClaim(options::OPT_hipstdpar))
-        Ty = types::TY_HIP;
-
       if (DiagnoseInputExistence(Value, Ty, /*TypoCorrect=*/true))
         Inputs.push_back(std::make_pair(Ty, A));
 
@@ -2812,15 +2413,8 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
   phases::ID FinalPhase = getFinalPhase(Args, &FinalPhaseArg);
 
   if (FinalPhase == phases::Link) {
-    if (Args.hasArgNoClaim(options::OPT_hipstdpar)) {
-      Args.AddFlagArg(nullptr, getOpts().getOption(options::OPT_hip_link));
-      Args.AddFlagArg(nullptr,
-                      getOpts().getOption(options::OPT_frtlib_add_rpath));
-    }
-    // Emitting LLVM while linking disabled except in the HIPAMD or SPIR-V
-    // Toolchains
+    // Emitting LLVM while linking disabled except in the SPIR-V toolchain.
     if (Args.hasArg(options::OPT_emit_llvm) &&
-        !Args.hasArg(options::OPT_hip_link) &&
         !C.getDefaultToolChain().getTriple().isSPIRV())
       Diag(clang::diag::err_drv_emit_llvm_link);
     if (C.getDefaultToolChain().getTriple().isWindowsMSVCEnvironment() &&
@@ -2905,30 +2499,6 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
     Args.ClaimAllArgs(options::OPT_CompileOnly_Group);
 }
 
-/// HIP non-RDC \c -S for AMDGCN: emit host and device assembly separately and
-/// bundle with \c clang-offload-bundler, instead of \c llvm-offload-binary /
-/// \c clang-linker-wrapper fatbin embedding.
-static bool shouldBundleHIPAsm(const Compilation &C,
-                               const llvm::opt::DerivedArgList &Args,
-                               const Driver &D) {
-  if (!C.isOffloadingHostKind(Action::OFK_HIP) ||
-      !Args.hasArg(options::OPT_S) || Args.hasArg(options::OPT_emit_llvm) ||
-      D.offloadDeviceOnly() ||
-      Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc, false))
-    return false;
-
-  bool HasAMDGCNHIPDevice = false;
-  auto HIPTCs = C.getOffloadToolChains(Action::OFK_HIP);
-  for (auto It = HIPTCs.first; It != HIPTCs.second; ++It) {
-    const ToolChain *TC = It->second;
-    const llvm::Triple &Tr = TC->getTriple();
-    if (!Tr.isAMDGPU())
-      return false;
-    HasAMDGCNHIPDevice = true;
-  }
-  return HasAMDGCNHIPDevice;
-}
-
 void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
                           const InputList &Inputs, ActionList &Actions) const {
   llvm::PrettyStackTraceString CrashInfo("Building compilation actions");
@@ -2939,25 +2509,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
   }
 
   handleArguments(C, Args, Inputs, Actions);
-
-  // The legacy offloading driver has been removed; the new driver is always
-  // used. Accept the old toggles as no-ops, but warn that disabling it no
-  // longer has any effect.
-  if (Arg *A = Args.getLastArg(options::OPT_no_offload_new_driver))
-    Diag(clang::diag::warn_drv_deprecated_custom)
-        << A->getAsString(Args)
-        << "the legacy offloading driver has been removed";
-  Args.ClaimAllArgs(options::OPT_no_offload_new_driver);
-  Args.ClaimAllArgs(options::OPT_offload_new_driver);
-
-  bool HIPRDCDeviceOnlyFatBin =
-      C.isOffloadingHostKind(Action::OFK_HIP) && offloadDeviceOnly() &&
-      Args.hasArg(options::OPT_hip_link) &&
-      Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc, false) &&
-      getFinalPhase(Args) == phases::Link &&
-      !Args.hasArg(options::OPT_emit_llvm) &&
-      Args.hasFlag(options::OPT_gpu_bundle_output,
-                   options::OPT_no_gpu_bundle_output, true);
 
   // Construct the actions to perform.
   ActionList LinkerInputs;
@@ -2975,20 +2526,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
     // Build the pipeline for this file.
     Action *Current = C.MakeAction<InputAction>(*InputArg, InputType);
 
-    // Device-only HIP links consume packaged offload bitcode directly.
-    if (HIPRDCDeviceOnlyFatBin && InputType == types::TY_LLVM_BC) {
-      LinkerInputs.push_back(Current);
-      continue;
-    }
-
-    std::string CUID;
-    if (CUIDOpts.isEnabled() && types::isSrcFile(InputType)) {
-      CUID = CUIDOpts.getCUID(InputArg->getValue(), Args);
-      cast<InputAction>(Current)->setId(CUID);
-    }
-
-    ActionList HIPAsmDeviceActions;
-
     for (phases::ID Phase : PL) {
       if (!Current)
         break;
@@ -2996,12 +2533,7 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
       // Queue linker inputs.
       if (Phase == phases::Link) {
         assert(Phase == PL.back() && "linking must be final compilation step.");
-        // We don't need to generate additional link commands if emitting AMD
-        // bitcode or compiling only for the offload device
-        if (!(C.getInputArgs().hasArg(options::OPT_hip_link) &&
-              (C.getInputArgs().hasArg(options::OPT_emit_llvm))) &&
-            !offloadDeviceOnly())
-          LinkerInputs.push_back(Current);
+        LinkerInputs.push_back(Current);
         Current = nullptr;
         break;
       }
@@ -3010,9 +2542,7 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
       // later actions in the same command line?
 
       // Otherwise construct the appropriate action.
-      Action *NewCurrent =
-          ConstructPhaseAction(C, Args, Phase, Current, Action::OFK_None,
-                               C.getDefaultToolChain().getLTOMode(Args));
+      Action *NewCurrent = ConstructPhaseAction(C, Args, Phase, Current);
 
       // We didn't create a new action, so we will just move to the next phase.
       if (NewCurrent == Current)
@@ -3020,30 +2550,13 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
 
       Current = NewCurrent;
 
-      // Try to build the offloading actions and add the result as a dependency
-      // to the host.
-      Current = BuildOffloadingActions(C, Args, I, CUID, Current,
-                                       &HIPAsmDeviceActions);
-
       if (Current->getType() == types::TY_Nothing)
         break;
     }
 
-    // HIP non-RDC -S (AMDGCN): bundle host and device assembly instead of
-    // embedding a fat binary in host asm.
-    if (Current && !HIPAsmDeviceActions.empty()) {
-      ActionList BundleInputs;
-      BundleInputs.append(HIPAsmDeviceActions);
-      BundleInputs.push_back(Current);
-      Current = C.MakeAction<OffloadBundlingJobAction>(BundleInputs);
-    }
-
     // If we ended with something, add to the output list.
-    if (Current) {
+    if (Current)
       Actions.push_back(Current);
-      Current->propagateHostOffloadInfo(C.getActiveOffloadKinds(),
-                                        /*BA=*/{});
-    }
   }
 
   // Add a link action if necessary.
@@ -3052,13 +2565,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
     // Check if this Linker Job should emit a static library.
     if (ShouldEmitStaticLibrary(Args)) {
       LA = C.MakeAction<StaticLibJobAction>(LinkerInputs, types::TY_Image);
-    } else if (C.getActiveOffloadKinds() != Action::OFK_None ||
-               Args.hasArg(options::OPT_offload_link)) {
-      LA = C.MakeAction<LinkerWrapperJobAction>(
-          LinkerInputs,
-          HIPRDCDeviceOnlyFatBin ? types::TY_HIP_FATBIN : types::TY_Image);
-      LA->propagateHostOffloadInfo(C.getActiveOffloadKinds(),
-                                   /*BA=*/{});
     } else {
       // If we are linking but were passed -emit-llvm, we will be calling
       // llvm-link, so set the output type accordingly. This is only allowed in
@@ -3107,492 +2613,14 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
 
 }
 
-/// \return true if \p Triple is a SPIR-V target with no vendor or OS, such as
-/// spirv64-unknown-unknown.
-static bool isPlainSPIRV(const llvm::Triple &Triple) {
-  return Triple.isSPIRV() &&
-         Triple.getVendor() == llvm::Triple::UnknownVendor &&
-         Triple.getOS() == llvm::Triple::UnknownOS;
-}
-
-/// Returns the canonical name for the offloading architecture \p ArchStr on
-/// \p Triple, or an empty string after diagnosing an architecture that
-/// \p Triple does not support.
-static StringRef getCanonicalArchString(Compilation &C,
-                                        const llvm::opt::DerivedArgList &Args,
-                                        StringRef ArchStr,
-                                        const llvm::Triple &Triple,
-                                        Action::OffloadKind Kind) {
-  OffloadArch Arch =
-      StringToOffloadArch(getProcessorFromTargetID(Triple, ArchStr));
-  // On SPIR-V, an Intel name or "generic" takes no target features, so
-  // "xe-pvc:foo" is not "xe-pvc".
-  if (Triple.isSPIRV() && (Arch.isIntel() || Arch.isGeneric()) &&
-      ArchStr.contains(':'))
-    Arch = OffloadArch::getUnknown();
-  if (Triple.isNVPTX() && (Arch.isUnknown() || !Arch.isNVPTX())) {
-    C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-        << "CUDA" << ArchStr;
-    return StringRef();
-  } else if (Triple.isAMDGPU()) {
-    if (Arch.isUnknown() || (!Arch.isAMDGPU() && !Arch.isAMDGCNSPIRV())) {
-      C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-          << "HIP" << ArchStr;
-      return StringRef();
-    }
-
-    if (Triple.getSubArch() != llvm::Triple::NoSubArch) {
-      C.getDriver().Diag(clang::diag::err_target_unsupported_arch)
-          << ArchStr << Triple.getArchName();
-      return StringRef();
-    }
-  } else if (Triple.isSPIRV() && ArchStr.starts_with("igca") &&
-             !Arch.isIntelIGCA()) {
-    // Only an invalid IGCA target stops here; a valid one still needs the
-    // SPIR-V target checks below.
-    C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-        << "IGCA" << ArchStr;
-    return StringRef();
-  } else if (Kind == Action::OFK_SYCL && isPlainSPIRV(Triple) &&
-             !ArchStr.empty() && !Arch.isIntel() && !Arch.isGeneric()) {
-    // A SYCL device on a plain SPIR-V target is an Intel GPU or CPU, an IGCA
-    // target or "generic". Reject anything else, as for CUDA and HIP, rather
-    // than build for a device that does not exist.
-    C.getDriver().Diag(clang::diag::err_drv_offload_bad_gpu_arch)
-        << "SYCL" << ArchStr;
-    return StringRef();
-  } else if (Kind == Action::OFK_SYCL && Triple.isSPIRV() &&
-             !isPlainSPIRV(Triple) && Arch.isIntel()) {
-    // An Intel name or IGCA target always uses a plain SPIR-V target, so
-    // reject it on any other SPIR-V target, e.g. spirv64-amd-amdhsa.
-    C.getDriver().Diag(clang::diag::err_target_unsupported_arch)
-        << ArchStr << Triple.str();
-    return StringRef();
-  }
-
-  if (Arch.isNVPTX())
-    return Args.MakeArgStringRef(OffloadArchToString(Arch));
-
-  if (Arch.isAMDGPU() || Arch.isAMDGCNSPIRV()) {
-    std::optional<std::string> TargetID = getCanonicalTargetID(Triple, ArchStr);
-    if (!TargetID) {
-      C.getDriver().Diag(clang::diag::err_drv_bad_target_id) << ArchStr;
-      return StringRef();
-    }
-    return Args.MakeArgStringRef(*TargetID);
-  }
-
-  // If the input isn't CUDA or HIP just return the architecture.
-  return ArchStr;
-}
-
-/// Checks if the set offloading architectures does not conflict. Returns the
-/// incompatible pair if a conflict occurs.
-static std::optional<std::pair<llvm::StringRef, llvm::StringRef>>
-getConflictOffloadArchCombination(const llvm::DenseSet<StringRef> &Archs,
-                                  llvm::Triple Triple) {
-  if (!Triple.isAMDGPU())
-    return std::nullopt;
-
-  std::set<StringRef> ArchSet;
-  llvm::copy(Archs, std::inserter(ArchSet, ArchSet.begin()));
-  return getConflictTargetIDCombination(ArchSet);
-}
-
-llvm::SmallVector<BoundArch>
-Driver::getOffloadArchs(Compilation &C, const llvm::opt::DerivedArgList &Args,
-                        Action::OffloadKind Kind, const ToolChain &TC) const {
-  // --offload and --offload-arch options are mutually exclusive.
-  if (Args.hasArgNoClaim(options::OPT_offload_EQ) &&
-      Args.hasArgNoClaim(options::OPT_offload_arch_EQ,
-                         options::OPT_no_offload_arch_EQ)) {
-    C.getDriver().Diag(diag::err_opt_not_valid_with_opt)
-        << "--offload"
-        << (Args.hasArgNoClaim(options::OPT_offload_arch_EQ)
-                ? "--offload-arch"
-                : "--no-offload-arch");
-  }
-
-  llvm::DenseSet<StringRef> Archs;
-  for (auto *Arg : C.getArgsForToolChain(&TC, /*BA=*/{}, Kind)) {
-    // Add or remove the seen architectures in order of appearance. If an
-    // invalid architecture is given we simply exit.
-    if (Arg->getOption().matches(options::OPT_offload_arch_EQ)) {
-      for (StringRef Arch : Arg->getValues()) {
-        if (Arch == "native" || Arch.empty()) {
-          auto GPUsOrErr = TC.getSystemGPUArchs(Args);
-          if (!GPUsOrErr) {
-            TC.getDriver().Diag(diag::err_drv_undetermined_gpu_arch)
-                << TC.getTriple().getArchName()
-                << llvm::toString(GPUsOrErr.takeError()) << "--offload-arch";
-            continue;
-          }
-
-          for (auto ArchStr : *GPUsOrErr) {
-            StringRef CanonicalStr = getCanonicalArchString(
-                C, Args, Args.MakeArgString(ArchStr), TC.getTriple(), Kind);
-            if (!CanonicalStr.empty())
-              Archs.insert(CanonicalStr);
-            else
-              return {};
-          }
-        } else {
-          StringRef CanonicalStr =
-              getCanonicalArchString(C, Args, Arch, TC.getTriple(), Kind);
-          if (!CanonicalStr.empty())
-            Archs.insert(CanonicalStr);
-          else
-            return {};
-        }
-      }
-    } else if (Arg->getOption().matches(options::OPT_no_offload_arch_EQ)) {
-      for (StringRef Arch : Arg->getValues()) {
-        if (Arch == "all") {
-          Archs.clear();
-        } else {
-          StringRef ArchStr =
-              getCanonicalArchString(C, Args, Arch, TC.getTriple(), Kind);
-          Archs.erase(ArchStr);
-        }
-      }
-    }
-  }
-
-  if (auto ConflictingArchs =
-          getConflictOffloadArchCombination(Archs, TC.getTriple()))
-    C.getDriver().Diag(clang::diag::err_drv_bad_offload_arch_combo)
-        << ConflictingArchs->first << ConflictingArchs->second;
-
-  // Fill in the default architectures if not provided explicitly.
-  bool HasSubArch = TC.getTriple().isAMDGCN() &&
-                    TC.getTriple().getSubArch() != llvm::Triple::NoSubArch;
-  if (Archs.empty() && !HasSubArch) {
-    if (Kind == Action::OFK_Cuda) {
-      Archs.insert(OffloadArchToString(TC.getTriple().isSPIRV()
-                                           ? OffloadArch::getUnused()
-                                           : OffloadArch::getUnknown()));
-    } else if (Kind == Action::OFK_HIP) {
-      Archs.insert(OffloadArchToString(TC.getTriple().isSPIRV()
-                                           ? OffloadArch::getGeneric()
-                                           : OffloadArch::getUnknown()));
-    } else if (Kind == Action::OFK_SYCL) {
-      Archs.insert(StringRef());
-    } else if (Kind == Action::OFK_OpenMP) {
-      // Accept legacy `-march` device arguments for OpenMP.
-      if (auto *Arg = C.getArgsForToolChain(&TC, /*BA=*/{}, Kind)
-                          .getLastArg(options::OPT_march_EQ)) {
-        Archs.insert(Arg->getValue());
-      } else {
-        auto ArchsOrErr = TC.getSystemGPUArchs(Args);
-        if (!ArchsOrErr) {
-          TC.getDriver().Diag(diag::err_drv_undetermined_gpu_arch)
-              << TC.getArchName() << llvm::toString(ArchsOrErr.takeError())
-              << "--offload-arch";
-        } else if (!ArchsOrErr->empty()) {
-          for (auto Arch : *ArchsOrErr)
-            Archs.insert(Args.MakeArgStringRef(Arch));
-        } else {
-          Archs.insert(StringRef());
-        }
-      }
-    }
-  } else if (Archs.empty() && HasSubArch) {
-    // Use the default CPU if we have a subarch in the triple.
-    StringRef CanonicalStr =
-        getCanonicalArchString(C, Args, "", TC.getTriple(), Kind);
-    if (!CanonicalStr.empty())
-      Archs.insert(CanonicalStr);
-  }
-
-  Args.ClaimAllArgs(options::OPT_offload_arch_EQ);
-  Args.ClaimAllArgs(options::OPT_no_offload_arch_EQ);
-
-  SmallVector<StringRef> Sorted(Archs.begin(), Archs.end());
-  llvm::sort(Sorted);
-
-  // Convert to BoundArch, parsing each architecture string once
-  SmallVector<BoundArch> Result;
-  Result.reserve(Sorted.size());
-  for (StringRef Arch : Sorted)
-    Result.push_back(BoundArch(Arch));
-  return Result;
-}
-
-Action *
-Driver::BuildOffloadingActions(Compilation &C, llvm::opt::DerivedArgList &Args,
-                               const InputTy &Input, StringRef CUID,
-                               Action *HostAction,
-                               ActionList *HIPAsmBundleDeviceOut) const {
-  // Don't build offloading actions if explicitly disabled or we do not have a
-  // valid source input.
-  if (offloadHostOnly() || !types::isSrcFile(Input.first))
-    return HostAction;
-
-  bool HIPNoRDC =
-      C.isOffloadingHostKind(Action::OFK_HIP) &&
-      !Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc, false);
-
-  // SYCL defaults to relocatable device code.
-  bool SYCLNoRDC =
-      C.isOffloadingHostKind(Action::OFK_SYCL) &&
-      !Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc,
-                    /*Default=*/true);
-
-  bool HIPRelocatableObj =
-      C.isOffloadingHostKind(Action::OFK_HIP) &&
-      Args.hasFlag(options::OPT_fhip_emit_relocatable,
-                   options::OPT_fno_hip_emit_relocatable, false);
-
-  if (!HIPNoRDC && HIPRelocatableObj)
-    C.getDriver().Diag(diag::err_opt_not_valid_with_opt)
-        << "-fhip-emit-relocatable"
-        << "-fgpu-rdc";
-
-  if (!offloadDeviceOnly() && HIPRelocatableObj)
-    C.getDriver().Diag(diag::err_opt_not_valid_without_opt)
-        << "-fhip-emit-relocatable"
-        << "--offload-device-only";
-
-  // Don't build offloading actions if we do not have a compile action. If
-  // preprocessing only ignore embedding.
-  if (!(isa<CompileJobAction>(HostAction) ||
-        getFinalPhase(Args) == phases::Preprocess))
-    return HostAction;
-
-  bool UsesLLVMOffloading = Args.hasArg(
-      options::OPT_foffload_via_llvm, options::OPT_fno_offload_via_llvm, false);
-
-  ActionList OffloadActions;
-  OffloadAction::DeviceDependences DDeps;
-
-  const Action::OffloadKind OffloadKinds[] = {
-      Action::OFK_OpenMP, Action::OFK_Cuda, Action::OFK_HIP, Action::OFK_SYCL};
-
-  for (Action::OffloadKind Kind : OffloadKinds) {
-    SmallVector<const ToolChain *, 2> ToolChains;
-    ActionList DeviceActions;
-
-    auto TCRange = C.getOffloadToolChains(Kind);
-    for (auto TI = TCRange.first, TE = TCRange.second; TI != TE; ++TI)
-      ToolChains.push_back(TI->second);
-
-    if (ToolChains.empty())
-      continue;
-
-    types::ID InputType = Input.first;
-    const Arg *InputArg = Input.second;
-
-    // The toolchain can be active for unsupported file types.
-    if ((Kind == Action::OFK_Cuda && !types::isCuda(InputType)) ||
-        (Kind == Action::OFK_HIP && !types::isHIP(InputType)))
-      continue;
-
-    // Get the product of all bound architectures and toolchains.
-    SmallVector<std::pair<const ToolChain *, BoundArch>> TCAndArchs;
-    for (const ToolChain *TC : ToolChains) {
-      for (BoundArch Arch : getOffloadArchs(C, C.getArgs(), Kind, *TC)) {
-        TCAndArchs.push_back(std::make_pair(TC, Arch));
-        DeviceActions.push_back(
-            C.MakeAction<InputAction>(*InputArg, InputType, CUID));
-      }
-    }
-
-    if (DeviceActions.empty())
-      return HostAction;
-
-    // FIXME: Do not collapse the host side for Darwin targets with SYCL offload
-    // compilations. The toolchain is not properly initialized for the target.
-    if (isa<CompileJobAction>(HostAction) && Kind == Action::OFK_SYCL &&
-        HostAction->getType() != types::TY_Nothing &&
-        C.getSingleOffloadToolChain<Action::OFK_Host>()
-            ->getTriple()
-            .isOSDarwin())
-      HostAction->setCannotBeCollapsedWithNextDependentAction();
-
-    auto PL = types::getCompilationPhases(*this, Args, InputType);
-
-    for (phases::ID Phase : PL) {
-      if (Phase == phases::Link) {
-        assert(Phase == PL.back() && "linking must be final compilation step.");
-        break;
-      }
-
-      // Assemble actions are not used for the SYCL device side.  Both compile
-      // and backend actions are used to generate IR and textual IR if needed.
-      if (Kind == Action::OFK_SYCL && Phase == phases::Assemble)
-        continue;
-
-      auto *TCAndArch = TCAndArchs.begin();
-      for (Action *&A : DeviceActions) {
-        if (A->getType() == types::TY_Nothing)
-          continue;
-
-        // Propagate the ToolChain so we can use it in ConstructPhaseAction.
-        A->propagateDeviceOffloadInfo(Kind, TCAndArch->second,
-                                      TCAndArch->first);
-        A = ConstructPhaseAction(C, Args, Phase, A, Kind,
-                                 TCAndArch->first->getLTOMode(Args, Kind));
-
-        if (isa<CompileJobAction>(A) && isa<CompileJobAction>(HostAction) &&
-            Kind == Action::OFK_OpenMP &&
-            HostAction->getType() != types::TY_Nothing) {
-          // OpenMP offloading has a dependency on the host compile action to
-          // identify which declarations need to be emitted. This shouldn't be
-          // collapsed with any other actions so we can use it in the device.
-          HostAction->setCannotBeCollapsedWithNextDependentAction();
-          OffloadAction::HostDependence HDep(
-              *HostAction, *C.getSingleOffloadToolChain<Action::OFK_Host>(),
-              TCAndArch->second, Kind);
-          OffloadAction::DeviceDependences DDep;
-          DDep.add(*A, *TCAndArch->first, TCAndArch->second, Kind);
-          A = C.MakeAction<OffloadAction>(HDep, DDep);
-        }
-
-        ++TCAndArch;
-      }
-    }
-
-    // Compiling HIP in device-only non-RDC mode requires linking each action
-    // individually.
-    for (Action *&A : DeviceActions) {
-      auto *OffloadTriple = A->getOffloadingToolChain()
-                                ? &A->getOffloadingToolChain()->getTriple()
-                                : nullptr;
-      bool IsHIPSPV =
-          OffloadTriple && OffloadTriple->isSPIRV() &&
-          (OffloadTriple->getOS() == llvm::Triple::OSType::AMDHSA ||
-           OffloadTriple->getOS() == llvm::Triple::OSType::ChipStar);
-
-      if ((A->getType() != types::TY_Object && !IsHIPSPV &&
-           A->getType() != types::TY_LTO_BC) ||
-          HIPRelocatableObj || !HIPNoRDC || !offloadDeviceOnly())
-        continue;
-      ActionList LinkerInput = {A};
-      A = C.MakeAction<LinkJobAction>(LinkerInput, types::TY_Image);
-    }
-
-    auto *TCAndArch = TCAndArchs.begin();
-    for (Action *A : DeviceActions) {
-      DDeps.add(*A, *TCAndArch->first, TCAndArch->second, Kind);
-      OffloadAction::DeviceDependences DDep;
-      DDep.add(*A, *TCAndArch->first, TCAndArch->second, Kind);
-
-      // The CUDA fatbinary path can include PTX alongside the cubin.
-      // The LLVM offload wrapper path feeds these images through a device
-      // linker first, and clang-nvlink-wrapper does not accept PTX as input.
-      for (Action *Input : A->getInputs())
-        if (!UsesLLVMOffloading && Kind == Action::OFK_Cuda &&
-            A->getType() == types::TY_Object &&
-            !Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc,
-                          false))
-          DDep.add(*Input, *TCAndArch->first, TCAndArch->second, Kind);
-      OffloadActions.push_back(C.MakeAction<OffloadAction>(DDep, A->getType()));
-
-      ++TCAndArch;
-    }
-  }
-
-  // HIP code in device-only non-RDC mode will bundle the output if it invoked
-  // the linker or if the user explicitly requested it.
-  bool ShouldBundleHIP =
-      Args.hasFlag(options::OPT_gpu_bundle_output,
-                   options::OPT_no_gpu_bundle_output, false) ||
-      (!Args.getLastArg(options::OPT_no_gpu_bundle_output) && HIPNoRDC &&
-       offloadDeviceOnly() && llvm::none_of(OffloadActions, [](Action *A) {
-         return A->getType() != types::TY_Image;
-       }));
-
-  // All kinds exit now in device-only mode except for non-RDC mode HIP. If no
-  // device dependences were produced (e.g. an invalid offload architecture was
-  // diagnosed) fall back to the host action instead of an empty offload action.
-  if (offloadDeviceOnly() && !ShouldBundleHIP)
-    return DDeps.getActions().empty()
-               ? HostAction
-               : C.MakeAction<OffloadAction>(DDeps, types::TY_Nothing);
-
-  if (OffloadActions.empty())
-    return HostAction;
-
-  OffloadAction::DeviceDependences DDep;
-  if (!UsesLLVMOffloading && C.isOffloadingHostKind(Action::OFK_Cuda) &&
-      (!Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc, false) ||
-       Args.hasArg(options::OPT_cuda_emit_nvcc_abi))) {
-    // If we are not in RDC-mode or are targeting the NVCC ABI we just emit the
-    // final CUDA fatbinary for each translation unit without any linking.
-    Action *FatbinAction =
-        C.MakeAction<LinkJobAction>(OffloadActions, types::TY_CUDA_FATBIN);
-    DDep.add(*FatbinAction, *C.getSingleOffloadToolChain<Action::OFK_Cuda>(),
-             /*BA=*/{}, Action::OFK_Cuda);
-  } else if (!UsesLLVMOffloading && HIPNoRDC && offloadDeviceOnly()) {
-    // If we are in device-only non-RDC-mode we just emit the final HIP
-    // fatbinary for each translation unit, linking each input individually.
-    Action *FatbinAction =
-        C.MakeAction<LinkJobAction>(OffloadActions, types::TY_HIP_FATBIN);
-    DDep.add(*FatbinAction,
-             *C.getOffloadToolChains<Action::OFK_HIP>().first->second,
-             /*BA=*/{}, Action::OFK_HIP);
-  } else if ((!UsesLLVMOffloading && HIPNoRDC) || SYCLNoRDC) {
-    // Host + device assembly: defer to clang-offload-bundler (see
-    // BuildActions).
-    if (HIPNoRDC && HIPAsmBundleDeviceOut &&
-        shouldBundleHIPAsm(C, Args, C.getDriver())) {
-      for (Action *OA : OffloadActions)
-        HIPAsmBundleDeviceOut->push_back(OA);
-      return HostAction;
-    }
-    // Package all the offloading actions into a single output that can be
-    // embedded in the host and linked.
-    Action *PackagerAction =
-        C.MakeAction<OffloadPackagerJobAction>(OffloadActions, types::TY_Image);
-
-    // For non-RDC compilation, wrap the device binary with linker wrapper
-    // before bundling with host code. Do not bind a specific arch here, as the
-    // packaged binary may contain entries for multiple archs.
-    Action::OffloadKind Kind = SYCLNoRDC ? Action::OFK_SYCL : Action::OFK_HIP;
-    types::ID FatbinType =
-        SYCLNoRDC ? types::TY_SYCL_FATBIN : types::TY_HIP_FATBIN;
-    ActionList AL{PackagerAction};
-    PackagerAction = C.MakeAction<LinkerWrapperJobAction>(AL, FatbinType);
-    DDep.add(*PackagerAction, *C.getOffloadToolChains(Kind).first->second,
-             /*BA=*/{}, Kind);
-  } else {
-    // Package all the offloading actions into a single output that can be
-    // embedded in the host and linked.
-    Action *PackagerAction =
-        C.MakeAction<OffloadPackagerJobAction>(OffloadActions, types::TY_Image);
-    DDep.add(*PackagerAction, *C.getSingleOffloadToolChain<Action::OFK_Host>(),
-             /*BA=*/{}, C.getActiveOffloadKinds());
-  }
-
-  // HIP wants '--offload-device-only' to create a fatbinary by default.
-  if (offloadDeviceOnly())
-    return C.MakeAction<OffloadAction>(DDep, types::TY_Nothing);
-
-  // If we are unable to embed a single device output into the host, we need to
-  // add each device output as a host dependency to ensure they are still built.
-  bool SingleDeviceOutput = !llvm::any_of(OffloadActions, [](Action *A) {
-    return A->getType() == types::TY_Nothing;
-  }) && isa<CompileJobAction>(HostAction);
-  OffloadAction::HostDependence HDep(
-      *HostAction, *C.getSingleOffloadToolChain<Action::OFK_Host>(),
-      /*BA=*/{}, SingleDeviceOutput ? DDep : DDeps);
-  return C.MakeAction<OffloadAction>(HDep, SingleDeviceOutput ? DDep : DDeps);
-}
-
-Action *Driver::ConstructPhaseAction(
-    Compilation &C, const ArgList &Args, phases::ID Phase, Action *Input,
-    Action::OffloadKind TargetDeviceOffloadKind, LTOKind TargetLTOMode) const {
+Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
+                                     phases::ID Phase, Action *Input) const {
   llvm::PrettyStackTraceString CrashInfo("Constructing phase actions");
 
   // Some types skip the assembler phase (e.g., llvm-bc), but we can't
   // encode this in the steps because the intermediate type depends on
   // arguments. Just special case here.
   if (Phase == phases::Assemble && Input->getType() != types::TY_PP_Asm)
-    return Input;
-
-  // Use of --sycl-link will only allow for the link phase to occur. This is
-  // for all input files.
-  if (Args.hasArg(options::OPT_sycl_link) && Phase != phases::Link)
     return Input;
 
   // Build the appropriate action.
@@ -3673,38 +2701,12 @@ Action *Driver::ConstructPhaseAction(
     return C.MakeAction<CompileJobAction>(Input, types::TY_LLVM_BC);
   }
   case phases::Backend: {
-    if (TargetLTOMode != LTOK_None) {
-      bool IsDeviceOffload = TargetDeviceOffloadKind != Action::OFK_None;
-      if (!IsDeviceOffload) {
-        types::ID Output;
-        if (Args.hasArg(options::OPT_S))
-          Output = types::TY_LTO_IR;
-        else
-          Output = types::TY_LTO_BC;
-        return C.MakeAction<BackendJobAction>(Input, Output);
-      }
-      types::ID Output;
-      if (Args.hasArg(options::OPT_emit_llvm)) {
-        Output =
-            Args.hasArg(options::OPT_S) ? types::TY_LLVM_IR : types::TY_LLVM_BC;
-      } else if (Args.hasArg(options::OPT_S) && offloadDeviceOnly() &&
-                 !Args.hasFlag(options::OPT_fgpu_rdc, options::OPT_fno_gpu_rdc,
-                               false)) {
-        // For non-RDC device-only compilations with -S, produce real assembly
-        // since the user explicitly requested assembly output.
-        Output = types::TY_PP_Asm;
-      } else if (Args.hasArg(options::OPT_S)) {
-        Output = types::TY_LTO_IR;
-      } else {
-        Output = types::TY_LTO_BC;
-      }
+    if (C.getDefaultToolChain().getLTOMode(Args) != LTOK_None) {
+      types::ID Output =
+          Args.hasArg(options::OPT_S) ? types::TY_LTO_IR : types::TY_LTO_BC;
       return C.MakeAction<BackendJobAction>(Input, Output);
     }
-    // SYCL device compilations produce IR unless the user explicitly requested
-    // device-only assembly output, in which case emit textual SPIR-V.
-    if (Args.hasArg(options::OPT_emit_llvm) ||
-        (TargetDeviceOffloadKind == Action::OFK_SYCL &&
-         !(offloadDeviceOnly() && Args.hasArg(options::OPT_S)))) {
+    if (Args.hasArg(options::OPT_emit_llvm)) {
       types::ID Output =
           Args.hasArg(options::OPT_S) ? types::TY_LLVM_IR : types::TY_LLVM_BC;
       return C.MakeAction<BackendJobAction>(Input, Output);
@@ -3730,75 +2732,13 @@ Action *Driver::ConstructPhaseAction(
   llvm_unreachable("invalid phase in ConstructPhaseAction");
 }
 
-static bool isOffloadDeviceCC1JobCandidate(Command &Job) {
-  const Action &Source = Job.getSource();
-  if (!isa<CompileJobAction>(Source) && !isa<BackendJobAction>(Source) &&
-      !isa<AssembleJobAction>(Source))
-    return false;
-
-  if (Job.getBoundArch().empty() && !Source.getOffloadingArch().empty())
-    Job.setBoundArch(Source.getOffloadingArch());
-
-  if (Job.getBoundArch().empty())
-    return false;
-
-  if (StringRef(Job.getCreator().getName()) != "clang")
-    return false;
-
-  Action::OffloadKind OKind = Source.getOffloadingDeviceKind();
-  if (OKind != Action::OFK_None && OKind != Action::OFK_Host)
-    return true;
-
-  const llvm::Triple &Triple = Job.getCreator().getToolChain().getTriple();
-  return Triple.isAMDGPU() || Triple.isNVPTX() || Triple.isSPIROrSPIRV();
-}
-
-static std::string getOffloadDeviceCC1ParallelJobGroup(const Command &Job) {
-  const Action &Source = Job.getSource();
-  // This key groups device cc1 jobs that can run in parallel. Jobs may differ
-  // by offload arch, but must have the same offload kind, target triple,
-  // action kind, and output type. For example, HIP compile jobs for gfx900 and
-  // gfx906 can share a group, but HIP and OpenMP jobs cannot.
-  return (Twine(Action::GetOffloadKindName(Source.getOffloadingDeviceKind())) +
-          ":" + Job.getCreator().getToolChain().getTripleString() + ":" +
-          Source.getClassName() + ":" + types::getTypeName(Source.getType()))
-      .str();
-}
-
-static void claimAndDiagnoseOffloadJobs(const Driver &D, const ArgList &Args) {
-  auto OffloadJobs = tools::parseOffloadJobs(Args);
-  if (!OffloadJobs.A)
-    return;
-
-  if (!OffloadJobs.isValid())
-    D.Diag(diag::err_drv_invalid_int_value)
-        << OffloadJobs.A->getAsString(Args) << OffloadJobs.Value;
-
-  OffloadJobs.A->claim();
-}
-
-static void markOffloadDeviceCC1JobsForParallelExecution(Compilation &C) {
-  for (auto &Job : C.getJobs()) {
-    if (!isOffloadDeviceCC1JobCandidate(Job))
-      continue;
-
-    Job.setOffloadDeviceParallelJobGroup(
-        getOffloadDeviceCC1ParallelJobGroup(Job));
-  }
-}
-
 void Driver::BuildJobs(Compilation &C) const {
   llvm::PrettyStackTraceString CrashInfo("Building compilation jobs");
 
   Arg *FinalOutput = C.getArgs().getLastArg(options::OPT_o);
 
   // It is an error to provide a -o option if we are making multiple output
-  // files. There are exceptions:
-  //
-  // OffloadClass of type TY_Nothing: device-only output will place many outputs
-  // into a single offloading action. We should count all inputs to the action
-  // as outputs. Also ignore device-only outputs if we're compiling with
-  // -fsyntax-only.
+  // files.
   if (FinalOutput) {
     unsigned NumOutputs = 0;
     for (const Action *A : C.getActions()) {
@@ -3812,10 +2752,6 @@ void Driver::BuildJobs(Compilation &C) const {
 
       if (A->getType() != types::TY_Nothing)
         ++NumOutputs;
-      else if (A->getKind() == Action::OffloadClass &&
-               A->getType() == types::TY_Nothing &&
-               !C.getArgs().hasArg(options::OPT_fsyntax_only))
-        NumOutputs += A->size();
     }
 
     if (NumOutputs > 1) {
@@ -3855,8 +2791,7 @@ void Driver::BuildJobs(Compilation &C) const {
                        /*AtTopLevel*/ true,
                        /*MultipleArchs*/ ArchNames.size() > 1 ||
                            C.getArgs().hasArgNoClaim(options::OPT_marm64x),
-                       /*LinkingOutput*/ LinkingOutput, CachedResults,
-                       /*TargetDeviceOffloadKind*/ Action::OFK_None);
+                       /*LinkingOutput*/ LinkingOutput, CachedResults);
   }
 
   // If we have more than one job, then disable integrated-cc1 for now. Do this
@@ -3864,10 +2799,6 @@ void Driver::BuildJobs(Compilation &C) const {
   if (C.getJobs().size() > 1 || CCPrintProcessStats)
     for (auto &J : C.getJobs())
       J.InProcess = false;
-
-  markOffloadDeviceCC1JobsForParallelExecution(C);
-  if (C.getActiveOffloadKinds() != Action::OFK_None)
-    claimAndDiagnoseOffloadJobs(*this, C.getArgs());
 
   if (CCPrintProcessStats) {
     C.setPostCallback([=](const Command &Cmd, int Res) {
@@ -4001,56 +2932,16 @@ class ToolSelector final {
   /// The base action this selector refers to.
   const JobAction *BaseAction;
 
-  /// Set to true if the current toolchain refers to host actions.
-  bool IsHostSelector;
-
   /// Set to true if save-temps and embed-bitcode functionalities are active.
   bool SaveTemps;
   bool EmbedBitcode;
 
-  /// Get previous dependent action or null if that does not exist. If
-  /// \a CanBeCollapsed is false, that action must be legal to collapse or
-  /// null will be returned.
-  const JobAction *getPrevDependentAction(const ActionList &Inputs,
-                                          ActionList &SavedOffloadAction,
-                                          bool CanBeCollapsed = true) {
+  /// Get previous dependent action or null if that does not exist.
+  static const JobAction *getPrevDependentAction(const ActionList &Inputs) {
     // An option can be collapsed only if it has a single input.
     if (Inputs.size() != 1)
       return nullptr;
-
-    Action *CurAction = *Inputs.begin();
-    if (CanBeCollapsed &&
-        !CurAction->isCollapsingWithNextDependentActionLegal())
-      return nullptr;
-
-    // If the input action is an offload action. Look through it and save any
-    // offload action that can be dropped in the event of a collapse.
-    if (auto *OA = dyn_cast<OffloadAction>(CurAction)) {
-      // If the dependent action is a device action, we will attempt to collapse
-      // only with other device actions. Otherwise, we would do the same but
-      // with host actions only.
-      if (!IsHostSelector) {
-        if (OA->hasSingleDeviceDependence(/*DoNotConsiderHostActions=*/true)) {
-          CurAction =
-              OA->getSingleDeviceDependence(/*DoNotConsiderHostActions=*/true);
-          if (CanBeCollapsed &&
-              !CurAction->isCollapsingWithNextDependentActionLegal())
-            return nullptr;
-          SavedOffloadAction.push_back(OA);
-          return dyn_cast<JobAction>(CurAction);
-        }
-      } else if (OA->hasHostDependence()) {
-        CurAction = OA->getHostDependence();
-        if (CanBeCollapsed &&
-            !CurAction->isCollapsingWithNextDependentActionLegal())
-          return nullptr;
-        SavedOffloadAction.push_back(OA);
-        return dyn_cast<JobAction>(CurAction);
-      }
-      return nullptr;
-    }
-
-    return dyn_cast<JobAction>(CurAction);
+    return dyn_cast<JobAction>(*Inputs.begin());
   }
 
   /// Return true if an assemble action can be collapsed.
@@ -4065,30 +2956,8 @@ class ToolSelector final {
            !C.getArgs().hasArg(options::OPT_traditional_cpp) && !SaveTemps;
   }
 
-  /// Struct that relates an action with the offload actions that would be
-  /// collapsed with it.
-  struct JobActionInfo final {
-    /// The action this info refers to.
-    const JobAction *JA = nullptr;
-    /// The offload actions we need to take care off if this action is
-    /// collapsed.
-    ActionList SavedOffloadAction;
-  };
-
-  /// Append collapsed offload actions from the give number of elements in the
-  /// action info array.
-  static void AppendCollapsedOffloadAction(ActionList &CollapsedOffloadAction,
-                                           ArrayRef<JobActionInfo> &ActionInfo,
-                                           unsigned ElementNum) {
-    assert(ElementNum <= ActionInfo.size() && "Invalid number of elements.");
-    for (unsigned I = 0; I < ElementNum; ++I)
-      CollapsedOffloadAction.append(ActionInfo[I].SavedOffloadAction.begin(),
-                                    ActionInfo[I].SavedOffloadAction.end());
-  }
-
   /// Functions that attempt to perform the combining. They detect if that is
-  /// legal, and if so they update the inputs \a Inputs and the offload action
-  /// that were collapsed in \a CollapsedOffloadAction. A tool that deals with
+  /// legal, and if so they update the inputs \a Inputs. A tool that deals with
   /// the combined action is returned. If the combining is not legal or if the
   /// tool does not exist, null is returned.
   /// Currently three kinds of collapsing are supported:
@@ -4096,14 +2965,13 @@ class ToolSelector final {
   ///  - Assemble + Backend ;
   ///  - Backend + Compile.
   const Tool *
-  combineAssembleBackendCompile(ArrayRef<JobActionInfo> ActionInfo,
-                                ActionList &Inputs,
-                                ActionList &CollapsedOffloadAction) {
+  combineAssembleBackendCompile(ArrayRef<const JobAction *> ActionInfo,
+                                ActionList &Inputs) {
     if (ActionInfo.size() < 3 || !canCollapseAssembleAction())
       return nullptr;
-    auto *AJ = dyn_cast<AssembleJobAction>(ActionInfo[0].JA);
-    auto *BJ = dyn_cast<BackendJobAction>(ActionInfo[1].JA);
-    auto *CJ = dyn_cast<CompileJobAction>(ActionInfo[2].JA);
+    auto *AJ = dyn_cast<AssembleJobAction>(ActionInfo[0]);
+    auto *BJ = dyn_cast<BackendJobAction>(ActionInfo[1]);
+    auto *CJ = dyn_cast<CompileJobAction>(ActionInfo[2]);
     if (!AJ || !BJ || !CJ)
       return nullptr;
 
@@ -4114,7 +2982,7 @@ class ToolSelector final {
 
     // Can't collapse if we don't have codegen support unless we are
     // emitting LLVM IR.
-    bool OutputIsLLVM = types::isLLVMIR(ActionInfo[0].JA->getType());
+    bool OutputIsLLVM = types::isLLVMIR(ActionInfo[0]->getType());
     if (!T->hasIntegratedBackend() && !(OutputIsLLVM && T->canEmitIR()))
       return nullptr;
 
@@ -4130,17 +2998,14 @@ class ToolSelector final {
       return nullptr;
 
     Inputs = CJ->getInputs();
-    AppendCollapsedOffloadAction(CollapsedOffloadAction, ActionInfo,
-                                 /*NumElements=*/3);
     return T;
   }
-  const Tool *combineAssembleBackend(ArrayRef<JobActionInfo> ActionInfo,
-                                     ActionList &Inputs,
-                                     ActionList &CollapsedOffloadAction) {
+  const Tool *combineAssembleBackend(ArrayRef<const JobAction *> ActionInfo,
+                                     ActionList &Inputs) {
     if (ActionInfo.size() < 2 || !canCollapseAssembleAction())
       return nullptr;
-    auto *AJ = dyn_cast<AssembleJobAction>(ActionInfo[0].JA);
-    auto *BJ = dyn_cast<BackendJobAction>(ActionInfo[1].JA);
+    auto *AJ = dyn_cast<AssembleJobAction>(ActionInfo[0]);
+    auto *BJ = dyn_cast<BackendJobAction>(ActionInfo[1]);
     if (!AJ || !BJ)
       return nullptr;
 
@@ -4153,22 +3018,19 @@ class ToolSelector final {
       return nullptr;
 
     Inputs = BJ->getInputs();
-    AppendCollapsedOffloadAction(CollapsedOffloadAction, ActionInfo,
-                                 /*NumElements=*/2);
     return T;
   }
-  const Tool *combineBackendCompile(ArrayRef<JobActionInfo> ActionInfo,
-                                    ActionList &Inputs,
-                                    ActionList &CollapsedOffloadAction) {
+  const Tool *combineBackendCompile(ArrayRef<const JobAction *> ActionInfo,
+                                    ActionList &Inputs) {
     if (ActionInfo.size() < 2)
       return nullptr;
-    auto *BJ = dyn_cast<BackendJobAction>(ActionInfo[0].JA);
-    auto *CJ = dyn_cast<CompileJobAction>(ActionInfo[1].JA);
+    auto *BJ = dyn_cast<BackendJobAction>(ActionInfo[0]);
+    auto *CJ = dyn_cast<CompileJobAction>(ActionInfo[1]);
     if (!BJ || !CJ)
       return nullptr;
 
-    auto HasBitcodeInput = [](const JobActionInfo &AI) {
-      for (auto &Input : AI.JA->getInputs())
+    auto HasBitcodeInput = [](const JobAction *JA) {
+      for (auto &Input : JA->getInputs())
         if (!types::isLLVMIR(Input->getType()))
           return false;
       return true;
@@ -4190,7 +3052,7 @@ class ToolSelector final {
 
     // Can't collapse if we don't have codegen support unless we are
     // emitting LLVM IR.
-    bool OutputIsLLVM = types::isLLVMIR(ActionInfo[0].JA->getType());
+    bool OutputIsLLVM = types::isLLVMIR(ActionInfo[0]->getType());
     if (!T->hasIntegratedBackend() && !(OutputIsLLVM && T->canEmitIR()))
       return nullptr;
 
@@ -4198,34 +3060,27 @@ class ToolSelector final {
       return nullptr;
 
     Inputs = CJ->getInputs();
-    AppendCollapsedOffloadAction(CollapsedOffloadAction, ActionInfo,
-                                 /*NumElements=*/2);
     return T;
   }
 
   /// Updates the inputs if the obtained tool supports combining with
   /// preprocessor action, and the current input is indeed a preprocessor
-  /// action. If combining results in the collapse of offloading actions, those
-  /// are appended to \a CollapsedOffloadAction.
-  void combineWithPreprocessor(const Tool *T, ActionList &Inputs,
-                               ActionList &CollapsedOffloadAction) {
+  /// action.
+  void combineWithPreprocessor(const Tool *T, ActionList &Inputs) {
     if (!T || !canCollapsePreprocessorAction() || !T->hasIntegratedCPP())
       return;
 
     // Attempt to get a preprocessor action dependence.
-    ActionList PreprocessJobOffloadActions;
     ActionList NewInputs;
     for (Action *A : Inputs) {
-      auto *PJ = getPrevDependentAction({A}, PreprocessJobOffloadActions);
+      auto *PJ = getPrevDependentAction({A});
       if (!PJ || !isa<PreprocessJobAction>(PJ)) {
         NewInputs.push_back(A);
         continue;
       }
 
-      // This is legal to combine. Append any offload action we found and add the
-      // current input to preprocessor inputs.
-      CollapsedOffloadAction.append(PreprocessJobOffloadActions.begin(),
-                                    PreprocessJobOffloadActions.end());
+      // This is legal to combine. Add the current input to preprocessor
+      // inputs.
       NewInputs.append(PJ->input_begin(), PJ->input_end());
     }
     Inputs = NewInputs;
@@ -4237,37 +3092,21 @@ public:
       : TC(TC), C(C), BaseAction(BaseAction), SaveTemps(SaveTemps),
         EmbedBitcode(EmbedBitcode) {
     assert(BaseAction && "Invalid base action.");
-    IsHostSelector = BaseAction->getOffloadingDeviceKind() == Action::OFK_None;
   }
 
   /// Check if a chain of actions can be combined and return the tool that can
   /// handle the combination of actions. The pointer to the current inputs \a
-  /// Inputs and the list of offload actions \a CollapsedOffloadActions
-  /// connected to collapsed actions are updated accordingly. The latter enables
-  /// the caller of the selector to process them afterwards instead of just
-  /// dropping them. If no suitable tool is found, null will be returned.
-  const Tool *getTool(ActionList &Inputs,
-                      ActionList &CollapsedOffloadAction) {
+  /// Inputs is updated accordingly. If no suitable tool is found, null will be
+  /// returned.
+  const Tool *getTool(ActionList &Inputs) {
     //
     // Get the largest chain of actions that we could combine.
     //
 
-    SmallVector<JobActionInfo, 5> ActionChain(1);
-    ActionChain.back().JA = BaseAction;
-    while (ActionChain.back().JA) {
-      const Action *CurAction = ActionChain.back().JA;
-
-      // Grow the chain by one element.
-      ActionChain.resize(ActionChain.size() + 1);
-      JobActionInfo &AI = ActionChain.back();
-
-      // Attempt to fill it with the
-      AI.JA =
-          getPrevDependentAction(CurAction->getInputs(), AI.SavedOffloadAction);
-    }
-
-    // Pop the last action info as it could not be filled.
-    ActionChain.pop_back();
+    SmallVector<const JobAction *, 5> ActionChain(1, BaseAction);
+    while (const JobAction *Prev =
+               getPrevDependentAction(ActionChain.back()->getInputs()))
+      ActionChain.push_back(Prev);
 
     //
     // Attempt to combine actions. If all combining attempts failed, just return
@@ -4275,18 +3114,17 @@ public:
     // action with any preprocessor action it may depend on.
     //
 
-    const Tool *T = combineAssembleBackendCompile(ActionChain, Inputs,
-                                                  CollapsedOffloadAction);
+    const Tool *T = combineAssembleBackendCompile(ActionChain, Inputs);
     if (!T)
-      T = combineAssembleBackend(ActionChain, Inputs, CollapsedOffloadAction);
+      T = combineAssembleBackend(ActionChain, Inputs);
     if (!T)
-      T = combineBackendCompile(ActionChain, Inputs, CollapsedOffloadAction);
+      T = combineBackendCompile(ActionChain, Inputs);
     if (!T) {
       Inputs = BaseAction->getInputs();
       T = TC.SelectTool(*BaseAction);
     }
 
-    combineWithPreprocessor(T, Inputs, CollapsedOffloadAction);
+    combineWithPreprocessor(T, Inputs);
     return T;
   }
 };
@@ -4295,17 +3133,12 @@ public:
 /// Return a string that uniquely identifies the result of a job. The bound arch
 /// is not necessarily represented in the toolchain's triple -- for example,
 /// armv7 and armv7s both map to the same triple -- so we need both in our map.
-/// Also, we need to add the offloading device kind, as the same tool chain can
-/// be used for host and device for some programming models, e.g. OpenMP.
-static std::string GetTriplePlusArchString(const ToolChain *TC, BoundArch BA,
-                                           Action::OffloadKind OffloadKind) {
+static std::string GetTriplePlusArchString(const ToolChain *TC, BoundArch BA) {
   std::string TriplePlusArch = TC->getTriple().normalize();
   if (!BA.empty()) {
     TriplePlusArch += "-";
     TriplePlusArch += BA.ArchName;
   }
-  TriplePlusArch += "-";
-  TriplePlusArch += Action::GetOffloadKindName(OffloadKind);
   return TriplePlusArch;
 }
 
@@ -4313,17 +3146,15 @@ InputInfoList Driver::BuildJobsForAction(
     Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
     std::map<std::pair<const Action *, std::string>, InputInfoList>
-        &CachedResults,
-    Action::OffloadKind TargetDeviceOffloadKind) const {
+        &CachedResults) const {
   std::pair<const Action *, std::string> ActionTC = {
-      A, GetTriplePlusArchString(TC, BA, TargetDeviceOffloadKind)};
+      A, GetTriplePlusArchString(TC, BA)};
   auto CachedResult = CachedResults.find(ActionTC);
   if (CachedResult != CachedResults.end()) {
     return CachedResult->second;
   }
   InputInfoList Result = BuildJobsForActionNoCache(
-      C, A, TC, BA, AtTopLevel, MultipleArchs, LinkingOutput, CachedResults,
-      TargetDeviceOffloadKind);
+      C, A, TC, BA, AtTopLevel, MultipleArchs, LinkingOutput, CachedResults);
   CachedResults[ActionTC] = Result;
   return Result;
 }
@@ -4332,8 +3163,7 @@ InputInfoList Driver::BuildJobsForActionNoCache(
     Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
     std::map<std::pair<const Action *, std::string>, InputInfoList>
-        &CachedResults,
-    Action::OffloadKind TargetDeviceOffloadKind) const {
+        &CachedResults) const {
   llvm::PrettyStackTraceString CrashInfo("Building compilation jobs");
 
   // Track the bound arch for commands constructed in this scope so
@@ -4342,82 +3172,6 @@ InputInfoList Driver::BuildJobsForActionNoCache(
   C.setCurrentBoundArch(BA);
   auto RestoreBoundArch =
       llvm::scope_exit([&] { C.setCurrentBoundArch(SavedBoundArch); });
-
-  InputInfoList OffloadDependencesInputInfo;
-  bool BuildingForOffloadDevice = TargetDeviceOffloadKind != Action::OFK_None;
-  if (const OffloadAction *OA = dyn_cast<OffloadAction>(A)) {
-    // The 'Darwin' toolchain is initialized only when its arguments are
-    // computed. Get the default arguments for OFK_None to ensure that
-    // initialization is performed before processing the offload action.
-    // FIXME: Remove when darwin's toolchain is initialized during construction.
-    C.getArgsForToolChain(TC, BA, Action::OFK_Host);
-
-    // The offload action is expected to be used in four different situations.
-    //
-    // a) Set a toolchain/architecture/kind for a host action:
-    //    Host Action 1 -> OffloadAction -> Host Action 2
-    //
-    // b) Set a toolchain/architecture/kind for a device action;
-    //    Device Action 1 -> OffloadAction -> Device Action 2
-    //
-    // c) Specify a device dependence to a host action;
-    //    Device Action 1  _
-    //                      \
-    //      Host Action 1  ---> OffloadAction -> Host Action 2
-    //
-    // d) Specify a host dependence to a device action.
-    //      Host Action 1  _
-    //                      \
-    //    Device Action 1  ---> OffloadAction -> Device Action 2
-    //
-    // For a) and b), we just return the job generated for the dependences. For
-    // c) and d) we override the current action with the host/device dependence
-    // if the current toolchain is host/device and set the offload dependences
-    // info with the jobs obtained from the device/host dependence(s).
-
-    // If there is a single device option or has no host action, just generate
-    // the job for it.
-    if (OA->hasSingleDeviceDependence() || !OA->hasHostDependence()) {
-      InputInfoList DevA;
-      OA->doOnEachDeviceDependence([&](Action *DepA, const ToolChain *DepTC,
-                                       BoundArch DepBoundArch) {
-        DevA.append(BuildJobsForAction(C, DepA, DepTC, DepBoundArch, AtTopLevel,
-                                       /*MultipleArchs=*/!DepBoundArch.empty(),
-                                       LinkingOutput, CachedResults,
-                                       DepA->getOffloadingDeviceKind()));
-      });
-      return DevA;
-    }
-
-    // If 'Action 2' is host, we generate jobs for the device dependences and
-    // override the current action with the host dependence. Otherwise, we
-    // generate the host dependences and override the action with the device
-    // dependence. The dependences can't therefore be a top-level action.
-    OA->doOnEachDependence(
-        /*IsHostDependence=*/BuildingForOffloadDevice,
-        [&](Action *DepA, const ToolChain *DepTC, BoundArch DepBoundArch) {
-          OffloadDependencesInputInfo.append(BuildJobsForAction(
-              C, DepA, DepTC, DepBoundArch, /*AtTopLevel=*/false,
-              /*MultipleArchs=*/!DepBoundArch.empty(), LinkingOutput,
-              CachedResults, DepA->getOffloadingDeviceKind()));
-        });
-
-    A = BuildingForOffloadDevice
-            ? OA->getSingleDeviceDependence(/*DoNotConsiderHostActions=*/true)
-            : OA->getHostDependence();
-
-    // We may have already built this action as a part of the offloading
-    // toolchain, return the cached input if so.
-    std::pair<const Action *, std::string> ActionTC = {
-        OA->getHostDependence(),
-        GetTriplePlusArchString(TC, BA, TargetDeviceOffloadKind)};
-    auto It = CachedResults.find(ActionTC);
-    if (It != CachedResults.end()) {
-      InputInfoList Inputs = It->second;
-      Inputs.append(OffloadDependencesInputInfo);
-      return Inputs;
-    }
-  }
 
   if (const InputAction *IA = dyn_cast<InputAction>(A)) {
     // FIXME: It would be nice to not claim this here; maybe the old scheme of
@@ -4443,36 +3197,19 @@ InputInfoList Driver::BuildJobsForActionNoCache(
       TC = &C.getDefaultToolChain();
 
     return BuildJobsForAction(C, *BAA->input_begin(), TC, ArchName, AtTopLevel,
-                              MultipleArchs, LinkingOutput, CachedResults,
-                              TargetDeviceOffloadKind);
+                              MultipleArchs, LinkingOutput, CachedResults);
   }
-
 
   ActionList Inputs = A->getInputs();
 
   const JobAction *JA = cast<JobAction>(A);
-  ActionList CollapsedOffloadActions;
 
-  ToolSelector TS(
-      JA, *TC, C, isSaveTempsEnabled(),
-      embedBitcodeInObject() &&
-          !TC->isUsingLTO(C.getArgs(), JA->getOffloadingDeviceKind()));
-  const Tool *T = TS.getTool(Inputs, CollapsedOffloadActions);
+  ToolSelector TS(JA, *TC, C, isSaveTempsEnabled(),
+                  embedBitcodeInObject() && !TC->isUsingLTO(C.getArgs()));
+  const Tool *T = TS.getTool(Inputs);
 
   if (!T)
     return {InputInfo()};
-
-  // If we've collapsed action list that contained OffloadAction we
-  // need to build jobs for host/device-side inputs it may have held.
-  for (const auto *OA : CollapsedOffloadActions)
-    cast<OffloadAction>(OA)->doOnEachDependence(
-        /*IsHostDependence=*/BuildingForOffloadDevice,
-        [&](Action *DepA, const ToolChain *DepTC, BoundArch DepBoundArch) {
-          OffloadDependencesInputInfo.append(BuildJobsForAction(
-              C, DepA, DepTC, DepBoundArch, /*AtTopLevel=*/false,
-              /*MultipleArchs=*/!DepBoundArch.empty(), LinkingOutput,
-              CachedResults, DepA->getOffloadingDeviceKind()));
-        });
 
   // Only use pipes when there is exactly one input.
   InputInfoList InputInfos;
@@ -4482,9 +3219,9 @@ InputInfoList Driver::BuildJobsForActionNoCache(
     // FIXME: Clean this up.
     bool SubJobAtTopLevel =
         AtTopLevel && (isa<DsymutilJobAction>(A) || isa<VerifyJobAction>(A));
-    InputInfos.append(BuildJobsForAction(
-        C, Input, TC, BA, SubJobAtTopLevel, MultipleArchs, LinkingOutput,
-        CachedResults, A->getOffloadingDeviceKind()));
+    InputInfos.append(BuildJobsForAction(C, Input, TC, BA, SubJobAtTopLevel,
+                                         MultipleArchs, LinkingOutput,
+                                         CachedResults));
   }
 
   // Always use the first file input as the base input.
@@ -4501,16 +3238,10 @@ InputInfoList Driver::BuildJobsForActionNoCache(
   if (JA->getType() == types::TY_dSYM)
     BaseInput = InputInfos[0].getFilename();
 
-  // Append outputs of offload device jobs to the input list
-  if (!OffloadDependencesInputInfo.empty())
-    InputInfos.append(OffloadDependencesInputInfo.begin(),
-                      OffloadDependencesInputInfo.end());
-
   // Set the effective triple of the toolchain for the duration of this job.
   llvm::Triple EffectiveTriple;
   const ToolChain &ToolTC = T->getToolChain();
-  const ArgList &Args =
-      C.getArgsForToolChain(TC, BA, A->getOffloadingDeviceKind());
+  const ArgList &Args = C.getArgsForToolChain(TC, BA);
   if (InputInfos.size() != 1) {
     EffectiveTriple =
         llvm::Triple(ToolTC.ComputeEffectiveClangTriple(Args, BA));
@@ -4525,19 +3256,11 @@ InputInfoList Driver::BuildJobsForActionNoCache(
   InputInfo Result;
   if (JA->getType() == types::TY_Nothing)
     Result = {InputInfo(A, BaseInput)};
-  else {
-    // We only have to generate a prefix for the host if this is not a top-level
-    // action.
-    std::string OffloadingPrefix = Action::GetOffloadingFileNamePrefix(
-        A->getOffloadingDeviceKind(), EffectiveTriple.str(),
-        /*CreatePrefixForHost=*/isa<OffloadPackagerJobAction>(A) ||
-            !(A->getOffloadingHostActiveKinds() == Action::OFK_None ||
-              AtTopLevel));
+  else
     Result = InputInfo(A,
                        GetNamedOutputPath(C, *JA, BaseInput, BA, AtTopLevel,
-                                          MultipleArchs, OffloadingPrefix),
+                                          MultipleArchs),
                        BaseInput);
-  }
 
   if (CCCPrintBindings && !CCGenDiagnostics) {
     llvm::errs() << "# \"" << T->getToolChain().getEffectiveTriple().str()
@@ -4557,17 +3280,6 @@ InputInfoList Driver::BuildJobsForActionNoCache(
 const char *Driver::getDefaultImageName() const {
   llvm::Triple Target(llvm::Triple::normalize(TargetTriple));
   return Target.isOSWindows() ? "a.exe" : "a.out";
-}
-
-static bool HasPreprocessOutput(const Action &JA) {
-  if (isa<PreprocessJobAction>(JA))
-    return true;
-  if (isa<OffloadAction>(JA) && isa<PreprocessJobAction>(JA.getInputs()[0]))
-    return true;
-  if (isa<OffloadBundlingJobAction>(JA) &&
-      HasPreprocessOutput(*(JA.getInputs()[0])))
-    return true;
-  return false;
 }
 
 const char *Driver::CreateTempFile(Compilation &C, StringRef Prefix,
@@ -4634,22 +3346,18 @@ static const char *GetModuleOutputPath(Compilation &C, const JobAction &JA,
 
 const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
                                        const char *BaseInput, BoundArch BA,
-                                       bool AtTopLevel, bool MultipleArchs,
-                                       StringRef OffloadingPrefix) const {
-  std::string BoundArchStr = sanitizeTargetIDInFileName(BA.ArchName);
+                                       bool AtTopLevel,
+                                       bool MultipleArchs) const {
+  StringRef BoundArchStr = BA.ArchName;
 
   llvm::PrettyStackTraceString CrashInfo("Computing output path");
 
   auto CreateTempOutputPath = [&](StringRef Prefix) {
     const char *Suffix = types::getTypeTempSuffix(JA.getType());
-    // The non-offloading toolchain on Darwin requires deterministic input
-    // file name for binaries to be deterministic, therefore it needs unique
-    // directory.
+    // The toolchain on Darwin requires deterministic input file name for
+    // binaries to be deterministic, therefore it needs unique directory.
     const llvm::Triple Triple(C.getDriver().getTargetTriple());
-    const bool NeedUniqueDirectory =
-        (JA.getOffloadingDeviceKind() == Action::OFK_None ||
-         JA.getOffloadingDeviceKind() == Action::OFK_Host) &&
-        Triple.isOSDarwin();
+    const bool NeedUniqueDirectory = Triple.isOSDarwin();
     return CreateTempFile(C, Prefix, Suffix, MultipleArchs, BoundArchStr,
                           NeedUniqueDirectory);
   };
@@ -4670,7 +3378,7 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
   }
 
   // Default to writing to stdout?
-  if (AtTopLevel && !CCGenDiagnostics && HasPreprocessOutput(JA)) {
+  if (AtTopLevel && !CCGenDiagnostics && isa<PreprocessJobAction>(JA)) {
     return "-";
   }
 
@@ -4723,23 +3431,10 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
 
   if (JA.getType() == types::TY_Image) {
     SmallString<128> Output(getDefaultImageName());
-    // HIP image for device compilation with -fno-gpu-rdc is per compilation
-    // unit.
-    bool IsHIPNoRDC = JA.getOffloadingDeviceKind() == Action::OFK_HIP &&
-                      !C.getArgs().hasFlag(options::OPT_fgpu_rdc,
-                                           options::OPT_fno_gpu_rdc, false);
-    bool UseOutExtension = IsHIPNoRDC || isa<OffloadPackagerJobAction>(JA);
-    if (UseOutExtension) {
-      Output = BaseName;
-      llvm::sys::path::replace_extension(Output, "");
-    }
-    Output += OffloadingPrefix;
     if (MultipleArchs && !BoundArchStr.empty()) {
       Output += "-";
       Output.append(BoundArchStr);
     }
-    if (UseOutExtension)
-      Output += ".out";
     NamedOutput = C.getArgs().MakeArgString(Output.c_str());
   } else {
     const char *Suffix = types::getTypeTempSuffix(JA.getType());
@@ -4749,7 +3444,6 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
     if (!types::appendSuffixForType(JA.getType()))
       End = BaseName.rfind('.');
     SmallString<128> Suffixed(BaseName.substr(0, End));
-    Suffixed += OffloadingPrefix;
     if (MultipleArchs && !BoundArchStr.empty()) {
       Suffixed += "-";
       Suffixed.append(BoundArchStr);
@@ -4757,27 +3451,10 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
     // When using both -save-temps and -emit-llvm, use a ".tmp.bc" suffix for
     // the unoptimized bitcode so that it does not get overwritten by the ".bc"
     // optimized bitcode output.
-    auto IsAMDRDCInCompilePhase = [](const JobAction &JA,
-                                     const llvm::opt::DerivedArgList &Args) {
-      // The relocatable compilation in HIP and OpenMP implies -emit-llvm.
-      // Similarly, use a ".tmp.bc" suffix for the unoptimized bitcode
-      // (generated in the compile phase.)
-      const ToolChain *TC = JA.getOffloadingToolChain();
-      return isa<CompileJobAction>(JA) &&
-             (JA.getOffloadingDeviceKind() == Action::OFK_HIP ||
-              (JA.getOffloadingDeviceKind() == Action::OFK_OpenMP && TC &&
-               TC->getTriple().isAMDGPU()));
-    };
-
-    // The linker wrapper may not support the input and output files to be the
-    // same one, and without it -save-temps can fail.
-    bool IsLinkerWrapper =
-        JA.getType() == types::TY_Object && isa<LinkerWrapperJobAction>(JA);
     bool IsEmitBitcode = JA.getType() == types::TY_LLVM_BC &&
-                         (C.getArgs().hasArg(options::OPT_emit_llvm) ||
-                          IsAMDRDCInCompilePhase(JA, C.getArgs()));
+                         C.getArgs().hasArg(options::OPT_emit_llvm);
 
-    if (!AtTopLevel && (IsLinkerWrapper || IsEmitBitcode))
+    if (!AtTopLevel && IsEmitBitcode)
       Suffixed += ".tmp";
     Suffixed += '.';
     Suffixed += Suffix;
@@ -5015,14 +3692,6 @@ std::string Driver::GetTemporaryDirectory(StringRef Prefix) const {
   }
 
   return std::string(Path);
-}
-
-const ToolChain &Driver::getOffloadToolChain(
-    const llvm::opt::ArgList &Args, const Action::OffloadKind Kind,
-    const llvm::Triple &Target, const llvm::Triple &AuxTarget) const {
-  // No offload device toolchain is built in: use the normal toolchain for the
-  // target.
-  return getToolChain(Args, Target);
 }
 
 const ToolChain &Driver::getToolChain(const ArgList &Args,

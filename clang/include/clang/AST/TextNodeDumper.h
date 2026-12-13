@@ -189,7 +189,6 @@ public:
 
   void Visit(const OMPClause *C);
 
-  void Visit(const OpenACCClause *C);
 
   void Visit(const BlockDecl::Capture &C);
 
@@ -279,7 +278,6 @@ public:
   void VisitDeclRefExpr(const DeclRefExpr *Node);
   void VisitDependentScopeDeclRefExpr(const DependentScopeDeclRefExpr *Node);
   void VisitDependentTemplateIdExpr(const DependentTemplateIdExpr *Node);
-  void VisitSYCLUniqueStableNameExpr(const SYCLUniqueStableNameExpr *Node);
   void VisitPredefinedExpr(const PredefinedExpr *Node);
   void VisitCharacterLiteral(const CharacterLiteral *Node);
   void VisitIntegerLiteral(const IntegerLiteral *Node);
@@ -417,24 +415,6 @@ public:
   void VisitConceptDecl(const ConceptDecl *D);
   void
   VisitLifetimeExtendedTemporaryDecl(const LifetimeExtendedTemporaryDecl *D);
-  void VisitOpenACCConstructStmt(const OpenACCConstructStmt *S);
-  void VisitOpenACCLoopConstruct(const OpenACCLoopConstruct *S);
-  void VisitOpenACCCombinedConstruct(const OpenACCCombinedConstruct *S);
-  void VisitOpenACCDataConstruct(const OpenACCDataConstruct *S);
-  void VisitOpenACCEnterDataConstruct(const OpenACCEnterDataConstruct *S);
-  void VisitOpenACCExitDataConstruct(const OpenACCExitDataConstruct *S);
-  void VisitOpenACCHostDataConstruct(const OpenACCHostDataConstruct *S);
-  void VisitOpenACCWaitConstruct(const OpenACCWaitConstruct *S);
-  void VisitOpenACCInitConstruct(const OpenACCInitConstruct *S);
-  void VisitOpenACCSetConstruct(const OpenACCSetConstruct *S);
-  void VisitOpenACCShutdownConstruct(const OpenACCShutdownConstruct *S);
-  void VisitOpenACCUpdateConstruct(const OpenACCUpdateConstruct *S);
-  void VisitOpenACCAtomicConstruct(const OpenACCAtomicConstruct *S);
-  void VisitOpenACCCacheConstruct(const OpenACCCacheConstruct *S);
-  void VisitOpenACCAsteriskSizeExpr(const OpenACCAsteriskSizeExpr *S);
-  void VisitOpenACCDeclareDecl(const OpenACCDeclareDecl *D);
-  void VisitOpenACCRoutineDecl(const OpenACCRoutineDecl *D);
-  void VisitOpenACCRoutineDeclAttr(const OpenACCRoutineDeclAttr *A);
   void VisitOMPCaptureKindAttr(const OMPCaptureKindAttr *A);
   void VisitEmbedExpr(const EmbedExpr *S);
   void VisitAtomicExpr(const AtomicExpr *AE);

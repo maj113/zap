@@ -20,7 +20,6 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenACC.h"
 #include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclarationName.h"
@@ -31,14 +30,11 @@
 #include "clang/AST/ExprOpenMP.h"
 #include "clang/AST/LambdaCapture.h"
 #include "clang/AST/NestedNameSpecifier.h"
-#include "clang/AST/OpenACCClause.h"
 #include "clang/AST/OpenMPClause.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtObjC.h"
-#include "clang/AST/StmtOpenACC.h"
 #include "clang/AST/StmtOpenMP.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/TemplateName.h"
 #include "clang/AST/Type.h"
@@ -526,11 +522,6 @@ private:
   bool VisitOMPClauseWithPostUpdate(OMPClauseWithPostUpdate *Node);
 
   bool PostVisitStmt(Stmt *S);
-  bool TraverseOpenACCConstructStmt(OpenACCConstructStmt *S);
-  bool
-  TraverseOpenACCAssociatedStmtConstruct(OpenACCAssociatedStmtConstruct *S);
-  bool VisitOpenACCClauseList(ArrayRef<const OpenACCClause *>);
-  bool VisitOpenACCClause(const OpenACCClause *);
 };
 
 template <typename Derived>
@@ -1933,14 +1924,6 @@ DEF_TRAVERSE_DECL(OMPAllocateDecl, {
     TRY_TO(TraverseOMPClause(C));
 })
 
-DEF_TRAVERSE_DECL(OpenACCDeclareDecl,
-                  { TRY_TO(VisitOpenACCClauseList(D->clauses())); })
-
-DEF_TRAVERSE_DECL(OpenACCRoutineDecl, {
-  TRY_TO(TraverseStmt(D->getFunctionReference()));
-  TRY_TO(VisitOpenACCClauseList(D->clauses()));
-})
-
 // A helper method for TemplateDecl's children.
 template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseTemplateParameterListHelper(
@@ -3016,17 +2999,6 @@ DEF_TRAVERSE_STMT(ObjCBridgedCastExpr, {
 DEF_TRAVERSE_STMT(ObjCAvailabilityCheckExpr, {})
 DEF_TRAVERSE_STMT(ParenExpr, {})
 DEF_TRAVERSE_STMT(ParenListExpr, {})
-DEF_TRAVERSE_STMT(SYCLUniqueStableNameExpr, {
-  TRY_TO(TraverseTypeLoc(S->getTypeSourceInfo()->getTypeLoc()));
-})
-DEF_TRAVERSE_STMT(UnresolvedSYCLKernelCallStmt, {
-  if (getDerived().shouldVisitImplicitCode()) {
-    TRY_TO(TraverseStmt(S->getOriginalStmt()));
-    TRY_TO(TraverseStmt(S->getKernelLaunchIdExpr()));
-    ShouldVisitChildren = false;
-  }
-})
-DEF_TRAVERSE_STMT(OpenACCAsteriskSizeExpr, {})
 DEF_TRAVERSE_STMT(PredefinedExpr, {})
 DEF_TRAVERSE_STMT(ShuffleVectorExpr, {})
 DEF_TRAVERSE_STMT(ConvertVectorExpr, {})
@@ -3059,15 +3031,6 @@ DEF_TRAVERSE_STMT(SEHExceptStmt, {})
 DEF_TRAVERSE_STMT(SEHFinallyStmt, {})
 DEF_TRAVERSE_STMT(SEHLeaveStmt, {})
 DEF_TRAVERSE_STMT(CapturedStmt, { TRY_TO(TraverseDecl(S->getCapturedDecl())); })
-
-DEF_TRAVERSE_STMT(SYCLKernelCallStmt, {
-  if (getDerived().shouldVisitImplicitCode()) {
-    TRY_TO(TraverseStmt(S->getOriginalStmt()));
-    TRY_TO(TraverseStmt(S->getKernelLaunchStmt()));
-    TRY_TO(TraverseDecl(S->getOutlinedFunctionDecl()));
-    ShouldVisitChildren = false;
-  }
-})
 
 DEF_TRAVERSE_STMT(CXXOperatorCallExpr, {})
 DEF_TRAVERSE_STMT(CXXRewrittenBinaryOperator, {
@@ -4276,73 +4239,6 @@ template <typename Derived>
 bool RecursiveASTVisitor<Derived>::VisitOMPXBareClause(OMPXBareClause *C) {
   return true;
 }
-
-template <typename Derived>
-bool RecursiveASTVisitor<Derived>::TraverseOpenACCConstructStmt(
-    OpenACCConstructStmt *C) {
-  TRY_TO(VisitOpenACCClauseList(C->clauses()));
-  return true;
-}
-
-template <typename Derived>
-bool RecursiveASTVisitor<Derived>::TraverseOpenACCAssociatedStmtConstruct(
-    OpenACCAssociatedStmtConstruct *S) {
-  TRY_TO(TraverseOpenACCConstructStmt(S));
-  TRY_TO(TraverseStmt(S->getAssociatedStmt()));
-  return true;
-}
-
-template <typename Derived>
-bool RecursiveASTVisitor<Derived>::VisitOpenACCClause(const OpenACCClause *C) {
-  for (const Stmt *Child : C->children())
-    TRY_TO(TraverseStmt(const_cast<Stmt *>(Child)));
-  return true;
-}
-
-template <typename Derived>
-bool RecursiveASTVisitor<Derived>::VisitOpenACCClauseList(
-    ArrayRef<const OpenACCClause *> Clauses) {
-
-  for (const auto *C : Clauses)
-    TRY_TO(VisitOpenACCClause(C));
-  return true;
-}
-
-DEF_TRAVERSE_STMT(OpenACCComputeConstruct,
-                  { TRY_TO(TraverseOpenACCAssociatedStmtConstruct(S)); })
-DEF_TRAVERSE_STMT(OpenACCLoopConstruct,
-                  { TRY_TO(TraverseOpenACCAssociatedStmtConstruct(S)); })
-DEF_TRAVERSE_STMT(OpenACCCombinedConstruct,
-                  { TRY_TO(TraverseOpenACCAssociatedStmtConstruct(S)); })
-DEF_TRAVERSE_STMT(OpenACCDataConstruct,
-                  { TRY_TO(TraverseOpenACCAssociatedStmtConstruct(S)); })
-DEF_TRAVERSE_STMT(OpenACCEnterDataConstruct,
-                  { TRY_TO(VisitOpenACCClauseList(S->clauses())); })
-DEF_TRAVERSE_STMT(OpenACCExitDataConstruct,
-                  { TRY_TO(VisitOpenACCClauseList(S->clauses())); })
-DEF_TRAVERSE_STMT(OpenACCHostDataConstruct,
-                  { TRY_TO(TraverseOpenACCAssociatedStmtConstruct(S)); })
-DEF_TRAVERSE_STMT(OpenACCWaitConstruct, {
-  if (S->hasDevNumExpr())
-    TRY_TO(TraverseStmt(S->getDevNumExpr()));
-  for (auto *E : S->getQueueIdExprs())
-    TRY_TO(TraverseStmt(E));
-  TRY_TO(VisitOpenACCClauseList(S->clauses()));
-})
-DEF_TRAVERSE_STMT(OpenACCInitConstruct,
-                  { TRY_TO(VisitOpenACCClauseList(S->clauses())); })
-DEF_TRAVERSE_STMT(OpenACCShutdownConstruct,
-                  { TRY_TO(VisitOpenACCClauseList(S->clauses())); })
-DEF_TRAVERSE_STMT(OpenACCSetConstruct,
-                  { TRY_TO(VisitOpenACCClauseList(S->clauses())); })
-DEF_TRAVERSE_STMT(OpenACCUpdateConstruct,
-                  { TRY_TO(VisitOpenACCClauseList(S->clauses())); })
-DEF_TRAVERSE_STMT(OpenACCAtomicConstruct,
-                  { TRY_TO(TraverseOpenACCAssociatedStmtConstruct(S)); })
-DEF_TRAVERSE_STMT(OpenACCCacheConstruct, {
-  for (auto *E : S->getVarList())
-    TRY_TO(TraverseStmt(E));
-})
 
 // FIXME: look at the following tricky-seeming exprs to see if we
 // need to recurse on anything.  These are ones that have methods

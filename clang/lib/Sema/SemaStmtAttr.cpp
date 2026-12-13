@@ -667,11 +667,8 @@ static Attr *ProcessStmtAttribute(Sema &S, Stmt *St, const ParsedAttr &A,
   // Unknown attributes are automatically warned on. Target-specific attributes
   // which do not apply to the current target architecture are treated as
   // though they were unknown attributes.
-  const TargetInfo *Aux = S.Context.getAuxTargetInfo();
   if (A.getKind() == ParsedAttr::UnknownAttribute ||
-      !(A.existsInTarget(S.Context.getTargetInfo()) ||
-        (S.Context.getLangOpts().SYCLIsDevice && Aux &&
-         A.existsInTarget(*Aux)))) {
+      !A.existsInTarget(S.Context.getTargetInfo())) {
     if (A.isRegularKeywordAttribute()) {
       S.Diag(A.getLoc(), diag::err_keyword_not_supported_on_target)
           << A << A.getRange();

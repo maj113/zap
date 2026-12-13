@@ -72,26 +72,9 @@ createInvocation(ArrayRef<const char *> ArgList, CreateInvocationOptions Opts) {
   }
 
   // We expect to get back exactly one command job, if we didn't something
-  // failed. Offload compilation is an exception as it creates multiple jobs. If
-  // that's the case, we proceed with the first job. If caller needs a
-  // particular job, it should be controlled via options (e.g.
-  // --cuda-{host|device}-only for CUDA) passed to the driver.
+  // failed.
   const driver::JobList &Jobs = C->getJobs();
-  bool OffloadCompilation = false;
-  if (Jobs.size() > 1) {
-    for (auto &A : C->getActions()) {
-      // On MacOSX real actions may end up being wrapped in BindArchAction
-      if (isa<driver::BindArchAction>(A))
-        A = *A->input_begin();
-      if (isa<driver::OffloadAction>(A)) {
-        OffloadCompilation = true;
-        break;
-      }
-    }
-  }
-
-  bool PickFirstOfMany = OffloadCompilation || Opts.RecoverOnError;
-  if (Jobs.size() == 0 || (Jobs.size() > 1 && !PickFirstOfMany)) {
+  if (Jobs.size() == 0 || (Jobs.size() > 1 && !Opts.RecoverOnError)) {
     SmallString<256> Msg;
     llvm::raw_svector_ostream OS(Msg);
     Jobs.Print(OS, "; ", true);

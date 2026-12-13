@@ -66,28 +66,6 @@ enum ModuleHeaderMode {
   HeaderMode_System
 };
 
-/// Options for specifying CUID used by CUDA/HIP for uniquely identifying
-/// compilation units.
-class CUIDOptions {
-public:
-  enum class Kind { Hash, Random, Fixed, None, Invalid };
-
-  CUIDOptions() = default;
-  CUIDOptions(llvm::opt::DerivedArgList &Args, const Driver &D);
-
-  // Get the CUID for an input string
-  std::string getCUID(StringRef InputFile,
-                      llvm::opt::DerivedArgList &Args) const;
-
-  bool isEnabled() const {
-    return UseCUID != Kind::None && UseCUID != Kind::Invalid;
-  }
-
-private:
-  Kind UseCUID = Kind::None;
-  StringRef FixedCUID;
-};
-
 /// Driver - Encapsulate logic for constructing compilation processes
 /// from a set of gcc-driver-like command line arguments.
 class Driver {
@@ -113,21 +91,12 @@ class Driver {
     EmbedBitcode
   } BitcodeEmbed;
 
-  enum OffloadMode {
-    OffloadHostDevice,
-    OffloadHost,
-    OffloadDevice,
-  } Offload;
-
   /// Header unit mode set by -fmodule-header={user,system}.
   ModuleHeaderMode CXX20HeaderType;
 
   /// Set if we should process inputs and jobs with C++20 module
   /// interpretation.
   bool ModulesModeCXX20;
-
-  /// Options for CUID
-  CUIDOptions CUIDOpts;
 
 public:
   enum OpenMPRuntimeKind {
@@ -423,20 +392,12 @@ public:
   bool embedBitcodeInObject() const { return (BitcodeEmbed == EmbedBitcode); }
   bool embedBitcodeMarkerOnly() const { return (BitcodeEmbed == EmbedMarker); }
 
-  bool offloadHostOnly() const { return Offload == OffloadHost; }
-  bool offloadDeviceOnly() const { return Offload == OffloadDevice; }
-
   /// Compute the desired OpenMP runtime from the flags provided.
   OpenMPRuntimeKind getOpenMPRuntime(const llvm::opt::ArgList &Args) const;
 
   /// @}
   /// @name Primary Functionality
   /// @{
-
-  /// CreateOffloadingDeviceToolChains - create all the toolchains required to
-  /// support offloading devices given the programming models specified in the
-  /// current compilation. Also, update the host tool chain kind accordingly.
-  void CreateOffloadingDeviceToolChains(Compilation &C, InputList &Inputs);
 
   /// BuildCompilation - Construct a compilation object for a command
   /// line argument vector.
@@ -478,30 +439,6 @@ public:
   /// \param TC - The default host tool chain.
   void BuildUniversalActions(Compilation &C, const ToolChain &TC,
                              const InputList &BAInputs) const;
-
-  /// BuildOffloadingActions - Construct the list of actions to perform for the
-  /// offloading toolchain that will be embedded in the host.
-  ///
-  /// \param C - The compilation that is being built.
-  /// \param Args - The input arguments.
-  /// \param Input - The input type and arguments
-  /// \param CUID - The CUID for \p Input
-  /// \param HostAction - The host action used in the offloading toolchain.
-  /// \param HIPAsmBundleDeviceOut - If non-null, HIP non-RDC \c -S (AMDGCN)
-  /// device actions are appended here and \p HostAction is returned unchanged
-  /// so the caller can emit a bundled \c .s via \c OffloadBundlingJobAction.
-  Action *
-  BuildOffloadingActions(Compilation &C, llvm::opt::DerivedArgList &Args,
-                         const InputTy &Input, StringRef CUID,
-                         Action *HostAction,
-                         ActionList *HIPAsmBundleDeviceOut = nullptr) const;
-
-  /// Returns the set of bound architectures active for this offload kind.
-  /// If there are no bound architctures we return a set containing only the
-  /// empty string.
-  llvm::SmallVector<BoundArch>
-  getOffloadArchs(Compilation &C, const llvm::opt::DerivedArgList &Args,
-                  Action::OffloadKind Kind, const ToolChain &TC) const;
 
   /// Check that the file referenced by Value exists. If it doesn't,
   /// issue a diagnostic and return false.
@@ -626,19 +563,16 @@ public:
   /// like -fsyntax-only or --analyze.
   Action *ConstructPhaseAction(
       Compilation &C, const llvm::opt::ArgList &Args, phases::ID Phase,
-      Action *Input,
-      Action::OffloadKind TargetDeviceOffloadKind = Action::OFK_None,
-      LTOKind TargetLTOMode = LTOK_None) const;
+      Action *Input) const;
 
   /// BuildJobsForAction - Construct the jobs to perform for the action \p A and
   /// return an InputInfo for the result of running \p A.  Will only construct
-  /// jobs for a given (Action, ToolChain, BoundArch, DeviceKind) tuple once.
+  /// jobs for a given (Action, ToolChain, BoundArch) tuple once.
   InputInfoList BuildJobsForAction(
       Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
       bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
       std::map<std::pair<const Action *, std::string>, InputInfoList>
-          &CachedResults,
-      Action::OffloadKind TargetDeviceOffloadKind) const;
+          &CachedResults) const;
 
   /// Returns the default name for linked images (e.g., "a.out").
   const char *getDefaultImageName() const;
@@ -668,11 +602,9 @@ public:
   /// \param BA - The bound architecture.
   /// \param AtTopLevel - Whether this is a "top-level" action.
   /// \param MultipleArchs - Whether multiple -arch options were supplied.
-  /// \param NormalizedTriple - The normalized triple of the relevant target.
   const char *GetNamedOutputPath(Compilation &C, const JobAction &JA,
                                  const char *BaseInput, BoundArch BA,
-                                 bool AtTopLevel, bool MultipleArchs,
-                                 StringRef NormalizedTriple) const;
+                                 bool AtTopLevel, bool MultipleArchs) const;
 
   /// GetTemporaryPath - Return the pathname of a temporary file to use
   /// as part of compilation; the file will have the given prefix and suffix.
@@ -696,9 +628,6 @@ public:
 
   /// Get the mode for handling headers as set by fmodule-header{=}.
   ModuleHeaderMode getModuleHeaderMode() const { return CXX20HeaderType; }
-
-  /// Get the CUID option.
-  const CUIDOptions &getCUIDOpts() const { return CUIDOpts; }
 
 private:
 
@@ -731,15 +660,6 @@ private:
   const ToolChain &getToolChain(const llvm::opt::ArgList &Args,
                                 const llvm::Triple &Target) const;
 
-  /// Retrieves a ToolChain for a particular \p Target triple for offloading.
-  ///
-  /// Will cache ToolChains for the life of the driver object, and create them
-  /// on-demand.
-  const ToolChain &getOffloadToolChain(const llvm::opt::ArgList &Args,
-                                       const Action::OffloadKind Kind,
-                                       const llvm::Triple &Target,
-                                       const llvm::Triple &AuxTarget) const;
-
   /// Get bitmasks for which option flags to include and exclude.
   llvm::opt::Visibility getOptionVisibilityMask() const;
 
@@ -750,8 +670,7 @@ private:
       Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
       bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
       std::map<std::pair<const Action *, std::string>, InputInfoList>
-          &CachedResults,
-      Action::OffloadKind TargetDeviceOffloadKind) const;
+          &CachedResults) const;
 
   /// Return the typical executable name for the specified driver \p Mode.
   static const char *getExecutableForDriverMode(DriverMode Mode);

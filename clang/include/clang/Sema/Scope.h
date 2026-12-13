@@ -151,15 +151,6 @@ public:
     /// template scope in between), the outer scope does not increase the
     /// depth of recursion.
     LambdaScope = 0x8000000,
-    /// This is the scope of an OpenACC Compute Construct, which restricts
-    /// jumping into/out of it. We also use this to represent 'combined'
-    /// constructs, since they have the same behavior.
-    OpenACCComputeConstructScope = 0x10000000,
-
-    /// This is the scope of an OpenACC Loop/Combined construct, which is used
-    /// to determine whether a 'cache' construct variable reference is legal.
-    OpenACCLoopConstructScope = 0x20000000,
-
     /// This is a scope of type alias declaration.
     TypeAliasScope = 0x40000000,
 
@@ -543,36 +534,6 @@ public:
   /// order clause which specifies concurrent scope.
   bool isOpenMPOrderClauseScope() const {
     return getFlags() & Scope::OpenMPOrderClauseScope;
-  }
-
-  /// Determine whether this scope is the statement associated with an OpenACC
-  /// Compute construct directive.
-  bool isOpenACCComputeConstructScope() const {
-    return getFlags() & Scope::OpenACCComputeConstructScope;
-  }
-
-  bool isOpenACCLoopConstructScope() const {
-    return getFlags() & Scope::OpenACCLoopConstructScope;
-  }
-
-  /// Determine if this scope (or its parents) are a compute construct. If the
-  /// argument is provided, the search will stop at any of the specified scopes.
-  /// Otherwise, it will stop only at the normal 'no longer search' scopes.
-  bool isInOpenACCComputeConstructScope(ScopeFlags Flags = NoScope) const {
-    for (const Scope *S = this; S; S = S->getParent()) {
-      if (S->isOpenACCComputeConstructScope())
-        return true;
-
-      if (S->getFlags() & Flags)
-        return false;
-
-      else if (S->getFlags() &
-               (Scope::FnScope | Scope::ClassScope | Scope::BlockScope |
-                Scope::TemplateParamScope | Scope::FunctionPrototypeScope |
-                Scope::AtCatchScope | Scope::ObjCMethodScope))
-        return false;
-    }
-    return false;
   }
 
   /// Determine whether this scope is a while/do/for statement, which can have

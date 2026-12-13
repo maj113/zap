@@ -33,7 +33,6 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtOpenMP.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
@@ -556,13 +555,6 @@ void ASTStmtReader::VisitCXXReflectExpr(CXXReflectExpr *E) {
   }
 }
 
-void ASTStmtReader::VisitSYCLKernelCallStmt(SYCLKernelCallStmt *S) {
-  VisitStmt(S);
-  S->setOriginalStmt(cast<CompoundStmt>(Record.readSubStmt()));
-  S->setKernelLaunchStmt(cast<Stmt>(Record.readSubStmt()));
-  S->setOutlinedFunctionDecl(readDeclAs<OutlinedFunctionDecl>());
-}
-
 void ASTStmtReader::VisitExpr(Expr *E) {
   VisitStmt(E);
   CurrentUnpackingBits.emplace(Record.readInt());
@@ -608,29 +600,6 @@ void ASTStmtReader::VisitConstantExpr(ConstantExpr *E) {
   }
 
   E->setSubExpr(Record.readSubExpr());
-}
-
-void ASTStmtReader::VisitOpenACCAsteriskSizeExpr(OpenACCAsteriskSizeExpr *E) {
-  VisitExpr(E);
-  E->setAsteriskLocation(readSourceLocation());
-}
-
-void ASTStmtReader::VisitSYCLUniqueStableNameExpr(SYCLUniqueStableNameExpr *E) {
-  VisitExpr(E);
-
-  E->setLocation(readSourceLocation());
-  E->setLParenLocation(readSourceLocation());
-  E->setRParenLocation(readSourceLocation());
-
-  E->setTypeSourceInfo(Record.readTypeSourceInfo());
-}
-
-void ASTStmtReader::VisitUnresolvedSYCLKernelCallStmt(
-    UnresolvedSYCLKernelCallStmt *S) {
-  VisitStmt(S);
-
-  S->setOriginalStmt(cast<CompoundStmt>(Record.readSubStmt()));
-  S->setKernelLaunchIdExpr(Record.readExpr());
 }
 
 void ASTStmtReader::VisitPredefinedExpr(PredefinedExpr *E) {
@@ -2964,113 +2933,6 @@ void ASTStmtReader::VisitOMPTargetParallelGenericLoopDirective(
 }
 
 //===----------------------------------------------------------------------===//
-// OpenACC Constructs/Directives.
-//===----------------------------------------------------------------------===//
-void ASTStmtReader::VisitOpenACCConstructStmt(OpenACCConstructStmt *S) {
-  (void)Record.readInt();
-  S->Kind = Record.readEnum<OpenACCDirectiveKind>();
-  S->Range = Record.readSourceRange();
-  S->DirectiveLoc = Record.readSourceLocation();
-  Record.readOpenACCClauseList(S->Clauses);
-}
-
-void ASTStmtReader::VisitOpenACCAssociatedStmtConstruct(
-    OpenACCAssociatedStmtConstruct *S) {
-  VisitOpenACCConstructStmt(S);
-  S->setAssociatedStmt(Record.readSubStmt());
-}
-
-void ASTStmtReader::VisitOpenACCComputeConstruct(OpenACCComputeConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-}
-
-void ASTStmtReader::VisitOpenACCLoopConstruct(OpenACCLoopConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-  S->ParentComputeConstructKind = Record.readEnum<OpenACCDirectiveKind>();
-}
-
-void ASTStmtReader::VisitOpenACCCombinedConstruct(OpenACCCombinedConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-}
-
-void ASTStmtReader::VisitOpenACCDataConstruct(OpenACCDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-}
-
-void ASTStmtReader::VisitOpenACCEnterDataConstruct(
-    OpenACCEnterDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-}
-
-void ASTStmtReader::VisitOpenACCExitDataConstruct(OpenACCExitDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-}
-
-void ASTStmtReader::VisitOpenACCInitConstruct(OpenACCInitConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-}
-
-void ASTStmtReader::VisitOpenACCShutdownConstruct(OpenACCShutdownConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-}
-
-void ASTStmtReader::VisitOpenACCSetConstruct(OpenACCSetConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-}
-
-void ASTStmtReader::VisitOpenACCUpdateConstruct(OpenACCUpdateConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-}
-
-void ASTStmtReader::VisitOpenACCHostDataConstruct(OpenACCHostDataConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCAssociatedStmtConstruct(S);
-}
-
-void ASTStmtReader::VisitOpenACCWaitConstruct(OpenACCWaitConstruct *S) {
-  VisitStmt(S);
-  // Consume the count of Expressions.
-  (void)Record.readInt();
-  VisitOpenACCConstructStmt(S);
-  S->LParenLoc = Record.readSourceLocation();
-  S->RParenLoc = Record.readSourceLocation();
-  S->QueuesLoc = Record.readSourceLocation();
-
-  for (unsigned I = 0; I < S->NumExprs; ++I) {
-    S->getExprPtr()[I] = cast_if_present<Expr>(Record.readSubStmt());
-    assert((I == 0 || S->getExprPtr()[I] != nullptr) &&
-           "Only first expression should be null");
-  }
-}
-
-void ASTStmtReader::VisitOpenACCCacheConstruct(OpenACCCacheConstruct *S) {
-  VisitStmt(S);
-  (void)Record.readInt();
-  VisitOpenACCConstructStmt(S);
-  S->ParensLoc = Record.readSourceRange();
-  S->ReadOnlyLoc = Record.readSourceLocation();
-  for (unsigned I = 0; I < S->NumVars; ++I)
-    S->getVarList()[I] = cast<Expr>(Record.readSubStmt());
-}
-
-void ASTStmtReader::VisitOpenACCAtomicConstruct(OpenACCAtomicConstruct *S) {
-  VisitStmt(S);
-  VisitOpenACCConstructStmt(S);
-  S->AtomicKind = Record.readEnum<OpenACCAtomicKind>();
-  S->setAssociatedStmt(Record.readSubStmt());
-}
-
-//===----------------------------------------------------------------------===//
 // ASTReader Implementation
 //===----------------------------------------------------------------------===//
 
@@ -3268,26 +3130,10 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
           Context, Record[ASTStmtReader::NumStmtFields]);
       break;
 
-    case STMT_SYCLKERNELCALL:
-      S = new (Context) SYCLKernelCallStmt(Empty);
-      break;
-
     case EXPR_CONSTANT:
       S = ConstantExpr::CreateEmpty(
           Context, static_cast<ConstantResultStorageKind>(
                        /*StorageKind=*/Record[ASTStmtReader::NumExprFields]));
-      break;
-
-    case EXPR_SYCL_UNIQUE_STABLE_NAME:
-      S = SYCLUniqueStableNameExpr::CreateEmpty(Context);
-      break;
-
-    case STMT_UNRESOLVED_SYCL_KERNEL_CALL:
-      S = UnresolvedSYCLKernelCallStmt::CreateEmpty(Context);
-      break;
-
-    case EXPR_OPENACC_ASTERISK_SIZE:
-      S = OpenACCAsteriskSizeExpr::CreateEmpty(Context);
       break;
 
     case EXPR_PREDEFINED:
@@ -4590,77 +4436,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
       S = new (Context) CXXExpansionSelectExpr(Empty);
       break;
 
-    case STMT_OPENACC_COMPUTE_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCComputeConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_LOOP_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCLoopConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_COMBINED_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCCombinedConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_DATA_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCDataConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_ENTER_DATA_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCEnterDataConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_EXIT_DATA_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCExitDataConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_HOST_DATA_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCHostDataConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_WAIT_CONSTRUCT: {
-      unsigned NumExprs = Record[ASTStmtReader::NumStmtFields];
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields + 1];
-      S = OpenACCWaitConstruct::CreateEmpty(Context, NumExprs, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_CACHE_CONSTRUCT: {
-      unsigned NumVars = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCCacheConstruct::CreateEmpty(Context, NumVars);
-      break;
-    }
-    case STMT_OPENACC_INIT_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCInitConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_SHUTDOWN_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCShutdownConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_SET_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCSetConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_UPDATE_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCUpdateConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
-    case STMT_OPENACC_ATOMIC_CONSTRUCT: {
-      unsigned NumClauses = Record[ASTStmtReader::NumStmtFields];
-      S = OpenACCAtomicConstruct::CreateEmpty(Context, NumClauses);
-      break;
-    }
     case EXPR_REQUIRES: {
       unsigned numLocalParameters = Record[ASTStmtReader::NumExprFields];
       unsigned numRequirement = Record[ASTStmtReader::NumExprFields + 1];

@@ -19,7 +19,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/Stmt.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/DiagnosticSema.h"
@@ -101,7 +100,6 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
   case Stmt::SEHExceptStmtClass:
   case Stmt::SEHFinallyStmtClass:
   case Stmt::MSDependentExistsStmtClass:
-  case Stmt::UnresolvedSYCLKernelCallStmtClass:
     llvm_unreachable("invalid statement class to emit generically");
   case Stmt::NullStmtClass:
   case Stmt::CompoundStmtClass:
@@ -115,7 +113,6 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
   case Stmt::CaseStmtClass:
   case Stmt::DeferStmtClass:
   case Stmt::SEHLeaveStmtClass:
-  case Stmt::SYCLKernelCallStmtClass:
     llvm_unreachable("should have emitted these statements as simple");
 
 #define STMT(Type, Base)
@@ -474,48 +471,6 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
   case Stmt::OMPAssumeDirectiveClass:
     EmitOMPAssumeDirective(cast<OMPAssumeDirective>(*S));
     break;
-  case Stmt::OpenACCComputeConstructClass:
-    EmitOpenACCComputeConstruct(cast<OpenACCComputeConstruct>(*S));
-    break;
-  case Stmt::OpenACCLoopConstructClass:
-    EmitOpenACCLoopConstruct(cast<OpenACCLoopConstruct>(*S));
-    break;
-  case Stmt::OpenACCCombinedConstructClass:
-    EmitOpenACCCombinedConstruct(cast<OpenACCCombinedConstruct>(*S));
-    break;
-  case Stmt::OpenACCDataConstructClass:
-    EmitOpenACCDataConstruct(cast<OpenACCDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCEnterDataConstructClass:
-    EmitOpenACCEnterDataConstruct(cast<OpenACCEnterDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCExitDataConstructClass:
-    EmitOpenACCExitDataConstruct(cast<OpenACCExitDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCHostDataConstructClass:
-    EmitOpenACCHostDataConstruct(cast<OpenACCHostDataConstruct>(*S));
-    break;
-  case Stmt::OpenACCWaitConstructClass:
-    EmitOpenACCWaitConstruct(cast<OpenACCWaitConstruct>(*S));
-    break;
-  case Stmt::OpenACCInitConstructClass:
-    EmitOpenACCInitConstruct(cast<OpenACCInitConstruct>(*S));
-    break;
-  case Stmt::OpenACCShutdownConstructClass:
-    EmitOpenACCShutdownConstruct(cast<OpenACCShutdownConstruct>(*S));
-    break;
-  case Stmt::OpenACCSetConstructClass:
-    EmitOpenACCSetConstruct(cast<OpenACCSetConstruct>(*S));
-    break;
-  case Stmt::OpenACCUpdateConstructClass:
-    EmitOpenACCUpdateConstruct(cast<OpenACCUpdateConstruct>(*S));
-    break;
-  case Stmt::OpenACCAtomicConstructClass:
-    EmitOpenACCAtomicConstruct(cast<OpenACCAtomicConstruct>(*S));
-    break;
-  case Stmt::OpenACCCacheConstructClass:
-    EmitOpenACCCacheConstruct(cast<OpenACCCacheConstruct>(*S));
-    break;
   }
 }
 
@@ -558,9 +513,6 @@ bool CodeGenFunction::EmitSimpleStmt(const Stmt *S,
     break;
   case Stmt::SEHLeaveStmtClass:
     EmitSEHLeaveStmt(cast<SEHLeaveStmt>(*S));
-    break;
-  case Stmt::SYCLKernelCallStmtClass:
-    EmitSYCLKernelCallStmt(cast<SYCLKernelCallStmt>(*S));
     break;
   }
   return true;

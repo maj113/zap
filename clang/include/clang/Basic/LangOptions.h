@@ -162,15 +162,6 @@ public:
     MSVC2022_9 = 1939,
   };
 
-  enum SYCLMajorVersion {
-    SYCL_None,
-    SYCL_2017,
-    SYCL_2020,
-    // The "default" SYCL version to be used when none is specified on the
-    // frontend command line.
-    SYCL_Default = SYCL_2020
-  };
-
   /// Clang versions with different platform ABI conformance.
   enum class ClangABI {
 #define ABI_VER_MAJOR_MINOR(Major, Minor) Ver##Major##_##Minor,
@@ -668,7 +659,6 @@ public:
   /// memory are undefined.
   bool threadPrivateMemoryAtomicsAreUndefined() const {
     // Should be false for OpenMP.
-    // TODO: Should this be true for SYCL?
     return OpenCL || CUDA;
   }
 
@@ -724,8 +714,6 @@ public:
            SignReturnAddressHardeningKind::None;
   }
 
-  bool isSYCL() const { return SYCLIsDevice || SYCLIsHost; }
-
   bool hasDefaultVisibilityExportMapping() const {
     return getDefaultVisibilityExportMapping() !=
            DefaultVisiblityExportMapping::None;
@@ -778,7 +766,7 @@ public:
 
   /// True when compiling for an offloading target device.
   bool isTargetDevice() const {
-    return OpenMPIsTargetDevice || CUDAIsDevice || SYCLIsDevice;
+    return OpenMPIsTargetDevice || CUDAIsDevice;
   }
 
   /// Return the OpenMP version.

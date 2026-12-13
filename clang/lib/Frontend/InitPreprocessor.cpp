@@ -526,18 +526,10 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
       Builder.defineMacro("__FAST_RELAXED_MATH__");
   }
 
-  if (LangOpts.SYCLIsDevice || LangOpts.SYCLIsHost) {
-    // SYCL Version is set to a value when building SYCL applications
-    if (LangOpts.getSYCLVersion() == LangOptions::SYCL_2017)
-      Builder.defineMacro("CL_SYCL_LANGUAGE_VERSION", "121");
-    else if (LangOpts.getSYCLVersion() == LangOptions::SYCL_2020)
-      Builder.defineMacro("SYCL_LANGUAGE_VERSION", "202012L");
-  }
-
   // Not "standard" per se, but available even with the -undef flag.
   if (LangOpts.AsmPreprocessor)
     Builder.defineMacro("__ASSEMBLER__");
-  if ((LangOpts.CUDA || LangOpts.isSYCL()) && LangOpts.GPURelocatableDeviceCode)
+  if (LangOpts.CUDA && LangOpts.GPURelocatableDeviceCode)
     Builder.defineMacro("__CLANG_RDC__");
   if (LangOpts.CUDA) {
     if (!LangOpts.HIP)
@@ -579,9 +571,6 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
       Builder.defineMacro("HIP_API_PER_THREAD_DEFAULT_STREAM");
     }
   }
-
-  if (LangOpts.OpenACC)
-    Builder.defineMacro("_OPENACC", "202506");
 }
 
 /// Initialize the predefined C++ language feature test macros defined in
@@ -1450,12 +1439,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   // informs the proper CUDA/HIP headers of this choice.
   if (LangOpts.GPUDeviceApproxTranscendentals)
     Builder.defineMacro("__CLANG_GPU_APPROX_TRANSCENDENTALS__");
-
-  // Define a macro indicating that the source file is being compiled with a
-  // SYCL device compiler which doesn't produce host binary.
-  if (LangOpts.SYCLIsDevice) {
-    Builder.defineMacro("__SYCL_DEVICE_ONLY__", "1");
-  }
 
   // OpenCL definitions.
   if (LangOpts.OpenCL) {

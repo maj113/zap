@@ -347,8 +347,6 @@ def MicrosoftExt : LangOpt<"MicrosoftExt">;
 def Borland : LangOpt<"Borland">;
 def CUDA : LangOpt<"CUDA">;
 def HIP : LangOpt<"HIP">;
-def SYCLHost : LangOpt<"SYCLIsHost">;
-def SYCLDevice : LangOpt<"SYCLIsDevice">;
 def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
 def OpenCL : LangOpt<"OpenCL">;
@@ -1466,12 +1464,6 @@ def CUDAShared : InheritableAttr {
 }
 def : MutualExclusions<[CUDAConstant, CUDAShared, HIPManaged]>;
 
-def SYCLKernel : InheritableAttr {
-  let Spellings = [Clang<"sycl_kernel">];
-  let Subjects = SubjectList<[FunctionTmpl]>;
-  let LangOpts = [SYCLDevice];
-}
-
 def DeviceKernel : InheritableAttr {
   let Spellings = [Clang<"device_kernel">,
                    Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">,
@@ -1508,37 +1500,6 @@ def DeviceKernel : InheritableAttr {
       return isOpenCLSpelling(*A);
     }
 }];
-}
-
-def SYCLExternal : InheritableAttr {
-  let Spellings = [CXX11<"clang", "sycl_external">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLKernelEntryPoint : InheritableAttr {
-  let Spellings = [CXX11<"clang", "sycl_kernel_entry_point">];
-  let Args = [
-    // KernelName is required and specifies the kernel name type.
-    TypeArgument<"KernelName">,
-    // InvalidAttr is a fake argument used to track whether the
-    // semantic requirements of the attribute have been satisified.
-    // A fake argument is used to enable serialization support.
-    DefaultBoolArgument<"Invalid", /*default=*/0, /*fake=*/1>
-  ];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let TemplateDependent = 1;
-  let LangOpts = [SYCLHost, SYCLDevice];
-  let AdditionalMembers = [{
-    void setInvalidAttr() { invalid = true; }
-    bool isInvalidAttr() const { return invalid; }
-  }];
-}
-
-def SYCLSpecialClass: InheritableAttr {
-  let Spellings = [Clang<"sycl_special_class">];
-  let Subjects = SubjectList<[CXXRecord]>;
-  let LangOpts = [SYCLDevice];
 }
 
 def C11NoReturn : InheritableAttr {
@@ -1632,31 +1593,6 @@ def OpenCLConstantAddressSpace : TypeAttr {
 def OpenCLGenericAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__generic">, CustomKeyword<"generic">,
                    Clang<"opencl_generic">];
-}
-
-def SYCLPrivateAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_private">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLGlobalAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_global">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLLocalAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_local">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLConstantAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_constant">];
-  let LangOpts = [SYCLHost, SYCLDevice];
-}
-
-def SYCLGenericAddressSpace : TypeAttr {
-  let Spellings = [CXX11<"clang", "sycl_generic">];
-  let LangOpts = [SYCLHost, SYCLDevice];
 }
 
 def OpenCLNoSVM : Attr {
@@ -4601,33 +4537,6 @@ def Atomic : StmtAttr {
                                     "ignore_denormal_mode", "no_ignore_denormal_mode"]>];
   let Subjects = SubjectList<[CompoundStmt], ErrorDiag, "compound statements">;
   let StrictEnumParameters = 1;
-}
-
-def OpenACCRoutineAnnot : InheritableAttr {
-  // This attribute is used to mark that a function is targeted by a `routine`
-  // directive with a name for the purposes of checking the declaration later.
-  // We don't really need a link back to the declaration, as location is
-  // sufficient.
-  // We abuse the source locations on this a little, since we need two locations
-  // for various diagnostic purposes.  The 'begin' location is the location of
-  // the Routine directive. We are using the 'end' location for any 'bind'
-  // clauses, since this is needed for a diagnostic.
-  let Spellings = [];
-  let Subjects = SubjectList<[Function]>;
-}
-
-def OpenACCRoutineDecl :InheritableAttr {
-  // This attribute represents the 'routine' directive when spelled without a
-  // 'name'.
-  let Spellings = [Pragma<"acc", "routine">];
-  let Subjects = SubjectList<[Function]>;
-  let SemaHandler = 0;
-  let HasCustomParsing = 1;
-  let HasCustomSerialization = 1;
-  let AdditionalMembers = [{
-    llvm::SmallVector<const OpenACCClause *> Clauses;
-    void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const;
-  }];
 }
 
 def NonString : InheritableAttr {

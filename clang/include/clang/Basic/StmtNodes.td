@@ -23,8 +23,6 @@ def SwitchCase : StmtNode<Stmt, 1>;
 def CaseStmt : StmtNode<SwitchCase>;
 def DefaultStmt : StmtNode<SwitchCase>;
 def CapturedStmt : StmtNode<Stmt>;
-def SYCLKernelCallStmt : StmtNode<Stmt>;
-def UnresolvedSYCLKernelCallStmt : StmtNode<Stmt>;
 
 // Break/continue.
 def LoopControlStmt : StmtNode<Stmt, 1>;
@@ -68,7 +66,6 @@ def CXXExpansionStmtInstantiation
 // Expressions
 def Expr : StmtNode<ValueStmt, 1>;
 def PredefinedExpr : StmtNode<Expr>;
-def SYCLUniqueStableNameExpr : StmtNode<Expr>;
 def DeclRefExpr : StmtNode<Expr>;
 def IntegerLiteral : StmtNode<Expr>;
 def FixedPointLiteral : StmtNode<Expr>;
@@ -328,25 +325,3 @@ def OMPParallelGenericLoopDirective : StmtNode<OMPLoopDirective>;
 def OMPTargetParallelGenericLoopDirective : StmtNode<OMPLoopDirective>;
 def OMPAssumeDirective : StmtNode<OMPExecutableDirective>;
 def OMPErrorDirective : StmtNode<OMPExecutableDirective>;
-
-// OpenACC Constructs.
-def OpenACCConstructStmt : StmtNode<Stmt, /*abstract=*/1>;
-def OpenACCAssociatedStmtConstruct
-    : StmtNode<OpenACCConstructStmt, /*abstract=*/1>;
-def OpenACCComputeConstruct : StmtNode<OpenACCAssociatedStmtConstruct>;
-def OpenACCLoopConstruct : StmtNode<OpenACCAssociatedStmtConstruct>;
-def OpenACCCombinedConstruct : StmtNode<OpenACCAssociatedStmtConstruct>;
-def OpenACCDataConstruct : StmtNode<OpenACCAssociatedStmtConstruct>;
-def OpenACCEnterDataConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCExitDataConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCHostDataConstruct : StmtNode<OpenACCAssociatedStmtConstruct>;
-def OpenACCWaitConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCInitConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCShutdownConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCSetConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCUpdateConstruct : StmtNode<OpenACCConstructStmt>;
-def OpenACCAtomicConstruct : StmtNode<OpenACCAssociatedStmtConstruct>;
-def OpenACCCacheConstruct : StmtNode<OpenACCConstructStmt>;
-
-// OpenACC Additional Expressions.
-def OpenACCAsteriskSizeExpr : StmtNode<Expr>;

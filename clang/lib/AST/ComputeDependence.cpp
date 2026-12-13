@@ -650,11 +650,6 @@ ExprDependence clang::computeDependence(RecoveryExpr *E) {
   return D;
 }
 
-ExprDependence clang::computeDependence(SYCLUniqueStableNameExpr *E) {
-  return toExprDependenceAsWritten(
-      E->getTypeSourceInfo()->getType()->getDependence());
-}
-
 ExprDependence clang::computeDependence(PredefinedExpr *E) {
   return toExprDependenceForImpliedType(E->getType()->getDependence());
 }
@@ -984,8 +979,3 @@ ExprDependence clang::computeDependence(ObjCMessageExpr *E) {
   return D;
 }
 
-ExprDependence clang::computeDependence(OpenACCAsteriskSizeExpr *E) {
-  // This represents a simple asterisk as typed, so cannot be dependent in any
-  // way.
-  return ExprDependence::None;
-}

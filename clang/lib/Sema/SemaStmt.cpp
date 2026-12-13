@@ -609,13 +609,6 @@ Sema::ActOnCaseStmt(SourceLocation CaseLoc, ExprResult LHSVal,
   if (DiagnoseSwitchCaseInExpansionStmt(*this, CaseLoc, false))
     return StmtError();
 
-  if (LangOpts.OpenACC &&
-      getCurScope()->isInOpenACCComputeConstructScope(Scope::SwitchScope)) {
-    Diag(CaseLoc, diag::err_acc_branch_in_out_compute_construct)
-        << /*branch*/ 0 << /*into*/ 1;
-    return StmtError();
-  }
-
   auto *CS = CaseStmt::Create(Context, LHSVal.get(), RHSVal.get(),
                               CaseLoc, DotDotDotLoc, ColonLoc);
   getCurFunction()->SwitchStack.back().getPointer()->addSwitchCase(CS);
@@ -637,13 +630,6 @@ Sema::ActOnDefaultStmt(SourceLocation DefaultLoc, SourceLocation ColonLoc,
   if (DiagnoseSwitchCaseInExpansionStmt(*this, DefaultLoc, true))
     return StmtError();
 
-  if (LangOpts.OpenACC &&
-      getCurScope()->isInOpenACCComputeConstructScope(Scope::SwitchScope)) {
-    Diag(DefaultLoc, diag::err_acc_branch_in_out_compute_construct)
-        << /*branch*/ 0 << /*into*/ 1;
-    return StmtError();
-  }
-
   DefaultStmt *DS = new (Context) DefaultStmt(DefaultLoc, ColonLoc, SubStmt);
   getCurFunction()->SwitchStack.back().getPointer()->addSwitchCase(DS);
   return DS;
@@ -664,20 +650,6 @@ Sema::ActOnLabelStmt(SourceLocation IdentLoc, LabelDecl *TheDecl,
       !Context.getSourceManager().isInSystemHeader(IdentLoc))
     Diag(IdentLoc, diag::warn_reserved_extern_symbol)
         << TheDecl << static_cast<int>(Status);
-
-  // If this label is in a compute construct scope, we need to make sure we
-  // check gotos in/out.
-  if (getCurScope()->isInOpenACCComputeConstructScope())
-    setFunctionHasBranchProtectedScope();
-
-  // OpenACC3.3 2.14.4:
-  // The update directive is executable.  It must not appear in place of the
-  // statement following an 'if', 'while', 'do', 'switch', or 'label' in C or
-  // C++.
-  if (isa<OpenACCUpdateConstruct>(SubStmt)) {
-    Diag(SubStmt->getBeginLoc(), diag::err_acc_update_as_body) << /*Label*/ 4;
-    SubStmt = new (Context) NullStmt(SubStmt->getBeginLoc());
-  }
 
   // Otherwise, things are good.  Fill in the declaration and return it.
   LabelStmt *LS = new (Context) LabelStmt(IdentLoc, TheDecl, SubStmt);
@@ -1087,15 +1059,6 @@ StmtResult Sema::ActOnIfStmt(SourceLocation IfLoc,
       Diags.Report(IfLoc, diag::warn_consteval_if_always_true) << Immediate;
   }
 
-  // OpenACC3.3 2.14.4:
-  // The update directive is executable.  It must not appear in place of the
-  // statement following an 'if', 'while', 'do', 'switch', or 'label' in C or
-  // C++.
-  if (isa<OpenACCUpdateConstruct>(thenStmt)) {
-    Diag(thenStmt->getBeginLoc(), diag::err_acc_update_as_body) << /*if*/ 0;
-    thenStmt = new (Context) NullStmt(thenStmt->getBeginLoc());
-  }
-
   return BuildIfStmt(IfLoc, StatementKind, LParenLoc, InitStmt, Cond, RParenLoc,
                      thenStmt, ElseLoc, elseStmt);
 }
@@ -1375,15 +1338,6 @@ Sema::ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
   getCurFunction()->SwitchStack.pop_back();
 
   if (!BodyStmt) return StmtError();
-
-  // OpenACC3.3 2.14.4:
-  // The update directive is executable.  It must not appear in place of the
-  // statement following an 'if', 'while', 'do', 'switch', or 'label' in C or
-  // C++.
-  if (isa<OpenACCUpdateConstruct>(BodyStmt)) {
-    Diag(BodyStmt->getBeginLoc(), diag::err_acc_update_as_body) << /*switch*/ 3;
-    BodyStmt = new (Context) NullStmt(BodyStmt->getBeginLoc());
-  }
 
   SS->setBody(BodyStmt);
 
@@ -1890,15 +1844,6 @@ StmtResult Sema::ActOnWhileStmt(SourceLocation WhileLoc,
   if (Cond.isInvalid())
     return StmtError();
 
-  // OpenACC3.3 2.14.4:
-  // The update directive is executable.  It must not appear in place of the
-  // statement following an 'if', 'while', 'do', 'switch', or 'label' in C or
-  // C++.
-  if (isa<OpenACCUpdateConstruct>(Body)) {
-    Diag(Body->getBeginLoc(), diag::err_acc_update_as_body) << /*while*/ 1;
-    Body = new (Context) NullStmt(Body->getBeginLoc());
-  }
-
   auto CondVal = Cond.get();
 
   CheckLoopBody(*this, CondVal.second, Body);
@@ -1922,15 +1867,6 @@ Sema::ActOnDoStmt(SourceLocation DoLoc, Stmt *Body,
   if (CondResult.isInvalid())
     return StmtError();
   Cond = CondResult.get();
-
-  // OpenACC3.3 2.14.4:
-  // The update directive is executable.  It must not appear in place of the
-  // statement following an 'if', 'while', 'do', 'switch', or 'label' in C or
-  // C++.
-  if (isa<OpenACCUpdateConstruct>(Body)) {
-    Diag(Body->getBeginLoc(), diag::err_acc_update_as_body) << /*do*/ 2;
-    Body = new (Context) NullStmt(Body->getBeginLoc());
-  }
 
   return new (Context) DoStmt(Body, Cond, DoLoc, WhileLoc, CondRParen);
 }
@@ -3362,9 +3298,6 @@ StmtResult Sema::ActOnGotoStmt(SourceLocation GotoLoc,
 
   // If this goto is in a compute construct scope, we need to make sure we check
   // gotos in/out.
-  if (getCurScope()->isInOpenACCComputeConstructScope())
-    setFunctionHasBranchProtectedScope();
-
   TheDecl->markUsed(Context);
   return new (Context) GotoStmt(TheDecl, GotoLoc, LabelLoc);
 }
@@ -3393,11 +3326,6 @@ Sema::ActOnIndirectGotoStmt(SourceLocation GotoLoc, SourceLocation StarLoc,
   E = ExprRes.get();
 
   setFunctionHasIndirectGoto();
-
-  // If this goto is in a compute construct scope, we need to make sure we
-  // check gotos in/out.
-  if (getCurScope()->isInOpenACCComputeConstructScope())
-    setFunctionHasBranchProtectedScope();
 
   return new (Context) IndirectGotoStmt(GotoLoc, StarLoc, E);
 }
@@ -3434,12 +3362,6 @@ static Scope *FindLabeledBreakContinueScope(Sema &S, Scope *CurScope,
   for (Scope *Scope = CurScope; Scope; Scope = Scope->getParent()) {
     if (Scope->isFunctionScope())
       break;
-
-    if (Scope->isOpenACCComputeConstructScope()) {
-      S.Diag(KWLoc, diag::err_acc_branch_in_out_compute_construct)
-          << /*branch*/ 0 << /*out of*/ 0;
-      return nullptr;
-    }
 
     if (Scope->isBreakOrContinueScope() &&
         Scope->getPrecedingLabel() == Target) {
@@ -3478,14 +3400,6 @@ StmtResult Sema::ActOnContinueStmt(SourceLocation ContinueLoc, Scope *CurScope,
     return StmtError(Diag(ContinueLoc, diag::err_continue_not_in_loop));
   }
 
-  // A 'continue' that would normally have execution continue on a block outside
-  // of a compute construct counts as 'branching out of' the compute construct,
-  // so diagnose here.
-  if (S->isOpenACCComputeConstructScope())
-    return StmtError(
-        Diag(ContinueLoc, diag::err_acc_branch_in_out_compute_construct)
-        << /*branch*/ 0 << /*out of */ 0);
-
   CheckJumpOutOfSEHFinallyOrDefer(*this, ContinueLoc, *S,
                                   diag::DeferJumpKind::Continue);
 
@@ -3513,20 +3427,6 @@ StmtResult Sema::ActOnBreakStmt(SourceLocation BreakLoc, Scope *CurScope,
   if (S->isOpenMPLoopScope())
     return StmtError(Diag(BreakLoc, diag::err_omp_loop_cannot_use_stmt)
                      << "break");
-
-  // OpenACC doesn't allow 'break'ing from a compute construct, so diagnose if
-  // we are trying to do so.  This can come in 2 flavors: 1-the break'able thing
-  // (besides the compute construct) 'contains' the compute construct, at which
-  // point the 'break' scope will be the compute construct.  Else it could be a
-  // loop of some sort that has a direct parent of the compute construct.
-  // However, a 'break' in a 'switch' marked as a compute construct doesn't
-  // count as 'branch out of' the compute construct.
-  if (S->isOpenACCComputeConstructScope() ||
-      (S->isLoopScope() && S->getParent() &&
-       S->getParent()->isOpenACCComputeConstructScope()))
-    return StmtError(
-        Diag(BreakLoc, diag::err_acc_branch_in_out_compute_construct)
-        << /*branch*/ 0 << /*out of */ 0);
 
   CheckJumpOutOfSEHFinallyOrDefer(*this, BreakLoc, *S,
                                   diag::DeferJumpKind::Break);
@@ -4049,11 +3949,6 @@ Sema::ActOnReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
   ExprResult RetVal = RetValExp;
   if (RetVal.isInvalid())
     return StmtError();
-
-  if (getCurScope()->isInOpenACCComputeConstructScope())
-    return StmtError(
-        Diag(ReturnLoc, diag::err_acc_branch_in_out_compute_construct)
-        << /*return*/ 1 << /*out of */ 0);
 
   // using plain return in a coroutine is not allowed.
   FunctionScopeInfo *FSI = getCurFunction();

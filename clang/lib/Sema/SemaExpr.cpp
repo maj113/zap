@@ -399,16 +399,12 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
   if (auto *VD = dyn_cast<ValueDecl>(D))
     checkTypeSupport(VD->getType(), Loc, VD);
 
-  if (LangOpts.SYCLIsDevice ||
-      (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice)) {
+  if (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice) {
     if (!Context.getTargetInfo().isTLSSupported())
       if (const auto *VD = dyn_cast<VarDecl>(D))
         if (VD->getTLSKind() != VarDecl::TLS_None)
           targetDiag(*Locs.begin(), diag::err_thread_unsupported);
   }
-
-  if (LangOpts.SYCLIsDevice && isa<FunctionDecl>(D))
-    SYCL().CheckDeviceUseOfDecl(D, Loc);
 
   return false;
 }
@@ -5084,16 +5080,11 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
 
   if (base && !base->getType().isNull() &&
       base->hasPlaceholderType(BuiltinType::ArraySection)) {
-    auto *AS = cast<ArraySectionExpr>(base);
-    if (AS->isOMPArraySection())
-      return OpenMP().ActOnOMPArraySectionExpr(
-          base, lbLoc, ArgExprs.front(), SourceLocation(), SourceLocation(),
-          /*Length*/ nullptr,
-          /*Stride=*/nullptr, rbLoc);
-
-    return OpenACC().ActOnArraySectionExpr(base, lbLoc, ArgExprs.front(),
-                                           SourceLocation(), /*Length*/ nullptr,
-                                           rbLoc);
+    assert(cast<ArraySectionExpr>(base)->isOMPArraySection());
+    return OpenMP().ActOnOMPArraySectionExpr(
+        base, lbLoc, ArgExprs.front(), SourceLocation(), SourceLocation(),
+        /*Length*/ nullptr,
+        /*Stride=*/nullptr, rbLoc);
   }
 
   // Since this might be a postfix expression, get rid of ParenListExprs.
@@ -21012,9 +21003,6 @@ MarkExprReferenced(Sema &SemaRef, SourceLocation Loc, Decl *D, Expr *E,
                    llvm::DenseMap<const VarDecl *, int> &RefsMinusAssignments) {
   if (SemaRef.OpenMP().isInOpenMPDeclareTargetContext())
     SemaRef.OpenMP().checkDeclIsAllowedInOpenMPTarget(E, D);
-
-  if (SemaRef.getLangOpts().OpenACC)
-    SemaRef.OpenACC().CheckDeclReference(Loc, E, D);
 
   if (VarDecl *Var = dyn_cast<VarDecl>(D)) {
     DoMarkVarDeclReferenced(SemaRef, Loc, Var, E, RefsMinusAssignments);
