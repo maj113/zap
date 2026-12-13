@@ -26,6 +26,14 @@
 #include <initializer_list>
 #include <utility>
 
+// The algorithms compare values of the caller's types as written, mixed
+// signedness included; as with the standard library (a system header),
+// that is the caller's business.
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wsign-compare"
+#endif
+
 namespace llvm {
 namespace detail {
 
@@ -839,5 +847,9 @@ void stable_sort(It First, It Last, Compare C) {
 
 } // namespace detail
 } // namespace llvm
+
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 
 #endif // LLVM_ADT_ALGORITHMS_H
