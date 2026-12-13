@@ -14,18 +14,19 @@ set version 24
 includes ${generated}/llvm/include llvm/include
 if windows
 set host ${config}/windows
+set rc rc
+set asm ${msvc}/bin/Hostx64/x64/ml64.exe /nologo -c -Fo$out $in
+defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
+    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS __STDC_CONSTANT_MACROS
+    __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS
+if !selfhost
 # The compiles: clang-cl's options, C++17, the depfile, object and source spellings and the precompiled headers
 set cxx ${llvm}/clang-cl.exe /nologo
 set cc ${llvm}/clang-cl.exe /nologo
-set rc rc
-set asm ${msvc}/bin/Hostx64/x64/ml64.exe /nologo -c -Fo$out $in
 set std -std:c++17
 set compile_tail -clang:-MD -clang:-MF$depfile /Fo$out -c -- $in
 set precompile_create /Yc$header /Fp$pch /FI$header
 set precompile_use /Yu$header /Fp$pch /FI$header
-defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
-    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS __STDC_CONSTANT_MACROS
-    __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS
 # The processor, the fork's code generation (interprocedural register allocation, its no-callee-saved convention,
 # unaligned functions, the internal call convention), then LLVM's warnings and the release options
 flags /GS- /clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-contract=off -mllvm -enable-ipra -mllvm
@@ -52,6 +53,33 @@ link -INCLUDE:malloc /mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x8
     /STACK:10000000 !lto_thin:!lto_full:/Brepro lto_thin:/opt:lldlto=3 lto_full:/opt:lldlto=3 lto_thin:/opt:lldltojobs=2
     lto_full:/opt:lldltojobs=2 lto_thin:/lldltocache:${tree}/lto.cache debuginfo:/DEBUG debuginfo:/OPT:REF
     debuginfo:/OPT:ICF
+end
+if selfhost
+# Self-hosting, a Zap toolchain building Zap (--option selfhost --llvm DIR): clang's GNU driver, which a Zap
+# toolchain ships instead of clang-cl, with the same options; lld-link's GNU command line (the tool picks it for a
+# toolchain without llvm-lib.exe), whose section collection and folding are off unless asked for
+set cxx ${llvm}/clang++.exe
+set cc ${llvm}/clang.exe
+set std -std=c++17
+set compile_tail -MD -MF $depfile -o $out -c $in
+set precompile_create -Winvalid-pch -fpch-instantiate-templates -Xclang -emit-pch -Xclang -include -Xclang $header
+    -x c++-header
+set precompile_use -Winvalid-pch -Xclang -include-pch -Xclang $pch -Xclang -include -Xclang $header
+flags -fno-stack-protector -march=haswell -mno-avx2 -mno-fma -ffp-contract=off -mllvm -enable-ipra -mllvm
+    -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 -mllvm -x86-internal-cc -DWIN32 -D_WINDOWS
+    -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter -Wwrite-strings -Wcast-qual
+    -Wmissing-field-initializers -Wimplicit-fallthrough -Wcovered-switch-default cxx:-Wno-noexcept-type
+    cxx:-Wnon-virtual-dtor cxx:-Wdelete-non-virtual-dtor cxx:-Wsuggest-override -Wstring-conversion cxx:-Wno-pass-failed
+    -Wmisleading-indentation -Wctad-maybe-unsupported -ffunction-sections -fdata-sections cxx:-Xclang
+    cxx:-fno-pch-timestamp !debuginfo:-fno-asynchronous-unwind-tables !debuginfo:-fno-unwind-tables -O3 -DNDEBUG
+    -fms-runtime-lib=static !lto_thin:!lto_full:-mno-incremental-linker-compatible cxx:-fno-exceptions cxx:-fno-rtti
+flags lto_thin:-flto=thin lto_full:-flto=full profile:-fprofile-instr-use=${out}/zap.profdata trace:-ftime-trace
+    trace:-ftime-trace-granularity=100 debuginfo:-g debuginfo:-gcodeview
+link -u malloc --mllvm=-enable-ipra --mllvm=-x86-ipra-nocsr=false --mllvm=-x86-function-alignment=1
+    --mllvm=-x86-internal-cc --mllvm=-align-loops=1 !debuginfo:--branch-relax --subsystem=console --stack=10000000
+    --gc-sections --icf=all !lto_thin:!lto_full:--brepro lto_thin,lto_full:--lto-O3 lto_thin,lto_full:--threads=2
+    debuginfo:--debug
+end
 end
 if linux
 set host ${config}/linux
@@ -132,10 +160,11 @@ precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject 
 precompile LLVMAnalysis llvm/Analysis/pch.h TARGETS LLVMTransformUtils LLVMTarget LLVMInstCombine
     LLVMAggressiveInstCombine LLVMScalarOpts LLVMVectorize LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses
     LLVMCFGuard EXCLUDE llvm/lib/Analysis/ConstantFolding
-options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
+options windows:!selfhost:/fp:except windows:selfhost:-ftrapping-math linux:-ftrapping-math FILES
+    llvm/lib/Analysis/ConstantFolding
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
-options windows:debuginfo:/DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
+options windows:debuginfo:-DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
 precompile clangAST clang/AST/pch.h TARGETS clangAnalysisLifetimeSafety clangAnalysis
