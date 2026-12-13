@@ -353,8 +353,6 @@ public:
     ValueSites[IPVK_MemOPSize] = VPC.get(IPVK_MemOPSize);
     if (!IsCS) {
       ValueSites[IPVK_IndirectCallTarget] = VPC.get(IPVK_IndirectCallTarget);
-      if (EnableVTableValueProfiling)
-        ValueSites[IPVK_VTableTarget] = VPC.get(IPVK_VTableTarget);
     }
 
     FuncName = getIRPGOObjectName(F);
@@ -1435,14 +1433,6 @@ static bool instrumentAllFunctions(
   if (InstrumentationType == PGOInstrumentationType::FDO)
     createIRLevelProfileFlagVar(Opts, M, InstrumentationType);
 
-  Triple TT(M.getTargetTriple());
-  LLVMContext &Ctx = M.getContext();
-  if (!TT.isOSBinFormatELF() && EnableVTableValueProfiling)
-    Ctx.diagnose(DiagnosticInfoPGOProfile(
-        M.getName().data(),
-        Twine("VTable value profiling is presently not "
-              "supported for non-ELF object formats"),
-        DS_Warning));
   for (auto &F : M) {
     if (skipPGOGen(Opts, F))
       continue;

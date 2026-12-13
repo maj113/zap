@@ -1392,9 +1392,9 @@ struct Header {
 // Create the variable for the profile file name.
 LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
 
-// Vtable value profiling and its use in indirect-call promotion are off.
-inline constexpr bool EnableVTableValueProfiling = false;
-inline constexpr bool EnableVTableProfileUse = false;
+// Whether to compress function names in profile records, and filenames in
+// code coverage mappings. Used by the Instrumentation library and unit tests.
+inline constexpr bool DoInstrProfNameCompression = true;
 
 } // end namespace llvm
 #endif // LLVM_PROFILEDATA_INSTRPROF_H
