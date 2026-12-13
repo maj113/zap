@@ -491,9 +491,8 @@ Error InstrProfSymtab::addVTableWithName(GlobalVariable &VTable,
     if (Error E = addSymbolName(Name))
       return E;
 
-    bool Inserted = true;
-    std::tie(std::ignore, Inserted) = MD5VTableMap.try_emplace(
-        GlobalValue::getGUIDAssumingExternalLinkage(Name), &VTable);
+    MD5VTableMap.try_emplace(GlobalValue::getGUIDAssumingExternalLinkage(Name),
+                             &VTable);
     return Error::success();
   };
   if (Error E = NameToGUIDMap(VTablePGOName))
