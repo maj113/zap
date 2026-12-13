@@ -528,9 +528,9 @@ std::error_code is_local(const Twine &path, bool &result) {
   return is_local_internal(WidePath, result);
 }
 
-static std::error_code realPathFromHandle(HANDLE H,
-                                          SmallVectorImpl<wchar_t> &Buffer,
-                                          DWORD flags = VOLUME_NAME_DOS) {
+static std::error_code finalPathFromHandle(HANDLE H,
+                                           SmallVectorImpl<wchar_t> &Buffer,
+                                           DWORD flags) {
   Buffer.resize_for_overwrite(Buffer.capacity());
   DWORD CountChars = ::GetFinalPathNameByHandleW(
       H, Buffer.begin(), Buffer.capacity(), FILE_NAME_NORMALIZED | flags);
@@ -544,6 +544,88 @@ static std::error_code realPathFromHandle(HANDLE H,
   Buffer.truncate(CountChars);
   if (CountChars == 0)
     return mapWindowsError(GetLastError());
+  return std::error_code();
+}
+
+extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryInformationFile(
+    HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation,
+    ULONG Length, ULONG FileInformationClass);
+
+/// GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) asks the
+/// mount manager for the volume's DOS name on every call (about 100 us). The
+/// result is that name followed by the file's normalized volume-relative path,
+/// which NtQueryInformationFile gives in a few microseconds: the first file of
+/// a volume takes the slow call and leaves its prefix here, keyed by the volume
+/// serial number; later files of the volume reuse it.
+static std::error_code realPathFromHandle(HANDLE H,
+                                          SmallVectorImpl<wchar_t> &Buffer,
+                                          DWORD flags = VOLUME_NAME_DOS) {
+  if (flags != VOLUME_NAME_DOS)
+    return finalPathFromHandle(H, Buffer, flags);
+
+  struct VolumePrefix {
+    DWORD Serial;
+    unsigned Length;
+    wchar_t Prefix[64];
+  };
+  static VolumePrefix Prefixes[8];
+  static unsigned PrefixCount;
+  static SRWLOCK Lock = SRWLOCK_INIT;
+
+  // FILE_FS_VOLUME_INFORMATION's serial number, then FILE_NAME_INFORMATION
+  // for FileNormalizedNameInformation (48).
+  struct {
+    LARGE_INTEGER CreationTime;
+    ULONG Serial;
+    ULONG LabelLength;
+    BOOLEAN SupportsObjects;
+    WCHAR Label[34];
+  } Volume;
+  IO_STATUS_BLOCK IoStatus;
+  alignas(8) char Name[2 * MAX_PATH + 8];
+  ULONG &NameLength = *reinterpret_cast<ULONG *>(Name);
+  const wchar_t *NameChars = reinterpret_cast<const wchar_t *>(Name + 4);
+  bool Fast = NtQueryVolumeInformationFile(H, &IoStatus, &Volume,
+                                           sizeof(Volume),
+                                           FS_INFORMATION_CLASS(1)) >= 0 &&
+              NtQueryInformationFile(H, &IoStatus, Name, sizeof(Name), 48) >= 0;
+  if (Fast) {
+    size_t Chars = NameLength / sizeof(wchar_t);
+    ::AcquireSRWLockShared(&Lock);
+    for (unsigned I = 0; I < PrefixCount; ++I) {
+      const VolumePrefix &P = Prefixes[I];
+      if (P.Serial != Volume.Serial)
+        continue;
+      Buffer.assign(P.Prefix, P.Prefix + P.Length);
+      Buffer.append(NameChars, NameChars + Chars);
+      ::ReleaseSRWLockShared(&Lock);
+      return std::error_code();
+    }
+    ::ReleaseSRWLockShared(&Lock);
+  }
+
+  if (std::error_code EC = finalPathFromHandle(H, Buffer, flags))
+    return EC;
+  // Learn the volume's prefix: what precedes the normalized name.
+  if (Fast) {
+    size_t Chars = NameLength / sizeof(wchar_t);
+    size_t PrefixLength = Buffer.size() - Chars;
+    if (Buffer.size() > Chars && PrefixLength < 64 &&
+        std::equal(NameChars, NameChars + Chars,
+                   Buffer.begin() + PrefixLength)) {
+      ::AcquireSRWLockExclusive(&Lock);
+      bool Known = false;
+      for (unsigned I = 0; I < PrefixCount; ++I)
+        Known |= Prefixes[I].Serial == Volume.Serial;
+      if (!Known && PrefixCount < std::size(Prefixes)) {
+        VolumePrefix &P = Prefixes[PrefixCount++];
+        P.Serial = Volume.Serial;
+        P.Length = PrefixLength;
+        std::copy(Buffer.begin(), Buffer.begin() + PrefixLength, P.Prefix);
+      }
+      ::ReleaseSRWLockExclusive(&Lock);
+    }
+  }
   return std::error_code();
 }
 
