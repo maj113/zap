@@ -1624,7 +1624,7 @@ defm ms_cxx_eh4: BoolFOption<"ms-cxx-eh4",
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
           "Use __CxxFrameHandler3 metadata for Microsoft C++ exceptions">>;
 defm cxx_modules : BoolFOption<"cxx-modules",
-  LangOpts<"CPlusPlusModules">, Default<cpp20.KeyPath>,
+  LangOpts<"CPlusPlusModules">, DefaultFalse,
   NegFlag<SetFalse, [], [ClangOption, CC1Option], "Disable">,
   PosFlag<SetTrue, [], [ClangOption], "Enable">,
   BothFlags<[], [], " modules for C++">>,
