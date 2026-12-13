@@ -1720,7 +1720,7 @@ TryCastResult TryStaticDowncast(Sema &Self, CanQualType SrcType,
       Self.IsDerivedFrom(OpRange.getBegin(), DestType, SrcType, Paths);
     }
     std::string PathDisplayStr;
-    std::set<unsigned> DisplayedPaths;
+    llvm::SmallDenseSet<unsigned, 4> DisplayedPaths;
     for (clang::CXXBasePath &Path : Paths) {
       if (DisplayedPaths.insert(Path.back().SubobjectNumber).second) {
         // We haven't displayed a path to this particular base
