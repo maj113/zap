@@ -1,0 +1,365 @@
+# LLVM's libraries and tools: each target's sources in its archive's order, the include directories, definitions and
+# options beyond the contract, and the tables its compiles wait for (tablegen.txt). A program's LIBS are its link line
+# of libraries in CMake's order; on Linux the archives a library needs again come again (linux:).
+library LLVMTargetParser llvm/lib/TargetParser/ AArch64TargetParser ARMTargetParserCommon Host SubtargetFeature
+    Triple TargetDataLayout X86TargetParser
+    INCLUDES llvm/lib/TargetParser FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c blake3_portable.c blake3_neon.c
+    windows:!profile:blake3_sse2_x86-64_windows_msvc.asm windows:!profile:blake3_sse41_x86-64_windows_msvc.asm
+    windows:!profile:blake3_avx2_x86-64_windows_msvc.asm windows:!profile:blake3_avx512_x86-64_windows_msvc.asm
+    linux:blake3_sse2_x86-64_unix.S linux:blake3_sse41_x86-64_unix.S linux:blake3_avx2_x86-64_unix.S
+    linux:blake3_avx512_x86-64_unix.S
+    INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile:BLAKE3_NO_AVX2 profile:BLAKE3_NO_AVX512 profile:BLAKE3_NO_SSE2
+    profile:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
+    windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
+library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
+    AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
+    BinaryStreamReader BinaryStreamRef BinaryStreamWriter BlockFrequency BranchProbability BuryPointer
+    circular_raw_ostream Chrono CommandLine CRC ConvertUTF ConvertEBCDIC ConvertUTFWrapper
+    CrashRecoveryContext DataExtractor Debug DenseMap DivisionByConstantInfo DJB ELFAttrParserExtended Error
+    ErrorHandling ExponentialBackoff ExtensibleRTTI FileCollector FileOutputBuffer FloatingPointMode FoldingSet
+    FormattedStream FormatVariadic GlobPattern InitLLVM InstructionCost IntEqClasses IntervalMap JSON
+    KnownBits KnownFPClass LEB128 LineIterator Locks Driver Locale LockFileManager ManagedStatic MathExtras MemAlloc
+    MemoryBuffer MemoryBufferRef ModRef MD5 NativeFormatting OptimizedStructLayout Optional OptionStrCmp Pages
+    PGOOptions Parallel PrettyStackTrace RandomNumberGenerator Regex ScaledNumber ScopedPrinter SHA1 SHA256 SipHash
+    SmallPtrSet SmallVector SourceMgr SpecialCaseList StringExtras StringMap StringSaver StringRef SuffixTreeNode
+    SuffixTree TarWriter TextEncoding ThreadPool ToolOutputFile Twine Unicode UnicodeCaseFold
+    UnicodeCharSetsGenerated UnicodeNameToCodepoint UnicodeNameToCodepointGenerated VersionTuple VirtualFileSystem
+    VirtualOutputBackend VirtualOutputBackends VirtualOutputConfig VirtualOutputError VirtualOutputFile WithColor
+    YAMLParser YAMLTraits raw_ostream raw_ostream_proxy regcomp.c regerror.c regexec.c regfree.c regstrlcpy.c xxhash
+    llvm/lib/Support/rpmalloc/ windows:rpmalloc.c llvm/lib/Support/ Atomic Errno Memory Path Process Program
+    ProgramStack RWMutex Signals Threading Watchdog
+    INCLUDES llvm/lib/Support third-party/siphash/include DEFINES windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
+    windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\" FLAGS linux:cxx:-Werror=global-constructors -Wno-c99-extensions
+    OBJECTS LLVMSupportBlake3
+library LLVMDemangle llvm/lib/Demangle/ Demangle ItaniumDemangle MicrosoftDemangle MicrosoftDemangleNodes
+    RustDemangle DLangDemangle
+    INCLUDES llvm/lib/Demangle
+library LLVMTableGen llvm/lib/TableGen/ DetailedRecordsBackend Error JSONBackend Main Parser Record SetTheory
+    StringMatcher StringToOffsetTable TableGenBackend TableGenBackendSkeleton TGLexer TGParser
+    INCLUDES llvm/lib/TableGen
+library LLVMProfileData llvm/lib/ProfileData/ InstrProf InstrProfReader InstrProfWriter ItaniumManglingCanonicalizer
+    ProfileSummaryBuilder SymbolRemappingReader
+    INCLUDES llvm/lib/ProfileData FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
+    llvm_tables
+library LLVMOption llvm/lib/Option/ Arg ArgList Option OptTable
+    INCLUDES llvm/lib/Option FLAGS linux:-Werror=global-constructors
+library LLVMObject llvm/lib/Object/ Archive ArchiveWriter Binary BuildID COFFImportFile COFFModuleDefinition
+    COFFObjectFile ELF ELFObjectFile Error IRObjectFile IRSymtab MachOObjectFile MachOUniversal
+    ModuleSymbolTable ObjectFactory ObjectFile RecordStreamer RelocationResolver SymbolicFile WindowsMachineFlag
+    WindowsResource
+    INCLUDES llvm/lib/Object FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
+    llvm_tables
+library LLVMMCParser llvm/lib/MC/MCParser/ AsmLexer AsmParser COFFAsmParser DarwinAsmParser ELFAsmParser MCAsmParser
+    MCAsmParserExtension MCTargetAsmParser
+    INCLUDES llvm/lib/MC/MCParser FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
+    llvm_tables
+library LLVMMC llvm/lib/MC/ ConstantPools ELFObjectWriter MCAsmBackend MCAsmInfo MCAsmInfoCOFF MCAsmInfoDarwin
+    MCAsmInfoELF MCAsmMacro MCAsmStreamer MCAssembler MCCodeEmitter MCCodeView MCContext MCDwarf
+    MCELFObjectTargetWriter MCELFStreamer MCExpr MCFragment MCInst MCInstPrinter MCInstrDesc MCInstrInfo
+    MCLinkerOptimizationHint MCMachOStreamer MCMachObjectTargetWriter MCNullStreamer MCObjectFileInfo
+    MCObjectStreamer MCObjectWriter MCRegisterInfo MCSchedule MCSection MCSectionMachO MCStreamer MCSFrame
+    MCSubtargetInfo MCSymbol MCSymbolELF MCTargetOptions MCTargetOptionsCommandFlags MCValue MCWin64EH
+    MCWinCOFFStreamer MCWinEH MachObjectWriter StringTableBuilder TargetRegistry WinCOFFObjectWriter
+    INCLUDES ${generated}/llvm/lib/MC llvm/lib/MC FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMDebugInfoDWARFLowLevel llvm/lib/DebugInfo/DWARF/LowLevel/ DWARFCFIProgram DWARFExpression
+    INCLUDES llvm/lib/DebugInfo/DWARF/LowLevel FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMBinaryFormat llvm/lib/BinaryFormat/ COFF Dwarf ELF MachO Magic SFrame
+    INCLUDES llvm/lib/BinaryFormat FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMIRReader llvm/lib/IRReader/ IRReader
+    INCLUDES llvm/lib/IRReader FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes AutoUpgrade BasicBlock BuiltinGCs
+    BundleAttributes Comdat ConcurrentIRPhase ConstantFold ConstantFPRange ConstantRange ConstantRangeList Constants
+    ConvergenceVerifier CycleInfo DIBuilder DataLayout DebugInfo DebugInfoMetadata DIExpressionOptimizer
+    DebugProgramInstruction DebugLoc DiagnosticHandler DiagnosticInfo DiagnosticPrinter Dominators EHPersonalities
+    FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder IRPrintingPasses SSAContext InlineAsm
+    Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
+    MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch ParallelFunctionPassAdaptor Pass
+    PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary ReplaceConstant StructuralHash Type
+    TypeFinder Use User Value ValueSymbolTable VectorTypeUtils Verifier VFABIDemangler
+    RuntimeLibcalls
+    INCLUDES llvm/lib/IR FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMBitstreamReader llvm/lib/Bitstream/Reader/ BitstreamReader
+    INCLUDES llvm/lib/Bitstream/Reader FLAGS linux:-Werror=global-constructors
+library LLVMBitReader llvm/lib/Bitcode/Reader/ BitcodeReader MetadataLoader ValueList
+    INCLUDES llvm/lib/Bitcode/Reader FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
+    llvm_tables
+library LLVMX86Info llvm/lib/Target/X86/TargetInfo/ X86TargetInfo
+    INCLUDES llvm/lib/Target/X86/TargetInfo llvm/lib/Target/X86 ${generated}/llvm/lib/Target/X86 FLAGS
+    linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables x86_tables
+library LLVMCodeGenTypes llvm/lib/CodeGenTypes/ LowLevelType MachineValueType
+    INCLUDES llvm/lib/CodeGenTypes FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMX86Desc llvm/lib/Target/X86/MCTargetDesc/ X86ATTInstPrinter X86IntelInstPrinter X86InstComments
+    X86InstPrinterCommon X86EncodingOptimization X86ShuffleDecode X86AsmBackend X86MCTargetDesc X86MCAsmInfo
+    X86MCCodeEmitter X86MachObjectWriter X86MnemonicTables X86ELFObjectWriter X86WinCOFFObjectWriter
+    X86WinCOFFStreamer X86WinCOFFTargetStreamer
+    INCLUDES llvm/lib/Target/X86/MCTargetDesc llvm/lib/Target/X86 ${generated}/llvm/lib/Target/X86 FLAGS
+    linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables x86_tables
+library LLVMX86AsmParser llvm/lib/Target/X86/AsmParser/ X86AsmParser
+    INCLUDES llvm/lib/Target/X86/AsmParser llvm/lib/Target/X86 ${generated}/llvm/lib/Target/X86 FLAGS
+    linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables x86_tables
+library LLVMAArch64Utils llvm/lib/Target/AArch64/Utils/ AArch64BaseInfo
+    INCLUDES llvm/lib/Target/AArch64/Utils llvm/lib/Target/AArch64 ${generated}/llvm/lib/Target/AArch64 FLAGS
+    linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables aarch64_tables
+library LLVMAArch64Info llvm/lib/Target/AArch64/TargetInfo/ AArch64TargetInfo
+    INCLUDES llvm/lib/Target/AArch64/TargetInfo llvm/lib/Target/AArch64 ${generated}/llvm/lib/Target/AArch64
+    llvm/lib/Target/AArch64 FLAGS linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables
+    aarch64_tables
+library LLVMAArch64Desc llvm/lib/Target/AArch64/MCTargetDesc/ AArch64AsmBackend AArch64ELFObjectWriter
+    AArch64ELFStreamer AArch64InstPrinter AArch64MCAsmInfo AArch64MCCodeEmitter AArch64MCExpr AArch64MCSubtargetInfo
+    AArch64MCTargetDesc AArch64MachObjectWriter AArch64TargetStreamer AArch64WinCOFFObjectWriter
+    AArch64WinCOFFStreamer
+    INCLUDES llvm/lib/Target/AArch64/MCTargetDesc llvm/lib/Target/AArch64 ${generated}/llvm/lib/Target/AArch64
+    llvm/lib/Target/AArch64 FLAGS linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables
+    aarch64_tables
+library LLVMAArch64AsmParser llvm/lib/Target/AArch64/AsmParser/ AArch64AsmParser
+    INCLUDES llvm/lib/Target/AArch64/AsmParser llvm/lib/Target/AArch64 ${generated}/llvm/lib/Target/AArch64
+    llvm/lib/Target/AArch64 FLAGS linux:-Werror=global-constructors linux:-fvisibility=hidden DEPENDS llvm_tables
+    aarch64_tables
+library LLVMTransformUtils llvm/lib/Transforms/Utils/ AssignGUID BasicBlockUtils
+    BreakCriticalEdges BuildLibCalls BypassSlowDivision CallPromotionUtils CallGraphUpdater CanonicalizeAliases
+    CanonicalizeFreezeInLoops CloneFunction CloneModule CodeLayout CtorUtils
+    DemoteRegToStack EntryExitInstrumenter Evaluator GlobalStatus
+    InlineFunction InjectTLIMappings Instrumentation IntegerDivision LCSSA LibCallsShrinkWrap Local LoopPeel
+    LoopRotationUtils LoopSimplify LoopUnroll LoopUnrollRuntime LoopUtils LoopVersioning LowerAtomic
+    LowerGlobalDtors LowerIFunc LowerInvoke LowerMemIntrinsics LowerVectorIntrinsics Mem2Reg
+    MisExpect ModuleUtils MoveAutoInit NameAnonGlobals PredicateInfo PromoteMemoryToRegister RelLookupTableConverter
+    ScalarEvolutionExpander SCCPSolver SSAUpdater SSAUpdaterBulk SimplifyCFG SimplifyIndVar SimplifyLibCalls
+    SizeOpts SplitModule ValueMapper VNCoercion
+    INCLUDES llvm/lib/Transforms/Utils FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
+    DEPENDS llvm_tables
+library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AnalysisOptions AssumeBundleQueries
+    AssumptionCache BasicAliasAnalysis BlockFrequencyInfo BlockFrequencyInfoImpl BranchProbabilityInfo CFG
+    CGSCCPassManager CallGraph CallGraphSCCPass CaptureTracking CmpInstAnalysis CodeMetrics ConstantFolding
+    CycleAnalysis ConstraintSystem Delinearization DemandedBits DependenceAnalysis DomConditionCache DomTreeUpdater
+    DominanceFrontier EphemeralValuesCache FloatingPointPredicateUtils GlobalsModRef GuardUtils HashRecognize
+    IVDescriptors IVUsers IndirectCallPromotionAnalysis InlineCost InlineAdvisor InstructionPrecedenceTracking
+    InstructionSimplify LastRunTrackingAnalysis LazyBranchProbabilityInfo LazyBlockFrequencyInfo LazyCallGraph
+    LazyValueInfo LibcallLoweringInfo Loads Local LoopAccessAnalysis LoopAnalysisManager
+    LoopNestAnalysis LoopUnrollAnalyzer LoopInfo LoopPass MemoryBuiltins MemoryDependenceAnalysis MemoryLocation
+    MemorySSA MemorySSAUpdater MustExecute OptimizationRemarkEmitter OverflowInstAnalysis PHITransAddr
+    PostDominators ProfileSummaryInfo PtrUseVisitor RegionInfo RuntimeLibcallInfo ScalarEvolution
+    ScalarEvolutionAliasAnalysis ScalarEvolutionDivision ScalarEvolutionNormalization StaticDataProfileInfo
+    StackLifetime TargetLibraryInfo TargetTransformInfo TypeBasedAliasAnalysis TypeMetadataUtils
+    ScopedNoAliasAA ValueLattice ValueLatticeUtils ValueTracking VectorUtils
+    INCLUDES ${generated}/llvm/lib/Analysis llvm/lib/Analysis FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMTarget llvm/lib/Target/ Target TargetLoweringObjectFile TargetMachine
+    INCLUDES ${generated}/llvm/lib/Target llvm/lib/Target FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMScalarOpts llvm/lib/Transforms/Scalar/ ADCE AlignmentFromAssumptions BDCE CallSiteSplitting
+    ConstantHoisting ConstraintElimination CorrelatedValuePropagation DeadStoreElimination DFAJumpThreading
+    DivRemPairs DropUnnecessaryAssumes EarlyCSE ExpandMemCmp Float2Int GVN IndVarSimplify InferAlignment
+    InstSimplifyPass JumpThreading JumpTableToSwitch LICM LoopSink LoopDeletion LoopDataPrefetch LoopDistribute
+    LoopIdiomRecognize LoopInstSimplify LoopInterchange LoopLoadElimination LoopPassManager LoopRotation
+    LoopSimplifyCFG LoopStrengthReduce LoopTermFold LoopUnrollPass LowerConstantIntrinsics LowerExpectIntrinsic
+    MemCpyOptimizer MergeICmps MergedLoadStoreMotion PartiallyInlineLibCalls Reassociate SCCP SROA
+    ScalarOptions ScalarizeMaskedMemIntrin SimpleLoopUnswitch SimplifyCFGPass
+    TailRecursionElimination WarnMissedTransforms
+    INCLUDES ${generated}/llvm/lib/Transforms/Scalar llvm/lib/Transforms/Scalar FLAGS
+    linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMInstCombine llvm/lib/Transforms/InstCombine/ InstructionCombining InstCombineAddSub InstCombineAtomicRMW
+    InstCombineAndOrXor InstCombineCalls InstCombineCasts InstCombineCLOptions InstCombineCompares
+    InstCombineLoadStoreAlloca InstCombineMulDivRem InstCombineNegator InstCombinePHI InstCombineSelect
+    InstCombineShifts InstCombineSimplifyDemanded InstCombineVectorOps
+    INCLUDES ${generated}/llvm/lib/Transforms/InstCombine llvm/lib/Transforms/InstCombine FLAGS
+    linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMAggressiveInstCombine llvm/lib/Transforms/AggressiveInstCombine/ AggressiveInstCombine TruncInstCombine
+    INCLUDES llvm/lib/Transforms/AggressiveInstCombine FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMDebugInfoDWARF llvm/lib/DebugInfo/DWARF/ DWARFAbbreviationDeclaration DWARFAcceleratorTable
+    DWARFCompileUnit DWARFContext DWARFDebugAbbrev DWARFDebugArangeSet DWARFDebugAranges DWARFDebugInfoEntry
+    DWARFDebugLine DWARFDebugLoc DWARFDebugPubTable DWARFDebugRangeList DWARFDebugRnglists DWARFDie DWARFFormValue
+    DWARFListTable DWARFUnitIndex DWARFUnit
+    INCLUDES llvm/lib/DebugInfo/DWARF FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMCodeGen llvm/lib/CodeGen/ AggressiveAntiDepBreaker AllocationOrder Analysis AssignmentTrackingAnalysis
+    AtomicExpandPass BasicTargetTransformInfo BranchFolding BranchRelaxation BreakFalseDeps CalcSpillWeights
+    CallingConvLower CFGuardLongjmp CFIFixup CFIInstrInserter CodeGen CodeGenCommonISel CodeGenOptions
+    CodeGenPrepare ComplexDeinterleavingPass CriticalAntiDepBreaker DeadMachineInstructionElim DetectDeadLanes
+    DwarfEHPrepare EarlyIfConversion EdgeBundles EHContGuardTargets ExecutionDomainFix ExpandIRInsts
+    ExpandPostRAPseudos ExpandReductions ExpandVectorPredication FEntryInserter FinalizeISel FuncletLayout
+    GlobalMerge IndirectBrExpandPass InitUndef InlineAsmPrepare InlineSpiller InterferenceCache
+    InterleavedAccessPass InterleavedLoadCombinePass LatencyPriorityQueue
+    LazyMachineBlockFrequencyInfo LexicalScopes LibcallLoweringInfo LiveDebugVariables LiveIntervals LiveInterval
+    LiveIntervalUnion LivePhysRegs LiveRangeCalc LiveIntervalCalc LiveRangeEdit LiveRangeShrink LiveRegMatrix
+    LiveRegUnits LiveStacks CodeGenTargetMachineImpl LocalStackSlotAllocation LoopTraversal LowLevelTypeUtils
+    LowerEmuTLS MachineBasicBlock MachineBlockFrequencyInfo MachineBlockPlacement MachineBranchProbabilityInfo
+    MachineCombiner MachineConvergenceVerifier MachineCopyPropagation MachineCSE MachineCycleAnalysis
+    MachineDomTreeUpdater MachineDominanceFrontier MachineDominators MachineFrameInfo MachineFunction
+    MachineFunctionPass MachineFunctionPrinterPass MachineInstrBundle MachineInstr
+    MachineLateInstrsCleanup MachineLICM MachineLoopInfo MachineModuleInfo MachineModuleInfoImpls
+    MachineOperand MachineOptimizationRemarkEmitter MachineOutliner MachinePostDominators
+    MachineRegisterInfo MachineScheduler MachineSink MachineSizeOpts MachineSSAContext MachineSSAUpdater
+    MachineTraceMetrics MachineVerifier PatchableFunction MBFIWrapper MacroFusion
+    OptimizePHIs ParallelMachineCodeGen PeepholeOptimizer PHIElimination PHIEliminationUtils PostRASchedulerList
+    PreISelIntrinsicLowering ProcessImplicitDefs PrologEpilogInserter PseudoSourceValue RDFGraph RDFLiveness
+    RDFRegisters ReachingDefAnalysis RegAllocBase RegAllocEvictionAdvisor RegAllocFast RegAllocGreedy
+    RegAllocPriorityAdvisor RegisterClassInfo RegisterCoalescer RegisterPressure RegisterScavenging
+    RemoveRedundantDebugValues RenameIndependentSubregs RegisterUsageInfo RegUsageInfoCollector
+    RegUsageInfoPropagate RemoveLoadsIntoFakeUses ReplaceWithVeclib ScheduleDAG ScheduleDAGInstrs
+    ScoreboardHazardRecognizer SelectOptimize ShrinkWrap SjLjEHPrepare SlotIndexes SpillPlacement SplitKit
+    StackColoring StackProtector StackSlotColoring StaticDataSplitter StaticDataAnnotator SwitchLoweringUtils
+    TailDuplication TailDuplicator TargetFrameLoweringImpl TargetInstrInfo TargetLoweringBase
+    TargetLoweringObjectFileImpl TargetPassConfig TargetRegisterInfo TargetSchedule TargetSubtargetInfo
+    TwoAddressInstructionPass TypePromotion UnreachableBlockElim ValueTypes VirtRegMap WinEHPrepare
+    llvm/lib/CodeGen/LiveDebugValues/ LiveDebugValues VarLocBasedImpl InstrRefBasedImpl
+    INCLUDES ${generated}/llvm/lib/CodeGen llvm/lib/CodeGen FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMBitWriter llvm/lib/Bitcode/Writer/ BitcodeWriter BitcodeWriterPass ValueEnumerator
+    INCLUDES llvm/lib/Bitcode/Writer FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS
+    llvm_tables
+library LLVMipo llvm/lib/Transforms/IPO/ AlwaysInliner ArgumentPromotion CalledValuePropagation ConstantMerge
+    DeadArgumentElimination ElimAvailExtern FunctionAttrs FunctionSpecialization GlobalDCE GlobalOpt GlobalSplit
+    InferFunctionAttrs Inliner Internalize LowerTypeTests SCCP WholeProgramDevirt
+    INCLUDES ${generated}/llvm/lib/Transforms/IPO llvm/lib/Transforms/IPO FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMVectorize llvm/lib/Transforms/Vectorize/ LoopIdiomVectorize LoopVectorizationLegality
+    LoopVectorizationPlanner LoopVectorize llvm/lib/Transforms/Vectorize/SLPVectorizer/ SLPCompatibilityAnalysis
+    SLPCostAnalysis SLPMemoryUtils SLPReductionUtils SLPTypeUtils SLPUtils llvm/lib/Transforms/Vectorize/
+    SLPVectorizer VectorCombine VectorizeOptions VPlan VPlanAnalysis VPlanConstruction VPlanDominatorTree
+    VPlanLowering VPlanPredicator VPlanRecipes VPlanTransforms VPlanUnroll
+    VPlanUtils
+    INCLUDES ${generated}/llvm/lib/Transforms/Vectorize llvm/lib/Transforms/Vectorize FLAGS
+    linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMLinker llvm/lib/Linker/ IRMover LinkModules
+    INCLUDES llvm/lib/Linker FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMInstrumentation llvm/lib/Transforms/Instrumentation/ CGProfile ControlHeightReduction
+    BlockCoverageInference IndirectCallPromotion InstrProfiling InstrumentationOptions PGOForceFunctionAttrs
+    PGOInstrumentation PGOMemOPSizeOpt ValueProfileCollector
+    INCLUDES ${generated}/llvm/lib/Transforms/Instrumentation llvm/lib/Transforms/Instrumentation FLAGS
+    linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMX86CodeGen llvm/lib/Target/X86/ X86ArgumentStackSlotRebase X86AsmPrinter X86AvoidTrailingCall
+    X86CallFrameOptimization X86CallingConv X86CleanupLocalDynamicTLS X86CmovConversion X86DomainReassignment
+    X86GlobalBaseReg X86LowerTileCopy X86LowerAMXType X86TileConfig X86FastPreTileConfig X86FastTileConfig
+    X86PreTileConfig X86ExpandPseudo X86FastISel X86FenceNonTemporalStores X86FixupBWInsts X86FixupLEAs
+    X86FixupInstTuning X86FixupVectorConstants X86AvoidStoreForwardingBlocks X86DynAllocaExpander X86FixupSetCC
+    X86FlagsCopyLowering X86FloatingPoint X86FrameLowering X86ISelDAGToDAG X86ISelLowering X86ISelLoweringCall
+    X86IndirectBranchTracking X86IndirectThunks X86InsertVZeroUpper X86InsertX87Wait X86InternalCallContract
+    X86InterleavedAccess X86InstCombineIntrinsic X86InstrFMA3Info X86InstrFoldTables X86InstrInfo X86CompressEVEX
+    X86LoadValueInjectionLoadHardening X86LoadValueInjectionRetHardening X86MCInstLower X86MachineFunctionInfo
+    X86MacroFusion X86OptimizeLEAs X86PadShortFunction X86PartialReduction X86RegisterInfo X86ReturnThunks
+    X86SelectionDAGInfo X86ShuffleDecodeConstantPool X86SpeculativeLoadHardening
+    X86SpeculativeExecutionSideEffectSuppression X86Subtarget X86SuppressAPXForReloc X86TargetMachine
+    X86TargetObjectFile X86TargetTransformInfo X86WinEHUnwindV2 X86WinEHUnwindV3
+    INCLUDES ${generated}/llvm/lib/Target/X86 llvm/lib/Target/X86 FLAGS linux:-Werror=global-constructors
+    linux:-fvisibility=hidden linux:-Wno-global-constructors DEPENDS llvm_tables x86_tables
+library LLVMSelectionDAG llvm/lib/CodeGen/SelectionDAG/ DAGCombiner FastISel FunctionLoweringInfo InstrEmitter
+    LegalizeDAG LegalizeFloatTypes LegalizeIntegerTypes LegalizeTypes LegalizeTypesGeneric LegalizeVectorOps
+    LegalizeVectorTypes SDNodeInfo ScheduleDAGRRList ScheduleDAGSDNodes SelectionDAGBuilder SelectionDAG
+    SelectionDAGAddressAnalysis SelectionDAGDumper SelectionDAGISel SelectionDAGTargetInfo TargetLowering
+    INCLUDES llvm/lib/CodeGen/SelectionDAG FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
+    DEPENDS llvm_tables
+library LLVMPasses llvm/lib/Passes/ PassBuilder PassBuilderPipelines RunCodeGen StandardInstrumentations
+    INCLUDES ${generated}/llvm/lib/Passes llvm/lib/Passes FLAGS linux:-Werror=global-constructors
+    linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMCoroutines llvm/lib/Transforms/Coroutines/ Coroutines CoroAnnotationElide CoroCleanup
+    CoroConditionalWrapper CoroEarly CoroElide CoroFrame CoroSplit SuspendCrossingInfo SpillUtils
+    MaterializationUtils
+    INCLUDES llvm/lib/Transforms/Coroutines FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
+    DEPENDS llvm_tables
+library LLVMDebugInfoCodeView llvm/lib/DebugInfo/CodeView/ CodeViewError CodeViewRecordIO ContinuationRecordBuilder
+    CVTypeVisitor DebugChecksumsSubsection DebugFrameDataSubsection DebugInlineeLinesSubsection DebugLinesSubsection
+    DebugStringTableSubsection DebugSubsection DebugSubsectionRecord EnumTables GlobalTypeTableBuilder
+    Line MergingTypeTableBuilder RecordName RecordSerialization SimpleTypeSerializer
+    SymbolRecordHelpers SymbolRecordMapping SymbolSerializer TypeIndex TypeIndexDiscovery TypeHashing
+    TypeRecordMapping TypeStreamMerger TypeTableCollection
+    INCLUDES llvm/lib/DebugInfo/CodeView FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
+library LLVMCFGuard llvm/lib/Transforms/CFGuard/ CFGuard
+    INCLUDES llvm/lib/Transforms/CFGuard FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMAsmPrinter llvm/lib/CodeGen/AsmPrinter/ AccelTable AddressPool AsmPrinter AsmPrinterDwarf
+    AsmPrinterInlineAsm DbgEntityHistoryCalculator DebugHandlerBase DebugLocStream DIE DIEHash DwarfCFIException
+    DwarfCompileUnit DwarfDebug DwarfExpression DwarfFile DwarfStringPool DwarfUnit EHStreamer WinCFGuard
+    WinException CodeViewDebug
+    INCLUDES llvm/lib/CodeGen/AsmPrinter FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
+    DEPENDS llvm_tables
+library LLVMTextAPI llvm/lib/TextAPI/ Architecture ArchitectureSet InterfaceFile TextStubV5 PackedVersion Platform
+    Symbol SymbolSet Target TextAPIError TextStub TextStubCommon
+    INCLUDES llvm/lib/TextAPI FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMLTO llvm/lib/LTO/ LTO LTOBackend
+    INCLUDES llvm/lib/LTO FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
+library LLVMAArch64CodeGen llvm/lib/Target/AArch64/ AArch64A57FPLoadBalancing AArch64CodeLayoutOpt
+    AArch64Arm64ECCallLowering AArch64AsmPrinter AArch64BranchTargets AArch64CallingConvention AArch64CollectLOH
+    AArch64CondBrTuning AArch64ConditionalCompares AArch64DeadRegisterDefinitionsPass AArch64ExpandImm
+    AArch64ExpandPseudoInsts AArch64FalkorHWPFFix AArch64FastISel AArch64A53Fix835769 AArch64FrameLowering
+    AArch64CompressJumpTables AArch64ConditionOptimizer AArch64RedundantCopyElimination
+    AArch64RedundantCondBranchPass AArch64ISelDAGToDAG AArch64ISelLowering AArch64InstrInfo
+    AArch64LoadStoreOptimizer AArch64LowerHomogeneousPrologEpilog AArch64MachineFunctionInfo AArch64MachineScheduler
+    AArch64MacroFusion AArch64MIPeepholeOpt AArch64MCInstLower AArch64PerfectShuffle AArch64PointerAuth
+    AArch64PostCoalescerPass AArch64PromoteConstant AArch64PTrueCoalescing AArch64RegisterInfo AArch64SMEAttributes
+    AArch64SLSHardening AArch64SelectionDAGInfo AArch64SpeculationHardening AArch64StorePairSuppress
+    AArch64Subtarget AArch64TargetMachine AArch64TargetObjectFile AArch64TargetTransformInfo SMEPeepholeOpt
+    SVEShuffleOpts MachineSMEABIPass AArch64SRLTDefineSuperRegs AArch64SIMDInstrOpt AArch64PrologueEpilogue
+    INCLUDES ${generated}/llvm/lib/Target/AArch64 llvm/lib/Target/AArch64 FLAGS linux:-Werror=global-constructors
+    linux:-fvisibility=hidden linux:-Wno-global-constructors DEPENDS llvm_tables aarch64_tables
+library LLVMWindowsManifest llvm/lib/WindowsManifest/ WindowsManifestMerger
+    INCLUDES llvm/lib/WindowsManifest FLAGS linux:-Werror=global-constructors
+library LLVMWindowsDriver llvm/lib/WindowsDriver/ MSVCPaths
+    INCLUDES llvm/lib/WindowsDriver FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMDebugInfoPDB llvm/lib/DebugInfo/PDB/ GenericError llvm/lib/DebugInfo/PDB/Native/
+    DbiModuleDescriptorBuilder DbiStreamBuilder GSIStreamBuilder Hash HashTable InfoStream InfoStreamBuilder
+    NamedStreamMap PDBFile PDBFileBuilder PDBStringTableBuilder RawError TpiHashing TpiStream TpiStreamBuilder
+    INCLUDES llvm/lib/DebugInfo/PDB FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMDebugInfoMSF llvm/lib/DebugInfo/MSF/ MappedBlockStream MSFBuilder MSFCommon MSFError
+    INCLUDES llvm/lib/DebugInfo/MSF FLAGS linux:-Werror=global-constructors
+library LLVMIRPrinter llvm/lib/IRPrinter/ IRPrintingPasses
+    INCLUDES llvm/lib/IRPrinter FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMFrontendDriver llvm/lib/Frontend/Driver/ CodeGenOptions
+    INCLUDES llvm/lib/Frontend/Driver FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+library LLVMABI llvm/lib/ABI/ Types FunctionInfo TargetInfo DefaultTargetInfo IRTypeMapper llvm/lib/ABI/Targets/
+    AArch64 X86
+    INCLUDES llvm/lib/ABI FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
+program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/llvm/tools/llvm-profdata/
+    llvm-profdata-driver llvm/resources/ windows:windows_version_resource.rc
+    INCLUDES ${generated}/llvm/tools/llvm-profdata llvm/tools/llvm-profdata DEFINES LLVM_BUILD_STATIC DEPENDS
+    llvm_tables RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-profdata\" -DRC_PRODUCT_NAME=\"LLVM\"
+    -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0
+    -DRC_VERSION_FIELD_4=0 LINK linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT
+    toolchain/bin/llvm-profdata LIBS LLVMObject LLVMProfileData LLVMSupport linux:LLVMObject LLVMIRReader
+    LLVMBitReader LLVMBitstreamReader LLVMMCParser LLVMMC LLVMDebugInfoDWARFLowLevel LLVMCore LLVMBinaryFormat
+    LLVMOption LLVMTargetParser windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle
+    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
+    windows:uuid windows:comdlg32 windows:advapi32
+objects LLVMTableGenBasic llvm/utils/TableGen/Basic/ ARMTargetDefEmitter Attributes CodeGenIntrinsics
+    IntrinsicEmitter OptEmitter OptionParserEmitter PredicateExpanderDag RuntimeLibcallsEmitter RuntimeLibcalls
+    SDNodeProperties TableGen TargetFeaturesEmitter TargetLibraryInfoEmitter VTEmitter
+    INCLUDES llvm/utils/TableGen/Basic DEFINES LLVM_BUILD_STATIC
+program llvm-min-tblgen CRT llvm/utils/TableGen/ llvm-min-tblgen llvm/resources/ windows:windows_version_resource.rc
+    INCLUDES llvm/utils/TableGen DEFINES LLVM_BUILD_STATIC OBJECTS LLVMTableGenBasic RESOURCE
+    -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\"
+    -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
+    linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu LIBS LLVMSupport LLVMTableGen
+    windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle windows:kernel32 windows:user32
+    windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid windows:comdlg32
+    windows:advapi32
+program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/ llvm-ar-driver llvm/resources/
+    windows:windows_version_resource.rc
+    INCLUDES ${generated}/llvm/tools/llvm-ar llvm/tools/llvm-ar DEFINES LLVM_BUILD_STATIC DEPENDS llvm_tables
+    x86_tables aarch64_tables RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-ar\"
+    -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
+    linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT toolchain/bin/llvm-ar LIBS
+    LLVMX86AsmParser LLVMAArch64AsmParser LLVMX86Desc LLVMAArch64Desc LLVMX86Info LLVMAArch64Info LLVMBinaryFormat
+    LLVMCore LLVMObject LLVMSupport LLVMTargetParser LLVMAArch64Utils LLVMCodeGenTypes LLVMMCParser LLVMMC
+    LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader linux:LLVMCore linux:LLVMBinaryFormat
+    linux:LLVMTargetParser LLVMOption LLVMBitstreamReader linux:LLVMSupport LLVMDemangle windows:ntdll
+    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
+    windows:uuid windows:comdlg32 windows:advapi32 linux:rt linux:dl linux:m
+objects LLVMTableGenCommon llvm/utils/TableGen/Common/ AsmWriterInst CodeGenDAGPatterns CodeGenHwModes
+    CodeGenInstAlias CodeGenInstruction CodeGenRegisters CodeGenSchedule CodeGenTarget InfoByHwMode
+    PredicateExpander SubtargetFeatureInfo Types Utils VarLenCodeEmitterGen
+    INCLUDES llvm/utils/TableGen/Common llvm/utils/TableGen llvm/utils/TableGen DEFINES LLVM_BUILD_STATIC DEPENDS
+    llvm_tables
+program llvm-tblgen CRT llvm/utils/TableGen/ AsmMatcherEmitter AsmWriterEmitter CallingConvEmitter CodeEmitterGen
+    CodeGenMapTable DAGISelEmitter DAGISelMatcher DAGISelMatcherEmitter DAGISelMatcherGen DAGISelMatcherOpt
+    FastISelEmitter InstrInfoEmitter llvm-tblgen PseudoLoweringEmitter RegisterInfoEmitter SDNodeInfoEmitter
+    SearchableTableEmitter SubtargetEmitter X86InstrMappingEmitter X86FoldTablesEmitter
+    X86MnemonicTables X86RecognizableInstr llvm/resources/ windows:windows_version_resource.rc
+    INCLUDES llvm/utils/TableGen DEFINES LLVM_BUILD_STATIC DEPENDS llvm_tables OBJECTS LLVMTableGenBasic
+    LLVMTableGenCommon RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\"
+    -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
+    -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
+    linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: LIBS LLVMCodeGenTypes LLVMSupport
+    LLVMTableGen windows:ntdll linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle windows:kernel32
+    windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32 windows:uuid
+    windows:comdlg32 windows:advapi32

@@ -2,12 +2,12 @@
 """ZapProfile: where Zap's own build spends its time (item 1).
 
 Usage:
-  ownbuild.py steps BUILD [--monitor MONITOR.tsv] [--source WORKTREE]     ninja steps, CPU and memory
+  ownbuild.py steps BUILD [--monitor MONITOR.tsv] [--source WORKTREE]     build steps, CPU and memory
   ownbuild.py trace TRACE_BUILD [--source WORKTREE]                       host -ftime-trace aggregation
   ownbuild.py fanout BUILD [--source WORKTREE] [--jobs N]                 preprocessed lines per TU and header
 
-BUILD is a variant.py BUILD_DIR/build (release: the timed run, with the MONITOR.tsv zapprof.exe wrote);
-TRACE_BUILD the trace variant's. Every command prints Markdown tables for android/ZapProfile-p2.md.
+BUILD is a variant.py BUILD_DIR (release: the timed run, with the MONITOR.tsv zapprof.exe wrote); TRACE_BUILD the
+trace variant's. Every command prints Markdown tables for android/ZapProfile-p2.md.
 """
 
 import argparse
@@ -50,31 +50,27 @@ def group(source_rel):
     return "/".join(g)
 
 
-def read_ninja_log(build):
-    """Output -> (start ms, end ms) of each build step. Ninja logs a line per output of a step, all with the same times
-    and command hash; only the first is kept, so a step that writes several files counts once. That matters for
-    TableGen: CMake lists every custom command output twice (relative and ${cmake_ninja_workdir}), and the instr-info,
-    subtarget, register-info and asm-matcher generators write several files each."""
-    entries = {}
-    with open(os.path.join(build, ".ninja_log")) as f:
+def read_steps(build):
+    """Output -> wall ms of each build step, from the build tool's BUILD/tree/state.txt: 'p PATH' lines name the files,
+    then an 's HASH MS OUTPUT DEPS...' line per step, keyed by its first output, so a step that writes several files
+    (TableGen's instr-info, subtarget, register-info and asm-matcher generators) counts once."""
+    paths, steps = [], {}
+    with open(os.path.join(build, "tree", "state.txt"), encoding="utf-8") as f:
         for line in f:
-            if line.startswith("#"):
-                continue
-            start, end, _, output, cmdhash = line.rstrip("\n").split("\t")
-            entries[norm(output)] = (int(start), int(end), cmdhash)
-    steps, seen = {}, set()
-    for output, step in entries.items():
-        if step not in seen:
-            seen.add(step)
-            steps[output] = step[:2]
+            kind, _, rest = line.rstrip("\n").partition(" ")
+            if kind == "p":
+                paths.append(norm(rest))
+            elif kind == "s":
+                fields = rest.split(" ")
+                steps[paths[int(fields[2])]] = int(fields[1])
     return steps
 
 
 def compile_commands(build):
-    with open(os.path.join(build, "compile_commands.json")) as f:
+    """Object (the command's /Fo) -> entry of the build tool's BUILD/tree/compile_commands.json."""
+    with open(os.path.join(build, "tree", "compile_commands.json"), encoding="utf-8") as f:
         entries = json.load(f)
-    # Outputs relative to the build directory, as the ninja log names them.
-    return {norm(os.path.relpath(os.path.join(e["directory"], e["output"]), build)): e for e in entries}
+    return {norm(re.search(r'(?:^|\s)"?/Fo([^"\s]+)', e["command"]).group(1)): e for e in entries}
 
 
 def table(headers, rows):
@@ -90,17 +86,17 @@ def pct(a, b):
 
 
 def cmd_steps(args):
-    steps = read_ninja_log(args.build)
+    steps = read_steps(args.build)
     cc = compile_commands(args.build)
     kinds = collections.Counter()
     kind_ms = collections.Counter()
     groups = collections.defaultdict(lambda: [0, 0])
     tus = []
-    for out, (s, e) in steps.items():
-        ms = e - s
+    for out, ms in steps.items():
         if out in cc:
-            src = rel(cc[out]["file"], args.source) or ("build tree: CMake precompiled headers"
-                                                        if "cmake_pch" in cc[out]["file"] else cc[out]["file"])
+            src = rel(cc[out]["file"], args.source) or ("build tree: precompiled headers"
+                                                        if cc[out]["file"].endswith("precompiled.cpp")
+                                                        else cc[out]["file"])
             kind = "compile"
             g = group(src)
             groups[g][0] += ms
@@ -116,17 +112,14 @@ def cmd_steps(args):
             kind = "other"
         kinds[kind] += 1
         kind_ms[kind] += ms
-    first = min(s for s, _ in steps.values())
-    last = max(e for _, e in steps.values())
     total_ms = sum(kind_ms.values())
-    print("## Zap's own build: ninja steps\n")
-    print("Span of the ninja log: %.1f s; sum of step wall times %.1f s (%.1f-way parallel on average).\n" %
-          ((last - first) / 1000, total_ms / 1000, total_ms / max(1, last - first)))
+    print("## Zap's own build: build steps\n")
+    print("Sum of step wall times %.1f s (the build's own wall time is the monitor's).\n" % (total_ms / 1000))
     print(table(["Step kind", "Steps", "Wall sum s", "Share"],
                 [(k, kinds[k], "%.1f" % (kind_ms[k] / 1000), pct(kind_ms[k], total_ms)) for k in
                  sorted(kinds, key=lambda k: -kind_ms[k])]))
     tus.sort(reverse=True)
-    print("\n### Slowest translation units (wall, ninja)\n")
+    print("\n### Slowest translation units (wall)\n")
     print(table(["#", "TU", "s"], [(i + 1, src, "%.1f" % (ms / 1000)) for i, (ms, src) in enumerate(tus[:40])]))
     ms_sorted = sorted(ms for ms, _ in tus)
     n = len(ms_sorted)
@@ -375,9 +368,9 @@ def preprocess(job):
 
 def cmd_fanout(args):
     sys.path.insert(0, os.path.dirname(HERE))
-    import build as recipe  # utils/zap/build.py: the compile commands need the MSVC environment (INCLUDE)
-    os.environ.update(recipe.msvc_environment())
-    steps = read_ninja_log(args.build)
+    import msvc  # utils/zap/msvc.py: the compile commands need the MSVC environment (INCLUDE)
+    os.environ.update(msvc.msvc_environment())
+    steps = read_steps(args.build)
     cc = compile_commands(args.build)
     entries = [cc[o] for o in steps if o in cc]
     per_header = collections.defaultdict(lambda: [0, 0])  # TUs, lines

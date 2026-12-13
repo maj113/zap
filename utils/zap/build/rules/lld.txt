@@ -1,0 +1,37 @@
+# lld's libraries and the lld driver, as llvm.txt describes.
+library lldMachO lld/MachO/Arch/ ARM64 ARM64Common X86_64 lld/MachO/ ConcatOutputSection Driver DriverUtils Dwarf
+    EhFrame ExportTrie ICF InputFiles InputSection LinkerOptimizationHints LTO MapFile MarkLive ObjC OutputSection
+    OutputSegment Relocations BPSectionOrderer SectionPriorities Sections StripSwiftForceLoad SymbolTable Symbols
+    SyntheticSections Target UnwindInfoSection Writer
+    INCLUDES ${generated}/lld/MachO lld/MachO lld/include ${generated}/lld/include FLAGS windows:-wd4530
+    windows:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+library lldCommon lld/Common/ Args CommonLinkerContext DWARF ErrorHandler Filesystem Reproduce Strings
+    TargetOptionsCommandFlags Utils Version
+    INCLUDES ${generated}/lld/Common lld/Common lld/include ${generated}/lld/include FLAGS windows:-wd4530
+    windows:-wd4062 DEPENDS llvm_tables lld_tables
+library lldELF lld/ELF/ AArch64ErrataFix lld/ELF/Arch/ AArch64 X86_64 lld/ELF/ BPSectionOrderer CallGraphSort DWARF
+    Driver DriverUtils EhFrame ICF InputFiles InputSection LTO LinkerScript MapFile MarkLive OutputSections
+    Relocations ScriptLexer ScriptParser SymbolTable Symbols SyntheticSections Target Thunks Writer
+    INCLUDES ${generated}/lld/ELF lld/ELF lld/include ${generated}/lld/include FLAGS windows:-wd4530 windows:-wd4062
+    DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+library lldCOFF lld/COFF/ CallGraphSort Chunks COFFLinkerContext DebugTypes Directives DLL Driver DriverUtils ICF
+    InputFiles LTO MapFile MarkLive PDB SymbolTable Symbols Writer
+    INCLUDES ${generated}/lld/COFF lld/COFF lld/include ${generated}/lld/include FLAGS windows:-wd4530
+    windows:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables
+program lld CRT lld/tools/lld/ lld ${generated}/lld/tools/lld/ lld-driver llvm/resources/
+    windows:windows_version_resource.rc
+    INCLUDES ${generated}/lld/tools/lld lld/tools/lld lld/include ${generated}/lld/include DEFINES LLVM_BUILD_STATIC
+    FLAGS windows:-wd4530 windows:-wd4062 DEPENDS llvm_tables x86_tables aarch64_tables lld_tables RESOURCE
+    -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"lld\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\"
+    -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
+    linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: LIBS LLVMSupport LLVMTargetParser
+    lldCommon lldCOFF lldELF lldMachO LLVMDebugInfoPDB LLVMDebugInfoMSF LLVMWindowsDriver LLVMWindowsManifest
+    linux:lldCommon LLVMX86CodeGen LLVMX86AsmParser LLVMX86Desc LLVMX86Info LLVMAArch64CodeGen LLVMAsmPrinter
+    LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMCFGuard LLVMSelectionDAG LLVMAArch64AsmParser LLVMAArch64Desc
+    LLVMAArch64Info LLVMAArch64Utils LLVMLTO LLVMCodeGen LLVMCodeGenTypes LLVMPasses LLVMTarget LLVMCoroutines
+    LLVMipo LLVMBitWriter LLVMScalarOpts LLVMInstrumentation LLVMVectorize LLVMLinker LLVMAggressiveInstCombine
+    LLVMInstCombine LLVMTransformUtils LLVMAnalysis LLVMProfileData LLVMObject LLVMMCParser LLVMMC
+    LLVMDebugInfoDWARFLowLevel LLVMIRReader LLVMBitReader LLVMCore LLVMOption LLVMBitstreamReader LLVMTextAPI
+    LLVMBinaryFormat windows:ntdll linux:LLVMTargetParser linux:LLVMSupport linux:rt linux:dl linux:m LLVMDemangle
+    windows:kernel32 windows:user32 windows:gdi32 windows:winspool windows:shell32 windows:ole32 windows:oleaut32
+    windows:uuid windows:comdlg32 windows:advapi32
