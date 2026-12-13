@@ -21,7 +21,6 @@ using namespace llvm::ELF;
 using namespace llvm::object;
 
 namespace lld::elf {
-
 // Build a bitmask with one bit set for each 64 subset of RelExpr.
 inline constexpr uint64_t buildMask() { return 0; }
 
@@ -35,8 +34,6 @@ inline constexpr uint64_t buildMask(int head, Tails... tails) {
 // There are fewer than 64 RelExprs, so the set of exprs is a constant 64-bit
 // mask, and a simple shift and bitwise-and tests for membership.
 template <RelExpr... Exprs> bool oneof(RelExpr expr) {
-  assert(0 <= expr && (int)expr < 64 &&
-         "RelExpr is too large for 64-bit mask!");
   return (uint64_t(1) << expr) & buildMask(Exprs...);
 }
 

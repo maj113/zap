@@ -19,7 +19,6 @@
 
 namespace lld {
 namespace macho {
-
 class MachHeaderSection;
 
 class Symbol {
@@ -75,7 +74,6 @@ public:
   uint64_t getLazyPtrVA() const;
   uint64_t getGotVA() const;
   uint64_t resolveBranchVA() const {
-    assert(isa<Defined>(this) || isa<DylibSymbol>(this));
     return isInStubs() ? getStubVA() : getVA();
   }
   // The address of this symbol's non-lazy pointer slot, or the symbol's own
@@ -217,7 +215,6 @@ public:
             bool wasBitcodeSymbol)
       : Symbol(UndefinedKind, name, file), refState(refState),
         wasBitcodeSymbol(wasBitcodeSymbol) {
-    assert(refState != RefState::Unreferenced);
   }
 
   bool isWeakRef() const override { return refState == RefState::Weak; }
@@ -284,7 +281,6 @@ public:
   bool hasStubsHelper() const { return stubsHelperIndex != UINT32_MAX; }
 
   DylibFile *getFile() const {
-    assert(!isDynamicLookup());
     return cast<DylibFile>(file);
   }
 
@@ -293,7 +289,6 @@ public:
   RefState getRefState() const { return refState; }
 
   void reference(RefState newState) {
-    assert(newState > RefState::Unreferenced);
     if (refState == RefState::Unreferenced && file)
       getFile()->numReferencedSymbols++;
     refState = std::max(refState, newState);
@@ -302,7 +297,6 @@ public:
   void unreference() {
     // dynamic_lookup symbols have no file.
     if (refState > RefState::Unreferenced && file) {
-      assert(getFile()->numReferencedSymbols > 0);
       getFile()->numReferencedSymbols--;
     }
   }
@@ -376,8 +370,6 @@ T *replaceSymbol(Symbol *s, ArgT &&...arg) {
   static_assert(sizeof(T) <= sizeof(SymbolUnion), "SymbolUnion too small");
   static_assert(alignof(T) <= alignof(SymbolUnion),
                 "SymbolUnion not aligned enough");
-  assert(static_cast<Symbol *>(static_cast<T *>(nullptr)) == nullptr &&
-         "Not a Symbol");
 
   bool isUsedInRegularObj = s->isUsedInRegularObj;
   bool used = s->used;

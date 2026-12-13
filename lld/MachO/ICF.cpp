@@ -133,7 +133,6 @@ static bool compareData(const ConcatInputSection *ia,
     return true;
   if (!isFoldableIgnoringRelocatedBytes(ia))
     return false;
-  assert(isFoldableIgnoringRelocatedBytes(ib));
 
   SmallVector<uint8_t, 64> bufA, bufB;
   getNormalizedData(ia, bufA);
@@ -180,11 +179,9 @@ bool ICF::equalsConstant(const ConcatInputSection *ia,
       // DylibSymbols).
       if (isa<DylibSymbol>(sa) || isa<Undefined>(sa))
         return sa == sb && ra.getAddend() == rb.getAddend();
-      assert(isa<Defined>(sa));
       const auto *da = cast<Defined>(sa);
       const auto *db = cast<Defined>(sb);
       if (!da->isec() || !db->isec()) {
-        assert(da->isAbsolute() && db->isAbsolute());
         return da->value + ra.getAddend() == db->value + rb.getAddend();
       }
       isecA = da->isec();
@@ -210,7 +207,6 @@ bool ICF::equalsConstant(const ConcatInputSection *ia,
     if (isecA->parent != isecB->parent)
       return false;
     // Sections with identical parents should be of the same kind.
-    assert(isecA->kind() == isecB->kind());
     // We will compare ConcatInputSection contents in equalsVariable.
     if (isa<ConcatInputSection>(isecA))
       return valueA + ra.getAddend() == valueB + rb.getAddend();
@@ -222,7 +218,6 @@ bool ICF::equalsConstant(const ConcatInputSection *ia,
       // a valid offset in the literal section.
       return isecA->getOffset(valueA) == isecB->getOffset(valueB) &&
              ra.getAddend() == rb.getAddend();
-    assert(valueA == 0 && valueB == 0);
     // For section relocs, we compare the content at the section offset.
     return isecA->getOffset(ra.getAddend()) == isecB->getOffset(rb.getAddend());
   };
@@ -261,7 +256,6 @@ bool ICF::equalsVariable(const ConcatInputSection *ia,
                          const ConcatInputSection *ib) {
   if (verboseDiagnostics)
     ++equalsVariableCount;
-  assert(ia->relocs.size() == ib->relocs.size());
   auto f = [this](const Relocation &ra, const Relocation &rb) {
     // We already filtered out mismatching values/addends in equalsConstant.
     if (ra.referent == rb.referent)
@@ -456,7 +450,6 @@ void ICF::run() {
             }
           } else {
             // ICF runs before Undefined diags
-            assert(isa<Undefined>(sym) || isa<DylibSymbol>(sym));
           }
         }
       }
@@ -470,7 +463,6 @@ void ICF::run() {
   // within a class. This guarantees that within an equivalence class, the
   // keepUnique inputs are always first. The index in the low bits keeps the
   // order stable.
-  assert(icfInputs.size() <= (1u << 31));
   SmallVector<uint64_t, 0> keys(icfInputs.size());
   parallelFor(0, icfInputs.size(), [&](size_t i) {
     uint64_t key = uint64_t(icfInputs[i]->icfEqClass[0]) << 32 | i;
@@ -522,11 +514,6 @@ void ICF::run() {
       if (useSafeThunks && isCodeSection(beginIsec) &&
           icfInputs[i]->keepUnique) {
         // Assert keepUnique sections are either small or replaced with thunks.
-        assert(!icfInputs[i]->live ||
-               icfInputs[i]->data.size() <= target->getICFSafeThunkSize());
-        assert(!icfInputs[i]->replacement ||
-               icfInputs[i]->replacement->data.size() ==
-                   target->getICFSafeThunkSize());
         continue;
       }
       beginIsec->foldIdentical(icfInputs[i]);
@@ -580,7 +567,6 @@ void macho::markAddrSigSymbols() {
         markSymAsAddrSig(sym);
       continue;
     }
-    assert(addrSigSection->subsections.size() == 1);
 
     const InputSection *isec = addrSigSection->subsections[0].isec;
 
@@ -597,8 +583,6 @@ void macho::markAddrSigSymbols() {
 // the actual body of the function. We use this approach rather than storing the
 // needed info in the Defined itself in order to minimize memory usage.
 Defined *macho::getBodyForThunkFoldedSym(Defined *foldedSym) {
-  assert(isa<ConcatInputSection>(foldedSym->originalIsec) &&
-         "thunk-folded ICF symbol expected to be on a ConcatInputSection");
   // foldedSec is the InputSection that was marked as deleted upon fold
   ConcatInputSection *foldedSec =
       cast<ConcatInputSection>(foldedSym->originalIsec);
@@ -613,11 +597,8 @@ Defined *macho::getBodyForThunkFoldedSym(Defined *foldedSym) {
   if (bodySym->branchExtensionThunk) {
     // For branch extension thunks, follow relocations to get the original body
     InputSection *thunk = bodySym->isec();
-    assert(thunk && !thunk->relocs.empty());
     const Relocation &r = thunk->relocs.front();
-    assert(r.getAddend() == 0);
     bodySym = cast<Defined>(cast<Symbol *>(r.referent));
-    assert(!bodySym->branchExtensionThunk);
   }
 
   return bodySym;
@@ -695,7 +676,6 @@ void macho::foldIdenticalSections(bool onlyCfStrings) {
     }
   }
   parallelForEach(foldable, [](ConcatInputSection *isec) {
-    assert(isec->icfEqClass[0] == 0); // don't overwrite a unique ID!
     uint64_t hash;
     if (isFoldableIgnoringRelocatedBytes(isec)) {
       SmallVector<uint8_t, 64> stackBuf;

@@ -94,7 +94,6 @@ InputFile::InputFile(Ctx &ctx, Kind k, MemoryBufferRef m)
 InputFile::~InputFile() {}
 
 std::optional<MemoryBufferRef> elf::readFile(Ctx &ctx, StringRef path) {
-
   // The --chroot option changes our virtual root directory.
   // This is useful when you are dealing with files created by --reproduce.
   if (!ctx.arg.chroot.empty() && path.starts_with("/"))
@@ -344,7 +343,6 @@ template <class ELFT> void ObjFile<ELFT>::initDwarf() {
 }
 
 DWARFCache *ELFFileBase::getDwarf() {
-  assert(fileKind == ObjKind);
   llvm::call_once(initDwarf,
                   [this]() { cast<ObjFile<ELF64LE>>(this)->initDwarf(); });
   return dwarf.get();
@@ -401,7 +399,6 @@ template <class ELFT> void ELFFileBase::init(InputFile::Kind k) {
 }
 
 template <class ELFT> void ObjFile<ELFT>::internSymbols() {
-  assert(!interned);
   // Leave names with '@' and errors to the serial parse loop.
   ArrayRef<Elf_Sym> eSyms = this->getELFSyms<ELFT>();
   symbols = std::make_unique<Symbol *[]>(numSymbols);

@@ -872,7 +872,6 @@ def nodbgdirmerge : CF<"no-debug-dir-merge">,
   HelpText<"Write the debug directory in a separate section">;
 
 // Diagnostics and maps.
-defm lldmap_file : CEq<"lld-map", "Write lld's map of the link to a file">;
 defm map_info : CEq<"map-info", "Add this information to the -Map file">,
   MetaVarName<"[exports]">;
 def summary : CF<"summary">, HelpText<"Print link statistics">;

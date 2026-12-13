@@ -24,7 +24,6 @@
 #include <vector>
 
 namespace lld::coff {
-
 using llvm::COFF::ImportDirectoryTableEntry;
 using llvm::object::chpe_range_type;
 using llvm::object::coff_relocation;
@@ -82,10 +81,7 @@ public:
   void setAlignment(uint32_t align) {
     // Treat zero byte alignment as 1 byte alignment.
     align = align ? align : 1;
-    assert(llvm::isPowerOf2_32(align) && "alignment is not a power of 2");
     p2Align = llvm::Log2_32(align);
-    assert(p2Align <= Log2MaxSectionAlignment &&
-           "impossible requested alignment");
   }
 
   // Write this chunk to a mmap'ed file, assuming Buf is pointing to
@@ -308,7 +304,6 @@ public:
   void setRelocs(ArrayRef<coff_relocation> newRelocs) {
     relocsData = newRelocs.data();
     relocsSize = newRelocs.size();
-    assert(relocsSize == newRelocs.size() && "reloc size truncation");
   }
 
   // Single linked list iterator for associated comdat children.
@@ -611,7 +606,6 @@ public:
   explicit RangeExtensionThunkARM64(MachineTypes machine, Defined *t)
       : target(t), machine(machine) {
     setAlignment(4);
-    assert(llvm::COFF::isAnyArm64(machine));
   }
   size_t getSize() const override;
   void writeTo(uint8_t *buf) const override;

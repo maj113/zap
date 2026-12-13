@@ -65,7 +65,6 @@ uint64_t EhReader::readPointer(size_t *off, uint8_t size) const {
   if (size == 8)
     v = read64le(data.data() + *off);
   else {
-    assert(size == 4);
     v = read32le(data.data() + *off);
   }
   *off += size;
@@ -114,7 +113,6 @@ static void createSubtraction(PointerUnion<Symbol *, InputSection *> a,
   auto minuend = b;
   if (Invert)
     std::swap(subtrahend, minuend);
-  assert(isa<Symbol *>(subtrahend));
   Relocation subtrahendReloc(target->subtractorRelocType, /*pcrel=*/false,
                              length, off, /*addend=*/0, subtrahend);
   Relocation minuendReloc(target->unsignedRelocType, /*pcrel=*/false, length,

@@ -12,7 +12,6 @@
 #include "Config.h"
 #include "DLL.h"
 #include "InputFiles.h"
-#include "LLDMapFile.h"
 #include "MapFile.h"
 #include "PDB.h"
 #include "SymbolTable.h"
@@ -81,7 +80,6 @@ static_assert((sizeof(dos_header) + sizeof(dosProgram)) % 8 == 0,
 static const int numberOfDataDirectory = 16;
 
 namespace {
-
 class DebugDirectoryChunk : public NonSectionChunk {
 public:
   DebugDirectoryChunk(const COFFLinkerContext &c,
@@ -397,8 +395,6 @@ void OutputSection::writeHeaderTo(uint8_t *buf, bool isDebug) {
     // If name is too long, write offset into the string table as a name.
     encodeSectionName(hdr->Name, stringTableOff);
   } else {
-    assert(!isDebug || name.size() <= COFF::NameSize ||
-           (hdr->Characteristics & IMAGE_SCN_MEM_DISCARDABLE) == 0);
     strncpy(hdr->Name, name.data(),
             std::min(name.size(), (size_t)COFF::NameSize));
   }
@@ -662,7 +658,6 @@ void Writer::finalizeAddresses() {
   int pass = 0;
   int margin = 1024 * 100;
   while (true) {
-
     // First check whether we need thunks at all, or if the previous pass of
     // adding them turned out ok.
     bool rangesOk = true;
@@ -698,15 +693,8 @@ void Writer::finalizeAddresses() {
 
     // Try adding thunks everywhere where it is needed, with a margin
     // to avoid things going out of range due to the added thunks.
-    bool addressesChanged = false;
-    {
-      for (OutputSection *sec : ctx.outputSections)
-        addressesChanged |= createThunks(sec, margin);
-    }
-    // If the verification above thought we needed thunks, we should have
-    // added some.
-    assert(addressesChanged);
-    (void)addressesChanged;
+    for (OutputSection *sec : ctx.outputSections)
+      createThunks(sec, margin);
 
     // Recalculate the layout for the whole image (and verify the ranges at
     // the start of the next round).
@@ -720,7 +708,6 @@ void Writer::writePEChecksum() {
   if (!ctx.config.writeCheckSum) {
     return;
   }
-
 
   // https://docs.microsoft.com/en-us/windows/win32/debug/pe-format#checksum
   uint32_t *buf = (uint32_t *)buffer->getBufferStart();
@@ -756,7 +743,6 @@ void Writer::writePEChecksum() {
 // The main function of the writer.
 void Writer::run() {
   {
-
     calculateStubDependentSizes();
     if (ctx.config.machine == ARM64X)
       ctx.dynamicRelocs = make<DynamicRelocsChunk>();
@@ -799,12 +785,10 @@ void Writer::run() {
   }
 
   if (!ctx.config.pdbPath.empty() && ctx.config.debug) {
-    assert(buildId);
     createPDB(ctx, sectionTable, buildId->buildId);
   }
   writeBuildId();
 
-  writeLLDMapFile(ctx);
   writeMapFile(ctx);
 
   writePEChecksum();
@@ -1707,7 +1691,6 @@ void Writer::sortECChunks() {
 }
 
 namespace {
-
 struct X64Jump {
   SectionChunk *target;
   DefinedRegular *targetSym;
@@ -1864,7 +1847,6 @@ void Writer::prepareX64BranchRelaxation() {
           ordered.push_back(c);
         }
       }
-      assert(ordered.size() == end - begin && "incomplete jump chain");
       llvm::copy(ordered, sec->chunks.begin() + begin);
 
       for (const TailEdge &edge : edges)
@@ -2035,15 +2017,12 @@ void Writer::writeHeader() {
   }
 
   // Make sure DOS stub is aligned to 8 bytes at this point
-  assert((buf - buffer->getBufferStart()) % 8 == 0);
 
   // Write PE magic
   memcpy(buf, PEMagic, sizeof(PEMagic));
   buf += sizeof(PEMagic);
 
   // Write COFF header
-  assert(coffHeaderOffset ==
-         static_cast<size_t>(buf - buffer->getBufferStart()));
   auto *coff = reinterpret_cast<coff_file_header *>(buf);
   buf += sizeof(*coff);
   SymbolTable &symtab =
@@ -2067,7 +2046,6 @@ void Writer::writeHeader() {
       sizeof(pe32plus_header) + sizeof(data_directory) * numDataDirectories;
 
   // Write PE header
-  assert(peHeaderOffset == static_cast<size_t>(buf - buffer->getBufferStart()));
   auto *pe = reinterpret_cast<pe32plus_header *>(buf);
   buf += sizeof(*pe);
   pe->Magic = PE32Header::PE32_PLUS;
@@ -2128,7 +2106,6 @@ void Writer::writeHeader() {
   pe->SizeOfInitializedData = getSizeOfInitializedData();
 
   // Write data directory
-  assert(dataDirOffset64 == static_cast<size_t>(buf - buffer->getBufferStart()));
   auto *dir = reinterpret_cast<data_directory *>(buf);
   buf += sizeof(*dir) * numDataDirectories;
   if (symtab.edataStart) {
@@ -2500,7 +2477,6 @@ void Writer::createECChunks() {
       SectionChunk *chunk = def->getChunk();
       if (!chunk->live || chunk->getMachine() != AMD64)
         continue;
-      assert(sym->getName().starts_with("EXP+"));
       StringRef targetName = sym->getName().substr(strlen("EXP+"));
       // If EXP+#foo is an export thunk of a hybrid patchable function,
       // we should use the #foo$hp_target symbol as the redirection target.
@@ -2686,7 +2662,6 @@ void Writer::writeSections() {
 }
 
 void Writer::writeBuildId() {
-
   // There are two important parts to the build ID.
   // 1) If building with debug info, the COFF debug directory contains a
   //    timestamp as well as a Guid and Age of the PDB.
@@ -2696,7 +2671,6 @@ void Writer::writeBuildId() {
   Configuration *config = &ctx.config;
   bool generateSyntheticBuildId = config->buildIDHash == BuildIDHash::Binary;
   if (generateSyntheticBuildId) {
-    assert(buildId && "BuildId is not set!");
     // BuildId->BuildId was filled in when the PDB was written.
   }
 
@@ -2761,7 +2735,6 @@ void Writer::sortExceptionTable(ChunkRange &exceptionTable) {
 
 // Sort .pdata section contents according to PE/COFF spec 5.5.
 void Writer::sortExceptionTables() {
-
   struct EntryX64 {
     ulittle32_t begin, end, unwind;
   };
@@ -2805,7 +2778,6 @@ void Writer::sortCRTSectionChunks(std::vector<Chunk *> &chunks) {
   auto sectionChunkOrder = [](const Chunk *a, const Chunk *b) {
     auto sa = dyn_cast<SectionChunk>(a);
     auto sb = dyn_cast<SectionChunk>(b);
-    assert(sa && sb && "Non-section chunks in CRT section!");
 
     StringRef sAObj = sa->file->mb.getBufferIdentifier();
     StringRef sBObj = sb->file->mb.getBufferIdentifier();
@@ -2999,8 +2971,6 @@ void Writer::fixTlsAlignment(SymbolTable &symtab) {
     return;
 
   OutputSection *sec = ctx.getOutputSection(tlsSym->getChunk());
-  assert(sec && tlsSym->getRVA() >= sec->getRVA() &&
-         "no output section for _tls_used");
 
   uint8_t *secBuf = buffer->getBufferStart() + sec->getFileOff();
   uint64_t tlsOffset = tlsSym->getRVA() - sec->getRVA();

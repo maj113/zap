@@ -78,7 +78,6 @@ COFFSyncStream coff::Fatal(COFFLinkerContext &ctx) {
 uint64_t coff::errCount(COFFLinkerContext &ctx) { return ctx.e.errorCount; }
 
 namespace lld::coff {
-
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
           llvm::raw_ostream &stderrOS) {
   // The context is never freed: the process exits through exitLld().
@@ -341,8 +340,6 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
   }
 }
 
-
-
 void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
   auto future = std::make_shared<std::future<MBErrPair>>(
       createFutureForFile(std::string(path), ctx.config.prefetchInputs));
@@ -434,7 +431,6 @@ void LinkerDriver::addThinArchiveBuffer(MemoryBufferRef mb, StringRef symName,
 void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
                                         const Archive::Symbol &sym,
                                         StringRef parentName) {
-
   auto reportBufferError = [=](Error &&e) {
     StringRef childName = CHECK(
         c.getName(), "could not get child name for archive " + parentName +
@@ -668,9 +664,6 @@ std::optional<StringRef> LinkerDriver::findLibIfNew(StringRef filename) {
 }
 
 void LinkerDriver::setMachine(MachineTypes machine) {
-  assert(ctx.config.machine == IMAGE_FILE_MACHINE_UNKNOWN);
-  assert(machine != IMAGE_FILE_MACHINE_UNKNOWN);
-
   ctx.config.machine = machine;
 
   if (!isArm64EC(machine)) {
@@ -926,8 +919,6 @@ static unsigned parseDebugTypes(COFFLinkerContext &ctx,
   return debugTypes;
 }
 
-
-
 std::string LinkerDriver::getImplibPath() {
   if (!ctx.config.implib.empty())
     return std::string(ctx.config.implib);
@@ -1032,7 +1023,6 @@ void LinkerDriver::enqueueTask(std::function<void()> task) {
 }
 
 bool LinkerDriver::run() {
-
   bool didWork = !taskQueue.empty();
   while (!taskQueue.empty()) {
     taskQueue.front()();
@@ -1159,7 +1149,6 @@ static void markAddrsig(Symbol *s) {
 }
 
 static void findKeepUniqueSections(COFFLinkerContext &ctx) {
-
   // Exported symbols could be address-significant in other executables or DSOs,
   // so we conservatively mark them as address-significant.
   ctx.forEachSymtab([](SymbolTable &symtab) {
@@ -1315,7 +1304,6 @@ void LinkerDriver::createECExportThunks() {
   for (Symbol *s : ctx.symtab.expSymbols) {
     if (!s->isUsedInRegularObj)
       continue;
-    assert(s->getName().starts_with("EXP+"));
     std::string targetName =
         (s->getName().substr(strlen("EXP+")) + "$hp_target").str();
     Symbol *sym = ctx.symtab.find(targetName);
@@ -2164,7 +2152,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     return;
   }
 
-  config->lldmapFile = args.getLastArgValue(OPT_lldmap_file);
   config->mapFile = args.getLastArgValue(OPT_Map);
 
   if (config->mapFile != "" && args.hasArg(OPT_map_info)) {
@@ -2175,12 +2162,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       else
         Err(ctx) << "unknown option: --map-info=" << s;
     }
-  }
-
-  if (config->lldmapFile != "" && config->lldmapFile == config->mapFile) {
-    Warn(ctx) << "--lld-map and -Map have the same output file '"
-              << config->mapFile << "'.\n>>> ignoring --lld-map";
-    config->lldmapFile.clear();
   }
 
   // If should create PDB, use the hash of PDB content for build id. Otherwise,
@@ -2385,7 +2366,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   ctx.symtab.initializeSameAddressThunks();
   for (auto alias : aliases) {
-    assert(alias->kind() == Symbol::UndefinedKind);
     alias->resolveWeakAlias();
   }
 

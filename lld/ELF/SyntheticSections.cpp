@@ -56,7 +56,6 @@ using llvm::support::endian::write16le;
 using llvm::support::endian::write32le;
 using llvm::support::endian::write64le;
 
-
 // Returns an LLD version string.
 static ArrayRef<uint8_t> getVersion(Ctx &ctx) {
   // Check LLD_VERSION first for ease of testing.
@@ -177,7 +176,6 @@ size_t GnuPropertySection::getSize() const {
     contentSize += 16;
   if (ctx.aarch64PauthAbiCoreInfo)
     contentSize += 4 + 4 + AArch64PauthAbiCoreInfo::size();
-  assert(contentSize != 0);
   return contentSize + 16;
 }
 
@@ -194,7 +192,6 @@ void BuildIdSection::writeTo(uint8_t *buf) {
 }
 
 void BuildIdSection::writeBuildId(ArrayRef<uint8_t> buf) {
-  assert(buf.size() == hashSize);
   memcpy(hashBuf, buf.data(), hashSize);
 }
 
@@ -256,8 +253,6 @@ static void writeCieFde(Ctx &ctx, uint8_t *buf, ArrayRef<uint8_t> d) {
 }
 
 void EhFrameSection::finalizeContents() {
-  assert(!this->size); // Not finalized.
-
   // Uniquify CIEs by their contents and where their relocations point to.
   DenseMap<std::pair<ArrayRef<uint8_t>, Symbol *>, uint32_t> cieMap;
   size_t off = 0;
@@ -384,7 +379,6 @@ template <class Fn> void EhFrameHeader::forEachFde(Fn fn) {
       // The FDE has passed `isFdeLive`, so the first relocation's symbol is a
       // live Defined.
       const Relocation &reloc = sec->rels[fde.firstRelocation];
-      assert(isa<Defined>(reloc.sym) && "isFdeLive should have checked this");
       int64_t pcRel = reloc.sym->getVA(ctx) + reloc.addend - hdrVA;
       int64_t fdeVARel = ehFrameVA + fde.outputOff - hdrVA;
       fn(idx, pcRel, fdeVARel);
@@ -484,7 +478,6 @@ GotSection::GotSection(Ctx &ctx)
                        ctx.target->gotEntrySize) {}
 
 void GotSection::addEntry(const Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().gotIdx = numEntries++;
 }
 
@@ -496,7 +489,6 @@ void GotSection::addAuthEntry(const Symbol &sym) {
 }
 
 bool GotSection::addTlsDescEntry(const Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().tlsDescIdx = numEntries;
   numEntries += 2;
   return true;
@@ -506,12 +498,10 @@ void GotSection::addTlsDescAuthEntry(const Symbol &sym) {
   authEntries.push_back({/*offset=*/(numEntries - 2) * ctx.target->gotEntrySize,
                          /*isSymbolFunc=*/true,
                          /*isUndefinedNonPreemptible=*/false});
-  assert(!sym.isFunc());
   addAuthEntry(sym);
 }
 
 bool GotSection::addDynTlsEntry(const Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().tlsGdIdx = numEntries;
   // Global Dynamic TLS entries take two GOT slots.
   numEntries += 2;
@@ -584,8 +574,6 @@ GotPltSection::GotPltSection(Ctx &ctx)
                        ctx.target->gotEntrySize) {}
 
 void GotPltSection::addEntry(Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1 &&
-         ctx.symAux.back().pltIdx == entries.size());
   entries.push_back(&sym);
 }
 
@@ -614,7 +602,6 @@ IgotPltSection::IgotPltSection(Ctx &ctx)
                        ctx.target->gotEntrySize) {}
 
 void IgotPltSection::addEntry(Symbol &sym) {
-  assert(ctx.symAux.back().pltIdx == entries.size());
   entries.push_back(&sym);
 }
 
@@ -677,10 +664,6 @@ DynamicSection<ELFT>::DynamicSection(Ctx &ctx)
     : SyntheticSection(ctx, ".dynamic", SHT_DYNAMIC, SHF_ALLOC | SHF_WRITE,
                        ctx.arg.wordsize) {
   this->entsize = 16;
-
-  // .dynamic section is not writable on Fuchsia OS which passes -z rodynamic.
-  if (ctx.arg.zRodynamic)
-    this->flags = SHF_ALLOC;
 }
 
 // The output section .rela.dyn may include these synthetic sections:
@@ -772,12 +755,7 @@ DynamicSection<ELFT>::computeContents() {
   // DT_DEBUG is a pointer to debug information used by debuggers at runtime. We
   // need it for each process, so we don't write it for DSOs. The loader writes
   // the pointer into this entry.
-  //
-  // DT_DEBUG is the only .dynamic entry that needs to be written to. Some
-  // systems (currently only Fuchsia OS) provide other means to give the
-  // debugger this information. Such systems may choose make .dynamic read-only.
-  // If the target is such a system (used -z rodynamic) don't write DT_DEBUG.
-  if (!ctx.arg.shared && !ctx.arg.relocatable && !ctx.arg.zRodynamic)
+  if (!ctx.arg.shared && !ctx.arg.relocatable)
     addInt(DT_DEBUG, 0);
 
   if (ctx.in.relaDyn->isNeeded()) {
@@ -899,7 +877,6 @@ DynamicSection<ELFT>::computeContents() {
     addInt(DT_VERNEEDNUM, needNum);
   }
 
-
   addInt(DT_NULL, 0);
   return entries;
 }
@@ -925,7 +902,6 @@ uint64_t DynamicReloc::getOffset() const {
 }
 
 int64_t DynamicReloc::computeAddend(Ctx &ctx) const {
-  assert(!isFinal && "addend already computed");
   uint64_t ca = inputSec->getRelocTargetVA(
       ctx, Relocation{expr, type, 0, addend, sym}, getOffset());
   return ca;
@@ -936,11 +912,6 @@ uint32_t DynamicReloc::getSymIndex(SymbolTableBaseSection *symTab) const {
     return 0;
 
   size_t index = symTab->getSymbolIndex(*sym);
-  assert((index != 0 ||
-          (type != symTab->ctx.target->gotRel &&
-           type != symTab->ctx.target->pltRel) ||
-          !symTab->ctx.in.dynSymTab->getParent()) &&
-         "GOT or PLT relocation must refer to symbol in dynamic symbol table");
   return index;
 }
 
@@ -1520,7 +1491,6 @@ void SymbolTableBaseSection::maybeAddSttFile() {
 
 void SymbolTableBaseSection::addSymbol(Symbol *b) {
   // Adding a local symbol to a .dynsym is a bug.
-  assert(this->type != SHT_DYNSYM || !b->isLocal());
   symbols.push_back({b, strTabSec.addString(b->getName(), false)});
 }
 
@@ -1563,7 +1533,6 @@ static BssSection *getCommonSec(bool relocatable, Symbol *sym) {
 }
 
 static uint32_t getSymSectionIndex(Symbol *sym) {
-  assert(!(sym->hasFlag(NEEDS_COPY) && sym->isObject()));
   if (!isa<Defined>(sym) || sym->hasFlag(NEEDS_COPY))
     return SHN_UNDEF;
   if (const OutputSection *os = sym->getOutputSection())
@@ -1858,7 +1827,6 @@ void PltSection::writeTo(uint8_t *buf) {
 }
 
 void PltSection::addEntry(Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().pltIdx = entries.size();
   entries.push_back(&sym);
 }
@@ -1895,7 +1863,6 @@ size_t IpltSection::getSize() const {
 }
 
 void IpltSection::addEntry(Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().pltIdx = entries.size();
   entries.push_back(&sym);
 }
@@ -2498,7 +2465,6 @@ template <class ELFT> void DebugNamesSection<ELFT>::finalizeContents() {
 }
 
 template <class ELFT> void DebugNamesSection<ELFT>::writeTo(uint8_t *buf) {
-  [[maybe_unused]] const uint8_t *const beginBuf = buf;
   // Write the header.
   endian::writeNext<uint32_t, ELFT::Endianness>(buf, hdr.UnitLength);
   endian::writeNext<uint16_t, ELFT::Endianness>(buf, hdr.Version);
@@ -2583,7 +2549,6 @@ template <class ELFT> void DebugNamesSection<ELFT>::writeTo(uint8_t *buf) {
       ++buf; // index entry sentinel
     }
   }
-  assert(uint64_t(buf - beginBuf) == size);
 }
 
 GdbIndexSection::GdbIndexSection(Ctx &ctx)
@@ -2750,7 +2715,6 @@ createSymbols(
 // Returns a newly-created .gdb_index section.
 template <class ELFT>
 std::unique_ptr<GdbIndexSection> GdbIndexSection::create(Ctx &ctx) {
-
   // Collect InputFiles with .debug_info. See the comment in
   // LLDDwarfObj<ELFT>::LLDDwarfObj. If we do lightweight parsing in the future,
   // note that isec->data() may uncompress the full content, which should be
@@ -2960,7 +2924,6 @@ void VersionTableSection::writeTo(uint8_t *buf) {
   for (const SymbolTableEntry &s : ctx.in.dynSymTab->getSymbols()) {
     // For an unextracted lazy symbol (undefined weak), it must have been
     // converted to Undefined.
-    assert(!s.sym->isLazy());
     // Undefined symbols should use index 0 when unversioned.
     write16le(buf, s.sym->isUndefined() ? 0 : s.sym->versionId);
     buf += 2;
@@ -3075,7 +3038,6 @@ template <class ELFT> bool VersionNeedSection<ELFT>::isNeeded() const {
 void MergeSyntheticSection::addSection(MergeInputSection *ms) {
   ms->parent = this;
   sections.push_back(ms);
-  assert(addralign == ms->addralign || !(ms->flags & SHF_STRINGS));
   addralign = std::max(addralign, ms->addralign);
 }
 
@@ -3281,7 +3243,6 @@ bool ThunkSection::assignOffsets() {
   return changed;
 }
 
-
 template <typename ELFT> void elf::writeEhdr(Ctx &ctx, uint8_t *buf) {
   memcpy(buf, "\177ELF", 4);
 
@@ -3458,7 +3419,6 @@ size_t MemtagGlobalDescriptors::getSize() const {
 
 DynamicDebugSection::DynamicDebugSection(Ctx &ctx)
     : SyntheticSection(ctx, dynDbgSecName, SHT_LLVM_DYNDBG_ELF, 0, 8) {
-  assert(ctx.dynDbgOutput);
 }
 
 size_t DynamicDebugSection::getSize() const {

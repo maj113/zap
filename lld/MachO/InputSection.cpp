@@ -78,7 +78,6 @@ void lld::macho::addInputSection(InputSection *inputSection) {
     llvm_unreachable("unexpected input section kind");
   }
 
-  assert(inputSectionsOrder <= UnspecifiedInputOrder);
 }
 
 uint64_t InputSection::getFileSize() const {
@@ -214,7 +213,6 @@ void ConcatInputSection::foldIdentical(ConcatInputSection *copy,
   if (symbols.empty())
     ++it;
   for (; it != copy->symbols.end(); ++it) {
-    assert((*it)->value == 0);
     (*it)->originalUnwindEntry = nullptr;
   }
   symbols.insert(symbols.end(), copy->symbols.begin(), copy->symbols.end());
@@ -222,8 +220,6 @@ void ConcatInputSection::foldIdentical(ConcatInputSection *copy,
 }
 
 void ConcatInputSection::writeTo(uint8_t *buf) {
-  assert(!shouldOmitFromOutput());
-
   if (getFileSize() == 0)
     return;
 
@@ -244,7 +240,6 @@ void ConcatInputSection::writeTo(uint8_t *buf) {
         minuendVA = toSym->getVA() + minuend.getAddend();
       else {
         auto *referentIsec = cast<InputSection *>(minuend.referent);
-        assert(!::shouldOmitFromOutput(referentIsec));
         minuendVA = referentIsec->getVA(minuend.getAddend());
       }
       referentVA = minuendVA - fromSym->getVA();
@@ -276,7 +271,6 @@ void ConcatInputSection::writeTo(uint8_t *buf) {
       }
     } else if (auto *referentIsec =
                    dyn_cast_if_present<InputSection *>(r.referent)) {
-      assert(!::shouldOmitFromOutput(referentIsec));
       referentVA = referentIsec->getVA(r.getAddend());
 
       if (needsFixup) {

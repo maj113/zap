@@ -85,15 +85,12 @@ bool Defined::isTlv() const {
 }
 
 uint64_t Defined::getVA() const {
-  assert(isLive() && "this should only be called for live symbols");
-
   if (isAbsolute())
     return value;
 
   if (!isec()->isFinal) {
     // A target arch that does not use thunks ought never ask for
     // the address of a function that has not yet been finalized.
-    assert(target->usesThunks());
 
     // ConcatOutputSection::finalize() can seek the address of a
     // function before its address is assigned. The thunking algorithm

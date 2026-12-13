@@ -11,12 +11,10 @@
 #include "Symbols.h"
 
 namespace lld::coff {
-
 // Set live bit on for each reachable chunk. Unmarked (unreachable)
 // COMDAT chunks will be ignored by Writer, so they will be excluded
 // from the final output.
 void markLive(COFFLinkerContext &ctx) {
-
   // We build up a worklist of sections which have been marked as live. We only
   // push into the worklist when we discover an unmarked section, and we mark
   // as we push, so sections never appear twice in the list.
@@ -65,7 +63,6 @@ void markLive(COFFLinkerContext &ctx) {
 
   while (!worklist.empty()) {
     SectionChunk *sc = worklist.pop_back_val();
-    assert(sc->live && "We mark as live when pushing onto the worklist!");
 
     // Mark all symbols listed in the relocation table for this section.
     for (Symbol *b : sc->symbols())

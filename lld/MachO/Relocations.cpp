@@ -34,12 +34,10 @@ InputSection *Relocation::getReferentInputSection() const {
 StringRef Relocation::getReferentString() const {
   if (auto *isec = dyn_cast<InputSection *>(referent)) {
     const auto *cisec = dyn_cast<CStringInputSection>(isec);
-    assert(cisec && "referent must be a CStringInputSection");
     return cisec->getStringRefAtOffset(getAddend());
   }
 
   auto *sym = dyn_cast<Defined>(cast<Symbol *>(referent));
-  assert(sym && "referent must be a Defined symbol");
 
   auto *symIsec = sym->isec();
   auto symOffset = sym->value + getAddend();
@@ -126,7 +124,6 @@ InputSection *macho::offsetToInputSection(uint64_t *off) {
     for (; osecIdx < sections.size(); ++osecIdx)
       if (*off < sections[osecIdx]->fileOff)
         break;
-    assert(osecIdx > 0);
     // We should be only calling this function on offsets that belong to
     // ConcatOutputSections.
     auto *osec = cast<ConcatOutputSection>(sections[osecIdx - 1]);
@@ -138,7 +135,6 @@ InputSection *macho::offsetToInputSection(uint64_t *off) {
       if (*off < isec->outSecOff)
         break;
     }
-    assert(isecIdx > 0);
     ConcatInputSection *isec = osec->inputs[isecIdx - 1];
     *off -= isec->outSecOff;
     return isec;

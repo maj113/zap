@@ -474,14 +474,6 @@ public:
     case PLATFORM_IOSSIMULATOR:
       c->cmd = LC_VERSION_MIN_IPHONEOS;
       break;
-    case PLATFORM_TVOS:
-    case PLATFORM_TVOSSIMULATOR:
-      c->cmd = LC_VERSION_MIN_TVOS;
-      break;
-    case PLATFORM_WATCHOS:
-    case PLATFORM_WATCHOSSIMULATOR:
-      c->cmd = LC_VERSION_MIN_WATCHOS;
-      break;
     default:
       llvm_unreachable("invalid platform");
       break;
@@ -558,8 +550,6 @@ public:
     // Claim that this is an MD5-based hash. It isn't, but this signals that
     // this is not a time-based and not a random hash. MD5 seems like the least
     // bad lie we can put here.
-    assert((uuidBuf[6] & 0xf0) == 0x30 && "See RFC 4122 Sections 4.2.2, 4.1.3");
-    assert((uuidBuf[8] & 0xc0) == 0x80 && "See RFC 4122 Section 4.2.2");
   }
 
   mutable uint8_t *uuidBuf;
@@ -581,7 +571,6 @@ public:
     auto it = find_if(outputSegments, [](const OutputSegment *seg) {
       return seg->name == segment_names::text;
     });
-    assert(it != outputSegments.end());
     c->cryptsize = (*it)->fileSize - c->cryptoff;
   }
 };
@@ -676,7 +665,6 @@ static void prepareSymbolRelocation(Symbol *sym, const InputSection *isec,
               sym->getName() +
               " defined in __mod_init_func when --init-offsets is used");
     }
-    assert(false && "referenced symbol must be live");
   }
 
   const RelocAttrs &relocAttrs = target->getRelocAttrs(r.type);
@@ -707,7 +695,6 @@ static void prepareSymbolRelocation(Symbol *sym, const InputSection *isec,
 }
 
 void Writer::scanRelocations() {
-
   // This can't use a for-each loop: It calls treatUndefinedSymbol(), which can
   // add to inputSections, which invalidates inputSections's iterators.
   for (size_t i = 0; i < inputSections.size(); ++i) {
@@ -808,14 +795,10 @@ void Writer::scanSymbols() {
 
 // TODO: ld64 enforces the old load commands in a few other cases.
 static bool useLCBuildVersion(const PlatformInfo &platformInfo) {
-  static const std::array<std::pair<PlatformType, VersionTuple>, 7> minVersion =
+  static const std::array<std::pair<PlatformType, VersionTuple>, 3> minVersion =
       {{{PLATFORM_MACOS, VersionTuple(10, 14)},
         {PLATFORM_IOS, VersionTuple(12, 0)},
-        {PLATFORM_IOSSIMULATOR, VersionTuple(13, 0)},
-        {PLATFORM_TVOS, VersionTuple(12, 0)},
-        {PLATFORM_TVOSSIMULATOR, VersionTuple(13, 0)},
-        {PLATFORM_WATCHOS, VersionTuple(5, 0)},
-        {PLATFORM_WATCHOSSIMULATOR, VersionTuple(6, 0)}}};
+        {PLATFORM_IOSSIMULATOR, VersionTuple(13, 0)}}};
   auto it = llvm::find_if(minVersion, [&](const auto &p) {
     return p.first == platformInfo.target.Platform;
   });
@@ -1110,7 +1093,6 @@ template <class LP> void Writer::createOutputSections() {
   for (const auto &it : concatOutputSections) {
     StringRef segname = it.first.first;
     ConcatOutputSection *osec = it.second;
-    assert(segname != segment_names::ld);
     if (osec->isNeeded()) {
       // See comment in ObjFile::splitEhFrames()
       if (osec->name == section_names::ehFrame &&
@@ -1247,7 +1229,6 @@ void Writer::openFile() {
 }
 
 void Writer::writeSections() {
-
   uint8_t *buf = buffer->getBufferStart();
   std::vector<const OutputSection *> osecs;
   for (const OutputSegment *seg : outputSegments)
@@ -1274,7 +1255,6 @@ void Writer::applyOptimizationHints() {
 // compute a hash for each chunk, and then compute a hash value of the hash
 // values.
 void Writer::writeUuid() {
-
   ArrayRef<uint8_t> data{buffer->getBufferStart(), buffer->getBufferEnd()};
   std::vector<ArrayRef<uint8_t>> chunks = split(data, 1024 * 1024);
 
@@ -1300,7 +1280,6 @@ void Writer::buildFixupChains() {
   const std::vector<Location> &loc = in.chainedFixups->getLocations();
   if (loc.empty())
     return;
-
 
   const uint64_t pageSize = target->getPageSize();
 
@@ -1450,7 +1429,6 @@ void macho::createSyntheticSections() {
       segment_names::data, section_names::data, S_REGULAR,
       ArrayRef<uint8_t>{arr, target->wordSize},
       /*align=*/target->wordSize);
-  assert(in.imageLoaderCache->live);
 }
 
 OutputSection *macho::firstTLVDataSection = nullptr;

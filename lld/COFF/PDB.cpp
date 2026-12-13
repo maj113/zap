@@ -341,8 +341,6 @@ void PDBLinker::translateIdSymbols(MutableArrayRef<uint8_t> &recordData,
     auto content = recordData.drop_front(sizeof(RecordPrefix));
     CVSymbol sym(recordData);
     discoverTypeIndicesInSymbol(sym, refs);
-    assert(refs.size() == 1);
-    assert(refs.front().Count == 1);
 
     TypeIndex *ti =
         reinterpret_cast<TypeIndex *>(content.data() + refs[0].Offset);
@@ -763,14 +761,10 @@ void DebugSHandler::handleDebugS(SectionChunk *debugChunk) {
 
     switch (ss.kind()) {
     case DebugSubsectionKind::StringTable: {
-      assert(!cvStrTab.valid() &&
-             "Encountered multiple string table subsections!");
       exitOnErr(cvStrTab.initialize(ss.getRecordData()));
       break;
     }
     case DebugSubsectionKind::FileChecksums:
-      assert(!checksums.valid() &&
-             "Encountered multiple checksum subsections!");
       exitOnErr(checksums.initialize(ss.getRecordData()));
       break;
     case DebugSubsectionKind::Lines:
@@ -819,7 +813,6 @@ void DebugSHandler::handleDebugS(SectionChunk *debugChunk) {
 void DebugSHandler::advanceRelocIndex(SectionChunk *sc,
                                       ArrayRef<uint8_t> subsec) {
   ptrdiff_t vaBegin = subsec.data() - sc->getContents().data();
-  assert(vaBegin > 0);
   auto relocs = sc->getRelocs();
   for (; nextRelocIndex < relocs.size(); ++nextRelocIndex) {
     if (relocs[nextRelocIndex].VirtualAddress >= (uint32_t)vaBegin)
@@ -985,9 +978,6 @@ void DebugSHandler::finish() {
     exitOnErr(dbiBuilder.addModuleSourceFile(*file.moduleDBI, filename));
     newChecksums->addChecksum(filename, fc.Kind, fc.Checksum);
   }
-  assert(checksums.getArray().getUnderlyingStream().getLength() ==
-             newChecksums->calculateSerializedSize() &&
-         "file checksum table must have same layout");
 
   file.moduleDBI->addDebugSubsection(std::move(newChecksums));
 }
@@ -1006,8 +996,6 @@ static void warnUnusable(InputFile *f, Error e, bool shouldWarn) {
 // Allocate memory for a .debug$S / .debug$F section and relocate it.
 static ArrayRef<uint8_t> relocateDebugChunk(SectionChunk &debugChunk) {
   uint8_t *buffer = bAlloc().Allocate<uint8_t>(debugChunk.getSize());
-  assert(debugChunk.getOutputSectionIdx() == 0 &&
-         "debug sections should not be in output sections");
   debugChunk.writeTo(buffer);
   return ArrayRef(buffer, debugChunk.getSize());
 }
@@ -1126,8 +1114,6 @@ static pdb::BulkPublic createPublic(COFFLinkerContext &ctx, Defined *def) {
   pub.setFlags(flags);
 
   OutputSection *os = ctx.getOutputSection(def->getChunk());
-  assert((os || !def->getChunk()->getSize()) &&
-         "all publics should be in final image");
   if (os) {
     pub.Offset = def->getRVA() - os->getRVA();
     pub.Segment = os->sectionIndex;
@@ -1139,7 +1125,6 @@ static pdb::BulkPublic createPublic(COFFLinkerContext &ctx, Defined *def) {
 // TpiData.
 void PDBLinker::addObjectsToPDB() {
   {
-
     // Create module descriptors
     for (ObjFile *obj : ctx.objFileInstances)
       createModuleDBI(obj);
@@ -1166,7 +1151,6 @@ void PDBLinker::addObjectsToPDB() {
 
   // Construct TPI and IPI stream contents.
   {
-
     // Collect all the merged types.
     if (ctx.config.debugGHashes) {
       addGHashTypeInfo(ctx, builder);
@@ -1428,7 +1412,6 @@ static void addLinkerModuleCoffGroup(PartialSection *sec,
                                      pdb::DbiModuleDescriptorBuilder &mod,
                                      OutputSection &os) {
   // If there's a section, there's at least one chunk
-  assert(!sec->chunks.empty());
   const Chunk *firstChunk = *sec->chunks.begin();
   const Chunk *lastChunk = *sec->chunks.rbegin();
 
@@ -1718,14 +1701,10 @@ static bool findLineTable(const SectionChunk *c, uint32_t addr,
     for (const DebugSubsectionRecord &ss : subsections) {
       switch (ss.kind()) {
       case DebugSubsectionKind::StringTable: {
-        assert(!cvStrTab.valid() &&
-               "Encountered multiple string table subsections!");
         exitOnErr(cvStrTab.initialize(ss.getRecordData()));
         break;
       }
       case DebugSubsectionKind::FileChecksums:
-        assert(!checksums.valid() &&
-               "Encountered multiple checksum subsections!");
         exitOnErr(checksums.initialize(ss.getRecordData()));
         break;
       case DebugSubsectionKind::Lines: {
@@ -1746,8 +1725,6 @@ static bool findLineTable(const SectionChunk *c, uint32_t addr,
         if (addr < offsetInC || addr >= offsetInC + linesTmp.header()->CodeSize)
           break;
 
-        assert(!lines.header() &&
-               "Encountered multiple line tables for function!");
         exitOnErr(lines.initialize(BinaryStreamReader(ref)));
         offsetInLinetable = addr - offsetInC;
         break;

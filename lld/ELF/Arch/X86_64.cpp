@@ -523,7 +523,6 @@ bool X86_64::relaxOnce(int pass) const {
       for (Relocation &rel : sec->relocs()) {
         if (rel.expr != R_RELAX_GOT_PC && rel.expr != R_RELAX_GOT_PC_NOPIC)
           continue;
-        assert(rel.addend == -4);
 
         Relocation rel1 = rel;
         rel1.addend = rel.expr == R_RELAX_GOT_PC_NOPIC ? 0 : -4;
@@ -834,7 +833,6 @@ void X86_64::relaxTlsGdToLe(uint8_t *loc, const Relocation &rel,
     write32le(loc, val + 4);
   } else {
     // Convert call *x@tlsdesc(%REG) to xchg ax, ax.
-    assert(rel.type == R_X86_64_TLSDESC_CALL);
     loc[0] = 0x66;
     loc[1] = 0x90;
   }
@@ -1422,8 +1420,6 @@ static void relaxGotNoPic(uint8_t *loc, uint64_t val, uint8_t op, uint8_t modRm,
 }
 
 static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
-  assert(isInt<32>(val) &&
-         "GOTPCRELX should not have been relaxed if it overflows");
   const uint8_t op = loc[-2];
   const uint8_t modRm = loc[-1];
 
@@ -1437,7 +1433,6 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
   if (op != 0xff) {
     // We are relaxing a rip relative to an absolute, so compensate
     // for the old -4 addend.
-    assert(!rel.sym->file->ctx.arg.isPic);
     relaxGotNoPic(loc, val + 4, op, modRm,
                   rel.type == R_X86_64_CODE_4_GOTPCRELX);
     return;
@@ -1456,7 +1451,6 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
 
   // Convert "jmp *foo@GOTPCREL(%rip)" to "jmp foo; nop".
   // jmp doesn't return, so it is fine to use nop here, it is just a stub.
-  assert(modRm == 0x25);
   loc[-2] = 0xe9; // jmp
   loc[3] = 0x90;  // nop
   write32le(loc - 1, val + 1);

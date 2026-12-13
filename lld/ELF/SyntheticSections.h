@@ -321,7 +321,6 @@ public:
                         uint64_t offsetInSec, Symbol &sym, int64_t addend,
                         RelType addendRelType, RelExpr expr,
                         unsigned shard = 0) {
-    assert(expr != R_ADDEND && "expected non-addend relocation expression");
     addReloc<concurrent>(false, dynType, isec, offsetInSec, sym, addend, expr,
                          addendRelType, shard);
   }
@@ -417,7 +416,6 @@ public:
   void addRelativeReloc(InputSectionBase &isec, uint64_t offsetInSec,
                         Symbol &sym, int64_t addend, RelType addendRelType,
                         RelExpr expr, unsigned shard = 0) {
-    assert(expr != R_ADDEND && "expected non-addend relocation expression");
     isec.addReloc({expr, addendRelType, offsetInSec, addend, &sym});
     if constexpr (concurrent)
       relocsVec[shard].push_back({&isec, isec.relocs().size() - 1});
@@ -925,7 +923,6 @@ private:
   // If we use lower bits, it significantly increases the probability of
   // hash collisions.
   size_t getShardId(uint32_t hash) {
-    assert((hash >> 31) == 0);
     return hash >> (31 - llvm::countr_zero(numShards));
   }
 

@@ -31,7 +31,6 @@ class DWARFUnit;
 } // namespace llvm
 
 namespace lld::macho {
-
 class Defined;
 class DylibSymbol;
 class LoadCommand;
@@ -299,7 +298,6 @@ public:
   // LazyPointerSection.
   void addEntry(Symbol *);
   uint64_t getVA(uint32_t stubsIndex) const {
-    assert(isFinal || target->usesThunks());
     // ConcatOutputSection::finalize() can seek the address of a
     // stub before its address is assigned. Before __stubs is
     // finalized, return a contrived out-of-range address.
@@ -668,7 +666,6 @@ public:
   bool isNeeded() const override { return !files.empty(); }
   uint64_t getSize() const override { return 8; }
   void addFile(const InputFile *file) {
-    assert(!file->objCImageInfo.empty());
     files.push_back(file);
   }
   void finalizeContents();

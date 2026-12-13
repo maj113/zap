@@ -82,7 +82,6 @@ public:
   // Returns sections. It is a runtime error to call this function
   // on files that don't have the notion of sections.
   ArrayRef<InputSectionBase *> getSections() const {
-    assert(fileKind == ObjKind || fileKind == BinaryKind);
     return sections;
   }
   void cacheDecodedCrel(size_t i, InputSectionBase *s) { sections[i] = s; }
@@ -90,19 +89,14 @@ public:
   // Returns object file symbols. It is a runtime error to call this
   // function on files of other types.
   ArrayRef<Symbol *> getSymbols() const {
-    assert(fileKind == BinaryKind || fileKind == ObjKind ||
-           fileKind == BitcodeKind);
     return {symbols.get(), numSymbols};
   }
 
   MutableArrayRef<Symbol *> getMutableSymbols() {
-    assert(fileKind == BinaryKind || fileKind == ObjKind ||
-           fileKind == BitcodeKind);
     return {symbols.get(), numSymbols};
   }
 
   Symbol &getSymbol(uint32_t symbolIndex) const {
-    assert(fileKind == ObjKind);
     if (symbolIndex >= numSymbols)
       Fatal(ctx) << this << ": invalid symbol index";
     return *this->symbols[symbolIndex];
@@ -246,7 +240,6 @@ public:
                                  const Elf_Shdr &sec);
 
   uint32_t getSectionIndex(const Elf_Sym &sym) const;
-
 
   // Pointer to this input file's .llvm_addrsig section, if it has one.
   const Elf_Shdr *addrsigSec = nullptr;

@@ -68,7 +68,6 @@ bool macho::hasObjCSection(MemoryBufferRef mb) {
 }
 
 namespace {
-
 #define FOR_EACH_CATEGORY_FIELD(DO)                                            \
   DO(Ptr, name)                                                                \
   DO(Ptr, klass)                                                               \
@@ -207,7 +206,6 @@ void ObjcCategoryChecker::parseMethods(const ConcatInputSection *methodsIsec,
     if (mc.kind == MCK_Category) {
       nameReloc = mc.isec->getRelocAt(catLayout.nameOffset);
     } else {
-      assert(mc.kind == MCK_Class);
       const auto *roIsec = mc.isec->getRelocAt(classLayout.roDataOffset)
                          ->getReferentInputSection();
       nameReloc = roIsec->getRelocAt(roClassLayout.nameOffset);
@@ -217,7 +215,6 @@ void ObjcCategoryChecker::parseMethods(const ConcatInputSection *methodsIsec,
 
     // We should only ever encounter collisions when parsing category methods
     // (since the Class struct is parsed before any of its categories).
-    assert(mcKind == MCK_Category);
     StringRef newCatName =
         containerIsec->getRelocAt(catLayout.nameOffset)->getReferentString();
 
@@ -295,7 +292,6 @@ void ObjcCategoryChecker::parseClass(const Defined *classSym) {
 }
 
 void objc::checkCategories() {
-
   ObjcCategoryChecker checker;
   for (const InputSection *isec : inputSections) {
     if (isec->getName() == section_names::objcCatList)

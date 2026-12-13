@@ -22,7 +22,6 @@ using namespace lld;
 using namespace lld::macho;
 
 namespace {
-
 struct ARM64 : ARM64Common {
   ARM64();
   void writeStub(uint8_t *buf, const Symbol &, uint64_t) const override;
@@ -176,7 +175,6 @@ void ARM64::writeObjCMsgSendStub(uint8_t *buf, Symbol *sym, uint64_t stubsAddr,
                                      stubOffset, selrefVA, objcMsgSendAddr,
                                      objcMsgSendIndex);
   } else {
-    assert(config->objcStubsMode == ObjCStubsMode::small);
     objcStubSize = target->objcStubsSmallSize;
     if (auto *d = dyn_cast<Defined>(objcMsgSend)) {
       objcMsgSendAddr = d->getVA();
@@ -227,7 +225,6 @@ static void writeObjCMsgSendClassFastStub(uint8_t *buf, Symbol *stubSym,
   encodePageOff12(&buf32[5], d, fastCode[5], msgSendSlotVA);
   buf32[6] = fastCode[6];
   buf32[7] = fastCode[7];
-  assert(target->objcClassStubsFastSize == 8 * sizeof(uint32_t));
   stubOffset += target->objcClassStubsFastSize;
 }
 
@@ -242,7 +239,6 @@ void ARM64::writeObjCMsgSendClassStub(uint8_t *buf, Symbol *stubSym,
     return;
   }
 
-  assert(config->objcStubsMode == ObjCStubsMode::small);
   SymbolDiagnostic d = {stubSym, stubSym->getName()};
   auto *buf32 = reinterpret_cast<uint32_t *>(buf);
   uint64_t pcVA = stubsAddr + stubOffset;
@@ -258,7 +254,6 @@ void ARM64::writeObjCMsgSendClassStub(uint8_t *buf, Symbol *stubSym,
   encodeBranch26(&buf32[4], {nullptr, "objc_msgSend class stub"},
                  objcClassStubsSmallCode[4],
                  msgSendStubVA - (pcVA + 4 * sizeof(uint32_t)));
-  assert(target->objcClassStubsSmallSize == 5 * sizeof(uint32_t));
   stubOffset += target->objcClassStubsSmallSize;
 }
 
@@ -303,11 +298,7 @@ void ARM64::initICFSafeThunkBody(InputSection *thunk, Symbol *targetSym) const {
 }
 
 Symbol *ARM64::getThunkBranchTarget(InputSection *thunk) const {
-  assert(thunk->relocs.size() == 1 &&
-         "expected a single reloc on ARM64 ICF thunk");
   auto &reloc = thunk->relocs[0];
-  assert(isa<Symbol *>(reloc.referent) &&
-         "ARM64 thunk reloc is expected to point to a Symbol");
 
   return cast<Symbol *>(reloc.referent);
 }

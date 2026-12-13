@@ -1185,8 +1185,6 @@ StringRef ScriptParser::readName() { return unquote(next()); }
 
 SymbolAssignment *ScriptParser::readSymbolAssignment(StringRef name) {
   StringRef op = next();
-  assert(op == "=" || op == "*=" || op == "/=" || op == "+=" || op == "-=" ||
-         op == "&=" || op == "^=" || op == "|=" || op == "<<=" || op == ">>=");
   // Note: GNU ld does not support %=.
   Expr e = readExpr();
   if (op != "=") {

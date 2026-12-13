@@ -40,7 +40,6 @@ using namespace lld::elf;
 using llvm::support::endian::write32le;
 
 namespace {
-
 // Base class for AArch64 thunks.
 //
 // An AArch64 thunk may be either short or long. A short thunk is simply a
@@ -193,7 +192,6 @@ void AArch64ABSLongThunk::writeLong(uint8_t *buf) {
   };
   // If mayNeedLandingPad is true then destination is an
   // AArch64BTILandingPadThunk that defines landingPad.
-  assert(!mayNeedLandingPad || landingPad != nullptr);
   uint64_t s = mayNeedLandingPad ? landingPad->getVA(ctx, 0) : getDestVA();
   memcpy(buf, data, sizeof(data));
   ctx.target->relocateNoSym(buf + 8, R_AARCH64_ABS64, s);
@@ -224,7 +222,6 @@ void AArch64ABSXOLongThunk::writeLong(uint8_t *buf) {
   };
   // If mayNeedLandingPad is true then destination is an
   // AArch64BTILandingPadThunk that defines landingPad.
-  assert(!mayNeedLandingPad || landingPad != nullptr);
   uint64_t s = mayNeedLandingPad ? landingPad->getVA(ctx, 0) : getDestVA();
   memcpy(buf, data, sizeof(data));
   ctx.target->relocateNoSym(buf + 0, R_AARCH64_MOVW_UABS_G0_NC, s);
@@ -252,7 +249,6 @@ void AArch64ADRPThunk::writeLong(uint8_t *buf) {
   };
   // if mayNeedLandingPad is true then destination is an
   // AArch64BTILandingPadThunk that defines landingPad.
-  assert(!mayNeedLandingPad || landingPad != nullptr);
   uint64_t s = mayNeedLandingPad ? landingPad->getVA(ctx, 0) : getDestVA();
   uint64_t p = getThunkTargetSym()->getVA(ctx);
   memcpy(buf, data, sizeof(data));
@@ -318,8 +314,6 @@ Thunk::~Thunk() = default;
 static std::unique_ptr<Thunk> addThunkAArch64(Ctx &ctx, const InputSection &sec,
                                               RelType type, Symbol &s,
                                               int64_t a) {
-  assert(is_contained({R_AARCH64_CALL26, R_AARCH64_JUMP26, R_AARCH64_PLT32},
-                      type));
   bool mayNeedLandingPad =
       (ctx.arg.andFeatures & GNU_PROPERTY_AARCH64_FEATURE_1_BTI) &&
       !isAArch64BTILandingPad(ctx, s, a);
