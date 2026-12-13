@@ -25,7 +25,6 @@
 #include "llvm/TextAPI/InterfaceFile.h"
 #include "llvm/TextAPI/PackedVersion.h"
 #include "llvm/TextAPI/TextAPIReader.h"
-#include "llvm/TextAPI/TextAPIWriter.h"
 #include <set>
 
 // clang-format off
@@ -1166,33 +1165,4 @@ TextAPIReader::get(MemoryBufferRef InputBuffer, bool SkipUnknownTriples) {
     return make_error<StringError>(Ctx.ErrorMessage, YAMLIn.error());
 
   return std::move(File);
-}
-
-Error TextAPIWriter::writeToStream(raw_ostream &OS, const InterfaceFile &File,
-                                   const FileType FileKind, bool Compact) {
-  TextAPIContext Ctx;
-  Ctx.Path = std::string(File.getPath());
-
-  // Prefer parameter for format if passed, otherwise fallback to the File
-  // FileType.
-  Ctx.FileKind =
-      (FileKind == FileType::Invalid) ? File.getFileType() : FileKind;
-
-  // Write out in JSON format.
-  if (Ctx.FileKind >= FileType::TBD_V5) {
-    return serializeInterfaceFileToJSON(OS, File, Ctx.FileKind, Compact);
-  }
-
-  llvm::yaml::Output YAMLOut(OS, &Ctx, /*WrapColumn=*/80);
-
-  std::vector<const InterfaceFile *> Files;
-  Files.emplace_back(&File);
-
-  for (const auto &Document : File.documents())
-    Files.emplace_back(Document.get());
-
-  // Stream out yaml.
-  YAMLOut << Files;
-
-  return Error::success();
 }
