@@ -481,3 +481,9 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   link.exe syntax through a small table (`lld/COFF/Directives.td`), and Mach-O
   `LC_LINKER_OPTION`s keep `-l`/`-framework`. clang respells its lld-link and ld64.lld jobs
   (`MSVC.cpp`, `Darwin.cpp`); option tables went from 2,485 to 1,155 lines.
+- Prune wave (`android/ZapLld-p3.md`): ld.lld links ELF64 little-endian only (no x32, no
+  aarch64_be); no compressed sections (Zap links no zlib or zstd); no `--vs-diagnostics`,
+  `--error-handling-script`, `--shuffle-sections`, `--randomize-section-padding`,
+  `--check-dynamic-relocations`, hfsort, `-z rodynamic`, `--lld-map`, `--incremental`; ld64.lld knows
+  macOS, iOS, the iOS simulator and Mac Catalyst only; no `assert()`s. `make<T>()` places objects in
+  one link arena (the process never frees it); the builtins assume 64-bit little-endian clang.
