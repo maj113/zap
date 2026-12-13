@@ -4934,7 +4934,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
                              /*BasePath=*/nullptr, CCK).get();
     break;
 
-  case ICK_Writeback_Conversion:
   case ICK_Pointer_Conversion: {
     // Defer address space conversion to the third conversion.
     QualType FromPteeType = From->getType()->getPointeeType();
