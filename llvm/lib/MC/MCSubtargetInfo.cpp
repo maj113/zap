@@ -269,11 +269,6 @@ MCSubtargetInfo::MCSubtargetInfo(
   InitMCProcessorInfo(CPU, TuneCPU, FS);
 }
 
-const FeatureBitset &MCSubtargetInfo::ToggleFeature(uint64_t FB) {
-  FeatureBits.flip(FB);
-  return FeatureBits;
-}
-
 const FeatureBitset &MCSubtargetInfo::ToggleFeature(const FeatureBitset &FB) {
   FeatureBits ^= FB;
   return FeatureBits;
@@ -296,51 +291,9 @@ MCSubtargetInfo::ClearFeatureBitsTransitively(const FeatureBitset &FB) {
   return FeatureBits;
 }
 
-const FeatureBitset &MCSubtargetInfo::ToggleFeature(StringRef Feature) {
-  // Find feature in table.
-  const SubtargetFeatureKV *FeatureEntry =
-      Find(SubtargetFeatures::StripFlag(Feature), ProcFeatures);
-  // If there is a match
-  if (FeatureEntry) {
-    if (FeatureBits.test(FeatureEntry->Value)) {
-      FeatureBits.reset(FeatureEntry->Value);
-      // For each feature that implies this, clear it.
-      ClearImpliedBits(FeatureBits, FeatureEntry->Value, ProcFeatures);
-    } else {
-      FeatureBits.set(FeatureEntry->Value);
-
-      // For each feature that this implies, set it.
-      SetImpliedBits(FeatureBits, FeatureEntry->Implies.getAsBitset(),
-                     ProcFeatures);
-    }
-  } else {
-    errs() << "'" << Feature << "' is not a recognized feature for this target"
-           << " (ignoring feature)\n";
-  }
-
-  return FeatureBits;
-}
-
 const FeatureBitset &MCSubtargetInfo::ApplyFeatureFlag(StringRef FS) {
   ::ApplyFeatureFlag(FeatureBits, FS, ProcFeatures);
   return FeatureBits;
-}
-
-bool MCSubtargetInfo::checkFeatures(StringRef FS) const {
-  SubtargetFeatures T(FS);
-  return all_of(T.getFeatures(), [this](const std::string &F) {
-    assert(SubtargetFeatures::hasFlag(F) &&
-           "Feature flags should start with '+' or '-'");
-    const SubtargetFeatureKV *FeatureEntry =
-        Find(SubtargetFeatures::StripFlag(F), ProcFeatures);
-    if (!FeatureEntry) {
-      reportFatalInternalError(Twine("'") + F +
-                               "' is not a recognized feature for this target");
-    }
-
-    return FeatureBits.test(FeatureEntry->Value) ==
-           SubtargetFeatures::isEnabled(F);
-  });
 }
 
 static bool hasFeature(StringRef Feature, const FeatureBitset &FeatureBits,

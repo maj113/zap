@@ -69,11 +69,6 @@ const MCExpr *ConstantPool::addEntry(const MCExpr *Value, MCContext &Context,
 
 bool ConstantPool::empty() { return Entries.empty(); }
 
-void ConstantPool::clearCache() {
-  CachedConstantEntries.clear();
-  CachedSymbolEntries.clear();
-}
-
 //
 // AssemblerConstantPools implementation
 //
@@ -112,12 +107,6 @@ void AssemblerConstantPools::emitForCurrentSection(MCStreamer &Streamer) {
   MCSection *Section = Streamer.getCurrentSectionOnly();
   if (ConstantPool *CP = getConstantPool(Section))
     emitConstantPool(Streamer, Section, *CP);
-}
-
-void AssemblerConstantPools::clearCacheForCurrentSection(MCStreamer &Streamer) {
-  MCSection *Section = Streamer.getCurrentSectionOnly();
-  if (ConstantPool *CP = getConstantPool(Section))
-    CP->clearCache();
 }
 
 const MCExpr *AssemblerConstantPools::addEntry(MCStreamer &Streamer,

@@ -23,13 +23,6 @@
 
 using namespace llvm;
 
-void llvm::dumpBytes(ArrayRef<uint8_t> Bytes, raw_ostream &OS) {
-  static const char HexRep[] = "0123456789abcdef";
-  ListSeparator LS(" ");
-  for (char Byte : Bytes)
-    OS << LS << HexRep[(Byte & 0xF0) >> 4] << HexRep[Byte & 0xF];
-}
-
 MCInstPrinter::~MCInstPrinter() = default;
 
 /// getOpcodeName - Return the name of the specified opcode enum (e.g.

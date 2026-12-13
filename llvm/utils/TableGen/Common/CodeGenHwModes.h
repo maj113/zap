@@ -11,13 +11,11 @@
 #ifndef LLVM_UTILS_TABLEGEN_COMMON_CODEGENHWMODES_H
 #define LLVM_UTILS_TABLEGEN_COMMON_CODEGENHWMODES_H
 
-#include "SubtargetFeatureInfo.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringRef.h"
 #include <cassert>
 #include <map>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -28,20 +26,6 @@ class Record;
 class RecordKeeper;
 
 struct CodeGenHwModes;
-
-struct HwModePredicates {
-  std::set<SubtargetFeatureLiteral> FeaturesSet;
-  std::set<std::set<SubtargetFeatureLiteral>> AnyOfFeatureSets;
-  bool HasNonAsmPredicates = false;
-
-  HwModePredicates() = default;
-  HwModePredicates(ArrayRef<const Record *> Preds);
-
-  static HwModePredicates createForDefaultMode(const CodeGenHwModes &CGH);
-  void add(const HwModePredicates &Other);
-  bool isSelfContradictory();
-  bool conflictsWith(const HwModePredicates &Other) const;
-};
 
 struct HwMode {
   HwMode(const Record *R);
@@ -73,9 +57,6 @@ struct CodeGenHwModes {
     return getMode(Id).Name;
   }
   const HwModeSelect &getHwModeSelect(const Record *R) const;
-  const HwModePredicates &getModePredicates(unsigned ModeId) const;
-  const Record *resolveModeSelect(const Record *SelectRec,
-                                  ArrayRef<const Record *> PatPreds) const;
   const std::map<const Record *, HwModeSelect> &getHwModeSelects() const {
     return ModeSelects;
   }
@@ -87,7 +68,6 @@ private:
   DenseMap<const Record *, unsigned> ModeIds; // HwMode Record -> HwModeId
   std::vector<HwMode> Modes;
   std::map<const Record *, HwModeSelect> ModeSelects;
-  mutable std::vector<HwModePredicates> PredicatesByMode;
 };
 } // namespace llvm
 

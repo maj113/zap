@@ -69,27 +69,6 @@ struct SubtargetFeatureInfo {
   /// Emit the function to compute the list of available features given a
   /// subtarget.
   ///
-  /// This version is used for subtarget features defined using Predicate<>
-  /// and supports more than 64 feature bits.
-  ///
-  /// \param TargetName The name of the target as used in class prefixes (e.g.
-  ///                   <TargetName>Subtarget)
-  /// \param ClassName  The name of the class that will contain the generated
-  ///                   functions (including the target prefix.)
-  /// \param FuncName   The name of the function to emit.
-  /// \param SubtargetFeatures A map of TableGen records to the
-  ///                          SubtargetFeatureInfo equivalent.
-  /// \param ExtraParams Additional arguments to the generated function.
-  /// \param HwModes Map of HwMode conditions to check.
-  static void emitComputeAvailableFeatures(
-      StringRef TargetName, StringRef ClassName, StringRef FuncName,
-      const SubtargetFeatureInfoMap &SubtargetFeatures, raw_ostream &OS,
-      StringRef ExtraParams = "",
-      const std::map<std::string, unsigned> *HwModes = nullptr);
-
-  /// Emit the function to compute the list of available features given a
-  /// subtarget.
-  ///
   /// This version is used for subtarget features defined using
   /// AssemblerPredicate<> and supports up to 64 feature bits.
   ///
@@ -111,25 +90,6 @@ struct SubtargetFeatureInfo {
                                    ArrayRef<const Record *> Predicates);
 };
 
-struct SubtargetFeatureLiteral {
-  StringRef Feature;
-  bool IsNot;
-
-  bool operator<(const SubtargetFeatureLiteral &Other) const {
-    return std::tie(Feature, IsNot) < std::tie(Other.Feature, Other.IsNot);
-  }
-  bool operator==(const SubtargetFeatureLiteral &Other) const {
-    return Feature == Other.Feature && IsNot == Other.IsNot;
-  }
-};
-
-/// Populates \p FeaturesSet and \p AnyOfFeatureSets from \p ReqPredicates.
-/// Returns true if all predicates were assembler predicates with a valid
-/// AssemblerCondDag, or false if any non-assembler predicates were skipped.
-bool getRequiredFeatures(
-    std::set<SubtargetFeatureLiteral> &FeaturesSet,
-    std::set<std::set<SubtargetFeatureLiteral>> &AnyOfFeatureSets,
-    ArrayRef<const Record *> ReqPredicates);
 } // end namespace llvm
 
 #endif // LLVM_UTIL_TABLEGEN_COMMON_SUBTARGETFEATUREINFO_H

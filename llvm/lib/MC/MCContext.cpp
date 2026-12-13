@@ -121,7 +121,6 @@ void MCContext::reset() {
   COFFAllocator.DestroyAll();
   ELFAllocator.DestroyAll();
   MachOAllocator.DestroyAll();
-  MCInstAllocator.DestroyAll();
 
   CVContext.reset();
 
@@ -162,11 +161,6 @@ void MCContext::reset() {
 void *MCContext::allocateConcurrent(unsigned Size, unsigned Align) {
   ConcurrentGuard Guard(*this);
   return Allocator.Allocate(Size, Align);
-}
-
-MCInst *MCContext::createMCInst() {
-  ConcurrentGuard Guard(*this);
-  return new (MCInstAllocator.Allocate()) MCInst;
 }
 
 //===----------------------------------------------------------------------===//
