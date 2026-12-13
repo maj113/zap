@@ -10151,8 +10151,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   QualType R = TInfo->getType();
 
   assert(R->isFunctionType());
-  if (R.getCanonicalType()->castAs<FunctionType>()->getCmseNSCallAttr())
-    Diag(D.getIdentifierLoc(), diag::err_function_decl_cmse_ns_call);
 
   SmallVector<TemplateParameterList *, 4> TemplateParamLists;
   llvm::append_range(TemplateParamLists, TemplateParamListsRef);
@@ -11265,19 +11263,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       CompleteMemberSpecialization(NewFD, Previous);
   }
 
-  for (const ParmVarDecl *Param : NewFD->parameters()) {
-    QualType PT = Param->getType();
-
-    // WebAssembly tables can't be used as function parameters.
-    if (Context.getTargetInfo().getTriple().isWasm()) {
-      if (PT->getUnqualifiedDesugaredType()->isWebAssemblyTableType()) {
-        Diag(Param->getTypeSpecStartLoc(),
-             diag::err_wasm_table_as_function_parameter);
-        D.setInvalidType();
-      }
-    }
-  }
-
   // Diagnose availability attributes. Availability cannot be used on functions
   // that are run during load/unload.
   if (const auto *attr = NewFD->getAttr<AvailabilityAttr>()) {
@@ -11467,16 +11452,8 @@ static bool CheckMultiVersionValue(Sema &S, const FunctionDecl *FD) {
 
   if (TVA) {
     llvm::SmallVector<StringRef, 8> Feats;
-    ParsedTargetAttr ParseInfo;
-    if (S.getASTContext().getTargetInfo().getTriple().isRISCV()) {
-      ParseInfo =
-          S.getASTContext().getTargetInfo().parseTargetAttr(TVA->getName());
-      for (auto &Feat : ParseInfo.Features)
-        Feats.push_back(StringRef{Feat}.substr(1));
-    } else {
-      assert(S.getASTContext().getTargetInfo().getTriple().isAArch64());
-      TVA->getFeatures(Feats);
-    }
+    assert(S.getASTContext().getTargetInfo().getTriple().isAArch64());
+    TVA->getFeatures(Feats);
     for (const auto &Feat : Feats) {
       if (!TargetInfo.validateCpuSupports(Feat)) {
         S.Diag(FD->getLocation(), diag::err_bad_multiversion_option)
@@ -11761,8 +11738,7 @@ static bool PreviousDeclsHaveMultiVersionAttribute(const FunctionDecl *FD) {
 }
 
 static void patchDefaultTargetVersion(FunctionDecl *From, FunctionDecl *To) {
-  if (!From->getASTContext().getTargetInfo().getTriple().isAArch64() &&
-      !From->getASTContext().getTargetInfo().getTriple().isRISCV())
+  if (!From->getASTContext().getTargetInfo().getTriple().isAArch64())
     return;
 
   MultiVersionKind MVKindFrom = From->getMultiVersionKind();
@@ -12196,10 +12172,6 @@ static bool CheckMultiVersionFunction(Sema &S, FunctionDecl *NewFD,
 
   // Target attribute on AArch64 is not used for multiversioning
   if (NewTA && TI.getTriple().isAArch64())
-    return false;
-
-  // Target attribute on RISCV is not used for multiversioning
-  if (NewTA && TI.getTriple().isRISCV())
     return false;
 
   if (!OldDecl || !OldDecl->getAsFunction() ||
@@ -19075,23 +19047,6 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
   // Notify the consumer that we've defined a tag.
   if (!Tag->isInvalidDecl())
     Consumer.HandleTagDeclDefinition(Tag);
-
-  // Clangs implementation of #pragma align(packed) differs in bitfield layout
-  // from XLs and instead matches the XL #pragma pack(1) behavior.
-  if (Context.getTargetInfo().getTriple().isOSAIX() &&
-      AlignPackStack.hasValue()) {
-    AlignPackInfo APInfo = AlignPackStack.CurrentValue;
-    // Only diagnose #pragma align(packed).
-    if (!APInfo.IsAlignAttr() || APInfo.getAlignMode() != AlignPackInfo::Packed)
-      return;
-    const RecordDecl *RD = dyn_cast<RecordDecl>(Tag);
-    if (!RD)
-      return;
-    // Only warn if there is at least 1 bitfield member.
-    if (llvm::any_of(RD->fields(),
-                     [](const FieldDecl *FD) { return FD->isBitField(); }))
-      Diag(BraceRange.getBegin(), diag::warn_pragma_align_not_xl_compatible);
-  }
 }
 
 void Sema::ActOnTagDefinitionError(Scope *S, Decl *TagD) {

@@ -1242,21 +1242,11 @@ static void handlePackedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
                                 FD->isBitField() &&
                                 S.Context.getTypeAlign(FD->getType()) <= 8);
 
-    if (S.getASTContext().getTargetInfo().getTriple().isPS()) {
-      if (BitfieldByteAligned)
-        // The PS4/PS5 targets need to maintain ABI backwards compatibility.
-        S.Diag(AL.getLoc(), diag::warn_attribute_ignored_for_field_of_type)
-            << AL << FD->getType();
-      else
-        FD->addAttr(::new (S.Context) PackedAttr(S.Context, AL));
-    } else {
-      // Report warning about changed offset in the newer compiler versions.
-      if (BitfieldByteAligned)
-        S.Diag(AL.getLoc(), diag::warn_attribute_packed_for_bitfield);
+    // Report warning about changed offset in the newer compiler versions.
+    if (BitfieldByteAligned)
+      S.Diag(AL.getLoc(), diag::warn_attribute_packed_for_bitfield);
 
-      FD->addAttr(::new (S.Context) PackedAttr(S.Context, AL));
-    }
-
+    FD->addAttr(::new (S.Context) PackedAttr(S.Context, AL));
   } else
     S.Diag(AL.getLoc(), diag::warn_attribute_ignored) << AL;
 }
@@ -1797,13 +1787,6 @@ static void handleAliasAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     return;
   }
 
-  if (S.Context.getTargetInfo().getTriple().isNVPTX()) {
-    CudaVersion Version =
-        ToCudaVersion(S.Context.getTargetInfo().getSDKVersion());
-    if (Version != CudaVersion::UNKNOWN && Version < CudaVersion::CUDA_100)
-      S.Diag(AL.getLoc(), diag::err_alias_not_supported_on_nvptx);
-  }
-
   // Aliases should be on declarations, not definitions.
   if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
     if (FD->isThisDeclarationADefinition()) {
@@ -2080,8 +2063,7 @@ static void handleNakedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (AL.isDeclspecAttribute()) {
     const auto &Triple = S.getASTContext().getTargetInfo().getTriple();
     const auto &Arch = Triple.getArch();
-    if (Arch != llvm::Triple::x86 &&
-        (Arch != llvm::Triple::arm && Arch != llvm::Triple::thumb)) {
+    if (Arch != llvm::Triple::x86) {
       S.Diag(AL.getLoc(), diag::err_attribute_not_supported_on_arch)
           << AL << Triple.getArchName();
       return;
@@ -2635,80 +2617,6 @@ AvailabilityAttr *Sema::mergeAndInferAvailabilityAttr(
   return OrigAttr;
 }
 
-/// Returns true if the given availability attribute should be inferred, and
-/// adjusts the value of the attribute as necessary to facilitate that.
-static bool shouldInferAvailabilityAttribute(const ParsedAttr &AL,
-                                             IdentifierInfo *&II,
-                                             bool &IsUnavailable,
-                                             VersionTuple &Introduced,
-                                             VersionTuple &Deprecated,
-                                             VersionTuple &Obsolete, Sema &S) {
-  const llvm::Triple &TT = S.Context.getTargetInfo().getTriple();
-  const ASTContext &Context = S.Context;
-  if (TT.getOS() != llvm::Triple::XROS)
-    return false;
-  IdentifierInfo *NewII = nullptr;
-  if (II->getName() == "ios")
-    NewII = &Context.Idents.get("xros");
-  else if (II->getName() == "ios_app_extension")
-    NewII = &Context.Idents.get("xros_app_extension");
-  if (!NewII)
-    return false;
-  II = NewII;
-
-  auto MakeUnavailable = [&]() {
-    IsUnavailable = true;
-    // Reset introduced, deprecated, obsoleted.
-    Introduced = VersionTuple();
-    Deprecated = VersionTuple();
-    Obsolete = VersionTuple();
-  };
-
-  const DarwinSDKInfo *SDKInfo = S.getDarwinSDKInfoForAvailabilityChecking(
-      AL.getRange().getBegin(), "ios");
-
-  if (!SDKInfo) {
-    MakeUnavailable();
-    return true;
-  }
-  // Map from the fallback platform availability to the current platform
-  // availability.
-  const auto *Mapping = SDKInfo->getVersionMapping(DarwinSDKInfo::OSEnvPair(
-      llvm::Triple::IOS, llvm::Triple::UnknownEnvironment, llvm::Triple::XROS,
-      llvm::Triple::UnknownEnvironment));
-  if (!Mapping) {
-    MakeUnavailable();
-    return true;
-  }
-
-  if (!Introduced.empty()) {
-    auto NewIntroduced = Mapping->mapIntroducedAvailabilityVersion(Introduced);
-    if (!NewIntroduced) {
-      MakeUnavailable();
-      return true;
-    }
-    Introduced = *NewIntroduced;
-  }
-
-  if (!Obsolete.empty()) {
-    auto NewObsolete =
-        Mapping->mapDeprecatedObsoletedAvailabilityVersion(Obsolete);
-    if (!NewObsolete) {
-      MakeUnavailable();
-      return true;
-    }
-    Obsolete = *NewObsolete;
-  }
-
-  if (!Deprecated.empty()) {
-    auto NewDeprecated =
-        Mapping->mapDeprecatedObsoletedAvailabilityVersion(Deprecated);
-    Deprecated = NewDeprecated ? *NewDeprecated : VersionTuple();
-  }
-
-  return true;
-}
-
 static void handleAvailabilityAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (isa<UsingDecl, UnresolvedUsingTypenameDecl, UnresolvedUsingValueDecl>(
           D)) {
@@ -2859,131 +2767,8 @@ static void handleAvailabilityAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (NewAttr)
     D->addAttr(NewAttr);
 
-  if (S.Context.getTargetInfo().getTriple().getOS() == llvm::Triple::XROS) {
-    IdentifierInfo *NewII = II;
-    bool NewIsUnavailable = IsUnavailable;
-    VersionTuple NewIntroduced = Introduced.Version;
-    VersionTuple NewDeprecated = Deprecated.Version;
-    VersionTuple NewObsoleted = Obsoleted.Version;
-    if (shouldInferAvailabilityAttribute(AL, NewII, NewIsUnavailable,
-                                         NewIntroduced, NewDeprecated,
-                                         NewObsoleted, S)) {
-      AvailabilityAttr *NewAttr = S.mergeAvailabilityAttr(
-          ND, AL, NewII, true /*Implicit*/, NewIntroduced, NewDeprecated,
-          NewObsoleted, NewIsUnavailable, Str, IsStrict, Replacement,
-          AvailabilityMergeKind::None,
-          PriorityModifier + Sema::AP_InferredFromOtherPlatform, IIEnvironment);
-      if (NewAttr)
-        D->addAttr(NewAttr);
-    }
-  }
-
-  // Transcribe "ios" to "watchos" (and add a new attribute) if the versioning
-  // matches before the start of the watchOS platform.
-  if (S.Context.getTargetInfo().getTriple().isWatchOS()) {
-    IdentifierInfo *NewII = nullptr;
-    if (II->getName() == "ios")
-      NewII = &S.Context.Idents.get("watchos");
-    else if (II->getName() == "ios_app_extension")
-      NewII = &S.Context.Idents.get("watchos_app_extension");
-
-    if (NewII) {
-      const auto *SDKInfo = S.getDarwinSDKInfoForAvailabilityChecking();
-      const auto *IOSToWatchOSMapping =
-          SDKInfo ? SDKInfo->getVersionMapping(
-                        DarwinSDKInfo::OSEnvPair::iOStoWatchOSPair())
-                  : nullptr;
-
-      auto adjustWatchOSVersion =
-          [IOSToWatchOSMapping](VersionTuple Version) -> VersionTuple {
-        if (Version.empty())
-          return Version;
-        auto MinimumWatchOSVersion = VersionTuple(2, 0);
-
-        if (IOSToWatchOSMapping) {
-          if (auto MappedVersion = IOSToWatchOSMapping->map(
-                  Version, MinimumWatchOSVersion, std::nullopt)) {
-            return *MappedVersion;
-          }
-        }
-
-        auto Major = Version.getMajor();
-        auto NewMajor = Major;
-        if (Major < 9)
-          NewMajor = 0;
-        else if (Major < 12)
-          NewMajor = Major - 7;
-        if (NewMajor >= 2) {
-          if (Version.getMinor()) {
-            if (Version.getSubminor())
-              return VersionTuple(NewMajor, *Version.getMinor(),
-                                  *Version.getSubminor());
-            else
-              return VersionTuple(NewMajor, *Version.getMinor());
-          }
-          return VersionTuple(NewMajor);
-        }
-
-        return MinimumWatchOSVersion;
-      };
-
-      auto NewIntroduced = adjustWatchOSVersion(Introduced.Version);
-      auto NewDeprecated = adjustWatchOSVersion(Deprecated.Version);
-      auto NewObsoleted = adjustWatchOSVersion(Obsoleted.Version);
-
-      AvailabilityAttr *NewAttr = S.mergeAvailabilityAttr(
-          ND, AL, NewII, true /*Implicit*/, NewIntroduced, NewDeprecated,
-          NewObsoleted, IsUnavailable, Str, IsStrict, Replacement,
-          AvailabilityMergeKind::None,
-          PriorityModifier + Sema::AP_InferredFromOtherPlatform, IIEnvironment);
-      if (NewAttr)
-        D->addAttr(NewAttr);
-    }
-  } else if (S.Context.getTargetInfo().getTriple().isTvOS()) {
-    // Transcribe "ios" to "tvos" (and add a new attribute) if the versioning
-    // matches before the start of the tvOS platform.
-    IdentifierInfo *NewII = nullptr;
-    if (II->getName() == "ios")
-      NewII = &S.Context.Idents.get("tvos");
-    else if (II->getName() == "ios_app_extension")
-      NewII = &S.Context.Idents.get("tvos_app_extension");
-
-    if (NewII) {
-      const auto *SDKInfo = S.getDarwinSDKInfoForAvailabilityChecking();
-      const auto *IOSToTvOSMapping =
-          SDKInfo ? SDKInfo->getVersionMapping(
-                        DarwinSDKInfo::OSEnvPair::iOStoTvOSPair())
-                  : nullptr;
-
-      auto AdjustTvOSVersion =
-          [IOSToTvOSMapping](VersionTuple Version) -> VersionTuple {
-        if (Version.empty())
-          return Version;
-
-        if (IOSToTvOSMapping) {
-          if (auto MappedVersion = IOSToTvOSMapping->map(
-                  Version, VersionTuple(0, 0), std::nullopt)) {
-            return *MappedVersion;
-          }
-        }
-        return Version;
-      };
-
-      auto NewIntroduced = AdjustTvOSVersion(Introduced.Version);
-      auto NewDeprecated = AdjustTvOSVersion(Deprecated.Version);
-      auto NewObsoleted = AdjustTvOSVersion(Obsoleted.Version);
-
-      AvailabilityAttr *NewAttr = S.mergeAvailabilityAttr(
-          ND, AL, NewII, true /*Implicit*/, NewIntroduced, NewDeprecated,
-          NewObsoleted, IsUnavailable, Str, IsStrict, Replacement,
-          AvailabilityMergeKind::None,
-          PriorityModifier + Sema::AP_InferredFromOtherPlatform, IIEnvironment);
-      if (NewAttr)
-        D->addAttr(NewAttr);
-    }
-  } else if (S.Context.getTargetInfo().getTriple().getOS() ==
-                 llvm::Triple::IOS &&
-             S.Context.getTargetInfo().getTriple().isMacCatalystEnvironment()) {
+  if (S.Context.getTargetInfo().getTriple().getOS() == llvm::Triple::IOS &&
+      S.Context.getTargetInfo().getTriple().isMacCatalystEnvironment()) {
     auto GetSDKInfo = [&]() {
       return S.getDarwinSDKInfoForAvailabilityChecking(AL.getRange().getBegin(),
                                                        "macOS");
@@ -3523,21 +3308,15 @@ static void handleSectionAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 }
 
 static bool isValidCodeModelAttr(llvm::Triple &Triple, StringRef Str) {
-  if (Triple.isLoongArch()) {
-    return Str == "normal" || Str == "medium" || Str == "extreme";
-  } else {
-    assert(Triple.getArch() == llvm::Triple::x86_64 &&
-           "only loongarch/x86-64 supported");
-    return Str == "small" || Str == "large";
-  }
+  assert(Triple.getArch() == llvm::Triple::x86_64 && "only x86-64 supported");
+  return Str == "small" || Str == "large";
 }
 
 static void handleCodeModelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   StringRef Str;
   SourceLocation LiteralLoc;
   auto IsTripleSupported = [](llvm::Triple &Triple) {
-    return Triple.getArch() == llvm::Triple::ArchType::x86_64 ||
-           Triple.isLoongArch();
+    return Triple.getArch() == llvm::Triple::ArchType::x86_64;
   };
 
   // Check that it is a string.
@@ -3546,15 +3325,8 @@ static void handleCodeModelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 
   SmallVector<llvm::Triple, 2> Triples = {
       S.Context.getTargetInfo().getTriple()};
-  if (auto *aux = S.Context.getAuxTargetInfo()) {
+  if (auto *aux = S.Context.getAuxTargetInfo())
     Triples.push_back(aux->getTriple());
-  } else if (S.Context.getTargetInfo().getTriple().isNVPTX() ||
-             S.Context.getTargetInfo().getTriple().isAMDGPU() ||
-             S.Context.getTargetInfo().getTriple().isSPIRV()) {
-    // Ignore the attribute for pure GPU device compiles since it only applies
-    // to host globals.
-    return;
-  }
 
   auto SupportedTripleIt = llvm::find_if(Triples, IsTripleSupported);
   if (SupportedTripleIt == Triples.end()) {
@@ -3650,27 +3422,6 @@ bool Sema::checkTargetAttr(SourceLocation LiteralLoc, StringRef AttrStr) {
       !Context.getTargetInfo().isValidCPUName(ParsedAttrs.Tune))
     return Diag(LiteralLoc, diag::warn_unsupported_target_attribute)
            << Unknown << Tune << ParsedAttrs.Tune << Target;
-
-  if (Context.getTargetInfo().getTriple().isRISCV()) {
-    if (ParsedAttrs.Duplicate != "")
-      return Diag(LiteralLoc, diag::err_duplicate_target_attribute)
-             << Duplicate << None << ParsedAttrs.Duplicate << Target;
-    for (StringRef CurFeature : ParsedAttrs.Features) {
-      if (!CurFeature.starts_with('+') && !CurFeature.starts_with('-'))
-        return Diag(LiteralLoc, diag::warn_unsupported_target_attribute)
-               << Unsupported << None << AttrStr << Target;
-    }
-  }
-
-  if (Context.getTargetInfo().getTriple().isLoongArch()) {
-    for (StringRef CurFeature : ParsedAttrs.Features) {
-      if (CurFeature.starts_with("!arch=")) {
-        StringRef ArchValue = CurFeature.split("=").second.trim();
-        return Diag(LiteralLoc, diag::err_attribute_unsupported)
-               << "target(arch=..)" << ArchValue;
-      }
-    }
-  }
 
   if (ParsedAttrs.Duplicate != "")
     return Diag(LiteralLoc, diag::warn_unsupported_target_attribute)
@@ -4869,17 +4620,6 @@ void Sema::AddAlignedAttr(Decl *D, const AttributeCommonInfo &CI, Expr *E,
     }
   }
 
-  // On AIX, an aligned attribute can not decrease the alignment when applied
-  // to a variable declaration with vector type.
-  if (VD && Context.getTargetInfo().getTriple().isOSAIX()) {
-    const Type *Ty = VD->getType().getTypePtr();
-    if (Ty->isVectorType() && AlignVal < 16) {
-      Diag(VD->getLocation(), diag::warn_aligned_attr_underaligned)
-          << VD->getType() << 16;
-      return;
-    }
-  }
-
   AlignedAttr *AA = ::new (Context) AlignedAttr(Context, CI, true, ICE.get());
   AA->setPackExpansion(IsPackExpansion);
   AA->setCachedAlignmentValue(
@@ -4915,20 +4655,7 @@ void Sema::AddAlignedAttr(Decl *D, const AttributeCommonInfo &CI,
     return;
   }
 
-  const auto *VD = dyn_cast<VarDecl>(D);
   unsigned AlignVal = TmpAttr.getAlignment(Context);
-  // On AIX, an aligned attribute can not decrease the alignment when applied
-  // to a variable declaration with vector type.
-  if (VD && Context.getTargetInfo().getTriple().isOSAIX()) {
-    const Type *Ty = VD->getType().getTypePtr();
-    if (Ty->isVectorType() &&
-        Context.toCharUnitsFromBits(AlignVal).getQuantity() < 16) {
-      Diag(VD->getLocation(), diag::warn_aligned_attr_underaligned)
-          << VD->getType() << 16;
-      return;
-    }
-  }
-
   AlignedAttr *AA = ::new (Context) AlignedAttr(Context, CI, false, TS);
   AA->setPackExpansion(IsPackExpansion);
   AA->setCachedAlignmentValue(AlignVal);
@@ -5603,28 +5330,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   case ParsedAttr::AT_PreserveNone:
     D->addAttr(::new (S.Context) PreserveNoneAttr(S.Context, AL));
     return;
-  case ParsedAttr::AT_RISCVVectorCC:
-    D->addAttr(::new (S.Context) RISCVVectorCCAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_RISCVVLSCC: {
-    // If the riscv_abi_vlen doesn't have any argument, default ABI_VLEN is 128.
-    unsigned VectorLength = 128;
-    if (AL.getNumArgs() &&
-        !S.checkUInt32Argument(AL, AL.getArgAsExpr(0), VectorLength))
-      return;
-    if (VectorLength < 32 || VectorLength > 65536) {
-      S.Diag(AL.getLoc(), diag::err_argument_invalid_range)
-          << VectorLength << 32 << 65536;
-      return;
-    }
-    if (!llvm::isPowerOf2_64(VectorLength)) {
-      S.Diag(AL.getLoc(), diag::err_argument_not_power_of_2);
-      return;
-    }
-
-    D->addAttr(::new (S.Context) RISCVVLSCCAttr(S.Context, AL, VectorLength));
-    return;
-  }
   default:
     llvm_unreachable("unexpected attribute kind");
   }
@@ -5633,7 +5338,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
   bool IsFunctionTemplate = FD && FD->getDescribedFunctionTemplate();
-  llvm::Triple Triple = S.getASTContext().getTargetInfo().getTriple();
   const LangOptions &LangOpts = S.getLangOpts();
   // OpenCL has its own error messages.
   if (!LangOpts.OpenCL && FD && !FD->isExternallyVisible()) {
@@ -5641,21 +5345,15 @@ static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     AL.setInvalid();
     return;
   }
-  if (Triple.isNVPTX()) {
-    handleGlobalAttr(S, D, AL);
-  } else {
-    // OpenCL C++ will throw a more specific error.
-    if (!LangOpts.OpenCLCPlusPlus && (!FD || IsFunctionTemplate)) {
-      S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
-          << AL << AL.isRegularKeywordAttribute() << "functions";
-      AL.setInvalid();
-      return;
-    }
-    handleSimpleAttribute<DeviceKernelAttr>(S, D, AL);
+  // OpenCL C++ will throw a more specific error.
+  if (!LangOpts.OpenCLCPlusPlus && (!FD || IsFunctionTemplate)) {
+    S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
+        << AL << AL.isRegularKeywordAttribute() << "functions";
+    AL.setInvalid();
+    return;
   }
-  // TODO: isGPU() should probably return true for SPIR.
-  bool TargetDeviceEnvironment = Triple.isGPU() || Triple.isSPIR() ||
-                                 LangOpts.isTargetDevice() || LangOpts.OpenCL;
+  handleSimpleAttribute<DeviceKernelAttr>(S, D, AL);
+  bool TargetDeviceEnvironment = LangOpts.isTargetDevice() || LangOpts.OpenCL;
   if (!TargetDeviceEnvironment) {
     S.Diag(AL.getLoc(), diag::warn_cconv_unsupported)
         << AL << (int)Sema::CallingConventionIgnoredReason::ForThisTarget;
@@ -5782,24 +5480,13 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
     return false;
   }
 
-  if (Attrs.getKind() == ParsedAttr::AT_RISCVVLSCC) {
-    // riscv_vls_cc only accepts 0 or 1 argument.
-    if (!Attrs.checkAtLeastNumArgs(*this, 0) ||
-        !Attrs.checkAtMostNumArgs(*this, 1)) {
-      Attrs.setInvalid();
-      return true;
-    }
-  } else {
-    unsigned ReqArgs = Attrs.getKind() == ParsedAttr::AT_Pcs ? 1 : 0;
-    if (!Attrs.checkExactlyNumArgs(*this, ReqArgs)) {
-      Attrs.setInvalid();
-      return true;
-    }
+  unsigned ReqArgs = Attrs.getKind() == ParsedAttr::AT_Pcs ? 1 : 0;
+  if (!Attrs.checkExactlyNumArgs(*this, ReqArgs)) {
+    Attrs.setInvalid();
+    return true;
   }
 
-  bool IsTargetDefaultMSABI =
-      Context.getTargetInfo().getTriple().isOSWindows() ||
-      Context.getTargetInfo().getTriple().isUEFI();
+  bool IsTargetDefaultMSABI = Context.getTargetInfo().getTriple().isOSWindows();
   // TODO: diagnose uses of these conventions on the wrong target.
   switch (Attrs.getKind()) {
   case ParsedAttr::AT_CDecl:
@@ -5874,33 +5561,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_PreserveNone:
     CC = CC_PreserveNone;
     break;
-  case ParsedAttr::AT_RISCVVectorCC:
-    CC = CC_RISCVVectorCall;
-    break;
-  case ParsedAttr::AT_RISCVVLSCC: {
-    // If the riscv_abi_vlen doesn't have any argument, we set set it to default
-    // value 128.
-    unsigned ABIVLen = 128;
-    if (Attrs.getNumArgs() &&
-        !checkUInt32Argument(Attrs, Attrs.getArgAsExpr(0), ABIVLen)) {
-      Attrs.setInvalid();
-      return true;
-    }
-    if (Attrs.getNumArgs() && (ABIVLen < 32 || ABIVLen > 65536)) {
-      Attrs.setInvalid();
-      Diag(Attrs.getLoc(), diag::err_argument_invalid_range)
-          << ABIVLen << 32 << 65536;
-      return true;
-    }
-    if (!llvm::isPowerOf2_64(ABIVLen)) {
-      Attrs.setInvalid();
-      Diag(Attrs.getLoc(), diag::err_argument_not_power_of_2);
-      return true;
-    }
-    CC = static_cast<CallingConv>(CallingConv::CC_RISCVVLSCall_32 +
-                                  llvm::Log2_64(ABIVLen) - 5);
-    break;
-  }
   case ParsedAttr::AT_DeviceKernel: {
     // Validation was handled in handleDeviceKernelAttr.
     CC = CC_DeviceKernel;
@@ -6156,27 +5816,8 @@ CUDAClusterDimsAttr *Sema::createClusterDimsAttr(const AttributeCommonInfo &CI,
   if (!NewX || (Y && !NewY) || (Z && !NewZ))
     return nullptr;
 
-  int FlatDim = ValX * ValY * ValZ;
-  const llvm::Triple TT =
-      (!Context.getLangOpts().CUDAIsDevice && Context.getAuxTargetInfo())
-          ? Context.getAuxTargetInfo()->getTriple()
-          : Context.getTargetInfo().getTriple();
-  int MaxDim = 1;
-  if (TT.isNVPTX())
-    MaxDim = 8;
-  else if (TT.isAMDGPU())
-    MaxDim = 16;
-  else
-    return nullptr;
-
-  // A maximum of 8 thread blocks in a cluster is supported as a portable
-  // cluster size in CUDA. The number is 16 for AMDGPU.
-  if (FlatDim > MaxDim) {
-    Diag(CI.getLoc(), diag::err_cluster_dims_too_large) << MaxDim << FlatDim;
-    return nullptr;
-  }
-
-  return CUDAClusterDimsAttr::Create(Context, NewX, NewY, NewZ, CI);
+  // Thread block clusters only exist on NVPTX and AMDGPU.
+  return nullptr;
 }
 
 void Sema::addClusterDimsAttr(Decl *D, const AttributeCommonInfo &CI, Expr *X,
@@ -6190,13 +5831,6 @@ void Sema::addNoClusterAttr(Decl *D, const AttributeCommonInfo &CI) {
 }
 
 static void handleClusterDimsAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const TargetInfo &TTI = S.Context.getTargetInfo();
-  if (TTI.getTriple().isAMDGPU() &&
-      !TTI.hasFeatureEnabled(TTI.getTargetOpts().FeatureMap, "clusters")) {
-    S.Diag(AL.getLoc(), diag::err_cluster_attr_not_supported) << AL;
-    return;
-  }
-
   if (!AL.checkAtLeastNumArgs(S, /*Num=*/1) ||
       !AL.checkAtMostNumArgs(S, /*Num=*/3))
     return;
@@ -6207,13 +5841,6 @@ static void handleClusterDimsAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 }
 
 static void handleNoClusterAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const TargetInfo &TTI = S.Context.getTargetInfo();
-  if (TTI.getTriple().isAMDGPU() &&
-      !TTI.hasFeatureEnabled(TTI.getTargetOpts().FeatureMap, "clusters")) {
-    S.Diag(AL.getLoc(), diag::err_cluster_attr_not_supported) << AL;
-    return;
-  }
-
   S.addNoClusterAttr(D, AL);
 }
 
@@ -6282,10 +5909,6 @@ static void handleTypeTagForDatatypeAttr(Sema &S, Decl *D,
 
 static void handlePatchableFunctionEntryAttr(Sema &S, Decl *D,
                                              const ParsedAttr &AL) {
-  if (S.Context.getTargetInfo().getTriple().isOSAIX()) {
-    S.Diag(AL.getLoc(), diag::err_aix_attr_unsupported) << AL;
-    return;
-  }
   uint32_t Count = 0, Offset = 0;
   StringRef Section;
   if (!S.checkUInt32Argument(AL, AL.getArgAsExpr(0), Count, 0, true))
@@ -6333,9 +5956,7 @@ static void handleBuiltinAliasAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   StringRef AliasName = cast<FunctionDecl>(D)->getIdentifier()->getName();
 
   bool IsAArch64 = S.Context.getTargetInfo().getTriple().isAArch64();
-  bool IsSPIRV = S.Context.getTargetInfo().getTriple().isSPIRV();
-  if ((IsAArch64 && !S.ARM().SveAliasValid(BuiltinID, AliasName)) ||
-      (!IsAArch64 && !IsSPIRV)) {
+  if (!IsAArch64 || !S.ARM().SveAliasValid(BuiltinID, AliasName)) {
     S.Diag(AL.getLoc(), diag::err_attribute_builtin_alias) << AL;
     return;
   }
@@ -6590,16 +6211,7 @@ BTFDeclTagAttr *Sema::mergeBTFDeclTagAttr(Decl *D, const BTFDeclTagAttr &AL) {
 }
 
 static void handleInterruptAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  // Dispatch the interrupt attribute based on the current target.
-  switch (S.Context.getTargetInfo().getTriple().getArch()) {
-  case llvm::Triple::x86:
-  case llvm::Triple::x86_64:
-    S.X86().handleAnyInterruptAttr(D, AL);
-    break;
-  default:
-    S.ARM().handleInterruptAttr(D, AL);
-    break;
-  }
+  S.X86().handleAnyInterruptAttr(D, AL);
 }
 
 static void handleLayoutVersion(Sema &S, Decl *D, const ParsedAttr &AL) {
@@ -7600,9 +7212,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_Interrupt:
     handleInterruptAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_ARMInterruptSaveFP:
-    S.ARM().handleInterruptSaveFPAttr(D, AL);
-    break;
   case ParsedAttr::AT_X86ForceAlignArgPointer:
     S.X86().handleForceAlignArgPointerAttr(D, AL);
     break;
@@ -7980,9 +7589,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_NoDebug:
     handleNoDebugAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_CmseNSEntry:
-    S.ARM().handleCmseNSEntryAttr(D, AL);
-    break;
   case ParsedAttr::AT_StdCall:
   case ParsedAttr::AT_CDecl:
   case ParsedAttr::AT_FastCall:
@@ -8002,8 +7608,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_AArch64SVEPcs:
   case ParsedAttr::AT_M68kRTD:
   case ParsedAttr::AT_PreserveNone:
-  case ParsedAttr::AT_RISCVVectorCC:
-  case ParsedAttr::AT_RISCVVLSCC:
     handleCallConvAttr(S, D, AL);
     break;
   case ParsedAttr::AT_DeviceKernel:
@@ -8334,9 +7938,7 @@ void Sema::ProcessDeclAttributeList(
   // good to have a way to specify "these attributes must appear as a group",
   // for these. Additionally, it would be good to have a way to specify "these
   // attribute must never appear as a group" for attributes like cold and hot.
-  if (!(D->hasAttr<DeviceKernelAttr>() ||
-        (D->hasAttr<CUDAGlobalAttr>() &&
-         Context.getTargetInfo().getTriple().isSPIRV()))) {
+  if (!D->hasAttr<DeviceKernelAttr>()) {
     // These attributes cannot be applied to a non-kernel function.
     if (const auto *A = D->getAttr<ReqdWorkGroupSizeAttr>()) {
       // FIXME: This emits a different error message than

@@ -5555,32 +5555,6 @@ bool llvm::UpgradeModuleFlags(Module &M) {
       ModFlags->setOperand(I, MDNode::get(M.getContext(), Ops));
       Changed = true;
     }
-
-    // clang/PowerPC used to use "float-abi" to describe the long double format;
-    // it has been renamed to "long-double-type", with its values changed to the
-    // corresponding IR floating-point type names.
-    if (M.getTargetTriple().isPPC() && ID->getString() == "float-abi") {
-      StringRef Format;
-      if (auto *S = dyn_cast_or_null<MDString>(Op->getOperand(2)))
-        Format = S->getString();
-
-      // The "float-abi" key is now reserved for the target-independent
-      // soft/hard ABI flag, so leave a valid value alone. Map any other value
-      // (including unrecognized ones, which were never valid) to the default.
-      if (!FloatABI::parseABIType(Format)) {
-        LongDoubleFormat NewFormat =
-            StringSwitch<LongDoubleFormat>(Format)
-                .Case("ieeequad", LongDoubleFormat::IEEEquad)
-                .Case("ieeedouble", LongDoubleFormat::IEEEdouble)
-                .Default(LongDoubleFormat::PPCDoubleDouble);
-        Metadata *Ops[3] = {
-            Op->getOperand(0),
-            MDString::get(M.getContext(), "long-double-type"),
-            MDString::get(M.getContext(), getLongDoubleFormatName(NewFormat))};
-        ModFlags->setOperand(I, MDNode::get(M.getContext(), Ops));
-        Changed = true;
-      }
-    }
   }
 
   // "Objective-C Class Properties" is recently added for Objective-C. We
@@ -5824,7 +5798,7 @@ static void ConvertModuleFlag(Module &M, Module::ModFlagBehavior Behavior,
 
 void llvm::copyModuleAttrToFunctions(Module &M) {
   Triple T(M.getTargetTriple());
-  if (!T.isThumb() && !T.isARM() && !T.isAArch64())
+  if (!T.isAArch64())
     return;
 
   uint64_t BTEValue = 0;
@@ -6028,77 +6002,7 @@ MDNode *llvm::upgradeInstructionLoopAttachment(MDNode &N) {
 
 std::string llvm::UpgradeDataLayoutString(StringRef DL, StringRef TT) {
   Triple T(TT);
-  // The only data layout upgrades needed for pre-GCN, SPIR or SPIRV are setting
-  // the address space of globals to 1. This does not apply to SPIRV Logical.
-  if ((T.isSPIR() || (T.isSPIRV() && !T.isSPIRVLogical())) &&
-      !DL.contains("-G") && !DL.starts_with("G")) {
-    return DL.empty() ? std::string("G1") : (DL + "-G1").str();
-  }
-
-  if (T.isLoongArch64() || T.isRISCV64()) {
-    // Make i32 a native type for 64-bit LoongArch and RISC-V.
-    auto I = DL.find("-n64-");
-    if (I != StringRef::npos)
-      return (DL.take_front(I) + "-n32:64-" + DL.drop_front(I + 5)).str();
-    return DL.str();
-  }
-
-  // AMDGPU data layout upgrades.
   std::string Res = DL.str();
-  if (T.isAMDGPU()) {
-    // Define address spaces for constants.
-    if (!DL.contains("-G") && !DL.starts_with("G"))
-      Res.append(Res.empty() ? "G1" : "-G1");
-
-    // AMDGCN data layout upgrades.
-    if (T.isAMDGCN()) {
-
-      // Add missing non-integral declarations.
-      // This goes before adding new address spaces to prevent incoherent string
-      // values.
-      if (!DL.contains("-ni") && !DL.starts_with("ni"))
-        Res.append("-ni:7:8:9");
-      // Update ni:7 to ni:7:8:9.
-      if (DL.ends_with("ni:7"))
-        Res.append(":8:9");
-      if (DL.ends_with("ni:7:8"))
-        Res.append(":9");
-
-      // Add sizing for address spaces 7 and 8 (fat raw buffers and buffer
-      // resources) An empty data layout has already been upgraded to G1 by now.
-      if (!DL.contains("-p7") && !DL.starts_with("p7"))
-        Res.append("-p7:160:256:256:32");
-      if (!DL.contains("-p8") && !DL.starts_with("p8"))
-        Res.append("-p8:128:128:128:48");
-      constexpr StringRef OldP8("-p8:128:128-");
-      if (DL.contains(OldP8))
-        Res.replace(Res.find(OldP8), OldP8.size(), "-p8:128:128:128:48-");
-      if (!DL.contains("-p9") && !DL.starts_with("p9"))
-        Res.append("-p9:192:256:256:32");
-
-      // Add sizing for address space 10 through 15.
-      // AS 10-14 are reserved and defaulted to 32:32
-      // AS 15 is in use and is 32:32.
-      for (StringRef AS : {"p10", "p11", "p12", "p13", "p14", "p15"}) {
-        if (!DL.contains(("-" + AS).str()) && !DL.starts_with(AS))
-          Res.append(("-" + AS + ":32:32").str());
-      }
-    }
-
-    // Upgrade the ELF mangling mode.
-    if (!DL.contains("m:e"))
-      Res = Res.empty() ? "m:e" : "m:e-" + Res;
-
-    return Res;
-  }
-
-  if (T.isSystemZ() && !DL.empty()) {
-    // Make sure the stack alignment is present.
-    if (!DL.contains("-S64"))
-      return "E-S64" + DL.drop_front(1).str();
-    return DL.str();
-  }
-
   auto AddPtr32Ptr64AddrSpaces = [&DL, &Res]() {
     // If the datalayout matches the expected format, add pointer size address
     // spaces to the datalayout.
@@ -6120,35 +6024,6 @@ std::string llvm::UpgradeDataLayoutString(StringRef DL, StringRef TT) {
     return Res;
   }
 
-  if (T.isSPARC() || (T.isMIPS64() && !DL.contains("m:m")) || T.isPPC64() ||
-      T.isWasm()) {
-    // Mips64 with o32 ABI did not add "-i128:128".
-    // Add "-i128:128"
-    std::string I64 = "-i64:64";
-    std::string I128 = "-i128:128";
-    if (!StringRef(Res).contains(I128)) {
-      size_t Pos = Res.find(I64);
-      if (Pos != size_t(-1))
-        Res.insert(Pos + I64.size(), I128);
-    }
-  }
-
-  if (T.isPPC() && T.isOSAIX() && !DL.contains("f64:32:64") && !DL.empty()) {
-    size_t Pos = Res.find("-S128");
-    if (Pos == StringRef::npos)
-      Pos = Res.size();
-    Res.insert(Pos, "-f64:32:64");
-  }
-
-  // ARM data layout upgrades.
-  // Add -Fi8 if a -F has not already been specified.
-  if (T.isARM() && !DL.empty() && !DL.contains("Fi") && !DL.contains("Fn")) {
-    const StringRef p3232 = "p:32:32";
-    size_t Pos = Res.find(p3232);
-    if (Pos != StringRef::npos)
-      Res.insert(Pos + p3232.size(), "-Fi8");
-  }
-
   if (!T.isX86())
     return Res;
 
@@ -6159,15 +6034,12 @@ std::string llvm::UpgradeDataLayoutString(StringRef DL, StringRef TT) {
   // clang mostly produced LLVM IR that already aligned i128 to 16 byte
   // boundaries, so although this is a breaking change, the upgrade is expected
   // to fix more IR than it breaks.
-  // Intel MCU is an exception and uses 4-byte-alignment.
-  if (!T.isOSIAMCU()) {
-    std::string I128 = "-i128:128";
-    if (StringRef Ref = Res; !Ref.contains(I128)) {
-      SmallVector<StringRef, 4> Groups;
-      Regex R("^(e(-[mpi][^-]*)*)((-[^mpi][^-]*)*)$");
-      if (R.match(Res, &Groups))
-        Res = (Groups[1] + I128 + Groups[3]).str();
-    }
+  std::string I128 = "-i128:128";
+  if (StringRef Ref = Res; !Ref.contains(I128)) {
+    SmallVector<StringRef, 4> Groups;
+    Regex R("^(e(-[mpi][^-]*)*)((-[^mpi][^-]*)*)$");
+    if (R.match(Res, &Groups))
+      Res = (Groups[1] + I128 + Groups[3]).str();
   }
 
   // For 32-bit MSVC targets, raise the alignment of f80 values to 16 bytes.

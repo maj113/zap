@@ -31,29 +31,12 @@ OMPContext::OMPContext(bool IsDeviceCompilation, Triple TargetTriple,
     // If target triple is present, then target device is not a host
     ActiveTraits.set(unsigned(TraitProperty::target_device_kind_nohost));
     switch (TargetOffloadTriple.getArch()) {
-    case Triple::arm:
-    case Triple::armeb:
     case Triple::aarch64:
     case Triple::aarch64_be:
     case Triple::aarch64_32:
-    case Triple::mips:
-    case Triple::mipsel:
-    case Triple::mips64:
-    case Triple::mips64el:
-    case Triple::ppc:
-    case Triple::ppcle:
-    case Triple::ppc64:
-    case Triple::ppc64le:
-    case Triple::systemz:
     case Triple::x86:
     case Triple::x86_64:
       ActiveTraits.set(unsigned(TraitProperty::target_device_kind_cpu));
-      break;
-    case Triple::amdgpu:
-    case Triple::nvptx:
-    case Triple::nvptx64:
-    case Triple::spirv64:
-      ActiveTraits.set(unsigned(TraitProperty::target_device_kind_gpu));
       break;
     default:
       break;
@@ -73,31 +56,13 @@ OMPContext::OMPContext(bool IsDeviceCompilation, Triple TargetTriple,
                                   : TraitProperty::device_kind_host));
     ActiveTraits.set(unsigned(TraitProperty::target_device_kind_host));
     switch (TargetTriple.getArch()) {
-    case Triple::arm:
-    case Triple::armeb:
     case Triple::aarch64:
     case Triple::aarch64_be:
     case Triple::aarch64_32:
-    case Triple::mips:
-    case Triple::mipsel:
-    case Triple::mips64:
-    case Triple::mips64el:
-    case Triple::ppc:
-    case Triple::ppcle:
-    case Triple::ppc64:
-    case Triple::ppc64le:
-    case Triple::systemz:
     case Triple::x86:
     case Triple::x86_64:
       ActiveTraits.set(unsigned(TraitProperty::device_kind_cpu));
       ActiveTraits.set(unsigned(TraitProperty::target_device_kind_cpu));
-      break;
-    case Triple::amdgpu:
-    case Triple::nvptx:
-    case Triple::nvptx64:
-    case Triple::spirv64:
-      ActiveTraits.set(unsigned(TraitProperty::device_kind_gpu));
-      ActiveTraits.set(unsigned(TraitProperty::target_device_kind_gpu));
       break;
     default:
       break;

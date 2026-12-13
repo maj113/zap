@@ -688,7 +688,7 @@ protected:
         UnadjustedAlignment(CharUnits::One()), UseExternalLayout(false),
         InferAlignment(false), Packed(false), IsUnion(false),
         IsMac68kAlign(false),
-        IsNaturalAlign(!Context.getTargetInfo().getTriple().isOSAIX()),
+        IsNaturalAlign(true),
         IsMsStruct(false), UnfilledBitsInLastUnit(0),
         LastBitfieldStorageUnitSize(0), MaxFieldAlignment(CharUnits::Zero()),
         DataSize(0), NonVirtualSize(CharUnits::Zero()),
@@ -1213,10 +1213,8 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
   auto getBaseOrPreferredBaseAlignFromUnpacked = [&](CharUnits UnpackedAlign) {
     // Clang <= 6 incorrectly applied the 'packed' attribute to base classes.
     // Per GCC's documentation, it only applies to non-static data members.
-    return (Packed && (Context.getLangOpts().isCompatibleWith(
-                           LangOptions::ClangABI::Ver6) ||
-                       Context.getTargetInfo().getTriple().isPS() ||
-                       Context.getTargetInfo().getTriple().isOSAIX()))
+    return (Packed && Context.getLangOpts().isCompatibleWith(
+                          LangOptions::ClangABI::Ver6))
                ? CharUnits::One()
                : UnpackedAlign;
   };
@@ -1253,9 +1251,7 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
       (!HasExternalLayout || Offset == CharUnits::Zero()) &&
       EmptySubobjects->CanPlaceBaseAtOffset(Base, CharUnits::Zero())) {
     setSize(std::max(getSize(), Layout.getSize()));
-    // On PS4/PS5, don't update the alignment, to preserve compatibility.
-    if (!Context.getTargetInfo().getTriple().isPS())
-      UpdateAlignment(BaseAlign, UnpackedAlignTo, PreferredBaseAlign);
+    UpdateAlignment(BaseAlign, UnpackedAlignTo, PreferredBaseAlign);
 
     return CharUnits::Zero();
   }
@@ -1525,17 +1521,12 @@ void ItaniumRecordLayoutBuilder::LayoutWideBitField(uint64_t FieldSize,
   UpdateAlignment(TypeAlign);
 }
 
-static bool isAIXLayout(const ASTContext &Context) {
-  return Context.getTargetInfo().getTriple().getOS() == llvm::Triple::AIX;
-}
-
 void ItaniumRecordLayoutBuilder::LayoutBitField(const FieldDecl *D) {
   bool FieldPacked = Packed || D->hasAttr<PackedAttr>();
   uint64_t FieldSize = D->getBitWidthValue();
   TypeInfo FieldInfo = Context.getTypeInfo(D->getType());
   uint64_t StorageUnitSize = FieldInfo.Width;
   unsigned FieldAlign = FieldInfo.Align;
-  bool AlignIsRequired = FieldInfo.isAlignRequired();
   unsigned char PaddingInLastUnit = 0;
 
   // UnfilledBitsInLastUnit is the difference between the end of the
@@ -1615,33 +1606,9 @@ void ItaniumRecordLayoutBuilder::LayoutBitField(const FieldDecl *D) {
     }
   }
 
-  if (isAIXLayout(Context)) {
-    if (StorageUnitSize < Context.getTypeSize(Context.UnsignedIntTy)) {
-      // On AIX, [bool, char, short] bitfields have the same alignment
-      // as [unsigned].
-      StorageUnitSize = Context.getTypeSize(Context.UnsignedIntTy);
-    } else if (StorageUnitSize > Context.getTypeSize(Context.UnsignedIntTy) &&
-               Context.getTargetInfo().getTriple().isArch32Bit() &&
-               FieldSize <= 32) {
-      // Under 32-bit compile mode, the bitcontainer is 32 bits if a single
-      // long long bitfield has length no greater than 32 bits.
-      StorageUnitSize = 32;
-
-      if (!AlignIsRequired)
-        FieldAlign = 32;
-    }
-
-    if (FieldAlign < StorageUnitSize) {
-      // The bitfield alignment should always be greater than or equal to
-      // bitcontainer size.
-      FieldAlign = StorageUnitSize;
-    }
-  }
-
   // If the field is wider than its declared type, it follows
-  // different rules in all cases, except on AIX.
-  // On AIX, wide bitfield follows the same rules as normal bitfield.
-  if (FieldSize > StorageUnitSize && !isAIXLayout(Context)) {
+  // different rules in all cases.
+  if (FieldSize > StorageUnitSize) {
     LayoutWideBitField(FieldSize, StorageUnitSize, FieldPacked, D);
     return;
   }
@@ -1773,19 +1740,6 @@ void ItaniumRecordLayoutBuilder::LayoutBitField(const FieldDecl *D) {
       !Context.getTargetInfo().useZeroLengthBitfieldAlignment() &&
       !D->getIdentifier())
     FieldAlign = UnpackedFieldAlign = 1;
-
-  // On AIX, zero-width bitfields pad out to the natural alignment boundary,
-  // but do not increase the alignment greater than the MaxFieldAlignment, or 1
-  // if packed.
-  if (isAIXLayout(Context) && !FieldSize) {
-    if (FieldPacked)
-      FieldAlign = 1;
-    if (!MaxFieldAlignment.isZero()) {
-      UnpackedFieldAlign =
-          std::min(UnpackedFieldAlign, MaxFieldAlignmentInBits);
-      FieldAlign = std::min(FieldAlign, MaxFieldAlignmentInBits);
-    }
-  }
 
   // Diagnose differences in layout due to padding or packing.
   if (!UseExternalLayout)
@@ -1965,7 +1919,7 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
        (!FieldClass || FieldClass->isPOD() ||
         FieldClass->hasAttr<PackedAttr>() ||
         Context.getLangOpts().isCompatibleWith(LangOptions::ClangABI::Ver15) ||
-        Target.isPS() || Target.isOSDarwin() || Target.isOSAIX())) ||
+        Target.isOSDarwin())) ||
       D->hasAttr<PackedAttr>();
 
   // When used as part of a typedef, or together with a 'packed' attribute, the
@@ -2394,8 +2348,7 @@ static const CXXMethodDecl *computeKeyFunction(ASTContext &Context,
     // If the key function is dllimport but the class isn't, then the class has
     // no key function. The DLL that exports the key function won't export the
     // vtable in this case.
-    if (MD->hasAttr<DLLImportAttr>() && !RD->hasAttr<DLLImportAttr>() &&
-        !Context.getTargetInfo().hasPS4DLLImportExport())
+    if (MD->hasAttr<DLLImportAttr>() && !RD->hasAttr<DLLImportAttr>())
       return nullptr;
 
     // We found it.

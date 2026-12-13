@@ -69,9 +69,6 @@ public:
   bool SmeAliasValid(unsigned BuiltinID, llvm::StringRef AliasName);
   void handleBuiltinAliasAttr(Decl *D, const ParsedAttr &AL);
   void handleNewAttr(Decl *D, const ParsedAttr &AL);
-  void handleCmseNSEntryAttr(Decl *D, const ParsedAttr &AL);
-  void handleInterruptAttr(Decl *D, const ParsedAttr &AL);
-  void handleInterruptSaveFPAttr(Decl *D, const ParsedAttr &AL);
 
   void CheckSMEFunctionDefAttributes(const FunctionDecl *FD);
 

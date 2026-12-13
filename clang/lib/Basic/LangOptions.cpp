@@ -188,10 +188,6 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
   if (Opts.HIP) {
     Opts.setDefaultFPContractMode(LangOptions::FPM_FastHonorPragmas);
   } else if (Opts.CUDA) {
-    if (T.isSPIRV()) {
-      // Emit OpenCL version metadata in LLVM IR when targeting SPIR-V.
-      Opts.OpenCLVersion = 200;
-    }
     // Allow fuse across statements disregarding pragmas.
     Opts.setDefaultFPContractMode(LangOptions::FPM_Fast);
   }

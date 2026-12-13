@@ -811,8 +811,7 @@ LinkageComputer::getLVForNamespaceScopeDecl(const NamedDecl *D,
     // functions as the host-callable kernel functions are emitted at codegen.
     if (Context.getLangOpts().OpenMP &&
         Context.getLangOpts().OpenMPIsTargetDevice &&
-        (Context.getTargetInfo().getTriple().isGPU() ||
-         OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(Function)))
+        OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(Function))
       LV.mergeVisibility(HiddenVisibility, /*newExplicit=*/false);
 
     // Note that Sema::MergeCompatibleFunctionDecls already takes care of
@@ -999,9 +998,7 @@ LinkageComputer::getLVForClassMember(const NamedDecl *D,
     ASTContext &Context = D->getASTContext();
     if (Context.getLangOpts().OpenMP &&
         Context.getLangOpts().OpenMPIsTargetDevice &&
-        ((Context.getTargetInfo().getTriple().isAMDGPU() ||
-          Context.getTargetInfo().getTriple().isNVPTX()) ||
-         OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(MD)))
+        OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(MD))
       LV.mergeVisibility(HiddenVisibility, /*newExplicit=*/false);
 
   } else if (const auto *RD = dyn_cast<CXXRecordDecl>(D)) {
@@ -3454,8 +3451,7 @@ bool FunctionDecl::isMSVCRTEntryPoint() const {
   // semantic analysis for these functions remains the same.
 
   // MSVCRT entry points only exist on MSVCRT targets.
-  if (!TUnit->getASTContext().getTargetInfo().getTriple().isOSMSVCRT() &&
-      !TUnit->getASTContext().getTargetInfo().getTriple().isUEFI())
+  if (!TUnit->getASTContext().getTargetInfo().getTriple().isOSMSVCRT())
     return false;
 
   // Nameless functions like constructors cannot be entry points.
@@ -3877,15 +3873,6 @@ unsigned FunctionDecl::getBuiltinID(bool ConsiderWrapperFunctions) const {
   // only special cases that are supported by device-side runtime.
   if (Context.getLangOpts().CUDA && hasAttr<CUDADeviceAttr>() &&
       !hasAttr<CUDAHostAttr>() &&
-      !(BuiltinID == Builtin::BIprintf || BuiltinID == Builtin::BImalloc))
-    return 0;
-
-  // As AMDGCN implementation of OpenMP does not have a device-side standard
-  // library, none of the predefined library functions except printf and malloc
-  // should be treated as a builtin i.e. 0 should be returned for them.
-  if (Context.getTargetInfo().getTriple().isAMDGCN() &&
-      Context.getLangOpts().OpenMPIsTargetDevice &&
-      Context.BuiltinInfo.isPredefinedLibFunction(BuiltinID) &&
       !(BuiltinID == Builtin::BIprintf || BuiltinID == Builtin::BImalloc))
     return 0;
 

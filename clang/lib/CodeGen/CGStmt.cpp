@@ -977,10 +977,6 @@ void CodeGenFunction::EmitWhileStmt(const WhileStmt &S,
   JumpDest LoopHeader = getJumpDestInCurrentScope("while.cond");
   EmitBlock(LoopHeader.getBlock());
 
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.push_back(
-        emitConvergenceLoopToken(LoopHeader.getBlock()));
-
   // Create an exit block for when the condition fails, which will
   // also become the break target.
   JumpDest LoopExit = getJumpDestInCurrentScope("while.end");
@@ -1082,9 +1078,6 @@ void CodeGenFunction::EmitWhileStmt(const WhileStmt &S,
     SimplifyForwardingBlocks(LoopHeader.getBlock());
     PGO->markStmtAsUsed(true, &S);
   }
-
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.pop_back();
 }
 
 void CodeGenFunction::EmitDoStmt(const DoStmt &S,
@@ -1101,9 +1094,6 @@ void CodeGenFunction::EmitDoStmt(const DoStmt &S,
   llvm::BasicBlock *LoopBody = createBasicBlock("do.body");
 
   EmitBlockWithFallThrough(LoopBody, &S);
-
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.push_back(emitConvergenceLoopToken(LoopBody));
 
   {
     RunCleanupsScope BodyScope(*this);
@@ -1167,9 +1157,6 @@ void CodeGenFunction::EmitDoStmt(const DoStmt &S,
   // emitting a branch, try to erase it.
   if (!EmitBoolCondBranch)
     SimplifyForwardingBlocks(LoopCond.getBlock());
-
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.pop_back();
 }
 
 void CodeGenFunction::EmitForStmt(const ForStmt &S,
@@ -1197,9 +1184,6 @@ void CodeGenFunction::EmitForStmt(const ForStmt &S,
   JumpDest CondDest = getJumpDestInCurrentScope("for.cond");
   llvm::BasicBlock *CondBlock = CondDest.getBlock();
   EmitBlock(CondBlock);
-
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.push_back(emitConvergenceLoopToken(CondBlock));
 
   const SourceRange &R = S.getSourceRange();
   LoopStack.push(
@@ -1313,9 +1297,6 @@ void CodeGenFunction::EmitForStmt(const ForStmt &S,
   // Emit the fall-through block.
   EmitBlock(LoopExit.getBlock(), true);
 
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.pop_back();
-
   if (FinalBodyBB) {
     // Key Instructions: We want the for closing brace to be step-able on to
     // match existing behaviour.
@@ -1342,9 +1323,6 @@ CodeGenFunction::EmitCXXForRangeStmt(const CXXForRangeStmt &S,
   // later.
   llvm::BasicBlock *CondBlock = createBasicBlock("for.cond");
   EmitBlock(CondBlock);
-
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.push_back(emitConvergenceLoopToken(CondBlock));
 
   const SourceRange &R = S.getSourceRange();
   LoopStack.push(CondBlock, CGM.getContext(), CGM.getCodeGenOpts(), ForAttrs,
@@ -1417,9 +1395,6 @@ CodeGenFunction::EmitCXXForRangeStmt(const CXXForRangeStmt &S,
 
   // Emit the fall-through block.
   EmitBlock(LoopExit.getBlock(), true);
-
-  if (CGM.shouldEmitConvergenceTokens())
-    ConvergenceTokenStack.pop_back();
 
   if (FinalBodyBB) {
     // We want the for closing brace to be step-able on to match existing
@@ -3452,52 +3427,8 @@ CodeGenFunction::GenerateCapturedStmtFunction(const CapturedStmt &S) {
   return F;
 }
 
-// Returns the first convergence entry/loop/anchor instruction found in |BB|.
-// std::nullptr otherwise.
-static llvm::ConvergenceControlInst *getConvergenceToken(llvm::BasicBlock *BB) {
-  for (auto &I : *BB) {
-    if (auto *CI = dyn_cast<llvm::ConvergenceControlInst>(&I))
-      return CI;
-  }
-  return nullptr;
-}
-
-void CodeGenFunction::addConvergenceControlBundle(
-    SmallVectorImpl<llvm::OperandBundleDef> &Bundles) {
-  if (!CGM.shouldEmitConvergenceTokens())
-    return;
-
-  llvm::ConvergenceControlInst *ParentToken = ConvergenceTokenStack.back();
-  assert(ParentToken);
-  Bundles.emplace_back("convergencectrl", ParentToken);
-}
-
 void CodeGenFunction::setConvergentCallSite(llvm::CallBase *Call,
                                             bool IsConvergent) {
   if (IsConvergent && !Call->isConvergent())
     Call->setConvergent();
-
-  assert((IsConvergent || !Call->isConvergent() ||
-          !CGM.shouldEmitConvergenceTokens()) &&
-         "convergent call is missing a convergence control token");
-}
-
-llvm::ConvergenceControlInst *
-CodeGenFunction::emitConvergenceLoopToken(llvm::BasicBlock *BB) {
-  llvm::ConvergenceControlInst *ParentToken = ConvergenceTokenStack.back();
-  assert(ParentToken);
-  return llvm::ConvergenceControlInst::CreateLoop(*BB, ParentToken);
-}
-
-llvm::ConvergenceControlInst *
-CodeGenFunction::getOrEmitConvergenceEntryToken(llvm::Function *F) {
-  llvm::BasicBlock *BB = &F->getEntryBlock();
-  llvm::ConvergenceControlInst *Token = getConvergenceToken(BB);
-  if (Token)
-    return Token;
-
-  // Adding a convergence token requires the function to be marked as
-  // convergent.
-  F->setConvergent();
-  return llvm::ConvergenceControlInst::CreateEntry(*BB);
 }

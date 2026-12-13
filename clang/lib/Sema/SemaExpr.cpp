@@ -973,11 +973,6 @@ VarArgKind Sema::isValidVarArgType(const QualType &Ty) {
   if (Ty.isDestructedType() == QualType::DK_nontrivial_c_struct)
     return VarArgKind::Invalid;
 
-  if (Context.getTargetInfo().getTriple().isWasm() &&
-      Ty.isWebAssemblyReferenceType()) {
-    return VarArgKind::Invalid;
-  }
-
   if (Ty.isCXX98PODType(Context))
     return VarArgKind::Valid;
 
@@ -4482,15 +4477,6 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
                                       E->getSourceRange(), ExprKind))
     return false;
 
-  // WebAssembly tables are always illegal operands to unary expressions and
-  // type traits.
-  if (Context.getTargetInfo().getTriple().isWasm() &&
-      E->getType()->isWebAssemblyTableType()) {
-    Diag(E->getExprLoc(), diag::err_wasm_table_invalid_uett_operand)
-        << getTraitSpelling(ExprKind);
-    return true;
-  }
-
   // 'alignof' applied to an expression only requires the base element type of
   // the expression to be complete. 'sizeof' requires the expression's type to
   // be complete (and will attempt to complete it if it's an array of unknown
@@ -4813,15 +4799,6 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(QualType ExprType,
       Diag(OpLoc, diag::err_countof_arg_not_array_type) << ExprType;
       return true;
     }
-  }
-
-  // WebAssembly tables are always illegal operands to unary expressions and
-  // type traits.
-  if (Context.getTargetInfo().getTriple().isWasm() &&
-      ExprType->isWebAssemblyTableType()) {
-    Diag(OpLoc, diag::err_wasm_table_invalid_uett_operand)
-        << getTraitSpelling(ExprKind);
-    return true;
   }
 
   if (CheckObjCTraitOperandConstraints(*this, ExprType, OpLoc, ExprRange,
@@ -7219,10 +7196,6 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
       Diag(Fn->getExprLoc(), diag::err_anyx86_interrupt_called);
       return ExprError();
     }
-    if (FDecl->hasAttr<ARMInterruptAttr>()) {
-      Diag(Fn->getExprLoc(), diag::err_arm_interrupt_called);
-      return ExprError();
-    }
   }
 
   // X86 interrupt handlers may only call routines with attribute
@@ -7356,16 +7329,6 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   TheCall->setType(FuncT->getCallResultType(Context));
   TheCall->setValueKind(Expr::getValueKindForType(FuncT->getReturnType()));
 
-  // WebAssembly tables can't be used as arguments.
-  if (Context.getTargetInfo().getTriple().isWasm()) {
-    for (const Expr *Arg : Args) {
-      if (Arg && Arg->getType()->isWebAssemblyTableType()) {
-        return ExprError(Diag(Arg->getExprLoc(),
-                              diag::err_wasm_table_as_function_parameter));
-      }
-    }
-  }
-
   // Check read_image{i|ui} sampler argument before ConvertArgumentsForCall
   // replaces sampler DeclRefExprs with their integer initializers.
   if (getLangOpts().OpenCL && FDecl) {
@@ -7453,18 +7416,6 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   // Check for sentinels
   if (NDecl)
     DiagnoseSentinelCalls(NDecl, LParenLoc, Args);
-
-  // Warn for unions passing across security boundary (CMSE).
-  if (FuncT != nullptr && FuncT->getCmseNSCallAttr()) {
-    for (unsigned i = 0, e = Args.size(); i != e; i++) {
-      if (const auto *RT =
-              dyn_cast<RecordType>(Args[i]->getType().getCanonicalType())) {
-        if (RT->getDecl()->isOrContainsUnion())
-          Diag(Args[i]->getBeginLoc(), diag::warn_cmse_nonsecure_union)
-              << 0 << i;
-      }
-    }
-  }
 
   // Do special checking on direct calls to functions.
   if (FDecl) {
@@ -9913,11 +9864,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         // The default for lax vector conversions with Altivec vectors will
         // change, so if we are converting between vector types where
         // at least one is an Altivec vector, emit a warning.
-        if (Context.getTargetInfo().getTriple().isPPC() &&
-            anyAltivecTypes(RHSType, LHSType) &&
-            !Context.areCompatibleVectorTypes(RHSType, LHSType))
-          Diag(RHS.get()->getExprLoc(), diag::warn_deprecated_lax_vec_conv_all)
-              << RHSType << LHSType;
         Kind = CK_BitCast;
         return AssignConvertType::IncompatibleVectors;
       }
@@ -9931,12 +9877,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
       const VectorType *VecType = RHSType->getAs<VectorType>();
       if (VecType && VecType->getNumElements() == 1 &&
           isLaxVectorConversion(RHSType, LHSType)) {
-        if (Context.getTargetInfo().getTriple().isPPC() &&
-            (VecType->getVectorKind() == VectorKind::AltiVecVector ||
-             VecType->getVectorKind() == VectorKind::AltiVecBool ||
-             VecType->getVectorKind() == VectorKind::AltiVecPixel))
-          Diag(RHS.get()->getExprLoc(), diag::warn_deprecated_lax_vec_conv_all)
-              << RHSType << LHSType;
         ExprResult *VecExpr = &RHS;
         *VecExpr = ImpCastExprToType(VecExpr->get(), LHSType, CK_BitCast);
         Kind = CK_BitCast;
@@ -11007,10 +10947,6 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
   QualType OtherType = LHSVecType ? RHSType : LHSType;
   ExprResult *OtherExpr = LHSVecType ? &RHS : &LHS;
   if (isLaxVectorConversion(OtherType, VecType)) {
-    if (Context.getTargetInfo().getTriple().isPPC() &&
-        anyAltivecTypes(RHSType, LHSType) &&
-        !Context.areCompatibleVectorTypes(RHSType, LHSType))
-      Diag(Loc, diag::warn_deprecated_lax_vec_conv_all) << RHSType << LHSType;
     // If we're allowing lax vector conversions, only the total (data) size
     // needs to be the same. For non compound assignment, if one of the types is
     // scalar, the result is always the vector type.
@@ -15278,21 +15214,6 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
   if (op->getType()->isObjCObjectType())
     return Context.getObjCObjectPointerType(op->getType());
 
-  // Cannot take the address of WebAssembly references or tables.
-  if (Context.getTargetInfo().getTriple().isWasm()) {
-    QualType OpTy = op->getType();
-    if (OpTy.isWebAssemblyReferenceType()) {
-      Diag(OpLoc, diag::err_wasm_ca_reference)
-          << 1 << OrigOp.get()->getSourceRange();
-      return QualType();
-    }
-    if (OpTy->isWebAssemblyTableType()) {
-      Diag(OpLoc, diag::err_wasm_table_pr)
-          << 1 << OrigOp.get()->getSourceRange();
-      return QualType();
-    }
-  }
-
   CheckAddressOfPackedMember(op);
 
   return Context.getPointerType(op->getType());
@@ -17329,11 +17250,6 @@ ExprResult Sema::BuildVAArgExpr(SourceLocation BuiltinLoc,
         return ExprError(Diag(E->getBeginLoc(), diag::err_va_arg_in_device));
     }
   }
-
-  // NVPTX does not support va_arg expression.
-  if (getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice &&
-      Context.getTargetInfo().getTriple().isNVPTX())
-    targetDiag(E->getBeginLoc(), diag::err_va_arg_in_device);
 
   // It might be a __builtin_ms_va_list. (But don't ever mark a va_arg()
   // as Microsoft ABI on an actual Microsoft platform, where
@@ -19745,12 +19661,6 @@ static bool captureInLambda(LambdaScopeInfo *LSI, ValueDecl *Var,
     ByRef = (Kind == TryCaptureKind::ExplicitByRef);
   } else {
     ByRef = (LSI->ImpCaptureStyle == LambdaScopeInfo::ImpCap_LambdaByref);
-  }
-
-  if (BuildAndDiagnose && S.Context.getTargetInfo().getTriple().isWasm() &&
-      CaptureType.getNonReferenceType().isWebAssemblyReferenceType()) {
-    S.Diag(Loc, diag::err_wasm_ca_reference) << 0;
-    Invalid = true;
   }
 
   // Compute the type of the field that will capture this variable.

@@ -546,12 +546,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     Diags.Report(diag::err_fe_invalid_exception_model)
         << static_cast<unsigned>(CodeGenOpts.getExceptionHandling()) << T.str();
 
-  if (T.isWasm() &&
-      (CodeGenOpts.hasSjLjExceptions() || CodeGenOpts.hasSEHExceptions() ||
-       CodeGenOpts.hasDWARFExceptions()))
-    Diags.Report(diag::err_fe_invalid_exception_model)
-        << static_cast<unsigned>(CodeGenOpts.getExceptionHandling()) << T.str();
-
   if (LangOpts.AppleKext && !LangOpts.CPlusPlus)
     Diags.Report(diag::warn_c_kext);
 
@@ -630,7 +624,7 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     emitError |= (DefaultCC == LangOptions::DCC_VectorCall ||
                   DefaultCC == LangOptions::DCC_RegCall) &&
                  !T.isX86();
-    emitError |= DefaultCC == LangOptions::DCC_RtdCall && Arch != llvm::Triple::m68k;
+    emitError |= DefaultCC == LangOptions::DCC_RtdCall;
     if (emitError)
       Diags.Report(diag::err_drv_argument_not_allowed_with)
           << A->getSpelling() << T.getTriple();
@@ -1239,13 +1233,9 @@ void CompilerInvocationBase::GenerateCodeGenArgs(const CodeGenOptions &Opts,
                 Opts.FP32DenormalMode.str());
 
   if (Opts.StructReturnConvention == CodeGenOptions::SRCK_OnStack) {
-    OptSpecifier Opt =
-        T.isPPC32() ? OPT_maix_struct_return : OPT_fpcc_struct_return;
-    GenerateArg(Consumer, Opt);
+    GenerateArg(Consumer, OPT_fpcc_struct_return);
   } else if (Opts.StructReturnConvention == CodeGenOptions::SRCK_InRegs) {
-    OptSpecifier Opt =
-        T.isPPC32() ? OPT_msvr4_struct_return : OPT_freg_struct_return;
-    GenerateArg(Consumer, Opt);
+    GenerateArg(Consumer, OPT_freg_struct_return);
   }
 
   if (Opts.XCOFFReadOnlyPointers)
@@ -1483,22 +1473,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
       Diags.Report(diag::err_drv_invalid_value) << A->getAsString(Args) << Name;
   }
 
-  if (Opts.CFProtectionBranch && T.isRISCV()) {
-    if (const Arg *A = Args.getLastArg(OPT_mcf_branch_label_scheme_EQ)) {
-      const auto Scheme =
-          llvm::StringSwitch<CFBranchLabelSchemeKind>(A->getValue())
-#define CF_BRANCH_LABEL_SCHEME(Kind, FlagVal)                                  \
-  .Case(#FlagVal, CFBranchLabelSchemeKind::Kind)
-#include "clang/Basic/CFProtectionOptions.def"
-              .Default(CFBranchLabelSchemeKind::Default);
-      if (Scheme != CFBranchLabelSchemeKind::Default)
-        Opts.setCFBranchLabelScheme(Scheme);
-      else
-        Diags.Report(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << A->getValue();
-    }
-  }
-
   if (const Arg *A = Args.getLastArg(OPT_mfunction_return_EQ)) {
     auto Val = llvm::StringSwitch<llvm::FunctionReturnThunksKind>(A->getValue())
                    .Case("keep", llvm::FunctionReturnThunksKind::Keep)
@@ -1554,12 +1528,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   if (Arg *A =
           Args.getLastArg(OPT_fpcc_struct_return, OPT_freg_struct_return,
                           OPT_maix_struct_return, OPT_msvr4_struct_return)) {
-    // TODO: We might want to consider enabling these options on AIX in the
-    // future.
-    if (T.isOSAIX())
-      Diags.Report(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << T.str();
-
     const Option &O = A->getOption();
     if (O.matches(OPT_fpcc_struct_return) ||
         O.matches(OPT_maix_struct_return)) {
@@ -1572,9 +1540,8 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   }
 
   if (Arg *A = Args.getLastArg(OPT_mxcoff_roptr)) {
-    if (!T.isOSAIX())
-      Diags.Report(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << T.str();
+    Diags.Report(diag::err_drv_unsupported_opt_for_target)
+        << A->getSpelling() << T.str();
 
     // Since the storage mapping class is specified per csect,
     // without using data sections, it is less effective to use read-only
@@ -1590,11 +1557,9 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
     Opts.XCOFFReadOnlyPointers = true;
   }
 
-  if (Arg *A = Args.getLastArg(OPT_mabi_EQ_quadword_atomics)) {
-    if (!T.isOSAIX() || T.isPPC32())
-      Diags.Report(diag::err_drv_unsupported_opt_for_target)
+  if (Arg *A = Args.getLastArg(OPT_mabi_EQ_quadword_atomics))
+    Diags.Report(diag::err_drv_unsupported_opt_for_target)
         << A->getSpelling() << T.str();
-  }
 
   bool NeedLocTracking = false;
 
@@ -2997,8 +2962,7 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
                 Twine(Major) + "." + Twine(Minor) + "." + Twine(Subminor));
   }
 
-  if ((!Opts.GNUMode && !Opts.MSVCCompat && !Opts.CPlusPlus17 && !Opts.C23) ||
-      T.isOSzOS()) {
+  if (!Opts.GNUMode && !Opts.MSVCCompat && !Opts.CPlusPlus17 && !Opts.C23) {
     if (!Opts.Trigraphs)
       GenerateArg(Consumer, OPT_fno_trigraphs);
   } else {
@@ -3006,9 +2970,7 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
       GenerateArg(Consumer, OPT_ftrigraphs);
   }
 
-  if (T.isOSzOS() && !Opts.ZOSExt)
-    GenerateArg(Consumer, OPT_fno_zos_extensions);
-  else if (Opts.ZOSExt)
+  if (Opts.ZOSExt)
     GenerateArg(Consumer, OPT_fzos_extensions);
 
   if (Opts.Blocks && !(Opts.OpenCL && Opts.OpenCLVersion == 200))
@@ -3379,9 +3341,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     Opts.GNUCVersion = Major * 100 * 100 + Minor * 100 + Patch;
   }
 
-  if (T.isOSAIX() && (Args.hasArg(OPT_mignore_xcoff_visibility)))
-    Opts.IgnoreXCOFFVisibility = 1;
-
   if (Args.hasArg(OPT_ftrapv)) {
     Opts.setSignedOverflowBehavior(LangOptions::SOB_Trapping);
     // Set the handler, if one is specified.
@@ -3407,21 +3366,17 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   // Mimicking gcc's behavior, trigraphs are only enabled if -trigraphs
   // is specified, or -std is set to a conforming mode.
   // Trigraphs are disabled by default in C++17 and C23 onwards.
-  // For z/OS, trigraphs are enabled by default (without regard to the above).
   Opts.Trigraphs =
-      (!Opts.GNUMode && !Opts.MSVCCompat && !Opts.CPlusPlus17 && !Opts.C23) ||
-      T.isOSzOS();
+      !Opts.GNUMode && !Opts.MSVCCompat && !Opts.CPlusPlus17 && !Opts.C23;
   Opts.Trigraphs =
       Args.hasFlag(OPT_ftrigraphs, OPT_fno_trigraphs, Opts.Trigraphs);
 
-  Opts.ZOSExt =
-      Args.hasFlag(OPT_fzos_extensions, OPT_fno_zos_extensions, T.isOSzOS());
+  Opts.ZOSExt = Args.hasFlag(OPT_fzos_extensions, OPT_fno_zos_extensions, false);
 
   Opts.Blocks = Args.hasArg(OPT_fblocks) || (Opts.OpenCL
     && Opts.OpenCLVersion == 200);
 
-  bool HasConvergentOperations = Opts.isTargetDevice() || Opts.OpenCL ||
-                                 T.isAMDGPU() || T.isNVPTX();
+  bool HasConvergentOperations = Opts.isTargetDevice() || Opts.OpenCL;
   Opts.ConvergentFunctions =
       Args.hasFlag(OPT_fconvergent_functions, OPT_fno_convergent_functions,
                    HasConvergentOperations);
@@ -3454,9 +3409,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
       case llvm::Triple::x86:
         Opts.setDefaultCallingConv(LangOptions::DCC_StdCall);
         break;
-      case llvm::Triple::m68k:
-        Opts.setDefaultCallingConv(LangOptions::DCC_RtdCall);
-        break;
       default:
         Diags.Report(diag::err_drv_argument_not_allowed_with)
             << A->getSpelling() << T.getTriple();
@@ -3485,35 +3437,14 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
             Args, OPT_fopenmp_version_EQ,
             (IsSimdSpecified || IsTargetSpecified) ? 51 : Opts.OpenMP, Diags))
       Opts.OpenMP = Version;
-    // Provide diagnostic when a given target is not expected to be an OpenMP
-    // device or host.
-    if (!Opts.OpenMPIsTargetDevice) {
-      switch (T.getArch()) {
-      default:
-        break;
-      // Add unsupported host targets here:
-      case llvm::Triple::nvptx:
-      case llvm::Triple::nvptx64:
-        Diags.Report(diag::err_drv_omp_host_target_not_supported) << T.str();
-        break;
-      }
-    }
   }
 
   // Set the flag to prevent the implementation from emitting device exception
   // handling code for those requiring so.
-  if ((Opts.OpenMPIsTargetDevice && T.isGPU()) || Opts.OpenCLCPlusPlus) {
+  if (Opts.OpenCLCPlusPlus) {
 
     Opts.Exceptions = 0;
     Opts.CXXExceptions = 0;
-  }
-  if (Opts.OpenMPIsTargetDevice && T.isNVPTX()) {
-    Opts.OpenMPCUDANumSMs =
-        getLastArgIntValue(Args, options::OPT_fopenmp_cuda_number_of_sm_EQ,
-                           Opts.OpenMPCUDANumSMs, Diags);
-    Opts.OpenMPCUDABlocksPerSM =
-        getLastArgIntValue(Args, options::OPT_fopenmp_cuda_blocks_per_sm_EQ,
-                           Opts.OpenMPCUDABlocksPerSM, Diags);
   }
 
   // Set the value of the debugging flag used in the new offloading device RTL.
@@ -3549,12 +3480,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
       llvm::Triple TT(A->getValue(i));
 
       if (TT.getArch() == llvm::Triple::UnknownArch ||
-          !(TT.getArch() == llvm::Triple::aarch64 || TT.isPPC() ||
-            TT.getArch() == llvm::Triple::spirv64 ||
-            TT.getArch() == llvm::Triple::systemz ||
-            TT.getArch() == llvm::Triple::loongarch64 ||
-            TT.getArch() == llvm::Triple::nvptx ||
-            TT.getArch() == llvm::Triple::nvptx64 || TT.isAMDGCN() ||
+          !(TT.getArch() == llvm::Triple::aarch64 ||
             TT.getArch() == llvm::Triple::x86 ||
             TT.getArch() == llvm::Triple::x86_64))
         Diags.Report(diag::err_drv_invalid_omp_target) << A->getValue(i);
@@ -3566,10 +3492,8 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     }
   }
 
-  // Set CUDA mode for OpenMP target NVPTX/AMDGCN if specified in options
-  Opts.OpenMPCUDAMode = Opts.OpenMPIsTargetDevice &&
-                        (T.isNVPTX() || T.isAMDGCN()) &&
-                        Args.hasArg(options::OPT_fopenmp_cuda_mode);
+  // CUDA mode for OpenMP only applies to NVPTX/AMDGCN targets.
+  Opts.OpenMPCUDAMode = false;
 
   if (Arg *A = Args.getLastArg(OPT_ffp_contract)) {
     StringRef Val = A->getValue();
@@ -3701,7 +3625,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   Opts.RelativeCXXABIVTables =
       Args.hasFlag(options::OPT_fexperimental_relative_cxx_abi_vtables,
                    options::OPT_fno_experimental_relative_cxx_abi_vtables,
-                   TargetCXXABI::usesRelativeVTables(T));
+                   false);
 
   // RTTI is on by default.
   bool HasRTTI = !Args.hasArg(options::OPT_fno_rtti);

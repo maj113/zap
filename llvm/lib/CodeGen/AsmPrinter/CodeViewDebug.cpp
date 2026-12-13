@@ -123,14 +123,8 @@ static CPUType mapArchToCVCPUType(Triple::ArchType Type) {
     return CPUType::Pentium3;
   case Triple::ArchType::x86_64:
     return CPUType::X64;
-  case Triple::ArchType::thumb:
-    // LLVM currently doesn't support Windows CE and so thumb
-    // here is indiscriminately mapped to ARMNT specifically.
-    return CPUType::ARMNT;
   case Triple::ArchType::aarch64:
     return CPUType::ARM64;
-  case Triple::ArchType::mipsel:
-    return CPUType::MIPS;
   case Triple::ArchType::UnknownArch:
     return CPUType::Unknown;
   default:
@@ -890,8 +884,7 @@ void CodeViewDebug::emitCompilerInformation() {
   // it.
   auto *HotpatchFlag =
       mdconst::extract_or_null<ConstantInt>(M->getModuleFlag("ms-hotpatch"));
-  if ((HotpatchFlag && HotpatchFlag->isOne()) || Arch == ArchType::thumb ||
-      Arch == ArchType::aarch64) {
+  if ((HotpatchFlag && HotpatchFlag->isOne()) || Arch == ArchType::aarch64) {
     Flags |= static_cast<uint32_t>(CompileSym3Flags::HotPatch);
   }
 

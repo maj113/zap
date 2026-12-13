@@ -186,12 +186,8 @@ bool DwarfEHPrepare::InsertUnwindResumeCalls() {
     return true; // We pruned them all.
 
   // RewindFunction - _Unwind_Resume or the target equivalent.
-  RTLIB::Libcall RewindLibcall =
-      (Pers == EHPersonality::GNU_CXX || Pers == EHPersonality::GNU_CXX_SjLj) &&
-              TargetTriple.isTargetEHABICompatible()
-          ? RTLIB::CXA_END_CLEANUP
-          : RTLIB::UNWIND_RESUME;
-  RTLIB::LibcallImpl RewindImpl = Libcalls.getLibcallImpl(RewindLibcall);
+  RTLIB::LibcallImpl RewindImpl =
+      Libcalls.getLibcallImpl(RTLIB::UNWIND_RESUME);
   if (RewindImpl == RTLIB::Unsupported) {
     Ctx.emitError("no libcall available for resume");
     return true;

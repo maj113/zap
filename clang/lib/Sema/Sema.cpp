@@ -504,26 +504,10 @@ void Sema::Initialize() {
 #include "clang/Basic/AArch64ACLETypes.def"
   }
 
-  if (Context.getTargetInfo().getTriple().isPPC64()) {
-#define PPC_VECTOR_MMA_TYPE(Name, Id, Size) \
-      addImplicitTypedef(#Name, Context.Id##Ty);
-#include "clang/Basic/PPCTypes.def"
-#define PPC_VECTOR_VSX_TYPE(Name, Id, Size) \
-    addImplicitTypedef(#Name, Context.Id##Ty);
-#include "clang/Basic/PPCTypes.def"
-  }
-
   if (Context.getTargetInfo().hasRISCVVTypes()) {
 #define RVV_TYPE(Name, Id, SingletonId)                                        \
   addImplicitTypedef(Name, Context.SingletonId);
 #include "clang/Basic/RISCVVTypes.def"
-  }
-
-  if (Context.getTargetInfo().getTriple().isWasm() &&
-      Context.getTargetInfo().hasFeature("reference-types")) {
-#define WASM_TYPE(Name, Id, SingletonId)                                       \
-  addImplicitTypedef(Name, Context.SingletonId);
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
   }
 
   if (Context.getTargetInfo().hasAMDGPUTypes() ||
@@ -532,14 +516,6 @@ void Sema::Initialize() {
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
   addImplicitTypedef(Name, Context.SingletonId);
 #include "clang/Basic/AMDGPUTypes.def"
-  }
-
-  if (Context.getTargetInfo().getTriple().isSPIRV() ||
-      (Context.getAuxTargetInfo() &&
-       Context.getAuxTargetInfo()->getTriple().isSPIRV())) {
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  addImplicitTypedef(Name, Context.SingletonId);
-#include "clang/Basic/SPIRVTypes.def"
   }
 
   if (Context.getTargetInfo().hasBuiltinMSVaList()) {

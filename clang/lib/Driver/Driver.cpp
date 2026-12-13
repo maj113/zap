@@ -507,24 +507,16 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
 
     if (A->getOption().matches(options::OPT_m64)) {
       AT = Target.get64BitArchVariant().getArch();
-      if (Target.getEnvironment() == llvm::Triple::GNUX32 ||
-          Target.getEnvironment() == llvm::Triple::GNUT64)
+      if (Target.getEnvironment() == llvm::Triple::GNUX32)
         Target.setEnvironment(llvm::Triple::GNU);
-      else if (Target.getEnvironment() == llvm::Triple::MuslX32)
-        Target.setEnvironment(llvm::Triple::Musl);
     } else if (A->getOption().matches(options::OPT_mx32) &&
                Target.get64BitArchVariant().getArch() == llvm::Triple::x86_64) {
       AT = llvm::Triple::x86_64;
-      if (Target.getEnvironment() == llvm::Triple::Musl)
-        Target.setEnvironment(llvm::Triple::MuslX32);
-      else
-        Target.setEnvironment(llvm::Triple::GNUX32);
+      Target.setEnvironment(llvm::Triple::GNUX32);
     } else if (A->getOption().matches(options::OPT_m32)) {
       AT = Target.get32BitArchVariant().getArch();
       if (Target.getEnvironment() == llvm::Triple::GNUX32)
         Target.setEnvironment(llvm::Triple::GNU);
-      else if (Target.getEnvironment() == llvm::Triple::MuslX32)
-        Target.setEnvironment(llvm::Triple::Musl);
     } else if (A->getOption().matches(options::OPT_m16) &&
                Target.get32BitArchVariant().getArch() == llvm::Triple::x86) {
       AT = llvm::Triple::x86;
@@ -537,22 +529,10 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
     Target = llvm::Triple(Target.normalize());
   }
 
-  // Handle -miamcu flag.
-  if (Args.hasFlag(options::OPT_miamcu, options::OPT_mno_iamcu, false)) {
-    if (Target.get32BitArchVariant().getArch() != llvm::Triple::x86)
-      D.Diag(diag::err_drv_unsupported_opt_for_target) << "-miamcu"
-                                                       << Target.str();
-
-    if (A && !A->getOption().matches(options::OPT_m32))
-      D.Diag(diag::err_drv_argument_not_allowed_with)
-          << "-miamcu" << A->getBaseArg().getAsString(Args);
-
-    Target.setArch(llvm::Triple::x86);
-    Target.setArchName("i586");
-    Target.setEnvironmentName("");
-    Target.setOS(llvm::Triple::ELFIAMCU);
-    Target.setVendor(llvm::Triple::Intel);
-  }
+  // The Intel MCU target does not exist in Zap.
+  if (Args.hasFlag(options::OPT_miamcu, options::OPT_mno_iamcu, false))
+    D.Diag(diag::err_drv_unsupported_opt_for_target) << "-miamcu"
+                                                     << Target.str();
   return Target;
 }
 
@@ -1051,36 +1031,24 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   // Perform the default argument translations.
   DerivedArgList *TranslatedArgs = TranslateInputArgs(*UArgs, TC.getTriple());
 
-  // Check if the environment version is valid except wasm case.
+  // Check if the environment version is valid.
   llvm::Triple Triple = TC.getTriple();
-  if (!Triple.isWasm()) {
-    StringRef TripleVersionName = Triple.getEnvironmentVersionString();
-    StringRef TripleObjectFormat =
-        Triple.getObjectFormatTypeName(Triple.getObjectFormat());
-    if (Triple.getEnvironmentVersion().empty() && TripleVersionName != "" &&
-        TripleVersionName != TripleObjectFormat) {
-      Diags.Report(diag::err_drv_triple_version_invalid)
-          << TripleVersionName << TC.getTripleString();
-      ContainsError = true;
-    }
+  StringRef TripleVersionName = Triple.getEnvironmentVersionString();
+  StringRef TripleObjectFormat =
+      Triple.getObjectFormatTypeName(Triple.getObjectFormat());
+  if (Triple.getEnvironmentVersion().empty() && TripleVersionName != "" &&
+      TripleVersionName != TripleObjectFormat) {
+    Diags.Report(diag::err_drv_triple_version_invalid)
+        << TripleVersionName << TC.getTripleString();
+    ContainsError = true;
   }
 
-  // A common user mistake is specifying a target of aarch64-none-eabi or
-  // arm-none-elf whereas the correct names are aarch64-none-elf &
-  // arm-none-eabi. Detect these cases and issue a warning.
+  // A common user mistake is specifying a target of aarch64-none-eabi whereas
+  // the correct name is aarch64-none-elf. Detect this case and issue a
+  // warning.
   if (TC.getTriple().getOS() == llvm::Triple::UnknownOS &&
       TC.getTriple().getVendor() == llvm::Triple::UnknownVendor) {
     switch (TC.getTriple().getArch()) {
-    case llvm::Triple::arm:
-    case llvm::Triple::armeb:
-    case llvm::Triple::thumb:
-    case llvm::Triple::thumbeb:
-      if (TC.getTriple().getEnvironmentName() == "elf") {
-        Diag(diag::warn_target_unrecognized_env)
-            << TargetTriple
-            << (TC.getTriple().getArchName().str() + "-none-eabi");
-      }
-      break;
     case llvm::Triple::aarch64:
     case llvm::Triple::aarch64_be:
     case llvm::Triple::aarch64_32:
@@ -2413,9 +2381,8 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
   phases::ID FinalPhase = getFinalPhase(Args, &FinalPhaseArg);
 
   if (FinalPhase == phases::Link) {
-    // Emitting LLVM while linking disabled except in the SPIR-V toolchain.
-    if (Args.hasArg(options::OPT_emit_llvm) &&
-        !C.getDefaultToolChain().getTriple().isSPIRV())
+    // Emitting LLVM while linking is disabled.
+    if (Args.hasArg(options::OPT_emit_llvm))
       Diag(clang::diag::err_drv_emit_llvm_link);
     if (C.getDefaultToolChain().getTriple().isWindowsMSVCEnvironment() &&
         C.getDefaultToolChain().isUsingLTO(Args) &&
@@ -2566,14 +2533,7 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
     if (ShouldEmitStaticLibrary(Args)) {
       LA = C.MakeAction<StaticLibJobAction>(LinkerInputs, types::TY_Image);
     } else {
-      // If we are linking but were passed -emit-llvm, we will be calling
-      // llvm-link, so set the output type accordingly. This is only allowed in
-      // rare cases, so make sure we aren't going to error about it.
-      bool LinkingIR = Args.hasArg(options::OPT_emit_llvm) &&
-                       C.getDefaultToolChain().getTriple().isSPIRV();
-      types::ID LT = LinkingIR && !Diags.hasErrorOccurred() ? types::TY_LLVM_BC
-                                                            : types::TY_Image;
-      LA = C.MakeAction<LinkJobAction>(LinkerInputs, LT);
+      LA = C.MakeAction<LinkJobAction>(LinkerInputs, types::TY_Image);
     }
     Actions.push_back(LA);
   }
@@ -3703,10 +3663,6 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
     case llvm::Triple::Darwin:
     case llvm::Triple::MacOSX:
     case llvm::Triple::IOS:
-    case llvm::Triple::TvOS:
-    case llvm::Triple::WatchOS:
-    case llvm::Triple::XROS:
-    case llvm::Triple::DriverKit:
       TC = std::make_unique<toolchains::DarwinClang>(*this, Target, Args);
       break;
     case llvm::Triple::Linux:
@@ -3731,8 +3687,6 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
     default:
       if (Target.isOSBinFormatELF())
         TC = std::make_unique<toolchains::Generic_ELF>(*this, Target, Args);
-      else if (Target.isAppleFirmware())
-        TC = std::make_unique<toolchains::DarwinClang>(*this, Target, Args);
       else if (Target.isAppleMachO())
         TC = std::make_unique<toolchains::AppleMachO>(*this, Target, Args);
       else if (Target.isOSBinFormatMachO())

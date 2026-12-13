@@ -878,9 +878,7 @@ void CGDebugInfo::CreateCompileUnit() {
   llvm::DICompileUnit::DebugNameTableKind NameTableKind =
       static_cast<llvm::DICompileUnit::DebugNameTableKind>(
           CGOpts.DebugNameTable);
-  if (CGM.getTarget().getTriple().isNVPTX())
-    NameTableKind = llvm::DICompileUnit::DebugNameTableKind::None;
-  else if (CGM.getTarget().getTriple().getVendor() == llvm::Triple::Apple)
+  if (CGM.getTarget().getTriple().getVendor() == llvm::Triple::Apple)
     NameTableKind = llvm::DICompileUnit::DebugNameTableKind::Apple;
 
   // Create new compile unit.
@@ -1782,10 +1780,6 @@ llvm::DIType *CGDebugInfo::CreateType(const TypedefType *Ty,
 static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
   switch (CC) {
   case CC_C:
-    // On SPIR/SPIR-V, CC_C is the target default calling convention and lowers
-    // to spir_func, so describe it that way.
-    if (T.isSPIROrSPIRV())
-      return llvm::dwarf::DW_CC_LLVM_SpirFunction;
     // Avoid emitting DW_AT_calling_convention if the C convention was used.
     return 0;
 
@@ -5189,23 +5183,6 @@ void CGDebugInfo::EmitFunctionDecl(GlobalDecl GD, SourceLocation Loc,
       FDContext, Name, LinkageName, Unit, LineNo, STy, ScopeLine, Flags,
       SPFlags, TParamsArray.get(), nullptr, nullptr, Annotations,
       /*TargetFunctionName*/ "", /*UseKeyInstructions*/ false);
-
-  // Preserve btf_decl_tag attributes for parameters of extern functions
-  // for BPF target. The parameters created in this loop are attached as
-  // DISubprogram's retainedNodes in the DIBuilder::finalize() call.
-  if (IsDeclForCallSite && CGM.getTarget().getTriple().isBPF()) {
-    if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-      llvm::DITypeArray ParamTypes = STy->getTypeArray();
-      unsigned ArgNo = 1;
-      for (ParmVarDecl *PD : FD->parameters()) {
-        llvm::DINodeArray ParamAnnotations = CollectBTFDeclTagAnnotations(PD);
-        DBuilder.createParameterVariable(
-            SP, PD->getName(), ArgNo, Unit, LineNo, ParamTypes[ArgNo], true,
-            llvm::DINode::FlagZero, ParamAnnotations);
-        ++ArgNo;
-      }
-    }
-  }
 
   if (IsDeclForCallSite)
     Fn->setSubprogram(SP);

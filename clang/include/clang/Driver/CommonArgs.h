@@ -129,7 +129,6 @@ bool isObjCAutoRefCount(const llvm::opt::ArgList &Args);
 
 bool areOptimizationsEnabled(const llvm::opt::ArgList &Args);
 
-bool isUseSeparateSections(const llvm::Triple &Triple);
 /// Append -ffunction-sections / -fdata-sections to \p CmdArgs when the
 /// corresponding flags are enabled (explicitly or by target default).
 void addSeparateSectionFlags(const llvm::Triple &Triple,
@@ -229,8 +228,8 @@ const char *renderEscapedCommandLine(const ToolChain &TC,
 /// line options that were passed.
 bool shouldRecordCommandLine(const ToolChain &TC,
                              const llvm::opt::ArgList &Args,
-                             bool &FRecordCommandLine, bool &GRecordCommandLine,
-                             bool &DXRecordCommandLine);
+                             bool &FRecordCommandLine,
+                             bool &GRecordCommandLine);
 
 void renderCommonIntegerOverflowOptions(const llvm::opt::ArgList &Args,
                                         llvm::opt::ArgStringList &CmdArgs,
