@@ -1280,8 +1280,6 @@ bool StackColoring::run(MachineFunction &Func, bool OnlyRemoveMarkers) {
 
   // Maps old slots to new slots.
   DenseMap<int, int> SlotRemap;
-  unsigned RemovedSlots = 0;
-  int64_t ReducedSize = 0;
 
   // Do not bother looking at empty intervals.
   for (unsigned I = 0; I < NumSlots; ++I) {
@@ -1357,17 +1355,12 @@ bool StackColoring::run(MachineFunction &Func, bool OnlyRemoveMarkers) {
                  MFI->getObjectSize(SecondSlot) &&
                  "Merging a small object into a larger one");
 
-          RemovedSlots+=1;
-          ReducedSize += MFI->getObjectSize(SecondSlot);
           MFI->setObjectAlignment(FirstSlot, MaxAlignment);
           MFI->RemoveStackObject(SecondSlot);
         }
       }
     }
   }// While changed.
-
-  LLVM_DEBUG(dbgs() << "Merge " << RemovedSlots << " slots. Saved "
-                    << ReducedSize << " bytes\n");
 
   // Scan the entire function and update all machine operands that use frame
   // indices to use the remapped frame index.
