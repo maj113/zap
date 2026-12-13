@@ -534,6 +534,9 @@ Constant *Constant::getAggregateElement(Constant *Elt) const {
 }
 
 void Constant::destroyConstant() {
+  // Other functions may use the constant while a parallel IR phase runs.
+  if (LLVM_UNLIKELY(ActiveIRPhase))
+    ConcurrentIRAccess::walkUses(*this);
   ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   /// First call destroyConstantImpl on the subclass.  This gives the subclass
   /// a chance to remove the constant from any maps/pools it's contained in.
@@ -965,15 +968,15 @@ Constant *ConstantInt::getBool(Type *Ty, bool V) {
 /// (LLVMContextImpl::ThreadConstantCache).
 static LLVMContextImpl::ThreadConstantCache &
 threadConstants(LLVMContextImpl *C) {
-  static thread_local LLVMContextImpl *CacheContext = nullptr;
-  static thread_local unsigned CacheEpoch = 0;
+  // The epoch names one context's phase: a context at the address of a
+  // destroyed one does not reuse that one's cache.
+  static thread_local uint64_t CacheEpoch = 0;
   static thread_local LLVMContextImpl::ThreadConstantCache *Cache = nullptr;
-  if (CacheContext != C || CacheEpoch != C->Concurrency.Epoch) {
+  if (CacheEpoch != C->Concurrency.Epoch) {
     ConcurrentContextGuard Guard(C->Concurrency);
     C->ThreadConstantCaches.push_back(
         std::make_unique<LLVMContextImpl::ThreadConstantCache>());
     Cache = C->ThreadConstantCaches.back().get();
-    CacheContext = C;
     CacheEpoch = C->Concurrency.Epoch;
   }
   return *Cache;

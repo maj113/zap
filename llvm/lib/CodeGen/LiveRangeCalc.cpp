@@ -33,8 +33,10 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-// Reserve an address that indicates a value that is known to be "undef".
-static VNInfo UndefVNI(0xbad, SlotIndex());
+// Reserve an address that indicates a value that is known to be "undef"; it
+// is only compared, never dereferenced.
+static char UndefVNIAddress;
+static VNInfo *undefVNI() { return reinterpret_cast<VNInfo *>(&UndefVNIAddress); }
 
 void LiveRangeCalc::resetLiveOutMap() {
   unsigned NumBlocks = MF->getNumBlockIDs();
@@ -145,7 +147,7 @@ bool LiveRangeCalc::isDefOnEntry(LiveRange &LR, ArrayRef<SlotIndex> Undefs,
     MachineBasicBlock &B = *MF->getBlockNumbered(N);
     if (Seen[N]) {
       const LiveOutPair &LOB = Map[&B];
-      if (LOB.first != nullptr && LOB.first != &UndefVNI)
+      if (LOB.first != nullptr && LOB.first != undefVNI())
         return MarkDefined(B);
     }
     SlotIndex Begin, End;
@@ -250,7 +252,7 @@ bool LiveRangeCalc::findReachingDefs(LiveRange &LR, MachineBasicBlock &UseMBB,
        auto EP = LR.extendInBlock(Undefs, Start, End);
        VNInfo *VNI = EP.first;
        FoundUndef |= EP.second;
-       setLiveOutValue(Pred, EP.second ? &UndefVNI : VNI);
+       setLiveOutValue(Pred, EP.second ? undefVNI() : VNI);
        if (VNI) {
          if (TheVNI && TheVNI != VNI)
            UniqueVNI = false;
@@ -269,7 +271,7 @@ bool LiveRangeCalc::findReachingDefs(LiveRange &LR, MachineBasicBlock &UseMBB,
   }
 
   LiveIn.clear();
-  FoundUndef |= (TheVNI == nullptr || TheVNI == &UndefVNI);
+  FoundUndef |= (TheVNI == nullptr || TheVNI == undefVNI());
   if (!Undefs.empty() && FoundUndef)
     UniqueVNI = false;
 
@@ -280,7 +282,7 @@ bool LiveRangeCalc::findReachingDefs(LiveRange &LR, MachineBasicBlock &UseMBB,
 
   // If a unique reaching def was found, blit in the live ranges immediately.
   if (UniqueVNI) {
-    assert(TheVNI != nullptr && TheVNI != &UndefVNI);
+    assert(TheVNI != nullptr && TheVNI != undefVNI());
     LiveRangeUpdater Updater(&LR);
     for (unsigned BN : WorkList) {
       MachineBasicBlock *MBB = MF->getBlockNumbered(BN);
@@ -356,7 +358,7 @@ void LiveRangeCalc::updateSSA() {
         IDomValue = Map[IDom->getBlock()];
 
         // Cache the DomTree node that defined the value.
-        if (IDomValue.first && IDomValue.first != &UndefVNI &&
+        if (IDomValue.first && IDomValue.first != undefVNI() &&
             !IDomValue.second) {
           Map[IDom->getBlock()].second = IDomValue.second =
             DomTree->getNode(Indexes->getMBBFromIndex(IDomValue.first->def));
@@ -366,7 +368,7 @@ void LiveRangeCalc::updateSSA() {
           LiveOutPair &Value = Map[Pred];
           if (!Value.first || Value.first == IDomValue.first)
             continue;
-          if (Value.first == &UndefVNI) {
+          if (Value.first == undefVNI()) {
             needPHI = true;
             break;
           }
@@ -412,7 +414,7 @@ void LiveRangeCalc::updateSSA() {
             LR.addSegment(LiveInterval::Segment(Start, End, VNI));
           LOP = LiveOutPair(VNI, Node);
         }
-      } else if (IDomValue.first && IDomValue.first != &UndefVNI) {
+      } else if (IDomValue.first && IDomValue.first != undefVNI()) {
         // No phi-def here. Remember incoming value.
         I.Value = IDomValue.first;
 

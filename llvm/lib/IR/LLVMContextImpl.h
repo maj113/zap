@@ -42,6 +42,7 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/LibraryOptionsContext.h"
+#include "llvm/Support/MathExtras.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include <algorithm>
@@ -1575,6 +1576,44 @@ struct MDAttachment {
   TrackingMDNodeRef Node;
 };
 
+/// The metadata attachments of a context, in chunks that never move: while
+/// the context is concurrent, a thread reads its values' attachments without
+/// a lock as another thread adds attachments under the context's lock. Chunk
+/// K holds 2^(K + MinBits) entries.
+class MDAttachmentStore {
+  static constexpr unsigned MinBits = 10;
+  static constexpr unsigned MaxChunks = 32 - MinBits;
+  std::unique_ptr<MDAttachment[]> Chunks[MaxChunks];
+  unsigned Size = 0;
+
+  static unsigned chunkOf(unsigned I) {
+    return Log2_32((I >> MinBits) + 1);
+  }
+  static unsigned chunkStart(unsigned K) {
+    return ((1u << K) - 1) << MinBits;
+  }
+
+public:
+  MDAttachment &operator[](unsigned I) {
+    unsigned K = chunkOf(I);
+    return Chunks[K][I - chunkStart(K)];
+  }
+  const MDAttachment &operator[](unsigned I) const {
+    unsigned K = chunkOf(I);
+    return Chunks[K][I - chunkStart(K)];
+  }
+  unsigned size() const { return Size; }
+  bool empty() const { return Size == 0; }
+  /// Adds a default entry at the end.
+  void grow() {
+    unsigned K = chunkOf(Size);
+    if (Size == chunkStart(K))
+      Chunks[K] = std::make_unique<MDAttachment[]>(size_t(1)
+                                                   << (K + MinBits));
+    ++Size;
+  }
+};
+
 /// Head pointer for a Value's ValueHandleBase doubly-linked list, stored in
 /// LLVMContextImpl::ValueHandles. The first node's PrevPtr points to Head, so
 /// relocating the bucket refreshes PrevPtr to the new Head address.
@@ -1826,7 +1865,7 @@ public:
   StringMap<unsigned> CustomMDKindNames;
 
   /// Collection of metadata attachments in this context.
-  SmallVector<MDAttachment, 0> Metadatas;
+  MDAttachmentStore Metadatas;
   /// Index of first free Metadatas entry, linked list via MDAttachment::Next.
   unsigned MetadataRecycleHead = 0;
   /// Number of currently unused metadata entries. Only used/updated in debug

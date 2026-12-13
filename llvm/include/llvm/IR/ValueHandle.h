@@ -45,13 +45,13 @@ protected:
   ValueHandleBase(HandleBaseKind Kind, const ValueHandleBase &RHS)
       : PrevPair(nullptr, Kind), Val(RHS.getValPtr()) {
     if (isValid(getValPtr()))
-      AddToExistingUseList(RHS.getPrevPtr());
+      AddToExistingUseListBefore(RHS);
   }
 
   ValueHandleBase(HandleBaseKind Kind, ValueHandleBase &&RHS)
       : PrevPair(nullptr, Kind), Val(RHS.getValPtr()) {
     if (isValid(getValPtr())) {
-      AddToExistingUseList(RHS.getPrevPtr());
+      AddToExistingUseListBefore(RHS);
       RHS.RemoveFromUseList();
       RHS.clearValPtr();
     }
@@ -96,7 +96,7 @@ public:
       RemoveFromUseList();
     setValPtr(RHS.getValPtr());
     if (isValid(getValPtr()))
-      AddToExistingUseList(RHS.getPrevPtr());
+      AddToExistingUseListBefore(RHS);
     return getValPtr();
   }
 
@@ -113,7 +113,7 @@ public:
       RemoveFromUseList();
     setValPtr(RHS.getValPtr());
     if (isValid(getValPtr())) {
-      AddToExistingUseList(RHS.getPrevPtr());
+      AddToExistingUseListBefore(RHS);
       RHS.RemoveFromUseList();
       RHS.clearValPtr();
     }
@@ -157,6 +157,10 @@ private:
   /// List is the address of either the head of the list or a Next node within
   /// the existing use list.
   LLVM_ABI void AddToExistingUseList(ValueHandleBase **List);
+
+  /// Add this ValueHandle to the use list just before \p RHS, which watches
+  /// the same value.
+  LLVM_ABI void AddToExistingUseListBefore(const ValueHandleBase &RHS);
 
   /// Add this ValueHandle to the use list after Node.
   void AddToExistingUseListAfter(ValueHandleBase *Node);

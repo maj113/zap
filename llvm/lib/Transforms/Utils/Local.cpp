@@ -552,15 +552,15 @@ void llvm::RecursivelyDeleteTriviallyDeadInstructions(
       Value *OpV = OpU.get();
       OpU.set(nullptr);
 
-      if (!OpV->use_empty())
-        continue;
-
       // If the operand is an instruction that became dead as we nulled out the
       // operand, and if it is 'trivially' dead, delete it in a future loop
-      // iteration.
-      if (Instruction *OpI = dyn_cast<Instruction>(OpV))
-        if (isInstructionTriviallyDead(OpI, TLI))
-          DeadInsts.push_back(OpI);
+      // iteration. Only an instruction's use list is asked about: a constant's
+      // is shared by every function.
+      auto *OpI = dyn_cast<Instruction>(OpV);
+      if (!OpI || !OpI->use_empty())
+        continue;
+      if (isInstructionTriviallyDead(OpI, TLI))
+        DeadInsts.push_back(OpI);
     }
     if (MSSAU)
       MSSAU->removeMemoryAccess(I);

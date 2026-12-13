@@ -1,0 +1,76 @@
+//===- ConcurrentIRPhase.h - Function passes on several threads -*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+/// \file
+/// The module-level state that function passes share, kept as the serial order
+/// leaves it while several threads run the passes, each on its own functions
+/// of one module (llvm/CodeGen/ParallelMachineCodeGen.h). Each function has an
+/// index in the serial order (the module order), and every change to shared
+/// state is stamped with the time the serial run makes it: the function's
+/// index and the change's place in that function's run.
+///
+/// - The use lists of values that several functions use (constants, global
+///   values, metadata and inline asm) change under a lock. When the threads
+///   are done, each such list is put in the order the serial run leaves:
+///   the uses added by the phase first, the latest first, then the uses from
+///   before the phase in their order. A constant that the phase creates counts
+///   as created by the first function (in the serial order) that asks for it.
+/// - A question about such a use list (how many uses, how many users) is
+///   answered as the serial run would answer it: once every function before
+///   this one is done, from the changes stamped before this point. Walking
+///   such a use list is not supported in the phase (a fatal error).
+/// - Declarations that Module::getOrInsertFunction creates are added to the
+///   module under a lock, and moved into their serial creation order at the
+///   end. A lookup by name that finds none, or one the phase created by a
+///   later function, answers none; a lookup of a name that a function before
+///   it created is a fatal error at the end of the phase. Any other change to
+///   the module's global lists is a fatal error.
+/// - The phase is active on a thread between setFunction(I) and
+///   setFunction(~0u); other threads (other jobs) do not see it.
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_IR_CONCURRENTIRPHASE_H
+#define LLVM_IR_CONCURRENTIRPHASE_H
+
+#include "llvm/Support/Compiler.h"
+#include <functional>
+#include <memory>
+
+namespace llvm {
+
+class Module;
+class Use;
+class Value;
+
+class ConcurrentIRPhase {
+public:
+  /// A phase over \p M. \p WaitForPrefix(I) returns once every function
+  /// before index \p I of the serial order is done.
+  LLVM_ABI ConcurrentIRPhase(Module &M,
+                             std::function<void(unsigned)> WaitForPrefix);
+  LLVM_ABI ~ConcurrentIRPhase();
+
+  /// Ends the phase once the threads are done: the use lists and the
+  /// declarations the phase created get their serial order.
+  LLVM_ABI void end();
+
+  /// The calling thread runs passes on the function at index \p Index of the
+  /// serial order from now on (~0u: on none, outside the phase).
+  LLVM_ABI void setFunction(unsigned Index);
+
+  struct Impl;
+  Impl &impl() { return *P; }
+
+private:
+  std::unique_ptr<Impl> P;
+
+  friend struct ConcurrentIRAccess;
+};
+
+} // end namespace llvm
+
+#endif // LLVM_IR_CONCURRENTIRPHASE_H

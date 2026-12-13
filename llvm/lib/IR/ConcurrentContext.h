@@ -10,9 +10,10 @@
 /// While machine code generation runs on several threads
 /// (llvm/CodeGen/ParallelMachineCodeGen.h), the context's uniquing tables
 /// (constants, types, metadata, attributes) and value handles are used under
-/// one recursive lock. Value names and metadata attachments, whose readers do
-/// not lock, do not change then (asserted). Outside that phase the guard only
-/// tests a flag.
+/// one recursive lock. Metadata attachments are added and freed under it too;
+/// their readers do not lock (LLVMContextImpl's MDAttachmentStore). Value
+/// names, whose readers do not lock either, do not change then (asserted).
+/// Outside that phase the guard only tests a flag.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -20,6 +21,7 @@
 #define LLVM_LIB_IR_CONCURRENTCONTEXT_H
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 
@@ -33,8 +35,10 @@ struct ConcurrentContextState {
   bool Concurrent = false;
   /// Takes the diagnostics while concurrent (LLVMContext::setConcurrent).
   std::function<void(const DiagnosticInfo &)> DiagnosticSink;
-  /// Counts concurrent phases: per-thread caches of a phase start empty.
-  unsigned Epoch = 0;
+  /// The current concurrent phase's number, unique in the process (across
+  /// contexts too): per-thread caches of a phase start empty, and a thread's
+  /// cache never outlives its context's phase.
+  uint64_t Epoch = 0;
 };
 
 ConcurrentContextState &getConcurrentContextState(LLVMContext &C);

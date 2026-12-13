@@ -51,6 +51,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/DiagnosticHandler.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/DiagnosticPrinter.h"
@@ -177,6 +178,8 @@ thread_local Phase *Active = nullptr;
 thread_local unsigned CurIdx = ~0u;
 thread_local unsigned CurWorker = 0;
 thread_local unsigned CurDepth = 0;
+/// Set on the threads of a parallel range of IR passes.
+thread_local bool InIRPhase = false;
 
 class RecordOrderPass : public FunctionPass {
   std::shared_ptr<pcg::Pipeline> P;
@@ -224,10 +227,35 @@ public:
   bool runOnModule(Module &M) override;
 };
 
+/// Runs the passes of one range of IR passes (TargetPassConfig) over the
+/// module's functions on several threads; the serial order is the module
+/// order (see llvm/IR/ConcurrentIRPhase.h for the shared state).
+class IRRunPass : public ModulePass {
+  std::shared_ptr<pcg::Pipeline> P;
+  unsigned Range;
+
+public:
+  static char ID;
+  IRRunPass(std::shared_ptr<pcg::Pipeline> P, unsigned Range)
+      : ModulePass(ID), P(std::move(P)), Range(Range) {}
+
+  StringRef getPassName() const override { return "Parallel IR passes"; }
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.addRequired<AssumptionCacheTracker>();
+    AU.addRequired<TargetLibraryInfoWrapperPass>();
+    // As a function pass manager: the module-level analyses stay.
+    AU.setPreservesAll();
+  }
+
+  bool runOnModule(Module &M) override;
+};
+
 } // end anonymous namespace
 
 char RecordOrderPass::ID = 0;
 char RunPass::ID = 0;
+char IRRunPass::ID = 0;
 
 void TargetPassConfig::setParallelMachineCodeGen(
     std::shared_ptr<pcg::Pipeline> P) {
@@ -235,19 +263,57 @@ void TargetPassConfig::setParallelMachineCodeGen(
   PCG = std::move(P);
 }
 
-/// The parallel range runs from here (in call graph order with IPRA) to the
-/// last pass before the machine outliner. Serial instead when its passes'
-/// output is observed in their order: without the outliner the serial pipeline
-/// prints the functions in call graph order, which the main pipeline's
-/// module-order printer would not keep; MIR printing and debug output come out
-/// per pass as functions are compiled.
+/// The IR region runs from after the module passes that start the pipeline to
+/// the start of the call graph order; its runs of function passes between
+/// module passes are the IR ranges, which run on several threads in module
+/// order. The whole pipeline is serial instead when its passes' output is
+/// observed in their order: without the outliner the serial pipeline prints
+/// the functions in call graph order, which the main pipeline's module-order
+/// printer would not keep; IR and MIR printing and debug output come out per
+/// pass as functions are compiled.
+void TargetPassConfig::beginIRRegion() {
+  if (Role == PCGRole::Main &&
+      (!addsMachineOutliner() || Opts.print_after_isel ||
+       Opts.print_isel_input || DebugFlag)) {
+    Role = PCGRole::Serial;
+    PCG.reset();
+  }
+  InIRRegion = Role != PCGRole::Serial;
+}
+
+void TargetPassConfig::noteIRRegionPass(Pass *P) {
+  if (!InIRRegion || P->getAsImmutablePass())
+    return;
+  PassKind Kind = P->getPassKind();
+  if (!AddingSerialPass && (Kind == PT_Function || Kind == PT_Loop)) {
+    if (!CurIRRange)
+      CurIRRange = ++NumIRRanges;
+    return;
+  }
+  endIRRange();
+}
+
+void TargetPassConfig::endIRRange() {
+  if (!CurIRRange)
+    return;
+  unsigned Range = CurIRRange;
+  CurIRRange = 0;
+  if (Role == PCGRole::Main)
+    addPass(new IRRunPass(PCG, Range));
+}
+
+void TargetPassConfig::addSerialPass(Pass *P) {
+  AddingSerialPass = true;
+  addPass(P);
+  AddingSerialPass = false;
+}
+
+/// The machine code range runs from here (in call graph order with IPRA) to
+/// the last pass before the machine outliner.
 void TargetPassConfig::beginPCGRange() {
+  endIRRange();
+  InIRRegion = false;
   if (Role == PCGRole::Main) {
-    if (!addsMachineOutliner() || Opts.print_after_isel || DebugFlag) {
-      Role = PCGRole::Serial;
-      PCG.reset();
-      return;
-    }
     // The verifier runs here, before the IR passes of the range: its
     // cross-function checks need one instance to see every function.
     if (!DisableVerify)
@@ -266,7 +332,7 @@ void TargetPassConfig::endPCGRange() {
     addPass(new RunPass(PCG));
 }
 
-bool pcg::isConcurrent() { return Active && Active->Concurrent; }
+bool pcg::isConcurrent() { return (Active && Active->Concurrent) || InIRPhase; }
 
 bool pcg::isCompiledBefore(const Function &Callee) {
   Phase *Ph = Active;
@@ -429,6 +495,161 @@ static void predictReads(const Module &M, Phase &Ph,
   }
 }
 
+/// Fills the lazily computed caches of objects that every thread reads, for
+/// the functions \p Fns: their assumption caches (which the worker pipelines
+/// share; scanning a function's assumptions adds value handles to the values
+/// they name, which other functions may share), their subtargets and those
+/// subtargets' intrinsic support, and the formal arguments and library
+/// function kinds of every function of the module (callees too). Returns the
+/// subtargets.
+static SmallPtrSet<const TargetSubtargetInfo *, 4>
+fillSharedCaches(Module &M, const TargetMachine &TM, ArrayRef<Function *> Fns,
+                 AssumptionCacheTracker &ACT) {
+  for (Function *F : Fns)
+    ACT.getAssumptionCache(*F);
+  if (Function *Assume =
+          Intrinsic::getDeclarationIfExists(&M, Intrinsic::assume))
+    for (User *U : Assume->users())
+      if (auto *CI = dyn_cast<CallInst>(U))
+        (void)ACT.getAssumptionCache(*CI->getFunction()).assumptions();
+  SmallPtrSet<const TargetSubtargetInfo *, 4> Subtargets;
+  for (Function *F : Fns)
+    Subtargets.insert(TM.getSubtargetImpl(*F));
+  TargetLibraryInfoImpl TLII(TM.getTargetTriple());
+  for (Function &F : M) {
+    (void)F.arg_begin();
+    (void)TLII.getLibFunc(F);
+  }
+  for (const TargetSubtargetInfo *ST : Subtargets)
+    for (Function &F : M)
+      if (F.isIntrinsic())
+        (void)ST->isIntrinsicSupported(F.getIntrinsicID());
+  return Subtargets;
+}
+
+bool IRRunPass::runOnModule(Module &M) {
+  std::vector<Function *> Order;
+  for (Function &F : M)
+    if (!F.isDeclaration())
+      Order.push_back(&F);
+  unsigned N = Order.size();
+  if (!N)
+    return false;
+  const TargetMachine &TM = *P->TM;
+  // Remarks come out in the order in which functions are compiled; the
+  // passes' value names would change the context's name table, whose readers
+  // do not lock.
+  LLVMContext &Ctx = M.getContext();
+  unsigned Threads = Ctx.getDiagHandlerPtr()->isAnyRemarkEnabled() ||
+                             !Ctx.shouldDiscardValueNames()
+                         ? 1
+                         : P->Threads;
+  Threads = std::min(Threads, N);
+
+  fillSharedCaches(M, TM, Order, getAnalysis<AssumptionCacheTracker>());
+  std::vector<std::unique_ptr<legacy::FunctionPassManager>> Workers;
+  for (unsigned W = 0; W != Threads; ++W) {
+    Workers.push_back(P->Factory(M, *this, Range));
+    Workers.back()->doInitialization();
+  }
+
+  // Passes read the bodies of direct callees (CodeGenPrepare: a callee that
+  // returns one global): a function starts after its callees and callers that
+  // come before it in the order are done, so it reads a callee's body as the
+  // serial run does, after the callee's passes for a callee before it and
+  // before them for a callee after it.
+  std::vector<SmallVector<unsigned, 2>> After(N);
+  if (Threads > 1) {
+    DenseMap<const Function *, unsigned> Index;
+    Index.reserve(N);
+    for (unsigned I = 0; I != N; ++I)
+      Index[Order[I]] = I;
+    for (unsigned I = 0; I != N; ++I)
+      for (const BasicBlock &BB : *Order[I])
+        for (const Instruction &Inst : BB)
+          if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
+            auto It = Index.find(dyn_cast<Function>(
+                CB->getCalledOperand()->stripPointerCasts()));
+            if (It == Index.end() || It->second == I)
+              continue;
+            if (It->second < I)
+              After[I].push_back(It->second);
+            else
+              After[It->second].push_back(I);
+          }
+  }
+
+  // Which functions are done, and how many at the start of the order are.
+  std::mutex DoneMutex;
+  std::condition_variable DoneCV;
+  std::vector<bool> Done(N);
+  unsigned DonePrefix = 0;
+  std::atomic<unsigned> Next{0};
+  std::vector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>>
+      Diags(N);
+
+  ConcurrentIRPhase Phase(M, [&](unsigned I) {
+    std::unique_lock<std::mutex> Lock(DoneMutex);
+    DoneCV.wait(Lock, [&] { return DonePrefix >= I; });
+  });
+  auto Work = [&](unsigned W) {
+    InIRPhase = Threads > 1;
+    for (unsigned I; (I = Next.fetch_add(1)) < N;) {
+      // Every function before this one has started, so the functions it
+      // waits for get done.
+      if (!After[I].empty()) {
+        std::unique_lock<std::mutex> Lock(DoneMutex);
+        DoneCV.wait(Lock, [&] {
+          return all_of(After[I], [&](unsigned J) { return Done[J]; });
+        });
+      }
+      CurIdx = I;
+      if (Threads > 1)
+        Phase.setFunction(I);
+      Workers[W]->run(*Order[I]);
+      if (Threads > 1)
+        Phase.setFunction(~0u);
+      CurIdx = ~0u;
+      {
+        std::lock_guard<std::mutex> Lock(DoneMutex);
+        Done[I] = true;
+        while (DonePrefix < N && Done[DonePrefix])
+          ++DonePrefix;
+      }
+      DoneCV.notify_all();
+    }
+    InIRPhase = false;
+  };
+
+  if (Threads == 1) {
+    Work(0);
+  } else {
+    M.getContext().setConcurrent(true, [&Diags](const DiagnosticInfo &DI) {
+      std::string Text;
+      raw_string_ostream OS(Text);
+      DiagnosticPrinterRawOStream DP(OS);
+      DI.print(DP);
+      assert(CurIdx != ~0u && "diagnostic outside a function's passes");
+      Diags[CurIdx].emplace_back(DI.getSeverity(), std::move(Text));
+    });
+    std::vector<llvm::thread> Pool;
+    for (unsigned W = 1; W != Threads; ++W)
+      Pool.emplace_back(std::optional<unsigned>(16u << 20), Work, W);
+    Work(0);
+    for (llvm::thread &T : Pool)
+      T.join();
+    Phase.end();
+    M.getContext().setConcurrent(false);
+  }
+
+  for (std::unique_ptr<legacy::FunctionPassManager> &FPM : Workers)
+    FPM->doFinalization();
+  for (unsigned I = 0; I != N; ++I)
+    for (auto &[Severity, Text] : Diags[I])
+      M.getContext().diagnose(DiagnosticInfoGeneric(Text, Severity));
+  return true;
+}
+
 bool RunPass::runOnModule(Module &M) {
   MachineModuleInfo &MMI = getAnalysis<MachineModuleInfoWrapperPass>().getMMI();
   PhysicalRegisterUsageInfo &PRUI =
@@ -472,36 +693,10 @@ bool RunPass::runOnModule(Module &M) {
   PRUI.setTargetMachine(TM);
   for (Function *F : Order)
     PRUI.storeUpdateRegUsageInfo(*F, {});
-  // The assumption caches that instruction selection asks for, which the
-  // worker pipelines share. Scanning a function's assumptions adds value
-  // handles to the values they name, which other functions may share: the
-  // functions with assumptions are scanned now.
-  AssumptionCacheTracker &ACT = getAnalysis<AssumptionCacheTracker>();
-  for (Function *F : Order)
-    ACT.getAssumptionCache(*F);
-  if (Function *Assume =
-          Intrinsic::getDeclarationIfExists(&M, Intrinsic::assume))
-    for (User *U : Assume->users())
-      if (auto *CI = dyn_cast<CallInst>(U))
-        (void)ACT.getAssumptionCache(*CI->getFunction()).assumptions();
-  // Fill the lazily computed caches of objects that every thread reads: the
-  // subtargets of the functions to compile, their registers' alias lists and
-  // intrinsic support, the formal arguments and library function kinds of
-  // every function (callees too).
-  SmallPtrSet<const TargetSubtargetInfo *, 4> Subtargets;
-  for (Function *F : Order)
-    Subtargets.insert(TM.getSubtargetImpl(*F));
-  TargetLibraryInfoImpl TLII(TM.getTargetTriple());
-  for (Function &F : M) {
-    (void)F.arg_begin();
-    (void)TLII.getLibFunc(F);
-  }
-  for (const TargetSubtargetInfo *ST : Subtargets) {
+  // The shared caches, and the subtargets' registers' alias lists.
+  for (const TargetSubtargetInfo *ST : fillSharedCaches(
+           M, TM, Order, getAnalysis<AssumptionCacheTracker>()))
     ST->getRegisterInfo()->precomputeAliasCaches();
-    for (Function &F : M)
-      if (F.isIntrinsic())
-        (void)ST->isIntrinsicSupported(F.getIntrinsicID());
-  }
   TM.getMCRegisterInfo().precomputeAliasCaches();
 
   // Each thread's pipelines: one per depth of compiling a function that
@@ -514,7 +709,7 @@ bool RunPass::runOnModule(Module &M) {
     if (Depth >= Stack.size()) {
       std::lock_guard<std::mutex> Lock(Ph.ModuleMutex);
       while (Stack.size() <= Depth) {
-        Stack.push_back(P->Factory(M, *this));
+        Stack.push_back(P->Factory(M, *this, 0));
         Stack.back()->doInitialization();
       }
     }

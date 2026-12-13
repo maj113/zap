@@ -100,6 +100,22 @@ static constexpr bool OutlinerLeafDescendants = true;
 
 namespace {
 
+/// An instruction with its MachineInstrExpressionTrait hash, computed once:
+/// lookups compare the hashes before the instructions, and growing the map
+/// does not hash the instructions again.
+struct HashedInstr {
+  MachineInstr *MI;
+  unsigned Hash;
+};
+
+struct HashedInstrInfo {
+  static unsigned getHashValue(const HashedInstr &I) { return I.Hash; }
+  static bool isEqual(const HashedInstr &LHS, const HashedInstr &RHS) {
+    return LHS.Hash == RHS.Hash &&
+           MachineInstrExpressionTrait::isEqual(LHS.MI, RHS.MI);
+  }
+};
+
 /// Maps \p MachineInstrs to unsigned integers and stores the mappings.
 struct InstructionMapper {
   const MachineModuleInfo &MMI;
@@ -115,8 +131,7 @@ struct InstructionMapper {
   unsigned LegalInstrNumber = 0;
 
   /// Correspondence from \p MachineInstrs to unsigned integers.
-  DenseMap<MachineInstr *, unsigned, MachineInstrExpressionTrait>
-      InstructionIntegerMap;
+  DenseMap<HashedInstr, unsigned, HashedInstrInfo> InstructionIntegerMap;
 
   /// Correspondence between \p MachineBasicBlocks and target-defined flags.
   DenseMap<MachineBasicBlock *, unsigned> MBBFlagsMap;
@@ -162,8 +177,9 @@ struct InstructionMapper {
     // LegalInstrNumber.
     InstrListForMBB.push_back(It);
     MachineInstr &MI = *It;
-    auto [ResultIt, WasInserted] =
-        InstructionIntegerMap.insert(std::make_pair(&MI, LegalInstrNumber));
+    auto [ResultIt, WasInserted] = InstructionIntegerMap.try_emplace(
+        HashedInstr{&MI, MachineInstrExpressionTrait::getHashValue(&MI)},
+        LegalInstrNumber);
     unsigned MINumber = ResultIt->second;
 
     // There was an insertion.
