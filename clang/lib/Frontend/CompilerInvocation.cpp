@@ -72,7 +72,6 @@
 #include <cstddef>
 #include <cstring>
 #include <ctime>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1684,13 +1683,24 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   }
 
   if (const Arg *A = Args.getLastArg(OPT_frandomize_layout_seed_file_EQ)) {
-    std::ifstream SeedFile(A->getValue(0));
-
-    if (!SeedFile.is_open())
+    auto SeedFile = llvm::MemoryBuffer::getFile(A->getValue(0));
+    if (!SeedFile) {
       Diags.Report(diag::err_drv_cannot_open_randomize_layout_seed_file)
           << A->getValue(0);
-
-    std::getline(SeedFile, Opts.RandstructSeed);
+    } else {
+      // The first line, as the C library's text mode reads it on Windows: up
+      // to a Ctrl-Z, without the carriage return of a CR-LF.
+      StringRef Text = (*SeedFile)->getBuffer();
+#ifdef _WIN32
+      Text = Text.take_until([](char C) { return C == '\x1a'; });
+#endif
+      auto [Line, Rest] = Text.split('\n');
+#ifdef _WIN32
+      if (Line.size() < Text.size() && Line.ends_with("\r"))
+        Line = Line.drop_back();
+#endif
+      Opts.RandstructSeed = Line.str();
+    }
   }
 
   if (const Arg *A = Args.getLastArg(OPT_frandomize_layout_seed_EQ))
