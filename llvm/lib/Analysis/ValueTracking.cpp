@@ -8361,21 +8361,6 @@ bool llvm::isGuaranteedToTransferExecutionToSuccessor(
   return true;
 }
 
-bool llvm::isGuaranteedToExecuteForEveryIteration(const Instruction *I,
-                                                  const Loop *L) {
-  // The loop header is guaranteed to be executed for every iteration.
-  //
-  // FIXME: Relax this constraint to cover all basic blocks that are
-  // guaranteed to be executed at every iteration.
-  if (I->getParent() != L->getHeader()) return false;
-
-  for (const Instruction &LI : *L->getHeader()) {
-    if (&LI == I) return true;
-    if (!isGuaranteedToTransferExecutionToSuccessor(&LI)) return false;
-  }
-  llvm_unreachable("Instruction not contained in its own parent basic block.");
-}
-
 bool llvm::intrinsicPropagatesPoison(Intrinsic::ID IID) {
   switch (IID) {
   // TODO: Add more intrinsics.
