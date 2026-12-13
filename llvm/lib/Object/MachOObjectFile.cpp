@@ -2061,10 +2061,6 @@ Expected<SectionRef> MachOObjectFile::getSection(StringRef SectionName) const {
   return errorCodeToError(object_error::parse_failed);
 }
 
-bool MachOObjectFile::isSectionCompressed(DataRefImpl Sec) const {
-  return false;
-}
-
 bool MachOObjectFile::isSectionText(DataRefImpl Sec) const {
   uint32_t Flags = getSectionFlags(*this, Sec);
   return Flags & MachO::S_ATTR_PURE_INSTRUCTIONS;

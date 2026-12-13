@@ -284,14 +284,10 @@ LLVM_ABI StringRef getFuncNameWithoutPrefix(StringRef PGOFuncName,
 /// Given a vector of strings (names of global objects like functions or,
 /// virtual tables) \c NameStrs, the method generates a combined string \c
 /// Result that is ready to be serialized.  The \c Result string is comprised of
-/// three fields: The first field is the length of the uncompressed strings, and
-/// the the second field is the length of the zlib-compressed string. Both
-/// fields are encoded in ULEB128.  If \c doCompress is false, the
-///  third field is the uncompressed strings; otherwise it is the
-/// compressed string. When the string compression is off, the
-/// second field will have value zero.
+/// three fields: The first field is the length of the strings, the second the
+/// length of their zlib-compressed form, always zero (Zap does not compress),
+/// both encoded in ULEB128; the third field is the strings.
 LLVM_ABI Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
-                                              bool doCompression,
                                               std::string &Result);
 
 /// Produce \c Result string with the same format described above. The input
@@ -300,11 +296,10 @@ LLVM_ABI Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
 /// name of a function. See `createPGOFuncNameVar` that creates these global
 /// variables.
 LLVM_ABI Error collectPGOFuncNameStrings(ArrayRef<GlobalVariable *> NameVars,
-                                         std::string &Result,
-                                         bool doCompression = true);
+                                         std::string &Result);
 
 LLVM_ABI Error collectVTableStrings(ArrayRef<GlobalVariable *> VTables,
-                                    std::string &Result, bool doCompression);
+                                    std::string &Result);
 
 /// Check if INSTR_PROF_RAW_VERSION_VAR is defined. This global is only being
 /// set in IR PGO compilation.
@@ -405,8 +400,6 @@ enum class instrprof_error {
   bitmap_mismatch,
   counter_overflow,
   value_site_count_mismatch,
-  compress_failed,
-  uncompress_failed,
   empty_raw_profile,
   zlib_unavailable,
   raw_profile_version_mismatch,
@@ -1413,10 +1406,6 @@ struct Header {
 
 // Create the variable for the profile file name.
 LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
-
-// Whether to compress function names in profile records, and filenames in
-// code coverage mappings. Used by the Instrumentation library and unit tests.
-inline constexpr bool DoInstrProfNameCompression = true;
 
 // Vtable value profiling and its use in indirect-call promotion are off.
 inline constexpr bool EnableVTableValueProfiling = false;

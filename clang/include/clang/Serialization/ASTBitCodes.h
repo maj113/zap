@@ -745,10 +745,6 @@ enum SourceManagerRecordTypes {
   /// overridden buffer.
   SM_SLOC_BUFFER_BLOB = 3,
 
-  /// Describes a zlib-compressed blob that contains the data for
-  /// a buffer entry.
-  SM_SLOC_BUFFER_BLOB_COMPRESSED = 4,
-
   /// Describes a source location entry (SLocEntry) for a
   /// macro expansion.
   SM_SLOC_EXPANSION_ENTRY = 5
