@@ -62,7 +62,6 @@
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/TypeFinder.h"
-#include "llvm/IR/TypedPointerType.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
@@ -704,12 +703,6 @@ void TypePrinting::print(Type *Ty, raw_ostream &OS) {
     OS << EC.getKnownMinValue() << " x ";
     print(PTy->getElementType(), OS);
     OS << '>';
-    return;
-  }
-  case Type::TypedPointerTyID: {
-    TypedPointerType *TPTy = cast<TypedPointerType>(Ty);
-    OS << "typedptr(" << *TPTy->getElementType() << ", "
-       << TPTy->getAddressSpace() << ")";
     return;
   }
   case Type::TargetExtTyID:

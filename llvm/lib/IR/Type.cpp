@@ -789,7 +789,7 @@ VectorType *VectorType::get(Type *ElementType, ElementCount EC) {
 
 bool VectorType::isValidElementType(Type *ElemTy) {
   if (ElemTy->isIntegerTy() || ElemTy->isFloatingPointTy() ||
-      ElemTy->isPointerTy() || ElemTy->getTypeID() == TypedPointerTyID ||
+      ElemTy->isPointerTy() ||
       ElemTy->isByteTy())
     return true;
   if (auto *TTy = dyn_cast<TargetExtType>(ElemTy))

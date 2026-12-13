@@ -1,7 +1,6 @@
 add_llvm_component_library(LLVMCore
   AbstractCallSite.cpp
   AsmWriter.cpp
-  Assumptions.cpp
   Attributes.cpp
   AutoUpgrade.cpp
   BasicBlock.cpp
@@ -60,7 +59,6 @@ add_llvm_component_library(LLVMCore
   ReplaceConstant.cpp
   StructuralHash.cpp
   Type.cpp
-  TypedPointerType.cpp
   TypeFinder.cpp
   Use.cpp
   User.cpp
