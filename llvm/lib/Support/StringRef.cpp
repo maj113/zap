@@ -14,6 +14,7 @@
 #include "llvm/ADT/edit_distance.h"
 #include "llvm/Support/Error.h"
 #include <bitset>
+#include <string>
 
 using namespace llvm;
 

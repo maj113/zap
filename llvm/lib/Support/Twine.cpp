@@ -12,7 +12,10 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/raw_ostream.h"
+#include <string>
 using namespace llvm;
+
+StringRef Twine::stdStringRef(const std::string *Str) { return *Str; }
 
 std::string Twine::str() const {
   // If we're storing only a std::string, just return it.

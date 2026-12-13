@@ -83,6 +83,16 @@ struct bidirectional_iterator_tag;
 struct random_access_iterator_tag;
 } // namespace std
 
+// std::string by name, declared as the standard library (MSVC's STL, the one
+// Zap builds with) declares it, for the interfaces that return one
+// (StringRef::str()). Calling them needs <string>.
+namespace std {
+template <class Elem> struct char_traits;
+template <class T> class allocator;
+template <class Elem, class Traits, class Alloc> class basic_string;
+using string = basic_string<char, char_traits<char>, allocator<char>>;
+} // namespace std
+
 // Not noexcept, so the compiler adds no null check before the construction.
 inline void *operator new(size_t, void *Ptr, llvm::PlacementNewTag) {
   return Ptr;

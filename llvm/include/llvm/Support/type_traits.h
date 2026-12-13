@@ -157,6 +157,22 @@ inline constexpr bool
         std::tuple_size<Tmpl<Ts...>>::value == sizeof...(Ts) &&
         !IsPair<Tmpl<Ts...>>;
 
+/// A std::string or std::string_view of char or a type like it: traits_type,
+/// data() and size().
+template <typename T, typename = void>
+inline constexpr bool IsCharString = false;
+template <typename T>
+inline constexpr bool IsCharString<
+    T, void_t<typename T::traits_type, decltype(declval<const T &>().data()),
+              decltype(declval<const T &>().size())>> =
+    is_same_v<typename T::traits_type::char_type, char>;
+/// Of those, a std::string_view: one without an allocator.
+template <typename T, typename = void>
+inline constexpr bool IsCharStringView = IsCharString<T>;
+template <typename T>
+inline constexpr bool IsCharStringView<T, void_t<typename T::allocator_type>> =
+    false;
+
 /// A std::optional or a type like it: value_type, has_value(), value_or()
 /// and reset().
 template <typename T, typename = void> inline constexpr bool IsOptional = false;
