@@ -26,11 +26,6 @@ def err_drv_unknown_language : Error<"language not recognized: '%0'">;
 def err_drv_invalid_arch_name : Error<
   "invalid arch name '%0'">;
 
-def warn_drv_hexagon_reserved_caller_saved_reg : Warning<
-  "reserving the caller-saved register '%0' may lead to incorrect code if it "
-  "is not also reserved in all other translation units and libraries; you are "
-  "responsible for ensuring the register is managed consistently">,
-  InGroup<DiagGroup<"hexagon-reserved-caller-saved">>;
 def err_drv_invalid_thread_model_for_target : Error<
   "invalid thread model '%0' in '%1' for this target">;
 def err_drv_invalid_linker_name : Error<
@@ -89,8 +84,6 @@ def err_drv_no_ast_support : Error<
   "'%0': unable to use AST files with this tool">;
 def err_drv_clang_unsupported : Error<
   "the clang compiler does not support '%0'">;
-def err_drv_clang_unsupported_opt_cxx_darwin_i386 : Error<
-  "the clang compiler does not support '%0' for C++ on Darwin/i386">;
 def err_drv_clang_unsupported_opt_pg_darwin: Error<
   "the clang compiler does not support -pg option on %select{Darwin|versions of OS X 10.9 and later}0">;
 def err_drv_clang_unsupported_opt_faltivec : Error<
@@ -136,12 +129,6 @@ def err_drv_invalid_gcc_output_type : Error<
 def err_drv_cc_print_options_failure : Error<
     "unable to open CC_PRINT_OPTIONS file: %0">;
 def err_drv_lto_without_lld : Error<"LTO requires -fuse-ld=lld">;
-def warn_invalid_ios_deployment_target : Warning<
-  "invalid iOS deployment version '%0', iOS 10 is the maximum deployment "
-  "target for 32-bit targets">, InGroup<InvalidIOSDeploymentTarget>,
-  DefaultError;
-def err_invalid_macos_32bit_deployment_target : Error<
-  "32-bit targets are not supported when building for Mac Catalyst">;
 def err_drv_invalid_os_in_arg : Error<"invalid OS value '%0' in '%1'">;
 def err_drv_conflicting_deployment_targets : Error<
   "conflicting deployment targets, both '%0' and '%1' are present in environment">;
@@ -278,9 +265,6 @@ def note_drv_use_standard : Note<"use '%0'"
   "%select{| or '%3'|, '%3', or '%4'|, '%3', '%4', or '%5'}2 "
   "for '%1' standard">;
 
-
-
-
 def warn_drv_delayed_template_parsing_after_cxx20 : Warning<
   "-fdelayed-template-parsing is deprecated after C++20">,
   InGroup<DiagGroup<"delayed-template-parsing-in-cxx20">>;
@@ -372,9 +356,6 @@ def note_drv_available_multilibs : Note<
   "available multilibs are:%0">;
 def err_drv_multilib_custom_error : Error<
   "multilib configuration error: %0">;
-def warn_drv_multilib_not_available_for_target: Warning<
-  "no multilib structure encoded for Arm, Aarch64 and PPC targets">,
-  InGroup<DiagGroup<"multilib-not-found">>;
 
 def err_drv_experimental_crel : Error<
   "-Wa,--allow-experimental-crel must be specified to use -Wa,--crel. "

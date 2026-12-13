@@ -436,12 +436,6 @@ def warn_pp_undef_true_identifier : Warning<
 def warn_pp_undef_prefix : Warning<
   "%0 is not defined, evaluates to 0">,
   InGroup<DiagGroup<"undef-prefix">>, DefaultIgnore;
-def warn_pp_ambiguous_macro : Warning<
-  "ambiguous expansion of macro %0">, InGroup<AmbiguousMacro>;
-def note_pp_ambiguous_macro_chosen : Note<
-  "expanding this definition of %0">;
-def note_pp_ambiguous_macro_other : Note<
-  "other definition of %0">;
 def warn_pp_macro_hides_keyword : Extension<
   "keyword is hidden by macro definition">, InGroup<KeywordAsMacro>;
 def warn_pp_macro_is_reserved_id : Warning<
@@ -807,112 +801,6 @@ def warn_pp_date_time : Warning<
   "expansion of date or time macro is not reproducible">,
   ShowInSystemHeader, DefaultIgnore, InGroup<DiagGroup<"date-time">>;
 
-// Module map parsing
-def remark_mmap_parse : Remark<
-  "parsing modulemap '%0'">, ShowInSystemHeader, InGroup<ModuleMap>;
-def remark_mmap_load : Remark<
-  "loading modulemap '%0'">, ShowInSystemHeader, InGroup<ModuleMap>;
-def remark_mmap_load_module : Remark<
-  "loading parsed module '%0'">, ShowInSystemHeader, InGroup<ModuleMap>;
-def err_mmap_unknown_token : Error<"skipping stray token">;
-def err_mmap_expected_module : Error<"expected module declaration">;
-def err_mmap_expected_module_name : Error<"expected module name">;
-def err_mmap_expected_lbrace : Error<"expected '{' to start module '%0'">;
-def err_mmap_expected_rbrace : Error<"expected '}'">;
-def note_mmap_lbrace_match : Note<"to match this '{'">;
-def err_mmap_expected_rsquare : Error<"expected ']' to close attribute">;
-def note_mmap_lsquare_match : Note<"to match this ']'">;
-def err_mmap_expected_member : Error<
-  "expected umbrella, header, submodule, or module export">;
-def err_mmap_expected_header : Error<"expected a header name after '%0'">;
-def err_mmap_expected_mmap_file : Error<"expected a module map file name">;
-def err_mmap_module_redefinition : Error<
-  "redefinition of module '%0'">;
-def note_mmap_prev_definition : Note<"previously defined here">;
-def err_mmap_umbrella_clash : Error<
-  "umbrella for module '%0' already covers this directory">;
-def warn_mmap_duplicate_header_ownership : Warning<
-  "header '%0' is owned by multiple modules">,
-  InGroup<DiagGroup<"duplicate-header-ownership">>, DefaultIgnore;
-def note_mmap_header_owned_by : Note<
-  "header owned by module '%0' here">;
-def note_mmap_header_covered_by_umbrella : Note<
-  "header covered by umbrella for module '%0' here">;
-def err_mmap_module_id : Error<
-  "expected a module name or '*'">;
-def err_mmap_expected_library_name : Error<
-  "expected %select{library|framework}0 name as a string">;
-def err_mmap_config_macro_submodule : Error<
-  "configuration macros are only allowed in top-level modules">;
-def err_mmap_use_decl_submodule : Error<
-  "use declarations are only allowed in top-level modules">;
-def err_mmap_expected_config_macro : Error<
-  "expected configuration macro name after ','">;
-def err_mmap_expected_conflicts_comma : Error<
-  "expected ',' after conflicting module name">;
-def err_mmap_expected_conflicts_message : Error<
-  "expected a message describing the conflict with '%0'">;
-def err_mmap_missing_module_unqualified : Error<
-  "no module named '%0' visible from '%1'">;
-def err_mmap_missing_module_qualified : Error<
-  "no module named '%0' in '%1'">;
-def err_mmap_missing_parent_module: Error<
-  "no module named '%0' %select{found|in '%2'}1, "
-  "parent module must be defined before the submodule">;
-def err_mmap_top_level_inferred_submodule : Error<
-  "only submodules and framework modules may be inferred with wildcard syntax">;
-def err_mmap_inferred_no_umbrella : Error<
-  "inferred submodules require a module with an umbrella">;
-def err_mmap_inferred_framework_submodule : Error<
-  "inferred submodule cannot be a framework submodule">;
-def err_mmap_explicit_inferred_framework : Error<
-  "inferred framework modules cannot be 'explicit'">;
-def err_mmap_missing_exclude_name : Error<
-  "expected excluded module name">;
-def err_mmap_inferred_redef : Error<
-  "redefinition of inferred submodule">;
-def err_mmap_expected_inferred_member : Error<
-  "expected %select{module exclusion with 'exclude'|'export *'}0">;
-def err_mmap_expected_export_wildcard : Error<
-  "only '*' can be exported from an inferred submodule">;
-def err_mmap_explicit_top_level : Error<
-  "'explicit' is not permitted on top-level modules">;
-def err_mmap_nested_submodule_id : Error<
-  "qualified module name can only be used to define modules at the top level">;
-def err_mmap_expected_feature : Error<"expected a feature name">;
-def err_mmap_expected_attribute : Error<"expected an attribute name">;
-def warn_mmap_unknown_attribute : Warning<"unknown attribute '%0'">,
-  InGroup<IgnoredAttributes>;
-def warn_mmap_mismatched_private_submodule : Warning<
-  "private submodule '%0' in private module map, expected top-level module">,
-  InGroup<PrivateModule>;
-def warn_mmap_mismatched_private_module_name : Warning<
-  "expected canonical name for private module '%0'">,
-  InGroup<PrivateModule>;
-def note_mmap_rename_top_level_private_module : Note<
-  "rename '%0' to ensure it can be found by name">;
-def warn_mmap_incomplete_framework_module_declaration : Warning<
-  "skipping '%0' because module declaration of '%1' lacks the 'framework' qualifier">,
-  InGroup<IncompleteFrameworkModuleDeclaration>;
-def note_mmap_add_framework_keyword : Note<
-  "use 'framework module' to declare module '%0'">;
-
-def err_mmap_duplicate_header_attribute : Error<
-  "header attribute '%0' specified multiple times">;
-def err_mmap_invalid_header_attribute_value : Error<
-  "expected integer literal as value for header attribute '%0'">;
-def err_mmap_expected_header_attribute : Error<
-  "expected a header attribute name ('size' or 'mtime')">;
-def err_mmap_conflicting_export_as : Error<
-  "conflicting re-export of module '%0' as '%1' or '%2'">;
-def warn_mmap_redundant_export_as : Warning<
-  "module '%0' already re-exported as '%1'">,
-  InGroup<PrivateModule>;
-def err_mmap_submodule_export_as : Error<
-  "only top-level modules can be re-exported as public">;
-def err_mmap_qualified_export_as : Error<
-  "a module can only be re-exported as another top-level module">;
-
 def warn_quoted_include_in_framework_header : Warning<
   "double-quoted include \"%0\" in framework header, "
   "expected angle-bracketed instead"
@@ -924,44 +812,9 @@ def warn_header_shadowing : Warning<
   "multiple candidates for header '%0' found; "
   "directory '%1' chosen, ignoring others including '%2'">,
   InGroup<ShadowHeader>, DefaultIgnore;
-def warn_deprecated_module_dot_map : Warning<
-  "'%0' as a module map name is deprecated, rename it to %select{module.modulemap|module.private.modulemap}1%select{| in the 'Modules' directory of the framework}2">,
-  InGroup<DeprecatedModuleDotMap>;
 
-def warn_mmap_umbrella_dir_not_found : Warning<
-  "umbrella directory '%0' not found">,
-  InGroup<IncompleteUmbrella>;
 def err_expected_id_building_module : Error<
   "expected a module name in '__building_module' expression">;
-def warn_use_of_private_header_outside_module : Warning<
-  "use of private header from outside its module: '%0'">,
-  InGroup<DiagGroup<"private-header">>, DefaultError;
-def err_undeclared_use_of_module : Error<
-  "module %0 does not depend on a module exporting '%1'">;
-def err_undeclared_use_of_module_indirect : Error<
-  "module %0 does not directly depend on a module exporting '%1', which is part of indirectly-used module %2">;
-def err_undeclared_use_of_module_private : Error<
-  "module %0 does not depend on a module exporting '%1', which is part of module %2, although its private module does">;
-def warn_non_modular_include_in_framework_module : Warning<
-  "include of non-modular header inside framework module '%0': '%1'">,
-  InGroup<NonModularIncludeInFrameworkModule>, DefaultIgnore;
-def warn_non_modular_include_in_module : Warning<
-  "include of non-modular header inside module '%0': '%1'">,
-  InGroup<NonModularIncludeInModule>, DefaultIgnore;
-def warn_module_conflict : Warning<
-  "module '%0' conflicts with already-imported module '%1': %2">,
-  InGroup<ModuleConflict>;
-def warn_mmap_path_outside_directory : Warning<
-  "path refers outside of the module directory; such paths in implicitly "
-  "discovered module maps are deprecated">,
-  InGroup<DiagGroup<"module-map-path-outside-directory">>, DefaultIgnore;
-def warn_mmap_deprecated_symlink_to_modular_header : Warning<
-  "header '%0' may be a symlink to '%1' owned by module '%2'; "
-  "symlinks to modular headers are deprecated, replace with a textual "
-  "forwarding header">,
-  InGroup<DiagGroup<"mmap-deprecated-symlink-to-modular-header">>,
-  DefaultIgnore;
-def note_mmap_module_defined_here : Note<"module defined here">;
 
 def warn_header_guard : Warning<
   "%0 is used as a header guard here, followed by #define of a different macro">,

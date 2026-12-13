@@ -46,8 +46,6 @@ def note_type_being_defined : Note<
 /// e.g. to specify the '(' when we expected a ')'.
 def note_matching : Note<"to match this %0">;
 
-def note_also_found : Note<"also found">;
-
 // Parse && Lex
 
 let CategoryName = "Lexical or Preprocessor Issue" in {
@@ -92,27 +90,6 @@ def err_default_special_members : Error<
   "decrement operators}}0 may be defaulted">;
 def err_deleted_non_function : Error<
   "only functions can have deleted definitions">;
-def err_module_not_found : Error<"module '%0' not found">, DefaultFatal;
-def err_module_not_built : Error<"could not build module '%0'">, DefaultFatal;
-def err_module_not_written : Error<"could not write module file for '%0' to '%1': %2">, DefaultFatal;
-def err_module_build_disabled: Error<
-  "module '%0' is needed but has not been provided, and implicit use of module "
-  "files is disabled">, DefaultFatal;
-def err_module_unavailable : Error<
-  "module '%0' %select{is incompatible with|requires}1 feature '%2'">;
-def err_module_header_missing : Error<
-  "%select{|umbrella }0header '%1' not found">;
-def remark_module_lock_failure : Remark<
-  "could not acquire lock file for module '%0': %1">, InGroup<ModuleBuild>;
-def remark_module_lock_timeout : Remark<
-  "timed out waiting to acquire lock file for module '%0'">, InGroup<ModuleBuild>;
-def err_module_shadowed : Error<"import of shadowed module '%0'">, DefaultFatal;
-def err_module_cycle : Error<"cyclic dependency in module '%0': %1">,
-  DefaultFatal;
-def err_module_prebuilt : Error<
-  "error in loading module '%0' from prebuilt module path">, DefaultFatal;
-def err_module_rebuild_finalized : Error<
-  "cannot rebuild module '%0' as it is already finalized">, DefaultFatal;
 def note_pragma_entered_here : Note<"#pragma entered here">;
 def note_decl_hiding_tag_type : Note<
   "%1 %0 is hidden by a non-type declaration of %0 here">;
@@ -309,8 +286,6 @@ def err_opt_not_valid_without_opt : Error<
   "option '%0' cannot be specified without '%1'">;
 def err_opt_not_valid_on_target : Error<
   "option '%0' cannot be specified on this target">;
-def warn_invalid_feature_combination : Warning<
-  "invalid feature combination: %0">, InGroup<DiagGroup<"invalid-feature-combination">>;
 def warn_target_unrecognized_env : Warning<
   "mismatch between architecture and environment in target triple '%0'; did you mean '%1'?">,
   InGroup<InvalidCommandLineArgument>;

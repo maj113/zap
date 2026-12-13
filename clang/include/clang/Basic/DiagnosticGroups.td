@@ -19,6 +19,25 @@ def Implicit : DiagGroup<"implicit", [
 def ODR : DiagGroup<"odr">;
 def : DiagGroup<"abi">;
 def : DiagGroup<"gnu-empty-initializer">; // Now a C extension, not GNU.
+// Zap removed the warnings of these groups; the flags are still accepted.
+def : DiagGroup<"amdgpu-wait-event-mask">;
+def : DiagGroup<"argument-undefined-behaviour">;
+def : DiagGroup<"coroutines-unsupported-target">;
+def : DiagGroup<"decls-in-multiple-modules">;
+def : DiagGroup<"duplicate-header-ownership">;
+def : DiagGroup<"duplicate-interrupt-type">;
+def : DiagGroup<"hexagon-reserved-caller-saved">;
+def : DiagGroup<"invalid-feature-combination">;
+def : DiagGroup<"main-attached-to-named-module">;
+def : DiagGroup<"mmap-deprecated-symlink-to-modular-header">;
+def : DiagGroup<"module-file-mapping-mismatch">;
+def : DiagGroup<"module-map-path-outside-directory">;
+def : DiagGroup<"modules-ambiguous-internal-linkage">;
+def : DiagGroup<"multilib-not-found">;
+def : DiagGroup<"pch-vfs-diff">;
+def : DiagGroup<"private-header">;
+def : DiagGroup<"protocol-property-synthesis-ambiguity">;
+def : DiagGroup<"weak-template-vtables">;
 def AbsoluteValue : DiagGroup<"absolute-value">;
 def MisspelledAssumption : DiagGroup<"misspelled-assumption">;
 def UnknownAssumption : DiagGroup<"unknown-assumption">;

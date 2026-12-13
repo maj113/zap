@@ -1060,9 +1060,6 @@ def err_constexpr_main : Error<
   "'main' is not allowed to be declared %select{constexpr|consteval}0">;
 def err_deleted_main : Error<"'main' is not allowed to be deleted">;
 def err_mainlike_template_decl : Error<"%0 cannot be a template">;
-def warn_main_in_named_module
-    : ExtWarn<"'main' never has module linkage">,
-      InGroup<DiagGroup<"main-attached-to-named-module">>;
 def err_main_returns_nonint : Error<"'main' must return 'int'">;
 def ext_main_returns_nonint : ExtWarn<"return type of 'main' is not 'int'">,
     InGroup<MainReturnType>;
@@ -1242,10 +1239,6 @@ def err_pragma_attr_attr_no_push : Error<
   "'#pragma clang attribute' attribute with no matching "
   "'#pragma clang attribute push'">;
 
-def warn_protocol_property_mismatch : Warning<
-  "property %select{of type %1|with attribute '%1'|without attribute '%1'|with "
-  "getter %1|with setter %1}0 was selected for synthesis">,
-  InGroup<DiagGroup<"protocol-property-synthesis-ambiguity">>;
 def note_class_declared : Note<
   "class is declared here">;
 def err_duplicate_ivar_declaration : Error<
@@ -1260,14 +1253,6 @@ def warn_objc_isa_use : Warning<
 def warn_objc_isa_assign : Warning<
   "assignment to Objective-C's isa is deprecated in favor of "
   "object_setClass()">, InGroup<DeprecatedObjCIsaUsage>;
-def warn_objc_pointer_masking : Warning<
-  "bitmasking for introspection of Objective-C object pointers is strongly "
-  "discouraged">,
-  InGroup<ObjCPointerIntrospect>;
-
-def warn_potentially_direct_selector_expression : Warning<
-  "@selector expression formed with potentially direct selector %0">,
-  InGroup<ObjCPotentiallyDirectSelector>;
 
 def err_objc_kindof_nonobject : Error<
   "'__kindof' specifier cannot be applied to non-object type %0">;
@@ -1510,9 +1495,6 @@ def warn_weak_vtable : Warning<
   "%0 has no out-of-line virtual method definitions; its vtable will be "
   "emitted in every translation unit">,
   InGroup<DiagGroup<"weak-vtables">>, DefaultIgnore;
-def warn_weak_template_vtable : Warning<
-  "this warning is no longer in use and will be removed in the next release">,
-  InGroup<DiagGroup<"weak-template-vtables">>, DefaultIgnore;
 
 def ext_using_undefined_std : ExtWarn<
   "using directive refers to implicitly-defined namespace 'std'">;
@@ -4827,12 +4809,8 @@ def warn_cxx14_compat_template_nontype_parm_auto_type : Warning<
   DefaultIgnore, InGroup<CXXPre17Compat>;
 def err_template_param_default_arg_redefinition : Error<
   "template parameter redefines default argument">;
-def err_template_param_default_arg_inconsistent_redefinition : Error<
-  "template parameter default argument is inconsistent with previous definition">;
 def note_template_param_prev_default_arg : Note<
   "previous default template argument defined here">;
-def note_template_param_prev_default_arg_in_other_module : Note<
-  "previous default template argument defined in module %0">;
 def err_template_param_default_arg_missing : Error<
   "template parameter missing a default argument">;
 def err_template_parameter_default_template_member : Error<
@@ -5785,9 +5763,6 @@ def err_thread_non_thread : Error<
 def err_thread_thread_different_kind : Error<
   "thread-local declaration of %0 with %select{static|dynamic}1 initialization "
   "follows declaration with %select{dynamic|static}1 initialization">;
-def err_multiple_decl_in_different_modules : Error<
-  "declaration %0 attached to named module '%1' cannot be attached to "
-  "other modules">;
 def err_redefinition_different_type : Error<
   "redefinition of %0 with a different type%diff{: $ vs $|}1,2">;
 def err_redefinition_different_kind : Error<
@@ -6434,11 +6409,9 @@ def warn_excess_precision_not_supported : Warning<
   "cannot be honored were found but not diagnosed}0">,
   InGroup<DiagGroup<"higher-precision-for-complex-division">>;
 
-
 def warn_arc_object_memaccess : Warning<
   "%select{destination for|source of}0 this %1 call is a pointer to "
   "ownership-qualified type %2">, InGroup<ARCNonPodMemAccess>;
-
 
 def warn_block_capture_autoreleasing : Warning<
   "block captures an autoreleasing out-parameter, which may result in "
@@ -7817,11 +7790,6 @@ def err_expected_class_or_namespace : Error<"%0 is not a class"
   "%select{ or namespace|, namespace, or enumeration}1">;
 def err_invalid_declarator_scope : Error<"cannot define or redeclare %0 here "
   "because namespace %1 does not enclose namespace %2">;
-def err_export_non_namespace_scope_name : Error<
-  "cannot export %0 as it is not at namespace scope">;
-def err_redeclaration_non_exported : Error <
-  "cannot export redeclaration %0 here since the previous declaration "
-  "%select{is not exported|has internal linkage|has module linkage}1">;
 def err_invalid_declarator_global_scope : Error<
   "definition or redeclaration of %0 cannot name the global scope">;
 def err_invalid_declarator_in_function : Error<
@@ -10166,19 +10134,8 @@ def err_argument_invalid_range : Error<
 def warn_argument_invalid_range : Warning<
   "argument value %0 is outside the valid range [%1, %2]">, DefaultError,
   InGroup<DiagGroup<"argument-outside-range">>;
-def warn_argument_undefined_behaviour : Warning<
-  "argument value %0 will result in undefined behaviour">,
-  InGroup<DiagGroup<"argument-undefined-behaviour">>;
 def err_argument_not_multiple : Error<
   "argument should be a multiple of %0">;
-def err_argument_not_power_of_2 : Error<
-  "argument should be a power of 2">;
-def err_argument_not_shifted_byte : Error<
-  "argument should be an 8-bit value shifted by a multiple of 8 bits">;
-def err_argument_not_shifted_byte_or_xxff : Error<
-  "argument should be an 8-bit value shifted by a multiple of 8 bits, or in the form 0x??FF">;
-def err_argument_not_contiguous_bit_field : Error<
-  "argument %0 value should represent a contiguous bit field">;
 def err_rotation_argument_to_cadd : Error<
   "argument should be the value 90 or 270">;
 def err_rotation_argument_to_cmla : Error<
@@ -10272,12 +10229,6 @@ def err_c99_array_usage_cxx : Error<
   "feature, not permitted in C++">;
 def err_type_unsupported : Error<
   "%0 is not supported on this target">;
-def err_nsconsumed_attribute_mismatch : Error<
-  "overriding method has mismatched ns_consumed attribute on its"
-  " parameter">;
-def err_nsreturns_retained_attribute_mismatch : Error<
-  "overriding method has mismatched ns_returns_%select{not_retained|retained}0"
-  " attributes">;
 def err_nserrordomain_invalid_decl : Error<
   "domain argument %select{|%1 }0does not refer to global constant">;
 
@@ -10457,8 +10408,6 @@ def err_target_unsupported_type
 } // end of OpenMP category
 
 let CategoryName = "Modules Issue" in {
-def err_module_declaration_missing : Error<
-  "missing 'export module' declaration in module interface unit">;
 def err_module_private_specialization : Error<
   "%select{template|partial|member}0 specialization cannot be "
   "declared __module_private__">;
@@ -10469,22 +10418,11 @@ def err_module_private_local_class : Error<
   "local %select{struct|interface|union|class|enum}0 cannot be declared "
   "__module_private__">;
 
-def ext_equivalent_internal_linkage_decl_in_modules : ExtWarn<
-  "ambiguous use of internal linkage declaration %0 defined in multiple modules">,
-  InGroup<DiagGroup<"modules-ambiguous-internal-linkage">>;
-def note_equivalent_internal_linkage_decl : Note<
-  "declared here%select{ in module '%1'|}0">;
-
-def note_redefinition_modules_same_file : Note<
-  "'%0' included multiple times, additional include site in header from module '%1'">;
 def note_redefinition_include_same_file : Note<
   "'%0' included multiple times, additional include site here">;
 }
 
 let CategoryName = "Coroutines Issue" in {
-def warn_coroutines_x86_windows : Warning<
-  "coroutines are not currently supported on the 32-bit x86 Microsoft ABI">,
-  InGroup<DiagGroup<"coroutines-unsupported-target">>;
 def err_return_in_coroutine : Error<
   "return statement not allowed in coroutine; did you mean 'co_return'?">;
 def note_declared_coroutine_here : Note<
@@ -10655,7 +10593,6 @@ def warn_nullability_inferred_on_nested_type : Warning<
   InGroup<NullabilityInferredOnNestedType>;
 
 }
-
 
 def err_type_available_only_in_default_eval_method : Error<
   "cannot use type '%0' within '#pragma clang fp eval_method'; type is set "
@@ -10924,9 +10861,6 @@ def warn_tcb_enforcement_violation : Warning<
   InGroup<DiagGroup<"tcb-enforcement">>;
 
 // RISC-V builtin required extension warning
-def warn_riscv_attribute_interrupt_duplicate_type : Warning<
-  "RISC-V 'interrupt' attribute type '%0' specified more than once">,
-  InGroup<DiagGroup<"duplicate-interrupt-type">>;
 
 def err_std_source_location_impl_not_found : Error<
   "'std::source_location::__impl' was not found; it must be defined before '__builtin_source_location' is called">;
@@ -10951,10 +10885,6 @@ def err_builtin_pass_in_regs_non_class : Error<
 // WebAssembly reference type and table diagnostics.
 def err_wasm_funcref_not_wasm : Error<
   "invalid use of '__funcref' keyword outside the WebAssembly triple">;
-
-def warn_amdgpu_s_wait_event_mask_no_effect_target :
-  Warning<"event mask has no effect for target">,
-  InGroup<DiagGroup<"amdgpu-wait-event-mask">>;
 
 def warn_comparison_in_enum_initializer : Warning<
   "comparison operator '%0' is potentially a typo for a shift operator '%1'">,
