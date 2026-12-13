@@ -2398,22 +2398,21 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
             const auto *ACM = dyn_cast<ConstantMatrixType>(A);
             const auto *ADM = dyn_cast<DependentSizedMatrixType>(A);
             if (!ParamExpr->isValueDependent()) {
-              std::optional<llvm::APSInt> ParamConst =
-                  ParamExpr->getIntegerConstantExpr(S.Context);
-              if (!ParamConst)
+              llvm::APSInt ParamConst;
+              if (!ParamExpr->getIntegerConstantExpr(ParamConst, S.Context))
                 return TemplateDeductionResult::NonDeducedMismatch;
 
               if (ACM) {
-                if ((ACM->*GetArgDimension)() == *ParamConst)
+                if ((ACM->*GetArgDimension)() == ParamConst)
                   return TemplateDeductionResult::Success;
                 return TemplateDeductionResult::NonDeducedMismatch;
               }
 
               Expr *ArgExpr = (ADM->*GetArgDimensionExpr)();
-              if (std::optional<llvm::APSInt> ArgConst =
-                      ArgExpr->getIntegerConstantExpr(S.Context))
-                if (*ArgConst == *ParamConst)
-                  return TemplateDeductionResult::Success;
+              llvm::APSInt ArgConst;
+              if (ArgExpr->getIntegerConstantExpr(ArgConst, S.Context) &&
+                  ArgConst == ParamConst)
+                return TemplateDeductionResult::Success;
               return TemplateDeductionResult::NonDeducedMismatch;
             }
 

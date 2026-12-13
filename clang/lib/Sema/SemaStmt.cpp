@@ -1718,17 +1718,17 @@ Sema::DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
   if (Diags.isIgnored(diag::warn_not_in_enum_assignment, SrcExpr->getExprLoc()))
     return;
 
-  std::optional<llvm::APSInt> RHSVal = SrcExpr->getIntegerConstantExpr(Context);
-  if (!RHSVal)
+  llvm::APSInt RHSVal;
+  if (!SrcExpr->getIntegerConstantExpr(RHSVal, Context))
     return;
 
   // Get the bitwidth of the enum value before promotions.
   unsigned DstWidth = Context.getIntWidth(DstType);
   bool DstIsSigned = DstType->isSignedIntegerOrEnumerationType();
-  AdjustAPSInt(*RHSVal, DstWidth, DstIsSigned);
+  AdjustAPSInt(RHSVal, DstWidth, DstIsSigned);
 
   if (ED->hasAttr<FlagEnumAttr>()) {
-    if (!IsValueInFlagEnum(ED, *RHSVal, /*AllowMask=*/true))
+    if (!IsValueInFlagEnum(ED, RHSVal, /*AllowMask=*/true))
       Diag(SrcExpr->getExprLoc(), diag::warn_not_in_enum_assignment)
           << DstType.getUnqualifiedType();
     return;
@@ -1753,7 +1753,7 @@ Sema::DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
     Values.erase(llvm::unique(Values), Values.end());
   }
 
-  if (llvm::binary_search(Values, *RHSVal))
+  if (llvm::binary_search(Values, RHSVal))
     return;
 
   Diag(SrcExpr->getExprLoc(), diag::warn_not_in_enum_assignment)

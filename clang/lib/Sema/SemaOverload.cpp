@@ -360,22 +360,22 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
       if (Initializer->isValueDependent())
         return NK_Dependent_Narrowing;
 
-      if (std::optional<llvm::APSInt> IntConstantValue =
-              Initializer->getIntegerConstantExpr(Ctx)) {
+      if (llvm::APSInt IntConstantValue;
+          Initializer->getIntegerConstantExpr(IntConstantValue, Ctx)) {
         // Convert the integer to the floating type.
         llvm::APFloat Result(Ctx.getFloatTypeSemantics(ToType));
-        Result.convertFromAPInt(*IntConstantValue, IntConstantValue->isSigned(),
+        Result.convertFromAPInt(IntConstantValue, IntConstantValue.isSigned(),
                                 llvm::APFloat::rmNearestTiesToEven);
         // And back.
-        llvm::APSInt ConvertedValue = *IntConstantValue;
+        llvm::APSInt ConvertedValue = IntConstantValue;
         bool ignored;
         llvm::APFloat::opStatus Status = Result.convertToInteger(
             ConvertedValue, llvm::APFloat::rmTowardZero, &ignored);
         // If the converted-back integer has unspecified value, or if the
         // resulting value is different, this was a narrowing conversion.
         if (Status == llvm::APFloat::opInvalidOp ||
-            *IntConstantValue != ConvertedValue) {
-          ConstantValue = APValue(*IntConstantValue);
+            IntConstantValue != ConvertedValue) {
+          ConstantValue = APValue(IntConstantValue);
           ConstantType = Initializer->getType();
           return NK_Constant_Narrowing;
         }
@@ -493,9 +493,9 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
     if (Initializer->isValueDependent())
       return NK_Dependent_Narrowing;
 
-    std::optional<llvm::APSInt> OptInitializerValue =
-        Initializer->getIntegerConstantExpr(Ctx, AllowRelaxedEval);
-    if (!OptInitializerValue) {
+    llvm::APSInt InitializerValue;
+    if (!Initializer->getIntegerConstantExpr(InitializerValue, Ctx,
+                                             AllowRelaxedEval)) {
       // If the bit-field width was dependent, it might end up being small
       // enough to fit in the target type (unless the target type is unsigned
       // and the source type is signed, in which case it will never fit)
@@ -505,7 +505,6 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
       // Otherwise, such a conversion is always narrowing
       return NK_Variable_Narrowing;
     }
-    llvm::APSInt &InitializerValue = *OptInitializerValue;
     bool Narrowing = false;
     if (FromWidth < ToWidth) {
       // Negative -> unsigned is narrowing. Otherwise, more bits is never
@@ -2377,22 +2376,22 @@ bool Sema::IsIntegralPromotion(Expr *From, QualType FromType, QualType ToType) {
   // compatibility.
   if (From) {
     if (FieldDecl *MemberDecl = From->getSourceBitField()) {
-      std::optional<llvm::APSInt> BitWidth;
+      llvm::APSInt BitWidth;
       if (FromType->isIntegralType(Context) &&
-          (BitWidth =
-               MemberDecl->getBitWidth()->getIntegerConstantExpr(Context))) {
-        llvm::APSInt ToSize(BitWidth->getBitWidth(), BitWidth->isUnsigned());
+          MemberDecl->getBitWidth()->getIntegerConstantExpr(BitWidth,
+                                                            Context)) {
+        llvm::APSInt ToSize(BitWidth.getBitWidth(), BitWidth.isUnsigned());
         ToSize = Context.getTypeSize(ToType);
 
         // Are we promoting to an int from a bitfield that fits in an int?
-        if (*BitWidth < ToSize ||
-            (FromType->isSignedIntegerType() && *BitWidth <= ToSize)) {
+        if (BitWidth < ToSize ||
+            (FromType->isSignedIntegerType() && BitWidth <= ToSize)) {
           return To->getKind() == BuiltinType::Int;
         }
 
         // Are we promoting to an unsigned int from an unsigned bitfield
         // that fits into an unsigned int?
-        if (FromType->isUnsignedIntegerType() && *BitWidth <= ToSize) {
+        if (FromType->isUnsignedIntegerType() && BitWidth <= ToSize) {
           return To->getKind() == BuiltinType::UInt;
         }
 

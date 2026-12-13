@@ -10947,10 +10947,10 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
           const ConstantArrayType* CAT)
           -> std::pair<bool,llvm::APInt> {
         if (VAT) {
-          std::optional<llvm::APSInt> TheInt;
+          llvm::APSInt TheInt;
           Expr *E = VAT->getSizeExpr();
-          if (E && (TheInt = E->getIntegerConstantExpr(*this)))
-            return std::make_pair(true, *TheInt);
+          if (E && E->getIntegerConstantExpr(TheInt, *this))
+            return std::make_pair(true, TheInt);
           return std::make_pair(false, llvm::APSInt());
         }
         if (CAT)
@@ -13584,8 +13584,9 @@ static QualType getCommonSugarTypeNode(const ASTContext &Ctx, const Type *X,
       return QualType();
     // Two declarations with the same integer constant may still differ in their
     // expression pointers, so we need to evaluate them.
-    llvm::APSInt VX = *CEX->getIntegerConstantExpr(Ctx);
-    llvm::APSInt VY = *CEY->getIntegerConstantExpr(Ctx);
+    llvm::APSInt VX, VY;
+    CEX->getIntegerConstantExpr(VX, Ctx);
+    CEY->getIntegerConstantExpr(VY, Ctx);
     if (VX != VY)
       return QualType();
     return Ctx.getCountAttributedType(Ctx.getQualifiedType(Underlying), CEX,

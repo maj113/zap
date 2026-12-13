@@ -4522,9 +4522,8 @@ public:
   bool checkUInt32Argument(const AttrInfo &AI, const Expr *Expr, uint32_t &Val,
                            unsigned Idx = UINT_MAX,
                            bool StrictlyUnsigned = false) {
-    std::optional<llvm::APSInt> I = llvm::APSInt(32);
-    if (Expr->isTypeDependent() ||
-        !(I = Expr->getIntegerConstantExpr(Context))) {
+    llvm::APSInt I(32);
+    if (Expr->isTypeDependent() || !Expr->getIntegerConstantExpr(I, Context)) {
       if (Idx != UINT_MAX)
         Diag(getAttrLoc(AI), diag::err_attribute_argument_n_type)
             << &AI << Idx << AANT_ArgumentIntegerConstant
@@ -4535,19 +4534,19 @@ public:
       return false;
     }
 
-    if (!I->isIntN(32)) {
+    if (!I.isIntN(32)) {
       Diag(Expr->getExprLoc(), diag::err_ice_too_large)
-          << toString(*I, 10, false) << 32 << /* Unsigned */ 1;
+          << toString(I, 10, false) << 32 << /* Unsigned */ 1;
       return false;
     }
 
-    if (StrictlyUnsigned && I->isSigned() && I->isNegative()) {
+    if (StrictlyUnsigned && I.isSigned() && I.isNegative()) {
       Diag(getAttrLoc(AI), diag::err_attribute_requires_positive_integer)
           << &AI << /*non-negative*/ 1;
       return false;
     }
 
-    Val = (uint32_t)I->getZExtValue();
+    Val = (uint32_t)I.getZExtValue();
     return true;
   }
 
@@ -4824,9 +4823,9 @@ public:
     unsigned NumParams =
         HP ? getFunctionOrMethodNumParams(D, /*IncludeThis=*/true) : 0;
 
-    std::optional<llvm::APSInt> IdxInt;
+    llvm::APSInt IdxInt;
     if (IdxExpr->isTypeDependent() ||
-        !(IdxInt = IdxExpr->getIntegerConstantExpr(Context))) {
+        !IdxExpr->getIntegerConstantExpr(IdxInt, Context)) {
       Diag(getAttrLoc(AI), diag::err_attribute_argument_n_type)
           << &AI << AttrArgNum << AANT_ArgumentIntegerConstant
           << IdxExpr->getSourceRange();
@@ -4834,7 +4833,7 @@ public:
     }
 
     constexpr unsigned Limit = 1 << ParamIdx::IdxBitWidth;
-    unsigned IdxSource = IdxInt->getLimitedValue(Limit);
+    unsigned IdxSource = IdxInt.getLimitedValue(Limit);
     if (IdxSource < 1 || IdxSource == Limit ||
         ((!IV || !CanIndexVariadicArguments) && IdxSource > NumParams)) {
       Diag(getAttrLoc(AI), diag::err_attribute_argument_out_of_bounds)
@@ -7416,10 +7415,9 @@ public:
                     bool IsConstexpr)
         : ConditionVar(ConditionVar), Condition(Condition), Invalid(false) {
       if (IsConstexpr && Condition.get()) {
-        if (std::optional<llvm::APSInt> Val =
-                Condition.get()->getIntegerConstantExpr(S.Context)) {
-          KnownValue = !!(*Val);
-        }
+        llvm::APSInt Val;
+        if (Condition.get()->getIntegerConstantExpr(Val, S.Context))
+          KnownValue = !!Val;
       }
     }
     explicit ConditionResult(bool Invalid)

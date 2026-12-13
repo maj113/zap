@@ -1443,8 +1443,8 @@ void Sema::AddAssumeAlignedAttr(Decl *D, const AttributeCommonInfo &CI, Expr *E,
   }
 
   if (!E->isValueDependent()) {
-    std::optional<llvm::APSInt> I = llvm::APSInt(64);
-    if (!(I = E->getIntegerConstantExpr(Context))) {
+    llvm::APSInt I(64);
+    if (!E->getIntegerConstantExpr(I, Context)) {
       if (OE)
         Diag(AttrLoc, diag::err_attribute_argument_n_type)
             << CI << 1 << AANT_ArgumentIntegerConstant << E->getSourceRange();
@@ -1454,13 +1454,13 @@ void Sema::AddAssumeAlignedAttr(Decl *D, const AttributeCommonInfo &CI, Expr *E,
       return;
     }
 
-    if (!I->isPowerOf2()) {
+    if (!I.isPowerOf2()) {
       Diag(AttrLoc, diag::err_alignment_not_power_of_two)
         << E->getSourceRange();
       return;
     }
 
-    if (*I > Sema::MaximumAlignment)
+    if (I > Sema::MaximumAlignment)
       Diag(CI.getLoc(), diag::warn_assume_aligned_too_great)
           << CI.getRange() << Sema::MaximumAlignment;
   }
@@ -2926,34 +2926,34 @@ static void handleSentinelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   unsigned sentinel = (unsigned)SentinelAttr::DefaultSentinel;
   if (AL.getNumArgs() > 0) {
     Expr *E = AL.getArgAsExpr(0);
-    std::optional<llvm::APSInt> Idx = llvm::APSInt(32);
-    if (E->isTypeDependent() || !(Idx = E->getIntegerConstantExpr(S.Context))) {
+    llvm::APSInt Idx(32);
+    if (E->isTypeDependent() || !E->getIntegerConstantExpr(Idx, S.Context)) {
       S.Diag(AL.getLoc(), diag::err_attribute_argument_n_type)
           << AL << 1 << AANT_ArgumentIntegerConstant << E->getSourceRange();
       return;
     }
 
-    if (Idx->isSigned() && Idx->isNegative()) {
+    if (Idx.isSigned() && Idx.isNegative()) {
       S.Diag(AL.getLoc(), diag::err_attribute_sentinel_less_than_zero)
         << E->getSourceRange();
       return;
     }
 
-    sentinel = Idx->getZExtValue();
+    sentinel = Idx.getZExtValue();
   }
 
   unsigned nullPos = (unsigned)SentinelAttr::DefaultNullPos;
   if (AL.getNumArgs() > 1) {
     Expr *E = AL.getArgAsExpr(1);
-    std::optional<llvm::APSInt> Idx = llvm::APSInt(32);
-    if (E->isTypeDependent() || !(Idx = E->getIntegerConstantExpr(S.Context))) {
+    llvm::APSInt Idx(32);
+    if (E->isTypeDependent() || !E->getIntegerConstantExpr(Idx, S.Context)) {
       S.Diag(AL.getLoc(), diag::err_attribute_argument_n_type)
           << AL << 2 << AANT_ArgumentIntegerConstant << E->getSourceRange();
       return;
     }
-    nullPos = Idx->getZExtValue();
+    nullPos = Idx.getZExtValue();
 
-    if ((Idx->isSigned() && Idx->isNegative()) || nullPos > 1) {
+    if ((Idx.isSigned() && Idx.isNegative()) || nullPos > 1) {
       // FIXME: This error message could be improved, it would be nice
       // to say what the bounds actually are.
       S.Diag(AL.getLoc(), diag::err_attribute_sentinel_not_zero_or_one)
@@ -3109,19 +3109,19 @@ static Expr *makeAttributeArgExpr(Sema &S, Expr *E, const Attribute &Attr,
   if (E->isValueDependent())
     return E;
 
-  std::optional<llvm::APSInt> I = llvm::APSInt(64);
-  if (!(I = E->getIntegerConstantExpr(S.Context))) {
+  llvm::APSInt I(64);
+  if (!E->getIntegerConstantExpr(I, S.Context)) {
     S.Diag(E->getExprLoc(), diag::err_attribute_argument_n_type)
         << &Attr << Idx << AANT_ArgumentIntegerConstant << E->getSourceRange();
     return nullptr;
   }
   // Make sure we can fit it in 32 bits.
-  if (!I->isIntN(32)) {
+  if (!I.isIntN(32)) {
     S.Diag(E->getExprLoc(), diag::err_ice_too_large)
-        << toString(*I, 10, false) << 32 << /* Unsigned */ 1;
+        << toString(I, 10, false) << 32 << /* Unsigned */ 1;
     return nullptr;
   }
-  if (*I < 0)
+  if (I < 0)
     S.Diag(E->getExprLoc(), diag::err_attribute_requires_positive_integer)
         << &Attr << /*non-negative*/ 1 << E->getSourceRange();
 

@@ -554,8 +554,9 @@ public:
       LangOptions::StrictFlexArraysLevelKind StrictFlexArraysLevel,
       bool IgnoreTemplateOrMacroSubstitution = false) const;
 
-  /// isIntegerConstantExpr - Return the value if this expression is a valid
-  /// integer constant expression.  If not a valid i-c-e, return std::nullopt.
+  /// getIntegerConstantExpr - If this expression is a valid integer constant
+  /// expression, store its value in \p Result and return true. Otherwise
+  /// return false and leave \p Result unchanged.
   ///
   /// Note: This does not perform the implicit conversions required by C++11
   /// [expr.const]p5.
@@ -563,9 +564,8 @@ public:
   /// If \p AllowRelaxedEval is \c true, this will allow certain constructs that
   /// are not valid per the specification.
   // FIXME: Add proper documentation about the constructs we allow.
-  std::optional<llvm::APSInt>
-  getIntegerConstantExpr(const ASTContext &Ctx,
-                         bool AllowRelaxedEval = false) const;
+  bool getIntegerConstantExpr(llvm::APSInt &Result, const ASTContext &Ctx,
+                              bool AllowRelaxedEval = false) const;
   bool isIntegerConstantExpr(const ASTContext &Ctx) const;
 
   /// isCXX98IntegralConstantExpr - Return true if this expression is an
