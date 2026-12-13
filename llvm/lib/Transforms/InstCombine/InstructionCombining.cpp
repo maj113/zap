@@ -1991,7 +1991,9 @@ Instruction *InstCombinerImpl::foldOpIntoPhi(Instruction &I, PHINode *PN,
     // Handle some cases that can't be fully simplified, but where we know that
     // the two instructions will fold into one.
     auto WillFold = [&]() {
-      if (!InVal->hasUseList() || !InVal->hasOneUser())
+      // Only the instructions below fold (checked first: InVal may be a
+      // constant).
+      if (!isa<CmpIntrinsic, ZExtInst>(InVal) || !InVal->hasOneUser())
         return false;
 
       // icmp of ucmp/scmp with constant will fold to icmp.
