@@ -96,8 +96,13 @@ template <> inline constexpr int IntegerDigits<bool> = 1;
 #define LLVM_STD_END                                                           \
   _GLIBCXX_END_NAMESPACE_VERSION                                               \
   }
-#define LLVM_STD_STRING_BEGIN _GLIBCXX_BEGIN_NAMESPACE_CXX11
-#define LLVM_STD_STRING_END _GLIBCXX_END_NAMESPACE_CXX11
+#if _GLIBCXX_USE_CXX11_ABI
+#define LLVM_STD_STRING_BEGIN inline namespace __cxx11 {
+#define LLVM_STD_STRING_END }
+#else
+#define LLVM_STD_STRING_BEGIN
+#define LLVM_STD_STRING_END
+#endif
 #define LLVM_STD_ERROR_CATEGORY_BEGIN inline namespace _V2 {
 #define LLVM_STD_ERROR_CATEGORY_END }
 #else
