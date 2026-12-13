@@ -1208,10 +1208,10 @@ public:
       return std::nullopt;
 
     const Expr *ObjArg = TheCall->getArg(*IndexOptional);
-    if (std::optional<uint64_t> ObjSize =
-            ObjArg->tryEvaluateObjectSize(S.getASTContext(), BOSType)) {
+    uint64_t ObjSize;
+    if (ObjArg->tryEvaluateObjectSize(ObjSize, S.getASTContext(), BOSType)) {
       // Get the object size in the target's size_t width.
-      return llvm::APSInt::getUnsigned(*ObjSize).extOrTrunc(SizeTypeWidth);
+      return llvm::APSInt::getUnsigned(ObjSize).extOrTrunc(SizeTypeWidth);
     }
     return std::nullopt;
   }
@@ -1240,10 +1240,10 @@ public:
 
     const Expr *ObjArg = TheCall->getArg(NewIndex);
 
-    if (std::optional<uint64_t> Result =
-            ObjArg->tryEvaluateStrLen(S.getASTContext())) {
+    uint64_t Result;
+    if (ObjArg->tryEvaluateStrLen(Result, S.getASTContext())) {
       // Add 1 for null byte.
-      return llvm::APSInt::getUnsigned(*Result + 1).extOrTrunc(SizeTypeWidth);
+      return llvm::APSInt::getUnsigned(Result + 1).extOrTrunc(SizeTypeWidth);
     }
     return std::nullopt;
   }

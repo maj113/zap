@@ -22994,21 +22994,27 @@ bool Expr::isPotentialConstantExprUnevaluated(Expr *E,
   return Diags.empty();
 }
 
-std::optional<uint64_t> Expr::tryEvaluateObjectSize(const ASTContext &Ctx,
-                                                    unsigned Type) const {
+bool Expr::tryEvaluateObjectSize(uint64_t &Size, const ASTContext &Ctx,
+                                 unsigned Type) const {
   if (!getType()->isPointerType())
-    return std::nullopt;
+    return false;
 
   Expr::EvalStatus Status;
+  std::optional<uint64_t> Result;
   if (Ctx.getLangOpts().EnableNewConstInterp) {
     interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
                                   /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().tryEvaluateObjectSize(Settings, this, Type,
-                                                        /*IsDynamic=*/false);
+    Result = Ctx.getInterpContext().tryEvaluateObjectSize(Settings, this, Type,
+                                                          /*IsDynamic=*/false);
+  } else {
+    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
+                  EvaluationMode::ConstantFold);
+    Result = tryEvaluateBuiltinObjectSize(this, Type, Info);
   }
-
-  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
-  return tryEvaluateBuiltinObjectSize(this, Type, Info);
+  if (!Result)
+    return false;
+  Size = *Result;
+  return true;
 }
 
 static std::optional<uint64_t>
@@ -23152,16 +23158,22 @@ bool Expr::EvaluateCharRangeAsString(APValue &Result,
                                        PtrExpression, Ctx, SProxy, Status);
 }
 
-std::optional<uint64_t> Expr::tryEvaluateStrLen(const ASTContext &Ctx) const {
+bool Expr::tryEvaluateStrLen(uint64_t &Length, const ASTContext &Ctx) const {
   Expr::EvalStatus Status;
-
+  std::optional<uint64_t> Result;
   if (Ctx.getLangOpts().EnableNewConstInterp) {
     interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
                                   /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().evaluateStrlen(Settings, this);
+    Result = Ctx.getInterpContext().evaluateStrlen(Settings, this);
+  } else {
+    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
+                  EvaluationMode::ConstantFold);
+    Result = EvaluateBuiltinStrLen(this, Info);
   }
-  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
-  return EvaluateBuiltinStrLen(this, Info);
+  if (!Result)
+    return false;
+  Length = *Result;
+  return true;
 }
 
 namespace {
