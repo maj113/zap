@@ -236,7 +236,6 @@ add_llvm_component_library(LLVMSupport
   TarWriter.cpp
   TextEncoding.cpp
   ThreadPool.cpp
-  TimeProfiler.cpp
   Timer.cpp
   ToolOutputFile.cpp
   Twine.cpp

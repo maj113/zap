@@ -26,7 +26,6 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/TimeProfiler.h"
 #include "llvm/Support/Timer.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -1103,17 +1102,9 @@ bool FPPassManager::runOnFunction(Function &F) {
     FunctionSize = F.getInstructionCount();
   }
 
-  // Store name outside of loop to avoid redundant calls.
-  const StringRef Name = F.getName();
-  llvm::TimeTraceScope FunctionScope("OptFunction", Name);
   for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
     FunctionPass *FP = getContainedPass(Index);
     bool LocalChanged = false;
-
-    // Call getPassName only when required. The call itself is fairly cheap, but
-    // still virtual and repeated calling adds unnecessary overhead.
-    llvm::TimeTraceScope PassScope(
-        "RunPass", [FP]() { return std::string(FP->getPassName()); });
 
     initializeAnalysisImpl(FP);
 
@@ -1197,8 +1188,6 @@ bool FPPassManager::doFinalization(Module &M) {
 /// the module, and if so, return true.
 bool
 MPPassManager::runOnModule(Module &M) {
-  llvm::TimeTraceScope TimeScope("OptModule", M.getName());
-
   bool Changed = false;
 
   // Initialize on-the-fly passes
