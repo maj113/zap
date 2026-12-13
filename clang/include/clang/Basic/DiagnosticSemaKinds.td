@@ -510,12 +510,6 @@ def warn_reserved_extern_symbol: Warning<
 def warn_deprecated_literal_operator_id: Warning<
   "identifier %0 preceded by whitespace in a literal operator declaration "
   "is deprecated">, InGroup<DeprecatedLiteralOperator>;
-def warn_reserved_module_name : Warning<
-  "%0 is a reserved name for a module">, InGroup<ReservedModuleIdentifier>;
-def warn_import_implementation_partition_unit_in_interface_unit : Warning<
-  "importing an implementation partition unit in a module interface is not recommended. "
-  "Names from %0 may not be reachable">,
-  InGroup<DiagGroup<"import-implementation-partition-unit-in-interface-unit">>;
 
 def warn_parameter_size: Warning<
   "%0 is a large (%1 bytes) pass-by-value argument; "
@@ -10471,30 +10465,8 @@ def err_target_unsupported_type
 } // end of OpenMP category
 
 let CategoryName = "Modules Issue" in {
-def err_module_decl_in_module_map_module : Error<
-  "'module' declaration found while building module from module map">;
-def err_module_decl_in_header_unit : Error<
-  "'module' declaration found while building header unit">;
-def err_module_interface_implementation_mismatch : Error<
-  "missing 'export' specifier in module declaration while "
-  "building module interface">;
-def err_current_module_name_mismatch : Error<
-  "module name '%0' specified on command line does not match name of module">;
-def err_module_redefinition : Error<
-  "redefinition of module '%0'">;
-def note_prev_module_definition : Note<"previously defined here">;
-def note_prev_module_definition_from_ast_file : Note<"module loaded from '%0'">;
-def err_module_not_defined : Error<
-  "definition of module '%0' is not available; use -fmodule-file= to specify "
-  "path to precompiled module interface">;
-def err_module_redeclaration : Error<
-  "translation unit contains multiple module declarations">;
-def note_prev_module_declaration : Note<"previous module declaration is here">;
 def err_module_declaration_missing : Error<
   "missing 'export module' declaration in module interface unit">;
-def err_module_declaration_missing_after_global_module_introducer : Error<
-  "missing 'module' declaration at end of global module fragment "
-  "introduced here">;
 def err_module_private_specialization : Error<
   "%select{template|partial|member}0 specialization cannot be "
   "declared __module_private__">;
@@ -10522,75 +10494,6 @@ def note_unreachable_entity : Note<
   "%select{declaration|definition|default argument declared|"
   "explicit specialization declared|partial specialization declared}0 here "
   "is not %select{visible|reachable|reachable|reachable|reachable|reachable}0">;
-def ext_module_import_in_extern_c : ExtWarn<
-  "import of C++ module '%0' appears within extern \"C\" language linkage "
-  "specification">, InGroup<DiagGroup<"module-import-in-extern-c">>;
-def err_module_import_not_at_top_level_fatal : Error<
-  "import of module '%0' appears within %1">, DefaultFatal;
-def ext_module_import_not_at_top_level_noop : ExtWarn<
-  "redundant #include of module '%0' appears within %1">, DefaultError,
-  InGroup<DiagGroup<"modules-import-nested-redundant">>;
-def note_module_import_not_at_top_level : Note<"%0 begins here">;
-def err_module_self_import : Error<
-  "import of module '%0' appears within same top-level module '%1'">;
-def err_module_self_import_cxx20 : Error<
-  "import of module '%0' appears within its own %select{interface|implementation}1">;
-def err_module_import_in_implementation : Error<
-  "@import of module '%0' in implementation of '%1'; use #import">;
-
-// C++ Modules
-def err_module_import_non_interface_nor_parition : Error<
-  "import of module '%0' imported non C++20 importable modules">;
-def err_module_decl_not_at_start : Error<
-  "module declaration must occur at the start of the translation unit">;
-def note_global_module_introducer_missing : Note<
-  "add 'module;' to the start of the file to introduce a "
-  "global module fragment">;
-def err_export_within_anonymous_namespace : Error<
-  "export declaration appears within anonymous namespace">;
-def note_anonymous_namespace : Note<"anonymous namespace begins here">;
-def note_export : Note<"export block begins here">;
-def err_export_within_export : Error<
-  "export declaration appears within another export declaration">;
-def err_export_anon_ns_internal : Error<
-  "anonymous namespaces cannot be exported">;
-def err_export_internal : Error<
-  "declaration of %0 with internal linkage cannot be exported">;
-def err_export_using_internal : Error<
-  "using declaration referring to %1 with %select{internal|module|unknown}0 "
-  "linkage cannot be exported">;
-def err_export_not_in_module_interface : Error<
-  "export declaration can only be used within a module interface">;
-def err_export_inline_not_defined : Error<
-  "inline function not defined%select{| before the private module fragment}0">;
-def err_export_partition_impl : Error<
-  "module partition implementations cannot be exported">;
-def err_export_in_private_module_fragment : Error<
-  "export declaration cannot be used in a private module fragment">;
-def note_private_module_fragment : Note<
-  "private module fragment begins here">;
-def err_private_module_fragment_not_module : Error<
-  "private module fragment declaration with no preceding module declaration">;
-def err_private_module_fragment_redefined : Error<
-  "private module fragment redefined">;
-def err_private_module_fragment_not_module_interface : Error<
-  "private module fragment in module implementation unit">;
-def note_not_module_interface_add_export : Note<
-  "add 'export' here if this is intended to be a module interface unit">;
-def err_invalid_module_name : Error<"%0 is an invalid name for a module">;
-def err_extern_def_in_header_unit : Error<
-  "non-inline external definitions are not permitted in C++ header units">;
-
-def warn_exposure : Warning <
-  "TU local entity %0 is exposed">,
-  InGroup<DiagGroup<"TU-local-entity-exposure">>;
-def warn_reference_tu_local_entity_in_other_tu : Warning <
-  "instantiation of %0 triggers reference to TU-local entity %1 from other TU '%2'">,
-  InGroup<DiagGroup<"reference-tu-local-entity-in-other-tu">>;
-
-def warn_experimental_header_unit : Warning<
-  "the implementation of header units is in an experimental phase">,
-  InGroup<DiagGroup<"experimental-header-units">>;
 
 def ext_equivalent_internal_linkage_decl_in_modules : ExtWarn<
   "ambiguous use of internal linkage declaration %0 defined in multiple modules">,

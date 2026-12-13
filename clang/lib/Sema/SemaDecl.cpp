@@ -1690,11 +1690,6 @@ bool Sema::CheckRedeclarationModuleOwnership(NamedDecl *New, NamedDecl *Old) {
     return false;
 
   if (NewM && OldM) {
-    // A module implementation unit has visibility of the decls in its
-    // implicitly imported interface.
-    if (NewM->isModuleImplementation() && OldM == ThePrimaryInterface)
-      return false;
-
     // Partitions are part of the module, but a partition could import another
     // module, so verify that the PMIs agree.
     if ((NewM->isModulePartition() || OldM->isModulePartition()) &&
@@ -4836,7 +4831,7 @@ void Sema::notePreviousDefinition(const NamedDecl *Old, SourceLocation New) {
     SourceLocation NewIncLoc = SrcMgr.getIncludeLoc(FNewDecLoc.first);
     bool EmittedDiag =
         noteFromModuleOrInclude(Old->getOwningModule(), OldIncLoc);
-    EmittedDiag |= noteFromModuleOrInclude(getCurrentModule(), NewIncLoc);
+    EmittedDiag |= noteFromModuleOrInclude(nullptr, NewIncLoc);
 
     // If the header has no guards, emit a note suggesting one.
     if (FOld && !HSI.isFileMultipleIncludeGuarded(*FOld))
@@ -9705,18 +9700,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       NewFD->setType(Context.getFunctionType(
           FPT->getReturnType(), FPT->getParamTypes(),
           FPT->getExtProtoInfo().withExceptionSpec(EST_BasicNoexcept)));
-
-    // C++20 [dcl.inline]/7
-    // If an inline function or variable that is attached to a named module
-    // is declared in a definition domain, it shall be defined in that
-    // domain.
-    // So, if the current declaration does not have a definition, we must
-    // check at the end of the TU (or when the PMF starts) to see that we
-    // have a definition at that point.
-    if (isInline && !D.isFunctionDefinition() && getLangOpts().CPlusPlus20 &&
-        NewFD->isInNamedModule()) {
-      PendingInlineFuncDecls.insert(NewFD);
-    }
   }
 
   // Filter out previous declarations that don't match the scope.
@@ -12932,24 +12915,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
       VDecl->setInvalidDecl();
   }
 
-  // C++ [module.import/6]
-  //   ...
-  //   A header unit shall not contain a definition of a non-inline function or
-  //   variable whose name has external linkage.
-  //
-  // We choose to allow weak & selectany definitions, as they are common in
-  // headers, and have semantics similar to inline definitions which are allowed
-  // in header units.
-  if (getLangOpts().CPlusPlusModules && currentModuleIsHeaderUnit() &&
-      !VDecl->isInvalidDecl() && VDecl->isThisDeclarationADefinition() &&
-      VDecl->getFormalLinkage() == Linkage::External && !VDecl->isInline() &&
-      !VDecl->isTemplated() && !isa<VarTemplateSpecializationDecl>(VDecl) &&
-      !VDecl->getInstantiatedFromStaticDataMember() &&
-      !(VDecl->hasAttr<SelectAnyAttr>() || VDecl->hasAttr<WeakAttr>())) {
-    Diag(VDecl->getLocation(), diag::err_extern_def_in_header_unit);
-    VDecl->setInvalidDecl();
-  }
-
   // If adding the initializer will turn this declaration into a definition,
   // and we already have a definition for this variable, diagnose or otherwise
   // handle the situation.
@@ -14006,13 +13971,8 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
   }
 
   // All the following checks are C++ only.
-  if (!getLangOpts().CPlusPlus) {
-    // If this variable must be emitted, add it as an initializer for the
-    // current module.
-    if (Context.DeclMustBeEmitted(var) && !ModuleScopes.empty())
-      Context.addModuleInitializer(ModuleScopes.back().Module, var);
+  if (!getLangOpts().CPlusPlus)
     return;
-  }
 
   DiagnoseUniqueObjectDuplication(var);
 
@@ -14020,19 +13980,6 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
   if (!type->isDependentType())
     if (auto *RD = baseType->getAsCXXRecordDecl())
       FinalizeVarWithDestructor(var, RD);
-
-  // If this variable must be emitted, add it as an initializer for the current
-  // module. For named modules, discardable inline variables may be deferred
-  // until they are odr-used. Non-inline variables that must be emitted,
-  // including those with side-effecting initialization, must still be emitted
-  // even if they have internal linkage.
-  if (Context.DeclMustBeEmitted(var) && !ModuleScopes.empty()) {
-    GVALinkage Linkage = Context.GetGVALinkageForVariable(var);
-    if (ModuleScopes.back().Module->isHeaderLikeModule() ||
-        !isDiscardableGVALinkage(Linkage) ||
-        (Linkage == GVA_Internal && !var->isInline()))
-      Context.addModuleInitializer(ModuleScopes.back().Module, var);
-  }
 
   // Build the bindings if this is a structured binding declaration.
   if (auto *DD = dyn_cast<DecompositionDecl>(var))
@@ -15136,29 +15083,6 @@ Decl *Sema::ActOnStartOfFunctionDef(Scope *FnBodyScope, Decl *D,
 
       PushOnScopeChains(Param, FnBodyScope);
     }
-  }
-
-  // C++ [module.import/6]
-  //   ...
-  //   A header unit shall not contain a definition of a non-inline function or
-  //   variable whose name has external linkage.
-  //
-  // Deleted and Defaulted functions are implicitly inline (but the
-  // inline state is not set at this point, so check the BodyKind explicitly).
-  // We choose to allow weak & selectany definitions, as they are common in
-  // headers, and have semantics similar to inline definitions which are allowed
-  // in header units.
-  // FIXME: Consider an alternate location for the test where the inlined()
-  // state is complete.
-  if (getLangOpts().CPlusPlusModules && currentModuleIsHeaderUnit() &&
-      !FD->isInvalidDecl() && !FD->isInlined() &&
-      BodyKind != FnBodyKind::Delete && BodyKind != FnBodyKind::Default &&
-      FD->getFormalLinkage() == Linkage::External && !FD->isTemplated() &&
-      !FD->isTemplateInstantiation() &&
-      !(FD->hasAttr<SelectAnyAttr>() || FD->hasAttr<WeakAttr>())) {
-    assert(FD->isThisDeclarationADefinition());
-    Diag(FD->getLocation(), diag::err_extern_def_in_header_unit);
-    FD->setInvalidDecl();
   }
 
   // Ensure that the function's exception specification is instantiated.
@@ -17100,7 +17024,7 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
             } else if (TUK == TagUseKind::Reference &&
                        (PrevTagDecl->getFriendObjectKind() ==
                             Decl::FOK_Undeclared ||
-                        PrevDecl->getOwningModule() != getCurrentModule()) &&
+                        PrevDecl->getOwningModule()) &&
                        SS.isEmpty()) {
               // This declaration is a reference to an existing entity, but
               // has different visibility from that entity: it either makes
@@ -17650,17 +17574,8 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
       RD->completeDefinition();
   }
 
-  if (auto *RD = dyn_cast<CXXRecordDecl>(Tag)) {
+  if (isa<CXXRecordDecl>(Tag))
     FieldCollector->FinishClass();
-    // If we're defining a dynamic class in a module interface unit, we always
-    // need to produce the vtable for it, even if the vtable is not used in the
-    // current TU.
-    //
-    // The case where the current class is not dynamic is handled in
-    // MarkVTableUsed.
-    if (getCurrentModule() && getCurrentModule()->isInterfaceOrPartition())
-      MarkVTableUsed(RD->getLocation(), RD, /*DefinitionRequired=*/true);
-  }
 
   // Exit this scope of this tag's definition.
   PopDeclContext();
@@ -19570,13 +19485,6 @@ bool Sema::isRedefinitionAllowedFor(NamedDecl *D,
                                     SourceLocation NewDefinitionLoc,
                                     NamedDecl **Suggested, bool &Visible) {
   Visible = hasVisibleDefinition(D, Suggested);
-  // Accoding to [basic.def.odr]p16, it is not allowed to have duplicated definition
-  // for declaratins which is attached to named modules.
-  // We only did this if the current module is named module as we have better
-  // diagnostics for declarations in global module and named modules.
-  if (getCurrentModule() && getCurrentModule()->isNamedModule() &&
-      D->isInNamedModule())
-    return false;
   // The redefinition of D in the **current** TU is allowed if D is invisible or
   // D is defined in the global module of other module units or D is defined in
   // the same header in a different module.

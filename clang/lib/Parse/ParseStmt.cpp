@@ -1107,8 +1107,7 @@ StmtResult Parser::ParseCompoundStatementBody(bool isStmtExpr) {
       (isStmtExpr ? ParsedStmtContext::InStmtExpr : ParsedStmtContext());
 
   bool LastIsError = false;
-  while (!tryParseMisplacedModuleImport() && Tok.isNot(tok::r_brace) &&
-         Tok.isNot(tok::eof)) {
+  while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
     if (Tok.is(tok::annot_pragma_unused)) {
       HandlePragmaUnused();
       continue;

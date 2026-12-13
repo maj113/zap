@@ -389,7 +389,7 @@ StmtResult Parser::ParseMicrosoftAsmStatement(SourceLocation AsmLoc) {
   SourceLocation TokLoc = Tok.getLocation();
   do {
     // If we hit EOF, we're done, period.
-    if (isEofOrEom())
+    if (Tok.is(tok::eof))
       break;
 
     if (!InAsmComment && Tok.is(tok::l_brace)) {

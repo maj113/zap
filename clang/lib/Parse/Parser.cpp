@@ -322,14 +322,6 @@ bool Parser::SkipUntil(ArrayRef<tok::TokenKind> Toks, SkipUntilFlags Flags) {
       // Ran out of tokens.
       return false;
 
-    case tok::annot_module_begin:
-    case tok::annot_module_end:
-    case tok::annot_module_include:
-      // Stop before we change submodules. They generally indicate a "good"
-      // place to pick up parsing again (except in the special case where
-      // we're trying to skip to EOF).
-      return false;
-
     case tok::l_paren:
       // Recursively skip properly-nested parens.
       ConsumeParen();
@@ -516,14 +508,10 @@ void Parser::DestroyTemplateIds() {
   TemplateIds.clear();
 }
 
-bool Parser::ParseFirstTopLevelDecl(DeclGroupPtrTy &Result,
-                                    Sema::ModuleImportState &ImportState) {
+bool Parser::ParseFirstTopLevelDecl(DeclGroupPtrTy &Result) {
   Actions.ActOnStartOfTranslationUnit();
 
-  // For C++20 modules, a module decl must be the first in the TU.  We also
-  // need to track module imports.
-  ImportState = Sema::ModuleImportState::FirstDecl;
-  bool NoTopLevelDecls = ParseTopLevelDecl(Result, ImportState);
+  bool NoTopLevelDecls = ParseTopLevelDecl(Result);
 
   // C11 6.9p1 says translation units must have at least one top-level
   // declaration. C++ doesn't have this restriction. We also don't want to
@@ -537,70 +525,13 @@ bool Parser::ParseFirstTopLevelDecl(DeclGroupPtrTy &Result,
   return NoTopLevelDecls;
 }
 
-bool Parser::ParseTopLevelDecl(DeclGroupPtrTy &Result,
-                               Sema::ModuleImportState &ImportState) {
+bool Parser::ParseTopLevelDecl(DeclGroupPtrTy &Result) {
   DestroyTemplateIdAnnotationsRAIIObj CleanupRAII(*this);
 
   Result = nullptr;
   switch (Tok.getKind()) {
   case tok::annot_pragma_unused:
     HandlePragmaUnused();
-    return false;
-
-  case tok::kw_export:
-    switch (NextToken().getKind()) {
-    case tok::kw_module:
-      goto module_decl;
-    case tok::kw_import:
-      goto import_decl;
-    default:
-      break;
-    }
-    break;
-
-  case tok::kw_module:
-  module_decl:
-    Result = ParseModuleDecl(ImportState);
-    return false;
-
-  case tok::kw_import:
-  import_decl: {
-    Decl *ImportDecl = ParseModuleImport(ImportState);
-    Result = Actions.ConvertDeclToDeclGroup(ImportDecl);
-    return false;
-  }
-
-  case tok::annot_module_include: {
-    auto Loc = Tok.getLocation();
-    Module *Mod = reinterpret_cast<Module *>(Tok.getAnnotationValue());
-    // FIXME: We need a better way to disambiguate C++ clang modules and
-    // standard C++ modules.
-    if (!getLangOpts().CPlusPlusModules || !Mod->isHeaderUnit())
-      Actions.ActOnAnnotModuleInclude(Loc, Mod);
-    else {
-      DeclResult Import =
-          Actions.ActOnModuleImport(Loc, SourceLocation(), Loc, Mod);
-      Decl *ImportDecl = Import.isInvalid() ? nullptr : Import.get();
-      Result = Actions.ConvertDeclToDeclGroup(ImportDecl);
-    }
-    ConsumeAnnotationToken();
-    return false;
-  }
-
-  case tok::annot_module_begin:
-    Actions.ActOnAnnotModuleBegin(
-        Tok.getLocation(),
-        reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-    ConsumeAnnotationToken();
-    ImportState = Sema::ModuleImportState::NotACXX20Module;
-    return false;
-
-  case tok::annot_module_end:
-    Actions.ActOnAnnotModuleEnd(
-        Tok.getLocation(),
-        reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-    ConsumeAnnotationToken();
-    ImportState = Sema::ModuleImportState::NotACXX20Module;
     return false;
 
   case tok::eof:
@@ -634,20 +565,6 @@ bool Parser::ParseTopLevelDecl(DeclGroupPtrTy &Result,
     ;
 
   Result = ParseExternalDeclaration(DeclAttrs, DeclSpecAttrs);
-  // An empty Result might mean a line with ';' or some parsing error, ignore
-  // it.
-  if (Result) {
-    if (ImportState == Sema::ModuleImportState::FirstDecl)
-      // First decl was not modular.
-      ImportState = Sema::ModuleImportState::NotACXX20Module;
-    else if (ImportState == Sema::ModuleImportState::ImportAllowed)
-      // Non-imports disallow further imports.
-      ImportState = Sema::ModuleImportState::ImportFinished;
-    else if (ImportState ==
-             Sema::ModuleImportState::PrivateFragmentImportAllowed)
-      // Non-imports disallow further imports.
-      ImportState = Sema::ModuleImportState::PrivateFragmentImportFinished;
-  }
   return false;
 }
 
@@ -764,25 +681,8 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
     Diag(Tok, diag::err_expected_external_declaration);
     ConsumeToken();
     return nullptr;
-  case tok::kw_import: {
-    Sema::ModuleImportState IS = Sema::ModuleImportState::NotACXX20Module;
-    if (getLangOpts().CPlusPlusModules) {
-      Diag(Tok, diag::err_unexpected_module_or_import_decl)
-          << /*IsImport*/ true;
-      SkipUntil(tok::semi);
-      return nullptr;
-    }
-    SingleDecl = ParseModuleImport(IS);
-  } break;
-  case tok::kw_export:
-    if (getLangOpts().CPlusPlusModules) {
-      ProhibitAttributes(Attrs);
-      SingleDecl = ParseExportDeclaration();
-      break;
-    }
-    // This must be 'export template'. Parse it so we can diagnose our lack
-    // of support.
-    [[fallthrough]];
+  case tok::kw_export: // 'export template': parse it to diagnose our lack of
+                       // support.
   case tok::kw_using:
   case tok::kw_namespace:
   case tok::kw_typedef:
@@ -849,11 +749,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
   case tok::kw___if_exists:
   case tok::kw___if_not_exists:
     ParseMicrosoftIfExistsExternalDeclaration();
-    return nullptr;
-
-  case tok::kw_module:
-    Diag(Tok, diag::err_unexpected_module_or_import_decl) << /*IsImport*/ false;
-    SkipUntil(tok::semi);
     return nullptr;
 
   default:
@@ -1995,7 +1890,7 @@ void Parser::ParseMicrosoftIfExistsExternalDeclaration() {
 
   // Parse the declarations.
   // FIXME: Support module import within __if_exists?
-  while (Tok.isNot(tok::r_brace) && !isEofOrEom()) {
+  while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
     ParsedAttributes Attrs(AttrFactory);
     MaybeParseCXX11Attributes(Attrs);
     ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
@@ -2004,294 +1899,6 @@ void Parser::ParseMicrosoftIfExistsExternalDeclaration() {
       Actions.getASTConsumer().HandleTopLevelDecl(Result.get());
   }
   Braces.consumeClose();
-}
-
-Parser::DeclGroupPtrTy
-Parser::ParseModuleDecl(Sema::ModuleImportState &ImportState) {
-  Token Introducer = Tok;
-  SourceLocation StartLoc = Introducer.getLocation();
-
-  Sema::ModuleDeclKind MDK = TryConsumeToken(tok::kw_export)
-                                 ? Sema::ModuleDeclKind::Interface
-                                 : Sema::ModuleDeclKind::Implementation;
-
-  assert(Tok.is(tok::kw_module) && "not a module declaration");
-
-  SourceLocation ModuleLoc = ConsumeToken();
-
-  // Attributes appear after the module name, not before.
-  // FIXME: Suggest moving the attributes later with a fixit.
-  DiagnoseAndSkipCXX11Attributes();
-
-  // Parse a global-module-fragment, if present.
-  if (getLangOpts().CPlusPlusModules && Tok.is(tok::semi)) {
-    SourceLocation SemiLoc = ConsumeToken();
-    if (ImportState != Sema::ModuleImportState::FirstDecl ||
-        Introducer.hasSeenNoTrivialPPDirective()) {
-      Diag(StartLoc, diag::err_global_module_introducer_not_at_start)
-          << SourceRange(StartLoc, SemiLoc);
-      return nullptr;
-    }
-    if (MDK == Sema::ModuleDeclKind::Interface) {
-      Diag(StartLoc, diag::err_module_fragment_exported)
-        << /*global*/0 << FixItHint::CreateRemoval(StartLoc);
-    }
-    ImportState = Sema::ModuleImportState::GlobalFragment;
-    return Actions.ActOnGlobalModuleFragmentDecl(ModuleLoc);
-  }
-
-  // Parse a private-module-fragment, if present.
-  if (getLangOpts().CPlusPlusModules && Tok.is(tok::colon) &&
-      NextToken().is(tok::kw_private)) {
-    if (MDK == Sema::ModuleDeclKind::Interface) {
-      Diag(StartLoc, diag::err_module_fragment_exported)
-        << /*private*/1 << FixItHint::CreateRemoval(StartLoc);
-    }
-    ConsumeToken();
-    SourceLocation PrivateLoc = ConsumeToken();
-    DiagnoseAndSkipCXX11Attributes();
-    ExpectAndConsumeSemi(diag::err_private_module_fragment_expected_semi);
-    auto Result = Actions.ActOnPrivateModuleFragmentDecl(ModuleLoc, PrivateLoc);
-    if (Result) {
-      ImportState =
-          ImportState == Sema::ModuleImportState::ImportAllowed
-              ? Sema::ModuleImportState::PrivateFragmentImportAllowed
-              : Sema::ModuleImportState::PrivateFragmentImportFinished;
-    }
-    return nullptr;
-  }
-  SmallVector<IdentifierLoc, 2> Path;
-  if (ParseModuleName(ModuleLoc, Path, /*IsImport*/ false))
-    return nullptr;
-
-  // Parse the optional module-partition.
-  SmallVector<IdentifierLoc, 2> Partition;
-  if (Tok.is(tok::colon)) {
-    SourceLocation ColonLoc = ConsumeToken();
-    if (!getLangOpts().CPlusPlusModules)
-      Diag(ColonLoc, diag::err_unsupported_module_partition)
-          << SourceRange(ColonLoc, Partition.back().getLoc());
-    // Recover by ignoring the partition name.
-    else if (ParseModuleName(ModuleLoc, Partition, /*IsImport*/ false))
-      return nullptr;
-  }
-
-  if (Tok.isNoneOf(tok::semi, tok::l_square, tok::eof)) {
-    Diag(Tok, diag::err_unexpected_tok_after_module_name)
-        << PP.getSpelling(Tok);
-    SkipUntil(tok::semi, SkipUntilFlags::StopBeforeMatch);
-  }
-
-  // We don't support any module attributes yet; just parse them and diagnose.
-  ParsedAttributes Attrs(AttrFactory);
-  MaybeParseCXX11Attributes(Attrs);
-  ProhibitCXX11Attributes(Attrs, diag::err_attribute_not_module_attr,
-                          diag::err_keyword_not_module_attr,
-                          /*DiagnoseEmptyAttrs=*/false,
-                          /*WarnOnUnknownAttrs=*/true);
-
-  if (ExpectAndConsumeSemi(diag::err_expected_semi_after_module_or_import,
-                           tok::getKeywordSpelling(tok::kw_module)))
-    SkipUntil(tok::semi);
-
-  return Actions.ActOnModuleDecl(StartLoc, ModuleLoc, MDK, Path, Partition,
-                                 ImportState,
-                                 Introducer.hasSeenNoTrivialPPDirective());
-}
-
-Decl *Parser::ParseModuleImport(Sema::ModuleImportState &ImportState) {
-  SourceLocation StartLoc = Tok.getLocation();
-
-  SourceLocation ExportLoc;
-  TryConsumeToken(tok::kw_export, ExportLoc);
-
-  assert(Tok.is(tok::kw_import) && "Improper start to module import");
-  SourceLocation ImportLoc = ConsumeToken();
-
-  // For C++20 modules, we can have "name" or ":Partition name" as valid input.
-  SmallVector<IdentifierLoc, 2> Path;
-  bool IsPartition = false;
-  Module *HeaderUnit = nullptr;
-  if (Tok.is(tok::header_name)) {
-    // This is a header import that the preprocessor decided we should skip
-    // because it was malformed in some way. Parse and ignore it; it's already
-    // been diagnosed.
-    ConsumeToken();
-  } else if (Tok.is(tok::annot_header_unit)) {
-    // This is a header import that the preprocessor mapped to a module import.
-    HeaderUnit = reinterpret_cast<Module *>(Tok.getAnnotationValue());
-    ConsumeAnnotationToken();
-  } else if (Tok.is(tok::colon)) {
-    SourceLocation ColonLoc = ConsumeToken();
-    if (!getLangOpts().CPlusPlusModules)
-      Diag(ColonLoc, diag::err_unsupported_module_partition)
-          << SourceRange(ColonLoc, Path.back().getLoc());
-    // Recover by leaving partition empty.
-    else if (ParseModuleName(ColonLoc, Path, /*IsImport=*/true))
-      return nullptr;
-    else
-      IsPartition = true;
-  } else {
-    if (ParseModuleName(ImportLoc, Path, /*IsImport=*/true))
-      return nullptr;
-  }
-
-  ParsedAttributes Attrs(AttrFactory);
-  MaybeParseCXX11Attributes(Attrs);
-  // We don't support any module import attributes yet.
-  ProhibitCXX11Attributes(Attrs, diag::err_attribute_not_import_attr,
-                          diag::err_keyword_not_import_attr,
-                          /*DiagnoseEmptyAttrs=*/false,
-                          /*WarnOnUnknownAttrs=*/true);
-
-  // Clang modules can inject token streams while loading, so a fatal loader
-  // failure must stop parsing. C++20 named module imports are ordinary
-  // declarations, and a prior failed import should not hide later diagnostics.
-  bool IsCXX20NamedModuleImport =
-      getLangOpts().CPlusPlusModules && !Path.empty();
-
-  if (PP.hadModuleLoaderFatalFailure() && !IsCXX20NamedModuleImport) {
-    // With a fatal failure in the module loader, we abort parsing.
-    cutOffParsing();
-    return nullptr;
-  }
-
-  // Diagnose mis-imports.
-  bool SeenError = true;
-  switch (ImportState) {
-  case Sema::ModuleImportState::ImportAllowed:
-    SeenError = false;
-    break;
-  case Sema::ModuleImportState::FirstDecl:
-    // If we found an import decl as the first declaration, we must be not in
-    // a C++20 module unit or we are in an invalid state.
-    ImportState = Sema::ModuleImportState::NotACXX20Module;
-    [[fallthrough]];
-  case Sema::ModuleImportState::NotACXX20Module:
-    // We can only import a partition within a module purview.
-    if (IsPartition)
-      Diag(ImportLoc, diag::err_partition_import_outside_module);
-    else
-      SeenError = false;
-    break;
-  case Sema::ModuleImportState::GlobalFragment:
-  case Sema::ModuleImportState::PrivateFragmentImportAllowed:
-    // We can only have pre-processor directives in the global module fragment
-    // which allows pp-import, but not of a partition (since the global module
-    // does not have partitions).
-    // We cannot import a partition into a private module fragment, since
-    // [module.private.frag]/1 disallows private module fragments in a multi-
-    // TU module.
-    if (IsPartition || (HeaderUnit && HeaderUnit->Kind !=
-                                          Module::ModuleKind::ModuleHeaderUnit))
-      Diag(ImportLoc, diag::err_import_in_wrong_fragment)
-          << IsPartition
-          << (ImportState == Sema::ModuleImportState::GlobalFragment ? 0 : 1);
-    else
-      SeenError = false;
-    break;
-  case Sema::ModuleImportState::ImportFinished:
-  case Sema::ModuleImportState::PrivateFragmentImportFinished:
-    if (getLangOpts().CPlusPlusModules)
-      Diag(ImportLoc, diag::err_import_not_allowed_here);
-    else
-      SeenError = false;
-    break;
-  }
-
-  // FIXME: If the previous token is tok::header_name like the following:
-  //
-  //  import <%%>
-  //
-  // The diagnostic location is incorrect.
-  //
-  //  <source file>:1:10: error: import directive must end with a ';'
-  //   1 | import <%%>
-  //     |          ^
-  //     |          ;
-  bool LexedSemi = false;
-  if (getLangOpts().CPlusPlusModules)
-    LexedSemi =
-        !ExpectAndConsumeSemi(diag::err_expected_semi_after_module_or_import,
-                              tok::getKeywordSpelling(tok::kw_import));
-  else
-    LexedSemi = !ExpectAndConsumeSemi(diag::err_module_expected_semi);
-
-  if (!LexedSemi)
-    SkipUntil(tok::semi);
-
-  if (SeenError)
-    return nullptr;
-
-  DeclResult Import;
-  if (HeaderUnit)
-    Import =
-        Actions.ActOnModuleImport(StartLoc, ExportLoc, ImportLoc, HeaderUnit);
-  else if (!Path.empty())
-    Import = Actions.ActOnModuleImport(StartLoc, ExportLoc, ImportLoc, Path,
-                                       IsPartition);
-  if (Import.isInvalid())
-    return nullptr;
-
-  return Import.get();
-}
-
-bool Parser::ParseModuleName(SourceLocation UseLoc,
-                             SmallVectorImpl<IdentifierLoc> &Path,
-                             bool IsImport) {
-  if (Tok.isNot(tok::annot_module_name)) {
-    SkipUntil(tok::semi);
-    return true;
-  }
-  ModuleNameLoc *NameLoc =
-      static_cast<ModuleNameLoc *>(Tok.getAnnotationValue());
-  Path.assign(NameLoc->getModuleIdPath().begin(),
-              NameLoc->getModuleIdPath().end());
-  ConsumeAnnotationToken();
-  return false;
-}
-
-bool Parser::parseMisplacedModuleImport() {
-  while (true) {
-    switch (Tok.getKind()) {
-    case tok::annot_module_end:
-      // If we recovered from a misplaced module begin, we expect to hit a
-      // misplaced module end too. Stay in the current context when this
-      // happens.
-      if (MisplacedModuleBeginCount) {
-        --MisplacedModuleBeginCount;
-        Actions.ActOnAnnotModuleEnd(
-            Tok.getLocation(),
-            reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-        ConsumeAnnotationToken();
-        continue;
-      }
-      // Inform caller that recovery failed, the error must be handled at upper
-      // level. This will generate the desired "missing '}' at end of module"
-      // diagnostics on the way out.
-      return true;
-    case tok::annot_module_begin:
-      // Recover by entering the module (Sema will diagnose).
-      Actions.ActOnAnnotModuleBegin(
-          Tok.getLocation(),
-          reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-      ConsumeAnnotationToken();
-      ++MisplacedModuleBeginCount;
-      continue;
-    case tok::annot_module_include:
-      // Module import found where it should not be, for instance, inside a
-      // namespace. Recover by importing the module.
-      Actions.ActOnAnnotModuleInclude(
-          Tok.getLocation(),
-          reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-      ConsumeAnnotationToken();
-      // If there is another module import, process it.
-      continue;
-    default:
-      return false;
-    }
-  }
-  return false;
 }
 
 void Parser::diagnoseUseOfC11Keyword(const Token &Tok) {
@@ -2330,10 +1937,7 @@ bool BalancedDelimiterTracker::expectAndConsume(unsigned DiagID,
 bool BalancedDelimiterTracker::diagnoseMissingClose() {
   assert(!P.Tok.is(Close) && "Should have consumed closing delimiter");
 
-  if (P.Tok.is(tok::annot_module_end))
-    P.Diag(P.Tok, diag::err_missing_before_module_end) << Close;
-  else
-    P.Diag(P.Tok, diag::err_expected) << Close;
+  P.Diag(P.Tok, diag::err_expected) << Close;
   P.Diag(LOpen, diag::note_matching) << Kind;
 
   // If we're not already at some kind of closing bracket, skip to our closing

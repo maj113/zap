@@ -5161,8 +5161,6 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
 
     inferLifetimeBoundAttribute(Function);
 
-    checkReferenceToTULocalFromOtherTU(Function, PointOfInstantiation);
-
     if (PatternDecl->isDependentContext())
       PerformDependentDiagnostics(PatternDecl, TemplateArgs);
 

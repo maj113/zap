@@ -34,7 +34,6 @@
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
-#include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/LexDiagnostic.h"
@@ -43,7 +42,6 @@
 #include "clang/Lex/MacroArgs.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/ModuleLoader.h"
-#include "clang/Lex/NoTrivialPPDirectiveTracer.h"
 #include "clang/Lex/Pragma.h"
 #include "clang/Lex/PreprocessorLexer.h"
 #include "clang/Lex/PreprocessorOptions.h"
@@ -119,8 +117,6 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
 
   // We haven't read anything from the external source.
   ReadMacrosFromExternalSource = false;
-
-  LastExportKeyword.startToken();
 
   BuiltinInfo = std::make_unique<Builtin::Context>();
 
@@ -403,11 +399,6 @@ void Preprocessor::EnterMainSourceFile() {
   assert(NumEnteredSourceFiles == 0 && "Cannot reenter the main file!");
   FileID MainFileID = SourceMgr.getMainFileID();
 
-  // Whether and how the main file starts a C++20 module unit. Implicit inputs
-  // are placed in its existing global module fragment, or in a synthesized one
-  // for a named module without a GMF.
-  ModuleUnitKind MainFileModuleUnitKind = ModuleUnitKind::NotModuleUnit;
-
   // If MainFileID is loaded it means we loaded an AST file, no need to enter
   // a main file.
   if (!SourceMgr.isLoadedFileID(MainFileID)) {
@@ -424,59 +415,6 @@ void Preprocessor::EnterMainSourceFile() {
     // #imported, it won't be re-entered.
     if (OptionalFileEntryRef FE = SourceMgr.getFileEntryRefForID(MainFileID))
       markIncluded(*FE);
-
-    // Record the first PP token in the main file. This is used to generate
-    // better diagnostics for C++ modules.
-    //
-    // // This is a comment.
-    // #define FOO int  // note: add 'module;' to the start of the file
-    // ^ FirstPPToken   //       to introduce a global module fragment.
-    //
-    // export module M; // error: module declaration must occur
-    //                  //        at the start of the translation unit.
-    if (getLangOpts().CPlusPlusModules) {
-      std::optional<StringRef> Input =
-          getSourceManager().getBufferDataOrNone(MainFileID);
-      if (!isPreprocessedModuleFile() && Input)
-        MainFileIsPreprocessedModuleFile =
-            clang::isPreprocessedModuleFile(*Input);
-      if (Input && !MainFileIsPreprocessedModuleFile && hasDeferredGMFInputs())
-        MainFileModuleUnitKind = scanInputForCXX20ModuleUnit(*Input);
-      auto Tracer = std::make_unique<NoTrivialPPDirectiveTracer>(*this);
-      DirTracer = Tracer.get();
-      addPPCallbacks(std::move(Tracer));
-      std::optional<Token> FirstPPTok = CurLexer->peekNextPPToken();
-      if (FirstPPTok)
-        FirstPPTokenLoc = FirstPPTok->getLocation();
-    }
-  }
-
-  // Preserve the historical placement in the predefines buffer for ordinary
-  // translation units. A module unit opening with `module;` leaves the inputs
-  // deferred until the introducer has been lexed. For a named module without a
-  // GMF, synthesize the introducer before the main file and use the same
-  // deferred-input path.
-  if (hasDeferredGMFInputs()) {
-    if (PredefinesWereReplaced) {
-      // Loading an implicit PCH replaces Predefines with the directives
-      // suggested by ASTReader. For a module unit, those are the only implicit
-      // inputs that still need to be processed in the GMF.
-      if (MainFileModuleUnitKind != ModuleUnitKind::NotModuleUnit) {
-        DeferredGMFInputs = std::move(Predefines);
-        Predefines.clear();
-      }
-    } else if (MainFileModuleUnitKind == ModuleUnitKind::NotModuleUnit) {
-      // Preserve the historical predefines ordering for an ordinary
-      // translation unit.
-      Predefines += DeferredGMFInputs;
-    }
-    if (MainFileModuleUnitKind ==
-        ModuleUnitKind::NamedModuleWithoutGlobalModuleFragment) {
-      Predefines += "# 1 \"<implicit-global-module-fragment>\" 1\nmodule;\n";
-      HasSynthesizedGMF = true;
-    } else if (MainFileModuleUnitKind == ModuleUnitKind::NotModuleUnit) {
-      DeferredGMFInputs.clear();
-    }
   }
 
   // Preprocess Predefines to populate the initial preprocessor state.
@@ -489,20 +427,6 @@ void Preprocessor::EnterMainSourceFile() {
 
   // Start parsing the predefines.
   EnterSourceFile(FID, nullptr, SourceLocation());
-}
-
-void Preprocessor::EnterDeferredGMFInputs(SourceLocation IncludeLoc) {
-  if (!hasDeferredGMFInputs())
-    return;
-  // Synthesize the implicit input directives and enter them inside the global
-  // module fragment. Attribute the buffer to IncludeLoc so it is ordered within
-  // the translation unit.
-  std::unique_ptr<llvm::MemoryBuffer> MB = llvm::MemoryBuffer::getMemBufferCopy(
-      DeferredGMFInputs, "<gmf-command-line-inputs>");
-  DeferredGMFInputs.clear();
-  DeferredGMFInputsFileID =
-      SourceMgr.createFileID(std::move(MB), SrcMgr::C_User, 0, 0, IncludeLoc);
-  EnterSourceFile(DeferredGMFInputsFileID, nullptr, IncludeLoc);
 }
 
 void Preprocessor::EndSourceFile() {
@@ -659,17 +583,6 @@ bool Preprocessor::HandleIdentifier(Token &Identifier) {
   if (II.isExtensionToken() && !DisableMacroExpansion)
     Diag(Identifier, diag::ext_token_used);
 
-  // Handle module contextual keywords.
-  if (getLangOpts().CPlusPlusModules && CurLexer &&
-      !CurLexer->isLexingRawMode() && !CurLexer->isPragmaLexer() &&
-      !CurLexer->ParsingPreprocessorDirective &&
-      Identifier.isModuleContextualKeyword() &&
-      HandleModuleContextualKeyword(Identifier)) {
-    HandleDirective(Identifier);
-    // With a fatal failure in the module loader, we abort parsing.
-    return hadModuleLoaderFatalFailure();
-  }
-
   return true;
 }
 
@@ -683,97 +596,11 @@ void Preprocessor::Lex(Token &Result) {
   if (Result.is(tok::unknown) && TheModuleLoader.HadFatalFailure)
     return;
 
-
-  // Update StdCXXImportSeqState to track our position within a C++20 import-seq
-  // if this token is being produced as a result of phase 4 of translation.
-  // Update TrackGMFState to decide if we are currently in a Global Module
-  // Fragment. GMF state updates should precede StdCXXImportSeq ones, since GMF state
-  // depends on the prevailing StdCXXImportSeq state in two cases.
-  if (getLangOpts().CPlusPlusModules && LexLevel == 1 &&
-      !Result.getFlag(Token::IsReinjected)) {
-    switch (Result.getKind()) {
-    case tok::l_paren: case tok::l_square: case tok::l_brace:
-      StdCXXImportSeqState.handleOpenBracket();
-      break;
-    case tok::r_paren: case tok::r_square:
-      StdCXXImportSeqState.handleCloseBracket();
-      break;
-    case tok::r_brace:
-      StdCXXImportSeqState.handleCloseBrace();
-      break;
-#define PRAGMA_ANNOTATION(X) case tok::annot_##X:
-// For `#pragma ...` mimic ';'.
-#include "clang/Basic/TokenKinds.def"
-#undef PRAGMA_ANNOTATION
-    // This token is injected to represent the translation of '#include "a.h"'
-    // into "import a.h;". Mimic the notional ';'.
-    case tok::annot_module_include:
-    case tok::semi:
-      TrackGMFState.handleSemi();
-      StdCXXImportSeqState.handleSemi();
-      ModuleDeclState.handleSemi();
-      break;
-    case tok::eof:
-      if (getLangOpts().IncrementalExtensions) {
-        TrackGMFState.handleSemi();
-        StdCXXImportSeqState.handleSemi();
-        ModuleDeclState.handleSemi();
-      } else {
-        TrackGMFState.handleMisc();
-        StdCXXImportSeqState.handleMisc();
-        ModuleDeclState.handleMisc();
-      }
-      break;
-    case tok::header_name:
-    case tok::annot_header_unit:
-      StdCXXImportSeqState.handleHeaderName();
-      break;
-    case tok::kw_export:
-      if (hasSeenNoTrivialPPDirective())
-        Result.setFlag(Token::HasSeenNoTrivialPPDirective);
-      TrackGMFState.handleExport();
-      StdCXXImportSeqState.handleExport();
-      ModuleDeclState.handleExport();
-      break;
-    case tok::colon:
-      ModuleDeclState.handleColon();
-      break;
-    case tok::kw_import:
-      if (StdCXXImportSeqState.atTopLevel()) {
-        TrackGMFState.handleImport(StdCXXImportSeqState.afterTopLevelSeq());
-        StdCXXImportSeqState.handleImport();
-      }
-      break;
-    case tok::kw_module:
-      if (StdCXXImportSeqState.atTopLevel()) {
-        if (hasSeenNoTrivialPPDirective())
-          Result.setFlag(Token::HasSeenNoTrivialPPDirective);
-        TrackGMFState.handleModule(StdCXXImportSeqState.afterTopLevelSeq());
-        ModuleDeclState.handleModule();
-      }
-      break;
-    case tok::annot_module_name:
-      ModuleDeclState.handleModuleName(
-          static_cast<ModuleNameLoc *>(Result.getAnnotationValue()));
-      if (ModuleDeclState.isModuleCandidate())
-        break;
-      [[fallthrough]];
-    default:
-      TrackGMFState.handleMisc();
-      StdCXXImportSeqState.handleMisc();
-      ModuleDeclState.handleMisc();
-      break;
-    }
-  }
-
   if (RecordCheckPoints && CurLexer &&
       ++CheckPointCounter == CheckPointStepSize) {
     CheckPoints[CurLexer->getFileID()].push_back(CurLexer->BufferPtr);
     CheckPointCounter = 0;
   }
-
-  if (Result.isNot(tok::kw_export))
-    LastExportKeyword.startToken();
 
   --LexLevel;
 
@@ -953,212 +780,6 @@ std::string ModuleLoader::getFlatNameFromPath(ModuleIdPath Path) {
   return Name;
 }
 
-ModuleNameLoc *ModuleNameLoc::Create(Preprocessor &PP, ModuleIdPath Path) {
-  assert(!Path.empty() && "expect at least one identifier in a module name");
-  void *Mem = PP.getPreprocessorAllocator().Allocate(
-      totalSizeToAlloc<IdentifierLoc>(Path.size()), alignof(ModuleNameLoc));
-  return new (Mem) ModuleNameLoc(Path);
-}
-
-bool Preprocessor::LexModuleNameContinue(Token &Tok, SourceLocation UseLoc,
-                                         SmallVectorImpl<Token> &Suffix,
-                                         SmallVectorImpl<IdentifierLoc> &Path,
-                                         bool AllowMacroExpansion,
-                                         bool IsPartition) {
-  auto ConsumeToken = [&]() {
-    if (AllowMacroExpansion)
-      Lex(Tok);
-    else
-      LexUnexpandedToken(Tok);
-    Suffix.push_back(Tok);
-  };
-
-  while (true) {
-    if (Tok.isNot(tok::identifier)) {
-      Diag(Tok, diag::err_pp_module_expected_ident) << Path.empty();
-      return true;
-    }
-
-    // [cpp.pre]/p2:
-    // No identifier in the pp-module-name or pp-module-partition shall
-    // currently be defined as an object-like macro.
-    if (MacroInfo *MI = getMacroInfo(Tok.getIdentifierInfo());
-        MI && MI->isObjectLike() && getLangOpts().CPlusPlus20 &&
-        !AllowMacroExpansion) {
-      Diag(Tok, diag::err_pp_module_name_is_macro)
-          << IsPartition << Tok.getIdentifierInfo();
-      Diag(MI->getDefinitionLoc(), diag::note_macro_here)
-          << Tok.getIdentifierInfo();
-    }
-
-    // Record this part of the module path.
-    Path.emplace_back(Tok.getLocation(), Tok.getIdentifierInfo());
-    ConsumeToken();
-
-    if (Tok.isNot(tok::period))
-      return false;
-
-    ConsumeToken();
-  }
-}
-
-bool Preprocessor::HandleModuleName(StringRef DirType, SourceLocation UseLoc,
-                                    Token &Tok,
-                                    SmallVectorImpl<IdentifierLoc> &Path,
-                                    SmallVectorImpl<Token> &DirToks,
-                                    bool AllowMacroExpansion,
-                                    bool IsPartition) {
-  bool LeadingSpace = Tok.hasLeadingSpace();
-  unsigned NumToksInDirective = DirToks.size();
-  if (LexModuleNameContinue(Tok, UseLoc, DirToks, Path, AllowMacroExpansion,
-                            IsPartition)) {
-    if (Tok.isNot(tok::eod))
-      CheckEndOfDirective(DirType,
-                          /*EnableMacros=*/false, &DirToks);
-    EnterModuleSuffixTokenStream(DirToks);
-    return true;
-  }
-
-  // Clean the module-name tokens and replace these tokens with
-  // annot_module_name.
-  DirToks.resize(NumToksInDirective);
-  ModuleNameLoc *NameLoc = ModuleNameLoc::Create(*this, Path);
-  DirToks.emplace_back();
-  DirToks.back().setKind(tok::annot_module_name);
-  DirToks.back().setAnnotationRange(NameLoc->getRange());
-  DirToks.back().setAnnotationValue(static_cast<void *>(NameLoc));
-  DirToks.back().setFlagValue(Token::LeadingSpace, LeadingSpace);
-  DirToks.push_back(Tok);
-  return false;
-}
-
-/// [cpp.pre]/p2:
-/// A preprocessing directive consists of a sequence of preprocessing tokens
-/// that satisfies the following constraints: At the start of translation phase
-/// 4, the first preprocessing token in the sequence, referred to as a
-/// directive-introducing token, begins with the first character in the source
-/// file (optionally after whitespace containing no new-line characters) or
-/// follows whitespace containing at least one new-line character, and is:
-///   - a # preprocessing token, or
-///   - an import preprocessing token immediately followed on the same logical
-///   source line by a header-name, <, identifier, or : preprocessing token, or
-///   - a module preprocessing token immediately followed on the same logical
-///   source line by an identifier, :, or ; preprocessing token, or
-///   - an export preprocessing token immediately followed on the same logical
-///   source line by one of the two preceding forms.
-///
-///
-/// At the start of phase 4 an import or module token is treated as starting a
-/// directive and are converted to their respective keywords iff:
-///   - After skipping horizontal whitespace are
-///     - at the start of a logical line, or
-///     - preceded by an 'export' at the start of the logical line.
-///   - Are followed by an identifier pp token (before macro expansion), or
-///     - <, ", or : (but not ::) pp tokens for 'import', or
-///     - ; for 'module'
-/// Otherwise the token is treated as an identifier.
-bool Preprocessor::HandleModuleContextualKeyword(Token &Result) {
-  if (!getLangOpts().CPlusPlusModules || !Result.isModuleContextualKeyword())
-    return false;
-
-  if (Result.is(tok::kw_export)) {
-    LastExportKeyword = Result;
-    return false;
-  }
-
-  /// Trait 'module' and 'import' as a identifier when the main file is a
-  /// preprocessed module file. We only allow '__preprocessed_module' and
-  /// '__preprocessed_import' in this context.
-  IdentifierInfo *II = Result.getIdentifierInfo();
-  if (isPreprocessedModuleFile() &&
-      (II->isStr(tok::getKeywordSpelling(tok::kw_import)) ||
-       II->isStr(tok::getKeywordSpelling(tok::kw_module))))
-    return false;
-
-  if (LastExportKeyword.is(tok::kw_export)) {
-    // The export keyword was not at the start of line, it's not a
-    // directive-introducing token.
-    if (!LastExportKeyword.isAtPhysicalStartOfLine())
-      return false;
-    // [cpp.pre]/1.4
-    // export         // not a preprocessing directive
-    // import foo;    // preprocessing directive (ill-formed at phase7)
-    if (Result.isAtPhysicalStartOfLine())
-      return false;
-  } else if (!Result.isAtPhysicalStartOfLine())
-    return false;
-
-  assert(CurPPLexer && "CurPPLexer must not be null");
-
-  llvm::SaveAndRestore<bool> SavedParsingPreprocessorDirective(
-      CurPPLexer->ParsingPreprocessorDirective, true);
-
-  if (II->isModuleKeyword()) {
-    if (auto NextTok = peekNextPPToken()) {
-      if (NextTok->is(tok::raw_identifier))
-        LookUpIdentifierInfo(*NextTok);
-      if (NextTok->isOneOf(tok::identifier, tok::colon, tok::semi)) {
-        Result.setKind(tok::kw_module);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  if (II->isImportKeyword()) {
-    llvm::SaveAndRestore<bool> SavedParsingFilename(CurPPLexer->ParsingFilename,
-                                                    true);
-    if (auto NextTok = peekNextPPToken()) {
-      if (NextTok->is(tok::raw_identifier))
-        LookUpIdentifierInfo(*NextTok);
-      if (NextTok->isOneOf(tok::header_name, tok::identifier, tok::colon,
-                           tok::less)) {
-        Result.setKind(tok::kw_import);
-        ModuleImportLoc = Result.getLocation();
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // Ok, it's an identifier.
-  return false;
-}
-
-/// Collect the tokens of a C++20 pp-import-suffix.
-void Preprocessor::CollectPPImportSuffix(SmallVectorImpl<Token> &Toks,
-                                         bool StopUntilEOD) {
-  while (true) {
-    Toks.emplace_back();
-    Lex(Toks.back());
-
-    switch (Toks.back().getKind()) {
-    case tok::semi:
-      if (!StopUntilEOD)
-        return;
-      [[fallthrough]];
-    case tok::eod:
-    case tok::eof:
-      return;
-    default:
-      break;
-    }
-  }
-}
-
-// Allocate a holding buffer for a sequence of tokens and introduce it into
-// the token stream.
-void Preprocessor::EnterModuleSuffixTokenStream(ArrayRef<Token> Toks) {
-  if (Toks.empty())
-    return;
-  auto ToksCopy = std::make_unique<Token[]>(Toks.size());
-  std::copy(Toks.begin(), Toks.end(), ToksCopy.get());
-  EnterTokenStream(std::move(ToksCopy), Toks.size(),
-                   /*DisableMacroExpansion*/ false, /*IsReinject*/ false);
-  assert(CurTokenLexer && "Must have a TokenLexer");
-  CurTokenLexer->setLexingCXXModuleDirective();
-}
-
 void Preprocessor::makeModuleVisible(Module *M, SourceLocation Loc,
                                      bool IncludeExports) {
   CurSubmoduleState->VisibleModules.setVisible(
@@ -1166,7 +787,7 @@ void Preprocessor::makeModuleVisible(Module *M, SourceLocation Loc,
       [&](ArrayRef<Module *> Path, Module *Conflict, StringRef Message) {
         // FIXME: Include the path in the diagnostic.
         // FIXME: Include the import location for the conflicting module.
-        Diag(ModuleImportLoc, diag::warn_module_conflict)
+        Diag(Loc, diag::warn_module_conflict)
             << Path[0]->getFullModuleName()
             << Conflict->getFullModuleName()
             << Message;
@@ -1341,30 +962,3 @@ const char *Preprocessor::getCheckPoint(FileID FID, const char *Start) const {
   return nullptr;
 }
 
-bool Preprocessor::hasSeenNoTrivialPPDirective() const {
-  return DirTracer && DirTracer->hasSeenNoTrivialPPDirective();
-}
-
-bool NoTrivialPPDirectiveTracer::hasSeenNoTrivialPPDirective() const {
-  return SeenNoTrivialPPDirective;
-}
-
-void NoTrivialPPDirectiveTracer::setSeenNoTrivialPPDirective() {
-  if (InMainFile && !SeenNoTrivialPPDirective)
-    SeenNoTrivialPPDirective = true;
-}
-
-void NoTrivialPPDirectiveTracer::LexedFileChanged(
-    FileID FID, LexedFileChangeReason Reason,
-    SrcMgr::CharacteristicKind FileType, FileID PrevFID, SourceLocation Loc) {
-  InMainFile = (FID == PP.getSourceManager().getMainFileID());
-}
-
-void NoTrivialPPDirectiveTracer::MacroExpands(const Token &MacroNameTok,
-                                              const MacroDefinition &MD,
-                                              SourceRange Range,
-                                              const MacroArgs *Args) {
-  // FIXME: Does only enable builtin macro expansion make sense?
-  if (!MD.getMacroInfo()->isBuiltinMacro())
-    setSeenNoTrivialPPDirective();
-}

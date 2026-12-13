@@ -80,7 +80,6 @@ class PreprocessorLexer;
 class PreprocessorOptions;
 class ScratchBuffer;
 class TargetInfo;
-class NoTrivialPPDirectiveTracer;
 
 namespace Builtin {
 class Context;
@@ -132,40 +131,6 @@ struct CXXStandardLibraryVersionInfo {
   enum Library { Unknown, LibStdCXX };
   Library Lib;
   std::uint64_t Version;
-};
-
-class ModuleNameLoc final
-    : llvm::TrailingObjects<ModuleNameLoc, IdentifierLoc> {
-  friend TrailingObjects;
-  unsigned NumIdentifierLocs;
-  unsigned numTrailingObjects(OverloadToken<IdentifierLoc>) const {
-    return getNumIdentifierLocs();
-  }
-
-  ModuleNameLoc(ModuleIdPath Path) : NumIdentifierLocs(Path.size()) {
-    (void)llvm::copy(Path, getTrailingObjectsNonStrict<IdentifierLoc>());
-  }
-
-public:
-  static ModuleNameLoc *Create(Preprocessor &PP, ModuleIdPath Path);
-  unsigned getNumIdentifierLocs() const { return NumIdentifierLocs; }
-  ModuleIdPath getModuleIdPath() const {
-    return {getTrailingObjectsNonStrict<IdentifierLoc>(),
-            getNumIdentifierLocs()};
-  }
-
-  SourceLocation getBeginLoc() const {
-    return getModuleIdPath().front().getLoc();
-  }
-  SourceLocation getEndLoc() const {
-    auto &Last = getModuleIdPath().back();
-    return Last.getLoc().getLocWithOffset(
-        Last.getIdentifierInfo()->getLength());
-  }
-  SourceRange getRange() const { return {getBeginLoc(), getEndLoc()}; }
-  std::string str() const {
-    return ModuleLoader::getFlatNameFromPath(getModuleIdPath());
-  }
 };
 
 /// Engages in a tight little dance with the lexer to efficiently
@@ -338,302 +303,11 @@ public:
   const char *getCheckPoint(FileID FID, const char *Start) const;
 
 private:
-  /// The source location of the \c import contextual keyword we just
-  /// lexed, if any.
-  SourceLocation ModuleImportLoc;
-
   llvm::DenseMap<FileID, SmallVector<const char *>> CheckPoints;
   unsigned CheckPointCounter = 0;
 
   /// Whether to record lexer check points for diagnostic snippet highlighting.
   bool RecordCheckPoints = false;
-
-  /// Whether we're importing a standard C++20 named Modules.
-  bool ImportingCXXNamedModules = false;
-
-  /// Whether the last token we lexed was an 'export' keyword.
-  Token LastExportKeyword;
-
-  /// First pp-token source location in current translation unit.
-  SourceLocation FirstPPTokenLoc;
-
-  /// A preprocessor directive tracer to trace whether the preprocessing
-  /// state changed. These changes would mean most semantically observable
-  /// preprocessor state, particularly anything that is order dependent.
-  NoTrivialPPDirectiveTracer *DirTracer = nullptr;
-
-  /// A position within a C++20 import-seq.
-  class StdCXXImportSeq {
-  public:
-    enum State : int {
-      // Positive values represent a number of unclosed brackets.
-      AtTopLevel = 0,
-      AfterTopLevelTokenSeq = -1,
-      AfterExport = -2,
-      AfterImportSeq = -3,
-    };
-
-    StdCXXImportSeq(State S) : S(S) {}
-
-    /// Saw any kind of open bracket.
-    void handleOpenBracket() {
-      S = static_cast<State>(std::max<int>(S, 0) + 1);
-    }
-    /// Saw any kind of close bracket other than '}'.
-    void handleCloseBracket() {
-      S = static_cast<State>(std::max<int>(S, 1) - 1);
-    }
-    /// Saw a close brace.
-    void handleCloseBrace() {
-      handleCloseBracket();
-      if (S == AtTopLevel && !AfterHeaderName)
-        S = AfterTopLevelTokenSeq;
-    }
-    /// Saw a semicolon.
-    void handleSemi() {
-      if (atTopLevel()) {
-        S = AfterTopLevelTokenSeq;
-        AfterHeaderName = false;
-      }
-    }
-
-    /// Saw an 'export' identifier.
-    void handleExport() {
-      if (S == AfterTopLevelTokenSeq)
-        S = AfterExport;
-      else if (S <= 0)
-        S = AtTopLevel;
-    }
-    /// Saw an 'import' identifier.
-    void handleImport() {
-      if (S == AfterTopLevelTokenSeq || S == AfterExport)
-        S = AfterImportSeq;
-      else if (S <= 0)
-        S = AtTopLevel;
-    }
-
-    /// Saw a 'header-name' token; do not recognize any more 'import' tokens
-    /// until we reach a top-level semicolon.
-    void handleHeaderName() {
-      if (S == AfterImportSeq)
-        AfterHeaderName = true;
-      handleMisc();
-    }
-
-    /// Saw any other token.
-    void handleMisc() {
-      if (S <= 0)
-        S = AtTopLevel;
-    }
-
-    bool atTopLevel() { return S <= 0; }
-    bool afterImportSeq() { return S == AfterImportSeq; }
-    bool afterTopLevelSeq() { return S == AfterTopLevelTokenSeq; }
-
-  private:
-    State S;
-    /// Whether we're in the pp-import-suffix following the header-name in a
-    /// pp-import. If so, a close-brace is not sufficient to end the
-    /// top-level-token-seq of an import-seq.
-    bool AfterHeaderName = false;
-  };
-
-  /// Our current position within a C++20 import-seq.
-  StdCXXImportSeq StdCXXImportSeqState = StdCXXImportSeq::AfterTopLevelTokenSeq;
-
-  /// Track whether we are in a Global Module Fragment
-  class TrackGMF {
-  public:
-    enum GMFState : int {
-      GMFActive = 1,
-      MaybeGMF = 0,
-      BeforeGMFIntroducer = -1,
-      GMFAbsentOrEnded = -2,
-    };
-
-    TrackGMF(GMFState S) : S(S) {}
-
-    /// Saw a semicolon.
-    void handleSemi() {
-      // If it is immediately after the first instance of the module keyword,
-      // then that introduces the GMF.
-      if (S == MaybeGMF)
-        S = GMFActive;
-    }
-
-    /// Saw an 'export' identifier.
-    void handleExport() {
-      // The presence of an 'export' keyword always ends or excludes a GMF.
-      S = GMFAbsentOrEnded;
-    }
-
-    /// Saw an 'import' identifier.
-    void handleImport(bool AfterTopLevelTokenSeq) {
-      // If we see this before any 'module' kw, then we have no GMF.
-      if (AfterTopLevelTokenSeq && S == BeforeGMFIntroducer)
-        S = GMFAbsentOrEnded;
-    }
-
-    /// Saw a 'module' identifier.
-    void handleModule(bool AfterTopLevelTokenSeq) {
-      // This was the first module identifier and not preceded by any token
-      // that would exclude a GMF.  It could begin a GMF, but only if directly
-      // followed by a semicolon.
-      if (AfterTopLevelTokenSeq && S == BeforeGMFIntroducer)
-        S = MaybeGMF;
-      else
-        S = GMFAbsentOrEnded;
-    }
-
-    /// Saw any other token.
-    void handleMisc() {
-      // We saw something other than ; after the 'module' kw, so not a GMF.
-      if (S == MaybeGMF)
-        S = GMFAbsentOrEnded;
-    }
-
-    bool inGMF() { return S == GMFActive; }
-
-  private:
-    /// Track the transitions into and out of a Global Module Fragment,
-    /// if one is present.
-    GMFState S;
-  };
-
-  TrackGMF TrackGMFState = TrackGMF::BeforeGMFIntroducer;
-
-  /// Track the status of the c++20 module decl.
-  ///
-  ///   module-declaration:
-  ///     'export'[opt] 'module' module-name module-partition[opt]
-  ///     attribute-specifier-seq[opt] ';'
-  ///
-  ///   module-name:
-  ///     module-name-qualifier[opt] identifier
-  ///
-  ///   module-partition:
-  ///     ':' module-name-qualifier[opt] identifier
-  ///
-  ///   module-name-qualifier:
-  ///     identifier '.'
-  ///     module-name-qualifier identifier '.'
-  ///
-  /// Transition state:
-  ///
-  ///   NotAModuleDecl --- export ---> FoundExport
-  ///   NotAModuleDecl --- module ---> ImplementationCandidate
-  ///   FoundExport --- module ---> InterfaceCandidate
-  ///   ImplementationCandidate --- Identifier ---> ImplementationCandidate
-  ///   ImplementationCandidate --- period ---> ImplementationCandidate
-  ///   ImplementationCandidate --- colon ---> ImplementationCandidate
-  ///   InterfaceCandidate --- Identifier ---> InterfaceCandidate
-  ///   InterfaceCandidate --- period ---> InterfaceCandidate
-  ///   InterfaceCandidate --- colon ---> InterfaceCandidate
-  ///   ImplementationCandidate --- Semi ---> NamedModuleImplementation
-  ///   NamedModuleInterface --- Semi ---> NamedModuleInterface
-  ///   NamedModuleImplementation --- Anything ---> NamedModuleImplementation
-  ///   NamedModuleInterface --- Anything ---> NamedModuleInterface
-  ///
-  /// FIXME: We haven't handle attribute-specifier-seq here. It may not be bad
-  /// soon since we don't support any module attributes yet.
-  class ModuleDeclSeq {
-    enum ModuleDeclState : int {
-      NotAModuleDecl,
-      FoundExport,
-      InterfaceCandidate,
-      ImplementationCandidate,
-      NamedModuleInterface,
-      NamedModuleImplementation,
-    };
-
-  public:
-    ModuleDeclSeq() = default;
-
-    void handleExport() {
-      if (State == NotAModuleDecl)
-        State = FoundExport;
-      else if (!isNamedModule())
-        reset();
-    }
-
-    void handleModule() {
-      if (State == FoundExport)
-        State = InterfaceCandidate;
-      else if (State == NotAModuleDecl)
-        State = ImplementationCandidate;
-      else if (!isNamedModule())
-        reset();
-    }
-
-    void handleModuleName(ModuleNameLoc *NameLoc) {
-      if (isModuleCandidate() && NameLoc)
-        Name += NameLoc->str();
-      else if (!isNamedModule())
-        reset();
-    }
-
-    void handleColon() {
-      if (isModuleCandidate())
-        Name += ":";
-      else if (!isNamedModule())
-        reset();
-    }
-
-    void handleSemi() {
-      if (!Name.empty() && isModuleCandidate()) {
-        if (State == InterfaceCandidate)
-          State = NamedModuleInterface;
-        else if (State == ImplementationCandidate)
-          State = NamedModuleImplementation;
-        else
-          llvm_unreachable("Unimaged ModuleDeclState.");
-      } else if (!isNamedModule())
-        reset();
-    }
-
-    void handleMisc() {
-      if (!isNamedModule())
-        reset();
-    }
-
-    bool isModuleCandidate() const {
-      return State == InterfaceCandidate || State == ImplementationCandidate;
-    }
-
-    bool isNamedModule() const {
-      return State == NamedModuleInterface ||
-             State == NamedModuleImplementation;
-    }
-
-    bool isNamedInterface() const { return State == NamedModuleInterface; }
-
-    bool isImplementationUnit() const {
-      return State == NamedModuleImplementation && !getName().contains(':');
-    }
-
-    bool isNotAModuleDecl() const { return State == NotAModuleDecl; }
-
-    StringRef getName() const {
-      assert(isNamedModule() && "Can't get name from a non named module");
-      return Name;
-    }
-
-    StringRef getPrimaryName() const {
-      assert(isNamedModule() && "Can't get name from a non named module");
-      return getName().split(':').first;
-    }
-
-    void reset() {
-      Name.clear();
-      State = NotAModuleDecl;
-    }
-
-  private:
-    ModuleDeclState State = NotAModuleDecl;
-    std::string Name;
-  };
-
-  ModuleDeclSeq ModuleDeclState;
 
   /// The identifier and source location of the currently-active
   /// \#pragma clang arc_cf_code_audited begin.
@@ -652,25 +326,6 @@ private:
   /// main file, along with a flag that indicates whether skipping this number
   /// of bytes will place the lexer at the start of a line.
   std::pair<int, bool> SkipMainFilePreamble;
-
-  /// Implicit input directives waiting to be entered after a global module
-  /// fragment introducer, if the main file starts a module unit.
-  std::string DeferredGMFInputs;
-
-  /// The synthesized buffer used to enter deferred implicit input files.
-  FileID DeferredGMFInputsFileID;
-
-  /// Whether the predefines buffer contains a synthesized GMF introducer.
-  bool HasSynthesizedGMF = false;
-
-  /// Whether setPredefines() replaced a previously initialized buffer.
-  bool PredefinesWereReplaced = false;
-  bool PredefinesInitialized = false;
-
-  bool hasDeferredGMFInputs() const { return !DeferredGMFInputs.empty(); }
-
-  /// Enter implicit input files after the global module fragment introducer.
-  void EnterDeferredGMFInputs(SourceLocation IncludeLoc);
 
   /// Whether we hit an error due to reaching max allowed include depth. Allows
   /// to avoid hitting the same error over and over again.
@@ -1048,9 +703,6 @@ private:
 
   /// The file ID for the preprocessor predefines.
   FileID PredefinesFileID;
-
-  /// Whether the main file is preprocessed module file.
-  bool MainFileIsPreprocessedModuleFile = false;
 
   /// \{
   /// Cache of macro expanders to reduce malloc traffic.
@@ -1430,18 +1082,7 @@ public:
   /// Set the predefines for this Preprocessor.
   ///
   /// These predefines are automatically injected when parsing the main file.
-  void setPredefines(std::string P) {
-    PredefinesWereReplaced |= PredefinesInitialized;
-    PredefinesInitialized = true;
-    Predefines = std::move(P);
-  }
-
-  /// Record implicit macro, PCH, and regular include directives to be entered
-  /// before the main file or inside its global module fragment.
-  void setDeferredGMFInputs(std::string Inputs) {
-    assert(DeferredGMFInputs.empty());
-    DeferredGMFInputs = std::move(Inputs);
-  }
+  void setPredefines(std::string P) { Predefines = std::move(P); }
 
   /// Return information about the specified preprocessor
   /// identifier token.
@@ -1592,48 +1233,6 @@ public:
   /// Lex the parameters for an #embed directive, returns nullopt on error.
   std::optional<LexEmbedParametersResult> LexEmbedParameters(Token &Current,
                                                              bool ForHasEmbed);
-
-  /// Whether the main file is preprocessed module file.
-  bool isPreprocessedModuleFile() const {
-    return MainFileIsPreprocessedModuleFile;
-  }
-
-  /// Mark the main file as a preprocessed module file, then the 'module' and
-  /// 'import' directive recognition will be suppressed. Only
-  /// '__preprocessed_moduke' and '__preprocessed_import' are allowed.
-  void markMainFileAsPreprocessedModuleFile() {
-    MainFileIsPreprocessedModuleFile = true;
-  }
-
-  bool LexModuleNameContinue(Token &Tok, SourceLocation UseLoc,
-                             SmallVectorImpl<Token> &Suffix,
-                             SmallVectorImpl<IdentifierLoc> &Path,
-                             bool AllowMacroExpansion, bool IsPartition);
-  bool HandleModuleName(StringRef DirType, SourceLocation UseLoc, Token &Tok,
-                        SmallVectorImpl<IdentifierLoc> &Path,
-                        SmallVectorImpl<Token> &DirToks,
-                        bool AllowMacroExpansion, bool IsPartition);
-  void EnterModuleSuffixTokenStream(ArrayRef<Token> Toks);
-  void HandleCXXImportDirective(Token Import);
-  void HandleCXXModuleDirective(Token Module);
-
-  /// Callback invoked when the lexer sees one of export, import or module token
-  /// at the start of a line.
-  ///
-  /// This consumes the import/module directive, modifies the
-  /// lexer/preprocessor state, and advances the lexer(s) so that the next token
-  /// read is the correct one.
-  bool HandleModuleContextualKeyword(Token &Result);
-
-  /// Get the start location of the first pp-token in main file.
-  SourceLocation getMainFileFirstPPTokenLoc() const {
-    assert(FirstPPTokenLoc.isValid() &&
-           "Did not see the first pp-token in the main file");
-    return FirstPPTokenLoc;
-  }
-
-  void CollectPPImportSuffix(SmallVectorImpl<Token> &Toks,
-                             bool StopUntilEOD = false);
 
   void makeModuleVisible(Module *M, SourceLocation Loc,
                          bool IncludeExports = true);
@@ -2235,35 +1834,6 @@ public:
   /// Retrieves the module whose implementation we're current compiling, if any.
   Module *getCurrentModuleImplementation();
 
-  /// If we are preprocessing a named module.
-  bool isInNamedModule() const { return ModuleDeclState.isNamedModule(); }
-
-  /// If we are proprocessing a named interface unit.
-  /// Note that a module implementation partition is not considered as an
-  /// named interface unit here although it is importable
-  /// to ease the parsing.
-  bool isInNamedInterfaceUnit() const {
-    return ModuleDeclState.isNamedInterface();
-  }
-
-  /// Get the named module name we're preprocessing.
-  /// Requires we're preprocessing a named module.
-  StringRef getNamedModuleName() const { return ModuleDeclState.getName(); }
-
-  /// If we are implementing an implementation module unit.
-  /// Note that the module implementation partition is not considered as an
-  /// implementation unit.
-  bool isInImplementationUnit() const {
-    return ModuleDeclState.isImplementationUnit();
-  }
-
-  /// If we're importing a standard C++20 Named Modules.
-  bool isImportingCXXNamedModules() const {
-    assert(getLangOpts().CPlusPlusModules &&
-           "Import C++ named modules are only valid for C++20 modules");
-    return ImportingCXXNamedModules;
-  }
-
   /// Allocate a new MacroInfo object with the provided SourceLocation.
   MacroInfo *AllocateMacroInfo(SourceLocation L);
 
@@ -2589,7 +2159,6 @@ private:
       None,
       ModuleBegin,
       ModuleImport,
-      HeaderUnitImport,
       SkippedModuleImport,
       Failure,
     } Kind;
@@ -2605,8 +2174,8 @@ private:
   OptionalFileEntryRef LookupHeaderIncludeOrImport(
       ConstSearchDirIterator *CurDir, StringRef &Filename,
       SourceLocation FilenameLoc, CharSourceRange FilenameRange,
-      const Token &FilenameTok, bool &IsFrameworkFound, bool IsImportDecl,
-      bool &IsMapped, ConstSearchDirIterator LookupFrom,
+      const Token &FilenameTok, bool &IsFrameworkFound, bool &IsMapped,
+      ConstSearchDirIterator LookupFrom,
       const FileEntry *LookupFromFile, StringRef &LookupFilename,
       SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
       ModuleMap::KnownHeader &SuggestedModule, bool isAngled);
@@ -2794,10 +2363,6 @@ public:
   /// \return true iff this PP is currently in a "-Wunsafe-buffer-usage"
   ///          opt-out region
   bool isPPInSafeBufferOptOutRegion(SourceLocation &StartLoc);
-
-  /// Whether we've seen pp-directives which may have changed the preprocessing
-  /// state.
-  bool hasSeenNoTrivialPPDirective() const;
 
 private:
   /// Helper functions to forward lexing to the actual lexer. They all share the
