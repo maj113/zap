@@ -338,8 +338,9 @@ def preprocess(job):
             skip = False
             continue
         la = a.lower()
-        if la in ("/c", "-c", "/z7", "/zi") or la.startswith("/fo") or la.startswith("/fd") or \
-                "time-trace" in la or la.startswith("/showincludes"):
+        # The build tool's depfile options would make /P rewrite the build's own depfiles: drop them too.
+        if la in ("/c", "-c", "/z7", "/zi", "-clang:-md") or la.startswith("/fo") or la.startswith("/fd") or \
+                la.startswith("-clang:-mf") or "time-trace" in la or la.startswith("/showincludes"):
             continue
         out.append(a.strip('"'))
     fd, tmp = tempfile.mkstemp(suffix=".i", dir=os.environ.get("ZAP_PROFILE_TMP"))
