@@ -75,7 +75,14 @@ getDepthAndIndex(UnexpandedParameterPack UPP) {
 class TypoCorrectionConsumer : public VisibleDeclConsumer {
   typedef SmallVector<TypoCorrection, 1> TypoResultList;
   typedef llvm::StringMap<TypoResultList> TypoResultsMap;
-  typedef std::map<unsigned, TypoResultsMap> TypoEditDistanceMap;
+
+  /// The corrections found at one edit distance, by name.
+  struct EditDistanceResults {
+    unsigned EditDistance;
+    TypoResultsMap Results;
+  };
+  /// Kept sorted by edit distance.
+  typedef SmallVector<EditDistanceResults, 0> TypoEditDistanceMap;
 
 public:
   TypoCorrectionConsumer(Sema &SemaRef,
@@ -111,7 +118,7 @@ public:
   /// Return the list of TypoCorrections for the given identifier from
   /// the set of corrections that have the closest edit distance, if any.
   TypoResultList &operator[](StringRef Name) {
-    return CorrectionResults.begin()->second[Name];
+    return CorrectionResults.front().Results[Name];
   }
 
   /// Return the edit distance of the corrections that have the
@@ -120,7 +127,7 @@ public:
     if (CorrectionResults.empty())
       return (std::numeric_limits<unsigned>::max)();
 
-    unsigned BestED = CorrectionResults.begin()->first;
+    unsigned BestED = CorrectionResults.front().EditDistance;
     return Normalized ? TypoCorrection::NormalizeEditDistance(BestED) : BestED;
   }
 
@@ -213,7 +220,16 @@ private:
     SmallVector<const IdentifierInfo*, 4> CurContextIdentifiers;
     SmallVector<const IdentifierInfo*, 4> CurNameSpecifierIdentifiers;
 
-    std::map<unsigned, SpecifierInfoList> DistanceMap;
+    /// The specifiers at one edit distance.
+    struct DistanceGroup {
+      unsigned EditDistance;
+      SpecifierInfoList Specifiers;
+    };
+    /// Kept sorted by edit distance.
+    SmallVector<DistanceGroup, 0> DistanceMap;
+
+    /// Add SI to the group of its edit distance.
+    void addSpecifier(const SpecifierInfo &SI);
 
     /// Helper for building the list of DeclContexts between the current
     /// context and the top of the translation unit
@@ -234,26 +250,26 @@ private:
     class iterator
         : public llvm::iterator_facade_base<iterator, std::forward_iterator_tag,
                                             SpecifierInfo> {
-      /// Always points to the last element in the distance map.
-      const std::map<unsigned, SpecifierInfoList>::iterator OuterBack;
-      /// Iterator on the distance map.
-      std::map<unsigned, SpecifierInfoList>::iterator Outer;
-      /// Iterator on an element in the distance map.
+      /// Always points to the last group in the distance map.
+      DistanceGroup *const OuterBack;
+      /// The current group in the distance map.
+      DistanceGroup *Outer;
+      /// Iterator on an element in the current group.
       SpecifierInfoList::iterator Inner;
 
     public:
       iterator(NamespaceSpecifierSet &Set, bool IsAtEnd)
-          : OuterBack(std::prev(Set.DistanceMap.end())),
-            Outer(Set.DistanceMap.begin()),
-            Inner(!IsAtEnd ? Outer->second.begin() : OuterBack->second.end()) {
+          : OuterBack(&Set.DistanceMap.back()), Outer(Set.DistanceMap.begin()),
+            Inner(!IsAtEnd ? Outer->Specifiers.begin()
+                           : OuterBack->Specifiers.end()) {
         assert(!Set.DistanceMap.empty());
       }
 
       iterator &operator++() {
         ++Inner;
-        if (Inner == Outer->second.end() && Outer != OuterBack) {
+        if (Inner == Outer->Specifiers.end() && Outer != OuterBack) {
           ++Outer;
-          Inner = Outer->second.begin();
+          Inner = Outer->Specifiers.begin();
         }
         return *this;
       }
@@ -279,6 +295,10 @@ private:
   /// a lookup succeeds (at which point the candidate will be returned to the
   /// main pool of potential corrections).
   void performQualifiedLookups();
+
+  /// Return the corrections at edit distance ED, adding an empty set in
+  /// order if there is none.
+  TypoResultsMap &getResultsAtDistance(unsigned ED);
 
   /// The name written that is a typo in the source.
   IdentifierInfo *Typo;
