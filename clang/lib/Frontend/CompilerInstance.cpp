@@ -47,7 +47,6 @@
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/AdvisoryLock.h"
 #include "llvm/Support/BuryPointer.h"
@@ -968,9 +967,6 @@ bool CompilerInstance::ExecuteAction(FrontendAction &Act) {
        << LLVM_VERSION_STRING << " default target "
        << llvm::sys::getDefaultTargetTriple() << "\n";
 
-  if (getFrontendOpts().ShowStats || !getFrontendOpts().StatsFile.empty())
-    llvm::EnableStatistics(false);
-
   // Sort vectors containing toc data and no toc data variables to facilitate
   // binary search later.
   llvm::sort(getCodeGenOpts().TocDataVarsUserSpecified);
@@ -994,27 +990,9 @@ bool CompilerInstance::ExecuteAction(FrontendAction &Act) {
 
   printDiagnosticStats();
 
-  if (getFrontendOpts().ShowStats) {
-    if (hasFileManager()) {
-      getFileManager().PrintStats();
-      OS << '\n';
-    }
-    llvm::PrintStatistics(OS);
-  }
-  StringRef StatsFile = getFrontendOpts().StatsFile;
-  if (!StatsFile.empty()) {
-    llvm::sys::fs::OpenFlags FileFlags = llvm::sys::fs::OF_TextWithCRLF;
-    if (getFrontendOpts().AppendStats)
-      FileFlags |= llvm::sys::fs::OF_Append;
-    std::error_code EC;
-    auto StatS =
-        std::make_unique<llvm::raw_fd_ostream>(StatsFile, EC, FileFlags);
-    if (EC) {
-      getDiagnostics().Report(diag::warn_fe_unable_to_open_stats_file)
-          << StatsFile << EC.message();
-    } else {
-      llvm::PrintStatisticsJSON(*StatS);
-    }
+  if (getFrontendOpts().ShowStats && hasFileManager()) {
+    getFileManager().PrintStats();
+    OS << '\n';
   }
 
   return !getDiagnostics().getClient()->getNumErrors();

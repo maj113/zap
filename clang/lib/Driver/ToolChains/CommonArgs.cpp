@@ -1689,37 +1689,6 @@ void tools::AddRunTimeLibs(const ToolChain &TC, const Driver &D,
     CmdArgs.push_back("-ldl");
 }
 
-SmallString<128> tools::getStatsFileName(const llvm::opt::ArgList &Args,
-                                         const InputInfo &Output,
-                                         const InputInfo &Input,
-                                         const Driver &D) {
-  const Arg *A = Args.getLastArg(options::OPT_save_stats_EQ);
-  if (!A && !D.CCPrintInternalStats)
-    return {};
-
-  SmallString<128> StatsFile;
-  if (A) {
-    StringRef SaveStats = A->getValue();
-    if (SaveStats == "obj" && Output.isFilename()) {
-      StatsFile.assign(Output.getFilename());
-      llvm::sys::path::remove_filename(StatsFile);
-    } else if (SaveStats != "cwd") {
-      D.Diag(diag::err_drv_invalid_value) << A->getAsString(Args) << SaveStats;
-      return {};
-    }
-
-    StringRef BaseName = llvm::sys::path::filename(Input.getBaseInput());
-    llvm::sys::path::append(StatsFile, BaseName);
-    llvm::sys::path::replace_extension(StatsFile, "stats");
-  } else {
-    assert(D.CCPrintInternalStats);
-    StatsFile.assign(D.CCPrintInternalStatReportFilename.empty()
-                         ? "-"
-                         : D.CCPrintInternalStatReportFilename);
-  }
-  return StatsFile;
-}
-
 void tools::addMultilibFlag(bool Enabled, const StringRef Flag,
                             Multilib::flags_list &Flags) {
   assert(Flag.front() == '-');

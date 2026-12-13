@@ -20,7 +20,6 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Allocator.h"
@@ -62,11 +61,6 @@ static SrcMgr::ContentCache *cloneContentCache(llvm::BumpPtrAllocator &Alloc,
   Clone->setUnownedBuffer(Other.getBufferIfLoaded());
   return Clone;
 }
-
-// Reaching a limit of 2^31 results in a hard error. This metric allows to track
-// if particular invocation of the compiler is close to it.
-STATISTIC(MaxUsedSLocBytes, "Maximum number of bytes used by source locations "
-                            "(both loaded and local).");
 
 //===----------------------------------------------------------------------===//
 // SourceManager Helper Classes
@@ -485,7 +479,6 @@ SourceManager::AllocateLoadedSLocEntries(unsigned NumSLocEntries,
   SLocEntryLoaded.resize(LoadedSLocEntryTable.size());
   SLocEntryOffsetLoaded.resize(LoadedSLocEntryTable.size());
   CurrentLoadedOffset -= TotalSize;
-  updateSlocUsageStats();
   int BaseID = -int(LoadedSLocEntryTable.size()) - 1;
   LoadedSLocEntryAllocBegin.push_back(FileID::get(BaseID));
   return std::make_pair(BaseID, CurrentLoadedOffset);
@@ -651,7 +644,6 @@ FileID SourceManager::createFileIDImpl(ContentCache &File, StringRef Filename,
   // file", e.g. for the "no newline at the end of the file" diagnostic.
   NextLocalOffset += FileSize + 1;
   LastLookupEndOffset = NextLocalOffset;
-  updateSlocUsageStats();
 
   // Set LastFileIDLookup to the newly created file.  The next getFileID call is
   // almost guaranteed to be from that file.
@@ -714,7 +706,6 @@ SourceManager::createExpansionLocImpl(const ExpansionInfo &Info,
   }
   // See createFileID for that +1.
   NextLocalOffset += Length + 1;
-  updateSlocUsageStats();
   return SourceLocation::getMacroLoc(NextLocalOffset - (Length + 1));
 }
 
@@ -1830,12 +1821,6 @@ void SourceManager::associateFileChunkWithMacroArgExp(
   SourceLocation EndOffsMappedLoc = I->second;
   MacroArgsCache[BeginOffs] = ExpansionLoc;
   MacroArgsCache[EndOffs] = EndOffsMappedLoc;
-}
-
-void SourceManager::updateSlocUsageStats() const {
-  SourceLocation::UIntTy UsedBytes =
-      NextLocalOffset + (MaxLoadedOffset - CurrentLoadedOffset);
-  MaxUsedSLocBytes.updateMax(UsedBytes);
 }
 
 /// If \arg Loc points inside a function macro argument, the returned

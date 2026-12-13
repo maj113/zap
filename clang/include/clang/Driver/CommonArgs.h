@@ -174,12 +174,6 @@ void handleTargetFeaturesGroup(const Driver &D, const llvm::Triple &Triple,
 /// If there are multiple +xxx or -xxx features, keep the last one.
 SmallVector<StringRef> unifyTargetFeatures(ArrayRef<StringRef> Features);
 
-/// Handles the -save-stats option and returns the filename to save statistics
-/// to.
-SmallString<128> getStatsFileName(const llvm::opt::ArgList &Args,
-                                  const InputInfo &Output,
-                                  const InputInfo &Input, const Driver &D);
-
 /// \p Flag must be a flag accepted by the driver.
 void addMultilibFlag(bool Enabled, const StringRef Flag,
                      Multilib::flags_list &Flags);

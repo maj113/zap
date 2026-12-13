@@ -117,10 +117,6 @@ LLVM_ABI bool getForceDwarfFrameSection();
 
 LLVM_ABI bool getDebugStrictDwarf();
 
-enum SaveStatsMode { None, Cwd, Obj };
-
-LLVM_ABI SaveStatsMode getSaveStats();
-
 /// Create this object with static storage to register codegen-related command
 /// line options.
 struct RegisterCodeGenFlags {
@@ -131,12 +127,6 @@ struct RegisterCodeGenFlags {
 /// storage to register the -mtune command line option.
 struct RegisterMTuneFlag {
   LLVM_ABI RegisterMTuneFlag();
-};
-
-/// Tools that support stats saving should create this object with static
-/// storage to register the --save-stats command line option.
-struct RegisterSaveStatsFlag {
-  LLVM_ABI RegisterSaveStatsFlag();
 };
 
 /// Common utility function tightly tied to the options listed here. Initializes
@@ -175,17 +165,6 @@ LLVM_ABI void setFunctionAttributes(Module &M, StringRef CPU,
 LLVM_ABI Expected<std::unique_ptr<TargetMachine>> createTargetMachineForTriple(
     const cl::LibraryOptionsContext &LibraryOptions, const Triple &TargetTriple,
     CodeGenOptLevel OptLevel = CodeGenOptLevel::Default);
-
-/// Conditionally enables the collection of LLVM statistics during the tool run,
-/// based on the value of the flag. Must be called before the tool run to
-/// actually collect data.
-LLVM_ABI void MaybeEnableStatistics();
-
-/// Conditionally saves the collected LLVM statistics to the received output
-/// file, based on the value of the flag. Should be called after the tool run,
-/// and must follow a call to `MaybeEnableStatistics()` to actually have data to
-/// write.
-LLVM_ABI int MaybeSaveStatistics(StringRef OutputFilename, StringRef ToolName);
 
 } // namespace codegen
 } // namespace llvm

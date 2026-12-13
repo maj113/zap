@@ -1034,6 +1034,13 @@ public:
 
   void PrintStats();
 
+  /// The counts PrintStats reports: attempted #includes, #includes the
+  /// multi-include optimization skipped, framework and subframework lookups.
+  unsigned NumIncluded = 0;
+  unsigned NumMultiIncludeFileOptzn = 0;
+  unsigned NumFrameworkLookups = 0;
+  unsigned NumSubFrameworkLookups = 0;
+
   size_t getTotalMemory() const;
 
 private:

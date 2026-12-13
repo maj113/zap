@@ -27,7 +27,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Capacity.h"
@@ -49,14 +48,6 @@
 using namespace clang;
 
 #define DEBUG_TYPE "file-search"
-
-ALWAYS_ENABLED_STATISTIC(NumIncluded, "Number of attempted #includes.");
-ALWAYS_ENABLED_STATISTIC(
-    NumMultiIncludeFileOptzn,
-    "Number of #includes skipped due to the multi-include optimization.");
-ALWAYS_ENABLED_STATISTIC(NumFrameworkLookups, "Number of framework lookups.");
-ALWAYS_ENABLED_STATISTIC(NumSubFrameworkLookups,
-                         "Number of subframework lookups.");
 
 const IdentifierInfo *
 HeaderFileInfo::getControllingMacro(ExternalPreprocessorSource *External) {
@@ -691,7 +682,7 @@ OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
 
   // If the cache entry was unresolved, populate it now.
   if (!CacheEntry.Directory) {
-    ++NumFrameworkLookups;
+    ++HS.NumFrameworkLookups;
 
     // If the framework dir doesn't exist, we fail.
     auto Dir = FileMgr.getOptionalDirectoryRef(FrameworkName);

@@ -5936,11 +5936,6 @@ def save_temps : Flag<["-", "--"], "save-temps">, Flags<[NoXarchOption]>,
   Visibility<[ClangOption, FlangOption, FC1Option]>,
   Alias<save_temps_EQ>, AliasArgs<["cwd"]>,
   HelpText<"Alias for --save-temps=cwd">;
-def save_stats_EQ : Joined<["-", "--"], "save-stats=">, Flags<[NoXarchOption]>,
-  HelpText<"Save llvm statistics.">;
-def save_stats : Flag<["-", "--"], "save-stats">, Flags<[NoXarchOption]>,
-  Alias<save_stats_EQ>, AliasArgs<["cwd"]>,
-  HelpText<"Save llvm statistics.">;
 def via_file_asm : Flag<["-", "--"], "via-file-asm">, InternalDebugOpt,
   HelpText<"Write assembly to file for input to assemble jobs">;
 def sectalign : MultiArg<["-"], "sectalign", 3>;
@@ -7559,12 +7554,6 @@ defm emit_llvm_uselists : BoolOption<"", "emit-llvm-uselists",
 def print_stats : Flag<["-"], "print-stats">,
   HelpText<"Print performance metrics and statistics">,
   MarshallingInfoFlag<FrontendOpts<"ShowStats">>;
-def stats_file : Joined<["-"], "stats-file=">,
-  HelpText<"Filename to write statistics to">,
-  MarshallingInfoString<FrontendOpts<"StatsFile">>;
-def stats_file_append : Flag<["-"], "stats-file-append">,
-  HelpText<"If stats should be appended to stats-file instead of overwriting it">,
-  MarshallingInfoFlag<FrontendOpts<"AppendStats">>;
 def fdump_record_layouts_simple : Flag<["-"], "fdump-record-layouts-simple">,
   HelpText<"Dump record layout information in a simple form used for testing">,
   MarshallingInfoFlag<LangOpts<"DumpRecordLayoutsSimple">>;

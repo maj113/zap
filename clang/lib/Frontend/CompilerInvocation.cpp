@@ -4373,7 +4373,6 @@ void CowCompilerInvocation::visitMutPaths(
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModuleMapFiles);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModuleFiles);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModulesEmbedFiles);
-  RETURN_IF(FrontendOpts, FrontendOpts->StatsFile);
 
   // Filesystem options.
   RETURN_IF(FSOpts, FSOpts->WorkingDir);
