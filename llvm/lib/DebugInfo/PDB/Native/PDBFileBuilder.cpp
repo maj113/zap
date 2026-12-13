@@ -23,9 +23,9 @@
 #include "llvm/DebugInfo/PDB/Native/TpiStreamBuilder.h"
 #include "llvm/Support/BinaryStreamWriter.h"
 #include "llvm/Support/CRC.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/Path.h"
 
-#include <ctime>
 
 using namespace llvm;
 using namespace llvm::codeview;
@@ -359,7 +359,7 @@ Error PDBFileBuilder::commit(StringRef Filename, codeview::GUID *Guid) {
     H->Age = Info->getAge();
     H->Guid = Info->getGuid();
     std::optional<uint32_t> Sig = Info->getSignature();
-    H->Signature = Sig ? *Sig : time(nullptr);
+    H->Signature = Sig ? *Sig : uint32_t(sys::currentTime());
   }
 
   return Buffer.commit();
