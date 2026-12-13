@@ -87,7 +87,7 @@ public:
 
   CachedHashString(StringRef S, uint32_t Hash)
       : P(new char[S.size()]), Size(S.size()), Hash(Hash) {
-    memcpy(P, S.data(), S.size());
+    __builtin_memcpy(P, S.data(), S.size());
   }
 
   // Ideally this class would not be copyable.  But SetVector requires copyable
@@ -98,7 +98,7 @@ public:
       P = Other.P;
     } else {
       P = new char[Size];
-      memcpy(P, Other.P, Size);
+      __builtin_memcpy(P, Other.P, Size);
     }
   }
 
@@ -127,10 +127,14 @@ public:
   }
 
   friend void swap(CachedHashString &LHS, CachedHashString &RHS) {
-    using std::swap;
-    swap(LHS.P, RHS.P);
-    swap(LHS.Size, RHS.Size);
-    swap(LHS.Hash, RHS.Hash);
+    char *P = LHS.P;
+    uint32_t Size = LHS.Size, Hash = LHS.Hash;
+    LHS.P = RHS.P;
+    LHS.Size = RHS.Size;
+    LHS.Hash = RHS.Hash;
+    RHS.P = P;
+    RHS.Size = Size;
+    RHS.Hash = Hash;
   }
 };
 
