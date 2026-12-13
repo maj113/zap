@@ -1673,6 +1673,13 @@ public:
   DenseMap<unsigned, std::unique_ptr<ConstantInt>> IntZeroConstants;
   DenseMap<unsigned, std::unique_ptr<ConstantInt>> IntOneConstants;
   DenseMap<APInt, std::unique_ptr<ConstantInt>> IntConstants;
+
+  /// The scalar ConstantInts of widths 1, 8, 16, 32 and 64 with (sign-extended;
+  /// for i1 zero-extended) values in [SmallIntMin, SmallIntMax], found without
+  /// hashing the APInt. Each entry caches the constant the maps above own.
+  static constexpr int SmallIntMin = -16;
+  static constexpr int SmallIntMax = 255;
+  ConstantInt *SmallIntConstants[5][SmallIntMax - SmallIntMin + 1] = {};
   DenseMap<std::pair<ElementCount, APInt>, std::unique_ptr<ConstantInt>>
       IntSplatConstants;
 
