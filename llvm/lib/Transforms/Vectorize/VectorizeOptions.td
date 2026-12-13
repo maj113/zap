@@ -57,8 +57,6 @@ defm : ValueField<"slp-max-runtime-alias-checks", "unsigned", "8",
   "The maximum number of runtime alias checks generated to guard a single SLP-vectorized region">;
 defm : ValueField<"slp-max-stride", "unsigned", "8",
   "The maximum stride, considered to be profitable">;
-defm : ValueField<"slp-min-strided-loads", "unsigned", "2",
-  "The minimum number of loads, which should be considered strided, if the stride is > 1 or is runtime value">;
 defm : ValueField<"slp-min-strided-stores", "unsigned", "2",
   "The minimum number of stores, which should be considered strided, if the stride is > 1 or is runtime value">;
 defm : ValueField<"slp-min-tree-size", "unsigned", "3",

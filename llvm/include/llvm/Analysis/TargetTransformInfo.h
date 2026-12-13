@@ -790,9 +790,6 @@ public:
   /// Return true if the target supports masked expand load.
   LLVM_ABI bool isLegalMaskedExpandLoad(Type *DataType, Align Alignment) const;
 
-  /// Return true if the target supports strided load.
-  LLVM_ABI bool isLegalStridedLoadStore(Type *DataType, Align Alignment) const;
-
   /// Return true is the target supports interleaved access for the given vector
   /// type \p VTy, interleave factor \p Factor, alignment \p Alignment and
   /// address space \p AddrSpace.
