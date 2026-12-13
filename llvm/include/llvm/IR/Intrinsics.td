@@ -2895,23 +2895,7 @@ def int_protected_field_ptr :
 // Target-specific intrinsics
 //===----------------------------------------------------------------------===//
 
-include "llvm/IR/IntrinsicsPowerPC.td"
 include "llvm/IR/IntrinsicsX86.td"
-include "llvm/IR/IntrinsicsARM.td"
 include "llvm/IR/IntrinsicsAArch64.td"
-include "llvm/IR/IntrinsicsXCore.td"
-include "llvm/IR/IntrinsicsHexagon.td"
-include "llvm/IR/IntrinsicsNVVM.td"
-include "llvm/IR/IntrinsicsMips.td"
-include "llvm/IR/IntrinsicsAVR.td"
-include "llvm/IR/IntrinsicsAMDGPU.td"
-include "llvm/IR/IntrinsicsBPF.td"
-include "llvm/IR/IntrinsicsSystemZ.td"
-include "llvm/IR/IntrinsicsWebAssembly.td"
-include "llvm/IR/IntrinsicsRISCV.td"
-include "llvm/IR/IntrinsicsSPIRV.td"
-include "llvm/IR/IntrinsicsVE.td"
-include "llvm/IR/IntrinsicsDirectX.td"
-include "llvm/IR/IntrinsicsLoongArch.td"
 
 #endif // TEST_INTRINSICS_SUPPRESS_DEFS
