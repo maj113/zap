@@ -28,65 +28,6 @@ static bool showColorsForStream(const ASTContext &Ctx, raw_ostream &OS) {
       OS.has_colors());
 }
 
-void ASTDumper::dumpLookups(const DeclContext *DC, bool DumpDecls) {
-  NodeDumper.AddChild([=] {
-    OS << "StoredDeclsMap ";
-    NodeDumper.dumpBareDeclRef(cast<Decl>(DC));
-
-    const DeclContext *Primary = DC->getPrimaryContext();
-    if (Primary != DC) {
-      OS << " primary";
-      NodeDumper.dumpPointer(cast<Decl>(Primary));
-    }
-
-    bool HasUndeserializedLookups = Primary->hasExternalVisibleStorage();
-
-    auto Range = getDeserialize()
-                     ? Primary->lookups()
-                     : Primary->noload_lookups(/*PreserveInternalState=*/true);
-    for (auto I = Range.begin(), E = Range.end(); I != E; ++I) {
-      DeclarationName Name = I.getLookupName();
-      DeclContextLookupResult R = *I;
-
-      NodeDumper.AddChild([=] {
-        OS << "DeclarationName ";
-        {
-          ColorScope Color(OS, ShowColors, ASTDumpColor::DeclName);
-          OS << '\'' << Name << '\'';
-        }
-
-        for (DeclContextLookupResult::iterator RI = R.begin(), RE = R.end();
-             RI != RE; ++RI) {
-          NodeDumper.AddChild([=] {
-            NodeDumper.dumpBareDeclRef(*RI);
-
-            if (!(*RI)->isUnconditionallyVisible())
-              OS << " hidden";
-
-            // If requested, dump the redecl chain for this lookup.
-            if (DumpDecls) {
-              // Dump earliest decl first.
-              std::function<void(Decl *)> DumpWithPrev = [&](Decl *D) {
-                if (Decl *Prev = D->getPreviousDecl())
-                  DumpWithPrev(Prev);
-                Visit(D);
-              };
-              DumpWithPrev(*RI);
-            }
-          });
-        }
-      });
-    }
-
-    if (HasUndeserializedLookups) {
-      NodeDumper.AddChild([=] {
-        ColorScope Color(OS, ShowColors, ASTDumpColor::Undeserialized);
-        OS << "<undeserialized lookups>";
-      });
-    }
-  });
-}
-
 template <typename SpecializationDecl>
 void ASTDumper::dumpTemplateDeclSpecialization(const SpecializationDecl *D,
                                                bool DumpExplicitInst,
@@ -193,18 +134,6 @@ LLVM_DUMP_METHOD void Decl::dumpColor() const {
   const ASTContext &Ctx = getASTContext();
   ASTDumper P(llvm::errs(), Ctx, /*ShowColors=*/true);
   P.Visit(this);
-}
-
-LLVM_DUMP_METHOD void DeclContext::dumpLookups(raw_ostream &OS,
-                                               bool DumpDecls,
-                                               bool Deserialize) const {
-  const DeclContext *DC = this;
-  while (!DC->isTranslationUnit())
-    DC = DC->getParent();
-  const ASTContext &Ctx = cast<TranslationUnitDecl>(DC)->getASTContext();
-  ASTDumper P(OS, Ctx, showColorsForStream(Ctx, OS));
-  P.setDeserialize(Deserialize);
-  P.dumpLookups(this, DumpDecls);
 }
 
 //===----------------------------------------------------------------------===//
