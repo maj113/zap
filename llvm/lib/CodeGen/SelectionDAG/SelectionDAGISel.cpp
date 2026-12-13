@@ -3135,16 +3135,21 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
       unsigned RecNo = MatcherTable[MatcherIndex++];
       assert(RecNo < RecordedNodes.size() && "Invalid CheckComplexPat");
 
-      // If target can modify DAG during matching, keep the matching state
-      // consistent.
-      std::unique_ptr<MatchStateUpdater> MSU;
-      if (ComplexPatternFuncMutatesDAG())
-        MSU.reset(new MatchStateUpdater(*CurDAG, &NodeToMatch, RecordedNodes,
-                                        MatchScopes));
-
-      if (!CheckComplexPattern(NodeToMatch, RecordedNodes[RecNo].second,
-                               RecordedNodes[RecNo].first, CPNum,
-                               RecordedNodes))
+      bool Matched;
+      if (ComplexPatternFuncMutatesDAG()) {
+        // The target can modify the DAG during matching: keep the matching
+        // state consistent while it does.
+        MatchStateUpdater MSU(*CurDAG, &NodeToMatch, RecordedNodes,
+                              MatchScopes);
+        Matched = CheckComplexPattern(NodeToMatch, RecordedNodes[RecNo].second,
+                                      RecordedNodes[RecNo].first, CPNum,
+                                      RecordedNodes);
+      } else {
+        Matched = CheckComplexPattern(NodeToMatch, RecordedNodes[RecNo].second,
+                                      RecordedNodes[RecNo].first, CPNum,
+                                      RecordedNodes);
+      }
+      if (!Matched)
         break;
       continue;
     }
