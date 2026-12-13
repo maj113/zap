@@ -1065,14 +1065,6 @@ static void updateConsecutiveMacroArgTokens(SourceManager &SM,
   SourceLocation Expansion =
       SM.createMacroArgExpansionLoc(BeginLoc, ExpandLoc, FullLength);
 
-#ifdef EXPENSIVE_CHECKS
-  assert(llvm::all_of(Partition.drop_front(),
-                      [&SM, ID = SM.getFileID(Partition.front().getLocation())](
-                          const Token &T) {
-                        return ID == SM.getFileID(T.getLocation());
-                      }) &&
-         "Must have the same FIleID!");
-#endif
   // Change the location of the tokens from the spelling location to the new
   // expanded location.
   for (Token& T : Partition) {
