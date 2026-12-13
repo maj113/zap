@@ -46,6 +46,7 @@
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/IRUnitRef.h"
 #include "llvm/IR/PassManagerInternal.h"
+#include "llvm/IR/Use.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/TypeName.h"
 #include <cassert>
@@ -396,6 +397,13 @@ public:
   /// memory pinned for it.
   void clear(IRUnitT &IR, llvm::StringRef Name);
 
+  /// Move the results cached for \p IR into \p To, which must have the same
+  /// analyses registered and no results cached for \p IR. The results keep
+  /// their creation order and addresses. A result that points at its manager's
+  /// other parts (an inner-manager proxy, the instrumentation callbacks) keeps
+  /// pointing at this manager's.
+  void moveCachedResults(IRUnitT &IR, AnalysisManager &To);
+
   /// Clear all analysis results cached by this AnalysisManager.
   ///
   /// Like \c clear(IRUnitT&), this doesn't invalidate the results; it simply
@@ -538,8 +546,16 @@ private:
                                 ExtraArgTs... ExtraArgs);
 
   /// The results cached for an IR unit, or null. Passes query several
-  /// analyses of one unit in a row, so the last unit's list is remembered.
+  /// analyses of one unit in a row, so the last unit's list is remembered,
+  /// except while a ConcurrentIRPhase runs: then several threads read the
+  /// outer managers at once, and the lookup must not write.
   AnalysisResultListT *findResultList(IRUnitT &IR) const {
+    if (LLVM_UNLIKELY(ActiveIRPhase)) {
+      auto It = AnalysisResultLists.find(&IR);
+      return It == AnalysisResultLists.end()
+                 ? nullptr
+                 : const_cast<AnalysisResultListT *>(&It->second);
+    }
     if (&IR != LastUnit) {
       auto It = AnalysisResultLists.find(&IR);
       LastUnit = &IR;

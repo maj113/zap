@@ -135,6 +135,21 @@ AnalysisManager<IRUnitT, ExtraArgTs...>::clear(IRUnitT &IR,
 }
 
 template <typename IRUnitT, typename... ExtraArgTs>
+inline void AnalysisManager<IRUnitT, ExtraArgTs...>::moveCachedResults(
+    IRUnitT &IR, AnalysisManager &To) {
+  auto ResultsListI = AnalysisResultLists.find(&IR);
+  if (ResultsListI == AnalysisResultLists.end())
+    return;
+  [[maybe_unused]] bool Inserted =
+      To.AnalysisResultLists.try_emplace(&IR, std::move(ResultsListI->second))
+          .second;
+  assert(Inserted && "the destination already caches results for this unit");
+  AnalysisResultLists.erase(ResultsListI);
+  forgetLastUnit();
+  To.forgetLastUnit();
+}
+
+template <typename IRUnitT, typename... ExtraArgTs>
 inline typename AnalysisManager<IRUnitT, ExtraArgTs...>::ResultConceptT &
 AnalysisManager<IRUnitT, ExtraArgTs...>::getResultImpl(
     AnalysisKey *ID, IRUnitT &IR, ExtraArgTs... ExtraArgs) {
