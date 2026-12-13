@@ -15,6 +15,7 @@
 #include "Symbols.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/DebugInfo/DIContext.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Mangler.h"
@@ -978,12 +979,13 @@ static int exportSourcePriority(ExportSource s) {
 // It also sets ordinals.
 void SymbolTable::fixupExports() {
   // Symbol ordinals must be unique.
-  std::set<uint16_t> ords;
+  BitVector ords(1 << 16);
   for (Export &e : exports) {
     if (e.ordinal == 0)
       continue;
-    if (!ords.insert(e.ordinal).second)
+    if (ords.test(e.ordinal))
       Fatal(ctx) << "duplicate export ordinal: " << e.name;
+    ords.set(e.ordinal);
   }
 
   for (Export &e : exports) {

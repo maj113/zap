@@ -996,10 +996,10 @@ void LinkerDriver::enqueueTask(std::function<void()> task) {
 
 bool LinkerDriver::run() {
   bool didWork = !taskQueue.empty();
-  while (!taskQueue.empty()) {
-    taskQueue.front()();
-    taskQueue.pop_front();
-  }
+  // A task may enqueue more; move each out before it runs.
+  for (size_t i = 0; i != taskQueue.size(); ++i)
+    std::function<void()>(std::move(taskQueue[i]))();
+  taskQueue.clear();
   return didWork;
 }
 

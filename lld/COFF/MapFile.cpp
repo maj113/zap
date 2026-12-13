@@ -136,8 +136,8 @@ static void getSymbols(const COFFLinkerContext &ctx,
   sortUniqueSymbols(staticSyms, ctx.config.imageBase);
 }
 
-// Construct a map from symbols to their stringified representations.
-static DenseMap<Defined *, std::string>
+// The map file lines of syms (unique after sortUniqueSymbols), in order.
+static std::vector<std::string>
 getSymbolStrings(const COFFLinkerContext &ctx, ArrayRef<Defined *> syms) {
   std::vector<std::string> str(syms.size());
   parallelFor((size_t)0, syms.size(), [&](size_t i) {
@@ -190,11 +190,7 @@ getSymbolStrings(const COFFLinkerContext &ctx, ArrayRef<Defined *> syms) {
       os << fileDescr;
     }
   });
-
-  DenseMap<Defined *, std::string> ret;
-  for (size_t i = 0, e = syms.size(); i < e; ++i)
-    ret[syms[i]] = std::move(str[i]);
-  return ret;
+  return str;
 }
 
 void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
@@ -211,9 +207,8 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   std::vector<Defined *> staticSyms;
   getSymbols(ctx, syms, staticSyms);
 
-  DenseMap<Defined *, std::string> symStr = getSymbolStrings(ctx, syms);
-  DenseMap<Defined *, std::string> staticSymStr =
-      getSymbolStrings(ctx, staticSyms);
+  std::vector<std::string> symStr = getSymbolStrings(ctx, syms);
+  std::vector<std::string> staticSymStr = getSymbolStrings(ctx, staticSyms);
 
   SmallString<128> AppName = sys::path::filename(ctx.config.outputFile);
   sys::path::replace_extension(AppName, "");
@@ -279,8 +274,8 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   os << "  Address         Publics by Value              Rva+Base"
         "               Lib:Object\n";
   os << "\n";
-  for (Defined *sym : syms)
-    os << symStr[sym] << '\n';
+  for (const std::string &line : symStr)
+    os << line << '\n';
 
   // Print out the entry point.
   os << "\n";
@@ -305,8 +300,8 @@ void lld::coff::writeMapFile(COFFLinkerContext &ctx) {
   os << "\n";
   os << " Static symbols\n";
   os << "\n";
-  for (Defined *sym : staticSyms)
-    os << staticSymStr[sym] << '\n';
+  for (const std::string &line : staticSymStr)
+    os << line << '\n';
 
   // Print out the exported functions
   if (ctx.config.mapInfo) {

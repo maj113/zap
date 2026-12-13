@@ -188,7 +188,7 @@ struct Configuration {
   llvm::StringSet<> discardSection;
 
   // Used for /section=.name,{DEKPRSW} to set section attributes.
-  std::map<StringRef, uint32_t> section;
+  llvm::StringMap<uint32_t> section;
   // Used for /sectionlayout: to layout sections in specified order.
   llvm::StringMap<int> sectionOrder;
 
