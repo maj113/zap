@@ -2534,15 +2534,13 @@ public:
   CharUnits getTypeSizeInChars(QualType T) const;
   CharUnits getTypeSizeInChars(const Type *T) const;
 
-  std::optional<CharUnits> getTypeSizeInCharsIfKnown(QualType Ty) const {
+  /// If the size of \p Ty is known, store it in \p Size and return true.
+  bool getTypeSizeInCharsIfKnown(QualType Ty, CharUnits &Size) const {
     if (Ty->isIncompleteType() || Ty->isDependentType() ||
         Ty->isUndeducedType() || Ty->isSizelessType())
-      return std::nullopt;
-    return getTypeSizeInChars(Ty);
-  }
-
-  std::optional<CharUnits> getTypeSizeInCharsIfKnown(const Type *Ty) const {
-    return getTypeSizeInCharsIfKnown(QualType(Ty, 0));
+      return false;
+    Size = getTypeSizeInChars(Ty);
+    return true;
   }
 
   /// Return the ABI-specified alignment of a (complete) type \p T, in

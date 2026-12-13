@@ -6210,14 +6210,15 @@ Sema::CheckStaticArrayArgument(SourceLocation CallLoc,
     return;
   }
 
-  std::optional<CharUnits> ArgSize =
-      getASTContext().getTypeSizeInCharsIfKnown(ArgCAT);
-  std::optional<CharUnits> ParmSize =
-      getASTContext().getTypeSizeInCharsIfKnown(CAT);
-  if (ArgSize && ParmSize && *ArgSize < *ParmSize) {
+  CharUnits ArgSize, ParmSize;
+  bool HasArgSize =
+      getASTContext().getTypeSizeInCharsIfKnown(QualType(ArgCAT, 0), ArgSize);
+  bool HasParmSize =
+      getASTContext().getTypeSizeInCharsIfKnown(QualType(CAT, 0), ParmSize);
+  if (HasArgSize && HasParmSize && ArgSize < ParmSize) {
     Diag(CallLoc, diag::warn_static_array_too_small)
-        << ArgExpr->getSourceRange() << (unsigned)ArgSize->getQuantity()
-        << (unsigned)ParmSize->getQuantity() << 1;
+        << ArgExpr->getSourceRange() << (unsigned)ArgSize.getQuantity()
+        << (unsigned)ParmSize.getQuantity() << 1;
     DiagnoseCalleeStaticArrayParam(*this, Param);
   }
 }
@@ -7729,12 +7730,12 @@ static void CheckSufficientAllocSize(Sema &S, QualType DestType,
   QualType TargetType = DestType->getPointeeType();
   // Find the destination size. As a special case function types have size of
   // one byte to match the sizeof operator behavior.
-  auto LhsSize = TargetType->isFunctionType()
-                     ? CharUnits::One()
-                     : S.Context.getTypeSizeInCharsIfKnown(TargetType);
-  if (LhsSize && Size < LhsSize)
+  CharUnits LhsSize = CharUnits::One();
+  if ((TargetType->isFunctionType() ||
+       S.Context.getTypeSizeInCharsIfKnown(TargetType, LhsSize)) &&
+      Size < LhsSize)
     S.Diag(E->getExprLoc(), diag::warn_alloc_size)
-        << Size.getQuantity() << TargetType << LhsSize->getQuantity();
+        << Size.getQuantity() << TargetType << LhsSize.getQuantity();
 }
 
 ExprResult
