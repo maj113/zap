@@ -18,12 +18,12 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Config/llvm-config.h" // for LLVM_ON_UNIX
 #include "llvm/Support/Compiler.h"
-#include <optional>
+#include "llvm/Support/Freestanding.h"
 
-#if defined(_MSC_VER)
-// MSVC's call_once implementation worked since VS 2015, which is the minimum
-// supported version as of this writing.
-#define LLVM_THREADING_USE_STD_CALL_ONCE 1
+#if defined(_WIN32)
+// call_once runs on an INIT_ONCE, as MSVC's std::call_once does.
+#define LLVM_THREADING_USE_STD_CALL_ONCE 0
+#define LLVM_THREADING_USE_INIT_ONCE 1
 #elif defined(LLVM_ON_UNIX) &&                                                 \
     (defined(_LIBCPP_VERSION) || !defined(__powerpc__))
 // std::call_once from libc++ is used on all Unix platforms. Other
@@ -38,7 +38,7 @@
 
 #if LLVM_THREADING_USE_STD_CALL_ONCE
 #include <mutex>
-#else
+#elif !defined(LLVM_THREADING_USE_INIT_ONCE)
 #include "llvm/Support/Atomic.h"
 #endif
 
@@ -52,6 +52,21 @@ constexpr bool llvm_is_multithreaded() { return LLVM_ENABLE_THREADS; }
 #if LLVM_THREADING_USE_STD_CALL_ONCE
 
 using once_flag = std::once_flag;
+
+#elif defined(LLVM_THREADING_USE_INIT_ONCE)
+
+  /// As std::once_flag: an INIT_ONCE, constant-initialized.
+  struct once_flag {
+    void *State = nullptr;
+  };
+
+  namespace detail {
+  /// Whether the caller is to run the function of \p Flag
+  /// (InitOnceBeginInitialize); waits while another thread runs it.
+  LLVM_ABI bool beginCallOnce(once_flag &Flag);
+  /// Marks the function of \p Flag as run (InitOnceComplete).
+  LLVM_ABI void endCallOnce(once_flag &Flag);
+  } // namespace detail
 
 #else
 
@@ -85,6 +100,11 @@ using once_flag = std::once_flag;
 #if LLVM_THREADING_USE_STD_CALL_ONCE
     std::call_once(flag, std::forward<Function>(F),
                    std::forward<Args>(ArgList)...);
+#elif defined(LLVM_THREADING_USE_INIT_ONCE)
+    if (detail::beginCallOnce(flag)) {
+      static_cast<Function &&>(F)(static_cast<Args &&>(ArgList)...);
+      detail::endCallOnce(flag);
+    }
 #else
     // For other platforms we use a generic (if brittle) version based on our
     // atomics.
@@ -173,13 +193,7 @@ using once_flag = std::once_flag;
   /// based on the rules described for get_threadpool_strategy().
   /// If \p Num is invalid, returns a default strategy where one thread per
   /// hardware core is used.
-  inline ThreadPoolStrategy heavyweight_hardware_concurrency(StringRef Num) {
-    std::optional<ThreadPoolStrategy> S =
-        get_threadpool_strategy(Num, heavyweight_hardware_concurrency());
-    if (S)
-      return *S;
-    return heavyweight_hardware_concurrency();
-  }
+  LLVM_ABI ThreadPoolStrategy heavyweight_hardware_concurrency(StringRef Num);
 
   /// Returns a default thread strategy where all available hardware resources
   /// are to be used, except for those initially excluded by an affinity mask.
@@ -195,13 +209,7 @@ using once_flag = std::once_flag;
   /// based on the rules described for get_threadpool_strategy().
   /// If \p Num is invalid, returns a default strategy where one thread per
   /// hardware core is used.
-  inline ThreadPoolStrategy hardware_concurrency(StringRef Num) {
-    std::optional<ThreadPoolStrategy> S =
-        get_threadpool_strategy(Num, hardware_concurrency());
-    if (S)
-      return *S;
-    return hardware_concurrency();
-  }
+  LLVM_ABI ThreadPoolStrategy hardware_concurrency(StringRef Num);
 
   /// Returns an optimal thread strategy to execute specified amount of tasks.
   /// This strategy should prevent us from creating too many threads if we

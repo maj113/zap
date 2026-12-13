@@ -15,18 +15,55 @@
 
 #include "llvm/Support/Threading.h"
 #include <cassert>
+#if !defined(_WIN32)
 #include <mutex>
+#endif
 
 namespace llvm
 {
   namespace sys
   {
+#if defined(_WIN32)
+    /// As std::recursive_mutex, on an SRW lock as MSVC's STL implements it,
+    /// and constant-initialized.
+    class RecursiveMutex {
+      void *Lock = nullptr;     // SRWLOCK
+      unsigned long Owner = 0;  // Thread id; accessed atomically.
+      unsigned Count = 0;
+
+    public:
+      constexpr RecursiveMutex() = default;
+      RecursiveMutex(const RecursiveMutex &) = delete;
+      RecursiveMutex &operator=(const RecursiveMutex &) = delete;
+
+      LLVM_ABI void lock();
+      LLVM_ABI bool try_lock();
+      LLVM_ABI void unlock();
+    };
+
+    /// As std::lock_guard.
+    template <typename MutexT> class LockGuard {
+      MutexT &M;
+
+    public:
+      using mutex_type = MutexT;
+      explicit LockGuard(MutexT &M) : M(M) { M.lock(); }
+      LockGuard(const LockGuard &) = delete;
+      LockGuard &operator=(const LockGuard &) = delete;
+      ~LockGuard() { M.unlock(); }
+    };
+#endif
+
     /// SmartMutex - A mutex with a compile time constant parameter that
     /// indicates whether this mutex should become a no-op when we're not
     /// running in multithreaded mode.
     template<bool mt_only>
     class SmartMutex {
+#if defined(_WIN32)
+      RecursiveMutex impl;
+#else
       std::recursive_mutex impl;
+#endif
       unsigned acquired = 0;
 
     public:
@@ -66,7 +103,11 @@ namespace llvm
     using Mutex = SmartMutex<false>;
 
     template <bool mt_only>
+#if defined(_WIN32)
+    using SmartScopedLock = LockGuard<SmartMutex<mt_only>>;
+#else
     using SmartScopedLock = std::lock_guard<SmartMutex<mt_only>>;
+#endif
 
     using ScopedLock = SmartScopedLock<false>;
   }

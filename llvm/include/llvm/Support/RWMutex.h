@@ -14,10 +14,13 @@
 #define LLVM_SUPPORT_RWMUTEX_H
 
 #include "llvm/Config/llvm-config.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Threading.h"
 #include <cassert>
+#if !defined(_WIN32)
 #include <mutex>
 #include <shared_mutex>
+#endif
 
 #if defined(__APPLE__)
 #define LLVM_USE_RW_MUTEX_IMPL
@@ -25,6 +28,26 @@
 
 namespace llvm {
 namespace sys {
+
+#if defined(_WIN32)
+/// As std::shared_mutex, on an SRW lock as MSVC's STL implements it, and
+/// constant-initialized.
+class SharedMutex {
+  void *Lock = nullptr; // SRWLOCK
+
+public:
+  constexpr SharedMutex() = default;
+  SharedMutex(const SharedMutex &) = delete;
+  SharedMutex &operator=(const SharedMutex &) = delete;
+
+  LLVM_ABI void lock();
+  LLVM_ABI bool try_lock();
+  LLVM_ABI void unlock();
+  LLVM_ABI void lock_shared();
+  LLVM_ABI bool try_lock_shared();
+  LLVM_ABI void unlock_shared();
+};
+#endif
 
 #if defined(LLVM_USE_RW_MUTEX_IMPL)
 /// Platform agnostic RWMutex class.
@@ -97,7 +120,9 @@ private:
 /// indicates whether this mutex should become a no-op when we're not
 /// running in multithreaded mode.
 template <bool mt_only> class SmartRWMutex {
-#if !defined(LLVM_USE_RW_MUTEX_IMPL)
+#if defined(_WIN32)
+  SharedMutex impl;
+#elif !defined(LLVM_USE_RW_MUTEX_IMPL)
   std::shared_mutex impl;
 #else
   RWMutexImpl impl;
@@ -165,7 +190,7 @@ public:
 using RWMutex = SmartRWMutex<false>;
 
 /// ScopedReader - RAII acquisition of a reader lock
-#if !defined(LLVM_USE_RW_MUTEX_IMPL)
+#if !defined(LLVM_USE_RW_MUTEX_IMPL) && !defined(_WIN32)
 template <bool mt_only>
 using SmartScopedReader = const std::shared_lock<SmartRWMutex<mt_only>>;
 #else
@@ -182,7 +207,10 @@ template <bool mt_only> struct SmartScopedReader {
 using ScopedReader = SmartScopedReader<false>;
 
 /// ScopedWriter - RAII acquisition of a writer lock
-#if !defined(LLVM_USE_RW_MUTEX_IMPL)
+#if defined(_WIN32)
+template <bool mt_only>
+using SmartScopedWriter = LockGuard<SmartRWMutex<mt_only>>;
+#elif !defined(LLVM_USE_RW_MUTEX_IMPL)
 template <bool mt_only>
 using SmartScopedWriter = std::lock_guard<SmartRWMutex<mt_only>>;
 #else
