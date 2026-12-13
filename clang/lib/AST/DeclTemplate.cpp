@@ -1864,8 +1864,8 @@ ExplicitInstantiationDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID,
 NestedNameSpecifierLoc ExplicitInstantiationDecl::getQualifierLoc() const {
   if (hasTrailingQualifier())
     return *getTrailingObjects<NestedNameSpecifierLoc>();
-  if (auto TL = getClassTypeLoc())
-    return TL->getPrefix();
+  if (TypeLoc TL = getClassTypeLoc())
+    return TL.getPrefix();
   return NestedNameSpecifierLoc();
 }
 
@@ -1876,21 +1876,25 @@ TypeSourceInfo *ExplicitInstantiationDecl::getTypeAsWritten() const {
   return getRawTypeSourceInfo();
 }
 
-std::optional<unsigned> ExplicitInstantiationDecl::getNumTemplateArgs() const {
-  if (const auto *Args = getTrailingArgsInfo())
-    return Args->NumTemplateArgs;
-  if (auto TL = getClassTypeLoc())
-    if (auto TST = TL->getAs<TemplateSpecializationTypeLoc>())
-      return TST.getNumArgs();
-  return std::nullopt;
+bool ExplicitInstantiationDecl::getNumTemplateArgs(unsigned &NumArgs) const {
+  if (const auto *Args = getTrailingArgsInfo()) {
+    NumArgs = Args->NumTemplateArgs;
+    return true;
+  }
+  if (TypeLoc TL = getClassTypeLoc())
+    if (auto TST = TL.getAs<TemplateSpecializationTypeLoc>()) {
+      NumArgs = TST.getNumArgs();
+      return true;
+    }
+  return false;
 }
 
 TemplateArgumentLoc
 ExplicitInstantiationDecl::getTemplateArg(unsigned I) const {
   if (const auto *Args = getTrailingArgsInfo())
     return (*Args)[I];
-  if (auto TL = getClassTypeLoc())
-    if (auto TST = TL->getAs<TemplateSpecializationTypeLoc>())
+  if (TypeLoc TL = getClassTypeLoc())
+    if (auto TST = TL.getAs<TemplateSpecializationTypeLoc>())
       return TST.getArgLoc(I);
   llvm_unreachable("template arguments not found in trailing args or TypeLoc");
 }
@@ -1898,8 +1902,8 @@ ExplicitInstantiationDecl::getTemplateArg(unsigned I) const {
 SourceLocation ExplicitInstantiationDecl::getTemplateArgsRAngleLoc() const {
   if (const auto *Args = getTrailingArgsInfo())
     return Args->getRAngleLoc();
-  if (auto TL = getClassTypeLoc())
-    if (auto TST = TL->getAs<TemplateSpecializationTypeLoc>())
+  if (TypeLoc TL = getClassTypeLoc())
+    if (auto TST = TL.getAs<TemplateSpecializationTypeLoc>())
       return TST.getRAngleLoc();
   llvm_unreachable("template arguments not found in trailing args or TypeLoc");
 }
@@ -1911,7 +1915,7 @@ SourceLocation ExplicitInstantiationDecl::getEndLoc() const {
     if (TSI->getType().hasPostfixDeclaratorSyntax())
       return TSI->getTypeLoc().getEndLoc();
   // Otherwise, template args RAngleLoc or NameLoc.
-  if (getNumTemplateArgs()) {
+  if (unsigned NumArgs; getNumTemplateArgs(NumArgs)) {
     SourceLocation RAngle = getTemplateArgsRAngleLoc();
     if (RAngle.isValid())
       return RAngle;

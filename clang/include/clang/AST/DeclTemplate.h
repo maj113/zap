@@ -3584,13 +3584,13 @@ class ExplicitInstantiationDecl final
   /// For class templates / nested classes, returns the TypeLoc encoding the
   /// entity (TemplateSpecializationTypeLoc or TagTypeLoc).  For function /
   /// variable templates -- where TypeSourceInfo holds the declared type
-  /// rather than the entity -- returns std::nullopt.
-  std::optional<TypeLoc> getClassTypeLoc() const {
+  /// rather than the entity -- returns a null TypeLoc.
+  TypeLoc getClassTypeLoc() const {
     if (!isa<RecordDecl>(getSpecialization()))
-      return std::nullopt;
+      return TypeLoc();
     if (auto *TSI = TypeAndFlags.getPointer())
       return TSI->getTypeLoc();
-    return std::nullopt;
+    return TypeLoc();
   }
 
   /// Raw TypeSourceInfo pointer, needed by the serializer.
@@ -3647,9 +3647,10 @@ public:
   /// for function / variable templates, from a trailing object.
   NestedNameSpecifierLoc getQualifierLoc() const;
 
-  /// Returns the number of explicit template arguments, or std::nullopt if
-  /// this entity has no template argument list (e.g., nested classes).
-  std::optional<unsigned> getNumTemplateArgs() const;
+  /// Stores the number of explicit template arguments in NumArgs and returns
+  /// true, or returns false if this entity has no template argument list
+  /// (e.g., nested classes).
+  bool getNumTemplateArgs(unsigned &NumArgs) const;
   TemplateArgumentLoc getTemplateArg(unsigned I) const;
   SourceLocation getTemplateArgsRAngleLoc() const;
 
