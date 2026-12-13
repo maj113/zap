@@ -13,6 +13,7 @@
 #include "llvm/WindowsManifest/WindowsManifestMerger.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include <string>
 
 #if LLVM_ENABLE_LIBXML2
 #include <libxml/xmlreader.h>
