@@ -2209,6 +2209,23 @@ static void RenderSCPOptions(const ToolChain &TC, const ArgList &Args,
     CmdArgs.push_back("-fstack-clash-protection");
 }
 
+/// \p Val as std::stoi reads it: spaces, a sign, decimal digits; fatal without
+/// digits or out of int's range, as std::stoi's exceptions are with
+/// exceptions off.
+static int parseStoi(StringRef Val) {
+  StringRef S = Val.ltrim(" \t\n\v\f\r");
+  bool Negative = S.consume_front("-");
+  if (!Negative)
+    S.consume_front("+");
+  if (S.empty() || !llvm::isDigit(S.front()))
+    llvm::report_fatal_error("invalid stoi argument");
+  uint64_t Value;
+  if (S.take_while(llvm::isDigit).getAsInteger(10, Value) ||
+      Value > (Negative ? 2147483648ULL : 2147483647ULL))
+    llvm::report_fatal_error("stoi argument out of range");
+  return Negative ? int(-int64_t(Value)) : int(Value);
+}
+
 static void RenderTrivialAutoVarInitOptions(const Driver &D,
                                             const ToolChain &TC,
                                             const ArgList &Args,
@@ -2259,7 +2276,7 @@ static void RenderTrivialAutoVarInitOptions(const Driver &D,
       D.Diag(diag::err_drv_trivial_auto_var_init_stop_after_missing_dependency);
     A->claim();
     StringRef Val = A->getValue();
-    if (std::stoi(Val.str()) <= 0)
+    if (parseStoi(Val) <= 0)
       D.Diag(diag::err_drv_trivial_auto_var_init_stop_after_invalid_value);
     CmdArgs.push_back(
         Args.MakeArgString("-ftrivial-auto-var-init-stop-after=" + Val));
@@ -2273,7 +2290,7 @@ static void RenderTrivialAutoVarInitOptions(const Driver &D,
       D.Diag(diag::err_drv_trivial_auto_var_init_max_size_missing_dependency);
     A->claim();
     StringRef Val = A->getValue();
-    if (std::stoi(Val.str()) <= 0)
+    if (parseStoi(Val) <= 0)
       D.Diag(diag::err_drv_trivial_auto_var_init_max_size_invalid_value);
     CmdArgs.push_back(
         Args.MakeArgString("-ftrivial-auto-var-init-max-size=" + Val));
