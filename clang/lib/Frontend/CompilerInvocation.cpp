@@ -2133,17 +2133,6 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   for (const auto *A : Args.filtered(OPT_include))
     Opts.Includes.emplace_back(A->getValue());
 
-  for (const auto *A : Args.filtered(OPT_remap_file)) {
-    std::pair<StringRef, StringRef> Split = StringRef(A->getValue()).split(';');
-
-    if (Split.second.empty()) {
-      Diags.Report(diag::err_drv_invalid_remap_file) << A->getAsString(Args);
-      continue;
-    }
-
-    Opts.addRemappedFile(Split.first, Split.second);
-  }
-
   if (const Arg *A = Args.getLastArg(OPT_source_date_epoch)) {
     StringRef Epoch = A->getValue();
     // SOURCE_DATE_EPOCH, if specified, must be a non-negative decimal integer.

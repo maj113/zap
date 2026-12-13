@@ -677,10 +677,6 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// non-null, FileEntry pointers.
   llvm::DenseMap<FileEntryRef, SrcMgr::ContentCache*> FileInfos;
 
-  /// True if the ContentCache for files that are overridden by other
-  /// files, should report the original file name. Defaults to true.
-  bool OverridenFilesKeepOriginalName = true;
-
   /// True if non-system source files should be treated as volatile
   /// (likely to change while trying to use them). Defaults to false.
   bool UserFilesAreVolatile;
@@ -690,24 +686,8 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// file created from this compilation). Defaults to false.
   bool FilesAreTransient = false;
 
-  struct OverriddenFilesInfoTy {
-    /// Files that have been overridden with the contents from another
-    /// file.
-    llvm::DenseMap<const FileEntry *, FileEntryRef> OverriddenFiles;
-
-    /// Files that were overridden with a memory buffer.
-    llvm::DenseSet<const FileEntry *> OverriddenFilesWithBuffer;
-  };
-
-  /// Lazily create the object keeping overridden files info, since
-  /// it is uncommonly used.
-  std::unique_ptr<OverriddenFilesInfoTy> OverriddenFilesInfo;
-
-  OverriddenFilesInfoTy &getOverriddenFilesInfo() {
-    if (!OverriddenFilesInfo)
-      OverriddenFilesInfo.reset(new OverriddenFilesInfoTy);
-    return *OverriddenFilesInfo;
-  }
+  /// Files that were overridden with a memory buffer.
+  llvm::DenseSet<const FileEntry *> OverriddenFilesWithBuffer;
 
   /// Information about various memory buffers that we have read in.
   ///
@@ -857,13 +837,6 @@ public:
 
   FileManager &getFileManager() const { return FileMgr; }
 
-  /// Set true if the SourceManager should report the original file name
-  /// for contents of files that were overridden by other files. Defaults to
-  /// true.
-  void setOverridenFilesKeepOriginalName(bool value) {
-    OverridenFilesKeepOriginalName = value;
-  }
-
   /// True if non-system source files should be treated as volatile
   /// (likely to change while trying to use them).
   bool userFilesAreVolatile() const { return UserFilesAreVolatile; }
@@ -999,23 +972,9 @@ public:
   void overrideFileContents(FileEntryRef SourceFile,
                             std::unique_ptr<llvm::MemoryBuffer> Buffer);
 
-  /// Override the given source file with another one.
-  ///
-  /// \param SourceFile the source file which will be overridden.
-  ///
-  /// \param NewFile the file whose contents will be used as the
-  /// data instead of the contents of the given source file.
-  void overrideFileContents(const FileEntry *SourceFile, FileEntryRef NewFile);
-
   /// Returns true if the file contents have been overridden.
   bool isFileOverridden(const FileEntry *File) const {
-    if (OverriddenFilesInfo) {
-      if (OverriddenFilesInfo->OverriddenFilesWithBuffer.count(File))
-        return true;
-      if (OverriddenFilesInfo->OverriddenFiles.contains(File))
-        return true;
-    }
-    return false;
+    return OverriddenFilesWithBuffer.contains(File);
   }
 
   /// Bypass the overridden contents of a file.  This creates a new FileEntry

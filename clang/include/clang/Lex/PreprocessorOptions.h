@@ -22,12 +22,6 @@
 #include <utility>
 #include <vector>
 
-namespace llvm {
-
-class MemoryBuffer;
-
-} // namespace llvm
-
 namespace clang {
 
 /// Enumerate the kinds of standard library that
@@ -139,31 +133,8 @@ public:
   /// When enabled, the preprocessor will construct editor placeholder tokens.
   bool LexEditorPlaceholders = true;
 
-  /// True if the SourceManager should report the original file name for
-  /// contents of files that were remapped to other files. Defaults to true.
-  bool RemappedFilesKeepOriginalName = true;
-
-  /// The set of file remappings, which take existing files on
-  /// the system (the first part of each pair) and gives them the
-  /// contents of other files on the system (the second part of each
-  /// pair).
-  std::vector<std::pair<std::string, std::string>> RemappedFiles;
-
-  /// The set of file-to-buffer remappings, which take existing files
-  /// on the system (the first part of each pair) and gives them the contents
-  /// of the specified memory buffer (the second part of each pair).
-  std::vector<std::pair<std::string, llvm::MemoryBuffer *>> RemappedFileBuffers;
-
   /// User specified embed entries.
   std::vector<std::string> EmbedEntries;
-
-  /// Whether the compiler instance should retain (i.e., not free)
-  /// the buffers associated with remapped files.
-  ///
-  /// This flag defaults to false; it can be set true only through direct
-  /// manipulation of the compiler invocation object, in cases where the
-  /// compiler invocation and its buffers will be reused.
-  bool RetainRemappedFileBuffers = false;
 
   /// When enabled, excluded conditional blocks retain in the main file.
   bool RetainExcludedConditionalBlocks = false;
@@ -197,19 +168,6 @@ public:
     Macros.emplace_back(std::string(Name), true);
   }
 
-  void addRemappedFile(StringRef From, StringRef To) {
-    RemappedFiles.emplace_back(std::string(From), std::string(To));
-  }
-
-  void addRemappedFile(StringRef From, llvm::MemoryBuffer *To) {
-    RemappedFileBuffers.emplace_back(std::string(From), To);
-  }
-
-  void clearRemappedFiles() {
-    RemappedFiles.clear();
-    RemappedFileBuffers.clear();
-  }
-
   /// Reset any options that are not considered when building a
   /// module.
   void resetNonModularOptions() {
@@ -219,7 +177,6 @@ public:
     SingleFileParseMode = false;
     DependencyScanningModuleMapImports = false;
     LexEditorPlaceholders = true;
-    RetainRemappedFileBuffers = true;
     RetainExcludedConditionalBlocks = false;
   }
 };
