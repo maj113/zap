@@ -97,9 +97,6 @@ public:
     return Loops[Index];
   }
 
-  /// Return the number of loops in the nest.
-  size_t getNumLoops() const { return Loops.size(); }
-
   /// Get the loops in the nest.
   ArrayRef<Loop *> getLoops() const { return Loops; }
 

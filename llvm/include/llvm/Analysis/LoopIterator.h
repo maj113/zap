@@ -85,14 +85,6 @@ public:
     return I != PostNumbers.end() && I->second;
   }
 
-  /// Get a block's postorder number.
-  unsigned getPostorder(BasicBlock *BB) const {
-    auto I = PostNumbers.find(BB);
-    assert(I != PostNumbers.end() && "block not visited by DFS");
-    assert(I->second && "block not finished by DFS");
-    return I->second;
-  }
-
   void clear() {
     PostNumbers.clear();
     PostBlocks.clear();

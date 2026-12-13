@@ -303,111 +303,6 @@ static bool isUseTriviallyOptimizableToLiveOnEntry(AliasAnalysisType &AA,
   return false;
 }
 
-/// Verifies that `Start` is clobbered by `ClobberAt`, and that nothing
-/// inbetween `Start` and `ClobberAt` can clobbers `Start`.
-///
-/// This is meant to be as simple and self-contained as possible. Because it
-/// uses no cache, etc., it can be relatively expensive.
-///
-/// \param Start     The MemoryAccess that we want to walk from.
-/// \param ClobberAt A clobber for Start.
-/// \param StartLoc  The MemoryLocation for Start.
-/// \param MSSA      The MemorySSA instance that Start and ClobberAt belong to.
-/// \param Query     The UpwardsMemoryQuery we used for our search.
-/// \param AA        The AliasAnalysis we used for our search.
-/// \param AllowImpreciseClobber Always false, unless we do relaxed verify.
-
-[[maybe_unused]] static void
-checkClobberSanity(MemoryAccess *Start, MemoryAccess *ClobberAt,
-                   const MemoryLocation &StartLoc, const MemorySSA &MSSA,
-                   const UpwardsMemoryQuery &Query, BatchAAResults &AA,
-                   bool AllowImpreciseClobber = false) {
-  assert(MSSA.dominates(ClobberAt, Start) && "Clobber doesn't dominate start?");
-
-  if (MSSA.isLiveOnEntryDef(Start)) {
-    assert(MSSA.isLiveOnEntryDef(ClobberAt) &&
-           "liveOnEntry must clobber itself");
-    return;
-  }
-
-  bool FoundClobber = false;
-  DenseSet<UpwardDefsElem> VisitedPhis;
-  SmallVector<UpwardDefsElem, 8> Worklist;
-  Worklist.push_back({Start, StartLoc, /*MayBeCrossIteration=*/false});
-  // Walk all paths from Start to ClobberAt, while looking for clobbers. If one
-  // is found, complain.
-  while (!Worklist.empty()) {
-    auto MAP = Worklist.pop_back_val();
-    // All we care about is that nothing from Start to ClobberAt clobbers Start.
-    // We learn nothing from revisiting nodes.
-    if (!VisitedPhis.insert(MAP).second)
-      continue;
-
-    for (auto *MA : def_chain(MAP.MA)) {
-      if (MA == ClobberAt) {
-        if (const auto *MD = dyn_cast<MemoryDef>(MA)) {
-          // instructionClobbersQuery isn't essentially free, so don't use `|=`,
-          // since it won't let us short-circuit.
-          //
-          // Also, note that this can't be hoisted out of the `Worklist` loop,
-          // since MD may only act as a clobber for 1 of N MemoryLocations.
-          FoundClobber = FoundClobber || MSSA.isLiveOnEntryDef(MD);
-          if (!FoundClobber) {
-            BatchAACrossIterationScope _(AA, MAP.MayBeCrossIteration);
-            if (instructionClobbersQuery(MD, MAP.Loc, Query.Inst, AA))
-              FoundClobber = true;
-          }
-        }
-        break;
-      }
-
-      // We should never hit liveOnEntry, unless it's the clobber.
-      assert(!MSSA.isLiveOnEntryDef(MA) && "Hit liveOnEntry before clobber?");
-
-      if (const auto *MD = dyn_cast<MemoryDef>(MA)) {
-        // If Start is a Def, skip self.
-        if (MD == Start)
-          continue;
-
-        BatchAACrossIterationScope _(AA, MAP.MayBeCrossIteration);
-        assert(!instructionClobbersQuery(MD, MAP.Loc, Query.Inst, AA) &&
-               "Found clobber before reaching ClobberAt!");
-        continue;
-      }
-
-      if (const auto *MU = dyn_cast<MemoryUse>(MA)) {
-        (void)MU;
-        assert (MU == Start &&
-                "Can only find use in def chain if Start is a use");
-        continue;
-      }
-
-      assert(isa<MemoryPhi>(MA));
-
-      // Add reachable phi predecessors
-      for (auto ItB = upward_defs_begin({MA, MAP.Loc, MAP.MayBeCrossIteration},
-                                        MSSA.getDomTree()),
-                ItE = upward_defs_end();
-           ItB != ItE; ++ItB)
-        if (MSSA.getDomTree().isReachableFromEntry(ItB.getPhiArgBlock()))
-          Worklist.emplace_back(*ItB);
-    }
-  }
-
-  // If the verify is done following an optimization, it's possible that
-  // ClobberAt was a conservative clobbering, that we can now infer is not a
-  // true clobbering access. Don't fail the verify if that's the case.
-  // We do have accesses that claim they're optimized, but could be optimized
-  // further. Updating all these can be expensive, so allow it for now (FIXME).
-  if (AllowImpreciseClobber)
-    return;
-
-  // If ClobberAt is a MemoryPhi, we can assume something above it acted as a
-  // clobber. Otherwise, `ClobberAt` should've acted as a clobber at some point.
-  assert((isa<MemoryPhi>(ClobberAt) || FoundClobber) &&
-         "ClobberAt never acted as a clobber");
-}
-
 namespace {
 
 /// Our algorithm for walking (and trying to optimize) clobbers, all wrapped up
@@ -950,11 +845,6 @@ public:
                                           const MemoryLocation &Loc,
                                           BatchAAResults &BAA, unsigned &UWL) {
     return Walker->getClobberingMemoryAccessBase(MA, Loc, BAA, UWL);
-  }
-  // This method is not accessible outside of this file.
-  MemoryAccess *getClobberingMemoryAccessWithoutInvariantGroup(
-      MemoryAccess *MA, BatchAAResults &BAA, unsigned &UWL) {
-    return Walker->getClobberingMemoryAccessBase(MA, BAA, UWL, false, false);
   }
 
   MemoryAccess *getClobberingMemoryAccess(MemoryAccess *MA,

@@ -210,26 +210,6 @@ void SSAUpdaterBulk::RewriteAllUses(DominatorTree *DT,
   }
 }
 
-#ifndef NDEBUG // Should this be under EXPENSIVE_CHECKS?
-// New PHI nodes should not reference one another but they may reference
-// themselves or existing PHI nodes, and existing PHI nodes may reference new
-// PHI nodes.
-static bool
-PHIAreRefEachOther(const iterator_range<BasicBlock::phi_iterator> NewPHIs) {
-  SmallPtrSet<PHINode *, 8> NewPHISet;
-  for (PHINode &PN : NewPHIs)
-    NewPHISet.insert(&PN);
-  for (PHINode &PHI : NewPHIs) {
-    for (Value *V : PHI.incoming_values()) {
-      PHINode *IncPHI = dyn_cast<PHINode>(V);
-      if (IncPHI && IncPHI != &PHI && NewPHISet.contains(IncPHI))
-        return true;
-    }
-  }
-  return false;
-}
-#endif
-
 namespace llvm {
 
 } // end namespace llvm
