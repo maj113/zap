@@ -32,12 +32,6 @@ class Module;
 class raw_ostream;
 template <class BlockT> class BlockFrequencyInfoImpl;
 
-enum class GVDAGType { None, Fraction, Integer, Count };
-
-/// Return -view-bfi-func-name.
-LLVM_ABI StringRef getViewBlockFreqFuncName(const LLVMContext &C);
-/// Return -view-hot-freq-percent.
-LLVM_ABI unsigned getViewHotFreqPercent(const LLVMContext &C);
 /// Return -print-bfi-func-name.
 LLVM_ABI StringRef getPrintBFIFuncName(const LLVMContext &C);
 

@@ -31,7 +31,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/BranchProbability.h"
-#include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/ScaledNumber.h"
@@ -1676,112 +1675,6 @@ void BlockFrequencyInfoImpl<BT>::verifyMatch(
   }
   assert(Match && "BFI mismatch");
 }
-
-// Graph trait base class for block frequency information graph
-// viewer.
-
-template <class BlockFrequencyInfoT, class BranchProbabilityInfoT>
-struct BFIDOTGraphTraitsBase : public DefaultDOTGraphTraits {
-  using GTraits = GraphTraits<BlockFrequencyInfoT *>;
-  using NodeRef = typename GTraits::NodeRef;
-  using EdgeIter = typename GTraits::ChildIteratorType;
-  using NodeIter = typename GTraits::nodes_iterator;
-
-  uint64_t MaxFrequency = 0;
-
-  explicit BFIDOTGraphTraitsBase(bool isSimple = false)
-      : DefaultDOTGraphTraits(isSimple) {}
-
-  static StringRef getGraphName(const BlockFrequencyInfoT *G) {
-    return G->getFunction()->getName();
-  }
-
-  std::string getNodeAttributes(NodeRef Node, const BlockFrequencyInfoT *Graph,
-                                unsigned HotPercentThreshold = 0) {
-    std::string Result;
-    if (!HotPercentThreshold)
-      return Result;
-
-    // Compute MaxFrequency on the fly:
-    if (!MaxFrequency) {
-      for (NodeIter I = GTraits::nodes_begin(Graph),
-                    E = GTraits::nodes_end(Graph);
-           I != E; ++I) {
-        NodeRef N = *I;
-        MaxFrequency =
-            std::max(MaxFrequency, Graph->getBlockFreq(N).getFrequency());
-      }
-    }
-    BlockFrequency Freq = Graph->getBlockFreq(Node);
-    BlockFrequency HotFreq =
-        (BlockFrequency(MaxFrequency) *
-         BranchProbability::getBranchProbability(HotPercentThreshold, 100));
-
-    if (Freq < HotFreq)
-      return Result;
-
-    raw_string_ostream(Result) << "color=\"red\"";
-    return Result;
-  }
-
-  std::string getNodeLabel(NodeRef Node, const BlockFrequencyInfoT *Graph,
-                           GVDAGType GType, int layout_order = -1) {
-    std::string Result;
-    raw_string_ostream OS(Result);
-
-    if (layout_order != -1)
-      OS << Node->getName() << "[" << layout_order << "] : ";
-    else
-      OS << Node->getName() << " : ";
-    switch (GType) {
-    case GVDAGType::Fraction:
-      OS << printBlockFreq(*Graph, *Node);
-      break;
-    case GVDAGType::Integer:
-      OS << Graph->getBlockFreq(Node).getFrequency();
-      break;
-    case GVDAGType::Count: {
-      auto Count = Graph->getBlockProfileCount(Node);
-      if (Count)
-        OS << *Count;
-      else
-        OS << "Unknown";
-      break;
-    }
-    case GVDAGType::None:
-      llvm_unreachable("If we are not supposed to render a graph we should "
-                       "never reach this point.");
-    }
-    return Result;
-  }
-
-  std::string getEdgeAttributes(NodeRef Node, EdgeIter EI,
-                                const BlockFrequencyInfoT *BFI,
-                                const BranchProbabilityInfoT *BPI,
-                                unsigned HotPercentThreshold = 0) {
-    std::string Str;
-    if (!BPI)
-      return Str;
-
-    unsigned SuccIdx = std::distance(succ_begin(Node), EI);
-    BranchProbability BP = BPI->getEdgeProbability(Node, SuccIdx);
-    uint32_t N = BP.getNumerator();
-    uint32_t D = BP.getDenominator();
-    double Percent = 100.0 * N / D;
-    raw_string_ostream OS(Str);
-    OS << format("label=\"%.1f%%\"", Percent);
-
-    if (HotPercentThreshold) {
-      BlockFrequency EFreq = BFI->getBlockFreq(Node) * BP;
-      BlockFrequency HotFreq = BlockFrequency(MaxFrequency) *
-                               BranchProbability(HotPercentThreshold, 100);
-
-      if (EFreq >= HotFreq)
-        OS << ",color=\"red\"";
-    }
-    return Str;
-  }
-};
 
 } // end namespace llvm
 

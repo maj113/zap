@@ -29,12 +29,6 @@
 
 using namespace llvm;
 
-StringRef llvm::getViewBlockFreqFuncName(const LLVMContext &C) {
-  return getAnalysisOptions(C).view_bfi_func_name;
-}
-unsigned llvm::getViewHotFreqPercent(const LLVMContext &C) {
-  return getAnalysisOptions(C).view_hot_freq_percent;
-}
 StringRef llvm::getPrintBFIFuncName(const LLVMContext &C) {
   return getAnalysisOptions(C).print_bfi_func_name;
 }

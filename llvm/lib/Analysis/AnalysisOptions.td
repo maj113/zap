@@ -32,10 +32,6 @@ defm : BoolField<"basic-aa-separate-storage", "true", "">;
 // BlockFrequencyInfo.cpp
 defm : BoolField<"print-bfi", "false",
   "Print the block frequency info">;
-defm : ValueField<"view-bfi-func-name", "StringRef", "",
-  "The option to specify the name of the function whose CFG will be displayed">;
-defm : ValueField<"view-hot-freq-percent", "unsigned", "10",
-  "An integer in percent used to specify the hot blocks/edges to be displayed in red: a block or edge whose frequency is no less than the max frequency of the function multiplied by this percent">;
 defm : ValueField<"print-bfi-func-name", "StringRef", "",
   "The option to specify the name of the function whose block frequency info is printed">;
 
