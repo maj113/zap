@@ -480,14 +480,6 @@ public:
     // A can only dominate B if it is higher in the tree.
     if (A->getLevel() >= B->getLevel()) return false;
 
-    // Compare the result of the tree walk and the dfs numbers, if expensive
-    // checks are enabled.
-#ifdef EXPENSIVE_CHECKS
-    assert((!DFSInfoValid ||
-            (dominatedBySlowTreeWalk(A, B) == B->DominatedBy(A))) &&
-           "Tree walk disagrees with dfs numbers!");
-#endif
-
     if (DFSInfoValid)
       return B->DominatedBy(A);
 

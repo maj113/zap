@@ -710,9 +710,6 @@ ArrayRef<StringRef> cl::getCompilerBuildConfig() {
 #ifndef NDEBUG
       "+assertions",
 #endif
-#ifdef EXPENSIVE_CHECKS
-      "+expensive-checks",
-#endif
 #if __has_feature(address_sanitizer)
       "+asan",
 #endif

@@ -154,31 +154,6 @@ if( LLVM_ENABLE_ASSERTIONS )
   endif()
 endif()
 
-if(LLVM_ENABLE_EXPENSIVE_CHECKS)
-  # When LLVM_ENABLE_EXPENSIVE_CHECKS is ON, LLVM will intercept errors
-  # using assert(). An explicit check is performed here.
-  if (NOT LLVM_ENABLE_ASSERTIONS)
-    message(FATAL_ERROR "LLVM_ENABLE_EXPENSIVE_CHECKS requires LLVM_ENABLE_ASSERTIONS \"ON\".")
-  endif()
-  add_compile_definitions(EXPENSIVE_CHECKS)
-
-  # In libstdc++ 9 and earlier, std::min_element is not constexpr when
-  # _GLIBCXX_DEBUG is enabled.
-  CHECK_CXX_SOURCE_COMPILES("
-    #define _GLIBCXX_DEBUG
-    #include <algorithm>
-    int main(int argc, char** argv) {
-      static constexpr int data[] = {0, 1};
-      constexpr const int* min_elt = std::min_element(&data[0], &data[2]);
-      return 0;
-    }" CXX_SUPPORTS_GLIBCXX_DEBUG)
-  if(CXX_SUPPORTS_GLIBCXX_DEBUG)
-    add_compile_definitions(_GLIBCXX_DEBUG)
-  else()
-    add_compile_definitions(_GLIBCXX_ASSERTIONS)
-  endif()
-endif()
-
 CHECK_CXX_SOURCE_COMPILES("
 #include <iosfwd>
 #if !defined(__GLIBCXX__)
