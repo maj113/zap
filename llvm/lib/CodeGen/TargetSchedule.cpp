@@ -20,7 +20,6 @@
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCInstrItineraries.h"
 #include "llvm/MC/MCSchedule.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -28,25 +27,19 @@
 
 using namespace llvm;
 
-static constexpr bool ForceEnableIntervals = false;
-
 bool TargetSchedModel::hasInstrSchedModel() const {
-  return EnableSchedModel && SchedModel.hasInstrSchedModel();
+  return SchedModel.hasInstrSchedModel();
 }
 
 bool TargetSchedModel::hasInstrItineraries() const {
-  return EnableSchedItins && !InstrItins.isEmpty();
+  return !InstrItins.isEmpty();
 }
 
-void TargetSchedModel::init(const TargetSubtargetInfo *TSInfo,
-                            bool EnableSModel, bool EnableSItins) {
+void TargetSchedModel::init(const TargetSubtargetInfo *TSInfo) {
   STI = TSInfo;
   SchedModel = TSInfo->getSchedModel();
   TII = TSInfo->getInstrInfo();
   STI->initInstrItins(InstrItins);
-
-  EnableSchedModel = EnableSModel;
-  EnableSchedItins = EnableSItins;
 
   unsigned NumRes = SchedModel.getNumProcResourceKinds();
   ResourceFactors.resize(NumRes);
@@ -337,8 +330,5 @@ TargetSchedModel::computeReciprocalThroughput(const MCInst &MI) const {
 }
 
 bool TargetSchedModel::enableIntervals() const {
-  if (ForceEnableIntervals)
-    return true;
-
   return SchedModel.EnableIntervals;
 }
