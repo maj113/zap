@@ -14,12 +14,8 @@
 #ifndef LLVM_ADT_DENSEMAPINFO_H
 #define LLVM_ADT_DENSEMAPINFO_H
 
-#include <cstddef>
-#include <cstdint>
-#include <optional>
-#include <tuple>
-#include <type_traits>
-#include <utility>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -45,7 +41,7 @@ inline unsigned combineHashValue(unsigned a, unsigned b) {
 
 /// An information struct used to provide DenseMap with the various necessary
 /// components for a given value type `T`. `Enable` is an optional additional
-/// parameter that is used to support SFINAE (generally using std::enable_if_t)
+/// parameter that is used to support SFINAE (generally using enable_if_t)
 /// in derived DenseMapInfo specializations; in non-SFINAE use cases this should
 /// just be `void`.
 template <typename T, typename Enable = void> struct DenseMapInfo {
@@ -68,22 +64,23 @@ template <typename T> struct DenseMapInfo<T *> {
 
 // Provide DenseMapInfo for all integral types.
 template <typename T>
-struct DenseMapInfo<T, std::enable_if_t<std::is_integral_v<T>>> {
+struct DenseMapInfo<T, enable_if_t<is_integral_v<T>>> {
   static unsigned getHashValue(const T &Val) {
-    if constexpr (std::is_unsigned_v<T> && sizeof(T) > sizeof(unsigned))
+    if constexpr (is_unsigned_v<T> && sizeof(T) > sizeof(unsigned))
       return densemap::detail::mix(Val);
     else
       return static_cast<unsigned>(Val *
-                                   static_cast<std::make_unsigned_t<T>>(37U));
+                                   static_cast<make_unsigned_t<T>>(37U));
   }
 
   static bool isEqual(const T &LHS, const T &RHS) { return LHS == RHS; }
 };
 
 // Provide DenseMapInfo for all pairs whose members have info.
-template<typename T, typename U>
-struct DenseMapInfo<std::pair<T, U>> {
-  using Pair = std::pair<T, U>;
+template <typename Pair>
+struct DenseMapInfo<Pair, enable_if_t<detail::IsPair<Pair>>> {
+  using T = typename Pair::first_type;
+  using U = typename Pair::second_type;
   using FirstInfo = DenseMapInfo<T>;
   using SecondInfo = DenseMapInfo<U>;
 
@@ -107,53 +104,43 @@ struct DenseMapInfo<std::pair<T, U>> {
 };
 
 // Provide DenseMapInfo for all tuples whose members have info.
-template <typename... Ts> struct DenseMapInfo<std::tuple<Ts...>> {
-  using Tuple = std::tuple<Ts...>;
-
+template <typename Tuple>
+struct DenseMapInfo<Tuple, enable_if_t<detail::IsTuple<Tuple>>> {
   template <unsigned I> static unsigned getHashValueImpl(const Tuple &values) {
-    if constexpr (I == sizeof...(Ts)) {
+    if constexpr (I == std::tuple_size<Tuple>::value) {
       return 0;
     } else {
-      using EltType = std::tuple_element_t<I, Tuple>;
+      using detail::get;
+      using EltType = typename std::tuple_element<I, Tuple>::type;
       return detail::combineHashValue(
-          DenseMapInfo<EltType>::getHashValue(std::get<I>(values)),
+          DenseMapInfo<EltType>::getHashValue(get<I>(values)),
           getHashValueImpl<I + 1>(values));
     }
   }
 
-  static unsigned getHashValue(const std::tuple<Ts...> &values) {
+  static unsigned getHashValue(const Tuple &values) {
     return getHashValueImpl<0>(values);
   }
 
-  template <std::size_t... Is>
+  template <size_t... Is>
   static bool isEqualImpl(const Tuple &lhs, const Tuple &rhs,
-                          std::index_sequence<Is...>) {
-    return (DenseMapInfo<std::tuple_element_t<Is, Tuple>>::isEqual(
-                std::get<Is>(lhs), std::get<Is>(rhs)) &&
+                          index_sequence<Is...>) {
+    using detail::get;
+    return (DenseMapInfo<typename std::tuple_element<Is, Tuple>::type>::isEqual(
+                get<Is>(lhs), get<Is>(rhs)) &&
             ...);
   }
 
   static bool isEqual(const Tuple &lhs, const Tuple &rhs) {
-    return isEqualImpl(lhs, rhs, std::index_sequence_for<Ts...>{});
+    return isEqualImpl(lhs, rhs,
+                       make_index_sequence<std::tuple_size<Tuple>::value>{});
   }
 };
 
-// Provide DenseMapInfo for enum classes.
-template <typename Enum>
-struct DenseMapInfo<Enum, std::enable_if_t<std::is_enum_v<Enum>>> {
-  using UnderlyingType = std::underlying_type_t<Enum>;
-  using Info = DenseMapInfo<UnderlyingType>;
-
-  static unsigned getHashValue(const Enum &Val) {
-    return Info::getHashValue(static_cast<UnderlyingType>(Val));
-  }
-
-  static bool isEqual(const Enum &LHS, const Enum &RHS) { return LHS == RHS; }
-};
-
-template <typename T> struct DenseMapInfo<std::optional<T>> {
-  using Optional = std::optional<T>;
-  using Info = DenseMapInfo<T>;
+// Provide DenseMapInfo for all optionals whose value has info.
+template <typename Optional>
+struct DenseMapInfo<Optional, enable_if_t<detail::IsOptional<Optional>>> {
+  using Info = DenseMapInfo<typename Optional::value_type>;
 
   static unsigned getHashValue(const Optional &OptionalVal) {
     if (OptionalVal)
@@ -168,6 +155,20 @@ template <typename T> struct DenseMapInfo<std::optional<T>> {
     return !LHS && !RHS;
   }
 };
+
+// Provide DenseMapInfo for enum classes.
+template <typename Enum>
+struct DenseMapInfo<Enum, enable_if_t<is_enum_v<Enum>>> {
+  using UnderlyingType = underlying_type_t<Enum>;
+  using Info = DenseMapInfo<UnderlyingType>;
+
+  static unsigned getHashValue(const Enum &Val) {
+    return Info::getHashValue(static_cast<UnderlyingType>(Val));
+  }
+
+  static bool isEqual(const Enum &LHS, const Enum &RHS) { return LHS == RHS; }
+};
+
 } // end namespace llvm
 
 #endif // LLVM_ADT_DENSEMAPINFO_H
