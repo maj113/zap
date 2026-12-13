@@ -12,7 +12,6 @@
 
 #include "clang/Sema/SemaObjC.h"
 #include "clang/AST/ASTMutationListener.h"
-#include "clang/AST/Availability.h"
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/StmtObjC.h"
@@ -30,58 +29,6 @@
 namespace clang {
 
 SemaObjC::SemaObjC(Sema &S) : SemaBase(S) {}
-
-ExprResult SemaObjC::ActOnObjCAvailabilityCheckExpr(
-    llvm::ArrayRef<AvailabilitySpec> AvailSpecs, SourceLocation AtLoc,
-    SourceLocation RParen) {
-  ASTContext &Context = getASTContext();
-  auto FindSpecVersion =
-      [&](StringRef Platform,
-          const llvm::Triple::OSType &OS) -> std::optional<VersionTuple> {
-    auto Spec = llvm::find_if(AvailSpecs, [&](const AvailabilitySpec &Spec) {
-      return Spec.getPlatform() == Platform;
-    });
-    // Transcribe the "ios" availability check to "maccatalyst" when compiling
-    // for "maccatalyst" if "maccatalyst" is not specified.
-    if (Spec == AvailSpecs.end() && Platform == "maccatalyst") {
-      Spec = llvm::find_if(AvailSpecs, [&](const AvailabilitySpec &Spec) {
-        return Spec.getPlatform() == "ios";
-      });
-    }
-    // Use "anyappleos" spec if no platform-specific spec is found and the
-    // target is an Apple OS.
-    if (Spec == AvailSpecs.end()) {
-      // Check if this OS is a Darwin/Apple OS.
-      const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
-      if (Triple.isOSDarwin()) {
-        Spec = llvm::find_if(AvailSpecs, [&](const AvailabilitySpec &Spec) {
-          return Spec.getPlatform() == "anyappleos";
-        });
-      }
-    }
-    if (Spec == AvailSpecs.end())
-      return std::nullopt;
-
-    return llvm::Triple::getCanonicalVersionForOS(
-        OS, Spec->getVersion(),
-        llvm::Triple::isValidVersionForOS(OS, Spec->getVersion()));
-  };
-
-  VersionTuple Version;
-  if (auto MaybeVersion =
-          FindSpecVersion(Context.getTargetInfo().getPlatformName(),
-                          Context.getTargetInfo().getTriple().getOS()))
-    Version = *MaybeVersion;
-
-  // The use of `@available` in the enclosing context should be analyzed to
-  // warn when it's used inappropriately (i.e. not if(@available)).
-  if (sema::FunctionScopeInfo *FSI =
-          SemaRef.getCurFunctionAvailabilityContext())
-    FSI->HasPotentialAvailabilityViolations = true;
-
-  return new (Context)
-      ObjCAvailabilityCheckExpr(Version, AtLoc, RParen, Context.BoolTy);
-}
 
 /// CheckObjCString - Checks that the argument to the builtin
 /// CFString constructor is correct

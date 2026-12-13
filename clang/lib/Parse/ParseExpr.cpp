@@ -33,7 +33,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/SmallVector.h"
 #include <optional>
@@ -2760,6 +2759,6 @@ ExprResult Parser::ParseAvailabilityCheckExpr(SourceLocation BeginLoc) {
   if (Parens.consumeClose())
     return ExprError();
 
-  return Actions.ObjC().ActOnObjCAvailabilityCheckExpr(
-      AvailSpecs, BeginLoc, Parens.getCloseLocation());
+  return Actions.ActOnAvailabilityCheckExpr(AvailSpecs, BeginLoc,
+                                            Parens.getCloseLocation());
 }
