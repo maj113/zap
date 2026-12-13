@@ -37,7 +37,7 @@ public:
                        StringRef FS, const TargetOptions &Options,
                        std::optional<Reloc::Model> RM,
                        std::optional<CodeModel::Model> CM, CodeGenOptLevel OL,
-                       bool JIT, bool IsLittleEndian);
+                       bool JIT);
 
   ~AArch64TargetMachine() override;
 
@@ -75,35 +75,6 @@ public:
 
   size_t clearLinkerOptimizationHints(
       const SmallPtrSetImpl<MachineInstr *> &MIs) const override;
-
-private:
-  bool isLittle;
-};
-
-// AArch64 little endian target machine.
-//
-class AArch64leTargetMachine : public AArch64TargetMachine {
-  virtual void anchor();
-
-public:
-  AArch64leTargetMachine(const Target &T, const Triple &TT, StringRef CPU,
-                         StringRef FS, const TargetOptions &Options,
-                         std::optional<Reloc::Model> RM,
-                         std::optional<CodeModel::Model> CM, CodeGenOptLevel OL,
-                         bool JIT);
-};
-
-// AArch64 big endian target machine.
-//
-class AArch64beTargetMachine : public AArch64TargetMachine {
-  virtual void anchor();
-
-public:
-  AArch64beTargetMachine(const Target &T, const Triple &TT, StringRef CPU,
-                         StringRef FS, const TargetOptions &Options,
-                         std::optional<Reloc::Model> RM,
-                         std::optional<CodeModel::Model> CM, CodeGenOptLevel OL,
-                         bool JIT);
 };
 
 } // end namespace llvm

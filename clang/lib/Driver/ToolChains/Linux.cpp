@@ -34,8 +34,6 @@ using tools::addPathIfExists;
 std::string Linux::getMultiarchTriple(const Driver &D,
                                       const llvm::Triple &TargetTriple,
                                       StringRef SysRoot) const {
-  llvm::Triple::EnvironmentType TargetEnvironment =
-      TargetTriple.getEnvironment();
   bool IsAndroid = TargetTriple.isAndroid();
 
   // For most architectures, just use whatever we have rather than trying to be
@@ -55,8 +53,6 @@ std::string Linux::getMultiarchTriple(const Driver &D,
   case llvm::Triple::x86_64:
     if (IsAndroid)
       return "x86_64-linux-android";
-    if (TargetEnvironment == llvm::Triple::GNUX32)
-      return "x86_64-linux-gnux32";
     return "x86_64-linux-gnu";
   case llvm::Triple::aarch64:
     if (IsAndroid)
@@ -71,9 +67,6 @@ static StringRef getOSLibDir(const llvm::Triple &Triple, const ArgList &Args) {
   // architectures causes problems with shared system roots.
   if (Triple.getArch() == llvm::Triple::x86)
     return "lib32";
-
-  if (Triple.getArch() == llvm::Triple::x86_64 && Triple.isX32())
-    return "libx32";
 
   return Triple.isArch32Bit() ? "lib" : "lib64";
 }
@@ -266,9 +259,6 @@ std::string Linux::getDynamicLinker(const ArgList &Args) const {
     case llvm::Triple::x86:
       ArchName = "i386";
       break;
-    case llvm::Triple::x86_64:
-      ArchName = Triple.isX32() ? "x32" : Triple.getArchName().str();
-      break;
     default:
       ArchName = Triple.getArchName().str();
     }
@@ -287,21 +277,14 @@ std::string Linux::getDynamicLinker(const ArgList &Args) const {
     LibDir = "lib";
     Loader = "ld-linux-aarch64.so.1";
     break;
-  case llvm::Triple::aarch64_be:
-    LibDir = "lib";
-    Loader = "ld-linux-aarch64_be.so.1";
-    break;
   case llvm::Triple::x86:
     LibDir = "lib";
     Loader = "ld-linux.so.2";
     break;
-  case llvm::Triple::x86_64: {
-    bool X32 = Triple.isX32();
-
-    LibDir = X32 ? "libx32" : "lib64";
-    Loader = X32 ? "ld-linux-x32.so.2" : "ld-linux-x86-64.so.2";
+  case llvm::Triple::x86_64:
+    LibDir = "lib64";
+    Loader = "ld-linux-x86-64.so.2";
     break;
-  }
   }
 
   if (Distro == Distro::Exherbo &&

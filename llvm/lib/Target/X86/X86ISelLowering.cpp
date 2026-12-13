@@ -72,7 +72,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
                                      const X86Subtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
   bool UseX87 = !Subtarget.useSoftFloat() && Subtarget.hasX87();
-  MVT PtrVT = Subtarget.isTarget64BitLP64() ? MVT::i64 : MVT::i32;
+  MVT PtrVT = Subtarget.is64Bit() ? MVT::i64 : MVT::i32;
 
   // Set up the TargetLowering object.
 
@@ -3580,7 +3580,7 @@ bool X86TargetLowering::reduceSelectOfFPConstantLoads(EVT CmpOpVT) const {
   // cheaper to select instead of doing a cross-register move and creating a
   // load that depends on the compare result.
   bool IsFPSetCC = CmpOpVT.isFloatingPoint() && CmpOpVT != MVT::f128;
-  return !IsFPSetCC || !Subtarget.isTarget64BitLP64() || !Subtarget.hasAVX();
+  return !IsFPSetCC || !Subtarget.is64Bit() || !Subtarget.hasAVX();
 }
 
 bool X86TargetLowering::convertSelectOfConstantsToMath(EVT VT) const {
@@ -19941,16 +19941,9 @@ LowerToTLSGeneralDynamicModel64(GlobalAddressSDNode *GA, SelectionDAG &DAG,
   return GetTLSADDR(DAG, GA, PtrVT, X86::RAX, X86II::MO_TLSGD);
 }
 
-// Lower ISD::GlobalTLSAddress using the "general dynamic" model, 64 bit ILP32
-static SDValue
-LowerToTLSGeneralDynamicModelX32(GlobalAddressSDNode *GA, SelectionDAG &DAG,
-                                 const EVT PtrVT) {
-  return GetTLSADDR(DAG, GA, PtrVT, X86::EAX, X86II::MO_TLSGD);
-}
-
 static SDValue LowerToTLSLocalDynamicModel(GlobalAddressSDNode *GA,
                                            SelectionDAG &DAG, const EVT PtrVT,
-                                           bool Is64Bit, bool Is64BitLP64) {
+                                           bool Is64Bit) {
   SDLoc dl(GA);
 
   // Get the start address of the TLS block for this module.
@@ -19960,8 +19953,7 @@ static SDValue LowerToTLSLocalDynamicModel(GlobalAddressSDNode *GA,
 
   SDValue Base;
   if (Is64Bit) {
-    unsigned ReturnReg = Is64BitLP64 ? X86::RAX : X86::EAX;
-    Base = GetTLSADDR(DAG, GA, PtrVT, ReturnReg, X86II::MO_TLSLD,
+    Base = GetTLSADDR(DAG, GA, PtrVT, X86::RAX, X86II::MO_TLSLD,
                       /*LoadGlobalBaseReg=*/false,
                       /*LocalDynamic=*/true);
   } else {
@@ -20056,15 +20048,11 @@ X86TargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
     TLSModel::Model model = DAG.getTarget().getTLSModel(GV);
     switch (model) {
       case TLSModel::GeneralDynamic:
-        if (Subtarget.is64Bit()) {
-          if (Subtarget.isTarget64BitLP64())
-            return LowerToTLSGeneralDynamicModel64(GA, DAG, PtrVT);
-          return LowerToTLSGeneralDynamicModelX32(GA, DAG, PtrVT);
-        }
+        if (Subtarget.is64Bit())
+          return LowerToTLSGeneralDynamicModel64(GA, DAG, PtrVT);
         return LowerToTLSGeneralDynamicModel32(GA, DAG, PtrVT);
       case TLSModel::LocalDynamic:
-        return LowerToTLSLocalDynamicModel(GA, DAG, PtrVT, Subtarget.is64Bit(),
-                                           Subtarget.isTarget64BitLP64());
+        return LowerToTLSLocalDynamicModel(GA, DAG, PtrVT, Subtarget.is64Bit());
       case TLSModel::InitialExec:
       case TLSModel::LocalExec:
         return LowerToTLSExecModel(GA, DAG, PtrVT, model, Subtarget.is64Bit(),
@@ -26850,11 +26838,11 @@ SDValue X86TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
 
   // Store ptr to reg_save_area.
   FIN = DAG.getNode(ISD::ADD, DL, PtrVT, FIN, DAG.getIntPtrConstant(
-      Subtarget.isTarget64BitLP64() ? 8 : 4, DL));
+      Subtarget.is64Bit() ? 8 : 4, DL));
   SDValue RSFIN = DAG.getFrameIndex(FuncInfo->getRegSaveFrameIndex(), PtrVT);
   Store = DAG.getStore(
       Op.getOperand(0), DL, RSFIN, FIN,
-      MachinePointerInfo(SV, Subtarget.isTarget64BitLP64() ? 16 : 12));
+      MachinePointerInfo(SV, Subtarget.is64Bit() ? 16 : 12));
   MemOps.push_back(Store);
   return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOps);
 }
@@ -26907,7 +26895,7 @@ SDValue X86TargetLowering::LowerVAARG(SDValue Op, SelectionDAG &DAG) const {
                        DAG.getTargetConstant(Align, dl, MVT::i32)};
   SDVTList VTs = DAG.getVTList(SrcPtr.getValueType(), MVT::Other);
   SDValue VAARG = DAG.getMemIntrinsicNode(
-      Subtarget.isTarget64BitLP64() ? X86ISD::VAARG_64 : X86ISD::VAARG_X32, dl,
+      X86ISD::VAARG_64, dl,
       VTs, InstOps, MVT::i64, MachinePointerInfo(SV),
       /*Alignment=*/std::nullopt,
       MachineMemOperand::MOLoad | MachineMemOperand::MOStore);
@@ -26933,11 +26921,11 @@ static SDValue LowerVACOPY(SDValue Op, const X86Subtarget &Subtarget,
   const Value *DstSV = cast<SrcValueSDNode>(Op.getOperand(3))->getValue();
   const Value *SrcSV = cast<SrcValueSDNode>(Op.getOperand(4))->getValue();
   SDLoc DL(Op);
-  Align Alignment = Align(Subtarget.isTarget64BitLP64() ? 8 : 4);
+  Align Alignment = Align(Subtarget.is64Bit() ? 8 : 4);
 
   return DAG.getMemcpy(
       Chain, DL, DstPtr, SrcPtr,
-      DAG.getIntPtrConstant(Subtarget.isTarget64BitLP64() ? 24 : 16, DL),
+      DAG.getIntPtrConstant(Subtarget.is64Bit() ? 24 : 16, DL),
       Alignment, Alignment, /*isVolatile*/ false, false,
       /*CI=*/nullptr, std::nullopt, MachinePointerInfo(DstSV),
       MachinePointerInfo(SrcSV));
@@ -28024,9 +28012,9 @@ SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
     else { // Handles the SP or FP case.
       bool CantUseFP = RegInfo->hasStackRealignment(MF);
       if (CantUseFP)
-        Reg = RegInfo->getPtrSizedStackRegister(MF);
+        Reg = RegInfo->getStackRegister();
       else
-        Reg = RegInfo->getPtrSizedFrameRegister(MF);
+        Reg = RegInfo->getFrameRegister(MF);
     }
     return DAG.getCopyFromReg(DAG.getEntryNode(), dl, Reg, VT);
   }
@@ -28974,7 +28962,7 @@ SDValue X86TargetLowering::LowerFRAMEADDR(SDValue Op, SelectionDAG &DAG) const {
   }
 
   Register FrameReg =
-      RegInfo->getPtrSizedFrameRegister(DAG.getMachineFunction());
+      RegInfo->getFrameRegister(DAG.getMachineFunction());
   SDLoc dl(Op);  // FIXME probably not meaningful
   unsigned Depth = Op.getConstantOperandVal(0);
   assert(((FrameReg == X86::RBP && VT == MVT::i64) ||
@@ -29012,7 +29000,7 @@ Register X86TargetLowering::getRegisterByName(const char* RegName, LLT VT,
 #ifndef NDEBUG
     else {
       const X86RegisterInfo *RegInfo = Subtarget.getRegisterInfo();
-      Register FrameReg = RegInfo->getPtrSizedFrameRegister(MF);
+      Register FrameReg = RegInfo->getFrameRegister(MF);
       assert((FrameReg == X86::EBP || FrameReg == X86::RBP) &&
              "Invalid Frame Register!");
     }
@@ -29038,9 +29026,9 @@ SDValue X86TargetLowering::LowerFRAME_TO_ARGS_OFFSET(SDValue Op,
 Register X86TargetLowering::getExceptionPointerRegister(
     ExceptionHandling EH, const Constant *PersonalityFn) const {
   if (classifyEHPersonality(PersonalityFn) == EHPersonality::CoreCLR)
-    return Subtarget.isTarget64BitLP64() ? X86::RDX : X86::EDX;
+    return Subtarget.is64Bit() ? X86::RDX : X86::EDX;
 
-  return Subtarget.isTarget64BitLP64() ? X86::RAX : X86::EAX;
+  return Subtarget.is64Bit() ? X86::RAX : X86::EAX;
 }
 
 Register X86TargetLowering::getExceptionSelectorRegister(
@@ -29048,7 +29036,7 @@ Register X86TargetLowering::getExceptionSelectorRegister(
   // Funclet personalities don't use selectors (the runtime does the selection).
   if (isFuncletEHPersonality(classifyEHPersonality(PersonalityFn)))
     return X86::NoRegister;
-  return Subtarget.isTarget64BitLP64() ? X86::RDX : X86::EDX;
+  return Subtarget.is64Bit() ? X86::RDX : X86::EDX;
 }
 
 bool X86TargetLowering::needsFixedCatchObjects() const {
@@ -37265,16 +37253,16 @@ X86TargetLowering::EmitVAARGWithCustomInserter(MachineInstr &MI,
     Register RegSaveReg = MRI.createVirtualRegister(AddrRegClass);
     BuildMI(
         offsetMBB, MIMD,
-        TII->get(Subtarget.isTarget64BitLP64() ? X86::MOV64rm : X86::MOV32rm),
+        TII->get(Subtarget.is64Bit() ? X86::MOV64rm : X86::MOV32rm),
         RegSaveReg)
         .add(Base)
         .add(Scale)
         .add(Index)
-        .addDisp(Disp, Subtarget.isTarget64BitLP64() ? 16 : 12)
+        .addDisp(Disp, Subtarget.is64Bit() ? 16 : 12)
         .add(Segment)
         .setMemRefs(LoadOnlyMMO);
 
-    if (Subtarget.isTarget64BitLP64()) {
+    if (Subtarget.is64Bit()) {
       // Zero-extend the offset
       Register OffsetReg64 = MRI.createVirtualRegister(AddrRegClass);
       BuildMI(offsetMBB, MIMD, TII->get(X86::SUBREG_TO_REG), OffsetReg64)
@@ -37323,7 +37311,7 @@ X86TargetLowering::EmitVAARGWithCustomInserter(MachineInstr &MI,
   // Load the overflow_area address into a register.
   Register OverflowAddrReg = MRI.createVirtualRegister(AddrRegClass);
   BuildMI(overflowMBB, MIMD,
-          TII->get(Subtarget.isTarget64BitLP64() ? X86::MOV64rm : X86::MOV32rm),
+          TII->get(Subtarget.is64Bit() ? X86::MOV64rm : X86::MOV32rm),
           OverflowAddrReg)
       .add(Base)
       .add(Scale)
@@ -37341,7 +37329,7 @@ X86TargetLowering::EmitVAARGWithCustomInserter(MachineInstr &MI,
     // aligned_addr = (addr + (align-1)) & ~(align-1)
     BuildMI(
         overflowMBB, MIMD,
-        TII->get(Subtarget.isTarget64BitLP64() ? X86::ADD64ri32 : X86::ADD32ri),
+        TII->get(Subtarget.is64Bit() ? X86::ADD64ri32 : X86::ADD32ri),
         TmpReg)
         .addReg(OverflowAddrReg)
         .addImm(Alignment.value() - 1)
@@ -37349,7 +37337,7 @@ X86TargetLowering::EmitVAARGWithCustomInserter(MachineInstr &MI,
 
     BuildMI(
         overflowMBB, MIMD,
-        TII->get(Subtarget.isTarget64BitLP64() ? X86::AND64ri32 : X86::AND32ri),
+        TII->get(Subtarget.is64Bit() ? X86::AND64ri32 : X86::AND32ri),
         OverflowDestReg)
         .addReg(TmpReg)
         .addImm(~(uint64_t)(Alignment.value() - 1))
@@ -37364,7 +37352,7 @@ X86TargetLowering::EmitVAARGWithCustomInserter(MachineInstr &MI,
   Register NextAddrReg = MRI.createVirtualRegister(AddrRegClass);
   BuildMI(
       overflowMBB, MIMD,
-      TII->get(Subtarget.isTarget64BitLP64() ? X86::ADD64ri32 : X86::ADD32ri),
+      TII->get(Subtarget.is64Bit() ? X86::ADD64ri32 : X86::ADD32ri),
       NextAddrReg)
       .addReg(OverflowDestReg)
       .addImm(ArgSizeA8)
@@ -37372,7 +37360,7 @@ X86TargetLowering::EmitVAARGWithCustomInserter(MachineInstr &MI,
 
   // Store the new overflow address.
   BuildMI(overflowMBB, MIMD,
-          TII->get(Subtarget.isTarget64BitLP64() ? X86::MOV64mr : X86::MOV32mr))
+          TII->get(Subtarget.is64Bit() ? X86::MOV64mr : X86::MOV32mr))
       .add(Base)
       .add(Scale)
       .add(Index)
@@ -37805,8 +37793,8 @@ X86TargetLowering::EmitLoweredSelect(MachineInstr &MI,
   return SinkMBB;
 }
 
-static unsigned getSUBriOpcode(bool IsLP64) {
-  if (IsLP64)
+static unsigned getSUBriOpcode(bool Is64Bit) {
+  if (Is64Bit)
     return X86::SUB64ri32;
   else
     return X86::SUB32ri;
@@ -37817,7 +37805,6 @@ X86TargetLowering::EmitLoweredProbedAlloca(MachineInstr &MI,
                                            MachineBasicBlock *MBB) const {
   MachineFunction *MF = MBB->getParent();
   const TargetInstrInfo *TII = Subtarget.getInstrInfo();
-  const X86FrameLowering &TFI = *Subtarget.getFrameLowering();
   const MIMetadata MIMD(MI);
   const BasicBlock *LLVM_BB = MBB->getBasicBlock();
 
@@ -37835,17 +37822,17 @@ X86TargetLowering::EmitLoweredProbedAlloca(MachineInstr &MI,
 
   Register sizeVReg = MI.getOperand(1).getReg();
 
-  Register physSPReg = TFI.Uses64BitFramePtr ? X86::RSP : X86::ESP;
+  Register physSPReg = Subtarget.is64Bit() ? X86::RSP : X86::ESP;
 
   Register TmpStackPtr = MRI.createVirtualRegister(
-      TFI.Uses64BitFramePtr ? &X86::GR64RegClass : &X86::GR32RegClass);
+      Subtarget.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass);
   Register FinalStackPtr = MRI.createVirtualRegister(
-      TFI.Uses64BitFramePtr ? &X86::GR64RegClass : &X86::GR32RegClass);
+      Subtarget.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass);
 
   BuildMI(*MBB, {MI}, MIMD, TII->get(TargetOpcode::COPY), TmpStackPtr)
       .addReg(physSPReg);
   {
-    const unsigned Opc = TFI.Uses64BitFramePtr ? X86::SUB64rr : X86::SUB32rr;
+    const unsigned Opc = Subtarget.is64Bit() ? X86::SUB64rr : X86::SUB32rr;
     BuildMI(*MBB, {MI}, MIMD, TII->get(Opc), FinalStackPtr)
         .addReg(TmpStackPtr)
         .addReg(sizeVReg);
@@ -37854,7 +37841,7 @@ X86TargetLowering::EmitLoweredProbedAlloca(MachineInstr &MI,
   // test rsp size
 
   BuildMI(testMBB, MIMD,
-          TII->get(TFI.Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
+          TII->get(Subtarget.is64Bit() ? X86::CMP64rr : X86::CMP32rr))
       .addReg(FinalStackPtr)
       .addReg(physSPReg);
 
@@ -37877,11 +37864,11 @@ X86TargetLowering::EmitLoweredProbedAlloca(MachineInstr &MI,
   // The property we want to enforce is to never have more than [page alloc] between two probes.
 
   const unsigned XORMIOpc =
-      TFI.Uses64BitFramePtr ? X86::XOR64mi32 : X86::XOR32mi;
+      Subtarget.is64Bit() ? X86::XOR64mi32 : X86::XOR32mi;
   addRegOffset(BuildMI(blockMBB, MIMD, TII->get(XORMIOpc)), physSPReg, 0)
       .addImm(0);
 
-  BuildMI(blockMBB, MIMD, TII->get(getSUBriOpcode(TFI.Uses64BitFramePtr)),
+  BuildMI(blockMBB, MIMD, TII->get(getSUBriOpcode(Subtarget.is64Bit())),
           physSPReg)
       .addReg(physSPReg)
       .addImm(ProbeSize);
@@ -37917,10 +37904,9 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   assert(MF->shouldSplitStack());
 
   const bool Is64Bit = Subtarget.is64Bit();
-  const bool IsLP64 = Subtarget.isTarget64BitLP64();
 
   const unsigned TlsReg = Is64Bit ? X86::FS : X86::GS;
-  const unsigned TlsOffset = IsLP64 ? 0x70 : Is64Bit ? 0x40 : 0x30;
+  const unsigned TlsOffset = Is64Bit ? 0x70 : 0x30;
 
   // BB:
   //  ... [Till the alloca]
@@ -37951,7 +37937,7 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
            tmpSPVReg = MRI.createVirtualRegister(AddrRegClass),
            SPLimitVReg = MRI.createVirtualRegister(AddrRegClass),
            sizeVReg = MI.getOperand(1).getReg(),
-           physSPReg = IsLP64 ? X86::RSP : X86::ESP;
+           physSPReg = Is64Bit ? X86::RSP : X86::ESP;
 
   MachineFunction::iterator MBBIter = ++BB->getIterator();
 
@@ -37966,9 +37952,9 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   // Add code to the main basic block to check if the stack limit has been hit,
   // and if so, jump to mallocMBB otherwise to bumpMBB.
   BuildMI(BB, MIMD, TII->get(TargetOpcode::COPY), tmpSPVReg).addReg(physSPReg);
-  BuildMI(BB, MIMD, TII->get(IsLP64 ? X86::SUB64rr:X86::SUB32rr), SPLimitVReg)
+  BuildMI(BB, MIMD, TII->get(Is64Bit ? X86::SUB64rr:X86::SUB32rr), SPLimitVReg)
     .addReg(tmpSPVReg).addReg(sizeVReg);
-  BuildMI(BB, MIMD, TII->get(IsLP64 ? X86::CMP64mr:X86::CMP32mr))
+  BuildMI(BB, MIMD, TII->get(Is64Bit ? X86::CMP64mr:X86::CMP32mr))
     .addReg(0).addImm(1).addReg(0).addImm(TlsOffset).addReg(TlsReg)
     .addReg(SPLimitVReg);
   BuildMI(BB, MIMD, TII->get(X86::JCC_1)).addMBB(mallocMBB).addImm(X86::COND_G);
@@ -37984,7 +37970,7 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   // Calls into a routine in libgcc to allocate more space from the heap.
   const uint32_t *RegMask =
       Subtarget.getRegisterInfo()->getCallPreservedMask(*MF, CallingConv::C);
-  if (IsLP64) {
+  if (Is64Bit) {
     BuildMI(mallocMBB, MIMD, TII->get(X86::MOV64rr), X86::RDI)
       .addReg(sizeVReg);
     BuildMI(mallocMBB, MIMD, TII->get(X86::CALL64pcrel32))
@@ -38015,7 +38001,7 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
       .addImm(16);
 
   BuildMI(mallocMBB, MIMD, TII->get(TargetOpcode::COPY), mallocPtrVReg)
-    .addReg(IsLP64 ? X86::RAX : X86::EAX);
+    .addReg(Is64Bit ? X86::RAX : X86::EAX);
   BuildMI(mallocMBB, MIMD, TII->get(X86::JMP_1)).addMBB(continueMBB);
 
   // Set up the CFG correctly.
@@ -38458,12 +38444,11 @@ X86TargetLowering::emitEHSjLjSetJmp(MachineInstr &MI,
 
   // restoreMBB:
   if (RegInfo->hasBasePointer(*MF)) {
-    const bool Uses64BitFramePtr = Subtarget.isTarget64BitLP64();
     X86MachineFunctionInfo *X86FI = MF->getInfo<X86MachineFunctionInfo>();
     X86FI->setRestoreBasePointer(MF);
     Register FramePtr = RegInfo->getFrameRegister(*MF);
     Register BasePtr = RegInfo->getBaseRegister();
-    unsigned Opm = Uses64BitFramePtr ? X86::MOV64rm : X86::MOV32rm;
+    unsigned Opm = Subtarget.is64Bit() ? X86::MOV64rm : X86::MOV32rm;
     addRegOffset(BuildMI(restoreMBB, MIMD, TII->get(Opm), BasePtr), FramePtr,
                  X86FI->getRestoreBasePointerOffset())
         .setMIFlag(MachineInstr::FrameSetup);
@@ -38891,7 +38876,7 @@ X86TargetLowering::EmitSjLjDispatchBlock(MachineInstr &MI,
   // Add a register mask with no preserved registers.  This results in all
   // registers being marked as clobbered.
   if (RI.hasBasePointer(*MF)) {
-    const bool FPIs64Bit = Subtarget.isTarget64BitLP64();
+    const bool FPIs64Bit = Subtarget.is64Bit();
     X86MachineFunctionInfo *MFI = MF->getInfo<X86MachineFunctionInfo>();
     MFI->setRestoreBasePointer(MF);
 
@@ -39240,7 +39225,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return emitXBegin(MI, BB, Subtarget.getInstrInfo());
 
   case X86::VAARG_64:
-  case X86::VAARG_X32:
     return EmitVAARGWithCustomInserter(MI, BB);
 
   case X86::EH_SjLj_SetJmp32:

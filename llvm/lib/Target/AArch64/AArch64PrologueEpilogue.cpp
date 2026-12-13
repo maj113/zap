@@ -948,7 +948,7 @@ void AArch64PrologueEmitter::emitSwiftAsyncContextFramePointer(
       BuildMI(MBB, MBBI, DL, TII->get(AArch64::ORRXrs), AArch64::FP)
           .addUse(AArch64::FP)
           .addUse(AArch64::X16)
-          .addImm(Subtarget.isTargetILP32() ? 32 : 0);
+          .addImm(0);
       if (NeedsWinCFI) {
         BuildMI(MBB, MBBI, DL, TII->get(AArch64::SEH_Nop))
             .setMIFlags(MachineInstr::FrameSetup);

@@ -20,21 +20,14 @@ static StringRef getManglingComponent(const Triple &T) {
 }
 
 static std::string computeAArch64DataLayout(const Triple &TT) {
-  if (TT.isOSBinFormatMachO()) {
-    if (TT.getArch() == Triple::aarch64_32)
-      return "e-m:o-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-"
-             "n32:64-S128-Fn32";
+  if (TT.isOSBinFormatMachO())
     return "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-"
            "Fn32";
-  }
   if (TT.isOSBinFormatCOFF())
     return "e-m:w-p270:32:32-p271:32:32-p272:64:64-p:64:64-i32:32-i64:64-"
            "i128:128-n32:64-S128-Fn32";
-
-  std::string Ret = TT.isLittleEndian() ? "e-m:e" : "E-m:e";
-  Ret += "-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-"
-         "n32:64-S128-Fn32";
-  return Ret;
+  return "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-"
+         "i128:128-n32:64-S128-Fn32";
 }
 
 static std::string computeX86DataLayout(const Triple &TT) {
@@ -46,8 +39,8 @@ static std::string computeX86DataLayout(const Triple &TT) {
   Ret += 'e';
   Ret += getManglingComponent(TT);
 
-  // X86 and x32 have 32 bit pointers.
-  if (!Is64Bit || TT.isX32())
+  // X86 has 32 bit pointers.
+  if (!Is64Bit)
     Ret += "-p:32:32";
 
   // Address spaces for 32 bit signed, 32 bit unsigned, and 64 bit pointers.
@@ -82,8 +75,6 @@ static std::string computeX86DataLayout(const Triple &TT) {
 std::string Triple::computeDataLayout(StringRef ABIName) const {
   switch (getArch()) {
   case Triple::aarch64:
-  case Triple::aarch64_be:
-  case Triple::aarch64_32:
     return computeAArch64DataLayout(*this);
   case Triple::x86:
   case Triple::x86_64:

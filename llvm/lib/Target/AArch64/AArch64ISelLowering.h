@@ -99,16 +99,11 @@ public:
       // of a load or store operation, or cast to a 64-bit pointer type.
       return MVT::i32;
     } else {
-      // Returning i64 unconditionally here (i.e. even for ILP32) means that the
-      // *DAG* representation of pointers will always be 64-bits. They will be
-      // truncated and extended when transferred to memory, but the 64-bit DAG
-      // allows us to use AArch64's addressing modes much more easily.
       return MVT::i64;
     }
   }
 
   unsigned getVectorIdxWidth(const DataLayout &DL) const override {
-    // The VectorIdx type is i64, with both normal and ilp32.
     return 64;
   }
 

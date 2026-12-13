@@ -134,10 +134,7 @@ static void initializeBase(TargetLibraryInfoImpl &TLI, const Triple &T) {
   TLI.setShouldSignExtI32Param(ShouldSignExtI32Param);
   TLI.setShouldSignExtI32Return(ShouldSignExtI32Return);
 
-  // Let's assume by default that the size of int is 32 bits, unless the target
-  // is a 16-bit architecture because then it most likely is 16 bits. If that
-  // isn't true for a target those defaults should be overridden below.
-  TLI.setIntSize(T.isArch16Bit() ? 16 : 32);
+  TLI.setIntSize(32);
 }
 
 /// Initialize the set of available library functions based on the specified
@@ -1130,7 +1127,6 @@ void TargetLibraryInfoImpl::addVectorizableFunctionsFromVecLib(
       addVectorizableFunctions(VecFuncs_LIBMVEC_X86);
       break;
     case llvm::Triple::aarch64:
-    case llvm::Triple::aarch64_be:
       addVectorizableFunctions(VecFuncs_LIBMVEC_AARCH64);
       break;
     }
@@ -1149,7 +1145,6 @@ void TargetLibraryInfoImpl::addVectorizableFunctionsFromVecLib(
     default:
       break;
     case llvm::Triple::aarch64:
-    case llvm::Triple::aarch64_be:
       addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VF2);
       addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VF4);
       addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VFScalable);
@@ -1162,7 +1157,6 @@ void TargetLibraryInfoImpl::addVectorizableFunctionsFromVecLib(
     default:
       break;
     case llvm::Triple::aarch64:
-    case llvm::Triple::aarch64_be:
       addVectorizableFunctions(VecFuncs_ArmPL);
       break;
     }

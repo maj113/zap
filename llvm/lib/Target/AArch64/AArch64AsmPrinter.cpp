@@ -3219,28 +3219,17 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
     EmitToStreamer(*OutStreamer, Adrp);
 
     MCInst Ldr;
-    if (STI->isTargetILP32()) {
-      Ldr.setOpcode(AArch64::LDRWui);
-      Ldr.addOperand(MCOperand::createReg(AArch64::W1));
-    } else {
-      Ldr.setOpcode(AArch64::LDRXui);
-      Ldr.addOperand(MCOperand::createReg(AArch64::X1));
-    }
+    Ldr.setOpcode(AArch64::LDRXui);
+    Ldr.addOperand(MCOperand::createReg(AArch64::X1));
     Ldr.addOperand(MCOperand::createReg(AArch64::X0));
     Ldr.addOperand(SymTLSDescLo12);
     Ldr.addOperand(MCOperand::createImm(0));
     EmitToStreamer(*OutStreamer, Ldr);
 
     MCInst Add;
-    if (STI->isTargetILP32()) {
-      Add.setOpcode(AArch64::ADDWri);
-      Add.addOperand(MCOperand::createReg(AArch64::W0));
-      Add.addOperand(MCOperand::createReg(AArch64::W0));
-    } else {
-      Add.setOpcode(AArch64::ADDXri);
-      Add.addOperand(MCOperand::createReg(AArch64::X0));
-      Add.addOperand(MCOperand::createReg(AArch64::X0));
-    }
+    Add.setOpcode(AArch64::ADDXri);
+    Add.addOperand(MCOperand::createReg(AArch64::X0));
+    Add.addOperand(MCOperand::createReg(AArch64::X0));
     Add.addOperand(SymTLSDescLo12);
     Add.addOperand(MCOperand::createImm(AArch64_AM::getShiftValue(0)));
     EmitToStreamer(*OutStreamer, Add);
@@ -3755,8 +3744,4 @@ INITIALIZE_PASS(AArch64AsmPrinter, "aarch64-asm-printer",
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64AsmPrinter() {
   RegisterAsmPrinter<AArch64AsmPrinter> X(getTheAArch64leTarget());
-  RegisterAsmPrinter<AArch64AsmPrinter> Y(getTheAArch64beTarget());
-  RegisterAsmPrinter<AArch64AsmPrinter> Z(getTheARM64Target());
-  RegisterAsmPrinter<AArch64AsmPrinter> W(getTheARM64_32Target());
-  RegisterAsmPrinter<AArch64AsmPrinter> V(getTheAArch64_32Target());
 }

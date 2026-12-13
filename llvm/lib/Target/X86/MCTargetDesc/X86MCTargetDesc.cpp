@@ -54,9 +54,6 @@ std::string X86_MC::ParseX86Triple(const Triple &TT) {
   else
     FS = "-64bit-mode,-32bit-mode,+16bit-mode";
 
-  if (TT.isX32())
-    FS += ",+x32";
-
   return FS;
 }
 
@@ -522,10 +519,7 @@ static MCAsmInfo *createX86MCAsmInfo(const MCRegisterInfo &MRI,
     // Force the use of an ELF container.
     MAI = new X86ELFMCAsmInfo(TheTriple, Options);
   } else if (TheTriple.isWindowsMSVCEnvironment()) {
-    if (Options.getAssemblyLanguage().equals_insensitive("masm"))
-      MAI = new X86MCAsmInfoMicrosoftMASM(TheTriple, Options);
-    else
-      MAI = new X86MCAsmInfoMicrosoft(TheTriple, Options);
+    MAI = new X86MCAsmInfoMicrosoft(TheTriple, Options);
   } else if (TheTriple.isOSCygMing() ||
              TheTriple.isWindowsItaniumEnvironment()) {
     MAI = new X86MCAsmInfoGNUCOFF(TheTriple, Options);

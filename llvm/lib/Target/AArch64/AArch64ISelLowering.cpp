@@ -1514,8 +1514,7 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       if (VT.is128BitVector() || VT.is64BitVector()) {
         setOperationAction(ISD::LOAD, VT, Legal);
         setOperationAction(ISD::STORE, VT, Legal);
-        setOperationAction(ISD::BITCAST, VT,
-                           Subtarget->isLittleEndian() ? Legal : Expand);
+        setOperationAction(ISD::BITCAST, VT, Legal);
       }
       for (MVT InnerVT : MVT::fixedlen_vector_valuetypes()) {
         setTruncStoreAction(VT, InnerVT, Expand);
@@ -1653,9 +1652,6 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
       setOperationAction(ISD::ANY_EXTEND_VECTOR_INREG, VT, Custom);
       setOperationAction(ISD::SIGN_EXTEND_VECTOR_INREG, VT, Custom);
       setOperationAction(ISD::ZERO_EXTEND_VECTOR_INREG, VT, Custom);
-
-      if (!Subtarget->isLittleEndian())
-        setOperationAction(ISD::BITCAST, VT, Custom);
 
       if (Subtarget->hasSVE2() ||
           (Subtarget->hasSME() && Subtarget->isStreaming()))
@@ -2442,22 +2438,15 @@ void AArch64TargetLowering::addTypeForNEON(MVT VT) {
   setOperationAction(ISD::STRICT_FSETCC, VT, Expand);
   setOperationAction(ISD::STRICT_FSETCCS, VT, Expand);
 
-  // When little-endian we can use ordinary d and q register loads/stores for
-  // vector types, but when big-endian we need to use structure load/store which
-  // only allow post-index addressing.
+  // We can use ordinary d and q register loads/stores for vector types.
   // With +strict-align, we also need to use LD1/ST1 when the alignment is
   // less than the vector size, but we can still use LDR/STR for more-aligned
   // accesses, so these are marked as legal here, and the invalid cases are
   // rejected in getIndexedAddressParts.
-  if (Subtarget->isLittleEndian()) {
-    for (unsigned im = (unsigned)ISD::PRE_INC;
-         im != (unsigned)ISD::LAST_INDEXED_MODE; ++im) {
-      setIndexedLoadAction(im, VT, Legal);
-      setIndexedStoreAction(im, VT, Legal);
-    }
-  } else {
-    setIndexedLoadAction(ISD::POST_INC, VT, Legal);
-    setIndexedStoreAction(ISD::POST_INC, VT, Legal);
+  for (unsigned im = (unsigned)ISD::PRE_INC;
+       im != (unsigned)ISD::LAST_INDEXED_MODE; ++im) {
+    setIndexedLoadAction(im, VT, Legal);
+    setIndexedStoreAction(im, VT, Legal);
   }
 
   if (Subtarget->hasD128()) {
@@ -2981,14 +2970,6 @@ void AArch64TargetLowering::computeKnownBitsForTargetNode(
     Known = KnownBits::makeConstant(
         APInt(Known.getBitWidth(), (~Op->getConstantOperandVal(0) << ShiftAmt),
               /*isSigned*/ false, /*implicitTrunc*/ true));
-    break;
-  }
-  case AArch64ISD::LOADgot:
-  case AArch64ISD::ADDlow: {
-    if (!Subtarget->isTargetILP32())
-      break;
-    // In ILP32 mode all valid pointers are in the low 4GB of the address-space.
-    Known.Zero = APInt::getHighBitsSet(64, 32);
     break;
   }
   case AArch64ISD::ASSERT_ZEXT_BOOL: {
@@ -7701,12 +7682,7 @@ static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
 // Coordinated with STNP handling in
 // `llvm/lib/Target/AArch64/AArch64InstrInfo.td` and
 // `LowerNTStore`
-static bool isLegalNTStore(Type *DataType, Align Alignment,
-                           const DataLayout &DL) {
-  // Currently we only support NT stores lowering for little-endian targets.
-  if (!DL.isLittleEndian())
-    return false;
-
+static bool isLegalNTStore(Type *DataType) {
   // The backend can lower to STNPWi in this case
   if (DataType->isIntegerTy(64))
     return true;
@@ -7753,10 +7729,6 @@ static SDValue LowerNTStore(StoreSDNode *StoreNode, EVT VT, EVT MemVT,
   if (DAG.shouldOptForSize())
     return SDValue();
 
-  // Currently we only support NT stores lowering for little-endian targets.
-  if (!DAG.getDataLayout().isLittleEndian())
-    return SDValue();
-
   if (VT.isVector()) {
     // 256 bit non-temporal stores can be lowered to STNP. Do this as part of
     // the custom lowering, as there are no un-paired non-temporal stores and
@@ -7778,8 +7750,7 @@ static SDValue LowerNTStore(StoreSDNode *StoreNode, EVT VT, EVT MemVT,
           {StoreNode->getChain(), DAG.getBitcast(MVT::v2i64, Lo),
            DAG.getBitcast(MVT::v2i64, Hi), StoreNode->getBasePtr()},
           StoreNode->getMemoryVT(), StoreNode->getMemOperand());
-      assert(isLegalNTStore(MemVT.getTypeForEVT(*DAG.getContext()),
-                            StoreNode->getAlign(), DAG.getDataLayout()) &&
+      assert(isLegalNTStore(MemVT.getTypeForEVT(*DAG.getContext())) &&
              "Lowering should be consistent with legality");
       return Result;
     }
@@ -7977,8 +7948,6 @@ SDValue AArch64TargetLowering::LowerStore128(SDValue Op,
   SDLoc DL(Op);
   auto StoreValue = DAG.SplitScalar(Value, DL, MVT::i64, MVT::i64);
   unsigned Opcode = IsStoreRelease ? AArch64ISD::STILP : AArch64ISD::STP;
-  if (DAG.getDataLayout().isBigEndian())
-    std::swap(StoreValue.first, StoreValue.second);
   SDValue Result = DAG.getMemIntrinsicNode(
       Opcode, DL, DAG.getVTList(MVT::Other),
       {StoreNode->getChain(), StoreValue.first, StoreValue.second,
@@ -9176,8 +9145,7 @@ CCAssignFn *AArch64TargetLowering::CCAssignFnForCall(CallingConv::ID CC,
       return CC_AArch64_AAPCS;
     if (!IsVarArg)
       return CC_AArch64_DarwinPCS;
-    return Subtarget->isTargetILP32() ? CC_AArch64_DarwinPCS_ILP32_VarArg
-                                      : CC_AArch64_DarwinPCS_VarArg;
+    return CC_AArch64_DarwinPCS_VarArg;
   case CallingConv::Win64:
     if (IsVarArg) {
       if (Subtarget->isWindowsArm64EC())
@@ -9430,11 +9398,6 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
                               ? VA.getLocVT().getSizeInBits()
                               : VA.getValVT().getSizeInBits()) / 8;
 
-      uint32_t BEAlign = 0;
-      if (!Subtarget->isLittleEndian() && ArgSize < 8 &&
-          !Ins[i].Flags.isInConsecutiveRegs())
-        BEAlign = 8 - ArgSize;
-
       SDValue FIN;
       MachinePointerInfo PtrInfo;
       if (StackViaX4) {
@@ -9442,7 +9405,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
         // arguments on the stack are accessed relative to x4, not sp. In
         // the thunk convention, there's an additional offset of 32 bytes
         // to account for the shadow store.
-        unsigned ObjOffset = ArgOffset + BEAlign;
+        unsigned ObjOffset = ArgOffset;
         if (CallConv == CallingConv::ARM64EC_Thunk_X64)
           ObjOffset += 32;
         Register VReg = MF.addLiveIn(AArch64::X4, &AArch64::GPR64RegClass);
@@ -9451,7 +9414,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
                           DAG.getConstant(ObjOffset, DL, MVT::i64));
         PtrInfo = MachinePointerInfo::getUnknownStack(MF);
       } else {
-        int FI = MFI.CreateFixedObject(ArgSize, ArgOffset + BEAlign, true);
+        int FI = MFI.CreateFixedObject(ArgSize, ArgOffset, true);
 
         // Create load nodes to retrieve arguments from the stack.
         FIN = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
@@ -9521,10 +9484,6 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
         }
       }
     } else {
-      if (Subtarget->isTargetILP32() && Ins[i].Flags.isPointer())
-        ArgValue = DAG.getNode(ISD::AssertZext, DL, ArgValue.getValueType(),
-                               ArgValue, DAG.getValueType(MVT::i32));
-
       // i1 arguments are zero-extended to i8 by the caller. Emit a
       // hint to reflect this.
       if (Ins[i].isOrigArg()) {
@@ -9590,9 +9549,8 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
 
       // This will point to the next argument passed via stack.
       unsigned VarArgsOffset = CCInfo.getStackSize();
-      // We currently pass all varargs at 8-byte alignment, or 4 for ILP32
-      VarArgsOffset =
-          alignTo(VarArgsOffset, Subtarget->isTargetILP32() ? 4 : 8);
+      // We currently pass all varargs at 8-byte alignment.
+      VarArgsOffset = alignTo(VarArgsOffset, 8);
       FuncInfo->setVarArgsStackOffset(VarArgsOffset);
       FuncInfo->setVarArgsStackIndex(
           MFI.CreateFixedObject(4, VarArgsOffset, true));
@@ -10781,9 +10739,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
       SDValue DstAddr;
       MachinePointerInfo DstInfo;
 
-      // FIXME: This works on big-endian for composite byvals, which are the
-      // common case. It should also work for fundamental types too.
-      uint32_t BEAlign = 0;
       unsigned OpSize;
       if (VA.getLocInfo() == CCValAssign::Indirect ||
           VA.getLocInfo() == CCValAssign::Trunc)
@@ -10792,13 +10747,8 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
         OpSize = Flags.isByVal() ? Flags.getByValSize() * 8
                                  : VA.getValVT().getSizeInBits();
       OpSize = (OpSize + 7) / 8;
-      if (!Subtarget->isLittleEndian() && !Flags.isByVal() &&
-          !Flags.isInConsecutiveRegs()) {
-        if (OpSize < 8)
-          BEAlign = 8 - OpSize;
-      }
       unsigned LocMemOffset = VA.getLocMemOffset();
-      int32_t Offset = LocMemOffset + BEAlign;
+      int32_t Offset = LocMemOffset;
 
       if (IsTailCall) {
         // When the frame pointer is perfectly aligned for the tail call and the
@@ -13509,7 +13459,7 @@ SDValue AArch64TargetLowering::LowerAAPCS_VASTART(SDValue Op,
   // Standard, section B.3.
   MachineFunction &MF = DAG.getMachineFunction();
   AArch64FunctionInfo *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
-  unsigned PtrSize = Subtarget->isTargetILP32() ? 4 : 8;
+  unsigned PtrSize = 8;
   auto PtrMemVT = getPointerMemTy(DAG.getDataLayout());
   auto PtrVT = getPointerTy(DAG.getDataLayout());
   SDLoc DL(Op);
@@ -13526,7 +13476,7 @@ SDValue AArch64TargetLowering::LowerAAPCS_VASTART(SDValue Op,
   MemOps.push_back(DAG.getStore(Chain, DL, Stack, VAList,
                                 MachinePointerInfo(SV), Align(PtrSize)));
 
-  // void *__gr_top at offset 8 (4 on ILP32)
+  // void *__gr_top at offset 8
   Offset += PtrSize;
   int GPRSize = FuncInfo->getVarArgsGPRSize();
   if (GPRSize > 0) {
@@ -13545,7 +13495,7 @@ SDValue AArch64TargetLowering::LowerAAPCS_VASTART(SDValue Op,
                                   Align(PtrSize)));
   }
 
-  // void *__vr_top at offset 16 (8 on ILP32)
+  // void *__vr_top at offset 16
   Offset += PtrSize;
   int FPRSize = FuncInfo->getVarArgsFPRSize();
   if (FPRSize > 0) {
@@ -13563,7 +13513,7 @@ SDValue AArch64TargetLowering::LowerAAPCS_VASTART(SDValue Op,
                                   Align(PtrSize)));
   }
 
-  // int __gr_offs at offset 24 (12 on ILP32)
+  // int __gr_offs at offset 24
   Offset += PtrSize;
   SDValue GROffsAddr = DAG.getNode(ISD::ADD, DL, PtrVT, VAList,
                                    DAG.getConstant(Offset, DL, PtrVT));
@@ -13571,7 +13521,7 @@ SDValue AArch64TargetLowering::LowerAAPCS_VASTART(SDValue Op,
       DAG.getStore(Chain, DL, DAG.getSignedConstant(-GPRSize, DL, MVT::i32),
                    GROffsAddr, MachinePointerInfo(SV, Offset), Align(4)));
 
-  // int __vr_offs at offset 28 (16 on ILP32)
+  // int __vr_offs at offset 28
   Offset += 4;
   SDValue VROffsAddr = DAG.getNode(ISD::ADD, DL, PtrVT, VAList,
                                    DAG.getConstant(Offset, DL, PtrVT));
@@ -13621,7 +13571,7 @@ SDValue AArch64TargetLowering::LowerVAARG(SDValue Op, SelectionDAG &DAG) const {
   SDValue Chain = Op.getOperand(0);
   SDValue Addr = Op.getOperand(1);
   MaybeAlign Align(Op.getConstantOperandVal(3));
-  unsigned MinSlotSize = Subtarget->isTargetILP32() ? 4 : 8;
+  unsigned MinSlotSize = 8;
   auto PtrVT = getPointerTy(DAG.getDataLayout());
   auto PtrMemVT = getPointerMemTy(DAG.getDataLayout());
   SDValue VAList =
@@ -13695,10 +13645,6 @@ SDValue AArch64TargetLowering::LowerFRAMEADDR(SDValue Op,
   while (Depth--)
     FrameAddr = DAG.getLoad(VT, DL, DAG.getEntryNode(), FrameAddr,
                             MachinePointerInfo());
-
-  if (Subtarget->isTargetILP32())
-    FrameAddr = DAG.getNode(ISD::AssertZext, DL, MVT::i64, FrameAddr,
-                            DAG.getValueType(VT));
 
   return FrameAddr;
 }
@@ -14913,12 +14859,7 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
     if (SrcEltTy == SmallestEltTy)
       continue;
     assert(ShuffleVT.getVectorElementType() == SmallestEltTy);
-    if (DAG.getDataLayout().isBigEndian()) {
-      Src.ShuffleVec =
-          DAG.getNode(AArch64ISD::NVCAST, DL, ShuffleVT, Src.ShuffleVec);
-    } else {
-      Src.ShuffleVec = DAG.getNode(ISD::BITCAST, DL, ShuffleVT, Src.ShuffleVec);
-    }
+    Src.ShuffleVec = DAG.getNode(ISD::BITCAST, DL, ShuffleVT, Src.ShuffleVec);
     Src.WindowScale =
         SrcEltTy.getFixedSizeInBits() / SmallestEltTy.getFixedSizeInBits();
     Src.WindowBase *= Src.WindowScale;
@@ -14967,14 +14908,7 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
 
   SDValue Shuffle =
       DAG.getVectorShuffle(ShuffleVT, DL, ShuffleOps[0], ShuffleOps[1], Mask);
-  SDValue V;
-  if (DAG.getDataLayout().isBigEndian()) {
-    V = DAG.getNode(AArch64ISD::NVCAST, DL, VT, Shuffle);
-  } else {
-    V = DAG.getNode(ISD::BITCAST, DL, VT, Shuffle);
-  }
-
-  return V;
+  return DAG.getNode(ISD::BITCAST, DL, VT, Shuffle);
 }
 
 // Detect patterns of a0,a1,a2,a3,b0,b1,b2,b3,c0,c1,c2,c3,d0,d1,d2,d3 from
@@ -17130,10 +17064,9 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
 
   // Handle 64-bit constant BUILD_VECTORs by packing them into an i64 immediate.
   // This is cheaper than a load if the immediate can be materialized in a few
-  // mov instructions. This optimization is disabled for big-endian targets for
-  // now.
+  // mov instructions.
   if (BVN->isConstant() && VT.isFixedLengthVector() &&
-      VT.getSizeInBits() == 64 && !DAG.getDataLayout().isBigEndian()) {
+      VT.getSizeInBits() == 64) {
     const SDLoc DL(Op);
     APInt PackedVal(64, 0);
     unsigned BitPos = 0;
@@ -18754,8 +18687,10 @@ bool AArch64TargetLowering::isExtFreeImpl(const Instruction *Ext) const {
   return true;
 }
 
+/// Builds a mask that places each source element in the lowest (\p AtLow) or
+/// highest part of a destination element and zero elements elsewhere.
 static bool createTblShuffleMask(unsigned SrcWidth, unsigned DstWidth,
-                                 unsigned NumElts, bool IsLittleEndian,
+                                 unsigned NumElts, bool AtLow,
                                  SmallVectorImpl<int> &Mask) {
   if (DstWidth % 8 != 0 || DstWidth <= 16 || DstWidth > 64)
     return false;
@@ -18771,7 +18706,7 @@ static bool createTblShuffleMask(unsigned SrcWidth, unsigned DstWidth,
   Mask.resize(MaskLen, NumElts);
 
   unsigned SrcIndex = 0;
-  for (unsigned I = IsLittleEndian ? 0 : Factor - 1; I < MaskLen; I += Factor)
+  for (unsigned I = AtLow ? 0 : Factor - 1; I < MaskLen; I += Factor)
     Mask[I] = SrcIndex++;
 
   return true;
@@ -18779,15 +18714,14 @@ static bool createTblShuffleMask(unsigned SrcWidth, unsigned DstWidth,
 
 static Value *createTblShuffleForZExt(IRBuilderBase &Builder, Value *Op,
                                       FixedVectorType *ZExtTy,
-                                      FixedVectorType *DstTy,
-                                      bool IsLittleEndian) {
+                                      FixedVectorType *DstTy) {
   auto *SrcTy = cast<FixedVectorType>(Op->getType());
   unsigned NumElts = SrcTy->getNumElements();
   auto SrcWidth = cast<IntegerType>(SrcTy->getElementType())->getBitWidth();
   auto DstWidth = cast<IntegerType>(DstTy->getElementType())->getBitWidth();
 
   SmallVector<int> Mask;
-  if (!createTblShuffleMask(SrcWidth, DstWidth, NumElts, IsLittleEndian, Mask))
+  if (!createTblShuffleMask(SrcWidth, DstWidth, NumElts, /*AtLow=*/true, Mask))
     return nullptr;
 
   auto *FirstEltZero = Builder.CreateInsertElement(
@@ -18800,15 +18734,14 @@ static Value *createTblShuffleForZExt(IRBuilderBase &Builder, Value *Op,
 }
 
 static Value *createTblShuffleForSExt(IRBuilderBase &Builder, Value *Op,
-                                      FixedVectorType *DstTy,
-                                      bool IsLittleEndian) {
+                                      FixedVectorType *DstTy) {
   auto *SrcTy = cast<FixedVectorType>(Op->getType());
   auto SrcWidth = cast<IntegerType>(SrcTy->getElementType())->getBitWidth();
   auto DstWidth = cast<IntegerType>(DstTy->getElementType())->getBitWidth();
 
   SmallVector<int> Mask;
   if (!createTblShuffleMask(SrcWidth, DstWidth, SrcTy->getNumElements(),
-                            !IsLittleEndian, Mask))
+                            /*AtLow=*/false, Mask))
     return nullptr;
 
   auto *FirstEltZero = Builder.CreateInsertElement(
@@ -18817,7 +18750,7 @@ static Value *createTblShuffleForSExt(IRBuilderBase &Builder, Value *Op,
   return Builder.CreateShuffleVector(Op, FirstEltZero, Mask);
 }
 
-static void createTblForTrunc(TruncInst *TI, bool IsLittleEndian) {
+static void createTblForTrunc(TruncInst *TI) {
   IRBuilder<> Builder(TI);
   SmallVector<Value *> Parts;
   int NumElements = cast<FixedVectorType>(TI->getType())->getNumElements();
@@ -18842,13 +18775,11 @@ static void createTblForTrunc(TruncInst *TI, bool IsLittleEndian) {
   // Create a mask to choose every nth byte from the source vector table of
   // bytes to create the truncated destination vector, where 'n' is the truncate
   // ratio. For example, for a truncate from Yxi64 to Yxi8, choose
-  // 0,8,16,..Y*8th bytes for the little-endian format
+  // 0,8,16,..Y*8th bytes.
   SmallVector<Constant *, 16> MaskConst;
   for (int Itr = 0; Itr < 16; Itr++) {
     if (Itr < NumElements)
-      MaskConst.push_back(Builder.getInt8(
-          IsLittleEndian ? Itr * TruncFactor
-                         : Itr * TruncFactor + (TruncFactor - 1)));
+      MaskConst.push_back(Builder.getInt8(Itr * TruncFactor));
     else
       MaskConst.push_back(Builder.getInt8(255));
   }
@@ -19003,7 +18934,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
     IRBuilder<> Builder(ZExt);
     Value *Result = createTblShuffleForZExt(
         Builder, ZExt->getOperand(0), cast<FixedVectorType>(ZExt->getType()),
-        DstTy, Subtarget->isLittleEndian());
+        DstTy);
     if (!Result)
       return false;
     ZExt->replaceAllUsesWith(Result);
@@ -19019,7 +18950,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
     IRBuilder<> Builder(I);
     Value *ZExt = createTblShuffleForZExt(
         Builder, I->getOperand(0), FixedVectorType::getInteger(DstTy),
-        FixedVectorType::getInteger(DstTy), Subtarget->isLittleEndian());
+        FixedVectorType::getInteger(DstTy));
     assert(ZExt && "Cannot fail for the i8 to float conversion");
     auto *UI = Builder.CreateUIToFP(ZExt, DstTy);
     I->replaceAllUsesWith(UI);
@@ -19032,8 +18963,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
       DstTy->getElementType()->isFloatTy()) {
     IRBuilder<> Builder(I);
     auto *Shuffle = createTblShuffleForSExt(Builder, I->getOperand(0),
-                                            FixedVectorType::getInteger(DstTy),
-                                            Subtarget->isLittleEndian());
+                                            FixedVectorType::getInteger(DstTy));
     assert(Shuffle && "Cannot fail for the i8 to float conversion");
     auto *Cast = Builder.CreateBitCast(Shuffle, VectorType::getInteger(DstTy));
     auto *AShr = Builder.CreateAShr(Cast, 24, "", true);
@@ -19056,7 +18986,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
     auto *TruncI = Builder.CreateTrunc(WideConv, DstTy);
     I->replaceAllUsesWith(TruncI);
     I->eraseFromParent();
-    createTblForTrunc(cast<TruncInst>(TruncI), Subtarget->isLittleEndian());
+    createTblForTrunc(cast<TruncInst>(TruncI));
     return true;
   }
 
@@ -19069,7 +18999,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
       ((SrcTy->getElementType()->isIntegerTy(32) ||
         SrcTy->getElementType()->isIntegerTy(64)) &&
        (SrcTy->getNumElements() == 16 || SrcTy->getNumElements() == 8))) {
-    createTblForTrunc(TI, Subtarget->isLittleEndian());
+    createTblForTrunc(TI);
     return true;
   }
 
@@ -19182,11 +19112,6 @@ static auto m_DeinterleavingTbl(Instruction *&Tbl, unsigned &Idx) {
 static bool foldAdjacentReversesIntoTbls(IntrinsicInst *Rev, Loop *L) {
   assert(Rev->getIntrinsicID() == Intrinsic::vector_reverse &&
          "Wrong intrinsic");
-
-  // We look through bitcasts that may change element size, so only proceed
-  // if we're little endian since it's a no-op in that case.
-  if (!Rev->getFunction()->getDataLayout().isLittleEndian())
-    return false;
 
   using namespace llvm::PatternMatch;
   struct RevTblData {
@@ -19736,7 +19661,7 @@ bool AArch64TargetLowering::lowerInterleavedStore(Instruction *Store,
   Function *F = SI->getFunction();
   if (Factor == 2 && SI->hasMetadata(LLVMContext::MD_nontemporal) &&
       !F->hasOptSize() && !F->hasMinSize() &&
-      isLegalNTStore(SI->getValueOperand()->getType(), SI->getAlign(), DL))
+      isLegalNTStore(SI->getValueOperand()->getType()))
     return false;
 
   Type *PtrTy = SI->getPointerOperandType();
@@ -22640,8 +22565,7 @@ performExtractVectorEltCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
 
   // Given an extract(load) or extract(extend(load)), produce a scalar load
   // instead to avoid the cross-register-bank copies.
-  if (DCI.isAfterLegalizeDAG() && Subtarget->isLittleEndian() &&
-      VT.isInteger() && isa<ConstantSDNode>(N1)) {
+  if (DCI.isAfterLegalizeDAG() && VT.isInteger() && isa<ConstantSDNode>(N1)) {
     SDValue LoadN0 = N0;
     // Look through sext/zext and extract_subvector / insert_subvector if
     // required.
@@ -25963,7 +25887,6 @@ static SDValue combineToExtendBoolVectorInReg(
   assert(NumElts == SclVT.getSizeInBits() && "Unexpected bool vector size");
 
   // Broadcast the scalar integer to the vector elements.
-  bool IsBE = DAG.getDataLayout().isBigEndian();
   if (NumElts > EltSizeInBits) {
     // If the scalar integer is greater than the vector element size, then we
     // must split it down into sub-sections for broadcasting. For example:
@@ -25989,8 +25912,7 @@ static SDValue combineToExtendBoolVectorInReg(
   // Now, mask the relevant bit in each element.
   SmallVector<SDValue, 32> Bits;
   for (unsigned I = 0; I != NumElts; ++I) {
-    unsigned ScalarBit = IsBE ? (NumElts - 1 - I) : I;
-    int BitIdx = ScalarBit % EltSizeInBits;
+    int BitIdx = I % EltSizeInBits;
     APInt Bit = APInt::getBitsSet(EltSizeInBits, BitIdx, BitIdx + 1);
     Bits.push_back(DAG.getConstant(Bit, DL, SVT));
   }
@@ -26731,10 +26653,8 @@ static SDValue trySimplifySrlAddToRshrnb(SDValue Srl, SelectionDAG &DAG,
   return DAG.getNode(AArch64ISD::NVCAST, DL, VT, Rshrnb);
 }
 
-static SDValue isNVCastToHalfWidthElements(SDValue V,
-                                           const AArch64Subtarget *Subtarget) {
-  if (V.getOpcode() != AArch64ISD::NVCAST &&
-      (V.getOpcode() != ISD::BITCAST || !Subtarget->isLittleEndian()))
+static SDValue isNVCastToHalfWidthElements(SDValue V) {
+  if (V.getOpcode() != AArch64ISD::NVCAST && V.getOpcode() != ISD::BITCAST)
     return SDValue();
 
   SDValue Op = V.getOperand(0);
@@ -26787,14 +26707,14 @@ static SDValue performUzpCombine(SDNode *N, SelectionDAG &DAG,
   if (SDValue Urshr = tryCombineExtendRShTrunc(N, DAG))
     return Urshr;
 
-  if (SDValue PreCast = isNVCastToHalfWidthElements(Op0, Subtarget)) {
+  if (SDValue PreCast = isNVCastToHalfWidthElements(Op0)) {
     if (SDValue Rshrnb = trySimplifySrlAddToRshrnb(PreCast, DAG, Subtarget)) {
       Rshrnb = DAG.getNode(AArch64ISD::NVCAST, DL, ResVT, Rshrnb);
       return DAG.getNode(AArch64ISD::UZP1, DL, ResVT, Rshrnb, Op1);
     }
   }
 
-  if (SDValue PreCast = isNVCastToHalfWidthElements(Op1, Subtarget)) {
+  if (SDValue PreCast = isNVCastToHalfWidthElements(Op1)) {
     if (SDValue Rshrnb = trySimplifySrlAddToRshrnb(PreCast, DAG, Subtarget)) {
       Rshrnb = DAG.getNode(AArch64ISD::NVCAST, DL, ResVT, Rshrnb);
       return DAG.getNode(AArch64ISD::UZP1, DL, ResVT, Op0, Rshrnb);
@@ -26802,7 +26722,7 @@ static SDValue performUzpCombine(SDNode *N, SelectionDAG &DAG,
   }
 
   // uzp1<ty>(nvcast(unpklo(uzp1<ty>(x, y))), z) => uzp1<ty>(x, z)
-  if (SDValue PreCast = isNVCastToHalfWidthElements(Op0, Subtarget)) {
+  if (SDValue PreCast = isNVCastToHalfWidthElements(Op0)) {
     if (PreCast.getOpcode() == AArch64ISD::UUNPKLO) {
       if (PreCast.getOperand(0).getOpcode() == AArch64ISD::UZP1) {
         SDValue X = PreCast.getOperand(0).getOperand(0);
@@ -26812,7 +26732,7 @@ static SDValue performUzpCombine(SDNode *N, SelectionDAG &DAG,
   }
 
   // uzp1<ty>(x, nvcast(unpkhi(uzp1<ty>(y, z)))) => uzp1<ty>(x, z)
-  if (SDValue PreCast = isNVCastToHalfWidthElements(Op1, Subtarget)) {
+  if (SDValue PreCast = isNVCastToHalfWidthElements(Op1)) {
     if (PreCast.getOpcode() == AArch64ISD::UUNPKHI) {
       if (PreCast.getOperand(0).getOpcode() == AArch64ISD::UZP1) {
         SDValue Z = PreCast.getOperand(0).getOperand(1);
@@ -26823,8 +26743,8 @@ static SDValue performUzpCombine(SDNode *N, SelectionDAG &DAG,
 
   // uzp1(nvcast(x >> k), nvcast(y >> k)) -> uzp2(nvcast(x), nvcast(y))
   // where 'k' is 'sizeof(eltty(x))/2'.
-  if (SDValue PreCastOp0 = isNVCastToHalfWidthElements(Op0, Subtarget)) {
-    if (SDValue PreCastOp1 = isNVCastToHalfWidthElements(Op1, Subtarget)) {
+  if (SDValue PreCastOp0 = isNVCastToHalfWidthElements(Op0)) {
+    if (SDValue PreCastOp1 = isNVCastToHalfWidthElements(Op1)) {
       if (PreCastOp0.getOpcode() == ISD::SRL &&
           PreCastOp1.getOpcode() == ISD::SRL &&
           PreCastOp0.getOperand(1) == PreCastOp1.getOperand(1)) {
@@ -26841,10 +26761,6 @@ static SDValue performUzpCombine(SDNode *N, SelectionDAG &DAG,
       }
     }
   }
-
-  // These optimizations only work on little endian.
-  if (!DAG.getDataLayout().isLittleEndian())
-    return SDValue();
 
   // uzp1(x, undef) -> concat(truncate(x), undef)
   if (Op1.isUndef()) {
@@ -27281,7 +27197,7 @@ static SDValue performLOADCombine(SDNode *N,
     }
   }
 
-  if (LD->isVolatile() || !Subtarget->isLittleEndian())
+  if (LD->isVolatile())
     return SDValue(N, 0);
 
   if (SDValue Res = combineV3I8LoadExt(LD, DAG))
@@ -27385,9 +27301,6 @@ static bool getBoolVectorBitcastCompare(SDValue Vec, SDValue RHS,
                                         const SDLoc &DL, SelectionDAG &DAG,
                                         SDValue &CompareLHS,
                                         SDValue &CompareRHS) {
-  if (DAG.getDataLayout().isBigEndian())
-    return false;
-
   EVT VecVT = Vec.getValueType();
   assert(VecVT.isFixedLengthVector() &&
          VecVT.getVectorElementType() == MVT::i1 &&
@@ -27486,7 +27399,6 @@ static SDValue vectorToScalarBitmask(SDValue ComparisonResult,
   // Ensure that all elements' bits are either 0s or 1s.
   ComparisonResult = DAG.getSExtOrTrunc(ComparisonResult, DL, VecVT);
 
-  bool IsLE = DAG.getDataLayout().isLittleEndian();
   SmallVector<SDValue, 16> MaskConstants;
   if (DAG.getSubtarget<AArch64Subtarget>().isNeonAvailable() &&
       VecVT == MVT::v16i8) {
@@ -27497,12 +27409,8 @@ static SDValue vectorToScalarBitmask(SDValue ComparisonResult,
     // cannot carry. Three levels of ADDP then losslessly pack the 16
     // per-lane bits into the low i16 of the result vector.
     for (unsigned Half = 0; Half < 2; ++Half) {
-      for (unsigned I = 0; I < 8; ++I) {
-        // On big-endian targets, the lane order in sub-byte vector elements
-        // gets reversed, so we need to flip the bit index.
-        unsigned MaskBit = IsLE ? (1u << I) : (1u << (7 - I));
-        MaskConstants.push_back(DAG.getConstant(MaskBit, DL, MVT::i32));
-      }
+      for (unsigned I = 0; I < 8; ++I)
+        MaskConstants.push_back(DAG.getConstant(1u << I, DL, MVT::i32));
     }
     SDValue Mask = DAG.getNode(ISD::BUILD_VECTOR, DL, VecVT, MaskConstants);
     SDValue RepresentativeBits =
@@ -27518,10 +27426,8 @@ static SDValue vectorToScalarBitmask(SDValue ComparisonResult,
 
   // All other vector sizes.
   unsigned NumEl = VecVT.getVectorNumElements();
-  for (unsigned I = 0; I < NumEl; ++I) {
-    unsigned MaskBit = IsLE ? (1u << I) : (1u << (NumEl - 1 - I));
-    MaskConstants.push_back(DAG.getConstant(MaskBit, DL, MVT::i64));
-  }
+  for (unsigned I = 0; I < NumEl; ++I)
+    MaskConstants.push_back(DAG.getConstant(1u << I, DL, MVT::i64));
 
   SDValue Mask = DAG.getNode(ISD::BUILD_VECTOR, DL, VecVT, MaskConstants);
   SDValue RepresentativeBits =
@@ -27610,10 +27516,7 @@ static SDValue performCTTZCombine(SDNode *N,
       return DAG.getNode(ISD::CTTZ, DL, MVT::i64, Scalar);
     }
     SDValue Compressed = DAG.getBitcast(MVT::i128, V);
-    // BITCAST puts lane 0 at the high end of the scalar on BE (unlike NVCAST
-    // above), so use clz instead of cttz to find the first match
-    unsigned Op = DAG.getDataLayout().isLittleEndian() ? ISD::CTTZ : ISD::CTLZ;
-    SDValue Ctz = DAG.getNode(Op, DL, MVT::i128, Compressed);
+    SDValue Ctz = DAG.getNode(ISD::CTTZ, DL, MVT::i128, Compressed);
     return DAG.getNode(ISD::TRUNCATE, DL, MVT::i64, Ctz);
   };
 
@@ -27748,8 +27651,7 @@ static SDValue combineI8TruncStore(StoreSDNode *ST, SelectionDAG &DAG,
   SDValue Value = ST->getValue();
   EVT ValueVT = Value.getValueType();
 
-  if (ST->isVolatile() || !Subtarget->isLittleEndian() ||
-      Value.getOpcode() != ISD::TRUNCATE ||
+  if (ST->isVolatile() || Value.getOpcode() != ISD::TRUNCATE ||
       ValueVT != EVT::getVectorVT(*DAG.getContext(), MVT::i8, 3))
     return SDValue();
 
@@ -30457,10 +30359,9 @@ static SDValue performDUPCombine(SDNode *N,
   return SDValue();
 }
 
-/// Get rid of unnecessary NVCASTs (that don't change the type). Under LE a
-/// NVCAST is converted to a bitcast.
-static SDValue performNVCASTCombine(SDNode *N, SelectionDAG &DAG,
-                                    const AArch64Subtarget *Subtarget) {
+/// Get rid of unnecessary NVCASTs (that don't change the type). A NVCAST is
+/// converted to a bitcast.
+static SDValue performNVCASTCombine(SDNode *N, SelectionDAG &DAG) {
   EVT VT = N->getValueType(0);
   SDValue Op = N->getOperand(0);
 
@@ -30470,13 +30371,7 @@ static SDValue performNVCASTCombine(SDNode *N, SelectionDAG &DAG,
   if (Op.isUndef())
     return DAG.getUNDEF(VT);
 
-  if (Subtarget->isLittleEndian())
-    return DAG.getBitcast(VT, Op);
-
-  if (Op.getOpcode() == AArch64ISD::NVCAST)
-    return DAG.getNode(AArch64ISD::NVCAST, SDLoc(N), VT, Op.getOperand(0));
-
-  return SDValue();
+  return DAG.getBitcast(VT, Op);
 }
 
 // If all users of the globaladdr are of the form (globaladdr + constant), find
@@ -32026,7 +31921,7 @@ SDValue AArch64TargetLowering::PerformDAGCombine(SDNode *N,
   case AArch64ISD::DUPLANE128:
     return performDupLane128Combine(N, DAG);
   case AArch64ISD::NVCAST:
-    return performNVCASTCombine(N, DAG, Subtarget);
+    return performNVCASTCombine(N, DAG);
   case AArch64ISD::SPLICE:
     return performSpliceCombine(N, DAG);
   case AArch64ISD::UUNPKLO:
@@ -32350,14 +32245,10 @@ bool AArch64TargetLowering::getIndexedAddressParts(
       RHSC = -(uint64_t)RHSC;
     if (!isInt<9>(RHSC))
       return false;
-    // When big-endian VLD1/VST1 are used for vector load and store, and these
-    // only allow an offset that's equal to the store size.
+    // When compiling with +strict-align we use LD1/ST1 when the alignment is
+    // less than the vector size, and these only allow an offset that's equal
+    // to the store size.
     EVT MemType = cast<MemSDNode>(N)->getMemoryVT();
-    if (!Subtarget->isLittleEndian() && MemType.isVector() &&
-        (uint64_t)RHSC != MemType.getStoreSize())
-      return false;
-    // Likewise, when compiling with +strict-align we use LD1/ST1 when the
-    // alignment is less than the vector size.
     if (Subtarget->requiresStrictAlign() && MemType.isVector() &&
         cast<MemSDNode>(N)->getAlign() < MemType.getStoreSize() &&
         ((uint64_t)RHSC != MemType.getStoreSize() || AM != ISD::POST_INC))
@@ -32680,8 +32571,6 @@ void AArch64TargetLowering::ReplaceGetActiveLaneMaskResults(
 static SDValue createGPRPairNode(SelectionDAG &DAG, SDValue V) {
   SDLoc DL(V.getNode());
   auto [VLo, VHi] = DAG.SplitScalar(V, DL, MVT::i64, MVT::i64);
-  if (DAG.getDataLayout().isBigEndian())
-    std::swap (VLo, VHi);
   SDValue RegClass =
       DAG.getTargetConstant(AArch64::XSeqPairsClassRegClassID, DL, MVT::i32);
   SDValue SubReg0 = DAG.getTargetConstant(AArch64::sube64, DL, MVT::i32);
@@ -32732,12 +32621,9 @@ static void ReplaceCMP_SWAP_128Results(SDNode *N,
         Opcode, SDLoc(N), DAG.getVTList(MVT::Untyped, MVT::Other), Ops);
     DAG.setNodeMemRefs(CmpSwap, {MemOp});
 
-    unsigned SubReg1 = AArch64::sube64, SubReg2 = AArch64::subo64;
-    if (DAG.getDataLayout().isBigEndian())
-      std::swap(SubReg1, SubReg2);
-    SDValue Lo = DAG.getTargetExtractSubreg(SubReg1, SDLoc(N), MVT::i64,
+    SDValue Lo = DAG.getTargetExtractSubreg(AArch64::sube64, SDLoc(N), MVT::i64,
                                             SDValue(CmpSwap, 0));
-    SDValue Hi = DAG.getTargetExtractSubreg(SubReg2, SDLoc(N), MVT::i64,
+    SDValue Hi = DAG.getTargetExtractSubreg(AArch64::subo64, SDLoc(N), MVT::i64,
                                             SDValue(CmpSwap, 0));
     Results.push_back(
         DAG.getNode(ISD::BUILD_PAIR, SDLoc(N), MVT::i128, Lo, Hi));
@@ -32894,8 +32780,6 @@ static void ReplaceATOMIC_LOAD_128Results(SDNode *N,
   }
 
   SDValue Ops[] = {Val2x64.first, Val2x64.second, Ptr, Chain};
-  if (DAG.getDataLayout().isBigEndian())
-    std::swap(Ops[0], Ops[1]);
 
   MachineSDNode *AtomicInst =
       DAG.getMachineNode(MachineOpcode, SDLoc(N),
@@ -32904,8 +32788,6 @@ static void ReplaceATOMIC_LOAD_128Results(SDNode *N,
   DAG.setNodeMemRefs(AtomicInst, {MemOp});
 
   SDValue Lo = SDValue(AtomicInst, 0), Hi = SDValue(AtomicInst, 1);
-  if (DAG.getDataLayout().isBigEndian())
-    std::swap(Lo, Hi);
 
   Results.push_back(DAG.getNode(ISD::BUILD_PAIR, SDLoc(N), MVT::i128, Lo, Hi));
   Results.push_back(SDValue(AtomicInst, 2)); // Chain out
@@ -33001,14 +32883,10 @@ void AArch64TargetLowering::ReplaceNodeResults(
     EVT MemVT = LoadNode->getMemoryVT();
     // Handle lowering 256 bit non temporal loads into LDNP for little-endian
     // targets.
-    //
-    // Currently we only support NT loads lowering for little-endian targets.
-    //
     // Coordinated with LDNP constraints in
     // `llvm/lib/Target/AArch64/AArch64InstrInfo.td`
     // and `AArch64TTIImpl::isLegalNTLoad`.
-    if (LoadNode->isNonTemporal() && Subtarget->isLittleEndian() &&
-        MemVT.getSizeInBits() == 256u &&
+    if (LoadNode->isNonTemporal() && MemVT.getSizeInBits() == 256u &&
         (MemVT.getScalarSizeInBits() == 8u ||
          MemVT.getScalarSizeInBits() == 16u ||
          MemVT.getScalarSizeInBits() == 32u ||
@@ -33053,11 +32931,8 @@ void AArch64TargetLowering::ReplaceNodeResults(
           {LoadNode->getChain(), LoadNode->getBasePtr()},
           LoadNode->getMemoryVT(), LoadNode->getMemOperand());
 
-      unsigned FirstRes = DAG.getDataLayout().isBigEndian() ? 1 : 0;
-
-      SDValue Pair =
-          DAG.getNode(ISD::BUILD_PAIR, SDLoc(N), MVT::i128,
-                      Result.getValue(FirstRes), Result.getValue(1 - FirstRes));
+      SDValue Pair = DAG.getNode(ISD::BUILD_PAIR, SDLoc(N), MVT::i128,
+                                 Result.getValue(0), Result.getValue(1));
       Results.append({Pair, Result.getValue(2) /* Chain */});
     }
     return;
@@ -33516,9 +33391,8 @@ Value *AArch64TargetLowering::emitLoadLinked(IRBuilderBase &Builder,
     Value *LoHi =
         Builder.CreateIntrinsic(Int, Addr, /*FMFSource=*/nullptr, "lohi");
 
-    unsigned LoPos = Subtarget->isLittleEndian() ? 0 : 1;
-    Value *Lo = Builder.CreateExtractValue(LoHi, LoPos, "lo");
-    Value *Hi = Builder.CreateExtractValue(LoHi, 1 - LoPos, "hi");
+    Value *Lo = Builder.CreateExtractValue(LoHi, 0, "lo");
+    Value *Hi = Builder.CreateExtractValue(LoHi, 1, "hi");
 
     auto *Int128Ty = Type::getInt128Ty(Builder.getContext());
     Lo = Builder.CreateZExt(Lo, Int128Ty, "lo64");
@@ -33569,10 +33443,7 @@ Value *AArch64TargetLowering::emitStoreConditional(IRBuilderBase &Builder,
     Value *Lo = Builder.CreateTrunc(CastVal, Int64Ty, "lo");
     Value *Hi =
         Builder.CreateTrunc(Builder.CreateLShr(CastVal, 64), Int64Ty, "hi");
-    if (Subtarget->isLittleEndian())
-      return Builder.CreateCall(Stxr, {Lo, Hi, Addr});
-    else
-      return Builder.CreateCall(Stxr, {Hi, Lo, Addr});
+    return Builder.CreateCall(Stxr, {Lo, Hi, Addr});
   }
 
   Intrinsic::ID Int =
@@ -36075,22 +35946,7 @@ SDValue AArch64TargetLowering::getSVESafeBitCast(EVT VT, SDValue Op,
   if (InVT != PackedInVT)
     Op = DAG.getNode(AArch64ISD::REINTERPRET_CAST, DL, PackedInVT, Op);
 
-  if (Subtarget->isLittleEndian() ||
-      PackedVT.getScalarSizeInBits() == PackedInVT.getScalarSizeInBits())
-    Op = DAG.getNode(ISD::BITCAST, DL, PackedVT, Op);
-  else {
-    EVT PackedVTAsInt = PackedVT.changeTypeToInteger();
-    EVT PackedInVTAsInt = PackedInVT.changeTypeToInteger();
-
-    // Simulate the effect of casting through memory.
-    Op = DAG.getNode(ISD::BITCAST, DL, PackedInVTAsInt, Op);
-    if (PackedInVTAsInt.getScalarSizeInBits() != 8)
-      Op = DAG.getNode(ISD::BSWAP, DL, PackedInVTAsInt, Op);
-    Op = DAG.getNode(AArch64ISD::NVCAST, DL, PackedVTAsInt, Op);
-    if (PackedVTAsInt.getScalarSizeInBits() != 8)
-      Op = DAG.getNode(ISD::BSWAP, DL, PackedVTAsInt, Op);
-    Op = DAG.getNode(ISD::BITCAST, DL, PackedVT, Op);
-  }
+  Op = DAG.getNode(ISD::BITCAST, DL, PackedVT, Op);
 
   // Unpack result if required.
   if (VT != PackedVT)

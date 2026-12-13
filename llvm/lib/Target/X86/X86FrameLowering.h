@@ -40,13 +40,6 @@ public:
   /// Is64Bit implies that x86_64 instructions are available.
   bool Is64Bit;
 
-  bool IsLP64;
-
-  /// True if the 64-bit frame or stack pointer should be used. True for most
-  /// 64-bit targets with the exception of x32. If this is false, 32-bit
-  /// instruction operands should be used to manipulate StackPtr and FramePtr.
-  bool Uses64BitFramePtr;
-
   Register StackPtr;
 
   /// Emit target stack probe code. This is required for all

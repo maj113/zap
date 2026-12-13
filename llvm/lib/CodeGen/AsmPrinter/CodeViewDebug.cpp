@@ -121,9 +121,8 @@ static CPUType mapArchToCVCPUType(Triple::ArchType Type) {
     return CPUType::ARM64;
   case Triple::ArchType::UnknownArch:
     return CPUType::Unknown;
-  default:
-    report_fatal_error("target architecture doesn't map to a CodeView CPUType");
   }
+  llvm_unreachable("unknown architecture");
 }
 
 CodeViewDebug::CodeViewDebug(AsmPrinter *AP)

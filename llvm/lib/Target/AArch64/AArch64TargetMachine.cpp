@@ -54,11 +54,7 @@ using namespace llvm;
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64Target() {
   // Register the target.
-  RegisterTargetMachine<AArch64leTargetMachine> X(getTheAArch64leTarget());
-  RegisterTargetMachine<AArch64beTargetMachine> Y(getTheAArch64beTarget());
-  RegisterTargetMachine<AArch64leTargetMachine> Z(getTheARM64Target());
-  RegisterTargetMachine<AArch64leTargetMachine> W(getTheARM64_32Target());
-  RegisterTargetMachine<AArch64leTargetMachine> V(getTheAArch64_32Target());
+  RegisterTargetMachine<AArch64TargetMachine> X(getTheAArch64leTarget());
   auto &PR = *PassRegistry::getPassRegistry();
   initializeAArch64A53Fix835769LegacyPass(PR);
   initializeAArch64A57FPLoadBalancingLegacyPass(PR);
@@ -163,12 +159,11 @@ AArch64TargetMachine::AArch64TargetMachine(const Target &T, const Triple &TT,
                                            const TargetOptions &Options,
                                            std::optional<Reloc::Model> RM,
                                            std::optional<CodeModel::Model> CM,
-                                           CodeGenOptLevel OL, bool JIT,
-                                           bool LittleEndian)
+                                           CodeGenOptLevel OL, bool JIT)
     : CodeGenTargetMachineImpl(T, TT, computeDefaultCPU(TT, CPU), FS, Options,
                                getEffectiveRelocModel(TT, RM),
                                getEffectiveAArch64CodeModel(TT, CM, JIT), OL),
-      TLOF(createTLOF(getTargetTriple())), isLittle(LittleEndian) {
+      TLOF(createTLOF(getTargetTriple())) {
   initAsmInfo();
 
   if (TT.isOSBinFormatMachO()) {
@@ -272,7 +267,7 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   auto &I = SubtargetMap[Key];
   if (!I) {
     I = std::make_unique<AArch64Subtarget>(
-        TargetTriple, CPU, TuneCPU, FS, *this, isLittle, MinSVEVectorSize,
+        TargetTriple, CPU, TuneCPU, FS, *this, MinSVEVectorSize,
         MaxSVEVectorSize, IsStreaming, IsStreamingCompatible, HasMinSize);
   }
 
@@ -337,22 +332,6 @@ size_t AArch64TargetMachine::clearLinkerOptimizationHints(
   auto *FuncInfo = MI->getMF()->getInfo<AArch64FunctionInfo>();
   return FuncInfo->clearLinkerOptimizationHints(MIs);
 }
-
-void AArch64leTargetMachine::anchor() { }
-
-AArch64leTargetMachine::AArch64leTargetMachine(
-    const Target &T, const Triple &TT, StringRef CPU, StringRef FS,
-    const TargetOptions &Options, std::optional<Reloc::Model> RM,
-    std::optional<CodeModel::Model> CM, CodeGenOptLevel OL, bool JIT)
-    : AArch64TargetMachine(T, TT, CPU, FS, Options, RM, CM, OL, JIT, true) {}
-
-void AArch64beTargetMachine::anchor() { }
-
-AArch64beTargetMachine::AArch64beTargetMachine(
-    const Target &T, const Triple &TT, StringRef CPU, StringRef FS,
-    const TargetOptions &Options, std::optional<Reloc::Model> RM,
-    std::optional<CodeModel::Model> CM, CodeGenOptLevel OL, bool JIT)
-    : AArch64TargetMachine(T, TT, CPU, FS, Options, RM, CM, OL, JIT, false) {}
 
 namespace {
 
@@ -442,10 +421,8 @@ void AArch64PassConfig::addIRPasses() {
     addPass(createSelectOptimizePass());
 
   // Try to use tbl in place of other shuffling operations if doing so would
-  // reduce the total number of instructions. Shuffle masks for big endian may
-  // be different, so require a little endian target.
-  if (getOptLevel() >= CodeGenOptLevel::Default &&
-      TM->getTargetTriple().isLittleEndian())
+  // reduce the total number of instructions.
+  if (getOptLevel() >= CodeGenOptLevel::Default)
     addPass(createSVEShuffleOptsPass());
 
   // Match complex arithmetic patterns

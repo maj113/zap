@@ -4027,7 +4027,7 @@ InstructionCost AArch64TTIImpl::getCastInstrCost(unsigned Opcode, Type *Dst,
   // A bitcast that crosses register banks is costed as a vector insert/extract.
   // Between the same register bank it is free. Note: Some costs are not handled
   // well by this, like i1 vectors that need to be packed.
-  if (ISD == ISD::BITCAST && ST->isLittleEndian()) {
+  if (ISD == ISD::BITCAST) {
     std::pair<InstructionCost, MVT> SrcLT = getTypeLegalizationCost(Src);
     std::pair<InstructionCost, MVT> DstLT = getTypeLegalizationCost(Dst);
     bool SrcIsFloatOrVec =

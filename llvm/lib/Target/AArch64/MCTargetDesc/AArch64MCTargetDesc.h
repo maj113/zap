@@ -38,21 +38,16 @@ class Triple;
 
 MCCodeEmitter *createAArch64MCCodeEmitter(const MCInstrInfo &MCII,
                                           MCContext &Ctx);
-MCAsmBackend *createAArch64leAsmBackend(const Target &T,
-                                        const MCSubtargetInfo &STI,
-                                        const MCRegisterInfo &MRI,
-                                        const MCTargetOptions &Options);
-MCAsmBackend *createAArch64beAsmBackend(const Target &T,
-                                        const MCSubtargetInfo &STI,
-                                        const MCRegisterInfo &MRI,
-                                        const MCTargetOptions &Options);
+MCAsmBackend *createAArch64AsmBackend(const Target &T,
+                                      const MCSubtargetInfo &STI,
+                                      const MCRegisterInfo &MRI,
+                                      const MCTargetOptions &Options);
 
 std::unique_ptr<MCObjectTargetWriter>
-createAArch64ELFObjectWriter(uint8_t OSABI, bool IsILP32);
+createAArch64ELFObjectWriter(uint8_t OSABI);
 
 std::unique_ptr<MCObjectTargetWriter>
-createAArch64MachObjectWriter(uint32_t CPUType, uint32_t CPUSubtype,
-                              bool IsILP32);
+createAArch64MachObjectWriter(uint32_t CPUType, uint32_t CPUSubtype);
 
 std::unique_ptr<MCObjectTargetWriter>
 createAArch64WinCOFFObjectWriter(const Triple &TheTriple);

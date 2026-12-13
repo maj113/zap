@@ -1179,17 +1179,6 @@ public:
   }
 };
 
-class ELFX86_X32AsmBackend : public ELFX86AsmBackend {
-public:
-  using ELFX86AsmBackend::ELFX86AsmBackend;
-
-  std::unique_ptr<MCObjectTargetWriter>
-  createObjectTargetWriter() const override {
-    return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI,
-                                    ELF::EM_X86_64);
-  }
-};
-
 class ELFX86_64AsmBackend : public ELFX86AsmBackend {
 public:
   using ELFX86AsmBackend::ELFX86AsmBackend;
@@ -1614,8 +1603,6 @@ MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 
-  if (TheTriple.isX32())
-    return new ELFX86_X32AsmBackend(T, OSABI, STI);
   return new ELFX86_64AsmBackend(T, OSABI, STI);
 }
 

@@ -28,9 +28,6 @@ private:
   ///
   bool Is64Bit;
 
-  /// Is this x86_64 with the LP64 programming model (standard AMD64, no x32)?
-  bool IsTarget64BitLP64;
-
   /// IsWin64 - Is the target on of win64 flavours
   ///
   bool IsWin64;
@@ -146,8 +143,6 @@ public:
 
   // Debug information queries.
   Register getFrameRegister(const MachineFunction &MF) const override;
-  Register getPtrSizedFrameRegister(const MachineFunction &MF) const;
-  Register getPtrSizedStackRegister(const MachineFunction &MF) const;
   Register getStackRegister() const { return StackPtr; }
   Register getBaseRegister() const { return BasePtr; }
   /// Returns physical register used as frame pointer.

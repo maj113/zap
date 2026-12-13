@@ -34,10 +34,8 @@ protected:
   Triple TheTriple;
 
 public:
-  AArch64AsmBackend(const Target &T, const Triple &TT, bool IsLittleEndian)
-      : MCAsmBackend(IsLittleEndian ? llvm::endianness::little
-                                    : llvm::endianness::big),
-        TheTriple(TT) {}
+  AArch64AsmBackend(const Target &T, const Triple &TT)
+      : MCAsmBackend(llvm::endianness::little), TheTriple(TT) {}
 
 
   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override;
@@ -85,7 +83,6 @@ public:
   bool writeNopData(raw_ostream &OS, uint64_t Count,
                     const MCSubtargetInfo *STI) const override;
 
-  unsigned getFixupKindContainereSizeInBytes(unsigned Kind) const;
 };
 
 } // end anonymous namespace
@@ -363,46 +360,6 @@ AArch64AsmBackend::getFixupKind(StringRef Name) const {
   return std::nullopt;
 }
 
-/// getFixupKindContainereSizeInBytes - The number of bytes of the
-/// container involved in big endian or 0 if the item is little endian
-unsigned AArch64AsmBackend::getFixupKindContainereSizeInBytes(unsigned Kind) const {
-  if (Endian == llvm::endianness::little)
-    return 0;
-
-  switch (Kind) {
-  default:
-    llvm_unreachable("Unknown fixup kind!");
-
-  case FK_Data_1:
-    return 1;
-  case FK_Data_2:
-    return 2;
-  case FK_Data_4:
-    return 4;
-  case FK_Data_8:
-    return 8;
-
-  case AArch64::fixup_aarch64_movw:
-  case AArch64::fixup_aarch64_pcrel_branch9:
-  case AArch64::fixup_aarch64_pcrel_branch14:
-  case AArch64::fixup_aarch64_pcrel_branch16:
-  case AArch64::fixup_aarch64_add_imm12:
-  case AArch64::fixup_aarch64_ldst_imm12_scale1:
-  case AArch64::fixup_aarch64_ldst_imm12_scale2:
-  case AArch64::fixup_aarch64_ldst_imm12_scale4:
-  case AArch64::fixup_aarch64_ldst_imm12_scale8:
-  case AArch64::fixup_aarch64_ldst_imm12_scale16:
-  case AArch64::fixup_aarch64_ldr_pcrel_imm19:
-  case AArch64::fixup_aarch64_pcrel_branch19:
-  case AArch64::fixup_aarch64_pcrel_adr_imm21:
-  case AArch64::fixup_aarch64_pcrel_adrp_imm21:
-  case AArch64::fixup_aarch64_pcrel_branch26:
-  case AArch64::fixup_aarch64_pcrel_call26:
-    // Instructions are always little endian
-    return 0;
-  }
-}
-
 static bool shouldForceRelocation(const MCFixup &Fixup) {
   // The ADRP instruction adds some multiple of 0x1000 to the current PC &
   // ~0xfff. This means that the required offset to reach a symbol can vary by
@@ -461,26 +418,10 @@ void AArch64AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   assert(Fixup.getOffset() + NumBytes <= F.getSize() &&
          "Invalid fixup offset!");
 
-  // Used to point to big endian bytes.
-  unsigned FulleSizeInBytes = getFixupKindContainereSizeInBytes(Fixup.getKind());
-
   // For each byte of the fragment that the fixup touches, mask in the
   // bits from the fixup value.
-  if (FulleSizeInBytes == 0) {
-    // Handle as little-endian
-    for (unsigned i = 0; i != NumBytes; ++i) {
-      Data[i] |= uint8_t((Value >> (i * 8)) & 0xff);
-    }
-  } else {
-    // Handle as big-endian
-    assert(Fixup.getOffset() + FulleSizeInBytes <= F.getSize() &&
-           "Invalid fixup size!");
-    assert(NumBytes <= FulleSizeInBytes && "Invalid fixup size!");
-    for (unsigned i = 0; i != NumBytes; ++i) {
-      unsigned Idx = FulleSizeInBytes - 1 - i;
-      Data[Idx] |= uint8_t((Value >> (i * 8)) & 0xff);
-    }
-  }
+  for (unsigned i = 0; i != NumBytes; ++i)
+    Data[i] |= uint8_t((Value >> (i * 8)) & 0xff);
 
   // FIXME: getFixupKindInfo() and getFixupKindNumBytes() could be fixed to
   // handle this more cleanly. This may affect the output of -show-mc-encoding.
@@ -564,14 +505,13 @@ class DarwinAArch64AsmBackend : public AArch64AsmBackend {
 public:
   DarwinAArch64AsmBackend(const Target &T, const Triple &TT,
                           const MCRegisterInfo &MRI)
-      : AArch64AsmBackend(T, TT, /*IsLittleEndian*/ true), MRI(MRI) {}
+      : AArch64AsmBackend(T, TT), MRI(MRI) {}
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
     uint32_t CPUType = cantFail(MachO::getCPUType(TheTriple));
     uint32_t CPUSubType = cantFail(MachO::getCPUSubType(TheTriple));
-    return createAArch64MachObjectWriter(CPUType, CPUSubType,
-                                         TheTriple.isArch32Bit());
+    return createAArch64MachObjectWriter(CPUType, CPUSubType);
   }
 
   /// Generate the compact unwind encoding from the CFI directives.
@@ -753,16 +693,13 @@ namespace {
 class ELFAArch64AsmBackend : public AArch64AsmBackend {
 public:
   uint8_t OSABI;
-  bool IsILP32;
 
-  ELFAArch64AsmBackend(const Target &T, const Triple &TT, uint8_t OSABI,
-                       bool IsLittleEndian, bool IsILP32)
-      : AArch64AsmBackend(T, TT, IsLittleEndian), OSABI(OSABI),
-        IsILP32(IsILP32) {}
+  ELFAArch64AsmBackend(const Target &T, const Triple &TT, uint8_t OSABI)
+      : AArch64AsmBackend(T, TT), OSABI(OSABI) {}
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createAArch64ELFObjectWriter(OSABI, IsILP32);
+    return createAArch64ELFObjectWriter(OSABI);
   }
 };
 
@@ -772,7 +709,7 @@ namespace {
 class COFFAArch64AsmBackend : public AArch64AsmBackend {
 public:
   COFFAArch64AsmBackend(const Target &T, const Triple &TheTriple)
-      : AArch64AsmBackend(T, TheTriple, /*IsLittleEndian*/ true) {}
+      : AArch64AsmBackend(T, TheTriple) {}
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
@@ -781,10 +718,10 @@ public:
 };
 }
 
-MCAsmBackend *llvm::createAArch64leAsmBackend(const Target &T,
-                                              const MCSubtargetInfo &STI,
-                                              const MCRegisterInfo &MRI,
-                                              const MCTargetOptions &Options) {
+MCAsmBackend *llvm::createAArch64AsmBackend(const Target &T,
+                                            const MCSubtargetInfo &STI,
+                                            const MCRegisterInfo &MRI,
+                                            const MCTargetOptions &Options) {
   const Triple &TheTriple = STI.getTargetTriple();
   if (TheTriple.isOSBinFormatMachO()) {
     return new DarwinAArch64AsmBackend(T, TheTriple, MRI);
@@ -796,20 +733,5 @@ MCAsmBackend *llvm::createAArch64leAsmBackend(const Target &T,
   assert(TheTriple.isOSBinFormatELF() && "Invalid target");
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
-  bool IsILP32 = STI.getTargetTriple().getEnvironment() == Triple::GNUILP32;
-  return new ELFAArch64AsmBackend(T, TheTriple, OSABI, /*IsLittleEndian=*/true,
-                                  IsILP32);
-}
-
-MCAsmBackend *llvm::createAArch64beAsmBackend(const Target &T,
-                                              const MCSubtargetInfo &STI,
-                                              const MCRegisterInfo &MRI,
-                                              const MCTargetOptions &Options) {
-  const Triple &TheTriple = STI.getTargetTriple();
-  assert(TheTriple.isOSBinFormatELF() &&
-         "Big endian is only supported for ELF targets!");
-  uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
-  bool IsILP32 = STI.getTargetTriple().getEnvironment() == Triple::GNUILP32;
-  return new ELFAArch64AsmBackend(T, TheTriple, OSABI, /*IsLittleEndian=*/false,
-                                  IsILP32);
+  return new ELFAArch64AsmBackend(T, TheTriple, OSABI);
 }

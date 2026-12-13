@@ -148,10 +148,7 @@ AArch64TargetInfo::AArch64TargetInfo(const llvm::Triple &Triple,
   HasFloat16 = true;
   HasStrictFP = true;
 
-  if (Triple.isArch64Bit())
-    LongWidth = LongAlign = PointerWidth = PointerAlign = 64;
-  else
-    LongWidth = LongAlign = PointerWidth = PointerAlign = 32;
+  LongWidth = LongAlign = PointerWidth = PointerAlign = 64;
 
   BitIntMaxAlign = 128;
   MaxVectorAlign = 128;
@@ -1878,8 +1875,6 @@ DarwinAArch64TargetInfo::DarwinAArch64TargetInfo(const llvm::Triple &Triple,
                                                  const TargetOptions &Opts)
     : DarwinTargetInfo<AArch64leTargetInfo>(Triple, Opts) {
   Int64Type = SignedLongLong;
-  if (getTriple().isArch32Bit())
-    IntMaxType = SignedLongLong;
 
   WCharType = SignedInt;
   UseSignedCharForObjCBool = false;
@@ -1888,24 +1883,14 @@ DarwinAArch64TargetInfo::DarwinAArch64TargetInfo(const llvm::Triple &Triple,
   LongDoubleFormat = &llvm::APFloat::IEEEdouble();
 
   UseZeroLengthBitfieldAlignment = false;
-
-  if (getTriple().isArch32Bit()) {
-    UseBitFieldTypeAlignment = false;
-    ZeroLengthBitfieldBoundary = 32;
-    UseZeroLengthBitfieldAlignment = true;
-    TheCXXABI.set(TargetCXXABI::WatchOS);
-  } else
-    TheCXXABI.set(TargetCXXABI::AppleARM64);
+  TheCXXABI.set(TargetCXXABI::AppleARM64);
 }
 
 void clang::targets::getAppleMachOAArch64Defines(MacroBuilder &Builder,
                                                  const LangOptions &Opts,
                                                  const llvm::Triple &Triple) {
   Builder.defineMacro("__AARCH64_SIMD__");
-  if (Triple.isArch32Bit())
-    Builder.defineMacro("__ARM64_ARCH_8_32__");
-  else
-    Builder.defineMacro("__ARM64_ARCH_8__");
+  Builder.defineMacro("__ARM64_ARCH_8__");
   Builder.defineMacro("__ARM_NEON__");
   Builder.defineMacro("__REGISTER_PREFIX__", "");
   Builder.defineMacro("__arm64", "1");

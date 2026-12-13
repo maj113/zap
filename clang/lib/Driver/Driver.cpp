@@ -444,36 +444,24 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
   }
 
   // Handle pseudo-target flags '-mlittle-endian'/'-EL' and
-  // '-mbig-endian'/'-EB'.
+  // '-mbig-endian'/'-EB'. Every target is little-endian.
   if (Arg *A = Args.getLastArgNoClaim(options::OPT_mlittle_endian,
-                                      options::OPT_mbig_endian)) {
-    llvm::Triple T = A->getOption().matches(options::OPT_mlittle_endian)
-                         ? Target.getLittleEndianArchVariant()
-                         : Target.getBigEndianArchVariant();
-    if (T.getArch() != llvm::Triple::UnknownArch) {
-      Target = llvm::Triple(T.normalize());
-      Args.claimAllArgs(options::OPT_mlittle_endian, options::OPT_mbig_endian);
-    }
+                                      options::OPT_mbig_endian);
+      A && A->getOption().matches(options::OPT_mlittle_endian)) {
+    Target = llvm::Triple(Target.normalize());
+    Args.claimAllArgs(options::OPT_mlittle_endian, options::OPT_mbig_endian);
   }
 
-  // Handle pseudo-target flags '-m64', '-mx32', '-m32' and '-m16'.
-  Arg *A = Args.getLastArg(options::OPT_m64, options::OPT_mx32,
-                           options::OPT_m32, options::OPT_m16);
+  // Handle pseudo-target flags '-m64', '-m32' and '-m16'.
+  Arg *A = Args.getLastArg(options::OPT_m64, options::OPT_m32,
+                           options::OPT_m16);
   if (A) {
     llvm::Triple::ArchType AT = llvm::Triple::UnknownArch;
 
     if (A->getOption().matches(options::OPT_m64)) {
       AT = Target.get64BitArchVariant().getArch();
-      if (Target.getEnvironment() == llvm::Triple::GNUX32)
-        Target.setEnvironment(llvm::Triple::GNU);
-    } else if (A->getOption().matches(options::OPT_mx32) &&
-               Target.get64BitArchVariant().getArch() == llvm::Triple::x86_64) {
-      AT = llvm::Triple::x86_64;
-      Target.setEnvironment(llvm::Triple::GNUX32);
     } else if (A->getOption().matches(options::OPT_m32)) {
       AT = Target.get32BitArchVariant().getArch();
-      if (Target.getEnvironment() == llvm::Triple::GNUX32)
-        Target.setEnvironment(llvm::Triple::GNU);
     } else if (A->getOption().matches(options::OPT_m16) &&
                Target.get32BitArchVariant().getArch() == llvm::Triple::x86) {
       AT = llvm::Triple::x86;
@@ -977,8 +965,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
       TC.getTriple().getVendor() == llvm::Triple::UnknownVendor) {
     switch (TC.getTriple().getArch()) {
     case llvm::Triple::aarch64:
-    case llvm::Triple::aarch64_be:
-    case llvm::Triple::aarch64_32:
       if (TC.getTriple().getEnvironmentName().starts_with("eabi")) {
         Diag(diag::warn_target_unrecognized_env)
             << TargetTriple

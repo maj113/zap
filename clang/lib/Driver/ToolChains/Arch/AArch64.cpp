@@ -49,8 +49,7 @@ static std::string getAArch64TargetCPUByTriple(const llvm::Triple &Triple) {
 
   // Make sure we pick the appropriate Apple CPU when targetting a Darwin OS.
   if (Triple.isOSDarwin())
-    return Triple.getArch() == llvm::Triple::aarch64_32 ? "apple-s4"
-                                                        : "apple-a7";
+    return "apple-a7";
 
   return "generic";
 }
@@ -530,10 +529,9 @@ void aarch64::getAArch64TargetFeatures(const Driver &D,
     Features.push_back("+no-bti-at-return-twice");
 }
 
-/// Is the triple {aarch64.aarch64_be}-none-elf?
+/// Is the triple aarch64-none-elf?
 bool aarch64::isAArch64BareMetal(const llvm::Triple &Triple) {
-  if (Triple.getArch() != llvm::Triple::aarch64 &&
-      Triple.getArch() != llvm::Triple::aarch64_be)
+  if (Triple.getArch() != llvm::Triple::aarch64)
     return false;
 
   if (Triple.getVendor() != llvm::Triple::UnknownVendor)

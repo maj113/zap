@@ -54,14 +54,6 @@ public:
                                  const MCTargetOptions &Options);
 };
 
-class X86MCAsmInfoMicrosoftMASM : public X86MCAsmInfoMicrosoft {
-  void anchor() override;
-
-public:
-  explicit X86MCAsmInfoMicrosoftMASM(const Triple &Triple,
-                                     const MCTargetOptions &Options);
-};
-
 class X86MCAsmInfoGNUCOFF : public MCAsmInfoGNUCOFF {
   void anchor() override;
 

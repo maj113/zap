@@ -77,9 +77,6 @@ X86FrameLowering::X86FrameLowering(const X86Subtarget &STI,
   SlotSize = TRI->getSlotSize();
   assert(SlotSize == 4 || SlotSize == 8);
   Is64Bit = STI.is64Bit();
-  IsLP64 = STI.isTarget64BitLP64();
-  // standard x86_64 uses 64-bit frame/stack pointers, x32 - 32-bit.
-  Uses64BitFramePtr = STI.isTarget64BitLP64();
   StackPtr = TRI->getStackRegister();
 }
 
@@ -128,28 +125,28 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
           (MFI.hasCopyImplyingStackAdjustment() && MF.usesWindowsUnwindInfo()));
 }
 
-static unsigned getSUBriOpcode(bool IsLP64) {
-  return IsLP64 ? X86::SUB64ri32 : X86::SUB32ri;
+static unsigned getSUBriOpcode(bool Is64Bit) {
+  return Is64Bit ? X86::SUB64ri32 : X86::SUB32ri;
 }
 
-static unsigned getADDriOpcode(bool IsLP64) {
-  return IsLP64 ? X86::ADD64ri32 : X86::ADD32ri;
+static unsigned getADDriOpcode(bool Is64Bit) {
+  return Is64Bit ? X86::ADD64ri32 : X86::ADD32ri;
 }
 
-static unsigned getSUBrrOpcode(bool IsLP64) {
-  return IsLP64 ? X86::SUB64rr : X86::SUB32rr;
+static unsigned getSUBrrOpcode(bool Is64Bit) {
+  return Is64Bit ? X86::SUB64rr : X86::SUB32rr;
 }
 
-static unsigned getADDrrOpcode(bool IsLP64) {
-  return IsLP64 ? X86::ADD64rr : X86::ADD32rr;
+static unsigned getADDrrOpcode(bool Is64Bit) {
+  return Is64Bit ? X86::ADD64rr : X86::ADD32rr;
 }
 
-static unsigned getANDriOpcode(bool IsLP64, int64_t Imm) {
-  return IsLP64 ? X86::AND64ri32 : X86::AND32ri;
+static unsigned getANDriOpcode(bool Is64Bit, int64_t Imm) {
+  return Is64Bit ? X86::AND64ri32 : X86::AND32ri;
 }
 
-static unsigned getLEArOpcode(bool IsLP64) {
-  return IsLP64 ? X86::LEA64r : X86::LEA32r;
+static unsigned getLEArOpcode(bool Is64Bit) {
+  return Is64Bit ? X86::LEA64r : X86::LEA32r;
 }
 
 // Push-Pop Acceleration (PPX) hint is used to indicate that the POP reads the
@@ -248,7 +245,7 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
   MachineInstr::MIFlag Flag =
       isSub ? MachineInstr::FrameSetup : MachineInstr::FrameDestroy;
 
-  if (!Uses64BitFramePtr && !isUInt<32>(Offset)) {
+  if (!Is64Bit && !isUInt<32>(Offset)) {
     // We're being asked to adjust a 32-bit stack pointer by 4 GiB or more.
     // This might be unreachable code, so don't complain now; just trap if
     // it's reached at runtime.
@@ -273,19 +270,19 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     // Rather than emit a long series of instructions for large offsets,
     // load the offset into a register and do one sub/add
     unsigned Reg = 0;
-    unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX : X86::EAX);
+    unsigned Rax = (unsigned)(Is64Bit ? X86::RAX : X86::EAX);
 
     if (isSub && !isEAXLiveIn(MBB))
       Reg = Rax;
     else
       Reg = getX86SubSuperRegister(TRI->findDeadCallerSavedReg(MBB, MBBI),
-                                   Uses64BitFramePtr ? 64 : 32);
+                                   Is64Bit ? 64 : 32);
 
-    unsigned AddSubRROpc = isSub ? getSUBrrOpcode(Uses64BitFramePtr)
-                                 : getADDrrOpcode(Uses64BitFramePtr);
+    unsigned AddSubRROpc = isSub ? getSUBrrOpcode(Is64Bit)
+                                 : getADDrrOpcode(Is64Bit);
     if (Reg) {
       BuildMI(MBB, MBBI, DL,
-              TII.get(X86::getMOVriOpcode(Uses64BitFramePtr, Offset)), Reg)
+              TII.get(X86::getMOVriOpcode(Is64Bit, Offset)), Reg)
           .addImm(Offset)
           .setMIFlag(Flag);
       MachineInstr *MI = BuildMI(MBB, MBBI, DL, TII.get(AddSubRROpc), StackPtr)
@@ -301,7 +298,7 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
       //   addq %rsp, %rax
       //   xchg %rax, (%rsp)
       //   movq (%rsp), %rsp
-      assert(Uses64BitFramePtr && "can't have 32-bit 16GB stack frame");
+      assert(Is64Bit && "can't have 32-bit 16GB stack frame");
       BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH64r))
           .addReg(Rax, RegState::Kill)
           .setMIFlag(Flag);
@@ -312,7 +309,7 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
       else
         Offset = Offset + SlotSize;
       BuildMI(MBB, MBBI, DL,
-              TII.get(X86::getMOVriOpcode(Uses64BitFramePtr, Offset)), Rax)
+              TII.get(X86::getMOVriOpcode(Is64Bit, Offset)), Rax)
           .addImm(Offset)
           .setMIFlag(Flag);
       MachineInstr *MI = BuildMI(MBB, MBBI, DL, TII.get(X86::ADD64rr), Rax)
@@ -394,7 +391,7 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
   // adjustment unless it has a frame pointer, and that path doesn't go through
   // here), so the Windows epilogue unwinder never sees an undisassemblable NF
   // add/sub.
-  bool UseNF = UseLEA && STI.hasNF() && Uses64BitFramePtr;
+  bool UseNF = UseLEA && STI.hasNF() && Is64Bit;
   bool IsSub = Offset < 0;
   uint64_t AbsOffset = IsSub ? -Offset : Offset;
   if (UseNF) {
@@ -405,12 +402,12 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
     // NF instructions define no EFLAGS, so there is nothing to mark dead.
   } else if (UseLEA) {
     MI = addRegOffset(BuildMI(MBB, MBBI, DL,
-                              TII.get(getLEArOpcode(Uses64BitFramePtr)),
+                              TII.get(getLEArOpcode(Is64Bit)),
                               StackPtr),
                       StackPtr, Offset);
   } else {
-    unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr)
-                         : getADDriOpcode(Uses64BitFramePtr);
+    unsigned Opc = IsSub ? getSUBriOpcode(Is64Bit)
+                         : getADDriOpcode(Is64Bit);
     int64_t Imm = AbsOffset;
     // Prefer `add rsp, -128` over `sub rsp, 128` (and vice versa in the
     // epilogue): 128 is the one magnitude whose negation fits the
@@ -424,8 +421,8 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
     // too.
     if (AbsOffset == 128 &&
         !(InEpilogue && MBB.getParent()->usesWindowsUnwindInfo())) {
-      Opc = IsSub ? getADDriOpcode(Uses64BitFramePtr)
-                  : getSUBriOpcode(Uses64BitFramePtr);
+      Opc = IsSub ? getADDriOpcode(Is64Bit)
+                  : getSUBriOpcode(Is64Bit);
       Imm = -128;
     }
     MI = BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
@@ -548,12 +545,9 @@ void X86FrameLowering::emitCalleeSavedFrameMovesFullCFA(
   }
   const MCRegisterInfo *MRI = MF.getContext().getRegisterInfo();
   const Register FramePtr = TRI->getFrameRegister(MF);
-  const Register MachineFramePtr =
-      STI.isTarget64BitILP32() ? Register(getX86SubSuperRegister(FramePtr, 64))
-                               : FramePtr;
-  unsigned DwarfReg = MRI->getDwarfRegNum(MachineFramePtr, true);
+  unsigned DwarfReg = MRI->getDwarfRegNum(FramePtr, true);
   // Offset = space for return address + size of the frame pointer itself.
-  int64_t Offset = (Is64Bit ? 8 : 4) + (Uses64BitFramePtr ? 8 : 4);
+  int64_t Offset = Is64Bit ? 16 : 8;
   BuildCFI(MBB, MBBI, DebugLoc{},
            MCCFIInstruction::createOffset(nullptr, DwarfReg, -Offset));
   emitCalleeSavedFrameMoves(MBB, MBBI, DebugLoc{}, true);
@@ -589,12 +583,8 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
         uint8_t buffer[16];
         CfaExpr.append(buffer, buffer + encodeULEB128(DwarfReg, buffer));
         CfaExpr.push_back(2);
-        Register FramePtr = TRI->getFrameRegister(MF);
-        const Register MachineFramePtr =
-            STI.isTarget64BitILP32()
-                ? Register(getX86SubSuperRegister(FramePtr, 64))
-                : FramePtr;
-        unsigned DwarfFramePtr = MRI->getDwarfRegNum(MachineFramePtr, true);
+        unsigned DwarfFramePtr =
+            MRI->getDwarfRegNum(TRI->getFrameRegister(MF), true);
         CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfFramePtr));
         CfaExpr.append(buffer, buffer + encodeSLEB128(Offset, buffer));
         BuildCFI(MBB, MBBI, DL,
@@ -613,12 +603,8 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
     int FI = MI->getOperand(1).getIndex();
     int64_t Offset = MFI.getObjectOffset(FI) + 2 * SlotSize;
     SmallString<64> CfaExpr;
-    Register FramePtr = TRI->getFrameRegister(MF);
-    const Register MachineFramePtr =
-        STI.isTarget64BitILP32()
-            ? Register(getX86SubSuperRegister(FramePtr, 64))
-            : FramePtr;
-    unsigned DwarfFramePtr = MRI->getDwarfRegNum(MachineFramePtr, true);
+    unsigned DwarfFramePtr =
+        MRI->getDwarfRegNum(TRI->getFrameRegister(MF), true);
     CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfFramePtr));
     uint8_t buffer[16];
     CfaExpr.append(buffer, buffer + encodeSLEB128(Offset, buffer));
@@ -911,7 +897,7 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
   MF.insert(MBBIter, testMBB);
   MF.insert(MBBIter, tailMBB);
 
-  Register FinalStackProbed = Uses64BitFramePtr ? X86::R11
+  Register FinalStackProbed = Is64Bit ? X86::R11
                               : Is64Bit         ? X86::R11D
                                                 : X86::EAX;
 
@@ -923,10 +909,10 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
     // Note that the immediate gets sign-extended when used with a 64-bit
     // register, so in that case we only have 31 bits to work with.
     bool canUseSub =
-        Uses64BitFramePtr ? isUInt<31>(BoundOffset) : isUInt<32>(BoundOffset);
+        Is64Bit ? isUInt<31>(BoundOffset) : isUInt<32>(BoundOffset);
 
     if (canUseSub) {
-      const unsigned SUBOpc = getSUBriOpcode(Uses64BitFramePtr);
+      const unsigned SUBOpc = getSUBriOpcode(Is64Bit);
 
       BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::COPY), FinalStackProbed)
           .addReg(StackPtr)
@@ -936,7 +922,7 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
           .addImm(BoundOffset)
           .setMIFlag(MachineInstr::FrameSetup)
           .setOperandDead(3); // implicit-def $eflags
-    } else if (Uses64BitFramePtr) {
+    } else if (Is64Bit) {
       BuildMI(MBB, MBBI, DL, TII.get(X86::MOV64ri), FinalStackProbed)
           .addImm(-BoundOffset)
           .setMIFlag(MachineInstr::FrameSetup);
@@ -952,16 +938,9 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
     // while in the loop, use loop-invariant reg for CFI,
     // instead of the stack pointer, which changes during the loop
     if (!HasFP && NeedsDwarfCFI) {
-      // x32 uses the same DWARF register numbers as x86-64,
-      // so there isn't a register number for r11d, we must use r11 instead
-      const Register DwarfFinalStackProbed =
-          STI.isTarget64BitILP32()
-              ? Register(getX86SubSuperRegister(FinalStackProbed, 64))
-              : FinalStackProbed;
-
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::createDefCfaRegister(
-                   nullptr, TRI->getDwarfRegNum(DwarfFinalStackProbed, true)));
+                   nullptr, TRI->getDwarfRegNum(FinalStackProbed, true)));
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::createAdjustCfaOffset(nullptr, BoundOffset));
     }
@@ -980,7 +959,7 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
       .setMIFlag(MachineInstr::FrameSetup);
 
   // cmp with stack pointer bound
-  BuildMI(testMBB, DL, TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
+  BuildMI(testMBB, DL, TII.get(Is64Bit ? X86::CMP64rr : X86::CMP32rr))
       .addReg(StackPtr)
       .addReg(FinalStackProbed)
       .setMIFlag(MachineInstr::FrameSetup);
@@ -1009,16 +988,9 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
 
   // after the loop, switch back to stack pointer for CFI
   if (!HasFP && NeedsDwarfCFI) {
-    // x32 uses the same DWARF register numbers as x86-64,
-    // so there isn't a register number for esp, we must use rsp instead
-    const Register DwarfStackPtr =
-        STI.isTarget64BitILP32()
-            ? Register(getX86SubSuperRegister(StackPtr, 64))
-            : Register(StackPtr);
-
     BuildCFI(*tailMBB, TailMBBIter, DL,
              MCCFIInstruction::createDefCfaRegister(
-                 nullptr, TRI->getDwarfRegNum(DwarfStackPtr, true)));
+                 nullptr, TRI->getDwarfRegNum(StackPtr, true)));
   }
 
   // Update Live In information
@@ -1064,8 +1036,8 @@ void X86FrameLowering::emitStackProbeCall(
              .addExternalSymbol(MF.createExternalSymbolName(Symbol));
   }
 
-  unsigned AX = Uses64BitFramePtr ? X86::RAX : X86::EAX;
-  unsigned SP = Uses64BitFramePtr ? X86::RSP : X86::ESP;
+  unsigned AX = Is64Bit ? X86::RAX : X86::EAX;
+  unsigned SP = Is64Bit ? X86::RSP : X86::ESP;
   bool EmitSPSub = STI.isTargetWin64() || !STI.isOSWindows();
 
   CI.addReg(AX, RegState::Implicit)
@@ -1085,7 +1057,7 @@ void X86FrameLowering::emitStackProbeCall(
     // All other platforms do not specify a particular ABI for the stack probe
     // function, so we arbitrarily define it to not adjust %esp/%rsp itself.
     ModInst =
-        BuildMI(MBB, MBBI, DL, TII.get(getSUBrrOpcode(Uses64BitFramePtr)), SP)
+        BuildMI(MBB, MBBI, DL, TII.get(getSUBrrOpcode(Is64Bit)), SP)
             .addReg(SP)
             .addReg(AX)
             .setOperandDead(3); // implicit-def $eflags
@@ -1152,7 +1124,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
                                           const DebugLoc &DL, Register Reg,
                                           uint64_t MaxAlign) const {
   uint64_t Val = -MaxAlign;
-  unsigned AndOp = getANDriOpcode(Uses64BitFramePtr, Val);
+  unsigned AndOp = getANDriOpcode(Is64Bit, Val);
 
   MachineFunction &MF = *MBB.getParent();
   const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
@@ -1180,7 +1152,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
       MF.insert(MBBIter, bodyMBB);
       MF.insert(MBBIter, footMBB);
       const unsigned MovMIOpc = Is64Bit ? X86::MOV64mi32 : X86::MOV32mi;
-      Register FinalStackProbed = Uses64BitFramePtr ? X86::R11
+      Register FinalStackProbed = Is64Bit ? X86::R11
                                   : Is64Bit         ? X86::R11D
                                                     : X86::EAX;
 
@@ -1201,7 +1173,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
         MI->getOperand(3).setIsDead();
 
         BuildMI(entryMBB, DL,
-                TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
+                TII.get(Is64Bit ? X86::CMP64rr : X86::CMP32rr))
             .addReg(FinalStackProbed)
             .addReg(StackPtr)
             .setMIFlag(MachineInstr::FrameSetup);
@@ -1216,7 +1188,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
       // Loop entry block
 
       {
-        const unsigned SUBOpc = getSUBriOpcode(Uses64BitFramePtr);
+        const unsigned SUBOpc = getSUBriOpcode(Is64Bit);
         BuildMI(headMBB, DL, TII.get(SUBOpc), StackPtr)
             .addReg(StackPtr)
             .addImm(StackProbeSize)
@@ -1224,7 +1196,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
             .setOperandDead(3); // implicit-def $eflags
 
         BuildMI(headMBB, DL,
-                TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
+                TII.get(Is64Bit ? X86::CMP64rr : X86::CMP32rr))
             .addReg(StackPtr)
             .addReg(FinalStackProbed)
             .setMIFlag(MachineInstr::FrameSetup);
@@ -1247,7 +1219,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
             .addImm(0)
             .setMIFlag(MachineInstr::FrameSetup);
 
-        const unsigned SUBOpc = getSUBriOpcode(Uses64BitFramePtr);
+        const unsigned SUBOpc = getSUBriOpcode(Is64Bit);
         BuildMI(bodyMBB, DL, TII.get(SUBOpc), StackPtr)
             .addReg(StackPtr)
             .addImm(StackProbeSize)
@@ -1256,7 +1228,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
 
         // cmp with stack pointer bound
         BuildMI(bodyMBB, DL,
-                TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
+                TII.get(Is64Bit ? X86::CMP64rr : X86::CMP32rr))
             .addReg(FinalStackProbed)
             .addReg(StackPtr)
             .setMIFlag(MachineInstr::FrameSetup);
@@ -1326,7 +1298,6 @@ static bool isOpcodeRep(unsigned Opcode) {
   case X86::REP_MOVSB_64:
   case X86::REP_MOVSD_32:
   case X86::REP_MOVSD_64:
-  case X86::REP_MOVSQ_32:
   case X86::REP_MOVSQ_64:
   case X86::REP_MOVSW_32:
   case X86::REP_MOVSW_64:
@@ -1335,7 +1306,6 @@ static bool isOpcodeRep(unsigned Opcode) {
   case X86::REP_STOSB_64:
   case X86::REP_STOSD_32:
   case X86::REP_STOSD_64:
-  case X86::REP_STOSQ_32:
   case X86::REP_STOSQ_64:
   case X86::REP_STOSW_32:
   case X86::REP_STOSW_64:
@@ -1484,9 +1454,6 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   bool NeedsDwarfCFI = needsDwarfCFI(MF);
   bool IsWin64UnwindV3 = NeedsWin64CFI && requireWinX64UnwindV3(MF);
   Register FramePtr = TRI->getFrameRegister(MF);
-  const Register MachineFramePtr =
-      STI.isTarget64BitILP32() ? Register(getX86SubSuperRegister(FramePtr, 64))
-                               : FramePtr;
   Register BasePtr = TRI->getBaseRegister();
   bool HasWinCFI = false;
 
@@ -1566,8 +1533,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       if (STI.swiftAsyncContextIsDynamicallySet()) {
         // The special symbol below is absolute and has a *value* suitable to be
         // combined with the frame pointer directly.
-        BuildMI(MBB, MBBI, DL, TII.get(X86::OR64rm), MachineFramePtr)
-            .addUse(MachineFramePtr)
+        BuildMI(MBB, MBBI, DL, TII.get(X86::OR64rm), FramePtr)
+            .addUse(FramePtr)
             .addUse(X86::RIP)
             .addImm(1)
             .addUse(X86::NoRegister)
@@ -1582,8 +1549,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       assert(
           !IsWin64Prologue &&
           "win64 prologue does not set the bit 60 in the saved frame pointer");
-      BuildMI(MBB, MBBI, DL, TII.get(X86::BTS64ri8), MachineFramePtr)
-          .addUse(MachineFramePtr)
+      BuildMI(MBB, MBBI, DL, TII.get(X86::BTS64ri8), FramePtr)
+          .addUse(FramePtr)
           .addImm(60)
           .setMIFlag(MachineInstr::FrameSetup);
       break;
@@ -1661,15 +1628,15 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // Find the funclet establisher parameter
   MCRegister Establisher;
   if (IsClrFunclet)
-    Establisher = Uses64BitFramePtr ? X86::RCX : X86::ECX;
+    Establisher = Is64Bit ? X86::RCX : X86::ECX;
   else if (IsFunclet)
-    Establisher = Uses64BitFramePtr ? X86::RDX : X86::EDX;
+    Establisher = Is64Bit ? X86::RDX : X86::EDX;
 
   if (IsWin64Prologue && IsFunclet && !IsClrFunclet) {
     // Immediately spill establisher into the home slot.
     // The runtime cares about this.
     // MOV64mr %rdx, 16(%rsp)
-    unsigned MOVmr = Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
+    unsigned MOVmr = Is64Bit ? X86::MOV64mr : X86::MOV32mr;
     addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(MOVmr)), StackPtr, 16)
         .addReg(Establisher)
         .setMIFlag(MachineInstr::FrameSetup);
@@ -1677,7 +1644,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   }
 
   if (HasFP) {
-    assert(MF.getRegInfo().isReserved(MachineFramePtr) && "FP reserved");
+    assert(MF.getRegInfo().isReserved(FramePtr) && "FP reserved");
 
     // Calculate required stack adjustment.
     uint64_t FrameSize = StackSize - SlotSize;
@@ -1702,7 +1669,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     EmitSEHBefore(EmitSEHPushFramePtr);
     BuildMI(MBB, MBBI, DL,
             TII.get(getPUSHOpcode(MF.getSubtarget<X86Subtarget>())))
-        .addReg(MachineFramePtr, RegState::Kill)
+        .addReg(FramePtr, RegState::Kill)
         .setMIFlag(MachineInstr::FrameSetup);
     EmitSEHAfter(EmitSEHPushFramePtr);
 
@@ -1716,7 +1683,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
                MachineInstr::FrameSetup);
 
       // Change the rule for the FramePtr to be an "offset" rule.
-      unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
+      unsigned DwarfFramePtr = TRI->getDwarfRegNum(FramePtr, true);
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::createOffset(nullptr, DwarfFramePtr,
                                               2 * stackGrowth -
@@ -1774,7 +1741,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
 
         // Switch to an FP-relative CFA before adjusting RSP below.
         if (NeedsDwarfCFI && !ArgBaseReg.isValid()) {
-          unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
+          unsigned DwarfFramePtr = TRI->getDwarfRegNum(FramePtr, true);
           BuildCFI(MBB, MBBI, DL,
                    MCCFIInstruction::cfiDefCfa(nullptr, DwarfFramePtr,
                                                -2 * stackGrowth +
@@ -1792,7 +1759,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         // Update EBP with the new base value.
         if (!X86FI->hasSwiftAsyncContext())
           BuildMI(MBB, MBBI, DL,
-                  TII.get(Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr),
+                  TII.get(Is64Bit ? X86::MOV64rr : X86::MOV32rr),
                   FramePtr)
               .addReg(StackPtr)
               .setMIFlag(MachineInstr::FrameSetup);
@@ -1802,7 +1769,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
             SmallString<64> CfaExpr;
             CfaExpr.push_back(dwarf::DW_CFA_expression);
             uint8_t buffer[16];
-            unsigned DwarfReg = TRI->getDwarfRegNum(MachineFramePtr, true);
+            unsigned DwarfReg = TRI->getDwarfRegNum(FramePtr, true);
             CfaExpr.append(buffer, buffer + encodeULEB128(DwarfReg, buffer));
             CfaExpr.push_back(2);
             CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfReg));
@@ -1814,7 +1781,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
           } else if (!X86FI->hasSwiftAsyncContext()) {
             // Mark effective beginning of when frame pointer becomes valid.
             // Define the current CFA to use the EBP/RBP register.
-            unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
+            unsigned DwarfFramePtr = TRI->getDwarfRegNum(FramePtr, true);
             BuildCFI(
                 MBB, MBBI, DL,
                 MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFramePtr),
@@ -2177,14 +2144,14 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // to reference locals.
   if (TRI->hasBasePointer(MF)) {
     // Update the base pointer with the current stack pointer.
-    unsigned Opc = Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr;
+    unsigned Opc = Is64Bit ? X86::MOV64rr : X86::MOV32rr;
     BuildMI(MBB, MBBI, DL, TII.get(Opc), BasePtr)
         .addReg(SPOrEstablisher)
         .setMIFlag(MachineInstr::FrameSetup);
     if (X86FI->getRestoreBasePointer()) {
       // Stash value of base pointer.  Saving RSP instead of EBP shortens
       // dependence chain. Used by SjLj EH.
-      unsigned Opm = Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
+      unsigned Opm = Is64Bit ? X86::MOV64mr : X86::MOV32mr;
       addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(Opm)), FramePtr,
                    X86FI->getRestoreBasePointerOffset())
           .addReg(SPOrEstablisher)
@@ -2196,7 +2163,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       // Win32 EH. This supports Win32 EH, which does the inverse of the above:
       // it recovers the frame pointer from the base pointer rather than the
       // other way around.
-      unsigned Opm = Uses64BitFramePtr ? X86::MOV64mr : X86::MOV32mr;
+      unsigned Opm = Is64Bit ? X86::MOV64mr : X86::MOV32mr;
       Register UsedReg;
       int Offset =
           getFrameIndexReference(MF, X86FI->getSEHFramePtrSaveIndex(), UsedReg)
@@ -2374,11 +2341,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
-  // standard x86_64 uses 64-bit frame/stack pointers, x32 - 32-bit.
-  const bool Is64BitILP32 = STI.isTarget64BitILP32();
   Register FramePtr = TRI->getFrameRegister(MF);
-  Register MachineFramePtr =
-      Is64BitILP32 ? Register(getX86SubSuperRegister(FramePtr, 64)) : FramePtr;
 
   bool IsWin64Prologue = MF.usesWindowsUnwindInfo();
   bool NeedsWin64CFI =
@@ -2465,14 +2428,14 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
           .setMIFlag(MachineInstr::FrameDestroy);
     BuildMI(MBB, MBBI, DL,
             TII.get(getPOPOpcode(MF.getSubtarget<X86Subtarget>())),
-            MachineFramePtr)
+            FramePtr)
         .setMIFlag(MachineInstr::FrameDestroy);
 
     // We need to reset FP to its untagged state on return. Bit 60 is currently
     // used to show the presence of an extended frame.
     if (X86FI->hasSwiftAsyncContext()) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::BTR64ri8), MachineFramePtr)
-          .addUse(MachineFramePtr)
+      BuildMI(MBB, MBBI, DL, TII.get(X86::BTR64ri8), FramePtr)
+          .addUse(FramePtr)
           .addImm(60)
           .setMIFlag(MachineInstr::FrameDestroy);
     }
@@ -2486,7 +2449,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
                  MachineInstr::FrameDestroy);
       }
       if (!MBB.succ_empty() && !MBB.isReturnBlock()) {
-        unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
+        unsigned DwarfFramePtr = TRI->getDwarfRegNum(FramePtr, true);
         BuildCFI(MBB, AfterPop, DL,
                  MCCFIInstruction::createRestore(nullptr, DwarfFramePtr),
                  MachineInstr::FrameDestroy);
@@ -2608,12 +2571,12 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
             .setMIFlag(MachineInstr::FrameDestroy);
     }
     if (LEAAmount != 0) {
-      unsigned Opc = getLEArOpcode(Uses64BitFramePtr);
+      unsigned Opc = getLEArOpcode(Is64Bit);
       addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr), FramePtr,
                    LEAAmount);
       --MBBI;
     } else {
-      unsigned Opc = (Uses64BitFramePtr ? X86::MOV64rr : X86::MOV32rr);
+      unsigned Opc = (Is64Bit ? X86::MOV64rr : X86::MOV32rr);
       BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr).addReg(FramePtr);
       --MBBI;
     }
@@ -3277,10 +3240,7 @@ void X86FrameLowering::determineCalleeSaves(MachineFunction &MF,
 
   // Spill the BasePtr if it's used.
   if (TRI->hasBasePointer(MF)) {
-    Register BasePtr = TRI->getBaseRegister();
-    if (STI.isTarget64BitILP32())
-      BasePtr = getX86SubSuperRegister(BasePtr, 64);
-    SavedRegs.set(BasePtr);
+    SavedRegs.set(TRI->getBaseRegister());
   }
   if (STI.hasUserReservedRegisters()) {
     for (int Reg = SavedRegs.find_first(); Reg != -1;
@@ -3306,8 +3266,8 @@ static bool HasNestArgument(const MachineFunction *MF) {
 /// segmented stack and the Erlang/HiPE stack prologue. Depending on platform
 /// and the properties of the function either one or two registers will be
 /// needed. Set primary to true for the first register, false for the second.
-static unsigned GetScratchRegister(bool Is64Bit, bool IsLP64,
-                                   const MachineFunction &MF, bool Primary) {
+static unsigned GetScratchRegister(bool Is64Bit, const MachineFunction &MF,
+                                   bool Primary) {
   CallingConv::ID CallingConvention = MF.getFunction().getCallingConv();
 
   // Erlang stuff.
@@ -3318,12 +3278,8 @@ static unsigned GetScratchRegister(bool Is64Bit, bool IsLP64,
       return Primary ? X86::EBX : X86::EDI;
   }
 
-  if (Is64Bit) {
-    if (IsLP64)
-      return Primary ? X86::R11 : X86::R12;
-    else
-      return Primary ? X86::R11D : X86::R12D;
-  }
+  if (Is64Bit)
+    return Primary ? X86::R11 : X86::R12;
 
   bool IsNested = HasNestArgument(&MF);
 
@@ -3355,7 +3311,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // at the right place and update the branches to PrologueMBB.
   assert(&(*MF.begin()) == &PrologueMBB && "Shrink-wrapping not supported yet");
 
-  unsigned ScratchReg = GetScratchRegister(Is64Bit, IsLP64, MF, true);
+  unsigned ScratchReg = GetScratchRegister(Is64Bit, MF, true);
   assert(!MF.getRegInfo().isLiveIn(ScratchReg) &&
          "Scratch register is live-in");
 
@@ -3391,7 +3347,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   }
 
   if (IsNested)
-    allocMBB->addLiveIn(IsLP64 ? X86::R10 : X86::R10D);
+    allocMBB->addLiveIn(Is64Bit ? X86::R10 : X86::R10D);
 
   MF.push_front(allocMBB);
   MF.push_front(checkMBB);
@@ -3404,7 +3360,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (Is64Bit) {
     if (STI.isTargetLinux()) {
       TlsReg = X86::FS;
-      TlsOffset = IsLP64 ? 0x70 : 0x40;
+      TlsOffset = Is64Bit ? 0x70 : 0x40;
     } else if (STI.isTargetDarwin()) {
       TlsReg = X86::GS;
       TlsOffset = 0x60 + 90 * 8; // See pthread_machdep.h. Steal TLS slot 90.
@@ -3416,9 +3372,9 @@ void X86FrameLowering::adjustForSegmentedStacks(
     }
 
     if (CompareStackPointer)
-      ScratchReg = IsLP64 ? X86::RSP : X86::ESP;
+      ScratchReg = Is64Bit ? X86::RSP : X86::ESP;
     else
-      BuildMI(checkMBB, DL, TII.get(IsLP64 ? X86::LEA64r : X86::LEA64_32r),
+      BuildMI(checkMBB, DL, TII.get(Is64Bit ? X86::LEA64r : X86::LEA64_32r),
               ScratchReg)
           .addReg(X86::RSP)
           .addImm(1)
@@ -3426,7 +3382,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
           .addImm(-StackSize)
           .addReg(0);
 
-    BuildMI(checkMBB, DL, TII.get(IsLP64 ? X86::CMP64rm : X86::CMP32rm))
+    BuildMI(checkMBB, DL, TII.get(Is64Bit ? X86::CMP64rm : X86::CMP32rm))
         .addReg(ScratchReg)
         .addReg(0)
         .addImm(1)
@@ -3472,11 +3428,11 @@ void X86FrameLowering::adjustForSegmentedStacks(
       bool SaveScratch2;
       if (CompareStackPointer) {
         // The primary scratch register is available for holding the TLS offset.
-        ScratchReg2 = GetScratchRegister(Is64Bit, IsLP64, MF, true);
+        ScratchReg2 = GetScratchRegister(Is64Bit, MF, true);
         SaveScratch2 = false;
       } else {
         // Need to use a second register to hold the TLS offset
-        ScratchReg2 = GetScratchRegister(Is64Bit, IsLP64, MF, false);
+        ScratchReg2 = GetScratchRegister(Is64Bit, MF, false);
 
         // Unfortunately, with fastcc the second scratch register may hold an
         // argument.
@@ -3518,19 +3474,19 @@ void X86FrameLowering::adjustForSegmentedStacks(
     // Functions with nested arguments use R10, so it needs to be saved across
     // the call to _morestack
 
-    const unsigned RegAX = IsLP64 ? X86::RAX : X86::EAX;
-    const unsigned Reg10 = IsLP64 ? X86::R10 : X86::R10D;
-    const unsigned Reg11 = IsLP64 ? X86::R11 : X86::R11D;
-    const unsigned MOVrr = IsLP64 ? X86::MOV64rr : X86::MOV32rr;
+    const unsigned RegAX = Is64Bit ? X86::RAX : X86::EAX;
+    const unsigned Reg10 = Is64Bit ? X86::R10 : X86::R10D;
+    const unsigned Reg11 = Is64Bit ? X86::R11 : X86::R11D;
+    const unsigned MOVrr = Is64Bit ? X86::MOV64rr : X86::MOV32rr;
 
     if (IsNested)
       BuildMI(allocMBB, DL, TII.get(MOVrr), RegAX).addReg(Reg10);
 
-    BuildMI(allocMBB, DL, TII.get(X86::getMOVriOpcode(IsLP64, StackSize)),
+    BuildMI(allocMBB, DL, TII.get(X86::getMOVriOpcode(Is64Bit, StackSize)),
             Reg10)
         .addImm(StackSize);
     BuildMI(allocMBB, DL,
-            TII.get(X86::getMOVriOpcode(IsLP64, X86FI->getArgumentStackSize())),
+            TII.get(X86::getMOVriOpcode(Is64Bit, X86FI->getArgumentStackSize())),
             Reg11)
         .addImm(X86FI->getArgumentStackSize());
   } else {
@@ -3745,7 +3701,7 @@ void X86FrameLowering::adjustForHiPEPrologue(
       CALLop = X86::CALLpcrel32;
     }
 
-    ScratchReg = GetScratchRegister(Is64Bit, IsLP64, MF, true);
+    ScratchReg = GetScratchRegister(Is64Bit, MF, true);
     assert(!MF.getRegInfo().isLiveIn(ScratchReg) &&
            "HiPE prologue scratch register is live-in");
 
@@ -4035,7 +3991,7 @@ MachineBasicBlock::iterator X86FrameLowering::restoreWin32EHStackPointers(
     const DebugLoc &DL, bool RestoreSP) const {
   assert(STI.isTargetWindowsMSVC() && "funclets only supported in MSVC env");
   assert(STI.isTargetWin32() && "EBP/ESI restoration only required on win32");
-  assert(STI.is32Bit() && !Uses64BitFramePtr &&
+  assert(STI.is32Bit() && !Is64Bit &&
          "restoring EBP/ESI on non-32-bit target");
 
   MachineFunction &MF = *MBB.getParent();
@@ -4437,10 +4393,8 @@ void X86FrameLowering::spillFPBPUsingSP(MachineFunction &MF,
       Offset += alignTo(TII.getFrameSize(*BeforeMI), getStackAlign());
       BeforeMI = std::next(BeforeMI);
     }
-    Register StackPtr = TRI->getStackRegister();
-    if (STI.isTarget64BitILP32())
-      StackPtr = Register(getX86SubSuperRegister(StackPtr, 64));
-    unsigned DwarfStackPtr = TRI->getDwarfRegNum(StackPtr, true);
+    unsigned DwarfStackPtr =
+        TRI->getDwarfRegNum(TRI->getStackRegister(), true);
     CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfStackPtr));
     CfaExpr.append(buffer, buffer + encodeSLEB128(Offset, buffer));
     CfaExpr.push_back(dwarf::DW_OP_deref);
@@ -4504,15 +4458,11 @@ void X86FrameLowering::saveAndRestoreFPBPUsingSP(
 
   if (SpillFP) {
     FP = TRI->getFrameRegister(MF);
-    if (STI.isTarget64BitILP32())
-      FP = Register(getX86SubSuperRegister(FP, 64));
     RC = TRI->getMinimalPhysRegClass(FP);
     ++NumRegs;
   }
   if (SpillBP) {
     BP = TRI->getBaseRegister();
-    if (STI.isTarget64BitILP32())
-      BP = Register(getX86SubSuperRegister(BP, 64));
     RC = TRI->getMinimalPhysRegClass(BP);
     ++NumRegs;
   }

@@ -346,8 +346,6 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
 
   switch (Triple.getArch()) {
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     getAArch64MultilibFlags(D, Triple, Args, Result);
     break;
   default:
@@ -501,8 +499,6 @@ StringRef ToolChain::getDefaultUniversalArchName() const {
       return "arm64e";
     return "arm64";
   }
-  case llvm::Triple::aarch64_32:
-    return "arm64_32";
   default:
     return Triple.getArchName();
   }
@@ -596,9 +592,6 @@ static StringRef getArchNameForCompilerRTLib(const ToolChain &TC,
   // For historic reasons, Android library is using i686 instead of i386.
   if (TC.getArch() == llvm::Triple::x86 && Triple.isAndroid())
     return "i686";
-
-  if (TC.getArch() == llvm::Triple::x86_64 && Triple.isX32())
-    return "x32";
 
   return llvm::Triple::getArchTypeName(TC.getArch());
 }
@@ -1024,8 +1017,6 @@ std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, StringRef BA,
     Triple.setArchName("arm64");
     return Triple.getTriple();
   }
-  case llvm::Triple::aarch64_32:
-    return getTripleString().str();
   }
 }
 

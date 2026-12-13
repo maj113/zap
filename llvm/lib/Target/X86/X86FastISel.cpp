@@ -1194,34 +1194,14 @@ bool X86FastISel::X86SelectCallAddress(const Value *V, X86AddressMode &AM) {
 
   // If all else fails, try to materialize the value in a register.
   if (!AM.GV || !Subtarget->isPICStyleRIPRel()) {
-    auto GetCallRegForValue = [this](const Value *V) {
-      Register Reg = getRegForValue(V);
-
-      // In 64-bit mode, we need a 64-bit register even if pointers are 32 bits.
-      if (Reg && Subtarget->isTarget64BitILP32()) {
-        Register CopyReg = createResultReg(&X86::GR32RegClass);
-        BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(X86::MOV32rr),
-                CopyReg)
-            .addReg(Reg);
-
-        Register ExtReg = createResultReg(&X86::GR64RegClass);
-        BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                TII.get(TargetOpcode::SUBREG_TO_REG), ExtReg)
-            .addReg(CopyReg)
-            .addImm(X86::sub_32bit);
-        Reg = ExtReg;
-      }
-
-      return Reg;
-    };
 
     if (AM.Base.Reg == 0) {
-      AM.Base.Reg = GetCallRegForValue(V);
+      AM.Base.Reg = getRegForValue(V);
       return AM.Base.Reg != 0;
     }
     if (AM.IndexReg == 0) {
       assert(AM.Scale == 1 && "Scale with no index!");
-      AM.IndexReg = GetCallRegForValue(V);
+      AM.IndexReg = getRegForValue(V);
       return AM.IndexReg != 0;
     }
   }
@@ -1380,7 +1360,7 @@ bool X86FastISel::X86SelectRet(const Instruction *I) {
     Register Reg = X86MFInfo->getSRetReturnReg();
     assert(Reg &&
            "SRetReturnReg should have been set in LowerFormalArguments()!");
-    Register RetReg = Subtarget->isTarget64BitLP64() ? X86::RAX : X86::EAX;
+    Register RetReg = Subtarget->is64Bit() ? X86::RAX : X86::EAX;
     BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
             TII.get(TargetOpcode::COPY), RetReg).addReg(Reg);
     RetRegs.push_back(RetReg);
@@ -2805,13 +2785,13 @@ bool X86FastISel::fastLowerIntrinsicCall(const IntrinsicInst *II) {
     case MVT::i64: Opc = X86::MOV64rm; RC = &X86::GR64RegClass; break;
     }
 
-    // This needs to be set before we call getPtrSizedFrameRegister, otherwise
-    // we get the wrong frame register.
+    // This needs to be set before we call getFrameRegister, otherwise we get
+    // the wrong frame register.
     MachineFrameInfo &MFI = MF->getFrameInfo();
     MFI.setFrameAddressIsTaken(true);
 
     const X86RegisterInfo *RegInfo = Subtarget->getRegisterInfo();
-    Register FrameReg = RegInfo->getPtrSizedFrameRegister(*MF);
+    Register FrameReg = RegInfo->getFrameRegister(*MF);
     assert(((FrameReg == X86::RBP && VT == MVT::i64) ||
             (FrameReg == X86::EBP && VT == MVT::i32)) &&
            "Invalid Frame Register!");
@@ -3992,9 +3972,7 @@ Register X86FastISel::X86MaterializeGV(const GlobalValue *GV, MVT VT) {
         .addGlobalAddress(GV);
     } else {
       unsigned Opc =
-          TLI.getPointerTy(DL) == MVT::i32
-              ? (Subtarget->isTarget64BitILP32() ? X86::LEA64_32r : X86::LEA32r)
-              : X86::LEA64r;
+          TLI.getPointerTy(DL) == MVT::i32 ? X86::LEA32r : X86::LEA64r;
       addFullAddress(BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
                              TII.get(Opc), ResultReg), AM);
     }
@@ -4061,10 +4039,7 @@ Register X86FastISel::fastMaterializeAlloca(const AllocaInst *C) {
   X86AddressMode AM;
   if (!X86SelectAddress(C, AM))
     return Register();
-  unsigned Opc =
-      TLI.getPointerTy(DL) == MVT::i32
-          ? (Subtarget->isTarget64BitILP32() ? X86::LEA64_32r : X86::LEA32r)
-          : X86::LEA64r;
+  unsigned Opc = TLI.getPointerTy(DL) == MVT::i32 ? X86::LEA32r : X86::LEA64r;
   const TargetRegisterClass *RC = TLI.getRegClassFor(TLI.getPointerTy(DL));
   Register ResultReg = createResultReg(RC);
   addFullAddress(BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
