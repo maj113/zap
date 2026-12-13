@@ -402,19 +402,6 @@ def note_file_misc_sloc_usage : Note<
 def err_module_format_unhandled : Error<
   "no handler registered for module format '%0'">, DefaultFatal;
 
-// API notes
-def err_apinotes_message : Error<"%0">;
-def warn_apinotes_message : Warning<"%0">, InGroup<DiagGroup<"apinotes">>;
-def note_apinotes_message : Note<"%0">;
-
-class NonportablePrivateAPINotesPath  : Warning<
-  "private API notes file for module '%0' should be named "
-  "'%0_private.apinotes', not '%1'">;
-def warn_apinotes_private_case : NonportablePrivateAPINotesPath,
-  InGroup<DiagGroup<"nonportable-private-apinotes-path">>;
-def warn_apinotes_private_case_system : NonportablePrivateAPINotesPath,
-  DefaultIgnore, InGroup<DiagGroup<"nonportable-private-system-apinotes-path">>;
-
 // Static Analyzer Core
 def err_unknown_analyzer_checker_or_package : Error<
     "no analyzer checkers or packages are associated with '%0'">;

@@ -120,7 +120,6 @@ CompilerInvocationBase::CompilerInvocationBase()
       DiagnosticOpts(std::make_shared<DiagnosticOptions>()),
       HSOpts(std::make_shared<HeaderSearchOptions>()),
       PPOpts(std::make_shared<PreprocessorOptions>()),
-      APINotesOpts(std::make_shared<APINotesOptions>()),
       CodeGenOpts(std::make_shared<CodeGenOptions>()),
       FSOpts(std::make_shared<FileSystemOptions>()),
       FrontendOpts(std::make_shared<FrontendOptions>()),
@@ -135,7 +134,6 @@ CompilerInvocationBase::deep_copy_assign(const CompilerInvocationBase &X) {
     DiagnosticOpts = make_shared_copy(X.getDiagnosticOpts());
     HSOpts = make_shared_copy(X.getHeaderSearchOpts());
     PPOpts = make_shared_copy(X.getPreprocessorOpts());
-    APINotesOpts = make_shared_copy(X.getAPINotesOpts());
     CodeGenOpts = make_shared_copy(X.getCodeGenOpts());
     FSOpts = make_shared_copy(X.getFileSystemOpts());
     FrontendOpts = make_shared_copy(X.getFrontendOpts());
@@ -153,7 +151,6 @@ CompilerInvocationBase::shallow_copy_assign(const CompilerInvocationBase &X) {
     DiagnosticOpts = X.DiagnosticOpts;
     HSOpts = X.HSOpts;
     PPOpts = X.PPOpts;
-    APINotesOpts = X.APINotesOpts;
     CodeGenOpts = X.CodeGenOpts;
     FSOpts = X.FSOpts;
     FrontendOpts = X.FrontendOpts;
@@ -199,10 +196,6 @@ HeaderSearchOptions &CowCompilerInvocation::getMutHeaderSearchOpts() {
 
 PreprocessorOptions &CowCompilerInvocation::getMutPreprocessorOpts() {
   return ensureOwned(PPOpts);
-}
-
-APINotesOptions &CowCompilerInvocation::getMutAPINotesOpts() {
-  return ensureOwned(APINotesOpts);
 }
 
 CodeGenOptions &CowCompilerInvocation::getMutCodeGenOpts() {
@@ -2635,27 +2628,6 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-static void GenerateAPINotesArgs(const APINotesOptions &Opts,
-                                 ArgumentConsumer Consumer) {
-  if (!Opts.SwiftVersion.empty())
-    GenerateArg(Consumer, OPT_fapinotes_swift_version,
-                Opts.SwiftVersion.getAsString());
-
-  for (const auto &Path : Opts.ModuleSearchPaths)
-    GenerateArg(Consumer, OPT_iapinotes_modules, Path);
-}
-
-static void ParseAPINotesArgs(APINotesOptions &Opts, ArgList &Args,
-                              DiagnosticsEngine &diags) {
-  if (const Arg *A = Args.getLastArg(OPT_fapinotes_swift_version)) {
-    if (Opts.SwiftVersion.tryParse(A->getValue()))
-      diags.Report(diag::err_drv_invalid_value)
-          << A->getAsString(Args) << A->getValue();
-  }
-  for (const Arg *A : Args.filtered(OPT_iapinotes_modules))
-    Opts.ModuleSearchPaths.push_back(A->getValue());
-}
-
 static void GeneratePointerAuthArgs(const LangOptions &Opts,
                                     ArgumentConsumer Consumer) {
   if (Opts.PointerAuthIntrinsics)
@@ -3788,7 +3760,6 @@ bool CompilerInvocation::CreateFromArgsImpl(
     Res.getHeaderSearchOpts().ModulesSkipDiagnosticOptions = true;
     Res.getHeaderSearchOpts().ModulesSkipHeaderSearchPaths = true;
   }
-  ParseAPINotesArgs(Res.getAPINotesOpts(), Args, Diags);
 
   ParsePointerAuthArgs(LangOpts, Args, Diags);
 
@@ -3967,18 +3938,6 @@ std::string CompilerInvocation::computeContextHash() const {
   // Extend the signature with the user build path.
   HBuilder.add(hsOpts.ModuleUserBuildPath);
 
-  // Extend the signature with the Swift version for API notes.
-  const APINotesOptions &APINotesOpts = getAPINotesOpts();
-  if (!APINotesOpts.SwiftVersion.empty()) {
-    HBuilder.add(APINotesOpts.SwiftVersion.getMajor());
-    if (auto Minor = APINotesOpts.SwiftVersion.getMinor())
-      HBuilder.add(*Minor);
-    if (auto Subminor = APINotesOpts.SwiftVersion.getSubminor())
-      HBuilder.add(*Subminor);
-    if (auto Build = APINotesOpts.SwiftVersion.getBuild())
-      HBuilder.add(*Build);
-  }
-
   // Extend the signature with affecting codegen options.
   {
     using CK = CodeGenOptions::CompatibilityKind;
@@ -4116,7 +4075,6 @@ void CompilerInvocationBase::generateCC1CommandLine(
   GenerateFrontendArgs(getFrontendOpts(), Consumer, getLangOpts().IsHeaderFile);
   GenerateTargetArgs(getTargetOpts(), Consumer);
   GenerateHeaderSearchArgs(getHeaderSearchOpts(), Consumer);
-  GenerateAPINotesArgs(getAPINotesOpts(), Consumer);
   GeneratePointerAuthArgs(getLangOpts(), Consumer);
   GenerateLangArgs(getLangOpts(), Consumer, T, getFrontendOpts().DashX);
   GenerateCodeGenArgs(getCodeGenOpts(), Consumer, T,

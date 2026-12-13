@@ -1430,28 +1430,6 @@ def fswift_async_fp_EQ : Joined<["-"], "fswift-async-fp=">,
     NormalizedValuesScope<"CodeGenOptions::SwiftAsyncFramePointerKind">,
     NormalizedValues<["Auto", "Always", "Never"]>,
     MarshallingInfoEnum<CodeGenOpts<"SwiftAsyncFramePointer">, "Always">;
-defm apinotes : BoolOption<"f", "apinotes",
-    LangOpts<"APINotes">, DefaultFalse,
-    PosFlag<SetTrue, [], [ClangOption], "Enable">,
-    NegFlag<SetFalse, [], [ClangOption], "Disable">,
-    BothFlags<[], [ClangOption, CC1Option], " external API notes support">>,
-    Group<f_clang_Group>;
-defm apinotes_modules : BoolOption<"f", "apinotes-modules",
-    LangOpts<"APINotesModules">, DefaultFalse,
-    PosFlag<SetTrue, [], [ClangOption], "Enable">,
-    NegFlag<SetFalse, [], [ClangOption], "Disable">,
-    BothFlags<[], [ClangOption, CC1Option], " module-based external API notes support">>,
-    Group<f_clang_Group>;
-defm swift_version_independent_apinotes : BoolOption<"f", "swift-version-independent-apinotes",
-  LangOpts<"SwiftVersionIndependentAPINotes">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption], "Disable">,
-  BothFlags<[], [ClangOption, CC1Option], " version-independent external API notes support">>,
-  Group<f_clang_Group>;
-def fapinotes_swift_version : Joined<["-"], "fapinotes-swift-version=">,
-  Group<f_clang_Group>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<version>">,
-  HelpText<"Specify the Swift version to use when filtering API notes">;
 
 defm bounds_safety : BoolFOption<
   "experimental-bounds-safety",
@@ -4193,9 +4171,6 @@ def ibuiltininc : Flag<["-"], "ibuiltininc">, Group<clang_i_Group>,
   HelpText<"Enable builtin #include directories even when -nostdinc is used "
            "before or after -ibuiltininc. "
            "Using -nobuiltininc after the option disables it">;
-def iapinotes_modules : JoinedOrSeparate<["-"], "iapinotes-modules">, Group<clang_i_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Add directory to the API notes search path referenced by module name">, MetaVarName<"<directory>">;
 def idirafter : JoinedOrSeparate<["-"], "idirafter">, Group<clang_i_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Add directory to AFTER include search path">;
