@@ -22,11 +22,6 @@
 namespace llvm {
 
 template <typename, bool> class DominatorTreeBase;
-template <typename> class SmallVectorImpl;
-
-namespace Intrinsic {
-using ID = unsigned;
-}
 
 // Specializations of this template should provide the types used by the
 // template GenericSSAContext below.
@@ -81,26 +76,6 @@ public:
   GenericSSAContext(const FunctionT *F) : F(F) {}
 
   const FunctionT *getFunction() const { return F; }
-
-  static Intrinsic::ID getIntrinsicID(const InstructionT &I);
-
-  static void appendBlockDefs(SmallVectorImpl<ValueRefT> &defs, BlockT &block);
-  static void appendBlockDefs(SmallVectorImpl<ConstValueRefT> &defs,
-                              const BlockT &block);
-
-  static void appendBlockTerms(SmallVectorImpl<InstructionT *> &terms,
-                               BlockT &block);
-  static void appendBlockTerms(SmallVectorImpl<const InstructionT *> &terms,
-                               const BlockT &block);
-
-  static bool isConstantOrUndefValuePhi(const InstructionT &Instr);
-
-  /// Whether \p V is always uniform and will not be added to UniformValues.
-  /// For IR this identifies constants and globals; for MIR it returns false
-  /// (all registers are tracked).
-  static bool isAlwaysUniform(ConstValueRefT V);
-
-  const BlockT *getDefBlock(ConstValueRefT value) const;
 
   Printable print(const BlockT *block) const;
   Printable printAsOperand(const BlockT *BB) const;
