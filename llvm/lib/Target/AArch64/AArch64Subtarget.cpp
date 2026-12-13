@@ -14,7 +14,6 @@
 
 #include "AArch64.h"
 #include "AArch64InstrInfo.h"
-#include "AArch64TargetMachine.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineScheduler.h"
