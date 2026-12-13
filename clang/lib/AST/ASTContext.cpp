@@ -2531,18 +2531,15 @@ unsigned ASTContext::getPreferredTypeAlign(const Type *T) const {
     return PreferredAlign;
   }
 
-  // Double (and, for targets supporting AIX `power` alignment, long double) and
-  // long long should be naturally aligned (despite requiring less alignment) if
-  // possible.
+  // Double and long long should be naturally aligned (despite requiring less
+  // alignment) if possible.
   if (const auto *CT = T->getAs<ComplexType>())
     T = CT->getElementType().getTypePtr();
   if (const auto *ED = T->getAsEnumDecl())
     T = ED->getIntegerType().getTypePtr();
   if (T->isSpecificBuiltinType(BuiltinType::Double) ||
       T->isSpecificBuiltinType(BuiltinType::LongLong) ||
-      T->isSpecificBuiltinType(BuiltinType::ULongLong) ||
-      (T->isSpecificBuiltinType(BuiltinType::LongDouble) &&
-       Target->defaultsToAIXPowerAlignment()))
+      T->isSpecificBuiltinType(BuiltinType::ULongLong))
     // Don't increase the alignment if an alignment attribute was specified on a
     // typedef declaration.
     if (!TI.isAlignRequired())

@@ -1773,9 +1773,6 @@ public:
   /// Whether target allows to overalign ABI-specified preferred alignment
   virtual bool allowsLargerPreferedTypeAlignment() const { return true; }
 
-  /// Whether target defaults to the `power` alignment rules of AIX.
-  virtual bool defaultsToAIXPowerAlignment() const { return false; }
-
   /// \returns Target specific vtbl ptr address space.
   virtual unsigned getVtblPtrAddressSpace() const {
     return 0;

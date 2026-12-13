@@ -1189,11 +1189,6 @@ defm apple_pragma_pack : BoolFOption<"apple-pragma-pack",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Enable Apple gcc-compatible #pragma pack handling">,
   NegFlag<SetFalse>>;
-defm xl_pragma_pack : BoolFOption<"xl-pragma-pack",
-  LangOpts<"XLPragmaPack">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Enable IBM XL #pragma pack handling">,
-  NegFlag<SetFalse>>;
 def shared_libsan : Flag<["-"], "shared-libsan">,
   HelpText<"Dynamically link the sanitizer runtime">;
 def static_libsan : Flag<["-"], "static-libsan">,
@@ -7331,18 +7326,3 @@ def Xmicrosoft_windows_sys_root : Separate<["-"], "Xmicrosoft-windows-sys-root">
   HelpText<"Same as \"-Xmicrosoft-visualc-tools-root <dir>/VC/Tools/MSVC/<version>\" and \"-Xmicrosoft-windows-sdk-root <dir>/Windows Kits/10\"">,
   MetaVarName<"<dir>">;
 
-def fexperimental_logical_pointer
-    : Flag<["-"], "fexperimental-logical-pointer">,
-      Visibility<[CC1Option]>,
-      HelpText<"Allow emitting structured GEP/alloca intrinsics instead of "
-               "normal GEP/alloca instructions (experimental).">,
-      MarshallingInfoFlag<LangOpts<"EmitLogicalPointer">>;
-
-def no_wasm_opt : Flag<["--"], "no-wasm-opt">,
-  Group<m_Group>,
-  HelpText<"Disable the wasm-opt optimizer">,
-  MarshallingInfoFlag<LangOpts<"NoWasmOpt">>;
-def wasm_opt : Flag<["--"], "wasm-opt">,
-  Group<m_Group>,
-  HelpText<"Enable the wasm-opt optimizer (default)">,
-  MarshallingInfoNegativeFlag<LangOpts<"NoWasmOpt">>;

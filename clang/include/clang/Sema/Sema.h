@@ -1609,28 +1609,23 @@ public:
     enum Mode : unsigned char { Native, Natural, Packed, Mac68k };
 
     // #pragma pack info constructor
-    AlignPackInfo(AlignPackInfo::Mode M, unsigned Num, bool IsXL)
-        : PackAttr(true), AlignMode(M), PackNumber(Num), XLStack(IsXL) {
+    AlignPackInfo(AlignPackInfo::Mode M, unsigned Num)
+        : PackAttr(true), AlignMode(M), PackNumber(Num) {
       assert(Num == PackNumber && "The pack number has been truncated.");
     }
 
     // #pragma align info constructor
-    AlignPackInfo(AlignPackInfo::Mode M, bool IsXL)
+    explicit AlignPackInfo(AlignPackInfo::Mode M)
         : PackAttr(false), AlignMode(M),
-          PackNumber(M == Packed ? 1 : UninitPackVal), XLStack(IsXL) {}
+          PackNumber(M == Packed ? 1 : UninitPackVal) {}
 
-    explicit AlignPackInfo(bool IsXL) : AlignPackInfo(Native, IsXL) {}
-
-    AlignPackInfo() : AlignPackInfo(Native, false) {}
+    AlignPackInfo() : AlignPackInfo(Native) {}
 
     // When a AlignPackInfo itself cannot be used, this returns an 32-bit
     // integer encoding for it. This should only be passed to
     // AlignPackInfo::getFromRawEncoding, it should not be inspected directly.
     static uint32_t getRawEncoding(const AlignPackInfo &Info) {
       std::uint32_t Encoding{};
-      if (Info.IsXLStack())
-        Encoding |= IsXLMask;
-
       Encoding |= static_cast<uint32_t>(Info.getAlignMode()) << 1;
 
       if (Info.IsPackAttr())
@@ -1642,15 +1637,14 @@ public:
     }
 
     static AlignPackInfo getFromRawEncoding(unsigned Encoding) {
-      bool IsXL = static_cast<bool>(Encoding & IsXLMask);
       AlignPackInfo::Mode M =
           static_cast<AlignPackInfo::Mode>((Encoding & AlignModeMask) >> 1);
       int PackNumber = (Encoding & PackNumMask) >> 4;
 
       if (Encoding & PackAttrMask)
-        return AlignPackInfo(M, PackNumber, IsXL);
+        return AlignPackInfo(M, PackNumber);
 
-      return AlignPackInfo(M, IsXL);
+      return AlignPackInfo(M);
     }
 
     bool IsPackAttr() const { return PackAttr; }
@@ -1667,12 +1661,9 @@ public:
       return PackNumber != UninitPackVal && PackNumber != 0;
     }
 
-    bool IsXLStack() const { return XLStack; }
-
     bool operator==(const AlignPackInfo &Info) const {
-      return std::tie(AlignMode, PackNumber, PackAttr, XLStack) ==
-             std::tie(Info.AlignMode, Info.PackNumber, Info.PackAttr,
-                      Info.XLStack);
+      return std::tie(AlignMode, PackNumber, PackAttr) ==
+             std::tie(Info.AlignMode, Info.PackNumber, Info.PackAttr);
     }
 
     bool operator!=(const AlignPackInfo &Info) const {
@@ -1690,14 +1681,10 @@ public:
     /// \brief The pack number of the stack.
     unsigned char PackNumber;
 
-    /// \brief True if it is a XL #pragma align/pack stack.
-    bool XLStack;
-
     /// \brief Uninitialized pack value.
     static constexpr unsigned char UninitPackVal = -1;
 
     // Masks to encode and decode an AlignPackInfo.
-    static constexpr uint32_t IsXLMask{0x0000'0001};
     static constexpr uint32_t AlignModeMask{0x0000'0006};
     static constexpr uint32_t PackAttrMask{0x00000'0008};
     static constexpr uint32_t PackNumMask{0x0000'01F0};
@@ -15679,12 +15666,6 @@ struct LateParsedTemplate {
   /// Floating-point options in the point of definition.
   FPOptions FPO;
 };
-
-template <>
-void Sema::PragmaStack<Sema::AlignPackInfo>::Act(SourceLocation PragmaLocation,
-                                                 PragmaMsStackAction Action,
-                                                 llvm::StringRef StackSlotLabel,
-                                                 AlignPackInfo Value);
 
 } // end namespace clang
 

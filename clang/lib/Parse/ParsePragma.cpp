@@ -2063,10 +2063,9 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
 
     // In MSVC/gcc, #pragma pack(4) sets the alignment without affecting
     // the push/pop stack.
-    // In Apple gcc/XL, #pragma pack(4) is equivalent to #pragma pack(push, 4)
-    Action = (PP.getLangOpts().ApplePragmaPack || PP.getLangOpts().XLPragmaPack)
-                 ? Sema::PSK_Push_Set
-                 : Sema::PSK_Set;
+    // In Apple gcc, #pragma pack(4) is equivalent to #pragma pack(push, 4)
+    Action =
+        PP.getLangOpts().ApplePragmaPack ? Sema::PSK_Push_Set : Sema::PSK_Set;
   } else if (Tok.is(tok::identifier)) {
     // Map pragma pack options to pack (integer).
     auto MapPack = [&](const char *Literal) {
@@ -2139,12 +2138,10 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
         }
       }
     }
-  } else if (PP.getLangOpts().ApplePragmaPack ||
-             PP.getLangOpts().XLPragmaPack) {
+  } else if (PP.getLangOpts().ApplePragmaPack) {
     // In MSVC/gcc, #pragma pack() resets the alignment without affecting
     // the push/pop stack.
-    // In Apple gcc and IBM XL, #pragma pack() is equivalent to #pragma
-    // pack(pop).
+    // In Apple gcc, #pragma pack() is equivalent to #pragma pack(pop).
     Action = Sema::PSK_Pop;
   }
 
@@ -2285,12 +2282,7 @@ static void ParseAlignPragma(Preprocessor &PP, Token &FirstTok,
   }
 
   PP.Lex(Tok);
-  if (PP.getLangOpts().XLPragmaPack) {
-    if (Tok.isNot(tok::l_paren)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_lparen) << "align";
-      return;
-    }
-  } else if (Tok.isNot(tok::equal)) {
+  if (Tok.isNot(tok::equal)) {
     PP.Diag(Tok.getLocation(), diag::warn_pragma_align_expected_equal)
       << IsOptions;
     return;
@@ -2321,14 +2313,6 @@ static void ParseAlignPragma(Preprocessor &PP, Token &FirstTok,
     PP.Diag(Tok.getLocation(), diag::warn_pragma_align_invalid_option)
       << IsOptions;
     return;
-  }
-
-  if (PP.getLangOpts().XLPragmaPack) {
-    PP.Lex(Tok);
-    if (Tok.isNot(tok::r_paren)) {
-      PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_rparen) << "align";
-      return;
-    }
   }
 
   SourceLocation EndLoc = Tok.getLocation();

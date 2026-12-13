@@ -516,10 +516,6 @@ public:
   // received as a result of a standard operator new (-fcheck-new)
   bool CheckNew = false;
 
-  // Indicates if the wasm-opt binary must be ignored in the case of a
-  // WebAssembly target.
-  bool NoWasmOpt = false;
-
   /// Atomic code-generation options.
   /// These flags are set directly from the command-line options.
   bool AtomicRemoteMemory = false;
