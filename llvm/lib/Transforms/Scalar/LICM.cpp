@@ -39,7 +39,6 @@
 #include "llvm/Transforms/Scalar/LICM.h"
 #include "ScalarOptions.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/PriorityWorklist.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AliasSetTracker.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -50,7 +49,6 @@
 #include "llvm/Analysis/Loads.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopIterator.h"
-#include "llvm/Analysis/LoopNestAnalysis.h"
 #include "llvm/Analysis/LoopPass.h"
 #include "llvm/Analysis/MemoryLocation.h"
 #include "llvm/Analysis/MemorySSA.h"
@@ -106,7 +104,7 @@ static bool inSubLoop(BasicBlock *BB, Loop *CurLoop, LoopInfo *LI);
 static bool isNotUsedOrFoldableInLoop(const Instruction &I, const Loop *CurLoop,
                                       const LoopSafetyInfo *SafetyInfo,
                                       TargetTransformInfo *TTI,
-                                      bool &FoldableInLoop, bool LoopNestMode);
+                                      bool &FoldableInLoop);
 static void hoist(Instruction &I, const DominatorTree *DT, const Loop *CurLoop,
                   BasicBlock *Dest, ICFLoopSafetyInfo *SafetyInfo,
                   MemorySSAUpdater &MSSAU, ScalarEvolution *SE,
@@ -157,8 +155,7 @@ static SmallVector<PointersAndHasReadsOutsideSet, 0> collectPromotionCandidates(
 
 namespace {
 struct LoopInvariantCodeMotion {
-  bool runOnLoop(Loop *L, const LICMDependencies &Deps,
-                 bool LoopNestMode = false);
+  bool runOnLoop(Loop *L, const LICMDependencies &Deps);
 
   LoopInvariantCodeMotion(const ScalarOptions &Opts, const LICMOptions &LO)
       : LicmMssaOptCap(
@@ -210,49 +207,6 @@ void LICMPass::printPipeline(
   OS << '>';
 }
 
-PreservedAnalyses LNICMPass::run(LoopNest &LN, LoopAnalysisManager &AM,
-                                 LoopStandardAnalysisResults &AR,
-                                 LPMUpdater &) {
-  if (!AR.MSSA)
-    reportFatalUsageError("LNICM requires MemorySSA (loop-mssa)");
-
-  // For the new PM, we also can't use OptimizationRemarkEmitter as an analysis
-  // pass.  Function analyses need to be preserved across loop transformations
-  // but ORE cannot be preserved (see comment before the pass definition).
-  OptimizationRemarkEmitter ORE(LN.getParent());
-
-  MemorySSAUpdater MSSAU(AR.MSSA);
-  Loop &OutermostLoop = LN.getOutermostLoop();
-  ICFLoopSafetyInfo SafetyInfo(&OutermostLoop);
-  SinkAndHoistDependencies SHDeps{AR.AA, AR.DT, MSSAU, &ORE};
-  LICMDependencies Deps{SHDeps, AR.AC,  AR.LI,     AR.TLI,
-                        AR.TTI, &AR.SE, SafetyInfo};
-  LoopInvariantCodeMotion LICM(getScalarOptions(OutermostLoop), Opts);
-
-  bool Changed = LICM.runOnLoop(&OutermostLoop, Deps, true);
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  auto PA = getLoopPassPreservedAnalyses();
-
-  PA.preserve<DominatorTreeAnalysis>();
-  PA.preserve<LoopAnalysis>();
-  PA.preserve<MemorySSAAnalysis>();
-
-  return PA;
-}
-
-void LNICMPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<LNICMPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-
-  OS << '<';
-  OS << (Opts.AllowSpeculation ? "" : "no-") << "allowspeculation";
-  OS << '>';
-}
-
 llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(bool IsSink, Loop &L,
                                                    MemorySSA &MSSA)
     : SinkAndHoistLICMFlags(getScalarOptions(L).licm_mssa_optimization_cap,
@@ -281,8 +235,7 @@ llvm::SinkAndHoistLICMFlags::SinkAndHoistLICMFlags(
 /// Hoist expressions out of the specified loop. Note, alias info for inner
 /// loop is not preserved so it is not a good idea to run LICM multiple
 /// times on one loop.
-bool LoopInvariantCodeMotion::runOnLoop(Loop *L, const LICMDependencies &Deps,
-                                        bool LoopNestMode) {
+bool LoopInvariantCodeMotion::runOnLoop(Loop *L, const LICMDependencies &Deps) {
   bool Changed = false;
 
   assert(L->isLCSSAForm(Deps.DT) && "Loop is not in LCSSA form.");
@@ -336,15 +289,11 @@ bool LoopInvariantCodeMotion::runOnLoop(Loop *L, const LICMDependencies &Deps,
   // us to sink instructions in one pass, without iteration.  After sinking
   // instructions, we perform another pass to hoist them out of the loop.
   if (L->hasDedicatedExits())
-    Changed |=
-        LoopNestMode
-            ? sinkRegionForLoopNest(Deps.DT.getNode(L->getHeader()), Deps, L,
-                                    Flags)
-            : sinkRegion(Deps.DT.getNode(L->getHeader()), Deps, L, Flags);
+    Changed |= sinkRegion(Deps.DT.getNode(L->getHeader()), Deps, L, Flags);
   Flags.setIsSink(false);
   if (Preheader)
     Changed |= hoistRegion(Deps.DT.getNode(L->getHeader()), Deps, L, Flags,
-                           LoopNestMode, LicmAllowSpeculation);
+                           LicmAllowSpeculation);
 
   // Now that all loop invariants have been removed from the loop, promote any
   // memory references to scalars that we can.
@@ -430,8 +379,7 @@ bool LoopInvariantCodeMotion::runOnLoop(Loop *L, const LICMDependencies &Deps,
 /// definitions, allowing us to sink a loop body in one pass without iteration.
 ///
 bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
-                      Loop *CurLoop, SinkAndHoistLICMFlags &Flags,
-                      Loop *OutermostLoop) {
+                      Loop *CurLoop, SinkAndHoistLICMFlags &Flags) {
 
   // Verify inputs.
   assert(N != nullptr && CurLoop != nullptr &&
@@ -468,11 +416,9 @@ bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
       // operands of the instruction are loop invariant.
       //
       bool FoldableInLoop = false;
-      bool LoopNestMode = OutermostLoop != nullptr;
       if (!I.mayHaveSideEffects() &&
-          isNotUsedOrFoldableInLoop(I, LoopNestMode ? OutermostLoop : CurLoop,
-                                    &Deps.SafetyInfo, &Deps.TTI, FoldableInLoop,
-                                    LoopNestMode) &&
+          isNotUsedOrFoldableInLoop(I, CurLoop, &Deps.SafetyInfo, &Deps.TTI,
+                                    FoldableInLoop) &&
           canSinkOrHoistInst(I, Deps, CurLoop, true, Flags)) {
         if (sink(I, Deps, CurLoop)) {
           if (!FoldableInLoop) {
@@ -488,21 +434,6 @@ bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
   return Changed;
 }
 
-bool llvm::sinkRegionForLoopNest(DomTreeNode *N, const LICMDependencies &Deps,
-                                 Loop *CurLoop, SinkAndHoistLICMFlags &Flags) {
-
-  bool Changed = false;
-  SmallPriorityWorklist<Loop *, 4> Worklist;
-  Worklist.insert(CurLoop);
-  appendLoopsToWorklist(*CurLoop, Worklist);
-  while (!Worklist.empty()) {
-    Loop *L = Worklist.pop_back_val();
-    Changed |=
-        sinkRegion(Deps.DT.getNode(L->getHeader()), Deps, L, Flags, CurLoop);
-  }
-  return Changed;
-}
-
 /// Walk the specified region of the CFG (defined by all blocks dominated by
 /// the specified block, and that are in the current loop) in depth first
 /// order w.r.t the DominatorTree.  This allows us to visit definitions before
@@ -510,7 +441,7 @@ bool llvm::sinkRegionForLoopNest(DomTreeNode *N, const LICMDependencies &Deps,
 ///
 bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
                        Loop *CurLoop, SinkAndHoistLICMFlags &Flags,
-                       bool LoopNestMode, bool AllowSpeculation) {
+                       bool AllowSpeculation) {
   // Verify inputs.
   assert(N != nullptr && CurLoop != nullptr &&
          "Unexpected input to hoistRegion.");
@@ -523,7 +454,7 @@ bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
   for (BasicBlock *BB : Worklist) {
     // Only need to process the contents of this block if it is not part of a
     // subloop (which would already have been processed).
-    if (!LoopNestMode && inSubLoop(BB, CurLoop, &Deps.LI))
+    if (inSubLoop(BB, CurLoop, &Deps.LI))
       continue;
 
     for (Instruction &I : llvm::make_early_inc_range(*BB)) {
@@ -958,7 +889,7 @@ static bool isFoldableInLoop(const Instruction &I, const Loop *CurLoop,
 static bool isNotUsedOrFoldableInLoop(const Instruction &I, const Loop *CurLoop,
                                       const LoopSafetyInfo *SafetyInfo,
                                       TargetTransformInfo *TTI,
-                                      bool &FoldableInLoop, bool LoopNestMode) {
+                                      bool &FoldableInLoop) {
   bool IsFoldable = isFoldableInLoop(I, CurLoop, TTI);
   for (const User *U : I.users()) {
     const Instruction *UI = cast<Instruction>(U);
@@ -975,15 +906,6 @@ static bool isNotUsedOrFoldableInLoop(const Instruction &I, const Loop *CurLoop,
         if (!BlockColors.empty() &&
             BlockColors.find(const_cast<BasicBlock *>(BB))->second.size() != 1)
           return false;
-      }
-
-      if (LoopNestMode) {
-        while (isa<PHINode>(UI) && UI->hasOneUser() &&
-               UI->getNumOperands() == 1) {
-          if (!CurLoop->contains(UI))
-            break;
-          UI = cast<Instruction>(UI->user_back());
-        }
       }
     }
 
