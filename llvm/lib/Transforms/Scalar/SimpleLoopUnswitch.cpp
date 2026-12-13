@@ -3315,19 +3315,8 @@ static bool unswitchLoop(Loop &L, DominatorTree &DT, LoopInfo &LI,
 
   const Function *F = L.getHeader()->getParent();
 
-  // Check whether we should continue with non-trivial conditions.
-  // EnableNonTrivialUnswitch: Global variable that forces non-trivial
-  //                           unswitching for testing and debugging.
-  // NonTrivial: Parameter that enables non-trivial unswitching for this
-  //             invocation of the transform. But this should be allowed only
-  //             for targets without branch divergence.
-  //
-  // FIXME: If divergence analysis becomes available to a loop
-  // transform, we should allow unswitching for non-trivial uniform
-  // branches even on targets that have divergence.
-  // https://bugs.llvm.org/show_bug.cgi?id=48819
-  bool ContinueWithNonTrivial = NonTrivial && !TTI.hasBranchDivergence(F);
-  if (!ContinueWithNonTrivial)
+  // NonTrivial: whether this invocation may unswitch non-trivial conditions.
+  if (!NonTrivial)
     return false;
 
   // Skip non-trivial unswitching for optsize functions.

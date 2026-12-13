@@ -190,21 +190,6 @@ InstructionCost TargetTransformInfo::getBranchMispredictPenalty() const {
   return TTIImpl->getBranchMispredictPenalty();
 }
 
-bool TargetTransformInfo::hasBranchDivergence(const Function *F) const {
-  return TTIImpl->hasBranchDivergence(F);
-}
-
-ValueUniformity
-llvm::TargetTransformInfo::getValueUniformity(const Value *V) const {
-  ValueUniformity VU = TTIImpl->getValueUniformity(V);
-  if (const auto *Call = dyn_cast<CallBase>(V)) {
-    if (VU == ValueUniformity::NeverUniform &&
-        Call->hasFnAttr(Attribute::NoDivergenceSource))
-      return ValueUniformity::Default;
-  }
-  return VU;
-}
-
 bool llvm::TargetTransformInfo::isValidAddrSpaceCast(unsigned FromAS,
                                                      unsigned ToAS) const {
   return TTIImpl->isValidAddrSpaceCast(FromAS, ToAS);
@@ -1487,11 +1472,6 @@ bool TargetTransformInfo::isVectorShiftByScalarCheap(Type *Ty) const {
 
 bool TargetTransformInfo::allowVectorElementIndexingUsingGEP() const {
   return TTIImpl->allowVectorElementIndexingUsingGEP();
-}
-
-bool TargetTransformInfo::isUniform(const Instruction *I,
-                                    const SmallBitVector &UniformArgs) const {
-  return TTIImpl->isUniform(I, UniformArgs);
 }
 
 TargetTransformInfoImplBase::~TargetTransformInfoImplBase() = default;

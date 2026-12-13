@@ -70,11 +70,10 @@ public:
 
 static bool optimizeBlock(BasicBlock &BB, bool &ModifiedDT,
                           const TargetTransformInfo &TTI, const DataLayout &DL,
-                          bool HasBranchDivergence, DomTreeUpdater *DTU);
+                          DomTreeUpdater *DTU);
 static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
                              const TargetTransformInfo &TTI,
-                             const DataLayout &DL, bool HasBranchDivergence,
-                             DomTreeUpdater *DTU);
+                             const DataLayout &DL, DomTreeUpdater *DTU);
 
 char ScalarizeMaskedMemIntrinLegacyPass::ID = 0;
 
@@ -216,9 +215,8 @@ static void copyMetadataForScalarizedStore(StoreInst &Dest,
 //  ] %10 = extractelement <16 x i1> %mask, i32 2 br i1 %10, label %cond.load4,
 //  label %else5
 //
-static void scalarizeMaskedLoad(const DataLayout &DL, bool HasBranchDivergence,
-                                CallInst *CI, DomTreeUpdater *DTU,
-                                bool &ModifiedDT) {
+static void scalarizeMaskedLoad(const DataLayout &DL, CallInst *CI,
+                                DomTreeUpdater *DTU, bool &ModifiedDT) {
   Value *Ptr = CI->getArgOperand(0);
   Value *Mask = CI->getArgOperand(1);
   Value *Src0 = CI->getArgOperand(2);
@@ -305,7 +303,7 @@ static void scalarizeMaskedLoad(const DataLayout &DL, bool HasBranchDivergence,
   // better results on X86 at least. However, don't do this on GPUs and other
   // machines with divergence, as there each i1 needs a vector register.
   Value *SclrMask = nullptr;
-  if (VectorWidth != 1 && !HasBranchDivergence) {
+  if (VectorWidth != 1) {
     Type *SclrMaskTy = Builder.getIntNTy(VectorWidth);
     SclrMask = Builder.CreateBitCast(Mask, SclrMaskTy, "scalar_mask");
   }
@@ -401,9 +399,8 @@ static void scalarizeMaskedLoad(const DataLayout &DL, bool HasBranchDivergence,
 //   store i32 %6, i32* %7
 //   br label %else2
 //   . . .
-static void scalarizeMaskedStore(const DataLayout &DL, bool HasBranchDivergence,
-                                 CallInst *CI, DomTreeUpdater *DTU,
-                                 bool &ModifiedDT) {
+static void scalarizeMaskedStore(const DataLayout &DL, CallInst *CI,
+                                 DomTreeUpdater *DTU, bool &ModifiedDT) {
   Value *Src = CI->getArgOperand(0);
   Value *Ptr = CI->getArgOperand(1);
   Value *Mask = CI->getArgOperand(2);
@@ -482,7 +479,7 @@ static void scalarizeMaskedStore(const DataLayout &DL, bool HasBranchDivergence,
   // better results on X86 at least. However, don't do this on GPUs or other
   // machines with branch divergence, as there each i1 takes up a register.
   Value *SclrMask = nullptr;
-  if (VectorWidth != 1 && !HasBranchDivergence) {
+  if (VectorWidth != 1) {
     Type *SclrMaskTy = Builder.getIntNTy(VectorWidth);
     SclrMask = Builder.CreateBitCast(Mask, SclrMaskTy, "scalar_mask");
   }
@@ -573,8 +570,7 @@ static void scalarizeMaskedStore(const DataLayout &DL, bool HasBranchDivergence,
 // . . .
 // %Result = select <16 x i1> %Mask, <16 x i32> %res.phi.select, <16 x i32> %Src
 // ret <16 x i32> %Result
-static void scalarizeMaskedGather(const DataLayout &DL,
-                                  bool HasBranchDivergence, CallInst *CI,
+static void scalarizeMaskedGather(const DataLayout &DL, CallInst *CI,
                                   DomTreeUpdater *DTU, bool &ModifiedDT) {
   Value *Ptrs = CI->getArgOperand(0);
   Value *Mask = CI->getArgOperand(1);
@@ -614,7 +610,7 @@ static void scalarizeMaskedGather(const DataLayout &DL,
   // better results on X86 at least. However, don't do this on GPUs or other
   // machines with branch divergence, as there, each i1 takes up a register.
   Value *SclrMask = nullptr;
-  if (VectorWidth != 1 && !HasBranchDivergence) {
+  if (VectorWidth != 1) {
     Type *SclrMaskTy = Builder.getIntNTy(VectorWidth);
     SclrMask = Builder.CreateBitCast(Mask, SclrMaskTy, "scalar_mask");
   }
@@ -712,8 +708,7 @@ static void scalarizeMaskedGather(const DataLayout &DL,
 // store i32 %Elt1, i32* %Ptr1, align 4
 // br label %else2
 //   . . .
-static void scalarizeMaskedScatter(const DataLayout &DL,
-                                   bool HasBranchDivergence, CallInst *CI,
+static void scalarizeMaskedScatter(const DataLayout &DL, CallInst *CI,
                                    DomTreeUpdater *DTU, bool &ModifiedDT) {
   Value *Src = CI->getArgOperand(0);
   Value *Ptrs = CI->getArgOperand(1);
@@ -752,7 +747,7 @@ static void scalarizeMaskedScatter(const DataLayout &DL,
   // If the mask is not v1i1, use scalar bit test operations. This generates
   // better results on X86 at least.
   Value *SclrMask = nullptr;
-  if (VectorWidth != 1 && !HasBranchDivergence) {
+  if (VectorWidth != 1) {
     Type *SclrMaskTy = Builder.getIntNTy(VectorWidth);
     SclrMask = Builder.CreateBitCast(Mask, SclrMaskTy, "scalar_mask");
   }
@@ -813,8 +808,7 @@ static void scalarizeMaskedScatter(const DataLayout &DL,
   ModifiedDT = true;
 }
 
-static void scalarizeMaskedExpandLoad(const DataLayout &DL,
-                                      bool HasBranchDivergence, CallInst *CI,
+static void scalarizeMaskedExpandLoad(const DataLayout &DL, CallInst *CI,
                                       DomTreeUpdater *DTU, bool &ModifiedDT) {
   Value *Ptr = CI->getArgOperand(0);
   Value *Mask = CI->getArgOperand(1);
@@ -875,7 +869,7 @@ static void scalarizeMaskedExpandLoad(const DataLayout &DL,
   // better results on X86 at least. However, don't do this on GPUs or other
   // machines with branch divergence, as there, each i1 takes up a register.
   Value *SclrMask = nullptr;
-  if (VectorWidth != 1 && !HasBranchDivergence) {
+  if (VectorWidth != 1) {
     Type *SclrMaskTy = Builder.getIntNTy(VectorWidth);
     SclrMask = Builder.CreateBitCast(Mask, SclrMaskTy, "scalar_mask");
   }
@@ -958,8 +952,7 @@ static void scalarizeMaskedExpandLoad(const DataLayout &DL,
 }
 
 static void scalarizeMaskedCompressStore(const DataLayout &DL,
-                                         bool HasBranchDivergence, CallInst *CI,
-                                         DomTreeUpdater *DTU,
+                                         CallInst *CI, DomTreeUpdater *DTU,
                                          bool &ModifiedDT) {
   Value *Src = CI->getArgOperand(0);
   Value *Ptr = CI->getArgOperand(1);
@@ -1004,7 +997,7 @@ static void scalarizeMaskedCompressStore(const DataLayout &DL,
   // better results on X86 at least. However, don't do this on GPUs or other
   // machines with branch divergence, as there, each i1 takes up a register.
   Value *SclrMask = nullptr;
-  if (VectorWidth != 1 && !HasBranchDivergence) {
+  if (VectorWidth != 1) {
     Type *SclrMaskTy = Builder.getIntNTy(VectorWidth);
     SclrMask = Builder.CreateBitCast(Mask, SclrMaskTy, "scalar_mask");
   }
@@ -1186,13 +1179,12 @@ static bool runImpl(Function &F, const TargetTransformInfo &TTI,
   bool EverMadeChange = false;
   bool MadeChange = true;
   auto &DL = F.getDataLayout();
-  bool HasBranchDivergence = TTI.hasBranchDivergence(&F);
   while (MadeChange) {
     MadeChange = false;
     for (BasicBlock &BB : llvm::make_early_inc_range(F)) {
       bool ModifiedDTOnIteration = false;
       MadeChange |= optimizeBlock(BB, ModifiedDTOnIteration, TTI, DL,
-                                  HasBranchDivergence, DTU ? &*DTU : nullptr);
+                                  DTU ? &*DTU : nullptr);
 
       // Restart BB iteration if the dominator tree of the Function was changed
       if (ModifiedDTOnIteration)
@@ -1214,14 +1206,13 @@ bool ScalarizeMaskedMemIntrinLegacyPass::runOnFunction(Function &F) {
 
 static bool optimizeBlock(BasicBlock &BB, bool &ModifiedDT,
                           const TargetTransformInfo &TTI, const DataLayout &DL,
-                          bool HasBranchDivergence, DomTreeUpdater *DTU) {
+                          DomTreeUpdater *DTU) {
   bool MadeChange = false;
 
   BasicBlock::iterator CurInstIterator = BB.begin();
   while (CurInstIterator != BB.end()) {
     if (CallInst *CI = dyn_cast<CallInst>(&*CurInstIterator++))
-      MadeChange |=
-          optimizeCallInst(CI, ModifiedDT, TTI, DL, HasBranchDivergence, DTU);
+      MadeChange |= optimizeCallInst(CI, ModifiedDT, TTI, DL, DTU);
     if (ModifiedDT)
       return true;
   }
@@ -1231,8 +1222,7 @@ static bool optimizeBlock(BasicBlock &BB, bool &ModifiedDT,
 
 static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
                              const TargetTransformInfo &TTI,
-                             const DataLayout &DL, bool HasBranchDivergence,
-                             DomTreeUpdater *DTU) {
+                             const DataLayout &DL, DomTreeUpdater *DTU) {
   IntrinsicInst *II = dyn_cast<IntrinsicInst>(CI);
   if (II) {
     // The scalarization code below does not work for scalable vectors.
@@ -1262,7 +1252,7 @@ static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
                   ? TTI::MaskKind::ConstantMask
                   : TTI::MaskKind::VariableOrConstantMask))
         return false;
-      scalarizeMaskedLoad(DL, HasBranchDivergence, CI, DTU, ModifiedDT);
+      scalarizeMaskedLoad(DL, CI, DTU, ModifiedDT);
       return true;
     case Intrinsic::masked_store:
       if (TTI.isLegalMaskedStore(
@@ -1274,7 +1264,7 @@ static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
                   ? TTI::MaskKind::ConstantMask
                   : TTI::MaskKind::VariableOrConstantMask))
         return false;
-      scalarizeMaskedStore(DL, HasBranchDivergence, CI, DTU, ModifiedDT);
+      scalarizeMaskedStore(DL, CI, DTU, ModifiedDT);
       return true;
     case Intrinsic::masked_gather: {
       Align Alignment = CI->getParamAlign(0).valueOrOne();
@@ -1282,7 +1272,7 @@ static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
       if (TTI.isLegalMaskedGather(LoadTy, Alignment) &&
           !TTI.forceScalarizeMaskedGather(cast<VectorType>(LoadTy), Alignment))
         return false;
-      scalarizeMaskedGather(DL, HasBranchDivergence, CI, DTU, ModifiedDT);
+      scalarizeMaskedGather(DL, CI, DTU, ModifiedDT);
       return true;
     }
     case Intrinsic::masked_scatter: {
@@ -1292,7 +1282,7 @@ static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
           !TTI.forceScalarizeMaskedScatter(cast<VectorType>(StoreTy),
                                            Alignment))
         return false;
-      scalarizeMaskedScatter(DL, HasBranchDivergence, CI, DTU, ModifiedDT);
+      scalarizeMaskedScatter(DL, CI, DTU, ModifiedDT);
       return true;
     }
     case Intrinsic::masked_expandload:
@@ -1300,15 +1290,14 @@ static bool optimizeCallInst(CallInst *CI, bool &ModifiedDT,
               CI->getType(),
               CI->getAttributes().getParamAttrs(0).getAlignment().valueOrOne()))
         return false;
-      scalarizeMaskedExpandLoad(DL, HasBranchDivergence, CI, DTU, ModifiedDT);
+      scalarizeMaskedExpandLoad(DL, CI, DTU, ModifiedDT);
       return true;
     case Intrinsic::masked_compressstore:
       if (TTI.isLegalMaskedCompressStore(
               CI->getArgOperand(0)->getType(),
               CI->getAttributes().getParamAttrs(1).getAlignment().valueOrOne()))
         return false;
-      scalarizeMaskedCompressStore(DL, HasBranchDivergence, CI, DTU,
-                                   ModifiedDT);
+      scalarizeMaskedCompressStore(DL, CI, DTU, ModifiedDT);
       return true;
     }
   }
