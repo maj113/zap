@@ -794,10 +794,6 @@ static void CheckFallThroughForBody(Sema &S, const Decl *D, const Stmt *Body,
       ReturnsVoid = FD->getReturnType()->isVoidType();
     HasNoReturn = FD->isNoReturn() || FD->hasAttr<InferredNoReturnAttr>();
   }
-  else if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-    ReturnsVoid = MD->getReturnType()->isVoidType();
-    HasNoReturn = MD->hasAttr<NoReturnAttr>();
-  }
   else if (isa<BlockDecl>(D)) {
     if (const FunctionType *FT =
           BlockType->getPointeeType()->getAs<FunctionType>()) {

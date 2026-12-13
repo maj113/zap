@@ -1056,13 +1056,8 @@ public:
   /// lambdas are skipped when looking for an enclosing function.
   FunctionDecl *getCurFunctionDecl(bool AllowLambda = false) const;
 
-  /// getCurMethodDecl - If inside of a method body, this returns a pointer to
-  /// the method decl for the method being parsed.  If we're currently
-  /// in a 'block', this returns the containing context.
-  ObjCMethodDecl *getCurMethodDecl();
-
-  /// getCurFunctionOrMethodDecl - Return the Decl for the current ObjC method
-  /// or C function we're in, otherwise return null.  If we're currently
+  /// getCurFunctionOrMethodDecl - Return the Decl for the current
+  /// function we're in, otherwise return null.  If we're currently
   /// in a 'block', this returns the containing context.
   NamedDecl *getCurFunctionOrMethodDecl() const;
 
@@ -3236,8 +3231,6 @@ public:
 
   /// All the external declarations encoutered and used in the TU.
   SmallVector<DeclaratorDecl *, 4> ExternalDeclarations;
-
-
 
   DeclGroupPtrTy ConvertDeclToDeclGroup(Decl *Ptr, Decl *OwnedType = nullptr);
 
@@ -12739,14 +12732,11 @@ public:
   public:
     SynthesizedFunctionScope(Sema &S, DeclContext *DC)
         : S(S), SavedContext(S, DC) {
-      auto *FD = dyn_cast<FunctionDecl>(DC);
+      auto *FD = cast<FunctionDecl>(DC);
       S.PushFunctionScope();
       S.PushExpressionEvaluationContextForFunction(
           ExpressionEvaluationContext::PotentiallyEvaluated, FD);
-      if (FD)
-        FD->setWillHaveBody(true);
-      else
-        assert(isa<ObjCMethodDecl>(DC));
+      FD->setWillHaveBody(true);
     }
 
     void addContextNote(SourceLocation UseLoc) {

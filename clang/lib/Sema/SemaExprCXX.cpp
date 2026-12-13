@@ -6013,7 +6013,7 @@ QualType Sema::FindCompositePointerType(SourceLocation Loc,
          "nullptr_t should be a null pointer constant");
 
   struct Step {
-    enum Kind { Pointer, ObjCPointer, MemberPointer, Array } K;
+    enum Kind { Pointer, MemberPointer, Array } K;
     // Qualifiers to apply under the step kind.
     Qualifiers Quals;
     /// The class for a pointer-to-member; a constant array type with a bound
@@ -6031,8 +6031,6 @@ QualType Sema::FindCompositePointerType(SourceLocation Loc,
       case MemberPointer:
         return Ctx.getMemberPointerType(T, /*Qualifier=*/std::nullopt,
                                         ClassOrBound->getAsCXXRecordDecl());
-      case ObjCPointer:
-        return Ctx.getObjCObjectPointerType(T);
       case Array:
         if (auto *CAT = cast_or_null<ConstantArrayType>(ClassOrBound))
           return Ctx.getConstantArrayType(T, CAT->getSize(), nullptr,
@@ -6165,15 +6163,6 @@ QualType Sema::FindCompositePointerType(SourceLocation Loc,
       continue;
     }
 
-    const ObjCObjectPointerType *ObjPtr1, *ObjPtr2;
-    if ((ObjPtr1 = Composite1->getAs<ObjCObjectPointerType>()) &&
-        (ObjPtr2 = Composite2->getAs<ObjCObjectPointerType>())) {
-      Composite1 = ObjPtr1->getPointeeType();
-      Composite2 = ObjPtr2->getPointeeType();
-      Steps.emplace_back(Step::ObjCPointer);
-      continue;
-    }
-
     const MemberPointerType *MemPtr1, *MemPtr2;
     if ((MemPtr1 = Composite1->getAs<MemberPointerType>()) &&
         (MemPtr2 = Composite2->getAs<MemberPointerType>())) {
@@ -6203,18 +6192,6 @@ QualType Sema::FindCompositePointerType(SourceLocation Loc,
 
       Steps.emplace_back(Step::MemberPointer,
                          Context.getCanonicalTagType(Cls).getTypePtr());
-      continue;
-    }
-
-    // Special case: at the top level, we can decompose an Objective-C pointer
-    // and a 'cv void *'. Unify the qualifiers.
-    if (Steps.empty() && ((Composite1->isVoidPointerType() &&
-                           Composite2->isObjCObjectPointerType()) ||
-                          (Composite1->isObjCObjectPointerType() &&
-                           Composite2->isVoidPointerType()))) {
-      Composite1 = Composite1->getPointeeType();
-      Composite2 = Composite2->getPointeeType();
-      Steps.emplace_back(Step::Pointer);
       continue;
     }
 
@@ -6706,22 +6683,12 @@ ExprResult Sema::ActOnStartCXXMemberReference(Scope *S, Expr *Base,
     }
   }
 
-  // Objective-C properties allow "." access on Objective-C pointer types,
-  // so adjust the base type to the object type itself.
-  if (BaseType->isObjCObjectPointerType())
-    BaseType = BaseType->getPointeeType();
-
   // C++ [basic.lookup.classref]p2:
   //   [...] If the type of the object expression is of pointer to scalar
   //   type, the unqualified-id is looked up in the context of the complete
   //   postfix-expression.
   //
   // This also indicates that we could be parsing a pseudo-destructor-name.
-  // Note that Objective-C class and object types can be pseudo-destructor
-  // expressions or normal member (ivar or property) access expressions, and
-  // it's legal for the type to be incomplete if this is a pseudo-destructor
-  // call.  We'll do more incomplete-type checks later in the lookup process,
-  // so just skip this check for ObjC types.
   if (!BaseType->isRecordType()) {
     ObjectType = ParsedType::make(BaseType);
     MayBePseudoDestructor = true;
@@ -7415,14 +7382,6 @@ ExprResult Sema::ActOnFinishFullExpr(Expr *FE, SourceLocation CC,
     return ExprError();
 
   if (DiscardedValue) {
-    // Top-level expressions default to 'id' when we're in a debugger.
-    if (getLangOpts().DebuggerCastResultToId &&
-        FullExpr.get()->getType() == Context.UnknownAnyTy) {
-      FullExpr = forceUnknownAnyToType(FullExpr.get(), Context.getObjCIdType());
-      if (FullExpr.isInvalid())
-        return ExprError();
-    }
-
     FullExpr = CheckPlaceholderExpr(FullExpr.get());
     if (FullExpr.isInvalid())
       return ExprError();

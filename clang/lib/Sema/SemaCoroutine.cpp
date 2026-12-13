@@ -188,9 +188,7 @@ static bool isValidCoroutineContext(Sema &S, SourceLocation Loc,
   // allowed.
   auto FD = S.CurContext->getEnclosingFunction();
   if (!FD) {
-    S.Diag(Loc, isa<ObjCMethodDecl>(S.CurContext)
-                    ? diag::err_coroutine_objc_method
-                    : diag::err_coroutine_outside_function) << Keyword;
+    S.Diag(Loc, diag::err_coroutine_outside_function) << Keyword;
     return false;
   }
 
