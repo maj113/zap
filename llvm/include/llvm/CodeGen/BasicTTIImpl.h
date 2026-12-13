@@ -2805,11 +2805,6 @@ public:
                          LT.first > 1 && !LT.second.isVector();
 
     if (!BitManipSplit && TLI->isOperationLegalOrPromote(ISD, LT.second)) {
-      if (IID == Intrinsic::fabs && LT.second.isFloatingPoint() &&
-          TLI->isFAbsFree(LT.second)) {
-        return 0;
-      }
-
       // The operation is legal. Assume it costs 1.
       // If the type is split to multiple registers, assume that there is some
       // overhead to this.

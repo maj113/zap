@@ -2853,8 +2853,7 @@ void MachineBlockPlacement::alignBlocks() {
   // exclusively on the loop info here so that we can align backedges in
   // unnatural CFGs and backedges that were introduced purely because of the
   // loop rotations done during this layout pass.
-  if (F->getFunction().hasMinSize() ||
-      (F->getFunction().hasOptSize() && !TLI->alignLoopsWithOptSize()))
+  if (F->getFunction().hasMinSize() || F->getFunction().hasOptSize())
     return;
 
   BlockChain &FunctionChain = *BlockToChain[&F->front()];
@@ -2916,8 +2915,7 @@ void MachineBlockPlacement::alignBlocks() {
       continue;
 
     // If the global profiles indicates so, don't align it.
-    if (llvm::shouldOptimizeForSize(ChainBB, PSI, MBFI.get()) &&
-        !TLI->alignLoopsWithOptSize())
+    if (llvm::shouldOptimizeForSize(ChainBB, PSI, MBFI.get()))
       continue;
 
     // Check for the existence of a non-layout predecessor which would benefit

@@ -633,7 +633,6 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
     SDValue reduceLoadWidth(SDNode *N);
     SDValue ReduceLoadOpStoreWidth(SDNode *N);
     SDValue splitMergedValStore(StoreSDNode *ST);
-    SDValue TransformFPLoadStorePair(SDNode *N);
     SDValue convertBuildVecExtToExt(SDNode *N);
     SDValue convertBuildVecZextToBuildVecWithZeros(SDNode *N);
     SDValue reduceBuildVecExtToExtBuildVec(SDNode *N);
@@ -1304,8 +1303,7 @@ SDValue DAGCombiner::reassociateReduction(unsigned RedOpc, unsigned Opc,
   if (N0.getOpcode() == RedOpc && N1.getOpcode() == RedOpc &&
       N0.getOperand(0).getValueType() == N1.getOperand(0).getValueType() &&
       N0->hasOneUse() && N1->hasOneUse() &&
-      TLI.isOperationLegalOrCustom(Opc, N0.getOperand(0).getValueType()) &&
-      TLI.shouldReassociateReduction(RedOpc, N0.getOperand(0).getValueType())) {
+      TLI.isOperationLegalOrCustom(Opc, N0.getOperand(0).getValueType())) {
     SelectionDAG::FlagInserter FlagsInserter(DAG, Flags);
     return DAG.getNode(RedOpc, DL, VT,
                        DAG.getNode(Opc, DL, N0.getOperand(0).getValueType(),
@@ -1325,8 +1323,7 @@ SDValue DAGCombiner::reassociateReduction(unsigned RedOpc, unsigned Opc,
                    Opc, m_Value(RedB, m_OneUse(m_UnaryOp(RedOpc, m_Value(C)))),
                    m_Value(D, m_Unless(m_UnaryOp(RedOpc, m_Value())))))) &&
       A.getValueType() == C.getValueType() &&
-      hasOperation(Opc, A.getValueType()) &&
-      TLI.shouldReassociateReduction(RedOpc, VT)) {
+      hasOperation(Opc, A.getValueType())) {
     if ((Opc == ISD::FADD || Opc == ISD::FMUL) &&
         (!N0->getFlags().hasAllowReassociation() ||
          !N1->getFlags().hasAllowReassociation() ||
@@ -1358,8 +1355,7 @@ SDValue DAGCombiner::reassociateReduction(unsigned RedOpc, unsigned Opc,
                 Opc, m_Value(RedY, m_OneUse(m_UnaryOp(RedOpc, m_Value(Y)))),
                 m_Value(Z, m_Unless(m_UnaryOp(RedOpc, m_Value())))))) ||
         X.getValueType() != Y.getValueType() ||
-        !hasOperation(Opc, X.getValueType()) ||
-        !TLI.shouldReassociateReduction(RedOpc, VT))
+        !hasOperation(Opc, X.getValueType()))
       return SDValue();
     if ((Opc == ISD::FADD || Opc == ISD::FMUL) &&
         (!Chain->getFlags().hasAllowReassociation() ||
@@ -6395,9 +6391,7 @@ SDValue DAGCombiner::visitIMINMAX(SDNode *N) {
   // for smax(X,-1) the operand is not a sign extension (doubling its use
   // count can cause the target to lower the extension less efficiently).
   APInt C;
-  if (TLI.isTypeLegal(VT) &&
-      !TLI.shouldAvoidTransformToShift(VT, VT.getScalarSizeInBits() - 1) &&
-      sd_match(N1, m_ConstInt(C))) {
+  if (TLI.isTypeLegal(VT) && sd_match(N1, m_ConstInt(C))) {
     if (Opcode == ISD::SMAX && TLI.isOperationExpand(ISD::SMAX, VT) &&
         N0.getOpcode() != ISD::SMIN && N0.getOpcode() != ISD::SIGN_EXTEND &&
         C.isAllOnes()) {
@@ -14496,8 +14490,7 @@ static SDValue combineVSelectWithAllOnesOrZeros(SDValue Cond, SDValue TVal,
       ISD::isConstantSplatVector(TVal.getNode(), TValAPInt) &&
       TValAPInt.isOne() &&
       ISD::isConstantSplatVectorAllOnes(Cond.getOperand(1).getNode()) &&
-      ISD::isConstantSplatVectorAllOnes(FVal.getNode()) &&
-      !TLI.shouldAvoidTransformToShift(VT, VT.getScalarSizeInBits() - 1)) {
+      ISD::isConstantSplatVectorAllOnes(FVal.getNode())) {
     SDValue LHS = Cond.getOperand(0);
     SDValue ShiftC =
         DAG.getShiftAmountConstant(VT.getScalarSizeInBits() - 1, VT, DL);
@@ -15835,14 +15828,10 @@ static SDValue foldExtendedSignBitTest(SDNode *N, SelectionDAG &DAG,
     // zext i1 (setgt iN X, -1) --> srl (not X), (N - 1)
     SDLoc DL(N);
     unsigned ShCt = VT.getSizeInBits() - 1;
-    const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-    if (!TLI.shouldAvoidTransformToShift(VT, ShCt)) {
-      SDValue NotX = DAG.getNOT(DL, X, VT);
-      SDValue ShiftAmount = DAG.getConstant(ShCt, DL, VT);
-      auto ShiftOpcode =
-        N->getOpcode() == ISD::SIGN_EXTEND ? ISD::SRA : ISD::SRL;
-      return DAG.getNode(ShiftOpcode, DL, VT, NotX, ShiftAmount);
-    }
+    SDValue NotX = DAG.getNOT(DL, X, VT);
+    SDValue ShiftAmount = DAG.getConstant(ShCt, DL, VT);
+    auto ShiftOpcode = N->getOpcode() == ISD::SIGN_EXTEND ? ISD::SRA : ISD::SRL;
+    return DAG.getNode(ShiftOpcode, DL, VT, NotX, ShiftAmount);
   }
   return SDValue();
 }
@@ -16158,8 +16147,7 @@ SDValue DAGCombiner::visitSIGN_EXTEND(SDNode *N) {
     return V;
 
   // fold (sext x) -> (zext x) if the sign bit is known zero.
-  if (!TLI.isSExtCheaperThanZExt(N0.getValueType(), VT) &&
-      (!LegalOperations || TLI.isOperationLegal(ISD::ZERO_EXTEND, VT)) &&
+  if ((!LegalOperations || TLI.isOperationLegal(ISD::ZERO_EXTEND, VT)) &&
       DAG.SignBitIsZero(N0))
     return DAG.getNode(ISD::ZERO_EXTEND, DL, VT, N0, SDNodeFlags::NonNeg);
 
@@ -16698,8 +16686,7 @@ SDValue DAGCombiner::visitANY_EXTEND(SDNode *N) {
       }
     }
     if (X && (!TLI.isTruncateFree(X, N0.getValueType()) ||
-              (!TLI.isZExtFree(N0.getValueType(), VT) &&
-               !TLI.isSExtCheaperThanZExt(N0.getValueType(), VT)))) {
+              !TLI.isZExtFree(N0.getValueType(), VT))) {
       X = DAG.getAnyExtOrTrunc(X, DL, VT);
       APInt Mask = N0.getConstantOperandAPInt(1).zext(VT.getSizeInBits());
       return DAG.getNode(ISD::AND, DL, VT, X, DAG.getConstant(Mask, DL, VT));
@@ -18176,11 +18163,8 @@ SDValue DAGCombiner::foldBitcastedFPLogic(SDNode *N, SelectionDAG &DAG,
   // This needs to be the inverse of logic in foldSignChangeInBitcast.
   // FIXME: I don't think looking for bitcast intrinsically makes sense, but
   // removing this would require more changes.
-  auto IsBitCastOrFree = [&TLI, FPOpcode](SDValue Op, EVT VT) {
-    if (sd_match(Op, m_BitCast(m_SpecificVT(VT))))
-      return true;
-
-    return FPOpcode == ISD::FABS ? TLI.isFAbsFree(VT) : TLI.isFNegFree(VT);
+  auto IsBitCastOrFree = [](SDValue Op, EVT VT) {
+    return sd_match(Op, m_BitCast(m_SpecificVT(VT)));
   };
 
   // Fold (bitcast int (and (bitcast fp X to int), 0x7fff...) to fp) -> fabs X
@@ -18328,8 +18312,7 @@ SDValue DAGCombiner::visitBITCAST(SDNode *N) {
   //     flipbit = (and (extract_element (bitcast x), 0), signbit)
   //     (xor (bitcast x) (build_pair flipbit, flipbit))
   // This often reduces constant pool loads.
-  if (((N0.getOpcode() == ISD::FNEG && !TLI.isFNegFree(N0.getValueType())) ||
-       (N0.getOpcode() == ISD::FABS && !TLI.isFAbsFree(N0.getValueType()))) &&
+  if ((N0.getOpcode() == ISD::FNEG || N0.getOpcode() == ISD::FABS) &&
       N0->hasOneUse() && VT.isInteger() && !VT.isVector() &&
       !N0.getValueType().isVector()) {
     SDValue NewConv = DAG.getBitcast(VT, N0.getOperand(0));
@@ -19982,10 +19965,9 @@ SDValue DAGCombiner::visitFMA(SDNode *N) {
 
   // fold ((fma (fneg X), Y, (fneg Z)) -> fneg (fma X, Y, Z))
   // fold ((fma X, (fneg Y), (fneg Z)) -> fneg (fma X, Y, Z))
-  if (!TLI.isFNegFree(VT))
-    if (SDValue Neg = TLI.getCheaperNegatedExpression(
-            SDValue(N, 0), DAG, LegalOperations, ForCodeSize))
-      return DAG.getNode(ISD::FNEG, DL, VT, Neg);
+  if (SDValue Neg = TLI.getCheaperNegatedExpression(SDValue(N, 0), DAG,
+                                                    LegalOperations, ForCodeSize))
+    return DAG.getNode(ISD::FNEG, DL, VT, Neg);
   return SDValue();
 }
 
@@ -20513,7 +20495,7 @@ static SDValue foldFPToIntToFP(SDNode *N, const SDLoc &DL, SelectionDAG &DAG,
     return SDValue();
   // For unsigned conversions, we need FABS to canonicalize -0.0 to +0.0
   // (unless outputting a signed zero is OK).
-  if (IsUnsigned && !IsSignedZeroSafe && !TLI.isFAbsFree(VT))
+  if (IsUnsigned && !IsSignedZeroSafe)
     return SDValue();
 
   // Collect potential clamp operations (outermost to innermost) and peel.
@@ -20555,10 +20537,7 @@ static SDValue foldFPToIntToFP(SDNode *N, const SDLoc &DL, SelectionDAG &DAG,
       IntVal.getOperand(0).getValueType() != VT)
     return SDValue();
 
-  SDValue Result = IntVal.getOperand(0);
-  if (IsUnsigned && !IsSignedZeroSafe && TLI.isFAbsFree(VT))
-    Result = DAG.getNode(ISD::FABS, DL, VT, Result);
-  Result = DAG.getNode(ISD::FTRUNC, DL, VT, Result);
+  SDValue Result = DAG.getNode(ISD::FTRUNC, DL, VT, IntVal.getOperand(0));
   // Apply clamps, if any, in reverse order (innermost first).
   for (const ClampInfo &Clamp : reverse(Clamps)) {
     unsigned FPClampOp =
@@ -23072,58 +23051,6 @@ SDValue DAGCombiner::ReduceLoadOpStoreWidth(SDNode *N) {
   return SDValue();
 }
 
-/// For a given floating point load / store pair, if the load value isn't used
-/// by any other operations, then consider transforming the pair to integer
-/// load / store operations if the target deems the transformation profitable.
-SDValue DAGCombiner::TransformFPLoadStorePair(SDNode *N) {
-  StoreSDNode *ST  = cast<StoreSDNode>(N);
-  SDValue Value = ST->getValue();
-  if (ISD::isNormalStore(ST) && ISD::isNormalLoad(Value.getNode()) &&
-      Value.hasOneUse()) {
-    LoadSDNode *LD = cast<LoadSDNode>(Value);
-    EVT VT = LD->getMemoryVT();
-    if (!VT.isSimple() || !VT.isFloatingPoint() || VT != ST->getMemoryVT() ||
-        LD->isNonTemporal() || ST->isNonTemporal() ||
-        LD->getPointerInfo().getAddrSpace() != 0 ||
-        ST->getPointerInfo().getAddrSpace() != 0)
-      return SDValue();
-
-    TypeSize VTSize = VT.getSizeInBits();
-
-    // We don't know the size of scalable types at compile time so we cannot
-    // create an integer of the equivalent size.
-    if (VTSize.isScalable())
-      return SDValue();
-
-    unsigned FastLD = 0, FastST = 0;
-    EVT IntVT = EVT::getIntegerVT(*DAG.getContext(), VTSize.getFixedValue());
-    if (!TLI.isOperationLegal(ISD::LOAD, IntVT) ||
-        !TLI.isOperationLegal(ISD::STORE, IntVT) ||
-        !TLI.isDesirableToTransformToIntegerOp(ISD::LOAD, VT) ||
-        !TLI.isDesirableToTransformToIntegerOp(ISD::STORE, VT) ||
-        !TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(), IntVT,
-                                *LD->getMemOperand(), &FastLD) ||
-        !TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(), IntVT,
-                                *ST->getMemOperand(), &FastST) ||
-        !FastLD || !FastST)
-      return SDValue();
-
-    SDValue NewLD = DAG.getLoad(IntVT, SDLoc(Value), LD->getChain(),
-                                LD->getBasePtr(), LD->getMemOperand());
-
-    SDValue NewST = DAG.getStore(ST->getChain(), SDLoc(N), NewLD,
-                                 ST->getBasePtr(), ST->getMemOperand());
-
-    AddToWorklist(NewLD.getNode());
-    AddToWorklist(NewST.getNode());
-    WorklistRemover DeadNodes(*this);
-    DAG.ReplaceAllUsesOfValueWith(Value.getValue(1), NewLD.getValue(1));
-    return NewST;
-  }
-
-  return SDValue();
-}
-
 // This is a helper function for visitMUL to check the profitability
 // of folding (mul (add x, c1), c2) -> (add (mul x, c2), c1*c2).
 // MulNode is the original multiply, AddNode is (add x, c1),
@@ -24716,11 +24643,6 @@ SDValue DAGCombiner::visitSTORE(SDNode *N) {
       }
     }
   }
-
-  // Try transforming a pair floating point load / store ops to integer
-  // load / store ops.
-  if (SDValue NewST = TransformFPLoadStorePair(N))
-    return NewST;
 
   // Try transforming several stores into STORE (BSWAP).
   if (SDValue Store = mergeTruncStores(ST))
@@ -31213,27 +31135,22 @@ SDValue DAGCombiner::foldSelectCCToShiftAnd(const SDLoc &DL, SDValue N0,
   auto *N2C = dyn_cast<ConstantSDNode>(N2.getNode());
   if (N2C && ((N2C->getAPIntValue() & (N2C->getAPIntValue() - 1)) == 0)) {
     unsigned ShCt = XType.getSizeInBits() - N2C->getAPIntValue().logBase2() - 1;
-    if (!TLI.shouldAvoidTransformToShift(XType, ShCt)) {
-      SDValue ShiftAmt = DAG.getShiftAmountConstant(ShCt, XType, DL);
-      SDValue Shift = DAG.getNode(ISD::SRL, DL, XType, N0, ShiftAmt);
+    SDValue ShiftAmt = DAG.getShiftAmountConstant(ShCt, XType, DL);
+    SDValue Shift = DAG.getNode(ISD::SRL, DL, XType, N0, ShiftAmt);
+    AddToWorklist(Shift.getNode());
+
+    if (XType.bitsGT(AType)) {
+      Shift = DAG.getNode(ISD::TRUNCATE, DL, AType, Shift);
       AddToWorklist(Shift.getNode());
-
-      if (XType.bitsGT(AType)) {
-        Shift = DAG.getNode(ISD::TRUNCATE, DL, AType, Shift);
-        AddToWorklist(Shift.getNode());
-      }
-
-      if (CC == ISD::SETGT)
-        Shift = DAG.getNOT(DL, Shift, AType);
-
-      return DAG.getNode(ISD::AND, DL, AType, Shift, N2);
     }
+
+    if (CC == ISD::SETGT)
+      Shift = DAG.getNOT(DL, Shift, AType);
+
+    return DAG.getNode(ISD::AND, DL, AType, Shift, N2);
   }
 
   unsigned ShCt = XType.getSizeInBits() - 1;
-  if (TLI.shouldAvoidTransformToShift(XType, ShCt))
-    return SDValue();
-
   SDValue ShiftAmt = DAG.getShiftAmountConstant(ShCt, XType, DL);
   SDValue Shift = DAG.getNode(ISD::SRA, DL, XType, N0, ShiftAmt);
   AddToWorklist(Shift.getNode());
@@ -31306,9 +31223,7 @@ SDValue DAGCombiner::foldSignChangeInBitcast(SDNode *N) {
   SDValue N0 = N->getOperand(0);
   EVT VT = N->getValueType(0);
   bool IsFabs = N->getOpcode() == ISD::FABS;
-  bool IsFree = IsFabs ? TLI.isFAbsFree(VT) : TLI.isFNegFree(VT);
-
-  if (IsFree || N0.getOpcode() != ISD::BITCAST || !N0.hasOneUse())
+  if (N0.getOpcode() != ISD::BITCAST || !N0.hasOneUse())
     return SDValue();
 
   SDValue Int = N0.getOperand(0);
@@ -31443,19 +31358,17 @@ SDValue DAGCombiner::SimplifySelectCC(const SDLoc &DL, SDValue N0, SDValue N1,
     if (ConstAndRHS && ConstAndRHS->getAPIntValue().isPowerOf2()) {
       // Shift the tested bit over the sign bit.
       const APInt &AndMask = ConstAndRHS->getAPIntValue();
-      if (TLI.shouldFoldSelectWithSingleBitTest(VT, AndMask)) {
-        unsigned ShCt = AndMask.getBitWidth() - 1;
-        SDValue ShlAmt = DAG.getShiftAmountConstant(AndMask.countl_zero(), VT,
-                                                    SDLoc(AndLHS));
-        SDValue Shl = DAG.getNode(ISD::SHL, SDLoc(N0), VT, AndLHS, ShlAmt);
+      unsigned ShCt = AndMask.getBitWidth() - 1;
+      SDValue ShlAmt = DAG.getShiftAmountConstant(AndMask.countl_zero(), VT,
+                                                  SDLoc(AndLHS));
+      SDValue Shl = DAG.getNode(ISD::SHL, SDLoc(N0), VT, AndLHS, ShlAmt);
 
-        // Now arithmetic right shift it all the way over, so the result is
-        // either all-ones, or zero.
-        SDValue ShrAmt = DAG.getShiftAmountConstant(ShCt, VT, SDLoc(Shl));
-        SDValue Shr = DAG.getNode(ISD::SRA, SDLoc(N0), VT, Shl, ShrAmt);
+      // Now arithmetic right shift it all the way over, so the result is
+      // either all-ones, or zero.
+      SDValue ShrAmt = DAG.getShiftAmountConstant(ShCt, VT, SDLoc(Shl));
+      SDValue Shr = DAG.getNode(ISD::SRA, SDLoc(N0), VT, Shl, ShrAmt);
 
-        return DAG.getNode(ISD::AND, DL, VT, Shr, N3);
-      }
+      return DAG.getNode(ISD::AND, DL, VT, Shr, N3);
     }
   }
 
@@ -31496,8 +31409,6 @@ SDValue DAGCombiner::SimplifySelectCC(const SDLoc &DL, SDValue N0, SDValue N1,
       return Temp;
 
     unsigned ShCt = N2C->getAPIntValue().logBase2();
-    if (TLI.shouldAvoidTransformToShift(VT, ShCt))
-      return SDValue();
 
     // shl setcc result by log2 n2c
     return DAG.getNode(
@@ -31545,8 +31456,7 @@ SDValue DAGCombiner::SimplifySelectCC(const SDLoc &DL, SDValue N0, SDValue N1,
   if (!NotExtCompare && N1C && N2C && N3C &&
       N2C->getAPIntValue() == ~N3C->getAPIntValue() &&
       ((N1C->isAllOnes() && CC == ISD::SETGT) ||
-       (N1C->isZero() && CC == ISD::SETLT)) &&
-      !TLI.shouldAvoidTransformToShift(VT, CmpOpVT.getScalarSizeInBits() - 1)) {
+       (N1C->isZero() && CC == ISD::SETLT))) {
     SDValue ASHR =
         DAG.getNode(ISD::SRA, DL, CmpOpVT, N0,
                     DAG.getShiftAmountConstant(
@@ -31557,9 +31467,7 @@ SDValue DAGCombiner::SimplifySelectCC(const SDLoc &DL, SDValue N0, SDValue N1,
 
   // Fold sign pattern select_cc setgt X, -1, 1, -1 -> or (ashr X, BW-1), 1
   if (CC == ISD::SETGT && N1C && N2C && N3C && N1C->isAllOnes() &&
-      N2C->isOne() && N3C->isAllOnes() &&
-      !TLI.shouldAvoidTransformToShift(CmpOpVT,
-                                       CmpOpVT.getScalarSizeInBits() - 1)) {
+      N2C->isOne() && N3C->isAllOnes()) {
     SDValue ASHR =
         DAG.getNode(ISD::SRA, DL, CmpOpVT, N0,
                     DAG.getShiftAmountConstant(
