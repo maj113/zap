@@ -213,8 +213,7 @@ void Parser::ParseInnerNamespace(const InnerNamespaceInfoList &InnerNSs,
                                  ParsedAttributes &attrs,
                                  BalancedDelimiterTracker &Tracker) {
   if (index == InnerNSs.size()) {
-    while (!tryParseMisplacedModuleImport() && Tok.isNot(tok::r_brace) &&
-           Tok.isNot(tok::eof)) {
+    while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
       ParsedAttributes DeclAttrs(AttrFactory);
       MaybeParseCXX11Attributes(DeclAttrs);
       ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
@@ -330,84 +329,19 @@ Decl *Parser::ParseLinkage(ParsingDeclSpec &DS, DeclaratorContext Context) {
   BalancedDelimiterTracker T(*this, tok::l_brace);
   T.consumeOpen();
 
-  unsigned NestedModules = 0;
-  while (true) {
-    switch (Tok.getKind()) {
-    case tok::annot_module_begin:
-      ++NestedModules;
-      ParseTopLevelDecl();
-      continue;
-
-    case tok::annot_module_end:
-      if (!NestedModules)
-        break;
-      --NestedModules;
-      ParseTopLevelDecl();
-      continue;
-
-    case tok::annot_module_include:
-      ParseTopLevelDecl();
-      continue;
-
-    case tok::eof:
-      break;
-
-    case tok::r_brace:
-      if (!NestedModules)
-        break;
-      [[fallthrough]];
-    default:
-      ParsedAttributes DeclAttrs(AttrFactory);
-      ParsedAttributes DeclSpecAttrs(AttrFactory);
-      while (MaybeParseCXX11Attributes(DeclAttrs) ||
-             MaybeParseGNUAttributes(DeclSpecAttrs))
-        ;
-      ParseExternalDeclaration(DeclAttrs, DeclSpecAttrs);
-      continue;
-    }
-
-    break;
+  while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
+    ParsedAttributes DeclAttrs(AttrFactory);
+    ParsedAttributes DeclSpecAttrs(AttrFactory);
+    while (MaybeParseCXX11Attributes(DeclAttrs) ||
+           MaybeParseGNUAttributes(DeclSpecAttrs))
+      ;
+    ParseExternalDeclaration(DeclAttrs, DeclSpecAttrs);
   }
 
   T.consumeClose();
   return LinkageSpec ? Actions.ActOnFinishLinkageSpecification(
                            getCurScope(), LinkageSpec, T.getCloseLocation())
                      : nullptr;
-}
-
-Decl *Parser::ParseExportDeclaration() {
-  assert(Tok.is(tok::kw_export));
-  SourceLocation ExportLoc = ConsumeToken();
-
-  ParseScope ExportScope(this, Scope::DeclScope);
-  Decl *ExportDecl = Actions.ActOnStartExportDecl(
-      getCurScope(), ExportLoc,
-      Tok.is(tok::l_brace) ? Tok.getLocation() : SourceLocation());
-
-  if (Tok.isNot(tok::l_brace)) {
-    // FIXME: Factor out a ParseExternalDeclarationWithAttrs.
-    ParsedAttributes DeclAttrs(AttrFactory);
-    MaybeParseCXX11Attributes(DeclAttrs);
-    ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
-    ParseExternalDeclaration(DeclAttrs, EmptyDeclSpecAttrs);
-    return Actions.ActOnFinishExportDecl(getCurScope(), ExportDecl,
-                                         SourceLocation());
-  }
-
-  BalancedDelimiterTracker T(*this, tok::l_brace);
-  T.consumeOpen();
-
-  while (!tryParseMisplacedModuleImport() && Tok.isNot(tok::r_brace) &&
-         Tok.isNot(tok::eof)) {
-    ParsedAttributes DeclAttrs(AttrFactory);
-    MaybeParseCXX11Attributes(DeclAttrs);
-    ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
-    ParseExternalDeclaration(DeclAttrs, EmptyDeclSpecAttrs);
-  }
-
-  T.consumeClose();
-  return Actions.ActOnFinishExportDecl(getCurScope(), ExportDecl,
-                                       T.getCloseLocation());
 }
 
 Parser::DeclGroupPtrTy Parser::ParseUsingDirectiveOrDeclaration(
@@ -3633,8 +3567,7 @@ void Parser::ParseCXXMemberSpecification(SourceLocation RecordLoc,
 
   if (TagDecl) {
     // While we still have something to read, read the member-declarations.
-    while (!tryParseMisplacedModuleImport() && Tok.isNot(tok::r_brace) &&
-           Tok.isNot(tok::eof)) {
+    while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
       // Each iteration of this loop reads one member-declaration.
       ParseCXXClassMemberDeclarationWithPragmas(
           CurAS, AccessAttrs, static_cast<DeclSpec::TST>(TagType), TagDecl);
@@ -4751,7 +4684,7 @@ void Parser::ParseMicrosoftIfExistsClassDeclaration(
     return;
   }
 
-  while (Tok.isNot(tok::r_brace) && !isEofOrEom()) {
+  while (Tok.isNot(tok::r_brace) && Tok.isNot(tok::eof)) {
     // __if_exists, __if_not_exists can nest.
     if (Tok.isOneOf(tok::kw___if_exists, tok::kw___if_not_exists)) {
       ParseMicrosoftIfExistsClassDeclaration(TagType, AccessAttrs, CurAS);

@@ -398,7 +398,7 @@ bool Parser::ParseMicrosoftIfExistsBraceInitializer(ExprVector &InitExprs,
     return false;
   }
 
-  while (!isEofOrEom()) {
+  while (Tok.isNot(tok::eof)) {
     trailingComma = false;
     // If we know that this cannot be a designation, just parse the nested
     // initializer directly.

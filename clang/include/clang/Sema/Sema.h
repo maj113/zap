@@ -384,18 +384,6 @@ enum class PragmaOptionsAlignKind {
   Reset    // #pragma options align=reset
 };
 
-enum class TUFragmentKind {
-  /// The global module fragment, between 'module;' and a module-declaration.
-  Global,
-  /// A normal translation unit fragment. For a non-module unit, this is the
-  /// entire translation unit. Otherwise, it runs from the module-declaration
-  /// to the private-module-fragment (if any) or the end of the TU (if not).
-  Normal,
-  /// The private module fragment, between 'module :private;' and the end of
-  /// the translation unit.
-  Private
-};
-
 enum class FormatStringType {
   Scanf,
   Printf,
@@ -933,7 +921,7 @@ public:
   /// translation unit when EOF is reached and all but the top-level scope is
   /// popped.
   void ActOnEndOfTranslationUnit();
-  void ActOnEndOfTranslationUnitFragment(TUFragmentKind Kind);
+  void ActOnEndOfTranslationUnitFragment();
 
   /// Determines the active Scope associated with the given declaration
   /// context.
@@ -3388,12 +3376,6 @@ public:
   /// Generally null except when we temporarily switch decl contexts,
   /// like in \see SemaObjC::ActOnObjCTemporaryExitContainerContext.
   DeclContext *OriginalLexicalContext;
-
-  /// Is the module scope we are in a C++ Header Unit?
-  bool currentModuleIsHeaderUnit() const {
-    return ModuleScopes.empty() ? false
-                                : ModuleScopes.back().Module->isHeaderUnit();
-  }
 
   /// Get the module owning an entity.
   Module *getOwningModule(const Decl *Entity) {
@@ -9326,7 +9308,6 @@ public:
   llvm::DenseSet<Module *> &getLookupModules();
 
   bool hasVisibleMergedDefinition(const NamedDecl *Def);
-  bool hasMergedDefinitionInCurrentModule(const NamedDecl *Def);
 
   /// Determine if the template parameter \p D has a visible default argument.
   bool
@@ -9523,9 +9504,6 @@ private:
 
   bool CppLookupName(LookupResult &R, Scope *S);
 
-  /// Determine if we could use all the declarations in the module.
-  bool isUsableModule(const Module *M);
-
   /// Helper for CorrectTypo used to create and populate a new
   /// TypoCorrectionConsumer. Returns nullptr if typo correction should be
   /// skipped entirely.
@@ -9534,9 +9512,6 @@ private:
       Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
       DeclContext *MemberContext, bool EnteringContext,
       const ObjCObjectPointerType *OPT, bool ErrorRecovery);
-
-  /// Cache for module units which is usable for current module.
-  llvm::DenseSet<const Module *> UsableModuleUnitsCache;
 
   /// Record the typo correction failure and return an empty correction.
   TypoCorrection FailedCorrection(IdentifierInfo *Typo, SourceLocation TypoLoc,
@@ -9579,93 +9554,11 @@ private:
   ///@{
 
 public:
-  /// Get the module unit whose scope we are currently within.
-  Module *getCurrentModule() const {
-    return ModuleScopes.empty() ? nullptr : ModuleScopes.back().Module;
-  }
-
-  /// Is the module scope we are an implementation unit?
-  bool currentModuleIsImplementation() const {
-    if (ModuleScopes.empty())
-      return false;
-    const Module *M = ModuleScopes.back().Module;
-    return M->isModuleImplementation() || M->isModulePartitionImplementation();
-  }
-
   // When loading a non-modular PCH files, this is used to restore module
   // visibility.
   void makeModuleVisible(Module *Mod, SourceLocation ImportLoc) {
     VisibleModules.setVisible(Mod, ImportLoc);
   }
-
-  enum class ModuleDeclKind {
-    Interface,               ///< 'export module X;'
-    Implementation,          ///< 'module X;'
-    PartitionInterface,      ///< 'export module X:Y;'
-    PartitionImplementation, ///< 'module X:Y;'
-  };
-
-  /// An enumeration to represent the transition of states in parsing module
-  /// fragments and imports.  If we are not parsing a C++20 TU, or we find
-  /// an error in state transition, the state is set to NotACXX20Module.
-  enum class ModuleImportState {
-    FirstDecl,      ///< Parsing the first decl in a TU.
-    GlobalFragment, ///< after 'module;' but before 'module X;'
-    ImportAllowed,  ///< after 'module X;' but before any non-import decl.
-    ImportFinished, ///< after any non-import decl.
-    PrivateFragmentImportAllowed,  ///< after 'module :private;' but before any
-                                   ///< non-import decl.
-    PrivateFragmentImportFinished, ///< after 'module :private;' but a
-                                   ///< non-import decl has already been seen.
-    NotACXX20Module ///< Not a C++20 TU, or an invalid state was found.
-  };
-
-  /// The parser has processed a module-declaration that begins the definition
-  /// of a module interface or implementation.
-  DeclGroupPtrTy ActOnModuleDecl(SourceLocation StartLoc,
-                                 SourceLocation ModuleLoc, ModuleDeclKind MDK,
-                                 ModuleIdPath Path, ModuleIdPath Partition,
-                                 ModuleImportState &ImportState,
-                                 bool SeenNoTrivialPPDirective);
-
-  /// The parser has processed a global-module-fragment declaration that begins
-  /// the definition of the global module fragment of the current module unit.
-  /// \param ModuleLoc The location of the 'module' keyword.
-  DeclGroupPtrTy ActOnGlobalModuleFragmentDecl(SourceLocation ModuleLoc);
-
-  /// The parser has processed a private-module-fragment declaration that begins
-  /// the definition of the private module fragment of the current module unit.
-  /// \param ModuleLoc The location of the 'module' keyword.
-  /// \param PrivateLoc The location of the 'private' keyword.
-  DeclGroupPtrTy ActOnPrivateModuleFragmentDecl(SourceLocation ModuleLoc,
-                                                SourceLocation PrivateLoc);
-
-  /// The parser has processed a module import declaration.
-  ///
-  /// \param StartLoc The location of the first token in the declaration. This
-  ///        could be the location of an '@', 'export', or 'import'.
-  /// \param ExportLoc The location of the 'export' keyword, if any.
-  /// \param ImportLoc The location of the 'import' keyword.
-  /// \param Path The module toplevel name as an access path.
-  /// \param IsPartition If the name is for a partition.
-  DeclResult ActOnModuleImport(SourceLocation StartLoc,
-                               SourceLocation ExportLoc,
-                               SourceLocation ImportLoc, ModuleIdPath Path,
-                               bool IsPartition = false);
-  DeclResult ActOnModuleImport(SourceLocation StartLoc,
-                               SourceLocation ExportLoc,
-                               SourceLocation ImportLoc, Module *M,
-                               ModuleIdPath Path = {});
-
-  /// The parser has processed a module import translated from a
-  /// #include or similar preprocessing directive.
-  void ActOnAnnotModuleInclude(SourceLocation DirectiveLoc, Module *Mod);
-  void BuildModuleInclude(SourceLocation DirectiveLoc, Module *Mod);
-
-  /// The parsed has entered a submodule.
-  void ActOnAnnotModuleBegin(SourceLocation DirectiveLoc, Module *Mod);
-  /// The parser has left a submodule.
-  void ActOnAnnotModuleEnd(SourceLocation DirectiveLoc, Module *Mod);
 
   /// Create an implicit import of the given module at the given
   /// source location, for error recovery, if possible.
@@ -9676,78 +9569,8 @@ public:
   void createImplicitModuleImportForErrorRecovery(SourceLocation Loc,
                                                   Module *Mod);
 
-  /// We have parsed the start of an export declaration, including the '{'
-  /// (if present).
-  Decl *ActOnStartExportDecl(Scope *S, SourceLocation ExportLoc,
-                             SourceLocation LBraceLoc);
-
-  /// Complete the definition of an export declaration.
-  Decl *ActOnFinishExportDecl(Scope *S, Decl *ExportDecl,
-                              SourceLocation RBraceLoc);
-
 private:
-  /// The parser has begun a translation unit to be compiled as a C++20
-  /// Header Unit, helper for ActOnStartOfTranslationUnit() only.
-  void HandleStartOfHeaderUnit();
-
-  struct ModuleScope {
-    SourceLocation BeginLoc;
-    clang::Module *Module = nullptr;
-    VisibleModuleSet OuterVisibleModules;
-  };
-  /// The modules we're currently parsing.
-  llvm::SmallVector<ModuleScope, 16> ModuleScopes;
-
-  /// For an interface unit, this is the implicitly imported interface unit.
-  clang::Module *ThePrimaryInterface = nullptr;
-
-  /// The explicit global module fragment of the current translation unit.
-  /// The explicit Global Module Fragment, as specified in C++
-  /// [module.global.frag].
-  clang::Module *TheGlobalModuleFragment = nullptr;
-
-  /// The implicit global module fragments of the current translation unit.
-  ///
-  /// The contents in the implicit global module fragment can't be discarded.
-  clang::Module *TheImplicitGlobalModuleFragment = nullptr;
-
-  /// Namespace definitions that we will export when they finish.
-  llvm::SmallPtrSet<const NamespaceDecl *, 8> DeferredExportedNamespaces;
-
-  /// In a C++ standard module, inline declarations require a definition to be
-  /// present at the end of a definition domain.  This set holds the decls to
-  /// be checked at the end of the TU.
-  llvm::SmallPtrSet<const FunctionDecl *, 8> PendingInlineFuncDecls;
-
-  /// Helper function to judge if we are in module purview.
-  /// Return false if we are not in a module.
-  bool isCurrentModulePurview() const;
-
-  /// Enter the scope of the explicit global module fragment.
-  Module *PushGlobalModuleFragment(SourceLocation BeginLoc);
-  /// Leave the scope of the explicit global module fragment.
-  void PopGlobalModuleFragment();
-
-  /// Enter the scope of an implicit global module fragment.
-  Module *PushImplicitGlobalModuleFragment(SourceLocation BeginLoc);
-  /// Leave the scope of an implicit global module fragment.
-  void PopImplicitGlobalModuleFragment();
-
   VisibleModuleSet VisibleModules;
-
-  /// Whether we had imported any named modules.
-  bool HadImportedNamedModules = false;
-  /// The set of instantiations we need to check if they references TU-local
-  /// entity from TUs. This only makes sense if we imported any named modules.
-  llvm::SmallVector<std::pair<FunctionDecl *, SourceLocation>>
-      PendingCheckReferenceForTULocal;
-  /// Implement [basic.link]p18, which requires that we can't use TU-local
-  /// entities from other TUs (ignoring header units).
-  void checkReferenceToTULocalFromOtherTU(FunctionDecl *FD,
-                                          SourceLocation PointOfInstantiation);
-  /// Implement [basic.link]p17, which diagnose for non TU local exposure in
-  /// module interface or module partition.
-  void checkExposure(const TranslationUnitDecl *TU);
 
   ///@}
 
