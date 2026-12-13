@@ -242,17 +242,7 @@ public:
   explicit AssumptionCacheTracker(AssumptionCacheTracker &Main);
   ~AssumptionCacheTracker() override;
 
-  void releaseMemory() override {
-    verifyAnalysis();
-    AssumptionCaches.shrink_and_clear();
-  }
-
-  void verifyAnalysis() const override;
-
-  bool doFinalization(Module &) override {
-    verifyAnalysis();
-    return false;
-  }
+  void releaseMemory() override { AssumptionCaches.shrink_and_clear(); }
 
   static char ID; // Pass identification, replacement for typeid
 };

@@ -798,4 +798,3 @@ PreservedAnalyses LoopSimplifyPass::run(Function &F,
   PA.preserve<BranchProbabilityAnalysis>();
   return PA;
 }
-
