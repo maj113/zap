@@ -198,6 +198,26 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   // SeenDirEntries map.
   StringRef InterndDirName = NamedDirEnt.first();
 
+  // A directory in a missing directory is missing: the file system resolves
+  // the parent first, and ".." or "." would resolve it away. Header search
+  // probes many subdirectories of a search directory that lacks their
+  // parent; asking for the parent (cached, or answered by its own parent's
+  // listing) settles them all with one lookup.
+  if (CacheFailure) {
+    StringRef Parent = llvm::sys::path::parent_path(InterndDirName);
+    StringRef Last = llvm::sys::path::filename(InterndDirName);
+    if (!Parent.empty() && Last != "." && Last != ".." &&
+        InterndDirName != llvm::sys::path::root_path(InterndDirName)) {
+      llvm::ErrorOr<DirectoryEntryRef> ParentRef =
+          getDirectoryRefImpl(Parent, /*CacheFailure=*/true);
+      if (!ParentRef &&
+          ParentRef.getError() == std::errc::no_such_file_or_directory) {
+        NamedDirEnt.second = ParentRef.getError();
+        return ParentRef.getError();
+      }
+    }
+  }
+
   // Check to see if the directory exists.
   llvm::vfs::Status Status;
   auto statError = getStatValue(InterndDirName, Status, false,
