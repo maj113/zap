@@ -7,23 +7,15 @@
 //===----------------------------------------------------------------------===//
 ///
 /// \file
-/// This is the interface for scanning header and source files to get the
-/// minimum necessary preprocessor directives for evaluating includes. It
-/// reduces the source down to #define, #include, #import, @import, and any
-/// conditional preprocessor logic that contains one of those.
+/// Scans the start of a source buffer for C++20 module directives.
 ///
 //===----------------------------------------------------------------------===//
 
 #include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Basic/CharInfo.h"
-#include "clang/Basic/Diagnostic.h"
-#include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/Lexer.h"
-#include "clang/Lex/Pragma.h"
-#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringMap.h"
-#include "llvm/ADT/StringSwitch.h"
 #include <optional>
 
 using namespace clang;
@@ -49,35 +41,15 @@ enum class CXX20ModuleDirectiveKind {
 
 static CXX20ModuleDirectiveKind scanFirstCXX20ModuleDirective(StringRef Source);
 
-/// Does an efficient "scan" of the sources to detect the presence of
-/// preprocessor (or module import) directives and collects the raw lexed tokens
-/// for those directives so that the \p Lexer can "replay" them when the file is
-/// included.
-///
-/// Note that the behavior of the raw lexer is affected by the language mode,
-/// while at this point we want to do a scan and collect tokens once,
-/// irrespective of the language mode that the file will get included in. To
-/// compensate for that the \p Lexer, while "replaying", will adjust a token
-/// where appropriate, when it could affect the preprocessor's state.
-/// For example in a directive like
-///
-/// \code
-///   #if __has_cpp_attribute(clang::fallthrough)
-/// \endcode
-///
-/// The preprocessor needs to see '::' as 'tok::coloncolon' instead of 2
-/// 'tok::colon'. The \p Lexer will adjust if it sees consecutive 'tok::colon'
-/// while in C++ mode.
+/// Lexes the C++20 module directives at the start of a source buffer.
 struct Scanner {
   Scanner(StringRef Input,
-          SmallVectorImpl<dependency_directives_scan::Token> &Tokens,
-          DiagnosticsEngine *Diags, SourceLocation InputSourceLoc)
-      : Input(Input), Tokens(Tokens), Diags(Diags),
-        InputSourceLoc(InputSourceLoc), LangOpts(getLangOptsForDepScanning()),
-        TheLexer(InputSourceLoc, LangOpts, Input.begin(), Input.begin(),
+          SmallVectorImpl<dependency_directives_scan::Token> &Tokens)
+      : Input(Input), Tokens(Tokens), LangOpts(getLangOptsForScanning()),
+        TheLexer(SourceLocation(), LangOpts, Input.begin(), Input.begin(),
                  Input.end()) {}
 
-  static LangOptions getLangOptsForDepScanning() {
+  static LangOptions getLangOptsForScanning() {
     LangOptions LangOpts;
     // Set the lexer to use 'tok::at' for '@', instead of 'tok::unknown'.
     LangOpts.ObjC = true;
@@ -88,11 +60,6 @@ struct Scanner {
     return LangOpts;
   }
 
-  /// Lex the provided source and emit the directive tokens.
-  ///
-  /// \returns True on error.
-  bool scan(SmallVectorImpl<Directive> &Directives);
-
   friend CXX20ModuleDirectiveKind
   scanFirstCXX20ModuleDirective(StringRef Source);
   friend bool clang::isPreprocessedModuleFile(StringRef Source);
@@ -102,11 +69,7 @@ private:
   [[nodiscard]] dependency_directives_scan::Token &
   lexToken(const char *&First, const char *const End);
 
-  [[nodiscard]] dependency_directives_scan::Token &
-  lexIncludeFilename(const char *&First, const char *const End);
-
   void skipLine(const char *&First, const char *const End);
-  void skipDirective(StringRef Name, const char *&First, const char *const End);
 
   /// Returns the spelling of a string literal or identifier after performing
   /// any processing needed to handle \c clang::Token::NeedsCleaning.
@@ -124,95 +87,38 @@ private:
   [[nodiscard]] StringRef lexIdentifier(const char *&First,
                                         const char *const End);
 
-  /// Lexes next token and returns true iff it is an identifier that matches \p
-  /// Id, otherwise it skips the current line and returns false.
-  ///
-  /// In any case (whatever the token kind) \p First and the \p Lexer will
-  /// advance beyond the token.
-  [[nodiscard]] bool isNextIdentifierOrSkipLine(StringRef Id,
-                                                const char *&First,
-                                                const char *const End);
-
-  /// Lexes next token and returns true iff it matches the kind \p K.
-  /// Otherwise it skips the current line and returns false.
-  ///
-  /// In any case (whatever the token kind) \p First and the \p Lexer will
-  /// advance beyond the token.
-  [[nodiscard]] bool isNextTokenOrSkipLine(tok::TokenKind K, const char *&First,
-                                           const char *const End);
-
-  /// Lexes next token and if it is string literal, returns its string.
-  /// Otherwise, it skips the current line and returns \p std::nullopt.
-  ///
-  /// In any case (whatever the token kind) \p First and the \p Lexer will
-  /// advance beyond the token.
-  [[nodiscard]] std::optional<StringRef>
-  tryLexStringLiteralOrSkipLine(const char *&First, const char *const End);
-
-  [[nodiscard]] bool scanImpl(const char *First, const char *const End);
-  [[nodiscard]] bool lexPPLine(const char *&First, const char *const End);
-  [[nodiscard]] bool lexAt(const char *&First, const char *const End);
   [[nodiscard]] bool lexModule(const char *&First, const char *const End);
-  [[nodiscard]] bool lexPragma(const char *&First, const char *const End);
-  [[nodiscard]] bool lex_Pragma(const char *&First, const char *const End);
-  [[nodiscard]] bool lexEndif(const char *&First, const char *const End);
-  [[nodiscard]] bool lexDefault(DirectiveKind Kind, const char *&First,
-                                const char *const End);
   [[nodiscard]] bool lexModuleDirectiveBody(DirectiveKind Kind,
                                             const char *&First,
                                             const char *const End);
   void lexPPDirectiveBody(const char *&First, const char *const End);
 
-  DirectiveWithTokens &pushDirective(DirectiveKind Kind) {
+  void pushDirective(DirectiveKind Kind) {
     Tokens.append(CurDirToks);
     DirsWithToks.emplace_back(Kind, CurDirToks.size());
     CurDirToks.clear();
-    return DirsWithToks.back();
-  }
-  void popDirective() {
-    Tokens.pop_back_n(DirsWithToks.pop_back_val().NumTokens);
-  }
-  DirectiveKind topDirective() const {
-    return DirsWithToks.empty() ? pp_none : DirsWithToks.back().Kind;
   }
 
   unsigned getOffsetAt(const char *CurPtr) const {
     return CurPtr - Input.data();
   }
 
-  /// Reports a diagnostic if the diagnostic engine is provided. Always returns
-  /// true at the end.
-  bool reportError(const char *CurPtr, unsigned Err);
-
-  bool ScanningPreprocessedModuleFile = false;
   StringMap<char> SplitIds;
   StringRef Input;
   SmallVectorImpl<dependency_directives_scan::Token> &Tokens;
-  DiagnosticsEngine *Diags;
-  SourceLocation InputSourceLoc;
 
-  const char *LastTokenPtr = nullptr;
   /// Keeps track of the tokens for the currently lexed directive. Once a
   /// directive is fully lexed and "committed" then the tokens get appended to
   /// \p Tokens and \p CurDirToks is cleared for the next directive.
   SmallVector<dependency_directives_scan::Token, 32> CurDirToks;
   /// The directives that were lexed along with the number of tokens that each
-  /// directive contains. The tokens of all the directives are kept in \p Tokens
-  /// vector, in the same order as the directives order in \p DirsWithToks.
+  /// directive contains.
   SmallVector<DirectiveWithTokens, 64> DirsWithToks;
   LangOptions LangOpts;
   Lexer TheLexer;
 };
 
 } // end anonymous namespace
-
-bool Scanner::reportError(const char *CurPtr, unsigned Err) {
-  if (!Diags)
-    return true;
-  assert(CurPtr >= Input.data() && "invalid buffer ptr");
-  Diags->Report(InputSourceLoc.getLocWithOffset(getOffsetAt(CurPtr)), Err);
-  return true;
-}
 
 static void skipOverSpaces(const char *&First, const char *const End) {
   while (First != End && isHorizontalWhitespace(*First))
@@ -449,7 +355,6 @@ void Scanner::skipLine(const char *&First, const char *const End) {
       // Iterate over strings correctly to avoid comments and newlines.
       if (*First == '"' ||
           (*First == '\'' && !isQuoteCppDigitSeparator(Start, First, End))) {
-        LastTokenPtr = First;
         if (isRawStringLiteral(Start, First))
           skipRawString(First, End);
         else
@@ -467,7 +372,6 @@ void Scanner::skipLine(const char *&First, const char *const End) {
 
       // Iterate over comments correctly.
       if (*First != '/' || End - First < 2) {
-        LastTokenPtr = First;
         if (!isWhitespace(*First))
           LastNonWhitespace = *First;
         ++First;
@@ -481,7 +385,6 @@ void Scanner::skipLine(const char *&First, const char *const End) {
       }
 
       if (First[1] != '*') {
-        LastTokenPtr = First;
         if (!isWhitespace(*First))
           LastNonWhitespace = *First;
         ++First;
@@ -500,18 +403,6 @@ void Scanner::skipLine(const char *&First, const char *const End) {
     if (LastNonWhitespace != '\\')
       break;
   }
-}
-
-void Scanner::skipDirective(StringRef Name, const char *&First,
-                            const char *const End) {
-  if (llvm::StringSwitch<bool>(Name)
-          .Case("warning", true)
-          .Case("error", true)
-          .Default(false))
-    // Do not process quotes or comments.
-    skipToNewlineRaw(First, End);
-  else
-    skipLine(First, End);
 }
 
 static void skipWhitespace(const char *&First, const char *const End) {
@@ -555,13 +446,6 @@ static void skipWhitespace(const char *&First, const char *const End) {
 
 bool Scanner::lexModuleDirectiveBody(DirectiveKind Kind, const char *&First,
                                      const char *const End) {
-  assert(Kind == DirectiveKind::cxx_export_import_decl ||
-         Kind == DirectiveKind::cxx_export_module_decl ||
-         Kind == DirectiveKind::cxx_import_decl ||
-         Kind == DirectiveKind::cxx_module_decl ||
-         Kind == DirectiveKind::decl_at_import);
-
-  const char *DirectiveLoc = Input.data() + CurDirToks.front().Offset;
   for (;;) {
     // Keep a copy of the First char incase it needs to be reset.
     const char *Previous = First;
@@ -573,48 +457,20 @@ bool Scanner::lexModuleDirectiveBody(DirectiveKind Kind, const char *&First,
       return false;
     }
     if (Tok.isOneOf(tok::eof, tok::eod))
-      return reportError(
-          DirectiveLoc,
-          diag::err_dep_source_scanner_missing_semi_after_at_import);
+      return true;
     if (Tok.is(tok::semi))
       break;
   }
 
-  bool IsCXXModules = Kind == DirectiveKind::cxx_export_import_decl ||
-                      Kind == DirectiveKind::cxx_export_module_decl ||
-                      Kind == DirectiveKind::cxx_import_decl ||
-                      Kind == DirectiveKind::cxx_module_decl;
-  if (IsCXXModules) {
-    lexPPDirectiveBody(First, End);
-    pushDirective(Kind);
-    return false;
-  }
-
-  const auto &Tok = lexToken(First, End);
+  lexPPDirectiveBody(First, End);
   pushDirective(Kind);
-  if (Tok.is(tok::eof) || Tok.is(tok::eod))
-    return false;
-  return reportError(DirectiveLoc,
-                     diag::err_dep_source_scanner_unexpected_tokens_at_import);
+  return false;
 }
 
 dependency_directives_scan::Token &Scanner::lexToken(const char *&First,
                                                      const char *const End) {
   clang::Token Tok;
   TheLexer.LexFromRawLexer(Tok);
-  First = Input.data() + TheLexer.getCurrentBufferOffset();
-  assert(First <= End);
-
-  unsigned Offset = TheLexer.getCurrentBufferOffset() - Tok.getLength();
-  CurDirToks.emplace_back(Offset, Tok.getLength(), Tok.getKind(),
-                          Tok.getFlags());
-  return CurDirToks.back();
-}
-
-dependency_directives_scan::Token &
-Scanner::lexIncludeFilename(const char *&First, const char *const End) {
-  clang::Token Tok;
-  TheLexer.LexIncludeFilename(Tok);
   First = Input.data() + TheLexer.getCurrentBufferOffset();
   assert(First <= End);
 
@@ -675,52 +531,6 @@ StringRef Scanner::lexIdentifier(const char *&First, const char *const End) {
   return *Id;
 }
 
-bool Scanner::isNextIdentifierOrSkipLine(StringRef Id, const char *&First,
-                                         const char *const End) {
-  if (std::optional<StringRef> FoundId =
-          tryLexIdentifierOrSkipLine(First, End)) {
-    if (*FoundId == Id)
-      return true;
-    skipLine(First, End);
-  }
-  return false;
-}
-
-bool Scanner::isNextTokenOrSkipLine(tok::TokenKind K, const char *&First,
-                                    const char *const End) {
-  const dependency_directives_scan::Token &Tok = lexToken(First, End);
-  if (Tok.is(K))
-    return true;
-  skipLine(First, End);
-  return false;
-}
-
-std::optional<StringRef>
-Scanner::tryLexStringLiteralOrSkipLine(const char *&First,
-                                       const char *const End) {
-  const dependency_directives_scan::Token &Tok = lexToken(First, End);
-  if (!tok::isStringLiteral(Tok.Kind)) {
-    if (!Tok.is(tok::eod))
-      skipLine(First, End);
-    return std::nullopt;
-  }
-
-  return cleanStringIfNeeded(Tok);
-}
-
-bool Scanner::lexAt(const char *&First, const char *const End) {
-  // Handle "@import".
-
-  // Lex '@'.
-  const dependency_directives_scan::Token &AtTok = lexToken(First, End);
-  assert(AtTok.is(tok::at));
-  (void)AtTok;
-
-  if (!isNextIdentifierOrSkipLine("import", First, End))
-    return false;
-  return lexModuleDirectiveBody(decl_at_import, First, End);
-}
-
 bool Scanner::lexModule(const char *&First, const char *const End) {
   StringRef Id = lexIdentifier(First, End);
   bool Export = false;
@@ -732,12 +542,8 @@ bool Scanner::lexModule(const char *&First, const char *const End) {
     Id = *NextId;
   }
 
-  StringRef Module =
-      ScanningPreprocessedModuleFile ? "__preprocessed_module" : "module";
-  StringRef Import =
-      ScanningPreprocessedModuleFile ? "__preprocessed_import" : "import";
-
-  if (Id != Module && Id != Import) {
+  StringRef Module = "module";
+  if (Id != Module && Id != "import") {
     skipLine(First, End);
     return false;
   }
@@ -795,131 +601,6 @@ bool Scanner::lexModule(const char *&First, const char *const End) {
   return lexModuleDirectiveBody(Kind, First, End);
 }
 
-bool Scanner::lex_Pragma(const char *&First, const char *const End) {
-  if (!isNextTokenOrSkipLine(tok::l_paren, First, End))
-    return false;
-
-  std::optional<StringRef> Str = tryLexStringLiteralOrSkipLine(First, End);
-
-  if (!Str || !isNextTokenOrSkipLine(tok::r_paren, First, End))
-    return false;
-
-  SmallString<64> Buffer(*Str);
-  prepare_PragmaString(Buffer);
-
-  // Use a new scanner instance since the tokens will be inside the allocated
-  // string. We should already have captured all the relevant tokens in the
-  // current scanner.
-  SmallVector<dependency_directives_scan::Token> DiscardTokens;
-  const char *Begin = Buffer.c_str();
-  Scanner PragmaScanner{StringRef(Begin, Buffer.size()), DiscardTokens, Diags,
-                        InputSourceLoc};
-
-  PragmaScanner.TheLexer.setParsingPreprocessorDirective(true);
-  if (PragmaScanner.lexPragma(Begin, Buffer.end()))
-    return true;
-
-  DirectiveKind K = PragmaScanner.topDirective();
-  if (K == pp_none) {
-    skipLine(First, End);
-    return false;
-  }
-
-  assert(Begin == Buffer.end());
-  pushDirective(K);
-  return false;
-}
-
-bool Scanner::lexPragma(const char *&First, const char *const End) {
-  std::optional<StringRef> FoundId = tryLexIdentifierOrSkipLine(First, End);
-  if (!FoundId)
-    return false;
-
-  StringRef Id = *FoundId;
-  auto Kind = llvm::StringSwitch<DirectiveKind>(Id)
-                  .Case("once", pp_pragma_once)
-                  .Case("push_macro", pp_pragma_push_macro)
-                  .Case("pop_macro", pp_pragma_pop_macro)
-                  .Case("include_alias", pp_pragma_include_alias)
-                  .Default(pp_none);
-  if (Kind != pp_none) {
-    lexPPDirectiveBody(First, End);
-    pushDirective(Kind);
-    return false;
-  }
-
-  if (Id != "clang") {
-    skipLine(First, End);
-    return false;
-  }
-
-  FoundId = tryLexIdentifierOrSkipLine(First, End);
-  if (!FoundId)
-    return false;
-  Id = *FoundId;
-
-  // #pragma clang system_header
-  if (Id == "system_header") {
-    lexPPDirectiveBody(First, End);
-    pushDirective(pp_pragma_system_header);
-    return false;
-  }
-
-  if (Id != "module") {
-    skipLine(First, End);
-    return false;
-  }
-
-  // #pragma clang module.
-  if (!isNextIdentifierOrSkipLine("import", First, End))
-    return false;
-
-  // #pragma clang module import.
-  lexPPDirectiveBody(First, End);
-  pushDirective(pp_pragma_import);
-  return false;
-}
-
-bool Scanner::lexEndif(const char *&First, const char *const End) {
-  // Strip out "#else" if it's empty.
-  if (topDirective() == pp_else)
-    popDirective();
-
-  // If "#ifdef" is empty, strip it and skip the "#endif".
-  //
-  // FIXME: Once/if Clang starts disallowing __has_include in macro expansions,
-  // we can skip empty `#if` and `#elif` blocks as well after scanning for a
-  // literal __has_include in the condition.  Even without that rule we could
-  // drop the tokens if we scan for identifiers in the condition and find none.
-  if (topDirective() == pp_ifdef || topDirective() == pp_ifndef) {
-    popDirective();
-    skipLine(First, End);
-    return false;
-  }
-
-  return lexDefault(pp_endif, First, End);
-}
-
-bool Scanner::lexDefault(DirectiveKind Kind, const char *&First,
-                         const char *const End) {
-  lexPPDirectiveBody(First, End);
-  pushDirective(Kind);
-  return false;
-}
-
-static bool isStartOfRelevantLine(char First) {
-  switch (First) {
-  case '#':
-  case '@':
-  case 'i':
-  case 'e':
-  case 'm':
-  case '_':
-    return true;
-  }
-  return false;
-}
-
 static inline bool isStartWithPreprocessedModuleDirective(const char *First,
                                                           const char *End) {
   assert(First <= End);
@@ -931,160 +612,6 @@ static inline bool isStartWithPreprocessedModuleDirective(const char *First,
                tok::getPPKeywordSpelling(tok::pp___preprocessed_import));
   }
   return false;
-}
-
-bool Scanner::lexPPLine(const char *&First, const char *const End) {
-  assert(First != End);
-
-  skipWhitespace(First, End);
-  assert(First <= End);
-  if (First == End)
-    return false;
-
-  if (!isStartOfRelevantLine(*First)) {
-    skipLine(First, End);
-    assert(First <= End);
-    return false;
-  }
-
-  LastTokenPtr = First;
-
-  TheLexer.seek(getOffsetAt(First), /*IsAtStartOfLine*/ true);
-
-  llvm::scope_exit ScEx1([&]() {
-    /// Clear Scanner's CurDirToks before returning, in case we didn't push a
-    /// new directive.
-    CurDirToks.clear();
-  });
-
-  bool IsPreprocessedModule =
-      isStartWithPreprocessedModuleDirective(First, End);
-  if (*First == '_' && !IsPreprocessedModule) {
-    if (isNextIdentifierOrSkipLine("_Pragma", First, End))
-      return lex_Pragma(First, End);
-    return false;
-  }
-
-  // Handle preprocessing directives.
-
-  TheLexer.setParsingPreprocessorDirective(true);
-  llvm::scope_exit ScEx2(
-      [&]() { TheLexer.setParsingPreprocessorDirective(false); });
-
-  if (*First == '@')
-    return lexAt(First, End);
-
-  // Handle module directives for C++20 modules.
-  if (*First == 'i' || *First == 'e' || *First == 'm' || IsPreprocessedModule)
-    return lexModule(First, End);
-
-  // Lex '#'.
-  const dependency_directives_scan::Token &HashTok = lexToken(First, End);
-  if (HashTok.is(tok::hashhash)) {
-    // A \p tok::hashhash at this location is passed by the preprocessor to the
-    // parser to interpret, like any other token. So for dependency scanning
-    // skip it like a normal token not affecting the preprocessor.
-    skipLine(First, End);
-    assert(First <= End);
-    return false;
-  }
-  assert(HashTok.is(tok::hash));
-  (void)HashTok;
-
-  std::optional<StringRef> FoundId = tryLexIdentifierOrSkipLine(First, End);
-  if (!FoundId)
-    return false;
-
-  StringRef Id = *FoundId;
-
-  if (Id == "pragma")
-    return lexPragma(First, End);
-
-  auto Kind = llvm::StringSwitch<DirectiveKind>(Id)
-                  .Case("include", pp_include)
-                  .Case("__include_macros", pp___include_macros)
-                  .Case("define", pp_define)
-                  .Case("undef", pp_undef)
-                  .Case("import", pp_import)
-                  .Case("include_next", pp_include_next)
-                  .Case("if", pp_if)
-                  .Case("ifdef", pp_ifdef)
-                  .Case("ifndef", pp_ifndef)
-                  .Case("elif", pp_elif)
-                  .Case("elifdef", pp_elifdef)
-                  .Case("elifndef", pp_elifndef)
-                  .Case("else", pp_else)
-                  .Case("endif", pp_endif)
-                  .Default(pp_none);
-  if (Kind == pp_none) {
-    skipDirective(Id, First, End);
-    return false;
-  }
-
-  if (Kind == pp_endif)
-    return lexEndif(First, End);
-
-  switch (Kind) {
-  case pp_include:
-  case pp___include_macros:
-  case pp_include_next:
-  case pp_import:
-    // Ignore missing filenames in include or import directives.
-    if (lexIncludeFilename(First, End).is(tok::eod)) {
-      return false;
-    }
-    break;
-  default:
-    break;
-  }
-
-  // Everything else.
-  return lexDefault(Kind, First, End);
-}
-
-static void skipUTF8ByteOrderMark(const char *&First, const char *const End) {
-  if ((End - First) >= 3 && First[0] == '\xef' && First[1] == '\xbb' &&
-      First[2] == '\xbf')
-    First += 3;
-}
-
-bool Scanner::scanImpl(const char *First, const char *const End) {
-  skipUTF8ByteOrderMark(First, End);
-  while (First != End)
-    if (lexPPLine(First, End))
-      return true;
-  return false;
-}
-
-bool Scanner::scan(SmallVectorImpl<Directive> &Directives) {
-  ScanningPreprocessedModuleFile = clang::isPreprocessedModuleFile(Input);
-  bool Error = scanImpl(Input.begin(), Input.end());
-
-  if (!Error) {
-    // Add an EOF on success.
-    if (LastTokenPtr &&
-        (Tokens.empty() || LastTokenPtr > Input.begin() + Tokens.back().Offset))
-      pushDirective(tokens_present_before_eof);
-    pushDirective(pp_eof);
-  }
-
-  ArrayRef<dependency_directives_scan::Token> RemainingTokens = Tokens;
-  for (const DirectiveWithTokens &DirWithToks : DirsWithToks) {
-    assert(RemainingTokens.size() >= DirWithToks.NumTokens);
-    Directives.emplace_back(DirWithToks.Kind,
-                            RemainingTokens.take_front(DirWithToks.NumTokens));
-    RemainingTokens = RemainingTokens.drop_front(DirWithToks.NumTokens);
-  }
-  assert(RemainingTokens.empty());
-
-  return Error;
-}
-
-bool clang::scanSourceForDependencyDirectives(
-    StringRef Input, SmallVectorImpl<dependency_directives_scan::Token> &Tokens,
-    SmallVectorImpl<Directive> &Directives, DiagnosticsEngine *Diags,
-    SourceLocation InputSourceLoc) {
-  return Scanner(Input, Tokens, Diags, InputSourceLoc).scan(Directives);
 }
 
 static void skipUntilMaybeCXX20ModuleDirective(const char *&First,
@@ -1120,7 +647,7 @@ scanFirstCXX20ModuleDirective(StringRef Source) {
     return CXX20ModuleDirectiveKind::None;
 
   llvm::SmallVector<dependency_directives_scan::Token> Tokens;
-  Scanner S(StringRef(First, End - First), Tokens, nullptr, SourceLocation());
+  Scanner S(StringRef(First, End - First), Tokens);
   S.TheLexer.setParsingPreprocessorDirective(true);
   if (S.lexModule(First, End) || S.DirsWithToks.empty())
     return CXX20ModuleDirectiveKind::None;
@@ -1138,17 +665,11 @@ scanFirstCXX20ModuleDirective(StringRef Source) {
   case dependency_directives_scan::cxx_import_decl:
   case dependency_directives_scan::cxx_export_import_decl:
     return CXX20ModuleDirectiveKind::ImportDeclaration;
-  default:
-    llvm_unreachable("unexpected C++20 module directive kind");
   }
+  llvm_unreachable("unexpected C++20 module directive kind");
 }
 
 } // namespace
-
-bool clang::scanInputForCXX20ModulesUsage(StringRef Source) {
-  return scanFirstCXX20ModuleDirective(Source) !=
-         CXX20ModuleDirectiveKind::None;
-}
 
 ModuleUnitKind clang::scanInputForCXX20ModuleUnit(StringRef Source) {
   switch (scanFirstCXX20ModuleDirective(Source)) {
@@ -1172,7 +693,7 @@ bool clang::isPreprocessedModuleFile(StringRef Source) {
     return false;
 
   llvm::SmallVector<dependency_directives_scan::Token> Tokens;
-  Scanner S(StringRef(First, End - First), Tokens, nullptr, SourceLocation());
+  Scanner S(StringRef(First, End - First), Tokens);
   while (First != End) {
     if (*First == '#') {
       ++First;
