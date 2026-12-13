@@ -83,7 +83,7 @@ IdentifierTable::IdentifierTable(const LangOptions &LangOpts,
 // getKeywordStatus. Most should be enabled/disabled, but some might imply
 // 'future' versions, or extensions. Returns 'unknown' unless this is KNOWN to
 // be disabled, and the calling function makes it 'disabled' if no other flag
-// changes it. This is necessary for the KEYNOCXX and KEYNOOPENCL flags.
+// changes it. This is necessary for the KEYNOCXX flag.
 static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
                                             TokenKey Flag) {
   // Flag is a single bit version of TokenKey (that is, not
@@ -120,9 +120,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     return LangOpts.AltiVec ? KS_Enabled : KS_Unknown;
   case KEYBORLAND:
     return LangOpts.Borland ? KS_Extension : KS_Unknown;
-  case KEYOPENCLC:
-    return LangOpts.OpenCL && !LangOpts.OpenCLCPlusPlus ? KS_Enabled
-                                                        : KS_Unknown;
   case WCHARSUPPORT:
     return LangOpts.WChar ? KS_Enabled : KS_Unknown;
   case HALFSUPPORT:
@@ -142,8 +139,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     return LangOpts.Coroutines ? KS_Enabled : KS_Unknown;
   case KEYMODULES:
     return KS_Unknown;
-  case KEYOPENCLCXX:
-    return LangOpts.OpenCLCPlusPlus ? KS_Enabled : KS_Unknown;
   case KEYMSCOMPAT:
     return LangOpts.MSVCCompat ? KS_Enabled : KS_Unknown;
   case KEYCUDA:
@@ -154,7 +149,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     // This is enabled in all non-C++ modes, but might be enabled for other
     // reasons as well.
     return LangOpts.CPlusPlus ? KS_Unknown : KS_Enabled;
-  case KEYNOOPENCL:
   case KEYNOMS18:
     // The disable behavior for this is handled in getKeywordStatus.
     return KS_Unknown;
@@ -173,7 +167,6 @@ KeywordStatus clang::getKeywordStatus(const LangOptions &LangOpts,
   if (Flags == KEYALL) return KS_Enabled;
   // These are tests that need to 'always win', as they are special in that they
   // disable based on certain conditions.
-  if (LangOpts.OpenCL && (Flags & KEYNOOPENCL)) return KS_Disabled;
   if (LangOpts.MSVCCompat && (Flags & KEYNOMS18) &&
       !LangOpts.isCompatibleWithMSVC(LangOptions::MSVC2015))
     return KS_Disabled;

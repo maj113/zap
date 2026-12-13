@@ -2476,9 +2476,7 @@ void VarDecl::setInit(Expr *I) {
 bool VarDecl::mightBeUsableInConstantExpressions(const ASTContext &C) const {
   const LangOptions &Lang = C.getLangOpts();
 
-  // OpenCL permits const integral variables to be used in constant
-  // expressions, like in C++98.
-  if (!Lang.CPlusPlus && !Lang.OpenCL && !Lang.C23)
+  if (!Lang.CPlusPlus && !Lang.C23)
     return false;
 
   // Function parameters are never usable in constant expressions.
@@ -2535,8 +2533,8 @@ bool VarDecl::isUsableInConstantExpressions(const ASTContext &Context) const {
   //   An integral constant-expression can involve only [...] const variables
   //   or static data members of integral or enumeration types initialized with
   //   [integer] constant expressions (dcl.init)
-  if ((Context.getLangOpts().CPlusPlus || Context.getLangOpts().OpenCL) &&
-      !Context.getLangOpts().CPlusPlus11 && !DefVD->hasICEInitializer(Context))
+  if (Context.getLangOpts().CPlusPlus && !Context.getLangOpts().CPlusPlus11 &&
+      !DefVD->hasICEInitializer(Context))
     return false;
   return true;
 }
@@ -2924,33 +2922,6 @@ VarDecl::setInstantiationOfStaticDataMember(VarDecl *VD,
   assert(getASTContext().getTemplateOrSpecializationInfo(this).isNull() &&
          "Previous template or instantiation?");
   getASTContext().setInstantiatedFromStaticDataMember(this, VD, TSK);
-}
-
-void VarDecl::assignAddressSpace(const ASTContext &Ctxt, LangAS AS) {
-  QualType Type = getType();
-  if (Type.hasAddressSpace())
-    return;
-  if (Type->isDependentType())
-    return;
-  if (Type->isSamplerT() || Type->isVoidType())
-    return;
-  assert(isa<ParmVarDecl>(this) || isa<ImplicitParamDecl>(this)
-             ? !Type->isArrayType()
-             : !isa<DecayedType>(Type));
-  Type = Ctxt.getAddrSpaceQualType(Type, AS);
-  // Apply any qualifiers (including address space) from the array type to
-  // the element type. This implements C99 6.7.3p8: "If the specification of
-  // an array type includes any type qualifiers, the element type is so
-  // qualified, not the array type."
-  if (Type->isArrayType())
-    Type = QualType(Ctxt.getAsArrayType(Type), 0);
-  setType(Type);
-}
-
-void VarDecl::deduceParmAddressSpace(const ASTContext &Ctxt) {
-  assert(isa<ParmVarDecl>(this) || isa<ImplicitParamDecl>(this));
-  if (Ctxt.getLangOpts().OpenCL)
-    assignAddressSpace(Ctxt, LangAS::opencl_private);
 }
 
 //===----------------------------------------------------------------------===//
@@ -3688,8 +3659,6 @@ bool FunctionDecl::isExternC() const {
 }
 
 bool FunctionDecl::isInExternCContext() const {
-  if (DeviceKernelAttr::isOpenCLSpelling(getAttr<DeviceKernelAttr>()))
-    return true;
   return getLexicalDeclContext()->isExternCContext();
 }
 
@@ -3861,12 +3830,6 @@ unsigned FunctionDecl::getBuiltinID(bool ConsiderWrapperFunctions) const {
 
   // If this is a static function, it's not a builtin.
   if (!ConsiderWrapperFunctions && getStorageClass() == SC_Static)
-    return 0;
-
-  // OpenCL v1.2 s6.9.f - The library functions defined in
-  // the C99 standard headers are not available.
-  if (Context.getLangOpts().OpenCL &&
-      Context.BuiltinInfo.isPredefinedLibFunction(BuiltinID))
     return 0;
 
   // CUDA does not have device-side standard library. printf and malloc are the
@@ -5699,14 +5662,12 @@ ImplicitParamDecl *ImplicitParamDecl::Create(ASTContext &C, DeclContext *DC,
                                              QualType Type,
                                              ImplicitParamKind ParamKind) {
   auto *Parm = new (C, DC) ImplicitParamDecl(C, DC, IdLoc, Id, Type, ParamKind);
-  Parm->deduceParmAddressSpace(C);
   return Parm;
 }
 
 ImplicitParamDecl *ImplicitParamDecl::Create(ASTContext &C, QualType Type,
                                              ImplicitParamKind ParamKind) {
   auto *Parm = new (C, nullptr) ImplicitParamDecl(C, Type, ParamKind);
-  Parm->deduceParmAddressSpace(C);
   return Parm;
 }
 
@@ -5737,8 +5698,7 @@ FunctionDecl *FunctionDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
 }
 
 bool FunctionDecl::isReferenceableKernel() const {
-  return hasAttr<CUDAGlobalAttr>() ||
-         DeviceKernelAttr::isOpenCLSpelling(getAttr<DeviceKernelAttr>());
+  return hasAttr<CUDAGlobalAttr>();
 }
 
 BlockDecl *BlockDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation L) {

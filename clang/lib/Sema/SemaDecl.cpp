@@ -7094,18 +7094,6 @@ static void SetNestedNameSpecifier(Sema &S, DeclaratorDecl *DD, Declarator &D) {
   DD->setQualifierInfo(SS.getWithLocInContext(S.Context));
 }
 
-void Sema::deduceOpenCLAddressSpace(VarDecl *Var) {
-  LangAS ImplAS = LangAS::opencl_private;
-  // OpenCL C v3.0 s6.7.8 - For OpenCL C 2.0 or with the
-  // __opencl_c_program_scope_global_variables feature, the address space
-  // for a variable at program scope or a static or extern variable inside
-  // a function are inferred to be __global.
-  if (getOpenCLOptions().areProgramScopeVariablesSupported(getLangOpts()) &&
-      Var->hasGlobalStorage())
-    ImplAS = LangAS::opencl_global;
-  Var->assignAddressSpace(Context, ImplAS);
-}
-
 static bool checkWeakAttrCompatibility(Sema &S, const NamedDecl &ND,
                                        const WeakAttr &Attr) {
   const NamedDecl *D = &ND;
@@ -7539,102 +7527,6 @@ static bool isDeclExternC(const Decl *D) {
     return VD->isExternC();
 
   llvm_unreachable("Unknown type of decl!");
-}
-
-/// Returns true if there hasn't been any invalid type diagnosed.
-static bool diagnoseOpenCLTypes(Sema &Se, VarDecl *NewVD) {
-  DeclContext *DC = NewVD->getDeclContext();
-  QualType R = NewVD->getType();
-
-  // OpenCL v2.0 s6.9.b - Image type can only be used as a function argument.
-  // OpenCL v2.0 s6.13.16.1 - Pipe type can only be used as a function
-  // argument.
-  if (R->isImageType() || R->isPipeType()) {
-    Se.Diag(NewVD->getLocation(),
-            diag::err_opencl_type_can_only_be_used_as_function_parameter)
-        << R;
-    NewVD->setInvalidDecl();
-    return false;
-  }
-
-  // OpenCL v1.2 s6.9.r:
-  // The event type cannot be used to declare a program scope variable.
-  // OpenCL v2.0 s6.9.q:
-  // The clk_event_t and reserve_id_t types cannot be declared in program
-  // scope.
-  if (NewVD->hasGlobalStorage() && !NewVD->isStaticLocal()) {
-    if (R->isReserveIDT() || R->isClkEventT() || R->isEventT()) {
-      Se.Diag(NewVD->getLocation(),
-              diag::err_invalid_type_for_program_scope_var)
-          << R;
-      NewVD->setInvalidDecl();
-      return false;
-    }
-  }
-
-  // OpenCL v1.0 s6.8.a.3: Pointers to functions are not allowed.
-  if (!Se.getOpenCLOptions().isAvailableOption("__cl_clang_function_pointers",
-                                               Se.getLangOpts())) {
-    QualType NR = R.getCanonicalType();
-    while (NR->isPointerType() || NR->isMemberFunctionPointerType() ||
-           NR->isReferenceType()) {
-      if (NR->isFunctionPointerType() || NR->isMemberFunctionPointerType() ||
-          NR->isFunctionReferenceType()) {
-        Se.Diag(NewVD->getLocation(), diag::err_opencl_function_pointer)
-            << NR->isReferenceType();
-        NewVD->setInvalidDecl();
-        return false;
-      }
-      NR = NR->getPointeeType();
-    }
-  }
-
-  if (!Se.getOpenCLOptions().isAvailableOption("cl_khr_fp16",
-                                               Se.getLangOpts())) {
-    // OpenCL v1.2 s6.1.1.1: reject declaring variables of the half and
-    // half array type (unless the cl_khr_fp16 extension is enabled).
-    if (Se.Context.getBaseElementType(R)->isHalfType()) {
-      Se.Diag(NewVD->getLocation(), diag::err_opencl_half_declaration) << R;
-      NewVD->setInvalidDecl();
-      return false;
-    }
-  }
-
-  // OpenCL v1.2 s6.9.r:
-  // The event type cannot be used with the __local, __constant and __global
-  // address space qualifiers.
-  if (R->isEventT()) {
-    if (R.getAddressSpace() != LangAS::opencl_private) {
-      Se.Diag(NewVD->getBeginLoc(), diag::err_event_t_addr_space_qual);
-      NewVD->setInvalidDecl();
-      return false;
-    }
-  }
-
-  if (R->isSamplerT()) {
-    // OpenCL v1.2 s6.9.b p4:
-    // The sampler type cannot be used with the __local and __global address
-    // space qualifiers.
-    if (R.getAddressSpace() == LangAS::opencl_local ||
-        R.getAddressSpace() == LangAS::opencl_global) {
-      Se.Diag(NewVD->getLocation(), diag::err_wrong_sampler_addressspace);
-      NewVD->setInvalidDecl();
-    }
-
-    // OpenCL v1.2 s6.12.14.1:
-    // A global sampler must be declared with either the constant address
-    // space qualifier or with the const qualifier.
-    if (DC->isTranslationUnit() &&
-        !(R.getAddressSpace() == LangAS::opencl_constant ||
-          R.isConstQualified())) {
-      Se.Diag(NewVD->getLocation(), diag::err_opencl_nonconst_global_sampler);
-      NewVD->setInvalidDecl();
-    }
-    if (NewVD->isInvalidDecl())
-      return false;
-  }
-
-  return true;
 }
 
 template <typename AttrTy>
@@ -8229,19 +8121,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
         NewTemplate->setModulePrivate();
       for (auto *B : Bindings)
         B->setModulePrivate();
-    }
-  }
-
-  if (getLangOpts().OpenCL) {
-    deduceOpenCLAddressSpace(NewVD);
-
-    DeclSpec::TSCS TSC = D.getDeclSpec().getThreadStorageClassSpec();
-    if (TSC != TSCS_unspecified) {
-      Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
-           diag::err_opencl_unknown_type_specifier)
-          << getLangOpts().getOpenCLVersionString()
-          << DeclSpec::getSpecifierName(TSC) << 1;
-      NewVD->setInvalidDecl();
     }
   }
 
@@ -8963,123 +8842,10 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
   // This includes arrays of objects with address space qualifiers, but not
   // automatic variables that point to other address spaces.
   // ISO/IEC TR 18037 S5.1.2
-  if (!getLangOpts().OpenCL && NewVD->hasLocalStorage() &&
-      T.getAddressSpace() != LangAS::Default) {
+  if (NewVD->hasLocalStorage() && T.getAddressSpace() != LangAS::Default) {
     Diag(NewVD->getLocation(), diag::err_as_qualified_auto_decl) << 0;
     NewVD->setInvalidDecl();
     return;
-  }
-
-  // OpenCL v1.2 s6.8 - The static qualifier is valid only in program
-  // scope.
-  if (getLangOpts().OpenCLVersion == 120 &&
-      !getOpenCLOptions().isAvailableOption("cl_clang_storage_class_specifiers",
-                                            getLangOpts()) &&
-      NewVD->isStaticLocal()) {
-    Diag(NewVD->getLocation(), diag::err_static_function_scope);
-    NewVD->setInvalidDecl();
-    return;
-  }
-
-  if (getLangOpts().OpenCL) {
-    if (!diagnoseOpenCLTypes(*this, NewVD))
-      return;
-
-    // OpenCL v2.0 s6.12.5 - The __block storage type is not supported.
-    if (NewVD->hasAttr<BlocksAttr>()) {
-      Diag(NewVD->getLocation(), diag::err_opencl_block_storage_type);
-      return;
-    }
-
-    if (T->isBlockPointerType()) {
-      // OpenCL v2.0 s6.12.5 - Any block declaration must be const qualified and
-      // can't use 'extern' storage class.
-      if (!T.isConstQualified()) {
-        Diag(NewVD->getLocation(), diag::err_opencl_invalid_block_declaration)
-            << 0 /*const*/;
-        NewVD->setInvalidDecl();
-        return;
-      }
-      if (NewVD->hasExternalStorage()) {
-        Diag(NewVD->getLocation(), diag::err_opencl_extern_block_declaration);
-        NewVD->setInvalidDecl();
-        return;
-      }
-    }
-
-    // FIXME: Adding local AS in C++ for OpenCL might make sense.
-    if (NewVD->isFileVarDecl() || NewVD->isStaticLocal() ||
-        NewVD->hasExternalStorage()) {
-      if (!T->isSamplerT() && !T->isDependentType() &&
-          !(T.getAddressSpace() == LangAS::opencl_constant ||
-            (T.getAddressSpace() == LangAS::opencl_global &&
-             getOpenCLOptions().areProgramScopeVariablesSupported(
-                 getLangOpts())))) {
-        int Scope = NewVD->isStaticLocal() | NewVD->hasExternalStorage() << 1;
-        if (getOpenCLOptions().areProgramScopeVariablesSupported(getLangOpts()))
-          Diag(NewVD->getLocation(), diag::err_opencl_global_invalid_addr_space)
-              << Scope << "global or constant";
-        else
-          Diag(NewVD->getLocation(), diag::err_opencl_global_invalid_addr_space)
-              << Scope << "constant";
-        NewVD->setInvalidDecl();
-        return;
-      }
-    } else {
-      if (T.getAddressSpace() == LangAS::opencl_global) {
-        Diag(NewVD->getLocation(), diag::err_opencl_function_variable)
-            << 1 /*is any function*/ << "global";
-        NewVD->setInvalidDecl();
-        return;
-      }
-      // When this extension is enabled, 'local' variables are permitted in
-      // non-kernel functions and within nested scopes of kernel functions,
-      // bypassing standard OpenCL address space restrictions.
-      bool AllowFunctionScopeLocalVariables =
-          T.getAddressSpace() == LangAS::opencl_local &&
-          getOpenCLOptions().isAvailableOption(
-              "__cl_clang_function_scope_local_variables", getLangOpts());
-      if (AllowFunctionScopeLocalVariables) {
-        // Direct pass: No further diagnostics needed for this specific case.
-      } else if (T.getAddressSpace() == LangAS::opencl_constant ||
-                 T.getAddressSpace() == LangAS::opencl_local) {
-        FunctionDecl *FD = getCurFunctionDecl();
-        // OpenCL v1.1 s6.5.2 and s6.5.3: no local or constant variables
-        // in functions.
-        if (FD && !FD->hasAttr<DeviceKernelAttr>()) {
-          if (T.getAddressSpace() == LangAS::opencl_constant)
-            Diag(NewVD->getLocation(), diag::err_opencl_function_variable)
-                << 0 /*non-kernel only*/ << "constant";
-          else
-            Diag(NewVD->getLocation(), diag::err_opencl_function_variable)
-                << 0 /*non-kernel only*/ << "local";
-          NewVD->setInvalidDecl();
-          return;
-        }
-        // OpenCL v2.0 s6.5.2 and s6.5.3: local and constant variables must be
-        // in the outermost scope of a kernel function.
-        if (FD && FD->hasAttr<DeviceKernelAttr>()) {
-          if (!getCurScope()->isFunctionScope()) {
-            if (T.getAddressSpace() == LangAS::opencl_constant)
-              Diag(NewVD->getLocation(), diag::err_opencl_addrspace_scope)
-                  << "constant";
-            else
-              Diag(NewVD->getLocation(), diag::err_opencl_addrspace_scope)
-                  << "local";
-            NewVD->setInvalidDecl();
-            return;
-          }
-        }
-      } else if (T.getAddressSpace() != LangAS::opencl_private &&
-                 // If we are parsing a template we didn't deduce an addr
-                 // space yet.
-                 T.getAddressSpace() != LangAS::Default) {
-        // Do not allow other address spaces on automatic variable.
-        Diag(NewVD->getLocation(), diag::err_as_qualified_auto_decl) << 1;
-        NewVD->setInvalidDecl();
-        return;
-      }
-    }
   }
 
   if (NewVD->hasLocalStorage() && T.isObjCGCWeak()
@@ -9740,310 +9506,6 @@ static FunctionDecl *CreateNewFunctionDecl(Sema &SemaRef, Declarator &D,
         SemaRef.getCurFPFeatures().isFPConstrained(), isInline,
         true /*HasPrototype*/, ConstexprKind, TrailingRequiresClause);
   }
-}
-
-enum OpenCLParamType {
-  ValidKernelParam,
-  PtrPtrKernelParam,
-  PtrKernelParam,
-  InvalidAddrSpacePtrKernelParam,
-  InvalidKernelParam,
-  RecordKernelParam
-};
-
-static bool isOpenCLSizeDependentType(ASTContext &C, QualType Ty) {
-  // Size dependent types are just typedefs to normal integer types
-  // (e.g. unsigned long), so we cannot distinguish them from other typedefs to
-  // integers other than by their names.
-  StringRef SizeTypeNames[] = {"size_t", "intptr_t", "uintptr_t", "ptrdiff_t"};
-
-  // Remove typedefs one by one until we reach a typedef
-  // for a size dependent type.
-  QualType DesugaredTy = Ty;
-  do {
-    ArrayRef<StringRef> Names(SizeTypeNames);
-    auto Match = llvm::find(Names, DesugaredTy.getUnqualifiedType().getAsString());
-    if (Names.end() != Match)
-      return true;
-
-    Ty = DesugaredTy;
-    DesugaredTy = Ty.getSingleStepDesugaredType(C);
-  } while (DesugaredTy != Ty);
-
-  return false;
-}
-
-static OpenCLParamType getOpenCLKernelParameterType(Sema &S, QualType PT) {
-  if (PT->isDependentType())
-    return InvalidKernelParam;
-
-  if (PT->isPointerOrReferenceType()) {
-    QualType PointeeType = PT->getPointeeType();
-    if (PointeeType.getAddressSpace() == LangAS::opencl_generic ||
-        PointeeType.getAddressSpace() == LangAS::opencl_private ||
-        PointeeType.getAddressSpace() == LangAS::Default)
-      return InvalidAddrSpacePtrKernelParam;
-
-    if (PointeeType->isPointerType()) {
-      // This is a pointer to pointer parameter.
-      // Recursively check inner type.
-      OpenCLParamType ParamKind = getOpenCLKernelParameterType(S, PointeeType);
-      if (ParamKind == InvalidAddrSpacePtrKernelParam ||
-          ParamKind == InvalidKernelParam)
-        return ParamKind;
-
-      // OpenCL v3.0 s6.11.a:
-      // A restriction to pass pointers to pointers only applies to OpenCL C
-      // v1.2 or below.
-      if (S.getLangOpts().getOpenCLCompatibleVersion() > 120)
-        return ValidKernelParam;
-
-      return PtrPtrKernelParam;
-    }
-
-    // C++ for OpenCL v1.0 s2.4:
-    // Moreover the types used in parameters of the kernel functions must be:
-    // Standard layout types for pointer parameters. The same applies to
-    // reference if an implementation supports them in kernel parameters.
-    if (S.getLangOpts().OpenCLCPlusPlus &&
-        !S.getOpenCLOptions().isAvailableOption(
-            "__cl_clang_non_portable_kernel_param_types", S.getLangOpts())) {
-     auto CXXRec = PointeeType.getCanonicalType()->getAsCXXRecordDecl();
-     bool IsStandardLayoutType = true;
-     if (CXXRec) {
-       // If template type is not ODR-used its definition is only available
-       // in the template definition not its instantiation.
-       // FIXME: This logic doesn't work for types that depend on template
-       // parameter (PR58590).
-       if (!CXXRec->hasDefinition())
-         CXXRec = CXXRec->getTemplateInstantiationPattern();
-       if (!CXXRec || !CXXRec->hasDefinition() || !CXXRec->isStandardLayout())
-         IsStandardLayoutType = false;
-     }
-     if (!PointeeType->isAtomicType() && !PointeeType->isVoidType() &&
-        !IsStandardLayoutType)
-      return InvalidKernelParam;
-    }
-
-    // OpenCL v1.2 s6.9.p:
-    // A restriction to pass pointers only applies to OpenCL C v1.2 or below.
-    if (S.getLangOpts().getOpenCLCompatibleVersion() > 120)
-      return ValidKernelParam;
-
-    return PtrKernelParam;
-  }
-
-  // OpenCL v1.2 s6.9.k:
-  // Arguments to kernel functions in a program cannot be declared with the
-  // built-in scalar types bool, half, size_t, ptrdiff_t, intptr_t, and
-  // uintptr_t or a struct and/or union that contain fields declared to be one
-  // of these built-in scalar types.
-  if (isOpenCLSizeDependentType(S.getASTContext(), PT))
-    return InvalidKernelParam;
-
-  if (PT->isImageType())
-    return PtrKernelParam;
-
-  if (PT->isBooleanType() || PT->isEventT() || PT->isReserveIDT())
-    return InvalidKernelParam;
-
-  // OpenCL extension spec v1.2 s9.5:
-  // This extension adds support for half scalar and vector types as built-in
-  // types that can be used for arithmetic operations, conversions etc.
-  if (!S.getOpenCLOptions().isAvailableOption("cl_khr_fp16", S.getLangOpts()) &&
-      PT->isHalfType())
-    return InvalidKernelParam;
-
-  // Look into an array argument to check if it has a forbidden type.
-  if (PT->isArrayType()) {
-    const Type *UnderlyingTy = PT->getPointeeOrArrayElementType();
-    // Call ourself to check an underlying type of an array. Since the
-    // getPointeeOrArrayElementType returns an innermost type which is not an
-    // array, this recursive call only happens once.
-    return getOpenCLKernelParameterType(S, QualType(UnderlyingTy, 0));
-  }
-
-  // C++ for OpenCL v1.0 s2.4:
-  // Moreover the types used in parameters of the kernel functions must be:
-  // Trivial and standard-layout types C++17 [basic.types] (plain old data
-  // types) for parameters passed by value;
-  if (S.getLangOpts().OpenCLCPlusPlus &&
-      !S.getOpenCLOptions().isAvailableOption(
-          "__cl_clang_non_portable_kernel_param_types", S.getLangOpts()) &&
-      !PT->isOpenCLSpecificType() && !PT.isPODType(S.Context))
-    return InvalidKernelParam;
-
-  if (PT->isRecordType())
-    return RecordKernelParam;
-
-  return ValidKernelParam;
-}
-
-static void checkIsValidOpenCLKernelParameter(
-  Sema &S,
-  Declarator &D,
-  ParmVarDecl *Param,
-  llvm::SmallPtrSetImpl<const Type *> &ValidTypes) {
-  QualType PT = Param->getType();
-
-  // Cache the valid types we encounter to avoid rechecking structs that are
-  // used again
-  if (ValidTypes.count(PT.getTypePtr()))
-    return;
-
-  switch (getOpenCLKernelParameterType(S, PT)) {
-  case PtrPtrKernelParam:
-    // OpenCL v3.0 s6.11.a:
-    // A kernel function argument cannot be declared as a pointer to a pointer
-    // type. [...] This restriction only applies to OpenCL C 1.2 or below.
-    S.Diag(Param->getLocation(), diag::err_opencl_ptrptr_kernel_param);
-    D.setInvalidType();
-    return;
-
-  case InvalidAddrSpacePtrKernelParam:
-    // OpenCL v1.0 s6.5:
-    // __kernel function arguments declared to be a pointer of a type can point
-    // to one of the following address spaces only : __global, __local or
-    // __constant.
-    S.Diag(Param->getLocation(), diag::err_kernel_arg_address_space);
-    D.setInvalidType();
-    return;
-
-    // OpenCL v1.2 s6.9.k:
-    // Arguments to kernel functions in a program cannot be declared with the
-    // built-in scalar types bool, half, size_t, ptrdiff_t, intptr_t, and
-    // uintptr_t or a struct and/or union that contain fields declared to be
-    // one of these built-in scalar types.
-
-  case InvalidKernelParam:
-    // OpenCL v1.2 s6.8 n:
-    // A kernel function argument cannot be declared
-    // of event_t type.
-    // Do not diagnose half type since it is diagnosed as invalid argument
-    // type for any function elsewhere.
-    if (!PT->isHalfType()) {
-      S.Diag(Param->getLocation(), diag::err_bad_kernel_param_type) << PT;
-
-      // Explain what typedefs are involved.
-      const TypedefType *Typedef = nullptr;
-      while ((Typedef = PT->getAs<TypedefType>())) {
-        SourceLocation Loc = Typedef->getDecl()->getLocation();
-        // SourceLocation may be invalid for a built-in type.
-        if (Loc.isValid())
-          S.Diag(Loc, diag::note_entity_declared_at) << PT;
-        PT = Typedef->desugar();
-      }
-    }
-
-    D.setInvalidType();
-    return;
-
-  case PtrKernelParam:
-  case ValidKernelParam:
-    ValidTypes.insert(PT.getTypePtr());
-    return;
-
-  case RecordKernelParam:
-    break;
-  }
-
-  // Track nested structs we will inspect
-  SmallVector<const Decl *, 4> VisitStack;
-
-  // Track where we are in the nested structs. Items will migrate from
-  // VisitStack to HistoryStack as we do the DFS for bad field.
-  SmallVector<const FieldDecl *, 4> HistoryStack;
-  HistoryStack.push_back(nullptr);
-
-  // At this point we already handled everything except of a RecordType.
-  assert(PT->isRecordType() && "Unexpected type.");
-  const auto *PD = PT->castAsRecordDecl();
-  VisitStack.push_back(PD);
-  assert(VisitStack.back() && "First decl null?");
-
-  do {
-    const Decl *Next = VisitStack.pop_back_val();
-    if (!Next) {
-      assert(!HistoryStack.empty());
-      // Found a marker, we have gone up a level
-      if (const FieldDecl *Hist = HistoryStack.pop_back_val())
-        ValidTypes.insert(Hist->getType().getTypePtr());
-
-      continue;
-    }
-
-    // Adds everything except the original parameter declaration (which is not a
-    // field itself) to the history stack.
-    const RecordDecl *RD;
-    if (const FieldDecl *Field = dyn_cast<FieldDecl>(Next)) {
-      HistoryStack.push_back(Field);
-
-      QualType FieldTy = Field->getType();
-      // Other field types (known to be valid or invalid) are handled while we
-      // walk around RecordDecl::fields().
-      assert((FieldTy->isArrayType() || FieldTy->isRecordType()) &&
-             "Unexpected type.");
-      const Type *FieldRecTy = FieldTy->getPointeeOrArrayElementType();
-
-      RD = FieldRecTy->castAsRecordDecl();
-    } else {
-      RD = cast<RecordDecl>(Next);
-    }
-
-    // Add a null marker so we know when we've gone back up a level
-    VisitStack.push_back(nullptr);
-
-    for (const auto *FD : RD->fields()) {
-      QualType QT = FD->getType();
-
-      if (ValidTypes.count(QT.getTypePtr()))
-        continue;
-
-      OpenCLParamType ParamType = getOpenCLKernelParameterType(S, QT);
-      if (ParamType == ValidKernelParam)
-        continue;
-
-      if (ParamType == RecordKernelParam) {
-        VisitStack.push_back(FD);
-        continue;
-      }
-
-      // OpenCL v1.2 s6.9.p:
-      // Arguments to kernel functions that are declared to be a struct or union
-      // do not allow OpenCL objects to be passed as elements of the struct or
-      // union. This restriction was lifted in OpenCL v2.0 with the introduction
-      // of SVM.
-      if (ParamType == PtrKernelParam || ParamType == PtrPtrKernelParam ||
-          ParamType == InvalidAddrSpacePtrKernelParam) {
-        S.Diag(Param->getLocation(),
-               diag::err_record_with_pointers_kernel_param)
-          << PT->isUnionType()
-          << PT;
-      } else {
-        S.Diag(Param->getLocation(), diag::err_bad_kernel_param_type) << PT;
-      }
-
-      S.Diag(PD->getLocation(), diag::note_within_field_of_type)
-          << PD->getDeclName();
-
-      // We have an error, now let's go back up through history and show where
-      // the offending field came from
-      for (ArrayRef<const FieldDecl *>::const_iterator
-               I = HistoryStack.begin() + 1,
-               E = HistoryStack.end();
-           I != E; ++I) {
-        const FieldDecl *OuterField = *I;
-        S.Diag(OuterField->getLocation(), diag::note_within_field_of_type)
-          << OuterField->getType();
-      }
-
-      S.Diag(FD->getLocation(), diag::note_illegal_field_declared_here)
-        << QT->isPointerType()
-        << QT;
-      D.setInvalidType();
-      return;
-    }
-  } while (!VisitStack.empty());
 }
 
 /// Find the DeclContext in which a tag is implicitly declared if we see an
@@ -10775,16 +10237,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     return NewFD;
   }
 
-  if (getLangOpts().OpenCL) {
-    // OpenCL v1.1 s6.5: Using an address space qualifier in a function return
-    // type declaration will generate a compilation error.
-    LangAS AddressSpace = NewFD->getReturnType().getAddressSpace();
-    if (AddressSpace != LangAS::Default) {
-      Diag(NewFD->getLocation(), diag::err_return_value_with_address_space);
-      NewFD->setInvalidDecl();
-    }
-  }
-
   if (!getLangOpts().CPlusPlus) {
     // Perform semantic checking on the function declaration.
     if (!NewFD->isInvalidDecl() && NewFD->isMain())
@@ -11203,38 +10655,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   }
 
   MarkUnusedFileScopedDecl(NewFD);
-
-  if (getLangOpts().OpenCL && NewFD->hasAttr<DeviceKernelAttr>()) {
-    // OpenCL v1.2 s6.8 static is invalid for kernel functions.
-    if (SC == SC_Static) {
-      Diag(D.getIdentifierLoc(), diag::err_static_kernel);
-      D.setInvalidType();
-    }
-
-    // OpenCL v1.2, s6.9 -- Kernels can only have return type void.
-    if (!NewFD->getReturnType()->isVoidType()) {
-      SourceRange RTRange = NewFD->getReturnTypeSourceRange();
-      Diag(D.getIdentifierLoc(), diag::err_expected_kernel_void_return_type)
-          << (RTRange.isValid() ? FixItHint::CreateReplacement(RTRange, "void")
-                                : FixItHint());
-      D.setInvalidType();
-    }
-
-    llvm::SmallPtrSet<const Type *, 16> ValidTypes;
-    for (auto *Param : NewFD->parameters())
-      checkIsValidOpenCLKernelParameter(*this, D, Param, ValidTypes);
-
-    if (getLangOpts().OpenCLCPlusPlus) {
-      if (DC->isRecord()) {
-        Diag(D.getIdentifierLoc(), diag::err_method_kernel);
-        D.setInvalidType();
-      }
-      if (FunctionTemplate) {
-        Diag(D.getIdentifierLoc(), diag::err_template_kernel);
-        D.setInvalidType();
-      }
-    }
-  }
 
   if (getLangOpts().CPlusPlus) {
     // Precalculate whether this is a friend function template with a constraint
@@ -12665,13 +12085,6 @@ void Sema::CheckMain(FunctionDecl *FD, const DeclSpec &DS) {
     FD->setConstexprKind(ConstexprSpecKind::Unspecified);
   }
 
-  if (getLangOpts().OpenCL) {
-    Diag(FD->getLocation(), diag::err_opencl_no_main)
-        << FD->hasAttr<DeviceKernelAttr>();
-    FD->setInvalidDecl();
-    return;
-  }
-
   QualType T = FD->getType();
   assert(T->isFunctionType() && "function decl is not of function type");
   const FunctionType* FT = T->castAs<FunctionType>();
@@ -13471,9 +12884,6 @@ bool Sema::DeduceVariableDeclarationType(VarDecl *VDecl, bool DirectInit,
   if (getLangOpts().ObjCAutoRefCount && ObjC().inferObjCARCLifetime(VDecl))
     VDecl->setInvalidDecl();
 
-  if (getLangOpts().OpenCL)
-    deduceOpenCLAddressSpace(VDecl);
-
   // If this is a redeclaration, check that the type we just deduced matches
   // the previously declared type.
   if (VarDecl *Old = VDecl->getPreviousDecl()) {
@@ -14074,14 +13484,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
   if (VDecl->hasLocalStorage())
     setFunctionHasBranchProtectedScope();
 
-  // OpenCL 1.1 6.5.2: "Variables allocated in the __local address space inside
-  // a kernel function cannot be initialized."
-  if (VDecl->getType().getAddressSpace() == LangAS::opencl_local) {
-    Diag(VDecl->getLocation(), diag::err_local_cant_init);
-    VDecl->setInvalidDecl();
-    return;
-  }
-
   // The LoaderUninitialized attribute acts as a definition (of undef).
   if (VDecl->hasAttr<LoaderUninitializedAttr>()) {
     Diag(VDecl->getLocation(), diag::err_loader_uninitialized_cant_init);
@@ -14232,11 +13634,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
     // Don't check the initializer if the declaration is malformed.
     if (VDecl->isInvalidDecl()) {
       // do nothing
-
-    // OpenCL v1.2 s6.5.3: __constant locals must be constant-initialized.
-    // This is true even in C++ for OpenCL.
-    } else if (VDecl->getType().getAddressSpace() == LangAS::opencl_constant) {
-      CheckForConstantInitializer(Init);
 
       // Otherwise, C++ does not restrict the initializer.
     } else if (getLangOpts().CPlusPlus) {
@@ -14510,28 +13907,6 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
       }
     }
 
-    // OpenCL v1.1 s6.5.3: variables declared in the constant address space must
-    // be initialized.
-    if (!Var->isInvalidDecl() &&
-        Var->getType().getAddressSpace() == LangAS::opencl_constant &&
-        Var->getStorageClass() != SC_Extern && !Var->getInit()) {
-      bool HasConstExprDefaultConstructor = false;
-      if (CXXRecordDecl *RD = Var->getType()->getAsCXXRecordDecl()) {
-        for (auto *Ctor : RD->ctors()) {
-          if (Ctor->isConstexpr() && Ctor->getNumParams() == 0 &&
-              Ctor->getMethodQualifiers().getAddressSpace() ==
-                  LangAS::opencl_constant) {
-            HasConstExprDefaultConstructor = true;
-          }
-        }
-      }
-      if (!HasConstExprDefaultConstructor) {
-        Diag(Var->getLocation(), diag::err_opencl_constant_no_init);
-        Var->setInvalidDecl();
-        return;
-      }
-    }
-
     if (!Var->isInvalidDecl() && RealDecl->hasAttr<LoaderUninitializedAttr>()) {
       if (Var->getStorageClass() == SC_Extern) {
         Diag(Var->getLocation(), diag::err_loader_uninitialized_extern_decl)
@@ -14723,12 +14098,6 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
           setFunctionHasBranchProtectedScope();
       }
     }
-    // In OpenCL, we can't initialize objects in the __local address space,
-    // even implicitly, so don't synthesize an implicit initializer.
-    if (getLangOpts().OpenCL &&
-        Var->getType().getAddressSpace() == LangAS::opencl_local)
-      return;
-
     // C++03 [dcl.init]p9:
     //   If no initializer is specified for an object, and the
     //   object is of (possibly cv-qualified) non-POD class type (or
@@ -14886,18 +14255,6 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
   if (var->isInvalidDecl()) return;
 
   CUDA().MaybeAddConstantAttr(var);
-
-  if (getLangOpts().OpenCL) {
-    // OpenCL v2.0 s6.12.5 - Every block variable declaration must have an
-    // initialiser
-    if (var->getTypeSourceInfo()->getType()->isBlockPointerType() &&
-        !var->hasInit()) {
-      Diag(var->getLocation(), diag::err_opencl_invalid_block_declaration)
-          << 1 /*Init*/;
-      var->setInvalidDecl();
-      return;
-    }
-  }
 
   // In Objective-C, don't allow jumps past the implicit initialization of a
   // local retaining variable.
@@ -15794,8 +15151,6 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D,
     Diag(New->getLocation(), diag::err_block_not_allowed_on)
         << diag::NotAllowedBlockVarReason::NonlocalVariable;
 
-  New->deduceParmAddressSpace(Context);
-
   return New;
 }
 
@@ -15885,20 +15240,6 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
     T = Context.getLifetimeQualifiedType(T, lifetime);
   }
 
-  if (getLangOpts().OpenCL) {
-    assert(!isa<DecayedType>(T));
-    if (T->isArrayType() && !T.hasAddressSpace()) {
-      QualType ET = Context.getAsArrayType(T)->getElementType();
-      if (!ET.hasAddressSpace()) {
-        // Add the private address space to the contents of the pointer when a
-        // pointer parameter is declared as an array and not declared.
-        LangAS ImplAS = LangAS::opencl_private;
-        T = Context.getAddrSpaceQualType(T, ImplAS);
-        T = QualType(Context.getAsArrayType(T), 0);
-      }
-    }
-  }
-
   ParmVarDecl *New = ParmVarDecl::Create(Context, DC, StartLoc, NameLoc, Name,
                                          Context.getAdjustedParameterType(T),
                                          TSInfo, SC, nullptr);
@@ -15939,10 +15280,6 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
   // Since all parameters have automatic store duration, they can not have
   // an address space.
   if (T.getAddressSpace() != LangAS::Default &&
-      // OpenCL allows function arguments declared to be an array of a type
-      // to be qualified with an address space.
-      !(getLangOpts().OpenCL &&
-        (T->isArrayType() || T.getAddressSpace() == LangAS::opencl_private)) &&
       // WebAssembly allows reference types as parameters. Funcref in particular
       // lives in a different address space.
       !(T->isFunctionPointerType() &&
@@ -16087,7 +15424,7 @@ ShouldWarnAboutMissingPrototype(const FunctionDecl *FD,
   if (FD->isFunctionTemplateSpecialization())
     return false;
 
-  // Don't warn for OpenCL kernels.
+  // Don't warn for device kernels.
   if (FD->hasAttr<DeviceKernelAttr>())
     return false;
 
@@ -17130,7 +16467,6 @@ NamedDecl *Sema::ImplicitlyDefineFunction(SourceLocation Loc,
   unsigned diag_id;
   if (II.getName().starts_with("__builtin_"))
     diag_id = diag::warn_builtin_unknown;
-  // OpenCL v2.0 s6.9.u - Implicit function declaration is not supported.
   else if (getLangOpts().C99)
     diag_id = diag::ext_implicit_function_decl_c99;
   else
@@ -19303,24 +18639,6 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
     InvalidDecl = true;
   }
 
-  if (LangOpts.OpenCL) {
-    // OpenCL v1.2 s6.9b,r & OpenCL v2.0 s6.12.5 - The following types cannot be
-    // used as structure or union field: image, sampler, event or block types.
-    if (T->isEventT() || T->isImageType() || T->isSamplerT() ||
-        T->isBlockPointerType()) {
-      Diag(Loc, diag::err_opencl_type_struct_or_union_field) << T;
-      Record->setInvalidDecl();
-      InvalidDecl = true;
-    }
-    // OpenCL v1.2 s6.9.c: bitfields are not supported, unless Clang extension
-    // is enabled.
-    if (BitWidth && !getOpenCLOptions().isAvailableOption(
-                        "__cl_clang_bitfields", LangOpts)) {
-      Diag(Loc, diag::err_opencl_bitfields);
-      InvalidDecl = true;
-    }
-  }
-
   // Anonymous bit-fields cannot be cv-qualified (CWG 2229).
   if (!InvalidDecl && getLangOpts().CPlusPlus && !II && BitWidth &&
       T.hasQualifiers()) {
@@ -19593,13 +18911,9 @@ static void ComputeSelectedDestructor(Sema &S, CXXRecordDecl *Record) {
   }
 
   if (Msg) {
-    // OpenCL have got their own thing going with destructors. It's slightly broken,
-    // but we allow it.
-    if (!S.LangOpts.OpenCL) {
-      PartialDiagnostic Diag = S.PDiag(Msg) << Record;
-      OCS.NoteCandidates(PartialDiagnosticAt(Loc, Diag), S, DisplayKind, {});
-      Record->setInvalidDecl();
-    }
+    PartialDiagnostic Diag = S.PDiag(Msg) << Record;
+    OCS.NoteCandidates(PartialDiagnosticAt(Loc, Diag), S, DisplayKind, {});
+    Record->setInvalidDecl();
     // It's a bit hacky: At this point we've raised an error but we want the
     // rest of the compiler to continue somehow working. However almost
     // everything we'll try to do with the class will depend on there being a

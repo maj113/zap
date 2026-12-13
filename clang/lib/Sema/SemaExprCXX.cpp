@@ -653,12 +653,6 @@ ExprResult Sema::BuildCXXTypeId(QualType TypeInfoType,
 ExprResult
 Sema::ActOnCXXTypeid(SourceLocation OpLoc, SourceLocation LParenLoc,
                      bool isType, void *TyOrExpr, SourceLocation RParenLoc) {
-  // typeid is not supported in OpenCL.
-  if (getLangOpts().OpenCLCPlusPlus) {
-    return ExprError(Diag(OpLoc, diag::err_openclcxx_not_supported)
-                     << "typeid");
-  }
-
   // Find the std::type_info type.
   if (!getStdNamespace()) {
     return ExprError(Diag(OpLoc, diag::err_need_header_before_typeid)
@@ -2677,8 +2671,7 @@ bool Sema::CheckAllocatedType(QualType AllocType, SourceLocation Loc,
   else if (AllocType->isVariablyModifiedType())
     return Diag(Loc, diag::err_variably_modified_new_type)
              << AllocType;
-  else if (AllocType.getAddressSpace() != LangAS::Default &&
-           !getLangOpts().OpenCLCPlusPlus)
+  else if (AllocType.getAddressSpace() != LangAS::Default)
     return Diag(Loc, diag::err_address_space_qualified_new)
            << AllocType.getUnqualifiedType()
            << Qualifiers::getAddrSpaceAsString(AllocType.getAddressSpace());
@@ -3109,15 +3102,6 @@ Sema::FindAllocationFunctions(SourceLocation StartLoc, SourceRange Range,
       LookupQualifiedName(R, Context.getTranslationUnitDecl());
     }
 
-    if (getLangOpts().OpenCLCPlusPlus && R.empty()) {
-      if (PlaceArgs.empty()) {
-        Diag(StartLoc, diag::err_openclcxx_not_supported) << "default new";
-      } else {
-        Diag(StartLoc, diag::err_openclcxx_placement_new);
-      }
-      return std::nullopt;
-    }
-
     assert(!R.empty() && "implicitly declared allocation functions not found");
     assert(!R.isAmbiguous() && "global allocation functions are ambiguous");
 
@@ -3455,11 +3439,6 @@ foundCandidate:
 
 void Sema::DeclareGlobalNewDelete() {
   if (GlobalNewDeleteDeclared)
-    return;
-
-  // The implicitly declared new and delete operators
-  // are not supported in OpenCL.
-  if (getLangOpts().OpenCLCPlusPlus)
     return;
 
   // C++ [basic.stc.dynamic.general]p2:
@@ -4166,8 +4145,7 @@ Sema::ActOnCXXDelete(SourceLocation StartLoc, bool UseGlobal,
     QualType Pointee = Type->castAs<PointerType>()->getPointeeType();
     QualType PointeeElem = Context.getBaseElementType(Pointee);
 
-    if (Pointee.getAddressSpace() != LangAS::Default &&
-        !getLangOpts().OpenCLCPlusPlus)
+    if (Pointee.getAddressSpace() != LangAS::Default)
       return Diag(Ex.get()->getBeginLoc(),
                   diag::err_address_space_qualified_delete)
              << Pointee.getUnqualifiedType()
@@ -4261,11 +4239,6 @@ Sema::ActOnCXXDelete(SourceLocation StartLoc, bool UseGlobal,
     }
 
     if (!OperatorDelete) {
-      if (getLangOpts().OpenCLCPlusPlus) {
-        Diag(StartLoc, diag::err_openclcxx_not_supported) << "default delete";
-        return ExprError();
-      }
-
       bool IsComplete = isCompleteType(StartLoc, Pointee);
       bool CanProvideSize =
           IsComplete && (!ArrayForm || UsualArrayDeleteWantsSize ||
@@ -5336,12 +5309,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
     break;
   }
 
-  case ICK_Zero_Event_Conversion:
-  case ICK_Zero_Queue_Conversion:
-    From = ImpCastExprToType(From, ToType,
-                             CK_ZeroToOCLOpaqueType,
-                             From->getValueKind()).get();
-    break;
 
   case ICK_Lvalue_To_Rvalue:
   case ICK_Array_To_Pointer:
@@ -5891,10 +5858,10 @@ QualType Sema::CheckVectorConditionalTypes(ExprResult &Cond, ExprResult &LHS,
     return {};
   }
 
-  // Boolean vectors are permitted outside of OpenCL mode.
+  // Boolean vectors are permitted.
   if (Context.getTypeSize(ResultElementTy) !=
           Context.getTypeSize(CondElementTy) &&
-      (!CondElementTy->isBooleanType() || LangOpts.OpenCL)) {
+      !CondElementTy->isBooleanType()) {
     Diag(QuestionLoc, diag::err_conditional_vector_element_size)
         << CondType << ResultType;
     return {};

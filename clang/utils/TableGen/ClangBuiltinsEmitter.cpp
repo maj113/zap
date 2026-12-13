@@ -154,8 +154,7 @@ struct Builtin {
 class PrototypeParser {
 public:
   PrototypeParser(StringRef Substitution, const Record *Builtin)
-      : Loc(Builtin->getFieldLoc("Prototype")), Substitution(Substitution),
-        EnableOpenCLLong(Builtin->getValueAsBit("EnableOpenCLLong")) {
+      : Loc(Builtin->getFieldLoc("Prototype")), Substitution(Substitution) {
     ParsePrototype(Builtin->getValueAsString("Prototype"));
   }
 
@@ -294,9 +293,6 @@ private:
     } else if (T.consume_back(")")) {
       ParseType(T);
       Type += "&";
-    } else if (EnableOpenCLLong && T.consume_front("long long")) {
-      Type += "O";
-      ParseType(T);
     } else if (T.consume_front("long")) {
       Type += "L";
       ParseType(T);
@@ -400,7 +396,6 @@ private:
 
   SMLoc Loc;
   StringRef Substitution;
-  bool EnableOpenCLLong;
   std::string Type;
 };
 

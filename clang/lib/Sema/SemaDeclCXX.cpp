@@ -12093,7 +12093,6 @@ void Sema::CheckConversionDeclarator(Declarator &D, QualType &R,
       case DeclaratorChunk::BlockPointer:
       case DeclaratorChunk::Reference:
       case DeclaratorChunk::MemberPointer:
-      case DeclaratorChunk::Pipe:
         extendLeft(Before, Chunk.getSourceRange());
         break;
 
@@ -14830,11 +14829,6 @@ void Sema::setupImplicitSpecialMemberType(CXXMethodDecl *SpecialMem,
   // Build an exception specification pointing back at this constructor.
   FunctionProtoType::ExtProtoInfo EPI = getImplicitMethodEPI(*this, SpecialMem);
 
-  LangAS AS = getDefaultCXXMethodAddrSpace();
-  if (AS != LangAS::Default) {
-    EPI.TypeQuals.addAddressSpace(AS);
-  }
-
   auto QT = Context.getFunctionType(ResultTy, Args, EPI);
   SpecialMem->setType(QT);
 
@@ -15783,9 +15777,6 @@ CXXMethodDecl *Sema::DeclareImplicitCopyAssignment(CXXRecordDecl *ClassDecl) {
   QualType ArgType = Context.getTagType(ElaboratedTypeKeyword::None,
                                         /*Qualifier=*/std::nullopt, ClassDecl,
                                         /*OwnsTag=*/false);
-  LangAS AS = getDefaultCXXMethodAddrSpace();
-  if (AS != LangAS::Default)
-    ArgType = Context.getAddrSpaceQualType(ArgType, AS);
   QualType RetType = Context.getLValueReferenceType(ArgType);
   bool Const = ClassDecl->implicitCopyAssignmentHasConstParam();
   if (Const)
@@ -16160,9 +16151,6 @@ CXXMethodDecl *Sema::DeclareImplicitMoveAssignment(CXXRecordDecl *ClassDecl) {
   QualType ArgType = Context.getTagType(ElaboratedTypeKeyword::None,
                                         /*Qualifier=*/std::nullopt, ClassDecl,
                                         /*OwnsTag=*/false);
-  LangAS AS = getDefaultCXXMethodAddrSpace();
-  if (AS != LangAS::Default)
-    ArgType = Context.getAddrSpaceQualType(ArgType, AS);
   QualType RetType = Context.getLValueReferenceType(ArgType);
   ArgType = Context.getRValueReferenceType(ArgType);
 
@@ -16580,9 +16568,6 @@ CXXConstructorDecl *Sema::DeclareImplicitCopyConstructor(
   if (Const)
     ArgType = ArgType.withConst();
 
-  LangAS AS = getDefaultCXXMethodAddrSpace();
-  if (AS != LangAS::Default)
-    ArgType = Context.getAddrSpaceQualType(ArgType, AS);
 
   ArgType = Context.getLValueReferenceType(ArgType);
 
@@ -16725,9 +16710,6 @@ CXXConstructorDecl *Sema::DeclareImplicitMoveConstructor(
                                           /*OwnsTag=*/false);
 
   QualType ArgType = ClassType;
-  LangAS AS = getDefaultCXXMethodAddrSpace();
-  if (AS != LangAS::Default)
-    ArgType = Context.getAddrSpaceQualType(ClassType, AS);
   ArgType = Context.getRValueReferenceType(ArgType);
 
   bool Constexpr = defaultedSpecialMemberIsConstexpr(
@@ -17252,15 +17234,6 @@ CheckOperatorNewDeleteDeclarationScope(Sema &SemaRef,
   return false;
 }
 
-static CanQualType RemoveAddressSpaceFromPtr(Sema &SemaRef,
-                                             const PointerType *PtrTy) {
-  auto &Ctx = SemaRef.Context;
-  Qualifiers PtrQuals = PtrTy->getPointeeType().getQualifiers();
-  PtrQuals.removeAddressSpace();
-  return Ctx.getPointerType(Ctx.getCanonicalType(Ctx.getQualifiedType(
-      PtrTy->getPointeeType().getUnqualifiedType(), PtrQuals)));
-}
-
 enum class AllocationOperatorKind { New, Delete };
 
 static bool IsPotentiallyTypeAwareOperatorNewOrDelete(Sema &SemaRef,
@@ -17306,12 +17279,6 @@ static inline bool CheckOperatorNewDeleteTypes(
     CanQualType ExpectedResultType, CanQualType ExpectedSizeOrAddressParamType,
     unsigned DependentParamTypeDiag, unsigned InvalidParamTypeDiag) {
   auto NormalizeType = [&SemaRef](QualType T) {
-    if (SemaRef.getLangOpts().OpenCLCPlusPlus) {
-      // The operator is valid on any address space for OpenCL.
-      // Drop address space from actual and expected result types.
-      if (const auto PtrTy = T->template getAs<PointerType>())
-        T = RemoveAddressSpaceFromPtr(SemaRef, PtrTy);
-    }
     return SemaRef.Context.getCanonicalType(T);
   };
 

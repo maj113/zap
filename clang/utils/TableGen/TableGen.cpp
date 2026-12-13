@@ -67,8 +67,6 @@ enum ActionType {
   GenClangCommentHTMLNamedCharacterReferences,
   GenClangCommentCommandInfo,
   GenClangCommentCommandList,
-  GenClangOpenCLBuiltins,
-  GenClangOpenCLBuiltinHeader,
   GenCXX11AttributeInfo,
   GenAttributeSpellingList,
   GenArmNeon,
@@ -204,11 +202,6 @@ cl::opt<ActionType> Action(
         clEnumValN(GenClangCommentCommandList, "gen-clang-comment-command-list",
                    "Generate list of commands that are used in "
                    "documentation comments"),
-        clEnumValN(GenClangOpenCLBuiltins, "gen-clang-opencl-builtins",
-                   "Generate OpenCL builtin declaration handlers"),
-        clEnumValN(GenClangOpenCLBuiltinHeader,
-                   "gen-clang-opencl-builtin-header",
-                   "Generate OpenCL builtin header"),
         clEnumValN(GenCXX11AttributeInfo, "gen-cxx11-attribute-info",
                    "Generate CXX11 attributes info"),
         clEnumValN(GenAttributeSpellingList, "gen-attribute-spelling-list",
@@ -397,12 +390,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenClangCommentCommandList:
     EmitClangCommentCommandList(Records, OS);
-    break;
-  case GenClangOpenCLBuiltins:
-    EmitClangOpenCLBuiltins(Records, OS);
-    break;
-  case GenClangOpenCLBuiltinHeader:
-    EmitClangOpenCLBuiltinHeader(Records, OS);
     break;
   case GenArmNeon:
     EmitNeon(Records, OS);

@@ -132,13 +132,6 @@ static bool isConvertibleOpenCLSYCLAddressSpace(LangAS To, LangAS From) {
 bool Qualifiers::isTargetAddressSpaceSupersetOf(LangAS A, LangAS B,
                                                 const ASTContext &Ctx) {
 
-  // In OpenCL C v2.0 s6.5.5: every address space except for __constant can be
-  // used as __generic. When targeting the OpenCL execution environment this is
-  // handled by isConvertibleOpenCLSYCLAddressSpace below.
-  if (Ctx.getLangOpts().OpenCL && A == LangAS::opencl_generic &&
-      B != LangAS::opencl_constant)
-    return true;
-
   // __global is a superset of the global_device and global_host address
   // spaces, which distinguish global pointers allocated on the host from those
   // allocated on the device.
@@ -254,7 +247,7 @@ bool QualType::isConstant(QualType T, const ASTContext &Ctx) {
   if (const ArrayType *AT = Ctx.getAsArrayType(T))
     return AT->getElementType().isConstant(Ctx);
 
-  return T.getAddressSpace() == LangAS::opencl_constant;
+  return false;
 }
 
 std::optional<QualType::NonConstantStorageReason>
@@ -3729,20 +3722,6 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
     return "Class";
   case ObjCSel:
     return "SEL";
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case Id:                                                                     \
-    return "__" #Access " " #ImgType "_t";
-#include "clang/Basic/OpenCLImageTypes.def"
-  case OCLSampler:
-    return "sampler_t";
-  case OCLEvent:
-    return "event_t";
-  case OCLClkEvent:
-    return "clk_event_t";
-  case OCLQueue:
-    return "queue_t";
-  case OCLReserveID:
-    return "reserve_id_t";
   case IncompleteMatrixIdx:
     return "<incomplete matrix index type>";
   case ArraySection:
@@ -3751,10 +3730,6 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
     return "<OpenMP array shaping type>";
   case OMPIterator:
     return "<OpenMP iterator type>";
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext)                                      \
-  case Id:                                                                     \
-    return #ExtType;
-#include "clang/Basic/OpenCLExtensionTypes.def"
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
   case Id:                                                                     \
     return #Name;
@@ -5146,8 +5121,6 @@ static CachedProperties computeCachedProperties(const Type *T) {
     return Cache::get(cast<ObjCObjectPointerType>(T)->getPointeeType());
   case Type::Atomic:
     return Cache::get(cast<AtomicType>(T)->getValueType());
-  case Type::Pipe:
-    return Cache::get(cast<PipeType>(T)->getElementType());
   case Type::OverflowBehavior:
     return Cache::get(cast<OverflowBehaviorType>(T)->getUnderlyingType());
   }
@@ -5243,8 +5216,6 @@ LinkageInfo LinkageComputer::computeTypeLinkageInfo(const Type *T) {
         cast<ObjCObjectPointerType>(T)->getPointeeType());
   case Type::Atomic:
     return computeTypeLinkageInfo(cast<AtomicType>(T)->getValueType());
-  case Type::Pipe:
-    return computeTypeLinkageInfo(cast<PipeType>(T)->getElementType());
   case Type::OverflowBehavior:
     return computeTypeLinkageInfo(
         cast<OverflowBehaviorType>(T)->getUnderlyingType());
@@ -5359,16 +5330,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
     case BuiltinType::ObjCId:
     case BuiltinType::ObjCClass:
     case BuiltinType::ObjCSel:
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
-    case BuiltinType::OCLSampler:
-    case BuiltinType::OCLEvent:
-    case BuiltinType::OCLClkEvent:
-    case BuiltinType::OCLQueue:
-    case BuiltinType::OCLReserveID:
 #define SVE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
 #define PPC_VECTOR_TYPE(Name, Id, Size) case BuiltinType::Id:
@@ -5431,7 +5392,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::ObjCObject:
   case Type::ObjCInterface:
   case Type::Atomic:
-  case Type::Pipe:
   case Type::BitInt:
   case Type::DependentBitInt:
   case Type::ArrayParameter:

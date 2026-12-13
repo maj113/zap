@@ -522,13 +522,6 @@ CodeGenTypes::arrangeFunctionDeclaration(const GlobalDecl GD) {
   assert(isa<FunctionType>(FTy));
   setCUDAKernelCallingConvention(FTy, CGM, FD);
 
-  if (DeviceKernelAttr::isOpenCLSpelling(FD->getAttr<DeviceKernelAttr>()) &&
-      GD.getKernelReferenceKind() == KernelReferenceKind::Stub) {
-    const FunctionType *FT = FTy->getAs<FunctionType>();
-    CGM.getTargetCodeGenInfo().setOCLKernelStubCallingConvention(FT);
-    FTy = FT->getCanonicalTypeUnqualified();
-  }
-
   // When declaring a function without a prototype, always use a
   // non-variadic type.
   if (CanQual<FunctionNoProtoType> noProto = FTy.getAs<FunctionNoProtoType>()) {
@@ -2329,9 +2322,6 @@ static void getTrivialDefaultFunctionAttributes(
                                  CodeGenOpts.getFramePointer()));
     }
 
-    if (CodeGenOpts.LessPreciseFPMAD)
-      FuncAttrs.addAttribute("less-precise-fpmad", "true");
-
     if (CodeGenOpts.NullPointerIsValid)
       FuncAttrs.addAttribute(llvm::Attribute::NullPointerIsValid);
 
@@ -2400,7 +2390,7 @@ static void getTrivialDefaultFunctionAttributes(
   }
 
   if (LangOpts.assumeFunctionsAreConvergent()) {
-    // Conservatively, mark all functions and calls in CUDA and OpenCL as
+    // Conservatively, mark all functions and calls in CUDA as
     // convergent (meaning, they may call an intrinsically convergent op, such
     // as __syncthreads() / barrier(), and so can't have certain optimizations
     // applied around them).  LLVM will remove this attribute where it safely
@@ -2410,7 +2400,7 @@ static void getTrivialDefaultFunctionAttributes(
 
   // TODO: NoUnwind attribute should be added for other GPU modes HIP,
   // OpenMP offload. AFAIK, neither of them support exceptions in device code.
-  if ((LangOpts.CUDA && LangOpts.CUDAIsDevice) || LangOpts.OpenCL) {
+  if (LangOpts.CUDA && LangOpts.CUDAIsDevice) {
     FuncAttrs.addAttribute(llvm::Attribute::NoUnwind);
   }
 
@@ -2828,11 +2818,8 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
                                  NumElemsParam);
     }
 
-    // OpenCL v2.0 Work groups may be whether uniform or not.
-    // '-cl-uniform-work-group-size' compile option gets a hint
-    // to the compiler that the global work-size be a multiple of
-    // the work-group size specified to clEnqueueNDRangeKernel
-    // (i.e. work groups are uniform).
+    // '-foffload-uniform-block' tells the compiler that the global work-size
+    // is a multiple of the work-group size (i.e. work groups are uniform).
     if (getLangOpts().OffloadUniformBlock)
       FuncAttrs.addAttribute("uniform-work-group-size");
 
@@ -3241,22 +3228,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
           !CodeGenOpts.NullPointerIsValid)
         Attrs.addAttribute(llvm::Attribute::NonNull);
       if (PTy->isObjectType()) {
-        llvm::Align Alignment =
-            getNaturalPointeeTypeAlignment(ParamType).getAsAlign();
-        Attrs.addAlignmentAttr(Alignment);
-      }
-    }
-
-    // From OpenCL spec v3.0.10 section 6.3.5 Alignment of Types:
-    // > For arguments to a __kernel function declared to be a pointer to a
-    // > data type, the OpenCL compiler can assume that the pointee is always
-    // > appropriately aligned as required by the data type.
-    if (TargetDecl &&
-        DeviceKernelAttr::isOpenCLSpelling(
-            TargetDecl->getAttr<DeviceKernelAttr>()) &&
-        ParamType->isPointerType()) {
-      QualType PTy = ParamType->getPointeeType();
-      if (!PTy->isIncompleteType() && PTy->isConstantSizeType()) {
         llvm::Align Alignment =
             getNaturalPointeeTypeAlignment(ParamType).getAsAlign();
         Attrs.addAlignmentAttr(Alignment);

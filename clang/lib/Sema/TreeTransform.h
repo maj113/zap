@@ -1284,10 +1284,6 @@ public:
   /// Subclasses may override this routine to provide different behavior.
   QualType RebuildAtomicType(QualType ValueType, SourceLocation KWLoc);
 
-  /// Build a new pipe type given its value type.
-  QualType RebuildPipeType(QualType ValueType, SourceLocation KWLoc,
-                           bool isReadPipe);
-
   /// Build a bit-precise int given its value type.
   QualType RebuildBitIntType(bool IsUnsigned, unsigned NumBits,
                              SourceLocation Loc);
@@ -3317,9 +3313,6 @@ public:
                                                    RAngleLoc, LParenLoc,
                                                    SubExpr, RParenLoc);
 
-    case Stmt::CXXAddrspaceCastExprClass:
-      return getDerived().RebuildCXXAddrspaceCastExpr(
-          OpLoc, LAngleLoc, TInfo, RAngleLoc, LParenLoc, SubExpr, RParenLoc);
 
     default:
       llvm_unreachable("Invalid C++ named cast");
@@ -3392,16 +3385,6 @@ public:
                                        TInfo, SubExpr,
                                        SourceRange(LAngleLoc, RAngleLoc),
                                        SourceRange(LParenLoc, RParenLoc));
-  }
-
-  ExprResult
-  RebuildCXXAddrspaceCastExpr(SourceLocation OpLoc, SourceLocation LAngleLoc,
-                              TypeSourceInfo *TInfo, SourceLocation RAngleLoc,
-                              SourceLocation LParenLoc, Expr *SubExpr,
-                              SourceLocation RParenLoc) {
-    return getSema().BuildCXXNamedCast(
-        OpLoc, tok::kw_addrspace_cast, TInfo, SubExpr,
-        SourceRange(LAngleLoc, RAngleLoc), SourceRange(LParenLoc, RParenLoc));
   }
 
   /// Build a new C++ functional-style cast expression.
@@ -7351,28 +7334,6 @@ QualType TreeTransform<Derived>::TransformAtomicType(TypeLocBuilder &TLB,
   NewTL.setKWLoc(TL.getKWLoc());
   NewTL.setLParenLoc(TL.getLParenLoc());
   NewTL.setRParenLoc(TL.getRParenLoc());
-
-  return Result;
-}
-
-template <typename Derived>
-QualType TreeTransform<Derived>::TransformPipeType(TypeLocBuilder &TLB,
-                                                   PipeTypeLoc TL) {
-  QualType ValueType = getDerived().TransformType(TLB, TL.getValueLoc());
-  if (ValueType.isNull())
-    return QualType();
-
-  QualType Result = TL.getType();
-  if (getDerived().AlwaysRebuild() || ValueType != TL.getValueLoc().getType()) {
-    const PipeType *PT = Result->castAs<PipeType>();
-    bool isReadPipe = PT->isReadOnly();
-    Result = getDerived().RebuildPipeType(ValueType, TL.getKWLoc(), isReadPipe);
-    if (Result.isNull())
-      return QualType();
-  }
-
-  PipeTypeLoc NewTL = TLB.push<PipeTypeLoc>(Result);
-  NewTL.setKWLoc(TL.getKWLoc());
 
   return Result;
 }
@@ -13582,12 +13543,6 @@ TreeTransform<Derived>::TransformCXXConstCastExpr(CXXConstCastExpr *E) {
 
 template<typename Derived>
 ExprResult
-TreeTransform<Derived>::TransformCXXAddrspaceCastExpr(CXXAddrspaceCastExpr *E) {
-  return getDerived().TransformCXXNamedCastExpr(E);
-}
-
-template<typename Derived>
-ExprResult
 TreeTransform<Derived>::TransformCXXFunctionalCastExpr(
                                                      CXXFunctionalCastExpr *E) {
   TypeSourceInfo *Type =
@@ -16512,19 +16467,6 @@ TreeTransform<Derived>::TransformBlockExpr(BlockExpr *E) {
 
 template<typename Derived>
 ExprResult
-TreeTransform<Derived>::TransformAsTypeExpr(AsTypeExpr *E) {
-  ExprResult SrcExpr = getDerived().TransformExpr(E->getSrcExpr());
-  if (SrcExpr.isInvalid())
-    return ExprError();
-
-  QualType Type = getDerived().TransformType(E->getType());
-
-  return SemaRef.BuildAsTypeExpr(SrcExpr.get(), Type, E->getBuiltinLoc(),
-                                 E->getRParenLoc());
-}
-
-template<typename Derived>
-ExprResult
 TreeTransform<Derived>::TransformAtomicExpr(AtomicExpr *E) {
   bool ArgumentChanged = false;
   SmallVector<Expr*, 8> SubExprs;
@@ -16859,14 +16801,6 @@ template<typename Derived>
 QualType TreeTransform<Derived>::RebuildAtomicType(QualType ValueType,
                                                    SourceLocation KWLoc) {
   return SemaRef.BuildAtomicType(ValueType, KWLoc);
-}
-
-template<typename Derived>
-QualType TreeTransform<Derived>::RebuildPipeType(QualType ValueType,
-                                                 SourceLocation KWLoc,
-                                                 bool isReadPipe) {
-  return isReadPipe ? SemaRef.BuildReadPipeType(ValueType, KWLoc)
-                    : SemaRef.BuildWritePipeType(ValueType, KWLoc);
 }
 
 template <typename Derived>

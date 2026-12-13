@@ -2592,7 +2592,7 @@ public:
 
 /// UnaryExprOrTypeTraitExpr - expression with either a type or (unevaluated)
 /// expression operand.  Used for sizeof/alignof (C99 6.5.3.4) and
-/// vec_step (OpenCL 1.1 6.11.12).
+/// vec_step (AltiVec).
 class UnaryExprOrTypeTraitExpr : public Expr {
   union {
     TypeSourceInfo *Ty;
@@ -6621,50 +6621,6 @@ struct BlockVarCopyInit {
   llvm::PointerIntPair<Expr *, 1, bool> ExprAndFlag;
 };
 
-/// AsTypeExpr - Clang builtin function __builtin_astype [OpenCL 6.2.4.2]
-/// This AST node provides support for reinterpreting a type to another
-/// type of the same size.
-class AsTypeExpr : public Expr {
-private:
-  Stmt *SrcExpr;
-  SourceLocation BuiltinLoc, RParenLoc;
-
-  friend class ASTReader;
-  friend class ASTStmtReader;
-  explicit AsTypeExpr(EmptyShell Empty) : Expr(AsTypeExprClass, Empty) {}
-
-public:
-  AsTypeExpr(Expr *SrcExpr, QualType DstType, ExprValueKind VK,
-             ExprObjectKind OK, SourceLocation BuiltinLoc,
-             SourceLocation RParenLoc)
-      : Expr(AsTypeExprClass, DstType, VK, OK), SrcExpr(SrcExpr),
-        BuiltinLoc(BuiltinLoc), RParenLoc(RParenLoc) {
-    setDependence(computeDependence(this));
-  }
-
-  /// getSrcExpr - Return the Expr to be converted.
-  Expr *getSrcExpr() const { return cast<Expr>(SrcExpr); }
-
-  /// getBuiltinLoc - Return the location of the __builtin_astype token.
-  SourceLocation getBuiltinLoc() const { return BuiltinLoc; }
-
-  /// getRParenLoc - Return the location of final right parenthesis.
-  SourceLocation getRParenLoc() const { return RParenLoc; }
-
-  SourceLocation getBeginLoc() const LLVM_READONLY { return BuiltinLoc; }
-  SourceLocation getEndLoc() const LLVM_READONLY { return RParenLoc; }
-
-  static bool classof(const Stmt *T) {
-    return T->getStmtClass() == AsTypeExprClass;
-  }
-
-  // Iterators
-  child_range children() { return child_range(&SrcExpr, &SrcExpr+1); }
-  const_child_range children() const {
-    return const_child_range(&SrcExpr, &SrcExpr + 1);
-  }
-};
-
 /// PseudoObjectExpr - An expression which accesses a pseudo-object
 /// l-value.  A pseudo-object is an abstract object, accesses to which
 /// are translated to calls.  The pseudo-object expression has a
@@ -6814,8 +6770,7 @@ public:
 
 /// AtomicExpr - Variadic atomic builtins: __atomic_exchange, __atomic_fetch_*,
 /// __atomic_load, __atomic_store, and __atomic_compare_exchange_*, for the
-/// similarly-named C++11 instructions, and __c11 variants for <stdatomic.h>,
-/// and corresponding __opencl_atomic_* for OpenCL 2.0.
+/// similarly-named C++11 instructions, and __c11 variants for <stdatomic.h>.
 /// All of these instructions take one primary pointer, at least one memory
 /// order. The instructions for which getScopeModel returns non-null value
 /// take one sync scope.
@@ -6861,7 +6816,7 @@ public:
     return cast<Expr>(SubExprs[NumSubExprs - 1]);
   }
   Expr *getVal1() const {
-    if (Op == AO__c11_atomic_init || Op == AO__opencl_atomic_init)
+    if (Op == AO__c11_atomic_init)
       return cast<Expr>(SubExprs[ORDER]);
     assert(NumSubExprs > VAL1);
     return cast<Expr>(SubExprs[VAL1]);
@@ -6907,8 +6862,6 @@ public:
     return getOp() == AO__c11_atomic_compare_exchange_strong ||
            getOp() == AO__c11_atomic_compare_exchange_weak ||
            getOp() == AO__hip_atomic_compare_exchange_strong ||
-           getOp() == AO__opencl_atomic_compare_exchange_strong ||
-           getOp() == AO__opencl_atomic_compare_exchange_weak ||
            getOp() == AO__hip_atomic_compare_exchange_weak ||
            getOp() == AO__atomic_compare_exchange ||
            getOp() == AO__atomic_compare_exchange_n ||
@@ -6921,7 +6874,6 @@ public:
     case AO__atomic_load_n:
     case AO__scoped_atomic_load_n:
     case AO__c11_atomic_load:
-    case AO__opencl_atomic_load:
     case AO__hip_atomic_load:
     case AO__atomic_test_and_set:
     case AO__atomic_clear:
@@ -6929,11 +6881,6 @@ public:
     default:
       return true;
     }
-  }
-
-  bool isOpenCL() const {
-    return getOp() >= AO__opencl_atomic_compare_exchange_strong &&
-           getOp() <= AO__opencl_atomic_store;
   }
 
   bool isHIP() const {
@@ -6944,7 +6891,7 @@ public:
   /// Return true if atomics operations targeting allocations in private memory
   /// are undefined.
   bool threadPrivateMemoryAtomicsAreUndefined() const {
-    return isOpenCL() || isHIP();
+    return isHIP();
   }
 
   SourceLocation getBuiltinLoc() const { return BuiltinLoc; }
@@ -6970,9 +6917,6 @@ public:
   ///   scope operand.
   static std::unique_ptr<AtomicScopeModel> getScopeModel(AtomicOp Op) {
     // FIXME: Allow grouping of builtins to be able to only check >= and <=
-    if (Op >= AO__opencl_atomic_compare_exchange_strong &&
-        Op <= AO__opencl_atomic_store && Op != AO__opencl_atomic_init)
-      return AtomicScopeModel::create(AtomicScopeModelKind::OpenCL);
     if (Op >= AO__hip_atomic_compare_exchange_strong &&
         Op <= AO__hip_atomic_store)
       return AtomicScopeModel::create(AtomicScopeModelKind::HIP);

@@ -262,7 +262,6 @@ TypeEvaluationKind CodeGenFunction::getEvaluationKind(QualType type) {
     case Type::FunctionNoProto:
     case Type::Enum:
     case Type::ObjCObjectPointer:
-    case Type::Pipe:
     case Type::BitInt:
     case Type::OverflowBehavior:
       return TEK_Scalar;
@@ -579,57 +578,7 @@ void CodeGenFunction::EmitKernelMetadata(const FunctionDecl *FD,
   if (!FD->hasAttr<DeviceKernelAttr>() && !FD->hasAttr<CUDAGlobalAttr>())
     return;
 
-  llvm::LLVMContext &Context = getLLVMContext();
-
-  CGM.GenKernelArgMetadata(Fn, FD, this);
-
-  if (!getLangOpts().OpenCL)
-    return;
-
-  if (const VecTypeHintAttr *A = FD->getAttr<VecTypeHintAttr>()) {
-    QualType HintQTy = A->getTypeHint();
-    const ExtVectorType *HintEltQTy = HintQTy->getAs<ExtVectorType>();
-    bool IsSignedInteger =
-        HintQTy->isSignedIntegerType() ||
-        (HintEltQTy && HintEltQTy->getElementType()->isSignedIntegerType());
-    llvm::Metadata *AttrMDArgs[] = {
-        llvm::ConstantAsMetadata::get(llvm::PoisonValue::get(
-            CGM.getTypes().ConvertType(A->getTypeHint()))),
-        llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
-            llvm::IntegerType::get(Context, 32),
-            llvm::APInt(32, (uint64_t)(IsSignedInteger ? 1 : 0))))};
-    Fn->setMetadata("vec_type_hint", llvm::MDNode::get(Context, AttrMDArgs));
-  }
-
-  if (const WorkGroupSizeHintAttr *A = FD->getAttr<WorkGroupSizeHintAttr>()) {
-    auto Eval = [&](Expr *E) {
-      return E->EvaluateKnownConstInt(FD->getASTContext()).getExtValue();
-    };
-    llvm::Metadata *AttrMDArgs[] = {
-        llvm::ConstantAsMetadata::get(Builder.getInt32(Eval(A->getXDim()))),
-        llvm::ConstantAsMetadata::get(Builder.getInt32(Eval(A->getYDim()))),
-        llvm::ConstantAsMetadata::get(Builder.getInt32(Eval(A->getZDim())))};
-    Fn->setMetadata("work_group_size_hint", llvm::MDNode::get(Context, AttrMDArgs));
-  }
-
-  if (const ReqdWorkGroupSizeAttr *A = FD->getAttr<ReqdWorkGroupSizeAttr>()) {
-    auto Eval = [&](Expr *E) {
-      return E->EvaluateKnownConstInt(FD->getASTContext()).getExtValue();
-    };
-    llvm::Metadata *AttrMDArgs[] = {
-        llvm::ConstantAsMetadata::get(Builder.getInt32(Eval(A->getXDim()))),
-        llvm::ConstantAsMetadata::get(Builder.getInt32(Eval(A->getYDim()))),
-        llvm::ConstantAsMetadata::get(Builder.getInt32(Eval(A->getZDim())))};
-    Fn->setMetadata("reqd_work_group_size", llvm::MDNode::get(Context, AttrMDArgs));
-  }
-
-  if (const OpenCLIntelReqdSubGroupSizeAttr *A =
-          FD->getAttr<OpenCLIntelReqdSubGroupSizeAttr>()) {
-    llvm::Metadata *AttrMDArgs[] = {
-        llvm::ConstantAsMetadata::get(Builder.getInt32(A->getSubGroupSize()))};
-    Fn->setMetadata("intel_reqd_sub_group_size",
-                    llvm::MDNode::get(Context, AttrMDArgs));
-  }
+  CGM.GenKernelArgMetadata(Fn, FD);
 }
 
 /// Determine whether the function F ends with a return stmt.
@@ -913,16 +862,10 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
       Fn->addFnAttr(llvm::Attribute::FnRetThunkExtern);
   }
 
-  if (FD && (getLangOpts().OpenCL ||
-             ((getLangOpts().HIP || getLangOpts().OffloadViaLLVM) &&
-              getLangOpts().CUDAIsDevice))) {
+  if (FD && (getLangOpts().HIP || getLangOpts().OffloadViaLLVM) &&
+      getLangOpts().CUDAIsDevice) {
     // Add metadata for a kernel function.
     EmitKernelMetadata(FD, Fn);
-  }
-
-  if (FD && FD->hasAttr<ClspvLibclcBuiltinAttr>()) {
-    Fn->setMetadata("clspv_libclc_builtin",
-                    llvm::MDNode::get(getLLVMContext(), {}));
   }
 
   // If we are checking function types, emit a function type signature as
@@ -957,11 +900,8 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   // If we're in C++ mode and the function name is "main", it is guaranteed
   // to be norecurse by the standard (3.6.1.3 "The function main shall not be
   // used within a program").
-  //
-  // OpenCL C 2.0 v2.2-11 s6.9.i:
-  //     Recursion is not supported.
   if (FD &&
-      ((getLangOpts().CPlusPlus && FD->isMain()) || getLangOpts().OpenCL ||
+      ((getLangOpts().CPlusPlus && FD->isMain()) ||
        (getLangOpts().CUDA && FD->hasAttr<CUDAGlobalAttr>())))
     Fn->addFnAttr(llvm::Attribute::NoRecurse);
 
@@ -1475,27 +1415,6 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
     // Implicit copy-assignment gets the same special treatment as implicit
     // copy-constructors.
     emitImplicitAssignmentOperatorBody(Args);
-  } else if (DeviceKernelAttr::isOpenCLSpelling(
-                 FD->getAttr<DeviceKernelAttr>()) &&
-             GD.getKernelReferenceKind() == KernelReferenceKind::Kernel) {
-    CallArgList CallArgs;
-    for (unsigned i = 0; i < Args.size(); ++i) {
-      Address ArgAddr = GetAddrOfLocalVar(Args[i]);
-      QualType ArgQualType = Args[i]->getType();
-      RValue ArgRValue = convertTempToRValue(ArgAddr, ArgQualType, Loc);
-      CallArgs.add(ArgRValue, ArgQualType);
-    }
-    GlobalDecl GDStub = GlobalDecl(FD, KernelReferenceKind::Stub);
-    const FunctionType *FT = cast<FunctionType>(FD->getType());
-    CGM.getTargetCodeGenInfo().setOCLKernelStubCallingConvention(FT);
-    const CGFunctionInfo &FnInfo = CGM.getTypes().arrangeFreeFunctionCall(
-        CallArgs, FT, /*ChainCall=*/false, getCurrentFunctionDecl());
-    llvm::FunctionType *FTy = CGM.getTypes().GetFunctionType(FnInfo);
-    llvm::Constant *GDStubFunctionPointer =
-        CGM.getRawFunctionPointer(GDStub, FTy);
-    CGCallee GDStubCallee = CGCallee::forDirect(GDStubFunctionPointer, GDStub);
-    EmitCall(FnInfo, GDStubCallee, ReturnValueSlot(), CallArgs, nullptr, false,
-             Loc);
   } else if (Body) {
     EmitFunctionBody(Body);
   } else
@@ -2503,9 +2422,6 @@ void CodeGenFunction::EmitVariablyModifiedType(QualType type) {
       type = cast<AtomicType>(ty)->getValueType();
       break;
 
-    case Type::Pipe:
-      type = cast<PipeType>(ty)->getElementType();
-      break;
     }
   } while (type->isVariablyModifiedType());
 }

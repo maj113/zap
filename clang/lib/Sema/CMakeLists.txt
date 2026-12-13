@@ -7,11 +7,6 @@ set(LLVM_LINK_COMPONENTS
   TargetParser
   )
 
-clang_tablegen(OpenCLBuiltins.inc -gen-clang-opencl-builtins
-  SOURCE OpenCLBuiltins.td
-  TARGET ClangOpenCLBuiltinsImpl
-  )
-
 add_clang_library(clangSema
   AnalysisBasedWarnings.cpp
   CheckExprLifetime.cpp
@@ -59,7 +54,6 @@ add_clang_library(clangSema
   SemaModule.cpp
   SemaObjC.cpp
   SemaObjCProperty.cpp
-  SemaOpenCL.cpp
   SemaOpenMP.cpp
   SemaOverload.cpp
   SemaProxy.cpp
@@ -80,7 +74,6 @@ add_clang_library(clangSema
   TypeLocBuilder.cpp
 
   DEPENDS
-  ClangOpenCLBuiltinsImpl
   omp_gen
   ClangDriverOptions
   # SemaARM.cpp includes AArch64TargetParser.h, which includes generated

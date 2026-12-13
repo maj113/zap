@@ -19,31 +19,27 @@ def BOOLSUPPORT : TokenKey<0x20>;
 def KEYALTIVEC : TokenKey<0x40>;
 def KEYNOCXX : TokenKey<0x80>;
 def KEYBORLAND : TokenKey<0x100>;
-def KEYOPENCLC : TokenKey<0x200>;
-def KEYC23 : TokenKey<0x400>;
-def KEYNOMS18 : TokenKey<0x800>;
-def KEYNOOPENCL : TokenKey<0x1000>;
-def WCHARSUPPORT : TokenKey<0x2000>;
-def HALFSUPPORT : TokenKey<0x4000>;
-def CHAR8SUPPORT : TokenKey<0x8000>;
-def KEYOBJC : TokenKey<0x10000>;
-def KEYZVECTOR : TokenKey<0x20000>;
-def KEYCOROUTINES : TokenKey<0x40000>;
-def KEYMODULES : TokenKey<0x80000>;
-def KEYCXX20 : TokenKey<0x100000>;
-def KEYOPENCLCXX : TokenKey<0x200000>;
-def KEYMSCOMPAT : TokenKey<0x400000>;
-def KEYCUDA : TokenKey<0x800000>;
-def KEYZOS : TokenKey<0x1000000>;
-def KEYNOZOS : TokenKey<0x2000000>;
-def KEYFIXEDPOINT : TokenKey<0x4000000>;
-def KEYDEFERTS : TokenKey<0x8000000>;
+def KEYC23 : TokenKey<0x200>;
+def KEYNOMS18 : TokenKey<0x400>;
+def WCHARSUPPORT : TokenKey<0x800>;
+def HALFSUPPORT : TokenKey<0x1000>;
+def CHAR8SUPPORT : TokenKey<0x2000>;
+def KEYOBJC : TokenKey<0x4000>;
+def KEYZVECTOR : TokenKey<0x8000>;
+def KEYCOROUTINES : TokenKey<0x10000>;
+def KEYMODULES : TokenKey<0x20000>;
+def KEYCXX20 : TokenKey<0x40000>;
+def KEYMSCOMPAT : TokenKey<0x80000>;
+def KEYCUDA : TokenKey<0x100000>;
+def KEYZOS : TokenKey<0x200000>;
+def KEYNOZOS : TokenKey<0x400000>;
+def KEYFIXEDPOINT : TokenKey<0x800000>;
+def KEYDEFERTS : TokenKey<0x1000000>;
 
 def KEYMAX : TokenKey<KEYDEFERTS.Value>;
 def KEYALLCXX : TokenKey<!or(KEYCXX.Value, KEYCXX11.Value, KEYCXX20.Value)>;
 def KEYALL : TokenKey<!and(!or(KEYMAX.Value, !sub(KEYMAX.Value, 1)),
                            !xor(KEYNOMS18.Value, -1),
-                           !xor(KEYNOOPENCL.Value, -1),
                            !xor(KEYNOZOS.Value, -1))>;
 class Trait<string P> {
   string Prefix = P;
@@ -600,10 +596,10 @@ def PtrAuthTypeDiscriminator : UnaryExprOrTypeTrait {
   let KeyFlags = [KEYALL];
 }
 
-// OpenCL builtins
+// AltiVec builtins
 def VecStep : UnaryExprOrTypeTrait {
   let Spelling = "vec_step";
-  let KeyFlags = [KEYOPENCLC, KEYOPENCLCXX, KEYALTIVEC, KEYZVECTOR];
+  let KeyFlags = [KEYALTIVEC, KEYZVECTOR];
 }
 
 // OpenMP Type Traits

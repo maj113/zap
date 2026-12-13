@@ -2042,8 +2042,7 @@ void StmtPrinter::VisitAtomicExpr(AtomicExpr *Node) {
     OS << ", ";
     PrintExpr(Node->getWeak());
   }
-  if (Node->getOp() != AtomicExpr::AO__c11_atomic_init &&
-      Node->getOp() != AtomicExpr::AO__opencl_atomic_init) {
+  if (Node->getOp() != AtomicExpr::AO__c11_atomic_init) {
     OS << ", ";
     PrintExpr(Node->getOrder());
   }
@@ -2147,10 +2146,6 @@ void StmtPrinter::VisitBuiltinBitCastExpr(BuiltinBitCastExpr *Node) {
   OS << ", ";
   PrintExpr(Node->getSubExpr());
   OS << ")";
-}
-
-void StmtPrinter::VisitCXXAddrspaceCastExpr(CXXAddrspaceCastExpr *Node) {
-  VisitCXXNamedCastExpr(Node);
 }
 
 void StmtPrinter::VisitCXXTypeidExpr(CXXTypeidExpr *Node) {
@@ -2938,14 +2933,6 @@ void StmtPrinter::VisitRecoveryExpr(RecoveryExpr *Node) {
     Sep = ", ";
   }
   OS << ')';
-}
-
-void StmtPrinter::VisitAsTypeExpr(AsTypeExpr *Node) {
-  OS << "__builtin_astype(";
-  PrintExpr(Node->getSrcExpr());
-  OS << ", ";
-  Node->getType().print(OS, Policy);
-  OS << ")";
 }
 
 //===----------------------------------------------------------------------===//

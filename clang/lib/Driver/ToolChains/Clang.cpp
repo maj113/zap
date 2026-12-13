@@ -1940,10 +1940,6 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
       restoreFPContractState();
       break;
 
-    case options::OPT_cl_fast_relaxed_math:
-      applyFastMath(true, A->getSpelling());
-      break;
-
     case options::OPT_Ofast:
       // If -Ofast is the optimization level, then -ffast-math should be enabled
       if (!OFastEnabled)
@@ -2377,50 +2373,6 @@ static void RenderTrivialAutoVarInitOptions(const Driver &D,
       D.Diag(diag::err_drv_trivial_auto_var_init_max_size_invalid_value);
     CmdArgs.push_back(
         Args.MakeArgString("-ftrivial-auto-var-init-max-size=" + Val));
-  }
-}
-
-static void RenderOpenCLOptions(const ArgList &Args, ArgStringList &CmdArgs,
-                                types::ID InputType) {
-  // cl-denorms-are-zero is not forwarded. It is translated into a generic flag
-  // for denormal flushing handling based on the target.
-  const unsigned ForwardedArguments[] = {
-      options::OPT_cl_opt_disable,
-      options::OPT_cl_strict_aliasing,
-      options::OPT_cl_single_precision_constant,
-      options::OPT_cl_finite_math_only,
-      options::OPT_cl_kernel_arg_info,
-      options::OPT_cl_unsafe_math_optimizations,
-      options::OPT_cl_fast_relaxed_math,
-      options::OPT_cl_mad_enable,
-      options::OPT_cl_no_signed_zeros,
-      options::OPT_cl_fp32_correctly_rounded_divide_sqrt,
-      options::OPT_cl_uniform_work_group_size
-  };
-
-  if (Arg *A = Args.getLastArg(options::OPT_cl_std_EQ)) {
-    std::string CLStdStr = std::string("-cl-std=") + A->getValue();
-    CmdArgs.push_back(Args.MakeArgString(CLStdStr));
-  } else if (Arg *A = Args.getLastArg(options::OPT_cl_ext_EQ)) {
-    std::string CLExtStr = std::string("-cl-ext=") + A->getValue();
-    CmdArgs.push_back(Args.MakeArgString(CLExtStr));
-  }
-
-  if (Args.hasArg(options::OPT_cl_finite_math_only)) {
-    CmdArgs.push_back("-menable-no-infs");
-    CmdArgs.push_back("-menable-no-nans");
-  }
-
-  for (const auto &Arg : ForwardedArguments)
-    if (const auto *A = Args.getLastArg(Arg))
-      CmdArgs.push_back(Args.MakeArgString(A->getOption().getPrefixedName()));
-
-  // Only add the default headers if we are compiling OpenCL sources.
-  if ((types::isOpenCL(InputType) ||
-       (Args.hasArg(options::OPT_cl_std_EQ) && types::isSrcFile(InputType))) &&
-      !Args.hasArg(options::OPT_cl_no_stdinc)) {
-    CmdArgs.push_back("-finclude-default-header");
-    CmdArgs.push_back("-fdeclare-opencl-builtins");
   }
 }
 
@@ -3050,8 +3002,7 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
                    DwarfFissionKind &DwarfFission) {
   bool IRInput = isLLVMIR(InputType);
   bool PlainCOrCXX = isDerivedFromC(InputType) && !isCuda(InputType) &&
-                     !isHIP(InputType) && !isObjC(InputType) &&
-                     !isOpenCL(InputType);
+                     !isHIP(InputType) && !isObjC(InputType);
 
   addDebugInfoForProfilingArgs(D, TC, Args, CmdArgs);
 
@@ -5105,9 +5056,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  // Forward -cl options to -cc1
-  RenderOpenCLOptions(Args, CmdArgs, InputType);
-
   if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ)) {
     CmdArgs.push_back(
         Args.MakeArgString(Twine("-fcf-protection=") + A->getValue()));
@@ -5351,8 +5299,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // than 19.
   if (!Args.hasFlag(options::OPT_fthreadsafe_statics,
                     options::OPT_fno_threadsafe_statics,
-                    !types::isOpenCL(InputType) &&
-                        (!IsWindowsMSVC || IsMSVC2015Compatible)))
+                    !IsWindowsMSVC || IsMSVC2015Compatible))
     CmdArgs.push_back("-fno-threadsafe-statics");
 
   if (!Args.hasFlag(options::OPT_fms_tls_guards, options::OPT_fno_ms_tls_guards,

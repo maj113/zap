@@ -181,35 +181,6 @@ bool clang::analyze_format_string::ParseArgPosition(FormatStringHandler &H,
   return false;
 }
 
-bool clang::analyze_format_string::ParseVectorModifier(FormatStringHandler &H,
-                                                       FormatSpecifier &FS,
-                                                       const char *&I,
-                                                       const char *E,
-                                                       const LangOptions &LO) {
-  if (!LO.OpenCL)
-    return false;
-
-  const char *Start = I;
-  if (*I == 'v') {
-    ++I;
-
-    if (I == E) {
-      H.HandleIncompleteSpecifier(Start, E - Start);
-      return true;
-    }
-
-    OptionalAmount NumElts = ParseAmount(I, E);
-    if (NumElts.getHowSpecified() != OptionalAmount::Constant) {
-      H.HandleIncompleteSpecifier(Start, E - Start);
-      return true;
-    }
-
-    FS.setVectorNumElts(NumElts);
-  }
-
-  return false;
-}
-
 bool clang::analyze_format_string::ParseLengthModifier(FormatSpecifier &FS,
                                                        const char *&I,
                                                        const char *E,
@@ -225,9 +196,6 @@ bool clang::analyze_format_string::ParseLengthModifier(FormatSpecifier &FS,
     if (I != E && *I == 'h') {
       ++I;
       lmKind = LengthModifier::AsChar;
-    } else if (I != E && *I == 'l' && LO.OpenCL) {
-      ++I;
-      lmKind = LengthModifier::AsShortLong;
     } else {
       lmKind = LengthModifier::AsShort;
     }
@@ -824,15 +792,6 @@ ArgType::matchesArgType(ASTContext &C, const ArgType &Other) const {
   return Left.K == Right.K ? Match : NoMatch;
 }
 
-ArgType ArgType::makeVectorType(ASTContext &C, unsigned NumElts) const {
-  // Check for valid vector element types.
-  if (T.isNull())
-    return ArgType::Invalid();
-
-  QualType Vec = C.getExtVectorType(T, NumElts);
-  return ArgType(Vec, Name);
-}
-
 ArgType ArgType::makeIntNType(ASTContext &Ctx, const LengthModifier &LengthMod,
                               bool Signed) {
   bool IsFast = LengthMod.getKind() == LengthModifier::AsFastIntN;
@@ -962,8 +921,6 @@ StringRef analyze_format_string::LengthModifier::toString() const {
     return "hh";
   case AsShort:
     return "h";
-  case AsShortLong:
-    return "hl";
   case AsLong: // or AsWideChar
     return "l";
   case AsLongLong:
@@ -1163,10 +1120,6 @@ bool FormatSpecifier::hasValidLengthModifier(const TargetInfo &Target,
 
   // Handle most integer flags
   case LengthModifier::AsShort:
-    // Length modifier only applies to FP vectors.
-    if (LO.OpenCL && CS.isDoubleArg())
-      return !VectorNumElts.isInvalid();
-
     if (CS.isFixedPointArg())
       return true;
 
@@ -1207,15 +1160,9 @@ bool FormatSpecifier::hasValidLengthModifier(const TargetInfo &Target,
       return false;
     }
 
-  case LengthModifier::AsShortLong:
-    return LO.OpenCL && !VectorNumElts.isInvalid();
-
   // Handle 'l' flag
   case LengthModifier::AsLong: // or AsWideChar
     if (CS.isDoubleArg()) {
-      // Invalid for OpenCL FP scalars.
-      if (LO.OpenCL && VectorNumElts.isInvalid())
-        return false;
       return true;
     }
 
@@ -1388,7 +1335,6 @@ bool FormatSpecifier::hasStandardLengthModifier() const {
   case LengthModifier::AsInt3264:
   case LengthModifier::AsInt64:
   case LengthModifier::AsWide:
-  case LengthModifier::AsShortLong: // ???
     return false;
   }
   llvm_unreachable("Invalid LengthModifier Kind!");

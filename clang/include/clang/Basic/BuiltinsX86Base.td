@@ -17,7 +17,6 @@ def X86Prefix : NamePrefix<"__builtin_ia32_">;
 class X86Builtin<string prototype> : TargetBuiltin {
   let Spellings = [NAME];
   let Prototype = prototype;
-  let EnableOpenCLLong = 1;
   let RequiredNamePrefix = X86Prefix; // Adds a prefix to the name.
 }
 

@@ -43,23 +43,19 @@ inline llvm::AtomicScope getAtomicScope(SyncScope S) {
   case SyncScope::SingleScope:
     return llvm::AtomicScope::Single;
   case SyncScope::HIPWavefront:
-  case SyncScope::OpenCLSubGroup:
   case SyncScope::WavefrontScope:
     return llvm::AtomicScope::Wavefront;
   case SyncScope::HIPWorkgroup:
-  case SyncScope::OpenCLWorkGroup:
   case SyncScope::WorkgroupScope:
     return llvm::AtomicScope::Workgroup;
   case SyncScope::HIPCluster:
   case SyncScope::ClusterScope:
     return llvm::AtomicScope::Cluster;
   case SyncScope::HIPAgent:
-  case SyncScope::OpenCLDevice:
   case SyncScope::DeviceScope:
     return llvm::AtomicScope::Device;
   case SyncScope::SystemScope:
   case SyncScope::HIPSystem:
-  case SyncScope::OpenCLAllSVMDevices:
     return llvm::AtomicScope::System;
   }
   llvm_unreachable("Invalid sync scope");
@@ -341,7 +337,7 @@ public:
       llvm::PointerType *T, QualType QT) const;
 
   /// Get target favored AST address space of a global variable for languages
-  /// other than OpenCL and CUDA.
+  /// other than CUDA.
   /// If \p D is nullptr, returns the default target favored address space
   /// for global variable.
   virtual LangAS getGlobalVarAddressSpace(CodeGenModule &CGM,
@@ -350,11 +346,6 @@ public:
   /// Get the address space for an indirect (sret) return of the given type.
   /// The default falls back to the alloca AS.
   virtual LangAS getSRetAddrSpace(const CXXRecordDecl *RD) const {
-    return LangAS::Default;
-  }
-
-  /// Get address space of pointer parameter for __cxa_atexit.
-  virtual LangAS getAddrSpaceOfCxaAtexitPtrParam() const {
     return LangAS::Default;
   }
 
@@ -375,37 +366,6 @@ public:
                                        const AtomicExpr *Expr = nullptr) const {
   }
 
-  /// Interface class for filling custom fields of a block literal for OpenCL.
-  class TargetOpenCLBlockHelper {
-  public:
-    typedef std::pair<llvm::Value *, StringRef> ValueTy;
-    TargetOpenCLBlockHelper() {}
-    virtual ~TargetOpenCLBlockHelper() {}
-    /// Get the custom field types for OpenCL blocks.
-    virtual llvm::SmallVector<llvm::Type *, 1> getCustomFieldTypes() = 0;
-    /// Get the custom field values for OpenCL blocks.
-    virtual llvm::SmallVector<ValueTy, 1>
-    getCustomFieldValues(CodeGenFunction &CGF, const CGBlockInfo &Info) = 0;
-    virtual bool areAllCustomFieldValuesConstant(const CGBlockInfo &Info) = 0;
-    /// Get the custom field values for OpenCL blocks if all values are LLVM
-    /// constants.
-    virtual llvm::SmallVector<llvm::Constant *, 1>
-    getCustomFieldValues(CodeGenModule &CGM, const CGBlockInfo &Info) = 0;
-  };
-  virtual TargetOpenCLBlockHelper *getTargetOpenCLBlockHelper() const {
-    return nullptr;
-  }
-
-  /// Create an OpenCL kernel for an enqueued block. The kernel function is
-  /// a wrapper for the block invoke function with target-specific calling
-  /// convention and ABI as an OpenCL kernel. The wrapper function accepts
-  /// block context and block arguments in target-specific way and calls
-  /// the original block invoke function.
-  virtual llvm::Value *
-  createEnqueuedBlockKernel(CodeGenFunction &CGF,
-                            llvm::Function *BlockInvokeFunc,
-                            llvm::Type *BlockTy) const;
-
   /// \return true if the target supports alias from the unmangled name to the
   /// mangled name of functions declared within an extern "C" region and marked
   /// as 'used', and having internal linkage.
@@ -417,7 +377,6 @@ public:
   virtual bool shouldEmitDWARFBitFieldSeparators() const { return false; }
 
   virtual void setCUDAKernelCallingConvention(const FunctionType *&FT) const {}
-  virtual void setOCLKernelStubCallingConvention(const FunctionType *&FT) const;
   /// Return the device-side type for the CUDA device builtin surface type.
   virtual llvm::Type *getCUDADeviceBuiltinSurfaceDeviceType() const {
     // By default, no change from the original one.
@@ -448,11 +407,6 @@ public:
                                                       LValue Src) const {
     // DO NOTHING by default.
     return false;
-  }
-
-  /// Return an LLVM type that corresponds to an OpenCL type.
-  virtual llvm::Type *getOpenCLType(CodeGenModule &CGM, const Type *T) const {
-    return nullptr;
   }
 
   // Set the Branch Protection Attributes of the Function accordingly to the

@@ -1407,22 +1407,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
   InitBuiltinType(ObjCBuiltinClassTy, BuiltinType::ObjCClass);
   InitBuiltinType(ObjCBuiltinSelTy, BuiltinType::ObjCSel);
 
-  if (LangOpts.OpenCL) {
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-    InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/OpenCLImageTypes.def"
-
-    InitBuiltinType(OCLSamplerTy, BuiltinType::OCLSampler);
-    InitBuiltinType(OCLEventTy, BuiltinType::OCLEvent);
-    InitBuiltinType(OCLClkEventTy, BuiltinType::OCLClkEvent);
-    InitBuiltinType(OCLQueueTy, BuiltinType::OCLQueue);
-    InitBuiltinType(OCLReserveIDTy, BuiltinType::OCLReserveID);
-
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-    InitBuiltinType(Id##Ty, BuiltinType::Id);
-#include "clang/Basic/OpenCLExtensionTypes.def"
-  }
-
   if (Target.hasAArch64ACLETypes() ||
       (AuxTarget && AuxTarget->hasAArch64ACLETypes())) {
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
@@ -1451,14 +1435,7 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
   ObjCSuperType = QualType();
 
   // void * type
-  if (LangOpts.OpenCLGenericAddressSpace) {
-    auto Q = VoidTy.getQualifiers();
-    Q.setAddressSpace(LangAS::opencl_generic);
-    VoidPtrTy = getPointerType(getCanonicalType(
-        getQualifiedType(VoidTy.getUnqualifiedType(), Q)));
-  } else {
-    VoidPtrTy = getPointerType(VoidTy);
-  }
+  VoidPtrTy = getPointerType(VoidTy);
 
   // nullptr type (C++0x 2.14.7)
   InitBuiltinType(NullPtrTy,           BuiltinType::NullPtr);
@@ -2306,21 +2283,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
       Width = Target->getPointerWidth(LangAS::Default);
       Align = Target->getPointerAlign(LangAS::Default);
       break;
-    case BuiltinType::OCLSampler:
-    case BuiltinType::OCLEvent:
-    case BuiltinType::OCLClkEvent:
-    case BuiltinType::OCLQueue:
-    case BuiltinType::OCLReserveID:
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-    case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
-      AS = Target->getOpenCLTypeAddrSpace(getOpenCLTypeKind(T));
-      Width = Target->getPointerWidth(AS);
-      Align = Target->getPointerAlign(AS);
-      break;
     // The SVE types are effectively target-specific.  The length of an
     // SVE_VECTOR_TYPE is only known at runtime, but it is always a multiple
     // of 128 bits.  There is one predicate bit for each vector byte, so the
@@ -2568,10 +2530,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
   case Type::PredefinedSugar:
     return getTypeInfo(cast<PredefinedSugarType>(T)->desugar().getTypePtr());
 
-  case Type::Pipe:
-    Width = Target->getPointerWidth(LangAS::opencl_global);
-    Align = Target->getPointerAlign(LangAS::opencl_global);
-    break;
   }
 
   assert(llvm::isPowerOf2_32(Align) && "Alignment must be power of 2");
@@ -3033,8 +2991,6 @@ bool ASTContext::hasUniqueObjectRepresentations(
   // _Complex int and friends
   // Obj-C block pointers
   // Obj-C object pointers
-  // and perhaps OpenCL's various builtin types (pipe, sampler_t, event_t,
-  // clk_event_t, queue_t, reserve_id_t)
   // There're also Obj-C class types and the Obj-C selector type, but I think it
   // makes sense for those to return false here.
 
@@ -3437,7 +3393,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
     break;
 
   // Don't bother discriminating based on these types.
-  case Type::Pipe:
   case Type::BitInt:
   case Type::ConstantMatrix:
     OS << "?";
@@ -3489,12 +3444,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
       OS << "P";
       return;
 
-    // Don't bother discriminating based on OpenCL types.
-    case BuiltinType::OCLSampler:
-    case BuiltinType::OCLEvent:
-    case BuiltinType::OCLClkEvent:
-    case BuiltinType::OCLQueue:
-    case BuiltinType::OCLReserveID:
     case BuiltinType::BFloat16:
     case BuiltinType::VectorQuad:
     case BuiltinType::VectorPair:
@@ -3507,14 +3456,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
     // Don't bother discriminating based on these seldom-used types.
     case BuiltinType::Ibm128:
       return;
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case BuiltinType::Id:                                                        \
-    return;
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext)                                      \
-  case BuiltinType::Id:                                                        \
-    return;
-#include "clang/Basic/OpenCLExtensionTypes.def"
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
   case BuiltinType::Id:                                                        \
     return;
@@ -4297,7 +4238,6 @@ QualType ASTContext::getVariableArrayDecayedType(QualType type) const {
   case Type::FunctionProto:
   case Type::BlockPointer:
   case Type::MemberPointer:
-  case Type::Pipe:
     return type;
 
   // These types can be variably-modified.  All these modifications
@@ -5133,38 +5073,8 @@ QualType ASTContext::getFunctionTypeInternal(
   return QualType(FTP, 0);
 }
 
-QualType ASTContext::getPipeType(QualType T, bool ReadOnly) const {
-  llvm::FoldingSetInsertToken Token;
-  if (PipeType *PT = PipeTypes.lookup({T, ReadOnly}, Token))
-    return QualType(PT, 0);
-
-  // If the pipe element type isn't canonical, this won't be a canonical type
-  // either, so fill in the canonical type field.
-  QualType Canonical;
-  if (!T.isCanonical()) {
-    Canonical = getPipeType(getCanonicalType(T), ReadOnly);
-
-    assert(!PipeTypes.lookup({T, ReadOnly}, Token) &&
-           "Shouldn't be in the map!");
-  }
-  auto *New = new (*this, alignof(PipeType)) PipeType(T, Canonical, ReadOnly);
-  Types.push_back(New);
-  PipeTypes.insert(New, Token);
-  return QualType(New, 0);
-}
-
 QualType ASTContext::adjustStringLiteralBaseType(QualType Ty) const {
-  // OpenCL v1.1 s6.5.3: a string literal is in the constant address space.
-  return LangOpts.OpenCL ? getAddrSpaceQualType(Ty, LangAS::opencl_constant)
-                         : Ty;
-}
-
-QualType ASTContext::getReadPipeType(QualType T) const {
-  return getPipeType(T, true);
-}
-
-QualType ASTContext::getWritePipeType(QualType T) const {
-  return getPipeType(T, false);
+  return Ty;
 }
 
 QualType ASTContext::getBitIntType(bool IsUnsigned, unsigned NumBits) const {
@@ -8568,46 +8478,6 @@ QualType ASTContext::getBlockDescriptorExtendedType() const {
   return getCanonicalTagType(BlockDescriptorExtendedType);
 }
 
-OpenCLTypeKind ASTContext::getOpenCLTypeKind(const Type *T) const {
-  const auto *BT = dyn_cast<BuiltinType>(T);
-
-  if (!BT) {
-    if (isa<PipeType>(T))
-      return OCLTK_Pipe;
-
-    return OCLTK_Default;
-  }
-
-  switch (BT->getKind()) {
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case BuiltinType::Id:                                                        \
-    return OCLTK_Image;
-#include "clang/Basic/OpenCLImageTypes.def"
-
-  case BuiltinType::OCLClkEvent:
-    return OCLTK_ClkEvent;
-
-  case BuiltinType::OCLEvent:
-    return OCLTK_Event;
-
-  case BuiltinType::OCLQueue:
-    return OCLTK_Queue;
-
-  case BuiltinType::OCLReserveID:
-    return OCLTK_ReserveID;
-
-  case BuiltinType::OCLSampler:
-    return OCLTK_Sampler;
-
-  default:
-    return OCLTK_Default;
-  }
-}
-
-LangAS ASTContext::getOpenCLTypeAddrSpace(const Type *T) const {
-  return Target->getOpenCLTypeAddrSpace(getOpenCLTypeKind(T));
-}
-
 /// BlockRequiresCopying - Returns true if byref variable "D" of type "Ty"
 /// requires copy/dispose. Note that this must match the logic
 /// in buildByrefHelpers.
@@ -9177,17 +9047,6 @@ static char getObjCEncodingForPrimitiveType(const ASTContext *C,
       llvm_unreachable("@encoding ObjC primitive type");
 
     // OpenCL and placeholder types don't need @encodings.
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-    case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-    case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
-    case BuiltinType::OCLEvent:
-    case BuiltinType::OCLClkEvent:
-    case BuiltinType::OCLQueue:
-    case BuiltinType::OCLReserveID:
-    case BuiltinType::OCLSampler:
     case BuiltinType::Dependent:
     case BuiltinType::MetaInfo:
 #define PPC_VECTOR_TYPE(Name, Id, Size) \
@@ -9637,7 +9496,6 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
     llvm_unreachable("unexpected type");
 
   case Type::ArrayParameter:
-  case Type::Pipe:
 #define ABSTRACT_TYPE(KIND, BASE)
 #define TYPE(KIND, BASE)
 #define DEPENDENT_TYPE(KIND, BASE) \
@@ -10601,21 +10459,6 @@ bool ASTContext::areCompatibleVectorTypes(QualType FirstVec,
       !isRVVFixedLengthVectorKind(Second->getVectorKind()))
     return true;
 
-  // In OpenCL, treat half and _Float16 vector types as compatible.
-  if (getLangOpts().OpenCL &&
-      First->getNumElements() == Second->getNumElements()) {
-    QualType FirstElt = First->getElementType();
-    QualType SecondElt = Second->getElementType();
-
-    if ((FirstElt->isFloat16Type() && SecondElt->isHalfType()) ||
-        (FirstElt->isHalfType() && SecondElt->isFloat16Type())) {
-      if (First->getVectorKind() != VectorKind::AltiVecPixel &&
-          First->getVectorKind() != VectorKind::AltiVecBool &&
-          Second->getVectorKind() != VectorKind::AltiVecPixel &&
-          Second->getVectorKind() != VectorKind::AltiVecBool)
-        return true;
-    }
-  }
   return false;
 }
 
@@ -11914,20 +11757,6 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
       LHSPointee = LHSPointee.getUnqualifiedType();
       RHSPointee = RHSPointee.getUnqualifiedType();
     }
-    if (getLangOpts().OpenCL) {
-      Qualifiers LHSPteeQual = LHSPointee.getQualifiers();
-      Qualifiers RHSPteeQual = RHSPointee.getQualifiers();
-      // Blocks can't be an expression in a ternary operator (OpenCL v2.0
-      // 6.12.5) thus the following check is asymmetric.
-      if (!LHSPteeQual.isAddressSpaceSupersetOf(RHSPteeQual, *this))
-        return {};
-      LHSPteeQual.removeAddressSpace();
-      RHSPteeQual.removeAddressSpace();
-      LHSPointee =
-          QualType(LHSPointee.getTypePtr(), LHSPteeQual.getAsOpaqueValue());
-      RHSPointee =
-          QualType(RHSPointee.getTypePtr(), RHSPteeQual.getAsOpaqueValue());
-    }
     QualType ResultType = mergeTypes(LHSPointee, RHSPointee, OfBlockPointer,
                                      Unqualified);
     if (ResultType.isNull())
@@ -12077,10 +11906,6 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
     if (canAssignObjCInterfaces(LHS->castAs<ObjCObjectPointerType>(),
                                 RHS->castAs<ObjCObjectPointerType>()))
       return LHS;
-    return {};
-  case Type::Pipe:
-    assert(LHS != RHS &&
-           "Equivalent pipe types should have already been handled!");
     return {};
   case Type::ArrayParameter:
     assert(LHS != RHS &&
@@ -12534,17 +12359,6 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
         HowLong = 2;
         break;
       }
-      break;
-    case 'O':
-      assert(!IsSpecial && "Can't use two 'N', 'W', 'Z' or 'O' modifiers!");
-      assert(HowLong == 0 && "Can't use both 'L' and 'O' modifiers!");
-      #ifndef NDEBUG
-      IsSpecial = true;
-      #endif
-      if (Context.getLangOpts().OpenCL)
-        HowLong = 1;
-      else
-        HowLong = 2;
       break;
     }
   }
@@ -14542,13 +14356,6 @@ static QualType getCommonNonSugarTypeNode(const ASTContext &Ctx, const Type *X,
         Ctx.getCommonSugaredType(PX->getPattern(), PY->getPattern()),
         PX->getNumExpansions(), false);
   }
-  case Type::Pipe: {
-    const auto *PX = cast<PipeType>(X), *PY = cast<PipeType>(Y);
-    assert(PX->isReadOnly() == PY->isReadOnly());
-    auto MP = PX->isReadOnly() ? &ASTContext::getReadPipeType
-                               : &ASTContext::getWritePipeType;
-    return (Ctx.*MP)(getCommonElementType(Ctx, PX, PY));
-  }
   case Type::TemplateTypeParm: {
     const auto *TX = cast<TemplateTypeParmType>(X),
                *TY = cast<TemplateTypeParmType>(Y);
@@ -14596,7 +14403,6 @@ static QualType getCommonSugarTypeNode(const ASTContext &Ctx, const Type *X,
     CANONICAL_TYPE(ObjCObject)
     CANONICAL_TYPE(ObjCObjectPointer)
     CANONICAL_TYPE(OverflowBehavior)
-    CANONICAL_TYPE(Pipe)
     CANONICAL_TYPE(Pointer)
     CANONICAL_TYPE(Record)
     CANONICAL_TYPE(RValueReference)
@@ -14983,9 +14789,6 @@ QualType ASTContext::getCorrespondingSaturatedType(QualType Ty) const {
 }
 
 LangAS ASTContext::getLangASForBuiltinAddressSpace(unsigned AS) const {
-  if (LangOpts.OpenCL)
-    return getTargetInfo().getOpenCLBuiltinAddressSpace(AS);
-
   if (LangOpts.CUDA)
     return getTargetInfo().getCUDABuiltinAddressSpace(AS);
 

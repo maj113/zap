@@ -606,15 +606,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
       Diags.Report(diag::err_incompatible_fp_eval_method_options) << 2;
   }
 
-  // -cl-strict-aliasing needs to emit diagnostic in the case where CL > 1.0.
-  // This option should be deprecated for CL > 1.0 because
-  // this option was added for compatibility with OpenCL 1.0.
-  if (Args.getLastArg(OPT_cl_strict_aliasing) &&
-      (LangOpts.getOpenCLCompatibleVersion() > 100))
-    Diags.Report(diag::warn_option_invalid_ocl_version)
-        << LangOpts.getOpenCLVersionString()
-        << Args.getLastArg(OPT_cl_strict_aliasing)->getAsString(Args);
-
   if (Arg *A = Args.getLastArg(OPT_fdefault_calling_conv_EQ)) {
     auto DefaultCC = LangOpts.getDefaultCallingConv();
 
@@ -1998,10 +1989,6 @@ bool clang::ParseDiagnosticArgs(DiagnosticOptions &Opts, ArgList &Args,
 unsigned clang::getOptimizationLevel(const ArgList &Args, InputKind IK,
                                      DiagnosticsEngine &Diags) {
   unsigned DefaultOpt = 0;
-  if ((IK.getLanguage() == Language::OpenCL ||
-       IK.getLanguage() == Language::OpenCLCXX) &&
-      !Args.hasArg(OPT_cl_opt_disable))
-    DefaultOpt = 2;
 
   if (Arg *A = Args.getLastArg(options::OPT_O_Group)) {
     if (A->getOption().matches(options::OPT_O0))
@@ -2201,12 +2188,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     case Language::C:
       Lang = "c";
       break;
-    case Language::OpenCL:
-      Lang = "cl";
-      break;
-    case Language::OpenCLCXX:
-      Lang = "clcpp";
-      break;
     case Language::CUDA:
       Lang = "cuda";
       break;
@@ -2365,8 +2346,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
     // Principal languages.
     DashX = llvm::StringSwitch<InputKind>(XValue)
                 .Case("c", Language::C)
-                .Case("cl", Language::OpenCL)
-                .Case("clcpp", Language::OpenCLCXX)
                 .Case("cuda", Language::CUDA)
                 .Case("hip", Language::HIP)
                 .Case("c++", Language::CXX)
@@ -2796,13 +2775,6 @@ static bool IsInputCompatibleWithStandard(InputKind IK,
   case Language::ObjC:
     return S.getLanguage() == Language::C;
 
-  case Language::OpenCL:
-    return S.getLanguage() == Language::OpenCL ||
-           S.getLanguage() == Language::OpenCLCXX;
-
-  case Language::OpenCLCXX:
-    return S.getLanguage() == Language::OpenCLCXX;
-
   case Language::CXX:
   case Language::ObjCXX:
     return S.getLanguage() == Language::CXX;
@@ -2836,10 +2808,6 @@ static StringRef GetInputKindName(InputKind IK) {
     return "C++";
   case Language::ObjCXX:
     return "Objective-C++";
-  case Language::OpenCL:
-    return "OpenCL";
-  case Language::OpenCLCXX:
-    return "C++ for OpenCL";
   case Language::CUDA:
     return "CUDA";
   case Language::HIP:
@@ -2878,29 +2846,8 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
     return;
   }
 
-  OptSpecifier StdOpt;
-  switch (Opts.LangStd) {
-  case LangStandard::lang_opencl10:
-  case LangStandard::lang_opencl11:
-  case LangStandard::lang_opencl12:
-  case LangStandard::lang_opencl20:
-  case LangStandard::lang_opencl30:
-  case LangStandard::lang_openclcpp10:
-  case LangStandard::lang_openclcpp2021:
-    StdOpt = OPT_cl_std_EQ;
-    break;
-  default:
-    StdOpt = OPT_std_EQ;
-    break;
-  }
-
   auto LangStandard = LangStandard::getLangStandardForKind(Opts.LangStd);
-  GenerateArg(Consumer, StdOpt, LangStandard.getName());
-
-  if (Opts.IncludeDefaultHeader)
-    GenerateArg(Consumer, OPT_finclude_default_header);
-  if (Opts.DeclareOpenCLBuiltins)
-    GenerateArg(Consumer, OPT_fdeclare_opencl_builtins);
+  GenerateArg(Consumer, OPT_std_EQ, LangStandard.getName());
 
   const LangOptions *LangOpts = &Opts;
 
@@ -2973,7 +2920,7 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
   if (Opts.ZOSExt)
     GenerateArg(Consumer, OPT_fzos_extensions);
 
-  if (Opts.Blocks && !(Opts.OpenCL && Opts.OpenCLVersion == 200))
+  if (Opts.Blocks)
     GenerateArg(Consumer, OPT_fblocks);
 
   if (Opts.ConvergentFunctions)
@@ -3141,7 +3088,6 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
 
 bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
                                        InputKind IK, const llvm::Triple &T,
-                                       std::vector<std::string> &Includes,
                                        DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
@@ -3210,36 +3156,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     }
   }
 
-  // -cl-std only applies for OpenCL language standards.
-  // Override the -std option in this case.
-  if (const Arg *A = Args.getLastArg(OPT_cl_std_EQ)) {
-    LangStandard::Kind OpenCLLangStd =
-        llvm::StringSwitch<LangStandard::Kind>(A->getValue())
-            .Cases({"cl", "CL"}, LangStandard::lang_opencl10)
-            .Cases({"cl1.0", "CL1.0"}, LangStandard::lang_opencl10)
-            .Cases({"cl1.1", "CL1.1"}, LangStandard::lang_opencl11)
-            .Cases({"cl1.2", "CL1.2"}, LangStandard::lang_opencl12)
-            .Cases({"cl2.0", "CL2.0"}, LangStandard::lang_opencl20)
-            .Cases({"cl3.0", "CL3.0"}, LangStandard::lang_opencl30)
-            .Cases({"cl3.1", "CL3.1"}, LangStandard::lang_opencl31)
-            .Cases({"clc++", "CLC++"}, LangStandard::lang_openclcpp10)
-            .Cases({"clc++1.0", "CLC++1.0"}, LangStandard::lang_openclcpp10)
-            .Cases({"clc++2021", "CLC++2021"}, LangStandard::lang_openclcpp2021)
-            .Default(LangStandard::lang_unspecified);
-
-    if (OpenCLLangStd == LangStandard::lang_unspecified) {
-      Diags.Report(diag::err_drv_invalid_value)
-        << A->getAsString(Args) << A->getValue();
-    }
-    else
-      LangStd = OpenCLLangStd;
-  }
-
-  // These need to be parsed now. They are used to set OpenCL defaults.
-  Opts.IncludeDefaultHeader = Args.hasArg(OPT_finclude_default_header);
-  Opts.DeclareOpenCLBuiltins = Args.hasArg(OPT_fdeclare_opencl_builtins);
-
-  LangOptions::setLangDefaults(Opts, IK.getLanguage(), T, Includes, LangStd);
+  LangOptions::setLangDefaults(Opts, IK.getLanguage(), T, LangStd);
 
   // The key paths of codegen options defined in Options.td start with
   // "LangOpts->". Let's provide the expected variable name and type.
@@ -3373,10 +3290,9 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   Opts.ZOSExt = Args.hasFlag(OPT_fzos_extensions, OPT_fno_zos_extensions, false);
 
-  Opts.Blocks = Args.hasArg(OPT_fblocks) || (Opts.OpenCL
-    && Opts.OpenCLVersion == 200);
+  Opts.Blocks = Args.hasArg(OPT_fblocks);
 
-  bool HasConvergentOperations = Opts.isTargetDevice() || Opts.OpenCL;
+  bool HasConvergentOperations = Opts.isTargetDevice();
   Opts.ConvergentFunctions =
       Args.hasFlag(OPT_fconvergent_functions, OPT_fno_convergent_functions,
                    HasConvergentOperations);
@@ -3394,9 +3310,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     else
       Opts.LongDoubleSize = 0;
   }
-  if (Opts.FastRelaxedMath || Opts.CLUnsafeMath)
-    Opts.setDefaultFPContractMode(LangOptions::FPM_Fast);
-
   llvm::sort(Opts.ModuleFeatures);
 
   // -mrtd option
@@ -3437,14 +3350,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
             Args, OPT_fopenmp_version_EQ,
             (IsSimdSpecified || IsTargetSpecified) ? 51 : Opts.OpenMP, Diags))
       Opts.OpenMP = Version;
-  }
-
-  // Set the flag to prevent the implementation from emitting device exception
-  // handling code for those requiring so.
-  if (Opts.OpenCLCPlusPlus) {
-
-    Opts.Exceptions = 0;
-    Opts.CXXExceptions = 0;
   }
 
   // Set the value of the debugging flag used in the new offloading device RTL.
@@ -3785,13 +3690,6 @@ static void GeneratePreprocessorArgs(const PreprocessorOptions &Opts,
   }
 
   for (const auto &I : Opts.Includes) {
-    // Don't generate OpenCL includes. They are implied by other flags that are
-    // generated elsewhere.
-    if (LangOpts.OpenCL && LangOpts.IncludeDefaultHeader &&
-        ((LangOpts.DeclareOpenCLBuiltins && I == "opencl-c-base.h") ||
-         I == "opencl-c.h"))
-      continue;
-
     GenerateArg(Consumer, OPT_include, I);
   }
 
@@ -4069,8 +3967,7 @@ bool CompilerInvocation::CreateFromArgsImpl(
 
   ParsePointerAuthArgs(LangOpts, Args, Diags);
 
-  ParseLangArgs(LangOpts, Args, DashX, T, Res.getPreprocessorOpts().Includes,
-                Diags);
+  ParseLangArgs(LangOpts, Args, DashX, T, Diags);
 
   for (auto Warning : Res.getDiagnosticOpts().Warnings) {
     if (Warning == "misexpect" &&

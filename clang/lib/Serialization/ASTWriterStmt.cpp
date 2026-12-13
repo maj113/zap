@@ -1923,11 +1923,6 @@ void ASTStmtWriter::VisitCXXConstCastExpr(CXXConstCastExpr *E) {
   Code = serialization::EXPR_CXX_CONST_CAST;
 }
 
-void ASTStmtWriter::VisitCXXAddrspaceCastExpr(CXXAddrspaceCastExpr *E) {
-  VisitCXXNamedCastExpr(E);
-  Code = serialization::EXPR_CXX_ADDRSPACE_CAST;
-}
-
 void ASTStmtWriter::VisitCXXFunctionalCastExpr(CXXFunctionalCastExpr *E) {
   VisitExplicitCastExpr(E);
   Record.AddSourceLocation(E->getLParenLoc());
@@ -2454,17 +2449,6 @@ void ASTStmtWriter::VisitCUDAKernelCallExpr(CUDAKernelCallExpr *E) {
   VisitCallExpr(E);
   Record.AddStmt(E->getConfig());
   Code = serialization::EXPR_CUDA_KERNEL_CALL;
-}
-
-//===----------------------------------------------------------------------===//
-// OpenCL Expressions and Statements.
-//===----------------------------------------------------------------------===//
-void ASTStmtWriter::VisitAsTypeExpr(AsTypeExpr *E) {
-  VisitExpr(E);
-  Record.AddSourceLocation(E->getBuiltinLoc());
-  Record.AddSourceLocation(E->getRParenLoc());
-  Record.AddStmt(E->getSrcExpr());
-  Code = serialization::EXPR_ASTYPE;
 }
 
 //===----------------------------------------------------------------------===//

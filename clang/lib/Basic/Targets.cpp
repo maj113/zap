@@ -244,9 +244,6 @@ TargetInfo *TargetInfo::CreateTargetInfo(DiagnosticsEngine &Diags,
   if (!Target->handleTargetFeatures(Opts->Features, Diags))
     return nullptr;
 
-  Target->setSupportedOpenCLOpts();
-  Target->setCommandLineOpenCLOpts();
-  Target->setDependentOpenCLOpts();
   Target->setMaxAtomicWidth();
 
   if (!Opts->DarwinTargetVariantTriple.empty())
@@ -259,29 +256,4 @@ TargetInfo *TargetInfo::CreateTargetInfo(DiagnosticsEngine &Diags,
   Target->CheckFixedPointBits();
 
   return Target.release();
-}
-/// validateOpenCLTarget  - Check that OpenCL target has valid
-/// options setting based on OpenCL version.
-bool TargetInfo::validateOpenCLTarget(const LangOptions &Opts,
-                                      DiagnosticsEngine &Diags) const {
-  const llvm::StringMap<bool> &OpenCLFeaturesMap = getSupportedOpenCLOpts();
-
-  auto diagnoseNotSupportedCore = [&](llvm::StringRef Name, auto... OptArgs) {
-    if (OpenCLOptions::isOpenCLOptionCoreIn(Opts, OptArgs...) &&
-        !hasFeatureEnabled(OpenCLFeaturesMap, Name))
-      Diags.Report(diag::warn_opencl_unsupported_core_feature)
-          << Name << Opts.OpenCLCPlusPlus
-          << Opts.getOpenCLVersionTuple().getAsString();
-  };
-#define OPENCL_GENERIC_EXTENSION(Ext, ...)                                     \
-  diagnoseNotSupportedCore(#Ext, __VA_ARGS__);
-#include "clang/Basic/OpenCLExtensions.def"
-
-  // Validate that feature macros are set properly for OpenCL C 3.0.
-  // In other cases assume that target is always valid.
-  if (Opts.getOpenCLCompatibleVersion() < 300)
-    return true;
-
-  return OpenCLOptions::diagnoseUnsupportedFeatureDependencies(*this, Diags) &&
-         OpenCLOptions::diagnoseFeatureExtensionDifferences(*this, Diags);
 }

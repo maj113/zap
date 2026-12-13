@@ -45,7 +45,6 @@
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaPseudoObject.h"
 #include "clang/Sema/SemaSwift.h"
@@ -259,7 +258,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
           std::make_unique<SemaCodeCompletion>(*this, CodeCompleter)),
       CUDAPtr(std::make_unique<SemaCUDA>(*this)),
       ObjCPtr(std::make_unique<SemaObjC>(*this)),
-      OpenCLPtr(std::make_unique<SemaOpenCL>(*this)),
       OpenMPPtr(std::make_unique<SemaOpenMP>(*this)),
       PseudoObjectPtr(std::make_unique<SemaPseudoObject>(*this)),
       SwiftPtr(std::make_unique<SemaSwift>(*this)),
@@ -404,93 +402,6 @@ void Sema::Initialize() {
       PushOnScopeChains(Context.getMSTypeInfoTagDecl(), TUScope);
 
     addImplicitTypedef("size_t", Context.getSizeType());
-  }
-
-  // Initialize predefined OpenCL types and supported extensions and (optional)
-  // core features.
-  if (getLangOpts().OpenCL) {
-    getOpenCLOptions().addSupport(
-        Context.getTargetInfo().getSupportedOpenCLOpts(), getLangOpts());
-    addImplicitTypedef("sampler_t", Context.OCLSamplerTy);
-    addImplicitTypedef("event_t", Context.OCLEventTy);
-    auto OCLCompatibleVersion = getLangOpts().getOpenCLCompatibleVersion();
-    if (OCLCompatibleVersion >= 200) {
-      if (getLangOpts().OpenCLCPlusPlus || getLangOpts().Blocks) {
-        addImplicitTypedef("clk_event_t", Context.OCLClkEventTy);
-        addImplicitTypedef("queue_t", Context.OCLQueueTy);
-      }
-      if (getLangOpts().OpenCLPipes)
-        addImplicitTypedef("reserve_id_t", Context.OCLReserveIDTy);
-      addImplicitTypedef("atomic_int", Context.getAtomicType(Context.IntTy));
-      addImplicitTypedef("atomic_uint",
-                         Context.getAtomicType(Context.UnsignedIntTy));
-      addImplicitTypedef("atomic_float",
-                         Context.getAtomicType(Context.FloatTy));
-      // OpenCLC v2.0, s6.13.11.6 requires that atomic_flag is implemented as
-      // 32-bit integer and OpenCLC v2.0, s6.1.1 int is always 32-bit wide.
-      addImplicitTypedef("atomic_flag", Context.getAtomicType(Context.IntTy));
-
-
-      // OpenCL v2.0 s6.13.11.6:
-      // - The atomic_long and atomic_ulong types are supported if the
-      //   cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics
-      //   extensions are supported.
-      // - The atomic_double type is only supported if double precision
-      //   is supported and the cl_khr_int64_base_atomics and
-      //   cl_khr_int64_extended_atomics extensions are supported.
-      // - If the device address space is 64-bits, the data types
-      //   atomic_intptr_t, atomic_uintptr_t, atomic_size_t and
-      //   atomic_ptrdiff_t are supported if the cl_khr_int64_base_atomics and
-      //   cl_khr_int64_extended_atomics extensions are supported.
-
-      auto AddPointerSizeDependentTypes = [&]() {
-        auto AtomicSizeT = Context.getAtomicType(Context.getSizeType());
-        auto AtomicIntPtrT = Context.getAtomicType(Context.getIntPtrType());
-        auto AtomicUIntPtrT = Context.getAtomicType(Context.getUIntPtrType());
-        auto AtomicPtrDiffT =
-            Context.getAtomicType(Context.getPointerDiffType());
-        addImplicitTypedef("atomic_size_t", AtomicSizeT);
-        addImplicitTypedef("atomic_intptr_t", AtomicIntPtrT);
-        addImplicitTypedef("atomic_uintptr_t", AtomicUIntPtrT);
-        addImplicitTypedef("atomic_ptrdiff_t", AtomicPtrDiffT);
-      };
-
-      if (Context.getTypeSize(Context.getSizeType()) == 32) {
-        AddPointerSizeDependentTypes();
-      }
-
-      if (getOpenCLOptions().isSupported("cl_khr_fp16", getLangOpts())) {
-        auto AtomicHalfT = Context.getAtomicType(Context.HalfTy);
-        addImplicitTypedef("atomic_half", AtomicHalfT);
-      }
-
-      std::vector<QualType> Atomic64BitTypes;
-      if (getOpenCLOptions().isSupported("cl_khr_int64_base_atomics",
-                                         getLangOpts()) &&
-          getOpenCLOptions().isSupported("cl_khr_int64_extended_atomics",
-                                         getLangOpts())) {
-        if (getOpenCLOptions().isSupported("cl_khr_fp64", getLangOpts())) {
-          auto AtomicDoubleT = Context.getAtomicType(Context.DoubleTy);
-          addImplicitTypedef("atomic_double", AtomicDoubleT);
-          Atomic64BitTypes.push_back(AtomicDoubleT);
-        }
-        auto AtomicLongT = Context.getAtomicType(Context.LongTy);
-        auto AtomicULongT = Context.getAtomicType(Context.UnsignedLongTy);
-        addImplicitTypedef("atomic_long", AtomicLongT);
-        addImplicitTypedef("atomic_ulong", AtomicULongT);
-
-
-        if (Context.getTypeSize(Context.getSizeType()) == 64) {
-          AddPointerSizeDependentTypes();
-        }
-      }
-    }
-
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext)                                      \
-  if (getOpenCLOptions().isSupported(#Ext, getLangOpts())) {                   \
-    addImplicitTypedef(#ExtType, Context.Id##Ty);                              \
-  }
-#include "clang/Basic/OpenCLExtensionTypes.def"
   }
 
   if (Context.getTargetInfo().hasAArch64ACLETypes() ||
@@ -1699,12 +1610,6 @@ NamedDecl *Sema::getCurFunctionOrMethodDecl() const {
   if (isa<ObjCMethodDecl>(DC) || isa<FunctionDecl>(DC))
     return cast<NamedDecl>(DC);
   return nullptr;
-}
-
-LangAS Sema::getDefaultCXXMethodAddrSpace() const {
-  if (getLangOpts().OpenCL)
-    return getASTContext().getDefaultOpenCLPointeeAddrSpace();
-  return LangAS::Default;
 }
 
 void Sema::EmitDiagnostic(unsigned DiagID, const DiagnosticBuilder &DB) {

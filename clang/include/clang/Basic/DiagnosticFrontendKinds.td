@@ -181,8 +181,6 @@ def err_verify_invalid_no_diags : Error<
     "'%0' directive cannot follow %select{'%2' directive|other expected directives}1">;
 def err_verify_no_directives : Error<
     "no expected directives found: consider use of '%0-no-diagnostics'">;
-def err_verify_nonconst_addrspace : Error<
-  "qualifier 'const' is needed for variables in address space '%0'">;
 def err_verify_message_partial_match : Error<
   "diagnostic messages of '%0' severity not fully matched: %1">;
 def err_verify_directive_out_of_order : Error<
@@ -279,9 +277,6 @@ def err_missing_vfs_overlay_file : Error<
   "virtual filesystem overlay file '%0' not found">, DefaultFatal;
 def err_invalid_vfs_overlay : Error<
   "invalid virtual filesystem overlay file '%0'">, DefaultFatal;
-
-def warn_option_invalid_ocl_version : Warning<
-  "%0 does not support the option '%1'">, InGroup<Deprecated>;
 
 def err_builtin_needs_feature : Error<"%0 needs target feature %1">;
 def err_function_needs_feature : Error<

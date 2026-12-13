@@ -603,9 +603,6 @@ enum ASTRecordTypes {
   /// Record code for floating point \#pragma options.
   FP_PRAGMA_OPTIONS = 35,
 
-  /// Record code for enabled OpenCL extensions.
-  OPENCL_EXTENSIONS = 36,
-
   /// The list of delegating constructor declarations.
   DELEGATING_CTORS = 37,
 
@@ -683,12 +680,6 @@ enum ASTRecordTypes {
   /// Number of unmatched #pragma clang cuda_force_host_device begin
   /// directives we've seen.
   CUDA_PRAGMA_FORCE_HOST_DEVICE_DEPTH = 57,
-
-  /// Record code for types associated with OpenCL extensions.
-  OPENCL_EXTENSION_TYPES = 58,
-
-  /// Record code for declarations associated with OpenCL extensions.
-  OPENCL_EXTENSION_DECLS = 59,
 
   MODULAR_CODEGEN_DECLS = 60,
 
@@ -1019,21 +1010,6 @@ enum PredefinedTypeIDs {
   /// The placeholder type for builtin functions.
   PREDEF_TYPE_BUILTIN_FN = 36,
 
-  /// OpenCL event type.
-  PREDEF_TYPE_EVENT_ID = 37,
-
-  /// OpenCL clk event type.
-  PREDEF_TYPE_CLK_EVENT_ID = 38,
-
-  /// OpenCL sampler type.
-  PREDEF_TYPE_SAMPLER_ID = 39,
-
-  /// OpenCL queue type.
-  PREDEF_TYPE_QUEUE_ID = 40,
-
-  /// OpenCL reserve_id type.
-  PREDEF_TYPE_RESERVE_ID_ID = 41,
-
   /// The placeholder type for an array section.
   PREDEF_TYPE_ARRAY_SECTION = 42,
 
@@ -1133,13 +1109,6 @@ enum PredefinedTypeIDs {
   /// \brief The '__ibm128' type
   PREDEF_TYPE_IBM128_ID = 74,
 
-/// OpenCL image types with auto numeration
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/OpenCLImageTypes.def"
-/// \brief OpenCL extension types with auto numeration
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/OpenCLExtensionTypes.def"
 // \brief SVE types with auto numeration
 #define SVE_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -1876,9 +1845,6 @@ enum StmtCode {
   /// A CXXConstCastExpr record.
   EXPR_CXX_CONST_CAST,
 
-  /// A CXXAddrspaceCastExpr record.
-  EXPR_CXX_ADDRSPACE_CAST,
-
   /// A CXXFunctionalCastExpr record.
   EXPR_CXX_FUNCTIONAL_CAST,
 
@@ -1945,9 +1911,6 @@ enum StmtCode {
 
   // CUDA
   EXPR_CUDA_KERNEL_CALL, // CUDAKernelCallExpr
-
-  // OpenCL
-  EXPR_ASTYPE, // AsTypeExpr
 
   // Microsoft
   EXPR_CXX_PROPERTY_REF_EXPR,       // MSPropertyRefExpr

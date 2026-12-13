@@ -3194,7 +3194,7 @@ void AsmConstraintsInfo::UpdateAsmCallInst(
   CGF.addInstToNewSourceAtom(&Result, nullptr);
 
   if (!NoConvergent && getLangOpts().assumeFunctionsAreConvergent())
-    // Conservatively, mark all inline asm blocks in CUDA or OpenCL as
+    // Conservatively, mark all inline asm blocks in CUDA as
     // convergent (meaning, they may call an intrinsically convergent op, such
     // as bar.sync, and so can't have certain optimizations applied around
     // them) unless it's explicitly marked 'noconvergent'.

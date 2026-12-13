@@ -15,9 +15,6 @@ namespace clang::CodeGenUtils {
 
 LangAS getGlobalConstantAddressSpace(const LangOptions &LangOpts,
                                      const TargetInfo &Target) {
-  // OpenCL v1.2 s6.5.3: a string literal is in the constant address space.
-  if (LangOpts.OpenCL)
-    return LangAS::opencl_constant;
   if (auto AS = Target.getConstantAddressSpace())
     return *AS;
   return LangAS::Default;

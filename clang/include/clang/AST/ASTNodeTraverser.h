@@ -453,7 +453,6 @@ public:
     Visit(T->getPointeeType());
   }
   void VisitAtomicType(const AtomicType *T) { Visit(T->getValueType()); }
-  void VisitPipeType(const PipeType *T) { Visit(T->getElementType()); }
   void VisitAdjustedType(const AdjustedType *T) { Visit(T->getOriginalType()); }
   void VisitPackExpansionType(const PackExpansionType *T) {
     if (!T->isSugared())

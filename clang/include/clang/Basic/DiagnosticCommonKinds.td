@@ -178,11 +178,6 @@ def warn_target_unsupported_branch_protection_attribute: Warning <
   InGroup<BranchProtection>;
 }
 
-// OpenCL Section 6.8.g
-def err_opencl_unknown_type_specifier : Error<
-  "%0 does not support the '%1' "
-  "%select{type qualifier|storage class specifier}2">;
-
 def warn_unknown_attribute_ignored : Warning<
   "unknown attribute %0 ignored">, InGroup<UnknownAttributes>;
 def warn_unknown_attribute_ignored_suggestion : Warning<
@@ -420,10 +415,6 @@ def warn_apinotes_private_case : NonportablePrivateAPINotesPath,
 def warn_apinotes_private_case_system : NonportablePrivateAPINotesPath,
   DefaultIgnore, InGroup<DiagGroup<"nonportable-private-system-apinotes-path">>;
 
-// C++ for OpenCL.
-def err_openclcxx_not_supported : Error<
-  "'%0' is not supported in C++ for OpenCL">;
-
 // HIP
 def warn_ignored_hip_only_option : Warning<
   "'%0' is ignored since it is only supported for HIP">,
@@ -452,12 +443,4 @@ def warn_poison_system_directories : Warning <
   "include location '%0' is unsafe for cross-compilation">,
   InGroup<DiagGroup<"poison-system-directories">>, DefaultIgnore;
 
-def warn_opencl_unsupported_core_feature : Warning<
-  "%0 is a core feature in %select{OpenCL C|C++ for OpenCL}1 version %2 but not supported on this target">,
-  InGroup<OpenCLCoreFeaturesDiagGroup>, DefaultIgnore;
-
-def err_opencl_extension_and_feature_differs : Error<
-  "options %0 and %1 are set to different values">;
-def err_opencl_feature_requires : Error<
-  "feature %0 requires support of %1 feature">;
 }

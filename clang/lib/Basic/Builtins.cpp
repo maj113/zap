@@ -175,23 +175,6 @@ static bool builtinIsSupported(const llvm::StringTable &Strings,
   /* ObjC Unsupported */
   if (!LangOpts.ObjC && BuiltinInfo.Langs == OBJC_LANG)
     return false;
-  /* OpenCLC Unsupported */
-  if (!LangOpts.OpenCL && (BuiltinInfo.Langs & ALL_OCL_LANGUAGES))
-    return false;
-  /* OpenCL GAS Unsupported */
-  if (!LangOpts.OpenCLGenericAddressSpace && (BuiltinInfo.Langs & OCL_GAS))
-    return false;
-  /* OpenCL Pipe Unsupported */
-  if (!LangOpts.OpenCLPipes && (BuiltinInfo.Langs & OCL_PIPE))
-    return false;
-
-  // Device side enqueue is not supported until OpenCL 2.0. In 2.0 and higher
-  // support is indicated with language option for blocks.
-
-  /* OpenCL DSE Unsupported */
-  if ((LangOpts.getOpenCLCompatibleVersion() < 200 || !LangOpts.Blocks) &&
-      (BuiltinInfo.Langs & OCL_DSE))
-    return false;
   /* OpenMP Unsupported */
   if (!LangOpts.OpenMP && BuiltinInfo.Langs == OMP_LANG)
     return false;

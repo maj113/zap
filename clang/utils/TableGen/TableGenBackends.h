@@ -149,10 +149,6 @@ void EmitSmeStreamingAttrs(const llvm::RecordKeeper &Records,
 void EmitSmeBuiltinZAState(const llvm::RecordKeeper &Records,
                            llvm::raw_ostream &OS);
 
-void EmitClangOpenCLBuiltins(const llvm::RecordKeeper &Records,
-                             llvm::raw_ostream &OS);
-void EmitClangOpenCLBuiltinHeader(const llvm::RecordKeeper &Records,
-                                  llvm::raw_ostream &OS);
 void EmitClangBuiltinTraits(const llvm::RecordKeeper &Records,
                             llvm::raw_ostream &OS);
 

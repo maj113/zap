@@ -3485,13 +3485,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclarationWithPragmas(
     return nullptr;
 
   case tok::kw_private:
-    // FIXME: We don't accept GNU attributes on access specifiers in OpenCL mode
-    // yet.
-    if (getLangOpts().OpenCL && !NextToken().is(tok::colon)) {
-      ParsedTemplateInfo TemplateInfo;
-      return ParseCXXClassMemberDeclaration(AS, AccessAttrs, TemplateInfo);
-    }
-    [[fallthrough]];
   case tok::kw_public:
   case tok::kw_protected: {
     AccessSpecifier NewAS = getAccessSpecifierIfPresent();

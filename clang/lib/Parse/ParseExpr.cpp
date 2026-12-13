@@ -1083,7 +1083,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::kw___builtin_va_arg:
   case tok::kw___builtin_offsetof:
   case tok::kw___builtin_choose_expr:
-  case tok::kw___builtin_astype: // primary-expression: [OCL] as_type()
   case tok::kw___builtin_convertvector:
   case tok::kw___builtin_COLUMN:
   case tok::kw___builtin_FILE:
@@ -1211,7 +1210,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   // unary-expression: '__datasizeof' unary-expression
   // unary-expression: '__datasizeof' '(' type-name ')'
   case tok::kw___datasizeof:
-  case tok::kw_vec_step:   // unary-expression: OpenCL 'vec_step' expression
+  case tok::kw_vec_step:   // unary-expression: AltiVec 'vec_step' expression
   // unary-expression: '__builtin_omp_required_simd_align' '(' type-name ')'
   case tok::kw___builtin_omp_required_simd_align:
   case tok::kw___builtin_vectorelements:
@@ -1255,7 +1254,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::kw_dynamic_cast:
   case tok::kw_reinterpret_cast:
   case tok::kw_static_cast:
-  case tok::kw_addrspace_cast:
     if (NotPrimaryExpression)
       *NotPrimaryExpression = true;
     Res = ParseCXXCasts();
@@ -1339,8 +1337,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::kw__Accum:
   case tok::kw__Fract:
   case tok::kw__Sat:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
   {
     if (!getLangOpts().CPlusPlus) {
       Diag(Tok, diag::err_expected_expression);
@@ -1594,10 +1590,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     return ExprError();
   }
 
-  // Check to see whether Res is a function designator only. If it is and we
-  // are compiling for OpenCL, we need to return an error as this implies
-  // that the address of the function is being taken, which is illegal in CL.
-
   if (ParseKind == CastParseKind::PrimaryExprOnly)
     // This is strictly a primary-expression - no postfix-expr pieces should be
     // parsed.
@@ -1641,18 +1633,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   // These can be followed by postfix-expr pieces.
   PreferredType = SavedType;
   Res = ParsePostfixExpressionSuffix(Res);
-  if (getLangOpts().OpenCL &&
-      !getActions().getOpenCLOptions().isAvailableOption(
-          "__cl_clang_function_pointers", getLangOpts()))
-    if (Expr *PostfixExpr = Res.get()) {
-      QualType Ty = PostfixExpr->getType();
-      if (!Ty.isNull() && Ty->isFunctionType()) {
-        Diag(PostfixExpr->getExprLoc(),
-             diag::err_opencl_taking_function_address_parser);
-        return ExprError();
-      }
-    }
-
   return Res;
 }
 
@@ -2462,7 +2442,6 @@ ExprResult Parser::ParseBuiltinPrimaryExpression() {
                                   Expr2.get(), ConsumeParen());
     break;
   }
-  case tok::kw___builtin_astype:
   case tok::kw___builtin_convertvector: {
     // The first argument is an expression to be converted, followed by a comma.
     ExprResult Expr(ParseAssignmentExpression());
@@ -2488,12 +2467,8 @@ ExprResult Parser::ParseBuiltinPrimaryExpression() {
       return ExprError();
     }
 
-    if (T == tok::kw___builtin_astype)
-      Res = Actions.ActOnAsTypeExpr(Expr.get(), DestTy.get(), StartLoc,
-                                    ConsumeParen());
-    else
-      Res = Actions.ActOnConvertVectorExpr(Expr.get(), DestTy.get(), StartLoc,
-                                           ConsumeParen());
+    Res = Actions.ActOnConvertVectorExpr(Expr.get(), DestTy.get(), StartLoc,
+                                         ConsumeParen());
     break;
   }
   case tok::kw___builtin_COLUMN:
@@ -2740,49 +2715,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
           Ty = Actions.ActOnTypeName(DeclaratorInfo);
         }
         return ParseCompoundLiteralExpression(Ty.get(), OpenLoc, RParenLoc);
-      }
-
-      if (ParenBehavior == ParenExprKind::Unknown && Tok.is(tok::l_paren)) {
-        // This could be OpenCL vector Literals
-        if (getLangOpts().OpenCL)
-        {
-          TypeResult Ty;
-          {
-            InMessageExpressionRAIIObject InMessage(*this, false);
-            Ty = Actions.ActOnTypeName(DeclaratorInfo);
-          }
-          if(Ty.isInvalid())
-          {
-             return ExprError();
-          }
-          QualType QT = Ty.get().get().getCanonicalType();
-          if (QT->isVectorType())
-          {
-            // We parsed '(' vector-type-name ')' followed by '('
-
-            // Parse the cast-expression that follows it next.
-            // isVectorLiteral = true will make sure we don't parse any
-            // Postfix expression yet
-            Result = ParseCastExpression(
-                /*isUnaryExpression=*/CastParseKind::AnyCastExpr,
-                /*isAddressOfOperand=*/false,
-                TypoCorrectionTypeBehavior::AllowTypes,
-                /*isVectorLiteral=*/true);
-
-            if (!Result.isInvalid()) {
-              Result = Actions.ActOnCastExpr(getCurScope(), OpenLoc,
-                                             DeclaratorInfo, CastTy,
-                                             RParenLoc, Result.get());
-            }
-
-            // After we performed the cast we can check for postfix-expr pieces.
-            if (!Result.isInvalid()) {
-              Result = ParsePostfixExpressionSuffix(Result);
-            }
-
-            return Result;
-          }
-        }
       }
 
       if (ExprType == ParenParseOption::CastExpr) {

@@ -14,7 +14,6 @@
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGOpenCLRuntime.h"
 #include "CGOpenMPRuntime.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -207,13 +206,8 @@ void CodeGenFunction::EmitVarDecl(const VarDecl &D) {
     return;
 
   // Some function-scope variable does not have static storage but still
-  // needs to be emitted like a static variable, e.g. a function-scope
-  // variable in constant address space in OpenCL.
+  // needs to be emitted like a static variable.
   if (D.getStorageDuration() != SD_Automatic) {
-    // Static sampler variables translated to function calls.
-    if (D.getType()->isSamplerT())
-      return;
-
     llvm::GlobalValue::LinkageTypes Linkage =
         CGM.getLLVMLinkageVarDefinition(&D);
 
@@ -223,9 +217,6 @@ void CodeGenFunction::EmitVarDecl(const VarDecl &D) {
 
     return EmitStaticVarDecl(D, Linkage);
   }
-
-  if (D.getType().getAddressSpace() == LangAS::opencl_local)
-    return CGM.getOpenCLRuntime().EmitWorkGroupLocalVarDecl(*this, D);
 
   assert(D.hasLocalStorage());
   return EmitAutoVarDecl(D);
@@ -277,11 +268,9 @@ llvm::Constant *CodeGenModule::getOrCreateStaticVarDecl(
   LangAS AS = GetGlobalVarAddressSpace(&D);
   unsigned TargetAS = getContext().getTargetAddressSpace(AS);
 
-  // OpenCL variables in local address space and CUDA shared
-  // variables cannot have an initializer.
+  // CUDA shared variables cannot have an initializer.
   llvm::Constant *Init = nullptr;
-  if (Ty.getAddressSpace() == LangAS::opencl_local ||
-      D.hasAttr<CUDASharedAttr>() || D.hasAttr<LoaderUninitializedAttr>())
+  if (D.hasAttr<CUDASharedAttr>() || D.hasAttr<LoaderUninitializedAttr>())
     Init = llvm::UndefValue::get(LTy);
   else
     Init = EmitNullConstant(Ty);
@@ -1486,9 +1475,7 @@ static bool shouldExtendLifetime(const ASTContext &Context,
 CodeGenFunction::AutoVarEmission
 CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
   QualType Ty = D.getType();
-  assert(
-      Ty.getAddressSpace() == LangAS::Default ||
-      (Ty.getAddressSpace() == LangAS::opencl_private && getLangOpts().OpenCL));
+  assert(Ty.getAddressSpace() == LangAS::Default);
 
   AutoVarEmission emission(D);
 
@@ -1538,15 +1525,11 @@ CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
         // If the variable's a const type, and it's neither an NRVO
         // candidate nor a __block variable and has no mutable members,
         // emit it as a global instead.
-        // Exception is if a variable is located in non-constant address space
-        // in OpenCL.
         bool NeedsDtor =
             D.needsDestruction(getContext()) == QualType::DK_cxx_destructor;
-        if ((!getLangOpts().OpenCL ||
-             Ty.getAddressSpace() == LangAS::opencl_constant) &&
-            (CGM.getCodeGenOpts().MergeAllConstants && !NRVO &&
-             !isEscapingByRef &&
-             Ty.isConstantStorage(getContext(), true, !NeedsDtor))) {
+        if (CGM.getCodeGenOpts().MergeAllConstants && !NRVO &&
+            !isEscapingByRef &&
+            Ty.isConstantStorage(getContext(), true, !NeedsDtor)) {
           EmitStaticVarDecl(D, llvm::GlobalValue::InternalLinkage);
 
           // Signal this condition to later callbacks.
@@ -2744,8 +2727,8 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
     Arg.getAnyValue()->setName(D.getName());
 
   QualType Ty = D.getType();
-  assert((getLangOpts().OpenCL || Ty.getAddressSpace() == LangAS::Default) &&
-         "parameter has non-default address space in non-OpenCL mode");
+  assert(Ty.getAddressSpace() == LangAS::Default &&
+         "parameter has non-default address space");
 
   // Use better IR generation for certain implicit parameters.
   if (auto IPD = dyn_cast<ImplicitParamDecl>(&D)) {

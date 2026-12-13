@@ -128,7 +128,6 @@ const llvm::abi::Type *QualTypeMapper::convertTypeImpl(QualType QT) {
                                  ASTCtx.getTypeSize(QT), getTypeAlign(QT));
   }
   case Type::BlockPointer:
-  case Type::Pipe:
     return createPointerTypeForPointee(ASTCtx.VoidPtrTy);
   case Type::ConstantMatrix: {
     const auto *MT = cast<ConstantMatrixType>(QT);
@@ -254,20 +253,6 @@ QualTypeMapper::convertBuiltinType(const BuiltinType *BT) {
   case BuiltinType::SatULongFract:
     llvm::reportFatalInternalError(
         "Fixed Point types not yet implemented in the ABI lowering library");
-
-    // OpenCL image types are represented as opaque pointers.
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case BuiltinType::Id:
-#include "clang/Basic/OpenCLImageTypes.def"
-    // OpenCL extension types are represented as opaque pointers.
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) case BuiltinType::Id:
-#include "clang/Basic/OpenCLExtensionTypes.def"
-  case BuiltinType::OCLSampler:
-  case BuiltinType::OCLEvent:
-  case BuiltinType::OCLClkEvent:
-  case BuiltinType::OCLQueue:
-  case BuiltinType::OCLReserveID:
-    return createPointerTypeForPointee(QT);
 
   // Objective-C builtin types are represented as opaque pointers.
   case BuiltinType::ObjCId:

@@ -800,14 +800,6 @@ let Class = BuiltinType in {
 
   def : Creator<[{
       switch (kind) {
-#define IMAGE_TYPE(IMGTYPE, ID, SINGLETON_ID, ACCESS, SUFFIX) \
-      case BuiltinType::ID: return ctx.SINGLETON_ID;
-#include "clang/Basic/OpenCLImageTypes.def"
-
-#define EXT_OPAQUE_TYPE(EXTTYPE, ID, EXT) \
-      case BuiltinType::ID: return ctx.ID##Ty;
-#include "clang/Basic/OpenCLExtensionTypes.def"
-
 #define SVE_TYPE(NAME, ID, SINGLETON_ID) \
       case BuiltinType::ID: return ctx.SINGLETON_ID;
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -915,19 +907,6 @@ let Class = ObjCObjectPointerType in {
 
   def : Creator<[{
     return ctx.getObjCObjectPointerType(pointeeType);
-  }]>;
-}
-
-let Class = PipeType in {
-  def : Property<"elementType", QualType> {
-    let Read = [{ node->getElementType() }];
-  }
-  def : Property<"isReadOnly", Bool> {
-    let Read = [{ node->isReadOnly() }];
-  }
-
-  def : Creator<[{
-    return ctx.getPipeType(elementType, isReadOnly);
   }]>;
 }
 

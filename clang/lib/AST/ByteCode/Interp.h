@@ -3220,11 +3220,6 @@ inline bool DoShift(InterpState &S, CodePtr OpPC, LT &LHS, RT &RHS,
   static_assert(!needsAlloc<LT>());
   const unsigned Bits = LHS.bitWidth();
 
-  // OpenCL 6.3j: shift values are effectively % word size of LHS.
-  if (S.getLangOpts().OpenCL)
-    RT::bitAnd(RHS, RT::from(LHS.bitWidth() - 1, RHS.bitWidth()),
-               RHS.bitWidth(), &RHS);
-
   if (RHS.isNegative()) {
     // During constant-folding, a negative shift is an opposite shift. Such a
     // shift is not a constant expression.
@@ -3300,12 +3295,6 @@ template <class LT, class RT, ShiftDir Dir>
 inline bool DoShiftAP(InterpState &S, CodePtr OpPC, const APSInt &LHS,
                       APSInt RHS, LT *Result) {
   const unsigned Bits = LHS.getBitWidth();
-
-  // OpenCL 6.3j: shift values are effectively % word size of LHS.
-  if (S.getLangOpts().OpenCL)
-    RHS &=
-        APSInt(llvm::APInt(RHS.getBitWidth(), static_cast<uint64_t>(Bits - 1)),
-               RHS.isUnsigned());
 
   if (RHS.isNegative()) {
     // During constant-folding, a negative shift is an opposite shift. Such a

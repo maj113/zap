@@ -596,37 +596,6 @@ CheckForIncompatibleAttributes(Sema &S,
   }
 }
 
-static Attr *handleOpenCLUnrollHint(Sema &S, Stmt *St, const ParsedAttr &A,
-                                    SourceRange Range) {
-  // Although the feature was introduced only in OpenCL C v2.0 s6.11.5, it's
-  // useful for OpenCL 1.x too and doesn't require HW support.
-  // opencl_unroll_hint can have 0 arguments (compiler
-  // determines unrolling factor) or 1 argument (the unroll factor provided
-  // by the user).
-  unsigned UnrollFactor = 0;
-  if (A.getNumArgs() == 1) {
-    Expr *E = A.getArgAsExpr(0);
-    std::optional<llvm::APSInt> ArgVal;
-
-    if (!(ArgVal = E->getIntegerConstantExpr(S.Context))) {
-      S.Diag(A.getLoc(), diag::err_attribute_argument_type)
-          << A << AANT_ArgumentIntegerConstant << E->getSourceRange();
-      return nullptr;
-    }
-
-    int Val = ArgVal->getSExtValue();
-    if (Val <= 0) {
-      S.Diag(A.getRange().getBegin(),
-             diag::err_attribute_requires_positive_integer)
-          << A << /* positive */ 0;
-      return nullptr;
-    }
-    UnrollFactor = static_cast<unsigned>(Val);
-  }
-
-  return ::new (S.Context) OpenCLUnrollHintAttr(S.Context, A, UnrollFactor);
-}
-
 static Attr *handleAtomicAttr(Sema &S, Stmt *St, const ParsedAttr &AL,
                               SourceRange Range) {
   if (!AL.checkAtLeastNumArgs(S, 1))
@@ -693,8 +662,6 @@ static Attr *ProcessStmtAttribute(Sema &S, Stmt *St, const ParsedAttr &A,
     return handleFallThroughAttr(S, St, A, Range);
   case ParsedAttr::AT_LoopHint:
     return handleLoopHintAttr(S, St, A, Range);
-  case ParsedAttr::AT_OpenCLUnrollHint:
-    return handleOpenCLUnrollHint(S, St, A, Range);
   case ParsedAttr::AT_Suppress:
     return handleSuppressAttr(S, St, A, Range);
   case ParsedAttr::AT_NoMerge:
