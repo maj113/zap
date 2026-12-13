@@ -2094,9 +2094,9 @@ static ExprResult BuildCookedLiteralOperatorCall(Sema &S, Scope *Scope,
 
 ExprResult Sema::ActOnUnevaluatedStringLiteral(ArrayRef<Token> StringToks) {
   // StringToks needs backing storage as it doesn't hold array elements itself
-  std::vector<Token> ExpandedToks;
+  SmallVector<Token, 4> ExpandedToks;
   if (getLangOpts().MicrosoftExt)
-    StringToks = ExpandedToks = ExpandFunctionLocalPredefinedMacros(StringToks);
+    StringToks = ExpandFunctionLocalPredefinedMacros(StringToks, ExpandedToks);
 
   StringLiteralParser Literal(StringToks, PP,
                               StringLiteralEvalMethod::Unevaluated);
@@ -2121,14 +2121,19 @@ ExprResult Sema::ActOnUnevaluatedStringLiteral(ArrayRef<Token> StringToks) {
   return Lit;
 }
 
-std::vector<Token>
-Sema::ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks) {
+ArrayRef<Token>
+Sema::ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks,
+                                          SmallVectorImpl<Token> &ExpandedToks) {
   // MSVC treats some predefined identifiers (e.g. __FUNCTION__) as function
   // local macros that expand to string literals that may be concatenated.
   // These macros are expanded here (in Sema), because StringLiteralParser
   // (in Lex) doesn't know the enclosing function (because it hasn't been
   // parsed yet).
   assert(getLangOpts().MicrosoftExt);
+  if (llvm::none_of(Toks, [&](const Token &Tok) {
+        return isFunctionLocalStringLiteralMacro(Tok.getKind(), getLangOpts());
+      }))
+    return Toks;
 
   // Note: Although function local macros are defined only inside functions,
   // we ensure a valid `CurrentDecl` even outside of a function. This allows
@@ -2137,7 +2142,6 @@ Sema::ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks) {
   if (!CurrentDecl)
     CurrentDecl = Context.getTranslationUnitDecl();
 
-  std::vector<Token> ExpandedToks;
   ExpandedToks.reserve(Toks.size());
   for (const Token &Tok : Toks) {
     if (!isFunctionLocalStringLiteralMacro(Tok.getKind(), getLangOpts())) {
@@ -2175,9 +2179,9 @@ Sema::ActOnStringLiteral(ArrayRef<Token> StringToks, Scope *UDLScope) {
   assert(!StringToks.empty() && "Must have at least one string!");
 
   // StringToks needs backing storage as it doesn't hold array elements itself
-  std::vector<Token> ExpandedToks;
+  SmallVector<Token, 4> ExpandedToks;
   if (getLangOpts().MicrosoftExt)
-    StringToks = ExpandedToks = ExpandFunctionLocalPredefinedMacros(StringToks);
+    StringToks = ExpandFunctionLocalPredefinedMacros(StringToks, ExpandedToks);
 
   StringLiteralParser Literal(
       StringToks, PP, StringLiteralEvalMethod::Evaluated, CA_ToLiteralEncoding);
