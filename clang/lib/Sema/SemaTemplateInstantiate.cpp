@@ -4117,7 +4117,7 @@ bool Sema::InstantiateClassTemplateSpecialization(
     return false;
 
   bool HadAvaibilityWarning =
-      ShouldDiagnoseAvailabilityOfDecl(ClassTemplateSpec, nullptr, nullptr)
+      ShouldDiagnoseAvailabilityOfDecl(ClassTemplateSpec, nullptr)
           .first != AR_Available;
 
   ActionResult<CXXRecordDecl *> Pattern =

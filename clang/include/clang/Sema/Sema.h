@@ -121,6 +121,7 @@ class ASTDeclReader;
 class ASTMutationListener;
 class ASTReader;
 class ASTWriter;
+class AvailabilitySpec;
 class CXXBasePath;
 class CXXBasePaths;
 enum class ComparisonCategoryType : unsigned char;
@@ -2134,17 +2135,16 @@ public:
   /// potential availability violations.
   sema::FunctionScopeInfo *getCurFunctionAvailabilityContext();
 
-  void DiagnoseAvailabilityOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
-                                  const ObjCInterfaceDecl *UnknownObjCClass,
-                                  bool ObjCPropertyAccess,
-                                  bool AvoidPartialAvailabilityChecks,
-                                  ObjCInterfaceDecl *ClassReceiver);
+  /// Build the check for __builtin_available(...).
+  ExprResult ActOnAvailabilityCheckExpr(ArrayRef<AvailabilitySpec> AvailSpecs,
+                                        SourceLocation AtLoc,
+                                        SourceLocation RParen);
 
-  void DiagnoseAvailabilityOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs);
+  void DiagnoseAvailabilityOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
+                                  bool AvoidPartialAvailabilityChecks = false);
 
   std::pair<AvailabilityResult, const NamedDecl *>
-  ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D, std::string *Message,
-                                   ObjCInterfaceDecl *ClassReceiver);
+  ShouldDiagnoseAvailabilityOfDecl(const NamedDecl *D, std::string *Message);
   ///@}
 
   //
@@ -6551,10 +6551,9 @@ public:
   // has been used to find this declaration, which means we don't have to bother
   // checking the trailing requires clause.
   bool DiagnoseUseOfOverloadedDecl(NamedDecl *D, SourceLocation Loc) {
-    return DiagnoseUseOfDecl(
-        D, Loc, /*UnknownObjCClass=*/nullptr, /*ObjCPropertyAccess=*/false,
-        /*AvoidPartialAvailabilityChecks=*/false, /*ClassReceiver=*/nullptr,
-        /*SkipTrailingRequiresClause=*/true);
+    return DiagnoseUseOfDecl(D, Loc,
+                             /*AvoidPartialAvailabilityChecks=*/false,
+                             /*SkipTrailingRequiresClause=*/true);
   }
 
   /// Determine whether the use of this declaration is valid, and
@@ -6569,10 +6568,7 @@ public:
   /// \returns true if there was an error (this declaration cannot be
   /// referenced), false otherwise.
   bool DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
-                         const ObjCInterfaceDecl *UnknownObjCClass = nullptr,
-                         bool ObjCPropertyAccess = false,
                          bool AvoidPartialAvailabilityChecks = false,
-                         ObjCInterfaceDecl *ClassReceiver = nullptr,
                          bool SkipTrailingRequiresClause = false);
 
   /// Emit a note explaining that this function is deleted.

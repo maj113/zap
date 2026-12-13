@@ -218,10 +218,7 @@ void Sema::MaybeSuggestAddingStaticToDecl(const FunctionDecl *Cur) {
 }
 
 bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
-                             const ObjCInterfaceDecl *UnknownObjCClass,
-                             bool ObjCPropertyAccess,
                              bool AvoidPartialAvailabilityChecks,
-                             ObjCInterfaceDecl *ClassReceiver,
                              bool SkipTrailingRequiresClause) {
   SourceLocation Loc = Locs.front();
   if (getLangOpts().CPlusPlus && isa<FunctionDecl>(D)) {
@@ -325,18 +322,8 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
     }
   }
 
-  auto getReferencedObjCProp = [](const NamedDecl *D) ->
-                                      const ObjCPropertyDecl * {
-    if (const auto *MD = dyn_cast<ObjCMethodDecl>(D))
-      return MD->findPropertyDecl();
-    return nullptr;
-  };
-  if (const ObjCPropertyDecl *ObjCPDecl = getReferencedObjCProp(D)) {
-    if (diagnoseArgIndependentDiagnoseIfAttrs(ObjCPDecl, Loc))
-      return true;
-  } else if (diagnoseArgIndependentDiagnoseIfAttrs(D, Loc)) {
-      return true;
-  }
+  if (diagnoseArgIndependentDiagnoseIfAttrs(D, Loc))
+    return true;
 
   if (const auto *EmptyD = dyn_cast<UnresolvedUsingIfExistsDecl>(D)) {
     Diag(Loc, diag::err_use_of_empty_using_if_exists);
@@ -344,8 +331,7 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
     return true;
   }
 
-  DiagnoseAvailabilityOfDecl(D, Locs, UnknownObjCClass, ObjCPropertyAccess,
-                             AvoidPartialAvailabilityChecks, ClassReceiver);
+  DiagnoseAvailabilityOfDecl(D, Locs, AvoidPartialAvailabilityChecks);
 
   DiagnoseUnusedOfDecl(*this, D, Loc);
 
