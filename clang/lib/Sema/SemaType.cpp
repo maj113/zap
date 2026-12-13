@@ -1584,8 +1584,11 @@ QualType Sema::BuildParenType(QualType T) {
   return Context.getParenType(T);
 }
 
-static std::string getFunctionQualifiersAsString(const FunctionProtoType *FnTy){
-  std::string Quals = FnTy->getMethodQuals().getAsString();
+static SmallString<32>
+getFunctionQualifiersAsString(const FunctionProtoType *FnTy) {
+  SmallString<32> Quals;
+  llvm::raw_svector_ostream QualsOS(Quals);
+  FnTy->getMethodQuals().print(QualsOS);
 
   switch (FnTy->getRefQualifier()) {
   case RQ_None:

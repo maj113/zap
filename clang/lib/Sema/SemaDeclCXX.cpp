@@ -2810,10 +2810,11 @@ CXXBaseSpecifier *Sema::CheckBaseSpecifier(CXXRecordDecl *Class,
     }
 
     if (BaseType.hasQualifiers()) {
-      std::string Quals =
-          BaseType.getQualifiers().getAsString(Context.getPrintingPolicy());
+      SmallString<32> Quals;
+      llvm::raw_svector_ostream QualsOS(Quals);
+      BaseType.getQualifiers().print(QualsOS, Context.getPrintingPolicy());
       Diag(BaseLoc, diag::warn_qual_base_type)
-          << Quals << llvm::count(Quals, ' ') + 1 << BaseType;
+          << Quals.str() << llvm::count(Quals, ' ') + 1 << BaseType;
       Diag(BaseLoc, diag::note_base_class_specified_here) << BaseType;
     }
 

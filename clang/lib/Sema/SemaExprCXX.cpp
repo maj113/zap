@@ -2596,10 +2596,13 @@ bool Sema::CheckAllocatedType(QualType AllocType, SourceLocation Loc,
   else if (AllocType->isVariablyModifiedType())
     return Diag(Loc, diag::err_variably_modified_new_type)
              << AllocType;
-  else if (AllocType.getAddressSpace() != LangAS::Default)
+  else if (AllocType.getAddressSpace() != LangAS::Default) {
+    SmallString<32> AS;
+    llvm::raw_svector_ostream ASOS(AS);
+    Qualifiers::printAddrSpace(ASOS, AllocType.getAddressSpace());
     return Diag(Loc, diag::err_address_space_qualified_new)
-           << AllocType.getUnqualifiedType()
-           << Qualifiers::getAddrSpaceAsString(AllocType.getAddressSpace());
+           << AllocType.getUnqualifiedType() << AS.str();
+  }
 
   return false;
 }
@@ -4005,11 +4008,14 @@ Sema::ActOnCXXDelete(SourceLocation StartLoc, bool UseGlobal,
     QualType Pointee = Type->castAs<PointerType>()->getPointeeType();
     QualType PointeeElem = Context.getBaseElementType(Pointee);
 
-    if (Pointee.getAddressSpace() != LangAS::Default)
+    if (Pointee.getAddressSpace() != LangAS::Default) {
+      SmallString<32> AS;
+      llvm::raw_svector_ostream ASOS(AS);
+      Qualifiers::printAddrSpace(ASOS, Pointee.getAddressSpace());
       return Diag(Ex.get()->getBeginLoc(),
                   diag::err_address_space_qualified_delete)
-             << Pointee.getUnqualifiedType()
-             << Qualifiers::getAddrSpaceAsString(Pointee.getAddressSpace());
+             << Pointee.getUnqualifiedType() << AS.str();
+    }
 
     CXXRecordDecl *PointeeRD = nullptr;
     if (Pointee->isVoidType() && !isSFINAEContext()) {

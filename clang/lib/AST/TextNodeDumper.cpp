@@ -237,7 +237,8 @@ void TextNodeDumper::Visit(QualType T) {
   dumpPointer(T.getAsOpaquePtr());
   OS << " ";
   dumpBareType(T, false);
-  OS << " " << T.split().Quals.getAsString();
+  OS << " ";
+  T.split().Quals.print(OS);
 }
 
 void TextNodeDumper::Visit(TypeLoc TL) {
@@ -1929,7 +1930,8 @@ void TextNodeDumper::VisitArrayType(const ArrayType *T) {
     OS << " *";
     break;
   }
-  OS << " " << T->getIndexTypeQualifiers().getAsString();
+  OS << " ";
+  T->getIndexTypeQualifiers().print(OS);
 }
 
 void TextNodeDumper::VisitConstantArrayType(const ConstantArrayType *T) {

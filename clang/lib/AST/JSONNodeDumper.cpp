@@ -92,7 +92,10 @@ void JSONNodeDumper::Visit(QualType T) {
   JOS.attribute("id", createPointerRepresentation(T.getAsOpaquePtr()));
   JOS.attribute("kind", "QualType");
   JOS.attribute("type", createQualType(T));
-  JOS.attribute("qualifiers", T.split().Quals.getAsString());
+  SmallString<32> Quals;
+  llvm::raw_svector_ostream QualsOS(Quals);
+  T.split().Quals.print(QualsOS);
+  JOS.attribute("qualifiers", Quals.str());
 }
 
 void JSONNodeDumper::Visit(TypeLoc TL) {
@@ -713,9 +716,11 @@ void JSONNodeDumper::VisitArrayType(const ArrayType *AT) {
     break;
   }
 
-  std::string Str = AT->getIndexTypeQualifiers().getAsString();
+  SmallString<32> Str;
+  llvm::raw_svector_ostream StrOS(Str);
+  AT->getIndexTypeQualifiers().print(StrOS);
   if (!Str.empty())
-    JOS.attribute("indexTypeQualifiers", Str);
+    JOS.attribute("indexTypeQualifiers", Str.str());
 }
 
 void JSONNodeDumper::VisitConstantArrayType(const ConstantArrayType *CAT) {
