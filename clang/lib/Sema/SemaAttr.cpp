@@ -55,23 +55,19 @@ void Sema::AddAlignmentAttributesForRecord(RecordDecl *RD) {
   AlignPackInfo InfoVal = AlignPackStack.CurrentValue;
   AlignPackInfo::Mode M = InfoVal.getAlignMode();
   bool IsPackSet = InfoVal.IsPackSet();
-  bool IsXLPragma = getLangOpts().XLPragmaPack;
 
   // If we are not under mac68k/natural alignment mode and also there is no pack
   // value, we don't need any attributes.
   if (!IsPackSet && M != AlignPackInfo::Mac68k && M != AlignPackInfo::Natural)
     return;
 
-  if (M == AlignPackInfo::Mac68k && (IsXLPragma || InfoVal.IsAlignAttr())) {
+  if (M == AlignPackInfo::Mac68k && InfoVal.IsAlignAttr()) {
     RD->addAttr(AlignMac68kAttr::CreateImplicit(Context));
   } else if (IsPackSet) {
     // Check to see if we need a max field alignment attribute.
     RD->addAttr(MaxFieldAlignmentAttr::CreateImplicit(
         Context, InfoVal.getPackNumber() * 8));
   }
-
-  if (IsXLPragma && M == AlignPackInfo::Natural)
-    RD->addAttr(AlignNaturalAttr::CreateImplicit(Context));
 
   if (AlignPackIncludeStack.empty())
     return;
@@ -424,7 +420,7 @@ void Sema::ActOnPragmaOptionsAlign(PragmaOptionsAlignKind Kind,
     break;
   }
 
-  AlignPackInfo Info(ModeVal, getLangOpts().XLPragmaPack);
+  AlignPackInfo Info(ModeVal);
 
   AlignPackStack.Act(PragmaLoc, Action, StringRef(), Info);
 }
@@ -480,13 +476,6 @@ void Sema::ActOnPragmaClangSection(SourceLocation PragmaLoc,
 
 void Sema::ActOnPragmaPack(SourceLocation PragmaLoc, PragmaMsStackAction Action,
                            StringRef SlotLabel, Expr *Alignment) {
-  bool IsXLPragma = getLangOpts().XLPragmaPack;
-  // XL pragma pack does not support identifier syntax.
-  if (IsXLPragma && !SlotLabel.empty()) {
-    Diag(PragmaLoc, diag::err_pragma_pack_identifer_not_supported);
-    return;
-  }
-
   const AlignPackInfo CurVal = AlignPackStack.CurrentValue;
 
   // If specified then alignment must be a "small" power of two.
@@ -505,12 +494,6 @@ void Sema::ActOnPragmaPack(SourceLocation PragmaLoc, PragmaMsStackAction Action,
       return; // Ignore
     }
 
-    if (IsXLPragma && *Val == 0) {
-      // pack(0) does not work out with XL.
-      Diag(PragmaLoc, diag::err_pragma_pack_invalid_alignment);
-      return; // Ignore
-    }
-
     AlignmentVal = (unsigned)Val->getZExtValue();
   }
 
@@ -519,8 +502,7 @@ void Sema::ActOnPragmaPack(SourceLocation PragmaLoc, PragmaMsStackAction Action,
     // for the default.
     // FIXME: This should come from the target.
     AlignmentVal = CurVal.IsPackSet() ? CurVal.getPackNumber() : 8;
-    if (ModeVal == AlignPackInfo::Mac68k &&
-        (IsXLPragma || CurVal.IsAlignAttr()))
+    if (ModeVal == AlignPackInfo::Mac68k && CurVal.IsAlignAttr())
       Diag(PragmaLoc, diag::warn_pragma_pack_show) << "mac68k";
     else
       Diag(PragmaLoc, diag::warn_pragma_pack_show) << AlignmentVal;
@@ -538,7 +520,7 @@ void Sema::ActOnPragmaPack(SourceLocation PragmaLoc, PragmaMsStackAction Action,
     }
   }
 
-  AlignPackInfo Info(ModeVal, AlignmentVal, IsXLPragma);
+  AlignPackInfo Info(ModeVal, AlignmentVal);
 
   AlignPackStack.Act(PragmaLoc, Action, SlotLabel, Info);
 }
@@ -771,68 +753,6 @@ void Sema::ActOnPragmaMSVtorDisp(PragmaMsStackAction Action,
     Diag(PragmaLoc, diag::warn_pragma_pop_failed) << "vtordisp"
                                                   << "stack empty";
   VtorDispStack.Act(PragmaLoc, Action, StringRef(), Mode);
-}
-
-template <>
-void Sema::PragmaStack<Sema::AlignPackInfo>::Act(SourceLocation PragmaLocation,
-                                                 PragmaMsStackAction Action,
-                                                 llvm::StringRef StackSlotLabel,
-                                                 AlignPackInfo Value) {
-  if (Action == PSK_Reset) {
-    CurrentValue = DefaultValue;
-    CurrentPragmaLocation = PragmaLocation;
-    return;
-  }
-  if (Action & PSK_Push)
-    Stack.emplace_back(Slot(StackSlotLabel, CurrentValue, CurrentPragmaLocation,
-                            PragmaLocation));
-  else if (Action & PSK_Pop) {
-    if (!StackSlotLabel.empty()) {
-      // If we've got a label, try to find it and jump there.
-      auto I = llvm::find_if(llvm::reverse(Stack), [&](const Slot &x) {
-        return x.StackSlotLabel == StackSlotLabel;
-      });
-      // We found the label, so pop from there.
-      if (I != Stack.rend()) {
-        CurrentValue = I->Value;
-        CurrentPragmaLocation = I->PragmaLocation;
-        Stack.erase(std::prev(I.base()), Stack.end());
-      }
-    } else if (Value.IsXLStack() && Value.IsAlignAttr() &&
-               CurrentValue.IsPackAttr()) {
-      // XL '#pragma align(reset)' would pop the stack until
-      // a current in effect pragma align is popped.
-      auto I = llvm::find_if(llvm::reverse(Stack), [&](const Slot &x) {
-        return x.Value.IsAlignAttr();
-      });
-      // If we found pragma align so pop from there.
-      if (I != Stack.rend()) {
-        Stack.erase(std::prev(I.base()), Stack.end());
-        if (Stack.empty()) {
-          CurrentValue = DefaultValue;
-          CurrentPragmaLocation = PragmaLocation;
-        } else {
-          CurrentValue = Stack.back().Value;
-          CurrentPragmaLocation = Stack.back().PragmaLocation;
-          Stack.pop_back();
-        }
-      }
-    } else if (!Stack.empty()) {
-      // xl '#pragma align' sets the baseline, and `#pragma pack` cannot pop
-      // over the baseline.
-      if (Value.IsXLStack() && Value.IsPackAttr() && CurrentValue.IsAlignAttr())
-        return;
-
-      // We don't have a label, just pop the last entry.
-      CurrentValue = Stack.back().Value;
-      CurrentPragmaLocation = Stack.back().PragmaLocation;
-      Stack.pop_back();
-    }
-  }
-  if (Action & PSK_Set) {
-    CurrentValue = Value;
-    CurrentPragmaLocation = PragmaLocation;
-  }
 }
 
 bool Sema::UnifySection(StringRef SectionName, int SectionFlags,

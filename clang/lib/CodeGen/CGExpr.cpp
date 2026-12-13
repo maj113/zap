@@ -98,11 +98,6 @@ RawAddress
 CodeGenFunction::CreateTempAllocaWithoutCast(llvm::Type *Ty, CharUnits Align,
                                              const Twine &Name,
                                              llvm::Value *ArraySize) {
-  if (getLangOpts().EmitLogicalPointer) {
-    auto Alloca = Builder.CreateStructuredAlloca(Ty, Name);
-    return RawAddress(Alloca, Ty, Align, KnownNonNull);
-  }
-
   auto *Alloca = CreateTempAlloca(Ty, Name, ArraySize);
   Alloca->setAlignment(Align.getAsAlign());
   return RawAddress(Alloca, Ty, Align, KnownNonNull);
@@ -4096,15 +4091,7 @@ Address CodeGenFunction::EmitArrayToPointerDecay(const Expr *E,
     assert(isa<llvm::ArrayType>(Addr.getElementType()) &&
            "Expected pointer to array");
 
-    if (getLangOpts().EmitLogicalPointer) {
-      // Array-to-pointer decay for an SGEP is a no-op as we don't do any
-      // logical indexing. See #179951 for some additional context.
-      auto *SGEP =
-          Builder.CreateStructuredGEP(NewTy, Addr.emitRawPointer(*this), {});
-      Addr = Address(SGEP, NewTy, Addr.getAlignment(), Addr.isKnownNonNull());
-    } else {
-      Addr = Builder.CreateConstArrayGEP(Addr, 0, "arraydecay");
-    }
+    Addr = Builder.CreateConstArrayGEP(Addr, 0, "arraydecay");
   }
 
   // The result of this decay conversion points to an array element within the
@@ -4143,9 +4130,6 @@ static llvm::Value *emitArraySubscriptGEP(CodeGenFunction &CGF,
                                           bool signedIndices,
                                           SourceLocation loc,
                                     const llvm::Twine &name = "arrayidx") {
-  if (inbounds && CGF.getLangOpts().EmitLogicalPointer)
-    return CGF.Builder.CreateStructuredGEP(elemType, ptr, indices);
-
   if (inbounds) {
     return CGF.EmitCheckedInBoundsGEP(elemType, ptr, indices, signedIndices,
                                       CodeGenFunction::NotSubtraction, loc,
@@ -4157,17 +4141,10 @@ static llvm::Value *emitArraySubscriptGEP(CodeGenFunction &CGF,
 
 static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
                                      ArrayRef<llvm::Value *> indices,
-                                     llvm::Type *arrayType,
                                      llvm::Type *elementType, bool inbounds,
                                      bool signedIndices, SourceLocation loc,
                                      CharUnits align,
                                      const llvm::Twine &name = "arrayidx") {
-  if (inbounds && CGF.getLangOpts().EmitLogicalPointer)
-    return RawAddress(CGF.Builder.CreateStructuredGEP(arrayType,
-                                                      addr.emitRawPointer(CGF),
-                                                      indices.drop_front()),
-                      elementType, align);
-
   if (inbounds) {
     return CGF.EmitCheckedInBoundsGEP(addr, indices, elementType, signedIndices,
                                       CodeGenFunction::NotSubtraction, loc,
@@ -4206,8 +4183,6 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
   if (!LastIndex ||
       !CGF.IsInPreservedAIRegion) {
     addr = emitArraySubscriptGEP(CGF, addr, indices,
-                                 arrayType ? CGF.ConvertTypeForMem(*arrayType)
-                                           : nullptr,
                                  CGF.ConvertTypeForMem(eltType), inbounds,
                                  signedIndices, loc, eltAlign, name);
     return addr;
@@ -4852,15 +4827,6 @@ static Address emitRawAddrOfFieldStorage(CodeGenFunction &CGF, Address base,
 
   unsigned idx =
     CGF.CGM.getTypes().getCGRecordLayout(rec).getLLVMFieldNo(field);
-  llvm::Type *StructType =
-      CGF.CGM.getTypes().getCGRecordLayout(rec).getLLVMType();
-
-  if (CGF.getLangOpts().EmitLogicalPointer)
-    return RawAddress(
-        CGF.Builder.CreateStructuredGEP(StructType, base.emitRawPointer(CGF),
-                                        {CGF.Builder.getSize(idx)}),
-        base.getElementType(), base.getAlignment());
-
   if (!IsInBounds)
     return CGF.Builder.CreateConstGEP2_32(base, 0, idx, field->getName());
 
