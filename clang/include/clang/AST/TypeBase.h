@@ -1028,13 +1028,14 @@ public:
   /// If ExcludeCtor is true, the duration when the object's constructor runs
   /// will not be considered. The caller will need to verify that the object is
   /// not written to during its construction. ExcludeDtor works similarly.
-  std::optional<NonConstantStorageReason>
-  isNonConstantStorage(const ASTContext &Ctx, bool ExcludeCtor,
-                       bool ExcludeDtor);
+  /// Returns true and stores the reason in Reason if they cannot.
+  bool isNonConstantStorage(const ASTContext &Ctx, bool ExcludeCtor,
+                            bool ExcludeDtor, NonConstantStorageReason &Reason);
 
   bool isConstantStorage(const ASTContext &Ctx, bool ExcludeCtor,
                          bool ExcludeDtor) {
-    return !isNonConstantStorage(Ctx, ExcludeCtor, ExcludeDtor);
+    NonConstantStorageReason Reason;
+    return !isNonConstantStorage(Ctx, ExcludeCtor, ExcludeDtor, Reason);
   }
 
   /// Determine whether this particular QualType instance has the

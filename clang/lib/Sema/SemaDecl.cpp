@@ -13736,9 +13736,12 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
     int SectionFlags = ASTContext::PSF_Read;
     bool MSVCEnv =
         Context.getTargetInfo().getTriple().isWindowsMSVCEnvironment();
-    std::optional<QualType::NonConstantStorageReason> Reason;
+    // Without a constant initializer the constructor is what makes the
+    // storage non-constant.
+    QualType::NonConstantStorageReason Reason =
+        QualType::NonConstantStorageReason::NonTrivialCtor;
     if (HasConstInit &&
-        !(Reason = var->getType().isNonConstantStorage(Context, true, false))) {
+        !var->getType().isNonConstantStorage(Context, true, false, Reason)) {
       Stack = &ConstSegStack;
     } else {
       SectionFlags |= ASTContext::PSF_Write;
@@ -13752,13 +13755,11 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
       if (Stack != &ConstSegStack && MSVCEnv &&
           ConstSegStack.CurrentValue != ConstSegStack.DefaultValue &&
           var->getType().isConstQualified()) {
-        assert((!Reason || Reason != QualType::NonConstantStorageReason::
-                                         NonConstNonReferenceType) &&
+        assert(Reason != QualType::NonConstantStorageReason::
+                             NonConstNonReferenceType &&
                "This case should've already been handled elsewhere");
         Diag(var->getLocation(), diag::warn_section_msvc_compat)
-                << var << ConstSegStack.CurrentValue << (int)(!HasConstInit
-            ? QualType::NonConstantStorageReason::NonTrivialCtor
-            : *Reason);
+            << var << ConstSegStack.CurrentValue << (int)Reason;
       }
       SectionFlags |= ASTContext::PSF_Implicit;
       auto SectionName = Stack->CurrentValue->getString();
