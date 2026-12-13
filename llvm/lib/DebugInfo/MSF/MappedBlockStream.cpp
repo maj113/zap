@@ -267,8 +267,6 @@ Error MappedBlockStream::readBytes(uint64_t Offset,
   return Error::success();
 }
 
-void MappedBlockStream::invalidateCache() { CacheMap.shrink_and_clear(); }
-
 void MappedBlockStream::fixCacheAfterWrite(uint64_t Offset,
                                            ArrayRef<uint8_t> Data) const {
   // If this write overlapped a read which previously came from the pool,

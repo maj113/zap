@@ -95,7 +95,6 @@ public:
   LLVM_ABI DWARFAbbreviationDeclaration();
 
   uint32_t getCode() const { return Code; }
-  uint8_t getCodeByteSize() const { return CodeByteSize; }
   dwarf::Tag getTag() const { return Tag; }
   bool hasChildren() const { return HasChildren; }
 
@@ -103,30 +102,6 @@ public:
       iterator_range<AttributeSpecVector::const_iterator>;
 
   attr_iterator_range attributes() const { return AttributeSpecs; }
-
-  dwarf::Form getFormByIndex(uint32_t idx) const {
-    assert(idx < AttributeSpecs.size());
-    return AttributeSpecs[idx].Form;
-  }
-
-  size_t getNumAttributes() const {
-    return AttributeSpecs.size();
-  }
-
-  dwarf::Attribute getAttrByIndex(uint32_t idx) const {
-    assert(idx < AttributeSpecs.size());
-    return AttributeSpecs[idx].Attr;
-  }
-
-  bool getAttrIsImplicitConstByIndex(uint32_t idx) const {
-    assert(idx < AttributeSpecs.size());
-    return AttributeSpecs[idx].isImplicitConst();
-  }
-
-  int64_t getAttrImplicitConstValueByIndex(uint32_t idx) const {
-    assert(idx < AttributeSpecs.size());
-    return AttributeSpecs[idx].getImplicitConstValue();
-  }
 
   /// Get the index of the specified attribute.
   ///

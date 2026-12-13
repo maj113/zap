@@ -107,9 +107,3 @@ Error DebugChecksumsSubsection::commit(BinaryStreamWriter &Writer) const {
   return Error::success();
 }
 
-uint32_t DebugChecksumsSubsection::mapChecksumOffset(StringRef FileName) const {
-  uint32_t Offset = Strings.getIdForString(FileName);
-  auto Iter = OffsetMap.find(Offset);
-  assert(Iter != OffsetMap.end());
-  return Iter->second;
-}

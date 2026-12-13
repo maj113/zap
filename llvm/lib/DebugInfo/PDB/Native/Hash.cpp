@@ -51,31 +51,6 @@ uint32_t pdb::hashStringV1(StringRef Str) {
   return Result ^ (Result >> 16);
 }
 
-// Corresponds to `HasherV2::HashULONG` in PDB/include/misc.h.
-// Used for name hash table.
-uint32_t pdb::hashStringV2(StringRef Str) {
-  uint32_t Hash = 0xb170a1bf;
-
-  ArrayRef<char> Buffer(Str.begin(), Str.end());
-
-  ArrayRef<ulittle32_t> Items(
-      reinterpret_cast<const ulittle32_t *>(Buffer.data()),
-      Buffer.size() / sizeof(ulittle32_t));
-  for (ulittle32_t Item : Items) {
-    Hash += Item;
-    Hash += (Hash << 10);
-    Hash ^= (Hash >> 6);
-  }
-  Buffer = Buffer.slice(Items.size() * sizeof(ulittle32_t));
-  for (uint8_t Item : Buffer) {
-    Hash += Item;
-    Hash += (Hash << 10);
-    Hash ^= (Hash >> 6);
-  }
-
-  return Hash * 1664525U + 1013904223U;
-}
-
 // Corresponds to `SigForPbCb` in langapi/shared/crc32.h.
 uint32_t pdb::hashBufferV8(ArrayRef<uint8_t> Buf) {
   JamCRC JC(/*Init=*/0U);

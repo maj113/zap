@@ -81,28 +81,8 @@ DWARFFormValue DWARFFormValue::createFromSValue(dwarf::Form F, int64_t V) {
   return DWARFFormValue(F, ValueType(V));
 }
 
-DWARFFormValue DWARFFormValue::createFromUValue(dwarf::Form F, uint64_t V) {
-  return DWARFFormValue(F, ValueType(V));
-}
-
 DWARFFormValue DWARFFormValue::createFromPValue(dwarf::Form F, const char *V) {
   return DWARFFormValue(F, ValueType(V));
-}
-
-DWARFFormValue DWARFFormValue::createFromBlockValue(dwarf::Form F,
-                                                    ArrayRef<uint8_t> D) {
-  ValueType V;
-  V.uval = D.size();
-  V.data = D.data();
-  return DWARFFormValue(F, V);
-}
-
-DWARFFormValue DWARFFormValue::createFromUnit(dwarf::Form F, const DWARFUnit *U,
-                                              uint64_t *OffsetPtr) {
-  DWARFFormValue FormValue(F);
-  FormValue.extractValue(U->getDebugInfoExtractor(), OffsetPtr,
-                         U->getFormParams(), U);
-  return FormValue;
 }
 
 bool DWARFFormValue::skipValue(dwarf::Form Form, DataExtractor DebugInfoData,
@@ -454,17 +434,6 @@ std::optional<uint64_t> DWARFFormValue::getAsSignatureReference() const {
   return std::nullopt;
 }
 
-std::optional<uint64_t> DWARFFormValue::getAsSupplementaryReference() const {
-  switch (Form) {
-  case DW_FORM_GNU_ref_alt:
-  case DW_FORM_ref_sup4:
-  case DW_FORM_ref_sup8:
-    return Value.uval;
-  default:
-    return std::nullopt;
-  }
-}
-
 std::optional<uint64_t> DWARFFormValue::getAsSectionOffset() const {
   if (!isFormClass(FC_SectionOffset))
     return std::nullopt;
@@ -502,18 +471,6 @@ std::optional<ArrayRef<uint8_t>> DWARFFormValue::getAsBlock() const {
       Form != DW_FORM_data16)
     return std::nullopt;
   return ArrayRef(Value.data, Value.uval);
-}
-
-std::optional<uint64_t> DWARFFormValue::getAsCStringOffset() const {
-  if (!isFormClass(FC_String) && Form == DW_FORM_string)
-    return std::nullopt;
-  return Value.uval;
-}
-
-std::optional<uint64_t> DWARFFormValue::getAsReferenceUVal() const {
-  if (!isFormClass(FC_Reference))
-    return std::nullopt;
-  return Value.uval;
 }
 
 std::optional<std::string>

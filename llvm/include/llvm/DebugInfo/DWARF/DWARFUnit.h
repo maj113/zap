@@ -164,10 +164,6 @@ public:
                                       DWARFSectionKind SectionKind,
                                       bool Lazy = false);
 
-  /// Add an existing DWARFUnit to this UnitVector. This is used by the DWARF
-  /// verifier to process unit separately.
-  LLVM_ABI DWARFUnit *addUnit(std::unique_ptr<DWARFUnit> Unit);
-
   /// Returns number of all units held by this instance.
   unsigned getNumUnits() const { return size(); }
   /// Returns number of units from all .debug_info[.dwo] sections.
@@ -289,8 +285,6 @@ protected:
   getParentEntry(const DWARFDebugInfoEntry *Die) const;
   const DWARFDebugInfoEntry *
   getSiblingEntry(const DWARFDebugInfoEntry *Die) const;
-  const DWARFDebugInfoEntry *
-  getPreviousSiblingEntry(const DWARFDebugInfoEntry *Die) const;
   const DWARFDebugInfoEntry *
   getFirstChildEntry(const DWARFDebugInfoEntry *Die) const;
   const DWARFDebugInfoEntry *
@@ -454,12 +448,6 @@ public:
     return DWARFDie(this, &DieArray[0]);
   }
 
-  DWARFDie getNonSkeletonUnitDIE(bool ExtractUnitDIEOnly = true,
-                                 StringRef DWOAlternativeLocation = {}) {
-    parseDWO(DWOAlternativeLocation);
-    return DWO ? DWO->getUnitDIE(ExtractUnitDIEOnly)
-               : getUnitDIE(ExtractUnitDIEOnly);
-  }
 
   /// Return the split unit this skeleton unit currently owns, or null if its
   /// DWO context is not open.
@@ -541,7 +529,6 @@ public:
 
   DWARFDie getParent(const DWARFDebugInfoEntry *Die);
   DWARFDie getSibling(const DWARFDebugInfoEntry *Die);
-  DWARFDie getPreviousSibling(const DWARFDebugInfoEntry *Die);
   DWARFDie getFirstChild(const DWARFDebugInfoEntry *Die);
   DWARFDie getLastChild(const DWARFDebugInfoEntry *Die);
 

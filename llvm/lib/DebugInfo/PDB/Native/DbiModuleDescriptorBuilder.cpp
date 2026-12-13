@@ -50,10 +50,6 @@ DbiModuleDescriptorBuilder::DbiModuleDescriptorBuilder(StringRef ModuleName,
 
 DbiModuleDescriptorBuilder::~DbiModuleDescriptorBuilder() = default;
 
-uint16_t DbiModuleDescriptorBuilder::getStreamIndex() const {
-  return Layout.ModDiStream;
-}
-
 void DbiModuleDescriptorBuilder::setObjFileName(StringRef Name) {
   ObjFileName = std::string(Name);
 }

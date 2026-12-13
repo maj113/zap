@@ -36,12 +36,6 @@ void InfoStreamBuilder::setHashPDBContentsToGUID(bool B) {
   HashPDBContentsToGUID = B;
 }
 
-void InfoStreamBuilder::setAge(uint32_t A) { Age = A; }
-
-void InfoStreamBuilder::setSignature(uint32_t S) { Signature = S; }
-
-void InfoStreamBuilder::setGuid(GUID G) { Guid = G; }
-
 
 Error InfoStreamBuilder::finalizeMsfLayout() {
   uint32_t Length = sizeof(InfoStreamHeader) +

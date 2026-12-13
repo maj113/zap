@@ -88,7 +88,6 @@ public:
 
   uint32_t calculateSerializedSize() const override;
   Error commit(BinaryStreamWriter &Writer) const override;
-  uint32_t mapChecksumOffset(StringRef FileName) const;
 
 private:
   DebugStringTableSubsection &Strings;

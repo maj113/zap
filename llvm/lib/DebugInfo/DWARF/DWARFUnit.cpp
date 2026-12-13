@@ -140,15 +140,6 @@ void DWARFUnitVector::addUnitsImpl(
   }
 }
 
-DWARFUnit *DWARFUnitVector::addUnit(std::unique_ptr<DWARFUnit> Unit) {
-  auto I = llvm::upper_bound(*this, Unit,
-                             [](const std::unique_ptr<DWARFUnit> &LHS,
-                                const std::unique_ptr<DWARFUnit> &RHS) {
-                               return LHS->getOffset() < RHS->getOffset();
-                             });
-  return this->insert(I, std::move(Unit))->get();
-}
-
 DWARFUnit *DWARFUnitVector::getUnitForOffset(uint64_t Offset) const {
   auto end = begin() + getNumInfoUnits();
   auto *CU =
@@ -954,45 +945,6 @@ DWARFUnit::getSiblingEntry(const DWARFDebugInfoEntry *Die) const {
   }
 
   return nullptr;
-}
-
-DWARFDie DWARFUnit::getPreviousSibling(const DWARFDebugInfoEntry *Die) {
-  if (const DWARFDebugInfoEntry *Sibling = getPreviousSiblingEntry(Die))
-    return DWARFDie(this, Sibling);
-
-  return DWARFDie();
-}
-
-const DWARFDebugInfoEntry *
-DWARFUnit::getPreviousSiblingEntry(const DWARFDebugInfoEntry *Die) const {
-  if (!Die)
-    return nullptr;
-  assert(Die >= DieArray.data() && Die < DieArray.data() + DieArray.size());
-
-  std::optional<uint32_t> ParentIdx = Die->getParentIdx();
-  if (!ParentIdx)
-    // Die is a root die, there is no previous sibling.
-    return nullptr;
-
-  assert(*ParentIdx < DieArray.size() &&
-         "ParentIdx is out of DieArray boundaries");
-  assert(getDIEIndex(Die) > 0 && "Die is a root die");
-
-  uint32_t PrevDieIdx = getDIEIndex(Die) - 1;
-  if (PrevDieIdx == *ParentIdx)
-    // Immediately previous node is parent, there is no previous sibling.
-    return nullptr;
-
-  while (DieArray[PrevDieIdx].getParentIdx() != *ParentIdx) {
-    PrevDieIdx = *DieArray[PrevDieIdx].getParentIdx();
-
-    assert(PrevDieIdx < DieArray.size() &&
-           "PrevDieIdx is out of DieArray boundaries");
-    assert(PrevDieIdx >= *ParentIdx &&
-           "PrevDieIdx is not a child of parent of Die");
-  }
-
-  return &DieArray[PrevDieIdx];
 }
 
 DWARFDie DWARFUnit::getFirstChild(const DWARFDebugInfoEntry *Die) {
