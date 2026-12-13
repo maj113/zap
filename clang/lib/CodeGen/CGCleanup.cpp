@@ -1284,18 +1284,6 @@ static void SetupCleanupBlockActivation(CodeGenFunction &CGF,
   CGF.Builder.CreateStore(CGF.Builder.getInt1(kind == ForActivation), var);
 }
 
-/// Activate a cleanup that was created in an inactivated state.
-void CodeGenFunction::ActivateCleanupBlock(EHScopeStack::stable_iterator C,
-                                           llvm::Instruction *dominatingIP) {
-  assert(C != EHStack.stable_end() && "activating bottom of stack?");
-  EHCleanupScope &Scope = cast<EHCleanupScope>(*EHStack.find(C));
-  assert(!Scope.isActive() && "double activation");
-
-  SetupCleanupBlockActivation(*this, C, ForActivation, dominatingIP);
-
-  Scope.setActive(true);
-}
-
 /// Deactive a cleanup that was created in an active state.
 void CodeGenFunction::DeactivateCleanupBlock(EHScopeStack::stable_iterator C,
                                              llvm::Instruction *dominatingIP) {

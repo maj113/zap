@@ -358,9 +358,7 @@ private:
   /// A queue of (optional) vtables to consider emitting.
   std::vector<const CXXRecordDecl*> DeferredVTables;
 
-  /// In incremental compilation, the set of vtable classes whose vtable
-  /// definitions were emitted into a previous PTU's module. Carried forward
-  /// by moveLazyEmissionStates() so later PTUs skip re-defining them.
+  /// The set of vtable classes whose vtable definitions were emitted.
   llvm::SmallPtrSet<const CXXRecordDecl *, 8> EmittedVTables;
 
   /// A queue of (optional) vtables that may be emitted opportunistically.
@@ -1218,13 +1216,7 @@ public:
   void AdjustMemoryAttribute(StringRef Name, CGCalleeInfo CalleeInfo,
                              llvm::AttributeList &Attrs);
 
-  /// Like the overload taking a `Function &`, but intended specifically
-  /// for frontends that want to build on Clang's target-configuration logic.
-  void addDefaultFunctionDefinitionAttributes(llvm::AttrBuilder &attrs);
-
   StringRef getMangledName(GlobalDecl GD);
-  std::string getMangledNameIgnoringAsmLabel(GlobalDecl GD,
-                                             const NamedDecl *ND);
   StringRef getBlockMangledName(GlobalDecl GD, const BlockDecl *BD);
   const GlobalDecl getMangledNameDecl(StringRef);
 
@@ -1452,11 +1444,6 @@ public:
                                            LValueBaseInfo *BaseInfo = nullptr,
                                            TBAAAccessInfo *TBAAInfo = nullptr);
   bool stopAutoInit();
-
-  /// Move some lazily-emitted states to the NewBuilder. This is especially
-  /// essential for the incremental parsing environment like Clang Interpreter,
-  /// because we'll lose all important information after each repl.
-  void moveLazyEmissionStates(CodeGenModule *NewBuilder);
 
   llvm::Constant *
   GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty, LangAS AddrSpace,
@@ -1726,8 +1713,7 @@ private:
                                            bool AttrOnCallSite,
                                            llvm::AttrBuilder &FuncAttrs);
 
-  /// Helper function for ConstructAttributeList and
-  /// addDefaultFunctionDefinitionAttributes.  Builds a set of function
+  /// Helper function for ConstructAttributeList.  Builds a set of function
   /// attributes to add to a function with the given properties.
   void getDefaultFunctionAttributes(StringRef Name, bool HasOptnone,
                                     bool AttrOnCallSite,

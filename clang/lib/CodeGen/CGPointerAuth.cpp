@@ -15,7 +15,6 @@
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "clang/AST/Attr.h"
-#include "clang/CodeGen/CodeGenABITypes.h"
 #include "clang/CodeGen/ConstantInitBuilder.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Support/SipHash.h"
@@ -46,16 +45,6 @@ llvm::ConstantInt *CodeGenModule::getPointerAuthOtherDiscriminator(
     return llvm::ConstantInt::get(IntPtrTy, Schema.getConstantDiscrimination());
   }
   llvm_unreachable("bad discrimination kind");
-}
-
-uint16_t CodeGen::getPointerAuthTypeDiscriminator(CodeGenModule &CGM,
-                                                  QualType FunctionType) {
-  return CGM.getContext().getPointerAuthTypeDiscriminator(FunctionType);
-}
-
-uint16_t CodeGen::getPointerAuthDeclDiscriminator(CodeGenModule &CGM,
-                                                  GlobalDecl Declaration) {
-  return CGM.getPointerAuthDeclDiscriminator(Declaration);
 }
 
 /// Return the "other" decl-specific discriminator for the given decl.
@@ -481,14 +470,6 @@ llvm::Constant *CodeGenModule::getConstantSignedPointer(
 
   return getConstantSignedPointer(Pointer, Schema.getKey(), StorageAddress,
                                   OtherDiscriminator);
-}
-
-llvm::Constant *
-CodeGen::getConstantSignedPointer(CodeGenModule &CGM, llvm::Constant *Pointer,
-                                  unsigned Key, llvm::Constant *StorageAddress,
-                                  llvm::ConstantInt *OtherDiscriminator) {
-  return CGM.getConstantSignedPointer(Pointer, Key, StorageAddress,
-                                      OtherDiscriminator);
 }
 
 /// If applicable, sign a given constant function pointer with the ABI rules for

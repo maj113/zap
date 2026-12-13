@@ -54,15 +54,6 @@ protected:
 public:
   ~CodeGenAction() override;
 
-  /// Take the generated LLVM module, for use after the action has been run.
-  /// The result may be null on failure.
-  std::unique_ptr<llvm::Module> takeModule();
-
-  /// Take the LLVM context used by this action.
-  llvm::LLVMContext *takeLLVMContext();
-
-  CodeGenerator *getCodeGenerator() const;
-
   BackendConsumer *BEConsumer = nullptr;
 };
 

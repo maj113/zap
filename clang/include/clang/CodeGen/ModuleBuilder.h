@@ -18,7 +18,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
 #include <memory>
-#include <optional>
 
 namespace llvm {
   class Constant;
@@ -31,7 +30,6 @@ namespace llvm {
 inline constexpr llvm::StringRef ClangTrapPrefix = "__clang_trap_msg";
 
 namespace clang {
-class BaseSubobject;
 class CodeGenOptions;
 class Decl;
 class DiagnosticsEngine;
@@ -60,11 +58,6 @@ protected:
   bool IRGenFinished = false;
 
 public:
-  /// Return an opaque reference to the CodeGenModule object, which can
-  /// be used in various secondary APIs.  It is valid as long as the
-  /// CodeGenerator exists.
-  CodeGen::CodeGenModule &CGM();
-
   /// Return the module that this code generator is building into.
   ///
   /// This may return null after HandleTranslationUnit is called;
@@ -89,31 +82,6 @@ public:
   ///
   /// This may return null if there was no matching declaration.
   const Decl *GetDeclForMangledName(llvm::StringRef MangledName);
-
-  /// Given a global declaration, return a mangled name for this declaration
-  /// which has been added to this code generator via a Handle method.
-  llvm::StringRef GetMangledName(GlobalDecl GD);
-
-  /// Return the LLVM address of the given global entity.
-  ///
-  /// \param isForDefinition If true, the caller intends to define the
-  ///   entity; the object returned will be an llvm::GlobalValue of
-  ///   some sort.  If false, the caller just intends to use the entity;
-  ///   the object returned may be any sort of constant value, and the
-  ///   code generator will schedule the entity for emission if a
-  ///   definition has been registered with this code generator.
-  llvm::Constant *GetAddrOfGlobal(GlobalDecl decl, bool isForDefinition);
-
-  /// Return the LLVM address of the vtable for the given base subobject.
-  ///
-  /// \param base The base subobject that owns the vptr to be initialized.
-  /// \param decl The derived type being initialized, that contains `base`.
-  llvm::Constant *GetAddrOfVTable(BaseSubobject base,
-                                  const CXXRecordDecl *decl);
-
-  /// Create a new \c llvm::Module after calling HandleTranslationUnit. This
-  /// enable codegen in interactive processing environments.
-  llvm::Module* StartModule(llvm::StringRef ModuleName, llvm::LLVMContext &C);
 };
 
 /// CreateLLVMCodeGen - Create a CodeGenerator instance.
@@ -129,23 +97,6 @@ CreateLLVMCodeGen(DiagnosticsEngine &Diags, llvm::StringRef ModuleName,
                   const HeaderSearchOptions &HeaderSearchOpts,
                   const PreprocessorOptions &PreprocessorOpts,
                   const CodeGenOptions &CGO, llvm::LLVMContext &C);
-
-namespace CodeGen {
-/// Demangle the artificial function name (\param FuncName) used to encode trap
-/// reasons used in debug info for traps (e.g. __builtin_verbose_trap). See
-/// `CGDebugInfo::CreateTrapFailureMessageFor`.
-///
-/// \param FuncName - The function name to demangle.
-///
-/// \return A std::optional. If demangling succeeds the optional will contain
-/// a pair of StringRefs where the first field is the trap category and the
-/// second is the trap message. These can both be empty. If demangling fails the
-/// optional will not contain a value. Note the returned StringRefs if non-empty
-/// point into the underlying storage for \param FuncName and thus have the same
-/// lifetime.
-std::optional<std::pair<StringRef, StringRef>>
-DemangleTrapReasonInDebugInfo(StringRef FuncName);
-} // namespace CodeGen
 
 } // end namespace clang
 

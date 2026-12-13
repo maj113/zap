@@ -241,13 +241,6 @@ public:
   const CGFunctionInfo &arrangeBuiltinFunctionCall(QualType resultType,
                                                    const CallArgList &args);
 
-  /// A device kernel caller function is an offload device entry point function
-  /// with a target device dependent calling convention such as amdgpu_kernel,
-  /// ptx_kernel, or spir_kernel.
-  const CGFunctionInfo &
-  arrangeDeviceKernelCallerDeclaration(QualType resultType,
-                                       const FunctionArgList &args);
-
   /// Block invocation functions are C functions with an implicit parameter.
   const CGFunctionInfo &arrangeBlockFunctionDeclaration(
                                                  const FunctionProtoType *type,
@@ -320,7 +313,6 @@ public:  // These are internal details of CGT that shouldn't be used externally.
   bool isZeroInitializable(const RecordDecl *RD);
 
   bool isLongDoubleReferenced() const { return LongDoubleReferenced; }
-  bool isRecordLayoutComplete(const Type *Ty) const;
   unsigned getTargetAddressSpace(QualType T) const;
 };
 

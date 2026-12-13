@@ -1762,21 +1762,15 @@ static bool isUniqueInternalLinkageDecl(GlobalDecl GD,
 
 static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
                                       const NamedDecl *ND,
-                                      bool OmitMultiVersionMangling = false,
-                                      bool IgnoreAsmLabel = false) {
+                                      bool OmitMultiVersionMangling = false) {
   SmallString<256> Buffer;
   llvm::raw_svector_ostream Out(Buffer);
   MangleContext &MC = CGM.getCXXABI().getMangleContext();
   if (!CGM.getModuleNameHash().empty())
     MC.needsUniqueInternalLinkageNames();
-  bool ShouldMangle = !IgnoreAsmLabel
-                          ? MC.shouldMangleDeclName(ND)
-                          : MC.shouldMangleDeclNameIgnoringAsmLabel(ND);
+  bool ShouldMangle = MC.shouldMangleDeclName(ND);
   if (ShouldMangle)
-    if (!IgnoreAsmLabel)
-      MC.mangleName(GD.getWithDecl(ND), Out);
-    else
-      MC.mangleNameIgnoringAsmLabel(GD.getWithDecl(ND), Out);
+    MC.mangleName(GD.getWithDecl(ND), Out);
   else {
     IdentifierInfo *II = ND->getIdentifier();
     assert(II && "Attempt to mangle unnamed decl.");
@@ -1928,14 +1922,6 @@ StringRef CodeGenModule::getMangledName(GlobalDecl GD) {
 
   auto Result = Manglings.insert(std::make_pair(MangledName, GD));
   return MangledDeclNames[CanonicalGD] = Result.first->first();
-}
-
-std::string CodeGenModule::getMangledNameIgnoringAsmLabel(GlobalDecl GD,
-                                                          const NamedDecl *ND) {
-  std::string MangledName =
-      getMangledNameImpl(*this, GD, ND, /*OmitMultiVersionMangling=*/false,
-                         /*IgnoreAsmLabel=*/true);
-  return MangledName;
 }
 
 StringRef CodeGenModule::getBlockMangledName(GlobalDecl GD,
@@ -6679,34 +6665,6 @@ bool CodeGenModule::stopAutoInit() {
     ++NumAutoVarInit;
   }
   return false;
-}
-
-void CodeGenModule::moveLazyEmissionStates(CodeGenModule *NewBuilder) {
-  assert(DeferredDeclsToEmit.empty() &&
-         "Should have emitted all decls deferred to emit.");
-  assert(NewBuilder->DeferredDecls.empty() &&
-         "Newly created module should not have deferred decls");
-  NewBuilder->DeferredDecls = std::move(DeferredDecls);
-  assert(EmittedDeferredDecls.empty() &&
-         "Still have (unmerged) EmittedDeferredDecls deferred decls");
-
-  assert(NewBuilder->DeferredVTables.empty() &&
-         "Newly created module should not have deferred vtables");
-  NewBuilder->DeferredVTables = std::move(DeferredVTables);
-
-  assert(NewBuilder->EmittedVTables.empty() &&
-         "Newly created module should not have defined vtables");
-  NewBuilder->EmittedVTables = std::move(EmittedVTables);
-
-  assert(NewBuilder->MangledDeclNames.empty() &&
-         "Newly created module should not have mangled decl names");
-  assert(NewBuilder->Manglings.empty() &&
-         "Newly created module should not have manglings");
-  NewBuilder->Manglings = std::move(Manglings);
-
-  NewBuilder->WeakRefReferences = std::move(WeakRefReferences);
-
-  NewBuilder->ABI->MangleCtx = std::move(ABI->MangleCtx);
 }
 
 std::string CodeGenModule::getPFPFieldName(const FieldDecl *FD) {

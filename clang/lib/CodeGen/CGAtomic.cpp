@@ -240,12 +240,6 @@ namespace {
 
     /// Emits atomic update.
     /// \param AO Atomic ordering.
-    /// \param UpdateOp Update operation for the current lvalue.
-    void EmitAtomicUpdate(llvm::AtomicOrdering AO,
-                          const llvm::function_ref<RValue(RValue)> &UpdateOp,
-                          bool IsVolatile);
-    /// Emits atomic update.
-    /// \param AO Atomic ordering.
     void EmitAtomicUpdate(llvm::AtomicOrdering AO, RValue UpdateRVal,
                           bool IsVolatile);
 
@@ -279,15 +273,6 @@ namespace {
         llvm::AtomicOrdering Failure =
             llvm::AtomicOrdering::SequentiallyConsistent,
         bool IsWeak = false);
-    /// Emit atomic update as libcalls.
-    void
-    EmitAtomicUpdateLibcall(llvm::AtomicOrdering AO,
-                            const llvm::function_ref<RValue(RValue)> &UpdateOp,
-                            bool IsVolatile);
-    /// Emit atomic update as LLVM instructions.
-    void EmitAtomicUpdateOp(llvm::AtomicOrdering AO,
-                            const llvm::function_ref<RValue(RValue)> &UpdateOp,
-                            bool IsVolatile);
     /// Emit atomic update as libcalls.
     void EmitAtomicUpdateLibcall(llvm::AtomicOrdering AO, RValue UpdateRVal,
                                  bool IsVolatile);
@@ -1746,127 +1731,6 @@ std::pair<RValue, llvm::Value *> AtomicInfo::EmitAtomicCompareExchange(
       Res.second);
 }
 
-static void
-EmitAtomicUpdateValue(CodeGenFunction &CGF, AtomicInfo &Atomics, RValue OldRVal,
-                      const llvm::function_ref<RValue(RValue)> &UpdateOp,
-                      Address DesiredAddr) {
-  RValue UpRVal;
-  LValue AtomicLVal = Atomics.getAtomicLValue();
-  LValue DesiredLVal;
-  if (AtomicLVal.isSimple()) {
-    UpRVal = OldRVal;
-    DesiredLVal = CGF.MakeAddrLValue(DesiredAddr, AtomicLVal.getType());
-  } else {
-    // Build new lvalue for temp address.
-    Address Ptr = Atomics.materializeRValue(OldRVal);
-    LValue UpdateLVal;
-    if (AtomicLVal.isBitField()) {
-      UpdateLVal =
-          LValue::MakeBitfield(Ptr, AtomicLVal.getBitFieldInfo(),
-                               AtomicLVal.getType(),
-                               AtomicLVal.getBaseInfo(),
-                               AtomicLVal.getTBAAInfo());
-      DesiredLVal =
-          LValue::MakeBitfield(DesiredAddr, AtomicLVal.getBitFieldInfo(),
-                               AtomicLVal.getType(), AtomicLVal.getBaseInfo(),
-                               AtomicLVal.getTBAAInfo());
-    } else if (AtomicLVal.isVectorElt()) {
-      UpdateLVal = LValue::MakeVectorElt(Ptr, AtomicLVal.getVectorIdx(),
-                                         AtomicLVal.getType(),
-                                         AtomicLVal.getBaseInfo(),
-                                         AtomicLVal.getTBAAInfo());
-      DesiredLVal = LValue::MakeVectorElt(
-          DesiredAddr, AtomicLVal.getVectorIdx(), AtomicLVal.getType(),
-          AtomicLVal.getBaseInfo(), AtomicLVal.getTBAAInfo());
-    } else {
-      assert(AtomicLVal.isExtVectorElt());
-      UpdateLVal = LValue::MakeExtVectorElt(Ptr, AtomicLVal.getExtVectorElts(),
-                                            AtomicLVal.getType(),
-                                            AtomicLVal.getBaseInfo(),
-                                            AtomicLVal.getTBAAInfo());
-      DesiredLVal = LValue::MakeExtVectorElt(
-          DesiredAddr, AtomicLVal.getExtVectorElts(), AtomicLVal.getType(),
-          AtomicLVal.getBaseInfo(), AtomicLVal.getTBAAInfo());
-    }
-    UpRVal = CGF.EmitLoadOfLValue(UpdateLVal, SourceLocation());
-  }
-  // Store new value in the corresponding memory area.
-  RValue NewRVal = UpdateOp(UpRVal);
-  if (NewRVal.isScalar()) {
-    CGF.EmitStoreThroughLValue(NewRVal, DesiredLVal);
-  } else {
-    assert(NewRVal.isComplex());
-    CGF.EmitStoreOfComplex(NewRVal.getComplexVal(), DesiredLVal,
-                           /*isInit=*/false);
-  }
-}
-
-void AtomicInfo::EmitAtomicUpdateLibcall(
-    llvm::AtomicOrdering AO, const llvm::function_ref<RValue(RValue)> &UpdateOp,
-    bool IsVolatile) {
-  auto Failure = llvm::AtomicCmpXchgInst::getStrongestFailureOrdering(AO);
-
-  Address ExpectedAddr = CreateTempAlloca();
-
-  EmitAtomicLoadLibcall(ExpectedAddr.emitRawPointer(CGF), AO, IsVolatile);
-  auto *ContBB = CGF.createBasicBlock("atomic_cont");
-  auto *ExitBB = CGF.createBasicBlock("atomic_exit");
-  CGF.EmitBlock(ContBB);
-  Address DesiredAddr = CreateTempAlloca();
-  if ((LVal.isBitField() && BFI.Size != ValueSizeInBits) ||
-      requiresMemSetZero(getAtomicAddress().getElementType())) {
-    auto *OldVal = CGF.Builder.CreateLoad(ExpectedAddr);
-    CGF.Builder.CreateStore(OldVal, DesiredAddr);
-  }
-  auto OldRVal = convertAtomicTempToRValue(ExpectedAddr,
-                                           AggValueSlot::ignored(),
-                                           SourceLocation(), /*AsValue=*/false);
-  EmitAtomicUpdateValue(CGF, *this, OldRVal, UpdateOp, DesiredAddr);
-  llvm::Value *ExpectedPtr = ExpectedAddr.emitRawPointer(CGF);
-  llvm::Value *DesiredPtr = DesiredAddr.emitRawPointer(CGF);
-  auto *Res =
-      EmitAtomicCompareExchangeLibcall(ExpectedPtr, DesiredPtr, AO, Failure);
-  CGF.Builder.CreateCondBr(Res, ExitBB, ContBB);
-  CGF.EmitBlock(ExitBB, /*IsFinished=*/true);
-}
-
-void AtomicInfo::EmitAtomicUpdateOp(
-    llvm::AtomicOrdering AO, const llvm::function_ref<RValue(RValue)> &UpdateOp,
-    bool IsVolatile) {
-  auto Failure = llvm::AtomicCmpXchgInst::getStrongestFailureOrdering(AO);
-
-  // Do the atomic load.
-  auto *OldVal = EmitAtomicLoadOp(Failure, IsVolatile, /*CmpXchg=*/true);
-  // For non-simple lvalues perform compare-and-swap procedure.
-  auto *ContBB = CGF.createBasicBlock("atomic_cont");
-  auto *ExitBB = CGF.createBasicBlock("atomic_exit");
-  auto *CurBB = CGF.Builder.GetInsertBlock();
-  CGF.EmitBlock(ContBB);
-  llvm::PHINode *PHI = CGF.Builder.CreatePHI(OldVal->getType(),
-                                             /*NumReservedValues=*/2);
-  PHI->addIncoming(OldVal, CurBB);
-  Address NewAtomicAddr = CreateTempAlloca();
-  Address NewAtomicIntAddr =
-      shouldCastToInt(NewAtomicAddr.getElementType(), /*CmpXchg=*/true)
-          ? castToAtomicIntPointer(NewAtomicAddr)
-          : NewAtomicAddr;
-
-  if ((LVal.isBitField() && BFI.Size != ValueSizeInBits) ||
-      requiresMemSetZero(getAtomicAddress().getElementType())) {
-    CGF.Builder.CreateStore(PHI, NewAtomicIntAddr);
-  }
-  auto OldRVal = ConvertToValueOrAtomic(PHI, AggValueSlot::ignored(),
-                                        SourceLocation(), /*AsValue=*/false,
-                                        /*CmpXchg=*/true);
-  EmitAtomicUpdateValue(CGF, *this, OldRVal, UpdateOp, NewAtomicAddr);
-  auto *DesiredVal = CGF.Builder.CreateLoad(NewAtomicIntAddr);
-  // Try to write new value using cmpxchg operation.
-  auto Res = EmitAtomicCompareExchangeOp(PHI, DesiredVal, AO, Failure);
-  PHI->addIncoming(Res.first, CGF.Builder.GetInsertBlock());
-  CGF.Builder.CreateCondBr(Res.second, ExitBB, ContBB);
-  CGF.EmitBlock(ExitBB, /*IsFinished=*/true);
-}
-
 static void EmitAtomicUpdateValue(CodeGenFunction &CGF, AtomicInfo &Atomics,
                                   RValue UpdateRVal, Address DesiredAddr) {
   LValue AtomicLVal = Atomics.getAtomicLValue();
@@ -1945,16 +1809,6 @@ void AtomicInfo::EmitAtomicUpdateOp(llvm::AtomicOrdering AO, RValue UpdateRVal,
   PHI->addIncoming(Res.first, CGF.Builder.GetInsertBlock());
   CGF.Builder.CreateCondBr(Res.second, ExitBB, ContBB);
   CGF.EmitBlock(ExitBB, /*IsFinished=*/true);
-}
-
-void AtomicInfo::EmitAtomicUpdate(
-    llvm::AtomicOrdering AO, const llvm::function_ref<RValue(RValue)> &UpdateOp,
-    bool IsVolatile) {
-  if (shouldUseLibcall()) {
-    EmitAtomicUpdateLibcall(AO, UpdateOp, IsVolatile);
-  } else {
-    EmitAtomicUpdateOp(AO, UpdateOp, IsVolatile);
-  }
 }
 
 void AtomicInfo::EmitAtomicUpdate(llvm::AtomicOrdering AO, RValue UpdateRVal,
@@ -2092,13 +1946,6 @@ llvm::FenceInst *CodeGenFunction::emitAtomicFence(llvm::AtomicOrdering Order,
   llvm::FenceInst *Fence = Builder.CreateFence(Order, SSID);
   getTargetHooks().setTargetAtomicMetadata(*this, *Fence);
   return Fence;
-}
-
-void CodeGenFunction::EmitAtomicUpdate(
-    LValue LVal, llvm::AtomicOrdering AO,
-    const llvm::function_ref<RValue(RValue)> &UpdateOp, bool IsVolatile) {
-  AtomicInfo Atomics(*this, LVal);
-  Atomics.EmitAtomicUpdate(AO, UpdateOp, IsVolatile);
 }
 
 void CodeGenFunction::EmitAtomicInit(Expr *init, LValue dest) {

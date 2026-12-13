@@ -20,7 +20,6 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/GlobalValue.h"
 #include "clang/AST/CharUnits.h"
-#include "clang/CodeGen/ConstantInitFuture.h"
 
 #include <optional>
 #include <vector>
@@ -64,7 +63,6 @@ class ConstantInitBuilderBase {
   std::vector<SelfReference> SelfReferences;
   bool Frozen = false;
 
-  friend class ConstantInitFuture;
   friend class ConstantAggregateBuilderBase;
   template <class, class>
   friend class ConstantAggregateBuilderTemplateBase;
@@ -85,8 +83,6 @@ private:
                    llvm::GlobalValue::InternalLinkage,
                std::optional<unsigned> addressSpace = std::nullopt);
 
-  ConstantInitFuture createFuture(llvm::Constant *initializer);
-
   void setGlobalInitializer(llvm::GlobalVariable *GV,
                             llvm::Constant *initializer);
 
@@ -102,11 +98,9 @@ protected:
   ConstantInitBuilderBase &Builder;
   ConstantAggregateBuilderBase *Parent;
   size_t Begin;
-  mutable size_t CachedOffsetEnd = 0;
   bool Finished = false;
   bool Frozen = false;
   bool Packed = false;
-  mutable CharUnits CachedOffsetFromGlobal;
 
   llvm::SmallVectorImpl<llvm::Constant*> &getBuffer() {
     return Builder.Buffer;
@@ -157,9 +151,7 @@ public:
   // properly to satisfy the assert in the destructor.
   ConstantAggregateBuilderBase(ConstantAggregateBuilderBase &&other)
     : Builder(other.Builder), Parent(other.Parent), Begin(other.Begin),
-      CachedOffsetEnd(other.CachedOffsetEnd),
-      Finished(other.Finished), Frozen(other.Frozen), Packed(other.Packed),
-      CachedOffsetFromGlobal(other.CachedOffsetFromGlobal) {
+      Finished(other.Finished), Frozen(other.Frozen), Packed(other.Packed) {
     other.Finished = true;
   }
   ConstantAggregateBuilderBase &operator=(ConstantAggregateBuilderBase &&other)
@@ -193,9 +185,6 @@ public:
     Builder.Buffer.push_back(value);
   }
 
-  /// Add an integer value of type size_t.
-  void addSize(CharUnits size);
-
   /// Add an integer value of a specific type.
   void addInt(llvm::IntegerType *intTy, uint64_t value,
               bool isSigned = false) {
@@ -219,47 +208,11 @@ public:
     Builder.Buffer.append(values.begin(), values.end());
   }
 
-  /// Add a relative offset to the given target address, i.e. the
-  /// static difference between the target address and the address
-  /// of the relative offset.  The target must be known to be defined
-  /// in the current linkage unit.  The offset will have the given
-  /// integer type, which must be no wider than intptr_t.  Some
-  /// targets may not fully support this operation.
-  void addRelativeOffset(llvm::IntegerType *type, llvm::Constant *target) {
-    add(getRelativeOffset(type, target));
-  }
-
-  /// Same as addRelativeOffset(), but instead relative to an element in this
-  /// aggregate, identified by its index.
+  /// Add a relative offset to the target address, relative to an element in
+  /// this aggregate, identified by its index.
   void addRelativeOffsetToPosition(llvm::IntegerType *type,
                                    llvm::Constant *target, size_t position) {
     add(getRelativeOffsetToPosition(type, target, position));
-  }
-
-  /// Add a relative offset to the target address, plus a small
-  /// constant offset.  This is primarily useful when the relative
-  /// offset is known to be a multiple of (say) four and therefore
-  /// the tag can be used to express an extra two bits of information.
-  void addTaggedRelativeOffset(llvm::IntegerType *type,
-                               llvm::Constant *address,
-                               unsigned tag) {
-    llvm::Constant *offset = getRelativeOffset(type, address);
-    if (tag) {
-      offset = llvm::ConstantExpr::getAdd(offset,
-                                          llvm::ConstantInt::get(type, tag));
-    }
-    add(offset);
-  }
-
-  /// Return the offset from the start of the initializer to the
-  /// next position, assuming no padding is required prior to it.
-  ///
-  /// This operation will not succeed if any unsized placeholders are
-  /// currently in place in the initializer.
-  CharUnits getNextOffsetFromGlobal() const {
-    assert(!Finished && "cannot add more values after finishing builder");
-    assert(!Frozen && "cannot add values while subbuilder is active");
-    return getOffsetFromGlobalTo(Builder.Buffer.size());
   }
 
   /// An opaque class to hold the abstract position of a placeholder.
@@ -284,9 +237,6 @@ public:
     Builder.Buffer.push_back(nullptr);
     return Builder.Buffer.size() - 1;
   }
-
-  /// Add a placeholder, giving the expected type that will be filled in.
-  PlaceholderPosition addPlaceholderWithSize(llvm::Type *expectedType);
 
   /// Fill a previously-added placeholder.
   void fillPlaceholderWithInt(PlaceholderPosition position,
@@ -334,14 +284,9 @@ private:
   void getGEPIndicesTo(llvm::SmallVectorImpl<llvm::Constant*> &indices,
                        size_t position) const;
 
-  llvm::Constant *getRelativeOffset(llvm::IntegerType *offsetType,
-                                    llvm::Constant *target);
-
   llvm::Constant *getRelativeOffsetToPosition(llvm::IntegerType *offsetType,
                                               llvm::Constant *target,
                                               size_t position);
-
-  CharUnits getOffsetFromGlobalTo(size_t index) const;
 };
 
 template <class Impl, class Traits>
@@ -400,19 +345,6 @@ public:
   void finishAndSetAsInitializer(llvm::GlobalVariable *global) {
     assert(!this->Parent && "finishing non-root builder");
     return this->Builder.setGlobalInitializer(global, asImpl().finishImpl());
-  }
-
-  /// Given that this builder was created by beginning an array or struct
-  /// directly on a ConstantInitBuilder, finish the array/struct and
-  /// return a future which can be used to install the initializer in
-  /// a global later.
-  ///
-  /// This is useful for allowing a finished initializer to passed to
-  /// an API which will build the global.  However, the "future" preserves
-  /// a dependency on the original builder; it is an error to pass it aside.
-  ConstantInitFuture finishAndCreateFuture() {
-    assert(!this->Parent && "finishing non-root builder");
-    return this->Builder.createFuture(asImpl().finishImpl());
   }
 };
 
