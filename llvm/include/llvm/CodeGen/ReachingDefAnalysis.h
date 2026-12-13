@@ -23,7 +23,6 @@
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/TinyPtrVector.h"
 #include "llvm/CodeGen/LoopTraversal.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/InitializePasses.h"
@@ -33,104 +32,48 @@ namespace llvm {
 class MachineBasicBlock;
 class MachineInstr;
 
-/// Thin wrapper around "int" used to store reaching definitions,
-/// using an encoding that makes it compatible with TinyPtrVector.
-/// The 0th LSB is forced zero (and will be used for pointer union tagging),
-/// The 1st LSB is forced one (to make sure the value is non-zero).
-class ReachingDef {
-  uintptr_t Encoded;
-  friend struct PointerLikeTypeTraits<ReachingDef>;
-  explicit ReachingDef(uintptr_t Encoded) : Encoded(Encoded) {}
-
-public:
-  ReachingDef(std::nullptr_t) : Encoded(0) {}
-  ReachingDef(int Instr) : Encoded(((uintptr_t) Instr << 2) | 2) {}
-  operator int() const { return ((int) Encoded) >> 2; }
-};
-
-template<>
-struct PointerLikeTypeTraits<ReachingDef> {
-  static constexpr int NumLowBitsAvailable = 1;
-
-  static inline void *getAsVoidPointer(const ReachingDef &RD) {
-    return reinterpret_cast<void *>(RD.Encoded);
-  }
-
-  static inline ReachingDef getFromVoidPointer(void *P) {
-    return ReachingDef(reinterpret_cast<uintptr_t>(P));
-  }
-
-  static inline ReachingDef getFromVoidPointer(const void *P) {
-    return ReachingDef(reinterpret_cast<uintptr_t>(P));
-  }
-};
-
-// The storage for all reaching definitions.
-class MBBReachingDefsInfo {
-public:
-  void init(unsigned NumBlockIDs) { AllReachingDefs.resize(NumBlockIDs); }
-
-  unsigned numBlockIDs() const { return AllReachingDefs.size(); }
-
-  void startBasicBlock(unsigned MBBNumber, unsigned NumRegUnits) {
-    AllReachingDefs[MBBNumber].resize(NumRegUnits);
-  }
-
-  void append(unsigned MBBNumber, MCRegUnit Unit, int Def) {
-    AllReachingDefs[MBBNumber][static_cast<unsigned>(Unit)].push_back(Def);
-  }
-
-  void prepend(unsigned MBBNumber, MCRegUnit Unit, int Def) {
-    auto &Defs = AllReachingDefs[MBBNumber][static_cast<unsigned>(Unit)];
-    Defs.insert(Defs.begin(), Def);
-  }
-
-  void replaceFront(unsigned MBBNumber, MCRegUnit Unit, int Def) {
-    assert(!AllReachingDefs[MBBNumber][static_cast<unsigned>(Unit)].empty());
-    *AllReachingDefs[MBBNumber][static_cast<unsigned>(Unit)].begin() = Def;
-  }
-
-  void clear() { AllReachingDefs.clear(); }
-
-  ArrayRef<ReachingDef> defs(unsigned MBBNumber, MCRegUnit Unit) const {
-    if (AllReachingDefs[MBBNumber].empty())
-      // Block IDs are not necessarily dense.
-      return ArrayRef<ReachingDef>();
-    return AllReachingDefs[MBBNumber][static_cast<unsigned>(Unit)];
-  }
-
-private:
-  /// All reaching defs of a given RegUnit for a given MBB.
-  using MBBRegUnitDefs = TinyPtrVector<ReachingDef>;
-  /// All reaching defs of all reg units for a given MBB
-  using MBBDefsInfo = std::vector<MBBRegUnitDefs>;
-
-  /// All reaching defs of all reg units for all MBBs
-  SmallVector<MBBDefsInfo, 4> AllReachingDefs;
-};
-
 /// This class provides the reaching def analysis.
+///
+/// The storage is a few flat arrays per function, kept across functions:
+/// block-by-unit tables for the def reaching each block and the defs leaving
+/// it, and one array of the defs made inside blocks, sorted by unit within
+/// each block.
 class ReachingDefInfo {
 private:
+  /// A def of a register unit inside a block, numbered from the block start.
+  struct UnitDef {
+    unsigned Unit;
+    int Instr;
+  };
+
   MachineFunction *MF = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
-  const TargetInstrInfo *TII = nullptr;
   LoopTraversal::TraversalOrder TraversedMBBOrder;
   unsigned NumRegUnits = 0;
-  unsigned NumStackObjects = 0;
-  int ObjectIndexBegin = 0;
-  /// Instruction that defined each register, relative to the beginning of the
-  /// current basic block.  When a LiveRegsDefInfo is used to represent a
-  /// live-out register, this value is relative to the end of the basic block,
-  /// so it will be a negative number.
-  using LiveRegsDefInfo = std::vector<int>;
-  LiveRegsDefInfo LiveRegs;
 
-  /// Keeps clearance information for all registers. Note that this
-  /// is different from the usual definition notion of liveness. The CPU
-  /// doesn't care whether or not we consider a register killed.
-  using OutRegsInfoMap = SmallVector<LiveRegsDefInfo, 4>;
-  OutRegsInfoMap MBBOutRegsInfos;
+  /// Instruction that defined each register unit, relative to the beginning
+  /// of the current basic block.
+  SmallVector<int, 0> LiveRegs;
+
+  /// Row MBBNumber holds the clearance of every unit at the end of that block,
+  /// relative to its end (so negative). Note that this is different from the
+  /// usual definition notion of liveness. The CPU doesn't care whether or not
+  /// we consider a register killed.
+  SmallVector<int, 0> OutRegs;
+  /// Whether a block's OutRegs row is filled.
+  SmallVector<bool, 0> HasOutRegs;
+
+  /// Row MBBNumber holds, per unit, the def reaching the block from its
+  /// predecessors (negative: relative to the block start) or
+  /// ReachingDefDefaultVal.
+  SmallVector<int, 0> InDefs;
+
+  /// Defs inside blocks; block MBBNumber owns
+  /// [LocalDefsBegin[MBBNumber], LocalDefsEnd[MBBNumber]), sorted by unit and
+  /// then instruction.
+  SmallVector<UnitDef, 0> LocalDefs;
+  SmallVector<unsigned, 0> LocalDefsBegin;
+  SmallVector<unsigned, 0> LocalDefsEnd;
 
   /// Current instruction number.
   /// The first instruction in each basic block is 0.
@@ -139,15 +82,6 @@ private:
   /// Maps instructions to their instruction Ids, relative to the beginning of
   /// their basic blocks.
   DenseMap<MachineInstr *, int> InstIds;
-
-  MBBReachingDefsInfo MBBReachingDefs;
-
-  /// MBBFrameObjsReachingDefs[{i, j}] is a list of instruction indices
-  /// (relative to begining of MBB i) that define frame index j in MBB i. This
-  /// is used in answering reaching definition queries.
-  using MBBFrameObjsReachingDefsInfo =
-      DenseMap<std::pair<unsigned, int>, SmallVector<int>>;
-  MBBFrameObjsReachingDefsInfo MBBFrameObjsReachingDefs;
 
   /// Default values are 'nothing happened a long time ago'.
   static constexpr int ReachingDefDefaultVal = -(1 << 21);
@@ -184,14 +118,13 @@ private:
   /// Update live-out values.
   void leaveBasicBlock(MachineBasicBlock *MBB);
 
-  /// Process he given basic block.
+  /// Process the given basic block.
   void processBasicBlock(const LoopTraversal::TraversedMBBInfo &TraversedMBB);
 
   /// Process block that is part of a loop again.
   void reprocessBasicBlock(MachineBasicBlock *MBB);
 
   /// Update def-ages for registers defined by MI.
-  /// Also break dependencies on partial defs and undef uses.
   void processDefs(MachineInstr *);
 };
 
