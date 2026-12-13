@@ -1403,9 +1403,5 @@ LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
 // code coverage mappings. Used by the Instrumentation library and unit tests.
 inline constexpr bool DoInstrProfNameCompression = true;
 
-// Vtable value profiling and its use in indirect-call promotion are off.
-inline constexpr bool EnableVTableValueProfiling = false;
-inline constexpr bool EnableVTableProfileUse = false;
-
 } // end namespace llvm
 #endif // LLVM_PROFILEDATA_INSTRPROF_H
