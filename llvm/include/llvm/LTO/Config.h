@@ -42,7 +42,6 @@ struct Config {
   const cl::LibraryOptionsContext *LibraryOptions = nullptr;
   std::string CPU;
   TargetOptions Options;
-  std::vector<std::string> MAttrs;
   std::optional<Reloc::Model> RelocModel = Reloc::PIC_;
   std::optional<CodeModel::Model> CodeModel;
   CodeGenOptLevel CGOptLevel = CodeGenOptLevel::Default;
