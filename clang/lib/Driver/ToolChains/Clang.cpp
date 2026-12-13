@@ -41,7 +41,6 @@
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/TargetParser/ARMTargetParserCommon.h"
 #include "llvm/TargetParser/Host.h"
-#include <cctype>
 #include <iterator>
 
 using namespace clang::driver;
@@ -2054,10 +2053,10 @@ static bool isValidSymbolName(StringRef S) {
   if (S.empty())
     return false;
 
-  if (std::isdigit(S[0]))
+  if (llvm::isDigit(S[0]))
     return false;
 
-  return llvm::all_of(S, [](char C) { return std::isalnum(C) || C == '_'; });
+  return llvm::all_of(S, [](char C) { return llvm::isAlnum(C) || C == '_'; });
 }
 
 static void RenderSSPOptions(const Driver &D, const ToolChain &TC,
