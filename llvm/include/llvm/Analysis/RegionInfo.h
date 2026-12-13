@@ -355,46 +355,9 @@ public:
   /// The toplevel region represents the whole function.
   bool isTopLevelRegion() const { return exit == nullptr; }
 
-  /// Return the first block of this region's single entry edge,
-  ///        if existing.
-  ///
-  /// @return The BasicBlock starting this region's single entry edge,
-  ///         else NULL.
-  BlockT *getEnteringBlock() const;
-
-  /// Return the first block of this region's single exit edge,
-  ///        if existing.
-  ///
-  /// @return The BasicBlock starting this region's single exit edge,
-  ///         else NULL.
-  BlockT *getExitingBlock() const;
-
-  /// Collect all blocks of this region's single exit edge, if existing.
-  ///
-  /// @return True if this region contains all the predecessors of the exit.
-  bool getExitingBlocks(SmallVectorImpl<BlockT *> &Exitings) const;
-
-  /// Is this a simple region?
-  ///
-  /// A region is simple if it has exactly one exit and one entry edge.
-  ///
-  /// @return True if the Region is simple.
-  bool isSimple() const;
-
   /// Returns the name of the Region.
   /// @return The Name of the Region.
   std::string getNameStr() const;
-
-  /// PrintStyle - Print region in difference ways.
-  enum PrintStyle { PrintNone, PrintBB, PrintRN };
-
-  /// Print the region.
-  ///
-  /// @param OS The output stream the Region is printed to.
-  /// @param printTree Print also the tree of subregions.
-  /// @param level The indentation level used for printing.
-  void print(raw_ostream &OS, bool printTree = true, unsigned level = 0,
-             PrintStyle Style = PrintNone) const;
 
   /// Check if the region contains a BasicBlock.
   ///
@@ -415,43 +378,6 @@ public:
            (contains(SubRegion->getExit()) ||
             SubRegion->getExit() == getExit());
   }
-
-  /// Check if the region contains an Instruction.
-  ///
-  /// @param Inst The Instruction that might be contained in this region.
-  /// @return True if the Instruction is contained in the region otherwise
-  /// false.
-  bool contains(const InstT *Inst) const { return contains(Inst->getParent()); }
-
-  /// Check if the region contains a loop.
-  ///
-  /// @param L The loop that might be contained in this region.
-  /// @return True if the loop is contained in the region otherwise false.
-  ///         In case a NULL pointer is passed to this function the result
-  ///         is false, except for the region that describes the whole function.
-  ///         In that case true is returned.
-  bool contains(const LoopT *L) const;
-
-  /// Get the outermost loop in the region that contains a loop.
-  ///
-  /// Find for a Loop L the outermost loop OuterL that is a parent loop of L
-  /// and is itself contained in the region.
-  ///
-  /// @param L The loop the lookup is started.
-  /// @return The outermost loop in the region, NULL if such a loop does not
-  ///         exist or if the region describes the whole function.
-  LoopT *outermostLoopInRegion(LoopT *L) const;
-
-  /// Get the outermost loop in the region that contains a basic block.
-  ///
-  /// Find for a basic block BB the outermost loop L that contains BB and is
-  /// itself contained in the region.
-  ///
-  /// @param LI A pointer to a LoopInfo analysis.
-  /// @param BB The basic block surrounded by the loop.
-  /// @return The outermost loop in the region, NULL if such a loop does not
-  ///         exist or if the region describes the whole function.
-  LoopT *outermostLoopInRegion(LoopInfoT *LI, BlockT *BB) const;
 
   /// Get the subregion that starts at a BasicBlock
   ///
@@ -590,10 +516,6 @@ public:
   //@}
 };
 
-/// Print a RegionNode.
-template <class Tr>
-inline raw_ostream &operator<<(raw_ostream &OS, const RegionNodeBase<Tr> &Node);
-
 //===----------------------------------------------------------------------===//
 /// Analysis that detects all canonical Regions.
 ///
@@ -720,10 +642,6 @@ public:
   RegionInfoBase(const RegionInfoBase &) = delete;
   RegionInfoBase &operator=(const RegionInfoBase &) = delete;
 
-  static typename RegionT::PrintStyle printStyle;
-
-  void print(raw_ostream &OS) const;
-
   void releaseMemory();
 
   /// Get the smallest region that contains a BasicBlock.
@@ -738,41 +656,6 @@ public:
   /// @param BB The basic block surrounded by a region.
   /// @param R The smallest region that surrounds BB.
   void setRegionFor(BlockT *BB, RegionT *R);
-
-  /// A shortcut for getRegionFor().
-  ///
-  /// @param BB The basic block.
-  /// @return The smallest region, that contains BB or NULL, if there is no
-  /// region containing BB.
-  RegionT *operator[](BlockT *BB) const;
-
-  /// Find the smallest region that contains two regions.
-  ///
-  /// @param A The first region.
-  /// @param B The second region.
-  /// @return The smallest region containing A and B.
-  RegionT *getCommonRegion(RegionT *A, RegionT *B) const;
-
-  /// Find the smallest region that contains two basic blocks.
-  ///
-  /// @param A The first basic block.
-  /// @param B The second basic block.
-  /// @return The smallest region that contains A and B.
-  RegionT *getCommonRegion(BlockT *A, BlockT *B) const {
-    return getCommonRegion(getRegionFor(A), getRegionFor(B));
-  }
-
-  /// Find the smallest region that contains a set of regions.
-  ///
-  /// @param Regions A vector of regions.
-  /// @return The smallest region that contains all regions in Regions.
-  RegionT *getCommonRegion(SmallVectorImpl<RegionT *> &Regions) const;
-
-  /// Find the smallest region that contains a set of basic blocks.
-  ///
-  /// @param BBs A vector of basic blocks.
-  /// @return The smallest region that contains all basic blocks in BBS.
-  RegionT *getCommonRegion(SmallVectorImpl<BlockT *> &BBs) const;
 
   RegionT *getTopLevelRegion() const { return TopLevelRegion; }
 };
@@ -857,18 +740,6 @@ RegionNodeBase<RegionTraits<Function>>::getNodeAs<Region>() const {
   assert(isSubRegion() && "This is not a subregion RegionNode!");
   auto Unconst = const_cast<RegionNodeBase<RegionTraits<Function>> *>(this);
   return reinterpret_cast<Region *>(Unconst);
-}
-
-template <class Tr>
-inline raw_ostream &operator<<(raw_ostream &OS,
-                               const RegionNodeBase<Tr> &Node) {
-  using BlockT = typename Tr::BlockT;
-  using RegionT = typename Tr::RegionT;
-
-  if (Node.isSubRegion())
-    return OS << Node.template getNodeAs<RegionT>()->getNameStr();
-  else
-    return OS << Node.template getNodeAs<BlockT>()->getName();
 }
 
 } // end namespace llvm

@@ -90,97 +90,6 @@ bool RegionBase<Tr>::contains(const BlockT *B) const {
 }
 
 template <class Tr>
-bool RegionBase<Tr>::contains(const LoopT *L) const {
-  // BBs that are not part of any loop are element of the Loop
-  // described by the NULL pointer. This loop is not part of any region,
-  // except if the region describes the whole function.
-  if (!L)
-    return getExit() == nullptr;
-
-  if (!contains(L->getHeader()))
-    return false;
-
-  SmallVector<BlockT *, 8> ExitingBlocks;
-  L->getExitingBlocks(ExitingBlocks);
-
-  for (BlockT *BB : ExitingBlocks) {
-    if (!contains(BB))
-      return false;
-  }
-
-  return true;
-}
-
-template <class Tr>
-typename Tr::LoopT *RegionBase<Tr>::outermostLoopInRegion(LoopT *L) const {
-  if (!contains(L))
-    return nullptr;
-
-  while (L && contains(L->getParentLoop())) {
-    L = L->getParentLoop();
-  }
-
-  return L;
-}
-
-template <class Tr>
-typename Tr::LoopT *RegionBase<Tr>::outermostLoopInRegion(LoopInfoT *LI,
-                                                          BlockT *BB) const {
-  assert(LI && BB && "LI and BB cannot be null!");
-  LoopT *L = LI->getLoopFor(BB);
-  return outermostLoopInRegion(L);
-}
-
-template <class Tr>
-typename RegionBase<Tr>::BlockT *RegionBase<Tr>::getEnteringBlock() const {
-  auto isEnteringBlock = [&](BlockT *Pred, bool AllowRepeats) -> BlockT * {
-    assert(!AllowRepeats && "Unexpected parameter value.");
-    return DT->getNode(Pred) && !contains(Pred) ? Pred : nullptr;
-  };
-  return find_singleton<BlockT>(llvm::inverse_children<BlockT *>(getEntry()),
-                                isEnteringBlock);
-}
-
-template <class Tr>
-bool RegionBase<Tr>::getExitingBlocks(
-    SmallVectorImpl<BlockT *> &Exitings) const {
-  bool CoverAll = true;
-
-  if (!exit)
-    return CoverAll;
-
-  for (BlockT *Pred : llvm::inverse_children<BlockT *>(exit)) {
-    if (contains(Pred)) {
-      Exitings.push_back(Pred);
-      continue;
-    }
-
-    CoverAll = false;
-  }
-
-  return CoverAll;
-}
-
-template <class Tr>
-typename RegionBase<Tr>::BlockT *RegionBase<Tr>::getExitingBlock() const {
-  BlockT *exit = getExit();
-  if (!exit)
-    return nullptr;
-
-  auto isContained = [&](BlockT *Pred, bool AllowRepeats) -> BlockT * {
-    assert(!AllowRepeats && "Unexpected parameter value.");
-    return contains(Pred) ? Pred : nullptr;
-  };
-  return find_singleton<BlockT>(llvm::inverse_children<BlockT *>(exit),
-                                isContained);
-}
-
-template <class Tr>
-bool RegionBase<Tr>::isSimple() const {
-  return !isTopLevelRegion() && getEnteringBlock() && getExitingBlock();
-}
-
-template <class Tr>
 std::string RegionBase<Tr>::getNameStr() const {
   std::string exitName;
   std::string entryName;
@@ -323,41 +232,6 @@ unsigned RegionBase<Tr>::getDepth() const {
     ++Depth;
 
   return Depth;
-}
-
-template <class Tr>
-void RegionBase<Tr>::print(raw_ostream &OS, bool print_tree, unsigned level,
-                           PrintStyle Style) const {
-  if (print_tree)
-    OS.indent(level * 2) << '[' << level << "] " << getNameStr();
-  else
-    OS.indent(level * 2) << getNameStr();
-
-  OS << '\n';
-
-  if (Style != PrintNone) {
-    OS.indent(level * 2) << "{\n";
-    OS.indent(level * 2 + 2);
-
-    if (Style == PrintBB) {
-      for (const auto *BB : blocks())
-        OS << BB->getName() << ", "; // TODO: remove the last ","
-    } else if (Style == PrintRN) {
-      for (const RegionNodeT *Element : elements()) {
-        OS << *Element << ", "; // TODO: remove the last ",
-      }
-    }
-
-    OS << '\n';
-  }
-
-  if (print_tree) {
-    for (const std::unique_ptr<RegionT> &R : *this)
-      R->print(OS, print_tree, level + 1, Style);
-  }
-
-  if (Style != PrintNone)
-    OS.indent(level * 2) << "} \n";
 }
 
 //===----------------------------------------------------------------------===//
@@ -568,17 +442,6 @@ void RegionInfoBase<Tr>::buildRegionsTree(DomTreeNodeT *N, RegionT *region) {
   }
 }
 
-template <class Tr>
-typename Tr::RegionT::PrintStyle RegionInfoBase<Tr>::printStyle =
-    RegionBase<Tr>::PrintNone;
-
-template <class Tr>
-void RegionInfoBase<Tr>::print(raw_ostream &OS) const {
-  OS << "Region tree:\n";
-  TopLevelRegion->print(OS, true, 0, printStyle);
-  OS << "End region tree\n";
-}
-
 template <class Tr> void RegionInfoBase<Tr>::releaseMemory() {
   BBtoRegion.clear();
   if (TopLevelRegion) {
@@ -596,48 +459,6 @@ typename Tr::RegionT *RegionInfoBase<Tr>::getRegionFor(BlockT *BB) const {
 template <class Tr>
 void RegionInfoBase<Tr>::setRegionFor(BlockT *BB, RegionT *R) {
   BBtoRegion[BB] = R;
-}
-
-template <class Tr>
-typename Tr::RegionT *RegionInfoBase<Tr>::operator[](BlockT *BB) const {
-  return getRegionFor(BB);
-}
-
-template <class Tr>
-typename Tr::RegionT *RegionInfoBase<Tr>::getCommonRegion(RegionT *A,
-                                                          RegionT *B) const {
-  assert(A && B && "One of the Regions is NULL");
-
-  if (A->contains(B))
-    return A;
-
-  while (!B->contains(A))
-    B = B->getParent();
-
-  return B;
-}
-
-template <class Tr>
-typename Tr::RegionT *
-RegionInfoBase<Tr>::getCommonRegion(SmallVectorImpl<RegionT *> &Regions) const {
-  RegionT *ret = Regions.pop_back_val();
-
-  for (RegionT *R : Regions)
-    ret = getCommonRegion(ret, R);
-
-  return ret;
-}
-
-template <class Tr>
-typename Tr::RegionT *
-RegionInfoBase<Tr>::getCommonRegion(SmallVectorImpl<BlockT *> &BBs) const {
-  RegionT *ret = getRegionFor(BBs.back());
-  BBs.pop_back();
-
-  for (BlockT *BB : BBs)
-    ret = getCommonRegion(ret, getRegionFor(BB));
-
-  return ret;
 }
 
 template <class Tr>
