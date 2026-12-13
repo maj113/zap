@@ -1865,8 +1865,8 @@ void SourceManager::PrintStats() const {
   llvm::errs() << FileInfos.size() << " files mapped, " << MemBufferInfos.size()
                << " mem buffers mapped.\n";
   llvm::errs() << LocalSLocEntryTable.size() << " local SLocEntries allocated ("
-               << llvm::capacity_in_bytes(LocalSLocEntryTable)
-               << " bytes of capacity), " << NextLocalOffset
+               << LocalSLocEntryTable.size() * sizeof(SrcMgr::SLocEntry)
+               << " bytes), " << NextLocalOffset
                << "B of SLoc address space used.\n";
   llvm::errs() << LoadedSLocEntryTable.size()
                << " loaded SLocEntries allocated ("

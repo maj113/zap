@@ -50,6 +50,7 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/StableArray.h"
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -692,10 +693,13 @@ class SourceManager : public RefCountedBase<SourceManager> {
   /// The table of SLocEntries that are local to this module.
   ///
   /// Positive FileIDs are indexes into this table. Entry 0 indicates an invalid
-  /// expansion.
-  SmallVector<SrcMgr::SLocEntry, 0> LocalSLocEntryTable;
+  /// expansion. It grows in place, committing pages: every macro expansion
+  /// adds an entry, and a growing vector would copy them.
+  llvm::StableArray<SrcMgr::SLocEntry> LocalSLocEntryTable{
+      uint32_t(1) << 31, size_t(16) << 10};
   /// An in-parallel offset table, merely used for speeding up FileID lookup.
-  SmallVector<SourceLocation::UIntTy> LocalLocOffsetTable;
+  llvm::StableArray<SourceLocation::UIntTy> LocalLocOffsetTable{
+      uint32_t(1) << 31, size_t(16) << 10};
 
   /// The table of SLocEntries that are loaded from other modules.
   ///
