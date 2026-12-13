@@ -257,9 +257,11 @@ public:
 private:
   /// Adds the function pipeline \p Build makes, run over the module's
   /// functions: on TargetOptions::MachineCodeGenThreads threads when that is
-  /// above 1, else by the serial ModuleToFunctionPassAdaptor.
+  /// above 1, else by the serial ModuleToFunctionPassAdaptor. Each thread
+  /// builds its own pipeline, so \p Build may run several times.
   void addFunctionPipeline(ModulePassManager &MPM,
-                           std::function<FunctionPassManager()> Build);
+                           std::function<FunctionPassManager()> Build,
+                           bool EagerlyInvalidate = false);
 
   // O1 pass pipeline
   FunctionPassManager
