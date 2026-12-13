@@ -3556,15 +3556,15 @@ const AllocSizeAttr *CallExpr::getCalleeAllocSizeAttr() const {
   return nullptr;
 }
 
-std::optional<llvm::APInt>
-CallExpr::evaluateBytesReturnedByAllocSizeCall(const ASTContext &Ctx) const {
+bool CallExpr::evaluateBytesReturnedByAllocSizeCall(const ASTContext &Ctx,
+                                                    llvm::APInt &Bytes) const {
   const AllocSizeAttr *AllocSize = getCalleeAllocSizeAttr();
 
   assert(AllocSize && AllocSize->getElemSizeParam().isValid());
   unsigned SizeArgNo = AllocSize->getElemSizeParam().getASTIndex();
   unsigned BitsInSizeT = Ctx.getTypeSize(Ctx.getSizeType());
   if (getNumArgs() <= SizeArgNo)
-    return std::nullopt;
+    return false;
 
   auto EvaluateAsSizeT = [&](const Expr *E, llvm::APSInt &Into) {
     Expr::EvalResult ExprResult;
@@ -3580,22 +3580,25 @@ CallExpr::evaluateBytesReturnedByAllocSizeCall(const ASTContext &Ctx) const {
 
   llvm::APSInt SizeOfElem;
   if (!EvaluateAsSizeT(getArg(SizeArgNo), SizeOfElem))
-    return std::nullopt;
+    return false;
 
-  if (!AllocSize->getNumElemsParam().isValid())
-    return SizeOfElem;
+  if (!AllocSize->getNumElemsParam().isValid()) {
+    Bytes = SizeOfElem;
+    return true;
+  }
 
   llvm::APSInt NumberOfElems;
   unsigned NumArgNo = AllocSize->getNumElemsParam().getASTIndex();
   if (!EvaluateAsSizeT(getArg(NumArgNo), NumberOfElems))
-    return std::nullopt;
+    return false;
 
   bool Overflow;
   llvm::APInt BytesAvailable = SizeOfElem.umul_ov(NumberOfElems, Overflow);
   if (Overflow)
-    return std::nullopt;
+    return false;
 
-  return BytesAvailable;
+  Bytes = BytesAvailable;
+  return true;
 }
 
 bool CallExpr::isCallToStdMove() const {

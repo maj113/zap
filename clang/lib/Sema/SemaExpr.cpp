@@ -7718,13 +7718,13 @@ static void CheckSufficientAllocSize(Sema &S, QualType DestType,
   // Find the total size allocated by the function call.
   if (!CE->getCalleeAllocSizeAttr())
     return;
-  std::optional<llvm::APInt> AllocSize =
-      CE->evaluateBytesReturnedByAllocSizeCall(S.Context);
+  llvm::APInt AllocSize;
   // Allocations of size zero are permitted as a special case. They are usually
   // done intentionally.
-  if (!AllocSize || AllocSize->isZero())
+  if (!CE->evaluateBytesReturnedByAllocSizeCall(S.Context, AllocSize) ||
+      AllocSize.isZero())
     return;
-  auto Size = CharUnits::fromQuantity(AllocSize->getZExtValue());
+  auto Size = CharUnits::fromQuantity(AllocSize.getZExtValue());
 
   QualType TargetType = DestType->getPointeeType();
   // Find the destination size. As a special case function types have size of
