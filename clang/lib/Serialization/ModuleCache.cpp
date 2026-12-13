@@ -8,7 +8,6 @@
 
 #include "clang/Serialization/ModuleCache.h"
 
-#include "clang/Basic/AtomicLineLogger.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -249,18 +248,10 @@ clang::readImpl(StringRef FileName, off_t &Size, time_t &ModTime) {
 
 namespace {
 
-AtomicLineLogger &getNoOpLogger() {
-  static AtomicLineLogger NoOpLogger;
-  return NoOpLogger;
-}
-
 class CrossProcessModuleCache : public ModuleCache {
   InMemoryModuleCache InMemory;
 
 public:
-  explicit CrossProcessModuleCache()
-      : ModuleCache(getNoOpLogger()), InMemory(getNoOpLogger()) {}
-
   std::unique_ptr<llvm::AdvisoryLock>
   getLock(StringRef ModuleFilename) override {
     return std::make_unique<llvm::LockFileManager>(ModuleFilename);
