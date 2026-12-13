@@ -9,9 +9,9 @@ and exactly ntdll, kernel32 and kernelbase. The import audit (audit_imports.py) 
 what the process loads on its own (LoadLibrary, late-bound CRT functions, COM).
 
 Cases: clang -c for x86_64-pc-windows-msvc (COFF), x86_64-linux-gnu (ELF) and aarch64-linux-gnu; lld-link and ld.lld
-linking those objects; ld64.lld when BIN_DIR has it; llvm-ar rcs and llvm-lib; llvm-profdata merge. The runs see the
-environment without INCLUDE, LIB, EXTERNAL_INCLUDE and the vcvars variables, so the COFF compile and lld-link take the
-Visual Studio and Windows SDK search. Exits 1 naming every case that failed or loaded another DLL.
+linking those objects; ld64.lld when BIN_DIR has it; llvm-ar rcs and qc --format=coff; llvm-profdata merge. The runs
+see the environment without INCLUDE, LIB, EXTERNAL_INCLUDE and the vcvars variables, so the COFF compile and lld-link
+take the Visual Studio and Windows SDK search. Exits 1 naming every case that failed or loaded another DLL.
 """
 
 import argparse
@@ -43,7 +43,7 @@ def cases(bin_dir):
         yield ("link-macho", "ld64.lld.exe", ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib",
                                               "macho.o", "-o", "e.dylib"], "e.dylib")
     yield "ar", "llvm-ar.exe", ["rcs", "e.a", "e.o"], "e.a"
-    yield "lib", "llvm-lib.exe", ["/out:e.lib", "e.obj"], "e.lib"
+    yield "lib", "llvm-ar.exe", ["qc", "--format=coff", "e.lib", "e.obj"], "e.lib"
     yield "profdata", "llvm-profdata.exe", ["merge", "-o", "e.profdata", "e.proftext"], "e.profdata"
 
 
