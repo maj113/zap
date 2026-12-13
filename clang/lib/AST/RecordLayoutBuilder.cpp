@@ -19,6 +19,7 @@
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/MathExtras.h"
+#include <cinttypes>
 
 using namespace clang;
 

@@ -46,6 +46,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cassert>
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
 
