@@ -43,6 +43,16 @@ NTCALL NtTerminateProcess(HANDLE, NTSTATUS);
 NTCALL NtSetInformationObject(HANDLE, ULONG, PVOID, ULONG);
 NTCALL NtCreateMutant(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, BOOLEAN);
 NTCALL NtWaitForMultipleObjects(ULONG, HANDLE[], int, BOOLEAN, PLARGE_INTEGER);
+NTCALL NtCreateSection(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PLARGE_INTEGER, ULONG, ULONG, HANDLE);
+NTCALL NtMapViewOfSection(HANDLE, HANDLE, PVOID*, ULONG_PTR, SIZE_T, PLARGE_INTEGER, PSIZE_T, ULONG, ULONG, ULONG);
+NTCALL NtUnmapViewOfSection(HANDLE, PVOID);
+NTCALL NtCreateEvent(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, ULONG, BOOLEAN);
+NTCALL NtSetEvent(HANDLE, LONG*);
+NTCALL NtDuplicateObject(HANDLE, HANDLE, HANDLE, PHANDLE, ACCESS_MASK, ULONG, ULONG);
+NTCALL NtCreateJobObject(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES);
+NTCALL NtSetInformationJobObject(HANDLE, ULONG, PVOID, ULONG);
+NTCALL NtAssignProcessToJobObject(HANDLE, HANDLE);
+NTCALL NtResumeThread(HANDLE, PULONG);
 NTCALL RtlCreateUserThread(HANDLE, PVOID, BOOLEAN, ULONG, SIZE_T, SIZE_T, NTSTATUS(NTAPI*)(PVOID), PVOID,
                            PHANDLE, PVOID);
 extern "C" __declspec(dllimport) __declspec(noreturn) void NTAPI RtlExitUserThread(NTSTATUS);
@@ -708,9 +718,13 @@ static char* join_command(const Words& args, Buf* into = nullptr) {
 /* Child processes: each writes stdout and stderr into its own output, a file in TREE/out deleted when the
    tool closes it (Linux: a memfd). env (NAME=value words, NAME= drops NAME) changes the tool's environment
    for it. A path to an .exe goes as the image, which spares kernelbase its search. */
+struct Worker;
 struct Child {
 #if defined(_WIN32)
     HANDLE process, output;
+    Worker* worker; /* the pool's worker that runs the command, or null (a process of its own) */
+    Words* args;
+    const char* cwd;
 #else
     long pid, output;
 #endif
@@ -779,8 +793,174 @@ static long spawn(Spawn* s) {
     return r;
 }
 #endif
+#if defined(_WIN32)
+/* The compile pool: a compile (clang[++][.exe] -c) runs in one of Zap's compile workers (clang -zap-worker,
+   clang/tools/driver/driver.cpp), a process that runs one compile after another, which spares the process
+   start-up of each. A worker serves one image, the command's own (the driver takes its paths from it, as in a
+   process of its own); it gets the command's words, directory and environment changes and its output's handle
+   through a section of its own (Slot) and runs it as a process of its own would, with the same output. Two
+   events say that a job and a reply are there; the reply holds the exit status. A worker whose compile crashed
+   or failed fatally ends, and the next compile starts another. The workers live in a job object, so they end
+   with the tool. An image whose worker ends before it is ready (no worker mode: not Zap's clang) serves no
+   more pool: the compile that waited for it and those after start processes of their own. A worker has no
+   standard handles: a job brings its own. ZAP_POOL=0 turns the pool off. */
+struct Slot { /* clang's ZapWorkerSlot */
+    uint32_t version, bytes, env_count, arg_count;
+    uint64_t output;
+    int32_t status;
+    uint32_t sequence;
+    uint64_t cycles, peak_commit;
+    uint32_t replied, ready;
+    uint64_t reserved;
+    char text[(1 << 20) - 64]; /* the directory, the changes and the words, each NUL-ended */
+};
+struct Worker {
+    char* image;
+    HANDLE process, request, done;
+    Slot* slot;
+    uint32_t sequence;
+    bool busy;
+};
+static Vec<Worker*> workers;
+static Words unpooled;
+static int pool = -1, live_children, busy_workers;
+/* Whether a command goes to the pool, and its image: args[0], with .exe when it has none. */
+static char* pooled_image(Words& args) {
+    if (pool < 0) {
+        char* setting = env("ZAP_POOL");
+        pool = !setting || !same(setting, "0");
+    }
+    /* Each busy worker takes two of NtWaitForMultipleObjects' 64 handles. */
+    if (!pool || live_children + busy_workers + 2 > 64) return nullptr;
+    const char* name = args.v[0];
+    for (const char* p = name; *p; ++p)
+        if (*p == '/' || *p == '\\') name = p + 1;
+    if (!same(name, "clang") && !same(name, "clang++") && !same(name, "clang.exe") && !same(name, "clang++.exe"))
+        return nullptr;
+    bool compile = false;
+    for (char* w : args) compile = compile || same(w, "-c");
+    if (!compile || name == args.v[0]) return nullptr;
+    char* image = ends(args.v[0], ".exe") ? args.v[0] : fmt("%s.exe", args.v[0]);
+    for (char* u : unpooled)
+        if (same(u, image)) return nullptr;
+    return image;
+}
+static void retire(Worker* w) {
+    for (int i = 0; i < workers.n; ++i)
+        if (workers.v[i] == w) workers.v[i] = workers.v[--workers.n];
+    NtUnmapViewOfSection((HANDLE)-1, w->slot);
+    NtClose(w->process), NtClose(w->request), NtClose(w->done);
+}
+static Worker* start_worker(char* image) {
+    static HANDLE job;
+    if (!job) { /* JOBOBJECT_EXTENDED_LIMIT_INFORMATION with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE */
+        uint64_t limits[18] = {};
+        ((ULONG*)limits)[4] = 0x2000;
+        if (NtCreateJobObject(&job, 0x1F001F, nullptr) < 0 ||
+            NtSetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, sizeof limits) < 0)
+            return nullptr;
+    }
+    /* Inherited by this worker alone, as a child's output */
+    OBJECT_ATTRIBUTES inherit = object(nullptr, OBJ_INHERIT);
+    HANDLE section = nullptr, request = nullptr, done = nullptr;
+    LARGE_INTEGER size;
+    size.QuadPart = sizeof(Slot);
+    void* view = nullptr;
+    SIZE_T view_size = 0;
+    Worker* w = nullptr;
+    if (NtCreateSection(&section, 0xF001F, &inherit, &size, PAGE_READWRITE, 0x8000000 /* SEC_COMMIT */,
+                        nullptr) >= 0 &&
+        NtMapViewOfSection(section, (HANDLE)-1, &view, 0, 0, nullptr, &view_size, 2 /* ViewUnmap */, 0,
+                           PAGE_READWRITE) >= 0 &&
+        NtCreateEvent(&request, 0x1F0003, &inherit, 1 /* SynchronizationEvent */, FALSE) >= 0 &&
+        NtCreateEvent(&done, 0x1F0003, &inherit, 1, FALSE) >= 0) {
+        static Buf line;
+        Words args = {};
+        args.push(image);
+        args.push((char*)"-zap-worker");
+        args.push(fmt("%llx:%llx:%llx", (unsigned long long)section,
+                      (unsigned long long)request, (unsigned long long)done));
+        char* dir = dup(image);
+        for (char* p = dir + len(dir); p > dir && p[-1] != '/' && p[-1] != '\\';) *--p = 0;
+        STARTUPINFOW si = {};
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES; /* none: a clang without worker mode complains to no one */
+        PROCESS_INFORMATION pi;
+        if (CreateProcessW(wide(image, 2), wide(join_command(args, &line)), nullptr, nullptr, TRUE,
+                           0x4 /* CREATE_SUSPENDED */, nullptr, *dir ? wide(dir, 1) : nullptr, &si, &pi)) {
+            if (NtAssignProcessToJobObject(job, pi.hProcess) >= 0 && NtResumeThread(pi.hThread, nullptr) >= 0) {
+                w = make<Worker>();
+                *w = {image, pi.hProcess, request, done, (Slot*)view, 0, false};
+                workers.push(w);
+            } else
+                NtTerminateProcess(pi.hProcess, 1), NtClose(pi.hProcess);
+            NtClose(pi.hThread);
+        }
+    }
+    BOOLEAN flags[2] = {};
+    for (HANDLE h : {request, done})
+        if (h) NtSetInformationObject(h, 4 /* ObjectHandleFlagInformation */, flags, sizeof flags);
+    if (section) NtClose(section); /* the views keep it */
+    if (!w) {
+        if (view) NtUnmapViewOfSection((HANDLE)-1, view);
+        if (request) NtClose(request);
+        if (done) NtClose(done);
+    }
+    return w;
+}
+/* Hands a compile to a free worker of its image (started when there is none); false when it can't. */
+static bool start_pooled(Child* c, Words& args, const char* cwd, char* image) {
+    Worker* w = nullptr;
+    for (Worker* x : workers)
+        if (!x->busy && same(x->image, image)) w = x;
+    if (!w && !(w = start_worker(image))) return false;
+    Slot* s = w->slot;
+    char *at = s->text, *end = s->text + sizeof s->text;
+    auto put = [&](const char* word) {
+        size_t k = len(word) + 1;
+        if ((size_t)(end - at) < k) return false;
+        memcpy(at, word, k);
+        at += k;
+        return true;
+    };
+    bool fits = true;
+    if (cwd) fits = put(cwd);
+    else { /* the tool's directory, RTL_USER_PROCESS_PARAMETERS.CurrentDirectory: "C:\dir\" */
+        const UNICODE_STRING* current = (const UNICODE_STRING*)(parameters() + 0x38);
+        char* dir = narrow(current->Buffer, current->Length);
+        size_t k = len(dir);
+        if (k > 3 && (dir[k - 1] == '\\' || dir[k - 1] == '/')) dir[k - 1] = 0;
+        fits = put(dir);
+    }
+    s->env_count = c->env ? (uint32_t)c->env->n : 0;
+    if (c->env)
+        for (char* v : *c->env) fits = fits && put(v);
+    s->arg_count = (uint32_t)args.n;
+    for (char* v : args) fits = fits && put(v);
+    if (!fits) return false;
+    HANDLE remote = nullptr;
+    c->output = open_file(object_of(c->output_path), GENERIC_READ | GENERIC_WRITE | DELETE, FILE_OVERWRITE_IF,
+                          FILE_NON_DIRECTORY_FILE | 0x1000 /* FILE_DELETE_ON_CLOSE */);
+    if (!c->output ||
+        NtDuplicateObject((HANDLE)-1, c->output, w->process, &remote, 0, 0, 2 /* DUPLICATE_SAME_ACCESS */) < 0) {
+        if (c->output) NtClose(c->output);
+        return false;
+    }
+    s->version = 1;
+    s->bytes = (uint32_t)(at - s->text);
+    s->output = (uint64_t)remote;
+    s->sequence = ++w->sequence;
+    w->busy = true;
+    ++busy_workers;
+    c->worker = w, c->args = &args, c->cwd = cwd;
+    NtSetEvent(w->request, nullptr);
+    return true;
+}
+#endif
 static bool start_child(Child* c, Words& args, const char* cwd) {
 #if defined(_WIN32)
+    if (char* image = pooled_image(args))
+        if (start_pooled(c, args, cwd, image)) return ++live_children, true;
     static Buf line;
     wchar_t* block = nullptr;
     if (c->env) { /* the tool's block without the variables env changes, then env's values */
@@ -824,6 +1004,7 @@ static bool start_child(Child* c, Words& args, const char* cwd) {
     if (!ok) return false;
     NtClose(pi.hThread);
     c->process = pi.hProcess;
+    ++live_children;
     return true;
 #else
     args.push(nullptr);
@@ -858,7 +1039,7 @@ static bool start_child(Child* c, Words& args, const char* cwd) {
 static void stop_child(Child* c) {
     c->stopped = true;
 #if defined(_WIN32)
-    NtTerminateProcess(c->process, 1);
+    NtTerminateProcess(c->worker ? c->worker->process : c->process, 1);
 #else
     syscall2(kSysKill, c->pid, 9);
 #endif
@@ -874,19 +1055,50 @@ static int wait_child(Child* children, int n, int* status) {
                 else if (wait < 0 || children[i].deadline - now < wait) wait = children[i].deadline - now;
             }
 #if defined(_WIN32)
-        HANDLE handles[64];
-        for (int i = 0; i < n; ++i) handles[i] = children[i].process;
+        HANDLE handles[64]; /* a pooled child's worker's reply event, then its process */
+        int owner[64];
+        ULONG m = 0;
+        for (int i = 0; i < n; ++i) {
+            if (Worker* w = children[i].worker) owner[m] = i, handles[m++] = w->done;
+            owner[m] = i, handles[m++] = children[i].worker ? children[i].worker->process : children[i].process;
+        }
         LARGE_INTEGER timeout;
         timeout.QuadPart = -wait * 10000;
-        int i = NtWaitForMultipleObjects((ULONG)n, handles, 1 /* WaitAny */, FALSE,
-                                         wait < 0 ? nullptr : &timeout);
-        if (i == 0x102) continue; /* STATUS_TIMEOUT */
+        int k = NtWaitForMultipleObjects(m, handles, 1 /* WaitAny */, FALSE, wait < 0 ? nullptr : &timeout);
+        if (k == 0x102) continue; /* STATUS_TIMEOUT */
+        int i = owner[k];
+        Worker* w = children[i].worker;
+        if (w && handles[k] == w->done) {
+            if (w->slot->replied != w->sequence) continue; /* the worker's ready signal */
+            *status = w->slot->status;
+            w->busy = false;
+            --busy_workers;
+            if (*status != 0 && *status != 1) retire(w); /* it ends: its state can't be trusted */
+            children[i].worker = nullptr;
+            --live_children;
+            return i;
+        }
         int64_t basic[6] =
             {}; /* PROCESS_BASIC_INFORMATION, whose first field (phnt's ExitStatus) is the exit code */
-        NtQueryInformationProcess(children[i].process, ProcessBasicInformation, basic, sizeof basic,
-                                  nullptr);
-        NtClose(children[i].process);
+        NtQueryInformationProcess(handles[k], ProcessBasicInformation, basic, sizeof basic, nullptr);
         *status = (int)basic[0];
+        if (w) { /* the worker ended during the compile */
+            bool ready = w->slot->ready;
+            --busy_workers;
+            retire(w);
+            children[i].worker = nullptr;
+            if (!ready && !children[i].stopped) { /* no worker mode: the compile and the image's next ones
+                                                     start processes of their own */
+                unpooled.push(w->image);
+                NtClose(children[i].output);
+                --live_children;
+                if (!start_child(&children[i], *children[i].args, children[i].cwd))
+                    die("cannot start %s", children[i].args->v[0]);
+                continue;
+            }
+        } else
+            NtClose(children[i].process);
+        --live_children;
         return i;
 #else
         /* Children of the tool that ended while it waited for others (a post-step waits for its own): pid
@@ -3398,6 +3610,7 @@ static int run_attached(Words& args) {
     NtClose(pi.hThread);
     Child c = {};
     c.process = pi.hProcess;
+    ++live_children;
     int status;
     wait_child(&c, 1, &status);
     return status;
