@@ -171,32 +171,6 @@ std::optional<StringRef> HeaderMapImpl::getString(unsigned StrTabIdx) const {
 // The Main Drivers
 //===----------------------------------------------------------------------===//
 
-/// dump - Print the contents of this headermap to stderr.
-LLVM_DUMP_METHOD void HeaderMapImpl::dump() const {
-  const HMapHeader &Hdr = getHeader();
-  unsigned NumBuckets = getEndianAdjustedWord(Hdr.NumBuckets);
-
-  llvm::dbgs() << "Header Map " << getFileName() << ":\n  " << NumBuckets
-               << ", " << getEndianAdjustedWord(Hdr.NumEntries) << "\n";
-
-  auto getStringOrInvalid = [this](unsigned Id) -> StringRef {
-    if (std::optional<StringRef> S = getString(Id))
-      return *S;
-    return "<invalid>";
-  };
-
-  for (unsigned i = 0; i != NumBuckets; ++i) {
-    HMapBucket B = getBucket(i);
-    if (B.Key == HMAP_EmptyBucketKey) continue;
-
-    StringRef Key = getStringOrInvalid(B.Key);
-    StringRef Prefix = getStringOrInvalid(B.Prefix);
-    StringRef Suffix = getStringOrInvalid(B.Suffix);
-    llvm::dbgs() << "  " << i << ". " << Key << " -> '" << Prefix << "' '"
-                 << Suffix << "'\n";
-  }
-}
-
 StringRef HeaderMapImpl::lookupFilename(StringRef Filename,
                                         SmallVectorImpl<char> &DestPath) const {
   const HMapHeader &Hdr = getHeader();
