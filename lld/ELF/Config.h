@@ -258,8 +258,6 @@ struct Config {
   llvm::StringRef zGcsReportSource;
   ReportPolicy zGcsReportDynamic = ReportPolicy::None;
   ReportPolicy zExecuteOnlyReport = ReportPolicy::None;
-  bool ltoBBAddrMap;
-  llvm::StringRef ltoBasicBlockSections;
   std::string rpath;
   llvm::SmallVector<VersionDefinition, 0> versionDefinitions;
   std::optional<llvm::DenseSet<llvm::StringRef>> retainSymbols;
@@ -319,7 +317,6 @@ struct Config {
   bool ltoCSProfileGenerate;
   bool ltoPGOWarnMismatch;
   bool ltoEmitAsm;
-  bool ltoUniqueBasicBlockSectionNames;
   bool ltoValidateAllVtablesHaveTypeInfos;
   bool ltoWholeProgramVisibility;
   bool mmapOutputFile;
