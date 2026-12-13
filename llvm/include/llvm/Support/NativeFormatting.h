@@ -10,8 +10,8 @@
 #define LLVM_SUPPORT_NATIVEFORMATTING_H
 
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include <cstdint>
-#include <optional>
 
 namespace llvm {
 class raw_ostream;
@@ -40,10 +40,12 @@ LLVM_ABI void write_integer(raw_ostream &S, unsigned long long N,
 LLVM_ABI void write_integer(raw_ostream &S, long long N, size_t MinDigits,
                             IntegerStyle Style, bool NonNegativePlus = false);
 
+LLVM_ABI void write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style);
 LLVM_ABI void write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style,
-                        std::optional<size_t> Width = std::nullopt);
+                        std::optional<size_t> Width);
+LLVM_ABI void write_double(raw_ostream &S, double D, FloatStyle Style);
 LLVM_ABI void write_double(raw_ostream &S, double D, FloatStyle Style,
-                           std::optional<size_t> Precision = std::nullopt);
+                           std::optional<size_t> Precision);
 }
 
 #endif
