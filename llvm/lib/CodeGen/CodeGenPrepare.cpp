@@ -436,12 +436,7 @@ bool CodeGenPrepare::_run(Function &F) {
     resetLoopInfo();
 
 #ifndef NDEBUG
-  if (VerifyDomInfo)
-    assert(getDT().verify(DominatorTree::VerificationLevel::Fast) &&
-           "Incorrect DominatorTree updates in CGP");
 
-  if (VerifyLoopInfo)
-    LI->verify();
 #endif
 
   // If we are optimzing huge function, we need to consider the build time.
@@ -500,12 +495,7 @@ bool CodeGenPrepare::_run(Function &F) {
       eliminateFallThrough(F);
 
 #ifndef NDEBUG
-    if (VerifyDomInfo)
-      assert(getDT().verify(DominatorTree::VerificationLevel::Fast) &&
-             "Incorrect DominatorTree updates in CGP");
 
-    if (VerifyLoopInfo)
-      LI->verify();
 #endif
 
     // Really free removed instructions during promotion.

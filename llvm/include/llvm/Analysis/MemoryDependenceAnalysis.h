@@ -553,29 +553,6 @@ public:
                                        FunctionAnalysisManager &AM);
 };
 
-/// A wrapper analysis pass for the legacy pass manager that exposes a \c
-/// MemoryDepnedenceResults instance.
-class LLVM_ABI MemoryDependenceWrapperPass : public FunctionPass {
-  std::optional<MemoryDependenceResults> MemDep;
-
-public:
-  static char ID;
-
-  MemoryDependenceWrapperPass();
-  ~MemoryDependenceWrapperPass() override;
-
-  /// Pass Implementation stuff.  This doesn't do any analysis eagerly.
-  bool runOnFunction(Function &) override;
-
-  /// Clean up memory in between runs
-  void releaseMemory() override;
-
-  /// Does not modify anything.  It uses Value Numbering and Alias Analysis.
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-
-  MemoryDependenceResults &getMemDep() { return *MemDep; }
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_MEMORYDEPENDENCEANALYSIS_H

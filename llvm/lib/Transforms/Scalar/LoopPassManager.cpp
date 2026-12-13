@@ -299,14 +299,6 @@ PreservedAnalyses FunctionToLoopPassAdaptor::run(Function &F,
 
 #ifndef NDEBUG
     // LoopAnalysisResults should always be valid.
-    if (VerifyDomInfo)
-      LAR.DT.verify();
-    if (VerifyLoopInfo)
-      LAR.LI.verify();
-    if (VerifySCEV)
-      LAR.SE.verify();
-    if (LAR.MSSA && VerifyMemorySSA)
-      LAR.MSSA->verifyMemorySSA();
 #endif
 
     // If the loop hasn't been deleted, we need to handle invalidation here.

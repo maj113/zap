@@ -341,16 +341,6 @@ LLVM_ABI bool canIgnoreSignBitOfNaN(const Use &U);
 /// return undef.
 LLVM_ABI Value *isBytewiseValue(Value *V, const DataLayout &DL);
 
-/// Given an aggregate and an sequence of indices, see if the scalar value
-/// indexed is already around as a register, for example if it were inserted
-/// directly into the aggregate.
-///
-/// If InsertBefore is not empty, this function will duplicate (modified)
-/// insertvalues when a part of a nested struct is extracted.
-LLVM_ABI Value *FindInsertedValue(
-    Value *V, ArrayRef<unsigned> idx_range,
-    std::optional<BasicBlock::iterator> InsertBefore = std::nullopt);
-
 /// Analyze the specified pointer to see if it can be expressed as a base
 /// pointer plus a constant offset. Return the base and offset to the caller.
 ///
@@ -523,14 +513,6 @@ LLVM_ABI void getUnderlyingObjects(const Value *V,
 /// false.
 LLVM_ABI bool getUnderlyingObjectsForCodeGen(const Value *V,
                                              SmallVectorImpl<Value *> &Objects);
-
-/// Returns unique alloca where the value comes from, or nullptr.
-/// If OffsetZero is true check that V points to the begining of the alloca.
-LLVM_ABI AllocaInst *findAllocaForValue(Value *V, bool OffsetZero = false);
-inline const AllocaInst *findAllocaForValue(const Value *V,
-                                            bool OffsetZero = false) {
-  return findAllocaForValue(const_cast<Value *>(V), OffsetZero);
-}
 
 /// Return true if the instruction doesn't potentially cross vector lanes. This
 /// condition is weaker than checking that the instruction is lanewise: lanewise
@@ -745,13 +727,6 @@ isGuaranteedToTransferExecutionToSuccessor(BasicBlock::const_iterator Begin,
 /// Same as previous, but with range expressed via iterator_range.
 LLVM_ABI bool isGuaranteedToTransferExecutionToSuccessor(
     iterator_range<BasicBlock::const_iterator> Range, unsigned ScanLimit = 32);
-
-/// Return true if this function can prove that the instruction I
-/// is executed for every iteration of the loop L.
-///
-/// Note that this currently only considers the loop header.
-LLVM_ABI bool isGuaranteedToExecuteForEveryIteration(const Instruction *I,
-                                                     const Loop *L);
 
 /// Return true if \p PoisonOp's user yields poison or raises UB if its
 /// operand \p PoisonOp is poison.

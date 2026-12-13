@@ -511,8 +511,7 @@ void ConstantHoistingPass::collectConstantCandidates(Function &Fn) {
 // have only 8 uses in range, so choosing 2 as a base is more optimal. Thus, in
 // selecting the base constant the range of the offsets is a very important
 // factor too that we take into account here. This algorithm calculates a total
-// costs for selecting a constant as the base and substract the costs if
-// immediates are out of range. It has quadratic complexity, so we call this
+// costs for selecting a constant as the base. It has quadratic complexity, so we call this
 // function only when we're optimising for size and there are less than 100
 // constants, we fall back to the straightforward algorithm otherwise
 // which does not do all the offset calculations.
@@ -543,13 +542,6 @@ ConstantHoistingPass::maximizeConstantsInRange(ConstCandVecType::iterator S,
       unsigned OpndIdx = User.OpndIdx;
       Cost += TTI->getIntImmCostInst(Opcode, OpndIdx, Value, Ty,
                                      TargetTransformInfo::TCK_SizeAndLatency);
-
-      for (auto C2 = S; C2 != E; ++C2) {
-        APInt Diff = C2->ConstInt->getValue() - ConstCand->ConstInt->getValue();
-        const InstructionCost ImmCosts =
-            TTI->getIntImmCodeSizeCost(Opcode, OpndIdx, Diff, Ty);
-        Cost -= ImmCosts;
-      }
     }
     if (Cost > MaxCost) {
       MaxCost = Cost;

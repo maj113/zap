@@ -239,11 +239,10 @@ private:
 
   bool isEqualOrValidAddrSpaceCast(const Instruction *I,
                                    unsigned FromAS) const {
+    // No addrspacecast between distinct address spaces is valid on the kept
+    // targets.
     const auto *ASC = dyn_cast<AddrSpaceCastInst>(I);
-    if (!ASC)
-      return false;
-    unsigned ToAS = ASC->getDestAddressSpace();
-    return (FromAS == ToAS) || IC.isValidAddrSpaceCast(FromAS, ToAS);
+    return ASC && ASC->getDestAddressSpace() == FromAS;
   }
 
   SmallSetVector<Instruction *, 32> UsersToReplace;

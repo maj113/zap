@@ -89,27 +89,11 @@ public:
     llvm_unreachable("Not implemented");
   }
 
-  virtual unsigned getInliningThresholdMultiplier() const { return 1; }
-  virtual unsigned getInliningCostBenefitAnalysisSavingsMultiplier() const {
-    return 8;
-  }
-  virtual unsigned getInliningCostBenefitAnalysisProfitableMultiplier() const {
-    return 8;
-  }
   virtual int getInliningLastCallToStaticBonus() const {
     // This is the value of InlineConstants::LastCallToStaticBonus before it was
     // removed along with the introduction of this function.
     return 15000;
   }
-  virtual unsigned adjustInliningThreshold(const CallBase *CB) const {
-    return 0;
-  }
-  virtual unsigned getCallerAllocaCost(const CallBase *CB,
-                                       const AllocaInst *AI) const {
-    return 0;
-  };
-
-  virtual int getInlinerVectorBonusPercent() const { return 150; }
 
   virtual InstructionCost getMemcpyCost(const Instruction *I) const {
     return TTI::TCC_Expensive;
@@ -131,39 +115,11 @@ public:
 
   virtual InstructionCost getBranchMispredictPenalty() const { return 0; }
 
-  virtual bool isValidAddrSpaceCast(unsigned FromAS, unsigned ToAS) const {
-    return false;
-  }
-
-  virtual bool addrspacesMayAlias(unsigned AS0, unsigned AS1) const {
-    return true;
-  }
-
-  virtual unsigned getFlatAddressSpace() const { return -1; }
-
-  virtual bool collectFlatAddressOperands(SmallVectorImpl<int> &OpIndexes,
-                                          Intrinsic::ID IID) const {
-    return false;
-  }
-
   virtual bool isNoopAddrSpaceCast(unsigned, unsigned) const { return false; }
-
-  virtual bool
-  canHaveNonUndefGlobalInitializerInAddressSpace(unsigned AS) const {
-    return AS == 0;
-  };
-
-  virtual unsigned getAssumedAddrSpace(const Value *V) const { return -1; }
 
   virtual std::pair<const Value *, unsigned>
   getPredicatedAddrSpace(const Value *V) const {
     return std::make_pair(nullptr, -1);
-  }
-
-  virtual Value *rewriteIntrinsicWithAddressSpace(IntrinsicInst *II,
-                                                  Value *OldV,
-                                                  Value *NewV) const {
-    return nullptr;
   }
 
   virtual bool isLoweredToCall(const Function *F) const {
@@ -211,13 +167,6 @@ public:
       return false;
 
     return true;
-  }
-
-  virtual bool isHardwareLoopProfitable(Loop *L, ScalarEvolution &SE,
-                                        AssumptionCache &AC,
-                                        TargetLibraryInfo *LibInfo,
-                                        HardwareLoopInfo &HWLoopInfo) const {
-    return false;
   }
 
   virtual unsigned getEpilogueVectorizationMinVF() const { return 16; }
@@ -286,21 +235,9 @@ public:
                     C2.ScaleCost, C2.ImmCost, C2.SetupCost);
   }
 
-  virtual bool isNumRegsMajorCostOfLSR() const { return true; }
-
   virtual bool shouldDropLSRSolutionIfLessProfitable() const { return false; }
 
-  virtual bool isProfitableLSRChainElement(Instruction *I) const {
-    return false;
-  }
-
   virtual bool canMacroFuseCmp() const { return false; }
-
-  virtual bool canSaveCmp(Loop *L, CondBrInst **BI, ScalarEvolution *SE,
-                          LoopInfo *LI, DominatorTree *DT, AssumptionCache *AC,
-                          TargetLibraryInfo *LibInfo) const {
-    return false;
-  }
 
   virtual TTI::AddressingModeKind
   getPreferredAddressingMode(const Loop *L, ScalarEvolution *SE) const {
@@ -316,11 +253,6 @@ public:
   virtual bool isLegalMaskedLoad(Type *DataType, Align Alignment,
                                  unsigned AddressSpace,
                                  TTI::MaskKind MaskKind) const {
-    return false;
-  }
-
-  virtual bool isLegalSpeculativeLoad(Type *DataType,
-                                      unsigned AddressSpace) const {
     return false;
   }
 
@@ -377,10 +309,6 @@ public:
     return false;
   }
 
-  virtual bool isLegalStridedLoadStore(Type *DataType, Align Alignment) const {
-    return false;
-  }
-
   virtual bool
   hasMultiVectorLoadStore(unsigned NumVectors, TTI::MaskSource Mask,
                           VectorType *VectorTy, bool IsStore,
@@ -391,11 +319,6 @@ public:
   virtual bool isLegalInterleavedAccessType(VectorType *VTy, unsigned Factor,
                                             Align Alignment,
                                             unsigned AddrSpace) const {
-    return false;
-  }
-
-  virtual bool isLegalMaskedVectorHistogram(Type *AddrType,
-                                            Type *DataType) const {
     return false;
   }
 
@@ -433,33 +356,9 @@ public:
 
   virtual bool shouldBuildLookupTables() const { return true; }
 
-  virtual bool shouldBuildLookupTablesForConstant(Constant *C) const {
-    return true;
-  }
-
-  virtual unsigned getMinimumLookupTableEntryBitWidth() const { return 8; }
-
   virtual bool shouldBuildRelLookupTables() const { return false; }
 
-  virtual bool useColdCCForColdCall(Function &F) const { return false; }
-
   virtual bool useFastCCForInternalCall(Function &F) const { return true; }
-
-  virtual bool isTargetIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
-                                                  unsigned ScalarOpdIdx) const {
-    return false;
-  }
-
-  virtual bool isTargetIntrinsicWithOverloadTypeAtArg(Intrinsic::ID ID,
-                                                      int OpdIdx) const {
-    return OpdIdx == -1;
-  }
-
-  virtual bool
-  isTargetIntrinsicWithStructReturnOverloadAtField(Intrinsic::ID ID,
-                                                   int RetIdx) const {
-    return RetIdx == 0;
-  }
 
   virtual InstructionCost getScalarizationOverhead(
       VectorType *Ty, const APInt &DemandedElts, bool Insert, bool Extract,
@@ -513,8 +412,6 @@ public:
     return false;
   }
 
-  virtual bool isFPVectorizationPotentiallyUnsafe() const { return false; }
-
   virtual bool allowsMisalignedMemoryAccesses(LLVMContext &Context,
                                               unsigned BitWidth,
                                               unsigned AddressSpace,
@@ -538,12 +435,6 @@ public:
 
   virtual InstructionCost getFPOpCost(Type *Ty) const {
     return TargetTransformInfo::TCC_Basic;
-  }
-
-  virtual InstructionCost getIntImmCodeSizeCost(unsigned Opcode, unsigned Idx,
-                                                const APInt &Imm,
-                                                Type *Ty) const {
-    return 0;
   }
 
   virtual InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,
@@ -579,18 +470,6 @@ public:
     return Vector ? 1 : 0;
   }
 
-  virtual InstructionCost
-  getRegisterClassSpillCost(unsigned ClassID,
-                            TTI::TargetCostKind CostKind) const {
-    return TTI::TCC_Basic;
-  }
-
-  virtual InstructionCost
-  getRegisterClassReloadCost(unsigned ClassID,
-                             TTI::TargetCostKind CostKind) const {
-    return TTI::TCC_Basic;
-  }
-
   virtual TypeSize
   getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const {
     return TypeSize::get(32, K == TargetTransformInfo::RGK_ScalableVector);
@@ -607,13 +486,6 @@ public:
     return false;
   }
 
-  virtual ElementCount getMinimumVF(unsigned ElemWidth, bool IsScalable) const {
-    return ElementCount::get(0, IsScalable);
-  }
-
-  virtual unsigned getMaximumVF(unsigned ElemWidth, unsigned Opcode) const {
-    return 0;
-  }
   virtual unsigned getStoreMinimumVF(unsigned VF, Type *, Type *, Align,
                                      unsigned) const {
     return VF;
@@ -1054,10 +926,6 @@ public:
     return false;
   }
 
-  virtual unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const {
-    return 128;
-  }
-
   virtual bool isLegalToVectorizeReduction(const RecurrenceDescriptor &RdxDesc,
                                            ElementCount VF) const {
     return true;
@@ -1077,12 +945,7 @@ public:
 
   virtual bool preferFixedOverScalableIfEqualCost() const { return false; }
 
-  virtual bool preferInLoopReduction(RecurKind Kind, Type *Ty) const {
-    return false;
-  }
   virtual bool preferAlternateOpcodeVectorization() const { return true; }
-
-  virtual bool preferSLPInstCountCheck() const { return true; }
 
   virtual bool preferPredicatedReductionSelect() const { return false; }
 
@@ -1092,8 +955,6 @@ public:
     return getMaxInterleaveFactor(Iters, false) > 1;
   }
 
-  virtual bool shouldConsiderVectorizationRegPressure() const { return false; }
-
   virtual bool shouldExpandReduction(const IntrinsicInst *II) const {
     return true;
   }
@@ -1102,8 +963,6 @@ public:
   getPreferredExpandedReductionShuffle(const IntrinsicInst *II) const {
     return TTI::ReductionShuffle::SplitHalf;
   }
-
-  virtual unsigned getGISelRematGlobalCost() const { return 1; }
 
   virtual unsigned getMinTripCountTailFoldingThreshold() const { return 0; }
 
@@ -1142,10 +1001,6 @@ public:
   virtual bool isMultiversionedFunction(const Function &F) const {
     return false;
   }
-
-  virtual unsigned getMaxNumArgs() const { return UINT_MAX; }
-
-  virtual bool allowVectorElementIndexingUsingGEP() const { return true; }
 
 protected:
   // Obtain the minimum required size to hold the value (without the sign)

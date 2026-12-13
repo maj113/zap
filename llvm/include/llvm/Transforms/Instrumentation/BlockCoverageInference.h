@@ -42,9 +42,6 @@ public:
   /// \return a hash that depends on the set of instrumented blocks.
   LLVM_ABI uint64_t getInstrumentedBlocksHash() const;
 
-  /// Dump the inference graph.
-  LLVM_ABI void dump(raw_ostream &OS) const;
-
 
 private:
   const Function &F;
@@ -65,11 +62,6 @@ private:
   /// basic block \p Avoid.
   void getReachableAvoiding(const BasicBlock &Start, const BasicBlock &Avoid,
                             bool IsForward, BlockSet &Reachable) const;
-
-  LLVM_ABI static std::string getBlockNames(ArrayRef<const BasicBlock *> BBs);
-  static std::string getBlockNames(BlockSet BBs) {
-    return getBlockNames(ArrayRef<const BasicBlock *>(BBs.begin(), BBs.end()));
-  }
 };
 
 } // end namespace llvm

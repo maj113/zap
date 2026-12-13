@@ -246,12 +246,6 @@ public:
   LLVM_ABI DominatorTree run(Function &F, FunctionAnalysisManager &);
 };
 
-/// Enables verification of dominator trees.
-///
-/// This check is expensive and is disabled by default.  `-verify-dom-info`
-/// allows selectively enabling the check without needing to recompile.
-LLVM_ABI extern bool VerifyDomInfo;
-
 /// Legacy analysis pass which computes a \c DominatorTree.
 class LLVM_ABI DominatorTreeWrapperPass : public FunctionPass {
   DominatorTree DT;

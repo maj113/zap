@@ -74,15 +74,10 @@ using namespace llvm::SCEVPatternMatch;
 
 #define DEBUG_TYPE "loop-accesses"
 
-ElementCount VectorizerParams::VectorizationFactor;
-unsigned VectorizerParams::VectorizationInterleave;
-unsigned VectorizerParams::RuntimeMemoryCheckThreshold = 8;
 unsigned VectorizerParams::VectorizeMemoryCheckThreshold = 128;
 
 /// Maximum SIMD width.
 const unsigned VectorizerParams::MaxVectorWidth = 64;
-
-bool VectorizerParams::HoistRuntimeChecks = true;
 
 const SCEV *llvm::replaceSymbolicStrideSCEV(
     PredicatedScalarEvolution &PSE, const Loop *Lp,
@@ -533,7 +528,7 @@ bool RuntimePointerChecking::tryToCreateDiffCheck(
   // loop, then it's probably better to avoid creating diff checks because
   // they may not be hoisted. We should instead let llvm::addRuntimeChecks
   // do the expanded full range overlap checks, which can be hoisted.
-  if (VectorizerParams::HoistRuntimeChecks && InnerLoop->getParentLoop() &&
+  if (InnerLoop->getParentLoop() &&
       isa<SCEVAddRecExpr>(SinkStartInt) && isa<SCEVAddRecExpr>(SrcStartInt)) {
     auto *SrcStartAR = cast<SCEVAddRecExpr>(SrcStartInt);
     auto *SinkStartAR = cast<SCEVAddRecExpr>(SinkStartInt);
@@ -2349,13 +2344,8 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
       return Dependence::NoDep;
     return Dependence::Unknown;
   }
-  // Bail out early if passed-in parameters make vectorization not feasible.
-  unsigned MinForcedFactor =
-      std::max(1U, VectorizerParams::VectorizationFactor.getKnownMinValue());
-  unsigned ForcedUnroll = (VectorizerParams::VectorizationInterleave ?
-                           VectorizerParams::VectorizationInterleave : 1);
   // The minimum number of iterations for a vectorized/unrolled version.
-  unsigned MinNumIter = std::max(MinForcedFactor * ForcedUnroll, 2U);
+  constexpr unsigned MinNumIter = 2;
 
   // It's not vectorizable if the distance is smaller than the minimum distance
   // needed for a vectroized/unrolled version. Vectorizing one iteration in

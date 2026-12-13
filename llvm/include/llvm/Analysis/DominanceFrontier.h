@@ -105,27 +105,6 @@ public:
                            FunctionAnalysisManager::Invalidator &);
 };
 
-class LLVM_ABI DominanceFrontierWrapperPass : public FunctionPass {
-  DominanceFrontier DF;
-
-public:
-  static char ID; // Pass ID, replacement for typeid
-
-  DominanceFrontierWrapperPass();
-
-  DominanceFrontier &getDominanceFrontier() { return DF; }
-  const DominanceFrontier &getDominanceFrontier() const { return DF;  }
-
-  void releaseMemory() override;
-
-  bool runOnFunction(Function &) override;
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-
-  void print(raw_ostream &OS, const Module * = nullptr) const override;
-
-};
-
 /// Analysis pass which computes a \c DominanceFrontier.
 class DominanceFrontierAnalysis
     : public AnalysisInfoMixin<DominanceFrontierAnalysis> {

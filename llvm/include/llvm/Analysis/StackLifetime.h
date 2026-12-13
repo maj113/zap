@@ -57,7 +57,6 @@ class StackLifetime {
   };
 
 public:
-  class LifetimeAnnotationWriter;
 
   /// This class represents a set of interesting instructions where an alloca is
   /// live.
@@ -154,16 +153,11 @@ public:
   /// Returns true if instruction is reachable from entry.
   LLVM_ABI bool isReachable(const Instruction *I) const;
 
-  /// Returns true if the alloca is alive after the instruction.
-  LLVM_ABI bool isAliveAfter(const AllocaInst *AI, const Instruction *I) const;
-
   /// Returns a live range that represents an alloca that is live throughout the
   /// entire function.
   LiveRange getFullLiveRange() const {
     return LiveRange(Instructions.size(), true);
   }
-
-  LLVM_ABI void print(raw_ostream &O);
 };
 
 static inline raw_ostream &operator<<(raw_ostream &OS, const BitVector &V) {

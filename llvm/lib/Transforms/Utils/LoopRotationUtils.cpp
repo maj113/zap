@@ -413,9 +413,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
     SE->forgetBlockAndLoopDispositions();
   }
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   // Find new Loop header. NewHeader is a Header's one and only successor
   // that is inside loop.  Header's other successor is outside the
   // loop.  Otherwise loop is not suitable for rotation.
@@ -695,8 +692,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
 
     if (MSSAU) {
       MSSAU->applyUpdates(Updates, *DT, /*UpdateDT=*/true);
-      if (VerifyMemorySSA)
-        MSSAU->getMemorySSA()->verifyMemorySSA();
     } else {
       DT->applyUpdates(Updates);
     }
@@ -770,9 +765,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
   assert(L->getLoopPreheader() && "Invalid loop preheader after loop rotation");
   assert(L->getLoopLatch() && "Invalid loop latch after loop rotation");
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   // Now that the CFG and DomTree are in a consistent state again, try to merge
   // the OrigHeader block into OrigLatch.  This will succeed if they are
   // connected by an unconditional branch.  This is just a cleanup so the
@@ -782,9 +774,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
   bool DidMerge = MergeBlockIntoPredecessor(OrigHeader, &DTU, LI, MSSAU);
   if (DidMerge)
     RemoveRedundantDbgInstrs(PredBB);
-
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 
   return true;
 }
@@ -891,9 +880,6 @@ bool LoopRotate::simplifyLoopLatch(Loop *L) {
       SE->forgetBlockAndLoopDispositions();
     }
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   return true;
 }
 
@@ -921,7 +907,6 @@ bool LoopRotate::processLoop(Loop *L) {
 
   return MadeChange || SimplifiedLatch;
 }
-
 
 /// The utility to convert a loop into a loop with bottom test.
 bool llvm::LoopRotation(Loop *L, LoopInfo *LI, const TargetTransformInfo *TTI,

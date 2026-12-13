@@ -386,8 +386,5 @@ PreservedAnalyses LoopSinkPass::run(Function &F, FunctionAnalysisManager &FAM) {
   PA.preserveSet<CFGAnalyses>();
   PA.preserve<MemorySSAAnalysis>();
 
-  if (VerifyMemorySSA)
-    MSSA.verifyMemorySSA();
-
   return PA;
 }

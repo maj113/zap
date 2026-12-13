@@ -1423,7 +1423,6 @@ public:
     if (OptLevel != CodeGenOptLevel::None)
       AU.addRequired<AssumptionCacheTracker>();
     AU.addPreserved<AAResultsWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
     AU.addRequired<LibcallLoweringInfoWrapper>();
   }
 };

@@ -63,8 +63,7 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
                                        bool InterleaveOnlyWhenForced,
                                        OptimizationRemarkEmitter &ORE,
                                        const TargetTransformInfo *TTI)
-    : Width("vectorize.width",
-            VectorizerParams::VectorizationFactor.getKnownMinValue(), HK_WIDTH),
+    : Width("vectorize.width", 0, HK_WIDTH),
       Interleave("interleave.count", InterleaveOnlyWhenForced, HK_INTERLEAVE),
       Force(FK_Undefined), IsVectorized("isvectorized", 0, HK_ISVECTORIZED),
       Predicate(FK_Undefined), Scalable(SK_Unspecified), TheLoop(L), ORE(ORE) {
@@ -73,8 +72,8 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
 
   // Decide whether to enable scalable vectorization.
   auto ComputeScalable =
-      [TTI](ScalableForceKind ForceScalableHint, unsigned ForceWidth,
-            ElementCount ForceWidthOpt) -> ScalableForceKind {
+      [TTI](ScalableForceKind ForceScalableHint,
+            unsigned ForceWidth) -> ScalableForceKind {
     // Loop hints have the highest precedence.
     assert(ForceScalableHint != SK_AlwaysScalable && "Unexpected loop hint.");
     if (ForceScalableHint == SK_PreferScalable ||
@@ -82,8 +81,6 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
       return ForceScalableHint;
 
     // Then, infer scalability from a preferred VF.
-    if (ForceWidthOpt.isScalable())
-      return SK_AlwaysScalable;
     if (ForceWidth)
       return SK_FixedWidthOnly;
 
@@ -95,8 +92,7 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
     return SK_FixedWidthOnly;
   };
   Scalable =
-      ComputeScalable(ScalableForceKind(Scalable), Width.Value,
-                      VectorizerParams::VectorizationFactor);
+      ComputeScalable(ScalableForceKind(Scalable), Width.Value);
 
   if (IsVectorized.Value != 1)
     // If the vectorization width and interleaving count are both 1 then
@@ -868,15 +864,6 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
         return false;
       }
     }
-
-    // FP instructions can allow unsafe algebra, thus vectorizable by
-    // non-IEEE-754 compliant SIMD units.
-    // This applies to floating-point math operations and calls, not memory
-    // operations, shuffles, or casts, as they don't change precision or
-    // semantics.
-  } else if (I.getType()->isFloatingPointTy() && (CI || I.isBinaryOp()) &&
-             !I.isFast()) {
-    Hints->setPotentiallyUnsafe();
   }
 
   return true;

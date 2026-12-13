@@ -95,9 +95,6 @@ class LoopVectorizeHints {
   /// Return the loop metadata prefix.
   static StringRef Prefix() { return "llvm.loop."; }
 
-  /// True if there is any unsafe math in the loop.
-  bool PotentiallyUnsafe = false;
-
 public:
   enum ForceKind {
     FK_Undefined = -1, ///< Not selected.
@@ -174,17 +171,6 @@ public:
   /// reordering floating-point operations will change the way round-off
   /// error accumulates in the loop.
   LLVM_ABI bool allowReordering() const;
-
-  bool isPotentiallyUnsafe() const {
-    // Avoid FP vectorization if the target is unsure about proper support.
-    // This may be related to the SIMD unit in the target not handling
-    // IEEE 754 FP ops properly, or bad single-to-double promotions.
-    // Otherwise, a sequence of vectorized loops, even without reduction,
-    // could lead to different end results on the destination vectors.
-    return getForce() != LoopVectorizeHints::FK_Enabled && PotentiallyUnsafe;
-  }
-
-  void setPotentiallyUnsafe() { PotentiallyUnsafe = true; }
 
 private:
   /// Find hints specified in the loop metadata and update local values.

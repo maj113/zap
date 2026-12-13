@@ -152,14 +152,9 @@ bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
   FPPassManager *FPP = (FPPassManager*)P;
 
   // Run pass P on all functions in the current SCC.
-  for (CallGraphNode *CGN : CurSCC) {
-    if (Function *F = CGN->getFunction()) {
-      {
-        Changed |= FPP->runOnFunction(*F);
-      }
-      F->getContext().yield();
-    }
-  }
+  for (CallGraphNode *CGN : CurSCC)
+    if (Function *F = CGN->getFunction())
+      Changed |= FPP->runOnFunction(*F);
 
   // The function pass(es) modified the IR, they may have clobbered the
   // callgraph.

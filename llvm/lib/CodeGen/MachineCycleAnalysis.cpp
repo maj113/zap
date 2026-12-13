@@ -49,8 +49,6 @@ void MachineCycleInfoWrapperPass::print(raw_ostream &OS, const Module *) const {
 }
 
 void MachineCycleInfoWrapperPass::verifyAnalysis() const {
-  if (VerifyCycleInfo)
-    CI.verify();
 }
 
 void MachineCycleInfoWrapperPass::releaseMemory() {

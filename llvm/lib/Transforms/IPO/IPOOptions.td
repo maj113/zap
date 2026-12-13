@@ -22,8 +22,6 @@ defm : ValueField<"cvp-max-functions-per-value", "unsigned", "4",
   "The maximum number of functions to track per lattice value">;
 
 // GlobalOpt.cpp
-defm : ValueField<"coldcc-rel-freq", "int", "2",
-  "Maximum block frequency, expressed as a percentage of caller's entry frequency, for a call site to be considered cold for enabling coldcc">;
 defm : ValueField<"max-ifunc-versions", "unsigned", "5",
   "Maximum number of caller/callee versions that is allowed for using the expensive (cubic) static resolution algorithm">;
 

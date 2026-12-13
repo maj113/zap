@@ -708,9 +708,7 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   void onInitializeSROAArg(AllocaInst *Arg) override {
     assert(Arg != nullptr &&
            "Should not initialize SROA costs for null value.");
-    auto SROAArgCost = TTI.getCallerAllocaCost(&CandidateCall, Arg);
-    SROACostSavings += SROAArgCost;
-    SROAArgCosts[Arg] = SROAArgCost;
+    SROAArgCosts[Arg] = 0;
   }
 
   void onAggregateSROAUse(AllocaInst *SROAArg) override {
@@ -800,16 +798,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
       return false;
 
     return true;
-  }
-
-  // A helper function to choose between command line override and default.
-  unsigned getInliningCostBenefitAnalysisSavingsMultiplier() const {
-    return TTI.getInliningCostBenefitAnalysisSavingsMultiplier();
-  }
-
-  // A helper function to choose between command line override and default.
-  unsigned getInliningCostBenefitAnalysisProfitableMultiplier() const {
-    return TTI.getInliningCostBenefitAnalysisProfitableMultiplier();
   }
 
   void OverrideCycleSavingsAndSizeForTesting(APInt &CycleSavings, int &Size) {
@@ -907,15 +895,15 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     // Specifically, let R = CycleSavings / Size, we accept the inlining
     // opportunity if:
     //
-    //             PSI->getOrCompHotCountThreshold()
-    // R > -------------------------------------------------
-    //     getInliningCostBenefitAnalysisSavingsMultiplier()
+    //     PSI->getOrCompHotCountThreshold()
+    // R > ---------------------------------
+    //      SavingsMultiplier (8)
     //
     // and reject the inlining opportunity if:
     //
-    //                PSI->getOrCompHotCountThreshold()
-    // R <= ----------------------------------------------------
-    //      getInliningCostBenefitAnalysisProfitableMultiplier()
+    //      PSI->getOrCompHotCountThreshold()
+    // R <= ---------------------------------
+    //      ProfitableMultiplier (8)
     //
     // Otherwise, we fall back to the cost-based analysis.
     //
@@ -925,13 +913,13 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     Threshold *= Size;
 
     APInt UpperBoundCycleSavings = CycleSavings;
-    UpperBoundCycleSavings *= getInliningCostBenefitAnalysisSavingsMultiplier();
+    constexpr unsigned SavingsMultiplier = 8, ProfitableMultiplier = 8;
+    UpperBoundCycleSavings *= SavingsMultiplier;
     if (UpperBoundCycleSavings.uge(Threshold))
       return true;
 
     APInt LowerBoundCycleSavings = CycleSavings;
-    LowerBoundCycleSavings *=
-        getInliningCostBenefitAnalysisProfitableMultiplier();
+    LowerBoundCycleSavings *= ProfitableMultiplier;
     if (LowerBoundCycleSavings.ult(Threshold))
       return false;
 
@@ -1756,7 +1744,7 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
   // These bonus percentages may be set to 0 based on properties of the caller
   // and the callsite.
   int SingleBBBonusPercent = 50;
-  int VectorBonusPercent = TTI.getInlinerVectorBonusPercent();
+  int VectorBonusPercent = 150;
   int LastCallToStaticBonus = TTI.getInliningLastCallToStaticBonus();
 
   // Lambda to set all the above bonus and bonus percentages to 0.
@@ -1834,12 +1822,6 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
       }
     }
   }
-
-  Threshold += TTI.adjustInliningThreshold(&Call);
-
-  // Finally, take the target-specific inlining threshold multiplier into
-  // account.
-  Threshold *= TTI.getInliningThresholdMultiplier();
 
   SingleBBBonus = Threshold * SingleBBBonusPercent / 100;
   VectorBonus = Threshold * VectorBonusPercent / 100;

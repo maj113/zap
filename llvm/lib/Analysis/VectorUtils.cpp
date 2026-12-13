@@ -140,7 +140,7 @@ bool llvm::isVectorIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
                                               const TargetTransformInfo *TTI) {
 
   if (TTI && Intrinsic::isTargetIntrinsic(ID))
-    return TTI->isTargetIntrinsicWithScalarOpAtArg(ID, ScalarOpdIdx);
+    return false;
 
   // Vector predication intrinsics have the EVL as the last operand.
   if (VPIntrinsic::getVectorLengthParamPos(ID) == ScalarOpdIdx)
@@ -182,7 +182,7 @@ bool llvm::isVectorIntrinsicWithOverloadTypeAtArg(
   assert(ID != Intrinsic::not_intrinsic && "Not an intrinsic!");
 
   if (TTI && Intrinsic::isTargetIntrinsic(ID))
-    return TTI->isTargetIntrinsicWithOverloadTypeAtArg(ID, OpdIdx);
+    return OpdIdx == -1;
 
   switch (ID) {
   case Intrinsic::fptosi_sat:
@@ -258,7 +258,7 @@ bool llvm::isVectorIntrinsicWithStructReturnOverloadAtField(
     Intrinsic::ID ID, int RetIdx, const TargetTransformInfo *TTI) {
 
   if (TTI && Intrinsic::isTargetIntrinsic(ID))
-    return TTI->isTargetIntrinsicWithStructReturnOverloadAtField(ID, RetIdx);
+    return RetIdx == 0;
 
   switch (ID) {
   case Intrinsic::frexp:

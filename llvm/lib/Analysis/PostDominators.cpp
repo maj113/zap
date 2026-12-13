@@ -75,9 +75,7 @@ bool PostDominatorTreeWrapperPass::runOnFunction(Function &F) {
 }
 
 void PostDominatorTreeWrapperPass::verifyAnalysis() const {
-  if (VerifyDomInfo)
-    assert(DT.verify(PostDominatorTree::VerificationLevel::Full));
-  else if (ExpensiveChecksEnabled)
+  if (ExpensiveChecksEnabled)
     assert(DT.verify(PostDominatorTree::VerificationLevel::Basic));
 }
 

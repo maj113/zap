@@ -624,9 +624,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
     SE->forgetBlockAndLoopDispositions();
   }
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   // Split the preheader, so that we know that there is a safe place to insert
   // the conditional branch. We will change the preheader to have a conditional
   // branch on LoopCond.
@@ -646,9 +643,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
     UnswitchedBB =
         SplitBlock(LoopExitBB, LoopExitBB->begin(), &DT, &LI, MSSAU, "");
   }
-
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 
   // Actually move the invariant uses into the unswitched position. If possible,
   // we do this by moving the instructions, but when doing partial unswitching
@@ -713,9 +707,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
     DT.deleteEdge(ParentBB, LoopExitBB);
   }
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   // Rewrite the relevant PHI nodes.
   if (UnswitchedBB == LoopExitBB)
     rewritePHINodesForUnswitchedExitBlock(L, *UnswitchedBB, *ParentBB, *OldPH);
@@ -747,9 +738,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
        ParentL && !ParentL->contains(UnswitchedBB);
        ParentL = ParentL->getParentLoop())
     formDedicatedExitBlocks(ParentL, &DT, &LI, MSSAU, /*PreserveLCSSA*/ true);
-
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 
   return true;
 }
@@ -823,9 +811,6 @@ static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
     DefaultExitBB = SI.getDefaultDest();
   } else if (ExitCaseIndices.empty())
     return false;
-
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 
   // We may need to invalidate SCEVs for the outermost loop reached by any of
   // the exits.
@@ -1049,8 +1034,6 @@ static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
 
   if (MSSAU) {
     MSSAU->applyUpdates(DTUpdates, DT, /*UpdateDT=*/true);
-    if (VerifyMemorySSA)
-      MSSAU->getMemorySSA()->verifyMemorySSA();
   } else {
     DT.applyUpdates(DTUpdates);
   }
@@ -1060,9 +1043,6 @@ static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
   // We may have changed the nesting relationship for this loop so hoist it to
   // its correct parent if needed.
   hoistLoopToNewParent(L, *NewPH, DT, LI, MSSAU, SE);
-
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 
   return true;
 }
@@ -1939,9 +1919,6 @@ static void unswitchNontrivialInvariants(
     assert(isa<Instruction>(skipTrivialSelect(BI->getCondition())) &&
            "Partial unswitching requires an instruction as the condition!");
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   // Constant and BBs tracking the cloned and continuing successor. When we are
   // unswitching the entire condition, this can just be trivially chosen to
   // unswitch towards `true`. However, when we are unswitching a set of
@@ -2237,15 +2214,9 @@ static void unswitchNontrivialInvariants(
   // structure taking these deletions into account.
   deleteDeadBlocksFromLoop(L, ExitBlocks, DT, LI, MSSAU, SE, LoopUpdater);
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   SmallVector<Loop *, 4> HoistedLoops;
   bool IsStillLoop =
       rebuildLoopAfterUnswitch(L, DT, LI, HoistedLoops, SE, LoopUpdater);
-
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 
 #ifdef EXPENSIVE_CHECKS
   // This transformation has a high risk of corrupting the dominator tree, and
@@ -2376,8 +2347,6 @@ static void unswitchNontrivialInvariants(
   postUnswitch(L, LoopUpdater, LoopName, IsStillLoop, PartiallyInvariant,
                InjectedCondition, SibLoops);
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 }
 
 /// Recursively compute the cost of a dominator subtree based on the per-block
@@ -2459,9 +2428,6 @@ static CondBrInst *turnSelectIntoBranch(SelectInst *SI, DominatorTree &DT,
   SI->replaceAllUsesWith(Phi);
   SI->eraseFromParent();
 
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
-
   return CondBr;
 }
 
@@ -2492,9 +2458,6 @@ static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
                                        MemorySSAUpdater *MSSAU) {
   BasicBlock *CheckBB = GI->getParent();
 
-  if (MSSAU && VerifyMemorySSA)
-     MSSAU->getMemorySSA()->verifyMemorySSA();
-
   DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Eager);
   // llvm.experimental.guard doesn't have branch weights. We can assume,
   // however, that the deopt path is unlikely.
@@ -2520,12 +2483,8 @@ static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
   if (MSSAU) {
     MemoryDef *MD = cast<MemoryDef>(MSSAU->getMemorySSA()->getMemoryAccess(GI));
     MSSAU->moveToPlace(MD, DeoptBlock, MemorySSA::BeforeTerminator);
-    if (VerifyMemorySSA)
-      MSSAU->getMemorySSA()->verifyMemorySSA();
   }
 
-  if (VerifyLoopInfo)
-    LI.verify();
   return CheckBI;
 }
 
@@ -2893,8 +2852,6 @@ injectPendingInvariantConditions(NonTrivialUnswitchCandidate Candidate, Loop &L,
 #ifndef NDEBUG
   DT.verify();
   LI.verify();
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
 #endif
 
   // TODO: In fact, cost of unswitching a new invariant candidate is *slightly*
@@ -3352,15 +3309,10 @@ PreservedAnalyses SimpleLoopUnswitchPass::run(Loop &L, LoopAnalysisManager &AM,
   std::optional<MemorySSAUpdater> MSSAU;
   if (AR.MSSA) {
     MSSAU = MemorySSAUpdater(AR.MSSA);
-    if (VerifyMemorySSA)
-      AR.MSSA->verifyMemorySSA();
   }
   if (!unswitchLoop(L, AR.DT, AR.LI, AR.AC, AR.AA, AR.TTI, Trivial, NonTrivial,
                     &AR.SE, MSSAU ? &*MSSAU : nullptr, U))
     return PreservedAnalyses::all();
-
-  if (AR.MSSA && VerifyMemorySSA)
-    AR.MSSA->verifyMemorySSA();
 
 #ifdef EXPENSIVE_CHECKS
   // Historically this pass has had issues with the dominator tree so verify it

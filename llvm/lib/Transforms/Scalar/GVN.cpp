@@ -3798,9 +3798,6 @@ bool GVNPassImpl::run(Function &F, AssumptionCache &RunAC, DominatorTree &RunDT,
   // iteration.
   DeadBlocks.clear();
 
-  if (MSSA && VerifyMemorySSA)
-    MSSA->verifyMemorySSA();
-
   return Changed;
 }
 
@@ -4266,6 +4263,4 @@ void GVNPassImpl::assignValNumForDeadCode() {
     }
   }
 }
-
-
 

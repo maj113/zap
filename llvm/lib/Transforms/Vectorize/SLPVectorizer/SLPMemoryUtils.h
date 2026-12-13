@@ -81,34 +81,8 @@ bool arePointersCompatible(Value *Ptr1, Value *Ptr2,
                            const TargetLibraryInfo &TLI, unsigned MaxDepth,
                            bool CompareOpcodes = true);
 
-/// Returns \p Stride scaled by the allocation size of \p ScalarTy, negated if
-/// \p IsReverse is set, or nullptr if \p Stride is not a constant.
-ConstantInt *getStrideBytesIfConstant(Value *Stride, Type *ScalarTy,
-                                      const DataLayout &DL,
-                                      bool IsReverse = false);
-
-/// Casts \p V between the widened strided access type and the entry vector
-/// type \p DstTy.
-Value *createWidenedStridedCast(IRBuilderBase &Builder, Value *V, Type *DstTy,
-                                const DataLayout &DL);
-
 /// Calculates minimal alignment as a common alignment.
 template <typename T> Align computeCommonAlignment(ArrayRef<Value *> VL);
-
-/// Checks if the provided list of pointers \p Pointers represents the strided
-/// pointers for type ElemTy. If they are not, nullptr is returned.
-/// Otherwise, SCEV* of the stride value is returned.
-/// If `PointerOps` can be rearranged into the following sequence:
-/// ```
-/// %x + c_0 * stride,
-/// %x + c_1 * stride,
-/// %x + c_2 * stride
-/// ...
-/// ```
-/// where each `c_i` is constant. The SCEV of the `stride` will be returned.
-const SCEV *calculateRtStride(ArrayRef<Value *> PointerOps, Type *ElemTy,
-                              const DataLayout &DL, ScalarEvolution &SE,
-                              SmallVectorImpl<unsigned> &SortedIndices);
 
 /// Checks if the \p VL can be transformed to a (masked)load + compress or
 /// (masked) interleaved load.

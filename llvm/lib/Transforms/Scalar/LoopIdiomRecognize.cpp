@@ -97,14 +97,6 @@ using namespace SCEVPatternMatch;
 
 #define DEBUG_TYPE "loop-idiom"
 
-namespace llvm {
-bool DisableLIRP::All;
-bool DisableLIRP::Memset;
-bool DisableLIRP::Memcpy;
-bool DisableLIRP::Strlen;
-bool DisableLIRP::Wcslen;
-bool DisableLIRP::HashRecognize;
-} // namespace llvm
 
 namespace {
 
@@ -233,9 +225,6 @@ private:
 PreservedAnalyses LoopIdiomRecognizePass::run(Loop &L, LoopAnalysisManager &AM,
                                               LoopStandardAnalysisResults &AR,
                                               LPMUpdater &) {
-  if (DisableLIRP::All)
-    return PreservedAnalyses::all();
-
   const auto *DL = &L.getHeader()->getDataLayout();
 
   // For the new PM, we also can't use OptimizationRemarkEmitter as an analysis
@@ -291,10 +280,9 @@ bool LoopIdiomRecognize::runOnLoop(Loop *L) {
   HasMemsetPattern = TLI->has(LibFunc_memset_pattern16);
   HasMemcpy = TLI->has(LibFunc_memcpy);
 
-  if (HasMemset || HasMemsetPattern || HasMemcpy ||
-      !DisableLIRP::HashRecognize)
-    if (SE->hasLoopInvariantBackedgeTakenCount(L))
-      return runOnCountableLoop();
+  // The CRC recognition always runs on countable loops.
+  if (SE->hasLoopInvariantBackedgeTakenCount(L))
+    return runOnCountableLoop();
 
   return runOnNoncountableLoop();
 }
@@ -331,9 +319,8 @@ bool LoopIdiomRecognize::runOnCountableLoop() {
   }
 
   // Attempt to optimize a CRC loop if one is detected by HashRecognize.
-  if (!DisableLIRP::HashRecognize)
-    if (auto Res = HashRecognize(*CurLoop, *SE).getResult())
-      MadeChange |= optimizeCRCLoop(*Res);
+  if (auto Res = HashRecognize(*CurLoop, *SE).getResult())
+    MadeChange |= optimizeCRCLoop(*Res);
 
   return MadeChange;
 }
@@ -444,7 +431,7 @@ LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
   // If we're allowed to form a memset, and the stored value would be
   // acceptable for memset, use it.
   if (!MustPreserveExternalState && !UnorderedAtomic && HasMemset &&
-      SplatValue && !DisableLIRP::Memset &&
+      SplatValue &&
       // Verify that the stored value is loop invariant.  If not, we can't
       // promote the memset.
       CurLoop->isLoopInvariant(SplatValue)) {
@@ -452,7 +439,7 @@ LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
     return LegalStoreKind::Memset;
   }
   if (!MustPreserveExternalState && !UnorderedAtomic &&
-      HasMemsetPattern && !DisableLIRP::Memset &&
+      HasMemsetPattern &&
       // Don't create memset_pattern16s with address spaces.
       StorePtr->getType()->getPointerAddressSpace() == 0 &&
       getMemSetPatternValue(StoredVal, DL)) {
@@ -461,7 +448,7 @@ LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
   }
 
   // Otherwise, see if the store can be turned into a memcpy.
-  if (HasMemcpy && !DisableLIRP::Memcpy) {
+  if (HasMemcpy) {
     // Check to see if the stride matches the size of the store.  If so, then we
     // know that every byte is touched in the loop.
     unsigned StoreSize = DL->getTypeStoreSize(SI->getValueOperand()->getType());
@@ -751,7 +738,7 @@ bool LoopIdiomRecognize::processLoopMemCpy(MemCpyInst *MCI,
   // If we're not allowed to hack on memcpy, we fail. We don't mess with the
   // inlined version as generating a larger inline mempcy could affect code
   // size.
-  if (!HasMemcpy || MCI->isForceInlined() || DisableLIRP::Memcpy)
+  if (!HasMemcpy || MCI->isForceInlined())
     return false;
 
   Value *Dest = MCI->getDest();
@@ -815,7 +802,7 @@ bool LoopIdiomRecognize::processLoopMemSet(MemSetInst *MSI,
 
   // If we're not allowed to hack on memset, we fail. We don't mess with the
   // inlined version as generating a larger memset could affect code size.
-  if (!HasMemset || MSI->isForceInlined() || DisableLIRP::Memset)
+  if (!HasMemset || MSI->isForceInlined())
     return false;
 
   Value *Pointer = MSI->getDest();
@@ -1218,8 +1205,6 @@ bool LoopIdiomRecognize::processLoopStridedStore(
       MSSAU->removeMemoryAccess(I, true);
     deleteDeadInstruction(I);
   }
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
   ExpCleaner.markResultUsed();
   return true;
 }
@@ -1515,8 +1500,6 @@ bool LoopIdiomRecognize::processLoopStoreOfLoopLoad(
   if (MSSAU)
     MSSAU->removeMemoryAccess(TheStore, true);
   deleteDeadInstruction(TheStore);
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
   ExpCleaner.markResultUsed();
   return true;
 }
@@ -1905,8 +1888,6 @@ void LoopIdiomRecognize::optimizeCRCLoopUsingTableLookup(
     for (PHINode *PN : Cleanup)
       RecursivelyDeleteDeadPHINode(PN);
     SE->forgetLoop(CurLoop);
-    if (MSSAU && VerifyMemorySSA)
-      MSSAU->getMemorySSA()->verifyMemorySSA();
   }
 }
 
@@ -2131,9 +2112,6 @@ public:
 /// \endcode
 ///
 bool LoopIdiomRecognize::recognizeAndInsertStrLen() {
-  if (DisableLIRP::All)
-    return false;
-
   StrlenVerifier Verifier(CurLoop, SE, TLI);
 
   if (!Verifier.isValidStrlenIdiom())
@@ -2147,13 +2125,9 @@ bool LoopIdiomRecognize::recognizeAndInsertStrLen() {
          "Should be verified to be valid by StrlenVerifier");
 
   if (Verifier.OpWidth == 8) {
-    if (DisableLIRP::Strlen)
-      return false;
     if (!isLibFuncEmittable(Preheader->getModule(), TLI, LibFunc_strlen))
       return false;
   } else {
-    if (DisableLIRP::Wcslen)
-      return false;
     if (!isLibFuncEmittable(Preheader->getModule(), TLI, LibFunc_wcslen))
       return false;
   }

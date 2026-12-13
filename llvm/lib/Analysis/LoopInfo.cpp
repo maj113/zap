@@ -46,13 +46,6 @@ using namespace llvm;
 template class LLVM_EXPORT_TEMPLATE llvm::LoopBase<BasicBlock, Loop>;
 template class LLVM_EXPORT_TEMPLATE llvm::LoopInfoBase<BasicBlock, Loop>;
 
-// Always verify loopinfo if expensive checking is enabled.
-#ifdef EXPENSIVE_CHECKS
-bool llvm::VerifyLoopInfo = true;
-#else
-bool llvm::VerifyLoopInfo = false;
-#endif
-
 //===----------------------------------------------------------------------===//
 // Loop implementation
 //
@@ -238,8 +231,7 @@ Loop::LoopBounds::getBounds(const Loop &L, PHINode &IndVar,
   if (!FinalIVValue)
     return std::nullopt;
 
-  return LoopBounds(L, *InitialIVValue, *StepInst, StepValue, *FinalIVValue,
-                    SE);
+  return LoopBounds(*InitialIVValue, *StepInst, StepValue, *FinalIVValue, SE);
 }
 
 using Direction = Loop::LoopBounds::Direction;
@@ -1189,16 +1181,6 @@ bool LoopInfoWrapperPass::runOnFunction(Function &) {
   releaseMemory();
   LI.analyze(getAnalysis<DominatorTreeWrapperPass>().getDomTree());
   return false;
-}
-
-void LoopInfoWrapperPass::verifyAnalysis() const {
-  // LoopInfoWrapperPass is a FunctionPass, but verifying every loop in the
-  // function each time verifyAnalysis is called is very expensive. The
-  // -verify-loop-info option can enable this. In order to perform some
-  // checking by default, LoopPass has been taught to call verifyLoop manually
-  // during loop pass sequences.
-  if (VerifyLoopInfo)
-    LI.verify();
 }
 
 void LoopInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {

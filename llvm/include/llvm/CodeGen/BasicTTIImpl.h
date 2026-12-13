@@ -422,40 +422,13 @@ public:
     return (CallerBits & CalleeBits) == CalleeBits;
   }
 
-  bool isValidAddrSpaceCast(unsigned FromAS, unsigned ToAS) const override {
-    return false;
-  }
-
-  bool addrspacesMayAlias(unsigned AS0, unsigned AS1) const override {
-    return true;
-  }
-
-  unsigned getFlatAddressSpace() const override {
-    // Return an invalid address space.
-    return -1;
-  }
-
-  bool collectFlatAddressOperands(SmallVectorImpl<int> &OpIndexes,
-                                  Intrinsic::ID IID) const override {
-    return false;
-  }
-
   bool isNoopAddrSpaceCast(unsigned FromAS, unsigned ToAS) const override {
     return getTLI()->getTargetMachine().isNoopAddrSpaceCast(DL, FromAS, ToAS);
-  }
-
-  unsigned getAssumedAddrSpace(const Value *V) const override {
-    return getTLI()->getTargetMachine().getAssumedAddrSpace(V);
   }
 
   std::pair<const Value *, unsigned>
   getPredicatedAddrSpace(const Value *V) const override {
     return getTLI()->getTargetMachine().getPredicatedAddrSpace(V);
-  }
-
-  Value *rewriteIntrinsicWithAddressSpace(IntrinsicInst *II, Value *OldV,
-                                          Value *NewV) const override {
-    return nullptr;
   }
 
   bool isLegalAddImmediate(int64_t imm) const override {
@@ -525,16 +498,8 @@ public:
     return TargetTransformInfoImplBase::isLSRCostLess(C1, C2);
   }
 
-  bool isNumRegsMajorCostOfLSR() const override {
-    return TargetTransformInfoImplBase::isNumRegsMajorCostOfLSR();
-  }
-
   bool shouldDropLSRSolutionIfLessProfitable() const override {
     return TargetTransformInfoImplBase::shouldDropLSRSolutionIfLessProfitable();
-  }
-
-  bool isProfitableLSRChainElement(Instruction *I) const override {
-    return TargetTransformInfoImplBase::isProfitableLSRChainElement(I);
   }
 
   InstructionCost getScalingFactorCost(Type *Ty, GlobalValue *BaseGV,
@@ -707,17 +672,6 @@ public:
     return false;
   }
 
-  unsigned getInliningThresholdMultiplier() const override { return 1; }
-  unsigned adjustInliningThreshold(const CallBase *CB) const override {
-    return 0;
-  }
-  unsigned getCallerAllocaCost(const CallBase *CB,
-                               const AllocaInst *AI) const override {
-    return 0;
-  }
-
-  int getInlinerVectorBonusPercent() const override { return 150; }
-
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
@@ -796,12 +750,6 @@ public:
     PP.AllowPeeling = true;
     PP.AllowLoopNestsPeeling = false;
     PP.PeelProfiledIterations = true;
-  }
-
-  bool isHardwareLoopProfitable(Loop *L, ScalarEvolution &SE,
-                                AssumptionCache &AC, TargetLibraryInfo *LibInfo,
-                                HardwareLoopInfo &HWLoopInfo) const override {
-    return BaseT::isHardwareLoopProfitable(L, SE, AC, LibInfo, HWLoopInfo);
   }
 
   unsigned getEpilogueVectorizationMinVF() const override {
@@ -939,23 +887,6 @@ public:
     }
 
     return Cost;
-  }
-
-  bool
-  isTargetIntrinsicWithScalarOpAtArg(Intrinsic::ID ID,
-                                     unsigned ScalarOpdIdx) const override {
-    return false;
-  }
-
-  bool isTargetIntrinsicWithOverloadTypeAtArg(Intrinsic::ID ID,
-                                              int OpdIdx) const override {
-    return OpdIdx == -1;
-  }
-
-  bool
-  isTargetIntrinsicWithStructReturnOverloadAtField(Intrinsic::ID ID,
-                                                   int RetIdx) const override {
-    return RetIdx == 0;
   }
 
   /// Helper wrapper for the DemandedElts variant of getScalarizationOverhead.
