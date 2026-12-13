@@ -593,11 +593,9 @@ bool Parser::isCXXTypeId(TentativeCXXTypeIdContext Context, bool &isAmbiguous) {
     } else if (Context == TentativeCXXTypeIdContext::AsTemplateArgument &&
                (Tok.isOneOf(tok::greater, tok::comma) ||
                 (getLangOpts().CPlusPlus11 &&
-                 (Tok.isOneOf(tok::greatergreater,
-                              tok::greatergreatergreater) ||
+                 (Tok.is(tok::greatergreater) ||
                   (Tok.is(tok::ellipsis) &&
                    NextToken().isOneOf(tok::greater, tok::greatergreater,
-                                       tok::greatergreatergreater,
                                        tok::comma)))))) {
       TPR = TPResult::True;
       isAmbiguous = true;
@@ -812,11 +810,6 @@ bool Parser::hasLambdaLikeContinuation() {
                     tok::kw_requires, tok::kw_noexcept))
       return true;
 
-    // CUDA and HIP permit the __noinline__ keyword among attributes after the
-    // capture list. TrySkipAttributes does not recognize this keyword form.
-    if (getLangOpts().CUDA && TryConsumeToken(tok::kw___noinline__))
-      continue;
-
     if (!isLambdaSpecifier())
       return false;
 
@@ -885,13 +878,6 @@ Parser::TPResult Parser::TryParseOperatorId() {
       return TPResult::True;
     }
     break;
-
-  case tok::lesslessless:
-    // In CUDA/HIP mode the lexer merges <<< into a single token. Inside
-    // operator<<<T> this can only be operator<< followed by a template-arg <,
-    // so treat it as a valid operator-function-id during tentative parsing.
-    ConsumeToken();
-    return TPResult::True;
 
   default:
     break;
@@ -2024,7 +2010,7 @@ Parser::TPResult Parser::isTemplateArgumentList(unsigned TokensToSkip) {
   // We might be able to disambiguate a few more cases if we're careful.
 
   // A template-argument-list must be terminated by a '>'.
-  if (SkipUntil({tok::greater, tok::greatergreater, tok::greatergreatergreater},
+  if (SkipUntil({tok::greater, tok::greatergreater},
                 StopAtSemi | StopBeforeMatch))
     return TPResult::Ambiguous;
   return TPResult::False;

@@ -594,9 +594,6 @@ enum ASTRecordTypes {
 
   // ID 32 used to be the code for \#pragma diagnostic mappings.
 
-  /// Record code for special CUDA declarations.
-  CUDA_SPECIAL_DECL_REFS = 33,
-
   /// Record code for header search information.
   HEADER_SEARCH_TABLE = 34,
 
@@ -676,10 +673,6 @@ enum ASTRecordTypes {
 
   /// Record code for \#pragma ms_struct options.
   POINTERS_TO_MEMBERS_PRAGMA_OPTIONS = 56,
-
-  /// Number of unmatched #pragma clang cuda_force_host_device begin
-  /// directives we've seen.
-  CUDA_PRAGMA_FORCE_HOST_DEVICE_DEPTH = 57,
 
   MODULAR_CODEGEN_DECLS = 60,
 
@@ -1908,9 +1901,6 @@ enum StmtCode {
 
   // Reflection
   EXPR_REFLECT,
-
-  // CUDA
-  EXPR_CUDA_KERNEL_CALL, // CUDAKernelCallExpr
 
   // Microsoft
   EXPR_CXX_PROPERTY_REF_EXPR,       // MSPropertyRefExpr

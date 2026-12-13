@@ -1353,7 +1353,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
 
   case Expr::BinaryConditionalOperatorClass:
   case Expr::BlockExprClass:
-  case Expr::CUDAKernelCallExprClass:
   case Expr::DeclRefExprClass:
   case Expr::ObjCBridgedCastExprClass:
   case Expr::ObjCIndirectCopyRestoreExprClass:

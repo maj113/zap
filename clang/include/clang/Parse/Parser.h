@@ -2389,7 +2389,6 @@ private:
 
   void ParseBorlandTypeAttributes(ParsedAttributes &attrs);
   void ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs);
-  void ParseCUDAFunctionAttributes(ParsedAttributes &attrs);
 
   /// Parse a version number.
   ///
@@ -6838,7 +6837,6 @@ private:
   std::unique_ptr<PragmaHandler> MSOptimize;
   std::unique_ptr<PragmaHandler> MSFenvAccess;
   std::unique_ptr<PragmaHandler> MSAllocText;
-  std::unique_ptr<PragmaHandler> CUDAForceHostDeviceHandler;
   std::unique_ptr<PragmaHandler> OptimizeHandler;
   std::unique_ptr<PragmaHandler> LoopHintHandler;
   std::unique_ptr<PragmaHandler> UnrollHintHandler;

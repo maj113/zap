@@ -57,8 +57,6 @@ add_clang_library(clangCodeGen
   CGAtomic.cpp
   CGBlocks.cpp
   CGBuiltin.cpp
-  CGCUDANV.cpp
-  CGCUDARuntime.cpp
   CGCXX.cpp
   CGCXXABI.cpp
   CGCall.cpp

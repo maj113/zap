@@ -75,8 +75,6 @@ public:
 /// Creates an instance of a C++ ABI class.
 CXXABI *CreateItaniumCXXABI(ASTContext &Ctx);
 CXXABI *CreateMicrosoftCXXABI(ASTContext &Ctx);
-std::unique_ptr<MangleNumberingContext>
-createItaniumNumberingContext(MangleContext *);
 }
 
 #endif

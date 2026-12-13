@@ -1819,16 +1819,8 @@ void CXXRecordDecl::setLambdaContextDecl(Decl *ContextDecl) {
 void CXXRecordDecl::setLambdaNumbering(LambdaNumbering Numbering) {
   assert(isLambda() && "Not a lambda closure type!");
   getLambdaData().ManglingNumber = Numbering.ManglingNumber;
-  if (Numbering.DeviceManglingNumber)
-    getASTContext().DeviceLambdaManglingNumbers[this] =
-        Numbering.DeviceManglingNumber;
   getLambdaData().IndexInContext = Numbering.IndexInContext;
   getLambdaData().HasKnownInternalLinkage = Numbering.HasKnownInternalLinkage;
-}
-
-unsigned CXXRecordDecl::getDeviceLambdaManglingNumber() const {
-  assert(isLambda() && "Not a lambda closure type!");
-  return getASTContext().DeviceLambdaManglingNumbers.lookup(this);
 }
 
 static CanQualType GetConversionType(ASTContext &Context, NamedDecl *Conv) {

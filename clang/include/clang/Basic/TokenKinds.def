@@ -261,10 +261,6 @@ PUNCTUATOR(coloncolon,          "::")
 // Objective C support.
 PUNCTUATOR(at,                  "@")
 
-// CUDA support.
-PUNCTUATOR(lesslessless,          "<<<")
-PUNCTUATOR(greatergreatergreater, ">>>")
-
 // C99 6.4.1: Keywords.  These turn into kw_* tokens.
 // Flags allowed:
 //   KEYALL   - This is a keyword in all variants of C and C++, or it
@@ -503,9 +499,6 @@ KEYWORD(__vectorcall                , KEYALL)
 KEYWORD(__forceinline               , KEYMS)
 KEYWORD(__unaligned                 , KEYMS)
 KEYWORD(__super                     , KEYMS)
-
-// CUDA/HIP function attributes
-KEYWORD(__noinline__                , KEYCUDA)
 
 // Borland Extensions.
 KEYWORD(__pascal                    , KEYALL)

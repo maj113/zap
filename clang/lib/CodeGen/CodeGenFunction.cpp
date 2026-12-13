@@ -12,7 +12,6 @@
 
 #include "CodeGenFunction.h"
 #include "CGBlocks.h"
-#include "CGCUDARuntime.h"
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
@@ -573,14 +572,6 @@ CodeGenFunction::getUBSanFunctionTypeHash(QualType Ty) const {
       CGM.Int32Ty, static_cast<uint32_t>(llvm::xxh3_64bits(Mangled)));
 }
 
-void CodeGenFunction::EmitKernelMetadata(const FunctionDecl *FD,
-                                         llvm::Function *Fn) {
-  if (!FD->hasAttr<DeviceKernelAttr>() && !FD->hasAttr<CUDAGlobalAttr>())
-    return;
-
-  CGM.GenKernelArgMetadata(Fn, FD);
-}
-
 /// Determine whether the function F ends with a return stmt.
 static bool endsWithReturn(const Decl* F) {
   const Stmt *Body = nullptr;
@@ -862,12 +853,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
       Fn->addFnAttr(llvm::Attribute::FnRetThunkExtern);
   }
 
-  if (FD && (getLangOpts().HIP || getLangOpts().OffloadViaLLVM) &&
-      getLangOpts().CUDAIsDevice) {
-    // Add metadata for a kernel function.
-    EmitKernelMetadata(FD, Fn);
-  }
-
   // If we are checking function types, emit a function type signature as
   // prologue data. Kernel functions have strict alignment requirements and
   // cannot be call indirectly so we do not instrument them.
@@ -900,9 +885,7 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
   // If we're in C++ mode and the function name is "main", it is guaranteed
   // to be norecurse by the standard (3.6.1.3 "The function main shall not be
   // used within a program").
-  if (FD &&
-      ((getLangOpts().CPlusPlus && FD->isMain()) ||
-       (getLangOpts().CUDA && FD->hasAttr<CUDAGlobalAttr>())))
+  if (FD && getLangOpts().CPlusPlus && FD->isMain())
     Fn->addFnAttr(llvm::Attribute::NoRecurse);
 
   llvm::RoundingMode RM = getLangOpts().getDefaultRoundingMode();
@@ -1389,10 +1372,6 @@ void CodeGenFunction::GenerateCode(GlobalDecl GD, llvm::Function *Fn,
     EmitDestructorBody(Args);
   else if (isa<CXXConstructorDecl>(FD))
     EmitConstructorBody(Args);
-  else if (getLangOpts().CUDA &&
-           !getLangOpts().CUDAIsDevice &&
-           FD->hasAttr<CUDAGlobalAttr>())
-    CGM.getCUDARuntime().emitDeviceStub(*this, Args);
   else if (isa<CXXMethodDecl>(FD) &&
            cast<CXXMethodDecl>(FD)->isLambdaStaticInvoker()) {
     // The lambda static invoker function is special, because it forwards or

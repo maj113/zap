@@ -310,8 +310,7 @@ StmtResult Sema::ActOnGCCAsmStmt(SourceLocation AsmLoc, bool IsSimple,
     }
 
     TargetInfo::ConstraintInfo Info(ConstraintStr, OutputName);
-    if (!Context.getTargetInfo().validateOutputConstraint(Info) &&
-        !(LangOpts.HIPStdPar && LangOpts.CUDAIsDevice)) {
+    if (!Context.getTargetInfo().validateOutputConstraint(Info)) {
       targetDiag(Constraint->getBeginLoc(),
                  diag::err_asm_invalid_output_constraint)
           << Info.getConstraintStr();

@@ -66,7 +66,6 @@
 #include "clang/Sema/IdentifierResolver.h"
 #include "clang/Sema/ObjCMethodList.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/Weak.h"
@@ -863,7 +862,6 @@ static void AddStmtsExprs(llvm::BitstreamWriter &Stream,
   RECORD(EXPR_SUBST_NON_TYPE_TEMPLATE_PARM_PACK);
   RECORD(EXPR_FUNCTION_PARM_PACK);
   RECORD(EXPR_MATERIALIZE_TEMPORARY);
-  RECORD(EXPR_CUDA_KERNEL_CALL);
   RECORD(EXPR_CXX_UUIDOF_EXPR);
   RECORD(EXPR_CXX_UUIDOF_TYPE);
   RECORD(EXPR_LAMBDA);
@@ -933,7 +931,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(RELATED_DECLS_MAP);
   RECORD(DECL_UPDATE_OFFSETS);
   RECORD(DECL_UPDATES);
-  RECORD(CUDA_SPECIAL_DECL_REFS);
   RECORD(HEADER_SEARCH_TABLE);
   RECORD(FP_PRAGMA_OPTIONS);
   RECORD(DELEGATING_CTORS);
@@ -953,7 +950,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(POINTERS_TO_MEMBERS_PRAGMA_OPTIONS);
   RECORD(UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES);
   RECORD(DELETE_EXPRS_TO_ANALYZE);
-  RECORD(CUDA_PRAGMA_FORCE_HOST_DEVICE_DEPTH);
   RECORD(PP_CONDITIONAL_STACK);
   RECORD(DECLS_TO_CHECK_FOR_DEFERRED_DIAGS);
   RECORD(PP_ASSUME_NONNULL_LOC);
@@ -5119,13 +5115,6 @@ void ASTWriter::WriteFPPragmaOptions(const FPOptionsOverride &Opts) {
   Stream.EmitRecord(FP_PRAGMA_OPTIONS, Record);
 }
 
-void ASTWriter::WriteCUDAPragmas(Sema &SemaRef) {
-  if (SemaRef.CUDA().ForceHostDeviceDepth > 0) {
-    RecordData::value_type Record[] = {SemaRef.CUDA().ForceHostDeviceDepth};
-    Stream.EmitRecord(CUDA_PRAGMA_FORCE_HOST_DEVICE_DEPTH, Record);
-  }
-}
-
 void ASTWriter::WriteObjCCategories() {
   if (ObjCClassesWithCategories.empty())
     return;
@@ -5825,14 +5814,6 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
     GetDeclRef(SemaRef.getStdAlignValT());
   }
 
-  if (Context.getcudaConfigureCallDecl() ||
-      Context.getcudaGetParameterBufferDecl() ||
-      Context.getcudaLaunchDeviceDecl()) {
-    GetDeclRef(Context.getcudaConfigureCallDecl());
-    GetDeclRef(Context.getcudaGetParameterBufferDecl());
-    GetDeclRef(Context.getcudaLaunchDeviceDecl());
-  }
-
   // Writing all of the known namespaces.
   for (const auto &I : SemaRef.KnownNamespaces)
     if (!I.second)
@@ -5889,8 +5870,6 @@ void ASTWriter::PrepareWritingSpecialDecls(Sema &SemaRef) {
 }
 
 void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
-  ASTContext &Context = SemaRef.Context;
-
   bool isModule = WritingModule != nullptr;
 
   // Write the record containing external, unnamed definitions.
@@ -5986,18 +5965,6 @@ void ASTWriter::WriteSpecialDeclRecords(Sema &SemaRef) {
   if (!DeclsToCheckForDeferredDiags.empty())
     Stream.EmitRecord(DECLS_TO_CHECK_FOR_DEFERRED_DIAGS,
         DeclsToCheckForDeferredDiags);
-
-  // Write the record containing CUDA-specific declaration references.
-  RecordData CUDASpecialDeclRefs;
-  if (auto *CudaCallDecl = Context.getcudaConfigureCallDecl(),
-      *CudaGetParamDecl = Context.getcudaGetParameterBufferDecl(),
-      *CudaLaunchDecl = Context.getcudaLaunchDeviceDecl();
-      CudaCallDecl || CudaGetParamDecl || CudaLaunchDecl) {
-    AddEmittedDeclRefOrZero(CUDASpecialDeclRefs, CudaCallDecl);
-    AddEmittedDeclRefOrZero(CUDASpecialDeclRefs, CudaGetParamDecl);
-    AddEmittedDeclRefOrZero(CUDASpecialDeclRefs, CudaLaunchDecl);
-    Stream.EmitRecord(CUDA_SPECIAL_DECL_REFS, CUDASpecialDeclRefs);
-  }
 
   // Write the delegating constructors.
   RecordData DelegatingCtorDecls;
@@ -6268,10 +6235,8 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
     WriteLateParsedTemplates(*SemaPtr);
   }
   WriteIdentifierTable(*PP, SemaPtr ? &SemaPtr->IdResolver : nullptr, isModule);
-  if (SemaPtr) {
+  if (SemaPtr)
     WriteFPPragmaOptions(SemaPtr->CurFPFeatureOverrides());
-    WriteCUDAPragmas(*SemaPtr);
-  }
 
   // If we're emitting a module, write out the submodule information.
   if (WritingModule)
@@ -7531,7 +7496,6 @@ void ASTRecordWriter::AddCXXDefinitionData(const CXXRecordDecl *D) {
 
     Record->push_back(Lambda.NumExplicitCaptures);
     Record->push_back(Lambda.ManglingNumber);
-    Record->push_back(D->getDeviceLambdaManglingNumber());
     // The lambda context declaration and index within the context are provided
     // separately, so that they can be used for merging.
     AddTypeSourceInfo(Lambda.MethodTyInfo);

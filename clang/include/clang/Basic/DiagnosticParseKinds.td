@@ -1573,23 +1573,8 @@ def err_pragma_pipeline_invalid_keyword : Error<
 // API notes.
 def err_type_unparsed : Error<"unparsed tokens following type">;
 
-// Pragma unroll support.
-def warn_pragma_unroll_cuda_value_in_parens : Warning<
-  "argument to '#pragma unroll' should not be in parentheses in CUDA C/C++">,
-  InGroup<CudaCompat>;
-
 def err_ptrauth_qualifier_bad_arg_count : Error<
   "'__ptrauth' qualifier must take between 1 and 3 arguments">;
-
-def warn_cuda_attr_lambda_position : Warning<
-  "nvcc does not allow '__%0__' to appear after the parameter list in lambdas">,
-  InGroup<CudaCompat>;
-def warn_pragma_force_cuda_host_device_bad_arg : Warning<
-  "incorrect use of #pragma clang force_cuda_host_device begin|end">,
-  InGroup<IgnoredPragmas>;
-def err_pragma_cannot_end_force_cuda_host_device : Error<
-  "force_cuda_host_device end pragma without matching "
-  "force_cuda_host_device begin">;
 
 def warn_ext_int_deprecated : Warning<
   "'_ExtInt' is deprecated; use '_BitInt' instead">, InGroup<DeprecatedType>;

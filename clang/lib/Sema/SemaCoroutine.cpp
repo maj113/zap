@@ -310,7 +310,7 @@ static ExprResult buildMemberCall(Sema &S, Expr *Base, SourceLocation Loc,
     return ExprError();
 
   auto EndLoc = Args.empty() ? Loc : Args.back()->getEndLoc();
-  return S.BuildCallExpr(nullptr, Result.get(), Loc, Args, EndLoc, nullptr);
+  return S.BuildCallExpr(nullptr, Result.get(), Loc, Args, EndLoc);
 }
 
 // See if return type is coroutine-handle and if so, invoke builtin coro-resume

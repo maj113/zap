@@ -2442,16 +2442,6 @@ void ASTStmtWriter::VisitOpaqueValueExpr(OpaqueValueExpr *E) {
 }
 
 //===----------------------------------------------------------------------===//
-// CUDA Expressions and Statements.
-//===----------------------------------------------------------------------===//
-
-void ASTStmtWriter::VisitCUDAKernelCallExpr(CUDAKernelCallExpr *E) {
-  VisitCallExpr(E);
-  Record.AddStmt(E->getConfig());
-  Code = serialization::EXPR_CUDA_KERNEL_CALL;
-}
-
-//===----------------------------------------------------------------------===//
 // Microsoft Expressions and Statements.
 //===----------------------------------------------------------------------===//
 void ASTStmtWriter::VisitMSPropertyRefExpr(MSPropertyRefExpr *E) {

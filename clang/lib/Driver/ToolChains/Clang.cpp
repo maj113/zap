@@ -3001,8 +3001,7 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
                    llvm::codegenoptions::DebugInfoKind &DebugInfoKind,
                    DwarfFissionKind &DwarfFission) {
   bool IRInput = isLLVMIR(InputType);
-  bool PlainCOrCXX = isDerivedFromC(InputType) && !isCuda(InputType) &&
-                     !isHIP(InputType) && !isObjC(InputType);
+  bool PlainCOrCXX = isDerivedFromC(InputType) && !isObjC(InputType);
 
   addDebugInfoForProfilingArgs(D, TC, Args, CmdArgs);
 
@@ -4784,9 +4783,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Forward flags for OpenMP.
   if (Args.hasFlag(options::OPT_fopenmp, options::OPT_fopenmp_EQ,
-                   options::OPT_fno_openmp, false) &&
-      !Args.hasFlag(options::OPT_foffload_via_llvm,
-                    options::OPT_fno_offload_via_llvm, false)) {
+                   options::OPT_fno_openmp, false)) {
 
     // Determine if target-fast optimizations should be enabled
     bool TargetFastUsed =
@@ -4891,11 +4888,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     Args.addOptOutFlag(CmdArgs, options::OPT_fopenmp_extensions,
                        options::OPT_fno_openmp_extensions);
   }
-  // Forward '-foffload-via-llvm' to code generation to target the LLVM/Offload
-  // runtime.
-  if (Args.hasFlag(options::OPT_foffload_via_llvm,
-                   options::OPT_fno_offload_via_llvm, false))
-    CmdArgs.push_back("-foffload-via-llvm");
 
   for (const auto &Filename :
        Args.getAllArgValues(options::OPT_fprofile_list_EQ)) {
@@ -5739,17 +5731,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  Args.claimAllArgs(options::OPT_fgpu_approx_transcendentals,
-                    options::OPT_fno_gpu_approx_transcendentals);
-
   Args.AddAllArgs(CmdArgs,
                   options::OPT_fsanitize_undefined_ignore_overflow_pattern_EQ);
-
-  Args.AddLastArg(CmdArgs, options::OPT_foffload_uniform_block,
-                  options::OPT_fno_offload_uniform_block);
-
-  Args.AddLastArg(CmdArgs, options::OPT_foffload_implicit_host_device_templates,
-                  options::OPT_fno_offload_implicit_host_device_templates);
 
   if (Args.hasFlag(options::OPT_fdevirtualize_speculatively,
                    options::OPT_fno_devirtualize_speculatively,

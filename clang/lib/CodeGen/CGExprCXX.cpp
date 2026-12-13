@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "CGCUDARuntime.h"
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
@@ -499,18 +498,6 @@ RValue CodeGenFunction::EmitCXXOperatorMemberCallExpr(
   return EmitCXXMemberOrOperatorMemberCallExpr(
       E, MD, ReturnValue, /*HasQualifier=*/false, /*Qualifier=*/std::nullopt,
       /*IsArrow=*/false, E->getArg(0), CallOrInvoke);
-}
-
-RValue CodeGenFunction::EmitCUDAKernelCallExpr(const CUDAKernelCallExpr *E,
-                                               ReturnValueSlot ReturnValue,
-                                               llvm::CallBase **CallOrInvoke) {
-  // Emit as a device kernel call if CUDA device code is to be generated.
-  // TODO: implement for HIP
-  if (!getLangOpts().HIP && getLangOpts().CUDAIsDevice)
-    return CGM.getCUDARuntime().EmitCUDADeviceKernelCallExpr(
-        *this, E, ReturnValue, CallOrInvoke);
-  return CGM.getCUDARuntime().EmitCUDAKernelCallExpr(*this, E, ReturnValue,
-                                                     CallOrInvoke);
 }
 
 static void EmitNullBaseClassInitialization(CodeGenFunction &CGF,

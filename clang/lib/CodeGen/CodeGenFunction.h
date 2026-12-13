@@ -2207,9 +2207,6 @@ private:
   /// the constructor, but could be overwritten to true if this is a coroutine.
   bool ShouldEmitLifetimeMarkers;
 
-  /// Add the kernel argument metadata to the function metadata.
-  void EmitKernelMetadata(const FunctionDecl *FD, llvm::Function *Fn);
-
 public:
   CodeGenFunction(CodeGenModule &cgm, bool suppressNewContext = false);
   ~CodeGenFunction();
@@ -4730,10 +4727,6 @@ public:
                                        llvm::CallBase **CallOrInvoke);
   RValue EmitCXXPseudoDestructorExpr(const CXXPseudoDestructorExpr *E);
 
-  RValue EmitCUDAKernelCallExpr(const CUDAKernelCallExpr *E,
-                                ReturnValueSlot ReturnValue,
-                                llvm::CallBase **CallOrInvoke);
-
   RValue EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
                          const CallExpr *E, ReturnValueSlot ReturnValue);
 
@@ -5340,18 +5333,6 @@ public:
   /// a r-value suitable for passing the given parameter.
   void EmitDelegateCallArg(CallArgList &args, const VarDecl *param,
                            SourceLocation loc);
-
-  /// SetFPAccuracy - Set the minimum required accuracy of the given floating
-  /// point operation, expressed as the maximum relative error in ulp.
-  void SetFPAccuracy(llvm::Value *Val, float Accuracy);
-
-  /// Set the minimum required accuracy of the given sqrt operation
-  /// based on CodeGenOpts.
-  void SetSqrtFPAccuracy(llvm::Value *Val);
-
-  /// Set the minimum required accuracy of the given sqrt operation based on
-  /// CodeGenOpts.
-  void SetDivFPAccuracy(llvm::Value *Val);
 
   /// Set the codegen fast-math flags.
   void SetFastMathFlags(FPOptions FPFeatures);

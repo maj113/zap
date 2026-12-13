@@ -30,11 +30,10 @@ def KEYCOROUTINES : TokenKey<0x10000>;
 def KEYMODULES : TokenKey<0x20000>;
 def KEYCXX20 : TokenKey<0x40000>;
 def KEYMSCOMPAT : TokenKey<0x80000>;
-def KEYCUDA : TokenKey<0x100000>;
-def KEYZOS : TokenKey<0x200000>;
-def KEYNOZOS : TokenKey<0x400000>;
-def KEYFIXEDPOINT : TokenKey<0x800000>;
-def KEYDEFERTS : TokenKey<0x1000000>;
+def KEYZOS : TokenKey<0x100000>;
+def KEYNOZOS : TokenKey<0x200000>;
+def KEYFIXEDPOINT : TokenKey<0x400000>;
+def KEYDEFERTS : TokenKey<0x800000>;
 
 def KEYMAX : TokenKey<KEYDEFERTS.Value>;
 def KEYALLCXX : TokenKey<!or(KEYCXX.Value, KEYCXX11.Value, KEYCXX20.Value)>;

@@ -39,7 +39,6 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaLambda.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/Template.h"
@@ -535,21 +534,10 @@ bool Sema::checkLiteralOperatorId(const CXXScopeSpec &SS,
   llvm_unreachable("unknown nested name specifier kind");
 }
 
-/// RTTI is not available in CUDA/HIP device code, so typeid can't be used
-/// there. A dependent operand is checked once the template is instantiated.
-static void diagnoseCUDADeviceTypeid(Sema &S, SourceLocation TypeidLoc,
-                                     bool IsDependent) {
-  if (S.getLangOpts().CUDA && !IsDependent)
-    S.CUDA().checkRTTIUse(TypeidLoc, "typeid");
-}
-
 ExprResult Sema::BuildCXXTypeId(QualType TypeInfoType,
                                 SourceLocation TypeidLoc,
                                 TypeSourceInfo *Operand,
                                 SourceLocation RParenLoc) {
-  diagnoseCUDADeviceTypeid(*this, TypeidLoc,
-                           Operand->getType()->isDependentType());
-
   // C++ [expr.typeid]p4:
   //   The top-level cv-qualifiers of the lvalue expression or the type-id
   //   that is the operand of typeid are always ignored.
@@ -577,8 +565,6 @@ ExprResult Sema::BuildCXXTypeId(QualType TypeInfoType,
                                 SourceLocation TypeidLoc,
                                 Expr *E,
                                 SourceLocation RParenLoc) {
-  diagnoseCUDADeviceTypeid(*this, TypeidLoc, E && E->isTypeDependent());
-
   bool WasEvaluated = false;
   if (E && !E->isTypeDependent()) {
     if (E->hasPlaceholderType()) {
@@ -1676,40 +1662,8 @@ Sema::BuildCXXTypeConstructExpr(TypeSourceInfo *TInfo,
 }
 
 bool Sema::isUsualDeallocationFunction(const CXXMethodDecl *Method) {
-  // [CUDA] Ignore this function, if we can't call it.
-  const FunctionDecl *Caller = getCurFunctionDecl(/*AllowLambda=*/true);
-  if (getLangOpts().CUDA) {
-    auto CallPreference = CUDA().IdentifyPreference(Caller, Method);
-    // If it's not callable at all, it's not the right function.
-    if (CallPreference < SemaCUDA::CFP_WrongSide)
-      return false;
-    if (CallPreference == SemaCUDA::CFP_WrongSide) {
-      // Maybe. We have to check if there are better alternatives.
-      DeclContext::lookup_result R =
-          Method->getDeclContext()->lookup(Method->getDeclName());
-      for (const auto *D : R) {
-        if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
-          if (CUDA().IdentifyPreference(Caller, FD) > SemaCUDA::CFP_WrongSide)
-            return false;
-        }
-      }
-      // We've found no better variants.
-    }
-  }
-
   SmallVector<const FunctionDecl*, 4> PreventedBy;
-  bool Result = Method->isUsualDeallocationFunction(PreventedBy);
-
-  if (Result || !getLangOpts().CUDA || PreventedBy.empty())
-    return Result;
-
-  // In case of CUDA, return true if none of the 1-argument deallocator
-  // functions are actually callable.
-  return llvm::none_of(PreventedBy, [&](const FunctionDecl *FD) {
-    assert(FD->getNumParams() == 1 &&
-           "Only single-operand functions should be in PreventedBy");
-    return CUDA().IdentifyPreference(Caller, FD) >= SemaCUDA::CFP_HostDevice;
-  });
+  return Method->isUsualDeallocationFunction(PreventedBy);
 }
 
 /// Determine whether the given function is a non-placement
@@ -1751,8 +1705,7 @@ namespace {
         : Found(Found), FD(dyn_cast<FunctionDecl>(Found->getUnderlyingDecl())),
           Destroying(false),
           IDP({AllocType, TypeAwareAllocationMode::No,
-               AlignedAllocationMode::No, SizedDeallocationMode::No}),
-          CUDAPref(SemaCUDA::CFP_Native) {
+               AlignedAllocationMode::No, SizedDeallocationMode::No}) {
       // A function template declaration is only a usual deallocation function
       // if it is a typed delete.
       if (!FD) {
@@ -1811,11 +1764,6 @@ namespace {
         ++NumBaseParams;
         IDP.PassAlignment = AlignedAllocationMode::Yes;
       }
-
-      // In CUDA, determine how much we'd like / dislike to call this.
-      if (S.getLangOpts().CUDA)
-        CUDAPref = S.CUDA().IdentifyPreference(
-            S.getCurFunctionDecl(/*AllowLambda=*/true), FD);
     }
 
     explicit operator bool() const { return FD; }
@@ -1871,19 +1819,13 @@ namespace {
         }
       }
 
-      // Use CUDA call preference as a tiebreaker.
-      if (CUDAPref > Other.CUDAPref)
-        return 1;
-      if (CUDAPref == Other.CUDAPref)
-        return 0;
-      return -1;
+      return 0;
     }
 
     DeclAccessPair Found;
     FunctionDecl *FD;
     bool Destroying;
     ImplicitDeallocationParameters IDP;
-    SemaCUDA::CUDAFunctionPreference CUDAPref;
   };
 }
 
@@ -1934,8 +1876,7 @@ static UsualDeallocFnInfo resolveDeallocationOverload(
   UsualDeallocFnInfo Best;
   for (auto I = R.begin(), E = R.end(); I != E; ++I) {
     UsualDeallocFnInfo Info(S, I.getPair(), IDP.Type, Loc);
-    if (!Info || !isNonPlacementDeallocationFunction(S, Info.FD) ||
-        Info.CUDAPref == SemaCUDA::CFP_Never)
+    if (!Info || !isNonPlacementDeallocationFunction(S, Info.FD))
       continue;
 
     if (!isTypeAwareAllocation(IDP.PassTypeIdentity) &&
@@ -3308,9 +3249,6 @@ foundCandidate:
         Matches.push_back(std::make_pair(D.getPair(), Fn));
     }
 
-    if (getLangOpts().CUDA)
-      CUDA().EraseUnwantedMatches(getCurFunctionDecl(/*AllowLambda=*/true),
-                                  Matches);
     if (Matches.empty() && isTypeAwareAllocation(Result.IAP.PassTypeIdentity)) {
       DiagnoseMissingTypeAwareCleanupOperator(isPlacementNew);
       return std::nullopt;
@@ -3618,7 +3556,7 @@ void Sema::DeclareGlobalAllocationFunction(DeclarationName Name,
         getLangOpts().CPlusPlus11 ? EST_BasicNoexcept : EST_DynamicNone;
   }
 
-  auto CreateAllocationFunctionDecl = [&](Attr *ExtraAttr) {
+  auto CreateAllocationFunctionDecl = [&]() {
     QualType FnType = Context.getFunctionType(Return, Params, EPI);
     FunctionDecl *Alloc = FunctionDecl::Create(
         Context, GlobalCtx, SourceLocation(), SourceLocation(), Name, FnType,
@@ -3665,21 +3603,12 @@ void Sema::DeclareGlobalAllocationFunction(DeclarationName Name,
       ParamDecls.back()->setImplicit();
     }
     Alloc->setParams(ParamDecls);
-    if (ExtraAttr)
-      Alloc->addAttr(ExtraAttr);
     AddKnownFunctionAttributesForReplaceableGlobalAllocationFunction(Alloc);
     Context.getTranslationUnitDecl()->addDecl(Alloc);
     IdResolver.tryAddTopLevelDecl(Alloc, Name);
   };
 
-  if (!LangOpts.CUDA)
-    CreateAllocationFunctionDecl(nullptr);
-  else {
-    // Host and device get their own declaration so each can be
-    // defined or re-declared independently.
-    CreateAllocationFunctionDecl(CUDAHostAttr::CreateImplicit(Context));
-    CreateAllocationFunctionDecl(CUDADeviceAttr::CreateImplicit(Context));
-  }
+  CreateAllocationFunctionDecl();
 }
 
 FunctionDecl *

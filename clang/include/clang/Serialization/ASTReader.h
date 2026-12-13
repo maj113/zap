@@ -951,10 +951,6 @@ private:
   /// Sema tracks these to emit warnings.
   SmallVector<GlobalDeclID, 16> UnusedLocalTypedefNameCandidates;
 
-  /// Our current depth in #pragma cuda force_host_device begin/end
-  /// macros.
-  unsigned ForceHostDeviceDepth = 0;
-
   /// The IDs of the declarations Sema stores directly.
   ///
   /// Sema tracks a few important decls, such as namespace std, directly.
@@ -964,12 +960,6 @@ private:
   ///
   /// The AST context tracks a few important types, such as va_list, directly.
   SmallVector<serialization::TypeID, 16> SpecialTypes;
-
-  /// The IDs of CUDA-specific declarations ASTContext stores directly.
-  ///
-  /// The AST context tracks a few important decls, currently cudaConfigureCall,
-  /// directly.
-  SmallVector<GlobalDeclID, 4> CUDASpecialDeclRefs;
 
   /// The floating point pragma option settings.
   SmallVector<uint64_t, 1> FPPragmaOptions;

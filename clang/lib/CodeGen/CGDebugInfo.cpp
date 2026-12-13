@@ -705,9 +705,7 @@ static llvm::dwarf::SourceLanguage GetSourceLanguage(const CodeGenModule &CGM) {
 
   llvm::dwarf::SourceLanguage LangTag;
   if (LO.CPlusPlus) {
-    if (LO.HIP)
-      LangTag = llvm::dwarf::DW_LANG_HIP;
-    else if (LO.ObjC)
+    if (LO.ObjC)
       LangTag = llvm::dwarf::DW_LANG_ObjC_plus_plus;
     else if (CGO.DebugStrictDwarf && CGO.DwarfVersion < 5)
       LangTag = llvm::dwarf::DW_LANG_C_plus_plus;
@@ -741,9 +739,7 @@ GetDISourceLanguageName(const CodeGenModule &CGM) {
   uint32_t LangVersion = 0;
   llvm::dwarf::SourceLanguageName LangTag;
   if (LO.CPlusPlus) {
-    if (LO.HIP) {
-      LangTag = llvm::dwarf::DW_LNAME_HIP;
-    } else if (LO.ObjC) {
+    if (LO.ObjC) {
       LangTag = llvm::dwarf::DW_LNAME_ObjC_plus_plus;
     } else {
       LangTag = llvm::dwarf::DW_LNAME_C_plus_plus;
@@ -1326,7 +1322,6 @@ static bool hasCXXMangling(llvm::dwarf::SourceLanguage Lang, bool IsTagDecl) {
   case llvm::dwarf::DW_LANG_C_plus_plus:
   case llvm::dwarf::DW_LANG_C_plus_plus_11:
   case llvm::dwarf::DW_LANG_C_plus_plus_14:
-  case llvm::dwarf::DW_LANG_HIP:
     return true;
   case llvm::dwarf::DW_LANG_ObjC_plus_plus:
     return IsTagDecl;
@@ -1339,7 +1334,6 @@ static bool hasCXXMangling(llvm::dwarf::SourceLanguageName Lang,
                            bool IsTagDecl) {
   switch (Lang) {
   case llvm::dwarf::DW_LNAME_C_plus_plus:
-  case llvm::dwarf::DW_LNAME_HIP:
     return true;
   case llvm::dwarf::DW_LNAME_ObjC_plus_plus:
     return IsTagDecl;
@@ -2646,44 +2640,39 @@ CGDebugInfo::CollectTemplateParams(std::optional<TemplateArgs> OArgs,
       QualType T = TA.getParamTypeForDecl().getDesugaredType(CGM.getContext());
       llvm::DIType *TTy = getOrCreateType(T, Unit);
       llvm::Constant *V = nullptr;
-      // Skip retrieve the value if that template parameter has cuda device
-      // attribute, i.e. that value is not available at the host side.
-      if (!CGM.getLangOpts().CUDA || CGM.getLangOpts().CUDAIsDevice ||
-          !D->hasAttr<CUDADeviceAttr>()) {
-        // Variable pointer template parameters have a value that is the address
-        // of the variable.
-        if (const auto *VD = dyn_cast<VarDecl>(D))
-          V = CGM.GetAddrOfGlobalVar(VD);
-        // Member function pointers have special support for building them,
-        // though this is currently unsupported in LLVM CodeGen.
-        else if (const auto *MD = dyn_cast<CXXMethodDecl>(D);
-                 MD && MD->isImplicitObjectMemberFunction())
-          V = CGM.getCXXABI().EmitMemberFunctionPointer(MD);
-        else if (const auto *FD = dyn_cast<FunctionDecl>(D))
-          V = CGM.GetAddrOfFunction(FD);
-        // Member data pointers have special handling too to compute the fixed
-        // offset within the object.
-        else if (const auto *MPT =
-                     dyn_cast<MemberPointerType>(T.getTypePtr())) {
-          // These five lines (& possibly the above member function pointer
-          // handling) might be able to be refactored to use similar code in
-          // CodeGenModule::getMemberPointerConstant
-          uint64_t fieldOffset = CGM.getContext().getFieldOffset(D);
-          CharUnits chars =
-              CGM.getContext().toCharUnitsFromBits((int64_t)fieldOffset);
-          V = CGM.getCXXABI().EmitMemberDataPointer(MPT, chars);
-        } else if (const auto *GD = dyn_cast<MSGuidDecl>(D)) {
-          V = CGM.GetAddrOfMSGuidDecl(GD).getPointer();
-        } else if (const auto *TPO = dyn_cast<TemplateParamObjectDecl>(D)) {
-          if (T->isRecordType())
-            V = ConstantEmitter(CGM).emitAbstract(
-                SourceLocation(), TPO->getValue(), TPO->getType());
-          else
-            V = CGM.GetAddrOfTemplateParamObject(TPO).getPointer();
-        }
-        assert(V && "Failed to find template parameter pointer");
-        V = V->stripPointerCasts();
+      // Variable pointer template parameters have a value that is the address
+      // of the variable.
+      if (const auto *VD = dyn_cast<VarDecl>(D))
+        V = CGM.GetAddrOfGlobalVar(VD);
+      // Member function pointers have special support for building them,
+      // though this is currently unsupported in LLVM CodeGen.
+      else if (const auto *MD = dyn_cast<CXXMethodDecl>(D);
+               MD && MD->isImplicitObjectMemberFunction())
+        V = CGM.getCXXABI().EmitMemberFunctionPointer(MD);
+      else if (const auto *FD = dyn_cast<FunctionDecl>(D))
+        V = CGM.GetAddrOfFunction(FD);
+      // Member data pointers have special handling too to compute the fixed
+      // offset within the object.
+      else if (const auto *MPT =
+                   dyn_cast<MemberPointerType>(T.getTypePtr())) {
+        // These five lines (& possibly the above member function pointer
+        // handling) might be able to be refactored to use similar code in
+        // CodeGenModule::getMemberPointerConstant
+        uint64_t fieldOffset = CGM.getContext().getFieldOffset(D);
+        CharUnits chars =
+            CGM.getContext().toCharUnitsFromBits((int64_t)fieldOffset);
+        V = CGM.getCXXABI().EmitMemberDataPointer(MPT, chars);
+      } else if (const auto *GD = dyn_cast<MSGuidDecl>(D)) {
+        V = CGM.GetAddrOfMSGuidDecl(GD).getPointer();
+      } else if (const auto *TPO = dyn_cast<TemplateParamObjectDecl>(D)) {
+        if (T->isRecordType())
+          V = ConstantEmitter(CGM).emitAbstract(
+              SourceLocation(), TPO->getValue(), TPO->getType());
+        else
+          V = CGM.GetAddrOfTemplateParamObject(TPO).getPointer();
       }
+      assert(V && "Failed to find template parameter pointer");
+      V = V->stripPointerCasts();
       TemplateParams.push_back(DBuilder.createTemplateValueParameter(
           TheCU, Name, TTy, defaultParameter, cast_or_null<llvm::Constant>(V)));
     } break;
@@ -6291,14 +6280,6 @@ void CGDebugInfo::EmitGlobalVariable(llvm::GlobalVariable *Var,
 
     SmallVector<uint64_t, 4> Expr;
     unsigned AddressSpace = CGM.getTypes().getTargetAddressSpace(D->getType());
-    if (CGM.getLangOpts().CUDA && CGM.getLangOpts().CUDAIsDevice) {
-      if (D->hasAttr<CUDASharedAttr>())
-        AddressSpace =
-            CGM.getContext().getTargetAddressSpace(LangAS::cuda_shared);
-      else if (D->hasAttr<CUDAConstantAttr>())
-        AddressSpace =
-            CGM.getContext().getTargetAddressSpace(LangAS::cuda_constant);
-    }
     AppendAddressSpaceXDeref(AddressSpace, Expr);
 
     llvm::DINodeArray Annotations = CollectBTFDeclTagAnnotations(D);

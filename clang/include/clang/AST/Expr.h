@@ -6861,8 +6861,6 @@ public:
   bool isCmpXChg() const {
     return getOp() == AO__c11_atomic_compare_exchange_strong ||
            getOp() == AO__c11_atomic_compare_exchange_weak ||
-           getOp() == AO__hip_atomic_compare_exchange_strong ||
-           getOp() == AO__hip_atomic_compare_exchange_weak ||
            getOp() == AO__atomic_compare_exchange ||
            getOp() == AO__atomic_compare_exchange_n ||
            getOp() == AO__scoped_atomic_compare_exchange ||
@@ -6874,24 +6872,12 @@ public:
     case AO__atomic_load_n:
     case AO__scoped_atomic_load_n:
     case AO__c11_atomic_load:
-    case AO__hip_atomic_load:
     case AO__atomic_test_and_set:
     case AO__atomic_clear:
       return false;
     default:
       return true;
     }
-  }
-
-  bool isHIP() const {
-    return Op >= AO__hip_atomic_compare_exchange_strong &&
-           Op <= AO__hip_atomic_store;
-  }
-
-  /// Return true if atomics operations targeting allocations in private memory
-  /// are undefined.
-  bool threadPrivateMemoryAtomicsAreUndefined() const {
-    return isHIP();
   }
 
   SourceLocation getBuiltinLoc() const { return BuiltinLoc; }
@@ -6917,9 +6903,6 @@ public:
   ///   scope operand.
   static std::unique_ptr<AtomicScopeModel> getScopeModel(AtomicOp Op) {
     // FIXME: Allow grouping of builtins to be able to only check >= and <=
-    if (Op >= AO__hip_atomic_compare_exchange_strong &&
-        Op <= AO__hip_atomic_store)
-      return AtomicScopeModel::create(AtomicScopeModelKind::HIP);
     if (Op >= AO__scoped_atomic_add_fetch && Op <= AO__scoped_atomic_xor_fetch)
       return AtomicScopeModel::create(AtomicScopeModelKind::Generic);
     return AtomicScopeModel::create(AtomicScopeModelKind::None);

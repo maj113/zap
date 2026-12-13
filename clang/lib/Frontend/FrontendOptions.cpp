@@ -20,7 +20,6 @@ InputKind FrontendOptions::getInputKindForExtension(StringRef Extension) {
       .Cases({"S", "s"}, Language::Asm)
       .Case("i", InputKind(Language::C).getPreprocessed())
       .Case("ii", InputKind(Language::CXX).getPreprocessed())
-      .Case("cui", InputKind(Language::CUDA).getPreprocessed())
       .Case("m", Language::ObjC)
       .Case("mi", InputKind(Language::ObjC).getPreprocessed())
       .Cases({"mm", "M"}, Language::ObjCXX)
@@ -29,8 +28,6 @@ InputKind FrontendOptions::getInputKindForExtension(StringRef Extension) {
       .Cases({"cpp", "CPP", "c++", "cxx", "hpp", "hxx"}, Language::CXX)
       .Case("cppm", Language::CXX)
       .Cases({"iim", "iih"}, InputKind(Language::CXX).getPreprocessed())
-      .Cases({"cu", "cuh"}, Language::CUDA)
-      .Case("hip", Language::HIP)
       .Cases({"ll", "bc"}, Language::LLVM_IR)
       .Default(Language::Unknown);
 }

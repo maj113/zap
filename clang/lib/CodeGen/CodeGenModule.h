@@ -94,7 +94,6 @@ class CGCXXABI;
 class CGDebugInfo;
 class CGObjCRuntime;
 class CGOpenMPRuntime;
-class CGCUDARuntime;
 class CGFunctionInfo;
 class QualTypeMapper;
 class TargetCodeGenInfo;
@@ -386,7 +385,6 @@ private:
 
   std::unique_ptr<CGObjCRuntime> ObjCRuntime;
   std::unique_ptr<CGOpenMPRuntime> OpenMPRuntime;
-  std::unique_ptr<CGCUDARuntime> CUDARuntime;
   std::unique_ptr<CGDebugInfo> DebugInfo;
   std::unique_ptr<ObjCEntrypoints> ObjCData;
   llvm::MDNode *NoObjCARCExceptionsMetadata = nullptr;
@@ -632,7 +630,6 @@ private:
   void createObjCRuntime();
 
   void createOpenMPRuntime();
-  void createCUDARuntime();
 
   bool shouldEmitFunction(GlobalDecl GD);
   bool shouldOpportunisticallyEmitVTables();
@@ -770,12 +767,6 @@ public:
   CGOpenMPRuntime &getOpenMPRuntime() {
     assert(OpenMPRuntime != nullptr);
     return *OpenMPRuntime;
-  }
-
-  /// Return a reference to the configured CUDA runtime.
-  CGCUDARuntime &getCUDARuntime() {
-    assert(CUDARuntime != nullptr);
-    return *CUDARuntime;
   }
 
   ObjCEntrypoints &getObjCEntrypoints() const {
@@ -1029,8 +1020,7 @@ public:
 
   /// Return the AST address space of the underlying global variable for D, as
   /// determined by its declaration. Normally this is the same as the address
-  /// space of D's type, but in CUDA, address spaces are associated with
-  /// declarations, not types. If D is nullptr, return the default address
+  /// space of D's type. If D is nullptr, return the default address
   /// space for global variable.
   ///
   /// For languages without explicit address spaces, if D has default address
@@ -1261,9 +1251,6 @@ public:
   // to apply any ABI rules about which other constructors/destructors
   // are needed or if they are alias to each other.
   llvm::Function *codegenCXXStructor(GlobalDecl GD);
-
-  /// Emit a trap stub body for functions in ASTContext::CUDADeviceInvalidFuncs.
-  bool tryEmitCUDADeviceInvalidFunctionBody(GlobalDecl GD, llvm::Function *Fn);
 
   /// Return the address of the constructor/destructor of the given type.
   llvm::Constant *
@@ -1739,10 +1726,6 @@ public:
   /// Get the declaration of std::terminate for the platform.
   llvm::FunctionCallee getTerminateFn();
 
-  /// Store the kernel argument names of \p FD as "kernel_arg_name" metadata
-  /// on \p FN when requested.
-  void GenKernelArgMetadata(llvm::Function *FN, const FunctionDecl *FD);
-
   /// Get target specific null pointer.
   /// \param T is the LLVM type of the null pointer.
   /// \param QT is the clang QualType of the null pointer.
@@ -1756,14 +1739,6 @@ public:
                                            LValueBaseInfo *BaseInfo = nullptr,
                                            TBAAAccessInfo *TBAAInfo = nullptr);
   bool stopAutoInit();
-
-  /// Print the postfix for externalized static variable or kernels for single
-  /// source offloading languages CUDA and HIP. The unique postfix is created
-  /// using either the CUID argument, or the file's UniqueID and active macros.
-  /// The fallback method without a CUID requires that the offloading toolchain
-  /// does not define separate macros via the -cc1 options.
-  void printPostfixForExternalizedDecl(llvm::raw_ostream &OS,
-                                       const Decl *D) const;
 
   /// Move some lazily-emitted states to the NewBuilder. This is especially
   /// essential for the incremental parsing environment like Clang Interpreter,

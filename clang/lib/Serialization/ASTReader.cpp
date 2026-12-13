@@ -78,7 +78,6 @@
 #include "clang/Sema/ObjCMethodList.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/Weak.h"
@@ -4460,14 +4459,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       F.ObjCCategories.swap(Record);
       break;
 
-    case CUDA_SPECIAL_DECL_REFS:
-      // Later tables overwrite earlier ones.
-      // FIXME: Modules will have trouble with this.
-      CUDASpecialDeclRefs.clear();
-      for (unsigned I = 0, N = Record.size(); I != N; /*in loop*/)
-        CUDASpecialDeclRefs.push_back(ReadDeclID(F, Record, I));
-      break;
-
     case HEADER_SEARCH_TABLE:
       F.HeaderFileInfoTableData = Blob.data();
       F.LocalNumHeaderFileInfos = Record[1];
@@ -4603,13 +4594,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
     case UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES:
       for (unsigned I = 0, N = Record.size(); I != N; /*in loop*/)
         UnusedLocalTypedefNameCandidates.push_back(ReadDeclID(F, Record, I));
-      break;
-
-    case CUDA_PRAGMA_FORCE_HOST_DEVICE_DEPTH:
-      if (Record.size() != 1)
-        return llvm::createStringError(std::errc::illegal_byte_sequence,
-                                       "invalid cuda pragma options record");
-      ForceHostDeviceDepth = Record[0];
       break;
 
     case ALIGN_PACK_PRAGMA_OPTIONS: {
@@ -5829,17 +5813,6 @@ void ASTReader::InitializeContext() {
   }
 
   ReadPragmaDiagnosticMappings(Context.getDiagnostics());
-
-  // If there were any CUDA special declarations, deserialize them.
-  if (!CUDASpecialDeclRefs.empty()) {
-    assert(CUDASpecialDeclRefs.size() == 3 && "More decl refs than expected!");
-    Context.setcudaConfigureCallDecl(
-        cast_or_null<FunctionDecl>(GetDecl(CUDASpecialDeclRefs[0])));
-    Context.setcudaGetParameterBufferDecl(
-        cast_or_null<FunctionDecl>(GetDecl(CUDASpecialDeclRefs[1])));
-    Context.setcudaLaunchDeviceDecl(
-        cast_or_null<FunctionDecl>(GetDecl(CUDASpecialDeclRefs[2])));
-  }
 
   // Re-export any modules that were imported by a non-module AST file.
   // FIXME: This does not make macro-only imports visible again.
@@ -9328,7 +9301,6 @@ void ASTReader::UpdateSema() {
             PragmaMSPointersToMembersState,
         PointersToMembersPragmaLocation);
   }
-  SemaObj->CUDA().ForceHostDeviceDepth = ForceHostDeviceDepth;
 
   if (PragmaAlignPackCurrentValue) {
     // The bottom of the stack might have a default value. It must be adjusted

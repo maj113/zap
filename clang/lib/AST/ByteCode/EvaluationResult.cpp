@@ -404,20 +404,6 @@ static bool lval(InterpState &S, const ASTContext &Ctx, const Pointer &Ptr,
         !VD->isStaticLocal())
       return false;
 
-    // Address of a managed variable is never a constant expression.
-    if (S.getLangOpts().CUDA && VD->hasAttr<HIPManagedAttr>())
-      return false;
-
-    // In CUDA/HIP device compilation, only device side variables have
-    // constant addresses.
-    if (S.getLangOpts().CUDA && S.getLangOpts().CUDAIsDevice &&
-        Ctx.CUDAConstantEvalCtx.NoWrongSidedVars) {
-      if ((!VD->hasAttr<CUDADeviceAttr>() && !VD->hasAttr<CUDAConstantAttr>() &&
-           !VD->getType()->isCUDADeviceBuiltinSurfaceType() &&
-           !VD->getType()->isCUDADeviceBuiltinTextureType()))
-        return false;
-    }
-
     return true;
   }
 

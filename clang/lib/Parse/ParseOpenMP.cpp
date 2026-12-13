@@ -4105,24 +4105,8 @@ OMPClause *Parser::ParseOpenMPOMPXAttributesClause(bool ParseOnly) {
     return nullptr;
 
   SmallVector<Attr *> Attrs;
-  for (const ParsedAttr &PA : ParsedAttrs) {
-    switch (PA.getKind()) {
-    case ParsedAttr::AT_CUDALaunchBounds:
-      if (!PA.checkAtLeastNumArgs(Actions, 1) ||
-          !PA.checkAtMostNumArgs(Actions, 3))
-        continue;
-      if (auto *A = Actions.CreateLaunchBoundsAttr(
-              PA, PA.getArgAsExpr(0),
-              PA.getNumArgs() > 1 ? PA.getArgAsExpr(1) : nullptr,
-              PA.getNumArgs() > 2 ? PA.getArgAsExpr(2) : nullptr,
-              /*IgnoreArch=*/true))
-        Attrs.push_back(A);
-      continue;
-    default:
-      Diag(Loc, diag::warn_omp_invalid_attribute_for_ompx_attributes) << PA;
-      continue;
-    };
-  }
+  for (const ParsedAttr &PA : ParsedAttrs)
+    Diag(Loc, diag::warn_omp_invalid_attribute_for_ompx_attributes) << PA;
 
   return Actions.OpenMP().ActOnOpenMPXAttributeClause(
       Attrs, Loc, T.getOpenLocation(), T.getCloseLocation());

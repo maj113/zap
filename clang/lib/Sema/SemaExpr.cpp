@@ -54,7 +54,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaFixItUtils.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
@@ -311,9 +310,6 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
     // then we can't use it either.
     if (getLangOpts().CPlusPlus14 && FD->getReturnType()->isUndeducedType() &&
         DeduceReturnType(FD, Loc))
-      return true;
-
-    if (getLangOpts().CUDA && !CUDA().CheckCall(Loc, FD))
       return true;
 
   }
@@ -2399,35 +2395,6 @@ Sema::BuildDeclRefExpr(ValueDecl *D, QualType Ty, ExprValueKind VK,
                           TemplateArgs);
 }
 
-// CUDA/HIP: Check whether a captured reference variable is referencing a
-// host variable in a device or host device lambda.
-static bool isCapturingReferenceToHostVarInCUDADeviceLambda(const Sema &S,
-                                                            VarDecl *VD) {
-  if (!S.getLangOpts().CUDA || !VD->hasInit())
-    return false;
-  assert(VD->getType()->isReferenceType());
-
-  // Check whether the reference variable is referencing a host variable.
-  auto *DRE = dyn_cast<DeclRefExpr>(VD->getInit());
-  if (!DRE)
-    return false;
-  auto *Referee = dyn_cast<VarDecl>(DRE->getDecl());
-  if (!Referee || !Referee->hasGlobalStorage() ||
-      Referee->hasAttr<CUDADeviceAttr>())
-    return false;
-
-  // Check whether the current function is a device or host device lambda.
-  // Check whether the reference variable is a capture by getDeclContext()
-  // since refersToEnclosingVariableOrCapture() is not ready at this point.
-  auto *MD = dyn_cast_or_null<CXXMethodDecl>(S.CurContext);
-  if (MD && MD->getParent()->isLambda() &&
-      MD->getOverloadedOperator() == OO_Call && MD->hasAttr<CUDADeviceAttr>() &&
-      VD->getDeclContext() != MD)
-    return true;
-
-  return false;
-}
-
 NonOdrUseReason Sema::getNonOdrUseReasonInCurrentContext(ValueDecl *D) {
   // A declaration named in an unevaluated operand never constitutes an odr-use.
   if (isUnevaluatedContext())
@@ -2437,16 +2404,9 @@ NonOdrUseReason Sema::getNonOdrUseReasonInCurrentContext(ValueDecl *D) {
   //   A variable x whose name appears as a potentially-evaluated expression e
   //   is odr-used by e unless [...] x is a reference that is usable in
   //   constant expressions.
-  // CUDA/HIP:
-  //   If a reference variable referencing a host variable is captured in a
-  //   device or host device lambda, the value of the referee must be copied
-  //   to the capture and the reference variable must be treated as odr-use
-  //   since the value of the referee is not known at compile time and must
-  //   be loaded from the captured.
   if (VarDecl *VD = dyn_cast<VarDecl>(D)) {
     if (VD->getType()->isReferenceType() &&
         !(getLangOpts().OpenMP && OpenMP().isOpenMPCapturedDecl(D)) &&
-        !isCapturingReferenceToHostVarInCUDADeviceLambda(*this, VD) &&
         VD->isUsableInConstantExpressions(Context))
       return NOUR_Constant;
   }
@@ -5814,10 +5774,6 @@ ExprResult Sema::BuildCXXDefaultArgExpr(SourceLocation CallLoc,
           /*SkipImmediateInvocations=*/NestedDefaultChecking))
     return ExprError();
 
-  if (getLangOpts().CUDA)
-    CUDA().checkRTTIInDefaultInit(Param, Init ? Init : Param->getDefaultArg(),
-                                  CallLoc);
-
   return CXXDefaultArgExpr::Create(Context, InitializationContext->Loc, Param,
                                    Init, InitializationContext->Context);
 }
@@ -5886,9 +5842,6 @@ ExprResult Sema::BuildCXXDefaultInitInternal(SourceLocation Loc,
       Field->setInvalidDecl();
     return ExprError();
   }
-
-  if (getLangOpts().CUDA)
-    CUDA().checkRTTIInDefaultInit(Field, InClassInit, Loc);
 
   // CWG2631
   // An immediate invocation that is not evaluated where it appears is
@@ -6144,8 +6097,7 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
                               FunctionDecl *FDecl,
                               const FunctionProtoType *Proto,
                               ArrayRef<Expr *> Args,
-                              SourceLocation RParenLoc,
-                              bool IsExecConfig) {
+                              SourceLocation RParenLoc) {
   // Bail out early if calling a builtin with custom typechecking.
   if (FDecl)
     if (unsigned ID = FDecl->getBuiltinID())
@@ -6162,10 +6114,8 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
   unsigned NumParams = Proto->getNumParams();
   bool Invalid = false;
   unsigned MinArgs = FDecl ? FDecl->getMinRequiredArguments() : NumParams;
-  unsigned FnKind = Fn->getType()->isBlockPointerType()
-                       ? 1 /* block */
-                       : (IsExecConfig ? 3 /* kernel function (exec config) */
-                                       : 0 /* function */);
+  unsigned FnKind = Fn->getType()->isBlockPointerType() ? 1 /* block */
+                                                        : 0 /* function */;
 
   // If too few arguments are available (and we don't have default
   // arguments for the remaining parameters), don't make the call.
@@ -6202,7 +6152,7 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
             << HasExplicitObjectParameter << Fn->getSourceRange();
 
       // Emit the location of the prototype.
-      if (!TC && FDecl && !FDecl->getBuiltinID() && !IsExecConfig)
+      if (!TC && FDecl && !FDecl->getBuiltinID())
         Diag(FDecl->getLocation(), diag::note_callee_decl)
             << FDecl << FDecl->getParametersSourceRange();
 
@@ -6256,7 +6206,7 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
                            Args.back()->getEndLoc());
 
       // Emit the location of the prototype.
-      if (!TC && FDecl && !FDecl->getBuiltinID() && !IsExecConfig)
+      if (!TC && FDecl && !FDecl->getBuiltinID())
         Diag(FDecl->getLocation(), diag::note_callee_decl)
             << FDecl << FDecl->getParametersSourceRange();
 
@@ -6625,14 +6575,6 @@ static FunctionDecl *rewriteBuiltinFunctionDecl(Sema *Sema, ASTContext &Context,
     Params.push_back(Parm);
   }
   OverloadDecl->setParams(Params);
-  // We cannot merge host/device attributes of redeclarations. They have to
-  // be consistent when created.
-  if (Sema->LangOpts.CUDA) {
-    if (FDecl->hasAttr<CUDAHostAttr>())
-      OverloadDecl->addAttr(CUDAHostAttr::CreateImplicit(Context));
-    if (FDecl->hasAttr<CUDADeviceAttr>())
-      OverloadDecl->addAttr(CUDADeviceAttr::CreateImplicit(Context));
-  }
   Sema->mergeDeclAttributes(OverloadDecl, FDecl);
   return OverloadDecl;
 }
@@ -6778,11 +6720,9 @@ static void DiagnosedUnqualifiedCallsToStdFunctions(Sema &S,
 }
 
 ExprResult Sema::ActOnCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
-                               MultiExprArg ArgExprs, SourceLocation RParenLoc,
-                               Expr *ExecConfig) {
-  ExprResult Call =
-      BuildCallExpr(Scope, Fn, LParenLoc, ArgExprs, RParenLoc, ExecConfig,
-                    /*IsExecConfig=*/false, /*AllowRecovery=*/true);
+                               MultiExprArg ArgExprs, SourceLocation RParenLoc) {
+  ExprResult Call = BuildCallExpr(Scope, Fn, LParenLoc, ArgExprs, RParenLoc,
+                                  /*AllowRecovery=*/true);
   if (Call.isInvalid())
     return Call;
 
@@ -6795,8 +6735,8 @@ ExprResult Sema::ActOnCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
   }
 
   if (LangOpts.OpenMP)
-    Call = OpenMP().ActOnOpenMPCall(Call, Scope, LParenLoc, ArgExprs, RParenLoc,
-                                    ExecConfig);
+    Call =
+        OpenMP().ActOnOpenMPCall(Call, Scope, LParenLoc, ArgExprs, RParenLoc);
   if (LangOpts.CPlusPlus) {
     if (const auto *CE = dyn_cast<CallExpr>(Call.get()))
       DiagnosedUnqualifiedCallsToStdFunctions(*this, CE);
@@ -6831,7 +6771,6 @@ static bool MayBeFunctionType(const ASTContext &Context, const Expr *E) {
 
 ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
                                MultiExprArg ArgExprs, SourceLocation RParenLoc,
-                               Expr *ExecConfig, bool IsExecConfig,
                                bool AllowRecovery) {
   // Since this might be a postfix expression, get rid of ParenListExprs.
   ExprResult Result = MaybeConvertParenListExprToParenExpr(Scope, Fn);
@@ -6887,28 +6826,20 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
     // Determine whether this is a dependent call inside a C++ template,
     // in which case we won't do any semantic analysis now.
     if (Fn->isTypeDependent() || Expr::hasAnyTypeDependentArguments(ArgExprs)) {
-      if (ExecConfig) {
-        return CUDAKernelCallExpr::Create(Context, Fn,
-                                          cast<CallExpr>(ExecConfig), ArgExprs,
-                                          Context.DependentTy, VK_PRValue,
-                                          RParenLoc, CurFPFeatureOverrides());
-      } else {
+      tryImplicitlyCaptureThisIfImplicitMemberFunctionAccessWithDependentArgs(
+          *this, dyn_cast<UnresolvedMemberExpr>(Fn->IgnoreParens()),
+          Fn->getBeginLoc());
 
-        tryImplicitlyCaptureThisIfImplicitMemberFunctionAccessWithDependentArgs(
-            *this, dyn_cast<UnresolvedMemberExpr>(Fn->IgnoreParens()),
-            Fn->getBeginLoc());
+      // If the type of the function itself is not dependent
+      // check that it is a reasonable as a function, as type deduction
+      // later assume the CallExpr has a sensible TYPE.
+      if (!MayBeFunctionType(Context, Fn))
+        return ExprError(
+            Diag(LParenLoc, diag::err_typecheck_call_not_function)
+            << Fn->getType() << Fn->getSourceRange());
 
-        // If the type of the function itself is not dependent
-        // check that it is a reasonable as a function, as type deduction
-        // later assume the CallExpr has a sensible TYPE.
-        if (!MayBeFunctionType(Context, Fn))
-          return ExprError(
-              Diag(LParenLoc, diag::err_typecheck_call_not_function)
-              << Fn->getType() << Fn->getSourceRange());
-
-        return CallExpr::Create(Context, Fn, ArgExprs, Context.DependentTy,
-                                VK_PRValue, RParenLoc, CurFPFeatureOverrides());
-      }
+      return CallExpr::Create(Context, Fn, ArgExprs, Context.DependentTy,
+                              VK_PRValue, RParenLoc, CurFPFeatureOverrides());
     }
 
     // Determine whether this is a call to an object (C++ [over.call.object]).
@@ -6924,8 +6855,7 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
 
     if (Fn->getType() == Context.BoundMemberTy) {
       return BuildCallToMemberFunction(Scope, Fn, LParenLoc, ArgExprs,
-                                       RParenLoc, ExecConfig, IsExecConfig,
-                                       AllowRecovery);
+                                       RParenLoc, AllowRecovery);
     }
   }
 
@@ -6941,11 +6871,10 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
       OverloadExpr *ovl = find.Expression;
       if (UnresolvedLookupExpr *ULE = dyn_cast<UnresolvedLookupExpr>(ovl))
         return BuildOverloadedCallExpr(
-            Scope, Fn, ULE, LParenLoc, ArgExprs, RParenLoc, ExecConfig,
+            Scope, Fn, ULE, LParenLoc, ArgExprs, RParenLoc,
             /*AllowTypoCorrection=*/true, find.IsAddressOfOperand);
       return BuildCallToMemberFunction(Scope, Fn, LParenLoc, ArgExprs,
-                                       RParenLoc, ExecConfig, IsExecConfig,
-                                       AllowRecovery);
+                                       RParenLoc, AllowRecovery);
     }
   }
 
@@ -6993,58 +6922,6 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
       return ExprError();
 
     checkDirectCallValidity(*this, Fn, FD, ArgExprs);
-
-    // If this expression is a call to a builtin function in HIP compilation,
-    // allow a pointer-type argument to default address space to be passed as a
-    // pointer-type parameter to a non-default address space. If Arg is declared
-    // in the default address space and Param is declared in a non-default
-    // address space, perform an implicit address space cast to the parameter
-    // type.
-    if (getLangOpts().HIP && FD && FD->getBuiltinID()) {
-      for (unsigned Idx = 0; Idx < ArgExprs.size() && Idx < FD->param_size();
-          ++Idx) {
-        ParmVarDecl *Param = FD->getParamDecl(Idx);
-        if (!ArgExprs[Idx] || !Param || !Param->getType()->isPointerType() ||
-            !ArgExprs[Idx]->getType()->isPointerType())
-          continue;
-
-        auto ParamAS = Param->getType()->getPointeeType().getAddressSpace();
-        auto ArgTy = ArgExprs[Idx]->getType();
-        auto ArgPtTy = ArgTy->getPointeeType();
-        auto ArgAS = ArgPtTy.getAddressSpace();
-
-        // Add address space cast if target address spaces are different
-        bool NeedImplicitASC =
-          ParamAS != LangAS::Default &&       // Pointer params in generic AS don't need special handling.
-          ( ArgAS == LangAS::Default  ||      // We do allow implicit conversion from generic AS
-                                              // or from specific AS which has target AS matching that of Param.
-          getASTContext().getTargetAddressSpace(ArgAS) == getASTContext().getTargetAddressSpace(ParamAS));
-        if (!NeedImplicitASC)
-          continue;
-
-        // First, ensure that the Arg is an RValue.
-        if (ArgExprs[Idx]->isGLValue()) {
-          ExprResult Res = DefaultLvalueConversion(ArgExprs[Idx]);
-          if (Res.isInvalid())
-            return ExprError();
-          ArgExprs[Idx] = Res.get();
-        }
-
-        // Construct a new arg type with address space of Param
-        Qualifiers ArgPtQuals = ArgPtTy.getQualifiers();
-        ArgPtQuals.setAddressSpace(ParamAS);
-        auto NewArgPtTy =
-            Context.getQualifiedType(ArgPtTy.getUnqualifiedType(), ArgPtQuals);
-        auto NewArgTy =
-            Context.getQualifiedType(Context.getPointerType(NewArgPtTy),
-                                     ArgTy.getQualifiers());
-
-        // Finally perform an implicit address space cast
-        ArgExprs[Idx] = ImpCastExprToType(ArgExprs[Idx], NewArgTy,
-                                          CK_AddressSpaceConversion)
-                            .get();
-      }
-    }
   }
 
   if (Context.isDependenceAllowed() &&
@@ -7057,8 +6934,7 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
     return CallExpr::Create(Context, Fn, ArgExprs, Context.DependentTy,
                             VK_PRValue, RParenLoc, CurFPFeatureOverrides());
   }
-  return BuildResolvedCallExpr(Fn, NDecl, LParenLoc, ArgExprs, RParenLoc,
-                               ExecConfig, IsExecConfig);
+  return BuildResolvedCallExpr(Fn, NDecl, LParenLoc, ArgExprs, RParenLoc);
 }
 
 Expr *Sema::BuildBuiltinCallExpr(SourceLocation Loc, Builtin::ID Id,
@@ -7093,8 +6969,8 @@ ExprResult Sema::ActOnConvertVectorExpr(Expr *E, ParsedType ParsedDestTy,
 ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
                                        SourceLocation LParenLoc,
                                        ArrayRef<Expr *> Args,
-                                       SourceLocation RParenLoc, Expr *Config,
-                                       bool IsExecConfig, ADLCallKind UsesADL) {
+                                       SourceLocation RParenLoc,
+                                       ADLCallKind UsesADL) {
   FunctionDecl *FDecl = dyn_cast_or_null<FunctionDecl>(NDecl);
   unsigned BuiltinID = (FDecl ? FDecl->getBuiltinID() : 0);
 
@@ -7214,18 +7090,9 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   const auto *Proto = dyn_cast_or_null<FunctionProtoType>(FuncT);
   unsigned NumParams = Proto ? Proto->getNumParams() : 0;
 
-  CallExpr *TheCall;
-  if (Config) {
-    assert(UsesADL == ADLCallKind::NotADL &&
-           "CUDAKernelCallExpr should not use ADL");
-    TheCall = CUDAKernelCallExpr::Create(Context, Fn, cast<CallExpr>(Config),
-                                         Args, ResultTy, VK_PRValue, RParenLoc,
-                                         CurFPFeatureOverrides(), NumParams);
-  } else {
-    TheCall =
-        CallExpr::Create(Context, Fn, Args, ResultTy, VK_PRValue, RParenLoc,
-                         CurFPFeatureOverrides(), NumParams, UsesADL);
-  }
+  CallExpr *TheCall =
+      CallExpr::Create(Context, Fn, Args, ResultTy, VK_PRValue, RParenLoc,
+                       CurFPFeatureOverrides(), NumParams, UsesADL);
 
   // Bail out early if calling a builtin with custom type checking.
   if (BuiltinID && Context.BuiltinInfo.hasCustomTypechecking(BuiltinID)) {
@@ -7233,27 +7100,6 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     if (!E.isInvalid() && Context.BuiltinInfo.isImmediate(BuiltinID))
       E = CheckForImmediateInvocation(E, FDecl);
     return E;
-  }
-
-  if (getLangOpts().CUDA) {
-    if (Config) {
-      // CUDA: Kernel calls must be to global functions
-      if (FDecl && !FDecl->hasAttr<CUDAGlobalAttr>())
-        return ExprError(Diag(LParenLoc,diag::err_kern_call_not_global_function)
-            << FDecl << Fn->getSourceRange());
-
-      // CUDA: Kernel function must have 'void' return type
-      if (!FuncT->getReturnType()->isVoidType() &&
-          !FuncT->getReturnType()->getAs<AutoType>() &&
-          !FuncT->getReturnType()->isInstantiationDependentType())
-        return ExprError(Diag(LParenLoc, diag::err_kern_type_not_void_return)
-            << Fn->getType() << Fn->getSourceRange());
-    } else {
-      // CUDA: Calls to global functions must be configured
-      if (FDecl && FDecl->hasAttr<CUDAGlobalAttr>())
-        return ExprError(Diag(LParenLoc, diag::err_global_call_not_config)
-            << FDecl << Fn->getSourceRange());
-    }
   }
 
   // Check for a valid return type
@@ -7266,8 +7112,7 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   TheCall->setValueKind(Expr::getValueKindForType(FuncT->getReturnType()));
 
   if (Proto) {
-    if (ConvertArgumentsForCall(TheCall, Fn, FDecl, Proto, Args, RParenLoc,
-                                IsExecConfig))
+    if (ConvertArgumentsForCall(TheCall, Fn, FDecl, Proto, Args, RParenLoc))
       return ExprError();
   } else {
     assert(isa<FunctionNoProtoType>(FuncT) && "Unknown FunctionType!");
@@ -16905,15 +16750,6 @@ ExprResult Sema::BuildVAArgExpr(SourceLocation BuiltinLoc,
   Expr *OrigExpr = E;
   VAArgExpr::VarArgKind VAKind = VAArgExpr::VA_Std;
 
-  // CUDA device global function does not support varargs.
-  if (getLangOpts().CUDA && getLangOpts().CUDAIsDevice) {
-    if (const FunctionDecl *F = dyn_cast<FunctionDecl>(CurContext)) {
-      CUDAFunctionTarget T = CUDA().IdentifyTarget(F);
-      if (T == CUDAFunctionTarget::Global)
-        return ExprError(Diag(E->getBeginLoc(), diag::err_va_arg_in_device));
-    }
-  }
-
   // It might be a __builtin_ms_va_list. (But don't ever mark a va_arg()
   // as Microsoft ABI on an actual Microsoft platform, where
   // __builtin_ms_va_list and __builtin_va_list are the same.)
@@ -18693,9 +18529,6 @@ void Sema::MarkFunctionReferenced(SourceLocation Loc, FunctionDecl *Func,
        Func->getMemberSpecializationInfo()))
     checkSpecializationReachability(Loc, Func);
 
-  if (getLangOpts().CUDA)
-    CUDA().CheckCall(Loc, Func);
-
   // If we need a definition, try to create one.
   if (NeedDefinition && !Func->getBody()) {
     runWithSufficientStackSpace(Loc, [&] {
@@ -18839,13 +18672,6 @@ void Sema::MarkFunctionReferenced(SourceLocation Loc, FunctionDecl *Func,
   if (FPT && isUnresolvedExceptionSpec(FPT->getExceptionSpecType()))
     ResolveExceptionSpec(Loc, FPT);
 
-  // A callee could be called by a host function then by a device function.
-  // If we only try recording once, we will miss recording the use on device
-  // side. Therefore keep trying until it is recorded.
-  if (LangOpts.OffloadImplicitHostDeviceTemplates && LangOpts.CUDAIsDevice &&
-      !getASTContext().CUDAImplicitHostDeviceFunUsedByDevice.count(Func))
-    CUDA().RecordImplicitHostDeviceFuncUsedByDevice(Func);
-
   // If this is the first "real" use, act on that.
   if (OdrUse == OdrUseContext::Used && !Func->isUsed(/*CheckUsedAttr=*/false)) {
     // Keep track of used but undefined functions.
@@ -18914,57 +18740,6 @@ MarkVarDeclODRUsed(ValueDecl *V, SourceLocation Loc, Sema &SemaRef,
                              /*EllipsisLoc*/ SourceLocation(),
                              /*BuildAndDiagnose*/ true, CaptureType,
                              DeclRefType, FunctionScopeIndexToStopAt);
-
-  if (SemaRef.LangOpts.CUDA && Var->hasGlobalStorage()) {
-    auto *FD = dyn_cast_or_null<FunctionDecl>(SemaRef.CurContext);
-    auto VarTarget = SemaRef.CUDA().IdentifyTarget(Var);
-    auto UserTarget = SemaRef.CUDA().IdentifyTarget(FD);
-    if (VarTarget == SemaCUDA::CVT_Host &&
-        (UserTarget == CUDAFunctionTarget::Device ||
-         UserTarget == CUDAFunctionTarget::HostDevice ||
-         UserTarget == CUDAFunctionTarget::Global)) {
-      // Diagnose ODR-use of host global variables in device functions.
-      // Reference of device global variables in host functions is allowed
-      // through shadow variables therefore it is not diagnosed.
-      if (SemaRef.LangOpts.CUDAIsDevice && !SemaRef.LangOpts.HIPStdPar) {
-        SemaRef.targetDiag(Loc, diag::err_ref_bad_target)
-            << /*host*/ 2 << /*variable*/ 1 << Var << UserTarget;
-        SemaRef.targetDiag(Var->getLocation(),
-                           Var->getType().isConstQualified()
-                               ? diag::note_cuda_const_var_unpromoted
-                               : diag::note_cuda_host_var);
-      }
-    } else if ((VarTarget == SemaCUDA::CVT_Device ||
-                // Also capture __device__ const variables, which are classified
-                // as CVT_Both due to an implicit CUDAConstantAttr. We check for
-                // an explicit CUDADeviceAttr to distinguish them from plain
-                // const variables (no __device__), which also get CVT_Both but
-                // only have an implicit CUDADeviceAttr.
-                (VarTarget == SemaCUDA::CVT_Both &&
-                 Var->hasAttr<CUDADeviceAttr>() &&
-                 !Var->getAttr<CUDADeviceAttr>()->isImplicit())) &&
-               !Var->hasAttr<CUDASharedAttr>() &&
-               (UserTarget == CUDAFunctionTarget::Host ||
-                UserTarget == CUDAFunctionTarget::HostDevice)) {
-      // Record a CUDA/HIP device side variable if it is ODR-used
-      // by host code. This is done conservatively, when the variable is
-      // referenced in any of the following contexts:
-      //   - a non-function context
-      //   - a host function
-      //   - a host device function
-      // This makes the ODR-use of the device side variable by host code to
-      // be visible in the device compilation for the compiler to be able to
-      // emit template variables instantiated by host code only and to
-      // externalize the static device side variable ODR-used by host code.
-      if (!Var->hasExternalStorage())
-        SemaRef.getASTContext().CUDADeviceVarODRUsedByHost.insert(Var);
-      else if (SemaRef.LangOpts.GPURelocatableDeviceCode &&
-               (!FD || (!FD->getDescribedFunctionTemplate() &&
-                        SemaRef.getASTContext().GetGVALinkageForFunction(FD) ==
-                            GVA_StrongExternal)))
-        SemaRef.getASTContext().CUDAExternalDeviceDeclODRUsedByHost.insert(Var);
-    }
-  }
 
   V->markUsed(SemaRef.Context);
 }
@@ -19937,29 +19712,11 @@ static ExprResult rebuildPotentialResultsAsNonOdrUsed(Sema &S, Expr *E,
     return false;
   };
 
-  // Check whether this expression may be odr-used in CUDA/HIP.
-  auto MaybeCUDAODRUsed = [&]() -> bool {
-    if (!S.LangOpts.CUDA)
-      return false;
-    LambdaScopeInfo *LSI = S.getCurLambda();
-    if (!LSI)
-      return false;
-    auto *DRE = dyn_cast<DeclRefExpr>(E);
-    if (!DRE)
-      return false;
-    auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
-    if (!VD)
-      return false;
-    return LSI->CUDAPotentialODRUsedVars.count(VD);
-  };
-
   // Mark that this expression does not constitute an odr-use.
   auto MarkNotOdrUsed = [&] {
-    if (!MaybeCUDAODRUsed()) {
-      S.MaybeODRUseExprs.remove(E);
-      if (LambdaScopeInfo *LSI = S.getCurLambda())
-        LSI->markVariableExprAsNonODRUsed(E);
-    }
+    S.MaybeODRUseExprs.remove(E);
+    if (LambdaScopeInfo *LSI = S.getCurLambda())
+      LSI->markVariableExprAsNonODRUsed(E);
   };
 
   // C++2a [basic.def.odr]p2:
