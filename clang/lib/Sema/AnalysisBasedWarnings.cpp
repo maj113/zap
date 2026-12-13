@@ -54,7 +54,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Debug.h"
 #include <algorithm>
-#include <deque>
 #include <iterator>
 #include <optional>
 

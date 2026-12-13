@@ -6363,7 +6363,7 @@ NamedDecl *Sema::FindInstantiatedDecl(SourceLocation Loc, NamedDecl *D,
 }
 
 void Sema::PerformPendingInstantiations(bool LocalOnly, bool AtEndOfTU) {
-  std::deque<PendingImplicitInstantiation> DelayedImplicitInstantiations;
+  PendingInstantiationQueue DelayedImplicitInstantiations;
   while (!PendingLocalImplicitInstantiations.empty() ||
          (!LocalOnly && !PendingInstantiations.empty())) {
     PendingImplicitInstantiation Inst;
