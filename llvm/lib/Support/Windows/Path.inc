@@ -1596,6 +1596,42 @@ std::error_code openFile(const Twine &Name, int &ResultFD,
   return nativeFileToFd(std::move(Result), ResultFD, Flags);
 }
 
+std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
+                                   OpenFlags Flags, bool &DeleteOnClose) {
+  sandbox::violationIfEnabled();
+
+  ResultFD = -1;
+  DeleteOnClose = false;
+  Expected<file_t> Result =
+      openNativeFile(Name, CD_CreateAlways, FA_Write, Flags | OF_Delete);
+  if (!Result)
+    return errorToErrorCode(Result.takeError());
+  HANDLE H = Result->get();
+  if (::GetFileType(H) == FILE_TYPE_DISK) {
+    FILE_DISPOSITION_INFO Disposition = {TRUE};
+    if (!::SetFileInformationByHandle(H, FileDispositionInfo, &Disposition,
+                                      sizeof(Disposition))) {
+      // Remove what CREATE_ALWAYS made: delete through a second handle once
+      // this one is closed.
+      std::error_code EC = mapWindowsError(::GetLastError());
+      ::CloseHandle(H);
+      (void)remove(Name);
+      return EC;
+    }
+    DeleteOnClose = true;
+  }
+  return nativeFileToFd(std::move(Result), ResultFD, Flags);
+}
+
+std::error_code keepOnClose(int FD) {
+  FILE_DISPOSITION_INFO Disposition = {FALSE};
+  if (!::SetFileInformationByHandle(
+          reinterpret_cast<HANDLE>(::_get_osfhandle(FD)), FileDispositionInfo,
+          &Disposition, sizeof(Disposition)))
+    return mapWindowsError(::GetLastError());
+  return std::error_code();
+}
+
 static std::error_code directoryRealPath(const Twine &Name,
                                          SmallVectorImpl<char> &RealPath) {
   file_t File;

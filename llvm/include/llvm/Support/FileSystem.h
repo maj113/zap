@@ -1113,6 +1113,21 @@ openFileForWrite(const Twine &Name, int &ResultFD,
   return openFile(Name, ResultFD, Disp, FA_Write, Flags, Mode);
 }
 
+#ifdef _WIN32
+/// Opens \a Name for writing, created or truncated, as the output itself
+/// rather than a temporary file renamed into place. A file on disk is marked
+/// for deletion when its last handle closes, so a discard, a crash or a kill
+/// leaves no partial output; keepOnClose() clears the mark before the close.
+/// \a DeleteOnClose tells whether the mark is set (false for a device such as
+/// NUL). Fails, leaving no file behind, if the file system can't mark it.
+LLVM_ABI std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
+                                            OpenFlags Flags,
+                                            bool &DeleteOnClose);
+
+/// Keeps the file of \a FD, opened by openOutputForWrite, when it closes.
+LLVM_ABI std::error_code keepOnClose(int FD);
+#endif
+
 /// @brief Opens the file with the given name in a write-only or read-write
 /// mode, returning its open file descriptor. If the file does not exist, it
 /// is created.
