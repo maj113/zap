@@ -2011,8 +2011,7 @@ public:
 //
 //===----------------------------------------------------------------------===//
 
-// FIXME: size expression and attribute locations (or keyword if we
-// ever fully support altivec syntax).
+// FIXME: size expression and attribute locations.
 struct VectorTypeLocInfo {
   SourceLocation NameLoc;
 };
@@ -2037,8 +2036,7 @@ public:
   QualType getInnerType() const { return this->getTypePtr()->getElementType(); }
 };
 
-// FIXME: size expression and attribute locations (or keyword if we
-// ever fully support altivec syntax).
+// FIXME: size expression and attribute locations.
 class DependentVectorTypeLoc
     : public ConcreteTypeLoc<UnqualTypeLoc, DependentVectorTypeLoc,
                              DependentVectorType, VectorTypeLocInfo> {

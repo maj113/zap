@@ -2121,7 +2121,7 @@ protected:
     unsigned : NumTypeBits;
 
     /// The kind of vector, either a generic vector type or some
-    /// target-specific vector type such as for AltiVec or Neon.
+    /// target-specific vector type such as for Neon.
     LLVM_PREFERRED_TYPE(VectorKind)
     unsigned VecKind : 6;
     /// The number of elements in the vector.
@@ -4122,15 +4122,6 @@ enum class VectorKind {
   /// not a target-specific vector type
   Generic,
 
-  /// is AltiVec vector
-  AltiVecVector,
-
-  /// is AltiVec 'vector Pixel'
-  AltiVecPixel,
-
-  /// is AltiVec 'vector bool ...'
-  AltiVecBool,
-
   /// is ARM Neon vector
   Neon,
 
@@ -4146,7 +4137,7 @@ enum class VectorKind {
 
 /// Represents a GCC generic vector type. This type is created using
 /// __attribute__((vector_size(n)), where "n" specifies the vector size in
-/// bytes; or from an Altivec __vector or vector declaration.
+/// bytes.
 /// Since the constructor takes the number of vector elements, the
 /// client is responsible for converting the size into the number of elements.
 class VectorType : public Type, public llvm::FoldingSetNode {

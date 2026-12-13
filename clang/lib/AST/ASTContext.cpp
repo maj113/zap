@@ -10252,16 +10252,11 @@ bool ASTContext::areCompatibleVectorTypes(QualType FirstVec,
   if (hasSameUnqualifiedType(FirstVec, SecondVec))
     return true;
 
-  // Treat Neon vector types and most AltiVec vector types as if they are the
-  // equivalent GCC vector types.
+  // Treat Neon vector types as if they are the equivalent GCC vector types.
   const auto *First = FirstVec->castAs<VectorType>();
   const auto *Second = SecondVec->castAs<VectorType>();
   if (First->getNumElements() == Second->getNumElements() &&
       hasSameType(First->getElementType(), Second->getElementType()) &&
-      First->getVectorKind() != VectorKind::AltiVecPixel &&
-      First->getVectorKind() != VectorKind::AltiVecBool &&
-      Second->getVectorKind() != VectorKind::AltiVecPixel &&
-      Second->getVectorKind() != VectorKind::AltiVecBool &&
       First->getVectorKind() != VectorKind::SveFixedLengthData &&
       First->getVectorKind() != VectorKind::SveFixedLengthPredicate &&
       Second->getVectorKind() != VectorKind::SveFixedLengthData &&
@@ -12228,7 +12223,6 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
                                              RequiresICE, false);
     assert(!RequiresICE && "Can't require vector ICE");
 
-    // TODO: No way to make AltiVec vectors in builtins yet.
     Type = Context.getVectorType(ElementType, NumElements, VectorKind::Generic);
     break;
   }

@@ -3377,7 +3377,7 @@ void Parser::ParseDeclarationSpecifiers(
       continue;
 
     case tok::annot_cxxscope: {
-      if (DS.hasTypeSpecifier() || DS.isTypeAltiVecVector())
+      if (DS.hasTypeSpecifier())
         goto DoneWithDeclSpec;
 
       CXXScopeSpec SS;
@@ -3630,15 +3630,6 @@ void Parser::ParseDeclarationSpecifiers(
         if (!Tok.is(tok::identifier))
           continue;
       }
-
-      // Check for need to substitute AltiVec keyword tokens.
-      if (TryAltiVecToken(DS, Loc, PrevSpec, DiagID, isInvalid))
-        break;
-
-      // [AltiVec] 2.2: [If the 'vector' specifier is used] The syntax does not
-      //                allow the use of a typedef name as a type specifier.
-      if (DS.isTypeAltiVecVector())
-        goto DoneWithDeclSpec;
 
       // If we're in a context where the identifier could be a class name,
       // check whether this is a constructor declaration.
@@ -4208,15 +4199,6 @@ void Parser::ParseDeclarationSpecifiers(
     case tok::kw__Decimal128:
       isInvalid = DS.SetTypeSpecType(DeclSpec::TST_decimal128, Loc, PrevSpec,
                                      DiagID, Policy);
-      break;
-    case tok::kw___vector:
-      isInvalid = DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID, Policy);
-      break;
-    case tok::kw___pixel:
-      isInvalid = DS.SetTypeAltiVecPixel(true, Loc, PrevSpec, DiagID, Policy);
-      break;
-    case tok::kw___bool:
-      isInvalid = DS.SetTypeAltiVecBool(true, Loc, PrevSpec, DiagID, Policy);
       break;
     case tok::kw___unknown_anytype:
       isInvalid = DS.SetTypeSpecType(TST_unknown_anytype, Loc,
@@ -5254,7 +5236,6 @@ bool Parser::isKnownToBeTypeSpecifier(const Token &Tok) const {
   case tok::kw__Decimal32:
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
-  case tok::kw___vector:
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5281,9 +5262,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   default: return false;
 
   case tok::identifier:   // foo::bar
-    if (TryAltiVecVectorToken())
-      return true;
-    [[fallthrough]];
   case tok::kw_typename:  // typename T::type
     // Annotate typenames and C++ scope specifiers.  If we get one, just
     // recurse to handle whatever we get.
@@ -5340,7 +5318,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Decimal32:
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
-  case tok::kw___vector:
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5437,9 +5414,6 @@ bool Parser::isDeclarationSpecifier(
   default: return false;
 
   case tok::identifier:   // foo::bar
-    if (TryAltiVecVectorToken())
-      return true;
-    [[fallthrough]];
   case tok::kw_decltype: // decltype(T())::type
   case tok::kw_typename: // typename T::type
     // Annotate typenames and C++ scope specifiers.  If we get one, just
@@ -5517,7 +5491,6 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw__Decimal32:
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
-  case tok::kw___vector:
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -6955,7 +6928,6 @@ bool Parser::ParseRefQualifier(bool &RefQualifierIsLValueRef,
 bool Parser::isFunctionDeclaratorIdentifierList() {
   return !getLangOpts().requiresStrictPrototypes()
          && Tok.is(tok::identifier)
-         && !TryAltiVecVectorToken()
          // K&R identifier lists can't have typedefs as identifiers, per C99
          // 6.7.5.3p11.
          && (TryAnnotateTypeOrScopeToken() || !Tok.is(tok::annot_typename))
@@ -7623,88 +7595,6 @@ void Parser::ParseAtomicSpecifier(DeclSpec &DS) {
                          DiagID, Result.get(),
                          Actions.getASTContext().getPrintingPolicy()))
     Diag(StartLoc, DiagID) << PrevSpec;
-}
-
-bool Parser::TryAltiVecVectorTokenOutOfLine() {
-  Token Next = NextToken();
-  switch (Next.getKind()) {
-  default: return false;
-  case tok::kw_short:
-  case tok::kw_long:
-  case tok::kw_signed:
-  case tok::kw_unsigned:
-  case tok::kw_void:
-  case tok::kw_char:
-  case tok::kw_int:
-  case tok::kw_float:
-  case tok::kw_double:
-  case tok::kw_bool:
-  case tok::kw__Bool:
-  case tok::kw___bool:
-  case tok::kw___pixel:
-    Tok.setKind(tok::kw___vector);
-    return true;
-  case tok::identifier:
-    if (Next.getIdentifierInfo() == Ident_pixel) {
-      Tok.setKind(tok::kw___vector);
-      return true;
-    }
-    if (Next.getIdentifierInfo() == Ident_bool ||
-        Next.getIdentifierInfo() == Ident_Bool) {
-      Tok.setKind(tok::kw___vector);
-      return true;
-    }
-    return false;
-  }
-}
-
-bool Parser::TryAltiVecTokenOutOfLine(DeclSpec &DS, SourceLocation Loc,
-                                      const char *&PrevSpec, unsigned &DiagID,
-                                      bool &isInvalid) {
-  const PrintingPolicy &Policy = Actions.getASTContext().getPrintingPolicy();
-  if (Tok.getIdentifierInfo() == Ident_vector) {
-    Token Next = NextToken();
-    switch (Next.getKind()) {
-    case tok::kw_short:
-    case tok::kw_long:
-    case tok::kw_signed:
-    case tok::kw_unsigned:
-    case tok::kw_void:
-    case tok::kw_char:
-    case tok::kw_int:
-    case tok::kw_float:
-    case tok::kw_double:
-    case tok::kw_bool:
-    case tok::kw__Bool:
-    case tok::kw___bool:
-    case tok::kw___pixel:
-      isInvalid = DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID, Policy);
-      return true;
-    case tok::identifier:
-      if (Next.getIdentifierInfo() == Ident_pixel) {
-        isInvalid = DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID,Policy);
-        return true;
-      }
-      if (Next.getIdentifierInfo() == Ident_bool ||
-          Next.getIdentifierInfo() == Ident_Bool) {
-        isInvalid =
-            DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID, Policy);
-        return true;
-      }
-      break;
-    default:
-      break;
-    }
-  } else if ((Tok.getIdentifierInfo() == Ident_pixel) &&
-             DS.isTypeAltiVecVector()) {
-    isInvalid = DS.SetTypeAltiVecPixel(true, Loc, PrevSpec, DiagID, Policy);
-    return true;
-  } else if ((Tok.getIdentifierInfo() == Ident_bool) &&
-             DS.isTypeAltiVecVector()) {
-    isInvalid = DS.SetTypeAltiVecBool(true, Loc, PrevSpec, DiagID, Policy);
-    return true;
-  }
-  return false;
 }
 
 TypeResult Parser::ParseTypeFromString(StringRef TypeStr, StringRef Context,

@@ -2052,7 +2052,7 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
     }
 
   // We can perform the conversion between vector types in the following cases:
-  // 1)vector types are equivalent AltiVec and GCC vector types
+  // 1)vector types are equivalent target-specific and GCC vector types
   // 2)lax vector conversions are permitted and the vector types are of the
   //   same size
   if (ToType->isVectorType() && FromType->isVectorType()) {

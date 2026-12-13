@@ -1952,15 +1952,6 @@ void TextNodeDumper::VisitVectorType(const VectorType *T) {
   switch (T->getVectorKind()) {
   case VectorKind::Generic:
     break;
-  case VectorKind::AltiVecVector:
-    OS << " altivec";
-    break;
-  case VectorKind::AltiVecPixel:
-    OS << " altivec pixel";
-    break;
-  case VectorKind::AltiVecBool:
-    OS << " altivec bool";
-    break;
   case VectorKind::Neon:
     OS << " neon";
     break;

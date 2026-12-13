@@ -463,18 +463,6 @@ void Parser::Initialize() {
   Ident_override = nullptr;
   Ident_GNU_final = nullptr;
 
-  Ident_vector = nullptr;
-  Ident_bool = nullptr;
-  Ident_Bool = nullptr;
-  Ident_pixel = nullptr;
-  if (getLangOpts().AltiVec || getLangOpts().ZVector) {
-    Ident_vector = &PP.getIdentifierTable().get("vector");
-    Ident_bool = &PP.getIdentifierTable().get("bool");
-    Ident_Bool = &PP.getIdentifierTable().get("_Bool");
-  }
-  if (getLangOpts().AltiVec)
-    Ident_pixel = &PP.getIdentifierTable().get("pixel");
-
   Ident_introduced = nullptr;
   Ident_deprecated = nullptr;
   Ident_obsoleted = nullptr;
@@ -1547,11 +1535,6 @@ Parser::TryAnnotateName(CorrectionCandidateCallback *CCC,
     break;
 
   case NameClassificationKind::Type: {
-    if (TryAltiVecVectorToken())
-      // vector has been found as a type id when altivec is enabled but
-      // this is followed by a declaration specifier so this is really the
-      // altivec vector token.  Leave it unannotated.
-      break;
     SourceLocation BeginLoc = NameLoc;
     if (SS.isNotEmpty())
       BeginLoc = SS.getBeginLoc();
@@ -1575,11 +1558,6 @@ Parser::TryAnnotateName(CorrectionCandidateCallback *CCC,
     return AnnotatedNameKind::Success;
 
   case NameClassificationKind::NonType:
-    if (TryAltiVecVectorToken())
-      // vector has been found as a non-type id when altivec is enabled but
-      // this is followed by a declaration specifier so this is really the
-      // altivec vector token.  Leave it unannotated.
-      break;
     Tok.setKind(tok::annot_non_type);
     setNonTypeAnnotation(Tok, Classification.getNonTypeDecl());
     Tok.setLocation(NameLoc);
