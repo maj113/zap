@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
@@ -36,8 +35,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "machine-combiner"
-
-STATISTIC(NumInstCombined, "Number of machineinst combined");
 
 static cl::opt<unsigned>
 inc_threshold("machine-combiner-inc-threshold", cl::Hidden,
@@ -517,8 +514,6 @@ insertDeleteInstructions(MachineBasicBlock *MBB, MachineInstr &MI,
       TraceEnsemble->updateDepth(MBB, *InstrPtr, RegUnits);
   else
     TraceEnsemble->invalidate(MBB);
-
-  NumInstCombined++;
 }
 
 /// Substitute a slow code sequence with a faster one by

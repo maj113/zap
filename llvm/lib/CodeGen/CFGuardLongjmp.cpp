@@ -14,7 +14,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -29,9 +28,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "cfguard-longjmp"
-
-STATISTIC(CFGuardLongjmpTargets,
-          "Number of Control Flow Guard longjmp targets");
 
 namespace {
 
@@ -122,7 +118,6 @@ static bool runCFGuardLongjmpOnMachineFunction(MachineFunction &MF) {
 
     Setjmp->setPostInstrSymbol(MF, SjSymbol);
     MF.addLongjmpTarget(SjSymbol);
-    CFGuardLongjmpTargets++;
   }
 
   return true;

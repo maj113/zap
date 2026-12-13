@@ -22,7 +22,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -68,10 +67,6 @@ using namespace llvm;
 #define DEBUG_TYPE "prolog-epilog"
 
 using MBBVector = SmallVector<MachineBasicBlock *, 4>;
-
-STATISTIC(NumLeafFuncWithSpills, "Number of leaf functions with CSRs");
-STATISTIC(NumFuncSeen, "Number of functions seen in PEI");
-
 
 namespace {
 
@@ -154,9 +149,6 @@ MachineFunctionPass *llvm::createPrologEpilogInserterPass() {
   return new PEILegacy();
 }
 
-STATISTIC(NumBytesStackSpace,
-          "Number of bytes used for stack in all functions");
-
 void PEILegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
   AU.addRequired<MachineOptimizationRemarkEmitterPass>();
@@ -208,7 +200,6 @@ static void stashEntryDbgValues(MachineBasicBlock &MBB,
 }
 
 bool PEIImpl::run(MachineFunction &MF) {
-  NumFuncSeen++;
   const Function &F = MF.getFunction();
   const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
   const TargetFrameLowering *TFI = MF.getSubtarget().getFrameLowering();
@@ -678,9 +669,6 @@ void PEIImpl::spillCalleeSavedRegs(MachineFunction &MF) {
     }
 
     if (!CSI.empty()) {
-      if (!MFI.hasCalls())
-        NumLeafFuncWithSpills++;
-
       for (MachineBasicBlock *SaveBlock : SaveBlocks)
         insertCSRSaves(*SaveBlock, CSI);
 
@@ -1146,7 +1134,6 @@ void PEIImpl::calculateFrameObjectOffsets(MachineFunction &MF) {
   // Update frame info to pretend that this is part of the stack...
   int64_t StackSize = Offset - LocalAreaOffset;
   MFI.setStackSize(StackSize);
-  NumBytesStackSpace += StackSize;
 }
 
 /// insertPrologEpilogCode - Scan the function for modified callee saved

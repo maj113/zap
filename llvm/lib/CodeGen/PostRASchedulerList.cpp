@@ -17,7 +17,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/AntiDepBreaker.h"
 #include "llvm/CodeGen/LatencyPriorityQueue.h"
@@ -43,10 +42,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "post-RA-sched"
-
-STATISTIC(NumNoops, "Number of noops inserted");
-STATISTIC(NumStalls, "Number of pipeline stalls");
-STATISTIC(NumFixedAnti, "Number of fixed anti-dependencies");
 
 // Post-RA scheduling is enabled with
 // TargetSubtargetInfo.enablePostRAScheduler(). This flag can be used to
@@ -405,8 +400,6 @@ void SchedulePostRATDList::schedule() {
       // edges based on the next live range of the register.
       ScheduleDAG::clearDAG();
       buildSchedGraph(AA);
-
-      NumFixedAnti += Broken;
     }
   }
 
@@ -514,7 +507,6 @@ void SchedulePostRATDList::emitNoop(unsigned CurCycle) {
   LLVM_DEBUG(dbgs() << "*** Emitting noop in cycle " << CurCycle << '\n');
   HazardRec->EmitNoop();
   Sequence.push_back(nullptr);   // NULL here means noop
-  ++NumNoops;
 }
 
 /// ListScheduleTopDown - The main loop of list scheduling for top-down
@@ -643,7 +635,6 @@ void SchedulePostRATDList::ListScheduleTopDown() {
         // just advance the current cycle and try again.
         LLVM_DEBUG(dbgs() << "*** Stall in cycle " << CurCycle << '\n');
         HazardRec->AdvanceCycle();
-        ++NumStalls;
       } else {
         // Otherwise, we have no instructions to issue and we have instructions
         // that will fault if we don't do this right.  This is the case for

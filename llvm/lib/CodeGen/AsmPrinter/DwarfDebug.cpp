@@ -17,7 +17,6 @@
 #include "DwarfExpression.h"
 #include "DwarfUnit.h"
 #include "llvm/ADT/APInt.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/CodeGen/AsmPrinter.h"
@@ -63,8 +62,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "dwarfdebug"
-
-STATISTIC(NumCSParams, "Number of dbg call site params created");
 
 static cl::opt<bool> UseDwarfRangesBaseAddressSpecifier(
     "use-dwarf-ranges-base-address-specifier", cl::Hidden,
@@ -611,7 +608,6 @@ static void finishCallSiteParams(ValT Val, const DIExpression *Expr,
     DbgValueLoc DbgLocVal(CombinedExpr, DbgValueLocEntry(Val));
     DbgCallSiteParam CSParm(Param.ParamReg, DbgLocVal);
     Params.push_back(CSParm);
-    ++NumCSParams;
   }
 }
 

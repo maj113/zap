@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/SlotIndexes.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/InitializePasses.h"
@@ -29,10 +28,6 @@ SlotIndexes::~SlotIndexes() {
 
 INITIALIZE_PASS(SlotIndexesWrapperPass, DEBUG_TYPE, "Slot index numbering",
                 false, false)
-
-STATISTIC(NumLocalRenum,  "Number of local renumberings");
-STATISTIC(NumDeadEntriesErased,
-          "Number of index list entries erased for deleted instructions");
 
 void SlotIndexesWrapperPass::getAnalysisUsage(AnalysisUsage &au) const {
   au.setPreservesAll();
@@ -229,8 +224,6 @@ void SlotIndexes::renumberIndexes(IndexList::iterator curItr) {
   if (index - BeginIndex >
       (getLastIndex().getIndex() - getZeroIndex().getIndex()) / 5)
     packIndexes();
-
-  ++NumLocalRenum;
 }
 
 // Repair indexes after adding and removing instructions.
@@ -346,7 +339,6 @@ unsigned SlotIndexes::compactIndexes() {
   for (IndexListEntry *Entry : Erased)
     Entry->setErased();
 
-  NumDeadEntriesErased += Erased.size();
   return Erased.size();
 }
 

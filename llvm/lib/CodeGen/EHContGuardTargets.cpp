@@ -15,7 +15,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -26,8 +25,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "ehcontguard-catchret"
-
-STATISTIC(EHContGuardTargetsFound, "Number of EHCont Guard targets");
 
 static bool runEHContGuardTargets(MachineFunction &MF) {
   // Skip modules for which the ehcontguard flag is not set.
@@ -43,7 +40,6 @@ static bool runEHContGuardTargets(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     if (MBB.isEHContTarget()) {
       MF.addEHContTarget(MBB.getEHContSymbol());
-      EHContGuardTargetsFound++;
       Result = true;
     }
   }

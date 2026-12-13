@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -27,9 +26,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "opt-phis"
-
-STATISTIC(NumPHICycles, "Number of PHI cycles replaced");
-STATISTIC(NumDeadPHICycles, "Number of dead PHI cycles");
 
 namespace {
 
@@ -184,7 +180,6 @@ bool OptimizePHIs::OptimizeBB(MachineBasicBlock &MBB) {
       MRI->replaceRegWith(OldReg, SingleValReg);
       MI->eraseFromParent();
 
-      ++NumPHICycles;
       Changed = true;
       continue;
     }
@@ -197,7 +192,6 @@ bool OptimizePHIs::OptimizeBB(MachineBasicBlock &MBB) {
           ++MII;
         PhiMI->eraseFromParent();
       }
-      ++NumDeadPHICycles;
       Changed = true;
     }
   }

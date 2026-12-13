@@ -9,7 +9,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -26,9 +25,6 @@
 #define DEBUG_TYPE "removeredundantdebugvalues"
 
 using namespace llvm;
-
-STATISTIC(NumRemovedBackward, "Number of DBG_VALUEs removed (backward scan)");
-STATISTIC(NumRemovedForward, "Number of DBG_VALUEs removed (forward scan)");
 
 namespace {
 
@@ -134,7 +130,6 @@ static bool reduceDbgValsForwardScan(MachineBasicBlock &MBB) {
   for (auto &Instr : DbgValsToBeRemoved) {
     LLVM_DEBUG(dbgs() << "removing "; Instr->dump());
     Instr->eraseFromParent();
-    ++NumRemovedForward;
   }
 
   return !DbgValsToBeRemoved.empty();
@@ -189,7 +184,6 @@ static bool reduceDbgValsBackwardScan(MachineBasicBlock &MBB) {
   for (auto &Instr : DbgValsToBeRemoved) {
     LLVM_DEBUG(dbgs() << "removing "; Instr->dump());
     Instr->eraseFromParent();
-    ++NumRemovedBackward;
   }
 
   return !DbgValsToBeRemoved.empty();

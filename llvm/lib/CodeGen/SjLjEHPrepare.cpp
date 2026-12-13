@@ -15,7 +15,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
@@ -32,9 +31,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "sjlj-eh-prepare"
-
-STATISTIC(NumInvokes, "Number of invokes replaced");
-STATISTIC(NumSpilled, "Number of registers live across unwind edges");
 
 namespace {
 class SjLjEHPrepareImpl {
@@ -334,7 +330,6 @@ void SjLjEHPrepareImpl::lowerAcrossUnwindEdges(Function &F,
       // in the unwind blocks. We should be more selective.
       if (NeedsSpill) {
         DemoteRegToStack(Inst, true);
-        ++NumSpilled;
       }
     }
   }
@@ -387,8 +382,6 @@ bool SjLjEHPrepareImpl::setupEntryBlockAndCallSites(Function &F) {
 
   if (Invokes.empty())
     return false;
-
-  NumInvokes += Invokes.size();
 
   lowerIncomingArguments(F);
   lowerAcrossUnwindEdges(F, Invokes);

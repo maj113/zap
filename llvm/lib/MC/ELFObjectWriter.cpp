@@ -14,7 +14,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
@@ -58,26 +57,6 @@ using namespace llvm;
 #define DEBUG_TYPE "elf-object-writer"
 
 namespace {
-namespace stats {
-
-STATISTIC(ELFHeaderBytes, "Total size of ELF headers");
-STATISTIC(SectionHeaderBytes, "Total size of section headers table");
-STATISTIC(AllocTextBytes, "Total size of SHF_ALLOC text sections");
-STATISTIC(AllocROBytes, "Total size of SHF_ALLOC readonly sections");
-STATISTIC(AllocRWBytes, "Total size of SHF_ALLOC read-write sections");
-STATISTIC(StrtabBytes, "Total size of SHT_STRTAB sections");
-STATISTIC(SymtabBytes, "Total size of SHT_SYMTAB sections");
-STATISTIC(RelocationBytes, "Total size of relocation sections");
-STATISTIC(DynsymBytes, "Total size of SHT_DYNSYM sections");
-STATISTIC(
-    DebugBytes,
-    "Total size of debug info sections (not including those written to .dwo)");
-STATISTIC(UnwindBytes, "Total size of unwind sections");
-STATISTIC(OtherBytes, "Total size of uncategorized sections");
-STATISTIC(DwoBytes, "Total size of sections written to .dwo file");
-
-} // namespace stats
-
 struct ELFWriter;
 
 bool isDwoSection(const MCSectionELF &Sec) {
@@ -892,7 +871,6 @@ void ELFWriter::writeSectionHeader(uint32_t GroupSymbolIndex, uint64_t Offset,
 }
 
 void ELFWriter::writeSectionHeaders() {
-  uint64_t Start = W.OS.tell();
   const unsigned NumSections = SectionTable.size();
 
   // Null section first.
@@ -916,50 +894,8 @@ void ELFWriter::writeSectionHeaders() {
     else
       Size = Offsets.second - Offsets.first;
 
-    auto SectionHasFlag = [&](uint64_t Flag) -> bool {
-      return Section->getFlags() & Flag;
-    };
-
-    if (Mode == DwoOnly) {
-      stats::DwoBytes += Size;
-    } else if (Section->getName().starts_with(".debug")) {
-      stats::DebugBytes += Size;
-    } else if (Section->getName().starts_with(".eh_frame")) {
-      stats::UnwindBytes += Size;
-    } else if (SectionHasFlag(ELF::SHF_ALLOC)) {
-      if (SectionHasFlag(ELF::SHF_EXECINSTR)) {
-        stats::AllocTextBytes += Size;
-      } else if (SectionHasFlag(ELF::SHF_WRITE)) {
-        stats::AllocRWBytes += Size;
-      } else {
-        stats::AllocROBytes += Size;
-      }
-    } else {
-      switch (Section->getType()) {
-      case ELF::SHT_STRTAB:
-        stats::StrtabBytes += Size;
-        break;
-      case ELF::SHT_SYMTAB:
-        stats::SymtabBytes += Size;
-        break;
-      case ELF::SHT_DYNSYM:
-        stats::DynsymBytes += Size;
-        break;
-      case ELF::SHT_REL:
-      case ELF::SHT_RELA:
-      case ELF::SHT_CREL:
-        stats::RelocationBytes += Size;
-        break;
-      default:
-        stats::OtherBytes += Size;
-        break;
-      }
-    }
-
     writeSectionHeader(GroupSymbolIndex, Offsets.first, Size, *Section);
   }
-
-  stats::SectionHeaderBytes += W.OS.tell() - Start;
 }
 
 uint64_t ELFWriter::writeObject() {
@@ -974,8 +910,6 @@ uint64_t ELFWriter::writeObject() {
 
   // Write out the ELF header ...
   writeHeader();
-
-  stats::ELFHeaderBytes += W.OS.tell() - StartOffset;
 
   // ... then the sections ...
   SmallVector<std::pair<MCSectionELF *, SmallVector<unsigned>>, 0> Groups;

@@ -9,7 +9,6 @@
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/MC/MCAsmBackend.h"
@@ -46,29 +45,6 @@ class MCSubtargetInfo;
 }
 
 #define DEBUG_TYPE "assembler"
-
-namespace {
-namespace stats {
-
-STATISTIC(EmittedFragments, "Number of emitted assembler fragments - total");
-STATISTIC(EmittedRelaxableFragments,
-          "Number of emitted assembler fragments - relaxable");
-STATISTIC(EmittedDataFragments,
-          "Number of emitted assembler fragments - data");
-STATISTIC(EmittedAlignFragments,
-          "Number of emitted assembler fragments - align");
-STATISTIC(EmittedFillFragments,
-          "Number of emitted assembler fragments - fill");
-STATISTIC(EmittedNopsFragments, "Number of emitted assembler fragments - nops");
-STATISTIC(EmittedOrgFragments, "Number of emitted assembler fragments - org");
-STATISTIC(Fixups, "Number of fixups");
-STATISTIC(FixupEvalForRelax, "Number of fixup evaluations for relaxation");
-STATISTIC(ObjectBytes, "Number of emitted object file bytes");
-STATISTIC(RelaxationSteps, "Number of assembler layout and relaxation steps");
-STATISTIC(RelaxedInstructions, "Number of relaxed instructions");
-
-} // end namespace stats
-} // end anonymous namespace
 
 // FIXME FIXME FIXME: There are number of places in this file where we convert
 // what is a 64-bit assembler value used for computation into a value in the
@@ -145,9 +121,6 @@ bool MCAssembler::isThumbFunc(const MCSymbol *Symbol) const {
 bool MCAssembler::evaluateFixup(const MCFragment &F, MCFixup &Fixup,
                                 MCValue &Target, uint64_t &Value,
                                 bool RecordReloc, uint8_t *Data) const {
-  if (RecordReloc)
-    ++stats::Fixups;
-
   // FIXME: This code has some duplication with recordRelocation. We should
   // probably merge the two into a single callback that tries to evaluate a
   // fixup and records a relocation if one is needed.
@@ -433,8 +406,6 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
   uint64_t Start = OS.tell();
   (void) Start;
 
-  ++stats::EmittedFragments;
-
   switch (F.getKind()) {
   case MCFragment::FT_Data:
   case MCFragment::FT_Relaxable:
@@ -445,17 +416,12 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
   case MCFragment::FT_SFrame:
   case MCFragment::FT_CVInlineLines:
   case MCFragment::FT_CVDefRange: {
-    if (F.getKind() == MCFragment::FT_Data)
-      ++stats::EmittedDataFragments;
-    else if (F.getKind() == MCFragment::FT_Relaxable)
-      ++stats::EmittedRelaxableFragments;
     const auto &EF = cast<MCFragment>(F);
     OS << StringRef(EF.getContents().data(), EF.getContents().size());
     OS << StringRef(EF.getVarContents().data(), EF.getVarContents().size());
   } break;
 
   case MCFragment::FT_Align: {
-    ++stats::EmittedAlignFragments;
     OS << StringRef(F.getContents().data(), F.getContents().size());
     assert(F.getAlignFillLen() &&
            "Invalid virtual align in concrete fragment!");
@@ -510,7 +476,6 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
   }
 
   case MCFragment::FT_Fill: {
-    ++stats::EmittedFillFragments;
     const MCFillFragment &FF = cast<MCFillFragment>(F);
     uint64_t V = FF.getValue();
     unsigned VSize = FF.getValueSize();
@@ -544,7 +509,6 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
   }
 
   case MCFragment::FT_Nops: {
-    ++stats::EmittedNopsFragments;
     const MCNopsFragment &NF = cast<MCNopsFragment>(F);
 
     int64_t NumBytes = NF.getNumBytes();
@@ -588,7 +552,6 @@ static void writeFragment(raw_ostream &OS, const MCAssembler &Asm,
   }
 
   case MCFragment::FT_Org: {
-    ++stats::EmittedOrgFragments;
     const MCOrgFragment &OF = cast<MCOrgFragment>(F);
 
     for (uint64_t i = 0, e = FragmentSize; i != e; ++i)
@@ -811,7 +774,7 @@ void MCAssembler::Finish() {
   // anyway, and this avoids wasting time writing large files (e.g. when testing
   // fixup overflow with `.space 0x80000000`).
   if (!getContext().hadError())
-    stats::ObjectBytes += getWriter().writeObject();
+    getWriter().writeObject();
 
   HasLayout = false;
   assert(PendingErrors.empty());
@@ -870,7 +833,6 @@ void MCAssembler::relaxPrefAlign(MCFragment &F) {
 
 bool MCAssembler::fixupNeedsRelaxation(const MCFragment &F,
                                        const MCFixup &Fixup) const {
-  ++stats::FixupEvalForRelax;
   MCValue Target;
   uint64_t Value;
   bool Resolved = evaluateFixup(F, const_cast<MCFixup &>(Fixup), Target, Value,
@@ -895,8 +857,6 @@ void MCAssembler::relaxInstruction(MCFragment &F) {
       break;
   if (!DoRelax)
     return;
-
-  ++stats::RelaxedInstructions;
 
   // TODO Refactor relaxInstruction to accept MCFragment and remove
   // `setInst`.
@@ -1159,7 +1119,6 @@ void MCAssembler::layoutSection(MCSection &Sec) {
 // fragment's offset before processing it, so upstream size changes are
 // immediately visible.
 unsigned MCAssembler::relaxOnce(unsigned FirstStable) {
-  uint64_t MaxIterations = 0;
   PendingErrors.clear();
   unsigned Res = 0;
   for (unsigned I = 0; I != FirstStable; ++I) {
@@ -1190,9 +1149,7 @@ unsigned MCAssembler::relaxOnce(unsigned FirstStable) {
       if (Iters > Sec.curFragList()->Tail->getLayoutOrder())
         break;
     }
-    MaxIterations = std::max(MaxIterations, Iters);
   }
-  stats::RelaxationSteps += MaxIterations;
   Stretch = 0;
   // The subsequent relaxOnce call only needs to visit Sections [0,Res) if no
   // change occurred.

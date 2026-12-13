@@ -12,7 +12,6 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveDebugVariables.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervalUnion.h"
@@ -52,11 +51,6 @@ static cl::opt<bool>
 DisableSharing("no-stack-slot-sharing",
              cl::init(false), cl::Hidden,
              cl::desc("Suppress slot sharing during stack coloring"));
-
-static cl::opt<int> DCELimit("ssc-dce-limit", cl::init(-1), cl::Hidden);
-
-STATISTIC(NumEliminated, "Number of stack slots eliminated due to coloring");
-STATISTIC(NumDead,       "Number of trivially dead stack accesses eliminated");
 
 namespace {
 
@@ -318,7 +312,6 @@ int StackSlotColoring::ColorSlot(LiveInterval *li) {
     while (Color != -1) {
       if (!Assignments[Color].overlaps(li)) {
         Share = true;
-        ++NumEliminated;
         break;
       }
       Color = UsedColors[StackID].find_next(Color);
@@ -465,12 +458,9 @@ bool StackSlotColoring::RemoveDeadStores(MachineBasicBlock* MBB) {
 
   for (MachineBasicBlock::iterator I = MBB->begin(), E = MBB->end();
        I != E; ++I) {
-    if (DCELimit != -1 && (int)NumDead >= DCELimit)
-      break;
     int FirstSS, SecondSS;
     if (TII->isStackSlotCopy(*I, FirstSS, SecondSS) && FirstSS == SecondSS &&
         FirstSS != -1) {
-      ++NumDead;
       changed = true;
       toErase.push_back(&*I);
       continue;
@@ -500,12 +490,10 @@ bool StackSlotColoring::RemoveDeadStores(MachineBasicBlock* MBB) {
         LoadSize != StoreSize || !MFI->isSpillSlotObjectIndex(FirstSS))
       continue;
 
-    ++NumDead;
     changed = true;
 
     if (NextMI->findRegisterUseOperandIdx(LoadReg, /*TRI=*/nullptr, true) !=
         -1) {
-      ++NumDead;
       toErase.push_back(&*ProbableLoadMI);
     }
 

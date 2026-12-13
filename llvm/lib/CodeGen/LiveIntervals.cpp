@@ -18,7 +18,6 @@
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervalCalc.h"
@@ -57,9 +56,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(NumUnreferencedIntervals,
-          "Number of intervals removed for unreferenced virtual registers");
 
 char LiveIntervalsWrapperPass::ID = 0;
 char &llvm::LiveIntervalsID = LiveIntervalsWrapperPass::ID;
@@ -158,7 +154,6 @@ unsigned LiveIntervals::removeUnreferencedIntervals() {
       ++Removed;
     }
   }
-  NumUnreferencedIntervals += Removed;
   return Removed;
 }
 

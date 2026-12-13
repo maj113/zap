@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/MacroFusion.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/ScheduleDAG.h"
 #include "llvm/CodeGen/ScheduleDAGInstrs.h"
@@ -23,11 +22,6 @@
 #include "llvm/Support/raw_ostream.h"
 
 #define DEBUG_TYPE "machine-scheduler"
-
-STATISTIC(NumFused, "Number of instr pairs fused");
-STATISTIC(NumFusionConflicts,
-          "Number of conflicts between a fusion pair and an already existing "
-          "cluster (either fusion or non-fusion)");
 
 using namespace llvm;
 
@@ -62,7 +56,6 @@ bool llvm::fuseInstructionPair(ScheduleDAGInstrs &DAG, SUnit &FirstSU,
   // Check that neither instr is already associated with a cluster (either
   // fusion or non-fusion)
   if (FirstSU.isClustered() || SecondSU.isClustered()) {
-    ++NumFusionConflicts;
     LLVM_DEBUG({
       dbgs() << "Fusion conflict: cannot fuse " << FirstSU << " and ";
       DAG.dumpNodeName(SecondSU);
@@ -150,7 +143,6 @@ bool llvm::fuseInstructionPair(ScheduleDAGInstrs &DAG, SUnit &FirstSU,
     }
   }
 
-  ++NumFused;
   return true;
 }
 

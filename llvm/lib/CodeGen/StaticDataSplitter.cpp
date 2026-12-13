@@ -15,7 +15,6 @@
 // For the original RFC of this pass please see
 // https://discourse.llvm.org/t/rfc-profile-guided-static-data-partitioning/83744
 
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/StaticDataProfileInfo.h"
 #include "llvm/CodeGen/MBFIWrapper.h"
@@ -35,12 +34,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "static-data-splitter"
-
-STATISTIC(NumHotJumpTables, "Number of hot jump tables seen.");
-STATISTIC(NumColdJumpTables, "Number of cold jump tables seen.");
-STATISTIC(NumUnknownJumpTables,
-          "Number of jump tables with unknown hotness. They are from functions "
-          "without profile information.");
 
 class StaticDataSplitterImpl {
   const MachineBlockFrequencyInfo *MBFI = nullptr;
@@ -62,12 +55,6 @@ class StaticDataSplitterImpl {
 
   // Use profiles to partition static data.
   bool partitionStaticDataWithProfiles(MachineFunction &MF);
-
-  // Update LLVM statistics for a machine function with profiles.
-  void updateStatsWithProfiles(const MachineFunction &MF);
-
-  // Update LLVM statistics for a machine function without profiles.
-  void updateStatsWithoutProfiles(const MachineFunction &MF);
 
   void annotateStaticDataWithoutProfiles(const MachineFunction &MF);
 
@@ -108,14 +95,10 @@ bool StaticDataSplitterImpl::runOnMachineFunction(MachineFunction &MF) {
 
   if (!ProfileAvailable) {
     annotateStaticDataWithoutProfiles(MF);
-    updateStatsWithoutProfiles(MF);
     return false;
   }
 
-  bool Changed = partitionStaticDataWithProfiles(MF);
-
-  updateStatsWithProfiles(MF);
-  return Changed;
+  return partitionStaticDataWithProfiles(MF);
 }
 
 const Constant *
@@ -217,25 +200,6 @@ bool StaticDataSplitterImpl::inStaticDataSection(const GlobalVariable &GV,
          Kind.isBSS();
 }
 
-void StaticDataSplitterImpl::updateStatsWithProfiles(
-    const MachineFunction &MF) {
-  if (!AreStatisticsEnabled())
-    return;
-
-  if (const MachineJumpTableInfo *MJTI = MF.getJumpTableInfo()) {
-    for (const auto &JumpTable : MJTI->getJumpTables()) {
-      if (JumpTable.Hotness == MachineFunctionDataHotness::Hot) {
-        ++NumHotJumpTables;
-      } else {
-        assert(JumpTable.Hotness == MachineFunctionDataHotness::Cold &&
-               "A jump table is either hot or cold when profile information is "
-               "available.");
-        ++NumColdJumpTables;
-      }
-    }
-  }
-}
-
 void StaticDataSplitterImpl::annotateStaticDataWithoutProfiles(
     const MachineFunction &MF) {
   for (const auto &MBB : MF)
@@ -244,16 +208,6 @@ void StaticDataSplitterImpl::annotateStaticDataWithoutProfiles(
         if (const Constant *C =
                 getConstant(Op, MF.getTarget(), MF.getConstantPool()))
           SDPI->addConstantProfileCount(C, std::nullopt);
-}
-
-void StaticDataSplitterImpl::updateStatsWithoutProfiles(
-    const MachineFunction &MF) {
-  if (!AreStatisticsEnabled())
-    return;
-
-  if (const MachineJumpTableInfo *MJTI = MF.getJumpTableInfo()) {
-    NumUnknownJumpTables += MJTI->getJumpTables().size();
-  }
 }
 
 char StaticDataSplitterLegacy::ID = 0;

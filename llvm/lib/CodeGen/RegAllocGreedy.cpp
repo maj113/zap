@@ -21,7 +21,6 @@
 #include "llvm/ADT/IndexedMap.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/CalcSpillWeights.h"
@@ -74,10 +73,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(NumGlobalSplits, "Number of split global live ranges");
-STATISTIC(NumLocalSplits,  "Number of split local live ranges");
-STATISTIC(NumEvicted,      "Number of interferences evicted");
 
 static cl::opt<SplitEditor::ComplementSpillMode> SplitSpillMode(
     "split-spill-mode", cl::Hidden,
@@ -602,7 +597,6 @@ void RAGreedy::evictInterference(const LiveInterval &VirtReg,
             VirtReg.isSpillable() < Intf->isSpillable()) &&
            "Cannot decrease cascade number, illegal eviction");
     ExtraInfo->setCascade(Intf->reg(), Cascade);
-    ++NumEvicted;
     NewVRegs.push_back(Intf->reg());
   }
 }
@@ -1127,8 +1121,6 @@ void RAGreedy::splitAroundRegion(LiveRangeEdit &LREdit,
       SE->splitLiveThroughBlock(Number, IntvIn, IntfIn, IntvOut, IntfOut);
     }
   }
-
-  ++NumGlobalSplits;
 
   SmallVector<unsigned, 8> IntvMap;
   SE->finish(&IntvMap);
@@ -1934,7 +1926,6 @@ MCRegister RAGreedy::tryLocalSplit(const LiveInterval &VirtReg,
       }
     LLVM_DEBUG(dbgs() << '\n');
   }
-  ++NumLocalSplits;
 
   return MCRegister();
 }

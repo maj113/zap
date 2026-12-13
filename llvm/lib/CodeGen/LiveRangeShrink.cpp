@@ -15,7 +15,6 @@
 ///===---------------------------------------------------------------------===//
 
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -34,9 +33,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "lrshrink"
-
-STATISTIC(NumInstrsHoistedToShrinkLiveRange,
-          "Number of instructions hoisted to shrink live range.");
 
 namespace {
 
@@ -237,7 +233,6 @@ bool LiveRangeShrink::runOnMachineFunction(MachineFunction &MF) {
         // all instruction orders after the insertion point.
         unsigned NewOrder = IOM[&*I];
         IOM[&MI] = NewOrder;
-        NumInstrsHoistedToShrinkLiveRange++;
 
         // Find MI's debug value following MI.
         MachineBasicBlock::iterator EndIter = std::next(MI.getIterator());
