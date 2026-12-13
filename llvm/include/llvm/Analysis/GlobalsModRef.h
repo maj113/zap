@@ -142,23 +142,6 @@ struct RecomputeGlobalsAAPass : OptionalPassInfoMixin<RecomputeGlobalsAAPass> {
   LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 };
 
-/// Legacy wrapper pass to provide the GlobalsAAResult object.
-class LLVM_ABI GlobalsAAWrapperPass : public ModulePass {
-  std::unique_ptr<GlobalsAAResult> Result;
-
-public:
-  static char ID;
-
-  GlobalsAAWrapperPass();
-
-  GlobalsAAResult &getResult() { return *Result; }
-  const GlobalsAAResult &getResult() const { return *Result; }
-
-  bool runOnModule(Module &M) override;
-  bool doFinalization(Module &M) override;
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-};
-
 //===--------------------------------------------------------------------===//
 }
 

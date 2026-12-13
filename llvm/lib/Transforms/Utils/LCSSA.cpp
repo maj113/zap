@@ -49,12 +49,6 @@
 #include "llvm/Transforms/Utils/SSAUpdater.h"
 using namespace llvm;
 
-#ifdef EXPENSIVE_CHECKS
-static bool VerifyLoopLCSSA = true;
-#else
-static bool VerifyLoopLCSSA = false;
-#endif
-
 /// Return true if the specified block is in the list.
 static bool isExitBlock(BasicBlock *BB,
                         const SmallVectorImpl<BasicBlock *> &ExitBlocks) {
@@ -469,77 +463,6 @@ static bool formLCSSAOnAllLoops(const LoopInfo *LI, const DominatorTree &DT,
   for (const auto &L : *LI)
     Changed |= formLCSSARecursively(*L, DT, LI, SE);
   return Changed;
-}
-
-namespace {
-struct LCSSAWrapperPass : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
-  LCSSAWrapperPass() : FunctionPass(ID) {
-    initializeLCSSAWrapperPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  // Cached analysis information for the current function.
-  DominatorTree *DT;
-  LoopInfo *LI;
-  ScalarEvolution *SE;
-
-  bool runOnFunction(Function &F) override;
-  void verifyAnalysis() const override {
-    // This check is very expensive. On the loop intensive compiles it may cause
-    // up to 10x slowdown. Currently it's disabled by default. LPPassManager
-    // always does limited form of the LCSSA verification. Similar reasoning
-    // was used for the LoopInfo verifier.
-    if (VerifyLoopLCSSA) {
-      assert(all_of(*LI,
-                    [&](Loop *L) {
-                      return L->isRecursivelyLCSSAForm(*DT, *LI);
-                    }) &&
-             "LCSSA form is broken!");
-    }
-  };
-
-  /// This transformation requires natural loop information & requires that
-  /// loop preheaders be inserted into the CFG.  It maintains both of these,
-  /// as well as the CFG.  It also requires dominator information.
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesCFG();
-
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.addRequired<LoopInfoWrapperPass>();
-    AU.addPreservedID(LoopSimplifyID);
-    AU.addPreserved<AAResultsWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<ScalarEvolutionWrapperPass>();
-    AU.addPreserved<SCEVAAWrapperPass>();
-    AU.addPreserved<BranchProbabilityInfoWrapperPass>();
-    AU.addPreserved<MemorySSAWrapperPass>();
-
-    // This is needed to perform LCSSA verification inside LPPassManager
-    AU.addRequired<LCSSAVerificationPass>();
-    AU.addPreserved<LCSSAVerificationPass>();
-  }
-};
-}
-
-char LCSSAWrapperPass::ID = 0;
-INITIALIZE_PASS_BEGIN(LCSSAWrapperPass, "lcssa", "Loop-Closed SSA Form Pass",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LCSSAVerificationPass)
-INITIALIZE_PASS_END(LCSSAWrapperPass, "lcssa", "Loop-Closed SSA Form Pass",
-                    false, false)
-
-char &llvm::LCSSAID = LCSSAWrapperPass::ID;
-
-/// Transform \p F into loop-closed SSA form.
-bool LCSSAWrapperPass::runOnFunction(Function &F) {
-  LI = &getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-  DT = &getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-  auto *SEWP = getAnalysisIfAvailable<ScalarEvolutionWrapperPass>();
-  SE = SEWP ? &SEWP->getSE() : nullptr;
-
-  return formLCSSAOnAllLoops(LI, *DT, SE);
 }
 
 PreservedAnalyses LCSSAPass::run(Function &F, FunctionAnalysisManager &AM) {

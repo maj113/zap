@@ -1703,33 +1703,6 @@ MemoryDependenceAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
           getAnalysisOptions(F).memdep_block_scan_limit));
 }
 
-char MemoryDependenceWrapperPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(MemoryDependenceWrapperPass, "memdep",
-                      "Memory Dependence Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(MemoryDependenceWrapperPass, "memdep",
-                    "Memory Dependence Analysis", false, true)
-
-MemoryDependenceWrapperPass::MemoryDependenceWrapperPass() : FunctionPass(ID) {}
-
-MemoryDependenceWrapperPass::~MemoryDependenceWrapperPass() = default;
-
-void MemoryDependenceWrapperPass::releaseMemory() {
-  MemDep.reset();
-}
-
-void MemoryDependenceWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequired<AssumptionCacheTracker>();
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addRequiredTransitive<AAResultsWrapperPass>();
-  AU.addRequiredTransitive<TargetLibraryInfoWrapperPass>();
-}
-
 MemoryDependenceResults::MemoryDependenceResults(AAResults &AA,
                                                  AssumptionCache &AC,
                                                  const TargetLibraryInfo &TLI,
@@ -1758,14 +1731,4 @@ bool MemoryDependenceResults::invalidate(Function &F, const PreservedAnalyses &P
 
 unsigned MemoryDependenceResults::getDefaultBlockScanLimit() const {
   return DefaultBlockScanLimit;
-}
-
-bool MemoryDependenceWrapperPass::runOnFunction(Function &F) {
-  auto &AA = getAnalysis<AAResultsWrapperPass>().getAAResults();
-  auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-  auto &TLI = getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
-  auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-  MemDep.emplace(AA, AC, TLI, DT,
-                 getAnalysisOptions(F).memdep_block_scan_limit);
-  return false;
 }
