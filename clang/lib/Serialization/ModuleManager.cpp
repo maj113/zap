@@ -27,10 +27,8 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator.h"
-#include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorOr.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include <cassert>
@@ -462,48 +460,3 @@ void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor,
 
   returnVisitState(std::move(State));
 }
-
-#ifndef NDEBUG
-namespace llvm {
-
-  template<>
-  struct GraphTraits<ModuleManager> {
-    using NodeRef = ModuleFile *;
-    using ChildIteratorType = llvm::SetVector<ModuleFile *>::const_iterator;
-    using nodes_iterator = pointer_iterator<ModuleManager::ModuleConstIterator>;
-
-    static ChildIteratorType child_begin(NodeRef Node) {
-      return Node->Imports.begin();
-    }
-
-    static ChildIteratorType child_end(NodeRef Node) {
-      return Node->Imports.end();
-    }
-
-    static nodes_iterator nodes_begin(const ModuleManager &Manager) {
-      return nodes_iterator(Manager.begin());
-    }
-
-    static nodes_iterator nodes_end(const ModuleManager &Manager) {
-      return nodes_iterator(Manager.end());
-    }
-  };
-
-  template<>
-  struct DOTGraphTraits<ModuleManager> : public DefaultDOTGraphTraits {
-    explicit DOTGraphTraits(bool IsSimple = false)
-        : DefaultDOTGraphTraits(IsSimple) {}
-
-    static bool renderGraphFromBottomUp() { return true; }
-
-    std::string getNodeLabel(ModuleFile *M, const ModuleManager&) {
-      return M->ModuleName;
-    }
-  };
-
-} // namespace llvm
-
-void ModuleManager::viewGraph() {
-  llvm::ViewGraph(*this, "Modules");
-}
-#endif

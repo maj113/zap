@@ -104,7 +104,6 @@ public:
 
   void print(raw_ostream &os) const;
   void dump() const;
-  void viewGraph() const;
 
   void addNodesForBlocks(DeclContext *D);
 

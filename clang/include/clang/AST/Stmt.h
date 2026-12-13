@@ -1566,10 +1566,6 @@ public:
   void printJson(raw_ostream &Out, PrinterHelper *Helper,
                  const PrintingPolicy &Policy, bool AddQuotes) const;
 
-  /// viewAST - Visualize an AST rooted at this Stmt* using GraphViz.  Only
-  ///   works on systems with GraphViz (Mac OS X) or dot+gv installed.
-  void viewAST() const;
-
   /// Skip no-op (attributed, compound) container stmts and skip captured
   /// stmt at the top, if \a IgnoreCaptured is true.
   Stmt *IgnoreContainers(bool IgnoreCaptured = false);

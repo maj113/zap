@@ -502,9 +502,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
   const DependencyOutputOptions &DepOpts = getDependencyOutputOpts();
   if (!DepOpts.OutputFile.empty())
     addDependencyCollector(std::make_shared<DependencyFileGenerator>(DepOpts));
-  if (!DepOpts.DOTOutputFile.empty())
-    AttachDependencyGraphGen(*PP, DepOpts.DOTOutputFile,
-                             getHeaderSearchOpts().Sysroot);
 
   // If we don't have a collector, but we are collecting module dependencies,
   // then we're the top level compiler instance and need to create one.
