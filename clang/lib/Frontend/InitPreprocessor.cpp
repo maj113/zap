@@ -1258,19 +1258,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (TI.getTriple().isOSBinFormatELF())
     Builder.defineMacro("__ELF__");
 
-  if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Address |
-                                 SanitizerKind::KernelAddress))
-    Builder.defineMacro("__SANITIZE_ADDRESS__");
-  if (LangOpts.Sanitize.hasOneOf(SanitizerKind::HWAddress |
-                                 SanitizerKind::KernelHWAddress))
-    Builder.defineMacro("__SANITIZE_HWADDRESS__");
-  if (LangOpts.Sanitize.has(SanitizerKind::Thread))
-    Builder.defineMacro("__SANITIZE_THREAD__");
-  if (LangOpts.Sanitize.has(SanitizerKind::Concurrency))
-    Builder.defineMacro("__SANITIZE_CONCURRENCY__");
-  if (LangOpts.Sanitize.has(SanitizerKind::AllocToken))
-    Builder.defineMacro("__SANITIZE_ALLOC_TOKEN__");
-
   if (LangOpts.PointerFieldProtectionABI)
     Builder.defineMacro("__POINTER_FIELD_PROTECTION_ABI__");
   if (LangOpts.PointerFieldProtectionTagged)
