@@ -5523,10 +5523,7 @@ void SelectionDAGLegalize::PromoteNode(SDNode *Node) {
         break;
       case ISD::UMIN:
       case ISD::UMAX:
-        if (TLI.isSExtCheaperThanZExt(OVT, NVT))
-          ExtOp = ISD::SIGN_EXTEND;
-        else
-          ExtOp = ISD::ZERO_EXTEND;
+        ExtOp = ISD::ZERO_EXTEND;
         break;
       }
       TruncOp = ISD::TRUNCATE;
@@ -5647,8 +5644,7 @@ void SelectionDAGLegalize::PromoteNode(SDNode *Node) {
     unsigned ExtOp = ISD::FP_EXTEND;
     if (NVT.isInteger()) {
       ISD::CondCode CCCode = Node->getOperandCondCode(2);
-      if (isSignedIntSetCC(CCCode) ||
-          TLI.isSExtCheaperThanZExt(Node->getOperand(0).getValueType(), NVT))
+      if (isSignedIntSetCC(CCCode))
         ExtOp = ISD::SIGN_EXTEND;
       else
         ExtOp = ISD::ZERO_EXTEND;

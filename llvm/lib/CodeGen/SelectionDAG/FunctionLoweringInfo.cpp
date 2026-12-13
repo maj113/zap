@@ -497,11 +497,7 @@ void FunctionLoweringInfo::ComputePHILiveOutRegInfo(const PHINode *PN) {
     }
 
     if (ConstantInt *CI = dyn_cast<ConstantInt>(V)) {
-      APInt Val;
-      if (TLI->signExtendConstant(CI))
-        Val = CI->getValue().sext(BitWidth * NumRegisters);
-      else
-        Val = CI->getValue().zext(BitWidth * NumRegisters);
+      APInt Val = CI->getValue().zext(BitWidth * NumRegisters);
       APInt Extracted = Val.extractBits(BitWidth, BitWidth * RegIdx);
       DestLOI.NumSignBits = Extracted.getNumSignBits();
       DestLOI.Known = KnownBits::makeConstant(Extracted);
@@ -537,11 +533,7 @@ void FunctionLoweringInfo::ComputePHILiveOutRegInfo(const PHINode *PN) {
       }
 
       if (ConstantInt *CI = dyn_cast<ConstantInt>(V)) {
-        APInt Val;
-        if (TLI->signExtendConstant(CI))
-          Val = CI->getValue().sext(BitWidth * NumRegisters);
-        else
-          Val = CI->getValue().zext(BitWidth * NumRegisters);
+        APInt Val = CI->getValue().zext(BitWidth * NumRegisters);
         APInt Extracted = Val.extractBits(BitWidth, BitWidth * RegIdx);
         DestLOI.NumSignBits =
             std::min(DestLOI.NumSignBits, Extracted.getNumSignBits());

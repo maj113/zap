@@ -256,15 +256,6 @@ public:
     ZeroOrNegativeOneBooleanContent // All bits equal to bit 0.
   };
 
-  /// Enum that describes what type of support for selects the target has.
-  enum SelectSupportKind {
-    ScalarValSelect,      // The target supports scalar selects (ex: cmov).
-    ScalarCondVectorVal,  // The target supports selects with a scalar condition
-                          // and vector values (ex: cmov).
-    VectorMaskSelect      // The target supports vector selects with a vector
-                          // mask (ex: x86 blends).
-  };
-
   /// Enum that specifies what an atomic load/AtomicRMWInst is expanded
   /// to, if at all. Exists because different targets have different levels of
   /// support for these atomic instructions, and also have different options
@@ -489,10 +480,6 @@ public:
   MachineMemOperand::Flags getAtomicMemOperandFlags(const Instruction &AI,
                                                     const DataLayout &DL) const;
 
-  virtual bool isSelectSupported(SelectSupportKind /*kind*/) const {
-    return true;
-  }
-
   /// Return true if the @llvm.get.active.lane.mask intrinsic should be expanded
   /// using generic code in SelectionDAGBuilder.
   virtual bool shouldExpandGetActiveLaneMask(EVT VT, EVT OpVT) const {
@@ -504,12 +491,6 @@ public:
   unsigned getBitWidthForCttzElements(EVT RetVT, ElementCount EC,
                                       bool ZeroIsPoison,
                                       const ConstantRange *VScaleRange) const;
-
-  // Return true if op(vecreduce(x), vecreduce(y)) should be reassociated to
-  // vecreduce(op(x, y)) for the reduction opcode RedOpc.
-  virtual bool shouldReassociateReduction(unsigned RedOpc, EVT VT) const {
-    return true;
-  }
 
   /// Return true if it is profitable to convert a select of FP constants into
   /// a constant pool load whose address depends on the select condition. The
@@ -2069,10 +2050,6 @@ public:
   virtual unsigned
   getMaxPermittedBytesForAlignment(MachineBasicBlock *MBB) const;
 
-  /// Should loops be aligned even when the function is marked OptSize (but not
-  /// MinSize).
-  virtual bool alignLoopsWithOptSize() const { return false; }
-
   /// If the target has a standard location for the stack protector guard,
   /// returns the address of that location. Otherwise, returns nullptr.
   /// DEPRECATED: please override useLoadStackGuardNode and customize
@@ -2343,11 +2320,6 @@ public:
   /// Returns true if arguments should be sign-extended in lib calls.
   virtual bool shouldSignExtendTypeInLibCall(Type *Ty, bool IsSigned) const {
     return IsSigned;
-  }
-
-  /// Returns true if arguments should be extended in lib calls.
-  virtual bool shouldExtendTypeInLibCall(EVT Type) const {
-    return true;
   }
 
   /// Returns how the given (atomic) load should be expanded by the
@@ -3129,16 +3101,6 @@ public:
     return !FromTy.isVector();
   }
 
-  /// Return true if sign-extension from FromTy to ToTy is cheaper than
-  /// zero-extension.
-  virtual bool isSExtCheaperThanZExt(EVT FromTy, EVT ToTy) const {
-    return false;
-  }
-
-  /// Return true if this constant should be sign extended when promoting to
-  /// a larger type.
-  virtual bool signExtendConstant(const ConstantInt *C) const { return false; }
-
   /// Try to optimize extending or truncating conversion instructions (like
   /// zext, trunc, fptoui, uitofp) for the target.
   virtual bool
@@ -3276,20 +3238,6 @@ public:
   /// extend node) is profitable.
   virtual bool isVectorLoadExtDesirable(SDValue ExtVal) const { return false; }
 
-  /// Return true if an fneg operation is free to the point where it is never
-  /// worthwhile to replace it with a bitwise operation.
-  virtual bool isFNegFree(EVT VT) const {
-    assert(VT.isFloatingPoint());
-    return false;
-  }
-
-  /// Return true if an fabs operation is free to the point where it is never
-  /// worthwhile to replace it with a bitwise operation.
-  virtual bool isFAbsFree(EVT VT) const {
-    assert(VT.isFloatingPoint());
-    return false;
-  }
-
   /// Return true if an FMA operation is faster than a pair of fmul and fadd
   /// instructions. fmuladd intrinsics will be expanded to FMAs when this method
   /// returns true, otherwise fmuladd is expanded to fmul + fadd.
@@ -3423,20 +3371,6 @@ public:
   // GEP to make the GEP fit into the addressing mode and can be sunk into the
   // same blocks of its users.
   virtual bool shouldConsiderGEPOffsetSplit() const { return false; }
-
-  /// Return true if creating a shift of the type by the given
-  /// amount is not profitable.
-  virtual bool shouldAvoidTransformToShift(EVT VT, unsigned Amount) const {
-    return false;
-  }
-
-  // Should we fold (select_cc seteq (and x, y), 0, 0, A) -> (and (sra (shl x))
-  // A) where y has a single bit set?
-  virtual bool shouldFoldSelectWithSingleBitTest(EVT VT,
-                                                 const APInt &AndMask) const {
-    unsigned ShCt = AndMask.getBitWidth() - 1;
-    return !shouldAvoidTransformToShift(VT, ShCt);
-  }
 
   /// Should we generate fp_to_si_sat and fp_to_ui_sat from type FPVT to type
   /// VT. Used when folding idioms into a saturating fp-to-int conversion, such
@@ -4493,14 +4427,6 @@ public:
     return isTypeDesirableForOp(N->getOpcode(), VT);
   }
 
-  /// Return true if it is profitable for dag combiner to transform a floating
-  /// point op of specified opcode to a equivalent op of an integer
-  /// type. e.g. f32 load -> i32 load can be profitable on ARM.
-  virtual bool isDesirableToTransformToIntegerOp(unsigned /*Opc*/,
-                                                 EVT /*VT*/) const {
-    return false;
-  }
-
   /// This method query the target whether it is beneficial for dag combiner to
   /// promote the specified node. If true, it should return the desired
   /// promotion type by reference.
@@ -4823,8 +4749,7 @@ public:
 
   /// This structure is used to pass arguments to makeLibCall function.
   struct MakeLibCallOptions {
-    // By passing type list before soften to makeLibCall, the target hook
-    // shouldExtendTypeInLibCall can get the original type before soften.
+    // The type list before soften, for the original argument types.
     ArrayRef<EVT> OpsVTBeforeSoften;
     EVT RetVTBeforeSoften;
     ArrayRef<Type *> OpsTypeOverrides;
@@ -4890,9 +4815,6 @@ public:
               SmallVectorImpl<SDValue> &/*InVals*/) const {
     llvm_unreachable("Not Implemented");
   }
-
-  /// Target-specific cleanup for formal ByVal parameters.
-  virtual void HandleByVal(CCState *, unsigned &, Align) const {}
 
   /// This hook should be implemented to check whether the return values
   /// described by the Outs array can fit into the return registers.  If false
@@ -4981,18 +4903,6 @@ public:
   /// attached into strict FP call.
   virtual ArrayRef<MCPhysReg> getRoundingControlRegisters() const {
     return ArrayRef<MCPhysReg>();
-  }
-
-  /// This callback is used to prepare for a volatile or atomic load.
-  /// It takes a chain node as input and returns the chain for the load itself.
-  ///
-  /// Having a callback like this is necessary for targets like SystemZ,
-  /// which allows a CPU to reuse the result of a previous load indefinitely,
-  /// even if a cache-coherent store is performed by another CPU.  The default
-  /// implementation does nothing.
-  virtual SDValue prepareVolatileOrAtomicLoad(SDValue Chain, const SDLoc &DL,
-                                              SelectionDAG &DAG) const {
-    return Chain;
   }
 
   /// This callback is invoked by the type legalizer to legalize nodes with an

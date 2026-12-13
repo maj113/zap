@@ -3964,15 +3964,6 @@ void SelectionDAGBuilder::visitZExt(const User &I) {
   if (auto *PNI = dyn_cast<PossiblyNonNegInst>(&I))
     Flags.setNonNeg(PNI->hasNonNeg());
 
-  // Eagerly use nonneg information to canonicalize towards sign_extend if
-  // that is the target's preference.
-  // TODO: Let the target do this later.
-  if (Flags.hasNonNeg() &&
-      TLI.isSExtCheaperThanZExt(N.getValueType(), DestVT)) {
-    setValue(&I, DAG.getNode(ISD::SIGN_EXTEND, getCurSDLoc(), DestVT, N));
-    return;
-  }
-
   setValue(&I, DAG.getNode(ISD::ZERO_EXTEND, getCurSDLoc(), DestVT, N, Flags));
 }
 
@@ -4792,9 +4783,6 @@ void SelectionDAGBuilder::visitLoad(const LoadInst &I) {
 
   SDLoc dl = getCurSDLoc();
 
-  if (isVolatile)
-    Root = TLI.prepareVolatileOrAtomicLoad(Root, dl, DAG);
-
   SmallVector<SDValue, 4> Values(NumValues);
   SmallVector<SDValue, 4> Chains(std::min(MaxParallelChains, NumValues));
 
@@ -5352,8 +5340,6 @@ void SelectionDAGBuilder::visitAtomicLoad(const LoadInst &I) {
       MachinePointerInfo(I.getPointerOperand()), Flags, MemVT.getStoreSize(),
       I.getAlign(), MMOMetadata(AAMDNodes(), Ranges, MemCacheHint), SSID,
       Order);
-
-  InChain = TLI.prepareVolatileOrAtomicLoad(InChain, dl, DAG);
 
   SDValue Ptr = getValue(I.getPointerOperand());
   SDValue L =
@@ -11474,9 +11460,8 @@ SelectionDAGBuilder::HandlePHINodesInSuccessorBlocks(const BasicBlock *LLVMBB) {
           // We need to zero/sign extend ConstantInt phi operands to match
           // assumptions in FunctionLoweringInfo::ComputePHILiveOutRegInfo.
           ISD::NodeType ExtendType = ISD::ANY_EXTEND;
-          if (auto *CI = dyn_cast<ConstantInt>(C))
-            ExtendType = TLI.signExtendConstant(CI) ? ISD::SIGN_EXTEND
-                                                    : ISD::ZERO_EXTEND;
+          if (isa<ConstantInt>(C))
+            ExtendType = ISD::ZERO_EXTEND;
           CopyValueToVirtualRegister(C, RegOut, ExtendType);
         }
         Reg = RegOut;
