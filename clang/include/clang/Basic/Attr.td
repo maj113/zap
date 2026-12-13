@@ -321,8 +321,7 @@ def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
 def ObjC : LangOpt<"", "false">;
 def BlocksSupported : LangOpt<"Blocks">;
-def ObjCNonFragileRuntime
-    : LangOpt<"", "LangOpts.ObjCRuntime.allowsClassStubs()">;
+def ObjCNonFragileRuntime : LangOpt<"", "true">;
 
 // Language option for CMSE extensions
 def Cmse : LangOpt<"Cmse">;

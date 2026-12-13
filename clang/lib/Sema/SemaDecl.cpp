@@ -18116,39 +18116,6 @@ bool Sema::CheckNontrivialField(FieldDecl *FD) {
   return false;
 }
 
-void Sema::ActOnLastBitfield(SourceLocation DeclLoc,
-                             SmallVectorImpl<Decl *> &AllIvarDecls) {
-  if (LangOpts.ObjCRuntime.isFragile() || AllIvarDecls.empty())
-    return;
-
-  Decl *ivarDecl = AllIvarDecls[AllIvarDecls.size()-1];
-  ObjCIvarDecl *Ivar = cast<ObjCIvarDecl>(ivarDecl);
-
-  if (!Ivar->isBitField() || Ivar->isZeroLengthBitField())
-    return;
-  ObjCInterfaceDecl *ID = dyn_cast<ObjCInterfaceDecl>(CurContext);
-  if (!ID) {
-    if (ObjCCategoryDecl *CD = dyn_cast<ObjCCategoryDecl>(CurContext)) {
-      if (!CD->IsClassExtension())
-        return;
-    }
-    // No need to add this to end of @implementation.
-    else
-      return;
-  }
-  // All conditions are met. Add a new bitfield to the tail end of ivars.
-  llvm::APInt Zero(Context.getTypeSize(Context.IntTy), 0);
-  Expr * BW = IntegerLiteral::Create(Context, Zero, Context.IntTy, DeclLoc);
-  Expr *BitWidth =
-      ConstantExpr::Create(Context, BW, APValue(llvm::APSInt(Zero)));
-
-  Ivar = ObjCIvarDecl::Create(
-      Context, cast<ObjCContainerDecl>(CurContext), DeclLoc, DeclLoc, nullptr,
-      Context.CharTy, Context.getTrivialTypeSourceInfo(Context.CharTy, DeclLoc),
-      ObjCIvarDecl::Private, BitWidth, true);
-  AllIvarDecls.push_back(Ivar);
-}
-
 /// [class.dtor]p4:
 ///   At the end of the definition of a class, overload resolution is
 ///   performed among the prospective destructors declared in that class with

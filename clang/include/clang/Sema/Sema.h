@@ -4186,13 +4186,6 @@ public:
 
   bool CheckNontrivialField(FieldDecl *FD);
 
-  /// ActOnLastBitfield - This routine handles synthesized bitfields rules for
-  /// class and class extensions. For every class \@interface and class
-  /// extension \@interface, if the last ivar is a bitfield of any type,
-  /// then add an implicit `char :0` ivar to the end of that interface.
-  void ActOnLastBitfield(SourceLocation DeclStart,
-                         SmallVectorImpl<Decl *> &AllIvarDecls);
-
   // This is used for both record definitions and ObjC interface declarations.
   void ActOnFields(Scope *S, SourceLocation RecLoc, Decl *TagDecl,
                    ArrayRef<Decl *> Fields, SourceLocation LBrac,
