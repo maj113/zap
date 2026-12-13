@@ -5092,7 +5092,7 @@ public:
   /// Lower the specified operand into the Ops vector.  If it is invalid, don't
   /// add anything to Ops.
   virtual void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
-                                            std::vector<SDValue> &Ops,
+                                            SmallVectorImpl<SDValue> &Ops,
                                             SelectionDAG &DAG) const;
 
   // Lower custom output constraints. If invalid, return SDValue().

@@ -108,7 +108,7 @@ public:
   virtual bool
   SelectInlineAsmMemoryOperand(const SDValue &Op,
                                InlineAsm::ConstraintCode ConstraintID,
-                               std::vector<SDValue> &OutOps) {
+                               SmallVectorImpl<SDValue> &OutOps) {
     return true;
   }
 
@@ -395,7 +395,7 @@ protected:
 
   /// SelectInlineAsmMemoryOperands - Calls to this are automatically generated
   /// by tblgen.  Others should not call it.
-  void SelectInlineAsmMemoryOperands(std::vector<SDValue> &Ops,
+  void SelectInlineAsmMemoryOperands(SmallVectorImpl<SDValue> &Ops,
                                      const SDLoc &DL);
 
   /// getPatternForIndex - Patterns selected by tablegen during ISEL

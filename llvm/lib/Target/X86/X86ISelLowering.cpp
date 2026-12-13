@@ -63954,7 +63954,7 @@ SDValue X86TargetLowering::LowerAsmOutputForConstraint(
 /// If it is invalid, don't add anything to Ops.
 void X86TargetLowering::LowerAsmOperandForConstraint(SDValue Op,
                                                      StringRef Constraint,
-                                                     std::vector<SDValue> &Ops,
+                                                     SmallVectorImpl<SDValue> &Ops,
                                                      SelectionDAG &DAG) const {
   SDValue Result;
   char ConstraintLetter = Constraint[0];
