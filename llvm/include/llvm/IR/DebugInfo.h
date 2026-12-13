@@ -134,22 +134,11 @@ public:
 
   iterator_range<subprogram_iterator> subprograms() const { return SPs; }
 
-  iterator_range<global_variable_expression_iterator> global_variables() const {
-    return GVs;
-  }
-
   iterator_range<type_iterator> types() const { return TYs; }
 
   iterator_range<scope_iterator> scopes() const { return Scopes; }
 
   iterator_range<macro_iterator> macros() const { return Macros; }
-
-  unsigned compile_unit_count() const { return CUs.size(); }
-  unsigned global_variable_count() const { return GVs.size(); }
-  unsigned subprogram_count() const { return SPs.size(); }
-  unsigned type_count() const { return TYs.size(); }
-  unsigned scope_count() const { return Scopes.size(); }
-  unsigned macro_count() const { return Macros.size(); }
 
 private:
   SmallVector<DICompileUnit *, 8> CUs;

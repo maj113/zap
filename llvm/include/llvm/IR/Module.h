@@ -709,8 +709,6 @@ public:
   // Use ifunc_size() to get the number of functions in IFuncList.
   // Use ifuncs() to get the range of all IFuncs.
 
-  /// Detach \p MDNode from the list but don't delete it.
-  void removeNamedMDNode(NamedMDNode *MDNode) { NamedMDList.remove(MDNode); }
   /// Remove \p MDNode from the list and delete it.
   void eraseNamedMDNode(NamedMDNode *MDNode) { NamedMDList.erase(MDNode); }
   /// Insert \p MDNode at the end of the alias list and take ownership.

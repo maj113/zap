@@ -413,14 +413,6 @@ public:
     }
   }
 
-  /// Returns the cached metadata kind names.
-  ArrayRef<StringRef> getMDNames() {
-    const Module *M = getModule();
-    if (MDNames.empty() && M)
-      M->getContext().getMDKindNames(MDNames);
-    return MDNames;
-  }
-
   /// Returns the module the plan operates on, if any.
   const Module *getModule() const { return F ? F->getParent() : nullptr; }
 };

@@ -1296,12 +1296,6 @@ def_chain(T MA, MemoryAccess *UpTo = nullptr) {
   return make_range(def_chain_iterator<T>(MA), def_chain_iterator<T>(UpTo));
 }
 
-template <class T>
-inline iterator_range<def_chain_iterator<T, true>> optimized_def_chain(T MA) {
-  return make_range(def_chain_iterator<T, true>(MA),
-                    def_chain_iterator<T, true>(nullptr));
-}
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_MEMORYSSA_H

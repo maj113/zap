@@ -123,8 +123,6 @@ struct ParserCallbacks {
       return StringRef((const char *)Buffer.begin(), Buffer.size());
     }
 
-    StringRef getStrtab() const { return Strtab; }
-
     StringRef getModuleIdentifier() const { return ModuleIdentifier; }
 
     // Assign a new module identifier to this bitcode module.

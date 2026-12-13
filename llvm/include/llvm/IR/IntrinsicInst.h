@@ -1337,8 +1337,6 @@ public:
   // belonged to at instrumentation time.
   Value *getNameValue() const { return getArgOperand(0)->stripPointerCasts(); }
 
-  void setNameValue(Value *V) { setArgOperand(0, V); }
-
   // The hash of the CFG for the instrumented function.
   ConstantInt *getHash() const { return cast<ConstantInt>(getArgOperand(1)); }
 };
@@ -1405,12 +1403,6 @@ public:
   }
   static bool classof(const Value *V) {
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-  // We instrument direct calls (but not to intrinsics), or indirect calls.
-  static bool canInstrumentCallsite(const CallBase &CB) {
-    return !CB.isInlineAsm() &&
-           (CB.isIndirectCall() ||
-            (CB.getIntrinsicID() == Intrinsic::not_intrinsic));
   }
   LLVM_ABI Value *getCallee() const;
   LLVM_ABI void setCallee(Value *Callee);
@@ -1537,14 +1529,6 @@ public:
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
   }
 
-  /// Return true if this relocate is tied to the invoke statepoint.
-  /// This includes relocates which are on the unwinding path.
-  bool isTiedToInvoke() const {
-    const Value *Token = getArgOperand(0);
-
-    return isa<LandingPadInst>(Token) || isa<InvokeInst>(Token);
-  }
-
   /// The statepoint with which this gc.relocate is associated.
   LLVM_ABI const Value *getStatepoint() const;
 };
@@ -1624,9 +1608,6 @@ public:
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
   }
 
-  bool isAnchor() const {
-    return getIntrinsicID() == Intrinsic::experimental_convergence_anchor;
-  }
   bool isEntry() const {
     return getIntrinsicID() == Intrinsic::experimental_convergence_entry;
   }
@@ -1646,9 +1627,6 @@ public:
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
   }
 
-  Type *getAllocationType() const {
-    return getRetAttr(Attribute::ElementType).getValueAsType();
-  }
 };
 
 class StructuredGEPInst : public IntrinsicInst {

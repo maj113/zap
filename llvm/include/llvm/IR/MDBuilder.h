@@ -154,12 +154,6 @@ protected:
                                          MDNode *Extra = nullptr);
 
 public:
-  /// Return metadata appropriate for a TBAA root node. Each returned
-  /// node is distinct from all other metadata and will never be identified
-  /// (uniqued) with anything else.
-  MDNode *createAnonymousTBAARoot() {
-    return createAnonymousAARoot();
-  }
 
   /// Return metadata appropriate for an alias scope domain node, described by
   /// \p Description, whose scopes are disjoint if \p DisjointScopes is set.

@@ -33,10 +33,6 @@ struct MergedLoadStoreMotionOptions {
   MergedLoadStoreMotionOptions(bool SplitFooterBB = false)
       : SplitFooterBB(SplitFooterBB) {}
 
-  MergedLoadStoreMotionOptions &splitFooterBB(bool SFBB) {
-    SplitFooterBB = SFBB;
-    return *this;
-  }
 };
 
 class MergedLoadStoreMotionPass

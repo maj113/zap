@@ -577,7 +577,6 @@ public:
   virtual bool isEnabled() const = 0;
 
   StringRef getPassName() const { return PassName; }
-  StringRef getRemarkName() const { return RemarkName; }
   std::string getMsg() const;
   std::optional<uint64_t> getHotness() const { return Hotness; }
   void setHotness(std::optional<uint64_t> H) { Hotness = H; }
@@ -1208,7 +1207,6 @@ public:
   StringRef getFunctionName() const { return CalleeName; }
   StringRef getNote() const { return Note; }
   uint64_t getLocCookie() const { return LocCookie; }
-  MDNode *getInlinedFromMD() const { return InlinedFromMD; }
   SmallVector<std::pair<StringRef, uint64_t>> getInliningDecisions() const;
 
   void setDebugInlineChain(SmallVector<DebugInlineInfo, 4> &&Chain) {

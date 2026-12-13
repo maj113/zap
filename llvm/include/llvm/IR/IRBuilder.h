@@ -320,16 +320,6 @@ public:
     return DefaultConstrainedRounding;
   }
 
-  void setConstrainedFPFunctionAttr() {
-    BasicBlock *BB = GetInsertBlock();
-    assert(BB && "Must have a basic block to set any function attributes!");
-
-    Function *F = BB->getParent();
-    if (!F->hasFnAttribute(Attribute::StrictFP)) {
-      F->addFnAttr(Attribute::StrictFP);
-    }
-  }
-
   void setConstrainedFPCallAttr(CallBase *I) {
     I->addFnAttr(Attribute::StrictFP);
   }
@@ -558,24 +548,6 @@ public:
   /// Fetch the type representing a pointer.
   PointerType *getPtrTy(unsigned AddrSpace = 0) {
     return PointerType::get(Context, AddrSpace);
-  }
-
-  /// Fetch the type of a byte with size at least as big as that of a
-  /// pointer in the given address space.
-  ByteType *getBytePtrTy(const DataLayout &DL, unsigned AddrSpace = 0) {
-    return DL.getBytePtrType(Context, AddrSpace);
-  }
-
-  /// Fetch the type of an integer with size at least as big as that of a
-  /// pointer in the given address space.
-  IntegerType *getIntPtrTy(const DataLayout &DL, unsigned AddrSpace = 0) {
-    return DL.getIntPtrType(Context, AddrSpace);
-  }
-
-  /// Fetch the type of an integer that should be used to index GEP operations
-  /// within AddressSpace.
-  IntegerType *getIndexTy(const DataLayout &DL, unsigned AddrSpace) {
-    return DL.getIndexType(Context, AddrSpace);
   }
 
   //===--------------------------------------------------------------------===//

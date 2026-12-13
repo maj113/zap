@@ -98,62 +98,6 @@ public:
     ShouldRunOptionalPassCallbacks.emplace_back(std::move(C));
   }
 
-  template <typename CallableT>
-  void registerBeforeSkippedPassCallback(CallableT C) {
-    BeforeSkippedPassCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerBeforeNonSkippedPassCallback(CallableT C) {
-    BeforeNonSkippedPassCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerAfterPassCallback(CallableT C, bool ToFront = false) {
-    if (ToFront)
-      AfterPassCallbacks.insert(AfterPassCallbacks.begin(), std::move(C));
-    else
-      AfterPassCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerAfterPassInvalidatedCallback(CallableT C, bool ToFront = false) {
-    if (ToFront)
-      AfterPassInvalidatedCallbacks.insert(
-          AfterPassInvalidatedCallbacks.begin(), std::move(C));
-    else
-      AfterPassInvalidatedCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerBeforeAnalysisCallback(CallableT C) {
-    BeforeAnalysisCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerAfterAnalysisCallback(CallableT C, bool ToFront = false) {
-    if (ToFront)
-      AfterAnalysisCallbacks.insert(AfterAnalysisCallbacks.begin(),
-                                    std::move(C));
-    else
-      AfterAnalysisCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerAnalysisInvalidatedCallback(CallableT C) {
-    AnalysisInvalidatedCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerAnalysesClearedCallback(CallableT C) {
-    AnalysesClearedCallbacks.emplace_back(std::move(C));
-  }
-
-  template <typename CallableT>
-  void registerClassToPassNameCallback(CallableT C) {
-    ClassToPassNameCallbacks.emplace_back(std::move(C));
-  }
-
   /// Get the pass name for a given pass class name. Empty if no match found.
   LLVM_ABI StringRef getPassNameForClassName(StringRef ClassName);
 

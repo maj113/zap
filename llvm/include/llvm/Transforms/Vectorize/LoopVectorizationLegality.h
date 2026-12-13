@@ -471,8 +471,6 @@ public:
 
   AssumptionCache *getAssumptionCache() const { return AC; }
 
-  ScalarEvolution *getScalarEvolution() const { return PSE.getSE(); }
-
   DominatorTree *getDominatorTree() const { return DT; }
 
   AAResults *getAA() const { return AA; }

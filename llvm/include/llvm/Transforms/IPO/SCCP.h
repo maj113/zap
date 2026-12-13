@@ -37,11 +37,6 @@ struct IPSCCPOptions {
 
   IPSCCPOptions(bool AllowFuncSpec = true) : AllowFuncSpec(AllowFuncSpec) {}
 
-  /// Enables or disables Specialization of Functions.
-  IPSCCPOptions &setFuncSpec(bool FuncSpec) {
-    AllowFuncSpec = FuncSpec;
-    return *this;
-  }
 };
 
 /// Pass to perform interprocedural constant propagation.

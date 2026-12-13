@@ -163,11 +163,6 @@ public:
   LLVM_ABI bool isConditionImplied(RowTy R) const;
   LLVM_ABI bool isConditionImpliedInSubSystem(ArrayRef<Entry> R) const;
 
-  const RowTy &getLastConstraint() const {
-    assert(!Constraints.empty() && "Constraint system is empty");
-    return Constraints.back();
-  }
-
   void popLastConstraint() { Constraints.pop_back(); }
   void popLastNVariables(unsigned N) {
     assert(NumVariables >= N);

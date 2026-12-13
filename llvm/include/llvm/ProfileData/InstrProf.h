@@ -118,19 +118,8 @@ inline StringRef getInstrProfValueProfMemOpFuncName() {
   return INSTR_PROF_VALUE_PROF_MEMOP_FUNC_STR;
 }
 
-/// Return the prefix of the name of the variables to function as a filter.
-inline StringRef getInstrProfVarPrefix() { return "__prof"; }
-
-/// Return the name of the GPU wave-cooperative counter increment helper.
-inline StringRef getInstrProfInstrumentGPUFuncName() {
-  return INSTR_PROF_INSTRUMENT_GPU_FUNC_STR;
-}
-
 /// Return the name prefix of variables containing instrumented function names.
 inline StringRef getInstrProfNameVarPrefix() { return "__profn_"; }
-
-/// Return the name prefix of variables containing virtual table profile data.
-inline StringRef getInstrProfVTableVarPrefix() { return "__profvt_"; }
 
 /// Return the name prefix of variables containing per-function control data.
 inline StringRef getInstrProfDataVarPrefix() { return "__profd_"; }
@@ -150,19 +139,6 @@ inline StringRef getInstrProfVNodesVarName() { return "__llvm_prf_vnodes"; }
 /// Return the name of the variable holding the strings (possibly compressed)
 /// of all function's PGO names.
 inline StringRef getInstrProfNamesVarName() { return "__llvm_prf_nm"; }
-
-inline StringRef getInstrProfNamesVarPostfixVarName() {
-  return "__llvm_prf_nm_postfix";
-}
-
-inline StringRef getInstrProfVTableNamesVarName() { return "__llvm_prf_vnm"; }
-
-/// Return the name of a covarage mapping variable (internal linkage)
-/// for each instrumented source module. Such variables are allocated
-/// in the __llvm_covmap section.
-inline StringRef getCoverageMappingVarName() {
-  return "__llvm_coverage_mapping";
-}
 
 /// Return the name of the internal variable recording the array
 /// of PGO name vars referenced by the coverage mapping. The owning
@@ -650,12 +626,6 @@ public:
     return Error::success();
   }
 
-  const std::vector<std::pair<uint64_t, Function *>> &getIDToNameMap() const {
-    return MD5FuncMap;
-  }
-
-  const StringSet<> &getVTableNames() const { return VTableNames; }
-
   /// Map a function address to its name's MD5 hash. This interface
   /// is only used by the raw profiler reader.
   void mapAddress(uint64_t Addr, uint64_t MD5Val) {
@@ -696,9 +666,6 @@ public:
   /// Return the global variable corresponding to md5 hash. Return nullptr if
   /// not found.
   inline GlobalVariable *getGlobalVariable(uint64_t MD5Hash) const;
-
-  /// Return the name section data.
-  inline StringRef getNameData() const { return Data; }
 
 };
 

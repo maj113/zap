@@ -415,11 +415,6 @@ public:
     forgetLastUnit();
   }
 
-  /// Returns true if the specified analysis pass is registered.
-  template <typename PassT> bool isPassRegistered() const {
-    return AnalysisPasses.count(PassT::ID());
-  }
-
   /// Get the result of an analysis pass for a given IR unit.
   ///
   /// Runs the analysis if a cached result is not available.

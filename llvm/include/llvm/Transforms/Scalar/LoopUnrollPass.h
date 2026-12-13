@@ -89,54 +89,12 @@ struct LoopUnrollOptions {
       : OptLevel(OptLevel), OnlyWhenForced(OnlyWhenForced),
         ForgetSCEV(ForgetSCEV) {}
 
-  /// Enables or disables partial unrolling. When disabled only full unrolling
-  /// is allowed.
-  LoopUnrollOptions &setPartial(bool Partial) {
-    AllowPartial = Partial;
-    return *this;
-  }
-
-  /// Enables or disables unrolling of loops with runtime trip count.
-  LoopUnrollOptions &setRuntime(bool Runtime) {
-    AllowRuntime = Runtime;
-    return *this;
-  }
-
-  /// Enables or disables loop peeling.
-  LoopUnrollOptions &setPeeling(bool Peeling) {
-    AllowPeeling = Peeling;
-    return *this;
-  }
-
-  /// Enables or disables the use of trip count upper bound
-  /// in loop unrolling.
-  LoopUnrollOptions &setUpperBound(bool UpperBound) {
-    AllowUpperBound = UpperBound;
-    return *this;
-  }
-
   // Sets "optimization level" tuning parameter for loop unrolling.
   LoopUnrollOptions &setOptLevel(int O) {
     OptLevel = O;
     return *this;
   }
 
-  // Enables or disables loop peeling basing on profile.
-  LoopUnrollOptions &setProfileBasedPeeling(int O) {
-    AllowProfileBasedPeeling = O;
-    return *this;
-  }
-
-  // Sets the max full unroll count.
-  LoopUnrollOptions &setFullUnrollMaxCount(unsigned O) {
-    FullUnrollMaxCount = O;
-    return *this;
-  }
-
-  LoopUnrollOptions &setPrepareForLTO(bool V) {
-    PrepareForLTO = V;
-    return *this;
-  }
 };
 
 /// Loop unroll pass that will support both full and partial unrolling.

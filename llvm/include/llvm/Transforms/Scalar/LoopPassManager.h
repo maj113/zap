@@ -124,7 +124,6 @@ public:
   bool isEmpty() const { return LoopPasses.empty() && LoopNestPasses.empty(); }
 
   size_t getNumLoopPasses() const { return LoopPasses.size(); }
-  size_t getNumLoopNestPasses() const { return LoopNestPasses.size(); }
 
 protected:
   using LoopPassConceptT =
@@ -408,8 +407,6 @@ public:
   LLVM_ABI void
   printPipeline(raw_ostream &OS,
                 function_ref<StringRef(StringRef)> MapClassName2PassName);
-
-  bool isLoopNestMode() const { return LoopNestMode; }
 
 private:
   PassConceptT::unique_ptr Pass;

@@ -312,8 +312,6 @@ public:
 
   size_t numEdges() const { return AllEdges.size(); }
 
-  size_t bbInfoSize() const { return BBInfos.size(); }
-
   // Give BB, return the auxiliary information.
   BBInfo &getBBInfo(const BasicBlock *BB) const {
     auto It = BBInfos.find(BB);

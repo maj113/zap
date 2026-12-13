@@ -143,9 +143,6 @@ struct SCEVUseT : private PointerIntPair<SCEVPtrT, 2> {
   /// operands.
   bool isCanonical() const { return getCanonical() == getOpaqueValue(); }
 
-  /// Returns true if this use itself carries use-specific no-wrap flags.
-  bool hasUseFlags() const { return getOpaqueValue() != getPointer(); }
-
   /// Return the canonical SCEV for this SCEVUse.
   const SCEV *getCanonical() const;
 

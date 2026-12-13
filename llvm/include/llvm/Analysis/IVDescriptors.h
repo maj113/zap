@@ -129,8 +129,6 @@ public:
 
     bool isRecurrence() const { return IsRecurrence; }
 
-    bool needsExactFPMath() const { return ExactFPMathInst != nullptr; }
-
     Instruction *getExactFPMathInst() const { return ExactFPMathInst; }
 
     RecurKind getRecKind() const { return RecKind; }
@@ -233,8 +231,6 @@ public:
   FastMathFlags getFastMathFlags() const { return FMF; }
 
   TrackingVH<Value> getRecurrenceStartValue() const { return StartValue; }
-
-  Instruction *getLoopExitInstr() const { return LoopExitInstr; }
 
   /// Returns true if the recurrence has floating-point math that requires
   /// precise (ordered) operations.
@@ -513,9 +509,6 @@ public:
   /// Returns a SCEV expression for the step of the conditional induction PHI.
   /// This is the value it increments by when the predicate is satisfied.
   const SCEV *getStepSCEV() const { return StepSCEV; }
-
-  /// Returns the SCEV no-wrap flags that apply to StepInst.
-  SCEVFlags getSCEVNoWrapFlags() const { return NoWrapFlags; }
 
   /// Returns an over-approximation of the conditional induction as a SCEVAddRec
   /// assuming the condition is always true. The loop \p L must be the loop

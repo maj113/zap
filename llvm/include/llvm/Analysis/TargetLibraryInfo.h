@@ -69,7 +69,6 @@ public:
   StringRef getVectorFnName() const { return VectorFnName; }
   ElementCount getVectorizationFactor() const { return VectorizationFactor; }
   bool isMasked() const { return Masked; }
-  StringRef getVABIPrefix() const { return VABIPrefix; }
   std::optional<CallingConv::ID> getCallingConv() const {
     if (CC == 0)
       return std::nullopt;
@@ -444,14 +443,6 @@ public:
     return false;
   }
 
-  /// Return the canonical name for a LibFunc. This should not be used for
-  /// semantic purposes, use getName instead.
-  static StringRef getStandardName(LibFunc F) {
-    return StringRef(TargetLibraryInfoImpl::StandardNamesStrTable.getCString(
-                         TargetLibraryInfoImpl::StandardNamesOffsets[F]),
-                     TargetLibraryInfoImpl::StandardNamesSizeTable[F]);
-  }
-
   StringRef getName(LibFunc F) const {
     auto State = getState(F);
     if (State == TargetLibraryInfoImpl::Unavailable)
@@ -489,11 +480,6 @@ private:
   }
 
 public:
-  static Attribute::AttrKind getExtAttrForBoolParam(const Triple &T) {
-    bool ShouldZExtBoolParam, ShouldZExtBoolReturn;
-    initBoolExtensionsForTriple(ShouldZExtBoolParam, ShouldZExtBoolReturn, T);
-    return ShouldZExtBoolParam ? Attribute::ZExt : Attribute::None;
-  }
 
   static Attribute::AttrKind getExtAttrForI8Param(bool Signed = true) {
     // Return the extension attributes here even though nothing special is
@@ -544,21 +530,6 @@ public:
   Attribute::AttrKind getExtAttrForI32Return(bool Signed = true) const {
     return getExtAttrForI32Return(Impl->ShouldExtI32Return,
                                   Impl->ShouldSignExtI32Return, Signed);
-  }
-
-  // Helper to create an AttributeList for args (and ret val) which all have
-  // the same signedness. Attributes in AL may be passed in to include them
-  // as well in the returned AttributeList.
-  AttributeList getAttrList(LLVMContext *C, ArrayRef<unsigned> ArgNos,
-                            bool Signed, bool Ret = false,
-                            AttributeList AL = AttributeList()) const {
-    if (auto AK = getExtAttrForI32Param(Signed))
-      for (auto ArgNo : ArgNos)
-        AL = AL.addParamAttribute(*C, ArgNo, AK);
-    if (Ret)
-      if (auto AK = getExtAttrForI32Return(Signed))
-        AL = AL.addRetAttribute(*C, AK);
-    return AL;
   }
 
   /// \copydoc TargetLibraryInfoImpl::getWCharSize()

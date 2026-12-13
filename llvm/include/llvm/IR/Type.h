@@ -373,13 +373,6 @@ public:
 
   using subtype_reverse_iterator = std::reverse_iterator<subtype_iterator>;
 
-  subtype_reverse_iterator subtype_rbegin() const {
-    return subtype_reverse_iterator(subtype_end());
-  }
-  subtype_reverse_iterator subtype_rend() const {
-    return subtype_reverse_iterator(subtype_begin());
-  }
-
   /// This method is used to implement the type iterator (defined at the end of
   /// the file). For derived types, this returns the types 'contained' in the
   /// derived type.
