@@ -31,13 +31,19 @@ MCAsmBackend::createObjectWriter(raw_pwrite_stream &OS) const {
   switch (TW->getFormat()) {
   case Triple::MachO:
     return std::make_unique<MachObjectWriter>(
-        cast<MCMachObjectTargetWriter>(std::move(TW)), OS, IsLE);
+        std::unique_ptr<MCMachObjectTargetWriter>(
+            cast<MCMachObjectTargetWriter>(TW.release())),
+        OS, IsLE);
   case Triple::COFF:
     return createWinCOFFObjectWriter(
-        cast<MCWinCOFFObjectTargetWriter>(std::move(TW)), OS);
+        std::unique_ptr<MCWinCOFFObjectTargetWriter>(
+            cast<MCWinCOFFObjectTargetWriter>(TW.release())),
+        OS);
   case Triple::ELF:
     return std::make_unique<ELFObjectWriter>(
-        cast<MCELFObjectTargetWriter>(std::move(TW)), OS, IsLE);
+        std::unique_ptr<MCELFObjectTargetWriter>(
+            cast<MCELFObjectTargetWriter>(TW.release())),
+        OS, IsLE);
   default:
     llvm_unreachable("unexpected object format");
   }
@@ -50,10 +56,14 @@ MCAsmBackend::createDwoObjectWriter(raw_pwrite_stream &OS,
   switch (TW->getFormat()) {
   case Triple::COFF:
     return createWinCOFFDwoObjectWriter(
-        cast<MCWinCOFFObjectTargetWriter>(std::move(TW)), OS, DwoOS);
+        std::unique_ptr<MCWinCOFFObjectTargetWriter>(
+            cast<MCWinCOFFObjectTargetWriter>(TW.release())),
+        OS, DwoOS);
   case Triple::ELF:
     return std::make_unique<ELFObjectWriter>(
-        cast<MCELFObjectTargetWriter>(std::move(TW)), OS, DwoOS,
+        std::unique_ptr<MCELFObjectTargetWriter>(
+            cast<MCELFObjectTargetWriter>(TW.release())),
+        OS, DwoOS,
         Endian == llvm::endianness::little);
   default:
     report_fatal_error("dwo only supported with COFF and ELF");
