@@ -834,27 +834,3 @@ void DIELocList::emitValue(const AsmPrinter *AP, dwarf::Form Form) const {
 LLVM_DUMP_METHOD
 void DIELocList::print(raw_ostream &O) const { O << "LocList: " << Index; }
 
-//===----------------------------------------------------------------------===//
-// DIEAddrOffset Implementation
-//===----------------------------------------------------------------------===//
-
-unsigned DIEAddrOffset::sizeOf(const dwarf::FormParams &FormParams,
-                               dwarf::Form) const {
-  return Addr.sizeOf(FormParams, dwarf::DW_FORM_addrx) +
-         Offset.sizeOf(FormParams, dwarf::DW_FORM_data4);
-}
-
-/// EmitValue - Emit label value.
-///
-void DIEAddrOffset::emitValue(const AsmPrinter *AP, dwarf::Form Form) const {
-  Addr.emitValue(AP, dwarf::DW_FORM_addrx);
-  Offset.emitValue(AP, dwarf::DW_FORM_data4);
-}
-
-LLVM_DUMP_METHOD
-void DIEAddrOffset::print(raw_ostream &O) const {
-  O << "AddrOffset: ";
-  Addr.print(O);
-  O << " + ";
-  Offset.print(O);
-}

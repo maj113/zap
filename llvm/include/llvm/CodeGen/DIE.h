@@ -352,23 +352,6 @@ public:
 };
 
 //===--------------------------------------------------------------------===//
-/// A BaseTypeRef DIE.
-class DIEAddrOffset {
-  DIEInteger Addr;
-  DIEDelta Offset;
-
-public:
-  explicit DIEAddrOffset(uint64_t Idx, const MCSymbol *Hi, const MCSymbol *Lo)
-      : Addr(Idx), Offset(Hi, Lo) {}
-
-  LLVM_ABI void emitValue(const AsmPrinter *AP, dwarf::Form Form) const;
-  LLVM_ABI unsigned sizeOf(const dwarf::FormParams &FormParams,
-                           dwarf::Form Form) const;
-
-  LLVM_ABI void print(raw_ostream &O) const;
-};
-
-//===--------------------------------------------------------------------===//
 /// A debug information entry value. Some of these roughly correlate
 /// to DWARF attribute classes.
 class DIEBlock;
@@ -394,7 +377,7 @@ private:
   using ValTy =
       AlignedCharArrayUnion<DIEInteger, DIEString, DIEExpr, DIELabel,
                             DIEDelta *, DIEEntry, DIEBlock *, DIELoc *,
-                            DIELocList, DIEBaseTypeRef *, DIEAddrOffset *>;
+                            DIELocList, DIEBaseTypeRef *>;
 
   static_assert(sizeof(ValTy) <= sizeof(uint64_t) ||
                     sizeof(ValTy) <= sizeof(void *),

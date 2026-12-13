@@ -183,18 +183,13 @@ class Dwarf5AccelTableWriter : public AccelTableWriter {
     uint16_t Version = 5;
     uint16_t Padding = 0;
     uint32_t CompUnitCount;
-    uint32_t LocalTypeUnitCount = 0;
-    uint32_t ForeignTypeUnitCount = 0;
     uint32_t BucketCount = 0;
     uint32_t NameCount = 0;
     uint32_t AugmentationStringSize = sizeof(AugmentationString);
     char AugmentationString[8] = {'L', 'L', 'V', 'M', '0', '7', '0', '0'};
 
-    Header(uint32_t CompUnitCount, uint32_t LocalTypeUnitCount,
-           uint32_t ForeignTypeUnitCount, uint32_t BucketCount,
-           uint32_t NameCount)
-        : CompUnitCount(CompUnitCount), LocalTypeUnitCount(LocalTypeUnitCount),
-          ForeignTypeUnitCount(ForeignTypeUnitCount), BucketCount(BucketCount),
+    Header(uint32_t CompUnitCount, uint32_t BucketCount, uint32_t NameCount)
+        : CompUnitCount(CompUnitCount), BucketCount(BucketCount),
           NameCount(NameCount) {}
 
     void emit(Dwarf5AccelTableWriter &Ctx);
@@ -209,7 +204,6 @@ class Dwarf5AccelTableWriter : public AccelTableWriter {
   /// storage container.
   BumpPtrAllocator Alloc;
   ArrayRef<std::variant<MCSymbol *, uint64_t>> CompUnits;
-  ArrayRef<std::variant<MCSymbol *, uint64_t>> TypeUnits;
   llvm::function_ref<std::optional<DWARF5AccelTable::UnitIndexAndEncoding>(
       const DWARF5AccelTableData &)>
       getIndexForEntry;
@@ -217,15 +211,12 @@ class Dwarf5AccelTableWriter : public AccelTableWriter {
   MCSymbol *AbbrevStart = Asm->createTempSymbol("names_abbrev_start");
   MCSymbol *AbbrevEnd = Asm->createTempSymbol("names_abbrev_end");
   MCSymbol *EntryPool = Asm->createTempSymbol("names_entries");
-  // Indicates if this module is built with Split Dwarf enabled.
-  bool IsSplitDwarf = false;
   /// Stores the DIE offsets which are indexed by this table.
   DenseSet<OffsetAndUnitID> IndexedOffsets;
 
   void populateAbbrevsMap();
 
   void emitCUList() const;
-  void emitTUList() const;
   void emitBuckets() const;
   void emitStringOffsets() const;
   void emitAbbrevs() const;
@@ -239,11 +230,9 @@ public:
   Dwarf5AccelTableWriter(
       AsmPrinter *Asm, const AccelTableBase &Contents,
       ArrayRef<std::variant<MCSymbol *, uint64_t>> CompUnits,
-      ArrayRef<std::variant<MCSymbol *, uint64_t>> TypeUnits,
       llvm::function_ref<std::optional<DWARF5AccelTable::UnitIndexAndEncoding>(
           const DWARF5AccelTableData &)>
-          getIndexForEntry,
-      bool IsSplitDwarf);
+          getIndexForEntry);
   ~Dwarf5AccelTableWriter() {
     for (DebugNamesAbbrev *Abbrev : AbbreviationsVector)
       Abbrev->~DebugNamesAbbrev();
@@ -369,10 +358,8 @@ void AppleAccelTableWriter::emit() const {
 }
 
 DWARF5AccelTableData::DWARF5AccelTableData(const DIE &Die,
-                                           const uint32_t UnitID,
-                                           const bool IsTU)
-    : OffsetVal(&Die), DieTag(Die.getTag()), AbbrevNumber(0), IsTU(IsTU),
-      UnitID(UnitID) {}
+                                           const uint32_t UnitID)
+    : OffsetVal(&Die), DieTag(Die.getTag()), AbbrevNumber(0), UnitID(UnitID) {}
 
 void Dwarf5AccelTableWriter::Header::emit(Dwarf5AccelTableWriter &Ctx) {
   assert(CompUnitCount > 0 && "Index must have at least one CU.");
@@ -387,9 +374,9 @@ void Dwarf5AccelTableWriter::Header::emit(Dwarf5AccelTableWriter &Ctx) {
   Asm->OutStreamer->AddComment("Header: compilation unit count");
   Asm->emitInt32(CompUnitCount);
   Asm->OutStreamer->AddComment("Header: local type unit count");
-  Asm->emitInt32(LocalTypeUnitCount);
+  Asm->emitInt32(0);
   Asm->OutStreamer->AddComment("Header: foreign type unit count");
-  Asm->emitInt32(ForeignTypeUnitCount);
+  Asm->emitInt32(0);
   Asm->OutStreamer->AddComment("Header: bucket count");
   Asm->emitInt32(BucketCount);
   Asm->OutStreamer->AddComment("Header: name count");
@@ -474,18 +461,6 @@ void Dwarf5AccelTableWriter::emitCUList() const {
   }
 }
 
-void Dwarf5AccelTableWriter::emitTUList() const {
-  for (const auto &TU : enumerate(TypeUnits)) {
-    Asm->OutStreamer->AddComment("Type unit " + Twine(TU.index()));
-    if (std::holds_alternative<MCSymbol *>(TU.value()))
-      Asm->emitDwarfSymbolReference(std::get<MCSymbol *>(TU.value()));
-    else if (IsSplitDwarf)
-      Asm->emitInt64(std::get<uint64_t>(TU.value()));
-    else
-      Asm->emitDwarfLengthOrOffset(std::get<uint64_t>(TU.value()));
-  }
-}
-
 void Dwarf5AccelTableWriter::emitBuckets() const {
   uint32_t Index = 1;
   for (const auto &Bucket : enumerate(Contents.getBuckets())) {
@@ -544,8 +519,7 @@ void Dwarf5AccelTableWriter::emitEntry(
        Abbrev->getAttributes()) {
     Asm->OutStreamer->AddComment(dwarf::IndexString(AttrEnc.Index));
     switch (AttrEnc.Index) {
-    case dwarf::DW_IDX_compile_unit:
-    case dwarf::DW_IDX_type_unit: {
+    case dwarf::DW_IDX_compile_unit: {
       DIEInteger ID(EntryRet->Index);
       ID.emitValue(Asm, AttrEnc.Form);
       break;
@@ -579,7 +553,6 @@ Dwarf5AccelTableWriter::getEntrySize(const DWARF5AccelTableData &Entry) const {
   for (const auto &AttrEnc : Abbrev->getAttributes()) {
     switch (AttrEnc.Index) {
     case dwarf::DW_IDX_compile_unit:
-    case dwarf::DW_IDX_type_unit:
       Size += DIEInteger(EntryRet->Index)
                   .sizeOf(Asm->getDwarfFormParams(), AttrEnc.Form);
       break;
@@ -628,18 +601,13 @@ void Dwarf5AccelTableWriter::emitData() {
 Dwarf5AccelTableWriter::Dwarf5AccelTableWriter(
     AsmPrinter *Asm, const AccelTableBase &Contents,
     ArrayRef<std::variant<MCSymbol *, uint64_t>> CompUnits,
-    ArrayRef<std::variant<MCSymbol *, uint64_t>> TypeUnits,
     llvm::function_ref<std::optional<DWARF5AccelTable::UnitIndexAndEncoding>(
         const DWARF5AccelTableData &)>
-        getIndexForEntry,
-    bool IsSplitDwarf)
+        getIndexForEntry)
     : AccelTableWriter(Asm, Contents, false),
-      Header(CompUnits.size(), IsSplitDwarf ? 0 : TypeUnits.size(),
-             IsSplitDwarf ? TypeUnits.size() : 0, Contents.getBucketCount(),
+      Header(CompUnits.size(), Contents.getBucketCount(),
              Contents.getUniqueNameCount()),
-      CompUnits(CompUnits), TypeUnits(TypeUnits),
-      getIndexForEntry(std::move(getIndexForEntry)),
-      IsSplitDwarf(IsSplitDwarf) {
+      CompUnits(CompUnits), getIndexForEntry(std::move(getIndexForEntry)) {
 
   for (auto &Bucket : Contents.getBuckets())
     for (auto *Hash : Bucket)
@@ -652,7 +620,6 @@ Dwarf5AccelTableWriter::Dwarf5AccelTableWriter(
 void Dwarf5AccelTableWriter::emit() {
   Header.emit(*this);
   emitCUList();
-  emitTUList();
   emitBuckets();
   emitHashes();
   emitStringOffsets();
@@ -673,13 +640,9 @@ void llvm::emitAppleAccelTableImpl(AsmPrinter *Asm, AccelTableBase &Contents,
 void llvm::emitDWARF5AccelTable(
     AsmPrinter *Asm, DWARF5AccelTable &Contents, const DwarfDebug &DD,
     ArrayRef<std::unique_ptr<DwarfCompileUnit>> CUs) {
-  TUVectorTy TUSymbols = Contents.getTypeUnitsSymbols();
   std::vector<std::variant<MCSymbol *, uint64_t>> CompUnits;
-  std::vector<std::variant<MCSymbol *, uint64_t>> TypeUnits;
   SmallVector<unsigned, 1> CUIndex(CUs.size());
-  DenseMap<unsigned, unsigned> TUIndex(TUSymbols.size());
   int CUCount = 0;
-  int TUCount = 0;
   for (const auto &CU : enumerate(CUs)) {
     switch (CU.value()->getCUNode()->getNameTableKind()) {
     case DICompileUnit::DebugNameTableKind::Default:
@@ -695,14 +658,6 @@ void llvm::emitDWARF5AccelTable(
     CompUnits.push_back(MainCU->getLabelBegin());
   }
 
-  for (const auto &TU : TUSymbols) {
-    TUIndex[TU.UniqueID] = TUCount++;
-    if (DD.useSplitDwarf())
-      TypeUnits.push_back(std::get<uint64_t>(TU.LabelOrSignature));
-    else
-      TypeUnits.push_back(std::get<MCSymbol *>(TU.LabelOrSignature));
-  }
-
   if (CompUnits.empty())
     return;
 
@@ -712,41 +667,15 @@ void llvm::emitDWARF5AccelTable(
   Contents.finalize(Asm, "names");
   dwarf::Form CUIndexForm =
       DIEInteger::BestForm(/*IsSigned*/ false, CompUnits.size() - 1);
-  dwarf::Form TUIndexForm =
-      DIEInteger::BestForm(/*IsSigned*/ false, TypeUnits.size() - 1);
   Dwarf5AccelTableWriter(
-      Asm, Contents, CompUnits, TypeUnits,
+      Asm, Contents, CompUnits,
       [&](const DWARF5AccelTableData &Entry)
           -> std::optional<DWARF5AccelTable::UnitIndexAndEncoding> {
-        if (Entry.isTU())
-          return {{TUIndex[Entry.getUnitID()],
-                   {dwarf::DW_IDX_type_unit, TUIndexForm}}};
         if (CUIndex.size() > 1)
           return {{CUIndex[Entry.getUnitID()],
                    {dwarf::DW_IDX_compile_unit, CUIndexForm}}};
         return std::nullopt;
-      },
-      DD.useSplitDwarf())
-      .emit();
-}
-
-void DWARF5AccelTable::addTypeUnitSymbol(DwarfTypeUnit &U) {
-  TUSymbolsOrHashes.push_back({U.getLabelBegin(), U.getUniqueID()});
-}
-
-void DWARF5AccelTable::addTypeUnitSignature(DwarfTypeUnit &U) {
-  TUSymbolsOrHashes.push_back({U.getTypeSignature(), U.getUniqueID()});
-}
-
-void llvm::emitDWARF5AccelTable(
-    AsmPrinter *Asm, DWARF5AccelTable &Contents,
-    ArrayRef<std::variant<MCSymbol *, uint64_t>> CUs,
-    llvm::function_ref<std::optional<DWARF5AccelTable::UnitIndexAndEncoding>(
-        const DWARF5AccelTableData &)>
-        getIndexForEntry) {
-  std::vector<std::variant<MCSymbol *, uint64_t>> TypeUnits;
-  Contents.finalize(Asm, "names");
-  Dwarf5AccelTableWriter(Asm, Contents, CUs, TypeUnits, getIndexForEntry, false)
+      })
       .emit();
 }
 

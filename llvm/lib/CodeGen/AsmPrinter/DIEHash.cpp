@@ -87,8 +87,7 @@ void DIEHash::addParentContext(const DIE &Parent) {
     Parents.push_back(Cur);
     Cur = Cur->getParent();
   }
-  assert(Cur->getTag() == dwarf::DW_TAG_compile_unit ||
-         Cur->getTag() == dwarf::DW_TAG_type_unit);
+  assert(Cur->getTag() == dwarf::DW_TAG_compile_unit);
 
   // Reverse iterate over our list to go from the outermost construct to the
   // innermost.
@@ -326,7 +325,6 @@ void DIEHash::hashAttribute(const DIEValue &Value, dwarf::Tag Tag) {
   case DIEValue::isLabel:
   case DIEValue::isBaseTypeRef:
   case DIEValue::isDelta:
-  case DIEValue::isAddrOffset:
     llvm_unreachable("Add support for additional value types.");
   }
 }
@@ -415,26 +413,3 @@ uint64_t DIEHash::computeCUSignature(StringRef DWOName, const DIE &Die) {
   return Result.high();
 }
 
-/// This is based on the type signature computation given in section 7.27 of the
-/// DWARF4 standard. It is an md5 hash of the flattened description of the DIE
-/// with the inclusion of additional forms not specifically called out in the
-/// standard.
-uint64_t DIEHash::computeTypeSignature(const DIE &Die) {
-  Numbering.clear();
-  Numbering[&Die] = 1;
-
-  if (const DIE *Parent = Die.getParent())
-    addParentContext(*Parent);
-
-  // Hash the DIE.
-  computeHash(Die);
-
-  // Now return the result.
-  MD5::MD5Result Result;
-  Hash.final(Result);
-
-  // ... take the least significant 8 bytes and return those. Our MD5
-  // implementation always returns its results in little endian, so we actually
-  // need the "high" word.
-  return Result.high();
-}

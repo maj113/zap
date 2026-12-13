@@ -50,7 +50,6 @@ class ByteStreamer;
 class DIE;
 class DwarfCompileUnit;
 class DwarfExpression;
-class DwarfTypeUnit;
 class DwarfUnit;
 class GlobalVariable;
 class LexicalScope;
@@ -398,23 +397,10 @@ class DwarfDebug : public DebugHandlerBase {
   /// Holders for the various debug information flags that we might need to
   /// have exposed. See accessor functions below for description.
 
-  /// Map from MDNodes for user-defined types to their type signatures. Also
-  /// used to keep track of which types we have emitted type units for.
-  DenseMap<const MDNode *, uint64_t> TypeSignatures;
-
   DenseMap<const MCSection *, const MCSymbol *> SectionLabels;
-
-  SmallVector<
-      std::pair<std::unique_ptr<DwarfTypeUnit>, const DICompositeType *>, 1>
-      TypeUnitsUnderConstruction;
 
   /// Symbol pointing to the current function's DWARF line table entries.
   MCSymbol *FunctionLineTableLabel;
-
-  /// Used to set a uniqe ID for a Type Unit.
-  /// This counter represents number of DwarfTypeUnits created, not necessarily
-  /// number of type units that will be emitted.
-  unsigned NumTypeUnitsCreated = 0;
 
   /// Whether to use the GNU TLS opcode (instead of the standard opcode).
   bool UseGNUTLSOpcode;
@@ -428,18 +414,8 @@ class DwarfDebug : public DebugHandlerBase {
   /// Use inlined strings.
   bool UseInlineStrings = false;
 
-  /// Allow emission of .debug_ranges section.
-  bool UseRangesSection = true;
-
-  /// True if the sections itself must be used as references and don't create
-  /// temp symbols inside DWARF sections.
-  bool UseSectionsAsReferences = false;
-
   /// Allow emission of .debug_aranges section
   bool UseARangesSection = false;
-
-  /// Generate DWARF v4 type units.
-  bool GenerateTypeUnits;
 
   /// Emit a .debug_macro section instead of .debug_macinfo.
   bool UseDebugMacroSection;
@@ -447,27 +423,13 @@ class DwarfDebug : public DebugHandlerBase {
   /// Avoid using DW_OP_convert due to consumer incompatibilities.
   bool EnableOpConvert;
 
-public:
-  enum class MinimizeAddrInV5 {
-    Default,
-    Disabled,
-    Ranges,
-    Expressions,
-    Form,
-  };
-
-  enum class DWARF5AccelTableKind {
-    CU = 0,
-    TU = 1,
-  };
-
 private:
   /// Instructions which should get is_stmt applied because they implement key
   /// functionality for a source atom.
   SmallDenseSet<const MachineInstr *> KeyInstructions;
 
   /// Force the use of DW_AT_ranges even for single-entry range lists.
-  MinimizeAddrInV5 MinimizeAddr = MinimizeAddrInV5::Disabled;
+  bool AlwaysUseRanges = false;
 
   /// DWARF5 Experimental Options
   /// @{
@@ -510,9 +472,6 @@ private:
 
   /// Accelerator tables.
   DWARF5AccelTable AccelDebugNames;
-  DWARF5AccelTable AccelTypeUnitsDebugNames;
-  /// Used to hide which DWARF5AccelTable we are using now.
-  DWARF5AccelTable *CurrentDebugNames = &AccelDebugNames;
   AccelTable<AppleAccelTableOffsetData> AccelNames;
   AccelTable<AppleAccelTableOffsetData> AccelObjC;
   AccelTable<AppleAccelTableOffsetData> AccelNamespace;
@@ -716,59 +675,11 @@ protected:
 
   void skippedNonDebugFunction() override;
 
-  /// Target-specific debug info initialization at function start.
-  virtual void initializeTargetDebugInfo(const MachineFunction &MF) {}
-
-  /// Setters for target-specific DWARF configuration overrides.
-  /// Called from target DwarfDebug subclass constructors.
-  void setUseInlineStrings(bool V) { UseInlineStrings = V; }
-  void setUseRangesSection(bool V) { UseRangesSection = V; }
-  void setUseSectionsAsReferences(bool V) { UseSectionsAsReferences = V; }
-
-  /// Whether to attach ranges/low_pc to the compile unit DIE in endModule.
-  virtual bool shouldAttachCompileUnitRanges() const { return true; }
-
-  /// Target-specific source line recording.
-  virtual void recordTargetSourceLine(const DebugLoc &DL, unsigned Flags);
-
-  /// Target-specific compile unit attribute finalization.
-  virtual void finishTargetUnitAttributes(const DICompileUnit &DIUnit,
-                                          DwarfCompileUnit &NewCU) {}
-
   const SmallVectorImpl<std::unique_ptr<DwarfCompileUnit>> &getUnits() {
     return InfoHolder.getUnits();
   }
 
 public:
-  //===--------------------------------------------------------------------===//
-  // Target hooks for debug info customization.
-  //
-
-  /// Whether the target requires resetting the base address in range/loc lists.
-  virtual bool shouldResetBaseAddress(const MCSection &Section) const {
-    return false;
-  }
-
-  /// Describes the storage kind of a debug variable for target hooks.
-  enum class VariableLocationKind { Global, Register, FrameIndex };
-
-  /// Extract target-specific address space information from a DIExpression.
-  /// Targets may strip address-space-encoding ops from the expression and
-  /// return the address space via \p TargetAddrSpace.
-  virtual const DIExpression *
-  adjustExpressionForTarget(const DIExpression *Expr,
-                            std::optional<unsigned> &TargetAddrSpace) const {
-    return Expr;
-  }
-
-  /// Add target-specific attributes to a variable DIE (e.g.
-  /// DW_AT_address_class).
-  virtual void
-  addTargetVariableAttributes(DwarfCompileUnit &CU, DIE &Die,
-                              std::optional<unsigned> TargetAddrSpace,
-                              VariableLocationKind VarLocKind,
-                              const GlobalVariable *GV = nullptr) const {}
-
   //===--------------------------------------------------------------------===//
   // Main entry points.
   //
@@ -794,14 +705,6 @@ public:
   /// Process beginning of code alignment.
   void beginCodeAlignment(const MachineBasicBlock &MBB) override;
 
-  /// Perform an MD5 checksum of \p Identifier and return the lower 64 bits.
-  static uint64_t makeTypeSignature(StringRef Identifier);
-
-  /// Add a DIE to the set of types that we're going to pull into
-  /// type units.
-  void addDwarfTypeUnitType(DwarfCompileUnit &CU, StringRef Identifier,
-                            DIE &Die, const DICompositeType *CTy);
-
   /// Add a label so that arange data can be generated for it.
   void addArangeLabel(SymbolCU SCU) { ArangeLabels.push_back(SCU); }
 
@@ -810,9 +713,6 @@ public:
   void setSymbolSize(const MCSymbol *Sym, uint64_t Size) override {
     SymSize[Sym] = Size;
   }
-
-  /// Whether to emit .debug_pubnames / .debug_pubtypes. Default true;
-  virtual bool shouldEmitDwarfPubSections() const { return true; }
 
   /// Returns whether we should emit all DW_AT_[MIPS_]linkage_name.
   /// If not, we still might emit certain cases.
@@ -829,32 +729,9 @@ public:
   /// Returns whether to use inline strings.
   bool useInlineStrings() const { return UseInlineStrings; }
 
-  /// Returns whether ranges section should be emitted.
-  bool useRangesSection() const { return UseRangesSection; }
-
   /// Returns whether range encodings should be used for single entry range
   /// lists.
-  bool alwaysUseRanges(const DwarfCompileUnit &) const;
-
-  // Returns whether novel exprloc addrx+offset encodings should be used to
-  // reduce debug_addr size.
-  bool useAddrOffsetExpressions() const {
-    return MinimizeAddr == MinimizeAddrInV5::Expressions;
-  }
-
-  // Returns whether addrx+offset LLVM extension form should be used to reduce
-  // debug_addr size.
-  bool useAddrOffsetForm() const {
-    return MinimizeAddr == MinimizeAddrInV5::Form;
-  }
-
-  /// Returns whether to use sections as labels rather than temp symbols.
-  bool useSectionsAsReferences() const {
-    return UseSectionsAsReferences;
-  }
-
-  /// Returns whether to generate DWARF v4 type units.
-  bool generateTypeUnits() const { return GenerateTypeUnits; }
+  bool alwaysUseRanges() const { return AlwaysUseRanges; }
 
   // Experimental DWARF5 features.
 
@@ -982,19 +859,6 @@ public:
   MDNodeSet &getLocalDeclsForScope(const DILocalScope *S) {
     return LocalDeclsPerLS[S];
   }
-
-  /// Sets the current DWARF5AccelTable to use.
-  void setCurrentDWARF5AccelTable(const DWARF5AccelTableKind Kind) {
-    switch (Kind) {
-    case DWARF5AccelTableKind::CU:
-      CurrentDebugNames = &AccelDebugNames;
-      break;
-    case DWARF5AccelTableKind::TU:
-      CurrentDebugNames = &AccelTypeUnitsDebugNames;
-    }
-  }
-  /// Returns either CU or TU DWARF5AccelTable.
-  DWARF5AccelTable &getCurrentDWARF5AccelTable() { return *CurrentDebugNames; }
 };
 
 } // end namespace llvm
