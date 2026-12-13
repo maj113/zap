@@ -27,6 +27,7 @@
 #include "llvm/TextAPI/Symbol.h"
 #include "llvm/TextAPI/SymbolSet.h"
 #include "llvm/TextAPI/Target.h"
+#include <optional>
 
 namespace llvm {
 namespace MachO {
