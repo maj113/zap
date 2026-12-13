@@ -28,6 +28,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Driver.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/raw_ostream.h"
@@ -112,7 +113,6 @@ int lld_main(int argc, char **argv, const llvm::ToolContext &) {
 
   SmallVector<const char *, 256> argsV(argv, argv + argc);
   bool ok = false;
-  // Each driver exits through exitLld() without running destructors.
   switch (parseFlavor(argsV)) {
   case Gnu:
     ok = elf::link(argsV, llvm::outs(), llvm::errs());
@@ -126,5 +126,9 @@ int lld_main(int argc, char **argv, const llvm::ToolContext &) {
   case Invalid:
     break;
   }
+  // A process that runs more jobs (Support/Job.h) goes on with its next one; a
+  // one-shot process exits through exitLld() without running destructors.
+  if (sys::jobFreesMemory())
+    return !ok;
   exitLld(!ok);
 }

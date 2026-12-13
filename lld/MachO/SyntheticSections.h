@@ -327,6 +327,7 @@ public:
 class ObjCSelRefsHelper {
 public:
   static void initialize();
+  static void cleanup();
 
   static ConcatInputSection *getSelRef(StringRef methname);
   static ConcatInputSection *makeSelRef(StringRef methname);
