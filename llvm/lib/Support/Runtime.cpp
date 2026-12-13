@@ -14,9 +14,8 @@
 // names first. STLRuntime.cpp does the same for the Microsoft STL's library.
 //
 // operator new and delete are the fallback for code not yet in arenas, on the
-// allocator of Zap's malloc and free (rpmalloc on Windows). On Windows the
-// file also holds the image's thread-local storage directory, the runner of
-// thread_local destructors and the thread-safe initialization of statics.
+// allocator of Zap's malloc and free (rpmalloc on Windows). Startup.cpp
+// holds what the C runtime's startup gave a Windows image.
 //
 // The string functions are plain loops; their bodies must not become calls to
 // themselves, so the file is compiled without the builtins of the names it
@@ -382,113 +381,6 @@ void qsort(void *Base, size_t Count, size_t Width,
     Lo = LoStack[Depth];
     Hi = HiStack[Depth];
   }
-}
-
-// The kernel32 calls below, declared without <windows.h> (which would bring
-// the C library's declarations of the functions above). SRWLOCK and
-// CONDITION_VARIABLE are one pointer each.
-__declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void **Lock);
-__declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(void **Lock);
-__declspec(dllimport) int __stdcall SleepConditionVariableSRW(
-    void **Condition, void **Lock, unsigned long Milliseconds,
-    unsigned long Flags);
-__declspec(dllimport) void __stdcall WakeAllConditionVariable(
-    void **Condition);
-
-// Thread-local storage: the image's TLS directory, which the linker finds by
-// the name _tls_used. The template of the thread-local variables lies
-// between _tls_start (.tls) and _tls_end (.tls$ZZZ); the callbacks between
-// __xl_a and __xl_z (.CRT$XLA-XLZ), where rpmalloc and the destructor runner
-// below put theirs.
-#pragma section(".tls", read, write)
-#pragma section(".tls$ZZZ", read, write)
-#pragma section(".CRT$XLA", long, read)
-#pragma section(".CRT$XLD", long, read)
-#pragma section(".CRT$XLZ", long, read)
-#pragma section(".rdata$T", long, read)
-
-using TlsCallback = void(__stdcall *)(void *Module, unsigned long Reason,
-                                      void *Reserved);
-
-unsigned long _tls_index = 0;
-__declspec(allocate(".tls")) char _tls_start = 0;
-__declspec(allocate(".tls$ZZZ")) char _tls_end = 0;
-__declspec(allocate(".CRT$XLA")) TlsCallback __xl_a = nullptr;
-__declspec(allocate(".CRT$XLZ")) TlsCallback __xl_z = nullptr;
-
-struct TlsDirectory {
-  void *StartOfRawData;
-  void *EndOfRawData;
-  unsigned long *Index;
-  TlsCallback *Callbacks;
-  unsigned long SizeOfZeroFill;
-  unsigned long Characteristics;
-};
-extern const __declspec(allocate(".rdata$T")) TlsDirectory _tls_used = {
-    &_tls_start, &_tls_end, &_tls_index, &__xl_a + 1, 0, 0};
-
-// The destructors of a thread's thread_local objects (__tlregdtor registers
-// them), run in reverse when the thread or the process ends.
-static constexpr unsigned MaxThreadDestructors = 64;
-static thread_local void (*ThreadDestructors[MaxThreadDestructors])();
-static thread_local unsigned ThreadDestructorCount;
-
-int __tlregdtor(void (*Destructor)()) {
-  if (ThreadDestructorCount == MaxThreadDestructors)
-    llvm::report_fatal_error("too many thread_local destructors");
-  ThreadDestructors[ThreadDestructorCount++] = Destructor;
-  return 0;
-}
-
-static void __stdcall runThreadDestructors(void *, unsigned long Reason,
-                                           void *) {
-  // DLL_PROCESS_DETACH (0) and DLL_THREAD_DETACH (3).
-  if (Reason != 0 && Reason != 3)
-    return;
-  while (ThreadDestructorCount)
-    ThreadDestructors[--ThreadDestructorCount]();
-}
-__declspec(allocate(".CRT$XLD")) TlsCallback RunThreadDestructors =
-    runThreadDestructors;
-
-// Thread-safe initialization of function-local statics, the ABI MSVC's code
-// generation calls: a guard is 0 before the initialization, -1 during it, and
-// then the value of the global epoch at its end. A thread whose own epoch has
-// reached a guard's value skips the call (the compiler tests that inline).
-static void *StaticsLock = nullptr;
-static void *StaticsDone = nullptr;
-int _Init_global_epoch = -2147483647 - 1;
-thread_local int _Init_thread_epoch = -2147483647 - 1;
-
-void _Init_thread_header(int *Guard) {
-  AcquireSRWLockExclusive(&StaticsLock);
-  for (;;) {
-    if (*Guard == 0) {
-      *Guard = -1; // This thread initializes.
-      break;
-    }
-    if (*Guard != -1) {
-      _Init_thread_epoch = _Init_global_epoch;
-      break;
-    }
-    SleepConditionVariableSRW(&StaticsDone, &StaticsLock, 0xFFFFFFFF, 0);
-  }
-  ReleaseSRWLockExclusive(&StaticsLock);
-}
-
-void _Init_thread_footer(int *Guard) {
-  AcquireSRWLockExclusive(&StaticsLock);
-  *Guard = ++_Init_global_epoch;
-  _Init_thread_epoch = _Init_global_epoch;
-  ReleaseSRWLockExclusive(&StaticsLock);
-  WakeAllConditionVariable(&StaticsDone);
-}
-
-void _Init_thread_abort(int *Guard) {
-  AcquireSRWLockExclusive(&StaticsLock);
-  *Guard = 0;
-  ReleaseSRWLockExclusive(&StaticsLock);
-  WakeAllConditionVariable(&StaticsDone);
 }
 #endif
 

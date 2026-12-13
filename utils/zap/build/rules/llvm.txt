@@ -15,14 +15,14 @@ objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c bl
 library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt AArch64AttributeParser
     AArch64BuildAttributes AllocToken Allocator Arena Base64 BackendOptions BalancedPartitioning BinaryStreamError
     BinaryStreamReader BinaryStreamRef BinaryStreamWriter BlockFrequency BranchProbability BuryPointer
-    circular_raw_ostream Chrono CommandLine CRC ConvertUTF ConvertEBCDIC ConvertUTFWrapper
-    CrashRecoveryContext DataExtractor Debug DenseMap DivisionByConstantInfo DJB ELFAttrParserExtended Error
-    ErrorHandling ExponentialBackoff ExtensibleRTTI FileOutputBuffer FloatingPointMode FoldingSet
-    FormattedStream FormatVariadic GlobPattern InitLLVM InstructionCost IntEqClasses IntervalMap JSON
-    KnownBits KnownFPClass LEB128 LineIterator Locks Driver Locale LockFileManager ManagedStatic MathExtras MemAlloc
-    MemoryBuffer MemoryBufferRef ModRef MD5 NativeFormatting OptimizedStructLayout Optional OptionStrCmp Pages
-    PGOOptions Parallel PrettyStackTrace Printf RandomNumberGenerator Regex Runtime windows:STLRuntime ScaledNumber ScopedPrinter SHA1 SHA256 SipHash
-    SmallPtrSet SmallVector SourceMgr SpecialCaseList StringExtras StringMap StringSaver StringRef SuffixTreeNode
+    circular_raw_ostream Chrono CommandLine CRC ConvertUTF ConvertEBCDIC ConvertUTFWrapper CrashRecoveryContext
+    DataExtractor Debug DenseMap DivisionByConstantInfo DJB ELFAttrParserExtended Error ErrorHandling
+    ExponentialBackoff ExtensibleRTTI FileOutputBuffer FloatingPointMode FoldingSet FormattedStream FormatVariadic
+    GlobPattern InitLLVM InstructionCost IntEqClasses IntervalMap JSON KnownBits KnownFPClass LEB128 LineIterator
+    Locks Driver Locale LockFileManager ManagedStatic MathExtras MemAlloc MemoryBuffer MemoryBufferRef ModRef MD5
+    NativeFormatting OptimizedStructLayout Optional OptionStrCmp Pages PGOOptions Parallel PrettyStackTrace Printf
+    RandomNumberGenerator Regex Runtime windows:STLRuntime ScaledNumber ScopedPrinter SHA1 SHA256 SipHash SmallPtrSet
+    SmallVector SourceMgr SpecialCaseList windows:Startup StringExtras StringMap StringSaver StringRef SuffixTreeNode
     SuffixTree TarWriter TextEncoding ThreadPool Time ToolOutputFile Twine Unicode UnicodeCaseFold
     UnicodeCharSetsGenerated UnicodeNameToCodepoint UnicodeNameToCodepointGenerated VersionTuple VirtualFileSystem
     VirtualOutputBackend VirtualOutputBackends VirtualOutputConfig VirtualOutputError VirtualOutputFile WithColor
