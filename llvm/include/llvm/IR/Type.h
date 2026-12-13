@@ -444,9 +444,6 @@ public:
   // instances of Type.
   //
 
-  /// Return a type based on an identifier.
-  LLVM_ABI static Type *getPrimitiveType(LLVMContext &C, TypeID IDNumber);
-
   //===--------------------------------------------------------------------===//
   // These are the builtin types that are always available.
   //

@@ -294,12 +294,6 @@ void llvm::setExplicitlyUnknownFunctionEntryCount(Function &F,
                    MDB.createString(PassName)}));
 }
 
-bool llvm::isExplicitlyUnknownProfileMetadata(const MDNode &MD) {
-  if (MD.getNumOperands() != 2)
-    return false;
-  return MD.getOperand(0).equalsStr(MDProfLabels::UnknownBranchWeightsMarker);
-}
-
 void llvm::setBranchWeights(Instruction &I, ArrayRef<uint32_t> Weights,
                             bool IsExpected, bool ElideAllZero) {
   if (ElideAllZero && llvm::all_of(Weights, equal_to(0))) {

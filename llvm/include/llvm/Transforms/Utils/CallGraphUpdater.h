@@ -69,9 +69,6 @@ public:
   /// Finalizer that will trigger actions like function removal from the CG.
   LLVM_ABI bool finalize();
 
-  /// Remove \p Fn from the call graph.
-  LLVM_ABI void removeFunction(Function &Fn);
-
 };
 
 } // end namespace llvm

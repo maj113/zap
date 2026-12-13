@@ -210,22 +210,6 @@ void SSAUpdaterBulk::RewriteAllUses(DominatorTree *DT,
   }
 }
 
-// Perform a single pass of simplification over the worklist of PHIs.
-// This should be called after RewriteAllUses() because simplifying PHIs
-// immediately after creation would require updating all references to those
-// PHIs in the BBValueInfo structures, which would necessitate additional
-// reference tracking overhead.
-static void simplifyPass(MutableArrayRef<PHINode *> Worklist,
-                         const DataLayout &DL) {
-  for (PHINode *&PHI : Worklist) {
-    if (Value *Simplified = simplifyInstruction(PHI, DL)) {
-      PHI->replaceAllUsesWith(Simplified);
-      PHI->eraseFromParent();
-      PHI = nullptr; // Mark as removed.
-    }
-  }
-}
-
 #ifndef NDEBUG // Should this be under EXPENSIVE_CHECKS?
 // New PHI nodes should not reference one another but they may reference
 // themselves or existing PHI nodes, and existing PHI nodes may reference new
@@ -283,16 +267,3 @@ bool EliminateNewDuplicatePHINodes(BasicBlock *BB,
 }
 
 } // end namespace llvm
-
-static void deduplicatePass(ArrayRef<PHINode *> Worklist) {
-  SmallDenseMap<BasicBlock *, unsigned> BBs;
-  for (PHINode *PHI : Worklist) {
-    if (PHI)
-      ++BBs[PHI->getParent()];
-  }
-
-  for (auto [BB, NumNewPHIs] : BBs) {
-    auto FirstExistingPN = std::next(BB->phis().begin(), NumNewPHIs);
-    EliminateNewDuplicatePHINodes(BB, FirstExistingPN);
-  }
-}

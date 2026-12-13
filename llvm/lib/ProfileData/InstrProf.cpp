@@ -1517,15 +1517,6 @@ void OverlapStats::addOneMismatch(const CountSumOrPercent &MismatchFunc) {
   }
 }
 
-void OverlapStats::addOneUnique(const CountSumOrPercent &UniqueFunc) {
-  Unique.NumEntries += 1;
-  Unique.CountSum += UniqueFunc.CountSum / Test.CountSum;
-  for (unsigned I = 0; I < IPVK_Last - IPVK_First + 1; I++) {
-    if (Test.ValueCounts[I] >= 1.0f)
-      Unique.ValueCounts[I] += UniqueFunc.ValueCounts[I] / Test.ValueCounts[I];
-  }
-}
-
 void OverlapStats::dump(raw_fd_ostream &OS) const {
   if (!Valid)
     return;

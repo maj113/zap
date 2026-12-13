@@ -1566,11 +1566,6 @@ public:
     Attrs = Attrs.addRetAttribute(getContext(), Attr);
   }
 
-  /// Adds attributes to the return value.
-  void addRetAttrs(const AttrBuilder &B) {
-    Attrs = Attrs.addRetAttributes(getContext(), B);
-  }
-
   /// Adds the attribute to the indicated argument
   void addParamAttr(unsigned ArgNo, Attribute::AttrKind Kind) {
     assert(ArgNo < arg_size() && "Out of bounds");
@@ -2012,7 +2007,6 @@ public:
   /// Determine if the function may only access memory that is
   /// inaccessible from the IR.
   LLVM_ABI bool onlyAccessesInaccessibleMemory() const;
-  LLVM_ABI void setOnlyAccessesInaccessibleMemory();
 
   /// Determine if the function may only access memory that is
   /// either inaccessible from the IR or pointed to by its arguments.

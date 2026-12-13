@@ -22,19 +22,6 @@ using namespace llvm;
 
 static constexpr bool ClIgnoreRedundantInstrumentation = false;
 
-/// Moves I before IP. Returns new insert point.
-static BasicBlock::iterator moveBeforeInsertPoint(BasicBlock::iterator I,
-                                                  BasicBlock::iterator IP) {
-  // If I is IP, move the insert point down.
-  if (I == IP) {
-    ++IP;
-  } else {
-    // Otherwise, move I before IP and return IP.
-    I->moveBefore(IP);
-  }
-  return IP;
-}
-
 void llvm::setGlobalVariableLargeSection(const Triple &TargetTriple,
                                          GlobalVariable &GV) {
   // Limit to x86-64 ELF.

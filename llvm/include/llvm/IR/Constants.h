@@ -1323,12 +1323,6 @@ public:
   // ConstantExpr class, because they will attempt to fold the constant
   // expression into something simpler if possible.
 
-  /// getAlignOf constant expr - computes the alignment of a type in a target
-  /// independent way (Note: the return type is an i64).
-  [[deprecated(
-      "Create a constant based on DataLayout::getABITypeAlign() instead")]]
-  LLVM_ABI static Constant *getAlignOf(Type *Ty);
-
   /// getSizeOf constant expr - computes the (alloc) size of a type (in
   /// address-units, not bits) in a target independent way (Note: the return
   /// type is an i64).
@@ -1499,27 +1493,6 @@ public:
             Type *OnlyIfReduced = nullptr) {
     return getGetElementPtr(Type::getInt8Ty(Ptr->getContext()), Ptr, Offset, NW,
                             InRange, OnlyIfReduced);
-  }
-
-  /// Create an "inbounds" getelementptr. See the documentation for the
-  /// "inbounds" flag in LangRef.html for details.
-  [[deprecated("Use getPtrAdd() or the overload accepting DataLayout instead")]]
-  static Constant *getInBoundsGetElementPtr(Type *Ty, Constant *C,
-                                            ArrayRef<Constant *> IdxList) {
-    return getGetElementPtr(Ty, C, IdxList, GEPNoWrapFlags::inBounds());
-  }
-  [[deprecated("Use getPtrAdd() or the overload accepting DataLayout instead")]]
-  static Constant *getInBoundsGetElementPtr(Type *Ty, Constant *C,
-                                            Constant *Idx) {
-    // This form of the function only exists to avoid ambiguous overload
-    // warnings about whether to convert Idx to ArrayRef<Constant *> or
-    // ArrayRef<Value *>.
-    return getGetElementPtr(Ty, C, Idx, GEPNoWrapFlags::inBounds());
-  }
-  [[deprecated("Use getPtrAdd() or the overload accepting DataLayout instead")]]
-  static Constant *getInBoundsGetElementPtr(Type *Ty, Constant *C,
-                                            ArrayRef<Value *> IdxList) {
-    return getGetElementPtr(Ty, C, IdxList, GEPNoWrapFlags::inBounds());
   }
 
   LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP

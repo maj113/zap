@@ -55,12 +55,6 @@ void RegionBase<Tr>::replaceEntry(BlockT *BB) {
 }
 
 template <class Tr>
-void RegionBase<Tr>::replaceExit(BlockT *BB) {
-  assert(exit && "No exit to replace!");
-  exit = BB;
-}
-
-template <class Tr>
 void RegionBase<Tr>::replaceEntryRecursive(BlockT *NewEntry) {
   std::vector<RegionT *> RegionQueue;
   BlockT *OldEntry = getEntry();

@@ -243,10 +243,6 @@ public:
   /// specified instruction.
   LLVM_ABI void SetInstDebugLocation(Instruction *I) const;
 
-  /// Get the return type of the current function that we're emitting
-  /// into.
-  LLVM_ABI Type *getCurrentFunctionReturnType() const;
-
   /// InsertPoint - A saved insertion point.
   using InsertPoint = BasicBlock::iterator;
 
@@ -632,9 +628,6 @@ public:
   LLVM_ABI CallInst *CreateMalloc(Type *IntPtrTy, Value *AllocSize,
                                   Value *ArraySize, Function *MallocF = nullptr,
                                   const Twine &Name = "");
-  /// Generate the IR for a call to the builtin free function.
-  LLVM_ABI CallInst *CreateFree(Value *Source,
-                                ArrayRef<OperandBundleDef> Bundles = {});
 
   LLVM_ABI CallInst *
   CreateElementUnorderedAtomicMemSet(Value *Ptr, Value *Val, Value *Size,
@@ -790,60 +783,6 @@ public:
     return CreateNoAliasScopeDeclaration(
         MetadataAsValue::get(Context, ScopeTag));
   }
-
-  /// Create a call to the experimental.gc.statepoint intrinsic to
-  /// start a new statepoint sequence.
-  LLVM_ABI CallInst *CreateGCStatepointCall(
-      uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualCallee,
-      ArrayRef<Value *> CallArgs, std::optional<ArrayRef<Value *>> DeoptArgs,
-      ArrayRef<Value *> GCArgs, const Twine &Name = "");
-
-  /// Create a call to the experimental.gc.statepoint intrinsic to
-  /// start a new statepoint sequence.
-  LLVM_ABI CallInst *
-  CreateGCStatepointCall(uint64_t ID, uint32_t NumPatchBytes,
-                         FunctionCallee ActualCallee, uint32_t Flags,
-                         ArrayRef<Value *> CallArgs,
-                         std::optional<ArrayRef<Use>> TransitionArgs,
-                         std::optional<ArrayRef<Use>> DeoptArgs,
-                         ArrayRef<Value *> GCArgs, const Twine &Name = "");
-
-  /// Conveninence function for the common case when CallArgs are filled
-  /// in using ArrayRef(CS.arg_begin(), CS.arg_end()); Use needs to be
-  /// .get()'ed to get the Value pointer.
-  LLVM_ABI CallInst *
-  CreateGCStatepointCall(uint64_t ID, uint32_t NumPatchBytes,
-                         FunctionCallee ActualCallee, ArrayRef<Use> CallArgs,
-                         std::optional<ArrayRef<Value *>> DeoptArgs,
-                         ArrayRef<Value *> GCArgs, const Twine &Name = "");
-
-  /// Create an invoke to the experimental.gc.statepoint intrinsic to
-  /// start a new statepoint sequence.
-  LLVM_ABI InvokeInst *
-  CreateGCStatepointInvoke(uint64_t ID, uint32_t NumPatchBytes,
-                           FunctionCallee ActualInvokee, BasicBlock *NormalDest,
-                           BasicBlock *UnwindDest, ArrayRef<Value *> InvokeArgs,
-                           std::optional<ArrayRef<Value *>> DeoptArgs,
-                           ArrayRef<Value *> GCArgs, const Twine &Name = "");
-
-  /// Create an invoke to the experimental.gc.statepoint intrinsic to
-  /// start a new statepoint sequence.
-  LLVM_ABI InvokeInst *CreateGCStatepointInvoke(
-      uint64_t ID, uint32_t NumPatchBytes, FunctionCallee ActualInvokee,
-      BasicBlock *NormalDest, BasicBlock *UnwindDest, uint32_t Flags,
-      ArrayRef<Value *> InvokeArgs, std::optional<ArrayRef<Use>> TransitionArgs,
-      std::optional<ArrayRef<Use>> DeoptArgs, ArrayRef<Value *> GCArgs,
-      const Twine &Name = "");
-
-  // Convenience function for the common case when CallArgs are filled in using
-  // ArrayRef(CS.arg_begin(), CS.arg_end()); Use needs to be .get()'ed to
-  // get the Value *.
-  LLVM_ABI InvokeInst *
-  CreateGCStatepointInvoke(uint64_t ID, uint32_t NumPatchBytes,
-                           FunctionCallee ActualInvokee, BasicBlock *NormalDest,
-                           BasicBlock *UnwindDest, ArrayRef<Use> InvokeArgs,
-                           std::optional<ArrayRef<Value *>> DeoptArgs,
-                           ArrayRef<Value *> GCArgs, const Twine &Name = "");
 
   /// Create a call to llvm.vscale.<Ty>().
   Value *CreateVScale(Type *Ty, const Twine &Name = "") {

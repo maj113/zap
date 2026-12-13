@@ -166,16 +166,6 @@ ConstantRange ConstantRange::makeAllowedICmpRegion(CmpPredicate Pred,
       makeAllowedICmpRegion(Pred.getPreferredSignedPredicate(), CR));
 }
 
-ConstantRange ConstantRange::makeSatisfyingICmpRegion(CmpInst::Predicate Pred,
-                                                      const ConstantRange &CR) {
-  // Follows from De-Morgan's laws:
-  //
-  // ~(~A union ~B) == A intersect B.
-  //
-  return makeAllowedICmpRegion(CmpInst::getInversePredicate(Pred), CR)
-      .inverse();
-}
-
 ConstantRange ConstantRange::makeExactICmpRegion(CmpInst::Predicate Pred,
                                                  const APInt &C) {
   // Computes the exact range that is equal to both the constant ranges returned

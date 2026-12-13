@@ -319,22 +319,6 @@ LLVM_ABI std::optional<InlineResult> getAttributeBasedInliningDecision(
     CallBase &Call, Function *Callee, TargetTransformInfo &CallerTTI,
     function_ref<const TargetLibraryInfo &(Function &)> GetTLI);
 
-/// Get the cost estimate ignoring thresholds. This is similar to getInlineCost
-/// when passed InlineParams::ComputeFullInlineCost, or a non-null ORE. It
-/// uses default InlineParams otherwise.
-/// Contrary to getInlineCost, which makes a threshold-based final evaluation of
-/// should/shouldn't inline, captured in InlineResult, getInliningCostEstimate
-/// returns:
-/// - std::nullopt, if the inlining cannot happen (is illegal)
-/// - an integer, representing the cost.
-LLVM_ABI std::optional<int> getInliningCostEstimate(
-    CallBase &Call, TargetTransformInfo &CallerTTI,
-    function_ref<AssumptionCache &(Function &)> GetAssumptionCache,
-    function_ref<BlockFrequencyInfo &(Function &)> GetBFI = nullptr,
-    function_ref<const TargetLibraryInfo &(Function &)> GetTLI = nullptr,
-    ProfileSummaryInfo *PSI = nullptr,
-    OptimizationRemarkEmitter *ORE = nullptr);
-
 /// Check if it is mechanically possible to inline the function \p Callee, based
 /// on the contents of the function.
 ///

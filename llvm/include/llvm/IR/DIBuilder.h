@@ -233,31 +233,6 @@ namespace llvm {
                     uint32_t NumExtraInhabitants = 0,
                     uint32_t DataSizeInBits = 0);
 
-    /// Create debugging information entry for a string
-    /// type.
-    /// \param Name        Type name.
-    /// \param SizeInBits  Size of the type.
-    LLVM_ABI DIStringType *createStringType(StringRef Name,
-                                            uint64_t SizeInBits);
-
-    /// Create debugging information entry for Fortran
-    /// assumed length string type.
-    /// \param Name            Type name.
-    /// \param StringLength    String length expressed as DIVariable *.
-    /// \param StrLocationExp  Optional memory location of the string.
-    LLVM_ABI DIStringType *
-    createStringType(StringRef Name, DIVariable *StringLength,
-                     DIExpression *StrLocationExp = nullptr);
-
-    /// Create debugging information entry for Fortran
-    /// assumed length string type.
-    /// \param Name             Type name.
-    /// \param StringLengthExp  String length expressed in DIExpression form.
-    /// \param StrLocationExp   Optional memory location of the string.
-    LLVM_ABI DIStringType *
-    createStringType(StringRef Name, DIExpression *StringLengthExp,
-                     DIExpression *StrLocationExp = nullptr);
-
     /// Create debugging information entry for a qualified
     /// type, e.g. 'const int'.
     /// \param Tag         Tag identifing type, e.g. dwarf::TAG_volatile_type

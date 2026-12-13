@@ -65,15 +65,3 @@ bool CallGraphUpdater::finalize() {
   DeadFunctions.clear();
   return Changed;
 }
-
-void CallGraphUpdater::removeFunction(Function &DeadFn) {
-  DeadFn.deleteBody();
-  DeadFn.setLinkage(GlobalValue::ExternalLinkage);
-  if (DeadFn.hasComdat())
-    DeadFunctionsInComdats.push_back(&DeadFn);
-  else
-    DeadFunctions.push_back(&DeadFn);
-
-  if (FAM)
-    FAM->clear(DeadFn, DeadFn.getName());
-}

@@ -71,21 +71,6 @@ void DomTreeUpdater::deleteBB(BasicBlock *DelBB) {
   DelBB->eraseFromParent();
 }
 
-void DomTreeUpdater::callbackDeleteBB(
-    BasicBlock *DelBB, std::function<void(BasicBlock *)> Callback) {
-  validateDeleteBB(DelBB);
-  if (Strategy == UpdateStrategy::Lazy) {
-    Callbacks.push_back(CallBackOnDeletion(DelBB, Callback));
-    DeletedBBs.insert(DelBB);
-    return;
-  }
-
-  eraseDelBBNode(DelBB);
-  DelBB->removeFromParent();
-  Callback(DelBB);
-  delete DelBB;
-}
-
 void DomTreeUpdater::validateDeleteBB(BasicBlock *DelBB) {
   assert(DelBB && "Invalid push_back of nullptr DelBB.");
   assert(pred_empty(DelBB) && "DelBB has one or more predecessors.");
