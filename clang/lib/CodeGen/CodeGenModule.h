@@ -20,7 +20,6 @@
 #include "TrapReasonBuilder.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/GlobalDecl.h"
 #include "clang/AST/Mangle.h"
 #include "clang/Basic/ABI.h"
@@ -93,7 +92,6 @@ class CodeGenTBAA;
 class CGCXXABI;
 class CGDebugInfo;
 class CGObjCRuntime;
-class CGOpenMPRuntime;
 class CGFunctionInfo;
 class QualTypeMapper;
 class TargetCodeGenInfo;
@@ -384,7 +382,6 @@ private:
   CodeGenVTables VTables;
 
   std::unique_ptr<CGObjCRuntime> ObjCRuntime;
-  std::unique_ptr<CGOpenMPRuntime> OpenMPRuntime;
   std::unique_ptr<CGDebugInfo> DebugInfo;
   std::unique_ptr<ObjCEntrypoints> ObjCData;
   llvm::MDNode *NoObjCARCExceptionsMetadata = nullptr;
@@ -629,8 +626,6 @@ private:
   /// Lazily create the Objective-C runtime
   void createObjCRuntime();
 
-  void createOpenMPRuntime();
-
   bool shouldEmitFunction(GlobalDecl GD);
   bool shouldOpportunisticallyEmitVTables();
   /// Map used to be sure we don't emit the same CompoundLiteral twice.
@@ -762,12 +757,6 @@ public:
   }
 
   const std::string &getModuleNameHash() const { return ModuleNameHash; }
-
-  /// Return a reference to the configured OpenMP runtime.
-  CGOpenMPRuntime &getOpenMPRuntime() {
-    assert(OpenMPRuntime != nullptr);
-    return *OpenMPRuntime;
-  }
 
   ObjCEntrypoints &getObjCEntrypoints() const {
     assert(ObjCData != nullptr);
@@ -1605,29 +1594,6 @@ public:
   void addReplacement(StringRef Name, llvm::Constant *C);
 
   void addGlobalValReplacement(llvm::GlobalValue *GV, llvm::Constant *C);
-
-  /// Emit a code for threadprivate directive.
-  /// \param D Threadprivate declaration.
-  void EmitOMPThreadPrivateDecl(const OMPThreadPrivateDecl *D);
-
-  /// Emit a code for declare reduction construct.
-  void EmitOMPDeclareReduction(const OMPDeclareReductionDecl *D,
-                               CodeGenFunction *CGF = nullptr);
-
-  /// Emit a code for declare mapper construct.
-  void EmitOMPDeclareMapper(const OMPDeclareMapperDecl *D,
-                            CodeGenFunction *CGF = nullptr);
-
-  /// Emit a code for requires directive.
-  /// \param D Requires declaration
-  void EmitOMPRequiresDecl(const OMPRequiresDecl *D);
-
-  /// Emit a code for the allocate directive.
-  /// \param D The allocate declaration
-  void EmitOMPAllocateDecl(const OMPAllocateDecl *D);
-
-  /// Return the alignment specified in an allocate directive, if present.
-  std::optional<CharUnits> getOMPAllocateAlignment(const VarDecl *VD);
 
   /// Returns whether the given record has hidden LTO visibility and therefore
   /// may participate in (single-module) CFI and whole-program vtable

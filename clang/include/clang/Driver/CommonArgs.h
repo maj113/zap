@@ -109,16 +109,6 @@ void AddAssemblerKPIC(const ToolChain &ToolChain,
 
 void addArchSpecificRPath(const ToolChain &TC, const llvm::opt::ArgList &Args,
                           llvm::opt::ArgStringList &CmdArgs);
-void addOpenMPRuntimeLibraryPath(const ToolChain &TC,
-                                 const llvm::opt::ArgList &Args,
-                                 llvm::opt::ArgStringList &CmdArgs);
-
-/// Returns true, if an OpenMP runtime has been added.
-bool addOpenMPRuntime(const Compilation &C, llvm::opt::ArgStringList &CmdArgs,
-                      const ToolChain &TC, const llvm::opt::ArgList &Args,
-                      bool ForceStaticHostRuntime = false,
-                      bool GompNeedsRT = false);
-
 void addAsNeededOption(const ToolChain &TC, const llvm::opt::ArgList &Args,
                        llvm::opt::ArgStringList &CmdArgs, bool as_needed);
 

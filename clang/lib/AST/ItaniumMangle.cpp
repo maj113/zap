@@ -19,7 +19,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -675,10 +674,8 @@ ItaniumMangleContextImpl::getEffectiveDeclContext(const Decl *D) {
   }
 
   const DeclContext *DC = D->getDeclContext();
-  if (isa<CapturedDecl>(DC) || isa<OMPDeclareReductionDecl>(DC) ||
-      isa<OMPDeclareMapperDecl>(DC)) {
+  if (isa<CapturedDecl>(DC))
     return getEffectiveDeclContext(cast<Decl>(DC));
-  }
 
   if (const auto *VD = dyn_cast<VarDecl>(D)) {
     if (const CXXRecordDecl *Lambda = getLambdaForInitCapture(VD)) {
@@ -3410,33 +3407,15 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   case BuiltinType::Double:
     Out << 'd';
     break;
-  case BuiltinType::LongDouble: {
-    const TargetInfo *TI =
-        getASTContext().getLangOpts().OpenMP &&
-                getASTContext().getLangOpts().OpenMPIsTargetDevice
-            ? getASTContext().getAuxTargetInfo()
-            : &getASTContext().getTargetInfo();
-    Out << TI->getLongDoubleMangling();
+  case BuiltinType::LongDouble:
+    Out << getASTContext().getTargetInfo().getLongDoubleMangling();
     break;
-  }
-  case BuiltinType::Float128: {
-    const TargetInfo *TI =
-        getASTContext().getLangOpts().OpenMP &&
-                getASTContext().getLangOpts().OpenMPIsTargetDevice
-            ? getASTContext().getAuxTargetInfo()
-            : &getASTContext().getTargetInfo();
-    Out << TI->getFloat128Mangling();
+  case BuiltinType::Float128:
+    Out << getASTContext().getTargetInfo().getFloat128Mangling();
     break;
-  }
-  case BuiltinType::BFloat16: {
-    const TargetInfo *TI =
-        (getASTContext().getLangOpts().OpenMP &&
-         getASTContext().getLangOpts().OpenMPIsTargetDevice)
-            ? getASTContext().getAuxTargetInfo()
-            : &getASTContext().getTargetInfo();
-    Out << TI->getBFloat16Mangling();
+  case BuiltinType::BFloat16:
+    Out << getASTContext().getTargetInfo().getBFloat16Mangling();
     break;
-  }
   case BuiltinType::Ibm128: {
     const TargetInfo *TI = &getASTContext().getTargetInfo();
     Out << TI->getIbm128Mangling();
@@ -4889,9 +4868,6 @@ recurse:
   case Expr::MSPropertyRefExprClass:
   case Expr::MSPropertySubscriptExprClass:
   case Expr::RecoveryExprClass:
-  case Expr::ArraySectionExprClass:
-  case Expr::OMPArrayShapingExprClass:
-  case Expr::OMPIteratorExprClass:
   case Expr::CXXInheritedCtorInitExprClass:
   case Expr::CXXParenListInitExprClass:
   case Expr::CXXExpansionSelectExprClass:
@@ -5367,7 +5343,6 @@ recurse:
 
     case UETT_CountOf:
     case UETT_VectorElements:
-    case UETT_OpenMPRequiredSimdAlign:
     case UETT_VecStep:
     case UETT_PtrAuthTypeDiscriminator:
     case UETT_DataSizeOf: {

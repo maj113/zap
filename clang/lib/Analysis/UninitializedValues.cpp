@@ -296,7 +296,6 @@ public:
   void VisitBinaryOperator(const BinaryOperator *BO);
   void VisitCallExpr(const CallExpr *CE);
   void VisitCastExpr(const CastExpr *CE);
-  void VisitOMPExecutableDirective(const OMPExecutableDirective *ED);
 
   void operator()(const Stmt *S) { Visit(S); }
 
@@ -404,12 +403,6 @@ void ClassifyRefs::VisitUnaryOperator(const UnaryOperator *UO) {
     classify(UO->getSubExpr(), Use);
 }
 
-void ClassifyRefs::VisitOMPExecutableDirective(
-    const OMPExecutableDirective *ED) {
-  for (Stmt *S : OMPExecutableDirective::used_clauses_children(ED->clauses()))
-    classify(cast<Expr>(S), Use);
-}
-
 static bool isPointerToConst(const QualType &QT) {
   return QT->isAnyPointerType() && QT->getPointeeType().isConstQualified();
 }
@@ -499,7 +492,6 @@ public:
   void VisitGCCAsmStmt(const GCCAsmStmt *as);
   void VisitObjCForCollectionStmt(const ObjCForCollectionStmt *FS);
   void VisitObjCMessageExpr(const ObjCMessageExpr *ME);
-  void VisitOMPExecutableDirective(const OMPExecutableDirective *ED);
 
   bool isTrackedVar(const VarDecl *vd) {
     return ::isTrackedVar(vd, cast<DeclContext>(ac.getDecl()));
@@ -693,17 +685,6 @@ void TransferFunctions::VisitObjCForCollectionStmt(
     if (isTrackedVar(VD))
       vals[VD] = Initialized;
   }
-}
-
-void TransferFunctions::VisitOMPExecutableDirective(
-    const OMPExecutableDirective *ED) {
-  for (const Stmt *S :
-       OMPExecutableDirective::used_clauses_children(ED->clauses())) {
-    assert(S && "Expected non-null used-in-clause child.");
-    Visit(S);
-  }
-  if (!ED->isStandaloneDirective())
-    Visit(ED->getStructuredBlock());
 }
 
 void TransferFunctions::VisitBlockExpr(const BlockExpr *be) {

@@ -44,7 +44,6 @@
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaPseudoObject.h"
 #include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
@@ -256,7 +255,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       CodeCompletionPtr(
           std::make_unique<SemaCodeCompletion>(*this, CodeCompleter)),
       ObjCPtr(std::make_unique<SemaObjC>(*this)),
-      OpenMPPtr(std::make_unique<SemaOpenMP>(*this)),
       PseudoObjectPtr(std::make_unique<SemaPseudoObject>(*this)),
       SwiftPtr(std::make_unique<SemaSwift>(*this)),
       X86Ptr(std::make_unique<SemaX86>(*this)),
@@ -300,9 +298,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
   ExprEvalContexts.emplace_back(
       ExpressionEvaluationContext::PotentiallyEvaluated, 0, CleanupInfo{},
       nullptr, ExpressionEvaluationContextRecord::EK_Other);
-
-  // Initialization of data sharing attributes stack for OpenMP
-  OpenMP().InitDataSharingAttributesStack();
 
   std::unique_ptr<sema::SemaPPCallbacks> Callbacks =
       std::make_unique<sema::SemaPPCallbacks>();
@@ -468,9 +463,6 @@ Sema::~Sema() {
     delete Node;
 
   threadSafety::threadSafetyCleanup(ThreadSafetyDeclCache);
-
-  // Destroys data sharing attributes stack for OpenMP
-  OpenMP().DestroyDataSharingAttributesStack();
 
   // Detach from the PP callback handler which outlives Sema since it's owned
   // by the preprocessor.
@@ -891,21 +883,8 @@ static void checkUndefinedButUsed(Sema &S) {
       // FIXME: We can promote this to an error. The function or variable can't
       // be defined anywhere else, so the program must necessarily violate the
       // one definition rule.
-      bool IsImplicitBase = false;
-      if (const auto *BaseD = dyn_cast<FunctionDecl>(VD)) {
-        auto *DVAttr = BaseD->getAttr<OMPDeclareVariantAttr>();
-        if (DVAttr && !DVAttr->getTraitInfo().isExtensionActive(
-                          llvm::omp::TraitProperty::
-                              implementation_extension_disable_implicit_base)) {
-          const auto *Func = cast<FunctionDecl>(
-              cast<DeclRefExpr>(DVAttr->getVariantFuncRef())->getDecl());
-          IsImplicitBase = BaseD->isImplicit() &&
-                           Func->getIdentifier()->isMangledOpenMPVariantName();
-        }
-      }
-      if (!S.getLangOpts().OpenMP || !IsImplicitBase)
-        S.Diag(VD->getLocation(), diag::warn_undefined_internal)
-            << isa<VarDecl>(VD) << VD;
+      S.Diag(VD->getLocation(), diag::warn_undefined_internal)
+          << isa<VarDecl>(VD) << VD;
     } else if (auto *FD = dyn_cast<FunctionDecl>(VD)) {
       (void)FD;
       assert(FD->getMostRecentDecl()->isInlined() &&
@@ -1106,8 +1085,6 @@ void Sema::ActOnEndOfTranslationUnitFragment(TUFragmentKind Kind) {
 
   PerformPendingInstantiations();
 
-  emitDeferredDiags();
-
   assert(LateParsedInstantiations.empty() &&
          "end of TU template instantiation should not create more "
          "late-parsed templates");
@@ -1152,7 +1129,6 @@ void Sema::ActOnEndOfTranslationUnit() {
 
   DiagnoseUnterminatedPragmaAlignPack();
   DiagnoseUnterminatedPragmaAttribute();
-  OpenMP().DiagnoseUnterminatedOpenMPDeclareTarget();
   DiagnosePrecisionLossInComplexDivision();
   DiagnoseUnusedAPINotesSelectors();
 
@@ -1712,363 +1688,7 @@ void Sema::EmitDiagnostic(unsigned DiagID, const DiagnosticBuilder &DB) {
 }
 
 bool Sema::hasUncompilableErrorOccurred() const {
-  if (getDiagnostics().hasUncompilableErrorOccurred())
-    return true;
-  auto *FD = dyn_cast<FunctionDecl>(CurContext);
-  if (!FD)
-    return false;
-  auto Loc = DeviceDeferredDiags.find(FD);
-  if (Loc == DeviceDeferredDiags.end())
-    return false;
-  for (auto PDAt : Loc->second) {
-    if (Diags.getDiagnosticIDs()->isDefaultMappingAsError(
-            PDAt.second.getDiagID()))
-      return true;
-  }
-  return false;
-}
-
-// Print notes showing how we can reach FD starting from an a priori
-// known-callable function. When a function has multiple callers, emit
-// each call chain separately. The first note in each chain uses
-// "called by" and subsequent notes use "which is called by".
-static void emitCallStackNotes(Sema &S, const FunctionDecl *FD) {
-  auto FnIt = S.DeviceKnownEmittedFns.find(FD);
-  if (FnIt == S.DeviceKnownEmittedFns.end())
-    return;
-
-  for (const auto &CallerInfo : FnIt->second) {
-    if (S.Diags.hasFatalErrorOccurred())
-      return;
-    S.Diags.Report(CallerInfo.Loc, diag::note_called_by) << CallerInfo.FD;
-    // Walk up the rest of the chain using "which is called by".
-    auto NextIt = S.DeviceKnownEmittedFns.find(CallerInfo.FD);
-    while (NextIt != S.DeviceKnownEmittedFns.end()) {
-      if (S.Diags.hasFatalErrorOccurred())
-        return;
-      const auto &Next = NextIt->second.front();
-      S.Diags.Report(Next.Loc, diag::note_which_is_called_by) << Next.FD;
-      NextIt = S.DeviceKnownEmittedFns.find(Next.FD);
-    }
-  }
-}
-
-namespace {
-
-/// Helper class that emits deferred diagnostic messages if an entity directly
-/// or indirectly using the function that causes the deferred diagnostic
-/// messages is known to be emitted.
-///
-/// During parsing of AST, certain diagnostic messages are recorded as deferred
-/// diagnostics since it is unknown whether the functions containing such
-/// diagnostics will be emitted. A list of potentially emitted functions and
-/// variables that may potentially trigger emission of functions are also
-/// recorded. DeferredDiagnosticsEmitter recursively visits used functions
-/// by each function to emit deferred diagnostics.
-///
-/// During the visit, certain OpenMP directives or initializer of variables
-/// with certain OpenMP attributes will cause subsequent visiting of any
-/// functions enter a state which is called OpenMP device context in this
-/// implementation. The state is exited when the directive or initializer is
-/// exited. This state can change the emission states of subsequent uses
-/// of functions.
-///
-/// Conceptually the functions or variables to be visited form a use graph
-/// where the parent node uses the child node. At any point of the visit,
-/// the tree nodes traversed from the tree root to the current node form a use
-/// stack. The emission state of the current node depends on two factors:
-///    1. the emission state of the root node
-///    2. whether the current node is in OpenMP device context
-/// If the function is decided to be emitted, its contained deferred diagnostics
-/// are emitted, together with the information about the use stack.
-///
-class DeferredDiagnosticsEmitter
-    : public UsedDeclVisitor<DeferredDiagnosticsEmitter> {
-public:
-  typedef UsedDeclVisitor<DeferredDiagnosticsEmitter> Inherited;
-
-  // Whether the function is already in the current use-path.
-  llvm::SmallPtrSet<CanonicalDeclPtr<Decl>, 4> InUsePath;
-
-  // The current use-path.
-  llvm::SmallVector<CanonicalDeclPtr<FunctionDecl>, 4> UsePath;
-
-  // Whether the visiting of the function has been done. Done[0] is for the
-  // case not in OpenMP device context. Done[1] is for the case in OpenMP
-  // device context. We need two sets because diagnostics emission may be
-  // different depending on whether it is in OpenMP device context.
-  llvm::SmallPtrSet<CanonicalDeclPtr<Decl>, 4> DoneMap[2];
-
-  // Functions that need their deferred diagnostics emitted. Collected
-  // during the graph walk and emitted afterwards so that all callers
-  // are known when producing call chain notes.
-  llvm::SetVector<CanonicalDeclPtr<const FunctionDecl>> FnsToEmit;
-
-  // Emission state of the root node of the current use graph.
-  bool ShouldEmitRootNode;
-
-  // Current OpenMP device context level. It is initialized to 0 and each
-  // entering of device context increases it by 1 and each exit decreases
-  // it by 1. Non-zero value indicates it is currently in device context.
-  unsigned InOMPDeviceContext;
-
-  DeferredDiagnosticsEmitter(Sema &S)
-      : Inherited(S), ShouldEmitRootNode(false), InOMPDeviceContext(0) {}
-
-  bool shouldVisitDiscardedStmt() const { return false; }
-
-  void VisitOMPTargetDirective(OMPTargetDirective *Node) {
-    ++InOMPDeviceContext;
-    Inherited::VisitOMPTargetDirective(Node);
-    --InOMPDeviceContext;
-  }
-
-  void visitUsedDecl(SourceLocation Loc, Decl *D) {
-    if (isa<VarDecl>(D))
-      return;
-    if (auto *FD = dyn_cast<FunctionDecl>(D))
-      checkFunc(Loc, FD);
-    else
-      Inherited::visitUsedDecl(Loc, D);
-  }
-
-  // Visitor member and parent dtors called by this dtor.
-  void VisitCalledDestructors(CXXDestructorDecl *DD) {
-    const CXXRecordDecl *RD = DD->getParent();
-
-    // Visit the dtors of all members
-    for (const FieldDecl *FD : RD->fields()) {
-      QualType FT = FD->getType();
-      if (const auto *ClassDecl = FT->getAsCXXRecordDecl();
-          ClassDecl &&
-          (ClassDecl->isBeingDefined() || ClassDecl->isCompleteDefinition()))
-        if (CXXDestructorDecl *MemberDtor = ClassDecl->getDestructor())
-          asImpl().visitUsedDecl(MemberDtor->getLocation(), MemberDtor);
-    }
-
-    // Also visit base class dtors
-    for (const auto &Base : RD->bases()) {
-      QualType BaseType = Base.getType();
-      if (const auto *BaseDecl = BaseType->getAsCXXRecordDecl();
-          BaseDecl &&
-          (BaseDecl->isBeingDefined() || BaseDecl->isCompleteDefinition()))
-        if (CXXDestructorDecl *BaseDtor = BaseDecl->getDestructor())
-          asImpl().visitUsedDecl(BaseDtor->getLocation(), BaseDtor);
-    }
-  }
-
-  void VisitDeclStmt(DeclStmt *DS) {
-    // Visit dtors called by variables that need destruction
-    for (auto *D : DS->decls())
-      if (auto *VD = dyn_cast<VarDecl>(D))
-        if (VD->isThisDeclarationADefinition() &&
-            VD->needsDestruction(S.Context)) {
-          QualType VT = VD->getType();
-          if (const auto *ClassDecl = VT->getAsCXXRecordDecl();
-              ClassDecl && (ClassDecl->isBeingDefined() ||
-                            ClassDecl->isCompleteDefinition()))
-            if (CXXDestructorDecl *Dtor = ClassDecl->getDestructor())
-              asImpl().visitUsedDecl(Dtor->getLocation(), Dtor);
-        }
-
-    Inherited::VisitDeclStmt(DS);
-  }
-  void checkVar(VarDecl *VD) {
-    assert(VD->isFileVarDecl() &&
-           "Should only check file-scope variables");
-    if (auto *Init = VD->getInit()) {
-      auto DevTy = OMPDeclareTargetDeclAttr::getDeviceType(VD);
-      bool IsDev = DevTy && (*DevTy == OMPDeclareTargetDeclAttr::DT_NoHost ||
-                             *DevTy == OMPDeclareTargetDeclAttr::DT_Any);
-      if (IsDev)
-        ++InOMPDeviceContext;
-      this->Visit(Init);
-      if (IsDev)
-        --InOMPDeviceContext;
-    }
-  }
-
-  void checkFunc(SourceLocation Loc, FunctionDecl *FD) {
-    auto &Done = DoneMap[InOMPDeviceContext > 0 ? 1 : 0];
-    FunctionDecl *Caller = UsePath.empty() ? nullptr : UsePath.back();
-    if ((!ShouldEmitRootNode && !S.getLangOpts().OpenMP && !Caller) ||
-        InUsePath.count(FD))
-      return;
-    // Finalize analysis of OpenMP-specific constructs.
-    if (Caller && S.LangOpts.OpenMP && UsePath.size() == 1 &&
-        (ShouldEmitRootNode || InOMPDeviceContext))
-      S.OpenMP().finalizeOpenMPDelayedAnalysis(Caller, FD, Loc);
-    if (Caller) {
-      auto &Callers = S.DeviceKnownEmittedFns[FD];
-      CanonicalDeclPtr<const FunctionDecl> CanonCaller(Caller);
-      if (llvm::none_of(Callers, [CanonCaller](const auto &C) {
-            return C.FD == CanonCaller;
-          }))
-        Callers.push_back({Caller, Loc});
-    }
-    if (ShouldEmitRootNode || InOMPDeviceContext)
-      FnsToEmit.insert(FD);
-    // Do not revisit a function if the function body has been completely
-    // visited before.
-    if (!Done.insert(FD).second)
-      return;
-    InUsePath.insert(FD);
-    UsePath.push_back(FD);
-    const FunctionDecl *Definition = nullptr;
-    auto *Body = FD->getBody(Definition);
-    if (Body)
-      this->Visit(Body);
-
-    if (auto *Ctor = dyn_cast_or_null<CXXConstructorDecl>(Definition)) {
-      for (auto *Init : Ctor->inits())
-        this->Visit(Init->getInit());
-    }
-
-    if (CXXDestructorDecl *Dtor = dyn_cast<CXXDestructorDecl>(FD))
-      asImpl().VisitCalledDestructors(Dtor);
-    UsePath.pop_back();
-    InUsePath.erase(FD);
-  }
-
-  void checkRecordedDecl(Decl *D) {
-    if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-      ShouldEmitRootNode = S.getEmissionStatus(FD, /*Final=*/true) ==
-                           Sema::FunctionEmissionStatus::Emitted;
-      checkFunc(SourceLocation(), FD);
-    } else
-      checkVar(cast<VarDecl>(D));
-  }
-
-  void emitDeferredDiags(const FunctionDecl *FD) {
-    auto It = S.DeviceDeferredDiags.find(FD);
-    if (It == S.DeviceDeferredDiags.end())
-      return;
-    bool HasWarningOrError = false;
-    for (PartialDiagnosticAt &PDAt : It->second) {
-      if (S.Diags.hasFatalErrorOccurred())
-        return;
-      const SourceLocation &Loc = PDAt.first;
-      const PartialDiagnostic &PD = PDAt.second;
-      HasWarningOrError |=
-          S.getDiagnostics().getDiagnosticLevel(PD.getDiagID(), Loc) >=
-          DiagnosticsEngine::Warning;
-      {
-        DiagnosticBuilder Builder(S.Diags.Report(Loc, PD.getDiagID()));
-        PD.Emit(Builder);
-      }
-    }
-    if (HasWarningOrError)
-      emitCallStackNotes(S, FD);
-  }
-
-  void emitCollectedDiags() {
-    for (const auto &FD : FnsToEmit)
-      emitDeferredDiags(FD);
-  }
-};
-} // namespace
-
-void Sema::emitDeferredDiags() {
-  if (ExternalSource)
-    ExternalSource->ReadDeclsToCheckForDeferredDiags(
-        DeclsToCheckForDeferredDiags);
-
-  if ((DeviceDeferredDiags.empty() && !LangOpts.OpenMP) ||
-      DeclsToCheckForDeferredDiags.empty())
-    return;
-
-  DeferredDiagnosticsEmitter DDE(*this);
-  for (auto *D : DeclsToCheckForDeferredDiags)
-    DDE.checkRecordedDecl(D);
-  DDE.emitCollectedDiags();
-}
-
-// In CUDA, there are some constructs which may appear in semantically-valid
-// code, but trigger errors if we ever generate code for the function in which
-// they appear.  Essentially every construct you're not allowed to use on the
-// device falls into this category, because you are allowed to use these
-// constructs in a __host__ __device__ function, but only if that function is
-// never codegen'ed on the device.
-//
-// To handle semantic checking for these constructs, we keep track of the set of
-// functions we know will be emitted, either because we could tell a priori that
-// they would be emitted, or because they were transitively called by a
-// known-emitted function.
-//
-// We also keep a partial call graph of which not-known-emitted functions call
-// which other not-known-emitted functions.
-//
-// When we see something which is illegal if the current function is emitted
-// (usually by way of DiagIfDeviceCode, DiagIfHostCode, or
-// CheckCall), we first check if the current function is known-emitted.  If
-// so, we immediately output the diagnostic.
-//
-// Otherwise, we "defer" the diagnostic.  It sits in Sema::DeviceDeferredDiags
-// until we discover that the function is known-emitted, at which point we take
-// it out of this map and emit the diagnostic.
-
-Sema::SemaDiagnosticBuilder::SemaDiagnosticBuilder(Kind K, SourceLocation Loc,
-                                                   unsigned DiagID,
-                                                   const FunctionDecl *Fn,
-                                                   Sema &S)
-    : S(S), Loc(Loc), DiagID(DiagID), Fn(Fn),
-      ShowCallStack(K == K_ImmediateWithCallStack || K == K_Deferred) {
-  switch (K) {
-  case K_Nop:
-    break;
-  case K_Immediate:
-  case K_ImmediateWithCallStack:
-    ImmediateDiag.emplace(
-        ImmediateDiagBuilder(S.Diags.Report(Loc, DiagID), S, DiagID));
-    break;
-  case K_Deferred:
-    assert(Fn && "Must have a function to attach the deferred diag to.");
-    auto &Diags = S.DeviceDeferredDiags[Fn];
-    PartialDiagId.emplace(Diags.size());
-    Diags.emplace_back(Loc, S.PDiag(DiagID));
-    break;
-  }
-}
-
-Sema::SemaDiagnosticBuilder::SemaDiagnosticBuilder(SemaDiagnosticBuilder &&D)
-    : S(D.S), Loc(D.Loc), DiagID(D.DiagID), Fn(D.Fn),
-      ShowCallStack(D.ShowCallStack), ImmediateDiag(D.ImmediateDiag),
-      PartialDiagId(D.PartialDiagId) {
-  // Clean the previous diagnostics.
-  D.ShowCallStack = false;
-  D.ImmediateDiag.reset();
-  D.PartialDiagId.reset();
-}
-
-Sema::SemaDiagnosticBuilder::~SemaDiagnosticBuilder() {
-  if (ImmediateDiag) {
-    // Emit our diagnostic and, if it was a warning or error, output a callstack
-    // if Fn isn't a priori known-emitted.
-    ImmediateDiag.reset(); // Emit the immediate diag.
-
-    if (ShowCallStack) {
-      bool IsWarningOrError = S.getDiagnostics().getDiagnosticLevel(
-                                  DiagID, Loc) >= DiagnosticsEngine::Warning;
-      if (IsWarningOrError)
-        emitCallStackNotes(S, Fn);
-    }
-  } else {
-    assert((!PartialDiagId || ShowCallStack) &&
-           "Must always show call stack for deferred diags.");
-  }
-}
-
-Sema::SemaDiagnosticBuilder
-Sema::targetDiag(SourceLocation Loc, unsigned DiagID, const FunctionDecl *FD) {
-  FD = FD ? FD : getCurFunctionDecl();
-  // OpenMPSimd is set only for -fopenmp-simd without -fopenmp. It has no device
-  // compilation and ignores 'declare target', so there is nothing to defer for.
-  if (LangOpts.OpenMP && !LangOpts.OpenMPSimd)
-    return LangOpts.OpenMPIsTargetDevice
-               ? OpenMP().diagIfOpenMPDeviceCode(Loc, DiagID, FD)
-               : OpenMP().diagIfOpenMPHostCode(Loc, DiagID, FD);
-  return SemaDiagnosticBuilder(SemaDiagnosticBuilder::K_Immediate, Loc, DiagID,
-                               FD, *this);
+  return getDiagnostics().hasUncompilableErrorOccurred();
 }
 
 void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
@@ -2095,65 +1715,7 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
                                ? cast<FunctionDecl>(C)
                                : dyn_cast_or_null<FunctionDecl>(D);
 
-  auto CheckDeviceType = [&](QualType Ty) {
-    if (Ty->isDependentType())
-      return;
-
-    if (Ty->isBitIntType()) {
-      if (!Context.getTargetInfo().hasBitIntType()) {
-        PartialDiagnostic PD = PDiag(diag::err_target_unsupported_type);
-        if (D)
-          PD << D;
-        else
-          PD << "expression";
-        targetDiag(Loc, PD, FD)
-            << false /*show bit size*/ << 0 /*bitsize*/ << false /*return*/
-            << Ty << Context.getTargetInfo().getTriple().str();
-      }
-      return;
-    }
-
-    // Check if we are dealing with two 'long double' but with different
-    // semantics.
-    bool LongDoubleMismatched = false;
-    if (Ty->isRealFloatingType() && Context.getTypeSize(Ty) == 128) {
-      const llvm::fltSemantics &Sem = Context.getFloatTypeSemantics(Ty);
-      if ((&Sem != &llvm::APFloat::PPCDoubleDouble() &&
-           !Context.getTargetInfo().hasFloat128Type()) ||
-          (&Sem == &llvm::APFloat::PPCDoubleDouble() &&
-           !Context.getTargetInfo().hasIbm128Type()))
-        LongDoubleMismatched = true;
-    }
-
-    if ((Ty->isFloat16Type() && !Context.getTargetInfo().hasFloat16Type()) ||
-        (Ty->isFloat128Type() && !Context.getTargetInfo().hasFloat128Type()) ||
-        (Ty->isIbm128Type() && !Context.getTargetInfo().hasIbm128Type()) ||
-        (Ty->isIntegerType() && Context.getTypeSize(Ty) == 128 &&
-         !Context.getTargetInfo().hasInt128Type()) ||
-        (Ty->isBFloat16Type() && !Context.getTargetInfo().hasBFloat16Type()) ||
-        LongDoubleMismatched) {
-      PartialDiagnostic PD = PDiag(diag::err_target_unsupported_type);
-      if (D)
-        PD << D;
-      else
-        PD << "expression";
-
-      if (targetDiag(Loc, PD, FD)
-          << true /*show bit size*/
-          << static_cast<unsigned>(Context.getTypeSize(Ty)) << Ty
-          << false /*return*/ << Context.getTargetInfo().getTriple().str()) {
-        if (D)
-          D->setInvalidDecl();
-      }
-      if (D)
-        targetDiag(D->getLocation(), diag::note_defined_here, FD) << D;
-    }
-  };
-
   auto CheckType = [&](QualType Ty, bool IsRetTy = false) {
-    if (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice)
-      CheckDeviceType(Ty);
-
     QualType UnqualTy = Ty.getCanonicalType().getUnqualifiedType();
     const TargetInfo &TI = Context.getTargetInfo();
     if (!TI.hasLongDoubleType() && UnqualTy == Context.LongDoubleTy) {
@@ -2170,7 +1732,7 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
           D->setInvalidDecl();
       }
       if (D)
-        targetDiag(D->getLocation(), diag::note_defined_here, FD) << D;
+        Diag(D->getLocation(), diag::note_defined_here) << D;
     }
 
     bool IsDouble = UnqualTy == Context.DoubleTy;
@@ -2188,7 +1750,7 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
           D->setInvalidDecl();
       }
       if (D)
-        targetDiag(D->getLocation(), diag::note_defined_here, FD) << D;
+        Diag(D->getLocation(), diag::note_defined_here) << D;
     }
 
     // Don't allow SVE types in functions without a SVE target.
@@ -2271,8 +1833,6 @@ void Sema::PushFunctionScope() {
   } else {
     FunctionScopes.push_back(new FunctionScopeInfo(getDiagnostics()));
   }
-  if (LangOpts.OpenMP)
-    OpenMP().pushOpenMPFunctionRegion();
 }
 
 void Sema::PushBlockScope(Scope *BlockScope, BlockDecl *Block) {
@@ -2383,9 +1943,6 @@ Sema::PopFunctionScopeInfo(const AnalysisBasedWarnings::Policy *WP, Decl *D,
 
   PoppedFunctionScopePtr Scope(FunctionScopes.pop_back_val(),
                                PoppedFunctionScopeDeleter(this));
-
-  if (LangOpts.OpenMP)
-    OpenMP().popOpenMPFunctionRegion(Scope.get());
 
   // Issue any analysis-based warnings.
   if (WP && D) {
@@ -2875,14 +2432,9 @@ IdentifierInfo *Sema::getSuperIdentifier() const {
 }
 
 void Sema::PushCapturedRegionScope(Scope *S, CapturedDecl *CD, RecordDecl *RD,
-                                   CapturedRegionKind K,
-                                   unsigned OpenMPCaptureLevel) {
-  auto *CSI = new CapturedRegionScopeInfo(
-      getDiagnostics(), S, CD, RD, CD->getContextParam(), K,
-      (getLangOpts().OpenMP && K == CR_OpenMP)
-          ? OpenMP().getOpenMPNestingLevel()
-          : 0,
-      OpenMPCaptureLevel);
+                                   CapturedRegionKind K) {
+  auto *CSI = new CapturedRegionScopeInfo(getDiagnostics(), S, CD, RD,
+                                          CD->getContextParam(), K);
   CSI->ReturnType = Context.VoidTy;
   FunctionScopes.push_back(CSI);
   CapturingFunctionScopes++;

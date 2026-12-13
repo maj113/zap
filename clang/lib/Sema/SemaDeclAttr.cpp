@@ -45,7 +45,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
 #include "llvm/ADT/APSInt.h"
@@ -4841,9 +4840,7 @@ void Sema::AddModeAttr(Decl *D, const AttributeCommonInfo &CI,
   if (NewElemTy.isNull()) {
     // FIXME: We need to make sure that the target handles correctly the
     // requested mode.
-    // Only emit diagnostic on host for 128-bit mode attribute
-    if (!(DestWidth == 128 && getLangOpts().isTargetDevice()))
-      Diag(AttrLoc, diag::err_machine_mode) << 1 /*Unsupported*/ << Name;
+    Diag(AttrLoc, diag::err_machine_mode) << 1 /*Unsupported*/ << Name;
     return;
   }
 
@@ -5132,7 +5129,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
 static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
   bool IsFunctionTemplate = FD && FD->getDescribedFunctionTemplate();
-  const LangOptions &LangOpts = S.getLangOpts();
   if (FD && !FD->isExternallyVisible()) {
     S.Diag(AL.getLoc(), diag::err_hidden_device_kernel) << FD;
     AL.setInvalid();
@@ -5145,17 +5141,9 @@ static void handleDeviceKernelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     return;
   }
   handleSimpleAttribute<DeviceKernelAttr>(S, D, AL);
-  bool TargetDeviceEnvironment = LangOpts.isTargetDevice();
-  if (!TargetDeviceEnvironment) {
-    S.Diag(AL.getLoc(), diag::warn_cconv_unsupported)
-        << AL << (int)Sema::CallingConventionIgnoredReason::ForThisTarget;
-    AL.setInvalid();
-    return;
-  }
-
-  // Make sure we validate the CC with the target
-  // and warn/error if necessary.
-  handleCallConvAttr(S, D, AL);
+  S.Diag(AL.getLoc(), diag::warn_cconv_unsupported)
+      << AL << (int)Sema::CallingConventionIgnoredReason::ForThisTarget;
+  AL.setInvalid();
 }
 
 static void handleSuppressAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
@@ -7084,9 +7072,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_Unavailable:
     handleAttrWithMessage<UnavailableAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_OMPAssume:
-    S.OpenMP().handleOMPAssumeAttr(D, AL);
     break;
   case ParsedAttr::AT_ObjCDirect:
     S.ObjC().handleDirectAttr(D, AL);

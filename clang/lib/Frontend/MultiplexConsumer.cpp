@@ -118,11 +118,6 @@ public:
   void AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
                                     const ObjCInterfaceDecl *IFD) override;
   void DeclarationMarkedUsed(const Decl *D) override;
-  void DeclarationMarkedOpenMPThreadPrivate(const Decl *D) override;
-  void DeclarationMarkedOpenMPAllocate(const Decl *D, const Attr *A) override;
-  void DeclarationMarkedOpenMPIndirectCall(const Decl *D) override;
-  void DeclarationMarkedOpenMPDeclareTarget(const Decl *D,
-                                            const Attr *Attr) override;
   void RedefinedHiddenDefinition(const NamedDecl *D, Module *M) override;
   void AddedAttributeToRecord(const Attr *Attr,
                               const RecordDecl *Record) override;
@@ -229,26 +224,6 @@ void MultiplexASTMutationListener::AddedObjCCategoryToInterface(
 void MultiplexASTMutationListener::DeclarationMarkedUsed(const Decl *D) {
   for (size_t i = 0, e = Listeners.size(); i != e; ++i)
     Listeners[i]->DeclarationMarkedUsed(D);
-}
-void MultiplexASTMutationListener::DeclarationMarkedOpenMPThreadPrivate(
-    const Decl *D) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->DeclarationMarkedOpenMPThreadPrivate(D);
-}
-void MultiplexASTMutationListener::DeclarationMarkedOpenMPAllocate(
-    const Decl *D, const Attr *A) {
-  for (ASTMutationListener *L : Listeners)
-    L->DeclarationMarkedOpenMPAllocate(D, A);
-}
-void MultiplexASTMutationListener::DeclarationMarkedOpenMPIndirectCall(
-    const Decl *D) {
-  for (ASTMutationListener *L : Listeners)
-    L->DeclarationMarkedOpenMPIndirectCall(D);
-}
-void MultiplexASTMutationListener::DeclarationMarkedOpenMPDeclareTarget(
-    const Decl *D, const Attr *Attr) {
-  for (auto *L : Listeners)
-    L->DeclarationMarkedOpenMPDeclareTarget(D, Attr);
 }
 void MultiplexASTMutationListener::RedefinedHiddenDefinition(const NamedDecl *D,
                                                              Module *M) {

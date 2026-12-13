@@ -48,7 +48,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaProxy.h"
 #include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/Template.h"
@@ -3185,11 +3184,6 @@ static void checkNewAttributesAfterDef(Sema &S, Decl *New, const Decl *Old) {
       // honored it.
       ++I;
       continue;
-    } else if (isa<OMPDeclareVariantAttr>(NewAttribute)) {
-      // We allow to add OMP[Begin]DeclareVariantAttr to be added to
-      // declarations after definitions.
-      ++I;
-      continue;
     }
 
     S.Diag(NewAttribute->getLocation(),
@@ -6287,25 +6281,11 @@ void Sema::warnOnReservedIdentifier(const NamedDecl *D) {
 Decl *Sema::ActOnDeclarator(Scope *S, Declarator &D) {
   D.setFunctionDefinitionKind(FunctionDefinitionKind::Declaration);
 
-  // Check if we are in an `omp begin/end declare variant` scope. Handle this
-  // declaration only if the `bind_to_declaration` extension is set.
-  SmallVector<FunctionDecl *, 4> Bases;
-  if (LangOpts.OpenMP && OpenMP().isInOpenMPDeclareVariantScope())
-    if (OpenMP().getOMPTraitInfoForSurroundingScope()->isExtensionActive(
-            llvm::omp::TraitProperty::
-                implementation_extension_bind_to_declaration))
-      OpenMP().ActOnStartOfFunctionDefinitionInOpenMPDeclareVariantScope(
-          S, D, MultiTemplateParamsArg(), Bases);
-
   Decl *Dcl = HandleDeclarator(S, D, MultiTemplateParamsArg());
 
   if (OriginalLexicalContext && OriginalLexicalContext->isObjCContainer() &&
       Dcl && Dcl->getDeclContext()->isFileContext())
     Dcl->setTopLevelDeclInObjCContainer();
-
-  if (!Bases.empty())
-    OpenMP().ActOnFinishedFunctionDefinitionInOpenMPDeclareVariantScope(Dcl,
-                                                                        Bases);
 
   return Dcl;
 }
@@ -6686,9 +6666,6 @@ NamedDecl *Sema::HandleDeclarator(Scope *S, Declarator &D,
   // add it to the scope stack.
   if (New->getDeclName() && AddToScope)
     PushOnScopeChains(New, S);
-
-  if (OpenMP().isInOpenMPDeclareTargetContext())
-    OpenMP().checkDeclIsAllowedInOpenMPTarget(nullptr, New);
 
   return New;
 }
@@ -7444,8 +7421,7 @@ static bool isIncompleteDeclExternC(Sema &S, const T *D) {
 
 static bool shouldConsiderLinkage(const VarDecl *VD) {
   const DeclContext *DC = VD->getDeclContext()->getRedeclContext();
-  if (DC->isFunctionOrMethod() || isa<OMPDeclareReductionDecl>(DC) ||
-      isa<OMPDeclareMapperDecl>(DC))
+  if (DC->isFunctionOrMethod())
     return VD->hasExternalStorage();
   if (DC->isFileContext())
     return true;
@@ -7459,8 +7435,7 @@ static bool shouldConsiderLinkage(const VarDecl *VD) {
 
 static bool shouldConsiderLinkage(const FunctionDecl *FD) {
   const DeclContext *DC = FD->getDeclContext()->getRedeclContext();
-  if (DC->isFileContext() || DC->isFunctionOrMethod() ||
-      isa<OMPDeclareReductionDecl>(DC) || isa<OMPDeclareMapperDecl>(DC))
+  if (DC->isFileContext() || DC->isFunctionOrMethod())
     return true;
   if (DC->isRecord() || isa<CXXExpansionStmtDecl>(DC))
     return false;
@@ -8001,7 +7976,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
       NewVD->setLocalExternDecl();
   }
 
-  bool EmitTLSUnsupportedError = false;
   if (DeclSpec::TSCS TSCS = D.getDeclSpec().getThreadStorageClassSpec()) {
     // C++11 [dcl.stc]p4:
     //   When thread_local is applied to a variable of block scope the
@@ -8016,20 +7990,10 @@ NamedDecl *Sema::ActOnVariableDeclarator(
       Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
            diag::err_thread_non_global)
         << DeclSpec::getSpecifierName(TSCS);
-    else if (!Context.getTargetInfo().isTLSSupported()) {
-      if (getLangOpts().isTargetDevice()) {
-        // Postpone error emission until we've collected attributes required to
-        // figure out whether it's a host or device variable and whether the
-        // error should be ignored.
-        EmitTLSUnsupportedError = true;
-        // We still need to mark the variable as TLS so it shows up in AST with
-        // proper storage class for other tools to use even if we're not going
-        // to emit any code for it.
-        NewVD->setTSCSpec(TSCS);
-      } else
-        Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
-             diag::err_thread_unsupported);
-    } else
+    else if (!Context.getTargetInfo().isTLSSupported())
+      Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
+           diag::err_thread_unsupported);
+    else
       NewVD->setTSCSpec(TSCS);
   }
 
@@ -8155,17 +8119,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
   if (R->isFunctionPointerType())
     if (const auto *TT = R->getAs<TypedefType>())
       copyAttrFromTypedefToDecl<AllocSizeAttr>(*this, NewVD, TT);
-
-  if (getLangOpts().isTargetDevice()) {
-    if (EmitTLSUnsupportedError && getLangOpts().OpenMPIsTargetDevice &&
-        OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(NewVD))
-      Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
-           diag::err_thread_unsupported);
-
-    if (EmitTLSUnsupportedError && LangOpts.OpenMP &&
-        LangOpts.OpenMPIsTargetDevice)
-      targetDiag(D.getIdentifierLoc(), diag::err_thread_unsupported);
-  }
 
   // Ensure that dllimport globals without explicit storage class are treated as
   // extern. The storage class is set above using parsed attributes. Now we can
@@ -11831,9 +11784,6 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
     }
   }
 
-  if (LangOpts.OpenMP)
-    OpenMP().ActOnFinishedFunctionDefinitionInOpenMPAssumeScope(NewFD);
-
   // Semantic checking for this function declaration (in isolation).
 
   if (getLangOpts().CPlusPlus) {
@@ -13716,10 +13666,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
     VDecl->setInitStyle(VarDecl::ListInit);
   }
 
-  if (LangOpts.OpenMP &&
-      (LangOpts.OpenMPIsTargetDevice || !LangOpts.OMPTargetTriples.empty()) &&
-      VDecl->isFileVarDecl())
-    DeclsToCheckForDeferredDiags.insert(VDecl);
   CheckCompleteVariableDeclaration(VDecl);
 }
 
@@ -14728,12 +14674,6 @@ Sema::DeclGroupPtrTy Sema::FinalizeDeclaratorGroup(Scope *S, const DeclSpec &DS,
   for (Decl *D : Group) {
     if (!D)
       continue;
-    // Check if the Decl has been declared in '#pragma omp declare target'
-    // directive and has static storage duration.
-    if (auto *VD = dyn_cast<VarDecl>(D);
-        LangOpts.OpenMP && VD && VD->hasAttr<OMPDeclareTargetDeclAttr>() &&
-        VD->hasGlobalStorage())
-      OpenMP().ActOnOpenMPDeclareTargetInitializer(D);
     // For declarators, there are some additional syntactic-ish checks we need
     // to perform.
     if (auto *DD = dyn_cast<DeclaratorDecl>(D)) {
@@ -15256,27 +15196,9 @@ Sema::ActOnStartOfFunctionDef(Scope *FnBodyScope, Declarator &D,
   assert(D.isFunctionDeclarator() && "Not a function declarator!");
   Scope *ParentScope = FnBodyScope->getParent();
 
-  // Check if we are in an `omp begin/end declare variant` scope. If we are, and
-  // we define a non-templated function definition, we will create a declaration
-  // instead (=BaseFD), and emit the definition with a mangled name afterwards.
-  // The base function declaration will have the equivalent of an `omp declare
-  // variant` annotation which specifies the mangled definition as a
-  // specialization function under the OpenMP context defined as part of the
-  // `omp begin declare variant`.
-  SmallVector<FunctionDecl *, 4> Bases;
-  if (LangOpts.OpenMP && OpenMP().isInOpenMPDeclareVariantScope())
-    OpenMP().ActOnStartOfFunctionDefinitionInOpenMPDeclareVariantScope(
-        ParentScope, D, TemplateParameterLists, Bases);
-
   D.setFunctionDefinitionKind(FunctionDefinitionKind::Definition);
   Decl *DP = HandleDeclarator(ParentScope, D, TemplateParameterLists);
-  Decl *Dcl = ActOnStartOfFunctionDef(FnBodyScope, DP, SkipBody, BodyKind);
-
-  if (!Bases.empty())
-    OpenMP().ActOnFinishedFunctionDefinitionInOpenMPDeclareVariantScope(Dcl,
-                                                                        Bases);
-
-  return Dcl;
+  return ActOnStartOfFunctionDef(FnBodyScope, DP, SkipBody, BodyKind);
 }
 
 void Sema::ActOnFinishInlineFunctionDef(FunctionDecl *D) {
@@ -16291,15 +16213,6 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
   // deletion in some later function.
   if (hasUncompilableErrorOccurred()) {
     DiscardCleanupsInEvaluationContext();
-  }
-
-  if (FD && (LangOpts.isTargetDevice() ||
-             (LangOpts.OpenMP && !LangOpts.OpenMPSimd) ||
-             (LangOpts.OpenMP && !LangOpts.OMPTargetTriples.empty()))) {
-    auto ES = getEmissionStatus(FD);
-    if (ES == Sema::FunctionEmissionStatus::Emitted ||
-        ES == Sema::FunctionEmissionStatus::Unknown)
-      DeclsToCheckForDeferredDiags.insert(FD);
   }
 
   if (FD && !FD->isDeleted())
@@ -20307,67 +20220,6 @@ void Sema::ActOnPragmaWeakAlias(IdentifierInfo* Name,
   } else {
     (void)WeakUndeclaredIdentifiers[AliasName].insert(W);
   }
-}
-
-Sema::FunctionEmissionStatus Sema::getEmissionStatus(const FunctionDecl *FD,
-                                                     bool Final) {
-  assert(FD && "Expected non-null FunctionDecl");
-
-  // Templates are emitted when they're instantiated.
-  if (FD->isDependentContext())
-    return FunctionEmissionStatus::TemplateDiscarded;
-
-  // Check whether this function is an externally visible definition.
-  auto IsEmittedForExternalSymbol = [this, FD]() {
-    // We have to check the GVA linkage of the function's *definition* -- if we
-    // only have a declaration, we don't know whether or not the function will
-    // be emitted, because (say) the definition could include "inline".
-    const FunctionDecl *Def = FD->getDefinition();
-
-    // We can't compute linkage when we skip function bodies.
-    return Def && !Def->hasSkippedBody() &&
-           !isDiscardableGVALinkage(
-               getASTContext().GetGVALinkageForFunction(Def));
-  };
-
-  if (LangOpts.OpenMPIsTargetDevice) {
-    // In OpenMP device mode we will not emit host only functions, or functions
-    // we don't need due to their linkage.
-    std::optional<OMPDeclareTargetDeclAttr::DevTypeTy> DevTy =
-        OMPDeclareTargetDeclAttr::getDeviceType(FD->getCanonicalDecl());
-    // DevTy may be changed later by
-    //  #pragma omp declare target to(*) device_type(*).
-    // Therefore DevTy having no value does not imply host. The emission status
-    // will be checked again at the end of compilation unit with Final = true.
-    if (DevTy)
-      if (*DevTy == OMPDeclareTargetDeclAttr::DT_Host)
-        return FunctionEmissionStatus::OMPDiscarded;
-    // If we have an explicit value for the device type, or we are in a target
-    // declare context, we need to emit all extern and used symbols.
-    if (OpenMP().isInOpenMPDeclareTargetContext() || DevTy)
-      if (IsEmittedForExternalSymbol())
-        return FunctionEmissionStatus::Emitted;
-    // Device mode only emits what it must, if it wasn't tagged yet and needed,
-    // we'll omit it.
-    if (Final)
-      return FunctionEmissionStatus::OMPDiscarded;
-  } else if (LangOpts.OpenMP > 45) {
-    // In OpenMP host compilation prior to 5.0 everything was an emitted host
-    // function. In 5.0, no_host was introduced which might cause a function to
-    // be omitted.
-    std::optional<OMPDeclareTargetDeclAttr::DevTypeTy> DevTy =
-        OMPDeclareTargetDeclAttr::getDeviceType(FD->getCanonicalDecl());
-    if (DevTy)
-      if (*DevTy == OMPDeclareTargetDeclAttr::DT_NoHost)
-        return FunctionEmissionStatus::OMPDiscarded;
-  }
-
-  if (Final && LangOpts.OpenMP)
-    return FunctionEmissionStatus::Emitted;
-
-  // Otherwise, the function is known-emitted if it's in our set of
-  // known-emitted functions.
-  return FunctionEmissionStatus::Unknown;
 }
 
 bool Sema::isRedefinitionAllowedFor(NamedDecl *D,

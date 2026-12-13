@@ -170,33 +170,11 @@ struct PragmaFPHandler : public PragmaHandler {
                     Token &FirstToken) override;
 };
 
-// A pragma handler to be the base of the NoOpenMPHandler.
-template <diag::kind IgnoredDiag>
-struct PragmaNoSupportHandler : public PragmaHandler {
-  PragmaNoSupportHandler(StringRef Name) : PragmaHandler(Name) {}
+/// PragmaNoOpenMPHandler - "\#pragma omp ...", which is ignored.
+struct PragmaNoOpenMPHandler : public PragmaHandler {
+  PragmaNoOpenMPHandler() : PragmaHandler("omp") {}
   void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
                     Token &FirstToken) override;
-};
-
-struct PragmaNoOpenMPHandler
-    : public PragmaNoSupportHandler<diag::warn_pragma_omp_ignored> {
-  PragmaNoOpenMPHandler() : PragmaNoSupportHandler("omp") {}
-};
-
-// A pragma handler to be the base for the OpenMPHandler.
-template <tok::TokenKind StartTok, tok::TokenKind EndTok,
-          diag::kind UnexpectedDiag>
-struct PragmaSupportHandler : public PragmaHandler {
-  PragmaSupportHandler(StringRef Name) : PragmaHandler(Name) {}
-  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
-                    Token &FirstToken) override;
-};
-
-struct PragmaOpenMPHandler
-    : public PragmaSupportHandler<tok::annot_pragma_openmp,
-                                  tok::annot_pragma_openmp_end,
-                                  diag::err_omp_unexpected_directive> {
-  PragmaOpenMPHandler() : PragmaSupportHandler("omp") {}
 };
 
 /// PragmaCommentHandler - "\#pragma comment ...".
@@ -411,11 +389,8 @@ void Parser::initializePragmaHandlers() {
   PCSectionHandler = std::make_unique<PragmaClangSectionHandler>(Actions);
   PP.AddPragmaHandler("clang", PCSectionHandler.get());
 
-  if (getLangOpts().OpenMP)
-    OpenMPHandler = std::make_unique<PragmaOpenMPHandler>();
-  else
-    OpenMPHandler = std::make_unique<PragmaNoOpenMPHandler>();
-  PP.AddPragmaHandler(OpenMPHandler.get());
+  NoOpenMPHandler = std::make_unique<PragmaNoOpenMPHandler>();
+  PP.AddPragmaHandler(NoOpenMPHandler.get());
 
   if (getLangOpts().MicrosoftExt ||
       getTargetInfo().getTriple().isOSBinFormatELF()) {
@@ -522,8 +497,8 @@ void Parser::resetPragmaHandlers() {
   PP.RemovePragmaHandler(RedefineExtnameHandler.get());
   RedefineExtnameHandler.reset();
 
-  PP.RemovePragmaHandler(OpenMPHandler.get());
-  OpenMPHandler.reset();
+  PP.RemovePragmaHandler(NoOpenMPHandler.get());
+  NoOpenMPHandler.reset();
 
 
   if (getLangOpts().MicrosoftExt ||
@@ -2594,50 +2569,17 @@ void PragmaFPContractHandler::HandlePragma(Preprocessor &PP,
                       /*IsReinject=*/false);
 }
 
-/// Handle '#pragma omp ...' when OpenMP is disabled.
-template <diag::kind IgnoredDiag>
-void PragmaNoSupportHandler<IgnoredDiag>::HandlePragma(
-    Preprocessor &PP, PragmaIntroducer Introducer, Token &FirstTok) {
+/// Handle '#pragma omp ...'.
+void PragmaNoOpenMPHandler::HandlePragma(Preprocessor &PP,
+                                         PragmaIntroducer Introducer,
+                                         Token &FirstTok) {
+  constexpr diag::kind IgnoredDiag = diag::warn_pragma_omp_ignored;
   if (!PP.getDiagnostics().isIgnored(IgnoredDiag, FirstTok.getLocation())) {
     PP.Diag(FirstTok, IgnoredDiag);
     PP.getDiagnostics().setSeverity(IgnoredDiag, diag::Severity::Ignored,
                                     SourceLocation());
   }
   PP.DiscardUntilEndOfDirective();
-}
-
-/// Handle '#pragma omp ...' when OpenMP is enabled.
-template <tok::TokenKind StartTok, tok::TokenKind EndTok,
-          diag::kind UnexpectedDiag>
-void PragmaSupportHandler<StartTok, EndTok, UnexpectedDiag>::HandlePragma(
-    Preprocessor &PP, PragmaIntroducer Introducer, Token &FirstTok) {
-  SmallVector<Token, 16> Pragma;
-  Token Tok = Token::createAnnotation(StartTok, Introducer.Loc);
-
-  while (Tok.isNot(tok::eod) && Tok.isNot(tok::eof)) {
-    Pragma.push_back(Tok);
-    PP.Lex(Tok);
-    if (Tok.is(StartTok)) {
-      PP.Diag(Tok, UnexpectedDiag) << 0;
-      unsigned InnerPragmaCnt = 1;
-      while (InnerPragmaCnt != 0) {
-        PP.Lex(Tok);
-        if (Tok.is(StartTok))
-          ++InnerPragmaCnt;
-        else if (Tok.is(EndTok))
-          --InnerPragmaCnt;
-      }
-      PP.Lex(Tok);
-    }
-  }
-  SourceLocation EodLoc = Tok.getLocation();
-  Tok = Token::createAnnotation(EndTok, EodLoc);
-  Pragma.push_back(Tok);
-
-  auto Toks = std::make_unique<Token[]>(Pragma.size());
-  std::copy(Pragma.begin(), Pragma.end(), Toks.get());
-  PP.EnterTokenStream(std::move(Toks), Pragma.size(),
-                      /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
 }
 
 /// Handle '#pragma pointers_to_members'

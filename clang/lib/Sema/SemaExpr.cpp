@@ -56,7 +56,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaFixItUtils.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaProxy.h"
 #include "clang/Sema/SemaPseudoObject.h"
 #include "clang/Sema/Template.h"
@@ -342,32 +341,6 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
       return true;
   }
 
-  // [OpenMP 4.0], 2.15 declare reduction Directive, Restrictions
-  // Only the variables omp_in and omp_out are allowed in the combiner.
-  // Only the variables omp_priv and omp_orig are allowed in the
-  // initializer-clause.
-  auto *DRD = dyn_cast<OMPDeclareReductionDecl>(CurContext);
-  if (LangOpts.OpenMP && DRD && !CurContext->containsDecl(D) &&
-      isa<VarDecl>(D)) {
-    Diag(Loc, diag::err_omp_wrong_var_in_declare_reduction)
-        << getCurFunction()->HasOMPDeclareReductionCombiner;
-    Diag(D->getLocation(), diag::note_entity_declared_at) << D;
-    return true;
-  }
-
-  // [OpenMP 5.0], 2.19.7.3. declare mapper Directive, Restrictions
-  //  List-items in map clauses on this construct may only refer to the declared
-  //  variable var and entities that could be referenced by a procedure defined
-  //  at the same location.
-  // [OpenMP 5.2] Also allow iterator declared variables.
-  if (LangOpts.OpenMP && isa<VarDecl>(D) &&
-      !OpenMP().isOpenMPDeclareMapperVarDeclAllowed(cast<VarDecl>(D))) {
-    Diag(Loc, diag::err_omp_declare_mapper_wrong_var)
-        << OpenMP().getOpenMPDeclareMapperVarName();
-    Diag(D->getLocation(), diag::note_entity_declared_at) << D;
-    return true;
-  }
-
   if (const auto *EmptyD = dyn_cast<UnresolvedUsingIfExistsDecl>(D)) {
     Diag(Loc, diag::err_use_of_empty_using_if_exists);
     Diag(EmptyD->getLocation(), diag::note_empty_using_if_exists_here);
@@ -393,13 +366,6 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
 
   if (auto *VD = dyn_cast<ValueDecl>(D))
     checkTypeSupport(VD->getType(), Loc, VD);
-
-  if (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice) {
-    if (!Context.getTargetInfo().isTLSSupported())
-      if (const auto *VD = dyn_cast<VarDecl>(D))
-        if (VD->getTLSKind() != VarDecl::TLS_None)
-          targetDiag(*Locs.begin(), diag::err_thread_unsupported);
-  }
 
   return false;
 }
@@ -2406,7 +2372,6 @@ NonOdrUseReason Sema::getNonOdrUseReasonInCurrentContext(ValueDecl *D) {
   //   constant expressions.
   if (VarDecl *VD = dyn_cast<VarDecl>(D)) {
     if (VD->getType()->isReferenceType() &&
-        !(getLangOpts().OpenMP && OpenMP().isOpenMPCapturedDecl(D)) &&
         VD->isUsableInConstantExpressions(Context))
       return NOUR_Constant;
   }
@@ -3438,8 +3403,6 @@ ExprResult Sema::BuildDeclarationNameExpr(
   // Unresolved using declarations are dependent.
   case Decl::EnumConstant:
   case Decl::UnresolvedUsingValue:
-  case Decl::OMPDeclareReduction:
-  case Decl::OMPDeclareMapper:
     valueKind = VK_PRValue;
     break;
 
@@ -3491,7 +3454,6 @@ ExprResult Sema::BuildDeclarationNameExpr(
   case Decl::VarTemplatePartialSpecialization:
   case Decl::Decomposition:
   case Decl::Binding:
-  case Decl::OMPCapturedExpr:
     // In C, "extern void blah;" is valid and is an r-value.
     if (!getLangOpts().CPlusPlus && !type.hasQualifiers() &&
         type->isVoidType()) {
@@ -3562,8 +3524,6 @@ ExprResult Sema::BuildDeclarationNameExpr(
   case Decl::MSProperty:
   case Decl::MSGuid:
   case Decl::TemplateParamObject:
-    // FIXME: Should MSGuidDecl and template parameter objects be subject to
-    // capture in OpenMP, or duplicated between host and device?
     valueKind = VK_LValue;
     break;
 
@@ -4690,8 +4650,7 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(QualType ExprType,
   // C11 6.5.3.4/3, C++11 [expr.alignof]p3:
   //   When alignof or _Alignof is applied to an array type, the result
   //   is the alignment of the element type.
-  if (ExprKind == UETT_AlignOf || ExprKind == UETT_PreferredAlignOf ||
-      ExprKind == UETT_OpenMPRequiredSimdAlign) {
+  if (ExprKind == UETT_AlignOf || ExprKind == UETT_PreferredAlignOf) {
     // If the trait is 'alignof' in C before C2y, the ability to apply the
     // trait to an incomplete array is an extension.
     if (ExprKind == UETT_AlignOf && !getLangOpts().CPlusPlus &&
@@ -4803,9 +4762,6 @@ Sema::CreateUnaryExprOrTypeTraitExpr(Expr *E, SourceLocation OpLoc,
     isInvalid = CheckAlignOfExpr(*this, E, ExprKind);
   } else if (ExprKind == UETT_VecStep) {
     isInvalid = CheckVecStepExpr(E);
-  } else if (ExprKind == UETT_OpenMPRequiredSimdAlign) {
-      Diag(E->getExprLoc(), diag::err_openmp_default_simd_align_expr);
-      isInvalid = true;
   } else if (E->refersToBitField()) {  // C99 6.5.3.4p1.
     Diag(E->getExprLoc(), diag::err_sizeof_alignof_typeof_bitfield) << 0;
     isInvalid = true;
@@ -4977,15 +4933,6 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
                                          SourceLocation lbLoc,
                                          MultiExprArg ArgExprs,
                                          SourceLocation rbLoc) {
-
-  if (base && !base->getType().isNull() &&
-      base->hasPlaceholderType(BuiltinType::ArraySection)) {
-    assert(cast<ArraySectionExpr>(base)->isOMPArraySection());
-    return OpenMP().ActOnOMPArraySectionExpr(
-        base, lbLoc, ArgExprs.front(), SourceLocation(), SourceLocation(),
-        /*Length*/ nullptr,
-        /*Stride=*/nullptr, rbLoc);
-  }
 
   // Since this might be a postfix expression, get rid of ParenListExprs.
   if (isa<ParenListExpr>(base)) {
@@ -6466,9 +6413,6 @@ static bool isPlaceholderToRemoveAsArg(QualType type) {
   case BuiltinType::BoundMember:
   case BuiltinType::BuiltinFn:
   case BuiltinType::IncompleteMatrixIdx:
-  case BuiltinType::ArraySection:
-  case BuiltinType::OMPArrayShaping:
-  case BuiltinType::OMPIterator:
     return true;
 
   }
@@ -6734,9 +6678,6 @@ ExprResult Sema::ActOnCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
         << ULE->getName();
   }
 
-  if (LangOpts.OpenMP)
-    Call =
-        OpenMP().ActOnOpenMPCall(Call, Scope, LParenLoc, ArgExprs, RParenLoc);
   if (LangOpts.CPlusPlus) {
     if (const auto *CE = dyn_cast<CallExpr>(Call.get()))
       DiagnosedUnqualifiedCallsToStdFunctions(*this, CE);
@@ -18734,8 +18675,6 @@ MarkVarDeclODRUsed(ValueDecl *V, SourceLocation Loc, Sema &SemaRef,
       old = Loc;
   }
   QualType CaptureType, DeclRefType;
-  if (SemaRef.LangOpts.OpenMP)
-    SemaRef.OpenMP().tryCaptureOpenMPLambdas(V);
   SemaRef.tryCaptureVariable(V, Loc, TryCaptureKind::Implicit,
                              /*EllipsisLoc*/ SourceLocation(),
                              /*BuildAndDiagnose*/ true, CaptureType,
@@ -18809,9 +18748,6 @@ static bool isVariableAlreadyCapturedInScopeInfo(CapturingScopeInfo *CSI,
     // Compute the type of an expression that refers to this variable.
     DeclRefType = CaptureType.getNonReferenceType();
 
-    // Similarly to mutable captures in lambda, all the OpenMP captures by copy
-    // are mutable in the sense that user can change their value - they are
-    // private instances of the captured declarations.
     const Capture &Cap = CSI->getCapture(Var);
     // C++ [expr.prim.lambda]p10:
     //   The type of such a data member is [...] an lvalue reference to the
@@ -18819,9 +18755,7 @@ static bool isVariableAlreadyCapturedInScopeInfo(CapturingScopeInfo *CSI,
     //   [...]
     if (Cap.isCopyCapture() && !DeclRefType->isFunctionType() &&
         !(isa<LambdaScopeInfo>(CSI) &&
-          !cast<LambdaScopeInfo>(CSI)->lambdaCaptureShouldBeConst()) &&
-        !(isa<CapturedRegionScopeInfo>(CSI) &&
-          cast<CapturedRegionScopeInfo>(CSI)->CapRegionKind == CR_OpenMP))
+          !cast<LambdaScopeInfo>(CSI)->lambdaCaptureShouldBeConst()))
       DeclRefType.addConst();
     return true;
   }
@@ -18858,15 +18792,6 @@ static bool isVariableCapturable(CapturingScopeInfo *CSI, ValueDecl *Var,
 
   bool IsBlock = isa<BlockScopeInfo>(CSI);
   bool IsLambda = isa<LambdaScopeInfo>(CSI);
-
-  // Reject bindings referenced from a lambda or block that wraps an OpenMP
-  // region.
-  if ((IsLambda || IsBlock) && S.getLangOpts().OpenMP &&
-      isa<DecompositionDecl>(Var)) {
-    if (Diagnose)
-      S.Diag(Loc, diag::err_omp_unsupported_on_binding) << 3;
-    return false;
-  }
 
   // Lambdas are not allowed to capture unnamed variables
   // (e.g. anonymous unions).
@@ -18911,23 +18836,7 @@ static bool isVariableCapturable(CapturingScopeInfo *CSI, ValueDecl *Var,
     }
     return false;
   }
-  if (auto *BD = dyn_cast<BindingDecl>(Var)) {
-    if (auto *RSI = dyn_cast<CapturedRegionScopeInfo>(CSI)) {
-      if (RSI->CapRegionKind == CR_OpenMP) {
-        if (BD->getHoldingVar()) {
-          if (Diagnose) {
-            S.Diag(Loc, diag::err_capture_tuple_binding_openmp) << Var;
-            S.Diag(Var->getLocation(), diag::note_entity_declared_at) << Var;
-          }
-          return false;
-        }
-        if (Diagnose && S.getLangOpts().CPlusPlus) {
-          S.DiagCompat(Loc, diag_compat::capture_binding) << Var;
-          S.Diag(Var->getLocation(), diag::note_entity_declared_at) << Var;
-        }
-        return true;
-      }
-    }
+  if (isa<BindingDecl>(Var)) {
     if (!IsLambda || !S.getLangOpts().CPlusPlus) {
       if (Diagnose)
         diagnoseUncapturableValueReferenceOrBinding(S, Loc, Var);
@@ -18988,8 +18897,7 @@ static bool captureInBlock(BlockScopeInfo *BSI, ValueDecl *Var,
   }
 
   const bool HasBlocksAttr = Var->hasAttr<BlocksAttr>();
-  if (HasBlocksAttr || CaptureType->isReferenceType() ||
-      (S.getLangOpts().OpenMP && S.OpenMP().isOpenMPCapturedDecl(Var))) {
+  if (HasBlocksAttr || CaptureType->isReferenceType()) {
     // Block capture by reference does not change the capture or
     // declaration reference types.
     ByRef = true;
@@ -19015,47 +18923,8 @@ static bool captureInCapturedRegion(
     Sema &S, bool Invalid) {
   // By default, capture variables by reference.
   bool ByRef = true;
-  bool IsBindingDecl = isa<BindingDecl>(Var);
-  ValueDecl *DSAVar = Var;
-  if (IsTopScope && Kind != TryCaptureKind::Implicit) {
+  if (IsTopScope && Kind != TryCaptureKind::Implicit)
     ByRef = (Kind == TryCaptureKind::ExplicitByRef);
-  } else if (S.getLangOpts().OpenMP && RSI->CapRegionKind == CR_OpenMP) {
-    // Using an LValue reference type is consistent with Lambdas (see below).
-    if (VarDecl *VD = S.OpenMP().isOpenMPCapturedDecl(Var)) {
-      Var = VD; // Capture the DecompositionDecl.
-      bool HasConst = DeclRefType.isConstQualified();
-      // Note: DeclRefType should remain the BindingDecl's type (e.g., int),
-      // not the DecompositionDecl's type (e.g., Point). The variable being
-      // captured is the DecompositionDecl, but expressions still reference
-      // the individual binding's type.
-      DeclRefType = DeclRefType.getUnqualifiedType();
-      // Don't lose diagnostics about assignments to const.
-      if (HasConst)
-        DeclRefType.addConst();
-    }
-    // Do not capture firstprivates in tasks. For bindings the DSA is on the
-    // binding, not on the DecompositionDecl; the task firstprivate path still
-    // needs the DecompositionDecl capture, so skip only private.
-    OpenMPClauseKind PrivateKind = S.OpenMP().isOpenMPPrivateDecl(
-        IsBindingDecl ? DSAVar : Var, RSI->OpenMPLevel,
-        RSI->OpenMPCaptureLevel);
-    if (IsBindingDecl ? PrivateKind == OMPC_private
-                      : PrivateKind != OMPC_unknown)
-      return true;
-    ByRef = S.OpenMP().isOpenMPCapturedByRef(DSAVar, RSI->OpenMPLevel,
-                                             RSI->OpenMPCaptureLevel);
-    // Bindings share the DecompositionDecl storage; a second capture with
-    // a different capture kind is not representable.
-    if (BuildAndDiagnose && IsBindingDecl) {
-      unsigned Idx = RSI->CaptureMap.lookup(Var);
-      if (Idx != 0 && RSI->Captures[Idx - 1].isReferenceCapture() != ByRef) {
-        S.Diag(Loc,
-               diag::err_omp_decomposition_bindings_different_capture_kinds)
-            << DSAVar;
-        return false;
-      }
-    }
-  }
 
   if (ByRef)
     CaptureType = S.Context.getLValueReferenceType(DeclRefType);
@@ -19066,11 +18935,6 @@ static bool captureInCapturedRegion(
   if (BuildAndDiagnose)
     RSI->addCapture(Var, /*isBlock*/ false, ByRef, RefersToCapturedVariable,
                     Loc, SourceLocation(), CaptureType, Invalid);
-
-  if (BuildAndDiagnose && IsBindingDecl)
-    // Key the binding to its own capture entry so repeated uses hit the
-    // already-captured path.
-    RSI->CaptureMap[DSAVar] = RSI->Captures.size();
 
   return !Invalid;
 }
@@ -19339,10 +19203,7 @@ bool Sema::tryCaptureVariable(
 
   // Capture global variables if it is required to use private copy of this
   // variable.
-  bool IsGlobal = !VD->hasLocalStorage();
-  if (IsGlobal && !(LangOpts.OpenMP &&
-                    OpenMP().isOpenMPCapturedDecl(Var, /*CheckScopeInfo=*/true,
-                                                  MaxFunctionScopesIndex)))
+  if (!VD->hasLocalStorage())
     return true;
 
   if (isa<VarDecl>(Var))
@@ -19390,16 +19251,8 @@ bool Sema::tryCaptureVariable(
             ? DC->getParent()
             : getParentOfCapturingContextOrNull(DC, Var, ExprLoc,
                                                 BuildAndDiagnose, *this);
-    // We need to check for the parent *first* because, if we *have*
-    // private-captured a global variable, we need to recursively capture it in
-    // intermediate blocks, lambdas, etc.
-    if (!ParentDC) {
-      if (IsGlobal) {
-        FunctionScopesIndex = MaxFunctionScopesIndex - 1;
-        break;
-      }
+    if (!ParentDC)
       return true;
-    }
 
     FunctionScopeInfo  *FSI = FunctionScopes[FunctionScopesIndex];
     CapturingScopeInfo *CSI = cast<CapturingScopeInfo>(FSI);
@@ -19446,64 +19299,6 @@ bool Sema::tryCaptureVariable(
       captureVariablyModifiedType(Context, QTy, CSI);
     }
 
-    if (getLangOpts().OpenMP) {
-      if (auto *RSI = dyn_cast<CapturedRegionScopeInfo>(CSI)) {
-        // OpenMP private variables should not be captured in outer scope, so
-        // just break here. Similarly, global variables that are captured in a
-        // target region should not be captured outside the scope of the region.
-        if (RSI->CapRegionKind == CR_OpenMP) {
-          OpenMPClauseKind IsOpenMPPrivateDecl = OpenMP().isOpenMPPrivateDecl(
-              Var, RSI->OpenMPLevel, RSI->OpenMPCaptureLevel);
-          // If the variable is private (i.e. not captured) and has variably
-          // modified type, we still need to capture the type for correct
-          // codegen in all regions, associated with the construct. Currently,
-          // it is captured in the innermost captured region only.
-          if (IsOpenMPPrivateDecl != OMPC_unknown &&
-              Var->getType()->isVariablyModifiedType()) {
-            QualType QTy = Var->getType();
-            if (ParmVarDecl *PVD = dyn_cast_or_null<ParmVarDecl>(Var))
-              QTy = PVD->getOriginalType();
-            for (int I = 1,
-                     E = OpenMP().getNumberOfConstructScopes(RSI->OpenMPLevel);
-                 I < E; ++I) {
-              auto *OuterRSI = cast<CapturedRegionScopeInfo>(
-                  FunctionScopes[FunctionScopesIndex - I]);
-              assert(RSI->OpenMPLevel == OuterRSI->OpenMPLevel &&
-                     "Wrong number of captured regions associated with the "
-                     "OpenMP construct.");
-              captureVariablyModifiedType(Context, QTy, OuterRSI);
-            }
-          }
-          bool IsTargetCap =
-              IsOpenMPPrivateDecl != OMPC_private &&
-              OpenMP().isOpenMPTargetCapturedDecl(Var, RSI->OpenMPLevel,
-                                                  RSI->OpenMPCaptureLevel);
-          // Do not capture global if it is not privatized in outer regions.
-          bool IsGlobalCap =
-              IsGlobal && OpenMP().isOpenMPGlobalCapturedDecl(
-                              Var, RSI->OpenMPLevel, RSI->OpenMPCaptureLevel);
-
-          // When we detect target captures we are looking from inside the
-          // target region, therefore we need to propagate the capture from the
-          // enclosing region. Therefore, the capture is not initially nested.
-          if (IsTargetCap)
-            OpenMP().adjustOpenMPTargetScopeIndex(FunctionScopesIndex,
-                                                  RSI->OpenMPLevel);
-
-          if (IsTargetCap || IsOpenMPPrivateDecl == OMPC_private ||
-              (IsGlobal && !IsGlobalCap)) {
-            Nested = !IsTargetCap;
-            bool HasConst = DeclRefType.isConstQualified();
-            DeclRefType = DeclRefType.getUnqualifiedType();
-            // Don't lose diagnostics about assignments to const.
-            if (HasConst)
-              DeclRefType.addConst();
-            CaptureType = Context.getLValueReferenceType(DeclRefType);
-            break;
-          }
-        }
-      }
-    }
     if (CSI->ImpCaptureStyle == CapturingScopeInfo::ImpCap_None && !Explicit) {
       // No capture-default, and this is not an explicit capture
       // so cannot capture this variable.
@@ -20321,9 +20116,6 @@ static void
 MarkExprReferenced(Sema &SemaRef, SourceLocation Loc, Decl *D, Expr *E,
                    bool MightBeOdrUse,
                    llvm::DenseMap<const VarDecl *, int> &RefsMinusAssignments) {
-  if (SemaRef.OpenMP().isInOpenMPDeclareTargetContext())
-    SemaRef.OpenMP().checkDeclIsAllowedInOpenMPTarget(E, D);
-
   if (VarDecl *Var = dyn_cast<VarDecl>(D)) {
     DoMarkVarDeclReferenced(SemaRef, Loc, Var, E, RefsMinusAssignments);
     if (SemaRef.getLangOpts().CPlusPlus)
@@ -21496,22 +21288,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
     Diag(MS->getRowIdx()->getBeginLoc(), diag::err_matrix_incomplete_index);
     return ExprError();
   }
-
-  // Expressions of unknown type.
-  case BuiltinType::ArraySection:
-    // If we've already diagnosed something on the array section type, we
-    // shouldn't need to do any further diagnostic here.
-    if (!E->containsErrors())
-      Diag(E->getBeginLoc(), diag::err_array_section_use)
-          << cast<ArraySectionExpr>(E->IgnoreParens())->isOMPArraySection();
-    return ExprError();
-
-  // Expressions of unknown type.
-  case BuiltinType::OMPArrayShaping:
-    return ExprError(Diag(E->getBeginLoc(), diag::err_omp_array_shaping_use));
-
-  case BuiltinType::OMPIterator:
-    return ExprError(Diag(E->getBeginLoc(), diag::err_omp_iterator_use));
 
   // Everything else should be impossible.
 #define SVE_TYPE(Name, Id, SingletonId) \

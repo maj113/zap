@@ -3258,89 +3258,6 @@ def fomit_frame_pointer : Flag<["-"], "fomit-frame-pointer">, Group<f_Group>,
   "Some stack unwinding cases, such as profilers and sanitizers, may prefer specifying -fno-omit-frame-pointer. "
   "On many targets, -O1 and higher omit the frame pointer by default. "
   "-m[no-]omit-leaf-frame-pointer takes precedence for leaf functions">;
-def fopenmp : Flag<["-"], "fopenmp">, Group<f_Group>,
-  Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpText<"Parse OpenMP pragmas and generate parallel code.">;
-def fno_openmp : Flag<["-"], "fno-openmp">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  Flags<[NoArgumentUnused]>;
-class OpenMPVersionHelp<string program, string default> {
-  string str = !strconcat(
-    "Set OpenMP version (e.g. 45 for OpenMP 4.5, 51 for OpenMP 5.1). Default value is ",
-    default, " for ", program);
-}
-def fopenmp_version_EQ : Joined<["-"], "fopenmp-version=">, Group<f_Group>,
-  Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpText<OpenMPVersionHelp<"Clang", "51">.str>,
-  HelpTextForVariants<[FlangOption, FC1Option], OpenMPVersionHelp<"Flang", "31">.str>;
-defm openmp_extensions: BoolFOption<"openmp-extensions",
-  LangOpts<"OpenMPExtensions">, DefaultTrue,
-  PosFlag<SetTrue, [NoArgumentUnused], [ClangOption, CC1Option],
-          "Enable all Clang extensions for OpenMP directives and clauses">,
-  NegFlag<SetFalse, [NoArgumentUnused], [ClangOption, CC1Option],
-          "Disable all Clang extensions for OpenMP directives and clauses">>;
-def fopenmp_EQ : Joined<["-"], "fopenmp=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
-def fopenmp_use_tls : Flag<["-"], "fopenmp-use-tls">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>;
-def fnoopenmp_use_tls : Flag<["-"], "fnoopenmp-use-tls">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def fopenmp_targets_EQ : CommaJoined<["-"], "fopenmp-targets=">, Alias<offload_targets_EQ>,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpText<"Specify comma-separated list of triples OpenMP offloading targets to be supported">;
-def fopenmp_relocatable_target : Flag<["-"], "fopenmp-relocatable-target">,
-  Group<f_Group>, Flags<[NoArgumentUnused, HelpHidden]>,
-  Visibility<[ClangOption, CC1Option]>;
-def fnoopenmp_relocatable_target : Flag<["-"], "fnoopenmp-relocatable-target">,
-  Group<f_Group>, Flags<[NoArgumentUnused, HelpHidden]>,
-  Visibility<[ClangOption, CC1Option]>;
-def fopenmp_simd : Flag<["-"], "fopenmp-simd">,
-                   Group<f_Group>,
-                   Flags<[NoArgumentUnused]>,
-                   Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-                   HelpText<"Emit OpenMP code only for SIMD-based constructs.">;
-def fopenmp_enable_irbuilder : Flag<["-"], "fopenmp-enable-irbuilder">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Use the experimental OpenMP-IR-Builder codegen path.">;
-def fno_openmp_simd
-    : Flag<["-"], "fno-openmp-simd">,
-      Group<f_Group>,
-      Flags<[NoArgumentUnused]>,
-      Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-      HelpText<"Do not emit code for any OpenMP constructs.">;
-def fopenmp_cuda_mode : Flag<["-"], "fopenmp-cuda-mode">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def fno_openmp_cuda_mode : Flag<["-"], "fno-openmp-cuda-mode">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>;
-def fopenmp_cuda_number_of_sm_EQ : Joined<["-"], "fopenmp-cuda-number-of-sm=">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def fopenmp_cuda_blocks_per_sm_EQ : Joined<["-"], "fopenmp-cuda-blocks-per-sm=">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def fopenmp_cuda_teams_reduction_recs_num_EQ : Joined<["-"], "fopenmp-cuda-teams-reduction-recs-num=">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Deprecated and ignored. The teams reduction buffer is sized "
-           "automatically at kernel launch to match the actual number of "
-           "teams; this flag is accepted for backwards compatibility only "
-           "and emits a deprecation warning when used.">;
-
-//===----------------------------------------------------------------------===//
-// Shared cc1 + fc1 OpenMP Target Options
-//===----------------------------------------------------------------------===//
-
-let Flags = [NoArgumentUnused] in {
-let Visibility = [ClangOption, CC1Option, FC1Option, FlangOption] in {
-let Group = f_Group in {
-
-def fopenmp_target_debug : Flag<["-"], "fopenmp-target-debug">,
-  HelpText<"Enable debugging in the OpenMP offloading device RTL">;
-def fno_openmp_target_debug : Flag<["-"], "fno-openmp-target-debug">;
-
-} // let Group = f_Group
-} // let Visibility = [ClangOption, CC1Option, FC1Option]
-} // let Flags = [NoArgumentUnused]
-
 //===----------------------------------------------------------------------===//
 // Optimisation remark options
 //===----------------------------------------------------------------------===//
@@ -3362,84 +3279,6 @@ def R_Joined : Joined<["-"], "R">, Group<R_Group>,
 
 } // let Visibility = [ClangOption, CC1Option, FC1Option, FlangOption]
 
-let Flags = [NoArgumentUnused, HelpHidden] in {
-let Visibility = [ClangOption, CC1Option, FC1Option, FlangOption] in {
-let Group = f_Group in {
-
-def fopenmp_target_debug_EQ : Joined<["-"], "fopenmp-target-debug=">;
-def fopenmp_assume_teams_oversubscription : Flag<["-"], "fopenmp-assume-teams-oversubscription">,
-  HelpText<"Allow the optimizer to discretely increase the number of "
-           "teams. May cause ignore environment variables that set "
-           "the number of teams to be ignored. The combination of "
-           "-fopenmp-assume-teams-oversubscription "
-           "and -fopenmp-assume-threads-oversubscription "
-           "may allow the conversion of loops into sequential code by "
-           "ensuring that each team/thread executes at most one iteration.">;
-def fopenmp_assume_threads_oversubscription : Flag<["-"], "fopenmp-assume-threads-oversubscription">,
-  HelpText<"Allow the optimizer to discretely increase the number of "
-           "threads. May cause ignore environment variables that set "
-           "the number of threads to be ignored. The combination of "
-           "-fopenmp-assume-teams-oversubscription "
-           "and -fopenmp-assume-threads-oversubscription "
-           "may allow the conversion of loops into sequential code by "
-           "ensuring that each team/thread executes at most one iteration.">;
-def fno_openmp_assume_teams_oversubscription : Flag<["-"], "fno-openmp-assume-teams-oversubscription">,
-  HelpText<"Do not assume teams oversubscription.">;
-def fno_openmp_assume_threads_oversubscription : Flag<["-"], "fno-openmp-assume-threads-oversubscription">,
-  HelpText<"Do not assume threads oversubscription.">;
-def fopenmp_assume_no_thread_state : Flag<["-"], "fopenmp-assume-no-thread-state">,
-  HelpText<"Assert no thread in a parallel region modifies an ICV">,
-  MarshallingInfoFlag<LangOpts<"OpenMPNoThreadState">>;
-def fno_openmp_assume_no_thread_state : Flag<["-"], "fno-openmp-assume-no-thread-state">,
-  HelpText<"Assert that a thread in a parallel region may modify an ICV">;
-def fopenmp_assume_no_nested_parallelism : Flag<["-"], "fopenmp-assume-no-nested-parallelism">,
-  HelpText<"Assert no nested parallel regions in the GPU">,
-  MarshallingInfoFlag<LangOpts<"OpenMPNoNestedParallelism">>;
-def fno_openmp_assume_no_nested_parallelism : Flag<["-"], "fno-openmp-assume-no-nested-parallelism">,
-  HelpText<"Assert that a nested parallel region may be used in the GPU">;
-
-} // let Group = f_Group
-} // let Visibility = [ClangOption, CC1Option, FC1Option]
-} // let Flags = [NoArgumentUnused, HelpHidden]
-
-def fopenmp_offload_mandatory : Flag<["-"], "fopenmp-offload-mandatory">, Group<f_Group>,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Do not create a host fallback if offloading to the device fails.">,
-  MarshallingInfoFlag<LangOpts<"OpenMPOffloadMandatory">>;
-def fopenmp_force_usm : Flag<["-"], "fopenmp-force-usm">, Group<f_Group>,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpText<"Force behavior as if the user specified pragma omp requires unified_shared_memory.">,
-  MarshallingInfoFlag<LangOpts<"OpenMPForceUSM">>;
-def fopenmp_target_new_runtime : Flag<["-"], "fopenmp-target-new-runtime">,
-  Group<f_Group>, Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def fno_openmp_target_new_runtime : Flag<["-"], "fno-openmp-target-new-runtime">,
-  Group<f_Group>, Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def fopenmp_target_fast : Flag<["-"], "fopenmp-target-fast">,
-  Group<f_Group>, Flags<[NoArgumentUnused, HelpHidden]>,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Assert common GPU usage patterns to enable OpenMP runtime optimizations">;
-def fno_openmp_target_fast : Flag<["-"], "fno-openmp-target-fast">,
-  Group<f_Group>, Flags<[NoArgumentUnused, HelpHidden]>,
-  Visibility<[ClangOption, FlangOption]>;
-def fopenmp_target_atomic_reduction : Flag<["-"], "fopenmp-target-atomic-reduction">,
-  Group<f_Group>, Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Use atomic operations for OpenMP GPU cross-team reductions where "
-           "supported">,
-  MarshallingInfoFlag<LangOpts<"OpenMPTargetAtomicReduction">>;
-def fno_openmp_target_atomic_reduction : Flag<["-"], "fno-openmp-target-atomic-reduction">,
-  Group<f_Group>, Flags<[NoArgumentUnused, HelpHidden]>,
-  Visibility<[ClangOption, CC1Option]>;
-defm openmp_optimistic_collapse : BoolFOption<"openmp-optimistic-collapse",
-  LangOpts<"OpenMPOptimisticCollapse">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option]>,
-  NegFlag<SetFalse>, BothFlags<[NoArgumentUnused, HelpHidden], []>>;
-def static_openmp: Flag<["-"], "static-openmp">,
-  HelpText<"Use the static host OpenMP runtime while linking.">;
-def fopenmp_new_driver : Flag<["-"], "fopenmp-new-driver">,
-  Flags<[HelpHidden]>, Alias<offload_new_driver>;
-def fno_openmp_new_driver : Flag<["-"], "fno-openmp-new-driver">,
-  Flags<[HelpHidden]>, Alias<no_offload_new_driver>;
 def fno_optimize_sibling_calls : Flag<["-"], "fno-optimize-sibling-calls">,
   Group<f_Group>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   HelpText<"Disable tail call optimization, keeping the call stack accurate">,
@@ -5541,20 +5380,6 @@ defm offload_inc: BoolOptionWithoutMarshalling<"", "offload-inc",
    BothFlags<[]>, ["--"]>, Group<IncludePath_Group>;
 def : Flag<["-"], "nogpuinc">, Alias<no_offload_inc>;
 
-def no_offloadlib
-    : Flag<["--"], "no-offloadlib">,
-      MarshallingInfoFlag<LangOpts<"NoGPULib">>,
-      Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-      HelpText<"Do not link device library for CUDA/HIP device compilation">;
-def offloadlib : Flag<["--"], "offloadlib">,
-                 Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-                 HelpText<"Link device libraries for GPU device compilation">;
-def : Flag<["-"], "nogpulib">,
-      Alias<no_offloadlib>,
-      Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
-def gpulibc : Flag<["-"], "gpulibc">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  HelpText<"Link the LLVM C Library for GPUs">;
-def nogpulibc : Flag<["-"], "nogpulibc">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
 def nodefaultlibs : Flag<["-"], "nodefaultlibs">,
   Visibility<[ClangOption, FlangOption]>;
 def nodefaultrtlibs : Flag<["-"], "nodefaultrtlibs">,
@@ -7686,28 +7511,6 @@ def init_datetime_macros_EQ : Joined<["-"], "init-datetime-macros=">,
   MarshallingInfoEnum<PreprocessorOpts<"InitDateTimeMacros">, "Default">;
 
 } // let Visibility = [CC1Option]
-
-//===----------------------------------------------------------------------===//
-// OpenMP Options
-//===----------------------------------------------------------------------===//
-
-let Visibility = [CC1Option, FC1Option] in {
-
-def fopenmp_is_target_device : Flag<["-"], "fopenmp-is-target-device">,
-  HelpText<"Generate code only for an OpenMP target device.">;
-def : Flag<["-"], "fopenmp-is-device">, Alias<fopenmp_is_target_device>;
-def fopenmp_host_ir_file_path : Separate<["-"], "fopenmp-host-ir-file-path">,
-  HelpText<"Path to the IR file produced by the frontend for the host.">,
-  MarshallingInfoString<LangOpts<"OMPHostIRFile">>;
-
-} // let Visibility = [CC1Option, FC1Option]
-
-def fopenmp_metadirective_runtime_selection
-    : Flag<["-"], "fopenmp-metadirective-runtime-selection">,
-      Visibility<[CC1Option]>,
-      HelpText<"Enable runtime selection of metadirective variants with "
-               "non-constant user conditions.">,
-      MarshallingInfoFlag<LangOpts<"OpenMPMetadirectiveRuntimeSelection">>;
 
 //===----------------------------------------------------------------------===//
 // Frontend Options - cc1 + fc1

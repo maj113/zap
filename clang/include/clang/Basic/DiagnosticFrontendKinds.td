@@ -305,9 +305,6 @@ def err_target_unsupported_type_for_abi
     : Error<"%0 requires %1 type support, but ABI '%2' does not support it">;
 }
 
-def err_omp_host_ir_file_not_found : Error<
-  "provided host compiler IR file '%0' is required to generate code for OpenMP "
-  "target regions but cannot be found">;
 def err_alias_to_undefined : Error<
   "%select{alias|ifunc}0 must point to a defined "
   "%select{variable or |}1function">;
@@ -466,19 +463,6 @@ def err_fe_exception_model_mismatch
 def err_unsupported_cxx_abi_feature
     : Error<"cannot yet compile %0 in this ABI">;
 
-def err_target_region_offloading_entry_incorrect
-    : Error<"offloading entry for target region in %0 is incorrect: either the "
-            "address or the ID is invalid">;
-def err_target_var_offloading_entry_incorrect_with_parent
-    : Error<"offloading entry for declare target variable %0 is incorrect: the "
-            "address is invalid">;
-def err_target_var_offloading_entry_incorrect
-    : Error<"offloading entry for declare target variable is incorrect: the "
-            "address is invalid">;
-
-def err_missing_mandatory_offloading
-    : Error<"no offloading entry generated while offloading is mandatory">;
-
 def err_reading_profile : Error<"error in reading profile %0: %1">;
 
 def err_codegen_unsupported : Error<"cannot compile this %0 yet">;
@@ -487,19 +471,6 @@ def warn_trivial_auto_var_limit
     : Warning<"-ftrivial-auto-var-init-stop-after=%0 has been enabled to limit "
               "the number of times ftrivial-auto-var-init=%1 gets applied">,
       InGroup<TrivialAutoVarInit>;
-
-def warn_simdlen_1_no_effect
-    : Warning<"the clause simdlen(1) has no effect when targeting aarch64">,
-      InGroup<SIMDLen>;
-def warn_simdlen_requires_power_of_2
-    : Warning<"the value specified in simdlen must be a power of 2 when "
-              "targeting Advanced SIMD">,
-      InGroup<SIMDLen>;
-def warn_simdlen_must_fit_lanes
-    : Warning<"the clause simdlen must fit the %0-bit lanes in the "
-              "architectural constraints for SVE (min is 128-bit, max is "
-              "2048-bit, by steps of 128-bit)">,
-      InGroup<SIMDLen>;
 
 def err_member_ptr_requires_complete_type
     : Error<"member pointer representation requires a complete class type for "

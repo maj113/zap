@@ -1,7 +1,6 @@
 set(LLVM_LINK_COMPONENTS
   Core
   Demangle
-  FrontendOpenMP
   MC
   Support
   TargetParser
@@ -53,7 +52,6 @@ add_clang_library(clangSema
   SemaModule.cpp
   SemaObjC.cpp
   SemaObjCProperty.cpp
-  SemaOpenMP.cpp
   SemaOverload.cpp
   SemaProxy.cpp
   SemaPseudoObject.cpp
@@ -73,7 +71,6 @@ add_clang_library(clangSema
   TypeLocBuilder.cpp
 
   DEPENDS
-  omp_gen
   ClangDriverOptions
   # SemaARM.cpp includes AArch64TargetParser.h, which includes generated
   # TargetParser headers.

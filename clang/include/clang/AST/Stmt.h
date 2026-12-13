@@ -2203,7 +2203,7 @@ public:
 /// Represents an attribute applied to a statement.
 ///
 /// Represents an attribute applied to a statement. For example:
-///   [[omp::for(...)]] for (...) { ... }
+///   [[likely]] return 0;
 class AttributedStmt final
     : public ValueStmt,
       private llvm::TrailingObjects<AttributedStmt, const Attr *> {

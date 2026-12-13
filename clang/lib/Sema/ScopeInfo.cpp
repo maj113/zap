@@ -26,7 +26,6 @@ void FunctionScopeInfo::Clear() {
   HasBranchIntoScope = false;
   HasIndirectGoto = false;
   HasDroppedStmt = false;
-  HasOMPDeclareReductionCombiner = false;
   HasFallthroughStmt = false;
   UsesFPIntrin = false;
   HasPotentialAvailabilityViolations = false;

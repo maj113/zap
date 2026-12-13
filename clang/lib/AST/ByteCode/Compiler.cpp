@@ -2785,15 +2785,6 @@ bool Compiler<Emitter>::VisitUnaryExprOrTypeTraitExpr(
     return this->emitConst(1, E);
   }
 
-  if (Kind == UETT_OpenMPRequiredSimdAlign) {
-    if (E->containsErrors())
-      return false;
-    assert(E->isArgumentType());
-    unsigned Bits = ASTCtx.getOpenMPDefaultSimdAlign(E->getArgumentType());
-
-    return this->emitConst(ASTCtx.toCharUnitsFromBits(Bits).getQuantity(), E);
-  }
-
   if (Kind == UETT_PtrAuthTypeDiscriminator) {
     if (E->getArgumentType()->isDependentType())
       return this->emitInvalid(E);

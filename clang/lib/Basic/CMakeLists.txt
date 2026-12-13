@@ -1,7 +1,6 @@
 set(LLVM_LINK_COMPONENTS
   Support
   TargetParser
-  FrontendOpenMP
   )
 
 find_first_existing_vc_file("${LLVM_MAIN_SRC_DIR}" llvm_vc)
@@ -76,7 +75,6 @@ add_clang_library(clangBasic
   Module.cpp
   ObjCRuntime.cpp
   OffloadArch.cpp
-  OpenMPKinds.cpp
   OperatorPrecedence.cpp
   ProfileList.cpp
   NoSanitizeList.cpp
@@ -101,7 +99,6 @@ add_clang_library(clangBasic
   ${version_inc}
 
   DEPENDS
-  omp_gen
   ClangDriverOptions
   # These generated headers are included transitively.
   target_parser_gen

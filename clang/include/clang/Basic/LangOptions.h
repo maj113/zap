@@ -24,7 +24,6 @@
 #include "clang/Basic/Visibility.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Frontend/OpenMP/OMPVersion.h"
 #include "llvm/Support/AllocToken.h"
 #include "llvm/TargetParser/Triple.h"
 #include <optional>
@@ -490,14 +489,6 @@ public:
   /// Macro name to use in lifetimebound fix-it suggestions.
   std::string LifetimeSafetyLifetimeBoundMacro;
 
-  /// Triples of the OpenMP targets that the host code codegen should
-  /// take into account in order to generate accurate offloading descriptors.
-  std::vector<llvm::Triple> OMPTargetTriples;
-
-  /// Name of the IR file that contains the result of the OpenMP target
-  /// host code generation.
-  std::string OMPHostIRFile;
-
   /// C++ ABI to compile with, if specified by the frontend through -fc++-abi=.
   /// This overrides the default ABI used by the target.
   std::optional<TargetCXXABI::Kind> CXXABI;
@@ -648,9 +639,6 @@ public:
     return !requiresStrictPrototypes();
   }
 
-  /// Returns true if the language supports calling the 'atexit' function.
-  bool hasAtExit() const { return !(OpenMP && OpenMPIsTargetDevice); }
-
   /// Returns true if implicit int is part of the language requirements.
   bool isImplicitIntRequired() const { return !CPlusPlus && !C99; }
 
@@ -726,16 +714,6 @@ public:
     if (EM == FPExceptionModeKind::FPE_Default)
       return FPExceptionModeKind::FPE_Ignore;
     return EM;
-  }
-
-  /// True when compiling for an offloading target device.
-  bool isTargetDevice() const {
-    return OpenMPIsTargetDevice;
-  }
-
-  /// Return the OpenMP version.
-  llvm::omp::Version getOpenMPVersion() const {
-    return llvm::omp::Version(OpenMP);
   }
 
   /// Returns the most applicable C standard-compliant language version code.

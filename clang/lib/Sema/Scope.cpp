@@ -40,13 +40,6 @@ void Scope::setFlags(Scope *parent, unsigned flags) {
     DeclParent = parent->DeclParent;
     MSLastManglingParent = parent->MSLastManglingParent;
     MSCurManglingNumber = getMSLastManglingNumber();
-    if ((Flags & (FnScope | ClassScope | BlockScope | TemplateParamScope |
-                  FunctionPrototypeScope | AtCatchScope | ObjCMethodScope)) ==
-        0)
-      Flags |= parent->getFlags() & OpenMPSimdDirectiveScope;
-    // transmit the parent's 'order' flag, if exists
-    if (parent->getFlags() & OpenMPOrderClauseScope)
-      Flags |= OpenMPOrderClauseScope;
   } else {
     Depth = 0;
     PrototypeDepth = 0;
@@ -224,9 +217,6 @@ void Scope::dumpImpl(raw_ostream &OS) const {
       {SwitchScope, "SwitchScope"},
       {TryScope, "TryScope"},
       {FnTryCatchScope, "FnTryCatchScope"},
-      {OpenMPDirectiveScope, "OpenMPDirectiveScope"},
-      {OpenMPLoopDirectiveScope, "OpenMPLoopDirectiveScope"},
-      {OpenMPSimdDirectiveScope, "OpenMPSimdDirectiveScope"},
       {EnumScope, "EnumScope"},
       {SEHTryScope, "SEHTryScope"},
       {SEHExceptScope, "SEHExceptScope"},
@@ -235,7 +225,6 @@ void Scope::dumpImpl(raw_ostream &OS) const {
       {ClassInheritanceScope, "ClassInheritanceScope"},
       {CatchScope, "CatchScope"},
       {ExpansionStmtScope, "ExpansionStmtScope"},
-      {OpenMPOrderClauseScope, "OpenMPOrderClauseScope"},
       {LambdaScope, "LambdaScope"},
       {TypeAliasScope, "TypeAliasScope"},
       {FriendScope, "FriendScope"}};

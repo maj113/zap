@@ -2198,24 +2198,6 @@ CGCallee ItaniumCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
   auto *MethodDecl = cast<CXXMethodDecl>(GD.getDecl());
   llvm::Value *VTable = CGF.GetVTablePtr(This, PtrTy, MethodDecl->getParent());
 
-  // For the translation of virtual functions, we need to map the (potential)
-  // host vtable to the device vtable. This is done by calling the runtime
-  // function
-  // __llvm_omp_indirect_call_lookup.
-  if (CGM.getLangOpts().OpenMPIsTargetDevice) {
-    auto *NewPtrTy = CGM.VoidPtrTy;
-    llvm::Type *RtlFnArgs[] = {NewPtrTy};
-    llvm::FunctionCallee DeviceRtlFn = CGM.CreateRuntimeFunction(
-        llvm::FunctionType::get(NewPtrTy, RtlFnArgs, false),
-        "__llvm_omp_indirect_call_lookup");
-    auto *BackupTy = VTable->getType();
-    // Need to convert to generic address space
-    VTable = CGF.Builder.CreatePointerBitCastOrAddrSpaceCast(VTable, NewPtrTy);
-    VTable = CGF.EmitRuntimeCall(DeviceRtlFn, {VTable});
-    // convert to original address space
-    VTable = CGF.Builder.CreatePointerBitCastOrAddrSpaceCast(VTable, BackupTy);
-  }
-
   uint64_t VTableIndex = CGM.getItaniumVTableContext().getMethodVTableIndex(GD);
   llvm::Value *VFunc, *VTableSlotPtr = nullptr;
   auto &Schema = CGM.getCodeGenOpts().PointerAuth.CXXVirtualFunctionPointers;
@@ -3031,14 +3013,6 @@ void ItaniumCXXABI::registerGlobalDtor(CodeGenFunction &CGF, const VarDecl &D,
                                        llvm::Constant *addr) {
   if (D.isNoDestroy(CGM.getContext()))
     return;
-
-  // OpenMP offloading supports C++ constructors and destructors but we do not
-  // always have 'atexit' available. Instead lower these to use the LLVM global
-  // destructors which we can handle directly in the runtime. Note that this is
-  // not strictly 1-to-1 with using `atexit` because we no longer tear down
-  // globals in reverse order of when they were constructed.
-  if (!CGM.getLangOpts().hasAtExit() && !D.isStaticLocal())
-    return CGF.registerGlobalDtorWithLLVM(D, dtor, addr);
 
   // emitGlobalDtorWithCXAAtExit will emit a call to either __cxa_thread_atexit
   // or __cxa_atexit depending on whether this VarDecl is a thread-local storage

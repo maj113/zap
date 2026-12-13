@@ -22,7 +22,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 
 using namespace clang;
 using namespace sema;
@@ -1786,17 +1785,6 @@ Sema::BuildFieldReferenceExpr(Expr *BaseExpr, bool IsArrow,
                                                   FoundDecl, Field);
   if (Base.isInvalid())
     return ExprError();
-
-  // Build a reference to a private copy for non-static data members in
-  // non-static member functions, privatized by OpenMP constructs.
-  if (getLangOpts().OpenMP && IsArrow &&
-      !CurContext->isDependentContext() &&
-      isa<CXXThisExpr>(Base.get()->IgnoreParenImpCasts())) {
-    if (auto *PrivateCopy = OpenMP().isOpenMPCapturedDecl(Field)) {
-      return OpenMP().getOpenMPCapturedExpr(PrivateCopy, VK, OK,
-                                            MemberNameInfo.getLoc());
-    }
-  }
 
   return BuildMemberExpr(
       Base.get(), IsArrow, OpLoc, SS.getWithLocInContext(Context),

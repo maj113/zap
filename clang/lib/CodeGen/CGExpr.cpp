@@ -16,7 +16,6 @@
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
-#include "CGOpenMPRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -1437,9 +1436,6 @@ EmitComplexPrePostIncDec(const UnaryOperator *E, LValue LV,
 
   // Store the updated result through the lvalue.
   EmitStoreOfComplex(IncVal, LV, /*init*/ false);
-  if (getLangOpts().OpenMP)
-    CGM.getOpenMPRuntime().checkAndEmitLastprivateConditional(*this,
-                                                              E->getSubExpr());
 
   // If this is a postinc, return the value read from memory, otherwise use the
   // updated value.
@@ -1889,8 +1885,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
     return EmitArraySubscriptExpr(cast<ArraySubscriptExpr>(E));
   case Expr::MatrixSubscriptExprClass:
     return EmitMatrixSubscriptExpr(cast<MatrixSubscriptExpr>(E));
-  case Expr::ArraySectionExprClass:
-    return EmitArraySectionExpr(cast<ArraySectionExpr>(E));
   case Expr::ExtVectorElementExprClass:
     return EmitExtVectorElementExpr(cast<ExtVectorElementExpr>(E));
   case Expr::CXXThisExprClass:
@@ -3042,43 +3036,6 @@ static void setObjCGCLValueClass(const ASTContext &Ctx, const Expr *E,
   }
 }
 
-static LValue EmitThreadPrivateVarDeclLValue(
-    CodeGenFunction &CGF, const VarDecl *VD, QualType T, Address Addr,
-    llvm::Type *RealVarTy, SourceLocation Loc) {
-  if (CGF.CGM.getLangOpts().OpenMPIRBuilder)
-    Addr = CodeGenFunction::OMPBuilderCBHelpers::getAddrOfThreadPrivate(
-        CGF, VD, Addr, Loc);
-  else
-    Addr =
-        CGF.CGM.getOpenMPRuntime().getAddrOfThreadPrivate(CGF, VD, Addr, Loc);
-
-  Addr = Addr.withElementType(RealVarTy);
-  return CGF.MakeAddrLValue(Addr, T, AlignmentSource::Decl);
-}
-
-static Address emitDeclTargetVarDeclLValue(CodeGenFunction &CGF,
-                                           const VarDecl *VD, QualType T) {
-  std::optional<OMPDeclareTargetDeclAttr::MapTypeTy> Res =
-      OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(VD);
-  // Always return an invalid address for MT_Local, and also for
-  // MT_To/MT_Enter when unified memory is not enabled. These use direct
-  // access (global exists in device image). Otherwise, return a valid
-  // address.
-  if (!Res || *Res == OMPDeclareTargetDeclAttr::MT_Local ||
-      ((*Res == OMPDeclareTargetDeclAttr::MT_To ||
-        *Res == OMPDeclareTargetDeclAttr::MT_Enter) &&
-       !CGF.CGM.getOpenMPRuntime().hasRequiresUnifiedSharedMemory()))
-    return Address::invalid();
-  assert(((*Res == OMPDeclareTargetDeclAttr::MT_Link) ||
-          ((*Res == OMPDeclareTargetDeclAttr::MT_To ||
-            *Res == OMPDeclareTargetDeclAttr::MT_Enter) &&
-           CGF.CGM.getOpenMPRuntime().hasRequiresUnifiedSharedMemory())) &&
-         "Expected link clause OR to clause with unified memory enabled.");
-  QualType PtrTy = CGF.getContext().getPointerType(VD->getType());
-  Address Addr = CGF.CGM.getOpenMPRuntime().getAddrOfDeclareTargetVar(VD);
-  return CGF.EmitLoadOfPointer(Addr, PtrTy->castAs<PointerType>());
-}
-
 Address
 CodeGenFunction::EmitLoadOfReference(LValue RefLVal,
                                      LValueBaseInfo *PointeeBaseInfo,
@@ -3148,14 +3105,6 @@ static LValue EmitGlobalVarDeclLValue(CodeGenFunction &CGF,
   if (VD->getTLSKind() == VarDecl::TLS_Dynamic &&
       CGF.CGM.getCXXABI().usesThreadWrapperFunction(VD))
     return CGF.CGM.getCXXABI().EmitThreadLocalVarDeclLValue(CGF, VD, T);
-  // Check if the variable is marked as declare target with link clause in
-  // device codegen.
-  if (CGF.getLangOpts().OpenMPIsTargetDevice) {
-    Address Addr = emitDeclTargetVarDeclLValue(CGF, VD, T);
-    if (Addr.isValid())
-      return CGF.MakeAddrLValue(Addr, T, AlignmentSource::Decl);
-  }
-
   llvm::Value *V = CGF.CGM.GetAddrOfGlobalVar(VD);
 
   if (VD->getTLSKind() != VarDecl::TLS_None)
@@ -3164,13 +3113,6 @@ static LValue EmitGlobalVarDeclLValue(CodeGenFunction &CGF,
   llvm::Type *RealVarTy = CGF.getTypes().ConvertTypeForMem(VD->getType());
   CharUnits Alignment = CGF.getContext().getDeclAlign(VD);
   Address Addr(V, RealVarTy, Alignment);
-  // Emit reference to the private copy of the variable if it is an OpenMP
-  // threadprivate variable.
-  if (CGF.getLangOpts().OpenMP && !CGF.getLangOpts().OpenMPSimd &&
-      VD->hasAttr<OMPThreadPrivateDeclAttr>()) {
-    return EmitThreadPrivateVarDeclLValue(CGF, VD, T, Addr, RealVarTy,
-                                          E->getExprLoc());
-  }
   LValue LV = VD->getType()->isReferenceType() ?
       CGF.EmitLoadOfReferenceLValue(Addr, VD->getType(),
                                     AlignmentSource::Decl) :
@@ -3264,14 +3206,6 @@ static bool canEmitSpuriousReferenceToVariable(CodeGenFunction &CGF,
   if (!VD)
     return false;
 
-  // Don't emit a spurious reference if it might be to a variable that only
-  // exists on a different device / target.
-  // FIXME: This is unnecessarily broad. Check whether this would actually be a
-  // cross-target reference.
-  if (CGF.getLangOpts().OpenMP) {
-    return false;
-  }
-
   // We can emit a spurious reference only if the linkage implies that we'll
   // be emitting a non-interposable symbol that will be retained until link
   // time.
@@ -3285,69 +3219,6 @@ static bool canEmitSpuriousReferenceToVariable(CodeGenFunction &CGF,
   default:
     return false;
   }
-}
-
-/// Emit an LValue for a structured binding captured in an OpenMP region.
-/// Handles extracting individual bindings from the captured decomposed
-/// declaration (struct fields, array elements, etc.).
-LValue CodeGenFunction::EmitOMPCapturedBindingLValue(const BindingDecl *BD) {
-  assert(CapturedStmtInfo && "Expected to be inside a captured region");
-  assert(CapturedStmtInfo->getKind() == CapturedRegionKind::CR_OpenMP &&
-         "Expected OpenMP captured region");
-  assert(CGM.getLangOpts().OpenMP && "Expected OpenMP to be enabled");
-
-  if (auto It = LocalDeclMap.find(BD->getCanonicalDecl());
-      It != LocalDeclMap.end())
-    return MakeAddrLValue(It->second, BD->getType());
-
-  const auto *DD = cast<VarDecl>(BD->getDecomposedDecl());
-
-  // Use getNonReferenceType() because we need the actual object type, not the
-  // reference type. DeclRefExpr with VK_LValue requires a non-reference type
-  // (AST invariant). EmitDeclRefLValue will load any reference for us.
-  QualType DREType = DD->getType().getNonReferenceType();
-  DeclRefExpr DRE(getContext(), const_cast<VarDecl *>(DD),
-                  /*RefersToEnclosingVariableOrCapture=*/true, DREType,
-                  VK_LValue, SourceLocation());
-  LValue BaseLVal = EmitDeclRefLValue(&DRE);
-
-  // Ensure the Address has the correct element type for DD's type.
-  // EmitDeclRefLValue might return an address with a different element type
-  // if reference unwrapping occurred.
-  Address BaseAddr = BaseLVal.getAddress();
-  QualType DDType = DD->getType();
-  llvm::Type *ExpectedTy = CGM.getTypes().ConvertTypeForMem(DDType);
-  if (BaseAddr.getElementType() != ExpectedTy)
-    BaseAddr = BaseAddr.withElementType(ExpectedTy);
-
-  // Now emit the binding expression (array subscript, member access, etc.)
-  // by temporarily installing the decomposed storage address, then routing
-  // through EmitLValue for the binding expression.
-  Expr *BindingExpr = BD->getBinding();
-  auto It = LocalDeclMap.find(DD);
-  bool WasMapped = It != LocalDeclMap.end();
-  Address SavedAddr = WasMapped ? It->second : Address::invalid();
-  Address MapAddr = BaseAddr;
-  if (DD->getType()->isReferenceType()) {
-    RawAddress RefSlot = CreateMemTemp(DD->getType(), "omp.binding.ref");
-    Builder.CreateStore(BaseAddr.emitRawPointer(*this), RefSlot);
-    MapAddr = RefSlot;
-  }
-  if (WasMapped)
-    It->second = MapAddr;
-  else
-    LocalDeclMap.insert({DD, MapAddr});
-  llvm::scope_exit Guard([&] {
-    if (WasMapped) {
-      auto RestoreIt = LocalDeclMap.find(DD);
-      assert(RestoreIt != LocalDeclMap.end() && "DD should still be in map");
-      RestoreIt->second = SavedAddr;
-    } else {
-      LocalDeclMap.erase(DD);
-    }
-  });
-
-  return EmitLValue(BindingExpr);
 }
 
 LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
@@ -3412,11 +3283,6 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
                                                 AlignmentSource::Decl);
           else
             CapLVal = MakeAddrLValue(I->second, T);
-          // Mark lvalue as nontemporal if the variable is marked as nontemporal
-          // in simd context.
-          if (getLangOpts().OpenMP &&
-              CGM.getOpenMPRuntime().isNontemporalDecl(VD))
-            CapLVal.setNontemporal(/*Value=*/true);
           return CapLVal;
         }
         LValue CapLVal =
@@ -3429,11 +3295,6 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
                                  CapLVal.getType(),
                                  LValueBaseInfo(AlignmentSource::Decl),
                                  CapLVal.getTBAAInfo());
-        // Mark lvalue as nontemporal if the variable is marked as nontemporal
-        // in simd context.
-        if (getLangOpts().OpenMP &&
-            CGM.getOpenMPRuntime().isNontemporalDecl(VD))
-          CapLVal.setNontemporal(/*Value=*/true);
         return CapLVal;
       }
 
@@ -3487,14 +3348,6 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
           Builder.CreateThreadLocalAddress(addr.getBasePointer()),
           NotKnownNonNull);
 
-    // Check for OpenMP threadprivate variables.
-    if (getLangOpts().OpenMP && !getLangOpts().OpenMPSimd &&
-        VD->hasAttr<OMPThreadPrivateDeclAttr>()) {
-      return EmitThreadPrivateVarDeclLValue(
-          *this, VD, T, addr, getTypes().ConvertTypeForMem(VD->getType()),
-          E->getExprLoc());
-    }
-
     // Drill into block byref variables.
     bool isBlockByref = VD->isEscapingByref();
     if (isBlockByref) {
@@ -3532,33 +3385,12 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
   // an enclosing scope.
   if (const auto *BD = dyn_cast<BindingDecl>(ND)) {
     if (E->refersToEnclosingVariableOrCapture()) {
-      auto ApplyNontemporal = [&](LValue LV) {
-        if (getLangOpts().OpenMP &&
-            CGM.getOpenMPRuntime().isNontemporalDecl(BD))
-          LV.setNontemporal(/*Value=*/true);
-        return LV;
-      };
-
       // Try direct lookup first.
       auto It = LocalDeclMap.find(BD->getCanonicalDecl());
-      if (It != LocalDeclMap.end()) {
-        return ApplyNontemporal(
-            MakeAddrLValue(It->second, E->getType(), AlignmentSource::Decl));
-      }
+      if (It != LocalDeclMap.end())
+        return MakeAddrLValue(It->second, E->getType(), AlignmentSource::Decl);
 
-      // OpenMP case: binding was captured via its decomposed decl.
-      if (CapturedStmtInfo &&
-          CapturedStmtInfo->getKind() == CapturedRegionKind::CR_OpenMP &&
-          CGM.getLangOpts().OpenMP) {
-        auto NameIt = OMPPrivatizedBindings.find(
-            cast<BindingDecl>(BD->getCanonicalDecl()));
-        if (NameIt != OMPPrivatizedBindings.end()) {
-          return ApplyNontemporal(MakeAddrLValue(NameIt->second, E->getType(),
-                                                 AlignmentSource::Decl));
-        }
-        return ApplyNontemporal(EmitOMPCapturedBindingLValue(BD));
-      }
-      // Non-OpenMP case: lambda capture.
+      // Lambda capture.
       auto *FD = LambdaCaptureFields.lookup(BD);
       return EmitCapturedFieldLValue(*this, FD, CXXABIThisValue);
     }
@@ -5008,205 +4840,6 @@ LValue CodeGenFunction::EmitMatrixSubscriptExpr(const MatrixSubscriptExpr *E) {
       E->getBase()->getType(), Base.getBaseInfo(), TBAAAccessInfo());
 }
 
-static Address emitOMPArraySectionBase(CodeGenFunction &CGF, const Expr *Base,
-                                       LValueBaseInfo &BaseInfo,
-                                       TBAAAccessInfo &TBAAInfo,
-                                       QualType BaseTy, QualType ElTy,
-                                       bool IsLowerBound) {
-  LValue BaseLVal;
-  if (auto *ASE = dyn_cast<ArraySectionExpr>(Base->IgnoreParenImpCasts())) {
-    BaseLVal = CGF.EmitArraySectionExpr(ASE, IsLowerBound);
-    if (BaseTy->isArrayType()) {
-      Address Addr = BaseLVal.getAddress();
-      BaseInfo = BaseLVal.getBaseInfo();
-
-      // If the array type was an incomplete type, we need to make sure
-      // the decay ends up being the right type.
-      llvm::Type *NewTy = CGF.ConvertType(BaseTy);
-      Addr = Addr.withElementType(NewTy);
-
-      // Note that VLA pointers are always decayed, so we don't need to do
-      // anything here.
-      if (!BaseTy->isVariableArrayType()) {
-        assert(isa<llvm::ArrayType>(Addr.getElementType()) &&
-               "Expected pointer to array");
-        Addr = CGF.Builder.CreateConstArrayGEP(Addr, 0, "arraydecay");
-      }
-
-      return Addr.withElementType(CGF.ConvertTypeForMem(ElTy));
-    }
-    LValueBaseInfo TypeBaseInfo;
-    TBAAAccessInfo TypeTBAAInfo;
-    CharUnits Align =
-        CGF.CGM.getNaturalTypeAlignment(ElTy, &TypeBaseInfo, &TypeTBAAInfo);
-    BaseInfo.mergeForCast(TypeBaseInfo);
-    TBAAInfo = CGF.CGM.mergeTBAAInfoForCast(TBAAInfo, TypeTBAAInfo);
-    return Address(CGF.Builder.CreateLoad(BaseLVal.getAddress()),
-                   CGF.ConvertTypeForMem(ElTy), Align);
-  }
-  return CGF.EmitPointerWithAlignment(Base, &BaseInfo, &TBAAInfo);
-}
-
-LValue CodeGenFunction::EmitArraySectionExpr(const ArraySectionExpr *E,
-                                             bool IsLowerBound) {
-
-  QualType BaseTy = ArraySectionExpr::getBaseOriginalType(E->getBase());
-  QualType ResultExprTy;
-  if (auto *AT = getContext().getAsArrayType(BaseTy))
-    ResultExprTy = AT->getElementType();
-  else
-    ResultExprTy = BaseTy->getPointeeType();
-  llvm::Value *Idx = nullptr;
-  if (IsLowerBound || E->getColonLocFirst().isInvalid()) {
-    // Requesting lower bound or upper bound, but without provided length and
-    // without ':' symbol for the default length -> length = 1.
-    // Idx = LowerBound ?: 0;
-    if (auto *LowerBound = E->getLowerBound()) {
-      Idx = Builder.CreateIntCast(
-          EmitScalarExpr(LowerBound), IntPtrTy,
-          LowerBound->getType()->hasSignedIntegerRepresentation());
-    } else
-      Idx = llvm::ConstantInt::getNullValue(IntPtrTy);
-  } else {
-    // Try to emit length or lower bound as constant. If this is possible, 1
-    // is subtracted from constant length or lower bound. Otherwise, emit LLVM
-    // IR (LB + Len) - 1.
-    auto &C = CGM.getContext();
-    auto *Length = E->getLength();
-    llvm::APSInt ConstLength;
-    if (Length) {
-      // Idx = LowerBound + Length - 1;
-      if (std::optional<llvm::APSInt> CL = Length->getIntegerConstantExpr(C)) {
-        ConstLength = CL->zextOrTrunc(PointerWidthInBits);
-        Length = nullptr;
-      }
-      auto *LowerBound = E->getLowerBound();
-      llvm::APSInt ConstLowerBound(PointerWidthInBits, /*isUnsigned=*/false);
-      if (LowerBound) {
-        if (std::optional<llvm::APSInt> LB =
-                LowerBound->getIntegerConstantExpr(C)) {
-          ConstLowerBound = LB->zextOrTrunc(PointerWidthInBits);
-          LowerBound = nullptr;
-        }
-      }
-      if (!Length)
-        --ConstLength;
-      else if (!LowerBound)
-        --ConstLowerBound;
-
-      if (Length || LowerBound) {
-        auto *LowerBoundVal =
-            LowerBound
-                ? Builder.CreateIntCast(
-                      EmitScalarExpr(LowerBound), IntPtrTy,
-                      LowerBound->getType()->hasSignedIntegerRepresentation())
-                : llvm::ConstantInt::get(IntPtrTy, ConstLowerBound);
-        auto *LengthVal =
-            Length
-                ? Builder.CreateIntCast(
-                      EmitScalarExpr(Length), IntPtrTy,
-                      Length->getType()->hasSignedIntegerRepresentation())
-                : llvm::ConstantInt::get(IntPtrTy, ConstLength);
-        Idx = Builder.CreateAdd(LowerBoundVal, LengthVal, "lb_add_len",
-                                /*HasNUW=*/false,
-                                !getLangOpts().PointerOverflowDefined);
-        if (Length && LowerBound) {
-          Idx = Builder.CreateSub(
-              Idx, llvm::ConstantInt::get(IntPtrTy, /*V=*/1), "idx_sub_1",
-              /*HasNUW=*/false, !getLangOpts().PointerOverflowDefined);
-        }
-      } else
-        Idx = llvm::ConstantInt::get(IntPtrTy, ConstLength + ConstLowerBound);
-    } else {
-      // Idx = ArraySize - 1;
-      QualType ArrayTy = BaseTy->isPointerType()
-                             ? E->getBase()->IgnoreParenImpCasts()->getType()
-                             : BaseTy;
-      if (auto *VAT = C.getAsVariableArrayType(ArrayTy)) {
-        Length = VAT->getSizeExpr();
-        if (std::optional<llvm::APSInt> L = Length->getIntegerConstantExpr(C)) {
-          ConstLength = *L;
-          Length = nullptr;
-        }
-      } else {
-        auto *CAT = C.getAsConstantArrayType(ArrayTy);
-        assert(CAT && "unexpected type for array initializer");
-        ConstLength = CAT->getSize();
-      }
-      if (Length) {
-        auto *LengthVal = Builder.CreateIntCast(
-            EmitScalarExpr(Length), IntPtrTy,
-            Length->getType()->hasSignedIntegerRepresentation());
-        Idx = Builder.CreateSub(
-            LengthVal, llvm::ConstantInt::get(IntPtrTy, /*V=*/1), "len_sub_1",
-            /*HasNUW=*/false, !getLangOpts().PointerOverflowDefined);
-      } else {
-        ConstLength = ConstLength.zextOrTrunc(PointerWidthInBits);
-        --ConstLength;
-        Idx = llvm::ConstantInt::get(IntPtrTy, ConstLength);
-      }
-    }
-  }
-  assert(Idx);
-
-  Address EltPtr = Address::invalid();
-  LValueBaseInfo BaseInfo;
-  TBAAAccessInfo TBAAInfo;
-  if (auto *VLA = getContext().getAsVariableArrayType(ResultExprTy)) {
-    // The base must be a pointer, which is not an aggregate.  Emit
-    // it.  It needs to be emitted first in case it's what captures
-    // the VLA bounds.
-    Address Base =
-        emitOMPArraySectionBase(*this, E->getBase(), BaseInfo, TBAAInfo,
-                                BaseTy, VLA->getElementType(), IsLowerBound);
-    // The element count here is the total number of non-VLA elements.
-    llvm::Value *NumElements = getVLASize(VLA).NumElts;
-
-    // Effectively, the multiply by the VLA size is part of the GEP.
-    // GEP indexes are signed, and scaling an index isn't permitted to
-    // signed-overflow, so we use the same semantics for our explicit
-    // multiply.  We suppress this if overflow is not undefined behavior.
-    if (getLangOpts().PointerOverflowDefined)
-      Idx = Builder.CreateMul(Idx, NumElements);
-    else
-      Idx = Builder.CreateNSWMul(Idx, NumElements);
-    EltPtr = emitArraySubscriptGEP(*this, Base, Idx, VLA->getElementType(),
-                                   !getLangOpts().PointerOverflowDefined,
-                                   /*signedIndices=*/false, E->getExprLoc());
-  } else if (const Expr *Array = isSimpleArrayDecayOperand(E->getBase())) {
-    // If this is A[i] where A is an array, the frontend will have decayed the
-    // base to be a ArrayToPointerDecay implicit cast.  While correct, it is
-    // inefficient at -O0 to emit a "gep A, 0, 0" when codegen'ing it, then a
-    // "gep x, i" here.  Emit one "gep A, 0, i".
-    assert(Array->getType()->isArrayType() &&
-           "Array to pointer decay must have array source type!");
-    LValue ArrayLV;
-    // For simple multidimensional array indexing, set the 'accessed' flag for
-    // better bounds-checking of the base expression.
-    if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Array))
-      ArrayLV = EmitArraySubscriptExpr(ASE, /*Accessed*/ true);
-    else
-      ArrayLV = EmitLValue(Array);
-
-    // Propagate the alignment from the array itself to the result.
-    EltPtr = emitArraySubscriptGEP(
-        *this, ArrayLV.getAddress(), {CGM.getSize(CharUnits::Zero()), Idx},
-        ResultExprTy, !getLangOpts().PointerOverflowDefined,
-        /*signedIndices=*/false, E->getExprLoc());
-    BaseInfo = ArrayLV.getBaseInfo();
-    TBAAInfo = CGM.getTBAAInfoForSubobject(ArrayLV, ResultExprTy);
-  } else {
-    Address Base =
-        emitOMPArraySectionBase(*this, E->getBase(), BaseInfo, TBAAInfo, BaseTy,
-                                ResultExprTy, IsLowerBound);
-    EltPtr = emitArraySubscriptGEP(*this, Base, Idx, ResultExprTy,
-                                   !getLangOpts().PointerOverflowDefined,
-                                   /*signedIndices=*/false, E->getExprLoc());
-  }
-
-  return MakeAddrLValue(EltPtr, ResultExprTy, BaseInfo, TBAAInfo);
-}
-
 LValue CodeGenFunction::
 EmitExtVectorElementExpr(const ExtVectorElementExpr *E) {
   // Emit the base vector as an l-value.
@@ -5312,15 +4945,6 @@ LValue CodeGenFunction::EmitMemberExpr(const MemberExpr *E) {
   if (auto *Field = dyn_cast<FieldDecl>(ND)) {
     LValue LV = EmitLValueForField(BaseLV, Field, IsInBounds);
     setObjCGCLValueClass(getContext(), E, LV);
-    if (getLangOpts().OpenMP) {
-      // If the member was explicitly marked as nontemporal, mark it as
-      // nontemporal. If the base lvalue is marked as nontemporal, mark access
-      // to children as nontemporal too.
-      if ((IsWrappedCXXThis(BaseExpr) &&
-           CGM.getOpenMPRuntime().isNontemporalDecl(Field)) ||
-          BaseLV.isNontemporal())
-        LV.setNontemporal(/*Value=*/true);
-    }
     return LV;
   }
 
@@ -6358,10 +5982,6 @@ LValue CodeGenFunction::EmitBinaryOperatorLValue(const BinaryOperator *E) {
                                   LV.getBitFieldInfo(), E->getExprLoc());
     } else
       EmitStoreThroughLValue(RV, LV);
-
-    if (getLangOpts().OpenMP)
-      CGM.getOpenMPRuntime().checkAndEmitLastprivateConditional(*this,
-                                                                E->getLHS());
     return LV;
   }
 

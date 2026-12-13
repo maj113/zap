@@ -15,7 +15,6 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprConcepts.h"
 #include "clang/AST/ExprObjC.h"
-#include "clang/AST/ExprOpenMP.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
 #include "llvm/ADT/ArrayRef.h"
 
@@ -438,48 +437,6 @@ ExprDependence clang::computeDependence(ObjCIsaExpr *E) {
 
 ExprDependence clang::computeDependence(ObjCIndirectCopyRestoreExpr *E) {
   return E->getSubExpr()->getDependence();
-}
-
-ExprDependence clang::computeDependence(ArraySectionExpr *E) {
-  auto D = E->getBase()->getDependence();
-  if (auto *LB = E->getLowerBound())
-    D |= LB->getDependence();
-  if (auto *Len = E->getLength())
-    D |= Len->getDependence();
-
-  if (E->isOMPArraySection()) {
-    if (auto *Stride = E->getStride())
-      D |= Stride->getDependence();
-  }
-  return D;
-}
-
-ExprDependence clang::computeDependence(OMPArrayShapingExpr *E) {
-  auto D = E->getBase()->getDependence();
-  for (Expr *Dim: E->getDimensions())
-    if (Dim)
-      D |= turnValueToTypeDependence(Dim->getDependence());
-  return D;
-}
-
-ExprDependence clang::computeDependence(OMPIteratorExpr *E) {
-  auto D = toExprDependenceForImpliedType(E->getType()->getDependence());
-  for (unsigned I = 0, End = E->numOfIterators(); I < End; ++I) {
-    if (auto *DD = cast_or_null<DeclaratorDecl>(E->getIteratorDecl(I))) {
-      // If the type is omitted, it's 'int', and is not dependent in any way.
-      if (auto *TSI = DD->getTypeSourceInfo()) {
-        D |= toExprDependenceAsWritten(TSI->getType()->getDependence());
-      }
-    }
-    OMPIteratorExpr::IteratorRange IR = E->getIteratorRange(I);
-    if (Expr *BE = IR.Begin)
-      D |= BE->getDependence();
-    if (Expr *EE = IR.End)
-      D |= EE->getDependence();
-    if (Expr *SE = IR.Step)
-      D |= SE->getDependence();
-  }
-  return D;
 }
 
 /// Compute the type-, value-, and instantiation-dependence of a

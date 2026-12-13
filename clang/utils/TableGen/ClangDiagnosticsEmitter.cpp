@@ -1373,7 +1373,7 @@ namespace clang {
 namespace diag {
 enum {
 #define DIAG(ENUM, FLAGS, DEFAULT_MAPPING, DESC, GROUP, SFINAE, NOWERROR,      \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, DEFERRABLE, CATEGORY, STABLE_ID, \
+             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
              LEGACY_STABLE_IDS) \
   ENUM,
 #define %sSTART
@@ -1715,11 +1715,6 @@ void clang::EmitClangDiagsDefs(const RecordKeeper &Records, raw_ostream &OS,
       OS << ", false";
 
     if (R.getValueAsBit("ShowInSystemMacro"))
-      OS << ", true";
-    else
-      OS << ", false";
-
-    if (R.getValueAsBit("Deferrable"))
       OS << ", true";
     else
       OS << ", false";

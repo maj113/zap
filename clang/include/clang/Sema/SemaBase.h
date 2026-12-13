@@ -94,39 +94,10 @@ public:
     }
   };
 
-  /// A generic diagnostic builder for errors which may or may not be deferred.
-  ///
-  /// In CUDA, there exist constructs (e.g. variable-length arrays, try/catch)
-  /// which are not allowed to appear inside __device__ functions and are
-  /// allowed to appear in __host__ __device__ functions only if the host+device
-  /// function is never codegen'ed.
-  ///
-  /// To handle this, we use the notion of "deferred diagnostics", where we
-  /// attach a diagnostic to a FunctionDecl that's emitted iff it's codegen'ed.
-  ///
-  /// This class lets you emit either a regular diagnostic, a deferred
-  /// diagnostic, or no diagnostic at all, according to an argument you pass to
-  /// its constructor, thus simplifying the process of creating these "maybe
-  /// deferred" diagnostics.
+  /// A diagnostic builder that emits its diagnostic when destroyed.
   class SemaDiagnosticBuilder {
   public:
-    enum Kind {
-      /// Emit no diagnostics.
-      K_Nop,
-      /// Emit the diagnostic immediately (i.e., behave like Sema::Diag()).
-      K_Immediate,
-      /// Emit the diagnostic immediately, and, if it's a warning or error, also
-      /// emit a call stack showing how this function can be reached by an a
-      /// priori known-emitted function.
-      K_ImmediateWithCallStack,
-      /// Create a deferred diagnostic, which is emitted only if the function
-      /// it's attached to is codegen'ed.  Also emit a call stack as with
-      /// K_ImmediateWithCallStack.
-      K_Deferred
-    };
-
-    SemaDiagnosticBuilder(Kind K, SourceLocation Loc, unsigned DiagID,
-                          const FunctionDecl *Fn, Sema &S);
+    SemaDiagnosticBuilder(SourceLocation Loc, unsigned DiagID, Sema &S);
     SemaDiagnosticBuilder(SemaDiagnosticBuilder &&D);
     SemaDiagnosticBuilder(const SemaDiagnosticBuilder &) = default;
 
@@ -135,30 +106,19 @@ public:
     SemaDiagnosticBuilder &operator=(const SemaDiagnosticBuilder &) = delete;
     SemaDiagnosticBuilder &operator=(SemaDiagnosticBuilder &&) = delete;
 
-    ~SemaDiagnosticBuilder();
-
-    bool isImmediate() const { return ImmediateDiag.has_value(); }
-
-    /// Convertible to bool: True if we immediately emitted an error, false if
-    /// we didn't emit an error or we created a deferred error.
+    /// Convertible to bool: True if this builder still holds its diagnostic.
     ///
     /// Example usage:
     ///
-    ///   if (SemaDiagnosticBuilder(...) << foo << bar)
+    ///   if (Diag(...) << foo << bar)
     ///     return ExprError();
-    ///
-    /// But see DiagIfDeviceCode() and DiagIfHostCode() -- you probably
-    /// want to use these instead of creating a SemaDiagnosticBuilder yourself.
-    operator bool() const { return isImmediate(); }
+    operator bool() const { return ImmediateDiag.has_value(); }
 
     template <typename T>
     friend const SemaDiagnosticBuilder &
     operator<<(const SemaDiagnosticBuilder &Diag, const T &Value) {
       if (Diag.ImmediateDiag)
         *Diag.ImmediateDiag << Value;
-      else if (Diag.PartialDiagId)
-        Diag.getDeviceDeferredDiags()[Diag.Fn][*Diag.PartialDiagId].second
-            << Value;
       return Diag;
     }
 
@@ -170,8 +130,6 @@ public:
     const SemaDiagnosticBuilder &operator<<(T &&V) const {
       if (ImmediateDiag)
         *ImmediateDiag << std::move(V);
-      else if (PartialDiagId)
-        getDeviceDeferredDiags()[Fn][*PartialDiagId].second << std::move(V);
       return *this;
     }
 
@@ -192,23 +150,8 @@ public:
     operator DeclResult() const { return DeclResult(true); }
     operator MemInitResult() const { return MemInitResult(true); }
 
-    using DeferredDiagnosticsType =
-        llvm::DenseMap<CanonicalDeclPtr<const FunctionDecl>,
-                       std::vector<PartialDiagnosticAt>>;
-
   private:
-    Sema &S;
-    SourceLocation Loc;
-    unsigned DiagID;
-    const FunctionDecl *Fn;
-    bool ShowCallStack;
-
-    // Invariant: At most one of these Optionals has a value.
-    // FIXME: Switch these to a Variant once that exists.
     std::optional<ImmediateDiagBuilder> ImmediateDiag;
-    std::optional<unsigned> PartialDiagId;
-
-    DeferredDiagnosticsType &getDeviceDeferredDiags() const;
   };
 
   /// Emit a diagnostic.

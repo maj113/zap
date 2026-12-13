@@ -8461,7 +8461,7 @@ Sema::CheckTemplateDeclScope(Scope *S, TemplateParameterList *TemplateParams) {
       // C++ [temp.mem]p2:
       //   A local class shall not have member templates.
 
-      // Trace the outer context chain, bypassing nested records and OpenMP
+      // Trace the outer context chain, bypassing nested records and
       // captured regions, to determine if the class in defined inside a
       // function or method.
       const DeclContext *OutCtx = RD->getDeclContext();

@@ -34,7 +34,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/SmallVector.h"
 #include <optional>
@@ -1209,8 +1208,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   // unary-expression: '__datasizeof' '(' type-name ')'
   case tok::kw___datasizeof:
   case tok::kw_vec_step:   // unary-expression: AltiVec 'vec_step' expression
-  // unary-expression: '__builtin_omp_required_simd_align' '(' type-name ')'
-  case tok::kw___builtin_omp_required_simd_align:
   case tok::kw___builtin_vectorelements:
   case tok::kw__Countof:
     if (NotPrimaryExpression)
@@ -1687,74 +1684,35 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       BalancedDelimiterTracker T(*this, tok::l_square);
       T.consumeOpen();
       Loc = T.getOpenLocation();
-      ExprResult Length, Stride;
-      SourceLocation ColonLocFirst, ColonLocSecond;
       ExprVector ArgExprs;
       bool HasError = false;
       PreferredType.enterSubscript(Actions, Tok.getLocation(), LHS.get());
 
-      // We try to parse a list of indexes in all language mode first
-      // and, in we find 0 or one index, we try to parse an OpenMP array
-      // section. This allow us to support C++23 multi dimensional subscript and
-      // OpenMP sections in the same language mode.
-      if (!getLangOpts().OpenMP || Tok.isNot(tok::colon)) {
-        if (!getLangOpts().CPlusPlus23) {
-          ExprResult Idx;
-          if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace)) {
-            Diag(Tok, diag::compat_cxx11_generalized_initializer_lists);
-            Idx = ParseBraceInitializer();
-          } else {
-            Idx = ParseExpression(); // May be a comma expression
-          }
-          if (Idx.isInvalid()) {
-            HasError = true;
-          } else {
-            ArgExprs.push_back(Idx.get());
-          }
-        } else if (Tok.isNot(tok::r_square)) {
-          if (ParseExpressionList(ArgExprs)) {
-            HasError = true;
-          }
+      if (!getLangOpts().CPlusPlus23) {
+        ExprResult Idx;
+        if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace)) {
+          Diag(Tok, diag::compat_cxx11_generalized_initializer_lists);
+          Idx = ParseBraceInitializer();
+        } else {
+          Idx = ParseExpression(); // May be a comma expression
         }
-      }
-
-      if (ArgExprs.size() <= 1 && getLangOpts().OpenMP) {
-        ColonProtectionRAIIObject RAII(*this);
-        if (Tok.is(tok::colon)) {
-          // Consume ':'
-          ColonLocFirst = ConsumeToken();
-          if (Tok.isNot(tok::r_square) &&
-              (getLangOpts().OpenMP < 50 ||
-               ((Tok.isNot(tok::colon) && getLangOpts().OpenMP >= 50)))) {
-            Length = ParseExpression();
-          }
+        if (Idx.isInvalid()) {
+          HasError = true;
+        } else {
+          ArgExprs.push_back(Idx.get());
         }
-        if (getLangOpts().OpenMP >= 50 &&
-            (OMPClauseKind == llvm::omp::Clause::OMPC_to ||
-             OMPClauseKind == llvm::omp::Clause::OMPC_from) &&
-            Tok.is(tok::colon)) {
-          // Consume ':'
-          ColonLocSecond = ConsumeToken();
-          if (Tok.isNot(tok::r_square)) {
-            Stride = ParseExpression();
-          }
+      } else if (Tok.isNot(tok::r_square)) {
+        if (ParseExpressionList(ArgExprs)) {
+          HasError = true;
         }
       }
 
       SourceLocation RLoc = Tok.getLocation();
-      if (!LHS.isInvalid() && !HasError && !Length.isInvalid() &&
-          !Stride.isInvalid() && Tok.is(tok::r_square)) {
-        if (ColonLocFirst.isValid() || ColonLocSecond.isValid()) {
-          LHS = Actions.OpenMP().ActOnOMPArraySectionExpr(
-              LHS.get(), Loc, ArgExprs.empty() ? nullptr : ArgExprs[0],
-              ColonLocFirst, ColonLocSecond, Length.get(), Stride.get(), RLoc);
-        } else {
-          LHS = Actions.ActOnArraySubscriptExpr(getCurScope(), LHS.get(), Loc,
-                                                ArgExprs, RLoc);
-        }
-      } else {
+      if (!LHS.isInvalid() && !HasError && Tok.is(tok::r_square))
+        LHS = Actions.ActOnArraySubscriptExpr(getCurScope(), LHS.get(), Loc,
+                                              ArgExprs, RLoc);
+      else
         LHS = ExprError();
-      }
 
       // Match the ']'.
       T.consumeClose();
@@ -1980,7 +1938,6 @@ Parser::ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
   assert(OpTok.isOneOf(tok::kw_typeof, tok::kw_typeof_unqual, tok::kw_sizeof,
                        tok::kw___datasizeof, tok::kw___alignof, tok::kw_alignof,
                        tok::kw__Alignof, tok::kw_vec_step,
-                       tok::kw___builtin_omp_required_simd_align,
                        tok::kw___builtin_vectorelements, tok::kw__Countof) &&
          "Not a typeof/sizeof/alignof/vec_step expression!");
 
@@ -2089,7 +2046,6 @@ Parser::ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
 ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
   assert(Tok.isOneOf(tok::kw_sizeof, tok::kw___datasizeof, tok::kw___alignof,
                      tok::kw_alignof, tok::kw__Alignof, tok::kw_vec_step,
-                     tok::kw___builtin_omp_required_simd_align,
                      tok::kw___builtin_vectorelements, tok::kw__Countof) &&
          "Not a sizeof/alignof/vec_step expression!");
   Token OpTok = Tok;
@@ -2173,9 +2129,6 @@ ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
     break;
   case tok::kw_vec_step:
     ExprKind = UETT_VecStep;
-    break;
-  case tok::kw___builtin_omp_required_simd_align:
-    ExprKind = UETT_OpenMPRequiredSimdAlign;
     break;
   case tok::kw___datasizeof:
     ExprKind = UETT_DataSizeOf;
@@ -2469,33 +2422,6 @@ ExprResult Parser::ParseBuiltinPrimaryExpression() {
   return ParsePostfixExpressionSuffix(Res.get());
 }
 
-bool Parser::tryParseOpenMPArrayShapingCastPart() {
-  assert(Tok.is(tok::l_square) && "Expected open bracket");
-  bool ErrorFound = true;
-  TentativeParsingAction TPA(*this);
-  do {
-    if (Tok.isNot(tok::l_square))
-      break;
-    // Consume '['
-    ConsumeBracket();
-    // Skip inner expression.
-    while (!SkipUntil(tok::r_square, tok::annot_pragma_openmp_end,
-                      StopAtSemi | StopBeforeMatch))
-      ;
-    if (Tok.isNot(tok::r_square))
-      break;
-    // Consume ']'
-    ConsumeBracket();
-    // Found ')' - done.
-    if (Tok.is(tok::r_paren)) {
-      ErrorFound = false;
-      break;
-    }
-  } while (Tok.isNot(tok::annot_pragma_openmp_end));
-  TPA.Revert();
-  return !ErrorFound;
-}
-
 ExprResult
 Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
                              ParenExprKind ParenBehavior,
@@ -2738,37 +2664,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
       Result = Actions.ActOnParenListExpr(OpenLoc, Tok.getLocation(),
                                           ArgExprs);
     }
-  } else if (getLangOpts().OpenMP >= 50 && OpenMPDirectiveParsing &&
-             ExprType == ParenParseOption::CastExpr && Tok.is(tok::l_square) &&
-             tryParseOpenMPArrayShapingCastPart()) {
-    bool ErrorFound = false;
-    SmallVector<Expr *, 4> OMPDimensions;
-    SmallVector<SourceRange, 4> OMPBracketsRanges;
-    do {
-      BalancedDelimiterTracker TS(*this, tok::l_square);
-      TS.consumeOpen();
-      ExprResult NumElements = ParseExpression();
-      if (!NumElements.isUsable()) {
-        ErrorFound = true;
-        while (!SkipUntil(tok::r_square, tok::r_paren,
-                          StopAtSemi | StopBeforeMatch))
-          ;
-      }
-      TS.consumeClose();
-      OMPDimensions.push_back(NumElements.get());
-      OMPBracketsRanges.push_back(TS.getRange());
-    } while (Tok.isNot(tok::r_paren));
-    // Match the ')'.
-    T.consumeClose();
-    RParenLoc = T.getCloseLocation();
-    Result = ParseAssignmentExpression();
-    if (ErrorFound) {
-      Result = ExprError();
-    } else if (!Result.isInvalid()) {
-      Result = Actions.OpenMP().ActOnOMPArrayShapingExpr(
-          Result.get(), OpenLoc, RParenLoc, OMPDimensions, OMPBracketsRanges);
-    }
-    return Result;
   } else {
     InMessageExpressionRAIIObject InMessage(*this, false);
 

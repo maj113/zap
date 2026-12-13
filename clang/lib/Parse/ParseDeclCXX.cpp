@@ -1919,8 +1919,7 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
       Tok.isOneOf(tok::comma, tok::ellipsis))
     TUK = TagUseKind::Friend;
   else if (isDefiningTypeSpecifierContext(DSC, getLangOpts().CPlusPlus) ==
-               AllowDefiningTypeSpec::No ||
-           (getLangOpts().OpenMP && OpenMPDirectiveParsing))
+               AllowDefiningTypeSpec::No)
     TUK = TagUseKind::Reference;
   else if (Tok.is(tok::l_brace) ||
            (DSC != DeclSpecContext::DSC_association &&
@@ -2814,12 +2813,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclaration(
   // Optional C++11 attribute-specifier
   MaybeParseCXX11Attributes(DeclAttrs);
 
-  // The next token may be an OpenMP pragma annotation token. That would
-  // normally be handled from ParseCXXClassMemberDeclarationWithPragmas, but in
-  // this case, it came from an *attribute* rather than a pragma. Handle it now.
-  if (Tok.is(tok::annot_attr_openmp))
-    return ParseOpenMPDeclarativeDirectiveWithExtDecl(AS, DeclAttrs);
-
   if (Tok.is(tok::kw_using)) {
     // Eat 'using'.
     SourceLocation UsingLoc = ConsumeToken();
@@ -3522,11 +3515,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclarationWithPragmas(
     return nullptr;
   }
 
-  case tok::annot_attr_openmp:
-  case tok::annot_pragma_openmp:
-    return ParseOpenMPDeclarativeDirectiveWithExtDecl(
-        AS, AccessAttrs, /*Delayed=*/true, TagType, TagDecl);
-
   default:
     if (tok::isPragmaAnnotation(Tok.getKind())) {
       Diag(Tok.getLocation(), diag::err_pragma_misplaced_in_decl)
@@ -3756,7 +3744,6 @@ void Parser::ParseCXXMemberSpecification(SourceLocation RecordLoc,
     // delayed attributes.
 
     SourceLocation SavedPrevTokLocation = PrevTokLocation;
-    ParseLexedPragmas(getCurrentClass());
     ParseLexedAttributes(getCurrentClass());
     ParseLexedMethodDeclarations(getCurrentClass());
 
@@ -4343,66 +4330,6 @@ IdentifierInfo *Parser::TryParseCXX11AttributeIdentifier(
   }
 }
 
-void Parser::ParseOpenMPAttributeArgs(const IdentifierInfo *AttrName,
-                                      CachedTokens &OpenMPTokens) {
-  // Both 'sequence' and 'directive' attributes require arguments, so parse the
-  // open paren for the argument list.
-  BalancedDelimiterTracker T(*this, tok::l_paren);
-  if (T.consumeOpen()) {
-    Diag(Tok, diag::err_expected) << tok::l_paren;
-    return;
-  }
-
-  if (AttrName->isStr("directive")) {
-    // If the attribute is named `directive`, we can consume its argument list
-    // and push the tokens from it into the cached token stream for a new OpenMP
-    // pragma directive.
-    Token OMPBeginTok =
-        Token::createAnnotation(tok::annot_attr_openmp, Tok.getLocation());
-    OpenMPTokens.push_back(OMPBeginTok);
-
-    ConsumeAndStoreUntil(tok::r_paren, OpenMPTokens, /*StopAtSemi=*/false,
-                         /*ConsumeFinalToken*/ false);
-    Token OMPEndTok = Token::createAnnotation(tok::annot_pragma_openmp_end,
-                                              Tok.getLocation());
-    OpenMPTokens.push_back(OMPEndTok);
-  } else {
-    assert(AttrName->isStr("sequence") &&
-           "Expected either 'directive' or 'sequence'");
-    // If the attribute is named 'sequence', its argument is a list of one or
-    // more OpenMP attributes (either 'omp::directive' or 'omp::sequence',
-    // where the 'omp::' is optional).
-    do {
-      // We expect to see one of the following:
-      //  * An identifier (omp) for the attribute namespace followed by ::
-      //  * An identifier (directive) or an identifier (sequence).
-      SourceLocation IdentLoc;
-      const IdentifierInfo *Ident = TryParseCXX11AttributeIdentifier(IdentLoc);
-
-      // If there is an identifier and it is 'omp', a double colon is required
-      // followed by the actual identifier we're after.
-      if (Ident && Ident->isStr("omp") && !ExpectAndConsume(tok::coloncolon))
-        Ident = TryParseCXX11AttributeIdentifier(IdentLoc);
-
-      // If we failed to find an identifier (scoped or otherwise), or we found
-      // an unexpected identifier, diagnose.
-      if (!Ident || (!Ident->isStr("directive") && !Ident->isStr("sequence"))) {
-        Diag(Tok.getLocation(), diag::err_expected_sequence_or_directive);
-        SkipUntil(tok::r_paren, StopBeforeMatch);
-        continue;
-      }
-      // We read an identifier. If the identifier is one of the ones we
-      // expected, we can recurse to parse the args.
-      ParseOpenMPAttributeArgs(Ident, OpenMPTokens);
-
-      // There may be a comma to signal that we expect another directive in the
-      // sequence.
-    } while (TryConsumeToken(tok::comma));
-  }
-  // Parse the closing paren for the argument list.
-  T.consumeClose();
-}
-
 static bool IsBuiltInOrStandardCXX11Attribute(IdentifierInfo *AttrName,
                                               IdentifierInfo *ScopeName) {
   switch (
@@ -4479,7 +4406,7 @@ bool Parser::ParseCXXAssumeAttributeArg(
 bool Parser::ParseCXX11AttributeArgs(
     IdentifierInfo *AttrName, SourceLocation AttrNameLoc,
     ParsedAttributes &Attrs, SourceLocation *EndLoc, IdentifierInfo *ScopeName,
-    SourceLocation ScopeLoc, CachedTokens &OpenMPTokens) {
+    SourceLocation ScopeLoc) {
   assert(Tok.is(tok::l_paren) && "Not a C++11 attribute argument list");
   SourceLocation LParenLoc = Tok.getLocation();
   const LangOptions &LO = getLangOpts();
@@ -4534,20 +4461,6 @@ bool Parser::ParseCXX11AttributeArgs(
     return true;
   }
 
-  // [[omp::directive]] and [[omp::sequence]] need special handling.
-  if (ScopeName && ScopeName->isStr("omp") &&
-      (AttrName->isStr("directive") || AttrName->isStr("sequence"))) {
-    Diag(AttrNameLoc, getLangOpts().OpenMP >= 51
-                          ? diag::warn_omp51_compat_attributes
-                          : diag::ext_omp_attributes);
-
-    ParseOpenMPAttributeArgs(AttrName, OpenMPTokens);
-
-    // We claim that an attribute was parsed and added so that one is not
-    // created for us by the caller.
-    return true;
-  }
-
   unsigned NumArgs;
   // Some Clang-scoped attributes have some special parsing behavior.
   if (ScopeName && (ScopeName->isStr("clang") || ScopeName->isStr("_Clang")))
@@ -4597,9 +4510,8 @@ bool Parser::ParseCXX11AttributeArgs(
   return true;
 }
 
-void Parser::ParseCXX11AttributeSpecifierInternal(ParsedAttributes &Attrs,
-                                                  CachedTokens &OpenMPTokens,
-                                                  SourceLocation *EndLoc) {
+void Parser::ParseCXX11AttributeSpecifier(ParsedAttributes &Attrs,
+                                          SourceLocation *EndLoc) {
   if (Tok.is(tok::kw_alignas)) {
     // alignas is a valid token in C23 but it is not an attribute, it's a type-
     // specifier-qualifier, which means it has different parsing behavior. We
@@ -4710,7 +4622,7 @@ void Parser::ParseCXX11AttributeSpecifierInternal(ParsedAttributes &Attrs,
     // Parse attribute arguments
     if (Tok.is(tok::l_paren))
       AttrParsed = ParseCXX11AttributeArgs(AttrName, AttrLoc, Attrs, EndLoc,
-                                           ScopeName, ScopeLoc, OpenMPTokens);
+                                           ScopeName, ScopeLoc);
 
     if (!AttrParsed) {
       Attrs.addNew(AttrName,
@@ -4914,13 +4826,9 @@ void Parser::ParseMicrosoftAttributes(ParsedAttributes &Attrs) {
         // For MSVC compat, we silently ignore unknown Microsoft attributes.
         if (AttrKind != ParsedAttr::UnknownAttribute) {
           bool AttrParsed = false;
-          if (Tok.is(tok::l_paren)) {
-            CachedTokens OpenMPTokens;
-            AttrParsed =
-                ParseCXX11AttributeArgs(II, NameLoc, Attrs, &EndLoc, nullptr,
-                                        SourceLocation(), OpenMPTokens);
-            ReplayOpenMPAttributeTokens(OpenMPTokens);
-          }
+          if (Tok.is(tok::l_paren))
+            AttrParsed = ParseCXX11AttributeArgs(II, NameLoc, Attrs, &EndLoc,
+                                                 nullptr, SourceLocation());
           if (!AttrParsed) {
             Attrs.addNew(II, NameLoc, AttributeScopeInfo(), nullptr, 0,
                          ParsedAttr::Form::Microsoft());

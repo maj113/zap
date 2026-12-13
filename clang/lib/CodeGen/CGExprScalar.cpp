@@ -14,7 +14,6 @@
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
-#include "CGOpenMPRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -3044,30 +3043,10 @@ llvm::Value *ScalarExprEmitter::EmitIncDecConsiderOverflowBehavior(
   llvm_unreachable("Unknown OverflowBehaviorKind");
 }
 
-namespace {
-/// Handles check and update for lastprivate conditional variables.
-class OMPLastprivateConditionalUpdateRAII {
-private:
-  CodeGenFunction &CGF;
-  const UnaryOperator *E;
-
-public:
-  OMPLastprivateConditionalUpdateRAII(CodeGenFunction &CGF,
-                                      const UnaryOperator *E)
-      : CGF(CGF), E(E) {}
-  ~OMPLastprivateConditionalUpdateRAII() {
-    if (CGF.getLangOpts().OpenMP)
-      CGF.CGM.getOpenMPRuntime().checkAndEmitLastprivateConditional(
-          CGF, E->getSubExpr());
-  }
-};
-} // namespace
-
 llvm::Value *
 ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
                                            bool isInc, bool isPre) {
   ApplyAtomGroup Grp(CGF.getDebugInfo());
-  OMPLastprivateConditionalUpdateRAII OMPRegion(CGF, E);
   QualType type = E->getSubExpr()->getType();
   llvm::PHINode *atomicPHI = nullptr;
   llvm::Value *value;
@@ -3613,13 +3592,6 @@ ScalarExprEmitter::VisitUnaryExprOrTypeTraitExpr(
         return VlaSize.NumElts;
       }
     }
-  } else if (E->getKind() == UETT_OpenMPRequiredSimdAlign) {
-    auto Alignment =
-        CGF.getContext()
-            .toCharUnitsFromBits(CGF.getContext().getOpenMPDefaultSimdAlign(
-                E->getTypeOfArgument()->getPointeeType()))
-            .getQuantity();
-    return llvm::ConstantInt::get(CGF.SizeTy, Alignment);
   } else if (E->getKind() == UETT_VectorElements) {
     auto *VecTy = cast<llvm::VectorType>(ConvertType(E->getTypeOfArgument()));
     return Builder.CreateElementCount(CGF.SizeTy, VecTy->getElementCount());
@@ -3984,9 +3956,6 @@ LValue ScalarExprEmitter::EmitCompoundAssignLValue(
   } else
     CGF.EmitStoreThroughLValue(RValue::get(Result), LHSLV);
 
-  if (CGF.getLangOpts().OpenMP)
-    CGF.CGM.getOpenMPRuntime().checkAndEmitLastprivateConditional(CGF,
-                                                                  E->getLHS());
   return LHSLV;
 }
 
@@ -5107,12 +5076,6 @@ Value *ScalarExprEmitter::VisitBinAssign(const BinaryOperator *E) {
       CGF.EmitStoreThroughLValue(RValue::get(RHS), LHS);
     }
   }
-  // OpenMP: Handle lastprivate(condition:) in scalar assignment
-  if (CGF.getLangOpts().OpenMP) {
-    CGF.CGM.getOpenMPRuntime().checkAndEmitLastprivateConditional(CGF,
-                                                                  E->getLHS());
-  }
-
   // If the result is clearly ignored, return now.
   if (Ignore)
     return nullptr;
@@ -5790,18 +5753,9 @@ EmitGEPOffsetInBytes(Value *BasePtr, llvm::Type *ElemTy,
   return {TotalOffset, OffsetOverflows};
 }
 
-// OpenMP section maps pass `section - host_offset`. A GEP of an array-of-arrays
-// from that pointer is not inbounds of the allocation.
-static llvm::GEPNoWrapFlags
-inBoundsGEPFlags(const CodeGenFunction &CGF, const llvm::Value *Ptr,
-                 llvm::Type *SrcTy, bool SignedIndices, bool IsSubtraction) {
-  llvm::GEPNoWrapFlags NW;
-  bool SectionGEP = CGF.getLangOpts().OpenMPIsTargetDevice &&
-                    SrcTy->isArrayTy() &&
-                    SrcTy->getArrayElementType()->isArrayTy() &&
-                    !isa<llvm::AllocaInst>(llvm::getUnderlyingObject(Ptr));
-  if (!SectionGEP)
-    NW = llvm::GEPNoWrapFlags::inBounds();
+static llvm::GEPNoWrapFlags inBoundsGEPFlags(bool SignedIndices,
+                                              bool IsSubtraction) {
+  llvm::GEPNoWrapFlags NW = llvm::GEPNoWrapFlags::inBounds();
   if (!SignedIndices && !IsSubtraction)
     NW |= llvm::GEPNoWrapFlags::noUnsignedWrap();
   return NW;
@@ -5815,7 +5769,7 @@ CodeGenFunction::EmitCheckedInBoundsGEP(llvm::Type *ElemTy, Value *Ptr,
   llvm::Type *PtrTy = Ptr->getType();
 
   llvm::GEPNoWrapFlags NWFlags =
-      inBoundsGEPFlags(*this, Ptr, ElemTy, SignedIndices, IsSubtraction);
+      inBoundsGEPFlags(SignedIndices, IsSubtraction);
 
   Value *GEPVal = Builder.CreateGEP(ElemTy, Ptr, IdxList, Name, NWFlags);
 
@@ -5927,8 +5881,7 @@ Address CodeGenFunction::EmitCheckedInBoundsGEP(
     const Twine &Name) {
   if (!SanOpts.has(SanitizerKind::PointerOverflow)) {
     llvm::GEPNoWrapFlags NWFlags =
-        inBoundsGEPFlags(*this, Addr.getBasePointer(), Addr.getElementType(),
-                         SignedIndices, IsSubtraction);
+        inBoundsGEPFlags(SignedIndices, IsSubtraction);
     return Builder.CreateGEP(Addr, IdxList, elementType, Align, Name, NWFlags);
   }
 

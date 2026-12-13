@@ -107,17 +107,6 @@ public:
     /// This is the scope for a function-level C++ try or catch scope.
     FnTryCatchScope = 0x4000,
 
-    /// This is the scope of OpenMP executable directive.
-    OpenMPDirectiveScope = 0x8000,
-
-    /// This is the scope of some OpenMP loop directive.
-    OpenMPLoopDirectiveScope = 0x10000,
-
-    /// This is the scope of some OpenMP simd directive.
-    /// For example, it is used for 'omp simd', 'omp for simd'.
-    /// This flag is propagated to children scopes.
-    OpenMPSimdDirectiveScope = 0x20000,
-
     /// This scope corresponds to an enum.
     EnumScope = 0x40000,
 
@@ -143,9 +132,6 @@ public:
     /// This is the scope of a C++26 expansion statement.
     ExpansionStmtScope = 0x2000000,
 
-    /// This is a scope of some OpenMP directive with
-    /// order clause which specifies concurrent
-    OpenMPOrderClauseScope = 0x4000000,
     /// This is the scope for a lambda, after the lambda introducer.
     /// Lambdas need two FunctionPrototypeScope scopes (because there is a
     /// template scope in between), the outer scope does not increase the
@@ -499,41 +485,6 @@ public:
     // just check BreakScope and not SwitchScope.
     return (getFlags() & Scope::BreakScope) &&
            !(getFlags() & Scope::SwitchScope);
-  }
-
-  /// Determines whether this scope is the OpenMP directive scope
-  bool isOpenMPDirectiveScope() const {
-    return (getFlags() & Scope::OpenMPDirectiveScope);
-  }
-
-  /// Determine whether this scope is some OpenMP loop directive scope
-  /// (for example, 'omp for', 'omp simd').
-  bool isOpenMPLoopDirectiveScope() const {
-    if (getFlags() & Scope::OpenMPLoopDirectiveScope) {
-      assert(isOpenMPDirectiveScope() &&
-             "OpenMP loop directive scope is not a directive scope");
-      return true;
-    }
-    return false;
-  }
-
-  /// Determine whether this scope is (or is nested into) some OpenMP
-  /// loop simd directive scope (for example, 'omp simd', 'omp for simd').
-  bool isOpenMPSimdDirectiveScope() const {
-    return getFlags() & Scope::OpenMPSimdDirectiveScope;
-  }
-
-  /// Determine whether this scope is a loop having OpenMP loop
-  /// directive attached.
-  bool isOpenMPLoopScope() const {
-    const Scope *P = getParent();
-    return P && P->isOpenMPLoopDirectiveScope();
-  }
-
-  /// Determine whether this scope is some OpenMP directive with
-  /// order clause which specifies concurrent scope.
-  bool isOpenMPOrderClauseScope() const {
-    return getFlags() & Scope::OpenMPOrderClauseScope;
   }
 
   /// Determine whether this scope is a while/do/for statement, which can have

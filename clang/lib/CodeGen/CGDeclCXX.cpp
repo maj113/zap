@@ -13,7 +13,6 @@
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
-#include "CGOpenMPRuntime.h"
 #include "CodeGenFunction.h"
 #include "TargetInfo.h"
 #include "clang/AST/Attr.h"
@@ -191,12 +190,6 @@ void CodeGenFunction::EmitCXXGlobalVarDeclInit(const VarDecl &D,
       DeclPtr, GV->getValueType(), getContext().getDeclAlign(&D));
 
   if (!T->isReferenceType()) {
-    if (getLangOpts().OpenMP && !getLangOpts().OpenMPSimd &&
-        D.hasAttr<OMPThreadPrivateDeclAttr>()) {
-      (void)CGM.getOpenMPRuntime().emitThreadPrivateVarDefinition(
-          &D, DeclAddr, D.getAttr<OMPThreadPrivateDeclAttr>()->getLocation(),
-          PerformInit, this);
-    }
     bool NeedsDtor =
         D.needsDestruction(getContext()) == QualType::DK_cxx_destructor;
     if (PerformInit)
@@ -315,16 +308,6 @@ void CodeGenFunction::registerGlobalDtorWithAtExit(const VarDecl &VD,
   // Create a function which calls the destructor.
   llvm::Constant *dtorStub = createAtExitStub(VD, dtor, addr);
   registerGlobalDtorWithAtExit(dtorStub);
-}
-
-/// Register a global destructor using the LLVM 'llvm.global_dtors' global.
-void CodeGenFunction::registerGlobalDtorWithLLVM(const VarDecl &VD,
-                                                 llvm::FunctionCallee Dtor,
-                                                 llvm::Constant *Addr) {
-  // Create a function which calls the destructor.
-  llvm::Function *dtorStub =
-      cast<llvm::Function>(createAtExitStub(VD, Dtor, Addr));
-  CGM.AddGlobalDtor(dtorStub);
 }
 
 void CodeGenFunction::registerGlobalDtorWithAtExit(llvm::Constant *dtorStub) {

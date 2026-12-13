@@ -2913,61 +2913,6 @@ void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
 
   // Not generating '-mrtd', it's just an alias for '-fdefault-calling-conv='.
 
-  // OpenMP was requested via '-fopenmp', not implied by '-fopenmp-simd' or
-  // '-fopenmp-targets='.
-  if (Opts.OpenMP && !Opts.OpenMPSimd) {
-    GenerateArg(Consumer, OPT_fopenmp);
-
-    if (Opts.OpenMP != 51)
-      GenerateArg(Consumer, OPT_fopenmp_version_EQ, Twine(Opts.OpenMP));
-
-    if (!Opts.OpenMPUseTLS)
-      GenerateArg(Consumer, OPT_fnoopenmp_use_tls);
-
-    if (Opts.OpenMPIsTargetDevice)
-      GenerateArg(Consumer, OPT_fopenmp_is_target_device);
-
-    if (Opts.OpenMPIRBuilder)
-      GenerateArg(Consumer, OPT_fopenmp_enable_irbuilder);
-  }
-
-  if (Opts.OpenMPSimd) {
-    GenerateArg(Consumer, OPT_fopenmp_simd);
-
-    if (Opts.OpenMP != 51)
-      GenerateArg(Consumer, OPT_fopenmp_version_EQ, Twine(Opts.OpenMP));
-  }
-
-  if (Opts.OpenMPThreadSubscription)
-    GenerateArg(Consumer, OPT_fopenmp_assume_threads_oversubscription);
-
-  if (Opts.OpenMPTeamSubscription)
-    GenerateArg(Consumer, OPT_fopenmp_assume_teams_oversubscription);
-
-  if (Opts.OpenMPTargetDebug != 0)
-    GenerateArg(Consumer, OPT_fopenmp_target_debug_EQ,
-                Twine(Opts.OpenMPTargetDebug));
-
-  if (Opts.OpenMPCUDANumSMs != 0)
-    GenerateArg(Consumer, OPT_fopenmp_cuda_number_of_sm_EQ,
-                Twine(Opts.OpenMPCUDANumSMs));
-
-  if (Opts.OpenMPCUDABlocksPerSM != 0)
-    GenerateArg(Consumer, OPT_fopenmp_cuda_blocks_per_sm_EQ,
-                Twine(Opts.OpenMPCUDABlocksPerSM));
-
-  if (!Opts.OMPTargetTriples.empty()) {
-    std::string Targets;
-    llvm::raw_string_ostream OS(Targets);
-    llvm::interleave(
-        Opts.OMPTargetTriples, OS,
-        [&OS](const llvm::Triple &T) { OS << T.str(); }, ",");
-    GenerateArg(Consumer, OPT_offload_targets_EQ, Targets);
-  }
-
-  if (Opts.OpenMPCUDAMode)
-    GenerateArg(Consumer, OPT_fopenmp_cuda_mode);
-
   // The arguments used to set Optimize, OptimizeSize and NoInlineDefine are
   // generated from CodeGenOptions.
 
@@ -3261,10 +3206,8 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   Opts.Blocks = Args.hasArg(OPT_fblocks);
 
-  bool HasConvergentOperations = Opts.isTargetDevice();
-  Opts.ConvergentFunctions =
-      Args.hasFlag(OPT_fconvergent_functions, OPT_fno_convergent_functions,
-                   HasConvergentOperations);
+  Opts.ConvergentFunctions = Args.hasFlag(
+      OPT_fconvergent_functions, OPT_fno_convergent_functions, false);
 
   Opts.NoBuiltin = Args.hasArg(OPT_fno_builtin) || Opts.Freestanding;
   if (!Opts.NoBuiltin)
@@ -3297,77 +3240,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
       }
     }
   }
-
-  // Check if -fopenmp is specified and set default version to 5.1.
-  Opts.OpenMP = Args.hasArg(OPT_fopenmp) ? 51 : 0;
-  // Check if -fopenmp-simd is specified.
-  bool IsSimdSpecified =
-      Args.hasFlag(options::OPT_fopenmp_simd, options::OPT_fno_openmp_simd,
-                   /*Default=*/false);
-  Opts.OpenMPSimd = !Opts.OpenMP && IsSimdSpecified;
-  Opts.OpenMPUseTLS =
-      Opts.OpenMP && !Args.hasArg(options::OPT_fnoopenmp_use_tls);
-  Opts.OpenMPIsTargetDevice =
-      Opts.OpenMP && Args.hasArg(options::OPT_fopenmp_is_target_device);
-  Opts.OpenMPIRBuilder =
-      Opts.OpenMP && Args.hasArg(options::OPT_fopenmp_enable_irbuilder);
-  bool IsTargetSpecified =
-      Opts.OpenMPIsTargetDevice || Args.hasArg(options::OPT_offload_targets_EQ);
-
-  if (Opts.OpenMP || Opts.OpenMPSimd) {
-    if (int Version = getLastArgIntValue(
-            Args, OPT_fopenmp_version_EQ,
-            (IsSimdSpecified || IsTargetSpecified) ? 51 : Opts.OpenMP, Diags))
-      Opts.OpenMP = Version;
-  }
-
-  // Set the value of the debugging flag used in the new offloading device RTL.
-  // Set either by a specific value or to a default if not specified.
-  if (Opts.OpenMPIsTargetDevice && (Args.hasArg(OPT_fopenmp_target_debug) ||
-                                    Args.hasArg(OPT_fopenmp_target_debug_EQ))) {
-    Opts.OpenMPTargetDebug = getLastArgIntValue(
-        Args, OPT_fopenmp_target_debug_EQ, Opts.OpenMPTargetDebug, Diags);
-    if (!Opts.OpenMPTargetDebug && Args.hasArg(OPT_fopenmp_target_debug))
-      Opts.OpenMPTargetDebug = 1;
-  }
-
-  if (Opts.OpenMPIsTargetDevice) {
-    if (Args.hasArg(OPT_fopenmp_assume_teams_oversubscription))
-      Opts.OpenMPTeamSubscription = true;
-    if (Args.hasArg(OPT_fopenmp_assume_threads_oversubscription))
-      Opts.OpenMPThreadSubscription = true;
-  }
-
-  // Get the OpenMP target triples if any.
-  if (Arg *A = Args.getLastArg(options::OPT_offload_targets_EQ)) {
-    enum ArchPtrSize { Arch16Bit, Arch32Bit, Arch64Bit };
-    auto getArchPtrSize = [](const llvm::Triple &T) {
-      if (T.isArch16Bit())
-        return Arch16Bit;
-      if (T.isArch32Bit())
-        return Arch32Bit;
-      assert(T.isArch64Bit() && "Expected 64-bit architecture");
-      return Arch64Bit;
-    };
-
-    for (unsigned i = 0; i < A->getNumValues(); ++i) {
-      llvm::Triple TT(A->getValue(i));
-
-      if (TT.getArch() == llvm::Triple::UnknownArch ||
-          !(TT.getArch() == llvm::Triple::aarch64 ||
-            TT.getArch() == llvm::Triple::x86 ||
-            TT.getArch() == llvm::Triple::x86_64))
-        Diags.Report(diag::err_drv_invalid_omp_target) << A->getValue(i);
-      else if (getArchPtrSize(T) != getArchPtrSize(TT))
-        Diags.Report(diag::err_drv_incompatible_omp_arch)
-            << A->getValue(i) << T.str();
-      else
-        Opts.OMPTargetTriples.push_back(TT);
-    }
-  }
-
-  // CUDA mode for OpenMP only applies to NVPTX/AMDGCN targets.
-  Opts.OpenMPCUDAMode = false;
 
   if (Arg *A = Args.getLastArg(OPT_ffp_contract)) {
     StringRef Val = A->getValue();
@@ -3943,10 +3815,6 @@ bool CompilerInvocation::CreateFromArgsImpl(
       Res.getCodeGenOpts().MisExpect = true;
     }
   }
-
-  // Set the triple of the host for OpenMP device compile.
-  if (LangOpts.OpenMPIsTargetDevice)
-    Res.getTargetOpts().HostTriple = Res.getFrontendOpts().AuxTriple;
 
   ParseCodeGenArgs(Res.getCodeGenOpts(), Args, DashX, Diags, T,
                    Res.getFrontendOpts().OutputFile, LangOpts);

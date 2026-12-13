@@ -38,8 +38,6 @@ operator<<(const SemaBase::SemaDiagnosticBuilder &Diag,
            const PartialDiagnostic &PD) {
   if (Diag.ImmediateDiag)
     PD.Emit(*Diag.ImmediateDiag);
-  else if (Diag.PartialDiagId)
-    Diag.S.DeviceDeferredDiags[Diag.Fn][*Diag.PartialDiagId].second = PD;
   return Diag;
 }
 
@@ -47,20 +45,25 @@ void SemaBase::SemaDiagnosticBuilder::AddFixItHint(
     const FixItHint &Hint) const {
   if (ImmediateDiag)
     ImmediateDiag->AddFixItHint(Hint);
-  else if (PartialDiagId)
-    S.DeviceDeferredDiags[Fn][*PartialDiagId].second.AddFixItHint(Hint);
 }
 
-llvm::DenseMap<CanonicalDeclPtr<const FunctionDecl>,
-               std::vector<PartialDiagnosticAt>> &
-SemaBase::SemaDiagnosticBuilder::getDeviceDeferredDiags() const {
-  return S.DeviceDeferredDiags;
+SemaBase::SemaDiagnosticBuilder::SemaDiagnosticBuilder(SourceLocation Loc,
+                                                       unsigned DiagID,
+                                                       Sema &S) {
+  ImmediateDiag.emplace(
+      ImmediateDiagBuilder(S.Diags.Report(Loc, DiagID), S, DiagID));
+}
+
+SemaBase::SemaDiagnosticBuilder::SemaDiagnosticBuilder(
+    SemaDiagnosticBuilder &&D)
+    : ImmediateDiag(D.ImmediateDiag) {
+  // Clean the previous diagnostic.
+  D.ImmediateDiag.reset();
 }
 
 Sema::SemaDiagnosticBuilder SemaBase::Diag(SourceLocation Loc,
                                            unsigned DiagID) {
-  return SemaDiagnosticBuilder(SemaDiagnosticBuilder::K_Immediate, Loc, DiagID,
-                               SemaRef.getCurFunctionDecl(), SemaRef);
+  return SemaDiagnosticBuilder(Loc, DiagID, SemaRef);
 }
 
 Sema::SemaDiagnosticBuilder SemaBase::Diag(SourceLocation Loc,
