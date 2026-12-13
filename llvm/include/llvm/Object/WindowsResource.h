@@ -40,6 +40,7 @@
 #include "llvm/Support/Error.h"
 
 #include <map>
+#include <vector>
 
 namespace llvm {
 

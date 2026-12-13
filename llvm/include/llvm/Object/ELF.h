@@ -27,9 +27,11 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace llvm {
 namespace object {

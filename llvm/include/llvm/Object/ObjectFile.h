@@ -28,7 +28,9 @@
 #include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <vector>
 
 namespace llvm {
 

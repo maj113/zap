@@ -19,6 +19,7 @@
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/UniqueBBID.h"
+#include <vector>
 
 namespace llvm {
 namespace object {
