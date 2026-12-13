@@ -13,7 +13,6 @@
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CodeGenFunction.h"
 #include "ConstantEmitter.h"
 #include "TargetInfo.h"
@@ -66,10 +65,7 @@ llvm::FunctionCallee CodeGenModule::getTerminateFn() {
       name = "__std_terminate";
     else
       name = "?terminate@@YAXXZ";
-  } else if (getLangOpts().ObjC &&
-             getLangOpts().ObjCRuntime.hasTerminate())
-    name = "objc_terminate";
-  else
+  } else
     name = "abort";
   return CreateRuntimeFunction(FTy, name);
 }
@@ -138,105 +134,6 @@ void CodeGenFunction::activateMSVCXXEH4Noexcept() {
     CurFn->setPersonalityFn(getOpaquePersonalityFn(CGM, Personality));
   }
   CurFn->addFnAttr(llvm::MSVCXXEH4NoexceptAttr);
-}
-
-/// Check whether a landingpad instruction only uses C++ features.
-static bool LandingPadHasOnlyCXXUses(llvm::LandingPadInst *LPI) {
-  for (unsigned I = 0, E = LPI->getNumClauses(); I != E; ++I) {
-    // Look for something that would've been returned by the ObjC
-    // runtime's GetEHType() method.
-    llvm::Value *Val = LPI->getClause(I)->stripPointerCasts();
-    if (LPI->isCatch(I)) {
-      // Check if the catch value has the ObjC prefix.
-      if (llvm::GlobalVariable *GV = dyn_cast<llvm::GlobalVariable>(Val))
-        // ObjC EH selector entries are always global variables with
-        // names starting like this.
-        if (GV->getName().starts_with("OBJC_EHTYPE"))
-          return false;
-    } else {
-      // Check if any of the filter values have the ObjC prefix.
-      llvm::Constant *CVal = cast<llvm::Constant>(Val);
-      for (llvm::User::op_iterator
-              II = CVal->op_begin(), IE = CVal->op_end(); II != IE; ++II) {
-        if (llvm::GlobalVariable *GV =
-            cast<llvm::GlobalVariable>((*II)->stripPointerCasts()))
-          // ObjC EH selector entries are always global variables with
-          // names starting like this.
-          if (GV->getName().starts_with("OBJC_EHTYPE"))
-            return false;
-      }
-    }
-  }
-  return true;
-}
-
-/// Check whether a personality function could reasonably be swapped
-/// for a C++ personality function.
-static bool PersonalityHasOnlyCXXUses(llvm::Constant *Fn) {
-  for (llvm::User *U : Fn->users()) {
-    // Conditionally white-list bitcasts.
-    if (llvm::ConstantExpr *CE = dyn_cast<llvm::ConstantExpr>(U)) {
-      if (CE->getOpcode() != llvm::Instruction::BitCast) return false;
-      if (!PersonalityHasOnlyCXXUses(CE))
-        return false;
-      continue;
-    }
-
-    // Otherwise it must be a function.
-    llvm::Function *F = dyn_cast<llvm::Function>(U);
-    if (!F) return false;
-
-    for (llvm::BasicBlock &BB : *F) {
-      if (BB.isLandingPad())
-        if (!LandingPadHasOnlyCXXUses(BB.getLandingPadInst()))
-          return false;
-    }
-  }
-
-  return true;
-}
-
-/// Try to use the C++ personality function in ObjC++.  Not doing this
-/// can cause some incompatibilities with gcc, which is more
-/// aggressive about only using the ObjC++ personality in a function
-/// when it really needs it.
-void CodeGenModule::SimplifyPersonality() {
-  // If we're not in ObjC++ -fexceptions, there's nothing to do.
-  if (!LangOpts.CPlusPlus || !LangOpts.ObjC || !LangOpts.Exceptions)
-    return;
-
-  // Both the problem this endeavors to fix and the way the logic
-  // above works is specific to the NeXT runtime.
-  if (!LangOpts.ObjCRuntime.isNeXTFamily())
-    return;
-
-  const EHPersonality &ObjCXX = getEHPersonality(*this, /*FD=*/nullptr);
-  const EHPersonality &CXX =
-      CodeGenUtils::getCXXEHPersonality(getTarget(), CodeGenOpts);
-  if (&ObjCXX == &CXX)
-    return;
-
-  assert(std::strcmp(ObjCXX.PersonalityFn, CXX.PersonalityFn) != 0 &&
-         "Different EHPersonalities using the same personality function.");
-
-  llvm::Function *Fn = getModule().getFunction(ObjCXX.PersonalityFn);
-
-  // Nothing to do if it's unused.
-  if (!Fn || Fn->use_empty()) return;
-
-  // Can't do the optimization if it has non-C++ uses.
-  if (!PersonalityHasOnlyCXXUses(Fn)) return;
-
-  // Create the C++ personality function and kill off the old
-  // function.
-  llvm::FunctionCallee CXXFn = getPersonalityFn(*this, CXX);
-
-  // This can happen if the user is screwing with us.
-  if (Fn->getType() != CXXFn.getCallee()->getType())
-    return;
-
-  Fn->replaceAllUsesWith(CXXFn.getCallee());
-  Fn->eraseFromParent();
 }
 
 /// Returns the value to inject into a selector to indicate the
@@ -310,18 +207,10 @@ llvm::Value *CodeGenFunction::getSelectorFromSlot() {
 
 void CodeGenFunction::EmitCXXThrowExpr(const CXXThrowExpr *E,
                                        bool KeepInsertionPoint) {
-  if (const Expr *SubExpr = E->getSubExpr()) {
-    QualType ThrowType = SubExpr->getType();
-    if (ThrowType->isObjCObjectPointerType()) {
-      const Stmt *ThrowStmt = E->getSubExpr();
-      const ObjCAtThrowStmt S(E->getExprLoc(), const_cast<Stmt *>(ThrowStmt));
-      CGM.getObjCRuntime().EmitThrowStmt(*this, S, false);
-    } else {
-      CGM.getCXXABI().emitThrow(*this, E);
-    }
-  } else {
+  if (E->getSubExpr())
+    CGM.getCXXABI().emitThrow(*this, E);
+  else
     CGM.getCXXABI().emitRethrow(*this, /*isNoReturn=*/true);
-  }
 
   // throw is an expression, and the expression emitters expect us
   // to leave ourselves at a valid insertion point.
@@ -491,12 +380,8 @@ void CodeGenFunction::EnterCXXTryStmt(const CXXTryStmt &S, bool IsFnTryBlock) {
       QualType CaughtType = CGM.getContext().getUnqualifiedArrayType(
           C->getCaughtType().getNonReferenceType(), CaughtTypeQuals);
 
-      CatchTypeInfo TypeInfo{nullptr, 0};
-      if (CaughtType->isObjCObjectPointerType())
-        TypeInfo.RTTI = CGM.getObjCRuntime().GetEHType(CaughtType);
-      else
-        TypeInfo = CGM.getCXXABI().getAddrOfCXXCatchHandlerType(
-            CaughtType, C->getCaughtType());
+      CatchTypeInfo TypeInfo = CGM.getCXXABI().getAddrOfCXXCatchHandlerType(
+          CaughtType, C->getCaughtType());
       CatchScope->setHandler(I, TypeInfo, Handler);
     } else {
       // No exception decl indicates '...', a catch-all.

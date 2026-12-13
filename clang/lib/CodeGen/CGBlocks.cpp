@@ -13,7 +13,6 @@
 #include "CGBlocks.h"
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
@@ -34,7 +33,7 @@ using namespace CodeGen;
 CGBlockInfo::CGBlockInfo(const BlockDecl *block, StringRef name)
     : Name(name), CXXThisIndex(0), CanBeGlobal(false), NeedsCopyDispose(false),
       NoEscape(false), HasCXXObject(false), UsesStret(false),
-      HasCapturedVariableLayout(false), CapturesNonExternalType(false),
+      CapturesNonExternalType(false),
       LocalAddress(RawAddress::invalid()), StructureType(nullptr),
       Block(block) {
 
@@ -76,63 +75,6 @@ enum class CaptureStrKind {
 
 } // end anonymous namespace
 
-static std::string getBlockCaptureStr(const CGBlockInfo::Capture &Cap,
-                                      CaptureStrKind StrKind,
-                                      CharUnits BlockAlignment,
-                                      CodeGenModule &CGM);
-
-static std::string getBlockDescriptorName(const CGBlockInfo &BlockInfo,
-                                          CodeGenModule &CGM) {
-  std::string Name = "__block_descriptor_";
-  Name += llvm::to_string(BlockInfo.BlockSize.getQuantity()) + "_";
-
-  if (BlockInfo.NeedsCopyDispose) {
-    if (CGM.getLangOpts().Exceptions)
-      Name += "e";
-    if (CGM.getCodeGenOpts().ObjCAutoRefCountExceptions)
-      Name += "a";
-    Name += llvm::to_string(BlockInfo.BlockAlign.getQuantity()) + "_";
-
-    for (auto &Cap : BlockInfo.SortedCaptures) {
-      if (Cap.isConstantOrTrivial())
-        continue;
-
-      Name += llvm::to_string(Cap.getOffset().getQuantity());
-
-      if (Cap.CopyKind == Cap.DisposeKind) {
-        // If CopyKind and DisposeKind are the same, merge the capture
-        // information.
-        assert(Cap.CopyKind != BlockCaptureEntityKind::None &&
-               "shouldn't see BlockCaptureManagedEntity that is None");
-        Name += getBlockCaptureStr(Cap, CaptureStrKind::Merged,
-                                   BlockInfo.BlockAlign, CGM);
-      } else {
-        // If CopyKind and DisposeKind are not the same, which can happen when
-        // either Kind is None or the captured object is a __strong block,
-        // concatenate the copy and dispose strings.
-        Name += getBlockCaptureStr(Cap, CaptureStrKind::CopyHelper,
-                                   BlockInfo.BlockAlign, CGM);
-        Name += getBlockCaptureStr(Cap, CaptureStrKind::DisposeHelper,
-                                   BlockInfo.BlockAlign, CGM);
-      }
-    }
-    Name += "_";
-  }
-
-  std::string TypeAtEncoding;
-
-  if (!CGM.getCodeGenOpts().DisableBlockSignatureString) {
-    TypeAtEncoding =
-        CGM.getContext().getObjCEncodingForBlock(BlockInfo.getBlockExpr());
-    /// Replace occurrences of '@' with '\1'. '@' is reserved on ELF platforms
-    /// as a separator between symbol name and symbol version.
-    llvm::replace(TypeAtEncoding, '@', '\1');
-  }
-  Name += "e" + llvm::to_string(TypeAtEncoding.size()) + "_" + TypeAtEncoding;
-  Name += "l" + CGM.getObjCRuntime().getRCBlockLayoutStr(CGM, BlockInfo);
-  return Name;
-}
-
 /// buildBlockDescriptor - Build the block descriptor meta-data for a block.
 /// buildBlockDescriptor is accessed from 5th field of the Block_literal
 /// meta-data and contains stationary information about the block literal.
@@ -155,18 +97,6 @@ static llvm::Constant *buildBlockDescriptor(CodeGenModule &CGM,
     cast<llvm::IntegerType>(CGM.getTypes().ConvertType(C.UnsignedLongTy));
   llvm::PointerType *i8p = CGM.VoidPtrTy;
 
-  std::string descName;
-
-  // If an equivalent block descriptor global variable exists, return it.
-  if (C.getLangOpts().ObjC &&
-      CGM.getLangOpts().getGC() == LangOptions::NonGC) {
-    descName = getBlockDescriptorName(blockInfo, CGM);
-    if (llvm::GlobalValue *desc = CGM.getModule().getNamedValue(descName))
-      return desc;
-  }
-
-  // If there isn't an equivalent block descriptor global variable, create a new
-  // one.
   ConstantInitBuilder builder(CGM);
   auto elements = builder.beginStruct();
 
@@ -180,7 +110,6 @@ static llvm::Constant *buildBlockDescriptor(CodeGenModule &CGM,
   elements.addInt(ulong, blockInfo.BlockSize.getQuantity());
 
   // Optional copy/dispose helpers.
-  bool hasInternalHelper = false;
   if (blockInfo.NeedsCopyDispose) {
     auto &Schema = CGM.getCodeGenOpts().PointerAuth.BlockHelperFunctionPointers;
     // copy_func_helper_decl
@@ -190,12 +119,6 @@ static llvm::Constant *buildBlockDescriptor(CodeGenModule &CGM,
     // destroy_func_decl
     llvm::Constant *disposeHelper = buildDisposeHelper(CGM, blockInfo);
     elements.addSignedPointer(disposeHelper, Schema, GlobalDecl(), QualType());
-
-    if (cast<llvm::Function>(copyHelper->stripPointerCasts())
-            ->hasInternalLinkage() ||
-        cast<llvm::Function>(disposeHelper->stripPointerCasts())
-            ->hasInternalLinkage())
-      hasInternalHelper = true;
   }
 
   // Signature.  Mandatory ObjC-style method descriptor @encode sequence.
@@ -208,41 +131,11 @@ static llvm::Constant *buildBlockDescriptor(CodeGenModule &CGM,
   }
 
   // GC layout.
-  if (C.getLangOpts().ObjC) {
-    if (CGM.getLangOpts().getGC() != LangOptions::NonGC)
-      elements.add(CGM.getObjCRuntime().BuildGCBlockLayout(CGM, blockInfo));
-    else
-      elements.add(CGM.getObjCRuntime().BuildRCBlockLayout(CGM, blockInfo));
-  }
-  else
-    elements.addNullPointer(i8p);
+  elements.addNullPointer(i8p);
 
-  unsigned AddrSpace = 0;
-
-  llvm::GlobalValue::LinkageTypes linkage;
-  if (descName.empty()) {
-    linkage = llvm::GlobalValue::InternalLinkage;
-    descName = "__block_descriptor_tmp";
-  } else if (hasInternalHelper) {
-    // If either the copy helper or the dispose helper has internal linkage,
-    // the block descriptor must have internal linkage too.
-    linkage = llvm::GlobalValue::InternalLinkage;
-  } else {
-    linkage = llvm::GlobalValue::LinkOnceODRLinkage;
-  }
-
-  llvm::GlobalVariable *global =
-      elements.finishAndCreateGlobal(descName, CGM.getPointerAlign(),
-                                     /*constant*/ true, linkage, AddrSpace);
-
-  if (linkage == llvm::GlobalValue::LinkOnceODRLinkage) {
-    if (CGM.supportsCOMDAT())
-      global->setComdat(CGM.getModule().getOrInsertComdat(descName));
-    global->setVisibility(llvm::GlobalValue::HiddenVisibility);
-    global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-  }
-
-  return global;
+  return elements.finishAndCreateGlobal(
+      "__block_descriptor_tmp", CGM.getPointerAlign(),
+      /*constant*/ true, llvm::GlobalValue::InternalLinkage, /*AddrSpace=*/0);
 }
 
 /*
@@ -344,8 +237,6 @@ namespace {
 
     auto getPrefOrder = [](const BlockLayoutChunk &chunk) {
       switch (chunk.CopyKind) {
-      case BlockCaptureEntityKind::ARCStrong:
-        return 0;
       case BlockCaptureEntityKind::BlockObject:
         switch (chunk.CopyFlags.getBitMask()) {
         case BLOCK_FIELD_IS_OBJECT:
@@ -358,8 +249,6 @@ namespace {
           break;
         }
         break;
-      case BlockCaptureEntityKind::ARCWeak:
-        return 3;
       default:
         break;
       }
@@ -518,9 +407,7 @@ static void computeBlockInfo(CodeGenModule &CGM, CodeGenFunction *CGF,
       llvm::StructType::get(CGM.getLLVMContext(), elementTypes, true);
     info.CanBeGlobal = true;
     return;
-  } else if (C.getLangOpts().ObjC &&
-             CGM.getLangOpts().getGC() == LangOptions::NonGC)
-    info.HasCapturedVariableLayout = true;
+  }
 
   if (block->doesNotEscape())
     info.NoEscape = true;
@@ -758,8 +645,6 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
   BlockFlags flags;
   if (!CGM.getCodeGenOpts().DisableBlockSignatureString)
     flags = BLOCK_HAS_SIGNATURE;
-  if (blockInfo.HasCapturedVariableLayout)
-    flags |= BLOCK_HAS_EXTENDED_LAYOUT;
   if (blockInfo.NeedsCopyDispose)
     flags |= BLOCK_HAS_COPY_DISPOSE;
   if (blockInfo.HasCXXObject)
@@ -918,29 +803,6 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
     } else if (type->getAs<ReferenceType>()) {
       Builder.CreateStore(src.emitRawPointer(*this), blockField);
 
-      // If type is const-qualified, copy the value into the block field.
-    } else if (type.isConstQualified() &&
-               type.getObjCLifetime() == Qualifiers::OCL_Strong &&
-               CGM.getCodeGenOpts().OptimizationLevel != 0) {
-      llvm::Value *value = Builder.CreateLoad(src, "captured");
-      Builder.CreateStore(value, blockField);
-
-    // If this is an ARC __strong block-pointer variable, don't do a
-    // block copy.
-    //
-    // TODO: this can be generalized into the normal initialization logic:
-    // we should never need to do a block-copy when initializing a local
-    // variable, because the local variable's lifetime should be strictly
-    // contained within the stack block's.
-    } else if (type.getObjCLifetime() == Qualifiers::OCL_Strong &&
-               type->isBlockPointerType()) {
-      // Load the block and do a simple retain.
-      llvm::Value *value = Builder.CreateLoad(src, "block.captured_block");
-      value = EmitARCRetainNonBlock(value);
-
-      // Do a primitive store to the block field.
-      Builder.CreateStore(value, blockField);
-
     // Otherwise, fake up a POD copy into the block field.
     } else {
       // Fake up a new variable so that EmitScalarInit doesn't think
@@ -978,25 +840,7 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
     if (dtorKind == QualType::DK_none)
       continue;
 
-    CodeGenFunction::Destroyer *destroyer;
-
-    // Block captures count as local values and have imprecise semantics.
-    // They also can't be arrays, so need to worry about that.
-    //
-    // For const-qualified captures, emit clang.arc.use to ensure the captured
-    // object doesn't get released while we are still depending on its validity
-    // within the block.
-    if (type.isConstQualified() &&
-        type.getObjCLifetime() == Qualifiers::OCL_Strong &&
-        CGM.getCodeGenOpts().OptimizationLevel != 0) {
-      assert(CGM.getLangOpts().ObjCAutoRefCount &&
-             "expected ObjC ARC to be enabled");
-      destroyer = emitARCIntrinsicUse;
-    } else if (dtorKind == QualType::DK_objc_strong_lifetime) {
-      destroyer = destroyARCStrongImprecise;
-    } else {
-      destroyer = getDestroyer(dtorKind);
-    }
+    CodeGenFunction::Destroyer *destroyer = getDestroyer(dtorKind);
 
     CleanupKind cleanupKind = NormalCleanup;
     bool useArrayEHCleanup = needsEHCleanup(dtorKind);
@@ -1481,16 +1325,8 @@ computeCopyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
     return std::make_pair(BlockCaptureEntityKind::NonTrivialCStruct,
                           BlockFieldFlags());
   case QualType::PCK_ARCWeak:
-    // We need to register __weak direct captures with the runtime.
-    return std::make_pair(BlockCaptureEntityKind::ARCWeak, Flags);
   case QualType::PCK_ARCStrong:
-    // We need to retain the copied value for __strong direct captures.
-    // If it's a block pointer, we have to copy the block and assign that to
-    // the destination pointer, so we might as well use _Block_object_assign.
-    // Otherwise we can avoid that.
-    return std::make_pair(!isBlockPointer ? BlockCaptureEntityKind::ARCStrong
-                                          : BlockCaptureEntityKind::BlockObject,
-                          Flags);
+    llvm_unreachable("Objective-C ARC captures are not supported");
   case QualType::PCK_PtrAuth:
     return std::make_pair(
         BlockCaptureEntityKind::AddressDiscriminatedPointerAuth,
@@ -1506,16 +1342,9 @@ computeCopyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
     if (T->isObjCInertUnsafeUnretainedType())
       return std::make_pair(BlockCaptureEntityKind::None, BlockFieldFlags());
 
-    // Special rules for ARC captures:
-    Qualifiers QS = T.getQualifiers();
-
-    // Non-ARC captures of retainable pointers are strong and
-    // therefore require a call to _Block_object_assign.
-    if (!QS.getObjCLifetime() && !LangOpts.ObjCAutoRefCount)
-      return std::make_pair(BlockCaptureEntityKind::BlockObject, Flags);
-
-    // Otherwise the memcpy is fine.
-    return std::make_pair(BlockCaptureEntityKind::None, BlockFieldFlags());
+    // Captures of retainable pointers are strong and therefore require a call
+    // to _Block_object_assign.
+    return std::make_pair(BlockCaptureEntityKind::BlockObject, Flags);
   }
   }
   llvm_unreachable("after exhaustive PrimitiveCopyKind switch");
@@ -1591,12 +1420,6 @@ static std::string getBlockCaptureStr(const CGBlockInfo::Capture &Cap,
     Str += llvm::to_string(TyStr.size()) + TyStr.c_str();
     break;
   }
-  case BlockCaptureEntityKind::ARCWeak:
-    Str += "w";
-    break;
-  case BlockCaptureEntityKind::ARCStrong:
-    Str += "s";
-    break;
   case BlockCaptureEntityKind::AddressDiscriminatedPointerAuth: {
     auto PtrAuth = CaptureTy.getPointerAuth();
     assert(PtrAuth && PtrAuth.isAddressDiscriminated());
@@ -1669,8 +1492,6 @@ static std::string getCopyDestroyHelperFuncName(
                          : "__destroy_helper_block_";
   if (CGM.getLangOpts().Exceptions)
     Name += "e";
-  if (CGM.getCodeGenOpts().ObjCAutoRefCountExceptions)
-    Name += "a";
   Name += llvm::to_string(BlockAlignment.getQuantity()) + "_";
 
   for (auto &Cap : Captures) {
@@ -1691,15 +1512,11 @@ static void pushCaptureCleanup(BlockCaptureEntityKind CaptureKind,
 
   switch (CaptureKind) {
   case BlockCaptureEntityKind::CXXRecord:
-  case BlockCaptureEntityKind::ARCWeak:
-  case BlockCaptureEntityKind::NonTrivialCStruct:
-  case BlockCaptureEntityKind::ARCStrong: {
+  case BlockCaptureEntityKind::NonTrivialCStruct: {
     if (CaptureType.isDestructedType() &&
         (!EHOnly || CGF.needsEHCleanup(CaptureType.isDestructedType()))) {
       CodeGenFunction::Destroyer *Destroyer =
-          CaptureKind == BlockCaptureEntityKind::ARCStrong
-              ? CodeGenFunction::destroyARCStrongImprecise
-              : CGF.getDestroyer(CaptureType.isDestructedType());
+          CGF.getDestroyer(CaptureType.isDestructedType());
       CleanupKind Kind =
           EHOnly ? EHCleanup
                  : CGF.getCleanupKind(CaptureType.isDestructedType());
@@ -1810,9 +1627,6 @@ CodeGenFunction::GenerateCopyHelperFunction(const CGBlockInfo &blockInfo) {
       assert(CI.getCopyExpr() && "copy expression for variable is missing");
       EmitSynthesizedCXXCopyCtor(dstField, srcField, CI.getCopyExpr());
       break;
-    case BlockCaptureEntityKind::ARCWeak:
-      EmitARCCopyWeak(dstField, srcField);
-      break;
     case BlockCaptureEntityKind::AddressDiscriminatedPointerAuth: {
       QualType Type = CI.getVariable()->getType();
       PointerAuthQualifier PointerAuth = Type.getPointerAuth();
@@ -1827,33 +1641,6 @@ CodeGenFunction::GenerateCopyHelperFunction(const CGBlockInfo &blockInfo) {
       QualType varType = CI.getVariable()->getType();
       callCStructCopyConstructor(MakeAddrLValue(dstField, varType),
                                  MakeAddrLValue(srcField, varType));
-      break;
-    }
-    case BlockCaptureEntityKind::ARCStrong: {
-      llvm::Value *srcValue = Builder.CreateLoad(srcField, "blockcopy.src");
-      // At -O0, store null into the destination field (so that the
-      // storeStrong doesn't over-release) and then call storeStrong.
-      // This is a workaround to not having an initStrong call.
-      if (CGM.getCodeGenOpts().OptimizationLevel == 0) {
-        auto *ty = cast<llvm::PointerType>(srcValue->getType());
-        llvm::Value *null = llvm::ConstantPointerNull::get(ty);
-        Builder.CreateStore(null, dstField);
-        EmitARCStoreStrongCall(dstField, srcValue, true);
-
-      // With optimization enabled, take advantage of the fact that
-      // the blocks runtime guarantees a memcpy of the block data, and
-      // just emit a retain of the src field.
-      } else {
-        EmitARCRetainNonBlock(srcValue);
-
-        // Unless EH cleanup is required, we don't need this anymore, so kill
-        // it. It's not quite worth the annoyance to avoid creating it in the
-        // first place.
-        if (!needsEHCleanup(captureType.isDestructedType()))
-          if (auto *I = cast_or_null<llvm::Instruction>(
-                  dstField.getPointerIfNotSigned()))
-            I->eraseFromParent();
-      }
       break;
     }
     case BlockCaptureEntityKind::BlockObject: {
@@ -1885,8 +1672,7 @@ CodeGenFunction::GenerateCopyHelperFunction(const CGBlockInfo &blockInfo) {
 }
 
 static BlockFieldFlags
-getBlockFieldFlagsForObjCObjectPointer(const BlockDecl::Capture &CI,
-                                       QualType T) {
+getBlockFieldFlagsForObjCObjectPointer(QualType T) {
   BlockFieldFlags Flags = BLOCK_FIELD_IS_OBJECT;
   if (T->isBlockPointerType())
     Flags = BLOCK_FIELD_IS_BLOCK;
@@ -1907,14 +1693,8 @@ computeDestroyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
   case QualType::DK_cxx_destructor:
     return std::make_pair(BlockCaptureEntityKind::CXXRecord, BlockFieldFlags());
   case QualType::DK_objc_strong_lifetime:
-    // Use objc_storeStrong for __strong direct captures; the
-    // dynamic tools really like it when we do this.
-    return std::make_pair(BlockCaptureEntityKind::ARCStrong,
-                          getBlockFieldFlagsForObjCObjectPointer(CI, T));
   case QualType::DK_objc_weak_lifetime:
-    // Support __weak direct captures.
-    return std::make_pair(BlockCaptureEntityKind::ARCWeak,
-                          getBlockFieldFlagsForObjCObjectPointer(CI, T));
+    llvm_unreachable("Objective-C ARC captures are not supported");
   case QualType::DK_nontrivial_c_struct:
     return std::make_pair(BlockCaptureEntityKind::NonTrivialCStruct,
                           BlockFieldFlags());
@@ -1922,10 +1702,9 @@ computeDestroyInfoForBlockCapture(const BlockDecl::Capture &CI, QualType T,
     // Non-ARC captures are strong, and we need to use _Block_object_dispose.
     // But honor the inert __unsafe_unretained qualifier, which doesn't actually
     // make it into the type system.
-    if (T->isObjCRetainableType() && !T.getQualifiers().hasObjCLifetime() &&
-        !LangOpts.ObjCAutoRefCount && !T->isObjCInertUnsafeUnretainedType())
+    if (T->isObjCRetainableType() && !T->isObjCInertUnsafeUnretainedType())
       return std::make_pair(BlockCaptureEntityKind::BlockObject,
-                            getBlockFieldFlagsForObjCObjectPointer(CI, T));
+                            getBlockFieldFlagsForObjCObjectPointer(T));
     // Otherwise, we have nothing to do.
     return std::make_pair(BlockCaptureEntityKind::None, BlockFieldFlags());
   }
@@ -2039,89 +1818,6 @@ public:
 
   void profileImpl(llvm::FoldingSetNodeID &id) const override {
     id.AddInteger(Flags.getBitMask());
-  }
-};
-
-/// Emits the copy/dispose helpers for an ARC __block __weak variable.
-class ARCWeakByrefHelpers final : public BlockByrefHelpers {
-public:
-  ARCWeakByrefHelpers(CharUnits alignment) : BlockByrefHelpers(alignment) {}
-
-  void emitCopy(CodeGenFunction &CGF, Address destField,
-                Address srcField) override {
-    CGF.EmitARCMoveWeak(destField, srcField);
-  }
-
-  void emitDispose(CodeGenFunction &CGF, Address field) override {
-    CGF.EmitARCDestroyWeak(field);
-  }
-
-  void profileImpl(llvm::FoldingSetNodeID &id) const override {
-    // 0 is distinguishable from all pointers and byref flags
-    id.AddInteger(0);
-  }
-};
-
-/// Emits the copy/dispose helpers for an ARC __block __strong variable
-/// that's not of block-pointer type.
-class ARCStrongByrefHelpers final : public BlockByrefHelpers {
-public:
-  ARCStrongByrefHelpers(CharUnits alignment) : BlockByrefHelpers(alignment) {}
-
-  void emitCopy(CodeGenFunction &CGF, Address destField,
-                Address srcField) override {
-    // Do a "move" by copying the value and then zeroing out the old
-    // variable.
-
-    llvm::Value *value = CGF.Builder.CreateLoad(srcField);
-
-    llvm::Value *null =
-      llvm::ConstantPointerNull::get(cast<llvm::PointerType>(value->getType()));
-
-    if (CGF.CGM.getCodeGenOpts().OptimizationLevel == 0) {
-      CGF.Builder.CreateStore(null, destField);
-      CGF.EmitARCStoreStrongCall(destField, value, /*ignored*/ true);
-      CGF.EmitARCStoreStrongCall(srcField, null, /*ignored*/ true);
-      return;
-    }
-    CGF.Builder.CreateStore(value, destField);
-    CGF.Builder.CreateStore(null, srcField);
-  }
-
-  void emitDispose(CodeGenFunction &CGF, Address field) override {
-    CGF.EmitARCDestroyStrong(field, ARCImpreciseLifetime);
-  }
-
-  void profileImpl(llvm::FoldingSetNodeID &id) const override {
-    // 1 is distinguishable from all pointers and byref flags
-    id.AddInteger(1);
-  }
-};
-
-/// Emits the copy/dispose helpers for an ARC __block __strong
-/// variable that's of block-pointer type.
-class ARCStrongBlockByrefHelpers final : public BlockByrefHelpers {
-public:
-  ARCStrongBlockByrefHelpers(CharUnits alignment)
-    : BlockByrefHelpers(alignment) {}
-
-  void emitCopy(CodeGenFunction &CGF, Address destField,
-                Address srcField) override {
-    // Do the copy with objc_retainBlock; that's all that
-    // _Block_object_assign would do anyway, and we'd have to pass the
-    // right arguments to make sure it doesn't get no-op'ed.
-    llvm::Value *oldValue = CGF.Builder.CreateLoad(srcField);
-    llvm::Value *copy = CGF.EmitARCRetainBlock(oldValue, /*mandatory*/ true);
-    CGF.Builder.CreateStore(copy, destField);
-  }
-
-  void emitDispose(CodeGenFunction &CGF, Address field) override {
-    CGF.EmitARCDestroyStrong(field, ARCImpreciseLifetime);
-  }
-
-  void profileImpl(llvm::FoldingSetNodeID &id) const override {
-    // 2 is distinguishable from all pointers and byref flags
-    id.AddInteger(2);
   }
 };
 
@@ -2387,42 +2083,6 @@ CodeGenFunction::buildByrefHelpers(llvm::StructType &byrefType,
   // that the runtime does extra copies.
   if (!type->isObjCRetainableType()) return nullptr;
 
-  Qualifiers qs = type.getQualifiers();
-
-  // If we have lifetime, that dominates.
-  if (Qualifiers::ObjCLifetime lifetime = qs.getObjCLifetime()) {
-    switch (lifetime) {
-    case Qualifiers::OCL_None: llvm_unreachable("impossible");
-
-    // These are just bits as far as the runtime is concerned.
-    case Qualifiers::OCL_ExplicitNone:
-    case Qualifiers::OCL_Autoreleasing:
-      return nullptr;
-
-    // Tell the runtime that this is ARC __weak, called by the
-    // byref routines.
-    case Qualifiers::OCL_Weak:
-      return ::buildByrefHelpers(CGM, byrefInfo,
-                                 ARCWeakByrefHelpers(valueAlignment));
-
-    // ARC __strong __block variables need to be retained.
-    case Qualifiers::OCL_Strong:
-      // Block pointers need to be copied, and there's no direct
-      // transfer possible.
-      if (type->isBlockPointerType()) {
-        return ::buildByrefHelpers(CGM, byrefInfo,
-                                   ARCStrongBlockByrefHelpers(valueAlignment));
-
-      // Otherwise, we transfer ownership of the retain from the stack
-      // to the heap.
-      } else {
-        return ::buildByrefHelpers(CGM, byrefInfo,
-                                   ARCStrongByrefHelpers(valueAlignment));
-      }
-    }
-    llvm_unreachable("fell out of lifetime switch!");
-  }
-
   BlockFieldFlags flags;
   if (type->isBlockPointerType()) {
     flags |= BLOCK_FIELD_IS_BLOCK;
@@ -2514,15 +2174,6 @@ const BlockByrefInfo &CodeGenFunction::getBlockByrefInfo(const VarDecl *D) {
     size += getPointerSize();
   }
 
-  bool HasByrefExtendedLayout = false;
-  Qualifiers::ObjCLifetime Lifetime = Qualifiers::OCL_None;
-  if (getContext().getByrefLifetime(Ty, Lifetime, HasByrefExtendedLayout) &&
-      HasByrefExtendedLayout) {
-    /// void *__byref_variable_layout;
-    types.push_back(VoidPtrTy);
-    size += CharUnits::fromQuantity(PointerSizeInBytes);
-  }
-
   // T x;
   llvm::Type *varTy = ConvertTypeForMem(Ty);
 
@@ -2594,11 +2245,6 @@ void CodeGenFunction::emitByrefStructureInit(const AutoVarEmission &emission) {
   const VarDecl &D = *emission.Variable;
   QualType type = D.getType();
 
-  bool HasByrefExtendedLayout = false;
-  Qualifiers::ObjCLifetime ByrefLifetime = Qualifiers::OCL_None;
-  bool ByRefHasLifetime =
-    getContext().getByrefLifetime(type, ByrefLifetime, HasByrefExtendedLayout);
-
   llvm::Value *V;
 
   // Initialize the 'isa', which is just 0 or 1.
@@ -2617,45 +2263,6 @@ void CodeGenFunction::emitByrefStructureInit(const AutoVarEmission &emission) {
   //      needed or BLOCK_BYREF_HAS_COPY_DISPOSE if they are,
   BlockFlags flags;
   if (helpers) flags |= BLOCK_BYREF_HAS_COPY_DISPOSE;
-  if (ByRefHasLifetime) {
-    if (HasByrefExtendedLayout) flags |= BLOCK_BYREF_LAYOUT_EXTENDED;
-      else switch (ByrefLifetime) {
-        case Qualifiers::OCL_Strong:
-          flags |= BLOCK_BYREF_LAYOUT_STRONG;
-          break;
-        case Qualifiers::OCL_Weak:
-          flags |= BLOCK_BYREF_LAYOUT_WEAK;
-          break;
-        case Qualifiers::OCL_ExplicitNone:
-          flags |= BLOCK_BYREF_LAYOUT_UNRETAINED;
-          break;
-        case Qualifiers::OCL_None:
-          if (!type->isObjCObjectPointerType() && !type->isBlockPointerType())
-            flags |= BLOCK_BYREF_LAYOUT_NON_OBJECT;
-          break;
-        default:
-          break;
-      }
-    if (CGM.getLangOpts().ObjCGCBitmapPrint) {
-      printf("\n Inline flag for BYREF variable layout (%d):", flags.getBitMask());
-      if (flags & BLOCK_BYREF_HAS_COPY_DISPOSE)
-        printf(" BLOCK_BYREF_HAS_COPY_DISPOSE");
-      if (flags & BLOCK_BYREF_LAYOUT_MASK) {
-        BlockFlags ThisFlag(flags.getBitMask() & BLOCK_BYREF_LAYOUT_MASK);
-        if (ThisFlag ==  BLOCK_BYREF_LAYOUT_EXTENDED)
-          printf(" BLOCK_BYREF_LAYOUT_EXTENDED");
-        if (ThisFlag ==  BLOCK_BYREF_LAYOUT_STRONG)
-          printf(" BLOCK_BYREF_LAYOUT_STRONG");
-        if (ThisFlag == BLOCK_BYREF_LAYOUT_WEAK)
-          printf(" BLOCK_BYREF_LAYOUT_WEAK");
-        if (ThisFlag == BLOCK_BYREF_LAYOUT_UNRETAINED)
-          printf(" BLOCK_BYREF_LAYOUT_UNRETAINED");
-        if (ThisFlag == BLOCK_BYREF_LAYOUT_NON_OBJECT)
-          printf(" BLOCK_BYREF_LAYOUT_NON_OBJECT");
-      }
-      printf("\n");
-    }
-  }
   storeHeaderField(llvm::ConstantInt::get(IntTy, flags.getBitMask()),
                    getIntSize(), "byref.flags");
 
@@ -2668,11 +2275,6 @@ void CodeGenFunction::emitByrefStructureInit(const AutoVarEmission &emission) {
                      /*isFunction=*/true);
     storeHeaderField(helpers->DisposeHelper, getPointerSize(),
                      "byref.disposeHelper", /*isFunction=*/true);
-  }
-
-  if (ByRefHasLifetime && HasByrefExtendedLayout) {
-    auto layoutInfo = CGM.getObjCRuntime().BuildByrefLayout(CGM, type);
-    storeHeaderField(layoutInfo, getPointerSize(), "byref.layout");
   }
 }
 

@@ -13,7 +13,6 @@
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -35,6 +34,7 @@
 #include "llvm/ADT/APFixedPoint.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Analysis/ValueTracking.h"
+#include "llvm/BinaryFormat/MachO.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constants.h"
@@ -603,28 +603,6 @@ public:
     return EmitLoadOfLValue(E);
   }
 
-  Value *VisitObjCSelectorExpr(ObjCSelectorExpr *E) {
-    return CGF.EmitObjCSelectorExpr(E);
-  }
-  Value *VisitObjCProtocolExpr(ObjCProtocolExpr *E) {
-    return CGF.EmitObjCProtocolExpr(E);
-  }
-  Value *VisitObjCIvarRefExpr(ObjCIvarRefExpr *E) {
-    return EmitLoadOfLValue(E);
-  }
-  Value *VisitObjCMessageExpr(ObjCMessageExpr *E) {
-    if (E->getMethodDecl() &&
-        E->getMethodDecl()->getReturnType()->isReferenceType())
-      return EmitLoadOfLValue(E);
-    return CGF.EmitObjCMessageExpr(E).getScalarVal();
-  }
-
-  Value *VisitObjCIsaExpr(ObjCIsaExpr *E) {
-    LValue LV = CGF.EmitObjCIsaExpr(E);
-    Value *V = CGF.EmitLoadOfLValue(LV, E->getExprLoc()).getScalarVal();
-    return V;
-  }
-
   Value *VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E) {
     VersionTuple Version = E->getVersion();
 
@@ -996,18 +974,6 @@ public:
   Value *VisitAbstractConditionalOperator(const AbstractConditionalOperator *);
   Value *VisitChooseExpr(ChooseExpr *CE);
   Value *VisitVAArgExpr(VAArgExpr *VE);
-  Value *VisitObjCStringLiteral(const ObjCStringLiteral *E) {
-    return CGF.EmitObjCStringLiteral(E);
-  }
-  Value *VisitObjCBoxedExpr(ObjCBoxedExpr *E) {
-    return CGF.EmitObjCBoxedExpr(E);
-  }
-  Value *VisitObjCArrayLiteral(ObjCArrayLiteral *E) {
-    return CGF.EmitObjCArrayLiteral(E);
-  }
-  Value *VisitObjCDictionaryLiteral(ObjCDictionaryLiteral *E) {
-    return CGF.EmitObjCDictionaryLiteral(E);
-  }
   Value *VisitAtomicExpr(AtomicExpr *AE);
   Value *VisitPackIndexingExpr(PackIndexingExpr *E) {
     return Visit(E->getSelectedExpr());
@@ -2487,7 +2453,7 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
 
   // These cases are generally not written to ignore the result of
   // evaluating their sub-expressions, so we clear this now.
-  bool Ignored = TestAndClearIgnoreResultAssign();
+  TestAndClearIgnoreResultAssign();
 
   // Since almost all cast kinds apply to scalars, this switch doesn't have
   // a default case, so the compiler will warn on a missing case.  The cases
@@ -2769,16 +2735,11 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   }
 
   case CK_ARCProduceObject:
-    return CGF.EmitARCRetainScalarExpr(E);
   case CK_ARCConsumeObject:
-    return CGF.EmitObjCConsumeObject(E->getType(), Visit(E));
   case CK_ARCReclaimReturnedObject:
-    return CGF.EmitARCReclaimReturnedObject(E, /*allowUnsafe*/ Ignored);
   case CK_ARCExtendBlockObject:
-    return CGF.EmitARCExtendBlockObject(E);
-
   case CK_CopyAndAutoreleaseBlockObject:
-    return CGF.EmitBlockCopyAndAutorelease(Visit(E), E->getType());
+    llvm_unreachable("Objective-C casts are not supported");
 
   case CK_FloatingRealToComplex:
   case CK_FloatingComplexCast:
@@ -5023,56 +4984,35 @@ Value *ScalarExprEmitter::VisitBinAssign(const BinaryOperator *E) {
     return RV;
   }
 
-  switch (E->getLHS()->getType().getObjCLifetime()) {
-  case Qualifiers::OCL_Strong:
-    std::tie(LHS, RHS) = CGF.EmitARCStoreStrong(E, Ignore);
-    break;
-
-  case Qualifiers::OCL_Autoreleasing:
-    std::tie(LHS, RHS) = CGF.EmitARCStoreAutoreleasing(E);
-    break;
-
-  case Qualifiers::OCL_ExplicitNone:
-    std::tie(LHS, RHS) = CGF.EmitARCStoreUnsafeUnretained(E, Ignore);
-    break;
-
-  case Qualifiers::OCL_Weak:
+  // __block variables need to have the rhs evaluated first, plus
+  // this should improve codegen just a little.
+  Value *Previous = nullptr;
+  QualType SrcType = E->getRHS()->getType();
+  // Check if LHS is a bitfield, if RHS contains an implicit cast expression
+  // we want to extract that value and potentially (if the bitfield sanitizer
+  // is enabled) use it to check for an implicit conversion.
+  if (E->getLHS()->refersToBitField())
+    RHS = CGF.EmitWithOriginalRHSBitfieldAssignment(E, &Previous, &SrcType);
+  else
     RHS = Visit(E->getRHS());
-    LHS = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
-    RHS = CGF.EmitARCStoreWeak(LHS.getAddress(), RHS, Ignore);
-    break;
 
-  case Qualifiers::OCL_None:
-    // __block variables need to have the rhs evaluated first, plus
-    // this should improve codegen just a little.
-    Value *Previous = nullptr;
-    QualType SrcType = E->getRHS()->getType();
-    // Check if LHS is a bitfield, if RHS contains an implicit cast expression
-    // we want to extract that value and potentially (if the bitfield sanitizer
-    // is enabled) use it to check for an implicit conversion.
-    if (E->getLHS()->refersToBitField())
-      RHS = CGF.EmitWithOriginalRHSBitfieldAssignment(E, &Previous, &SrcType);
-    else
-      RHS = Visit(E->getRHS());
+  LHS = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
 
-    LHS = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
-
-    // Store the value into the LHS.  Bit-fields are handled specially
-    // because the result is altered by the store, i.e., [C99 6.5.16p1]
-    // 'An assignment expression has the value of the left operand after
-    // the assignment...'.
-    if (LHS.isBitField()) {
-      CGF.EmitStoreThroughBitfieldLValue(RValue::get(RHS), LHS, &RHS);
-      // If the expression contained an implicit conversion, make sure
-      // to use the value before the scalar conversion.
-      Value *Src = Previous ? Previous : RHS;
-      QualType DstType = E->getLHS()->getType();
-      CGF.EmitBitfieldConversionCheck(Src, SrcType, RHS, DstType,
-                                      LHS.getBitFieldInfo(), E->getExprLoc());
-    } else {
-      CGF.EmitNullabilityCheck(LHS, RHS, E->getExprLoc());
-      CGF.EmitStoreThroughLValue(RValue::get(RHS), LHS);
-    }
+  // Store the value into the LHS.  Bit-fields are handled specially
+  // because the result is altered by the store, i.e., [C99 6.5.16p1]
+  // 'An assignment expression has the value of the left operand after
+  // the assignment...'.
+  if (LHS.isBitField()) {
+    CGF.EmitStoreThroughBitfieldLValue(RValue::get(RHS), LHS, &RHS);
+    // If the expression contained an implicit conversion, make sure
+    // to use the value before the scalar conversion.
+    Value *Src = Previous ? Previous : RHS;
+    QualType DstType = E->getLHS()->getType();
+    CGF.EmitBitfieldConversionCheck(Src, SrcType, RHS, DstType,
+                                    LHS.getBitFieldInfo(), E->getExprLoc());
+  } else {
+    CGF.EmitNullabilityCheck(LHS, RHS, E->getExprLoc());
+    CGF.EmitStoreThroughLValue(RValue::get(RHS), LHS);
   }
   // If the result is clearly ignored, return now.
   if (Ignore)
@@ -5590,26 +5530,6 @@ EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
   return ScalarExprEmitter(*this).EmitScalarPrePostIncDec(E, LV, isInc, isPre);
 }
 
-LValue CodeGenFunction::EmitObjCIsaExpr(const ObjCIsaExpr *E) {
-  // object->isa or (*object).isa
-  // Generate code as for: *(Class*)object
-
-  Expr *BaseExpr = E->getBase();
-  Address Addr = Address::invalid();
-  if (BaseExpr->isPRValue()) {
-    llvm::Type *BaseTy =
-        ConvertTypeForMem(BaseExpr->getType()->getPointeeType());
-    Addr = Address(EmitScalarExpr(BaseExpr), BaseTy, getPointerAlign());
-  } else {
-    Addr = EmitLValue(BaseExpr).getAddress();
-  }
-
-  // Cast the address to Class*.
-  Addr = Addr.withElementType(ConvertType(E->getType()));
-  return MakeAddrLValue(Addr, E->getType());
-}
-
-
 LValue CodeGenFunction::EmitCompoundAssignmentLValue(
                                             const CompoundAssignOperator *E) {
   ApplyAtomGroup Grp(getDebugInfo());
@@ -5887,4 +5807,138 @@ Address CodeGenFunction::EmitCheckedInBoundsGEP(
       EmitCheckedInBoundsGEP(Addr.getElementType(), Addr.emitRawPointer(*this),
                              IdxList, SignedIndices, IsSubtraction, Loc, Name),
       elementType, Align);
+}
+
+static unsigned getBaseMachOPlatformID(const llvm::Triple &TT) {
+  switch (TT.getOS()) {
+  case llvm::Triple::Darwin:
+  case llvm::Triple::MacOSX:
+    return llvm::MachO::PLATFORM_MACOS;
+  case llvm::Triple::IOS:
+    return llvm::MachO::PLATFORM_IOS;
+  default:
+    return llvm::MachO::PLATFORM_UNKNOWN;
+  }
+}
+
+static llvm::Value *emitIsPlatformVersionAtLeast(CodeGenFunction &CGF,
+                                                 const VersionTuple &Version) {
+  CodeGenModule &CGM = CGF.CGM;
+  // Note: we intend to support multi-platform version checks, so reserve
+  // the room for a dual platform checking invocation that will be
+  // implemented in the future.
+  llvm::SmallVector<llvm::Value *, 8> Args;
+
+  auto EmitArgs = [&](const VersionTuple &Version, const llvm::Triple &TT) {
+    std::optional<unsigned> Min = Version.getMinor(),
+                            SMin = Version.getSubminor();
+    Args.push_back(
+        llvm::ConstantInt::get(CGM.Int32Ty, getBaseMachOPlatformID(TT)));
+    Args.push_back(llvm::ConstantInt::get(CGM.Int32Ty, Version.getMajor()));
+    Args.push_back(llvm::ConstantInt::get(CGM.Int32Ty, Min.value_or(0)));
+    Args.push_back(llvm::ConstantInt::get(CGM.Int32Ty, SMin.value_or(0)));
+  };
+
+  assert(!Version.empty() && "unexpected empty version");
+  EmitArgs(Version, CGM.getTarget().getTriple());
+
+  if (!CGM.IsPlatformVersionAtLeastFn) {
+    llvm::FunctionType *FTy = llvm::FunctionType::get(
+        CGM.Int32Ty, {CGM.Int32Ty, CGM.Int32Ty, CGM.Int32Ty, CGM.Int32Ty},
+        false);
+    CGM.IsPlatformVersionAtLeastFn =
+        CGM.CreateRuntimeFunction(FTy, "__isPlatformVersionAtLeast");
+  }
+
+  llvm::Value *Check =
+      CGF.EmitNounwindRuntimeCall(CGM.IsPlatformVersionAtLeastFn, Args);
+  return CGF.Builder.CreateICmpNE(Check,
+                                  llvm::Constant::getNullValue(CGM.Int32Ty));
+}
+
+llvm::Value *
+CodeGenFunction::EmitBuiltinAvailable(const VersionTuple &Version) {
+  // Darwin uses the new __isPlatformVersionAtLeast family of routines.
+  if (CGM.getTarget().getTriple().isOSDarwin())
+    return emitIsPlatformVersionAtLeast(*this, Version);
+
+  if (!CGM.IsOSVersionAtLeastFn) {
+    llvm::FunctionType *FTy =
+        llvm::FunctionType::get(Int32Ty, {Int32Ty, Int32Ty, Int32Ty}, false);
+    CGM.IsOSVersionAtLeastFn =
+        CGM.CreateRuntimeFunction(FTy, "__isOSVersionAtLeast");
+  }
+
+  std::optional<unsigned> Min = Version.getMinor(),
+                          SMin = Version.getSubminor();
+  llvm::Value *Args[] = {
+      llvm::ConstantInt::get(CGM.Int32Ty, Version.getMajor()),
+      llvm::ConstantInt::get(CGM.Int32Ty, Min.value_or(0)),
+      llvm::ConstantInt::get(CGM.Int32Ty, SMin.value_or(0))};
+
+  llvm::Value *CallRes =
+      EmitNounwindRuntimeCall(CGM.IsOSVersionAtLeastFn, Args);
+
+  return Builder.CreateICmpNE(CallRes, llvm::Constant::getNullValue(Int32Ty));
+}
+
+static bool isFoundationNeededForDarwinAvailabilityCheck(
+    const llvm::Triple &TT, const VersionTuple &TargetVersion) {
+  VersionTuple FoundationDroppedInVersion;
+  switch (TT.getOS()) {
+  case llvm::Triple::IOS:
+    FoundationDroppedInVersion = VersionTuple(/*Major=*/13);
+    break;
+  case llvm::Triple::Darwin:
+  case llvm::Triple::MacOSX:
+    FoundationDroppedInVersion = VersionTuple(/*Major=*/10, /*Minor=*/15);
+    break;
+  default:
+    llvm_unreachable("Unexpected OS");
+  }
+  return TargetVersion < FoundationDroppedInVersion;
+}
+
+void CodeGenModule::emitAtAvailableLinkGuard() {
+  if (!IsPlatformVersionAtLeastFn)
+    return;
+  // @available requires CoreFoundation only on Darwin.
+  if (!Target.getTriple().isOSDarwin())
+    return;
+  // @available doesn't need Foundation on macOS 10.15+, iOS/tvOS 13+, or
+  // watchOS 6+.
+  if (!isFoundationNeededForDarwinAvailabilityCheck(
+          Target.getTriple(), Target.getPlatformMinVersion()))
+    return;
+  // Add -framework CoreFoundation to the linker commands. We still want to
+  // emit the core foundation reference down below because otherwise if
+  // CoreFoundation is not used in the code, the linker won't link the
+  // framework.
+  auto &Context = getLLVMContext();
+  llvm::Metadata *Args[2] = {llvm::MDString::get(Context, "-framework"),
+                             llvm::MDString::get(Context, "CoreFoundation")};
+  LinkerOptionsMetadata.push_back(llvm::MDNode::get(Context, Args));
+  // Emit a reference to a symbol from CoreFoundation to ensure that
+  // CoreFoundation is linked into the final binary.
+  llvm::FunctionType *FTy =
+      llvm::FunctionType::get(Int32Ty, {VoidPtrTy}, false);
+  llvm::FunctionCallee CFFunc =
+      CreateRuntimeFunction(FTy, "CFBundleGetVersionNumber");
+
+  llvm::FunctionType *CheckFTy = llvm::FunctionType::get(VoidTy, {}, false);
+  llvm::FunctionCallee CFLinkCheckFuncRef = CreateRuntimeFunction(
+      CheckFTy, "__clang_at_available_requires_core_foundation_framework",
+      llvm::AttributeList(), /*Local=*/true);
+  llvm::Function *CFLinkCheckFunc =
+      cast<llvm::Function>(CFLinkCheckFuncRef.getCallee()->stripPointerCasts());
+  if (CFLinkCheckFunc->empty()) {
+    CFLinkCheckFunc->setLinkage(llvm::GlobalValue::LinkOnceAnyLinkage);
+    CFLinkCheckFunc->setVisibility(llvm::GlobalValue::HiddenVisibility);
+    CodeGenFunction CGF(*this);
+    CGF.Builder.SetInsertPoint(CGF.createBasicBlock("", CFLinkCheckFunc));
+    CGF.EmitNounwindRuntimeCall(CFFunc,
+                                llvm::Constant::getNullValue(VoidPtrTy));
+    CGF.Builder.CreateUnreachable();
+    addCompilerUsedGlobal(CFLinkCheckFunc);
+  }
 }

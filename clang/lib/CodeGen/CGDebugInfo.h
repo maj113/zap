@@ -43,7 +43,6 @@ class ClassTemplateSpecializationDecl;
 class GlobalDecl;
 class Module;
 class ModuleMap;
-class ObjCInterfaceDecl;
 class UsingDecl;
 class VarDecl;
 enum class DynamicInitKind : unsigned;
@@ -106,25 +105,6 @@ class CGDebugInfo {
     }
   };
   PrintingCallbacks PrintCB = {*this};
-
-  struct ObjCInterfaceCacheEntry {
-    const ObjCInterfaceType *Type;
-    llvm::DIType *Decl;
-    llvm::DIFile *Unit;
-    ObjCInterfaceCacheEntry(const ObjCInterfaceType *Type, llvm::DIType *Decl,
-                            llvm::DIFile *Unit)
-        : Type(Type), Decl(Decl), Unit(Unit) {}
-  };
-
-  /// Cache of previously constructed interfaces which may change.
-  llvm::SmallVector<ObjCInterfaceCacheEntry, 32> ObjCInterfaceCache;
-
-  /// Cache of forward declarations for methods belonging to the interface.
-  /// The extra bit on the DISubprogram specifies whether a method is
-  /// "objc_direct".
-  llvm::DenseMap<const ObjCInterfaceDecl *,
-                 std::vector<llvm::PointerIntPair<llvm::DISubprogram *, 1>>>
-      ObjCMethodCache;
 
   /// Cache of references to clang modules and precompiled headers.
   llvm::DenseMap<const Module *, llvm::TrackingMDRef> ModuleCache;
@@ -198,7 +178,6 @@ private:
   llvm::DIType *CreateType(const TypedefType *Ty, llvm::DIFile *Fg);
   llvm::DIType *CreateType(const TemplateSpecializationType *Ty,
                            llvm::DIFile *Fg);
-  llvm::DIType *CreateType(const ObjCObjectPointerType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const PointerType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const BlockPointerType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const FunctionType *Ty, llvm::DIFile *F);
@@ -216,13 +195,6 @@ private:
   llvm::DICompositeType *CreateLimitedType(const RecordType *Ty);
   void CollectContainingType(const CXXRecordDecl *RD,
                              llvm::DICompositeType *CT);
-  /// Get Objective-C interface type.
-  llvm::DIType *CreateType(const ObjCInterfaceType *Ty, llvm::DIFile *F);
-  llvm::DIType *CreateTypeDefinition(const ObjCInterfaceType *Ty,
-                                     llvm::DIFile *F);
-  /// Get Objective-C object type.
-  llvm::DIType *CreateType(const ObjCObjectType *Ty, llvm::DIFile *F);
-  llvm::DIType *CreateType(const ObjCTypeParamType *Ty, llvm::DIFile *Unit);
 
   llvm::DIType *CreateType(const VectorType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const ConstantMatrixType *Ty, llvm::DIFile *F);
@@ -797,17 +769,6 @@ private:
   /// declaration for the given method definition.
   llvm::DISubprogram *getFunctionDeclaration(const Decl *D);
 
-  /// \return          debug info descriptor to the describe method declaration
-  ///                  for the given method definition.
-  /// \param FnType    For Objective-C methods, their type.
-  /// \param LineNo    The declaration's line number.
-  /// \param Flags     The DIFlags for the method declaration.
-  /// \param SPFlags   The subprogram-spcific flags for the method declaration.
-  llvm::DISubprogram *
-  getObjCMethodDeclaration(const Decl *D, llvm::DISubroutineType *FnType,
-                           unsigned LineNo, llvm::DINode::DIFlags Flags,
-                           llvm::DISubprogram::DISPFlags SPFlags);
-
   /// \return debug info descriptor to describe in-class static data
   /// member declaration for the given out-of-class definition.  If D
   /// is an out-of-class definition of a static data member of a
@@ -851,10 +812,6 @@ private:
   /// stored on the side.
   StringRef getFunctionName(const FunctionDecl *FD,
                             bool *NameIsSimplified = nullptr);
-
-  /// Returns the unmangled name of an Objective-C method.
-  /// This is the display name for the debugging info.
-  StringRef getObjCMethodName(const ObjCMethodDecl *FD);
 
   /// Return selector name. This is used for debugging
   /// info.

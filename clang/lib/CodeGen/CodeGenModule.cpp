@@ -16,7 +16,6 @@
 #include "CGCXXABI.h"
 #include "CGCall.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CodeGenFunction.h"
 #include "CodeGenPGO.h"
 #include "ConstantEmitter.h"
@@ -417,9 +416,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
 
   RuntimeCC = getTargetCodeGenInfo().getABIInfo().getRuntimeCC();
 
-  if (LangOpts.ObjC)
-    createObjCRuntime();
-
   // Enable TBAA unless it's suppressed. TSan and TySan need TBAA even at O0.
   if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
       (!CodeGenOpts.RelaxedAliasing && CodeGenOpts.OptimizationLevel > 0))
@@ -436,9 +432,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
     CGDebugInfo(*this);
 
   Block.GlobalUniqueCount = 0;
-
-  if (C.getLangOpts().ObjC)
-    ObjCData.reset(new ObjCEntrypoints());
 
   if (CodeGenOpts.hasProfileClangUse()) {
     auto ReaderOrErr = llvm::IndexedInstrProfReader::create(
@@ -473,26 +466,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
 }
 
 CodeGenModule::~CodeGenModule() {}
-
-void CodeGenModule::createObjCRuntime() {
-  // This is just isGNUFamily(), but we want to force implementors of
-  // new ABIs to decide how best to do this.
-  switch (LangOpts.ObjCRuntime.getKind()) {
-  case ObjCRuntime::GNUstep:
-  case ObjCRuntime::GCC:
-  case ObjCRuntime::ObjFW:
-    ObjCRuntime.reset(CreateGNUObjCRuntime(*this));
-    return;
-
-  case ObjCRuntime::FragileMacOSX:
-  case ObjCRuntime::MacOSX:
-  case ObjCRuntime::iOS:
-  case ObjCRuntime::WatchOS:
-    ObjCRuntime.reset(CreateMacObjCRuntime(*this));
-    return;
-  }
-  llvm_unreachable("bad runtime kind");
-}
 
 void CodeGenModule::addReplacement(StringRef Name, llvm::Constant *C) {
   Replacements[Name] = C;
@@ -907,9 +880,6 @@ void CodeGenModule::Release() {
   EmitCXXGlobalCleanUpFunc();
   registerGlobalDtorsWithAtExit();
   EmitCXXThreadLocalInitFunc();
-  if (ObjCRuntime)
-    if (llvm::Function *ObjCInitFunction = ObjCRuntime->ModuleInitFunction())
-      AddGlobalCtor(ObjCInitFunction);
   if (PGOReader) {
     getModule().setProfileSummary(
         PGOReader->getSummary(/* UseCS */ false).getMD(VMContext),
@@ -1369,7 +1339,6 @@ void CodeGenModule::Release() {
     break;
   }
 
-  SimplifyPersonality();
 
   if (getCodeGenOpts().EmitDeclMetadata)
     EmitDeclMetadata();
@@ -6026,37 +5995,6 @@ bool CodeGenModule::getExpressionLocationsEnabled() const {
   return !CodeGenOpts.EmitCodeView || CodeGenOpts.DebugColumnInfo;
 }
 
-QualType CodeGenModule::getObjCFastEnumerationStateType() {
-  if (ObjCFastEnumerationStateType.isNull()) {
-    RecordDecl *D = Context.buildImplicitRecord("__objcFastEnumerationState");
-    D->startDefinition();
-
-    QualType FieldTypes[] = {
-        Context.UnsignedLongTy, Context.getPointerType(Context.getObjCIdType()),
-        Context.getPointerType(Context.UnsignedLongTy),
-        Context.getConstantArrayType(Context.UnsignedLongTy, llvm::APInt(32, 5),
-                                     nullptr, ArraySizeModifier::Normal, 0)};
-
-    for (size_t i = 0; i < 4; ++i) {
-      FieldDecl *Field = FieldDecl::Create(Context,
-                                           D,
-                                           SourceLocation(),
-                                           SourceLocation(), nullptr,
-                                           FieldTypes[i], /*TInfo=*/nullptr,
-                                           /*BitWidth=*/nullptr,
-                                           /*Mutable=*/false,
-                                           ICIS_NoInit);
-      Field->setAccess(AS_public);
-      D->addDecl(Field);
-    }
-
-    D->completeDefinition();
-    ObjCFastEnumerationStateType = Context.getCanonicalTagType(D);
-  }
-
-  return ObjCFastEnumerationStateType;
-}
-
 llvm::Constant *
 CodeGenModule::GetConstantArrayFromStringLiteral(const StringLiteral *E) {
   assert(!E->getType()->isPointerType() && "Strings are always arrays");
@@ -6177,16 +6115,6 @@ CodeGenModule::GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
 
   return ConstantAddress(castStringLiteralToDefaultAddressSpace(*this, GV),
                          GV->getValueType(), Alignment);
-}
-
-/// GetAddrOfConstantStringFromObjCEncode - Return a pointer to a constant
-/// array for the given ObjCEncodeExpr node.
-ConstantAddress
-CodeGenModule::GetAddrOfConstantStringFromObjCEncode(const ObjCEncodeExpr *E) {
-  std::string Str;
-  getContext().getObjCEncodingForType(E->getEncodedType(), Str);
-
-  return GetAddrOfConstantCString(Str);
 }
 
 /// GetAddrOfConstantCString - Returns a pointer to a character array containing
@@ -6358,95 +6286,6 @@ ConstantAddress CodeGenModule::GetAddrOfGlobalTemporary(
   return ConstantAddress(CV, Type, Align);
 }
 
-/// EmitObjCPropertyImplementations - Emit information for synthesized
-/// properties for an implementation.
-void CodeGenModule::EmitObjCPropertyImplementations(const
-                                                    ObjCImplementationDecl *D) {
-  for (const auto *PID : D->property_impls()) {
-    // Dynamic is just for type-checking.
-    if (PID->getPropertyImplementation() == ObjCPropertyImplDecl::Synthesize) {
-      ObjCPropertyDecl *PD = PID->getPropertyDecl();
-
-      // Determine which methods need to be implemented, some may have
-      // been overridden. Note that ::isPropertyAccessor is not the method
-      // we want, that just indicates if the decl came from a
-      // property. What we want to know is if the method is defined in
-      // this implementation.
-      auto *Getter = PID->getGetterMethodDecl();
-      if (!Getter || Getter->isSynthesizedAccessorStub())
-        CodeGenFunction(*this).GenerateObjCGetter(
-            const_cast<ObjCImplementationDecl *>(D), PID);
-      auto *Setter = PID->getSetterMethodDecl();
-      if (!PD->isReadOnly() && (!Setter || Setter->isSynthesizedAccessorStub()))
-        CodeGenFunction(*this).GenerateObjCSetter(
-                                 const_cast<ObjCImplementationDecl *>(D), PID);
-    }
-  }
-}
-
-static bool needsDestructMethod(ObjCImplementationDecl *impl) {
-  const ObjCInterfaceDecl *iface = impl->getClassInterface();
-  for (const ObjCIvarDecl *ivar = iface->all_declared_ivar_begin();
-       ivar; ivar = ivar->getNextIvar())
-    if (ivar->getType().isDestructedType())
-      return true;
-
-  return false;
-}
-
-static bool AllTrivialInitializers(CodeGenModule &CGM,
-                                   ObjCImplementationDecl *D) {
-  CodeGenFunction CGF(CGM);
-  for (ObjCImplementationDecl::init_iterator B = D->init_begin(),
-       E = D->init_end(); B != E; ++B) {
-    CXXCtorInitializer *CtorInitExp = *B;
-    Expr *Init = CtorInitExp->getInit();
-    if (!CGF.isTrivialInitializer(Init))
-      return false;
-  }
-  return true;
-}
-
-/// EmitObjCIvarInitializations - Emit information for ivar initialization
-/// for an implementation.
-void CodeGenModule::EmitObjCIvarInitializations(ObjCImplementationDecl *D) {
-  // We might need a .cxx_destruct even if we don't have any ivar initializers.
-  if (needsDestructMethod(D)) {
-    const IdentifierInfo *II = &getContext().Idents.get(".cxx_destruct");
-    Selector cxxSelector = getContext().Selectors.getSelector(0, &II);
-    ObjCMethodDecl *DTORMethod = ObjCMethodDecl::Create(
-        getContext(), D->getLocation(), D->getLocation(), cxxSelector,
-        getContext().VoidTy, nullptr, D,
-        /*isInstance=*/true, /*isVariadic=*/false,
-        /*isPropertyAccessor=*/true, /*isSynthesizedAccessorStub=*/false,
-        /*isImplicitlyDeclared=*/true,
-        /*isDefined=*/false, ObjCImplementationControl::Required);
-    D->addInstanceMethod(DTORMethod);
-    CodeGenFunction(*this).GenerateObjCCtorDtorMethod(D, DTORMethod, false);
-    D->setHasDestructors(true);
-  }
-
-  // If the implementation doesn't have any ivar initializers, we don't need
-  // a .cxx_construct.
-  if (D->getNumIvarInitializers() == 0 ||
-      AllTrivialInitializers(*this, D))
-    return;
-
-  const IdentifierInfo *II = &getContext().Idents.get(".cxx_construct");
-  Selector cxxSelector = getContext().Selectors.getSelector(0, &II);
-  // The constructor returns 'self'.
-  ObjCMethodDecl *CTORMethod = ObjCMethodDecl::Create(
-      getContext(), D->getLocation(), D->getLocation(), cxxSelector,
-      getContext().getObjCIdType(), nullptr, D, /*isInstance=*/true,
-      /*isVariadic=*/false,
-      /*isPropertyAccessor=*/true, /*isSynthesizedAccessorStub=*/false,
-      /*isImplicitlyDeclared=*/true,
-      /*isDefined=*/false, ObjCImplementationControl::Required);
-  D->addInstanceMethod(CTORMethod);
-  CodeGenFunction(*this).GenerateObjCCtorDtorMethod(D, CTORMethod, true);
-  D->setHasNonZeroConstructors(true);
-}
-
 // EmitLinkageSpec - Emit all declarations in a linkage spec.
 void CodeGenModule::EmitLinkageSpec(const LinkageSpecDecl *LSD) {
   if (LSD->getLanguage() != LinkageSpecLanguageIDs::C &&
@@ -6492,19 +6331,8 @@ void CodeGenModule::EmitTopLevelStmt(const TopLevelStmtDecl *D) {
 }
 
 void CodeGenModule::EmitDeclContext(const DeclContext *DC) {
-  for (auto *I : DC->decls()) {
-    // Unlike other DeclContexts, the contents of an ObjCImplDecl at TU scope
-    // are themselves considered "top-level", so EmitTopLevelDecl on an
-    // ObjCImplDecl does not recursively visit them. We need to do that in
-    // case they're nested inside another construct (LinkageSpecDecl /
-    // ExportDecl) that does stop them from being considered "top-level".
-    if (auto *OID = dyn_cast<ObjCImplDecl>(I)) {
-      for (auto *M : OID->methods())
-        EmitTopLevelDecl(M);
-    }
-
+  for (auto *I : DC->decls())
     EmitTopLevelDecl(I);
-  }
 }
 
 /// EmitTopLevelDecl - Emit code for a single top level declaration.
@@ -6610,49 +6438,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
   case Decl::StaticAssert:
   case Decl::ExplicitInstantiation:
     // Nothing to do.
-    break;
-
-  // Objective-C Decls
-
-  // Forward declarations, no (immediate) code generation.
-  case Decl::ObjCInterface:
-  case Decl::ObjCCategory:
-    break;
-
-  case Decl::ObjCProtocol: {
-    auto *Proto = cast<ObjCProtocolDecl>(D);
-    if (Proto->isThisDeclarationADefinition())
-      ObjCRuntime->GenerateProtocol(Proto);
-    break;
-  }
-
-  case Decl::ObjCCategoryImpl:
-    // Categories have properties but don't support synthesize so we
-    // can ignore them here.
-    ObjCRuntime->GenerateCategory(cast<ObjCCategoryImplDecl>(D));
-    break;
-
-  case Decl::ObjCImplementation: {
-    auto *OMD = cast<ObjCImplementationDecl>(D);
-    EmitObjCPropertyImplementations(OMD);
-    EmitObjCIvarInitializations(OMD);
-    ObjCRuntime->GenerateClass(OMD);
-    // Emit global variable debug information.
-    if (CGDebugInfo *DI = getModuleDebugInfo())
-      if (getCodeGenOpts().hasReducedDebugInfo())
-        DI->getOrCreateInterfaceType(getContext().getObjCInterfaceType(
-            OMD->getClassInterface()), OMD->getLocation());
-    break;
-  }
-  case Decl::ObjCMethod: {
-    auto *OMD = cast<ObjCMethodDecl>(D);
-    // If this is not a prototype, emit the body.
-    if (OMD->getBody())
-      CodeGenFunction(*this).GenerateObjCMethod(OMD);
-    break;
-  }
-  case Decl::ObjCCompatibleAlias:
-    ObjCRuntime->RegisterAlias(cast<ObjCCompatibleAliasDecl>(D));
     break;
 
   case Decl::PragmaComment: {
@@ -6988,10 +6773,6 @@ llvm::Constant *CodeGenModule::GetAddrOfRTTIDescriptor(QualType Ty,
   // and it's not for EH?
   if (!shouldEmitRTTI(ForEH))
     return llvm::Constant::getNullValue(GlobalsInt8PtrTy);
-
-  if (ForEH && Ty->isObjCObjectPointerType() &&
-      LangOpts.ObjCRuntime.isGNUFamily())
-    return ObjCRuntime->GetEHType(Ty);
 
   return getCXXABI().getAddrOfRTTIDescriptor(Ty);
 }

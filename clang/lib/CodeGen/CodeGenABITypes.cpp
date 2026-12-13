@@ -31,13 +31,6 @@ void CodeGen::addDefaultFunctionDefinitionAttributes(CodeGenModule &CGM,
 }
 
 const CGFunctionInfo &
-CodeGen::arrangeObjCMessageSendSignature(CodeGenModule &CGM,
-                                         const ObjCMethodDecl *MD,
-                                         QualType receiverType) {
-  return CGM.getTypes().arrangeObjCMessageSendSignature(MD, receiverType);
-}
-
-const CGFunctionInfo &
 CodeGen::arrangeFreeFunctionType(CodeGenModule &CGM,
                                  CanQual<FunctionProtoType> Ty) {
   return CGM.getTypes().arrangeFreeFunctionType(Ty);

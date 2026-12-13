@@ -44,9 +44,6 @@ class CXXDestructorDecl;
 class CXXRecordDecl;
 class CXXMethodDecl;
 class GlobalDecl;
-class ObjCContainerDecl;
-class ObjCMethodDecl;
-class ObjCProtocolDecl;
 
 namespace CodeGen {
 class CGFunctionInfo;
@@ -61,10 +58,6 @@ struct ImplicitCXXConstructorArgs {
   /// Implicit arguments to add after the explicit arguments.
   SmallVector<llvm::Value *, 1> Suffix;
 };
-
-const CGFunctionInfo &arrangeObjCMessageSendSignature(CodeGenModule &CGM,
-                                                      const ObjCMethodDecl *MD,
-                                                      QualType receiverType);
 
 const CGFunctionInfo &arrangeFreeFunctionType(CodeGenModule &CGM,
                                               CanQual<FunctionProtoType> Ty);
@@ -207,27 +200,6 @@ llvm::Function *getNonTrivialCStructMoveAssignmentOperator(
 llvm::Function *getNonTrivialCStructDestructor(CodeGenModule &CGM,
                                                CharUnits DstAlignment,
                                                bool IsVolatile, QualType QT);
-
-/// Get a pointer to a protocol object for the given declaration, emitting it if
-/// it hasn't already been emitted in this translation unit. Note that the ABI
-/// for emitting a protocol reference in code (e.g. for a protocol expression)
-/// in most runtimes is not as simple as just materializing a pointer to this
-/// object.
-llvm::Constant *emitObjCProtocolObject(CodeGenModule &CGM,
-                                       const ObjCProtocolDecl *p);
-
-/// Get the appropriate callee for an ObjC direct method. Returns the thunk
-/// if the receiver may be null (or class may be unrealized) and precondition
-/// thunks are enabled, otherwise returns the true implementation.
-///
-/// This allows external compilers (e.g., Swift) to reuse Clang's thunk
-/// generation logic when calling ObjC direct methods, ensuring consistent
-/// nil-check behavior.
-llvm::Function *getObjCDirectMethodCallee(CodeGenModule &CGM,
-                                          const ObjCMethodDecl *OMD,
-                                          const ObjCContainerDecl *CD,
-                                          bool ReceiverCanBeNull,
-                                          bool ClassObjectCanBeUnrealized);
 
 }  // end namespace CodeGen
 }  // end namespace clang
