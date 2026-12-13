@@ -18,7 +18,6 @@
 #include "llvm/IR/ProfileSummary.h"
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/ProfileData/ProfileCommon.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -379,9 +378,8 @@ Error InstrProfWriter::writeVTableNames(ProfOStream &OS) {
 
   std::string CompressedVTableNames;
   if (!VTableNameStrs.empty())
-    if (Error E = collectGlobalObjectNameStrings(
-            VTableNameStrs, compression::zlib::isAvailable(),
-            CompressedVTableNames))
+    if (Error E =
+            collectGlobalObjectNameStrings(VTableNameStrs, CompressedVTableNames))
       return E;
 
   const uint64_t CompressedStringLen = CompressedVTableNames.length();

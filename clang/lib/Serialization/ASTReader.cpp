@@ -106,7 +106,6 @@
 #include "llvm/Bitstream/BitstreamReader.h"
 #include "llvm/Support/Chrono.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/DJB.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
@@ -1897,8 +1896,7 @@ bool ASTReader::ReadSLocEntry(int ID) {
     return true;
   }
 
-  // Local helper to read the (possibly-compressed) buffer data following the
-  // entry record.
+  // Local helper to read the buffer data following the entry record.
   auto ReadBuffer = [this](
       BitstreamCursor &SLocEntryCursor,
       StringRef Name) -> std::unique_ptr<llvm::MemoryBuffer> {
@@ -1919,22 +1917,11 @@ bool ASTReader::ReadSLocEntry(int ID) {
     }
     unsigned RecCode = MaybeRecCode.get();
 
-    if (RecCode == SM_SLOC_BUFFER_BLOB_COMPRESSED) {
-      SmallVector<uint8_t, 0> Decompressed;
-      if (llvm::Error E = llvm::compression::decompress(
-              llvm::arrayRefFromStringRef(Blob), Decompressed, Record[0])) {
-        Error("could not decompress embedded file contents: " +
-              llvm::toString(std::move(E)));
-        return nullptr;
-      }
-      return llvm::MemoryBuffer::getMemBufferCopy(
-          llvm::toStringRef(Decompressed), Name);
-    } else if (RecCode == SM_SLOC_BUFFER_BLOB) {
-      return llvm::MemoryBuffer::getMemBuffer(Blob.drop_back(1), Name, true);
-    } else {
+    if (RecCode != SM_SLOC_BUFFER_BLOB) {
       Error("AST record has invalid code");
       return nullptr;
     }
+    return llvm::MemoryBuffer::getMemBuffer(Blob.drop_back(1), Name, true);
   };
 
   ModuleFile *F = GlobalSLocEntryMap.find(-ID)->second;

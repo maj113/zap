@@ -36,7 +36,6 @@
 #include "llvm/MC/StringTableBuilder.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -131,10 +130,6 @@ struct ELFWriter {
   bool is64Bit() const;
 
   uint64_t align(Align Alignment);
-
-  bool maybeWriteCompression(uint32_t ChType, uint64_t Size,
-                             SmallVectorImpl<uint8_t> &CompressedContents,
-                             Align Alignment);
 
 public:
   ELFWriter(MCAssembler &Asm, ELFObjectWriter &OWriter, raw_pwrite_stream &OS,
@@ -674,74 +669,8 @@ MCSectionELF *ELFWriter::createRelocationSection(MCContext &Ctx,
   return RelaSection;
 }
 
-// Include the debug info compression header.
-bool ELFWriter::maybeWriteCompression(
-    uint32_t ChType, uint64_t Size,
-    SmallVectorImpl<uint8_t> &CompressedContents, Align Alignment) {
-  uint64_t HdrSize =
-      is64Bit() ? sizeof(ELF::Elf64_Chdr) : sizeof(ELF::Elf32_Chdr);
-  if (Size <= HdrSize + CompressedContents.size())
-    return false;
-  // Platform specific header is followed by compressed data.
-  if (is64Bit()) {
-    // Write Elf64_Chdr header.
-    write(static_cast<ELF::Elf64_Word>(ChType));
-    write(static_cast<ELF::Elf64_Word>(0)); // ch_reserved field.
-    write(static_cast<ELF::Elf64_Xword>(Size));
-    write(static_cast<ELF::Elf64_Xword>(Alignment.value()));
-  } else {
-    // Write Elf32_Chdr header otherwise.
-    write(static_cast<ELF::Elf32_Word>(ChType));
-    write(static_cast<ELF::Elf32_Word>(Size));
-    write(static_cast<ELF::Elf32_Word>(Alignment.value()));
-  }
-  return true;
-}
-
 void ELFWriter::writeSectionData(MCSection &Sec) {
-  MCSectionELF &Section = static_cast<MCSectionELF &>(Sec);
-  StringRef SectionName = Section.getName();
-  auto &Ctx = Asm.getContext();
-  const DebugCompressionType CompressionType =
-      Ctx.getTargetOptions().CompressDebugSections;
-  if (CompressionType == DebugCompressionType::None ||
-      !SectionName.starts_with(".debug_")) {
-    Asm.writeSectionData(W.OS, &Section);
-    return;
-  }
-
-  SmallVector<char, 128> UncompressedData;
-  raw_svector_ostream VecOS(UncompressedData);
-  Asm.writeSectionData(VecOS, &Section);
-  ArrayRef<uint8_t> Uncompressed =
-      ArrayRef(reinterpret_cast<uint8_t *>(UncompressedData.data()),
-               UncompressedData.size());
-
-  SmallVector<uint8_t, 128> Compressed;
-  uint32_t ChType;
-  switch (CompressionType) {
-  case DebugCompressionType::None:
-    llvm_unreachable("has been handled");
-  case DebugCompressionType::Zlib:
-    ChType = ELF::ELFCOMPRESS_ZLIB;
-    break;
-  case DebugCompressionType::Zstd:
-    ChType = ELF::ELFCOMPRESS_ZSTD;
-    break;
-  }
-  compression::compress(compression::Params(CompressionType), Uncompressed,
-                        Compressed);
-  if (!maybeWriteCompression(ChType, UncompressedData.size(), Compressed,
-                             Sec.getAlign())) {
-    W.OS << UncompressedData;
-    return;
-  }
-
-  Section.setFlags(Section.getFlags() | ELF::SHF_COMPRESSED);
-  // Alignment field should reflect the requirements of
-  // the compressed section header.
-  Section.setAlignment(is64Bit() ? Align(8) : Align(4));
-  W.OS << toStringRef(Compressed);
+  Asm.writeSectionData(W.OS, &Sec);
 }
 
 void ELFWriter::writeSectionHeaderEntry(uint32_t Name, uint32_t Type,

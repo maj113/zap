@@ -1736,8 +1736,7 @@ void InstrLowerer::emitNameData() {
     return;
 
   std::string CompressedNameStr;
-  if (Error E = collectPGOFuncNameStrings(ReferencedNames, CompressedNameStr,
-                                          DoInstrProfNameCompression)) {
+  if (Error E = collectPGOFuncNameStrings(ReferencedNames, CompressedNameStr)) {
     report_fatal_error(Twine(toString(std::move(E))), false);
   }
 
@@ -1771,8 +1770,7 @@ void InstrLowerer::emitVTableNames() {
 
   // Collect the PGO names of referenced vtables and compress them.
   std::string CompressedVTableNames;
-  if (Error E = collectVTableStrings(ReferencedVTables, CompressedVTableNames,
-                                     DoInstrProfNameCompression)) {
+  if (Error E = collectVTableStrings(ReferencedVTables, CompressedVTableNames)) {
     report_fatal_error(Twine(toString(std::move(E))), false);
   }
 

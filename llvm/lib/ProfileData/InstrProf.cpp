@@ -32,7 +32,6 @@
 #include "llvm/ProfileData/InstrProfReader.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -140,12 +139,6 @@ static std::string getInstrProfErrString(instrprof_error Err,
     break;
   case instrprof_error::value_site_count_mismatch:
     OS << "function value site count change detected (counter mismatch)";
-    break;
-  case instrprof_error::compress_failed:
-    OS << "failed to compress data (zlib)";
-    break;
-  case instrprof_error::uncompress_failed:
-    OS << "failed to uncompress data (zlib)";
     break;
   case instrprof_error::empty_raw_profile:
     OS << "empty raw profile file";
@@ -520,28 +513,13 @@ Error readAndDecodeStrings(StringRef NameStrings,
     uint32_t N;
     uint64_t UncompressedSize = decodeULEB128(P, &N);
     P += N;
-    uint64_t CompressedSize = decodeULEB128(P, &N);
+    // A non-zero compressed size marks zlib-compressed names, which Zap
+    // does not read.
+    if (decodeULEB128(P, &N) != 0)
+      return make_error<InstrProfError>(instrprof_error::zlib_unavailable);
     P += N;
-    const bool IsCompressed = (CompressedSize != 0);
-    SmallVector<uint8_t, 128> UncompressedNameStrings;
-    StringRef NameStrings;
-    if (IsCompressed) {
-      if (!llvm::compression::zlib::isAvailable())
-        return make_error<InstrProfError>(instrprof_error::zlib_unavailable);
-
-      if (Error E = compression::zlib::decompress(ArrayRef(P, CompressedSize),
-                                                  UncompressedNameStrings,
-                                                  UncompressedSize)) {
-        consumeError(std::move(E));
-        return make_error<InstrProfError>(instrprof_error::uncompress_failed);
-      }
-      P += CompressedSize;
-      NameStrings = toStringRef(UncompressedNameStrings);
-    } else {
-      NameStrings =
-          StringRef(reinterpret_cast<const char *>(P), UncompressedSize);
-      P += UncompressedSize;
-    }
+    StringRef NameStrings(reinterpret_cast<const char *>(P), UncompressedSize);
+    P += UncompressedSize;
     // Now parse the name strings.
     SmallVector<StringRef, 0> Names;
     NameStrings.split(Names, getInstrProfNameSeparator());
@@ -676,7 +654,7 @@ void InstrProfSymtab::dumpNames(raw_ostream &OS) const {
 }
 
 Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
-                                     bool DoCompression, std::string &Result) {
+                                     std::string &Result) {
   assert(!NameStrs.empty() && "No name data to emit");
 
   uint8_t Header[20], *P = Header;
@@ -687,30 +665,12 @@ Error collectGlobalObjectNameStrings(ArrayRef<std::string> NameStrs,
                  .count(getInstrProfNameSeparator()) == (NameStrs.size() - 1) &&
          "PGO name is invalid (contains separator token)");
 
-  unsigned EncLen = encodeULEB128(UncompressedNameStrings.length(), P);
-  P += EncLen;
-
-  auto WriteStringToResult = [&](size_t CompressedLen, StringRef InputStr) {
-    EncLen = encodeULEB128(CompressedLen, P);
-    P += EncLen;
-    char *HeaderStr = reinterpret_cast<char *>(&Header[0]);
-    unsigned HeaderLen = P - &Header[0];
-    Result.append(HeaderStr, HeaderLen);
-    Result += InputStr;
-    return Error::success();
-  };
-
-  if (!DoCompression) {
-    return WriteStringToResult(0, UncompressedNameStrings);
-  }
-
-  SmallVector<uint8_t, 128> CompressedNameStrings;
-  compression::zlib::compress(arrayRefFromStringRef(UncompressedNameStrings),
-                              CompressedNameStrings,
-                              compression::zlib::BestSizeCompression);
-
-  return WriteStringToResult(CompressedNameStrings.size(),
-                             toStringRef(CompressedNameStrings));
+  P += encodeULEB128(UncompressedNameStrings.length(), P);
+  // The compressed length: zero, the names are stored as they are.
+  P += encodeULEB128(0, P);
+  Result.append(reinterpret_cast<char *>(Header), P - Header);
+  Result += UncompressedNameStrings;
+  return Error::success();
 }
 
 StringRef getPGOFuncNameVarInitializer(GlobalVariable *NameVar) {
@@ -721,23 +681,20 @@ StringRef getPGOFuncNameVarInitializer(GlobalVariable *NameVar) {
 }
 
 Error collectPGOFuncNameStrings(ArrayRef<GlobalVariable *> NameVars,
-                                std::string &Result, bool DoCompression) {
+                                std::string &Result) {
   std::vector<std::string> NameStrs;
   for (auto *NameVar : NameVars) {
     NameStrs.push_back(std::string(getPGOFuncNameVarInitializer(NameVar)));
   }
-  return collectGlobalObjectNameStrings(
-      NameStrs, compression::zlib::isAvailable() && DoCompression, Result);
+  return collectGlobalObjectNameStrings(NameStrs, Result);
 }
 
 Error collectVTableStrings(ArrayRef<GlobalVariable *> VTables,
-                           std::string &Result, bool DoCompression) {
+                           std::string &Result) {
   std::vector<std::string> VTableNameStrs;
   for (auto *VTable : VTables)
     VTableNameStrs.push_back(getIRPGOObjectName(*VTable));
-  return collectGlobalObjectNameStrings(
-      VTableNameStrs, compression::zlib::isAvailable() && DoCompression,
-      Result);
+  return collectGlobalObjectNameStrings(VTableNameStrs, Result);
 }
 
 void InstrProfRecord::accumulateCounts(CountSumOrPercent &Sum) const {

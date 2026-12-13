@@ -104,7 +104,6 @@ public:
   /// Get the alignment of this section.
   Align getAlignment() const;
 
-  bool isCompressed() const;
   /// Whether this section contains instructions.
   bool isText() const;
   /// Whether this section contains data, not instructions.
@@ -260,7 +259,6 @@ protected:
   virtual Expected<ArrayRef<uint8_t>>
   getSectionContents(DataRefImpl Sec) const = 0;
   virtual uint64_t getSectionAlignment(DataRefImpl Sec) const = 0;
-  virtual bool isSectionCompressed(DataRefImpl Sec) const = 0;
   virtual bool isSectionText(DataRefImpl Sec) const = 0;
   virtual bool isSectionData(DataRefImpl Sec) const = 0;
   virtual bool isSectionBSS(DataRefImpl Sec) const = 0;
@@ -505,10 +503,6 @@ inline Expected<StringRef> SectionRef::getContents() const {
 inline Align SectionRef::getAlignment() const {
   return MaybeAlign(OwningObject->getSectionAlignment(SectionPimpl))
       .valueOrOne();
-}
-
-inline bool SectionRef::isCompressed() const {
-  return OwningObject->isSectionCompressed(SectionPimpl);
 }
 
 inline bool SectionRef::isText() const {

@@ -34,7 +34,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFTypeUnit.h"
 #include "llvm/DebugInfo/DWARF/DWARFUnitIndex.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Object/Decompressor.h"
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Object/RelocationResolver.h"
@@ -1279,10 +1278,6 @@ class DWARFObjInMemory final : public DWARFObject {
   StringRef TUIndexSection;
   StringRef LineStrSection;
 
-  // A deque holding section data whose iterators are not invalidated when
-  // new decompressed sections are inserted at the end.
-  std::deque<SmallString<0>> UncompressedSections;
-
   StringRef *mapSectionToMember(StringRef Name) {
     if (DWARFSection *Sec = mapNameToDWARFSection(Name))
       return &Sec->Data;
@@ -1301,28 +1296,6 @@ class DWARFObjInMemory final : public DWARFObject {
         .Case("debug_line_str", &LineStrSection)
         // Any more debug info sections go here.
         .Default(nullptr);
-  }
-
-  /// If Sec is compressed section, decompresses and updates its contents
-  /// provided by Data. Otherwise leaves it unchanged.
-  Error maybeDecompress(const object::SectionRef &Sec, StringRef Name,
-                        StringRef &Data) {
-    if (!Sec.isCompressed())
-      return Error::success();
-
-    Expected<Decompressor> Decompressor =
-        Decompressor::create(Name, Data, IsLittleEndian, AddressSize == 8);
-    if (!Decompressor)
-      return Decompressor.takeError();
-
-    SmallString<0> Out;
-    if (auto Err = Decompressor->resizeAndDecompress(Out))
-      return Err;
-
-    UncompressedSections.push_back(std::move(Out));
-    Data = UncompressedSections.back();
-
-    return Error::success();
   }
 
 public:
@@ -1389,14 +1362,7 @@ public:
         if (E)
           Data = *E;
         else
-          // maybeDecompress below will error.
           consumeError(E.takeError());
-      }
-
-      if (auto Err = maybeDecompress(Section, Name, Data)) {
-        HandleError(createError("failed to decompress '" + Name + "', ",
-                                std::move(Err)));
-        continue;
       }
 
       // Map platform specific debug section names to DWARF standard section
