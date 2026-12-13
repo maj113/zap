@@ -114,9 +114,6 @@ class CompilerInstance : public ModuleLoader {
   /// The AST context.
   IntrusiveRefCntPtr<ASTContext> Context;
 
-  /// An optional sema source that will be attached to sema.
-  IntrusiveRefCntPtr<ExternalSemaSource> ExternalSemaSrc;
-
   /// The AST consumer.
   std::unique_ptr<ASTConsumer> Consumer;
 
@@ -167,12 +164,6 @@ class CompilerInstance : public ModuleLoader {
 
   /// One or more modules failed to build.
   bool DisableGeneratingGlobalModuleIndex = false;
-
-  /// The stream for verbose output if owned, otherwise nullptr.
-  std::unique_ptr<raw_ostream> OwnedVerboseOutputStream;
-
-  /// The stream for verbose output.
-  raw_ostream *VerboseOutputStream = &llvm::errs();
 
   /// The list of active output files.
   std::list<llvm::vfs::OutputFile> OutputFiles;
@@ -255,8 +246,6 @@ public:
   /// @{
 
   CompilerInvocation &getInvocation() { return *Invocation; }
-
-  std::shared_ptr<CompilerInvocation> getInvocationPtr() { return Invocation; }
 
   /// Indicates whether we should (re)build the global module index.
   bool shouldBuildGlobalModuleIndex() const;
@@ -368,16 +357,8 @@ public:
   /// @name VerboseOutputStream
   /// @{
 
-  /// Replace the current stream for verbose output.
-  void setVerboseOutputStream(raw_ostream &Value);
-
-  /// Replace the current stream for verbose output.
-  void setVerboseOutputStream(std::unique_ptr<raw_ostream> Value);
-
   /// Get the current stream for verbose output.
-  raw_ostream &getVerboseOutputStream() {
-    return *VerboseOutputStream;
-  }
+  raw_ostream &getVerboseOutputStream() { return llvm::errs(); }
 
   /// @}
   /// @name Target Info
@@ -388,11 +369,6 @@ public:
   TargetInfo &getTarget() const {
     assert(Target && "Compiler instance has no target!");
     return *Target;
-  }
-
-  IntrusiveRefCntPtr<TargetInfo> getTargetPtr() const {
-    assert(Target && "Compiler instance has no target!");
-    return Target;
   }
 
   /// Replace the current Target.
@@ -455,10 +431,6 @@ public:
   /// @name Output Manager
   /// @{
 
-  /// Set the output manager.
-  void
-  setOutputManager(IntrusiveRefCntPtr<llvm::vfs::OutputBackend> NewOutputs);
-
   /// Create an output manager.
   void createOutputManager();
 
@@ -499,8 +471,6 @@ public:
     return *PP;
   }
 
-  std::shared_ptr<Preprocessor> getPreprocessorPtr() { return PP; }
-
   /// Replace the current preprocessor.
   void setPreprocessor(std::shared_ptr<Preprocessor> Value);
 
@@ -514,8 +484,6 @@ public:
     assert(Context && "Compiler instance has no AST context!");
     return *Context;
   }
-
-  IntrusiveRefCntPtr<ASTContext> getASTContextPtr() const;
 
   void resetAndLeakASTContext() {
     llvm::BuryPointer(Context.get());
@@ -826,10 +794,6 @@ public:
   void makeModuleVisible(Module *Mod, Module::NameVisibilityKind Visibility,
                          SourceLocation ImportLoc) override;
 
-  bool hadModuleLoaderFatalFailure() const {
-    return ModuleLoader::HadFatalFailure;
-  }
-
   GlobalModuleIndex *loadGlobalModuleIndex(SourceLocation TriggerLoc) override;
 
   bool lookupMissingImports(StringRef Name, SourceLocation TriggerLoc) override;
@@ -852,10 +816,7 @@ public:
     return DependencyCollectors;
   }
 
-  void setExternalSemaSource(IntrusiveRefCntPtr<ExternalSemaSource> ESS);
-
   ModuleCache &getModuleCache() const { return *ModCache; }
-  std::shared_ptr<ModuleCache> getModuleCachePtr() const { return ModCache; }
 
   /// See \c InheritedDirectoryDependencies.
   ArrayRef<std::string> getInheritedDirectoryDependencies() const {
