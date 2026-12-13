@@ -149,7 +149,7 @@ void elf::addReservedSymbols(Ctx &ctx) {
 
     s->resolve(ctx, Defined{ctx, ctx.internalFile, StringRef(), STB_GLOBAL,
                             STV_HIDDEN, STT_NOTYPE, /*value=*/0, /*size=*/0,
-                            ctx.out.elfHeader.get()});
+                            ctx.out.elfHeader});
     ctx.sym.globalOffsetTable = cast<Defined>(s);
   }
 
@@ -157,18 +157,18 @@ void elf::addReservedSymbols(Ctx &ctx) {
   // this symbol unconditionally even when using a linker script, which
   // differs from the behavior implemented by GNU linker which only define
   // this symbol if ELF headers are in the memory mapped segment.
-  addOptionalRegular(ctx, "__ehdr_start", ctx.out.elfHeader.get(), 0,
+  addOptionalRegular(ctx, "__ehdr_start", ctx.out.elfHeader, 0,
                      STV_HIDDEN);
 
   // __executable_start is not documented, but the expectation of at
   // least the Android libc is that it points to the ELF header.
-  addOptionalRegular(ctx, "__executable_start", ctx.out.elfHeader.get(), 0,
+  addOptionalRegular(ctx, "__executable_start", ctx.out.elfHeader, 0,
                      STV_HIDDEN);
 
   // __dso_handle symbol is passed to cxa_finalize as a marker to identify
   // each DSO. The address of the symbol doesn't matter as long as they are
   // different in different DSOs, so we chose the start address of the DSO.
-  addOptionalRegular(ctx, "__dso_handle", ctx.out.elfHeader.get(), 0,
+  addOptionalRegular(ctx, "__dso_handle", ctx.out.elfHeader, 0,
                      STV_HIDDEN);
 
   // If linker script do layout we do not need to create any standard symbols.
@@ -176,7 +176,7 @@ void elf::addReservedSymbols(Ctx &ctx) {
     return;
 
   auto add = [&](StringRef s, int64_t pos) {
-    return addOptionalRegular(ctx, s, ctx.out.elfHeader.get(), pos,
+    return addOptionalRegular(ctx, s, ctx.out.elfHeader, pos,
                               STV_DEFAULT);
   };
 
@@ -701,10 +701,10 @@ template <class ELFT> void Writer<ELFT>::addRelIpltSymbols() {
   // .rela.dyn will be present in the output.
   std::string name = ctx.arg.isRela ? "__rela_iplt_start" : "__rel_iplt_start";
   ctx.sym.relaIpltStart =
-      addOptionalRegular(ctx, name, ctx.out.elfHeader.get(), 0, STV_HIDDEN);
+      addOptionalRegular(ctx, name, ctx.out.elfHeader, 0, STV_HIDDEN);
   name.replace(name.size() - 5, 5, "end");
   ctx.sym.relaIpltEnd =
-      addOptionalRegular(ctx, name, ctx.out.elfHeader.get(), 0, STV_HIDDEN);
+      addOptionalRegular(ctx, name, ctx.out.elfHeader, 0, STV_HIDDEN);
 }
 
 static bool updateRelIpltSymbols(Ctx &ctx) {
@@ -732,9 +732,9 @@ template <class ELFT> void Writer<ELFT>::setReservedSymbolSections() {
   if (ctx.sym.globalOffsetTable) {
     // The _GLOBAL_OFFSET_TABLE_ symbol is defined by target convention usually
     // to the start of the .got or .got.plt section.
-    InputSection *sec = ctx.in.gotPlt.get();
+    InputSection *sec = ctx.in.gotPlt;
     if (!ctx.target->gotBaseSymInGotPlt)
-      sec = ctx.in.got.get();
+      sec = ctx.in.got;
     ctx.sym.globalOffsetTable->section = sec;
   }
 
@@ -1310,7 +1310,7 @@ template <class ELFT> void Writer<ELFT>::finalizeAddressDependentContent() {
       changed |= a64p.createFixes();
     }
 
-    finalizeSynthetic(ctx, ctx.in.got.get());
+    finalizeSynthetic(ctx, ctx.in.got);
 
     // The R_AARCH64_AUTH_RELATIVE has a smaller addend field as bits [63:32]
     // encode the signing schema. We've put relocations in .relr.auth.dyn
@@ -1341,7 +1341,7 @@ template <class ELFT> void Writer<ELFT>::finalizeAddressDependentContent() {
       changed |= ctx.in.relrAuthDyn->updateAllocSize(ctx);
     if (ctx.in.dynamic && ctx.in.dynamic->getParent()) {
       size_t oldSize = ctx.in.dynamic->getSize();
-      finalizeSynthetic(ctx, ctx.in.dynamic.get());
+      finalizeSynthetic(ctx, ctx.in.dynamic);
       changed |= (oldSize != ctx.in.dynamic->getSize());
     }
 
@@ -1496,10 +1496,10 @@ static bool mayGrowLate(Ctx &ctx, SyntheticSection *sec) {
   // relaxOnce may add GOT entries that need relative relocations.
   if (ctx.arg.isPic && ctx.in.got && ctx.in.got->hasDeferredEntries &&
       sec == (ctx.in.relrDyn
-                  ? static_cast<SyntheticSection *>(ctx.in.relrDyn.get())
-                  : ctx.in.relaDyn.get()))
+                  ? static_cast<SyntheticSection *>(ctx.in.relrDyn)
+                  : ctx.in.relaDyn))
     return true;
-  if (sec != ctx.in.relaDyn.get())
+  if (sec != ctx.in.relaDyn)
     return false;
   // Relocations may move here from .relr.auth.dyn.
   if (ctx.in.relrAuthDyn && ctx.in.relrAuthDyn->isNeeded())
@@ -1581,7 +1581,7 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
     if (ctx.in.dynamic->parent) {
       Symbol *s = ctx.symtab->addSymbol(Defined{
           ctx, ctx.internalFile, "_DYNAMIC", STB_WEAK, STV_HIDDEN, STT_NOTYPE,
-          /*value=*/0, /*size=*/0, ctx.in.dynamic.get()});
+          /*value=*/0, /*size=*/0, ctx.in.dynamic});
       s->isUsedInRegularObj = true;
     }
 
@@ -1613,7 +1613,7 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
     // pieces. The relocation scan uses those pieces, so this has to be
     // earlier.
     {
-      finalizeSynthetic(ctx, ctx.in.ehFrame.get());
+      finalizeSynthetic(ctx, ctx.in.ehFrame);
     }
   }
 
@@ -1803,32 +1803,32 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   }
 
   {
-    finalizeSynthetic(ctx, ctx.in.bss.get());
-    finalizeSynthetic(ctx, ctx.in.bssRelRo.get());
-    finalizeSynthetic(ctx, ctx.in.symTabShndx.get());
-    finalizeSynthetic(ctx, ctx.in.shStrTab.get());
-    finalizeSynthetic(ctx, ctx.in.strTab.get());
-    finalizeSynthetic(ctx, ctx.in.got.get());
-    finalizeSynthetic(ctx, ctx.in.igotPlt.get());
-    finalizeSynthetic(ctx, ctx.in.gotPlt.get());
-    finalizeSynthetic(ctx, ctx.in.relaPlt.get());
-    finalizeSynthetic(ctx, ctx.in.plt.get());
-    finalizeSynthetic(ctx, ctx.in.iplt.get());
+    finalizeSynthetic(ctx, ctx.in.bss);
+    finalizeSynthetic(ctx, ctx.in.bssRelRo);
+    finalizeSynthetic(ctx, ctx.in.symTabShndx);
+    finalizeSynthetic(ctx, ctx.in.shStrTab);
+    finalizeSynthetic(ctx, ctx.in.strTab);
+    finalizeSynthetic(ctx, ctx.in.got);
+    finalizeSynthetic(ctx, ctx.in.igotPlt);
+    finalizeSynthetic(ctx, ctx.in.gotPlt);
+    finalizeSynthetic(ctx, ctx.in.relaPlt);
+    finalizeSynthetic(ctx, ctx.in.plt);
+    finalizeSynthetic(ctx, ctx.in.iplt);
 
     // Dynamic section must be the last one in this list and dynamic
     // symbol table section (dynSymTab) must be the first one.
-    finalizeSynthetic(ctx, ctx.in.relaDyn.get());
-    finalizeSynthetic(ctx, ctx.in.relrDyn.get());
-    finalizeSynthetic(ctx, ctx.in.relrAuthDyn.get());
+    finalizeSynthetic(ctx, ctx.in.relaDyn);
+    finalizeSynthetic(ctx, ctx.in.relrDyn);
+    finalizeSynthetic(ctx, ctx.in.relrAuthDyn);
 
-    finalizeSynthetic(ctx, ctx.in.dynSymTab.get());
-    finalizeSynthetic(ctx, ctx.in.gnuHashTab.get());
-    finalizeSynthetic(ctx, ctx.in.hashTab.get());
-    finalizeSynthetic(ctx, ctx.in.verDef.get());
-    finalizeSynthetic(ctx, ctx.in.ehFrameHdr.get());
-    finalizeSynthetic(ctx, ctx.in.verSym.get());
-    finalizeSynthetic(ctx, ctx.in.verNeed.get());
-    finalizeSynthetic(ctx, ctx.in.dynamic.get());
+    finalizeSynthetic(ctx, ctx.in.dynSymTab);
+    finalizeSynthetic(ctx, ctx.in.gnuHashTab);
+    finalizeSynthetic(ctx, ctx.in.hashTab);
+    finalizeSynthetic(ctx, ctx.in.verDef);
+    finalizeSynthetic(ctx, ctx.in.ehFrameHdr);
+    finalizeSynthetic(ctx, ctx.in.verSym);
+    finalizeSynthetic(ctx, ctx.in.verNeed);
+    finalizeSynthetic(ctx, ctx.in.dynamic);
   }
 
   if (!ctx.script->hasSectionsCommand && !ctx.arg.relocatable)
@@ -1866,8 +1866,8 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   {
     // finalizeAddressDependentContent may have added local symbols to the
     // static symbol table.
-    finalizeSynthetic(ctx, ctx.in.symTab.get());
-    finalizeSynthetic(ctx, ctx.in.debugNames.get());
+    finalizeSynthetic(ctx, ctx.in.symTab);
+    finalizeSynthetic(ctx, ctx.in.debugNames);
   }
 
   // Relaxation to delete inter-basic block jumps created by basic block
@@ -1945,8 +1945,8 @@ template <class ELFT> void Writer<ELFT>::addStartEndSymbols() {
       if (startSym || stopSym)
         os->usedInExpression = true;
     } else {
-      addOptionalRegular(ctx, start, ctx.out.elfHeader.get(), 0);
-      addOptionalRegular(ctx, end, ctx.out.elfHeader.get(), 0);
+      addOptionalRegular(ctx, start, ctx.out.elfHeader, 0);
+      addOptionalRegular(ctx, end, ctx.out.elfHeader, 0);
     }
   };
 
@@ -2015,7 +2015,7 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
   if (!ctx.arg.nmagic && !ctx.arg.omagic) {
     // The first phdr entry is PT_PHDR which describes the program header
     // itself.
-    addHdr(PT_PHDR, PF_R)->add(ctx.out.programHeaders.get());
+    addHdr(PT_PHDR, PF_R)->add(ctx.out.programHeaders);
 
     // PT_INTERP must be the second entry if exists.
     if (OutputSection *cmd = findSection(ctx, ".interp"))
@@ -2023,8 +2023,8 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
 
     // Add the headers. We will remove them if they don't fit.
     load = addHdr(PT_LOAD, flags);
-    load->add(ctx.out.elfHeader.get());
-    load->add(ctx.out.programHeaders.get());
+    load->add(ctx.out.elfHeader);
+    load->add(ctx.out.programHeaders);
   }
 
   // PT_GNU_RELRO includes all sections that should be marked as read-only by
@@ -2087,7 +2087,7 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
         load && !sec->lmaExpr && sec->lmaRegion == load->firstSec->lmaRegion;
     if (load && !relroEnds.contains(sec) &&
         sec->memRegion == load->firstSec->memRegion &&
-        (sameLMARegion || load->lastSec == ctx.out.programHeaders.get()) &&
+        (sameLMARegion || load->lastSec == ctx.out.programHeaders) &&
         (ctx.script->hasSectionsCommand || sec->type == SHT_NOBITS ||
          load->lastSec->type != SHT_NOBITS)) {
       load->p_flags |= newFlags;

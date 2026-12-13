@@ -28,7 +28,6 @@ add_lld_library(lldCommon
   DWARF.cpp
   ErrorHandler.cpp
   Filesystem.cpp
-  Memory.cpp
   Reproduce.cpp
   Strings.cpp
   TargetOptionsCommandFlags.cpp

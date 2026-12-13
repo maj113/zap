@@ -681,4 +681,4 @@ void macho::treatUndefinedSymbol(const Undefined &sym, const InputSection *isec,
   undefs[&sym].codeReferences.push_back({isec, offset});
 }
 
-LLVM_NO_DESTROY std::unique_ptr<SymbolTable> macho::symtab;
+SymbolTable *macho::symtab;

@@ -24,68 +24,32 @@
 #include "llvm/Support/Allocator.h"
 
 namespace lld {
-// A base class only used by the CommonLinkerContext to keep track of the
-// SpecificAlloc<> instances.
-struct SpecificAllocBase {
-  virtual ~SpecificAllocBase() = default;
-  static SpecificAllocBase *getOrCreate(void *tag, size_t size, size_t align,
-                                        SpecificAllocBase *(&creator)(void *));
-};
+// The link's arena (CommonLinkerContext::bAlloc).
+llvm::BumpPtrAllocator &linkAllocator();
 
-// An arena of specific types T, created on-demand.
-template <class T> struct SpecificAlloc : public SpecificAllocBase {
-  static SpecificAllocBase *create(void *storage) {
-    return new (storage) SpecificAlloc<T>();
-  }
-  llvm::SpecificBumpPtrAllocator<T> alloc;
-  static int tag;
-};
-
-// The address of this static member is only used as a key in
-// CommonLinkerContext::instances. Its value does not matter.
-template <class T> int SpecificAlloc<T>::tag = 0;
-
-// Creates the arena on-demand on the first call; or returns it, if it was
-// already created.
-template <typename T>
-inline llvm::SpecificBumpPtrAllocator<T> &getSpecificAllocSingleton() {
-  SpecificAllocBase *instance = SpecificAllocBase::getOrCreate(
-      &SpecificAlloc<T>::tag, sizeof(SpecificAlloc<T>),
-      alignof(SpecificAlloc<T>), SpecificAlloc<T>::create);
-  return ((SpecificAlloc<T> *)instance)->alloc;
-}
-
-// Creates new instances of T off a (almost) contiguous arena/object pool. The
-// instances are destroyed whenever lldMain() goes out of scope.
+// Creates an instance of T in the link's arena. Nothing frees it or runs its
+// destructor: the arena lives as long as the process.
 template <typename T, typename... U> T *make(U &&... args) {
-  return new (getSpecificAllocSingleton<T>().Allocate())
+  return new (linkAllocator().Allocate(sizeof(T), alignof(T)))
       T(std::forward<U>(args)...);
 }
 
-template <typename T>
-inline llvm::SpecificBumpPtrAllocator<T> &
-getSpecificAllocSingletonThreadLocal() {
-  thread_local SpecificAlloc<T> instance;
-  return instance.alloc;
+// The arena of the calling thread, for code like parallel input section
+// initialization. Its allocations outlive the parallelForEach that makes
+// them: the threads allocating them are not destroyed before the process
+// exits.
+inline llvm::BumpPtrAllocator &threadLocalAlloc() {
+  thread_local llvm::BumpPtrAllocator alloc;
+  return alloc;
 }
 
-// Create a new instance of T off a thread-local SpecificAlloc, used by code
-// like parallel input section initialization. The use cases assume that the
-// return value outlives the containing parallelForEach (if exists), which is
-// currently guaranteed: when parallelForEach returns, the threads allocating
-// the TLS are not destroyed.
-//
-// Note: Some ports (e.g. ELF) have lots of global states which are currently
-// infeasible to remove, and context() just adds overhead with no benefit. The
-// allocation performance is of higher importance, so we simply use thread_local
-// allocators instead of doing context indirection and pthread_getspecific.
 template <typename T, typename... U> T *makeThreadLocal(U &&...args) {
-  return new (getSpecificAllocSingletonThreadLocal<T>().Allocate())
+  return new (threadLocalAlloc().Allocate(sizeof(T), alignof(T)))
       T(std::forward<U>(args)...);
 }
 
 template <typename T> T *makeThreadLocalN(size_t n) {
-  return new (getSpecificAllocSingletonThreadLocal<T>().Allocate(n)) T[n];
+  return new (threadLocalAlloc().Allocate(n * sizeof(T), alignof(T))) T[n];
 }
 
 } // namespace lld

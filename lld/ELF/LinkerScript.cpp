@@ -733,7 +733,7 @@ LinkerScript::computeInputSections(const InputSectionDescription *cmd,
 }
 
 void LinkerScript::discard(InputSectionBase &s) {
-  if (&s == ctx.in.shStrTab.get())
+  if (&s == ctx.in.shStrTab)
     ErrAlways(ctx) << "discarding " << s.name << " section is not allowed";
 
   s.markDead();
@@ -1124,7 +1124,7 @@ void LinkerScript::diagnoseOrphanHandling() const {
   for (const InputSectionBase *sec : orphanSections) {
     // .relro_padding is inserted before DATA_SEGMENT_RELRO_END, if present,
     // automatically. The section is not supposed to be specified by scripts.
-    if (sec == ctx.in.relroPadding.get())
+    if (sec == ctx.in.relroPadding)
       continue;
     // Input SHT_REL[A] retained by --emit-relocs are ignored by
     // computeInputSections(). Don't warn/error.
@@ -1750,9 +1750,9 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> LinkerScript::createPhdrs() {
         std::make_unique<PhdrEntry>(ctx, cmd.type, cmd.flags.value_or(PF_R));
 
     if (cmd.hasFilehdr)
-      phdr->add(ctx.out.elfHeader.get());
+      phdr->add(ctx.out.elfHeader);
     if (cmd.hasPhdrs)
-      phdr->add(ctx.out.programHeaders.get());
+      phdr->add(ctx.out.programHeaders);
 
     if (cmd.lmaExpr) {
       phdr->p_paddr = cmd.lmaExpr().getValue();
