@@ -678,8 +678,10 @@ public:
   struct CXXRecordDeclRelocationInfo {
     unsigned IsRelocatable;
   };
-  std::optional<CXXRecordDeclRelocationInfo>
-  getRelocationInfoForCXXRecord(const CXXRecordDecl *) const;
+  /// If relocation info was recorded for the record, store it in Info and
+  /// return true.
+  bool getRelocationInfoForCXXRecord(const CXXRecordDecl *,
+                                     CXXRecordDeclRelocationInfo &Info) const;
   void setRelocationInfoForCXXRecord(const CXXRecordDecl *,
                                      CXXRecordDeclRelocationInfo);
 

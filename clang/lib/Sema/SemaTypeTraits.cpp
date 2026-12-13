@@ -256,10 +256,10 @@ Sema::CheckCXX2CRelocatable(const CXXRecordDecl *D) {
 }
 
 bool Sema::IsCXXTriviallyRelocatableType(const CXXRecordDecl &RD) {
-  if (std::optional<ASTContext::CXXRecordDeclRelocationInfo> Info =
-          getASTContext().getRelocationInfoForCXXRecord(&RD))
-    return Info->IsRelocatable;
-  ASTContext::CXXRecordDeclRelocationInfo Info = CheckCXX2CRelocatable(&RD);
+  ASTContext::CXXRecordDeclRelocationInfo Info;
+  if (getASTContext().getRelocationInfoForCXXRecord(&RD, Info))
+    return Info.IsRelocatable;
+  Info = CheckCXX2CRelocatable(&RD);
   getASTContext().setRelocationInfoForCXXRecord(&RD, Info);
   return Info.IsRelocatable;
 }
