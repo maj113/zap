@@ -30,7 +30,6 @@
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/Analyses/CFGReachabilityAnalysis.h"
-#include "clang/Analysis/Analyses/CalledOnceCheck.h"
 #include "clang/Analysis/Analyses/Consumed.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/LifetimeSafety.h"
 #include "clang/Analysis/Analyses/ReachableCode.h"
@@ -1493,187 +1492,6 @@ static void DiagnoseSwitchLabelsFallthrough(Sema &S, AnalysisDeclContext &AC,
     S.Diag(F->getBeginLoc(), diag::err_fallthrough_attr_invalid_placement);
 }
 
-static bool isInLoop(const ASTContext &Ctx, const ParentMap &PM,
-                     const Stmt *S) {
-  assert(S);
-
-  do {
-    switch (S->getStmtClass()) {
-    case Stmt::ForStmtClass:
-    case Stmt::WhileStmtClass:
-    case Stmt::CXXForRangeStmtClass:
-    case Stmt::ObjCForCollectionStmtClass:
-      return true;
-    case Stmt::DoStmtClass: {
-      Expr::EvalResult Result;
-      if (!cast<DoStmt>(S)->getCond()->EvaluateAsInt(Result, Ctx))
-        return true;
-      return Result.Val.getInt().getBoolValue();
-    }
-    default:
-      break;
-    }
-  } while ((S = PM.getParent(S)));
-
-  return false;
-}
-
-static void diagnoseRepeatedUseOfWeak(Sema &S,
-                                      const sema::FunctionScopeInfo *CurFn,
-                                      const Decl *D,
-                                      const ParentMap &PM) {
-  typedef sema::FunctionScopeInfo::WeakObjectProfileTy WeakObjectProfileTy;
-  typedef sema::FunctionScopeInfo::WeakObjectUseMap WeakObjectUseMap;
-  typedef sema::FunctionScopeInfo::WeakUseVector WeakUseVector;
-  typedef std::pair<const Stmt *, WeakObjectUseMap::const_iterator>
-  StmtUsesPair;
-
-  ASTContext &Ctx = S.getASTContext();
-
-  const WeakObjectUseMap &WeakMap = CurFn->getWeakObjectUses();
-
-  // Extract all weak objects that are referenced more than once.
-  SmallVector<StmtUsesPair, 8> UsesByStmt;
-  for (WeakObjectUseMap::const_iterator I = WeakMap.begin(), E = WeakMap.end();
-       I != E; ++I) {
-    const WeakUseVector &Uses = I->second;
-
-    // Find the first read of the weak object.
-    WeakUseVector::const_iterator UI = Uses.begin(), UE = Uses.end();
-    for ( ; UI != UE; ++UI) {
-      if (UI->isUnsafe())
-        break;
-    }
-
-    // If there were only writes to this object, don't warn.
-    if (UI == UE)
-      continue;
-
-    // If there was only one read, followed by any number of writes, and the
-    // read is not within a loop, don't warn. Additionally, don't warn in a
-    // loop if the base object is a local variable -- local variables are often
-    // changed in loops.
-    if (UI == Uses.begin()) {
-      WeakUseVector::const_iterator UI2 = UI;
-      for (++UI2; UI2 != UE; ++UI2)
-        if (UI2->isUnsafe())
-          break;
-
-      if (UI2 == UE) {
-        if (!isInLoop(Ctx, PM, UI->getUseExpr()))
-          continue;
-
-        const WeakObjectProfileTy &Profile = I->first;
-        if (!Profile.isExactProfile())
-          continue;
-
-        const NamedDecl *Base = Profile.getBase();
-        if (!Base)
-          Base = Profile.getProperty();
-        assert(Base && "A profile always has a base or property.");
-
-        if (const VarDecl *BaseVar = dyn_cast<VarDecl>(Base))
-          if (BaseVar->hasLocalStorage() && !isa<ParmVarDecl>(Base))
-            continue;
-      }
-    }
-
-    UsesByStmt.push_back(StmtUsesPair(UI->getUseExpr(), I));
-  }
-
-  if (UsesByStmt.empty())
-    return;
-
-  // Sort by first use so that we emit the warnings in a deterministic order.
-  SourceManager &SM = S.getSourceManager();
-  llvm::sort(UsesByStmt,
-             [&SM](const StmtUsesPair &LHS, const StmtUsesPair &RHS) {
-               return SM.isBeforeInTranslationUnit(LHS.first->getBeginLoc(),
-                                                   RHS.first->getBeginLoc());
-             });
-
-  // Classify the current code body for better warning text.
-  // This enum should stay in sync with the cases in
-  // warn_arc_repeated_use_of_weak and warn_arc_possible_repeated_use_of_weak.
-  // FIXME: Should we use a common classification enum and the same set of
-  // possibilities all throughout Sema?
-  enum {
-    Function,
-    Method,
-    Block,
-    Lambda
-  } FunctionKind;
-
-  if (isa<sema::BlockScopeInfo>(CurFn))
-    FunctionKind = Block;
-  else if (isa<sema::LambdaScopeInfo>(CurFn))
-    FunctionKind = Lambda;
-  else if (isa<ObjCMethodDecl>(D))
-    FunctionKind = Method;
-  else
-    FunctionKind = Function;
-
-  // Iterate through the sorted problems and emit warnings for each.
-  for (const auto &P : UsesByStmt) {
-    const Stmt *FirstRead = P.first;
-    const WeakObjectProfileTy &Key = P.second->first;
-    const WeakUseVector &Uses = P.second->second;
-
-    // For complicated expressions like 'a.b.c' and 'x.b.c', WeakObjectProfileTy
-    // may not contain enough information to determine that these are different
-    // properties. We can only be 100% sure of a repeated use in certain cases,
-    // and we adjust the diagnostic kind accordingly so that the less certain
-    // case can be turned off if it is too noisy.
-    unsigned DiagKind;
-    if (Key.isExactProfile())
-      DiagKind = diag::warn_arc_repeated_use_of_weak;
-    else
-      DiagKind = diag::warn_arc_possible_repeated_use_of_weak;
-
-    // Classify the weak object being accessed for better warning text.
-    // This enum should stay in sync with the cases in
-    // warn_arc_repeated_use_of_weak and warn_arc_possible_repeated_use_of_weak.
-    enum {
-      Variable,
-      Property,
-      ImplicitProperty,
-      Ivar
-    } ObjectKind;
-
-    const NamedDecl *KeyProp = Key.getProperty();
-    if (isa<VarDecl>(KeyProp))
-      ObjectKind = Variable;
-    else if (isa<ObjCPropertyDecl>(KeyProp))
-      ObjectKind = Property;
-    else if (isa<ObjCMethodDecl>(KeyProp))
-      ObjectKind = ImplicitProperty;
-    else if (isa<ObjCIvarDecl>(KeyProp))
-      ObjectKind = Ivar;
-    else
-      llvm_unreachable("Unexpected weak object kind!");
-
-    // Do not warn about IBOutlet weak property receivers being set to null
-    // since they are typically only used from the main thread.
-    if (const ObjCPropertyDecl *Prop = dyn_cast<ObjCPropertyDecl>(KeyProp))
-      if (Prop->hasAttr<IBOutletAttr>())
-        continue;
-
-    // Show the first time the object was read.
-    S.Diag(FirstRead->getBeginLoc(), DiagKind)
-        << int(ObjectKind) << KeyProp << int(FunctionKind)
-        << FirstRead->getSourceRange();
-
-    // Print all the other accesses as notes.
-    for (const auto &Use : Uses) {
-      if (Use.getUseExpr() == FirstRead)
-        continue;
-      S.Diag(Use.getUseExpr()->getBeginLoc(),
-             diag::note_arc_weak_also_accessed_here)
-          << Use.getUseExpr()->getSourceRange();
-    }
-  }
-}
-
 namespace clang {
 namespace {
 typedef SmallVector<PartialDiagnosticAt, 1> OptionalNotes;
@@ -1795,127 +1613,6 @@ private:
   }
 };
 
-/// Inter-procedural data for the called-once checker.
-class CalledOnceInterProceduralData {
-public:
-  // Add the delayed warning for the given block.
-  void addDelayedWarning(const BlockDecl *Block,
-                         PartialDiagnosticAt &&Warning) {
-    DelayedBlockWarnings[Block].emplace_back(std::move(Warning));
-  }
-  // Report all of the warnings we've gathered for the given block.
-  void flushWarnings(const BlockDecl *Block, Sema &S) {
-    for (const PartialDiagnosticAt &Delayed : DelayedBlockWarnings[Block])
-      S.Diag(Delayed.first, Delayed.second);
-
-    discardWarnings(Block);
-  }
-  // Discard all of the warnings we've gathered for the given block.
-  void discardWarnings(const BlockDecl *Block) {
-    DelayedBlockWarnings.erase(Block);
-  }
-
-private:
-  using DelayedDiagnostics = SmallVector<PartialDiagnosticAt, 2>;
-  llvm::DenseMap<const BlockDecl *, DelayedDiagnostics> DelayedBlockWarnings;
-};
-
-class CalledOnceCheckReporter : public CalledOnceCheckHandler {
-public:
-  CalledOnceCheckReporter(Sema &S, CalledOnceInterProceduralData &Data)
-      : S(S), Data(Data) {}
-  void handleDoubleCall(const ParmVarDecl *Parameter, const Expr *Call,
-                        const Expr *PrevCall, bool IsCompletionHandler,
-                        bool Poised) override {
-    auto DiagToReport = IsCompletionHandler
-                            ? diag::warn_completion_handler_called_twice
-                            : diag::warn_called_once_gets_called_twice;
-    S.Diag(Call->getBeginLoc(), DiagToReport) << Parameter;
-    S.Diag(PrevCall->getBeginLoc(), diag::note_called_once_gets_called_twice)
-        << Poised;
-  }
-
-  void handleNeverCalled(const ParmVarDecl *Parameter,
-                         bool IsCompletionHandler) override {
-    auto DiagToReport = IsCompletionHandler
-                            ? diag::warn_completion_handler_never_called
-                            : diag::warn_called_once_never_called;
-    S.Diag(Parameter->getBeginLoc(), DiagToReport)
-        << Parameter << /* Captured */ false;
-  }
-
-  void handleNeverCalled(const ParmVarDecl *Parameter, const Decl *Function,
-                         const Stmt *Where, NeverCalledReason Reason,
-                         bool IsCalledDirectly,
-                         bool IsCompletionHandler) override {
-    auto DiagToReport = IsCompletionHandler
-                            ? diag::warn_completion_handler_never_called_when
-                            : diag::warn_called_once_never_called_when;
-    PartialDiagnosticAt Warning(Where->getBeginLoc(), S.PDiag(DiagToReport)
-                                                          << Parameter
-                                                          << IsCalledDirectly
-                                                          << (unsigned)Reason);
-
-    if (const auto *Block = dyn_cast<BlockDecl>(Function)) {
-      // We shouldn't report these warnings on blocks immediately
-      Data.addDelayedWarning(Block, std::move(Warning));
-    } else {
-      S.Diag(Warning.first, Warning.second);
-    }
-  }
-
-  void handleCapturedNeverCalled(const ParmVarDecl *Parameter,
-                                 const Decl *Where,
-                                 bool IsCompletionHandler) override {
-    auto DiagToReport = IsCompletionHandler
-                            ? diag::warn_completion_handler_never_called
-                            : diag::warn_called_once_never_called;
-    S.Diag(Where->getBeginLoc(), DiagToReport)
-        << Parameter << /* Captured */ true;
-  }
-
-  void
-  handleBlockThatIsGuaranteedToBeCalledOnce(const BlockDecl *Block) override {
-    Data.flushWarnings(Block, S);
-  }
-
-  void handleBlockWithNoGuarantees(const BlockDecl *Block) override {
-    Data.discardWarnings(Block);
-  }
-
-private:
-  Sema &S;
-  CalledOnceInterProceduralData &Data;
-};
-
-constexpr unsigned CalledOnceWarnings[] = {
-    diag::warn_called_once_never_called,
-    diag::warn_called_once_never_called_when,
-    diag::warn_called_once_gets_called_twice};
-
-constexpr unsigned CompletionHandlerWarnings[]{
-    diag::warn_completion_handler_never_called,
-    diag::warn_completion_handler_never_called_when,
-    diag::warn_completion_handler_called_twice};
-
-bool shouldAnalyzeCalledOnceImpl(llvm::ArrayRef<unsigned> DiagIDs,
-                                 const DiagnosticsEngine &Diags,
-                                 SourceLocation At) {
-  return llvm::any_of(DiagIDs, [&Diags, At](unsigned DiagID) {
-    return !Diags.isIgnored(DiagID, At);
-  });
-}
-
-bool shouldAnalyzeCalledOnceConventions(const DiagnosticsEngine &Diags,
-                                        SourceLocation At) {
-  return shouldAnalyzeCalledOnceImpl(CompletionHandlerWarnings, Diags, At);
-}
-
-bool shouldAnalyzeCalledOnceParameters(const DiagnosticsEngine &Diags,
-                                       SourceLocation At) {
-  return shouldAnalyzeCalledOnceImpl(CalledOnceWarnings, Diags, At) ||
-         shouldAnalyzeCalledOnceConventions(Diags, At);
-}
 } // anonymous namespace
 
 //===----------------------------------------------------------------------===//
@@ -2435,24 +2132,6 @@ sema::AnalysisBasedWarnings::Policy::Policy() {
   enableConsumedAnalysis = 0;
 }
 
-/// InterProceduralData aims to be a storage of whatever data should be passed
-/// between analyses of different functions.
-///
-/// At the moment, its primary goal is to make the information gathered during
-/// the analysis of the blocks available during the analysis of the enclosing
-/// function.  This is important due to the fact that blocks are analyzed before
-/// the enclosed function is even parsed fully, so it is not viable to access
-/// anything in the outer scope while analyzing the block.  On the other hand,
-/// re-building CFG for blocks and re-analyzing them when we do have all the
-/// information (i.e. during the analysis of the enclosing function) seems to be
-/// ill-designed.
-class sema::AnalysisBasedWarnings::InterProceduralData {
-public:
-  // It is important to analyze blocks within functions because it's a very
-  // common pattern to capture completion handler parameters by blocks.
-  CalledOnceInterProceduralData CalledOnceData;
-};
-
 template <typename... Ts>
 static bool areAnyEnabled(DiagnosticsEngine &D, SourceLocation Loc,
                           Ts... Diags) {
@@ -2460,8 +2139,7 @@ static bool areAnyEnabled(DiagnosticsEngine &D, SourceLocation Loc,
 }
 
 sema::AnalysisBasedWarnings::AnalysisBasedWarnings(Sema &s)
-    : S(s), IPData(std::make_unique<InterProceduralData>()),
-      NumFunctionsAnalyzed(0), NumFunctionsWithBadCFGs(0), NumCFGBlocks(0),
+    : S(s), NumFunctionsAnalyzed(0), NumFunctionsWithBadCFGs(0), NumCFGBlocks(0),
       MaxCFGBlocksPerFunction(0), NumUninitAnalysisFunctions(0),
       NumUninitAnalysisVariables(0), MaxUninitAnalysisVariablesPerFunction(0),
       NumUninitAnalysisBlockVisits(0),
@@ -2855,17 +2533,6 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
           LSStats, S.CollectStats);
     }
   }
-  // Check for violations of "called once" parameter properties.
-  if (S.getLangOpts().ObjC && !S.getLangOpts().CPlusPlus &&
-      shouldAnalyzeCalledOnceParameters(Diags, D->getBeginLoc())) {
-    if (AC.getCFG()) {
-      CalledOnceCheckReporter Reporter(S, IPData->CalledOnceData);
-      checkCalledOnceParameters(
-          AC, Reporter,
-          shouldAnalyzeCalledOnceConventions(Diags, D->getBeginLoc()));
-    }
-  }
-
   bool FallThroughDiagFull =
       !Diags.isIgnored(diag::warn_unannotated_fallthrough, D->getBeginLoc());
   bool FallThroughDiagPerFunction = !Diags.isIgnored(
@@ -2874,10 +2541,6 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
       fscope->HasFallthroughStmt) {
     DiagnoseSwitchLabelsFallthrough(S, AC, !FallThroughDiagFull);
   }
-
-  if (S.getLangOpts().ObjCWeak &&
-      !Diags.isIgnored(diag::warn_arc_repeated_use_of_weak, D->getBeginLoc()))
-    diagnoseRepeatedUseOfWeak(S, fscope, D, AC.getParentMap());
 
 
   // Check for infinite self-recursion in functions

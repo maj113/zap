@@ -1779,11 +1779,9 @@ public:
       return false;
     case QualType::DK_cxx_destructor:
     case QualType::DK_objc_weak_lifetime:
+    case QualType::DK_objc_strong_lifetime:
     case QualType::DK_nontrivial_c_struct:
       return getLangOpts().Exceptions;
-    case QualType::DK_objc_strong_lifetime:
-      return getLangOpts().Exceptions &&
-             CGM.getCodeGenOpts().ObjCAutoRefCountExceptions;
     }
     llvm_unreachable("bad destruction kind");
   }

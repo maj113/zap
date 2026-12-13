@@ -4390,30 +4390,7 @@ LexStart:
     break;
 
   case '@':
-    // Objective C support.
-    if (CurPtr[-1] == '@' && LangOpts.ObjC) {
-      FormTokenWithChars(Result, CurPtr, tok::at);
-      if (PP && Result.isAtPhysicalStartOfLine() && !LexingRawMode &&
-          !Is_PragmaLexer) {
-        Token NextPPTok;
-        NextPPTok.startToken();
-        {
-          llvm::SaveAndRestore<bool> SavedParsingPreprocessorDirective(
-              this->ParsingPreprocessorDirective, true);
-          auto NextTokOr = peekNextPPToken();
-          if (NextTokOr.has_value()) {
-            NextPPTok = *NextTokOr;
-          }
-        }
-        if (NextPPTok.is(tok::raw_identifier) &&
-            NextPPTok.getRawIdentifier() == "import") {
-          PP->HandleDirective(Result);
-          return false;
-        }
-      }
-      return true;
-    } else
-      Kind = tok::unknown;
+    Kind = tok::unknown;
     break;
 
   // UCNs (C99 6.4.3, C++11 [lex.charset]p2)

@@ -921,8 +921,7 @@ public:
       : FieldMemcpyizer(CGF, CD->getParent(),
                         getTrivialCopySource(CGF, CD, Args)),
         ConstructorDecl(CD),
-        MemcpyableCtor(CD->isDefaulted() && CD->isCopyOrMoveConstructor() &&
-                       CGF.getLangOpts().getGC() == LangOptions::NonGC),
+        MemcpyableCtor(CD->isDefaulted() && CD->isCopyOrMoveConstructor()),
         Args(Args) {}
 
   void addMemberInitializer(CXXCtorInitializer *MemberInit) {
@@ -986,8 +985,6 @@ private:
   // Returns the memcpyable field copied by the given statement, if one
   // exists. Otherwise returns null.
   FieldDecl *getMemcpyableField(Stmt *S) {
-    if (!AssignmentsMemcpyable)
-      return nullptr;
     if (BinaryOperator *BO = dyn_cast<BinaryOperator>(S)) {
       // Recognise trivial assignments.
       if (BO->getOpcode() != BO_Assign)
@@ -1053,14 +1050,12 @@ private:
     return nullptr;
   }
 
-  bool AssignmentsMemcpyable;
   SmallVector<Stmt *, 16> AggregatedStmts;
 
 public:
   AssignmentMemcpyizer(CodeGenFunction &CGF, const CXXMethodDecl *AD,
                        FunctionArgList &Args)
-      : FieldMemcpyizer(CGF, AD->getParent(), Args[Args.size() - 1]),
-        AssignmentsMemcpyable(CGF.getLangOpts().getGC() == LangOptions::NonGC) {
+      : FieldMemcpyizer(CGF, AD->getParent(), Args[Args.size() - 1]) {
     assert(Args.size() == 2);
   }
 

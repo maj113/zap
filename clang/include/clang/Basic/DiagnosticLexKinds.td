@@ -452,9 +452,6 @@ def warn_pp_macro_is_reserved_id : Warning<
 def warn_pp_macro_is_reserved_attribute_id : Warning<
   "%0 is a reserved attribute identifier">, DefaultIgnore,
   InGroup<ReservedAttributeIdentifier>;
-def warn_pp_objc_macro_redef_ignored : Warning<
-  "ignoring redefinition of Objective-C qualifier macro">,
-  InGroup<DiagGroup<"objc-macro-redefinition">>;
 def warn_pp_identifier_is_cpp_keyword : Warning<
   "identifier %0 conflicts with a C++ keyword">,
   InGroup<CppKeywordInC>, DefaultIgnore;

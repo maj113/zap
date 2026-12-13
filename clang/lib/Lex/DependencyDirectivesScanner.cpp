@@ -79,8 +79,6 @@ struct Scanner {
 
   static LangOptions getLangOptsForDepScanning() {
     LangOptions LangOpts;
-    // Set the lexer to use 'tok::at' for '@', instead of 'tok::unknown'.
-    LangOpts.ObjC = true;
     LangOpts.LineComment = true;
     LangOpts.RawStringLiterals = true;
     LangOpts.AllowLiteralDigitSeparator = true;

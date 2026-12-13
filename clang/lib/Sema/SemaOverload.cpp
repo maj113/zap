@@ -2682,9 +2682,6 @@ bool Sema::IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
                                QualType& ConvertedType,
                                bool &IncompatibleObjC) {
   IncompatibleObjC = false;
-  if (isObjCPointerConversion(FromType, ToType, ConvertedType,
-                              IncompatibleObjC))
-    return true;
 
   // Conversion from a null pointer constant to any Objective-C pointer type.
   if (ToType->isObjCObjectPointerType() &&
@@ -2728,8 +2725,7 @@ bool Sema::IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
   // Beyond this point, both types need to be pointers
   // , including objective-c pointers.
   QualType ToPointeeType = ToTypePtr->getPointeeType();
-  if (FromType->isObjCObjectPointerType() && ToPointeeType->isVoidType() &&
-      !getLangOpts().ObjCAutoRefCount) {
+  if (FromType->isObjCObjectPointerType() && ToPointeeType->isVoidType()) {
     ConvertedType = BuildSimilarlyQualifiedPointerType(
         FromType->castAs<ObjCObjectPointerType>(), ToPointeeType, ToType,
         Context);
@@ -2811,191 +2807,6 @@ bool Sema::IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
   return false;
 }
 
-/// Adopt the given qualifiers for the given type.
-static QualType AdoptQualifiers(ASTContext &Context, QualType T, Qualifiers Qs){
-  Qualifiers TQs = T.getQualifiers();
-
-  // Check whether qualifiers already match.
-  if (TQs == Qs)
-    return T;
-
-  if (Qs.compatiblyIncludes(TQs, Context))
-    return Context.getQualifiedType(T, Qs);
-
-  return Context.getQualifiedType(T.getUnqualifiedType(), Qs);
-}
-
-bool Sema::isObjCPointerConversion(QualType FromType, QualType ToType,
-                                   QualType& ConvertedType,
-                                   bool &IncompatibleObjC) {
-  if (!getLangOpts().ObjC)
-    return false;
-
-  // The set of qualifiers on the type we're converting from.
-  Qualifiers FromQualifiers = FromType.getQualifiers();
-
-  // First, we handle all conversions on ObjC object pointer types.
-  const ObjCObjectPointerType* ToObjCPtr =
-    ToType->getAs<ObjCObjectPointerType>();
-  const ObjCObjectPointerType *FromObjCPtr =
-    FromType->getAs<ObjCObjectPointerType>();
-
-  if (ToObjCPtr && FromObjCPtr) {
-    // If the pointee types are the same (ignoring qualifications),
-    // then this is not a pointer conversion.
-    if (Context.hasSameUnqualifiedType(ToObjCPtr->getPointeeType(),
-                                       FromObjCPtr->getPointeeType()))
-      return false;
-
-    // Conversion between Objective-C pointers.
-    if (Context.canAssignObjCInterfaces(ToObjCPtr, FromObjCPtr)) {
-      const ObjCInterfaceType* LHS = ToObjCPtr->getInterfaceType();
-      const ObjCInterfaceType* RHS = FromObjCPtr->getInterfaceType();
-      if (getLangOpts().CPlusPlus && LHS && RHS &&
-          !ToObjCPtr->getPointeeType().isAtLeastAsQualifiedAs(
-              FromObjCPtr->getPointeeType(), getASTContext()))
-        return false;
-      ConvertedType = BuildSimilarlyQualifiedPointerType(FromObjCPtr,
-                                                   ToObjCPtr->getPointeeType(),
-                                                         ToType, Context);
-      ConvertedType = AdoptQualifiers(Context, ConvertedType, FromQualifiers);
-      return true;
-    }
-
-    if (Context.canAssignObjCInterfaces(FromObjCPtr, ToObjCPtr)) {
-      // Okay: this is some kind of implicit downcast of Objective-C
-      // interfaces, which is permitted. However, we're going to
-      // complain about it.
-      IncompatibleObjC = true;
-      ConvertedType = BuildSimilarlyQualifiedPointerType(FromObjCPtr,
-                                                   ToObjCPtr->getPointeeType(),
-                                                         ToType, Context);
-      ConvertedType = AdoptQualifiers(Context, ConvertedType, FromQualifiers);
-      return true;
-    }
-  }
-  // Beyond this point, both types need to be C pointers or block pointers.
-  QualType ToPointeeType;
-  if (const PointerType *ToCPtr = ToType->getAs<PointerType>())
-    ToPointeeType = ToCPtr->getPointeeType();
-  else if (const BlockPointerType *ToBlockPtr =
-            ToType->getAs<BlockPointerType>()) {
-    // Objective C++: We're able to convert from a pointer to any object
-    // to a block pointer type.
-    if (FromObjCPtr && FromObjCPtr->isObjCBuiltinType()) {
-      ConvertedType = AdoptQualifiers(Context, ToType, FromQualifiers);
-      return true;
-    }
-    ToPointeeType = ToBlockPtr->getPointeeType();
-  }
-  else if (FromType->getAs<BlockPointerType>() &&
-           ToObjCPtr && ToObjCPtr->isObjCBuiltinType()) {
-    // Objective C++: We're able to convert from a block pointer type to a
-    // pointer to any object.
-    ConvertedType = AdoptQualifiers(Context, ToType, FromQualifiers);
-    return true;
-  }
-  else
-    return false;
-
-  QualType FromPointeeType;
-  if (const PointerType *FromCPtr = FromType->getAs<PointerType>())
-    FromPointeeType = FromCPtr->getPointeeType();
-  else if (const BlockPointerType *FromBlockPtr =
-           FromType->getAs<BlockPointerType>())
-    FromPointeeType = FromBlockPtr->getPointeeType();
-  else
-    return false;
-
-  // If we have pointers to pointers, recursively check whether this
-  // is an Objective-C conversion.
-  if (FromPointeeType->isPointerType() && ToPointeeType->isPointerType() &&
-      isObjCPointerConversion(FromPointeeType, ToPointeeType, ConvertedType,
-                              IncompatibleObjC)) {
-    // We always complain about this conversion.
-    IncompatibleObjC = true;
-    ConvertedType = Context.getPointerType(ConvertedType);
-    ConvertedType = AdoptQualifiers(Context, ConvertedType, FromQualifiers);
-    return true;
-  }
-  // Allow conversion of pointee being objective-c pointer to another one;
-  // as in I* to id.
-  if (FromPointeeType->getAs<ObjCObjectPointerType>() &&
-      ToPointeeType->getAs<ObjCObjectPointerType>() &&
-      isObjCPointerConversion(FromPointeeType, ToPointeeType, ConvertedType,
-                              IncompatibleObjC)) {
-
-    ConvertedType = Context.getPointerType(ConvertedType);
-    ConvertedType = AdoptQualifiers(Context, ConvertedType, FromQualifiers);
-    return true;
-  }
-
-  // If we have pointers to functions or blocks, check whether the only
-  // differences in the argument and result types are in Objective-C
-  // pointer conversions. If so, we permit the conversion (but
-  // complain about it).
-  const FunctionProtoType *FromFunctionType
-    = FromPointeeType->getAs<FunctionProtoType>();
-  const FunctionProtoType *ToFunctionType
-    = ToPointeeType->getAs<FunctionProtoType>();
-  if (FromFunctionType && ToFunctionType) {
-    // If the function types are exactly the same, this isn't an
-    // Objective-C pointer conversion.
-    if (Context.getCanonicalType(FromPointeeType)
-          == Context.getCanonicalType(ToPointeeType))
-      return false;
-
-    // Perform the quick checks that will tell us whether these
-    // function types are obviously different.
-    if (FromFunctionType->getNumParams() != ToFunctionType->getNumParams() ||
-        FromFunctionType->isVariadic() != ToFunctionType->isVariadic() ||
-        FromFunctionType->getMethodQuals() != ToFunctionType->getMethodQuals())
-      return false;
-
-    bool HasObjCConversion = false;
-    if (Context.getCanonicalType(FromFunctionType->getReturnType()) ==
-        Context.getCanonicalType(ToFunctionType->getReturnType())) {
-      // Okay, the types match exactly. Nothing to do.
-    } else if (isObjCPointerConversion(FromFunctionType->getReturnType(),
-                                       ToFunctionType->getReturnType(),
-                                       ConvertedType, IncompatibleObjC)) {
-      // Okay, we have an Objective-C pointer conversion.
-      HasObjCConversion = true;
-    } else {
-      // Function types are too different. Abort.
-      return false;
-    }
-
-    // Check argument types.
-    for (unsigned ArgIdx = 0, NumArgs = FromFunctionType->getNumParams();
-         ArgIdx != NumArgs; ++ArgIdx) {
-      QualType FromArgType = FromFunctionType->getParamType(ArgIdx);
-      QualType ToArgType = ToFunctionType->getParamType(ArgIdx);
-      if (Context.getCanonicalType(FromArgType)
-            == Context.getCanonicalType(ToArgType)) {
-        // Okay, the types match exactly. Nothing to do.
-      } else if (isObjCPointerConversion(FromArgType, ToArgType,
-                                         ConvertedType, IncompatibleObjC)) {
-        // Okay, we have an Objective-C pointer conversion.
-        HasObjCConversion = true;
-      } else {
-        // Argument types are too different. Abort.
-        return false;
-      }
-    }
-
-    if (HasObjCConversion) {
-      // We had an Objective-C conversion. Allow this pointer
-      // conversion, but complain about it.
-      ConvertedType = AdoptQualifiers(Context, ToType, FromQualifiers);
-      IncompatibleObjC = true;
-      return true;
-    }
-  }
-
-  return false;
-}
-
 bool Sema::IsBlockPointerConversion(QualType FromType, QualType ToType,
                                     QualType& ConvertedType) {
   QualType ToPointeeType;
@@ -3037,7 +2848,6 @@ bool Sema::IsBlockPointerConversion(QualType FromType, QualType ToType,
   if (FromEInfo != ToEInfo)
     return false;
 
-  bool IncompatibleObjC = false;
   if (Context.hasSameType(FromFunctionType->getReturnType(),
                           ToFunctionType->getReturnType())) {
     // Okay, the types match exactly. Nothing to do.
@@ -3048,32 +2858,16 @@ bool Sema::IsBlockPointerConversion(QualType FromType, QualType ToType,
         !RHS.hasQualifiers() && LHS.hasQualifiers())
        LHS = LHS.getUnqualifiedType();
 
-     if (Context.hasSameType(RHS,LHS)) {
-       // OK exact match.
-     } else if (isObjCPointerConversion(RHS, LHS,
-                                        ConvertedType, IncompatibleObjC)) {
-     if (IncompatibleObjC)
-       return false;
-     // Okay, we have an Objective-C pointer conversion.
-     }
-     else
+     if (!Context.hasSameType(RHS, LHS))
        return false;
    }
 
    // Check argument types.
    for (unsigned ArgIdx = 0, NumArgs = FromFunctionType->getNumParams();
         ArgIdx != NumArgs; ++ArgIdx) {
-     IncompatibleObjC = false;
      QualType FromArgType = FromFunctionType->getParamType(ArgIdx);
      QualType ToArgType = ToFunctionType->getParamType(ArgIdx);
-     if (Context.hasSameType(FromArgType, ToArgType)) {
-       // Okay, the types match exactly. Nothing to do.
-     } else if (isObjCPointerConversion(ToArgType, FromArgType,
-                                        ConvertedType, IncompatibleObjC)) {
-       if (IncompatibleObjC)
-         return false;
-       // Okay, we have an Objective-C pointer conversion.
-     } else
+     if (!Context.hasSameType(FromArgType, ToArgType))
        // Argument types are too different. Abort.
        return false;
    }
@@ -4045,14 +3839,6 @@ compareConversionFunctions(Sema &S, FunctionDecl *Function1,
   //   respectively, always prefer the conversion to a function pointer,
   //   because the function pointer is more lightweight and is more likely
   //   to keep code working.
-  if (S.getLangOpts().ObjC && S.getLangOpts().CPlusPlus11) {
-    bool Block1 = Conv1->getConversionType()->isBlockPointerType();
-    bool Block2 = Conv2->getConversionType()->isBlockPointerType();
-    if (Block1 != Block2)
-      return Block1 ? ImplicitConversionSequence::Worse
-                    : ImplicitConversionSequence::Better;
-  }
-
   // In order to support multiple calling conventions for the lambda conversion
   // operator (such as when the free and member function calling convention is
   // different), prefer the 'free' mechanism, followed by the calling-convention
@@ -7108,8 +6894,7 @@ void Sema::AddOverloadCandidate(
       Candidate.Conversions[ConvIdx] = TryCopyInitialization(
           *this, Args[ArgIdx], ParamType, SuppressUserConversions,
           /*InOverloadResolution=*/true,
-          /*AllowObjCWritebackConversion=*/
-          getLangOpts().ObjCAutoRefCount, AllowExplicitConversions);
+          /*AllowObjCWritebackConversion=*/false, AllowExplicitConversions);
       if (Candidate.Conversions[ConvIdx].isBad()) {
         Candidate.Viable = false;
         Candidate.FailureKind = ovl_fail_bad_conversion;
@@ -7571,8 +7356,7 @@ void Sema::AddMethodCandidate(
         = TryCopyInitialization(*this, Args[ArgIdx], ParamType,
                                 SuppressUserConversions,
                                 /*InOverloadResolution=*/true,
-                                /*AllowObjCWritebackConversion=*/
-                                  getLangOpts().ObjCAutoRefCount);
+                                /*AllowObjCWritebackConversion=*/false);
       if (Candidate.Conversions[ConvIdx].isBad()) {
         Candidate.Viable = false;
         Candidate.FailureKind = ovl_fail_bad_conversion;
@@ -7946,8 +7730,7 @@ bool Sema::CheckNonDependentConversions(
       Conversions[ConvIdx] = TryCopyInitialization(
           *this, Args[I], ParamType, UserConversionFlag.SuppressUserConversions,
           /*InOverloadResolution=*/true,
-          /*AllowObjCWritebackConversion=*/
-          getLangOpts().ObjCAutoRefCount, AllowExplicit);
+          /*AllowObjCWritebackConversion=*/false, AllowExplicit);
       if (Conversions[ConvIdx].isBad())
         return true;
     }
@@ -7988,11 +7771,7 @@ static bool isAllowableExplicitConversion(Sema &S,
   if (!AllowObjCPointerConversion)
     return false;
 
-  // Is this an Objective-C pointer conversion?
-  bool IncompatibleObjC = false;
-  QualType ConvertedType;
-  return S.isObjCPointerConversion(ConvType, ToNonRefType, ConvertedType,
-                                   IncompatibleObjC);
+  return false;
 }
 
 void Sema::AddConversionCandidate(
@@ -8362,8 +8141,7 @@ void Sema::AddSurrogateCandidate(CXXConversionDecl *Conversion,
         = TryCopyInitialization(*this, Args[ArgIdx], ParamType,
                                 /*SuppressUserConversions=*/false,
                                 /*InOverloadResolution=*/false,
-                                /*AllowObjCWritebackConversion=*/
-                                  getLangOpts().ObjCAutoRefCount);
+                                /*AllowObjCWritebackConversion=*/false);
       if (Candidate.Conversions[ArgIdx + 1].isBad()) {
         Candidate.Viable = false;
         Candidate.FailureKind = ovl_fail_bad_conversion;
@@ -8532,8 +8310,7 @@ void Sema::AddBuiltinCandidate(QualType *ParamTys, ArrayRef<Expr *> Args,
         = TryCopyInitialization(*this, Args[ArgIdx], ParamTys[ArgIdx],
                                 ArgIdx == 0 && IsAssignmentOperator,
                                 /*InOverloadResolution=*/false,
-                                /*AllowObjCWritebackConversion=*/
-                                  getLangOpts().ObjCAutoRefCount);
+                                /*AllowObjCWritebackConversion=*/false);
     }
     if (Candidate.Conversions[ArgIdx].isBad()) {
       Candidate.Viable = false;
@@ -12704,8 +12481,7 @@ CompleteNonViableCandidate(Sema &S, OverloadCandidate *Cand,
             TryCopyInitialization(S, Args[ArgIdx], ParamTypes[ParamIdx],
                                   SuppressUserConversions,
                                   /*InOverloadResolution=*/true,
-                                  /*AllowObjCWritebackConversion=*/
-                                  S.getLangOpts().ObjCAutoRefCount);
+                                  /*AllowObjCWritebackConversion=*/false);
         // Store the FixIt in the candidate if it exists.
         if (!Unfixable && Cand->Conversions[ConvIdx].isBad())
           Unfixable = !Cand->TryToFixBadConversion(ConvIdx, S);

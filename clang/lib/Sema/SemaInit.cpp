@@ -6351,11 +6351,6 @@ static void checkIndirectCopyRestoreSource(Sema &S, Expr *src) {
   assert(src->isPRValue());
   bool isWeakAccess = false;
   InvalidICRKind iik = isInvalidICRSource(S.Context, src, false, isWeakAccess);
-  // If isWeakAccess to true, there will be an implicit
-  // load which requires a cleanup.
-  if (S.getLangOpts().ObjCAutoRefCount && isWeakAccess)
-    S.Cleanup.setExprNeedsCleanups(true);
-
   if (iik == IIK_okay) return;
 
   S.Diag(src->getExprLoc(), diag::err_arc_nonlocal_writeback)

@@ -12786,19 +12786,7 @@ static bool isStdClassTemplate(Sema &S, QualType SugaredType, QualType *TypeArg,
 
   // This is an instance of std::{ClassName}. Find the argument type.
   if (TypeArg) {
-    QualType ArgType = Arguments[0].getAsType();
-    // FIXME: Since TST only has as-written arguments, we have to perform the
-    // only kind of conversion applicable to type arguments; in Objective-C ARC:
-    // - If an explicitly-specified template argument type is a lifetime type
-    //   with no lifetime qualifier, the __strong lifetime qualifier is
-    //   inferred.
-    if (S.getLangOpts().ObjCAutoRefCount && ArgType->isObjCLifetimeType() &&
-        !ArgType.getObjCLifetime()) {
-      Qualifiers Qs;
-      Qs.setObjCLifetime(Qualifiers::OCL_Strong);
-      ArgType = S.Context.getQualifiedType(ArgType, Qs);
-    }
-    *TypeArg = ArgType;
+    *TypeArg = Arguments[0].getAsType();
   }
 
   return true;
@@ -16715,7 +16703,7 @@ void Sema::DefineImplicitLambdaToBlockPointerConversion(
   // behavior.  Note that only the general conversion function does this
   // (since it's unusable otherwise); in the case where we inline the
   // block literal, it has block literal lifetime semantics.
-  if (!BuildBlock.isInvalid() && !getLangOpts().ObjCAutoRefCount)
+  if (!BuildBlock.isInvalid())
     BuildBlock = ImplicitCastExpr::Create(
         Context, BuildBlock.get()->getType(), CK_CopyAndAutoreleaseBlockObject,
         BuildBlock.get(), nullptr, VK_PRValue, FPOptionsOverride());
@@ -17841,23 +17829,6 @@ VarDecl *Sema::BuildExceptionDeclaration(Scope *S, TypeSourceInfo *TInfo,
                              diag::err_abstract_type_in_decl,
                              AbstractVariableType))
     Invalid = true;
-
-  // Only the non-fragile NeXT runtime currently supports C++ catches
-  // of ObjC types, and no runtime supports catching ObjC types by value.
-  if (!Invalid && getLangOpts().ObjC) {
-    QualType T = ExDeclType;
-    if (const ReferenceType *RT = T->getAs<ReferenceType>())
-      T = RT->getPointeeType();
-
-    if (T->isObjCObjectType()) {
-      Diag(Loc, diag::err_objc_object_catch);
-      Invalid = true;
-    } else if (T->isObjCObjectPointerType()) {
-      // FIXME: should this be a test for macosx-fragile specifically?
-      if (getLangOpts().ObjCRuntime.isFragile())
-        Diag(Loc, diag::warn_objc_pointer_cxx_catch_fragile);
-    }
-  }
 
   VarDecl *ExDecl = VarDecl::Create(Context, CurContext, StartLoc, Loc, Name,
                                     ExDeclType, TInfo, SC_None);

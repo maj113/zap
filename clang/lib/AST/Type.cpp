@@ -3012,12 +3012,6 @@ bool QualType::isTriviallyCopyConstructibleType(
                                      /*IsCopyConstructible=*/true);
 }
 
-bool QualType::isNonWeakInMRRWithObjCWeak(const ASTContext &Context) const {
-  return !Context.getLangOpts().ObjCAutoRefCount &&
-         Context.getLangOpts().ObjCWeak &&
-         getObjCLifetime() != Qualifiers::OCL_Weak;
-}
-
 bool QualType::hasNonTrivialToPrimitiveDefaultInitializeCUnion(
     const RecordDecl *RD) {
   return RD->hasNonTrivialToPrimitiveDefaultInitializeCUnion();

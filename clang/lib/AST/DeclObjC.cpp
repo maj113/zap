@@ -887,8 +887,7 @@ void ObjCMethodDecl::getNameForDiagnostic(raw_ostream &OS,
 }
 
 bool ObjCMethodDecl::isDirectMethod() const {
-  return hasAttr<ObjCDirectAttr>() &&
-         !getASTContext().getLangOpts().ObjCDisableDirectMethodsForTesting;
+  return hasAttr<ObjCDirectAttr>();
 }
 
 bool ObjCMethodDecl::isThisDeclarationADesignatedInitializer() const {
@@ -1179,29 +1178,6 @@ QualType ObjCMethodDecl::getSelfType(ASTContext &Context,
   } else // we have a factory method.
     selfTy = Context.getObjCClassType();
 
-  if (Context.getLangOpts().ObjCAutoRefCount) {
-    if (isInstanceMethod()) {
-      selfIsConsumed = hasAttr<NSConsumesSelfAttr>();
-
-      // 'self' is always __strong.  It's actually pseudo-strong except
-      // in init methods (or methods labeled ns_consumes_self), though.
-      Qualifiers qs;
-      qs.setObjCLifetime(Qualifiers::OCL_Strong);
-      selfTy = Context.getQualifiedType(selfTy, qs);
-
-      // In addition, 'self' is const unless this is an init method.
-      if (getMethodFamily() != OMF_init && !selfIsConsumed) {
-        selfTy = selfTy.withConst();
-        selfIsPseudoStrong = true;
-      }
-    }
-    else {
-      assert(isClassMethod());
-      // 'self' is always const in class methods.
-      selfTy = selfTy.withConst();
-      selfIsPseudoStrong = true;
-    }
-  }
   return selfTy;
 }
 
@@ -2422,8 +2398,7 @@ QualType ObjCPropertyDecl::getUsageType(QualType objectType) const {
 }
 
 bool ObjCPropertyDecl::isDirectProperty() const {
-  return (PropertyAttributes & ObjCPropertyAttribute::kind_direct) &&
-         !getASTContext().getLangOpts().ObjCDisableDirectMethodsForTesting;
+  return PropertyAttributes & ObjCPropertyAttribute::kind_direct;
 }
 
 //===----------------------------------------------------------------------===//

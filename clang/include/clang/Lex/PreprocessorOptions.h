@@ -31,17 +31,6 @@ class MemoryBuffer;
 
 namespace clang {
 
-/// Enumerate the kinds of standard library that
-enum ObjCXXARCStandardLibraryKind {
-  ARCXX_nolib,
-
-  /// libc++
-  ARCXX_libcxx,
-
-  /// libstdc++
-  ARCXX_libstdcxx
-};
-
 /// How to initialize the date/time macros.
 enum DateTimeInitKind {
   /// Set to the current date and time.
@@ -193,11 +182,6 @@ public:
 
   /// When enabled, excluded conditional blocks retain in the main file.
   bool RetainExcludedConditionalBlocks = false;
-
-  /// The Objective-C++ ARC standard library that we should support,
-  /// by providing appropriate definitions to retrofit the standard library
-  /// with support for lifetime-qualified pointers.
-  ObjCXXARCStandardLibraryKind ObjCXXARCStandardLibrary = ARCXX_nolib;
 
   /// Prevents intended crashes when using #pragma clang __debug. For testing.
   bool DisablePragmaDebugCrash = false;

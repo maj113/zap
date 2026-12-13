@@ -344,31 +344,6 @@ void Sema::Initialize() {
   }
 
 
-  // Initialize predefined Objective-C types:
-  if (getLangOpts().ObjC) {
-    // If 'SEL' does not yet refer to any declarations, make it refer to the
-    // predefined 'SEL'.
-    DeclarationName SEL = &Context.Idents.get("SEL");
-    if (IdResolver.begin(SEL) == IdResolver.end())
-      PushOnScopeChains(Context.getObjCSelDecl(), TUScope);
-
-    // If 'id' does not yet refer to any declarations, make it refer to the
-    // predefined 'id'.
-    DeclarationName Id = &Context.Idents.get("id");
-    if (IdResolver.begin(Id) == IdResolver.end())
-      PushOnScopeChains(Context.getObjCIdDecl(), TUScope);
-
-    // Create the built-in typedef for 'Class'.
-    DeclarationName Class = &Context.Idents.get("Class");
-    if (IdResolver.begin(Class) == IdResolver.end())
-      PushOnScopeChains(Context.getObjCClassDecl(), TUScope);
-
-    // Create the built-in forward declaratino for 'Protocol'.
-    DeclarationName Protocol = &Context.Idents.get("Protocol");
-    if (IdResolver.begin(Protocol) == IdResolver.end())
-      PushOnScopeChains(Context.getObjCProtocolDecl(), TUScope);
-  }
-
   // Create the internal type for the *StringMakeConstantString builtins.
   DeclarationName ConstantString = &Context.Idents.get("__NSConstantString");
   if (IdResolver.begin(ConstantString) == IdResolver.end())

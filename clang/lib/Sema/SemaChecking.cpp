@@ -29,7 +29,6 @@
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/FormatString.h"
 #include "clang/AST/IgnoreExpr.h"
-#include "clang/AST/NSAPI.h"
 #include "clang/AST/NonTrivialTypeVisitor.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/RecordLayout.h"
@@ -4731,9 +4730,6 @@ bool Sema::CheckFunctionCall(FunctionDecl *FDecl, CallExpr *TheCall,
   CheckMaxUnsignedZero(TheCall, FDecl);
   CheckInfNaNFunction(TheCall, FDecl);
 
-  if (getLangOpts().ObjC)
-    ObjC().DiagnoseCStringFormatDirectiveInCFAPI(FDecl, Args, NumArgs);
-
   unsigned CMId = FDecl->getMemoryFunctionKind();
 
   // Handle memory setting and copying functions.
@@ -7744,7 +7740,7 @@ static bool CheckMissingFormatAttribute(
     const LangOptions &LO = S->getLangOpts();
     if (LO.C23 || LO.CPlusPlus11)
       IS << "[[gnu::" << Attr << "]]";
-    else if (LO.ObjC || LO.GNUMode)
+    else if (LO.GNUMode)
       IS << "__attribute__((" << Attr << "))";
     else
       break;
@@ -9395,9 +9391,7 @@ bool CheckPrintfHandler::checkFormatExpr(
   }
   if (Match == ArgType::MatchPromotion) {
     // WG14 N2562 only clarified promotions in *printf
-    // For NSLog in ObjC, just preserve -Wformat behavior
-    if (!S.getLangOpts().ObjC &&
-        ImplicitMatch != ArgType::NoMatchPromotionTypeConfusion &&
+    if (ImplicitMatch != ArgType::NoMatchPromotionTypeConfusion &&
         ImplicitMatch != ArgType::NoMatchTypeConfusion)
       return true;
     Match = ArgType::NoMatch;
@@ -10095,19 +10089,6 @@ bool Sema::ValidateFormatString(FormatStringType Type,
     }
   }
   return !HadError;
-}
-
-bool Sema::FormatStringHasSArg(const StringLiteral *FExpr) {
-  // Str - The format string.  NOTE: this is NOT null-terminated!
-  StringRef StrRef = FExpr->getString();
-  const char *Str = StrRef.data();
-  // Account for cases where the string literal is truncated in a declaration.
-  const ConstantArrayType *T = Context.getAsConstantArrayType(FExpr->getType());
-  assert(T && "String literal not of constant array type!");
-  size_t TypeSize = T->getZExtSize();
-  size_t StrLen = std::min(std::max(TypeSize, size_t(1)) - 1, StrRef.size());
-  return analyze_format_string::ParseFormatStringHasSArg(
-      Str, Str + StrLen, getLangOpts(), Context.getTargetInfo());
 }
 
 //===--- CHECK: Warn on use of wrong absolute value function. -------------===//

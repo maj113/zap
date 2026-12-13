@@ -1102,7 +1102,7 @@ void CXXRecordDecl::addedMember(Decl *D) {
           data().NeedOverloadResolutionForMoveAssignment = true;
           data().NeedOverloadResolutionForDestructor = true;
         }
-      } else if (!Context.getLangOpts().ObjCAutoRefCount) {
+      } else {
         setHasObjectMember(true);
       }
     } else if (!T.isCXX98PODType(Context))

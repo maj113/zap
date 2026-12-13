@@ -933,9 +933,6 @@ VarArgKind Sema::isValidVarArgType(const QualType &Ty) {
           !Record->hasNonTrivialDestructor())
         return VarArgKind::ValidInCXX11;
 
-  if (getLangOpts().ObjCAutoRefCount && Ty->isObjCLifetimeType())
-    return VarArgKind::Valid;
-
   if (Ty->isObjCObjectType())
     return VarArgKind::Invalid;
 
@@ -1004,10 +1001,6 @@ ExprResult Sema::DefaultVariadicArgumentPromotion(Expr *E, VariadicCallType CT,
   ExprResult ExprRes = DefaultArgumentPromotion(E);
   if (ExprRes.isInvalid())
     return ExprError();
-
-  // Copy blocks to the heap.
-  if (ExprRes.get()->getType()->isBlockPointerType())
-    maybeExtendBlockObject(ExprRes);
 
   E = ExprRes.get();
 
@@ -2404,11 +2397,6 @@ Sema::BuildDeclRefExpr(ValueDecl *D, QualType Ty, ExprValueKind VK,
         E->setType(Context.getQualifiedType(NewFPT, Ty.getQualifiers()));
     }
   }
-
-  if (getLangOpts().ObjCWeak && isa<VarDecl>(D) &&
-      Ty.getObjCLifetime() == Qualifiers::OCL_Weak && !isUnevaluatedContext() &&
-      !Diags.isIgnored(diag::warn_arc_repeated_use_of_weak, E->getBeginLoc()))
-    getCurFunction()->recordUseOfWeak(E);
 
   const auto *FD = dyn_cast<FieldDecl>(D);
   if (const auto *IFD = dyn_cast<IndirectFieldDecl>(D))
@@ -4810,8 +4798,7 @@ static bool checkArithmeticOnObjCPointer(Sema &S,
                                          SourceLocation opLoc,
                                          Expr *op) {
   assert(op->getType()->isObjCObjectPointerType());
-  if (S.LangOpts.ObjCRuntime.allowsPointerArithmetic() &&
-      !S.LangOpts.ObjCSubscriptingLegacyRuntime)
+  if (S.LangOpts.ObjCRuntime.allowsPointerArithmetic())
     return false;
 
   S.Diag(opLoc, diag::err_arithmetic_nonfragile_interface)
@@ -5205,17 +5192,6 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
     BaseExpr = RHSExp;
     IndexExpr = LHSExp;
     ResultType = PTy->getPointeeType();
-  } else if (const ObjCObjectPointerType *PTy =
-               RHSTy->getAs<ObjCObjectPointerType>()) {
-     // Handle the uncommon case of "123[Ptr]".
-    BaseExpr = RHSExp;
-    IndexExpr = LHSExp;
-    ResultType = PTy->getPointeeType();
-    if (!LangOpts.isSubscriptPointerArithmetic()) {
-      Diag(LLoc, diag::err_subscript_nonfragile_interface)
-        << ResultType << BaseExpr->getSourceRange();
-      return ExprError();
-    }
   } else if (LHSTy->isSubscriptableVectorType()) {
     if (LHSTy->isBuiltinType() &&
         LHSTy->getAs<BuiltinType>()->isSveVLSBuiltinType()) {
@@ -7311,19 +7287,6 @@ ExprResult Sema::BuildInitList(SourceLocation LBraceLoc,
   return E;
 }
 
-void Sema::maybeExtendBlockObject(ExprResult &E) {
-  assert(E.get()->getType()->isBlockPointerType());
-  assert(E.get()->isPRValue());
-
-  // Only do this in an r-value context.
-  if (!getLangOpts().ObjCAutoRefCount) return;
-
-  E = ImplicitCastExpr::Create(
-      Context, E.get()->getType(), CK_ARCExtendBlockObject, E.get(),
-      /*base path*/ nullptr, VK_PRValue, FPOptionsOverride());
-  Cleanup.setExprNeedsCleanups(true);
-}
-
 CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
   // Both Src and Dest are scalar types, i.e. arithmetic or pointer.
   // Also, callers should have filtered out the invalid cases with
@@ -7358,7 +7321,6 @@ CastKind Sema::PrepareScalarCast(ExprResult &Src, QualType DestTy) {
         return CK_BitCast;
       if (SrcKind == Type::STK_CPointer)
         return CK_CPointerToObjCPointerCast;
-      maybeExtendBlockObject(Src);
       return CK_BlockPointerToObjCPointerCast;
     case Type::STK_Bool:
       return CK_PointerToBoolean;
@@ -9342,12 +9304,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
       return AssignConvertType::IntToBlockPointer;
     }
 
-    // id -> T^
-    if (getLangOpts().ObjC && RHSType->isObjCIdType()) {
-      Kind = CK_AnyPointerToBlockPointerCast;
-      return AssignConvertType::Compatible;
-    }
-
     // void* -> T^
     if (const PointerType *RHSPT = RHSType->getAs<PointerType>())
       if (RHSPT->getPointeeType()->isVoidType()) {
@@ -9397,8 +9353,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
     // Only under strict condition T^ is compatible with an Objective-C pointer.
     if (RHSType->isBlockPointerType() &&
         LHSType->isBlockCompatibleObjCPointerType(Context)) {
-      if (ConvertRHS)
-        maybeExtendBlockObject(RHS);
       Kind = CK_BlockPointerToObjCPointerCast;
       return AssignConvertType::Compatible;
     }
@@ -12183,9 +12137,7 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     // we already decayed those, so this is really the same as the relational
     // comparison rule.
     if ((int)LHSType->isPointerType() + (int)RHSType->isPointerType() >=
-            (IsOrdered ? 2 : 1) &&
-        (!LangOpts.ObjCAutoRefCount || !(LHSType->isObjCObjectPointerType() ||
-                                         RHSType->isObjCObjectPointerType()))) {
+        (IsOrdered ? 2 : 1)) {
       if (convertPointersToCompositeType(*this, Loc, LHS, RHS))
         return QualType();
       return computeResultTy();
@@ -13325,47 +13277,6 @@ static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
       break;
     }
 
-    // In ARC, use some specialized diagnostics for occasions where we
-    // infer 'const'.  These are always pseudo-strong variables.
-    if (S.getLangOpts().ObjCAutoRefCount) {
-      DeclRefExpr *declRef = dyn_cast<DeclRefExpr>(E->IgnoreParenCasts());
-      if (declRef && isa<VarDecl>(declRef->getDecl())) {
-        VarDecl *var = cast<VarDecl>(declRef->getDecl());
-
-        // Use the normal diagnostic if it's pseudo-__strong but the
-        // user actually wrote 'const'.
-        if (var->isARCPseudoStrong() &&
-            (!var->getTypeSourceInfo() ||
-             !var->getTypeSourceInfo()->getType().isConstQualified())) {
-          // There are three pseudo-strong cases:
-          //  - self
-          ObjCMethodDecl *method = S.getCurMethodDecl();
-          if (method && var == method->getSelfDecl()) {
-            DiagID = method->isClassMethod()
-              ? diag::err_typecheck_arc_assign_self_class_method
-              : diag::err_typecheck_arc_assign_self;
-
-          //  - Objective-C externally_retained attribute.
-          } else if (var->hasAttr<ObjCExternallyRetainedAttr>() ||
-                     isa<ParmVarDecl>(var)) {
-            DiagID = diag::err_typecheck_arc_assign_externally_retained;
-
-          //  - fast enumeration variables
-          } else {
-            DiagID = diag::err_typecheck_arr_assign_enumeration;
-          }
-
-          SourceRange Assign;
-          if (Loc != OrigLoc)
-            Assign = SourceRange(OrigLoc, OrigLoc);
-          S.Diag(Loc, DiagID) << E->getSourceRange() << Assign;
-          // We need to preserve the AST regardless, so migration tool
-          // can do its job.
-          return false;
-        }
-      }
-    }
-
     // If none of the special cases above are triggered, then this is a
     // simple const assignment.
     if (DiagID == 0) {
@@ -14320,49 +14231,6 @@ static void DiagnoseSelfAssignment(Sema &S, Expr *LHSExpr, Expr *RHSExpr,
     Diag << 0;
 }
 
-/// Check if a bitwise-& is performed on an Objective-C pointer.  This
-/// is usually indicative of introspection within the Objective-C pointer.
-static void checkObjCPointerIntrospection(Sema &S, ExprResult &L, ExprResult &R,
-                                          SourceLocation OpLoc) {
-  if (!S.getLangOpts().ObjC)
-    return;
-
-  const Expr *ObjCPointerExpr = nullptr, *OtherExpr = nullptr;
-  const Expr *LHS = L.get();
-  const Expr *RHS = R.get();
-
-  if (LHS->IgnoreParenCasts()->getType()->isObjCObjectPointerType()) {
-    ObjCPointerExpr = LHS;
-    OtherExpr = RHS;
-  }
-  else if (RHS->IgnoreParenCasts()->getType()->isObjCObjectPointerType()) {
-    ObjCPointerExpr = RHS;
-    OtherExpr = LHS;
-  }
-
-  // This warning is deliberately made very specific to reduce false
-  // positives with logic that uses '&' for hashing.  This logic mainly
-  // looks for code trying to introspect into tagged pointers, which
-  // code should generally never do.
-  if (ObjCPointerExpr && isa<IntegerLiteral>(OtherExpr->IgnoreParenCasts())) {
-    unsigned Diag = diag::warn_objc_pointer_masking;
-    // Determine if we are introspecting the result of performSelectorXXX.
-    const Expr *Ex = ObjCPointerExpr->IgnoreParenCasts();
-    // Special case messages to -performSelector and friends, which
-    // can return non-pointer values boxed in a pointer value.
-    // Some clients may wish to silence warnings in this subcase.
-    if (const ObjCMessageExpr *ME = dyn_cast<ObjCMessageExpr>(Ex)) {
-      Selector S = ME->getSelector();
-      StringRef SelArg0 = S.getNameForSlot(0);
-      if (SelArg0.starts_with("performSelector"))
-        Diag = diag::warn_objc_pointer_masking_performSelector;
-    }
-
-    S.Diag(OpLoc, Diag)
-      << ObjCPointerExpr->getSourceRange();
-  }
-}
-
 // This helper function promotes a binary operator's operands (which are of a
 // half vector type) to a vector of floats and then truncates the result to
 // a vector of either half or short.
@@ -14552,8 +14420,6 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
     assert(ResultTy.isNull() || ResultTy->getAsCXXRecordDecl());
     break;
   case BO_And:
-    checkObjCPointerIntrospection(*this, LHS, RHS, OpLoc);
-    [[fallthrough]];
   case BO_Xor:
   case BO_Or:
     ResultTy = CheckBitwiseOperands(LHS, RHS, OpLoc, Opc);

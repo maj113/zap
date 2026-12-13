@@ -33,8 +33,7 @@ public:
   FactsGenerator(FactManager &FactMgr, AnalysisDeclContext &AC,
                  const LifetimeSafetyOpts &LSOpts)
       : FactMgr(FactMgr), AC(AC), LSOpts(LSOpts),
-        IsCMode(!AC.getASTContext().getLangOpts().CPlusPlus &&
-                !AC.getASTContext().getLangOpts().ObjC) {}
+        IsCMode(!AC.getASTContext().getLangOpts().CPlusPlus) {}
 
   void run();
 

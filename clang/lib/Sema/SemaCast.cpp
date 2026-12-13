@@ -72,7 +72,7 @@ namespace {
       // Don't drop __ptrauth qualifiers. We want to treat casting to a
       // __ptrauth-qualified type as an error instead of implicitly ignoring
       // the qualifier.
-      if (!S.Context.getLangOpts().ObjC && !DestType->isRecordType() &&
+      if (!DestType->isRecordType() &&
           !DestType->isArrayType() && !DestType.getPointerAuth()) {
         DestType = DestType.getAtomicUnqualifiedType();
       }
@@ -680,8 +680,8 @@ CastsAwayConstness(Sema &Self, QualType SrcType, QualType DestType,
                    QualType *TheOffendingDestType = nullptr,
                    Qualifiers *CastAwayQualifiers = nullptr) {
   // If the only checking we care about is for Objective-C lifetime qualifiers,
-  // and we're not in ObjC mode, there's nothing to check.
-  if (!CheckCVR && CheckObjCLifetime && !Self.Context.getLangOpts().ObjC)
+  // there's nothing to check.
+  if (!CheckCVR && CheckObjCLifetime)
     return CastAwayConstnessKind::CACK_None;
 
   if (!DestType->isReferenceType()) {

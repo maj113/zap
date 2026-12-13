@@ -1453,9 +1453,6 @@ public:
     return getQualifiers().hasStrongOrWeakObjCLifetime();
   }
 
-  // true when Type is objc's weak and weak is enabled but ARC isn't.
-  bool isNonWeakInMRRWithObjCWeak(const ASTContext &Context) const;
-
   PointerAuthQualifier getPointerAuth() const {
     return getQualifiers().getPointerAuth();
   }
