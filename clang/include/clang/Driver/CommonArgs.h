@@ -33,14 +33,6 @@ void AddLinkerInputs(const ToolChain &TC, const InputInfoList &Inputs,
 
 const char *getLDMOption(const llvm::Triple &T, const llvm::opt::ArgList &Args);
 
-void addLinkerCompressDebugSectionsOption(const ToolChain &TC,
-                                          const llvm::opt::ArgList &Args,
-                                          llvm::opt::ArgStringList &CmdArgs);
-
-void renderDebugInfoCompressionArgs(const llvm::opt::ArgList &Args,
-                                    llvm::opt::ArgStringList &CmdArgs,
-                                    const Driver &D, const ToolChain &TC);
-
 void claimNoWarnArgs(const llvm::opt::ArgList &Args);
 
 void AddRunTimeLibs(const ToolChain &TC, const Driver &D,

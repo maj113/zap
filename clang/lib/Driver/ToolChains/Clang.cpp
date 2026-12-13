@@ -1385,11 +1385,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
         CmdArgs.push_back("-massembler-no-warn");
       } else if (Value == "--noexecstack") {
         UseNoExecStack = true;
-      } else if (Value.starts_with("-compress-debug-sections") ||
-                 Value.starts_with("--compress-debug-sections") ||
-                 Value == "-nocompress-debug-sections" ||
-                 Value == "--nocompress-debug-sections") {
-        CmdArgs.push_back(Value.data());
       } else if (Value == "--crel") {
         Crel = true;
       } else if (Value == "--no-crel") {
@@ -3152,7 +3147,6 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
     CmdArgs.push_back("-dwarf-explicit-import");
 
   renderDwarfFormat(D, T, Args, CmdArgs, EffectiveDWARFVersion);
-  renderDebugInfoCompressionArgs(Args, CmdArgs, D, TC);
 
   // Add in -fdebug-compilation-dir if necessary.
   const char *DebugCompilationDir =
@@ -5667,7 +5661,6 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
   RenderDebugEnablingArgs(Args, CmdArgs, DebugInfoKind, DwarfVersion,
                           llvm::DebuggerKind::Default);
   renderDwarfFormat(D, Triple, Args, CmdArgs, DwarfVersion);
-  renderDebugInfoCompressionArgs(Args, CmdArgs, D, getToolChain());
 
   // Handle -fPIC et al -- the relocation-model affects the assembler
   // for some targets.
