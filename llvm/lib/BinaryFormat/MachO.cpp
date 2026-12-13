@@ -8,6 +8,7 @@
 
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/TargetParser/Triple.h"
+#include <system_error>
 
 using namespace llvm;
 
