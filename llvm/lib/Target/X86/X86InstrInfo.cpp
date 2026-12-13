@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "X86InstrInfo.h"
+#include "MCTargetDesc/X86MnemonicTables.h"
 #include "X86.h"
 #include "X86InstrBuilder.h"
 #include "X86InstrFoldTables.h"

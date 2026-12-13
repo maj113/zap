@@ -13,6 +13,7 @@
 #include "X86EncodingOptimization.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
 #include "X86BaseInfo.h"
+#include "X86MnemonicTables.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstrDesc.h"

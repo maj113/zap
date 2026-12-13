@@ -32,6 +32,7 @@ class MCStreamer;
 class MCSubtargetInfo;
 class MCTargetOptions;
 class MCTargetStreamer;
+class StringRef;
 class Target;
 class Triple;
 
@@ -61,6 +62,8 @@ MCTargetStreamer *createAArch64AsmTargetStreamer(MCStreamer &S,
                                                  MCInstPrinter *InstPrint);
 
 namespace AArch64_MC {
+MCSubtargetInfo *createAArch64MCSubtargetInfo(const Triple &TT, StringRef CPU,
+                                              StringRef FS);
 void initLLVMToCVRegMapping(MCRegisterInfo *MRI);
 bool isHForm(const MCInst &MI, const MCInstrInfo *MCII);
 bool isQForm(const MCInst &MI, const MCInstrInfo *MCII);
