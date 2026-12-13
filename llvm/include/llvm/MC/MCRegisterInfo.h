@@ -464,6 +464,14 @@ public:
     RegAliasesCache.resize(NumRegs);
   }
 
+  /// Fills the lazily computed alias lists of every register, so that
+  /// threads that share this object afterwards only read them (parallel
+  /// machine code generation).
+  void precomputeAliasCaches() const {
+    for (unsigned R = 1, E = RegAliasesCache.size(); R < E; ++R)
+      (void)getCachedAliasesOf(MCRegister(R));
+  }
+
   /// Used to initialize LLVM register to Dwarf
   /// register number mapping. Called by TableGen auto-generated routines.
   /// *DO NOT USE*.

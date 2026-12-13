@@ -216,6 +216,11 @@ public:
   /// If greater than 0, override TargetLoweringBase::PrefLoopAlignment.
   unsigned LoopAlignment = 0;
 
+  /// Run the machine passes up to the machine outliner on this many threads,
+  /// with the serial pipeline's output (below 2: serial). lld sets it from
+  /// --lto-cg-threads; -machine-codegen-threads overrides it.
+  unsigned MachineCodeGenThreads = 0;
+
   /// Which debugger to tune for.
   DebuggerKind DebuggerTuning = DebuggerKind::Default;
 

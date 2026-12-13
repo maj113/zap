@@ -160,7 +160,13 @@ void MCContext::reset() {
 // MCInst Management
 //===----------------------------------------------------------------------===//
 
+void *MCContext::allocateConcurrent(unsigned Size, unsigned Align) {
+  ConcurrentGuard Guard(*this);
+  return Allocator.Allocate(Size, Align);
+}
+
 MCInst *MCContext::createMCInst() {
+  ConcurrentGuard Guard(*this);
   return new (MCInstAllocator.Allocate()) MCInst;
 }
 
@@ -169,6 +175,7 @@ MCInst *MCContext::createMCInst() {
 //===----------------------------------------------------------------------===//
 
 MCSymbol *MCContext::getOrCreateSymbol(const Twine &Name) {
+  ConcurrentGuard Guard(*this);
   SmallString<128> NameSV;
   StringRef NameRef = Name.toStringRef(NameSV);
 
@@ -236,11 +243,13 @@ MCSymbol *MCContext::getOrCreateLSDASymbol(const Twine &FuncName) {
 }
 
 MCSymbolTableEntry &MCContext::getSymbolTableEntry(StringRef Name) {
+  ConcurrentGuard Guard(*this);
   return *Symbols.try_emplace(Name, MCSymbolTableValue{}).first;
 }
 
 MCSymbol *MCContext::createSymbolImpl(const MCSymbolTableEntry *Name,
                                       bool IsTemporary) {
+  ConcurrentGuard Guard(*this);
   static_assert(std::is_trivially_destructible<MCSymbolCOFF>(),
                 "MCSymbol classes must be trivially destructible");
   static_assert(std::is_trivially_destructible<MCSymbolELF>(),
@@ -293,6 +302,7 @@ MCSymbol *MCContext::cloneSymbol(MCSymbol &Sym) {
 MCSymbol *MCContext::createRenamableSymbol(const Twine &Name,
                                            bool AlwaysAddSuffix,
                                            bool IsTemporary) {
+  ConcurrentGuard Guard(*this);
   SmallString<128> NewName;
   Name.toVector(NewName);
   size_t NameLen = NewName.size();
@@ -312,6 +322,7 @@ MCSymbol *MCContext::createRenamableSymbol(const Twine &Name,
 }
 
 MCSymbol *MCContext::createTempSymbol(const Twine &Name, bool AlwaysAddSuffix) {
+  ConcurrentGuard Guard(*this);
   if (!UseNamesOnTempLabels)
     return createSymbolImpl(nullptr, /*IsTemporary=*/true);
   return createRenamableSymbol(MAI.getInternalSymbolPrefix() + Name,
@@ -319,11 +330,13 @@ MCSymbol *MCContext::createTempSymbol(const Twine &Name, bool AlwaysAddSuffix) {
 }
 
 MCSymbol *MCContext::createNamedTempSymbol(const Twine &Name) {
+  ConcurrentGuard Guard(*this);
   return createRenamableSymbol(MAI.getInternalSymbolPrefix() + Name, true,
                                /*IsTemporary=*/!SaveTempLabels);
 }
 
 MCSymbol *MCContext::createBlockSymbol(const Twine &Name, bool AlwaysEmit) {
+  ConcurrentGuard Guard(*this);
   if (AlwaysEmit)
     return getOrCreateSymbol(MAI.getInternalSymbolPrefix() + Name);
 
@@ -351,6 +364,7 @@ MCSymbol *MCContext::createNamedTempSymbol() {
 }
 
 MCSymbol *MCContext::createLocalSymbol(StringRef Name) {
+  ConcurrentGuard Guard(*this);
   MCSymbolTableEntry &NameEntry = getSymbolTableEntry(Name);
   return createSymbolImpl(&NameEntry, /*IsTemporary=*/false);
 }
@@ -371,6 +385,7 @@ unsigned MCContext::GetInstance(unsigned LocalLabelVal) {
 
 MCSymbol *MCContext::getOrCreateDirectionalLocalSymbol(unsigned LocalLabelVal,
                                                        unsigned Instance) {
+  ConcurrentGuard Guard(*this);
   MCSymbol *&Sym = LocalSymbols[std::make_pair(LocalLabelVal, Instance)];
   if (!Sym)
     Sym = createNamedTempSymbol();
@@ -378,6 +393,7 @@ MCSymbol *MCContext::getOrCreateDirectionalLocalSymbol(unsigned LocalLabelVal,
 }
 
 MCSymbol *MCContext::createDirectionalLocalSymbol(unsigned LocalLabelVal) {
+  ConcurrentGuard Guard(*this);
   unsigned Instance = NextInstance(LocalLabelVal);
   return getOrCreateDirectionalLocalSymbol(LocalLabelVal, Instance);
 }
@@ -394,6 +410,7 @@ MCSymbol *MCContext::getDirectionalLocalSymbol(unsigned LocalLabelVal,
 // The first symbol is used for assembly code references.
 template <typename Symbol>
 Symbol *MCContext::getOrCreateSectionSymbol(StringRef Section) {
+  ConcurrentGuard Guard(*this);
   Symbol *R;
   auto &SymEntry = getSymbolTableEntry(Section);
   MCSymbol *Sym = SymEntry.second.Symbol;
@@ -420,6 +437,7 @@ Symbol *MCContext::getOrCreateSectionSymbol(StringRef Section) {
 }
 
 MCSymbol *MCContext::lookupSymbol(const Twine &Name) const {
+  ConcurrentGuard Guard(*this);
   SmallString<128> NameSV;
   StringRef NameRef = Name.toStringRef(NameSV);
   return Symbols.lookup(NameRef).Symbol;
@@ -507,6 +525,7 @@ MCSectionELF *MCContext::getELFSection(const Twine &Section, unsigned Type,
                                        const Twine &Group, bool IsComdat,
                                        unsigned UniqueID,
                                        const MCSymbolELF *LinkedToSym) {
+  ConcurrentGuard Guard(*this);
   MCSymbolELF *GroupSym = nullptr;
   if (!Group.isTriviallyEmpty() && !Group.str().empty())
     GroupSym = static_cast<MCSymbolELF *>(getOrCreateSymbol(Group));
@@ -521,6 +540,7 @@ MCSectionELF *MCContext::getELFSection(const Twine &Section, unsigned Type,
                                        bool IsComdat, unsigned UniqueID,
                                        const MCSymbolELF *LinkedToSym) {
   assert(!(LinkedToSym && LinkedToSym->getName().empty()));
+  ConcurrentGuard Guard(*this);
 
   // Sections are differentiated by the quadruple (section_name, group_name,
   // unique_id, link_to_symbol_name). Sections sharing the same quadruple are
@@ -619,6 +639,7 @@ MCSectionCOFF *MCContext::getCOFFSection(StringRef Section,
                                          unsigned Characteristics,
                                          StringRef COMDATSymName, int Selection,
                                          unsigned UniqueID) {
+  ConcurrentGuard Guard(*this);
   MCSymbol *COMDATSymbol = nullptr;
   if (!COMDATSymName.empty()) {
     COMDATSymbol = getOrCreateSymbol(COMDATSymName);
@@ -658,6 +679,7 @@ MCSectionCOFF *MCContext::getCOFFSection(StringRef Section,
 MCSectionCOFF *MCContext::getAssociativeCOFFSection(MCSectionCOFF *Sec,
                                                     const MCSymbol *KeySym,
                                                     unsigned UniqueID) {
+  ConcurrentGuard Guard(*this);
   // Return the normal section if we don't have to be associative or unique.
   if (!KeySym && UniqueID == MCSection::NonUniqueID)
     return Sec;

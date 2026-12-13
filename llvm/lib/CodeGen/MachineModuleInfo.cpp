@@ -76,8 +76,10 @@ MachineModuleInfo::getMachineFunction(const Function &F) const {
 
 MachineFunction &MachineModuleInfo::getOrCreateMachineFunction(Function &F) {
   // Shortcut for the common case where a sequence of MachineFunctionPasses
-  // all query for the same Function.
-  if (LastRequest == &F)
+  // all query for the same Function. Not while several threads ask
+  // (parallel machine code generation, which creates the MachineFunctions
+  // before).
+  if (!Concurrent && LastRequest == &F)
     return *LastResult;
 
   auto I = MachineFunctions.insert(
@@ -97,9 +99,12 @@ MachineFunction &MachineModuleInfo::getOrCreateMachineFunction(Function &F) {
   } else {
     MF = I.first->second.get();
   }
+  assert((!Concurrent || !I.second) && "MachineFunction created concurrently");
 
-  LastRequest = &F;
-  LastResult = MF;
+  if (!Concurrent) {
+    LastRequest = &F;
+    LastResult = MF;
+  }
   return *MF;
 }
 
@@ -174,6 +179,10 @@ MachineModuleInfoWrapperPass::MachineModuleInfoWrapperPass(
     const TargetMachine *TM, MCContext *ExtContext)
     : ImmutablePass(ID), MMI(TM, ExtContext) {}
 
+MachineModuleInfoWrapperPass::MachineModuleInfoWrapperPass(
+    MachineModuleInfo &Shared)
+    : ImmutablePass(ID), MMI(&Shared.getTarget()), Shared(&Shared) {}
+
 // Handle the Pass registration stuff necessary to use DataLayout's.
 INITIALIZE_PASS(MachineModuleInfoWrapperPass, "machinemoduleinfo",
                 "Machine Module Information", false, false)
@@ -205,6 +214,8 @@ static uint64_t getLocCookie(const SMDiagnostic &SMD, const SourceMgr &SrcMgr,
 }
 
 bool MachineModuleInfoWrapperPass::doInitialization(Module &M) {
+  if (Shared)
+    return false;
   MMI.initialize();
   MMI.TheModule = &M;
   LLVMContext &Ctx = M.getContext();
@@ -225,6 +236,8 @@ bool MachineModuleInfoWrapperPass::doInitialization(Module &M) {
 }
 
 bool MachineModuleInfoWrapperPass::doFinalization(Module &M) {
+  if (Shared)
+    return false;
   MMI.finalize();
   return false;
 }

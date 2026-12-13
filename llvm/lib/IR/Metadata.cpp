@@ -103,6 +103,7 @@ static Metadata *canonicalizeMetadataForValue(LLVMContext &Context,
 }
 
 MetadataAsValue *MetadataAsValue::get(LLVMContext &Context, Metadata *MD) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   MD = canonicalizeMetadataForValue(Context, MD);
   auto *&Entry = Context.pImpl->MetadataAsValues[MD];
   if (!Entry)
@@ -112,6 +113,7 @@ MetadataAsValue *MetadataAsValue::get(LLVMContext &Context, Metadata *MD) {
 
 MetadataAsValue *MetadataAsValue::getIfExists(LLVMContext &Context,
                                               Metadata *MD) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   MD = canonicalizeMetadataForValue(Context, MD);
   auto &Store = Context.pImpl->MetadataAsValues;
   return Store.lookup(MD);
@@ -513,6 +515,7 @@ ValueAsMetadata *ValueAsMetadata::get(Value *V) {
   assert(V && "Unexpected null Value");
 
   auto &Context = V->getContext();
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   auto *&Entry = Context.pImpl->ValuesAsMetadata[V];
   if (!Entry) {
     assert((isa<Constant>(V) || isa<Argument>(V) || isa<Instruction>(V)) &&
@@ -530,11 +533,13 @@ ValueAsMetadata *ValueAsMetadata::get(Value *V) {
 
 ValueAsMetadata *ValueAsMetadata::getIfExists(Value *V) {
   assert(V && "Unexpected null Value");
+  ConcurrentContextGuard Guard(V->getContext().pImpl->Concurrency);
   return V->getContext().pImpl->ValuesAsMetadata.lookup(V);
 }
 
 void ValueAsMetadata::handleDeletion(Value *V) {
   assert(V && "Expected valid value");
+  ConcurrentContextGuard Guard(V->getContext().pImpl->Concurrency);
 
   auto &Store = V->getType()->getContext().pImpl->ValuesAsMetadata;
   auto I = Store.find(V);
@@ -555,6 +560,7 @@ void ValueAsMetadata::handleDeletion(Value *V) {
 void ValueAsMetadata::handleRAUW(Value *From, Value *To) {
   assert(From && "Expected valid value");
   assert(To && "Expected valid value");
+  ConcurrentContextGuard Guard(From->getContext().pImpl->Concurrency);
   assert(From != To && "Expected changed value");
   assert(&From->getContext() == &To->getContext() && "Expected same context");
   assert(From->hasUseList() && "Must have use list");
@@ -593,6 +599,7 @@ void ValueAsMetadata::handleRAUW(Value *From, Value *To) {
 //
 
 MDString *MDString::get(LLVMContext &Context, StringRef Str) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   auto &Store = Context.pImpl->MDStringCache;
   auto I = Store.try_emplace(Str);
   auto &MapEntry = I.first->getValue();
@@ -603,6 +610,7 @@ MDString *MDString::get(LLVMContext &Context, StringRef Str) {
 }
 
 MDString *MDString::getIfExists(LLVMContext &Context, StringRef Str) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   auto &Store = Context.pImpl->MDStringCache;
   auto I = Store.find(Str);
   if (I == Store.end())
@@ -885,6 +893,7 @@ MDNode *MDNode::replaceWithPermanentImpl() {
 }
 
 MDNode *MDNode::replaceWithUniquedImpl() {
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   // Try to uniquify in place.
   MDNode *UniquedNode = uniquify();
 
@@ -918,6 +927,7 @@ void MDNode::dropAllReferences() {
 }
 
 void MDNode::handleChangedOperand(void *Ref, Metadata *New) {
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   unsigned Op = static_cast<MDOperand *>(Ref) - op_begin();
   assert(Op < getNumOperands() && "Expected valid operand");
 
@@ -1003,6 +1013,7 @@ template <class NodeTy> struct MDNode::HasCachedHash {
 
 MDNode *MDNode::uniquify() {
   assert(!hasSelfReference(this) && "Cannot uniquify a self-referencing node");
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
 
   // Try to insert into uniquing store.
   switch (getMetadataID()) {
@@ -1019,6 +1030,7 @@ MDNode *MDNode::uniquify() {
 }
 
 void MDNode::eraseFromStore() {
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   switch (getMetadataID()) {
   default:
     llvm_unreachable("Invalid or non-uniquable subclass of MDNode");
@@ -1032,6 +1044,7 @@ void MDNode::eraseFromStore() {
 
 MDTuple *MDTuple::getImpl(LLVMContext &Context, ArrayRef<Metadata *> MDs,
                           StorageType Storage, bool ShouldCreate) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   unsigned Hash = 0;
   if (Storage == Uniqued) {
     MDTupleInfo::KeyTy Key(MDs);
@@ -1051,6 +1064,7 @@ MDTuple *MDTuple::getImpl(LLVMContext &Context, ArrayRef<Metadata *> MDs,
 
 void MDNode::deleteTemporary(MDNode *N) {
   assert(N->isTemporary() && "Expected temporary node");
+  ConcurrentContextGuard Guard(N->getContext().pImpl->Concurrency);
   N->replaceAllUsesWith(nullptr);
   N->deleteAsSubclass();
 }
@@ -1058,6 +1072,7 @@ void MDNode::deleteTemporary(MDNode *N) {
 void MDNode::storeDistinctInContext() {
   assert(!Context.hasReplaceableUses() && "Unexpected replaceable uses");
   assert(!getNumUnresolved() && "Unexpected unresolved nodes");
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   if (isTemporary()) {
     bool WasTracked = getContext().pImpl->TemporaryMDNodes.erase(this);
     assert(WasTracked && "Temporary node not tracked");
@@ -1669,6 +1684,8 @@ void Value::getAllMetadata(
 
 void Value::setMetadata(unsigned KindID, MDNode *Node) {
   assert(isa<Instruction>(this) || isa<GlobalObject>(this));
+  assert(!getContext().pImpl->Concurrency.Concurrent &&
+         "changed while concurrent");
 
   if (getMetadataIndex() != 0)
     eraseMetadata(KindID);
@@ -1684,6 +1701,7 @@ void Value::setMetadata(StringRef Kind, MDNode *Node) {
 
 void Value::addMetadata(unsigned KindID, MDNode &MD) {
   const LLVMContext &Ctx = getContext();
+  assert(!Ctx.pImpl->Concurrency.Concurrent && "changed while concurrent");
   unsigned &Idx = getMetadataIndex();
   unsigned NewIdx = Ctx.pImpl->MetadataRecycleHead;
   if (NewIdx == 0) {
@@ -1716,6 +1734,8 @@ bool Value::eraseMetadata(unsigned KindID) {
 }
 
 void Value::eraseMetadataIf(function_ref<bool(unsigned, MDNode *)> Pred) {
+  assert(!getContext().pImpl->Concurrency.Concurrent &&
+         "changed while concurrent");
   unsigned *Idx = &getMetadataIndex();
   const LLVMContext &Ctx = getContext();
   while (*Idx) {
@@ -1788,6 +1808,8 @@ void Instruction::updateDIAssignIDMapping(DIAssignID *ID) {
 void Instruction::setMetadata(unsigned KindID, MDNode *Node) {
   if (!Node && !hasMetadata())
     return;
+  assert(!getContext().pImpl->Concurrency.Concurrent &&
+         "changed while concurrent");
 
   // Handle 'dbg' as a special case since it is not stored in the hash table.
   if (KindID == LLVMContext::MD_dbg) {

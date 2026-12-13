@@ -229,6 +229,8 @@ class LLVM_ABI AssumptionCacheTracker : public ImmutablePass {
                FunctionCallbackVH::DMI>;
 
   FunctionCallsMap AssumptionCaches;
+  /// The tracker whose caches this one hands out, or null.
+  AssumptionCacheTracker *Main = nullptr;
 
 public:
   /// Get the cached assumptions for a function.
@@ -238,6 +240,10 @@ public:
   AssumptionCache &getAssumptionCache(Function &F);
 
   AssumptionCacheTracker();
+  /// A tracker that hands out the caches of \p Main, another pass
+  /// manager's (the worker pipelines of parallel machine code generation use
+  /// the main pipeline's caches).
+  explicit AssumptionCacheTracker(AssumptionCacheTracker &Main);
   ~AssumptionCacheTracker() override;
 
   void releaseMemory() override {

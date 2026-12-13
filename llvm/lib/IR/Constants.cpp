@@ -534,6 +534,7 @@ Constant *Constant::getAggregateElement(Constant *Elt) const {
 }
 
 void Constant::destroyConstant() {
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   /// First call destroyConstantImpl on the subclass.  This gives the subclass
   /// a chance to remove the constant from any maps/pools it's contained in.
   switch (getValueID()) {
@@ -922,6 +923,7 @@ ConstantInt::ConstantInt(Type *Ty, const APInt &V)
 
 ConstantInt *ConstantInt::getTrue(LLVMContext &Context) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   if (!pImpl->TheTrueVal)
     pImpl->TheTrueVal = ConstantInt::get(Type::getInt1Ty(Context), 1);
   return pImpl->TheTrueVal;
@@ -929,6 +931,7 @@ ConstantInt *ConstantInt::getTrue(LLVMContext &Context) {
 
 ConstantInt *ConstantInt::getFalse(LLVMContext &Context) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   if (!pImpl->TheFalseVal)
     pImpl->TheFalseVal = ConstantInt::get(Type::getInt1Ty(Context), 0);
   return pImpl->TheFalseVal;
@@ -958,10 +961,35 @@ Constant *ConstantInt::getBool(Type *Ty, bool V) {
   return V ? getTrue(Ty) : getFalse(Ty);
 }
 
+/// This thread's cache of scalar constants while \p C is concurrent
+/// (LLVMContextImpl::ThreadConstantCache).
+static LLVMContextImpl::ThreadConstantCache &
+threadConstants(LLVMContextImpl *C) {
+  static thread_local LLVMContextImpl *CacheContext = nullptr;
+  static thread_local unsigned CacheEpoch = 0;
+  static thread_local LLVMContextImpl::ThreadConstantCache *Cache = nullptr;
+  if (CacheContext != C || CacheEpoch != C->Concurrency.Epoch) {
+    ConcurrentContextGuard Guard(C->Concurrency);
+    C->ThreadConstantCaches.push_back(
+        std::make_unique<LLVMContextImpl::ThreadConstantCache>());
+    Cache = C->ThreadConstantCaches.back().get();
+    CacheContext = C;
+    CacheEpoch = C->Concurrency.Epoch;
+  }
+  return *Cache;
+}
+
 // Get a ConstantInt from an APInt.
 ConstantInt *ConstantInt::get(LLVMContext &Context, const APInt &V) {
   // get an existing value or the insertion position
   LLVMContextImpl *pImpl = Context.pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &threadConstants(pImpl);
+    if (ConstantInt *CI = TC->Ints.lookup(V))
+      return CI;
+  }
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   std::unique_ptr<ConstantInt> &Slot =
       V.isZero()  ? pImpl->IntZeroConstants[V.getBitWidth()]
       : V.isOne() ? pImpl->IntOneConstants[V.getBitWidth()]
@@ -972,12 +1000,15 @@ ConstantInt *ConstantInt::get(LLVMContext &Context, const APInt &V) {
     Slot.reset(new ConstantInt(ITy, V));
   }
   assert(Slot->getType() == IntegerType::get(Context, V.getBitWidth()));
+  if (TC)
+    TC->Ints[V] = Slot.get();
   return Slot.get();
 }
 
 // Get a ConstantInt vector with each lane set to the same APInt.
 ConstantInt *ConstantInt::get(LLVMContext &Context, ElementCount EC,
                               const APInt &V) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   // Get an existing value or the insertion position.
   std::unique_ptr<ConstantInt> &Slot =
       Context.pImpl->IntSplatConstants[std::make_pair(EC, V)];
@@ -1051,6 +1082,7 @@ ConstantByte::ConstantByte(Type *Ty, const APInt &V)
 ConstantByte *ConstantByte::get(LLVMContext &Context, const APInt &V) {
   // get an existing value or the insertion position
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   std::unique_ptr<ConstantByte> &Slot =
       V.isZero()  ? pImpl->ByteZeroConstants[V.getBitWidth()]
       : V.isOne() ? pImpl->ByteOneConstants[V.getBitWidth()]
@@ -1067,6 +1099,7 @@ ConstantByte *ConstantByte::get(LLVMContext &Context, const APInt &V) {
 // Get a ConstantByte vector with each lane set to the same APInt.
 ConstantByte *ConstantByte::get(LLVMContext &Context, ElementCount EC,
                                 const APInt &V) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   // Get an existing value or the insertion position.
   std::unique_ptr<ConstantByte> &Slot =
       Context.pImpl->ByteSplatConstants[std::make_pair(EC, V)];
@@ -1195,6 +1228,13 @@ ConstantFP *ConstantFP::getZero(Type *Ty, bool Negative) {
 // ConstantFP accessors.
 ConstantFP* ConstantFP::get(LLVMContext &Context, const APFloat& V) {
   LLVMContextImpl* pImpl = Context.pImpl;
+  LLVMContextImpl::ThreadConstantCache *TC = nullptr;
+  if (pImpl->Concurrency.Concurrent) {
+    TC = &threadConstants(pImpl);
+    if (ConstantFP *CF = TC->FPs.lookup(V))
+      return CF;
+  }
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
 
   std::unique_ptr<ConstantFP> &Slot = pImpl->FPConstants[V];
 
@@ -1203,12 +1243,15 @@ ConstantFP* ConstantFP::get(LLVMContext &Context, const APFloat& V) {
     Slot.reset(new ConstantFP(Ty, V));
   }
 
+  if (TC)
+    TC->FPs[V] = Slot.get();
   return Slot.get();
 }
 
 // Get a ConstantFP vector with each lane set to the same APFloat.
 ConstantFP *ConstantFP::get(LLVMContext &Context, ElementCount EC,
                             const APFloat &V) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   // Get an existing value or the insertion position.
   std::unique_ptr<ConstantFP> &Slot =
       Context.pImpl->FPSplatConstants[std::make_pair(EC, V)];
@@ -1684,6 +1727,7 @@ Constant *ConstantVector::getSplat(ElementCount EC, Constant *V) {
 
 ConstantTokenNone *ConstantTokenNone::get(LLVMContext &Context) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   if (!pImpl->TheNoneToken)
     pImpl->TheNoneToken.reset(new ConstantTokenNone(Context));
   return pImpl->TheNoneToken.get();
@@ -1831,6 +1875,7 @@ ConstantAggregateZero *ConstantAggregateZero::get(Type *Ty) {
   assert((Ty->isStructTy() || Ty->isArrayTy() || Ty->isVectorTy()) &&
          "Cannot create an aggregate zero of non-aggregate type!");
 
+  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
   std::unique_ptr<ConstantAggregateZero> &Entry =
       Ty->getContext().pImpl->CAZConstants[Ty];
   if (!Entry)
@@ -2037,6 +2082,7 @@ ConstantPointerNull *ConstantPointerNull::get(PointerType *Ty) {
 
 ConstantPointerNull *ConstantPointerNull::get(Type *Ty) {
   assert(Ty->isPtrOrPtrVectorTy() && "invalid type for null pointer constant");
+  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
   std::unique_ptr<ConstantPointerNull> &Entry =
       Ty->getContext().pImpl->CPNConstants[Ty];
   if (!Entry)
@@ -2057,6 +2103,7 @@ void ConstantPointerNull::destroyConstantImpl() {
 ConstantTargetNone *ConstantTargetNone::get(TargetExtType *Ty) {
   assert(Ty->hasProperty(TargetExtType::HasZeroInit) &&
          "Target extension type not allowed to have a zeroinitializer");
+  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
   std::unique_ptr<ConstantTargetNone> &Entry =
       Ty->getContext().pImpl->CTNConstants[Ty];
   if (!Entry)
@@ -2071,6 +2118,7 @@ void ConstantTargetNone::destroyConstantImpl() {
 }
 
 UndefValue *UndefValue::get(Type *Ty) {
+  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
   std::unique_ptr<UndefValue> &Entry = Ty->getContext().pImpl->UVConstants[Ty];
   if (!Entry)
     Entry.reset(new UndefValue(Ty));
@@ -2090,6 +2138,7 @@ void UndefValue::destroyConstantImpl() {
 }
 
 PoisonValue *PoisonValue::get(Type *Ty) {
+  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
   std::unique_ptr<PoisonValue> &Entry = Ty->getContext().pImpl->PVConstants[Ty];
   if (!Entry)
     Entry.reset(new PoisonValue(Ty));
@@ -2104,6 +2153,7 @@ void PoisonValue::destroyConstantImpl() {
 }
 
 BlockAddress *BlockAddress::get(Type *Ty, BasicBlock *BB) {
+  ConcurrentContextGuard Guard(BB->getContext().pImpl->Concurrency);
   BlockAddress *&BA = BB->getContext().pImpl->BlockAddresses[BB];
   if (!BA)
     BA = new BlockAddress(Ty, BB);
@@ -2130,6 +2180,7 @@ BlockAddress *BlockAddress::lookup(const BasicBlock *BB) {
   if (!BB->hasAddressTaken())
     return nullptr;
 
+  ConcurrentContextGuard Guard(BB->getContext().pImpl->Concurrency);
   BlockAddress *BA = BB->getContext().pImpl->BlockAddresses.lookup(BB);
   assert(BA && "Refcount and block address map disagree!");
   return BA;
@@ -2164,6 +2215,7 @@ Value *BlockAddress::handleOperandChangeImpl(Value *From, Value *To) {
 }
 
 DSOLocalEquivalent *DSOLocalEquivalent::get(GlobalValue *GV) {
+  ConcurrentContextGuard Guard(GV->getContext().pImpl->Concurrency);
   DSOLocalEquivalent *&Equiv = GV->getContext().pImpl->DSOLocalEquivalents[GV];
   if (!Equiv)
     Equiv = new DSOLocalEquivalent(GV);
@@ -2214,6 +2266,7 @@ Value *DSOLocalEquivalent::handleOperandChangeImpl(Value *From, Value *To) {
 }
 
 NoCFIValue *NoCFIValue::get(GlobalValue *GV) {
+  ConcurrentContextGuard Guard(GV->getContext().pImpl->Concurrency);
   NoCFIValue *&NC = GV->getContext().pImpl->NoCFIValues[GV];
   if (!NC)
     NC = new NoCFIValue(GV);
@@ -3198,6 +3251,7 @@ Constant *ConstantDataSequential::getImpl(StringRef Elements, Type *Ty) {
     return ConstantAggregateZero::get(Ty);
 
   // Do a lookup to see if we have already formed one of these.
+  ConcurrentContextGuard Guard(Ty->getContext().pImpl->Concurrency);
   auto &Slot =
       *Ty->getContext().pImpl->CDSConstants.try_emplace(Elements).first;
 
@@ -3628,6 +3682,10 @@ bool ConstantDataVector::isSplatData() const {
 }
 
 bool ConstantDataVector::isSplat() const {
+  // The threads of parallel machine code generation share constants:
+  // they read the cache but do not fill it.
+  if (getContext().pImpl->Concurrency.Concurrent)
+    return IsSplatSet ? IsSplat : isSplatData();
   if (!IsSplatSet) {
     IsSplatSet = true;
     IsSplat = isSplatData();
@@ -3655,6 +3713,7 @@ Constant *ConstantDataVector::getSplatValue() const {
 /// array instance.
 ///
 void Constant::handleOperandChange(Value *From, Value *To) {
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   Value *Replacement = nullptr;
   switch (getValueID()) {
   default:

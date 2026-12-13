@@ -175,6 +175,9 @@ struct Configuration {
 
   // Used for /opt:lldltopartitions=N
   unsigned ltoPartitions = 1;
+  // --lto-cg-threads=N: machine code generation of the merged module on N
+  // threads with the single-threaded output (1: off).
+  unsigned ltoCGThreads = 1;
 
   // Used for /fat-lto-objects
   bool fatLTOObjects = false;

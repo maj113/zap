@@ -135,6 +135,15 @@ MachineInstr::MachineInstr(MachineFunction &MF, const MachineInstr &MI)
 
   // Copy all the sensible flags.
   setFlags(MI.Flags);
+
+  // Out-of-line extra info belongs to MI's function; a clone into another
+  // function (the machine outliner) gets its own, or it would point into
+  // memory freed with MI's function.
+  if (MI.getParent() && MI.getMF() != &MF && Info.is<EIIK_OutOfLine>())
+    setExtraInfo(MF, MI.memoperands(), MI.getPreInstrSymbol(),
+                 MI.getPostInstrSymbol(), MI.getHeapAllocMarker(),
+                 MI.getPCSections(), MI.getMMRAMetadata(),
+                 MI.getDeactivationSymbol());
 }
 
 void MachineInstr::setDesc(const MCInstrDesc &TID) {

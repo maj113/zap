@@ -1691,6 +1691,9 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     config->ltoCgo = *level;
   else
     error("--lto-CGO: invalid codegen optimization level: " + Twine(ltoCgo));
+  config->ltoCGThreads = args::getInteger(args, OPT_lto_cg_threads, 1);
+  if (config->ltoCGThreads == 0)
+    error("--lto-cg-threads: number of threads must be > 0");
 
   if (errorCount())
     return false;

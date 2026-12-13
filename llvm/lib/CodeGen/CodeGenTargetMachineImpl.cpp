@@ -11,12 +11,15 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
+#include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
+#include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/Passes.h"
+#include "llvm/CodeGen/RegisterUsageInfo.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/MC/MCAsmBackend.h"
@@ -103,11 +106,44 @@ CodeGenTargetMachineImpl::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<BasicTTIImpl>(this, F));
 }
 
+/// One thread's copy of the parallel range of the pipeline (see
+/// ParallelMachineCodeGen.h), built as addPassesToGenerateCode builds the
+/// whole pipeline. It uses the analyses of the main pipeline that keep state
+/// across functions and that pipeline's library info (which its creator
+/// configures), so it sees what the serial pipeline sees.
+static std::unique_ptr<legacy::FunctionPassManager>
+createParallelCodeGenWorker(CodeGenTargetMachineImpl &TM, Module &M,
+                            bool DisableVerify, Pass &Main) {
+  auto FPM = std::make_unique<legacy::FunctionPassManager>(&M);
+  TargetPassConfig *PassConfig = TM.createPassConfig(*FPM);
+  PassConfig->setDisableVerify(DisableVerify);
+  PassConfig->setParallelMachineCodeGenWorker();
+  FPM->add(PassConfig);
+  FPM->add(new MachineModuleInfoWrapperPass(
+      Main.getAnalysis<MachineModuleInfoWrapperPass>().getMMI()));
+  FPM->add(new PhysicalRegisterUsageInfoWrapperLegacy(
+      Main.getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI()));
+  FPM->add(
+      new AssumptionCacheTracker(Main.getAnalysis<AssumptionCacheTracker>()));
+  FPM->add(new TargetLibraryInfoWrapperPass(
+      Main.getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(*M.begin())));
+  const TargetOptions &Options = TM.Options;
+  FPM->add(
+      new RuntimeLibraryInfoWrapper(Options.MCOptions.ABIName, Options.VecLib));
+  if (PassConfig->addISelPasses())
+    report_fatal_error("parallel machine code generation: no instruction "
+                       "selector");
+  PassConfig->addMachinePasses();
+  PassConfig->setInitialized();
+  return FPM;
+}
+
 /// addPassesToX helper drives creation and initialization of TargetPassConfig.
 static TargetPassConfig *
 addPassesToGenerateCode(CodeGenTargetMachineImpl &TM, PassManagerBase &PM,
                         bool DisableVerify,
-                        MachineModuleInfoWrapperPass &MMIWP) {
+                        MachineModuleInfoWrapperPass &MMIWP,
+                        bool AllowParallel = false) {
   // Targets may override createPassConfig to provide a target-specific
   // subclass.
   TargetPassConfig *PassConfig = TM.createPassConfig(PM);
@@ -121,6 +157,16 @@ addPassesToGenerateCode(CodeGenTargetMachineImpl &TM, PassManagerBase &PM,
   PM.add(new TargetLibraryInfoWrapperPass(TLII));
   PM.add(
       new RuntimeLibraryInfoWrapper(Options.MCOptions.ABIName, Options.VecLib));
+
+  unsigned Threads = pcg::requestedThreads(TM.Options);
+  if (AllowParallel && Threads > 1) {
+    auto P = std::make_shared<pcg::Pipeline>();
+    P->Threads = Threads;
+    P->Factory = [&TM, DisableVerify](Module &M, Pass &Main) {
+      return createParallelCodeGenWorker(TM, M, DisableVerify, Main);
+    };
+    PassConfig->setParallelMachineCodeGen(std::move(P));
+  }
 
   if (PassConfig->addISelPasses())
     return nullptr;
@@ -223,8 +269,14 @@ bool CodeGenTargetMachineImpl::addPassesToEmitFile(
   // Add common CodeGen passes.
   if (!MMIWP)
     MMIWP = new MachineModuleInfoWrapperPass(this);
-  TargetPassConfig *PassConfig =
-      addPassesToGenerateCode(*this, PM, DisableVerify, *MMIWP);
+  // Machine code generation on several threads only for an object
+  // file: temporary labels (EH labels made during instruction selection) are
+  // numbered in compile order, and only assembly or saved temporary labels
+  // show their names.
+  TargetPassConfig *PassConfig = addPassesToGenerateCode(
+      *this, PM, DisableVerify, *MMIWP,
+      /*AllowParallel=*/FileType != CodeGenFileType::AssemblyFile &&
+          !Options.MCOptions.MCSaveTempLabels);
   if (!PassConfig)
     return true;
 

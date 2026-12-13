@@ -206,12 +206,14 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
   initializeBasicAAWrapperPassPass(PR);
   initializeAAResultsWrapperPassPass(PR);
 
-  if (BackendOpts.EnableIPRA != BoolOrDefault::Default) {
-    TM.Options.EnableIPRA = BackendOpts.EnableIPRA == BoolOrDefault::True;
-  } else {
-    // If not explicitly specified, use target default.
-    TM.Options.EnableIPRA |= TM.useIPRA();
-  }
+  // Written only when it changes: the worker pipelines of parallel machine
+  // code generation are built while other threads read it.
+  bool EnableIPRA = BackendOpts.EnableIPRA != BoolOrDefault::Default
+                        ? BackendOpts.EnableIPRA == BoolOrDefault::True
+                        // If not explicitly specified, use target default.
+                        : TM.Options.EnableIPRA || TM.useIPRA();
+  if (TM.Options.EnableIPRA != EnableIPRA)
+    TM.Options.EnableIPRA = EnableIPRA;
 
   if (TM.Options.EnableIPRA)
     setRequiresCodeGenSCCOrder();
@@ -288,6 +290,14 @@ bool TargetPassConfig::isPassSubstitutedOrOverridden(AnalysisID ID) const {
 void TargetPassConfig::addPass(Pass *P) {
   assert(!Initialized && "PassConfig is immutable");
 
+  // Parallel machine code generation splits the pipeline. Immutable
+  // passes stay in both parts: they are the analyses that the passes of the
+  // other part may ask for (the alias analyses addIRPasses adds).
+  if (leavesOutPasses() && !P->getAsImmutablePass()) {
+    delete P;
+    return;
+  }
+
   // Cache the Pass ID here in case the pass manager finds this pass is
   // redundant with ones already scheduled / available, and deletes it.
   // Fundamentally, once we add the pass to the manager, we no longer own it
@@ -345,7 +355,7 @@ void TargetPassConfig::addPrintPass(const std::string &Banner) {
 }
 
 void TargetPassConfig::addVerifyPass(const std::string &Banner) {
-  if (VerifyMode == MachineVerifierMode::Each)
+  if (VerifyMode == MachineVerifierMode::Each && !leavesOutPasses())
     PM->add(createMachineVerifierPass(Banner));
 }
 
@@ -462,6 +472,15 @@ void TargetPassConfig::addCodeGenPrepare() {
     addPass(createCodeGenPrepareLegacyPass());
 }
 
+bool TargetPassConfig::addsMachineOutliner() const {
+  const RunOutliner Mode = BackendOpts.EnableMachineOutliner;
+  return TM->Options.EnableMachineOutliner &&
+         getOptLevel() != CodeGenOptLevel::None &&
+         Mode != RunOutliner::NeverOutline &&
+         (Mode != RunOutliner::TargetDefault ||
+          TM->supportsDefaultOutlining());
+}
+
 /// Add common passes that perform LLVM IR to IR transforms in preparation for
 /// instruction selection.
 void TargetPassConfig::addISelPrepare() {
@@ -470,6 +489,8 @@ void TargetPassConfig::addISelPrepare() {
   // Force codegen to run according to the callgraph.
   if (requiresCodeGenSCCOrder())
     addPass(new DummyCGSCCPass);
+
+  beginPCGRange();
 
   addPass(createInlineAsmPreparePass());
 
@@ -483,7 +504,8 @@ void TargetPassConfig::addISelPrepare() {
 
   // All passes which modify the LLVM IR are now complete; run the verifier
   // to ensure that the IR is valid.
-  if (!DisableVerify)
+  // With parallel machine code generation, beginPCGRange adds the verifier.
+  if (!DisableVerify && Role == PCGRole::Serial)
     addPass(createVerifierPass());
 }
 
@@ -633,14 +655,10 @@ void TargetPassConfig::addMachinePasses() {
   addPass(&RemoveLoadsIntoFakeUsesID);
   addPass(&LiveDebugValuesID);
 
-  const RunOutliner EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
-  if (TM->Options.EnableMachineOutliner &&
-      getOptLevel() != CodeGenOptLevel::None &&
-      EnableMachineOutliner != RunOutliner::NeverOutline) {
-    if (EnableMachineOutliner != RunOutliner::TargetDefault ||
-        TM->supportsDefaultOutlining())
-      addPass(createMachineOutlinerPass(EnableMachineOutliner));
-  }
+  endPCGRange();
+
+  if (addsMachineOutliner())
+    addPass(createMachineOutlinerPass(BackendOpts.EnableMachineOutliner));
 
   if (Opts.split_static_data || TM->Options.EnableStaticDataPartitioning) {
     // The static data splitter pass is a machine function pass. and
