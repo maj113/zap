@@ -15,6 +15,9 @@ void Use::swap(Use &RHS) {
   if (Val == RHS.Val)
     return;
 
+  if (LLVM_UNLIKELY(ActiveIRPhase))
+    ConcurrentIRAccess::swapUses(*this, RHS);
+
   std::swap(Val, RHS.Val);
   std::swap(Next, RHS.Next);
   std::swap(Prev, RHS.Prev);

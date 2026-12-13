@@ -70,6 +70,8 @@ Value::Value(Type *ty, unsigned scid)
 }
 
 Value::~Value() {
+  if (LLVM_UNLIKELY(ActiveIRPhase))
+    ConcurrentIRAccess::valueDestroyed(*this);
   // Notify all ValueHandles (if present) that this value is going away.
   if (HasValueHandle)
     ValueHandleBase::ValueIsDeleted(this);
@@ -86,7 +88,7 @@ Value::~Value() {
   // 'this' to GlobalValue (derived class of Value), but GlobalValue has already
   // been destructed, so accessing it is UB.
   //
-  if (!materialized_use_empty()) {
+  if (UseList) {
     dbgs() << "While deleting: " << *VTy << " %" << getName() << "\n";
     for (auto *U : users())
       dbgs() << "Use still stuck around after Def is destroyed:" << *U << "\n";
@@ -140,6 +142,10 @@ void Value::destroyValueName() {
 }
 
 bool Value::hasNUses(unsigned N) const {
+  unsigned Uses, Users;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::countUses(*this, Uses, Users))
+    return Uses == N;
   if (!UseList)
     return N == 0;
 
@@ -148,6 +154,10 @@ bool Value::hasNUses(unsigned N) const {
 }
 
 bool Value::hasNUsesOrMore(unsigned N) const {
+  unsigned Uses, Users;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::countUses(*this, Uses, Users))
+    return Uses >= N;
   // TODO: Disallow for ConstantData and remove !UseList check?
   if (!UseList)
     return N == 0;
@@ -156,6 +166,10 @@ bool Value::hasNUsesOrMore(unsigned N) const {
 }
 
 bool Value::hasOneUser() const {
+  unsigned Uses, Users;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::countUses(*this, Uses, Users))
+    return Users == 1;
   if (use_empty())
     return false;
   if (hasOneUse())
@@ -255,6 +269,10 @@ bool Value::isUsedInBasicBlock(const BasicBlock *BB) const {
 }
 
 unsigned Value::getNumUses() const {
+  unsigned Uses, Users;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::countUses(*this, Uses, Users))
+    return Uses;
   // TODO: Disallow for ConstantData and remove !UseList check?
   if (!UseList)
     return 0;
@@ -513,6 +531,8 @@ static bool contains(Value *Expr, Value *V) {
 
 void Value::doRAUW(Value *New, ReplaceMetadataUses ReplaceMetaUses) {
   assert(hasUseList() && "Cannot replace constant data");
+  if (LLVM_UNLIKELY(ActiveIRPhase))
+    ConcurrentIRAccess::walkUses(*this);
   assert(New && "Value::replaceAllUsesWith(<null>) is invalid!");
   assert(!contains(New, this) &&
          "this->replaceAllUsesWith(expr(this)) is NOT valid!");

@@ -23,8 +23,52 @@
 namespace llvm {
 
 template <typename> struct simplify_type;
+class AttributeList;
+class ConcurrentIRPhase;
+class FunctionCallee;
+class FunctionType;
+class GlobalValue;
+class Module;
+class StringRef;
+class Use;
 class User;
 class Value;
+
+/// The ConcurrentIRPhase (llvm/IR/ConcurrentIRPhase.h) whose function this
+/// thread runs passes on, or null.
+inline LLVM_THREAD_LOCAL ConcurrentIRPhase *ActiveIRPhase = nullptr;
+
+/// The hooks through which the IR keeps module-level state in the serial
+/// order while a ConcurrentIRPhase runs (see llvm/IR/ConcurrentIRPhase.h).
+struct ConcurrentIRAccess {
+  LLVM_ABI static void addUse(Value &V, Use &U);
+  LLVM_ABI static void removeUse(Use &U);
+  LLVM_ABI static void swapUses(Use &A, Use &B);
+  /// Whether the functions of the phase share \p V's use list; then \p Uses
+  /// and \p Users are its uses and distinct users in the serial order.
+  LLVM_ABI static bool countUses(const Value &V, unsigned &Uses,
+                                 unsigned &Users);
+  /// A fatal error if the functions of the phase share \p V's use list.
+  LLVM_ABI static void walkUses(const Value &V);
+  LLVM_ABI static void valueDestroyed(const Value &V);
+  /// Module::getNamedValue; false if the phase does not cover \p M.
+  LLVM_ABI static bool lookup(const Module &M, StringRef Name,
+                              GlobalValue *&Result);
+  /// Module::getOrInsertFunction; false if the phase does not cover \p M.
+  LLVM_ABI static bool getOrInsertFunction(Module &M, StringRef Name,
+                                           FunctionType *Ty,
+                                           AttributeList Attrs,
+                                           FunctionCallee &Result);
+  /// A fatal error for any other change to \p M's global lists or tables.
+  LLVM_ABI static void moduleListChanged(const Module &M);
+  /// A uniqued constant (or inline asm) was asked for (\p Created: and
+  /// created).
+  LLVM_ABI static void constantRequested(Value &C, bool Created);
+  /// The phase's raw access to use lists.
+  LLVM_ABI static Use *firstUse(const Value &V);
+  LLVM_ABI static Use *nextUse(const Use &U);
+  LLVM_ABI static void relinkUses(Value &V, Use *const *Order, unsigned N);
+};
 
 /// A Use represents the edge between a Value definition and its users.
 ///
@@ -50,6 +94,7 @@ private:
 public:
   friend class Value;
   friend class User;
+  friend struct ConcurrentIRAccess;
 
   operator Value *() const { return Val; }
   Value *get() const { return Val; }
@@ -94,14 +139,20 @@ private:
 
   void removeFromList() {
     if (Prev) {
-      *Prev = Next;
-      if (Next) {
-        Next->Prev = Prev;
-        Next = nullptr;
-      }
-
-      Prev = nullptr;
+      if (LLVM_UNLIKELY(ActiveIRPhase))
+        return ConcurrentIRAccess::removeUse(*this);
+      unlinkFromList();
     }
+  }
+
+  void unlinkFromList() {
+    *Prev = Next;
+    if (Next) {
+      Next->Prev = Prev;
+      Next = nullptr;
+    }
+
+    Prev = nullptr;
   }
 };
 

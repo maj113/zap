@@ -123,6 +123,7 @@ protected:
 private:
   friend class ValueAsMetadata; // Allow access to IsUsedByMD.
   friend class ValueHandleBase; // Allow access to HasValueHandle.
+  friend struct ConcurrentIRAccess; // Allow access to UseList.
 
   template <typename UseT> // UseT == 'Use' or 'const Use'
   class use_iterator_impl {
@@ -345,20 +346,30 @@ public:
 
   bool use_empty() const {
     assertModuleIsMaterialized();
-    return UseList == nullptr;
+    return materialized_use_empty();
   }
 
-  bool materialized_use_empty() const { return UseList == nullptr; }
+  bool materialized_use_empty() const {
+    unsigned Uses, Users;
+    if (LLVM_UNLIKELY(ActiveIRPhase) &&
+        ConcurrentIRAccess::countUses(*this, Uses, Users))
+      return Uses == 0;
+    return UseList == nullptr;
+  }
 
   using use_iterator = use_iterator_impl<Use>;
   using const_use_iterator = use_iterator_impl<const Use>;
 
   use_iterator materialized_use_begin() {
     assert(hasUseList());
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::walkUses(*this);
     return use_iterator(UseList);
   }
   const_use_iterator materialized_use_begin() const {
     assert(hasUseList());
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::walkUses(*this);
     return const_use_iterator(UseList);
   }
   use_iterator use_begin() {
@@ -393,10 +404,14 @@ public:
 
   user_iterator materialized_user_begin() {
     assert(hasUseList());
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::walkUses(*this);
     return user_iterator(UseList);
   }
   const_user_iterator materialized_user_begin() const {
     assert(hasUseList());
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::walkUses(*this);
     return const_user_iterator(UseList);
   }
   user_iterator user_begin() {
@@ -436,7 +451,13 @@ public:
   ///
   /// This is specialized because it is a common request and does not require
   /// traversing the whole use list.
-  bool hasOneUse() const { return UseList && hasSingleElement(uses()); }
+  bool hasOneUse() const {
+    unsigned Uses, Users;
+    if (LLVM_UNLIKELY(ActiveIRPhase) &&
+        ConcurrentIRAccess::countUses(*this, Uses, Users))
+      return Uses == 1;
+    return UseList && UseList->getNext() == nullptr;
+  }
 
   /// Return true if this Value has exactly N uses.
   LLVM_ABI bool hasNUses(unsigned N) const;
@@ -511,8 +532,11 @@ public:
 
   /// This method should only be used by the Use class.
   void addUse(Use &U) {
-    if (hasUseList())
+    if (hasUseList()) {
+      if (LLVM_UNLIKELY(ActiveIRPhase))
+        return ConcurrentIRAccess::addUse(*this, U);
       U.addToList(&UseList);
+    }
   }
 
   /// Concrete subclass of this.
