@@ -18,6 +18,8 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/ModRef.h"
+#include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
