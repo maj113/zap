@@ -834,9 +834,9 @@ public:
                                  SemaProxy &SProxy, EvalResult &Status) const;
 
   /// If the current Expr can be evaluated to a pointer to a null-terminated
-  /// constant string, return the constant string (without the terminating
-  /// null).
-  std::optional<std::string> tryEvaluateString(ASTContext &Ctx) const;
+  /// constant string, store the constant string (without the terminating
+  /// null) in the empty buffer \p Result and return true.
+  bool tryEvaluateString(SmallVectorImpl<char> &Result, ASTContext &Ctx) const;
 
   /// Enumeration used to describe the kind of Null pointer constant
   /// returned from \c isNullPointerConstant().
