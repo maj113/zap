@@ -292,6 +292,8 @@ public:
 
   /// Remove Analysis that is not preserved by the pass
   void removeNotPreservedAnalysis(Pass *P);
+  /// Remove Analysis that is not preserved by a pass with the usage \p AU.
+  void removeNotPreservedAnalysis(const AnalysisUsage &AU);
 
   /// Remove dead passes used by P.
   void removeDeadPasses(Pass *P);
@@ -333,6 +335,9 @@ public:
   /// successfully use the getAnalysis() method to retrieve the
   /// implementations it needs.
   void initializeAnalysisImpl(Pass *P);
+  /// As initializeAnalysisImpl(P), with P's usage \p AU. Returns whether
+  /// every required analysis was found.
+  bool initializeAnalysisImpl(Pass *P, const AnalysisUsage &AU);
 
   /// Find the pass that implements Analysis AID. If desired pass is not found
   /// then return NULL.
@@ -469,6 +474,19 @@ public:
   PassManagerType getPassManagerType() const override {
     return PMT_FunctionPassManager;
   }
+
+private:
+  /// The bookkeeping of each contained pass that is the same for every
+  /// function, collected on the first run: its analysis usage, the passes
+  /// whose last user it is, and whether its resolver has every required
+  /// analysis (it keeps them until cleanup and hands out the first one it
+  /// got, so finding them again cannot change what the pass gets).
+  struct PassPlan {
+    AnalysisUsage *AU;
+    SmallVector<Pass *, 2> LastUses;
+    bool AnalysesResolved = false;
+  };
+  SmallVector<PassPlan, 0> Plan;
 };
 }
 

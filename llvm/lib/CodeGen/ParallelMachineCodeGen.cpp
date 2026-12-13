@@ -61,7 +61,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/PassTimingInfo.h"
 #include "llvm/IR/RuntimeLibcalls.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/MCContext.h"
@@ -240,12 +239,11 @@ void TargetPassConfig::setParallelMachineCodeGen(
 /// last pass before the machine outliner. Serial instead when its passes'
 /// output is observed in their order: without the outliner the serial pipeline
 /// prints the functions in call graph order, which the main pipeline's
-/// module-order printer would not keep; MIR printing, debug output and pass
-/// timing come out per pass as functions are compiled.
+/// module-order printer would not keep; MIR printing and debug output come out
+/// per pass as functions are compiled.
 void TargetPassConfig::beginPCGRange() {
   if (Role == PCGRole::Main) {
-    if (!addsMachineOutliner() || Opts.print_after_isel ||
-        TimePassesIsEnabled || DebugFlag) {
+    if (!addsMachineOutliner() || Opts.print_after_isel || DebugFlag) {
       Role = PCGRole::Serial;
       PCG.reset();
       return;
