@@ -82,47 +82,16 @@ private:
            N->getOpcode() == ISD::Register;
   }
 
-  // Bijection from SDValue to unique id. As each created node gets a
-  // new id we do not need to worry about reuse expunging.  Should we
-  // run out of ids, we can do a one time expensive compactifcation.
+  // Bijection from SDValue to a dense unique id. As each created node gets a
+  // new id we do not need to worry about reuse expunging.
   typedef unsigned TableId;
 
-  TableId NextValueId = 1;
-
   SmallDenseMap<SDValue, TableId, 8> ValueToIdMap;
-  SmallDenseMap<TableId, SDValue, 8> IdToValueMap;
 
-  /// For integer nodes that are below legal width, this map indicates what
-  /// promoted value to use.
-  SmallDenseMap<TableId, TableId, 8> PromotedIntegers;
-
-  /// For integer nodes that need to be expanded this map indicates which
-  /// operands are the expanded version of the input.
-  SmallDenseMap<TableId, std::pair<TableId, TableId>, 8> ExpandedIntegers;
-
-  /// For floating-point nodes converted to integers of the same size, this map
-  /// indicates the converted value to use.
-  SmallDenseMap<TableId, TableId, 8> SoftenedFloats;
-
-  /// For floating-point nodes that have a smaller precision than the smallest
-  /// supported precision, this map indicates the converted value to use.
-  SmallDenseMap<TableId, TableId, 8> SoftPromotedHalfs;
-
-  /// For nodes that are <1 x ty>, this map indicates the scalar value of type
-  /// 'ty' to use.
-  SmallDenseMap<TableId, TableId, 8> ScalarizedVectors;
-
-  /// For nodes that need to be split this map indicates which operands are the
-  /// expanded version of the input.
-  SmallDenseMap<TableId, std::pair<TableId, TableId>, 8> SplitVectors;
-
-  /// For vector nodes that need to be widened, indicates the widened value to
-  /// use.
-  SmallDenseMap<TableId, TableId, 8> WidenedVectors;
-
-  /// For values that have been replaced with another, indicates the replacement
-  /// value to use.
-  SmallDenseMap<TableId, TableId, 8> ReplacedValues;
+  /// Per-id tables: the value, its replacement and its promoted, expanded,
+  /// softened, soft-promoted-half, scalarized, split or widened values. Entry
+  /// 0 is unused; the storage belongs to the DAG and is reused.
+  SmallVectorImpl<TypeLegalizerEntry> &Entries;
 
   /// This defines a worklist of nodes to process. In order to be pushed onto
   /// this worklist, all operands of a node must have already been processed.
@@ -139,26 +108,25 @@ private:
       return I->second;
     }
     // Add if it's not there.
-    ValueToIdMap.insert(std::make_pair(V, NextValueId));
-    IdToValueMap.insert(std::make_pair(NextValueId, V));
-    ++NextValueId;
-    assert(NextValueId != 0 &&
-           "Ran out of Ids. Increase id type size or add compactification");
-    return NextValueId - 1;
+    TableId Id = Entries.size();
+    ValueToIdMap.insert(std::make_pair(V, Id));
+    Entries.emplace_back().Value = V;
+    return Id;
   }
 
   const SDValue &getSDValue(TableId &Id) {
     RemapId(Id);
     assert(Id && "TableId should be non-zero");
-    auto I = IdToValueMap.find(Id);
-    assert(I != IdToValueMap.end() && "cannot find Id in map");
-    return I->second;
+    return Entries[Id].Value;
   }
 
 public:
   explicit DAGTypeLegalizer(SelectionDAG &dag)
-    : TLI(dag.getTargetLoweringInfo()), DAG(dag),
-    ValueTypeActions(TLI.getValueTypeActions()) {
+      : TLI(dag.getTargetLoweringInfo()), DAG(dag),
+        ValueTypeActions(TLI.getValueTypeActions()),
+        Entries(dag.getTypeLegalizerEntries()) {
+    Entries.clear();
+    Entries.emplace_back();
   }
 
   /// This is the main entry point for the type legalizer.  This does a
@@ -173,19 +141,12 @@ public:
       TableId OldId = getTableId(SDValue(Old, i));
 
       if (OldId != NewId) {
-        ReplacedValues[OldId] = NewId;
-
-        // Delete Node from tables.  We cannot do this when OldId == NewId,
-        // because NewId can still have table references to it in
-        // ReplacedValues.
-        IdToValueMap.erase(OldId);
-        PromotedIntegers.erase(OldId);
-        ExpandedIntegers.erase(OldId);
-        SoftenedFloats.erase(OldId);
-        SoftPromotedHalfs.erase(OldId);
-        ScalarizedVectors.erase(OldId);
-        SplitVectors.erase(OldId);
-        WidenedVectors.erase(OldId);
+        // Delete Node from tables, keeping only the replacement.  We cannot do
+        // this when OldId == NewId, because NewId can still have table
+        // references to it as a replacement.
+        TypeLegalizerEntry &Old = Entries[OldId];
+        Old = TypeLegalizerEntry();
+        Old.Replaced = NewId;
       }
 
       ValueToIdMap.erase(SDValue(Old, i));
@@ -237,7 +198,7 @@ private:
   /// returns an i32, the lower 16 bits of which coincide with Op, and the upper
   /// 16 bits of which contain rubbish.
   SDValue GetPromotedInteger(SDValue Op) {
-    TableId &PromotedId = PromotedIntegers[getTableId(Op)];
+    TableId &PromotedId = Entries[getTableId(Op)].Promoted;
     SDValue PromotedOp = getSDValue(PromotedId);
     assert(PromotedOp.getNode() && "Operand wasn't promoted?");
     return PromotedOp;
@@ -528,14 +489,13 @@ private:
   /// is an f32 which was softened to an i32, then this method returns an i32,
   /// the bits of which coincide with those of Op
   SDValue GetSoftenedFloat(SDValue Op) {
-    TableId Id = getTableId(Op);
-    auto Iter = SoftenedFloats.find(Id);
-    if (Iter == SoftenedFloats.end()) {
+    TableId &SoftenedId = Entries[getTableId(Op)].Softened;
+    if (!SoftenedId) {
       assert(isSimpleLegalType(Op.getValueType()) &&
              "Operand wasn't converted to integer?");
       return Op;
     }
-    SDValue SoftenedOp = getSDValue(Iter->second);
+    SDValue SoftenedOp = getSDValue(SoftenedId);
     assert(SoftenedOp.getNode() && "Unconverted op in SoftenedFloats?");
     return SoftenedOp;
   }
@@ -642,7 +602,7 @@ private:
   //===--------------------------------------------------------------------===//
 
   SDValue GetSoftPromotedHalf(SDValue Op) {
-    TableId &PromotedId = SoftPromotedHalfs[getTableId(Op)];
+    TableId &PromotedId = Entries[getTableId(Op)].SoftPromoted;
     SDValue PromotedOp = getSDValue(PromotedId);
     assert(PromotedOp.getNode() && "Operand wasn't promoted?");
     return PromotedOp;
@@ -699,7 +659,7 @@ private:
   /// element type, this returns the element. For example, if Op is a v1i32,
   /// Op = < i32 val >, this method returns val, an i32.
   SDValue GetScalarizedVector(SDValue Op) {
-    TableId &ScalarizedId = ScalarizedVectors[getTableId(Op)];
+    TableId &ScalarizedId = Entries[getTableId(Op)].Scalarized;
     SDValue ScalarizedOp = getSDValue(ScalarizedId);
     assert(ScalarizedOp.getNode() && "Operand wasn't scalarized?");
     return ScalarizedOp;
@@ -898,7 +858,7 @@ private:
   /// method returns a v4i32 for which the first two elements are the same as
   /// those of Op, while the last two elements contain rubbish.
   SDValue GetWidenedVector(SDValue Op) {
-    TableId &WidenedId = WidenedVectors[getTableId(Op)];
+    TableId &WidenedId = Entries[getTableId(Op)].Widened;
     SDValue WidenedOp = getSDValue(WidenedId);
     assert(WidenedOp.getNode() && "Operand wasn't widened?");
     return WidenedOp;

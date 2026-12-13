@@ -207,6 +207,20 @@ public:
 
 LLVM_ABI void checkForCycles(const SelectionDAG *DAG, bool force = false);
 
+/// What the type legalizer knows about one of its values, indexed by the
+/// legalizer's dense value id (0 means none). See DAGTypeLegalizer.
+struct TypeLegalizerEntry {
+  SDValue Value;
+  unsigned Replaced = 0;
+  unsigned Promoted = 0;
+  unsigned Softened = 0;
+  unsigned SoftPromoted = 0;
+  unsigned Scalarized = 0;
+  unsigned Widened = 0;
+  unsigned ExpandedLo = 0, ExpandedHi = 0;
+  unsigned SplitLo = 0, SplitHi = 0;
+};
+
 /// This is used to represent a portion of an LLVM function in a low-level
 /// Data Dependence DAG representation suitable for instruction selection.
 /// This DAG is constructed as the first step of instruction selection in order
@@ -296,6 +310,10 @@ class SelectionDAG {
   };
   /// Out-of-line extra information for SDNodes.
   DenseMap<const SDNode *, NodeExtraInfo> SDEI;
+
+  /// The type legalizer's value tables; their storage is reused by every
+  /// legalization of every block.
+  SmallVector<TypeLegalizerEntry, 0> TypeLegalizerEntries;
 
   /// PersistentId counter to be used when inserting the next
   /// SDNode to this SelectionDAG. We do not place that under
@@ -560,6 +578,10 @@ public:
   /// Note that this is an involved process that may invalidate pointers into
   /// the graph.
   LLVM_ABI bool LegalizeTypes();
+
+  SmallVectorImpl<TypeLegalizerEntry> &getTypeLegalizerEntries() {
+    return TypeLegalizerEntries;
+  }
 
   /// This transforms the SelectionDAG into a SelectionDAG that is
   /// compatible with the target instruction selector, as indicated by the
