@@ -12,30 +12,6 @@
 
 using namespace llvm;
 
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN
-#include "llvm/Support/Signals.h"
-namespace llvm {
-bool DebugLocOriginCollectionEnabled = false;
-} // namespace llvm
-
-DbgLocOrigin::DbgLocOrigin(bool ShouldCollectTrace) {
-  if (!ShouldCollectTrace || !DebugLocOriginCollectionEnabled)
-    return;
-  auto &[Depth, StackTrace] = StackTraces.emplace_back();
-  Depth = sys::getStackTrace(StackTrace);
-}
-void DbgLocOrigin::addTrace() {
-  // We only want to add new stacktraces if we already have one: addTrace exists
-  // to provide more context to how missing DebugLocs have propagated through
-  // the program, but by design if there is no existing stacktrace then we have
-  // decided not to track this DebugLoc as being "missing".
-  if (StackTraces.empty())
-    return;
-  auto &[Depth, StackTrace] = StackTraces.emplace_back();
-  Depth = sys::getStackTrace(StackTrace);
-}
-#endif // LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN
-
 //===----------------------------------------------------------------------===//
 // DebugLoc Implementation
 //===----------------------------------------------------------------------===//
@@ -143,12 +119,6 @@ DebugLoc DebugLoc::getMergedLocation(DebugLoc LocA, DebugLoc LocB) {
   if (!LocA || !LocB) {
     // If coverage tracking is enabled, prioritize returning empty non-annotated
     // locations to empty annotated locations.
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
-    if (!LocA && LocA.getKind() == DebugLocKind::Normal)
-      return LocA;
-    if (!LocB && LocB.getKind() == DebugLocKind::Normal)
-      return LocB;
-#endif // LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE
     if (!LocA)
       return LocA;
     return LocB;
