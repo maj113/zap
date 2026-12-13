@@ -306,7 +306,8 @@ public:
   const DivergenceDescriptor &getJoinBlocks(const BlockT *DivTermBlock);
 
 private:
-  static inline DivergenceDescriptor EmptyDivergenceDesc;
+  /// Returned for blocks with at most one successor; never modified.
+  DivergenceDescriptor EmptyDivergenceDesc;
 
   ModifiedPO CyclePO;
 
