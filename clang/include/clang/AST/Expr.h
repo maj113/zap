@@ -4861,7 +4861,7 @@ public:
 /// Represents a call to the builtin function \c __builtin_va_arg.
 class VAArgExpr : public Expr {
 public:
-  enum VarArgKind { VA_Std = 0, VA_MS, VA_ZOS };
+  enum VarArgKind { VA_Std = 0, VA_MS };
 
 private:
   Stmt *Val;
@@ -4888,9 +4888,6 @@ public:
 
   /// Returns whether this is really a Win64 ABI va_arg expression.
   bool isMicrosoftABI() const { return TInfo.getInt() == VA_MS; }
-
-  /// Returns whether this is really a z/OS ABI va_arg expression.
-  bool isZOSABI() const { return TInfo.getInt() == VA_ZOS; }
 
   TypeSourceInfo *getWrittenTypeInfo() const { return TInfo.getPointer(); }
   void setWrittenTypeInfo(TypeSourceInfo *TI) { TInfo.setPointer(TI); }

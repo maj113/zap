@@ -4873,17 +4873,6 @@ def mxcoff_build_id_EQ : Joined<["-"], "mxcoff-build-id=">, Group<Link_Group>, M
 def mignore_xcoff_visibility : Flag<["-"], "mignore-xcoff-visibility">, Group<m_Group>,
 HelpText<"Not emit the visibility attribute for asm in AIX OS or give all symbols 'unspecified' visibility in XCOFF object file">,
   Flags<[TargetSpecific]>, Visibility<[ClangOption, CC1Option]>;
-defm backchain : BoolMOption<"backchain",
-  CodeGenOpts<"Backchain">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Link stack frames through backchain on System Z">,
-  NegFlag<SetFalse>, BothFlags<[], [ClangOption, CC1Option, FlangOption]>>;
-
-defm zos_ppa1_name : BoolMOption<"zos-ppa1-name",
-  CodeGenOpts<"ZOSPPA1Name">, DefaultTrue,
-  PosFlag<SetTrue, [], [], "Emit the function name in PPA1 on z/OS">,
-  NegFlag<SetFalse, [], [], "Do not emit the function name in PPA1 on z/OS">,
-  BothFlags<[TargetSpecific], [ClangOption, CC1Option]>>;
-
 def mno_warn_nonportable_cfstrings : Flag<["-"], "mno-warn-nonportable-cfstrings">, Group<m_Group>;
 def mno_omit_leaf_frame_pointer : Flag<["-"], "mno-omit-leaf-frame-pointer">, Group<m_Group>,
   Visibility<[ClangOption, FlangOption]>, HelpText<"Keep the frame pointer in leaf functions">;
@@ -5028,11 +5017,6 @@ def mnop_mcount : Flag<["-"], "mnop-mcount">, HelpText<"Generate mcount/__fentry
 def mrecord_mcount : Flag<["-"], "mrecord-mcount">, HelpText<"Generate a __mcount_loc section entry for each __fentry__ call.">,
   Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
   MarshallingInfoFlag<CodeGenOpts<"RecordMCount">>;
-def mpacked_stack : Flag<["-"], "mpacked-stack">, HelpText<"Use packed stack layout (SystemZ only).">,
-  Visibility<[ClangOption, CC1Option]>, Group<m_Group>,
-  MarshallingInfoFlag<CodeGenOpts<"PackedStack">>;
-def mno_packed_stack : Flag<["-"], "mno-packed-stack">,
-  Visibility<[ClangOption, CC1Option]>, Group<m_Group>;
 
 let Flags = [TargetSpecific] in {
 def mips16 : Flag<["-"], "mips16">, Group<m_mips_Features_Group>;

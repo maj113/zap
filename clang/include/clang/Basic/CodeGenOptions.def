@@ -43,7 +43,6 @@ CODEGENOPT(DisableExactDynamicCast , 1, 0, Benign) ///< -fno-assume-unique-vtabl
 CODEGENOPT(Autolink          , 1, 1, Benign) ///< -fno-autolink
 CODEGENOPT(AutoImport        , 1, 1, Benign) ///< -fno-auto-import
 CODEGENOPT(ObjCAutoRefCountExceptions , 1, 0, Benign) ///< Whether ARC should be EH-safe.
-CODEGENOPT(Backchain         , 1, 0, Benign) ///< -mbackchain
 CODEGENOPT(ControlFlowGuardNoChecks  , 1, 0, Benign) ///< -cfguard-no-checks
 CODEGENOPT(ControlFlowGuard  , 1, 0, Benign) ///< -cfguard
 CODEGENOPT(EHContGuard       , 1, 0, Benign) ///< -ehcontguard
@@ -133,7 +132,6 @@ CODEGENOPT(CallFEntry , 1, 0, Benign) ///< Set when -mfentry is enabled.
 CODEGENOPT(MNopMCount , 1, 0, Benign) ///< Set when -mnop-mcount is enabled.
 CODEGENOPT(RecordMCount , 1, 0, Benign) ///< Set when -mrecord-mcount is enabled.
 CODEGENOPT(StackProtectorGuardRecord, 1, 0, Benign) ///< Set when -mstack-protector-guard-record is enabled.
-CODEGENOPT(PackedStack , 1, 0, Benign) ///< Set when -mpacked-stack is enabled.
 CODEGENOPT(PrepareForLTO     , 1, 0, Benign) ///< Set when -flto is enabled on the
                                              ///< compile step.
 CODEGENOPT(LTOUnit, 1, 0, Benign) ///< Emit IR to support LTO unit features (CFI, whole
@@ -419,9 +417,6 @@ CODEGENOPT(DisableOutlining, 1, 0, Benign)
 /// Marks inline functions and template instantiations defined in the main
 /// source file as likely_module_local (`-fmodule-local-hints`)
 CODEGENOPT(ModuleLocalHints, 1, 0, Benign)
-
-/// Controlls the emission of function name in PPA1 on z/OS.
-CODEGENOPT(ZOSPPA1Name, 1, 1, Benign)
 
 /// FIXME: Make DebugOptions its own top-level .def file.
 #include "DebugOptions.def"
