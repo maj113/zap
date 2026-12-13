@@ -3085,19 +3085,6 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
       F->addTypeMetadata(0, Id);
     }
   }
-
-  // Attach "sycl-module-id" to sycl_external function definitions to mark
-  // them as entry points for per-translation-unit device-code splitting.
-  if (getLangOpts().SYCLIsDevice) {
-    if (const auto *FD = dyn_cast<FunctionDecl>(D))
-      if (FD->hasAttr<SYCLExternalAttr>())
-        addSYCLModuleIdAttr(F);
-  }
-}
-
-void CodeGenModule::addSYCLModuleIdAttr(llvm::Function *Fn) {
-  assert(getLangOpts().SYCLIsDevice);
-  Fn->addFnAttr("sycl-module-id", getModule().getModuleIdentifier());
 }
 
 // Construct a GlobalDecl suitable for linkage queries.
@@ -3880,27 +3867,6 @@ void CodeGenModule::EmitDeferred() {
   CurDeclsToEmit.swap(DeferredDeclsToEmit);
 
   for (GlobalDecl &D : CurDeclsToEmit) {
-    // Functions declared with the sycl_kernel_entry_point attribute are
-    // emitted normally during host compilation. During device compilation,
-    // a SYCL kernel caller offload entry point function is generated and
-    // emitted in place of each of these functions.
-    if (const auto *FD = D.getDecl()->getAsFunction()) {
-      if (LangOpts.SYCLIsDevice && FD->hasAttr<SYCLKernelEntryPointAttr>() &&
-          FD->isDefined()) {
-        // Functions with an invalid sycl_kernel_entry_point attribute are
-        // ignored during device compilation.
-        if (!FD->getAttr<SYCLKernelEntryPointAttr>()->isInvalidAttr()) {
-          // Generate and emit the SYCL kernel caller function.
-          EmitSYCLKernelCaller(FD, getContext());
-          // Recurse to emit any symbols directly or indirectly referenced
-          // by the SYCL kernel caller function.
-          EmitDeferred();
-        }
-        // Do not emit the sycl_kernel_entry_point attributed function.
-        continue;
-      }
-    }
-
     // Check to see if we've already emitted this. This is necessary for a
     // couple of reasons: first, decls can end up in the deferred-decls queue
     // multiple times, and second, decls can end up with definitions in unusual
@@ -4232,10 +4198,6 @@ bool CodeGenModule::MayBeEmittedEagerly(const ValueDecl *Global) {
       return false;
     // Defer until all versions have been semantically checked.
     if (FD->hasAttr<TargetVersionAttr>() && !FD->isMultiVersion())
-      return false;
-    // Defer emission of SYCL kernel entry point functions during device
-    // compilation.
-    if (LangOpts.SYCLIsDevice && FD->hasAttr<SYCLKernelEntryPointAttr>())
       return false;
     // Wait for Sema's end-of-TU classification to decide between real body
     // and trap body (see Sema::emitDeferredDiags).
@@ -6031,10 +5993,6 @@ LangAS CodeGenModule::GetGlobalVarAddressSpace(const VarDecl *D) {
     return AS;
   }
 
-  if (LangOpts.SYCLIsDevice &&
-      (!D || D->getType().getAddressSpace() == LangAS::Default))
-    return LangAS::sycl_global;
-
   if (LangOpts.CUDA && LangOpts.CUDAIsDevice) {
     if (D) {
       if (D->getType()->isAMDGPUNamedBarrierTypeOrWrapper())
@@ -7781,9 +7739,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
       break;
     // File-scope asm is ignored during device-side OpenMP compilation.
     if (LangOpts.OpenMPIsTargetDevice)
-      break;
-    // File-scope asm is ignored during device-side SYCL compilation.
-    if (LangOpts.SYCLIsDevice)
       break;
     auto *AD = cast<FileScopeAsmDecl>(D);
 

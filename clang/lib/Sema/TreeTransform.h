@@ -29,7 +29,6 @@
 #include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtOpenACC.h"
 #include "clang/AST/StmtOpenMP.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/Basic/DiagnosticParse.h"
 #include "clang/Basic/OpenMPKinds.h"
 #include "clang/Sema/Designator.h"
@@ -44,7 +43,6 @@
 #include "clang/Sema/SemaOpenACC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaPseudoObject.h"
-#include "clang/Sema/SemaSYCL.h"
 #include "clang/Sema/Template.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -2787,14 +2785,6 @@ public:
 
   StmtResult RebuildSEHFinallyStmt(SourceLocation Loc, Stmt *Block) {
     return SEHFinallyStmt::Create(getSema().getASTContext(), Loc, Block);
-  }
-
-  ExprResult RebuildSYCLUniqueStableNameExpr(SourceLocation OpLoc,
-                                             SourceLocation LParen,
-                                             SourceLocation RParen,
-                                             TypeSourceInfo *TSI) {
-    return getSema().SYCL().BuildUniqueStableNameExpr(OpLoc, LParen, RParen,
-                                                      TSI);
   }
 
   /// Build a new predefined expression.
@@ -13551,49 +13541,6 @@ TreeTransform<Derived>::TransformConstantExpr(ConstantExpr *E) {
 }
 
 template <typename Derived>
-ExprResult TreeTransform<Derived>::TransformSYCLUniqueStableNameExpr(
-    SYCLUniqueStableNameExpr *E) {
-  if (!E->isTypeDependent())
-    return E;
-
-  TypeSourceInfo *NewT = getDerived().TransformType(E->getTypeSourceInfo());
-
-  if (!NewT)
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() && E->getTypeSourceInfo() == NewT)
-    return E;
-
-  return getDerived().RebuildSYCLUniqueStableNameExpr(
-      E->getLocation(), E->getLParenLocation(), E->getRParenLocation(), NewT);
-}
-
-template <typename Derived>
-StmtResult TreeTransform<Derived>::TransformUnresolvedSYCLKernelCallStmt(
-    UnresolvedSYCLKernelCallStmt *S) {
-  auto *FD = cast<FunctionDecl>(SemaRef.CurContext);
-  const auto *SKEPAttr = FD->template getAttr<SYCLKernelEntryPointAttr>();
-  if (!SKEPAttr || SKEPAttr->isInvalidAttr())
-    return StmtError();
-
-  ExprResult IdExpr = getDerived().TransformExpr(S->getKernelLaunchIdExpr());
-  if (IdExpr.isInvalid())
-    return StmtError();
-
-  StmtResult Body = getDerived().TransformStmt(S->getOriginalStmt());
-  if (Body.isInvalid())
-    return StmtError();
-
-  StmtResult SR = SemaRef.SYCL().BuildSYCLKernelCallStmt(
-      cast<FunctionDecl>(SemaRef.CurContext), cast<CompoundStmt>(Body.get()),
-      IdExpr.get());
-  if (SR.isInvalid())
-    return StmtError();
-
-  return SR;
-}
-
-template <typename Derived>
 ExprResult TreeTransform<Derived>::TransformCXXReflectExpr(CXXReflectExpr *E) {
   // TODO(reflection): Implement its transform
 
@@ -18516,16 +18463,6 @@ TreeTransform<Derived>::TransformCapturedStmt(CapturedStmt *S) {
   }
 
   return getSema().ActOnCapturedRegionEnd(Body.get());
-}
-
-template <typename Derived>
-StmtResult
-TreeTransform<Derived>::TransformSYCLKernelCallStmt(SYCLKernelCallStmt *S) {
-  // SYCLKernelCallStmt nodes are inserted upon completion of a (non-template)
-  // function definition or instantiation of a function template specialization
-  // and will therefore never appear in a dependent context.
-  llvm_unreachable("SYCL kernel call statement cannot appear in dependent "
-                   "context");
 }
 
 } // end namespace clang

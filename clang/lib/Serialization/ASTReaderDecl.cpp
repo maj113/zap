@@ -1146,26 +1146,6 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   for (unsigned I = 0; I != NumParams; ++I)
     Params.push_back(readDeclAs<ParmVarDecl>());
   FD->setParams(Reader.getContext(), Params);
-
-  // If the declaration is a SYCL kernel entry point function as indicated by
-  // the presence of a sycl_kernel_entry_point attribute, register it so that
-  // associated metadata is recreated.
-  if (FD->hasAttr<SYCLKernelEntryPointAttr>()) {
-    auto *SKEPAttr = FD->getAttr<SYCLKernelEntryPointAttr>();
-    ASTContext &C = Reader.getContext();
-    const SYCLKernelInfo *SKI = C.findSYCLKernelInfo(SKEPAttr->getKernelName());
-    if (SKI) {
-      if (!declaresSameEntity(FD, SKI->getKernelEntryPointDecl())) {
-        Reader.Diag(FD->getLocation(), diag::err_sycl_kernel_name_conflict)
-            << SKEPAttr;
-        Reader.Diag(SKI->getKernelEntryPointDecl()->getLocation(),
-                    diag::note_previous_declaration);
-        SKEPAttr->setInvalidAttr();
-      }
-    } else {
-      C.registerSYCLEntryPointFunction(FD);
-    }
-  }
 }
 
 void ASTDeclReader::VisitObjCMethodDecl(ObjCMethodDecl *MD) {

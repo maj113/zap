@@ -55,7 +55,6 @@ def warn_drv_avr_stdlib_not_linked: Warning<
 
 
 
-// SYCL Windows-specific diagnostics
 
 def err_drv_no_spv_tools : Error<"cannot find SPIR-V Tools binary '%0', which "
                                  "is required for SPIR-V compilation. "

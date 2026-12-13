@@ -2258,9 +2258,7 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
       if (Target->hasBFloat16Type()) {
         Width = Target->getBFloat16Width();
         Align = Target->getBFloat16Align();
-      } else if ((getLangOpts().SYCLIsDevice ||
-                  (getLangOpts().OpenMP &&
-                   getLangOpts().OpenMPIsTargetDevice)) &&
+      } else if (getLangOpts().OpenMP && getLangOpts().OpenMPIsTargetDevice &&
                  AuxTarget->hasBFloat16Type()) {
         Width = AuxTarget->getBFloat16Width();
         Align = AuxTarget->getBFloat16Align();
@@ -13214,14 +13212,6 @@ bool ASTContext::DeclMustBeEmitted(const Decl *D) {
   if (D->hasAttr<WeakRefAttr>())
     return false;
 
-  // SYCL device compilation requires that functions defined with the
-  // sycl_kernel_entry_point or sycl_external attributes be emitted. All
-  // other entities are emitted only if they are used by a function
-  // defined with one of those attributes.
-  if (LangOpts.SYCLIsDevice)
-    return isa<FunctionDecl>(D) && (D->hasAttr<SYCLKernelEntryPointAttr>() ||
-                                    D->hasAttr<SYCLExternalAttr>());
-
   // Aliases and used decls are required.
   if (D->hasAttr<AliasAttr>() || D->hasAttr<UsedAttr>())
     return true;
@@ -15322,73 +15312,6 @@ void ASTContext::getFunctionFeatureMap(llvm::StringMap<bool> &FeatureMap,
   } else {
     FeatureMap = Target->getTargetOpts().FeatureMap;
   }
-}
-
-static SYCLKernelInfo BuildSYCLKernelInfo(ASTContext &Context,
-                                          CanQualType KernelNameType,
-                                          const FunctionDecl *FD) {
-  // Host and device compilation may use different ABIs and different ABIs
-  // may allocate name mangling discriminators differently. A discriminator
-  // override is used to ensure consistent discriminator allocation across
-  // host and device compilation.
-  auto DeviceDiscriminatorOverrider =
-      [](ASTContext &Ctx, const NamedDecl *ND) -> UnsignedOrNone {
-    if (const auto *RD = dyn_cast<CXXRecordDecl>(ND))
-      if (RD->isLambda())
-        return RD->getDeviceLambdaManglingNumber();
-    return std::nullopt;
-  };
-  std::unique_ptr<MangleContext> MC{ItaniumMangleContext::create(
-      Context, Context.getDiagnostics(), DeviceDiscriminatorOverrider)};
-
-  // Construct a mangled name for the SYCL kernel caller offload entry point.
-  // FIXME: The Itanium typeinfo mangling (_ZTS<type>) is currently used to
-  // name the SYCL kernel caller offload entry point function. This mangling
-  // does not suffice to clearly identify symbols that correspond to SYCL
-  // kernel caller functions, nor is this mangling natural for targets that
-  // use a non-Itanium ABI.
-  std::string Buffer;
-  Buffer.reserve(128);
-  llvm::raw_string_ostream Out(Buffer);
-  MC->mangleCanonicalTypeName(KernelNameType, Out);
-  std::string KernelName = Out.str();
-
-  return {KernelNameType, FD, KernelName};
-}
-
-void ASTContext::registerSYCLEntryPointFunction(FunctionDecl *FD) {
-  // If the function declaration to register is invalid or dependent, the
-  // registration attempt is ignored.
-  if (FD->isInvalidDecl() || FD->isTemplated())
-    return;
-
-  const auto *SKEPAttr = FD->getAttr<SYCLKernelEntryPointAttr>();
-  assert(SKEPAttr && "Missing sycl_kernel_entry_point attribute");
-
-  // Be tolerant of multiple registration attempts so long as each attempt
-  // is for the same entity. Callers are obligated to detect and diagnose
-  // conflicting kernel names prior to calling this function.
-  CanQualType KernelNameType = getCanonicalType(SKEPAttr->getKernelName());
-  auto IT = SYCLKernels.find(KernelNameType);
-  assert((IT == SYCLKernels.end() ||
-          declaresSameEntity(FD, IT->second.getKernelEntryPointDecl())) &&
-         "SYCL kernel name conflict");
-  (void)IT;
-  SYCLKernels.insert(std::make_pair(
-      KernelNameType, BuildSYCLKernelInfo(*this, KernelNameType, FD)));
-}
-
-const SYCLKernelInfo &ASTContext::getSYCLKernelInfo(QualType T) const {
-  CanQualType KernelNameType = getCanonicalType(T);
-  return SYCLKernels.at(KernelNameType);
-}
-
-const SYCLKernelInfo *ASTContext::findSYCLKernelInfo(QualType T) const {
-  CanQualType KernelNameType = getCanonicalType(T);
-  auto IT = SYCLKernels.find(KernelNameType);
-  if (IT != SYCLKernels.end())
-    return &IT->second;
-  return nullptr;
 }
 
 OMPTraitInfo &ASTContext::getNewOMPTraitInfo() {

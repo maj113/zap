@@ -166,7 +166,6 @@ class SemaOpenACC;
 class SemaOpenCL;
 class SemaOpenMP;
 class SemaPseudoObject;
-class SemaSYCL;
 class SemaSwift;
 class SemaX86;
 class StandardConversionSequence;
@@ -1447,8 +1446,8 @@ public:
 
   /// Diagnostics that are emitted only if we discover that the given function
   /// must be codegen'ed.  Because handling these correctly adds overhead to
-  /// compilation, this is currently only used for offload languages like CUDA,
-  /// OpenMP, and SYCL.
+  /// compilation, this is currently only used for offload languages like CUDA
+  /// and OpenMP.
   SemaDiagnosticBuilder::DeferredDiagnosticsType DeviceDeferredDiags;
 
   /// CurContext - This is the current declaration context of parsing.
@@ -1492,11 +1491,6 @@ public:
   SemaPseudoObject &PseudoObject() {
     assert(PseudoObjectPtr);
     return *PseudoObjectPtr;
-  }
-
-  SemaSYCL &SYCL() {
-    assert(SYCLPtr);
-    return *SYCLPtr;
   }
 
   SemaSwift &Swift() {
@@ -1549,7 +1543,6 @@ private:
   std::unique_ptr<SemaOpenCL> OpenCLPtr;
   std::unique_ptr<SemaOpenMP> OpenMPPtr;
   std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
-  std::unique_ptr<SemaSYCL> SYCLPtr;
   std::unique_ptr<SemaSwift> SwiftPtr;
   std::unique_ptr<SemaX86> X86Ptr;
 
@@ -13363,14 +13356,6 @@ public:
 
       /// We are performing partial ordering for template template parameters.
       PartialOrderingTTP,
-
-      /// We are performing name lookup for a function template or variable
-      /// template named 'sycl_kernel_launch'.
-      SYCLKernelLaunchLookup,
-
-      /// We are performing overload resolution for a call to a function
-      /// template or variable template named 'sycl_kernel_launch'.
-      SYCLKernelLaunchOverloadResolution,
 
       /// We are instantiating an expansion statement.
       ExpansionStmtInstantiation,

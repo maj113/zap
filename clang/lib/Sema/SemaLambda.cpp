@@ -25,7 +25,6 @@
 #include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaOpenMP.h"
-#include "clang/Sema/SemaSYCL.h"
 #include "clang/Sema/Template.h"
 #include "llvm/ADT/STLExtras.h"
 #include <optional>
@@ -518,15 +517,11 @@ void Sema::handleLambdaNumbering(
     Class->setLambdaContextDecl(ContextDecl);
 
   CXXRecordDecl::LambdaNumbering Numbering;
-  if (!MCtx && (getLangOpts().CUDA || getLangOpts().SYCLIsDevice ||
-                getLangOpts().SYCLIsHost)) {
+  if (!MCtx && getLangOpts().CUDA) {
     // Force lambda numbering in CUDA/HIP as we need to name lambdas following
     // ODR. Both device- and host-compilation need to have a consistent naming
     // on kernel functions. As lambdas are potential part of these `__global__`
     // function names, they needs numbering following ODR.
-    // Also force for SYCL, since we need this for the
-    // __builtin_sycl_unique_stable_name implementation, which depends on lambda
-    // mangling.
     MCtx = getMangleNumberingContext(Class, ContextDecl);
     assert(MCtx && "Retrieving mangle numbering context failed!");
     Numbering.HasKnownInternalLinkage = true;
@@ -2023,9 +2018,6 @@ ExprResult Sema::BuildCaptureInit(const Capture &Cap,
 
 ExprResult Sema::ActOnLambdaExpr(SourceLocation StartLoc, Stmt *Body) {
   LambdaScopeInfo &LSI = *cast<LambdaScopeInfo>(FunctionScopes.back());
-
-  if (LSI.CallOperator->hasAttr<SYCLKernelEntryPointAttr>())
-    SYCL().CheckSYCLEntryPointFunctionDecl(LSI.CallOperator);
 
   ActOnFinishFunctionBody(LSI.CallOperator, Body, /*IsInstantiation=*/false,
                           /*RetainFunctionScopeInfo=*/true);

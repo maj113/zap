@@ -71,7 +71,6 @@ add_clang_library(clangSema
   SemaStmt.cpp
   SemaStmtAsm.cpp
   SemaStmtAttr.cpp
-  SemaSYCL.cpp
   SemaSwift.cpp
   SemaTemplate.cpp
   SemaTemplateDeduction.cpp

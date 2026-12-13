@@ -49,7 +49,6 @@
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaOpenMP.h"
-#include "clang/Sema/SemaSYCL.h"
 #include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/SemaX86.h"
 #include "llvm/ADT/APSInt.h"
@@ -5942,29 +5941,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
       A = HostTI->checkCallingConvention(CC);
     if (A == TargetInfo::CCCR_OK && CheckDevice && DeviceTI)
       A = DeviceTI->checkCallingConvention(CC);
-  } else if (LangOpts.SYCLIsDevice) {
-    // During device compilation, calling conventions that are valid for the
-    // host, for the device, and for both the host and the device may be
-    // encountered. Diagnostics are desired for cases where the calling
-    // convention is not supported by either the host or the device. If Aux is
-    // null (which should rarely be the case), it isn't possible to check
-    // whether the calling convention is supported by the host, so just assume
-    // that it is. If the calling convention is supported for the device, there
-    // is no need to check the host; the device target gets priority since this
-    // check is only performed during device compilation.
-    A = TI.checkCallingConvention(CC);
-    if (Aux && A == TargetInfo::CCCR_Warning) {
-      // If the calling convention would provoke a warning for the device, check
-      // the host and preserve the warning only if the calling convention would
-      // provoke an error for the host. Otherwise, assume this calling
-      // convention is only used for host only functions.
-      A = Aux->checkCallingConvention(CC);
-      if (A == TargetInfo::CCCR_Error)
-        A = TargetInfo::CCCR_Warning;
-    } else if (Aux && A == TargetInfo::CCCR_Error) {
-      // Assume this calling convention is only used for host only functions.
-      A = Aux->checkCallingConvention(CC);
-    }
   } else {
     A = TI.checkCallingConvention(CC);
   }
@@ -7733,18 +7709,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_EnumExtensibility:
     handleEnumExtensibilityAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_SYCLKernel:
-    S.SYCL().handleKernelAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SYCLExternal:
-    S.SYCL().handleSYCLExternalAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SYCLKernelEntryPoint:
-    S.SYCL().handleKernelEntryPointAttr(D, AL);
-    break;
-  case ParsedAttr::AT_SYCLSpecialClass:
-    handleSimpleAttribute<SYCLSpecialClassAttr>(S, D, AL);
     break;
   case ParsedAttr::AT_Format:
     handleFormatAttr(S, D, AL);

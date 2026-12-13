@@ -174,9 +174,6 @@ def offload_Group : OptionGroup<"<offload group>">, Group<f_Group>,
 def opencl_Group : OptionGroup<"<opencl group>">, Group<f_Group>,
                    DocName<"OpenCL options">;
 
-def sycl_Group : OptionGroup<"<SYCL group>">, Group<f_Group>,
-                 DocName<"SYCL options">,
-                 Visibility<[ClangOption]>;
 
 def cuda_Group : OptionGroup<"<CUDA group>">, Group<f_Group>,
                    DocName<"CUDA options">,
@@ -5773,7 +5770,7 @@ def no_offloadlib
     : Flag<["--"], "no-offloadlib">,
       MarshallingInfoFlag<LangOpts<"NoGPULib">>,
       Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-      HelpText<"Do not link device library for CUDA/HIP/SYCL device compilation">;
+      HelpText<"Do not link device library for CUDA/HIP device compilation">;
 def offloadlib : Flag<["--"], "offloadlib">,
                  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
                  HelpText<"Link device libraries for GPU device compilation">;
@@ -6888,14 +6885,6 @@ defm devirtualize : BooleanFFlag<"devirtualize">,
 
 include "FlangOptions.td"
 
-// C++ SYCL options
-let Group = sycl_Group in {
-def fsycl : Flag<["-"], "fsycl">,
-  HelpText<"Enable SYCL C++ extensions">;
-def nolibsycl : Flag<["-"], "nolibsycl">,
-  HelpText<"Do not link the SYCL runtime library">;
-} // let Group = sycl_Group
-
 // OS-specific options
 let Flags = [TargetSpecific] in {
 defm android_pad_segment : BooleanFFlag<"android-pad-segment">, Group<f_Group>;
@@ -7981,29 +7970,6 @@ def fopenmp_metadirective_runtime_selection
       HelpText<"Enable runtime selection of metadirective variants with "
                "non-constant user conditions.">,
       MarshallingInfoFlag<LangOpts<"OpenMPMetadirectiveRuntimeSelection">>;
-
-//===----------------------------------------------------------------------===//
-// SYCL Options
-//===----------------------------------------------------------------------===//
-
-def fsycl_is_device : Flag<["-"], "fsycl-is-device">,
-  HelpText<"Generate code for SYCL device.">,
-  Visibility<[CC1Option]>,
-  MarshallingInfoFlag<LangOpts<"SYCLIsDevice">>;
-def fsycl_is_host : Flag<["-"], "fsycl-is-host">,
-  HelpText<"SYCL host compilation">,
-  Visibility<[CC1Option]>,
-  MarshallingInfoFlag<LangOpts<"SYCLIsHost">>;
-
-def sycl_std_EQ : Joined<["-"], "sycl-std=">, Group<sycl_Group>,
-  Flags<[NoArgumentUnused]>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"SYCL language standard to compile for.">,
-  Values<"2020,2017,121,1.2.1,sycl-1.2.1">,
-  NormalizedValues<["SYCL_2020", "SYCL_2017", "SYCL_2017", "SYCL_2017", "SYCL_2017"]>,
-  NormalizedValuesScope<"LangOptions">,
-  MarshallingInfoEnum<LangOpts<"SYCLVersion">, "SYCL_None">,
-  ShouldParseIf<!strconcat(fsycl_is_device.KeyPath, "||", fsycl_is_host.KeyPath)>;
 
 defm gpu_approx_transcendentals : BoolFOption<"gpu-approx-transcendentals",
   LangOpts<"GPUDeviceApproxTranscendentals">, DefaultFalse,

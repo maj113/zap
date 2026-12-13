@@ -52,7 +52,6 @@
 #include "clang/Sema/SemaOpenACC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaProxy.h"
-#include "clang/Sema/SemaSYCL.h"
 #include "clang/Sema/SemaSwift.h"
 #include "clang/Sema/Template.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -3201,21 +3200,6 @@ static void checkNewAttributesAfterDef(Sema &S, Decl *New, const Decl *Old) {
       // declarations after definitions.
       ++I;
       continue;
-    } else if (isa<SYCLKernelEntryPointAttr>(NewAttribute)) {
-      // Elevate latent uses of the sycl_kernel_entry_point attribute to an
-      // error since the definition will have already been created without
-      // the semantic effects of the attribute having been applied.
-      S.Diag(NewAttribute->getLocation(),
-             diag::err_sycl_entry_point_after_definition)
-          << NewAttribute;
-      S.Diag(Def->getLocation(), diag::note_previous_definition);
-      cast<SYCLKernelEntryPointAttr>(NewAttribute)->setInvalidAttr();
-      ++I;
-      continue;
-    } else if (isa<SYCLExternalAttr>(NewAttribute)) {
-      // SYCLExternalAttr may be added after a definition.
-      ++I;
-      continue;
     }
 
     S.Diag(NewAttribute->getLocation(),
@@ -4235,18 +4219,6 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
             << NRA;
         Diag(Old->getLocation(), diag::note_previous_declaration);
       }
-
-    // SYCL 2020 section 5.10.1, "SYCL functions and member functions linkage":
-    //   When a function is declared with SYCL_EXTERNAL, that macro must be
-    //   used on the first declaration of that function in the translation unit.
-    //   Redeclarations of the function in the same translation unit may
-    //   optionally use SYCL_EXTERNAL, but this is not required.
-    const SYCLExternalAttr *SEA = New->getAttr<SYCLExternalAttr>();
-    if (SEA && !Old->hasAttr<SYCLExternalAttr>()) {
-      Diag(SEA->getLocation(), diag::warn_sycl_external_missing_on_first_decl)
-          << SEA;
-      Diag(Old->getLocation(), diag::note_previous_declaration);
-    }
 
     // (C++98 8.3.5p3):
     //   All declarations for a function shall agree exactly in both the
@@ -8334,9 +8306,8 @@ NamedDecl *Sema::ActOnVariableDeclarator(
       Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
            diag::err_thread_unsupported);
 
-    if (EmitTLSUnsupportedError &&
-        (LangOpts.SYCLIsDevice ||
-         (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice)))
+    if (EmitTLSUnsupportedError && LangOpts.OpenMP &&
+        LangOpts.OpenMPIsTargetDevice)
       targetDiag(D.getIdentifierLoc(), diag::err_thread_unsupported);
     // CUDA B.2.5: "__shared__ and __constant__ variables have implied static
     // storage [duration]."
@@ -8973,10 +8944,6 @@ static bool CheckC23ConstexprVarType(Sema &SemaRef, SourceLocation VarLoc,
   return false;
 }
 
-static bool isSYCLAddressSpace(LangAS AS) {
-  return AS >= LangAS::sycl_global && AS <= LangAS::sycl_constant;
-}
-
 void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
   // If the decl is already known invalid, don't check it.
   if (NewVD->isInvalidDecl())
@@ -8996,18 +8963,6 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
       << FixItHint::CreateInsertion(NewVD->getLocation(), "*");
     T = Context.getObjCObjectPointerType(T);
     NewVD->setType(T);
-  }
-
-  // The top-level type of a variable declaration cannot have a SYCL address
-  // space qualifier.
-  if (getLangOpts().isSYCL()) {
-    LangAS AS = Context.getBaseElementType(T).getAddressSpace();
-    if (isSYCLAddressSpace(AS)) {
-      Diag(NewVD->getLocation(), diag::err_sycl_address_space_qualified_object)
-          << Qualifiers::getAddrSpaceAsString(AS);
-      NewVD->setInvalidDecl();
-      return;
-    }
   }
 
   // Emit an error if an address space was applied to decl with local storage.
@@ -10296,13 +10251,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       if (isVirtual && Parent->isUnion()) {
         Diag(D.getDeclSpec().getVirtualSpecLoc(), diag::err_virtual_in_union);
         NewFD->setInvalidDecl();
-      }
-      if ((Parent->isClass() || Parent->isStruct()) &&
-          Parent->hasAttr<SYCLSpecialClassAttr>() &&
-          NewFD->getKind() == Decl::Kind::CXXMethod && NewFD->getIdentifier() &&
-          NewFD->getName() == "__init" && D.isFunctionDefinition()) {
-        if (auto *Def = Parent->getDefinition())
-          Def->setInitMethod(true);
       }
     }
 
@@ -12574,12 +12522,6 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
   if (LangOpts.OpenMP)
     OpenMP().ActOnFinishedFunctionDefinitionInOpenMPAssumeScope(NewFD);
 
-  if (NewFD->hasAttr<SYCLKernelEntryPointAttr>())
-    SYCL().CheckSYCLEntryPointFunctionDecl(NewFD);
-
-  if (NewFD->hasAttr<SYCLExternalAttr>())
-    SYCL().CheckSYCLExternalFunctionDecl(NewFD);
-
   // Semantic checking for this function declaration (in isolation).
 
   if (getLangOpts().CPlusPlus) {
@@ -12765,13 +12707,6 @@ void Sema::CheckMain(FunctionDecl *FD, const DeclSpec &DS) {
   if (getLangOpts().OpenCL) {
     Diag(FD->getLocation(), diag::err_opencl_no_main)
         << FD->hasAttr<DeviceKernelAttr>();
-    FD->setInvalidDecl();
-    return;
-  }
-
-  if (FD->hasAttr<SYCLExternalAttr>()) {
-    Diag(FD->getLocation(), diag::err_sycl_external_invalid_main)
-        << FD->getAttr<SYCLExternalAttr>();
     FD->setInvalidDecl();
     return;
   }
@@ -16563,32 +16498,6 @@ Decl *Sema::ActOnStartOfFunctionDef(Scope *FnBodyScope, Decl *D,
 
   maybeAddDeclWithEffects(FD);
 
-  if (!FD->isInvalidDecl() && FD->hasAttr<SYCLKernelEntryPointAttr>() &&
-      FnBodyScope) {
-    // An implicit call expression is synthesized for functions declared with
-    // the sycl_kernel_entry_point attribute. The call may resolve to a
-    // function template, a member function template, or a call operator
-    // of a variable template depending on the results of unqualified lookup
-    // for 'sycl_kernel_launch' from the beginning of the function body.
-    // Performing that lookup requires the stack of parsing scopes active
-    // when the definition is parsed and is thus done here; the result is
-    // cached in FunctionScopeInfo and used to synthesize the (possibly
-    // unresolved) call expression after the function body has been parsed.
-    const auto *SKEPAttr = FD->getAttr<SYCLKernelEntryPointAttr>();
-    if (!SKEPAttr->isInvalidAttr()) {
-      ExprResult LaunchIdExpr =
-          SYCL().BuildSYCLKernelLaunchIdExpr(FD, SKEPAttr->getKernelName());
-      // Do not mark 'FD' as invalid if construction of `LaunchIDExpr` produces
-      // an invalid result. Name lookup failure for 'sycl_kernel_launch' is
-      // treated as an error in the definition of 'FD'; treating it as an error
-      // of the declaration would affect overload resolution which would
-      // potentially result in additional errors. If construction of
-      // 'LaunchIDExpr' failed, then 'SYCLKernelLaunchIdExpr' will be assigned
-      // a null pointer value below; that is expected.
-      getCurFunction()->SYCLKernelLaunchIdExpr = LaunchIdExpr.get();
-    }
-  }
-
   return D;
 }
 
@@ -16765,71 +16674,6 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
       CheckCompletedCoroutineBody(FD, Body);
     else
       CheckCoroutineWrapper(FD);
-  }
-
-  // Diagnose invalid SYCL kernel entry point function declarations
-  // and build SYCLKernelCallStmts for valid ones.
-  if (FD && !FD->isInvalidDecl() && FD->hasAttr<SYCLKernelEntryPointAttr>()) {
-    SYCLKernelEntryPointAttr *SKEPAttr =
-        FD->getAttr<SYCLKernelEntryPointAttr>();
-    if (FD->isDefaulted()) {
-      Diag(SKEPAttr->getLocation(), diag::err_sycl_entry_point_invalid)
-          << SKEPAttr << diag::InvalidSKEPReason::DefaultedFn;
-      SKEPAttr->setInvalidAttr();
-    } else if (FD->isDeleted()) {
-      Diag(SKEPAttr->getLocation(), diag::err_sycl_entry_point_invalid)
-          << SKEPAttr << diag::InvalidSKEPReason::DeletedFn;
-      SKEPAttr->setInvalidAttr();
-    } else if (FSI->isCoroutine()) {
-      Diag(SKEPAttr->getLocation(), diag::err_sycl_entry_point_invalid)
-          << SKEPAttr << diag::InvalidSKEPReason::Coroutine;
-      SKEPAttr->setInvalidAttr();
-    } else if (Body && isa<CXXTryStmt>(Body)) {
-      Diag(SKEPAttr->getLocation(), diag::err_sycl_entry_point_invalid)
-          << SKEPAttr << diag::InvalidSKEPReason::FunctionTryBlock;
-      SKEPAttr->setInvalidAttr();
-    }
-
-    // Build an unresolved SYCL kernel call statement for a function template,
-    // validate that a SYCL kernel call statement was instantiated for an
-    // (implicit or explicit) instantiation of a function template, or otherwise
-    // build a (resolved) SYCL kernel call statement for a non-templated
-    // function or an explicit specialization.
-    if (Body && !SKEPAttr->isInvalidAttr()) {
-      StmtResult SR;
-      if (FD->isTemplateInstantiation()) {
-        // The function body should already be a SYCLKernelCallStmt in this
-        // case, but might not be if there were previous errors.
-        SR = Body;
-      } else if (!getCurFunction()->SYCLKernelLaunchIdExpr) {
-        // If name lookup for a template named sycl_kernel_launch failed
-        // earlier, don't try to build a SYCL kernel call statement as that
-        // would cause additional errors to be issued; just proceed with the
-        // original function body.
-        SR = Body;
-      } else if (FD->isTemplated()) {
-        SR = SYCL().BuildUnresolvedSYCLKernelCallStmt(
-            cast<CompoundStmt>(Body), getCurFunction()->SYCLKernelLaunchIdExpr);
-      } else {
-        SR = SYCL().BuildSYCLKernelCallStmt(
-            FD, cast<CompoundStmt>(Body),
-            getCurFunction()->SYCLKernelLaunchIdExpr);
-      }
-      // If construction of the replacement body fails, just continue with the
-      // original function body. An early error return here is not valid; the
-      // current declaration context and function scopes must be popped before
-      // returning.
-      if (SR.isUsable())
-        Body = SR.get();
-    }
-  }
-
-  if (FD && !FD->isInvalidDecl() && FD->hasAttr<SYCLExternalAttr>()) {
-    SYCLExternalAttr *SEAttr = FD->getAttr<SYCLExternalAttr>();
-    if (FD->isDeletedAsWritten())
-      Diag(SEAttr->getLocation(),
-           diag::err_sycl_external_invalid_deleted_function)
-          << SEAttr;
   }
 
   {
@@ -19225,20 +19069,6 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
 
   if (auto *RD = dyn_cast<CXXRecordDecl>(Tag)) {
     FieldCollector->FinishClass();
-    if (RD->hasAttr<SYCLSpecialClassAttr>()) {
-      auto *Def = RD->getDefinition();
-      assert(Def && "The record is expected to have a completed definition");
-      unsigned NumInitMethods = 0;
-      for (auto *Method : Def->methods()) {
-        if (!Method->getIdentifier())
-            continue;
-        if (Method->getName() == "__init")
-          NumInitMethods++;
-      }
-      if (NumInitMethods > 1 || !Def->hasInitMethod())
-        Diag(RD->getLocation(), diag::err_sycl_special_type_num_init_method);
-    }
-
     // If we're defining a dynamic class in a module interface unit, we always
     // need to produce the vtable for it, even if the vtable is not used in the
     // current TU.
@@ -21366,11 +21196,6 @@ Sema::FunctionEmissionStatus Sema::getEmissionStatus(const FunctionDecl *FD,
   // Templates are emitted when they're instantiated.
   if (FD->isDependentContext())
     return FunctionEmissionStatus::TemplateDiscarded;
-
-  if (LangOpts.SYCLIsDevice && (FD->hasAttr<SYCLKernelAttr>() ||
-                                FD->hasAttr<SYCLKernelEntryPointAttr>() ||
-                                FD->hasAttr<SYCLExternalAttr>()))
-    return FunctionEmissionStatus::Emitted;
 
   // Check whether this function is an externally visible definition.
   auto IsEmittedForExternalSymbol = [this, FD]() {

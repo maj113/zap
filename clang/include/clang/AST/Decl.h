@@ -5052,8 +5052,7 @@ public:
 /// as function name, type, and calling convention. Such declarations may
 /// be used to hold a parameterized and transformed sequence of statements
 /// used to generate a target dependent function definition without losing
-/// association with the original statements. See SYCLKernelCallStmt as an
-/// example.
+/// association with the original statements.
 class OutlinedFunctionDecl final
     : public Decl,
       public DeclContext,

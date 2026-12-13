@@ -396,7 +396,7 @@ public:
   /// should only be used for debugging and experimental features.
   std::vector<std::string> LLVMArgs;
 
-  /// Auxiliary triple for CUDA/HIP/SYCL compilation.
+  /// Auxiliary triple for CUDA/HIP compilation.
   std::string AuxTriple;
 
   /// Auxiliary target CPU for CUDA/HIP compilation.

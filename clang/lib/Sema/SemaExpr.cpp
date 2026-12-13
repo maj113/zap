@@ -399,16 +399,12 @@ bool Sema::DiagnoseUseOfDecl(NamedDecl *D, ArrayRef<SourceLocation> Locs,
   if (auto *VD = dyn_cast<ValueDecl>(D))
     checkTypeSupport(VD->getType(), Loc, VD);
 
-  if (LangOpts.SYCLIsDevice ||
-      (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice)) {
+  if (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice) {
     if (!Context.getTargetInfo().isTLSSupported())
       if (const auto *VD = dyn_cast<VarDecl>(D))
         if (VD->getTLSKind() != VarDecl::TLS_None)
           targetDiag(*Locs.begin(), diag::err_thread_unsupported);
   }
-
-  if (LangOpts.SYCLIsDevice && isa<FunctionDecl>(D))
-    SYCL().CheckDeviceUseOfDecl(D, Loc);
 
   return false;
 }

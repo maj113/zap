@@ -33,7 +33,6 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtOpenMP.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/TemplateBase.h"
 #include "clang/AST/Type.h"
@@ -556,13 +555,6 @@ void ASTStmtReader::VisitCXXReflectExpr(CXXReflectExpr *E) {
   }
 }
 
-void ASTStmtReader::VisitSYCLKernelCallStmt(SYCLKernelCallStmt *S) {
-  VisitStmt(S);
-  S->setOriginalStmt(cast<CompoundStmt>(Record.readSubStmt()));
-  S->setKernelLaunchStmt(cast<Stmt>(Record.readSubStmt()));
-  S->setOutlinedFunctionDecl(readDeclAs<OutlinedFunctionDecl>());
-}
-
 void ASTStmtReader::VisitExpr(Expr *E) {
   VisitStmt(E);
   CurrentUnpackingBits.emplace(Record.readInt());
@@ -613,24 +605,6 @@ void ASTStmtReader::VisitConstantExpr(ConstantExpr *E) {
 void ASTStmtReader::VisitOpenACCAsteriskSizeExpr(OpenACCAsteriskSizeExpr *E) {
   VisitExpr(E);
   E->setAsteriskLocation(readSourceLocation());
-}
-
-void ASTStmtReader::VisitSYCLUniqueStableNameExpr(SYCLUniqueStableNameExpr *E) {
-  VisitExpr(E);
-
-  E->setLocation(readSourceLocation());
-  E->setLParenLocation(readSourceLocation());
-  E->setRParenLocation(readSourceLocation());
-
-  E->setTypeSourceInfo(Record.readTypeSourceInfo());
-}
-
-void ASTStmtReader::VisitUnresolvedSYCLKernelCallStmt(
-    UnresolvedSYCLKernelCallStmt *S) {
-  VisitStmt(S);
-
-  S->setOriginalStmt(cast<CompoundStmt>(Record.readSubStmt()));
-  S->setKernelLaunchIdExpr(Record.readExpr());
 }
 
 void ASTStmtReader::VisitPredefinedExpr(PredefinedExpr *E) {
@@ -3268,22 +3242,10 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
           Context, Record[ASTStmtReader::NumStmtFields]);
       break;
 
-    case STMT_SYCLKERNELCALL:
-      S = new (Context) SYCLKernelCallStmt(Empty);
-      break;
-
     case EXPR_CONSTANT:
       S = ConstantExpr::CreateEmpty(
           Context, static_cast<ConstantResultStorageKind>(
                        /*StorageKind=*/Record[ASTStmtReader::NumExprFields]));
-      break;
-
-    case EXPR_SYCL_UNIQUE_STABLE_NAME:
-      S = SYCLUniqueStableNameExpr::CreateEmpty(Context);
-      break;
-
-    case STMT_UNRESOLVED_SYCL_KERNEL_CALL:
-      S = UnresolvedSYCLKernelCallStmt::CreateEmpty(Context);
       break;
 
     case EXPR_OPENACC_ASTERISK_SIZE:

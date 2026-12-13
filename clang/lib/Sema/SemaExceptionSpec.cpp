@@ -15,7 +15,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/StmtObjC.h"
-#include "clang/AST/StmtSYCL.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/SourceManager.h"
@@ -1252,18 +1251,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
     return CT;
   }
 
-  case Stmt::SYCLKernelCallStmtClass: {
-    auto *SKCS = cast<SYCLKernelCallStmt>(S);
-    if (getLangOpts().SYCLIsDevice)
-      return canSubStmtsThrow(*this,
-                              SKCS->getOutlinedFunctionDecl()->getBody());
-    assert(getLangOpts().SYCLIsHost);
-    return canSubStmtsThrow(*this, SKCS->getKernelLaunchStmt());
-  }
-
-  case Stmt::UnresolvedSYCLKernelCallStmtClass:
-    return CT_Dependent;
-
     // ObjC message sends are like function calls, but never have exception
     // specs.
   case Expr::ObjCMessageExprClass:
@@ -1641,8 +1628,6 @@ CanThrowResult Sema::canThrow(const Stmt *S) {
     return mergeCanThrow(CT, canThrow(TS->getTryBody()));
   }
 
-  case Stmt::SYCLUniqueStableNameExprClass:
-    return CT_Cannot;
   case Stmt::OpenACCAsteriskSizeExprClass:
     return CT_Cannot;
   case Stmt::NoStmtClass:
