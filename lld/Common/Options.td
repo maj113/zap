@@ -624,14 +624,6 @@ defm mllvm: Eq<"mllvm", "Additional arguments to forward to LLVM's option proces
 def save_temps: F<"save-temps">, HelpText<"Save intermediate LTO compilation results">, Visibility<ELF_COFF_MACHO>;
 def save_temps_eq: JJ<"save-temps=">, HelpText<"Save select intermediate LTO compilation results">,
   Values<"resolution,preopt,internalize,opt,precodegen,prelink">, Visibility<ELF_COFF>;
-def lto_basic_block_sections: JJ<"lto-basic-block-sections=">,
-  HelpText<"Enable basic block sections for LTO">;
-defm lto_basic_block_address_map: BB<"lto-basic-block-address-map",
-  "Emit basic block address map for LTO",
-  "Do not emit basic block address map for LTO (default)">;
-defm lto_unique_basic_block_section_names: BB<"lto-unique-basic-block-section-names",
-    "Give unique names to every basic block section for LTO",
-    "Do not give unique names to every basic block section for LTO (default)">;
 defm shuffle_sections: EEq<"shuffle-sections",
   "Shuffle matched sections using the given seed before mapping them to the output sections. "
   "If -1, reverse the section order. If 0, use a random seed">,
