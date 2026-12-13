@@ -66,11 +66,6 @@ enum DiagnosticKind {
   DK_Linker,
   DK_Lowering,
   DK_LegalizationFailure,
-  DK_DebugMetadataVersion,
-  DK_DebugMetadataInvalid,
-  DK_Instrumentation,
-  DK_ISelFallback,
-  DK_SampleProfile,
   DK_OptimizationRemark,
   DK_OptimizationRemarkMissed,
   DK_OptimizationRemarkAnalysis,
@@ -194,97 +189,6 @@ public:
   static bool classof(const DiagnosticInfo *DI) {
     return DI->getKind() == DK_InlineAsm;
   }
-};
-
-/// Diagnostic information for debug metadata version reporting.
-/// This is basically a module and a version.
-class LLVM_ABI DiagnosticInfoDebugMetadataVersion : public DiagnosticInfo {
-private:
-  /// The module that is concerned by this debug metadata version diagnostic.
-  const Module &M;
-  /// The actual metadata version.
-  unsigned MetadataVersion;
-
-public:
-  /// \p The module that is concerned by this debug metadata version diagnostic.
-  /// \p The actual metadata version.
-  DiagnosticInfoDebugMetadataVersion(const Module &M, unsigned MetadataVersion,
-                                     DiagnosticSeverity Severity = DS_Warning)
-      : DiagnosticInfo(DK_DebugMetadataVersion, Severity), M(M),
-        MetadataVersion(MetadataVersion) {}
-
-  const Module &getModule() const { return M; }
-  unsigned getMetadataVersion() const { return MetadataVersion; }
-
-  /// \see DiagnosticInfo::print.
-  void print(DiagnosticPrinter &DP) const override;
-
-  static bool classof(const DiagnosticInfo *DI) {
-    return DI->getKind() == DK_DebugMetadataVersion;
-  }
-};
-
-/// Diagnostic information for stripping invalid debug metadata.
-class LLVM_ABI DiagnosticInfoIgnoringInvalidDebugMetadata
-    : public DiagnosticInfo {
-private:
-  /// The module that is concerned by this invalid debug metadata diagnostic.
-  const Module &M;
-
-public:
-  /// \p The module that is concerned by this invalid debug metadata diagnostic.
-  DiagnosticInfoIgnoringInvalidDebugMetadata(
-      const Module &M, DiagnosticSeverity Severity = DS_Warning)
-      : DiagnosticInfo(DK_DebugMetadataInvalid, Severity), M(M) {}
-
-  const Module &getModule() const { return M; }
-
-  /// \see DiagnosticInfo::print.
-  void print(DiagnosticPrinter &DP) const override;
-
-  static bool classof(const DiagnosticInfo *DI) {
-    return DI->getKind() == DK_DebugMetadataInvalid;
-  }
-};
-
-/// Diagnostic information for the sample profiler.
-class LLVM_ABI DiagnosticInfoSampleProfile : public DiagnosticInfo {
-public:
-  DiagnosticInfoSampleProfile(StringRef FileName, unsigned LineNum,
-                              const Twine &Msg LLVM_LIFETIME_BOUND,
-                              DiagnosticSeverity Severity = DS_Error)
-      : DiagnosticInfo(DK_SampleProfile, Severity), FileName(FileName),
-        LineNum(LineNum), Msg(Msg) {}
-  DiagnosticInfoSampleProfile(StringRef FileName,
-                              const Twine &Msg LLVM_LIFETIME_BOUND,
-                              DiagnosticSeverity Severity = DS_Error)
-      : DiagnosticInfo(DK_SampleProfile, Severity), FileName(FileName),
-        Msg(Msg) {}
-  DiagnosticInfoSampleProfile(const Twine &Msg LLVM_LIFETIME_BOUND,
-                              DiagnosticSeverity Severity = DS_Error)
-      : DiagnosticInfo(DK_SampleProfile, Severity), Msg(Msg) {}
-
-  /// \see DiagnosticInfo::print.
-  void print(DiagnosticPrinter &DP) const override;
-
-  static bool classof(const DiagnosticInfo *DI) {
-    return DI->getKind() == DK_SampleProfile;
-  }
-
-  StringRef getFileName() const { return FileName; }
-  unsigned getLineNum() const { return LineNum; }
-  const Twine &getMsg() const { return Msg; }
-
-private:
-  /// Name of the input file associated with this diagnostic.
-  StringRef FileName;
-
-  /// Line number where the diagnostic occurred. If 0, no line number will
-  /// be emitted in the message.
-  unsigned LineNum = 0;
-
-  /// Message to report.
-  const Twine &Msg;
 };
 
 /// Diagnostic information for the PGO profiler.
@@ -994,41 +898,6 @@ private:
                                      const Twine &Msg)
       : OptimizationRemarkAnalysis(DK_OptimizationRemarkAnalysisAliasing,
                                    PassName, Fn, Loc, Msg) {}
-};
-
-/// Diagnostic information for IR instrumentation reporting.
-class LLVM_ABI DiagnosticInfoInstrumentation : public DiagnosticInfo {
-  const Twine &Msg;
-
-public:
-  DiagnosticInfoInstrumentation(const Twine &DiagMsg,
-                                DiagnosticSeverity Severity = DS_Warning)
-      : DiagnosticInfo(DK_Instrumentation, Severity), Msg(DiagMsg) {}
-
-  void print(DiagnosticPrinter &DP) const override;
-
-  static bool classof(const DiagnosticInfo *DI) {
-    return DI->getKind() == DK_Instrumentation;
-  }
-};
-
-/// Diagnostic information for ISel fallback path.
-class LLVM_ABI DiagnosticInfoISelFallback : public DiagnosticInfo {
-  /// The function that is concerned by this diagnostic.
-  const Function &Fn;
-
-public:
-  DiagnosticInfoISelFallback(const Function &Fn,
-                             DiagnosticSeverity Severity = DS_Warning)
-      : DiagnosticInfo(DK_ISelFallback, Severity), Fn(Fn) {}
-
-  const Function &getFunction() const { return Fn; }
-
-  void print(DiagnosticPrinter &DP) const override;
-
-  static bool classof(const DiagnosticInfo *DI) {
-    return DI->getKind() == DK_ISelFallback;
-  }
 };
 
 /// Diagnostic information for optimization failures.

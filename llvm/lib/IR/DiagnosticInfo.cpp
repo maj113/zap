@@ -112,26 +112,6 @@ void DiagnosticInfoResourceLimit::print(DiagnosticPrinter &DP) const {
      << ") in function '" << getFunction() << '\'';
 }
 
-void DiagnosticInfoDebugMetadataVersion::print(DiagnosticPrinter &DP) const {
-  DP << "ignoring debug info with an invalid version (" << getMetadataVersion()
-     << ") in " << getModule();
-}
-
-void DiagnosticInfoIgnoringInvalidDebugMetadata::print(
-    DiagnosticPrinter &DP) const {
-  DP << "ignoring invalid debug info in " << getModule().getModuleIdentifier();
-}
-
-void DiagnosticInfoSampleProfile::print(DiagnosticPrinter &DP) const {
-  if (!FileName.empty()) {
-    DP << getFileName();
-    if (LineNum > 0)
-      DP << ":" << getLineNum();
-    DP << ": ";
-  }
-  DP << getMsg();
-}
-
 void DiagnosticInfoPGOProfile::print(DiagnosticPrinter &DP) const {
   if (getFileName())
     DP << getFileName() << ": ";
@@ -438,14 +418,6 @@ void DiagnosticInfoUnsupportedTargetIntrinsic::print(
   getFunction().printAsOperand(OS, /*PrintType=*/false);
   OS << ' ' << *getFunction().getFunctionType() << ": " << getMessage() << '\n';
   DP << Str;
-}
-
-void DiagnosticInfoInstrumentation::print(DiagnosticPrinter &DP) const {
-  DP << Msg;
-}
-
-void DiagnosticInfoISelFallback::print(DiagnosticPrinter &DP) const {
-  DP << "Instruction selection used fallback path for " << getFunction();
 }
 
 void DiagnosticInfoOptimizationBase::insert(StringRef S) {
