@@ -6,8 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file contain tools to query into assume bundles. assume bundles can be
-// built using utilities from Transform/Utils/AssumeBundleBuilder.h
+// This file contain tools to query into assume bundles.
 //
 //===----------------------------------------------------------------------===//
 

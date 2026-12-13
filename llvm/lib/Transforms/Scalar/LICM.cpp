@@ -78,7 +78,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
-#include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
@@ -459,7 +458,6 @@ bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
       // The instruction is not used in the loop if it is dead.  In this case,
       // we just delete it instead of sinking it.
       if (isInstructionTriviallyDead(&I, &Deps.TLI)) {
-        salvageKnowledge(&I);
         salvageDebugInfo(I);
         ++II;
         eraseInstruction(I, Deps);
