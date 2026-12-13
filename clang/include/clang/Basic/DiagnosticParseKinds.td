@@ -1212,7 +1212,6 @@ def err_pragma_pipeline_invalid_keyword : Error<
     "invalid argument; expected 'disable'">;
 
 // API notes.
-def err_type_unparsed : Error<"unparsed tokens following type">;
 
 def err_ptrauth_qualifier_bad_arg_count : Error<
   "'__ptrauth' qualifier must take between 1 and 3 arguments">;
