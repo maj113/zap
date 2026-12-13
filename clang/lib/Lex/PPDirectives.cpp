@@ -490,13 +490,7 @@ Preprocessor::CheckEndOfDirective(StringRef DirType, bool EnableMacros,
       !CurTokenLexer)
     Hint = FixItHint::CreateInsertion(Tmp.getLocation(),"//");
 
-  unsigned DiagID = diag::ext_pp_extra_tokens_at_eol;
-  // C++20 import or module directive has no '#' prefix.
-  if (getLangOpts().CPlusPlusModules &&
-      (DirType == "import" || DirType == "module"))
-    DiagID = diag::warn_pp_extra_tokens_at_module_directive_eol;
-
-  Diag(Tmp, DiagID) << DirType << Hint;
+  Diag(Tmp, diag::ext_pp_extra_tokens_at_eol) << DirType << Hint;
   return DiscardUntilEndOfDirective(ExtraToks).getEnd();
 }
 
@@ -615,56 +609,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
     SkippingRangeState.beginLexPass();
     while (true) {
       CurLexer->Lex(Tok);
-
-      // There is actually no "skipped block" in the above because the module
-      // directive is not a text-line (https://wg21.link/cpp.pre#2) nor
-      // anything else that is allowed in a group
-      // (https://eel.is/c++draft/cpp.pre#nt:group-part).
-      //
-      // A preprocessor diagnostic (effective with -E) that triggers whenever
-      // a module directive is encountered where a control-line or a text-line
-      // is required.
-      if (getLangOpts().CPlusPlusModules && Tok.isAtStartOfLine() &&
-          Tok.is(tok::raw_identifier) &&
-          (Tok.getRawIdentifier() == "export" ||
-           Tok.getRawIdentifier() == "module")) {
-        llvm::SaveAndRestore ModuleDirectiveSkipping(LastExportKeyword);
-        LastExportKeyword.startToken();
-        LookUpIdentifierInfo(Tok);
-        IdentifierInfo *II = Tok.getIdentifierInfo();
-
-        if (II->getName()[0] == 'e') { // export
-          HandleModuleContextualKeyword(Tok);
-          CurLexer->Lex(Tok);
-          if (Tok.is(tok::raw_identifier)) {
-            LookUpIdentifierInfo(Tok);
-            II = Tok.getIdentifierInfo();
-          }
-        }
-
-        if (II->getName()[0] == 'm') { // module
-          // HandleModuleContextualKeyword changes the lexer state, so we need
-          // to save RawLexingMode
-          llvm::SaveAndRestore RestoreLexingRawMode(CurPPLexer->LexingRawMode,
-                                                    false);
-          if (HandleModuleContextualKeyword(Tok)) {
-            // We just parsed a # character at the start of a line, so we're
-            // in directive mode.  Tell the lexer this so any newlines we see
-            // will be converted into an EOD token (this terminates the
-            // macro).
-            CurPPLexer->ParsingPreprocessorDirective = true;
-            SourceLocation StartLoc = Tok.getLocation();
-            SourceLocation End = DiscardUntilEndOfDirective().getEnd();
-            Diag(StartLoc, diag::err_pp_cond_span_module_decl)
-                << SourceRange(StartLoc, End);
-            CurPPLexer->ParsingPreprocessorDirective = false;
-            // Restore comment saving mode.
-            if (CurLexer)
-              CurLexer->resetExtendedTokenMode();
-            continue;
-          }
-        }
-      }
 
       // If this is the end of the buffer, we have an error.
       if (Tok.is(tok::eof)) {
@@ -1007,12 +951,6 @@ Preprocessor::getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
       if (Header.getRole() & ModuleMap::TextualHeader)
         continue;
 
-      // If we have a module import syntax, we shouldn't include a header to
-      // make a particular module visible. Let the caller know they should
-      // suggest an import instead.
-      if (getLangOpts().CPlusPlusModules)
-        return std::nullopt;
-
       // If this is an accessible, non-textual header of M's top-level module
       // that transitively includes the given location and makes the
       // corresponding module visible, this is the thing to #include.
@@ -1300,9 +1238,6 @@ void Preprocessor::HandleDirective(Token &Result) {
       case tok::pp___include_macros:
       case tok::pp_pragma:
       case tok::pp_embed:
-      case tok::pp_module:
-      case tok::pp___preprocessed_module:
-      case tok::pp___preprocessed_import:
         Diag(Result, diag::err_embedded_directive)
             << Introducer.is(tok::hash) << II->getName();
         Diag(*ArgMacro, diag::note_macro_expansion_here)
@@ -1388,22 +1323,8 @@ void Preprocessor::HandleDirective(Token &Result) {
     // C99 6.10.6 - Pragma Directive.
     case tok::pp_pragma:
       return HandlePragmaDirective({PIK_HashPragma, Introducer.getLocation()});
-    case tok::pp_module:
-    case tok::pp___preprocessed_module:
-      if (Introducer.isModuleContextualKeyword())
-        return HandleCXXModuleDirective(Result);
-      break;
-    case tok::pp___preprocessed_import:
-      return HandleCXXImportDirective(Result);
     case tok::pp_import:
-      switch (Introducer.getKind()) {
-      case tok::hash:
-        return HandleImportDirective(Introducer.getLocation(), Result);
-      case tok::kw_import:
-        return HandleCXXImportDirective(Result);
-      default:
-        llvm_unreachable("not a valid import directive");
-      }
+      return HandleImportDirective(Introducer.getLocation(), Result);
 
     // GNU Extensions.
     case tok::pp_include_next:
@@ -2122,10 +2043,6 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
     EnterAnnotationToken(SourceRange(HashLoc, EndLoc),
                          tok::annot_module_begin, Action.ModuleForHeader);
     break;
-  case ImportAction::HeaderUnitImport:
-    EnterAnnotationToken(SourceRange(HashLoc, EndLoc), tok::annot_header_unit,
-                         Action.ModuleForHeader);
-    break;
   case ImportAction::ModuleImport:
     EnterAnnotationToken(SourceRange(HashLoc, EndLoc),
                          tok::annot_module_include, Action.ModuleForHeader);
@@ -2143,8 +2060,7 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
 OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     ConstSearchDirIterator *CurDir, StringRef &Filename,
     SourceLocation FilenameLoc, CharSourceRange FilenameRange,
-    const Token &FilenameTok, bool &IsFrameworkFound, bool IsImportDecl,
-    bool &IsMapped, ConstSearchDirIterator LookupFrom,
+    const Token &FilenameTok, bool &IsFrameworkFound, bool &IsMapped, ConstSearchDirIterator LookupFrom,
     const FileEntry *LookupFromFile, StringRef &LookupFilename,
     SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
     ModuleMap::KnownHeader &SuggestedModule, bool isAngled) {
@@ -2190,7 +2106,7 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
     if (File) {
       DiagnoseHeaderInclusion(*File);
       Diag(FilenameTok, diag::err_pp_file_not_found_angled_include_not_fatal)
-          << Filename << IsImportDecl
+          << Filename << 0
           << FixItHint::CreateReplacement(FilenameRange,
                                           "\"" + Filename.str() + "\"");
       return File;
@@ -2291,12 +2207,11 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
         << Filename << Selection;
   }
 
-  bool IsImportDecl = HashLoc.isInvalid();
-  SourceLocation StartLoc = IsImportDecl ? IncludeTok.getLocation() : HashLoc;
+  SourceLocation StartLoc = HashLoc;
 
   // Complain about attempts to #include files in an audit pragma.
   if (PragmaARCCFCodeAuditedInfo.getLoc().isValid()) {
-    Diag(StartLoc, diag::err_pp_include_in_arc_cf_code_audited) << IsImportDecl;
+    Diag(StartLoc, diag::err_pp_include_in_arc_cf_code_audited) << 0;
     Diag(PragmaARCCFCodeAuditedInfo.getLoc(), diag::note_pragma_entered_here);
 
     // Immediately leave the pragma.
@@ -2305,7 +2220,7 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
 
   // Complain about attempts to #include files in an assume-nonnull pragma.
   if (PragmaAssumeNonNullLoc.isValid()) {
-    Diag(StartLoc, diag::err_pp_include_in_assume_nonnull) << IsImportDecl;
+    Diag(StartLoc, diag::err_pp_include_in_assume_nonnull) << 0;
     Diag(PragmaAssumeNonNullLoc, diag::note_pragma_entered_here);
 
     // Immediately leave the pragma.
@@ -2346,7 +2261,7 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
 
   OptionalFileEntryRef File = LookupHeaderIncludeOrImport(
       &CurDir, Filename, FilenameLoc, FilenameRange, FilenameTok,
-      IsFrameworkFound, IsImportDecl, IsMapped, LookupFrom, LookupFromFile,
+      IsFrameworkFound, IsMapped, LookupFrom, LookupFromFile,
       LookupFilename, RelativePath, SearchPath, SuggestedModule, isAngled);
 
   // Should we enter the source file? Set to Skip if either the source file is
@@ -2381,26 +2296,14 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
   bool MaybeTranslateInclude = Action == Enter && File && ModuleToImport &&
                                !ModuleToImport->isForBuilding(getLangOpts());
 
-  // Maybe a usable Header Unit
-  bool UsableHeaderUnit = false;
-  if (getLangOpts().CPlusPlusModules && ModuleToImport &&
-      ModuleToImport->isHeaderUnit()) {
-    if (TrackGMFState.inGMF() || IsImportDecl)
-      UsableHeaderUnit = true;
-    else if (!IsImportDecl) {
-      // This is a Header Unit that we do not include-translate
-      ModuleToImport = nullptr;
-    }
-  }
   // Maybe a usable clang header module.
   bool UsableClangHeaderModule =
-      (getLangOpts().CPlusPlusModules || getLangOpts().Modules) &&
-      ModuleToImport && !ModuleToImport->isHeaderUnit();
+      getLangOpts().Modules && ModuleToImport && !ModuleToImport->isHeaderUnit();
 
   // Determine whether we should try to import the module for this #include, if
   // there is one. Don't do so if precompiled module support is disabled or we
   // are processing this module textually (because we're building the module).
-  if (MaybeTranslateInclude && (UsableHeaderUnit || UsableClangHeaderModule)) {
+  if (MaybeTranslateInclude && UsableClangHeaderModule) {
     // If this include corresponds to a module but that module is
     // unavailable, diagnose the situation and bail out.
     // FIXME: Remove this; loadModule does the same check (but produces
@@ -2423,8 +2326,7 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     std::reverse(Path.begin(), Path.end());
 
     // Warn that we're replacing the include/import with a module import.
-    if (!IsImportDecl)
-      diagnoseAutoModuleImport(*this, StartLoc, IncludeTok, Path, CharEnd);
+    diagnoseAutoModuleImport(*this, StartLoc, IncludeTok, Path, CharEnd);
 
     // Load the module to import its macros. We'll make the declarations
     // visible when the parser gets here.
@@ -2478,7 +2380,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
   // visited this file, don't bother entering it again. We know it has no
   // further effect.
   bool EnterOnce =
-      IsImportDecl ||
       IncludeTok.getIdentifierInfo()->getPPKeywordID() == tok::pp_import;
 
   bool IsFirstIncludeOfFile = false;
@@ -2489,9 +2390,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
       !HeaderInfo.ShouldEnterIncludeFile(*this, *File, EnterOnce,
                                          getLangOpts().Modules, ModuleToImport,
                                          IsFirstIncludeOfFile)) {
-    // C++ standard modules:
-    // If we are not in the GMF, then we textually include only
-    // clang modules:
     // Even if we've already preprocessed this header once and know that we
     // don't need to see its contents again, we still need to import it if it's
     // modular because we might not have imported it from this submodule before.
@@ -2499,14 +2397,11 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     // FIXME: We don't do this when compiling a PCH because the AST
     // serialization layer can't cope with it. This means we get local
     // submodule visibility semantics wrong in that case.
-    if (UsableHeaderUnit && !getLangOpts().CompilingPCH)
-      Action = TrackGMFState.inGMF() ? Import : Skip;
-    else
-      Action = (UsableClangHeaderModule && !getLangOpts().CompilingPCH) ? Import
-                                                                        : Skip;
+    Action = (UsableClangHeaderModule && !getLangOpts().CompilingPCH) ? Import
+                                                                      : Skip;
   }
 
-  if (Callbacks && !IsImportDecl) {
+  if (Callbacks) {
     // Notify the callback object that we've seen an inclusion directive.
     // FIXME: Use a different callback for a pp-import?
     Callbacks->InclusionDirective(
@@ -2519,14 +2414,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
 
   if (!File)
     return {ImportAction::None};
-
-  // If this is a C++20 pp-import declaration, diagnose if we didn't find any
-  // module corresponding to the named header.
-  if (IsImportDecl && !ModuleToImport) {
-    Diag(FilenameTok, diag::err_header_import_not_header_unit)
-      << OriginalFilename << File->getName();
-    return {ImportAction::None};
-  }
 
   // Issue a diagnostic if the name of the file on disk has a different case
   // than the one we're about to open.
@@ -2674,10 +2561,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     return {ImportAction::None};
   }
 
-  if (isAngled && isInNamedModule())
-    Diag(FilenameTok, diag::warn_pp_include_angled_in_module_purview)
-        << getNamedModuleName();
-
   // Look up the file, create a File ID for it.
   SourceLocation IncludePos = FilenameTok.getLocation();
   // If the filename string was the result of macro expansions, set the include
@@ -2696,7 +2579,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     return {ImportAction::None};
 
   // Determine if we're switching to building a new submodule, and which one.
-  // This does not apply for C++20 modules header units.
   if (ModuleToImport && !ModuleToImport->isHeaderUnit()) {
     if (ModuleToImport->getTopLevelModule()->ShadowingModule) {
       // We are building a submodule that belongs to a shadowed module. This
@@ -2734,7 +2616,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     return {ImportAction::ModuleBegin, ModuleToImport};
   }
 
-  assert(!IsImportDecl && "failed to diagnose missing module for import decl");
   return {ImportAction::None};
 }
 
@@ -2782,12 +2663,11 @@ void Preprocessor::HandleImportDirective(SourceLocation HashLoc,
 /// effects on the preprocessor).
 void Preprocessor::HandleIncludeMacrosDirective(SourceLocation HashLoc,
                                                 Token &IncludeMacrosTok) {
-  // This directive should only occur in the predefines buffer or the internal
-  // buffer used to enter deferred implicit inputs in a GMF. If not, emit an
+  // This directive should only occur in the predefines buffer. If not, emit an
   // error and reject it.
   SourceLocation Loc = IncludeMacrosTok.getLocation();
   FileID FID = SourceMgr.getFileID(Loc);
-  if (FID != getPredefinesFileID() && FID != DeferredGMFInputsFileID) {
+  if (FID != getPredefinesFileID()) {
     Diag(IncludeMacrosTok.getLocation(),
          diag::pp_include_macros_out_of_predefines);
     DiscardUntilEndOfDirective();
@@ -3985,255 +3865,3 @@ void Preprocessor::HandleEmbedDirective(SourceLocation HashLoc,
   HandleEmbedDirectiveImpl(HashLoc, *Params, BinaryContents, FilenameToGo);
 }
 
-/// HandleCXXImportDirective - Handle the C++ modules import directives
-///
-/// pp-import:
-///       export[opt] import header-name pp-tokens[opt] ; new-line
-///       export[opt] import header-name-tokens pp-tokens[opt] ; new-line
-///       export[opt] import pp-tokens ; new-line
-///
-/// The header importing are replaced by annot_header_unit token, and the
-/// lexed module name are replaced by annot_module_name token.
-void Preprocessor::HandleCXXImportDirective(Token ImportTok) {
-  assert(getLangOpts().CPlusPlusModules && ImportTok.is(tok::kw_import));
-  llvm::SaveAndRestore<bool> SaveImportingCXXModules(
-      this->ImportingCXXNamedModules, true);
-
-  Token Tok;
-  if (LexHeaderName(Tok)) {
-    if (Tok.isNot(tok::eod))
-      CheckEndOfDirective(ImportTok.getIdentifierInfo()->getName());
-    return;
-  }
-
-  SourceLocation UseLoc = ImportTok.getLocation();
-  SmallVector<Token, 4> DirToks{ImportTok};
-  SmallVector<IdentifierLoc, 2> Path;
-  bool ImportingHeader = false;
-  bool IsPartition = false;
-
-  switch (Tok.getKind()) {
-  case tok::header_name:
-    ImportingHeader = true;
-    DirToks.push_back(Tok);
-    Lex(DirToks.emplace_back());
-    break;
-  case tok::colon:
-    IsPartition = true;
-    DirToks.push_back(Tok);
-    UseLoc = Tok.getLocation();
-    Lex(Tok);
-    [[fallthrough]];
-  case tok::identifier: {
-    if (HandleModuleName(ImportTok.getIdentifierInfo()->getName(), UseLoc, Tok,
-                         Path, DirToks, /*AllowMacroExpansion=*/true,
-                         IsPartition))
-      return;
-
-    std::string FlatName;
-    bool IsValid =
-        (IsPartition && ModuleDeclState.isNamedModule()) || !IsPartition;
-    if (Callbacks && IsValid) {
-      if (IsPartition && ModuleDeclState.isNamedModule()) {
-        FlatName += ModuleDeclState.getPrimaryName();
-        FlatName += ":";
-      }
-
-      FlatName += ModuleLoader::getFlatNameFromPath(Path);
-      SourceLocation StartLoc = IsPartition ? UseLoc : Path[0].getLoc();
-      IdentifierLoc FlatNameLoc(StartLoc, getIdentifierInfo(FlatName));
-
-      // We don't/shouldn't load the standard c++20 modules when preprocessing.
-      // so the imported module is nullptr.
-      Callbacks->moduleImport(ImportTok.getLocation(),
-                              ModuleIdPath(FlatNameLoc),
-                              /*Imported=*/nullptr);
-    }
-    break;
-  }
-  default:
-    DirToks.push_back(Tok);
-    break;
-  }
-
-  // Consume the pp-import-suffix and expand any macros in it now, if we're not
-  // at the semicolon already.
-  if (!DirToks.back().isOneOf(tok::semi, tok::eod))
-    CollectPPImportSuffix(DirToks);
-
-  if (DirToks.back().isNot(tok::eod))
-    CheckEndOfDirective(ImportTok.getIdentifierInfo()->getName());
-  else
-    DirToks.pop_back();
-
-  // This is not a pp-import after all.
-  if (DirToks.back().isNot(tok::semi)) {
-    EnterModuleSuffixTokenStream(DirToks);
-    return;
-  }
-
-  if (ImportingHeader) {
-    // C++2a [cpp.module]p1:
-    //   The ';' preprocessing-token terminating a pp-import shall not have
-    //   been produced by macro replacement.
-    SourceLocation SemiLoc = DirToks.back().getLocation();
-    if (SemiLoc.isMacroID())
-      Diag(SemiLoc, diag::err_header_import_semi_in_macro);
-
-    auto Action = HandleHeaderIncludeOrImport(
-        /*HashLoc*/ SourceLocation(), ImportTok, Tok, SemiLoc);
-    switch (Action.Kind) {
-    case ImportAction::None:
-      break;
-
-    case ImportAction::ModuleBegin:
-      // Let the parser know we're textually entering the module.
-      DirToks.push_back(Token::createAnnotation(
-          tok::annot_module_begin, SemiLoc, Action.ModuleForHeader));
-      [[fallthrough]];
-
-    case ImportAction::ModuleImport:
-    case ImportAction::HeaderUnitImport:
-    case ImportAction::SkippedModuleImport:
-      // We chose to import (or textually enter) the file. Convert the
-      // header-name token into a header unit annotation token.
-      DirToks[1].setKind(tok::annot_header_unit);
-      DirToks[1].setAnnotationEndLoc(DirToks[0].getLocation());
-      DirToks[1].setAnnotationValue(Action.ModuleForHeader);
-      // FIXME: Call the moduleImport callback?
-      break;
-    case ImportAction::Failure:
-      assert(TheModuleLoader.HadFatalFailure &&
-             "This should be an early exit only to a fatal error");
-      CurLexer->cutOffLexing();
-      return;
-    }
-  }
-
-  EnterModuleSuffixTokenStream(DirToks);
-}
-
-/// HandleCXXModuleDirective - Handle C++ module declaration directives.
-///
-/// pp-module:
-///       export[opt] module pp-tokens[opt] ; new-line
-///
-/// pp-module-name:
-///       pp-module-name-qualifier[opt] identifier
-/// pp-module-partition:
-///       : pp-module-name-qualifier[opt] identifier
-/// pp-module-name-qualifier:
-///       identifier .
-///       pp-module-name-qualifier identifier .
-///
-/// global-module-fragment:
-///       module-keyword ; declaration-seq[opt]
-///
-/// private-module-fragment:
-///       module-keyword : private ; declaration-seq[opt]
-///
-/// The lexed module name are replaced by annot_module_name token.
-void Preprocessor::HandleCXXModuleDirective(Token ModuleTok) {
-  assert(getLangOpts().CPlusPlusModules && ModuleTok.is(tok::kw_module));
-  SourceLocation StartLoc = ModuleTok.getLocation();
-
-  Token Tok;
-  SourceLocation UseLoc = ModuleTok.getLocation();
-  SmallVector<Token, 4> DirToks{ModuleTok};
-  SmallVector<IdentifierLoc, 2> Path, Partition;
-  LexUnexpandedToken(Tok);
-
-  switch (Tok.getKind()) {
-  // Global Module Fragment.
-  case tok::semi:
-    DirToks.push_back(Tok);
-    break;
-  case tok::colon:
-    DirToks.push_back(Tok);
-    LexUnexpandedToken(Tok);
-    if (Tok.isNot(tok::kw_private)) {
-      if (Tok.isNot(tok::eod))
-        CheckEndOfDirective(ModuleTok.getIdentifierInfo()->getName(),
-                            /*EnableMacros=*/false, &DirToks);
-      EnterModuleSuffixTokenStream(DirToks);
-      return;
-    }
-    DirToks.push_back(Tok);
-    break;
-  case tok::identifier: {
-    if (HandleModuleName(ModuleTok.getIdentifierInfo()->getName(), UseLoc, Tok,
-                         Path, DirToks, /*AllowMacroExpansion=*/false,
-                         /*IsPartition=*/false))
-      return;
-
-    // C++20 [cpp.module]p
-    //   The pp-tokens, if any, of a pp-module shall be of the form:
-    //     pp-module-name pp-module-partition[opt] pp-tokens[opt]
-    if (Tok.is(tok::colon)) {
-      LexUnexpandedToken(Tok);
-      if (HandleModuleName(ModuleTok.getIdentifierInfo()->getName(), UseLoc,
-                           Tok, Partition, DirToks,
-                           /*AllowMacroExpansion=*/false, /*IsPartition=*/true))
-        return;
-    }
-
-    // If the current token is a macro definition, put it back to token stream
-    // and expand any macros in it later.
-    //
-    // export module M ATTR(some_attr);  // -D'ATTR(x)=[[x]]'
-    //
-    // Current token is `ATTR`.
-    if (Tok.is(tok::identifier) &&
-        getMacroDefinition(Tok.getIdentifierInfo())) {
-      std::unique_ptr<Token[]> TokCopy = std::make_unique<Token[]>(1);
-      TokCopy[0] = Tok;
-      EnterTokenStream(std::move(TokCopy), /*NumToks=*/1,
-                       /*DisableMacroExpansion=*/false, /*IsReinject=*/false);
-      Lex(Tok);
-      DirToks.back() = Tok;
-    }
-    break;
-  }
-  default:
-    DirToks.push_back(Tok);
-    break;
-  }
-
-  if (!DirToks.back().isOneOf(tok::semi, tok::eod)) {
-    // Consume the pp-import-suffix and expand any macros in it now. We'll add
-    // it back into the token stream later.
-    CollectPPImportSuffix(DirToks);
-  }
-
-  SourceLocation End =
-      DirToks.back().isNot(tok::eod)
-          ? CheckEndOfDirective(ModuleTok.getIdentifierInfo()->getName(),
-                                /*EnableMacros=*/false, &DirToks)
-
-          : DirToks.pop_back_val().getLocation();
-
-  bool IsGMFIntroducer = DirToks.size() == 2 && DirToks[0].is(tok::kw_module) &&
-                         DirToks[1].is(tok::semi);
-  bool IsSynthesizedGMF = IsGMFIntroducer && HasSynthesizedGMF &&
-                          CurPPLexer->getFileID() == getPredefinesFileID();
-
-  if (!IncludeMacroStack.empty() && !IsSynthesizedGMF) {
-    Diag(StartLoc, diag::err_pp_module_decl_in_header)
-        << SourceRange(StartLoc, End);
-  }
-
-  if (CurPPLexer->getConditionalStackDepth() != 0) {
-    Diag(StartLoc, diag::err_pp_cond_span_module_decl)
-        << SourceRange(StartLoc, End);
-  }
-
-  // For the global-module-fragment introducer (`module;`), enter any implicit
-  // macro, PCH, and regular include files that were deferred to the GMF now,
-  // before re-entering the `module;` token stream. Because the include stack is
-  // LIFO, the `module;` tokens are consumed first and the included files are
-  // then lexed inside the fragment (ahead of the rest of the main file).
-  if (IsGMFIntroducer)
-    EnterDeferredGMFInputs(End);
-
-  EnterModuleSuffixTokenStream(DirToks);
-}

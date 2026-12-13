@@ -1224,47 +1224,26 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   // Exit the command line and go back to <built-in> (2 is LC_LEAVE).
   Builder.append("# 1 \"<built-in>\" 2");
 
-  auto AddImplicitInputs = [&](MacroBuilder &ImplicitBuilder) {
-    // If -imacros are specified, include them now.  These are processed before
-    // any -include directives.
-    for (unsigned i = 0, e = InitOpts.MacroIncludes.size(); i != e; ++i)
-      AddImplicitIncludeMacros(ImplicitBuilder, InitOpts.MacroIncludes[i]);
+  // If -imacros are specified, include them now.  These are processed before
+  // any -include directives.
+  for (unsigned i = 0, e = InitOpts.MacroIncludes.size(); i != e; ++i)
+    AddImplicitIncludeMacros(Builder, InitOpts.MacroIncludes[i]);
 
-    // Process -include-pch/-include-pth directives.
-    if (!InitOpts.ImplicitPCHInclude.empty())
-      AddImplicitIncludePCH(ImplicitBuilder, PP, PCHContainerRdr,
-                            InitOpts.ImplicitPCHInclude);
+  // Process -include-pch/-include-pth directives.
+  if (!InitOpts.ImplicitPCHInclude.empty())
+    AddImplicitIncludePCH(Builder, PP, PCHContainerRdr,
+                          InitOpts.ImplicitPCHInclude);
 
-    // Process -include directives.
-    for (unsigned i = 0, e = InitOpts.Includes.size(); i != e; ++i)
-      AddImplicitInclude(ImplicitBuilder, InitOpts.Includes[i]);
-  };
-
-  if (LangOpts.CPlusPlusModules) {
-    std::string ImplicitInputs;
-    llvm::raw_string_ostream ImplicitInputsStream(ImplicitInputs);
-    MacroBuilder ImplicitBuilder(ImplicitInputsStream);
-    AddImplicitInputs(ImplicitBuilder);
-    if (!ImplicitInputs.empty())
-      PP.setDeferredGMFInputs(std::move(ImplicitInputs));
-  } else {
-    AddImplicitInputs(Builder);
-  }
+  // Process -include directives.
+  for (unsigned i = 0, e = InitOpts.Includes.size(); i != e; ++i)
+    AddImplicitInclude(Builder, InitOpts.Includes[i]);
 
   // Copy PredefinedBuffer into the Preprocessor.
   PP.setPredefines(std::move(PredefineBuffer));
 
   // Match gcc behavior regarding gnu-line-directive diagnostics, assuming that
   // '-x <*>-cpp-output' is analogous to '-fpreprocessed'.
-  if (FEOpts.DashX.isPreprocessed()) {
+  if (FEOpts.DashX.isPreprocessed())
     PP.getDiagnostics().setSeverity(diag::ext_pp_gnu_line_directive,
                                     diag::Severity::Ignored, SourceLocation());
-
-    // Compiling with -xc++-cpp-output should suppress module directive
-    // recognition. __preprocessed_module can either get the directive treatment
-    // or be accepted directly by phase 7 in a module declaration. In the latter
-    // case, __preprocessed_module will work even if there are preprocessing
-    // tokens on the same line that precede it.
-    PP.markMainFileAsPreprocessedModuleFile();
-  }
 }

@@ -25,7 +25,6 @@ def HALFSUPPORT : TokenKey<0x1000>;
 def CHAR8SUPPORT : TokenKey<0x2000>;
 def KEYOBJC : TokenKey<0x4000>;
 def KEYCOROUTINES : TokenKey<0x10000>;
-def KEYMODULES : TokenKey<0x20000>;
 def KEYCXX20 : TokenKey<0x40000>;
 def KEYMSCOMPAT : TokenKey<0x80000>;
 def KEYZOS : TokenKey<0x100000>;
