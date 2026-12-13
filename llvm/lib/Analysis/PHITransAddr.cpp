@@ -13,6 +13,7 @@
 #include "llvm/Analysis/PHITransAddr.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Config/llvm-config.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
@@ -227,18 +228,20 @@ Value *PHITransAddr::translateSubExpr(Value *V, BasicBlock *CurBB,
     if (isa<ConstantData>(APHIOp))
       return nullptr;
 
-    for (User *U : APHIOp->users()) {
-      if (GetElementPtrInst *GEPI = dyn_cast<GetElementPtrInst>(U))
-        if (GEPI->getType() == GEP->getType() &&
-            GEPI->getSourceElementType() == GEP->getSourceElementType() &&
-            GEPI->getNumOperands() == GEPOps.size() &&
-            GEPI->getParent()->getParent() == CurBB->getParent() &&
-            (!DT || DT->dominates(GEPI->getParent(), PredBB))) {
-          if (std::equal(GEPOps.begin(), GEPOps.end(), GEPI->op_begin()))
-            return GEPI;
-        }
-    }
-    return nullptr;
+    // Only this function's uses can match; in a ConcurrentIRPhase other
+    // functions may share APHIOp's use list.
+    GetElementPtrInst *Found = nullptr;
+    forEachUseIn(*APHIOp, *CurBB->getParent(), [&](const Use &U) {
+      auto *GEPI = dyn_cast<GetElementPtrInst>(U.getUser());
+      if (GEPI && GEPI->getType() == GEP->getType() &&
+          GEPI->getSourceElementType() == GEP->getSourceElementType() &&
+          GEPI->getNumOperands() == GEPOps.size() &&
+          (!DT || DT->dominates(GEPI->getParent(), PredBB)) &&
+          std::equal(GEPOps.begin(), GEPOps.end(), GEPI->op_begin()))
+        Found = GEPI;
+      return !Found;
+    });
+    return Found;
   }
 
   // Handle add with a constant RHS.
