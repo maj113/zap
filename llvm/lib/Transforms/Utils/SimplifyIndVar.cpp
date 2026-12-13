@@ -27,6 +27,7 @@
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
+#include <array>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;

@@ -39,6 +39,7 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Transforms/Utils/Local.h"
+#include <array>
 #include <cassert>
 #include <optional>
 #include <utility>

@@ -18,6 +18,7 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "llvm/Transforms/Utils/Local.h"
+#include <array>
 
 using namespace llvm;
 
