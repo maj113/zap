@@ -1334,16 +1334,6 @@ public:
     return LHS.Value < RHS.Value;
   }
 
-  static std::string getAsString(SplitQualType split,
-                                 const PrintingPolicy &Policy) {
-    return getAsString(split.Ty, split.Quals, Policy);
-  }
-  static std::string getAsString(const Type *ty, Qualifiers qs,
-                                 const PrintingPolicy &Policy);
-
-  std::string getAsString() const;
-  std::string getAsString(const PrintingPolicy &Policy) const;
-
   void print(raw_ostream &OS, const PrintingPolicy &Policy,
              const Twine &PlaceHolder = Twine(),
              unsigned Indentation = 0) const;

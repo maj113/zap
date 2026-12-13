@@ -853,7 +853,8 @@ QualType ArgType::getRepresentativeType(ASTContext &C) const {
 std::string ArgType::getRepresentativeTypeName(ASTContext &C) const {
   std::string S;
   if (K != UnsupportedTy)
-    S = getRepresentativeType(C).getAsString(C.getPrintingPolicy());
+    llvm::raw_string_ostream(S)
+        << getRepresentativeType(C).stream(C.getPrintingPolicy());
 
   std::string Alias;
   if (Name) {

@@ -6612,7 +6612,8 @@ isNullPointerValueTemplateArgument(Sema &S, NamedDecl *Param,
   // If we don't have a null pointer value, but we do have a NULL pointer
   // constant, suggest a cast to the appropriate type.
   if (Arg->isNullPointerConstant(S.Context, Expr::NPC_NeverValueDependent)) {
-    std::string Code = "static_cast<" + ParamType.getAsString() + ">(";
+    SmallString<32> Code;
+    llvm::raw_svector_ostream(Code) << "static_cast<" << ParamType << ">(";
     S.Diag(Arg->getExprLoc(), diag::err_template_arg_untyped_null_constant)
         << ParamType << FixItHint::CreateInsertion(Arg->getBeginLoc(), Code)
         << FixItHint::CreateInsertion(S.getLocForEndOfToken(Arg->getEndLoc()),

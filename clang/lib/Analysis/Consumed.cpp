@@ -1207,8 +1207,10 @@ void ConsumedAnalyzer::determineExpectedReturnState(AnalysisDeclContext &AC,
       //        attributes at template specialization definition, not
       //        declaration. When it is removed the test needs to be enabled
       //        in SemaDeclAttr.cpp.
+      SmallString<32> TypeName;
+      llvm::raw_svector_ostream(TypeName) << ReturnType;
       WarningsHandler.warnReturnTypestateForUnconsumableType(
-          RTSAttr->getLocation(), ReturnType.getAsString());
+          RTSAttr->getLocation(), TypeName);
       ExpectedReturnState = CS_None;
     } else
       ExpectedReturnState = mapReturnTypestateAttrState(RTSAttr);

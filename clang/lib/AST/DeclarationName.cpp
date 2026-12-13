@@ -454,7 +454,7 @@ void DeclarationNameInfo::printName(raw_ostream &OS, PrintingPolicy Policy) cons
         OS << "operator ";
       Policy.adjustForCPlusPlus();
       Policy.SuppressScope = true;
-      OS << TInfo->getType().getAsString(Policy);
+      OS << TInfo->getType().stream(Policy);
     } else
       Name.print(OS, Policy);
     return;

@@ -492,7 +492,9 @@ std::string getFullyQualifiedName(QualType QT,
                                   const PrintingPolicy &Policy,
                                   bool WithGlobalNsPrefix) {
   QualType FQQT = getFullyQualifiedType(QT, Ctx, WithGlobalNsPrefix);
-  return FQQT.getAsString(Policy);
+  std::string Name;
+  llvm::raw_string_ostream(Name) << FQQT.stream(Policy);
+  return Name;
 }
 
 NestedNameSpecifier getFullyQualifiedDeclaredContext(const ASTContext &Ctx,

@@ -424,7 +424,7 @@ bool Sema::CheckEquivalentExceptionSpec(FunctionDecl *Old, FunctionDecl *New) {
       else
         OS << ", ";
 
-      OS << E.getAsString(getPrintingPolicy());
+      E.print(OS, getPrintingPolicy());
     }
     OS << ")";
     break;

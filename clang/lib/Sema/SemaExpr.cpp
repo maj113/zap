@@ -8180,10 +8180,10 @@ OpenCLConvertScalarsToVectors(Sema &S, ExprResult &LHS, ExprResult &RHS,
       != S.Context.getTypeSize(ResTy)) {
     // Since VectorTy is created internally, it does not pretty print
     // with an OpenCL name. Instead, we just print a description.
-    std::string EleTyName = ResTy.getUnqualifiedType().getAsString();
     SmallString<64> Str;
     llvm::raw_svector_ostream OS(Str);
-    OS << "(vector of " << NumElements << " '" << EleTyName << "' values)";
+    OS << "(vector of " << NumElements << " '" << ResTy.getUnqualifiedType()
+       << "' values)";
     S.Diag(QuestionLoc, diag::err_conditional_vector_element_size)
       << CondTy << OS.str();
     return QualType();
@@ -10406,7 +10406,9 @@ static void diagnoseScopedEnums(Sema &S, const SourceLocation Loc,
                            ->getDecl()
                            ->getDefinitionOrSelf()
                            ->getIntegerType();
-    std::string InsertionString = "static_cast<" + IntType.getAsString() + ">(";
+    SmallString<32> InsertionString;
+    llvm::raw_svector_ostream(InsertionString)
+        << "static_cast<" << IntType << ">(";
     S.Diag(BeginLoc, diag::note_no_implicit_conversion_for_scoped_enum)
         << FixItHint::CreateInsertion(BeginLoc, InsertionString)
         << FixItHint::CreateInsertion(expr->getEndLoc(), ")");

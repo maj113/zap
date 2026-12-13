@@ -860,6 +860,13 @@ TSTToUnaryTransformType(DeclSpec::TST SwitchTST) {
   }
 }
 
+/// The spelling of T, as a diagnostic text argument.
+static SmallString<32> getTypeSpelling(QualType T) {
+  SmallString<32> Spelling;
+  llvm::raw_svector_ostream(Spelling) << T;
+  return Spelling;
+}
+
 /// Convert the specified declspec to the appropriate type
 /// object.
 /// \param state Specifies the declarator containing the declaration specifier
@@ -1450,13 +1457,13 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       StringRef SpecifierName =
           DeclSpec::getSpecifierName(DS.getOverflowBehaviorState());
       S.Diag(Loc, diag::err_overflow_behavior_atomic_type)
-          << SpecifierName << Result.getAsString() << 1;
+          << SpecifierName << getTypeSpelling(Result) << 1;
     } else if (!Result->isIntegerType()) {
       SourceLocation Loc = DS.getOverflowBehaviorLoc();
       StringRef SpecifierName =
           DeclSpec::getSpecifierName(DS.getOverflowBehaviorState());
       S.Diag(Loc, diag::err_overflow_behavior_non_integer_type)
-          << SpecifierName << Result.getAsString() << 1;
+          << SpecifierName << getTypeSpelling(Result) << 1;
     } else {
       OverflowBehaviorType::OverflowBehaviorKind Kind =
           DS.isWrapSpecified()
@@ -4278,7 +4285,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                            : DeclSpec::OverflowBehaviorState::Trap;
         S.Diag(DeclType.Ptr.OverflowBehaviorLoc,
                diag::err_overflow_behavior_non_integer_type)
-            << DeclSpec::getSpecifierName(OBState) << T.getAsString() << 1;
+            << DeclSpec::getSpecifierName(OBState) << getTypeSpelling(T) << 1;
         D.setInvalidType(true);
       }
       break;
@@ -5971,7 +5978,7 @@ static void HandleOverflowBehaviorAttr(QualType &Type, const ParsedAttr &Attr,
   // Verify we aren't dealing with an atomic type
   if (Type->isAtomicType()) {
     S.Diag(Attr.getLoc(), diag::err_overflow_behavior_atomic_type)
-        << Attr << Type.getAsString() << 0; // 0 for attribute
+        << Attr << getTypeSpelling(Type) << 0; // 0 for attribute
     Attr.setInvalid();
     return;
   }
@@ -5979,7 +5986,7 @@ static void HandleOverflowBehaviorAttr(QualType &Type, const ParsedAttr &Attr,
   // Check that the underlying type is an integer type
   if (!Type->isIntegerType()) {
     S.Diag(Attr.getLoc(), diag::err_overflow_behavior_non_integer_type)
-        << Attr << Type.getAsString() << 0; // 0 for attribute
+        << Attr << getTypeSpelling(Type) << 0; // 0 for attribute
     Attr.setInvalid();
     return;
   }
