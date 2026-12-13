@@ -467,23 +467,6 @@ void ASTContext::cacheRawComment(RawCommentLookupKey Original,
   }
 }
 
-static void addRedeclaredMethods(const ObjCMethodDecl *ObjCMethod,
-                   SmallVectorImpl<const NamedDecl *> &Redeclared) {
-  const DeclContext *DC = ObjCMethod->getDeclContext();
-  if (const auto *IMD = dyn_cast<ObjCImplDecl>(DC)) {
-    const ObjCInterfaceDecl *ID = IMD->getClassInterface();
-    if (!ID)
-      return;
-    // Add redeclared method here.
-    for (const auto *Ext : ID->known_extensions()) {
-      if (ObjCMethodDecl *RedeclaredMethod =
-            Ext->getMethod(ObjCMethod->getSelector(),
-                                  ObjCMethod->isInstanceMethod()))
-        Redeclared.push_back(RedeclaredMethod);
-    }
-  }
-}
-
 void ASTContext::attachCommentsToJustParsedDecls(ArrayRef<Decl *> Decls,
                                                  const Preprocessor *PP) {
   if (Comments.empty() || Decls.empty())
