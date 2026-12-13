@@ -66,12 +66,41 @@ LINK_OPTIONS = ("/mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-fu
 TARGET_OPTIONS = "/clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-contract=off"
 
 
+def _windows_process_alive(pid):
+    """Whether the Windows process pid still runs (an open handle can outlive the process: check its exit code)."""
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: it exists
+    code = ctypes.c_ulong()
+    ok = kernel32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+    kernel32.CloseHandle(ctypes.c_void_p(handle))
+    return not ok or code.value == 259  # STILL_ACTIVE
+
+
 class Slot:
-    """One build slot, the protocol of slot.sh: a build-N directory with an owner file."""
+    """One build slot, the protocol of slot.sh: a build-N directory with an owner file. The owner line is
+    "NAME win:PID HH:MM:SS" with the Windows pid of this process, so a waiting Slot removes the lock of a dead
+    one; slot.sh's lines ("NAME PID HH:MM:SS", shell pids) are left alone."""
 
     def __init__(self, name):
-        self.token = "%s %d %s" % (name, os.getpid(), time.strftime("%H:%M:%S"))
+        self.token = "%s win:%d %s" % (name, os.getpid(), time.strftime("%H:%M:%S"))
         self.path = None
+
+    @staticmethod
+    def _reclaim(path):
+        """Removes the lock at path when a Slot of a process that no longer runs owns it."""
+        try:
+            with open(os.path.join(path, "owner")) as f:
+                fields = f.read().split()
+        except OSError:
+            return
+        if len(fields) == 3 and fields[1].startswith("win:") and fields[1][4:].isdigit() and \
+                not _windows_process_alive(int(fields[1][4:])):
+            print("build: removing the stale lock %s (%s)" % (path, " ".join(fields)), flush=True)
+            shutil.rmtree(path, ignore_errors=True)
 
     def __enter__(self):
         announced = False
@@ -82,6 +111,7 @@ class Slot:
                     try:
                         os.mkdir(path)
                     except FileExistsError:
+                        self._reclaim(path)
                         continue
                     with open(os.path.join(path, "owner"), "w", newline="\n") as f:
                         f.write(self.token + "\n")
