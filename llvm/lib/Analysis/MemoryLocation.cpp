@@ -16,22 +16,6 @@
 #include <optional>
 using namespace llvm;
 
-void LocationSize::print(raw_ostream &OS) const {
-  OS << "LocationSize::";
-  if (*this == beforeOrAfterPointer())
-    OS << "beforeOrAfterPointer";
-  else if (*this == afterPointer())
-    OS << "afterPointer";
-  else if (*this == mapEmpty())
-    OS << "mapEmpty";
-  else if (*this == mapTombstone())
-    OS << "mapTombstone";
-  else if (isPrecise())
-    OS << "precise(" << getValue() << ')';
-  else
-    OS << "upperBound(" << getValue() << ')';
-}
-
 MemoryLocation MemoryLocation::get(const LoadInst *LI) {
   const auto &DL = LI->getDataLayout();
 

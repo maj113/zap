@@ -193,17 +193,10 @@ public:
   // - values that don't exist against values that do, and
   // - precise values to imprecise values
 
-  LLVM_ABI void print(raw_ostream &OS) const;
-
   // Returns an opaque value that represents this LocationSize. Cannot be
   // reliably converted back into a LocationSize.
   uint64_t toRaw() const { return Value; }
 };
-
-inline raw_ostream &operator<<(raw_ostream &OS, LocationSize Size) {
-  Size.print(OS);
-  return OS;
-}
 
 /// Representation for a specific memory location.
 ///
@@ -236,8 +229,6 @@ public:
   /// The metadata nodes which describes the aliasing of the location (each
   /// member is null if that kind of information is unavailable).
   AAMDNodes AATags;
-
-  void print(raw_ostream &OS) const { OS << *Ptr << " " << Size << "\n"; }
 
   /// Return a location with information about the memory reference by the given
   /// instruction.

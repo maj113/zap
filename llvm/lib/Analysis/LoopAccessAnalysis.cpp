@@ -771,51 +771,6 @@ bool RuntimePointerChecking::needsChecking(unsigned I, unsigned J) const {
   return PointerI.AliasSetId == PointerJ.AliasSetId;
 }
 
-/// Assign each RuntimeCheckingPtrGroup pointer an index for stable UTC output.
-static DenseMap<const RuntimeCheckingPtrGroup *, unsigned>
-getPtrToIdxMap(ArrayRef<RuntimeCheckingPtrGroup> CheckingGroups) {
-  DenseMap<const RuntimeCheckingPtrGroup *, unsigned> PtrIndices;
-  for (const auto &[Idx, CG] : enumerate(CheckingGroups))
-    PtrIndices[&CG] = Idx;
-  return PtrIndices;
-}
-
-void RuntimePointerChecking::printChecks(
-    raw_ostream &OS, const SmallVectorImpl<RuntimePointerCheck> &Checks,
-    unsigned Depth) const {
-  unsigned N = 0;
-  auto PtrIndices = getPtrToIdxMap(CheckingGroups);
-  for (const auto &[Check1, Check2] : Checks) {
-    const auto &First = Check1->Members, &Second = Check2->Members;
-    OS.indent(Depth) << "Check " << N++ << ":\n";
-    OS.indent(Depth + 2) << "Comparing group GRP" << PtrIndices.at(Check1)
-                         << ":\n";
-    for (unsigned K : First)
-      OS.indent(Depth + 2) << *Pointers[K].PointerValue << "\n";
-    OS.indent(Depth + 2) << "Against group GRP" << PtrIndices.at(Check2)
-                         << ":\n";
-    for (unsigned K : Second)
-      OS.indent(Depth + 2) << *Pointers[K].PointerValue << "\n";
-  }
-}
-
-void RuntimePointerChecking::print(raw_ostream &OS, unsigned Depth) const {
-
-  OS.indent(Depth) << "Run-time memory checks:\n";
-  printChecks(OS, Checks, Depth);
-
-  OS.indent(Depth) << "Grouped accesses:\n";
-  auto PtrIndices = getPtrToIdxMap(CheckingGroups);
-  for (const auto &CG : CheckingGroups) {
-    OS.indent(Depth + 2) << "Group GRP" << PtrIndices.at(&CG) << ":\n";
-    OS.indent(Depth + 4) << "(Low: " << *CG.Low << " High: " << *CG.High
-                         << ")\n";
-    for (unsigned Member : CG.Members) {
-      OS.indent(Depth + 6) << "Member: " << *Pointers[Member].Expr << "\n";
-    }
-  }
-}
-
 namespace {
 
 /// Analyses memory accesses in a loop.
@@ -2520,14 +2475,6 @@ const char *MemoryDepChecker::Dependence::DepName[] = {
     "BackwardVectorizable",
     "BackwardVectorizableButPreventsForwarding"};
 
-void MemoryDepChecker::Dependence::print(
-    raw_ostream &OS, unsigned Depth,
-    const SmallVectorImpl<Instruction *> &Instrs) const {
-  OS.indent(Depth) << DepName[Type] << ":\n";
-  OS.indent(Depth + 2) << *Instrs[Source] << " -> \n";
-  OS.indent(Depth + 2) << *Instrs[Destination] << "\n";
-}
-
 bool LoopAccessInfo::canAnalyzeLoop() {
   // We need to have a loop header.
 
@@ -3135,61 +3082,6 @@ LoopAccessInfo::LoopAccessInfo(Loop *L, ScalarEvolution *SE,
       std::make_unique<RuntimePointerChecking>(*DepChecker, SE, LoopGuards);
   if (canAnalyzeLoop())
     CanVecMem = analyzeLoop(AA, LI, TLI, DT);
-}
-
-void LoopAccessInfo::print(raw_ostream &OS, unsigned Depth) const {
-  if (CanVecMem) {
-    OS.indent(Depth) << "Memory dependences are safe";
-    const MemoryDepChecker &DC = getDepChecker();
-    if (!DC.isSafeForAnyVectorWidth())
-      OS << " with a maximum safe vector width of "
-         << DC.getMaxSafeVectorWidthInBits() << " bits";
-    if (!DC.isSafeForAnyStoreLoadForwardDistances()) {
-      uint64_t SLDist = DC.getStoreLoadForwardSafeDistanceInBits();
-      OS << ", with a maximum safe store-load forward width of " << SLDist
-         << " bits";
-    }
-    if (PtrRtChecking->Need)
-      OS << " with run-time checks";
-    OS << "\n";
-  }
-
-  if (HasConvergentOp)
-    OS.indent(Depth) << "Has convergent operation in loop\n";
-
-  if (Report)
-    OS.indent(Depth) << "Report: " << Report->getMsg() << "\n";
-
-  if (auto *Dependences = DepChecker->getDependences()) {
-    OS.indent(Depth) << "Dependences:\n";
-    for (const auto &Dep : *Dependences) {
-      Dep.print(OS, Depth + 2, DepChecker->getMemoryInstructions());
-      OS << "\n";
-    }
-  } else
-    OS.indent(Depth) << "Too many dependences, not recorded\n";
-
-  // List the pair of accesses need run-time checks to prove independence.
-  PtrRtChecking->print(OS, Depth);
-  if (PtrRtChecking->Need && !HasCompletePtrRtChecking)
-    OS.indent(Depth) << "Generated run-time checks are incomplete\n";
-  OS << "\n";
-
-  OS.indent(Depth)
-      << "Non vectorizable stores to invariant address were "
-      << (HasStoreStoreDependenceInvolvingLoopInvariantAddress ||
-                  HasLoadStoreDependenceInvolvingLoopInvariantAddress
-              ? ""
-              : "not ")
-      << "found in loop.\n";
-
-  OS.indent(Depth) << "SCEV assumptions:\n";
-  PSE->getPredicate().print(OS, Depth);
-
-  OS << "\n";
-
-  OS.indent(Depth) << "Expressions re-written:\n";
-  PSE->print(OS, Depth);
 }
 
 const LoopAccessInfo &LoopAccessInfoManager::getInfo(Loop &L,

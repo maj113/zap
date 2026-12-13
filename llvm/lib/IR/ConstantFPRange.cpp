@@ -278,29 +278,6 @@ FPClassTest ConstantFPRange::classify() const {
   return static_cast<FPClassTest>(Mask);
 }
 
-void ConstantFPRange::print(raw_ostream &OS) const {
-  if (isFullSet())
-    OS << "full-set";
-  else if (isEmptySet())
-    OS << "empty-set";
-  else {
-    bool NaNOnly = isNaNOnly();
-    if (!NaNOnly)
-      OS << '[' << Lower << ", " << Upper << ']';
-
-    if (MayBeSNaN || MayBeQNaN) {
-      if (!NaNOnly)
-        OS << " with ";
-      if (MayBeSNaN && MayBeQNaN)
-        OS << "NaN";
-      else if (MayBeSNaN)
-        OS << "SNaN";
-      else if (MayBeQNaN)
-        OS << "QNaN";
-    }
-  }
-}
-
 ConstantFPRange
 ConstantFPRange::intersectWith(const ConstantFPRange &CR) const {
   assert(&getSemantics() == &CR.getSemantics() &&

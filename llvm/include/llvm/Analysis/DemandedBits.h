@@ -63,8 +63,6 @@ public:
   /// Return whether this use is dead by means of not having any demanded bits.
   LLVM_ABI bool isUseDead(Use *U);
 
-  LLVM_ABI void print(raw_ostream &OS);
-
   /// Compute alive bits of one addition operand from alive output and known
   /// operand bits
   LLVM_ABI static APInt determineLiveOperandBitsAdd(unsigned OperandNo,
