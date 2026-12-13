@@ -67,8 +67,8 @@ using namespace llvm::sys;
 using namespace lld;
 using namespace lld::macho;
 
-std::unique_ptr<Configuration> macho::config;
-std::unique_ptr<DependencyTracker> macho::depTracker;
+LLVM_NO_DESTROY std::unique_ptr<Configuration> macho::config;
+LLVM_NO_DESTROY std::unique_ptr<DependencyTracker> macho::depTracker;
 
 static HeaderFileType getOutputType(const InputArgList &args) {
   // TODO: -r, -dylinker, -preload...
@@ -88,7 +88,8 @@ static HeaderFileType getOutputType(const InputArgList &args) {
   }
 }
 
-static DenseMap<CachedHashStringRef, StringRef> resolvedLibraries;
+LLVM_NO_DESTROY static DenseMap<CachedHashStringRef, StringRef>
+    resolvedLibraries;
 static std::optional<StringRef> findLibrary(StringRef name) {
   CachedHashStringRef key(name);
   auto entry = resolvedLibraries.find(key);
@@ -119,7 +120,8 @@ static std::optional<StringRef> findLibrary(StringRef name) {
   return path;
 }
 
-static DenseMap<CachedHashStringRef, StringRef> resolvedFrameworks;
+LLVM_NO_DESTROY static DenseMap<CachedHashStringRef, StringRef>
+    resolvedFrameworks;
 static std::optional<StringRef> findFramework(StringRef name) {
   CachedHashStringRef key(name);
   auto entry = resolvedFrameworks.find(key);
@@ -231,7 +233,7 @@ struct ArchiveFileInfo {
   bool isCommandLineLoad;
 };
 
-static DenseMap<StringRef, ArchiveFileInfo> loadedArchives;
+LLVM_NO_DESTROY static DenseMap<StringRef, ArchiveFileInfo> loadedArchives;
 
 static void saveThinArchiveToRepro(ArchiveFile const *file) {
   assert(tar && file->getArchive().isThin());
@@ -263,7 +265,7 @@ using DeferredFiles = std::vector<DeferredFile>;
 #if LLVM_ENABLE_THREADS
 class SerialBackgroundWorkQueue {
   std::deque<std::function<void()>> queue;
-  std::thread *running;
+  std::thread *running = nullptr;
   std::mutex mutex;
 
 public:
@@ -301,7 +303,11 @@ public:
   }
 };
 
-static SerialBackgroundWorkQueue pageInQueue;
+// Constructed on first use: its deque has no constant initialization.
+static SerialBackgroundWorkQueue &getPageInQueue() {
+  LLVM_NO_DESTROY static SerialBackgroundWorkQueue Queue;
+  return Queue;
+}
 
 // Most input files have been mapped but not yet paged in.
 // This code forces the page-ins on multiple threads so
@@ -318,7 +324,7 @@ void multiThreadedPageInBackground(DeferredFiles &deferred) {
 #if _WIN32
     // Reference all file's mmap'd pages to load them into memory.
     for (const char *page = buff.data(), *end = page + buff.size();
-         page < end && !pageInQueue.stopAllWork; page += pageSize) {
+         page < end && !getPageInQueue().stopAllWork; page += pageSize) {
       [[maybe_unused]] volatile char t = *page;
       (void)t;
     }
@@ -334,7 +340,7 @@ void multiThreadedPageInBackground(DeferredFiles &deferred) {
     llvm::parallel::TaskGroup taskGroup;
     for (int w = 0; w < config->readWorkers; w++)
       taskGroup.spawn([&index, &preloadDeferredFile, &deferred]() {
-        while (!pageInQueue.stopAllWork) {
+        while (!getPageInQueue().stopAllWork) {
           size_t localIndex = index.fetch_add(1);
           if (localIndex >= deferred.size())
             break;
@@ -345,7 +351,7 @@ void multiThreadedPageInBackground(DeferredFiles &deferred) {
 }
 
 static void multiThreadedPageIn(const DeferredFiles &deferred) {
-  pageInQueue.queueWork([=]() {
+  getPageInQueue().queueWork([=]() {
     DeferredFiles files = deferred;
     multiThreadedPageInBackground(files);
   });
@@ -513,7 +519,7 @@ static InputFile *addFile(StringRef path, LoadType loadType,
                      isExplicit, isBundleLoader, isForceHidden);
 }
 
-static DenseSet<StringRef> loadedObjectFrameworks;
+LLVM_NO_DESTROY static DenseSet<StringRef> loadedObjectFrameworks;
 
 static void applyDylibMetadata(InputFile *file, bool isNeeded, bool isWeak,
                                bool isReexport) {
@@ -557,7 +563,7 @@ static void deferFile(StringRef path, bool isLazy, DeferredFiles &deferred,
   }
 }
 
-static std::vector<StringRef> missingAutolinkWarnings;
+LLVM_NO_DESTROY static std::vector<StringRef> missingAutolinkWarnings;
 static void addLibrary(StringRef name, bool isNeeded, bool isWeak,
                        bool isReexport, bool isHidden, bool isExplicit,
                        LoadType loadType, DeferredFiles &deferred) {
@@ -1418,7 +1424,7 @@ static void createFiles(const InputArgList &args) {
     if (!archiveContents.empty())
       multiThreadedPageIn(archiveContents);
 
-    pageInQueue.stopAllWork = true;
+    getPageInQueue().stopAllWork = true;
   }
 #endif
 }

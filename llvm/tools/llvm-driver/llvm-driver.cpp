@@ -10,6 +10,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Driver.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
@@ -33,7 +34,7 @@ static void printHelpMessage() {
                << "OPTIONS:\n\n  --help - Display this message\n";
 }
 
-int main(int Argc, char **Argv) {
+static int runTool(int Argc, char **Argv) {
   const CallableTool Tools[] = {
 #define LLVM_DRIVER_TOOL(tool, entry) {tool, entry##_main},
 #include "LLVMDriverTools.def"
@@ -55,4 +56,10 @@ int main(int Argc, char **Argv) {
     return 1;
   }
   return *Result;
+}
+
+int main(int Argc, char **Argv) {
+  // Not a return: on Windows, the CRT's exit loads kernel.appcore.dll, as in
+  // the tools' generated mains.
+  sys::Process::Exit(runTool(Argc, Argv));
 }

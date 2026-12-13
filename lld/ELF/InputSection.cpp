@@ -390,8 +390,8 @@ PotentialSpillSection::PotentialSpillSection(const InputSectionBase &source,
                    source.addralign, source.addralign, {}, SectionBase::Spill),
       isd(&isd) {}
 
-InputSection InputSection::discarded(nullptr, "", 0, 0, 0, 0,
-                                     ArrayRef<uint8_t>());
+LLVM_NO_DESTROY InputSection InputSection::discarded(nullptr, "", 0, 0, 0, 0,
+                                                     ArrayRef<uint8_t>());
 
 InputSection::InputSection(InputFile *f, StringRef name, uint32_t type,
                            uint64_t flags, uint32_t addralign, uint32_t entsize,

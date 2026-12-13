@@ -58,8 +58,8 @@ static void sha256(const uint8_t *data, size_t len, uint8_t *output) {
 #endif
 }
 
-InStruct macho::in;
-std::vector<SyntheticSection *> macho::syntheticSections;
+LLVM_NO_DESTROY InStruct macho::in;
+LLVM_NO_DESTROY std::vector<SyntheticSection *> macho::syntheticSections;
 
 SyntheticSection::SyntheticSection(const char *segname, const char *name)
     : OutputSection(SyntheticKind, name) {
@@ -963,7 +963,7 @@ void StubHelperSection::setUp() {
   dyldPrivate->used = true;
 }
 
-llvm::DenseMap<llvm::CachedHashStringRef, ConcatInputSection *>
+LLVM_NO_DESTROY llvm::DenseMap<llvm::CachedHashStringRef, ConcatInputSection *>
     ObjCSelRefsHelper::methnameToSelref;
 void ObjCSelRefsHelper::initialize() {
   // Do not fold selrefs without ICF.

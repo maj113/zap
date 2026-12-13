@@ -36,7 +36,7 @@ using namespace llvm::sys;
 using namespace lld;
 using namespace lld::macho;
 
-PriorityBuilder macho::priorityBuilder;
+LLVM_NO_DESTROY PriorityBuilder macho::priorityBuilder;
 
 namespace {
 struct Edge {

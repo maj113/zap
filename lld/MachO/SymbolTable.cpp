@@ -58,7 +58,7 @@ struct DuplicateSymbolDiag {
                       const Symbol *sym)
       : src1(src1), src2(src2), sym(sym) {}
 };
-SmallVector<DuplicateSymbolDiag> dupSymDiags;
+LLVM_NO_DESTROY SmallVector<DuplicateSymbolDiag> dupSymDiags;
 } // namespace
 
 // Move local symbols at \p fromOff in \p fromIsec into \p toIsec, unless that
@@ -468,7 +468,7 @@ struct UndefinedDiag {
   std::vector<std::string> otherReferences;
 };
 
-MapVector<const Undefined *, UndefinedDiag> undefs;
+LLVM_NO_DESTROY MapVector<const Undefined *, UndefinedDiag> undefs;
 } // namespace
 
 void macho::reportPendingDuplicateSymbols() {
@@ -694,4 +694,4 @@ void macho::treatUndefinedSymbol(const Undefined &sym, const InputSection *isec,
   undefs[&sym].codeReferences.push_back({isec, offset});
 }
 
-std::unique_ptr<SymbolTable> macho::symtab;
+LLVM_NO_DESTROY std::unique_ptr<SymbolTable> macho::symtab;

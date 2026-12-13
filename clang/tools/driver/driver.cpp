@@ -306,12 +306,14 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
                    /*Title=*/"clang LLVM compiler", VFS);
   auto TargetAndMode = ToolChain::getTargetAndModeFromProgramName(ProgName);
   TheDriver.setTargetAndMode(TargetAndMode);
-  // If -canonical-prefixes is set, GetExecutablePath will have resolved Path
+  // If -canonical-prefixes is set, GetExecutablePath may have resolved Path
   // to the llvm driver binary, not clang. In this case, we need to use
-  // PrependArg which should be clang-*. Checking just CanonicalPrefixes is
-  // safe even in the normal case because PrependArg will be null so
-  // setPrependArg will be a no-op.
-  if (ToolContext.NeedsPrependArg || CanonicalPrefixes)
+  // PrependArg which should be clang-*. A hard link named after clang (the
+  // Windows multicall install) resolves to itself and needs none: `clang.exe
+  // clang -cc1` would pass "clang" as an input. Outside the multicall driver,
+  // PrependArg is null and setPrependArg is a no-op.
+  if (ToolContext.NeedsPrependArg ||
+      (CanonicalPrefixes && !ToolContext.getCallableTool(Path)))
     TheDriver.setPrependArg(ToolContext.PrependArg);
 
   insertTargetAndModeArgs(TargetAndMode, Args, SavedStrings);

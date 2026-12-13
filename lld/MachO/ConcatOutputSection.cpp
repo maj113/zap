@@ -23,7 +23,8 @@ using namespace llvm::MachO;
 using namespace lld;
 using namespace lld::macho;
 
-MapVector<NamePair, ConcatOutputSection *> macho::concatOutputSections;
+LLVM_NO_DESTROY MapVector<NamePair, ConcatOutputSection *>
+    macho::concatOutputSections;
 
 void ConcatOutputSection::addInput(ConcatInputSection *input) {
   assert(input->parent == this);
@@ -56,7 +57,8 @@ void ConcatOutputSection::addInput(ConcatInputSection *input) {
 // and use thunks for destinations at greater distance. For now, we only
 // implement thunks. TODO: Adding support for branch islands!
 
-DenseMap<ThunkKey, ThunkInfo, ThunkMapKeyInfo> lld::macho::thunkMap;
+LLVM_NO_DESTROY DenseMap<ThunkKey, ThunkInfo, ThunkMapKeyInfo>
+    lld::macho::thunkMap;
 
 // Determine whether we need thunks, which depends on the target arch -- RISC
 // (i.e., ARM) generally does because it has limited-range branch/call

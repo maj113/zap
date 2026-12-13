@@ -217,7 +217,8 @@ std::optional<StringRef> macho::resolveDylibPath(StringRef dylibPath) {
 
 // It's not uncommon to have multiple attempts to load a single dylib,
 // especially if it's a commonly re-exported core library.
-static DenseMap<CachedHashStringRef, DylibFile *> loadedDylibs;
+LLVM_NO_DESTROY static DenseMap<CachedHashStringRef, DylibFile *>
+    loadedDylibs;
 
 static StringRef realPathIfDifferent(StringRef path) {
   SmallString<128> realPathBuf;
