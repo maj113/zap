@@ -125,9 +125,6 @@ struct MCSchedClassDesc {
   static const unsigned short InvalidNumMicroOps = (1U << 13) - 1;
   static const unsigned short VariantNumMicroOps = InvalidNumMicroOps - 1;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  uint32_t NameOff;
-#endif
   uint16_t NumMicroOps : 13;
   uint16_t BeginGroup : 1;
   uint16_t EndGroup : 1;
@@ -147,14 +144,10 @@ struct MCSchedClassDesc {
   }
 };
 
-// Guard against accidental growth. If either assertion fails, try to repack
+// Guard against accidental growth. If the assertion fails, try to repack
 // MCSchedClassDesc to preserve the compact layout; remove the assertion if the
 // layout can no longer be kept.
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static_assert(sizeof(MCSchedClassDesc) == 16);
-#else
 static_assert(sizeof(MCSchedClassDesc) == 12);
-#endif
 
 /// Specify the cost of a register definition in terms of number of physical
 /// register allocated at register renaming stage. For example, AMD Jaguar.
@@ -332,10 +325,14 @@ struct MCSchedModel {
 
   unsigned ProcID;
   const MCProcResourceDesc *ProcResourceTable;
+  // The target's distinct class descriptions, shared by its processors, and
+  // this processor's index into them for each class.
   const MCSchedClassDesc *SchedClassTable;
+  const uint16_t *SchedClassIdx;
   unsigned NumProcResourceKinds;
   unsigned NumSchedClasses;
   const StringTable *SchedClassNames;
+  const uint32_t *SchedClassNameOffs; // Per class, into SchedClassNames.
   // Instruction itinerary tables used by InstrItineraryData.
   friend class InstrItineraryData;
   const InstrItinerary *InstrItineraries;
@@ -377,12 +374,12 @@ struct MCSchedModel {
     assert(hasInstrSchedModel() && "No scheduling machine model");
 
     assert(SchedClassIdx < NumSchedClasses && "bad scheduling class idx");
-    return &SchedClassTable[SchedClassIdx];
+    return &SchedClassTable[this->SchedClassIdx[SchedClassIdx]];
   }
 
   StringRef getSchedClassName(unsigned SchedClassIdx) const {
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-    return (*SchedClassNames)[SchedClassTable[SchedClassIdx].NameOff];
+    return (*SchedClassNames)[SchedClassNameOffs[SchedClassIdx]];
 #else
     return "<unknown>";
 #endif
