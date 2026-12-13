@@ -9,14 +9,12 @@
 #include "clang/Driver/ToolChain.h"
 #include "ToolChains/Arch/AArch64.h"
 #include "ToolChains/Clang.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Driver.h"
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/Job.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
@@ -384,15 +382,6 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
   std::sort(Result.begin(), Result.end());
   Result.erase(llvm::unique(Result), Result.end());
   return Result;
-}
-
-SanitizerArgs
-ToolChain::getSanitizerArgs(const llvm::opt::ArgList &JobArgs) const {
-  SanitizerArgs SanArgs(*this, JobArgs,
-                        /*DiagnoseErrors=*/!SanitizerArgsChecked);
-
-  SanitizerArgsChecked = true;
-  return SanArgs;
 }
 
 namespace {
@@ -1396,26 +1385,6 @@ bool ToolChain::addFastMathRuntimeIfAvailable(const ArgList &Args,
   }
 
   return false;
-}
-
-SanitizerMask ToolChain::getSupportedSanitizers() const {
-  // Return sanitizers which don't require runtime support and are not
-  // platform dependent.
-
-  SanitizerMask Res =
-      (SanitizerKind::Undefined & ~SanitizerKind::Vptr) |
-      (SanitizerKind::CFI & ~SanitizerKind::CFIICall) |
-      SanitizerKind::CFICastStrict | SanitizerKind::FloatDivideByZero |
-      SanitizerKind::UnsignedIntegerOverflow |
-      SanitizerKind::UnsignedShiftBase | SanitizerKind::ImplicitConversion |
-      SanitizerKind::Nullability;
-  if (getTriple().getArch() == llvm::Triple::x86 ||
-      getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
-    Res |= SanitizerKind::CFIICall;
-  if (getTriple().getArch() == llvm::Triple::x86_64 ||
-      getTriple().isAArch64(64))
-    Res |= SanitizerKind::ShadowCallStack;
-  return Res;
 }
 
 static VersionTuple separateMSVCFullVersion(unsigned Version) {

@@ -12,7 +12,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/OffloadArch.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Multilib.h"
 #include "clang/Driver/Types.h"
@@ -53,7 +52,6 @@ namespace driver {
 
 class Driver;
 class InputInfo;
-class SanitizerArgs;
 class Tool;
 
 enum LTOKind : int;
@@ -165,10 +163,6 @@ private:
   Tool *getLink() const;
   Tool *getStaticLibTool() const;
   Tool *getClangAs() const;
-
-  /// Track if diagnostics have been emitted for sanitizer arguments already to
-  /// avoid duplicate diagnostics.
-  mutable bool SanitizerArgsChecked = false;
 
   /// The effective clang triple for the current Job.
   mutable llvm::Triple EffectiveTriple;
@@ -308,8 +302,6 @@ public:
   /// To allow users to find out what flags are returned, clang accepts a
   /// -print-multi-flags-experimental argument.
   Multilib::flags_list getMultilibFlags(const llvm::opt::ArgList &) const;
-
-  SanitizerArgs getSanitizerArgs(const llvm::opt::ArgList &JobArgs) const;
 
   // Returns the Arg * that explicitly turned on/off rtti, or nullptr.
   const llvm::opt::Arg *getRTTIArg() const { return CachedRTTIArg; }
@@ -740,14 +732,6 @@ public:
   /// On Windows, returns the MSVC compatibility version.
   virtual VersionTuple computeMSVCVersion(const Driver *D,
                                           const llvm::opt::ArgList &Args) const;
-
-  /// Return sanitizers which are available in this toolchain.
-  virtual SanitizerMask getSupportedSanitizers() const;
-
-  /// Return sanitizers which are enabled by default.
-  virtual SanitizerMask getDefaultSanitizers() const {
-    return SanitizerMask();
-  }
 
   /// Returns the output denormal handling type in the default floating point
   /// environment for the given \p FPType if given. Otherwise, the default

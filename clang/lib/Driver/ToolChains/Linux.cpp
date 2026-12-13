@@ -11,7 +11,6 @@
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Distro.h"
 #include "clang/Driver/Driver.h"
-#include "clang/Driver/SanitizerArgs.h"
 #include "clang/Options/Options.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/ProfileData/InstrProf.h"
@@ -258,17 +257,8 @@ std::string Linux::getDynamicLinker(const ArgList &Args) const {
 
   const Distro Distro(getDriver().getVFS(), Triple);
 
-  if (Triple.isAndroid()) {
-    if (getSanitizerArgs(Args).needsHwasanRt() &&
-        !Triple.isAndroidVersionLT(34) && Triple.isArch64Bit()) {
-      // On Android 14 and newer, there is a special linker_hwasan64 that
-      // allows to run HWASan binaries on non-HWASan system images. This
-      // is also available on HWASan system images, so we can just always
-      // use that instead.
-      return "/system/bin/linker_hwasan64";
-    }
+  if (Triple.isAndroid())
     return Triple.isArch64Bit() ? "/system/bin/linker64" : "/system/bin/linker";
-  }
   if (Triple.isMusl()) {
     std::string ArchName;
 
@@ -433,7 +423,7 @@ void Linux::addLibStdCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
 
 bool Linux::isPIEDefault(const llvm::opt::ArgList &Args) const {
   return CLANG_DEFAULT_PIE_ON_LINUX || getTriple().isAndroid() ||
-         getTriple().isMusl() || getSanitizerArgs(Args).requiresPIE();
+         getTriple().isMusl();
 }
 
 bool Linux::IsAArch64OutlineAtomicsDefault(const ArgList &Args) const {

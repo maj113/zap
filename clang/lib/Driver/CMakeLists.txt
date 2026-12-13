@@ -26,7 +26,6 @@ add_clang_library(clangDriver
   Multilib.cpp
   MultilibBuilder.cpp
   Phases.cpp
-  SanitizerArgs.cpp
   Tool.cpp
   ToolChain.cpp
   ToolChains/Arch/AArch64.cpp

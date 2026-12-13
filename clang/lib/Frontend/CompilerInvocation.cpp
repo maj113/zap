@@ -20,7 +20,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/LangStandard.h"
 #include "clang/Basic/ObjCRuntime.h"
-#include "clang/Basic/Sanitizers.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TargetOptions.h"
 #include "clang/Basic/Version.h"
@@ -549,30 +548,6 @@ ParseOptimizationRemark(DiagnosticsEngine &Diags, ArgList &Args,
   return Result;
 }
 
-static void parseSanitizerKinds(StringRef FlagName,
-                                const std::vector<std::string> &Sanitizers,
-                                DiagnosticsEngine &Diags, SanitizerSet &S) {
-  for (const auto &Sanitizer : Sanitizers) {
-    SanitizerMask K = parseSanitizerValue(Sanitizer, /*AllowGroups=*/false);
-    if (K == SanitizerMask())
-      Diags.Report(diag::err_drv_invalid_value) << FlagName << Sanitizer;
-    else
-      S.set(K, true);
-  }
-}
-
-static SanitizerMaskCutoffs
-parseSanitizerWeightedKinds(StringRef FlagName,
-                            const std::vector<std::string> &Sanitizers,
-                            DiagnosticsEngine &Diags) {
-  SanitizerMaskCutoffs Cutoffs;
-  for (const auto &Sanitizer : Sanitizers) {
-    if (!parseSanitizerWeightedValue(Sanitizer, /*AllowGroups=*/false, Cutoffs))
-      Diags.Report(diag::err_drv_invalid_value) << FlagName << Sanitizer;
-  }
-  return Cutoffs;
-}
-
 void CompilerInvocation::setDefaultPointerAuthOptions(
     PointerAuthOptions &Opts, const LangOptions &LangOpts,
     const llvm::Triple &Triple) {
@@ -976,28 +951,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
       Opts.getDebugInfo() == llvm::codegenoptions::NoDebugInfo)
     Opts.setDebugInfo(llvm::codegenoptions::LocTrackingOnly);
 
-  // Parse -fsanitize-recover= arguments.
-  // FIXME: Report unrecoverable sanitizers incorrectly specified here.
-  parseSanitizerKinds("-fsanitize-recover=",
-                      Args.getAllArgValues(OPT_fsanitize_recover_EQ), Diags,
-                      Opts.SanitizeRecover);
-  parseSanitizerKinds("-fsanitize-trap=",
-                      Args.getAllArgValues(OPT_fsanitize_trap_EQ), Diags,
-                      Opts.SanitizeTrap);
-  parseSanitizerKinds("-fsanitize-merge=",
-                      Args.getAllArgValues(OPT_fsanitize_merge_handlers_EQ),
-                      Diags, Opts.SanitizeMergeHandlers);
-
-  // Parse -fsanitize-skip-hot-cutoff= arguments.
-  Opts.SanitizeSkipHotCutoffs = parseSanitizerWeightedKinds(
-      "-fsanitize-skip-hot-cutoff=",
-      Args.getAllArgValues(OPT_fsanitize_skip_hot_cutoff_EQ), Diags);
-
-  parseSanitizerKinds(
-      "-fsanitize-annotate-debug-info=",
-      Args.getAllArgValues(OPT_fsanitize_annotate_debug_info_EQ), Diags,
-      Opts.SanitizeAnnotateDebugInfo);
-
   if (StringRef V =
           Args.getLastArgValue(OPT_fallow_runtime_check_skip_hot_cutoff_EQ);
       !V.empty()) {
@@ -1038,24 +991,6 @@ static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
-
-  // Add sanitizer ignorelists as extra dependencies.
-  // They won't be discovered by the regular preprocessor, so
-  // we let make / ninja to know about this implicit dependency.
-  if (!Args.hasArg(OPT_fno_sanitize_ignorelist)) {
-    for (const auto *A : Args.filtered(OPT_fsanitize_ignorelist_EQ)) {
-      StringRef Val = A->getValue();
-      if (!Val.contains('='))
-        Opts.ExtraDeps.emplace_back(std::string(Val), EDK_SanitizeIgnorelist);
-    }
-    if (Opts.IncludeSystemHeaders) {
-      for (const auto *A : Args.filtered(OPT_fsanitize_system_ignorelist_EQ)) {
-        StringRef Val = A->getValue();
-        if (!Val.contains('='))
-          Opts.ExtraDeps.emplace_back(std::string(Val), EDK_SanitizeIgnorelist);
-      }
-    }
-  }
 
   // -fprofile-list= dependencies.
   for (const auto &Filename : Args.getAllArgValues(OPT_fprofile_list_EQ))
@@ -1682,12 +1617,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     // be set regardless of the input type.
     Opts.PICLevel = getLastArgIntValue(Args, OPT_pic_level, 0, Diags);
     Opts.PIE = Args.hasArg(OPT_pic_is_pie);
-    parseSanitizerKinds("-fsanitize=", Args.getAllArgValues(OPT_fsanitize_EQ),
-                        Diags, Opts.Sanitize);
-    parseSanitizerKinds(
-        "-fsanitize-ignore-for-ubsan-feature=",
-        Args.getAllArgValues(OPT_fsanitize_ignore_for_ubsan_feature_EQ), Diags,
-        Opts.UBSanFeatureIgnoredSanitize);
 
     return Diags.getNumErrors() == NumErrorsBefore;
   }
@@ -1874,38 +1803,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
       Diags.Report(diag::err_drv_invalid_value) << A->getAsString(Args) << Val;
   }
 
-  if (auto *A =
-          Args.getLastArg(OPT_fsanitize_undefined_ignore_overflow_pattern_EQ)) {
-    for (int i = 0, n = A->getNumValues(); i != n; ++i) {
-      Opts.OverflowPatternExclusionMask |=
-          llvm::StringSwitch<unsigned>(A->getValue(i))
-              .Case("none", LangOptionsBase::None)
-              .Case("all", LangOptionsBase::All)
-              .Case("add-unsigned-overflow-test",
-                    LangOptionsBase::AddUnsignedOverflowTest)
-              .Case("add-signed-overflow-test",
-                    LangOptionsBase::AddSignedOverflowTest)
-              .Case("negated-unsigned-const", LangOptionsBase::NegUnsignedConst)
-              .Case("unsigned-post-decr-while",
-                    LangOptionsBase::PostDecrInWhile)
-              .Default(0);
-    }
-  }
-
-  // Parse -fsanitize= arguments.
-  parseSanitizerKinds("-fsanitize=", Args.getAllArgValues(OPT_fsanitize_EQ),
-                      Diags, Opts.Sanitize);
-  parseSanitizerKinds(
-      "-fsanitize-ignore-for-ubsan-feature=",
-      Args.getAllArgValues(OPT_fsanitize_ignore_for_ubsan_feature_EQ), Diags,
-      Opts.UBSanFeatureIgnoredSanitize);
-  Opts.NoSanitizeFiles = Args.getAllArgValues(OPT_fsanitize_ignorelist_EQ);
-  std::vector<std::string> systemIgnorelists =
-      Args.getAllArgValues(OPT_fsanitize_system_ignorelist_EQ);
-  Opts.NoSanitizeFiles.insert(Opts.NoSanitizeFiles.end(),
-                              systemIgnorelists.begin(),
-                              systemIgnorelists.end());
-
   if (Arg *A = Args.getLastArg(OPT_fclang_abi_compat_EQ)) {
     Opts.setClangABICompat(LangOptions::ClangABI::Latest);
 
@@ -2036,23 +1933,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   if (const Arg *A = Args.getLastArg(OPT_frandomize_layout_seed_EQ))
     Opts.RandstructSeed = A->getValue(0);
-
-  if (const auto *Arg = Args.getLastArg(options::OPT_falloc_token_max_EQ)) {
-    StringRef S = Arg->getValue();
-    uint64_t Value = 0;
-    if (S.getAsInteger(0, Value))
-      Diags.Report(diag::err_drv_invalid_value) << Arg->getAsString(Args) << S;
-    else
-      Opts.AllocTokenMax = Value;
-  }
-
-  if (const auto *Arg = Args.getLastArg(options::OPT_falloc_token_mode_EQ)) {
-    StringRef S = Arg->getValue();
-    if (auto Mode = getAllocTokenModeFromString(S))
-      Opts.AllocTokenMode = Mode;
-    else
-      Diags.Report(diag::err_drv_invalid_value) << Arg->getAsString(Args) << S;
-  }
 
   // Enable options for matrix types.
   if (Opts.MatrixTypes) {
