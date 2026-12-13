@@ -467,13 +467,11 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       // FIXME: Only pass GompNeedsRT = true for platforms with libgomp that
       // require librt. Most modern Linux platforms do, but some may not.
       if (addOpenMPRuntime(C, CmdArgs, ToolChain, Args, StaticOpenMP,
-                           JA.isHostOffloading(Action::OFK_OpenMP),
                            /* GompNeedsRT= */ true))
         // OpenMP runtimes implies pthreads when using the GNU toolchain.
         // FIXME: Does this really make sense for all GNU toolchains?
         WantPthread = true;
 
-      addLLVMOffloadingRuntime(C, CmdArgs, ToolChain, Args);
       AddRunTimeLibs(ToolChain, D, CmdArgs, Args);
 
       // LLVM support for atomics on 32-bit SPARC V8+ is incomplete, so
@@ -1920,50 +1918,11 @@ Generic_GCC::addLibStdCxxIncludePaths(const llvm::opt::ArgList &DriverArgs,
       getVFS(), DriverArgs, CC1Args, GCCInstallation.getTriple().str());
 }
 
-llvm::opt::DerivedArgList *
-Generic_GCC::TranslateArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA,
-                           Action::OffloadKind DeviceOffloadKind) const {
-  if (DeviceOffloadKind == Action::OFK_None ||
-      DeviceOffloadKind == Action::OFK_Host)
-    return nullptr;
-
-  DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
-
-  // Filter all the arguments we don't care passing to the offloading
-  // toolchain as they can mess up with the creation of a shared library.
-  const llvm::DenseSet<unsigned> OpenMPFiltered{
-      options::OPT_shared, options::OPT_dynamic, options::OPT_static,
-      options::OPT_fPIE,   options::OPT_fno_PIE, options::OPT_fpie,
-      options::OPT_fno_pie};
-  for (auto *A : Args)
-    if (DeviceOffloadKind != Action::OFK_OpenMP ||
-        !OpenMPFiltered.contains(A->getOption().getID()))
-      DAL->append(A);
-
-  // Request a shared library for CPU offloading. Given that these options
-  // are decided implicitly, they do not refer to any base argument.
-  const OptTable &Opts = getDriver().getOpts();
-  if (DeviceOffloadKind == Action::OFK_OpenMP) {
-    DAL->AddFlagArg(/*BaseArg=*/nullptr, Opts.getOption(options::OPT_shared));
-    DAL->AddFlagArg(/*BaseArg=*/nullptr, Opts.getOption(options::OPT_fPIC));
-  }
-
-  // Add the bound architecture to the arguments list if present.
-  if (!BA.empty()) {
-    options::ID Opt = getTriple().isAArch64() ? options::OPT_mcpu_EQ
-                                              : options::OPT_march_EQ;
-    DAL->eraseArg(Opt);
-    DAL->AddJoinedArg(nullptr, Opts.getOption(Opt), BA.ArchName);
-  }
-
-  return DAL;
-}
-
 void Generic_ELF::anchor() {}
 
 void Generic_ELF::addClangTargetOptions(const ArgList &DriverArgs,
-                                        ArgStringList &CC1Args, BoundArch BA,
-                                        Action::OffloadKind) const {
+                                        ArgStringList &CC1Args,
+                                        BoundArch BA) const {
   if (!DriverArgs.hasFlag(options::OPT_fuse_init_array,
                           options::OPT_fno_use_init_array, true))
     CC1Args.push_back("-fno-use-init-array");

@@ -131,13 +131,6 @@ public:
     EM_Disabled,
   };
 
-  struct BitCodeLibraryInfo {
-    std::string Path;
-    bool ShouldInternalize;
-    BitCodeLibraryInfo(StringRef Path, bool ShouldInternalize = true)
-        : Path(Path), ShouldInternalize(ShouldInternalize) {}
-  };
-
   enum FileType { FT_Object, FT_Static, FT_Shared };
 
 private:
@@ -167,25 +160,16 @@ private:
   mutable std::unique_ptr<Tool> Assemble;
   mutable std::unique_ptr<Tool> Link;
   mutable std::unique_ptr<Tool> StaticLibTool;
-  mutable std::unique_ptr<Tool> OffloadBundler;
-  mutable std::unique_ptr<Tool> OffloadPackager;
-  mutable std::unique_ptr<Tool> LinkerWrapper;
 
   Tool *getClang() const;
   Tool *getAssemble() const;
   Tool *getLink() const;
   Tool *getStaticLibTool() const;
   Tool *getClangAs() const;
-  Tool *getOffloadBundler() const;
-  Tool *getOffloadPackager() const;
-  Tool *getLinkerWrapper() const;
 
   /// Track if diagnostics have been emitted for sanitizer arguments already to
   /// avoid duplicate diagnostics.
   mutable bool SanitizerArgsChecked = false;
-
-  /// Set of BoundArch values which have already had diagnostics emitted.
-  mutable llvm::SmallSet<StringRef, 4> BoundArchSanitizerArgsChecked;
 
   /// The effective clang triple for the current Job.
   mutable llvm::Triple EffectiveTriple;
@@ -278,18 +262,6 @@ public:
   llvm::vfs::FileSystem &getVFS() const;
   const llvm::Triple &getTriple() const { return Triple; }
 
-  /// Get the toolchain's aux triple, if it has one.
-  ///
-  /// Exactly what the aux triple represents depends on the toolchain, but for
-  /// example when compiling CUDA code for the GPU, the triple might be NVPTX,
-  /// while the aux triple is the host (CPU) toolchain, e.g. x86-linux-gnu.
-  virtual const llvm::Triple *getAuxTriple() const { return nullptr; }
-
-  /// Some toolchains need to modify the file name, for example to replace the
-  /// extension for object files with .cubin for OpenMP offloading to Nvidia
-  /// GPUs.
-  virtual std::string getInputFilename(const InputInfo &Input) const;
-
   llvm::Triple::ArchType getArch() const { return Triple.getArch(); }
   StringRef getArchName() const { return Triple.getArchName(); }
   StringRef getPlatform() const { return Triple.getVendorName(); }
@@ -338,18 +310,7 @@ public:
   /// -print-multi-flags-experimental argument.
   Multilib::flags_list getMultilibFlags(const llvm::opt::ArgList &) const;
 
-  SanitizerArgs getSanitizerArgs(
-      const llvm::opt::ArgList &JobArgs, BoundArch BA = {},
-      Action::OffloadKind DeviceOffloadKind = Action::OFK_None) const;
-
-  /// Returns the feature requirement for a sanitizer on a specific arch for
-  /// diagnostic purposes. Returns the required feature name (e.g., "xnack+") if
-  /// the sanitizer is generally supported but requires a specific feature for
-  /// the given BoundArch, or an empty StringRef otherwise.
-  virtual StringRef getSanitizerRequirement(SanitizerMask Kinds,
-                                            BoundArch BA) const {
-    return {};
-  }
+  SanitizerArgs getSanitizerArgs(const llvm::opt::ArgList &JobArgs) const;
 
   // Returns the Arg * that explicitly turned on/off rtti, or nullptr.
   const llvm::opt::Arg *getRTTIArg() const { return CachedRTTIArg; }
@@ -380,25 +341,13 @@ public:
 
   /// TranslateArgs - Create a new derived argument list for any argument
   /// translations this ToolChain may wish to perform, or 0 if no tool chain
-  /// specific translations are needed. If \p DeviceOffloadKind is specified
-  /// the translation specific for that offload kind is performed.
+  /// specific translations are needed.
   ///
   /// \param BA - The bound architecture.
-  /// \param DeviceOffloadKind - The device offload kind used for the
-  /// translation.
   virtual llvm::opt::DerivedArgList *
-  TranslateArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA,
-                Action::OffloadKind DeviceOffloadKind) const {
+  TranslateArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA) const {
     return nullptr;
   }
-
-  /// TranslateOpenMPTargetArgs - Create a new derived argument list for
-  /// that contains the OpenMP target specific flags passed via
-  /// -Xopenmp-target -opt=val OR -Xopenmp-target=<triple> -opt=val
-  /// HostTriple is the resolved host target, including architecture overrides.
-  virtual llvm::opt::DerivedArgList *TranslateOpenMPTargetArgs(
-      const llvm::opt::DerivedArgList &Args, const llvm::Triple &HostTriple,
-      SmallVectorImpl<llvm::opt::Arg *> &AllocatedArgs) const;
 
   /// Append the argument following \p A to \p DAL assuming \p A is an Xarch
   /// argument. If \p AllocatedArgs is null pointer, synthesized arguments are
@@ -413,7 +362,6 @@ public:
   /// translated arguments.
   virtual llvm::opt::DerivedArgList *
   TranslateXarchArgs(const llvm::opt::DerivedArgList &Args, BoundArch BA,
-                     Action::OffloadKind DeviceOffloadKind,
                      SmallVectorImpl<llvm::opt::Arg *> *AllocatedArgs) const;
 
   /// Choose a tool to use to handle the action \p JA.
@@ -460,12 +408,10 @@ public:
   virtual LTOKind getDefaultLTOMode() const;
 
   /// Resolve the requested LTO mode for this toolchain.
-  virtual LTOKind getLTOMode(const llvm::opt::ArgList &Args,
-                             Action::OffloadKind Kind = Action::OFK_None) const;
+  virtual LTOKind getLTOMode(const llvm::opt::ArgList &Args) const;
 
   /// Returns true if LTO is active for this toolchain given the args.
-  bool isUsingLTO(const llvm::opt::ArgList &Args,
-                  Action::OffloadKind Kind = Action::OFK_None) const;
+  bool isUsingLTO(const llvm::opt::ArgList &Args) const;
 
   /// LookupTypeForExtension - Return the default language type to use for the
   /// given extension.
@@ -722,8 +668,7 @@ public:
   /// Add options that need to be passed to cc1 for this target.
   virtual void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args, BoundArch BA,
-                        Action::OffloadKind DeviceOffloadKind) const;
+                        llvm::opt::ArgStringList &CC1Args, BoundArch BA) const;
 
   /// Add options that need to be passed to cc1as for this target.
   virtual void
@@ -808,26 +753,10 @@ public:
   bool addFastMathRuntimeIfAvailable(
     const llvm::opt::ArgList &Args, llvm::opt::ArgStringList &CmdArgs) const;
 
-  /// getSystemGPUArchs - Use a tool to detect the user's availible GPUs.
-  virtual Expected<SmallVector<std::string>>
-  getSystemGPUArchs(const llvm::opt::ArgList &Args) const;
-
   /// addProfileRTLibs - When -fprofile-instr-profile is specified, try to pass
   /// a suitable profile runtime library to the linker.
   virtual void addProfileRTLibs(const llvm::opt::ArgList &Args,
                                 llvm::opt::ArgStringList &CmdArgs) const;
-
-  /// Add arguments to use system-specific CUDA includes.
-  virtual void AddCudaIncludeArgs(const llvm::opt::ArgList &DriverArgs,
-                                  llvm::opt::ArgStringList &CC1Args) const;
-
-  /// Add arguments to use system-specific HIP includes.
-  virtual void AddHIPIncludeArgs(const llvm::opt::ArgList &DriverArgs,
-                                 llvm::opt::ArgStringList &CC1Args) const;
-
-  /// Add arguments to use system-specific SYCL includes.
-  virtual void addSYCLIncludeArgs(const llvm::opt::ArgList &DriverArgs,
-                                  llvm::opt::ArgStringList &CC1Args) const;
 
   /// Add arguments to use MCU GCC toolchain includes.
   virtual void AddIAMCUIncludeArgs(const llvm::opt::ArgList &DriverArgs,
@@ -837,20 +766,8 @@ public:
   virtual VersionTuple computeMSVCVersion(const Driver *D,
                                           const llvm::opt::ArgList &Args) const;
 
-  /// Get paths for device libraries.
-  virtual llvm::SmallVector<BitCodeLibraryInfo, 12>
-  getDeviceLibs(const llvm::opt::ArgList &Args, BoundArch BA,
-                const Action::OffloadKind DeviceOffloadingKind) const;
-
-  /// Add the system specific libraries for the active offload kinds.
-  virtual void addOffloadRTLibs(unsigned ActiveKinds,
-                                const llvm::opt::ArgList &Args,
-                                llvm::opt::ArgStringList &CmdArgs) const {}
-
   /// Return sanitizers which are available in this toolchain.
-  virtual SanitizerMask
-  getSupportedSanitizers(BoundArch BA,
-                         Action::OffloadKind DeviceOffloadKind) const;
+  virtual SanitizerMask getSupportedSanitizers() const;
 
   /// Return sanitizers which are enabled by default.
   virtual SanitizerMask getDefaultSanitizers() const {
@@ -864,34 +781,6 @@ public:
       const llvm::opt::ArgList &DriverArgs, const JobAction &JA,
       const llvm::fltSemantics *FPType = nullptr) const {
     return llvm::DenormalMode::getIEEE();
-  }
-
-  // We want to expand the shortened versions of the triples passed in to
-  // the values used for the bitcode libraries.
-  static void normalizeOffloadTriple(llvm::Triple &TT) {
-    if (TT.isNVPTX()) {
-      if (TT.getVendor() == llvm::Triple::UnknownVendor)
-        TT.setVendor(llvm::Triple::NVIDIA);
-      if (TT.getOS() == llvm::Triple::UnknownOS)
-        TT.setOS(llvm::Triple::CUDA);
-      return;
-    }
-
-    if (TT.isAMDGCN()) {
-      // Fixup legacy "amdgcn" triples to "amdgpu"
-      TT.setArch(llvm::Triple::amdgpu, TT.getSubArch());
-      if (TT.getVendor() == llvm::Triple::UnknownVendor)
-        TT.setVendor(llvm::Triple::AMD);
-      if (TT.getOS() == llvm::Triple::UnknownOS)
-        TT.setOS(llvm::Triple::AMDHSA);
-      return;
-    }
-  }
-
-  static llvm::Triple normalizeOffloadTriple(llvm::StringRef OrigTT) {
-    llvm::Triple TT(OrigTT);
-    normalizeOffloadTriple(TT);
-    return TT;
   }
 };
 

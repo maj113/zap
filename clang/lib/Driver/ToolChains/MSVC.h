@@ -111,16 +111,14 @@ public:
   std::string ComputeEffectiveClangTriple(const llvm::opt::ArgList &Args,
                                           BoundArch BA,
                                           types::ID InputType) const override;
-  SanitizerMask
-  getSupportedSanitizers(BoundArch BA,
-                         Action::OffloadKind DeviceOffloadKind) const override;
+  SanitizerMask getSupportedSanitizers() const override;
 
   bool FoundMSVCInstall() const { return !VCToolChainPath.empty(); }
 
   void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
-                        llvm::opt::ArgStringList &CC1Args, BoundArch BA,
-                        Action::OffloadKind DeviceOffloadKind) const override;
+                        llvm::opt::ArgStringList &CC1Args,
+                        BoundArch BA) const override;
 
 protected:
   void AddMSVCStdlibMultilibIncludeArgs(const llvm::opt::ArgList &DriverArgs,

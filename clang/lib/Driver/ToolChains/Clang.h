@@ -104,47 +104,6 @@ public:
                     const char *LinkingOutput) const override;
 };
 
-/// Offload bundler tool.
-class LLVM_LIBRARY_VISIBILITY OffloadBundler final : public Tool {
-public:
-  OffloadBundler(const ToolChain &TC)
-      : Tool("offload bundler", "clang-offload-bundler", TC) {}
-
-  bool hasIntegratedCPP() const override { return false; }
-  void ConstructJob(Compilation &C, const JobAction &JA,
-                    const InputInfo &Output, const InputInfoList &Inputs,
-                    const llvm::opt::ArgList &TCArgs,
-                    const char *LinkingOutput) const override;
-};
-
-/// Offload binary tool.
-class LLVM_LIBRARY_VISIBILITY OffloadPackager final : public Tool {
-public:
-  OffloadPackager(const ToolChain &TC)
-      : Tool("Offload::Packager", "llvm-offload-binary", TC) {}
-
-  bool hasIntegratedCPP() const override { return false; }
-  void ConstructJob(Compilation &C, const JobAction &JA,
-                    const InputInfo &Output, const InputInfoList &Inputs,
-                    const llvm::opt::ArgList &TCArgs,
-                    const char *LinkingOutput) const override;
-};
-
-/// Linker wrapper tool.
-class LLVM_LIBRARY_VISIBILITY LinkerWrapper final : public Tool {
-  const Tool *Linker;
-
-public:
-  LinkerWrapper(const ToolChain &TC, const Tool *Linker)
-      : Tool("Offload::Linker", "linker", TC), Linker(Linker) {}
-
-  bool hasIntegratedCPP() const override { return false; }
-  void ConstructJob(Compilation &C, const JobAction &JA,
-                    const InputInfo &Output, const InputInfoList &Inputs,
-                    const llvm::opt::ArgList &TCArgs,
-                    const char *LinkingOutput) const override;
-};
-
 // Calculate the output path of the module file when compiling a module unit
 // with the `-fmodule-output` option or `-fmodule-output=` option specified.
 // The behavior is:

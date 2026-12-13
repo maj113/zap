@@ -954,33 +954,13 @@ def : Joined<["-"], "Xclangas=">, Group<CompileOnly_Group>,
   Flags<[NoXarchOption]>, Visibility<[ClangOption]>,
   Alias<Xclangas>,
   HelpText<"Alias for -Xclangas">, MetaVarName<"<arg>">;
-def Xcuda_fatbinary : Separate<["-"], "Xcuda-fatbinary">,
-  HelpText<"Pass <arg> to fatbinary invocation">, MetaVarName<"<arg>">;
-def Xcuda_ptxas : Separate<["-"], "Xcuda-ptxas">,
-  HelpText<"Pass <arg> to the ptxas assembler">, MetaVarName<"<arg>">,
-  Visibility<[ClangOption]>;
-def Xopenmp_target : Separate<["-"], "Xopenmp-target">, Group<CompileOnly_Group>,
-  HelpText<"Pass <arg> to the target offloading toolchain.">, MetaVarName<"<arg>">;
-def Xopenmp_target_EQ : JoinedAndSeparate<["-"], "Xopenmp-target=">, Group<CompileOnly_Group>,
-  HelpText<"Pass <arg> to the target offloading toolchain identified by <triple>.">,
-  MetaVarName<"<triple> <arg>">;
 def z : Separate<["-"], "z">, Flags<[LinkerInput]>,
   HelpText<"Pass -z <arg> to the linker">, MetaVarName<"<arg>">,
   Group<Link_Group>;
-def offload_link : Flag<["--"], "offload-link">, Group<Link_Group>,
-  HelpText<"Use the new offloading linker to perform the link job.">;
 def Xlinker : Separate<["-"], "Xlinker">, Flags<[LinkerInput, RenderAsInput]>,
   Visibility<[ClangOption, FlangOption]>,
   HelpText<"Pass <arg> to the linker">, MetaVarName<"<arg>">,
   Group<Link_Group>;
-def Xoffload_compiler : JoinedAndSeparate<["-"], "Xoffload-compiler">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Pass <arg> to the offload compilers or the ones identified by -<triple>">,
-  MetaVarName<"<triple> <arg>">, Group<Link_Group>;
-def Xoffload_linker : JoinedAndSeparate<["-"], "Xoffload-linker">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Pass <arg> to the offload linkers or the ones identified by -<triple>">,
-  MetaVarName<"<triple> <arg>">, Group<Link_Group>;
 def Xpreprocessor : Separate<["-"], "Xpreprocessor">, Group<Preprocessor_Group>,
   HelpText<"Pass <arg> to the preprocessor">, MetaVarName<"<arg>">;
 def X_Flag : Flag<["-"], "X">, Group<Link_Group>;
@@ -1133,16 +1113,6 @@ def offload_targets_EQ : CommaJoined<["--"], "offload-targets=">,
   Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   HelpText<"Specify a list of target architectures to use for offloading.">;
 
-def offload_arch_EQ : CommaJoined<["--"], "offload-arch=">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Specify an offloading device architecture for CUDA, HIP, or OpenMP. (e.g. sm_35). "
-           "If 'native' is used the compiler will detect locally installed architectures. "
-           "For HIP offloading, the device architecture can be followed by target ID features "
-           "delimited by a colon (e.g. gfx908:xnack+:sramecc-). May be specified more than once.">;
-def no_offload_arch_EQ : CommaJoined<["--"], "no-offload-arch=">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Remove CUDA/HIP offloading device architecture (e.g. sm_35, gfx906) from the list of devices to compile for. "
-           "'all' resets the list to its default value.">;
 
 def offload_new_driver : Flag<["--"], "offload-new-driver">,
   Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
@@ -1155,25 +1125,7 @@ def cuda_emit_nvcc_abi : Flag<["--"], "cuda-emit-nvcc-abi">,
   MarshallingInfoFlag<LangOpts<"CUDANVCCABI">>,
   HelpText<"Emit the NVCC-compatible host registration ABI for CUDA.">;
 
-def offload_device_only : Flag<["--"], "offload-device-only">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Only compile for the offloading device.">;
-def offload_host_only : Flag<["--"], "offload-host-only">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Only compile for the offloading host.">;
-def offload_host_device : Flag<["--"], "offload-host-device">,
-  Visibility<[ClangOption, FlangOption]>,
-  HelpText<"Compile for both the offloading host and device (default).">;
 
-def gpu_use_aux_triple_only : Flag<["--"], "gpu-use-aux-triple-only">,
-  InternalDriverOpt, HelpText<"Prepare '-aux-triple' only without populating "
-                              "'-aux-target-cpu' and '-aux-target-feature'.">;
-def offload_arch_tool_EQ : Joined<["--"], "offload-arch-tool=">,
-  HelpText<"Tool used for detecting offloading architectures in the system.">;
-def amdgpu_arch_tool_EQ : Joined<["--"], "amdgpu-arch-tool=">,
-  Alias<offload_arch_tool_EQ>;
-def nvptx_arch_tool_EQ : Joined<["--"], "nvptx-arch-tool=">,
-  Alias<offload_arch_tool_EQ>;
 
 defm gpu_rdc : BoolFOption<"gpu-rdc",
   LangOpts<"GPURelocatableDeviceCode">, DefaultFalse,
@@ -1197,9 +1149,6 @@ def fgpu_default_stream_EQ : Joined<["-"], "fgpu-default-stream=">,
   NormalizedValues<["Legacy", "PerThread"]>,
   MarshallingInfoEnum<LangOpts<"GPUDefaultStream">, "Legacy">;
 
-def fgpu_flush_denormals_to_zero : Flag<["-"], "fgpu-flush-denormals-to-zero">,
-  HelpText<"Flush denormal floating point values to zero in CUDA/HIP device mode.">;
-def fno_gpu_flush_denormals_to_zero : Flag<["-"], "fno-gpu-flush-denormals-to-zero">;
 
 defm gpu_defer_diag : BoolFOption<"gpu-defer-diag",
   LangOpts<"GPUDeferDiag">, DefaultFalse,
@@ -1221,33 +1170,11 @@ def cuid_EQ : Joined<["-"], "cuid=">, Visibility<[ClangOption, CC1Option]>,
            "source offloading languages CUDA and HIP so that they can be "
            "accessed by the host code of the same compilation unit.">,
   MarshallingInfoString<LangOpts<"CUID">>;
-def fuse_cuid_EQ : Joined<["-"], "fuse-cuid=">,
-  HelpText<"Method to generate ID's for compilation units for single source "
-           "offloading languages CUDA and HIP: 'hash' (ID's generated by hashing "
-           "file path and command line options) | 'random' (ID's generated as "
-           "random numbers) | 'none' (disabled). Default is 'hash'. This option "
-           "will be overridden by option '-cuid=[ID]' if it is specified." >;
 
-def fgpu_inline_threshold_EQ : Joined<["-"], "fgpu-inline-threshold=">,
-  Flags<[HelpHidden]>,
-  HelpText<"Inline threshold for device compilation for CUDA/HIP">;
 
-def fgpu_sanitize : Flag<["-"], "fgpu-sanitize">, Group<f_Group>,
-  HelpText<"Enable sanitizer for supported offloading devices">;
-def fno_gpu_sanitize : Flag<["-"], "fno-gpu-sanitize">, Group<f_Group>;
 
-def offload_compress : Flag<["--"], "offload-compress">,
-  HelpText<"Compress offload device binaries (HIP only)">;
-def no_offload_compress : Flag<["--"], "no-offload-compress">;
 
-def offload_compression_level_EQ : Joined<["--"], "offload-compression-level=">,
-  Flags<[HelpHidden]>,
-  HelpText<"Compression level for offload device binaries (HIP only)">;
 
-def offload_jobs_EQ : Joined<["--"], "offload-jobs=">,
-  HelpText<"Specify the number of threads to use for device offloading tasks "
-           "during compilation. Can be a positive integer or the string "
-           "'jobserver' to use the make-style jobserver from the environment.">;
 
 defm offload_via_llvm : BoolFOption<"offload-via-llvm",
   LangOpts<"OffloadViaLLVM">, DefaultFalse,
@@ -1258,43 +1185,8 @@ defm offload_via_llvm : BoolFOption<"offload-via-llvm",
 
 // CUDA options
 let Group = cuda_Group in {
-def cuda_include_ptx_EQ : Joined<["--"], "cuda-include-ptx=">,
-  Flags<[NoXarchOption]>,
-  HelpText<"Include PTX for the following GPU architecture (e.g. sm_35) or 'all'. May be specified more than once.">;
-def no_cuda_include_ptx_EQ : Joined<["--"], "no-cuda-include-ptx=">,
-  Flags<[NoXarchOption]>,
-  HelpText<"Do not include PTX for the following GPU architecture (e.g. sm_35) or 'all'. May be specified more than once.">;
-def cuda_gpu_arch_EQ : Joined<["--"], "cuda-gpu-arch=">, Flags<[NoXarchOption]>,
-  Alias<offload_arch_EQ>;
-def cuda_feature_EQ : Joined<["--"], "cuda-feature=">, HelpText<"Manually specify the CUDA feature to use">;
-def no_cuda_gpu_arch_EQ : Joined<["--"], "no-cuda-gpu-arch=">,
-  Flags<[NoXarchOption]>,
-  Alias<no_offload_arch_EQ>;
 
-def cuda_device_only : Flag<["--"], "cuda-device-only">, Alias<offload_device_only>,
-  HelpText<"Compile CUDA code for device only">;
-def cuda_host_only : Flag<["--"], "cuda-host-only">, Alias<offload_host_only>,
-  HelpText<"Compile CUDA code for host only. Has no effect on non-CUDA compilations.">;
-def cuda_compile_host_device : Flag<["--"], "cuda-compile-host-device">, Alias<offload_host_device>,
-  HelpText<"Compile CUDA code for both host and device (default). Has no "
-           "effect on non-CUDA compilations.">;
 
-def cuda_noopt_device_debug : Flag<["--"], "cuda-noopt-device-debug">,
-  HelpText<"Enable device-side debug info generation. Disables ptxas optimizations.">;
-def no_cuda_version_check : Flag<["--"], "no-cuda-version-check">,
-  HelpText<"Don't error out if the detected version of the CUDA install is "
-           "too low for the requested CUDA gpu architecture.">;
-def no_cuda_noopt_device_debug : Flag<["--"], "no-cuda-noopt-device-debug">;
-def cuda_path_EQ : Joined<["--"], "cuda-path=">, Group<i_Group>,
-  HelpText<"CUDA installation path">;
-def cuda_path_ignore_env : Flag<["--"], "cuda-path-ignore-env">, Group<i_Group>,
-  HelpText<"Ignore environment variables to detect CUDA installation">;
-def ptxas_path_EQ : Joined<["--"], "ptxas-path=">, Group<i_Group>,
-  HelpText<"Path to ptxas (used for compiling CUDA code)">;
-def fcuda_flush_denormals_to_zero : Flag<["-"], "fcuda-flush-denormals-to-zero">,
-  Alias<fgpu_flush_denormals_to_zero>;
-def fno_cuda_flush_denormals_to_zero : Flag<["-"], "fno-cuda-flush-denormals-to-zero">,
-  Alias<fno_gpu_flush_denormals_to_zero>;
 def : Flag<["-"], "fcuda-rdc">, Alias<fgpu_rdc>;
 def : Flag<["-"], "fno-cuda-rdc">, Alias<fno_gpu_rdc>;
 defm cuda_short_ptr : BoolOptionWithoutMarshalling<
@@ -1343,15 +1235,6 @@ def mprintf_kind_EQ : Joined<["-"], "mprintf-kind=">, Group<m_Group>,
 
 // HIP options
 let Group = hip_Group in {
-def hip_link : Flag<["--"], "hip-link">, Group<opencl_Group>,
-  HelpText<"Link clang-offload-bundler bundles for HIP">;
-def no_hip_rt: Flag<["-"], "no-hip-rt">, Group<hip_Group>,
-  HelpText<"Do not link against HIP runtime libraries">;
-def rocm_path_EQ : Joined<["--"], "rocm-path=">,
-  Visibility<[FlangOption]>, Group<hip_Group>,
-  HelpText<"ROCm installation path, used for finding and automatically linking required bitcode libraries.">;
-def hip_path_EQ : Joined<["--"], "hip-path=">, Group<hip_Group>,
-  HelpText<"HIP runtime installation path, used for finding HIP version and adding HIP include path.">;
 def hipstdpar : Flag<["--"], "hipstdpar">,
   Visibility<[ClangOption, CC1Option]>,
   Group<CompileOnly_Group>,
@@ -1364,27 +1247,9 @@ def hipstdpar_interpose_alloc : Flag<["--"], "hipstdpar-interpose-alloc">,
            "hipManagedMalloc / hipFree equivalents">,
   MarshallingInfoFlag<LangOpts<"HIPStdParInterposeAlloc">>;
 // TODO: use MarshallingInfo here
-def hipstdpar_path_EQ : Joined<["--"], "hipstdpar-path=">, Group<i_Group>,
-  HelpText<
-    "HIP Standard Parallel Algorithm Acceleration library path, used for "
-    "finding and implicitly including the library header">;
-def hipstdpar_thrust_path_EQ : Joined<["--"], "hipstdpar-thrust-path=">,
-  Group<i_Group>,
-  HelpText<
-    "rocThrust path, required by the HIP Standard Parallel Algorithm "
-    "Acceleration library, used to implicitly include the rocThrust library">;
-def hipstdpar_prim_path_EQ : Joined<["--"], "hipstdpar-prim-path=">,
-  Group<i_Group>,
-  HelpText<
-    "rocPrim path, required by the HIP Standard Parallel Algorithm "
-    "Acceleration library, used to implicitly include the rocPrim library">;
 def rocm_device_lib_path_EQ : Joined<["--"], "rocm-device-lib-path=">, Visibility<[FlangOption]>,
   Group<hip_Group>, HelpText<"ROCm device library path. Alternative to rocm-path.">;
 def : Joined<["--"], "hip-device-lib-path=">, Alias<rocm_device_lib_path_EQ>;
-def hip_device_lib_EQ : Joined<["--"], "hip-device-lib=">, Group<hip_Group>,
-  HelpText<"HIP device library">;
-def hip_version_EQ : Joined<["--"], "hip-version=">, Group<hip_Group>,
-  HelpText<"HIP version in the format of major.minor.patch">;
 defm hip_new_launch_api : BoolFOption<"hip-new-launch-api",
   LangOpts<"HIPUseNewLaunchAPI">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Use">,
@@ -1403,9 +1268,6 @@ defm hip_kernel_arg_name : BoolFOption<"hip-kernel-arg-name",
   NegFlag<SetFalse, [], [ClangOption], "Don't specify">,
   BothFlags<[], [ClangOption], " that kernel argument names are preserved (HIP only)">>,
   ShouldParseIf<hip.KeyPath>;
-def hipspv_pass_plugin_EQ : Joined<["--"], "hipspv-pass-plugin=">,
-  Group<Link_Group>, MetaVarName<"<dsopath>">,
-  HelpText<"path to a pass plugin for HIP to SPIR-V passes.">;
 defm gpu_allow_device_init : BoolFOption<"gpu-allow-device-init",
   LangOpts<"GPUAllowDeviceInit">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option], "Allow">,
@@ -1417,27 +1279,6 @@ def gpu_max_threads_per_block_EQ : Joined<["--"], "gpu-max-threads-per-block=">,
   HelpText<"Default max threads per block for kernel launch bounds for HIP">,
   MarshallingInfoInt<LangOpts<"GPUMaxThreadsPerBlock">, "1024">,
   ShouldParseIf<hip.KeyPath>;
-def gpu_instrument_lib_EQ : Joined<["--"], "gpu-instrument-lib=">,
-  HelpText<"Instrument device library for HIP, which is a LLVM bitcode containing "
-  "__cyg_profile_func_enter and __cyg_profile_func_exit">;
-def gpu_bundle_output : Flag<["--"], "gpu-bundle-output">,
-  HelpText<"Bundle output files of HIP device compilation">;
-def no_gpu_bundle_output : Flag<["--"], "no-gpu-bundle-output">,
-  Group<hip_Group>, HelpText<"Do not bundle output files of HIP device compilation">;
-def fhip_emit_relocatable : Flag<["-"], "fhip-emit-relocatable">,
-  HelpText<"Compile HIP source to relocatable">;
-def fno_hip_emit_relocatable : Flag<["-"], "fno-hip-emit-relocatable">,
-  HelpText<"Do not override toolchain to compile HIP source to relocatable">;
-def use_spirv_backend
-    : Flag<["-"], "use-spirv-backend">,
-      Group<hip_Group>,
-      Flags<[HelpHidden]>,
-      HelpText<"Use the SPIRV backend for compilation ">;
-def no_use_spirv_backend
-    : Flag<["-"], "no-use-spirv-backend">,
-      Group<hip_Group>,
-      Flags<[HelpHidden]>,
-      HelpText<"Do not use the SPIRV backend for compilation ">;
 }
 
 // Clang specific/exclusive options for OpenACC.
@@ -1455,14 +1296,6 @@ def openacc_macro_override_EQ
 
 def libclc_lib_EQ : Joined<["--"], "libclc-lib=">, Group<opencl_Group>,
   HelpText<"Namespec of libclc OpenCL bitcode library to link">;
-def libomptarget_amdgpu_bc_path_EQ : Joined<["--"], "libomptarget-amdgpu-bc-path=">, Group<i_Group>,
-  HelpText<"Path to libomptarget-amdgcn bitcode library">;
-def libomptarget_amdgcn_bc_path_EQ : Joined<["--"], "libomptarget-amdgcn-bc-path=">, Group<i_Group>,
-  HelpText<"Path to libomptarget-amdgcn bitcode library">, Alias<libomptarget_amdgpu_bc_path_EQ>;
-def libomptarget_nvptx_bc_path_EQ : Joined<["--"], "libomptarget-nvptx-bc-path=">, Group<i_Group>,
-  HelpText<"Path to libomptarget-nvptx bitcode library">;
-def libomptarget_spirv_bc_path_EQ : Joined<["--"], "libomptarget-spirv-bc-path=">, Group<i_Group>,
-  HelpText<"Path to libomptarget-spirv bitcode library">;
 def dD : Flag<["-"], "dD">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Print macro definitions in -E mode in addition to normal output">;
 def dI : Flag<["-"], "dI">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -1625,8 +1458,6 @@ defm auto_import : BoolFOption<"auto-import",
 // In the future this option will be supported by other offloading
 // languages and accept other values such as CPU/GPU architectures,
 // offload kinds and target aliases.
-def offload_EQ : CommaJoined<["--"], "offload=">, Flags<[NoXarchOption]>, Alias<offload_targets_EQ>,
-  HelpText<"Specify comma-separated list of offloading target triples (CUDA and HIP only)">;
 
 // This flag is only here so we can test the named loops implementation
 // in C++ mode and C language modes before C2y to make sure it actually
@@ -3039,15 +2870,6 @@ def flto : Flag<["-"], "flto">,
 def fno_lto : Flag<["-"], "fno-lto">,
   Visibility<[ClangOption, CC1Option, FlangOption]>, Group<f_Group>,
   HelpText<"Disable LTO mode (default)">;
-def foffload_lto_EQ : Joined<["-"], "foffload-lto=">,
-  Visibility<[ClangOption]>, Group<f_Group>,
-  HelpText<"Set LTO mode for offload compilation">, Values<"full">;
-def foffload_lto : Flag<["-"], "foffload-lto">,
-  Visibility<[ClangOption]>, Group<f_Group>,
-  Alias<foffload_lto_EQ>, AliasArgs<["full"]>, HelpText<"Enable LTO in 'full' mode for offload compilation">;
-def fno_offload_lto : Flag<["-"], "fno-offload-lto">,
-  Visibility<[ClangOption]>, Group<f_Group>,
-  HelpText<"Disable LTO mode (default) for offload compilation">;
 def flto_partitions_EQ : Joined<["-"], "flto-partitions=">, Group<f_Group>,
   Visibility<[ClangOption, FlangOption]>,
   HelpText<"Number of partitions to use for parallel full LTO codegen, ld.lld only.">;
@@ -3812,12 +3634,6 @@ def fopenmp_force_usm : Flag<["-"], "fopenmp-force-usm">, Group<f_Group>,
   Flags<[NoArgumentUnused]>, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   HelpText<"Force behavior as if the user specified pragma omp requires unified_shared_memory.">,
   MarshallingInfoFlag<LangOpts<"OpenMPForceUSM">>;
-def fopenmp_target_jit : Flag<["-"], "fopenmp-target-jit">, Group<f_Group>,
-  Flags<[NoArgumentUnused]>, Visibility<[ClangOption]>,
-  HelpText<"Emit code that can be JIT compiled for OpenMP offloading. Implies -foffload-lto=full">;
-def fno_openmp_target_jit : Flag<["-"], "fno-openmp-target-jit">, Group<f_Group>,
-  Flags<[NoArgumentUnused, HelpHidden]>,
-  Visibility<[ClangOption]>;
 def fopenmp_target_new_runtime : Flag<["-"], "fopenmp-target-new-runtime">,
   Group<f_Group>, Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
 def fno_openmp_target_new_runtime : Flag<["-"], "fno-openmp-target-new-runtime">,
@@ -6082,9 +5898,6 @@ def print_std_module_manifest_path : Flag<["-", "--"], "print-library-module-man
 def print_targets : Flag<["-", "--"], "print-targets">,
   HelpText<"Print the registered targets">,
   Visibility<[ClangOption]>;
-def print_rocm_search_dirs : Flag<["-", "--"], "print-rocm-search-dirs">,
-  HelpText<"Print the paths used for finding ROCm installation">,
-  Visibility<[ClangOption]>;
 def print_runtime_dir : Flag<["-", "--"], "print-runtime-dir">,
   HelpText<"Print the directory pathname containing Clang's runtime libraries">,
   Visibility<[ClangOption]>;
@@ -6132,12 +5945,6 @@ def fno_rtlib_defaultlib : Flag<["-"], "fno-rtlib-defaultlib">,
                       Visibility<[ClangOption]>,
                       Group<f_Group>,
                       HelpText<"On Windows, do not emit /defaultlib: directives to link compiler-rt libraries">;
-def offload_add_rpath: Flag<["--"], "offload-add-rpath">,
-  Flags<[NoArgumentUnused]>,
-  Alias<frtlib_add_rpath>;
-def no_offload_add_rpath: Flag<["--"], "no-offload-add-rpath">,
-  Flags<[NoArgumentUnused]>,
-  Alias<frtlib_add_rpath>;
 def r : Flag<["-"], "r">, Flags<[LinkerInput, NoArgumentUnused]>,
         Group<Link_Group>;
 def regcall4 : Flag<["-"], "regcall4">, Group<m_Group>,
@@ -7085,28 +6892,8 @@ include "FlangOptions.td"
 let Group = sycl_Group in {
 def fsycl : Flag<["-"], "fsycl">,
   HelpText<"Enable SYCL C++ extensions">;
-def fno_sycl : Flag<["-"], "fno-sycl">,
-  HelpText<"Disable SYCL C++ extensions">;
 def nolibsycl : Flag<["-"], "nolibsycl">,
   HelpText<"Do not link the SYCL runtime library">;
-def fsycl_device_only : Flag<["-"], "fsycl-device-only">,
-  Alias<offload_device_only>, HelpText<"Compile SYCL code for device only">;
-def fsycl_host_only : Flag<["-"], "fsycl-host-only">,
-  Alias<offload_host_only>, HelpText<"Compile SYCL code for host only. Has no "
-  "effect on non-SYCL compilations">;
-def sycl_link : Flag<["--"], "sycl-link">, Flags<[HelpHidden]>,
-  HelpText<"Perform link through clang-sycl-linker via the target "
-  "offloading toolchain.">;
-def fsycl_device_image_split_EQ : Joined<["-"], "fsycl-device-image-split=">,
-  HelpText<"Select the granularity at which SYCL device code is grouped into "
-           "device images: kernel (one device image per kernel) | "
-           "translation_unit (one device image per translation unit) | "
-           "link_unit (one device image per linking unit). "
-           "Default is 'translation_unit'.">,
-  Values<"kernel,translation_unit,link_unit">;
-def fsycl_device_image_split : Flag<["-"], "fsycl-device-image-split">,
-  Alias<fsycl_device_image_split_EQ>, AliasArgs<["translation_unit"]>,
-  HelpText<"Group SYCL device code into device images: one per 'translation_unit'.">;
 } // let Group = sycl_Group
 
 // OS-specific options
@@ -8167,10 +7954,6 @@ let Visibility = [CC1Option] in {
 def fcuda_is_device : Flag<["-"], "fcuda-is-device">,
   HelpText<"Generate code for CUDA device">,
   MarshallingInfoFlag<LangOpts<"CUDAIsDevice">>;
-def fcuda_include_gpubinary : Separate<["-"], "fcuda-include-gpubinary">,
-  Alias<foffload_include_binary>;
-def fcuda_allow_variadic_functions : Flag<["-"], "fcuda-allow-variadic-functions">,
-  HelpText<"Deprecated; Allow variadic functions in CUDA device code.">;
 def fno_cuda_host_device_constexpr : Flag<["-"], "fno-cuda-host-device-constexpr">,
   HelpText<"Don't treat unattributed constexpr functions as __host__ __device__.">,
   MarshallingInfoNegativeFlag<LangOpts<"CUDAHostDeviceConstexpr">>;

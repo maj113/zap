@@ -56,7 +56,6 @@ public:
   enum ActionClass {
     InputClass = 0,
     BindArchClass,
-    OffloadClass,
     PreprocessJobClass,
     PrecompileJobClass,
     CompileJobClass,
@@ -67,35 +66,11 @@ public:
     DsymutilJobClass,
     VerifyDebugInfoJobClass,
     VerifyPCHJobClass,
-    OffloadBundlingJobClass,
-    OffloadPackagerJobClass,
-    LinkerWrapperJobClass,
     StaticLibJobClass,
-    BinaryAnalyzeJobClass,
-    BinaryTranslatorJobClass,
     ObjcopyJobClass,
 
     JobClassFirst = PreprocessJobClass,
     JobClassLast = ObjcopyJobClass
-  };
-
-  // The offloading kind determines if this action is binded to a particular
-  // programming model. Each entry reserves one bit. We also have a special kind
-  // to designate the host offloading tool chain.
-  enum OffloadKind {
-    OFK_None = 0x00,
-
-    // The host offloading tool chain.
-    OFK_Host = 0x01,
-
-    // The device offloading tool chains - one bit for each programming model.
-    OFK_Cuda = 0x02,
-    OFK_OpenMP = 0x04,
-    OFK_HIP = 0x08,
-    OFK_SYCL = 0x10,
-
-    OFK_DeviceFirst = OFK_Cuda,
-    OFK_DeviceLast = OFK_SYCL
   };
 
   static const char *getClassName(ActionClass AC);
@@ -108,31 +83,7 @@ private:
 
   ActionList Inputs;
 
-  /// Flag that is set to true if this action can be collapsed with others
-  /// actions that depend on it. This is true by default and set to false when
-  /// the action is used by two different tool chains, which is enabled by the
-  /// offloading support implementation.
-  bool CanBeCollapsedWithNextDependentAction = true;
-
 protected:
-  ///
-  /// Offload information.
-  ///
-
-  /// The host offloading kind - a combination of kinds encoded in a mask.
-  /// Multiple programming models may be supported simultaneously by the same
-  /// host.
-  unsigned ActiveOffloadKindMask = 0u;
-
-  /// Offloading kind of the device.
-  OffloadKind OffloadingDeviceKind = OFK_None;
-
-  /// The Offloading architecture associated with this action.
-  BoundArch OffloadingArch;
-
-  /// The Offloading toolchain associated with this device action.
-  const ToolChain *OffloadingToolChain = nullptr;
-
   Action(ActionClass Kind, types::ID Type) : Action(Kind, ActionList(), Type) {}
   Action(ActionClass Kind, Action *Input, types::ID Type)
       : Action(Kind, ActionList({Input}), Type) {}
@@ -161,70 +112,6 @@ public:
   input_const_iterator input_end() const { return Inputs.end(); }
   input_const_range inputs() const {
     return input_const_range(input_begin(), input_end());
-  }
-
-  /// Mark this action as not legal to collapse.
-  void setCannotBeCollapsedWithNextDependentAction() {
-    CanBeCollapsedWithNextDependentAction = false;
-  }
-
-  /// Return true if this function can be collapsed with others.
-  bool isCollapsingWithNextDependentActionLegal() const {
-    return CanBeCollapsedWithNextDependentAction;
-  }
-
-  /// Return a string containing the offload kind of the action.
-  std::string getOffloadingKindPrefix() const;
-
-  /// Return a string that can be used as prefix in order to generate unique
-  /// files for each offloading kind. By default, no prefix is used for
-  /// non-device kinds, except if \a CreatePrefixForHost is set.
-  static std::string
-  GetOffloadingFileNamePrefix(OffloadKind Kind,
-                              StringRef NormalizedTriple,
-                              bool CreatePrefixForHost = false);
-
-  /// Return a string containing a offload kind name.
-  static StringRef GetOffloadKindName(OffloadKind Kind);
-
-  /// Set the device offload info of this action and propagate it to its
-  /// dependences.
-  void propagateDeviceOffloadInfo(OffloadKind OKind, BoundArch OArch,
-                                  const ToolChain *OToolChain);
-
-  /// Append the host offload info of this action and propagate it to its
-  /// dependences.
-  void propagateHostOffloadInfo(unsigned OKinds, BoundArch OArch);
-
-  void setHostOffloadInfo(unsigned OKinds, BoundArch OArch) {
-    ActiveOffloadKindMask |= OKinds;
-    OffloadingArch = OArch;
-  }
-
-  /// Set the offload info of this action to be the same as the provided action,
-  /// and propagate it to its dependences.
-  void propagateOffloadInfo(const Action *A);
-
-  unsigned getOffloadingHostActiveKinds() const {
-    return ActiveOffloadKindMask;
-  }
-
-  OffloadKind getOffloadingDeviceKind() const { return OffloadingDeviceKind; }
-  BoundArch getOffloadingArch() const { return OffloadingArch; }
-  const ToolChain *getOffloadingToolChain() const {
-    return OffloadingToolChain;
-  }
-
-  /// Check if this action have any offload kinds. Note that host offload kinds
-  /// are only set if the action is a dependence to a host offload action.
-  bool isHostOffloading(unsigned int OKind) const {
-    return ActiveOffloadKindMask & OKind;
-  }
-  bool isDeviceOffloading(OffloadKind OKind) const {
-    return OffloadingDeviceKind == OKind;
-  }
-  bool isOffloading(OffloadKind OKind) const {
-    return isHostOffloading(OKind) || isDeviceOffloading(OKind);
   }
 };
 
@@ -262,139 +149,6 @@ public:
   static bool classof(const Action *A) {
     return A->getKind() == BindArchClass;
   }
-};
-
-/// An offload action combines host or/and device actions according to the
-/// programming model implementation needs and propagates the offloading kind to
-/// its dependences.
-class OffloadAction final : public Action {
-  LLVM_DECLARE_VIRTUAL_ANCHOR_FUNCTION();
-
-public:
-  /// Type used to communicate device actions. It associates bound architecture,
-  /// toolchain, and offload kind to each action.
-  class DeviceDependences final {
-  public:
-    using ToolChainList = SmallVector<const ToolChain *, 3>;
-    using BoundArchList = SmallVector<BoundArch, 3>;
-    using OffloadKindList = SmallVector<OffloadKind, 3>;
-
-  private:
-    // Lists that keep the information for each dependency. All the lists are
-    // meant to be updated in sync. We are adopting separate lists instead of a
-    // list of structs, because that simplifies forwarding the actions list to
-    // initialize the inputs of the base Action class.
-
-    /// The dependence actions.
-    ActionList DeviceActions;
-
-    /// The offloading toolchains that should be used with the action.
-    ToolChainList DeviceToolChains;
-
-    /// The architectures that should be used with this action.
-    BoundArchList DeviceBoundArchs;
-
-    /// The offload kind of each dependence.
-    OffloadKindList DeviceOffloadKinds;
-
-  public:
-    /// Add an action along with the associated toolchain, bound arch, and
-    /// offload kind.
-    void add(Action &A, const ToolChain &TC, BoundArch BA, OffloadKind OKind);
-
-    /// Add an action along with the associated toolchain, bound arch, and
-    /// offload kinds.
-    void add(Action &A, const ToolChain &TC, BoundArch BA,
-             unsigned OffloadKindMask);
-
-    /// Get each of the individual arrays.
-    const ActionList &getActions() const { return DeviceActions; }
-    const ToolChainList &getToolChains() const { return DeviceToolChains; }
-    const BoundArchList &getBoundArchs() const { return DeviceBoundArchs; }
-    const OffloadKindList &getOffloadKinds() const {
-      return DeviceOffloadKinds;
-    }
-  };
-
-  /// Type used to communicate host actions. It associates bound architecture,
-  /// toolchain, and offload kinds to the host action.
-  class HostDependence final {
-    /// The dependence action.
-    Action &HostAction;
-
-    /// The offloading toolchain that should be used with the action.
-    const ToolChain &HostToolChain;
-
-    /// The architectures that should be used with this action.
-    BoundArch HostBoundArch;
-
-    /// The offload kind of each dependence.
-    unsigned HostOffloadKinds = 0u;
-
-  public:
-    HostDependence(Action &A, const ToolChain &TC, BoundArch BA,
-                   const unsigned OffloadKinds)
-        : HostAction(A), HostToolChain(TC), HostBoundArch(BA),
-          HostOffloadKinds(OffloadKinds) {}
-
-    /// Constructor version that obtains the offload kinds from the device
-    /// dependencies.
-    HostDependence(Action &A, const ToolChain &TC, BoundArch BoundArch,
-                   const DeviceDependences &DDeps);
-    Action *getAction() const { return &HostAction; }
-    const ToolChain *getToolChain() const { return &HostToolChain; }
-    BoundArch getBoundArch() const { return HostBoundArch; }
-    unsigned getOffloadKinds() const { return HostOffloadKinds; }
-  };
-
-  using OffloadActionWorkTy =
-      llvm::function_ref<void(Action *, const ToolChain *, BoundArch)>;
-
-private:
-  /// The host offloading toolchain that should be used with the action.
-  const ToolChain *HostTC = nullptr;
-
-  /// The tool chains associated with the list of actions.
-  DeviceDependences::ToolChainList DevToolChains;
-
-public:
-  OffloadAction(const HostDependence &HDep);
-  OffloadAction(const DeviceDependences &DDeps, types::ID Ty);
-  OffloadAction(const HostDependence &HDep, const DeviceDependences &DDeps);
-
-  /// Execute the work specified in \a Work on the host dependence.
-  void doOnHostDependence(const OffloadActionWorkTy &Work) const;
-
-  /// Execute the work specified in \a Work on each device dependence.
-  void doOnEachDeviceDependence(const OffloadActionWorkTy &Work) const;
-
-  /// Execute the work specified in \a Work on each dependence.
-  void doOnEachDependence(const OffloadActionWorkTy &Work) const;
-
-  /// Execute the work specified in \a Work on each host or device dependence if
-  /// \a IsHostDependenceto is true or false, respectively.
-  void doOnEachDependence(bool IsHostDependence,
-                          const OffloadActionWorkTy &Work) const;
-
-  /// Return true if the action has a host dependence.
-  bool hasHostDependence() const;
-
-  /// Return the host dependence of this action. This function is only expected
-  /// to be called if the host dependence exists.
-  Action *getHostDependence() const;
-
-  /// Return true if the action has a single device dependence. If \a
-  /// DoNotConsiderHostActions is set, ignore the host dependence, if any, while
-  /// accounting for the number of dependences.
-  bool hasSingleDeviceDependence(bool DoNotConsiderHostActions = false) const;
-
-  /// Return the single device dependence of this action. This function is only
-  /// expected to be called if a single device dependence exists. If \a
-  /// DoNotConsiderHostActions is set, a host dependence is allowed.
-  Action *
-  getSingleDeviceDependence(bool DoNotConsiderHostActions = false) const;
-
-  static bool classof(const Action *A) { return A->getKind() == OffloadClass; }
 };
 
 class JobAction : public Action {
@@ -536,40 +290,6 @@ public:
   }
 };
 
-class OffloadBundlingJobAction : public JobAction {
-  void anchor() override;
-
-public:
-  // Offloading bundling doesn't change the type of output.
-  OffloadBundlingJobAction(ActionList &Inputs);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == OffloadBundlingJobClass;
-  }
-};
-
-class OffloadPackagerJobAction : public JobAction {
-  void anchor() override;
-
-public:
-  OffloadPackagerJobAction(ActionList &Inputs, types::ID Type);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == OffloadPackagerJobClass;
-  }
-};
-
-class LinkerWrapperJobAction : public JobAction {
-  void anchor() override;
-
-public:
-  LinkerWrapperJobAction(ActionList &Inputs, types::ID Type);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == LinkerWrapperJobClass;
-  }
-};
-
 class StaticLibJobAction : public JobAction {
   void anchor() override;
 
@@ -578,28 +298,6 @@ public:
 
   static bool classof(const Action *A) {
     return A->getKind() == StaticLibJobClass;
-  }
-};
-
-class BinaryAnalyzeJobAction : public JobAction {
-  void anchor() override;
-
-public:
-  BinaryAnalyzeJobAction(Action *Input, types::ID Type);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == BinaryAnalyzeJobClass;
-  }
-};
-
-class BinaryTranslatorJobAction : public JobAction {
-  void anchor() override;
-
-public:
-  BinaryTranslatorJobAction(Action *Input, types::ID Type);
-
-  static bool classof(const Action *A) {
-    return A->getKind() == BinaryTranslatorJobClass;
   }
 };
 

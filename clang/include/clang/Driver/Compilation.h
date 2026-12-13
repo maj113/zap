@@ -50,17 +50,6 @@ class Compilation {
   /// The default tool chain.
   const ToolChain &DefaultToolChain;
 
-  /// A mask of all the programming models the host has to support in the
-  /// current compilation.
-  unsigned ActiveOffloadMask = 0;
-
-  /// Array with the toolchains of offloading host and devices in the order they
-  /// were requested by the user. We are preserving that order in case the code
-  /// generation needs to derive a programming-model-specific semantic out of
-  /// it.
-  std::multimap<Action::OffloadKind, const ToolChain *>
-      OrderedOffloadingToolchains;
-
   /// The original (untranslated) input argument list.
   llvm::opt::InputArgList *Args;
 
@@ -79,20 +68,18 @@ class Compilation {
   /// The root list of jobs.
   JobList Jobs;
 
-  /// Cache of translated arguments for a particular tool chain, bound
-  /// architecture, and device offload kind.
+  /// Cache of translated arguments for a particular tool chain and bound
+  /// architecture.
   struct TCArgsKey final {
     const ToolChain *TC = nullptr;
     BoundArch BoundArchitecture;
-    Action::OffloadKind DeviceOffloadKind = Action::OFK_None;
 
-    TCArgsKey(const ToolChain *TC, BoundArch BA,
-              Action::OffloadKind DeviceOffloadKind)
-        : TC(TC), BoundArchitecture(BA), DeviceOffloadKind(DeviceOffloadKind) {}
+    TCArgsKey(const ToolChain *TC, BoundArch BA)
+        : TC(TC), BoundArchitecture(BA) {}
 
     bool operator<(const TCArgsKey &K) const {
-      return std::tie(TC, BoundArchitecture, DeviceOffloadKind) <
-             std::tie(K.TC, K.BoundArchitecture, K.DeviceOffloadKind);
+      return std::tie(TC, BoundArchitecture) <
+             std::tie(K.TC, K.BoundArchitecture);
     }
   };
   std::map<TCArgsKey, llvm::opt::DerivedArgList *> TCArgs;
@@ -137,60 +124,6 @@ public:
   const Driver &getDriver() const { return TheDriver; }
 
   const ToolChain &getDefaultToolChain() const { return DefaultToolChain; }
-
-  unsigned isOffloadingHostKind(Action::OffloadKind Kind) const {
-    return ActiveOffloadMask & Kind;
-  }
-
-  unsigned getActiveOffloadKinds() const { return ActiveOffloadMask; }
-
-  /// Iterator that visits device toolchains of a given kind.
-  using const_offload_toolchains_iterator =
-      const std::multimap<Action::OffloadKind,
-                          const ToolChain *>::const_iterator;
-  using const_offload_toolchains_range =
-      std::pair<const_offload_toolchains_iterator,
-                const_offload_toolchains_iterator>;
-
-  template <Action::OffloadKind Kind>
-  const_offload_toolchains_range getOffloadToolChains() const {
-    return OrderedOffloadingToolchains.equal_range(Kind);
-  }
-
-  const_offload_toolchains_range
-  getOffloadToolChains(Action::OffloadKind Kind) const {
-    return OrderedOffloadingToolchains.equal_range(Kind);
-  }
-
-  /// Return true if an offloading tool chain of a given kind exists.
-  template <Action::OffloadKind Kind> bool hasOffloadToolChain() const {
-    return OrderedOffloadingToolchains.find(Kind) !=
-           OrderedOffloadingToolchains.end();
-  }
-
-  /// Return an offload toolchain of the provided kind. Only one is expected to
-  /// exist.
-  template <Action::OffloadKind Kind>
-  const ToolChain *getSingleOffloadToolChain() const {
-    auto TCs = getOffloadToolChains<Kind>();
-
-    assert(TCs.first != TCs.second &&
-           "No tool chains of the selected kind exist!");
-    assert(std::next(TCs.first) == TCs.second &&
-           "More than one tool chain of the this kind exist.");
-    return TCs.first->second;
-  }
-
-  void addOffloadDeviceToolChain(const ToolChain *DeviceToolChain,
-                                 Action::OffloadKind OffloadKind) {
-    assert(OffloadKind != Action::OFK_Host && OffloadKind != Action::OFK_None &&
-           "This is not a device tool chain!");
-
-    // Update the host offload kind to also contain this kind.
-    ActiveOffloadMask |= OffloadKind;
-    OrderedOffloadingToolchains.insert(
-        std::make_pair(OffloadKind, DeviceToolChain));
-  }
 
   const llvm::opt::InputArgList &getInputArgs() const { return *Args; }
 
@@ -243,15 +176,10 @@ public:
 
   /// getArgsForToolChain - Return the derived argument list for the
   /// tool chain \p TC (or the default tool chain, if TC is not specified).
-  /// If a device offloading kind is specified, a translation specific for that
-  /// kind is performed, if any.
   ///
   /// \param BA - The bound architecture.
-  /// \param DeviceOffloadKind - The offload device kind that should be used in
-  /// the translation, if any.
-  const llvm::opt::DerivedArgList &
-  getArgsForToolChain(const ToolChain *TC, BoundArch BA,
-                      Action::OffloadKind DeviceOffloadKind);
+  const llvm::opt::DerivedArgList &getArgsForToolChain(const ToolChain *TC,
+                                                       BoundArch BA);
 
   /// addTempFile - Add a file to remove on exit, and returns its
   /// argument.
