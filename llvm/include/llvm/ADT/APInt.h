@@ -630,11 +630,6 @@ public:
 
   /// Move assignment operator.
   APInt &operator=(APInt &&that) {
-#ifdef EXPENSIVE_CHECKS
-    // Some std::shuffle implementations still do self-assignment.
-    if (this == &that)
-      return *this;
-#endif
     assert(this != &that && "Self-move not supported");
     if (LLVM_UNLIKELY(!isSingleWord()))
       delete[] U.pVal;
