@@ -68,7 +68,6 @@
 #include "clang/Serialization/ASTReader.h"
 #include "clang/Serialization/ASTRecordWriter.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
-#include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "clang/Serialization/SerializationDiagnostic.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
@@ -866,7 +865,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(MODULE_NAME);
   RECORD(MODULE_DIRECTORY);
   RECORD(MODULE_MAP_FILE);
-  RECORD(MODULE_DIRECTORY_DEPENDENCIES);
   RECORD(IMPORT);
   RECORD(ORIGINAL_FILE);
   RECORD(ORIGINAL_FILE_ID);
@@ -1504,17 +1502,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
     }
 
     Stream.EmitRecord(MODULE_MAP_FILE, Record);
-  }
-
-  if (WritingModule && !WritingModule->getDirectoryDependencies().empty()) {
-    Record.clear();
-    // Sort so that dependencies are reported in a stable order.
-    SmallVector<StringRef> Dirs(WritingModule->getDirectoryDependencies());
-    llvm::sort(Dirs);
-    Record.push_back(Dirs.size());
-    for (StringRef Dir : Dirs)
-      AddPath(Dir, Record);
-    Stream.EmitRecord(MODULE_DIRECTORY_DEPENDENCIES, Record);
   }
 
   // Imports
@@ -5130,11 +5117,11 @@ void ASTWriter::SetSelectorOffset(Selector Sel, uint32_t Offset) {
 }
 
 ASTWriter::ASTWriter(llvm::BitstreamWriter &Stream,
-                     SmallVectorImpl<char> &Buffer, ModuleCache &ModCache,
+                     SmallVectorImpl<char> &Buffer,
                      const CodeGenOptions &CodeGenOpts,
                      bool IncludeTimestamps, bool BuildingImplicitModule,
                      bool GeneratingReducedBMI)
-    : Stream(Stream), Buffer(Buffer), ModCache(ModCache),
+    : Stream(Stream), Buffer(Buffer),
       CodeGenOpts(CodeGenOpts), IncludeTimestamps(IncludeTimestamps),
       BuildingImplicitModule(BuildingImplicitModule),
       GeneratingReducedBMI(GeneratingReducedBMI) {}

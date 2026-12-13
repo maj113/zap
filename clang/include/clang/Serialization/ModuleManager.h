@@ -36,7 +36,7 @@ namespace clang {
 class FileEntry;
 class FileManager;
 class HeaderSearch;
-class ModuleCache;
+class InMemoryModuleCache;
 class PCHContainerReader;
 
 namespace serialization {
@@ -120,7 +120,7 @@ class ModuleManager {
   FileManager &FileMgr;
 
   /// Cache of PCM files.
-  ModuleCache &ModCache;
+  InMemoryModuleCache &ModCache;
 
   /// Knows how to unwrap module containers.
   const PCHContainerReader &PCHContainerRdr;
@@ -175,7 +175,7 @@ public:
       SmallVectorImpl<std::unique_ptr<ModuleFile>>::reverse_iterator>;
   using ModuleOffset = std::pair<uint32_t, StringRef>;
 
-  ModuleManager(FileManager &FileMgr, ModuleCache &ModCache,
+  ModuleManager(FileManager &FileMgr, InMemoryModuleCache &ModCache,
                 const PCHContainerReader &PCHContainerRdr,
                 const HeaderSearch &HeaderSearchInfo);
 
@@ -283,12 +283,10 @@ public:
   void visit(llvm::function_ref<bool(ModuleFile &M)> Visitor);
 
   /// Creates the deduplication key for use in \c ModuleManager.
-  /// Returns an empty optional if:
-  /// * the module cache does not exist for an implicit module name,
-  /// * the module file does not exist for an explicit module name.
+  /// Returns an empty optional if the module file does not exist.
   std::optional<ModuleFileKey> makeKey(const ModuleFileName &Name) const;
 
-  ModuleCache &getModuleCache() const { return ModCache; }
+  InMemoryModuleCache &getModuleCache() const { return ModCache; }
 };
 
 } // namespace serialization
