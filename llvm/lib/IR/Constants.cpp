@@ -981,8 +981,30 @@ threadConstants(LLVMContextImpl *C) {
 
 // Get a ConstantInt from an APInt.
 ConstantInt *ConstantInt::get(LLVMContext &Context, const APInt &V) {
-  // get an existing value or the insertion position
   LLVMContextImpl *pImpl = Context.pImpl;
+  // Small values of the common widths come from a table, which only
+  // concurrent phases (when the per-thread caches serve) leave unread.
+  ConstantInt **SmallSlot = nullptr;
+  int WidthIdx;
+  switch (V.getBitWidth()) {
+  case 1: WidthIdx = 0; break;
+  case 8: WidthIdx = 1; break;
+  case 16: WidthIdx = 2; break;
+  case 32: WidthIdx = 3; break;
+  case 64: WidthIdx = 4; break;
+  default: WidthIdx = -1; break;
+  }
+  if (WidthIdx >= 0) {
+    int64_t Val = WidthIdx == 0 ? int64_t(V.getZExtValue()) : V.getSExtValue();
+    if (Val >= LLVMContextImpl::SmallIntMin &&
+        Val <= LLVMContextImpl::SmallIntMax) {
+      SmallSlot = &pImpl->SmallIntConstants[WidthIdx]
+                                           [Val - LLVMContextImpl::SmallIntMin];
+      if (!pImpl->Concurrency.Concurrent && *SmallSlot)
+        return *SmallSlot;
+    }
+  }
+
   LLVMContextImpl::ThreadConstantCache *TC = nullptr;
   if (pImpl->Concurrency.Concurrent) {
     TC = &threadConstants(pImpl);
@@ -1002,6 +1024,8 @@ ConstantInt *ConstantInt::get(LLVMContext &Context, const APInt &V) {
   assert(Slot->getType() == IntegerType::get(Context, V.getBitWidth()));
   if (TC)
     TC->Ints[V] = Slot.get();
+  if (SmallSlot)
+    *SmallSlot = Slot.get();
   return Slot.get();
 }
 

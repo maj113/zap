@@ -102,12 +102,21 @@ inline AnalysisManager<IRUnitT, ExtraArgTs...>::AnalysisManager() = default;
 
 template <typename IRUnitT, typename... ExtraArgTs>
 inline AnalysisManager<IRUnitT, ExtraArgTs...>::AnalysisManager(
-    AnalysisManager &&) = default;
+    AnalysisManager &&Other)
+    : AnalysisPasses(std::move(Other.AnalysisPasses)),
+      AnalysisResultLists(std::move(Other.AnalysisResultLists)) {
+  Other.forgetLastUnit();
+}
 
 template <typename IRUnitT, typename... ExtraArgTs>
 inline AnalysisManager<IRUnitT, ExtraArgTs...> &
-AnalysisManager<IRUnitT, ExtraArgTs...>::operator=(AnalysisManager &&) =
-    default;
+AnalysisManager<IRUnitT, ExtraArgTs...>::operator=(AnalysisManager &&Other) {
+  AnalysisPasses = std::move(Other.AnalysisPasses);
+  AnalysisResultLists = std::move(Other.AnalysisResultLists);
+  forgetLastUnit();
+  Other.forgetLastUnit();
+  return *this;
+}
 
 template <typename IRUnitT, typename... ExtraArgTs>
 inline void
@@ -119,11 +128,9 @@ AnalysisManager<IRUnitT, ExtraArgTs...>::clear(IRUnitT &IR,
   auto ResultsListI = AnalysisResultLists.find(&IR);
   if (ResultsListI == AnalysisResultLists.end())
     return;
-  // Delete the map entries that point to the results in the list.
-  for (auto &IDAndResult : ResultsListI->second)
-    AnalysisResults.erase({IDAndResult.first, &IR});
 
-  // And actually destroy and erase the results associated with this IR.
+  // Destroy and erase the results associated with this IR.
+  forgetLastUnit();
   AnalysisResultLists.erase(ResultsListI);
 }
 
@@ -131,38 +138,31 @@ template <typename IRUnitT, typename... ExtraArgTs>
 inline typename AnalysisManager<IRUnitT, ExtraArgTs...>::ResultConceptT &
 AnalysisManager<IRUnitT, ExtraArgTs...>::getResultImpl(
     AnalysisKey *ID, IRUnitT &IR, ExtraArgTs... ExtraArgs) {
-  auto [RI, Inserted] =
-      AnalysisResults.try_emplace(std::make_pair(ID, &IR), nullptr);
+  if (ResultConceptT *Cached = getCachedResultImpl(ID, IR))
+    return *Cached;
 
-  // If we don't have a cached result for this function, look up the pass and
-  // run it to produce a result, which we then add to the cache.
-  if (Inserted) {
-    auto &P = this->lookUpPass(ID);
+  // We don't have a cached result for this unit: look up the pass and run it
+  // to produce a result, which we then add to the cache.
+  auto &P = this->lookUpPass(ID);
 
-    PassInstrumentation PI;
-    if (ID != PassInstrumentationAnalysis::ID()) {
-      PI = getResult<PassInstrumentationAnalysis>(IR, ExtraArgs...);
-      PI.runBeforeAnalysis(P, IR);
-    }
-
-    // Run the analysis first: running it can recursively cache another
-    // result and rehash the map.
-    auto Result = P.run(IR, *this, std::forward<ExtraArgTs>(ExtraArgs)...);
-    ResultConceptT *ResultPtr = Result.get();
-    AnalysisResultListT &ResultList = AnalysisResultLists[&IR];
-    ResultList.emplace_back(ID, std::move(Result));
-
-    PI.runAfterAnalysis(P, IR);
-
-    // P.run may have inserted elements into AnalysisResults and invalidated
-    // RI.
-    RI = AnalysisResults.find({ID, &IR});
-    assert(RI != AnalysisResults.end() && "we just inserted it!");
-
-    RI->second = ResultPtr;
+  PassInstrumentation PI;
+  if (ID != PassInstrumentationAnalysis::ID()) {
+    PI = getResult<PassInstrumentationAnalysis>(IR, ExtraArgs...);
+    PI.runBeforeAnalysis(P, IR);
   }
 
-  return *RI->second;
+  // Run the analysis first: running it can recursively cache other results
+  // and move the result lists.
+  auto Result = P.run(IR, *this, std::forward<ExtraArgTs>(ExtraArgs)...);
+  ResultConceptT *ResultPtr = Result.get();
+  auto [ListI, NewUnit] = AnalysisResultLists.try_emplace(&IR);
+  if (NewUnit)
+    forgetLastUnit();
+  ListI->second.emplace_back(ID, std::move(Result));
+
+  PI.runAfterAnalysis(P, IR);
+
+  return *ResultPtr;
 }
 
 template <typename IRUnitT, typename... ExtraArgTs>
@@ -175,7 +175,7 @@ inline void AnalysisManager<IRUnitT, ExtraArgTs...>::invalidate(
   // Track whether each analysis's result is invalidated in
   // IsResultInvalidated.
   SmallDenseMap<AnalysisKey *, bool, 32> IsResultInvalidated;
-  Invalidator Inv(IsResultInvalidated, AnalysisResults);
+  Invalidator Inv(IsResultInvalidated, *this);
   auto ResultsListI = AnalysisResultLists.find(&IR);
   if (ResultsListI == AnalysisResultLists.end())
     return;
@@ -223,14 +223,14 @@ inline void AnalysisManager<IRUnitT, ExtraArgTs...>::invalidate(
 
       if (auto *PI = getCachedResult<PassInstrumentationAnalysis>(IR))
         PI->runAnalysisInvalidated(this->lookUpPass(ID), IR);
-
-      AnalysisResults.erase({ID, &IR});
     }
     ResultsList.resize(WriteIdx);
   }
 
-  if (ResultsList.empty())
+  if (ResultsList.empty()) {
+    forgetLastUnit();
     AnalysisResultLists.erase(&IR);
+  }
 }
 } // end namespace llvm
 
