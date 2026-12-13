@@ -19,6 +19,7 @@
 #define LLVM_CLANG_AST_FORMATSTRING_H
 
 #include "clang/AST/CanonicalType.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 #include <optional>
 
@@ -381,7 +382,7 @@ public:
 
   QualType getRepresentativeType(ASTContext &C) const;
 
-  std::string getRepresentativeTypeName(ASTContext &C) const;
+  SmallString<64> getRepresentativeTypeName(ASTContext &C) const;
 };
 
 class OptionalAmount {

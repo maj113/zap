@@ -850,13 +850,13 @@ QualType ArgType::getRepresentativeType(ASTContext &C) const {
   return Res;
 }
 
-std::string ArgType::getRepresentativeTypeName(ASTContext &C) const {
-  std::string S;
+SmallString<64> ArgType::getRepresentativeTypeName(ASTContext &C) const {
+  SmallString<64> S;
   if (K != UnsupportedTy)
-    llvm::raw_string_ostream(S)
+    llvm::raw_svector_ostream(S)
         << getRepresentativeType(C).stream(C.getPrintingPolicy());
 
-  std::string Alias;
+  SmallString<32> Alias;
   if (Name) {
     // Use a specific name for this type, e.g. "size_t".
     Alias = Name;
@@ -880,27 +880,28 @@ std::string ArgType::getRepresentativeTypeName(ASTContext &C) const {
     case TypeKind::PtrdiffT:
       break;
     }
-    if (Prefix) {
-      Alias = Prefix;
-      Alias += std::to_string(BitWidth);
-      Alias += "_t";
-    }
+    if (Prefix)
+      llvm::raw_svector_ostream(Alias) << Prefix << BitWidth << "_t";
   }
   if (!Alias.empty()) {
     if (Ptr) {
       // If ArgType is actually a pointer to T, append an asterisk.
-      Alias += (Alias[Alias.size() - 1] == '*') ? "*" : " *";
+      Alias += (Alias.back() == '*') ? "*" : " *";
     }
     // If Alias is the same as the underlying type, e.g. wchar_t, then drop it.
-    if (S == Alias)
+    if (S.str() == Alias.str())
       Alias.clear();
   }
 
+  SmallString<64> Result;
+  llvm::raw_svector_ostream OS(Result);
   if (Alias.empty())
-    return std::string("'") + S + "'";
-
-  return std::string("'") + Alias + "'" +
-         (K == UnsupportedTy ? "" : " (aka '" + S + "')");
+    OS << '\'' << S << '\'';
+  else if (K == UnsupportedTy)
+    OS << '\'' << Alias << '\'';
+  else
+    OS << '\'' << Alias << "' (aka '" << S << "')";
+  return Result;
 }
 
 //===----------------------------------------------------------------------===//
