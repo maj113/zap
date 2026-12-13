@@ -27,20 +27,9 @@ namespace clang::CodeGenUtils {
 struct EHPersonality {
   const char *PersonalityFn = nullptr;
 
-  // If this is non-null, this personality requires a non-standard
-  // function for rethrowing an exception after a catchall cleanup.
-  // This function must have prototype void(void*).
-  const char *CatchallRethrowFn = nullptr;
-
   static const EHPersonality GNU_C;
   static const EHPersonality GNU_C_SJLJ;
   static const EHPersonality GNU_C_SEH;
-  static const EHPersonality GNU_ObjC;
-  static const EHPersonality GNU_ObjC_SJLJ;
-  static const EHPersonality GNU_ObjC_SEH;
-  static const EHPersonality GNUstep_ObjC;
-  static const EHPersonality GNU_ObjCXX;
-  static const EHPersonality NeXT_ObjC;
   static const EHPersonality GNU_CPlusPlus;
   static const EHPersonality GNU_CPlusPlus_SJLJ;
   static const EHPersonality GNU_CPlusPlus_SEH;
@@ -69,11 +58,6 @@ const EHPersonality &getEHPersonality(const TargetInfo &Target,
                                       const LangOptions &LangOpts,
                                       const CodeGenOptions &CGOpts,
                                       const FunctionDecl *FD);
-
-/// Selects the personality function that plain C++ would use.  ObjC++ consults
-/// this to decide whether it can fall back on the C++ personality.
-const EHPersonality &getCXXEHPersonality(const TargetInfo &Target,
-                                         const CodeGenOptions &CGOpts);
 
 } // namespace clang::CodeGenUtils
 

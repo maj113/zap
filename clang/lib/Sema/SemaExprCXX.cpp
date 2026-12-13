@@ -2190,14 +2190,6 @@ ExprResult Sema::BuildCXXNew(SourceRange Range, bool UseGlobal,
   if (ArraySize && !checkArrayElementAlignment(AllocType, TypeRange.getBegin()))
     return ExprError();
 
-  // In ARC, infer 'retaining' for the allocated
-  if (getLangOpts().ObjCAutoRefCount &&
-      AllocType.getObjCLifetime() == Qualifiers::OCL_None &&
-      AllocType->isObjCLifetimeType()) {
-    AllocType = Context.getLifetimeQualifiedType(AllocType,
-                                    AllocType->getObjCARCImplicitLifetime());
-  }
-
   QualType ResultType = Context.getPointerType(AllocType);
 
   if (ArraySize && *ArraySize &&
@@ -2604,16 +2596,6 @@ bool Sema::CheckAllocatedType(QualType AllocType, SourceLocation Loc,
     return Diag(Loc, diag::err_address_space_qualified_new)
            << AllocType.getUnqualifiedType()
            << Qualifiers::getAddrSpaceAsString(AllocType.getAddressSpace());
-
-  else if (getLangOpts().ObjCAutoRefCount) {
-    if (const ArrayType *AT = Context.getAsArrayType(AllocType)) {
-      QualType BaseAllocType = Context.getBaseElementType(AT);
-      if (BaseAllocType.getObjCLifetime() == Qualifiers::OCL_None &&
-          BaseAllocType->isObjCLifetimeType())
-        return Diag(Loc, diag::err_arc_new_array_without_ownership)
-          << BaseAllocType;
-    }
-  }
 
   return false;
 }
@@ -6429,101 +6411,6 @@ ExprResult Sema::MaybeBindToTemporary(Expr *E) {
   // If the result is a glvalue, we shouldn't bind it.
   if (E->isGLValue())
     return E;
-
-  // In ARC, calls that return a retainable type can return retained,
-  // in which case we have to insert a consuming cast.
-  if (getLangOpts().ObjCAutoRefCount &&
-      E->getType()->isObjCRetainableType()) {
-
-    bool ReturnsRetained;
-
-    // For actual calls, we compute this by examining the type of the
-    // called value.
-    if (CallExpr *Call = dyn_cast<CallExpr>(E)) {
-      Expr *Callee = Call->getCallee()->IgnoreParens();
-      QualType T = Callee->getType();
-
-      if (T == Context.BoundMemberTy) {
-        // Handle pointer-to-members.
-        if (BinaryOperator *BinOp = dyn_cast<BinaryOperator>(Callee))
-          T = BinOp->getRHS()->getType();
-        else if (MemberExpr *Mem = dyn_cast<MemberExpr>(Callee))
-          T = Mem->getMemberDecl()->getType();
-      }
-
-      if (const PointerType *Ptr = T->getAs<PointerType>())
-        T = Ptr->getPointeeType();
-      else if (const BlockPointerType *Ptr = T->getAs<BlockPointerType>())
-        T = Ptr->getPointeeType();
-      else if (const MemberPointerType *MemPtr = T->getAs<MemberPointerType>())
-        T = MemPtr->getPointeeType();
-
-      auto *FTy = T->castAs<FunctionType>();
-      ReturnsRetained = FTy->getExtInfo().getProducesResult();
-
-    // ActOnStmtExpr arranges things so that StmtExprs of retainable
-    // type always produce a +1 object.
-    } else if (isa<StmtExpr>(E)) {
-      ReturnsRetained = true;
-
-    // We hit this case with the lambda conversion-to-block optimization;
-    // we don't want any extra casts here.
-    } else if (isa<CastExpr>(E) &&
-               isa<BlockExpr>(cast<CastExpr>(E)->getSubExpr())) {
-      return E;
-
-    // For message sends and property references, we try to find an
-    // actual method.  FIXME: we should infer retention by selector in
-    // cases where we don't have an actual method.
-    } else {
-      ObjCMethodDecl *D = nullptr;
-      if (ObjCMessageExpr *Send = dyn_cast<ObjCMessageExpr>(E)) {
-        D = Send->getMethodDecl();
-      } else if (auto *OL = dyn_cast<ObjCObjectLiteral>(E);
-                 OL && OL->isGlobalAllocation()) {
-        return E;
-      } else if (ObjCBoxedExpr *BoxedExpr = dyn_cast<ObjCBoxedExpr>(E)) {
-        D = BoxedExpr->getBoxingMethod();
-      } else if (ObjCArrayLiteral *ArrayLit = dyn_cast<ObjCArrayLiteral>(E)) {
-        // Don't do reclaims if we're using the zero-element array
-        // constant.
-        if (ArrayLit->getNumElements() == 0 &&
-            Context.getLangOpts().ObjCRuntime.hasEmptyCollections())
-          return E;
-
-        D = ArrayLit->getArrayWithObjectsMethod();
-      } else if (ObjCDictionaryLiteral *DictLit =
-                     dyn_cast<ObjCDictionaryLiteral>(E)) {
-        // Don't do reclaims if we're using the zero-element dictionary
-        // constant.
-        if (DictLit->getNumElements() == 0 &&
-            Context.getLangOpts().ObjCRuntime.hasEmptyCollections())
-          return E;
-
-        D = DictLit->getDictWithObjectsMethod();
-      }
-
-      ReturnsRetained = (D && D->hasAttr<NSReturnsRetainedAttr>());
-
-      // Don't do reclaims on performSelector calls; despite their
-      // return type, the invoked method doesn't necessarily actually
-      // return an object.
-      if (!ReturnsRetained &&
-          D && D->getMethodFamily() == OMF_performSelector)
-        return E;
-    }
-
-    // Don't reclaim an object of Class type.
-    if (!ReturnsRetained && E->getType()->isObjCARCImplicitlyUnretainedType())
-      return E;
-
-    Cleanup.setExprNeedsCleanups(true);
-
-    CastKind ck = (ReturnsRetained ? CK_ARCConsumeObject
-                                   : CK_ARCReclaimReturnedObject);
-    return ImplicitCastExpr::Create(Context, E->getType(), ck, E, nullptr,
-                                    VK_PRValue, FPOptionsOverride());
-  }
 
   if (E->getType().isDestructedType() == QualType::DK_nontrivial_c_struct)
     Cleanup.setExprNeedsCleanups(true);

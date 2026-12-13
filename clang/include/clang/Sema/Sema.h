@@ -2471,8 +2471,6 @@ public:
   static FormatStringType GetFormatStringType(const FormatAttr *Format);
   static FormatStringType GetFormatStringType(const FormatMatchesAttr *Format);
 
-  bool FormatStringHasSArg(const StringLiteral *FExpr);
-
   /// Check for comparisons of floating-point values using == and !=. Issue a
   /// warning if the comparison is not likely to do what the programmer
   /// intended.
@@ -8062,7 +8060,6 @@ public:
       ImplicitlyRetainedSelfLocs;
 
   /// Do an explicit extend of the given block pointer if we're in ARC.
-  void maybeExtendBlockObject(ExprResult &E);
 
   std::vector<std::pair<QualType, unsigned>> ExcessPrecisionNotSatisfied;
   SourceLocation LocationOfExcessPrecisionNotSatisfied;
@@ -9895,11 +9892,6 @@ public:
                            bool InOverloadResolution, QualType &ConvertedType,
                            bool &IncompatibleObjC);
 
-  /// isObjCPointerConversion - Determines whether this is an
-  /// Objective-C pointer conversion. Subroutine of IsPointerConversion,
-  /// with the same arguments and return values.
-  bool isObjCPointerConversion(QualType FromType, QualType ToType,
-                               QualType &ConvertedType, bool &IncompatibleObjC);
   bool IsBlockPointerConversion(QualType FromType, QualType ToType,
                                 QualType &ConvertedType);
 
@@ -10692,7 +10684,6 @@ public:
 
   StmtResult ActOnDeclStmt(DeclGroupPtrTy Decl, SourceLocation StartLoc,
                            SourceLocation EndLoc);
-  void ActOnForEachDeclStmt(DeclGroupPtrTy Decl);
 
   /// DiagnoseUnusedExprResult - If the statement passed in is an expression
   /// whose result is unused, warn.
@@ -10765,12 +10756,6 @@ public:
                           Stmt *First, ConditionResult Second,
                           FullExprArg Third, SourceLocation RParenLoc,
                           Stmt *Body);
-
-  /// In an Objective C collection iteration statement:
-  ///   for (x in y)
-  /// x can be an arbitrary l-value expression.  Bind it up as a
-  /// full-expression.
-  StmtResult ActOnForEachLValueExpr(Expr *E);
 
   enum BuildForRangeKind {
     /// Initial building of a for-range statement.

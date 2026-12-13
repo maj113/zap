@@ -285,15 +285,12 @@ public:
   /// another type.
   static InitializedEntity
   InitializeParameter(ASTContext &Context, ParmVarDecl *Parm, QualType Type) {
-    bool Consumed = (Context.getLangOpts().ObjCAutoRefCount &&
-                     Parm->hasAttr<NSConsumedAttr>());
-
     InitializedEntity Entity;
     Entity.Kind = EK_Parameter;
     Entity.Type =
       Context.getVariableArrayDecayedType(Type.getUnqualifiedType());
     Entity.Parent = nullptr;
-    Entity.Parameter = {Parm, Consumed};
+    Entity.Parameter = {Parm, false};
     return Entity;
   }
 

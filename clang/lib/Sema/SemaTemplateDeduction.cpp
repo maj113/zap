@@ -1768,13 +1768,6 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
       return TemplateDeductionResult::Underqualified;
     }
 
-    // Objective-C ARC:
-    //   If template deduction would produce an argument type with lifetime type
-    //   but no lifetime qualifier, the __strong lifetime qualifier is inferred.
-    if (S.getLangOpts().ObjCAutoRefCount && DeducedType->isObjCLifetimeType() &&
-        !DeducedQs.hasObjCLifetime())
-      DeducedQs.setObjCLifetime(Qualifiers::OCL_Strong);
-
     DeducedType =
         S.Context.getQualifiedType(DeducedType.getUnqualifiedType(), DeducedQs);
 
@@ -3799,14 +3792,6 @@ CheckOriginalCallArgDeduction(Sema &S, TemplateDeductionInfo &Info,
     // been given strong or (when dealing with a const reference)
     // unsafe_unretained lifetime. If so, update the original
     // qualifiers to include this lifetime.
-    if (S.getLangOpts().ObjCAutoRefCount &&
-        ((DeducedAQuals.getObjCLifetime() == Qualifiers::OCL_Strong &&
-          AQuals.getObjCLifetime() == Qualifiers::OCL_None) ||
-         (DeducedAQuals.hasConst() &&
-          DeducedAQuals.getObjCLifetime() == Qualifiers::OCL_ExplicitNone))) {
-      AQuals.setObjCLifetime(DeducedAQuals.getObjCLifetime());
-    }
-
     if (AQuals == DeducedAQuals) {
       // Qualifiers match; there's nothing to do.
     } else if (!DeducedAQuals.compatiblyIncludes(AQuals, S.getASTContext())) {

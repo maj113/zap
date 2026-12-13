@@ -1728,7 +1728,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
   // `AddPath(PPOpts.ImplicitPCHInclude, Record)` to properly support chained
   // relocatable PCHs.
   AddString(PPOpts.ImplicitPCHInclude, Record);
-  Record.push_back(static_cast<unsigned>(PPOpts.ObjCXXARCStandardLibrary));
   Stream.EmitRecord(PREPROCESSOR_OPTIONS, Record);
 
   // Leave the options block.

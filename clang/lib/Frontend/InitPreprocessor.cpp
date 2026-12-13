@@ -335,63 +335,6 @@ static const char *getLockFreeValue(unsigned TypeWidth, const TargetInfo &TI) {
   return "1"; // "sometimes lock free"
 }
 
-/// Add definitions required for a smooth interaction between
-/// Objective-C++ automated reference counting and libstdc++ (4.2).
-static void AddObjCXXARCLibstdcxxDefines(const LangOptions &LangOpts,
-                                         MacroBuilder &Builder) {
-  Builder.defineMacro("_GLIBCXX_PREDEFINED_OBJC_ARC_IS_SCALAR");
-
-  std::string Result;
-  {
-    // Provide specializations for the __is_scalar type trait so that
-    // lifetime-qualified objects are not considered "scalar" types, which
-    // libstdc++ uses as an indicator of the presence of trivial copy, assign,
-    // default-construct, and destruct semantics (none of which hold for
-    // lifetime-qualified objects in ARC).
-    llvm::raw_string_ostream Out(Result);
-
-    Out << "namespace std {\n"
-        << "\n"
-        << "struct __true_type;\n"
-        << "struct __false_type;\n"
-        << "\n";
-
-    Out << "template<typename _Tp> struct __is_scalar;\n"
-        << "\n";
-
-    if (LangOpts.ObjCAutoRefCount) {
-      Out << "template<typename _Tp>\n"
-          << "struct __is_scalar<__attribute__((objc_ownership(strong))) _Tp> {\n"
-          << "  enum { __value = 0 };\n"
-          << "  typedef __false_type __type;\n"
-          << "};\n"
-          << "\n";
-    }
-
-    if (LangOpts.ObjCWeak) {
-      Out << "template<typename _Tp>\n"
-          << "struct __is_scalar<__attribute__((objc_ownership(weak))) _Tp> {\n"
-          << "  enum { __value = 0 };\n"
-          << "  typedef __false_type __type;\n"
-          << "};\n"
-          << "\n";
-    }
-
-    if (LangOpts.ObjCAutoRefCount) {
-      Out << "template<typename _Tp>\n"
-          << "struct __is_scalar<__attribute__((objc_ownership(autoreleasing)))"
-          << " _Tp> {\n"
-          << "  enum { __value = 0 };\n"
-          << "  typedef __false_type __type;\n"
-          << "};\n"
-          << "\n";
-    }
-
-    Out << "}\n";
-  }
-  Builder.append(Result);
-}
-
 static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
                                                const LangOptions &LangOpts,
                                                const FrontendOptions &FEOpts,
@@ -462,9 +405,6 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
   // as a keyword.
   if (LangOpts.DeferTS)
     Builder.defineMacro("__STDC_DEFER_TS25755__", "1");
-
-  if (LangOpts.ObjC)
-    Builder.defineMacro("__OBJC__");
 
   // Not "standard" per se, but available even with the -undef flag.
   if (LangOpts.AsmPreprocessor)
@@ -756,48 +696,10 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (LangOpts.GNUCVersion && LangOpts.CPlusPlus11)
     Builder.defineMacro("__GXX_EXPERIMENTAL_CXX0X__");
 
-  if (LangOpts.ObjC) {
-    if (LangOpts.ObjCRuntime.isNonFragile()) {
-      Builder.defineMacro("__OBJC2__");
-
-      if (LangOpts.ObjCExceptions)
-        Builder.defineMacro("OBJC_ZEROCOST_EXCEPTIONS");
-    }
-
-    if (LangOpts.getGC() != LangOptions::NonGC)
-      Builder.defineMacro("__OBJC_GC__");
-
-    if (LangOpts.ObjCRuntime.isNeXTFamily())
-      Builder.defineMacro("__NEXT_RUNTIME__");
-
-    if (LangOpts.ObjCRuntime.getKind() == ObjCRuntime::GNUstep) {
-      auto version = LangOpts.ObjCRuntime.getVersion();
-      // Don't rely on the tuple argument, because we can be asked to target
-      // later ABIs than we actually support, so clamp these values to those
-      // currently supported
-      if (version >= VersionTuple(2, 0))
-        Builder.defineMacro("__OBJC_GNUSTEP_RUNTIME_ABI__", "20");
-      else
-        Builder.defineMacro(
-            "__OBJC_GNUSTEP_RUNTIME_ABI__",
-            "1" + Twine(std::min(8U, version.getMinor().value_or(0))));
-    }
-
-    if (LangOpts.ObjCRuntime.getKind() == ObjCRuntime::ObjFW) {
-      VersionTuple tuple = LangOpts.ObjCRuntime.getVersion();
-      unsigned minor = tuple.getMinor().value_or(0);
-      unsigned subminor = tuple.getSubminor().value_or(0);
-      Builder.defineMacro("__OBJFW_RUNTIME_ABI__",
-                          Twine(tuple.getMajor() * 10000 + minor * 100 +
-                                subminor));
-    }
-
-    Builder.defineMacro("IBOutlet", "__attribute__((iboutlet))");
-    Builder.defineMacro("IBOutletCollection(ClassName)",
-                        "__attribute__((iboutletcollection(ClassName)))");
-    Builder.defineMacro("IBAction", "void)__attribute__((ibaction)");
-    Builder.defineMacro("IBInspectable", "");
-    Builder.defineMacro("IB_DESIGNABLE", "");
+  if (TI.getTriple().isOSCygMing()) {
+    // Set ABI defining macros for libstdc++ for MinGW and Cygwin, where the
+    // default in libstdc++ differs from the defaults for this target.
+    Builder.defineMacro("__GXX_TYPEINFO_EQUALITY_INLINE", "0");
   }
 
   // Define a macro that describes the Objective-C boolean type even for C
@@ -812,9 +714,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   // on other things like the runtime I believe.  This is set even for C code.
   if (!LangOpts.NoConstantCFStrings)
       Builder.defineMacro("__CONSTANT_CFSTRINGS__");
-
-  if (LangOpts.ObjC)
-    Builder.defineMacro("OBJC_NEW_PROPERTIES");
 
   if (LangOpts.PascalStrings)
     Builder.defineMacro("__PASCAL_STRINGS__");
@@ -1219,20 +1118,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   else if (LangOpts.getStackProtector() == LangOptions::SSPReq)
     Builder.defineMacro("__SSP_ALL__", "3");
 
-  if (LangOpts.getGC() != LangOptions::NonGC) {
-    Builder.defineMacro("__weak", "__attribute__((objc_gc(weak)))");
-    Builder.defineMacro("__strong", "__attribute__((objc_gc(strong)))");
-    Builder.defineMacro("__autoreleasing", "");
-    Builder.defineMacro("__unsafe_unretained", "");
-  } else if (LangOpts.ObjC) {
-    Builder.defineMacro("__weak", "__attribute__((objc_ownership(weak)))");
-    Builder.defineMacro("__strong", "__attribute__((objc_ownership(strong)))");
-    Builder.defineMacro("__autoreleasing",
-                        "__attribute__((objc_ownership(autoreleasing)))");
-    Builder.defineMacro("__unsafe_unretained",
-                        "__attribute__((objc_ownership(none)))");
-  }
-
   // On Darwin, there are __double_underscored variants of the type
   // nullability qualifiers.
   if (TI.getTriple().isOSDarwin()) {
@@ -1316,21 +1201,6 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   if (InitOpts.UsePredefines) {
     InitializePredefinedMacros(PP.getTargetInfo(), LangOpts,
                                PP.getPreprocessorOpts(), CodeGenOpts, Builder);
-
-    // Install definitions to make Objective-C++ ARC work well with various
-    // C++ Standard Library implementations.
-    if (LangOpts.ObjC && LangOpts.CPlusPlus &&
-        (LangOpts.ObjCAutoRefCount || LangOpts.ObjCWeak)) {
-      switch (InitOpts.ObjCXXARCStandardLibrary) {
-      case ARCXX_nolib:
-      case ARCXX_libcxx:
-        break;
-
-      case ARCXX_libstdcxx:
-        AddObjCXXARCLibstdcxxDefines(LangOpts, Builder);
-        break;
-      }
-    }
   }
 
   // Even with predefines off, some macros are still predefined.

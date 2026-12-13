@@ -1588,13 +1588,6 @@ public:
   /// Returns true iff we need copy/dispose helpers for the given type.
   bool BlockRequiresCopying(QualType Ty, const VarDecl *D);
 
-  /// Returns true, if given type has a known lifetime. HasByrefExtendedLayout
-  /// is set to false in this case. If HasByrefExtendedLayout returns true,
-  /// byref variable has extended lifetime.
-  bool getByrefLifetime(QualType Ty,
-                        Qualifiers::ObjCLifetime &Lifetime,
-                        bool &HasByrefExtendedLayout) const;
-
   /// Return the uniqued reference to the type for an lvalue reference
   /// to the specified type.
   QualType getLValueReferenceType(QualType T, bool SpelledAsLValue = true)
@@ -2545,10 +2538,6 @@ private:
   //===--------------------------------------------------------------------===//
 
 public:
-  /// Return one of the GCNone, Weak or Strong Objective-C garbage
-  /// collection attributes.
-  Qualifiers::GC getObjCGCAttrKind(QualType Ty) const;
-
   /// Return true if the given vector types are of the same unqualified
   /// type or if they are equivalent to the same GCC vector type.
   ///
@@ -3085,10 +3074,6 @@ public:
   /// Return the type that \p PromotableType will promote to: C99
   /// 6.3.1.1p2, assuming that \p PromotableType is a promotable integer type.
   QualType getPromotedIntegerType(QualType PromotableType) const;
-
-  /// Recurses in pointer/array types until it finds an Objective-C
-  /// retainable type and returns its ownership.
-  Qualifiers::ObjCLifetime getInnerObjCOwnership(QualType T) const;
 
   /// Whether this is a promotable bitfield reference according
   /// to C99 6.3.1.1p2, bullet 2 (and GCC extensions).

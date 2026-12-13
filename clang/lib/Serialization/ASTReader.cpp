@@ -6436,8 +6436,6 @@ bool ASTReader::ParsePreprocessorOptions(const RecordData &Record,
 
   PPOpts.UsePredefines = Record[Idx++];
   PPOpts.ImplicitPCHInclude = ReadString(Record, Idx);
-  PPOpts.ObjCXXARCStandardLibrary =
-    static_cast<ObjCXXARCStandardLibraryKind>(Record[Idx++]);
   SuggestedPredefines.clear();
   return Listener.ReadPreprocessorOptions(PPOpts, ModuleFilename, ReadMacros,
                                           Complain, SuggestedPredefines);

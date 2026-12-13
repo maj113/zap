@@ -28,7 +28,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/InferAlloc.h"
 #include "clang/AST/MatrixUtils.h"
-#include "clang/AST/NSAPI.h"
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/Builtins.h"
@@ -2211,106 +2210,6 @@ void CodeGenFunction::EmitStoreThroughGlobalRegLValue(RValue Src, LValue Dst) {
       F, {llvm::MetadataAsValue::get(Ty->getContext(), RegName), Value});
 }
 
-// setObjCGCLValueClass - sets class of the lvalue for the purpose of
-// generating write-barries API. It is currently a global, ivar,
-// or neither.
-static void setObjCGCLValueClass(const ASTContext &Ctx, const Expr *E,
-                                 LValue &LV,
-                                 bool IsMemberAccess=false) {
-  if (Ctx.getLangOpts().getGC() == LangOptions::NonGC)
-    return;
-
-  if (isa<ObjCIvarRefExpr>(E)) {
-    QualType ExpTy = E->getType();
-    if (IsMemberAccess && ExpTy->isPointerType()) {
-      // If ivar is a structure pointer, assigning to field of
-      // this struct follows gcc's behavior and makes it a non-ivar
-      // writer-barrier conservatively.
-      ExpTy = ExpTy->castAs<PointerType>()->getPointeeType();
-      if (ExpTy->isRecordType()) {
-        LV.setObjCIvar(false);
-        return;
-      }
-    }
-    LV.setObjCIvar(true);
-    auto *Exp = cast<ObjCIvarRefExpr>(const_cast<Expr *>(E));
-    LV.setBaseIvarExp(Exp->getBase());
-    LV.setObjCArray(E->getType()->isArrayType());
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<DeclRefExpr>(E)) {
-    if (const auto *VD = dyn_cast<VarDecl>(Exp->getDecl())) {
-      if (VD->hasGlobalStorage()) {
-        LV.setGlobalObjCRef(true);
-        LV.setThreadLocalRef(VD->getTLSKind() != VarDecl::TLS_None);
-      }
-    }
-    LV.setObjCArray(E->getType()->isArrayType());
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<UnaryOperator>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getSubExpr(), LV, IsMemberAccess);
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<ParenExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getSubExpr(), LV, IsMemberAccess);
-    if (LV.isObjCIvar()) {
-      // If cast is to a structure pointer, follow gcc's behavior and make it
-      // a non-ivar write-barrier.
-      QualType ExpTy = E->getType();
-      if (ExpTy->isPointerType())
-        ExpTy = ExpTy->castAs<PointerType>()->getPointeeType();
-      if (ExpTy->isRecordType())
-        LV.setObjCIvar(false);
-    }
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<GenericSelectionExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getResultExpr(), LV);
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<ImplicitCastExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getSubExpr(), LV, IsMemberAccess);
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<CStyleCastExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getSubExpr(), LV, IsMemberAccess);
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<ObjCBridgedCastExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getSubExpr(), LV, IsMemberAccess);
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<ArraySubscriptExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getBase(), LV);
-    if (LV.isObjCIvar() && !LV.isObjCArray())
-      // Using array syntax to assigning to what an ivar points to is not
-      // same as assigning to the ivar itself. {id *Names;} Names[i] = 0;
-      LV.setObjCIvar(false);
-    else if (LV.isGlobalObjCRef() && !LV.isObjCArray())
-      // Using array syntax to assigning to what global points to is not
-      // same as assigning to the global itself. {id *G;} G[i] = 0;
-      LV.setGlobalObjCRef(false);
-    return;
-  }
-
-  if (const auto *Exp = dyn_cast<MemberExpr>(E)) {
-    setObjCGCLValueClass(Ctx, Exp->getBase(), LV, true);
-    // We don't know if member is an 'ivar', but this flag is looked at
-    // only in the context of LV.isObjCIvar().
-    LV.setObjCArray(E->getType()->isArrayType());
-    return;
-  }
-}
-
 Address
 CodeGenFunction::EmitLoadOfReference(LValue RefLVal,
                                      LValueBaseInfo *PointeeBaseInfo,
@@ -2374,7 +2273,6 @@ static LValue EmitGlobalVarDeclLValue(CodeGenFunction &CGF,
       CGF.EmitLoadOfReferenceLValue(Addr, VD->getType(),
                                     AlignmentSource::Decl) :
       CGF.MakeAddrLValue(Addr, T, AlignmentSource::Decl);
-  setObjCGCLValueClass(CGF.getContext(), E, LV);
   return LV;
 }
 
@@ -2626,7 +2524,6 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
       (isLocalStorage && !VD->hasAttr<ObjCPreciseLifetimeAttr>());
     if (isImpreciseLifetime)
       LV.setARCPreciseLifetime(ARCImpreciseLifetime);
-    setObjCGCLValueClass(getContext(), E, LV);
     return LV;
   }
 
@@ -2699,15 +2596,6 @@ LValue CodeGenFunction::EmitUnaryOpLValue(const UnaryOperator *E) {
                                             &TBAAInfo);
     LValue LV = MakeAddrLValue(Addr, T, BaseInfo, TBAAInfo);
     LV.getQuals().setAddressSpace(ExprTy.getAddressSpace());
-
-    // We should not generate __weak write barrier on indirect reference
-    // of a pointer to object; as in void foo (__weak id *param); *param = 0;
-    // But, we continue to generate __strong write barrier on indirect write
-    // into a pointer to object.
-    if (getLangOpts().ObjC &&
-        getLangOpts().getGC() != LangOptions::NonGC &&
-        LV.isObjCWeak())
-      LV.setNonGC(!E->isOBJCGCCandidate(getContext()));
     return LV;
   }
   case UO_Real:
@@ -3159,14 +3047,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
                                  SignedIndices, E->getExprLoc(), &ptrType);
   }
 
-  LValue LV = MakeAddrLValue(Addr, E->getType(), EltBaseInfo, EltTBAAInfo);
-
-  if (getLangOpts().ObjC &&
-      getLangOpts().getGC() != LangOptions::NonGC) {
-    LV.setNonGC(!E->isOBJCGCCandidate(getContext()));
-    setObjCGCLValueClass(getContext(), E, LV);
-  }
-  return LV;
+  return MakeAddrLValue(Addr, E->getType(), EltBaseInfo, EltTBAAInfo);
 }
 
 llvm::Value *CodeGenFunction::EmitMatrixIndexExpr(const Expr *E) {
@@ -3295,9 +3176,7 @@ LValue CodeGenFunction::EmitMemberExpr(const MemberExpr *E) {
 
   NamedDecl *ND = E->getMemberDecl();
   if (auto *Field = dyn_cast<FieldDecl>(ND)) {
-    LValue LV = EmitLValueForField(BaseLV, Field, IsInBounds);
-    setObjCGCLValueClass(getContext(), E, LV);
-    return LV;
+    return EmitLValueForField(BaseLV, Field, IsInBounds);
   }
 
   if (const auto *FD = dyn_cast<FunctionDecl>(ND))

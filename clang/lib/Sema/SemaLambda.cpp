@@ -1640,25 +1640,6 @@ static void repeatForLambdaConversionFunctionCallingConvs(
   }
 }
 
-// Returns the 'standard' calling convention to be used for the lambda
-// conversion function, that is, the 'free' function calling convention unless
-// it is overridden by a non-default calling convention attribute.
-static CallingConv
-getLambdaConversionFunctionCallConv(Sema &S,
-                                    const FunctionProtoType *CallOpProto) {
-  CallingConv DefaultFree = S.Context.getDefaultCallingConvention(
-      CallOpProto->isVariadic(), /*IsCXXMethod=*/false);
-  CallingConv DefaultMember = S.Context.getDefaultCallingConvention(
-      CallOpProto->isVariadic(), /*IsCXXMethod=*/true);
-  CallingConv CallOpCC = CallOpProto->getCallConv();
-
-  // If the call-operator hasn't been changed, return both the 'free' and
-  // 'member' function calling convention.
-  if (CallOpCC == DefaultMember && DefaultMember != DefaultFree)
-    return DefaultFree;
-  return CallOpCC;
-}
-
 QualType Sema::getLambdaConversionFunctionResultType(
     const FunctionProtoType *CallOpProto, CallingConv CC) {
   const FunctionProtoType::ExtProtoInfo CallOpExtInfo =
@@ -1862,41 +1843,6 @@ static void addFunctionPointerConversions(Sema &S, SourceRange IntroducerRange,
         addFunctionPointerConversion(S, IntroducerRange, Class, CallOperator,
                                      InvokerFunctionTy);
       });
-}
-
-/// Add a lambda's conversion to block pointer.
-static void addBlockPointerConversion(Sema &S,
-                                      SourceRange IntroducerRange,
-                                      CXXRecordDecl *Class,
-                                      CXXMethodDecl *CallOperator) {
-  const FunctionProtoType *CallOpProto =
-      CallOperator->getType()->castAs<FunctionProtoType>();
-  QualType FunctionTy = S.getLambdaConversionFunctionResultType(
-      CallOpProto, getLambdaConversionFunctionCallConv(S, CallOpProto));
-  QualType BlockPtrTy = S.Context.getBlockPointerType(FunctionTy);
-
-  FunctionProtoType::ExtProtoInfo ConversionEPI(
-      S.Context.getDefaultCallingConvention(
-          /*IsVariadic=*/false, /*IsCXXMethod=*/true));
-  ConversionEPI.TypeQuals = Qualifiers();
-  ConversionEPI.TypeQuals.addConst();
-  QualType ConvTy = S.Context.getFunctionType(BlockPtrTy, {}, ConversionEPI);
-
-  SourceLocation Loc = IntroducerRange.getBegin();
-  DeclarationName Name
-    = S.Context.DeclarationNames.getCXXConversionFunctionName(
-        S.Context.getCanonicalType(BlockPtrTy));
-  DeclarationNameLoc NameLoc = DeclarationNameLoc::makeNamedTypeLoc(
-      S.Context.getTrivialTypeSourceInfo(BlockPtrTy, Loc));
-  CXXConversionDecl *Conversion = CXXConversionDecl::Create(
-      S.Context, Class, Loc, DeclarationNameInfo(Name, Loc, NameLoc), ConvTy,
-      S.Context.getTrivialTypeSourceInfo(ConvTy, Loc),
-      S.getCurFPFeatures().isFPConstrained(),
-      /*isInline=*/true, ExplicitSpecifier(), ConstexprSpecKind::Unspecified,
-      CallOperator->getBody()->getEndLoc());
-  Conversion->setAccess(AS_public);
-  Conversion->setImplicit(true);
-  Class->addDecl(Conversion);
 }
 
 ExprResult Sema::BuildCaptureInit(const Capture &Cap,
@@ -2253,10 +2199,6 @@ ExprResult Sema::BuildLambdaExpr(SourceLocation StartLoc,
   //   non-explicit const conversion function to a block pointer having the
   //   same parameter and return types as the closure type's function call
   //   operator.
-  // FIXME: Fix generic lambda to block conversions.
-  if (getLangOpts().Blocks && getLangOpts().ObjC && !IsGenericLambda)
-    addBlockPointerConversion(*this, IntroducerRange, Class, CallOperator);
-
   // Finalize the lambda class.
   SmallVector<Decl *, 4> Fields(Class->fields());
   ActOnFields(nullptr, Class->getLocation(), Class, Fields, SourceLocation(),

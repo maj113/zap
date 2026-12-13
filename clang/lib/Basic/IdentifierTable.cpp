@@ -129,9 +129,7 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     if (LangOpts.CPlusPlus) return KS_Future;
     return KS_Unknown;
   case KEYOBJC:
-    // We treat bridge casts as objective-C keywords so we can warn on them
-    // in non-arc mode.
-    return LangOpts.ObjC ? KS_Enabled : KS_Unknown;
+    return KS_Unknown;
   case KEYCOROUTINES:
     return LangOpts.Coroutines ? KS_Enabled : KS_Unknown;
   case KEYMODULES:
@@ -203,12 +201,7 @@ static void AddKeyword(StringRef Keyword,
   // Don't add this keyword if disabled in this language and isn't otherwise
   // special.
   if (AddResult == KS_Disabled) {
-    // We do not consider any identifiers to be C++ keywords when in
-    // Objective-C because @ effectively introduces a custom grammar where C++
-    // keywords can be used (and similar for selectors). We could enable this
-    // for Objective-C, but it would require more logic to ensure we do not
-    // issue compatibility diagnostics in these cases.
-    if (!LangOpts.ObjC && IsKeywordInCpp(Flags))
+    if (IsKeywordInCpp(Flags))
       MarkIdentifierAsKeywordInCpp(Table, Keyword);
     return;
   }
@@ -226,14 +219,6 @@ static void AddCXXOperatorKeyword(StringRef Keyword,
                                   IdentifierTable &Table) {
   IdentifierInfo &Info = Table.get(Keyword, TokenCode);
   Info.setIsCPlusPlusOperatorKeyword();
-}
-
-/// AddObjCKeyword - Register an Objective-C \@keyword like "class" "selector"
-/// or "property".
-static void AddObjCKeyword(StringRef Name,
-                           tok::ObjCKeywordKind ObjCID,
-                           IdentifierTable &Table) {
-  Table.get(Name).setObjCKeywordID(ObjCID);
 }
 
 static void AddNotableIdentifier(StringRef Name,
@@ -261,9 +246,6 @@ void IdentifierTable::AddKeywords(const LangOptions &LangOpts) {
     AddCXXOperatorKeyword(StringRef(#NAME), tok::ALIAS, *this);                \
   else                                                                         \
     MarkIdentifierAsKeywordInCpp(*this, StringRef(#NAME));
-#define OBJC_AT_KEYWORD(NAME)  \
-  if (LangOpts.ObjC)           \
-    AddObjCKeyword(StringRef(#NAME), tok::objc_##NAME, *this);
 #define NOTABLE_IDENTIFIER(NAME)                                               \
   AddNotableIdentifier(StringRef(#NAME), tok::NAME, *this);
 

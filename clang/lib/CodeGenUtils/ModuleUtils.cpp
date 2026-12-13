@@ -29,11 +29,6 @@ bool hasUnwindExceptions(const LangOptions &LangOpts) {
   if (LangOpts.CXXExceptions)
     return true;
 
-  // If ObjC exceptions are enabled, this depends on the ABI.
-  if (LangOpts.ObjCExceptions) {
-    return LangOpts.ObjCRuntime.hasUnwindExceptions();
-  }
-
   return true;
 }
 
