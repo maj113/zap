@@ -230,8 +230,7 @@ static MarshallingInfo createMarshallingInfo(const Record &R) {
 }
 
 // -foo-bar becomes foo_bar, or bar if Prefix is "foo-".
-static std::string getSpellingIdentifier(const Record &R,
-                                         StringRef Prefix = "") {
+static std::string getSpellingIdentifier(const Record &R, StringRef Prefix) {
   StringRef Spelling = R.getValueAsString("Name");
   Spelling.consume_front(Prefix);
   std::string ID = Spelling.str();
@@ -249,14 +248,6 @@ static std::string getMemberName(const Record &R, StringRef Prefix) {
   StringRef Name = R.getValueAsString("FieldName");
   return Name.starts_with("anonymous_") ? getSpellingIdentifier(R, Prefix)
                                         : Name.str();
-}
-
-// The OPT_ name of an option of an OptionsStruct. `defm :` rows are named
-// after the spelling: -foo-bar is OPT_foo_bar.
-static std::string getStructOptionID(const Record &R) {
-  if (!R.getName().starts_with("anonymous_"))
-    return getOptionName(R);
-  return getSpellingIdentifier(R);
 }
 
 // The preprocessor expression of R's Condition, or "" if it has none.
@@ -285,65 +276,29 @@ public:
 };
 } // namespace
 
-// Emits the OPT_ IDs of an OptionsStruct, which its table rows name.
-static void emitStructOptionIDs(ArrayRef<const Record *> Groups,
-                                ArrayRef<const Record *> Opts,
-                                raw_ostream &OS) {
-  OS << "namespace {\nenum ID : unsigned {\n  OPT_INVALID = 0,\n";
-  for (const Record *R : Groups)
-    OS << "  OPT_" << getOptionName(*R) << ",\n";
-  for (const Record *R : Opts) {
-    ConditionScope CS(OS, *R);
-    OS << "  OPT_" << getStructOptionID(*R) << ",\n";
-  }
-  OS << "};\n} // namespace\n\n";
-}
-
-// Emits the struct an OptionsStruct def declares: its declaration under
-// OPTIONS_STRUCT_DECL, and under OPTIONS_STRUCT_DEFS the global instance, the
-// option table, and apply(), which sets the member an argument names.
+// Emits under OPTIONS_STRUCT_DECL the struct an OptionsStruct def declares.
+// Nothing sets library options, so each member is a constant of its default.
 static void emitOptionsStruct(const Record &Struct,
-                              ArrayRef<const Record *> Groups,
                               ArrayRef<const Record *> Opts, raw_ostream &OS) {
-  struct Member {
-    std::string Name;
-    StringRef Type, Default, Spelling;
-  };
-  std::vector<const Record *> Fields;
-  for (const Record *R : Opts) {
-    StringRef Kind = R->getValueAsDef("Kind")->getValueAsString("Name");
-    if (!R->getValue("FieldName")) {
-      if (Kind != "Input" && Kind != "Unknown" && !R->getValue("AliasTarget"))
-        PrintFatalError(R->getLoc(), "an option of an OptionsStruct must be "
-                                     "declared with BoolField, ValueField or "
-                                     "AliasOf");
-      continue;
-    }
-    if (Kind != "FlagOrEq" && Kind != "SeparateOrEq")
-      PrintFatalError(R->getLoc(),
-                      "a member is set by a FlagOrEq or SeparateOrEq");
-    StringRef Type = R->getValueAsString("FieldType");
-    if (Kind == "FlagOrEq" && Type != "bool" && Type != "llvm::BoolOrDefault" &&
-        !R->getValue("BareValue"))
-      PrintFatalError(R->getLoc(), "a FlagOrEq sets a bool or has a BareValue");
-    Fields.push_back(R);
-  }
   // Members in declaration order.
-  std::vector<const Record *> ByID = Fields;
-  llvm::sort(ByID, [](const Record *A, const Record *B) {
+  std::vector<const Record *> Fields;
+  for (const Record *R : Opts)
+    if (R->getValue("FieldName"))
+      Fields.push_back(R);
+  llvm::sort(Fields, [](const Record *A, const Record *B) {
     return A->getID() < B->getID();
   });
   StringRef Prefix = Struct.getValueAsString("MemberPrefix");
-  std::vector<Member> Members;
   StringMap<StringRef> MemberSpelling;
-  for (const Record *R : ByID) {
-    Member M{getMemberName(*R, Prefix), R->getValueAsString("FieldType"),
-             R->getValueAsString("FieldDefault"), R->getValueAsString("Name")};
-    auto [It, Inserted] = MemberSpelling.try_emplace(M.Name, M.Spelling);
+  std::vector<std::string> Members;
+  for (const Record *R : Fields) {
+    std::string Name = getMemberName(*R, Prefix);
+    StringRef Spelling = R->getValueAsString("Name");
+    auto [It, Inserted] = MemberSpelling.try_emplace(Name, Spelling);
     if (!Inserted)
       PrintFatalError(R->getLoc(),
-                      "member '" + M.Name + "' is also set by -" + It->second);
-    Members.push_back(M);
+                      "member '" + Name + "' is also set by -" + It->second);
+    Members.push_back(std::move(Name));
   }
 
   StringRef Name = Struct.getName();
@@ -351,85 +306,21 @@ static void emitOptionsStruct(const Record &Struct,
   OS << "#include \"llvm/ADT/ArrayRef.h\"\n";
   OS << "#include \"llvm/ADT/BoolOrDefault.h\"\n";
   OS << "#include \"llvm/ADT/StringRef.h\"\n";
-  OS << "#include \"llvm/Support/Allocator.h\"\n";
-  bool PerContext = Struct.getValueAsBit("PerContext");
-  if (PerContext)
+  if (Struct.getValueAsBit("PerContext"))
     OS << "#include \"llvm/Support/LibraryOptionsContext.h\"\n";
   OS << "\n";
   StringRef Namespace = Struct.getValueAsString("Namespace");
-  OS << "namespace llvm {\nnamespace opt {\nclass Arg;\n";
-  if (PerContext)
-    OS << "class LibraryOptionsParser;\n";
-  OS << "class OptTable;\n} // namespace opt\n} // namespace llvm\n\n";
   OS << "namespace " << Namespace << " {\n";
   OS << "struct " << Name << " {\n";
   if (Namespace != "llvm")
     OS << "  using StringRef = llvm::StringRef;\n";
-  for (auto [R, M] : llvm::zip_equal(ByID, Members)) {
+  for (auto [R, Member] : llvm::zip_equal(Fields, Members)) {
     ConditionScope CS(OS, *R);
-    OS << "  " << M.Type << " " << M.Name << "{" << M.Default << "};\n";
+    OS << "  static constexpr " << R->getValueAsString("FieldType") << " "
+       << Member << "{" << R->getValueAsString("FieldDefault") << "};\n";
   }
-  OS << "\n  static constexpr bool PerContext = "
-     << (PerContext ? "true" : "false") << ";\n";
-  OS << "  static const llvm::opt::OptTable &optTable();\n";
-  OS << "  /// Sets the member that \\p A names, allocating a list from \\p "
-        "Alloc.\n  /// Returns false if the value is invalid.\n";
-  OS << "  bool apply(const llvm::opt::Arg &A, llvm::BumpPtrAllocator "
-        "&Alloc);\n";
-  if (PerContext)
-    OS << "\nprivate:\n  friend class llvm::cl::LibraryOptionsContext;\n"
-          "  friend class llvm::opt::LibraryOptionsParser;\n";
-  OS << "\n  static " << Name << " Global;\n";
-  OS << "  static const " << Name << " Default;\n";
   OS << "};\n} // namespace " << Namespace << "\n";
   OS << "#endif // OPTIONS_STRUCT_DECL\n";
-
-  std::string Qualified = (Namespace + "::" + Name).str();
-  OS << "\n#ifdef OPTIONS_STRUCT_DEFS\n#undef OPTIONS_STRUCT_DEFS\n";
-  OS << Qualified << " " << Qualified << "::Global;\n";
-  OS << "LLVM_REQUIRE_CONSTANT_INITIALIZATION const " << Qualified << " "
-     << Qualified << "::Default;\n\n";
-  OS << "const llvm::opt::OptTable &" << Qualified << "::optTable() {\n";
-  OS << "  static const llvm::opt::LibraryOptTable T(optionTables());\n";
-  OS << "  return T;\n}\n\n";
-  OS << "bool " << Qualified
-     << "::apply(const llvm::opt::Arg &A, llvm::BumpPtrAllocator &Alloc) {\n";
-  OS << "  switch (A.getOption().getID()) {\n";
-  for (const Record *R : Fields) {
-    ConditionScope CS(OS, *R);
-    OS << "  case OPT_" << getStructOptionID(*R) << ":\n";
-    std::string Member = getMemberName(*R, Prefix);
-    if (R->getValue("BareValue"))
-      OS << "    if (!A.getNumValues()) { " << Member << " = "
-         << R->getValueAsString("BareValue") << "; return true; }\n";
-    if (!isa<UnsetInit>(R->getValueInit("NormalizedValues"))) {
-      SmallVector<StringRef> Values;
-      R->getValueAsString("Values").split(Values, ',');
-      std::vector<StringRef> Enumerators =
-          R->getValueAsListOfStrings("NormalizedValues");
-      if (Values.size() != Enumerators.size())
-        PrintFatalError(R->getLoc(), "an EnumField needs one enumerator per "
-                                     "value");
-      // The generic lambda sets a scalar, a std::optional, or a list element.
-      OS << "    return llvm::opt::parseArgValue(A.getValue(), " << Member
-         << ", Alloc, [](llvm::StringRef V, auto &X) {\n";
-      for (auto [Value, Enumerator] : llvm::zip_equal(Values, Enumerators))
-        OS << "      if (V == \"" << Value
-           << "\") {\n        X = " << Enumerator
-           << ";\n        return true;\n      }\n";
-      OS << "      return false;\n    });\n";
-      continue;
-    }
-    // A FlagOrEq without a value means =true.
-    StringRef Value =
-        R->getValueAsDef("Kind")->getValueAsString("Name") == "FlagOrEq"
-            ? "A.getNumValues() ? A.getValue() : \"true\""
-            : "A.getValue()";
-    OS << "    return llvm::opt::parseArgValue(" << Value << ", " << Member
-       << ", Alloc);\n";
-  }
-  OS << "  }\n  llvm_unreachable(\"option without a member\");\n}\n";
-  OS << "#endif // OPTIONS_STRUCT_DEFS\n";
 }
 
 /// OptionParserEmitter - This tablegen backend takes an input .td file
@@ -450,27 +341,13 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
   if (Structs.size() > 1)
     PrintFatalError(Structs[1]->getLoc(), "only one OptionsStruct is allowed");
 
-  StringMap<const Record *> Members;
-  for (const Record *R : Opts)
-    if (R->getValue("FieldName"))
-      Members[R->getValueAsString("Name")] = R;
-  DenseMap<const Record *, const Record *> AliasTargets;
-  for (const Record *R : Opts) {
-    if (!R->getValue("AliasTarget"))
-      continue;
-    StringRef Target = R->getValueAsString("AliasTarget");
-    const Record *T = Members.lookup(Target);
-    if (!T)
-      PrintFatalError(R->getLoc(),
-                      "'-" + Target +
-                          "' is not an option of the OptionsStruct");
-    if (!getCondition(*T).empty())
-      PrintFatalError(R->getLoc(), "an alias cannot refer to an option with a "
-                                   "Condition");
-    AliasTargets[R] = T;
-  }
-
   emitSourceFileHeader("Option Parsing Definitions", OS);
+
+  // An OptionsStruct needs no option table: its members are constants.
+  if (!Structs.empty()) {
+    emitOptionsStruct(*Structs[0], Opts, OS);
+    return;
+  }
 
   // Generate prefix groups.
   using PrefixKeyT = SmallVector<SmallString<2>, 2>;
@@ -547,34 +424,17 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
     OptionID.try_emplace(&R, OptionID.size() + 1);
   for (const Record &R : llvm::make_pointee_range(Opts))
     OptionID.try_emplace(&R, OptionID.size() + 1);
-  // An OptionsStruct's rows name the IDs, since a false Condition omits a row
-  // and shifts the IDs after it.
   auto GetRefID = [&](const Record &R, StringRef Field) -> std::string {
-    const Record *Ref = Field == "Alias" ? AliasTargets.lookup(&R) : nullptr;
     if (const auto *DI = dyn_cast<DefInit>(R.getValueInit(Field)))
-      Ref = DI->getDef();
-    if (!Ref)
-      return "0";
-    if (Structs.empty())
-      return utostr(OptionID.lookup(Ref));
-    return "OPT_" + getStructOptionID(*Ref);
+      return utostr(OptionID.lookup(DI->getDef()));
+    return "0";
   };
 
   OS << "/////////\n";
   OS << "// Tables\n\n";
-  // An OptionsStruct's definitions use the tables.
-  OS << (Structs.empty()
-             ? "#ifdef OPTTABLE_CODE\n"
-             : "#if defined(OPTTABLE_CODE) || defined(OPTIONS_STRUCT_DEFS)\n");
-  if (!Structs.empty())
-    emitStructOptionIDs(Groups, Opts, OS);
+  OS << "#ifdef OPTTABLE_CODE\n";
   // A function rather than an object: the object needs dynamic relocations.
   OS << "static llvm::opt::OptTable::Tables optionTables() {\n";
-  // An OptionsStruct's .cpp has no using-directive for llvm::opt.
-  if (!Structs.empty())
-    OS << "  using llvm::opt::DefaultVis, llvm::opt::HelpHidden,\n"
-          "      llvm::opt::RenderAsInput, llvm::opt::RenderJoined,\n"
-          "      llvm::opt::RenderSeparate;\n";
   Table.EmitStringTableDef(OS, "OptionStrTable");
   OS << "\n";
 
@@ -720,7 +580,6 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
        << ", 0, 0, 0, llvm::opt::Option::GroupClass},\n";
   }
   for (const Record &R : llvm::make_pointee_range(Opts)) {
-    ConditionScope CS(OS, R);
     OS << "    {";
     writeStrTableOffset(OS, Table, getOptionPrefixedName(R),
                         /*EmitComment=*/true);
@@ -730,12 +589,8 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
     OS << ", " << ExtraOffset.lookup(&R);
     std::vector<StringRef> RPrefixes = R.getValueAsListOfStrings("Prefixes");
     OS << ", " << Prefixes[PrefixKeyT(RPrefixes.begin(), RPrefixes.end())];
-    // An AliasOf without AliasArgs takes its target's kind.
-    const Record *KindR = AliasTargets.lookup(&R);
-    if (!KindR || !R.getValueAsListOfStrings("AliasArgs").empty())
-      KindR = &R;
     OS << ", llvm::opt::Option::"
-       << KindR->getValueAsDef("Kind")->getValueAsString("Name") << "Class},\n";
+       << R.getValueAsDef("Kind")->getValueAsString("Name") << "Class},\n";
   }
   OS << "  };\n\n";
 
@@ -746,12 +601,7 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
      << ", OptionSubCommandIDsTable};\n";
   OS << "}\n";
   OS << "#undef OPTTABLE_CODE\n";
-  OS << (Structs.empty()
-             ? "#endif // OPTTABLE_CODE\n\n"
-             : "#endif // OPTTABLE_CODE || OPTIONS_STRUCT_DEFS\n\n");
-
-  if (!Structs.empty())
-    emitOptionsStruct(*Structs[0], Groups, Opts, OS);
+  OS << "#endif // OPTTABLE_CODE\n\n";
 
   // Dump ValuesCode.
   OS << "/////////\n";
@@ -898,7 +748,6 @@ static void emitOptionParser(const RecordKeeper &Records, raw_ostream &OS) {
 
   std::vector<const Record *> OptsWithMarshalling;
   for (const Record &R : llvm::make_pointee_range(Opts)) {
-    ConditionScope CS(OS, R);
     // Start a single option entry.
     OS << "OPTION(";
     WriteOptRecordFields(OS, R);

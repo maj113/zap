@@ -51,6 +51,7 @@
 #include "llvm/LTO/LTO.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/IRObjectFile.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compression.h"
 #include "llvm/Support/FileSystem.h"
@@ -1158,15 +1159,9 @@ static bool getIsRela(Ctx &ctx, opt::InputArgList &args) {
 }
 
 static void parseClangOption(Ctx &ctx, StringRef opt, const Twine &msg) {
-  std::string err;
-  raw_string_ostream os(err);
-
-  const char *argv[] = {ctx.arg.progName.data(), opt.data()};
-  // Called after initLLVM() to ensure target-specific RegisterLibraryOptions
-  // have been called.
-  if (cl::parseCommandLineOptions(ctx.arg.libraryOptions, argv, "", &os))
-    return;
-  ErrAlways(ctx) << msg << ": " << StringRef(err).trim();
+  const char *argv[] = {opt.data()};
+  if (Error e = parseBackendOptions(argv))
+    ErrAlways(ctx) << msg << ": " << toString(std::move(e));
 }
 
 // Process a remap pattern 'from-glob=to-file'.
@@ -1551,7 +1546,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
       ErrAlways(ctx) << errPrefix << pat.takeError() << ": " << kv.first;
   }
 
-  cl::ResetAllOptionOccurrences();
+  resetBackendOptions();
 
   // Parse LTO options.
   if (auto *arg = args.getLastArg(OPT_plugin_opt_mcpu_eq))

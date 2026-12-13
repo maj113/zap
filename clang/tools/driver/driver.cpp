@@ -33,6 +33,7 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/OptTable.h"
 #include "llvm/Option/Option.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/Driver.h"
@@ -187,10 +188,9 @@ static void FixupDiagPrefixExeName(TextDiagnosticPrinter *DiagClient,
 static int ExecuteCC1Tool(SmallVectorImpl<const char *> &ArgV,
                           IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS) {
   // If we call the cc1 tool from the clangDriver library (through
-  // Driver::CC1Main), we need to clean up the options usage count. The options
-  // are currently global, and they might have been used previously by the
-  // driver.
-  llvm::cl::ResetAllOptionOccurrences();
+  // Driver::CC1Main), an earlier cc1 in this process may have set the backend
+  // options, which are global.
+  llvm::resetBackendOptions();
 
   llvm::BumpPtrAllocator A;
   llvm::cl::ExpansionContext ECtx(A, llvm::cl::TokenizeGNUCommandLine,

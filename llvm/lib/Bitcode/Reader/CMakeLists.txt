@@ -5,7 +5,6 @@ add_public_tablegen_target(BitReaderOptionsTableGen)
 
 add_llvm_component_library(LLVMBitReader
   BitReader.cpp
-  BitReaderOptions.cpp
   BitcodeReader.cpp
   MetadataLoader.cpp
   ValueList.cpp

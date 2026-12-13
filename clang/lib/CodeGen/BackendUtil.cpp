@@ -39,10 +39,12 @@
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Passes/RunCodeGen.h"
 #include "llvm/Passes/StandardInstrumentations.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BuryPointer.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Program.h"
@@ -342,31 +344,18 @@ getInstrProfOptions(const CodeGenOptions &CodeGenOpts,
   return Options;
 }
 
-static void setCommandLineOpts(const CodeGenOptions &CodeGenOpts,
-                               vfs::FileSystem &VFS) {
-  SmallVector<const char *, 16> BackendArgs;
-  BackendArgs.push_back("clang"); // Fake program name.
-  if (!CodeGenOpts.DebugPass.empty()) {
-    BackendArgs.push_back("-debug-pass");
-    BackendArgs.push_back(CodeGenOpts.DebugPass.c_str());
-  }
-  if (!CodeGenOpts.LimitFloatPrecision.empty()) {
-    BackendArgs.push_back("-limit-float-precision");
-    BackendArgs.push_back(CodeGenOpts.LimitFloatPrecision.c_str());
-  }
-
-  // Check for the default "clang" invocation that won't set any cl::opt values.
-  // Skip trying to parse the command line invocation to avoid the issues
-  // described below.
-  if (BackendArgs.size() == 1)
+// Sets the backend option of -mlimit-float-precision. BackendOpts is process
+// state shared with any other compilation in the process.
+static void setCommandLineOpts(const CodeGenOptions &CodeGenOpts) {
+  if (CodeGenOpts.LimitFloatPrecision.empty())
     return;
-  BackendArgs.push_back(nullptr);
-  // FIXME: The command line parser below is not thread-safe and shares a global
-  // state, so this call might crash or overwrite the options of another Clang
-  // instance in the same process.
-  llvm::cl::ParseCommandLineOptions(BackendArgs.size() - 1, BackendArgs.data(),
-                                    /*Overview=*/"", /*Errs=*/nullptr,
-                                    /*VFS=*/&VFS);
+  const char *BackendArgs[] = {"-limit-float-precision",
+                               CodeGenOpts.LimitFloatPrecision.c_str()};
+  if (Error E = parseBackendOptions(BackendArgs)) {
+    errs() << "clang (LLVM option parsing): " << toString(std::move(E))
+           << '\n';
+    exit(1);
+  }
 }
 
 void EmitAssemblyHelper::CreateTargetMachine(bool MustCreateTM) {
@@ -606,7 +595,7 @@ void EmitAssemblyHelper::RunCodegenPipeline(
 void EmitAssemblyHelper::emitAssembly(BackendAction Action,
                                       std::unique_ptr<raw_pwrite_stream> OS,
                                       BackendConsumer *BC) {
-  setCommandLineOpts(CodeGenOpts, CI.getVirtualFileSystem());
+  setCommandLineOpts(CodeGenOpts);
 
   bool RequiresCodeGen = actionRequiresCodeGen(Action);
   CreateTargetMachine(RequiresCodeGen);
@@ -616,9 +605,6 @@ void EmitAssemblyHelper::emitAssembly(BackendAction Action,
   if (TM && TheModule->getDataLayout().isDefault())
     TheModule->setDataLayout(TheModule->getTargetTriple().computeDataLayout(
         TM->getTargetABIName(*TheModule)));
-
-  // Before executing passes, print the final values of the LLVM options.
-  cl::PrintOptionValues();
 
   std::unique_ptr<llvm::ToolOutputFile> DwoOS;
   RunOptimizationPipeline(Action, OS, BC);

@@ -19,6 +19,7 @@
 #include "llvm/MC/MCSection.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/Support/BackendOptions.h"
 
 using namespace llvm;
 
@@ -26,9 +27,7 @@ using namespace llvm;
 // AArch64TargetStreamer Implementation
 //
 AArch64TargetStreamer::AArch64TargetStreamer(MCStreamer &S)
-    : MCTargetStreamer(S),
-      CLOpts(AArch64_MC::getCLOpts(S.getContext().getTargetOptions())),
-      ConstantPools(new AssemblerConstantPools()) {}
+    : MCTargetStreamer(S), ConstantPools(new AssemblerConstantPools()) {}
 
 AArch64TargetStreamer::~AArch64TargetStreamer() = default;
 
@@ -61,7 +60,7 @@ void AArch64TargetStreamer::emitConstantPools() {
 // finish() - write out any non-empty assembler constant pools and
 //   write out note.gnu.properties if need.
 void AArch64TargetStreamer::finish() {
-  if (CLOpts.mark_bti_property)
+  if (BackendOpts.AArch64MarkBTIProperty)
     emitNoteSection(ELF::GNU_PROPERTY_AARCH64_FEATURE_1_BTI);
 }
 

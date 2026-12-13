@@ -17,9 +17,6 @@ llvm_tablegen(X86GenSDNodeInfo.inc -gen-sd-node-info)
 llvm_tablegen(X86GenSubtargetInfo.inc -gen-subtarget)
 llvm_tablegen(X86GenFoldTables.inc -gen-x86-fold-tables -asmwriternum=1)
 
-set(LLVM_TARGET_DEFINITIONS MCTargetDesc/X86MCOptions.td)
-llvm_tablegen(X86MCOptions.inc -gen-opt-parser-defs)
-
 add_public_tablegen_target(X86CommonTableGen)
 
 set(sources

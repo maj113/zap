@@ -17,7 +17,6 @@ add_llvm_component_library(LLVMMC
   MCAsmMacro.cpp
   MCAsmStreamer.cpp
   MCAssembler.cpp
-  MCCLOptions.cpp
   MCCodeEmitter.cpp
   MCCodeView.cpp
   MCContext.cpp

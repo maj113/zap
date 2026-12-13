@@ -17,11 +17,6 @@
 
 namespace llvm {
 
-// These are invoked internally before parsing command line options.
-// This enables lazy-initialization of all the globals in libSupport, instead
-// of eagerly loading everything on program startup.
-void initSignalsOptions();
-
 /// -debug-only=<type[:level],...>: enable the debug output of the
 /// comma-separated debug types, as if -debug were given for just them.
 void addDebugOnlyTypes(StringRef Types);

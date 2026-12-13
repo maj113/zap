@@ -6,7 +6,6 @@ add_public_tablegen_target(PassesOptionsTableGen)
 add_llvm_component_library(LLVMPasses
   PassBuilder.cpp
   PassBuilderPipelines.cpp
-  PassesOptions.cpp
   RunCodeGen.cpp
   StandardInstrumentations.cpp
 

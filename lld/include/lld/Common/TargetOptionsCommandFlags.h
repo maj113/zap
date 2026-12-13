@@ -13,17 +13,17 @@
 #ifndef LLD_COMMON_TARGETOPTIONSCOMMANDFLAGS_H
 #define LLD_COMMON_TARGETOPTIONSCOMMANDFLAGS_H
 
-#include "llvm/Support/CodeGen.h"
 #include "llvm/Target/TargetOptions.h"
-#include <optional>
+#include <string>
 
 namespace lld {
+// The target options of LTO code generation: .init_array, those the -mllvm
+// (-plugin-opt=-) options of llvm::BackendOptions set, and the MC options.
 llvm::TargetOptions
 getTargetOptions(const llvm::cl::LibraryOptionsContext &libraryOptions);
-std::optional<llvm::Reloc::Model> getRelocModelFromCMModel();
-std::optional<llvm::CodeModel::Model> getCodeModelFromCMModel();
+// The CPU of LTO code generation, which -mllvm -mcpu= (-plugin-opt=mcpu=)
+// names.
 std::string getCPUStr();
-std::vector<std::string> getMAttrs();
 }
 
 #endif

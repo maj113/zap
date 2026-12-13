@@ -98,6 +98,7 @@
 #include "llvm/IR/Value.h"
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/ProfileData/InstrProfReader.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/CRC.h"
 #include "llvm/Support/Casting.h"
@@ -137,12 +138,6 @@ namespace llvm {
 // from its configuration.
 bool NoPGOWarnMismatch = false;
 } // namespace llvm
-
-bool llvm::isPGOInstrumentColdFunctionOnly(
-    const cl::LibraryOptionsContext &LibraryOptions) {
-  return LibraryOptions.get<InstrumentationOptions>()
-      .pgo_instrument_cold_function_only;
-}
 
 namespace {
 class FunctionInstrumenter final {
@@ -237,12 +232,12 @@ createIRLevelProfileFlagVar(const InstrumentationOptions &Opts, Module &M,
     ProfileVersion |= VARIANT_MASK_INSTR_ENTRY;
   if (valueOr(Opts.pgo_instrument_loop_entries, false))
     ProfileVersion |= VARIANT_MASK_INSTR_LOOP_ENTRIES;
-  if (Opts.pgo_function_entry_coverage)
+  if (BackendOpts.PGOFunctionEntryCoverage)
     ProfileVersion |=
         VARIANT_MASK_BYTE_COVERAGE | VARIANT_MASK_FUNCTION_ENTRY_ONLY;
   if (Opts.pgo_block_coverage)
     ProfileVersion |= VARIANT_MASK_BYTE_COVERAGE;
-  if (Opts.pgo_temporal_instrumentation)
+  if (BackendOpts.PGOTemporalInstrumentation)
     ProfileVersion |= VARIANT_MASK_TEMPORAL_PROF;
   auto IRLevelVersionVariable = new GlobalVariable(
       M, IntTy64, true, GlobalValue::WeakAnyLinkage,
@@ -680,7 +675,7 @@ void FunctionInstrumenter::instrument() {
   // This is relevant during GPU profiling
   auto *NormalizedNamePtr = ConstantExpr::getPointerBitCastOrAddrSpaceCast(
       Name, PointerType::get(M.getContext(), 0));
-  if (Opts.pgo_function_entry_coverage) {
+  if (BackendOpts.PGOFunctionEntryCoverage) {
     auto &EntryBB = F.getEntryBlock();
     IRBuilder<> Builder(EntryBB.getFirstNonPHIOrAlloca());
     // llvm.instrprof.cover(i8* <name>, i64 <hash>, i32 <num-counters>,
@@ -697,7 +692,7 @@ void FunctionInstrumenter::instrument() {
       InstrumentBBs.size() + FuncInfo.SIVisitor.getNumOfSelectInsts();
 
   uint32_t I = 0;
-  if (Opts.pgo_temporal_instrumentation) {
+  if (BackendOpts.PGOTemporalInstrumentation) {
     NumCounters += Opts.pgo_block_coverage ? 8 : 1;
     auto &EntryBB = F.getEntryBlock();
     IRBuilder<> Builder(EntryBB.getFirstNonPHIOrAlloca());
@@ -1477,7 +1472,7 @@ void SelectInstVisitor::annotateOneSelectInst(SelectInst &SI) {
 }
 
 void SelectInstVisitor::visitSelectInst(SelectInst &SI) {
-  if (!Opts.pgo_instr_select || Opts.pgo_function_entry_coverage ||
+  if (!Opts.pgo_instr_select || BackendOpts.PGOFunctionEntryCoverage ||
       HasSingleByteCoverage)
     return;
   // FIXME: do not handle this yet.
@@ -1612,7 +1607,7 @@ static bool skipPGOGen(const InstrumentationOptions &Opts, const Function &F) {
     return true;
   if (F.getInstructionCount() < Opts.pgo_function_size_threshold)
     return true;
-  if (Opts.pgo_instrument_cold_function_only) {
+  if (BackendOpts.PGOInstrumentColdFunctionOnly) {
     if (auto EntryCount = F.getEntryCount())
       return *EntryCount > Opts.pgo_cold_instrument_entry_threshold;
     return !Opts.pgo_treat_unknown_as_cold;

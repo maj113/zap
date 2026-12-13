@@ -37,9 +37,7 @@ static lto::Config createConfig() {
   c.Options = getTargetOptions(config->libraryOptions);
   c.Options.EmitAddrsig = config->icfLevel == ICFLevel::safe ||
                           config->icfLevel == ICFLevel::safe_thunks;
-  c.CodeModel = getCodeModelFromCMModel();
   c.CPU = getCPUStr();
-  c.MAttrs = getMAttrs();
   c.DiagHandler = diagnosticHandler;
 
   c.AlwaysEmitRegularLTOObj = !config->ltoObjPath.empty();

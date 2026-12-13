@@ -70,8 +70,6 @@ defm : BoolField<"profile-unknown-in-special-section", "false",
   "With the flag enabled, compiler can put such profile unknown functions into a special section, so runtime system can choose to handle it in a different way than .text section, to save RAM for example">;
 
 // TargetPassConfig.cpp
-defm : BoolField<"disable-atexit-based-global-dtor-lowering", "false",
-  "For MachO, disable atexit()-based global destructor lowering">;
 defm : BoolField<"disable-block-placement", "false",
   "Disable probability-driven block placement">;
 defm : BoolField<"disable-branch-fold", "false",

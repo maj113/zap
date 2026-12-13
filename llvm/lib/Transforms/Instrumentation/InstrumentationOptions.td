@@ -101,8 +101,6 @@ defm : ValueField<"max-counter-promotions", "int", "-1",
   "Max number of allowed counter promotions">;
 defm : ValueField<"max-counter-promotions-per-loop", "unsigned", "20",
   "Max number counter promotions per loop to avoid increasing register pressure too much">;
-defm : OptionalBoolField<"runtime-counter-relocation",
-  "Enable relocating counters at runtime">;
 defm : ValueField<"sampled-instr-burst-duration", "unsigned", "200",
   "Set the profile instrumentation burst duration, which can range from 1 to the value of 'sampled-instr-period' (0 is invalid). This number of samples will be recorded for each 'sampled-instr-period' count update. Setting to 1 enables simple sampling, in which case it is recommended to set 'sampled-instr-period' to a prime number">;
 defm : ValueField<"sampled-instr-period", "unsigned", "65536",
@@ -155,8 +153,6 @@ defm : BoolField<"pgo-emit-branch-prob", "false",
   "When this option is on, the annotated branch probability will be emitted as optimization remarks: -{Rpass|pass-remarks}=pgo-instrumentation">;
 defm : BoolField<"pgo-fix-entry-count", "true",
   "Fix function entry count in profile use">;
-defm : BoolField<"pgo-function-entry-coverage", "false",
-  "Use this option to enable function entry coverage instrumentation">;
 defm : ValueField<"pgo-function-size-threshold", "unsigned", "0",
   "Do not instrument functions smaller than this threshold">;
 // Command line option to enable/disable memop intrinsic call.size profiling.
@@ -165,14 +161,10 @@ defm : BoolField<"pgo-instr-memop", "true",
 // Command line option to enable/disable select instruction instrumentation.
 defm : BoolField<"pgo-instr-select", "true",
   "Use this option to turn on/off SELECT instruction instrumentation">;
-defm : BoolField<"pgo-instrument-cold-function-only", "false",
-  "Enable cold function only instrumentation">;
 defm : OptionalBoolField<"pgo-instrument-entry",
   "Force to instrument function entry basicblock">;
 defm : OptionalBoolField<"pgo-instrument-loop-entries",
   "Force to instrument loop entries">;
-defm : BoolField<"pgo-temporal-instrumentation", "false",
-  "Use this option to enable temporal instrumentation">;
 // Command line option to specify the file to read profile from. This is mainly
 // used for testing.
 defm : ValueField<"pgo-test-profile-file", "StringRef", "",
