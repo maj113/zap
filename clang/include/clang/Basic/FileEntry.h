@@ -33,6 +33,7 @@
 namespace llvm {
 
 class MemoryBuffer;
+template <typename T> class StableArray;
 
 namespace vfs {
 
@@ -275,11 +276,13 @@ inline bool operator!=(const OptionalFileEntryRef &LHS, const FileEntry *RHS) {
 class FileEntry {
   friend class FileManager;
   friend class FileEntryTestHelper;
+  friend class llvm::StableArray<FileEntry>;
   FileEntry();
   FileEntry(const FileEntry &) = delete;
   FileEntry &operator=(const FileEntry &) = delete;
 
-  std::string RealPathName;   // Real path to the file; could be empty.
+  StringRef RealPathName; // Real path to the file; could be empty.
+  mutable StringRef CanonicalName; // FileManager::getCanonicalName's.
   off_t Size = 0;             // File size in bytes.
   time_t ModTime = 0;         // Modification time of file.
   const DirectoryEntry *Dir = nullptr; // Directory file lives in.
