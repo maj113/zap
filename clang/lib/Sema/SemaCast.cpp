@@ -993,12 +993,9 @@ void CastOperation::CheckDynamicCast() {
   if (!Self.getLangOpts().RTTIData) {
     bool MicrosoftABI =
         Self.getASTContext().getTargetInfo().getCXXABI().isMicrosoft();
-    bool isClangCL = Self.getDiagnostics().getDiagnosticOptions().getFormat() ==
-                     DiagnosticOptions::MSVC;
     if (MicrosoftABI || !DestPointee->isVoidType())
       Self.Diag(OpRange.getBegin(),
-                diag::warn_no_dynamic_cast_with_rtti_disabled)
-          << isClangCL;
+                diag::warn_no_dynamic_cast_with_rtti_disabled);
   }
 
   // For a dynamic_cast to a final type, IR generation might emit a reference

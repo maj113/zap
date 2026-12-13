@@ -32,7 +32,6 @@ enum ClangFlags {
 // for multiple drivers (clang, cl, flang, etc).
 enum ClangVisibility {
   ClangOption = llvm::opt::DefaultVis,
-  CLOption = (1 << 1),
   CC1Option = (1 << 2),
   CC1AsOption = (1 << 3),
   FlangOption = (1 << 4),

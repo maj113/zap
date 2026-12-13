@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Driver/Driver.h"
-#include "ClangCLArgs.h"
 #include "ToolChains/Clang.h"
 #include "ToolChains/Darwin.h"
 #include "ToolChains/Gnu.h"
@@ -208,7 +207,6 @@ void Driver::setDriverMode(StringRef Value) {
                    .Case("gcc", GCCMode)
                    .Case("g++", GXXMode)
                    .Case("cpp", CPPMode)
-                   .Case("cl", CLMode)
                    .Default(std::nullopt))
     Mode = *M;
   else
@@ -216,12 +214,11 @@ void Driver::setDriverMode(StringRef Value) {
 }
 
 InputArgList Driver::ParseArgStrings(ArrayRef<const char *> ArgStrings,
-                                     bool UseDriverMode,
                                      bool &ContainsError) const {
   llvm::PrettyStackTraceString CrashInfo("Command line argument parsing");
   ContainsError = false;
 
-  llvm::opt::Visibility VisibilityMask = getOptionVisibilityMask(UseDriverMode);
+  llvm::opt::Visibility VisibilityMask = getOptionVisibilityMask();
   unsigned MissingArgIndex, MissingArgCount;
   InputArgList Args = getOpts().ParseArgs(ArgStrings, MissingArgIndex,
                                           MissingArgCount, VisibilityMask);
@@ -259,20 +256,16 @@ InputArgList Driver::ParseArgStrings(ArrayRef<const char *> ArgStrings,
     auto ArgString = A->getAsString(Args);
     std::string Nearest;
     if (getOpts().findNearest(ArgString, Nearest, VisibilityMask) > 1) {
-      if (!IsCLMode() && getOpts().findExact(ArgString, Nearest,
-                                             llvm::opt::Visibility(
-                                                 options::CC1Option))) {
+      if (getOpts().findExact(ArgString, Nearest,
+                              llvm::opt::Visibility(options::CC1Option))) {
         DiagID = diag::err_drv_unknown_argument_with_suggestion;
         Diags.Report(DiagID) << ArgString << "-Xclang " + Nearest;
       } else {
-        DiagID = IsCLMode() ? diag::warn_drv_unknown_argument_clang_cl
-                            : diag::err_drv_unknown_argument;
+        DiagID = diag::err_drv_unknown_argument;
         Diags.Report(DiagID) << ArgString;
       }
     } else {
-      DiagID = IsCLMode()
-                   ? diag::warn_drv_unknown_argument_clang_cl_with_suggestion
-                   : diag::err_drv_unknown_argument_with_suggestion;
+      DiagID = diag::err_drv_unknown_argument_with_suggestion;
       Diags.Report(DiagID) << ArgString << Nearest;
     }
     ContainsError |= Diags.getDiagnosticLevel(DiagID, SourceLocation()) >
@@ -302,11 +295,10 @@ phases::ID Driver::getFinalPhase(const ArgList &Args,
   Arg *PhaseArg = nullptr;
   phases::ID FinalPhase;
 
-  // -{E,EP,P,M,MM} only run the preprocessor.
+  // -{E,M,MM} only run the preprocessor.
   if (CCCIsCPP() || (PhaseArg = Args.getLastArg(options::OPT_E)) ||
-      (PhaseArg = Args.getLastArg(options::OPT__SLASH_EP)) ||
       (PhaseArg = Args.getLastArg(options::OPT_M, options::OPT_MM)) ||
-      (PhaseArg = Args.getLastArg(options::OPT__SLASH_P)) || CCGenDiagnostics) {
+      CCGenDiagnostics) {
     FinalPhase = phases::Preprocess;
 
     // --precompile only runs up to precompilation.
@@ -399,10 +391,6 @@ DerivedArgList *Driver::TranslateInputArgs(const InputArgList &Args,
   const llvm::opt::OptTable &Opts = getOpts();
   DerivedArgList *DAL = new DerivedArgList(Args);
 
-  std::optional<ClangCLArgs> CLArgs;
-  if (IsCLMode())
-    CLArgs.emplace(Args, Triple);
-
   bool HasNostdlib = Args.hasArg(options::OPT_nostdlib);
   bool HasNostdlibxx = Args.hasArg(options::OPT_nostdlibxx);
   bool HasNodefaultlib = Args.hasArg(options::OPT_nodefaultlibs);
@@ -417,21 +405,6 @@ DerivedArgList *Driver::TranslateInputArgs(const InputArgList &Args,
     }
     if (A->getOption().matches(options::OPT_end_no_unused_arguments)) {
       IgnoreUnused = false;
-      continue;
-    }
-
-    if (CLArgs && CLArgs->translateArg(A, *DAL))
-      continue;
-
-    // Preserve MSVC macro syntax for Clang's other driver modes as well.
-    if ((CLArgs || Triple.isWindowsMSVCEnvironment()) &&
-        A->getOption().matches(options::OPT_D)) {
-      const char *Value =
-          ClangCLArgs::translateMacroDefinition(A->getValue(), Args);
-      if (Value == A->getValue())
-        DAL->append(A);
-      else
-        DAL->AddJoinedArg(A, Opts.getOption(options::OPT_D), Value);
       continue;
     }
 
@@ -1010,11 +983,11 @@ bool Driver::readConfigFile(StringRef FileName,
   llvm::sys::path::native(CfgFileName);
   bool ContainErrors = false;
   auto NewHeadOptions = std::make_unique<InputArgList>(
-      ParseArgStrings(NewCfgHeadArgs, /*UseDriverMode=*/true, ContainErrors));
+      ParseArgStrings(NewCfgHeadArgs, ContainErrors));
   if (ContainErrors)
     return true;
   auto NewTailOptions = std::make_unique<InputArgList>(
-      ParseArgStrings(NewCfgTailArgs, /*UseDriverMode=*/true, ContainErrors));
+      ParseArgStrings(NewCfgTailArgs, ContainErrors));
   if (ContainErrors)
     return true;
 
@@ -1238,7 +1211,7 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   // Arguments specified in command line.
   bool ContainsError;
   CLOptions = std::make_unique<InputArgList>(
-      ParseArgStrings(ArgList.slice(1), /*UseDriverMode=*/true, ContainsError));
+      ParseArgStrings(ArgList.slice(1), ContainsError));
 
   // Try parsing configuration file.
   if (!ContainsError)
@@ -1254,27 +1227,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     for (auto *Opt : *CLOptions)
       if (!Opt->getOption().matches(options::OPT_config))
         appendOneArg(Args, Opt);
-
-  // In CL mode, look for any pass-through arguments
-  if (IsCLMode() && !ContainsError) {
-    SmallVector<const char *, 16> CLModePassThroughArgList;
-    for (const auto *A : Args.filtered(options::OPT__SLASH_clang)) {
-      A->claim();
-      CLModePassThroughArgList.push_back(A->getValue());
-    }
-
-    if (!CLModePassThroughArgList.empty()) {
-      // Parse any pass through args using default clang processing rather
-      // than clang-cl processing.
-      auto CLModePassThroughOptions = std::make_unique<InputArgList>(
-          ParseArgStrings(CLModePassThroughArgList, /*UseDriverMode=*/false,
-                          ContainsError));
-
-      if (!ContainsError)
-        for (auto *Opt : *CLModePassThroughOptions)
-          appendOneArg(Args, Opt);
-    }
-  }
 
   // Check for working directory option before accessing any files
   if (Arg *WD = Args.getLastArg(options::OPT_working_directory))
@@ -1324,18 +1276,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
 
   // FIXME: TargetTriple is used by the target-prefixed calls to as/ld
   // and getToolChain is const.
-  if (IsCLMode()) {
-    // clang-cl targets MSVC-style Win32.
-    llvm::Triple T(TargetTriple);
-    T.setOS(llvm::Triple::Win32);
-    T.setVendor(llvm::Triple::PC);
-    T.setEnvironment(llvm::Triple::MSVC);
-    T.setObjectFormat(llvm::Triple::COFF);
-    if (Args.hasArg(options::OPT__SLASH_arm64EC))
-      T.setArch(llvm::Triple::aarch64, llvm::Triple::AArch64SubArch_arm64ec);
-    TargetTriple = T.str();
-  }
-
   if (const Arg *A = Args.getLastArg(options::OPT_target))
     TargetTriple = A->getValue();
   if (const Arg *A = Args.getLastArg(options::OPT_ccc_install_dir))
@@ -1449,8 +1389,7 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
         }));
     bool MLContainsError;
     auto MultilibMacroDefineList =
-        std::make_unique<InputArgList>(ParseArgStrings(
-            MLMacroDefinesChar, /*UseDriverMode=*/false, MLContainsError));
+        std::make_unique<InputArgList>(ParseArgStrings(MLMacroDefinesChar, MLContainsError));
     if (!MLContainsError) {
       for (auto *Opt : *MultilibMacroDefineList) {
         appendOneArg(*UArgs, Opt);
@@ -1473,14 +1412,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
           << TripleVersionName << TC.getTripleString();
       ContainsError = true;
     }
-  }
-
-  // Report warning when arm64EC option is overridden by specified target
-  if ((TC.getTriple().getArch() != llvm::Triple::aarch64 ||
-       TC.getTriple().getSubArch() != llvm::Triple::AArch64SubArch_arm64ec) &&
-      UArgs->hasArg(options::OPT__SLASH_arm64EC)) {
-    getDiags().Report(clang::diag::warn_target_override_arm64ec)
-        << TC.getTripleString();
   }
 
   // A common user mistake is specifying a target of aarch64-none-eabi or
@@ -2697,11 +2628,7 @@ bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
     return true;
 
   if (TypoCorrect) {
-    // Check if the filename is a typo for an option flag. OptTable thinks
-    // that all args that are not known options and that start with / are
-    // filenames, but e.g. `/diagnostic:caret` is more likely a typo for
-    // the option `/diagnostics:caret` than a reference to a file in the root
-    // directory.
+    // Check if the filename is a typo for an option flag.
     std::string Nearest;
     if (getOpts().findNearest(Value, Nearest, getOptionVisibilityMask()) <= 1) {
       Diag(clang::diag::err_drv_no_such_file_with_suggestion)
@@ -2709,43 +2636,6 @@ bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
       return false;
     }
   }
-
-  // In CL mode, don't error on apparently non-existent linker inputs, because
-  // they can be influenced by linker flags the clang driver might not
-  // understand.
-  // Examples:
-  // - `clang-cl main.cc ole32.lib` in a non-MSVC shell will make the driver
-  //   module look for an MSVC installation in the registry. (We could ask
-  //   the MSVCToolChain object if it can find `ole32.lib`, but the logic to
-  //   look in the registry might move into lld-link in the future so that
-  //   lld-link invocations in non-MSVC shells just work too.)
-  // - `clang-cl ... /link ...` can pass arbitrary flags to the linker,
-  //   including /libpath:, which is used to find .lib and .obj files.
-  // So do not diagnose this on the driver level. Rely on the linker diagnosing
-  // it. (If we don't end up invoking the linker, this means we'll emit a
-  // "'linker' input unused [-Wunused-command-line-argument]" warning instead
-  // of an error.)
-  //
-  // Only do this skip after the typo correction step above. `/Brepo` is treated
-  // as TY_Object, but it's clearly a typo for `/Brepro`. It seems fine to emit
-  // an error if we have a flag that's within an edit distance of 1 from a
-  // flag. (Users can use `-Wl,` or `/linker` to launder the flag past the
-  // driver in the unlikely case they run into this.)
-  //
-  // Don't do this for inputs that start with a '/', else we'd pass options
-  // like /libpath: through to the linker silently.
-  //
-  // Emitting an error for linker inputs can also cause incorrect diagnostics
-  // with the gcc driver. The command
-  //     clang -fuse-ld=lld -Wl,--chroot,some/dir /file.o
-  // will make lld look for some/dir/file.o, while we will diagnose here that
-  // `/file.o` does not exist. However, configure scripts check if
-  // `clang /GR-` compiles without error to see if the compiler is cl.exe,
-  // so we can't downgrade diagnostics for `/GR-` from an error to a warning
-  // in cc mode. (We can in cl mode because cl.exe itself only warns on
-  // unknown flags.)
-  if (IsCLMode() && Ty == types::TY_Object && !Value.starts_with("/"))
-    return true;
 
   Diag(clang::diag::err_drv_no_such_file) << Value;
   return false;
@@ -2775,29 +2665,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
   // actually use it, so we warn about unused -x arguments.
   types::ID InputType = types::TY_Nothing;
   Arg *InputTypeArg = nullptr;
-
-  // The last /TC or /TP option sets the input type to C or C++ globally.
-  if (Arg *TCTP = Args.getLastArgNoClaim(options::OPT__SLASH_TC,
-                                         options::OPT__SLASH_TP)) {
-    InputTypeArg = TCTP;
-    InputType = TCTP->getOption().matches(options::OPT__SLASH_TC)
-                    ? types::TY_C
-                    : types::TY_CXX;
-
-    Arg *Previous = nullptr;
-    bool ShowNote = false;
-    for (Arg *A :
-         Args.filtered(options::OPT__SLASH_TC, options::OPT__SLASH_TP)) {
-      if (Previous) {
-        Diag(clang::diag::warn_drv_overriding_option)
-            << Previous->getSpelling() << A->getSpelling();
-        ShowNote = true;
-      }
-      Previous = A;
-    }
-    if (ShowNote)
-      Diag(clang::diag::note_drv_t_option_is_global);
-  }
 
   // Warn -x after last input file has no effect
   {
@@ -2834,23 +2701,19 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
             // spurious errors (e.g., no inputs).
             assert(!CCGenDiagnostics && "stdin produces no crash reproducer");
             if (!Args.hasArgNoClaim(options::OPT_E) && !CCCIsCPP())
-              Diag(IsCLMode() ? clang::diag::err_drv_unknown_stdin_type_clang_cl
-                              : clang::diag::err_drv_unknown_stdin_type);
+              Diag(clang::diag::err_drv_unknown_stdin_type);
             Ty = types::TY_C;
           }
         } else {
           // Otherwise lookup by extension.
-          // Fallback is C if invoked as C preprocessor, C++ if invoked with
-          // clang-cl /E, or Object otherwise.
+          // Fallback is C if invoked as C preprocessor, or Object otherwise.
           // We use a host hook here because Darwin at least has its own
           // idea of what .s is.
           if (const char *Ext = strrchr(Value, '.'))
             Ty = TC.LookupTypeForExtension(Ext + 1);
 
           if (Ty == types::TY_INVALID) {
-            if (IsCLMode() && (Args.hasArgNoClaim(options::OPT_E) || CCGenDiagnostics))
-              Ty = types::TY_CXX;
-            else if (CCCIsCPP() || CCGenDiagnostics)
+            if (CCCIsCPP() || CCGenDiagnostics)
               Ty = types::TY_C;
             else
               Ty = types::TY_Object;
@@ -2891,17 +2754,8 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
           Ty = CXXHeaderUnitType(CXX20HeaderType);
       } else {
         assert(InputTypeArg && "InputType set w/o InputTypeArg");
-        if (!InputTypeArg->getOption().matches(options::OPT_x)) {
-          // If emulating cl.exe, make sure that /TC and /TP don't affect input
-          // object files.
-          const char *Ext = strrchr(Value, '.');
-          if (Ext && TC.LookupTypeForExtension(Ext + 1) == types::TY_Object)
-            Ty = types::TY_Object;
-        }
-        if (Ty == types::TY_INVALID) {
-          Ty = InputType;
-          InputTypeArg->claim();
-        }
+        Ty = InputType;
+        InputTypeArg->claim();
       }
 
       if ((Ty == types::TY_C || Ty == types::TY_CXX) &&
@@ -2911,22 +2765,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
       if (DiagnoseInputExistence(Value, Ty, /*TypoCorrect=*/true))
         Inputs.push_back(std::make_pair(Ty, A));
 
-    } else if (A->getOption().matches(options::OPT__SLASH_Tc)) {
-      StringRef Value = A->getValue();
-      if (DiagnoseInputExistence(Value, types::TY_C,
-                                 /*TypoCorrect=*/false)) {
-        Arg *InputArg = makeInputArg(Args, Opts, A->getValue());
-        Inputs.push_back(std::make_pair(types::TY_C, InputArg));
-      }
-      A->claim();
-    } else if (A->getOption().matches(options::OPT__SLASH_Tp)) {
-      StringRef Value = A->getValue();
-      if (DiagnoseInputExistence(Value, types::TY_CXX,
-                                 /*TypoCorrect=*/false)) {
-        Arg *InputArg = makeInputArg(Args, Opts, A->getValue());
-        Inputs.push_back(std::make_pair(types::TY_CXX, InputArg));
-      }
-      A->claim();
     } else if (A->getOption().hasFlag(options::LinkerInput)) {
       // Just treat as object type, we could make a special type for this if
       // necessary.
@@ -2970,53 +2808,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
 void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
                              const InputList &Inputs,
                              ActionList &Actions) const {
-
-  // Diagnose misuse of /Fo and /Fa.
-  if (Arg *FoArg = Args.getLastArg(options::OPT__SLASH_Fo),
-      *FaArg = Args.getLastArg(options::OPT__SLASH_Fa);
-      FoArg || FaArg) {
-    // Linker inputs do not produce the outputs named by /Fo and /Fa.
-    unsigned NumCompiledInputs = llvm::count_if(
-        Inputs, [](const InputTy &I) { return I.first != types::TY_Object; });
-
-    for (Arg *A : {FoArg, FaArg}) {
-      if (!A)
-        continue;
-      StringRef V = A->getValue();
-      if (NumCompiledInputs > 1 && !V.empty() &&
-          !llvm::sys::path::is_separator(V.back())) {
-        // Check whether /Fo or /Fa names an output file for multiple inputs.
-        Diag(clang::diag::err_drv_out_file_argument_with_multiple_sources)
-            << A->getSpelling() << V;
-        Args.eraseArg(A->getOption().getID());
-      }
-    }
-  }
-
-  // Diagnose misuse of /o.
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_o)) {
-    if (A->getValue()[0] == '\0') {
-      // It has to have a value.
-      Diag(clang::diag::err_drv_missing_argument) << A->getSpelling() << 1;
-      Args.eraseArg(options::OPT__SLASH_o);
-    }
-  }
-
-  // Ignore /Yc/Yu if both /Yc and /Yu passed but with different filenames.
-  Arg *YcArg = Args.getLastArg(options::OPT__SLASH_Yc);
-  Arg *YuArg = Args.getLastArg(options::OPT__SLASH_Yu);
-  if (YcArg && YuArg && strcmp(YcArg->getValue(), YuArg->getValue()) != 0) {
-    Diag(clang::diag::warn_drv_ycyu_different_arg_clang_cl);
-    Args.eraseArg(options::OPT__SLASH_Yc);
-    Args.eraseArg(options::OPT__SLASH_Yu);
-    YcArg = YuArg = nullptr;
-  }
-  if (YcArg && Inputs.size() > 1) {
-    Diag(clang::diag::warn_drv_yc_multiple_inputs_clang_cl);
-    Args.eraseArg(options::OPT__SLASH_Yc);
-    YcArg = nullptr;
-  }
-
   Arg *FinalPhaseArg;
   phases::ID FinalPhase = getFinalPhase(Args, &FinalPhaseArg);
 
@@ -3043,7 +2834,7 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
     // `-dumpdir x-` to cc1. If -o is unspecified, use
     // stem(getDefaultImageName()) (usually stem("a.out") = "a").
     if (!Args.hasArg(options::OPT_dumpdir)) {
-      Arg *FinalOutput = Args.getLastArg(options::OPT_o, options::OPT__SLASH_o);
+      Arg *FinalOutput = Args.getLastArg(options::OPT_o);
       Arg *Arg = Args.MakeSeparateArg(
           nullptr, getOpts().getOption(options::OPT_dumpdir),
           Args.MakeArgString(
@@ -3053,16 +2844,6 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
       Arg->claim();
       Args.append(Arg);
     }
-  }
-
-  if (FinalPhase == phases::Preprocess || Args.hasArg(options::OPT__SLASH_Y_)) {
-    // If only preprocessing or /Y- is used, all pch handling is disabled.
-    // Rather than check for it everywhere, just remove clang-cl pch-related
-    // flags here.
-    Args.eraseArg(options::OPT__SLASH_Fp);
-    Args.eraseArg(options::OPT__SLASH_Yc);
-    Args.eraseArg(options::OPT__SLASH_Yu);
-    YcArg = YuArg = nullptr;
   }
 
   if (Args.hasArg(options::OPT_include_pch) &&
@@ -3104,9 +2885,7 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
       // Special case '-E' warning on a previously preprocessed file to make
       // more sense.
       else if (InitialPhase == phases::Compile &&
-               (Args.getLastArg(options::OPT__SLASH_EP,
-                                options::OPT__SLASH_P) ||
-                Args.getLastArg(options::OPT_E) ||
+               (Args.getLastArg(options::OPT_E) ||
                 Args.getLastArg(options::OPT_M, options::OPT_MM)) &&
                getPreprocessedType(InputType) == types::TY_INVALID)
         Diag(clang::diag::warn_drv_preprocessed_input_file_unused)
@@ -3119,33 +2898,11 @@ void Driver::handleArguments(Compilation &C, DerivedArgList &Args,
             << (FinalPhaseArg ? FinalPhaseArg->getSpelling() : "");
       continue;
     }
-
-    if (YcArg) {
-      // Add a separate precompile phase for the compile phase.
-      if (FinalPhase >= phases::Compile) {
-        const types::ID HeaderType = lookupHeaderTypeForSourceType(InputType);
-        // Build the pipeline for the pch file.
-        Action *ClangClPch = C.MakeAction<InputAction>(*InputArg, HeaderType);
-        auto HostLTO = C.getDefaultToolChain().getLTOMode(Args);
-        for (phases::ID Phase : types::getCompilationPhases(HeaderType))
-          ClangClPch = ConstructPhaseAction(C, Args, Phase, ClangClPch,
-                                            Action::OFK_None, HostLTO);
-        assert(ClangClPch);
-        Actions.push_back(ClangClPch);
-        // The driver currently exits after the first failed command.  This
-        // relies on that behavior, to make sure if the pch generation fails,
-        // the main compilation won't run.
-        // FIXME: If the main compilation fails, the PCH generation should
-        // probably not be considered successful either.
-      }
-    }
   }
 
   // Claim any options which are obviously only used for compilation.
-  if (LinkOnly) {
+  if (LinkOnly)
     Args.ClaimAllArgs(options::OPT_CompileOnly_Group);
-    Args.ClaimAllArgs(options::OPT_cl_compile_Group);
-  }
 }
 
 /// HIP non-RDC \c -S for AMDGCN: emit host and device assembly separately and
@@ -3348,8 +3105,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
     }
   }
 
-  // Claim ignored clang-cl options.
-  Args.ClaimAllArgs(options::OPT_cl_ignored_Group);
 }
 
 /// \return true if \p Triple is a SPIR-V target with no vendor or OS, such as
@@ -4216,22 +3971,18 @@ void Driver::BuildJobs(Compilation &C) const {
           continue;
       }
 
-      // In clang-cl, don't mention unknown arguments here since they have
-      // already been warned about.
-      if (!IsCLMode() || !A->getOption().matches(options::OPT_UNKNOWN)) {
-        if (A->getOption().hasFlag(options::TargetSpecific) &&
-            !A->isIgnoredTargetSpecific() && !HasAssembleJob &&
-            // When for example -### or -v is used
-            // without a file, target specific options are not
-            // consumed/validated.
-            // Instead emitting an error emit a warning instead.
-            !C.getActions().empty()) {
-          Diag(diag::err_drv_unsupported_opt_for_target)
-              << A->getSpelling() << getTargetTriple();
-        } else if (ReportUnusedArguments) {
-          Diag(clang::diag::warn_drv_unused_argument)
-              << A->getAsString(C.getArgs());
-        }
+      if (A->getOption().hasFlag(options::TargetSpecific) &&
+          !A->isIgnoredTargetSpecific() && !HasAssembleJob &&
+          // When for example -### or -v is used
+          // without a file, target specific options are not
+          // consumed/validated.
+          // Instead emitting an error emit a warning instead.
+          !C.getActions().empty()) {
+        Diag(diag::err_drv_unsupported_opt_for_target)
+            << A->getSpelling() << getTargetTriple();
+      } else if (ReportUnusedArguments) {
+        Diag(clang::diag::warn_drv_unused_argument)
+            << A->getAsString(C.getArgs());
       }
     }
   }
@@ -4305,9 +4056,7 @@ class ToolSelector final {
   /// Return true if an assemble action can be collapsed.
   bool canCollapseAssembleAction() const {
     return TC.useIntegratedAs() && !SaveTemps &&
-           !C.getArgs().hasArg(options::OPT_via_file_asm) &&
-           !C.getArgs().hasArg(options::OPT__SLASH_FA) &&
-           !C.getArgs().hasArg(options::OPT__SLASH_Fa);
+           !C.getArgs().hasArg(options::OPT_via_file_asm);
   }
 
   /// Return true if a preprocessor action can be collapsed.
@@ -4810,39 +4559,6 @@ const char *Driver::getDefaultImageName() const {
   return Target.isOSWindows() ? "a.exe" : "a.out";
 }
 
-/// Create output filename based on ArgValue, which could either be a
-/// full filename, filename without extension, or a directory. If ArgValue
-/// does not provide a filename, then use BaseName, and use the extension
-/// suitable for FileType.
-static const char *MakeCLOutputFilename(const ArgList &Args, StringRef ArgValue,
-                                        StringRef BaseName,
-                                        types::ID FileType) {
-  SmallString<128> Filename = ArgValue;
-
-  if (ArgValue.empty()) {
-    // If the argument is empty, output to BaseName in the current dir.
-    Filename = BaseName;
-  } else if (llvm::sys::path::is_separator(Filename.back())) {
-    // If the argument is a directory, output to BaseName in that dir.
-    llvm::sys::path::append(Filename, BaseName);
-  }
-
-  if (!llvm::sys::path::has_extension(ArgValue)) {
-    // If the argument didn't provide an extension, then set it.
-    const char *Extension = types::getTypeTempSuffix(FileType, true);
-
-    if (FileType == types::TY_Image &&
-        Args.hasArg(options::OPT__SLASH_LD, options::OPT__SLASH_LDd)) {
-      // The output file is a dll.
-      Extension = "dll";
-    }
-
-    llvm::sys::path::replace_extension(Filename, Extension);
-  }
-
-  return Args.MakeArgString(Filename.c_str());
-}
-
 static bool HasPreprocessOutput(const Action &JA) {
   if (isa<PreprocessJobAction>(JA))
     return true;
@@ -4925,8 +4641,7 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
   llvm::PrettyStackTraceString CrashInfo("Computing output path");
 
   auto CreateTempOutputPath = [&](StringRef Prefix) {
-    const char *Suffix =
-        types::getTypeTempSuffix(JA.getType(), IsCLMode());
+    const char *Suffix = types::getTypeTempSuffix(JA.getType());
     // The non-offloading toolchain on Darwin requires deterministic input
     // file name for binaries to be deterministic, therefore it needs unique
     // directory.
@@ -4954,18 +4669,6 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
       return C.addResultFile(FinalOutput->getValue(), &JA);
   }
 
-  // For /P, preprocess to file named after BaseInput.
-  if (C.getArgs().hasArg(options::OPT__SLASH_P)) {
-    assert(AtTopLevel && isa<PreprocessJobAction>(JA));
-    StringRef BaseName = llvm::sys::path::filename(BaseInput);
-    StringRef NameArg;
-    if (Arg *A = C.getArgs().getLastArg(options::OPT__SLASH_Fi))
-      NameArg = A->getValue();
-    return C.addResultFile(
-        MakeCLOutputFilename(C.getArgs(), NameArg, BaseName, types::TY_PP_C),
-        &JA);
-  }
-
   // Default to writing to stdout?
   if (AtTopLevel && !CCGenDiagnostics && HasPreprocessOutput(JA)) {
     return "-";
@@ -4974,18 +4677,6 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
   if (JA.getType() == types::TY_ModuleFile &&
       C.getArgs().getLastArg(options::OPT_module_file_info)) {
     return "-";
-  }
-
-  // Is this the assembly listing for /FA?
-  if (JA.getType() == types::TY_PP_Asm &&
-      (C.getArgs().hasArg(options::OPT__SLASH_FA) ||
-       C.getArgs().hasArg(options::OPT__SLASH_Fa))) {
-    // Use /Fa and the input filename to determine the asm file name.
-    StringRef BaseName = llvm::sys::path::filename(BaseInput);
-    StringRef FaValue = C.getArgs().getLastArgValue(options::OPT__SLASH_Fa);
-    return C.addResultFile(
-        MakeCLOutputFilename(C.getArgs(), FaValue, BaseName, JA.getType()),
-        &JA);
   }
 
   bool SpecifiedModuleOutput =
@@ -5003,9 +4694,7 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
   }
 
   // Output to a temporary file?
-  if ((!AtTopLevel && !isSaveTempsEnabled() &&
-       !C.getArgs().hasArg(options::OPT__SLASH_Fo)) ||
-      CCGenDiagnostics) {
+  if ((!AtTopLevel && !isSaveTempsEnabled()) || CCGenDiagnostics) {
     StringRef Name = llvm::sys::path::filename(BaseInput);
     return CreateTempOutputPath(Name.split('.').first);
   }
@@ -5032,66 +4721,28 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
   // Determine what the derived output name should be.
   const char *NamedOutput;
 
-  if ((JA.getType() == types::TY_Object || JA.getType() == types::TY_LTO_BC ||
-       JA.getType() == types::TY_LLVM_BC ||
-       JA.getType() == types::TY_LLVM_IR) &&
-      C.getArgs().hasArg(options::OPT__SLASH_Fo, options::OPT__SLASH_o)) {
-    // The /Fo or /o flag decides the object filename.
-    StringRef Val =
-        C.getArgs()
-            .getLastArg(options::OPT__SLASH_Fo, options::OPT__SLASH_o)
-            ->getValue();
-    NamedOutput =
-        MakeCLOutputFilename(C.getArgs(), Val, BaseName, JA.getType());
-  } else if (JA.getType() == types::TY_Image &&
-             C.getArgs().hasArg(options::OPT__SLASH_Fe,
-                                options::OPT__SLASH_o)) {
-    // The /Fe or /o flag names the linked file.
-    StringRef Val =
-        C.getArgs()
-            .getLastArg(options::OPT__SLASH_Fe, options::OPT__SLASH_o)
-            ->getValue();
-    NamedOutput =
-        MakeCLOutputFilename(C.getArgs(), Val, BaseName, types::TY_Image);
-  } else if (JA.getType() == types::TY_Image) {
-    if (IsCLMode()) {
-      // clang-cl uses BaseName for the executable name.
-      NamedOutput =
-          MakeCLOutputFilename(C.getArgs(), "", BaseName, types::TY_Image);
-    } else {
-      SmallString<128> Output(getDefaultImageName());
-      // HIP image for device compilation with -fno-gpu-rdc is per compilation
-      // unit.
-      bool IsHIPNoRDC = JA.getOffloadingDeviceKind() == Action::OFK_HIP &&
-                        !C.getArgs().hasFlag(options::OPT_fgpu_rdc,
-                                             options::OPT_fno_gpu_rdc, false);
-      bool UseOutExtension = IsHIPNoRDC || isa<OffloadPackagerJobAction>(JA);
-      if (UseOutExtension) {
-        Output = BaseName;
-        llvm::sys::path::replace_extension(Output, "");
-      }
-      Output += OffloadingPrefix;
-      if (MultipleArchs && !BoundArchStr.empty()) {
-        Output += "-";
-        Output.append(BoundArchStr);
-      }
-      if (UseOutExtension)
-        Output += ".out";
-      NamedOutput = C.getArgs().MakeArgString(Output.c_str());
+  if (JA.getType() == types::TY_Image) {
+    SmallString<128> Output(getDefaultImageName());
+    // HIP image for device compilation with -fno-gpu-rdc is per compilation
+    // unit.
+    bool IsHIPNoRDC = JA.getOffloadingDeviceKind() == Action::OFK_HIP &&
+                      !C.getArgs().hasFlag(options::OPT_fgpu_rdc,
+                                           options::OPT_fno_gpu_rdc, false);
+    bool UseOutExtension = IsHIPNoRDC || isa<OffloadPackagerJobAction>(JA);
+    if (UseOutExtension) {
+      Output = BaseName;
+      llvm::sys::path::replace_extension(Output, "");
     }
-  } else if (JA.getType() == types::TY_PCH && IsCLMode()) {
-    NamedOutput = C.getArgs().MakeArgString(GetClPchPath(C, BaseName));
-  } else if (JA.getType() == types::TY_AST &&
-             C.getArgs().hasArg(options::OPT__SLASH_o)) {
-    StringRef Val =
-        C.getArgs()
-            .getLastArg(options::OPT__SLASH_o)
-            ->getValue();
-    NamedOutput =
-        MakeCLOutputFilename(C.getArgs(), Val, BaseName, types::TY_Object);
+    Output += OffloadingPrefix;
+    if (MultipleArchs && !BoundArchStr.empty()) {
+      Output += "-";
+      Output.append(BoundArchStr);
+    }
+    if (UseOutExtension)
+      Output += ".out";
+    NamedOutput = C.getArgs().MakeArgString(Output.c_str());
   } else {
-    const char *Suffix =
-        types::getTypeTempSuffix(JA.getType(), IsCLMode());
+    const char *Suffix = types::getTypeTempSuffix(JA.getType());
     assert(Suffix && "All types used for output should have a suffix.");
 
     std::string::size_type End = std::string::npos;
@@ -5155,15 +4806,14 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
     if (SameFile) {
       StringRef Name = llvm::sys::path::filename(BaseInput);
       std::pair<StringRef, StringRef> Split = Name.split('.');
-      std::string TmpName = GetTemporaryPath(
-          Split.first,
-          types::getTypeTempSuffix(JA.getType(), IsCLMode()));
+      std::string TmpName =
+          GetTemporaryPath(Split.first, types::getTypeTempSuffix(JA.getType()));
       return C.addTempFile(C.getArgs().MakeArgString(TmpName));
     }
   }
 
   // As an annoying special case, PCH generation doesn't strip the pathname.
-  if (JA.getType() == types::TY_PCH && !IsCLMode()) {
+  if (JA.getType() == types::TY_PCH) {
     llvm::sys::path::remove_filename(BasePath);
     if (BasePath.empty())
       BasePath = NamedOutput;
@@ -5367,28 +5017,6 @@ std::string Driver::GetTemporaryDirectory(StringRef Prefix) const {
   return std::string(Path);
 }
 
-std::string Driver::GetClPchPath(Compilation &C, StringRef BaseName) const {
-  SmallString<128> Output;
-  if (Arg *FpArg = C.getArgs().getLastArg(options::OPT__SLASH_Fp)) {
-    // FIXME: If anybody needs it, implement this obscure rule:
-    // "If you specify a directory without a file name, the default file name
-    // is VCx0.pch., where x is the major version of Visual C++ in use."
-    Output = FpArg->getValue();
-
-    // "If you do not specify an extension as part of the path name, an
-    // extension of .pch is assumed. "
-    if (!llvm::sys::path::has_extension(Output))
-      Output += ".pch";
-  } else {
-    if (Arg *YcArg = C.getArgs().getLastArg(options::OPT__SLASH_Yc))
-      Output = YcArg->getValue();
-    if (Output.empty())
-      Output = BaseName;
-    llvm::sys::path::replace_extension(Output, ".pch");
-  }
-  return std::string(Output);
-}
-
 const ToolChain &Driver::getOffloadToolChain(
     const llvm::opt::ArgList &Args, const Action::OffloadKind Kind,
     const llvm::Triple &Target, const llvm::Triple &AuxTarget) const {
@@ -5531,12 +5159,7 @@ bool Driver::GetReleaseVersion(StringRef Str,
   return false;
 }
 
-llvm::opt::Visibility
-Driver::getOptionVisibilityMask(bool UseDriverMode) const {
-  if (!UseDriverMode)
-    return llvm::opt::Visibility(options::ClangOption);
-  if (IsCLMode())
-    return llvm::opt::Visibility(options::CLOption);
+llvm::opt::Visibility Driver::getOptionVisibilityMask() const {
   return llvm::opt::Visibility(options::ClangOption);
 }
 
@@ -5548,8 +5171,6 @@ const char *Driver::getExecutableForDriverMode(DriverMode Mode) {
     return "clang++";
   case CPPMode:
     return "clang-cpp";
-  case CLMode:
-    return "clang-cl";
   }
 
   llvm_unreachable("Unhandled Mode");
@@ -5574,61 +5195,28 @@ llvm::StringRef clang::driver::getDriverMode(StringRef ProgName,
   return Opt.consume_front(OptName) ? Opt : "";
 }
 
-bool driver::IsClangCL(StringRef DriverMode) { return DriverMode == "cl"; }
-
 llvm::Error driver::expandResponseFiles(SmallVectorImpl<const char *> &Args,
-                                        bool ClangCLMode,
                                         llvm::BumpPtrAllocator &Alloc,
                                         llvm::vfs::FileSystem *FS) {
-  // Parse response files using the GNU syntax, unless we're in CL mode. There
-  // are two ways to put clang in CL compatibility mode: ProgName is either
-  // clang-cl or cl, or --driver-mode=cl is on the command line. The normal
-  // command line parsing can't happen until after response file parsing, so we
-  // have to manually search for a --driver-mode=cl argument the hard way.
-  // Finally, our -cc1 tools don't care which tokenization mode we use because
-  // response files written by clang will tokenize the same way in either mode.
-  enum { Default, POSIX, Windows } RSPQuoting = Default;
+  // Parse response files using the GNU syntax unless --rsp-quoting=windows is
+  // given. The normal command line parsing can't happen until after response
+  // file parsing, so look for the option by hand.
+  bool WindowsQuoting = false;
   for (const char *F : Args) {
     if (strcmp(F, "--rsp-quoting=posix") == 0)
-      RSPQuoting = POSIX;
+      WindowsQuoting = false;
     else if (strcmp(F, "--rsp-quoting=windows") == 0)
-      RSPQuoting = Windows;
+      WindowsQuoting = true;
   }
 
-  // Determines whether we want nullptr markers in Args to indicate response
-  // files end-of-lines. We only use this for the /LINK driver argument with
-  // clang-cl.exe on Windows.
-  bool MarkEOLs = ClangCLMode;
-
-  llvm::cl::TokenizerCallback Tokenizer;
-  if (RSPQuoting == Windows || (RSPQuoting == Default && ClangCLMode))
-    Tokenizer = &llvm::cl::TokenizeWindowsCommandLine;
-  else
-    Tokenizer = &llvm::cl::TokenizeGNUCommandLine;
-
-  if (MarkEOLs && Args.size() > 1 && StringRef(Args[1]).starts_with("-cc1"))
-    MarkEOLs = false;
-
-  llvm::cl::ExpansionContext ECtx(Alloc, Tokenizer);
-  ECtx.setMarkEOLs(MarkEOLs);
+  llvm::cl::ExpansionContext ECtx(Alloc,
+                                  WindowsQuoting
+                                      ? &llvm::cl::TokenizeWindowsCommandLine
+                                      : &llvm::cl::TokenizeGNUCommandLine);
   if (FS)
     ECtx.setVFS(FS);
 
-  if (llvm::Error Err = ECtx.expandResponseFiles(Args))
-    return Err;
-
-  // If -cc1 came from a response file, remove the EOL sentinels.
-  auto FirstArg = llvm::find_if(llvm::drop_begin(Args),
-                                [](const char *A) { return A != nullptr; });
-  if (FirstArg != Args.end() && StringRef(*FirstArg).starts_with("-cc1")) {
-    // If -cc1 came from a response file, remove the EOL sentinels.
-    if (MarkEOLs) {
-      auto newEnd = std::remove(Args.begin(), Args.end(), nullptr);
-      Args.resize(newEnd - Args.begin());
-    }
-  }
-
-  return llvm::Error::success();
+  return ECtx.expandResponseFiles(Args);
 }
 
 static const char *GetStableCStr(llvm::StringSet<> &SavedStrings, StringRef S) {

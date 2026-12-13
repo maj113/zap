@@ -1347,7 +1347,7 @@ def All : DiagGroup<"all", [Most, Parentheses, Switch, SwitchBool,
                             MisleadingIndentation, PackedNonPod,
                             VLACxxExtension]>;
 
-// Warnings that should be in clang-cl /w4.
+// Warnings that are in MSVC's /W4 (-WCL4).
 def : DiagGroup<"CL4", [All, Extra]>;
 
 // Warnings enabled by -pedantic.  This is magically filled in by TableGen.

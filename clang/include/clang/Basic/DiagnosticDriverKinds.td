@@ -24,8 +24,6 @@ def err_drv_unsupported_option_argument_for_target : Error<
   "unsupported argument '%1' to option '%0' for target '%2'">;
 def err_drv_unknown_stdin_type : Error<
   "-E or -x required when input is from standard input">;
-def err_drv_unknown_stdin_type_clang_cl : Error<
-  "use /Tc or /Tp to set input type for standard input">;
 def err_drv_unknown_language : Error<"language not recognized: '%0'">;
 def err_drv_invalid_arch_name : Error<
   "invalid arch name '%0'">;
@@ -35,9 +33,6 @@ def err_drv_invalid_riscv_cpu_name_for_target : Error<
   "cpu '%0' does not support rv%select{32|64}1">;
 def err_drv_invalid_riscv_mtune_string : Error<
   "invalid %select{-mtune|tune feature}0 string '%1': %2">;
-def warn_drv_invalid_arch_name_with_suggestion : Warning<
-  "ignoring invalid /arch: argument '%0'; for %select{64|32}1-bit expected one of %2">,
-  InGroup<UnusedCommandLineArgument>;
 def warn_drv_avr_mcu_not_specified : Warning<
   "no target microcontroller specified, please pass -mmcu=<mcu name>">,
   InGroup<AVRRtlibLinkingQuirks>;
@@ -99,9 +94,6 @@ def err_drv_sycl_no_rdc_multiple_targets : Error<
   "'%0' is not supported with multiple SYCL offloading targets">;
 
 // SYCL Windows-specific diagnostics
-def err_drv_sycl_requires_dynamic_crt : Error<
-  "SYCL requires dynamic C++ runtime (/MD or /MDd); "
-  "static C++ runtime (/MT or /MTd) is not supported">;
 
 def err_drv_no_spv_tools : Error<"cannot find SPIR-V Tools binary '%0', which "
                                  "is required for SPIR-V compilation. "
@@ -214,8 +206,6 @@ def err_drv_invalid_output_with_multiple_archs : Error<
 def err_drv_no_input_files : Error<"no input files">;
 def err_drv_output_argument_with_multiple_files : Error<
   "cannot specify -o when generating multiple output files">;
-def err_drv_out_file_argument_with_multiple_sources : Error<
-  "cannot specify '%0%1' when compiling multiple source files">;
 def err_no_external_assembler : Error<
   "there is no external assembler that can be used on this platform">;
 def err_drv_unable_to_remove_file : Error<
@@ -322,20 +312,8 @@ def err_drv_I_dash_not_supported : Error<
 def err_drv_unknown_argument : Error<"unknown argument: '%0'">;
 def err_drv_unknown_argument_with_suggestion : Error<
   "unknown argument '%0'; did you mean '%1'?">;
-def warn_drv_unknown_argument_clang_cl : Warning<
-  "unknown argument ignored in clang-cl: '%0'">,
-  InGroup<UnknownArgument>;
-def warn_drv_unknown_argument_clang_cl_with_suggestion : Warning<
-  "unknown argument ignored in clang-cl '%0'; did you mean '%1'?">,
-  InGroup<UnknownArgument>;
 def err_drv_unknown_target_triple : Error<"unknown target triple '%0'">;
 
-def warn_drv_ycyu_different_arg_clang_cl : Warning<
-  "support for '/Yc' and '/Yu' with different filenames not implemented yet; flags ignored">,
-  InGroup<ClangClPch>;
-def warn_drv_yc_multiple_inputs_clang_cl : Warning<
-  "support for '/Yc' with more than one source file not implemented yet; flag ignored">,
-  InGroup<ClangClPch>;
 
 def warn_drv_potentially_misspelled_joined_argument : Warning<
   "joined argument treated as '%0'; did you mean '%1'?">, InGroup<UnknownArgument>;
@@ -567,10 +545,6 @@ def warn_drv_math_errno_enabled_after_veclib: Warning<
 
 def note_drv_command_failed_diag_msg : Note<
   "diagnostic msg: %0">;
-def note_drv_t_option_is_global : Note<
-  "the last '/TC' or '/TP' option takes precedence over earlier instances">;
-def note_drv_address_sanitizer_debug_runtime : Note<
-  "AddressSanitizer doesn't support linking with debug runtime libraries yet">;
 def note_drv_use_standard : Note<"use '%0'"
   "%select{| or '%3'|, '%3', or '%4'|, '%3', '%4', or '%5'}2 "
   "for '%1' standard">;
@@ -800,9 +774,6 @@ def err_drv_invalid_or_unsupported_offload_target : Error<
 def err_drv_cuda_offload_only_emit_bc : Error<
   "CUDA offload target is supported only along with --emit-llvm">;
 
-def warn_target_override_arm64ec : Warning<
-  "/arm64EC has been overridden by specified target: %0; option ignored">,
-  InGroup<OptionIgnored>;
 
 def err_drv_target_variant_invalid : Error<
   "unsupported '%0' value '%1'; use 'ios-macabi' instead">;

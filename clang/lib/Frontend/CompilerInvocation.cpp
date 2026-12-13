@@ -1747,9 +1747,6 @@ static void GenerateDependencyOutputArgs(const DependencyOutputOptions &Opts,
 #include "clang/Options/Options.inc"
 #undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
 
-  if (Opts.ShowIncludesDest != ShowIncludesDestination::None)
-    GenerateArg(Consumer, OPT_show_includes);
-
   for (const auto &Dep : Opts.ExtraDeps) {
     switch (Dep.second) {
     case EDK_SanitizeIgnorelist:
@@ -1771,9 +1768,7 @@ static void GenerateDependencyOutputArgs(const DependencyOutputOptions &Opts,
 }
 
 static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
-                                      ArgList &Args, DiagnosticsEngine &Diags,
-                                      frontend::ActionKind Action,
-                                      bool ShowLineMarkers) {
+                                      ArgList &Args, DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   DependencyOutputOptions &DependencyOutputOpts = Opts;
@@ -1781,18 +1776,6 @@ static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
-
-  if (Args.hasArg(OPT_show_includes)) {
-    // Writing both /showIncludes and preprocessor output to stdout
-    // would produce interleaved output, so use stderr for /showIncludes.
-    // This behaves the same as cl.exe, when /E, /EP or /P are passed.
-    if (Action == frontend::PrintPreprocessedInput || !ShowLineMarkers)
-      Opts.ShowIncludesDest = ShowIncludesDestination::Stderr;
-    else
-      Opts.ShowIncludesDest = ShowIncludesDestination::Stdout;
-  } else {
-    Opts.ShowIncludesDest = ShowIncludesDestination::None;
-  }
 
   // Add sanitizer ignorelists as extra dependencies.
   // They won't be discovered by the regular preprocessor, so
@@ -3910,9 +3893,6 @@ static void GeneratePreprocessorArgs(const PreprocessorOptions &Opts,
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OPTION_WITH_MARSHALLING
 
-  if (Opts.PCHWithHdrStop && !Opts.PCHWithHdrStopCreate)
-    GenerateArg(Consumer, OPT_pch_through_hdrstop_use);
-
   for (const auto &D : Opts.DeserializedPCHDeclsToErrorOn)
     GenerateArg(Consumer, OPT_error_on_deserialized_pch_decl, D);
 
@@ -3979,9 +3959,6 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OPTION_WITH_MARSHALLING
-
-  Opts.PCHWithHdrStop = Args.hasArg(OPT_pch_through_hdrstop_create) ||
-                        Args.hasArg(OPT_pch_through_hdrstop_use);
 
   for (const auto *A : Args.filtered(OPT_error_on_deserialized_pch_decl))
     Opts.DeserializedPCHDeclsToErrorOn.insert(A->getValue());
@@ -4271,9 +4248,7 @@ bool CompilerInvocation::CreateFromArgsImpl(
   ParsePreprocessorOutputArgs(Res.getPreprocessorOutputOpts(), Args, Diags,
                               Res.getFrontendOpts().ProgramAction);
 
-  ParseDependencyOutputArgs(Res.getDependencyOutputOpts(), Args, Diags,
-                            Res.getFrontendOpts().ProgramAction,
-                            Res.getPreprocessorOutputOpts().ShowLineMarkers);
+  ParseDependencyOutputArgs(Res.getDependencyOutputOpts(), Args, Diags);
   if (!Res.getDependencyOutputOpts().OutputFile.empty() &&
       Res.getDependencyOutputOpts().Targets.empty())
     Diags.Report(diag::err_fe_dependency_file_requires_MT);

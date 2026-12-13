@@ -26,17 +26,16 @@ class HeaderIncludesCallback : public PPCallbacks {
   bool OwnsOutputFile;
   bool ShowAllHeaders;
   bool ShowDepth;
-  bool MSStyle;
 
 public:
   HeaderIncludesCallback(const Preprocessor *PP, bool ShowAllHeaders_,
                          raw_ostream *OutputFile_,
                          const DependencyOutputOptions &DepOpts,
-                         bool OwnsOutputFile_, bool ShowDepth_, bool MSStyle_)
+                         bool OwnsOutputFile_, bool ShowDepth_)
       : SM(PP->getSourceManager()), OutputFile(OutputFile_), DepOpts(DepOpts),
         CurrentIncludeDepth(0), HasProcessedPredefines(false),
         OwnsOutputFile(OwnsOutputFile_), ShowAllHeaders(ShowAllHeaders_),
-        ShowDepth(ShowDepth_), MSStyle(MSStyle_) {}
+        ShowDepth(ShowDepth_) {}
 
   ~HeaderIncludesCallback() override {
     if (OwnsOutputFile)
@@ -163,24 +162,17 @@ public:
 }
 
 static void PrintHeaderInfo(raw_ostream *OutputFile, StringRef Filename,
-                            bool ShowDepth, unsigned CurrentIncludeDepth,
-                            bool MSStyle) {
+                            bool ShowDepth, unsigned CurrentIncludeDepth) {
   // Write to a temporary string to avoid unnecessary flushing on errs().
   SmallString<512> Pathname(Filename);
-  if (!MSStyle)
-    Lexer::Stringify(Pathname);
+  Lexer::Stringify(Pathname);
 
   SmallString<256> Msg;
-  if (MSStyle)
-    Msg += "Note: including file:";
-
   if (ShowDepth) {
     // The main source file is at depth 1, so skip one dot.
     for (unsigned i = 1; i != CurrentIncludeDepth; ++i)
-      Msg += MSStyle ? ' ' : '.';
-
-    if (!MSStyle)
-      Msg += ' ';
+      Msg += '.';
+    Msg += ' ';
   }
   Msg += Pathname;
   Msg += '\n';
@@ -192,23 +184,9 @@ static void PrintHeaderInfo(raw_ostream *OutputFile, StringRef Filename,
 void clang::AttachHeaderIncludeGen(Preprocessor &PP,
                                    const DependencyOutputOptions &DepOpts,
                                    bool ShowAllHeaders, StringRef OutputPath,
-                                   bool ShowDepth, bool MSStyle) {
+                                   bool ShowDepth) {
   raw_ostream *OutputFile = &llvm::errs();
   bool OwnsOutputFile = false;
-
-  // Choose output stream, when printing in cl.exe /showIncludes style.
-  if (MSStyle) {
-    switch (DepOpts.ShowIncludesDest) {
-    default:
-      llvm_unreachable("Invalid destination for /showIncludes output!");
-    case ShowIncludesDestination::Stderr:
-      OutputFile = &llvm::errs();
-      break;
-    case ShowIncludesDestination::Stdout:
-      OutputFile = &llvm::outs();
-      break;
-    }
-  }
 
   // Open the output file, if used.
   if (!OutputPath.empty()) {
@@ -237,13 +215,11 @@ void clang::AttachHeaderIncludeGen(Preprocessor &PP,
     // Print header info for extra headers, pretending they were discovered by
     // the regular preprocessor. The primary use case is to support proper
     // generation of Make / Ninja file dependencies for implicit includes, such
-    // as sanitizer ignorelists. It's only important for cl.exe compatibility,
-    // the GNU way to generate rules is -M / -MM / -MD / -MMD.
+    // as sanitizer ignorelists.
     for (const auto &Header : DepOpts.ExtraDeps)
-      PrintHeaderInfo(OutputFile, Header.first, ShowDepth, 2, MSStyle);
+      PrintHeaderInfo(OutputFile, Header.first, ShowDepth, 2);
     PP.addPPCallbacks(std::make_unique<HeaderIncludesCallback>(
-        &PP, ShowAllHeaders, OutputFile, DepOpts, OwnsOutputFile, ShowDepth,
-        MSStyle));
+        &PP, ShowAllHeaders, OutputFile, DepOpts, OwnsOutputFile, ShowDepth));
     break;
   }
   case HIFMT_JSON:
@@ -301,8 +277,7 @@ void HeaderIncludesCallback::FileChanged(SourceLocation Loc,
   // "<command line>" and "<built-in>" in a bunch of places.
   if (Reason == PPCallbacks::EnterFile &&
       UserLoc.getFilename() != StringRef("<command line>")) {
-    PrintHeaderInfo(OutputFile, UserLoc.getFilename(), ShowDepth, IncludeDepth,
-                    MSStyle);
+    PrintHeaderInfo(OutputFile, UserLoc.getFilename(), ShowDepth, IncludeDepth);
   }
 }
 
@@ -316,7 +291,7 @@ void HeaderIncludesCallback::FileSkipped(const FileEntryRef &SkippedFile,
     return;
 
   PrintHeaderInfo(OutputFile, SkippedFile.getName(), ShowDepth,
-                  CurrentIncludeDepth + 1, MSStyle);
+                  CurrentIncludeDepth + 1);
 }
 
 void HeaderIncludesJSONCallback::EndOfMainFile() {

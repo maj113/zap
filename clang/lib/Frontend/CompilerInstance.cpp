@@ -556,12 +556,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
                            /*ShowDepth=*/false);
   }
 
-  if (DepOpts.ShowIncludesDest != ShowIncludesDestination::None) {
-    AttachHeaderIncludeGen(*PP, DepOpts,
-                           /*ShowAllHeaders=*/true, /*OutputPath=*/"",
-                           /*ShowDepth=*/true, /*MSStyle=*/true);
-  }
-
   if (GetDependencyDirectives)
     PP->setDependencyDirectivesGetter(*GetDependencyDirectives);
 

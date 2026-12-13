@@ -708,9 +708,7 @@ Sema::ActOnCXXTypeid(SourceLocation OpLoc, SourceLocation LParenLoc,
   if (!getLangOpts().RTTIData && !Result.isInvalid())
     if (auto *CTE = dyn_cast<CXXTypeidExpr>(Result.get()))
       if (CTE->isPotentiallyEvaluated() && !CTE->isMostDerived(Context))
-        Diag(OpLoc, diag::warn_no_typeid_with_rtti_disabled)
-            << (getDiagnostics().getDiagnosticOptions().getFormat() ==
-                DiagnosticOptions::MSVC);
+        Diag(OpLoc, diag::warn_no_typeid_with_rtti_disabled);
   return Result;
 }
 

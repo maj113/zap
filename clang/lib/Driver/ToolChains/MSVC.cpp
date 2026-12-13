@@ -155,8 +155,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString("--dependent-lib=amath"));
   }
 
-  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles) &&
-      !C.getDriver().IsCLMode()) {
+  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
     CmdArgs.push_back("-defaultlib:libcmt");
     CmdArgs.push_back("-defaultlib:oldnames");
   }
@@ -164,16 +163,14 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // If the VC environment hasn't been configured (perhaps because the user
   // did not run vcvarsall), try to build a consistent link environment.  If
   // the environment variable is set however, assume the user knows what
-  // they're doing. If the user passes /vctoolsdir or /winsdkdir, trust that
+  // they're doing. If the user passes the tools or SDK paths, trust that
   // over env vars.
-  if (const Arg *A = Args.getLastArg(options::OPT__SLASH_diasdkdir,
-                                     options::OPT__SLASH_winsysroot)) {
-    // cl.exe doesn't find the DIA SDK automatically, so this too requires
-    // explicit flags and doesn't automatically look in "DIA SDK" relative
-    // to the path we found for VCToolChainPath.
+  if (const Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_windows_sys_root)) {
+    // The DIA SDK is not found automatically, so this too requires explicit
+    // flags and doesn't automatically look in "DIA SDK" relative to the path
+    // we found for VCToolChainPath.
     llvm::SmallString<128> DIAPath(A->getValue());
-    if (A->getOption().getID() == options::OPT__SLASH_winsysroot)
-      llvm::sys::path::append(DIAPath, "DIA SDK");
+    llvm::sys::path::append(DIAPath, "DIA SDK");
 
     // The DIA SDK always uses the legacy vc arch, even in new MSVC versions.
     llvm::sys::path::append(DIAPath, "lib",
@@ -181,9 +178,9 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(Args.MakeArgString(Twine("-libpath:") + DIAPath));
   }
   if (!llvm::sys::Process::GetEnv("LIB") ||
-      Args.hasArg(options::OPT__SLASH_vctoolsdir,
-                  options::OPT__SLASH_vctoolsversion,
-                  options::OPT__SLASH_winsysroot)) {
+      Args.hasArg(options::OPT_Xmicrosoft_visualc_tools_root,
+                  options::OPT_Xmicrosoft_visualc_tools_version,
+                  options::OPT_Xmicrosoft_windows_sys_root)) {
     CmdArgs.push_back(Args.MakeArgString(
         Twine("-libpath:") +
         TC.getSubDirectoryPath(llvm::SubDirectoryType::Lib)));
@@ -192,9 +189,9 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
         TC.getSubDirectoryPath(llvm::SubDirectoryType::Lib, "atlmfc")));
   }
   if (!llvm::sys::Process::GetEnv("LIB") ||
-      Args.hasArg(options::OPT__SLASH_winsdkdir,
-                  options::OPT__SLASH_winsdkversion,
-                  options::OPT__SLASH_winsysroot)) {
+      Args.hasArg(options::OPT_Xmicrosoft_windows_sdk_root,
+                  options::OPT_Xmicrosoft_windows_sdk_version,
+                  options::OPT_Xmicrosoft_windows_sys_root)) {
     if (TC.useUniversalCRT()) {
       std::string UniversalCRTLibPath;
       if (TC.getUniversalCRTLibraryPath(Args, UniversalCRTLibPath))
@@ -207,7 +204,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
           Args.MakeArgString(std::string("-libpath:") + WindowsSdkLibPath));
   }
 
-  if (!C.getDriver().IsCLMode() && Args.hasArg(options::OPT_L))
+  if (Args.hasArg(options::OPT_L))
     for (const auto &LibPath : Args.getAllArgValues(options::OPT_L))
       CmdArgs.push_back(Args.MakeArgString("-libpath:" + LibPath));
 
@@ -227,16 +224,15 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   CmdArgs.push_back("-nologo");
 
-  if (Args.hasArg(options::OPT_g_Group, options::OPT__SLASH_Z7))
+  if (Args.hasArg(options::OPT_g_Group))
     CmdArgs.push_back("-debug");
 
-  // If we specify /hotpatch, let the linker add padding in front of each
+  // If we specify -fms-hotpatch, let the linker add padding in front of each
   // function, like MSVC does.
-  if (Args.hasArg(options::OPT_fms_hotpatch, options::OPT__SLASH_hotpatch))
+  if (Args.hasArg(options::OPT_fms_hotpatch))
     CmdArgs.push_back("-functionpadmin");
 
-  // Pass on /Brepro if it was passed to the compiler.
-  // Note that /Brepro maps to -mno-incremental-linker-compatible.
+  // Pass -Brepro for -mno-incremental-linker-compatible.
   bool DefaultIncrementalLinkerCompatible =
       C.getDefaultToolChain().getTriple().isWindowsMSVCEnvironment();
   if (!Args.hasFlag(options::OPT_mincremental_linker_compatible,
@@ -244,8 +240,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                     DefaultIncrementalLinkerCompatible))
     CmdArgs.push_back("-Brepro");
 
-  bool DLL = Args.hasArg(options::OPT__SLASH_LD, options::OPT__SLASH_LDd,
-                         options::OPT_shared);
+  bool DLL = Args.hasArg(options::OPT_shared);
   if (DLL) {
     CmdArgs.push_back(Args.MakeArgString("-dll"));
 
@@ -270,8 +265,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(Args.MakeArgString("-incremental:no"));
     CmdArgs.push_back(TC.getCompilerRTArgString(Args, "asan_dynamic"));
     auto defines = Args.getAllArgValues(options::OPT_D);
-    if (Args.hasArg(options::OPT__SLASH_MD, options::OPT__SLASH_MDd) ||
-        llvm::is_contained(defines, "_DLL")) {
+    if (llvm::is_contained(defines, "_DLL")) {
       // Make sure the dynamic runtime thunk is not optimized out at link time
       // to ensure proper SEH handling.
       CmdArgs.push_back(Args.MakeArgString(
@@ -289,24 +283,6 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString(
           std::string("-wholearchive:") +
           TC.getCompilerRT(Args, "asan_static_runtime_thunk")));
-    }
-  }
-
-  Args.AddAllArgValues(CmdArgs, options::OPT__SLASH_link);
-
-  // Control Flow Guard checks
-  for (const Arg *A : Args.filtered(options::OPT__SLASH_guard)) {
-    StringRef GuardArgs = A->getValue();
-    if (GuardArgs.equals_insensitive("cf") ||
-        GuardArgs.equals_insensitive("cf,nochecks")) {
-      // MSVC doesn't yet support the "nochecks" modifier.
-      CmdArgs.push_back("-guard:cf");
-    } else if (GuardArgs.equals_insensitive("cf-")) {
-      CmdArgs.push_back("-guard:cf-");
-    } else if (GuardArgs.equals_insensitive("ehcont")) {
-      CmdArgs.push_back("-guard:ehcont");
-    } else if (GuardArgs.equals_insensitive("ehcont-")) {
-      CmdArgs.push_back("-guard:ehcont-");
     }
   }
 
@@ -533,15 +509,15 @@ MSVCToolChain::MSVCToolChain(const Driver &D, const llvm::Triple &Triple,
   getProgramPaths().push_back(getDriver().Dir);
 
   std::optional<llvm::StringRef> VCToolsDir, VCToolsVersion;
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_vctoolsdir))
+  if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_visualc_tools_root))
     VCToolsDir = A->getValue();
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_vctoolsversion))
+  if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_visualc_tools_version))
     VCToolsVersion = A->getValue();
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_winsdkdir))
+  if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_windows_sdk_root))
     WinSdkDir = A->getValue();
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_winsdkversion))
+  if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_windows_sdk_version))
     WinSdkVersion = A->getValue();
-  if (Arg *A = Args.getLastArg(options::OPT__SLASH_winsysroot))
+  if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_windows_sys_root))
     WinSysRoot = A->getValue();
 
   // Check the command line first, that's the user explicitly telling us what to
@@ -837,10 +813,6 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
                                   "include");
   }
 
-  // Add %INCLUDE%-like directories from the -imsvc flag.
-  for (const auto &Path : DriverArgs.getAllArgValues(options::OPT__SLASH_imsvc))
-    addSystemInclude(DriverArgs, CC1Args, Path);
-
   auto AddSystemIncludesFromEnv = [&](StringRef Var) -> bool {
     if (auto Val = llvm::sys::Process::GetEnv(Var)) {
       SmallVector<StringRef, 8> Dirs;
@@ -853,21 +825,14 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     return false;
   };
 
-  // Add %INCLUDE%-like dirs via /external:env: flags.
-  for (const auto &Var :
-       DriverArgs.getAllArgValues(options::OPT__SLASH_external_env)) {
-    AddSystemIncludesFromEnv(Var);
-  }
-
   // Add DIA SDK include if requested.
-  if (const Arg *A = DriverArgs.getLastArg(options::OPT__SLASH_diasdkdir,
-                                           options::OPT__SLASH_winsysroot)) {
-    // cl.exe doesn't find the DIA SDK automatically, so this too requires
-    // explicit flags and doesn't automatically look in "DIA SDK" relative
-    // to the path we found for VCToolChainPath.
+  if (const Arg *A =
+          DriverArgs.getLastArg(options::OPT_Xmicrosoft_windows_sys_root)) {
+    // The DIA SDK is not found automatically, so this too requires explicit
+    // flags and doesn't automatically look in "DIA SDK" relative to the path
+    // we found for VCToolChainPath.
     llvm::SmallString<128> DIASDKPath(A->getValue());
-    if (A->getOption().getID() == options::OPT__SLASH_winsysroot)
-      llvm::sys::path::append(DIASDKPath, "DIA SDK");
+    llvm::sys::path::append(DIASDKPath, "DIA SDK");
     AddSystemIncludeWithSubfolder(DriverArgs, CC1Args, std::string(DIASDKPath),
                                   "include");
   }
@@ -882,9 +847,9 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   // paths set by vcvarsall.bat. Skip if the user expressly set any of the
   // Windows SDK or VC Tools options.
   if (!DriverArgs.hasArg(
-          options::OPT__SLASH_vctoolsdir, options::OPT__SLASH_vctoolsversion,
-          options::OPT__SLASH_winsysroot, options::OPT__SLASH_winsdkdir,
-          options::OPT__SLASH_winsdkversion)) {
+          options::OPT_Xmicrosoft_visualc_tools_root, options::OPT_Xmicrosoft_visualc_tools_version,
+          options::OPT_Xmicrosoft_windows_sys_root, options::OPT_Xmicrosoft_windows_sdk_root,
+          options::OPT_Xmicrosoft_windows_sdk_version)) {
     bool Found = AddSystemIncludesFromEnv("INCLUDE");
     Found |= AddSystemIncludesFromEnv("EXTERNAL_INCLUDE");
     if (Found)
@@ -972,7 +937,7 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 void MSVCToolChain::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
                                                  ArgStringList &CC1Args) const {
   // MSVC STL paths are added from AddClangSystemIncludeArgs during normal
-  // compilation to preserve clang-cl header search order.
+  // compilation to preserve MSVC header search order.
   if (DriverArgs.hasArg(options::OPT_print_cxx_stdlib_include_dirs) &&
       !DriverArgs.hasArg(options::OPT_stdlib_EQ))
     AddMSVCStdlibIncludeArgs(DriverArgs, CC1Args);

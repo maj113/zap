@@ -314,17 +314,8 @@ void Command::setRedirectFiles(
   RedirectFiles = Redirects;
 }
 
-void Command::PrintFileNames() const {
-  if (PrintInputFilenames) {
-    for (const auto &Arg : InputInfoList)
-      llvm::outs() << llvm::sys::path::filename(Arg.getFilename()) << "\n";
-    llvm::outs().flush();
-  }
-}
-
 int Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
                      std::string *ErrMsg, bool *ExecutionFailed) const {
-  PrintFileNames();
 
   SmallVector<const char *, 128> Argv;
   if (ResponseFile == nullptr) {
@@ -413,7 +404,6 @@ int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
   if (!InProcess)
     return Command::Execute(Redirects, ErrMsg, ExecutionFailed);
 
-  PrintFileNames();
 
   SmallVector<const char *, 128> Argv;
   Argv.push_back(getExecutable());

@@ -78,20 +78,7 @@ types::ID types::getPrecompiledType(ID Id) {
   return TY_INVALID;
 }
 
-const char *types::getTypeTempSuffix(ID Id, bool CLStyle) {
-  if (CLStyle) {
-    switch (Id) {
-    case TY_Object:
-    case TY_LTO_BC:
-      return "obj";
-    case TY_Image:
-      return "exe";
-    case TY_PP_Asm:
-      return "asm";
-    default:
-      break;
-    }
-  }
+const char *types::getTypeTempSuffix(ID Id) {
   return getInfo(Id).TempSuffix;
 }
 
@@ -438,27 +425,5 @@ ID types::lookupCXXTypeForCType(ID Id) {
     return types::TY_CXXHeader;
   case types::TY_PP_CHeader:
     return types::TY_PP_CXXHeader;
-  }
-}
-
-ID types::lookupHeaderTypeForSourceType(ID Id) {
-  switch (Id) {
-  default:
-    return Id;
-
-  // FIXME: Handle preprocessed input types.
-  case types::TY_C:
-    return types::TY_CHeader;
-  case types::TY_CXX:
-  case types::TY_CXXModule:
-  case types::TY_CXXStdModule:
-    return types::TY_CXXHeader;
-  case types::TY_ObjC:
-    return types::TY_ObjCHeader;
-  case types::TY_ObjCXX:
-    return types::TY_ObjCXXHeader;
-  case types::TY_CL:
-  case types::TY_CLCXX:
-    return types::TY_CLHeader;
   }
 }
