@@ -29,7 +29,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/MemAlloc.h"
-#include "llvm/Support/ReverseIteration.h"
+#include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/type_traits.h"
 #include <algorithm>
 #include <cassert>
@@ -533,18 +533,14 @@ public:
   using iterator_category = std::forward_iterator_tag;
 
 private:
-  using BucketItTy =
-      conditional_t<shouldReverseIterate<KeyT>(),
-                         std::reverse_iterator<pointer>, pointer>;
-
-  BucketItTy Ptr = {};
-  BucketItTy End = {};
-  // The non-reversed bucket base and the parallel used array.  They map a
-  // bucket back to its index so AdvancePastEmptyBuckets can consult the bits.
+  pointer Ptr = {};
+  pointer End = {};
+  // The bucket base and the parallel used array.  They map a bucket back to
+  // its index so AdvancePastEmptyBuckets can consult the bits.
   pointer Buckets = {};
   const UsedT *Used = {};
 
-  DenseMapIterator(BucketItTy Pos, BucketItTy E, pointer BucketsBase,
+  DenseMapIterator(pointer Pos, pointer E, pointer BucketsBase,
                    const UsedT *U, const DebugEpochBase &Epoch)
       : DebugEpochBase::HandleBase(&Epoch), Ptr(Pos), End(E),
         Buckets(BucketsBase), Used(U) {
@@ -561,8 +557,7 @@ public:
     // empty buckets.
     if (IsEmpty)
       return makeEnd(Buckets, Used, NumBuckets, Epoch);
-    auto R = maybeReverse(llvm::make_range(Buckets, Buckets + NumBuckets));
-    DenseMapIterator Iter(R.begin(), R.end(), Buckets, Used, Epoch);
+    DenseMapIterator Iter(Buckets, Buckets + NumBuckets, Buckets, Used, Epoch);
     Iter.AdvancePastEmptyBuckets();
     return Iter;
   }
@@ -570,17 +565,14 @@ public:
   static DenseMapIterator makeEnd(pointer Buckets, const UsedT *Used,
                                   unsigned NumBuckets,
                                   const DebugEpochBase &Epoch) {
-    auto R = maybeReverse(llvm::make_range(Buckets, Buckets + NumBuckets));
-    return DenseMapIterator(R.end(), R.end(), Buckets, Used, Epoch);
+    return DenseMapIterator(Buckets + NumBuckets, Buckets + NumBuckets, Buckets,
+                            Used, Epoch);
   }
 
   static DenseMapIterator makeIterator(pointer P, pointer Buckets,
                                        const UsedT *Used, unsigned NumBuckets,
                                        const DebugEpochBase &Epoch) {
-    auto R = maybeReverse(llvm::make_range(Buckets, Buckets + NumBuckets));
-    constexpr int Offset = shouldReverseIterate<KeyT>() ? 1 : 0;
-    return DenseMapIterator(BucketItTy(P + Offset), R.end(), Buckets, Used,
-                            Epoch);
+    return DenseMapIterator(P, Buckets + NumBuckets, Buckets, Used, Epoch);
   }
 
   // Converting ctor from non-const iterators to const iterators. SFINAE'd out
@@ -627,37 +619,25 @@ public:
 
 private:
   void AdvancePastEmptyBuckets() {
-    if constexpr (shouldReverseIterate<KeyT>()) {
-      while (Ptr != End && !llvm::densemap::detail::used(Used, &*Ptr - Buckets))
-        ++Ptr;
-    } else {
-      // Forward iteration skips empty buckets a used-word (32 buckets) at a
-      // time: scan from the current index for the next set occupancy bit.
-      const size_t N = End - Buckets;
-      size_t I = Ptr - Buckets;
-      if (I >= N) {
+    // Forward iteration skips empty buckets a used-word (32 buckets) at a
+    // time: scan from the current index for the next set occupancy bit.
+    const size_t N = End - Buckets;
+    size_t I = Ptr - Buckets;
+    if (I >= N) {
+      Ptr = End;
+      return;
+    }
+    const size_t NW = llvm::densemap::detail::usedWords(N);
+    size_t W = I >> 5;
+    UsedT Bits = Used[W] & (~UsedT(0) << (I & 31));
+    while (Bits == 0) {
+      if (++W == NW) {
         Ptr = End;
         return;
       }
-      const size_t NW = llvm::densemap::detail::usedWords(N);
-      size_t W = I >> 5;
-      UsedT Bits = Used[W] & (~UsedT(0) << (I & 31));
-      while (Bits == 0) {
-        if (++W == NW) {
-          Ptr = End;
-          return;
-        }
-        Bits = Used[W];
-      }
-      Ptr = Buckets + ((W << 5) + llvm::countr_zero(Bits));
+      Bits = Used[W];
     }
-  }
-
-  static auto maybeReverse(iterator_range<pointer> Range) {
-    if constexpr (shouldReverseIterate<KeyT>())
-      return reverse(Range);
-    else
-      return Range;
+    Ptr = Buckets + ((W << 5) + llvm::countr_zero(Bits));
   }
 };
 
