@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/ABI/FunctionInfo.h"
+#include <memory>
 
 using namespace llvm;
 using namespace llvm::abi;
