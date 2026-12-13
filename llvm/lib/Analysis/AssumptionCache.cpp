@@ -280,8 +280,6 @@ AssumptionCache &AssumptionCacheTracker::getAssumptionCache(Function &F) {
   return *IP.first->second;
 }
 
-void AssumptionCacheTracker::verifyAnalysis() const {}
-
 AssumptionCacheTracker::AssumptionCacheTracker() : ImmutablePass(ID) {}
 
 AssumptionCacheTracker::AssumptionCacheTracker(AssumptionCacheTracker &Main)
