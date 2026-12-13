@@ -374,10 +374,7 @@ public:
   Expected<ArrayRef<uint8_t>> getSectionContents(const Elf_Shdr &Sec) const;
 };
 
-using ELF32LEFile = ELFFile<ELF32LE>;
 using ELF64LEFile = ELFFile<ELF64LE>;
-using ELF32BEFile = ELFFile<ELF32BE>;
-using ELF64BEFile = ELFFile<ELF64BE>;
 
 template <class ELFT>
 inline Expected<const typename ELFT::Shdr *>
@@ -798,10 +795,7 @@ inline uint32_t hashGnu(StringRef Name) {
   return H;
 }
 
-extern template class LLVM_TEMPLATE_ABI llvm::object::ELFFile<ELF32LE>;
-extern template class LLVM_TEMPLATE_ABI llvm::object::ELFFile<ELF32BE>;
 extern template class LLVM_TEMPLATE_ABI llvm::object::ELFFile<ELF64LE>;
-extern template class LLVM_TEMPLATE_ABI llvm::object::ELFFile<ELF64BE>;
 
 } // end namespace object
 } // end namespace llvm

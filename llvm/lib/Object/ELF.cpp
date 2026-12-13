@@ -157,7 +157,4 @@ ELFFile<ELFT>::crels(const Elf_Shdr &Sec) const {
   return decodeCrel(*ContentsOrErr);
 }
 
-template class LLVM_EXPORT_TEMPLATE llvm::object::ELFFile<ELF32LE>;
-template class LLVM_EXPORT_TEMPLATE llvm::object::ELFFile<ELF32BE>;
 template class LLVM_EXPORT_TEMPLATE llvm::object::ELFFile<ELF64LE>;
-template class LLVM_EXPORT_TEMPLATE llvm::object::ELFFile<ELF64BE>;
