@@ -30,10 +30,6 @@ bool VerifyMachineDomInfo = false;
 #endif
 } // namespace llvm
 
-static cl::opt<bool, true> VerifyMachineDomInfoX(
-    "verify-machine-dom-info", cl::location(VerifyMachineDomInfo), cl::Hidden,
-    cl::desc("Verify machine dominator info (time consuming)"));
-
 namespace llvm {
 template class LLVM_EXPORT_TEMPLATE DomTreeNodeBase<MachineBasicBlock>;
 template class LLVM_EXPORT_TEMPLATE

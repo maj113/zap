@@ -49,6 +49,7 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/VectorUtils.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -76,10 +77,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "interleaved-access"
 
-static cl::opt<bool> LowerInterleavedAccesses(
-    "lower-interleaved-accesses",
-    cl::desc("Enable lowering interleaved accesses to intrinsics"),
-    cl::init(true), cl::Hidden);
+static constexpr bool LowerInterleavedAccesses = true;
 
 namespace {
 

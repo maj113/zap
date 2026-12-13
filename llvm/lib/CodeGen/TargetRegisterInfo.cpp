@@ -42,11 +42,9 @@
 
 using namespace llvm;
 
-static cl::opt<unsigned>
-    HugeSizeForSplit("huge-size-for-split", cl::Hidden,
-                     cl::desc("A threshold of live range size which may cause "
-                              "high compile time cost in global splitting."),
-                     cl::init(5000));
+// A threshold of live range size which may cause high compile time cost in
+// global splitting.
+static constexpr unsigned HugeSizeForSplit = 5000;
 
 TargetRegisterInfo::TargetRegisterInfo(
     const TargetRegisterInfoDesc *ID, const char *SubRegIndexStrings,

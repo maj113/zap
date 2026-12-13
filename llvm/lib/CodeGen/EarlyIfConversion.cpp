@@ -32,6 +32,7 @@
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineTraceMetrics.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/Register.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
@@ -49,37 +50,25 @@ using namespace llvm;
 
 // Absolute maximum number of instructions allowed per speculated block.
 // This bypasses all other heuristics, so it should be set fairly high.
-static cl::opt<unsigned>
-BlockInstrLimit("early-ifcvt-limit", cl::init(30), cl::Hidden,
-  cl::desc("Maximum number of instructions per speculated block."));
+static constexpr unsigned BlockInstrLimit = 30;
 
 // Stress testing mode - disable heuristics.
-static cl::opt<bool> Stress("stress-early-ifcvt", cl::Hidden,
-  cl::desc("Turn all knobs to 11"));
+static constexpr bool Stress = false;
 
 // Enable analysis of data dependent branches (conditions derived from loads).
-static cl::opt<bool> EnableDataDependentBranchAnalysis(
-    "enable-early-ifcvt-data-dependent", cl::Hidden, cl::init(false),
-    cl::desc("Enable hard-to-predict branch analysis for if-conversion"));
+static constexpr bool EnableDataDependentBranchAnalysis = false;
 
 // Limit the number steps we take when searching conditions that depend on
 // values recently loaded from memory.
-static cl::opt<unsigned>
-    MaxNumSteps("early-ifcvt-max-steps", cl::Hidden, cl::init(16),
-                cl::desc("Limit the number of steps taken when searching for a "
-                         "recently loaded value"));
+static constexpr unsigned MaxNumSteps = 16;
 
 // Limit the work done when looking for calls between a load and the condition
 // it feeds.
-static cl::opt<unsigned> MaxRegionInstrs(
-    "early-ifcvt-max-region-instrs", cl::Hidden, cl::init(64),
-    cl::desc("Limit the number of blocks and instructions examined when "
-             "searching for calls between a load and the condition it feeds"));
+static constexpr unsigned MaxRegionInstrs = 64;
 
-static cl::opt<unsigned> ColdEdgeThreshold(
-    "early-ifcvt-cold-edge-threshold", cl::Hidden, cl::init(1),
-    cl::desc("Cold edge probability threshold in percent for using no "
-             "critical-path extension budget (0 disables the threshold)"));
+// The cold edge probability threshold in percent below which a branch gets no
+// critical-path extension budget.
+static constexpr unsigned ColdEdgeThreshold = 1;
 
 //===----------------------------------------------------------------------===//
 //                                 SSAIfConv
@@ -1087,7 +1076,7 @@ bool EarlyIfConverter::shouldConvertIf() {
   const BranchProbability ColdProb =
       std::min(MBPI.getEdgeProbability(IfConv.Head, IfConv.TBB),
                MBPI.getEdgeProbability(IfConv.Head, IfConv.FBB));
-  const unsigned ColdEdgePercent = std::min(ColdEdgeThreshold.getValue(), 50U);
+  const unsigned ColdEdgePercent = std::min(ColdEdgeThreshold, 50U);
   const bool StronglyBiased =
       ColdProb < BranchProbability(ColdEdgePercent, 100);
   if (StronglyBiased) {

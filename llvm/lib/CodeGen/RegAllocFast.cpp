@@ -38,8 +38,8 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegAllocCommon.h"
-#include "llvm/CodeGen/RegAllocRegistry.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -58,9 +58,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-static RegisterRegAlloc fastRegAlloc("fast", "fast register allocator",
-                                     createFastRegisterAllocator);
 
 namespace {
 

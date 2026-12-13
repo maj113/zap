@@ -61,20 +61,11 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-scheduler"
 
-static cl::opt<bool>
-    EnableAASchedMI("enable-aa-sched-mi", cl::Hidden,
-                    cl::desc("Enable use of AA during MI DAG construction"));
-
-static cl::opt<bool> UseTBAA("use-tbaa-in-sched-mi", cl::Hidden,
-    cl::init(true), cl::desc("Enable use of TBAA during MI DAG construction"));
-
-static cl::opt<bool>
-    EnableSchedModel("schedmodel", cl::Hidden, cl::init(true),
-                     cl::desc("Use TargetSchedModel for latency lookup"));
-
-static cl::opt<bool>
-    EnableSchedItins("scheditins", cl::Hidden, cl::init(true),
-                     cl::desc("Use InstrItineraryData for latency lookup"));
+// TBAA during MI DAG construction; the scheduling model and itineraries for
+// latency lookup.
+static constexpr bool UseTBAA = true;
+static constexpr bool EnableSchedModel = true;
+static constexpr bool EnableSchedItins = true;
 
 // Note: the following options might be used in tuning compile time vs output
 // quality. Setting HugeRegion so large that it will never be reached means
@@ -83,37 +74,18 @@ static cl::opt<bool>
 // FIXME(@cofibrant): Drop in favour of store-sequencing.
 // When the number of processed memops reaches this threshold, a reduction of
 // maps will be done.
-static cl::opt<unsigned>
-    HugeRegion("dag-maps-huge-region", cl::Hidden, cl::init(500),
-               cl::desc("The limit to use while constructing the DAG "
-                        "prior to scheduling, at which point a trade-off "
-                        "is made to avoid excessive compile time. Ignored when "
-                        "store-sequencing is enabled."));
+static constexpr unsigned HugeRegion = 500;
 
-static cl::opt<bool> EnableStoreSequencing(
-    "enable-store-sequencing", cl::Hidden, cl::init(false),
-    cl::desc("Enable the store-sequencing DAG construction algorithm. This can "
-             "eliminate a large number of redundant control dependencies and "
-             "spurious alias analysis queries at the cost of some unnecessary "
-             "dependencies."));
-
-static cl::opt<unsigned> MaxFrontierSize(
-    "store-sequencing-max-frontier-size", cl::Hidden, cl::init(500),
-    cl::desc("With store-sequencing DAG construction, after the number of "
-             "memops in a frontier reaches this threshold, automatically "
-             "promote the next store and clear the frontier."));
-
-static cl::opt<unsigned> MaxMemopsInFlight(
-    "store-sequencing-max-memops-in-flight", cl::Hidden, cl::init(3000),
-    cl::desc("With store-sequencing DAG construction, if the occupancy of all "
-             "frontiers reaches this threshold, automatically promote the next "
-             "memory operation to a global memory barrier and clear the "
-             "frontiers."));
+// The store-sequencing DAG construction algorithm (off): it can eliminate many
+// redundant control dependencies and spurious alias analysis queries at the
+// cost of some unnecessary dependencies. Its frontier size and memops in
+// flight before promoting a store or memory operation.
+static constexpr bool EnableStoreSequencing = false;
+static constexpr unsigned MaxFrontierSize = 500;
+static constexpr unsigned MaxMemopsInFlight = 3000;
 
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static cl::opt<bool> SchedPrintCycles(
-    "sched-print-cycles", cl::Hidden, cl::init(false),
-    cl::desc("Report top/bottom cycles when dumping SUnit instances"));
+static constexpr bool SchedPrintCycles = false;
 #endif
 
 ScheduleDAGInstrs::ScheduleDAGInstrs(MachineFunction &mf,
@@ -1183,8 +1155,7 @@ void ScheduleDAGInstrs::buildSchedGraph(AAResults *AA,
                                         LiveIntervals *LIS,
                                         bool TrackLaneMasks) {
   const TargetSubtargetInfo &ST = MF.getSubtarget();
-  bool UseAA =
-      EnableAASchedMI.getNumOccurrences() > 0 ? EnableAASchedMI : ST.useAA();
+  bool UseAA = ST.useAA();
   this->TrackLaneMasks = TrackLaneMasks;
   MISUnitMap.clear();
   ScheduleDAG::clearDAG();

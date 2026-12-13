@@ -40,24 +40,10 @@
 
 using namespace llvm;
 
-/// Query value using AddLinkageNamesToDeclCallOriginsForTuning.
-static cl::opt<cl::boolOrDefault> AddLinkageNamesToDeclCallOrigins(
-    "add-linkage-names-to-declaration-call-origins", cl::Hidden,
-    cl::desc("Add DW_AT_linkage_name to function declaration DIEs "
-             "referenced by DW_AT_call_origin attributes. Enabled by default "
-             "for -gsce debugger tuning."));
-
-static cl::opt<bool> EmitFuncLineTableOffsetsOption(
-    "emit-func-debug-line-table-offsets", cl::Hidden,
-    cl::desc("Include line table offset in function's debug info and emit end "
-             "sequence after each function's line data."),
-    cl::init(false));
-
+// DW_AT_linkage_name on function declaration DIEs referenced by
+// DW_AT_call_origin attributes: for -gsce debugger tuning.
 static bool AddLinkageNamesToDeclCallOriginsForTuning(const DwarfDebug *DD) {
-  bool EnabledByDefault = DD->tuneForSCE();
-  if (EnabledByDefault)
-    return AddLinkageNamesToDeclCallOrigins != cl::boolOrDefault::BOU_FALSE;
-  return AddLinkageNamesToDeclCallOrigins == cl::boolOrDefault::BOU_TRUE;
+  return DD->tuneForSCE();
 }
 
 static dwarf::Tag GetCompileUnitType(UnitKind Kind, DwarfDebug *DW) {
@@ -1793,7 +1779,7 @@ bool DwarfCompileUnit::includeMinimalInlineScopes() const {
 }
 
 bool DwarfCompileUnit::emitFuncLineTableOffsets() const {
-  return EmitFuncLineTableOffsetsOption;
+  return false;
 }
 
 void DwarfCompileUnit::addAddrTableBase() {

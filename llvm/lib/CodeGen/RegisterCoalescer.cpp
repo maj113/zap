@@ -62,51 +62,21 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-static cl::opt<bool> EnableJoining("join-liveintervals",
-                                   cl::desc("Coalesce copies (default=true)"),
-                                   cl::init(true), cl::Hidden);
+static constexpr bool EnableJoining = true;
+static constexpr bool UseTerminalRule = true;
+static constexpr bool VerifyCoalescing = false;
 
-static cl::opt<bool> UseTerminalRule("terminal-rule",
-                                     cl::desc("Apply the terminal rule"),
-                                     cl::init(true), cl::Hidden);
+// During rematerialization for a copy, if the def instruction has many other
+// copy uses to be rematerialized, the separate live interval updates are
+// delayed and done at once after all those rematerializations, which saves a
+// lot of repeated work.
+static constexpr unsigned LateRematUpdateThreshold = 100;
 
-/// Temporary flag to test critical edge unsplitting.
-static cl::opt<bool> EnableJoinSplits(
-    "join-splitedges",
-    cl::desc("Coalesce copies on split edges (default=subtarget)"), cl::Hidden);
-
-/// Temporary flag to test global copy optimization.
-static cl::opt<cl::boolOrDefault> EnableGlobalCopies(
-    "join-globalcopies",
-    cl::desc("Coalesce copies that span blocks (default=subtarget)"),
-    cl::init(cl::boolOrDefault::BOU_UNSET), cl::Hidden);
-
-static cl::opt<bool> VerifyCoalescing(
-    "verify-coalescing",
-    cl::desc("Verify machine instrs before and after register coalescing"),
-    cl::Hidden);
-
-static cl::opt<unsigned> LateRematUpdateThreshold(
-    "late-remat-update-threshold", cl::Hidden,
-    cl::desc("During rematerialization for a copy, if the def instruction has "
-             "many other copy uses to be rematerialized, delay the multiple "
-             "separate live interval update work and do them all at once after "
-             "all those rematerialization are done. It will save a lot of "
-             "repeated work. "),
-    cl::init(100));
-
-static cl::opt<unsigned> LargeIntervalSizeThreshold(
-    "large-interval-size-threshold", cl::Hidden,
-    cl::desc("If the valnos size of an interval is larger than the threshold, "
-             "it is regarded as a large interval. "),
-    cl::init(100));
-
-static cl::opt<unsigned> LargeIntervalFreqThreshold(
-    "large-interval-freq-threshold", cl::Hidden,
-    cl::desc("For a large interval, if it is coalesced with other live "
-             "intervals many times more than the threshold, stop its "
-             "coalescing to control the compile time. "),
-    cl::init(256));
+// An interval with more value numbers than this is large; a large interval
+// coalesced with others more often than the frequency threshold stops being
+// coalesced, to control compile time.
+static constexpr unsigned LargeIntervalSizeThreshold = 100;
+static constexpr unsigned LargeIntervalFreqThreshold = 256;
 
 namespace {
 
@@ -4351,10 +4321,7 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
   const TargetSubtargetInfo &STI = fn.getSubtarget();
   TRI = STI.getRegisterInfo();
   TII = STI.getInstrInfo();
-  if (EnableGlobalCopies == cl::boolOrDefault::BOU_UNSET)
-    JoinGlobalCopies = STI.enableJoinGlobalCopies();
-  else
-    JoinGlobalCopies = (EnableGlobalCopies == cl::boolOrDefault::BOU_TRUE);
+  JoinGlobalCopies = STI.enableJoinGlobalCopies();
 
   // If there are PHIs tracked by debug-info, they will need updating during
   // coalescing. Build an index of those PHIs to ease updating.
@@ -4372,7 +4339,7 @@ bool RegisterCoalescer::run(MachineFunction &fn) {
   // The MachineScheduler does not currently require JoinSplitEdges. This will
   // either be enabled unconditionally or replaced by a more general live range
   // splitting optimization.
-  JoinSplitEdges = EnableJoinSplits;
+  JoinSplitEdges = false;
 
   if (VerifyCoalescing)
     MF->verify(LIS, SI, "Before register coalescing", &errs());

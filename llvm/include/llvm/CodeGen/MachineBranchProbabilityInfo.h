@@ -19,6 +19,11 @@
 
 namespace llvm {
 
+/// The branch probability thresholds in percent for an edge to be considered
+/// very likely, without and with a profile.
+inline constexpr unsigned StaticLikelyProb = 80;
+inline constexpr unsigned ProfileLikelyProb = 51;
+
 class MachineBranchProbabilityInfo {
   // Default weight value. Used when we don't have information about the edge.
   // TODO: DEFAULT_WEIGHT makes sense during static predication, when none of

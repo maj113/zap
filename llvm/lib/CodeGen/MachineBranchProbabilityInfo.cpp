@@ -20,20 +20,6 @@ using namespace llvm;
 
 INITIALIZE_PASS(MachineBranchProbabilityInfoWrapperPass, "machine-branch-prob",
                 "Machine Branch Probability Analysis", false, true)
-namespace llvm {
-cl::opt<unsigned>
-    StaticLikelyProb("static-likely-prob",
-                     cl::desc("branch probability threshold in percentage"
-                              " to be considered very likely"),
-                     cl::init(80), cl::Hidden);
-
-cl::opt<unsigned> ProfileLikelyProb(
-    "profile-likely-prob",
-    cl::desc("branch probability threshold in percentage to be considered"
-             " very likely when profile is available"),
-    cl::init(51), cl::Hidden);
-} // namespace llvm
-
 char MachineBranchProbabilityInfoWrapperPass::ID = 0;
 
 MachineBranchProbabilityInfoWrapperPass::

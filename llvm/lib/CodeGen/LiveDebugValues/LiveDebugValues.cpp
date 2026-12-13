@@ -36,27 +36,10 @@
 
 using namespace llvm;
 
-static cl::opt<bool>
-    ForceInstrRefLDV("force-instr-ref-livedebugvalues", cl::Hidden,
-                     cl::desc("Use instruction-ref based LiveDebugValues with "
-                              "normal DBG_VALUE inputs"),
-                     cl::init(false));
-
-static cl::opt<cl::boolOrDefault> ValueTrackingVariableLocations(
-    "experimental-debug-variable-locations",
-    cl::desc("Use experimental new value-tracking variable locations"));
-
 // Options to prevent pathological compile-time behavior. If InputBBLimit and
 // InputDbgValueLimit are both exceeded, range extension is disabled.
-static cl::opt<unsigned> InputBBLimit(
-    "livedebugvalues-input-bb-limit",
-    cl::desc("Maximum input basic blocks before DBG_VALUE limit applies"),
-    cl::init(10000), cl::Hidden);
-static cl::opt<unsigned> InputDbgValueLimit(
-    "livedebugvalues-input-dbg-value-limit",
-    cl::desc(
-        "Maximum input DBG_VALUE insts supported by debug range extension"),
-    cl::init(50000), cl::Hidden);
+static constexpr unsigned InputBBLimit = 10000;
+static constexpr unsigned InputDbgValueLimit = 50000;
 
 namespace {
 /// Generic LiveDebugValues pass. Calls through to VarLocBasedLDV or
@@ -116,8 +99,6 @@ bool LiveDebugValuesLegacy::runOnMachineFunction(MachineFunction &MF) {
 bool LiveDebugValues::run(MachineFunction &MF,
                           bool ShouldEmitDebugEntryValues) {
   bool InstrRefBased = MF.useDebugInstrRef();
-  // Allow the user to force selection of InstrRef LDV.
-  InstrRefBased |= ForceInstrRefLDV;
 
   LDVImpl *TheImpl = &*VarLocImpl;
 
@@ -133,11 +114,6 @@ bool LiveDebugValues::run(MachineFunction &MF,
 }
 
 bool llvm::debuginfoShouldUseDebugInstrRef(const Triple &T) {
-  // Enable by default on x86_64, disable if explicitly turned off on cmdline.
-  if (T.getArch() == llvm::Triple::x86_64 &&
-      ValueTrackingVariableLocations != cl::boolOrDefault::BOU_FALSE)
-    return true;
-
-  // Enable if explicitly requested on command line.
-  return ValueTrackingVariableLocations == cl::boolOrDefault::BOU_TRUE;
+  // Instruction referencing is the x86-64 default.
+  return T.getArch() == llvm::Triple::x86_64;
 }

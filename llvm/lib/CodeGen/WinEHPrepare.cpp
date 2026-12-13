@@ -44,16 +44,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "win-eh-prepare"
 
-static cl::opt<bool> DisableDemotion(
-    "disable-demotion", cl::Hidden,
-    cl::desc(
-        "Clone multicolor basic blocks but do not demote cross scopes"),
-    cl::init(false));
-
-static cl::opt<bool> DisableCleanups(
-    "disable-cleanups", cl::Hidden,
-    cl::desc("Do not remove implausible terminators or other similar cleanups"),
-    cl::init(false));
+static constexpr bool DisableDemotion = false;
+static constexpr bool DisableCleanups = false;
 
 static bool isMalformedCatchpad(const CatchPadInst *CPI,
                                 EHPersonality Personality) {

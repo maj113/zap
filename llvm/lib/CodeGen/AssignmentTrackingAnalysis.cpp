@@ -41,23 +41,12 @@
 using namespace llvm;
 #define DEBUG_TYPE "debug-ata"
 
-static cl::opt<unsigned>
-    MaxNumBlocks("debug-ata-max-blocks", cl::init(10000),
-                 cl::desc("Maximum num basic blocks before debug info dropped"),
-                 cl::Hidden);
+static constexpr unsigned MaxNumBlocks = 10000;
 /// Option for debugging the pass, determines if the memory location fragment
 /// filling happens after generating the variable locations.
-static cl::opt<bool> EnableMemLocFragFill("mem-loc-frag-fill", cl::init(true),
-                                          cl::Hidden);
+static constexpr bool EnableMemLocFragFill = true;
 /// Print the results of the analysis. Respects -filter-print-funcs.
-static cl::opt<bool> PrintResults("print-debug-ata", cl::init(false),
-                                  cl::Hidden);
-
-/// Coalesce adjacent dbg locs describing memory locations that have contiguous
-/// fragments. This reduces the cost of LiveDebugValues which does SSA
-/// construction for each explicitly stated variable fragment.
-static cl::opt<cl::boolOrDefault>
-    CoalesceAdjacentFragmentsOpt("debug-ata-coalesce-frags", cl::Hidden);
+static constexpr bool PrintResults = false;
 
 // Implicit conversions are disabled for enum class types, so unfortunately we
 // need to create a DenseMapInfo wrapper around the specified underlying type.
@@ -319,17 +308,9 @@ static bool shouldCoalesceFragments(Function &F) {
   // Enabling fragment coalescing reduces compiler run time when instruction
   // referencing is enabled. However, it may cause LiveDebugVariables to create
   // incorrect locations. Since instruction-referencing mode effectively
-  // bypasses LiveDebugVariables we only enable coalescing if the cl::opt flag
-  // has not been explicitly set and instruction-referencing is turned on.
-  switch (CoalesceAdjacentFragmentsOpt) {
-  case cl::boolOrDefault::BOU_UNSET:
-    return debuginfoShouldUseDebugInstrRef(F.getParent()->getTargetTriple());
-  case cl::boolOrDefault::BOU_TRUE:
-    return true;
-  case cl::boolOrDefault::BOU_FALSE:
-    return false;
-  }
-  llvm_unreachable("Unknown boolOrDefault value");
+  // bypasses LiveDebugVariables we only enable coalescing if
+  // instruction-referencing is turned on.
+  return debuginfoShouldUseDebugInstrRef(F.getParent()->getTargetTriple());
 }
 
 namespace {

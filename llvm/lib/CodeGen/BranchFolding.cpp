@@ -36,6 +36,7 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -66,35 +67,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "branch-folder"
 
-static cl::opt<cl::boolOrDefault>
-    FlagEnableTailMerge("enable-tail-merge",
-                        cl::init(cl::boolOrDefault::BOU_UNSET), cl::Hidden);
-
-// Override the common-code hoisting sub-phase of BranchFolding. Unset by
-// default, in which case the value configured by the caller is used.
-static cl::opt<cl::boolOrDefault> FlagEnableHoistCommonCode(
-    "branch-folder-hoist-common-code", cl::init(cl::boolOrDefault::BOU_UNSET),
-    cl::Hidden,
-    cl::desc("Override common-code hoisting in the BranchFolding pass"));
-
-// Override the basic-block reordering sub-phase of BranchFolding. Unset by
-// default, in which case the value configured by the caller is used.
-static cl::opt<cl::boolOrDefault> FlagEnableBlockReordering(
-    "branch-folder-reorder-blocks", cl::init(cl::boolOrDefault::BOU_UNSET),
-    cl::Hidden,
-    cl::desc("Override basic-block reordering in the BranchFolding pass"));
-
 // Throttle for huge numbers of predecessors (compile speed problems)
-static cl::opt<unsigned>
-TailMergeThreshold("tail-merge-threshold",
-          cl::desc("Max number of predecessors to consider tail merging"),
-          cl::init(150), cl::Hidden);
-
-// Heuristic for tail merging (and, inversely, tail duplication).
-static cl::opt<unsigned>
-TailMergeSize("tail-merge-size",
-              cl::desc("Min number of instructions to consider tail merging"),
-              cl::init(3), cl::Hidden);
+static constexpr unsigned TailMergeThreshold = 150;
 
 namespace {
 
@@ -163,17 +137,7 @@ BranchFolder::BranchFolder(bool DefaultEnableTailMerge, bool CommonHoist,
     : EnableHoistCommonCode(CommonHoist), EnableBasicBlockReordering(true),
       MinCommonTailLength(MinTailLength), MBBFreqInfo(FreqInfo), MBPI(ProbInfo),
       PSI(PSI) {
-  switch (FlagEnableTailMerge) {
-  case cl::boolOrDefault::BOU_UNSET:
-    EnableTailMerge = DefaultEnableTailMerge;
-    break;
-  case cl::boolOrDefault::BOU_TRUE:
-    EnableTailMerge = true;
-    break;
-  case cl::boolOrDefault::BOU_FALSE:
-    EnableTailMerge = false;
-    break;
-  }
+  EnableTailMerge = DefaultEnableTailMerge;
 }
 
 void BranchFolder::RemoveDeadBlock(MachineBasicBlock *MBB) {
@@ -215,25 +179,12 @@ bool BranchFolder::OptimizeFunction(MachineFunction &MF,
   MLI = mli;
   this->MRI = &MRI;
 
-  if (MinCommonTailLength == 0) {
-    MinCommonTailLength = TailMergeSize.getNumOccurrences() > 0
-                              ? TailMergeSize
-                              : TII->getTailMergeSize(MF);
-  }
+  if (MinCommonTailLength == 0)
+    MinCommonTailLength = TII->getTailMergeSize(MF);
 
   UpdateLiveIns = MRI.tracksLiveness() && TRI->trackLivenessAfterRegAlloc(MF);
   if (!UpdateLiveIns)
     MRI.invalidateLiveness();
-
-  // Command-line flags take final precedence over the caller-configured values,
-  // letting individual BranchFolding sub-phases be toggled (for tests and for
-  // targets that only want a safe subset of the optimization).
-  if (FlagEnableHoistCommonCode != cl::boolOrDefault::BOU_UNSET)
-    EnableHoistCommonCode =
-        FlagEnableHoistCommonCode == cl::boolOrDefault::BOU_TRUE;
-  if (FlagEnableBlockReordering != cl::boolOrDefault::BOU_UNSET)
-    EnableBasicBlockReordering =
-        FlagEnableBlockReordering == cl::boolOrDefault::BOU_TRUE;
 
   bool MadeChange = false;
 

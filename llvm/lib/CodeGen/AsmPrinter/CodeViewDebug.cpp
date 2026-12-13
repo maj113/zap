@@ -74,11 +74,8 @@
 using namespace llvm;
 using namespace llvm::codeview;
 
-static cl::opt<bool> UseTagRecord2(
-    "use-codeview-tagrecord2", cl::Hidden,
-    cl::desc(
-        "Use the *2 versions for tag records in CodeView (LF_CLASS2, etc.)"),
-    cl::init(false));
+// Tag records use the classic kinds, not the *2 versions (LF_CLASS2, etc.).
+static constexpr bool UseTagRecord2 = false;
 
 namespace {
 class CVMCAdapter : public CodeViewRecordStreamer {

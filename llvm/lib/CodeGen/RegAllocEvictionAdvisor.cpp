@@ -27,20 +27,9 @@
 
 using namespace llvm;
 
-static cl::opt<cl::boolOrDefault> EnableLocalReassignment(
-    "enable-local-reassign", cl::Hidden,
-    cl::desc("Local reassignment can yield better allocation decisions, but "
-             "may be compile time intensive"));
-
-namespace llvm {
-cl::opt<unsigned> EvictInterferenceCutoff(
-    "regalloc-eviction-max-interference-cutoff", cl::Hidden,
-    cl::desc("Number of interferences after which we declare "
-             "an interference unevictable and bail out. This "
-             "is a compilation cost-saving consideration. To "
-             "disable, pass a very large number."),
-    cl::init(10));
-}
+// The number of interferences after which an interference is unevictable and
+// eviction bails out, to save compile time.
+static constexpr unsigned EvictInterferenceCutoff = 10;
 
 #define DEBUG_TYPE "regalloc"
 
@@ -84,11 +73,8 @@ RegAllocEvictionAdvisor::RegAllocEvictionAdvisor(const MachineFunction &MF,
       LIS(RA.getLiveIntervals()), VRM(RA.getVirtRegMap()),
       MRI(&VRM->getRegInfo()), TRI(MF.getSubtarget().getRegisterInfo()),
       RegClassInfo(RA.getRegClassInfo()), RegCosts(TRI->getRegisterCosts(MF)),
-      EnableLocalReassign(
-          EnableLocalReassignment == cl::boolOrDefault::BOU_TRUE ||
-          (EnableLocalReassignment != cl::boolOrDefault::BOU_FALSE &&
-           MF.getSubtarget().enableRALocalReassignment(
-               MF.getTarget().getOptLevel()))) {}
+      EnableLocalReassign(MF.getSubtarget().enableRALocalReassignment(
+          MF.getTarget().getOptLevel())) {}
 
 /// isUrgentEviction - Returns true if this is an urgent eviction. Once a live
 /// range becomes small enough, it is urgent that we find a register for it.

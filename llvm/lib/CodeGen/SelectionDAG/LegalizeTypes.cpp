@@ -22,8 +22,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "legalize-types"
 
-static cl::opt<bool>
-EnableExpensiveChecks("enable-legalize-types-checking", cl::Hidden);
+static constexpr bool EnableExpensiveChecks = false;
 
 /// Do extensive, expensive, basic correctness checking.
 void DAGTypeLegalizer::PerformExpensiveChecks() {

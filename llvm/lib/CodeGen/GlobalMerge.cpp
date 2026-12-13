@@ -106,47 +106,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "global-merge"
 
-// FIXME: This is only useful as a last-resort way to disable the pass.
-static cl::opt<bool>
-EnableGlobalMerge("enable-global-merge", cl::Hidden,
-                  cl::desc("Enable the global merge pass"),
-                  cl::init(true));
-
-static cl::opt<unsigned>
-GlobalMergeMaxOffset("global-merge-max-offset", cl::Hidden,
-                     cl::desc("Set maximum offset for global merge pass"),
-                     cl::init(0));
-
-static cl::opt<bool> GlobalMergeGroupByUse(
-    "global-merge-group-by-use", cl::Hidden,
-    cl::desc("Improve global merge pass to look at uses"), cl::init(true));
-
-static cl::opt<bool> GlobalMergeAllConst(
-    "global-merge-all-const", cl::Hidden,
-    cl::desc("Merge all const globals without looking at uses"),
-    cl::init(false));
-
-static cl::opt<bool> GlobalMergeIgnoreSingleUse(
-    "global-merge-ignore-single-use", cl::Hidden,
-    cl::desc("Improve global merge pass to ignore globals only used alone"),
-    cl::init(true));
-
-static cl::opt<bool>
-EnableGlobalMergeOnConst("global-merge-on-const", cl::Hidden,
-                         cl::desc("Enable global merge pass on constants"),
-                         cl::init(false));
-
-// FIXME: this could be a transitional option, and we probably need to remove
-// it if only we are sure this optimization could always benefit all targets.
-static cl::opt<cl::boolOrDefault>
-EnableGlobalMergeOnExternal("global-merge-on-external", cl::Hidden,
-     cl::desc("Enable global merge pass on external linkage"));
-
-static cl::opt<unsigned>
-    GlobalMergeMinDataSize("global-merge-min-data-size",
-                           cl::desc("The minimum size in bytes of each global "
-                                    "that should considered in merging."),
-                           cl::init(0), cl::Hidden);
+// The pass looks at uses and ignores globals only used alone.
+static constexpr bool GlobalMergeGroupByUse = true;
+static constexpr bool GlobalMergeIgnoreSingleUse = true;
 
 namespace {
 
@@ -196,9 +158,9 @@ public:
   static char ID; // Pass identification, replacement for typeid.
 
   explicit GlobalMerge() : FunctionPass(ID) {
-    Opt.MaxOffset = GlobalMergeMaxOffset;
-    Opt.MergeConstantGlobals = EnableGlobalMergeOnConst;
-    Opt.MergeConstAggressive = GlobalMergeAllConst;
+    Opt.MaxOffset = 0;
+    Opt.MergeConstantGlobals = false;
+    Opt.MergeConstAggressive = false;
   }
 
   explicit GlobalMerge(const TargetMachine *TM, unsigned MaximalOffset,
@@ -219,9 +181,7 @@ public:
         return std::nullopt;
       return mdconst::extract<ConstantInt>(SDL)->getZExtValue();
     };
-    if (GlobalMergeMinDataSize.getNumOccurrences())
-      Opt.MinSize = GlobalMergeMinDataSize;
-    else if (auto SDL = GetSmallDataLimit(M); SDL && *SDL > 0)
+    if (auto SDL = GetSmallDataLimit(M); SDL && *SDL > 0)
       Opt.MinSize = *SDL + 1;
     else
       Opt.MinSize = 0;
@@ -656,9 +616,6 @@ static bool isSpecialMachOSection(StringRef Section) {
 }
 
 bool GlobalMergeImpl::run(Module &M) {
-  if (!EnableGlobalMerge)
-    return false;
-
   IsMachO = M.getTargetTriple().isOSBinFormatMachO();
 
   auto &DL = M.getDataLayout();
@@ -761,17 +718,7 @@ Pass *llvm::createGlobalMergePass(const TargetMachine *TM, unsigned Offset,
                                   bool MergeExternalByDefault,
                                   bool MergeConstantByDefault,
                                   bool MergeConstAggressiveByDefault) {
-  bool MergeExternal =
-      (EnableGlobalMergeOnExternal == cl::boolOrDefault::BOU_UNSET)
-          ? MergeExternalByDefault
-          : (EnableGlobalMergeOnExternal == cl::boolOrDefault::BOU_TRUE);
-  bool MergeConstant = EnableGlobalMergeOnConst || MergeConstantByDefault;
-  bool MergeConstAggressive = GlobalMergeAllConst.getNumOccurrences() > 0
-                                  ? GlobalMergeAllConst
-                                  : MergeConstAggressiveByDefault;
-  unsigned PreferOffset = GlobalMergeMaxOffset.getNumOccurrences() > 0
-                              ? GlobalMergeMaxOffset
-                              : Offset;
-  return new GlobalMerge(TM, PreferOffset, OnlyOptimizeForSize, MergeExternal,
-                         MergeConstant, MergeConstAggressive);
+  return new GlobalMerge(TM, Offset, OnlyOptimizeForSize,
+                         MergeExternalByDefault, MergeConstantByDefault,
+                         MergeConstAggressiveByDefault);
 }

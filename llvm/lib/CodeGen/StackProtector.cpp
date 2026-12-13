@@ -53,10 +53,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "stack-protector"
 
-static cl::opt<bool> EnableSelectionDAGSP("enable-selectiondag-sp",
-                                          cl::init(true), cl::Hidden);
-static cl::opt<bool> DisableCheckNoReturn("disable-check-noreturn-call",
-                                          cl::init(false), cl::Hidden);
+static constexpr bool EnableSelectionDAGSP = true;
+static constexpr bool DisableCheckNoReturn = false;
 
 /// InsertStackProtectors - Insert code into the prologue and epilogue of the
 /// function.

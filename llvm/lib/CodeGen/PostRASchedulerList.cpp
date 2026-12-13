@@ -24,6 +24,7 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/ScheduleDAGInstrs.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"
@@ -42,29 +43,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "post-RA-sched"
-
-// Post-RA scheduling is enabled with
-// TargetSubtargetInfo.enablePostRAScheduler(). This flag can be used to
-// override the target.
-static cl::opt<bool>
-EnablePostRAScheduler("post-RA-scheduler",
-                       cl::desc("Enable scheduling after register allocation"),
-                       cl::init(false), cl::Hidden);
-static cl::opt<std::string>
-EnableAntiDepBreaking("break-anti-dependencies",
-                      cl::desc("Break post-RA scheduling anti-dependencies: "
-                               "\"critical\", \"all\", or \"none\""),
-                      cl::init("none"), cl::Hidden);
-
-// If DebugDiv > 0 then only schedule MBB with (ID % DebugDiv) == DebugMod
-static cl::opt<int>
-DebugDiv("postra-sched-debugdiv",
-                      cl::desc("Debug control MBBs that are scheduled"),
-                      cl::init(0), cl::Hidden);
-static cl::opt<int>
-DebugMod("postra-sched-debugmod",
-                      cl::desc("Debug control MBBs that are scheduled"),
-                      cl::init(0), cl::Hidden);
 
 AntiDepBreaker::~AntiDepBreaker() = default;
 
@@ -263,10 +241,6 @@ LLVM_DUMP_METHOD void SchedulePostRATDList::dumpSchedule() const {
 
 static bool enablePostRAScheduler(const TargetSubtargetInfo &ST,
                                   CodeGenOptLevel OptLevel) {
-  // Check for explicit enable/disable of post-ra scheduling.
-  if (EnablePostRAScheduler.getPosition() > 0)
-    return EnablePostRAScheduler;
-
   return ST.enablePostRAScheduler() &&
          OptLevel >= ST.getOptLevelToEnablePostRAScheduler();
 }
@@ -279,13 +253,6 @@ bool PostRAScheduler::run(MachineFunction &MF) {
 
   TargetSubtargetInfo::AntiDepBreakMode AntiDepMode =
       Subtarget.getAntiDepBreakMode();
-  if (EnableAntiDepBreaking.getPosition() > 0) {
-    AntiDepMode = (EnableAntiDepBreaking == "all")
-      ? TargetSubtargetInfo::ANTIDEP_ALL
-      : ((EnableAntiDepBreaking == "critical")
-         ? TargetSubtargetInfo::ANTIDEP_CRITICAL
-         : TargetSubtargetInfo::ANTIDEP_NONE);
-  }
   SmallVector<const TargetRegisterClass *, 4> CriticalPathRCs;
   Subtarget.getCriticalPathRCs(CriticalPathRCs);
 
@@ -296,17 +263,6 @@ bool PostRAScheduler::run(MachineFunction &MF) {
 
   // Loop over all of the basic blocks
   for (auto &MBB : MF) {
-#ifndef NDEBUG
-    // If DebugDiv > 0 then only schedule MBB with (ID % DebugDiv) == DebugMod
-    if (DebugDiv > 0) {
-      static int bbcnt = 0;
-      if (bbcnt++ % DebugDiv != DebugMod)
-        continue;
-      dbgs() << "*** DEBUG scheduling " << MF.getName() << ":"
-             << printMBBReference(MBB) << " ***\n";
-    }
-#endif
-
     // Initialize register live-range state for scheduling in this block.
     Scheduler.startBlock(&MBB);
 

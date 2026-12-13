@@ -55,9 +55,7 @@ using namespace llvm;
 namespace {
 
 /// Option to disable the pass
-static cl::opt<bool> DisableInterleavedLoadCombine(
-    "disable-" DEBUG_TYPE, cl::init(false), cl::Hidden,
-    cl::desc("Disable combining of interleaved loads"));
+static constexpr bool DisableInterleavedLoadCombine = false;
 
 struct VectorInfo;
 

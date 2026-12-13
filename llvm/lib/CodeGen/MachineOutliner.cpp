@@ -90,26 +90,12 @@ using namespace llvm;
 using namespace ore;
 using namespace outliner;
 
-// Set to true if the user wants the outliner to run on linkonceodr linkage
-// functions. This is false by default because the linker can dedupe linkonceodr
-// functions. Since the outliner is confined to a single module (modulo LTO),
-// this is off by default. It should, however, be the default behaviour in
-// LTO.
-static cl::opt<bool> EnableLinkOnceODROutlining(
-    "enable-linkonceodr-outlining", cl::Hidden,
-    cl::desc("Enable the machine outliner on linkonceodr functions"),
-    cl::init(false));
+// The minimum size in bytes before an outlining candidate is accepted.
+static constexpr unsigned OutlinerBenefitThreshold = 1;
 
-static cl::opt<unsigned> OutlinerBenefitThreshold(
-    "outliner-benefit-threshold", cl::init(1), cl::Hidden,
-    cl::desc(
-        "The minimum size in bytes before an outlining candidate is accepted"));
-
-static cl::opt<bool> OutlinerLeafDescendants(
-    "outliner-leaf-descendants", cl::init(true), cl::Hidden,
-    cl::desc("Consider all leaf descendants of internal nodes of the suffix "
-             "tree as candidates for outlining (if false, only leaf children "
-             "are considered)"));
+// All leaf descendants of internal nodes of the suffix tree are candidates
+// for outlining, not only leaf children.
+static constexpr bool OutlinerLeafDescendants = true;
 
 namespace {
 
@@ -1349,9 +1335,8 @@ bool MachineOutliner::doOutline(Module &M, unsigned &OutlinedFunctionNum) {
     dbgs() << "\n";
   });
 
-  // If the user specifies that they want to outline from linkonceodrs, set
-  // it here.
-  OutlineFromLinkOnceODRs = EnableLinkOnceODROutlining;
+  // linkonceodr functions are not outlined from: the linker can dedupe them.
+  OutlineFromLinkOnceODRs = false;
   InstructionMapper Mapper(*MMI);
 
   // Prepare instruction mappings for the suffix tree.

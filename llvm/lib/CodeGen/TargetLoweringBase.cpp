@@ -63,61 +63,16 @@
 
 using namespace llvm;
 
-static cl::opt<bool> JumpIsExpensiveOverride(
-    "jump-is-expensive", cl::init(false),
-    cl::desc("Do not create extra branches to split comparison logic."),
-    cl::Hidden);
-
-static cl::opt<unsigned> MinimumJumpTableEntries
-  ("min-jump-table-entries", cl::init(4), cl::Hidden,
-   cl::desc("Set minimum number of entries to use a jump table."));
-
-static cl::opt<unsigned> MaximumJumpTableSize
-  ("max-jump-table-size", cl::init(UINT_MAX), cl::Hidden,
-   cl::desc("Set maximum size of jump tables."));
+// The minimum number of entries of a jump table and its maximum size, which
+// targets set.
+static unsigned MinimumJumpTableEntries = 4;
+static unsigned MaximumJumpTableSize = UINT_MAX;
 
 /// Minimum jump table density for normal functions.
-static cl::opt<unsigned>
-    JumpTableDensity("jump-table-density", cl::init(10), cl::Hidden,
-                     cl::desc("Minimum density for building a jump table in "
-                              "a normal function"));
+static constexpr unsigned JumpTableDensity = 10;
 
 /// Minimum jump table density for -Os or -Oz functions.
-static cl::opt<unsigned> OptsizeJumpTableDensity(
-    "optsize-jump-table-density", cl::init(40), cl::Hidden,
-    cl::desc("Minimum density for building a jump table in "
-             "an optsize function"));
-
-static cl::opt<unsigned> MinimumBitTestCmpsOverride(
-    "min-bit-test-cmps", cl::init(2), cl::Hidden,
-    cl::desc("Set minimum of largest number of comparisons "
-             "to use bit test for switch."));
-
-static cl::opt<unsigned> MaxStoresPerMemsetOverride(
-    "max-store-memset", cl::init(0), cl::Hidden,
-    cl::desc("Override target's MaxStoresPerMemset and "
-             "MaxStoresPerMemsetOptSize. "
-             "Set to 0 to use the target default."));
-
-static cl::opt<unsigned> MaxStoresPerMemcpyOverride(
-    "max-store-memcpy", cl::init(0), cl::Hidden,
-    cl::desc("Override target's MaxStoresPerMemcpy and "
-             "MaxStoresPerMemcpyOptSize. "
-             "Set to 0 to use the target default."));
-
-static cl::opt<unsigned> MaxStoresPerMemmoveOverride(
-    "max-store-memmove", cl::init(0), cl::Hidden,
-    cl::desc("Override target's MaxStoresPerMemmove and "
-             "MaxStoresPerMemmoveOptSize. "
-             "Set to 0 to use the target default."));
-
-// FIXME: This option is only to test if the strict fp operation processed
-// correctly by preventing mutating strict fp operation to normal fp operation
-// during development. When the backend supports strict float operation, this
-// option will be meaningless.
-static cl::opt<bool> DisableStrictNodeMutation("disable-strictnode-mutation",
-       cl::desc("Don't mutate strict-float node to a legalize node"),
-       cl::init(false), cl::Hidden);
+static constexpr unsigned OptsizeJumpTableDensity = 40;
 
 LLVM_ABI RTLIB::Libcall RTLIB::getSHL(EVT VT) {
   if (VT == MVT::i16)
@@ -732,7 +687,7 @@ TargetLoweringBase::TargetLoweringBase(const TargetMachine &tm,
   MaxStoresPerMemsetOptSize = MaxStoresPerMemcpyOptSize =
       MaxStoresPerMemmoveOptSize = MaxLoadsPerMemcmpOptSize = 4;
   HasExtractBitsInsn = false;
-  JumpIsExpensive = JumpIsExpensiveOverride;
+  JumpIsExpensive = false;
   PredictableSelectIsExpensive = false;
   EnableExtLdPromotion = false;
   StackPointerRegisterToSaveRestore = 0;
@@ -741,7 +696,7 @@ TargetLoweringBase::TargetLoweringBase(const TargetMachine &tm,
   BooleanVectorContents = UndefinedBooleanContent;
   SchedPreferenceInfo = Sched::ILP;
   GatherAllAliasesMaxDepth = 18;
-  IsStrictFPEnabled = DisableStrictNodeMutation;
+  IsStrictFPEnabled = false;
   MaxBytesForAlignment = 0;
   MaxAtomicSizeInBitsSupported = 0;
 
@@ -754,7 +709,7 @@ TargetLoweringBase::TargetLoweringBase(const TargetMachine &tm,
   MinCmpXchgSizeInBits = 0;
   SupportsUnalignedAtomics = false;
 
-  MinimumBitTestCmps = MinimumBitTestCmpsOverride;
+  MinimumBitTestCmps = 2;
 }
 
 // Define the virtual destructor out-of-line to act as a key method to anchor
@@ -1081,9 +1036,7 @@ unsigned TargetLoweringBase::getBitWidthForCttzElements(
 }
 
 void TargetLoweringBase::setJumpIsExpensive(bool isExpensive) {
-  // If the command-line option was specified, ignore this request.
-  if (!JumpIsExpensiveOverride.getNumOccurrences())
-    JumpIsExpensive = isExpensive;
+  JumpIsExpensive = isExpensive;
 }
 
 TargetLoweringBase::LegalizeKind
@@ -1807,23 +1760,14 @@ bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
 }
 
 unsigned TargetLoweringBase::getMaxStoresPerMemset(bool OptSize) const {
-  if (MaxStoresPerMemsetOverride > 0)
-    return MaxStoresPerMemsetOverride;
-
   return OptSize ? MaxStoresPerMemsetOptSize : MaxStoresPerMemset;
 }
 
 unsigned TargetLoweringBase::getMaxStoresPerMemcpy(bool OptSize) const {
-  if (MaxStoresPerMemcpyOverride > 0)
-    return MaxStoresPerMemcpyOverride;
-
   return OptSize ? MaxStoresPerMemcpyOptSize : MaxStoresPerMemcpy;
 }
 
 unsigned TargetLoweringBase::getMaxStoresPerMemmove(bool OptSize) const {
-  if (MaxStoresPerMemmoveOverride > 0)
-    return MaxStoresPerMemmoveOverride;
-
   return OptSize ? MaxStoresPerMemmoveOptSize : MaxStoresPerMemmove;
 }
 

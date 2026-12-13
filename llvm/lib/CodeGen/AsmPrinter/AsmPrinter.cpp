@@ -128,22 +128,11 @@ using namespace llvm;
 
 #define DEBUG_TYPE "asm-printer"
 
-static cl::opt<bool> EmitJumpTableSizesSection(
-    "emit-jump-table-sizes-section",
-    cl::desc("Emit a section containing jump table addresses and sizes"),
-    cl::Hidden, cl::init(false));
+static constexpr bool EmitJumpTableSizesSection = false;
 
 // This isn't turned on by default, since several of the scheduling models are
 // not completely accurate, and we don't want to be misleading.
-static cl::opt<bool> PrintLatency(
-    "asm-print-latency",
-    cl::desc("Print instruction latencies as verbose asm comments"), cl::Hidden,
-    cl::init(false));
-
-static cl::opt<std::string>
-    StackUsageFile("stack-usage-file",
-                   cl::desc("Output filename for stack usage information"),
-                   cl::value_desc("filename"), cl::Hidden);
+static constexpr bool PrintLatency = false;
 
 char AsmPrinter::ID = 0;
 
@@ -1344,9 +1333,7 @@ void AsmPrinter::emitStackSizeSection(const MachineFunction &MF) {
 }
 
 void AsmPrinter::emitStackUsage(const MachineFunction &MF) {
-  const std::string OutputFilename =
-      !StackUsageFile.empty() ? StackUsageFile
-                              : MF.getTarget().Options.StackUsageFile;
+  const std::string OutputFilename = MF.getTarget().Options.StackUsageFile;
 
   // OutputFilename empty implies -fstack-usage is not passed.
   if (OutputFilename.empty())

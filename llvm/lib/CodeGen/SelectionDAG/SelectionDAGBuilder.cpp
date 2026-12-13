@@ -112,26 +112,13 @@ using namespace SwitchCG;
 #define DEBUG_TYPE "isel"
 
 /// LimitFloatPrecision - Generate low-precision inline sequences for
-/// some float libcalls (6, 8 or 12 bits).
-static unsigned LimitFloatPrecision;
+/// some float libcalls (6, 8 or 12 bits); 0 generates none.
+static constexpr unsigned LimitFloatPrecision = 0;
 
-static cl::opt<bool>
-    InsertAssertAlign("insert-assert-align", cl::init(true),
-                      cl::desc("Insert the experimental `assertalign` node."),
-                      cl::ReallyHidden);
+static constexpr bool InsertAssertAlign = true;
 
-static cl::opt<unsigned, true>
-    LimitFPPrecision("limit-float-precision",
-                     cl::desc("Generate low-precision inline sequences "
-                              "for some float libcalls"),
-                     cl::location(LimitFloatPrecision), cl::Hidden,
-                     cl::init(0));
-
-static cl::opt<unsigned> SwitchPeelThreshold(
-    "switch-peel-threshold", cl::Hidden, cl::init(66),
-    cl::desc("Set the case probability threshold for peeling the case from a "
-             "switch statement. A value greater than 100 will void this "
-             "optimization"));
+// The case probability threshold for peeling the case from a switch statement.
+static constexpr unsigned SwitchPeelThreshold = 66;
 
 // Limit the width of DAG chains. This is important in general to prevent
 // DAG-based analysis from blowing up. For example, alias analysis and

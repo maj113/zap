@@ -39,6 +39,7 @@
 #include "llvm/CodeGen/MachinePostDominators.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/RegisterPressure.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -64,48 +65,25 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-sink"
 
-static cl::opt<bool>
-    SplitEdges("machine-sink-split",
-               cl::desc("Split critical edges during machine sinking"),
-               cl::init(true), cl::Hidden);
+// Split critical edges during machine sinking; use block frequency info to
+// find successors to sink into.
+static constexpr bool SplitEdges = true;
+static constexpr bool UseBlockFreqInfo = true;
 
-static cl::opt<bool> UseBlockFreqInfo(
-    "machine-sink-bfi",
-    cl::desc("Use block frequency info to find successors to sink"),
-    cl::init(true), cl::Hidden);
+// Percentage threshold for splitting a single-instruction critical edge: if
+// the branch probability is higher, up to 1 instruction is executed
+// speculatively instead of branching to the split critical edge.
+static constexpr unsigned SplitEdgeProbabilityThreshold = 40;
 
-static cl::opt<unsigned> SplitEdgeProbabilityThreshold(
-    "machine-sink-split-probability-threshold",
-    cl::desc(
-        "Percentage threshold for splitting single-instruction critical edge. "
-        "If the branch threshold is higher than this threshold, we allow "
-        "speculative execution of up to 1 instruction to avoid branching to "
-        "splitted critical edge"),
-    cl::init(40), cl::Hidden);
+// No alias store is looked for for a load if an in-path block has more
+// instructions, or the straight line more blocks, than these thresholds.
+static constexpr unsigned SinkLoadInstsPerBlockThreshold = 2000;
+static constexpr unsigned SinkLoadBlocksThreshold = 20;
 
-static cl::opt<unsigned> SinkLoadInstsPerBlockThreshold(
-    "machine-sink-load-instrs-threshold",
-    cl::desc("Do not try to find alias store for a load if there is a in-path "
-             "block whose instruction number is higher than this threshold."),
-    cl::init(2000), cl::Hidden);
-
-static cl::opt<unsigned> SinkLoadBlocksThreshold(
-    "machine-sink-load-blocks-threshold",
-    cl::desc("Do not try to find alias store for a load if the block number in "
-             "the straight line is higher than this threshold."),
-    cl::init(20), cl::Hidden);
-
-static cl::opt<bool>
-    SinkInstsIntoCycle("sink-insts-to-avoid-spills",
-                       cl::desc("Sink instructions into cycles to avoid "
-                                "register spills"),
-                       cl::init(false), cl::Hidden);
-
-static cl::opt<unsigned> SinkIntoCycleLimit(
-    "machine-sink-cycle-limit",
-    cl::desc(
-        "The maximum number of instructions considered for cycle sinking."),
-    cl::init(50), cl::Hidden);
+// Sinking instructions into cycles to avoid register spills (off), and the
+// maximum number of instructions it considers.
+static constexpr bool SinkInstsIntoCycle = false;
+static constexpr unsigned SinkIntoCycleLimit = 50;
 
 using RegSubRegPair = TargetInstrInfo::RegSubRegPair;
 

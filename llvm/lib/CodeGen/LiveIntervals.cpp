@@ -74,18 +74,9 @@ bool LiveIntervalsWrapperPass::runOnMachineFunction(MachineFunction &MF) {
   return false;
 }
 
-#ifndef NDEBUG
-static cl::opt<bool> EnablePrecomputePhysRegs(
-  "precompute-phys-liveness", cl::Hidden,
-  cl::desc("Eagerly compute live intervals for all physreg units."));
-#else
-static bool EnablePrecomputePhysRegs = false;
-#endif // NDEBUG
+static constexpr bool EnablePrecomputePhysRegs = false;
 
-static cl::opt<bool> UseSegmentSetForPhysRegs(
-    "use-segment-set-for-physregs", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Use segment set for the computation of the live ranges of physregs."));
+static constexpr bool UseSegmentSetForPhysRegs = true;
 
 void LiveIntervalsWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesCFG();
