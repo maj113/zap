@@ -919,29 +919,16 @@ static std::error_code getStatus(HANDLE FileHandle, file_status &Result) {
   if (!::GetFileInformationByHandle(FileHandle, &Info))
     goto handle_status_error;
 
-  // File indices aren't necessarily stable after closing the file handle;
-  // instead hash a canonicalized path.
-  //
-  // For getting a canonical path to the file, call GetFinalPathNameByHandleW
-  // with VOLUME_NAME_NT. We don't really care exactly what the path looks
-  // like here, as long as it is canonical (e.g. doesn't differentiate between
-  // whether a file was referred to with upper/lower case names originally).
-  // The default format with VOLUME_NAME_DOS doesn't work with all file system
-  // drivers, such as ImDisk. (See
-  // https://github.com/rust-lang/rust/pull/86447.)
+  // The file index identifies the file on its volume: NTFS, ReFS and FAT keep
+  // it while the file exists, which covers the life of a compile or a link,
+  // and it costs nothing more than this call (a canonical path costs several
+  // more system calls per status). A file system that reports no index gets a
+  // hash of the file's canonical NT path instead.
   uint64_t PathHash;
-  if (std::error_code EC =
-          realPathFromHandle(FileHandle, ntPath, VOLUME_NAME_NT)) {
-    // If realPathFromHandle failed, fall back on the fields
-    // nFileIndex{High,Low} instead. They're not necessarily stable on all file
-    // systems as they're only documented as being unique/stable as long as the
-    // file handle is open - but they're a decent fallback if we couldn't get
-    // the canonical path.
-    PathHash = (static_cast<uint64_t>(Info.nFileIndexHigh) << 32ULL) |
-               static_cast<uint64_t>(Info.nFileIndexLow);
-  } else {
+  PathHash = (static_cast<uint64_t>(Info.nFileIndexHigh) << 32ULL) |
+             static_cast<uint64_t>(Info.nFileIndexLow);
+  if (!PathHash && !realPathFromHandle(FileHandle, ntPath, VOLUME_NAME_NT))
     PathHash = hash_combine_range(ntPath);
-  }
 
   Result = file_status(
       file_type_from_attrs(Info.dwFileAttributes),
