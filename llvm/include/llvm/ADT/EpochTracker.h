@@ -18,7 +18,7 @@
 
 #include "llvm/Config/abi-breaking.h"
 
-#include <cstdint>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 

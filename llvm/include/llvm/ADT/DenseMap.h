@@ -92,13 +92,13 @@ namespace densemap::detail {
 // trivial assignment, which a std::pair value type lacks.
 template <typename BucketT>
 inline constexpr bool isRelocatableBucket =
-    std::is_trivially_copy_constructible_v<BucketT> &&
-    std::is_trivially_destructible_v<BucketT>;
+    is_trivially_copy_constructible_v<BucketT> &&
+    is_trivially_destructible_v<BucketT>;
 
 // Move-construct *Dst from *Src, then destroy *Src. Dst is raw storage.
 template <typename BucketT> void relocateBucket(BucketT *Dst, BucketT *Src) {
-  using KeyT = std::remove_reference_t<decltype(Dst->getFirst())>;
-  using ValueT = std::remove_reference_t<decltype(Dst->getSecond())>;
+  using KeyT = remove_reference_t<decltype(Dst->getFirst())>;
+  using ValueT = remove_reference_t<decltype(Dst->getSecond())>;
   ::new (&Dst->getFirst()) KeyT(std::move(Src->getFirst()));
   ::new (&Dst->getSecond()) ValueT(std::move(Src->getSecond()));
   Src->getSecond().~ValueT();
@@ -174,7 +174,7 @@ inline constexpr bool hashesPointerValue = false;
 template <typename T>
 inline constexpr bool hashesPointerValue<
     T *, DenseMapInfo<T *>,
-    std::enable_if_t<std::is_same_v<
+    enable_if_t<is_same_v<
         typename DenseMapInfo<T *>::PointerValueHash, DenseMapInfo<T *>>>> =
     true;
 
@@ -527,14 +527,14 @@ class DenseMapIterator : DebugEpochBase::HandleBase {
 
 public:
   using difference_type = ptrdiff_t;
-  using value_type = std::conditional_t<IsConst, const Bucket, Bucket>;
+  using value_type = conditional_t<IsConst, const Bucket, Bucket>;
   using pointer = value_type *;
   using reference = value_type &;
   using iterator_category = std::forward_iterator_tag;
 
 private:
   using BucketItTy =
-      std::conditional_t<shouldReverseIterate<KeyT>(),
+      conditional_t<shouldReverseIterate<KeyT>(),
                          std::reverse_iterator<pointer>, pointer>;
 
   BucketItTy Ptr = {};
@@ -587,7 +587,7 @@ public:
   // for const iterator destinations so it doesn't end up as a user defined copy
   // constructor.
   template <bool IsConstSrc,
-            typename = std::enable_if_t<!IsConstSrc && IsConst>>
+            typename = enable_if_t<!IsConstSrc && IsConst>>
   DenseMapIterator(
       const DenseMapIterator<KeyT, ValueT, KeyInfoT, Bucket, IsConstSrc> &I)
       : DebugEpochBase::HandleBase(I), Ptr(I.Ptr), End(I.End),
@@ -799,7 +799,7 @@ public:
   // Return the entry with the specified key, or \p Default. This variant is
   // useful, because `lookup` cannot be used with non-default-constructible
   // values.
-  template <typename U = std::remove_cv_t<ValueT>>
+  template <typename U = remove_cv_t<ValueT>>
   [[nodiscard]] ValueT lookup_or(const_arg_type_t<KeyT> Val,
                                  U &&Default) const {
     if (const BucketT *Bucket = doFind(Val))
@@ -837,14 +837,14 @@ public:
 
   template <
       typename B = BucketT,
-      typename = std::enable_if_t<!std::is_same_v<B, std::pair<KeyT, ValueT>>>>
+      typename = enable_if_t<!is_same_v<B, std::pair<KeyT, ValueT>>>>
   std::pair<iterator, bool> insert(const BucketT &KV) {
     return try_emplace_impl(KV.first, KV.second);
   }
 
   template <
       typename B = BucketT,
-      typename = std::enable_if_t<!std::is_same_v<B, std::pair<KeyT, ValueT>>>>
+      typename = enable_if_t<!is_same_v<B, std::pair<KeyT, ValueT>>>>
   std::pair<iterator, bool> insert(BucketT &&KV) {
     return try_emplace_impl(std::move(KV.first), std::move(KV.second));
   }
@@ -1055,7 +1055,7 @@ private:
   void destroyAll() {
     // No need to iterate through the buckets if the bucket is trivially
     // destructible.
-    if constexpr (std::is_trivially_destructible_v<BucketT>)
+    if constexpr (is_trivially_destructible_v<BucketT>)
       return;
 
     if (getNumBuckets() == 0) // Nothing to do.

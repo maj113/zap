@@ -17,7 +17,7 @@
 #ifndef LLVM_SUPPORT_ATOMICORDERING_H
 #define LLVM_SUPPORT_ATOMICORDERING_H
 
-#include <cstddef>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 
