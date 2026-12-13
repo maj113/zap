@@ -17,7 +17,6 @@
 #include "llvm/ADT/GenericUniformityInfo.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/SSAContext.h"
-#include "llvm/Pass.h"
 
 namespace llvm {
 
@@ -36,27 +35,6 @@ public:
 
   /// Run the analysis pass over a function and produce a dominator tree.
   LLVM_ABI UniformityInfo run(Function &F, FunctionAnalysisManager &);
-
-  // TODO: verify analysis
-};
-
-/// Legacy analysis pass which computes a \ref CycleInfo.
-class LLVM_ABI UniformityInfoWrapperPass : public FunctionPass {
-  Function *Fn = nullptr;
-  UniformityInfo UI;
-
-public:
-  static char ID;
-
-  UniformityInfoWrapperPass();
-
-  UniformityInfo &getUniformityInfo() { return UI; }
-  const UniformityInfo &getUniformityInfo() const { return UI; }
-
-  bool runOnFunction(Function &F) override;
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-  void releaseMemory() override;
-  void print(raw_ostream &OS, const Module *M = nullptr) const override;
 
   // TODO: verify analysis
 };
