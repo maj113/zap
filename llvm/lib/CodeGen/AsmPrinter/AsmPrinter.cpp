@@ -100,7 +100,6 @@
 #include "llvm/Object/ELFTypes.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
@@ -127,12 +126,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "asm-printer"
-
-static constexpr bool EmitJumpTableSizesSection = false;
-
-// This isn't turned on by default, since several of the scheduling models are
-// not completely accurate, and we don't want to be misleading.
-static constexpr bool PrintLatency = false;
 
 char AsmPrinter::ID = 0;
 
@@ -1047,17 +1040,6 @@ static void emitComments(const MachineInstr &MI, const MCSubtargetInfo *STI,
   // Check for spill-induced copies
   if (MI.getAsmPrinterFlag(MachineInstr::ReloadReuse))
     CommentOS << " Reload Reuse\n";
-
-  if (PrintLatency) {
-    const TargetInstrInfo *TII = MF->getSubtarget().getInstrInfo();
-    const MCSchedModel &SCModel = STI->getSchedModel();
-    int Latency = SCModel.computeInstrLatency<MCSubtargetInfo, MCInstrInfo,
-                                              InstrItineraryData, MachineInstr>(
-        *STI, *TII, MI);
-    // Report only interesting latencies.
-    if (1 < Latency)
-      CommentOS << " Latency: " << Latency << "\n";
-  }
 }
 
 /// emitImplicitDef - This method emits the specified machine instruction
@@ -2917,61 +2899,8 @@ void AsmPrinter::emitJumpTableImpl(const MachineJumpTableInfo &MJTI,
                          JTBBs.size() * MJTI.getEntrySize(DL), OutContext));
   }
 
-  if (EmitJumpTableSizesSection)
-    emitJumpTableSizesSection(MJTI, MF->getFunction());
-
   if (!JTInDiffSection)
     OutStreamer->emitDataRegion(MCDR_DataRegionEnd);
-}
-
-void AsmPrinter::emitJumpTableSizesSection(const MachineJumpTableInfo &MJTI,
-                                           const Function &F) const {
-  const std::vector<MachineJumpTableEntry> &JT = MJTI.getJumpTables();
-
-  if (JT.empty())
-    return;
-
-  StringRef GroupName = F.hasComdat() ? F.getComdat()->getName() : "";
-  MCSection *JumpTableSizesSection = nullptr;
-  StringRef sectionName = ".llvm_jump_table_sizes";
-
-  bool isElf = TM.getTargetTriple().isOSBinFormatELF();
-  bool isCoff = TM.getTargetTriple().isOSBinFormatCOFF();
-
-  if (!isCoff && !isElf)
-    return;
-
-  if (isElf) {
-    auto *LinkedToSym = static_cast<MCSymbolELF *>(CurrentFnSym);
-    int Flags = F.hasComdat() ? static_cast<int>(ELF::SHF_GROUP) : 0;
-
-    JumpTableSizesSection = OutContext.getELFSection(
-        sectionName, ELF::SHT_LLVM_JT_SIZES, Flags, 0, GroupName, F.hasComdat(),
-        MCSection::NonUniqueID, LinkedToSym);
-  } else if (isCoff) {
-    if (F.hasComdat()) {
-      JumpTableSizesSection = OutContext.getCOFFSection(
-          sectionName,
-          COFF::IMAGE_SCN_CNT_INITIALIZED_DATA | COFF::IMAGE_SCN_MEM_READ |
-              COFF::IMAGE_SCN_LNK_COMDAT | COFF::IMAGE_SCN_MEM_DISCARDABLE,
-          F.getComdat()->getName(), COFF::IMAGE_COMDAT_SELECT_ASSOCIATIVE);
-    } else {
-      JumpTableSizesSection = OutContext.getCOFFSection(
-          sectionName, COFF::IMAGE_SCN_CNT_INITIALIZED_DATA |
-                           COFF::IMAGE_SCN_MEM_READ |
-                           COFF::IMAGE_SCN_MEM_DISCARDABLE);
-    }
-  }
-
-  OutStreamer->switchSection(JumpTableSizesSection);
-
-  const DataLayout &DL = getDataLayout();
-  unsigned ProgramPointerSize = DL.getPointerSize(DL.getProgramAddressSpace());
-  for (unsigned JTI = 0, E = JT.size(); JTI != E; ++JTI) {
-    const std::vector<MachineBasicBlock *> &JTBBs = JT[JTI].MBBs;
-    OutStreamer->emitSymbolValue(GetJTISymbol(JTI), ProgramPointerSize);
-    OutStreamer->emitIntValue(JTBBs.size(), ProgramPointerSize);
-  }
 }
 
 /// EmitJumpTableEntry - Emit a jump table entry for the specified MBB to the
