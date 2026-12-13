@@ -114,11 +114,12 @@ precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen
     LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld clang-tblgen clangLex clangBasic
     clangParse clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects EXCLUDE
     windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMBitWriter
+    LLVMLinker lldMachO lldELF lldCOFF LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects
 # ConstantFolding.cpp folds with the host's floating point exceptions, so it compiles without the PCH
-precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMAnalysis
-    LLVMTransformUtils LLVMTarget LLVMInstCombine LLVMAggressiveInstCombine LLVMScalarOpts LLVMBitWriter
-    LLVMVectorize LLVMLinker LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses LLVMCFGuard lldMachO lldELF lldCOFF
-    LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects EXCLUDE llvm/lib/Analysis/ConstantFolding
+precompile LLVMAnalysis llvm/Analysis/pch.h TARGETS LLVMTransformUtils LLVMTarget LLVMInstCombine
+    LLVMAggressiveInstCombine LLVMScalarOpts LLVMVectorize LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses
+    LLVMCFGuard EXCLUDE llvm/lib/Analysis/ConstantFolding
 options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
