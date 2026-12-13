@@ -17,15 +17,11 @@
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/WindowsError.h"
 #include <atomic>
-#include <malloc.h>
 #include <optional>
 
 // The Windows.h header must be after LLVM and standard headers.
 #include "llvm/Support/Windows/WindowsSupport.h"
 
-#include <direct.h>
-#include <io.h>
-#include <process.h>
 #include <winternl.h>
 
 //===----------------------------------------------------------------------===//
@@ -57,18 +53,6 @@ static unsigned computePageSize() {
 Expected<unsigned> Process::getPageSize() {
   static unsigned Ret = computePageSize();
   return Ret;
-}
-
-size_t Process::GetMallocUsage() {
-  _HEAPINFO hinfo;
-  hinfo._pentry = NULL;
-
-  size_t size = 0;
-
-  while (_heapwalk(&hinfo) == _HEAPOK)
-    size += hinfo._size;
-
-  return size;
 }
 
 void Process::GetTimeUsage(TimePoint<> &elapsed,
