@@ -81,8 +81,6 @@ using namespace PatternMatch;
 
 #define DEBUG_TYPE "complex-deinterleaving"
 
-static constexpr bool ComplexDeinterleavingEnabled = true;
-
 /// Checks the given mask, and determines whether said mask is interleaving.
 ///
 /// To be interleaving, a mask must alternate between `i` and `i + (Length /
@@ -526,12 +524,6 @@ bool ComplexDeinterleavingLegacyPass::runOnFunction(Function &F) {
 }
 
 bool ComplexDeinterleaving::runOnFunction(Function &F) {
-  if (!ComplexDeinterleavingEnabled) {
-    LLVM_DEBUG(
-        dbgs() << "Complex deinterleaving has been explicitly disabled.\n");
-    return false;
-  }
-
   if (!TL->isComplexDeinterleavingSupported()) {
     LLVM_DEBUG(
         dbgs() << "Complex deinterleaving has been disabled, target does "

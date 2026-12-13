@@ -29,7 +29,6 @@
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -40,13 +39,6 @@ using namespace llvm;
 // Incremental depth computation is used for basic blocks with more
 // instructions.
 static constexpr unsigned inc_threshold = 500;
-
-// Verify that the generated patterns are ordered by increasing latency.
-#ifdef EXPENSIVE_CHECKS
-static constexpr bool VerifyPatternOrder = true;
-#else
-static constexpr bool VerifyPatternOrder = false;
-#endif
 
 namespace {
 class MachineCombinerImpl {
@@ -565,9 +557,6 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
     if (!TII->getMachineCombinerPatterns(MI, Patterns, DoRegPressureReduce))
       continue;
 
-    // Only used when VerifyPatternOrder is enabled.
-    [[maybe_unused]] long PrevLatencyDiff = std::numeric_limits<long>::max();
-
     for (const auto P : Patterns) {
       SmallVector<MachineInstr *, 16> InsInstrs;
       SmallVector<MachineInstr *, 16> DelInstrs;
@@ -579,19 +568,6 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
       // in a single instruction.
       if (InsInstrs.empty())
         continue;
-
-      // Check that the difference between original and new latency is
-      // decreasing for later patterns. This helps to discover sub-optimal
-      // pattern orderings.
-      if (VerifyPatternOrder && TSchedModel.hasInstrSchedModelOrItineraries()) {
-        auto [NewRootLatency, RootLatency] = getLatenciesForInstrSequences(
-            MI, InsInstrs, DelInstrs, TraceEnsemble->getTrace(MBB));
-        long CurrentLatencyDiff = ((long)RootLatency) - ((long)NewRootLatency);
-        assert(CurrentLatencyDiff <= PrevLatencyDiff &&
-               "Current pattern is expected to be better than the previous "
-               "pattern.");
-        PrevLatencyDiff = CurrentLatencyDiff;
-      }
 
       if (IncrementalUpdate && LastUpdate != BlockIter) {
         // Update depths since the last incremental update.

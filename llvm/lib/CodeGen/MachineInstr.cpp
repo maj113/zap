@@ -62,8 +62,6 @@
 
 using namespace llvm;
 
-static constexpr bool PrintMIAddrs = false;
-
 static const MachineFunction *getMFIfAvailable(const MachineInstr &MI) {
   if (const MachineBasicBlock *MBB = MI.getParent())
     if (const MachineFunction *MF = MBB->getParent())
@@ -2110,9 +2108,6 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
     }
   }
   // TODO: DBG_LABEL
-
-  if (PrintMIAddrs)
-    OS << " ; " << this;
 
   if (AddNewLine)
     OS << '\n';

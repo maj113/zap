@@ -29,8 +29,6 @@
 #include "llvm/MC/MCDwarf.h"
 using namespace llvm;
 
-static constexpr bool VerifyCFI = false;
-
 namespace {
 class CFIInstrInserterImpl {
 public:
@@ -45,11 +43,6 @@ public:
     MBBVector.resize(MF.getNumBlockIDs());
     calculateCFAInfo(MF);
 
-    if (VerifyCFI) {
-      if (unsigned ErrorNum = verify(MF))
-        report_fatal_error("Found " + Twine(ErrorNum) +
-                           " in/out CFI information errors.");
-    }
     bool insertedCFI = insertCFIInstrs(MF);
     MBBVector.clear();
     return insertedCFI;
@@ -178,14 +171,6 @@ private:
   int64_t getCorrectCFAOffset(MachineBasicBlock *MBB) {
     return MBBVector[MBB->getNumber()].IncomingCFAOffset;
   }
-
-  void reportCFAError(const MBBCFAInfo &Pred, const MBBCFAInfo &Succ);
-  void reportCSRError(const MBBCFAInfo &Pred, const MBBCFAInfo &Succ);
-  /// Go through each MBB in a function and check that outgoing offset and
-  /// register of its predecessors match incoming offset and register of that
-  /// MBB, as well as that incoming offset and register of its successors match
-  /// outgoing offset and register of the MBB.
-  unsigned verify(MachineFunction &MF);
 };
 
 class CFIInstrInserterLegacy : public MachineFunctionPass {
@@ -499,62 +484,3 @@ bool CFIInstrInserterImpl::insertCFIInstrs(MachineFunction &MF) {
   return InsertedCFIInstr;
 }
 
-void CFIInstrInserterImpl::reportCFAError(const MBBCFAInfo &Pred,
-                                          const MBBCFAInfo &Succ) {
-  errs() << "*** Inconsistent CFA register and/or offset between pred and succ "
-            "***\n";
-  errs() << "Pred: " << Pred.MBB->getName() << " #" << Pred.MBB->getNumber()
-         << " in " << Pred.MBB->getParent()->getName()
-         << " outgoing CFA Reg:" << Pred.OutgoingCFARegister << "\n";
-  errs() << "Pred: " << Pred.MBB->getName() << " #" << Pred.MBB->getNumber()
-         << " in " << Pred.MBB->getParent()->getName()
-         << " outgoing CFA Offset:" << Pred.OutgoingCFAOffset << "\n";
-  errs() << "Succ: " << Succ.MBB->getName() << " #" << Succ.MBB->getNumber()
-         << " incoming CFA Reg:" << Succ.IncomingCFARegister << "\n";
-  errs() << "Succ: " << Succ.MBB->getName() << " #" << Succ.MBB->getNumber()
-         << " incoming CFA Offset:" << Succ.IncomingCFAOffset << "\n";
-}
-
-void CFIInstrInserterImpl::reportCSRError(const MBBCFAInfo &Pred,
-                                          const MBBCFAInfo &Succ) {
-  errs() << "*** Inconsistent CSR Saved between pred and succ in function "
-         << Pred.MBB->getParent()->getName() << " ***\n";
-  errs() << "Pred: " << Pred.MBB->getName() << " #" << Pred.MBB->getNumber()
-         << " outgoing CSR Saved: ";
-  for (int Reg : Pred.OutgoingCSRSaved.set_bits())
-    errs() << Reg << " ";
-  errs() << "\n";
-  errs() << "Succ: " << Succ.MBB->getName() << " #" << Succ.MBB->getNumber()
-         << " incoming CSR Saved: ";
-  for (int Reg : Succ.IncomingCSRSaved.set_bits())
-    errs() << Reg << " ";
-  errs() << "\n";
-}
-
-unsigned CFIInstrInserterImpl::verify(MachineFunction &MF) {
-  unsigned ErrorNum = 0;
-  for (auto *CurrMBB : depth_first(&MF)) {
-    const MBBCFAInfo &CurrMBBInfo = MBBVector[CurrMBB->getNumber()];
-    for (MachineBasicBlock *Succ : CurrMBB->successors()) {
-      const MBBCFAInfo &SuccMBBInfo = MBBVector[Succ->getNumber()];
-      // Check that incoming offset and register values of successors match the
-      // outgoing offset and register values of CurrMBB
-      if (SuccMBBInfo.IncomingCFAOffset != CurrMBBInfo.OutgoingCFAOffset ||
-          SuccMBBInfo.IncomingCFARegister != CurrMBBInfo.OutgoingCFARegister) {
-        // Inconsistent offsets/registers are ok for 'noreturn' blocks because
-        // we don't generate epilogues inside such blocks.
-        if (SuccMBBInfo.MBB->succ_empty() && !SuccMBBInfo.MBB->isReturnBlock())
-          continue;
-        reportCFAError(CurrMBBInfo, SuccMBBInfo);
-        ErrorNum++;
-      }
-      // Check that IncomingCSRSaved of every successor matches the
-      // OutgoingCSRSaved of CurrMBB
-      if (SuccMBBInfo.IncomingCSRSaved != CurrMBBInfo.OutgoingCSRSaved) {
-        reportCSRError(CurrMBBInfo, SuccMBBInfo);
-        ErrorNum++;
-      }
-    }
-  }
-  return ErrorNum;
-}

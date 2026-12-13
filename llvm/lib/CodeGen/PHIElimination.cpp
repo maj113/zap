@@ -41,7 +41,6 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -51,10 +50,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "phi-node-elimination"
-
-static constexpr bool DisableEdgeSplitting = false;
-static constexpr bool SplitAllCriticalEdges = false;
-static constexpr bool NoPhiElimLiveOutEarlyExit = false;
 
 namespace {
 
@@ -196,7 +191,7 @@ bool PHIEliminationImpl::run(MachineFunction &MF) {
   bool Changed = false;
 
   // Split critical edges to help the coalescer.
-  if (!DisableEdgeSplitting && LIS) {
+  if (LIS) {
     for (auto &MBB : MF)
       Changed |= SplitPHIEdges(MF, MBB, MLI, MDTU);
   }
@@ -656,10 +651,10 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
 
       // Avoid splitting backedges of loops. It would introduce small
       // out-of-line blocks into the loop which is very bad for code placement.
-      if (PreMBB == &MBB && !SplitAllCriticalEdges)
+      if (PreMBB == &MBB)
         continue;
       const MachineLoop *PreLoop = MLI ? MLI->getLoopFor(PreMBB) : nullptr;
-      if (IsLoopHeader && PreLoop == CurLoop && !SplitAllCriticalEdges)
+      if (IsLoopHeader && PreLoop == CurLoop)
         continue;
 
       // isLiveOutPastPHIs only returns true when the source register is
@@ -668,14 +663,11 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
       // be coalesced away.
       //
       // If the copy would be a kill, there is no need to split the edge.
-      bool ShouldSplit = isLiveOutPastPHIs(Reg, PreMBB);
-      if (!ShouldSplit && !NoPhiElimLiveOutEarlyExit)
+      if (!isLiveOutPastPHIs(Reg, PreMBB))
         continue;
-      if (ShouldSplit) {
-        LLVM_DEBUG(dbgs() << printReg(Reg) << " live-out before critical edge "
-                          << printMBBReference(*PreMBB) << " -> "
-                          << printMBBReference(MBB) << ": " << *BBI);
-      }
+      LLVM_DEBUG(dbgs() << printReg(Reg) << " live-out before critical edge "
+                        << printMBBReference(*PreMBB) << " -> "
+                        << printMBBReference(MBB) << ": " << *BBI);
 
       // If Reg is not live-in to MBB, it means it must be live-in to some
       // other PreMBB successor, and we can avoid the interference by splitting
@@ -685,8 +677,7 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
       // is likely to be left after coalescing. If we are looking at a loop
       // exiting edge, split it so we won't insert code in the loop, otherwise
       // don't bother.
-      ShouldSplit =
-          ShouldSplit && !LIS->isLiveInToMBB(LIS->getInterval(Reg), &MBB);
+      bool ShouldSplit = !LIS->isLiveInToMBB(LIS->getInterval(Reg), &MBB);
 
       // Check for a loop exiting edge.
       if (!ShouldSplit && CurLoop != PreLoop) {
@@ -703,7 +694,7 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
         // Split unless this edge is entering CurLoop from an outer loop.
         ShouldSplit = PreLoop && !PreLoop->contains(CurLoop);
       }
-      if (!ShouldSplit && !SplitAllCriticalEdges)
+      if (!ShouldSplit)
         continue;
       if (LiveOutSets.empty())
         computeLiveOutSets(MF);

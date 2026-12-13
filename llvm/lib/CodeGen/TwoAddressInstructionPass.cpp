@@ -50,7 +50,6 @@
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -62,11 +61,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "two-address-instruction"
-
-// Temporary flag to disable rescheduling.
-static constexpr bool EnableRescheduling = true;
-
-static constexpr bool AnalyzeRevCopyTied = true;
 
 // Limit the number of dataflow edges to traverse when evaluating the benefit
 // of commuting operands.
@@ -262,7 +256,7 @@ bool TwoAddressInstructionImpl::isRevCopyChain(Register FromReg, Register ToReg,
     if (Def->isCopy())
       TmpReg = Def->getOperand(1).getReg();
     else if (unsigned TiedOpIdx;
-             AnalyzeRevCopyTied && getTiedUse(TmpReg, Def, TRI, TiedOpIdx)) {
+             getTiedUse(TmpReg, Def, TRI, TiedOpIdx)) {
       Register TiedUseReg = Def->getOperand(TiedOpIdx).getReg();
       // Tied use reg matches def reg. It's not a copy chain. We won't make any
       // forward progress anymore, stop the traversal here.
@@ -1292,7 +1286,7 @@ bool TwoAddressInstructionImpl::tryInstructionTransform(
 
   // If there is one more use of regB later in the same MBB, consider
   // re-schedule this MI below it.
-  if (!Commuted && EnableRescheduling && rescheduleMIBelowKill(mi, nmi, regB)) {
+  if (!Commuted && rescheduleMIBelowKill(mi, nmi, regB)) {
     return true;
   }
 
@@ -1320,7 +1314,7 @@ bool TwoAddressInstructionImpl::tryInstructionTransform(
 
   // If there is one more use of regB later in the same MBB, consider
   // re-schedule it before this MI if it's legal.
-  if (EnableRescheduling && rescheduleKillAboveMI(mi, nmi, regB)) {
+  if (rescheduleKillAboveMI(mi, nmi, regB)) {
     return true;
   }
 

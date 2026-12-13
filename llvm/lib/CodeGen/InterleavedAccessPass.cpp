@@ -65,7 +65,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -76,8 +75,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "interleaved-access"
-
-static constexpr bool LowerInterleavedAccesses = true;
 
 namespace {
 
@@ -159,7 +156,7 @@ bool InterleavedAccess::runOnFunction(Function &F) {
     return false;
 
   auto *TPC = getAnalysisIfAvailable<TargetPassConfig>();
-  if (!TPC || !LowerInterleavedAccesses)
+  if (!TPC)
     return false;
 
   LLVM_DEBUG(dbgs() << "*** " << getPassName() << ": " << F.getName() << "\n");

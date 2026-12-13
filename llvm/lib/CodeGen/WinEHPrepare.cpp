@@ -31,7 +31,6 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
@@ -43,9 +42,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "win-eh-prepare"
-
-static constexpr bool DisableDemotion = false;
-static constexpr bool DisableCleanups = false;
 
 static bool isMalformedCatchpad(const CatchPadInst *CPI,
                                 EHPersonality Personality) {
@@ -1423,7 +1419,7 @@ void WinEHPrepareImpl::verifyPreparedFunclets(Function &F) {
       report_fatal_error("Uncolored BB!");
     if (NumColors > 1)
       report_fatal_error("Multicolor BB!");
-    assert((DisableDemotion || !(BB.isEHPad() && isa<PHINode>(BB.begin()))) &&
+    assert(!(BB.isEHPad() && isa<PHINode>(BB.begin())) &&
            "EH Pad still has a PHI!");
   }
 }
@@ -1440,16 +1436,13 @@ bool WinEHPrepareImpl::prepareExplicitEH(Function &F) {
 
   Changed |= cloneCommonBlocks(F);
 
-  if (!DisableDemotion)
-    Changed |= demotePHIsOnFunclets(F);
+  Changed |= demotePHIsOnFunclets(F);
 
-  if (!DisableCleanups) {
-    assert(!verifyFunction(F, &dbgs()));
-    Changed |= removeImplausibleInstructions(F);
+  assert(!verifyFunction(F, &dbgs()));
+  Changed |= removeImplausibleInstructions(F);
 
-    assert(!verifyFunction(F, &dbgs()));
-    Changed |= cleanupPreparedFunclets(F);
-  }
+  assert(!verifyFunction(F, &dbgs()));
+  Changed |= cleanupPreparedFunclets(F);
 
   LLVM_DEBUG(verifyPreparedFunclets(F));
   // Recolor the CFG to verify that all is well.
