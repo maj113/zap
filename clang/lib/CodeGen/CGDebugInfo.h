@@ -269,8 +269,8 @@ private:
     const TemplateParameterList *TList;
     llvm::ArrayRef<TemplateArgument> Args;
   };
-  /// A helper function to collect template parameters.
-  llvm::DINodeArray CollectTemplateParams(std::optional<TemplateArgs> Args,
+  /// A helper function to collect template parameters; Args may be null.
+  llvm::DINodeArray CollectTemplateParams(const TemplateArgs *Args,
                                           llvm::DIFile *Unit);
   /// A helper function to collect debug info for function template
   /// parameters.
@@ -282,9 +282,11 @@ private:
   llvm::DINodeArray CollectVarTemplateParams(const VarDecl *VD,
                                              llvm::DIFile *Unit);
 
-  std::optional<TemplateArgs> GetTemplateArgs(const VarDecl *) const;
-  std::optional<TemplateArgs> GetTemplateArgs(const RecordDecl *) const;
-  std::optional<TemplateArgs> GetTemplateArgs(const FunctionDecl *) const;
+  /// If the declaration is a template specialization, store its template
+  /// parameters and arguments in Args and return true.
+  bool GetTemplateArgs(const VarDecl *, TemplateArgs &Args) const;
+  bool GetTemplateArgs(const RecordDecl *, TemplateArgs &Args) const;
+  bool GetTemplateArgs(const FunctionDecl *, TemplateArgs &Args) const;
 
   /// A helper function to collect debug info for template
   /// parameters.
