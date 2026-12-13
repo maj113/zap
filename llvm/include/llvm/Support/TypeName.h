@@ -10,9 +10,13 @@
 #define LLVM_SUPPORT_TYPENAME_H
 
 #include <cassert>
-#include <string_view>
+#include <cstddef>
 
 #include "llvm/ADT/StringRef.h"
+
+#if !defined(__clang__) && !defined(__GNUC__) && defined(_MSC_VER)
+#include <string_view>
+#endif
 
 // Versions of GCC prior to GCC 9 don't declare __PRETTY_FUNCTION__ as
 // constexpr, and versions of MSVC prior to VS2017 15.3 (_MSC_VER 1910) don't
@@ -28,6 +32,23 @@
 
 namespace llvm {
 
+namespace detail {
+/// The position of the first \p Key in \p Name, or -1, in constant
+/// expressions too.
+template <size_t NameSize, size_t KeySize>
+constexpr size_t findInTypeName(const char (&Name)[NameSize],
+                                const char (&Key)[KeySize]) {
+  for (size_t I = 0; I + KeySize - 1 <= NameSize - 1; ++I) {
+    size_t J = 0;
+    while (J != KeySize - 1 && Name[I + J] == Key[J])
+      ++J;
+    if (J == KeySize - 1)
+      return I;
+  }
+  return size_t(-1);
+}
+} // namespace detail
+
 /// We provide a function which tries to compute the (demangled) name of a type
 /// statically.
 ///
@@ -41,35 +62,29 @@ namespace llvm {
 template <typename DesiredTypeName>
 inline LLVM_GET_TYPE_NAME_CONSTEXPR StringRef getTypeName() {
 #if defined(__clang__) || defined(__GNUC__)
-  LLVM_GET_TYPE_NAME_CONSTEXPR std::string_view Name = __PRETTY_FUNCTION__;
-
-  LLVM_GET_TYPE_NAME_CONSTEXPR std::string_view Key = "DesiredTypeName = ";
-  LLVM_GET_TYPE_NAME_CONSTEXPR std::string_view::size_type KeyPos =
-      Name.find(Key);
+  // The name is what follows the key, up to the closing ']'.
+  LLVM_GET_TYPE_NAME_CONSTEXPR size_t NameLength =
+      sizeof(__PRETTY_FUNCTION__) - 1;
+  LLVM_GET_TYPE_NAME_CONSTEXPR size_t KeyPos =
+      detail::findInTypeName(__PRETTY_FUNCTION__, "DesiredTypeName = ");
 #if LLVM_GET_TYPE_NAME_STATIC_ASSERT
-  static_assert(KeyPos != std::string_view::npos,
-                "Unable to find the template parameter!");
+  static_assert(KeyPos != size_t(-1), "Unable to find the template parameter!");
 #else
-  assert(KeyPos != std::string_view::npos &&
-         "Unable to find the template parameter!");
+  assert(KeyPos != size_t(-1) && "Unable to find the template parameter!");
 #endif
 
-  LLVM_GET_TYPE_NAME_CONSTEXPR std::string_view TemplateParamsStart =
-      Name.substr(KeyPos);
-
-  LLVM_GET_TYPE_NAME_CONSTEXPR std::string_view SubstitutionKey =
-      TemplateParamsStart.substr(Key.size());
+  LLVM_GET_TYPE_NAME_CONSTEXPR size_t Start =
+      KeyPos + sizeof("DesiredTypeName = ") - 1;
 
 #if LLVM_GET_TYPE_NAME_STATIC_ASSERT
-  // ends_with() is only available in c++20
-  static_assert(!SubstitutionKey.empty() && SubstitutionKey.back() == ']',
+  static_assert(Start < NameLength && __PRETTY_FUNCTION__[NameLength - 1] == ']',
                 "Name doesn't end in the substitution key!");
 #else
-  assert(!SubstitutionKey.empty() && SubstitutionKey.back() == ']' &&
+  assert(Start < NameLength && __PRETTY_FUNCTION__[NameLength - 1] == ']' &&
          "Name doesn't end in the substitution key!");
 #endif
 
-  return SubstitutionKey.substr(0, SubstitutionKey.size() - 1);
+  return StringRef(__PRETTY_FUNCTION__ + Start, NameLength - 1 - Start);
 #elif defined(_MSC_VER)
   LLVM_GET_TYPE_NAME_CONSTEXPR std::string_view Name = __FUNCSIG__;
 

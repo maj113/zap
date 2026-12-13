@@ -106,12 +106,8 @@
 #define LLVM_SUPPORT_CONVERTUTF_H
 
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include <cstddef>
-#include <string>
-
-#if defined(_WIN32)
-#include <system_error>
-#endif
 
 // Wrap everything in namespace llvm so that programs can link with llvm and
 // their own version of the unicode libraries.
