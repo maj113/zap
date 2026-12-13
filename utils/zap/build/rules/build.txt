@@ -73,6 +73,16 @@ flags -fPIC -fno-semantic-interposition cxx:-fvisibility-inlines-hidden -Werror=
     -fno-asynchronous-unwind-tables -fno-unwind-tables -O3 -DNDEBUG cxx:-fno-exceptions cxx:-fno-unwind-tables
     cxx:-fno-asynchronous-unwind-tables cxx:-fno-rtti
 link -fuse-ld=lld -Wl,-z,pack-relative-relocs -Wl,--color-diagnostics -Xlinker --gc-sections
+# Release mode (--option lto_thin, the llvm-pe Linux release's configuration, or lto_full): LTO, and as that release no
+# stack protector, the fork's code generation in every compile and LTO back end, and no symbol tables; --option profile
+# as on Windows
+flags lto_thin:-flto=thin lto_full:-flto=full lto_thin,lto_full:-fno-stack-protector lto_thin,lto_full:-mllvm
+    lto_thin,lto_full:-enable-ipra lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-ipra-nocsr=false
+    lto_thin,lto_full:-mllvm lto_thin,lto_full:-x86-function-alignment=1
+    profile:-fprofile-instr-use=${out}/zap.profdata
+link lto_thin:-flto=thin lto_full:-flto=full lto_thin:-Wl,--thinlto-cache-dir=${tree}/lto.cache
+    lto_thin,lto_full:-Wl,--strip-all lto_thin,lto_full:-Wl,-mllvm,-enable-ipra
+    lto_thin,lto_full:-Wl,-mllvm,-x86-ipra-nocsr=false lto_thin,lto_full:-Wl,-mllvm,-x86-function-alignment=1
 end
 # The host's configuration and the version, written into the tree before anything runs (only when they change)
 configure ${host}/llvm/Config/config.h ${generated}/llvm/include/llvm/Config/config.h
