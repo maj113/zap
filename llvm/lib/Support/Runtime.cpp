@@ -9,9 +9,9 @@
 // Zap's own definitions of the C runtime functions it uses, so its images link
 // no C runtime (ZAP.md): the global operator new and delete, the memory and
 // string functions the compiler and the code call, and on Windows __chkstk,
-// _fltused and _purecall. The C runtime's definitions sit in their own archive
-// members, which the linker no longer pulls in once these resolve the names
-// first. STLRuntime.cpp does the same for the Microsoft STL's library.
+// _fltused, _purecall and qsort. The C runtime's definitions sit in their own
+// archive members, which the linker no longer pulls in once these resolve the
+// names first. STLRuntime.cpp does the same for the Microsoft STL's library.
 //
 // operator new and delete are the fallback for code not yet in arenas, on the
 // allocator of Zap's malloc and free (rpmalloc on Windows). On Windows the
@@ -279,6 +279,110 @@ __attribute__((naked)) void __chkstk() {
 
 /// A call of a pure virtual function: a bug.
 int _purecall() { llvm::report_fatal_error("pure virtual function called"); }
+
+// qsort as the Microsoft C runtime sorts, so that the order of equal elements
+// (array_pod_sort, llvm::sort of trivially copyable values) stays the same:
+// quicksort on the median of three with an explicit stack of the larger
+// parts, selection sort of at most 8 elements.
+static void swapElements(char *A, char *B, size_t Width) {
+  if (A != B)
+    for (; Width; --Width, ++A, ++B) {
+      char T = *A;
+      *A = *B;
+      *B = T;
+    }
+}
+
+static void selectionSort(char *Lo, char *Hi, size_t Width,
+                          int (*Compare)(const void *, const void *)) {
+  for (; Hi > Lo; Hi -= Width) {
+    char *Max = Lo;
+    for (char *P = Lo + Width; P <= Hi; P += Width)
+      if (Compare(P, Max) > 0)
+        Max = P;
+    swapElements(Max, Hi, Width);
+  }
+}
+
+void qsort(void *Base, size_t Count, size_t Width,
+           int (*Compare)(const void *, const void *)) {
+  if (Count < 2 || !Width)
+    return;
+  // The smaller part is sorted first, so the stack holds at most log2(Count).
+  char *LoStack[64], *HiStack[64];
+  int Depth = 0;
+  char *Lo = static_cast<char *>(Base);
+  char *Hi = Lo + Width * (Count - 1);
+  for (;;) {
+    size_t Size = size_t(Hi - Lo) / Width + 1;
+    if (Size <= 8) {
+      selectionSort(Lo, Hi, Width, Compare);
+    } else {
+      char *Mid = Lo + (Size / 2) * Width;
+      if (Compare(Lo, Mid) > 0)
+        swapElements(Lo, Mid, Width);
+      if (Compare(Lo, Hi) > 0)
+        swapElements(Lo, Hi, Width);
+      if (Compare(Mid, Hi) > 0)
+        swapElements(Mid, Hi, Width);
+      char *LoGuy = Lo, *HiGuy = Hi;
+      for (;;) {
+        if (Mid > LoGuy) {
+          do
+            LoGuy += Width;
+          while (LoGuy < Mid && Compare(LoGuy, Mid) <= 0);
+        }
+        if (Mid <= LoGuy) {
+          do
+            LoGuy += Width;
+          while (LoGuy <= Hi && Compare(LoGuy, Mid) <= 0);
+        }
+        do
+          HiGuy -= Width;
+        while (HiGuy > Mid && Compare(HiGuy, Mid) > 0);
+        if (HiGuy < LoGuy)
+          break;
+        swapElements(LoGuy, HiGuy, Width);
+        if (Mid == HiGuy)
+          Mid = LoGuy;
+      }
+      HiGuy += Width;
+      if (Mid < HiGuy) {
+        do
+          HiGuy -= Width;
+        while (HiGuy > Mid && Compare(HiGuy, Mid) == 0);
+      }
+      if (Mid >= HiGuy) {
+        do
+          HiGuy -= Width;
+        while (HiGuy > Lo && Compare(HiGuy, Mid) == 0);
+      }
+      if (HiGuy - Lo >= Hi - LoGuy) {
+        if (Lo < HiGuy) {
+          LoStack[Depth] = Lo;
+          HiStack[Depth++] = HiGuy;
+        }
+        if (LoGuy < Hi) {
+          Lo = LoGuy;
+          continue;
+        }
+      } else {
+        if (LoGuy < Hi) {
+          LoStack[Depth] = LoGuy;
+          HiStack[Depth++] = Hi;
+        }
+        if (Lo < HiGuy) {
+          Hi = HiGuy;
+          continue;
+        }
+      }
+    }
+    if (--Depth < 0)
+      return;
+    Lo = LoStack[Depth];
+    Hi = HiStack[Depth];
+  }
+}
 
 // The kernel32 calls below, declared without <windows.h> (which would bring
 // the C library's declarations of the functions above). SRWLOCK and
