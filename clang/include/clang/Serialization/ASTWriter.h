@@ -60,7 +60,6 @@ class IdentifierResolver;
 class LangOptions;
 class MacroInfo;
 class Module;
-class ModuleCache;
 class NamedDecl;
 class ObjCInterfaceDecl;
 class Preprocessor;
@@ -118,9 +117,6 @@ private:
 
   /// The buffer associated with the bitstream.
   const SmallVectorImpl<char> &Buffer;
-
-  /// The PCM manager which manages memory buffers for pcm files.
-  ModuleCache &ModCache;
 
   const CodeGenOptions &CodeGenOpts;
 
@@ -680,7 +676,7 @@ public:
   /// Create a new precompiled header writer that outputs to
   /// the given bitstream.
   ASTWriter(llvm::BitstreamWriter &Stream, SmallVectorImpl<char> &Buffer,
-            ModuleCache &ModCache, const CodeGenOptions &CodeGenOpts,
+            const CodeGenOptions &CodeGenOpts,
             bool IncludeTimestamps = true, bool BuildingImplicitModule = false,
             bool GeneratingReducedBMI = false);
   ~ASTWriter() override;
@@ -1015,7 +1011,7 @@ protected:
   virtual Module *getEmittingModule(ASTContext &Ctx);
 
 public:
-  PCHGenerator(Preprocessor &PP, ModuleCache &ModCache, StringRef OutputFile,
+  PCHGenerator(Preprocessor &PP, StringRef OutputFile,
                StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
                const CodeGenOptions &CodeGenOpts,
                bool AllowASTWithErrors = false, bool IncludeTimestamps = true,
@@ -1028,39 +1024,6 @@ public:
   void HandleVTable(CXXRecordDecl *RD) override { Writer.handleVTable(RD); }
   ASTMutationListener *GetASTMutationListener() override;
   ASTDeserializationListener *GetASTDeserializationListener() override;
-};
-
-class CXX20ModulesGenerator : public PCHGenerator {
-  void anchor() override;
-
-protected:
-  virtual Module *getEmittingModule(ASTContext &Ctx) override;
-
-  CXX20ModulesGenerator(Preprocessor &PP, ModuleCache &ModCache,
-                        StringRef OutputFile, const CodeGenOptions &CodeGenOpts,
-                        bool GeneratingReducedBMI, bool AllowASTWithErrors);
-
-public:
-  CXX20ModulesGenerator(Preprocessor &PP, ModuleCache &ModCache,
-                        StringRef OutputFile, const CodeGenOptions &CodeGenOpts,
-                        bool AllowASTWithErrors = false)
-      : CXX20ModulesGenerator(PP, ModCache, OutputFile, CodeGenOpts,
-                              /*GeneratingReducedBMI=*/false,
-                              AllowASTWithErrors) {}
-
-  void HandleTranslationUnit(ASTContext &Ctx) override;
-};
-
-class ReducedBMIGenerator : public CXX20ModulesGenerator {
-  void anchor() override;
-
-public:
-  ReducedBMIGenerator(Preprocessor &PP, ModuleCache &ModCache,
-                      StringRef OutputFile, const CodeGenOptions &CodeGenOpts,
-                      bool AllowASTWithErrors = false)
-      : CXX20ModulesGenerator(PP, ModCache, OutputFile, CodeGenOpts,
-                              /*GeneratingReducedBMI=*/true,
-                              AllowASTWithErrors) {}
 };
 
 /// If we can elide the definition of \param D in reduced BMI.

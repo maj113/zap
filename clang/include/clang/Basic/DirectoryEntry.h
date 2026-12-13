@@ -40,6 +40,8 @@ class DirectoryEntry {
   DirectoryEntry(const DirectoryEntry &) = delete;
   DirectoryEntry &operator=(const DirectoryEntry &) = delete;
   friend class FileManager;
+
+  mutable StringRef CanonicalName; // FileManager::getCanonicalName's.
   friend class FileEntryTestHelper;
 };
 

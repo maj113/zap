@@ -16,9 +16,7 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/ModuleMap.h"
-#include "clang/Serialization/GlobalModuleIndex.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
-#include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "clang/Serialization/PCHContainerOperations.h"
 #include "llvm/ADT/STLExtras.h"
@@ -41,16 +39,10 @@ using namespace serialization;
 
 std::optional<ModuleFileKey>
 ModuleManager::makeKey(const ModuleFileName &Name) const {
-  if (unsigned SuffixLen = Name.getImplicitModuleSuffixLength()) {
-    StringRef ModuleCachePath = StringRef(Name).drop_back(SuffixLen);
-    StringRef ImplicitModuleSuffix = StringRef(Name).take_back(SuffixLen);
-    if (auto *ModuleCacheDir = ModCache.getDirectoryPtr(ModuleCachePath))
-      return ModuleFileKey(ModuleCacheDir, ImplicitModuleSuffix);
-  } else if (Name.isInMemory()) {
+  if (Name.isInMemory()) {
     off_t Size;
     time_t ModTime;
-    if (auto *Buf =
-            ModCache.getInMemoryModuleCache().lookupPCM(Name, Size, ModTime))
+    if (auto *Buf = ModCache.lookupPCM(Name, Size, ModTime))
       return ModuleFileKey(Buf);
   } else {
     if (auto ModuleFile = FileMgr.getOptionalFileRef(Name, /*OpenFile=*/true,
@@ -127,22 +119,6 @@ AddModuleResult ModuleManager::addModule(
     ASTFileSignatureReader ReadSignature) {
   AddModuleResult Result;
 
-  uint64_t InputFilesValidationTimestamp = 0;
-  if (Type == MK_ImplicitModule)
-    InputFilesValidationTimestamp = ModCache.getModuleTimestamp(FileName);
-
-  bool IgnoreModTime = Type == MK_ExplicitModule || Type == MK_PrebuiltModule;
-  if (ImportedBy)
-    IgnoreModTime &= ImportedBy->Kind == MK_ExplicitModule ||
-                     ImportedBy->Kind == MK_PrebuiltModule;
-  if (IgnoreModTime) {
-    // If neither this file nor the importer are in the module cache, this file
-    // might have a different mtime due to being moved across filesystems in
-    // a distributed build. The size must still match, though. (As must the
-    // contents, but we can't check that.)
-    ExpectedModTime = 0;
-  }
-
   std::optional<ModuleFileKey> FileKey = makeKey(FileName);
   if (!FileKey) {
     Result.K = AddModuleResult::Missing;
@@ -178,28 +154,18 @@ AddModuleResult ModuleManager::addModule(
   llvm::MemoryBuffer *ModuleBuffer = nullptr;
   std::unique_ptr<llvm::MemoryBuffer> NewFileBuffer = nullptr;
   if (llvm::MemoryBuffer *Buffer =
-          getModuleCache().getInMemoryModuleCache().lookupPCM(FileName, Size,
-                                                              ModTime)) {
+          ModCache.lookupPCM(FileName, Size, ModTime)) {
     ModuleBuffer = Buffer;
-  } else if (getModuleCache().getInMemoryModuleCache().shouldBuildPCM(
-                 FileName)) {
+  } else if (ModCache.shouldBuildPCM(FileName)) {
     // Report that the module is out of date, since we tried (and failed) to
-    // import it earlier. No ModuleFile exists yet, so derive the validation
-    // status from the module kind being loaded.
-    Result.setOutOfDate(Type == MK_ExplicitModule || Type == MK_PrebuiltModule
-                            ? InputFilesValidation::Disabled
-                            : InputFilesValidation::NotStarted);
+    // import it earlier. No ModuleFile exists yet.
+    Result.setOutOfDate(InputFilesValidation::NotStarted);
     return Result;
   } else {
     auto Buf = [&]() -> Expected<std::unique_ptr<llvm::MemoryBuffer>> {
       assert(!FileName.isInMemory() && "In-memory module not found");
 
-      // Implicit modules live in the module cache.
-      if (FileName.getImplicitModuleSuffixLength())
-        return ModCache.read(FileName, Size, ModTime);
-
-      // Explicit modules are treated as any other compiler input file, load
-      // them via FileManager.
+      // A PCH is loaded through the FileManager like any other input.
       Expected<FileEntryRef> Entry =
           FileName == StringRef("-")
               ? FileMgr.getSTDIN()
@@ -236,7 +202,6 @@ AddModuleResult ModuleManager::addModule(
   NewModule->Index = Chain.size();
   NewModule->FileName = FileName;
   NewModule->ImportLoc = ImportLoc;
-  NewModule->InputFilesValidationTimestamp = InputFilesValidationTimestamp;
   NewModule->Size = Size;
   NewModule->ModTime = ModTime;
   NewModule->Buffer = ModuleBuffer;
@@ -259,16 +224,14 @@ AddModuleResult ModuleManager::addModule(
   }
 
   if (NewFileBuffer)
-    getModuleCache().getInMemoryModuleCache().addPCM(
-        FileName, std::move(NewFileBuffer), Size, ModTime);
+    ModCache.addPCM(FileName, std::move(NewFileBuffer), Size, ModTime);
 
   // We're keeping this module. Store it in the map.
   Result.Module = Modules[*FileKey] = NewModule.get();
 
   updateModuleImports(*NewModule, ImportedBy, ImportLoc);
 
-  if (!NewModule->isModule())
-    PCHChain.push_back(NewModule.get());
+  PCHChain.push_back(NewModule.get());
   if (!ImportedBy)
     Roots.push_back(NewModule.get());
 
@@ -301,12 +264,7 @@ void ModuleManager::removeModules(ModuleIterator First) {
   llvm::erase_if(Roots, IsVictim);
 
   // Remove the modules from the PCH chain.
-  for (auto I = First; I != Last; ++I) {
-    if (!I->isModule()) {
-      PCHChain.erase(llvm::find(PCHChain, &*I), PCHChain.end());
-      break;
-    }
-  }
+  PCHChain.erase(llvm::find(PCHChain, &*First), PCHChain.end());
 
   // Delete the modules.
   for (ModuleIterator victim = First; victim != Last; ++victim)
@@ -333,35 +291,14 @@ void ModuleManager::returnVisitState(std::unique_ptr<VisitState> State) {
   FirstVisitState = std::move(State);
 }
 
-void ModuleManager::setGlobalIndex(GlobalModuleIndex *Index) {
-  GlobalIndex = Index;
-  if (!GlobalIndex) {
-    ModulesInCommonWithGlobalIndex.clear();
-    return;
-  }
-
-  // Notify the global module index about all of the modules we've already
-  // loaded.
-  for (ModuleFile &M : *this)
-    if (!GlobalIndex->loadedModuleFile(&M))
-      ModulesInCommonWithGlobalIndex.push_back(&M);
-}
-
-void ModuleManager::moduleFileAccepted(ModuleFile *MF) {
-  if (!GlobalIndex || GlobalIndex->loadedModuleFile(MF))
-    return;
-
-  ModulesInCommonWithGlobalIndex.push_back(MF);
-}
-
-ModuleManager::ModuleManager(FileManager &FileMgr, ModuleCache &ModCache,
+ModuleManager::ModuleManager(FileManager &FileMgr,
+                             InMemoryModuleCache &ModCache,
                              const PCHContainerReader &PCHContainerRdr,
                              const HeaderSearch &HeaderSearchInfo)
     : FileMgr(FileMgr), ModCache(ModCache), PCHContainerRdr(PCHContainerRdr),
       HeaderSearchInfo(HeaderSearchInfo) {}
 
-void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor,
-                          llvm::SmallPtrSetImpl<ModuleFile *> *ModuleFilesHit) {
+void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor) {
   // If the visitation order vector is the wrong size, recompute the order.
   if (VisitOrder.size() != Chain.size()) {
     unsigned N = size();
@@ -408,18 +345,6 @@ void ModuleManager::visit(llvm::function_ref<bool(ModuleFile &M)> Visitor,
 
   auto State = allocateVisitState();
   unsigned VisitNumber = State->NextVisitNumber++;
-
-  // If the caller has provided us with a hit-set that came from the global
-  // module index, mark every module file in common with the global module
-  // index that is *not* in that set as 'visited'.
-  if (ModuleFilesHit && !ModulesInCommonWithGlobalIndex.empty()) {
-    for (unsigned I = 0, N = ModulesInCommonWithGlobalIndex.size(); I != N; ++I)
-    {
-      ModuleFile *M = ModulesInCommonWithGlobalIndex[I];
-      if (!ModuleFilesHit->count(M))
-        State->VisitNumber[M->Index] = VisitNumber;
-    }
-  }
 
   for (unsigned I = 0, N = VisitOrder.size(); I != N; ++I) {
     ModuleFile *CurrentModule = VisitOrder[I];

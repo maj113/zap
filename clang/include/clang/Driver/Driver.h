@@ -56,16 +56,6 @@ class ToolChain;
 /// Describes the kind of LTO mode selected via -f(no-)?lto(=.*)? options.
 enum LTOKind : int { LTOK_None, LTOK_Full, LTOK_Unknown };
 
-/// Whether headers used to construct C++20 module units should be looked
-/// up by the path supplied on the command line, or in the user or system
-/// search paths.
-enum ModuleHeaderMode {
-  HeaderMode_None,
-  HeaderMode_Default,
-  HeaderMode_User,
-  HeaderMode_System
-};
-
 /// Driver - Encapsulate logic for constructing compilation processes
 /// from a set of gcc-driver-like command line arguments.
 class Driver {
@@ -90,13 +80,6 @@ class Driver {
     EmbedMarker,
     EmbedBitcode
   } BitcodeEmbed;
-
-  /// Header unit mode set by -fmodule-header={user,system}.
-  ModuleHeaderMode CXX20HeaderType;
-
-  /// Set if we should process inputs and jobs with C++20 module
-  /// interpretation.
-  bool ModulesModeCXX20;
 
 public:
   // Diag - Forwarding function for diagnostics.
@@ -471,16 +454,6 @@ public:
   // FIXME: This should be in CompilationInfo.
   std::string GetProgramPath(StringRef Name, const ToolChain &TC) const;
 
-  /// Lookup the path to the Standard library module manifest.
-  ///
-  /// \param C - The compilation.
-  /// \param TC - The tool chain for additional information on
-  /// directories to search.
-  //
-  // FIXME: This should be in CompilationInfo.
-  std::string GetStdModuleManifestPath(const Compilation &C,
-                                       const ToolChain &TC) const;
-
   /// HandleAutocompletions - Handle --autocomplete by searching and printing
   /// possible flags, descriptions, and its arguments.
   void HandleAutocompletions(StringRef PassedFlags) const;
@@ -558,12 +531,6 @@ public:
   /// ShouldEmitStaticLibrary - Should the linker emit a static library.
   bool ShouldEmitStaticLibrary(const llvm::opt::ArgList &Args) const;
 
-  /// Returns true if the user has indicated a C++20 header unit mode.
-  bool hasHeaderMode() const { return CXX20HeaderType != HeaderMode_None; }
-
-  /// Get the mode for handling headers as set by fmodule-header{=}.
-  ModuleHeaderMode getModuleHeaderMode() const { return CXX20HeaderType; }
-
 private:
 
   /// Tries to load options from configuration files.
@@ -620,9 +587,6 @@ public:
   /// groups were parsed but extra characters remain at the end.
   static bool GetReleaseVersion(StringRef Str, unsigned &Major, unsigned &Minor,
                                 unsigned &Micro, bool &HadExtra);
-  /// Compute the default -fmodule-cache-path.
-  /// \return True if the system provides a default cache directory.
-  static bool getDefaultModuleCachePath(SmallVectorImpl<char> &Result);
 };
 
 /// \return True if the last defined optimization level is -Ofast.

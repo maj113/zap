@@ -68,7 +68,6 @@
 #include "clang/Serialization/ASTReader.h"
 #include "clang/Serialization/ASTRecordWriter.h"
 #include "clang/Serialization/InMemoryModuleCache.h"
-#include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "clang/Serialization/SerializationDiagnostic.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
@@ -148,9 +147,6 @@ static TypeCode getTypeCodeForTypeClass(Type::TypeClass id) {
 #define TYPE_BIT_CODE(CLASS_ID, CODE_ID, CODE_VALUE) \
   case Type::CLASS_ID: return TYPE_##CODE_ID;
 #include "clang/Serialization/TypeBitCodes.def"
-  case Type::LateParsedAttr:
-    llvm_unreachable(
-        "should be replaced with a concrete type before serialization");
   case Type::Builtin:
     llvm_unreachable("shouldn't be serializing a builtin type this way");
   }
@@ -582,11 +578,6 @@ void TypeLocWriter::VisitCountAttributedTypeLoc(CountAttributedTypeLoc TL) {
   // Nothing to do
 }
 
-void TypeLocWriter::VisitLateParsedAttrTypeLoc(LateParsedAttrTypeLoc TL) {
-  llvm_unreachable(
-      "should be replaced with a concrete type before serialization");
-}
-
 void TypeLocWriter::VisitBTFTagAttributedTypeLoc(BTFTagAttributedTypeLoc TL) {
   // Nothing to do.
 }
@@ -874,7 +865,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(MODULE_NAME);
   RECORD(MODULE_DIRECTORY);
   RECORD(MODULE_MAP_FILE);
-  RECORD(MODULE_DIRECTORY_DEPENDENCIES);
   RECORD(IMPORT);
   RECORD(ORIGINAL_FILE);
   RECORD(ORIGINAL_FILE_ID);
@@ -1514,20 +1504,8 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
     Stream.EmitRecord(MODULE_MAP_FILE, Record);
   }
 
-  if (WritingModule && !WritingModule->getDirectoryDependencies().empty()) {
-    Record.clear();
-    // Sort so that dependencies are reported in a stable order.
-    SmallVector<StringRef> Dirs(WritingModule->getDirectoryDependencies());
-    llvm::sort(Dirs);
-    Record.push_back(Dirs.size());
-    for (StringRef Dir : Dirs)
-      AddPath(Dir, Record);
-    Stream.EmitRecord(MODULE_DIRECTORY_DEPENDENCIES, Record);
-  }
-
   // Imports
   if (Chain) {
-    const auto &HSOpts = PP.getHeaderSearchInfo().getHeaderSearchOpts();
     auto Abbrev = std::make_shared<BitCodeAbbrev>();
     Abbrev->Add(BitCodeAbbrevOp(IMPORT));
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 3)); // Kind
@@ -1559,17 +1537,8 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
       AddStringBlob(M.ModuleName, Record, Blob);
       Record.push_back(M.StandardCXXModule);
 
-      // We don't want to hard code file information for C++20 Modules
-      // (including explicitly mapped header units).
-      const Module *ImportedModule =
-          PP.getHeaderSearchInfo().getModuleMap().findModule(M.ModuleName);
-      bool IsPrebuiltHeaderUnit =
-          ImportedModule && ImportedModule->isHeaderUnit() &&
-          M.Kind == MK_PrebuiltModule &&
-          HSOpts.PrebuiltModuleFiles.count(M.ModuleName);
-
-      bool IsCXX20ModuleOrPrebuiltHeaderUnit =
-          M.StandardCXXModule || IsPrebuiltHeaderUnit;
+      // We don't want to hard code file information for C++20 Modules.
+      bool IsCXX20ModuleOrPrebuiltHeaderUnit = M.StandardCXXModule;
       Record.push_back(IsCXX20ModuleOrPrebuiltHeaderUnit);
 
       if (IsCXX20ModuleOrPrebuiltHeaderUnit) {
@@ -5138,11 +5107,11 @@ void ASTWriter::SetSelectorOffset(Selector Sel, uint32_t Offset) {
 }
 
 ASTWriter::ASTWriter(llvm::BitstreamWriter &Stream,
-                     SmallVectorImpl<char> &Buffer, ModuleCache &ModCache,
+                     SmallVectorImpl<char> &Buffer,
                      const CodeGenOptions &CodeGenOpts,
                      bool IncludeTimestamps, bool BuildingImplicitModule,
                      bool GeneratingReducedBMI)
-    : Stream(Stream), Buffer(Buffer), ModCache(ModCache),
+    : Stream(Stream), Buffer(Buffer),
       CodeGenOpts(CodeGenOpts), IncludeTimestamps(IncludeTimestamps),
       BuildingImplicitModule(BuildingImplicitModule),
       GeneratingReducedBMI(GeneratingReducedBMI) {}
@@ -5793,9 +5762,8 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
     //   c++-base-specifiers-id:i32
     //   type-id:i32)
     //
-    // module-kind is the ModuleKind enum value. If it is MK_PrebuiltModule,
-    // MK_ExplicitModule or MK_ImplicitModule, then the module-name is the
-    // module name. Otherwise, it is the module file name.
+    // module-kind is the ModuleKind enum value; module-name is the PCH's file
+    // name.
     auto Abbrev = std::make_shared<BitCodeAbbrev>();
     Abbrev->Add(BitCodeAbbrevOp(MODULE_OFFSET_MAP));
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
@@ -5812,7 +5780,7 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
         // relocatable files. We probably should call
         // `PreparePathForOutput(M.FileName)` to properly support relocatable
         // PCHs.
-        StringRef Name = M.isModule() ? M.ModuleName : M.FileName.str();
+        StringRef Name = M.FileName.str();
         LE.write<uint16_t>(Name.size());
         Out.write(Name.data(), Name.size());
 

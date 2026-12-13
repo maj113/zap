@@ -112,8 +112,7 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
                IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS)
     : Diags(Diags), VFS(std::move(VFS)), Mode(GCCMode),
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
-      CXX20HeaderType(HeaderMode_None),
-      ModulesModeCXX20(false), DriverExecutable(DriverExecutable),
+      DriverExecutable(DriverExecutable),
       SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false),
       CCGenDiagnostics(false), CCPrintProcessStats(false),
       TargetTriple(TargetTriple), Saver(Alloc), PrependArg(nullptr),
@@ -256,13 +255,7 @@ phases::ID Driver::getFinalPhase(const ArgList &Args,
     FinalPhase = phases::Preprocess;
 
     // --precompile only runs up to precompilation.
-    // Options that cause the output of C++20 compiled module interfaces or
-    // header units have the same effect.
-  } else if ((PhaseArg = Args.getLastArg(options::OPT__precompile)) ||
-             (PhaseArg =
-                  Args.getLastArg(options::OPT__precompile_reduced_bmi)) ||
-             (PhaseArg = Args.getLastArg(options::OPT_fmodule_header,
-                                         options::OPT_fmodule_header_EQ))) {
+  } else if ((PhaseArg = Args.getLastArg(options::OPT__precompile))) {
     FinalPhase = phases::Precompile;
     // -{fsyntax-only,emit-ast} only run up to the compiler.
   } else if ((PhaseArg = Args.getLastArg(options::OPT_fsyntax_only)) ||
@@ -870,39 +863,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   if (Arg *A = Args.getLastArg(options::OPT_MJ))
     llvm::sys::fs::remove(A->getValue());
 
-  // Setting up the jobs for some precompile cases depends on whether we are
-  // treating them as PCH, implicit modules or C++20 ones.
-  // TODO: inferring the mode like this seems fragile (it meets the objective
-  // of not requiring anything new for operation, however).
-  const Arg *Std = Args.getLastArg(options::OPT_std_EQ);
-  ModulesModeCXX20 =
-      !Args.hasArg(options::OPT_fmodules) && Std &&
-      (Std->containsValue("c++20") || Std->containsValue("c++2a") ||
-       Std->containsValue("c++23") || Std->containsValue("c++2b") ||
-       Std->containsValue("c++26") || Std->containsValue("c++2c") ||
-       Std->containsValue("c++2d") || Std->containsValue("c++latest"));
-
-  // Process -fmodule-header{=} flags.
-  if (Arg *A = Args.getLastArg(options::OPT_fmodule_header_EQ,
-                               options::OPT_fmodule_header)) {
-    // These flags force C++20 handling of headers.
-    ModulesModeCXX20 = true;
-    if (A->getOption().matches(options::OPT_fmodule_header))
-      CXX20HeaderType = HeaderMode_Default;
-    else {
-      StringRef ArgName = A->getValue();
-      unsigned Kind = llvm::StringSwitch<unsigned>(ArgName)
-                          .Case("user", HeaderMode_User)
-                          .Case("system", HeaderMode_System)
-                          .Default(~0U);
-      if (Kind == ~0U) {
-        Diags.Report(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << ArgName;
-      } else
-        CXX20HeaderType = static_cast<ModuleHeaderMode>(Kind);
-    }
-  }
-
   std::unique_ptr<llvm::opt::InputArgList> UArgs =
       std::make_unique<InputArgList>(std::move(Args));
 
@@ -1320,7 +1280,6 @@ void Driver::generateCompilationDiagnostics(
 
   Diag(clang::diag::note_drv_command_failed_diag_msg) << BugReportMsg;
 
-  SmallString<128> VFS;
   SmallString<128> ReproCrashFilename;
   for (std::string &TempFile : TempFiles) {
     if (!HasCrashTar)
@@ -1331,19 +1290,13 @@ void Driver::generateCompilationDiagnostics(
       ReproCrashFilename = TempFile;
       llvm::sys::path::replace_extension(ReproCrashFilename, ".crash");
     }
-    if (StringRef(TempFile).ends_with(".cache")) {
-      // In some cases (modules) we'll dump extra data to help with reproducing
-      // the crash into a directory next to the output.
-      VFS = llvm::sys::path::filename(TempFile);
-      llvm::sys::path::append(VFS, "vfs", "vfs.yaml");
-    }
   }
 
   for (const char *TempFile : SavedTemps)
     TempFiles.push_back(TempFile);
 
   // Assume associated files are based off of the first temporary file.
-  CrashReportInfo CrashInfo(TempFiles[0], VFS);
+  CrashReportInfo CrashInfo(TempFiles[0]);
 
   llvm::SmallString<128> Script(CrashInfo.Filename);
   llvm::sys::path::replace_extension(Script, "sh");
@@ -1790,12 +1743,6 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     return false;
   }
 
-  if (C.getArgs().hasArg(options::OPT_print_std_module_manifest_path)) {
-    llvm::outs() << GetStdModuleManifestPath(C, C.getDefaultToolChain())
-                 << '\n';
-    return false;
-  }
-
   if (C.getArgs().hasArg(options::OPT_print_runtime_dir)) {
     for (auto RuntimePath :
          {TC.getRuntimePath(), std::make_optional(TC.getCompilerRTPath())}) {
@@ -2019,14 +1966,6 @@ bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
   if (Value == "-")
     return true;
 
-  // If it's a header to be found in the system or user search path, then defer
-  // complaints about its absence until those searches can be done.  When we
-  // are definitely processing headers for C++20 header units, extend this to
-  // allow the user to put "-fmodule-header -xc++-header vector" for example.
-  if (Ty == types::TY_CXXSHeader || Ty == types::TY_CXXUHeader ||
-      (ModulesModeCXX20 && Ty == types::TY_CXXHeader))
-    return true;
-
   if (getVFS().exists(Value))
     return true;
 
@@ -2042,21 +1981,6 @@ bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
 
   Diag(clang::diag::err_drv_no_such_file) << Value;
   return false;
-}
-
-// Get the C++20 Header Unit type corresponding to the input type.
-static types::ID CXXHeaderUnitType(ModuleHeaderMode HM) {
-  switch (HM) {
-  case HeaderMode_User:
-    return types::TY_CXXUHeader;
-  case HeaderMode_System:
-    return types::TY_CXXSHeader;
-  case HeaderMode_Default:
-    break;
-  case HeaderMode_None:
-    llvm_unreachable("should not be called in this case");
-  }
-  return types::TY_CXXHUHeader;
 }
 
 // Construct a the list of inputs and their types.
@@ -2121,21 +2045,11 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
             types::ID OldTy = Ty;
             Ty = types::lookupCXXTypeForCType(Ty);
 
-            // Do not complain about foo.h, when we are known to be processing
-            // it as a C++20 header unit.
-            if (Ty != OldTy && !(OldTy == types::TY_CHeader && hasHeaderMode()))
+            if (Ty != OldTy)
               Diag(clang::diag::warn_drv_treating_input_as_cxx)
                   << getTypeName(OldTy) << getTypeName(Ty);
           }
         }
-
-        // Disambiguate headers that are meant to be header units from those
-        // intended to be PCH.  Avoid missing '.h' cases that are counted as
-        // C headers by default - we know we are in C++ mode and we do not
-        // want to issue a complaint about compiling things in the wrong mode.
-        if ((Ty == types::TY_CXXHeader || Ty == types::TY_CHeader) &&
-            hasHeaderMode())
-          Ty = CXXHeaderUnitType(CXX20HeaderType);
       } else {
         assert(InputTypeArg && "InputType set w/o InputTypeArg");
         Ty = InputType;
@@ -2162,11 +2076,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
         Diag(clang::diag::err_drv_unknown_language) << A->getValue();
         InputType = types::TY_Object;
       }
-
-      // If the user has put -fmodule-header{,=} then we treat C++ headers as
-      // header unit inputs.  So we 'promote' -xc++-header appropriately.
-      if (InputType == types::TY_CXXHeader && hasHeaderMode())
-        InputType = CXXHeaderUnitType(CXX20HeaderType);
     } else if (A->getOption().getID() == options::OPT_U) {
       assert(A->getNumValues() == 1 && "The /U option has one value.");
       StringRef Val = A->getValue(0);
@@ -2419,39 +2328,9 @@ Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
     return C.MakeAction<PreprocessJobAction>(Input, OutputTy);
   }
   case phases::Precompile: {
-    // Standard library modules always precompile in -fmodules-driver mode,
-    // even when -fsyntax-only is specified.
-    if (Input->getType() == types::TY_CXXStdModule ||
-        Input->getType() == types::TY_PP_CXXStdModule)
-      return C.MakeAction<PrecompileJobAction>(
-          Input, getPrecompiledType(Input->getType()));
-
-    // With 'fmodules-reduced-bmi', we don't want to run the
-    // precompile phase unless the user specified '--precompile' or
-    // '--precompile-reduced-bmi'. If '--precompile' is specified, we will try
-    // to emit the reduced BMI as a by product in
-    // GenerateModuleInterfaceAction. If '--precompile-reduced-bmi' is
-    // specified, we will generate the reduced BMI directly.
-    if (!Args.hasArg(options::OPT_fno_modules_reduced_bmi) &&
-        (Input->getType() == driver::types::TY_CXXModule ||
-         Input->getType() == driver::types::TY_PP_CXXModule) &&
-        !Args.getLastArg(options::OPT__precompile) &&
-        !Args.getLastArg(options::OPT__precompile_reduced_bmi))
-      return Input;
-
     types::ID OutputTy = getPrecompiledType(Input->getType());
     assert(OutputTy != types::TY_INVALID &&
            "Cannot precompile this input type!");
-
-    // If we're given a module name, precompile header file inputs as a
-    // module, not as a precompiled header.
-    const char *ModName = nullptr;
-    if (OutputTy == types::TY_PCH) {
-      if (Arg *A = Args.getLastArg(options::OPT_fmodule_name_EQ))
-        ModName = A->getValue();
-      if (ModName)
-        OutputTy = types::TY_ModuleFile;
-    }
 
     if (Args.hasArg(options::OPT_fsyntax_only)) {
       // Syntax checks should not emit a PCH file
@@ -2509,14 +2388,6 @@ void Driver::BuildJobs(Compilation &C) const {
   if (FinalOutput) {
     unsigned NumOutputs = 0;
     for (const Action *A : C.getActions()) {
-      // With -fmodules-driver, Standard library modules should not count toward
-      // the number of outputs, since they are implicitly added to the input
-      // list.
-      if (isa<PrecompileJobAction>(A) && !A->getInputs().empty() &&
-          (A->getInputs().front()->getType() == types::TY_CXXStdModule ||
-           A->getInputs().front()->getType() == types::TY_PP_CXXStdModule))
-        continue;
-
       if (A->getType() != types::TY_Nothing)
         ++NumOutputs;
     }
@@ -3077,29 +2948,6 @@ const char *Driver::CreateTempFile(Compilation &C, StringRef Prefix,
   return C.addTempFile(C.getArgs().MakeArgString(TmpName));
 }
 
-// Calculate the output path of the module file when compiling a module unit
-// with the `-fmodule-output` option or `-fmodule-output=` option specified.
-// The behavior is:
-// - If `-fmodule-output=` is specfied, then the module file is
-//   writing to the value.
-// - Otherwise if the output object file of the module unit is specified, the
-// output path
-//   of the module file should be the same with the output object file except
-//   the corresponding suffix. This requires both `-o` and `-c` are specified.
-// - Otherwise, the output path of the module file will be the same with the
-//   input with the corresponding suffix.
-static const char *GetModuleOutputPath(Compilation &C, const JobAction &JA,
-                                       const char *BaseInput) {
-  assert(isa<PrecompileJobAction>(JA) && JA.getType() == types::TY_ModuleFile &&
-         (C.getArgs().hasArg(options::OPT_fmodule_output) ||
-          C.getArgs().hasArg(options::OPT_fmodule_output_EQ)));
-
-  SmallString<256> OutputPath =
-      tools::getCXX20NamedModuleOutputPath(C.getArgs(), BaseInput);
-
-  return C.addResultFile(C.getArgs().MakeArgString(OutputPath.c_str()), &JA);
-}
-
 const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
                                        const char *BaseInput, StringRef BA,
                                        bool AtTopLevel,
@@ -3118,15 +2966,6 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
                           NeedUniqueDirectory);
   };
 
-  // Standard library output in -fmodules-driver?
-  if (isa<PrecompileJobAction>(JA) && !JA.getInputs().empty() &&
-      (JA.getInputs().front()->getType() == types::TY_CXXStdModule ||
-       JA.getInputs().front()->getType() == types::TY_PP_CXXStdModule)) {
-    StringRef Filename = llvm::sys::path::filename(BaseInput);
-    StringRef Stem = llvm::sys::path::stem(Filename);
-    return CreateTempOutputPath(Stem);
-  }
-
   // Output to a user requested destination?
   if (AtTopLevel && !isa<DsymutilJobAction>(JA) && !isa<VerifyJobAction>(JA)) {
     if (Arg *FinalOutput = C.getArgs().getLastArg(options::OPT_o))
@@ -3136,20 +2975,6 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
   // Default to writing to stdout?
   if (AtTopLevel && !CCGenDiagnostics && isa<PreprocessJobAction>(JA)) {
     return "-";
-  }
-
-  bool SpecifiedModuleOutput =
-      C.getArgs().hasArg(options::OPT_fmodule_output) ||
-      C.getArgs().hasArg(options::OPT_fmodule_output_EQ);
-  if (MultipleArchs && SpecifiedModuleOutput)
-    Diag(clang::diag::err_drv_module_output_with_multiple_arch);
-
-  // If we're emitting a module output with the specified option
-  // `-fmodule-output`.
-  if (!AtTopLevel && isa<PrecompileJobAction>(JA) &&
-      JA.getType() == types::TY_ModuleFile && SpecifiedModuleOutput) {
-    assert(C.getArgs().hasArg(options::OPT_fno_modules_reduced_bmi));
-    return GetModuleOutputPath(C, JA, BaseInput);
   }
 
   // Output to a temporary file?
@@ -3358,56 +3183,6 @@ std::string Driver::GetProgramPath(StringRef Name, const ToolChain &TC) const {
   }
 
   return std::string(Name);
-}
-
-std::string Driver::GetStdModuleManifestPath(const Compilation &C,
-                                             const ToolChain &TC) const {
-  std::string error = "<NOT PRESENT>";
-
-  if (C.getArgs().hasArg(options::OPT_nostdlib))
-    return error;
-
-  switch (TC.GetCXXStdlibType(C.getArgs())) {
-  case ToolChain::CST_Libcxx: {
-    auto evaluate = [&](const char *library) -> std::optional<std::string> {
-      std::string lib = GetFilePath(library, TC);
-
-      SmallString<128> path(lib.begin(), lib.end());
-      llvm::sys::path::remove_filename(path);
-      llvm::sys::path::append(path, "libc++.modules.json");
-      if (TC.getVFS().exists(path))
-        return static_cast<std::string>(path);
-
-      return {};
-    };
-
-    if (std::optional<std::string> result = evaluate("libc++.so"); result)
-      return *result;
-
-    return evaluate("libc++.a").value_or(error);
-  }
-
-  case ToolChain::CST_Libstdcxx: {
-    auto evaluate = [&](const char *library) -> std::optional<std::string> {
-      std::string lib = GetFilePath(library, TC);
-
-      SmallString<128> path(lib.begin(), lib.end());
-      llvm::sys::path::remove_filename(path);
-      llvm::sys::path::append(path, "libstdc++.modules.json");
-      if (TC.getVFS().exists(path))
-        return static_cast<std::string>(path);
-
-      return {};
-    };
-
-    if (std::optional<std::string> result = evaluate("libstdc++.so"); result)
-      return *result;
-
-    return evaluate("libstdc++.a").value_or(error);
-  }
-  }
-
-  return error;
 }
 
 std::string Driver::GetTemporaryPath(StringRef Prefix, StringRef Suffix) const {

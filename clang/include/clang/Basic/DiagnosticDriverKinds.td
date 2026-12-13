@@ -87,8 +87,6 @@ def err_drv_no_linker_llvm_support : Error<
   "'%0': unable to pass LLVM bit-code files to linker">;
 def err_drv_no_ast_support : Error<
   "'%0': unable to use AST files with this tool">;
-def err_drv_no_module_support : Error<
-  "'%0': unable to use module files with this tool">;
 def err_drv_clang_unsupported : Error<
   "the clang compiler does not support '%0'">;
 def err_drv_clang_unsupported_opt_cxx_darwin_i386 : Error<
@@ -138,8 +136,6 @@ def err_drv_invalid_gcc_output_type : Error<
 def err_drv_cc_print_options_failure : Error<
     "unable to open CC_PRINT_OPTIONS file: %0">;
 def err_drv_lto_without_lld : Error<"LTO requires -fuse-ld=lld">;
-def err_drv_header_unit_extra_inputs : Error<
-    "multiple inputs are not valid for header units (first extra '%0')">;
 def warn_invalid_ios_deployment_target : Warning<
   "invalid iOS deployment version '%0', iOS 10 is the maximum deployment "
   "target for 32-bit targets">, InGroup<InvalidIOSDeploymentTarget>,
@@ -282,17 +278,8 @@ def note_drv_use_standard : Note<"use '%0'"
   "%select{| or '%3'|, '%3', or '%4'|, '%3', '%4', or '%5'}2 "
   "for '%1' standard">;
 
-def err_drv_modules_validate_once_requires_timestamp : Error<
-  "option '-fmodules-validate-once-per-build-session' requires "
-  "'-fbuild-session-timestamp=<seconds since Epoch>' or '-fbuild-session-file=<file>'">;
 
-def err_drv_module_output_with_multiple_arch : Error<
-  "option '-fmodule-output' cannot be used with multiple arch options">;
 
-def err_drv_reduced_module_output_overrided : Warning<
-  "the implicit output of reduced BMI may be overrided by the output file specified by '--precompile'. "
-  "please consider use '-fmodule-output=' to specify the output file for reduced BMI explicitly">,
-  InGroup<DiagGroup<"reduced-bmi-output-overrided">>;
 
 def warn_drv_delayed_template_parsing_after_cxx20 : Warning<
   "-fdelayed-template-parsing is deprecated after C++20">,

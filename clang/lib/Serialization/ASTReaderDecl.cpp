@@ -1854,14 +1854,9 @@ void ASTDeclReader::VisitNamespaceDecl(NamespaceDecl *D) {
 
   mergeRedeclarable(D, Redecl);
 
-  if (AnonNamespace.isValid()) {
-    // Each module has its own anonymous namespace, which is disjoint from
-    // any other module's anonymous namespaces, so don't attach the anonymous
-    // namespace at all.
-    auto *Anon = cast<NamespaceDecl>(Reader.GetDecl(AnonNamespace));
-    if (!Record.isModule())
-      D->setAnonymousNamespace(Anon);
-  }
+  if (AnonNamespace.isValid())
+    D->setAnonymousNamespace(
+        cast<NamespaceDecl>(Reader.GetDecl(AnonNamespace)));
 }
 
 void ASTDeclReader::VisitNamespaceAliasDecl(NamespaceAliasDecl *D) {
@@ -4668,16 +4663,10 @@ void ASTDeclReader::UpdateDecl(Decl *D) {
 
     case DeclUpdateKind::CXXAddedAnonymousNamespace: {
       auto *Anon = readDeclAs<NamespaceDecl>();
-
-      // Each module has its own anonymous namespace, which is disjoint from
-      // any other module's anonymous namespaces, so don't attach the anonymous
-      // namespace at all.
-      if (!Record.isModule()) {
-        if (auto *TU = dyn_cast<TranslationUnitDecl>(D))
-          TU->setAnonymousNamespace(Anon);
-        else
-          cast<NamespaceDecl>(D)->setAnonymousNamespace(Anon);
-      }
+      if (auto *TU = dyn_cast<TranslationUnitDecl>(D))
+        TU->setAnonymousNamespace(Anon);
+      else
+        cast<NamespaceDecl>(D)->setAnonymousNamespace(Anon);
       break;
     }
 

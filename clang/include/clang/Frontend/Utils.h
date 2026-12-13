@@ -22,7 +22,6 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
-#include "llvm/Support/FileCollector.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include <cstdint>
 #include <memory>
@@ -127,41 +126,8 @@ private:
   bool PhonyTarget;
   bool AddMissingHeaderDeps;
   bool SeenMissingHeader;
-  ModuleFileDepsKind IncludeModuleFiles;
   DependencyOutputFormat OutputFormat;
   unsigned InputFileIndex;
-};
-
-/// Collects the dependencies for imported modules into a directory.  Users
-/// should attach to the AST reader whenever a module is loaded.
-class ModuleDependencyCollector : public DependencyCollector {
-  std::string DestDir;
-  bool HasErrors = false;
-  llvm::StringSet<> Seen;
-  llvm::vfs::YAMLVFSWriter VFSWriter;
-  llvm::FileCollector::PathCanonicalizer Canonicalizer;
-
-  std::error_code copyToRoot(StringRef Src, StringRef Dst = {});
-
-public:
-  ModuleDependencyCollector(std::string DestDir,
-                            IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS)
-      : DestDir(std::move(DestDir)), Canonicalizer(std::move(VFS)) {}
-  ~ModuleDependencyCollector() override { writeFileMap(); }
-
-  StringRef getDest() { return DestDir; }
-  virtual bool insertSeen(StringRef Filename) { return Seen.insert(Filename).second; }
-  virtual void addFile(StringRef Filename, StringRef FileDst = {});
-
-  virtual void addFileMapping(StringRef VPath, StringRef RPath) {
-    VFSWriter.addFileMapping(VPath, RPath);
-  }
-
-  void attachToPreprocessor(Preprocessor &PP) override;
-  void attachToASTReader(ASTReader &R) override;
-
-  virtual void writeFileMap();
-  virtual bool hasErrors() { return HasErrors; }
 };
 
 /// AttachHeaderIncludeGen - Create a header include list generator, and attach

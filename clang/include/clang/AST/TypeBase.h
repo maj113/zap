@@ -69,7 +69,6 @@ class TagDecl;
 class TemplateParameterList;
 class Type;
 class Attr;
-struct LateParsedTypeAttribute;
 
 enum {
   TypeAlignmentInBits = 4,
@@ -3387,29 +3386,16 @@ class CountAttributedType final : public BoundsAttributedType {
   /// __counted_by_or_null or __sized_by_or_null) \p CoupledDecls contains the
   /// list of declarations referenced by \p CountExpr, which the type depends on
   /// for the bounds information.
-  ///
-  /// \p CountExpr may be null, and \p CoupledDecls empty, for a type created by
-  /// a late-parsed attribute whose argument has not been parsed yet; such a
-  /// type is completed by \c complete once the enclosing scope is known. See
-  /// \c Parser::CompleteLateParsedTypeAttributes.
   CountAttributedType(QualType Wrapped, QualType Canon, Expr *CountExpr,
                       bool CountInBytes, bool OrNull,
                       ArrayRef<TypeCoupledDeclRefInfo> CoupledDecls);
 
   /// Allocate and construct a \c CountAttributedType in \p Ctx, including its
-  /// coupled-declaration array. \p CountExpr may be null (with \p CoupledDecls
-  /// empty) for a late-parsed attribute whose argument is not yet parsed;
-  /// complete such a node later with \c complete.
+  /// coupled-declaration array.
   static CountAttributedType *
   Create(const ASTContext &Ctx, QualType Wrapped, QualType Canon,
          Expr *CountExpr, bool CountInBytes, bool OrNull,
          ArrayRef<TypeCoupledDeclRefInfo> CoupledDecls);
-
-  /// Supply the count expression and coupled declarations for a node created by
-  /// \c Create with a null count -- a late-parsed attribute whose argument has
-  /// now been parsed. Allocates the decl array in \p Ctx, so the node owns it.
-  void complete(const ASTContext &Ctx, Expr *E,
-                ArrayRef<TypeCoupledDeclRefInfo> CoupledDecls);
 
 public:
   Expr *getCountExpr() const { return CountExpr; }
@@ -3434,40 +3420,6 @@ public:
   }
 
   StringRef getAttributeName(bool WithMacroPrefix) const;
-};
-
-/// Represents a placeholder type for late-parsed type attributes.
-/// This type wraps another type and holds an opaque pointer to a
-/// LateParsedTypeAttribute that will be parsed later (e.g., in ActOnFields).
-/// Once parsed, this type is replaced with the appropriate attributed type
-/// (e.g., CountAttributedType for `__counted_by`).
-///
-/// Its canonical type is that of the wrapped type, so a consumer walking the
-/// AST during late parsing must treat this as "attribute unresolved", not "no
-/// attribute here".
-class LateParsedAttrType : public Type {
-  friend class ASTContext; // ASTContext creates these.
-
-  QualType WrappedTy;
-  LateParsedTypeAttribute *LateParsedTypeAttr;
-
-  LateParsedAttrType(QualType Wrapped, QualType Canon,
-                     LateParsedTypeAttribute *Attr)
-      : Type(LateParsedAttr, Canon, Wrapped->getDependence()),
-        WrappedTy(Wrapped), LateParsedTypeAttr(Attr) {}
-
-public:
-  QualType getWrappedType() const { return WrappedTy; }
-  LateParsedTypeAttribute *getLateParsedAttribute() const {
-    return LateParsedTypeAttr;
-  }
-
-  bool isSugared() const { return true; }
-  QualType desugar() const { return WrappedTy; }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == LateParsedAttr;
-  }
 };
 
 /// Represents a type which was implicitly adjusted by the semantic

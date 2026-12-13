@@ -1647,42 +1647,68 @@ std::error_code keepOnClose(int FD) {
   return std::error_code();
 }
 
-// ntdll's directory enumeration (ntifs.h); FileNamesInformation (12) returns
-// FILE_NAMES_INFORMATION records.
+// ntdll's directory enumeration (ntifs.h); FileIdFullDirectoryInformation (38)
+// returns FILE_ID_FULL_DIR_INFORMATION records.
 extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryDirectoryFile(
     HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
     PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length,
     ULONG FileInformationClass, BOOLEAN ReturnSingleEntry,
     PUNICODE_STRING FileName, BOOLEAN RestartScan);
 
-std::error_code readDirectoryNames(const Twine &Path,
-                                   function_ref<void(ArrayRef<wchar_t>)> Fn) {
+std::error_code
+readDirectoryEntries(const Twine &Path, SmallVectorImpl<char> &RealPath,
+                     bool &CaseSensitive,
+                     function_ref<void(ArrayRef<wchar_t> Name,
+                                       const file_status *Status)>
+                         Fn) {
   sandbox::violationIfEnabled();
 
   SmallVector<wchar_t, 128> Path16;
   if (std::error_code EC = widenPath(Path, Path16))
     return EC;
   HANDLE H = ::CreateFileW(
-      Path16.data(), FILE_LIST_DIRECTORY,
+      Path16.data(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
   if (H == INVALID_HANDLE_VALUE)
     return mapWindowsError(::GetLastError());
 
-  struct FileNamesInformation {
+  // The entries' volume is the directory's, unless an entry is a reparse point.
+  BY_HANDLE_FILE_INFORMATION DirInfo;
+  bool KnowVolume = ::GetFileInformationByHandle(H, &DirInfo);
+  if (realPathFromHandle(H, RealPath))
+    RealPath.clear();
+  // FileCaseSensitiveInformation (71): FILE_CS_FLAG_CASE_SENSITIVE_DIR (1).
+  // Windows before 10 1803 has no case-sensitive directories, nor the class.
+  ULONG CaseFlags = 0;
+  IO_STATUS_BLOCK CaseStatus;
+  CaseSensitive = NtQueryInformationFile(H, &CaseStatus, &CaseFlags,
+                                         sizeof(CaseFlags), 71) >= 0 &&
+                  (CaseFlags & 1);
+
+  struct FileIdFullDirInformation {
     ULONG NextEntryOffset;
     ULONG FileIndex;
+    LARGE_INTEGER CreationTime;
+    LARGE_INTEGER LastAccessTime;
+    LARGE_INTEGER LastWriteTime;
+    LARGE_INTEGER ChangeTime;
+    LARGE_INTEGER EndOfFile;
+    LARGE_INTEGER AllocationSize;
+    ULONG FileAttributes;
     ULONG FileNameLength;
+    ULONG EaSize;
+    LARGE_INTEGER FileId;
     WCHAR FileName[1];
   };
   constexpr NTSTATUS NoMoreFiles = NTSTATUS(0x80000006);
-  alignas(8) char Buffer[16384];
+  alignas(8) char Buffer[32768];
   std::error_code EC;
   for (BOOLEAN Restart = TRUE;; Restart = FALSE) {
     IO_STATUS_BLOCK IoStatus;
     NTSTATUS Status = NtQueryDirectoryFile(H, nullptr, nullptr, nullptr,
                                            &IoStatus, Buffer, sizeof(Buffer),
-                                           12, FALSE, nullptr, Restart);
+                                           38, FALSE, nullptr, Restart);
     if (Status == NoMoreFiles)
       break;
     if (Status < 0) {
@@ -1690,12 +1716,31 @@ std::error_code readDirectoryNames(const Twine &Path,
       break;
     }
     for (char *Entry = Buffer;;) {
-      auto *Info = reinterpret_cast<FileNamesInformation *>(Entry);
+      auto *Info = reinterpret_cast<FileIdFullDirInformation *>(Entry);
       ArrayRef<wchar_t> Name(Info->FileName,
                              Info->FileNameLength / sizeof(wchar_t));
       if (!(Name.size() == 1 && Name[0] == L'.') &&
-          !(Name.size() == 2 && Name[0] == L'.' && Name[1] == L'.'))
-        Fn(Name);
+          !(Name.size() == 2 && Name[0] == L'.' && Name[1] == L'.')) {
+        // What status() of the entry reports, when the listing can tell: not
+        // for a reparse point (status() follows it) or a file without an
+        // index (status() then hashes its path).
+        uint64_t Index = uint64_t(Info->FileId.QuadPart);
+        if (KnowVolume && Index &&
+            !(Info->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+          uint64_t Access = uint64_t(Info->LastAccessTime.QuadPart);
+          uint64_t Write = uint64_t(Info->LastWriteTime.QuadPart);
+          uint64_t Size = uint64_t(Info->EndOfFile.QuadPart);
+          file_status S(file_type_from_attrs(Info->FileAttributes),
+                        perms_from_attrs(Info->FileAttributes), 1,
+                        uint32_t(Access >> 32), uint32_t(Access),
+                        uint32_t(Write >> 32), uint32_t(Write),
+                        DirInfo.dwVolumeSerialNumber, uint32_t(Size >> 32),
+                        uint32_t(Size), Index);
+          Fn(Name, &S);
+        } else {
+          Fn(Name, nullptr);
+        }
+      }
       if (!Info->NextEntryOffset)
         break;
       Entry += Info->NextEntryOffset;

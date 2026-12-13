@@ -80,12 +80,11 @@ class FileEntry;
 class FileManager;
 class FileSystemOptions;
 class FunctionDecl;
-class GlobalModuleIndex;
 struct HeaderFileInfo;
 class HeaderSearchOptions;
 class LangOptions;
 class MacroInfo;
-class ModuleCache;
+class InMemoryModuleCache;
 class NamedDecl;
 class NamespaceDecl;
 class ObjCCategoryDecl;
@@ -330,8 +329,6 @@ public:
   bool ReadTargetOptions(const TargetOptions &TargetOpts,
                          StringRef ModuleFilename, bool Complain,
                          bool AllowCompatibleDifferences) override;
-  bool ReadDiagnosticOptions(DiagnosticOptions &DiagOpts,
-                             StringRef ModuleFilename, bool Complain) override;
   bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
                                StringRef ModuleFilename, bool ReadMacros,
                                bool Complain,
@@ -503,12 +500,6 @@ private:
   /// The location where the module file will be considered as
   /// imported from. For non-module AST types it should be invalid.
   SourceLocation CurrentImportLoc;
-
-  /// The module kind that is currently deserializing.
-  std::optional<ModuleKind> CurrentDeserializingModuleKind;
-
-  /// The global module index, if loaded.
-  std::unique_ptr<GlobalModuleIndex> GlobalIndex;
 
   /// A map of global bit offsets to the module that stores entities
   /// at those bit offsets.
@@ -1017,12 +1008,6 @@ private:
   /// Whether validate headers and module maps using hash based on contents.
   bool ValidateASTInputFilesContent;
 
-  /// Whether we are allowed to use the global module index.
-  bool UseGlobalIndex;
-
-  /// Whether we have tried loading the global module index yet.
-  bool TriedLoadingGlobalIndex = false;
-
   ///Whether we are currently processing update records.
   bool ProcessingUpdateRecords = false;
 
@@ -1491,9 +1476,6 @@ private:
                                        const ModuleFile *ImportedBy,
                                        unsigned ClientLoadCapabilities);
 
-  void ReadDirectoryDependencies(const RecordData &Record, ModuleFile &F);
-  bool isDirectoryDependencyOutOfDate(ModuleFile &F, bool Complain);
-
   static bool ParseLanguageOptions(const RecordData &Record,
                                    StringRef ModuleFilename, bool Complain,
                                    ASTReaderListener &Listener,
@@ -1630,10 +1612,8 @@ public:
   /// \param ValidateSystemInputs If true, the AST reader will validate
   /// system input files in addition to user input files. This is only
   /// meaningful if \p DisableValidation is false.
-  ///
-  /// \param UseGlobalIndex If true, the AST reader will try to load and use
-  /// the global module index.
-  ASTReader(Preprocessor &PP, ModuleCache &ModCache, ASTContext *Context,
+  ASTReader(Preprocessor &PP, InMemoryModuleCache &ModCache,
+            ASTContext *Context,
             const PCHContainerReader &PCHContainerRdr,
             const CodeGenOptions &CodeGenOpts, StringRef isysroot = "",
             DisableValidationForModuleKind DisableValidationKind =
@@ -1642,8 +1622,7 @@ public:
             bool AllowConfigurationMismatch = false,
             bool ValidateSystemInputs = false,
             bool ForceValidateUserInputs = true,
-            bool ValidateASTInputFilesContent = false,
-            bool UseGlobalIndex = true);
+            bool ValidateASTInputFilesContent = false);
   ASTReader(const ASTReader &) = delete;
   ASTReader &operator=(const ASTReader &) = delete;
   ~ASTReader() override;
@@ -1785,24 +1764,6 @@ public:
     return DeserializationListener;
   }
 
-  /// Determine whether this AST reader has a global index.
-  bool hasGlobalIndex() const { return (bool)GlobalIndex; }
-
-  /// Return global module index.
-  GlobalModuleIndex *getGlobalIndex() { return GlobalIndex.get(); }
-
-  /// Reset reader for a reload try.
-  void resetForReload() { TriedLoadingGlobalIndex = false; }
-
-  /// Attempts to load the global index.
-  ///
-  /// \returns true if loading the global index has failed for any reason.
-  bool loadGlobalIndex();
-
-  /// Determine whether we tried to load the global index, but failed,
-  /// e.g., because it is out-of-date or does not exist.
-  bool isGlobalIndexUnavailable() const;
-
   /// Initializes the ASTContext
   void InitializeContext();
 
@@ -1840,7 +1801,8 @@ public:
   ///
   /// \returns true if an error occurred, false otherwise.
   static bool readASTFileControlBlock(
-      StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
+      StringRef Filename, FileManager &FileMgr,
+      const InMemoryModuleCache &ModCache,
       const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
       bool ValidateDiagnosticOptions,
       unsigned ClientLoadCapabilities = ARR_ConfigurationMismatch |
@@ -1849,7 +1811,8 @@ public:
   /// Determine whether the given AST file is acceptable to load into a
   /// translation unit with the given language and target options.
   static bool isAcceptableASTFile(
-      StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
+      StringRef Filename, FileManager &FileMgr,
+      const InMemoryModuleCache &ModCache,
       const PCHContainerReader &PCHContainerRdr, const LangOptions &LangOpts,
       const CodeGenOptions &CGOpts, const TargetOptions &TargetOpts,
       const PreprocessorOptions &PPOpts, const HeaderSearchOptions &HSOpts,

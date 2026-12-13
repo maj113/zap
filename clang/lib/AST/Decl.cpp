@@ -4839,10 +4839,10 @@ const FieldDecl *FieldDecl::findCountedByField() const {
   if (!CAT)
     return nullptr;
 
-  // A late-parsed attribute whose argument was rejected keeps the node with the
-  // raw argument as its count (see Sema::ActOnLateParsedTypeAttrArgument). That
-  // argument may not be a simple declaration reference (e.g. it may be an error
-  // expression or a `sizeof`), in which case it refers to no field.
+  // An attribute whose argument was rejected keeps the node with the raw
+  // argument as its count (see Sema::BuildCountAttributedArrayOrPointerType).
+  // That argument may not be a simple declaration reference (e.g. it may be an
+  // error expression or a `sizeof`), in which case it refers to no field.
   const auto *CountDRE = dyn_cast<DeclRefExpr>(CAT->getCountExpr());
   if (!CountDRE)
     return nullptr;
@@ -5264,19 +5264,6 @@ RecordDecl::field_iterator RecordDecl::noload_field_begin() const {
 void RecordDecl::completeDefinition() {
   assert(!isCompleteDefinition() && "Cannot redefine record!");
   TagDecl::completeDefinition();
-
-  ASTContext &Ctx = getASTContext();
-
-  // Layouts are dumped when computed, so if we are dumping for all complete
-  // types, we need to force usage to get types that wouldn't be used elsewhere.
-  //
-  // If the type is dependent, then we can't compute its layout because there
-  // is no way for us to know the size or alignment of a dependent type. Also
-  // ignore declarations marked as invalid since 'getASTRecordLayout()' asserts
-  // on that.
-  if (Ctx.getLangOpts().DumpRecordLayoutsComplete && !isDependentType() &&
-      !isInvalidDecl())
-    (void)Ctx.getASTRecordLayout(this);
 }
 
 /// isMsStruct - Get whether or not this record uses ms_struct layout.

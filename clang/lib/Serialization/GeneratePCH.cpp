@@ -23,14 +23,14 @@
 using namespace clang;
 
 PCHGenerator::PCHGenerator(
-    Preprocessor &PP, ModuleCache &ModCache, StringRef OutputFile,
+    Preprocessor &PP, StringRef OutputFile,
     StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
     const CodeGenOptions &CodeGenOpts, bool AllowASTWithErrors,
     bool IncludeTimestamps,
     bool BuildingImplicitModule, bool GeneratingReducedBMI)
     : PP(PP), Subject(&PP), OutputFile(OutputFile), isysroot(isysroot.str()),
       Buffer(std::move(Buffer)), Stream(this->Buffer->Data),
-      Writer(Stream, this->Buffer->Data, ModCache, CodeGenOpts,
+      Writer(Stream, this->Buffer->Data, CodeGenOpts,
              IncludeTimestamps, BuildingImplicitModule, GeneratingReducedBMI),
       AllowASTWithErrors(AllowASTWithErrors) {
   this->Buffer->IsComplete = false;
@@ -95,43 +95,3 @@ ASTDeserializationListener *PCHGenerator::GetASTDeserializationListener() {
 }
 
 void PCHGenerator::anchor() {}
-
-CXX20ModulesGenerator::CXX20ModulesGenerator(Preprocessor &PP,
-                                             ModuleCache &ModCache,
-                                             StringRef OutputFile,
-                                             const CodeGenOptions &CodeGenOpts,
-                                             bool GeneratingReducedBMI,
-                                             bool AllowASTWithErrors)
-    : PCHGenerator(
-          PP, ModCache, OutputFile, llvm::StringRef(),
-          std::make_shared<PCHBuffer>(), CodeGenOpts, AllowASTWithErrors, /*IncludeTimestamps=*/false,
-          /*BuildingImplicitModule=*/false, GeneratingReducedBMI) {}
-
-Module *CXX20ModulesGenerator::getEmittingModule(ASTContext &Ctx) {
-  Module *M = Ctx.getCurrentNamedModule();
-  assert(M && M->isNamedModuleUnit() &&
-         "CXX20ModulesGenerator should only be used with C++20 Named modules.");
-  return M;
-}
-
-void CXX20ModulesGenerator::HandleTranslationUnit(ASTContext &Ctx) {
-  PCHGenerator::HandleTranslationUnit(Ctx);
-
-  if (!isComplete())
-    return;
-
-  std::error_code EC;
-  auto OS = std::make_unique<llvm::raw_fd_ostream>(getOutputFile(), EC);
-  if (EC) {
-    getDiagnostics().Report(diag::err_fe_unable_to_open_output)
-        << getOutputFile() << EC.message() << "\n";
-    return;
-  }
-
-  *OS << getBufferPtr()->Data;
-  OS->flush();
-}
-
-void CXX20ModulesGenerator::anchor() {}
-
-void ReducedBMIGenerator::anchor() {}

@@ -385,6 +385,13 @@ protected:
 /// This may only be called outside the IO sandbox.
 LLVM_ABI IntrusiveRefCntPtr<FileSystem> getRealFileSystem();
 
+/// Opens the file Known names on the file system of getRealFileSystem(), as its
+/// openFileForRead (IsText) or openFileForReadBinary would, when its status
+/// and real path are known already (from a directory listing): it skips the
+/// system calls that find them.
+LLVM_ABI ErrorOr<std::unique_ptr<File>>
+openRealFileForRead(StringRef RealName, const Status &Known, bool IsText);
+
 /// Create an \p vfs::FileSystem for the 'real' file system, as seen by
 /// the operating system.
 /// It has its own working directory, independent of (but initially equal to)

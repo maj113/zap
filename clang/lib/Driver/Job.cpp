@@ -51,10 +51,8 @@ Command::Command(const Action &Source, const Tool &Creator,
 }
 
 /// Check if the compiler flag in question should be skipped when
-/// emitting a reproducer. Also track how many arguments it has and if the
-/// option is some kind of include path.
-static bool skipArgs(const char *Flag, bool HaveCrashVFS, int &SkipNum,
-                     bool &IsInclude) {
+/// emitting a reproducer, and track how many arguments it has.
+static bool skipArgs(const char *Flag, int &SkipNum) {
   SkipNum = 2;
   // These flags are all of the form -Flag <Arg> and are treated as two
   // arguments.  Therefore, we need to skip the flag and the next argument.
@@ -68,18 +66,16 @@ static bool skipArgs(const char *Flag, bool HaveCrashVFS, int &SkipNum,
   if (ShouldSkip)
     return true;
 
-  // Some include flags shouldn't be skipped if we have a crash VFS
-  IsInclude =
-      llvm::StringSwitch<bool>(Flag)
+  // Include flags: the reproducer runs on the preprocessed source.
+  if (llvm::StringSwitch<bool>(Flag)
           .Cases({"-include", "-header-include-file"}, true)
           .Cases({"-idirafter", "-internal-isystem", "-iwithprefix"}, true)
           .Cases({"-internal-externc-isystem", "-iprefix"}, true)
           .Cases({"-iwithprefixbefore", "-isystem", "-iquote"}, true)
           .Cases({"-isysroot", "-I", "-F", "-resource-dir"}, true)
           .Cases({"-internal-iframework", "-iframework", "-include-pch"}, true)
-          .Default(false);
-  if (IsInclude)
-    return !HaveCrashVFS;
+          .Default(false))
+    return true;
 
   // The remaining flags are treated as a single argument.
 
@@ -96,10 +92,7 @@ static bool skipArgs(const char *Flag, bool HaveCrashVFS, int &SkipNum,
 
   // These flags are treated as a single argument (e.g., -F<Dir>).
   StringRef FlagRef(Flag);
-  IsInclude = FlagRef.starts_with("-F") || FlagRef.starts_with("-I");
-  if (IsInclude)
-    return !HaveCrashVFS;
-  if (FlagRef.starts_with("-fmodules-cache-path="))
+  if (FlagRef.starts_with("-F") || FlagRef.starts_with("-I"))
     return true;
 
   SkipNum = 0;
@@ -163,46 +156,6 @@ void Command::buildArgvForResponseFile(
   }
 }
 
-/// Rewrite relative include-like flag paths to absolute ones.
-static void
-rewriteIncludes(const llvm::ArrayRef<const char *> &Args, size_t Idx,
-                size_t NumArgs,
-                llvm::SmallVectorImpl<llvm::SmallString<128>> &IncFlags) {
-  using namespace llvm;
-  using namespace sys;
-
-  auto getAbsPath = [](StringRef InInc, SmallVectorImpl<char> &OutInc) -> bool {
-    if (path::is_absolute(InInc)) // Nothing to do here...
-      return false;
-    std::error_code EC = fs::current_path(OutInc);
-    if (EC)
-      return false;
-    path::append(OutInc, InInc);
-    return true;
-  };
-
-  SmallString<128> NewInc;
-  if (NumArgs == 1) {
-    StringRef FlagRef(Args[Idx + NumArgs - 1]);
-    assert((FlagRef.starts_with("-F") || FlagRef.starts_with("-I")) &&
-           "Expecting -I or -F");
-    StringRef Inc = FlagRef.substr(2);
-    if (getAbsPath(Inc, NewInc)) {
-      SmallString<128> NewArg(FlagRef.slice(0, 2));
-      NewArg += NewInc;
-      IncFlags.push_back(std::move(NewArg));
-    }
-    return;
-  }
-
-  assert(NumArgs == 2 && "Not expecting more than two arguments");
-  StringRef Inc(Args[Idx + NumArgs - 1]);
-  if (!getAbsPath(Inc, NewInc))
-    return;
-  IncFlags.push_back(SmallString<128>(Args[Idx]));
-  IncFlags.push_back(std::move(NewInc));
-}
-
 void Command::Print(raw_ostream &OS, const char *Terminator, bool Quote,
                     CrashReportInfo *CrashInfo) const {
   // Always quote the exe.
@@ -219,30 +172,14 @@ void Command::Print(raw_ostream &OS, const char *Terminator, bool Quote,
     llvm::sys::printArg(OS, PrependArg, /*Quote=*/true);
   }
 
-  bool HaveCrashVFS = CrashInfo && !CrashInfo->VFSPath.empty();
   for (size_t i = 0, e = Args.size(); i < e; ++i) {
     const char *const Arg = Args[i];
 
     if (CrashInfo) {
       int NumArgs = 0;
-      bool IsInclude = false;
-      if (skipArgs(Arg, HaveCrashVFS, NumArgs, IsInclude)) {
+      if (skipArgs(Arg, NumArgs)) {
         i += NumArgs - 1;
         continue;
-      }
-
-      // Relative includes need to be expanded to absolute paths.
-      if (HaveCrashVFS && IsInclude) {
-        SmallVector<SmallString<128>, 2> NewIncFlags;
-        rewriteIncludes(Args, i, NumArgs, NewIncFlags);
-        if (!NewIncFlags.empty()) {
-          for (auto &F : NewIncFlags) {
-            OS << ' ';
-            llvm::sys::printArg(OS, F.c_str(), Quote);
-          }
-          i += NumArgs - 1;
-          continue;
-        }
       }
 
       auto Found = llvm::find_if(InputInfoList, [&Arg](const InputInfo &II) {
@@ -260,28 +197,6 @@ void Command::Print(raw_ostream &OS, const char *Terminator, bool Quote,
 
     OS << ' ';
     llvm::sys::printArg(OS, Arg, Quote);
-  }
-
-  if (CrashInfo && HaveCrashVFS) {
-    OS << ' ';
-    llvm::sys::printArg(OS, "-ivfsoverlay", Quote);
-    OS << ' ';
-    llvm::sys::printArg(OS, CrashInfo->VFSPath.str(), Quote);
-
-    // The leftover modules from the crash are stored in
-    //  <name>.cache/vfs/modules
-    // Leave it untouched for pcm inspection and provide a clean/empty dir
-    // path to contain the future generated module cache:
-    //  <name>.cache/vfs/repro-modules
-    SmallString<128> RelModCacheDir = llvm::sys::path::parent_path(
-        llvm::sys::path::parent_path(CrashInfo->VFSPath));
-    llvm::sys::path::append(RelModCacheDir, "repro-modules");
-
-    std::string ModCachePath = "-fmodules-cache-path=";
-    ModCachePath.append(RelModCacheDir.c_str());
-
-    OS << ' ';
-    llvm::sys::printArg(OS, ModCachePath, Quote);
   }
 
   if (ResponseFile != nullptr) {

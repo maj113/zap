@@ -58,21 +58,7 @@ types::ID types::getPreprocessedType(ID Id) {
   return PPT;
 }
 
-static bool isPreprocessedModuleType(ID Id) {
-  return Id == TY_CXXModule || Id == TY_PP_CXXModule || Id == TY_CXXStdModule ||
-         Id == TY_PP_CXXStdModule;
-}
-
-static bool isPreprocessedHeaderUnitType(ID Id) {
-  return Id == TY_CXXSHeader || Id == TY_CXXUHeader || Id == TY_CXXHUHeader ||
-         Id == TY_PP_CXXHeaderUnit;
-}
-
 types::ID types::getPrecompiledType(ID Id) {
-  if (isPreprocessedModuleType(Id))
-    return TY_ModuleFile;
-  if (isPreprocessedHeaderUnitType(Id))
-    return TY_HeaderUnit;
   if (onlyPrecompileType(Id))
     return TY_PCH;
   return TY_INVALID;
@@ -83,17 +69,13 @@ const char *types::getTypeTempSuffix(ID Id) {
 }
 
 bool types::onlyPrecompileType(ID Id) {
-  return getInfo(Id).Phases.contains(phases::Precompile) &&
-         !isPreprocessedModuleType(Id);
+  return getInfo(Id).Phases.contains(phases::Precompile);
 }
 
 bool types::canTypeBeUserSpecified(ID Id) {
   static const clang::driver::types::ID kStaticLangageTypes[] = {
       TY_PP_CHeader,
       TY_PP_CXXHeader,
-      TY_PP_CXXModule,
-      TY_CXXStdModule,
-      TY_PP_CXXStdModule,
       TY_LTO_IR,
       TY_LTO_BC,
       TY_Remap,
@@ -126,15 +108,7 @@ bool types::isAcceptedByClang(ID Id) {
   case TY_CXX: case TY_PP_CXX:
   case TY_CHeader: case TY_PP_CHeader:
   case TY_CXXHeader: case TY_PP_CXXHeader:
-  case TY_CXXSHeader:
-  case TY_CXXUHeader:
-  case TY_CXXHUHeader:
-  case TY_PP_CXXHeaderUnit:
-  case TY_CXXModule:
-  case TY_PP_CXXModule:
-  case TY_CXXStdModule:
-  case TY_PP_CXXStdModule:
-  case TY_AST: case TY_ModuleFile: case TY_PCH:
+  case TY_AST: case TY_PCH:
   case TY_LLVM_IR: case TY_LLVM_BC:
     return true;
   }
@@ -153,10 +127,6 @@ bool types::isDerivedFromC(ID Id) {
   case TY_CHeader:
   case TY_PP_CXXHeader:
   case TY_CXXHeader:
-  case TY_CXXModule:
-  case TY_PP_CXXModule:
-  case TY_CXXStdModule:
-  case TY_PP_CXXStdModule:
     return true;
   }
 }
@@ -168,15 +138,6 @@ bool types::isCXX(ID Id) {
 
   case TY_CXX: case TY_PP_CXX:
   case TY_CXXHeader: case TY_PP_CXXHeader:
-  case TY_CXXSHeader:
-  case TY_CXXUHeader:
-  case TY_CXXHUHeader:
-  case TY_PP_CXXHeaderUnit:
-  case TY_CXXModule:
-  case TY_PP_CXXModule:
-  case TY_CXXStdModule:
-  case TY_PP_CXXStdModule:
-  case TY_ModuleFile:
     return true;
   }
 }
@@ -213,7 +174,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("ll", TY_LLVM_IR)
       .Case("asm", TY_PP_Asm)
       .Case("ast", TY_AST)
-      .Case("ccm", TY_CXXModule)
       .Case("cpp", TY_CXX)
       .Case("CPP", TY_CXX)
       .Case("c++", TY_CXX)
@@ -223,15 +183,9 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("gch", TY_PCH)
       .Case("hpp", TY_CXXHeader)
       .Case("hxx", TY_CXXHeader)
-      .Case("iim", TY_PP_CXXModule)
-      .Case("iih", TY_PP_CXXHeaderUnit)
       .Case("lib", TY_Object)
       .Case("obj", TY_Object)
       .Case("pch", TY_PCH)
-      .Case("pcm", TY_ModuleFile)
-      .Case("c++m", TY_CXXModule)
-      .Case("cppm", TY_CXXModule)
-      .Case("cxxm", TY_CXXModule)
       .Default(TY_INVALID);
 }
 

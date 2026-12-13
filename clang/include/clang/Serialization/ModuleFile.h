@@ -41,17 +41,8 @@ namespace serialization {
 
 /// Specifies the kind of module that has been loaded.
 enum ModuleKind {
-  /// File is an implicitly-loaded module.
-  MK_ImplicitModule,
-
-  /// File is an explicitly-loaded module.
-  MK_ExplicitModule,
-
   /// File is a PCH file treated as such.
   MK_PCH,
-
-  /// File is from a prebuilt module path.
-  MK_PrebuiltModule
 };
 
 /// The input file info that has been loaded from an AST file.
@@ -152,10 +143,7 @@ class ModuleFile {
 public:
   ModuleFile(ModuleKind Kind, ModuleFileKey FileKey, unsigned Generation)
       : Kind(Kind), FileKey(std::move(FileKey)), Generation(Generation),
-        InputFilesValidationStatus(Kind == MK_ExplicitModule ||
-                                           Kind == MK_PrebuiltModule
-                                       ? InputFilesValidation::Disabled
-                                       : InputFilesValidation::NotStarted) {}
+        InputFilesValidationStatus(InputFilesValidation::NotStarted) {}
   ~ModuleFile();
 
   // === General information ===
@@ -196,9 +184,6 @@ public:
   FileID OriginalSourceFileID;
 
   std::string ModuleMapPath;
-
-  /// Directories this module file depends on the listing of.
-  std::vector<std::string> DirectoryDependencies;
 
   /// Whether this precompiled header is a relocatable PCH file.
   bool RelocatablePCH = false;
@@ -299,12 +284,6 @@ public:
   // All user input files reside at the index range [0, NumUserInputFiles), and
   // system input files reside at [NumUserInputFiles, InputFilesLoaded.size()).
   unsigned NumUserInputFiles = 0;
-
-  /// If non-zero, specifies the time when we last validated input
-  /// files.  Zero means we never validated them.
-  ///
-  /// The time is specified in seconds since the start of the Epoch.
-  uint64_t InputFilesValidationTimestamp = 0;
 
   /// Captures the high-level result of validating input files.
   ///
@@ -535,12 +514,6 @@ public:
   /// Determine whether this module was directly imported at
   /// any point during translation.
   bool isDirectlyImported() const { return DirectlyImported; }
-
-  /// Is this a module file for a module (rather than a PCH or similar).
-  bool isModule() const {
-    return Kind == MK_ImplicitModule || Kind == MK_ExplicitModule ||
-           Kind == MK_PrebuiltModule;
-  }
 
   /// Dump debugging output for this module.
   void dump();
