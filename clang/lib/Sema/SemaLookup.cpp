@@ -666,17 +666,6 @@ void LookupResult::setAmbiguousBaseSubobjectTypes(CXXBasePaths &P) {
   setAmbiguous(LookupAmbiguityKind::AmbiguousBaseSubobjectTypes);
 }
 
-void LookupResult::print(raw_ostream &Out) {
-  Out << Decls.size() << " result(s)";
-  if (isAmbiguous()) Out << ", ambiguous";
-  if (Paths) Out << ", base paths present";
-
-  for (iterator I = begin(), E = end(); I != E; ++I) {
-    Out << "\n";
-    (*I)->print(Out, 2);
-  }
-}
-
 LLVM_DUMP_METHOD void LookupResult::dump() {
   llvm::errs() << "lookup results for " << getLookupName().getAsString()
                << ":\n";
@@ -3377,15 +3366,6 @@ CXXConstructorDecl *Sema::LookupCopyingConstructor(CXXRecordDecl *Class,
   return cast_or_null<CXXConstructorDecl>(Result.getMethod());
 }
 
-CXXConstructorDecl *Sema::LookupMovingConstructor(CXXRecordDecl *Class,
-                                                  unsigned Quals) {
-  SpecialMemberOverloadResult Result = LookupSpecialMember(
-      Class, CXXSpecialMemberKind::MoveConstructor, Quals & Qualifiers::Const,
-      Quals & Qualifiers::Volatile, false, false, false);
-
-  return cast_or_null<CXXConstructorDecl>(Result.getMethod());
-}
-
 DeclContext::lookup_result Sema::LookupConstructors(CXXRecordDecl *Class) {
   // If the implicit constructors have not yet been declared, do so now.
   if (CanDeclareSpecialMemberFunction(Class)) {
@@ -3402,35 +3382,6 @@ DeclContext::lookup_result Sema::LookupConstructors(CXXRecordDecl *Class) {
   CanQualType T = Context.getCanonicalTagType(Class);
   DeclarationName Name = Context.DeclarationNames.getCXXConstructorName(T);
   return Class->lookup(Name);
-}
-
-CXXMethodDecl *Sema::LookupCopyingAssignment(CXXRecordDecl *Class,
-                                             unsigned Quals, bool RValueThis,
-                                             unsigned ThisQuals) {
-  assert(!(Quals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
-         "non-const, non-volatile qualifiers for copy assignment arg");
-  assert(!(ThisQuals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
-         "non-const, non-volatile qualifiers for copy assignment this");
-  SpecialMemberOverloadResult Result = LookupSpecialMember(
-      Class, CXXSpecialMemberKind::CopyAssignment, Quals & Qualifiers::Const,
-      Quals & Qualifiers::Volatile, RValueThis, ThisQuals & Qualifiers::Const,
-      ThisQuals & Qualifiers::Volatile);
-
-  return Result.getMethod();
-}
-
-CXXMethodDecl *Sema::LookupMovingAssignment(CXXRecordDecl *Class,
-                                            unsigned Quals,
-                                            bool RValueThis,
-                                            unsigned ThisQuals) {
-  assert(!(ThisQuals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
-         "non-const, non-volatile qualifiers for copy assignment this");
-  SpecialMemberOverloadResult Result = LookupSpecialMember(
-      Class, CXXSpecialMemberKind::MoveAssignment, Quals & Qualifiers::Const,
-      Quals & Qualifiers::Volatile, RValueThis, ThisQuals & Qualifiers::Const,
-      ThisQuals & Qualifiers::Volatile);
-
-  return Result.getMethod();
 }
 
 CXXDestructorDecl *Sema::LookupDestructor(CXXRecordDecl *Class) {

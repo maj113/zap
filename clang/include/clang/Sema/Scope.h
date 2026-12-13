@@ -566,9 +566,6 @@ public:
 
   /// Init - This is used by the parser to implement scope caching.
   void Init(Scope *parent, unsigned flags);
-
-  void dumpImpl(raw_ostream &OS) const;
-  void dump() const;
 };
 
 } // namespace clang

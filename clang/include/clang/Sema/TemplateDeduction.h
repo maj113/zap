@@ -376,10 +376,6 @@ public:
 
   SourceLocation getLocation() const { return Loc; }
 
-  /// Clear out all of the candidates.
-  /// TODO: This may be unnecessary.
-  void clear();
-
   using iterator = SmallVector<TemplateSpecCandidate, 16>::iterator;
 
   iterator begin() { return Candidates.begin(); }
