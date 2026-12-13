@@ -1146,13 +1146,6 @@ bool AsmParser::parsePrimaryExpr(const MCExpr *&Res, SMLoc &EndLoc,
       } else if (Lexer.getAllowAtInIdentifier()) {
         Split = Identifier.split('@');
       }
-    } else if (MAI.useParensForSpecifier() &&
-               parseOptionalToken(AsmToken::LParen)) {
-      StringRef VName;
-      parseIdentifier(VName);
-      if (parseRParen())
-        return true;
-      Split = std::make_pair(Identifier, VName);
     }
 
     EndLoc = SMLoc::getFromPointer(Identifier.end());

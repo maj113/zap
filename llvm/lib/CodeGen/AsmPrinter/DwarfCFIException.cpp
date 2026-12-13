@@ -93,11 +93,9 @@ void DwarfCFIException::beginFunction(const MachineFunction *MF) {
 
   const MCAsmInfo &MAI = MF->getContext().getAsmInfo();
   ExceptionHandling EH = Asm->getModuleExceptionModel();
-  if (EH != ExceptionHandling::None)
-    shouldEmitCFI =
-        (shouldEmitPersonality || shouldEmitMoves) && MAI.usesCFIForEH(EH);
-  else
-    shouldEmitCFI = Asm->usesCFIWithoutEH() && shouldEmitMoves;
+  shouldEmitCFI = EH != ExceptionHandling::None &&
+                  (shouldEmitPersonality || shouldEmitMoves) &&
+                  MAI.usesCFIForEH(EH);
 }
 
 void DwarfCFIException::beginBasicBlockSection(const MachineBasicBlock &MBB) {

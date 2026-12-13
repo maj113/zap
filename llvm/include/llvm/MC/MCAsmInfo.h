@@ -84,9 +84,6 @@ protected:
   /// True if target is little endian.  Default is true.
   bool IsLittleEndian = true;
 
-  /// True if target stack grow up.  Default is false.
-  bool StackGrowsUp = false;
-
   /// True if this target has the MachO .subsections_via_symbols directive.
   /// Default is false.
   bool HasSubsectionsViaSymbols = false;
@@ -103,10 +100,6 @@ protected:
   /// This is the maximum possible length of an instruction, which is needed to
   /// compute the size of an inline asm.  Defaults to 4.
   unsigned MaxInstLength = 4;
-
-  /// Every possible instruction length is a multiple of this value.  Factored
-  /// out in .debug_frame and .debug_line.  Defaults to 1.
-  unsigned MinInstAlignment = 1;
 
   /// The '$' token, when not referencing an identifier or constant, refers to
   /// the current PC.  Defaults to false.
@@ -130,12 +123,6 @@ protected:
 
   /// This is appended to emitted labels.  Defaults to ":"
   const char *LabelSuffix = ":";
-
-  /// Use .set instead of = to equate a symbol to an expression.
-  bool UsesSetToEquateSymbol = false;
-
-  // Print the EH begin symbol with an assignment. Defaults to false.
-  bool UseAssignmentForEHBegin = false;
 
   // Do we need to create a local symbol for .size?
   bool NeedsLocalForSize = false;
@@ -184,10 +171,6 @@ protected:
   /// still be lexed as a comment.
   bool AllowAtAtStartOfIdentifier = false;
 
-  /// If this is true, symbol names with invalid characters will be printed in
-  /// quotes.
-  bool SupportsQuotedNames = true;
-
   /// This is true if data region markers should be printed as
   /// ".data_region/.end_data_region" directives. If false, use "$d/$a" labels
   /// instead.
@@ -198,9 +181,6 @@ protected:
 
   /// True if full register names are printed.
   bool PPCUseFullRegisterNames = false;
-
-  /// True if the target supports the .addrsig directive.
-  bool HasAddrsigDirective = true;
 
   //===--- Data Emission Directives -------------------------------------===//
 
@@ -229,14 +209,6 @@ protected:
   const char *Data32bitsDirective = "\t.long\t";
   const char *Data64bitsDirective = "\t.quad\t";
 
-  /// True if data directives support signed values
-  bool SupportsSignedData = true;
-
-  /// This is true if this target uses "Sun Style" syntax for section switching
-  /// ("#alloc,#write" etc) instead of the normal ELF syntax (,"a,w") in
-  /// .section directives.  Defaults to false.
-  bool SunStyleELFSectionSwitchSyntax = false;
-
   /// This is true if this target uses ELF '.section' directive before the
   /// '.bss' one. It's used for PPC/Linux which doesn't support the '.bss'
   /// directive only.  Defaults to false.
@@ -251,10 +223,6 @@ protected:
   /// emits ".align log2(N)", e.g. 3 to align to an 8 byte boundary.  Defaults
   /// to true.
   bool AlignmentIsInBytes = true;
-
-  /// If non-zero, this is used to fill the executable space created as the
-  /// result of a alignment directive.  Defaults to 0
-  unsigned TextAlignFillValue = 0;
 
   //===--- Global Variable Emission Directives --------------------------===//
 
@@ -276,10 +244,6 @@ protected:
   /// Describes if the .lcomm directive for the target supports an alignment
   /// argument and how it is interpreted.  Defaults to NoAlignment.
   LCOMM::LCOMMType LCOMMDirectiveAlignmentType = LCOMM::NoAlignment;
-
-  // True if the target allows .align directives on functions. This is true for
-  // most targets, so defaults to true.
-  bool HasFunctionAlignment = true;
 
   // True if the target respects .prefalign directives.
   bool HasPreferredAlignment = false;
@@ -334,11 +298,6 @@ protected:
   /// false.
   bool SupportsDebugInformation = false;
 
-  /// True if target uses CFI unwind information for other purposes than EH
-  /// (debugging / sanitizers) when the exception model is
-  /// `ExceptionHandling::None`.
-  bool UsesCFIWithoutEH = false;
-
   /// Windows exception handling data (.pdata) encoding.  Defaults to Invalid.
   WinEH::EncodingType WinEHEncodingType = WinEH::EncodingType::Invalid;
 
@@ -353,20 +312,8 @@ protected:
   /// The optional specifier to use for the relative FDE symbol references.
   uint16_t DwarfFDERelSymbolSpec = 0;
 
-  /// True if DWARF `.file directory' directive syntax is used by
-  /// default.
-  bool EnableDwarfFileDirectoryDefault = true;
-
-  /// True if dwarf register numbers are printed instead of symbolic register
-  /// names in .cfi_* directives.  Defaults to false.
-  bool DwarfRegNumForCFI = false;
-
   /// True if target uses @ (expr@specifier) for relocation specifiers.
   bool UseAtForSpecifier = false;
-
-  /// (ARM-specific) Uses parens for relocation specifier in data
-  /// directives, e.g. .word foo(got).
-  bool UseParensForSpecifier = false;
 
   /// True if the target supports flags in ".loc" directive, false if only
   /// location is allowed.
@@ -443,9 +390,6 @@ public:
   /// True if the target is little endian.
   bool isLittleEndian() const { return IsLittleEndian; }
 
-  /// True if target stack grow up.
-  bool isStackGrowthDirectionUp() const { return StackGrowsUp; }
-
   bool hasSubsectionsViaSymbols() const { return HasSubsectionsViaSymbols; }
 
   // Data directive accessors.
@@ -454,7 +398,6 @@ public:
   const char *getData16bitsDirective() const { return Data16bitsDirective; }
   const char *getData32bitsDirective() const { return Data32bitsDirective; }
   const char *getData64bitsDirective() const { return Data64bitsDirective; }
-  bool supportsSignedData() const { return SupportsSignedData; }
 
   /// Targets can implement this method to specify a section to switch to
   /// depending on whether the translation unit has any trampolines that require
@@ -501,10 +444,6 @@ public:
   // instead of 0s.
   virtual bool useCodeAlign(const MCSection &Sec) const { return false; }
 
-  bool usesSunStyleELFSectionSwitchSyntax() const {
-    return SunStyleELFSectionSwitchSyntax;
-  }
-
   bool usesELFSectionDirectiveForBSS() const {
     return UsesELFSectionDirectiveForBSS;
   }
@@ -525,7 +464,6 @@ public:
     return MaxInstLength;
   }
 
-  unsigned getMinInstAlignment() const { return MinInstAlignment; }
   bool getDollarIsPC() const { return DollarIsPC; }
   const char *getSeparatorString() const { return SeparatorString; }
 
@@ -536,8 +474,6 @@ public:
   bool shouldAllowAdditionalComments() const { return AllowAdditionalComments; }
   const char *getLabelSuffix() const { return LabelSuffix; }
 
-  bool usesSetToEquateSymbol() const { return UsesSetToEquateSymbol; }
-  bool useAssignmentForEHBegin() const { return UseAssignmentForEHBegin; }
   bool needsLocalForSize() const { return NeedsLocalForSize; }
   StringRef getInternalSymbolPrefix() const { return InternalSymbolPrefix; }
 
@@ -570,8 +506,6 @@ public:
   bool doesAllowDollarAtStartOfIdentifier() const {
     return AllowDollarAtStartOfIdentifier;
   }
-  bool supportsNameQuoting() const { return SupportsQuotedNames; }
-
   bool doesSupportDataRegionDirectives() const {
     return UseDataRegionDirectives;
   }
@@ -581,13 +515,10 @@ public:
   bool useFullRegisterNames() const { return PPCUseFullRegisterNames; }
   void setFullRegisterNames(bool V) { PPCUseFullRegisterNames = V; }
 
-  bool hasAddrsigDirective() const { return HasAddrsigDirective; }
-
   const char *getZeroDirective() const { return ZeroDirective; }
   const char *getAsciiDirective() const { return AsciiDirective; }
   const char *getAscizDirective() const { return AscizDirective; }
   bool getAlignmentIsInBytes() const { return AlignmentIsInBytes; }
-  unsigned getTextAlignFillValue() const { return TextAlignFillValue; }
   const char *getGlobalDirective() const { return GlobalDirective; }
 
   bool doesSetDirectiveSuppressReloc() const {
@@ -602,7 +533,6 @@ public:
     return LCOMMDirectiveAlignmentType;
   }
 
-  bool hasFunctionAlignment() const { return HasFunctionAlignment; }
   bool hasPreferredAlignment() const { return HasPreferredAlignment; }
   bool hasDotTypeDotSizeDirective() const { return HasDotTypeDotSizeDirective; }
   bool hasSingleParameterDotFile() const { return HasSingleParameterDotFile; }
@@ -631,10 +561,6 @@ public:
   bool doesSupportDebugInformation() const { return SupportsDebugInformation; }
 
   WinEH::EncodingType getWinEHEncodingType() const { return WinEHEncodingType; }
-
-  bool usesCFIWithoutEH(ExceptionHandling EH) const {
-    return EH == ExceptionHandling::None && UsesCFIWithoutEH;
-  }
 
   /// Returns true if the exception handling method \p EH uses call frame
   /// information to unwind.
@@ -673,15 +599,9 @@ public:
   }
 
   bool doDwarfFDESymbolsUseAbsDiff() const { return DwarfFDESymbolsUseAbsDiff; }
-  bool useDwarfRegNumForCFI() const { return DwarfRegNumForCFI; }
   bool useAtForSpecifier() const { return UseAtForSpecifier; }
-  bool useParensForSpecifier() const { return UseParensForSpecifier; }
   bool supportsExtendedDwarfLocDirective() const {
     return SupportsExtendedDwarfLocDirective;
-  }
-
-  bool enableDwarfFileDirectoryDefault() const {
-    return EnableDwarfFileDirectoryDefault;
   }
 
   void addInitialFrameState(const MCCFIInstruction &Inst);

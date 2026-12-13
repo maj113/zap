@@ -229,8 +229,7 @@ public:
       UseDwarfDirectory = true;
       break;
     case MCTargetOptions::DefaultDwarfDirectory:
-      UseDwarfDirectory =
-          Context.getAsmInfo().enableDwarfFileDirectoryDefault();
+      UseDwarfDirectory = true;
       break;
     }
   }
@@ -802,11 +801,8 @@ void MCAsmStreamer::emitTargetTriple(StringRef TargetTriple) {
 }
 
 void MCAsmStreamer::emitAssignment(MCSymbol *Symbol, const MCExpr *Value) {
-  bool UseSet = MAI->usesSetToEquateSymbol();
-  if (UseSet)
-    OS << ".set ";
   Symbol->print(OS, MAI);
-  OS << (UseSet ? ", " : " = ");
+  OS << " = ";
   MAI->printExpr(OS, *Value);
 
   EmitEOL();
@@ -1370,12 +1366,7 @@ void MCAsmStreamer::emitValueToAlignment(Align Alignment, int64_t Fill,
 void MCAsmStreamer::emitCodeAlignment(Align Alignment,
                                       const MCSubtargetInfo &STI,
                                       unsigned MaxBytesToEmit) {
-  // Emit with a text fill value.
-  if (MAI->getTextAlignFillValue())
-    emitAlignmentDirective(Alignment.value(), MAI->getTextAlignFillValue(), 1,
-                           MaxBytesToEmit);
-  else
-    emitAlignmentDirective(Alignment.value(), std::nullopt, 1, MaxBytesToEmit);
+  emitAlignmentDirective(Alignment.value(), std::nullopt, 1, MaxBytesToEmit);
 }
 
 void MCAsmStreamer::emitPrefAlign(Align Alignment, const MCSymbol &End,
@@ -1799,16 +1790,14 @@ void MCAsmStreamer::emitCFIEndProcImpl(MCDwarfFrameInfo &Frame) {
 }
 
 void MCAsmStreamer::EmitRegisterName(int64_t Register) {
-  if (!MAI->useDwarfRegNumForCFI()) {
-    // User .cfi_* directives can use arbitrary DWARF register numbers, not
-    // just ones that map to LLVM register numbers and have known names.
-    // Fall back to using the original number directly if no name is known.
-    const MCRegisterInfo *MRI = getContext().getRegisterInfo();
-    if (std::optional<MCRegister> LLVMRegister =
-            MRI->getLLVMRegNum(Register, true)) {
-      InstPrinter->printRegName(OS, *LLVMRegister);
-      return;
-    }
+  // User .cfi_* directives can use arbitrary DWARF register numbers, not
+  // just ones that map to LLVM register numbers and have known names.
+  // Fall back to using the original number directly if no name is known.
+  const MCRegisterInfo *MRI = getContext().getRegisterInfo();
+  if (std::optional<MCRegister> LLVMRegister =
+          MRI->getLLVMRegNum(Register, true)) {
+    InstPrinter->printRegName(OS, *LLVMRegister);
+    return;
   }
   OS << Register;
 }
