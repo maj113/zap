@@ -297,11 +297,7 @@ public:
   /// Returns true if it is legal to vectorize this loop.
   /// This does not mean that it is profitable to vectorize this
   /// loop, only that it is legal to do so.
-  /// Temporarily taking UseVPlanNativePath parameter. If true, take
-  /// the new code path being implemented for outer loop vectorization
-  /// (should be functional for inner loop vectorization) based on VPlan.
-  /// If false, good old LV code.
-  LLVM_ABI bool canVectorize(bool UseVPlanNativePath);
+  LLVM_ABI bool canVectorize();
 
   /// Returns true if it is legal to vectorize the FP math operations in this
   /// loop. Vectorizing is legal if we allow reordering of FP operations, or if
@@ -504,33 +500,14 @@ public:
   }
 
 private:
-  /// Return true if the pre-header, exiting and latch blocks of \p Lp and all
-  /// its nested loops are considered legal for vectorization. These legal
-  /// checks are common for inner and outer loop vectorization.
-  /// Temporarily taking UseVPlanNativePath parameter. If true, take
-  /// the new code path being implemented for outer loop vectorization
-  /// (should be functional for inner loop vectorization) based on VPlan.
-  /// If false, good old LV code.
-  bool canVectorizeLoopNestCFG(Loop *Lp, bool UseVPlanNativePath);
-
-  /// Set up outer loop inductions by checking Phis in outer loop header for
-  /// supported inductions (int and pointer inductions). Return false if any of
-  /// these Phis is not a supported induction or if we fail to find any
-  /// induction.
-  bool setupOuterLoopInductions();
-
   /// Return true if the widest induction type, used for the canonical IV and
   /// trip count, can be determined, i.e. there is at least one integer or
   /// pointer induction. Otherwise report the reason and return false.
   bool canDetermineWidestInductionType();
 
   /// Return true if the pre-header, exiting and latch blocks of \p Lp
-  /// (non-recursive) are considered legal for vectorization.
-  /// Temporarily taking UseVPlanNativePath parameter. If true, take
-  /// the new code path being implemented for outer loop vectorization
-  /// (should be functional for inner loop vectorization) based on VPlan.
-  /// If false, good old LV code.
-  bool canVectorizeLoopCFG(Loop *Lp, bool UseVPlanNativePath) const;
+  /// are considered legal for vectorization.
+  bool canVectorizeLoopCFG(Loop *Lp) const;
 
   /// Check if a single basic block loop is vectorizable.
   /// At this point we know that this is a loop with a constant trip count
@@ -549,10 +526,6 @@ private:
   /// Return true if we can vectorize this loop using the IF-conversion
   /// transformation.
   bool canVectorizeWithIfConvert();
-
-  /// Return true if we can vectorize this outer loop. The method performs
-  /// specific checks for outer loop vectorization.
-  bool canVectorizeOuterLoop();
 
   /// Returns true if this is an early exit loop that can be vectorized.
   /// Currently, a loop with an uncountable early exit is considered

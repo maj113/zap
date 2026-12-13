@@ -848,10 +848,6 @@ public:
   /// for size, returning true here aborts vectorization.
   bool runtimeChecksRequired();
 
-  /// Returns a scalable VF to use for outer-loop vectorization if the target
-  /// supports it and a fixed VF otherwise.
-  FixedScalableVFPair computeVPlanOuterloopVF(ElementCount UserVF);
-
   /// Compute smallest bitwidth each instruction can be represented with.
   /// The vector equivalents of these instructions should be truncated to this
   /// type.
