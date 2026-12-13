@@ -41,20 +41,12 @@ using namespace irsymtab;
 
 namespace {
 
-const char *getExpectedProducerName() {
-  static char DefaultName[] = LLVM_VERSION_STRING
+// The producer a stored symbol table must name to be read rather than rebuilt.
+constexpr char kExpectedProducerName[] = LLVM_VERSION_STRING
 #ifdef LLVM_REVISION
-      " " LLVM_REVISION
+    " " LLVM_REVISION
 #endif
-      ;
-  // Allows for testing of the irsymtab writer and upgrade mechanism. This
-  // environment variable should not be set by users.
-  if (char *OverrideName = getenv("LLVM_OVERRIDE_PRODUCER"))
-    return OverrideName;
-  return DefaultName;
-}
-
-const char *kExpectedProducerName = getExpectedProducerName();
+    ;
 
 /// Stores the temporary state that is required to build an IR symbol table.
 struct Builder {
