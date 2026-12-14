@@ -133,7 +133,9 @@ bool Builtin::Context::isBuiltinFunc(llvm::StringRef FuncName) {
     if (llvm::StringRef FuncNameSuffix = FuncName;
         FuncNameSuffix.consume_front(Shard.NamePrefix))
       for (const auto &I : Shard.Infos)
-        if (FuncNameSuffix == (*Shard.Strings)[I.Offsets.Name] &&
+        if (const char *Name = Shard.Strings->getCString(I.Offsets.Name);
+            !strncmp(Name, FuncNameSuffix.data(), FuncNameSuffix.size()) &&
+            !Name[FuncNameSuffix.size()] &&
             (bool)strchr((*Shard.Strings)[I.Offsets.Attributes].data(), 'z') ==
                 InStdNamespace)
           return strchr((*Shard.Strings)[I.Offsets.Attributes].data(), 'f') !=
