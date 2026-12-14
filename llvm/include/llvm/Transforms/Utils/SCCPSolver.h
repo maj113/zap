@@ -15,6 +15,7 @@
 #define LLVM_TRANSFORMS_UTILS_SCCPSOLVER_H
 
 #include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Support/Compiler.h"
@@ -68,7 +69,7 @@ class SCCPSolver {
 public:
   LLVM_ABI
   SCCPSolver(const DataLayout &DL,
-             std::function<const TargetLibraryInfo &(Function &)> GetTLI,
+             function_ref<const TargetLibraryInfo &(Function &)> GetTLI,
              LLVMContext &Ctx);
 
   LLVM_ABI ~SCCPSolver();
