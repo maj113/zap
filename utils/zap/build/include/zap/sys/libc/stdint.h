@@ -1,6 +1,6 @@
 #pragma once
 
-/* <stdint.h> for -nostdinc builds, as the compiler declares it; see refapp/sys/sdk.hpp. */
+/* <stdint.h> for -nostdinc builds, as the compiler declares it; see zap/sys/sdk.hpp. */
 
 #include "zap/sys/sdk.hpp"
 

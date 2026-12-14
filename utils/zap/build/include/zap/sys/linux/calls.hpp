@@ -1,7 +1,7 @@
 #pragma once
 
-// Typed wrappers over the raw system calls the reference app uses. Each returns the kernel's result: a value, or the negated
-// errno (test with syscall_failed). Add what you use.
+// Typed wrappers over the raw system calls the build tool uses. Each returns the kernel's result: a value, or the
+// negated errno (test with syscall_failed). Add what you use.
 
 #include "zap/sys/linux/abi.hpp"
 #include "zap/sys/linux/syscall.hpp"

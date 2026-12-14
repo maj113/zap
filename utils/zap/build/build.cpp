@@ -1,15 +1,52 @@
-/* the reference app's build tool, freestanding C++ as the reference app itself (include/refapp: core/win32_*.hpp, sys/linux):
- * build {--checkout DIR | --source DIR --tree DIR --out DIR --llvm DIR} [--rules DIR] [--system SYSTEM]
- * [--jobs N] [--option NAME]... [--dump FILE] [--times] [--verbose] [OPTION]... [TARGET...]
- * tools/build.cmd and tools/build.sh run it with --checkout: it finds the toolchain (Windows: also Visual
- * Studio and the SDK), hands the run to the checkout's own tool and takes the build directory's lock. Zap's
- * utils/zap/build/build.cmd and build.sh add --out, --rules and the layout of its checkout: --tool (this
- * source) and --pin (the toolchain pin). The
- * OPTIONs are AGENTS.md's table (is_option). It reads rules/ (build.txt describes them) and runs the
- * commands of the requested targets whose inputs or command changed, in parallel, longest chain first.
- * -KeepIntermediates keeps the objects, depfiles and compile_commands.json; else a run leaves the client,
- * its assets, the tool and TREE/state.txt. -Test also runs the test cases. --dump writes the planned
- * commands and runs none; --times shows the phases; --format prints the newest rules format it reads. */
+/* Zap's build tool (a release's bin/zap-build), freestanding C++ (include/zap: core/win32_*.hpp, sys/linux):
+ * zap-build {--checkout DIR [--pin FILE] [--tool FILE] | --source DIR --tree DIR --out DIR --llvm DIR}
+ * [--rules DIR] [--system SYSTEM] [--jobs N] [--option NAME]... [--dump FILE] [--times] [--verbose]
+ * [OPTION]... [TARGET...]
+ * A project's launcher runs it with --checkout: it finds the toolchain (the pin of --pin, in the project's
+ * toolchain cache; Windows: also Visual Studio and the SDK) and takes the build directory's lock; with --tool
+ * (this source, as Zap's utils/zap/build/build.cmd and build.sh give it) it first hands the run to the tool
+ * compiled from that source. The rules (--rules, else CHECKOUT/rules; their build.txt) name the project
+ * (project NAME), which names the build directory, the caches, the locks and the environment variables.
+ * The OPTIONs are run's (is_option). It runs the commands of the requested targets whose inputs or command
+ * changed, in parallel, longest chain first. -KeepIntermediates keeps the objects, depfiles and
+ * compile_commands.json; else a run leaves the client (the first default target), its assets, the tool and
+ * TREE/state.txt. -Test also runs the test cases. --dump writes the planned commands and runs none; --times
+ * shows the phases; --format prints the newest rules format it reads.
+ * The rules' statements, in the order the tool evaluates them:
+ *   format N                        the rules need a tool of rules format N or newer
+ *   project NAME                    in build.txt itself, read first (project_case): NAME-build, NAME-toolchain
+ *   set|append NAME WORD...         a variable, ${NAME} in later words
+ *   environment NAME VARIABLE [WORD...]   ${NAME}: the environment variable's value, else the words
+ *   if [!]TAG / else / end          a system (windows, linux, android), an --option, or VARIABLE=VALUE (the
+ *                                   environment variable has that value)
+ *   includes|flags|link|defines WORD...   the compile contract's include directories and options, and the
+ *                                   link contract's
+ *   library|objects|program NAME SOURCE... [INCLUDES ...] [FLAGS ...] [DEFINES ...] [DEPENDS target...]
+ *       [OBJECTS target...] [LINK option-or-resource-script...] [ENTRY symbol] [STD standard] [WIN32] [SDK]
+ *       [SHARED] [BARE: no contract options] [TEST: a test program, linking the twins of its libraries] [CRT: a
+ *       Windows image with the C runtime's entry; LINK names the subsystem] [RESOURCE option...: of its
+ *       resource scripts] [BUNDLE bundle: a test program's member] [LIBS ...]: a program's LIBS are its whole
+ *       link line of libraries, in order; its compiles wait for the generated headers in those libraries'
+ *       sources
+ *   bundle NAME ...                 a test program of members (its entry: project_test_bundle_entry)
+ *   twin LIBRARY SOURCE...          more sources of a library's test twin
+ *   test TARGET|- ... CASE name argument...    test cases (define_test)
+ *   import NAME DEF file            an import library from a .def
+ *   options [FLAG...] [TARGETS target...] [FILES pattern...] [EXCLUDE pattern...] [IF flag] [UNLESS flag...]
+ *       [DEFINES ...] [DEPENDS file...]    per-source settings, appended in statement order
+ *   generate OUTPUT... FROM INPUT... [DEPFILE file] [TOOL program] RUN COMMAND...    (define_generator)
+ *   precompile TARGET HEADER [TARGETS user...] [EXCLUDE pattern...]   a precompiled header (${precompile_create},
+ *       ${precompile_use}: $header, $pch); revision: ${revision} and ${repository} of the source's git
+ *   copy FILE... TO DIR [OUTPUT name]; configure IN OUT; check TARGET RUN COMMAND...; pch TARGET HEADER
+ *   identity COMMAND...             the release identity (identity); default TARGET-OR-FILE...
+ * Variables the tool reads: ${python}, ${cxx}, ${cc}, ${ar}, ${rc}, ${std}, ${compile_tail} ($depfile, $out,
+ * $in), ${asm} (.asm and .S: $out, $in, $flags), ${test_objects}, ${bundle_template}, ${test_runner},
+ * ${test_directory}, ${test_env}, ${test_audit}, ${test_shard_core}, ${long_tests}, ${generate_inputs},
+ * ${project_version}. Patterns are globs: * (also over /), ? and {a,b}. In a target's sources and in FILES and
+ * EXCLUDE, a word ending in / is the directory of the relative words after it, and a name without an extension
+ * or wildcard is a .cpp file. A command whose first word is =NAME runs inside the tool (builtins). Tags: c:,
+ * cxx:, sdk:, nosdk: and test: (a target's language and traits) apply per compile; a system or --option tag
+ * (windows:, fork:) applies at once. */
 #include "zap/sys/libc/stddef.h"
 #include "zap/sys/libc/stdint.h"
 #include "zap/sys/initializer_list.hpp"
@@ -66,6 +103,14 @@ NTCALL RtlUnicodeToUTF8N(CHAR*, ULONG, PULONG, const WCHAR*, ULONG);
 #else
 #include "zap/sys/linux/calls.hpp"
 using namespace zap;
+#endif
+/* The tool's identity: the key of a tool compile_tool compiled, the hash of the source of a toolchain's
+   zap-build (Zap's rules: ${tool_source}); 0 for the first compile (a launcher's) */
+#if !defined(ZAP_BUILD_TOOL_KEY)
+#define ZAP_BUILD_TOOL_KEY 0
+#endif
+#if !defined(ZAP_BUILD_TOOL_SOURCE)
+#define ZAP_BUILD_TOOL_SOURCE 0
 #endif
 
 /* The memory functions the compiler calls */
@@ -839,8 +884,8 @@ static Words unpooled;
 static int pool = -1, live_children, busy_workers;
 /* The memory above which a worker ends after its compile: what it still holds then (commit; Linux: resident
    size, the image's code too), which follows the largest compile it ran, as the allocator keeps what that compile
-   freed. In Zap's own build 41 of 1,578 compiles peak above 256 MB as processes of their own (the reference app's: none),
-   so a worker serves hundreds of compiles and holds at most about that much between them. */
+   freed. In Zap's own build 41 of 1,578 compiles peak above 256 MB as processes of their own, so a worker
+   serves hundreds of compiles and holds at most about that much between them. */
 #if defined(_WIN32)
 static const uint64_t pool_retained = (uint64_t)256 << 20;
 #else
@@ -1454,10 +1499,33 @@ struct Edge {
 
 static struct {
     char *source, *tree, *out, *llvm, *system, *rules, *dump, *shard, *capture, *client, *cases, *tool,
-        *pin, *msvc;
+        *pin, *msvc, *project;
     int keep, jobs, verbose, times, test, deadline, scale, skip_client, client_wait;
     Words options, test_names, exclude_names, skip_labels;
 } config;
+/* The project's name (project NAME, else Zap) in lowercase (directories and symbols on Linux, the test
+   symbols) or uppercase (the prefix of its environment variables: ZAP_ for Zap). */
+static char* project_case(bool upper) {
+    char* s = dup(config.project);
+    for (char* p = s; *p; ++p)
+        if (upper ? *p >= 'a' && *p <= 'z' : *p >= 'A' && *p <= 'Z') *p = (char)(*p ^ 32);
+    return s;
+}
+/* The project's environment variable PROJECT_name (Zap's LLVM_BIN: ZAP_LLVM_BIN), or null */
+static char* project_env(const char* name) { return env(fmt("%s_%s", project_case(true), name)); }
+/* project NAME: a statement of the rules' build.txt itself, read before the others, as the toolchain and the
+   build directory depend on it */
+static void read_project() {
+    for (char *line = read_file(fmt("%s/build.txt", config.rules)), *next; line && *line; line = next) {
+        next = line + span_not(line, "\n");
+        next += *next == '\n';
+        if (!starts(line, "project ") && !starts(line, "project\t")) continue;
+        char* name = line + 8;
+        while (*name == ' ' || *name == '\t') ++name;
+        config.project = dup_n(name, span_not(name, " \t\r\n"));
+        return;
+    }
+}
 static Vec<Test*> tests;
 static Map<Words*> variables;
 static Map<Target*> targets;
@@ -1596,6 +1664,10 @@ static Vec<Statement*> statements;
 
 static bool tag_active(const char* word, int lang, int traits) {
     if (word[0] == '!') return !tag_active(word + 1, lang, traits);
+    if (char* eq = find_char(word, '=')) { /* VARIABLE=VALUE: the environment variable has that value */
+        char* value = env(dup_n(word, (size_t)(eq - word)));
+        return value && same(value, eq + 1);
+    }
     if (same(word, config.system)) return true;
     if (same(word, "c")) return lang == C;
     if (same(word, "cxx")) return lang == CXX;
@@ -2149,7 +2221,7 @@ static void plan_resources(Target* t, Source* s, const char* object) {
 
 static void configure_file(const char* in, const char* out);
 static char* first(const char* name);
-/* A bundle's entry (${bundle_template}): it runs the member that ZAP_TEST_ENTRY names. */
+/* A bundle's entry (${bundle_template}): it runs the member that PROJECT_TEST_ENTRY names. */
 static void plan_bundle(Target* t) {
     Words *declarations = make<Words>(), *table = make<Words>();
     for (char* e : t->entries) {
@@ -2183,8 +2255,11 @@ static void plan_target(Target* t) {
     for (char* name : expand_all(t->libs, 0, -1, 0))
         if (Target* lib = targets.get(name)) generated_inputs(lib, &order, true);
     /* A program links its OBJECTS targets' objects first (the runtime). A test program starts in
-       zap_test_start (${test_objects}), which runs its ENTRY as zap_test_main. */
+       project_test_start (${test_objects}; project: the project's name in lowercase), which runs its ENTRY as
+       project_test_main. */
     char* test_entry = t->traits & TEST && t->kind == PROGRAM && !t->shared ? t->entry : nullptr;
+    char *project = project_case(false), *test_start = fmt("%s_test_start", project),
+         *test_main = fmt("%s_test_main", project);
     if (test_entry) objects.add(*variable("test_objects"));
     objects.add(t->link_objects);
     for (char* o : objects) {
@@ -2297,16 +2372,14 @@ static void plan_target(Target* t) {
         for (Source* s : t->sources) c_only = c_only && kind_of(s->path) != CXX;
         e->args.add(*variable(c_only ? "cc" : "cxx"));
         if (t->shared) e->args.push((char*)"-fPIC");
-        /* src/core/linux/start.cpp's _start calls zap_program_entry */
+        /* Linux: the runtime's _start calls project_program_entry */
         if (same(config.system, "linux") && (test_entry || (t->entry && !t->shared)))
-            add_words(
-                &e->args, "-Xlinker",
-                fmt("--defsym=zap_program_entry=%s", test_entry ? "zap_test_start" : t->entry),
-                nullptr);
-        /* Android's test start (tests/support/test_start_android.cpp) runs an executable's ENTRY too */
+            add_words(&e->args, "-Xlinker",
+                      fmt("--defsym=%s_program_entry=%s", project, test_entry ? test_start : t->entry), nullptr);
+        /* Android's test start runs an executable's ENTRY too */
         char* main = test_entry;
         if (!main && !t->shared && same(config.system, "android")) main = t->entry;
-        if (main) add_words(&e->args, "-Xlinker", fmt("--defsym=zap_test_main=%s", main), nullptr);
+        if (main) add_words(&e->args, "-Xlinker", fmt("--defsym=%s=%s", test_main, main), nullptr);
         Words items = expand_all(t->link, 0, -1, 0);
         if (!t->bare) items.add(expand_all(contract_link, 0, -1, 0));
         for (char* item : items) /* @file: a file the link reads (the libc stub, the symbol order) */
@@ -2329,20 +2402,19 @@ static void plan_target(Target* t) {
                   fmt("/out:%s", native(out)), "/noimplib", nullptr);
     if (t->shared) e->args.push((char*)(gnu ? "-shared" : "/dll"));
     if (!t->crt && gnu) {
-        e->args.push(test_entry ? (char*)"--entry=zap_test_start"
+        e->args.push(test_entry ? fmt("--entry=%s", test_start)
                      : t->entry ? fmt("--entry=%s", t->entry)
                                 : (char*)"--no-entry");
         e->args.push((char*)(t->win32 || t->shared ? "--subsystem=windows:6.02" : "--subsystem=console:6.02"));
     } else if (!t->crt) {
-        e->args.push(test_entry ? (char*)"/ENTRY:zap_test_start"
+        e->args.push(test_entry ? fmt("/ENTRY:%s", test_start)
                      : t->entry ? fmt("/ENTRY:%s", t->entry)
                                 : (char*)"/NOENTRY");
         e->args.push(
             (char*)(t->win32 || t->shared ? "/SUBSYSTEM:WINDOWS,6.02" : "/SUBSYSTEM:CONSOLE,6.02"));
     }
     if (test_entry)
-        e->args.push(fmt(gnu ? "--alternatename=zap_test_main=%s" : "/ALTERNATENAME:zap_test_main=%s",
-                         test_entry));
+        e->args.push(fmt(gnu ? "--alternatename=%s=%s" : "/ALTERNATENAME:%s=%s", test_main, test_entry));
     for (char* item : expand_all(t->link, 0, -1, 0)) {
         if (item[0] == '@') e->order.push(node(item + 1)); /* a file the link waits for */
         else if (kind_of(item) == RC) { /* a resource script: its compiled resources, at this place */
@@ -2389,10 +2461,9 @@ static void define_generator(const Words& words) {
         if (same(a, "$inputs"))
             for (int i = 0; i < from; ++i) e->args.push(e->inputs.v[i]->path);
         else e->args.push(fill(a, names, values, 3));
-    /* With ZAP_UPDATE_DEFLATE_CACHE=1 every generator runs (its input of that name is missing): the
-       packs search the streams that tools/deflate_cache.txt lacks. */
-    if (char* update = env("ZAP_UPDATE_DEFLATE_CACHE"); update && same(update, "1"))
-        e->inputs.push(node("ZAP_UPDATE_DEFLATE_CACHE"));
+    /* ${generate_inputs}: inputs of every generator (a name that is no file makes every one run) */
+    if (Words* always = variables.get("generate_inputs"))
+        for (char* input : *always) e->inputs.push(node(input));
     e->cwd = config.source;
     e->label = e->outputs.v[0]->path;
 }
@@ -2613,20 +2684,21 @@ static int copy_builtin(const Words& args, Buf* out) {
     out->put(fmt("cannot copy %s\n", args.v[1]));
     return 1;
 }
-/* =stamp_identity IMAGE VERSION [COMMIT] STAMP writes the build identity after the marker in the linked
-   image (kBuildIdentity, src/app/update/entry.cpp), so a new commit relinks nothing: the version (u64,
-   little-endian), then the commit's 40 hex digits or 40 zero bytes. The image changes only when its bytes
-   do; STAMP always. */
+/* =stamp_identity IMAGE VERSION [COMMIT] STAMP writes the build identity (${identity_number},
+   ${identity_commit}) after the marker "PROJECT build identity:" and its NUL in the linked image, so a new
+   commit relinks nothing: the version (u64, little-endian), then the commit's 40 hex digits or 40 zero bytes.
+   The image changes only when its bytes do; STAMP always. */
 static int stamp_identity_builtin(const Words& args, Buf* out) {
-    static const char marker[] = "the reference app build identity:"; /* with its NUL: 24 bytes */
+    char* marker = fmt("%s build identity:", config.project);
+    size_t marker_size = len(marker) + 1; /* with its NUL */
     char *image = args.v[1], *number = args.v[2], *commit = args.n == 5 ? args.v[3] : (char*)"";
     size_t size = 0, at = 0, found = 0;
     char* data = read_file(image, &size);
     bool hex = !*commit || len(commit) == 40, changed = false;
     for (char* c = commit; *c; ++c) hex &= (*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'f');
-    for (size_t i = 0; data && i + sizeof marker + 48 <= size; ++i)
-        if (data[i] == 'M' && starts(data + i, marker) && !data[i + sizeof marker - 1])
-            at = i + sizeof marker, ++found;
+    for (size_t i = 0; data && i + marker_size + 48 <= size; ++i)
+        if (data[i] == marker[0] && starts(data + i, marker) && !data[i + marker_size - 1])
+            at = i + marker_size, ++found;
     if (!hex || found != 1) {
         out->put(fmt("stamp_identity: %s: %s\n", image,
                      hex ? "no build identity marker, or more than one"
@@ -2748,11 +2820,13 @@ static int unless_exists_builtin(const Words& args, Buf* out) {
     for (int i = 2; i < args.n; ++i) command.push(args.v[i]);
     return file_time(args.v[1]) ? 0 : run_to_end(command, nullptr, out);
 }
-/* =android_test IMAGE pushes a test into /data/local/tmp/refapp-tests on the device adb reaches
-   (ANDROID_SERIAL, else the only one), runs it there beside new files and caches and deletes the folder. */
+/* =android_test IMAGE pushes a test into /data/local/tmp/project-tests (the project's name in lowercase) on
+   the device adb reaches (ANDROID_SERIAL, else the only one), runs it there beside new files and caches and
+   deletes the folder. */
 static int android_test_builtin(const Words& args, Buf* out) {
     static int devices = -1;
-    const char *remote = "/data/local/tmp/refapp-tests", *name = find_last(args.v[1], '/') + 1;
+    const char *remote = fmt("/data/local/tmp/%s-tests", project_case(false)),
+               *name = find_last(args.v[1], '/') + 1;
     Words adb = {};
     Buf list = {};
     if (devices < 0 && !(devices = env("ANDROID_SERIAL") ? 1 : 0)) {
@@ -2940,15 +3014,18 @@ static void hold_lock(const char* path, const char* waiting) {
 #endif
 static void start_test(Edge* e, Child* c) {
     if (!tests_running++) {
-        /* One test run at a time on the machine: the GPU, the audio endpoint, the focus. */
+        /* One test run of the project at a time on the machine (the GPU, the audio endpoint, the focus):
+           Windows' mutex Local\PROJECTTestRun, Linux's lock ~/.project-linux-test.lock */
         static bool held;
-        const char* waiting = "waiting for the the reference app test run of another build directory";
+        if (!held) {
+            const char* waiting = fmt("waiting for the %s test run of another build directory", config.project);
 #if defined(_WIN32)
-        if (!held) hold_mutex("the reference appTestRun", waiting);
+            hold_mutex(fmt("%sTestRun", config.project), waiting);
 #else
-        if (!held) hold_lock(fmt("%s/.refapp-linux-test.lock", env("HOME")), waiting);
+            hold_lock(fmt("%s/.%s-linux-test.lock", env("HOME"), project_case(false)), waiting);
 #endif
-        held = true;
+            held = true;
+        }
         tests_since = now_ms();
     }
     c->env = &e->test->env;
@@ -3080,12 +3157,6 @@ static int run_edges() {
     return failed ? -1 : ran;
 }
 
-/* The release identity: the version and commit from tools/release/zap_release.py identity, else the
-   project version with the updater off; the publisher keys of the updater and the catalog. */
-static char* env_or(const char* name, char* fallback) {
-    char* v = env(name);
-    return v ? v : fallback;
-}
 static char* first(const char* name) {
     Words* v = variable(name);
     return v->n ? v->v[0] : (char*)"";
@@ -3173,24 +3244,32 @@ static uint64_t files_key(const char* dir, uint64_t h) {
     }
     return h;
 }
-static void identity() {
-    char *version = env_or("ZAP_UPDATE_VERSION", (char*)""),
-         *commit = env_or("ZAP_UPDATE_COMMIT", (char*)"");
-    char* repository = env_or("ZAP_UPDATE_REPOSITORY", first("update_repository"));
-    char* key = env_or("ZAP_UPDATE_PUBLIC_KEY", first("update_public_key"));
-    if (tag_active("no_updater", -1, 0)) repository = key = (char*)"";
+/* identity COMMAND...: the release identity. ${identity_version} and ${identity_commit}, when set and not
+   empty (environment), else the version= and commit= lines of COMMAND's output (run in the source directory,
+   again only when HEAD, a tag or a file the command names with a / changes); without a version from either
+   the option no_identity is set and the version is ${project_version}. It sets ${identity_version} (the
+   dotted version, -dev.N for a prerelease), ${identity_commit} (the commit, or no word) and
+   ${identity_number}: ((major * 1000 + minor) * 1000 + patch) * 1000 + (N, else 999), which the Android
+   versionCode takes. */
+static void identity(Words& command) {
+    Words *given_version = variables.get("identity_version"), *given_commit = variables.get("identity_commit");
+    char *version = given_version && given_version->n ? given_version->v[0] : (char*)"",
+         *commit = given_commit && given_commit->n ? given_commit->v[0] : (char*)"";
     if (!*version) {
-        Words args = {};
-        add_words(&args, first("python"), "-B", "tools/release/zap_release.py", "identity",
-                  "--repository", ".", nullptr);
-        char* out = cached_run("identity", git_key() * 31 + (uint64_t)file_time(absolute(args.v[2])), args);
+        char* out = nullptr;
+        if (command.n) {
+            uint64_t key = git_key() * 31;
+            for (char* w : command)
+                key = mix(key, w) + (find_char(w, '/') ? (uint64_t)file_time(absolute(w)) : 0);
+            out = cached_run("identity", key, command);
+        }
         char *v = out ? find(out, "version=") : nullptr, *c = out ? find(out, "commit=") : nullptr;
         if (v) {
             version = dup_n(v + 8, span_not(v + 8, "\r\n"));
             if (c && !*commit) commit = dup_n(c + 7, span_not(c + 7, "\r\n"));
         } else {
-            say("build: no git build identity: the updater is off\n");
-            repository = key = (char*)"";
+            say("build: no release identity: no_identity\n");
+            config.options.push((char*)"no_identity");
         }
     }
     if (!*version) version = first("project_version");
@@ -3200,30 +3279,13 @@ static void identity() {
     if (starts(p, "-dev.")) p += 5, dev = parse_number(&p);
     if (minor < 0 || patch < 0) die("bad version %s", version);
     int64_t number = ((major * 1000 + minor) * 1000 + patch) * 1000 + dev;
-    set_word("update_number", fmt("%lld", number));
-    set_word("update_version", version); /* the APK's versionName; versionCode is the number */
-    bool android = same(config.system, "android");
-    if (android && number > 2100000000) die("%s has no Android versionCode: %lld", version, number);
-    Words *commits = make<Words>(), *defines = make<Words>(), *catalog = make<Words>();
+    set_word("identity_number", fmt("%lld", number));
+    set_word("identity_version", version);
+    if (same(config.system, "android") && number > 2100000000)
+        die("%s has no Android versionCode: %lld", version, number);
+    Words* commits = make<Words>();
     if (*commit) commits->push(commit);
-    variables.at("update_commit") = commits;
-    defines->push(fmt("ZAP_UPDATE_REPOSITORY=\"%s\"", repository));
-    defines->push(fmt("ZAP_UPDATE_PUBLIC_KEY=\"%s\"", key));
-    /* Linux: whether the release channels carry the Linux packages (ZAP_LINUX_RELEASES) */
-    if (same(config.system, "linux"))
-        defines->push(fmt("ZAP_LINUX_UPDATES_PUBLISHED=%d",
-                          same(env_or("ZAP_LINUX_RELEASES", (char*)""), "true")));
-    /* Only an APK signed with the release key whose certificate this names updates itself. */
-    if (android)
-        defines->push(fmt("ZAP_UPDATE_ANDROID_CERTIFICATE=\"%s\"",
-                          env_or("ZAP_UPDATE_ANDROID_CERTIFICATE", (char*)"")));
-    variables.at("update_defines") = defines;
-    const char* names[] = {"REPOSITORY", "PUBLIC_KEY", "NEXT_PUBLIC_KEY"};
-    const char* rules[] = {"catalog_repository", "catalog_public_key", "catalog_next_public_key"};
-    for (int i = 0; i < 3; ++i)
-        catalog->push(fmt("ZAP_PLUGIN_CATALOG_%s=\"%s\"", names[i],
-                          env_or(fmt("ZAP_PLUGIN_CATALOG_%s", names[i]), first(rules[i]))));
-    variables.at("catalog_defines") = catalog;
+    variables.at("identity_commit") = commits;
 }
 
 /* configure IN OUT: IN with each @name@ replaced by the variable's words. */
@@ -3245,7 +3307,7 @@ static void configure_file(const char* in, const char* out) {
 /* test TARGET|- [ENTRY symbol] [TIMEOUT s] [LABELS label...] [LOCK name] [ENV NAME=value...] [SKIP status]
    [DISABLED NAME] [PASS pattern] [CLIENT] [DEPENDS target...] CASE name [argument...] [CASE ...]...: test
    cases that run TARGET's image with each case's arguments; with -, a case's words are its whole command.
-   ENTRY names the member of a bundle the cases run (ZAP_TEST_ENTRY). ENV NAME= unsets NAME. DISABLED:
+   ENTRY names the member of a bundle the cases run (PROJECT_TEST_ENTRY). ENV NAME= unsets NAME. DISABLED:
    run only when the variable NAME is set (and not 0). PASS: the case passes when its output matches the
    glob pattern, whatever its status. CLIENT cases run after the default targets (the client). */
 static void define_test(const Words& words) {
@@ -3266,7 +3328,7 @@ static void define_test(const Words& words) {
             bool known = false;
             for (char* e : bundle->entries) known = known || same(e, words.v[i + 1]);
             if (!known) bundle->entries.push(words.v[i + 1]);
-            proto.env.push(fmt("ZAP_TEST_ENTRY=%s", words.v[++i]));
+            proto.env.push(fmt("%s_TEST_ENTRY=%s", project_case(true), words.v[++i]));
         } else if (same(w, "TIMEOUT") && i + 1 < words.n) proto.timeout = (int)parse_number(&words.v[++i]);
         else if (same(w, "SKIP") && i + 1 < words.n) proto.skip = (int)parse_number(&words.v[++i]);
         else if (same(w, "LOCK") && i + 1 < words.n) proto.lock = words.v[++i];
@@ -3282,7 +3344,7 @@ static void define_test(const Words& words) {
 }
 
 /* The format of the rules this tool reads: rules that need a newer tool say so (format N) */
-static const int kRulesFormat = 1;
+static const int kRulesFormat = 2;
 static void define_precompiled(const Words& words) {
     Parts p = split(words);
     Precompiled* c = make<Precompiled>();
@@ -3329,6 +3391,13 @@ static void evaluate() {
             if (word[0] == 'a') v->add(*variable(words.v[0]));
             for (int j = 1; j < words.n; ++j) v->push(words.v[j]);
             variables.at(words.v[0]) = v;
+        } else if (same(word, "environment")) { /* environment NAME VARIABLE [WORD...] */
+            Words* v = make<Words>();
+            if (char* value = env(words.v[1])) v->push(value);
+            else
+                for (int j = 2; j < words.n; ++j) v->push(words.v[j]);
+            variables.at(words.v[0]) = v;
+        } else if (same(word, "project")) { /* read first (read_project) */
         } else if (same(word, "flags")) contract_flags.add(words);
         else if (same(word, "includes")) contract_includes.add(words);
         else if (same(word, "link")) contract_link.add(words);
@@ -3336,10 +3405,10 @@ static void evaluate() {
         else if (same(word, "library")) define_target(LIBRARY, words);
         else if (same(word, "objects")) define_target(OBJECTS, words);
         else if (same(word, "program")) define_target(PROGRAM, words);
-        else if (same(word, "bundle")) { /* a test program that runs the member ZAP_TEST_ENTRY names */
+        else if (same(word, "bundle")) { /* a test program that runs the member PROJECT_TEST_ENTRY names */
             Target* t = define_target(PROGRAM, words);
             t->traits |= TEST;
-            t->entry = (char*)"zap_test_bundle_entry";
+            t->entry = fmt("%s_test_bundle_entry", project_case(false));
             t->bundle = 1;
         } else if (same(word,
                         "twin")) { /* twin LIBRARY SOURCE...: more sources of the library's test twin */
@@ -3355,7 +3424,7 @@ static void evaluate() {
         else if (same(word, "copy")) define_copy(words);
         else if (same(word, "stubs")) define_stubs(words);
         else if (same(word, "configure")) configure_file(words.v[0], words.v[1]);
-        else if (same(word, "identity")) identity();
+        else if (same(word, "identity")) identity(words);
         else if (same(word, "revision")) revision();
         else if (same(word, "precompile")) define_precompiled(words);
         else if (same(word, "format")) { /* format N: the rules need a tool of format N */
@@ -3380,8 +3449,8 @@ static void evaluate() {
             users.push(words.v[0]);
             users.add(p.part[kTargets]);
             add_words(&args, "=application_state_sources", config.source, nullptr);
-            uint64_t key = files_key(fmt("%s/src/app", config.source),
-                                     (uint64_t)file_time(absolute("tools/build.cpp")));
+            uint64_t key =
+                files_key(fmt("%s/src/app", config.source), ZAP_BUILD_TOOL_KEY ^ ZAP_BUILD_TOOL_SOURCE);
             plan_pch(users, words.v[1], cached_run("pch", key, args), exact, minimum);
         } else die("%s:%d: unknown statement %s", st->file, st->line, word);
     }
@@ -3435,7 +3504,7 @@ static char* normalize(const char* path) {
     if (n > 1 && r[n - 1] == '/') r[n - 1] = 0;
     return r;
 }
-/* An option of AGENTS.md's table in either spelling (-TestNames or --test-names): name is the word in
+/* An option (run's) in either spelling (-TestNames or --test-names): name is the word in
    lowercase without its dashes. */
 static bool is_option(const char* arg, const char* name) {
     if (*arg != '-') return false;
@@ -3511,25 +3580,33 @@ static void plan_tests(Words* requested) {
         env.add(t->env);
         env.push((char*)"PYTHONDONTWRITEBYTECODE=1");
         char* profile = nullptr;
-        if (elf()) {
-            /* Private data, state and cache directories and no Secret Service, unless the case sets them */
-            profile = t->profile = fmt("%s/test-profile/%s", config.out, t->name);
-            const char* own[] = {
-                "XDG_DATA_HOME=", "XDG_STATE_HOME=", "XDG_CACHE_HOME=", "ZAP_SECRET_SERVICE="};
-            const char* value[] = {profile, fmt("%s/state", profile), fmt("%s/cache", profile), "off"};
-            for (int k = 0; k < 4; ++k) {
+        /* ${test_env} (NAME=value words): the project's variables of every case that does not set them */
+        Words* own = variables.get("test_env");
+        auto add_own = [&]() {
+            for (char* entry : own ? *own : Words{}) {
                 bool set = false;
-                for (char* v : t->env) set = set || starts(v, own[k]);
-                if (!set) env.push(fmt("%s%s", own[k], value[k]));
+                for (char* v : t->env) set = set || changes(v, entry);
+                if (!set) env.push(entry);
             }
+        };
+        if (elf()) {
+            /* Private data, state and cache directories, unless the case sets them */
+            profile = t->profile = fmt("%s/test-profile/%s", config.out, t->name);
+            const char* own_dirs[] = {"XDG_DATA_HOME=", "XDG_STATE_HOME=", "XDG_CACHE_HOME="};
+            const char* value[] = {profile, fmt("%s/state", profile), fmt("%s/cache", profile)};
+            for (int k = 0; k < 3; ++k) {
+                bool set = false;
+                for (char* v : t->env) set = set || starts(v, own_dirs[k]);
+                if (!set) env.push(fmt("%s%s", own_dirs[k], value[k]));
+            }
+            add_own();
         } else {
             profile = t->profile = fmt("%s/test-profile/%d", config.tree, index);
             bool local = false;
             for (char* v : t->env) local = local || starts(v, "LOCALAPPDATA=");
             add_words(&env, fmt("TEMP=%s", native(fmt("%s/Temp", profile))),
-                      fmt("TMP=%s", native(fmt("%s/Temp", profile))),
-                      fmt("ZAP_UI_PROBE_CAPTURE_DIR=%s", config.capture ? native(config.capture) : ""),
-                      nullptr);
+                      fmt("TMP=%s", native(fmt("%s/Temp", profile))), nullptr);
+            add_own();
             if (!local) env.push(fmt("LOCALAPPDATA=%s", native(fmt("%s/Local", profile))));
             make_dirs(fmt("%s/Temp", profile));
             make_dirs(fmt("%s/Local", profile));
@@ -3588,15 +3665,27 @@ static void plan_tests(Words* requested) {
         if (e->inputs.n) requested->push(e->outputs.v[0]->path);
     }
 }
-/* The LLVM bin directory: ZAP_LLVM_BIN, else the pin of tools/llvm_toolchain.json (--pin) in cache. The
-   pinned release, wherever it is unpacked (ROOT/TAG/bin: CI puts its bin directory in ZAP_LLVM_BIN),
-   gets the pinned fork's options of rules/build.txt. False when it has no driver. */
+/* The project's toolchain cache, into which its launchers fetch the pinned toolchain (TAG/bin): Windows
+   %LOCALAPPDATA%/PROJECT-toolchain; Linux PROJECT_TOOLCHAIN_CACHE, else
+   ${XDG_CACHE_HOME:-~/.cache}/project-toolchain (project: the name in lowercase). */
+static char* toolchain_cache() {
+#if defined(_WIN32)
+    return normalize(fmt("%s/%s-toolchain", env("LOCALAPPDATA"), config.project));
+#else
+    if (char* cache = project_env("TOOLCHAIN_CACHE")) return cache;
+    char* xdg = env("XDG_CACHE_HOME");
+    return fmt("%s/%s-toolchain", xdg && *xdg ? xdg : fmt("%s/.cache", env("HOME")), project_case(false));
+#endif
+}
+/* The LLVM bin directory: -LlvmBin, else PROJECT_LLVM_BIN, else the "tag" of the pin (--pin, a JSON file) in
+   cache (cache/TAG/bin). The pinned toolchain, wherever it is unpacked (ROOT/TAG/bin: CI may put its bin
+   directory in PROJECT_LLVM_BIN), gets the option fork (the rules' options of the pinned fork). False when it
+   has no driver. */
 static bool find_llvm(const char* cache, const char* driver) {
-    char *at,
-        *pin = read_file(config.pin ? config.pin : fmt("%s/tools/llvm_toolchain.json", config.source));
+    char *at, *pin = config.pin ? read_file(config.pin) : nullptr;
     char* tag = pin && (at = find(pin, "\"tag\"")) && (at = find_char(at + 5, '"')) ? at + 1 : nullptr;
     if (tag) tag[span_not(tag, "\"")] = 0;
-    if (!config.llvm && (at = env("ZAP_LLVM_BIN")) && *at)
+    if (!config.llvm && (at = project_env("LLVM_BIN")) && *at)
         config.llvm = at; /* -LlvmBin, else the variable */
     if (!config.llvm && tag) config.llvm = fmt("%s/%s/bin", cache, tag);
     if (!config.llvm || !file_time(fmt("%s/%s", config.llvm, driver))) return false;
@@ -3643,7 +3732,7 @@ static bool older(char* a, char* b) {
 /* The Android SDK: ANDROID_HOME, else C:/Android: its newest build-tools (${android_build_tools}),
    android-36's android.jar (${android_platform}), platform-tools after PATH; java and keytool from PATH. */
 static void enter_android_environment() {
-    char *sdk = normalize(env_or("ANDROID_HOME", (char*)"C:/Android")), *tools = nullptr;
+    char *home = env("ANDROID_HOME"), *sdk = normalize(home ? home : "C:/Android"), *tools = nullptr;
     for (char* name : list_dir(fmt("%s/build-tools", sdk))) /* by the version before any -suffix */
         if ((name[len(name) - 1] = 0,
              !tools || older(dup_n(tools, span_not(tools, "-")), dup_n(name, span_not(name, "-")))))
@@ -3694,8 +3783,7 @@ static bool enter_build_environment() {
         if ((name[len(name) - 1] = 0, file_time(fmt("%s/Include/%s/um/winsdkver.h", kits, name))) &&
             file_time(fmt("%s/Lib/%s/um/x64/kernel32.lib", kits, name)) && (!sdk || older(sdk, name)))
             sdk = name;
-    if (!msvc || !sdk || !find_llvm(fmt("%s/Zap-toolchain", env("LOCALAPPDATA")), "clang.exe"))
-        return false;
+    if (!msvc || !sdk || !find_llvm(toolchain_cache(), "clang.exe")) return false;
     config.msvc = normalize(msvc); /* ${msvc}: the toolset's directory (its ml64) */
     set_env("PATH", fmt("%s;%s\\bin\\%s\\x64;%s", native(config.llvm), kits, sdk, env("PATH")));
     set_env("INCLUDE", fmt("%s\\include;%s\\Include\\%s\\ucrt;%s\\Include\\%s\\um;%s\\Include\\%s\\shared;"
@@ -3707,47 +3795,18 @@ static bool enter_build_environment() {
     return true;
 }
 #else
-/* The toolchain cache: ZAP_TOOLCHAIN_CACHE, else ${XDG_CACHE_HOME:-~/.cache}/zap-toolchain
-   (tools/build.sh fetches the pinned toolchain into it). */
-static char* toolchain_cache() {
-    if (char* cache = env("ZAP_TOOLCHAIN_CACHE")) return cache;
-    char* xdg = env("XDG_CACHE_HOME");
-    return xdg && *xdg ? fmt("%s/zap-toolchain", xdg) : fmt("%s/.cache/zap-toolchain", env("HOME"));
-}
 static bool rename_file(const char* from, const char* to) { return sys_rename(from, to) >= 0; }
 #endif
-#if !defined(ZAP_BUILD_TOOL_KEY)
-#define ZAP_BUILD_TOOL_KEY 0 /* the first compile: tools/build.cmd, tools/build.sh */
-#endif
-#if !defined(ZAP_BUILD_TOOL_SOURCE)
-#define ZAP_BUILD_TOOL_SOURCE 0 /* a tool not built by Zap's rules (${tool_source}) */
-#endif
-/* The options of the tool's compile on Linux. A Windows tool also compiles a Linux tool with them, for the
-   cases of a Linux -Test (run_cases_in_wsl). */
-static const char linux_tool_options[] =
-    "-Oz -std=c++23 -nostdinc -ffreestanding -fms-extensions -fno-exceptions -fno-rtti "
-    "-fno-stack-protector -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -fuse-ld=lld "
-    "-nostdlib -static";
-/* The build-tool directory of the toolchain cache, for every checkout (%LOCALAPPDATA%/Zap-toolchain,
-   ~/.cache/zap-toolchain) */
-static char* tool_cache() {
-#if defined(_WIN32)
-    return normalize(fmt("%s/Zap-toolchain/build-tool", env("LOCALAPPDATA")));
-#else
-    return fmt("%s/build-tool", toolchain_cache());
-#endif
-}
-/* The headers of the tool: the include directory beside --tool's source, else the checkout's */
+/* The headers of the tool: the include directory beside --tool's source */
 static char* tool_include() {
-    return config.tool ? fmt("%.*s/include", (int)(find_last(config.tool, '/') - config.tool), config.tool)
-                       : fmt("%s/include", config.source);
+    return fmt("%.*s/include", (int)(find_last(config.tool, '/') - config.tool), config.tool);
 }
-/* tools/build.cpp (--tool) and the headers it includes, in include order. Their text goes into key, and
-   without carriage returns into source (a checkout with CRLF line ends has the same source). */
+/* --tool's source and the headers it includes, in include order. Their text goes into key, and without
+   carriage returns into source (a checkout with CRLF line ends has the same source). */
 static Words tool_files(uint64_t* key, uint64_t* source) {
     Words files = {};
     Map<bool> seen = {};
-    files.push(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source));
+    files.push(config.tool);
     *source = 1469598103934665603ull;
     for (int i = 0; i < files.n; ++i) {
         size_t n = 0;
@@ -3766,10 +3825,10 @@ static Words tool_files(uint64_t* key, uint64_t* source) {
     }
     return files;
 }
-/* tools/build.cpp (--tool) and the headers it includes, compiled with these options by this clang, cached
-   by their hash in tool_cache() as KEY followed by suffix. Returns that path, or nullptr when KEY is this
-   tool's, or when this is a toolchain's zap-build (Zap's rules: ZAP_BUILD_TOOL_SOURCE) of the same
-   source. */
+/* --tool's source and the headers it includes, compiled with these options by this clang, cached by their
+   hash in the toolchain cache's build-tool directory as KEY followed by suffix. Returns that path, or nullptr
+   when KEY is this tool's, or when this is a toolchain's zap-build (Zap's rules: ZAP_BUILD_TOOL_SOURCE) of the
+   same source. */
 static char* compile_tool(const char* options, const char* suffix) {
     Words flags = {};
     for (const char* p = options; *p; p += *p == ' ') {
@@ -3781,7 +3840,7 @@ static char* compile_tool(const char* options, const char* suffix) {
     for (char* flag : flags) key = hash(flag, key);
     Words files = tool_files(&key, &source), args = {};
     if (key == ZAP_BUILD_TOOL_KEY || source == ZAP_BUILD_TOOL_SOURCE) return nullptr;
-    char *cache = tool_cache(), *cached = fmt("%s/%llx%s", cache, key, suffix);
+    char *cache = fmt("%s/build-tool", toolchain_cache()), *cached = fmt("%s/%llx%s", cache, key, suffix);
     char* fresh = fmt("%s.%u.tmp", cached, (unsigned)now_ms());
     make_dirs(fmt("%s/out", config.tree)); /* run_to_end's output */
     if (!file_time(cached)) {
@@ -3824,14 +3883,12 @@ static int run_attached(Words& args) {
     return status;
 }
 #endif
-/* The tool of this checkout (compile_tool). Another tool puts it in the tree as the launcher (and as
-   launcher[.exe] in the cache, which tools/build.cmd and tools/build.sh run in a new build directory) and
-   runs it in its place. The launchers have their own name: a tool from before they handed over first
-   (build[.exe]) never starts again. Returns its exit status, or -1 when this tool is the one. */
+/* The tool of --tool's source (compile_tool). Another tool puts it in the tree as the launcher and runs it in
+   its place. Returns its exit status, or -1 when this tool is the one. */
 static int run_checkout_tool(Words& given) {
-    /* A checkout without the tool's source runs this one: a toolchain's prebuilt zap-build (its rules'
-       format statement checks that it reads them) */
-    if (!file_time(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source))) return -1;
+    /* Without --tool this tool runs (a toolchain's zap-build: its rules' format statement checks that it
+       reads them) */
+    if (!config.tool) return -1;
 #if defined(_WIN32)
     /* The host's lld-link spelling, whatever the --system (gnu_toolchain() answers for Windows images) */
     const char* exe = ".exe";
@@ -3844,12 +3901,15 @@ static int run_checkout_tool(Words& given) {
         exe);
 #else
     const char* exe = "";
-    char* cached = compile_tool(linux_tool_options, exe);
+    char* cached =
+        compile_tool("-Oz -std=c++23 -nostdinc -ffreestanding -fms-extensions -fno-exceptions -fno-rtti "
+                     "-fno-stack-protector -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra "
+                     "-fuse-ld=lld -nostdlib -static",
+                     exe);
 #endif
-    char *cache = tool_cache(), *tool = fmt("%s/launcher%s", config.tree, exe);
+    char* tool = fmt("%s/launcher%s", config.tree, exe);
 #if defined(_WIN32)
     remove_file(fmt("%s/launcher.old.exe", config.tree));
-    remove_file(fmt("%s/launcher.old.exe", cache));
 #endif
     if (!cached) return -1;
     Words args = {};
@@ -3857,23 +3917,20 @@ static int run_checkout_tool(Words& given) {
     args.add(given);
 #if defined(_WIN32)
     /* A running image cannot be written but can be renamed: the next run deletes it. A launcher that holds
-       these bytes stays, as other builds may run it. The tree's copy runs; the cache's spares a compile. */
+       these bytes stays, as another build may run it. */
     static Buf image;
     size_t n;
     if (!read_file(cached, &n, &image)) die("cannot read %s", cached);
-    for (char* to : {tool, fmt("%s/launcher.exe", cache)}) {
-        if (holds(to, image.s, n)) continue;
-        rename_file(to, fmt("%.*s.old.exe", (int)len(to) - 4, to));
-        if (!write_bytes(to, image.s, n) && to == tool) die("cannot write %s", tool);
+    if (!holds(tool, image.s, n)) {
+        rename_file(tool, fmt("%s/launcher.old.exe", config.tree));
+        if (!write_bytes(tool, image.s, n)) die("cannot write %s", tool);
     }
     return run_attached(args);
 #else
     /* A copy renamed over the image: a running one keeps its own. The tree's tool runs in this process. */
-    for (char* to : {tool, fmt("%s/launcher", cache)}) {
-        char* copy = fmt("%s.%u.tmp", to, (unsigned)now_ms());
-        if (!copy_file(cached, copy) || sys_chmod(copy, 0755) < 0 || !rename_file(copy, to))
-            die("cannot write %s", to);
-    }
+    char* copy = fmt("%s.%u.tmp", tool, (unsigned)now_ms());
+    if (!copy_file(cached, copy) || sys_chmod(copy, 0755) < 0 || !rename_file(copy, tool))
+        die("cannot write %s", tool);
     args.push(nullptr);
     sys_execve(tool, args.v, environment);
     die("cannot start %s", tool);
@@ -3906,12 +3963,20 @@ static char* for_wsl(const char* s, bool names) {
     }
     return b.s ? b.s : dup("");
 }
-/* The cases of a Linux -Test, after the build: one wsl.exe (the distribution ZAP_WSL_DISTRO, else the
-   default one) runs this tool compiled for Linux with --run-cases TREE/cases.txt. Each case of that file
-   has its name, timeout, SKIP status and lock, then its directory, profile, PASS pattern, environment and
-   command; python is ${python} and the paths are for_wsl's. Returns the exit status of the run. */
+/* The cases of a Linux -Test, after the build: one wsl.exe (the distribution PROJECT_WSL_DISTRO, else the
+   default one) runs this tool's Linux build (zap-build-linux beside this image: a Zap toolchain ships both)
+   with --run-cases TREE/cases.txt. That file names the project, the pin, the source and the build directory;
+   each case has its name, timeout, SKIP status and lock, then its directory, profile, PASS pattern,
+   environment and command; python is ${python} and the paths are for_wsl's. Returns the exit status of the
+   run. */
 static int run_cases_in_wsl(Vec<Edge*>& cases) {
+    const unsigned char* p = parameters(); /* ImagePathName, at +0x60: its length, then (+0x68) its buffer */
+    char* runner = normalize(narrow(*(const wchar_t* const*)(p + 0x68), *(const USHORT*)(p + 0x60)));
+    runner = fmt("%.*s/zap-build-linux", (int)(find_last(runner, '/') - runner), runner);
+    if (!file_time(runner)) die("no %s: a Linux -Test runs its cases with a Zap toolchain's zap-build", runner);
     Buf b = {};
+    put_format(&b, "project %s\n", config.project);
+    if (config.pin) put_format(&b, "pin %s\n", for_wsl(config.pin, false));
     put_format(&b, "source %s\nout %s\nlong_tests ", for_wsl(config.source, false),
                for_wsl(config.out, false));
     for (char* name : *variable("long_tests")) put_format(&b, "%s,", name);
@@ -3926,12 +3991,11 @@ static int run_cases_in_wsl(Vec<Edge*>& cases) {
             put_format(&b, "\narg %s", same(a, python) ? "${python}" : for_wsl(a, true));
     }
     b.put('\n');
-    char *file = fmt("%s/cases.txt", config.tree),
-         *runner = compile_tool(fmt("%s --target=x86_64-unknown-linux-gnu", linux_tool_options), "-linux");
+    char* file = fmt("%s/cases.txt", config.tree);
     write_file(file, b.s, b.n);
     Words args = {};
     args.push((char*)"wsl.exe");
-    if (char* distro = env("ZAP_WSL_DISTRO"); distro && *distro)
+    if (char* distro = project_env("WSL_DISTRO"); distro && *distro)
         add_words(&args, "-d", distro, nullptr);
     add_words(&args, "--exec", for_wsl(runner, false), "--run-cases", for_wsl(file, false), nullptr);
     if (config.keep) args.push((char*)"-KeepIntermediates");
@@ -3951,19 +4015,14 @@ static void copy_tree(const char* from, const char* to) {
     }
 }
 /* --run-cases FILE: the cases of a Linux -Test that a Windows tool built (run_cases_in_wsl), here in WSL,
-   in this tool's tree ${XDG_CACHE_HOME:-~/.cache}/refapp-tests/HASH (HASH that of FILE's path; the tree
+   in this tool's tree ${XDG_CACHE_HOME:-~/.cache}/project-tests/HASH (HASH that of FILE's path; the tree
    keeps the run times that order the next run). ${out} is a copy of the build directory in the tree, made
    again each run and kept after it only with -KeepIntermediates (with its test profiles): on WSL's own file
-   system the cases can make FIFOs (tls_smoke). The copy takes 0.5 s; the cases take as long as from the
-   Windows drive (6.7 s). ${llvm} is the pinned LLVM of the toolchain cache, ${python} python3. */
+   system the cases can make FIFOs. The copy takes 0.5 s; the cases take as long as from the Windows drive.
+   ${llvm} is the pinned LLVM of the toolchain cache, ${python} python3. */
 static int run_cases(const char* file) {
     char* text = read_file(file);
     if (!text) die("cannot read %s", file);
-    char* xdg = env("XDG_CACHE_HOME");
-    config.tree =
-        fmt("%s/refapp-tests/%llx", xdg && *xdg ? xdg : fmt("%s/.cache", env("HOME")), hash(file));
-    config.out = fmt("%s/out", config.tree);
-    set_word("out", config.out);
     set_word("python", "python3");
     Test* t = nullptr;
     Edge* e = nullptr;
@@ -3975,7 +4034,16 @@ static int run_cases(const char* file) {
         Buf b = {};
         substitute(&b, value, value + len(value));
         char* v = b.s ? b.s : dup("");
-        if (same(line, "source")) {
+        if (same(line, "project")) {
+            config.project = v;
+            char* xdg = env("XDG_CACHE_HOME");
+            config.tree = fmt("%s/%s-tests/%llx", xdg && *xdg ? xdg : fmt("%s/.cache", env("HOME")),
+                              project_case(false), hash(file));
+            config.out = fmt("%s/out", config.tree);
+            set_word("out", config.out);
+        } else if (same(line, "pin")) config.pin = v;
+        else if (!config.tree) die("damaged %s", file);
+        else if (same(line, "source")) {
             config.source = v;
             if (!find_llvm(toolchain_cache(), "clang++"))
                 say("build: no LLVM in %s: the cases that compile fail\n", toolchain_cache());
@@ -4019,15 +4087,15 @@ static int run(Words& argv) {
     started = now_ms();
     Words requested = {};
     char* checkout = nullptr;
+    config.project = (char*)"Zap";
 #if defined(_WIN32)
     config.system = (char*)"windows";
 #else
     config.system = (char*)"linux";
 #endif
-    /* --checkout DIR first runs the checkout's own tool (run_checkout_tool), before the options are read: a
-       launcher of any age hands the run to the tool that knows them. -Android and -System pick the tree;
-       --out the build directory, --tool and --pin the tool's source and the toolchain pin of another layout
-       than the reference app's (Zap: utils/zap/build). */
+    /* --checkout DIR first runs --tool's tool (run_checkout_tool), before the options are read: a launcher
+       of any age hands the run to the tool that knows them. -Android and -System pick the tree; --out the
+       build directory, --rules the rules (their project), --pin the toolchain pin. */
     for (int i = 0; i < argv.n; ++i) {
         char* v = i + 1 < argv.n ? argv.v[i + 1] : nullptr;
         if (is_option(argv.v[i], "format")) { /* the newest rules format it reads (a toolchain's zap-build) */
@@ -4042,16 +4110,22 @@ static int run(Words& argv) {
         else if (v && is_option(argv.v[i], "out")) config.out = normalize(v);
         else if (v && is_option(argv.v[i], "tool")) config.tool = normalize(v);
         else if (v && is_option(argv.v[i], "pin")) config.pin = normalize(v);
+        else if (v && is_option(argv.v[i], "rules")) config.rules = normalize(v);
         else if (v && (is_option(argv.v[i], "llvm") || is_option(argv.v[i], "llvmbin")))
             config.llvm = normalize(v);
     }
+    if (checkout) {
+        if (!config.rules) config.rules = fmt("%s/rules", checkout);
+        read_project();
+    }
 #if defined(_WIN32)
-    /* tools/build.cmd: the checkout's tool and environment, the tree in ../the reference app-build/Release (Android:
-       ../the reference app-build/Android, Linux: ../the reference app-build/Linux). 100 asks build.cmd for the toolchain. */
+    /* A launcher's run: the environment, the tree in ../PROJECT-build/Release beside the checkout (Android:
+       Android, Linux: Linux). 100 asks the launcher for the toolchain. */
     if (checkout) {
         config.source = checkout;
         if (!config.out)
-            config.out = fmt("%.*s/the reference app-build/%s", (int)(find_last(checkout, '/') - checkout), checkout,
+            config.out = fmt("%.*s/%s-build/%s", (int)(find_last(checkout, '/') - checkout), checkout,
+                             config.project,
                              same(config.system, "android") ? "Android"
                              : same(config.system, "linux") ? "Linux"
                                                             : "Release");
@@ -4060,12 +4134,14 @@ static int run(Words& argv) {
         if (int status = run_checkout_tool(argv); status >= 0) return status;
     }
 #else
-    /* tools/build.sh: the checkout's tool and toolchain, the client in ZAP_LINUX_BUILD (~/mc-build) and
-       the tree in it. 100 asks build.sh to fetch the toolchain. */
+    /* A launcher's run: the toolchain, the client in PROJECT_LINUX_BUILD (else ~/project-build) and the tree
+       in it. 100 asks the launcher to fetch the toolchain. */
     if (checkout) {
         config.source = checkout;
-        char* build = env("ZAP_LINUX_BUILD");
-        if (!config.out) config.out = build && *build ? normalize(build) : fmt("%s/mc-build", env("HOME"));
+        char* build = project_env("LINUX_BUILD");
+        if (!config.out)
+            config.out =
+                build && *build ? normalize(build) : fmt("%s/%s-build", env("HOME"), project_case(false));
         config.tree = fmt("%s/tree", config.out);
         if (!find_llvm(toolchain_cache(), "clang++")) return 100;
         if (int status = run_checkout_tool(argv); status >= 0) return status;
@@ -4105,7 +4181,7 @@ static int run(Words& argv) {
         else if (is_option(a, "noupdater")) config.options.push((char*)"no_updater");
         else if (is_option(a, "perfprobe")) config.options.push((char*)"perf_probe");
         else if (is_option(a, "startupprobe")) config.options.push((char*)"startup_probe");
-        else if (a[0] == '-') die("unknown option %s (AGENTS.md lists them)", a);
+        else if (a[0] == '-') die("unknown option %s", a);
         else requested.push(a);
     }
     if (!config.test && (config.test_names.n || config.exclude_names.n || config.shard ||
@@ -4124,10 +4200,11 @@ static int run(Words& argv) {
         return run_cases(config.cases);
 #endif
     }
-    /* --checkout DIR: the lock of the build directory (Windows: a session mutex named by its path) */
+    /* --checkout DIR: the lock of the build directory (Windows: a session mutex PROJECTBuild-HASH, HASH that of
+       its path) */
 #if defined(_WIN32)
     if (checkout)
-        hold_mutex(fmt("the reference appBuild-%llx", hash(lowercase(native(config.out)))),
+        hold_mutex(fmt("%sBuild-%llx", config.project, hash(lowercase(native(config.out)))),
                    "waiting for another build of this directory");
 #else
     if (checkout) {
@@ -4138,6 +4215,7 @@ static int run(Words& argv) {
     if (!config.source || !config.tree || !config.out || !config.llvm)
         die("needs --source, --tree, --out and --llvm");
     if (!config.rules) config.rules = fmt("%s/rules", config.source);
+    if (!checkout) read_project();
     if (config.keep) config.options.push((char*)"keep");
     if (config.test) config.options.push((char*)"testing");
 #if defined(_WIN32)
@@ -4159,6 +4237,8 @@ static int run(Words& argv) {
     set_word("llvm", config.llvm);
     set_word("generated", fmt("%s/generated", config.tree));
     if (config.msvc) set_word("msvc", config.msvc);
+    /* ${probe_capture_directory}: -ProbeCaptureDirectory's, native, else empty (for ${test_env}) */
+    set_word("probe_capture_directory", config.capture ? native(config.capture) : "");
     if (config.tool) { /* Zap's rules build the toolchain's zap-build with its source's hash (compile_tool) */
         uint64_t key = 0, source;
         tool_files(&key, &source);
@@ -4286,10 +4366,12 @@ static int run(Words& argv) {
     }
     phase("save");
 #if defined(_WIN32)
-    /* Windows Error Reporting's dumps of crashed test programs go; those of App.exe stay. */
+    /* Windows Error Reporting's dumps of crashed test programs (PROJECT?*.exe) go; those of PROJECT.exe (the
+       client) stay. */
     char* dumps = fmt("%s/CrashDumps", env("LOCALAPPDATA"));
+    char* crashed = config.test ? fmt("%s?*.exe.*.dmp", config.project) : nullptr;
     for (char* name : config.test ? list_dir(dumps) : Words{})
-        if (glob_match("the reference app?*.exe.*.dmp", name)) remove_file(fmt("%s/%s", dumps, name));
+        if (glob_match(crashed, name)) remove_file(fmt("%s/%s", dumps, name));
 #endif
     if (cases.n) return ran < 0 || wsl;
     if (config.test) return test_summary(ran);

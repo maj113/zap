@@ -1,7 +1,7 @@
 #pragma once
 
 // kernel32: memory, files, synchronization, threads, modules, time and strings, declared as the SDK declares them; see
-// refapp/sys/sdk.hpp.
+// zap/sys/sdk.hpp.
 
 #if !defined(_WIN32)
 // Linux keeps the part of this vocabulary that portable code uses in its own header.

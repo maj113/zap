@@ -1,6 +1,6 @@
 #pragma once
 
-// The string intrinsic memory.hpp uses, declared as the SDK declares it; see refapp/sys/sdk.hpp. Kept apart from
+// The string intrinsic memory.hpp uses, declared as the SDK declares it; see zap/sys/sdk.hpp. Kept apart from
 // intrin.hpp so the units that include memory.hpp (nearly all) do not parse the interlocked, bit-scan and
 // processor-register declarations they never call.
 

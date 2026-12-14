@@ -12,7 +12,7 @@
 #include "zap/sys/intrin.hpp"
 
 #if !defined(_M_X64)
-#error the reference app's TEB/PEB accessors require native Windows x64.
+#error The TEB/PEB accessors require native Windows x64.
 #endif
 
 namespace zap {

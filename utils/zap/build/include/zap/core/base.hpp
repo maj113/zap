@@ -1,14 +1,12 @@
 #pragma once
 
-// Win32 is not part of the base: headers name its types through
-// refapp/core/win32_types.hpp, and code that calls it includes the
-// declarations it needs (refapp/sys). The build contract defines
-// WIN32_LEAN_AND_MEAN and NOMINMAX for the units compiled against the SDK's own
-// headers (ZAP_SDK_INCLUDES, rules/build.txt), so <Windows.h>
-// stays lean there.
+// The build tool's freestanding base. Win32 is not part of it: headers name its types through
+// zap/core/win32_types.hpp, and code that calls it includes the declarations it needs (zap/sys). A unit compiled
+// against the SDK's own headers (ZAP_SDK_INCLUDES) defines WIN32_LEAN_AND_MEAN and NOMINMAX, so <Windows.h> stays
+// lean there.
 
-// For the code that runs before the processor check (refapp/app/shell/processor_check.hpp) returns: it runs on a
-// processor without AVX, so the compiler uses only the instructions of the first x86-64 there.
+// For code that must run on any x86-64 processor (the entry): the compiler uses only the instructions of the first
+// x86-64 there.
 #if defined(__x86_64__)
 #define ZAP_ANY_PROCESSOR __attribute__((__target__("arch=x86-64")))
 #else
@@ -26,7 +24,7 @@ using i32 = int;
 using i64 = long long;
 using usize = unsigned long long;
 
-static_assert(sizeof(void*) == 8, "the reference app currently ships as x64 only.");
+static_assert(sizeof(void*) == 8, "The build tool is x64 only.");
 static_assert(sizeof(u64) == 8);
 static_assert(sizeof(i16) == 2);
 
