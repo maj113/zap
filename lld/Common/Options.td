@@ -123,8 +123,8 @@ defm call_graph_ordering_file:
 
 def call_graph_profile_sort: JJ<"call-graph-profile-sort=">,
   HelpText<"Reorder input sections with call graph profile using the specified algorithm (default: cdsort)">,
-  MetaVarName<"[none,hfsort,cdsort]">,
-  Values<"none,hfsort,cdsort">, Visibility<ELF_COFF_MACHO>;
+  MetaVarName<"[none,cdsort]">,
+  Values<"none,cdsort">, Visibility<ELF_COFF_MACHO>;
 def : FF<"no-call-graph-profile-sort">, Alias<call_graph_profile_sort>, AliasArgs<["none"]>, Visibility<ELF_COFF_MACHO>,
   Flags<[HelpHidden]>;
 
@@ -635,24 +635,6 @@ def: F<"plugin-opt=save-temps">, Alias<save_temps>, HelpText<"Alias for --save-t
 // clang -flto passes its LTO options to ld.lld as -plugin-opt=.
 def plugin_opt_eq_minus: J<"plugin-opt=-">,
   HelpText<"Specify an LLVM option for compatibility with LLVMgold.so">;
-
-// Options listed below are silently ignored for now for compatibility.
-def: Flag<["-"], "d">;
-def: Flag<["-"], "g">;
-def: F<"long-plt">;
-def: FF<"no-add-needed">;
-def: F<"no-copy-dt-needed-entries">;
-def: F<"no-ctors-in-init-array">;
-def: F<"no-keep-memory">;
-def: Separate<["--", "-"], "rpath-link">;
-def: J<"rpath-link=">;
-def: F<"secure-plt">;
-def: F<"sort-common">;
-def: F<"stats">;
-def: F<"warn-execstack">;
-def: F<"warn-once">;
-def: F<"warn-shared-textrel">;
-def: JoinedOrSeparate<["-"], "G">;
 
 // Hidden option, used by clang's -fsanitize=memtag-* option to emit an ELF note
 // to designate what kinds of memory (stack/heap) should be protected using

@@ -1900,13 +1900,13 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     parseSwaprun(arg->getValue());
   config->terminalServerAware =
       !config->dll && args.hasFlag(OPT_tsaware, OPT_no_tsaware, true);
-  if (auto *arg = args.getLastArg(OPT_call_graph_profile_sort)) {
-    StringRef s = arg->getValue();
-    if (s == "none")
-      config->callGraphProfileSort = false;
-    else if (s != "hfsort")
-      Err(ctx) << "--call-graph-profile-sort: unsupported value: " << s;
-  }
+  // On by default, as for ld.lld and ld64.lld.
+  StringRef callGraphSort =
+      args.getLastArgValue(OPT_call_graph_profile_sort, "cdsort");
+  if (callGraphSort != "cdsort" && callGraphSort != "none")
+    Err(ctx) << "--call-graph-profile-sort: unsupported value: "
+             << callGraphSort;
+  config->callGraphProfileSort = callGraphSort == "cdsort";
 
   if (args.hasFlag(OPT_prefetch_inputs, OPT_no_prefetch_inputs, false))
     config->prefetchInputs = true;
