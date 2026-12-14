@@ -1998,9 +1998,6 @@ bool IndVarSimplify::run(Loop *L) {
 
   // Create a rewriter object which we'll use to transform the code with.
   SCEVExpander Rewriter(*SE, "indvars");
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  Rewriter.setDebugType(DEBUG_TYPE);
-#endif
 
   // Eliminate redundant IV users.
   //

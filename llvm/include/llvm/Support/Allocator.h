@@ -96,9 +96,6 @@ public:
       : AllocTy(std::move(Old.getAllocator())), CurPtr(Old.CurPtr),
         EndSentinel(Old.EndSentinel), Slabs(std::move(Old.Slabs)),
         CustomSizedSlabs(std::move(Old.CustomSizedSlabs)) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    RedZoneSize = Old.RedZoneSize;
-#endif
     Old.CurPtr = nullptr;
     Old.EndSentinel = 0;
     Old.Slabs.clear();
@@ -116,9 +113,6 @@ public:
 
     CurPtr = RHS.CurPtr;
     EndSentinel = RHS.EndSentinel;
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    RedZoneSize = RHS.RedZoneSize;
-#endif
     Slabs = std::move(RHS.Slabs);
     CustomSizedSlabs = std::move(RHS.CustomSizedSlabs);
     AllocTy::operator=(std::move(RHS.getAllocator()));
@@ -158,11 +152,6 @@ public:
   // be dereferenced).
   LLVM_ATTRIBUTE_RETURNS_NONNULL void *Allocate(size_t Size, Align Alignment) {
     size_t SizeToAllocate = Size;
-#if LLVM_ADDRESS_SANITIZER_BUILD && LLVM_ENABLE_ABI_BREAKING_CHECKS
-    // Add trailing bytes as a "red zone" under ASan. RedZoneSize only exists
-    // when both conditions are true.
-    SizeToAllocate += RedZoneSize;
-#endif
     SizeToAllocate = alignToPowerOf2(SizeToAllocate, MinAlign);
 
     // CurPtr is already MinAlign-aligned, so only a stricter request realigns.
@@ -249,12 +238,6 @@ public:
     return TotalMemory;
   }
 
-  void setRedZoneSize([[maybe_unused]] size_t NewSize) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    RedZoneSize = NewSize;
-#endif
-  }
-
   void PrintStats() const {
     detail::printBumpPtrAllocatorStats(Slabs.size(), getTotalMemory());
   }
@@ -274,12 +257,6 @@ private:
 
   /// Custom-sized slabs allocated for too-large allocation requests.
   SmallVector<std::pair<void *, size_t>, 0> CustomSizedSlabs;
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  /// The number of bytes to put between allocations when running under a
-  /// sanitizer.
-  size_t RedZoneSize = 1;
-#endif
 
   static size_t computeSlabSize(unsigned SlabIdx) {
     // Scale the actual allocated slab size based on the number of slabs
@@ -349,11 +326,7 @@ template <typename T> class SpecificBumpPtrAllocator {
   BumpPtrAllocatorTy Allocator;
 
 public:
-  SpecificBumpPtrAllocator() {
-    // Because SpecificBumpPtrAllocator walks the memory to call destructors,
-    // it can't have red zones between allocations.
-    Allocator.setRedZoneSize(0);
-  }
+  SpecificBumpPtrAllocator() = default;
   SpecificBumpPtrAllocator(SpecificBumpPtrAllocator &&Old)
       : Allocator(std::move(Old.Allocator)) {}
   ~SpecificBumpPtrAllocator() { DestroyAll(); }

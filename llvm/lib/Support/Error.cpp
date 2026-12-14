@@ -145,19 +145,6 @@ std::error_code llvm::errorToErrorCode(Error Err) {
   return EC;
 }
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-void Error::fatalUncheckedError() const {
-  dbgs() << "Program aborted due to an unhandled Error:\n";
-  if (getPtr()) {
-    getPtr()->log(dbgs());
-    dbgs() << "\n";
-  }else
-    dbgs() << "Error value was Success. (Note: Success values must still be "
-              "checked prior to being destroyed).\n";
-  abort();
-}
-#endif
-
 StringError::StringError(std::error_code EC, const Twine &S)
     : Msg(new std::string(S.str())), ECValue(EC.value()),
       ECCategory(&EC.category()) {}

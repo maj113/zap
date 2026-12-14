@@ -81,11 +81,6 @@ template <class BlockT, class LoopT> class LoopBase {
   // the central block-to-loop map.
   LoopInfoBase<BlockT, LoopT> *LI = nullptr;
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  /// Indicator that this loop is no longer a valid loop.
-  bool IsInvalid = false;
-#endif
-
   LoopBase(const LoopBase<BlockT, LoopT> &) = delete;
   const LoopBase<BlockT, LoopT> &
   operator=(const LoopBase<BlockT, LoopT> &) = delete;
@@ -222,11 +217,7 @@ public:
   /// can only be called in a context where a return value of true indicates a
   /// programmer error.
   bool isInvalid() const {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    return IsInvalid;
-#else
     return false;
-#endif
   }
 
   /// True if terminator in the block can branch to another block that is
@@ -481,9 +472,6 @@ protected:
     for (auto *SubLoop : SubLoops)
       SubLoop->~LoopT();
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    IsInvalid = true;
-#endif
     clear();
   }
 

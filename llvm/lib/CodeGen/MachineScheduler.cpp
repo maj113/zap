@@ -79,10 +79,6 @@ static constexpr MISched::Direction PostRADirection = MISched::Unspecified;
 static constexpr bool MISchedDumpReservedCycles = false;
 #endif
 
-#ifndef NDEBUG
-static constexpr unsigned MISchedCutoff = ~0U;
-#endif
-
 /// Avoid quadratic complexity in unusually large basic blocks by limiting the
 /// size of the ready lists.
 static constexpr unsigned ReadyListLimit = 256;
@@ -753,17 +749,6 @@ void ScheduleDAGMI::moveInstruction(
     RegionBegin = MI;
 }
 
-bool ScheduleDAGMI::checkSchedLimit() {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS && !defined(NDEBUG)
-  if (NumInstrsScheduled == MISchedCutoff && MISchedCutoff != ~0U) {
-    CurrentTop = CurrentBottom;
-    return false;
-  }
-  ++NumInstrsScheduled;
-#endif
-  return true;
-}
-
 /// Per-region scheduling driver, called back from
 /// PostMachineScheduler::runOnMachineFunction. This is a simplified driver
 /// that does not consider liveness or register pressure. It is useful for
@@ -798,9 +783,6 @@ void ScheduleDAGMI::schedule() {
 
   bool IsTopNode = false;
   while (true) {
-    if (!checkSchedLimit())
-      break;
-
     LLVM_DEBUG(dbgs() << "** ScheduleDAGMI::schedule picking next node\n");
     SUnit *SU = SchedImpl->pickNode(IsTopNode);
     if (!SU) break;
@@ -1243,9 +1225,6 @@ void ScheduleDAGMILive::schedule() {
 
   bool IsTopNode = false;
   while (true) {
-    if (!checkSchedLimit())
-      break;
-
     LLVM_DEBUG(dbgs() << "** ScheduleDAGMILive::schedule picking next node\n");
     SUnit *SU = SchedImpl->pickNode(IsTopNode);
     if (!SU) break;
@@ -2022,12 +2001,6 @@ void SchedBoundary::reset() {
   ReservedCycles.clear();
   ReservedCyclesIndex.clear();
   ResourceGroupSubUnitMasks.clear();
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  // Track the maximum number of stall cycles that could arise either from the
-  // latency of a DAG edge or the number of cycles that a processor resource is
-  // reserved (SchedBoundary::ReservedCycles).
-  MaxObservedStall = 0;
-#endif
   // Reserve a zero-count for invalid CritResIdx.
   ExecutedResCounts.resize(1);
   assert(!ExecutedResCounts[0] && "nonzero count for bad resource");
@@ -2218,9 +2191,6 @@ bool SchedBoundary::checkHazard(SUnit *SU) {
       std::tie(NRCycle, InstanceIdx) =
           getNextResourceCycle(SC, ResIdx, ReleaseAtCycle);
       if (NRCycle > CurrCycle) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-        MaxObservedStall = std::max(ReleaseAtCycle, MaxObservedStall);
-#endif
         LLVM_DEBUG(dbgs().indent(2)
                    << "hazard:  " << *SU << " "
                    << SchedModel->getResourceName(ResIdx) << '['
@@ -2286,14 +2256,6 @@ getOtherResourceCount(unsigned &OtherCritIdx) {
 void SchedBoundary::releaseNode(SUnit *SU, unsigned ReadyCycle, bool InPQueue,
                                 unsigned Idx) {
   assert(SU->getInstr() && "Scheduled SUnit must have instr");
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  // ReadyCycle was been bumped up to the CurrCycle when this node was
-  // scheduled, but CurrCycle may have been eagerly advanced immediately after
-  // scheduling, so may now be greater than ReadyCycle.
-  if (ReadyCycle > CurrCycle)
-    MaxObservedStall = std::max(ReadyCycle - CurrCycle, MaxObservedStall);
-#endif
 
   if (ReadyCycle < MinReadyCycle)
     MinReadyCycle = ReadyCycle;

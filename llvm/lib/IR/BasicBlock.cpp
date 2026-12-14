@@ -912,23 +912,6 @@ void BasicBlock::reinsertInstInDbgRecords(
   ThisMarker->absorbDebugValues(Range, *DM, true);
 }
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-/// In asserts builds, this checks the numbering. In non-asserts builds, it
-/// is defined as a no-op inline function in BasicBlock.h.
-void BasicBlock::validateInstrOrdering() const {
-#ifndef NDEBUG
-  if (!isInstrOrderValid())
-    return;
-  const Instruction *Prev = nullptr;
-  for (const Instruction &I : *this) {
-    assert((!Prev || Prev->comesBefore(&I)) &&
-           "cached instruction ordering is incorrect");
-    Prev = &I;
-  }
-#endif
-}
-#endif
-
 void BasicBlock::setTrailingDbgRecords(DbgMarker *foo) {
   getContext().pImpl->setTrailingDbgRecords(this, foo);
 }

@@ -146,12 +146,7 @@ namespace detail {
 /// depend on the particular hash values. On platforms without ASLR, this is
 /// still likely non-deterministic per build.
 inline uint64_t get_execution_seed() {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  return static_cast<uint64_t>(
-      reinterpret_cast<uintptr_t>(&install_fatal_error_handler));
-#else
   return 0xff51afd7ed558ccdULL;
-#endif
 }
 
 /// Hash a contiguous byte buffer to a hash_code. The execution seed is XORed
