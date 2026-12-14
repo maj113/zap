@@ -77,7 +77,6 @@
 #include <cassert>
 #include <cstdint>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <utility>
 
@@ -3377,17 +3376,24 @@ struct BitPart {
 /// BitParts (Value has been analyzed and the analysis failed), we use an
 /// Optional type instead to provide the same functionality.
 ///
-/// Because we pass around references into \c BPS, we must use a container that
-/// does not invalidate internal references (std::map instead of DenseMap).
+/// Because we pass around references into \c BPS, the results live in an
+/// arena and the map holds pointers to them, which stay valid as it grows.
+namespace {
+struct BitPartMemo {
+  DenseMap<Value *, std::optional<BitPart> *> Map;
+  SpecificBumpPtrAllocator<std::optional<BitPart>> Storage;
+};
+} // namespace
+
 static const std::optional<BitPart> &
 collectBitParts(Value *V, bool MatchBSwaps, bool MatchBitReversals,
-                std::map<Value *, std::optional<BitPart>> &BPS, int Depth,
-                bool &FoundRoot) {
-  auto [I, Inserted] = BPS.try_emplace(V);
+                BitPartMemo &BPS, int Depth, bool &FoundRoot) {
+  auto [I, Inserted] = BPS.Map.try_emplace(V, nullptr);
   if (!Inserted)
-    return I->second;
+    return *I->second;
 
-  auto &Result = I->second;
+  auto &Result = *(I->second =
+                       new (BPS.Storage.Allocate()) std::optional<BitPart>());
   auto BitWidth = V->getType()->getScalarSizeInBits();
 
   // Can't do integer/elements > 128 bits.
@@ -3632,7 +3638,7 @@ bool llvm::recognizeBSwapOrBitReverseIdiom(
 
   // Try to find all the pieces corresponding to the bswap.
   bool FoundRoot = false;
-  std::map<Value *, std::optional<BitPart>> BPS;
+  BitPartMemo BPS;
   const auto &Res =
       collectBitParts(I, MatchBSwaps, MatchBitReversals, BPS, 0, FoundRoot);
   if (!Res)
