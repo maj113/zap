@@ -12,20 +12,13 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/RegisterUsageInfo.h"
-#include "CodeGenOptions.h"
-#include "llvm/ADT/SmallVector.h"
-#include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/ParallelMachineCodeGen.h"
-#include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/raw_ostream.h"
-#include "llvm/Target/TargetMachine.h"
 #include <cstdint>
 #include <vector>
 
@@ -36,22 +29,12 @@ INITIALIZE_PASS(PhysicalRegisterUsageInfoWrapperLegacy, "reg-usage-info",
 
 char PhysicalRegisterUsageInfoWrapperLegacy::ID = 0;
 
-void PhysicalRegisterUsageInfo::setTargetMachine(const TargetMachine &TM) {
-  // The collector sets it on every function, on several threads with
-  // parallel machine code generation (which sets it first).
-  if (this->TM != &TM)
-    this->TM = &TM;
-}
-
 bool PhysicalRegisterUsageInfo::doInitialization(Module &M) {
   RegMasks.reserve(M.size());
   return false;
 }
 
-bool PhysicalRegisterUsageInfo::doFinalization(Module &M) {
-  if (getCodeGenOptions(M).print_regusage)
-    print(errs());
-
+bool PhysicalRegisterUsageInfo::doFinalization(Module &) {
   RegMasks.shrink_and_clear();
   return false;
 }
@@ -73,36 +56,3 @@ PhysicalRegisterUsageInfo::getRegUsageInfo(const Function &FP) {
     return ArrayRef<uint32_t>(It->second);
   return ArrayRef<uint32_t>();
 }
-
-void PhysicalRegisterUsageInfo::print(raw_ostream &OS, const Module *M) const {
-  using FuncPtrRegMaskPair = decltype(RegMasks)::value_type;
-
-  // Create a vector of pointer to RegMasks entries
-  SmallVector<const FuncPtrRegMaskPair *, 64> FPRMPairVector(
-      llvm::make_pointer_range(RegMasks));
-
-  // sort the vector to print analysis in alphabatic order of function name.
-  llvm::sort(
-      FPRMPairVector,
-      [](const FuncPtrRegMaskPair *A, const FuncPtrRegMaskPair *B) -> bool {
-        return A->first->getName() < B->first->getName();
-      });
-
-  for (const FuncPtrRegMaskPair *FPRMPair : FPRMPairVector) {
-    if (FPRMPair->second.empty()) // A slot without a mask.
-      continue;
-    OS << FPRMPair->first->getName() << " "
-       << "Clobbered Registers: ";
-    const TargetRegisterInfo *TRI
-        = TM->getSubtarget<TargetSubtargetInfo>(*(FPRMPair->first))
-          .getRegisterInfo();
-
-    for (unsigned PReg = 1, PRegE = TRI->getNumRegs(); PReg < PRegE; ++PReg) {
-      if (MachineOperand::clobbersPhysReg(&(FPRMPair->second[0]), PReg))
-        OS << printReg(PReg, TRI) << " ";
-    }
-    OS << "\n";
-  }
-}
-
-

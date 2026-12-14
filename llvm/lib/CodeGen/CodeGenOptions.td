@@ -121,18 +121,5 @@ defm : BoolField<"disable-tail-duplicate", "false",
 // disables it at -O0, where it is used by default.
 defm : OptionalBoolField<"fast-isel",
   "Enable the \"fast\" instruction selector">;
-// Temporary option to allow experimenting with MachineScheduler as a post-RA
-// scheduler. Targets can "properly" enable this with
-// substitutePass(&PostRASchedulerID, &PostMachineSchedulerID).
-// Targets can return true in targetSchedulesPostRAScheduling() and
-// insert a PostRA scheduling pass wherever it wants.
-defm : BoolField<"misched-postra", "false",
-  "Run MachineScheduler post regalloc (independent of preRA sched)">;
-defm : BoolField<"print-regusage", "false",
-  "Print register usage details collected for IPRA">;
-defm : OptionalBoolField<"regalloc-fast-tied",
-  "Have the fast register allocator lower tied operands itself instead of running TwoAddressInstructionPass (overrides the target's default)">;
-defm : BoolField<"split-static-data", "false",
-  "Split static data sections into hot and cold sections using profile information">;
 defm : OptionalBoolField<"verify-machineinstrs",
   "Verify generated machine code">;

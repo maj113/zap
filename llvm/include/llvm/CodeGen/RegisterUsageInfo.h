@@ -33,9 +33,6 @@ class TargetMachine;
 
 class PhysicalRegisterUsageInfo {
 public:
-  /// Set TargetMachine which is used to print analysis.
-  LLVM_ABI void setTargetMachine(const TargetMachine &TM);
-
   LLVM_ABI bool doInitialization(Module &M);
 
   LLVM_ABI bool doFinalization(Module &M);
@@ -48,16 +45,11 @@ public:
   /// array if function is not known.
   LLVM_ABI ArrayRef<uint32_t> getRegUsageInfo(const Function &FP);
 
-  LLVM_ABI void print(raw_ostream &OS, const Module *M = nullptr) const;
-
-
 private:
   /// A Dense map from Function * to RegMask.
   /// In RegMask 0 means register used (clobbered) by function.
   /// and 1 means content of register will be preserved around function call.
   DenseMap<const Function *, std::vector<uint32_t>> RegMasks;
-
-  const TargetMachine *TM = nullptr;
 };
 
 class PhysicalRegisterUsageInfoWrapperLegacy : public ImmutablePass {
@@ -87,10 +79,6 @@ public:
 
   bool doFinalization(Module &M) override {
     return Shared ? false : PRUI->doFinalization(M);
-  }
-
-  void print(raw_ostream &OS, const Module *M = nullptr) const override {
-    PRUI->print(OS, M);
   }
 };
 
