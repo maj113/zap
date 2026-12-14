@@ -17,11 +17,8 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/SourceMgr.h"
 #include <cassert>
-#include <functional>
-#include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace clang {
 namespace driver {
@@ -34,7 +31,7 @@ class Driver;
 /// incrementally.
 class Multilib {
 public:
-  using flags_list = std::vector<std::string>;
+  using flags_list = SmallVector<std::string, 0>;
 
 private:
   std::string GCCSuffix;
@@ -53,8 +50,9 @@ private:
 
   // Some Multilib objects don't actually represent library directories you can
   // select. Instead, they represent failures of multilib selection, of the
-  // form 'Sorry, we don't have any library compatible with these constraints'.
-  std::optional<std::string> Error;
+  // form 'Sorry, we don't have any library compatible with these constraints':
+  // a non-empty message.
+  std::string Error;
 
 public:
   /// GCCSuffix, OSSuffix & IncludeSuffix will be appended directly to the
@@ -62,8 +60,7 @@ public:
   /// This is enforced with an assert in the constructor.
   Multilib(StringRef GCCSuffix = {}, StringRef OSSuffix = {},
            StringRef IncludeSuffix = {}, const flags_list &Flags = flags_list(),
-           StringRef ExclusiveGroup = {},
-           std::optional<StringRef> Error = std::nullopt);
+           StringRef ExclusiveGroup = {}, StringRef Error = {});
 
   /// Get the detected GCC installation path suffix for the multi-arch
   /// target variant. Always starts with a '/', unless empty
@@ -91,9 +88,9 @@ public:
   bool isDefault() const
   { return GCCSuffix.empty() && OSSuffix.empty() && IncludeSuffix.empty(); }
 
-  bool isError() const { return Error.has_value(); }
+  bool isError() const { return !Error.empty(); }
 
-  const std::string &getErrorMessage() const { return Error.value(); }
+  const std::string &getErrorMessage() const { return Error; }
 };
 
 raw_ostream &operator<<(raw_ostream &OS, const Multilib &M);
@@ -103,14 +100,16 @@ struct Declaration;
 
 struct ValueDetail {
   std::string Name;
-  std::optional<SmallVector<std::string>> MacroDefines;
+  SmallVector<std::string> MacroDefines;
   Declaration *Decl;
 };
 
 struct Declaration {
   std::string Name;
   SmallVector<ValueDetail> ValueList;
-  std::optional<size_t> DefaultValueIdx;
+  /// The default value's index in ValueList; NoDefault until one is found.
+  static constexpr size_t NoDefault = ~size_t(0);
+  size_t DefaultValueIdx = NoDefault;
 
   Declaration() = default;
   Declaration(const Declaration &);
@@ -125,10 +124,8 @@ static constexpr StringRef Prefix = "-fmultilib-flag=";
 /// See also MultilibSetBuilder for combining multilibs into a set.
 class MultilibSet {
 public:
-  using multilib_list = std::vector<Multilib>;
+  using multilib_list = SmallVector<Multilib, 0>;
   using const_iterator = multilib_list::const_iterator;
-  using IncludeDirsFunc =
-      std::function<std::vector<std::string>(const Multilib &M)>;
   using FilterCallback = llvm::function_ref<bool(const Multilib &)>;
 
   /// Uses regular expressions to simplify flags used for multilib selection.
@@ -136,15 +133,13 @@ public:
   /// be treated as -mfloat-abi=soft.
   struct FlagMatcher {
     std::string Match;
-    std::vector<std::string> Flags;
+    SmallVector<std::string, 0> Flags;
   };
 
 private:
   multilib_list Multilibs;
   SmallVector<FlagMatcher> FlagMatchers;
   SmallVector<custom_flag::Declaration> CustomFlagDecls;
-  IncludeDirsFunc IncludeCallback;
-  IncludeDirsFunc FilePathsCallback;
 
 public:
   MultilibSet() = default;
@@ -184,20 +179,6 @@ public:
   /// FlagMatchers and choosing the Flags of each accordingly. The select method
   /// calls this method so in most cases it's not necessary to call it directly.
   llvm::StringSet<> expandFlags(const Multilib::flags_list &) const;
-
-  MultilibSet &setIncludeDirsCallback(IncludeDirsFunc F) {
-    IncludeCallback = std::move(F);
-    return *this;
-  }
-
-  const IncludeDirsFunc &includeDirsCallback() const { return IncludeCallback; }
-
-  MultilibSet &setFilePathsCallback(IncludeDirsFunc F) {
-    FilePathsCallback = std::move(F);
-    return *this;
-  }
-
-  const IncludeDirsFunc &filePathsCallback() const { return FilePathsCallback; }
 
   static llvm::ErrorOr<MultilibSet>
   parseYaml(llvm::MemoryBufferRef, llvm::SourceMgr::DiagHandlerTy = nullptr,

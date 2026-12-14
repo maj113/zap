@@ -29,7 +29,7 @@ using namespace llvm::sys;
 
 Multilib::Multilib(StringRef GCCSuffix, StringRef OSSuffix,
                    StringRef IncludeSuffix, const flags_list &Flags,
-                   StringRef ExclusiveGroup, std::optional<StringRef> Error)
+                   StringRef ExclusiveGroup, StringRef Error)
     : GCCSuffix(GCCSuffix), OSSuffix(OSSuffix), IncludeSuffix(IncludeSuffix),
       Flags(Flags), ExclusiveGroup(ExclusiveGroup), Error(Error) {
   assert(GCCSuffix.empty() ||
@@ -165,9 +165,8 @@ MultilibSet::processCustomFlags(const Driver &D,
     if (!TriggeredCustomFlagDecls.insert(CustomFlagValue->Decl).second)
       continue;
     Result.push_back(std::string(custom_flag::Prefix) + CustomFlagValue->Name);
-    if (CustomFlagValue->MacroDefines)
-      MacroDefines.append(CustomFlagValue->MacroDefines->begin(),
-                          CustomFlagValue->MacroDefines->end());
+    MacroDefines.append(CustomFlagValue->MacroDefines.begin(),
+                        CustomFlagValue->MacroDefines.end());
   }
 
   // Detect flag declarations with no value passed in. Select default value.
@@ -175,11 +174,10 @@ MultilibSet::processCustomFlags(const Driver &D,
     if (TriggeredCustomFlagDecls.contains(&Decl))
       continue;
     const custom_flag::ValueDetail &CustomFlagValue =
-        Decl.ValueList[*Decl.DefaultValueIdx];
+        Decl.ValueList[Decl.DefaultValueIdx];
     Result.push_back(std::string(custom_flag::Prefix) + CustomFlagValue.Name);
-    if (CustomFlagValue.MacroDefines)
-      MacroDefines.append(CustomFlagValue.MacroDefines->begin(),
-                          CustomFlagValue.MacroDefines->end());
+    MacroDefines.append(CustomFlagValue.MacroDefines.begin(),
+                        CustomFlagValue.MacroDefines.end());
   }
 
   DiagnoseUnclaimedMultilibCustomFlags(D, UnclaimedCustomFlagValueStrs,
@@ -273,7 +271,7 @@ static const VersionTuple MultilibVersionCurrent(1, 0);
 struct MultilibSerialization {
   std::string Dir;        // if this record successfully selects a library dir
   std::string Error;      // if this record reports a fatal error message
-  std::vector<std::string> Flags;
+  Multilib::flags_list Flags;
   std::string Group;
 };
 
@@ -398,7 +396,7 @@ struct llvm::yaml::MappingContextTraits<custom_flag::Declaration,
     for (auto [Idx, Value] : llvm::enumerate(V.ValueList)) {
       Value.Decl = &V;
       if (Value.Name == DefaultValueName) {
-        assert(!V.DefaultValueIdx);
+        assert(V.DefaultValueIdx == custom_flag::Declaration::NoDefault);
         V.DefaultValueIdx = Idx;
       }
     }
@@ -409,7 +407,7 @@ struct llvm::yaml::MappingContextTraits<custom_flag::Declaration,
       return "custom flag requires a name";
     if (V.ValueList.empty())
       return "custom flag must have at least one value";
-    if (!V.DefaultValueIdx)
+    if (V.DefaultValueIdx == custom_flag::Declaration::NoDefault)
       return "custom flag must have a default value";
     return {};
   }
@@ -491,7 +489,7 @@ Declaration::Declaration(const Declaration &Other)
 
 Declaration::Declaration(Declaration &&Other)
     : Name(std::move(Other.Name)), ValueList(std::move(Other.ValueList)),
-      DefaultValueIdx(std::move(Other.DefaultValueIdx)) {
+      DefaultValueIdx(Other.DefaultValueIdx) {
   for (ValueDetail &Detail : ValueList)
     Detail.Decl = this;
 }
@@ -512,7 +510,7 @@ Declaration &Declaration::operator=(Declaration &&Other) {
     return *this;
   Name = std::move(Other.Name);
   ValueList = std::move(Other.ValueList);
-  DefaultValueIdx = std::move(Other.DefaultValueIdx);
+  DefaultValueIdx = Other.DefaultValueIdx;
   for (ValueDetail &Detail : ValueList)
     Detail.Decl = this;
   return *this;

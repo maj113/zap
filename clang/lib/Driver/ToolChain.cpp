@@ -320,7 +320,7 @@ Multilib::flags_list
 ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
   using namespace clang::options;
 
-  std::vector<std::string> Result;
+  Multilib::flags_list Result;
   const llvm::Triple Triple(ComputeEffectiveClangTriple(Args));
   Result.push_back("--target=" + Triple.str());
 
