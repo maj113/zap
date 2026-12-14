@@ -537,7 +537,7 @@ protected:
 class ReadyQueue {
   unsigned ID;
   std::string Name;
-  std::vector<SUnit*> Queue;
+  SmallVector<SUnit *, 16> Queue;
 
 public:
   ReadyQueue(unsigned id, const Twine &name): ID(id), Name(name.str()) {}
@@ -555,7 +555,7 @@ public:
 
   unsigned size() const { return Queue.size(); }
 
-  using iterator = std::vector<SUnit*>::iterator;
+  using iterator = SUnit **;
 
   iterator begin() { return Queue.begin(); }
 
@@ -674,7 +674,7 @@ private:
   bool IsResourceLimited;
 
   /// For each processor resource instance, the next cycle it is free.
-  std::vector<unsigned> ReservedCycles;
+  SmallVector<unsigned, 0> ReservedCycles;
   /// For each PIdx, stores first index into ReservedCycles that corresponds
   /// to it.
   ///
