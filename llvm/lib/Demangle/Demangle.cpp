@@ -24,8 +24,8 @@ static bool isItaniumEncoding(std::string_view S);
 static bool isRustEncoding(std::string_view S);
 static bool isDLangEncoding(std::string_view S);
 
-// llvm::nonMicrosoftDemangle, appending to OB (the leading dot even when the
-// rest does not demangle).
+// Demangles a non-Microsoft name, appending to OB (the leading dot even when
+// the rest does not demangle).
 static bool demangleNonMicrosoft(std::string_view MangledName,
                                  OutputBuffer &OB, bool CanHaveLeadingDot,
                                  bool ParseParams) {
@@ -99,18 +99,3 @@ static bool isRustEncoding(std::string_view S) { return starts_with(S, "_R"); }
 
 static bool isDLangEncoding(std::string_view S) { return starts_with(S, "_D"); }
 
-bool llvm::nonMicrosoftDemangle(std::string_view MangledName,
-                                std::string &Result, bool CanHaveLeadingDot,
-                                bool ParseParams) {
-  OutputBuffer OB;
-  bool Demangled =
-      demangleNonMicrosoft(MangledName, OB, CanHaveLeadingDot, ParseParams);
-  // A leading dot replaces Result; the rest is appended.
-  std::string_view Text(OB.getBuffer(), OB.getCurrentPosition());
-  if (CanHaveLeadingDot && MangledName.size() > 0 && MangledName[0] == '.')
-    Result = Text;
-  else
-    Result += Text;
-  std::free(OB.getBuffer());
-  return Demangled;
-}
