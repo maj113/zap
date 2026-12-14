@@ -12,10 +12,8 @@
 /// security vulnerabilities due to targeted speculative execution and side
 /// channels such as CVE-2017-5715.
 ///
-/// Currently supported thunks include:
-/// - Retpoline -- A RET-implemented trampoline that lowers indirect calls
-/// - LVI Thunk -- A CALL/JMP-implemented thunk that forces load serialization
-///   before making an indirect call/jump
+/// The supported thunk is the retpoline: a RET-implemented trampoline that
+/// lowers indirect calls.
 ///
 /// Note that the reason that this is implemented as a MachineFunctionPass and
 /// not a ModulePass is that ModulePasses at this point in the LLVM X86 pipeline
@@ -42,9 +40,6 @@ using namespace llvm;
 static const char RetpolineNamePrefix[] = "__llvm_retpoline_";
 static const char R11RetpolineName[] = "__llvm_retpoline_r11";
 
-static const char LVIThunkNamePrefix[] = "__llvm_lvi_thunk_";
-static const char R11LVIThunkName[] = "__llvm_lvi_thunk_r11";
-
 struct RetpolineThunkInserter : ThunkInserter<RetpolineThunkInserter> {
   const char *getThunkPrefix() { return RetpolineNamePrefix; }
   bool mayUseThunk(const MachineFunction &MF) {
@@ -58,42 +53,10 @@ struct RetpolineThunkInserter : ThunkInserter<RetpolineThunkInserter> {
   void populateThunk(MachineFunction &MF);
 };
 
-struct LVIThunkInserter : ThunkInserter<LVIThunkInserter> {
-  const char *getThunkPrefix() { return LVIThunkNamePrefix; }
-  bool mayUseThunk(const MachineFunction &MF) {
-    return MF.getSubtarget<X86Subtarget>().useLVIControlFlowIntegrity();
-  }
-  bool insertThunks(MachineModuleInfo &MMI, MachineFunction &MF,
-                    bool ExistingThunks) {
-    if (ExistingThunks)
-      return false;
-    createThunkFunction(MMI, R11LVIThunkName);
-    return true;
-  }
-  void populateThunk(MachineFunction &MF) {
-    assert (MF.size() == 1);
-    MachineBasicBlock *Entry = &MF.front();
-    Entry->clear();
-
-    // This code mitigates LVI by replacing each indirect call/jump with a
-    // direct call/jump to a thunk that looks like:
-    // ```
-    // lfence
-    // jmpq *%r11
-    // ```
-    // This ensures that if the value in register %r11 was loaded from memory,
-    // then the value in %r11 is (architecturally) correct prior to the jump.
-    const TargetInstrInfo *TII = MF.getSubtarget<X86Subtarget>().getInstrInfo();
-    BuildMI(&MF.front(), DebugLoc(), TII->get(X86::LFENCE));
-    BuildMI(&MF.front(), DebugLoc(), TII->get(X86::JMP64r)).addReg(X86::R11);
-    MF.front().addLiveIn(X86::R11);
-  }
-};
-
 namespace {
 
 class X86IndirectThunksLegacy
-    : public ThunkInserterPass<RetpolineThunkInserter, LVIThunkInserter> {
+    : public ThunkInserterPass<RetpolineThunkInserter> {
 public:
   static char ID;
 

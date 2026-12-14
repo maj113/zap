@@ -226,6 +226,7 @@ Each slice's report lists its retained files with reasons; the summaries:
 | CMake: lit/unittest/example/fuzzer/benchmark functions, Sphinx, OCaml, Doxygen, coverage, FFI, libedit, libpfm, curl, httplib, Z3, JIT event listeners, telemetry, libLLVM/LLVM-C dylibs, llvm-config, module maps, LLVM libc linking, OnDisk CAS, pass plugins and executable symbol export, MLGO/TensorFlow, non-compiler-rt runtimes | Build switches and probes for deleted code. |
 | Targets other than X86 and AArch64; object formats other than COFF, ELF and Mach-O; OSes other than Windows, Linux, Android and Darwin (ZapTargets) | Out of scope. |
 | Languages and features of clang, the optimiser, codegen and lld listed in the slice reports | Out of scope or unused by the retained pipelines. |
+| X86 Load Value Injection hardening (`-mlvi-hardening`, `-mlvi-cfi` and their `-mno-` forms) and speculative execution side-effect suppression (`-mseses`, `-mno-seses`), with the RDF dataflow framework only they used | SGX-enclave niche mitigations. The options are gone: the driver rejects them as unknown arguments. Retpoline, the return thunks and speculative load hardening stay. |
 
 ## Phase 2 rules for Zap's own binaries (owner requirements)
 

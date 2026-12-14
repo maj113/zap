@@ -195,14 +195,9 @@ public:
     return hasSSE1() || hasPRFCHW() || hasPREFETCHI();
   }
   bool canUseLAHFSAHF() const { return hasLAHFSAHF64(); }
-  // These are generic getters that OR together all of the thunk types
-  // supported by the subtarget. Therefore useIndirectThunk*() will return true
-  // if any respective thunk feature is enabled.
-  bool useIndirectThunkCalls() const {
-    return useRetpolineIndirectCalls() || useLVIControlFlowIntegrity();
-  }
+  bool useIndirectThunkCalls() const { return useRetpolineIndirectCalls(); }
   bool useIndirectThunkBranches() const {
-    return useRetpolineIndirectBranches() || useLVIControlFlowIntegrity();
+    return useRetpolineIndirectBranches();
   }
 
   unsigned getPreferVectorWidth() const { return PreferVectorWidth; }

@@ -37432,9 +37432,6 @@ static const char *getIndirectThunkSymbol(const X86Subtarget &Subtarget,
     llvm_unreachable("unexpected reg for retpoline");
   }
 
-  if (Subtarget.useLVIControlFlowIntegrity()) {
-    return "__llvm_lvi_thunk_r11";
-  }
   llvm_unreachable("getIndirectThunkSymbol() invoked without thunk feature");
 }
 

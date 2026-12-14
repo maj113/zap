@@ -193,8 +193,8 @@ library LLVMCodeGen llvm/lib/CodeGen/ AggressiveAntiDepBreaker AllocationOrder A
     MachineRegisterInfo MachineScheduler MachineSink MachineSizeOpts MachineSSAContext MachineSSAUpdater
     MachineTraceMetrics MachineVerifier PatchableFunction MBFIWrapper MacroFusion
     OptimizePHIs ParallelMachineCodeGen PeepholeOptimizer PHIElimination PHIEliminationUtils PostRASchedulerList
-    PreISelIntrinsicLowering ProcessImplicitDefs PrologEpilogInserter PseudoSourceValue RDFGraph RDFLiveness
-    RDFRegisters ReachingDefAnalysis RegAllocBase RegAllocEvictionAdvisor RegAllocFast RegAllocGreedy
+    PreISelIntrinsicLowering ProcessImplicitDefs PrologEpilogInserter PseudoSourceValue
+    ReachingDefAnalysis RegAllocBase RegAllocEvictionAdvisor RegAllocFast RegAllocGreedy
     RegAllocPriorityAdvisor RegisterClassInfo RegisterCoalescer RegisterPressure RegisterScavenging
     RemoveRedundantDebugValues RenameIndependentSubregs RegisterUsageInfo RegUsageInfoCollector
     RegUsageInfoPropagate RemoveLoadsIntoFakeUses ReplaceWithVeclib ScheduleDAG ScheduleDAGInstrs
@@ -236,10 +236,10 @@ library LLVMX86CodeGen llvm/lib/Target/X86/ X86ArgumentStackSlotRebase X86AsmPri
     X86FlagsCopyLowering X86FloatingPoint X86FrameLowering X86ISelDAGToDAG X86ISelLowering X86ISelLoweringCall
     X86IndirectBranchTracking X86IndirectThunks X86InsertVZeroUpper X86InsertX87Wait X86InternalCallContract
     X86InterleavedAccess X86InstCombineIntrinsic X86InstrFMA3Info X86InstrFoldTables X86InstrInfo X86CompressEVEX
-    X86LoadValueInjectionLoadHardening X86LoadValueInjectionRetHardening X86MCInstLower X86MachineFunctionInfo
+    X86MCInstLower X86MachineFunctionInfo
     X86MacroFusion X86OptimizeLEAs X86PadShortFunction X86PartialReduction X86RegisterInfo X86ReturnThunks
     X86SelectionDAGInfo X86ShuffleDecodeConstantPool X86SpeculativeLoadHardening
-    X86SpeculativeExecutionSideEffectSuppression X86Subtarget X86SuppressAPXForReloc X86TargetMachine
+    X86Subtarget X86SuppressAPXForReloc X86TargetMachine
     X86TargetObjectFile X86TargetTransformInfo X86WinEHUnwindV2 X86WinEHUnwindV3
     INCLUDES ${generated}/llvm/lib/Target/X86 llvm/lib/Target/X86 FLAGS linux:-Werror=global-constructors
     linux:-fvisibility=hidden linux:-Wno-global-constructors DEPENDS llvm_tables x86_tables
