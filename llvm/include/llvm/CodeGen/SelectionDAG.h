@@ -242,6 +242,9 @@ class SelectionDAG {
 
   const FunctionVarLocs *FnVarLocs = nullptr;
   MachineFunction *MF;
+  /// MF's module data layout, cached at init: asked for on every node built
+  /// and matched, and MachineFunction/Function::getDataLayout are out of line.
+  const DataLayout *DL = nullptr;
   LLVMContext *Context;
   CodeGenOptLevel OptLevel;
 
@@ -475,7 +478,7 @@ public:
   MachineFunction &getMachineFunction() const { return *MF; }
 
   CodeGenOptLevel getOptLevel() const { return OptLevel; }
-  const DataLayout &getDataLayout() const { return MF->getDataLayout(); }
+  const DataLayout &getDataLayout() const { return *DL; }
   const TargetMachine &getTarget() const { return TM; }
   const TargetSubtargetInfo &getSubtarget() const { return MF->getSubtarget(); }
   template <typename STC> const STC &getSubtarget() const {
