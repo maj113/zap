@@ -694,12 +694,6 @@ public:
   }
 
   /// Returns true if address space A is equal to or a superset of B.
-  /// OpenCL v2.0 defines conversion rules (OpenCLC v2.0 s6.5.5) and notion of
-  /// overlapping address spaces.
-  /// CL1.1 or CL1.2:
-  ///   every address space is a superset of itself.
-  /// CL2.0 adds:
-  ///   __generic is a superset of any address space except for __constant.
   static bool isAddressSpaceSupersetOf(LangAS A, LangAS B,
                                        const ASTContext &Ctx) {
     // Address spaces must match exactly.
@@ -1363,13 +1357,7 @@ public:
   inline LangAS getAddressSpace() const;
 
   /// Returns true if address space qualifiers overlap with T address space
-  /// qualifiers.
-  /// OpenCL C defines conversion rules for pointers to different address spaces
-  /// and notion of overlapping address spaces.
-  /// CL1.1 or CL1.2:
-  ///   address spaces overlap iff they are they same.
-  /// OpenCL C v2.0 s6.5.5 adds:
-  ///   __generic overlaps with any address space except for __constant.
+  /// qualifiers, that is if either is a superset of the other.
   bool isAddressSpaceOverlapping(QualType T, const ASTContext &Ctx) const {
     Qualifiers Q = getQualifiers();
     Qualifiers TQ = T.getQualifiers();

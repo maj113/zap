@@ -26,31 +26,6 @@
 using namespace clang;
 
 static constexpr LangASMap DefaultAddrSpaceMap;
-// The fake address space map must have a distinct entry for each
-// language-specific address space.
-static constexpr LangASMap FakeAddrSpaceMap = {
-    {LangAS::Default, 0},
-    {LangAS::opencl_global, 1},
-    {LangAS::opencl_local, 3},
-    {LangAS::opencl_constant, 2},
-    {LangAS::opencl_private, 0},
-    {LangAS::opencl_generic, 4},
-    {LangAS::opencl_global_device, 5},
-    {LangAS::opencl_global_host, 6},
-    {LangAS::cuda_device, 7},
-    {LangAS::cuda_constant, 8},
-    {LangAS::cuda_shared, 9},
-    {LangAS::sycl_global, 1},
-    {LangAS::sycl_global_device, 5},
-    {LangAS::sycl_global_host, 6},
-    {LangAS::sycl_local, 3},
-    {LangAS::sycl_private, 0},
-    {LangAS::sycl_generic, 4},
-    {LangAS::sycl_constant, 2},
-    {LangAS::ptr32_sptr, 10},
-    {LangAS::ptr32_uptr, 11},
-    {LangAS::ptr64, 12},
-};
 
 // TargetInfo Constructor.
 TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
@@ -170,7 +145,6 @@ TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
 
   // Default to an empty address space map.
   AddrSpaceMap = &DefaultAddrSpaceMap;
-  UseAddrSpaceMapMangling = false;
 
   // Default to an unknown platform name.
   PlatformName = "unknown";
@@ -474,9 +448,6 @@ void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts) {
 
   if (Opts.MaxBitIntWidth)
     MaxBitIntWidth = static_cast<unsigned>(Opts.MaxBitIntWidth);
-
-  if (Opts.FakeAddressSpaceMap)
-    AddrSpaceMap = &FakeAddrSpaceMap;
 }
 
 bool TargetInfo::initFeatureMap(

@@ -2100,55 +2100,6 @@ void Qualifiers::printAddrSpace(raw_ostream &OS, LangAS AS) {
   switch (AS) {
   case LangAS::Default:
     return;
-  case LangAS::opencl_global:
-    Name = "__global";
-    break;
-  case LangAS::opencl_local:
-    Name = "__local";
-    break;
-  case LangAS::opencl_private:
-    Name = "__private";
-    break;
-  case LangAS::opencl_constant:
-    Name = "__constant";
-    break;
-  case LangAS::opencl_generic:
-    Name = "__generic";
-    break;
-  // TODO: Remove *_global_device and *_global_host after corresponding
-  // attributes are deprecated for the required time.
-  case LangAS::opencl_global_device:
-  case LangAS::sycl_global_device:
-    Name = "__global_device";
-    break;
-  case LangAS::opencl_global_host:
-  case LangAS::sycl_global_host:
-    Name = "__global_host";
-    break;
-  case LangAS::sycl_global:
-    Name = "[[clang::sycl_global]]";
-    break;
-  case LangAS::sycl_local:
-    Name = "[[clang::sycl_local]]";
-    break;
-  case LangAS::sycl_private:
-    Name = "[[clang::sycl_private]]";
-    break;
-  case LangAS::sycl_generic:
-    Name = "[[clang::sycl_generic]]";
-    break;
-  case LangAS::sycl_constant:
-    Name = "[[clang::sycl_constant]]";
-    break;
-  case LangAS::cuda_device:
-    Name = "__device__";
-    break;
-  case LangAS::cuda_constant:
-    Name = "__constant__";
-    break;
-  case LangAS::cuda_shared:
-    Name = "__shared__";
-    break;
   case LangAS::ptr32_sptr:
     Name = "__sptr __ptr32";
     break;

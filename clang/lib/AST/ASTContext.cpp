@@ -585,19 +585,6 @@ interp::Context &ASTContext::getInterpContext() const {
   return *InterpContext;
 }
 
-static bool isAddrSpaceMapManglingEnabled(const TargetInfo &TI,
-                                          const LangOptions &LangOpts) {
-  switch (LangOpts.getAddressSpaceMapMangling()) {
-  case LangOptions::ASMM_Target:
-    return TI.useAddressSpaceMapMangling();
-  case LangOptions::ASMM_On:
-    return true;
-  case LangOptions::ASMM_Off:
-    return false;
-  }
-  llvm_unreachable("getAddressSpaceMapMangling() doesn't cover anything.");
-}
-
 ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
                        IdentifierTable &idents, Builtin::Context &builtins,
                        TranslationUnitKind TUKind)
@@ -796,7 +783,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target) {
   this->Target = &Target;
 
   ABI.reset(createCXXABI(Target));
-  AddrSpaceMapMangling = isAddrSpaceMapManglingEnabled(Target, LangOpts);
 
   // C99 6.2.5p19.
   InitBuiltinType(VoidTy,              BuiltinType::Void);

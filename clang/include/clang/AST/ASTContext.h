@@ -698,10 +698,6 @@ private:
   std::unique_ptr<CXXABI> ABI;
   CXXABI *createCXXABI(const TargetInfo &T);
 
-  /// Address space map mangling must be used with language specific
-  /// address spaces (e.g. OpenCL/CUDA)
-  bool AddrSpaceMapMangling;
-
   /// For performance, track whether any function effects are in use.
   mutable bool AnyFunctionEffects = false;
 
@@ -2572,10 +2568,6 @@ public:
   /// Get target-dependent integer value for null pointer which is used for
   /// constant folding.
   uint64_t getTargetNullPointerValue(QualType QT) const;
-
-  bool addressSpaceMapManglingFor(LangAS AS) const {
-    return AddrSpaceMapMangling || isTargetAddressSpace(AS);
-  }
 
   bool hasAnyFunctionEffects() const { return AnyFunctionEffects; }
 

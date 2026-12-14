@@ -316,11 +316,6 @@ public:
     X86_64ABIBuiltinVaList
   };
 
-protected:
-  /// Specify if mangling based on address space map should be used or
-  /// not for language specific address spaces
-  bool UseAddrSpaceMapMangling;
-
 public:
   IntType getSizeType() const { return SizeType; }
   IntType getSignedSizeType() const {
@@ -926,12 +921,6 @@ public:
   ///
   /// For example, SignedLong -> "l".
   static const char *getTypeFormatModifier(IntType T);
-
-  /// Specify if mangling based on address space map should be used or
-  /// not for language specific address spaces
-  bool useAddressSpaceMapMangling() const {
-    return UseAddrSpaceMapMangling;
-  }
 
   ///===---- Other target property query methods --------------------------===//
 

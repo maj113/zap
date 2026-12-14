@@ -9260,13 +9260,7 @@ QualType Sema::InvalidLogicalVectorOperands(SourceLocation Loc, ExprResult &LHS,
 
 /// Try to convert a value of non-vector type to a vector type by converting
 /// the type to the element type of the vector and then performing a splat.
-/// If the language is OpenCL, we only use conversions that promote scalar
-/// rank; for C, Obj-C, and C++ we allow any real scalar conversion except
-/// for float->int.
-///
-/// OpenCL V2.0 6.2.6.p2:
-/// An error shall occur if any scalar operand type has greater rank
-/// than the type of the vector element.
+/// Any real scalar conversion is allowed except for float->int.
 ///
 /// \param scalar - if non-null, actually perform the conversions
 /// \return true if the operation fails (but without diagnosing the failure)
