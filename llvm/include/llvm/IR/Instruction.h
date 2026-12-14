@@ -276,10 +276,6 @@ public:
   LLVM_ABI void insertBefore(InstListType::iterator InsertPos);
 
   /// Insert an unlinked instruction into a basic block immediately after the
-  /// specified instruction.
-  LLVM_ABI void insertAfter(Instruction *InsertPos);
-
-  /// Insert an unlinked instruction into a basic block immediately after the
   /// specified position.
   LLVM_ABI void insertAfter(InstListType::iterator InsertPos);
 
@@ -318,10 +314,6 @@ public:
   /// Unlink this instruction from its current basic block and insert it into
   /// the basic block that MovePos lives in, right after MovePos.
   LLVM_ABI void moveAfter(Instruction *MovePos);
-
-  /// Unlink this instruction from its current basic block and insert it into
-  /// the basic block that MovePos lives in, right after MovePos.
-  LLVM_ABI void moveAfter(InstListType::iterator MovePos);
 
   /// Given an instruction Other in the same basic block as this instruction,
   /// return true if this instruction comes before Other. In this worst case,

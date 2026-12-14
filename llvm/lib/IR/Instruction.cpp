@@ -103,14 +103,6 @@ void Instruction::insertBefore(BasicBlock::iterator InsertPos) {
   insertBefore(*InsertPos->getParent(), InsertPos);
 }
 
-/// Insert an unlinked instruction into a basic block immediately after the
-/// specified instruction.
-void Instruction::insertAfter(Instruction *InsertPos) {
-  BasicBlock *DestParent = InsertPos->getParent();
-
-  DestParent->getInstList().insertAfter(InsertPos->getIterator(), this);
-}
-
 void Instruction::insertAfter(BasicBlock::iterator InsertPos) {
   BasicBlock *DestParent = InsertPos->getParent();
 
@@ -178,13 +170,6 @@ void Instruction::moveAfter(Instruction *MovePos) {
   // list, but before NextIt's debug value range.
   NextIt.setHeadBit(true);
   moveBeforeImpl(*MovePos->getParent(), NextIt, false);
-}
-
-void Instruction::moveAfter(InstListType::iterator MovePos) {
-  // We want this instruction to be moved to after NextIt in the instruction
-  // list, but before NextIt's debug value range.
-  MovePos.setHeadBit(true);
-  moveBeforeImpl(*MovePos->getParent(), MovePos, false);
 }
 
 void Instruction::moveBefore(BasicBlock &BB, InstListType::iterator I) {
