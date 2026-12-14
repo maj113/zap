@@ -296,16 +296,6 @@ static bool BuiltinFunctionStart(Sema &S, CallExpr *TheCall) {
                                               TheCall->getBeginLoc());
 }
 
-/// Check the number of arguments and set the result type to
-/// the argument type.
-static bool BuiltinPreserveAI(Sema &S, CallExpr *TheCall) {
-  if (S.checkArgCount(TheCall, 1))
-    return true;
-
-  TheCall->setType(TheCall->getArg(0)->getType());
-  return false;
-}
-
 /// Check that the value argument for __builtin_is_aligned(value, alignment) and
 /// __builtin_aligned_{up,down}(value, alignment) is an integer or a pointer
 /// type (but not a function pointer) and that the alignment is a power-of-two.
@@ -3573,10 +3563,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     }
     break;
   }
-  case Builtin::BI__builtin_preserve_access_index:
-    if (BuiltinPreserveAI(*this, TheCall))
-      return ExprError();
-    break;
   case Builtin::BI__builtin_call_with_static_chain:
     if (BuiltinCallWithStaticChain(*this, TheCall))
       return ExprError();

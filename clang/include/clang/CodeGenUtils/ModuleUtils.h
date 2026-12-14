@@ -26,13 +26,6 @@ namespace clang::CodeGenUtils {
 /// except under the fragile ObjC ABI with only ObjC exceptions
 /// enabled.  This means, for example, that C with -fexceptions
 /// enables this.
-/// Return the AST address space of constant literal, which is used to emit
-/// the constant literal as global variable in LLVM IR.
-/// Note: This is not necessarily the address space of the constant literal
-/// in AST. For address space agnostic language, e.g. C++, constant literal
-/// in AST is always in default address space.
-LangAS getGlobalConstantAddressSpace(const LangOptions &LangOpts,
-                                     const TargetInfo &Target);
 
 bool hasUnwindExceptions(const LangOptions &LangOpts);
 

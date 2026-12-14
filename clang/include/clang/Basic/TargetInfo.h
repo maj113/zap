@@ -307,49 +307,13 @@ public:
     /// typedef char* __builtin_va_list;
     CharPtrBuiltinVaList = 0,
 
-    /// typedef void* __builtin_va_list;
-    VoidPtrBuiltinVaList,
-
     /// __builtin_va_list as defined by the AArch64 ABI
     /// http://infocenter.arm.com/help/topic/com.arm.doc.ihi0055a/IHI0055A_aapcs64.pdf
     AArch64ABIBuiltinVaList,
 
-    /// __builtin_va_list as defined by the Power ABI:
-    /// https://www.power.org
-    ///        /resources/downloads/Power-Arch-32-bit-ABI-supp-1.0-Embedded.pdf
-    PowerABIBuiltinVaList,
-
     /// __builtin_va_list as defined by the x86-64 ABI:
     /// http://refspecs.linuxbase.org/elf/x86_64-abi-0.21.pdf
-    X86_64ABIBuiltinVaList,
-
-    /// __builtin_va_list as defined by ARM AAPCS ABI
-    /// http://infocenter.arm.com
-    //        /help/topic/com.arm.doc.ihi0042d/IHI0042D_aapcs.pdf
-    AAPCSABIBuiltinVaList,
-
-    // typedef struct __va_list_tag
-    //   {
-    //     long __gpr;
-    //     long __fpr;
-    //     void *__overflow_arg_area;
-    //     void *__reg_save_area;
-    //   } va_list[1];
-    SystemZBuiltinVaList,
-
-    // typedef struct __va_list_tag {
-    //    void *__current_saved_reg_area_pointer;
-    //    void *__saved_reg_area_end_pointer;
-    //    void *__overflow_area_pointer;
-    //} va_list;
-    HexagonBuiltinVaList,
-
-    // typedef struct __va_list_tag {
-    //    int* __va_stk;
-    //    int* __va_reg;
-    //    int __va_ndx;
-    //} va_list;
-    XtensaABIBuiltinVaList
+    X86_64ABIBuiltinVaList
   };
 
 protected:
@@ -1222,20 +1186,8 @@ public:
     return std::string(1, *Constraint);
   }
 
-  /// Replace some escaped characters with another string based on
-  /// target-specific rules
-  virtual std::optional<std::string> handleAsmEscapedChar(char C) const {
-    return std::nullopt;
-  }
-
   /// Returns a string of target-specific clobbers, in LLVM format.
   virtual std::string_view getClobbers() const = 0;
-
-  /// Returns true if NaN encoding is IEEE 754-2008.
-  /// Only MIPS allows a different encoding.
-  virtual bool isNan2008() const {
-    return true;
-  }
 
   /// Returns the target triple of the primary target.
   const llvm::Triple &getTriple() const {
@@ -1372,11 +1324,6 @@ public:
     return true;
   }
 
-  /// Does this TargetInfo support the given feature on target_clones?
-  virtual bool isValidClonesFeatureName(StringRef Feature) const {
-    return isValidFeatureName(Feature);
-  }
-
   /// Returns true if feature has an impact on target code
   /// generation.
   virtual bool doesFeatureAffectCodeGen(StringRef Feature) const {
@@ -1448,12 +1395,6 @@ public:
       GuardedControlStack = LangOpts.GuardedControlStack;
     }
   };
-
-  /// Determine if the Architecture in this TargetInfo supports branch
-  /// protection
-  virtual bool isBranchProtectionSupportedArch(StringRef Arch) const {
-    return false;
-  }
 
   /// Determines whether this TargetInfo supports the given branch protection
   /// specification. BPI is modified based on the input arguments. Returns
@@ -1546,13 +1487,6 @@ public:
         "cpu_specific Multiversioning not implemented on this target");
   }
 
-  // Get the value for the 'tune-cpu' flag for a cpu_specific variant with the
-  // programmer-specified 'Name'.
-  virtual StringRef getCPUSpecificTuneName(StringRef Name) const {
-    llvm_unreachable(
-        "cpu_specific Multiversioning not implemented on this target");
-  }
-
   // Get a list of the features that make up the CPU option for
   // cpu_specific/cpu_dispatch so that it can be passed to llvm as optimization
   // options.
@@ -1629,14 +1563,6 @@ public:
   ///
   /// The value has been coerced to type 'int'.
   virtual bool validatePointerAuthKey(const llvm::APSInt &value) const;
-
-  /// Return an AST address space which can be used opportunistically
-  /// for constant global memory. It must be possible to convert pointers into
-  /// this address space to LangAS::Default. If no such address space exists,
-  /// this may return std::nullopt, and such optimizations will be disabled.
-  virtual std::optional<LangAS> getConstantAddressSpace() const {
-    return LangAS::Default;
-  }
 
   /// Retrieve the name of the platform as it is used in the
   /// availability attribute.
@@ -1746,22 +1672,6 @@ public:
 
   /// Whether target allows to overalign ABI-specified preferred alignment
   virtual bool allowsLargerPreferedTypeAlignment() const { return true; }
-
-  /// \returns Target specific vtbl ptr address space.
-  virtual unsigned getVtblPtrAddressSpace() const {
-    return 0;
-  }
-
-  /// \returns If a target requires an address within a target specific address
-  /// space \p AddressSpace to be converted in order to be used, then return the
-  /// corresponding target specific DWARF address space.
-  ///
-  /// \returns Otherwise return std::nullopt and no conversion will be emitted
-  /// in the DWARF.
-  virtual std::optional<unsigned> getDWARFAddressSpace(unsigned AddressSpace)
-      const {
-    return std::nullopt;
-  }
 
   /// \returns The version of the SDK which was used during the compilation if
   /// one was specified, or an empty version otherwise.

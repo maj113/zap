@@ -1255,14 +1255,11 @@ llvm::DIType *CGDebugInfo::CreatePointerLikeType(llvm::dwarf::Tag Tag,
   // Size is always the size of a pointer.
   uint64_t Size = CGM.getContext().getTypeSize(Ty);
   auto Align = getTypeAlignIfRequired(Ty, CGM.getContext());
-  std::optional<unsigned> DWARFAddressSpace =
-      CGM.getTarget().getDWARFAddressSpace(
-          CGM.getTypes().getTargetAddressSpace(PointeeTy));
 
   if (Tag == llvm::dwarf::DW_TAG_reference_type ||
       Tag == llvm::dwarf::DW_TAG_rvalue_reference_type) {
     return DBuilder.createReferenceType(Tag, getOrCreateType(PointeeTy, Unit),
-                                        Size, Align, DWARFAddressSpace);
+                                        Size, Align, std::nullopt);
   } else {
     SmallVector<llvm::Metadata *, 4> Annots;
     CollectBTFTypeTagAnnotations(PointeeTy, Annots);
@@ -1271,7 +1268,7 @@ llvm::DIType *CGDebugInfo::CreatePointerLikeType(llvm::dwarf::Tag Tag,
     if (Annots.size() > 0)
       Annotations = DBuilder.getOrCreateArray(Annots);
     return DBuilder.createPointerType(getOrCreateType(PointeeTy, Unit), Size,
-                                      Align, DWARFAddressSpace, StringRef(),
+                                      Align, std::nullopt, StringRef(),
                                       Annotations);
   }
 }
@@ -1790,7 +1787,6 @@ void CGDebugInfo::CollectRecordLambdaFields(
 
     llvm::DIFile *VUnit = getOrCreateFile(Loc);
 
-    FieldIndexCache[*Field] = elements.size();
     elements.push_back(createFieldType(
         GetLambdaCaptureName(Capture), Field->getType(), Loc,
         Field->getAccess(), FieldOffset, Align, VUnit, RecordTy, CXXDecl));
@@ -1911,7 +1907,6 @@ void CGDebugInfo::CollectRecordNormalField(
                         OffsetInBits, Align, tunit, RecordTy, RD, Annotations);
   }
 
-  FieldIndexCache[field] = elements.size();
   elements.push_back(FieldType);
 }
 
@@ -2589,12 +2584,9 @@ llvm::DIType *CGDebugInfo::getOrCreateVTablePtrType(llvm::DIFile *Unit) {
   llvm::DITypeArray SElements = DBuilder.getOrCreateTypeArray(STy);
   llvm::DIType *SubTy = DBuilder.createSubroutineType(SElements);
   unsigned Size = Context.getTypeSize(Context.VoidPtrTy);
-  unsigned VtblPtrAddressSpace = CGM.getTarget().getVtblPtrAddressSpace();
-  std::optional<unsigned> DWARFAddressSpace =
-      CGM.getTarget().getDWARFAddressSpace(VtblPtrAddressSpace);
 
   llvm::DIType *vtbl_ptr_type = DBuilder.createPointerType(
-      SubTy, Size, 0, DWARFAddressSpace, "__vtbl_ptr_type");
+      SubTy, Size, 0, std::nullopt, "__vtbl_ptr_type");
   VTablePtrType = DBuilder.createPointerType(vtbl_ptr_type, Size);
   return VTablePtrType;
 }
@@ -2750,13 +2742,10 @@ void CGDebugInfo::CollectVTableInfo(const CXXRecordDecl *RD, llvm::DIFile *Unit,
     unsigned VSlotCount =
         VFTLayout.vtable_components().size() - CGM.getLangOpts().RTTIData;
     unsigned VTableWidth = PtrWidth * VSlotCount;
-    unsigned VtblPtrAddressSpace = CGM.getTarget().getVtblPtrAddressSpace();
-    std::optional<unsigned> DWARFAddressSpace =
-        CGM.getTarget().getDWARFAddressSpace(VtblPtrAddressSpace);
 
     // Create a very wide void* type and insert it directly in the element list.
     llvm::DIType *VTableType = DBuilder.createPointerType(
-        nullptr, VTableWidth, 0, DWARFAddressSpace, "__vtbl_ptr_type");
+        nullptr, VTableWidth, 0, std::nullopt, "__vtbl_ptr_type");
     EltTys.push_back(VTableType);
 
     // The vptr is a pointer to this special vtable type.
@@ -2775,23 +2764,6 @@ void CGDebugInfo::CollectVTableInfo(const CXXRecordDecl *RD, llvm::DIFile *Unit,
       DBuilder.createMemberType(Unit, getVTableName(RD), Unit, 0, Size, 0, 0,
                                 llvm::DINode::FlagArtificial, VPtrTy);
   EltTys.push_back(VPtrMember);
-}
-
-std::pair<llvm::DIType *, unsigned>
-CGDebugInfo::getOrCreatePreserveAccessInfo(QualType Ty,
-                                           const FieldDecl *Field) {
-  const RecordDecl *RD = Field->getParent();
-  // Preserve-access intrinsics need complete layouts, including base classes.
-  if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
-    CXXRD->forallBases([this](const CXXRecordDecl *Base) {
-      completeClass(Base);
-      return true;
-    });
-  completeClass(RD);
-  llvm::DIType *T = getOrCreateStandaloneType(Ty, RD->getLocation());
-  auto I = FieldIndexCache.find(Field);
-  assert(I != FieldIndexCache.end() && "Missing field debug information");
-  return {T, I->second};
 }
 
 llvm::DIType *CGDebugInfo::getOrCreateStandaloneType(QualType D,
@@ -4568,19 +4540,6 @@ void CGDebugInfo::CreateLexicalBlock(SourceLocation Loc) {
       cast<llvm::DIScope>(Back), getOrCreateFile(CurLoc), Line, Column));
 }
 
-void CGDebugInfo::AppendAddressSpaceXDeref(
-    unsigned AddressSpace, SmallVectorImpl<uint64_t> &Expr) const {
-  std::optional<unsigned> DWARFAddressSpace =
-      CGM.getTarget().getDWARFAddressSpace(AddressSpace);
-  if (!DWARFAddressSpace)
-    return;
-
-  Expr.push_back(llvm::dwarf::DW_OP_constu);
-  Expr.push_back(*DWARFAddressSpace);
-  Expr.push_back(llvm::dwarf::DW_OP_swap);
-  Expr.push_back(llvm::dwarf::DW_OP_xderef);
-}
-
 void CGDebugInfo::EmitLexicalBlockStart(CGBuilderTy &Builder,
                                         SourceLocation Loc) {
   // Set our current location.
@@ -4731,8 +4690,6 @@ llvm::DILocalVariable *CGDebugInfo::EmitDeclare(const VarDecl *VD,
 
   auto Align = getDeclAlignIfRequired(VD, CGM.getContext());
 
-  unsigned AddressSpace = CGM.getTypes().getTargetAddressSpace(VD->getType());
-  AppendAddressSpaceXDeref(AddressSpace, Expr);
 
   // If this is implicit parameter of CXXThis or ObjCSelf kind, then give it an
   // object pointer flag.
@@ -4897,10 +4854,8 @@ llvm::DILocalVariable *CGDebugInfo::EmitDeclare(const BindingDecl *BD,
     return nullptr;
 
   auto Align = getDeclAlignIfRequired(BD, CGM.getContext());
-  unsigned AddressSpace = CGM.getTypes().getTargetAddressSpace(BD->getType());
 
   SmallVector<uint64_t, 3> Expr;
-  AppendAddressSpaceXDeref(AddressSpace, Expr);
 
   // Clang stores the sret pointer provided by the caller in a static alloca.
   // Use DW_OP_deref to tell the debugger to load the pointer and treat it as
@@ -5591,8 +5546,6 @@ void CGDebugInfo::EmitGlobalVariable(llvm::GlobalVariable *Var,
     auto Align = getDeclAlignIfRequired(D, CGM.getContext());
 
     SmallVector<uint64_t, 4> Expr;
-    unsigned AddressSpace = CGM.getTypes().getTargetAddressSpace(D->getType());
-    AppendAddressSpaceXDeref(AddressSpace, Expr);
 
     llvm::DINodeArray Annotations = CollectBTFDeclTagAnnotations(D);
     GVE = DBuilder.createGlobalVariableExpression(

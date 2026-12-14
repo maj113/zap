@@ -75,9 +75,6 @@ class CGDebugInfo {
   /// Cache of previously constructed Types.
   llvm::DenseMap<const void *, llvm::TrackingMDRef> TypeCache;
 
-  /// DI element indices used by preserve-access intrinsics.
-  llvm::DenseMap<const FieldDecl *, unsigned> FieldIndexCache;
-
   /// Cache that maps VLA types to size expressions for that type,
   /// represented by instantiated Metadata nodes.
   llvm::SmallDenseMap<QualType, llvm::Metadata *> SizeExprCache;
@@ -371,15 +368,6 @@ private:
   /// Create a new lexical block node and push it on the stack.
   void CreateLexicalBlock(SourceLocation Loc);
 
-  /// If target-specific LLVM \p AddressSpace directly maps to target-specific
-  /// DWARF address space, appends extended dereferencing mechanism to complex
-  /// expression \p Expr. Otherwise, does nothing.
-  ///
-  /// Extended dereferencing mechanism is has the following format:
-  ///     DW_OP_constu <DWARF Address Space> DW_OP_swap DW_OP_xderef
-  void AppendAddressSpaceXDeref(unsigned AddressSpace,
-                                SmallVectorImpl<uint64_t> &Expr) const;
-
   /// A helper function to collect debug info for the default elements of a
   /// block.
   ///
@@ -548,11 +536,6 @@ public:
 
   /// Emit C++ namespace alias.
   llvm::DIImportedEntity *EmitNamespaceAlias(const NamespaceAliasDecl &NA);
-
-  /// Return the complete record type and field index for preserve-access
-  /// intrinsics.
-  std::pair<llvm::DIType *, unsigned>
-  getOrCreatePreserveAccessInfo(QualType Ty, const FieldDecl *Field);
 
   /// Emit standalone debug info for a type.
   llvm::DIType *getOrCreateStandaloneType(QualType Ty, SourceLocation Loc);

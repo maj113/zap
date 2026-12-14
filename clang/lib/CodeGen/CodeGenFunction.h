@@ -537,14 +537,6 @@ public:
   /// finally block or filter expression.
   bool IsOutlinedSEHHelper = false;
 
-  /// True if CodeGen currently emits code inside presereved access index
-  /// region.
-  bool IsInPreservedAIRegion = false;
-
-  /// True if CodeGen currently emits the argument of
-  /// __builtin_preserve_field_info.
-  bool IsInPreserveFieldInfo = false;
-
   /// True if the current statement has nomerge attribute.
   bool InNoMergeAttributedStmt = false;
 
