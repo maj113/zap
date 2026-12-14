@@ -2215,8 +2215,6 @@ static bool DetermineNoUndef(QualType QTy, CodeGenTypes &Types,
   }
   if (const VectorType *Vector = dyn_cast<VectorType>(QTy))
     return DetermineNoUndef(Vector->getElementType(), Types, DL, AI, false);
-  if (const MatrixType *Matrix = dyn_cast<MatrixType>(QTy))
-    return DetermineNoUndef(Matrix->getElementType(), Types, DL, AI, false);
   if (const ArrayType *Array = dyn_cast<ArrayType>(QTy))
     return DetermineNoUndef(Array->getElementType(), Types, DL, AI, false);
 

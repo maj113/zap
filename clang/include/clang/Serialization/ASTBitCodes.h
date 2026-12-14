@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 54;
+const unsigned VERSION_MAJOR = 55;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -836,9 +836,6 @@ enum PredefinedTypeIDs {
   /// \brief The '_Sat unsigned long _Fract' type
   PREDEF_TYPE_SAT_ULONG_FRACT_ID = 69,
 
-  /// A placeholder type for incomplete matrix index operations.
-  PREDEF_TYPE_INCOMPLETE_MATRIX_IDX = 72,
-
   /// \brief The '__bf16' type
   PREDEF_TYPE_BFLOAT16_ID = 73,
 
@@ -1282,9 +1279,6 @@ enum StmtCode {
 
   /// An ArraySubscriptExpr record.
   EXPR_ARRAY_SUBSCRIPT,
-
-  /// An MatrixSubscriptExpr record.
-  EXPR_MATRIX_SUBSCRIPT,
 
   /// A CallExpr record.
   EXPR_CALL,

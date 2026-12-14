@@ -1344,13 +1344,7 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       // declaration here, suggest moving them to the type instead. But only
       // do this for our own vendor attributes; moving other vendors'
       // attributes might hurt portability.
-      // There's one special case that we need to deal with here: The
-      // `MatrixType` attribute may only be used in a typedef declaration. If
-      // it's being used anywhere else, don't output the warning as
-      // ProcessDeclAttributes() will output an error anyway.
-      if (AL.isStandardAttributeSyntax() && AL.isClangScope() &&
-          !(AL.getKind() == ParsedAttr::AT_MatrixType &&
-            DS.getStorageClassSpec() != DeclSpec::SCS_typedef)) {
+      if (AL.isStandardAttributeSyntax() && AL.isClangScope()) {
         S.Diag(AL.getLoc(), diag::warn_type_attribute_deprecated_on_decl)
             << AL;
       }
@@ -2057,13 +2051,11 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
 }
 
 static bool CheckBitIntElementType(Sema &S, SourceLocation AttrLoc,
-                                   const BitIntType *BIT,
-                                   bool ForMatrixType = false) {
+                                   const BitIntType *BIT) {
   // Only support _BitInt elements with byte-sized power of 2 NumBits.
   unsigned NumBits = BIT->getNumBits();
   if (!llvm::isPowerOf2_32(NumBits))
-    return S.Diag(AttrLoc, diag::err_attribute_invalid_bitint_vector_type)
-           << ForMatrixType;
+    return S.Diag(AttrLoc, diag::err_attribute_invalid_bitint_vector_type);
   return false;
 }
 
@@ -2199,92 +2191,6 @@ QualType Sema::BuildExtVectorType(QualType T, Expr *SizeExpr,
   }
 
   return Context.getDependentSizedExtVectorType(T, SizeExpr, AttrLoc);
-}
-
-QualType Sema::BuildMatrixType(QualType ElementTy, Expr *NumRows, Expr *NumCols,
-                               SourceLocation AttrLoc) {
-  assert(Context.getLangOpts().MatrixTypes &&
-         "Should never build a matrix type when it is disabled");
-
-  // Check element type, if it is not dependent.
-  if (!ElementTy->isDependentType() &&
-      !MatrixType::isValidElementType(ElementTy, getLangOpts())) {
-    Diag(AttrLoc, diag::err_attribute_invalid_matrix_type) << ElementTy;
-    return QualType();
-  }
-
-  if (const auto *BIT = ElementTy->getAs<BitIntType>();
-      BIT &&
-      CheckBitIntElementType(*this, AttrLoc, BIT, /*ForMatrixType=*/true))
-    return QualType();
-
-  if (NumRows->isTypeDependent() || NumCols->isTypeDependent() ||
-      NumRows->isValueDependent() || NumCols->isValueDependent())
-    return Context.getDependentSizedMatrixType(ElementTy, NumRows, NumCols,
-                                               AttrLoc);
-
-  llvm::APSInt ValueRows, ValueColumns;
-  bool HasRows = NumRows->getIntegerConstantExpr(ValueRows, Context);
-  bool HasColumns = NumCols->getIntegerConstantExpr(ValueColumns, Context);
-
-  auto const RowRange = NumRows->getSourceRange();
-  auto const ColRange = NumCols->getSourceRange();
-
-  // Both are row and column expressions are invalid.
-  if (!HasRows && !HasColumns) {
-    Diag(AttrLoc, diag::err_attribute_argument_type)
-        << "matrix_type" << AANT_ArgumentIntegerConstant << RowRange
-        << ColRange;
-    return QualType();
-  }
-
-  // Only the row expression is invalid.
-  if (!HasRows) {
-    Diag(AttrLoc, diag::err_attribute_argument_type)
-        << "matrix_type" << AANT_ArgumentIntegerConstant << RowRange;
-    return QualType();
-  }
-
-  // Only the column expression is invalid.
-  if (!HasColumns) {
-    Diag(AttrLoc, diag::err_attribute_argument_type)
-        << "matrix_type" << AANT_ArgumentIntegerConstant << ColRange;
-    return QualType();
-  }
-
-  // Check the matrix dimensions.
-  unsigned MatrixRows = static_cast<unsigned>(ValueRows.getZExtValue());
-  unsigned MatrixColumns = static_cast<unsigned>(ValueColumns.getZExtValue());
-  if (MatrixRows == 0 && MatrixColumns == 0) {
-    Diag(AttrLoc, diag::err_attribute_zero_size)
-        << "matrix" << RowRange << ColRange;
-    return QualType();
-  }
-  if (MatrixRows == 0) {
-    Diag(AttrLoc, diag::err_attribute_zero_size) << "matrix" << RowRange;
-    return QualType();
-  }
-  if (MatrixColumns == 0) {
-    Diag(AttrLoc, diag::err_attribute_zero_size) << "matrix" << ColRange;
-    return QualType();
-  }
-  if (MatrixRows > Context.getLangOpts().MaxMatrixDimension &&
-      MatrixColumns > Context.getLangOpts().MaxMatrixDimension) {
-    Diag(AttrLoc, diag::err_attribute_size_too_large)
-        << RowRange << ColRange << "matrix row and column";
-    return QualType();
-  }
-  if (MatrixRows > Context.getLangOpts().MaxMatrixDimension) {
-    Diag(AttrLoc, diag::err_attribute_size_too_large)
-        << RowRange << "matrix row";
-    return QualType();
-  }
-  if (MatrixColumns > Context.getLangOpts().MaxMatrixDimension) {
-    Diag(AttrLoc, diag::err_attribute_size_too_large)
-        << ColRange << "matrix column";
-    return QualType();
-  }
-  return Context.getConstantMatrixType(ElementTy, MatrixRows, MatrixColumns);
 }
 
 bool Sema::CheckFunctionReturnType(QualType T, SourceLocation Loc) {
@@ -5017,21 +4923,6 @@ static void fillAttributedTypeLoc(AttributedTypeLoc TL,
   TL.setAttr(State.takeAttrForAttributedType(TL.getTypePtr()));
 }
 
-static void fillMatrixTypeLoc(MatrixTypeLoc MTL,
-                              const ParsedAttributesView &Attrs) {
-  for (const ParsedAttr &AL : Attrs) {
-    if (AL.getKind() == ParsedAttr::AT_MatrixType) {
-      MTL.setAttrNameLoc(AL.getLoc());
-      MTL.setAttrRowOperand(AL.getArgAsExpr(0));
-      MTL.setAttrColumnOperand(AL.getArgAsExpr(1));
-      MTL.setAttrOperandParensRange(SourceRange());
-      return;
-    }
-  }
-
-  llvm_unreachable("no matrix_type attribute found at the expected location!");
-}
-
 static void fillAtomicQualLoc(AtomicTypeLoc ATL, const DeclaratorChunk &Chunk) {
   SourceLocation Loc;
   switch (Chunk.Kind) {
@@ -5408,9 +5299,6 @@ namespace {
     void
     VisitDependentSizedExtVectorTypeLoc(DependentSizedExtVectorTypeLoc TL) {
       TL.setNameLoc(Chunk.Loc);
-    }
-    void VisitMatrixTypeLoc(MatrixTypeLoc TL) {
-      fillMatrixTypeLoc(TL, Chunk.getAttrs());
     }
 
     void VisitTypeLoc(TypeLoc TL) {
@@ -7264,21 +7152,6 @@ static void HandleArmSveVectorBitsTypeAttr(QualType &CurType, ParsedAttr &Attr,
   CurType = S.Context.getVectorType(EltType, VecSize, VecKind);
 }
 
-/// HandleMatrixTypeAttr - "matrix_type" attribute, like ext_vector_type
-static void HandleMatrixTypeAttr(QualType &CurType, const ParsedAttr &Attr,
-                                 Sema &S) {
-  if (!S.getLangOpts().MatrixTypes) {
-    S.Diag(Attr.getLoc(), diag::err_builtin_matrix_disabled);
-    return;
-  }
-
-  Expr *RowsExpr = Attr.getArgAsExpr(0);
-  Expr *ColsExpr = Attr.getArgAsExpr(1);
-  QualType T = S.BuildMatrixType(CurType, RowsExpr, ColsExpr, Attr.getLoc());
-  if (!T.isNull())
-    CurType = T;
-}
-
 static void HandleAnnotateTypeAttr(TypeProcessingState &State,
                                    QualType &CurType, const ParsedAttr &PA) {
   Sema &S = State.getSema();
@@ -7491,11 +7364,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       state.setParsedNoDeref(true);
       break;
     }
-
-    case ParsedAttr::AT_MatrixType:
-      HandleMatrixTypeAttr(type, attr, state.getSema());
-      attr.setUsedAsTypeAttr();
-      break;
 
     MS_TYPE_ATTRS_CASELIST:
       if (!handleMSPointerTypeQualifierAttr(state, attr, type))

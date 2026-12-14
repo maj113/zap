@@ -2633,12 +2633,6 @@ private:
                                        BuiltinCountedByRefKind K);
   bool BuiltinCountedByRef(CallExpr *TheCall);
 
-  // Matrix builtin handling.
-  ExprResult BuiltinMatrixTranspose(CallExpr *TheCall, ExprResult CallResult);
-  ExprResult BuiltinMatrixColumnMajorLoad(CallExpr *TheCall,
-                                          ExprResult CallResult);
-  ExprResult BuiltinMatrixColumnMajorStore(CallExpr *TheCall,
-                                           ExprResult CallResult);
 
   /// CheckFormatArguments - Check calls to printf and scanf (and similar
   /// functions) for correct use of format strings.
@@ -6944,10 +6938,6 @@ public:
   ExprResult CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
                                              Expr *Idx, SourceLocation RLoc);
 
-  ExprResult CreateBuiltinMatrixSubscriptExpr(Expr *Base, Expr *RowIdx,
-                                              Expr *ColumnIdx,
-                                              SourceLocation RBLoc);
-
   /// ConvertArgumentsForCall - Converts the arguments specified in
   /// Args/NumArgs to the parameter types of the function FDecl with
   /// function prototype Proto. Call is the call expression itself, and
@@ -7381,20 +7371,11 @@ public:
   QualType CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
                                       SourceLocation Loc,
                                       BinaryOperatorKind Opc);
-  QualType CheckMatrixLogicalOperands(ExprResult &LHS, ExprResult &RHS,
-                                      SourceLocation Loc,
-                                      BinaryOperatorKind Opc);
   // type checking for sizeless vector binary operators.
   QualType CheckSizelessVectorOperands(ExprResult &LHS, ExprResult &RHS,
                                        SourceLocation Loc, bool IsCompAssign,
                                        ArithConvKind OperationKind);
 
-  /// Type checking for matrix binary operators.
-  QualType CheckMatrixElementwiseOperands(ExprResult &LHS, ExprResult &RHS,
-                                          SourceLocation Loc,
-                                          bool IsCompAssign);
-  QualType CheckMatrixMultiplyOperands(ExprResult &LHS, ExprResult &RHS,
-                                       SourceLocation Loc, bool IsCompAssign);
 
   /// Are the two types SVE-bitcast-compatible types? I.e. is bitcasting from
   /// the first SVE type (e.g. an SVE VLAT) to the second type (e.g. an SVE
@@ -7403,10 +7384,6 @@ public:
   /// This will also return false if the two given types do not make sense from
   /// the perspective of SVE bitcasts.
   bool isValidSveBitcast(QualType srcType, QualType destType);
-
-  /// Are the two types matrix types and do they have the same dimensions i.e.
-  /// do they have the same number of rows and the same number of columns?
-  bool areMatrixTypesOfTheSameDimension(QualType srcTy, QualType destTy);
 
   bool areVectorTypesSameSize(QualType srcType, QualType destType);
 
@@ -7440,12 +7417,6 @@ public:
   ExprResult checkUnknownAnyArg(SourceLocation callLoc, Expr *result,
                                 QualType &paramType);
 
-  // CheckMatrixCast - Check type constraints for matrix casts.
-  // We allow casting between matrixes of the same dimensions i.e. when they
-  // have the same number of rows and column. Returns true if the cast is
-  // invalid.
-  bool CheckMatrixCast(SourceRange R, QualType DestTy, QualType SrcTy,
-                       CastKind &Kind);
 
   // CheckVectorCast - check type constraints for vectors.
   // Since vectors are an extension, there are no C standard reference for this.
@@ -14381,8 +14352,6 @@ public:
   /// Run the required checks for the extended vector type.
   QualType BuildExtVectorType(QualType T, Expr *ArraySize,
                               SourceLocation AttrLoc);
-  QualType BuildMatrixType(QualType T, Expr *NumRows, Expr *NumColumns,
-                           SourceLocation AttrLoc);
 
   QualType BuildCountAttributedArrayOrPointerType(QualType WrappedTy,
                                                   Expr *CountExpr,

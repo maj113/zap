@@ -2389,8 +2389,6 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::DependentSizedExtVector:
   case Type::Vector:
   case Type::ExtVector:
-  case Type::ConstantMatrix:
-  case Type::DependentSizedMatrix:
   case Type::FunctionProto:
   case Type::FunctionNoProto:
   case Type::Paren:
@@ -3906,37 +3904,6 @@ void CXXNameMangler::mangleType(const DependentSizedExtVectorType *T) {
   mangleType(T->getElementType());
 }
 
-void CXXNameMangler::mangleType(const ConstantMatrixType *T) {
-  // Mangle matrix types as a vendor extended type:
-  // u<Len>matrix_typeI<Rows><Columns><element type>E
-
-  mangleVendorType("matrix_type");
-
-  Out << "I";
-  auto &ASTCtx = getASTContext();
-  unsigned BitWidth = ASTCtx.getTypeSize(ASTCtx.getSizeType());
-  llvm::APSInt Rows(BitWidth);
-  Rows = T->getNumRows();
-  mangleIntegerLiteral(ASTCtx.getSizeType(), Rows);
-  llvm::APSInt Columns(BitWidth);
-  Columns = T->getNumColumns();
-  mangleIntegerLiteral(ASTCtx.getSizeType(), Columns);
-  mangleType(T->getElementType());
-  Out << "E";
-}
-
-void CXXNameMangler::mangleType(const DependentSizedMatrixType *T) {
-  // Mangle matrix types as a vendor extended type:
-  // u<Len>matrix_typeI<row expr><column expr><element type>E
-  mangleVendorType("matrix_type");
-
-  Out << "I";
-  mangleTemplateArgExpr(T->getRowExpr());
-  mangleTemplateArgExpr(T->getColumnExpr());
-  mangleType(T->getElementType());
-  Out << "E";
-}
-
 void CXXNameMangler::mangleType(const DependentAddressSpaceType *T) {
   SplitQualType split = T->getPointeeType().split();
   mangleQualifiers(split.Quals, T);
@@ -4959,16 +4926,6 @@ recurse:
     break;
   }
 
-  case Expr::MatrixSubscriptExprClass: {
-    NotPrimaryExpr();
-    const MatrixSubscriptExpr *ME = cast<MatrixSubscriptExpr>(E);
-    Out << "ixix";
-    mangleExpression(ME->getBase());
-    mangleExpression(ME->getRowIdx());
-    mangleExpression(ME->getColumnIdx());
-    break;
-  }
-
   case Expr::CompoundAssignOperatorClass: // fallthrough
   case Expr::BinaryOperatorClass: {
     NotPrimaryExpr();
@@ -5896,9 +5853,6 @@ static bool isZeroInitialized(QualType T, const APValue &V) {
     return true;
   }
 
-  case APValue::Matrix:
-    llvm_unreachable("Matrix APValues not yet supported");
-
   case APValue::Int:
     return !V.getInt();
 
@@ -6114,9 +6068,6 @@ void CXXNameMangler::mangleValueInTemplateArg(QualType T, const APValue &V,
     Out << 'E';
     break;
   }
-
-  case APValue::Matrix:
-    llvm_unreachable("Matrix template argument mangling not yet supported");
 
   case APValue::Int:
     mangleIntegerLiteral(T, V.getInt());

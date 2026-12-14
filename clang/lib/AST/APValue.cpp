@@ -46,12 +46,6 @@ static bool visitAPValue(const APValue &Value,
         return false;
     return true;
 
-  case APValue::Matrix:
-    for (unsigned I = 0, N = Value.getMatrixNumElements(); I != N; ++I)
-      if (!visitAPValue(Value.getMatrixElt(I), Visitor))
-        return false;
-    return true;
-
   case APValue::Array:
     for (unsigned I = 0, N = Value.getArrayInitializedElts(); I != N; ++I)
       if (!visitAPValue(Value.getArrayInitializedElt(I), Visitor))
@@ -380,11 +374,6 @@ APValue::APValue(const APValue &RHS)
     setVector(((const Vec *)(const char *)&RHS.Data)->Elts,
               RHS.getVectorLength());
     break;
-  case Matrix:
-    MakeMatrix();
-    setMatrix(((const Mat *)(const char *)&RHS.Data)->Elts,
-              RHS.getMatrixNumRows(), RHS.getMatrixNumColumns());
-    break;
   case ComplexInt:
     MakeComplexInt();
     setComplexInt(RHS.getComplexIntReal(), RHS.getComplexIntImag());
@@ -473,8 +462,6 @@ void APValue::DestroyDataAndMakeUninit() {
     ((APFixedPoint *)(char *)&Data)->~APFixedPoint();
   else if (Kind == Vector)
     ((Vec *)(char *)&Data)->~Vec();
-  else if (Kind == Matrix)
-    ((Mat *)(char *)&Data)->~Mat();
   else if (Kind == ComplexInt)
     ((ComplexAPSInt *)(char *)&Data)->~ComplexAPSInt();
   else if (Kind == ComplexFloat)
@@ -508,7 +495,6 @@ bool APValue::needsCleanup() const {
   case Union:
   case Array:
   case Vector:
-  case Matrix:
     return true;
   case Int:
     return getInt().needsCleanup();
@@ -678,12 +664,6 @@ void APValue::Profile(llvm::FoldingSetNodeID &ID) const {
       getVectorElt(I).Profile(ID);
     return;
 
-  case Matrix:
-    for (unsigned R = 0, N = getMatrixNumRows(); R != N; ++R)
-      for (unsigned C = 0, M = getMatrixNumColumns(); C != M; ++C)
-        getMatrixElt(R, C).Profile(ID);
-    return;
-
   case Int:
     profileIntValue(ID, getInt());
     return;
@@ -850,24 +830,6 @@ void APValue::printPretty(raw_ostream &Out, const PrintingPolicy &Policy,
     for (unsigned i = 1; i != getVectorLength(); ++i) {
       Out << ", ";
       getVectorElt(i).printPretty(Out, Policy, ElemTy, Ctx);
-    }
-    Out << '}';
-    return;
-  }
-  case APValue::Matrix: {
-    const auto *MT = Ty->castAs<ConstantMatrixType>();
-    QualType ElemTy = MT->getElementType();
-    Out << '{';
-    for (unsigned R = 0; R < getMatrixNumRows(); ++R) {
-      if (R != 0)
-        Out << ", ";
-      Out << '{';
-      for (unsigned C = 0; C < getMatrixNumColumns(); ++C) {
-        if (C != 0)
-          Out << ", ";
-        getMatrixElt(R, C).printPretty(Out, Policy, ElemTy, Ctx);
-      }
-      Out << '}';
     }
     Out << '}';
     return;

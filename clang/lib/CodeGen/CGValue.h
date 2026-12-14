@@ -181,8 +181,7 @@ class LValue {
     VectorElt,    // This is a vector element l-value (V[i]), use getVector*
     BitField,     // This is a bitfield l-value, use getBitfield*.
     ExtVectorElt, // This is an extended vector subset, use getExtVectorComp
-    GlobalReg,    // This is a register l-value, use getGlobalReg()
-    MatrixElt     // This is a matrix element, use getVector*
+    GlobalReg     // This is a register l-value, use getGlobalReg()
   } LVType;
 
   union {
@@ -249,7 +248,6 @@ public:
   bool isBitField() const { return LVType == BitField; }
   bool isExtVectorElt() const { return LVType == ExtVectorElt; }
   bool isGlobalReg() const { return LVType == GlobalReg; }
-  bool isMatrixElt() const { return LVType == MatrixElt; }
 
   bool isVolatileQualified() const { return Quals.hasVolatile(); }
   bool isRestrictQualified() const { return Quals.hasRestrict(); }
@@ -316,19 +314,6 @@ public:
   }
   llvm::Value *getVectorIdx() const {
     assert(isVectorElt());
-    return VectorIdx;
-  }
-
-  Address getMatrixAddress() const {
-    assert(isMatrixElt());
-    return Addr;
-  }
-  llvm::Value *getMatrixPointer() const {
-    assert(isMatrixElt());
-    return Addr.getBasePointer();
-  }
-  llvm::Value *getMatrixIdx() const {
-    assert(isMatrixElt());
     return VectorIdx;
   }
 
@@ -417,16 +402,6 @@ public:
     R.Initialize(type, type.getQualifiers(), Address::invalid(),
                  LValueBaseInfo(AlignmentSource::Decl), TBAAAccessInfo());
     R.V = V;
-    return R;
-  }
-
-  static LValue MakeMatrixElt(Address matAddress, llvm::Value *Idx,
-                              QualType type, LValueBaseInfo BaseInfo,
-                              TBAAAccessInfo TBAAInfo) {
-    LValue R;
-    R.LVType = MatrixElt;
-    R.VectorIdx = Idx;
-    R.Initialize(type, type.getQualifiers(), matAddress, BaseInfo, TBAAInfo);
     return R;
   }
 

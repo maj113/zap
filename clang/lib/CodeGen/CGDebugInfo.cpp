@@ -3272,33 +3272,6 @@ llvm::DIType *CGDebugInfo::CreateType(const VectorType *Ty,
   return DBuilder.createVectorType(Size, Align, ElementTy, SubscriptArray);
 }
 
-llvm::DIType *CGDebugInfo::CreateType(const ConstantMatrixType *Ty,
-                                      llvm::DIFile *Unit) {
-  // FIXME: Create another debug type for matrices
-  // For the time being, it treats it like a nested ArrayType.
-
-  llvm::DIType *ElementTy = getOrCreateType(Ty->getElementType(), Unit);
-  uint64_t Size = CGM.getContext().getTypeSize(Ty);
-  uint32_t Align = getTypeAlignIfRequired(Ty, CGM.getContext());
-
-  // Create ranges for both dimensions.
-  llvm::SmallVector<llvm::Metadata *, 2> Subscripts;
-  auto *ColumnCountNode =
-      llvm::ConstantAsMetadata::get(llvm::ConstantInt::getSigned(
-          llvm::Type::getInt64Ty(CGM.getLLVMContext()), Ty->getNumColumns()));
-  auto *RowCountNode =
-      llvm::ConstantAsMetadata::get(llvm::ConstantInt::getSigned(
-          llvm::Type::getInt64Ty(CGM.getLLVMContext()), Ty->getNumRows()));
-  Subscripts.push_back(DBuilder.getOrCreateSubrange(
-      ColumnCountNode /*count*/, nullptr /*lowerBound*/, nullptr /*upperBound*/,
-      nullptr /*stride*/));
-  Subscripts.push_back(DBuilder.getOrCreateSubrange(
-      RowCountNode /*count*/, nullptr /*lowerBound*/, nullptr /*upperBound*/,
-      nullptr /*stride*/));
-  llvm::DINodeArray SubscriptArray = DBuilder.getOrCreateArray(Subscripts);
-  return DBuilder.createArrayType(Size, Align, ElementTy, SubscriptArray);
-}
-
 llvm::DIType *CGDebugInfo::CreateType(const ArrayType *Ty, llvm::DIFile *Unit) {
   uint64_t Size;
   uint32_t Align;
@@ -3714,8 +3687,6 @@ llvm::DIType *CGDebugInfo::CreateTypeNode(QualType Ty, llvm::DIFile *Unit) {
   case Type::ExtVector:
   case Type::Vector:
     return CreateType(cast<VectorType>(Ty), Unit);
-  case Type::ConstantMatrix:
-    return CreateType(cast<ConstantMatrixType>(Ty), Unit);
   case Type::Builtin:
     return CreateType(cast<BuiltinType>(Ty));
   case Type::Complex:

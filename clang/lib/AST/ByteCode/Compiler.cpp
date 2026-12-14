@@ -454,9 +454,6 @@ bool Compiler<Emitter>::VisitCastExpr(const CastExpr *E) {
   case CK_LValueToRValue: {
     // This *could* work I guess, but the current interpreter rejects (via
     // checkLiteralType).
-    if (E->getType()->isConstantMatrixType())
-      return false;
-
     if (ToLValue && E->getType()->isPointerType()) {
       assert(!DiscardResult);
       if (!this->visit(SubExpr))
@@ -2112,20 +2109,6 @@ bool Compiler<Emitter>::VisitImplicitValueInitExpr(
     return true;
   }
 
-  if (const auto *MT = E->getType()->getAs<ConstantMatrixType>()) {
-    unsigned NumElems = MT->getNumElementsFlattened();
-    QualType ElemQT = MT->getElementType();
-    PrimType ElemT = classifyPrim(ElemQT);
-
-    for (unsigned I = 0; I != NumElems; ++I) {
-      if (!this->visitZeroInitializer(ElemT, ElemQT, E))
-        return false;
-      if (!this->emitInitElem(ElemT, I, E))
-        return false;
-    }
-    return true;
-  }
-
   return false;
 }
 
@@ -2476,25 +2459,6 @@ bool Compiler<Emitter>::visitInitList(ArrayRef<const Expr *> Inits,
       if (!this->visitZeroInitializer(ElemT, ElemQT, E))
         return false;
       if (!this->emitInitElem(ElemT, InitIndex, E))
-        return false;
-    }
-    return true;
-  }
-
-  if (const auto *MT = QT->getAs<ConstantMatrixType>()) {
-    unsigned NumElems = MT->getNumElementsFlattened();
-    assert(Inits.size() == NumElems);
-
-    QualType ElemQT = MT->getElementType();
-    PrimType ElemT = classifyPrim(ElemQT);
-
-    // Matrix initializer list elements are in row-major order, which matches
-    // the matrix APValue convention and therefore no index remapping is
-    // required.
-    for (unsigned I = 0; I != NumElems; ++I) {
-      if (!this->visit(Inits[I]))
-        return false;
-      if (!this->emitInitElem(ElemT, I, E))
         return false;
     }
     return true;

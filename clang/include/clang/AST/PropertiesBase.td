@@ -127,13 +127,6 @@ def LValuePathSerializationHelper :
     PropertyType<"APValue::LValuePathSerializationHelper"> {
   let BufferElementTypes = [ LValuePathEntry ];
 }
-def MatrixLayoutKind : EnumPropertyType<"MatrixType::LayoutKind"> {
-  let PackOptional =
-    "value.value_or(static_cast<MatrixType::LayoutKind>(2))";
-  let UnpackOptional =
-    "value == static_cast<MatrixType::LayoutKind>(2) ? std::nullopt : "
-    "std::optional<MatrixType::LayoutKind>(value)";
-}
 def NestedNameSpecifier : PropertyType<"NestedNameSpecifier">;
 def NestedNameSpecifierKind : EnumPropertyType<"NestedNameSpecifier::Kind">;
 def OverloadedOperatorKind : EnumPropertyType;
@@ -353,29 +346,6 @@ let Class = PropertyTypeCase<APValue, "Vector"> in {
     (void)result.setVectorUninit(length);
     for (unsigned i = 0; i < length; i++)
       result.getVectorElt(i) = elements[i];
-    return result;
-  }]>;
-}
-let Class = PropertyTypeCase<APValue, "Matrix"> in {
-  def : ReadHelper<[{
-    SmallVector<APValue, 16> buffer;
-    unsigned numElts = node.getMatrixNumElements();
-    for (unsigned i = 0; i < numElts; ++i)
-      buffer.push_back(node.getMatrixElt(i));
-  }]>;
-  def : Property<"numRows", UInt32> {
-    let Read = [{ node.getMatrixNumRows() }];
-  }
-  def : Property<"numCols", UInt32> {
-    let Read = [{ node.getMatrixNumColumns() }];
-  }
-  def : Property<"elements", Array<APValue>> { let Read = [{ buffer }]; }
-  def : Creator<[{
-    APValue result;
-    result.MakeMatrix();
-    (void)result.setMatrixUninit(numRows, numCols);
-    for (unsigned i = 0; i < elements.size(); i++)
-      result.getMatrixElt(i) = elements[i];
     return result;
   }]>;
 }

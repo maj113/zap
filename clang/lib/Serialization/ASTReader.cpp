@@ -4849,21 +4849,6 @@ void TypeLocReader::VisitExtVectorTypeLoc(ExtVectorTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }
 
-void TypeLocReader::VisitConstantMatrixTypeLoc(ConstantMatrixTypeLoc TL) {
-  TL.setAttrNameLoc(readSourceLocation());
-  TL.setAttrOperandParensRange(readSourceRange());
-  TL.setAttrRowOperand(Reader.readExpr());
-  TL.setAttrColumnOperand(Reader.readExpr());
-}
-
-void TypeLocReader::VisitDependentSizedMatrixTypeLoc(
-    DependentSizedMatrixTypeLoc TL) {
-  TL.setAttrNameLoc(readSourceLocation());
-  TL.setAttrOperandParensRange(readSourceRange());
-  TL.setAttrRowOperand(Reader.readExpr());
-  TL.setAttrColumnOperand(Reader.readExpr());
-}
-
 void TypeLocReader::VisitFunctionTypeLoc(FunctionTypeLoc TL) {
   TL.setLocalRangeBegin(readSourceLocation());
   TL.setLParenLoc(readSourceLocation());
@@ -5312,9 +5297,6 @@ QualType ASTReader::GetType(TypeID ID) {
       break;
     case PREDEF_TYPE_BUILTIN_FN:
       T = Context.BuiltinFnTy;
-      break;
-    case PREDEF_TYPE_INCOMPLETE_MATRIX_IDX:
-      T = Context.IncompleteMatrixIdxTy;
       break;
 #define SVE_TYPE(Name, Id, SingletonId) \
     case PREDEF_TYPE_##Id##_ID: \

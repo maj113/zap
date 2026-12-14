@@ -90,10 +90,6 @@ public:
     /// or vector.
     EK_VectorElement,
 
-    /// The entity being initialized is an element of a matrix.
-    /// or matrix.
-    EK_MatrixElement,
-
     /// The entity being initialized is a field of block descriptor for
     /// the copied-in c++ object.
     EK_BlockElement,
@@ -222,7 +218,7 @@ private:
     /// virtual base.
     llvm::PointerIntPair<const CXXBaseSpecifier *, 1> Base;
 
-    /// When Kind == EK_ArrayElement, EK_VectorElement, EK_MatrixElement,
+    /// When Kind == EK_ArrayElement, EK_VectorElement,
     /// or EK_ComplexElement, the index of the array or vector element being
     /// initialized.
     unsigned Index;
@@ -547,7 +543,7 @@ public:
   /// element's index.
   unsigned getElementIndex() const {
     assert(getKind() == EK_ArrayElement || getKind() == EK_VectorElement ||
-           getKind() == EK_MatrixElement || getKind() == EK_ComplexElement);
+           getKind() == EK_ComplexElement);
     return Index;
   }
 
@@ -555,7 +551,7 @@ public:
   /// element, sets the element index.
   void setElementIndex(unsigned Index) {
     assert(getKind() == EK_ArrayElement || getKind() == EK_VectorElement ||
-           getKind() == EK_MatrixElement || getKind() == EK_ComplexElement);
+           getKind() == EK_ComplexElement);
     this->Index = Index;
   }
 
@@ -1035,9 +1031,6 @@ public:
 
     /// Non-const lvalue reference binding to a vector element.
     FK_NonConstLValueReferenceBindingToVectorElement,
-
-    /// Non-const lvalue reference binding to a matrix element.
-    FK_NonConstLValueReferenceBindingToMatrixElement,
 
     /// Non-const lvalue reference binding to an lvalue of unrelated
     /// type.

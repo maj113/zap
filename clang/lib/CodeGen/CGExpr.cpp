@@ -23,7 +23,6 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/InferAlloc.h"
-#include "clang/AST/MatrixUtils.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/CodeGenOptions.h"
@@ -38,7 +37,6 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
-#include "llvm/IR/MatrixBuilder.h"
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/MathExtras.h"
@@ -160,16 +158,6 @@ RawAddress CodeGenFunction::CreateMemTemp(QualType Ty, CharUnits Align,
   RawAddress Result =
       CreateTempAlloca(ConvertTypeForMem(Ty), Ty.getAddressSpace(), Align, Name,
                        /*ArraySize=*/nullptr, Alloca);
-
-  if (Ty->isConstantMatrixType()) {
-    auto *ArrayTy = cast<llvm::ArrayType>(Result.getElementType());
-    auto *ArrayElementTy = ArrayTy->getElementType();
-    auto ArrayElements = ArrayTy->getNumElements();
-    auto *VectorTy = llvm::FixedVectorType::get(ArrayElementTy, ArrayElements);
-
-    Result = Address(Result.getPointer(), VectorTy, Result.getAlignment(),
-                     KnownNonNull);
-  }
   return Result;
 }
 
@@ -1259,8 +1247,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
     return EmitUnaryOpLValue(cast<UnaryOperator>(E));
   case Expr::ArraySubscriptExprClass:
     return EmitArraySubscriptExpr(cast<ArraySubscriptExpr>(E));
-  case Expr::MatrixSubscriptExprClass:
-    return EmitMatrixSubscriptExpr(cast<MatrixSubscriptExpr>(E));
   case Expr::ExtVectorElementExprClass:
     return EmitExtVectorElementExpr(cast<ExtVectorElementExpr>(E));
   case Expr::CXXThisExprClass:
@@ -1538,7 +1524,7 @@ llvm::Value *CodeGenFunction::EmitToMemory(llvm::Value *Value, QualType Ty) {
   if (auto *AtomicTy = Ty->getAs<AtomicType>())
     Ty = AtomicTy->getValueType();
 
-  if (Ty->isExtVectorBoolType() || Ty->isConstantMatrixBoolType()) {
+  if (Ty->isExtVectorBoolType()) {
     llvm::Type *StoreTy = convertTypeForLoadStore(Ty, Value->getType());
 
     if (Value->getType() == StoreTy)
@@ -1586,8 +1572,7 @@ llvm::Value *CodeGenFunction::EmitFromMemory(llvm::Value *Value, QualType Ty) {
   }
 
   llvm::Type *ResTy = ConvertType(Ty);
-  bool HasBoolRep = Ty->hasBooleanRepresentation() ||
-                    Ty->isExtVectorBoolType() || Ty->isConstantMatrixBoolType();
+  bool HasBoolRep = Ty->hasBooleanRepresentation() || Ty->isExtVectorBoolType();
   if (HasBoolRep && CGM.getCodeGenOpts().isConvertingBoolWithCmp0()) {
     return Builder.CreateICmpNE(
         Value, llvm::Constant::getNullValue(Value->getType()), "loadedv");
@@ -1596,43 +1581,6 @@ llvm::Value *CodeGenFunction::EmitFromMemory(llvm::Value *Value, QualType Ty) {
     return Builder.CreateTrunc(Value, ResTy, "loadedv");
 
   return Value;
-}
-
-// Convert the pointer of \p Addr to a pointer to a vector (the value type of
-// MatrixType), if it points to a array (the memory type of MatrixType).
-static RawAddress MaybeConvertMatrixAddress(RawAddress Addr,
-                                            CodeGenFunction &CGF,
-                                            bool IsVector = true) {
-  auto *ArrayTy = dyn_cast<llvm::ArrayType>(Addr.getElementType());
-  if (ArrayTy && IsVector) {
-    auto ArrayElements = ArrayTy->getNumElements();
-    auto *ArrayElementTy = ArrayTy->getElementType();
-    auto *VectorTy = llvm::FixedVectorType::get(ArrayElementTy, ArrayElements);
-
-    return Addr.withElementType(VectorTy);
-  }
-  auto *VectorTy = dyn_cast<llvm::VectorType>(Addr.getElementType());
-  if (VectorTy && !IsVector) {
-    auto *ArrayTy = llvm::ArrayType::get(
-        VectorTy->getElementType(),
-        cast<llvm::FixedVectorType>(VectorTy)->getNumElements());
-
-    return Addr.withElementType(ArrayTy);
-  }
-
-  return Addr;
-}
-
-// Emit a store of a matrix LValue. This may require casting the original
-// pointer to memory address (ArrayType) to a pointer to the value type
-// (VectorType).
-static void EmitStoreOfMatrixScalar(llvm::Value *value, LValue lvalue,
-                                    bool isInit, CodeGenFunction &CGF) {
-  Address Addr = MaybeConvertMatrixAddress(lvalue.getAddress(), CGF,
-                                           value->getType()->isVectorTy());
-  CGF.EmitStoreOfScalar(value, Addr, lvalue.isVolatile(), lvalue.getType(),
-                        lvalue.getBaseInfo(), lvalue.getTBAAInfo(), isInit,
-                        lvalue.isNontemporal());
 }
 
 void CodeGenFunction::EmitStoreOfScalar(llvm::Value *Value, Address Addr,
@@ -1693,25 +1641,9 @@ void CodeGenFunction::EmitStoreOfScalar(llvm::Value *Value, Address Addr,
 
 void CodeGenFunction::EmitStoreOfScalar(llvm::Value *value, LValue lvalue,
                                         bool isInit) {
-  if (lvalue.getType()->isConstantMatrixType()) {
-    EmitStoreOfMatrixScalar(value, lvalue, isInit, *this);
-    return;
-  }
-
   EmitStoreOfScalar(value, lvalue.getAddress(), lvalue.isVolatile(),
                     lvalue.getType(), lvalue.getBaseInfo(),
                     lvalue.getTBAAInfo(), isInit, lvalue.isNontemporal());
-}
-
-// Emit a load of a LValue of matrix type. This may require casting the pointer
-// to memory address (ArrayType) to a pointer to the value type (VectorType).
-static RValue EmitLoadOfMatrixLValue(LValue LV, SourceLocation Loc,
-                                     CodeGenFunction &CGF) {
-  assert(LV.getType()->isConstantMatrixType());
-  RawAddress DestAddr = LV.getAddress();
-  Address Addr = MaybeConvertMatrixAddress(DestAddr, CGF);
-  LV.setAddress(Addr);
-  return RValue::get(CGF.EmitLoadOfScalar(LV, Loc));
 }
 
 RValue CodeGenFunction::EmitLoadOfAnyValue(LValue LV, AggValueSlot Slot,
@@ -1745,9 +1677,6 @@ RValue CodeGenFunction::EmitLoadOfLValue(LValue LV, SourceLocation Loc) {
   if (LV.isSimple()) {
     assert(!LV.getType()->isFunctionType());
 
-    if (LV.getType()->isConstantMatrixType())
-      return EmitLoadOfMatrixLValue(LV, Loc, *this);
-
     // Everything needs a load.
     return RValue::get(EmitLoadOfScalar(LV, Loc));
   }
@@ -1770,21 +1699,6 @@ RValue CodeGenFunction::EmitLoadOfLValue(LValue LV, SourceLocation Loc) {
   if (LV.isGlobalReg())
     return EmitLoadOfGlobalRegLValue(LV);
 
-  if (LV.isMatrixElt()) {
-    llvm::Value *Idx = LV.getMatrixIdx();
-    QualType EltTy = LV.getType();
-    if (const auto *MatTy = EltTy->getAs<ConstantMatrixType>()) {
-      EltTy = MatTy->getElementType();
-      if (CGM.getCodeGenOpts().isOptimizedBuild()) {
-        llvm::MatrixBuilder MB(Builder);
-        MB.CreateIndexAssumption(Idx, MatTy->getNumElementsFlattened());
-      }
-    }
-    llvm::LoadInst *Load =
-        Builder.CreateLoad(LV.getMatrixAddress(), LV.isVolatileQualified());
-    llvm::Value *Elt = Builder.CreateExtractElement(Load, Idx, "matrixext");
-    return RValue::get(EmitFromMemory(Elt, EltTy));
-  }
   assert(LV.isBitField() && "Unknown LValue type!");
   return EmitLoadOfBitfieldLValue(LV, Loc);
 }
@@ -1968,22 +1882,6 @@ void CodeGenFunction::EmitStoreThroughLValue(RValue Src, LValue Dst,
     if (Dst.isGlobalReg())
       return EmitStoreThroughGlobalRegLValue(Src, Dst);
 
-    if (Dst.isMatrixElt()) {
-      llvm::Value *Idx = Dst.getMatrixIdx();
-      if (CGM.getCodeGenOpts().isOptimizedBuild()) {
-        const auto *const MatTy = Dst.getType()->castAs<ConstantMatrixType>();
-        llvm::MatrixBuilder MB(Builder);
-        MB.CreateIndexAssumption(Idx, MatTy->getNumElementsFlattened());
-      }
-      llvm::Instruction *Load = Builder.CreateLoad(Dst.getMatrixAddress());
-      llvm::Value *InsertVal = Src.getScalarVal();
-      llvm::Value *Vec =
-          Builder.CreateInsertElement(Load, InsertVal, Idx, "matins");
-      auto *I = Builder.CreateStore(Vec, Dst.getMatrixAddress(),
-                                    Dst.isVolatileQualified());
-      addInstToCurrentSourceAtom(I, Vec);
-      return;
-    }
     assert(Dst.isBitField() && "Unknown LValue type");
     return EmitStoreThroughBitfieldLValue(Src, Dst);
   }
@@ -2941,37 +2839,6 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
   return MakeAddrLValue(Addr, E->getType(), EltBaseInfo, EltTBAAInfo);
 }
 
-llvm::Value *CodeGenFunction::EmitMatrixIndexExpr(const Expr *E) {
-  llvm::Value *Idx = EmitScalarExpr(E);
-  if (Idx->getType() == IntPtrTy)
-    return Idx;
-  bool IsSigned = E->getType()->isSignedIntegerOrEnumerationType();
-  return Builder.CreateIntCast(Idx, IntPtrTy, IsSigned);
-}
-
-LValue CodeGenFunction::EmitMatrixSubscriptExpr(const MatrixSubscriptExpr *E) {
-  assert(
-      !E->isIncomplete() &&
-      "incomplete matrix subscript expressions should be rejected during Sema");
-  LValue Base = EmitLValue(E->getBase());
-
-  // Extend or truncate the index type to 32 or 64-bits if needed.
-  llvm::Value *RowIdx = EmitMatrixIndexExpr(E->getRowIdx());
-  llvm::Value *ColIdx = EmitMatrixIndexExpr(E->getColumnIdx());
-  llvm::MatrixBuilder MB(Builder);
-  const auto *MatrixTy = E->getBase()->getType()->castAs<ConstantMatrixType>();
-  unsigned NumCols = MatrixTy->getNumColumns();
-  unsigned NumRows = MatrixTy->getNumRows();
-  bool IsMatrixRowMajor =
-      isMatrixRowMajor(getLangOpts(), E->getBase()->getType());
-  llvm::Value *FinalIdx =
-      MB.CreateIndex(RowIdx, ColIdx, NumRows, NumCols, IsMatrixRowMajor);
-
-  return LValue::MakeMatrixElt(
-      MaybeConvertMatrixAddress(Base.getAddress(), *this), FinalIdx,
-      E->getBase()->getType(), Base.getBaseInfo(), TBAAAccessInfo());
-}
-
 LValue CodeGenFunction::
 EmitExtVectorElementExpr(const ExtVectorElementExpr *E) {
   // Emit the base vector as an l-value.
@@ -3589,7 +3456,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
   case CK_FixedPointToBoolean:
   case CK_FixedPointToIntegral:
   case CK_IntegralToFixedPoint:
-  case CK_MatrixCast:
   case CK_VectorSplat:
     return EmitUnsupportedLValue(E, "unexpected cast lvalue");
 

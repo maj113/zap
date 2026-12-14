@@ -248,9 +248,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::FoldingSet<VectorType> VectorTypes;
   mutable llvm::ContextualFoldingSet<DependentVectorType, ASTContext &>
       DependentVectorTypes;
-  mutable llvm::FoldingSet<ConstantMatrixType> MatrixTypes;
-  mutable llvm::ContextualFoldingSet<DependentSizedMatrixType, ASTContext &>
-      DependentSizedMatrixTypes;
   mutable llvm::FoldingSet<FunctionNoProtoType> FunctionNoProtoTypes;
   mutable llvm::ContextualFoldingSet<FunctionProtoType, ASTContext&>
     FunctionProtoTypes;
@@ -1052,7 +1049,6 @@ public:
       UnknownAnyTy;
   CanQualType BuiltinFnTy;
   CanQualType PseudoObjectTy, ARCUnbridgedCastTy;
-  CanQualType IncompleteMatrixIdxTy;
 #define SVE_TYPE(Name, Id, SingletonId) \
   CanQualType SingletonId;
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -1421,21 +1417,6 @@ public:
   QualType getDependentSizedExtVectorType(QualType VectorType,
                                           Expr *SizeExpr,
                                           SourceLocation AttrLoc) const;
-
-  /// Return the unique reference to the matrix type of the specified element
-  /// type and size
-  ///
-  /// \pre \p ElementType must be a valid matrix element type (see
-  /// MatrixType::isValidElementType).
-  QualType getConstantMatrixType(
-      QualType ElementType, unsigned NumRows, unsigned NumColumns,
-      std::optional<MatrixType::LayoutKind> Layout = std::nullopt) const;
-
-  /// Return the unique reference to the matrix type of the specified element
-  /// type and size
-  QualType getDependentSizedMatrixType(QualType ElementType, Expr *RowExpr,
-                                       Expr *ColumnExpr,
-                                       SourceLocation AttrLoc) const;
 
   QualType getDependentAddressSpaceType(QualType PointeeType,
                                         Expr *AddrSpaceExpr,

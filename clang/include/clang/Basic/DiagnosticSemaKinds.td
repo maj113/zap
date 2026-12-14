@@ -1901,7 +1901,7 @@ def err_init_conversion_failed : Error<
   "cannot initialize %select{a variable|a parameter|template parameter|"
   "return object|statement expression result|an "
   "exception object|a member subobject|an array element|a new value|a value|a "
-  "base class|a constructor delegation|a vector element|a matrix element|a "
+  "base class|a constructor delegation|a vector element|a "
   "block element|a block element|a complex element|a lambda capture|a compound"
   " literal initializer|a related result|a parameter of CF audited function|a "
   "structured binding|a member subobject}0 "
@@ -1958,8 +1958,6 @@ def err_reference_bind_to_bitfield_in_cce : Error<
   "reference cannot bind to bit-field in converted constant expression">;
 def err_reference_bind_to_vector_element : Error<
   "%select{non-const|volatile}0 reference cannot bind to vector element">;
-def err_reference_bind_to_matrix_element : Error<
-  "%select{non-const|volatile}0 reference cannot bind to matrix element">;
 def err_reference_var_requires_init : Error<
   "declaration of reference variable %0 requires an initializer">;
 def err_reference_without_init : Error<
@@ -2791,8 +2789,7 @@ def err_attribute_too_few_arguments : Error<
   "%0 attribute takes at least %1 argument%s1">;
 def err_attribute_invalid_vector_type : Error<"invalid vector element type %0">;
 def err_attribute_invalid_bitint_vector_type : Error<
-  "'_BitInt' %select{vector|matrix}0 element width must be a power of 2">;
-def err_attribute_invalid_matrix_type : Error<"invalid matrix element type %0">;
+  "'_BitInt' vector element width must be a power of 2">;
 def err_attribute_bad_neon_vector_size : Error<
   "Neon vector size must be 64 or 128 bits">;
 def err_attribute_invalid_sve_type : Error<
@@ -3676,9 +3673,6 @@ def warn_attr_on_unconsumable_class : Warning<
   "consumed analysis attribute is attached to member of class %0 which isn't "
   "marked as consumable">, InGroup<Consumed>, DefaultIgnore;
 
-def warn_impcast_matrix_scalar : Warning<
-  "implicit conversion turns matrix to scalar: %0 to %1">,
-  InGroup<MatrixConversion>;
 def warn_impcast_vector_scalar : Warning<
   "implicit conversion turns vector to scalar: %0 to %1">,
   InGroup<Conversion>, DefaultIgnore;
@@ -5640,9 +5634,9 @@ def warn_extern_init : Warning<"'extern' variable has an initializer">,
 def err_variable_object_no_init : Error<
   "variable-sized object may not be initialized">;
 def err_excess_initializers : Error<
-  "excess elements in %select{array|vector|matrix|scalar|union|struct}0 initializer">;
+  "excess elements in %select{array|vector|scalar|union|struct}0 initializer">;
 def ext_excess_initializers : ExtWarn<
-  "excess elements in %select{array|vector|matrix|scalar|union|struct}0 initializer">,
+  "excess elements in %select{array|vector|scalar|union|struct}0 initializer">,
   InGroup<ExcessInitializers>;
 def err_excess_initializers_for_sizeless_type : Error<
   "excess elements in initializer for indivisible sizeless type %0">;
@@ -6567,7 +6561,7 @@ def err_typecheck_sclass_func : Error<"illegal storage class on function">;
 def err_static_block_func : Error<
   "function declared in block scope cannot have 'static' storage class">;
 def err_typecheck_address_of : Error<"address of %select{bit-field"
-  "|vector element|property expression|register variable|matrix element}0 requested">;
+  "|vector element|property expression|register variable}0 requested">;
 def ext_typecheck_addrof_void : Extension<
   "ISO C forbids taking the address of an expression of type 'void'">;
 def err_unqualified_pointer_member_function : Error<
@@ -8387,11 +8381,7 @@ let CategoryName = "Inline Assembly Issue" in {
 
 let CategoryName = "Semantic Issue" in {
 
-def err_invalid_conversion_between_matrixes : Error<
-  "conversion between matrix types%diff{ $ and $|}0,1 of different size is not allowed">;
 
-def err_invalid_conversion_between_matrix_and_type : Error<
-  "conversion between matrix type %0 and incompatible type %1 is not allowed">;
 
 def err_invalid_conversion_between_vectors : Error<
   "invalid conversion between vector type%diff{ $ and $|}0,1 of different "
@@ -10216,31 +10206,6 @@ def err_builtin_trivially_relocate_invalid_arg_type: Error <
   "'__builtin_trivially_relocate' must be"
   " %select{a pointer|non-const|relocatable|of the same type}0">;
 
-def err_builtin_matrix_disabled: Error<
-  "matrix types extension is disabled. Pass -fenable-matrix to enable it">;
-def err_builtin_matrix_major_order_disabled: Error<
-  "matrix %select{row|column}0 major %select{load|store}1 is not supported with "
-  "-fmatrix-memory-layout=%select{column|row}0-major. Pass -fmatrix-memory-layout=%select{row|column}0-major to enable it">;
-def err_matrix_index_not_integer: Error<
-  "matrix %select{row|column}0 index is not an integer">;
-def err_matrix_index_outside_range: Error<
-  "matrix %select{row|column}0 index is outside the allowed range [0, %1)">;
-def err_matrix_incomplete_index: Error<
-  "single subscript expressions are not allowed for matrix values">;
-def err_matrix_separate_incomplete_index: Error<
-  "matrix row and column subscripts cannot be separated by any expression">;
-def err_matrix_subscript_comma: Error<
-  "comma expressions are not allowed as indices in matrix subscript expressions">;
-def err_builtin_matrix_scalar_unsigned_arg: Error<
-  "%0 argument must be a constant unsigned integer expression">;
-def err_builtin_matrix_pointer_arg_mismatch: Error<
-  "the pointee of the 2nd argument must match the element type of the 1st argument (%0 != %1)">;
-def err_builtin_matrix_store_to_const: Error<
-  "cannot store matrix to read-only pointer">;
-def err_builtin_matrix_stride_too_small: Error<
-  "stride must be greater or equal to the number of rows">;
-def err_builtin_matrix_invalid_dimension: Error<
-  "%0 dimension is outside the allowed range [1, %1]">;
 
 def err_bit_cast_non_trivially_copyable : Error<
   "'__builtin_bit_cast' %select{source|destination}0 type must be trivially copyable">;
@@ -10315,8 +10280,6 @@ def err_std_source_location_impl_malformed : Error<
 def err_std_initializer_list_malformed : Error<
   "%0 layout not recognized. Must be a non-polymorphic class type with no bases and two fields: a 'const E *' and either another 'const E *' or a 'std::size_t'">;
 
-def err_matrix_logical_operations_supported_for_hlsl : Error<
-  "matix logical operations are only supported for HLSL">;
 
 // Layout randomization diagnostics.
 def err_non_designated_init_used : Error<
