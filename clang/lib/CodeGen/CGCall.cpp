@@ -872,9 +872,9 @@ CGFunctionInfo *CodeGenTypes::findOrInsertCGFunctionInfo(
   unsigned CC = ClangCallConvToLLVMCallConv(info.getCC());
 
   // Construct the function info.  We co-allocate the ArgInfos.
-  FI = CGFunctionInfo::create(CC, isInstanceMethod, isChainCall, isDelegateCall,
-                              X86ABIAVXLevel, info, paramInfos, resultType,
-                              argTypes, required);
+  FI = CGFunctionInfo::create(Storage, CC, isInstanceMethod, isChainCall,
+                              isDelegateCall, X86ABIAVXLevel, info, paramInfos,
+                              resultType, argTypes, required);
   FunctionInfos.insert(FI, InsertToken);
 
   bool inserted = FunctionsBeingProcessed.insert(FI).second;
@@ -907,16 +907,18 @@ CGFunctionInfo *CodeGenTypes::findOrInsertCGFunctionInfo(
 }
 
 CGFunctionInfo *CGFunctionInfo::create(
-    unsigned llvmCC, bool instanceMethod, bool chainCall, bool delegateCall,
-    unsigned X86ABIAVXLevel, const FunctionType::ExtInfo &info,
-    ArrayRef<ExtParameterInfo> paramInfos, CanQualType resultType,
-    ArrayRef<CanQualType> argTypes, RequiredArgs required) {
+    llvm::Arena &Storage, unsigned llvmCC, bool instanceMethod, bool chainCall,
+    bool delegateCall, unsigned X86ABIAVXLevel,
+    const FunctionType::ExtInfo &info, ArrayRef<ExtParameterInfo> paramInfos,
+    CanQualType resultType, ArrayRef<CanQualType> argTypes,
+    RequiredArgs required) {
   assert(paramInfos.empty() || paramInfos.size() == argTypes.size());
   assert(!required.allowsOptionalArgs() ||
          required.getNumRequiredArgs() <= argTypes.size());
 
-  void *buffer = operator new(totalSizeToAlloc<ArgInfo, ExtParameterInfo>(
-      argTypes.size() + 1, paramInfos.size()));
+  void *buffer = Storage.allocate(totalSizeToAlloc<ArgInfo, ExtParameterInfo>(
+                                      argTypes.size() + 1, paramInfos.size()),
+                                  alignof(CGFunctionInfo));
 
   CGFunctionInfo *FI = new (buffer) CGFunctionInfo();
   FI->CallingConvention = llvmCC;

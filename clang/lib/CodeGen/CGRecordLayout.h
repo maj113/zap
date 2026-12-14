@@ -12,7 +12,6 @@
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/Basic/LLVM.h"
-#include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/Support/MathExtras.h"
 
@@ -112,15 +111,31 @@ struct CGBitFieldInfo {
   }
 };
 
+/// The LLVM struct field number of a (virtual or non-virtual) base class.
+struct CGBaseFieldNo {
+  const CXXRecordDecl *Base;
+  unsigned FieldNo;
+};
+
 /// CGRecordLayout - This class handles struct and union layout info while
 /// lowering AST types to LLVM types.
 ///
 /// These layout objects are only created on demand as IR generation requires.
+/// They and their tables live in CodeGenTypes' arena and are never destroyed.
 class CGRecordLayout {
   friend class CodeGenTypes;
 
   CGRecordLayout(const CGRecordLayout &) = delete;
   void operator=(const CGRecordLayout &) = delete;
+
+public:
+  /// The FieldNos entry of a field without an LLVM struct field. Release
+  /// builds use 0, which is what a lookup of such a field always returned.
+#ifdef NDEBUG
+  static constexpr unsigned NoFieldNo = 0;
+#else
+  static constexpr unsigned NoFieldNo = ~0u;
+#endif
 
 private:
   /// The LLVM type corresponding to this record layout; used when
@@ -131,20 +146,22 @@ private:
   /// used when laying it out as a base subobject.
   llvm::StructType *BaseSubobjectType;
 
-  /// Map from (non-bit-field) struct field to the corresponding llvm struct
-  /// type field no. This info is populated by record builder.
-  llvm::DenseMap<const FieldDecl *, unsigned> FieldInfo;
+  /// The LLVM struct field number of each field, indexed by
+  /// FieldDecl::getFieldIndex(); NoFieldNo for fields without one.
+  const unsigned *FieldNos = nullptr;
 
-  /// Map from (bit-field) struct field to the corresponding llvm struct type
-  /// field no. This info is populated by record builder.
-  llvm::DenseMap<const FieldDecl *, CGBitFieldInfo> BitFields;
+  /// The bit-field access info of each field, indexed the same way; null when
+  /// the record has no bit-field with storage.
+  const CGBitFieldInfo *BitFields = nullptr;
 
-  // FIXME: Maybe we could use a CXXBaseSpecifier as the key and use a single
-  // map for both virtual and non-virtual bases.
-  llvm::DenseMap<const CXXRecordDecl *, unsigned> NonVirtualBases;
+  /// The field numbers of the non-virtual bases that have a field.
+  const CGBaseFieldNo *NonVirtualBases = nullptr;
 
-  /// Map from virtual bases to their field index in the complete object.
-  llvm::DenseMap<const CXXRecordDecl *, unsigned> CompleteObjectVirtualBases;
+  /// The field numbers of the virtual bases in the complete object.
+  const CGBaseFieldNo *CompleteObjectVirtualBases = nullptr;
+
+  unsigned NumNonVirtualBases = 0;
+  unsigned NumCompleteObjectVirtualBases = 0;
 
   /// False if any direct or indirect subobject of this class, when
   /// considered as a complete object, requires a non-zero bitpattern
@@ -155,6 +172,15 @@ private:
   /// considered as a base subobject, requires a non-zero bitpattern
   /// when zero-initialized.
   bool IsZeroInitializableAsBase : 1;
+
+  static unsigned lookupBase(const CGBaseFieldNo *Bases, unsigned NumBases,
+                             const CXXRecordDecl *RD) {
+    for (unsigned I = 0; I != NumBases; ++I)
+      if (Bases[I].Base == RD)
+        return Bases[I].FieldNo;
+    assert(false && "Invalid base for record!");
+    return 0;
+  }
 
 public:
   CGRecordLayout(llvm::StructType *CompleteObjectType,
@@ -190,44 +216,30 @@ public:
     return IsZeroInitializableAsBase;
   }
 
-  bool containsFieldDecl(const FieldDecl *FD) const {
-    return FieldInfo.count(FD) != 0;
-  }
-
   /// Return llvm::StructType element number that corresponds to the
   /// field FD.
   unsigned getLLVMFieldNo(const FieldDecl *FD) const {
-    FD = FD->getCanonicalDecl();
-    assert(FieldInfo.count(FD) && "Invalid field for record!");
-    return FieldInfo.lookup(FD);
-  }
-
-  // Return whether the following non virtual base has a corresponding
-  // entry in the LLVM struct.
-  bool hasNonVirtualBaseLLVMField(const CXXRecordDecl *RD) const {
-    return NonVirtualBases.count(RD);
+    unsigned FieldNo = FieldNos[FD->getFieldIndex()];
+    assert(FieldNo != NoFieldNo && "Invalid field for record!");
+    return FieldNo;
   }
 
   unsigned getNonVirtualBaseLLVMFieldNo(const CXXRecordDecl *RD) const {
-    assert(NonVirtualBases.count(RD) && "Invalid non-virtual base!");
-    return NonVirtualBases.lookup(RD);
+    return lookupBase(NonVirtualBases, NumNonVirtualBases, RD);
   }
 
   /// Return the LLVM field index corresponding to the given
   /// virtual base.  Only valid when operating on the complete object.
   unsigned getVirtualBaseIndex(const CXXRecordDecl *base) const {
-    assert(CompleteObjectVirtualBases.count(base) && "Invalid virtual base!");
-    return CompleteObjectVirtualBases.lookup(base);
+    return lookupBase(CompleteObjectVirtualBases,
+                      NumCompleteObjectVirtualBases, base);
   }
 
   /// Return the BitFieldInfo that corresponds to the field FD.
   const CGBitFieldInfo &getBitFieldInfo(const FieldDecl *FD) const {
-    FD = FD->getCanonicalDecl();
     assert(FD->isBitField() && "Invalid call for non-bit-field decl!");
-    llvm::DenseMap<const FieldDecl *, CGBitFieldInfo>::const_iterator
-      it = BitFields.find(FD);
-    assert(it != BitFields.end() && "Unable to find bitfield info");
-    return it->second;
+    assert(BitFields && "Unable to find bitfield info");
+    return BitFields[FD->getFieldIndex()];
   }
 };
 

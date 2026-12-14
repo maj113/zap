@@ -192,10 +192,13 @@ struct CGRecordLowering {
   SmallVector<MemberInfo, 16> Members;
   // Output fields, consumed by CodeGenTypes::ComputeRecordLayout.
   SmallVector<llvm::Type *, 16> FieldTypes;
-  llvm::DenseMap<const FieldDecl *, unsigned> Fields;
-  llvm::DenseMap<const FieldDecl *, CGBitFieldInfo> BitFields;
-  llvm::DenseMap<const CXXRecordDecl *, unsigned> NonVirtualBases;
-  llvm::DenseMap<const CXXRecordDecl *, unsigned> VirtualBases;
+  /// The LLVM field number of each field, by FieldDecl::getFieldIndex().
+  SmallVector<unsigned, 16> Fields;
+  /// The bit-field info of each field, by FieldDecl::getFieldIndex(); empty
+  /// until the first bit-field gets storage. Unset entries have Size 0.
+  SmallVector<CGBitFieldInfo, 0> BitFields;
+  SmallVector<CGBaseFieldNo, 4> NonVirtualBases;
+  SmallVector<CGBaseFieldNo, 2> VirtualBases;
   bool IsZeroInitializable : 1;
   bool IsZeroInitializableAsBase : 1;
   bool Packed : 1;
@@ -210,8 +213,10 @@ CGRecordLowering::CGRecordLowering(CodeGenTypes &Types, const RecordDecl *D,
     : Types(Types), Context(Types.getContext()), D(D),
       RD(dyn_cast<CXXRecordDecl>(D)),
       Layout(Types.getContext().getASTRecordLayout(D)),
-      DataLayout(Types.getDataLayout()), IsZeroInitializable(true),
-      IsZeroInitializableAsBase(true), Packed(Packed) {}
+      DataLayout(Types.getDataLayout()),
+      Fields(Layout.getFieldCount(), CGRecordLayout::NoFieldNo),
+      IsZeroInitializable(true), IsZeroInitializableAsBase(true),
+      Packed(Packed) {}
 
 void CGRecordLowering::setBitFieldInfo(
     const FieldDecl *FD, CharUnits StartOffset, llvm::Type *StorageType) {
@@ -230,7 +235,9 @@ void CGRecordLowering::setBitFieldInfo(
   if (DataLayout.isBigEndian())
     Offset = StorageSize - (Offset + Size);
 
-  BitFields[FD->getCanonicalDecl()] = CGBitFieldInfo(
+  if (BitFields.empty())
+    BitFields.resize(Fields.size());
+  BitFields[FD->getFieldIndex()] = CGBitFieldInfo(
       Offset, Size, FD->getType()->isSignedIntegerOrEnumerationType(),
       StorageSize, StartOffset);
 }
@@ -305,7 +312,7 @@ void CGRecordLowering::lowerUnion(bool isNonVirtualBaseType) {
         FieldType = getByteArrayType(LayoutSize);
       setBitFieldInfo(Field, CharUnits::Zero(), FieldType);
     }
-    Fields[Field->getCanonicalDecl()] = 0;
+    Fields[Field->getFieldIndex()] = 0;
     llvm::Type *FieldType = getStorageType(Field);
     // Compute zero-initializable status.
     // This union might not be zero initialized: it may contain a pointer to
@@ -733,9 +740,12 @@ void CGRecordLowering::computeVolatileBitfields() {
       !Types.getCodeGenOpts().AAPCSBitfieldWidth)
     return;
 
-  for (auto &I : BitFields) {
-    const FieldDecl *Field = I.first;
-    CGBitFieldInfo &Info = I.second;
+  if (BitFields.empty())
+    return;
+  for (const FieldDecl *Field : D->fields()) {
+    CGBitFieldInfo &Info = BitFields[Field->getFieldIndex()];
+    if (Info.Size == 0)
+      continue;
     llvm::Type *ResLTy = Types.ConvertTypeForMem(Field->getType());
     // If the record alignment is less than the type width, we can't enforce a
     // aligned load, bail out.
@@ -989,7 +999,7 @@ void CGRecordLowering::fillOutputFields() {
       FieldTypes.push_back(Member.Data);
     if (Member.Kind == MemberInfo::Field) {
       if (Member.FD)
-        Fields[Member.FD->getCanonicalDecl()] = FieldTypes.size() - 1;
+        Fields[Member.FD->getFieldIndex()] = FieldTypes.size() - 1;
       // A field without storage must be a bitfield.
       if (!Member.Data) {
         assert(Member.FD &&
@@ -997,13 +1007,22 @@ void CGRecordLowering::fillOutputFields() {
         setBitFieldInfo(Member.FD, Member.Offset, FieldTypes.back());
       }
     } else if (Member.Kind == MemberInfo::Base)
-      NonVirtualBases[Member.RD] = FieldTypes.size() - 1;
+      NonVirtualBases.push_back({Member.RD, unsigned(FieldTypes.size() - 1)});
     else if (Member.Kind == MemberInfo::VBase)
-      VirtualBases[Member.RD] = FieldTypes.size() - 1;
+      VirtualBases.push_back({Member.RD, unsigned(FieldTypes.size() - 1)});
   }
 }
 
-std::unique_ptr<CGRecordLayout>
+/// Copies the trivially copyable \p Table into \p Storage.
+template <typename T>
+static const T *copyToArena(llvm::Arena &Storage, ArrayRef<T> Table) {
+  T *Copy = Storage.allocate<T>(Table.size());
+  if (!Table.empty())
+    __builtin_memcpy(Copy, Table.data(), Table.size() * sizeof(T));
+  return Copy;
+}
+
+CGRecordLayout *
 CodeGenTypes::ComputeRecordLayout(const RecordDecl *D, llvm::StructType *Ty) {
   CGRecordLowering Builder(*this, D, /*Packed=*/false);
 
@@ -1031,18 +1050,19 @@ CodeGenTypes::ComputeRecordLayout(const RecordDecl *D, llvm::StructType *Ty) {
   // but we may need to recursively layout D while laying D out as a base type.
   Ty->setBody(Builder.FieldTypes, Builder.Packed);
 
-  auto RL = std::make_unique<CGRecordLayout>(
+  auto *RL = Storage.create<CGRecordLayout>(
       Ty, BaseTy, (bool)Builder.IsZeroInitializable,
       (bool)Builder.IsZeroInitializableAsBase);
 
-  RL->NonVirtualBases.swap(Builder.NonVirtualBases);
-  RL->CompleteObjectVirtualBases.swap(Builder.VirtualBases);
-
-  // Add all the field numbers.
-  RL->FieldInfo.swap(Builder.Fields);
-
-  // Add bitfield info.
-  RL->BitFields.swap(Builder.BitFields);
+  // Copy the tables into the arena; the builder's buffers die with it.
+  RL->FieldNos = copyToArena(Storage, ArrayRef(Builder.Fields));
+  if (!Builder.BitFields.empty())
+    RL->BitFields = copyToArena(Storage, ArrayRef(Builder.BitFields));
+  RL->NonVirtualBases = copyToArena(Storage, ArrayRef(Builder.NonVirtualBases));
+  RL->NumNonVirtualBases = Builder.NonVirtualBases.size();
+  RL->CompleteObjectVirtualBases =
+      copyToArena(Storage, ArrayRef(Builder.VirtualBases));
+  RL->NumCompleteObjectVirtualBases = Builder.VirtualBases.size();
 
 #ifndef NDEBUG
   // Verify that the computed LLVM struct size matches the AST layout size.
