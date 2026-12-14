@@ -2477,6 +2477,15 @@ llvm::getArm64ECInsertionPointInMangledName(std::string_view MangledName) {
 
 char *llvm::microsoftDemangle(std::string_view MangledName, size_t *NMangled,
                               int *Status, MSDemangleFlags Flags) {
+  // Only typeinfo names ('.') and symbols ('?') parse (Demangler::parse); do
+  // not set up the demangler's arena for the others, such as C names.
+  if (!llvm::itanium_demangle::starts_with(MangledName, '.') &&
+      !llvm::itanium_demangle::starts_with(MangledName, '?')) {
+    if (Status)
+      *Status = demangle_invalid_mangled_name;
+    return nullptr;
+  }
+
   Demangler D;
 
   std::string_view Name{MangledName};
