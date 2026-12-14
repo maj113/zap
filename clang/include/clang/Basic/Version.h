@@ -40,16 +40,12 @@ namespace clang {
   /// string as getClangRevision.
   std::string getLLVMRevision();
 
-  /// Retrieves the Clang vendor tag.
-  std::string getClangVendor();
-
   /// Retrieves the full repository version that is an amalgamation of
   /// the information in getClangRepositoryPath() and getClangRevision().
   std::string getClangFullRepositoryVersion();
 
   /// Retrieves a string representing the complete clang version,
-  /// which includes the clang version number, the repository version,
-  /// and the vendor tag.
+  /// which includes the clang version number and the repository version.
   std::string getClangFullVersion();
 
   /// Like getClangFullVersion(), but with a custom tool name.
@@ -57,7 +53,7 @@ namespace clang {
 
   /// Retrieves a string representing the complete clang version suitable
   /// for use in the CPP __VERSION__ macro, which includes the clang version
-  /// number, the repository version, and the vendor tag.
+  /// number and the repository version.
   std::string getClangFullCPPVersion();
 }
 
