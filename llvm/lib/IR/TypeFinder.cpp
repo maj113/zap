@@ -110,12 +110,6 @@ void TypeFinder::run(const Module &M, bool onlyNamed) {
       incorporateMDNode(MDOp);
 }
 
-void TypeFinder::clear() {
-  VisitedConstants.clear();
-  VisitedTypes.clear();
-  StructTypes.clear();
-}
-
 /// incorporateType - This method adds the type to the list of used structures
 /// if it's not in there already.
 void TypeFinder::incorporateType(Type *Ty) {

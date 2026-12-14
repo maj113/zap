@@ -122,9 +122,6 @@ namespace llvm {
     /// Inform the analysis cache that we have erased a block.
     LLVM_ABI void eraseBlock(BasicBlock *BB);
 
-    /// Complete flush all previously computed values
-    LLVM_ABI void clear();
-
     LLVM_ABI void releaseMemory();
 
     /// Handle invalidation events in the new pass manager.

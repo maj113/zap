@@ -386,9 +386,6 @@ public:
   AnalysisManager(AnalysisManager &&);
   AnalysisManager &operator=(AnalysisManager &&);
 
-  /// Returns true if the analysis manager has an empty results cache.
-  bool empty() const { return AnalysisResultLists.empty(); }
-
   /// Clear any cached analysis results for a single unit of IR.
   ///
   /// This doesn't invalidate, but instead simply deletes, the relevant results.
