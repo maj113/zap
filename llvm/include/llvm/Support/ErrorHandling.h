@@ -137,8 +137,6 @@ struct ScopedFatalErrorHandler {
 #ifndef NDEBUG
 #define llvm_unreachable(msg)                                                  \
   ::llvm::llvm_unreachable_internal(msg, __FILE__, __LINE__)
-#elif !defined(LLVM_BUILTIN_UNREACHABLE)
-#define llvm_unreachable(msg) ::llvm::llvm_unreachable_internal()
 #else
 #define llvm_unreachable(msg) LLVM_BUILTIN_UNREACHABLE
 #endif

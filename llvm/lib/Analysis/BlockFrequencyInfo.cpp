@@ -106,7 +106,7 @@ static uint64_t scaleFrequency(uint64_t BBFreq, uint64_t NewFreq,
   assert(OldFreq != 0 && "Divide by zero?");
   // clang-cl defines __SIZEOF_INT128__, but MSVC's runtime does not provide
   // the 128-bit division helper (__udivti3).
-#if defined(__SIZEOF_INT128__) && !defined(_MSC_VER)
+#if !defined(_MSC_VER)
   __uint128_t Scaled = __uint128_t(BBFreq) * NewFreq / OldFreq;
   return std::min<__uint128_t>(Scaled, UINT64_MAX);
 #else

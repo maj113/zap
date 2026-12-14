@@ -18,18 +18,6 @@
 #include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
 
-#ifdef _MSC_VER
-// Declare these intrinsics manually rather including intrin.h. It's very
-// expensive, and bit.h is popular via MathExtras.h.
-// #include <intrin.h>
-extern "C" {
-unsigned char _BitScanForward(unsigned long *_Index, unsigned long _Mask);
-unsigned char _BitScanForward64(unsigned long *_Index, unsigned __int64 _Mask);
-unsigned char _BitScanReverse(unsigned long *_Index, unsigned long _Mask);
-unsigned char _BitScanReverse64(unsigned long *_Index, unsigned __int64 _Mask);
-}
-#endif
-
 namespace llvm {
 
 enum class endianness {
@@ -62,33 +50,13 @@ template <typename T, typename = enable_if_t<is_integral_v<T>>>
     return V;
   } else if constexpr (sizeof(T) == 2) {
     uint16_t UV = V;
-#if __has_builtin(__builtin_bswap16)
     return __builtin_bswap16(UV);
-#else
-    uint16_t Hi = UV << 8;
-    uint16_t Lo = UV >> 8;
-    return Hi | Lo;
-#endif
   } else if constexpr (sizeof(T) == 4) {
     uint32_t UV = V;
-#if __has_builtin(__builtin_bswap32)
     return __builtin_bswap32(UV);
-#else
-    uint32_t Byte0 = UV & 0x000000FF;
-    uint32_t Byte1 = UV & 0x0000FF00;
-    uint32_t Byte2 = UV & 0x00FF0000;
-    uint32_t Byte3 = UV & 0xFF000000;
-    return (Byte0 << 24) | (Byte1 << 8) | (Byte2 >> 8) | (Byte3 >> 24);
-#endif
   } else if constexpr (sizeof(T) == 8) {
     uint64_t UV = V;
-#if __has_builtin(__builtin_bswap64)
     return __builtin_bswap64(UV);
-#else
-    uint64_t Hi = llvm::byteswap<uint32_t>(UV);
-    uint32_t Lo = llvm::byteswap<uint32_t>(UV >> 32);
-    return (Hi << 32) | Lo;
-#endif
   } else {
     static_assert(!sizeof(T *), "Don't know how to handle the given type.");
     return 0;
@@ -159,21 +127,9 @@ template <typename T> [[nodiscard]] int countr_zero(T Val) {
 
   // Use the intrinsic if available.
   if constexpr (sizeof(T) <= 4) {
-#if __has_builtin(__builtin_ctz) || defined(__GNUC__)
     return __builtin_ctz(Val);
-#elif defined(_MSC_VER)
-    unsigned long Index;
-    _BitScanForward(&Index, Val);
-    return Index;
-#endif
   } else if constexpr (sizeof(T) == 8) {
-#if __has_builtin(__builtin_ctzll) || defined(__GNUC__)
     return __builtin_ctzll(Val);
-#elif defined(_MSC_VER) && defined(_M_X64)
-    unsigned long Index;
-    _BitScanForward64(&Index, Val);
-    return Index;
-#endif
   }
 
   return countr_zero_constexpr(Val);
@@ -221,22 +177,10 @@ template <typename T> [[nodiscard]] int countl_zero(T Val) {
 
   // Use the intrinsic if available.
   if constexpr (sizeof(T) <= 4) {
-#if __has_builtin(__builtin_clz) || defined(__GNUC__)
     constexpr int Padding = IntegerDigits<uint32_t> - BitWidth;
     return __builtin_clz(Val) - Padding;
-#elif defined(_MSC_VER)
-    unsigned long Index;
-    _BitScanReverse(&Index, Val);
-    return static_cast<int>((BitWidth - 1) - Index);
-#endif
   } else if constexpr (sizeof(T) == 8) {
-#if __has_builtin(__builtin_clzll) || defined(__GNUC__)
     return __builtin_clzll(Val);
-#elif defined(_MSC_VER) && defined(_M_X64)
-    unsigned long Index;
-    _BitScanReverse64(&Index, Val);
-    return Index ^ 63;
-#endif
   }
 
   return countl_zero_constexpr(Val);

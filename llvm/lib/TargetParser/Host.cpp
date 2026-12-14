@@ -30,7 +30,7 @@
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
-#if (defined(__i386__) || defined(__x86_64__)) && !defined(_MSC_VER)
+#if !defined(_MSC_VER)
 #include <cpuid.h>
 #endif
 
@@ -46,7 +46,7 @@ using namespace llvm;
 /// the specified arguments.  If we can't run cpuid on the host, return true.
 static bool getX86CpuIDAndInfo(unsigned value, unsigned *rEAX, unsigned *rEBX,
                                unsigned *rECX, unsigned *rEDX) {
-#if (defined(__i386__) || defined(__x86_64__)) && !defined(_MSC_VER)
+#if !defined(_MSC_VER)
   return !__get_cpuid(value, rEAX, rEBX, rECX, rEDX);
 #elif defined(_MSC_VER)
   // The MSVC intrinsic is portable across x86 and x64.
@@ -109,7 +109,7 @@ static bool getX86CpuIDAndInfoEx(unsigned value, unsigned subleaf,
   // are such that __cpuidex is defined within cpuid.h for both, we can remove
   // the __get_cpuid_count function and share the MSVC implementation between
   // all three.
-#if (defined(__i386__) || defined(__x86_64__)) && !defined(_MSC_VER)
+#if !defined(_MSC_VER)
   return !__get_cpuid_count(value, subleaf, rEAX, rEBX, rECX, rEDX);
 #elif defined(_MSC_VER)
   int registers[4];
