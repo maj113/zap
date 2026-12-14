@@ -117,15 +117,6 @@ static void outputCallingConvention(OutputBuffer &OB, CallingConv CC) {
   }
 }
 
-std::string Node::toString(OutputFlags Flags) const {
-  OutputBuffer OB;
-  this->output(OB, Flags);
-  std::string_view SV = OB;
-  std::string Owned(SV.begin(), SV.end());
-  std::free(OB.getBuffer());
-  return Owned;
-}
-
 void PrimitiveTypeNode::outputPre(OutputBuffer &OB, OutputFlags Flags) const {
   switch (PrimKind) {
     OUTPUT_ENUM_CLASS_VALUE(PrimitiveKind, Void, "void");

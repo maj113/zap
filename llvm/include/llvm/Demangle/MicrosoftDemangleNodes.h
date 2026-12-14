@@ -288,8 +288,6 @@ struct Node {
 
   virtual void output(OutputBuffer &OB, OutputFlags Flags) const = 0;
 
-  DEMANGLE_ABI std::string toString(OutputFlags Flags = OF_Default) const;
-
 private:
   NodeKind Kind;
 };
