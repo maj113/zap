@@ -9,12 +9,12 @@
 #ifndef LLVM_DEBUGINFO_DWARF_DWARFDEBUGABBREV_H
 #define LLVM_DEBUGINFO_DWARF_DWARFDEBUGABBREV_H
 
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/DebugInfo/DWARF/DWARFAbbreviationDeclaration.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataExtractor.h"
 #include <cstdint>
 #include <map>
-#include <vector>
 
 namespace llvm {
 
@@ -25,10 +25,9 @@ class DWARFAbbreviationDeclarationSet {
   /// Code of the first abbreviation, if all abbreviations in the set have
   /// consecutive codes. UINT32_MAX otherwise.
   uint32_t FirstAbbrCode;
-  std::vector<DWARFAbbreviationDeclaration> Decls;
+  SmallVector<DWARFAbbreviationDeclaration, 0> Decls;
 
-  using const_iterator =
-      std::vector<DWARFAbbreviationDeclaration>::const_iterator;
+  using const_iterator = const DWARFAbbreviationDeclaration *;
 
 public:
   LLVM_ABI DWARFAbbreviationDeclarationSet();
