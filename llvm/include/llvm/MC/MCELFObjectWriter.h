@@ -83,7 +83,7 @@ public:
     return false;
   }
 
-  virtual void sortRelocs(std::vector<ELFRelocationEntry> &Relocs);
+  virtual void sortRelocs(SmallVectorImpl<ELFRelocationEntry> &Relocs);
 
   /// \name Accessors
   /// @{
@@ -103,7 +103,8 @@ public:
   raw_pwrite_stream &OS;
   raw_pwrite_stream *DwoOS = nullptr;
 
-  DenseMap<const MCSectionELF *, std::vector<ELFRelocationEntry>> Relocations;
+  DenseMap<const MCSectionELF *, SmallVector<ELFRelocationEntry, 0>>
+      Relocations;
   DenseMap<const MCSymbolELF *, const MCSymbolELF *> Renames;
   // .weakref aliases
   SmallVector<const MCSymbolELF *, 0> Weakrefs;

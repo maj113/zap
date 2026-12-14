@@ -39,7 +39,7 @@ protected:
   unsigned getRelocType(const MCFixup &, const MCValue &,
                         bool IsPCRel) const override;
   bool needsRelocateWithSymbol(const MCValue &, unsigned Type) const override;
-  void sortRelocs(std::vector<ELFRelocationEntry> &Relocs) override;
+  void sortRelocs(SmallVectorImpl<ELFRelocationEntry> &Relocs) override;
 };
 
 } // end anonymous namespace
@@ -399,7 +399,7 @@ bool AArch64ELFObjectWriter::needsRelocateWithSymbol(const MCValue &Val,
 }
 
 void AArch64ELFObjectWriter::sortRelocs(
-    std::vector<ELFRelocationEntry> &Relocs) {
+    SmallVectorImpl<ELFRelocationEntry> &Relocs) {
   // PATCHINST relocations should be applied last because they may overwrite the
   // whole instruction and so should take precedence over other relocations that
   // modify operands of the original instruction.
