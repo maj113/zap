@@ -16,23 +16,6 @@
 
 using namespace llvm;
 
-bool LastRunTrackingInfo::shouldSkipImpl(PassID ID, OptionPtr Ptr) const {
-  auto Iter = TrackedPasses.find(ID);
-  if (Iter == TrackedPasses.end())
-    return false;
-  if (!Iter->second || Iter->second(Ptr)) {
-    return true;
-  }
-  return false;
-}
-
-void LastRunTrackingInfo::updateImpl(PassID ID, bool Changed,
-                                     CompatibilityCheckFn CheckFn) {
-  if (Changed)
-    TrackedPasses.clear();
-  TrackedPasses[ID] = std::move(CheckFn);
-}
-
 AnalysisKey LastRunTrackingAnalysis::Key;
 
 LastRunTrackingInfo LastRunTrackingAnalysis::run(Function &F,

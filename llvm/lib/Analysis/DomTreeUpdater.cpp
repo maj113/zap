@@ -41,7 +41,7 @@ bool DomTreeUpdater::forceFlushDeletedBB() {
     return false;
 
   for (auto *BB : DeletedBBs) {
-    // After calling deleteBB or callbackDeleteBB under Lazy UpdateStrategy,
+    // After calling deleteBB under Lazy UpdateStrategy,
     // validateDeleteBB() removes all instructions of DelBB and adds an
     // UnreachableInst as its terminator. So we check whether the BasicBlock to
     // delete only has an UnreachableInst inside.
@@ -51,7 +51,6 @@ bool DomTreeUpdater::forceFlushDeletedBB() {
     BB->eraseFromParent();
   }
   DeletedBBs.clear();
-  Callbacks.clear();
   return true;
 }
 

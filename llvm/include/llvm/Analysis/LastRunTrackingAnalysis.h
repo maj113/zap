@@ -30,10 +30,9 @@
 #ifndef LLVM_ANALYSIS_LASTRUNTRACKINGANALYSIS_H
 #define LLVM_ANALYSIS_LASTRUNTRACKINGANALYSIS_H
 
-#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Support/Compiler.h"
-#include <functional>
 
 namespace llvm {
 
@@ -41,54 +40,27 @@ namespace llvm {
 /// Invalidation are conservatively handled by the pass manager if a pass
 /// doesn't explicitly preserve the result.
 /// If we want to skip a pass, we should define a unique ID \p PassID to
-/// identify the pass, which is usually a pointer to a static member. If a pass
-/// has parameters, they should be stored in a struct \p OptionT with a method
-/// bool isCompatibleWith(const OptionT& LastOpt) const to check compatibility.
+/// identify the pass, which is usually a pointer to a static member.
 class LastRunTrackingInfo {
 public:
   using PassID = const void *;
-  using OptionPtr = const void *;
-  // CompatibilityCheckFn is a closure that stores the parameters of last run.
-  using CompatibilityCheckFn = std::function<bool(OptionPtr)>;
 
-  /// Check if we should skip a pass.
-  /// \param ID The unique ID of the pass.
-  /// \param Opt The parameters of the pass. If the pass has no parameters, use
-  /// shouldSkip(PassID ID) instead.
-  /// \return True if we should skip the pass.
-  /// \sa shouldSkip(PassID ID)
-  template <typename OptionT>
-  bool shouldSkip(PassID ID, const OptionT &Opt) const {
-    return shouldSkipImpl(ID, &Opt);
-  }
-  bool shouldSkip(PassID ID) const { return shouldSkipImpl(ID, nullptr); }
+  /// Check if we should skip a pass: it ran last time without changes since.
+  bool shouldSkip(PassID ID) const { return TrackedPasses.contains(ID); }
 
-  /// Update the tracking info.
-  /// \param ID The unique ID of the pass.
-  /// \param Changed Whether the pass makes changes.
-  /// \param Opt The parameters of the pass. It must have the same type as the
-  /// parameters of the last run. If the pass has no parameters, use
-  /// update(PassID ID, bool Changed) instead.
-  /// \sa update(PassID ID, bool Changed)
-  template <typename OptionT>
-  void update(PassID ID, bool Changed, const OptionT &Opt) {
-    updateImpl(ID, Changed, [Opt](OptionPtr Ptr) {
-      return static_cast<const OptionT *>(Ptr)->isCompatibleWith(Opt);
-    });
-  }
+  /// Update the tracking info after pass \p ID ran; \p Changed is whether it
+  /// made changes.
   void update(PassID ID, bool Changed) {
-    updateImpl(ID, Changed, CompatibilityCheckFn{});
+    if (Changed)
+      TrackedPasses.clear();
+    TrackedPasses.insert(ID);
   }
 
 private:
   friend class LastRunTrackingAnalysis;
   LastRunTrackingInfo() = default;
 
-  LLVM_ABI bool shouldSkipImpl(PassID ID, OptionPtr Ptr) const;
-  LLVM_ABI void updateImpl(PassID ID, bool Changed,
-                           CompatibilityCheckFn CheckFn);
-
-  DenseMap<PassID, CompatibilityCheckFn> TrackedPasses;
+  SmallPtrSet<PassID, 2> TrackedPasses;
 };
 
 /// A function/module analysis which provides an empty \c LastRunTrackingInfo.
