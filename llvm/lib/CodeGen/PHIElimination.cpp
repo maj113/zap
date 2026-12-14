@@ -718,6 +718,13 @@ bool PHIEliminationImpl::SplitPHIEdges(MachineFunction &MF,
 }
 
 void PHIEliminationImpl::computeLiveOutSets(const MachineFunction &MF) {
+  // Each critical edge split adds a block and so a set (SplitCriticalEdge
+  // resizes the vector). Reserve for every edge up front: growing the vector
+  // copies each set's std::list, since SparseBitVector's move is not noexcept.
+  unsigned NumEdges = 0;
+  for (const MachineBasicBlock &MBB : MF)
+    NumEdges += MBB.succ_size();
+  LiveOutSets.reserve(MF.getNumBlockIDs() + NumEdges);
   LiveOutSets.resize(MF.getNumBlockIDs());
   for (unsigned Idx = 0, NumVRegs = MRI->getNumVirtRegs(); Idx != NumVRegs;
        ++Idx) {
