@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The release mode, checked between releases: Zap built as zap-release.yml builds it, then audited and smoke-tested.
 
-Usage: release_check.py --tree DIR --profile FILE [--jobs N] [--wsl] [--slot NAME | --no-slot]
+Usage: release_check.py --tree DIR --profile FILE [--jobs N] [--wsl]
 
 The release builds each toolchain with pgo.py: a profile build with --option lto_thin (ThinLTO, -O3 back ends). The
 identity gate builds only the default mode, so a change that breaks only the release mode (a symbol that LTO drops,
@@ -13,7 +13,7 @@ FILE is a profile of this host, as pgo.py's training writes it (BUILD/zap.profda
 recompiles every source when that file changes. A profile of an older commit still builds: functions that changed
 since then are optimised without their counts. Train a new one with pgo.py when the release does.
 
-Steps, in one build slot (see slot.py), stopping at the first failure:
+Steps, stopping at the first failure:
 1. build     pgo.py --out DIR --profile DIR/zap.profdata --option lto_thin (build.cmd, or build.sh on Linux).
 2. imports   audit_imports.py DIR/toolchain/bin: only ntdll, kernel32 and kernelbase (Linux: libc.so.6 up to
              GLIBC_2.34).
@@ -32,7 +32,6 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from slot import SLOT_JOBS, NoSlot, Slot  # noqa: E402
 
 WINDOWS = os.name == "nt"
 PROGRAMS = ("clang", "lld-link" if WINDOWS else "ld.lld", "llvm-ar", "llvm-profdata")
@@ -51,10 +50,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tree", required=True, help="the persistent build directory")
     ap.add_argument("--profile", required=True, help="a profile of this host (zap.profdata)")
-    ap.add_argument("--jobs", type=int, default=SLOT_JOBS)
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--wsl", action="store_true", help="smoke: also run the Linux x86-64 programs with wsl")
-    ap.add_argument("--slot", default="release_check", help="the name on the build slot")
-    ap.add_argument("--no-slot", action="store_true", help="the caller holds a slot already")
     args = ap.parse_args()
     tree = os.path.abspath(args.tree)
     os.makedirs(tree, exist_ok=True)
@@ -71,10 +68,9 @@ def main():
     steps.append(("smoke", [python, os.path.join(HERE, "smoke", "smoke.py"), "--toolchain",
                             os.path.join(tree, "toolchain"), "--jobs", str(args.jobs), "--scratch",
                             os.path.join(tree, "smoke")] + (["--wsl"] if args.wsl else [])))
-    with NoSlot() if args.no_slot else Slot(args.slot):
-        for name, command in steps:
-            if not step(name, command):
-                return 1
+    for name, command in steps:
+        if not step(name, command):
+            return 1
     suffix = ".exe" if WINDOWS else ""
     for program in PROGRAMS:
         path = os.path.join(bin_dir, program + suffix)

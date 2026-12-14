@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zap smoke tests: a general compiler and linker check beyond the reference app's three clients.
+"""Zap smoke tests: a general compiler and linker check.
 
 Builds small C and C++ programs (cases/) for x86-64 and AArch64 as COFF (Windows), ELF (Linux, Android) and
 Mach-O (macOS): -O0 and -O2, -g, -flto, thread-local storage, varargs, atomics, vector intrinsics, inline
