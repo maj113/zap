@@ -112,10 +112,6 @@ public:
   /// Registration templates, but can be overloaded directly.
   virtual StringRef getPassName() const;
 
-  /// Return a nice clean name for a pass
-  /// corresponding to that used to enable the pass in opt.
-  StringRef getPassArgument() const;
-
   /// getPassID - Return the PassID number that corresponds to this pass.
   AnalysisID getPassID() const {
     return PassID;
@@ -180,10 +176,6 @@ public:
   virtual void verifyAnalysis() const;
 
 
-  // lookupPassInfo - Return the pass info object for the specified pass class,
-  // or null if it is not known.
-  static const PassInfo *lookupPassInfo(const void *TI);
-
   // lookupPassInfo - Return the pass info object for the pass with the given
   // argument string, or null if it is not known.
   static const PassInfo *lookupPassInfo(StringRef Arg);
@@ -201,13 +193,6 @@ public:
   /// the transform is performed.
   template<typename AnalysisType> AnalysisType *
     getAnalysisIfAvailable() const; // Defined in PassAnalysisSupport.h
-
-  /// mustPreserveAnalysisID - This method serves the same function as
-  /// getAnalysisIfAvailable, but works if you just have an AnalysisID.  This
-  /// obviously cannot give you a properly typed instance of the class if you
-  /// don't have the class name available (use getAnalysisIfAvailable if you
-  /// do), but it can tell you if you need to preserve the pass at least.
-  bool mustPreserveAnalysisID(char &AID) const;
 
   /// getAnalysis<AnalysisType>() - This function is used by subclasses to get
   /// to the analysis information that they claim to use by overriding the

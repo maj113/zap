@@ -5804,11 +5804,6 @@ static Value *simplifyAddrSpaceCastInst(Value *Op, Type *Ty, bool IsNonNull,
   return ::simplifyCastInst(Instruction::AddrSpaceCast, Op, Ty, Q, MaxRecurse);
 }
 
-Value *llvm::simplifyAddrSpaceCastInst(Value *Op, Type *Ty, bool IsNonNull,
-                                       const SimplifyQuery &Q) {
-  return ::simplifyAddrSpaceCastInst(Op, Ty, IsNonNull, Q, RecursionLimit);
-}
-
 /// For the given destination element of a shuffle, peek through shuffles to
 /// match a root vector source operand that contains that element in the same
 /// vector lane (ie, the same mask index), so we can eliminate the shuffle(s).

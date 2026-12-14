@@ -222,19 +222,8 @@ protected:
 class DbgLabelRecord : public DbgRecord {
   DbgRecordParamRef<DILabel> Label;
 
-  /// This constructor intentionally left private, so that it is only called via
-  /// "createUnresolvedDbgLabelRecord", which clearly expresses that it is for
-  /// parsing only.
-  DbgLabelRecord(MDNode *Label);
-
 public:
   LLVM_ABI DbgLabelRecord(DILabel *Label, DebugLoc DL);
-
-  /// For use during parsing; creates a DbgLabelRecord from as-of-yet unresolved
-  /// MDNodes. Trying to access the resulting DbgLabelRecord's fields before
-  /// they are resolved, or if they resolve to the wrong type, will result in a
-  /// crash.
-  LLVM_ABI static DbgLabelRecord *createUnresolvedDbgLabelRecord(MDNode *Label);
 
   LLVM_ABI DbgLabelRecord *clone() const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
@@ -293,27 +282,6 @@ public:
                              DIExpression *Expression, DIAssignID *AssignID,
                              Metadata *Address, DIExpression *AddressExpression,
                              const DILocation *DI);
-
-private:
-  /// Private constructor for creating new instances during parsing only. Only
-  /// called through `createUnresolvedDbgVariableRecord` below, which makes
-  /// clear that this is used for parsing only, and will later return a subclass
-  /// depending on which Type is passed.
-  DbgVariableRecord(LocationType Type, Metadata *Val, MDNode *Variable,
-                    MDNode *Expression, MDNode *AssignID, Metadata *Address,
-                    MDNode *AddressExpression);
-
-public:
-  /// Used to create DbgVariableRecords during parsing, where some metadata
-  /// references may still be unresolved. Although for some fields a generic
-  /// `Metadata*` argument is accepted for forward type-references, the verifier
-  /// and accessors will reject incorrect types later on. The function is used
-  /// for all types of DbgVariableRecords for simplicity while parsing, but
-  /// asserts if any necessary fields are empty or unused fields are not empty,
-  /// i.e. if the #dbg_assign fields are used for a non-dbg-assign type.
-  LLVM_ABI static DbgVariableRecord *createUnresolvedDbgVariableRecord(
-      LocationType Type, Metadata *Val, MDNode *Variable, MDNode *Expression,
-      MDNode *AssignID, Metadata *Address, MDNode *AddressExpression);
 
   LLVM_ABI static DbgVariableRecord *
   createDVRAssign(Value *Val, DILocalVariable *Variable,

@@ -121,10 +121,6 @@ public:
   /// isUnordered - Returns true if dependence is Input
   bool isUnordered() const { return isInput(); }
 
-  /// isLoopIndependent - Returns true if this is a loop-independent
-  /// dependence.
-  virtual bool isLoopIndependent() const { return true; }
-
   /// isConfused - Returns true if this dependence is confused
   /// (the compiler understands nothing and makes worst-case assumptions).
   virtual bool isConfused() const { return true; }
@@ -132,10 +128,6 @@ public:
   /// getLevels - Returns the number of common loops surrounding the
   /// source and destination of the dependence.
   virtual unsigned getLevels() const { return 0; }
-
-  /// getSameSDLevels - Returns the number of separate SameSD loops surrounding
-  /// the source and destination of the dependence.
-  virtual unsigned getSameSDLevels() const { return 0; }
 
   /// getDirection - Returns the direction associated with a particular
   /// common or SameSD level.
@@ -192,12 +184,7 @@ private:
 class LLVM_ABI FullDependence final : public Dependence {
 public:
   FullDependence(Instruction *Source, Instruction *Destination,
-                 const SCEVUnionPredicate &Assumes,
-                 bool PossiblyLoopIndependent, unsigned Levels);
-
-  /// isLoopIndependent - Returns true if this is a loop-independent
-  /// dependence.
-  bool isLoopIndependent() const override { return LoopIndependent; }
+                 const SCEVUnionPredicate &Assumes, unsigned Levels);
 
   /// isConfused - Returns true if this dependence is confused
   /// (the compiler understands nothing and makes worst-case
@@ -207,10 +194,6 @@ public:
   /// getLevels - Returns the number of common loops surrounding the
   /// source and destination of the dependence.
   unsigned getLevels() const override { return Levels; }
-
-  /// getSameSDLevels - Returns the number of separate SameSD loops surrounding
-  /// the source and destination of the dependence.
-  unsigned getSameSDLevels() const override { return SameSDLevels; }
 
   /// getDVEntry - Returns the DV entry associated with a regular or a
   /// SameSD level.
@@ -259,7 +242,6 @@ public:
 private:
   unsigned short Levels;
   unsigned short SameSDLevels;
-  bool LoopIndependent;
   std::unique_ptr<DVEntry[]> DV;
   std::unique_ptr<DVEntry[]> DVSameSD; // DV entries on SameSD levels
   friend class DependenceInfo;

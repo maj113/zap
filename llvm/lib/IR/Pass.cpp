@@ -42,10 +42,6 @@ PassManagerType ModulePass::getPotentialPassManagerType() const {
   return PMT_ModulePassManager;
 }
 
-bool Pass::mustPreserveAnalysisID(char &AID) const {
-  return Resolver->getAnalysisIfAvailable(&AID) != nullptr;
-}
-
 /// getPassName - Return a nice clean name for a pass.  This usually
 /// implemented in terms of the name that is registered by one of the
 /// Registration templates, but can be overloaded directly.
@@ -55,16 +51,6 @@ StringRef Pass::getPassName() const {
   if (PI)
     return PI->getPassName();
   return "Unnamed pass: implement Pass::getPassName()";
-}
-
-/// getPassArgument - Return a nice clean name for a pass
-/// corresponding to that used to enable the pass in opt
-StringRef Pass::getPassArgument() const {
-  AnalysisID AID = getPassID();
-  const PassInfo *PI = Pass::lookupPassInfo(AID);
-  if (PI)
-    return PI->getPassArgument();
-  return "";
 }
 
 void Pass::preparePassManager(PMStack &) {
@@ -128,10 +114,6 @@ PassManagerType FunctionPass::getPotentialPassManagerType() const {
 
 bool FunctionPass::skipFunction(const Function &F) const {
   return F.hasOptNone();
-}
-
-const PassInfo *Pass::lookupPassInfo(const void *TI) {
-  return PassRegistry::getPassRegistry()->getPassInfo(TI);
 }
 
 const PassInfo *Pass::lookupPassInfo(StringRef Arg) {

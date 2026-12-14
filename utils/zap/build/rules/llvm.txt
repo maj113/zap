@@ -73,7 +73,7 @@ library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock B
     BundleAttributes Comdat ConcurrentIRPhase ConstantFold ConstantFPRange ConstantRange ConstantRangeList Constants
     ConvergenceVerifier CycleInfo DIBuilder DataLayout DebugInfo DebugInfoMetadata DIExpressionOptimizer
     DebugProgramInstruction DebugLoc DiagnosticHandler DiagnosticInfo DiagnosticPrinter Dominators EHPersonalities
-    FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder IRPrintingPasses SSAContext InlineAsm
+    FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder SSAContext InlineAsm
     Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
     MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch ParallelFunctionPassAdaptor Pass
     PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary ReplaceConstant Type
@@ -140,7 +140,7 @@ library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AnalysisOp
     LoopNestAnalysis LoopUnrollAnalyzer LoopInfo LoopPass MemoryBuiltins MemoryDependenceAnalysis MemoryLocation
     MemorySSA MemorySSAUpdater MustExecute OptimizationRemarkEmitter OverflowInstAnalysis PHITransAddr
     PostDominators ProfileSummaryInfo PtrUseVisitor RegionInfo RuntimeLibcallInfo ScalarEvolution
-    ScalarEvolutionAliasAnalysis ScalarEvolutionDivision ScalarEvolutionNormalization StaticDataProfileInfo
+    ScalarEvolutionDivision ScalarEvolutionNormalization StaticDataProfileInfo
     StackLifetime TargetLibraryInfo TargetTransformInfo TypeBasedAliasAnalysis TypeMetadataUtils
     ScopedNoAliasAA ValueLattice ValueLatticeUtils ValueTracking VectorUtils
     INCLUDES ${generated}/llvm/lib/Analysis llvm/lib/Analysis FLAGS linux:-Werror=global-constructors
@@ -211,7 +211,7 @@ library LLVMBitWriter llvm/lib/Bitcode/Writer/ BitcodeWriter BitcodeWriterPass V
     llvm_tables
 library LLVMipo llvm/lib/Transforms/IPO/ AlwaysInliner ArgumentPromotion CalledValuePropagation ConstantMerge
     DeadArgumentElimination ElimAvailExtern FunctionAttrs FunctionSpecialization GlobalDCE GlobalOpt GlobalSplit
-    InferFunctionAttrs Inliner Internalize LowerTypeTests SCCP WholeProgramDevirt
+    InferFunctionAttrs Inliner LowerTypeTests SCCP WholeProgramDevirt
     INCLUDES ${generated}/llvm/lib/Transforms/IPO llvm/lib/Transforms/IPO FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMVectorize llvm/lib/Transforms/Vectorize/ LoopIdiomVectorize LoopVectorizationLegality

@@ -682,22 +682,6 @@ public:
   // Returns a wider type among {Ty1, Ty2}.
   LLVM_ABI Type *getWiderType(Type *Ty1, Type *Ty2) const;
 
-  /// Return true if there exists a point in the program at which both
-  /// A and B could be operands to the same instruction.
-  /// SCEV expressions are generally assumed to correspond to instructions
-  /// which could exists in IR.  In general, this requires that there exists
-  /// a use point in the program where all operands dominate the use.
-  ///
-  /// Example:
-  /// loop {
-  ///   if
-  ///     loop { v1 = load @global1; }
-  ///   else
-  ///     loop { v2 = load @global2; }
-  /// }
-  /// No SCEV with operand V1, and v2 can exist in this program.
-  LLVM_ABI bool instructionCouldExistWithOperands(const SCEV *A, const SCEV *B);
-
   /// Return true if the SCEV is a scAddRecExpr or it contains
   /// scAddRecExpr. The result will be cached in HasRecMap.
   LLVM_ABI bool containsAddRecurrence(const SCEV *S);
