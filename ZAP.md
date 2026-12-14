@@ -54,10 +54,13 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
 | zap/main after Phase 1 | 5,193 | 3,758,050 |
 | zap/main at pass 2 wave 29 (401a74d1ca) | 4,173 | 2,912,017 |
 | zap/main at pass 2 wave 41 (1080c38e4d) | 4,339 | 2,841,635 |
+| zap/main at pass 2 wave 73 (0008ab94c1) | 4,331 | 2,837,058 |
 
-At wave 41: llvm 2,518 files / 1,768,384 lines, clang 1,020 / 935,855, lld 182 / 76,718, compiler-rt 261 /
-18,917, everything else 358 / 41,761 (with the 265 LLVM libc headers of Zap's correctly rounded math). Shipped
-sizes: clang 51,823,104, lld 35,794,944, llvm-ar 7,215,104, llvm-profdata 609,792 bytes (wave 29: 54,479,872 /
+At wave 73: llvm 2,493 files / 1,756,173 lines, clang 1,016 / 926,478, lld 184 / 77,372, compiler-rt 261 /
+18,917, everything else 377 / 58,118 (with the 265 LLVM libc headers of Zap's correctly rounded math and
+utils/zap). At wave 41: llvm 2,518 / 1,768,384, clang 1,020 / 935,855, lld 182 / 76,718, everything else
+358 / 41,761. Shipped sizes at wave 41 (later waves in the table below):
+clang 51,823,104, lld 35,794,944, llvm-ar 7,215,104, llvm-profdata 609,792 bytes (wave 29: 54,479,872 /
 36,947,968 / 7,868,416 / 709,632; Phase 1: 72,975,360 / 44,806,656 / 12,718,592 / 1,171,456).
 
 Shipped sizes per wave since then (bytes; every wave passed build, closure, smoke, identity 3 of 3 and, from wave
