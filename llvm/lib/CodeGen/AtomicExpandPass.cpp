@@ -935,9 +935,8 @@ bool AtomicExpandImpl::tryExpandAtomicRMW(AtomicRMWInst *AI) {
     }
     expandAtomicSubToAdd(AI);
     return true;
-  default:
-    llvm_unreachable("Unhandled case in tryExpandAtomicRMW");
   }
+  llvm_unreachable("Unhandled case in tryExpandAtomicRMW");
 }
 
 namespace {
