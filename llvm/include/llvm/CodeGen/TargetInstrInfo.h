@@ -1111,11 +1111,6 @@ public:
                                           SmallVectorImpl<unsigned> &Patterns,
                                           bool DoRegPressureReduce) const;
 
-  /// Fix up the placeholder we may add in genAlternativeCodeSequence().
-  virtual void
-  finalizeInsInstrs(MachineInstr &Root, unsigned &Pattern,
-                    SmallVectorImpl<MachineInstr *> &InsInstrs) const {}
-
   /// Return true when a code sequence can improve throughput. It
   /// should be called only for instructions in loops.
   /// \param Pattern - combiner pattern
@@ -1470,11 +1465,6 @@ public:
   /// Insert a noop into the instruction stream at the specified point.
   virtual void insertNoop(MachineBasicBlock &MBB,
                           MachineBasicBlock::iterator MI) const;
-
-  /// Insert noops into the instruction stream at the specified point.
-  virtual void insertNoops(MachineBasicBlock &MBB,
-                           MachineBasicBlock::iterator MI,
-                           unsigned Quantity) const;
 
   /// Return the noop instruction to use for a noop.
   virtual MCInst getNop() const;

@@ -439,8 +439,6 @@ bool MachineCombinerImpl::preservesResourceLen(
 /// \param DelInstrs instruction to delete from \p MBB
 /// \param TraceEnsemble is a pointer to the machine trace information
 /// \param RegUnits set of live registers, needed to compute instruction depths
-/// \param TII is target instruction info, used to call target hook
-/// \param Pattern is used to call target hook finalizeInsInstrs
 /// \param IncrementalUpdate if true, compute instruction depths incrementally,
 ///                          otherwise invalidate the trace
 static void
@@ -448,17 +446,7 @@ insertDeleteInstructions(MachineBasicBlock *MBB, MachineInstr &MI,
                          SmallVectorImpl<MachineInstr *> &InsInstrs,
                          SmallVectorImpl<MachineInstr *> &DelInstrs,
                          MachineTraceMetrics::Ensemble *TraceEnsemble,
-                         LiveRegUnitSet &RegUnits, const TargetInstrInfo *TII,
-                         unsigned Pattern, bool IncrementalUpdate) {
-  // If we want to fix up some placeholder for some target, do it now.
-  // We need this because in genAlternativeCodeSequence, we have not decided the
-  // better pattern InsInstrs or DelInstrs, so we don't want generate some
-  // sideeffect to the function. For example we need to delay the constant pool
-  // entry creation here after InsInstrs is selected as better pattern.
-  // Otherwise the constant pool entry created for InsInstrs will not be deleted
-  // even if InsInstrs is not the better pattern.
-  TII->finalizeInsInstrs(MI, Pattern, InsInstrs);
-
+                         LiveRegUnitSet &RegUnits, bool IncrementalUpdate) {
   for (auto *InstrPtr : InsInstrs)
     MBB->insert((MachineBasicBlock::iterator)&MI, InstrPtr);
 
@@ -560,7 +548,7 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
       if (ML && TII->isThroughputPattern(P)) {
         LLVM_DEBUG(dbgs() << "\t Replacing due to throughput pattern in loop\n");
         insertDeleteInstructions(MBB, MI, InsInstrs, DelInstrs, TraceEnsemble,
-                                 RegUnits, TII, P, IncrementalUpdate);
+                                 RegUnits, IncrementalUpdate);
         // Eagerly stop after the first pattern fires.
         Changed = true;
         break;
@@ -569,7 +557,7 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
                           << InsInstrs.size() << " < "
                           << DelInstrs.size() << ")\n");
         insertDeleteInstructions(MBB, MI, InsInstrs, DelInstrs, TraceEnsemble,
-                                 RegUnits, TII, P, IncrementalUpdate);
+                                 RegUnits, IncrementalUpdate);
         // Eagerly stop after the first pattern fires.
         Changed = true;
         break;
@@ -592,7 +580,7 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
           }
 
           insertDeleteInstructions(MBB, MI, InsInstrs, DelInstrs, TraceEnsemble,
-                                   RegUnits, TII, P, IncrementalUpdate);
+                                   RegUnits, IncrementalUpdate);
 
           // Eagerly stop after the first pattern fires.
           Changed = true;
