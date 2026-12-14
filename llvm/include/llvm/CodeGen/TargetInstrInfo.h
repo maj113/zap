@@ -1272,49 +1272,6 @@ protected:
     return nullptr;
   }
 
-  /// Target-dependent implementation of getRegSequenceInputs.
-  ///
-  /// \returns true if it is possible to build the equivalent
-  /// REG_SEQUENCE inputs with the pair \p MI, \p DefIdx. False otherwise.
-  ///
-  /// \pre MI.isRegSequenceLike().
-  ///
-  /// \see TargetInstrInfo::getRegSequenceInputs.
-  virtual bool getRegSequenceLikeInputs(
-      const MachineInstr &MI, unsigned DefIdx,
-      SmallVectorImpl<RegSubRegPairAndIdx> &InputRegs) const {
-    return false;
-  }
-
-  /// Target-dependent implementation of getExtractSubregInputs.
-  ///
-  /// \returns true if it is possible to build the equivalent
-  /// EXTRACT_SUBREG inputs with the pair \p MI, \p DefIdx. False otherwise.
-  ///
-  /// \pre MI.isExtractSubregLike().
-  ///
-  /// \see TargetInstrInfo::getExtractSubregInputs.
-  virtual bool getExtractSubregLikeInputs(const MachineInstr &MI,
-                                          unsigned DefIdx,
-                                          RegSubRegPairAndIdx &InputReg) const {
-    return false;
-  }
-
-  /// Target-dependent implementation of getInsertSubregInputs.
-  ///
-  /// \returns true if it is possible to build the equivalent
-  /// INSERT_SUBREG inputs with the pair \p MI, \p DefIdx. False otherwise.
-  ///
-  /// \pre MI.isInsertSubregLike().
-  ///
-  /// \see TargetInstrInfo::getInsertSubregInputs.
-  virtual bool
-  getInsertSubregLikeInputs(const MachineInstr &MI, unsigned DefIdx,
-                            RegSubRegPair &BaseReg,
-                            RegSubRegPairAndIdx &InsertedReg) const {
-    return false;
-  }
-
 public:
   /// unfoldMemoryOperand - Separate a single instruction which folded a load or
   /// a store or a load and a store into two or more instruction. If this is
