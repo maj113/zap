@@ -62,7 +62,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -103,13 +102,15 @@ BitSetInfo BitSetBuilder::build() {
     // because the offset that we test against is computed by subtracting the
     // address that we are testing from the global's address, which means that
     // the offset increases as the tested address decreases.
-    BSI.Bits.insert(BSI.BitSize - 1 - Offset);
+    BSI.Bits.push_back(BSI.BitSize - 1 - Offset);
   }
+  llvm::sort(BSI.Bits);
+  BSI.Bits.erase(llvm::unique(BSI.Bits), BSI.Bits.end());
 
   return BSI;
 }
 
-void GlobalLayoutBuilder::addFragment(const std::set<uint64_t> &F) {
+void GlobalLayoutBuilder::addFragment(ArrayRef<uint64_t> F) {
   assert(Fragments.front().empty() && "Cannot add fragments after build()");
 
   // Create a new fragment to hold the layout for F.
@@ -152,7 +153,7 @@ const SmallVector<uint64_t> &GlobalLayoutBuilder::build() {
   return Fragments.front();
 }
 
-void ByteArrayBuilder::allocate(const std::set<uint64_t> &Bits,
+void ByteArrayBuilder::allocate(ArrayRef<uint64_t> Bits,
                                 uint64_t BitSize, uint64_t &AllocByteOffset,
                                 uint8_t &AllocMask) {
   // Find the smallest current allocation.
@@ -178,7 +179,7 @@ void ByteArrayBuilder::allocate(const std::set<uint64_t> &Bits,
 namespace {
 
 struct ByteArrayInfo {
-  std::set<uint64_t> Bits;
+  SmallVector<uint64_t, 0> Bits; // Sorted and unique.
   uint64_t BitSize;
   GlobalVariable *ByteArray;
   GlobalVariable *MaskGlobal;
@@ -807,7 +808,8 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
 
   // For each type identifier, build a set of indices that refer to members of
   // the type identifier.
-  SmallVector<std::set<uint64_t>> TypeMembers(TypeIds.size());
+  // Sorted, unique index sets.
+  SmallVector<SmallVector<uint64_t, 0>> TypeMembers(TypeIds.size());
   unsigned GlobalIndex = 0;
   DenseMap<GlobalTypeMember *, uint64_t> GlobalIndices;
   for (GlobalTypeMember *GTM : Globals) {
@@ -815,7 +817,7 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
       // Type = { offset, type identifier }
       auto I = TypeIdIndices.find(Type->getOperand(1));
       if (I != TypeIdIndices.end())
-        TypeMembers[I->second].insert(GlobalIndex);
+        TypeMembers[I->second].push_back(GlobalIndex);
     }
     GlobalIndices[GTM] = GlobalIndex;
     GlobalIndex++;
@@ -823,15 +825,19 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
 
   for (ICallBranchFunnel *JT : ICallBranchFunnels) {
     TypeMembers.emplace_back();
-    std::set<uint64_t> &TMSet = TypeMembers.back();
+    SmallVector<uint64_t, 0> &TMSet = TypeMembers.back();
     for (GlobalTypeMember *T : JT->targets())
-      TMSet.insert(GlobalIndices[T]);
+      TMSet.push_back(GlobalIndices[T]);
+  }
+  for (SmallVector<uint64_t, 0> &TMSet : TypeMembers) {
+    llvm::sort(TMSet);
+    TMSet.erase(llvm::unique(TMSet), TMSet.end());
   }
 
   // Order the sets of indices by size. The GlobalLayoutBuilder works best
   // when given small index sets first.
-  llvm::stable_sort(TypeMembers, [](const std::set<uint64_t> &O1,
-                                    const std::set<uint64_t> &O2) {
+  llvm::stable_sort(TypeMembers, [](const SmallVector<uint64_t, 0> &O1,
+                                    const SmallVector<uint64_t, 0> &O2) {
     return O1.size() < O2.size();
   });
 
