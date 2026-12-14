@@ -19,8 +19,6 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include <deque>
-#include <map>
-#include <vector>
 
 namespace llvm {
 class MCAssembler;
@@ -180,7 +178,7 @@ public:
   /// Add a line entry.
   LLVM_ABI void addLineEntry(const MCCVLoc &LineEntry);
 
-  LLVM_ABI std::vector<MCCVLoc> getFunctionLineEntries(unsigned FuncId);
+  LLVM_ABI SmallVector<MCCVLoc, 0> getFunctionLineEntries(unsigned FuncId);
 
   LLVM_ABI std::pair<size_t, size_t> getLineExtent(unsigned FuncId);
   LLVM_ABI std::pair<size_t, size_t>
@@ -255,13 +253,13 @@ private:
 
   /// The offset of the first and last .cv_loc directive for a given function
   /// id.
-  std::map<unsigned, std::pair<size_t, size_t>> MCCVLineStartStop;
+  DenseMap<unsigned, std::pair<size_t, size_t>> MCCVLineStartStop;
 
   /// A collection of MCCVLoc for each section.
-  std::vector<MCCVLoc> MCCVLines;
+  SmallVector<MCCVLoc, 0> MCCVLines;
 
   /// All known functions and inlined call sites, indexed by function id.
-  std::vector<MCCVFunctionInfo> Functions;
+  SmallVector<MCCVFunctionInfo, 0> Functions;
 
   /// Indicate whether we have already laid out the checksum table addresses or
   /// not.

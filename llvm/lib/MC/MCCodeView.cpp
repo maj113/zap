@@ -250,9 +250,9 @@ void CodeViewContext::addLineEntry(const MCCVLoc &LineEntry) {
   MCCVLines.push_back(LineEntry);
 }
 
-std::vector<MCCVLoc>
+SmallVector<MCCVLoc, 0>
 CodeViewContext::getFunctionLineEntries(unsigned FuncId) {
-  std::vector<MCCVLoc> FilteredLines;
+  SmallVector<MCCVLoc, 0> FilteredLines;
   size_t LocBegin;
   size_t LocEnd;
   std::tie(LocBegin, LocEnd) = getLineExtentIncludingInlinees(FuncId);
@@ -340,7 +340,7 @@ void CodeViewContext::emitLineTableForFunction(MCObjectStreamer &OS,
   OS.emitCOFFSectionIndex(FuncBegin);
 
   // Actual line info.
-  std::vector<MCCVLoc> Locs = getFunctionLineEntries(FuncId);
+  SmallVector<MCCVLoc, 0> Locs = getFunctionLineEntries(FuncId);
   bool HaveColumns = any_of(Locs, [](const MCCVLoc &LineEntry) {
     return LineEntry.getColumn() != 0;
   });
