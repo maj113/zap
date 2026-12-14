@@ -21,10 +21,10 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/type_traits.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cstdint>
 #include <cstring>
-#include <type_traits>
 
 namespace llvm {
 namespace ELF {
@@ -545,7 +545,7 @@ struct Elf64_Rela {
 
 // In-memory representation of CREL. The serialized representation uses LEB128.
 template <bool Is64> struct Elf_Crel {
-  std::conditional_t<Is64, uint64_t, uint32_t> r_offset;
+  conditional_t<Is64, uint64_t, uint32_t> r_offset;
   uint32_t r_symidx;
   uint32_t r_type;
   std::conditional_t<Is64, int64_t, int32_t> r_addend;
