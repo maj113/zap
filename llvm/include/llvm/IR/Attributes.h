@@ -419,11 +419,6 @@ public:
   [[nodiscard]] LLVM_ABI AttributeSet addAttributes(LLVMContext &C,
                                                     AttributeSet AS) const;
 
-  /// Add attributes to the attribute set. Returns a new set because attribute
-  /// sets are immutable.
-  LLVM_ABI AttributeSet addAttributes(LLVMContext &C,
-                                      const AttrBuilder &B) const;
-
   /// Add attributes to the attribute set, replacing attributes of the same
   /// kind. \p Attrs must be sorted like an attribute set, with at most one
   /// attribute of each kind. Returns a new set because attribute sets are

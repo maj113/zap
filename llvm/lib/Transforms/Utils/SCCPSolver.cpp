@@ -652,13 +652,6 @@ private:
     return markNotConstant(IV, V, Constant::getNullValue(V->getType()));
   }
 
-  /// markConstantRange - Mark the object as constant range with \p CR. If the
-  /// object is not a constant range with the range \p CR, add it to the
-  /// instruction work list so that the users of the instruction are updated
-  /// later.
-  bool markConstantRange(ValueLatticeElement &IV, Value *V,
-                         const ConstantRange &CR);
-
   // markOverdefined - Make a value be marked as "overdefined". If the
   // value is not already overdefined, add it to the overdefined instruction
   // work list so that the users of the instruction are updated later.
@@ -1131,14 +1124,6 @@ bool SCCPInstVisitor::markConstant(ValueLatticeElement &IV, Value *V,
 bool SCCPInstVisitor::markNotConstant(ValueLatticeElement &IV, Value *V,
                                       Constant *C) {
   if (!IV.markNotConstant(C))
-    return false;
-  pushUsersToWorkList(V);
-  return true;
-}
-
-bool SCCPInstVisitor::markConstantRange(ValueLatticeElement &IV, Value *V,
-                                        const ConstantRange &CR) {
-  if (!IV.markConstantRange(CR))
     return false;
   pushUsersToWorkList(V);
   return true;
