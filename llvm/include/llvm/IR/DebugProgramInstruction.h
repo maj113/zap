@@ -185,12 +185,10 @@ public:
   // Some generic lambdas supporting intrinsic-based debug-info mean we need
   // to support both iterator and instruction position based insertion.
   LLVM_ABI void insertBefore(DbgRecord *InsertBefore);
-  LLVM_ABI void insertAfter(DbgRecord *InsertAfter);
 
   LLVM_ABI void insertBefore(self_iterator InsertBefore);
   LLVM_ABI void insertAfter(self_iterator InsertAfter);
   LLVM_ABI void moveBefore(self_iterator MoveBefore);
-  LLVM_ABI void moveAfter(self_iterator MoveAfter);
 
   DebugLoc getDebugLoc() const { return DbgLoc; }
   void setDebugLoc(DebugLoc Loc) { DbgLoc = std::move(Loc); }
