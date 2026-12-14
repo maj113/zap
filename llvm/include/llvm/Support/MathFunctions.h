@@ -32,7 +32,6 @@ LLVM_ABI double cos(double X);
 LLVM_ABI double cosh(double X);
 LLVM_ABI double erf(double X);
 LLVM_ABI double exp(double X);
-LLVM_ABI double exp2(double X);
 LLVM_ABI double ldexp(double X, int Exp);
 LLVM_ABI double log(double X);
 LLVM_ABI double log10(double X);

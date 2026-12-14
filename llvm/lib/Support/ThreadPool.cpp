@@ -193,33 +193,3 @@ StdThreadPool::~StdThreadPool() {
 }
 
 #endif // LLVM_ENABLE_THREADS Disabled
-
-// No threads are launched, issue a warning if ThreadCount is not 0
-SingleThreadExecutor::SingleThreadExecutor(ThreadPoolStrategy S) {
-  int ThreadCount = S.compute_thread_count();
-  if (ThreadCount != 1) {
-    errs() << "Warning: request a ThreadPool with " << ThreadCount
-           << " threads, but LLVM_ENABLE_THREADS has been turned off\n";
-  }
-}
-
-void SingleThreadExecutor::wait() {
-  // Sequential implementation running the tasks
-  while (!Tasks.empty()) {
-    auto Task = std::move(Tasks.front().first);
-    Tasks.pop_front();
-    Task();
-  }
-}
-
-void SingleThreadExecutor::wait(ThreadPoolTaskGroup &) {
-  // Simply wait for all, this works even if recursive (the running task
-  // is already removed from the queue).
-  wait();
-}
-
-bool SingleThreadExecutor::isWorkerThread() const {
-  report_fatal_error("LLVM compiled without multithreading");
-}
-
-SingleThreadExecutor::~SingleThreadExecutor() { wait(); }

@@ -70,7 +70,6 @@ double llvm::math::cos(double X) { return libc::cos(X); }
 double llvm::math::cosh(double X) { return libc::cosh(X); }
 double llvm::math::erf(double X) { return coremath::cr_erf(X); }
 double llvm::math::exp(double X) { return libc::exp(X); }
-double llvm::math::exp2(double X) { return libc::exp2(X); }
 double llvm::math::ldexp(double X, int Exp) { return libc::ldexp(X, Exp); }
 double llvm::math::log(double X) { return libc::log(X); }
 double llvm::math::log10(double X) { return libc::log10(X); }

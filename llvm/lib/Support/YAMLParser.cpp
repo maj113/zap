@@ -1740,8 +1740,6 @@ Stream::Stream(MemoryBufferRef InputBuffer, SourceMgr &SM, bool ShowColors,
 
 Stream::~Stream() = default;
 
-bool Stream::failed() { return scanner->failed(); }
-
 void Stream::printError(Node *N, const Twine &Msg, SourceMgr::DiagKind Kind) {
   printError(N ? N->getSourceRange() : SMRange(), Msg, Kind);
 }
@@ -1764,11 +1762,6 @@ document_iterator Stream::begin() {
 
 document_iterator Stream::end() {
   return document_iterator();
-}
-
-void Stream::skip() {
-  for (Document &Doc : *this)
-    Doc.skip();
 }
 
 Node::Node(unsigned int Type, std::unique_ptr<Document> &D, StringRef A,

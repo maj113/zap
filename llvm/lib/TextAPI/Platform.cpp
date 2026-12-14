@@ -46,13 +46,6 @@ PlatformType mapToPlatformType(const Triple &Target) {
   }
 }
 
-PlatformSet mapToPlatformSet(ArrayRef<Triple> Targets) {
-  PlatformSet Result;
-  for (const auto &Target : Targets)
-    Result.insert(mapToPlatformType(Target));
-  return Result;
-}
-
 StringRef getPlatformName(PlatformType Platform) {
   switch (Platform) {
 #define PLATFORM(platform, id, name, build_name, target, tapi_target,          \
