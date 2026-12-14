@@ -6,11 +6,11 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This implements bottom-up and top-down register pressure reduction list
-// schedulers, using standard algorithms.  The basic approach uses a priority
-// queue of available nodes to schedule.  One at a time, nodes are taken from
-// the priority queue (thus in priority order), checked for legality to
-// schedule, and emitted if legal.
+// This implements the bottom-up source-order list scheduler, the only
+// SelectionDAG scheduler: every target runs the MachineScheduler. The basic
+// approach uses a priority queue of available nodes to schedule.  One at a
+// time, nodes are taken from the priority queue (thus in priority order),
+// checked for legality to schedule, and emitted if legal.
 //
 //===----------------------------------------------------------------------===//
 
@@ -25,7 +25,6 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/Register.h"
 #include "llvm/CodeGen/ScheduleDAG.h"
-#include "llvm/CodeGen/ScheduleHazardRecognizer.h"
 #include "llvm/CodeGen/SchedulerRegistry.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
@@ -59,48 +58,21 @@ using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
 
-// The number of instructions sched=list-ilp allows ahead of the critical
-// path.
-static constexpr int MaxReorderWindow = 6;
-
-// The average instructions per cycle when no target itinerary exists.
-static constexpr unsigned AvgIPC = 1;
-
 namespace {
 
 //===----------------------------------------------------------------------===//
-/// ScheduleDAGRRList - The actual register reduction list scheduler
-/// implementation.  This supports both top-down and bottom-up scheduling.
+/// ScheduleDAGRRList - The actual list scheduler implementation. It schedules
+/// bottom-up with unit latencies and no hazard recognizer, so every scheduled
+/// node takes one cycle.
 ///
 class ScheduleDAGRRList : public ScheduleDAGSDNodes {
 private:
-  /// NeedLatency - True if the scheduler will make use of latency information.
-  bool NeedLatency;
-
   /// AvailableQueue - The priority queue to use for the available SUnits; a
-  /// member of the derived ScheduleDAGRRListWith.
+  /// member of the derived ScheduleDAGRRListWithQueue.
   SchedulingPriorityQueue *AvailableQueue;
-
-  /// PendingQueue - This contains all of the instructions whose operands have
-  /// been issued, but their results are not ready yet (due to the latency of
-  /// the operation).  Once the operands becomes available, the instruction is
-  /// added to the AvailableQueue.
-  SmallVector<SUnit *, 0> PendingQueue;
-
-  /// HazardRec - The hazard recognizer to use: NoHazards, or the target's
-  /// when latency matters.
-  ScheduleHazardRecognizer *HazardRec;
-  ScheduleHazardRecognizer NoHazards;
 
   /// CurCycle - The current scheduler state corresponds to this cycle.
   unsigned CurCycle = 0;
-
-  /// MinAvailableCycle - Cycle of the soonest available instruction.
-  unsigned MinAvailableCycle = ~0u;
-
-  /// IssueCount - Count instructions issued in this cycle
-  /// Currently valid only for bottom-up scheduling.
-  unsigned IssueCount = 0u;
 
   /// LiveRegDefs - A set of physical registers and their definition
   /// that are "live". These nodes must be scheduled before any other nodes that
@@ -129,26 +101,11 @@ private:
   SmallDenseMap<SUnit *, SUnit *, 16> CallSeqEndForStart;
 
 public:
-  ScheduleDAGRRList(MachineFunction &mf, bool needlatency,
-                    SchedulingPriorityQueue *availqueue,
-                    CodeGenOptLevel OptLevel)
-      : ScheduleDAGSDNodes(mf), NeedLatency(needlatency),
-        AvailableQueue(availqueue), Topo(SUnits, nullptr) {
-    const TargetSubtargetInfo &STI = mf.getSubtarget();
-    if (!NeedLatency)
-      HazardRec = &NoHazards;
-    else
-      HazardRec = STI.getInstrInfo()->CreateTargetHazardRecognizer(&STI, this);
-  }
-
-  ~ScheduleDAGRRList() override {
-    if (HazardRec != &NoHazards)
-      delete HazardRec;
-  }
+  ScheduleDAGRRList(MachineFunction &mf, SchedulingPriorityQueue *availqueue)
+      : ScheduleDAGSDNodes(mf), AvailableQueue(availqueue),
+        Topo(SUnits, nullptr) {}
 
   void Schedule() override;
-
-  ScheduleHazardRecognizer *getHazardRec() { return HazardRec; }
 
   /// IsReachable - Checks if SU is reachable from TargetSU.
   bool IsReachable(const SUnit *SU, const SUnit *TargetSU) {
@@ -178,20 +135,12 @@ public:
   }
 
 private:
-  bool isReady(SUnit *SU) {
-    return !AvailableQueue->hasReadyFilter() || AvailableQueue->isReady(SU);
-  }
-
   void ReleasePred(SUnit *SU, const SDep *PredEdge);
   void ReleasePredecessors(SUnit *SU);
-  void ReleasePending();
   void AdvanceToCycle(unsigned NextCycle);
-  void AdvancePastStalls(SUnit *SU);
-  void EmitNode(SUnit *SU);
   void ScheduleNodeBottomUp(SUnit*);
   void CapturePred(SDep *PredEdge);
   void UnscheduleNodeBottomUp(SUnit*);
-  void RestoreHazardCheckerBottomUp();
   void BacktrackBottomUp(SUnit*, SUnit*);
   SUnit *TryUnfoldSU(SUnit *);
   SUnit *CopyAndMoveSuccessors(SUnit*);
@@ -225,66 +174,9 @@ private:
       Topo.AddSUnitWithoutPredecessors(NewNode);
     return NewNode;
   }
-
-  /// forceUnitLatencies - Register-pressure-reducing scheduling doesn't
-  /// need actual latency information but the hybrid scheduler does.
-  bool forceUnitLatencies() const override {
-    return !NeedLatency;
-  }
 };
 
 }  // end anonymous namespace
-
-static constexpr unsigned RegSequenceCost = 1;
-
-/// GetCostForDef - Looks up the register class and cost for a given definition.
-/// Typically this just means looking up the representative register class,
-/// but for untyped values (MVT::Untyped) it means inspecting the node's
-/// opcode to determine what register class is being generated.
-static void GetCostForDef(const ScheduleDAGSDNodes::RegDefIter &RegDefPos,
-                          const TargetLowering *TLI,
-                          const TargetInstrInfo *TII,
-                          const TargetRegisterInfo *TRI,
-                          unsigned &RegClass, unsigned &Cost,
-                          const MachineFunction &MF) {
-  MVT VT = RegDefPos.GetValue();
-
-  // Special handling for untyped values.  These values can only come from
-  // the expansion of custom DAG-to-DAG patterns.
-  if (VT == MVT::Untyped) {
-    const SDNode *Node = RegDefPos.GetNode();
-
-    // Special handling for CopyFromReg of untyped values.
-    if (!Node->isMachineOpcode() && Node->getOpcode() == ISD::CopyFromReg) {
-      Register Reg = cast<RegisterSDNode>(Node->getOperand(1))->getReg();
-      const TargetRegisterClass *RC = MF.getRegInfo().getRegClass(Reg);
-      RegClass = RC->getID();
-      Cost = 1;
-      return;
-    }
-
-    unsigned Opcode = Node->getMachineOpcode();
-    if (Opcode == TargetOpcode::REG_SEQUENCE) {
-      unsigned DstRCIdx = Node->getConstantOperandVal(0);
-      const TargetRegisterClass *RC = TRI->getRegClass(DstRCIdx);
-      RegClass = RC->getID();
-      Cost = RegSequenceCost;
-      return;
-    }
-
-    unsigned Idx = RegDefPos.GetIdx();
-    const MCInstrDesc &Desc = TII->get(Opcode);
-    const TargetRegisterClass *RC = TII->getRegClass(Desc, Idx);
-    assert(RC && "Not a valid register class");
-    RegClass = RC->getID();
-    // FIXME: Cost arbitrarily set to 1 because there doesn't seem to be a
-    // better way to determine it.
-    Cost = 1;
-  } else {
-    RegClass = TLI->getRepRegClassFor(VT)->getID();
-    Cost = TLI->getRepRegClassCostFor(VT);
-  }
-}
 
 /// Schedule - Schedule the DAG using list scheduling.
 void ScheduleDAGRRList::Schedule() {
@@ -292,8 +184,6 @@ void ScheduleDAGRRList::Schedule() {
                     << " '" << BB->getName() << "' **********\n");
 
   CurCycle = 0;
-  IssueCount = 0;
-  MinAvailableCycle = std::numeric_limits<unsigned>::max();
   NumLiveRegs = 0;
   // Allocate slots for each physical register, plus one for a special register
   // to track the virtual resource of a calling sequence.
@@ -318,8 +208,6 @@ void ScheduleDAGRRList::Schedule() {
 
   AvailableQueue->initNodes(SUnits);
 
-  HazardRec->Reset();
-
   // Execute the actual scheduling loop.
   ListScheduleBottomUp();
 
@@ -337,7 +225,7 @@ void ScheduleDAGRRList::Schedule() {
 //===----------------------------------------------------------------------===//
 
 /// ReleasePred - Decrement the NumSuccsLeft count of a predecessor. Add it to
-/// the AvailableQueue if the count reaches zero. Also update its cycle bound.
+/// the AvailableQueue if the count reaches zero.
 void ScheduleDAGRRList::ReleasePred(SUnit *SU, const SDep *PredEdge) {
   SUnit *PredSU = PredEdge->getSUnit();
 
@@ -351,30 +239,11 @@ void ScheduleDAGRRList::ReleasePred(SUnit *SU, const SDep *PredEdge) {
 #endif
   --PredSU->NumSuccsLeft;
 
-  if (!forceUnitLatencies()) {
-    // Updating predecessor's height. This is now the cycle when the
-    // predecessor can be scheduled without causing a pipeline stall.
-    PredSU->setHeightToAtLeast(SU->getHeight() + PredEdge->getLatency());
-  }
-
   // If all the node's successors are scheduled, this node is ready
   // to be scheduled. Ignore the special EntrySU node.
   if (PredSU->NumSuccsLeft == 0 && PredSU != &EntrySU) {
     PredSU->isAvailable = true;
-
-    unsigned Height = PredSU->getHeight();
-    if (Height < MinAvailableCycle)
-      MinAvailableCycle = Height;
-
-    if (isReady(PredSU)) {
-      AvailableQueue->push(PredSU);
-    }
-    // CapturePred and others may have left the node in the pending queue, avoid
-    // adding it twice.
-    else if (!PredSU->isPending) {
-      PredSU->isPending = true;
-      PendingQueue.push_back(PredSU);
-    }
+    AvailableQueue->push(PredSU);
   }
 }
 
@@ -539,131 +408,13 @@ void ScheduleDAGRRList::ReleasePredecessors(SUnit *SU) {
       }
 }
 
-/// Check to see if any of the pending instructions are ready to issue.  If
-/// so, add them to the available queue.
-void ScheduleDAGRRList::ReleasePending() {
-  // If the available queue is empty, it is safe to reset MinAvailableCycle.
-  if (AvailableQueue->empty())
-    MinAvailableCycle = std::numeric_limits<unsigned>::max();
-
-  // Check to see if any of the pending instructions are ready to issue.  If
-  // so, add them to the available queue.
-  for (unsigned i = 0, e = PendingQueue.size(); i != e; ++i) {
-    unsigned ReadyCycle = PendingQueue[i]->getHeight();
-    if (ReadyCycle < MinAvailableCycle)
-      MinAvailableCycle = ReadyCycle;
-
-    if (PendingQueue[i]->isAvailable) {
-      if (!isReady(PendingQueue[i]))
-          continue;
-      AvailableQueue->push(PendingQueue[i]);
-    }
-    PendingQueue[i]->isPending = false;
-    PendingQueue[i] = PendingQueue.back();
-    PendingQueue.pop_back();
-    --i; --e;
-  }
-}
-
 /// Move the scheduler state forward by the specified number of Cycles.
 void ScheduleDAGRRList::AdvanceToCycle(unsigned NextCycle) {
   if (NextCycle <= CurCycle)
     return;
 
-  IssueCount = 0;
   AvailableQueue->setCurCycle(NextCycle);
-  if (!HazardRec->isEnabled()) {
-    // Bypass lots of virtual calls in case of long latency.
-    CurCycle = NextCycle;
-  }
-  else {
-    for (; CurCycle != NextCycle; ++CurCycle) {
-      HazardRec->RecedeCycle();
-    }
-  }
-  // FIXME: Instead of visiting the pending Q each time, set a dirty flag on the
-  // available Q to release pending nodes at least once before popping.
-  ReleasePending();
-}
-
-/// Move the scheduler state forward until the specified node's dependents are
-/// ready and can be scheduled with no resource conflicts.
-void ScheduleDAGRRList::AdvancePastStalls(SUnit *SU) {
-  // FIXME: Nodes such as CopyFromReg probably should not advance the current
-  // cycle. Otherwise, we can wrongly mask real stalls. If the non-machine node
-  // has predecessors the cycle will be advanced when they are scheduled.
-  // But given the crude nature of modeling latency though such nodes, we
-  // currently need to treat these nodes like real instructions.
-  // if (!SU->getNode() || !SU->getNode()->isMachineOpcode()) return;
-
-  unsigned ReadyCycle = SU->getHeight();
-
-  // Bump CurCycle to account for latency. We assume the latency of other
-  // available instructions may be hidden by the stall (not a full pipe stall).
-  // This updates the hazard recognizer's cycle before reserving resources for
-  // this instruction.
-  AdvanceToCycle(ReadyCycle);
-
-  // Calls are scheduled in their preceding cycle, so don't conflict with
-  // hazards from instructions after the call. EmitNode will reset the
-  // scoreboard state before emitting the call.
-  if (SU->isCall)
-    return;
-
-  // FIXME: For resource conflicts in very long non-pipelined stages, we
-  // should probably skip ahead here to avoid useless scoreboard checks.
-  int Stalls = 0;
-  while (true) {
-    ScheduleHazardRecognizer::HazardType HT =
-      HazardRec->getHazardType(SU, -Stalls);
-
-    if (HT == ScheduleHazardRecognizer::NoHazard)
-      break;
-
-    ++Stalls;
-  }
-  AdvanceToCycle(CurCycle + Stalls);
-}
-
-/// Record this SUnit in the HazardRecognizer.
-/// Does not update CurCycle.
-void ScheduleDAGRRList::EmitNode(SUnit *SU) {
-  if (!HazardRec->isEnabled())
-    return;
-
-  // Check for phys reg copy.
-  if (!SU->getNode())
-    return;
-
-  switch (SU->getNode()->getOpcode()) {
-  default:
-    assert(SU->getNode()->isMachineOpcode() &&
-           "This target-independent node should not be scheduled.");
-    break;
-  case ISD::MERGE_VALUES:
-  case ISD::TokenFactor:
-  case ISD::LIFETIME_START:
-  case ISD::LIFETIME_END:
-  case ISD::CopyToReg:
-  case ISD::CopyFromReg:
-  case ISD::EH_LABEL:
-  case ISD::ANNOTATION_LABEL:
-    // Noops don't affect the scoreboard state. Copies are likely to be
-    // removed.
-    return;
-  case ISD::INLINEASM:
-  case ISD::INLINEASM_BR:
-    // For inline asm, clear the pipeline state.
-    HazardRec->Reset();
-    return;
-  }
-  if (SU->isCall) {
-    // Calls are scheduled with their preceding instructions. For bottom-up
-    // scheduling, clear the pipeline state before emitting.
-    HazardRec->Reset();
-  }
-
-  HazardRec->EmitInstruction(SU);
+  CurCycle = NextCycle;
 }
 
 static void resetVRegCycle(SUnit *SU);
@@ -687,18 +438,10 @@ void ScheduleDAGRRList::ScheduleNodeBottomUp(SUnit *SU) {
   // indicate the scheduled cycle.
   SU->setHeightToAtLeast(CurCycle);
 
-  // Reserve resources for the scheduled instruction.
-  EmitNode(SU);
-
   Sequence.push_back(SU);
 
-  AvailableQueue->scheduledNode(SU);
-
-  // If HazardRec is disabled, and each inst counts as one cycle, then
-  // advance CurCycle before ReleasePredecessors to avoid useless pushes to
-  // PendingQueue for schedulers that implement HasReadyFilter.
-  if (!HazardRec->isEnabled() && AvgIPC < 2)
-    AdvanceToCycle(CurCycle + 1);
+  // Each scheduled node takes one cycle.
+  AdvanceToCycle(CurCycle + 1);
 
   // Update liveness of predecessors before successors to avoid treating a
   // two-address node as a live range def.
@@ -734,22 +477,6 @@ void ScheduleDAGRRList::ScheduleNodeBottomUp(SUnit *SU) {
   resetVRegCycle(SU);
 
   SU->isScheduled = true;
-
-  // Conditions under which the scheduler should eagerly advance the cycle:
-  // (1) No available instructions
-  // (2) All pipelines full, so available instructions must have hazards.
-  //
-  // If HazardRec is disabled, the cycle was pre-advanced before calling
-  // ReleasePredecessors. In that case, IssueCount should remain 0.
-  //
-  // Check AvailableQueue after ReleasePredecessors in case of zero latency.
-  if (HazardRec->isEnabled() || AvgIPC > 1) {
-    if (SU->getNode() && SU->getNode()->isMachineOpcode())
-      ++IssueCount;
-    if ((HazardRec->isEnabled() && HazardRec->atIssueLimit())
-        || (!HazardRec->isEnabled() && IssueCount == AvgIPC))
-      AdvanceToCycle(CurCycle + 1);
-  }
 }
 
 /// CapturePred - This does the opposite of ReleasePred. Since SU is being
@@ -845,42 +572,10 @@ void ScheduleDAGRRList::UnscheduleNodeBottomUp(SUnit *SU) {
       }
     }
   }
-  if (SU->getHeight() < MinAvailableCycle)
-    MinAvailableCycle = SU->getHeight();
-
   SU->setHeightDirty();
   SU->isScheduled = false;
   SU->isAvailable = true;
-  if (AvailableQueue->hasReadyFilter()) {
-    // Don't make available until backtracking is complete.
-    SU->isPending = true;
-    PendingQueue.push_back(SU);
-  }
-  else {
-    AvailableQueue->push(SU);
-  }
-  AvailableQueue->unscheduledNode(SU);
-}
-
-/// After backtracking, the hazard checker needs to be restored to a state
-/// corresponding the current cycle.
-void ScheduleDAGRRList::RestoreHazardCheckerBottomUp() {
-  HazardRec->Reset();
-
-  unsigned LookAhead = std::min((unsigned)Sequence.size(),
-                                HazardRec->getMaxLookAhead());
-  if (LookAhead == 0)
-    return;
-
-  auto I = Sequence.end() - LookAhead;
-  unsigned HazardCycle = (*I)->getHeight();
-  for (auto E = Sequence.end(); I != E; ++I) {
-    SUnit *SU = *I;
-    for (; SU->getHeight() > HazardCycle; ++HazardCycle) {
-      HazardRec->RecedeCycle();
-    }
-    EmitNode(SU);
-  }
+  AvailableQueue->push(SU);
 }
 
 /// BacktrackBottomUp - Backtrack scheduling to a previous cycle specified in
@@ -899,10 +594,6 @@ void ScheduleDAGRRList::BacktrackBottomUp(SUnit *SU, SUnit *BtSU) {
   }
 
   assert(!SU->isSucc(OldSU) && "Something is wrong!");
-
-  RestoreHazardCheckerBottomUp();
-
-  ReleasePending();
 }
 
 static bool isOperandOf(const SUnit *SU, SDNode *N) {
@@ -941,7 +632,6 @@ SUnit *ScheduleDAGRRList::TryUnfoldSU(SUnit *SU) {
 
   SUnit *LoadSU = CreateNewSUnit(LoadNode);
   LoadNode->setNodeId(LoadSU->NodeNum);
-  InitNumRegDefsLeft(LoadSU);
   computeLatency(LoadSU);
 
   SUnit *NewSU = CreateNewSUnit(N);
@@ -957,7 +647,6 @@ SUnit *ScheduleDAGRRList::TryUnfoldSU(SUnit *SU) {
   if (MCID.isCommutable())
     NewSU->isCommutable = true;
 
-  InitNumRegDefsLeft(NewSU);
   computeLatency(NewSU);
 
   LLVM_DEBUG(dbgs() << "Unfolding " << *SU << "\n");
@@ -1008,10 +697,6 @@ SUnit *ScheduleDAGRRList::TryUnfoldSU(SUnit *SU) {
     RemovePred(SuccDep, D);
     D.setSUnit(NewSU);
     AddPredQueued(SuccDep, D);
-    // Balance register pressure.
-    if (AvailableQueue->tracksRegPressure() && SuccDep->isScheduled &&
-        !D.isCtrl() && NewSU->NumRegDefsLeft > 0)
-      --NewSU->NumRegDefsLeft;
   }
   for (SDep &D : ChainSuccs) {
     SUnit *SuccDep = D.getSUnit();
@@ -1501,16 +1186,10 @@ void ScheduleDAGRRList::ListScheduleBottomUp() {
     // consideration.
     SUnit *SU = PickNodeToScheduleBottomUp();
 
-    AdvancePastStalls(SU);
+    // Bump CurCycle to the cycle the node's dependents are ready in.
+    AdvanceToCycle(SU->getHeight());
 
     ScheduleNodeBottomUp(SU);
-
-    while (AvailableQueue->empty() && !PendingQueue.empty()) {
-      // Advance the cycle to free resources. Skip ahead to the next ready SU.
-      assert(MinAvailableCycle < std::numeric_limits<unsigned>::max() &&
-             "MinAvailableCycle uninitialized");
-      AdvanceToCycle(std::max(CurCycle + 1, MinAvailableCycle));
-    }
   }
 
   // Reverse the order if it is bottom up.
@@ -1525,13 +1204,9 @@ namespace {
 
 class RegReductionPQBase;
 
-struct queue_sort {
-  bool isReady(SUnit* SU, unsigned CurCycle) const { return true; }
-};
-
 #ifndef NDEBUG
 template<class SF>
-struct reverse_sort : public queue_sort {
+struct reverse_sort {
   SF &SortFunc;
 
   reverse_sort(SF &sf) : SortFunc(sf) {}
@@ -1544,64 +1219,11 @@ struct reverse_sort : public queue_sort {
 };
 #endif // NDEBUG
 
-/// bu_ls_rr_sort - Priority function for bottom up register pressure
-// reduction scheduler.
-struct bu_ls_rr_sort : public queue_sort {
-  enum {
-    IsBottomUp = true,
-    HasReadyFilter = false
-  };
-
-  RegReductionPQBase *SPQ;
-
-  bu_ls_rr_sort(RegReductionPQBase *spq) : SPQ(spq) {}
-
-  bool operator()(SUnit* left, SUnit* right) const;
-};
-
 // src_ls_rr_sort - Priority function for source order scheduler.
-struct src_ls_rr_sort : public queue_sort {
-  enum {
-    IsBottomUp = true,
-    HasReadyFilter = false
-  };
-
+struct src_ls_rr_sort {
   RegReductionPQBase *SPQ;
 
   src_ls_rr_sort(RegReductionPQBase *spq) : SPQ(spq) {}
-
-  bool operator()(SUnit* left, SUnit* right) const;
-};
-
-// hybrid_ls_rr_sort - Priority function for hybrid scheduler.
-struct hybrid_ls_rr_sort : public queue_sort {
-  enum {
-    IsBottomUp = true,
-    HasReadyFilter = false
-  };
-
-  RegReductionPQBase *SPQ;
-
-  hybrid_ls_rr_sort(RegReductionPQBase *spq) : SPQ(spq) {}
-
-  bool isReady(SUnit *SU, unsigned CurCycle) const;
-
-  bool operator()(SUnit* left, SUnit* right) const;
-};
-
-// ilp_ls_rr_sort - Priority function for ILP (instruction level parallelism)
-// scheduler.
-struct ilp_ls_rr_sort : public queue_sort {
-  enum {
-    IsBottomUp = true,
-    HasReadyFilter = false
-  };
-
-  RegReductionPQBase *SPQ;
-
-  ilp_ls_rr_sort(RegReductionPQBase *spq) : SPQ(spq) {}
-
-  bool isReady(SUnit *SU, unsigned CurCycle) const;
 
   bool operator()(SUnit* left, SUnit* right) const;
 };
@@ -1610,55 +1232,18 @@ class RegReductionPQBase : public SchedulingPriorityQueue {
 protected:
   SmallVector<SUnit *, 0> Queue;
   unsigned CurQueueId = 0;
-  bool TracksRegPressure;
-  bool SrcOrder;
 
   // SUnits - The SUnits for the current graph.
   SmallVectorImpl<SUnit> *SUnits = nullptr;
 
-  MachineFunction &MF;
-  const TargetInstrInfo *TII = nullptr;
-  const TargetRegisterInfo *TRI = nullptr;
-  const TargetLowering *TLI = nullptr;
   ScheduleDAGRRList *scheduleDAG = nullptr;
 
   // SethiUllmanNumbers - The SethiUllman number for each node.
   SmallVector<unsigned, 0> SethiUllmanNumbers;
 
-  /// RegPressure - Tracking current reg pressure per register class.
-  SmallVector<unsigned, 0> RegPressure;
-
-  /// RegLimit - Tracking the number of allocatable registers per register
-  /// class.
-  SmallVector<unsigned, 0> RegLimit;
-
 public:
-  RegReductionPQBase(MachineFunction &mf,
-                     bool hasReadyFilter,
-                     bool tracksrp,
-                     bool srcorder,
-                     const TargetInstrInfo *tii,
-                     const TargetRegisterInfo *tri,
-                     const TargetLowering *tli)
-    : SchedulingPriorityQueue(hasReadyFilter), TracksRegPressure(tracksrp),
-      SrcOrder(srcorder), MF(mf), TII(tii), TRI(tri), TLI(tli) {
-    if (TracksRegPressure) {
-      unsigned NumRC = TRI->getNumRegClasses();
-      RegLimit.resize(NumRC);
-      RegPressure.resize(NumRC);
-      llvm::fill(RegLimit, 0);
-      llvm::fill(RegPressure, 0);
-      for (const TargetRegisterClass &RC : TRI->regclasses())
-        RegLimit[RC.getID()] = tri->getRegPressureLimit(&RC, MF);
-    }
-  }
-
   void setScheduleDAG(ScheduleDAGRRList *scheduleDag) {
     scheduleDAG = scheduleDag;
-  }
-
-  ScheduleHazardRecognizer* getHazardRec() {
-    return scheduleDAG->getHazardRec();
   }
 
   void initNodes(SmallVectorImpl<SUnit> &sunits) override;
@@ -1671,7 +1256,6 @@ public:
     SUnits = nullptr;
     CurQueueId = 0;
     SethiUllmanNumbers.clear();
-    llvm::fill(RegPressure, 0);
   }
 
   unsigned getNodePriority(const SUnit *SU) const;
@@ -1700,22 +1284,7 @@ public:
     SU->NodeQueueId = 0;
   }
 
-  bool tracksRegPressure() const override { return TracksRegPressure; }
-
-  void dumpRegPressure() const;
-
-  bool HighRegPressure(const SUnit *SU) const;
-
-  bool MayReduceRegPressure(SUnit *SU) const;
-
-  int RegPressureDiff(SUnit *SU) const;
-
-  void scheduledNode(SUnit *SU) override;
-
-  void unscheduledNode(SUnit *SU) override;
-
 protected:
-  void PrescheduleNodesWithMultipleUses();
   void CalculateSethiUllmanNumbers();
 };
 
@@ -1752,29 +1321,16 @@ SUnit *popFromQueue(SmallVectorImpl<SUnit *> &Q, SF &Picker,
 //                RegReductionPriorityQueue Definition
 //===----------------------------------------------------------------------===//
 //
-// This is a SchedulingPriorityQueue that schedules using Sethi Ullman numbers
-// to reduce register pressure.
+// This is a SchedulingPriorityQueue that schedules in source order, then using
+// Sethi Ullman numbers to reduce register pressure.
 //
-template<class SF>
-class RegReductionPriorityQueue : public RegReductionPQBase {
-  SF Picker;
+class SrcRegReductionPriorityQueue : public RegReductionPQBase {
+  src_ls_rr_sort Picker;
 
 public:
-  RegReductionPriorityQueue(MachineFunction &mf,
-                            bool tracksrp,
-                            bool srcorder,
-                            const TargetInstrInfo *tii,
-                            const TargetRegisterInfo *tri,
-                            const TargetLowering *tli)
-    : RegReductionPQBase(mf, SF::HasReadyFilter, tracksrp, srcorder,
-                         tii, tri, tli),
-      Picker(this) {}
+  SrcRegReductionPriorityQueue() : Picker(this) {}
 
-  bool isBottomUp() const override { return SF::IsBottomUp; }
-
-  bool isReady(SUnit *U) const override {
-    return Picker.HasReadyFilter && Picker.isReady(U, getCurCycle());
-  }
+  bool isBottomUp() const override { return true; }
 
   SUnit *pop() override {
     if (Queue.empty()) return nullptr;
@@ -1788,7 +1344,7 @@ public:
   LLVM_DUMP_METHOD void dump(ScheduleDAG *DAG) const override {
     // Emulate pop() without clobbering NodeQueueIds.
     SmallVector<SUnit *, 0> DumpQueue(Queue);
-    SF DumpPicker = Picker;
+    src_ls_rr_sort DumpPicker = Picker;
     while (!DumpQueue.empty()) {
       SUnit *SU = popFromQueue(DumpQueue, DumpPicker, scheduleDAG);
       dbgs() << "Height " << SU->getHeight() << ": ";
@@ -1798,25 +1354,14 @@ public:
 #endif
 };
 
-using BURegReductionPriorityQueue = RegReductionPriorityQueue<bu_ls_rr_sort>;
-using SrcRegReductionPriorityQueue = RegReductionPriorityQueue<src_ls_rr_sort>;
-using HybridBURRPriorityQueue = RegReductionPriorityQueue<hybrid_ls_rr_sort>;
-using ILPBURRPriorityQueue = RegReductionPriorityQueue<ilp_ls_rr_sort>;
-
 /// A list scheduler and its priority queue in one object. The base only stores
 /// the queue's address while the queue is constructed after it.
-template <class PQ>
-class ScheduleDAGRRListWith final : public ScheduleDAGRRList {
-  PQ Queue;
+class ScheduleDAGRRListWithQueue final : public ScheduleDAGRRList {
+  SrcRegReductionPriorityQueue Queue;
 
 public:
-  ScheduleDAGRRListWith(SelectionDAGISel *IS, bool NeedLatency, bool TracksRP,
-                        bool SrcOrder, const TargetLowering *TLI,
-                        CodeGenOptLevel OptLevel)
-      : ScheduleDAGRRList(*IS->MF, NeedLatency, &Queue, OptLevel),
-        Queue(*IS->MF, TracksRP, SrcOrder,
-              IS->MF->getSubtarget().getInstrInfo(),
-              IS->MF->getSubtarget().getRegisterInfo(), TLI) {
+  ScheduleDAGRRListWithQueue(SelectionDAGISel *IS)
+      : ScheduleDAGRRList(*IS->MF, &Queue) {
     Queue.setScheduleDAG(this);
   }
 };
@@ -1970,264 +1515,6 @@ unsigned RegReductionPQBase::getNodePriority(const SUnit *SU) const {
 }
 
 //===----------------------------------------------------------------------===//
-//                     Register Pressure Tracking
-//===----------------------------------------------------------------------===//
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void RegReductionPQBase::dumpRegPressure() const {
-  for (const TargetRegisterClass &RC : TRI->regclasses()) {
-    unsigned Id = RC.getID();
-    unsigned RP = RegPressure[Id];
-    if (!RP) continue;
-    LLVM_DEBUG(dbgs() << TRI->getRegClassName(&RC) << ": " << RP << " / "
-                      << RegLimit[Id] << '\n');
-  }
-}
-#endif
-
-bool RegReductionPQBase::HighRegPressure(const SUnit *SU) const {
-  if (!TLI)
-    return false;
-
-  for (const SDep &Pred : SU->Preds) {
-    if (Pred.isCtrl())
-      continue;
-    SUnit *PredSU = Pred.getSUnit();
-    // NumRegDefsLeft is zero when enough uses of this node have been scheduled
-    // to cover the number of registers defined (they are all live).
-    if (PredSU->NumRegDefsLeft == 0) {
-      continue;
-    }
-    for (ScheduleDAGSDNodes::RegDefIter RegDefPos(PredSU, scheduleDAG);
-         RegDefPos.IsValid(); RegDefPos.Advance()) {
-      unsigned RCId, Cost;
-      GetCostForDef(RegDefPos, TLI, TII, TRI, RCId, Cost, MF);
-
-      if ((RegPressure[RCId] + Cost) >= RegLimit[RCId])
-        return true;
-    }
-  }
-  return false;
-}
-
-bool RegReductionPQBase::MayReduceRegPressure(SUnit *SU) const {
-  const SDNode *N = SU->getNode();
-
-  if (!N->isMachineOpcode() || !SU->NumSuccs)
-    return false;
-
-  unsigned NumDefs = TII->get(N->getMachineOpcode()).getNumDefs();
-  for (unsigned i = 0; i != NumDefs; ++i) {
-    MVT VT = N->getSimpleValueType(i);
-    if (!N->hasAnyUseOfValue(i))
-      continue;
-    unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-    if (RegPressure[RCId] >= RegLimit[RCId])
-      return true;
-  }
-  return false;
-}
-
-// Compute the register pressure contribution by this instruction by count up
-// for uses that are not live and down for defs. Only count register classes
-// that are already under high pressure. As a side effect, compute the number of
-// uses of registers that are already live.
-//
-// FIXME: This encompasses the logic in HighRegPressure and MayReduceRegPressure
-// so could probably be factored.
-int RegReductionPQBase::RegPressureDiff(SUnit *SU) const {
-  int PDiff = 0;
-  for (const SDep &Pred : SU->Preds) {
-    if (Pred.isCtrl())
-      continue;
-    SUnit *PredSU = Pred.getSUnit();
-    // NumRegDefsLeft is zero when enough uses of this node have been scheduled
-    // to cover the number of registers defined (they are all live).
-    if (PredSU->NumRegDefsLeft == 0)
-      continue;
-    for (ScheduleDAGSDNodes::RegDefIter RegDefPos(PredSU, scheduleDAG);
-         RegDefPos.IsValid(); RegDefPos.Advance()) {
-      MVT VT = RegDefPos.GetValue();
-      unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-      if (RegPressure[RCId] >= RegLimit[RCId])
-        ++PDiff;
-    }
-  }
-  const SDNode *N = SU->getNode();
-
-  if (!N || !N->isMachineOpcode() || !SU->NumSuccs)
-    return PDiff;
-
-  unsigned NumDefs = TII->get(N->getMachineOpcode()).getNumDefs();
-  for (unsigned i = 0; i != NumDefs; ++i) {
-    MVT VT = N->getSimpleValueType(i);
-    if (!N->hasAnyUseOfValue(i))
-      continue;
-    unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-    if (RegPressure[RCId] >= RegLimit[RCId])
-      --PDiff;
-  }
-  return PDiff;
-}
-
-void RegReductionPQBase::scheduledNode(SUnit *SU) {
-  if (!TracksRegPressure)
-    return;
-
-  if (!SU->getNode())
-    return;
-
-  for (const SDep &Pred : SU->Preds) {
-    if (Pred.isCtrl())
-      continue;
-    SUnit *PredSU = Pred.getSUnit();
-    // NumRegDefsLeft is zero when enough uses of this node have been scheduled
-    // to cover the number of registers defined (they are all live).
-    if (PredSU->NumRegDefsLeft == 0) {
-      continue;
-    }
-    // FIXME: The ScheduleDAG currently loses information about which of a
-    // node's values is consumed by each dependence. Consequently, if the node
-    // defines multiple register classes, we don't know which to pressurize
-    // here. Instead the following loop consumes the register defs in an
-    // arbitrary order. At least it handles the common case of clustered loads
-    // to the same class. For precise liveness, each SDep needs to indicate the
-    // result number. But that tightly couples the ScheduleDAG with the
-    // SelectionDAG making updates tricky. A simpler hack would be to attach a
-    // value type or register class to SDep.
-    //
-    // The most important aspect of register tracking is balancing the increase
-    // here with the reduction further below. Note that this SU may use multiple
-    // defs in PredSU. The can't be determined here, but we've already
-    // compensated by reducing NumRegDefsLeft in PredSU during
-    // ScheduleDAGSDNodes::AddSchedEdges.
-    --PredSU->NumRegDefsLeft;
-    unsigned SkipRegDefs = PredSU->NumRegDefsLeft;
-    for (ScheduleDAGSDNodes::RegDefIter RegDefPos(PredSU, scheduleDAG);
-         RegDefPos.IsValid(); RegDefPos.Advance(), --SkipRegDefs) {
-      if (SkipRegDefs)
-        continue;
-
-      unsigned RCId, Cost;
-      GetCostForDef(RegDefPos, TLI, TII, TRI, RCId, Cost, MF);
-      RegPressure[RCId] += Cost;
-      break;
-    }
-  }
-
-  // We should have this assert, but there may be dead SDNodes that never
-  // materialize as SUnits, so they don't appear to generate liveness.
-  //assert(SU->NumRegDefsLeft == 0 && "not all regdefs have scheduled uses");
-  int SkipRegDefs = (int)SU->NumRegDefsLeft;
-  for (ScheduleDAGSDNodes::RegDefIter RegDefPos(SU, scheduleDAG);
-       RegDefPos.IsValid(); RegDefPos.Advance(), --SkipRegDefs) {
-    if (SkipRegDefs > 0)
-      continue;
-    unsigned RCId, Cost;
-    GetCostForDef(RegDefPos, TLI, TII, TRI, RCId, Cost, MF);
-    if (RegPressure[RCId] < Cost) {
-      // Register pressure tracking is imprecise. This can happen. But we try
-      // hard not to let it happen because it likely results in poor scheduling.
-      LLVM_DEBUG(dbgs() << "  " << *SU << " has too many regdefs\n");
-      RegPressure[RCId] = 0;
-    }
-    else {
-      RegPressure[RCId] -= Cost;
-    }
-  }
-  LLVM_DEBUG(dumpRegPressure());
-}
-
-void RegReductionPQBase::unscheduledNode(SUnit *SU) {
-  if (!TracksRegPressure)
-    return;
-
-  const SDNode *N = SU->getNode();
-  if (!N) return;
-
-  if (!N->isMachineOpcode()) {
-    if (N->getOpcode() != ISD::CopyToReg)
-      return;
-  } else {
-    unsigned Opc = N->getMachineOpcode();
-    if (Opc == TargetOpcode::EXTRACT_SUBREG ||
-        Opc == TargetOpcode::INSERT_SUBREG ||
-        Opc == TargetOpcode::SUBREG_TO_REG ||
-        Opc == TargetOpcode::REG_SEQUENCE ||
-        Opc == TargetOpcode::IMPLICIT_DEF)
-      return;
-  }
-
-  for (const SDep &Pred : SU->Preds) {
-    if (Pred.isCtrl())
-      continue;
-    SUnit *PredSU = Pred.getSUnit();
-    // NumSuccsLeft counts all deps. Don't compare it with NumSuccs which only
-    // counts data deps.
-    if (PredSU->NumSuccsLeft != PredSU->Succs.size())
-      continue;
-    const SDNode *PN = PredSU->getNode();
-    if (!PN->isMachineOpcode()) {
-      if (PN->getOpcode() == ISD::CopyFromReg) {
-        MVT VT = PN->getSimpleValueType(0);
-        unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-        RegPressure[RCId] += TLI->getRepRegClassCostFor(VT);
-      }
-      continue;
-    }
-    unsigned POpc = PN->getMachineOpcode();
-    if (POpc == TargetOpcode::IMPLICIT_DEF)
-      continue;
-    if (POpc == TargetOpcode::EXTRACT_SUBREG ||
-        POpc == TargetOpcode::INSERT_SUBREG ||
-        POpc == TargetOpcode::SUBREG_TO_REG) {
-      MVT VT = PN->getSimpleValueType(0);
-      unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-      RegPressure[RCId] += TLI->getRepRegClassCostFor(VT);
-      continue;
-    }
-    if (POpc == TargetOpcode::REG_SEQUENCE) {
-      unsigned DstRCIdx = PN->getConstantOperandVal(0);
-      const TargetRegisterClass *RC = TRI->getRegClass(DstRCIdx);
-      unsigned RCId = RC->getID();
-      // REG_SEQUENCE is untyped, so getRepRegClassCostFor could not be used
-      // here. Instead use the same constant as in GetCostForDef.
-      RegPressure[RCId] += RegSequenceCost;
-      continue;
-    }
-    unsigned NumDefs = TII->get(PN->getMachineOpcode()).getNumDefs();
-    for (unsigned i = 0; i != NumDefs; ++i) {
-      MVT VT = PN->getSimpleValueType(i);
-      if (!PN->hasAnyUseOfValue(i))
-        continue;
-      unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-      if (RegPressure[RCId] < TLI->getRepRegClassCostFor(VT))
-        // Register pressure tracking is imprecise. This can happen.
-        RegPressure[RCId] = 0;
-      else
-        RegPressure[RCId] -= TLI->getRepRegClassCostFor(VT);
-    }
-  }
-
-  // Check for isMachineOpcode() as PrescheduleNodesWithMultipleUses()
-  // may transfer data dependencies to CopyToReg.
-  if (SU->NumSuccs && N->isMachineOpcode()) {
-    unsigned NumDefs = TII->get(N->getMachineOpcode()).getNumDefs();
-    for (unsigned i = NumDefs, e = N->getNumValues(); i != e; ++i) {
-      MVT VT = N->getSimpleValueType(i);
-      if (VT == MVT::Glue || VT == MVT::Other)
-        continue;
-      if (!N->hasAnyUseOfValue(i))
-        continue;
-      unsigned RCId = TLI->getRepRegClassFor(VT)->getID();
-      RegPressure[RCId] += TLI->getRepRegClassCostFor(VT);
-    }
-  }
-
-  LLVM_DEBUG(dumpRegPressure());
-}
-
-//===----------------------------------------------------------------------===//
 //           Dynamic Node Priority for Register Pressure Reduction
 //===----------------------------------------------------------------------===//
 
@@ -2361,20 +1648,14 @@ static bool hasVRegCycleUse(const SUnit *SU) {
   return false;
 }
 
-// Check for either a dependence (latency) or resource (hazard) stall.
-//
-// Note: The ScheduleHazardRecognizer interface requires a non-const SU.
-static bool BUHasStall(SUnit *SU, int Height, RegReductionPQBase *SPQ) {
-  if ((int)SPQ->getCurCycle() < Height) return true;
-  if (SPQ->getHazardRec()->getHazardType(SU, 0)
-      != ScheduleHazardRecognizer::NoHazard)
-    return true;
-  return false;
+// Check for a dependence (latency) stall.
+static bool BUHasStall(int Height, RegReductionPQBase *SPQ) {
+  return (int)SPQ->getCurCycle() < Height;
 }
 
 // Return -1 if left has higher priority, 1 if right has higher priority.
 // Return 0 if latency-based priority is equivalent.
-static int BUCompareLatency(SUnit *left, SUnit *right, bool checkPref,
+static int BUCompareLatency(SUnit *left, SUnit *right,
                             RegReductionPQBase *SPQ) {
   // Scheduling an instruction that uses a VReg whose postincrement has not yet
   // been scheduled will induce a copy. Model this as an extra cycle of latency.
@@ -2383,10 +1664,8 @@ static int BUCompareLatency(SUnit *left, SUnit *right, bool checkPref,
   int LHeight = (int)left->getHeight() + LPenalty;
   int RHeight = (int)right->getHeight() + RPenalty;
 
-  bool LStall = (!checkPref || left->SchedulingPref == Sched::ILP) &&
-    BUHasStall(left, LHeight, SPQ);
-  bool RStall = (!checkPref || right->SchedulingPref == Sched::ILP) &&
-    BUHasStall(right, RHeight, SPQ);
+  bool LStall = BUHasStall(LHeight, SPQ);
+  bool RStall = BUHasStall(RHeight, SPQ);
 
   // If scheduling one of the node will cause a pipeline stall, delay it.
   // If scheduling either one of the node will cause a pipeline stall, sort
@@ -2399,29 +1678,19 @@ static int BUCompareLatency(SUnit *left, SUnit *right, bool checkPref,
   } else if (RStall)
     return -1;
 
-  // If either node is scheduling for latency, sort them by height/depth
-  // and latency.
-  if (!checkPref || (left->SchedulingPref == Sched::ILP ||
-                     right->SchedulingPref == Sched::ILP)) {
-    // If neither instruction stalls (!LStall && !RStall) and HazardRecognizer
-    // is enabled, grouping instructions by cycle, then its height is already
-    // covered so only its depth matters. We also reach this point if both stall
-    // but have the same height.
-    if (!SPQ->getHazardRec()->isEnabled()) {
-      if (LHeight != RHeight)
-        return LHeight > RHeight ? 1 : -1;
-    }
-    int LDepth = left->getDepth() - LPenalty;
-    int RDepth = right->getDepth() - RPenalty;
-    if (LDepth != RDepth) {
-      LLVM_DEBUG(dbgs() << "  Comparing latency of " << *left << " depth "
-                        << LDepth << " vs " << *right << " depth " << RDepth
-                        << "\n");
-      return LDepth < RDepth ? 1 : -1;
-    }
-    if (left->Latency != right->Latency)
-      return left->Latency > right->Latency ? 1 : -1;
+  // Sort them by height/depth and latency.
+  if (LHeight != RHeight)
+    return LHeight > RHeight ? 1 : -1;
+  int LDepth = left->getDepth() - LPenalty;
+  int RDepth = right->getDepth() - RPenalty;
+  if (LDepth != RDepth) {
+    LLVM_DEBUG(dbgs() << "  Comparing latency of " << *left << " depth "
+                      << LDepth << " vs " << *right << " depth " << RDepth
+                      << "\n");
+    return LDepth < RDepth ? 1 : -1;
   }
+  if (left->Latency != right->Latency)
+    return left->Latency > right->Latency ? 1 : -1;
   return 0;
 }
 
@@ -2498,7 +1767,7 @@ static bool BURRSort(SUnit *left, SUnit *right, RegReductionPQBase *SPQ) {
 
   // Do not compare latencies when one or both of the nodes are calls.
   if (!(left->isCall || right->isCall)) {
-    int result = BUCompareLatency(left, right, false /*checkPref*/, SPQ);
+    int result = BUCompareLatency(left, right, SPQ);
     if (result != 0)
       return result > 0;
   }
@@ -2513,14 +1782,6 @@ static bool BURRSort(SUnit *left, SUnit *right, RegReductionPQBase *SPQ) {
   assert(left->NodeQueueId && right->NodeQueueId &&
          "NodeQueueId cannot be zero");
   return (left->NodeQueueId > right->NodeQueueId);
-}
-
-// Bottom up
-bool bu_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
-  if (int res = checkSpecialNodes(left, right))
-    return res > 0;
-
-  return BURRSort(left, right, SPQ);
 }
 
 // Source order, otherwise bottom up.
@@ -2539,127 +1800,8 @@ bool src_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
   return BURRSort(left, right, SPQ);
 }
 
-// If the time between now and when the instruction will be ready can cover
-// the spill code, then avoid adding it to the ready queue. This gives long
-// stalls highest priority and allows hoisting across calls. It should also
-// speed up processing the available queue.
-bool hybrid_ls_rr_sort::isReady(SUnit *SU, unsigned CurCycle) const {
-  static const unsigned ReadyDelay = 3;
-
-  if (SPQ->MayReduceRegPressure(SU)) return true;
-
-  if (SU->getHeight() > (CurCycle + ReadyDelay)) return false;
-
-  if (SPQ->getHazardRec()->getHazardType(SU, -ReadyDelay)
-      != ScheduleHazardRecognizer::NoHazard)
-    return false;
-
-  return true;
-}
-
-// Return true if right should be scheduled with higher priority than left.
-bool hybrid_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
-  if (int res = checkSpecialNodes(left, right))
-    return res > 0;
-
-  if (left->isCall || right->isCall)
-    // No way to compute latency of calls.
-    return BURRSort(left, right, SPQ);
-
-  bool LHigh = SPQ->HighRegPressure(left);
-  bool RHigh = SPQ->HighRegPressure(right);
-  // Avoid causing spills. If register pressure is high, schedule for
-  // register pressure reduction.
-  if (LHigh && !RHigh) {
-    LLVM_DEBUG(dbgs() << "  pressure " << *left << " > " << *right << "\n");
-    return true;
-  }
-  else if (!LHigh && RHigh) {
-    LLVM_DEBUG(dbgs() << "  pressure " << *right << " > " << *left << "\n");
-    return false;
-  }
-  if (!LHigh && !RHigh) {
-    int result = BUCompareLatency(left, right, true /*checkPref*/, SPQ);
-    if (result != 0)
-      return result > 0;
-  }
-  return BURRSort(left, right, SPQ);
-}
-
-// Schedule as many instructions in each cycle as possible. So don't make an
-// instruction available unless it is ready in the current cycle.
-bool ilp_ls_rr_sort::isReady(SUnit *SU, unsigned CurCycle) const {
-  if (SU->getHeight() > CurCycle) return false;
-
-  if (SPQ->getHazardRec()->getHazardType(SU, 0)
-      != ScheduleHazardRecognizer::NoHazard)
-    return false;
-
-  return true;
-}
-
-static bool canEnableCoalescing(SUnit *SU) {
-  unsigned Opc = SU->getNode() ? SU->getNode()->getOpcode() : 0;
-  if (Opc == ISD::TokenFactor || Opc == ISD::CopyToReg)
-    // CopyToReg should be close to its uses to facilitate coalescing and
-    // avoid spilling.
-    return true;
-
-  if (Opc == TargetOpcode::EXTRACT_SUBREG ||
-      Opc == TargetOpcode::SUBREG_TO_REG ||
-      Opc == TargetOpcode::INSERT_SUBREG)
-    // EXTRACT_SUBREG, INSERT_SUBREG, and SUBREG_TO_REG nodes should be
-    // close to their uses to facilitate coalescing.
-    return true;
-
-  if (SU->NumPreds == 0 && SU->NumSuccs != 0)
-    // If SU does not have a register def, schedule it close to its uses
-    // because it does not lengthen any live ranges.
-    return true;
-
-  return false;
-}
-
-// list-ilp is currently an experimental scheduler that allows various
-// heuristics to be enabled prior to the normal register reduction logic.
-bool ilp_ls_rr_sort::operator()(SUnit *left, SUnit *right) const {
-  if (int res = checkSpecialNodes(left, right))
-    return res > 0;
-
-  if (left->isCall || right->isCall)
-    // No way to compute latency of calls.
-    return BURRSort(left, right, SPQ);
-
-  int LPDiff = SPQ->RegPressureDiff(left);
-  int RPDiff = SPQ->RegPressureDiff(right);
-  if (LPDiff != RPDiff)
-    return LPDiff > RPDiff;
-
-  if (LPDiff > 0 || RPDiff > 0) {
-    bool LReduce = canEnableCoalescing(left);
-    bool RReduce = canEnableCoalescing(right);
-    if (LReduce && !RReduce) return false;
-    if (RReduce && !LReduce) return true;
-  }
-
-  int DepthSpread = (int)left->getDepth() - (int)right->getDepth();
-  if (std::abs(DepthSpread) > MaxReorderWindow)
-    return left->getDepth() < right->getDepth();
-
-  if (left->getHeight() != right->getHeight()) {
-    int spread = (int)left->getHeight() - (int)right->getHeight();
-    if (std::abs(spread) > MaxReorderWindow)
-      return left->getHeight() > right->getHeight();
-  }
-
-  return BURRSort(left, right, SPQ);
-}
-
 void RegReductionPQBase::initNodes(SmallVectorImpl<SUnit> &sunits) {
   SUnits = &sunits;
-  // Reroute edges to nodes with multiple uses.
-  if (!TracksRegPressure && !SrcOrder)
-    PrescheduleNodesWithMultipleUses();
   // Calculate node priorities.
   CalculateSethiUllmanNumbers();
 
@@ -2670,208 +1812,9 @@ void RegReductionPQBase::initNodes(SmallVectorImpl<SUnit> &sunits) {
 }
 
 //===----------------------------------------------------------------------===//
-//                    Preschedule for Register Pressure
-//===----------------------------------------------------------------------===//
-
-/// canClobberPhysRegDefs - True if SU would clobber one of SuccSU's
-/// physical register defs.
-static bool canClobberPhysRegDefs(const SUnit *SuccSU, const SUnit *SU,
-                                  const TargetInstrInfo *TII,
-                                  const TargetRegisterInfo *TRI) {
-  SDNode *N = SuccSU->getNode();
-  unsigned NumDefs = TII->get(N->getMachineOpcode()).getNumDefs();
-  ArrayRef<MCPhysReg> ImpDefs = TII->get(N->getMachineOpcode()).implicit_defs();
-  assert(!ImpDefs.empty() && "Caller should check hasPhysRegDefs");
-  for (const SDNode *SUNode = SU->getNode(); SUNode;
-       SUNode = SUNode->getGluedNode()) {
-    if (!SUNode->isMachineOpcode())
-      continue;
-    ArrayRef<MCPhysReg> SUImpDefs =
-        TII->get(SUNode->getMachineOpcode()).implicit_defs();
-    const uint32_t *SURegMask = getNodeRegMask(SUNode);
-    if (SUImpDefs.empty() && !SURegMask)
-      continue;
-    for (unsigned i = NumDefs, e = N->getNumValues(); i != e; ++i) {
-      MVT VT = N->getSimpleValueType(i);
-      if (VT == MVT::Glue || VT == MVT::Other)
-        continue;
-      if (!N->hasAnyUseOfValue(i))
-        continue;
-      MCPhysReg Reg = ImpDefs[i - NumDefs];
-      if (SURegMask && MachineOperand::clobbersPhysReg(SURegMask, Reg))
-        return true;
-      for (MCPhysReg SUReg : SUImpDefs) {
-        if (TRI->regsOverlap(Reg, SUReg))
-          return true;
-      }
-    }
-  }
-  return false;
-}
-
-/// PrescheduleNodesWithMultipleUses - Nodes with multiple uses
-/// are not handled well by the general register pressure reduction
-/// heuristics. When presented with code like this:
-///
-///      N
-///    / |
-///   /  |
-///  U  store
-///  |
-/// ...
-///
-/// the heuristics tend to push the store up, but since the
-/// operand of the store has another use (U), this would increase
-/// the length of that other use (the U->N edge).
-///
-/// This function transforms code like the above to route U's
-/// dependence through the store when possible, like this:
-///
-///      N
-///      ||
-///      ||
-///     store
-///       |
-///       U
-///       |
-///      ...
-///
-/// This results in the store being scheduled immediately
-/// after N, which shortens the U->N live range, reducing
-/// register pressure.
-void RegReductionPQBase::PrescheduleNodesWithMultipleUses() {
-  // Visit all the nodes in topological order, working top-down.
-  for (SUnit &SU : *SUnits) {
-    // For now, only look at nodes with no data successors, such as stores.
-    // These are especially important, due to the heuristics in
-    // getNodePriority for nodes with no data successors.
-    if (SU.NumSuccs != 0)
-      continue;
-    // For now, only look at nodes with exactly one data predecessor.
-    if (SU.NumPreds != 1)
-      continue;
-    // Avoid prescheduling copies to virtual registers, which don't behave
-    // like other nodes from the perspective of scheduling heuristics.
-    if (SDNode *N = SU.getNode())
-      if (N->getOpcode() == ISD::CopyToReg &&
-          cast<RegisterSDNode>(N->getOperand(1))->getReg().isVirtual())
-        continue;
-
-    SDNode *PredFrameSetup = nullptr;
-    for (const SDep &Pred : SU.Preds)
-      if (Pred.isCtrl() && Pred.getSUnit()) {
-        // Find the predecessor which is not data dependence.
-        SDNode *PredND = Pred.getSUnit()->getNode();
-
-        // If PredND is FrameSetup, we should not pre-scheduled the node,
-        // or else, when bottom up scheduling, ADJCALLSTACKDOWN and
-        // ADJCALLSTACKUP may hold CallResource too long and make other
-        // calls can't be scheduled. If there's no other available node
-        // to schedule, the schedular will try to rename the register by
-        // creating copy to avoid the conflict which will fail because
-        // CallResource is not a real physical register.
-        if (PredND && PredND->isMachineOpcode() &&
-            (PredND->getMachineOpcode() == TII->getCallFrameSetupOpcode())) {
-          PredFrameSetup = PredND;
-          break;
-        }
-      }
-    // Skip the node has FrameSetup parent.
-    if (PredFrameSetup != nullptr)
-      continue;
-
-    // Locate the single data predecessor.
-    SUnit *PredSU = nullptr;
-    for (const SDep &Pred : SU.Preds)
-      if (!Pred.isCtrl()) {
-        PredSU = Pred.getSUnit();
-        break;
-      }
-    assert(PredSU);
-
-    // Don't rewrite edges that carry physregs, because that requires additional
-    // support infrastructure.
-    if (PredSU->hasPhysRegDefs)
-      continue;
-    // Short-circuit the case where SU is PredSU's only data successor.
-    if (PredSU->NumSuccs == 1)
-      continue;
-    // Avoid prescheduling to copies from virtual registers, which don't behave
-    // like other nodes from the perspective of scheduling heuristics.
-    if (SDNode *N = SU.getNode())
-      if (N->getOpcode() == ISD::CopyFromReg &&
-          cast<RegisterSDNode>(N->getOperand(1))->getReg().isVirtual())
-        continue;
-
-    // Perform checks on the successors of PredSU.
-    for (const SDep &PredSucc : PredSU->Succs) {
-      SUnit *PredSuccSU = PredSucc.getSUnit();
-      if (PredSuccSU == &SU) continue;
-      // If PredSU has another successor with no data successors, for
-      // now don't attempt to choose either over the other.
-      if (PredSuccSU->NumSuccs == 0)
-        goto outer_loop_continue;
-      // Don't break physical register dependencies.
-      if (SU.hasPhysRegClobbers && PredSuccSU->hasPhysRegDefs)
-        if (canClobberPhysRegDefs(PredSuccSU, &SU, TII, TRI))
-          goto outer_loop_continue;
-      // Don't introduce graph cycles.
-      if (scheduleDAG->IsReachable(&SU, PredSuccSU))
-        goto outer_loop_continue;
-    }
-
-    // Ok, the transformation is safe and the heuristics suggest it is
-    // profitable. Update the graph.
-    LLVM_DEBUG(
-        dbgs() << "    Prescheduling " << SU << " next to PredSU " << *PredSU
-               << " to guide scheduling in the presence of multiple uses\n");
-    for (unsigned i = 0; i != PredSU->Succs.size(); ++i) {
-      SDep Edge = PredSU->Succs[i];
-      assert(!Edge.isAssignedRegDep());
-      SUnit *SuccSU = Edge.getSUnit();
-      if (SuccSU != &SU) {
-        Edge.setSUnit(PredSU);
-        scheduleDAG->RemovePred(SuccSU, Edge);
-        scheduleDAG->AddPredQueued(&SU, Edge);
-        Edge.setSUnit(&SU);
-        scheduleDAG->AddPredQueued(SuccSU, Edge);
-        --i;
-      }
-    }
-  outer_loop_continue:;
-  }
-}
-
-//===----------------------------------------------------------------------===//
 //                         Public Constructor Functions
 //===----------------------------------------------------------------------===//
 
-ScheduleDAGSDNodes *llvm::createBURRListDAGScheduler(SelectionDAGISel *IS,
-                                                     CodeGenOptLevel OptLevel) {
-  return new ScheduleDAGRRListWith<BURegReductionPriorityQueue>(
-      IS, /*NeedLatency=*/false, /*TracksRP=*/false, /*SrcOrder=*/false,
-      nullptr, OptLevel);
-}
-
-ScheduleDAGSDNodes *
-llvm::createSourceListDAGScheduler(SelectionDAGISel *IS,
-                                   CodeGenOptLevel OptLevel) {
-  return new ScheduleDAGRRListWith<SrcRegReductionPriorityQueue>(
-      IS, /*NeedLatency=*/false, /*TracksRP=*/false, /*SrcOrder=*/true,
-      nullptr, OptLevel);
-}
-
-ScheduleDAGSDNodes *
-llvm::createHybridListDAGScheduler(SelectionDAGISel *IS,
-                                   CodeGenOptLevel OptLevel) {
-  return new ScheduleDAGRRListWith<HybridBURRPriorityQueue>(
-      IS, /*NeedLatency=*/true, /*TracksRP=*/true, /*SrcOrder=*/false, IS->TLI,
-      OptLevel);
-}
-
-ScheduleDAGSDNodes *llvm::createILPListDAGScheduler(SelectionDAGISel *IS,
-                                                    CodeGenOptLevel OptLevel) {
-  return new ScheduleDAGRRListWith<ILPBURRPriorityQueue>(
-      IS, /*NeedLatency=*/true, /*TracksRP=*/true, /*SrcOrder=*/false, IS->TLI,
-      OptLevel);
+ScheduleDAGSDNodes *llvm::createSourceListDAGScheduler(SelectionDAGISel *IS) {
+  return new ScheduleDAGRRListWithQueue(IS);
 }

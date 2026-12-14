@@ -686,7 +686,6 @@ TargetLoweringBase::TargetLoweringBase(const TargetMachine &tm,
   BooleanContents = UndefinedBooleanContent;
   BooleanFloatContents = UndefinedBooleanContent;
   BooleanVectorContents = UndefinedBooleanContent;
-  SchedPreferenceInfo = Sched::ILP;
   GatherAllAliasesMaxDepth = 18;
   IsStrictFPEnabled = false;
   MaxBytesForAlignment = 0;

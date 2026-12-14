@@ -531,10 +531,7 @@ private:
 
   void ComputeLiveOutVRegInfo();
 
-  /// Create the scheduler. If a specific scheduler was specified
-  /// via the SchedulerRegistry, use it, otherwise select the
-  /// one preferred by the target.
-  ///
+  /// Create the scheduler.
   ScheduleDAGSDNodes *CreateScheduler();
 
   /// The current function's scheduler, created for its first block and run
