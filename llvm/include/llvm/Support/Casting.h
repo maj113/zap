@@ -30,6 +30,9 @@ namespace llvm {
 // TODO: rename this and/or replace it with other cast traits.
 template <typename From> struct simplify_type {
   using SimpleType = From; // The real type this represents...
+  // Marks the unspecialized template, which isa, cast and dyn_cast of a plain
+  // pointer rely on (detail::IsPlainPointer).
+  using DefaultFor = From;
 
   // An accessor to get the real value...
   static SimpleType &getSimplifiedValue(From &Val) { return Val; }
@@ -230,6 +233,9 @@ template <class X> struct is_simple_type {
 /// };
 template <typename To, typename From, typename Enable = void>
 struct CastIsPossible {
+  // Marks the unspecialized template (detail::IsDefaultCast).
+  using DefaultFor = CastIsPossible;
+
   static inline bool isPossible(const From &f) {
     return isa_impl_wrap<
         To, const From,
@@ -403,10 +409,18 @@ struct ForwardToPointerCast {
 template <typename To, typename From, typename Enable = void>
 struct CastInfo : CastIsPossible<To, From> {
   using Self = CastInfo<To, From, Enable>;
+  // Marks the unspecialized template (detail::IsDefaultCast), which isa, cast
+  // and dyn_cast of a plain pointer bypass.
+  using DefaultFor = CastInfo;
 
-  using CastReturnType = typename cast_retty<To, From>::ret_type;
+  // The members are templates whose parameter defaults to From, so that their
+  // return type (cast_retty's) is computed only when one is called, not
+  // whenever the class is named.
+  template <typename F = From>
+  using CastReturnType = typename cast_retty<To, F>::ret_type;
 
-  static inline CastReturnType doCast(const From &f) {
+  template <typename F = From>
+  static inline CastReturnType<F> doCast(const From &f) {
     return cast_convert_val<
         To, From,
         typename simplify_type<From>::SimpleType>::doit(const_cast<From &>(f));
@@ -415,9 +429,12 @@ struct CastInfo : CastIsPossible<To, From> {
   // This assumes that you can construct the cast return type from `nullptr`.
   // This is largely to support legacy use cases - if you don't want this
   // behavior you should specialize CastInfo for your use case.
-  static inline CastReturnType castFailed() { return CastReturnType(nullptr); }
+  template <typename F = From> static inline CastReturnType<F> castFailed() {
+    return CastReturnType<F>(nullptr);
+  }
 
-  static inline CastReturnType doCastIfPossible(const From &f) {
+  template <typename F = From>
+  static inline CastReturnType<F> doCastIfPossible(const From &f) {
     if (!Self::isPossible(f))
       return castFailed();
     return doCast(f);
@@ -456,6 +473,82 @@ struct CastInfo<To, From, enable_if_t<!is_simple_type<From>::value>> {
 // Pre-specialized CastInfo
 //===----------------------------------------------------------------------===//
 
+namespace detail {
+template <typename T, typename = void>
+inline constexpr bool HasDefaultSimplification = false;
+template <typename T>
+inline constexpr bool HasDefaultSimplification<
+    T, enable_if_t<__is_same(typename simplify_type<T>::DefaultFor, T)>> = true;
+
+/// A pointer to a class that no simplify_type specialization covers, neither
+/// as X * nor as const X *: for it, when CastInfo and CastIsPossible are not
+/// specialized either (IsDefaultCast), isa, cast and dyn_cast go straight to
+/// isa_impl and cast_convert_val, the customization points the CastInfo path
+/// reaches for such a pointer, without instantiating the rest of that path
+/// (isa_impl_wrap, isa_impl_cl, cast_retty), which costs more compile time
+/// than the cast.
+template <typename From, bool = __is_pointer(From)>
+inline constexpr bool IsPlainPointer = false;
+template <typename From>
+inline constexpr bool IsPlainPointer<From, true> =
+    __is_class(remove_cv_t<remove_pointer_t<From>>) &&
+    !__is_volatile(remove_pointer_t<From>) &&
+    HasDefaultSimplification<remove_cv_t<remove_pointer_t<From>> *> &&
+    HasDefaultSimplification<const remove_cv_t<remove_pointer_t<From>> *>;
+
+/// Whether CastInfo<To, From> and CastIsPossible<To, From> are the
+/// unspecialized templates.
+template <typename To, typename From, typename = void>
+inline constexpr bool IsDefaultCast = false;
+template <typename To, typename From>
+inline constexpr bool IsDefaultCast<
+    To, From,
+    enable_if_t<__is_same(typename CastInfo<To, From>::DefaultFor,
+                          CastInfo<To, From>) &&
+                __is_same(typename CastIsPossible<To, From>::DefaultFor,
+                          CastIsPossible<To, From>)>> = true;
+
+/// isa<To>(Val) of a plain pointer whose casts to To are not customized.
+template <typename To, typename From>
+inline constexpr bool IsPlainPointerIsa =
+    IsDefaultCast<To, const remove_cv_t<remove_pointer_t<From>> *>;
+
+template <typename To, typename From> inline bool isaPointer(const From *Val) {
+  assert(Val && "isa<> used on a null pointer");
+  return isa_impl<To, From>::doit(*Val);
+}
+
+template <typename To, typename From> inline bool isaOne(const From &Val) {
+  if constexpr (IsPlainPointerIsa<To, From>)
+    return isaPointer<To>(Val);
+  else
+    return CastInfo<To, const From>::isPossible(Val);
+}
+
+/// What cast and dyn_cast of a plain pointer to From return: cast_retty's
+/// answer for it.
+template <typename To, typename From>
+using PointerCastResult = conditional_t<__is_const(From), const To *, To *>;
+
+// The conversions are functions of their own with a declared return type:
+// cast and dyn_cast deduce theirs, so a conversion named in their bodies would
+// choose its cast_convert_val specialization wherever one is first called,
+// possibly before a header has declared its specialization (clang's
+// DeclContext ones follow inline functions that cast). The CastInfo path
+// defers that choice the same way.
+template <typename To, typename From>
+inline PointerCastResult<To, From> castPointer(From *Val) {
+  return cast_convert_val<To, From *, From *>::doit(Val);
+}
+
+template <typename To, typename From>
+inline PointerCastResult<To, From> dynCastPointer(From *Val) {
+  if (!isaPointer<To>(Val))
+    return nullptr;
+  return cast_convert_val<To, From *, From *>::doit(Val);
+}
+} // namespace detail
+
 /// isa<X> - Return true if the parameter to the template is an instance of one
 /// of the template type arguments.  Used like this:
 ///
@@ -463,7 +556,10 @@ struct CastInfo<To, From, enable_if_t<!is_simple_type<From>::value>> {
 ///  if (isa<Type0, Type1, Type2>(myVal)) { ... }
 template <typename... To, typename From>
 [[nodiscard]] inline bool isa(const From &Val) {
-  return (CastInfo<To, const From>::isPossible(Val) || ...);
+  if constexpr (detail::IsPlainPointer<From>)
+    return (detail::isaOne<To>(Val) || ...);
+  else
+    return (CastInfo<To, const From>::isPossible(Val) || ...);
 }
 
 /// cast<X> - Return the argument parameter cast to the specified type.  This
@@ -488,7 +584,11 @@ template <typename To, typename From>
 template <typename To, typename From>
 [[nodiscard]] inline decltype(auto) cast(From *Val) {
   assert(isa<To>(Val) && "cast<Ty>() argument of incompatible type!");
-  return CastInfo<To, From *>::doCast(Val);
+  if constexpr (detail::IsPlainPointer<From *> &&
+                detail::IsDefaultCast<To, From *>)
+    return detail::castPointer<To>(Val);
+  else
+    return CastInfo<To, From *>::doCast(Val);
 }
 
 //===----------------------------------------------------------------------===//
@@ -557,7 +657,11 @@ template <typename To, typename From>
 template <typename To, typename From>
 [[nodiscard]] inline decltype(auto) dyn_cast(From *Val) {
   assert(detail::isPresent(Val) && "dyn_cast on a non-existent value");
-  return CastInfo<To, From *>::doCastIfPossible(Val);
+  if constexpr (detail::IsPlainPointer<From *> &&
+                detail::IsDefaultCast<To, From *>)
+    return detail::dynCastPointer<To>(Val);
+  else
+    return CastInfo<To, From *>::doCastIfPossible(Val);
 }
 
 /// isa_and_present<X> - Functionally identical to isa, except that a null value
