@@ -101,15 +101,6 @@ public:
     Bits[Idx / BITWORD_SIZE] |= 1L << (Idx % BITWORD_SIZE);
   }
 
-  bool test_and_set(unsigned Idx) {
-    bool old = test(Idx);
-    if (!old) {
-      set(Idx);
-      return true;
-    }
-    return false;
-  }
-
   void reset(unsigned Idx) {
     Bits[Idx / BITWORD_SIZE] &= ~(1L << (Idx % BITWORD_SIZE));
   }
@@ -528,15 +519,6 @@ public:
     CurrElementIter = ElementIter;
 
     ElementIter->set(Idx % ElementSize);
-  }
-
-  bool test_and_set(unsigned Idx) {
-    bool old = test(Idx);
-    if (!old) {
-      set(Idx);
-      return true;
-    }
-    return false;
   }
 
   bool operator!=(const SparseBitVector &RHS) const {

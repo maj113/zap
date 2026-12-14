@@ -93,7 +93,7 @@ public:
   ///
   /// This method does /not/ support setting a bit that has already been set,
   /// for efficiency reasons. If possible, restructure your code to not set the
-  /// same bit multiple times, or use \ref test_and_set.
+  /// same bit multiple times.
   void set(IndexT Index) {
     assert(!test(Index) && "Setting already-set bits not supported/efficient, "
                            "IntervalMap will assert");
@@ -123,12 +123,6 @@ public:
       return false;
     assert(It.stop() >= Index && "Interval must end after Index");
     return It.start() <= Index;
-  }
-
-  /// Set the bit at \p Index. Supports setting an already-set bit.
-  void test_and_set(IndexT Index) {
-    if (!test(Index))
-      set(Index);
   }
 
   /// Reset the bit at \p Index. Supports resetting an already-unset bit.

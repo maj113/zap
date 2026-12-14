@@ -212,12 +212,6 @@ LLVM_ABI bool ConvertUTF8toWide(unsigned WideCharWidth, llvm::StringRef Source,
                                 char *&ResultPtr, const UTF8 *&ErrorPtr);
 
 /**
- * Converts a wide string view to a UTF-8 encoded std::string.
- * \return true on success.
- */
-LLVM_ABI bool convertWideToUTF8(std::wstring_view Source, std::string &Result);
-
-/**
  * Convert an Unicode code point to UTF8 sequence.
  *
  * \param Source a Unicode code point.

@@ -761,19 +761,6 @@ public:
     }
   }
 
-  template <typename T>
-  void maskedBitSetCase(T &Val, StringRef Str, T ConstVal, T Mask) {
-    if (bitSetMatch(Str, outputting() && (Val & Mask) == ConstVal))
-      Val = Val | ConstVal;
-  }
-
-  template <typename T>
-  void maskedBitSetCase(T &Val, StringRef Str, uint32_t ConstVal,
-                        uint32_t Mask) {
-    if (bitSetMatch(Str, outputting() && (Val & Mask) == ConstVal))
-      Val = Val | ConstVal;
-  }
-
   void *getContext() const;
 
   template <typename T> void mapRequired(StringRef Key, T &Val) {
