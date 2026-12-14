@@ -289,12 +289,6 @@ public:
     return npos;
   }
 
-  /// Search for the first character \p C in the string, ignoring case.
-  ///
-  /// \returns The index of the first occurrence of \p C, or npos if not
-  /// found.
-  [[nodiscard]] LLVM_ABI size_t find_insensitive(char C, size_t From = 0) const;
-
   /// Search for the first character satisfying the predicate \p F
   ///
   /// \returns The index of the first character satisfying \p F starting from
@@ -369,13 +363,6 @@ public:
     }
     return npos;
   }
-
-  /// Search for the last character \p C in the string, ignoring case.
-  ///
-  /// \returns The index of the last occurrence of \p C, or npos if not
-  /// found.
-  [[nodiscard]] LLVM_ABI size_t rfind_insensitive(char C,
-                                                  size_t From = npos) const;
 
   /// Search for the last string \p Str in the string.
   ///
@@ -453,12 +440,6 @@ public:
   /// otherwise.
   [[nodiscard]] bool contains_insensitive(StringRef Other) const {
     return find_insensitive(Other) != npos;
-  }
-
-  /// Return true if the given character is contained in *this, and false
-  /// otherwise.
-  [[nodiscard]] bool contains_insensitive(char C) const {
-    return find_insensitive(C) != npos;
   }
 
   /// @}

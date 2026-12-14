@@ -795,13 +795,6 @@ private:
 [[noreturn]] LLVM_ABI void report_fatal_error(Error Err,
                                               bool gen_crash_diag = true);
 
-/// Report a fatal error that indicates a bug in LLVM.
-/// See ErrorHandling.h for details.
-[[noreturn]] LLVM_ABI void reportFatalInternalError(Error Err);
-/// Report a fatal error that does not indicate a bug in LLVM.
-/// See ErrorHandling.h for details.
-[[noreturn]] LLVM_ABI void reportFatalUsageError(Error Err);
-
 /// Report a fatal error if Err is a failure value.
 ///
 /// This function can be used to wrap calls to fallible functions ONLY when it
@@ -1411,14 +1404,11 @@ inline Error createStringError(Errc EC, char const *Fmt, const Ts &... Vals) {
 class LLVM_ABI FileError final : public ErrorInfo<FileError> {
 
   friend Error createFileError(const Twine &, Error);
-  friend Error createFileError(const Twine &, size_t, Error);
 
 public:
   void log(raw_ostream &OS) const override {
     assert(Err && "Trying to log after takeError().");
     OS << "'" << FileName << "': ";
-    if (HasLine)
-      OS << "line " << Line << ": ";
     Err->log(OS);
   }
 
@@ -1432,57 +1422,26 @@ public:
   static char ID;
 
 private:
-  FileError(const Twine &F, bool HasLine, size_t LineNum, ErrorInfoPtr E)
-      : HasLine(HasLine), Line(LineNum), Err(std::move(E)) {
+  FileError(const Twine &F, ErrorInfoPtr E) : Err(std::move(E)) {
     assert(Err && "Cannot create FileError from Error success value.");
     F.toVector(FileName);
   }
 
-  /// \p Line is the line number if \p HasLine.
-  static Error build(const Twine &F, bool HasLine, size_t Line, Error E);
+  static Error build(const Twine &F, Error E);
 
   SmallString<0> FileName;
-  bool HasLine;
-  size_t Line;
   ErrorInfoPtr Err;
 };
 
 /// Concatenate a source file path and/or name with an Error. The resulting
 /// Error is unchecked.
 inline Error createFileError(const Twine &F, Error E) {
-  return FileError::build(F, false, 0, std::move(E));
+  return FileError::build(F, std::move(E));
 }
 
-/// Concatenate a source file path and/or name with line number and an Error.
-/// The resulting Error is unchecked.
-inline Error createFileError(const Twine &F, size_t Line, Error E) {
-  return FileError::build(F, true, Line, std::move(E));
-}
-
-/// Concatenate a source file path and/or name with a std::error_code 
+/// Concatenate a source file path and/or name with a std::error_code
 /// to form an Error object.
 LLVM_ABI Error createFileError(const Twine &F, std::error_code EC);
-
-/// Concatenate a source file path and/or name with line number and
-/// std::error_code to form an Error object.
-LLVM_ABI Error createFileError(const Twine &F, size_t Line,
-                               std::error_code EC);
-
-/// Create a StringError with the specified error code and prepend the file path
-/// to it.
-LLVM_ABI Error createFileError(const Twine &F, std::error_code EC,
-                               const Twine &S);
-
-/// Create a StringError with the specified error code and prepend the file path
-/// to it.
-template <typename... Ts>
-inline Error
-createFileError(const Twine &F,
-                typename DependentType<void(Ts...), std::error_code>::type EC,
-                char const *Fmt, const Ts &...Vals) {
-  Error E = createStringError(EC, Fmt, Vals...);
-  return createFileError(F, std::move(E));
-}
 
 Error createFileError(const Twine &F, ErrorSuccess) = delete;
 

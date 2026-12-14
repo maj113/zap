@@ -52,59 +52,6 @@ void GenericCycleInfo<ContextT>::getExitBlocks(
 }
 
 template <typename ContextT>
-void GenericCycleInfo<ContextT>::getExitingBlocks(
-    CycleRef C, SmallVectorImpl<BlockT *> &TmpStorage) const {
-  for (BlockT *Block : getBlocks(C)) {
-    for (BlockT *Succ : successors(Block)) {
-      if (!contains(C, Succ)) {
-        TmpStorage.push_back(Block);
-        break;
-      }
-    }
-  }
-}
-
-template <typename ContextT>
-auto GenericCycleInfo<ContextT>::getCyclePreheader(CycleRef C) const
-    -> BlockT * {
-  BlockT *Predecessor = getCyclePredecessor(C);
-  if (!Predecessor)
-    return nullptr;
-
-  assert(isReducible(C) && "Cycle Predecessor must be in a reducible cycle!");
-
-  if (succ_size(Predecessor) != 1)
-    return nullptr;
-
-  // Make sure we are allowed to hoist instructions into the predecessor.
-  if (!Predecessor->isLegalToHoistInto())
-    return nullptr;
-
-  return Predecessor;
-}
-
-template <typename ContextT>
-auto GenericCycleInfo<ContextT>::getCyclePredecessor(CycleRef C) const
-    -> BlockT * {
-  if (!isReducible(C))
-    return nullptr;
-
-  BlockT *Out = nullptr;
-
-  // Loop over the predecessors of the header node...
-  BlockT *Header = getHeader(C);
-  for (const auto Pred : predecessors(Header)) {
-    if (!contains(C, Pred)) {
-      if (Out && Out != Pred)
-        return nullptr;
-      Out = Pred;
-    }
-  }
-
-  return Out;
-}
-
-template <typename ContextT>
 void GenericCycleInfo<ContextT>::verifyCycle(
     CycleRef C, SmallPtrSetImpl<BlockT *> &Reachable) const {
 #ifndef NDEBUG
@@ -615,17 +562,6 @@ auto GenericCycleInfo<ContextT>::getSmallestCommonCycle(CycleRef A,
   }
 
   return A;
-}
-
-/// \brief Find the innermost cycle containing both given blocks.
-///
-/// \returns the innermost cycle containing both \p A and \p B
-///          or nullptr if there is no such cycle.
-template <typename ContextT>
-auto GenericCycleInfo<ContextT>::getSmallestCommonCycle(BlockT *A,
-                                                        BlockT *B) const
-    -> CycleRef {
-  return getSmallestCommonCycle(getCycle(A), getCycle(B));
 }
 
 /// \brief Verify the internal consistency of the cycle tree.

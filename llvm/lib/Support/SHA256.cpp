@@ -179,11 +179,6 @@ void SHA256::addUncounted(uint8_t Data) {
   }
 }
 
-void SHA256::writebyte(uint8_t Data) {
-  ++InternalState.ByteCount;
-  addUncounted(Data);
-}
-
 void SHA256::update(ArrayRef<uint8_t> Data) {
   InternalState.ByteCount += Data.size();
 

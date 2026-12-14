@@ -84,41 +84,4 @@ const std::optional<unsigned> llvm::thread::DefaultStackSize = 8 * 1024 * 1024;
 const std::optional<unsigned> llvm::thread::DefaultStackSize;
 #endif
 
-
 #endif
-
-ThreadPoolStrategy llvm::heavyweight_hardware_concurrency(StringRef Num) {
-  std::optional<ThreadPoolStrategy> S =
-      get_threadpool_strategy(Num, heavyweight_hardware_concurrency());
-  if (S)
-    return *S;
-  return heavyweight_hardware_concurrency();
-}
-
-ThreadPoolStrategy llvm::hardware_concurrency(StringRef Num) {
-  std::optional<ThreadPoolStrategy> S =
-      get_threadpool_strategy(Num, hardware_concurrency());
-  if (S)
-    return *S;
-  return hardware_concurrency();
-}
-
-std::optional<ThreadPoolStrategy>
-llvm::get_threadpool_strategy(StringRef Num, ThreadPoolStrategy Default) {
-  if (Num == "all")
-    return llvm::hardware_concurrency();
-  if (Num.empty())
-    return Default;
-  unsigned V;
-  if (Num.getAsInteger(10, V))
-    return std::nullopt; // malformed 'Num' value
-  if (V == 0)
-    return Default;
-
-  // Do not take the Default into account. This effectively disables
-  // heavyweight_hardware_concurrency() if the user asks for any number of
-  // threads on the cmd-line.
-  ThreadPoolStrategy S = llvm::hardware_concurrency();
-  S.ThreadsRequested = V;
-  return S;
-}

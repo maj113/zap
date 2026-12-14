@@ -426,16 +426,6 @@ inline std::error_code resize_file_before_mapping_readwrite(int FD,
 #endif
 }
 
-/// Compute an MD5 hash of a file's contents.
-///
-/// @param FD Input file descriptor.
-/// @returns An MD5Result with the hash computed, if successful, otherwise a
-///          std::error_code.
-LLVM_ABI ErrorOr<MD5::MD5Result> md5_contents(int FD);
-
-/// Version of compute_md5 that doesn't require an open file descriptor.
-LLVM_ABI ErrorOr<MD5::MD5Result> md5_contents(const Twine &Path);
-
 /// @}
 /// @name Physical Observers
 /// @{
@@ -537,14 +527,6 @@ inline bool is_local(int FD) {
 
 /// Does status represent a directory?
 ///
-/// @param Path The path to get the type of.
-/// @param Follow For symbolic links, indicates whether to return the file type
-///               of the link itself, or of the target.
-/// @returns A value from the file_type enumeration indicating the type of file.
-LLVM_ABI file_type get_file_type(const Twine &Path, bool Follow = true);
-
-/// Does status represent a directory?
-///
 /// @param status A basic_file_status previously returned from status.
 /// @returns status.type() == file_type::directory_file.
 LLVM_ABI bool is_directory(const basic_file_status &status);
@@ -589,47 +571,6 @@ inline bool is_regular_file(const Twine &Path) {
   return Result;
 }
 
-/// Does status represent a symlink file?
-///
-/// @param status A basic_file_status previously returned from status.
-/// @returns status_known(status) && status.type() == file_type::symlink_file.
-LLVM_ABI bool is_symlink_file(const basic_file_status &status);
-
-/// Is path a symlink file?
-///
-/// @param path Input path.
-/// @param result Set to true if \a path is a symlink file, false if it is not.
-///               Undefined otherwise.
-/// @returns errc::success if result has been successfully set, otherwise a
-///          platform-specific error_code.
-LLVM_ABI std::error_code is_symlink_file(const Twine &path, bool &result);
-
-/// Simpler version of is_symlink_file for clients that don't need to
-///        differentiate between an error and false.
-inline bool is_symlink_file(const Twine &Path) {
-  bool Result;
-  if (is_symlink_file(Path, Result))
-    return false;
-  return Result;
-}
-
-/// Does this status represent something that exists but is not a
-///        directory or regular file?
-///
-/// @param status A basic_file_status previously returned from status.
-/// @returns exists(s) && !is_regular_file(s) && !is_directory(s)
-LLVM_ABI bool is_other(const basic_file_status &status);
-
-/// Is path something that exists but is not a directory,
-///        regular file, or symlink?
-///
-/// @param path Input path.
-/// @param result Set to true if \a path exists, but is not a directory, regular
-///               file, or a symlink, false if it does not. Undefined otherwise.
-/// @returns errc::success if result has been successfully set, otherwise a
-///          platform-specific error_code.
-LLVM_ABI std::error_code is_other(const Twine &path, bool &result);
-
 /// Get file status as if by POSIX stat().
 ///
 /// @param path Input path.
@@ -670,16 +611,6 @@ LLVM_ABI std::error_code setPermissions(const Twine &Path, perms Permissions);
 /// TODO Delete the path based overload once we implement the FD based overload
 /// on Windows.
 LLVM_ABI std::error_code setPermissions(int FD, perms Permissions);
-
-/// Get file permissions.
-///
-/// @param Path File to get permissions from.
-/// @returns the permissions if they were successfully retrieved, otherwise a
-///          platform-specific error_code.
-/// @note On Windows, if the file does not have the FILE_ATTRIBUTE_READONLY
-///       attribute, all_all will be returned. Otherwise, all_read | all_exe
-///       will be returned.
-LLVM_ABI ErrorOr<perms> getPermissions(const Twine &Path);
 
 /// Get file size.
 ///
@@ -726,24 +657,6 @@ setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
 inline std::error_code setLastAccessAndModificationTime(int FD,
                                                         TimePoint<> Time) {
   return setLastAccessAndModificationTime(FD, Time, Time);
-}
-
-/// Set the file modification and access time, by path.
-///
-/// Works for both regular files and directories on all supported platforms.
-///
-/// @returns errc::success if the file times were successfully set, otherwise a
-///          platform-specific error_code or errc::function_not_supported on
-///          platforms where the functionality isn't available.
-LLVM_ABI std::error_code
-setLastAccessAndModificationTime(const Twine &Path, TimePoint<> AccessTime,
-                                 TimePoint<> ModificationTime);
-
-/// Simpler version that sets both file modification and access time to the same
-/// time.
-inline std::error_code setLastAccessAndModificationTime(const Twine &Path,
-                                                        TimePoint<> Time) {
-  return setLastAccessAndModificationTime(Path, Time, Time);
 }
 
 /// Is status available?
@@ -915,9 +828,6 @@ public:
 
   // Keep this with the given name.
   LLVM_ABI Error keep(const Twine &Name);
-
-  // Keep this with the temporary name.
-  LLVM_ABI Error keep();
 
   // Delete the file.
   LLVM_ABI Error discard();

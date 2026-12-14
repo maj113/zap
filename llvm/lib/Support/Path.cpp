@@ -1026,54 +1026,12 @@ std::error_code copy_file(const Twine &From, int ToFD) {
   return EC;
 }
 
-ErrorOr<MD5::MD5Result> md5_contents(int FD) {
-  sandbox::violationIfEnabled();
-
-  MD5 Hash;
-
-  constexpr size_t BufSize = 4096;
-  std::vector<uint8_t> Buf(BufSize);
-  std::error_code EC;
-  ssize_t BytesRead = 0;
-  for (;;) {
-    BytesRead = readFD(FD, reinterpret_cast<char *>(Buf.data()), BufSize, EC);
-    if (BytesRead <= 0)
-      break;
-    Hash.update(ArrayRef(Buf.data(), BytesRead));
-  }
-
-  if (BytesRead < 0)
-    return EC;
-  MD5::MD5Result Result;
-  Hash.final(Result);
-  return Result;
-}
-
-ErrorOr<MD5::MD5Result> md5_contents(const Twine &Path) {
-  sandbox::violationIfEnabled();
-
-  int FD;
-  if (auto EC = openFileForRead(Path, FD, OF_None))
-    return EC;
-
-  auto Result = md5_contents(FD);
-  closeFD(FD);
-  return Result;
-}
-
 bool exists(const basic_file_status &status) {
   return status_known(status) && status.type() != file_type::file_not_found;
 }
 
 bool status_known(const basic_file_status &s) {
   return s.type() != file_type::status_error;
-}
-
-file_type get_file_type(const Twine &Path, bool Follow) {
-  file_status st;
-  if (status(Path, st, Follow))
-    return file_type::status_error;
-  return st.type();
 }
 
 bool is_directory(const basic_file_status &status) {
@@ -1104,36 +1062,6 @@ std::error_code is_regular_file(const Twine &path, bool &result) {
   return std::error_code();
 }
 
-bool is_symlink_file(const basic_file_status &status) {
-  return status.type() == file_type::symlink_file;
-}
-
-std::error_code is_symlink_file(const Twine &path, bool &result) {
-  sandbox::violationIfEnabled();
-
-  file_status st;
-  if (std::error_code ec = status(path, st, false))
-    return ec;
-  result = is_symlink_file(st);
-  return std::error_code();
-}
-
-bool is_other(const basic_file_status &status) {
-  return exists(status) &&
-         !is_regular_file(status) &&
-         !is_directory(status);
-}
-
-std::error_code is_other(const Twine &Path, bool &Result) {
-  sandbox::violationIfEnabled();
-
-  file_status FileStatus;
-  if (std::error_code EC = status(Path, FileStatus))
-    return EC;
-  Result = is_other(FileStatus);
-  return std::error_code();
-}
-
 void directory_entry::replace_filename(const Twine &Filename, file_type Type,
                                        basic_file_status Status) {
   SmallString<128> PathStr = path::parent_path(Path);
@@ -1141,29 +1069,6 @@ void directory_entry::replace_filename(const Twine &Filename, file_type Type,
   this->Path = std::string(PathStr);
   this->Type = Type;
   this->Status = Status;
-}
-
-ErrorOr<perms> getPermissions(const Twine &Path) {
-  sandbox::violationIfEnabled();
-
-  file_status Status;
-  if (std::error_code EC = status(Path, Status))
-    return EC;
-
-  return Status.permissions();
-}
-
-std::error_code setLastAccessAndModificationTime(const Twine &Path,
-                                                 TimePoint<> AccessTime,
-                                                 TimePoint<> ModificationTime) {
-  int FD;
-  if (std::error_code EC = openFile(Path, FD, CD_OpenExisting, FA_Read,
-                                    OF_UpdateAttributes | OF_OpenDirectory))
-    return EC;
-  std::error_code EC =
-      setLastAccessAndModificationTime(FD, AccessTime, ModificationTime);
-  Process::SafelyCloseFileDescriptor(FD);
-  return EC;
 }
 
 size_t mapped_file_region::size() const {
@@ -1311,26 +1216,6 @@ Error TempFile::keep(const Twine &Name) {
   FD = -1;
 
   return errorCodeToError(RenameEC);
-}
-
-Error TempFile::keep() {
-  assert(!Done);
-  Done = true;
-
-#ifdef _WIN32
-  HANDLE H = convertFDToNativeFile(FD).get();
-  if (std::error_code EC = setDeleteDisposition(H, false))
-    return errorCodeToError(EC);
-#endif
-  sys::DontRemoveFileOnSignal(TmpName);
-
-  TmpName = "";
-
-  if (std::error_code EC = closeFD(FD))
-    return errorCodeToError(EC);
-  FD = -1;
-
-  return Error::success();
 }
 
 Expected<TempFile> TempFile::create(const Twine &Model, unsigned Mode,

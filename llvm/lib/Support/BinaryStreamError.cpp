@@ -17,9 +17,6 @@ char BinaryStreamError::ID = 0;
 BinaryStreamError::BinaryStreamError(stream_error_code C)
     : BinaryStreamError(C, "") {}
 
-BinaryStreamError::BinaryStreamError(StringRef Context)
-    : BinaryStreamError(stream_error_code::unspecified, Context) {}
-
 BinaryStreamError::BinaryStreamError(stream_error_code C, StringRef Context)
     : Code(C) {
   ErrMsg = "Stream Error: ";
@@ -48,8 +45,6 @@ BinaryStreamError::BinaryStreamError(stream_error_code C, StringRef Context)
 }
 
 void BinaryStreamError::log(raw_ostream &OS) const { OS << ErrMsg; }
-
-StringRef BinaryStreamError::getErrorMessage() const { return ErrMsg; }
 
 std::error_code BinaryStreamError::convertToErrorCode() const {
   return inconvertibleErrorCode();

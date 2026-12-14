@@ -183,9 +183,6 @@ constexpr sys::fs::mapped_file_region::mapmode Mapmode =
 template <>
 constexpr sys::fs::mapped_file_region::mapmode Mapmode<MemoryBuffer> =
     sys::fs::mapped_file_region::readonly;
-template <>
-constexpr sys::fs::mapped_file_region::mapmode Mapmode<WritableMemoryBuffer> =
-    sys::fs::mapped_file_region::priv;
 
 /// Memory maps a file descriptor using sys::fs::mapped_file_region.
 ///
@@ -276,16 +273,6 @@ getFileAux(const Twine &Filename, uint64_t MapSize, uint64_t Offset,
                                  RequiresNullTerminator, IsVolatile, Alignment);
   sys::fs::closeFile(FD);
   return Ret;
-}
-
-ErrorOr<std::unique_ptr<WritableMemoryBuffer>>
-WritableMemoryBuffer::getFile(const Twine &Filename, bool IsVolatile,
-                              MaybeAlign Alignment) {
-  sys::sandbox::violationIfEnabled();
-
-  return getFileAux<WritableMemoryBuffer>(
-      Filename, /*MapSize=*/-1, /*Offset=*/0, /*IsText=*/false,
-      /*RequiresNullTerminator=*/false, IsVolatile, Alignment);
 }
 
 std::unique_ptr<WritableMemoryBuffer>

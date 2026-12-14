@@ -66,19 +66,6 @@ class StringRef;
 class SpecialCaseList {
 public:
   static constexpr std::pair<unsigned, unsigned> NotFound = {0, 0};
-  /// Parses the special case list entries from files. On failure, returns
-  /// 0 and writes an error message to string.
-  LLVM_ABI static std::unique_ptr<SpecialCaseList>
-  create(const std::vector<std::string> &Paths, llvm::vfs::FileSystem &FS,
-         std::string &Error);
-  /// Parses the special case list from a memory buffer. On failure, returns
-  /// 0 and writes an error message to string.
-  LLVM_ABI static std::unique_ptr<SpecialCaseList>
-  create(const MemoryBuffer *MB, std::string &Error);
-  /// Parses the special case list entries from files. On failure, reports a
-  /// fatal error.
-  LLVM_ABI static std::unique_ptr<SpecialCaseList>
-  createOrDie(const std::vector<std::string> &Paths, llvm::vfs::FileSystem &FS);
 
   LLVM_ABI ~SpecialCaseList();
 
@@ -103,8 +90,7 @@ public:
                  StringRef Category = StringRef()) const;
 
 protected:
-  // Implementations of the create*() functions that can also be used by derived
-  // classes.
+  // Parsers for the derived classes' factories.
   LLVM_ABI bool createInternal(const std::vector<std::string> &Paths,
                                vfs::FileSystem &VFS, std::string &Error);
   LLVM_ABI bool createInternal(const MemoryBuffer *MB, std::string &Error);
@@ -121,9 +107,6 @@ protected:
 
     // Returns name of the section, its entire string in [].
     StringRef name() const { return Name; }
-
-    // Returns true if string 'Name' matches section name interpreted as a glob.
-    LLVM_ABI bool matchName(StringRef Name) const;
 
     // Returns sequence number of the file where this section is defined.
     unsigned fileIndex() const { return FileIdx; }

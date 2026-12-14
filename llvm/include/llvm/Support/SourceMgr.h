@@ -110,7 +110,6 @@ public:
   LLVM_ABI SourceMgr &operator=(SourceMgr &&);
   LLVM_ABI ~SourceMgr();
 
-  LLVM_ABI IntrusiveRefCntPtr<vfs::FileSystem> getVirtualFileSystem() const;
   LLVM_ABI void setVirtualFileSystem(IntrusiveRefCntPtr<vfs::FileSystem> FS);
 
   /// Return the include directories of this source manager.
@@ -277,11 +276,6 @@ class SMFixIt {
   std::string Text;
 
 public:
-  LLVM_ABI SMFixIt(SMRange R, const Twine &Replacement);
-
-  SMFixIt(SMLoc Loc, const Twine &Replacement)
-      : SMFixIt(SMRange(Loc, Loc), Replacement) {}
-
   StringRef getText() const { return Text; }
   SMRange getRange() const { return Range; }
 

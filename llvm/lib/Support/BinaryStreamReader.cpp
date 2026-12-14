@@ -10,7 +10,6 @@
 
 #include "llvm/Support/BinaryStreamError.h"
 #include "llvm/Support/BinaryStreamRef.h"
-#include "llvm/Support/LEB128.h"
 
 using namespace llvm;
 
@@ -20,9 +19,6 @@ BinaryStreamReader::BinaryStreamReader(BinaryStream &Stream) : Stream(Stream) {}
 
 BinaryStreamReader::BinaryStreamReader(ArrayRef<uint8_t> Data,
                                        endianness Endian)
-    : Stream(Data, Endian) {}
-
-BinaryStreamReader::BinaryStreamReader(StringRef Data, endianness Endian)
     : Stream(Data, Endian) {}
 
 Error BinaryStreamReader::readLongestContiguousChunk(
@@ -37,36 +33,6 @@ Error BinaryStreamReader::readBytes(ArrayRef<uint8_t> &Buffer, uint32_t Size) {
   if (auto EC = Stream.readBytes(Offset, Size, Buffer))
     return EC;
   Offset += Size;
-  return Error::success();
-}
-
-Error BinaryStreamReader::readULEB128(uint64_t &Dest) {
-  SmallVector<uint8_t, 10> EncodedBytes;
-  ArrayRef<uint8_t> NextByte;
-
-  // Copy the encoded ULEB into the buffer.
-  do {
-    if (auto Err = readBytes(NextByte, 1))
-      return Err;
-    EncodedBytes.push_back(NextByte[0]);
-  } while (NextByte[0] & 0x80);
-
-  Dest = decodeULEB128(EncodedBytes.begin(), nullptr, EncodedBytes.end());
-  return Error::success();
-}
-
-Error BinaryStreamReader::readSLEB128(int64_t &Dest) {
-  SmallVector<uint8_t, 10> EncodedBytes;
-  ArrayRef<uint8_t> NextByte;
-
-  // Copy the encoded ULEB into the buffer.
-  do {
-    if (auto Err = readBytes(NextByte, 1))
-      return Err;
-    EncodedBytes.push_back(NextByte[0]);
-  } while (NextByte[0] & 0x80);
-
-  Dest = decodeSLEB128(EncodedBytes.begin(), nullptr, EncodedBytes.end());
   return Error::success();
 }
 
@@ -162,17 +128,4 @@ uint8_t BinaryStreamReader::peek() const {
   assert(!EC && "Cannot peek an empty buffer!");
   llvm::consumeError(std::move(EC));
   return Buffer[0];
-}
-
-std::pair<BinaryStreamReader, BinaryStreamReader>
-BinaryStreamReader::split(uint64_t Off) const {
-  assert(getLength() >= Off);
-
-  BinaryStreamRef First = Stream.drop_front(Offset);
-
-  BinaryStreamRef Second = First.drop_front(Off);
-  First = First.keep_front(Off);
-  BinaryStreamReader W1{First};
-  BinaryStreamReader W2{Second};
-  return {W1, W2};
 }

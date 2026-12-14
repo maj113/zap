@@ -168,14 +168,6 @@ using once_flag = std::once_flag;
     compute_cpu_socket(unsigned ThreadPoolNum) const;
   };
 
-  /// Build a strategy from a number of threads as a string provided in \p Num.
-  /// When Num is above the max number of threads specified by the \p Default
-  /// strategy, we attempt to equally allocate the threads on all CPU sockets.
-  /// "0" or an empty string will return the \p Default strategy.
-  /// "all" for using all hardware threads.
-  LLVM_ABI std::optional<ThreadPoolStrategy>
-  get_threadpool_strategy(StringRef Num, ThreadPoolStrategy Default = {});
-
   /// Returns a thread strategy for tasks requiring significant memory or other
   /// resources. To be used for workloads where hardware_concurrency() proves to
   /// be less efficient. Avoid this strategy if doing lots of I/O. Currently
@@ -190,12 +182,6 @@ using once_flag = std::once_flag;
     return S;
   }
 
-  /// Like heavyweight_hardware_concurrency() above, but builds a strategy
-  /// based on the rules described for get_threadpool_strategy().
-  /// If \p Num is invalid, returns a default strategy where one thread per
-  /// hardware core is used.
-  LLVM_ABI ThreadPoolStrategy heavyweight_hardware_concurrency(StringRef Num);
-
   /// Returns a default thread strategy where all available hardware resources
   /// are to be used, except for those initially excluded by an affinity mask.
   /// This function takes affinity into consideration. Returns 1 when LLVM is
@@ -205,12 +191,6 @@ using once_flag = std::once_flag;
     S.ThreadsRequested = ThreadCount;
     return S;
   }
-
-  /// Like hardware_concurrency() above, but builds a strategy
-  /// based on the rules described for get_threadpool_strategy().
-  /// If \p Num is invalid, returns a default strategy where one thread per
-  /// hardware core is used.
-  LLVM_ABI ThreadPoolStrategy hardware_concurrency(StringRef Num);
 
   /// Returns an optimal thread strategy to execute specified amount of tasks.
   /// This strategy should prevent us from creating too many threads if we

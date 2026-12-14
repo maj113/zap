@@ -20,9 +20,6 @@
 namespace llvm {
 namespace json {
 
-Value &Object::operator[](const ObjectKey &K) {
-  return try_emplace(K, nullptr).first->getSecond();
-}
 Value &Object::operator[](ObjectKey &&K) {
   return try_emplace(std::move(K), nullptr).first->getSecond();
 }
@@ -37,11 +34,6 @@ const Value *Object::get(StringRef K) const {
   if (I == end())
     return nullptr;
   return &I->second;
-}
-std::optional<double> Object::getNumber(StringRef K) const {
-  if (auto *V = get(K))
-    return V->getAsNumber();
-  return std::nullopt;
 }
 std::optional<int64_t> Object::getInteger(StringRef K) const {
   if (auto *V = get(K))
@@ -68,12 +60,6 @@ const json::Array *Object::getArray(StringRef K) const {
     return V->getAsArray();
   return nullptr;
 }
-json::Array *Object::getArray(StringRef K) {
-  if (auto *V = get(K))
-    return V->getAsArray();
-  return nullptr;
-}
-bool operator==(const Object &LHS, const Object &RHS) { return LHS.M == RHS.M; }
 
 Array::Array(std::initializer_list<Value> Elements) {
   V.reserve(Elements.size());
@@ -169,66 +155,6 @@ LLVM_DUMP_METHOD void Value::dump() const {
   llvm::dbgs() << '\n';
 }
 #endif
-
-bool operator==(const Value &L, const Value &R) {
-  if (L.kind() != R.kind())
-    return false;
-  switch (L.kind()) {
-  case Value::Null:
-    return *L.getAsNull() == *R.getAsNull();
-  case Value::Boolean:
-    return *L.getAsBoolean() == *R.getAsBoolean();
-  case Value::Number:
-    // Workaround for https://gcc.gnu.org/bugzilla/show_bug.cgi?id=323
-    // The same integer must convert to the same double, per the standard.
-    // However we see 64-vs-80-bit precision comparisons with gcc-7 -O3 -m32.
-    // So we avoid floating point promotion for exact comparisons.
-    if (L.Type == Value::T_Integer || R.Type == Value::T_Integer)
-      return L.getAsInteger() == R.getAsInteger();
-    return *L.getAsNumber() == *R.getAsNumber();
-  case Value::String:
-    return *L.getAsString() == *R.getAsString();
-  case Value::Array:
-    return *L.getAsArray() == *R.getAsArray();
-  case Value::Object:
-    return *L.getAsObject() == *R.getAsObject();
-  }
-  llvm_unreachable("Unknown value kind");
-}
-
-void Path::report(llvm::StringLiteral Msg) {
-  // Walk up to the root context, and count the number of segments.
-  unsigned Count = 0;
-  const Path *P;
-  for (P = this; P->Parent != nullptr; P = P->Parent)
-    ++Count;
-  Path::Root *R = P->Seg.root();
-  // Fill in the error message and copy the path (in reverse order).
-  R->ErrorMessage = Msg;
-  R->ErrorPath.resize(Count);
-  auto It = R->ErrorPath.begin();
-  for (P = this; P->Parent != nullptr; P = P->Parent)
-    *It++ = P->Seg;
-}
-
-Error Path::Root::getError() const {
-  std::string S;
-  raw_string_ostream OS(S);
-  OS << (ErrorMessage.empty() ? "invalid JSON contents" : ErrorMessage);
-  if (ErrorPath.empty()) {
-    if (!Name.empty())
-      OS << " when parsing " << Name;
-  } else {
-    OS << " at " << (Name.empty() ? "(root)" : Name);
-    for (const Path::Segment &S : llvm::reverse(ErrorPath)) {
-      if (S.isField())
-        OS << '.' << S.field();
-      else
-        OS << '[' << S.index() << ']';
-    }
-  }
-  return createStringError(llvm::inconvertibleErrorCode(), S);
-}
 
 std::vector<const Object::value_type *> sortedElements(const Object &O) {
   std::vector<const Object::value_type *> Elements;
@@ -678,38 +604,7 @@ void llvm::json::OStream::valueBegin() {
   }
   if (Stack.back().Ctx == Array)
     newline();
-  flushComment();
   Stack.back().HasValue = true;
-}
-
-void OStream::comment(llvm::StringRef Comment) {
-  assert(PendingComment.empty() && "Only one comment per value!");
-  PendingComment = Comment;
-}
-
-void OStream::flushComment() {
-  if (PendingComment.empty())
-    return;
-  OS << (IndentSize ? "/* " : "/*");
-  // Be sure not to accidentally emit "*/". Transform to "* /".
-  while (!PendingComment.empty()) {
-    auto Pos = PendingComment.find("*/");
-    if (Pos == StringRef::npos) {
-      OS << PendingComment;
-      PendingComment = "";
-    } else {
-      OS << PendingComment.take_front(Pos) << "* /";
-      PendingComment = PendingComment.drop_front(Pos + 2);
-    }
-  }
-  OS << (IndentSize ? " */" : "*/");
-  // Comments are on their own line unless attached to an attribute value.
-  if (Stack.size() > 1 && Stack.back().Ctx == Singleton) {
-    if (IndentSize)
-      OS << ' ';
-  } else {
-    newline();
-  }
 }
 
 void llvm::json::OStream::newline() {
@@ -733,7 +628,6 @@ void llvm::json::OStream::arrayEnd() {
   if (Stack.back().HasValue)
     newline();
   OS << ']';
-  assert(PendingComment.empty());
   Stack.pop_back();
   assert(!Stack.empty());
 }
@@ -752,7 +646,6 @@ void llvm::json::OStream::objectEnd() {
   if (Stack.back().HasValue)
     newline();
   OS << '}';
-  assert(PendingComment.empty());
   Stack.pop_back();
   assert(!Stack.empty());
 }
@@ -762,7 +655,6 @@ void llvm::json::OStream::attributeBegin(llvm::StringRef Key) {
   if (Stack.back().HasValue)
     OS << ',';
   newline();
-  flushComment();
   Stack.back().HasValue = true;
   Stack.emplace_back();
   Stack.back().Ctx = Singleton;
@@ -780,21 +672,8 @@ void llvm::json::OStream::attributeBegin(llvm::StringRef Key) {
 void llvm::json::OStream::attributeEnd() {
   assert(Stack.back().Ctx == Singleton);
   assert(Stack.back().HasValue && "Attribute must have a value");
-  assert(PendingComment.empty());
   Stack.pop_back();
   assert(Stack.back().Ctx == Object);
-}
-
-raw_ostream &llvm::json::OStream::rawValueBegin() {
-  valueBegin();
-  Stack.emplace_back();
-  Stack.back().Ctx = RawValue;
-  return OS;
-}
-
-void llvm::json::OStream::rawValueEnd() {
-  assert(Stack.back().Ctx == RawValue);
-  Stack.pop_back();
 }
 
 } // namespace json

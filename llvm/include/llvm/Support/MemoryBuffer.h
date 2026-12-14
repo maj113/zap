@@ -185,10 +185,6 @@ public:
     return {getBufferStart(), getBufferEnd()};
   }
 
-  LLVM_ABI static ErrorOr<std::unique_ptr<WritableMemoryBuffer, std::default_delete<WritableMemoryBuffer>>>
-  getFile(const Twine &Filename, bool IsVolatile = false,
-          MaybeAlign Alignment = MaybeAlign());
-
   /// Allocate a new MemoryBuffer of the specified size that is not initialized.
   /// Note that the caller should initialize the memory allocated by this
   /// method. The memory is owned by the MemoryBuffer object.
