@@ -556,16 +556,7 @@ class SchedAlias<SchedReadWrite match, SchedReadWrite alias> {
 // every cycle. A default value of zero for that field means: there is no limit
 // to the number of moves that can be eliminated by this register file.
 //
-// An instruction MI is a candidate for move elimination if a call to
-// method TargetSubtargetInfo::isOptimizableRegisterMove(MI) returns true (see
-// llvm/CodeGen/TargetSubtargetInfo.h, and llvm/MC/MCInstrAnalysis.h).
-//
-// Subtargets can instantiate tablegen class IsOptimizableRegisterMove (see
-// llvm/Target/TargetInstrPredicate.td) to customize the set of move elimination
-// candidates. By default, no instruction is a valid move elimination candidate.
-//
 // A register move MI is eliminated only if:
-//  - MI is a move elimination candidate.
 //  - The destination register is from a register class that allows move
 //    elimination (see field `AllowMoveElimination` below).
 //  - Constraints on the move kind, and the maximum number of moves that can be
