@@ -20,9 +20,9 @@ template <bool EnableSentinelTracking, class ParentTy> class ilist_base;
 
 /// Option to choose whether to track sentinels.
 ///
-/// This option affects the ABI for the nodes.  When not specified explicitly,
-/// the ABI depends on LLVM_ENABLE_ABI_BREAKING_CHECKS.  Specify explicitly to
-/// enable \a ilist_node::isSentinel().
+/// This option affects the ABI for the nodes.  Tracking is off when not
+/// specified explicitly.  Specify explicitly to enable
+/// \a ilist_node::isSentinel().
 template <bool EnableSentinelTracking> struct ilist_sentinel_tracking {};
 
 /// Option to specify a tag for the node type.
@@ -76,8 +76,8 @@ template <class Option> struct is_valid_option : false_type {};
 
 /// Extract sentinel tracking option.
 ///
-/// Look through \p Options for the \a ilist_sentinel_tracking option, with the
-/// default depending on LLVM_ENABLE_ABI_BREAKING_CHECKS.
+/// Look through \p Options for the \a ilist_sentinel_tracking option, which
+/// defaults to off.
 template <class... Options> struct extract_sentinel_tracking;
 template <bool EnableSentinelTracking, class... Options>
 struct extract_sentinel_tracking<

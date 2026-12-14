@@ -66,8 +66,7 @@ namespace llvm {
 /// simple_ilist<T,ilist_sentinel_tracking<true>> enables the \a
 /// ilist_node::isSentinel() API.
 /// \li \c simple_ilist<T,ilist_tag<A>,ilist_sentinel_tracking<false>>
-/// specifies a tag of A and that tracking should be off (even when
-/// LLVM_ENABLE_ABI_BREAKING_CHECKS are enabled).
+/// specifies a tag of A and that tracking should be off.
 /// \li \c simple_ilist<T,ilist_sentinel_tracking<false>,ilist_tag<A>> is
 /// equivalent to the last.
 ///

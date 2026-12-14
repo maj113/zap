@@ -141,10 +141,7 @@ hash_value(const String &arg);
 namespace hashing {
 namespace detail {
 
-/// In LLVM_ENABLE_ABI_BREAKING_CHECKS builds, the seed is non-deterministic
-/// per process (address of a function in LLVMSupport) to prevent having users
-/// depend on the particular hash values. On platforms without ASLR, this is
-/// still likely non-deterministic per build.
+/// The seed is a fixed constant, so hash values are the same in every process.
 inline uint64_t get_execution_seed() {
   return 0xff51afd7ed558ccdULL;
 }

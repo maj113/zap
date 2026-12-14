@@ -337,10 +337,7 @@ class SelectionDAG {
   SmallVector<TypeLegalizerEntry, 0> TypeLegalizerEntries;
 
   /// PersistentId counter to be used when inserting the next
-  /// SDNode to this SelectionDAG. We do not place that under
-  /// `#if LLVM_ENABLE_ABI_BREAKING_CHECKS` intentionally because
-  /// it adds unneeded complexity without noticeable
-  /// benefits (see discussion with @thakis in D120714).
+  /// SDNode to this SelectionDAG.
   uint16_t NextPersistentId = 0;
 
 public:

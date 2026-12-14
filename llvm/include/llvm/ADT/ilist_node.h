@@ -158,12 +158,11 @@ public:
 /// An ilist node can be configured with compile-time options to change
 /// behaviour and/or add API.
 ///
-/// By default, an \a ilist_node knows whether it is the list sentinel (an
-/// instance of \a ilist_sentinel) if and only if
-/// LLVM_ENABLE_ABI_BREAKING_CHECKS.  The function \a isKnownSentinel() always
-/// returns \c false tracking is off.  Sentinel tracking steals a bit from the
-/// "prev" link, which adds a mask operation when decrementing an iterator, but
-/// enables bug-finding assertions in \a ilist_iterator.
+/// By default, an \a ilist_node does not know whether it is the list sentinel
+/// (an instance of \a ilist_sentinel): the function \a isKnownSentinel()
+/// always returns \c false when tracking is off.  Sentinel tracking steals a
+/// bit from the "prev" link, which adds a mask operation when decrementing an
+/// iterator, but enables bug-finding assertions in \a ilist_iterator.
 ///
 /// To turn sentinel tracking on all the time, pass in the
 /// ilist_sentinel_tracking<true> template parameter.  This also enables the \a
