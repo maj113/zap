@@ -268,7 +268,7 @@ defm gnu_unique: BB<"gnu-unique",
   "Enable STB_GNU_UNIQUE symbol binding (default)",
   "Disable STB_GNU_UNIQUE symbol binding">;
 
-defm hash_style: Eq<"hash-style", "Specify hash style (sysv, gnu or both)">;
+defm hash_style: Eq<"hash-style", "Specify hash style (sysv, gnu (default) or both)">;
 
 def help: F<"help">, HelpText<"Print option help">, Visibility<ELF_COFF_MACHO>;
 
