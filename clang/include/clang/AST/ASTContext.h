@@ -251,7 +251,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::ContextualFoldingSet<ConstantArrayType, ASTContext &>
       ConstantArrayTypes;
   mutable llvm::FoldingSet<IncompleteArrayType> IncompleteArrayTypes;
-  mutable std::vector<VariableArrayType*> VariableArrayTypes;
   mutable llvm::ContextualFoldingSet<DependentSizedArrayType, ASTContext &>
       DependentSizedArrayTypes;
   mutable llvm::ContextualFoldingSet<DependentSizedExtVectorType, ASTContext &>
@@ -3478,10 +3477,10 @@ public:
   bool useAbbreviatedThunkName(GlobalDecl VirtualMethodDecl,
                                StringRef MangledName);
 
-  /// Returns a list of PFP fields for the given type, including subfields in
-  /// bases or other fields, except for fields contained within fields of union
-  /// type.
-  std::vector<PFPField> findPFPFields(QualType Ty) const;
+  /// Appends the PFP fields of the given type to \p Fields, including subfields
+  /// in bases or other fields, except for fields contained within fields of
+  /// union type.
+  void findPFPFields(QualType Ty, SmallVectorImpl<PFPField> &Fields) const;
 
   bool hasPFPFields(QualType Ty) const;
   static bool isPFPField(const FieldDecl *Field);

@@ -3653,7 +3653,6 @@ QualType ASTContext::getVariableArrayType(QualType EltTy, Expr *NumElts,
   auto *New = new (*this, alignof(VariableArrayType))
       VariableArrayType(EltTy, Canon, NumElts, ASM, IndexTypeQuals);
 
-  VariableArrayTypes.push_back(New);
   Types.push_back(New);
   return QualType(New, 0);
 }
@@ -13920,7 +13919,8 @@ bool ASTContext::arePFPFieldsTriviallyCopyable(const RecordDecl *RD) const {
 }
 
 static void findPFPFields(const ASTContext &Ctx, QualType Ty, CharUnits Offset,
-                          std::vector<PFPField> &Fields, bool IncludeVBases) {
+                          SmallVectorImpl<PFPField> &Fields,
+                          bool IncludeVBases) {
   if (auto *AT = Ctx.getAsConstantArrayType(Ty)) {
     if (auto *ElemDecl = AT->getElementType()->getAsCXXRecordDecl()) {
       const ASTRecordLayout &ElemRL = Ctx.getASTRecordLayout(ElemDecl);
@@ -13965,14 +13965,15 @@ static void findPFPFields(const ASTContext &Ctx, QualType Ty, CharUnits Offset,
   }
 }
 
-std::vector<PFPField> ASTContext::findPFPFields(QualType Ty) const {
-  std::vector<PFPField> PFPFields;
-  ::findPFPFields(*this, Ty, CharUnits::Zero(), PFPFields, true);
-  return PFPFields;
+void ASTContext::findPFPFields(QualType Ty,
+                               SmallVectorImpl<PFPField> &Fields) const {
+  ::findPFPFields(*this, Ty, CharUnits::Zero(), Fields, true);
 }
 
 bool ASTContext::hasPFPFields(QualType Ty) const {
-  return !findPFPFields(Ty).empty();
+  SmallVector<PFPField, 4> Fields;
+  findPFPFields(Ty, Fields);
+  return !Fields.empty();
 }
 
 bool ASTContext::isPFPField(const FieldDecl *FD) {

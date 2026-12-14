@@ -20,7 +20,6 @@
 #include <array>
 #include <cassert>
 #include <optional>
-#include <vector>
 
 namespace llvm {
   class StringRef;
@@ -179,7 +178,7 @@ public:
 
   /// Return the list of results which are valid for the specified
   /// comparison category type.
-  static std::vector<ComparisonCategoryResult>
+  static ArrayRef<ComparisonCategoryResult>
   getPossibleResultsForType(ComparisonCategoryType Type);
 
   /// Return the comparison category information for the category

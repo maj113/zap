@@ -208,17 +208,17 @@ StringRef ComparisonCategories::getResultString(ComparisonCategoryResult Kind) {
   llvm_unreachable("unhandled case in switch");
 }
 
-std::vector<ComparisonCategoryResult>
+ArrayRef<ComparisonCategoryResult>
 ComparisonCategories::getPossibleResultsForType(ComparisonCategoryType Type) {
   using CCT = ComparisonCategoryType;
   using CCR = ComparisonCategoryResult;
-  std::vector<CCR> Values;
-  Values.reserve(4);
-  bool IsStrong = Type == CCT::StrongOrdering;
-  Values.push_back(IsStrong ? CCR::Equal : CCR::Equivalent);
-  Values.push_back(CCR::Less);
-  Values.push_back(CCR::Greater);
+  static constexpr CCR Strong[] = {CCR::Equal, CCR::Less, CCR::Greater};
+  static constexpr CCR Weak[] = {CCR::Equivalent, CCR::Less, CCR::Greater};
+  static constexpr CCR Partial[] = {CCR::Equivalent, CCR::Less, CCR::Greater,
+                                    CCR::Unordered};
+  if (Type == CCT::StrongOrdering)
+    return Strong;
   if (Type == CCT::PartialOrdering)
-    Values.push_back(CCR::Unordered);
-  return Values;
+    return Partial;
+  return Weak;
 }
