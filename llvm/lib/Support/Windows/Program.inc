@@ -21,10 +21,6 @@
 #include "llvm/Support/Windows/WindowsSupport.h"
 #include "llvm/Support/WindowsError.h"
 #include "llvm/Support/raw_ostream.h"
-#include <cstdio>
-#include <fcntl.h>
-#include <io.h>
-#include <malloc.h>
 #include <psapi.h>
 
 //===----------------------------------------------------------------------===//
@@ -149,7 +145,8 @@ static HANDLE RedirectIO(std::optional<StringRef> Path, int fd,
       else if (fd == 2 && Job->ErrFD != -1)
         fd = Job->ErrFD;
     }
-    if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)_get_osfhandle(fd),
+    if (!DuplicateHandle(GetCurrentProcess(),
+                         sys::fs::convertFDToNativeFile(fd).get(),
                          GetCurrentProcess(), &h, 0, TRUE,
                          DUPLICATE_SAME_ACCESS))
       return INVALID_HANDLE_VALUE;
@@ -308,9 +305,6 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
 
   PROCESS_INFORMATION pi;
   memset(&pi, 0, sizeof(pi));
-
-  fflush(stdout);
-  fflush(stderr);
 
   SmallVector<wchar_t, MAX_PATH> ProgramUtf16;
   if (std::error_code ec = sys::windows::widenPath(Program, ProgramUtf16)) {
@@ -542,16 +536,12 @@ std::error_code llvm::sys::ChangeStdoutMode(sys::fs::OpenFlags Flags) {
 }
 
 std::error_code sys::ChangeStdinToBinary() {
-  int result = _setmode(_fileno(stdin), _O_BINARY);
-  if (result == -1)
-    return errnoAsErrorCode();
+  fs::setFDTextMode(0, false);
   return std::error_code();
 }
 
 std::error_code sys::ChangeStdoutToBinary() {
-  int result = _setmode(_fileno(stdout), _O_BINARY);
-  if (result == -1)
-    return errnoAsErrorCode();
+  fs::setFDTextMode(1, false);
   return std::error_code();
 }
 

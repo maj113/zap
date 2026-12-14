@@ -857,7 +857,7 @@ std::error_code createUniqueFile(const Twine &Model,
   if (EC)
     return EC;
   // FD is only needed to avoid race conditions. Close it right away.
-  close(FD);
+  closeFD(FD);
   return EC;
 }
 
@@ -903,7 +903,7 @@ std::error_code createTemporaryFile(const Twine &Prefix, StringRef Suffix,
   if (EC)
     return EC;
   // FD is only needed to avoid race conditions. Close it right away.
-  close(FD);
+  closeFD(FD);
   return EC;
 }
 
@@ -975,13 +975,14 @@ std::error_code create_directories(const Twine &Path, bool IgnoreExisting,
 static std::error_code copy_file_internal(int ReadFD, int WriteFD) {
   const size_t BufSize = 4096;
   char *Buf = new char[BufSize];
-  int BytesRead = 0, BytesWritten = 0;
+  std::error_code EC;
+  ssize_t BytesRead = 0, BytesWritten = 0;
   for (;;) {
-    BytesRead = read(ReadFD, Buf, BufSize);
+    BytesRead = readFD(ReadFD, Buf, BufSize, EC);
     if (BytesRead <= 0)
       break;
     while (BytesRead) {
-      BytesWritten = write(WriteFD, Buf, BytesRead);
+      BytesWritten = writeFD(WriteFD, Buf, BytesRead, EC);
       if (BytesWritten < 0)
         break;
       BytesRead -= BytesWritten;
@@ -990,10 +991,7 @@ static std::error_code copy_file_internal(int ReadFD, int WriteFD) {
       break;
   }
   delete[] Buf;
-
-  if (BytesRead < 0 || BytesWritten < 0)
-    return errnoAsErrorCode();
-  return std::error_code();
+  return EC;
 }
 
 #ifndef __APPLE__
@@ -1003,14 +1001,14 @@ std::error_code copy_file(const Twine &From, const Twine &To) {
     return EC;
   if (std::error_code EC =
           openFileForWrite(To, WriteFD, CD_CreateAlways, OF_None)) {
-    close(ReadFD);
+    closeFD(ReadFD);
     return EC;
   }
 
   std::error_code EC = copy_file_internal(ReadFD, WriteFD);
 
-  close(ReadFD);
-  close(WriteFD);
+  closeFD(ReadFD);
+  closeFD(WriteFD);
 
   return EC;
 }
@@ -1023,7 +1021,7 @@ std::error_code copy_file(const Twine &From, int ToFD) {
 
   std::error_code EC = copy_file_internal(ReadFD, ToFD);
 
-  close(ReadFD);
+  closeFD(ReadFD);
 
   return EC;
 }
@@ -1035,16 +1033,17 @@ ErrorOr<MD5::MD5Result> md5_contents(int FD) {
 
   constexpr size_t BufSize = 4096;
   std::vector<uint8_t> Buf(BufSize);
-  int BytesRead = 0;
+  std::error_code EC;
+  ssize_t BytesRead = 0;
   for (;;) {
-    BytesRead = read(FD, Buf.data(), BufSize);
+    BytesRead = readFD(FD, reinterpret_cast<char *>(Buf.data()), BufSize, EC);
     if (BytesRead <= 0)
       break;
     Hash.update(ArrayRef(Buf.data(), BytesRead));
   }
 
   if (BytesRead < 0)
-    return errnoAsErrorCode();
+    return EC;
   MD5::MD5Result Result;
   Hash.final(Result);
   return Result;
@@ -1058,7 +1057,7 @@ ErrorOr<MD5::MD5Result> md5_contents(const Twine &Path) {
     return EC;
 
   auto Result = md5_contents(FD);
-  close(FD);
+  closeFD(FD);
   return Result;
 }
 
@@ -1238,10 +1237,9 @@ TempFile::~TempFile() { assert(Done); }
 
 Error TempFile::discard() {
   Done = true;
-  if (FD != -1 && close(FD) == -1) {
-    std::error_code EC = errnoAsErrorCode();
-    return errorCodeToError(EC);
-  }
+  if (FD != -1)
+    if (std::error_code EC = closeFD(FD))
+      return errorCodeToError(EC);
   FD = -1;
 
 #ifdef _WIN32
@@ -1270,7 +1268,7 @@ Error TempFile::keep(const Twine &Name) {
   // Always try to close and rename.
 #ifdef _WIN32
   // If we can't cancel the delete don't rename.
-  auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
+  HANDLE H = convertFDToNativeFile(FD).get();
   std::error_code RenameEC =
       RemoveOnClose ? std::error_code() : setDeleteDisposition(H, false);
   bool ShouldDelete = false;
@@ -1308,8 +1306,8 @@ Error TempFile::keep(const Twine &Name) {
   if (!RenameEC)
     TmpName = "";
 
-  if (close(FD) == -1)
-    return errorCodeToError(errnoAsErrorCode());
+  if (std::error_code EC = closeFD(FD))
+    return errorCodeToError(EC);
   FD = -1;
 
   return errorCodeToError(RenameEC);
@@ -1320,7 +1318,7 @@ Error TempFile::keep() {
   Done = true;
 
 #ifdef _WIN32
-  auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
+  HANDLE H = convertFDToNativeFile(FD).get();
   if (std::error_code EC = setDeleteDisposition(H, false))
     return errorCodeToError(EC);
 #endif
@@ -1328,8 +1326,8 @@ Error TempFile::keep() {
 
   TmpName = "";
 
-  if (close(FD) == -1)
-    return errorCodeToError(errnoAsErrorCode());
+  if (std::error_code EC = closeFD(FD))
+    return errorCodeToError(EC);
   FD = -1;
 
   return Error::success();
@@ -1345,7 +1343,7 @@ Expected<TempFile> TempFile::create(const Twine &Model, unsigned Mode,
 
   TempFile Ret(ResultPath, FD);
 #ifdef _WIN32
-  auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
+  HANDLE H = convertFDToNativeFile(FD).get();
   bool SetSignalHandler = false;
   if (std::error_code EC = setDeleteDisposition(H, true)) {
     Ret.RemoveOnClose = true;

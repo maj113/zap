@@ -22,15 +22,6 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <signal.h>
-#if defined(HAVE_MALLINFO) || defined(HAVE_MALLINFO2)
-#include <malloc.h>
-#endif
-#if defined(HAVE_MALLCTL)
-#include <malloc_np.h>
-#endif
-#ifdef HAVE_MALLOC_MALLOC_H
-#include <malloc/malloc.h>
-#endif
 #ifdef HAVE_GETAUXVAL
 #include <sys/auxv.h>
 #endif
@@ -82,39 +73,6 @@ Expected<unsigned> Process::getPageSize() {
   assert(page_size > 0 && "Page size cannot be 0");
   assert((page_size % 1024) == 0 && "Page size must be aligned by 1024");
   return static_cast<unsigned>(page_size);
-}
-
-size_t Process::GetMallocUsage() {
-#if defined(HAVE_MALLINFO2)
-  struct mallinfo2 mi;
-  mi = ::mallinfo2();
-  return mi.uordblks;
-#elif defined(HAVE_MALLINFO)
-  struct mallinfo mi;
-  mi = ::mallinfo();
-  return mi.uordblks;
-#elif defined(HAVE_MALLOC_ZONE_STATISTICS) && defined(HAVE_MALLOC_MALLOC_H)
-  malloc_statistics_t Stats;
-  malloc_zone_statistics(malloc_default_zone(), &Stats);
-  return Stats.size_in_use; // darwin
-#elif defined(HAVE_MALLCTL)
-  size_t alloc, sz;
-  sz = sizeof(size_t);
-  if (mallctl("stats.allocated", &alloc, &sz, NULL, 0) == 0)
-    return alloc;
-  return 0;
-#elif defined(HAVE_SBRK)
-  // Note this is only an approximation and more closely resembles
-  // the value returned by mallinfo in the arena field.
-  static char *StartOfMemory = reinterpret_cast<char *>(::sbrk(0));
-  char *EndOfMemory = (char *)sbrk(0);
-  if (EndOfMemory != ((char *)-1) && StartOfMemory != ((char *)-1))
-    return EndOfMemory - StartOfMemory;
-  return 0;
-#else
-#warning Cannot get malloc info on this platform
-  return 0;
-#endif
 }
 
 void Process::GetTimeUsage(TimePoint<> &elapsed,

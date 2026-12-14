@@ -83,9 +83,11 @@ void ECError::log(raw_ostream &OS) const {
   OS << convertToErrorCode().message();
 }
 
+#ifndef _WIN32
 std::error_code llvm::errnoAsErrorCode() {
   return std::error_code(errno, std::generic_category());
 }
+#endif
 char StringError::ID = 0;
 char FileError::ID = 0;
 

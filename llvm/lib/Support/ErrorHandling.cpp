@@ -20,6 +20,7 @@
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/Errno.h"
 #include "llvm/Support/Error.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/WindowsError.h"
 #include "llvm/Support/raw_ostream.h"
@@ -58,7 +59,11 @@ static std::mutex ErrorHandlerMutex;
 
 static bool write_retry(int fd, const char *buf, size_t count) {
   while (count > 0) {
-    ssize_t written = sys::RetryAfterSignal(-1, ::write, fd, buf, count);
+    std::error_code EC;
+    ssize_t written;
+    do
+      written = sys::fs::writeFD(fd, buf, count, EC);
+    while (written < 0 && EC == std::errc::interrupted);
     if (written <= 0)
       return false;
     buf += written;

@@ -68,13 +68,6 @@ public:
     }
   }
 
-  /// Return process memory usage.
-  /// This static function will return the total amount of memory allocated
-  /// by the process. This only counts the memory allocated via the malloc,
-  /// calloc and realloc functions and includes any "free" holes in the
-  /// allocated space.
-  LLVM_ABI static size_t GetMallocUsage();
-
   /// This static function will set \p user_time to the amount of CPU time
   /// spent in user (non-kernel) mode and \p sys_time to the amount of CPU
   /// time spent in system (kernel) mode.  If the operating system does not
