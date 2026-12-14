@@ -364,9 +364,9 @@ void PHIEliminationImpl::LowerPHINode(MachineBasicBlock &MBB,
       }
     }
 
-    // Give the target possiblity to handle special cases fallthrough otherwise
-    PHICopy = TII->createPHIDestinationCopy(
-        MBB, AfterPHIsIt, MPhi->getDebugLoc(), IncomingReg, DestReg);
+    PHICopy = BuildMI(MBB, AfterPHIsIt, MPhi->getDebugLoc(),
+                      TII->get(TargetOpcode::COPY), DestReg)
+                  .addReg(IncomingReg);
   }
 
   if (MPhi->peekDebugInstrNum() && IncomingReg) {
@@ -529,8 +529,9 @@ void PHIEliminationImpl::LowerPHINode(MachineBasicBlock &MBB,
       } else {
         // Delete the debug location, since the copy is inserted into a
         // different basic block.
-        NewSrcInstr = TII->createPHISourceCopy(opBlock, InsertPos, nullptr,
-                                               SrcReg, SrcSubReg, IncomingReg);
+        NewSrcInstr = BuildMI(opBlock, InsertPos, DebugLoc(),
+                              TII->get(TargetOpcode::COPY), IncomingReg)
+                          .addReg(SrcReg, {}, SrcSubReg);
       }
     }
 

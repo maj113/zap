@@ -24613,8 +24613,8 @@ SDValue DAGCombiner::visitSTORE(SDNode *N) {
     // TODO: May be able to relax for unordered atomics (see D66309)
     if (((!LegalOperations && ST->isSimple()) ||
          TLI.isOperationLegal(ISD::STORE, SVT)) &&
-        TLI.isStoreBitCastBeneficial(Value.getValueType(), SVT,
-                                     DAG, *ST->getMemOperand())) {
+        TLI.isLoadBitCastBeneficial(Value.getValueType(), SVT,
+                                    DAG, *ST->getMemOperand())) {
       return DAG.getStore(Chain, SDLoc(N), Value.getOperand(0), Ptr,
                           ST->getMemOperand());
     }

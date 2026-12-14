@@ -377,9 +377,9 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
       return true;
     }
 
+    // Floating-point atomic loads are done on the same-sized integer.
     bool MadeChange = false;
-    if (TLI->shouldCastAtomicLoadInIR(LI) ==
-        TargetLoweringBase::AtomicExpansionKind::CastToInteger) {
+    if (LI->getType()->isFloatingPointTy()) {
       LI = convertAtomicLoadToIntegerType(LI);
       MadeChange = true;
     }
@@ -401,9 +401,9 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
       return true;
     }
 
+    // Floating-point atomic stores are done on the same-sized integer.
     bool MadeChange = false;
-    if (TLI->shouldCastAtomicStoreInIR(SI) ==
-        TargetLoweringBase::AtomicExpansionKind::CastToInteger) {
+    if (SI->getValueOperand()->getType()->isFloatingPointTy()) {
       SI = convertAtomicStoreToIntegerType(SI);
       MadeChange = true;
     }
@@ -431,10 +431,13 @@ bool AtomicExpandImpl::processAtomicInstr(Instruction *I) {
       }
     }
 
+    // Floating-point, pointer and vector exchanges are done on the same-sized
+    // integer.
     bool MadeChange = false;
-    if (!IsElementwiseExpand &&
-        TLI->shouldCastAtomicRMWIInIR(RMWI) ==
-            TargetLoweringBase::AtomicExpansionKind::CastToInteger) {
+    Type *ValTy = RMWI->getValOperand()->getType();
+    if (!IsElementwiseExpand && RMWI->getOperation() == AtomicRMWInst::Xchg &&
+        (ValTy->isFloatingPointTy() || ValTy->isPointerTy() ||
+         ValTy->isVectorTy())) {
       RMWI = convertAtomicXchgToIntegerType(RMWI);
       MadeChange = true;
     }

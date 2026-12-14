@@ -1893,54 +1893,6 @@ bool TargetInstrInfo::getInsertSubregInputs(
   return true;
 }
 
-// Returns a MIRPrinter comment for this machine operand.
-std::string TargetInstrInfo::createMIROperandComment(const MachineInstr &MI,
-                                                     const MachineOperand &Op,
-                                                     unsigned OpIdx) const {
-
-  if (!MI.isInlineAsm())
-    return "";
-
-  std::string Flags;
-  raw_string_ostream OS(Flags);
-
-  if (OpIdx == InlineAsm::MIOp_ExtraInfo) {
-    // Print HasSideEffects, MayLoad, MayStore, IsAlignStack
-    unsigned ExtraInfo = Op.getImm();
-    OS << interleaved(InlineAsm::getExtraInfoNames(ExtraInfo), " ");
-    return Flags;
-  }
-
-  int FlagIdx = MI.findInlineAsmFlagIdx(OpIdx);
-  if (FlagIdx < 0 || (unsigned)FlagIdx != OpIdx)
-    return "";
-
-  assert(Op.isImm() && "Expected flag operand to be an immediate");
-  // Pretty print the inline asm operand descriptor.
-  unsigned Flag = Op.getImm();
-  const InlineAsm::Flag F(Flag);
-  OS << F.getKindName();
-
-  unsigned RCID;
-  if (!F.isImmKind() && !F.isMemKind() && F.hasRegClassConstraint(RCID))
-    OS << ':' << TRI.getRegClassName(TRI.getRegClass(RCID));
-
-  if (F.isMemKind()) {
-    InlineAsm::ConstraintCode MCID = F.getMemoryConstraintID();
-    OS << ":" << InlineAsm::getMemConstraintName(MCID);
-  }
-
-  unsigned TiedTo;
-  if (F.isUseOperandTiedToDef(TiedTo))
-    OS << " tiedto:$" << TiedTo;
-
-  if ((F.isRegDefKind() || F.isRegDefEarlyClobberKind() || F.isRegUseKind()) &&
-      F.getRegMayBeFolded())
-    OS << " foldable";
-
-  return Flags;
-}
-
 void TargetInstrInfo::mergeOutliningCandidateAttributes(
     Function &F, std::vector<outliner::Candidate> &Candidates) const {
   // Include target features from an arbitrary candidate for the outlined
