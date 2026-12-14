@@ -15,10 +15,10 @@
 #ifndef LLVM_CLANG_BASIC_TARGETCXXABI_H
 #define LLVM_CLANG_BASIC_TARGETCXXABI_H
 
-#include <map>
-
 #include "clang/Basic/LLVM.h"
-#include "llvm/ADT/StringMap.h"
+#include "llvm/ADT/StringRef.h"
+// LangOptions.h takes std::map from here.
+#include <map>
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/TargetParser/Triple.h"
 
@@ -39,28 +39,28 @@ private:
   // audit the users to pass it by reference instead.
   Kind TheKind;
 
-  static const auto &getABIMap() {
-    static const llvm::StringMap<Kind> ABIMap = {
+  /// The -fc++-abi= names, searched in place: a handful of entries.
+  struct NamedKind {
+    StringRef Name;
+    Kind ABIKind;
+  };
+  static const NamedKind *findABI(StringRef Name) {
+    static constexpr NamedKind ABINames[] = {
 #define CXXABI(Name, Str) {Str, Name},
 #include "TargetCXXABI.def"
     };
-    return ABIMap;
-  }
-
-  static const auto &getSpellingMap() {
-    static const std::map<Kind, std::string> SpellingMap = {
-#define CXXABI(Name, Str) {Name, Str},
-#include "TargetCXXABI.def"
-    };
-    return SpellingMap;
+    for (const NamedKind &Named : ABINames)
+      if (Named.Name == Name)
+        return &Named;
+    return nullptr;
   }
 
 public:
-  static Kind getKind(StringRef Name) { return getABIMap().lookup(Name); }
-  static const auto &getSpelling(Kind ABIKind) {
-    return getSpellingMap().find(ABIKind)->second;
+  static Kind getKind(StringRef Name) {
+    const NamedKind *Named = findABI(Name);
+    return Named ? Named->ABIKind : Kind();
   }
-  static bool isABI(StringRef Name) { return getABIMap().contains(Name); }
+  static bool isABI(StringRef Name) { return findABI(Name); }
 
   /// A bogus initialization of the platform ABI.
   TargetCXXABI() : TheKind(GenericItanium) {}
