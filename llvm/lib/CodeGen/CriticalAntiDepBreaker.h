@@ -15,10 +15,11 @@
 #ifndef LLVM_LIB_CODEGEN_CRITICALANTIDEPBREAKER_H
 #define LLVM_LIB_CODEGEN_CRITICALANTIDEPBREAKER_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/AntiDepBreaker.h"
 #include "llvm/Support/Compiler.h"
-#include <map>
 #include <vector>
 
 namespace llvm {
@@ -51,21 +52,18 @@ class LLVM_LIBRARY_VISIBILITY CriticalAntiDepBreaker : public AntiDepBreaker {
     /// corresponding value is null. If the register is live but used in
     /// multiple register classes, the corresponding value is -1 casted to a
     /// pointer.
-    std::vector<const TargetRegisterClass *> Classes;
+    SmallVector<const TargetRegisterClass *, 0> Classes;
 
-    /// Map registers to all their references within a live range.
-    std::multimap<MCRegister, MachineOperand *> RegRefs;
-
-    using RegRefIter =
-        std::multimap<MCRegister, MachineOperand *>::const_iterator;
+    /// Each register's references within a live range, in the order seen.
+    SmallVector<SmallVector<MachineOperand *, 2>, 0> RegRefs;
 
     /// The index of the most recent kill (proceeding bottom-up),
     /// or ~0u if the register is not live.
-    std::vector<unsigned> KillIndices;
+    SmallVector<unsigned, 0> KillIndices;
 
     /// The index of the most recent complete def (proceeding
     /// bottom up), or ~0u if the register is live.
-    std::vector<unsigned> DefIndices;
+    SmallVector<unsigned, 0> DefIndices;
 
     /// A set of registers which are live and cannot be changed to
     /// break anti-dependencies.
@@ -97,10 +95,10 @@ class LLVM_LIBRARY_VISIBILITY CriticalAntiDepBreaker : public AntiDepBreaker {
   private:
     void PrescanInstruction(MachineInstr &MI);
     void ScanInstruction(MachineInstr &MI, unsigned Count);
-    bool isNewRegClobberedByRefs(RegRefIter RegRefBegin, RegRefIter RegRefEnd,
+    bool isNewRegClobberedByRefs(ArrayRef<MachineOperand *> Refs,
                                  MCRegister NewReg);
     MCRegister
-    findSuitableFreeRegister(RegRefIter RegRefBegin, RegRefIter RegRefEnd,
+    findSuitableFreeRegister(ArrayRef<MachineOperand *> Refs,
                              MCRegister AntiDepReg, MCRegister LastNewReg,
                              const TargetRegisterClass *RC,
                              const SmallVectorImpl<Register> &Forbid);
