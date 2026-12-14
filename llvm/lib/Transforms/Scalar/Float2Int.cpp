@@ -135,10 +135,9 @@ ConstantRange Float2IntPass::validateRange(ConstantRange R) {
 // Breadth-first walk of the use-def graph; determine the set of nodes
 // we care about and eagerly determine if some of them are poisonous.
 void Float2IntPass::walkBackwards() {
-  std::deque<Instruction*> Worklist(Roots.begin(), Roots.end());
+  SmallVector<Instruction *, 16> Worklist(Roots.begin(), Roots.end());
   while (!Worklist.empty()) {
-    Instruction *I = Worklist.back();
-    Worklist.pop_back();
+    Instruction *I = Worklist.pop_back_val();
 
     if (SeenInsts.contains(I))
       // Seen already.

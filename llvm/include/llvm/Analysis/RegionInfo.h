@@ -46,9 +46,7 @@
 #include "llvm/Pass.h"
 #include <algorithm>
 #include <cassert>
-#include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -280,7 +278,7 @@ class RegionBase : public RegionNodeBase<Tr> {
   // The subregions of this region.
   RegionSet children;
 
-  using BBNodeMapT = std::map<BlockT *, std::unique_ptr<RegionNodeT>>;
+  using BBNodeMapT = DenseMap<BlockT *, std::unique_ptr<RegionNodeT>>;
 
   // Save the BasicBlock RegionNodes that are element of this Region.
   mutable BBNodeMapT BBNodeMap;

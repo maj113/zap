@@ -50,7 +50,6 @@
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
-#include <deque>
 #include <memory>
 #include <utility>
 
@@ -1571,20 +1570,24 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
 }
 
 bool EarlyCSE::run() {
-  // Note, deque is being used here because there is significant performance
-  // gains over vector when the container becomes very large due to the
-  // specific access patterns. For more information see the mailing list
-  // discussion on this:
-  // http://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20120116/135228.html
-  std::deque<StackNode *> nodesToProcess;
+  // StackNode is unmovable, so each depth of the walk gets one slot from
+  // NodeAlloc, reused by every later node at that depth. Nodes are destroyed in
+  // LIFO order, as their scoped hash table scopes require.
+  BumpPtrAllocator NodeAlloc;
+  SmallVector<StackNode *, 16> Slots;
+  SmallVector<StackNode *, 16> nodesToProcess;
+  auto PushNode = [&](unsigned Generation, DomTreeNode *N) {
+    if (nodesToProcess.size() == Slots.size())
+      Slots.push_back(NodeAlloc.Allocate<StackNode>());
+    nodesToProcess.push_back(new (Slots[nodesToProcess.size()]) StackNode(
+        AvailableValues, AvailableLoads, AvailableInvariants, AvailableCalls,
+        AvailableGEPs, Generation, N, N->begin(), N->end()));
+  };
 
   bool Changed = false;
 
   // Process the root node.
-  nodesToProcess.push_back(new StackNode(
-      AvailableValues, AvailableLoads, AvailableInvariants, AvailableCalls,
-      AvailableGEPs, CurrentGeneration, DT.getRootNode(),
-      DT.getRootNode()->begin(), DT.getRootNode()->end()));
+  PushNode(CurrentGeneration, DT.getRootNode());
 
   assert(!CurrentGeneration && "Create a new EarlyCSE instance to rerun it.");
 
@@ -1606,14 +1609,11 @@ bool EarlyCSE::run() {
     } else if (NodeToProcess->childIter() != NodeToProcess->end()) {
       // Push the next child onto the stack.
       DomTreeNode *child = NodeToProcess->nextChild();
-      nodesToProcess.push_back(new StackNode(
-          AvailableValues, AvailableLoads, AvailableInvariants, AvailableCalls,
-          AvailableGEPs, NodeToProcess->childGeneration(), child,
-          child->begin(), child->end()));
+      PushNode(NodeToProcess->childGeneration(), child);
     } else {
       // It has been processed, and there are no more children to process,
-      // so delete it and pop it off the stack.
-      delete NodeToProcess;
+      // so destroy it and pop it off the stack.
+      NodeToProcess->~StackNode();
       nodesToProcess.pop_back();
     }
   } // while (!nodes...)

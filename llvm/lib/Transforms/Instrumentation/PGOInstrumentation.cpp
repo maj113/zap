@@ -121,7 +121,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <stack>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1028,22 +1027,21 @@ void PGOUseFunc::populateCoverage() {
   }
 
   // Infer coverage of the non-instrumented blocks using a flood-fill algorithm.
-  std::stack<const BasicBlock *> CoveredBlocksToProcess;
+  SmallVector<const BasicBlock *, 16> CoveredBlocksToProcess;
   for (auto &[BB, IsCovered] : Coverage)
     if (IsCovered)
-      CoveredBlocksToProcess.push(BB);
+      CoveredBlocksToProcess.push_back(BB);
 
   while (!CoveredBlocksToProcess.empty()) {
-    auto *CoveredBlock = CoveredBlocksToProcess.top();
+    auto *CoveredBlock = CoveredBlocksToProcess.pop_back_val();
     assert(Coverage[CoveredBlock]);
-    CoveredBlocksToProcess.pop();
     for (auto *BB : InverseDependencies[CoveredBlock]) {
       // If CoveredBlock is covered then BB is covered.
       bool &Cov = Coverage[BB];
       if (Cov)
         continue;
       Cov = true;
-      CoveredBlocksToProcess.push(BB);
+      CoveredBlocksToProcess.push_back(BB);
     }
   }
 

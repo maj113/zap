@@ -1978,7 +1978,7 @@ void coro::normalizeCoroutine(Function &F, coro::Shape &Shape,
 
 void coro::BaseABI::buildCoroutineFrame(bool OptimizeFrame) {
   SuspendCrossingInfo Checker(F, Shape);
-  doRematerializations(F, Checker, IsMaterializable);
+  doRematerializations(F, Checker);
 
   const DominatorTree DT(F);
   if (Shape.ABI != coro::ABI::Async && Shape.ABI != coro::ABI::Retcon &&

@@ -2234,17 +2234,12 @@ static std::unique_ptr<coro::BaseABI> CreateNewABI(Function &F,
 
   switch (S.ABI) {
   case coro::ABI::Switch:
-    return std::make_unique<coro::SwitchABI>(F, S,
-                                             coro::isTriviallyMaterializable);
+    return std::make_unique<coro::SwitchABI>(F, S);
   case coro::ABI::Async:
-    return std::make_unique<coro::AsyncABI>(F, S,
-                                            coro::isTriviallyMaterializable);
+    return std::make_unique<coro::AsyncABI>(F, S);
   case coro::ABI::Retcon:
-    return std::make_unique<coro::AnyRetconABI>(
-        F, S, coro::isTriviallyMaterializable);
   case coro::ABI::RetconOnce:
-    return std::make_unique<coro::AnyRetconABI>(
-        F, S, coro::isTriviallyMaterializable);
+    return std::make_unique<coro::AnyRetconABI>(F, S);
   }
   llvm_unreachable("Unknown ABI");
 }

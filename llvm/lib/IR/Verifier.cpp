@@ -129,7 +129,6 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <queue>
 #include <string>
 #include <utility>
 
@@ -1009,12 +1008,12 @@ void Verifier::visitMDNode(const MDNode &BaseMD,
   if (!MDNodes.insert(&BaseMD).second)
     return;
 
-  std::queue<const MDNode *> Worklist;
-  Worklist.push(&BaseMD);
+  // Breadth-first: the vector keeps every visited node and Next walks it.
+  SmallVector<const MDNode *, 16> Worklist;
+  Worklist.push_back(&BaseMD);
 
-  while (!Worklist.empty()) {
-    const MDNode *CurrentMD = Worklist.front();
-    Worklist.pop();
+  for (size_t Next = 0; Next != Worklist.size(); ++Next) {
+    const MDNode *CurrentMD = Worklist[Next];
     Check(&CurrentMD->getContext() == &Context,
           "MDNode context does not match Module context!", CurrentMD);
 
@@ -1044,7 +1043,7 @@ void Verifier::visitMDNode(const MDNode &BaseMD,
               Op);
       if (auto *N = dyn_cast<MDNode>(Op)) {
         if (MDNodes.insert(N).second)
-          Worklist.push(N);
+          Worklist.push_back(N);
         continue;
       }
       if (auto *V = dyn_cast<ValueAsMetadata>(Op)) {

@@ -23,9 +23,9 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Transforms/Utils/Local.h"
-#include <list>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
@@ -175,11 +175,20 @@ bool inferAlignment(Function &F, AssumptionCache &AC, DominatorTree &DT) {
     return LoadStoreAlign;
   };
 
-  // AlignmentScope is unmovable.
-  std::list<AlignmentScope> Stack;
-  Stack.emplace_back(DT.getRootNode(), BestBasePointerAligns);
-  while (!Stack.empty()) {
-    AlignmentScope &Top = Stack.back();
+  // AlignmentScope is unmovable, so each depth of the walk gets one slot from
+  // ScopeAlloc, reused by every later scope at that depth. Scopes are destroyed
+  // in LIFO order, as the scoped hash table requires.
+  BumpPtrAllocator ScopeAlloc;
+  SmallVector<AlignmentScope *, 16> Slots;
+  unsigned Depth = 0;
+  auto PushScope = [&](DomTreeNode *N) {
+    if (Depth == Slots.size())
+      Slots.push_back(ScopeAlloc.Allocate<AlignmentScope>());
+    new (Slots[Depth++]) AlignmentScope(N, BestBasePointerAligns);
+  };
+  PushScope(DT.getRootNode());
+  while (Depth) {
+    AlignmentScope &Top = *Slots[Depth - 1];
     if (Top.BB) {
       for (Instruction &I : *Top.BB) {
         Changed |= tryToImproveAlign(
@@ -191,10 +200,12 @@ bool inferAlignment(Function &F, AssumptionCache &AC, DominatorTree &DT) {
       Top.BB = nullptr;
     }
 
-    if (Top.Iter != Top.End)
-      Stack.emplace_back(*Top.Iter++, BestBasePointerAligns);
-    else
-      Stack.pop_back();
+    if (Top.Iter != Top.End) {
+      PushScope(*Top.Iter++);
+    } else {
+      Top.~AlignmentScope();
+      --Depth;
+    }
   }
 
   return Changed;

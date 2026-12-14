@@ -38,23 +38,21 @@ LPPassManager::LPPassManager() : FunctionPass(ID) {
 void LPPassManager::addLoop(Loop &L) {
   if (L.isOutermost()) {
     // This is the top level loop.
-    LQ.push_front(&L);
+    LQ.insert(LQ.begin(), &L);
     return;
   }
 
   // Insert L into the loop queue after the parent loop.
   for (auto I = LQ.begin(), E = LQ.end(); I != E; ++I) {
     if (*I == L.getParentLoop()) {
-      // deque does not support insert after.
-      ++I;
-      LQ.insert(I, 1, &L);
+      LQ.insert(std::next(I), &L);
       return;
     }
   }
 }
 
 // Recurse through all subloops and all loops  into LQ.
-static void addLoopIntoQueue(Loop *L, std::deque<Loop *> &LQ) {
+static void addLoopIntoQueue(Loop *L, SmallVectorImpl<Loop *> &LQ) {
   LQ.push_back(L);
   for (Loop *I : reverse(*L))
     addLoopIntoQueue(I, LQ);
