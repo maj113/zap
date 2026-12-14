@@ -70,13 +70,6 @@ bool ExternalASTSource::layoutRecordType(
 
 Decl *ExternalASTSource::GetExternalDecl(GlobalDeclID ID) { return nullptr; }
 
-Selector ExternalASTSource::GetExternalSelector(uint32_t ID) {
-  return Selector();
-}
-
-uint32_t ExternalASTSource::GetNumExternalSelectors() {
-   return 0;
-}
 
 Stmt *ExternalASTSource::GetExternalDeclStmt(uint64_t Offset) {
   return nullptr;

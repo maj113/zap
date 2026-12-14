@@ -51,23 +51,6 @@ void MultiplexExternalSemaSource::CompleteRedeclChain(const Decl *D) {
     Sources[i]->CompleteRedeclChain(D);
 }
 
-Selector MultiplexExternalSemaSource::GetExternalSelector(uint32_t ID) {
-  Selector Sel;
-  for(size_t i = 0; i < Sources.size(); ++i) {
-    Sel = Sources[i]->GetExternalSelector(ID);
-    if (!Sel.isNull())
-      return Sel;
-  }
-  return Sel;
-}
-
-uint32_t MultiplexExternalSemaSource::GetNumExternalSelectors() {
-  uint32_t total = 0;
-  for(size_t i = 0; i < Sources.size(); ++i)
-    total += Sources[i]->GetNumExternalSelectors();
-  return total;
-}
-
 Stmt *MultiplexExternalSemaSource::GetExternalDeclStmt(uint64_t Offset) {
   for(size_t i = 0; i < Sources.size(); ++i)
     if (Stmt *Result = Sources[i]->GetExternalDeclStmt(Offset))

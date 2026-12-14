@@ -1291,17 +1291,6 @@ void MicrosoftCXXNameMangler::mangleUnqualifiedName(GlobalDecl GD,
       break;
     }
 
-    case DeclarationName::ObjCZeroArgSelector:
-    case DeclarationName::ObjCOneArgSelector:
-    case DeclarationName::ObjCMultiArgSelector: {
-      // This is reachable only when constructing an outlined SEH finally
-      // block.  Nothing depends on this mangling and it's used only with
-      // functinos with internal linkage.
-      llvm::SmallString<64> Name;
-      mangleSourceName(Name.str());
-      break;
-    }
-
     case DeclarationName::CXXConstructorName:
       if (isStructorDecl(ND)) {
         if (StructorType == Ctor_CopyingClosure) {

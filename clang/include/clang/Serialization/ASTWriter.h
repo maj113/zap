@@ -302,20 +302,6 @@ private:
   /// table.
   std::vector<uint32_t> IdentifierOffsets;
 
-  /// The first ID number we can use for our own selectors.
-  serialization::SelectorID FirstSelectorID =
-      serialization::NUM_PREDEF_SELECTOR_IDS;
-
-  /// The selector ID that will be assigned to the next new selector.
-  serialization::SelectorID NextSelectorID = FirstSelectorID;
-
-  /// Map that provides the ID numbers of each Selector.
-  llvm::MapVector<Selector, serialization::SelectorID> SelectorIDs;
-
-  /// Offset of each selector within the method pool/selector
-  /// table, indexed by the Selector ID (-1).
-  std::vector<uint32_t> SelectorOffsets;
-
   /// An update to a Decl.
   class DeclUpdate {
     serialization::DeclUpdateKind Kind;
@@ -461,7 +447,6 @@ private:
   void WriteTypeDeclOffsets();
   void WriteFileDeclIDsMap();
   void WriteComments(ASTContext &Context);
-  void WriteSelectors(Sema &SemaRef);
   void WriteIdentifierTable(Preprocessor &PP, IdentifierResolver *IdResolver);
   void WriteDeclAndTypes(ASTContext &Context);
   void PrepareWritingSpecialDecls(Sema &SemaRef);
@@ -584,9 +569,6 @@ public:
   /// Emit a reference to an identifier.
   void AddIdentifierRef(const IdentifierInfo *II, RecordDataImpl &Record);
 
-  /// Get the unique number used to refer to the given selector.
-  serialization::SelectorID getSelectorRef(Selector Sel);
-
   /// Get the unique number used to refer to the given identifier.
   serialization::IdentifierID getIdentifierRef(const IdentifierInfo *II);
 
@@ -674,10 +656,6 @@ public:
   /// within the identifier table.
   void SetIdentifierOffset(const IdentifierInfo *II, uint32_t Offset);
 
-  /// Note that the selector Sel occurs at the given offset
-  /// within the method pool/selector table.
-  void SetSelectorOffset(Selector Sel, uint32_t Offset);
-
   /// Record an ID for the given switch-case statement.
   unsigned RecordSwitchCaseID(SwitchCase *S);
 
@@ -749,7 +727,6 @@ private:
   void MacroRead(serialization::MacroID ID, MacroInfo *MI) override;
   void TypeRead(serialization::TypeIdx Idx, QualType T) override;
   void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override;
-  void SelectorRead(serialization::SelectorID ID, Selector Sel) override;
 
   // ASTMutationListener implementation.
   void CompletedTagDefinition(const TagDecl *D) override;

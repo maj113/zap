@@ -657,20 +657,6 @@ private:
   /// been loaded.
   std::vector<MacroInfo *> MacrosLoaded;
 
-  /// A vector containing selectors that have already been loaded.
-  ///
-  /// This vector is indexed by the Selector ID (-1). NULL selector
-  /// entries indicate that the particular selector ID has not yet
-  /// been loaded.
-  SmallVector<Selector, 16> SelectorsLoaded;
-
-  using GlobalSelectorMapType =
-      ContinuousRangeMap<serialization::SelectorID, ModuleFile *, 4>;
-
-  /// Mapping from global selector IDs to the module in which the
-  /// global selector ID to produce a local ID.
-  GlobalSelectorMapType GlobalSelectorMap;
-
   struct PendingMacroInfo {
     ModuleFile *M;
     /// Offset relative to ModuleFile::MacroOffsetsBase.
@@ -904,23 +890,6 @@ private:
 
   /// The number of lookups into identifier tables that succeed.
   unsigned NumIdentifierLookupHits = 0;
-
-  /// The number of selectors that have been read.
-  unsigned NumSelectorsRead = 0;
-
-  /// The number of method pool entries that have been read.
-  unsigned NumMethodPoolEntriesRead = 0;
-
-  /// The number of times we have looked up a selector in the method
-  /// pool within a specific module.
-  unsigned NumMethodPoolTableLookups = 0;
-
-  /// The number of times we have looked up a selector in the method
-  /// pool within a specific module and found something.
-  unsigned NumMethodPoolTableHits = 0;
-
-  /// The total number of method pool entries in the selector table.
-  unsigned TotalNumMethodPoolEntries = 0;
 
   /// Number of lexical decl contexts read/total.
   unsigned NumLexicalDeclContextsRead = 0, TotalLexicalDeclContexts = 0;
@@ -1584,11 +1553,6 @@ public:
     return static_cast<unsigned>(DeclsLoaded.size());
   }
 
-  /// Returns the number of selectors found in the chain.
-  unsigned getTotalNumSelectors() const {
-    return static_cast<unsigned>(SelectorsLoaded.size());
-  }
-
   /// Resolve a type ID into a type, potentially building a new
   /// type.
   QualType GetType(serialization::TypeID ID);
@@ -1896,24 +1860,6 @@ public:
   ExtKind hasExternalDefinitions(const Decl *D) override;
 
   bool wasThisDeclarationADefinition(const FunctionDecl *FD) override;
-
-  /// Retrieve a selector from the given module with its local ID
-  /// number.
-  Selector getLocalSelector(ModuleFile &M, unsigned LocalID);
-
-  Selector DecodeSelector(serialization::SelectorID Idx);
-
-  Selector GetExternalSelector(serialization::SelectorID ID) override;
-  uint32_t GetNumExternalSelectors() override;
-
-  Selector ReadSelector(ModuleFile &M, const RecordData &Record, unsigned &Idx) {
-    return getLocalSelector(M, Record[Idx++]);
-  }
-
-  /// Retrieve the global selector ID that corresponds to this
-  /// the local selector ID in a given module.
-  serialization::SelectorID getGlobalSelectorID(ModuleFile &M,
-                                                unsigned LocalID) const;
 
   /// Read the contents of a CXXCtorInitializer array.
   CXXCtorInitializer **GetExternalCXXCtorInitializers(uint64_t Offset) override;

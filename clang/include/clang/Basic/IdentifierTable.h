@@ -7,8 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 /// \file
-/// Defines the clang::IdentifierInfo, clang::IdentifierTable, and
-/// clang::Selector interfaces.
+/// Defines the clang::IdentifierInfo and clang::IdentifierTable interfaces.
 //
 //===----------------------------------------------------------------------===//
 
@@ -22,13 +21,10 @@
 #include "clang/Basic/TokenKinds.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/FoldingSet.h"
-#include "llvm/ADT/PointerIntPair.h"
-#include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Allocator.h"
-#include "llvm/Support/PointerLikeTypeTraits.h"
 #include "llvm/Support/type_traits.h"
 #include <cassert>
 #include <cstddef>
@@ -43,7 +39,6 @@ class DeclarationName;
 class DeclarationNameTable;
 class IdentifierInfo;
 class LangOptions;
-class MultiKeywordSelector;
 class SourceLocation;
 
 /// How a keyword is treated in the selected standard. This enum is ordered
@@ -755,78 +750,6 @@ public:
                                      const LangOptions &LangOpts);
 };
 
-/// A family of Objective-C methods.
-///
-/// These families have no inherent meaning in the language, but are
-/// nonetheless central enough in the existing implementations to
-/// merit direct AST support.  While, in theory, arbitrary methods can
-/// be considered to form families, we focus here on the methods
-/// involving allocation and retain-count management, as these are the
-/// most "core" and the most likely to be useful to diverse clients
-/// without extra information.
-///
-/// Both selectors and actual method declarations may be classified
-/// into families.  Method families may impose additional restrictions
-/// beyond their selector name; for example, a method called '_init'
-/// that returns void is not considered to be in the 'init' family
-/// (but would be if it returned 'id').  It is also possible to
-/// explicitly change or remove a method's family.  Therefore the
-/// method's family should be considered the single source of truth.
-enum ObjCMethodFamily {
-  /// No particular method family.
-  OMF_None,
-
-  // Selectors in these families may have arbitrary arity, may be
-  // written with arbitrary leading underscores, and may have
-  // additional CamelCase "words" in their first selector chunk
-  // following the family name.
-  OMF_alloc,
-  OMF_copy,
-  OMF_init,
-  OMF_mutableCopy,
-  OMF_new,
-
-  // These families are singletons consisting only of the nullary
-  // selector with the given name.
-  OMF_autorelease,
-  OMF_dealloc,
-  OMF_finalize,
-  OMF_release,
-  OMF_retain,
-  OMF_retainCount,
-  OMF_self,
-  OMF_initialize,
-
-  // performSelector families
-  OMF_performSelector
-};
-
-/// Enough bits to store any enumerator in ObjCMethodFamily or
-/// InvalidObjCMethodFamily.
-enum { ObjCMethodFamilyBitWidth = 4 };
-
-/// An invalid value of ObjCMethodFamily.
-enum { InvalidObjCMethodFamily = (1 << ObjCMethodFamilyBitWidth) - 1 };
-
-/// A family of Objective-C methods.
-///
-/// These are family of methods whose result type is initially 'id', but
-/// but are candidate for the result type to be changed to 'instancetype'.
-enum ObjCInstanceTypeFamily {
-  OIT_None,
-  OIT_Array,
-  OIT_Dictionary,
-  OIT_Singleton,
-  OIT_Init,
-  OIT_ReturnsSelf
-};
-
-enum ObjCStringFormatFamily {
-  SFF_None,
-  SFF_NSString,
-  SFF_CFString
-};
-
 namespace detail {
 
 /// DeclarationNameExtra is used as a base of various uncommon special names.
@@ -842,275 +765,28 @@ class alignas(IdentifierInfoAlignment) DeclarationNameExtra {
   friend class clang::DeclarationNameTable;
 
 protected:
-  /// The kind of "extra" information stored in the DeclarationName. See
-  /// @c ExtraKindOrNumArgs for an explanation of how these enumerator values
-  /// are used. Note that DeclarationName depends on the numerical values
+  /// The kind of "extra" information stored in the DeclarationName.
+  /// Note that DeclarationName depends on the numerical values
   /// of the enumerators in this enum. See DeclarationName::StoredNameKind
   /// for more info.
   enum ExtraKind {
     CXXDeductionGuideName,
     CXXLiteralOperatorName,
-    CXXUsingDirective,
-    ObjCMultiArgSelector
+    CXXUsingDirective
   };
 
-  /// ExtraKindOrNumArgs has one of the following meaning:
-  ///  * The kind of an uncommon C++ special name. This DeclarationNameExtra
-  ///    is in this case in fact either a CXXDeductionGuideNameExtra or
-  ///    a CXXLiteralOperatorIdName.
-  ///
-  ///  * It may be also name common to C++ using-directives (CXXUsingDirective),
-  ///
-  ///  * Otherwise it is ObjCMultiArgSelector+NumArgs, where NumArgs is
-  ///    the number of arguments in the Objective-C selector, in which
-  ///    case the DeclarationNameExtra is also a MultiKeywordSelector.
-  unsigned ExtraKindOrNumArgs;
+  /// The kind of an uncommon C++ special name. This DeclarationNameExtra is
+  /// either a CXXDeductionGuideNameExtra, a CXXLiteralOperatorIdName, or the
+  /// name common to C++ using-directives (CXXUsingDirective).
+  ExtraKind Kind;
 
-  DeclarationNameExtra(ExtraKind Kind) : ExtraKindOrNumArgs(Kind) {}
-  DeclarationNameExtra(unsigned NumArgs)
-      : ExtraKindOrNumArgs(ObjCMultiArgSelector + NumArgs) {}
+  DeclarationNameExtra(ExtraKind Kind) : Kind(Kind) {}
 
   /// Return the corresponding ExtraKind.
-  ExtraKind getKind() const {
-    return static_cast<ExtraKind>(ExtraKindOrNumArgs >
-                                          (unsigned)ObjCMultiArgSelector
-                                      ? (unsigned)ObjCMultiArgSelector
-                                      : ExtraKindOrNumArgs);
-  }
-
-  /// Return the number of arguments in an ObjC selector. Only valid when this
-  /// is indeed an ObjCMultiArgSelector.
-  unsigned getNumArgs() const {
-    assert(ExtraKindOrNumArgs >= (unsigned)ObjCMultiArgSelector &&
-           "getNumArgs called but this is not an ObjC selector!");
-    return ExtraKindOrNumArgs - (unsigned)ObjCMultiArgSelector;
-  }
+  ExtraKind getKind() const { return Kind; }
 };
 
 } // namespace detail
-
-/// One of these variable length records is kept for each
-/// selector containing more than one keyword. We use UniquingSet
-/// to unique aggregate names (keyword selectors in ObjC parlance). Access to
-/// this class is provided strictly through Selector.
-class alignas(IdentifierInfoAlignment) MultiKeywordSelector
-    : public detail::DeclarationNameExtra,
-      public llvm::FoldingSetNode {
-  MultiKeywordSelector(unsigned nKeys) : DeclarationNameExtra(nKeys) {}
-
-public:
-  // Constructor for keyword selectors.
-  MultiKeywordSelector(unsigned nKeys, const IdentifierInfo **IIV)
-      : DeclarationNameExtra(nKeys) {
-    assert((nKeys > 1) && "not a multi-keyword selector");
-
-    // Fill in the trailing keyword array.
-    const IdentifierInfo **KeyInfo =
-        reinterpret_cast<const IdentifierInfo **>(this + 1);
-    for (unsigned i = 0; i != nKeys; ++i)
-      KeyInfo[i] = IIV[i];
-  }
-
-  // getName - Derive the full selector name and return it.
-  std::string getName() const;
-
-  using DeclarationNameExtra::getNumArgs;
-
-  using keyword_iterator = const IdentifierInfo *const *;
-
-  keyword_iterator keyword_begin() const {
-    return reinterpret_cast<keyword_iterator>(this + 1);
-  }
-
-  keyword_iterator keyword_end() const {
-    return keyword_begin() + getNumArgs();
-  }
-
-  const IdentifierInfo *getIdentifierInfoForSlot(unsigned i) const {
-    assert(i < getNumArgs() && "getIdentifierInfoForSlot(): illegal index");
-    return keyword_begin()[i];
-  }
-
-  ArrayRef<const IdentifierInfo *> getKey() const {
-    return {keyword_begin(), getNumArgs()};
-  }
-};
-
-/// Smart pointer class that efficiently represents Objective-C method
-/// names.
-///
-/// This class will either point to an IdentifierInfo or a
-/// MultiKeywordSelector (which is private). This enables us to optimize
-/// selectors that take no arguments and selectors that take 1 argument, which
-/// accounts for 78% of all selectors in Cocoa.h.
-class Selector {
-  friend class Diagnostic;
-  friend class SelectorTable; // only the SelectorTable can create these
-  friend class DeclarationName; // and the AST's DeclarationName.
-
-  enum IdentifierInfoFlag {
-    // Empty selector = 0. Note that these enumeration values must
-    // correspond to the enumeration values of DeclarationName::StoredNameKind
-    ZeroArg = 0x01,
-    OneArg = 0x02,
-    // IMPORTANT NOTE: see comments in InfoPtr (below) about this enumerator
-    // value.
-    MultiArg = 0x07,
-  };
-
-  /// IMPORTANT NOTE: the order of the types in this PointerUnion are
-  /// important! The DeclarationName class has bidirectional conversion
-  /// to/from Selector through an opaque pointer (void *) which corresponds
-  /// to this PointerIntPair. The discriminator bit from the PointerUnion
-  /// corresponds to the high bit in the MultiArg enumerator. So while this
-  /// PointerIntPair only has two bits for the integer (and we mask off the
-  /// high bit in `MultiArg` when it is used), that discrimator bit is
-  /// still necessary for the opaque conversion. The discriminator bit
-  /// from the PointerUnion and the two integer bits from the
-  /// PointerIntPair are also exposed via the DeclarationName::StoredNameKind
-  /// enumeration; see the comments in DeclarationName.h for more details.
-  /// Do not reorder or add any arguments to this template
-  /// without thoroughly understanding how tightly coupled these classes are.
-  llvm::PointerIntPair<
-      llvm::PointerUnion<const IdentifierInfo *, MultiKeywordSelector *>, 2>
-      InfoPtr;
-
-  Selector(const IdentifierInfo *II, unsigned nArgs) {
-    assert(nArgs < 2 && "nArgs not equal to 0/1");
-    InfoPtr.setPointerAndInt(II, nArgs + 1);
-  }
-
-  Selector(MultiKeywordSelector *SI) {
-    // IMPORTANT NOTE: we mask off the upper bit of this value because we only
-    // reserve two bits for the integer in the PointerIntPair. See the comments
-    // in `InfoPtr` for more details.
-    InfoPtr.setPointerAndInt(SI, MultiArg & 0b11);
-  }
-
-  const IdentifierInfo *getAsIdentifierInfo() const {
-    return dyn_cast_if_present<const IdentifierInfo *>(InfoPtr.getPointer());
-  }
-
-  MultiKeywordSelector *getMultiKeywordSelector() const {
-    return cast<MultiKeywordSelector *>(InfoPtr.getPointer());
-  }
-
-  unsigned getIdentifierInfoFlag() const {
-    unsigned new_flags = InfoPtr.getInt();
-    // IMPORTANT NOTE: We have to reconstitute this data rather than use the
-    // value directly from the PointerIntPair. See the comments in `InfoPtr`
-    // for more details.
-    if (isa<MultiKeywordSelector *>(InfoPtr.getPointer()))
-      new_flags |= MultiArg;
-    return new_flags;
-  }
-
-  static ObjCMethodFamily getMethodFamilyImpl(Selector sel);
-
-  static ObjCStringFormatFamily getStringFormatFamilyImpl(Selector sel);
-
-public:
-  /// The default ctor should only be used when creating data structures that
-  ///  will contain selectors.
-  Selector() = default;
-  explicit Selector(uintptr_t V) {
-    InfoPtr.setFromOpaqueValue(reinterpret_cast<void *>(V));
-  }
-
-  /// operator==/!= - Indicate whether the specified selectors are identical.
-  bool operator==(Selector RHS) const {
-    return InfoPtr.getOpaqueValue() == RHS.InfoPtr.getOpaqueValue();
-  }
-  bool operator!=(Selector RHS) const {
-    return InfoPtr.getOpaqueValue() != RHS.InfoPtr.getOpaqueValue();
-  }
-
-  void *getAsOpaquePtr() const { return InfoPtr.getOpaqueValue(); }
-
-  /// Determine whether this is the empty selector.
-  bool isNull() const { return InfoPtr.getOpaqueValue() == nullptr; }
-
-  // Predicates to identify the selector type.
-  bool isKeywordSelector() const { return InfoPtr.getInt() != ZeroArg; }
-
-  bool isUnarySelector() const { return InfoPtr.getInt() == ZeroArg; }
-
-  /// If this selector is the specific keyword selector described by Names.
-  bool isKeywordSelector(ArrayRef<StringRef> Names) const;
-
-  unsigned getNumArgs() const;
-
-  /// Retrieve the identifier at a given position in the selector.
-  ///
-  /// Note that the identifier pointer returned may be NULL. Clients that only
-  /// care about the text of the identifier string, and not the specific,
-  /// uniqued identifier pointer, should use \c getNameForSlot(), which returns
-  /// an empty string when the identifier pointer would be NULL.
-  ///
-  /// \param argIndex The index for which we want to retrieve the identifier.
-  /// This index shall be less than \c getNumArgs() unless this is a keyword
-  /// selector, in which case 0 is the only permissible value.
-  ///
-  /// \returns the uniqued identifier for this slot, or NULL if this slot has
-  /// no corresponding identifier.
-  const IdentifierInfo *getIdentifierInfoForSlot(unsigned argIndex) const;
-
-  /// Retrieve the name at a given position in the selector.
-  ///
-  /// \param argIndex The index for which we want to retrieve the name.
-  /// This index shall be less than \c getNumArgs() unless this is a keyword
-  /// selector, in which case 0 is the only permissible value.
-  ///
-  /// \returns the name for this slot, which may be the empty string if no
-  /// name was supplied.
-  StringRef getNameForSlot(unsigned argIndex) const;
-
-  /// Derive the full selector name (e.g. "foo:bar:") and return
-  /// it as an std::string.
-  std::string getAsString() const;
-
-  /// Prints the full selector name (e.g. "foo:bar:").
-  void print(llvm::raw_ostream &OS) const;
-
-  /// Derive the conventional family of this method.
-  ObjCMethodFamily getMethodFamily() const {
-    return getMethodFamilyImpl(*this);
-  }
-
-  ObjCStringFormatFamily getStringFormatFamily() const {
-    return getStringFormatFamilyImpl(*this);
-  }
-};
-
-/// This table allows us to fully hide how we implement
-/// multi-keyword caching.
-class SelectorTable {
-  // Actually a SelectorTableImpl
-  void *Impl;
-
-public:
-  SelectorTable();
-  SelectorTable(const SelectorTable &) = delete;
-  SelectorTable &operator=(const SelectorTable &) = delete;
-  ~SelectorTable();
-
-  /// Can create any sort of selector.
-  ///
-  /// \p NumArgs indicates whether this is a no argument selector "foo", a
-  /// single argument selector "foo:" or multi-argument "foo:bar:".
-  Selector getSelector(unsigned NumArgs, const IdentifierInfo **IIV);
-
-  Selector getUnarySelector(const IdentifierInfo *ID) {
-    return Selector(ID, 1);
-  }
-
-  Selector getNullarySelector(const IdentifierInfo *ID) {
-    return Selector(ID, 0);
-  }
-
-  /// Return the property name for the given setter selector.
-  static std::string getPropertyNameFromSetterSelector(Selector Sel);
-};
 
 /// A simple pair of identifier info and location.
 class IdentifierLoc {
@@ -1135,33 +811,5 @@ public:
   }
 };
 }  // namespace clang
-
-namespace llvm {
-
-/// Define DenseMapInfo so that Selectors can be used as keys in DenseMap and
-/// DenseSets.
-template <>
-struct DenseMapInfo<clang::Selector> {
-  static unsigned getHashValue(clang::Selector S);
-
-  static bool isEqual(clang::Selector LHS, clang::Selector RHS) {
-    return LHS == RHS;
-  }
-};
-
-template<>
-struct PointerLikeTypeTraits<clang::Selector> {
-  static const void *getAsVoidPointer(clang::Selector P) {
-    return P.getAsOpaquePtr();
-  }
-
-  static clang::Selector getFromVoidPointer(const void *P) {
-    return clang::Selector(reinterpret_cast<uintptr_t>(P));
-  }
-
-  static constexpr int NumLowBitsAvailable = 0;
-};
-
-} // namespace llvm
 
 #endif // LLVM_CLANG_BASIC_IDENTIFIERTABLE_H

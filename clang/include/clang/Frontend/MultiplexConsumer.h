@@ -37,7 +37,6 @@ public:
   void TypeRead(serialization::TypeIdx Idx, QualType T) override;
   void DeclRead(GlobalDeclID ID, const Decl *D) override;
   void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override;
-  void SelectorRead(serialization::SelectorID iD, Selector Sel) override;
 
 private:
   std::vector<ASTDeserializationListener *> Listeners;

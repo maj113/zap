@@ -599,8 +599,8 @@ static bool isAddrSpaceMapManglingEnabled(const TargetInfo &TI,
 }
 
 ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
-                       IdentifierTable &idents, SelectorTable &sels,
-                       Builtin::Context &builtins, TranslationUnitKind TUKind)
+                       IdentifierTable &idents, Builtin::Context &builtins,
+                       TranslationUnitKind TUKind)
     : ConstantArrayTypes(this_(), ConstantArrayTypesLog2InitSize),
       DependentSizedArrayTypes(this_()), DependentSizedExtVectorTypes(this_()),
       DependentAddressSpaceTypes(this_()), DependentVectorTypes(this_()),
@@ -614,7 +614,7 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
       CanonTemplateTemplateParms(this_()), SourceMgr(SM), LangOpts(LOpts),
       ProfList(new ProfileList(LangOpts.ProfileListFiles, SM)),
       PrintingPolicy(LOpts),
-      Idents(idents), Selectors(sels), BuiltinInfo(builtins), TUKind(TUKind),
+      Idents(idents), BuiltinInfo(builtins), TUKind(TUKind),
       DeclarationNames(*this), Comments(SM),
       CommentCommandTraits(BumpAlloc, LOpts.CommentOpts),
       CompCategories(this_()), LastSDM(nullptr, 0) {

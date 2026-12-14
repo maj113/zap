@@ -807,27 +807,6 @@ LocalDeclID LocalDeclID::get(ASTReader &Reader, ModuleFile &MF,
   return LocalDeclID::get(Reader, MF, Value);
 }
 
-Selector ASTSelectorLookupTrait::ReadKey(const unsigned char *d, unsigned) {
-  using namespace llvm::support;
-
-  SelectorTable &SelTable = Reader.getContext().Selectors;
-  unsigned N = endian::readNext<uint16_t, llvm::endianness::little>(d);
-  const IdentifierInfo *FirstII = Reader.getLocalIdentifier(
-      F, endian::readNext<IdentifierID, llvm::endianness::little>(d));
-  if (N == 0)
-    return SelTable.getNullarySelector(FirstII);
-  else if (N == 1)
-    return SelTable.getUnarySelector(FirstII);
-
-  SmallVector<const IdentifierInfo *, 16> Args;
-  Args.push_back(FirstII);
-  for (unsigned I = 1; I != N; ++I)
-    Args.push_back(Reader.getLocalIdentifier(
-        F, endian::readNext<IdentifierID, llvm::endianness::little>(d)));
-
-  return SelTable.getSelector(N, Args.data());
-}
-
 unsigned ASTIdentifierLookupTraitBase::ComputeHash(const internal_key_type& a) {
   return llvm::djbHash(a);
 }
@@ -972,11 +951,6 @@ DeclarationNameKey::DeclarationNameKey(DeclarationName Name)
   case DeclarationName::Identifier:
     Data = (uint64_t)Name.getAsIdentifierInfo();
     break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    Data = (uint64_t)Name.getObjCSelector().getAsOpaquePtr();
-    break;
   case DeclarationName::CXXOperatorName:
     Data = Name.getCXXOverloadedOperator();
     break;
@@ -1005,11 +979,6 @@ unsigned DeclarationNameKey::getHash() const {
   case DeclarationName::CXXLiteralOperatorName:
   case DeclarationName::CXXDeductionGuideName:
     ID.AddString(((IdentifierInfo*)Data)->getName());
-    break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    ID.AddInteger(serialization::ComputeHash(Selector(Data)));
     break;
   case DeclarationName::CXXOperatorName:
     ID.AddInteger((OverloadedOperatorKind)Data);
@@ -1050,14 +1019,6 @@ ASTDeclContextNameLookupTraitBase::ReadKeyBase(const unsigned char *&d) {
   case DeclarationName::CXXDeductionGuideName:
     Data = (uint64_t)Reader.getLocalIdentifier(
         F, endian::readNext<IdentifierID, llvm::endianness::little>(d));
-    break;
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    Data = (uint64_t)Reader
-               .getLocalSelector(
-                   F, endian::readNext<uint32_t, llvm::endianness::little>(d))
-               .getAsOpaquePtr();
     break;
   case DeclarationName::CXXOperatorName:
     Data = *d++; // OverloadedOperatorKind
@@ -3160,33 +3121,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       }
       break;
 
-    case SELECTOR_OFFSETS: {
-      F.SelectorOffsets = (const uint32_t *)Blob.data();
-      F.LocalNumSelectors = Record[0];
-      unsigned LocalBaseSelectorID = Record[1];
-      F.BaseSelectorID = getTotalNumSelectors();
-
-      if (F.LocalNumSelectors > 0) {
-        // Introduce the global -> local mapping for selectors within this
-        // module.
-        GlobalSelectorMap.insert(std::make_pair(getTotalNumSelectors()+1, &F));
-
-        // Introduce the local -> global mapping for selectors within this
-        // module.
-        F.SelectorRemap.insertOrReplace(
-          std::make_pair(LocalBaseSelectorID,
-                         F.BaseSelectorID - LocalBaseSelectorID));
-
-        SelectorsLoaded.resize(SelectorsLoaded.size() + F.LocalNumSelectors);
-      }
-      break;
-    }
-
-    case METHOD_POOL:
-      F.SelectorLookupTableData = (const unsigned char *)Blob.data();
-      TotalNumMethodPoolEntries += Record[1];
-      break;
-
     case PP_COUNTER_VALUE:
       if (!Record.empty() && Listener)
         Listener->ReadCounter(F, Record[0]);
@@ -3474,9 +3408,6 @@ void ASTReader::ReadModuleOffsetMap(ModuleFile &F) const {
   const unsigned char *DataEnd = Data + F.ModuleOffsetMap.size();
   F.ModuleOffsetMap = StringRef();
 
-  using RemapBuilder = ContinuousRangeMap<uint32_t, int, 2>::Builder;
-  RemapBuilder SelectorRemap(F.SelectorRemap);
-
   auto &ImportedModuleVector = F.TransitiveImports;
   assert(ImportedModuleVector.empty());
 
@@ -3498,19 +3429,6 @@ void ASTReader::ReadModuleOffsetMap(ModuleFile &F) const {
     }
 
     ImportedModuleVector.push_back(OM);
-
-    uint32_t SelectorIDOffset =
-        endian::readNext<uint32_t, llvm::endianness::little>(Data);
-
-    auto mapOffset = [&](uint32_t Offset, uint32_t BaseOffset,
-                         RemapBuilder &Remap) {
-      constexpr uint32_t None = std::numeric_limits<uint32_t>::max();
-      if (Offset != None)
-        Remap.insert(std::make_pair(Offset,
-                                    static_cast<int>(BaseOffset - Offset)));
-    };
-
-    mapOffset(SelectorIDOffset, OM->BaseSelectorID, SelectorRemap);
   }
 }
 
@@ -6239,8 +6157,6 @@ void ASTReader::PrintStats() {
       llvm::count(IdentifiersLoaded, (IdentifierInfo *)nullptr);
   unsigned NumMacrosLoaded =
       MacrosLoaded.size() - llvm::count(MacrosLoaded, (MacroInfo *)nullptr);
-  unsigned NumSelectorsLoaded =
-      SelectorsLoaded.size() - llvm::count(SelectorsLoaded, Selector());
 
   if (unsigned TotalNumSLocEntries = getTotalNumSLocs())
     llvm::errs() << llvm::format(
@@ -6267,11 +6183,6 @@ void ASTReader::PrintStats() {
         "  %u/%u macros read (%f%%)\n", NumMacrosLoaded,
         (unsigned)MacrosLoaded.size(),
         ((float)NumMacrosLoaded / MacrosLoaded.size() * 100));
-  if (!SelectorsLoaded.empty())
-    llvm::errs() << llvm::format(
-        "  %u/%u selectors read (%f%%)\n", NumSelectorsLoaded,
-        (unsigned)SelectorsLoaded.size(),
-        ((float)NumSelectorsLoaded / SelectorsLoaded.size() * 100));
   if (TotalNumStatements)
     llvm::errs() << llvm::format(
         "  %u/%u statements read (%f%%)\n", NumStatementsRead,
@@ -6291,16 +6202,6 @@ void ASTReader::PrintStats() {
         "  %u/%u visible declcontexts read (%f%%)\n",
         NumVisibleDeclContextsRead, TotalVisibleDeclContexts,
         ((float)NumVisibleDeclContextsRead / TotalVisibleDeclContexts * 100));
-  if (TotalNumMethodPoolEntries)
-    llvm::errs() << llvm::format(
-        "  %u/%u method pool entries read (%f%%)\n", NumMethodPoolEntriesRead,
-        TotalNumMethodPoolEntries,
-        ((float)NumMethodPoolEntriesRead / TotalNumMethodPoolEntries * 100));
-  if (NumMethodPoolTableLookups)
-    llvm::errs() << llvm::format(
-        "  %u/%u method pool table lookups succeeded (%f%%)\n",
-        NumMethodPoolTableHits, NumMethodPoolTableLookups,
-        ((float)NumMethodPoolTableHits / NumMethodPoolTableLookups * 100.0));
   if (NumIdentifierLookupHits)
     llvm::errs() << llvm::format(
         "  %u / %u identifier table lookups succeeded (%f%%)\n",
@@ -6333,7 +6234,6 @@ LLVM_DUMP_METHOD void ASTReader::dump() {
   llvm::errs() << "*** PCH/ModuleFile Remappings:\n";
   dumpModuleIDMap("Global bit offset map", GlobalBitOffsetsMap);
   dumpModuleIDMap("Global source location entry map", GlobalSLocEntryMap);
-  dumpModuleIDMap("Global selector map", GlobalSelectorMap);
 
   llvm::errs() << "\n*** PCH/Modules Loaded:";
   for (ModuleFile &M : ModuleMgr)
@@ -6983,60 +6883,6 @@ bool ASTReader::wasThisDeclarationADefinition(const FunctionDecl *FD) {
   return ThisDeclarationWasADefinitionSet.contains(FD);
 }
 
-Selector ASTReader::getLocalSelector(ModuleFile &M, unsigned LocalID) {
-  return DecodeSelector(getGlobalSelectorID(M, LocalID));
-}
-
-Selector ASTReader::DecodeSelector(serialization::SelectorID ID) {
-  if (ID == 0)
-    return Selector();
-
-  if (ID > SelectorsLoaded.size()) {
-    Error("selector ID out of range in AST file");
-    return Selector();
-  }
-
-  if (SelectorsLoaded[ID - 1].getAsOpaquePtr() == nullptr) {
-    // Load this selector from the selector table.
-    GlobalSelectorMapType::iterator I = GlobalSelectorMap.find(ID);
-    assert(I != GlobalSelectorMap.end() && "Corrupted global selector map");
-    ModuleFile &M = *I->second;
-    ASTSelectorLookupTrait Trait(*this, M);
-    unsigned Idx = ID - M.BaseSelectorID - NUM_PREDEF_SELECTOR_IDS;
-    SelectorsLoaded[ID - 1] =
-      Trait.ReadKey(M.SelectorLookupTableData + M.SelectorOffsets[Idx], 0);
-    if (DeserializationListener)
-      DeserializationListener->SelectorRead(ID, SelectorsLoaded[ID - 1]);
-  }
-
-  return SelectorsLoaded[ID - 1];
-}
-
-Selector ASTReader::GetExternalSelector(serialization::SelectorID ID) {
-  return DecodeSelector(ID);
-}
-
-uint32_t ASTReader::GetNumExternalSelectors() {
-  // ID 0 (the null selector) is considered an external selector.
-  return getTotalNumSelectors() + 1;
-}
-
-serialization::SelectorID
-ASTReader::getGlobalSelectorID(ModuleFile &M, unsigned LocalID) const {
-  if (LocalID < NUM_PREDEF_SELECTOR_IDS)
-    return LocalID;
-
-  if (!M.ModuleOffsetMap.empty())
-    ReadModuleOffsetMap(M);
-
-  ContinuousRangeMap<uint32_t, int, 2>::iterator I
-    = M.SelectorRemap.find(LocalID - NUM_PREDEF_SELECTOR_IDS);
-  assert(I != M.SelectorRemap.end()
-         && "Invalid index into selector index remap");
-
-  return LocalID + I->second;
-}
-
 DeclarationNameLoc
 ASTRecordReader::readDeclarationNameLoc(DeclarationName Name) {
   switch (Name.getNameKind()) {
@@ -7053,9 +6899,6 @@ ASTRecordReader::readDeclarationNameLoc(DeclarationName Name) {
         readSourceLocation());
 
   case DeclarationName::Identifier:
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
   case DeclarationName::CXXUsingDirective:
   case DeclarationName::CXXDeductionGuideName:
     break;

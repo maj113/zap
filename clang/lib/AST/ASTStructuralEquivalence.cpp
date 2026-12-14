@@ -145,10 +145,6 @@ static bool IsStructurallyEquivalent(StructuralEquivalenceContext &Context,
   case DeclarationName::CXXUsingDirective:
     return true; // FIXME When do we consider two using directives equal?
 
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    return true; // FIXME
   }
 
   llvm_unreachable("Unhandled kind of DeclarationName");

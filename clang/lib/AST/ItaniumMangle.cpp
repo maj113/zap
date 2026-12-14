@@ -1434,10 +1434,6 @@ void CXXNameMangler::mangleUnresolvedName(
       llvm_unreachable("Can't mangle a using directive name!");
     case DeclarationName::CXXDeductionGuideName:
       llvm_unreachable("Can't mangle a deduction guide name!");
-    case DeclarationName::ObjCMultiArgSelector:
-    case DeclarationName::ObjCOneArgSelector:
-    case DeclarationName::ObjCZeroArgSelector:
-      llvm_unreachable("Can't mangle Objective-C selector names here!");
   }
 
   // The <simple-id> and on <operator-name> productions end in an optional
@@ -1630,11 +1626,6 @@ void CXXNameMangler::mangleUnqualifiedName(
     Out << Str;
     break;
   }
-
-  case DeclarationName::ObjCZeroArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCMultiArgSelector:
-    llvm_unreachable("Can't mangle Objective-C selector names here!");
 
   case DeclarationName::CXXConstructorName:
     mangleConstructorName(cast<CXXConstructorDecl>(ND), AdditionalAbiTags);
@@ -2570,9 +2561,6 @@ void CXXNameMangler::mangleOperatorName(DeclarationName Name, unsigned Arity) {
   case DeclarationName::CXXDeductionGuideName:
   case DeclarationName::CXXUsingDirective:
   case DeclarationName::Identifier:
-  case DeclarationName::ObjCMultiArgSelector:
-  case DeclarationName::ObjCOneArgSelector:
-  case DeclarationName::ObjCZeroArgSelector:
     llvm_unreachable("Not an operator name");
 
   case DeclarationName::CXXConversionFunctionName:

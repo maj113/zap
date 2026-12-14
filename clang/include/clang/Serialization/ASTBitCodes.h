@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 47;
+const unsigned VERSION_MAJOR = 48;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -154,12 +154,6 @@ using LocalMacroID = uint64_t;
 
 /// The number of predefined macro IDs.
 const unsigned int NUM_PREDEF_MACRO_IDS = 1;
-
-/// An ID number that refers to an ObjC selector in an AST file.
-using SelectorID = uint32_t;
-
-/// The number of predefined selector IDs.
-const unsigned int NUM_PREDEF_SELECTOR_IDS = 1;
 
 /// An ID number that refers to a set of CXXBaseSpecifiers in an
 /// AST file.
@@ -438,12 +432,8 @@ enum ASTRecordTypes {
 
   // ID 10 used to be for a list of extern "C" declarations.
 
-  /// Record code for the table of offsets into the
-  /// Objective-C method pool.
-  SELECTOR_OFFSETS = 11,
-
-  /// Record code for the Objective-C method pool,
-  METHOD_POOL = 12,
+  // IDs 11 and 12 used to be for the Objective-C selector table and method
+  // pool.
 
   /// The value of the next __COUNTER__ to dispense.
   /// [PP_COUNTER_VALUE, Val]
@@ -468,8 +458,7 @@ enum ASTRecordTypes {
 
   // ID 20 used to be for a list of dynamic classes.
 
-  /// Record code for referenced selector pool.
-  REFERENCED_SELECTOR_POOL = 21,
+  // ID 21 used to be for the referenced selector pool.
 
   /// Record code for an update to the TU's lexically contained
   /// declarations.
@@ -1586,13 +1575,6 @@ public:
            Kind == DeclarationName::CXXLiteralOperatorName ||
            Kind == DeclarationName::CXXDeductionGuideName);
     return (IdentifierInfo *)Data;
-  }
-
-  Selector getSelector() const {
-    assert(Kind == DeclarationName::ObjCZeroArgSelector ||
-           Kind == DeclarationName::ObjCOneArgSelector ||
-           Kind == DeclarationName::ObjCMultiArgSelector);
-    return Selector(Data);
   }
 
   OverloadedOperatorKind getOperatorKind() const {

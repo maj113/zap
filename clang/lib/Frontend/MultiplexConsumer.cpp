@@ -63,12 +63,6 @@ void MultiplexASTDeserializationListener::PredefinedDeclBuilt(PredefinedDeclIDs 
     Listeners[i]->PredefinedDeclBuilt(ID, D);
 }
 
-void MultiplexASTDeserializationListener::SelectorRead(
-    serialization::SelectorID ID, Selector Sel) {
-  for (size_t i = 0, e = Listeners.size(); i != e; ++i)
-    Listeners[i]->SelectorRead(ID, Sel);
-}
-
 // This ASTMutationListener forwards its notifications to a set of
 // child listeners.
 class MultiplexASTMutationListener : public ASTMutationListener {

@@ -286,19 +286,6 @@ public:
 using ASTIdentifierLookupTable =
     llvm::OnDiskIterableChainedHashTable<ASTIdentifierLookupTrait>;
 
-/// Reads a selector from the selector table of an AST file (the keys of its
-/// method pool, which nothing looks up).
-class ASTSelectorLookupTrait {
-  ASTReader &Reader;
-  ModuleFile &F;
-
-public:
-  ASTSelectorLookupTrait(ASTReader &Reader, ModuleFile &F)
-      : Reader(Reader), F(F) {}
-
-  Selector ReadKey(const unsigned char *d, unsigned);
-};
-
 /// Trait class used to search the on-disk hash table containing all of
 /// the header search information.
 ///

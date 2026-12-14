@@ -717,7 +717,6 @@ private:
 
 public:
   IdentifierTable &Idents;
-  SelectorTable &Selectors;
   Builtin::Context &BuiltinInfo;
   const TranslationUnitKind TUKind;
   mutable DeclarationNameTable DeclarationNames;
@@ -1079,8 +1078,7 @@ public:
   llvm::DenseMap<const CXXMethodDecl *, CXXCastPath> LambdaCastPaths;
 
   ASTContext(LangOptions &LOpts, SourceManager &SM, IdentifierTable &idents,
-             SelectorTable &sels, Builtin::Context &builtins,
-             TranslationUnitKind TUKind);
+             Builtin::Context &builtins, TranslationUnitKind TUKind);
   ASTContext(const ASTContext &) = delete;
   ASTContext &operator=(const ASTContext &) = delete;
   ~ASTContext();
@@ -3110,18 +3108,6 @@ private:
 /// Insertion operator for diagnostics.
 const StreamingDiagnostic &operator<<(const StreamingDiagnostic &DB,
                                       const ASTContext::SectionInfo &Section);
-
-/// Utility function for constructing a nullary selector.
-inline Selector GetNullarySelector(StringRef name, ASTContext &Ctx) {
-  const IdentifierInfo *II = &Ctx.Idents.get(name);
-  return Ctx.Selectors.getSelector(0, &II);
-}
-
-/// Utility function for constructing an unary selector.
-inline Selector GetUnarySelector(StringRef name, ASTContext &Ctx) {
-  const IdentifierInfo *II = &Ctx.Idents.get(name);
-  return Ctx.Selectors.getSelector(1, &II);
-}
 
 } // namespace clang
 

@@ -48,7 +48,6 @@ class FieldDecl;
 class IdentifierInfo;
 class NamedDecl;
 class RecordDecl;
-class Selector;
 class Stmt;
 class TagDecl;
 class VarDecl;
@@ -103,20 +102,6 @@ public:
   ///
   /// The default implementation of this method is a no-op.
   virtual Decl *GetExternalDecl(GlobalDeclID ID);
-
-  /// Resolve a selector ID into a selector.
-  ///
-  /// This operation only needs to be implemented if the AST source
-  /// returns non-zero for GetNumKnownSelectors().
-  ///
-  /// The default implementation of this method is a no-op.
-  virtual Selector GetExternalSelector(uint32_t ID);
-
-  /// Returns the number of selectors known to the external AST
-  /// source.
-  ///
-  /// The default implementation of this method is a no-op.
-  virtual uint32_t GetNumExternalSelectors();
 
   /// Resolve the offset of a statement in the decl stream into
   /// a statement.
