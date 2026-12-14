@@ -446,20 +446,6 @@ LLVM_ABI void system_temp_directory(bool erasedOnReboot,
 /// @result True if a home directory is set, false otherwise.
 LLVM_ABI bool home_directory(SmallVectorImpl<char> &result);
 
-/// Get the directory where packages should read user-specific configurations.
-/// e.g. $XDG_CONFIG_HOME.
-///
-/// @param result Holds the resulting path name.
-/// @result True if the appropriate path was determined, it need not exist.
-LLVM_ABI bool user_config_directory(SmallVectorImpl<char> &result);
-
-/// Get the directory where installed packages should put their
-/// machine-local cache, e.g. $XDG_CACHE_HOME.
-///
-/// @param result Holds the resulting path name.
-/// @result True if the appropriate path was determined, it need not exist.
-LLVM_ABI bool cache_directory(SmallVectorImpl<char> &result);
-
 /// Has root name?
 ///
 /// root_name != ""

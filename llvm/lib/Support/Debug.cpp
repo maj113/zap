@@ -169,11 +169,6 @@ raw_ostream &llvm::dbgs() {
   return thestrm.strm;
 }
 
-void llvm::printDebugLog() {
-  if (EnableDebugBuffering && DebugFlag && BackendOpts.DebugBufferSize != 0)
-    printDebugLogImpl();
-}
-
 #else
 // Avoid "has no symbols" warning.
 namespace llvm {
@@ -182,8 +177,6 @@ namespace llvm {
     return errs();
   }
 }
-
-void llvm::printDebugLog() {}
 #endif
 
 /// EnableDebugBuffering - Turn on signal handler installation.
