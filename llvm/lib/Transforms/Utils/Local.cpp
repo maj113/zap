@@ -3164,15 +3164,6 @@ unsigned llvm::replaceDominatedUsesWithIf(
 }
 
 unsigned llvm::replaceDominatedUsesWithIf(
-    Value *From, Value *To, DominatorTree &DT, const BasicBlock *BB,
-    function_ref<bool(const Use &U, const Value *To)> ShouldReplace) {
-  auto DominatesAndShouldReplace = [&](const Use &U) {
-    return DT.dominates(BB, U) && ShouldReplace(U, To);
-  };
-  return ::replaceDominatedUsesWith(From, To, DominatesAndShouldReplace);
-}
-
-unsigned llvm::replaceDominatedUsesWithIf(
     Value *From, Value *To, DominatorTree &DT, const Instruction *I,
     function_ref<bool(const Use &U, const Value *To)> ShouldReplace) {
   auto DominatesAndShouldReplace = [&](const Use &U) {

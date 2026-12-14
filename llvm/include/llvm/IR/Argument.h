@@ -119,9 +119,6 @@ public:
   /// If this is a byref argument, return its type.
   LLVM_ABI Type *getParamByRefType() const;
 
-  /// If this is an inalloca argument, return its type.
-  LLVM_ABI Type *getParamInAllocaType() const;
-
   /// Return true if this argument has the nest attribute.
   LLVM_ABI bool hasNestAttr() const;
 

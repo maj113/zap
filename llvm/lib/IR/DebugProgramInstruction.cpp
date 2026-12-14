@@ -120,15 +120,6 @@ DbgVariableRecord *DbgVariableRecord::createDVRDeclare(Value *Address,
                                LocationType::Declare);
 }
 
-DbgVariableRecord *
-DbgVariableRecord::createDVRDeclare(Value *Address, DILocalVariable *DV,
-                                    DIExpression *Expr, const DILocation *DI,
-                                    DbgVariableRecord &InsertBefore) {
-  auto *NewDVRDeclare = createDVRDeclare(Address, DV, Expr, DI);
-  NewDVRDeclare->insertBefore(&InsertBefore);
-  return NewDVRDeclare;
-}
-
 DbgVariableRecord *DbgVariableRecord::createDVRAssign(
     Value *Val, DILocalVariable *Variable, DIExpression *Expression,
     DIAssignID *AssignID, Value *Address, DIExpression *AddressExpression,

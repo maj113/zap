@@ -36,11 +36,6 @@ const PassInfo *PassRegistry::getPassInfo(const void *TI) const {
   return PassInfoMap.lookup(TI);
 }
 
-const PassInfo *PassRegistry::getPassInfo(StringRef Arg) const {
-  sys::SmartScopedReader<true> Guard(Lock);
-  return PassInfoStringMap.lookup(Arg);
-}
-
 //===----------------------------------------------------------------------===//
 // Pass Registration mechanism
 //
@@ -51,7 +46,6 @@ void PassRegistry::registerPass(const PassInfo &PI, bool ShouldFree) {
       PassInfoMap.insert(std::make_pair(PI.getTypeInfo(), &PI)).second;
   assert(Inserted && "Pass registered multiple times!");
   (void)Inserted;
-  PassInfoStringMap[PI.getPassArgument()] = &PI;
 
   if (ShouldFree)
     ToFree.push_back(std::unique_ptr<const PassInfo>(&PI));

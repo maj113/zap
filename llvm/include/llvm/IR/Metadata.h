@@ -1792,9 +1792,6 @@ public:
   NamedMDNode(const NamedMDNode &) = delete;
   LLVM_ABI ~NamedMDNode();
 
-  /// Drop all references and remove the node from parent module.
-  LLVM_ABI void eraseFromParent();
-
   /// Remove all uses and clear node vector.
   void dropAllReferences() { clearOperands(); }
   /// Drop all references to this node's operands.

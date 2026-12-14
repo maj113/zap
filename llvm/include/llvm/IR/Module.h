@@ -46,7 +46,6 @@ class Error;
 class FunctionType;
 class GVMaterializer;
 class LLVMContext;
-class MemoryBuffer;
 class StructType;
 class VersionTuple;
 
@@ -220,9 +219,6 @@ private:
   SmallVector<GlobalAsmFragment, 0> GlobalScopeAsm;
   std::unique_ptr<ValueSymbolTable> ValSymTab; ///< Symbol table for values
   ComdatSymTabType ComdatSymTab;  ///< Symbol table for COMDATs
-  std::unique_ptr<MemoryBuffer>
-  OwnedMemoryBuffer;              ///< Memory buffer directly owned by this
-                                  ///< module, for legacy clients only.
   std::unique_ptr<GVMaterializer>
   Materializer;                   ///< Used to materialize GlobalValues
   std::string ModuleID;           ///< Human readable identifier for the module
@@ -521,9 +517,6 @@ public:
   /// found.
   NamedMDNode *getOrInsertNamedMetadata(StringRef Name);
 
-  /// Remove the given NamedMDNode from this module and delete it.
-  void eraseNamedMetadata(NamedMDNode *NMD);
-
 /// @}
 /// @name Comdat Accessors
 /// @{
@@ -564,12 +557,6 @@ public:
   void addModuleFlag(MDNode *Node);
   /// Like addModuleFlag but replaces the old module flag if it already exists.
   void setModuleFlag(ModFlagBehavior Behavior, StringRef Key, Metadata *Val);
-  void setModuleFlag(ModFlagBehavior Behavior, StringRef Key, Constant *Val);
-  void setModuleFlag(ModFlagBehavior Behavior, StringRef Key, uint64_t Val);
-  void setModuleFlag(ModFlagBehavior Behavior, StringRef Key, uint32_t Val);
-  inline void setModuleFlag(ModFlagBehavior Behavior, StringRef Key, int Val) {
-    setModuleFlag(Behavior, Key, static_cast<uint32_t>(Val));
-  }
 
   /// @}
   /// @name Materialization
@@ -702,8 +689,6 @@ public:
   void insertIFunc(GlobalIFunc *IFunc) { IFuncList.push_back(IFunc); }
   // Use ifuncs() to get the range of all IFuncs.
 
-  /// Remove \p MDNode from the list and delete it.
-  void eraseNamedMDNode(NamedMDNode *MDNode) { NamedMDList.erase(MDNode); }
   /// Insert \p MDNode at the end of the alias list and take ownership.
   void insertNamedMDNode(NamedMDNode *MDNode) {
     NamedMDList.push_back(MDNode);
@@ -1134,9 +1119,6 @@ public:
   /// An empty version is returned if no such metadata is attached.
   VersionTuple getSDKVersion() const;
   /// @}
-
-  /// Take ownership of the given memory buffer.
-  void setOwnedMemoryBuffer(std::unique_ptr<MemoryBuffer> MB);
 
   /// Get the target variant triple which is a string describing a variant of
   /// the target host platform. For example, Mac Catalyst can be a variant

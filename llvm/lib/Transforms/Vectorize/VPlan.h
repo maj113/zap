@@ -4333,8 +4333,6 @@ inline const VPRegionBlock *VPRecipeBase::getRegion() const {
 /// Hierarchical-CFG of VPBasicBlocks and VPRegionBlocks rooted at an Entry
 /// VPBasicBlock.
 class VPlan {
-  friend class VPlanPrinter;
-  friend class VPSlotTracker;
 
   /// VPBasicBlock corresponding to the original preheader. Used to place
   /// VPExpandSCEV recipes for expressions used during VPlan execution.

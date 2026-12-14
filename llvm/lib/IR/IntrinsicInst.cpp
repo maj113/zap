@@ -88,10 +88,6 @@ iterator_range<location_op_iterator> RawLocationWrapper::location_ops() const {
           location_op_iterator(static_cast<ValueAsMetadata *>(nullptr))};
 }
 
-Value *DbgVariableIntrinsic::getVariableLocationOp(unsigned OpIdx) const {
-  return getWrappedLocation().getVariableLocationOp(OpIdx);
-}
-
 Value *RawLocationWrapper::getVariableLocationOp(unsigned OpIdx) const {
   Metadata *MD = getRawLocation();
   assert(MD && "First operand of DbgVariableIntrinsic should be non-null.");

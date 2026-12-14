@@ -39,7 +39,6 @@ class VFSelectionContext;
 class VPBasicBlock;
 class VPRegionBlock;
 class VPlan;
-class VPSlotTracker;
 class Value;
 struct VectorizeOptions;
 
@@ -366,55 +365,6 @@ struct VPCostContext {
   /// scalarization rather than widened.
   static bool isFreeScalarIntrinsic(Intrinsic::ID ID);
 
-};
-
-/// This class can be used to assign names to VPValues. For VPValues without
-/// underlying value, assign consecutive numbers and use those as names (wrapped
-/// in vp<>). Otherwise, use the name from the underlying value (wrapped in
-/// ir<>), appending a .V version number if there are multiple uses of the same
-/// name. Allows querying names for VPValues for printing, similar to the
-/// ModuleSlotTracker for IR values.
-class VPSlotTracker {
-  /// Keep track of versioned names assigned to VPValues with underlying IR
-  /// values.
-  DenseMap<const VPValue *, std::string> VPValue2Name;
-  /// Keep track of the next number to use to version the base name.
-  StringMap<unsigned> BaseName2Version;
-
-  /// Number to assign to the next VPValue without underlying value.
-  unsigned NextSlot = 0;
-
-  /// Lazily created ModuleSlotTracker, used only when unnamed IR instructions
-  /// require slot tracking.
-  std::unique_ptr<ModuleSlotTracker> MST;
-
-  /// Cached metadata kind names from the Module's LLVMContext.
-  SmallVector<StringRef> MDNames;
-
-  /// Cached Function pointer for printing names and metadata.
-  const Function *F = nullptr;
-
-  void assignName(const VPValue *V);
-  LLVM_ABI_FOR_TEST void assignNames(const VPlan &Plan);
-  void assignNames(const VPBasicBlock *VPBB);
-  std::string getName(const Value *V);
-
-  /// Lazily create the ModuleSlotTracker.
-  ModuleSlotTracker &getOrCreateMST();
-
-public:
-  VPSlotTracker(const VPlan *Plan = nullptr) {
-    if (Plan) {
-      if (auto *ScalarHeader = Plan->getScalarHeader()) {
-        const BasicBlock *ScalarHeaderIRBB = ScalarHeader->getIRBasicBlock();
-        F = ScalarHeaderIRBB->getParent();
-      }
-      assignNames(*Plan);
-    }
-  }
-
-  /// Returns the module the plan operates on, if any.
-  const Module *getModule() const { return F ? F->getParent() : nullptr; }
 };
 
 /// Check if a constant \p CI can be safely treated as having been extended

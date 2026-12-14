@@ -1846,21 +1846,6 @@ MemoryAccess *MemorySSA::ClobberWalkerBase::getClobberingMemoryAccessBase(
   return Result;
 }
 
-MemoryAccess *
-DoNothingMemorySSAWalker::getClobberingMemoryAccess(MemoryAccess *MA,
-                                                    BatchAAResults &) {
-  if (auto *Use = dyn_cast<MemoryUseOrDef>(MA))
-    return Use->getDefiningAccess();
-  return MA;
-}
-
-MemoryAccess *DoNothingMemorySSAWalker::getClobberingMemoryAccess(
-    MemoryAccess *StartingAccess, const MemoryLocation &, BatchAAResults &) {
-  if (auto *Use = dyn_cast<MemoryUseOrDef>(StartingAccess))
-    return Use->getDefiningAccess();
-  return StartingAccess;
-}
-
 void MemoryPhi::deleteMe(DerivedUser *Self) {
   delete static_cast<MemoryPhi *>(Self);
 }

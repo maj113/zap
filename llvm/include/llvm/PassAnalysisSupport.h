@@ -121,12 +121,6 @@ public:
   }
   ///@}
 
-  /// Add the Pass with the specified argument string to the set of analyses
-  /// preserved by this pass. If no such Pass exists, do nothing. This can be
-  /// useful when a pass is trivially preserved, but may not be linked in. Be
-  /// careful about spelling!
-  LLVM_ABI AnalysisUsage &addPreserved(StringRef Arg);
-
   /// Set by analyses that do not transform their input at all
   void setPreservesAll() { PreservesAll = true; }
 

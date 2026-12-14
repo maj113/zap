@@ -101,7 +101,6 @@ Module &Module::operator=(Module &&Other) {
   NamedMDSymTab = std::move(Other.NamedMDSymTab);
   ComdatSymTab = std::move(Other.ComdatSymTab);
   GlobalScopeAsm = std::move(Other.GlobalScopeAsm);
-  OwnedMemoryBuffer = std::move(Other.OwnedMemoryBuffer);
   Materializer = std::move(Other.Materializer);
   TargetTriple = std::move(Other.TargetTriple);
   DL = std::move(Other.DL);
@@ -268,15 +267,6 @@ NamedMDNode *Module::getOrInsertNamedMetadata(StringRef Name) {
   return NMD;
 }
 
-/// eraseNamedMetadata - Remove the given NamedMDNode from this module and
-/// delete it.
-void Module::eraseNamedMetadata(NamedMDNode *NMD) {
-  NamedMDSymTab.erase(NMD->getName());
-  if (NMD == ModuleFlags)
-    ModuleFlags = nullptr;
-  eraseNamedMDNode(NMD);
-}
-
 bool Module::isValidModFlagBehavior(Metadata *MD, ModFlagBehavior &MFB) {
   if (ConstantInt *Behavior = mdconst::dyn_extract_or_null<ConstantInt>(MD)) {
     uint64_t Val = Behavior->getLimitedValue();
@@ -376,20 +366,6 @@ void Module::setModuleFlag(ModFlagBehavior Behavior, StringRef Key,
     }
   }
   addModuleFlag(Behavior, Key, Val);
-}
-void Module::setModuleFlag(ModFlagBehavior Behavior, StringRef Key,
-                           Constant *Val) {
-  setModuleFlag(Behavior, Key, ConstantAsMetadata::get(Val));
-}
-void Module::setModuleFlag(ModFlagBehavior Behavior, StringRef Key,
-                           uint64_t Val) {
-  Type *Int64Ty = Type::getInt64Ty(Context);
-  setModuleFlag(Behavior, Key, ConstantInt::get(Int64Ty, Val));
-}
-void Module::setModuleFlag(ModFlagBehavior Behavior, StringRef Key,
-                           uint32_t Val) {
-  Type *Int32Ty = Type::getInt32Ty(Context);
-  setModuleFlag(Behavior, Key, ConstantInt::get(Int32Ty, Val));
 }
 
 void Module::setDataLayout(StringRef Desc) { DL = DataLayout(Desc); }
@@ -724,10 +700,6 @@ bool Module::getSemanticInterposition() const {
 
 void Module::setSemanticInterposition(bool SI) {
   addModuleFlag(ModFlagBehavior::Error, "SemanticInterposition", SI);
-}
-
-void Module::setOwnedMemoryBuffer(std::unique_ptr<MemoryBuffer> MB) {
-  OwnedMemoryBuffer = std::move(MB);
 }
 
 bool Module::getRtLibUseGOT() const {

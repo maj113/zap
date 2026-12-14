@@ -975,19 +975,6 @@ AttributeSet AttributeSet::addAttributes(LLVMContext &C,
   return get(C, B);
 }
 
-AttributeSet AttributeSet::addAttributes(LLVMContext &C,
-                                         const AttrBuilder &B) const {
-  if (!hasAttributes())
-    return get(C, B);
-
-  if (!B.hasAttributes())
-    return *this;
-
-  AttrBuilder Merged(C, *this);
-  Merged.merge(B);
-  return get(C, Merged);
-}
-
 AttributeSet AttributeSet::removeAttribute(LLVMContext &C,
                                              Attribute::AttrKind Kind) const {
   if (!hasAttribute(Kind)) return *this;
@@ -2353,13 +2340,6 @@ Attribute AttrBuilder::getAttribute(Attribute::AttrKind A) const {
   return {};
 }
 
-Attribute AttrBuilder::getAttribute(StringRef A) const {
-  auto It = lower_bound(Attrs, A, AttributeComparator());
-  if (It != Attrs.end() && It->hasAttribute(A))
-    return *It;
-  return {};
-}
-
 std::optional<ConstantRange> AttrBuilder::getRange() const {
   const Attribute RangeAttr = getAttribute(Attribute::Range);
   if (RangeAttr.isValid())
@@ -2368,10 +2348,6 @@ std::optional<ConstantRange> AttrBuilder::getRange() const {
 }
 
 bool AttrBuilder::contains(Attribute::AttrKind A) const {
-  return getAttribute(A).isValid();
-}
-
-bool AttrBuilder::contains(StringRef A) const {
   return getAttribute(A).isValid();
 }
 

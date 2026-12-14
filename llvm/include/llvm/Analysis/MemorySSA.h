@@ -1007,21 +1007,6 @@ protected:
   MemorySSA *MSSA;
 };
 
-/// A MemorySSAWalker that does no alias queries, or anything else. It
-/// simply returns the links as they were constructed by the builder.
-class LLVM_ABI DoNothingMemorySSAWalker final : public MemorySSAWalker {
-public:
-  // Keep the overrides below from hiding the Instruction overload of
-  // getClobberingMemoryAccess.
-  using MemorySSAWalker::getClobberingMemoryAccess;
-
-  MemoryAccess *getClobberingMemoryAccess(MemoryAccess *,
-                                          BatchAAResults &) override;
-  MemoryAccess *getClobberingMemoryAccess(MemoryAccess *,
-                                          const MemoryLocation &,
-                                          BatchAAResults &) override;
-};
-
 /// Iterator base class used to implement const and non-const iterators
 /// over the defining accesses of a MemoryAccess.
 template <class T>

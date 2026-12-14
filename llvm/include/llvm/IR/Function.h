@@ -422,10 +422,6 @@ public:
   /// Returns true if the function has ssp, sspstrong, or sspreq fn attrs.
   bool hasStackProtectorFnAttr() const;
 
-  /// adds the dereferenceable_or_null attribute to the list of
-  /// attributes for the given arg.
-  void addDereferenceableOrNullParamAttr(unsigned ArgNo, uint64_t Bytes);
-
   /// adds the range attribute to the list of attributes for the return value.
   void addRangeRetAttr(const ConstantRange &CR);
 

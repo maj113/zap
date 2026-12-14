@@ -526,10 +526,6 @@ public:
   /// the specified element.
   LLVM_ABI Constant *getStructElement(unsigned Elt) const;
 
-  /// Return a zero of the right value for the specified GEP index if we can,
-  /// otherwise return null (e.g. if C is a ConstantExpr).
-  LLVM_ABI Constant *getElementValue(Constant *C) const;
-
   /// Return a zero of the right value for the specified GEP index.
   LLVM_ABI Constant *getElementValue(unsigned Idx) const;
 
@@ -1607,10 +1603,6 @@ public:
   /// for the specified element.
   LLVM_ABI UndefValue *getStructElement(unsigned Elt) const;
 
-  /// Return an undef of the right value for the specified GEP index if we can,
-  /// otherwise return null (e.g. if C is a ConstantExpr).
-  LLVM_ABI UndefValue *getElementValue(Constant *C) const;
-
   /// Return an undef of the right value for the specified GEP index.
   LLVM_ABI UndefValue *getElementValue(unsigned Idx) const;
 
@@ -1651,10 +1643,6 @@ public:
   /// If this poison has struct type, return a poison with the right element
   /// type for the specified element.
   LLVM_ABI PoisonValue *getStructElement(unsigned Elt) const;
-
-  /// Return an poison of the right value for the specified GEP index if we can,
-  /// otherwise return null (e.g. if C is a ConstantExpr).
-  LLVM_ABI PoisonValue *getElementValue(Constant *C) const;
 
   /// Return an poison of the right value for the specified GEP index.
   LLVM_ABI PoisonValue *getElementValue(unsigned Idx) const;

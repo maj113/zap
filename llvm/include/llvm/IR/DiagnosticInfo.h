@@ -339,9 +339,6 @@ public:
                                 const DiagnosticLocation &DL,
                                 DiagnosticSeverity Severity = DS_Error);
 
-  DiagnosticInfoRegAllocFailure(const Twine &MsgStr, const Function &Fn,
-                                DiagnosticSeverity Severity = DS_Error);
-
   const Twine &getMsgStr() const { return MsgStr; }
 
   /// \see DiagnosticInfo::print.

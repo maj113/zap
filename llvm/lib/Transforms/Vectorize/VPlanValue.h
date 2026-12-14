@@ -36,7 +36,6 @@ class raw_ostream;
 class Type;
 class Value;
 class VPDef;
-class VPSlotTracker;
 class VPUser;
 class VPRecipeBase;
 class VPPhiAccessors;
