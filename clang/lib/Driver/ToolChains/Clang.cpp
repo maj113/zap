@@ -3132,10 +3132,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                                            Twine(std::min(Value, 65536u))));
   }
 
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
-  std::tie(RelocationModel, PICLevel, IsPIE) = ParsePICArgs(TC, Args);
+  auto [RelocationModel, PICLevel, IsPIE] = ParsePICArgs(TC, Args);
   Arg *LastPICDataRelArg =
       Args.getLastArg(options::OPT_mno_pic_data_is_text_relative,
                       options::OPT_mpic_data_is_text_relative);
@@ -5153,11 +5150,7 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Handle -fPIC et al -- the relocation-model affects the assembler
   // for some targets.
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
-  std::tie(RelocationModel, PICLevel, IsPIE) =
-      ParsePICArgs(getToolChain(), Args);
+  auto [RelocationModel, PICLevel, IsPIE] = ParsePICArgs(getToolChain(), Args);
 
   const char *RMName = RelocationModelName(RelocationModel);
   if (RMName) {

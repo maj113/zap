@@ -51,8 +51,15 @@ void addLTOOptions(const ToolChain &ToolChain, const llvm::opt::ArgList &Args,
 
 const char *RelocationModelName(llvm::Reloc::Model Model);
 
-std::tuple<llvm::Reloc::Model, unsigned, bool>
-ParsePICArgs(const ToolChain &ToolChain, const llvm::opt::ArgList &Args);
+/// The relocation model, PIC level and whether the code is position
+/// independent, as -fpic and its kin and the target select them.
+struct PICArgs {
+  llvm::Reloc::Model RelocationModel;
+  unsigned PICLevel;
+  bool IsPIE;
+};
+PICArgs ParsePICArgs(const ToolChain &ToolChain,
+                     const llvm::opt::ArgList &Args);
 
 bool getStaticPIE(const llvm::opt::ArgList &Args, const ToolChain &TC);
 

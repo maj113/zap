@@ -61,19 +61,19 @@ static bool getWindows10SDKVersionFromPath(const std::string &SDKPath,
 }
 
 static bool getWindowsSDKDirViaCommandLine(
-    std::optional<llvm::StringRef> WinSdkDir,
-    std::optional<llvm::StringRef> WinSdkVersion,
-    std::optional<llvm::StringRef> WinSysRoot, std::string &Path, int &Major,
+    llvm::StringRef WinSdkDir,
+    llvm::StringRef WinSdkVersion,
+    llvm::StringRef WinSysRoot, std::string &Path, int &Major,
     std::string &Version) {
-  if (WinSdkDir || WinSysRoot) {
+  if (WinSdkDir.data() || WinSysRoot.data()) {
     // Don't validate the input; trust the value supplied by the user.
     // The motivation is to prevent unnecessary file and registry access.
     llvm::VersionTuple SDKVersion;
-    if (WinSdkVersion)
-      SDKVersion.tryParse(*WinSdkVersion);
+    if (WinSdkVersion.data())
+      SDKVersion.tryParse(WinSdkVersion);
 
-    if (WinSysRoot) {
-      llvm::SmallString<128> SDKPath(*WinSysRoot);
+    if (WinSysRoot.data()) {
+      llvm::SmallString<128> SDKPath(WinSysRoot);
       llvm::sys::path::append(SDKPath, "Windows Kits");
       if (!SDKVersion.empty())
         llvm::sys::path::append(SDKPath, llvm::Twine(SDKVersion.getMajor()));
@@ -82,7 +82,7 @@ static bool getWindowsSDKDirViaCommandLine(
             SDKPath, getHighestNumericTupleInDirectory(SDKPath));
       Path = std::string(SDKPath);
     } else {
-      Path = WinSdkDir->str();
+      Path = WinSdkDir.str();
     }
 
     if (!SDKVersion.empty()) {
@@ -371,9 +371,9 @@ bool llvm::useUniversalCRT(ToolsetLayout VSLayout,
   return !llvm::sys::fs::exists(TestPath);
 }
 
-bool llvm::getWindowsSDKDir(std::optional<StringRef> WinSdkDir,
-                            std::optional<StringRef> WinSdkVersion,
-                            std::optional<StringRef> WinSysRoot,
+bool llvm::getWindowsSDKDir(StringRef WinSdkDir,
+                            StringRef WinSdkVersion,
+                            StringRef WinSysRoot,
                             std::string &Path, int &Major,
                             std::string &WindowsSDKIncludeVersion,
                             std::string &WindowsSDKLibVersion) {
@@ -428,9 +428,9 @@ bool llvm::getWindowsSDKDir(std::optional<StringRef> WinSdkDir,
     return !WindowsSDKLibVersion.empty();
   }
   if (Major == 10) {
-    if (WinSdkVersion) {
+    if (WinSdkVersion.data()) {
       // Use the user-provided version as-is.
-      WindowsSDKIncludeVersion = WinSdkVersion->str();
+      WindowsSDKIncludeVersion = WinSdkVersion.str();
       WindowsSDKLibVersion = WindowsSDKIncludeVersion;
       return true;
     }
@@ -444,9 +444,9 @@ bool llvm::getWindowsSDKDir(std::optional<StringRef> WinSdkDir,
   return false;
 }
 
-bool llvm::getUniversalCRTSdkDir(std::optional<StringRef> WinSdkDir,
-                                 std::optional<StringRef> WinSdkVersion,
-                                 std::optional<StringRef> WinSysRoot,
+bool llvm::getUniversalCRTSdkDir(StringRef WinSdkDir,
+                                 StringRef WinSdkVersion,
+                                 StringRef WinSysRoot,
                                  std::string &Path, std::string &UCRTVersion) {
   // If /winsdkdir is passed, use it as location for the UCRT too.
   // FIXME: Should there be a dedicated /ucrtdir to override /winsdkdir?
@@ -465,9 +465,9 @@ bool llvm::getUniversalCRTSdkDir(std::optional<StringRef> WinSdkDir,
           Path, nullptr))
     return false;
 
-  if (WinSdkVersion) {
+  if (WinSdkVersion.data()) {
     // Use the user-provided version as-is.
-    UCRTVersion = WinSdkVersion->str();
+    UCRTVersion = WinSdkVersion.str();
     return true;
   }
 
@@ -475,25 +475,25 @@ bool llvm::getUniversalCRTSdkDir(std::optional<StringRef> WinSdkDir,
 }
 
 bool llvm::findVCToolChainViaCommandLine(
-    std::optional<StringRef> VCToolsDir,
-    std::optional<StringRef> VCToolsVersion,
-    std::optional<StringRef> WinSysRoot, std::string &Path,
+    StringRef VCToolsDir,
+    StringRef VCToolsVersion,
+    StringRef WinSysRoot, std::string &Path,
     ToolsetLayout &VSLayout) {
   // Don't validate the input; trust the value supplied by the user.
   // The primary motivation is to prevent unnecessary file and registry access.
-  if (VCToolsDir || WinSysRoot) {
-    if (WinSysRoot) {
-      SmallString<128> ToolsPath(*WinSysRoot);
+  if (VCToolsDir.data() || WinSysRoot.data()) {
+    if (WinSysRoot.data()) {
+      SmallString<128> ToolsPath(WinSysRoot);
       sys::path::append(ToolsPath, "VC", "Tools", "MSVC");
       std::string ToolsVersion;
-      if (VCToolsVersion)
-        ToolsVersion = VCToolsVersion->str();
+      if (VCToolsVersion.data())
+        ToolsVersion = VCToolsVersion.str();
       else
         ToolsVersion = getHighestNumericTupleInDirectory(ToolsPath);
       sys::path::append(ToolsPath, ToolsVersion);
       Path = std::string(ToolsPath);
     } else {
-      Path = VCToolsDir->str();
+      Path = VCToolsDir.str();
     }
     VSLayout = ToolsetLayout::VS2017OrNewer;
     return true;
@@ -611,7 +611,7 @@ bool llvm::findVCToolChainViaEnvironment(std::string &Path,
 }
 
 bool llvm::findVCToolChainViaSetupConfig(
-    std::optional<StringRef> VCToolsVersion,
+    StringRef VCToolsVersion,
     std::string &Path, ToolsetLayout &VSLayout) {
 #ifndef _WIN32
   return false;
@@ -627,7 +627,8 @@ bool llvm::findVCToolChainViaSetupConfig(
   SmallString<256> Instances(*ProgramData);
   sys::path::append(Instances, "Microsoft", "VisualStudio", "Packages",
                     "_Instances");
-  std::optional<uint64_t> NewestVersionNum;
+  bool HaveNewest = false;
+  uint64_t NewestVersionNum = 0;
   std::string NewestPath;
   std::error_code EC;
   for (sys::fs::directory_iterator It(Instances, EC), End; !EC && It != End;
@@ -645,12 +646,13 @@ bool llvm::findVCToolChainViaSetupConfig(
                         VersionString) ||
         !parseSetupVersion(VersionString, VersionNum))
       continue;
-    if (!NewestVersionNum || VersionNum > *NewestVersionNum) {
+    if (!HaveNewest || VersionNum > NewestVersionNum) {
       NewestPath = std::move(InstallPath);
       NewestVersionNum = VersionNum;
+      HaveNewest = true;
     }
   }
-  if (!NewestVersionNum)
+  if (!HaveNewest)
     return false;
 
   // ISetupInstance::ResolvePath(L"VC").
@@ -658,8 +660,8 @@ bool llvm::findVCToolChainViaSetupConfig(
   sys::path::append(VCRootPath, "VC");
 
   std::string ToolsVersion;
-  if (VCToolsVersion.has_value()) {
-    ToolsVersion = *VCToolsVersion;
+  if (VCToolsVersion.data()) {
+    ToolsVersion = VCToolsVersion;
   } else {
     SmallString<256> ToolsVersionFilePath(VCRootPath);
     sys::path::append(ToolsVersionFilePath, "Auxiliary", "Build",
