@@ -59,19 +59,13 @@ SectionChunk::SectionChunk(ObjFile *f, const coff_section *h, Kind k)
     live = true;
 }
 
-ArrayRef<X64JumpRelaxation> SectionChunk::getX64JumpRelaxations() const {
-  if (!file)
-    return {};
-  auto &relaxations = file->symtab.ctx.x64JumpRelaxations;
-  if (relaxations.empty())
-    return {};
-  auto it = relaxations.find(this);
-  if (it == relaxations.end())
-    return {};
-  return it->second;
+LLVM_ATTRIBUTE_NOINLINE ArrayRef<X64JumpRelaxation>
+SectionChunk::findX64JumpRelaxations() const {
+  return file->symtab.ctx.x64JumpRelaxations.find(this)->second;
 }
 
 void SectionChunk::addX64JumpRelaxation(X64JumpRelaxation relaxation) {
+  hasJumpRelaxations = true;
   auto &relaxations = file->symtab.ctx.x64JumpRelaxations[this];
   auto it = llvm::lower_bound(
       relaxations, relaxation.offset,
