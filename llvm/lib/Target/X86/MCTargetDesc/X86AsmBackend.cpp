@@ -110,12 +110,12 @@ public:
       AlignBranchType.addKind(X86::AlignBranchJmp);
     }
     // Allow overriding defaults set by main flag
-    if (BackendOpts.X86AlignBranchBoundary)
-      AlignBoundary = assumeAligned(*BackendOpts.X86AlignBranchBoundary);
-    if (BackendOpts.X86AlignBranch)
-      AlignBranchType = X86AlignBranchKind(*BackendOpts.X86AlignBranch);
-    if (BackendOpts.X86PadMaxPrefixSize)
-      TargetPrefixMax = *BackendOpts.X86PadMaxPrefixSize;
+    if (BackendOpts.X86AlignBranchBoundary != BackendOptions::NotGiven)
+      AlignBoundary = assumeAligned(BackendOpts.X86AlignBranchBoundary);
+    if (BackendOpts.X86AlignBranch.data())
+      AlignBranchType = X86AlignBranchKind(BackendOpts.X86AlignBranch);
+    if (BackendOpts.X86PadMaxPrefixSize != BackendOptions::NotGiven)
+      TargetPrefixMax = unsigned(BackendOpts.X86PadMaxPrefixSize);
 
     AllowAutoPadding =
         AlignBoundary != Align(1) && AlignBranchType != X86::AlignBranchNone;
