@@ -707,10 +707,6 @@ public:
   /// otherwise returns std::nullopt.
   LLVM_ABI std::optional<ConstantRange> getAbsoluteSymbolRange() const;
 
-  /// This method unlinks 'this' from the containing module, but does not delete
-  /// it.
-  LLVM_ABI void removeFromParent();
-
   /// This method unlinks 'this' from the containing module and deletes it.
   LLVM_ABI void eraseFromParent();
 

@@ -122,10 +122,6 @@ void BasicBlock::setParent(Function *parent) {
   InstList.setSymTabObject(&Parent, parent);
 }
 
-void BasicBlock::removeFromParent() {
-  getParent()->getBasicBlockList().remove(getIterator());
-}
-
 iplist<BasicBlock>::iterator BasicBlock::eraseFromParent() {
   return getParent()->getBasicBlockList().erase(getIterator());
 }

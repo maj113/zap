@@ -673,16 +673,12 @@ public:
     return &Module::FunctionList;
   }
 
-  /// Detach \p Alias from the list but don't delete it.
-  void removeAlias(GlobalAlias *Alias) { AliasList.remove(Alias); }
   /// Remove \p Alias from the list and delete it.
   void eraseAlias(GlobalAlias *Alias) { AliasList.erase(Alias); }
   /// Insert \p Alias at the end of the alias list and take ownership.
   void insertAlias(GlobalAlias *Alias) { AliasList.insert(AliasList.end(), Alias); }
   // Use aliases() to get a range of all Alias objects in AliasList.
 
-  /// Detach \p IFunc from the list but don't delete it.
-  void removeIFunc(GlobalIFunc *IFunc) { IFuncList.remove(IFunc); }
   /// Remove \p IFunc from the list and delete it.
   void eraseIFunc(GlobalIFunc *IFunc) { IFuncList.erase(IFunc); }
   /// Insert \p IFunc at the end of the alias list and take ownership.
@@ -695,7 +691,7 @@ public:
   }
   // Use named_metadata() to get the range of all named metadata.
 
-private: // Please use functions like insertAlias(), removeAlias() etc.
+private: // Please use functions like insertAlias(), eraseAlias() etc.
   static AliasListType Module::*getSublistAccess(GlobalAlias*) {
     return &Module::AliasList;
   }

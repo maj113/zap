@@ -72,11 +72,6 @@ public:
     GlobalValue::copyAttributesFrom(Src);
   }
 
-  /// removeFromParent - This method unlinks 'this' from the containing module,
-  /// but does not delete it.
-  ///
-  LLVM_ABI void removeFromParent();
-
   /// eraseFromParent - This method unlinks 'this' from the containing module
   /// and deletes it.
   ///

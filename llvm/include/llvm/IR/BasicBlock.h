@@ -173,7 +173,6 @@ public:
   // Friendly methods that need to access us for the maintenence of
   // debug-info attachments.
   friend void Instruction::insertBefore(BasicBlock::iterator InsertPos);
-  friend void Instruction::insertAfter(Instruction *InsertPos);
   friend void Instruction::insertAfter(BasicBlock::iterator InsertPos);
   friend void Instruction::insertBefore(BasicBlock &BB,
                                         InstListType::iterator InsertPos);
@@ -340,9 +339,6 @@ public:
     return const_cast<Instruction *>(
         static_cast<const BasicBlock *>(this)->getFirstMayFaultInst());
   }
-
-  /// Unlink 'this' from the containing function, but do not delete it.
-  LLVM_ABI void removeFromParent();
 
   /// Unlink 'this' from the containing function and delete it.
   ///

@@ -35,6 +35,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ValueHandle.h"
+#include "llvm/Support/Allocator.h"
 #include "llvm/Support/FormattedStream.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/raw_ostream.h"
@@ -100,8 +101,10 @@ class LazyValueInfoCache {
     std::optional<NonNullPointerSet> NonNullPointers;
   };
 
-  /// Cached information per basic block, indexed by block number.
-  SmallVector<std::unique_ptr<BlockCacheEntry>> BlockCache;
+  /// Cached information per basic block, indexed by block number. The entries
+  /// live in EntryAlloc; an erased block's entry is destroyed in place.
+  SmallVector<BlockCacheEntry *> BlockCache;
+  BumpPtrAllocator EntryAlloc;
   /// Set of value handles used to erase values from the cache on deletion.
   DenseSet<LVIValueHandle, DenseMapInfo<Value *>> ValueHandles;
   /// Block number epoch on construction.
@@ -110,7 +113,7 @@ class LazyValueInfoCache {
   const BlockCacheEntry *getBlockEntry(BasicBlock *BB) const {
     assert(BlockNumberEpoch == BB->getParent()->getBlockNumberEpoch());
     if (BB->getNumber() < BlockCache.size())
-      return BlockCache[BB->getNumber()].get();
+      return BlockCache[BB->getNumber()];
     return nullptr;
   }
 
@@ -120,12 +123,10 @@ class LazyValueInfoCache {
     if (Number >= BlockCache.size())
       BlockCache.resize(BB->getParent()->getMaxBlockNumber());
 
-    if (BlockCacheEntry *Entry = BlockCache[Number].get())
-      return Entry;
-
-    BlockCache[Number] = std::make_unique<BlockCacheEntry>();
-
-    return BlockCache[Number].get();
+    BlockCacheEntry *&Entry = BlockCache[Number];
+    if (!Entry)
+      Entry = new (EntryAlloc.Allocate<BlockCacheEntry>()) BlockCacheEntry();
+    return Entry;
   }
 
   void addValueHandle(Value *Val) {
@@ -137,6 +138,13 @@ class LazyValueInfoCache {
 public:
   LazyValueInfoCache(const Function *F)
       : BlockNumberEpoch(F->getBlockNumberEpoch()) {}
+  LazyValueInfoCache(const LazyValueInfoCache &) = delete;
+  LazyValueInfoCache &operator=(const LazyValueInfoCache &) = delete;
+  ~LazyValueInfoCache() {
+    for (BlockCacheEntry *Entry : BlockCache)
+      if (Entry)
+        Entry->~BlockCacheEntry();
+  }
 
   void insertResult(Value *Val, BasicBlock *BB,
                     const ValueLatticeElement &Result) {
@@ -181,12 +189,6 @@ public:
     return Entry->NonNullPointers->count(V);
   }
 
-  /// clear - Empty the cache.
-  void clear() {
-    BlockCache.clear();
-    ValueHandles.clear();
-  }
-
   /// Inform the cache that a given value has been deleted.
   void eraseValue(Value *V);
 
@@ -202,7 +204,7 @@ public:
 } // namespace
 
 void LazyValueInfoCache::eraseValue(Value *V) {
-  for (auto &Elem : BlockCache) {
+  for (BlockCacheEntry *Elem : BlockCache) {
     if (!Elem)
       continue;
 
@@ -225,8 +227,12 @@ void LVIValueHandle::deleted() {
 
 void LazyValueInfoCache::eraseBlock(BasicBlock *BB) {
   assert(BlockNumberEpoch == BB->getParent()->getBlockNumberEpoch());
-  if (BB->getNumber() < BlockCache.size())
-    BlockCache[BB->getNumber()].reset();
+  if (BB->getNumber() >= BlockCache.size())
+    return;
+  if (BlockCacheEntry *&Entry = BlockCache[BB->getNumber()]) {
+    Entry->~BlockCacheEntry();
+    Entry = nullptr;
+  }
 }
 
 void LazyValueInfoCache::threadEdgeImpl(BasicBlock *OldSucc,
@@ -264,7 +270,7 @@ void LazyValueInfoCache::threadEdgeImpl(BasicBlock *OldSucc,
     // If a value was marked overdefined in OldSucc, and is here too...
     BlockCacheEntry *WorklistEntry =
         ToUpdate->getNumber() < BlockCache.size()
-            ? BlockCache[ToUpdate->getNumber()].get()
+            ? BlockCache[ToUpdate->getNumber()]
             : nullptr;
     if (!WorklistEntry || WorklistEntry->OverDefined.empty())
       continue;
