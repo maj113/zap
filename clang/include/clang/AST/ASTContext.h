@@ -406,6 +406,12 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// current file before they are compared locally.
   unsigned NextStringLiteralVersion = 0;
 
+  /// Counts the UsingDirectiveDecls created (or deserialized) so far; a
+  /// using directive is created before it becomes visible anywhere, so
+  /// unqualified lookup may reuse a using-directive set while this is
+  /// unchanged.
+  unsigned UsingDirectiveGeneration = 0;
+
   /// Representation of a "canonical" template template parameter that
   /// is used in canonical template names.
   class CanonicalTemplateTemplateParm : public llvm::FoldingSetNode {
@@ -1096,11 +1102,26 @@ public:
   /// are stored here.
   llvm::DenseMap<const CXXMethodDecl *, CXXCastPath> LambdaCastPaths;
 
+private:
+  /// The next ASTContext alive in this process. While only one is,
+  /// Decl::getASTContext returns it without walking up to the translation
+  /// unit; see DeclBase.cpp.
+  ASTContext *NextLiveContext = nullptr;
+  void registerLiveContext();
+  void unregisterLiveContext();
+
+public:
   ASTContext(LangOptions &LOpts, SourceManager &SM, IdentifierTable &idents,
              Builtin::Context &builtins, TranslationUnitKind TUKind);
   ASTContext(const ASTContext &) = delete;
   ASTContext &operator=(const ASTContext &) = delete;
   ~ASTContext();
+
+  /// Called by UsingDirectiveDecl's factories; see UsingDirectiveGeneration.
+  void noteUsingDirectiveCreated() { ++UsingDirectiveGeneration; }
+  unsigned getUsingDirectiveGeneration() const {
+    return UsingDirectiveGeneration;
+  }
 
   /// Attach an external AST source to the AST context.
   ///

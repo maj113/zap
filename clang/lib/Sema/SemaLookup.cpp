@@ -183,6 +183,21 @@ namespace {
 
     void done() { llvm::stable_sort(list, UnqualUsingEntry::Comparator()); }
 
+    /// The finished set as (nominated namespace, common ancestor) pairs, and
+    /// the inverse; for Sema::UsingDirectiveSetCache.
+    void exportTo(
+        SmallVectorImpl<std::pair<const DeclContext *, const DeclContext *>>
+            &Out) const {
+      Out.clear();
+      for (const UnqualUsingEntry &E : list)
+        Out.emplace_back(E.getNominatedNamespace(), E.getCommonAncestor());
+    }
+    void importFrom(
+        ArrayRef<std::pair<const DeclContext *, const DeclContext *>> In) {
+      for (const auto &[Nominated, Common] : In)
+        list.push_back(UnqualUsingEntry(Nominated, Common));
+    }
+
     typedef ListTy::const_iterator const_iterator;
 
     const_iterator begin() const { return list.begin(); }
@@ -196,6 +211,68 @@ namespace {
     }
   };
 } // end anonymous namespace
+
+struct Sema::UsingDirectiveSetCache {
+  /// The visits the set was computed from, as (context or using directive,
+  /// effective context) pairs in visiting order.
+  SmallVector<const void *, 16> Key;
+  /// ASTContext::getUsingDirectiveGeneration() after computing the set.
+  unsigned Generation;
+  SmallVector<std::pair<const DeclContext *, const DeclContext *>, 8> Entries;
+};
+
+void Sema::UsingDirectiveSetCacheDeleter::operator()(
+    UsingDirectiveSetCache *Cache) const {
+  delete Cache;
+}
+
+/// Computes the using-directive set of an unqualified lookup: the using
+/// directives of \p Ctx and its enclosing contexts (when \p Ctx is given),
+/// then those of the scopes from \p Initial out to the file scopes.
+///
+/// The set depends only on those visits and on the using directives that
+/// exist. A using directive is created before it becomes visible anywhere,
+/// so while the visits and the ASTContext's using-directive generation are
+/// the same as last time, the last set is reused instead of looking up the
+/// using directives of every context again.
+static void collectUsingDirectives(Sema &S, UnqualUsingDirectiveSet &UDirs,
+                                   DeclContext *Ctx, Scope *Initial,
+                                   Scope *InnermostFileScope) {
+  SmallVector<const void *, 16> Key;
+  if (Ctx)
+    for (DeclContext *UCtx = Ctx; UCtx; UCtx = UCtx->getParent())
+      if (!UCtx->isTransparentContext())
+        Key.append({UCtx, UCtx});
+  DeclContext *InnermostFileDC = InnermostFileScope->getEntity();
+  for (Scope *Sc = Initial; Sc; Sc = Sc->getParent()) {
+    DeclContext *ScopeCtx = Sc->getEntity();
+    if (ScopeCtx && ScopeCtx->isFileContext())
+      Key.append({ScopeCtx, ScopeCtx});
+    else if (!ScopeCtx || ScopeCtx->isFunctionOrMethod())
+      for (UsingDirectiveDecl *UD : Sc->using_directives())
+        Key.append({UD, InnermostFileDC});
+  }
+
+  auto &Cache = S.UsingDirectiveSets;
+  if (Cache && Cache->Generation == S.Context.getUsingDirectiveGeneration() &&
+      Cache->Key == Key) {
+    UDirs.importFrom(Cache->Entries);
+    return;
+  }
+
+  if (Ctx)
+    for (DeclContext *UCtx = Ctx; UCtx; UCtx = UCtx->getParent())
+      if (!UCtx->isTransparentContext())
+        UDirs.visit(UCtx, UCtx);
+  UDirs.visitScopeChain(Initial, InnermostFileScope);
+  UDirs.done();
+
+  if (!Cache)
+    Cache.reset(new Sema::UsingDirectiveSetCache);
+  Cache->Key = std::move(Key);
+  Cache->Generation = S.Context.getUsingDirectiveGeneration();
+  UDirs.exportTo(Cache->Entries);
+}
 
 // Retrieve the set of identifier namespaces that correspond to a
 // specific kind of name lookup.
@@ -474,6 +551,13 @@ void LookupResult::resolveKind() {
   if (ResultKind == LookupResultKind::Ambiguous)
     return;
 
+  resolveKindOfMultipleDecls();
+}
+
+// Kept out of line so that the common zero- and one-declaration cases of
+// resolveKind do not set up this function's large frame.
+LLVM_ATTRIBUTE_NOINLINE void LookupResult::resolveKindOfMultipleDecls() {
+  unsigned N = Decls.size();
   llvm::SmallDenseMap<const NamedDecl *, unsigned, 16> Unique;
   llvm::SmallDenseMap<QualType, unsigned, 16> UniqueTypes;
 
@@ -1068,23 +1152,14 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
         if (Ctx->isFileContext()) {
           // If we haven't handled using directives yet, do so now.
           if (!VisitedUsingDirectives) {
-            // Add using directives from this context up to the top level.
-            for (DeclContext *UCtx = Ctx; UCtx; UCtx = UCtx->getParent()) {
-              if (UCtx->isTransparentContext())
-                continue;
-
-              UDirs.visit(UCtx, UCtx);
-            }
-
-            // Find the innermost file scope, so we can add using directives
-            // from local scopes.
+            // Add using directives from this context up to the top level,
+            // then from the scopes out to the innermost file scope.
             Scope *InnermostFileScope = S;
             while (InnermostFileScope &&
                    !isNamespaceOrTranslationUnitScope(InnermostFileScope))
               InnermostFileScope = InnermostFileScope->getParent();
-            UDirs.visitScopeChain(Initial, InnermostFileScope);
-
-            UDirs.done();
+            collectUsingDirectives(*this, UDirs, Ctx, Initial,
+                                   InnermostFileScope);
 
             VisitedUsingDirectives = true;
           }
@@ -1119,13 +1194,8 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 
   // Collect UsingDirectiveDecls in all scopes, and recursively all
   // nominated namespaces by those using-directives.
-  //
-  // FIXME: Cache this sorted list in Scope structure, and DeclContext, so we
-  // don't build it for each lookup!
-  if (!VisitedUsingDirectives) {
-    UDirs.visitScopeChain(Initial, S);
-    UDirs.done();
-  }
+  if (!VisitedUsingDirectives)
+    collectUsingDirectives(*this, UDirs, nullptr, Initial, S);
 
   // If we're not performing redeclaration lookup, do not look for local
   // extern declarations outside of a function scope.

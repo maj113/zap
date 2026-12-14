@@ -604,6 +604,7 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
       CommentCommandTraits(BumpAlloc, LOpts.CommentOpts),
       CompCategories(this_()), LastSDM(nullptr, 0) {
   addTranslationUnitDecl();
+  registerLiveContext();
 }
 
 void ASTContext::cleanup() {
@@ -631,7 +632,10 @@ void ASTContext::cleanup() {
   TUDecl = nullptr;
 }
 
-ASTContext::~ASTContext() { cleanup(); }
+ASTContext::~ASTContext() {
+  unregisterLiveContext();
+  cleanup();
+}
 
 void ASTContext::AddDeallocation(void (*Callback)(void *), void *Data) const {
   Deallocations.push_back({Callback, Data});

@@ -13895,6 +13895,87 @@ void Sema::CheckBoolLikeConversion(Expr *E, SourceLocation CC) {
   ::CheckBoolLikeConversion(*this, E, CC);
 }
 
+/// Whether evaluating \p E to check it for overflow cannot report anything.
+///
+/// The evaluator reports overflow only from signed +, -, * (also in compound
+/// assignments and ++/--), unary minus and fixed-point conversions, and it can
+/// reach such operations through calls and default arguments or initializers.
+/// An expression built only from the operations accepted here has none of
+/// these, so evaluating it would be wasted work.
+static bool cannotReportOverflow(const Expr *E) {
+  SmallVector<const Stmt *, 16> Work(1, E);
+  do {
+    const Stmt *S = Work.pop_back_val();
+    switch (S->getStmtClass()) {
+    case Stmt::DeclRefExprClass:
+    case Stmt::IntegerLiteralClass:
+    case Stmt::CharacterLiteralClass:
+    case Stmt::FloatingLiteralClass:
+    case Stmt::CXXBoolLiteralExprClass:
+    case Stmt::CXXNullPtrLiteralExprClass:
+    case Stmt::StringLiteralClass:
+    case Stmt::CXXThisExprClass:
+      continue;
+    case Stmt::ParenExprClass:
+    case Stmt::MemberExprClass:
+      break;
+    case Stmt::ImplicitCastExprClass:
+    case Stmt::CStyleCastExprClass:
+    case Stmt::CXXStaticCastExprClass:
+    case Stmt::CXXConstCastExprClass:
+    case Stmt::CXXReinterpretCastExprClass:
+      switch (cast<CastExpr>(S)->getCastKind()) {
+      case CK_FixedPointCast:
+      case CK_FixedPointToBoolean:
+      case CK_FixedPointToIntegral:
+      case CK_FixedPointToFloating:
+      case CK_IntegralToFixedPoint:
+      case CK_FloatingToFixedPoint:
+        return false;
+      default:
+        break;
+      }
+      break;
+    case Stmt::UnaryOperatorClass:
+      switch (cast<UnaryOperator>(S)->getOpcode()) {
+      case UO_AddrOf:
+      case UO_Deref:
+      case UO_Plus:
+      case UO_Not:
+      case UO_LNot:
+        break;
+      default:
+        return false;
+      }
+      break;
+    case Stmt::BinaryOperatorClass:
+      switch (cast<BinaryOperator>(S)->getOpcode()) {
+      case BO_Assign:
+      case BO_LT:
+      case BO_GT:
+      case BO_LE:
+      case BO_GE:
+      case BO_EQ:
+      case BO_NE:
+      case BO_And:
+      case BO_Xor:
+      case BO_Or:
+      case BO_LAnd:
+      case BO_LOr:
+      case BO_Comma:
+        break;
+      default:
+        return false;
+      }
+      break;
+    default:
+      return false;
+    }
+    Work.append(S->child_begin(), S->child_end());
+  } while (!Work.empty());
+  return true;
+}
+
 void Sema::CheckForIntOverflow (const Expr *E) {
   // Use a work list to deal with nested struct initializers.
   SmallVector<const Expr *, 2> Exprs(1, E);
@@ -13905,7 +13986,8 @@ void Sema::CheckForIntOverflow (const Expr *E) {
 
     if (isa<BinaryOperator>(E) ||
         (isa<UnaryOperator>(E) && cast<UnaryOperator>(E)->canOverflow())) {
-      E->EvaluateForOverflow(Context);
+      if (!cannotReportOverflow(E))
+        E->EvaluateForOverflow(Context);
       continue;
     }
 

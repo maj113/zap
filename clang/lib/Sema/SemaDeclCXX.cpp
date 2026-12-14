@@ -3406,6 +3406,10 @@ void Sema::CheckShadowInheritedFields(const SourceLocation &Loc,
                                       DeclarationName FieldName,
                                       const CXXRecordDecl *RD,
                                       bool DeclIsField) {
+  // Only a field of a base class can be shadowed; answer the common case of
+  // no bases before asking the diagnostics engine about the location.
+  if (RD->hasDefinition() && RD->getNumBases() == 0)
+    return;
   if (Diags.isIgnored(diag::warn_shadow_field, Loc))
     return;
 
@@ -3755,7 +3759,10 @@ Sema::ActOnCXXMemberDeclarator(Scope *S, AccessSpecifier AS, Declarator &D,
     FieldDecl *FD = cast<FieldDecl>(Member);
     FieldCollector.Add(FD);
 
-    if (!Diags.isIgnored(diag::warn_unused_private_field, FD->getLocation()) &&
+    // IsUnusedPrivateField holds only for private fields; check that first,
+    // as asking the diagnostics engine about a location costs more.
+    if (FD->getAccess() == AS_private &&
+        !Diags.isIgnored(diag::warn_unused_private_field, FD->getLocation()) &&
         IsUnusedPrivateField(FD)) {
       // Remember all explicit private FieldDecls that have a name, no side
       // effects and are not part of a dependent type declaration.

@@ -106,14 +106,18 @@ public:
   }
 
   void MaybeDeallocList() {
-    if (isNull())
+    // If this is a list-form, free the list. Only then is the ASTContext,
+    // which takes a walk up to the translation unit to find, needed.
+    auto *ToDealloc = dyn_cast_if_present<DeclListNode *>(Data.getPointer());
+    if (!ToDealloc)
       return;
-    // If this is a list-form, free the list.
-    ASTContext &C = getASTContext();
-    Decls List = Data.getPointer();
-    while (DeclListNode *ToDealloc = dyn_cast<DeclListNode *>(List)) {
-      List = ToDealloc->Rest;
+    ASTContext &C = ToDealloc->D->getASTContext();
+    while (true) {
+      Decls Rest = ToDealloc->Rest;
       C.DeallocateDeclListNode(ToDealloc);
+      ToDealloc = dyn_cast<DeclListNode *>(Rest);
+      if (!ToDealloc)
+        return;
     }
   }
 

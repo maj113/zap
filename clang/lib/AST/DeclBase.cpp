@@ -37,8 +37,10 @@
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
+#include <mutex>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -433,7 +435,38 @@ TranslationUnitDecl *Decl::getTranslationUnitDecl() {
   return cast<TranslationUnitDecl>(DC);
 }
 
+// Decl::getASTContext walks up the DeclContext chain to the translation unit,
+// which adds up to a measurable share of a compile. While a single ASTContext
+// is alive in the process, it is every live Decl's context, so the walk is
+// skipped. The list of live contexts changes only under the mutex; the sole
+// context is published (or cleared) together with each change.
+static std::mutex LiveASTContextsMutex;
+static ASTContext *LiveASTContexts = nullptr;
+static std::atomic<ASTContext *> SoleLiveASTContext{nullptr};
+
+void ASTContext::registerLiveContext() {
+  std::lock_guard<std::mutex> Lock(LiveASTContextsMutex);
+  NextLiveContext = LiveASTContexts;
+  LiveASTContexts = this;
+  SoleLiveASTContext.store(NextLiveContext ? nullptr : this,
+                           std::memory_order_release);
+}
+
+void ASTContext::unregisterLiveContext() {
+  std::lock_guard<std::mutex> Lock(LiveASTContextsMutex);
+  ASTContext **Link = &LiveASTContexts;
+  while (*Link != this)
+    Link = &(*Link)->NextLiveContext;
+  *Link = NextLiveContext;
+  SoleLiveASTContext.store(
+      LiveASTContexts && !LiveASTContexts->NextLiveContext ? LiveASTContexts
+                                                           : nullptr,
+      std::memory_order_release);
+}
+
 ASTContext &Decl::getASTContext() const {
+  if (ASTContext *Sole = SoleLiveASTContext.load(std::memory_order_acquire))
+    return *Sole;
   return getTranslationUnitDecl()->getASTContext();
 }
 

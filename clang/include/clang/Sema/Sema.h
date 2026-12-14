@@ -8786,6 +8786,15 @@ public:
   /// given location are ignored if typo correction already failed for it.
   IdentifierSourceLocations TypoCorrectionFailures;
 
+  /// The last using-directive set unqualified name lookup computed, with what
+  /// it was computed from; see SemaLookup.cpp.
+  struct UsingDirectiveSetCache;
+  struct UsingDirectiveSetCacheDeleter {
+    void operator()(UsingDirectiveSetCache *Cache) const;
+  };
+  std::unique_ptr<UsingDirectiveSetCache, UsingDirectiveSetCacheDeleter>
+      UsingDirectiveSets;
+
   /// SpecialMemberOverloadResult - The overloading result for a special member
   /// function.
   ///

@@ -535,6 +535,12 @@ private:
   std::unique_ptr<CodeGenFunction> TopLevelStmtBlockCGF;
   const TopLevelStmtDecl *TopLevelStmtBlockStart = nullptr;
 
+  /// The "target-features" value of functions without target attributes:
+  /// the target options' features minus the read-only ones, sorted and
+  /// joined. Computed on first use; empty means no attribute.
+  std::string DefaultTargetFeatures;
+  bool DefaultTargetFeaturesComputed = false;
+
   llvm::DenseMap<GlobalDecl, uint16_t> PtrAuthDiscriminatorHashes;
 
   llvm::DenseMap<const CXXRecordDecl *, std::optional<PointerAuthQualifier>>
