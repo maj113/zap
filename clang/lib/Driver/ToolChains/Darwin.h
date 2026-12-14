@@ -241,6 +241,9 @@ public:
 
   bool HasNativeLLVMSupport() const override;
 
+  // Zap's Mach-O linker: lld in its darwin flavor.
+  const char *getDefaultLinker() const override { return "ld64.lld"; }
+
   llvm::opt::DerivedArgList *
   TranslateArgs(const llvm::opt::DerivedArgList &Args,
                 StringRef BA) const override;

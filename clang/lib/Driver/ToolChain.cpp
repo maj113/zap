@@ -866,6 +866,8 @@ std::string ToolChain::GetLinkerPath(bool *LinkerIsLLD) const {
   // then use whatever the default system linker is.
   if (UseLinker.empty() || UseLinker == "ld") {
     const char *DefaultLinker = getDefaultLinker();
+    if (LinkerIsLLD)
+      *LinkerIsLLD = StringRef(DefaultLinker).ends_with(".lld");
     if (llvm::sys::path::is_absolute(DefaultLinker))
       return std::string(DefaultLinker);
     else
