@@ -3339,6 +3339,11 @@ public:
   /// Returns the index of this field within its record,
   /// as appropriate for passing to ASTRecordLayout::getFieldOffset.
   unsigned getFieldIndex() const {
+    // Only canonical declarations cache their index, so a cached index is this
+    // declaration's own. Checking it first skips getCanonicalDecl, which for a
+    // declaration from an AST file looks up its primary merged declaration.
+    if (FieldDeclBits.CachedFieldIndex)
+      return FieldDeclBits.CachedFieldIndex - 1;
     const FieldDecl *Canonical = getCanonicalDecl();
     if (Canonical->FieldDeclBits.CachedFieldIndex == 0) {
       Canonical->setCachedFieldIndex();
