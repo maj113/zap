@@ -640,12 +640,17 @@ MCSectionCOFF *MCContext::getCOFFSection(StringRef Section,
   }
 
   // Do the lookup, if we have a hit, return it.
-  COFFSectionKey T{Section, COMDATSymName, Selection, UniqueID};
-  auto [Iter, Inserted] = COFFUniquingMap.try_emplace(T);
+  SmallString<128> Key(Section);
+  Key.push_back(0); // separator which cannot occur in the name
+  Key.append(COMDATSymName);
+  Key.push_back(0);
+  support::endian::write(Key, Selection, endianness::native);
+  support::endian::write(Key, UniqueID, endianness::native);
+  auto [Iter, Inserted] = COFFUniquingMap.try_emplace(Key);
   if (!Inserted)
     return Iter->second;
 
-  StringRef CachedName = Iter->first.SectionName;
+  StringRef CachedName = Iter->getKey().take_front(Section.size());
   MCSymbol *Begin = getOrCreateSectionSymbol<MCSymbolCOFF>(Section);
   MCSectionCOFF *Result = new (COFFAllocator.Allocate()) MCSectionCOFF(
       CachedName, Characteristics, COMDATSymbol, Selection, UniqueID, Begin);
