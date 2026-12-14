@@ -84,25 +84,34 @@ public:
 };
 } // namespace
 
+void MCRegisterInfo::computeAliasCaches() const {
+  AliasStart.reserve(NumRegs + 1);
+  for (unsigned Id = 0; Id != NumRegs; ++Id) {
+    size_t Start = AliasList.size();
+    AliasStart.push_back(static_cast<uint32_t>(Start));
+    MCRegister R(Id);
+    // Register 0 (no register) has no units, so no aliases.
+    if (Id != 0)
+      for (MCRegAliasIteratorImpl It(R, this); It.isValid(); ++It)
+        AliasList.push_back((*It).id());
+
+    MCPhysReg *First = AliasList.begin() + Start;
+    llvm::sort(First, AliasList.end());
+    AliasList.erase(std::unique(First, AliasList.end()), AliasList.end());
+    assert(!is_contained(ArrayRef(First, AliasList.end()), R) &&
+           "MCRegAliasIteratorImpl includes Self!");
+
+    // Always put "self" at the end, so the iterator can choose to ignore it.
+    AliasList.push_back(R.id());
+  }
+  AliasStart.push_back(static_cast<uint32_t>(AliasList.size()));
+}
+
 ArrayRef<MCPhysReg> MCRegisterInfo::getCachedAliasesOf(MCRegister R) const {
-  auto &Aliases = RegAliasesCache[R.id()];
-  if (!Aliases.empty())
-    return Aliases;
-
-  for (MCRegAliasIteratorImpl It(R, this); It.isValid(); ++It)
-    Aliases.push_back((*It).id());
-
-  sort(Aliases);
-  Aliases.erase(unique(Aliases), Aliases.end());
-  assert(!llvm::is_contained(Aliases, R) &&
-         "MCRegAliasIteratorImpl includes Self!");
-
-  // Always put "self" at the end, so the iterator can choose to ignore it.
-  // For registers without aliases, it also serves as a sentinel value that
-  // tells us to not recompute the alias set.
-  Aliases.push_back(R.id());
-  Aliases.shrink_to_fit();
-  return Aliases;
+  if (AliasStart.empty())
+    computeAliasCaches();
+  const MCPhysReg *Data = AliasList.data();
+  return ArrayRef(Data + AliasStart[R.id()], Data + AliasStart[R.id() + 1]);
 }
 
 MCRegister
