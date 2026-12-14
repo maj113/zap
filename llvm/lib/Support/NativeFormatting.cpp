@@ -20,7 +20,7 @@ using namespace llvm;
 
 template<typename T, std::size_t N>
 static int format_to_buffer(T Value, char (&Buffer)[N]) {
-  char *EndPtr = std::end(Buffer);
+  char *EndPtr = Buffer + N;
   char *CurPtr = EndPtr;
 
   do {
