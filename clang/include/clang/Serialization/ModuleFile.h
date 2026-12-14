@@ -52,6 +52,11 @@ struct InputFileInfo {
   uint64_t ContentHash;
   off_t StoredSize;
   time_t StoredTime;
+  /// The file's modification time, identity and directory's identity when
+  /// the AST file was written; an identity of 0 is unknown.
+  time_t ModTime;
+  llvm::sys::fs::UniqueID UniqueID;
+  llvm::sys::fs::UniqueID DirUniqueID;
   bool Overridden;
   bool Transient;
   bool TopLevel;
