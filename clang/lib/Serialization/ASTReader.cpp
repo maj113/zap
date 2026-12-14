@@ -1822,28 +1822,29 @@ HeaderFileInfoTrait::getFile(const internal_key_type &Key) {
 }
 
 unsigned HeaderFileInfoTrait::ComputeHash(internal_key_ref ikey) {
-  uint8_t buf[sizeof(ikey.Size) + sizeof(ikey.ModTime)];
-  memcpy(buf, &ikey.Size, sizeof(ikey.Size));
-  memcpy(buf + sizeof(ikey.Size), &ikey.ModTime, sizeof(ikey.ModTime));
-  return llvm::xxh3_64bits(buf);
+  uint64_t buf[2] = {ikey.UID.getDevice(), ikey.UID.getFile()};
+  return llvm::xxh3_64bits(
+      ArrayRef<uint8_t>(reinterpret_cast<const uint8_t *>(buf), sizeof(buf)));
 }
 
 HeaderFileInfoTrait::internal_key_type
 HeaderFileInfoTrait::GetInternalKey(external_key_type ekey) {
-  internal_key_type ikey = {ekey.getSize(),
-                            M.HasTimestamps ? ekey.getModificationTime() : 0,
-                            ekey.getName(), /*Imported*/ false};
+  internal_key_type ikey = {ekey.getUniqueID(), ekey.getName(),
+                            /*Imported*/ false};
   return ikey;
 }
 
 bool HeaderFileInfoTrait::EqualKey(internal_key_ref a, internal_key_ref b) {
-  if (a.Size != b.Size || (a.ModTime && b.ModTime && a.ModTime != b.ModTime))
+  // The file's identity names it, whatever path spelled it. Only a file
+  // without one (a virtual file) is matched by its path.
+  if (a.UID != b.UID)
     return false;
+  if (a.UID != llvm::sys::fs::UniqueID())
+    return true;
 
   if (llvm::sys::path::is_absolute(a.Filename) && a.Filename == b.Filename)
     return true;
 
-  // Determine whether the actual files are equivalent.
   OptionalFileEntryRef FEA = getFile(a);
   OptionalFileEntryRef FEB = getFile(b);
   return FEA && FEA == FEB;
@@ -1859,9 +1860,9 @@ HeaderFileInfoTrait::ReadKey(const unsigned char *d, unsigned) {
   using namespace llvm::support;
 
   internal_key_type ikey;
-  ikey.Size = off_t(endian::readNext<uint64_t, llvm::endianness::little>(d));
-  ikey.ModTime =
-      time_t(endian::readNext<uint64_t, llvm::endianness::little>(d));
+  uint64_t Device = endian::readNext<uint64_t, llvm::endianness::little>(d);
+  uint64_t File = endian::readNext<uint64_t, llvm::endianness::little>(d);
+  ikey.UID = llvm::sys::fs::UniqueID(Device, File);
   ikey.Filename = (const char *)d;
   ikey.Imported = true;
   return ikey;
@@ -2680,8 +2681,6 @@ ASTReader::ReadControlBlock(ModuleFile &F,
       // Relative paths in a relocatable PCH are relative to our sysroot.
       if (F.RelocatablePCH)
         F.BaseDirectory = isysroot.empty() ? "/" : isysroot;
-
-      F.HasTimestamps = Record[5];
 
       const std::string &CurBranch = getClangFullRepositoryVersion();
       StringRef ASTBranch = Blob;

@@ -303,8 +303,7 @@ public:
   using external_key_type = FileEntryRef;
 
   struct internal_key_type {
-    off_t Size;
-    time_t ModTime;
+    llvm::sys::fs::UniqueID UID;
     StringRef Filename;
     bool Imported;
   };

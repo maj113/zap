@@ -184,9 +184,6 @@ public:
   /// Whether this precompiled header is a relocatable PCH file.
   bool RelocatablePCH = false;
 
-  /// Whether timestamps are included in this module file.
-  bool HasTimestamps = false;
-
   /// Size of the module file.
   off_t Size = 0;
 
