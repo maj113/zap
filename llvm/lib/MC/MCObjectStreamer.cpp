@@ -57,10 +57,8 @@ static_assert(FragBlockSize >= sizeof(MCFragment) + NewFragHeadroom);
 MCFragment *MCObjectStreamer::allocFragSpace(size_t Headroom) {
   auto Size = std::max(FragBlockSize, sizeof(MCFragment) + Headroom);
   FragSpace = Size - sizeof(MCFragment);
-  auto Block = std::unique_ptr<uint8_t[]>(new uint8_t[Size]);
-  auto *F = reinterpret_cast<MCFragment *>(Block.get());
-  FragStorage.push_back(std::move(Block));
-  return F;
+  return static_cast<MCFragment *>(
+      FragStorage.allocate(Size, alignof(MCFragment)));
 }
 
 void MCObjectStreamer::newFragment() {
@@ -175,7 +173,7 @@ void MCObjectStreamer::reset() {
   EmitEHFrame = true;
   EmitDebugFrame = false;
   BundleLocked = false;
-  FragStorage.clear();
+  FragStorage.reset();
   FragSpace = 0;
   SpecialFragAllocator.Reset();
   MCStreamer::reset();

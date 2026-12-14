@@ -14,6 +14,7 @@
 #include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCSection.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
@@ -53,7 +54,8 @@ class LLVM_ABI MCObjectStreamer : public MCStreamer {
   DenseMap<const MCSymbol *, SmallVector<PendingAssignment, 1>>
       pendingAssignments;
 
-  SmallVector<std::unique_ptr<uint8_t[]>, 0> FragStorage;
+  // Blocks of fragments and their trailing data; freed in bulk by reset().
+  Arena FragStorage;
   // Available bytes in the current block for trailing data or new fragments.
   size_t FragSpace = 0;
   // Used to allocate special fragments that do not use MCFragment's fixed-size
