@@ -26,7 +26,7 @@
 #include "SyntheticSections.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/Demangle/Demangle.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -35,26 +35,53 @@ using namespace llvm::object;
 using namespace lld;
 using namespace lld::elf;
 
-// A symbol to print: its address, and its line's index in getSymbolStrings.
-struct SectionSym {
-  Defined *sym;
-  uint64_t va;
-  size_t line;
-};
-using SymbolMapTy = DenseMap<const SectionBase *, SmallVector<SectionSym, 0>>;
-
 static constexpr char indent8[] = "        ";          // 8 spaces
 static constexpr char indent16[] = "                "; // 16 spaces
 
-// Print out the first three columns of a line.
+// Writes v right-aligned in at least width characters, in hex (lower case),
+// ending at end; returns the first character written.
+static char *writeHexBack(char *end, uint64_t v, int width) {
+  char *p = end;
+  do {
+    *--p = "0123456789abcdef"[v & 15];
+    v >>= 4;
+  } while (v);
+  while (end - p < width)
+    *--p = ' ';
+  return p;
+}
+
+// Print out the first four columns of a line: printf's
+// "%16llx %16llx %8llx %5lld ".
 static void writeHeader(Ctx &ctx, raw_ostream &os, uint64_t vma, uint64_t lma,
                         uint64_t size, uint64_t align) {
-  os << format("%16llx %16llx %8llx %5lld ", vma, lma, size, align);
+  char buf[80]; // 3 x 16 hex digits, 20 for the alignment, 4 spaces
+  char *end = buf + sizeof(buf);
+  char *p = end;
+  *--p = ' ';
+  int64_t a = align;
+  uint64_t mag = a < 0 ? 0 - uint64_t(a) : uint64_t(a);
+  char *alignEnd = p;
+  do {
+    *--p = char('0' + mag % 10);
+    mag /= 10;
+  } while (mag);
+  if (a < 0)
+    *--p = '-';
+  while (alignEnd - p < 5)
+    *--p = ' ';
+  *--p = ' ';
+  p = writeHexBack(p, size, 8);
+  *--p = ' ';
+  p = writeHexBack(p, lma, 16);
+  *--p = ' ';
+  p = writeHexBack(p, vma, 16);
+  os.write(p, end - p);
 }
 
 // Returns a list of all symbols that we want to print out.
-static std::vector<Defined *> getSymbols(Ctx &ctx) {
-  std::vector<Defined *> v;
+static SmallVector<Defined *, 0> getSymbols(Ctx &ctx) {
+  SmallVector<Defined *, 0> v;
   for (ELFFileBase *file : ctx.objectFiles)
     for (Symbol *b : file->getSymbols())
       if (auto *dr = dyn_cast<Defined>(b))
@@ -66,44 +93,105 @@ static std::vector<Defined *> getSymbols(Ctx &ctx) {
   return v;
 }
 
-// Returns a map from sections to their symbols.
-static SymbolMapTy getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
-  SymbolMapTy ret;
-  for (size_t i = 0, e = syms.size(); i != e; ++i)
-    ret[syms[i]->section].push_back({syms[i], syms[i]->getVA(ctx), i});
+// The symbols to print, grouped by section (in no particular order of the
+// sections) and sorted by address within a section, and their lines.
+struct SectionSyms {
+  // Sorted by (key, index): first (symbol, unused) to drop duplicates, then
+  // (section, address).
+  struct Entry {
+    uint64_t key[2];
+    size_t index; // in getSymbols' order: ties keep it
+    Defined *sym;
+  };
+  static constexpr size_t shardSize = 1024;
 
-  // Sort symbols by address. We want to print out symbols in the
-  // order in the output file rather than the order they appeared
-  // in the input files.
-  SmallPtrSet<Defined *, 4> set;
-  for (auto &it : ret) {
-    // Deduplicate symbols which need a canonical PLT entry/copy relocation.
-    set.clear();
-    llvm::erase_if(it.second, [&](const SectionSym &a) {
-      return !set.insert(a.sym).second;
-    });
+  SmallVector<Entry, 0> entries;
+  // The lines of entries, formatted in parallel, shardSize entries per shard;
+  // ends[i] is the end of entry i's line within its shard.
+  SmallVector<SmallString<0>, 0> shards;
+  SmallVector<uint32_t, 0> ends;
 
-    llvm::stable_sort(it.second, [](const SectionSym &a, const SectionSym &b) {
-      return a.va < b.va;
-    });
+  // Writes the lines of the symbols of sec.
+  void write(raw_ostream &os, const SectionBase *sec) const {
+    const Entry *it =
+        llvm::lower_bound(entries, uint64_t(uintptr_t(sec)),
+                          [](const Entry &e, uint64_t s) { return e.key[0] < s; });
+    size_t i = it - entries.begin(), e = i;
+    while (e != entries.size() && entries[e].key[0] == uint64_t(uintptr_t(sec)))
+      ++e;
+    while (i != e) {
+      size_t shard = i / shardSize;
+      size_t last = std::min(e, (shard + 1) * shardSize);
+      size_t begin = i % shardSize ? ends[i - 1] : 0;
+      os << StringRef(shards[shard]).slice(begin, ends[last - 1]);
+      i = last;
+    }
   }
-  return ret;
+};
+
+// Writes a symbol's name, demangled with --demangle, and its version suffix.
+static void writeSymbolName(Ctx &ctx, raw_ostream &os, const Symbol &sym) {
+  StringRef name = sym.getName();
+  if (ctx.arg.demangle)
+    os << demangle(std::string_view(name.data(), name.size()));
+  else
+    os << name;
+  const char *suffix = sym.getVersionSuffix();
+  if (*suffix == '@')
+    os << suffix;
 }
 
-// The map file lines of syms, in order. Demangling symbols (which is what
-// toStr(ctx, ) does) is slow, so we do that in batch using parallel-for.
-static std::unique_ptr<std::string[]>
-getSymbolStrings(Ctx &ctx, ArrayRef<Defined *> syms) {
-  auto strs = std::make_unique<std::string[]>(syms.size());
-  parallelFor(0, syms.size(), [&](size_t i) {
-    raw_string_ostream os(strs[i]);
-    OutputSection *osec = syms[i]->getOutputSection();
-    uint64_t vma = syms[i]->getVA(ctx);
-    uint64_t lma = osec ? osec->getLMA() + vma - osec->getVA(0) : 0;
-    writeHeader(ctx, os, vma, lma, syms[i]->getSize(), 1);
-    os << indent16 << toStr(ctx, *syms[i]);
+static SectionSyms getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
+  using Entry = SectionSyms::Entry;
+  SectionSyms ret;
+  ret.entries.resize(syms.size());
+  for (size_t i = 0, e = syms.size(); i != e; ++i)
+    ret.entries[i] = {{uint64_t(uintptr_t(syms[i])), 0}, i, syms[i]};
+  auto less = [](const Entry &a, const Entry &b) {
+    if (a.key[0] != b.key[0])
+      return a.key[0] < b.key[0];
+    if (a.key[1] != b.key[1])
+      return a.key[1] < b.key[1];
+    return a.index < b.index;
+  };
+
+  // Deduplicate symbols which need a canonical PLT entry/copy relocation,
+  // keeping the first.
+  llvm::sort(ret.entries, less);
+  ret.entries.erase(llvm::unique(ret.entries,
+                                 [](const Entry &a, const Entry &b) {
+                                   return a.sym == b.sym;
+                                 }),
+                    ret.entries.end());
+
+  // Sort symbols by address. We want to print out symbols in the order in the
+  // output file rather than the order they appeared in the input files.
+  parallelFor(0, ret.entries.size(), [&](size_t i) {
+    Entry &e = ret.entries[i];
+    e.key[0] = uint64_t(uintptr_t(e.sym->section));
+    e.key[1] = e.sym->getVA(ctx);
   });
-  return strs;
+  llvm::sort(ret.entries, less);
+
+  // Demangling symbols is slow, so the lines are formatted in parallel.
+  size_t n = ret.entries.size();
+  ret.shards.resize((n + SectionSyms::shardSize - 1) / SectionSyms::shardSize);
+  ret.ends.resize(n);
+  parallelFor(0, ret.shards.size(), [&](size_t shard) {
+    raw_svector_ostream os(ret.shards[shard]);
+    size_t end = std::min(n, (shard + 1) * SectionSyms::shardSize);
+    for (size_t i = shard * SectionSyms::shardSize; i != end; ++i) {
+      const Entry &e = ret.entries[i];
+      OutputSection *osec = e.sym->getOutputSection();
+      uint64_t lma = osec ? osec->getLMA() + e.key[1] - osec->getVA(0) : 0;
+      writeHeader(ctx, os, e.key[1], lma, e.sym->getSize(), 1);
+      os << indent16;
+      writeSymbolName(ctx, os, *e.sym);
+      os << '\n';
+      ret.ends[i] = os.tell();
+    }
+  });
+  return ret;
 }
 
 // Print .eh_frame contents. Since the section consists of EhSectionPieces,
@@ -153,9 +241,7 @@ static void printEhFrame(Ctx &ctx, raw_ostream &os, const EhFrameSection *sec) {
 
 static void writeMapFile(Ctx &ctx, raw_fd_ostream &os) {
   // Collect symbol info that we want to print out.
-  std::vector<Defined *> syms = getSymbols(ctx);
-  SymbolMapTy sectionSyms = getSectionSyms(ctx, syms);
-  std::unique_ptr<std::string[]> symStr = getSymbolStrings(ctx, syms);
+  SectionSyms sectionSyms = getSectionSyms(ctx, getSymbols(ctx));
 
   // Print out the header line.
   int w = 16;
@@ -163,6 +249,9 @@ static void writeMapFile(Ctx &ctx, raw_fd_ostream &os) {
      << "     Size Align Out     In      Symbol\n";
 
   OutputSection *osec = nullptr;
+  // The name of the file of the input section printed last.
+  const InputFile *lastFile = nullptr;
+  std::string lastFileStr = toStr(ctx, lastFile);
   for (SectionCommand *cmd : ctx.script->sectionCommands) {
     if (auto *assign = dyn_cast<SymbolAssignment>(cmd)) {
       if (assign->provide && !assign->sym)
@@ -191,11 +280,12 @@ static void writeMapFile(Ctx &ctx, raw_fd_ostream &os) {
 
           writeHeader(ctx, os, isec->getVA(), osec->getLMA() + isec->outSecOff,
                       isec->getSize(), isec->addralign);
-          os << indent8 << toStr(ctx, isec) << '\n';
-          auto it = sectionSyms.find(isec);
-          if (it != sectionSyms.end())
-            for (const SectionSym &s : it->second)
-              os << symStr[s.line] << '\n';
+          if (isec->file != lastFile) {
+            lastFile = isec->file;
+            lastFileStr = toStr(ctx, lastFile);
+          }
+          os << indent8 << lastFileStr << ":(" << isec->name << ")\n";
+          sectionSyms.write(os, isec);
         }
         continue;
       }
