@@ -15,6 +15,7 @@
 #ifndef LLVM_CODEGEN_SCHEDULEDAG_H
 #define LLVM_CODEGEN_SCHEDULEDAG_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/PointerIntPair.h"
 #include "llvm/ADT/SmallSet.h"
@@ -541,7 +542,7 @@ class TargetRegisterInfo;
 
     virtual bool isBottomUp() const = 0;
 
-    virtual void initNodes(std::vector<SUnit> &SUnits) = 0;
+    virtual void initNodes(SmallVectorImpl<SUnit> &SUnits) = 0;
     virtual void addNode(const SUnit *SU) = 0;
     virtual void updateNode(const SUnit *SU) = 0;
     virtual void releaseState() = 0;
@@ -559,7 +560,7 @@ class TargetRegisterInfo;
 
     virtual void push(SUnit *U) = 0;
 
-    void push_all(const std::vector<SUnit *> &Nodes) {
+    void push_all(ArrayRef<SUnit *> Nodes) {
       for (SUnit *SU : Nodes)
         push(SU);
     }
@@ -593,7 +594,9 @@ class TargetRegisterInfo;
     const TargetRegisterInfo *TRI;      ///< Target processor register info
     MachineFunction &MF;                ///< Machine function
     MachineRegisterInfo &MRI;           ///< Virtual/real register map
-    std::vector<SUnit> SUnits;          ///< The scheduling units.
+    /// The scheduling units: reserved before they are made, so the SUnit
+    /// pointers in edges, queues and the topological order stay valid.
+    SmallVector<SUnit, 0> SUnits;
     SUnit EntrySU;                      ///< Special node for the region entry.
     SUnit ExitSU;                       ///< Special node for the region exit.
 
@@ -708,7 +711,7 @@ class TargetRegisterInfo;
   };
 
   template <> struct GraphTraits<ScheduleDAG*> : public GraphTraits<SUnit*> {
-    typedef pointer_iterator<std::vector<SUnit>::iterator> nodes_iterator;
+    typedef pointer_iterator<SUnit *> nodes_iterator;
     static nodes_iterator nodes_begin(ScheduleDAG *G) {
       return nodes_iterator(G->SUnits.begin());
     }
@@ -723,7 +726,7 @@ class TargetRegisterInfo;
   /// This allows a very fast implementation of IsReachable, for example.
   class ScheduleDAGTopologicalSort {
     /// A reference to the ScheduleDAG's SUnits.
-    std::vector<SUnit> &SUnits;
+    SmallVectorImpl<SUnit> &SUnits;
     SUnit *ExitSU;
 
     // Have any new nodes been added?
@@ -763,7 +766,7 @@ class TargetRegisterInfo;
     void FixOrder();
 
   public:
-    LLVM_ABI ScheduleDAGTopologicalSort(std::vector<SUnit> &SUnits,
+    LLVM_ABI ScheduleDAGTopologicalSort(SmallVectorImpl<SUnit> &SUnits,
                                         SUnit *ExitSU);
 
     /// Add a SUnit without predecessors to the end of the topological order. It

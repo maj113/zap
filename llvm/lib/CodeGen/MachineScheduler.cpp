@@ -623,7 +623,7 @@ void AntiDepState::exitRegion(MachineBasicBlock::iterator Begin,
 }
 
 bool AntiDepState::breakAntiDependencies(
-    const std::vector<SUnit> &SUnits, MachineBasicBlock::iterator Begin,
+    ArrayRef<SUnit> SUnits, MachineBasicBlock::iterator Begin,
     MachineBasicBlock::iterator End,
     AntiDepBreaker::DbgValueVector &DbgValues) {
   if (!Breaker)
@@ -1586,7 +1586,7 @@ public:
 protected:
   void clusterNeighboringMemOps(ArrayRef<MemOpInfo> MemOps, bool FastCluster,
                                 ScheduleDAGInstrs *DAG);
-  void collectMemOpRecords(std::vector<SUnit> &SUnits,
+  void collectMemOpRecords(MutableArrayRef<SUnit> SUnits,
                            SmallVectorImpl<MemOpInfo> &MemOpRecords);
   bool groupMemOps(ArrayRef<MemOpInfo> MemOps, ScheduleDAGInstrs *DAG,
                    DenseMap<unsigned, SmallVector<MemOpInfo, 32>> &Groups);
@@ -1731,7 +1731,7 @@ void BaseMemOpClusterMutation::clusterNeighboringMemOps(
 }
 
 void BaseMemOpClusterMutation::collectMemOpRecords(
-    std::vector<SUnit> &SUnits, SmallVectorImpl<MemOpInfo> &MemOpRecords) {
+    MutableArrayRef<SUnit> SUnits, SmallVectorImpl<MemOpInfo> &MemOpRecords) {
   for (auto &SU : SUnits) {
     if ((IsLoad && !SU.getInstr()->mayLoad()) ||
         (!IsLoad && !SU.getInstr()->mayStore()))
