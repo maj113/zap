@@ -3566,14 +3566,6 @@ bool X86AsmParser::validateInstruction(MCInst &Inst, const OperandVector &Ops) {
         return Warning(Ops[0]->getStartLoc(), "mask, index, and destination "
                                               "registers should be distinct");
     }
-  } else if (isTCMMIMFP16PS(Opcode) || isTCMMRLFP16PS(Opcode) ||
-             isTDPBF16PS(Opcode) || isTDPFP16PS(Opcode) || isTDPBSSD(Opcode) ||
-             isTDPBSUD(Opcode) || isTDPBUSD(Opcode) || isTDPBUUD(Opcode)) {
-    MCRegister SrcDest = Inst.getOperand(0).getReg();
-    MCRegister Src1 = Inst.getOperand(2).getReg();
-    MCRegister Src2 = Inst.getOperand(3).getReg();
-    if (SrcDest == Src1 || SrcDest == Src2 || Src1 == Src2)
-      return Error(Ops[0]->getStartLoc(), "all tmm registers must be distinct");
   }
 
   // High 8-bit regs (AH/BH/CH/DH) are incompatible with encodings that imply
@@ -3791,13 +3783,6 @@ bool X86AsmParser::matchAndEmitATTInstruction(
     if (ErrorLoc == SMLoc())
       ErrorLoc = IDLoc;
     return Error(ErrorLoc, "immediate must be an integer in range [0, 15]",
-                 EmptyRange, MatchingInlineAsm);
-  }
-  case Match_InvalidImmUnsignedi6: {
-    SMLoc ErrorLoc = ((X86Operand &)*Operands[ErrorInfo]).getStartLoc();
-    if (ErrorLoc == SMLoc())
-      ErrorLoc = IDLoc;
-    return Error(ErrorLoc, "immediate must be an integer in range [0, 63]",
                  EmptyRange, MatchingInlineAsm);
   }
   case Match_MissingFeature:
@@ -4159,14 +4144,6 @@ bool X86AsmParser::matchAndEmitIntelInstruction(
     if (ErrorLoc == SMLoc())
       ErrorLoc = IDLoc;
     return Error(ErrorLoc, "immediate must be an integer in range [0, 15]",
-                 EmptyRange, MatchingInlineAsm);
-  }
-
-  if (llvm::count(Match, Match_InvalidImmUnsignedi6) == 1) {
-    SMLoc ErrorLoc = ((X86Operand &)*Operands[ErrorInfo]).getStartLoc();
-    if (ErrorLoc == SMLoc())
-      ErrorLoc = IDLoc;
-    return Error(ErrorLoc, "immediate must be an integer in range [0, 63]",
                  EmptyRange, MatchingInlineAsm);
   }
 

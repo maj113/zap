@@ -26,7 +26,6 @@
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/CodeGen/TileShapeInfo.h"
 #include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Type.h"
@@ -542,28 +541,24 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 }
 
 unsigned X86RegisterInfo::getNumSupportedRegs(const MachineFunction &MF) const {
-  // All existing Intel CPUs that support AMX support AVX512 and all existing
-  // Intel CPUs that support APX support AMX. AVX512 implies AVX.
+  // All existing Intel CPUs that support APX support AVX512. AVX512 implies
+  // AVX.
   //
   // We enumerate the registers in X86GenRegisterInfo.inc in this order:
   //
   // Registers before AVX512,
   // AVX512 registers (X/YMM16-31, ZMM0-31, K registers)
-  // AMX registers (TMM)
   // APX registers (R16-R31)
   //
   // and try to return the minimum number of registers supported by the target.
   static_assert((X86::R15WH + 1 == X86::YMM0) && (X86::YMM15 + 1 == X86::K0) &&
-                    (X86::K6_K7 + 1 == X86::TMMCFG) &&
-                    (X86::TMM7 + 1 == X86::R16) &&
+                    (X86::K6_K7 + 1 == X86::R16) &&
                     (X86::R31WH + 1 == X86::NUM_TARGET_REGS),
                 "Register number may be incorrect");
 
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
   if (ST.hasEGPR())
     return X86::NUM_TARGET_REGS;
-  if (ST.hasAMXTILE())
-    return X86::TMM7 + 1;
   if (ST.hasAVX512())
     return X86::K6_K7 + 1;
   if (ST.hasAVX())
@@ -620,10 +615,6 @@ bool X86RegisterInfo::isFixedRegister(const MachineFunction &MF,
     return true;
 
   return X86GenRegisterInfo::isFixedRegister(MF, PhysReg);
-}
-
-bool X86RegisterInfo::isTileRegisterClass(const TargetRegisterClass *RC) const {
-  return RC->getID() == X86::TILERegClassID;
 }
 
 //===----------------------------------------------------------------------===//
@@ -899,51 +890,6 @@ Register X86RegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   return TFI->hasFP(MF) ? FramePtr : StackPtr;
 }
 
-static ShapeT getTileShape(Register VirtReg, VirtRegMap *VRM,
-                           const MachineRegisterInfo *MRI) {
-  if (VRM->hasShape(VirtReg))
-    return VRM->getShape(VirtReg);
-
-  const MachineOperand &Def = *MRI->def_begin(VirtReg);
-  MachineInstr *MI = const_cast<MachineInstr *>(Def.getParent());
-  unsigned OpCode = MI->getOpcode();
-  switch (OpCode) {
-  default:
-    llvm_unreachable("Unexpected machine instruction on tile register!");
-    break;
-  case X86::COPY: {
-    Register SrcReg = MI->getOperand(1).getReg();
-    ShapeT Shape = getTileShape(SrcReg, VRM, MRI);
-    VRM->assignVirt2Shape(VirtReg, Shape);
-    return Shape;
-  }
-  // We only collect the tile shape that is defined.
-  case X86::PTILELOADDV:
-  case X86::PTILELOADDT1V:
-  case X86::PTDPBSSDV:
-  case X86::PTDPBSUDV:
-  case X86::PTDPBUSDV:
-  case X86::PTDPBUUDV:
-  case X86::PTILEZEROV:
-  case X86::PTDPBF16PSV:
-  case X86::PTDPFP16PSV:
-  case X86::PTCMMIMFP16PSV:
-  case X86::PTCMMRLFP16PSV:
-  case X86::PTILELOADDRSV:
-  case X86::PTILELOADDRST1V:
-  case X86::PTDPBF8PSV:
-  case X86::PTDPBHF8PSV:
-  case X86::PTDPHBF8PSV:
-  case X86::PTDPHF8PSV: {
-    MachineOperand &MO1 = MI->getOperand(1);
-    MachineOperand &MO2 = MI->getOperand(2);
-    ShapeT Shape(&MO1, &MO2, MRI);
-    VRM->assignVirt2Shape(VirtReg, Shape);
-    return Shape;
-  }
-  }
-}
-
 bool X86RegisterInfo::getRegAllocationHints(
     Register VirtReg, ArrayRef<MCPhysReg> Order,
     SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF,
@@ -955,78 +901,45 @@ bool X86RegisterInfo::getRegAllocationHints(
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
   const TargetRegisterInfo &TRI = *ST.getRegisterInfo();
 
-  unsigned ID = RC.getID();
-
-  if (!VRM)
+  if (!VRM || !ST.hasNDD() || !TRI.isGeneralPurposeRegisterClass(&RC))
     return BaseImplRetVal;
 
-  if (ID != X86::TILERegClassID) {
-    if (!ST.hasNDD() || !TRI.isGeneralPurposeRegisterClass(&RC))
-      return BaseImplRetVal;
+  // Add any two address hints after any copy hints.
+  SmallSet<unsigned, 4> TwoAddrHints;
 
-    // Add any two address hints after any copy hints.
-    SmallSet<unsigned, 4> TwoAddrHints;
-
-    auto TryAddNDDHint = [&](const MachineOperand &MO) {
-      Register Reg = MO.getReg();
-      Register PhysReg = Reg.isPhysical() ? Reg : Register(VRM->getPhys(Reg));
-      if (PhysReg && !MRI->isReserved(PhysReg) && !Hints.contains(PhysReg))
-        TwoAddrHints.insert(PhysReg);
-    };
-
-    // NDD instructions is compressible when Op0 is allocated to the same
-    // physic register as Op1 (or Op2 if it's commutable).
-    for (auto &MO : MRI->reg_nodbg_operands(VirtReg)) {
-      const MachineInstr &MI = *MO.getParent();
-      if (!X86::getNonNDVariant(MI.getOpcode()))
-        continue;
-      unsigned OpIdx = MI.getOperandNo(&MO);
-      if (OpIdx == 0) {
-        assert(MI.getOperand(1).isReg());
-        TryAddNDDHint(MI.getOperand(1));
-        if (MI.isCommutable()) {
-          assert(MI.getOperand(2).isReg());
-          TryAddNDDHint(MI.getOperand(2));
-        }
-      } else if (OpIdx == 1) {
-        TryAddNDDHint(MI.getOperand(0));
-      } else if (MI.isCommutable() && OpIdx == 2) {
-        TryAddNDDHint(MI.getOperand(0));
-      }
-    }
-
-    for (MCPhysReg OrderReg : Order)
-      if (TwoAddrHints.count(OrderReg))
-        Hints.insert(OrderReg);
-
-    return BaseImplRetVal;
-  }
-
-  ShapeT VirtShape = getTileShape(VirtReg, const_cast<VirtRegMap *>(VRM), MRI);
-  auto AddHint = [&](MCPhysReg PhysReg) {
-    Register VReg = Matrix->getOneVReg(PhysReg);
-    if (VReg == MCRegister::NoRegister) { // Not allocated yet
-      Hints.insert(PhysReg);
-      return;
-    }
-    ShapeT PhysShape = getTileShape(VReg, const_cast<VirtRegMap *>(VRM), MRI);
-    if (PhysShape == VirtShape)
-      Hints.insert(PhysReg);
+  auto TryAddNDDHint = [&](const MachineOperand &MO) {
+    Register Reg = MO.getReg();
+    Register PhysReg = Reg.isPhysical() ? Reg : Register(VRM->getPhys(Reg));
+    if (PhysReg && !MRI->isReserved(PhysReg) && !Hints.contains(PhysReg))
+      TwoAddrHints.insert(PhysReg);
   };
 
-  SmallSetVector<MCPhysReg, 16> CopyHints(Hints);
-  Hints.clear();
-  for (auto Hint : CopyHints) {
-    if (RC.contains(Hint) && !MRI->isReserved(Hint))
-      AddHint(Hint);
-  }
-  for (MCPhysReg PhysReg : Order) {
-    if (!CopyHints.contains(PhysReg) && RC.contains(PhysReg) &&
-        !MRI->isReserved(PhysReg))
-      AddHint(PhysReg);
+  // NDD instructions is compressible when Op0 is allocated to the same
+  // physic register as Op1 (or Op2 if it's commutable).
+  for (auto &MO : MRI->reg_nodbg_operands(VirtReg)) {
+    const MachineInstr &MI = *MO.getParent();
+    if (!X86::getNonNDVariant(MI.getOpcode()))
+      continue;
+    unsigned OpIdx = MI.getOperandNo(&MO);
+    if (OpIdx == 0) {
+      assert(MI.getOperand(1).isReg());
+      TryAddNDDHint(MI.getOperand(1));
+      if (MI.isCommutable()) {
+        assert(MI.getOperand(2).isReg());
+        TryAddNDDHint(MI.getOperand(2));
+      }
+    } else if (OpIdx == 1) {
+      TryAddNDDHint(MI.getOperand(0));
+    } else if (MI.isCommutable() && OpIdx == 2) {
+      TryAddNDDHint(MI.getOperand(0));
+    }
   }
 
-  return true;
+  for (MCPhysReg OrderReg : Order)
+    if (TwoAddrHints.count(OrderReg))
+      Hints.insert(OrderReg);
+
+  return BaseImplRetVal;
 }
 
 const TargetRegisterClass *X86RegisterInfo::constrainRegClassToNonRex2(

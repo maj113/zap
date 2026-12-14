@@ -231,8 +231,7 @@ library LLVMInstrumentation llvm/lib/Transforms/Instrumentation/ CGProfile Contr
     linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMX86CodeGen llvm/lib/Target/X86/ X86ArgumentStackSlotRebase X86AsmPrinter X86AvoidTrailingCall
     X86CallFrameOptimization X86CallingConv X86CleanupLocalDynamicTLS X86CmovConversion X86DomainReassignment
-    X86GlobalBaseReg X86LowerTileCopy X86LowerAMXType X86TileConfig X86FastPreTileConfig X86FastTileConfig
-    X86PreTileConfig X86ExpandPseudo X86FastISel X86FenceNonTemporalStores X86FixupBWInsts X86FixupLEAs
+    X86GlobalBaseReg X86ExpandPseudo X86FastISel X86FenceNonTemporalStores X86FixupBWInsts X86FixupLEAs
     X86FixupInstTuning X86FixupVectorConstants X86AvoidStoreForwardingBlocks X86DynAllocaExpander X86FixupSetCC
     X86FlagsCopyLowering X86FloatingPoint X86FrameLowering X86ISelDAGToDAG X86ISelLowering X86ISelLoweringCall
     X86IndirectBranchTracking X86IndirectThunks X86InsertVZeroUpper X86InsertX87Wait X86InternalCallContract

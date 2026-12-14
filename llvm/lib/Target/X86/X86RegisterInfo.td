@@ -417,16 +417,6 @@ def KPAIRS : RegisterTuples<[sub_mask_0, sub_mask_1],
                              [(add K0, K2, K4, K6), (add K1, K3, K5, K7)]>;
 }
 
-// TMM registers, used by AMX instructions.
-let PositionOrder = 3 in {
-  // Tile config registers.
-  def TMMCFG: X86Reg<"tmmcfg", 0>;
-  // Tile "registers".
-  foreach  Index = 0-7 in {
-    def TMM#Index : X86Reg<"tmm"#Index, Index>;
-  }
-}
-
 // Floating point stack registers. These don't map one-to-one to the FP
 // pseudo registers, but we still mark them as aliasing FP registers. That
 // way both kinds can be live without exceeding the stack depth. ST registers
@@ -835,18 +825,12 @@ def VK16WM  : RegisterClass<"X86", [v16i1], 16, (add VK8WM)>   {let Size = 16;}
 def VK32WM  : RegisterClass<"X86", [v32i1], 32, (add VK16WM)> {let Size = 32;}
 def VK64WM  : RegisterClass<"X86", [v64i1], 64, (add VK32WM)> {let Size = 64;}
 
-// Tiles
-let CopyCost = -1 in // Don't allow copying of tile registers
-def TILE : RegisterClass<"X86", [x86amx], 8192,
-                         (sequence "TMM%u", 0, 7)> {let Size = 8192;}
-
 //===----------------------------------------------------------------------===//
 // Register categories.
 //
 
-// The TILE and VK*PAIR registers may not be "fixed", but we don't want them
-// anyway.
+// The VK*PAIR registers may not be "fixed", but we don't want them anyway.
 def FixedRegisters : RegisterCategory<[DEBUG_REG, CONTROL_REG, CCR, FPCCR,
-                                       DFCCR, TILE, VK1PAIR, VK2PAIR, VK4PAIR,
+                                       DFCCR, VK1PAIR, VK2PAIR, VK4PAIR,
                                        VK8PAIR, VK16PAIR]>;
 def GeneralPurposeRegisters : RegisterCategory<[GR64, GR32, GR16, GR8]>;

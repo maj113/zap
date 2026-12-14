@@ -370,8 +370,7 @@ private:
                         uint64_t TSFlags, PrefixKind Kind, uint64_t StartByte,
                         SmallVectorImpl<char> &CB,
                         SmallVectorImpl<MCFixup> &Fixups,
-                        const MCSubtargetInfo &STI,
-                        bool ForceSIB = false) const;
+                        const MCSubtargetInfo &STI) const;
 
   PrefixKind emitPrefixImpl(const MCInst &MI, const MCSubtargetInfo &STI,
                             SmallVectorImpl<char> &CB) const;
@@ -586,8 +585,7 @@ void X86MCCodeEmitter::emitSIBByte(unsigned SS, unsigned Index, unsigned Base,
 void X86MCCodeEmitter::emitMemModRMByte(
     const MCInst &MI, unsigned Op, unsigned RegOpcodeField, uint64_t TSFlags,
     PrefixKind Kind, uint64_t StartByte, SmallVectorImpl<char> &CB,
-    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI,
-    bool ForceSIB) const {
+    SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI) const {
   const MCOperand &Disp = MI.getOperand(Op + X86::AddrDisp);
   const MCOperand &Base = MI.getOperand(Op + X86::AddrBaseReg);
   const MCOperand &Scale = MI.getOperand(Op + X86::AddrScaleAmt);
@@ -597,7 +595,7 @@ void X86MCCodeEmitter::emitMemModRMByte(
   // Handle %rip relative addressing.
   if (BaseReg == X86::RIP ||
       BaseReg == X86::EIP) { // [disp32+rIP] in X86-64 mode
-    assert(!IndexReg.getReg() && !ForceSIB && "Invalid rip-relative address");
+    assert(!IndexReg.getReg() && "Invalid rip-relative address");
     emitByte(modRMByte(0, RegOpcodeField, 5), CB);
 
     unsigned Opcode = MI.getOpcode();
@@ -744,7 +742,7 @@ void X86MCCodeEmitter::emitMemModRMByte(
   bool AllowDisp8 = !UseDisp32;
 
   // Determine whether a SIB byte is needed.
-  if (!ForceSIB && !X86II::needSIB(BaseReg, IndexReg.getReg())) {
+  if (!X86II::needSIB(BaseReg, IndexReg.getReg())) {
     if (!BaseReg) { // [disp32]     in X86-32 mode
       emitByte(modRMByte(0, RegOpcodeField, 5), CB);
       emitImmediate(Disp, MI.getLoc(), FK_Data_4, false, StartByte, CB, Fixups);
@@ -1041,7 +1039,6 @@ X86MCCodeEmitter::emitVEXOpcodePrefix(int MemOperand, const MCInst &MI,
   case X86II::RawFrm:
     break;
   case X86II::MRMDestMemCC:
-  case X86II::MRMDestMemFSIB:
   case X86II::MRMDestMem: {
     // MRMDestMem instructions forms:
     //  MemAddr, src1(ModR/M)
@@ -1073,7 +1070,6 @@ X86MCCodeEmitter::emitVEXOpcodePrefix(int MemOperand, const MCInst &MI,
     break;
   }
   case X86II::MRMSrcMemCC:
-  case X86II::MRMSrcMemFSIB:
   case X86II::MRMSrcMem: {
     // MRMSrcMem instructions forms:
     //  src1(ModR/M), MemAddr
@@ -1620,11 +1616,10 @@ void X86MCCodeEmitter::encodeInstruction(const MCInst &MI,
     emitByte(BaseOpcode + CC, CB);
     unsigned SrcRegNum = CurOp + X86::AddrNumOperands;
     emitMemModRMByte(MI, CurOp + 1, getX86RegNum(MI.getOperand(0)), TSFlags,
-                     Kind, StartByte, CB, Fixups, STI, false);
+                     Kind, StartByte, CB, Fixups, STI);
     CurOp = SrcRegNum + 3; // skip reg, VEX_V4 and CC
     break;
   }
-  case X86II::MRMDestMemFSIB:
   case X86II::MRMDestMem: {
     emitByte(BaseOpcode, CB);
     unsigned SrcRegNum = CurOp + X86::AddrNumOperands;
@@ -1638,9 +1633,8 @@ void X86MCCodeEmitter::encodeInstruction(const MCInst &MI,
     if (IsND) // Skip new data destination
       ++CurOp;
 
-    bool ForceSIB = (Form == X86II::MRMDestMemFSIB);
     emitMemModRMByte(MI, CurOp, getX86RegNum(MI.getOperand(SrcRegNum)), TSFlags,
-                     Kind, StartByte, CB, Fixups, STI, ForceSIB);
+                     Kind, StartByte, CB, Fixups, STI);
     CurOp = SrcRegNum + 1;
     break;
   }
@@ -1716,7 +1710,6 @@ void X86MCCodeEmitter::encodeInstruction(const MCInst &MI,
                      getX86RegNum(MI.getOperand(FirstOp)), CB);
     break;
   }
-  case X86II::MRMSrcMemFSIB:
   case X86II::MRMSrcMem: {
     unsigned FirstMemOp = CurOp + 1;
 
@@ -1731,9 +1724,8 @@ void X86MCCodeEmitter::encodeInstruction(const MCInst &MI,
 
     emitByte(BaseOpcode, CB);
 
-    bool ForceSIB = (Form == X86II::MRMSrcMemFSIB);
     emitMemModRMByte(MI, FirstMemOp, getX86RegNum(MI.getOperand(CurOp)),
-                     TSFlags, Kind, StartByte, CB, Fixups, STI, ForceSIB);
+                     TSFlags, Kind, StartByte, CB, Fixups, STI);
     CurOp = FirstMemOp + X86::AddrNumOperands;
     if (HasVEX_I8Reg)
       I8RegNum = getX86RegEncoding(MI, CurOp++);

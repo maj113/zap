@@ -77,9 +77,6 @@ include "X86InstrTDX.td"
 // Key Locker instructions
 include "X86InstrKL.td"
 
-// AMX instructions
-include "X86InstrAMX.td"
-
 // AVX10 V2 AUX instructions
 include "X86InstrAVX10_V2_AUX.td"
 
