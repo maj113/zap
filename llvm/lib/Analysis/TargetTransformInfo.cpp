@@ -601,16 +601,6 @@ unsigned TargetTransformInfo::getCacheLineSize() const {
   return TTIImpl->getCacheLineSize();
 }
 
-std::optional<unsigned>
-TargetTransformInfo::getCacheSize(CacheLevel Level) const {
-  return TTIImpl->getCacheSize(Level);
-}
-
-std::optional<unsigned>
-TargetTransformInfo::getCacheAssociativity(CacheLevel Level) const {
-  return TTIImpl->getCacheAssociativity(Level);
-}
-
 std::optional<unsigned> TargetTransformInfo::getMinPageSize() const {
   return TTIImpl->getMinPageSize();
 }

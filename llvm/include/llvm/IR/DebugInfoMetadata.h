@@ -2034,11 +2034,7 @@ public:
     LastDebugNameTableKind = Apple
   };
 
-  LLVM_ABI static std::optional<DebugEmissionKind>
-  getEmissionKind(StringRef Str);
   LLVM_ABI static const char *emissionKindString(DebugEmissionKind EK);
-  LLVM_ABI static std::optional<DebugNameTableKind>
-  getNameTableKind(StringRef Str);
   LLVM_ABI static const char *nameTableKindString(DebugNameTableKind PK);
 
 private:

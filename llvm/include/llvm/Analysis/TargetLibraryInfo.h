@@ -455,10 +455,6 @@ public:
     return Impl->CustomNames.find(F)->second;
   }
 
-  LLVM_ABI static void initBoolExtensionsForTriple(bool &ShouldZExtBoolParam,
-                                                   bool &ShouldZExtBoolReturn,
-                                                   const Triple &T);
-
   LLVM_ABI static void initExtensionsForTriple(bool &ShouldExtI32Param,
                                                bool &ShouldExtI32Return,
                                                bool &ShouldSignExtI32Param,

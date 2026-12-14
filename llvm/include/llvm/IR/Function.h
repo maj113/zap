@@ -340,12 +340,6 @@ public:
   /// adds the attribute to the list of attributes for the given arg.
   void addParamAttr(unsigned ArgNo, Attribute Attr);
 
-  /// removes the attribute from the list of attributes.
-  void removeAttributeAtIndex(unsigned i, Attribute::AttrKind Kind);
-
-  /// removes the attribute from the list of attributes.
-  void removeAttributeAtIndex(unsigned i, StringRef Kind);
-
   /// Remove function attributes from this function.
   void removeFnAttr(Attribute::AttrKind Kind);
 
@@ -364,9 +358,6 @@ public:
   void removeParamAttr(unsigned ArgNo, Attribute::AttrKind Kind);
 
   /// removes the attribute from the list of attributes.
-  void removeParamAttr(unsigned ArgNo, StringRef Kind);
-
-  /// removes the attribute from the list of attributes.
   void removeParamAttrs(unsigned ArgNo, const AttributeMask &Attrs);
 
   /// Return true if the function has the attribute.
@@ -381,14 +372,8 @@ public:
   /// check if an attributes is in the list of attributes.
   bool hasParamAttribute(unsigned ArgNo, Attribute::AttrKind Kind) const;
 
-  /// Check if an attribute is in the list of attributes.
-  bool hasParamAttribute(unsigned ArgNo, StringRef Kind) const;
-
   /// gets the attribute from the list of attributes.
   Attribute getAttributeAtIndex(unsigned i, Attribute::AttrKind Kind) const;
-
-  /// gets the attribute from the list of attributes.
-  Attribute getAttributeAtIndex(unsigned i, StringRef Kind) const;
 
   /// Check if attribute of the given kind is set at the given index.
   bool hasAttributeAtIndex(unsigned Idx, Attribute::AttrKind Kind) const;

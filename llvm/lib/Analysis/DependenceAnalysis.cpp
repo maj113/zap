@@ -182,10 +182,6 @@ bool Dependence::isInput() const {
 }
 
 // Returns true if this is an output dependence.
-bool Dependence::isOutput() const {
-  return Src->mayWriteToMemory() && Dst->mayWriteToMemory();
-}
-
 // Returns true if a particular level is scalar; that is,
 // if no subscript in the source or destination mention the induction
 // variable associated with the loop at this level.
