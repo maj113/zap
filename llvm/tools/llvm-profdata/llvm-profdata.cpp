@@ -141,7 +141,7 @@ namespace {
 struct WriterContext {
   std::mutex Lock;
   InstrProfWriter Writer;
-  std::vector<std::pair<Error, std::string>> Errors;
+  SmallVector<std::pair<Error, std::string>, 0> Errors;
   std::mutex &ErrLock;
   SmallSet<instrprof_error, 4> &WriterErrorCodes;
 
@@ -369,7 +369,8 @@ static Error mergeInstrProfile(ArrayRef<std::string> Inputs,
   return writeInstrProfile(OutputFilename, Contexts[0]->Writer);
 }
 
-static Error addInput(std::vector<std::string> &Inputs, StringRef Filename) {
+static Error addInput(SmallVectorImpl<std::string> &Inputs,
+                      StringRef Filename) {
   // If it's STDIN just pass it on.
   if (Filename == "-") {
     Inputs.emplace_back(Filename);
@@ -408,7 +409,7 @@ static constexpr const char *Usage =
 static Error mergeMain(ArrayRef<const char *> Args) {
   std::string OutputFilename = "-";
   bool OutputSparse = false;
-  std::vector<std::string> Inputs;
+  SmallVector<std::string, 0> Inputs;
   for (size_t I = 0; I != Args.size(); ++I) {
     StringRef Arg = Args[I];
     if (Arg == "-" || !Arg.starts_with("-")) {
