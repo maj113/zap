@@ -185,7 +185,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 ### Support
 
 Support keeps the platform layer (`Path`, `Process`, `Program`, `Memory`, `Signals`, `Threading`,
-`DynamicLibrary`, `Unix/` and `Windows/`), the numeric core (`APInt`, `APFloat`, `APFixedPoint`,
+`Unix/` and `Windows/`), the numeric core (`APInt`, `APFloat`, `APFixedPoint`,
 `APSInt`, `KnownBits`, `KnownFPClass`, `DivisionByConstantInfo`, `ScaledNumber`, `BlockFrequency`,
 `BranchProbability`, `InstructionCost`), memory and containers (`Allocator`, `MemAlloc`,
 `StringMap`, `SmallVector`, `SmallPtrSet`, `DenseMap`, `FoldingSet`, `IntEqClasses`,
@@ -193,11 +193,10 @@ Support keeps the platform layer (`Path`, `Process`, `Program`, `Memory`, `Signa
 `FormatVariadic`, `NativeFormatting`, `Twine`, `StringRef`, `StringExtras`, `ConvertUTF`,
 `Unicode*`, `Regex` and the regex engine, `GlobPattern`, `SpecialCaseList`, `SourceMgr`,
 `WithColor`, `ScopedPrinter`, `LineIterator`), files and buffers (`MemoryBuffer`,
-`FileOutputBuffer`, `ToolOutputFile`, `VirtualFileSystem`, `VirtualOutput*`, `FileCollector`,
-`TarWriter` for `--reproduce`, `FileUtilities`,
-`Compression`), hashing and checksums (`xxhash`, `BLAKE3` for lld build IDs and CodeView type
+`FileOutputBuffer`, `ToolOutputFile`, `VirtualOutput*`, `TarWriter` for `--reproduce`,
+`FileUtilities`), hashing and checksums (`xxhash`, `BLAKE3` for lld build IDs and CodeView type
 hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and writers
-(`DataExtractor`, `BinaryStream*`, `LEB128`), parallelism (`Parallel`, `ThreadPool`, `Jobserver`,
+(`DataExtractor`, `BinaryStream*`, `LEB128`), parallelism (`Parallel`, `ThreadPool`,
 `RWMutex`), crash and error handling (`Error`, `ErrorHandling`,
 `CrashRecoveryContext`, `PrettyStackTrace`, `Signals`, `Watchdog`, `BuryPointer`), target and
 format helpers that the two targets and three formats use (`AArch64AttributeParser`,
@@ -207,9 +206,12 @@ format helpers that the two targets and three formats use (`AArch64AttributePars
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
 infrastructure that the retained passes still call (`Debug`, `ManagedStatic`), and allocator
 options (`rpmalloc`). Pass 2 deleted `Timer`, `TimeProfiler`, `Signposts`, `Statistic`,
-`DebugCounter`, `GraphWriter`/`DOTGraphTraits` and `DXILABI`.
+`DebugCounter`, `GraphWriter`/`DOTGraphTraits`, `DXILABI`, `DynamicLibrary`, `FileCollector`,
+`Compression`, `Jobserver`, the `VirtualFileSystem` layer, `LockFileManager`/`AdvisoryLock`/
+`ExponentialBackoff`, `ImmutableList` and `Uniformity`.
 A Support header stays only while a retained file outside Support names it;
-`android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
+`android/zapcore_support.py` recomputes the dead set (at wave 67 it holds only `TextInterner`, which
+the reserved-pages work added and nothing uses yet).
 
 Removed from Support and ADT in Phase 1: libc (APFloat's `exp`), Mustache, PluginLoader,
 SourceMgrDiagnosticVerifier, SystemUtils, raw_socket_stream, raw_sha1_ostream, raw_os_ostream,
