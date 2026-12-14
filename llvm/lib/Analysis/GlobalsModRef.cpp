@@ -328,7 +328,8 @@ bool GlobalsAAResult::AnalyzeUsesOfPointer(Value *V,
       if (Call->isDataOperand(&U)) {
         // Detect calls to free.
         if (Call->isArgOperand(&U) &&
-            getFreedOperand(Call, &GetTLI(*Call->getFunction())) == U) {
+            getFreedOperand(Call, &FAM.getResult<TargetLibraryAnalysis>(
+                                      *Call->getFunction())) == U) {
           if (Writers)
             Writers->insert(Call->getParent()->getParent());
         } else {
@@ -921,14 +922,12 @@ ModRefInfo GlobalsAAResult::getModRefInfo(const CallBase *Call,
   return Known;
 }
 
-GlobalsAAResult::GlobalsAAResult(
-    const DataLayout &DL,
-    std::function<const TargetLibraryInfo &(Function &F)> GetTLI)
-    : DL(DL), GetTLI(std::move(GetTLI)) {}
+GlobalsAAResult::GlobalsAAResult(const DataLayout &DL,
+                                 FunctionAnalysisManager &FAM)
+    : DL(DL), FAM(FAM) {}
 
 GlobalsAAResult::GlobalsAAResult(GlobalsAAResult &&Arg)
-    : AAResultBase(std::move(Arg)), DL(Arg.DL),
-      GetTLI(std::move(Arg.GetTLI)),
+    : AAResultBase(std::move(Arg)), DL(Arg.DL), FAM(Arg.FAM),
       NonAddressTakenGlobals(std::move(Arg.NonAddressTakenGlobals)),
       IndirectGlobals(std::move(Arg.IndirectGlobals)),
       AllocsForIndirectGlobals(std::move(Arg.AllocsForIndirectGlobals)),
@@ -944,9 +943,8 @@ GlobalsAAResult::GlobalsAAResult(GlobalsAAResult &&Arg)
 GlobalsAAResult::~GlobalsAAResult() = default;
 
 /*static*/ GlobalsAAResult GlobalsAAResult::analyzeModule(
-    Module &M, std::function<const TargetLibraryInfo &(Function &F)> GetTLI,
-    CallGraph &CG) {
-  GlobalsAAResult Result(M.getDataLayout(), GetTLI);
+    Module &M, FunctionAnalysisManager &FAM, CallGraph &CG) {
+  GlobalsAAResult Result(M.getDataLayout(), FAM);
 
   // Discover which functions aren't recursive, to feed into AnalyzeGlobals.
   Result.CollectSCCMembership(CG);
@@ -965,10 +963,7 @@ AnalysisKey GlobalsAA::Key;
 GlobalsAAResult GlobalsAA::run(Module &M, ModuleAnalysisManager &AM) {
   FunctionAnalysisManager &FAM =
       AM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();
-  auto GetTLI = [&FAM](Function &F) -> TargetLibraryInfo & {
-    return FAM.getResult<TargetLibraryAnalysis>(F);
-  };
-  return GlobalsAAResult::analyzeModule(M, GetTLI,
+  return GlobalsAAResult::analyzeModule(M, FAM,
                                         AM.getResult<CallGraphAnalysis>(M));
 }
 
