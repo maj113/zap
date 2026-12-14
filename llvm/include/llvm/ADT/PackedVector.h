@@ -130,9 +130,6 @@ public:
     Bits |= RHS.Bits;
     return *this;
   }
-
-  const BitVectorTy &raw_bits() const { return Bits; }
-  BitVectorTy &raw_bits() { return Bits; }
 };
 
 } // end namespace llvm

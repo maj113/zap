@@ -69,9 +69,6 @@ public:
   constexpr ManagedStaticBase() = default;
 #endif
 
-  /// isConstructed - Return true if this object has not been created yet.
-  bool isConstructed() const { return Ptr != nullptr; }
-
   LLVM_ABI void destroy() const;
 };
 
