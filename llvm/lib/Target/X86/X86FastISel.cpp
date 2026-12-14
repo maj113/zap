@@ -3346,14 +3346,6 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   if (IsVarArg && IsWin64)
     return false;
 
-  // Don't know about inalloca yet.
-  if (CLI.CB && CLI.CB->hasInAllocaArgument())
-    return false;
-
-  for (auto Flag : CLI.OutFlags)
-    if (Flag.isPreallocated())
-      return false;
-
   // Can't handle import call optimization.
   if (MF->getFunction().getParent()->getModuleFlag("import-call-optimization"))
     return false;

@@ -724,26 +724,8 @@ bool FastISel::lowerCallTo(CallLoweringInfo &CLI) {
       Flags.setCFGuardTarget();
     if (Arg.IsByVal)
       Flags.setByVal();
-    if (Arg.IsInAlloca) {
-      Flags.setInAlloca();
-      // Set the byval flag for CCAssignFn callbacks that don't know about
-      // inalloca. This way we can know how many bytes we should've allocated
-      // and how many bytes a callee cleanup function will pop.  If we port
-      // inalloca to more targets, we'll have to add custom inalloca handling in
-      // the various CC lowering callbacks.
-      Flags.setByVal();
-    }
-    if (Arg.IsPreallocated) {
-      Flags.setPreallocated();
-      // Set the byval flag for CCAssignFn callbacks that don't know about
-      // preallocated. This way we can know how many bytes we should've
-      // allocated and how many bytes a callee cleanup function will pop.  If we
-      // port preallocated to more targets, we'll have to add custom
-      // preallocated handling in the various CC lowering callbacks.
-      Flags.setByVal();
-    }
     MaybeAlign MemAlign = Arg.Alignment;
-    if (Arg.IsByVal || Arg.IsInAlloca || Arg.IsPreallocated) {
+    if (Arg.IsByVal) {
       unsigned FrameSize = DL.getTypeAllocSize(Arg.IndirectType);
 
       // For ByVal, alignment should come from FE. BE will guess if this info

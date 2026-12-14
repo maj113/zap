@@ -152,26 +152,17 @@ static void setArgListEntryAttributes(TargetLoweringBase::ArgListEntry &Entry,
   Entry.IsSRet = paramHasAttr(Src, ArgIdx, Attribute::StructRet);
   Entry.IsNest = paramHasAttr(Src, ArgIdx, Attribute::Nest);
   Entry.IsByVal = paramHasAttr(Src, ArgIdx, Attribute::ByVal);
-  Entry.IsPreallocated = paramHasAttr(Src, ArgIdx, Attribute::Preallocated);
-  Entry.IsInAlloca = paramHasAttr(Src, ArgIdx, Attribute::InAlloca);
   Entry.IsReturned = paramHasAttr(Src, ArgIdx, Attribute::Returned);
   Entry.IsSwiftSelf = paramHasAttr(Src, ArgIdx, Attribute::SwiftSelf);
   Entry.IsSwiftAsync = paramHasAttr(Src, ArgIdx, Attribute::SwiftAsync);
   Entry.Alignment = getParamStackAlign(Src, ArgIdx);
   Entry.IndirectType = nullptr;
-  assert(Entry.IsByVal + Entry.IsPreallocated + Entry.IsInAlloca +
-                 Entry.IsSRet <=
-             1 &&
-         "multiple ABI attributes?");
+  assert(Entry.IsByVal + Entry.IsSRet <= 1 && "multiple ABI attributes?");
   if (Entry.IsByVal) {
     Entry.IndirectType = Src.getParamByValType(ArgIdx);
     if (!Entry.Alignment)
       Entry.Alignment = getParamAlign(Src, ArgIdx);
   }
-  if (Entry.IsPreallocated)
-    Entry.IndirectType = Src.getParamPreallocatedType(ArgIdx);
-  if (Entry.IsInAlloca)
-    Entry.IndirectType = Src.getParamInAllocaType(ArgIdx);
   if (Entry.IsSRet)
     Entry.IndirectType = Src.getParamStructRetType(ArgIdx);
 }

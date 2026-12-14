@@ -99,8 +99,7 @@ static bool isCandidate(const Function &F) {
       F.hasAddressTaken())
     return false;
   for (const Argument &A : F.args())
-    if (A.hasByValAttr() || A.hasInAllocaAttr() || A.hasPreallocatedAttr() ||
-        A.hasNestAttr() || A.hasSwiftSelfAttr() ||
+    if (A.hasByValAttr() || A.hasNestAttr() || A.hasSwiftSelfAttr() ||
         A.hasAttribute(Attribute::SwiftAsync))
       return false;
   for (const User *U : F.users()) {

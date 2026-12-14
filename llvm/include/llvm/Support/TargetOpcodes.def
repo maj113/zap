@@ -153,12 +153,6 @@ HANDLE_TARGET_OPCODE(PATCHPOINT)
 /// additionally expand this pseudo after register allocation.
 HANDLE_TARGET_OPCODE(LOAD_STACK_GUARD)
 
-/// These are used to support call sites that must have the stack adjusted
-/// before the call (e.g. to initialize an argument passed by value).
-/// See llvm.call.preallocated.{setup,arg} in the LangRef for more details.
-HANDLE_TARGET_OPCODE(PREALLOCATED_SETUP)
-HANDLE_TARGET_OPCODE(PREALLOCATED_ARG)
-
 /// Instruction that records the offset of a local stack allocation passed to
 /// llvm.localescape. It has two arguments: the symbol for the label and the
 /// frame index of the local stack allocation.
