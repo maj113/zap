@@ -616,11 +616,42 @@ bool Driver::loadConfigFiles() {
   return false;
 }
 
+bool Driver::installedPathExists(StringRef Path) {
+  // A relative path depends on the job's directory.
+  if (!llvm::sys::path::is_absolute(Path))
+    return llvm::sys::fs::exists(Path);
+  static llvm::StringMap<bool> Exists;
+  auto [It, Inserted] = Exists.try_emplace(Path);
+  if (Inserted)
+    It->second = llvm::sys::fs::exists(Path);
+  return It->second;
+}
+
+// Finds the default configuration file FileName in the search directories
+// Dirs (the user's, the system's and the driver's, one per line), which don't
+// change while a process runs: a compile worker's jobs look once per name.
+static bool findDefaultConfigFile(llvm::cl::ExpansionContext &ExpCtx,
+                                  StringRef Dirs, const Twine &FileName,
+                                  SmallString<128> &ConfigFilePath) {
+  static llvm::StringMap<std::string> Found;
+  SmallString<256> Key(Dirs);
+  Key += '\n';
+  FileName.toVector(Key);
+  auto [It, Inserted] = Found.try_emplace(Key);
+  if (Inserted && ExpCtx.findConfigFile(Key.str().drop_front(Dirs.size() + 1),
+                                        ConfigFilePath))
+    It->second = std::string(ConfigFilePath);
+  ConfigFilePath = It->second;
+  return !It->second.empty();
+}
+
 static bool findTripleConfigFile(llvm::cl::ExpansionContext &ExpCtx,
+                                 StringRef Dirs,
                                  SmallString<128> &ConfigFilePath,
                                  llvm::Triple Triple, std::string Suffix) {
   // First, try the full unmodified triple.
-  if (ExpCtx.findConfigFile(Triple.str() + Suffix, ConfigFilePath))
+  if (findDefaultConfigFile(ExpCtx, Dirs, Triple.str() + Suffix,
+                            ConfigFilePath))
     return true;
 
   // Don't continue if we didn't find a parsable version in the triple.
@@ -634,14 +665,16 @@ static bool findTripleConfigFile(llvm::cl::ExpansionContext &ExpCtx,
   // e.g. arm64-apple-darwin23.6.0 -> arm64-apple-darwin23
   if (OSVersion.getMajor() != 0) {
     Triple.setOSName(BaseOSName + llvm::utostr(OSVersion.getMajor()));
-    if (ExpCtx.findConfigFile(Triple.str() + Suffix, ConfigFilePath))
+    if (findDefaultConfigFile(ExpCtx, Dirs, Triple.str() + Suffix,
+                              ConfigFilePath))
       return true;
   }
 
   // Finally, try without any version suffix at all.
   // e.g. arm64-apple-darwin23.6.0 -> arm64-apple-darwin
   Triple.setOSName(BaseOSName);
-  return ExpCtx.findConfigFile(Triple.str() + Suffix, ConfigFilePath);
+  return findDefaultConfigFile(ExpCtx, Dirs, Triple.str() + Suffix,
+                               ConfigFilePath);
 }
 
 bool Driver::loadDefaultConfigFiles(llvm::cl::ExpansionContext &ExpCtx) {
@@ -688,35 +721,42 @@ bool Driver::loadDefaultConfigFiles(llvm::cl::ExpansionContext &ExpCtx) {
   // 4. <triple>.cfg + <mode>.cfg using executable suffix
   //    (e.g. i386-pc-linux-gnu.cfg + clang-g++.cfg for *clang-g++).
 
+  // The search directories, as loadConfigFiles gave them to ExpCtx.
+  SmallString<256> Dirs(UserConfigDir);
+  Dirs += '\n';
+  Dirs += SystemConfigDir;
+  Dirs += '\n';
+  Dirs += Dir;
+
   // Try loading <triple>-<mode>.cfg, and return if we find a match.
   SmallString<128> CfgFilePath;
-  if (findTripleConfigFile(ExpCtx, CfgFilePath, Triple,
+  if (findTripleConfigFile(ExpCtx, Dirs, CfgFilePath, Triple,
                            "-" + RealMode + ".cfg"))
     return readConfigFile(CfgFilePath, ExpCtx);
 
   bool TryModeSuffix = !ClangNameParts.ModeSuffix.empty() &&
                        ClangNameParts.ModeSuffix != RealMode;
   if (TryModeSuffix) {
-    if (findTripleConfigFile(ExpCtx, CfgFilePath, Triple,
+    if (findTripleConfigFile(ExpCtx, Dirs, CfgFilePath, Triple,
                              "-" + ClangNameParts.ModeSuffix + ".cfg"))
       return readConfigFile(CfgFilePath, ExpCtx);
   }
 
   // Try loading <mode>.cfg, and return if loading failed.  If a matching file
   // was not found, still proceed on to try <triple>.cfg.
-  std::string CfgFileName = RealMode + ".cfg";
-  if (ExpCtx.findConfigFile(CfgFileName, CfgFilePath)) {
+  if (findDefaultConfigFile(ExpCtx, Dirs, RealMode + ".cfg", CfgFilePath)) {
     if (readConfigFile(CfgFilePath, ExpCtx))
       return true;
   } else if (TryModeSuffix) {
-    CfgFileName = ClangNameParts.ModeSuffix + ".cfg";
-    if (ExpCtx.findConfigFile(CfgFileName, CfgFilePath) &&
+    if (findDefaultConfigFile(ExpCtx, Dirs,
+                              ClangNameParts.ModeSuffix + ".cfg",
+                              CfgFilePath) &&
         readConfigFile(CfgFilePath, ExpCtx))
       return true;
   }
 
   // Try loading <triple>.cfg and return if we find a match.
-  if (findTripleConfigFile(ExpCtx, CfgFilePath, Triple, ".cfg"))
+  if (findTripleConfigFile(ExpCtx, Dirs, CfgFilePath, Triple, ".cfg"))
     return readConfigFile(CfgFilePath, ExpCtx);
 
   // If we were unable to find a config file deduced from executable name,

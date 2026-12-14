@@ -82,10 +82,16 @@ std::string GetExecutablePath(const char *Argv0, bool CanonicalPrefixes) {
     return std::string(ExecutablePath);
   }
 
-  // This just needs to be some symbol in the binary; C++ doesn't
-  // allow taking the address of ::main however.
-  void *P = (void*) (intptr_t) GetExecutablePath;
-  return llvm::sys::fs::getMainExecutable(Argv0, P);
+  // The image doesn't move while the process runs: a compile worker's jobs
+  // (whose argv[0] is the worker's) ask the system once.
+  static std::string Path;
+  if (Path.empty()) {
+    // This just needs to be some symbol in the binary; C++ doesn't
+    // allow taking the address of ::main however.
+    void *P = (void *)(intptr_t)GetExecutablePath;
+    Path = llvm::sys::fs::getMainExecutable(Argv0, P);
+  }
+  return Path;
 }
 
 static const char *GetStableCStr(llvm::StringSet<> &SavedStrings, StringRef S) {

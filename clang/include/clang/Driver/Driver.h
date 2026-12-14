@@ -581,6 +581,11 @@ public:
   /// groups were parsed but extra characters remain at the end.
   static bool GetReleaseVersion(StringRef Str, unsigned &Major, unsigned &Minor,
                                 unsigned &Micro, bool &HadExtra);
+
+  /// Whether \p Path, in the toolchain's installation or a sysroot, exists.
+  /// Neither changes while a process runs, so a compile worker's jobs ask the
+  /// file system once per path.
+  static bool installedPathExists(StringRef Path);
 };
 
 /// \return True if the last defined optimization level is -Ofast.
