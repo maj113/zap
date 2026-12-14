@@ -32,28 +32,10 @@
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-#if HAVE_UNISTD_H
 #include <unistd.h>
-#endif
-#ifdef HAVE_POSIX_SPAWN
 #include <spawn.h>
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-
-#if defined(__APPLE__) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
-#define USE_NSGETENVIRON 1
-#else
-#define USE_NSGETENVIRON 0
-#endif
-
-#if !USE_NSGETENVIRON
 extern char **environ;
-#else
-#include <crt_externs.h> // _NSGetEnviron
-#endif
-#endif
 
 using namespace llvm;
 using namespace sys;
@@ -125,7 +107,6 @@ static bool RedirectIO(StringRef Path, int FD, std::string *ErrMsg) {
   return false;
 }
 
-#ifdef HAVE_POSIX_SPAWN
 static bool RedirectIO_PS(const std::string *Path, int FD, std::string *ErrMsg,
                           posix_spawn_file_actions_t *FileActions) {
   if (!Path) // Noop
@@ -142,7 +123,6 @@ static bool RedirectIO_PS(const std::string *Path, int FD, std::string *ErrMsg,
     return MakeErrMsg(ErrMsg, "Cannot posix_spawn_file_actions_addopen", Err);
   return false;
 }
-#endif
 
 static void TimeOutHandler(int Sig) {}
 
@@ -199,7 +179,6 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
 
   // If this OS has posix_spawn and there is no memory limit being implied, use
   // posix_spawn.  It is more efficient than fork/exec.
-#ifdef HAVE_POSIX_SPAWN
   // Cannot use posix_spawn if you would like to detach the process
   if (MemoryLimit == 0 && !DetachProcess && !Job) {
     posix_spawn_file_actions_t FileActionsStore;
@@ -241,12 +220,7 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
     }
 
     if (!Envp)
-#if !USE_NSGETENVIRON
       Envp = const_cast<const char **>(environ);
-#else
-      // environ is missing in dylibs.
-      Envp = const_cast<const char **>(*_NSGetEnviron());
-#endif
 
     constexpr int maxRetries = 8;
     int retries = 0;
@@ -270,7 +244,6 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
 
     return true;
   }
-#endif // HAVE_POSIX_SPAWN
 
   // Create a child process.
   int child = fork();

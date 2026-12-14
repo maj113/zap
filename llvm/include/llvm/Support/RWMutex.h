@@ -17,19 +17,10 @@
 #include "llvm/Support/Mutex.h"
 #include "llvm/Support/Threading.h"
 #include <cassert>
-#if !defined(LLVM_THREADING_OWN_PRIMITIVES)
-#include <mutex>
-#include <shared_mutex>
-#endif
-
-#if defined(__APPLE__)
-#define LLVM_USE_RW_MUTEX_IMPL
-#endif
 
 namespace llvm {
 namespace sys {
 
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
 /// As std::shared_mutex, constant-initialized: on an SRW lock (as MSVC's STL)
 /// on Windows, a futex word on Linux.
 class SharedMutex {
@@ -53,86 +44,12 @@ public:
   LLVM_ABI bool try_lock_shared();
   LLVM_ABI void unlock_shared();
 };
-#endif
-
-#if defined(LLVM_USE_RW_MUTEX_IMPL)
-/// Platform agnostic RWMutex class.
-class RWMutexImpl {
-  /// @name Constructors
-  /// @{
-public:
-  /// Initializes the lock but doesn't acquire it.
-  /// Default Constructor.
-  LLVM_ABI explicit RWMutexImpl();
-
-  /// @}
-  /// @name Do Not Implement
-  /// @{
-  RWMutexImpl(const RWMutexImpl &original) = delete;
-  RWMutexImpl &operator=(const RWMutexImpl &) = delete;
-  /// @}
-
-  /// Releases and removes the lock
-  /// Destructor
-  LLVM_ABI ~RWMutexImpl();
-
-  /// @}
-  /// @name Methods
-  /// @{
-public:
-  /// Attempts to unconditionally acquire the lock in reader mode. If the
-  /// lock is held by a writer, this method will wait until it can acquire
-  /// the lock.
-  /// @returns false if any kind of error occurs, true otherwise.
-  /// Unconditionally acquire the lock in reader mode.
-  LLVM_ABI bool lock_shared();
-
-  /// Attempts to release the lock in reader mode.
-  /// @returns false if any kind of error occurs, true otherwise.
-  /// Unconditionally release the lock in reader mode.
-  LLVM_ABI bool unlock_shared();
-
-  /// Attempts to acquire the lock in reader mode. Returns immediately.
-  /// @returns true on successful lock acquisition, false otherwise.
-  LLVM_ABI bool try_lock_shared();
-
-  /// Attempts to unconditionally acquire the lock in reader mode. If the
-  /// lock is held by any readers, this method will wait until it can
-  /// acquire the lock.
-  /// @returns false if any kind of error occurs, true otherwise.
-  /// Unconditionally acquire the lock in writer mode.
-  LLVM_ABI bool lock();
-
-  /// Attempts to release the lock in writer mode.
-  /// @returns false if any kind of error occurs, true otherwise.
-  /// Unconditionally release the lock in write mode.
-  LLVM_ABI bool unlock();
-
-  /// Attempts to acquire the lock in writer mode. Returns immediately.
-  /// @returns true on successful lock acquisition, false otherwise.
-  LLVM_ABI bool try_lock();
-
-  //@}
-  /// @name Platform Dependent Data
-  /// @{
-private:
-#if defined(LLVM_ENABLE_THREADS) && LLVM_ENABLE_THREADS != 0
-  void *data_ = nullptr; ///< We don't know what the data will be
-#endif
-};
-#endif
 
 /// SmartMutex - An R/W mutex with a compile time constant parameter that
 /// indicates whether this mutex should become a no-op when we're not
 /// running in multithreaded mode.
 template <bool mt_only> class SmartRWMutex {
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
   SharedMutex impl;
-#elif !defined(LLVM_USE_RW_MUTEX_IMPL)
-  std::shared_mutex impl;
-#else
-  RWMutexImpl impl;
-#endif
   unsigned readers = 0;
   unsigned writers = 0;
 
@@ -196,10 +113,6 @@ public:
 using RWMutex = SmartRWMutex<false>;
 
 /// ScopedReader - RAII acquisition of a reader lock
-#if !defined(LLVM_USE_RW_MUTEX_IMPL) && !defined(LLVM_THREADING_OWN_PRIMITIVES)
-template <bool mt_only>
-using SmartScopedReader = const std::shared_lock<SmartRWMutex<mt_only>>;
-#else
 template <bool mt_only> struct SmartScopedReader {
   SmartRWMutex<mt_only> &mutex;
 
@@ -209,27 +122,11 @@ template <bool mt_only> struct SmartScopedReader {
 
   ~SmartScopedReader() { mutex.unlock_shared(); }
 };
-#endif
 using ScopedReader = SmartScopedReader<false>;
 
 /// ScopedWriter - RAII acquisition of a writer lock
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
 template <bool mt_only>
 using SmartScopedWriter = LockGuard<SmartRWMutex<mt_only>>;
-#elif !defined(LLVM_USE_RW_MUTEX_IMPL)
-template <bool mt_only>
-using SmartScopedWriter = std::lock_guard<SmartRWMutex<mt_only>>;
-#else
-template <bool mt_only> struct SmartScopedWriter {
-  SmartRWMutex<mt_only> &mutex;
-
-  explicit SmartScopedWriter(SmartRWMutex<mt_only> &m) : mutex(m) {
-    mutex.lock();
-  }
-
-  ~SmartScopedWriter() { mutex.unlock(); }
-};
-#endif
 using ScopedWriter = SmartScopedWriter<false>;
 
 } // end namespace sys

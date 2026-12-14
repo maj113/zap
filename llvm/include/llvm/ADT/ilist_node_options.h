@@ -86,12 +86,8 @@ struct extract_sentinel_tracking<
 template <class Option1, class... Options>
 struct extract_sentinel_tracking<Option1, Options...>
     : extract_sentinel_tracking<Options...> {};
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-template <> struct extract_sentinel_tracking<> : true_type, is_implicit {};
-#else
 template <>
 struct extract_sentinel_tracking<> : false_type, is_implicit {};
-#endif
 template <bool EnableSentinelTracking>
 struct is_valid_option<ilist_sentinel_tracking<EnableSentinelTracking>>
     : true_type {};

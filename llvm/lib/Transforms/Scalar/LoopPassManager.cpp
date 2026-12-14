@@ -130,11 +130,6 @@ LoopPassManager::runWithLoopNestPasses(Loop &L, LoopAnalysisManager &AM,
 
     // Check if the current pass preserved the loop-nest object or not.
     IsLoopNestPtrValid &= PassPA->getChecker<LoopNestAnalysis>().preserved();
-
-    // After running the loop pass, the parent loop might change and we need to
-    // notify the updater, otherwise U.ParentL might gets outdated and triggers
-    // assertion failures in addSiblingLoops and addChildLoops.
-    U.setParentLoop((IsLoopNestPass[I] ? *OuterMostLoop : L).getParentLoop());
   }
   return PA;
 }
@@ -174,11 +169,6 @@ LoopPassManager::runWithoutLoopNestPasses(Loop &L, LoopAnalysisManager &AM,
     // Finally, we intersect the final preserved analyses to compute the
     // aggregate preserved set for this pass manager.
     PA.intersect(std::move(*PassPA));
-
-    // After running the loop pass, the parent loop might change and we need to
-    // notify the updater, otherwise U.ParentL might gets outdated and triggers
-    // assertion failures in addSiblingLoops and addChildLoops.
-    U.setParentLoop(L.getParentLoop());
   }
   return PA;
 }
@@ -273,10 +263,6 @@ PreservedAnalyses FunctionToLoopPassAdaptor::run(Function &F,
     Updater.CurrentL = L;
     Updater.SkipCurrentLoop = false;
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    // Save a parent loop pointer for asserts.
-    Updater.ParentL = L->getParentLoop();
-#endif
     // Check the PassInstrumentation's BeforePass callbacks before running the
     // pass, skip its execution completely if asked to (callback returns
     // false).

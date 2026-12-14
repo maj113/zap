@@ -31,11 +31,7 @@ namespace parallel {
 // initialized before the first use of parallel routines.
 LLVM_ABI extern ThreadPoolStrategy strategy;
 
-#if LLVM_ENABLE_THREADS
 LLVM_ABI size_t getThreadCount();
-#else
-inline size_t getThreadCount() { return 1; }
-#endif
 
 namespace detail {
 class Latch {
@@ -81,7 +77,6 @@ public:
 
 namespace detail {
 
-#if LLVM_ENABLE_THREADS
 const ptrdiff_t MinParallelSize = 1024;
 
 /// Inclusive median.
@@ -181,8 +176,6 @@ ResultTy parallel_transform_reduce(IterTy Begin, IterTy End, ResultTy Init,
   return std::move(FinalResult);
 }
 
-#endif
-
 } // namespace detail
 } // namespace parallel
 
@@ -191,12 +184,10 @@ template <class RandomAccessIterator,
               typename std::iterator_traits<RandomAccessIterator>::value_type>>
 void parallelSort(RandomAccessIterator Start, RandomAccessIterator End,
                   const Comparator &Comp = Comparator()) {
-#if LLVM_ENABLE_THREADS
   if (parallel::strategy.ThreadsRequested != 1) {
     parallel::detail::parallel_sort(Start, End, Comp);
     return;
   }
-#endif
   llvm::sort(Start, End, Comp);
 }
 
@@ -213,12 +204,10 @@ template <class IterTy, class ResultTy, class ReduceFuncTy,
 ResultTy parallelTransformReduce(IterTy Begin, IterTy End, ResultTy Init,
                                  ReduceFuncTy Reduce,
                                  TransformFuncTy Transform) {
-#if LLVM_ENABLE_THREADS
   if (parallel::strategy.ThreadsRequested != 1) {
     return parallel::detail::parallel_transform_reduce(Begin, End, Init, Reduce,
                                                        Transform);
   }
-#endif
   for (IterTy I = Begin; I != End; ++I)
     Init = Reduce(std::move(Init), Transform(*I));
   return std::move(Init);

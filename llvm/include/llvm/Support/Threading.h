@@ -20,28 +20,8 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Freestanding.h"
 
-#if defined(_WIN32) || defined(__linux__)
 // call_once and the mutexes of Mutex.h and RWMutex.h are LLVM's own: on
 // Windows on INIT_ONCE and SRW locks (as MSVC's STL), on Linux on futexes.
-#define LLVM_THREADING_OWN_PRIMITIVES 1
-#define LLVM_THREADING_USE_STD_CALL_ONCE 0
-#elif defined(LLVM_ON_UNIX) &&                                                 \
-    (defined(_LIBCPP_VERSION) || !defined(__powerpc__))
-// std::call_once from libc++ is used on all Unix platforms. Other
-// implementations like libstdc++ are known to have problems on PowerPC.
-#define LLVM_THREADING_USE_STD_CALL_ONCE 1
-#elif defined(LLVM_ON_UNIX) &&                                                 \
-    (defined(__powerpc__) && defined(__LITTLE_ENDIAN__))
-#define LLVM_THREADING_USE_STD_CALL_ONCE 1
-#else
-#define LLVM_THREADING_USE_STD_CALL_ONCE 0
-#endif
-
-#if LLVM_THREADING_USE_STD_CALL_ONCE
-#include <mutex>
-#elif !defined(LLVM_THREADING_OWN_PRIMITIVES)
-#include "llvm/Support/Atomic.h"
-#endif
 
 namespace llvm {
 class Twine;
@@ -49,12 +29,6 @@ class Twine;
 /// Returns true if LLVM is compiled with support for multi-threading, and
 /// false otherwise.
 constexpr bool llvm_is_multithreaded() { return LLVM_ENABLE_THREADS; }
-
-#if LLVM_THREADING_USE_STD_CALL_ONCE
-
-using once_flag = std::once_flag;
-
-#elif defined(LLVM_THREADING_OWN_PRIMITIVES)
 
   /// As std::once_flag, constant-initialized: an INIT_ONCE on Windows, a
   /// futex word on Linux.
@@ -74,21 +48,6 @@ using once_flag = std::once_flag;
   LLVM_ABI void endCallOnce(once_flag &Flag);
   } // namespace detail
 
-#else
-
-  enum InitStatus { Uninitialized = 0, Wait = 1, Done = 2 };
-
-  /// The llvm::once_flag structure
-  ///
-  /// This type is modeled after std::once_flag to use with llvm::call_once.
-  /// This structure must be used as an opaque object. It is a struct to force
-  /// autoinitialization and behave like std::once_flag.
-  struct once_flag {
-    volatile sys::cas_flag status = Uninitialized;
-  };
-
-#endif
-
   /// Execute the function specified as a parameter once.
   ///
   /// Typical usage:
@@ -103,36 +62,10 @@ using once_flag = std::once_flag;
   /// \param F Function to call once.
   template <typename Function, typename... Args>
   void call_once(once_flag &flag, Function &&F, Args &&... ArgList) {
-#if LLVM_THREADING_USE_STD_CALL_ONCE
-    std::call_once(flag, std::forward<Function>(F),
-                   std::forward<Args>(ArgList)...);
-#elif defined(LLVM_THREADING_OWN_PRIMITIVES)
     if (detail::beginCallOnce(flag)) {
       static_cast<Function &&>(F)(static_cast<Args &&>(ArgList)...);
       detail::endCallOnce(flag);
     }
-#else
-    // For other platforms we use a generic (if brittle) version based on our
-    // atomics.
-    sys::cas_flag old_val = sys::CompareAndSwap(&flag.status, Wait, Uninitialized);
-    if (old_val == Uninitialized) {
-      std::forward<Function>(F)(std::forward<Args>(ArgList)...);
-      sys::MemoryFence();
-      TsanIgnoreWritesBegin();
-      TsanHappensBefore(&flag.status);
-      flag.status = Done;
-      TsanIgnoreWritesEnd();
-    } else {
-      // Wait until any thread doing the call has finished.
-      sys::cas_flag tmp = flag.status;
-      sys::MemoryFence();
-      while (tmp != Done) {
-        tmp = flag.status;
-        sys::MemoryFence();
-      }
-    }
-    TsanHappensAfter(&flag.status);
-#endif
   }
 
   /// This tells how a thread pool will be used

@@ -281,21 +281,12 @@ template <> struct simplify_type<const WeakTrackingVH> {
 /// AssertingVH's as it moves.  This is required because in non-assert mode this
 /// class turns into a trivial wrapper around a pointer.
 template <typename ValueTy>
-class AssertingVH
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    : public ValueHandleBase
-#endif
-{
+class AssertingVH {
   friend struct DenseMapInfo<AssertingVH<ValueTy>>;
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  Value *getRawValPtr() const { return ValueHandleBase::getValPtr(); }
-  void setRawValPtr(Value *P) { ValueHandleBase::operator=(P); }
-#else
   Value *ThePtr;
   Value *getRawValPtr() const { return ThePtr; }
   void setRawValPtr(Value *P) { ThePtr = P; }
-#endif
   // Convert a ValueTy*, which may be const, to the raw Value*.
   static Value *GetAsValue(Value *V) { return V; }
   static Value *GetAsValue(const Value *V) { return const_cast<Value*>(V); }
@@ -304,17 +295,10 @@ class AssertingVH
   void setValPtr(ValueTy *P) { setRawValPtr(GetAsValue(P)); }
 
 public:
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  AssertingVH() : ValueHandleBase(Assert) {}
-  AssertingVH(ValueTy *P) : ValueHandleBase(Assert, GetAsValue(P)) {}
-  AssertingVH(const AssertingVH &RHS) : ValueHandleBase(Assert, RHS) {}
-  AssertingVH(AssertingVH &&RHS) : ValueHandleBase(Assert, std::move(RHS)) {}
-#else
   AssertingVH() : ThePtr(nullptr) {}
   AssertingVH(ValueTy *P) : ThePtr(GetAsValue(P)) {}
   AssertingVH(const AssertingVH &) = default;
   AssertingVH(AssertingVH &&RHS) : ThePtr(std::exchange(RHS.ThePtr, nullptr)) {}
-#endif
 
   operator ValueTy*() const {
     return getValPtr();
@@ -328,17 +312,10 @@ public:
     setValPtr(RHS.getValPtr());
     return getValPtr();
   }
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  ValueTy *operator=(AssertingVH<ValueTy> &&RHS) {
-    ValueHandleBase::operator=(std::move(RHS));
-    return getValPtr();
-  }
-#else
   ValueTy *operator=(AssertingVH<ValueTy> &&RHS) {
     ThePtr = std::exchange(RHS.ThePtr, nullptr);
     return getValPtr();
   }
-#endif
 
   ValueTy *operator->() const { return getValPtr(); }
   ValueTy &operator*() const { return *getValPtr(); }
@@ -479,93 +456,26 @@ public:
 /// PoisoningVH's as it moves. This is required because in non-assert mode this
 /// class turns into a trivial wrapper around a pointer.
 template <typename ValueTy>
-class PoisoningVH final
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    : public CallbackVH
-#endif
-{
+class PoisoningVH final {
   friend struct DenseMapInfo<PoisoningVH<ValueTy>>;
 
   // Convert a ValueTy*, which may be const, to the raw Value*.
   static Value *GetAsValue(Value *V) { return V; }
   static Value *GetAsValue(const Value *V) { return const_cast<Value *>(V); }
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  /// A flag tracking whether this value has been poisoned.
-  ///
-  /// On delete and RAUW, we leave the value pointer alone so that as a raw
-  /// pointer it produces the same value (and we fit into the same key of
-  /// a hash table, etc), but we poison the handle so that any top-level usage
-  /// will fail.
-  bool Poisoned = false;
-
-  Value *getRawValPtr() const { return ValueHandleBase::getValPtr(); }
-  void setRawValPtr(Value *P) { ValueHandleBase::operator=(P); }
-
-  /// Handle deletion by poisoning the handle.
-  void deleted() override {
-    assert(!Poisoned && "Tried to delete an already poisoned handle!");
-    Poisoned = true;
-    RemoveFromUseList();
-  }
-
-  /// Handle RAUW by poisoning the handle.
-  void allUsesReplacedWith(Value *) override {
-    assert(!Poisoned && "Tried to RAUW an already poisoned handle!");
-    Poisoned = true;
-    RemoveFromUseList();
-  }
-#else // LLVM_ENABLE_ABI_BREAKING_CHECKS
   Value *ThePtr = nullptr;
 
   Value *getRawValPtr() const { return ThePtr; }
   void setRawValPtr(Value *P) { ThePtr = P; }
-#endif
 
   ValueTy *getValPtr() const {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    assert(!Poisoned && "Accessed a poisoned value handle!");
-#endif
     return static_cast<ValueTy *>(getRawValPtr());
   }
   void setValPtr(ValueTy *P) { setRawValPtr(GetAsValue(P)); }
 
 public:
   PoisoningVH() = default;
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  PoisoningVH(ValueTy *P) : CallbackVH(GetAsValue(P)) {}
-  // A poisoned handle is detached from its use list but keeps its raw value
-  // pointer, so its use-list pointers are stale; a copy must not relink through
-  // them.
-  PoisoningVH(const PoisoningVH &RHS) : CallbackVH(), Poisoned(RHS.Poisoned) {
-    if (Poisoned)
-      ValueHandleBase::setValPtr(RHS.getRawValPtr());
-    else
-      setRawValPtr(RHS.getRawValPtr());
-  }
-
-  ~PoisoningVH() {
-    if (Poisoned)
-      clearValPtr();
-  }
-
-  PoisoningVH &operator=(const PoisoningVH &RHS) {
-    if (Poisoned)
-      clearValPtr();
-    if (RHS.Poisoned) {
-      // Detach *this and copy only the raw pointer; see the copy constructor.
-      if (isValid(getRawValPtr()))
-        RemoveFromUseList();
-      ValueHandleBase::setValPtr(RHS.getRawValPtr());
-    } else {
-      CallbackVH::operator=(RHS);
-    }
-    Poisoned = RHS.Poisoned;
-    return *this;
-  }
-#else
   PoisoningVH(ValueTy *P) : ThePtr(GetAsValue(P)) {}
-#endif
 
   operator ValueTy *() const { return getValPtr(); }
 

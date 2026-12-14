@@ -5810,9 +5810,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
 
   // Configure SCEVExpander already now, so the correct mode is used for
   // isSafeToExpand() checks.
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  Rewriter.setDebugType(DEBUG_TYPE);
-#endif
   Rewriter.disableCanonicalMode();
   Rewriter.enableLSRMode();
 
@@ -6569,9 +6566,6 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
   if (L->isLoopSimplifyForm()) {
     SmallVector<WeakTrackingVH, 16> DeadInsts;
     SCEVExpander Rewriter(SE, "lsr", false);
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    Rewriter.setDebugType(DEBUG_TYPE);
-#endif
     unsigned numFolded = Rewriter.replaceCongruentIVs(L, &DT, DeadInsts, &TTI);
     Rewriter.clear();
     if (numFolded) {

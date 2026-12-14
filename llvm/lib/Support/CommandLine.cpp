@@ -731,21 +731,15 @@ ArrayRef<StringRef> cl::getCompilerBuildConfig() {
 
 // Utility function for printing the build config.
 void cl::printBuildConfig(raw_ostream &OS) {
-#if LLVM_VERSION_PRINTER_SHOW_BUILD_CONFIG
   OS << "Build config: ";
   llvm::interleaveComma(cl::getCompilerBuildConfig(), OS);
   OS << '\n';
-#endif
 }
 
 /// Utility function for printing version number.
 void cl::PrintVersionMessage() {
   raw_ostream &OS = outs();
-#ifdef PACKAGE_VENDOR
-  OS << PACKAGE_VENDOR << " ";
-#else
   OS << "LLVM (http://llvm.org/):\n  ";
-#endif
   OS << PACKAGE_NAME << " version " << PACKAGE_VERSION << "\n  ";
 #if LLVM_IS_DEBUG_BUILD
   OS << "DEBUG build";

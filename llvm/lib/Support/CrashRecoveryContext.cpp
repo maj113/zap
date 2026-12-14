@@ -19,9 +19,6 @@
 #ifndef _MSC_VER
 #include <setjmp.h>
 #endif
-#ifdef __APPLE__
-#include <sys/resource.h>
-#endif
 
 // llvm-pe: without unwind tables (LLVM_PE_NO_UNWIND_TABLES), SEH cannot unwind
 // through LLVM's frames, so the exception HandleExit raises would never reach
@@ -73,9 +70,7 @@ public:
   /// Called when the separate crash-recovery thread was finished, to
   /// indicate that we don't need to clear the thread-local CurrentContext.
   void setSwitchedThread() {
-#if defined(LLVM_ENABLE_THREADS) && LLVM_ENABLE_THREADS != 0
     SwitchedThread = true;
-#endif
   }
 
   // If the function ran by the CrashRecoveryContext crashes or fails, then
@@ -247,10 +242,6 @@ static int ExceptionFilter(_EXCEPTION_POINTERS *Except) {
   return EXCEPTION_EXECUTE_HANDLER;
 }
 
-#if defined(__clang__) && defined(_M_IX86)
-// Work around PR44697.
-__attribute__((optnone))
-#endif
 bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
   if (!gCrashRecoveryEnabled) {
     Fn();
@@ -501,26 +492,10 @@ bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
   llvm_unreachable("Most likely setjmp wasn't called!");
 }
 
-// FIXME: Portability.
-static void setThreadBackgroundPriority() {
-#ifdef __APPLE__
-  setpriority(PRIO_DARWIN_THREAD, 0, PRIO_DARWIN_BG);
-#endif
-}
-
-static bool hasThreadBackgroundPriority() {
-#ifdef __APPLE__
-  return getpriority(PRIO_DARWIN_THREAD, 0) == 1;
-#else
-  return false;
-#endif
-}
-
 namespace {
 struct RunSafelyOnThreadInfo {
   function_ref<void()> Fn;
   CrashRecoveryContext *CRC;
-  bool UseBackgroundPriority;
   bool Result;
 };
 } // namespace
@@ -529,15 +504,11 @@ static void RunSafelyOnThread_Dispatch(void *UserData) {
   RunSafelyOnThreadInfo *Info =
     reinterpret_cast<RunSafelyOnThreadInfo*>(UserData);
 
-  if (Info->UseBackgroundPriority)
-    setThreadBackgroundPriority();
-
   Info->Result = Info->CRC->RunSafely(Info->Fn);
 }
 bool CrashRecoveryContext::RunSafelyOnThread(function_ref<void()> Fn,
                                              unsigned RequestedStackSize) {
-  bool UseBackgroundPriority = hasThreadBackgroundPriority();
-  RunSafelyOnThreadInfo Info = { Fn, this, UseBackgroundPriority, false };
+  RunSafelyOnThreadInfo Info = { Fn, this, false };
   llvm::thread Thread(RequestedStackSize == 0
                           ? std::nullopt
                           : std::optional<unsigned>(RequestedStackSize),

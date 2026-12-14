@@ -693,11 +693,9 @@ public:
   LLVM_ABI void validateInstrOrdering() const;
 };
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS == 0
 /// In release builds, this is a no-op. For assert builds, the checks are
 /// implemented in the .cpp file to avoid circular header deps.
 inline void BasicBlock::validateInstrOrdering() const {}
-#endif
 
 // Specialize DenseMapInfo for iterators, so that ththey can be installed into
 // maps and sets. The iterator is made up of its node pointer, and the

@@ -1020,9 +1020,6 @@ bool simplifyLoopIVs(Loop *L, ScalarEvolution *SE, DominatorTree *DT,
                      LoopInfo *LI, const TargetTransformInfo *TTI,
                      SmallVectorImpl<WeakTrackingVH> &Dead) {
   SCEVExpander Rewriter(*SE, "indvars");
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  Rewriter.setDebugType(DEBUG_TYPE);
-#endif
   bool Changed = false;
   for (BasicBlock::iterator I = L->getHeader()->begin(); isa<PHINode>(I); ++I) {
     const auto &[C, _] =

@@ -15,15 +15,11 @@
 
 #include "llvm/Support/Threading.h"
 #include <cassert>
-#if !defined(LLVM_THREADING_OWN_PRIMITIVES)
-#include <mutex>
-#endif
 
 namespace llvm
 {
   namespace sys
   {
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
     /// As std::recursive_mutex, constant-initialized: on an SRW lock (as
     /// MSVC's STL) on Windows, a futex word on Linux.
     class RecursiveMutex {
@@ -56,18 +52,13 @@ namespace llvm
       LockGuard &operator=(const LockGuard &) = delete;
       ~LockGuard() { M.unlock(); }
     };
-#endif
 
     /// SmartMutex - A mutex with a compile time constant parameter that
     /// indicates whether this mutex should become a no-op when we're not
     /// running in multithreaded mode.
     template<bool mt_only>
     class SmartMutex {
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
       RecursiveMutex impl;
-#else
-      std::recursive_mutex impl;
-#endif
       unsigned acquired = 0;
 
     public:
@@ -107,11 +98,7 @@ namespace llvm
     using Mutex = SmartMutex<false>;
 
     template <bool mt_only>
-#if defined(LLVM_THREADING_OWN_PRIMITIVES)
     using SmartScopedLock = LockGuard<SmartMutex<mt_only>>;
-#else
-    using SmartScopedLock = std::lock_guard<SmartMutex<mt_only>>;
-#endif
 
     using ScopedLock = SmartScopedLock<false>;
   }

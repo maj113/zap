@@ -31,10 +31,8 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-template"
-#endif
 
 DEMANGLE_NAMESPACE_BEGIN
 
@@ -4902,13 +4900,7 @@ Node *AbstractManglingParser<Derived, Alloc>::parseExprPrimary() {
     return getDerived().template parseFloatingLiteral<double>();
   case 'e':
     ++First;
-#if defined(__powerpc__) || defined(__s390__)
-    // Handle cases where long doubles encoded with e have the same size
-    // and representation as doubles.
-    return getDerived().template parseFloatingLiteral<double>();
-#else
     return getDerived().template parseFloatingLiteral<long double>();
-#endif
   case '_':
     if (consumeIf("_Z")) {
       Node *R = getDerived().parseEncoding();
@@ -6275,8 +6267,6 @@ inline void OutputBuffer::printRight(const Node &N) { N.printRight(*this); }
 
 DEMANGLE_NAMESPACE_END
 
-#if defined(__clang__)
 #pragma clang diagnostic pop
-#endif
 
 #endif // DEMANGLE_ITANIUMDEMANGLE_H

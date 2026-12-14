@@ -94,7 +94,6 @@ public:
   }
 };
 
-#if LLVM_ENABLE_THREADS
 /// A ThreadPool implementation using std::threads.
 ///
 /// The pool keeps a vector of threads alive, waiting on a condition variable
@@ -187,9 +186,7 @@ private:
   /// Maximum number of threads to potentially grow this pool to.
   const unsigned MaxThreadCount;
 };
-#endif // LLVM_ENABLE_THREADS
 
-// Zap's configurations always enable threads.
 using DefaultThreadPool = StdThreadPool;
 
 /// A group of tasks to be run on a thread pool. Thread pool tasks in different

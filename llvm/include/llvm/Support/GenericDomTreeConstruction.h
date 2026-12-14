@@ -630,9 +630,6 @@ template <typename DomTreeT> struct SemiNCAInfo {
         Bucket;
     SmallDenseSet<TreeNodePtr, 8> Visited;
     SmallVector<TreeNodePtr, 8> Affected;
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    SmallVector<TreeNodePtr, 8> VisitedUnaffected;
-#endif
   };
 
   static void InsertEdge(DomTreeT &DT, const BatchUpdatePtr BUI,
@@ -809,9 +806,6 @@ template <typename DomTreeT> struct SemiNCAInfo {
             LLVM_DEBUG(dbgs() << "\t\tMarking visited not affected "
                               << BlockNamePrinter(Succ) << "\n");
             UnaffectedOnCurrentLevel.push_back(SuccTN);
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-            II.VisitedUnaffected.push_back(SuccTN);
-#endif
           } else {
             // The condition is satisfied (Succ is affected). Add Succ to the
             // bucket queue.
@@ -842,12 +836,6 @@ template <typename DomTreeT> struct SemiNCAInfo {
                         << ") = " << BlockNamePrinter(NCD) << "\n");
       TN->setIDom(NCD);
     }
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS && !defined(NDEBUG)
-    for (const TreeNodePtr TN : II.VisitedUnaffected)
-      assert(TN->getLevel() == TN->getIDom()->getLevel() + 1 &&
-             "TN should have been updated by an affected ancestor");
-#endif
 
     if (IsPostDom)
       UpdateRootsAfterUpdate(DT, BUI);
@@ -911,18 +899,6 @@ template <typename DomTreeT> struct SemiNCAInfo {
     assert(From && To && "Cannot disconnect nullptrs");
     LLVM_DEBUG(dbgs() << "Deleting edge " << BlockNamePrinter(From) << " -> "
                       << BlockNamePrinter(To) << "\n");
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    // Ensure that the edge was in fact deleted from the CFG before informing
-    // the DomTree about it.
-    // The check is O(N), so run it only in debug configuration.
-    auto IsSuccessor = [BUI](const NodePtr SuccCandidate, const NodePtr Of) {
-      auto Successors = getChildren<IsPostDom>(Of, BUI);
-      return llvm::is_contained(Successors, SuccCandidate);
-    };
-    (void)IsSuccessor;
-    assert(!IsSuccessor(To, From) && "Deleted edge still exists in the CFG!");
-#endif
 
     const TreeNodePtr FromTN = DT.getNode(From);
     // Deletion in an unreachable subtree -- nothing to do.
@@ -1186,13 +1162,6 @@ template <typename DomTreeT> struct SemiNCAInfo {
   static void ApplyNextUpdate(DomTreeT &DT, BatchUpdateInfo &BUI) {
     // Popping the next update, will move the PreViewCFG to the next snapshot.
     UpdateT CurrentUpdate = BUI.PreViewCFG.popUpdateForIncrementalUpdates();
-#if 0
-    // FIXME: The LLVM_DEBUG macro only plays well with a modular
-    // build of LLVM when the header is marked as textual, but doing
-    // so causes redefinition errors.
-    LLVM_DEBUG(dbgs() << "Applying update: ");
-    LLVM_DEBUG(CurrentUpdate.dump(); dbgs() << "\n");
-#endif
 
     if (CurrentUpdate.getKind() == UpdateKind::Insert)
       InsertEdge(DT, &BUI, CurrentUpdate.getFrom(), CurrentUpdate.getTo());

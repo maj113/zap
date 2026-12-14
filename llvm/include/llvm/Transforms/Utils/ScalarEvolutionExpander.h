@@ -183,10 +183,6 @@ class SCEVExpander : public SCEVUseVisitor<SCEVExpander, Value *> {
   /// consistent when instructions are moved.
   SmallVector<SCEVInsertPointGuard *, 8> InsertPointGuards;
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  const char *DebugType;
-#endif
-
   friend struct SCEVUseVisitor<SCEVExpander, Value *>;
 
 public:
@@ -199,19 +195,12 @@ public:
         Builder(SE.getModule(), InstSimplifyFolder(DL),
                 IRBuilderCallbackInserter(
                     [this](Instruction *I) { rememberInstruction(I); })) {
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-    DebugType = "";
-#endif
   }
 
   ~SCEVExpander() {
     // Make sure the insert point guard stack is consistent.
     assert(InsertPointGuards.empty());
   }
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  void setDebugType(const char *s) { DebugType = s; }
-#endif
 
   /// Erase the contents of the InsertedExpressions map so that users trying
   /// to expand the same expression into multiple BasicBlocks or different

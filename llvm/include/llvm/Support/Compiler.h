@@ -90,10 +90,8 @@
 #define LLVM_MSC_PREREQ(version) (_MSC_VER >= (version))
 
 // We require at least VS 2019.
-#if !defined(LLVM_FORCE_USE_OLD_TOOLCHAIN)
 #if !LLVM_MSC_PREREQ(1920)
 #error LLVM requires at least VS 2019.
-#endif
 #endif
 
 #else
@@ -110,11 +108,7 @@
 /// this attribute will be made public and visible outside of any shared library
 /// they are linked in to.
 
-#if LLVM_HAS_CPP_ATTRIBUTE(gnu::visibility) && defined(__GNUC__) &&            \
-    !defined(__clang__)
-#define LLVM_ATTRIBUTE_VISIBILITY_HIDDEN [[gnu::visibility("hidden")]]
-#define LLVM_ATTRIBUTE_VISIBILITY_DEFAULT [[gnu::visibility("default")]]
-#elif __has_attribute(visibility)
+#if __has_attribute(visibility)
 #define LLVM_ATTRIBUTE_VISIBILITY_HIDDEN __attribute__((visibility("hidden")))
 #define LLVM_ATTRIBUTE_VISIBILITY_DEFAULT __attribute__((visibility("default")))
 #else
@@ -122,11 +116,7 @@
 #define LLVM_ATTRIBUTE_VISIBILITY_DEFAULT
 #endif
 
-#if defined(LLVM_BUILD_LLVM_DYLIB) || defined(LLVM_BUILD_SHARED_LIBS)
-#define LLVM_EXTERNAL_VISIBILITY LLVM_ATTRIBUTE_VISIBILITY_DEFAULT
-#else
 #define LLVM_EXTERNAL_VISIBILITY
-#endif
 
 #if (!(defined(_WIN32) || defined(__CYGWIN__)) ||                              \
      ((defined(__MINGW32__) || defined(__CYGWIN__)) && defined(__clang__)))
@@ -180,28 +170,6 @@
 #define LLVM_ABI_NOT_EXPORTED
 // TODO(https://github.com/llvm/llvm-project/issues/145406): eliminate need for
 // two preprocessor definitions to gate LLVM_ABI macro definitions.
-#if defined(LLVM_ENABLE_LLVM_EXPORT_ANNOTATIONS) && !defined(LLVM_BUILD_STATIC)
-#if defined(_WIN32) && !defined(__MINGW32__)
-#if defined(LLVM_EXPORTS)
-#define LLVM_ABI __declspec(dllexport)
-#define LLVM_TEMPLATE_ABI
-#define LLVM_EXPORT_TEMPLATE __declspec(dllexport)
-#else
-#define LLVM_ABI __declspec(dllimport)
-#define LLVM_TEMPLATE_ABI __declspec(dllimport)
-#define LLVM_EXPORT_TEMPLATE
-#endif
-#define LLVM_ABI_EXPORT __declspec(dllexport)
-#elif __has_attribute(visibility)
-#if defined(__ELF__) || defined(__MINGW32__) || defined(__CYGWIN__) ||         \
-    defined(__MACH__)
-#define LLVM_ABI __attribute__((visibility("default")))
-#define LLVM_TEMPLATE_ABI LLVM_ABI
-#define LLVM_EXPORT_TEMPLATE
-#define LLVM_ABI_EXPORT LLVM_ABI
-#endif
-#endif
-#endif
 #if !defined(LLVM_ABI)
 #define LLVM_ABI
 #define LLVM_TEMPLATE_ABI
@@ -247,30 +215,15 @@
 
 // For deprecations that are not a simple rename, use [[deprecated(MSG)]]
 // instead.
-#if defined(__clang__)
 #define LLVM_DEPRECATED_WITH_FIXIT(MSG, FIX)                                   \
   __attribute__((deprecated(MSG, FIX)))
-#else
-#define LLVM_DEPRECATED_WITH_FIXIT(MSG, FIX) [[deprecated(MSG)]]
-#endif
 
 // clang-format off
-#if defined(__clang__) || defined(__GNUC__)
 #define LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_PUSH                             \
   _Pragma("GCC diagnostic push")                                               \
   _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")
 #define LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP                              \
   _Pragma("GCC diagnostic pop")
-#elif defined(_MSC_VER)
-#define LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_PUSH                             \
-  __pragma(warning(push))                                                     \
-  __pragma(warning(disable : 4996))
-#define LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP                              \
-  __pragma(warning(pop))
-#else
-#define LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_PUSH
-#define LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP
-#endif
 // clang-format on
 
 // Indicate that a non-static, non-const C++ member function reinitializes
@@ -315,12 +268,8 @@
 
 // Prior to clang 3.2, clang did not accept any spelling of
 // __has_attribute(const), so assume it is supported.
-#if defined(__clang__) || defined(__GNUC__)
 // aka 'CONST' but following LLVM Conventions.
 #define LLVM_READNONE __attribute__((__const__))
-#else
-#define LLVM_READNONE
-#endif
 
 #if __has_attribute(pure) || defined(__GNUC__)
 // aka 'PURE' but following LLVM Conventions.
@@ -397,11 +346,7 @@
 
 /// LLVM_ATTRIBUTE_RESTRICT - Annotates a pointer to tell the compiler that
 /// it is not aliased in the current scope.
-#if defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER)
 #define LLVM_ATTRIBUTE_RESTRICT __restrict
-#else
-#define LLVM_ATTRIBUTE_RESTRICT
-#endif
 
 /// \macro LLVM_ATTRIBUTE_RETURNS_NOALIAS Used to mark a function as returning a
 /// pointer that does not alias any other valid pointer.
@@ -472,25 +417,10 @@
 #define LLVM_CTOR_NODISCARD
 #endif
 
-// Macro to suppress the MSVC warning C4848:
-// "support for attribute [[msvc::no_unique_address]] in C++17 and earlier
-// is a vendor extension".
-// This warning is removed in versions >= 19.43.
-#if !defined(_MSC_VER) || _MSC_VER >= 1943 || defined(__clang__)
-#define LLVM_SUPPRESS_MSVC_ATTR_IS_VENDOR_EXT_PUSH
-#define LLVM_SUPPRESS_MSVC_ATTR_IS_VENDOR_EXT_POP
-#else // MSVC < 19.43
-#define LLVM_SUPPRESS_MSVC_ATTR_IS_VENDOR_EXT_PUSH                             \
-  __pragma(warning(push)) __pragma(warning(disable : 4848))
-#define LLVM_SUPPRESS_MSVC_ATTR_IS_VENDOR_EXT_POP __pragma(warning(pop))
-#endif
-
 #if LLVM_HAS_CPP_ATTRIBUTE(no_unique_address)
 #define LLVM_NO_UNIQUE_ADDRESS [[no_unique_address]]
 #elif LLVM_HAS_CPP_ATTRIBUTE(msvc::no_unique_address)
-#define LLVM_NO_UNIQUE_ADDRESS                                                 \
-  LLVM_SUPPRESS_MSVC_ATTR_IS_VENDOR_EXT_PUSH                                   \
-  [[msvc::no_unique_address]] LLVM_SUPPRESS_MSVC_ATTR_IS_VENDOR_EXT_POP
+#define LLVM_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
 #else
 #define LLVM_NO_UNIQUE_ADDRESS
 #endif
@@ -702,10 +632,8 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 /// only be used, for example, for logging or diagnostics.
 #if defined(_MSC_VER)
 #define LLVM_PRETTY_FUNCTION __FUNCSIG__
-#elif defined(__GNUC__) || defined(__clang__)
-#define LLVM_PRETTY_FUNCTION __PRETTY_FUNCTION__
 #else
-#define LLVM_PRETTY_FUNCTION __func__
+#define LLVM_PRETTY_FUNCTION __PRETTY_FUNCTION__
 #endif
 
 /// \macro LLVM_THREAD_LOCAL
@@ -719,18 +647,12 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 /// initialize to some constant value. In almost all circumstances this is most
 /// appropriate for use with a pointer, integer, or small aggregation of
 /// pointers and integers.
-#if LLVM_ENABLE_THREADS
 #if __has_feature(cxx_thread_local) || defined(_MSC_VER)
 #define LLVM_THREAD_LOCAL thread_local
 #else
 // Clang, GCC, and other compatible compilers used __thread prior to C++11 and
 // we only need the restricted functionality that provides.
 #define LLVM_THREAD_LOCAL __thread
-#endif
-#else // !LLVM_ENABLE_THREADS
-// If threading is disabled entirely, this compiles to nothing and you get
-// a normal global variable.
-#define LLVM_THREAD_LOCAL
 #endif
 
 /// \macro LLVM_ENABLE_EXCEPTIONS
@@ -775,8 +697,6 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
 /// to declare such a function in `final` classes without triggering a warning.
 // clang-format off
 // Autoformatting makes this look awful.
-#if defined(__clang__)
-  // Make sure this is only parsed if __clang__ is defined
   #if __has_warning("-Wunnecessary-virtual-specifier")
     #define LLVM_DECLARE_VIRTUAL_ANCHOR_FUNCTION()                            \
       _Pragma("clang diagnostic push")                                        \
@@ -787,19 +707,11 @@ void AnnotateIgnoreWritesEnd(const char *file, int line);
     #define LLVM_DECLARE_VIRTUAL_ANCHOR_FUNCTION()                            \
       virtual void anchor()
   #endif
-#else // defined(__clang__)
-  #define LLVM_DECLARE_VIRTUAL_ANCHOR_FUNCTION()                              \
-    virtual void anchor()
-#endif
 // clang-format on
 
 /// \macro LLVM_IS_X86
 /// Whether the target architecture is x86 / x86-64.
-#if defined(__x86_64__) || defined(__i386__)
 #define LLVM_IS_X86 1
-#else
-#define LLVM_IS_X86 0
-#endif
 
 /// \macro LLVM_TARGET_SSE42
 /// Function attribute to compile a function with SSE4.2 enabled.
