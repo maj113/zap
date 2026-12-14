@@ -5,9 +5,9 @@ ELF and Mach-O (Windows and Linux first, Darwin kept). LLVM is the donor, not th
 API, ABI, IR or bitcode compatibility is kept. This file is the retention whitelist: every directory
 and library that stays has a line saying why. Anything not listed here is to be deleted.
 
-Source: the llvm-pe fork at toolchain-2026.12.09.1 (8473b96175), including its the reference app patches.
+Source: the llvm-pe fork at toolchain-2026.12.09.1 (8473b96175), including its own patches.
 Phase 1 (static elimination) is complete. Zap builds (zap/build, see `android/ZapBuild.md`), and
-the reference app built with it is byte-identical to the same build with toolchain-2026.12.09.1. The build
+the reference builds made with it are byte-identical to the same builds with toolchain-2026.12.09.1. The build
 needed no deleted file back: the fixes were missing includes, leftover uses of deleted targets and
 features, two CMake export remnants, an i386 cut that dropped one line too many in lld ELF, and link-time
 dead stripping for full LTO, rebuilt without the summary index.
@@ -26,7 +26,7 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
 - `utils/zap/build/build.cmd --out BUILD_DIR [--jobs N]` (Linux: `build.sh`): builds Zap with the
-  build tool `utils/zap/build/build.cpp` (the reference app's `tools/build.cpp`) and the rules in
+  build tool `utils/zap/build/build.cpp` and the rules in
   `utils/zap/build/rules` (the llvm-pe release workflow's configuration without ThinLTO; no configure
   step) into `BUILD_DIR/toolchain`, with `bin/zap-build`, the tool compiled by the new clang, and on
   Windows the import and load checks. Take a build slot first and pass its jobs (`--jobs 5`).
@@ -34,12 +34,11 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   and stripped images, as the llvm-pe Linux release).
 - `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
   release mode and publishes `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build
-  --format` must read the checkout's rules format. the reference app's launchers run a pinned toolchain's
-  `bin/zap-build` instead of compiling `tools/build.cpp`.
-- `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: builds
-  the reference app's Windows client, Linux client and Android `libapp.so` with each toolchain and compares
-  the images with the reference app's `compare_image.py`; exit status 1 on any difference. The gate of every
-  change that reaches zap/main.
+  --format` must read the checkout's rules format. Build launchers may run a pinned toolchain's
+  `bin/zap-build` instead of compiling the build tool.
+- `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: makes the
+  reference builds (a Windows, a Linux and an Android image) with each toolchain and compares the
+  images; exit status 1 on any difference. The gate of every change that reaches zap/main.
 - `python utils/zap/release_check.py --tree DIR --profile FILE`: the release mode between releases
   (the gate builds only the default mode). In one slot it builds `pgo.py --profile` with
   `--option lto_thin` incrementally in the persistent DIR, then runs the import audit, the load
@@ -165,8 +164,8 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `.clang-format`, `.clang-tidy`, `.gitattributes`, `.gitignore`, `.clang-format-ignore` | Formatting and checkout settings for the retained sources. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
 | `utils/zap` | `closure.py`, `size.py`, `identity.py` (with `slot.py`, the build slots), the checks `audit_imports.py` and `check_loads.py`, and `release_check.py` (the release mode, audited and smoke-tested). |
-| `utils/zap/build` | The build: the build tool (`build.cpp`, the reference app's `tools/build.cpp` byte for byte, and the the reference app headers it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
-| `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). the reference app's build runs it for every static and import library. The ranlib, lib and dlltool modes are gone. |
+| `utils/zap/build` | The build: the build tool (`build.cpp` and the headers it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
+| `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). The reference builds run it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Only `merge` of instrumentation profiles (`-o`/`--output`, `--sparse`, inputs, `@` response files) with a hand-written argv parser; `show`, `overlap` and `order` are deleted (profile checks use the pinned toolchain's llvm-profdata). |
 | `llvm/tools/llvm-driver` | Optional multicall binary (`build.cmd --option multicall`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
 | `llvm/utils/TableGen` | `llvm-tblgen` and `llvm-min-tblgen`: generate the target, intrinsic and option tables at build time. Stays until Phase 2 decides on pre-generated tables. Emitters of deleted targets and features are gone. |
@@ -259,13 +258,12 @@ Each slice's report lists its retained files with reasons; the summaries:
 
 ## Phase 2 rules for Zap's own binaries (owner requirements)
 
-These apply once Zap's code is its own; Phase 1 only records the blockers below. They follow
-the reference app's rules (D:/the reference app/AGENTS.md).
+These apply once Zap's code is its own; Phase 1 only records the blockers below.
 
 1. **Imports.** The Windows binaries import only `ntdll.dll`, `kernel32.dll` and `kernelbase.dll`;
    the process loads no other DLL (no ucrtbase, vcruntime, msvcp, advapi32, ole32, shell32,
-   version, dbghelp, psapi, ws2_32). Use the native API, as the reference app's `tools/build.cpp` does, and
-   check the import table at every link, as the reference app's `audit_image.py` does. Linux: raw syscalls,
+   version, dbghelp, psapi, ws2_32). Use the native API, as the build tool does, and check the
+   import table at every link (`utils/zap/audit_imports.py`). Linux: raw syscalls,
    at most `libc.so.6` where something truly needs it.
 2. **No CRT, no STL.** Zap's sources link no CRT (own entry point, no static constructors, no
    `atexit`, no C++ runtime) and include no standard library header (`<vector>`, `<string>`,
@@ -283,8 +281,8 @@ the reference app's rules (D:/the reference app/AGENTS.md).
    `lib`) or ld64: no clang-cl, no lld-link `link.exe` parser or `/lib` mode, no llvm-lib, llvm-ranlib
    or llvm-dlltool, no ld64 parser. One GNU-style syntax per tool: clang's, one linker syntax for
    COFF, ELF and Mach-O (ZapLld), and llvm-ar's (COFF archives by the inputs' kind or
-   `--format=coff`; import libraries with `--def=FILE --machine=x86-64|arm64`). the reference app's rules use
-   these spellings (ZapLld's `zap/refapp-rules` branch, the Zap side of the identity gate). The MSVC
+   `--format=coff`; import libraries with `--def=FILE --machine=x86-64|arm64`). The reference
+   builds' rules use these spellings on the Zap side of the identity gate. The MSVC
    target ABI and the Microsoft language extensions stay for compiled programs (`*-windows-msvc`
    triples, the MSVC C++ ABI and EH, `-fms-extensions`, `-fms-compatibility`, `__declspec`, SEH);
    only the tools' command lines go.
@@ -297,7 +295,7 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 - **`zapb.exe`**: a native-subsystem backend (`/subsystem:native`, imports ntdll only, started with
   `NtCreateUserProcess`) that runs one job and exits, or loops as a worker taking jobs through a shared
   section and two events. Links, the first stage and the fallback after a crash use the one-job form.
-- **the reference app's build tool** keeps a pool of workers, one per job slot, in a kill-on-close job object.
+- **The build tool** keeps a pool of workers, one per job slot, in a kill-on-close job object.
   A fatal error kills the worker; respawning one costs about 1.2 ms.
 - Measured (ZapExec, all slots held): a per-job native process costs 1.15 ms of CPU against 3.01 ms
   for `CreateProcessW` of a Win32 image; a job through a pooled worker costs 0.02 ms.
@@ -343,7 +341,7 @@ error, `report_fatal_error` or lld's `fatal`/`exitLld`, ends the worker; the poo
 One job at a time per process: concurrent jobs need `currentJob()` thread-local and carried into
 the parallel executor's tasks, lld COFF's file-loading futures and the LTO/codegen threads.
 
-The test: `utils/zap/jobs.py BUILD_DIR` runs N the reference app compiles per client and the three client
+The test: `utils/zap/jobs.py BUILD_DIR` runs N reference compiles per image and the three image
 links (COFF full LTO, ELF x86-64, ELF AArch64) R times in one process (`utils/zap/jobs/zapjobs.cpp`,
 not shipped) and compares every file each job writes, and its stdout and stderr, byte for byte with
 a fresh process; it prints private bytes and working set after each job.
@@ -473,7 +471,7 @@ Each slice's full list is in its report; the main items:
 The Phase 3 worker prerequisites above (1, 4, 5 and Support's part of 3 and 6) are ZapCore's first
 queue after the options table.
 
-Pass 2 so far: `CommandLine`'s option registry is deleted (wave 12). The options the reference app or a
+Pass 2 so far: `CommandLine`'s option registry is deleted (wave 12). The options the reference builds or a
 retained clang or lld driver flag sets live in one explicit table, `llvm/Support/BackendOptions.h`
 (a process-wide struct with constant defaults, no registration), which clang's `-mllvm` and cc1as,
 and lld's `-mllvm`, `/mllvm:` and `-plugin-opt=` parse by name (`parseBackendOptions`; an unknown
@@ -504,7 +502,7 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   every program links compiler-rt's profile runtime (`rules/profile.txt`, Windows and Linux) and
   writes a `.profraw` per image; `llvm-profdata merge` of a training run gives BUILD/zap.profdata
   (`android/ZapPgoRT.md`). `utils/zap/build/pgo.py` runs the chain (instrumented build, training on
-  the reference app at `training.json`'s commit, merge, profile build), and the release workflow builds both
+  the reference project at `training.json`'s commit, merge, profile build), and the release workflow builds both
   toolchains with it and publishes their profiles. compiler-rt's builtins have no rules: no Zap
   build needs them.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
@@ -552,8 +550,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   machinery). The MSVC SDK path options stay as GNU options
   (`-Xmicrosoft-windows-sys-root` and the four others).
 - The bytecode constant interpreter (`lib/AST/ByteCode`, `-fexperimental-new-constant-interpreter`)
-  stays (owner's decision): the reference app's SDK conformance unit uses it deliberately, its static_asserts
-  evaluate in a tenth of the classic evaluator's time, and that unit gates the client link. Its
+  stays (owner's decision): a reference-build unit of static_asserts uses it deliberately; they
+  evaluate in a tenth of the classic evaluator's time, and that unit gates a link. Its
   removal (ZapClang's 16f7a68027) was reverted in wave 3.
 - The MSVC target ABI (mangling, vtables, EH, RTTI) and the Microsoft extensions (`__declspec`,
   calling conventions, `-fms-extensions`, `-fms-compatibility`, `-fms-volatile`,
@@ -585,7 +583,7 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   one `InstrProfData.inc` (LLVM's).
 - PDB writing stays: it runs only with `--debug`, costs about 207 KB of the 44.7 MB `lld.exe`
   (`PDB.cpp`, `DebugTypes.cpp`, DebugInfoPDB, DebugInfoMSF), and a Windows C/C++ toolchain needs
-  it for debugging; the reference app's links do not pass `--debug`.
+  it for debugging; the reference builds' links do not pass `--debug`.
 - One linker command line (owner decision): `lld/Common/Options.td` is ld.lld's table, with
   `Visibility` masks for lld-link (`COFFOption`) and ld64.lld (`MachOOption`). Shared concepts
   have one spelling (`-o`, `-e/--entry`, `-shared`, `-L/-l`, `-u`, `--gc-sections`, `--icf=`,
