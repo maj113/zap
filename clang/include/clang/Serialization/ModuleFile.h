@@ -383,13 +383,6 @@ public:
   /// The SelectorOffsets table refers into this memory.
   const unsigned char *SelectorLookupTableData = nullptr;
 
-  /// A pointer to an on-disk hash table of opaque type
-  /// ASTSelectorLookupTable.
-  ///
-  /// This hash table provides the IDs of all selectors, and the associated
-  /// instance and factory methods.
-  void *SelectorLookupTable = nullptr;
-
   // === Declarations ===
 
   /// DeclsCursor - This is a cursor to the start of the DECLTYPES_BLOCK block.

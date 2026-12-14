@@ -31,20 +31,6 @@ InMemoryModuleCache::addPCM(llvm::StringRef Filename,
   return *Insertion.first->second.Buffer;
 }
 
-llvm::MemoryBuffer &
-InMemoryModuleCache::addBuiltPCM(llvm::StringRef Filename,
-                                 std::unique_ptr<llvm::MemoryBuffer> Buffer,
-                                 off_t Size, time_t ModTime) {
-  auto &PCM = PCMs[Filename];
-  assert(!PCM.IsFinal && "Trying to override finalized PCM?");
-  assert(!PCM.Buffer && "Trying to override tentative PCM?");
-  PCM.Buffer = std::move(Buffer);
-  PCM.Size = Size;
-  PCM.ModTime = ModTime;
-  PCM.IsFinal = true;
-  return *PCM.Buffer;
-}
-
 llvm::MemoryBuffer *InMemoryModuleCache::lookupPCM(llvm::StringRef Filename,
                                                    off_t &Size,
                                                    time_t &ModTime) const {
