@@ -101,7 +101,6 @@ Module &Module::operator=(Module &&Other) {
   NamedMDSymTab = std::move(Other.NamedMDSymTab);
   ComdatSymTab = std::move(Other.ComdatSymTab);
   GlobalScopeAsm = std::move(Other.GlobalScopeAsm);
-  OwnedMemoryBuffer = std::move(Other.OwnedMemoryBuffer);
   Materializer = std::move(Other.Materializer);
   TargetTriple = std::move(Other.TargetTriple);
   DL = std::move(Other.DL);
@@ -266,15 +265,6 @@ NamedMDNode *Module::getOrInsertNamedMetadata(StringRef Name) {
       ModuleFlags = NMD;
   }
   return NMD;
-}
-
-/// eraseNamedMetadata - Remove the given NamedMDNode from this module and
-/// delete it.
-void Module::eraseNamedMetadata(NamedMDNode *NMD) {
-  NamedMDSymTab.erase(NMD->getName());
-  if (NMD == ModuleFlags)
-    ModuleFlags = nullptr;
-  eraseNamedMDNode(NMD);
 }
 
 bool Module::isValidModFlagBehavior(Metadata *MD, ModFlagBehavior &MFB) {
@@ -724,10 +714,6 @@ bool Module::getSemanticInterposition() const {
 
 void Module::setSemanticInterposition(bool SI) {
   addModuleFlag(ModFlagBehavior::Error, "SemanticInterposition", SI);
-}
-
-void Module::setOwnedMemoryBuffer(std::unique_ptr<MemoryBuffer> MB) {
-  OwnedMemoryBuffer = std::move(MB);
 }
 
 bool Module::getRtLibUseGOT() const {

@@ -42,7 +42,6 @@ public:
   virtual Error materializeModule() = 0;
 
   virtual Error materializeMetadata() = 0;
-  virtual void setStripDebugInfo() = 0;
 
   virtual std::vector<StructType *> getIdentifiedStructTypes() const = 0;
 };
