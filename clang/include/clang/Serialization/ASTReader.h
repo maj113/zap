@@ -456,11 +456,6 @@ private:
   /// The module manager which manages modules and their dependencies
   ModuleManager ModuleMgr;
 
-  /// A dummy identifier resolver used to merge TU-scope declarations in
-  /// C, for the cases where we don't have a Sema object to provide a real
-  /// identifier resolver.
-  IdentifierResolver DummyIdResolver;
-
   /// The location where the module file will be considered as
   /// imported from. For non-module AST types it should be invalid.
   SourceLocation CurrentImportLoc;
@@ -2119,11 +2114,6 @@ public:
   /// translation unit in which the precompiled header is being
   /// imported.
   Sema *getSema() { return SemaObj; }
-
-  /// Get the identifier resolver used for name lookup / updates
-  /// in the translation unit scope. We have one of these even if we don't
-  /// have a Sema object.
-  IdentifierResolver &getIdResolver();
 
   /// Retrieve the identifier table associated with the
   /// preprocessor.
