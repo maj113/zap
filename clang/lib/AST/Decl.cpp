@@ -2870,7 +2870,7 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
                            const AssociatedConstraint &TrailingRequiresClause)
     : DeclaratorDecl(DK, DC, NameInfo.getLoc(), NameInfo.getName(), T, TInfo,
                      StartLoc),
-      DeclContext(DK), redeclarable_base(C), Body(), ODRHash(0),
+      DeclContext(DK), redeclarable_base(C), Body(),
       EndRangeLoc(NameInfo.getEndLoc()), DNLoc(NameInfo.getInfo()) {
   assert(T.isNull() || T->isFunctionType());
   FunctionDeclBits.SClass = S;
@@ -2898,7 +2898,6 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
   FunctionDeclBits.HasSkippedBody = false;
   FunctionDeclBits.WillHaveBody = false;
   FunctionDeclBits.IsMultiVersion = false;
-  FunctionDeclBits.HasODRHash = false;
   FunctionDeclBits.FriendConstraintRefersToEnclosingTemplate = false;
 
   if (TrailingRequiresClause)
@@ -4506,26 +4505,33 @@ unsigned FunctionDecl::getMemoryFunctionKind() const {
   return 0;
 }
 
+bool FunctionDecl::hasODRHash() const {
+  return getASTContext().getFunctionODRHashes().contains(this);
+}
+
 unsigned FunctionDecl::getODRHash() const {
   assert(hasODRHash());
-  return ODRHash;
+  return getASTContext().getFunctionODRHashes().lookup(this);
 }
 
 unsigned FunctionDecl::getODRHash() {
-  if (hasODRHash())
-    return ODRHash;
+  auto &Hashes = getASTContext().getFunctionODRHashes();
+  if (auto It = Hashes.find(this); It != Hashes.end())
+    return It->second;
 
   if (auto *FT = getInstantiatedFromMemberFunction()) {
-    setHasODRHash(true);
-    ODRHash = FT->getODRHash();
-    return ODRHash;
+    // Recorded before hashing the pattern, which may ask for this hash again.
+    Hashes[this] = 0;
+    unsigned Hash = FT->getODRHash();
+    Hashes[this] = Hash;
+    return Hash;
   }
 
   class ODRHash Hash;
   Hash.AddFunctionDecl(this);
-  setHasODRHash(true);
-  ODRHash = Hash.CalculateHash();
-  return ODRHash;
+  unsigned Result = Hash.CalculateHash();
+  Hashes[this] = Result;
+  return Result;
 }
 
 //===----------------------------------------------------------------------===//
