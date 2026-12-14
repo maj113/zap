@@ -22,7 +22,6 @@
 #include "llvm/Support/LibraryOptionsContext.h"
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/TextAPI/Architecture.h"
-#include "llvm/TextAPI/Platform.h"
 #include "llvm/TextAPI/Target.h"
 
 #include <memory>
