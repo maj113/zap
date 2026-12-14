@@ -51,7 +51,6 @@
 #include <algorithm>
 #include <cassert>
 #include <iterator>
-#include <list>
 #include <utility>
 #include <vector>
 
@@ -574,12 +573,10 @@ void ScheduleDAGInstrs::initSUnits() {
 }
 
 namespace {
-/// A list of SUnits, used during DAG construction.
-/// FIXME: to gain speed it might be worth investigating an optimized
-/// implementation of this data structure, such as a singly linked list
-/// with a memory pool (SmallVector was tried but slow and SparseSet is not
-/// applicable).
-using SUList = std::list<SUnit *>;
+/// A list of SUnits, used during DAG construction: only appended to, walked in
+/// order and cleared, so an array does (a std::list allocated a sentinel node
+/// for every frontier and a node for every entry).
+using SUList = SmallVector<SUnit *, 0>;
 } // end anonymous namespace
 
 namespace llvm {
