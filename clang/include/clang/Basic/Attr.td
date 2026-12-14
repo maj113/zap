@@ -897,8 +897,8 @@ static llvm::StringRef canonicalizePlatformName(llvm::StringRef Platform) {
              .Case("ShaderModel", "shadermodel")
              .Default(Platform);
 }
-static std::vector<llvm::StringRef> equivalentPlatformNames(llvm::StringRef Platform) {
-    return llvm::StringSwitch<std::vector<llvm::StringRef>>(Platform)
+static llvm::SmallVector<llvm::StringRef, 3> equivalentPlatformNames(llvm::StringRef Platform) {
+    return llvm::StringSwitch<llvm::SmallVector<llvm::StringRef, 3>>(Platform)
              .Case("ios", {"ios", "iOS"})
              .Case("iOS", {"ios", "iOS"})
              .Case("macos", {"macos", "macOS"})

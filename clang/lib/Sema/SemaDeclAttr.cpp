@@ -4878,7 +4878,7 @@ static void handleSuppressAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
       return;
   }
 
-  std::vector<StringRef> DiagnosticIdentifiers;
+  SmallVector<StringRef, 4> DiagnosticIdentifiers;
   for (unsigned I = 0, E = AL.getNumArgs(); I != E; ++I) {
     StringRef RuleName;
 

@@ -60,7 +60,7 @@ class ConstantInitBuilderBase {
   };
   CodeGenModule &CGM;
   llvm::SmallVector<llvm::Constant*, 16> Buffer;
-  std::vector<SelfReference> SelfReferences;
+  llvm::SmallVector<SelfReference, 0> SelfReferences;
   bool Frozen = false;
 
   friend class ConstantAggregateBuilderBase;
