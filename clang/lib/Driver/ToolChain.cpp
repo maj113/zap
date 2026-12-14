@@ -84,10 +84,10 @@ ToolChain::ToolChain(const Driver &D, const llvm::Triple &T,
       List.push_back(Path);
   };
 
-  if (std::optional<std::string> Path = getRuntimePath())
-    getLibraryPaths().push_back(*Path);
-  if (std::optional<std::string> Path = getStdlibPath())
-    getFilePaths().push_back(*Path);
+  if (std::string Path = getRuntimePath(); !Path.empty())
+    getLibraryPaths().push_back(Path);
+  if (std::string Path = getStdlibPath(); !Path.empty())
+    getFilePaths().push_back(Path);
   for (const auto &Path : getArchSpecificLibPaths())
     addIfExists(getFilePaths(), Path);
 }
@@ -102,12 +102,11 @@ ToolChain::OrderedMultilibs ToolChain::getOrderedMultilibs() const {
 
 bool ToolChain::loadMultilibsFromYAML(const llvm::opt::ArgList &Args,
                                       const Driver &D, StringRef Fallback) {
-  std::optional<std::string> MultilibPath =
-      findMultilibsYAML(Args, D, Fallback);
-  if (!MultilibPath)
+  std::string MultilibPath = findMultilibsYAML(Args, D, Fallback);
+  if (MultilibPath.empty())
     return false;
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> MB =
-      llvm::MemoryBuffer::getFile(*MultilibPath);
+      llvm::MemoryBuffer::getFile(MultilibPath);
   if (!MB)
     return false;
 
@@ -149,8 +148,8 @@ bool ToolChain::loadMultilibsFromYAML(const llvm::opt::ArgList &Args,
 
   // Prepend variant-specific library paths. The YAML's parent directory is
   // the base for file paths; getRuntimePath() is the base for runtime paths.
-  StringRef YAMLBase = llvm::sys::path::parent_path(*MultilibPath);
-  std::optional<std::string> RuntimeDir = getRuntimePath();
+  StringRef YAMLBase = llvm::sys::path::parent_path(MultilibPath);
+  std::string RuntimeDir = getRuntimePath();
   size_t FileInsertPos = 0;
   size_t LibInsertPos = 0;
   for (const Multilib &M : getOrderedMultilibs()) {
@@ -161,8 +160,8 @@ bool ToolChain::loadMultilibsFromYAML(const llvm::opt::ArgList &Args,
     getFilePaths().insert(getFilePaths().begin() + FileInsertPos,
                           std::string(FilePath));
     ++FileInsertPos;
-    if (RuntimeDir) {
-      SmallString<128> LibPath(*RuntimeDir);
+    if (!RuntimeDir.empty()) {
+      SmallString<128> LibPath(RuntimeDir);
       llvm::sys::path::append(LibPath, M.gccSuffix());
       getLibraryPaths().insert(getLibraryPaths().begin() + LibInsertPos,
                                std::string(LibPath));
@@ -173,14 +172,14 @@ bool ToolChain::loadMultilibsFromYAML(const llvm::opt::ArgList &Args,
   return true;
 }
 
-std::optional<std::string>
-ToolChain::findMultilibsYAML(const llvm::opt::ArgList &Args, const Driver &D,
-                             StringRef FallbackDir) {
+std::string ToolChain::findMultilibsYAML(const llvm::opt::ArgList &Args,
+                                         const Driver &D,
+                                         StringRef FallbackDir) {
   if (Arg *A = Args.getLastArg(options::OPT_multi_lib_config)) {
     SmallString<128> MultilibPath(A->getValue());
     if (!llvm::sys::fs::exists(MultilibPath)) {
       D.Diag(clang::diag::err_drv_no_such_file) << MultilibPath.str();
-      return std::nullopt;
+      return {};
     }
     return std::string(MultilibPath);
   }
@@ -188,13 +187,13 @@ ToolChain::findMultilibsYAML(const llvm::opt::ArgList &Args, const Driver &D,
   SmallString<128> MultilibPath;
   if (!FallbackDir.empty())
     MultilibPath = FallbackDir;
-  else if (std::optional<std::string> StdlibDir = getStdlibPath())
-    MultilibPath = *StdlibDir;
+  else if (std::string StdlibDir = getStdlibPath(); !StdlibDir.empty())
+    MultilibPath = StdlibDir;
   else
-    return std::nullopt;
+    return {};
   llvm::sys::path::append(MultilibPath, "multilib.yaml");
   if (!Driver::installedPathExists(MultilibPath))
-    return std::nullopt;
+    return {};
   return std::string(MultilibPath);
 }
 
@@ -329,13 +328,12 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
   // ROPI/RWPI) is likely to change whether a particular multilib variant is
   // compatible with a given link. Determine the relocation model of the
   // current link, so as to add appropriate multilib flags.
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
+  tools::PICArgs PIC;
   {
     RegisterEffectiveTriple TripleRAII(*this, Triple);
-    std::tie(RelocationModel, PICLevel, IsPIE) = ParsePICArgs(*this, Args);
+    PIC = ParsePICArgs(*this, Args);
   }
+  auto [RelocationModel, PICLevel, IsPIE] = PIC;
 
   switch (Triple.getArch()) {
   case llvm::Triple::aarch64:
@@ -686,8 +684,7 @@ const char *ToolChain::getCompilerRTArgString(const llvm::opt::ArgList &Args,
 // Android target triples contain a target version. If we don't have libraries
 // for the exact target version, we should fall back to the next newest version
 // or a versionless path, if any.
-std::optional<std::string>
-ToolChain::getFallbackAndroidTargetPath(StringRef BaseDir) const {
+std::string ToolChain::getFallbackAndroidTargetPath(StringRef BaseDir) const {
   llvm::Triple TripleWithoutLevel(getTriple());
   TripleWithoutLevel.setEnvironmentName("android"); // remove any version number
   const std::string &TripleWithoutLevelStr = TripleWithoutLevel.str();
@@ -727,20 +724,12 @@ ToolChain::getFallbackAndroidTargetPath(StringRef BaseDir) const {
   return std::string(P);
 }
 
-std::optional<std::string>
-ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
-  auto getPathForTriple =
-      [&](const llvm::Triple &Triple) -> std::optional<std::string> {
-    SmallString<128> P(BaseDir);
-    llvm::sys::path::append(P, Triple.str());
-    if (Driver::installedPathExists(P))
-      return std::string(P);
-    return {};
-  };
-
+std::string ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
   const llvm::Triple &T = getTriple();
-  if (auto Path = getPathForTriple(T))
-    return *Path;
+  SmallString<128> P(BaseDir);
+  llvm::sys::path::append(P, T.str());
+  if (Driver::installedPathExists(P))
+    return std::string(P);
 
   if (T.isAndroid())
     return getFallbackAndroidTargetPath(BaseDir);
@@ -748,10 +737,10 @@ ToolChain::getTargetSubDirPath(StringRef BaseDir) const {
   return {};
 }
 
-std::optional<std::string> ToolChain::getRuntimePath() const {
+std::string ToolChain::getRuntimePath() const {
   SmallString<128> P(D.ResourceDir);
   llvm::sys::path::append(P, "lib");
-  if (auto Ret = getTargetSubDirPath(P))
+  if (std::string Ret = getTargetSubDirPath(P); !Ret.empty())
     return Ret;
   // Darwin does not use per-target runtime directory.
   if (Triple.isOSDarwin())
@@ -761,13 +750,13 @@ std::optional<std::string> ToolChain::getRuntimePath() const {
   return std::string(P);
 }
 
-std::optional<std::string> ToolChain::getStdlibPath() const {
+std::string ToolChain::getStdlibPath() const {
   SmallString<128> P(D.Dir);
   llvm::sys::path::append(P, "..", "lib");
   return getTargetSubDirPath(P);
 }
 
-std::optional<std::string> ToolChain::getStdlibIncludePath() const {
+std::string ToolChain::getStdlibIncludePath() const {
   SmallString<128> P(D.Dir);
   llvm::sys::path::append(P, "..", "include");
   return getTargetSubDirPath(P);
@@ -815,11 +804,10 @@ std::string ToolChain::GetFilePath(const char *Name) const {
   return D.GetFilePath(Name, *this);
 }
 
-std::optional<std::string>
-ToolChain::GetFilePathIfExists(const char *Name) const {
+std::string ToolChain::GetFilePathIfExists(const char *Name) const {
   std::string Path = D.GetFilePath(Name, *this);
   if (Path == Name)
-    return std::nullopt;
+    return {};
   return Path;
 }
 
@@ -1043,8 +1031,8 @@ void ToolChain::addProfileRTLibs(const llvm::opt::ArgList &Args,
 
 ToolChain::RuntimeLibType ToolChain::GetRuntimeLibType(
     const ArgList &Args) const {
-  if (runtimeLibType)
-    return *runtimeLibType;
+  if (runtimeLibType >= 0)
+    return RuntimeLibType(runtimeLibType);
 
   const Arg* A = Args.getLastArg(options::OPT_rtlib_EQ);
   StringRef LibName = A ? A->getValue() : CLANG_DEFAULT_RTLIB;
@@ -1064,13 +1052,13 @@ ToolChain::RuntimeLibType ToolChain::GetRuntimeLibType(
     runtimeLibType = GetDefaultRuntimeLibType();
   }
 
-  return *runtimeLibType;
+  return RuntimeLibType(runtimeLibType);
 }
 
 ToolChain::UnwindLibType ToolChain::GetUnwindLibType(
     const ArgList &Args) const {
-  if (unwindLibType)
-    return *unwindLibType;
+  if (unwindLibType >= 0)
+    return UnwindLibType(unwindLibType);
 
   const Arg *A = Args.getLastArg(options::OPT_unwindlib_EQ);
   StringRef LibName = A ? A->getValue() : CLANG_DEFAULT_UNWINDLIB;
@@ -1100,12 +1088,12 @@ ToolChain::UnwindLibType ToolChain::GetUnwindLibType(
     unwindLibType = GetDefaultUnwindLibType();
   }
 
-  return *unwindLibType;
+  return UnwindLibType(unwindLibType);
 }
 
 ToolChain::CXXStdlibType ToolChain::GetCXXStdlibType(const ArgList &Args) const{
-  if (cxxStdlibType)
-    return *cxxStdlibType;
+  if (cxxStdlibType >= 0)
+    return CXXStdlibType(cxxStdlibType);
 
   const Arg *A = Args.getLastArg(options::OPT_stdlib_EQ);
   StringRef LibName = A ? A->getValue() : CLANG_DEFAULT_CXX_STDLIB;
@@ -1125,7 +1113,7 @@ ToolChain::CXXStdlibType ToolChain::GetCXXStdlibType(const ArgList &Args) const{
     cxxStdlibType = GetDefaultCXXStdlibType();
   }
 
-  return *cxxStdlibType;
+  return CXXStdlibType(cxxStdlibType);
 }
 
 StringRef ToolChain::GetCXXStdlibName(const ArgList &Args) const {
@@ -1139,8 +1127,8 @@ StringRef ToolChain::GetCXXStdlibName(const ArgList &Args) const {
 }
 
 ToolChain::CStdlibType ToolChain::GetCStdlibType(const ArgList &Args) const {
-  if (cStdlibType)
-    return *cStdlibType;
+  if (cStdlibType >= 0)
+    return CStdlibType(cStdlibType);
 
   const Arg *A = Args.getLastArg(options::OPT_cstdlib_EQ);
   StringRef LibName = A ? A->getValue() : "system";
@@ -1160,7 +1148,7 @@ ToolChain::CStdlibType ToolChain::GetCStdlibType(const ArgList &Args) const {
     cStdlibType = ToolChain::CST_System;
   }
 
-  return *cStdlibType;
+  return CStdlibType(cStdlibType);
 }
 
 /// Utility function to add a system include directory with extern "C"

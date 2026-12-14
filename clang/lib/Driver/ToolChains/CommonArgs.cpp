@@ -636,15 +636,15 @@ void tools::addArchSpecificRPath(const ToolChain &TC, const ArgList &Args,
     return;
 
   SmallVector<std::string> CandidateRPaths(TC.getArchSpecificLibPaths());
-  if (const auto StdlibPath = TC.getStdlibPath()) {
+  if (const std::string StdlibPath = TC.getStdlibPath(); !StdlibPath.empty()) {
     for (const Multilib &M : llvm::reverse(TC.getSelectedMultilibs())) {
       if (M.isDefault())
         continue;
-      SmallString<128> P(*StdlibPath);
+      SmallString<128> P(StdlibPath);
       llvm::sys::path::append(P, M.gccSuffix());
       CandidateRPaths.emplace_back(std::string(P));
     }
-    CandidateRPaths.emplace_back(*StdlibPath);
+    CandidateRPaths.emplace_back(StdlibPath);
   }
   for (const auto &CandidateRPath : CandidateRPaths) {
     if (llvm::sys::fs::exists(CandidateRPath)) {
@@ -781,7 +781,7 @@ const char *tools::RelocationModelName(llvm::Reloc::Model Model) {
 /// smooshes them together with platform defaults, to decide whether
 /// this compile should be using PIC mode or not. Returns a tuple of
 /// (RelocationModel, PICLevel, IsPIE).
-std::tuple<llvm::Reloc::Model, unsigned, bool>
+tools::PICArgs
 tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
   const llvm::Triple &EffectiveTriple = ToolChain.getEffectiveTriple();
   const llvm::Triple &Triple = ToolChain.getTriple();
@@ -824,8 +824,8 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
     ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
         << LastPICArg->getSpelling() << Triple.str();
     if (Triple.getArch() == llvm::Triple::x86_64)
-      return std::make_tuple(llvm::Reloc::PIC_, 2U, false);
-    return std::make_tuple(llvm::Reloc::Static, 0U, false);
+      return {llvm::Reloc::PIC_, 2U, false};
+    return {llvm::Reloc::Static, 0U, false};
   }
 
   // Check whether the tool chain trumps the PIC-ness decision. If the PIC-ness
@@ -871,7 +871,7 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
     // match that of llvm-gcc and Apple GCC before that.
     PIC = ToolChain.isPICDefault() && ToolChain.isPICDefaultForced();
 
-    return std::make_tuple(llvm::Reloc::DynamicNoPIC, PIC ? 2U : 0U, false);
+    return {llvm::Reloc::DynamicNoPIC, PIC ? 2U : 0U, false};
   }
 
   // ROPI and RWPI are only supported on 32-bit Arm.
@@ -894,7 +894,7 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
     ToolChain.getDriver().Diag(diag::err_drv_ropi_rwpi_incompatible_with_pic);
 
   if (PIC)
-    return std::make_tuple(llvm::Reloc::PIC_, IsPICLevelTwo ? 2U : 1U, PIE);
+    return {llvm::Reloc::PIC_, IsPICLevelTwo ? 2U : 1U, PIE};
 
   llvm::Reloc::Model RelocM = llvm::Reloc::Static;
   if (ROPI && RWPI)
@@ -904,7 +904,7 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
   else if (RWPI)
     RelocM = llvm::Reloc::RWPI;
 
-  return std::make_tuple(RelocM, 0U, false);
+  return {RelocM, 0U, false};
 }
 
 bool tools::getStaticPIE(const ArgList &Args, const ToolChain &TC) {

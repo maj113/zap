@@ -736,7 +736,7 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
   // use. Check the environment next, in case we're being invoked from a VS
   // command prompt. Failing that, just try to find the newest Visual Studio
   // version we can and use its default VC toolchain.
-  std::optional<StringRef> VCToolsDir, VCToolsVersion, WinSysRoot;
+  StringRef VCToolsDir, VCToolsVersion, WinSysRoot; // No data: not given.
   if (auto *A = Args.getLastArg(OPT_vctoolsdir))
     VCToolsDir = A->getValue();
   if (auto *A = Args.getLastArg(OPT_vctoolsversion))
@@ -762,7 +762,7 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
   if (!Process::GetEnv("LIB") ||
       Args.hasArg(OPT_lldignoreenv, OPT_winsdkdir, OPT_winsdkversion,
                   OPT_winsysroot)) {
-    std::optional<StringRef> WinSdkDir, WinSdkVersion;
+    StringRef WinSdkDir, WinSdkVersion; // No data: not given.
     if (auto *A = Args.getLastArg(OPT_winsdkdir))
       WinSdkDir = A->getValue();
     if (auto *A = Args.getLastArg(OPT_winsdkversion))

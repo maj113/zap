@@ -138,7 +138,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   assert((Output.isFilename() || Output.isNothing()) && "invalid output");
   if (Output.isFilename())
     CmdArgs.push_back(
-        Args.MakeArgString(std::string("-out:") + Output.getFilename()));
+        Args.MakeArgString(Twine("-out:") + Output.getFilename()));
 
   if (Args.hasArg(options::OPT_marm64x))
     CmdArgs.push_back("-machine:arm64x");
@@ -185,7 +185,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     std::string WindowsSdkLibPath;
     if (TC.getWindowsSDKLibraryPath(Args, WindowsSdkLibPath))
       CmdArgs.push_back(
-          Args.MakeArgString(std::string("-libpath:") + WindowsSdkLibPath));
+          Args.MakeArgString(Twine("-libpath:") + WindowsSdkLibPath));
   }
 
   if (Args.hasArg(options::OPT_L))
@@ -230,7 +230,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
     SmallString<128> ImplibName(Output.getFilename());
     llvm::sys::path::replace_extension(ImplibName, "lib");
-    CmdArgs.push_back(Args.MakeArgString(std::string("-implib:") + ImplibName));
+    CmdArgs.push_back(Args.MakeArgString(Twine("-implib:") + ImplibName));
   }
 
   // Add compiler-rt lib in case if it was explicitly
@@ -297,7 +297,7 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   TC.addProfileRTLibs(Args, CmdArgs);
 
-  std::vector<const char *> Environment;
+  SmallVector<const char *, 0> Environment;
 
   // We need to special case some linker paths. In the case of the regular msvc
   // linker, we need to use a special search algorithm.
@@ -439,13 +439,14 @@ MSVCToolChain::MSVCToolChain(const Driver &D, const llvm::Triple &Triple,
 }
 
 const std::string &MSVCToolChain::vcToolChainPath() const {
-  if (VCToolChainPath)
-    return *VCToolChainPath;
+  if (HaveVCToolChainPath)
+    return VCToolChainPath;
   // Check the command line first, that's the user explicitly telling us what to
   // use. Check the environment next, in case we're being invoked from a VS
   // command prompt. Failing that, just try to find the newest Visual Studio
   // version we can and use its default VC toolchain.
-  std::string &Path = VCToolChainPath.emplace();
+  HaveVCToolChainPath = true;
+  std::string &Path = VCToolChainPath;
   llvm::findVCToolChainViaCommandLine(VCToolsDir, VCToolsVersion,
                                       WinSysRoot, Path, VSLayout) ||
       llvm::findVCToolChainViaEnvironment(Path, VSLayout) ||
@@ -542,9 +543,9 @@ bool MSVCToolChain::getWindowsSDKLibraryPath(const ArgList &Args,
   llvm::SmallString<128> libPath(sdkPath);
   llvm::sys::path::append(libPath, "Lib");
   if (sdkMajor >= 10)
-    if (!(WinSdkDir.has_value() || WinSysRoot.has_value()) &&
-        WinSdkVersion.has_value())
-      windowsSDKLibVersion = *WinSdkVersion;
+    if (!(WinSdkDir.data() || WinSysRoot.data()) &&
+        WinSdkVersion.data())
+      windowsSDKLibVersion = WinSdkVersion;
   if (sdkMajor >= 8)
     llvm::sys::path::append(libPath, windowsSDKLibVersion, "um");
   return llvm::appendArchToWindowsSDKLibPath(sdkMajor, libPath, getArch(),
@@ -567,9 +568,9 @@ bool MSVCToolChain::getUniversalCRTLibraryPath(const ArgList &Args,
                                    UCRTVersion))
     return false;
 
-  if (!(WinSdkDir.has_value() || WinSysRoot.has_value()) &&
-      WinSdkVersion.has_value())
-    UCRTVersion = *WinSdkVersion;
+  if (!(WinSdkDir.data() || WinSysRoot.data()) &&
+      WinSdkVersion.data())
+    UCRTVersion = WinSdkVersion;
 
   StringRef ArchName = llvm::archToWindowsSDKArch(getArch());
   if (ArchName.empty())
@@ -705,8 +706,9 @@ void MSVCToolChain::AddMSVCStdlibMultilibIncludeArgs(
   for (const Multilib &M : getOrderedMultilibs()) {
     if (M.isDefault())
       continue;
-    if (std::optional<std::string> StdlibIncDir = getStdlibIncludePath()) {
-      SmallString<128> Dir(*StdlibIncDir);
+    if (std::string StdlibIncDir = getStdlibIncludePath();
+        !StdlibIncDir.empty()) {
+      SmallString<128> Dir(StdlibIncDir);
       llvm::sys::path::append(Dir, M.includeSuffix());
       if (llvm::sys::fs::exists(Dir))
         addSystemInclude(DriverArgs, CC1Args, Dir);
@@ -782,9 +784,9 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
       if (llvm::getUniversalCRTSdkDir(WinSdkDir, WinSdkVersion,
                                       WinSysRoot, UniversalCRTSdkPath,
                                       UCRTVersion)) {
-        if (!(WinSdkDir.has_value() || WinSysRoot.has_value()) &&
-            WinSdkVersion.has_value())
-          UCRTVersion = *WinSdkVersion;
+        if (!(WinSdkDir.data() || WinSysRoot.data()) &&
+            WinSdkVersion.data())
+          UCRTVersion = WinSdkVersion;
         AddSystemIncludeWithSubfolder(DriverArgs, CC1Args, UniversalCRTSdkPath,
                                       "Include", UCRTVersion, "ucrt");
       }
@@ -798,9 +800,9 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
                                WindowsSDKDir, major, windowsSDKIncludeVersion,
                                windowsSDKLibVersion)) {
       if (major >= 10)
-        if (!(WinSdkDir.has_value() || WinSysRoot.has_value()) &&
-            WinSdkVersion.has_value())
-          windowsSDKIncludeVersion = windowsSDKLibVersion = *WinSdkVersion;
+        if (!(WinSdkDir.data() || WinSysRoot.data()) &&
+            WinSdkVersion.data())
+          windowsSDKIncludeVersion = windowsSDKLibVersion = WinSdkVersion;
       if (major >= 8) {
         // Note: windowsSDKIncludeVersion is empty for SDKs prior to v10.
         // Anyway, llvm::sys::path::append is able to manage it.
@@ -867,10 +869,12 @@ VersionTuple MSVCToolChain::computeMSVCVersion(const Driver *D,
   if (MSVT.empty())
     MSVT = getTriple().getEnvironmentVersion();
   if (MSVT.empty() && IsWindowsMSVC) {
-    if (!ExeVersion)
+    if (!HaveExeVersion) {
+      HaveExeVersion = true;
       ExeVersion = getMSVCVersionFromExe(
           getSubDirectoryPath(llvm::SubDirectoryType::Bin));
-    MSVT = *ExeVersion;
+    }
+    MSVT = ExeVersion;
   }
   if (MSVT.empty() &&
       Args.hasFlag(options::OPT_fms_extensions, options::OPT_fno_ms_extensions,
