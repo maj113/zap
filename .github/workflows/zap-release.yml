@@ -14,8 +14,7 @@
 # client), llvm-profdata merge, then the release build with --option lto_thin --option profile. Each job trains on its
 # own host, in this checkout (the profile names functions with internal linkage by their source path). The merged
 # profiles ship beside the toolchains (zap-x86_64-{windows,linux}.profdata.xz): pgo.py --profile rebuilds a release
-# from one without training. The training checkout needs read access to the reference app's repository: the ZAP_TOKEN secret,
-# else the workflow's own token (enough for a public repository).
+# from one without training. the reference app's repository is public: the training checkout needs no secret.
 # A zap-* tag push publishes both archives and their SHA-256 files as one GitHub release (the publish job, the only one
 # that can write); a manual run only uploads them as workflow artifacts.
 name: Zap release
@@ -139,7 +138,6 @@ jobs:
         with:
           repository: ${{ steps.training.outputs.repository }}
           ref: ${{ steps.training.outputs.commit }}
-          token: ${{ secrets.ZAP_TOKEN || github.token }}
           path: refapp
           persist-credentials: false
           fetch-depth: 1
@@ -148,8 +146,11 @@ jobs:
       # Studio and the Windows SDK itself; each build ends with the import audit and the load check (cdb of the SDK's
       # Debugging Tools).
       - name: Build
-        shell: cmd
-        run: python utils\zap\build\pgo.py --out "%RUNNER_TEMP%\zap" --refapp refapp --jobs %NUMBER_OF_PROCESSORS% --option lto_thin
+        shell: pwsh
+        run: |
+          python utils\zap\build\pgo.py --out (Join-Path $env:RUNNER_TEMP 'zap') --refapp refapp `
+            --jobs $env:NUMBER_OF_PROCESSORS --option lto_thin
+          if ($LASTEXITCODE -ne 0) { throw "pgo.py failed with exit code $LASTEXITCODE." }
 
       - name: Package
         shell: pwsh
@@ -296,7 +297,6 @@ jobs:
         with:
           repository: ${{ steps.training.outputs.repository }}
           ref: ${{ steps.training.outputs.commit }}
-          token: ${{ secrets.ZAP_TOKEN || github.token }}
           path: refapp
           persist-credentials: false
           fetch-depth: 1
