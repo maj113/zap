@@ -1167,14 +1167,6 @@ static LaneBitmask findUseBetween(VirtRegOrUnit VRegOrUnit,
   return LastUseMask;
 }
 
-LaneBitmask RegPressureTracker::getLiveLanesAt(VirtRegOrUnit VRegOrUnit,
-                                               SlotIndex Pos) const {
-  assert(RequireIntervals);
-  return getLanesWithProperty(
-      *LIS, *MRI, TrackLaneMasks, VRegOrUnit, Pos, LaneBitmask::getAll(),
-      [](const LiveRange &LR, SlotIndex Pos) { return LR.liveAt(Pos); });
-}
-
 LaneBitmask RegPressureTracker::getLastUsedLanes(VirtRegOrUnit VRegOrUnit,
                                                  SlotIndex Pos) const {
   assert(RequireIntervals);

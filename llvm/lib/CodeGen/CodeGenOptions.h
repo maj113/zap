@@ -19,12 +19,10 @@
 namespace llvm {
 
 class LLVMContext;
-class MachineFunction;
 class Module;
 
 const CodeGenOptions &getCodeGenOptions(const LLVMContext &C);
 const CodeGenOptions &getCodeGenOptions(const Module &M);
-const CodeGenOptions &getCodeGenOptions(const MachineFunction &MF);
 
 } // namespace llvm
 

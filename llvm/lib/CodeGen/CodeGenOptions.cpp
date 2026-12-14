@@ -7,8 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "CodeGenOptions.h"
-#include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 
@@ -20,8 +18,4 @@ const CodeGenOptions &llvm::getCodeGenOptions(const LLVMContext &C) {
 
 const CodeGenOptions &llvm::getCodeGenOptions(const Module &M) {
   return getCodeGenOptions(M.getContext());
-}
-
-const CodeGenOptions &llvm::getCodeGenOptions(const MachineFunction &MF) {
-  return getCodeGenOptions(MF.getFunction().getContext());
 }
