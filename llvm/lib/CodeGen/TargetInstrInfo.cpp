@@ -1574,9 +1574,8 @@ bool TargetInstrInfo::isFunctionSafeToOutlineFrom(
   if (!OutlineFromLinkOnceODRs && F.hasLinkOnceODRLinkage())
     return false;
 
-  // Allow outlining from named section functions if the target can place the
-  // outlined function in the   same section.
-  if (F.hasSection() && !supportsSectionAwareOutlining())
+  // No target can place the outlined function in a named section.
+  if (F.hasSection())
     return false;
 
   // It's safe to outline from MF.

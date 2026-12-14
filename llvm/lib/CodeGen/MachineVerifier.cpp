@@ -1234,9 +1234,9 @@ MachineVerifier::visitMachineOperand(const MachineOperand *MO, unsigned MONum) {
           !MO->isReg() && !MO->isFI())
         report("Expected a register operand.", MO, MONum);
       if (MO->isReg()) {
+        // No target allows a register for a PC-relative operand.
         if (MCOI.OperandType == MCOI::OPERAND_IMMEDIATE ||
-            (MCOI.OperandType == MCOI::OPERAND_PCREL &&
-             !TII->isPCRelRegisterOperandLegal(*MI, MONum)))
+            MCOI.OperandType == MCOI::OPERAND_PCREL)
           report("Expected a non-register operand.", MO, MONum);
       }
     }
