@@ -157,10 +157,6 @@ public:
   using AsmTargetStreamerCtorTy =
       MCTargetStreamer *(*)(MCStreamer &S, formatted_raw_ostream &OS,
                             MCInstPrinter *InstPrint);
-  using AsmStreamerCtorTy = MCStreamer
-      *(*)(MCContext & Ctx, std::unique_ptr<formatted_raw_ostream> OS,
-           std::unique_ptr<MCInstPrinter> IP, std::unique_ptr<MCCodeEmitter> CE,
-           std::unique_ptr<MCAsmBackend> TAB);
   using ObjectTargetStreamerCtorTy =
       MCTargetStreamer *(*)(MCStreamer &S, const MCSubtargetInfo &STI);
 
@@ -240,10 +236,6 @@ private:
   /// Construction function for this target's asm TargetStreamer, if
   /// registered (default = nullptr).
   AsmTargetStreamerCtorTy AsmTargetStreamerCtorFn = nullptr;
-
-  /// Construction function for this target's AsmStreamer, if
-  /// registered (default = nullptr).
-  AsmStreamerCtorTy AsmStreamerCtorFn = nullptr;
 
   /// Construction function for this target's obj TargetStreamer, if
   /// registered (default = nullptr).
@@ -720,10 +712,6 @@ struct TargetRegistry {
     T.NullTargetStreamerCtorFn = Fn;
   }
 
-  static void RegisterAsmStreamer(Target &T, Target::AsmStreamerCtorTy Fn) {
-    T.AsmStreamerCtorFn = Fn;
-  }
-
   static void RegisterAsmTargetStreamer(Target &T,
                                         Target::AsmTargetStreamerCtorTy Fn) {
     T.AsmTargetStreamerCtorFn = Fn;
@@ -820,19 +808,6 @@ private:
   }
 };
 
-/// Helper template for registering a target object file info implementation.
-/// This invokes the specified function to do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCObjectFileInfoFn X(TheFooTarget, TheFunction);
-/// }
-struct RegisterMCObjectFileInfoFn {
-  RegisterMCObjectFileInfoFn(Target &T, Target::MCObjectFileInfoCtorFnTy Fn) {
-    TargetRegistry::RegisterMCObjectFileInfo(T, Fn);
-  }
-};
-
 /// RegisterMCInstrInfo - Helper template for registering a target instruction
 /// info implementation.  This invokes the static "Create" method on the class
 /// to actually do the construction.  Usage:
@@ -848,20 +823,6 @@ template <class MCInstrInfoImpl> struct RegisterMCInstrInfo {
 
 private:
   static MCInstrInfo *Allocator() { return new MCInstrInfoImpl(); }
-};
-
-/// RegisterMCInstrInfoFn - Helper template for registering a target
-/// instruction info implementation.  This invokes the specified function to
-/// do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCInstrInfoFn X(TheFooTarget, TheFunction);
-/// }
-struct RegisterMCInstrInfoFn {
-  RegisterMCInstrInfoFn(Target &T, Target::MCInstrInfoCtorFnTy Fn) {
-    TargetRegistry::RegisterMCInstrInfo(T, Fn);
-  }
 };
 
 /// RegisterMCRegInfo - Helper template for registering a target register info
@@ -883,20 +844,6 @@ private:
   }
 };
 
-/// RegisterMCRegInfoFn - Helper template for registering a target register
-/// info implementation.  This invokes the specified function to do the
-/// construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCRegInfoFn X(TheFooTarget, TheFunction);
-/// }
-struct RegisterMCRegInfoFn {
-  RegisterMCRegInfoFn(Target &T, Target::MCRegInfoCtorFnTy Fn) {
-    TargetRegistry::RegisterMCRegInfo(T, Fn);
-  }
-};
-
 /// RegisterMCSubtargetInfo - Helper template for registering a target
 /// subtarget info implementation.  This invokes the static "Create" method
 /// on the class to actually do the construction.  Usage:
@@ -914,20 +861,6 @@ private:
   static MCSubtargetInfo *Allocator(const Triple & /*TT*/, StringRef /*CPU*/,
                                     StringRef /*FS*/) {
     return new MCSubtargetInfoImpl();
-  }
-};
-
-/// RegisterMCSubtargetInfoFn - Helper template for registering a target
-/// subtarget info implementation.  This invokes the specified function to
-/// do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCSubtargetInfoFn X(TheFooTarget, TheFunction);
-/// }
-struct RegisterMCSubtargetInfoFn {
-  RegisterMCSubtargetInfoFn(Target &T, Target::MCSubtargetInfoCtorFnTy Fn) {
-    TargetRegistry::RegisterMCSubtargetInfo(T, Fn);
   }
 };
 

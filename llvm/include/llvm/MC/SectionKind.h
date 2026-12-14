@@ -160,7 +160,6 @@ public:
 
   bool isThreadBSS() const { return K == ThreadBSS || K == ThreadBSSLocal; }
   bool isThreadData() const { return K == ThreadData; }
-  bool isThreadBSSLocal() const { return K == ThreadBSSLocal; }
 
   bool isGlobalWriteableData() const {
     return isBSS() || isCommon() || isData() || isReadOnlyWithRel();

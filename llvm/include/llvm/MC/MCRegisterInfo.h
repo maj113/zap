@@ -666,19 +666,6 @@ public:
 
   /// Returns true if the two registers are equal or alias each other.
   bool regsOverlap(MCRegister RegA, MCRegister RegB) const;
-
-  /// Returns true if this target uses regunit intervals.
-  bool hasRegUnitIntervals() const { return RegUnitIntervals != nullptr; }
-
-  /// Returns an iterator range over all native regunits in the RegUnitInterval
-  /// table for \p Reg.
-  iota_range<unsigned> regunits_interval(MCRegister Reg) const {
-    assert(hasRegUnitIntervals() &&
-           "Target does not support regunit intervals");
-    assert(Reg.id() < NumRegs && "Invalid register number");
-    return seq<unsigned>(RegUnitIntervals[Reg.id()][0],
-                         RegUnitIntervals[Reg.id()][1]);
-  }
 };
 
 //===----------------------------------------------------------------------===//

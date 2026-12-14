@@ -303,8 +303,6 @@ static bool initTargetOptions(const CompilerInstance &CI,
         CodeGenOpts.CommandLineArgs, CodeGenOpts.MainFileName, InputFiles);
   }
   Options.MCOptions.AsSecureLogFile = CodeGenOpts.AsSecureLogFile;
-  Options.MCOptions.PPCUseFullRegisterNames =
-      CodeGenOpts.PPCUseFullRegisterNames;
   Options.MisExpect = CodeGenOpts.MisExpect;
   Options.VerifyArgABICompliance = true;
 
