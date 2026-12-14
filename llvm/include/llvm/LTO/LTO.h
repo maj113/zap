@@ -17,6 +17,7 @@
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/IR/RuntimeLibcalls.h"
 #include "llvm/LTO/Config.h"
@@ -231,10 +232,10 @@ private:
     // the combined module.
     struct AddedModule {
       std::unique_ptr<Module> M;
-      std::vector<GlobalValue *> Keep;
+      SmallVector<GlobalValue *, 0> Keep;
     };
     // The added modules, linked in order by run() once liveness is known.
-    std::vector<AddedModule> Pending;
+    SmallVector<AddedModule, 0> Pending;
     bool EmptyCombinedModule = true;
   } RegularLTO;
 
@@ -253,10 +254,10 @@ private:
       bool Alias;
     };
     DenseMap<GlobalValue::GUID, uint32_t> Ids;
-    std::vector<GlobalValue::GUID> Guids;
-    std::vector<Node> Nodes;
-    std::vector<Def> Defs;
-    std::vector<uint32_t> Refs;
+    SmallVector<GlobalValue::GUID, 0> Guids;
+    SmallVector<Node, 0> Nodes;
+    SmallVector<Def, 0> Defs;
+    SmallVector<uint32_t, 0> Refs;
     bool Stripped = false;
 
     uint32_t node(GlobalValue::GUID GUID);
