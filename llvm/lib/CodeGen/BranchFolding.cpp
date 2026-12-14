@@ -181,7 +181,7 @@ bool BranchFolder::OptimizeFunction(MachineFunction &MF,
   if (MinCommonTailLength == 0)
     MinCommonTailLength = 3;
 
-  UpdateLiveIns = MRI.tracksLiveness() && TRI->trackLivenessAfterRegAlloc(MF);
+  UpdateLiveIns = MRI.tracksLiveness();
   if (!UpdateLiveIns)
     MRI.invalidateLiveness();
 
