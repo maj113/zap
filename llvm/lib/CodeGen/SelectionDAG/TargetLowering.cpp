@@ -3417,8 +3417,9 @@ bool TargetLowering::SimplifyDemandedBits(
 
   // If we know the value of all of the demanded bits, return this as a
   // constant.
-  if (!isTargetCanonicalConstantNode(Op) &&
-      DemandedBits.isSubsetOf(Known.Zero | Known.One)) {
+  // The bit test first: the target hook is virtual and rarely decides.
+  if (DemandedBits.isSubsetOf(Known.Zero | Known.One) &&
+      !isTargetCanonicalConstantNode(Op)) {
     // Avoid folding to a constant if any OpaqueConstant is involved.
     if (llvm::any_of(Op->ops(), [](SDValue V) {
           auto *C = dyn_cast<ConstantSDNode>(V);
