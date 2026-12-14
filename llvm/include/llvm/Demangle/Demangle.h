@@ -117,11 +117,6 @@ struct DemangleBuffer {
 DEMANGLE_ABI std::string_view demangle(std::string_view MangledName,
                                        DemangleBuffer &Buffer);
 
-DEMANGLE_ABI bool nonMicrosoftDemangle(std::string_view MangledName,
-                                       std::string &Result,
-                                       bool CanHaveLeadingDot = true,
-                                       bool ParseParams = true);
-
 /// "Partial" demangler. This supports demangling a string into an AST
 /// (typically an intermediate stage in itaniumDemangle) and querying certain
 /// properties or partially printing the demangled name.

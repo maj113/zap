@@ -22,9 +22,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataTypes.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/Format.h"
-#include "llvm/Support/FormatVariadicDetails.h"
-#include "llvm/Support/type_traits.h"
 #include "llvm/TargetParser/Triple.h"
 
 #include <optional>
@@ -656,60 +653,11 @@ private:
   };
 };
 
-template <typename Enum> struct EnumTraits : public false_type {};
-
-template <> struct EnumTraits<Attribute> : public true_type {
-  static constexpr char Type[3] = "AT";
-  LLVM_ABI static StringRef (*const StringFn)(unsigned);
-};
-
-template <> struct EnumTraits<Form> : public true_type {
-  static constexpr char Type[5] = "FORM";
-  LLVM_ABI static StringRef (*const StringFn)(unsigned);
-};
-
-template <> struct EnumTraits<Index> : public true_type {
-  static constexpr char Type[4] = "IDX";
-  LLVM_ABI static StringRef (*const StringFn)(unsigned);
-};
-
-template <> struct EnumTraits<Tag> : public true_type {
-  static constexpr char Type[4] = "TAG";
-  LLVM_ABI static StringRef (*const StringFn)(unsigned);
-};
-
-template <> struct EnumTraits<LineNumberOps> : public true_type {
-  static constexpr char Type[4] = "LNS";
-  LLVM_ABI static StringRef (*const StringFn)(unsigned);
-};
-
-template <> struct EnumTraits<LocationAtom> : public true_type {
-  static constexpr char Type[3] = "OP";
-  LLVM_ABI static StringRef (*const StringFn)(unsigned);
-};
-
 inline uint64_t computeTombstoneAddress(uint8_t AddressByteSize) {
   return UINT64_MAX >> (8 - AddressByteSize) * 8;
 }
 
 } // End of namespace dwarf
-
-/// Dwarf constants format_provider
-///
-/// Specialization of the format_provider template for dwarf enums. Unlike the
-/// dumping functions above, these format unknown enumerator values as
-/// DW_TYPE_unknown_1234 (e.g. DW_TAG_unknown_ffff).
-template <typename Enum>
-struct format_provider<Enum, enable_if_t<dwarf::EnumTraits<Enum>::value>> {
-  static void format(const Enum &E, raw_ostream &OS, StringRef Style) {
-    StringRef Str = dwarf::EnumTraits<Enum>::StringFn(E);
-    if (Str.empty()) {
-      OS << "DW_" << dwarf::EnumTraits<Enum>::Type << "_unknown_"
-         << llvm::format("%x", E);
-    } else
-      OS << Str;
-  }
-};
 } // End of namespace llvm
 
 #endif
