@@ -115,8 +115,9 @@ FoldingSetBase::FoldingSetBase(unsigned Log2InitSize) {
   assert(5 < Log2InitSize && Log2InitSize < 32 &&
          "Initial hash table size out of range");
   NumBuckets = 1 << Log2InitSize;
+  // The slots, then their hashes (see hashes()).
   Buckets = static_cast<FoldingSetNode **>(
-      safe_calloc(NumBuckets, sizeof(FoldingSetNode *)));
+      safe_calloc(NumBuckets, sizeof(FoldingSetNode *) + sizeof(uint32_t)));
 }
 
 FoldingSetBase::FoldingSetBase(FoldingSetBase &&Arg)
@@ -157,6 +158,7 @@ void FoldingSetBase::placeNode(FoldingSetNode *N, uint32_t Hash) {
     I = (I + 1) & Mask;
   }
   Buckets[I] = N;
+  hashes()[I] = Hash;
   ++NumNodes;
 }
 
@@ -166,9 +168,10 @@ void FoldingSetBase::grow(unsigned MinNumBuckets) {
   assert(NewBucketCount > NumBuckets && "Can't shrink a folding set");
 
   FoldingSetBase Tmp(llvm::Log2_32(NewBucketCount));
+  const uint32_t *Hashes = hashes();
   for (unsigned I = 0; I != NumBuckets; ++I)
     if (FoldingSetNode *N = Buckets[I])
-      Tmp.placeNode(N, N->getFoldingSetHash());
+      Tmp.placeNode(N, Hashes[I]);
 
   *this = std::move(Tmp);
 }
@@ -208,10 +211,12 @@ bool FoldingSetBase::erase(FoldingSetNode *N) {
 
   // Knuth TAOCP 6.4 Algorithm R: walk forward sliding each following entry
   // whose probe path crosses the hole.
+  uint32_t *Hashes = hashes();
   for (unsigned J = (I + 1) & Mask; Buckets[J]; J = (J + 1) & Mask) {
-    unsigned Ideal = Buckets[J]->getFoldingSetHash();
+    unsigned Ideal = Hashes[J];
     if (((I - Ideal) & Mask) < ((J - Ideal) & Mask)) {
       Buckets[I] = Buckets[J];
+      Hashes[I] = Hashes[J];
       I = J;
     }
   }

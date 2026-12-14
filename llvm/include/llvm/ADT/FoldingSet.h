@@ -366,7 +366,9 @@ public:
 /// the memory management and probing that does not depend on the node type.
 class FoldingSetBase : public DebugEpochBase {
 protected:
-  /// Array of node pointers; a null entry marks an empty slot.
+  /// Array of node pointers; a null entry marks an empty slot. It is followed,
+  /// in the same allocation, by the hashes of the slots' nodes (hashes()), so
+  /// that probing compares hashes without loading the nodes.
   FoldingSetNode **Buckets = nullptr;
 
   /// Length of the Buckets array.  Always a power of 2.
@@ -379,6 +381,11 @@ protected:
   LLVM_ABI FoldingSetBase(FoldingSetBase &&Arg);
   LLVM_ABI FoldingSetBase &operator=(FoldingSetBase &&RHS);
   LLVM_ABI ~FoldingSetBase();
+
+  /// The hash of each occupied slot's node.
+  uint32_t *hashes() const {
+    return reinterpret_cast<uint32_t *>(Buckets + NumBuckets);
+  }
 
 public:
   /// Remove all nodes from the folding set.
@@ -419,9 +426,12 @@ protected:
                         MatchFn IsMatch) {
     assert(Hash != FoldingSetNodeIDRef::NotAHash && "Hash must be normalized");
     unsigned Mask = NumBuckets - 1;
+    const uint32_t *Hashes = hashes();
     for (unsigned I = Hash & Mask; Buckets[I]; I = (I + 1) & Mask) {
+      if (Hashes[I] != Hash)
+        continue;
       FoldingSetNode *N = Buckets[I];
-      if (N->getFoldingSetHash() == Hash && IsMatch(N)) {
+      if (IsMatch(N)) {
         Token = {};
         return N;
       }
