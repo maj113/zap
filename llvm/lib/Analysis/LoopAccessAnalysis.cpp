@@ -1748,10 +1748,15 @@ bool llvm::sortPtrAccesses(ArrayRef<Value *> VL, Type *ElemTy,
   // first pointer in the array.
   Value *Ptr0 = VL[0];
 
-  using DistOrdPair = std::pair<int64_t, unsigned>;
-  auto Compare = llvm::less_first();
-  std::set<DistOrdPair, decltype(Compare)> Offsets(Compare);
-  Offsets.emplace(0, 0);
+  // (offset, index) in VL order; sorted by offset only when out of order.
+  struct DistOrd {
+    int64_t Dist;
+    unsigned Ord;
+  };
+  SmallVector<DistOrd, 16> Offsets;
+  Offsets.reserve(VL.size());
+  Offsets.push_back({0, 0});
+  int64_t MaxOffset = 0;
   bool IsConsecutive = true;
   for (auto [Idx, Ptr] : drop_begin(enumerate(VL))) {
     std::optional<int64_t> Diff =
@@ -1762,18 +1767,26 @@ bool llvm::sortPtrAccesses(ArrayRef<Value *> VL, Type *ElemTy,
 
     // Check if the pointer with the same offset is found.
     int64_t Offset = *Diff;
-    auto [It, IsInserted] = Offsets.emplace(Offset, Idx);
-    if (!IsInserted)
-      return false;
-    // Consecutive order if the inserted element is the last one.
-    IsConsecutive &= std::next(It) == Offsets.end();
+    // Consecutive order while every offset is above all earlier ones; only an
+    // offset at or below the maximum can repeat one.
+    if (Offset > MaxOffset) {
+      MaxOffset = Offset;
+    } else {
+      if (any_of(Offsets, [&](const DistOrd &O) { return O.Dist == Offset; }))
+        return false;
+      IsConsecutive = false;
+    }
+    Offsets.push_back({Offset, (unsigned)Idx});
   }
   SortedIndices.clear();
   if (!IsConsecutive) {
     // Fill SortedIndices array only if it is non-consecutive.
     SortedIndices.resize(VL.size());
+    llvm::sort(Offsets, [](const DistOrd &A, const DistOrd &B) {
+      return A.Dist < B.Dist;
+    });
     for (auto [Idx, Off] : enumerate(Offsets))
-      SortedIndices[Idx] = Off.second;
+      SortedIndices[Idx] = Off.Ord;
   }
   return true;
 }

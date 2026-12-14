@@ -94,7 +94,7 @@ bool DeadArgumentEliminationPass::deleteDeadVarargs(Function &F) {
   // the old function, but doesn't have isVarArg set.
   FunctionType *FTy = F.getFunctionType();
 
-  std::vector<Type *> Params(FTy->param_begin(), FTy->param_end());
+  SmallVector<Type *, 8> Params(FTy->param_begin(), FTy->param_end());
   FunctionType *NFTy = FunctionType::get(FTy->getReturnType(), Params, false);
   unsigned NumArgs = Params.size();
 
@@ -108,7 +108,7 @@ bool DeadArgumentEliminationPass::deleteDeadVarargs(Function &F) {
   // Loop over all the callers of the function, transforming the call sites
   // to pass in a smaller number of arguments into the new function.
   //
-  std::vector<Value *> Args;
+  SmallVector<Value *, 8> Args;
   for (User *U : llvm::make_early_inc_range(F.users())) {
     CallBase *CB = dyn_cast<CallBase>(U);
     if (!CB)
@@ -657,7 +657,7 @@ bool DeadArgumentEliminationPass::removeDeadStuffFromFunction(Function *F) {
   // Start by computing a new prototype for the function, which is the same as
   // the old function, but has fewer arguments and a different return type.
   FunctionType *FTy = F->getFunctionType();
-  std::vector<Type *> Params;
+  SmallVector<Type *, 8> Params;
 
   // Keep track of if we have a live 'returned' argument
   bool HasLiveReturnedArg = false;
@@ -697,7 +697,7 @@ bool DeadArgumentEliminationPass::removeDeadStuffFromFunction(Function *F) {
 
   // -1 means unused, other numbers are the new index
   SmallVector<int, 5> NewRetIdxs(RetCount, -1);
-  std::vector<Type *> RetTypes;
+  SmallVector<Type *, 4> RetTypes;
 
   // If there is a function with a live 'returned' argument but a dead return
   // value, then there are two possible actions:
@@ -800,7 +800,7 @@ bool DeadArgumentEliminationPass::removeDeadStuffFromFunction(Function *F) {
 
   // Loop over all the callers of the function, transforming the call sites to
   // pass in a smaller number of arguments into the new function.
-  std::vector<Value *> Args;
+  SmallVector<Value *, 8> Args;
   while (!F->use_empty()) {
     CallBase &CB = cast<CallBase>(*F->user_back());
 

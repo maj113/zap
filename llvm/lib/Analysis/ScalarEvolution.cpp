@@ -121,7 +121,6 @@
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
-#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -2613,18 +2612,24 @@ SCEVUse ScalarEvolution::getAddExpr(SmallVectorImpl<SCEVUse> &Ops,
     APInt AccumulatedConstant(BitWidth, 0);
     if (CollectAddOperandsWithScales(M, NewOps, AccumulatedConstant,
                                      Ops, APInt(BitWidth, 1), *this)) {
-      struct APIntCompare {
-        bool operator()(const APInt &LHS, const APInt &RHS) const {
-          return LHS.ult(RHS);
-        }
-      };
-
       // Some interesting folding opportunity is present, so its worthwhile to
       // re-generate the operands list. Group the operands by constant scale,
-      // to avoid multiplying by the same constant scale multiple times.
-      std::map<APInt, SmallVector<SCEVUse, 4>, APIntCompare> MulOpLists;
-      for (SCEVUse NewOp : NewOps)
-        MulOpLists[M.find(NewOp)->second].push_back(NewOp);
+      // to avoid multiplying by the same constant scale multiple times. The
+      // groups are kept sorted by unsigned scale, each in operand order.
+      struct ScaleGroup {
+        APInt first;
+        SmallVector<SCEVUse, 4> second;
+      };
+      SmallVector<ScaleGroup, 4> MulOpLists;
+      for (SCEVUse NewOp : NewOps) {
+        const APInt &Scale = M.find(NewOp)->second;
+        auto *G = partition_point(MulOpLists, [&](const ScaleGroup &E) {
+          return E.first.ult(Scale);
+        });
+        if (G == MulOpLists.end() || G->first != Scale)
+          G = MulOpLists.insert(G, ScaleGroup{Scale, {}});
+        G->second.push_back(NewOp);
+      }
       // Re-generate the operands list.
       Ops.clear();
       if (AccumulatedConstant != 0)

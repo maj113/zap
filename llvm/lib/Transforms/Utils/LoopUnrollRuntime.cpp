@@ -391,7 +391,7 @@ static Loop *CloneLoopBlocks(Loop *L, Value *NewIter,
                              const bool UseEpilogRemainder,
                              const bool UnrollRemainder, BasicBlock *InsertTop,
                              BasicBlock *InsertBot, BasicBlock *Preheader,
-                             std::vector<BasicBlock *> &NewBlocks,
+                             SmallVectorImpl<BasicBlock *> &NewBlocks,
                              LoopBlocksDFS &LoopBlocks, ValueToValueMapTy &VMap,
                              DominatorTree *DT, LoopInfo *LI, unsigned Count,
                              std::optional<unsigned> OriginalTripCount,
@@ -884,7 +884,7 @@ bool llvm::UnrollRuntimeLoopRemainder(
   // and generate a condition that branches to the copy depending on the
   // number of 'left over' iterations.
   //
-  std::vector<BasicBlock *> NewBlocks;
+  SmallVector<BasicBlock *, 16> NewBlocks;
   ValueToValueMapTy VMap;
 
   // Clone all the basic blocks in the loop. If Count is 2, we don't clone

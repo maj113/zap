@@ -384,7 +384,7 @@ bool GlobalsAAResult::AnalyzeUsesOfPointer(Value *V,
 bool GlobalsAAResult::AnalyzeIndirectGlobalMemory(GlobalVariable *GV) {
   // Keep track of values related to the allocation of the memory, f.e. the
   // value produced by the noalias call and any casts.
-  std::vector<Value *> AllocRelatedValues;
+  SmallVector<Value *, 8> AllocRelatedValues;
 
   // If the initializer is a non-null pointer, bail.
   if (Constant *C = GV->getInitializer())
