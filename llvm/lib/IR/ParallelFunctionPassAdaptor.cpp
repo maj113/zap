@@ -7,22 +7,16 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/ParallelFunctionPassAdaptor.h"
-#include "llvm/ADT/BitVector.h"
-#include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/DiagnosticPrinter.h"
 #include "llvm/IR/Function.h"
-#include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassInstrumentation.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Support/thread.h"
-#include <atomic>
-#include <condition_variable>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -101,60 +95,18 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
   for (unsigned W = 0; W != T; ++W)
     Workers.push_back(MakeWorker(MAM));
 
-  // A function starts once its direct callers and callees before it in the
-  // order are done: it reads a callee's body and attributes as the serial run
-  // does, after the callee's passes for a callee before it and before them for
-  // a callee after it.
-  SmallVector<SmallVector<unsigned, 2>, 0> After(N);
-  {
-    DenseMap<const Function *, unsigned> Index;
-    Index.reserve(N);
-    for (unsigned I = 0; I != N; ++I)
-      Index[Order[I]] = I;
-    for (unsigned I = 0; I != N; ++I)
-      for (const BasicBlock &BB : *Order[I])
-        for (const Instruction &Inst : BB)
-          if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
-            auto It = Index.find(dyn_cast<Function>(
-                CB->getCalledOperand()->stripPointerCasts()));
-            if (It == Index.end() || It->second == I)
-              continue;
-            if (It->second < I)
-              After[I].push_back(It->second);
-            else
-              After[It->second].push_back(I);
-          }
-  }
-
-  // Which functions are done.
-  std::mutex DoneMutex;
-  std::condition_variable DoneCV;
-  BitVector Done(N);
-  std::atomic<unsigned> Next{0};
+  ConcurrentIRSchedule Schedule(Order, T);
   SmallVector<PreservedAnalyses, 0> PassPAs(N, PreservedAnalyses::all());
   SmallVector<SmallVector<std::pair<DiagnosticSeverity, std::string>, 0>, 0>
       Diags(N);
   // Guards the module's FunctionAnalysisManager.
   std::mutex FAMLock;
 
-  auto WaitFor = [&](ArrayRef<unsigned> Fns) {
-    std::unique_lock<std::mutex> Lock(DoneMutex);
-    DoneCV.wait(Lock, [&] {
-      return all_of(Fns, [&](unsigned J) { return Done[J]; });
-    });
-  };
+  auto WaitFor = [&](ArrayRef<unsigned> Fns) { Schedule.waitFor(Fns); };
   ConcurrentIRPhase Phase(M, Order, WaitFor);
   auto Work = [&](unsigned W) {
     Worker &Wk = Workers[W];
-    for (unsigned I; (I = Next.fetch_add(1)) < N;) {
-      // Every function before this one has started, so the functions it
-      // waits for get done.
-      if (!After[I].empty()) {
-        std::unique_lock<std::mutex> Lock(DoneMutex);
-        DoneCV.wait(Lock, [&] {
-          return all_of(After[I], [&](unsigned J) { return Done[J]; });
-        });
-      }
+    for (unsigned I; (I = Schedule.take()) != ~0u;) {
       Function &F = *Order[I];
       CurIdx = I;
       Phase.setFunction(I, &F);
@@ -175,11 +127,7 @@ ParallelModuleToFunctionPassAdaptor::run(Module &M,
       }
       Phase.setFunction(~0u, nullptr);
       CurIdx = ~0u;
-      {
-        std::lock_guard<std::mutex> Lock(DoneMutex);
-        Done[I] = true;
-      }
-      DoneCV.notify_all();
+      Schedule.finish(I);
     }
   };
 

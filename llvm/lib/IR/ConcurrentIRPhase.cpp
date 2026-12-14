@@ -14,6 +14,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/ConcurrentIRPhase.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -26,6 +27,7 @@
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
@@ -36,6 +38,7 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -799,4 +802,121 @@ void ConcurrentIRAccess::globalRenamed(const Value &V) {
                      GV->getName() +
                      "'; the module's symbol table is shared, so it cannot "
                      "run on several threads");
+}
+
+//===----------------------------------------------------------------------===//
+// Schedule
+//===----------------------------------------------------------------------===//
+
+struct ConcurrentIRSchedule::Impl {
+  std::mutex Lock;
+  std::condition_variable Changed;
+  unsigned Size;
+  /// The most functions that run ahead of one that has not started.
+  unsigned MaxAhead;
+  BitVector Done;
+  /// The functions that run ahead.
+  BitVector Ahead;
+  unsigned AheadRunning = 0;
+  /// For each function, how many of the functions it starts after are not
+  /// done, and the functions that start after it.
+  SmallVector<unsigned, 0> Blockers;
+  SmallVector<SmallVector<unsigned, 2>, 0> Blocks;
+  /// The functions from here on have not been looked at.
+  unsigned NextNew = 0;
+  /// The functions looked at that have not started, ascending.
+  SmallVector<unsigned, 0> Skipped;
+
+  Impl(ArrayRef<Function *> Order, unsigned Threads)
+      : Size(Order.size()), MaxAhead(Threads - 1), Done(Size), Ahead(Size),
+        Blockers(Size), Blocks(Size) {
+    if (Threads <= 1)
+      return;
+    DenseMap<const Function *, unsigned> Index;
+    Index.reserve(Size);
+    for (unsigned I = 0; I != Size; ++I)
+      Index[Order[I]] = I;
+    for (unsigned I = 0; I != Size; ++I)
+      for (const BasicBlock &BB : *Order[I])
+        for (const Instruction &Inst : BB)
+          if (const auto *CB = dyn_cast<CallBase>(&Inst)) {
+            auto It = Index.find(dyn_cast<Function>(
+                CB->getCalledOperand()->stripPointerCasts()));
+            if (It == Index.end() || It->second == I)
+              continue;
+            unsigned Lo = std::min(I, It->second), Hi = std::max(I, It->second);
+            ++Blockers[Hi];
+            Blocks[Lo].push_back(Hi);
+          }
+  }
+
+  unsigned start(unsigned I, bool IsAhead) {
+    if (IsAhead) {
+      Ahead.set(I);
+      ++AheadRunning;
+    }
+    return I;
+  }
+};
+
+/// The functions looked at ahead of the lowest that has not started.
+static constexpr unsigned MaxSkipped = 64;
+
+ConcurrentIRSchedule::ConcurrentIRSchedule(ArrayRef<Function *> Order,
+                                           unsigned Threads)
+    : P(std::make_unique<Impl>(Order, Threads)) {}
+
+ConcurrentIRSchedule::~ConcurrentIRSchedule() = default;
+
+unsigned ConcurrentIRSchedule::take() {
+  Impl &S = *P;
+  std::unique_lock<std::mutex> Lock(S.Lock);
+  for (;;) {
+    // The lowest skipped function that can start; one after the first of
+    // them runs ahead of it.
+    for (unsigned K = 0, E = S.Skipped.size(); K != E; ++K) {
+      unsigned I = S.Skipped[K];
+      if (S.Blockers[I])
+        continue;
+      if (K && S.AheadRunning == S.MaxAhead)
+        break;
+      S.Skipped.erase(S.Skipped.begin() + K);
+      return S.start(I, K != 0);
+    }
+    while (S.NextNew != S.Size && S.Skipped.size() < MaxSkipped) {
+      unsigned I = S.NextNew++;
+      bool IsAhead = !S.Skipped.empty();
+      if (S.Blockers[I] || (IsAhead && S.AheadRunning == S.MaxAhead)) {
+        S.Skipped.push_back(I);
+        if (!S.Blockers[I])
+          break;
+        continue;
+      }
+      return S.start(I, IsAhead);
+    }
+    if (S.NextNew == S.Size && S.Skipped.empty())
+      return ~0u;
+    S.Changed.wait(Lock);
+  }
+}
+
+void ConcurrentIRSchedule::finish(unsigned I) {
+  Impl &S = *P;
+  {
+    std::lock_guard<std::mutex> Lock(S.Lock);
+    S.Done.set(I);
+    for (unsigned J : S.Blocks[I])
+      --S.Blockers[J];
+    if (S.Ahead.test(I))
+      --S.AheadRunning;
+  }
+  S.Changed.notify_all();
+}
+
+void ConcurrentIRSchedule::waitFor(ArrayRef<unsigned> Indices) {
+  Impl &S = *P;
+  std::unique_lock<std::mutex> Lock(S.Lock);
+  S.Changed.wait(Lock, [&] {
+    return all_of(Indices, [&](unsigned J) { return S.Done[J]; });
+  });
 }
