@@ -27,7 +27,6 @@
 #include "llvm/Support/StringSaver.h"
 #include <cassert>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -93,13 +92,24 @@ struct MCDwarfFile {
   // The index into the list of directory names for this file name.
   unsigned DirIndex = 0;
 
-  /// The MD5 checksum, if there is one. Non-owning pointer to data allocated
-  /// in MCContext.
-  std::optional<MD5::MD5Result> Checksum;
+  /// The MD5 checksum, when HasChecksum.
+  MD5::MD5Result Checksum = {};
 
-  /// The source code of the file. Non-owning reference to data allocated in
-  /// MCContext.
-  std::optional<StringRef> Source;
+  /// The source code of the file, when HasSource. Non-owning reference to
+  /// data allocated in MCContext.
+  StringRef Source;
+
+  bool HasChecksum = false;
+  bool HasSource = false;
+
+  /// Sets the checksum and source; a null pointer means there is none.
+  void setChecksumAndSource(const MD5::MD5Result *NewChecksum,
+                            const StringRef *NewSource) {
+    HasChecksum = NewChecksum != nullptr;
+    Checksum = NewChecksum ? *NewChecksum : MD5::MD5Result{};
+    HasSource = NewSource != nullptr;
+    Source = NewSource ? *NewSource : StringRef();
+  }
 };
 
 /// Instances of this class represent the information from a
@@ -291,12 +301,11 @@ private:
 public:
   MCDwarfLineTableHeader() = default;
 
-  LLVM_ABI Expected<unsigned> tryGetFile(StringRef &Directory,
-                                         StringRef &FileName,
-                                         std::optional<MD5::MD5Result> Checksum,
-                                         std::optional<StringRef> Source,
-                                         uint16_t DwarfVersion,
-                                         unsigned FileNumber = 0);
+  /// A null Checksum or Source means the file has none.
+  LLVM_ABI Expected<unsigned>
+  tryGetFile(StringRef &Directory, StringRef &FileName,
+             const MD5::MD5Result *Checksum, const StringRef *Source,
+             uint16_t DwarfVersion, unsigned FileNumber = 0);
   LLVM_ABI std::pair<MCSymbol *, MCSymbol *>
   Emit(MCStreamer *MCOS, MCDwarfLineTableParams Params,
        DeferredObject<MCDwarfLineStr> &LineStr) const;
@@ -317,15 +326,13 @@ public:
   }
 
   void setRootFile(StringRef Directory, StringRef FileName,
-                   std::optional<MD5::MD5Result> Checksum,
-                   std::optional<StringRef> Source) {
+                   const MD5::MD5Result *Checksum, const StringRef *Source) {
     CompilationDir = std::string(Directory);
     RootFile.Name = std::string(FileName);
     RootFile.DirIndex = 0;
-    RootFile.Checksum = Checksum;
-    RootFile.Source = Source;
-    trackMD5Usage(Checksum.has_value());
-    HasAnySource |= Source.has_value();
+    RootFile.setChecksumAndSource(Checksum, Source);
+    trackMD5Usage(Checksum != nullptr);
+    HasAnySource |= Source != nullptr;
   }
 
   void resetFileTable() {
@@ -348,16 +355,16 @@ class MCDwarfDwoLineTable {
 
 public:
   void maybeSetRootFile(StringRef Directory, StringRef FileName,
-                        std::optional<MD5::MD5Result> Checksum,
-                        std::optional<StringRef> Source) {
+                        const MD5::MD5Result *Checksum,
+                        const StringRef *Source) {
     if (!Header.RootFile.Name.empty())
       return;
     Header.setRootFile(Directory, FileName, Checksum, Source);
   }
 
   unsigned getFile(StringRef Directory, StringRef FileName,
-                   std::optional<MD5::MD5Result> Checksum,
-                   uint16_t DwarfVersion, std::optional<StringRef> Source) {
+                   const MD5::MD5Result *Checksum, uint16_t DwarfVersion,
+                   const StringRef *Source) {
     HasSplitLineTable = true;
     return cantFail(Header.tryGetFile(Directory, FileName, Checksum, Source,
                                       DwarfVersion));
@@ -388,30 +395,20 @@ public:
                                                     SMLoc DefLoc,
                                                     StringRef Name);
 
-  LLVM_ABI Expected<unsigned> tryGetFile(StringRef &Directory,
-                                         StringRef &FileName,
-                                         std::optional<MD5::MD5Result> Checksum,
-                                         std::optional<StringRef> Source,
-                                         uint16_t DwarfVersion,
-                                         unsigned FileNumber = 0);
+  LLVM_ABI Expected<unsigned>
+  tryGetFile(StringRef &Directory, StringRef &FileName,
+             const MD5::MD5Result *Checksum, const StringRef *Source,
+             uint16_t DwarfVersion, unsigned FileNumber = 0);
   unsigned getFile(StringRef &Directory, StringRef &FileName,
-                   std::optional<MD5::MD5Result> Checksum,
-                   std::optional<StringRef> Source, uint16_t DwarfVersion,
-                   unsigned FileNumber = 0) {
+                   const MD5::MD5Result *Checksum, const StringRef *Source,
+                   uint16_t DwarfVersion, unsigned FileNumber = 0) {
     return cantFail(tryGetFile(Directory, FileName, Checksum, Source,
                                DwarfVersion, FileNumber));
   }
 
   void setRootFile(StringRef Directory, StringRef FileName,
-                   std::optional<MD5::MD5Result> Checksum,
-                   std::optional<StringRef> Source) {
-    Header.CompilationDir = std::string(Directory);
-    Header.RootFile.Name = std::string(FileName);
-    Header.RootFile.DirIndex = 0;
-    Header.RootFile.Checksum = Checksum;
-    Header.RootFile.Source = Source;
-    Header.trackMD5Usage(Checksum.has_value());
-    Header.HasAnySource |= Source.has_value();
+                   const MD5::MD5Result *Checksum, const StringRef *Source) {
+    Header.setRootFile(Directory, FileName, Checksum, Source);
   }
 
   void resetFileTable() { Header.resetFileTable(); }

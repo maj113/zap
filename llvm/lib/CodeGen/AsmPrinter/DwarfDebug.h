@@ -851,9 +851,20 @@ public:
                                 const DbgValueLoc &Value,
                                 DwarfExpression &DwarfExpr);
 
-  /// If the \p File has an MD5 checksum, return it as an MD5Result
-  /// allocated in the MCContext.
-  std::optional<MD5::MD5Result> getMD5AsBytes(const DIFile *File) const;
+  /// If the \p File has an MD5 checksum, stores it in \p Sum and returns
+  /// &Sum; otherwise returns null.
+  const MD5::MD5Result *getMD5AsBytes(const DIFile *File,
+                                      MD5::MD5Result &Sum) const;
+
+  /// If \p File (which may be null) embeds its source, stores it in \p Text
+  /// and returns &Text; otherwise returns null.
+  static const StringRef *getSourceText(const DIFile *File, StringRef &Text) {
+    MDString *Source = File ? File->getRawSource() : nullptr;
+    if (!Source)
+      return nullptr;
+    Text = Source->getString();
+    return &Text;
+  }
 
   MDNodeSet &getLocalDeclsForScope(const DILocalScope *S) {
     return LocalDeclsPerLS[S];

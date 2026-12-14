@@ -1561,9 +1561,8 @@ bool TargetInstrInfo::hasLowDefLatency(const TargetSchedModel &SchedModel,
     return false;
 
   unsigned DefClass = DefMI.getDesc().getSchedClass();
-  std::optional<unsigned> DefCycle =
-      ItinData->getOperandCycle(DefClass, DefIdx);
-  return DefCycle && DefCycle <= 1U;
+  // NoCycle is above 1.
+  return ItinData->getOperandCycle(DefClass, DefIdx) <= 1U;
 }
 
 bool TargetInstrInfo::isFunctionSafeToOutlineFrom(
@@ -1700,9 +1699,11 @@ unsigned TargetInstrInfo::getCallFrameSizeAt(MachineInstr &MI) const {
 
 /// Both DefMI and UseMI must be valid.  By default, call directly to the
 /// itinerary. This may be overriden by the target.
-std::optional<unsigned> TargetInstrInfo::getOperandLatency(
-    const InstrItineraryData *ItinData, const MachineInstr &DefMI,
-    unsigned DefIdx, const MachineInstr &UseMI, unsigned UseIdx) const {
+unsigned TargetInstrInfo::getOperandLatency(const InstrItineraryData *ItinData,
+                                            const MachineInstr &DefMI,
+                                            unsigned DefIdx,
+                                            const MachineInstr &UseMI,
+                                            unsigned UseIdx) const {
   unsigned DefClass = DefMI.getDesc().getSchedClass();
   unsigned UseClass = UseMI.getDesc().getSchedClass();
   return ItinData->getOperandLatency(DefClass, DefIdx, UseClass, UseIdx);

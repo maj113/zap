@@ -891,7 +891,8 @@ bool AsmParser::enabledGenDwarfForAssembly() {
         getContext().getMCDwarfLineTable(/*CUID=*/0).getRootFile();
     getContext().setGenDwarfFileNumber(getStreamer().emitDwarfFileDirective(
         /*CUID=*/0, getContext().getCompilationDir(), RootFile.Name,
-        RootFile.Checksum, RootFile.Source));
+        RootFile.HasChecksum ? &RootFile.Checksum : nullptr,
+        RootFile.HasSource ? &RootFile.Source : nullptr));
   }
   return true;
 }
@@ -2327,7 +2328,7 @@ bool AsmParser::parseCppHashLineFilenameComment(SMLoc L, bool SaveLocInfo) {
       // directive.
       getContext().setMCLineTableRootFile(
           /*CUID=*/0, getContext().getCompilationDir(), Filename,
-          /*Cksum=*/std::nullopt, /*Source=*/std::nullopt);
+          /*Cksum=*/nullptr, /*Source=*/nullptr);
     }
   }
   return false;
@@ -3510,7 +3511,7 @@ bool AsmParser::parseDirectiveFile(SMLoc DirectiveLoc) {
   uint64_t MD5Hi, MD5Lo;
   bool HasMD5 = false;
 
-  std::optional<StringRef> Source;
+  StringRef Source;
   bool HasSource = false;
   std::string SourceString;
 
@@ -3554,28 +3555,29 @@ bool AsmParser::parseDirectiveFile(SMLoc DirectiveLoc) {
       Ctx.setGenDwarfForAssembly(false);
     }
 
-    std::optional<MD5::MD5Result> CKMem;
+    MD5::MD5Result Sum;
     if (HasMD5) {
-      MD5::MD5Result Sum;
       for (unsigned i = 0; i != 8; ++i) {
         Sum[i] = uint8_t(MD5Hi >> ((7 - i) * 8));
         Sum[i + 8] = uint8_t(MD5Lo >> ((7 - i) * 8));
       }
-      CKMem = Sum;
     }
+    const MD5::MD5Result *CKMem = HasMD5 ? &Sum : nullptr;
     if (HasSource) {
       char *SourceBuf = static_cast<char *>(Ctx.allocate(SourceString.size()));
       memcpy(SourceBuf, SourceString.data(), SourceString.size());
       Source = StringRef(SourceBuf, SourceString.size());
     }
+    const StringRef *SourceRef = HasSource ? &Source : nullptr;
     if (FileNumber == 0) {
       // Upgrade to Version 5 for assembly actions like clang -c a.s.
       if (Ctx.getDwarfVersion() < 5)
         Ctx.setDwarfVersion(5);
-      getStreamer().emitDwarfFile0Directive(Directory, Filename, CKMem, Source);
+      getStreamer().emitDwarfFile0Directive(Directory, Filename, CKMem,
+                                            SourceRef);
     } else {
       Expected<unsigned> FileNumOrErr = getStreamer().tryEmitDwarfFileDirective(
-          FileNumber, Directory, Filename, CKMem, Source);
+          FileNumber, Directory, Filename, CKMem, SourceRef);
       if (!FileNumOrErr)
         return Error(DirectiveLoc, toString(FileNumOrErr.takeError()));
     }

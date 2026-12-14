@@ -203,9 +203,6 @@ CodeGenTargetMachineImpl::createMCStreamer(raw_pwrite_stream &Out,
   case CodeGenFileType::AssemblyFile: {
     std::unique_ptr<MCInstPrinter> InstPrinter(getTarget().createMCInstPrinter(
         getTargetTriple(), MAI.getOutputAssemblerDialect(), MAI, MII, MRI));
-    for (StringRef Opt : Options.MCOptions.InstPrinterOptions)
-      if (!InstPrinter->applyTargetSpecificCLOption(Opt))
-        return createStringError("invalid InstPrinter option '" + Opt + "'");
 
     // Create a code emitter if asked to show the encoding.
     std::unique_ptr<MCCodeEmitter> MCE;

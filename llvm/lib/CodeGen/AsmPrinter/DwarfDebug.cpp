@@ -1070,10 +1070,14 @@ DwarfDebug::getOrCreateDwarfCompileUnit(const DICompileUnit *DIUnit) {
   // To avoid the compilation directory being ambiguous, let the line table
   // explicitly describe the directory of all files, never relying on the
   // compilation directory.
-  if (!Asm->OutStreamer->hasRawTextSupport() || SingleCU)
+  if (!Asm->OutStreamer->hasRawTextSupport() || SingleCU) {
+    MD5::MD5Result Sum;
+    StringRef Source;
     Asm->OutStreamer->emitDwarfFile0Directive(
-        CompilationDir, DIUnit->getFilename(), getMD5AsBytes(DIUnit->getFile()),
-        DIUnit->getSource(), NewCU.getUniqueID());
+        CompilationDir, DIUnit->getFilename(),
+        getMD5AsBytes(DIUnit->getFile(), Sum),
+        getSourceText(DIUnit->getFile(), Source), NewCU.getUniqueID());
+  }
 
   if (useSplitDwarf()) {
     NewCU.setSkeleton(constructSkeletonCU(NewCU));
@@ -3722,10 +3726,12 @@ void DwarfDebug::emitMacroFileImpl(
   Asm->emitULEB128(MF.getLine());
   Asm->OutStreamer->AddComment("File Number");
   DIFile &F = *MF.getFile();
+  MD5::MD5Result Sum;
+  StringRef Source;
   if (useSplitDwarf())
     Asm->emitULEB128(getDwoLineTable(U)->getFile(
-        F.getDirectory(), F.getFilename(), getMD5AsBytes(&F),
-        Asm->OutContext.getDwarfVersion(), F.getSource()));
+        F.getDirectory(), F.getFilename(), getMD5AsBytes(&F, Sum),
+        Asm->OutContext.getDwarfVersion(), getSourceText(&F, Source)));
   else
     Asm->emitULEB128(U.getOrCreateSourceID(&F));
   handleMacroNodes(MF.getElements(), U);
@@ -3860,9 +3866,12 @@ MCDwarfDwoLineTable *DwarfDebug::getDwoLineTable(const DwarfCompileUnit &CU) {
   if (!useSplitDwarf())
     return nullptr;
   const DICompileUnit *DIUnit = CU.getCUNode();
+  MD5::MD5Result Sum;
+  StringRef Source;
   SplitTypeUnitFileTable.maybeSetRootFile(
       DIUnit->getDirectory(), DIUnit->getFilename(),
-      getMD5AsBytes(DIUnit->getFile()), DIUnit->getSource());
+      getMD5AsBytes(DIUnit->getFile(), Sum),
+      getSourceText(DIUnit->getFile(), Source));
   return &SplitTypeUnitFileTable;
 }
 
@@ -3954,22 +3963,21 @@ void DwarfDebug::insertSectionLabel(const MCSymbol *S) {
       AddrPool.getIndex(S);
 }
 
-std::optional<MD5::MD5Result>
-DwarfDebug::getMD5AsBytes(const DIFile *File) const {
+const MD5::MD5Result *DwarfDebug::getMD5AsBytes(const DIFile *File,
+                                                MD5::MD5Result &Sum) const {
   assert(File);
   if (getDwarfVersion() < 5)
-    return std::nullopt;
+    return nullptr;
   std::optional<DIFile::ChecksumInfo<StringRef>> Checksum = File->getChecksum();
   if (!Checksum || Checksum->Kind != DIFile::CSK_MD5)
-    return std::nullopt;
+    return nullptr;
 
   // Convert the string checksum to an MD5Result for the streamer.
   // The verifier validates the checksum so we assume it's okay.
   // An MD5 checksum is 16 bytes.
   std::string ChecksumString = fromHex(Checksum->Value);
-  MD5::MD5Result CKMem;
-  llvm::copy(ChecksumString, CKMem.data());
-  return CKMem;
+  llvm::copy(ChecksumString, Sum.data());
+  return &Sum;
 }
 
 void DwarfDebug::beginCodeAlignment(const MachineBasicBlock &MBB) {

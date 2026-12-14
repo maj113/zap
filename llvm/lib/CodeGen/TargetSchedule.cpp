@@ -170,7 +170,7 @@ unsigned TargetSchedModel::computeOperandLatency(
     return DefaultDefLatency;
 
   if (hasInstrItineraries()) {
-    std::optional<unsigned> OperLatency;
+    unsigned OperLatency;
     if (UseMI) {
       OperLatency = TII->getOperandLatency(&InstrItins, *DefMI, DefOperIdx,
                                            *UseMI, UseOperIdx);
@@ -182,8 +182,9 @@ unsigned TargetSchedModel::computeOperandLatency(
 
     // Expected latency is the max of InstrLatency and DefaultDefLatency, if we
     // didn't find an operand latency.
-    return OperLatency ? *OperLatency
-                       : std::max(InstrLatency, DefaultDefLatency);
+    return OperLatency != InstrItineraryData::NoCycle
+               ? OperLatency
+               : std::max(InstrLatency, DefaultDefLatency);
   }
 
   // hasInstrSchedModel()

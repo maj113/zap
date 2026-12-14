@@ -12,7 +12,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,7 +80,8 @@ public:
   // For ELF relocations, controls section symbol conversion.
   RelocSectionSymType RelocSectionSym = RelocSectionSymType::All;
 
-  std::optional<unsigned> OutputAsmVariant;
+  /// The assembler dialect to print, or -1 for the target's default.
+  int OutputAsmVariant = -1;
 
   EmitDwarfUnwindType EmitDwarfUnwind;
 
@@ -112,9 +112,6 @@ public:
   /// Additional paths to search for `.include` directives when using the
   /// integrated assembler.
   std::vector<std::string> IASSearchPaths;
-
-  // InstPrinter options.
-  std::vector<std::string> InstPrinterOptions;
 
   // Whether to emit compact-unwind for non-canonical personality
   // functions on Darwins.
