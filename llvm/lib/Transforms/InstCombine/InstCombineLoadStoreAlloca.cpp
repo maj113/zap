@@ -87,11 +87,6 @@ static bool isOnlyCopiedFromConstantMemory(
           continue;
 
         unsigned DataOpNo = Call->getDataOperandNo(&U);
-        bool IsArgOperand = Call->isArgOperand(&U);
-
-        // Inalloca arguments are clobbered by the call.
-        if (IsArgOperand && Call->isInAllocaArgument(DataOpNo))
-          return false;
 
         // If this call site doesn't modify the memory, then we know it is just
         // a load (but one that potentially returns the value itself), so we can
@@ -188,7 +183,6 @@ static Instruction *simplifyAllocaArraySize(InstCombinerImpl &IC,
       AllocaInst *New = IC.Builder.CreateAlloca(NewTy, AI.getAddressSpace(),
                                                 nullptr, AI.getName());
       New->setAlignment(AI.getAlign());
-      New->setUsedWithInAlloca(AI.isUsedWithInAlloca());
       New->copyMetadata(AI);
 
       replaceAllDbgUsesWith(AI, *New, *New, DT);

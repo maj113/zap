@@ -1727,11 +1727,6 @@ public:
     return paramHasAttr(ArgNo, Attribute::ByVal);
   }
 
-  /// Determine whether this argument is passed in an alloca.
-  bool isInAllocaArgument(unsigned ArgNo) const {
-    return paramHasAttr(ArgNo, Attribute::InAlloca);
-  }
-
   /// Determine whether passing undef to this argument is undefined behavior.
   /// If passing undef to this argument is UB, passing poison is UB as well
   /// because poison is more undefined than undef.
@@ -1741,12 +1736,6 @@ public:
            paramHasAttr(ArgNo, Attribute::Dereferenceable) ||
            // dereferenceable implies noundef, and null is a well-defined value.
            paramHasAttr(ArgNo, Attribute::DereferenceableOrNull);
-  }
-
-  /// Determine if there are is an inalloca argument. Only the last argument can
-  /// have the inalloca attribute.
-  bool hasInAllocaArgument() const {
-    return !arg_empty() && paramHasAttr(arg_size() - 1, Attribute::InAlloca);
   }
 
   // FIXME: Once this API is no longer duplicated in `CallSite`, rename this to
@@ -1807,24 +1796,6 @@ public:
       return Ty;
     if (const Function *F = getCalledFunction())
       return F->getAttributes().getParamByValType(ArgNo);
-    return nullptr;
-  }
-
-  /// Extract the preallocated type for a call or parameter.
-  Type *getParamPreallocatedType(unsigned ArgNo) const {
-    if (auto *Ty = Attrs.getParamPreallocatedType(ArgNo))
-      return Ty;
-    if (const Function *F = getCalledFunction())
-      return F->getAttributes().getParamPreallocatedType(ArgNo);
-    return nullptr;
-  }
-
-  /// Extract the inalloca type for a call or parameter.
-  Type *getParamInAllocaType(unsigned ArgNo) const {
-    if (auto *Ty = Attrs.getParamInAllocaType(ArgNo))
-      return Ty;
-    if (const Function *F = getCalledFunction())
-      return F->getAttributes().getParamInAllocaType(ArgNo);
     return nullptr;
   }
 

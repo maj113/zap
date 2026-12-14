@@ -1086,7 +1086,7 @@ DSEState::DSEState(const ScalarOptions &Opts, Function &F, AliasAnalysis &AA,
     }
   }
 
-  // Treat byval, inalloca or dead on return arguments the same as Allocas,
+  // Treat byval or dead on return arguments the same as Allocas,
   // stores to them are dead at the end of the function.
   for (Argument &AI : F.args()) {
     if (AI.hasPassPointeeByValueCopyAttr()) {

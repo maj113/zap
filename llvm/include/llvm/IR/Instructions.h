@@ -66,10 +66,8 @@ class AllocaInst : public UnaryInstruction {
   Type *AllocatedType;
 
   using AlignmentField = AlignmentBitfieldElementT<0>;
-  using UsedWithInAllocaField = BoolBitfieldElementT<AlignmentField::NextBit>;
-  using SwiftErrorField = BoolBitfieldElementT<UsedWithInAllocaField::NextBit>;
-  static_assert(Bitfield::areContiguous<AlignmentField, UsedWithInAllocaField,
-                                        SwiftErrorField>(),
+  using SwiftErrorField = BoolBitfieldElementT<AlignmentField::NextBit>;
+  static_assert(Bitfield::areContiguous<AlignmentField, SwiftErrorField>(),
                 "Bitfields must be contiguous");
 
 protected:
@@ -145,17 +143,6 @@ public:
   /// constant size. If so, the code generator will fold it into the
   /// prolog/epilog code, so it is basically free.
   LLVM_ABI bool isStaticAlloca() const;
-
-  /// Return true if this alloca is used as an inalloca argument to a call. Such
-  /// allocas are never considered static even if they are in the entry block.
-  bool isUsedWithInAlloca() const {
-    return getSubclassData<UsedWithInAllocaField>();
-  }
-
-  /// Specify whether this alloca is used to represent the arguments to a call.
-  void setUsedWithInAlloca(bool V) {
-    setSubclassData<UsedWithInAllocaField>(V);
-  }
 
   /// Return true if this alloca is used as a swifterror argument to a call.
   bool isSwiftError() const { return getSubclassData<SwiftErrorField>(); }

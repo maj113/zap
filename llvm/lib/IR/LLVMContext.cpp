@@ -42,8 +42,6 @@ static StringRef knownBundleName(unsigned BundleTagID) {
     return "gc-transition";
   case LLVMContext::OB_cfguardtarget:
     return "cfguardtarget";
-  case LLVMContext::OB_preallocated:
-    return "preallocated";
   case LLVMContext::OB_gc_live:
     return "gc-live";
   case LLVMContext::OB_clang_arc_attachedcall:

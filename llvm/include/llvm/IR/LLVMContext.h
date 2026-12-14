@@ -90,7 +90,6 @@ public:
     OB_funclet,                // "funclet"
     OB_gc_transition,          // "gc-transition"
     OB_cfguardtarget,          // "cfguardtarget"
-    OB_preallocated,           // "preallocated"
     OB_gc_live,                // "gc-live"
     OB_clang_arc_attachedcall, // "clang.arc.attachedcall"
     OB_ptrauth,                // "ptrauth"

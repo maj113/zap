@@ -2323,21 +2323,13 @@ void Verifier::verifyParameterAttrs(AttributeSet Attrs, Type *Ty,
   // sret.
   unsigned AttrCount = 0;
   AttrCount += Attrs.hasAttribute(Attribute::ByVal);
-  AttrCount += Attrs.hasAttribute(Attribute::InAlloca);
-  AttrCount += Attrs.hasAttribute(Attribute::Preallocated);
   AttrCount += Attrs.hasAttribute(Attribute::StructRet) ||
                Attrs.hasAttribute(Attribute::InReg);
   AttrCount += Attrs.hasAttribute(Attribute::Nest);
   AttrCount += Attrs.hasAttribute(Attribute::ByRef);
   Check(AttrCount <= 1,
-        "Attributes 'byval', 'inalloca', 'preallocated', 'inreg', 'nest', "
-        "'byref', and 'sret' are incompatible!",
-        V);
-
-  Check(!(Attrs.hasAttribute(Attribute::InAlloca) &&
-          Attrs.hasAttribute(Attribute::ReadOnly)),
-        "Attributes "
-        "'inalloca and readonly' are incompatible!",
+        "Attributes 'byval', 'inreg', 'nest', 'byref', and 'sret' are "
+        "incompatible!",
         V);
 
   Check(!(Attrs.hasAttribute(Attribute::StructRet) &&
@@ -2421,21 +2413,6 @@ void Verifier::verifyParameterAttrs(AttributeSet Attrs, Type *Ty,
       Check(DL.getTypeAllocSize(Attrs.getByRefType()).getKnownMinValue() <
                 (1ULL << 32),
             "huge 'byref' arguments are unsupported", V);
-    }
-    if (Attrs.hasAttribute(Attribute::InAlloca)) {
-      Check(Attrs.getInAllocaType()->isSized(),
-            "Attribute 'inalloca' does not support unsized types!", V);
-      Check(DL.getTypeAllocSize(Attrs.getInAllocaType()).getKnownMinValue() <
-                (1ULL << 32),
-            "huge 'inalloca' arguments are unsupported", V);
-    }
-    if (Attrs.hasAttribute(Attribute::Preallocated)) {
-      Check(Attrs.getPreallocatedType()->isSized(),
-            "Attribute 'preallocated' does not support unsized types!", V);
-      Check(
-          DL.getTypeAllocSize(Attrs.getPreallocatedType()).getKnownMinValue() <
-              (1ULL << 32),
-          "huge 'preallocated' arguments are unsupported", V);
     }
   }
 
@@ -2573,11 +2550,6 @@ void Verifier::verifyFunctionAttrs(FunctionType *FT, AttributeList Attrs,
     if (ArgAttrs.hasAttribute(Attribute::SwiftError)) {
       Check(!SawSwiftError, "Cannot have multiple 'swifterror' parameters!", V);
       SawSwiftError = true;
-    }
-
-    if (ArgAttrs.hasAttribute(Attribute::InAlloca)) {
-      Check(i == FT->getNumParams() - 1,
-            "inalloca isn't on the last parameter!", V);
     }
   }
 
@@ -3253,10 +3225,6 @@ void Verifier::visitFunction(const Function &F) {
       for (const Argument &Arg : F.args()) {
         Check(!Attrs.hasParamAttr(i, Attribute::ByVal),
               "Calling convention disallows byval", &F);
-        Check(!Attrs.hasParamAttr(i, Attribute::Preallocated),
-              "Calling convention disallows preallocated", &F);
-        Check(!Attrs.hasParamAttr(i, Attribute::InAlloca),
-              "Calling convention disallows inalloca", &F);
 
         if (Attrs.hasParamAttr(i, Attribute::ByRef)) {
           // FIXME: Should also disallow LDS and GDS, but we don't have the enum
@@ -4055,27 +4023,11 @@ void Verifier::visitCallBase(CallBase &Call) {
           "speculatable attribute may not apply to call sites", Call);
   }
 
-  if (Attrs.hasFnAttr(Attribute::Preallocated)) {
-    Check(Call.getIntrinsicID() == Intrinsic::call_preallocated_arg,
-          "preallocated as a call site attribute can only be on "
-          "llvm.call.preallocated.arg");
-  }
-
   Check(!Attrs.hasFnAttr(Attribute::DenormalFPEnv),
         "denormal_fpenv attribute may not apply to call sites", Call);
 
   // Verify call attributes.
   verifyFunctionAttrs(FTy, Attrs, &Call, IsIntrinsic, Call.isInlineAsm());
-
-  // Conservatively check the inalloca argument.
-  // We have a bug if we can find that there is an underlying alloca without
-  // inalloca.
-  if (Call.hasInAllocaArgument()) {
-    Value *InAllocaArg = Call.getArgOperand(FTy->getNumParams() - 1);
-    if (auto AI = dyn_cast<AllocaInst>(InAllocaArg->stripInBoundsOffsets()))
-      Check(AI->isUsedWithInAlloca(),
-            "inalloca argument for call has mismatched alloca", AI, Call);
-  }
 
   // For each argument of the callsite, if it has the swifterror argument,
   // make sure the underlying alloca/parameter it comes from has a swifterror as
@@ -4129,17 +4081,6 @@ void Verifier::visitCallBase(CallBase &Call) {
                       CI->getValue(), i),
               Call);
     }
-
-    if (Call.paramHasAttr(i, Attribute::Preallocated)) {
-      Value *ArgVal = Call.getArgOperand(i);
-      bool hasOB =
-          Call.countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0;
-      bool isMustTail = Call.isMustTailCall();
-      Check(hasOB != isMustTail,
-            "preallocated operand either requires a preallocated bundle or "
-            "the call to be musttail (but not both)",
-            ArgVal, Call);
-    }
   }
 
   if (FTy->isVarArg()) {
@@ -4177,10 +4118,6 @@ void Verifier::visitCallBase(CallBase &Call) {
 
       Check(!ArgAttrs.hasAttribute(Attribute::StructRet),
             "Attribute 'sret' cannot be used for vararg call arguments!", Call);
-
-      if (ArgAttrs.hasAttribute(Attribute::InAlloca))
-        Check(Idx == Call.arg_size() - 1,
-              "inalloca isn't on the last argument!", Call);
     }
   }
 
@@ -4204,11 +4141,11 @@ void Verifier::visitCallBase(CallBase &Call) {
     visitIntrinsicCall(ID, Call);
 
   // Verify that a callsite has at most one "deopt", at most one "funclet", at
-  // most one "gc-transition", at most one "cfguardtarget", at most one
-  // "preallocated" operand bundle, and at most one "ptrauth" operand bundle.
+  // most one "gc-transition", at most one "cfguardtarget", and at most one
+  // "ptrauth" operand bundle.
   bool FoundDeoptBundle = false, FoundFuncletBundle = false,
        FoundGCTransitionBundle = false, FoundCFGuardTargetBundle = false,
-       FoundPreallocatedBundle = false, FoundGCLiveBundle = false,
+       FoundGCLiveBundle = false,
        FoundPtrauthBundle = false, FoundKCFIBundle = false,
        FoundAttachedCallBundle = false;
   for (unsigned i = 0, e = Call.getNumOperandBundles(); i < e; ++i) {
@@ -4256,18 +4193,6 @@ void Verifier::visitCallBase(CallBase &Call) {
       Check(isa<ConstantInt>(BU.Inputs[0]) &&
                 BU.Inputs[0]->getType()->isIntegerTy(32),
             "Kcfi bundle operand must be an i32 constant", Call);
-    } else if (Tag == LLVMContext::OB_preallocated) {
-      Check(!FoundPreallocatedBundle, "Multiple preallocated operand bundles",
-            Call);
-      FoundPreallocatedBundle = true;
-      Check(BU.Inputs.size() == 1,
-            "Expected exactly one preallocated bundle operand", Call);
-      auto Input = dyn_cast<IntrinsicInst>(BU.Inputs.front());
-      Check(Input &&
-                Input->getIntrinsicID() == Intrinsic::call_preallocated_setup,
-            "\"preallocated\" argument must be a token from "
-            "llvm.call.preallocated.setup",
-            Call);
     } else if (Tag == LLVMContext::OB_gc_live) {
       Check(!FoundGCLiveBundle, "Multiple gc-live operand bundles", Call);
       FoundGCLiveBundle = true;
@@ -4307,24 +4232,19 @@ void Verifier::visitCallBase(CallBase &Call) {
 
 void Verifier::verifyTailCCMustTailAttrs(const AttrBuilder &Attrs,
                                          StringRef Context) {
-  Check(!Attrs.contains(Attribute::InAlloca),
-        Twine("inalloca attribute not allowed in ") + Context);
   Check(!Attrs.contains(Attribute::InReg),
         Twine("inreg attribute not allowed in ") + Context);
   Check(!Attrs.contains(Attribute::SwiftError),
         Twine("swifterror attribute not allowed in ") + Context);
-  Check(!Attrs.contains(Attribute::Preallocated),
-        Twine("preallocated attribute not allowed in ") + Context);
   Check(!Attrs.contains(Attribute::ByRef),
         Twine("byref attribute not allowed in ") + Context);
 }
 
 static AttrBuilder getParameterABIAttributes(LLVMContext& C, unsigned I, AttributeList Attrs) {
   static const Attribute::AttrKind ABIAttrs[] = {
-      Attribute::StructRet,  Attribute::ByVal,          Attribute::InAlloca,
-      Attribute::InReg,      Attribute::StackAlignment, Attribute::SwiftSelf,
-      Attribute::SwiftAsync, Attribute::SwiftError,     Attribute::Preallocated,
-      Attribute::ByRef};
+      Attribute::StructRet,  Attribute::ByVal,          Attribute::InReg,
+      Attribute::StackAlignment, Attribute::SwiftSelf,  Attribute::SwiftAsync,
+      Attribute::SwiftError, Attribute::ByRef};
   AttrBuilder Copy(C);
   for (auto AK : ABIAttrs) {
     Attribute Attr = Attrs.getParamAttrs(I).getAttribute(AK);
@@ -4403,7 +4323,7 @@ void Verifier::verifyMustTailCall(CallInst &CI) {
   }
 
   // - All ABI-impacting function attributes, such as sret, byval, inreg,
-  //   returned, preallocated, and inalloca, must match.
+  //   and returned, must match.
   for (unsigned I = 0, E = CallerTy->getNumParams(); I != E; ++I) {
     AttrBuilder CallerABIAttrs = getParameterABIAttributes(F->getContext(), I, CallerAttrs);
     AttrBuilder CalleeABIAttrs = getParameterABIAttributes(F->getContext(), I, CalleeAttrs);
@@ -6518,82 +6438,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
       Check(IsValidAlignment(AMT->getSourceAlign()),
             "incorrect alignment of the source argument", Call);
     }
-    break;
-  }
-  case Intrinsic::call_preallocated_setup: {
-    auto *NumArgs = cast<ConstantInt>(Call.getArgOperand(0));
-    bool FoundCall = false;
-    for (User *U : Call.users()) {
-      auto *UseCall = dyn_cast<CallBase>(U);
-      Check(UseCall != nullptr,
-            "Uses of llvm.call.preallocated.setup must be calls");
-      Intrinsic::ID IID = UseCall->getIntrinsicID();
-      if (IID == Intrinsic::call_preallocated_arg) {
-        auto *AllocArgIndex = dyn_cast<ConstantInt>(UseCall->getArgOperand(1));
-        Check(AllocArgIndex != nullptr,
-              "llvm.call.preallocated.alloc arg index must be a constant");
-        auto AllocArgIndexInt = AllocArgIndex->getValue();
-        Check(AllocArgIndexInt.sge(0) &&
-                  AllocArgIndexInt.slt(NumArgs->getValue()),
-              "llvm.call.preallocated.alloc arg index must be between 0 and "
-              "corresponding "
-              "llvm.call.preallocated.setup's argument count");
-      } else if (IID == Intrinsic::call_preallocated_teardown) {
-        // nothing to do
-      } else {
-        Check(!FoundCall, "Can have at most one call corresponding to a "
-                          "llvm.call.preallocated.setup");
-        FoundCall = true;
-        size_t NumPreallocatedArgs = 0;
-        for (unsigned i = 0; i < UseCall->arg_size(); i++) {
-          if (UseCall->paramHasAttr(i, Attribute::Preallocated)) {
-            ++NumPreallocatedArgs;
-          }
-        }
-        Check(NumPreallocatedArgs != 0,
-              "cannot use preallocated intrinsics on a call without "
-              "preallocated arguments");
-        Check(NumArgs->equalsInt(NumPreallocatedArgs),
-              "llvm.call.preallocated.setup arg size must be equal to number "
-              "of preallocated arguments "
-              "at call site",
-              Call, *UseCall);
-        // getOperandBundle() cannot be called if more than one of the operand
-        // bundle exists. There is already a check elsewhere for this, so skip
-        // here if we see more than one.
-        if (UseCall->countOperandBundlesOfType(LLVMContext::OB_preallocated) >
-            1) {
-          return;
-        }
-        auto PreallocatedBundle =
-            UseCall->getOperandBundle(LLVMContext::OB_preallocated);
-        Check(PreallocatedBundle,
-              "Use of llvm.call.preallocated.setup outside intrinsics "
-              "must be in \"preallocated\" operand bundle");
-        Check(PreallocatedBundle->Inputs.front().get() == &Call,
-              "preallocated bundle must have token from corresponding "
-              "llvm.call.preallocated.setup");
-      }
-    }
-    break;
-  }
-  case Intrinsic::call_preallocated_arg: {
-    auto *Token = dyn_cast<CallBase>(Call.getArgOperand(0));
-    Check(Token &&
-              Token->getIntrinsicID() == Intrinsic::call_preallocated_setup,
-          "llvm.call.preallocated.arg token argument must be a "
-          "llvm.call.preallocated.setup");
-    Check(Call.hasFnAttr(Attribute::Preallocated),
-          "llvm.call.preallocated.arg must be called with a \"preallocated\" "
-          "call site attribute");
-    break;
-  }
-  case Intrinsic::call_preallocated_teardown: {
-    auto *Token = dyn_cast<CallBase>(Call.getArgOperand(0));
-    Check(Token &&
-              Token->getIntrinsicID() == Intrinsic::call_preallocated_setup,
-          "llvm.call.preallocated.teardown token argument must be a "
-          "llvm.call.preallocated.setup");
     break;
   }
   case Intrinsic::init_trampoline:

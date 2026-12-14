@@ -5329,18 +5329,6 @@ bool InstCombinerImpl::transformConstExprCastCall(CallBase &Call) {
   unsigned NumActualArgs = Call.arg_size();
   unsigned NumCommonArgs = std::min(FT->getNumParams(), NumActualArgs);
 
-  // Prevent us turning:
-  // declare void @takes_i32_inalloca(i32* inalloca)
-  //  call void bitcast (void (i32*)* @takes_i32_inalloca to void (i32)*)(i32 0)
-  //
-  // into:
-  //  call void @takes_i32_inalloca(i32* null)
-  //
-  //  Similarly, avoid folding away bitcasts of byval calls.
-  if (Callee->getAttributes().hasAttrSomewhere(Attribute::InAlloca) ||
-      Callee->getAttributes().hasAttrSomewhere(Attribute::Preallocated))
-    return false;
-
   auto AI = Call.arg_begin();
   for (unsigned i = 0, e = NumCommonArgs; i != e; ++i, ++AI) {
     Type *ParamTy = FT->getParamType(i);
@@ -5355,10 +5343,6 @@ bool InstCombinerImpl::transformConstExprCastCall(CallBase &Call) {
                 ParamTy, CallerPAL.getParamAttrs(i),
                 AttributeFuncs::ASK_UNSAFE_TO_DROP)))
       return false;   // Attribute not compatible with transformed value.
-
-    if (Call.isInAllocaArgument(i) ||
-        CallerPAL.hasParamAttr(i, Attribute::Preallocated))
-      return false; // Cannot transform to and from inalloca/preallocated.
 
     if (CallerPAL.hasParamAttr(i, Attribute::SwiftError))
       return false;
