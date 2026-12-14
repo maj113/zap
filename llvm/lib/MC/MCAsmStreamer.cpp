@@ -181,9 +181,8 @@ class MCAsmStreamer final : public MCAsmBaseStreamer {
   void PrintQuotedString(StringRef Data, raw_ostream &OS) const;
   void printDwarfFileDirective(unsigned FileNo, StringRef Directory,
                                StringRef Filename,
-                               std::optional<MD5::MD5Result> Checksum,
-                               std::optional<StringRef> Source,
-                               bool UseDwarfDirectory,
+                               const MD5::MD5Result *Checksum,
+                               const StringRef *Source, bool UseDwarfDirectory,
                                raw_svector_ostream &OS) const;
   void emitCFIStartProcImpl(MCDwarfFrameInfo &Frame) override;
   void emitCFIEndProcImpl(MCDwarfFrameInfo &Frame) override;
@@ -381,12 +380,11 @@ public:
   void emitFileDirective(StringRef Filename) override;
   Expected<unsigned> tryEmitDwarfFileDirective(
       unsigned FileNo, StringRef Directory, StringRef Filename,
-      std::optional<MD5::MD5Result> Checksum = std::nullopt,
-      std::optional<StringRef> Source = std::nullopt,
-      unsigned CUID = 0) override;
+      const MD5::MD5Result *Checksum = nullptr,
+      const StringRef *Source = nullptr, unsigned CUID = 0) override;
   void emitDwarfFile0Directive(StringRef Directory, StringRef Filename,
-                               std::optional<MD5::MD5Result> Checksum,
-                               std::optional<StringRef> Source,
+                               const MD5::MD5Result *Checksum,
+                               const StringRef *Source,
                                unsigned CUID = 0) override;
   void emitDwarfLocDirective(unsigned FileNo, unsigned Line, unsigned Column,
                              unsigned Flags, unsigned Isa,
@@ -1400,7 +1398,7 @@ void MCAsmStreamer::emitFileDirective(StringRef Filename) {
 
 void MCAsmStreamer::printDwarfFileDirective(
     unsigned FileNo, StringRef Directory, StringRef Filename,
-    std::optional<MD5::MD5Result> Checksum, std::optional<StringRef> Source,
+    const MD5::MD5Result *Checksum, const StringRef *Source,
     bool UseDwarfDirectory, raw_svector_ostream &OS) const {
   SmallString<128> FullPathName;
 
@@ -1431,8 +1429,7 @@ void MCAsmStreamer::printDwarfFileDirective(
 
 Expected<unsigned> MCAsmStreamer::tryEmitDwarfFileDirective(
     unsigned FileNo, StringRef Directory, StringRef Filename,
-    std::optional<MD5::MD5Result> Checksum, std::optional<StringRef> Source,
-    unsigned CUID) {
+    const MD5::MD5Result *Checksum, const StringRef *Source, unsigned CUID) {
   assert(CUID == 0 && "multiple CUs not supported by MCAsmStreamer");
 
   MCDwarfLineTable &Table = getContext().getMCDwarfLineTable(CUID);
@@ -1462,10 +1459,11 @@ Expected<unsigned> MCAsmStreamer::tryEmitDwarfFileDirective(
   return FileNo;
 }
 
-void MCAsmStreamer::emitDwarfFile0Directive(
-    StringRef Directory, StringRef Filename,
-    std::optional<MD5::MD5Result> Checksum, std::optional<StringRef> Source,
-    unsigned CUID) {
+void MCAsmStreamer::emitDwarfFile0Directive(StringRef Directory,
+                                            StringRef Filename,
+                                            const MD5::MD5Result *Checksum,
+                                            const StringRef *Source,
+                                            unsigned CUID) {
   assert(CUID == 0);
   // .file 0 is new for DWARF v5.
   if (getContext().getDwarfVersion() < 5)

@@ -169,8 +169,9 @@ private:
 
   std::optional<std::string> TargetTriple;
 
-  // The list of linker options for LC_LINKER_OPTION.
-  std::vector<std::vector<std::string>> LinkerOptions;
+  // The list of linker options for LC_LINKER_OPTION; the arrays and strings
+  // live in the MCContext.
+  SmallVector<ArrayRef<StringRef>, 0> LinkerOptions;
 
   MachSymbolData *findSymbolData(const MCSymbol &Sym);
 
@@ -250,7 +251,7 @@ public:
 
   void setTargetTriple(StringRef Triple) { TargetTriple = Triple; }
 
-  std::vector<std::vector<std::string>> &getLinkerOptions() {
+  SmallVectorImpl<ArrayRef<StringRef>> &getLinkerOptions() {
     return LinkerOptions;
   }
 
@@ -299,7 +300,7 @@ public:
   void writeLinkeditLoadCommand(uint32_t Type, uint32_t DataOffset,
                                 uint32_t DataSize);
 
-  void writeLinkerOptionsLoadCommand(const std::vector<std::string> &Options);
+  void writeLinkerOptionsLoadCommand(ArrayRef<StringRef> Options);
 
   // FIXME: We really need to improve the relocation validation. Basically, we
   // want to implement a separate computation which evaluates the relocation

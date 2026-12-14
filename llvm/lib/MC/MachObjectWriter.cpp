@@ -449,18 +449,16 @@ void MachObjectWriter::writeLinkeditLoadCommand(uint32_t Type,
   assert(W.OS.tell() - Start == sizeof(MachO::linkedit_data_command));
 }
 
-static unsigned ComputeLinkerOptionsLoadCommandSize(
-  const std::vector<std::string> &Options, bool is64Bit)
-{
+static unsigned ComputeLinkerOptionsLoadCommandSize(ArrayRef<StringRef> Options,
+                                                    bool is64Bit) {
   unsigned Size = sizeof(MachO::linker_option_command);
-  for (const std::string &Option : Options)
+  for (StringRef Option : Options)
     Size += Option.size() + 1;
   return alignTo(Size, is64Bit ? 8 : 4);
 }
 
 void MachObjectWriter::writeLinkerOptionsLoadCommand(
-  const std::vector<std::string> &Options)
-{
+    ArrayRef<StringRef> Options) {
   unsigned Size = ComputeLinkerOptionsLoadCommandSize(Options, is64Bit());
   uint64_t Start = W.OS.tell();
   (void) Start;
@@ -469,7 +467,7 @@ void MachObjectWriter::writeLinkerOptionsLoadCommand(
   W.write<uint32_t>(Size);
   W.write<uint32_t>(Options.size());
   uint64_t BytesWritten = sizeof(MachO::linker_option_command);
-  for (const std::string &Option : Options) {
+  for (StringRef Option : Options) {
     // Write each string, including the null byte.
     W.OS << Option << '\0';
     BytesWritten += Option.size() + 1;
