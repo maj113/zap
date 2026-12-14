@@ -17,6 +17,7 @@
 #include "clang/AST/Type.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Sema/SemaInternal.h"
+#include "llvm/Support/DeferredObject.h"
 
 #define DEBUG_TYPE "effectanalysis"
 
@@ -867,7 +868,7 @@ private:
         // Emit notes explaining the transitive chain of inferences: Why isn't
         // the callee safe?
         for (const Decl *Callee = Viol1.Callee; Callee != nullptr;) {
-          std::optional<CallableInfo> MaybeNextCallee;
+          llvm::DeferredObject<CallableInfo> MaybeNextCallee;
           CompleteFunctionAnalysis *Completed =
               DeclAnalysis.completedAnalysisForDecl(CalleeInfo.CDecl);
           if (Completed == nullptr) {
