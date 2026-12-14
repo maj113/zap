@@ -289,7 +289,7 @@ class SMDiagnostic {
   int ColumnNo = 0;
   SourceMgr::DiagKind Kind = SourceMgr::DK_Error;
   std::string Message, LineContents;
-  std::vector<std::pair<unsigned, unsigned>> Ranges;
+  SmallVector<std::pair<unsigned, unsigned>, 4> Ranges;
   SmallVector<SMFixIt, 4> FixIts;
 
 public:
